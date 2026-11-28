@@ -17,7 +17,7 @@ import tarfile
 import tempfile
 
 REPO = Path(__file__).resolve().parents[1]
-VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:-beta\.[1-9][0-9]*)?")
+VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:-beta(?:\.[1-9][0-9]*)?)?")
 BOOT_BYTES = 64 * 1024 * 1024
 
 

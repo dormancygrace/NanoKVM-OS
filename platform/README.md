@@ -35,7 +35,7 @@ Every upstream input is pinned in `sources.lock` and checked when it is download
 
 Use the Release workflow on `v4` for Go-based 4.x releases and on `main` for
 5.x. Both branches support patch and minor releases. The first release on
-the 5.x line is 5.0.0 (or 5.0.0-beta.1 on the beta channel). For a tag build,
+the 5.x line is 5.0.0 (or 5.0.0-beta on the beta channel). For a tag build,
 set the matching version in `firmware/alpine/release.env` and tag a commit on
 the corresponding branch. Keep the release workflow and version selector in
 sync when backporting release tooling to `v4`.

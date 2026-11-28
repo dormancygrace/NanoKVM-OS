@@ -3,6 +3,7 @@ import hashlib
 import re
 from pathlib import Path
 
+OS_TAG = re.compile(r'v(\d+)\.(\d+)\.(\d+)(-beta(?:\.([1-9]\d*))?)?')
 STORAGE_PREFIX = 'os-packages-'
 STORAGE_MARKER = re.compile(r'<!-- nanokvm-package-storage: ([^\s]+) -->')
 TECHNICAL = {'APKINDEX.tar.gz', 'Packages.adb', 'packages.json', 'addons.json',
@@ -15,9 +16,9 @@ STOCK_INSTALLER = re.compile(r'nanokvm_\d+\.\d+\.\d+\.tar\.gz')
 def newer_public_os(releases, tag, include_beta=False):
     """Return the newer public channel head, if it supersedes tag."""
     def key(value):
-        match = re.fullmatch(r'v(\d+)\.(\d+)\.(\d+)(?:-beta\.([1-9]\d*))?', value)
+        match = OS_TAG.fullmatch(value)
         if match:
-            return (*map(int, match.groups()[:3]), match[4] is None, int(match[4] or 0))
+            return (*map(int, match.groups()[:3]), match[4] is None, int(match[5] or 0))
         return None
 
     target = key(tag)
@@ -46,7 +47,7 @@ def image_versions(name):
 
 
 def storage_tag(version):
-    if not re.fullmatch(r'v\d+\.\d+\.\d+(?:-beta\.[1-9]\d*)?', version):
+    if not OS_TAG.fullmatch(version):
         raise ValueError(f'Unsupported release version: {version}')
     return STORAGE_PREFIX + version
 

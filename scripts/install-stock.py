@@ -22,7 +22,7 @@ REPOSITORY = 'dormancygrace/NanoKVM-OS'
 BASE = 'https://github.com/' + REPOSITORY + '/releases/download/'
 MAX_PACKAGE = 1024**3
 MAX_EXPANDED = 2 * 1024**3
-VERSION = re.compile(r'v([0-9]+\.[0-9]+\.[0-9]+(?:-beta\.[1-9][0-9]*)?)')
+VERSION = re.compile(r'v([0-9]+\.[0-9]+\.[0-9]+(?:-beta(?:\.[1-9][0-9]*)?)?)')
 
 
 class HTTPSOnly(urllib.request.HTTPRedirectHandler):

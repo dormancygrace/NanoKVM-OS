@@ -6,7 +6,7 @@
   A release/X.Y branch can only patch that specific minor line.
 
 Drafts reserve versions. Stable ignores beta releases. --channel beta uses
-the next stable base with -beta.N tags and _betaN APK versions; final stable
+the next stable base with -beta first, then -beta.N tags and matching APK versions; final stable
 supersedes its betas. Each channel follows its newest line, so a beta for an
 older target is refused once a newer beta exists. SD images use the OS release
 version; their presence and historical names do not affect version selection.
@@ -23,7 +23,7 @@ import sys
 from release_assets import newer_public_os
 
 RELEASE = re.compile(r'v(\d+)\.(\d+)\.(\d+)')
-BETA = re.compile(r'v(\d+)\.(\d+)\.(\d+)-beta\.([1-9][0-9]*)')
+BETA = re.compile(r'v(\d+)\.(\d+)\.(\d+)-beta(?:\.([1-9][0-9]*))?')
 BRANCH = re.compile(r'release/(\d+)\.(\d+)')
 
 
@@ -40,12 +40,12 @@ def next_release(releases, kind, ref, channel='stable'):
             raise ValueError('a newer beta target already exists; use its release line')
         candidates = [r for r in releases if (m := BETA.fullmatch(r['tag_name']))
                       and 'v' + '.'.join(m.groups()[:3]) == target]
-        number = max((int(BETA.fullmatch(r['tag_name'])[4]) for r in candidates), default=0) + 1
+        number = max((int(BETA.fullmatch(r['tag_name'])[4] or 0) for r in candidates), default=-1) + 1
         published = [r for r in candidates if not r['draft']]
         if published:
-            result['previous'] = max(published, key=lambda r: int(BETA.fullmatch(r['tag_name'])[4]))['tag_name']
-        result['version'] += f'-beta.{number}'
-        result['apk_version'] += f'_beta{number}'
+            result['previous'] = max(published, key=lambda r: int(BETA.fullmatch(r['tag_name'])[4] or 0))['tag_name']
+        result['version'] += f'-beta.{number}' if number else '-beta'
+        result['apk_version'] += f'_beta{number}' if number else '_beta'
         return result
     releases = stable
     versions = [tuple(map(int, m.groups())) for r in releases if (m := RELEASE.fullmatch(r['tag_name']))]

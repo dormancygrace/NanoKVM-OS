@@ -93,7 +93,7 @@ def main():
         directory = Path(env['OUT']) / 'assets' / 'public'
         validate_public_names(version, list(validate(directory)))
         flags = ['--generate-notes']
-        if '-beta.' in version:
+        if '-beta' in version:
             flags += ['--prerelease', '--latest=false']
         elif newer_public_os(public_list, version):
             flags.append('--latest=false')

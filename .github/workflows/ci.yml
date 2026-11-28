@@ -144,10 +144,19 @@ jobs:
       # Check C906 .4byte/WORD encodings against GNU as/objdump for XTheadVector.
       # The GHASH generator also runs its output against a bit-serial GHASH, the
       # vector Poly1305 generator against a big-integer Poly1305.
+      - name: Refresh the cross-toolchain package index
+        if: needs.changes.outputs.assembly == 'true' || needs.changes.outputs.openssl == 'true'
+        env:
+          CHECK_OPENSSL: ${{ needs.changes.outputs.openssl }}
+        run: |
+          # The Azure mirror can stall on the large cross-toolchain packages.
+          if [ "$CHECK_OPENSSL" = true ] && [ -f /etc/apt/apt-mirrors.txt ]; then
+            sudo sed -i 's|://azure[.]archive[.]ubuntu[.]com/|://archive.ubuntu.com/|g' /etc/apt/apt-mirrors.txt
+          fi
+          sudo apt-get update
       - name: Generated C906 assembly is up to date
         if: needs.changes.outputs.assembly == 'true'
         run: |
-          sudo apt-get update
           sudo apt-get install -y binutils-riscv64-linux-gnu
           cd firmware/cpu/go-crypto-c906
           python3 gen_chacha_linux.py --binutils riscv64-linux-gnu- --check ../../../platform/kernel/0040-crypto-riscv-xtheadvector-chacha.patch
@@ -168,10 +177,6 @@ jobs:
       - name: OpenSSL pinned patches and C906 SHA-256/GHASH arithmetic
         if: needs.changes.outputs.openssl == 'true'
         run: |
-          # The Azure mirror can stall on the large cross-toolchain packages.
-          if [ -f /etc/apt/apt-mirrors.txt ]; then
-            sudo sed -i 's|://azure[.]archive[.]ubuntu[.]com/|://archive.ubuntu.com/|g' /etc/apt/apt-mirrors.txt
-          fi
           sudo apt-get -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o Acquire::Retries=2 install -y gcc-riscv64-linux-gnu qemu-user
           python3 tests/test-openssl-source.py
       - name: Independent add-on repository index

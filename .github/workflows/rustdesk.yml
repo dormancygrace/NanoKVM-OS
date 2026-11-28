@@ -94,6 +94,7 @@ jobs:
       # the payload to root for mkpkg and back to the runner afterwards.
       - name: Host apk
         run: |
+          sudo apt-get update
           sudo apt-get install -y --no-install-recommends fakeroot
           cat > "$RUNNER_TEMP/apk" <<'EOF'
           #!/bin/sh

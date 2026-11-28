@@ -28,6 +28,8 @@
 : "${NANOKVM_WIFI_DRIVER_LOADER:=/usr/libexec/nanokvm/legacy/S25wifimod}"
 : "${NANOKVM_WIFI_DRIVER_WAIT:=50}"
 : "${NANOKVM_MODPROBE:=modprobe}"
+: "${NANOKVM_MODPROBE_DIR:=/etc/modprobe.d}"
+: "${NANOKVM_SYS_MODULE_DIR:=/sys/module}"
 : "${NANOKVM_WIFI_REG_WAIT:=20}"
 : "${NANOKVM_LOGGER:=logger}"
 : "${NANOKVM_WIFI_DHCP_PID:=/run/udhcpc.wlan0.pid}"
@@ -1059,21 +1061,36 @@ restart() {
 # on it unload, and Wi-Fi starts again with them reloaded. Bluetooth turned on
 # comes back with them, also with Wi-Fi off.
 reload_driver() {
+    # Bluetooth is wanted when its module is loaded or its setting is on
+    # (the server's softdep file), so a reload that failed half-way and the
+    # trial rollback after it still bring it back.
     bt=
-    [ ! -d "$NANOKVM_WIFI_NET_DIR" ] || stop
-    if [ -d /sys/module/aic8800_btsdio ]; then
+    if [ -d "$NANOKVM_SYS_MODULE_DIR/aic8800_btsdio" ] ||
+        grep -qs 'aic8800_btsdio' "$NANOKVM_MODPROBE_DIR/nanokvm-bluetooth.conf"; then
         bt=1
-        "$NANOKVM_MODPROBE" -r aic8800_btsdio || return 1
     fi
-    if [ -d /sys/module/aic8800_fdrv ]; then
-        "$NANOKVM_MODPROBE" -r aic8800_fdrv || return 1
+    if [ -d "$NANOKVM_WIFI_NET_DIR" ]; then
+        stop || return 1
     fi
-    if [ -e "$NANOKVM_WIFI_ETC_DIR/wifi.disabled" ]; then
-        [ -z "$bt" ] || "$NANOKVM_WIFI_DRIVER_LOADER" start || return 1
-    else
-        start || return 1
+    failed=
+    if [ -d "$NANOKVM_SYS_MODULE_DIR/aic8800_btsdio" ]; then
+        "$NANOKVM_MODPROBE" -r aic8800_btsdio || failed=1
     fi
-    [ -z "$bt" ] || "$NANOKVM_MODPROBE" aic8800_btsdio
+    if [ -z "$failed" ] && [ -d "$NANOKVM_SYS_MODULE_DIR/aic8800_fdrv" ]; then
+        "$NANOKVM_MODPROBE" -r aic8800_fdrv || failed=1
+    fi
+    if [ -z "$failed" ]; then
+        if [ -e "$NANOKVM_WIFI_ETC_DIR/wifi.disabled" ]; then
+            [ -z "$bt" ] || "$NANOKVM_WIFI_DRIVER_LOADER" start || failed=1
+        else
+            start || failed=1
+        fi
+    fi
+    # Also after a failure: the module loads the Wi-Fi driver it needs.
+    if [ -n "$bt" ] && [ ! -d "$NANOKVM_SYS_MODULE_DIR/aic8800_btsdio" ]; then
+        "$NANOKVM_MODPROBE" aic8800_btsdio || failed=1
+    fi
+    [ -z "$failed" ]
 }
 
 case "${1:-}" in

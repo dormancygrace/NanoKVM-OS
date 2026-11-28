@@ -593,8 +593,20 @@ std::vector<std::string> wifi_standards_paths() { return {vht_path(), he_path()}
 
 Error save_wifi_standards(const WifiStandards &s)
 {
+	// Both files change or neither. When the second write fails, wifi.vht gets its previous content back, or is
+	// removed again when it was absent, so the chip's default applies as before.
+	std::optional<std::string> old_vht;
+	if (exists(vht_path())) {
+		Error read_err;
+		old_vht = read_file(vht_path(), &read_err);
+		if (!old_vht) return read_err ? read_err : make_error("cannot read " + vht_path());
+	}
 	if (auto err = set_flag(vht_path(), s.wifi5)) return err;
-	return set_flag(he_path(), s.wifi5 && s.wifi6);
+	auto err = set_flag(he_path(), s.wifi5 && s.wifi6);
+	if (!err) return err;
+	Error undo = old_vht ? write_file_atomic(vht_path(), *old_vht) : remove(vht_path());
+	if (undo && !(!old_vht && undo.not_exist())) return join_errors({err, wrap("restoring " + vht_path(), undo)});
+	return err;
 }
 
 Error apply_wifi_standards()

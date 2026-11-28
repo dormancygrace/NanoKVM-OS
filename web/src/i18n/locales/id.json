@@ -1149,6 +1149,15 @@
     "confirm": "Ya",
     "cancel": "Tidak"
   },
+  "overview": {
+    "host": {
+      "title": "Komputer host",
+      "powerStatus": "Status daya",
+      "poweredOn": "Menyala",
+      "poweredOff": "Mati",
+      "unknown": "Tidak diketahui"
+    }
+  },
   "dashboard": {
     "title": "Dasbor",
     "freeRam": "RAM bebas",

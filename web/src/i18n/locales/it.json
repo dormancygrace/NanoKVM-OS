@@ -1151,6 +1151,15 @@
     },
     "confirm": "Sì"
   },
+  "overview": {
+    "host": {
+      "title": "Computer host",
+      "powerStatus": "Stato di alimentazione",
+      "poweredOn": "Acceso",
+      "poweredOff": "Spento",
+      "unknown": "Sconosciuto"
+    }
+  },
   "dashboard": {
     "title": "Panoramica",
     "freeRam": "RAM libera",

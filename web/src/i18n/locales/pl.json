@@ -1153,6 +1153,15 @@
     "confirm": "Tak",
     "cancel": "Nie"
   },
+  "overview": {
+    "host": {
+      "title": "Komputer",
+      "powerStatus": "Stan zasilania",
+      "poweredOn": "Włączony",
+      "poweredOff": "Wyłączony",
+      "unknown": "Nieznany"
+    }
+  },
   "dashboard": {
     "title": "Panel informacyjny",
     "freeRam": "Wolna pamięć RAM",

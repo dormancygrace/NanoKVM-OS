@@ -163,6 +163,15 @@
     "openvpnUpConfirm": "{{name}} をオンにしますか?",
     "openvpnUpDescription": "OpenVPN プロファイルはすべての通信をトンネルに送ることがあります(redirect-gateway)。その場合、このページの接続が切れる可能性があります。"
   },
+  "overview": {
+    "host": {
+      "title": "ホスト",
+      "powerStatus": "電源状態",
+      "poweredOn": "電源オン",
+      "poweredOff": "電源オフ",
+      "unknown": "不明"
+    }
+  },
   "dashboard": {
     "title": "ダッシュボード",
     "live": "このページを開いている間は自動更新されます",

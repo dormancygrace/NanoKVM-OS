@@ -1184,6 +1184,15 @@
     "confirm": "Igen",
     "cancel": "Nem"
   },
+  "overview": {
+    "host": {
+      "title": "Gazdagép",
+      "powerStatus": "Tápellátás állapota",
+      "poweredOn": "Bekapcsolva",
+      "poweredOff": "Kikapcsolva",
+      "unknown": "Ismeretlen"
+    }
+  },
   "dashboard": {
     "title": "Áttekintés",
     "freeRam": "Szabad RAM",

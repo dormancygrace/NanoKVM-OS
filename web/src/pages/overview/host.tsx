@@ -7,8 +7,8 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 
 import { changeCapture } from '@/lib/capture-control.ts';
-import { subscribeLEDStatus } from '@/lib/led-status.ts';
-import { atxEnabledAtom } from '@/jotai/atx.ts';
+import { subscribeLiveStatus } from '@/lib/live-status.ts';
+import { atxEnabledAtom, atxLocalChange } from '@/jotai/atx.ts';
 import { captureBusyAtom, captureReadyAtom, isHdmiEnabledAtom } from '@/jotai/screen.ts';
 import { useVirtualDisk } from '@/hooks/useVirtualDisk.ts';
 import { Panel } from '@/components/ui/settings.tsx';
@@ -19,45 +19,41 @@ import { Terminal } from '@/pages/desktop/menu/terminal';
 
 import { cameFrom, settingsPath, wayOf } from './paths.ts';
 
-type Leds = { pwr: boolean; hdd: boolean } | null;
-
-// The power and disk LEDs of the host, where ATX power control is on. leds is
-// null until they are known.
-function useHostLeds() {
-  const atx = useAtomValue(atxEnabledAtom) === true;
-  const [leds, setLeds] = useState<Leds>(null);
-  useEffect(() => (atx ? subscribeLEDStatus(setLeds) : undefined), [atx]);
-  return { atx, leds: atx ? leds : null };
-}
-
-const Dot = ({ on }: { on: boolean }) => (
-  <span
-    aria-hidden="true"
-    className={clsx('size-2 shrink-0 rounded-full', on ? 'bg-success' : 'bg-neutral-500')}
-  />
-);
-
-// The power status of the host, read from its power LED.
-function usePowerStatus() {
+function HostPowerStatus({ header = false }: { header?: boolean }) {
   const { t } = useTranslation();
-  return (on: boolean) => t(on ? 'overview.host.poweredOn' : 'overview.host.poweredOff');
-}
-
-// The power status of the host in one line, with ATX power control.
-export const HostState = () => {
-  const { t } = useTranslation();
-  const { leds } = useHostLeds();
-  const status = usePowerStatus();
-  if (!leds) return null;
+  const [powerOn, setPowerOn] = useState<boolean | null>(null);
+  useEffect(
+    () =>
+      subscribeLiveStatus((live, startedAt) => {
+        if (startedAt >= atxLocalChange.at) setPowerOn(live?.powerOn ?? null);
+      }),
+    []
+  );
+  const status = powerOn === null ? 'unknown' : powerOn ? 'poweredOn' : 'poweredOff';
+  const label = t(`overview.host.${status}`);
+  if (!header) return label;
   return (
     <span className="text-fg-muted flex items-center gap-2 text-sm whitespace-nowrap">
-      <Dot on={leds.pwr} />
+      {powerOn !== null && (
+        <span
+          aria-hidden="true"
+          className={clsx(
+            'size-2 shrink-0 rounded-full',
+            powerOn ? 'bg-success' : 'bg-neutral-500'
+          )}
+        />
+      )}
       {t('settings.keyboardLedStatus.indicatorLabel', {
         label: t('overview.host.powerStatus'),
-        state: status(leds.pwr)
+        state: label
       })}
     </span>
   );
+}
+
+export const HostState = () => {
+  const atx = useAtomValue(atxEnabledAtom);
+  return atx ? <HostPowerStatus header /> : null;
 };
 
 // The capture switch with its name beside it.
@@ -97,15 +93,16 @@ const Line = ({ label, children }: { label: string; children: ReactNode }) => (
 // nothing to show, and no panel.
 export const HostCard = ({ className }: { className?: string }) => {
   const { t } = useTranslation();
-  const { atx, leds } = useHostLeds();
-  const status = usePowerStatus();
+  const atx = useAtomValue(atxEnabledAtom);
   if (!atx) return null;
 
   return (
     <Panel className={clsx('flex flex-col gap-3', className)}>
       <span className="text-fg text-sm font-medium">{t('overview.host.title')}</span>
       <dl className="m-0">
-        <Line label={t('overview.host.powerStatus')}>{leds ? status(leds.pwr) : '—'}</Line>
+        <Line label={t('overview.host.powerStatus')}>
+          <HostPowerStatus />
+        </Line>
       </dl>
     </Panel>
   );

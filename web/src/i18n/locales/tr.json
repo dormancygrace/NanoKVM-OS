@@ -1152,6 +1152,15 @@
     "confirm": "Evet",
     "cancel": "Hayır"
   },
+  "overview": {
+    "host": {
+      "title": "Ana bilgisayar",
+      "powerStatus": "Güç durumu",
+      "poweredOn": "Açık",
+      "poweredOff": "Kapalı",
+      "unknown": "Bilinmiyor"
+    }
+  },
   "dashboard": {
     "title": "Genel bakış",
     "freeRam": "Boş RAM",

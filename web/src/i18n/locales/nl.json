@@ -1153,6 +1153,15 @@
     "confirm": "Ja",
     "cancel": "Nee"
   },
+  "overview": {
+    "host": {
+      "title": "Hostcomputer",
+      "powerStatus": "Voedingsstatus",
+      "poweredOn": "Ingeschakeld",
+      "poweredOff": "Uitgeschakeld",
+      "unknown": "Onbekend"
+    }
+  },
   "dashboard": {
     "title": "Overzicht",
     "freeRam": "Vrij RAM",

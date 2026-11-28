@@ -1151,6 +1151,15 @@
     "confirm": "ใช่",
     "cancel": "ไม่ใช่"
   },
+  "overview": {
+    "host": {
+      "title": "เครื่องโฮสต์",
+      "powerStatus": "สถานะพลังงาน",
+      "poweredOn": "เปิดเครื่อง",
+      "poweredOff": "ปิดเครื่อง",
+      "unknown": "ไม่ทราบ"
+    }
+  },
   "dashboard": {
     "title": "ภาพรวม",
     "freeRam": "RAM ว่าง",

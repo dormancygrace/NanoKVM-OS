@@ -8,6 +8,11 @@ there is no historical event replay. Idle connections receive a comment every
 terminate the stream. With ATX already off the endpoint returns HTTP 204 and
 does not open GPIO lines.
 
+The overview reads `powerOn` from the shared `GET /api/vm/live-status` poll.
+A wired power LED gives `true` or `false`. With ATX off, no LED line or sample,
+or the BMC setting **Power LED connected to the host** switched off, the value
+is `null`. Viewers and administrators receive the same power status.
+
 One shared GPIO monitor reads the active-low Power and HDD inputs.
 It waits for GPIO edges and services a busy line at most once every 20 ms.
 A blink that ends before the GPIO level is read still counts as activity. HDD

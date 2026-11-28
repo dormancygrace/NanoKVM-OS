@@ -2,10 +2,12 @@
 
 #include "api/response.hpp"
 #include "auth/session.hpp"
+#include "bmc/config.hpp"
 #include "input/hid.hpp"
 #include "system/atx.hpp"
 #include "system/failsafe.hpp"
 #include "system/gpio.hpp"
+#include "system/hardware.hpp"
 #include "usb/composition.hpp"
 #include "video/hdmi.hpp"
 
@@ -33,16 +35,22 @@ void add_live_status_route(http::Router &router)
 		bool admin = req.auth && req.auth->role == "admin";
 		bool atx_on = atx::enabled();
 		std::string gpio = "null";
-		// With ATX off the LED monitor does not run: no gpio.
-		if (atx_on)
-			if (auto leds = gpio::current_leds()) gpio = std::format(R"({{"pwr":{},"hdd":{}}})", leds->power, leds->hdd);
+		const char *power_on = "null";
+		if (atx_on) {
+			if (auto leds = gpio::current_leds()) {
+				gpio = std::format(R"({{"pwr":{},"hdd":{}}})", leds->power, leds->hdd);
+				// The raw pin also reads low on a disconnected header.
+				if (!hardware().gpio_power_led.empty() && bmc::power_led_connected(bmc::config_path))
+					power_on = leds->power ? "true" : "false";
+			}
+		}
 		auto f = input::hid::input_functions();
 		std::string input = std::format(R"({{"absolute":{},"available":{},"keyboard":{},"relative":{}}})", f.absolute,
 		                                f.keyboard || f.relative || f.absolute, f.keyboard, f.relative);
 		std::string audio = std::format(R"({{"audio":{},"bitrate":192000,"complexity":3}})", audio_enabled());
-		std::string data = std::format(R"({{"recovery":{},"hdmi":{},"gpio":{},"input":{},"audio":{},"usb":{},"atx":{}}})",
+		std::string data = std::format(R"({{"recovery":{},"hdmi":{},"gpio":{},"input":{},"audio":{},"usb":{},"atx":{},"powerOn":{}}})",
 		                               failsafe::status_json(), video::hdmi::state_json(), gpio, input, audio,
-		                               admin ? usb::state_json() : "null", atx_on);
+		                               admin ? usb::state_json() : "null", atx_on, power_on);
 		api::send(res, 0, "success", data);
 	}));
 }

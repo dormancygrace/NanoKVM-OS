@@ -1147,6 +1147,15 @@
     },
     "cancel": "取消"
   },
+  "overview": {
+    "host": {
+      "title": "主機",
+      "powerStatus": "電源狀態",
+      "poweredOn": "已開機",
+      "poweredOff": "已關機",
+      "unknown": "未知"
+    }
+  },
   "dashboard": {
     "title": "儀表板",
     "freeRam": "可用記憶體",

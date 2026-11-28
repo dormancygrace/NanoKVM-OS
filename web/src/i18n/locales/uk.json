@@ -1153,6 +1153,15 @@
     "confirm": "Так",
     "cancel": "Ні"
   },
+  "overview": {
+    "host": {
+      "title": "Комп’ютер",
+      "powerStatus": "Стан живлення",
+      "poweredOn": "Увімкнений",
+      "poweredOff": "Вимкнений",
+      "unknown": "Невідомо"
+    }
+  },
   "dashboard": {
     "title": "Огляд",
     "freeRam": "Вільна RAM",

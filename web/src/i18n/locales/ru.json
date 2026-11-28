@@ -174,7 +174,8 @@
       "title": "Компьютер",
       "powerStatus": "Питание",
       "poweredOn": "Включён",
-      "poweredOff": "Выключен"
+      "poweredOff": "Выключен",
+      "unknown": "Неизвестно"
     },
     "screen": {
       "title": "Удалённая консоль",

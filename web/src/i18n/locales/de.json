@@ -163,6 +163,15 @@
     "openvpnUpConfirm": "{{name}} einschalten?",
     "openvpnUpDescription": "Ein OpenVPN-Profil kann den gesamten Verkehr durch den Tunnel leiten (redirect-gateway). Dann kann diese Seite ihre Verbindung verlieren."
   },
+  "overview": {
+    "host": {
+      "title": "Host",
+      "powerStatus": "Betriebszustand",
+      "poweredOn": "Eingeschaltet",
+      "poweredOff": "Ausgeschaltet",
+      "unknown": "Unbekannt"
+    }
+  },
   "dashboard": {
     "title": "Dashboard",
     "live": "Wird aktualisiert, solange diese Seite geöffnet ist",

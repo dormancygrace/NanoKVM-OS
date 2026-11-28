@@ -1151,6 +1151,15 @@
     },
     "confirm": "Sí"
   },
+  "overview": {
+    "host": {
+      "title": "Ordinador",
+      "powerStatus": "Estat de l’alimentació",
+      "poweredOn": "Engegat",
+      "poweredOff": "Apagat",
+      "unknown": "Desconegut"
+    }
+  },
   "dashboard": {
     "title": "Tauler de control",
     "freeRam": "RAM lliure",

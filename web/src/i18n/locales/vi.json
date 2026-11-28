@@ -1152,6 +1152,15 @@
     "confirm": "Có",
     "cancel": "Không"
   },
+  "overview": {
+    "host": {
+      "title": "Máy chủ",
+      "powerStatus": "Trạng thái nguồn",
+      "poweredOn": "Đang bật",
+      "poweredOff": "Đã tắt",
+      "unknown": "Không rõ"
+    }
+  },
   "dashboard": {
     "title": "Tổng quan",
     "freeRam": "RAM trống",

@@ -624,7 +624,7 @@ export const Wifi = () => {
       {state?.supported && state.apMode && <IPv6 name="wlan0" />}
 
       {/* Rarely needed radio settings, at the bottom and folded. */}
-      {state?.supported && standards?.supported && (
+      {state?.supported && !state.apMode && standards?.supported && (
         <Collapse
           items={[
             {

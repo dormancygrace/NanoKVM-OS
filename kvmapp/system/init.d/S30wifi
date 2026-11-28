@@ -1066,7 +1066,7 @@ reload_driver() {
     # trial rollback after it still bring it back.
     bt=
     if [ -d "$NANOKVM_SYS_MODULE_DIR/aic8800_btsdio" ] ||
-        grep -qs 'aic8800_btsdio' "$NANOKVM_MODPROBE_DIR/nanokvm-bluetooth.conf"; then
+        grep -Eqs '^[[:space:]]*softdep[[:space:]]+aic8800_fdrv[[:space:]]+post:[[:space:]]+aic8800_btsdio([[:space:]]|$)' "$NANOKVM_MODPROBE_DIR/nanokvm-bluetooth.conf"; then
         bt=1
     fi
     if [ -d "$NANOKVM_WIFI_NET_DIR" ]; then

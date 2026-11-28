@@ -8,8 +8,8 @@ import { showRequestError } from '@/lib/show-request-error.ts';
 import { confirmAction } from '@/components/ui/confirm.ts';
 import { SettingRow } from '@/components/ui/settings.tsx';
 
-// Wi-Fi 5 (802.11ac) and Wi-Fi 6 (802.11ax) of the AIC8801. Its Wi-Fi 6 links
-// stall transmissions for seconds, so both are off unless turned on here.
+// Wi-Fi 5 defaults on for both chips. Wi-Fi 6 defaults on for the D80 and off
+// for the AIC8801, whose Wi-Fi 6 links can stall for seconds.
 // Changing them reloads the Wi-Fi driver, so it asks first.
 export const WifiStandards = ({
   state,

@@ -317,9 +317,9 @@ Error restart_wifi_country();
 std::string wifi_country_json(const std::string &country, const std::string &active,
                               const std::optional<std::vector<std::string>> &supported, const std::string &trial_json);
 
-// --- Wi-Fi 5 / Wi-Fi 6 of the AIC8801 -------------------------------------------------------------------------------
-// Its Wi-Fi 6 (HE) links stall transmissions for seconds; both standards are off unless turned on here (flag files
-// wifi.vht and wifi.he in /etc/kvm). S25wifimod turns them into driver options; they take effect on a driver reload.
+// --- Wi-Fi 5 / Wi-Fi 6 of the AIC8801 and AIC8800D80 ---------------------------------------------------------------
+// Wi-Fi 5 defaults on for both chips. Wi-Fi 6 defaults off on the AIC8801 and on for the D80. S25wifimod reads
+// wifi.vht and wifi.he in /etc/kvm when loading the driver.
 
 struct WifiStandards {
 	bool wifi5 = false, wifi6 = false;

@@ -44,7 +44,7 @@ def recipe(name, addons=ADDONS):
         raise ValueError(f'{name}: bad name or version in addon.json')
     # The first NanoKVM OS release with what the add-on needs of it: a stable
     # APK version, or a beta's (3.5.0_beta1), which the stable release satisfies.
-    if not re.fullmatch(r'\d+\.\d+\.\d+(_beta[1-9][0-9]*)?', r.get('os', '')) or 'nanokvm-os' in r['depends']:
+    if not re.fullmatch(r'\d+\.\d+\.\d+(?:_beta(?:[1-9][0-9]*)?)?', r.get('os', '')) or 'nanokvm-os' in r['depends']:
         raise ValueError(f'{name}: addon.json needs "os", the minimum NanoKVM OS release')
     # One of: models, a .NET program for the managed computer.
     if sum(kind in r for kind in KINDS) != 1:

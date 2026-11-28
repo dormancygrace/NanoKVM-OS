@@ -66,11 +66,11 @@ def component_versions():
 
 def release_revision(version):
     """An ordered APK revision unique to this OS release across release branches."""
-    match = re.fullmatch(r'(\d+)\.(\d+)\.(\d+)(?:_beta([1-9]\d*))?', version)
+    match = re.fullmatch(r'(\d+)\.(\d+)\.(\d+)(?:_beta((?:[1-9]\d*)?))?', version)
     if not match:
         raise ValueError(f'Unsupported OS release version: {version}')
     major, minor, patch = map(int, match.groups()[:3])
-    stage = int(match[4]) if match[4] else 999
+    stage = int(match[4] or 0) if match[4] is not None else 999
     if minor > 999 or patch > 999 or (match[4] and stage >= 999):
         raise ValueError(f'OS release exceeds the APK revision fields: {version}')
     return ((major * 1000 + minor) * 1000 + patch) * 1000 + stage

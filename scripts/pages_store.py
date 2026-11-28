@@ -197,7 +197,7 @@ class Store:
                 if not REQUIRED <= files.keys():
                     raise ValueError('Incomplete OS metadata')
                 manifest = json.loads(self.get(files['packages.json']))
-                if manifest['release'] != tag[1:].replace('-beta.', '_beta'):
+                if manifest['release'] != tag[1:].replace('-beta', '_beta').replace('_beta.', '_beta'):
                     raise ValueError('Wrong OS manifest version')
                 # Unchanged packages may originate many releases earlier. Keep
                 # the complete dependency closure, not just changed APKs.
@@ -444,7 +444,7 @@ def trusted_run(run, kind=None):
         allowed_ref = workflow == 'release.yml' and run['event'] == 'workflow_dispatch'
     else:
         allowed_ref = branch == 'main' or (workflow == 'release.yml' and
-                      re.fullmatch(r'(release/\d+\.\d+|v\d+\.\d+\.\d+(?:-beta\.\d+)?)', branch))
+                      re.fullmatch(r'(release/\d+\.\d+|v\d+\.\d+\.\d+(?:-beta(?:\.[1-9]\d*)?)?)', branch))
     return (workflow in WORKFLOWS and (kind is None or WORKFLOWS[workflow] == kind)
             and run['event'] in ('workflow_dispatch', 'push')
             and run['head_repository']['full_name'] == a.REPOSITORY and bool(allowed_ref))

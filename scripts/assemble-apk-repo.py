@@ -45,11 +45,10 @@ from pathlib import Path
 from urllib.parse import quote, urlsplit
 
 import addon_packages
-from release_assets import STORAGE_PREFIX, STORAGE_MARKER, storage_tag, image_versions
+from release_assets import OS_TAG as VERSION, STORAGE_PREFIX, STORAGE_MARKER, storage_tag, image_versions
 
 ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = 'dormancygrace/NanoKVM-OS'
-VERSION = re.compile(r'v(\d+)\.(\d+)\.(\d+)(?:-beta\.([1-9][0-9]*))?')
 INDEXES = ('APKINDEX.tar.gz', 'Packages.adb')
 MARKER = '.nanokvm-apk-repository'
 MARKER_CONTENT = 'NanoKVM APK repository assembler v1\n'
@@ -171,7 +170,7 @@ def order(release):
     match = VERSION.fullmatch(release['tag_name'])
     if match:
         # Stable X.Y.Z supersedes every X.Y.Z-beta.N, as it does in APK.
-        return (1, tuple(map(int, match.groups()[:3])), not bool(match[4]), int(match[4] or 0))
+        return (1, tuple(map(int, match.groups()[:3])), not bool(match[4]), int(match[5] or 0))
     return (0, (), False, release['published_at'])
 
 

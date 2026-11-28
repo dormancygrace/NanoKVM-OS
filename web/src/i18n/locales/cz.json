@@ -2552,6 +2552,15 @@
       "changeNanokvm": "Monitor se opět hlásí jako NanoKVM; počítač jej znovu rozpozná."
     }
   },
+  "overview": {
+    "host": {
+      "title": "Počítač",
+      "powerStatus": "Stav napájení",
+      "poweredOn": "Zapnutý",
+      "poweredOff": "Vypnutý",
+      "unknown": "Neznámý"
+    }
+  },
   "dashboard": {
     "states": {
       "running": "Připojeno",

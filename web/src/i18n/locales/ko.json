@@ -1152,6 +1152,15 @@
     "confirm": "네",
     "cancel": "아니오"
   },
+  "overview": {
+    "host": {
+      "title": "호스트",
+      "powerStatus": "전원 상태",
+      "poweredOn": "켜짐",
+      "poweredOff": "꺼짐",
+      "unknown": "알 수 없음"
+    }
+  },
   "dashboard": {
     "title": "대시보드",
     "freeRam": "사용 가능한 RAM",

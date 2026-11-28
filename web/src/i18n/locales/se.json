@@ -1153,6 +1153,15 @@
     "confirm": "Ja",
     "cancel": "Nej"
   },
+  "overview": {
+    "host": {
+      "title": "Värddator",
+      "powerStatus": "Strömstatus",
+      "poweredOn": "På",
+      "poweredOff": "Av",
+      "unknown": "Okänd"
+    }
+  },
   "dashboard": {
     "title": "Översikt",
     "freeRam": "Ledigt RAM",

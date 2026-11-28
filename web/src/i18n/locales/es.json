@@ -163,6 +163,15 @@
     "openvpnUpConfirm": "¿Activar {{name}}?",
     "openvpnUpDescription": "Un perfil de OpenVPN puede enviar todo el tráfico por el túnel (redirect-gateway). En ese caso, esta página puede perder su conexión."
   },
+  "overview": {
+    "host": {
+      "title": "Equipo",
+      "powerStatus": "Estado de alimentación",
+      "poweredOn": "Encendido",
+      "poweredOff": "Apagado",
+      "unknown": "Desconocido"
+    }
+  },
   "dashboard": {
     "title": "Panel",
     "live": "Se actualiza mientras esta página está abierta",

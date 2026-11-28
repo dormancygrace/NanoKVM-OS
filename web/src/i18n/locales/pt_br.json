@@ -1154,6 +1154,15 @@
     "confirm": "Sim",
     "cancel": "Não"
   },
+  "overview": {
+    "host": {
+      "title": "Computador",
+      "powerStatus": "Estado de energia",
+      "poweredOn": "Ligado",
+      "poweredOff": "Desligado",
+      "unknown": "Desconhecido"
+    }
+  },
   "dashboard": {
     "title": "Painel",
     "freeRam": "RAM livre",

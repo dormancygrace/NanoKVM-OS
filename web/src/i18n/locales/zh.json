@@ -163,6 +163,15 @@
     "openvpnUpConfirm": "启用 {{name}}？",
     "openvpnUpDescription": "OpenVPN 配置文件可能将所有流量经由隧道发送（redirect-gateway）。若如此，本页面可能失去连接。"
   },
+  "overview": {
+    "host": {
+      "title": "主机",
+      "powerStatus": "电源状态",
+      "poweredOn": "已开机",
+      "poweredOff": "已关机",
+      "unknown": "未知"
+    }
+  },
   "dashboard": {
     "title": "仪表盘",
     "live": "页面打开期间实时更新",

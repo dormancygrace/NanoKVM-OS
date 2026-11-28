@@ -172,7 +172,10 @@
     "nothingFound": "Ничего не найдено",
     "host": {
       "title": "Компьютер",
-      "noImage": "Образ не подключён"
+      "powerStatus": "Питание",
+      "poweredOn": "Включён",
+      "poweredOff": "Выключен",
+      "unknown": "Неизвестно"
     },
     "screen": {
       "title": "Удалённая консоль",

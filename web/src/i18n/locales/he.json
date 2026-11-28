@@ -589,6 +589,15 @@
       "error": "שגיאה"
     }
   },
+  "overview": {
+    "host": {
+      "title": "מחשב מארח",
+      "powerStatus": "מצב הפעלה",
+      "poweredOn": "פועל",
+      "poweredOff": "כבוי",
+      "unknown": "לא ידוע"
+    }
+  },
   "dashboard": {
     "title": "לוח בקרה",
     "freeRam": "זיכרון RAM פנוי",

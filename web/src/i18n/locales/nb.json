@@ -1152,6 +1152,15 @@
     "confirm": "Ja",
     "cancel": "Nei"
   },
+  "overview": {
+    "host": {
+      "title": "Vertsmaskin",
+      "powerStatus": "Strømstatus",
+      "poweredOn": "På",
+      "poweredOff": "Av",
+      "unknown": "Ukjent"
+    }
+  },
   "dashboard": {
     "title": "Oversikt",
     "freeRam": "Ledig RAM",

@@ -4,7 +4,7 @@
   "license": "Apache-2.0",
   "description": "NanoKVM text recognition: the text detection model (PaddleOCR PP-OCRv6 medium) for the TPU",
   "url": "https://github.com/dormancygrace/NanoKVM-OS/blob/main/tpu/README.md",
-  "os": "5.0.0_beta1",
+  "os": "5.0.1",
   "depends": "nanokvm-tpu-abi=1",
   "models": [
     "ocr-det.cvimodel"

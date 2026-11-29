@@ -266,6 +266,15 @@
       "lock_entry": "libspng"
     },
     {
+      "name": "live555",
+      "path": "platform/sources.lock",
+      "pattern": "live\\.([0-9.]+)\\.tar\\.gz",
+      "kind": "index",
+      "url": "https://download.videolan.org/pub/contrib/live555/",
+      "upstream_pattern": "live\\.([0-9]{4}\\.[0-9]{2}\\.[0-9]{2})\\.tar\\.gz",
+      "lock_entry": "live555"
+    },
+    {
       "name": "curl",
       "path": "platform/sources.lock",
       "pattern": "curl-([0-9.]+)\\.tar\\.xz",

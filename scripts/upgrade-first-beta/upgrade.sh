@@ -1,6 +1,6 @@
 #!/bin/sh
 # One-time opt-in for the original 5.0.0-beta, whose updater predates the
-# separate 5.x feeds. Run on the device with major-world.sh beside this file.
+# separate 5.x feeds. Run on the device from the complete upgrade-first-beta directory.
 set -eu
 die() { echo "$*" >&2; exit 1; }
 
@@ -86,20 +86,7 @@ PLAN
 check_plan() {
     # Overlay APK's simulated steps on the installed database, then compare
     # every resulting core version with the isolated signed Stable index.
-    awk -v targets="$targets" '
-    FILENAME != "-" { if (/^P:/) name=substr($0,3); if (/^V:/) versions[name]=substr($0,3); next }
-    /^\([0-9]+\/[0-9]+\) / {
-        name=$3; sub(/@.*$/, "", name); version=$NF; gsub(/[()]/, "", version)
-        if ($2=="Purging") delete versions[name]; else versions[name]=version
-    }
-    END {
-        n=split(targets,rows,"\n")
-        for (i=1;i<=n;i++) {
-            split(rows[i],p," ")
-            if (versions[p[1]]!=p[2]) { print "Unexpected version for " p[1] > "/dev/stderr"; bad=1 }
-        }
-        exit bad
-    }' /lib/apk/db/installed -
+    awk -v targets="$targets" -f "$dir/check-plan.awk" /lib/apk/db/installed -
 }
 plan=$(apk --cache-max-age=1440 --repository "$target" add --simulate --upgrade "$floor") || die 'Could not resolve the Stable package set.'
 echo "$plan"

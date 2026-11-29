@@ -1217,27 +1217,41 @@ previous_file() {
 # the packages.json of the previous release. Without it, or before the first
 # release with packages.json, build every package.
 package_versions() {
-    local v=$b/build/versions apkver dir=$b/build/repo/stock/recipes/riscv64 file sum baseline previous=()
+    local v=$b/build/versions apkver dir=$b/build/repo/stock/recipes/riscv64 file sum source feed baseline peer_feed= primary_manifest peer_manifest previous=()
     apkver=${NANOKVM_APK_VERSION:-$(sed -n 's/^NANOKVM_APK_VERSION=//p' "$repo/firmware/alpine/release.env")}
     mkdir -p "$v"
     if [ -n "${NANOKVM_PREVIOUS:-}" ] && previous_file packages.json "$v/previous.json"; then
+        primary_manifest=$v/previous.json
         case $NANOKVM_PREVIOUS in
             https://dormancygrace.github.io/NanoKVM-OS/beta/alpine/*)
-                baseline=$("$host/python3" "$repo/scripts/package-versions.py" baseline --version "$apkver" --previous "$v/previous.json")
-                if [ "$baseline" = stable ]; then
-                    NANOKVM_PREVIOUS=${NANOKVM_PREVIOUS/\/beta\/alpine\//\/alpine\/}
-                    previous_file packages.json "$v/previous.json" || { echo "Missing stable package manifest" >&2; exit 1; }
+                peer_feed=${NANOKVM_PREVIOUS/\/beta\/alpine\//\/alpine\/}
+                peer_manifest=$v/stable.json
+                baseline=$("$host/python3" "$repo/scripts/package-versions.py" baseline --version "$apkver" --previous "$primary_manifest")
+                if NANOKVM_PREVIOUS=$peer_feed previous_file packages.json "$peer_manifest"; then
+                    if [ "$baseline" = stable ]; then
+                        feed=$NANOKVM_PREVIOUS
+                        NANOKVM_PREVIOUS=$peer_feed
+                        peer_feed=$feed
+                        primary_manifest=$v/stable.json
+                        peer_manifest=$v/previous.json
+                    fi
+                    previous+=(--peer "$peer_manifest")
+                elif [ "$baseline" = stable ]; then
+                    echo "Missing stable package manifest" >&2
+                    exit 1
                 fi ;;
         esac
-        previous=(--previous "$v/previous.json")
+        previous+=(--previous "$primary_manifest")
     fi
     "$host/python3" "$repo/scripts/package-versions.py" select --payloads "$b/build/payloads" \
         --recipes "$repo/firmware/alpine/packages" --version "$apkver" "${previous[@]}" --output "$v"
     [ "${#previous[@]}" -gt 0 ] || return 0
     mkdir -p "$dir"
-    "$host/python3" "$repo/scripts/package-versions.py" reused --versions "$v/versions.json" --previous "$v/previous.json" > "$v/reused"
-    while read -r file sum; do
-        previous_file "$file" "$dir/$file" || { echo "$NANOKVM_PREVIOUS/$file is missing" >&2; exit 1; }
+    "$host/python3" "$repo/scripts/package-versions.py" reused --versions "$v/versions.json" "${previous[@]}" > "$v/reused"
+    while read -r file sum source; do
+        feed=$NANOKVM_PREVIOUS
+        if [ "$source" = peer ]; then feed=$peer_feed; fi
+        NANOKVM_PREVIOUS=$feed previous_file "$file" "$dir/$file" || { echo "$feed/$file is missing" >&2; exit 1; }
         echo "$sum  $dir/$file" | sha256sum -c --quiet || { echo "$file differs from packages.json" >&2; exit 1; }
     done < "$v/reused"
 }

@@ -28,7 +28,7 @@ Environment:
   ABUILD_FLAGS  optional abuild flags (for example -F in an isolated chroot)
   PACKAGER_PRIVKEY / PACKAGER_PUBKEY  ECDSA private/public key paths
   PKGVER        package version (default: firmware/alpine/release.env)
-  PKGVERSIONS   optional file of "NAME VERSION CHANGED PKGREL" lines
+  PKGVERSIONS   optional file of "NAME VERSION CHANGED PKGREL [exact]" lines
                 (scripts/package-versions.py). A package with CHANGED 0 keeps
                 its published file, which must already be in the repository.
 EOF
@@ -165,12 +165,19 @@ export REPODEST SRCDEST PKGVER
 # nanokvm-release: V_nanokvm_web for nanokvm-web, and so on.
 packages="nanokvm-keys nanokvm-base nanokvm-kernel nanokvm-kmod nanokvm-firmware nanokvm-bootloader \
 	 nanokvm nanokvm-web nanokvm-zlib nanokvm-musl nanokvm-openssl3 nanokvm-openssl nanokvm-exfatprogs1 nanokvm-exfatprogs nanokvm-i2c-tools nanokvm-tpu nanokvm-release"
+# Only an exceptional stable downgrade needs an exact dependency. Names come
+# from the fixed package list; older three/four-column manifests have no marker.
+exact_components=
 for pkg in $packages; do
+	if [ "$(pkg_field "$pkg" 5)" = exact ]; then
+		exact_components="${exact_components:+$exact_components|}$pkg"
+	fi
 	key=$(echo "$pkg" | tr - _)
 	version=$(pkg_version "$pkg")
 	revision=$(pkg_revision "$pkg")
 	export "V_$key=$version" "F_$key=$version-r$revision"
 done
+export exact_components
 
 # APK v2's historical RSA256 marker selects SHA-256 in apk-tools; OpenSSL
 # selects the signature algorithm from the PEM key. With our validated EC key

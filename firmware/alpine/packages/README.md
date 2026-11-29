@@ -46,16 +46,23 @@ changes that identifier once, rebuilding every core package:
 - `nanokvm-kernel` and `nanokvm-kmod` share the upstream Linux version and
   revision. A change to either rebuilds the pair;
 - `nanokvm-openssl3` and `nanokvm-exfatprogs1` use the upstream OpenSSL and
-  exfatprogs versions. Their revisions and the Linux package revision identify the OS build that last changed their content.
-  The decimal revision encodes OS major, three-digit minor, three-digit patch
-  and three-digit beta number (999 for stable). This keeps maintenance releases
-  and beta builds ordered even when published on different branches. The first
-  published beta of each OS version builds these four packages so a device on a later
-  maintenance release can still upgrade to the published beta.
+  exfatprogs versions. When the upstream version, recipe and payload match
+  either published channel, both channels reuse the same signed APK. The
+  kernel and modules must match together. A changed build uses its OS release's
+  reserved revision (major, three-digit minor, patch and beta number, with 999
+  for stable). Maintenance builds keep their own numbers even while a signed
+  draft beta is waiting to be published;
+- `nanokvm-musl` follows upstream with the short revision in its recipe.
+  Both channels share a single revision sequence for the same musl version.
 
-`nanokvm-release` depends directly on the selected versions of all components
-(`V_nanokvm_web` and so on in the build environment), including the server and
-web UI. It provides the old `nanokvm-app` name at its own version, so existing
+The stable `nanokvm-release` normally uses minimum versions. If stable previously
+shipped a higher revision of the same upstream component, it pins that component
+until the new stable revision overtakes it. This lets apk replace a superseded
+build when a maintenance release follows a shared beta APK.
+The beta metapackage requires the exact versions and revisions of those
+components from its build manifest. An ordinary APK upgrade to that beta
+selects its tested build even if a newer revision is installed from stable.
+The independent add-ons and Alpine dependencies keep their own policies. It provides the old `nanokvm-app` name at its own version, so existing
 world selections do not require a separate compatibility package. A device may
 therefore show `nanokvm-web` 3.3.0 next to `nanokvm-release` 3.5.0. The packages
 step reads the previous repository from `NANOKVM_PREVIOUS`, a URL or a

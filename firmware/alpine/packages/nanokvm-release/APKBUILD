@@ -7,11 +7,20 @@ arch="riscv64"
 license="GPL-3.0-only"
 # Historic C906 packages provide this artificial revision at priority 100.
 # Migrate explicit i2c-tools world entries to the Alpine package on upgrade.
-depends="!i2c-tools=4.4-r100 alpine-base busybox-extras tzdata busybox-openrc !openvpn3 !openssl4-libs avahi avahi-openrc bash chrony chrony-openrc curl dbus dbus-openrc dnsmasq iproute2-tc nftables openresolv util-linux wireguard-tools ca-certificates coreutils eudev nanokvm-exfatprogs1>=${F_nanokvm_exfatprogs1:?missing selected exfatprogs version} f2fs-tools hostapd i2c-tools iproute2 iw kmod libgcc libstdc++ openssh nanokvm-openssl3>=${F_nanokvm_openssl3:?missing selected OpenSSL version} util-linux-misc wpa_supplicant nanokvm-keys>=${V_nanokvm_keys:-$pkgver}-r0 nanokvm-base>=${V_nanokvm_base:-$pkgver}-r0 nanokvm-kernel>=${F_nanokvm_kernel:?missing selected kernel version} nanokvm-kmod>=${F_nanokvm_kmod:?missing selected module version} nanokvm-firmware>=${V_nanokvm_firmware:-$pkgver}-r0 nanokvm-bootloader>=${V_nanokvm_bootloader:-$pkgver}-r0 nanokvm>=${V_nanokvm:-$pkgver}-r0 nanokvm-web>=${V_nanokvm_web:-$pkgver}-r0 nanokvm-zlib>=${V_nanokvm_zlib:-$pkgver}-r0 nanokvm-musl>=${F_nanokvm_musl:?missing selected musl version} nanokvm-tpu>=${V_nanokvm_tpu:-$pkgver}-r0 nanokvm-rustdesk nanokvm-host-sensors nanokvm-model-screen"
+depends="!i2c-tools=4.4-r100 alpine-base busybox-extras tzdata busybox-openrc !openvpn3 !openssl4-libs avahi avahi-openrc bash chrony chrony-openrc curl dbus dbus-openrc dnsmasq iproute2-tc nftables openresolv util-linux wireguard-tools ca-certificates coreutils eudev nanokvm-exfatprogs1>=${F_nanokvm_exfatprogs1:?} f2fs-tools hostapd i2c-tools iproute2 iw kmod libgcc libstdc++ openssh nanokvm-openssl3>=${F_nanokvm_openssl3:?} util-linux-misc wpa_supplicant nanokvm-keys>=${V_nanokvm_keys:-$pkgver}-r0 nanokvm-base>=${V_nanokvm_base:-$pkgver}-r0 nanokvm-kernel>=${F_nanokvm_kernel:?} nanokvm-kmod>=${F_nanokvm_kmod:?} nanokvm-firmware>=${V_nanokvm_firmware:-$pkgver}-r0 nanokvm-bootloader>=${V_nanokvm_bootloader:-$pkgver}-r0 nanokvm>=${V_nanokvm:-$pkgver}-r0 nanokvm-web>=${V_nanokvm_web:-$pkgver}-r0 nanokvm-zlib>=${V_nanokvm_zlib:-$pkgver}-r0 nanokvm-musl>=${F_nanokvm_musl:?} nanokvm-tpu>=${V_nanokvm_tpu:-$pkgver}-r0 nanokvm-rustdesk nanokvm-host-sensors nanokvm-model-screen"
 # The last three are built and published on their own (scripts/addon_packages.py
 # BASE) and come from the add-on repository, by name only: each keeps its own
 # version and release, and a new one reaches devices without an OS release.
 # They stay off until switched on.
+# The beta metapackage selects the tested builds, including a component
+# superseded on stable. Leave Alpine dependencies and independent add-ons alone.
+case "$pkgver" in
+    *_beta*) exact_pattern='nanokvm(-[a-z0-9-]+)?' ;;
+    *)       exact_pattern=${exact_components:-} ;;
+esac
+if [ -n "$exact_pattern" ]; then
+    depends=$(printf '%s\n' "$depends" | sed -E "s/(^| )($exact_pattern)>=/\1\2=/g")
+fi
 source="$pkgname-$pkgver.tar.gz"
 # /kvmapp/version moved here from nanokvm (3.3.0).
 replaces="nanokvm"

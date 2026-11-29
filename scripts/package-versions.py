@@ -119,16 +119,14 @@ def content(payloads, recipes, name):
                            + ' recipe ' + tree_digest(recipe)).encode()).hexdigest()
 
 
-def select(payloads, recipes, version, previous):
+def select(payloads, recipes, version, previous, peer=None):
     """{name: {version, content, changed}}; previous is a packages.json or None."""
     revision = release_revision(version)
-    # A maintenance release can follow a newer beta. Never inherit future APKs.
+    # OS-versioned packages on a maintenance release stay on their own release line.
     published = (previous or {}).get('packages', {})
     if previous and release_revision(previous['release']) > revision:
         published = {}
-    release_line, beta, _ = version.partition('_beta')
-    previous_line, previous_beta, _ = (previous or {}).get('release', '').partition('_beta')
-    first_published_beta = bool(beta and (not previous_beta or previous_line != release_line))
+    channels = [m for m in (previous, peer) if m]
     chosen = {}
     components = component_versions()
     for name in PACKAGES:
@@ -141,32 +139,48 @@ def select(payloads, recipes, version, previous):
             re.search(r'_(alpha|beta|pre|rc)', old['version']))
         changed = promote or name in ALWAYS or old is None or old.get('content_sha256') != digest
         chosen[name] = {'version': version if changed else old['version'], 'content_sha256': digest, 'changed': changed}
-    # These upstream versions advance independently of the OS. At the same
-    # upstream version, a changed build must sort after the previous APK,
-    # including when it first reaches devices through the beta channel.
-    for group in (KERNEL, ('nanokvm-openssl3',), ('nanokvm-exfatprogs1',)):
+    # For upstream-versioned components the signed file can come from either channel.
+    # Kernel and kmod form a single build and point at the same revision.
+    for group in (KERNEL, ('nanokvm-openssl3',), ('nanokvm-exfatprogs1',), ('nanokvm-musl',)):
         upstream = components[group[0]]
-        old = [published.get(n, {}) for n in group]
-        changed = any(chosen[n]['changed'] or p.get('version') != upstream or 'pkgrel' not in p
-                      for n, p in zip(group, old))
-        # Establish a revision for the new beta line before a lower-numbered
-        # stable maintenance release can publish different bytes. A device
-        # can then switch to this beta via an ordinary APK upgrade.
-        changed = changed or first_published_beta
-        for name, prior in zip(group, old):
-            chosen[name].update(version=upstream, changed=changed,
-                                pkgrel=revision if changed else prior['pkgrel'])
-    # musl uses an explicit packaging revision shared by the stable and beta branches.
-    name = 'nanokvm-musl'
-    old = published.get(name, {})
-    upstream = components[name]
-    pkgrel = musl_revision(recipes)
-    same_upstream = old.get('version') == upstream
-    last_rel = old.get('pkgrel', 0)
-    changed = chosen[name]['changed'] or not same_upstream or pkgrel != last_rel
-    if same_upstream and changed and pkgrel <= last_rel:
-        raise ValueError(f'{name}: bump pkgrel above {last_rel} for a changed {upstream} build')
-    chosen[name].update(version=upstream, pkgrel=pkgrel, changed=changed)
+        explicit = musl_revision(recipes) if group == ('nanokvm-musl',) else None
+        matching = []
+        seen = []
+        stable_high = -1
+        for channel in channels:
+            builds = [channel['packages'].get(name, {}) for name in group]
+            if not all(b.get('version') == upstream and 'pkgrel' in b for b in builds):
+                continue
+            rel = builds[0]['pkgrel']
+            if any(b['pkgrel'] != rel for b in builds):
+                raise ValueError(f'{group}: published components have different revisions')
+            seen.append(rel)
+            if '_beta' not in channel['release']:
+                stable_high = max(stable_high, rel)
+            stable_high = max(stable_high, builds[0].get('stable_high_pkgrel', -1))
+            if all(b['content_sha256'] == chosen[name]['content_sha256'] for name, b in zip(group, builds)):
+                if explicit is None or rel == explicit:
+                    matching.append(rel)
+            elif explicit == rel:
+                raise ValueError(f'{group[0]}: bump pkgrel above {rel} for a changed {upstream} build')
+        if matching:
+            pkgrel = max(matching)
+        elif explicit is not None:
+            if seen and explicit <= max(seen):
+                raise ValueError(f'{group[0]}: bump pkgrel above {max(seen)} for a changed {upstream} build')
+            pkgrel = explicit
+        else:
+            # A signed but unpublished beta may already own the next revision
+            # after the public beta. Keep each release's reserved number.
+            if revision in seen:
+                raise ValueError(f'{group[0]}: revision {revision} already published for different content')
+            pkgrel = revision
+        for name in group:
+            chosen[name].update(version=upstream, pkgrel=pkgrel, changed=not matching)
+            # Stable may have shipped an identical APK borrowed from a newer
+            # beta. A later stable fix must replace that higher installed APK.
+            if stable_high > pkgrel:
+                chosen[name]['stable_high_pkgrel'] = stable_high
     return chosen
 
 
@@ -175,8 +189,12 @@ def apk_name(name, item):
 
 
 def version_lines(packages):
-    return ''.join(f"{name} {p['version']} {int(p['changed'])} {p.get('pkgrel', 0)}\n"
-                   for name, p in packages.items())
+    lines = []
+    for name, item in packages.items():
+        pkgrel = item.get('pkgrel', 0)
+        exact = ' exact' if item.get('stable_high_pkgrel', -1) > pkgrel else ''
+        lines.append(f"{name} {item['version']} {int(item['changed'])} {pkgrel}{exact}\n")
+    return ''.join(lines)
 
 
 def initial(args):
@@ -195,7 +213,8 @@ def baseline(args):
 
 def write_select(args):
     previous = json.loads(Path(args.previous).read_text()) if args.previous else None
-    chosen = select(args.payloads, args.recipes, args.version, previous)
+    peer = json.loads(Path(args.peer).read_text()) if args.peer else None
+    chosen = select(args.payloads, args.recipes, args.version, previous, peer)
     out = Path(args.output)
     out.mkdir(parents=True, exist_ok=True)
     (out / 'versions.json').write_text(json.dumps({'release': args.version, 'packages': chosen}, indent=2) + '\n')
@@ -206,13 +225,24 @@ def write_select(args):
 
 def write_reused(args):
     versions = json.loads(Path(args.versions).read_text())['packages']
-    published = json.loads(Path(args.previous).read_text())['packages']
+    sources = {'previous': json.loads(Path(args.previous).read_text())['packages']}
+    if args.peer:
+        sources['peer'] = json.loads(Path(args.peer).read_text())['packages']
     for name, item in versions.items():
-        if not item['changed']:
-            old = published[name]
-            if old['version'] != item['version'] or old['apk'] != apk_name(name, item):
-                raise ValueError(f'{name}: the previous manifest does not record {item["version"]}')
-            print(old['apk'], old['apk_sha256'])
+        if item['changed']:
+            continue
+        filename = apk_name(name, item)
+        for source, packages in sources.items():
+            old = packages.get(name, {})
+            if (old.get('apk') == filename and old.get('version') == item['version']
+                    and old.get('content_sha256') == item['content_sha256']):
+                fields = [filename, old['apk_sha256']]
+                if args.peer:
+                    fields.append(source)
+                print(*fields)
+                break
+        else:
+            raise ValueError(f'{filename}: no matching published file in the supplied manifests')
 
 
 def write_manifest(args):
@@ -239,10 +269,12 @@ def main(argv=None):
     s.add_argument('--recipes', required=True)
     s.add_argument('--version', required=True)
     s.add_argument('--previous', help='packages.json of the previous release')
+    s.add_argument('--peer', help='other channel manifest for identical upstream-versioned components')
     s.add_argument('--output', required=True, help='directory for versions.json and versions.txt')
     r = sub.add_parser('reused')
     r.add_argument('--versions', required=True)
     r.add_argument('--previous', required=True)
+    r.add_argument('--peer', help='other channel manifest passed to select')
     m = sub.add_parser('manifest')
     m.add_argument('--versions', required=True)
     m.add_argument('--repo', required=True)

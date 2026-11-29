@@ -298,9 +298,9 @@ jobs:
     environment: release
     permissions:
       contents: write
-      # Starts apk-repository.yml: a release created with this token
-      # triggers no workflow by itself.
-      actions: write
+      # Reads this run's artifacts (publish-release.sh, pages_store.py);
+      # apk-repository.yml starts from workflow_run.
+      actions: read
     env:
       NANOKVM_CHANNEL: ${{ needs.build.outputs.channel }}
       NANOKVM_VERSION: ${{ needs.build.outputs.version }}

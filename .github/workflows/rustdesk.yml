@@ -13,6 +13,10 @@ on:
   pull_request:
     paths:
       - .github/workflows/rustdesk.yml
+      - .github/actions/prepare-build/**
+      - addons/rustdesk/**
+      - firmware/alpine/packages/nanokvm-rustdesk/**
+      - scripts/addon_packages.py
       - scripts/pages_store.py
       - scripts/build-rustdesk-addon.py
       - scripts/next-addon-revision.py
@@ -177,7 +181,8 @@ jobs:
     runs-on: ubuntu-26.04
     permissions:
       contents: write
-      actions: write
+      # pages_store.py reads run metadata.
+      actions: read
     steps:
       - uses: actions/checkout@v7
 

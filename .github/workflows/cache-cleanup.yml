@@ -1,21 +1,24 @@
 name: Cache cleanup
 
-# The repository has 10 GB of Actions cache. CodeQL saves new overlay
-# databases (about 80 MB) for every analysis of main and never removes the
-# old ones; a changed toolchain leaves its previous build (about 240 MB)
-# behind. Once the limit is reached GitHub evicts the least recently used
-# entries, which are then the pnpm and Go caches of the CI jobs. This keeps
-# the newest CodeQL database per language and the newest toolchain per runner
-# image on main, and deletes the older ones. Newest by creation: a pull request
-# on older toolchain inputs keeps using the old toolchain, which must not make
-# it look newer than the one main builds now.
+# The repository has 10 GB of Actions cache. Every build of main saves a
+# compiler cache snapshot (about 370 MB) and component outputs (about 80 MB),
+# every CodeQL analysis its TRAP cache (about 50 MB); a changed toolchain or
+# download set leaves its previous entry (240 MB, 2.3 GB) behind. Once the limit
+# is reached GitHub evicts the least recently used entries, which are then the
+# pnpm cache of the CI jobs. This keeps, on main, the newest entry of each
+# group (compiler cache per toolchain, component outputs per runner image and
+# profile, CodeQL per language, toolchain per runner image, downloads) and
+# deletes the older ones. Newest by creation: a pull request on older toolchain
+# inputs keeps using the old toolchain, which must not make it look newer than
+# the one main builds now.
 on:
   # Fork PR caches belong to the base repository. Use its workflow/token only;
   # never check out or execute PR code in this workflow.
   pull_request_target:
     types: [closed]
   schedule:
-    - cron: '17 3 * * 1'
+    # Daily: main fills about 1 GB a day.
+    - cron: '17 3 * * *'
   workflow_dispatch:
 
 permissions:
@@ -39,15 +42,19 @@ jobs:
         run: |
           gh cache list --ref refs/heads/main --limit 1000 --sort created_at --order desc \
             --json id,key,sizeInBytes > caches.json
-          # Group: the CodeQL language (the key up to the language hash), or
-          # the toolchain and runner image. The first entry of a group, the
-          # newest, stays.
+          # Group: the key up to its commit, run or content hash. The first
+          # entry of a group, the newest, stays.
           python3 - > delete.txt <<'PY'
           import json, re
+          GROUPS = (r'(codeql-overlay-base-database-\d+-[0-9a-f]+)-',
+                    r'(codeql-trap-\d+-[0-9.]+-[a-z-]+)-[0-9a-f]{40}$',
+                    r'(toolchain-[a-z0-9]+)-[0-9a-f]{64}$',
+                    r'(ccache-v\d+-[a-z0-9]+-[0-9a-f]{64})-[0-9a-f]{40}-',
+                    r'(components-v\d+-[a-z0-9]+-[a-z]+)-[0-9a-f]{64}$',
+                    r'(downloads)-[0-9a-f]{64}$')
           seen = set()
           for c in json.load(open('caches.json')):
-              m = (re.match(r'(codeql-overlay-base-database-\d+-[0-9a-f]+)-', c['key'])
-                   or re.match(r'(toolchain-[a-z0-9]+)-[0-9a-f]{64}$', c['key']))
+              m = next((m for m in (re.match(g, c['key']) for g in GROUPS) if m), None)
               if not m:
                   continue
               if m.group(1) in seen:

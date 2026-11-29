@@ -116,10 +116,13 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           echo "$kind; convert.sh parts: ${parts:-none (a .NET program)}"
 
-      # The converter image takes about 10 GB unpacked.
+      # The converter image takes about 10 GB unpacked. The runners usually have
+      # far more free; the cleanup costs about a minute, so only below 30 GB.
       - name: Free disk space
         if: steps.kind.outputs.parts != ''
         run: |
+          df -h /
+          [ "$(df --output=avail -k / | tail -1)" -lt $((30 * 1024 * 1024)) ] || exit 0
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           df -h /
 

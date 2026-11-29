@@ -1,13 +1,14 @@
 name: Release build
 
-# Builds every output of platform/build.sh on a GitHub runner and publishes
-# their hashes (OUTPUT/images/SHA256SUMS) as the outputs-sha256 artifact. On a
+# Builds the components of platform/build.sh (scripts/build-components.py) on a
+# GitHub runner and publishes the hashes of their outputs
+# (OUTPUT/images/SHA256SUMS) as the outputs-sha256 artifact. On a
 # pull request it also comments with the outputs that differ from the build
 # of main the pull request merges into. No signing keys are involved: the
 # packages, rootfs and image steps follow with signing in CI.
 #
-# Changes the outputs cannot depend on are not built: documentation, tests
-# (but those this workflow runs) and the other workflows of CI.
+# Changes the outputs cannot depend on are not built: documentation, tests and
+# the other workflows of CI.
 on:
   push:
     branches: [main]
@@ -59,7 +60,7 @@ jobs:
         id: prepare
         with:
           out: ${{ env.OUT }}
-          save-caches: 'true'
+          save-caches: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Restore component outputs
         uses: ./.github/actions/component-cache
@@ -68,11 +69,15 @@ jobs:
           mode: restore
 
       - name: Build
+        id: build
+        shell: bash
         env:
           # No Git record of the patched trees: it serves local patch work only.
           NANOKVM_PATCH_GIT: '0'
         run: |
-          python3 scripts/build-components.py --out "$OUT"
+          python3 scripts/build-components.py --out "$OUT" | tee "$RUNNER_TEMP/components.log"
+          # The components compiled in this run; none means the compiler cache is unchanged.
+          echo "built=$(sed -n 's/^Components: built=\([^;]*\);.*/\1/p' "$RUNNER_TEMP/components.log")" >> "$GITHUB_OUTPUT"
           du -sh "$OUT" "$OUT"/* 2>/dev/null | sort -h | tail -8
           df -h /
 
@@ -135,7 +140,8 @@ jobs:
 
       - name: Save compiler cache
         uses: ./.github/actions/save-compiler-cache
-        if: always() && steps.prepare.outputs.ccache-key != ''
+        # Not when every component was reused: the snapshot would only duplicate the restored one.
+        if: always() && steps.prepare.outputs.ccache-key != '' && (steps.build.outcome != 'success' || steps.build.outputs.built != '')
         with:
           out: ${{ env.OUT }}
           key: ${{ steps.prepare.outputs.ccache-key }}
@@ -152,6 +158,7 @@ jobs:
       pull-requests: write
     steps:
       - name: Comment on the pull request
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
@@ -159,11 +166,13 @@ jobs:
         run: |
           marker='<!-- release-build-outputs -->'
           body="$marker"$'\n'"$REPORT"
-          # sed reads to the end, unlike head: no SIGPIPE for gh under pipefail.
-          id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
-                 --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | sed -n 1p)
+          # A transient API error (502, 504) must not turn a good build red: three tries.
+          retry() { local i; for i in 1 2 3; do "$@" && return 0; sleep $((i * 10)); done; return 1; }
+          ids=$(retry gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
+                  --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id")
+          id=${ids%%$'\n'*}
           if [ -n "$id" ]; then
-            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -f body="$body" > /dev/null
+            retry gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -f body="$body" > /dev/null
           else
-            gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body="$body" > /dev/null
+            retry gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body="$body" > /dev/null
           fi

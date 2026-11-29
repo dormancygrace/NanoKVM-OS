@@ -111,7 +111,7 @@ There are two separate build inputs: Buildroot's BusyBox for the early-boot init
 3. Every explicitly selected Buildroot package has a monitored recipe or a declared feature relationship.
 4. Source-pin expressions resolve unambiguously; frontend dependency syntax is understood.
 
-The same contracts run in CI. Adding a new input without its monitor fails CI. New Python/Ruby/PHP/Maven manifest families also fail visibly until coverage is implemented.
+The same contracts run in CI (`Init scripts and tooling`) whenever a pull request changes a dependency input or the CI configuration. Adding a new input without its monitor fails CI. New Python/Ruby/PHP/Maven manifest families also fail visibly until coverage is implemented.
 
 This is comprehensive coverage of the declared inputs above, **not a claim to discover every upstream vulnerability or unversioned binary**. Transitive native recipes are maintained through Buildroot; the watcher does not independently audit every C library's upstream/CVEs. Vendor blobs follow their SDK source pins; local patches require review. Files that are not active manifests or build inputs are not tracked. Additions must be reflected in the coverage contracts.
 

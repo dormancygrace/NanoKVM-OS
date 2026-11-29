@@ -5,8 +5,10 @@
 # add-on's build converts only its own (.github/workflows/addon.yml).
 # Runs Sophgo's tpu-mlir in its official container (sophgo/tpuc_dev); the
 # host needs Docker only. The models are PaddleOCR's (Apache-2.0), INT8:
-#   ocr-det.cvimodel               PP-OCRv6 medium detection, 960x544: a 1080p
-#                                  screen at half size in one pass
+#   ocr-det.cvimodel               PP-OCRv6 medium detection, 960x320: a 1080p
+#                                  screen at half size in two tiles as wide as
+#                                  the screen, one above the other (42 MiB of
+#                                  TPU memory; in one pass of 960x544 it was 60)
 #   LANGUAGE/ocr-rec.cvimodel      a recognizer with seven programs (Chinese:
 #   LANGUAGE/ocr-dict.txt          three), 48 high and 160 to 640 wide, sharing
 #                                  the weights (a line goes through the
@@ -110,7 +112,7 @@ fi
 # BGR planes, the layout VPSS can produce. PaddleOCR normalizes BGR with the
 # ImageNet mean and std (detection) and to [-1, 1] (recognition).
 if want det; then
-    model_transform.py --model_name ocr_det --model_def det.onnx --input_shapes "[[1,3,544,960]]" \
+    model_transform.py --model_name ocr_det --model_def det.onnx --input_shapes "[[1,3,320,960]]" \
         --mean 123.675,116.28,103.53 --scale 0.017125,0.017507,0.017429 --pixel_format bgr --mlir det.mlir >/dev/null
     model_deploy.py --mlir det.mlir --quantize INT8 --calibration_table /models/calibration/det.cali --chip cv181x \
         --fuse_preprocess --customization_format BGR_PLANAR --model ocr-det.cvimodel >/dev/null
@@ -143,7 +145,7 @@ for m in latin chinese cyrillic; do
     mkdir -p $m
     cp $m.dict.txt $m/ocr-dict.txt
     # Chinese keeps three as well: its 18 708 characters make a program of the recognizer 4 MiB of TPU memory,
-    # and seven would take more with the second reading (75 MiB) than the detector does (60 MiB).
+    # and seven would take more with the second reading (75 MiB) than the detector does (42 MiB).
     if [ $m = chinese ]; then recognizer $m $m/ocr-rec.cvimodel $sure_widths; else recognizer $m $m/ocr-rec.cvimodel $widths; fi
     [ $m = cyrillic ] || recognizer $m-sure $m/ocr-sure.cvimodel $sure_widths
 done

@@ -22,7 +22,8 @@
 //
 // Detection runs on the picture at half size when it is wider than 1280 (the
 // detector still finds 10-20 px screen text at 5-10 px), in tiles of the
-// model's input size; recognition reads the boxes from the full picture.
+// model's input size (a 1080p screen: two, one above the other); recognition
+// reads the boxes from the full picture.
 // The DB probability map gives text regions; a region wider than the
 // recognition input is cut at its widest blank columns, so the input holds
 // it without squeezing it. Recognition is CTC: the most likely character
@@ -968,8 +969,8 @@ int main(int argc, char **argv) {
         std::sort(recs.begin(), recs.end(), [](const auto &a, const auto &b) { return a->in_w < b->in_w; });
         return true;
     };
-    // The memory the detector takes (61.5 MiB for 960x544).
-    const size_t det_memory = 64u << 20;
+    // The memory the detector takes (41.6 MiB for 960x320).
+    const size_t det_memory = 44u << 20;
     // Each model is loaded once (a load reads it from the card, 0.25-1.2 s).
     // The detector and the recognizers do not fit in memory together next to
     // the video buffers: the detector is freed before the recognizers load.
@@ -986,7 +987,7 @@ int main(int argc, char **argv) {
     //
     // A detector file the cache already holds was read by an earlier run
     // under the same hold, outside the TPU's memory: then nothing is held, as
-    // the kernel clears every byte of it it hands out (64 MiB) and the hold
+    // the kernel clears the entire allocation it hands out and the hold
     // would only keep the file there. Between runs the cache loses a few of
     // its pages (well under 1 %); the runtime reads those itself.
     auto start = std::chrono::steady_clock::now();
@@ -1015,7 +1016,11 @@ int main(int argc, char **argv) {
         if (argc == 5) sure_files = std::make_unique<ModelFiles>(argv[4]);
         // Tiles overlap by a text line or two, so no line is cut in all of them.
         const int overlap = 48;
-        for (int ty = 0; ty < small.height; ty += det.in_h - overlap) {
+        // The last row of tiles ends at the picture's bottom: it overlaps the row above by more instead of
+        // reaching past the picture, where the detector reads worse (a tile with an empty band under it lost
+        // words of a dense console). Side by side the tiles keep their step: a line that crosses from one
+        // into the next is read in two pieces, and a wide overlap would drop the shorter one.
+        for (int ty = 0;;) {
             for (int tx = 0; tx < small.width; tx += det.in_w - overlap) {
                 if (!detect_tile(det, small, tx, ty, regions)) {
                     std::fprintf(stderr, "nanokvm-ocr: text detection failed on the TPU\n");
@@ -1024,6 +1029,7 @@ int main(int argc, char **argv) {
                 if (tx + det.in_w >= small.width) break;
             }
             if (ty + det.in_h >= small.height) break;
+            ty = std::min(ty + det.in_h - overlap, small.height - det.in_h);
         }
         memory_note("detector");
     }

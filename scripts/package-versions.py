@@ -5,7 +5,7 @@ A package keeps the version it was last published with while its content stays
 the same: its payload tree and its recipe directory. Most changed packages get the
 release's APK version. nanokvm-release always changes, since it carries the
 release version. nanokvm-kernel and nanokvm-kmod change together,
-with the upstream Linux version. OpenSSL and exfatprogs also follow their upstream versions.
+with the upstream Linux version. OpenSSL, exfatprogs and musl also follow their upstream versions.
 
   select    write versions.json and versions.txt (NAME VERSION CHANGED PKGREL) from the
             payloads, the recipes and the packages.json of the previous release
@@ -32,6 +32,7 @@ PACKAGES = {
     'nanokvm': 'app',
     'nanokvm-web': 'web',
     'nanokvm-zlib': 'zlib',
+    'nanokvm-musl': 'musl',
     'nanokvm-openssl3': 'openssl',
     'nanokvm-openssl': None,
     'nanokvm-exfatprogs1': 'exfatprogs',
@@ -43,12 +44,13 @@ PACKAGES = {
 }
 KERNEL = ('nanokvm-kernel', 'nanokvm-kmod')
 ALWAYS = {'nanokvm-release'}
-SOURCE_LOCK = Path(__file__).resolve().parents[1] / 'platform/sources.lock'
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE_LOCK = ROOT / 'platform/sources.lock'
 
 
 def component_versions():
     sources = dict(row.split()[:2] for row in SOURCE_LOCK.read_text().splitlines()
-                   if row.startswith(('linux ', 'openssl ', 'exfatprogs ')))
+                   if row.startswith(('linux ', 'openssl ', 'exfatprogs ', 'musl ')))
 
     def upstream(name):
         archive = sources[name].rsplit('/', 1)[-1]
@@ -61,7 +63,15 @@ def component_versions():
     if linux.count('.') == 1:
         linux += '.0'
     return {**dict.fromkeys(KERNEL, linux), 'nanokvm-openssl3': upstream('openssl'),
-            'nanokvm-exfatprogs1': upstream('exfatprogs')}
+            'nanokvm-exfatprogs1': upstream('exfatprogs'), 'nanokvm-musl': upstream('musl')}
+
+
+def musl_revision(recipes):
+    recipe = (Path(recipes) / 'nanokvm-musl/APKBUILD').read_text()
+    revision = re.search(r'^pkgrel=([0-9]+)$', recipe, re.MULTILINE)
+    if not revision:
+        raise ValueError('nanokvm-musl needs a numeric pkgrel in its APKBUILD')
+    return int(revision[1])
 
 
 def release_revision(version):
@@ -146,6 +156,17 @@ def select(payloads, recipes, version, previous):
         for name, prior in zip(group, old):
             chosen[name].update(version=upstream, changed=changed,
                                 pkgrel=revision if changed else prior['pkgrel'])
+    # musl uses an explicit packaging revision shared by the stable and beta branches.
+    name = 'nanokvm-musl'
+    old = published.get(name, {})
+    upstream = components[name]
+    pkgrel = musl_revision(recipes)
+    same_upstream = old.get('version') == upstream
+    last_rel = old.get('pkgrel', 0)
+    changed = chosen[name]['changed'] or not same_upstream or pkgrel != last_rel
+    if same_upstream and changed and pkgrel <= last_rel:
+        raise ValueError(f'{name}: bump pkgrel above {last_rel} for a changed {upstream} build')
+    chosen[name].update(version=upstream, pkgrel=pkgrel, changed=changed)
     return chosen
 
 
@@ -160,9 +181,10 @@ def version_lines(packages):
 
 def initial(args):
     components = component_versions()
+    revisions = dict.fromkeys(components, release_revision(args.version))
+    revisions['nanokvm-musl'] = musl_revision(ROOT / 'firmware/alpine/packages')
     packages = {name: {'version': components.get(name, args.version), 'changed': True,
-                       'pkgrel': release_revision(args.version) if name in components else 0}
-                for name in PACKAGES}
+                       'pkgrel': revisions.get(name, 0)} for name in PACKAGES}
     sys.stdout.write(version_lines(packages))
 
 

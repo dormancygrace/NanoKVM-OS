@@ -1,0 +1,26 @@
+pkgname=nanokvm-musl
+pkgver=${PKGVER:?missing pinned musl version}
+pkgrel=0
+pkgdesc="musl C library with memcpy, memmove, memset and memcmp for the C906"
+url="https://musl.libc.org/"
+arch="riscv64"
+license="MIT"
+# Alpine backports carried in platform/musl, including the revision required by musl-dev.
+provides="musl=1.2.6-r3 so:libc.musl-riscv64.so.1=1"
+replaces="musl"
+provider_priority=100
+source="$pkgname-$pkgver.tar.gz"
+# The library comes from build.sh (tools step), built with the image's
+# toolchain from the release Alpine ships, with Alpine's patches.
+options="!check !strip !tracedeps"
+
+build() {
+	:
+}
+
+package() {
+	mkdir -p "$pkgdir"
+	cp -a "$srcdir/$pkgname-$pkgver/." "$pkgdir/"
+}
+
+sha256sums=""

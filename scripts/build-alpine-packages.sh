@@ -79,7 +79,7 @@ else
 	PROFILE_ROOT=$PAYLOAD_ROOT
 fi
 
-for required in base kernel kmod firmware bootloader app web zlib openssl exfatprogs tpu; do
+for required in base kernel kmod firmware bootloader app web zlib musl openssl exfatprogs tpu; do
 	if [ ! -d "$PROFILE_ROOT/$required" ]; then
 		echo "build-alpine-packages: missing payload $PROFILE_ROOT/$required" >&2
 		exit 1
@@ -153,6 +153,7 @@ archive_payload nanokvm "$PROFILE_ROOT/app"
 archive_payload nanokvm-web "$PROFILE_ROOT/web"
 archive_payload nanokvm-exfatprogs1 "$PROFILE_ROOT/exfatprogs"
 archive_payload nanokvm-zlib "$PROFILE_ROOT/zlib"
+archive_payload nanokvm-musl "$PROFILE_ROOT/musl"
 archive_payload nanokvm-openssl3 "$PROFILE_ROOT/openssl"
 archive_payload nanokvm-tpu "$PROFILE_ROOT/tpu"
 release_payload=$(make_release_payload)
@@ -163,7 +164,7 @@ export REPODEST SRCDEST PKGVER
 # The versions of the other packages, for the dependencies of
 # nanokvm-release: V_nanokvm_web for nanokvm-web, and so on.
 packages="nanokvm-keys nanokvm-base nanokvm-kernel nanokvm-kmod nanokvm-firmware nanokvm-bootloader \
-	 nanokvm nanokvm-web nanokvm-zlib nanokvm-openssl3 nanokvm-openssl nanokvm-exfatprogs1 nanokvm-exfatprogs nanokvm-i2c-tools nanokvm-tpu nanokvm-release"
+	 nanokvm nanokvm-web nanokvm-zlib nanokvm-musl nanokvm-openssl3 nanokvm-openssl nanokvm-exfatprogs1 nanokvm-exfatprogs nanokvm-i2c-tools nanokvm-tpu nanokvm-release"
 for pkg in $packages; do
 	key=$(echo "$pkg" | tr - _)
 	version=$(pkg_version "$pkg")

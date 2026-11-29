@@ -38,8 +38,8 @@ using gostr::trim_space;
 
 const std::vector<std::string> core_packages{
 	"nanokvm", "nanokvm-web", "nanokvm-app", "nanokvm-release", "nanokvm-base", "nanokvm-keys", "nanokvm-kernel",
-	"nanokvm-kmod", "nanokvm-firmware", "nanokvm-bootloader", "nanokvm-zlib", "nanokvm-openssl", "nanokvm-openssl3",
-	"nanokvm-exfatprogs", "nanokvm-exfatprogs1", "nanokvm-i2c-tools", "nanokvm-tpu"};
+	"nanokvm-kmod", "nanokvm-firmware", "nanokvm-bootloader", "nanokvm-zlib", "nanokvm-musl", "nanokvm-openssl",
+	"nanokvm-openssl3", "nanokvm-exfatprogs", "nanokvm-exfatprogs1", "nanokvm-i2c-tools", "nanokvm-tpu"};
 
 // ---- Lock and files ----
 
@@ -1053,6 +1053,10 @@ std::vector<std::string> stable_package_targets(const std::string &output, Error
 			}
 			if (name == "nanokvm-openssl") {
 				targets.insert(targets.end(), {"!nanokvm-openssl", "openssl"});
+				continue;
+			}
+			if (name == "nanokvm-musl") {
+				targets.insert(targets.end(), {"!nanokvm-musl", "musl"});
 				continue;
 			}
 			if (name == "nanokvm-openssl3" || name == "nanokvm-exfatprogs1" || name == "nanokvm-tpu") {

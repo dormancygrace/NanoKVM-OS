@@ -13,6 +13,7 @@ optimization level.
 | tinyalsa and usb-audio-capture | GCC -O2 audio profile | Compiler vectorization off |
 | Program of the small core (nanokvm_c906l: Opus encoder) | GCC -O2 smallcore profile (userspace ISA without xtheadvector), float Opus, static PIE | Compiler vectorization off |
 | zlib-ng (nanokvm-zlib, libz.so.1, loaded by NanoKVM-Server) | GCC -O2, thead-c906, lp64d, -mno-strict-align, without xtheadvector; platform/zlib-ng patches | Compiler vectorization off; RVV and Zbc code off; no runtime CPU dispatch |
+| musl (nanokvm-musl, the C library and dynamic linker) | Alpine's build: rv64gc, lp64d, musl's own -O2 profile; Alpine's patches; memcpy, memmove, memset (assembly) and memcmp for the C906 (platform/musl) | Compiler vectorization not used; the assembly uses misaligned scalar accesses, not XTheadVector |
 | OpenSSL 3.5.9 LTS (nanokvm-openssl3) | GCC -O3, thead-c906, lp64d, with xtheadvector | Compiler vectorization and LTO off; scalar inline memory operations; upstream crypto code with firmware/crypto/openssl-c906 patches |
 | TPU runtime (cviruntime, cvikernel; static in nanokvm-ocr and nanokvm-screen) | GCC -O3 tpu profile, thead-c906, lp64d, with xtheadvector | Upstream flags otherwise; the C++ library linked statically |
 | RustDesk | Rust opt-level=3, scalar XTHead | fat LTO; codegen-units=1 |

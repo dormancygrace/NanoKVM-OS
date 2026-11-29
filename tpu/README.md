@@ -88,10 +88,13 @@ a screen with the same text and the same scores as the measured ones.
 PaddleOCR (Apache-2.0), converted with Sophgo's tpu-mlir to INT8 for CV181x,
 with the normalization fused into the models (8-bit BGR planes in):
 
-- **Detection:** PP-OCRv6 medium, 960×544, on the screen at half size: a
-  1080p screen in one pass. Recognition reads the boxes from the full
-  picture. A selected area up to 1280 wide is detected at full size, which
-  keeps small text. The server sends at most 1920×1080.
+- **Detection:** PP-OCRv6 medium, 960×320, on the screen at half size: a
+  1080p screen in two tiles as wide as the screen, one above the other,
+  the lower one ending at the screen's bottom. One pass of 960×544 took
+  60 MiB of TPU memory, three tiles of 960×224 lost words on a dense
+  console, and tiles side by side cut the lines. Recognition reads the
+  boxes from the full picture. A selected area up to 1280 wide is detected
+  at full size, which keeps small text. The server sends at most 1920×1080.
 - **Recognition**, one model per language, 48 high with programs 160, 320
   and 640 wide sharing the weights: each line goes through the narrowest
   that holds it.
@@ -109,7 +112,7 @@ with the normalization fused into the models (8-bit BGR planes in):
 - **Mixed Cyrillic and Latin:** a letter that looks the same in both
   scripts takes the script of the nearest letters that do not.
 
-TPU memory (CMA, shared with video): detection 60 MiB; recognition 5 MiB
+TPU memory (CMA, shared with video): detection 42 MiB; recognition 5 MiB
 (`latin`, `cyrillic`) and 22 MiB (`chinese`); second reading 23 MiB (`latin`)
 and 34 MiB (`chinese`). While the TPU runs one model, the helper reads the
 next model's file into the page cache. It takes the detector's TPU memory

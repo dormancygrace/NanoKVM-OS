@@ -34,8 +34,52 @@ env:
   OUT: /home/runner/nanokvm-out
 
 jobs:
+  # The paths above start the workflow; this decides whether ZeroTier itself changes. It is built from its recipe
+  # with the 'openssl' compiler flags of the CPU profile and the image's toolchain: the build runs only when those
+  # flags, the toolchain's inputs, the recipe, the build and staging scripts or this workflow differ
+  # from the base branch. Another field of the CPU profile, or a change to the shared setup action alone, does not
+  # rebuild it.
+  changes:
+    name: ZeroTier inputs changed
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-26.04
+    outputs:
+      build: ${{ steps.compare.outputs.build }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: compare
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          fingerprint() (
+            cd "$1"
+            {
+              python3 scripts/nanokvm_cpu_profile.py openssl
+              # The compiler: the Buildroot pin, its configuration tree and the toolchain step (toolchain-id would
+              # also take every other field of the CPU profile).
+              grep '^buildroot ' platform/sources.lock
+              git rev-parse HEAD:firmware/buildroot
+              sed -n '/^toolchain() {/,/^}/p' platform/build.sh
+              git ls-files -s firmware/alpine/packages/nanokvm-zerotier scripts/build-zerotier-addon.py \
+                scripts/nanokvm_cpu_profile.py scripts/addon_packages.py scripts/pages_store.py \
+                scripts/next-addon-revision.py .github/workflows/zerotier.yml
+            } | sha256sum | cut -d' ' -f1
+          )
+          git worktree add -q --detach "$RUNNER_TEMP/base" "$BASE"
+          head=$(fingerprint "$GITHUB_WORKSPACE" head)
+          base=$(fingerprint "$RUNNER_TEMP/base" base)
+          if [ "$head" = "$base" ]; then build=false; else build=true; fi
+          echo "inputs: base $base, pull request $head; build=$build" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+
   build:
     name: Build and check
+    needs: changes
+    # A dispatch always builds; a pull request only when ZeroTier's inputs change.
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.build == 'true') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 120
     outputs:

@@ -1431,8 +1431,10 @@ source_archive() {
     git -C "$repo" rev-parse HEAD > "$stage/$name/SOURCE-COMMIT"
     cp "$here/README.md" "$stage/$name/README.md"
     (cd "$stage/$name" && find . -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS)
+    # xz -T0 writes the multithreaded format (blocks of 3 x the dictionary) on any number of CPUs, one included
+    # (XZ Utils 5.4 and later), so the archive has the same bytes everywhere; -T1 wrote a single block.
     tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$(git -C "$repo" log -1 --format=%ct)" \
-        -C "$stage" -cf - "$name" | "$host/xz" -T1 -6 > "$out/$name.tar.xz"
+        -C "$stage" -cf - "$name" | "$host/xz" -T0 -6 > "$out/$name.tar.xz"
     rm -rf "$stage"
     (cd "$out" && sha256sum "$name.tar.xz")
 }

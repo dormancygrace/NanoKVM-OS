@@ -55,9 +55,33 @@ jobs:
           # could read it.
           persist-credentials: false
 
+      # When main has built exactly these component inputs, every output comes from the cache and nothing is
+      # compiled: host packages, downloads, toolchain and fetch (about a minute) are not needed. The key needs
+      # only the repository (toolchain-id fingerprints the toolchain's inputs); the paths must be those of
+      # .github/actions/component-cache, which are part of the cache version.
+      - name: Component key
+        id: components
+        run: |
+          key=$(python3 scripts/build-components.py --out "$OUT" --key)
+          [ ${#key} = 64 ]
+          echo "key=components-v3-$ImageOS-${NANOKVM_KERNEL_PROFILE:-release}-$key" >> "$GITHUB_OUTPUT"
+      - name: Look up component outputs
+        id: lookup
+        uses: actions/cache/restore@v6
+        with:
+          key: ${{ steps.components.outputs.key }}
+          lookup-only: true
+          path: |
+            ${{ env.OUT }}/images
+            ${{ env.OUT }}/component-support
+            ${{ env.OUT }}/uboot/src/Licenses
+            ${{ env.OUT }}/opensbi/src/COPYING.BSD
+            ${{ env.OUT }}/component-state.json
+
       # Builds of main save the caches that every other ref restores.
       - uses: ./.github/actions/prepare-build
         id: prepare
+        if: steps.lookup.outputs.cache-hit != 'true'
         with:
           out: ${{ env.OUT }}
           save-caches: ${{ github.ref == 'refs/heads/main' }}
@@ -74,8 +98,11 @@ jobs:
         env:
           # No Git record of the patched trees: it serves local patch work only.
           NANOKVM_PATCH_GIT: '0'
+          EXACT: ${{ steps.lookup.outputs.cache-hit }}
         run: |
-          python3 scripts/build-components.py --out "$OUT" | tee "$RUNNER_TEMP/components.log"
+          # Without the toolchain (exact hit) a component that would need rebuilding fails here, with its name.
+          verify=; [ "$EXACT" != true ] || verify=--verify
+          python3 scripts/build-components.py --out "$OUT" $verify | tee "$RUNNER_TEMP/components.log"
           # The components compiled in this run; none means the compiler cache is unchanged.
           echo "built=$(sed -n 's/^Components: built=\([^;]*\);.*/\1/p' "$RUNNER_TEMP/components.log")" >> "$GITHUB_OUTPUT"
           du -sh "$OUT" "$OUT"/* 2>/dev/null | sort -h | tail -8

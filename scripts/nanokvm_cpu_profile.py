@@ -105,10 +105,16 @@ def record(output, compiler, kind='userspace', effective_flags=None):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('kind', choices=('userspace', 'kernel', 'bootloader', 'audio', 'openssl', 'smallcore', 'tpu', 'server'))
+    p.add_argument('kind', nargs='?', choices=('userspace', 'kernel', 'bootloader', 'audio', 'openssl', 'smallcore', 'tpu', 'server'))
+    p.add_argument('--name', action='store_true', help='print the profile name, which the records carry')
     p.add_argument('--record', type=Path)
     p.add_argument('--compiler')
     args = p.parse_args()
+    if args.name:
+        print(PROFILE['name'])
+        return
+    if not args.kind:
+        p.error('a kind is required')
     if args.record:
         if not args.compiler:
             p.error('--record requires --compiler')

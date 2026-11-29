@@ -15,6 +15,10 @@ on:
     paths:
       - .github/workflows/zerotier.yml
       - .github/actions/prepare-build/**
+      # The toolchain's inputs (toolchain-id): the job below decides whether they change ZeroTier's compiler.
+      - firmware/buildroot/**
+      - platform/sources.lock
+      - platform/build.sh
       - firmware/alpine/packages/nanokvm-zerotier/**
       - scripts/build-zerotier-addon.py
       - scripts/nanokvm_cpu_profile.py
@@ -35,10 +39,10 @@ env:
 
 jobs:
   # The paths above start the workflow; this decides whether ZeroTier itself changes. It is built from its recipe
-  # with the 'openssl' compiler flags of the CPU profile and the image's toolchain: the build runs only when those
-  # flags, the toolchain's inputs, the recipe, the build and staging scripts or this workflow differ
-  # from the base branch. Another field of the CPU profile, or a change to the shared setup action alone, does not
-  # rebuild it.
+  # with the 'openssl' compiler flags of the CPU profile and the image's toolchain, set up by prepare-build: the
+  # build runs only when those flags (with the profile name its record carries), the toolchain (toolchain-id), the
+  # setup action, the recipe, the build and staging scripts or this workflow differ from the base branch. Another
+  # field of the CPU profile does not rebuild it.
   changes:
     name: ZeroTier inputs changed
     if: github.event_name == 'pull_request'
@@ -58,14 +62,11 @@ jobs:
             cd "$1"
             {
               python3 scripts/nanokvm_cpu_profile.py openssl
-              # The compiler: the Buildroot pin, its configuration tree and the toolchain step (toolchain-id would
-              # also take every other field of the CPU profile).
-              grep '^buildroot ' platform/sources.lock
-              git rev-parse HEAD:firmware/buildroot
-              sed -n '/^toolchain() {/,/^}/p' platform/build.sh
+              python3 scripts/nanokvm_cpu_profile.py --name
+              platform/build.sh -o "$RUNNER_TEMP/out-$2" toolchain-id
               git ls-files -s firmware/alpine/packages/nanokvm-zerotier scripts/build-zerotier-addon.py \
                 scripts/nanokvm_cpu_profile.py scripts/addon_packages.py scripts/pages_store.py \
-                scripts/next-addon-revision.py .github/workflows/zerotier.yml
+                scripts/next-addon-revision.py .github/workflows/zerotier.yml .github/actions/prepare-build
             } | sha256sum | cut -d' ' -f1
           )
           git worktree add -q --detach "$RUNNER_TEMP/base" "$BASE"

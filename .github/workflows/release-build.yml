@@ -193,13 +193,18 @@ jobs:
         run: |
           marker='<!-- release-build-outputs -->'
           body="$marker"$'\n'"$REPORT"
-          # A transient API error (502, 504) must not turn a good build red: three tries.
-          retry() { local i; for i in 1 2 3; do "$@" && return 0; sleep $((i * 10)); done; return 1; }
-          ids=$(retry gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
-                  --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id")
-          id=${ids%%$'\n'*}
-          if [ -n "$id" ]; then
-            retry gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -f body="$body" > /dev/null
-          else
-            retry gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body="$body" > /dev/null
-          fi
+          # A transient API error (502, 504) must not turn a good build red: three tries. A create that failed
+          # may still have been accepted, so each try looks for the comment first and updates it by ID (safe
+          # to repeat); only when there is none does it create one.
+          for try in 1 2 3; do
+            [ "$try" = 1 ] || sleep $((try * 10))
+            ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
+                    --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id") || continue
+            id=${ids%%$'\n'*}
+            if [ -n "$id" ]; then
+              gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -f body="$body" > /dev/null && exit 0
+            else
+              gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body="$body" > /dev/null && exit 0
+            fi
+          done
+          exit 1

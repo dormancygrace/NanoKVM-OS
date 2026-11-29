@@ -58,6 +58,12 @@ target_compile_definitions(live555 PRIVATE SOCKLEN_T=socklen_t NO_OPENSSL=1 _LAR
 target_compile_definitions(live555 PUBLIC NO_OPENSSL=1)
 set_target_properties(live555 PROPERTIES CXX_STANDARD 20 POSITION_INDEPENDENT_CODE ON)
 target_compile_options(live555 PRIVATE -w)
+# Three live555 files each define their own enum MPEGParseState with different values. The whole program is
+# optimized as one, where that is one type defined three ways: two of them get names of their own.
+set_source_files_properties(${LIVE555_SRC}/liveMedia/MPEG4VideoStreamFramer.cpp
+  PROPERTIES COMPILE_DEFINITIONS MPEGParseState=MPEG4ParseState)
+set_source_files_properties(${LIVE555_SRC}/liveMedia/MPEG1or2Demux.cpp
+  PROPERTIES COMPILE_DEFINITIONS MPEGParseState=MPEGDemuxParseState)
 
 # The single header is included under a fixed name.
 configure_file(${RYML_HEADER} ${CMAKE_BINARY_DIR}/third_party/ryml_all.hpp COPYONLY)

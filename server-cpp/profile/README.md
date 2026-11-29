@@ -7,10 +7,10 @@ Against link-time optimization alone the server comes out about 2.8 MB smaller a
 its CPU load under a video stream did not change beyond the spread between runs.
 
 The counters name an object by its path below the build's output directory and a static function by a hash of
-its source file's path as the compiler was given it. `build.sh` reaches every source tree through its output
-directory and `relpath-cc.sh` makes those paths relative, so the same file serves every build directory. The
-headers of the toolchain keep their full paths: a static function defined in one of them finds its counters only
-where the toolchain lies at the path of the recording build.
+its source file's path as the compiler was given it. `build.sh` reaches every tree the compiler reads through
+its output directory, the toolchain included, and `relpath-cc.sh` makes those paths relative and names the
+compiler's own header directories the same way. The same file then serves every build, wherever the sources, the
+output and the toolchain lie.
 
 A function changed after the recording has no counts and is compiled as without a profile; the build does not
 fail and does not warn. Record again after a larger change of the video, HTTP or WebRTC code, after a change of

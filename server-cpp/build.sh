@@ -23,9 +23,9 @@ mkdir -p "$out/deps"
 out=$(realpath "$out")
 deps=$out/deps
 # Every tree the compiler reads is reached through OUTPUT/tree, and relpath-cc.sh turns the paths below OUTPUT on
-# a compiler command line into relative ones. The compiler then sees no directory of this build: the same
-# sources give the same server in any directory, and the recorded execution profile (profile/), which names a
-# static function by a hash of its source file's path, fits every build.
+# a compiler command line into relative ones. The compiler then sees no directory of this build or of the
+# toolchain: the same sources give the same server wherever they and the toolchain lie, and the recorded execution
+# profile (profile/), which names a static function by a hash of its source file's path, fits every build.
 tree=$out/tree
 mkdir -p "$tree"
 ln -sfn "$src" "$tree/src"
@@ -34,6 +34,24 @@ ln -sfn "$(realpath "$here/../support/additional/kvm/include")" "$tree/kvm-inclu
 ln -sfn "$(realpath "$OPENSSL")" "$tree/openssl"
 ln -sfn "$(realpath "$ZLIB")" "$tree/zlib"
 ln -sfn "$(realpath "$NATIVE")" "$tree/native"
+# The compiler's own header directories (the C library, libstdc++, GCC's) lie where the toolchain is installed.
+# relpath-cc.sh names them instead through OUTPUT/tree/sdk: -nostdinc and these lists. The order is the one of a
+# toolchain used where it was built, GCC's own directory last (as GCC is configured for musl); a toolchain moved
+# after its build puts that directory before the C library's, and would read stdarg.h and stdint.h from it.
+sdk=$(realpath "$(dirname "${CROSS}gcc")/..")
+ln -sfn "$sdk" "$tree/sdk"
+for lang in c c++; do
+    # shellcheck disable=SC2086
+    "${CROSS}gcc" $CFLAGS -x$lang -E -v /dev/null 2>&1 | sed -n '/^#include <...> search starts here:/,/^End of search list/p' |
+        sed '1d;$d' | while read -r dir; do
+            dir=$(realpath "$dir")
+            case $dir in "$sdk"/*) echo "$tree/sdk${dir#"$sdk"}" ;; *) echo "server: header directory $dir is outside $sdk" >&2; exit 1 ;; esac
+        done > "$deps/sysinclude.$lang.found"
+    { grep -v '/lib/gcc/[^/]*/[^/]*/include$' "$deps/sysinclude.$lang.found"; grep '/lib/gcc/[^/]*/[^/]*/include$' "$deps/sysinclude.$lang.found"; } > "$deps/sysinclude.$lang"
+    [ "$(wc -l < "$deps/sysinclude.$lang")" = "$(wc -l < "$deps/sysinclude.$lang.found")" ] && grep -q '/lib/gcc/' "$deps/sysinclude.$lang"
+done
+sysroot=$(realpath "$("${CROSS}gcc" -print-sysroot)")
+cross_tree=$tree/sdk/bin/$(basename "${CROSS}gcc" -gcc)
 launcher="$here/relpath-cc.sh;$out"
 src=$tree/src OPENSSL=$tree/openssl ZLIB=$tree/zlib NATIVE=$tree/native
 # Whole-program optimization, with the profile unless PGO says otherwise:
@@ -61,14 +79,17 @@ toolchain=$deps/toolchain.cmake
 cat > "$toolchain" <<EOF
 set(CMAKE_SYSTEM_NAME Linux)
 set(CMAKE_SYSTEM_PROCESSOR riscv64)
-set(CMAKE_C_COMPILER ${CROSS}gcc)
-set(CMAKE_CXX_COMPILER ${CROSS}g++)
+set(CMAKE_C_COMPILER $cross_tree-gcc)
+set(CMAKE_CXX_COMPILER $cross_tree-g++)
 # The static libraries hold compiler bytecode, which only the plugin-aware archiver indexes.
-set(CMAKE_AR ${CROSS}gcc-ar)
-set(CMAKE_RANLIB ${CROSS}gcc-ranlib)
+set(CMAKE_AR $cross_tree-gcc-ar)
+set(CMAKE_RANLIB $cross_tree-gcc-ranlib)
+# The launcher runs every compile and every link: the link passes the same options to the link-time compiler.
 set(CMAKE_C_COMPILER_LAUNCHER "$launcher")
 set(CMAKE_CXX_COMPILER_LAUNCHER "$launcher")
-set(CMAKE_SYSROOT $("${CROSS}gcc" -print-sysroot))
+set(CMAKE_C_LINKER_LAUNCHER "$launcher")
+set(CMAKE_CXX_LINKER_LAUNCHER "$launcher")
+set(CMAKE_SYSROOT $tree/sdk${sysroot#"$sdk"})
 set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
 # The optimization level is the profile's, in CFLAGS: Release only adds NDEBUG (by default it appends -O3 after it).
 set(CMAKE_C_FLAGS_RELEASE "-DNDEBUG" CACHE STRING "")

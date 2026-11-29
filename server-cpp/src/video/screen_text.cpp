@@ -78,7 +78,8 @@ std::string default_language()
 	return languages[0];
 }
 
-// The helper's arguments for a language: the recognizer's three widths are programs of one model; a surer model with
+// The helper's arguments for a language: the recognizer's widths are programs of one model (the helper opens all of
+// them; the count after the name is what helpers before that needed); a surer model with
 // the same dictionary reads again the lines the small one is unsure of. Empty with error set when it cannot.
 std::vector<std::string> helper_args(std::string lang, std::string &error)
 {

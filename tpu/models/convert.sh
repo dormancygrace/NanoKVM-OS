@@ -7,9 +7,10 @@
 # host needs Docker only. The models are PaddleOCR's (Apache-2.0), INT8:
 #   ocr-det.cvimodel               PP-OCRv6 medium detection, 960x544: a 1080p
 #                                  screen at half size in one pass
-#   LANGUAGE/ocr-rec.cvimodel      a recognizer with three programs, 48 high and
-#   LANGUAGE/ocr-dict.txt          160, 320 or 640 wide, sharing the weights (a
-#                                  line goes through the narrowest that holds it)
+#   LANGUAGE/ocr-rec.cvimodel      a recognizer with seven programs, 48 high and
+#   LANGUAGE/ocr-dict.txt          160 to 640 wide in steps of 80, sharing the
+#                                  weights (a line goes through the narrowest
+#                                  that holds it)
 #     latin     PP-OCRv6 small with a Latin head (English and the European
 #               languages written in Latin letters)
 #     chinese   PP-OCRv6 small as it is (Simplified and Traditional Chinese,
@@ -119,7 +120,10 @@ recognizer() {  # MODEL OUTPUT
     # the same directory: one directory per recognizer.
     local m=$1 programs=()
     rm -rf $m.build && mkdir $m.build
-    for width in 160 320 640; do
+    # The TPU time of a line follows the program width (6 ms at 160, 23 ms at
+    # 640), and most lines of a screen fall between 320 and 640. The first
+    # three programs are the ones a helper that opens three expects.
+    for width in 160 320 640 240 400 480 560; do
         (cd $m.build &&
         model_transform.py --model_name ocr_${m/-/_}_$width --model_def ../$m.head.onnx --input_shapes "[[1,3,48,$width]]" \
             --mean 127.5,127.5,127.5 --scale 0.0078431,0.0078431,0.0078431 --pixel_format bgr --mlir $m$width.mlir >/dev/null &&

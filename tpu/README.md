@@ -92,9 +92,11 @@ with the normalization fused into the models (8-bit BGR planes in):
   1080p screen in one pass. Recognition reads the boxes from the full
   picture. A selected area up to 1280 wide is detected at full size, which
   keeps small text. The server sends at most 1920×1080.
-- **Recognition**, one model per language, 48 high with programs 160, 320
-  and 640 wide sharing the weights: each line goes through the narrowest
-  that holds it.
+- **Recognition**, one model per language, 48 high with seven programs,
+  160 to 640 wide in steps of 80, sharing the weights: each line goes
+  through the narrowest that holds it (the TPU time of a line follows the
+  width). The first three programs are 160, 320 and 640: a NanoKVM OS whose
+  helper opens three programs reads with those.
   - `latin`: PP-OCRv6 small with its output cut to Latin letters (English
     and the European languages written in Latin letters).
   - `cyrillic`: PP-OCRv5 mobile Cyrillic (Russian, Ukrainian, Belarusian,

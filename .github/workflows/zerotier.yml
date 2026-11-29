@@ -60,18 +60,17 @@ jobs:
         run: |
           fingerprint() (
             cd "$1"
-            {
-              python3 scripts/nanokvm_cpu_profile.py openssl
-              python3 scripts/nanokvm_cpu_profile.py --name
-              platform/build.sh -o "$RUNNER_TEMP/out-$2" toolchain-id
-              git ls-files -s firmware/alpine/packages/nanokvm-zerotier scripts/build-zerotier-addon.py \
-                scripts/nanokvm_cpu_profile.py scripts/addon_packages.py scripts/pages_store.py \
-                scripts/next-addon-revision.py .github/workflows/zerotier.yml .github/actions/prepare-build
-            } | sha256sum | cut -d' ' -f1
+            python3 scripts/nanokvm_cpu_profile.py openssl
+            platform/build.sh -o "$RUNNER_TEMP/out-$2" toolchain-id
+            git ls-files -s firmware/alpine/packages/nanokvm-zerotier scripts/build-zerotier-addon.py \
+              scripts/nanokvm_cpu_profile.py scripts/addon_packages.py scripts/pages_store.py \
+              scripts/next-addon-revision.py .github/workflows/zerotier.yml .github/actions/prepare-build
           )
           git worktree add -q --detach "$RUNNER_TEMP/base" "$BASE"
-          head=$(fingerprint "$GITHUB_WORKSPACE" head)
-          base=$(fingerprint "$RUNNER_TEMP/base" base)
+          fingerprint "$GITHUB_WORKSPACE" head > "$RUNNER_TEMP/head.inputs"
+          fingerprint "$RUNNER_TEMP/base" base > "$RUNNER_TEMP/base.inputs"
+          read -r head _ < <(sha256sum "$RUNNER_TEMP/head.inputs")
+          read -r base _ < <(sha256sum "$RUNNER_TEMP/base.inputs")
           if [ "$head" = "$base" ]; then build=false; else build=true; fi
           echo "inputs: base $base, pull request $head; build=$build" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "build=$build" >> "$GITHUB_OUTPUT"

@@ -505,8 +505,8 @@ func RunAPK(action string) (result error) {
 		return errors.New("invalid package operation")
 	}
 	if action == "rollback" {
-		if status := GetChannel(); !status.Available || status.Channel != "stable" || !status.RollbackAvailable {
-			return errors.New("select Stable with a prerelease installed before rolling back")
+		if status := GetChannel(); !status.Available || status.Channel != "legacy" || !status.RollbackAvailable {
+			return errors.New("select Legacy with a 4.x prerelease installed before rolling back")
 		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
@@ -553,6 +553,31 @@ func RunAPK(action string) (result error) {
 		return saveAPKStatus(APKStatus{State: state, Upgrades: upgrades})
 	}
 	if action == "install" {
+		data, err := os.ReadFile(repositoriesPath)
+		if err != nil {
+			return err
+		}
+		i, _, channel := configuredChannel(string(data))
+		if channel.Available && channel.Channel == "stable" {
+			if err := requireBridgeVersion(); err != nil {
+				return err
+			}
+			repo := strings.TrimSpace(strings.Split(string(data), "\n")[i])
+			if err := installMajorUpgrade(ctx, repo, run); err != nil {
+				return err
+			}
+			_ = CheckUpdates(ctx, false)
+			return saveAPKStatus(APKStatus{State: "installed"})
+		}
+		// A hand-edited or mixed official 5.x list must not bypass the major
+		// transition transaction by falling through to an ordinary upgrade.
+		for _, line := range strings.Split(string(data)+"\n"+string(repositoryLists()), "\n") {
+			line = strings.TrimSpace(line)
+			m := channelRepository.FindStringSubmatch(line)
+			if m != nil && (m[1] == "testing/" || m[1] == "stable/") {
+				return errors.New("select the single official Stable repository to upgrade from NanoKVM OS 4")
+			}
+		}
 		if names := nanokvmFilePins(); len(names) > 0 {
 			fmt.Printf("Taking %s back to the NanoKVM repositories: installed from local files\n", strings.Join(names, ", "))
 			// If resolving the repository selections fails, log the error
@@ -569,8 +594,8 @@ func RunAPK(action string) (result error) {
 			return err
 		}
 		i, _, status := channelLine(string(data))
-		if !status.Available || status.Channel != "stable" {
-			return errors.New("stable repository changed")
+		if !status.Available || status.Channel != "legacy" {
+			return errors.New("Legacy repository changed")
 		}
 		repo := strings.TrimSpace(strings.Split(string(data), "\n")[i])
 		query := apkrollback.Query(repo)

@@ -83,8 +83,8 @@ NanoKVM still supplies its SG2002 kernel, drivers, board firmware and applicatio
 
 The target repository list is:
 
-1. the signed NanoKVM repository on GitHub Pages, read through its v3 index
-   (`https://dormancygrace.github.io/NanoKVM-OS/alpine/v3.24/riscv64/Packages.adb`; see [signing keys](#signing-keys));
+1. the signed NanoKVM Legacy repository on GitHub Pages, read through its v3 index
+   (`https://dormancygrace.github.io/NanoKVM-OS/legacy/alpine/v3.24/riscv64/Packages.adb`; see [signing keys](#signing-keys));
 2. Alpine v3.24 `main`;
 3. Alpine v3.24 `community`, right after `main` and from the same mirror.
 
@@ -168,7 +168,7 @@ package metadata, dependencies, install scripts and triggers.
 
 Releases up to 3.2 were published on `nkos.pesin.pro`; images from 2.5 on read
 `https://nkos.pesin.pro/repos/nanokvm/riscv64/Packages.adb`. From 3.3 on the
-repository is on GitHub Pages, at `https://dormancygrace.github.io/NanoKVM-OS/alpine/v3.24/riscv64/Packages.adb`. After `nanokvm-keys` is installed
+repository is on GitHub Pages. Its current Legacy feed is at `https://dormancygrace.github.io/NanoKVM-OS/legacy/alpine/v3.24/riscv64/Packages.adb`. After `nanokvm-keys` is installed
 or upgraded, its script moves either earlier official line there, once the keys
 are in place; Alpine's lines and any other line stay as they are. 3.3 is also
 published on `nkos.pesin.pro`, so that devices still reading it find the
@@ -220,73 +220,33 @@ changes before publication:
   It also needs a tag that contains this release workflow (from the first
   release made with it on), since older trees ignore the computed version.
 
-#### Stable and beta channels
+#### Legacy, Stable and Beta
 
-The workflow's **channel** selector is independent of its source branch:
-`stable` (default) publishes normal releases, while `beta` publishes opt-in
-previews. Keep developing on `main`; `release/X.Y` remains an optional source
-branch for fixes. Separate Git branches named stable and beta are not needed.
+The **v4** branch maintains 4.x and the **main** branch maintains 5.x. The
+device's selected repository is stored in /etc/apk/repositories. The channels
+use separate signed indexes under https://dormancygrace.github.io/NanoKVM-OS/.
 
-For example, after v3.3.4, select `kind: minor`, `channel: beta` to build
-**v3.4.0-beta.1** (APK **3.4.0_beta1-r0**); repeat for beta.2. Select the same
-kind with `channel: stable` to build **v3.4.0**. Drafts reserve beta numbers;
-betas do not advance the next stable version. Beta releases are GitHub
-prereleases and never replace Latest. Patch/minor draft behavior and signing
-approval are the same in both channels. A beta for an older target than the
-existing beta series is refused.
+| Device channel | Repository path |
+| --- | --- |
+| Legacy (4.x) | legacy/alpine/v3.24/riscv64/Packages.adb |
+| Stable (5.x) | stable/alpine/v3.24/riscv64/Packages.adb |
+| Beta (5.x) | testing/alpine/v3.24/riscv64/Packages.adb |
 
-Pages publishes two independently indexed and signed feeds:
+The old alpine/ and beta/alpine/ feeds offer 4.3.2 to older updaters. Its key
+package moves a single official OS source to Legacy and preserves Alpine and
+independent add-on repositories. Operators manage custom or ambiguous lists.
+Fresh 4.3.2 images start on Legacy.
 
-- Stable: `https://dormancygrace.github.io/NanoKVM-OS/alpine/v3.24/riscv64/Packages.adb`
-- Beta: `https://dormancygrace.github.io/NanoKVM-OS/beta/alpine/v3.24/riscv64/Packages.adb`
-
-Stable excludes every prerelease (and beta tags even if mislabelled on GitHub).
-Beta selects the highest stable or beta version; the final release outranks its
-betas. Before the first beta it mirrors Stable. Each feed retains packages
-referenced by its six newest eligible releases. Neither includes add-ons
-other than those of `BASE`: both channels read the one add-on repository. The root latest-image badge stays stable; the
-`beta/latest-image/` page can also point to beta images.
-
-Release assembly compares package contents against the newest tested manifest
-from the beta feed, which includes Stable. Unchanged stable packages retain
-their versions; a stable build always rebuilds a package previously versioned
-as a prerelease. This also replaces an experimental change that was reverted
-before release. If the beta manifest is not published yet (HTTP 404), assembly
-falls back to the stable manifest and fetches reused APKs from that same feed.
-Network failures and other HTTP errors stop the build; they do not silently
-trigger a full rebuild.
-
-The UI changes only the official NanoKVM line in `/etc/apk/repositories`, keeps
-Alpine and unrelated repositories, and refuses ambiguous/custom NanoKVM feeds.
-It clears old offers and refreshes the new channel. Active updates, APK
-transactions and notice checks prevent a concurrent switch. Switching alone does not install packages. After selecting Stable with a
-prerelease installed, **Install stable version** performs a confirmed rollback
-through the detached update helper. APK refreshes and verifies the official
-stable index, requires the complete core set, simulates dependency resolution,
-then installs a temporary `.nanokvm-stable-rollback` virtual package requiring
-exact versions of the core packages. The helper removes this constraint
-after the transaction. Before installing, it durably registers a small OpenRC
-boot service under `/etc/init.d/nanokvm-rollback-recovery`. After an interrupted
-rollback this service removes the constraint offline, even if the restored
-stable updater predates channels; it removes itself only after success. Normal
-completion removes the service immediately. The new updater also attempts
-cleanup before a periodic notice check (without interrupting active updates). Independent add-ons and Alpine packages are not rollback targets;
-APK preserves their versions unless dependencies require a change. Existing
-world holds remain intact; conflicting holds make the solver refuse the rollback. Normal package scripts
-retain protected settings/user data and mark kernel/bootloader changes for
-reboot. This is a package rollback, not a disk snapshot: future incompatible
-configuration/data migrations must provide a backward migration before a beta
-is published. If the web UI is unusable, select the stable repository in
-`/etc/apk/repositories` over SSH, then run `nkos-update apk rollback`.
-
-Deploy `apk-repository.yml` from the new main **before publishing the first OS
-release with this selector** so the beta URL already exists. This deployment
-needs the usual signing approval; it does not release a new OS. Then run the
-Release workflow with `channel: beta`, `dry_run: true` to check the candidate
-before a real beta publication. A new beta image receives e.g. `v1.6-beta.1`
-and defaults to the beta feed; stable images and existing installations default
-to stable. For local builds, set `NANOKVM_CHANNEL=beta` together with matching
-`NANOKVM_VERSION`/`NANOKVM_APK_VERSION` and image versions.
+Selecting Stable in 4.3.2 opts into the next major release. **Install updates**
+runs the transition in the detached updater under its update lock. It checks
+the signed Stable index, moves explicit compatibility names in APK's world to
+their installed replacements, and checks the solver plan against every core
+package version. This accepts the shorter revisions of the 5.x OpenSSL,
+exFAT and kernel packages even when they compare below the installed 4.x
+revision. The APK transaction installs a 5.x minimum for nanokvm-release.
+The update log reports an incompatible operator hold. Switching to Beta is
+available after installation of 5.x. Returning to 4.x requires reflashing
+the card.
 
 Use **Use workflow from** to select the source branch; there is no separate
 checkout ref. Every job uses the same commit selected when the run starts.
@@ -334,7 +294,7 @@ builds the same release with local test keys and keeps it as an artifact. A loca
 `platform/build.sh -o OUTPUT -e KEY.key`, with `KEY.pub` next to it.
 
 The APK repository workflow deploys the same repository to GitHub Pages, at
-`https://dormancygrace.github.io/NanoKVM-OS/alpine/v3.24/riscv64/Packages.adb`,
+`https://dormancygrace.github.io/NanoKVM-OS/legacy/alpine/v3.24/riscv64/Packages.adb`,
 with the add-on repository beside it, when an OS or supported independent
 add-on release is published. The release
 publisher also dispatches this workflow from main because events created with

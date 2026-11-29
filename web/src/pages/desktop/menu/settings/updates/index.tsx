@@ -83,20 +83,25 @@ export const Updates = () => {
     <div className="space-y-4">
       <p className="text-fg-muted mt-0 text-sm">{t('settings.updates.description')}</p>
       {reconnecting && <Alert type="info" title={t('settings.updates.reconnecting')} />}
-      {state?.channel?.channel === 'beta' && (
-        <Alert type="warning" title={t('settings.updates.channel.warning')} />
-      )}
       {state?.channel?.rollbackAvailable && (
         <Alert
           type="warning"
-          title={t('settings.updates.channel.rollbackDescription')}
+          title={t(
+            'settings.updates.channel.legacyRollbackDescription',
+            'A 4.x beta is installed. You can return to the current Legacy release.'
+          )}
           action={
             <Popconfirm
-              title={t('settings.updates.channel.rollbackConfirm')}
+              title={t(
+                'settings.updates.channel.legacyRollbackConfirm',
+                'Install the current Legacy firmware? Settings and data are kept. Services will restart and a reboot may be required.'
+              )}
               onConfirm={() => action('apk/rollback')}
               disabled={working}
             >
-              <Button disabled={working}>{t('settings.updates.channel.rollback')}</Button>
+              <Button disabled={working}>
+                {t('settings.updates.channel.legacyRollback', 'Install Legacy release')}
+              </Button>
             </Popconfirm>
           }
         />
@@ -121,7 +126,10 @@ export const Updates = () => {
         <Fold title={t('settings.updates.advanced')}>
           <SettingRow
             label={t('settings.updates.channel.title')}
-            description={t('settings.updates.channel.description')}
+            description={t(
+              'settings.updates.channel.legacyDescription',
+              'Legacy keeps this device on NanoKVM OS 4. Select Stable and install updates to move to NanoKVM OS 5. Returning to version 4 afterwards requires reflashing the SD card.'
+            )}
           >
             <Select
               aria-label={t('settings.updates.channel.title')}
@@ -130,8 +138,11 @@ export const Updates = () => {
               options={
                 state.channel.available
                   ? [
-                      { value: 'stable', label: t('settings.updates.channel.stable') },
-                      { value: 'beta', label: t('settings.updates.channel.beta') }
+                      {
+                        value: 'legacy',
+                        label: t('settings.updates.channel.legacy', 'Legacy (4.x)')
+                      },
+                      { value: 'stable', label: t('settings.updates.channel.stable') }
                     ]
                   : [{ value: 'custom', label: t('settings.updates.channel.custom') }]
               }

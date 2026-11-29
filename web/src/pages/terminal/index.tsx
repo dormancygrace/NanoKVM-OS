@@ -77,12 +77,16 @@ const TerminalSession = () => {
     const fitAddon = new FitAddon();
     terminal.loadAddon(fitAddon);
     terminal.open(terminalEle);
-    drawWithWebgl(terminal);
+    // What a change of the cell size calls: the fit, and with a session its
+    // new size to the other end.
+    let refit = () => fitAddon.fit();
+    drawWithWebgl(terminal, () => refit());
     fitAddon.fit();
 
     const searchParams = readSerialSession();
     if (!searchParams.has('port')) {
       const shell = attachShell(terminal, fitAddon, terminalEle, shellText());
+      refit = shell.resize;
       return () => {
         shell.dispose();
         terminal.dispose();
@@ -154,6 +158,7 @@ const TerminalSession = () => {
       fitAddon.fit();
       sendSize();
     };
+    refit = resizeScreen;
 
     const cleanupConnection = () => {
       disposed = true;
@@ -196,11 +201,15 @@ const TerminalSession = () => {
 
 // Draws the terminal with WebGL instead of one DOM element per row and run of
 // text. A browser without WebGL2, or one that takes the context away, keeps
-// the DOM renderer.
-function drawWithWebgl(terminal: XtermTerminal) {
+// the DOM renderer. Its cells may be of another width, and the container did
+// not change, so the loss of the context asks for a new fit.
+function drawWithWebgl(terminal: XtermTerminal, refit: () => void) {
   try {
     const webgl = new WebglAddon();
-    webgl.onContextLoss(() => webgl.dispose());
+    webgl.onContextLoss(() => {
+      webgl.dispose();
+      refit();
+    });
     terminal.loadAddon(webgl);
   } catch {
     // the DOM renderer stays

@@ -95,7 +95,7 @@ export const Password = () => {
       <div className="fixed right-4 bottom-4 z-10">
         <ThemeToggle />
       </div>
-      <div className="flex h-screen w-screen flex-col items-center justify-center space-y-5">
+      <div className="flex min-h-screen flex-col items-center justify-center space-y-5 px-4">
         <h2 className="text-xl font-semibold text-neutral-100">{t('auth.changePassword')}</h2>
         {forced && (
           <p className="max-w-[450px] text-center text-neutral-300">
@@ -103,7 +103,7 @@ export const Password = () => {
           </p>
         )}
 
-        <Form style={{ minWidth: 300, maxWidth: 500 }} onFinish={changePassword}>
+        <Form style={{ minWidth: 'min(300px, 100%)', maxWidth: 500 }} onFinish={changePassword}>
           {/* The factory password is known; a forced change does not ask for it. */}
           {!forced && (
             <Form.Item
@@ -111,6 +111,7 @@ export const Password = () => {
               rules={[{ required: true, message: t('auth.noEmptyPassword') }]}
             >
               <Input
+                size="large"
                 prefix={<LockIcon size={14} />}
                 type="password"
                 autoComplete="current-password"
@@ -127,6 +128,7 @@ export const Password = () => {
             ]}
           >
             <Input
+              size="large"
               prefix={<LockIcon size={14} />}
               type="password"
               autoComplete="new-password"
@@ -142,6 +144,7 @@ export const Password = () => {
             ]}
           >
             <Input
+              size="large"
               prefix={<LockIcon size={14} />}
               type="password"
               autoComplete="new-password"
@@ -163,8 +166,8 @@ export const Password = () => {
         </Form>
 
         {account.role === 'admin' && (
-          <Card>
-            <div className="flex w-[450px] flex-col">
+          <Card className="w-full max-w-[500px]">
+            <div>
               <div>{t('auth.tips.change1')}</div>
               <ul className="list-outside list-decimal">
                 <li>{t('auth.tips.change2')}</li>

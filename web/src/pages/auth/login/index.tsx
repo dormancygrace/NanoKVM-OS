@@ -123,6 +123,7 @@ export const Login = (): ReactElement => {
             <p className="text-fg-muted mb-4 text-sm">{t('auth.totp.prompt')}</p>
             <Form.Item name="otp" rules={[{ required: true, message: t('auth.totp.required') }]}>
               <Input
+                size="large"
                 autoFocus
                 prefix={<KeyRoundIcon size={14} />}
                 autoComplete="one-time-code"
@@ -164,7 +165,11 @@ export const Login = (): ReactElement => {
               name="username"
               rules={[{ required: true, message: t('auth.noEmptyUsername'), min: 1 }]}
             >
-              <Input prefix={<UserIcon size={14} />} placeholder={t('auth.placeholderUsername')} />
+              <Input
+                size="large"
+                prefix={<UserIcon size={14} />}
+                placeholder={t('auth.placeholderUsername')}
+              />
             </Form.Item>
 
             <Form.Item
@@ -172,6 +177,7 @@ export const Login = (): ReactElement => {
               rules={[{ required: true, message: t('auth.noEmptyPassword'), min: 1 }]}
             >
               <Input
+                size="large"
                 prefix={<LockIcon size={14} />}
                 type="password"
                 placeholder={t('auth.placeholderPassword')}

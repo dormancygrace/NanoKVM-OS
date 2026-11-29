@@ -70,7 +70,14 @@ def recipe_revision(recipes, name):
     return int(revision[1])
 
 
-def release_revision(version):
+def component_revisions(recipes, components):
+    revisions = {name: recipe_revision(recipes, name) for name in components}
+    if revisions[KERNEL[0]] != revisions[KERNEL[1]]:
+        raise ValueError('set the same pkgrel in both kernel and kmod recipes')
+    return revisions
+
+
+def release_order(version):
     """Sortable release identifier for comparing OS manifests, including prereleases."""
     match = re.fullmatch(r'(\d+)\.(\d+)\.(\d+)(?:_beta((?:[1-9]\d*)?))?', version)
     if not match:
@@ -79,7 +86,7 @@ def release_revision(version):
     stage = int(match[4] or 0) if match[4] is not None else 999
     if minor > 999 or patch > 999 or (match[4] and stage >= 999):
         raise ValueError(f'OS release exceeds the APK revision fields: {version}')
-    return ((major * 1000 + minor) * 1000 + patch) * 1000 + stage
+    return major, minor, patch, stage
 
 
 def tree_digest(root):
@@ -117,14 +124,15 @@ def content(payloads, recipes, name):
 
 def select(payloads, recipes, version, previous, peer=None):
     """{name: {version, content, changed}}; previous is a packages.json or None."""
-    revision = release_revision(version)
+    order = release_order(version)
     # OS-versioned packages on a maintenance release stay on their own release line.
     published = (previous or {}).get('packages', {})
-    if previous and release_revision(previous['release']) > revision:
+    if previous and release_order(previous['release']) > order:
         published = {}
     channels = [m for m in (previous, peer) if m]
     chosen = {}
     components = component_versions()
+    revisions = component_revisions(recipes, components)
     for name in PACKAGES:
         digest = content(payloads, recipes, name)
         old = published.get(name)
@@ -139,9 +147,7 @@ def select(payloads, recipes, version, previous, peer=None):
     # Kernel and kmod form a single build and point at the same revision.
     for group in (KERNEL, ('nanokvm-openssl3',), ('nanokvm-exfatprogs1',), ('nanokvm-musl',)):
         upstream = components[group[0]]
-        explicit = recipe_revision(recipes, group[0])
-        if any(recipe_revision(recipes, name) != explicit for name in group[1:]):
-            raise ValueError(f'{group}: set the same pkgrel in both recipes')
+        explicit = revisions[group[0]]
         matching = []
         seen = []
         for channel in channels:
@@ -182,7 +188,7 @@ def version_lines(packages):
 
 def initial(args):
     components = component_versions()
-    revisions = {name: recipe_revision(ROOT / 'firmware/alpine/packages', name) for name in components}
+    revisions = component_revisions(ROOT / 'firmware/alpine/packages', components)
     packages = {name: {'version': components.get(name, args.version), 'changed': True,
                        'pkgrel': revisions.get(name, 0)} for name in PACKAGES}
     sys.stdout.write(version_lines(packages))
@@ -190,7 +196,7 @@ def initial(args):
 
 def baseline(args):
     prior = json.loads(Path(args.previous).read_text())['release']
-    print('stable' if release_revision(prior) > release_revision(args.version) else 'previous')
+    print('stable' if release_order(prior) > release_order(args.version) else 'previous')
 
 
 def write_select(args):

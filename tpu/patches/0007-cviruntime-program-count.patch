@@ -1,0 +1,39 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] cviruntime: tell how many programs a model has
+
+A cvimodel can hold several programs that share the weights, and
+OPTION_PROGRAM_INDEX selects one; an index past the last one is an
+assertion. CVI_NN_GetProgramNum() gives their number, so a caller can open
+all of them without being told how many there are.
+---
+--- a/cviruntime/include/cviruntime.h	2026-11-29 18:09:36.379323181 +0200
++++ b/cviruntime/include/cviruntime.h	2026-11-29 18:09:36.391719716 +0200
+@@ -165,6 +165,13 @@
+ const char * CVI_NN_GetModelTarget(CVI_MODEL_HANDLE model);
+ 
+ /*
++ * Get the number of programs of a cvimodel (OPTION_PROGRAM_INDEX selects one).
++ * @param [in] model,  previous handle of model
++ * @param [out] num, the number of programs
++ */
++CVI_RC CVI_NN_GetProgramNum(CVI_MODEL_HANDLE model, int32_t *num);
++
++/*
+  * To set the configuration that specified by CVI_CONFIG_OPTION.
+  * This API must to be called before GetInputOutputTensors if user
+  * want to change default configuration.
+--- a/cviruntime/src/common/runtime.cpp	2026-11-29 18:09:36.380783948 +0200
++++ b/cviruntime/src/common/runtime.cpp	2026-11-29 18:09:36.391796532 +0200
+@@ -196,6 +196,12 @@
+   return instance->model->targetChipType.c_str();
+ }
+ 
++CVI_RC CVI_NN_GetProgramNum(CVI_MODEL_HANDLE model, int32_t *num) {
++  auto instance = (struct ModelInstance *)model;
++  *num = instance->program_num;
++  return CVI_RC_SUCCESS;
++}
++
+ CVI_RC CVI_NN_SetConfig(CVI_MODEL_HANDLE model, CVI_CONFIG_OPTION option, ...) {
+   va_list valist;
+   auto instance = (struct ModelInstance *)model;

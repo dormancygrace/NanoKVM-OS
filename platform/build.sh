@@ -915,10 +915,11 @@ tools() {
     mkdir -p "$img/tools/musl"
     "${cross}strip" --strip-unneeded --remove-section=.comment --remove-section=.note \
         -o "$img/tools/musl/ld-musl-riscv64.so.1" "$t/musl/lib/libc.so"
-    # nanokvm-musl provides so:libc.musl-riscv64.so.1: it must define every dynamic symbol of Alpine's musl.
+    # nanokvm-musl provides so:libc.musl-riscv64.so.1: it must define every dynamic symbol of Alpine's musl
+    # (refresh the list, named after the release, with the pin).
     "${cross}readelf" --dyn-syms -W "$img/tools/musl/ld-musl-riscv64.so.1" |
         awk '$7 != "UND" && $5 != "LOCAL" && NF >= 8 { print $8 }' | LC_ALL=C sort -u > "$t/musl/symbols"
-    missing=$(LC_ALL=C comm -23 "$repo/firmware/alpine/packages/nanokvm-musl/musl-$musl_version.symbols" "$t/musl/symbols")
+    missing=$(LC_ALL=C comm -23 "$repo/firmware/alpine/packages/nanokvm-musl/musl-1.2.6.symbols" "$t/musl/symbols")
     [ -z "$missing" ] || { echo "musl does not export these symbols of Alpine's musl:" $missing >&2; exit 1; }
     cp "$t/musl/COPYRIGHT" "$img/tools/musl/"
 

@@ -92,13 +92,14 @@ with the normalization fused into the models (8-bit BGR planes in):
   1080p screen in one pass. Recognition reads the boxes from the full
   picture. A selected area up to 1280 wide is detected at full size, which
   keeps small text. The server sends at most 1920×1080.
-- **Recognition**, one model per language, 48 high with seven programs,
-  160 to 640 wide in steps of 80, sharing the weights: each line goes
-  through the narrowest that holds it (the TPU time of a line follows the
-  width). The first three programs are 160, 320 and 640: a NanoKVM OS whose
-  helper opens three programs reads with those.
-  The second reading keeps those three: every further program of the bigger
-  model costs 2 MB of the package and 2.7 MiB of TPU memory.
+- **Recognition**, one model per language, 48 high, with programs of
+  several widths sharing the weights: each line goes through the narrowest
+  that holds it, and its TPU time follows the width (6 ms at 160, 23 ms at
+  640). `latin` and `cyrillic` have seven programs, 160 to 640 in steps of
+  80; `chinese` and the second reading have three (160, 320, 640), because
+  each of their programs takes 3 to 4 MiB of TPU memory. The first three
+  programs are always 160, 320 and 640: a NanoKVM OS whose helper opens
+  three programs reads with those.
   - `latin`: PP-OCRv6 small with its output cut to Latin letters (English
     and the European languages written in Latin letters).
   - `cyrillic`: PP-OCRv5 mobile Cyrillic (Russian, Ukrainian, Belarusian,
@@ -113,7 +114,7 @@ with the normalization fused into the models (8-bit BGR planes in):
 - **Mixed Cyrillic and Latin:** a letter that looks the same in both
   scripts takes the script of the nearest letters that do not.
 
-TPU memory (CMA, shared with video): detection 60 MiB; recognition 5 MiB
+TPU memory (CMA, shared with video): detection 60 MiB; recognition 7 MiB
 (`latin`, `cyrillic`) and 22 MiB (`chinese`); second reading 23 MiB (`latin`)
 and 34 MiB (`chinese`). While the TPU runs one model, the helper reads the
 next model's file into the page cache. It takes the detector's TPU memory

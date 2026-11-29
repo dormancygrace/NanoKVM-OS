@@ -7,10 +7,10 @@
 # host needs Docker only. The models are PaddleOCR's (Apache-2.0), INT8:
 #   ocr-det.cvimodel               PP-OCRv6 medium detection, 960x544: a 1080p
 #                                  screen at half size in one pass
-#   LANGUAGE/ocr-rec.cvimodel      a recognizer with seven programs, 48 high and
-#   LANGUAGE/ocr-dict.txt          160 to 640 wide in steps of 80, sharing the
-#                                  weights (a line goes through the narrowest
-#                                  that holds it)
+#   LANGUAGE/ocr-rec.cvimodel      a recognizer with seven programs (Chinese:
+#   LANGUAGE/ocr-dict.txt          three), 48 high and 160 to 640 wide, sharing
+#                                  the weights (a line goes through the
+#                                  narrowest that holds it)
 #     latin     PP-OCRv6 small with a Latin head (English and the European
 #               languages written in Latin letters)
 #     chinese   PP-OCRv6 small as it is (Simplified and Traditional Chinese,
@@ -142,7 +142,9 @@ for m in latin chinese cyrillic; do
     want $m || continue
     mkdir -p $m
     cp $m.dict.txt $m/ocr-dict.txt
-    recognizer $m $m/ocr-rec.cvimodel $widths
+    # Chinese keeps three as well: its 18 708 characters make a program of the recognizer 4 MiB of TPU memory,
+    # and seven would take more with the second reading (75 MiB) than the detector does (60 MiB).
+    if [ $m = chinese ]; then recognizer $m $m/ocr-rec.cvimodel $sure_widths; else recognizer $m $m/ocr-rec.cvimodel $widths; fi
     [ $m = cyrillic ] || recognizer $m-sure $m/ocr-sure.cvimodel $sure_widths
 done
 # The screen-state classifier, ours (screen/): trained on synthetic screens

@@ -5,8 +5,10 @@
 # deps/usrsctp, deps/plog filled in), libjpeg-turbo/, libspng/, live555/, curl/. The environment gives the rest:
 #   CROSS     the toolchain prefix (.../riscv64-buildroot-linux-musl-)
 #   CFLAGS    the server CPU profile (scripts/nanokvm_cpu_profile.py server: -O3)
-#             Link-time optimization is added here, for the server and its static libraries alike: the server
-#             comes out 3.3 MB smaller and holds about 3 MB less memory; its CPU load is unchanged.
+#             Link-time optimization and the recorded execution profile (profile/README.md) are added here,
+#             for the server and its static libraries alike.
+#   PGO       unset: optimize with the recorded profile; "generate": the instrumented server that records one;
+#             "none": no profile
 #   OPENSSL   the nanokvm-openssl build (include/, libssl.so, libcrypto.so)
 #   ZLIB      the zlib-ng build of the tools step (zlib.h, libz.so)
 #   NATIVE    the native capture libraries (libkvm.so, libkvm_mmf.so)
@@ -19,10 +21,38 @@ here=$(cd "$(dirname "$0")" && pwd)
 : "${CROSS:?}" "${CFLAGS:?}" "${OPENSSL:?}" "${ZLIB:?}" "${NATIVE:?}" "${CMAKE:=cmake}" "${JOBS:=4}"
 mkdir -p "$out/deps"
 out=$(realpath "$out")
-# Whole-program optimization. The maps keep the directories of this build out of the code (assertion and log
-# texts, the names the optimizer derives from paths): the same sources give the same server in any directory.
-CFLAGS="$CFLAGS -flto=$JOBS -ffile-prefix-map=$out=out -ffile-prefix-map=$src=src -ffile-prefix-map=$here=server-cpp"
 deps=$out/deps
+# Every tree the compiler reads is reached through OUTPUT/tree, and relpath-cc.sh turns the paths below OUTPUT on
+# a compiler command line into relative ones. The compiler then sees no directory of this build: the same
+# sources give the same server in any directory, and the recorded execution profile (profile/), which names a
+# static function by a hash of its source file's path, fits every build.
+tree=$out/tree
+mkdir -p "$tree"
+ln -sfn "$src" "$tree/src"
+ln -sfn "$here" "$tree/server-cpp"
+ln -sfn "$(realpath "$here/../support/additional/kvm/include")" "$tree/kvm-include"
+ln -sfn "$(realpath "$OPENSSL")" "$tree/openssl"
+ln -sfn "$(realpath "$ZLIB")" "$tree/zlib"
+ln -sfn "$(realpath "$NATIVE")" "$tree/native"
+launcher="$here/relpath-cc.sh;$out"
+src=$tree/src OPENSSL=$tree/openssl ZLIB=$tree/zlib NATIVE=$tree/native
+# Whole-program optimization, with the profile unless PGO says otherwise:
+#   unset     optimize with the recorded profile
+#   generate  the instrumented server that records one (profile/README.md)
+#   none      no profile
+CFLAGS="$CFLAGS -flto=$JOBS -fprofile-prefix-path=$out"
+case "${PGO:-use}" in
+    use)
+        rm -rf "$out/profile"; mkdir -p "$out/profile"
+        tar -xJf "$here/profile/server.gcda.tar.xz" -C "$out/profile"
+        # A function changed since the recording has no counts and is compiled as without a profile.
+        CFLAGS="$CFLAGS -fprofile-use -fprofile-dir=$out/profile -fprofile-correction -Wno-missing-profile -Wno-coverage-mismatch" ;;
+    generate)
+        # Counters only (the toolchain's libgcov has no thread-safe value profilers), updated atomically.
+        CFLAGS="$CFLAGS -fprofile-generate -fprofile-update=atomic -fno-profile-values -fprofile-dir=/var/tmp/nkos-pgo" ;;
+    none) ;;
+    *) echo "PGO=$PGO: use generate or none" >&2; exit 2 ;;
+esac
 log() { printf '== server: %s\n' "$*"; }
 
 toolchain=$deps/toolchain.cmake
@@ -34,6 +64,8 @@ set(CMAKE_CXX_COMPILER ${CROSS}g++)
 # The static libraries hold compiler bytecode, which only the plugin-aware archiver indexes.
 set(CMAKE_AR ${CROSS}gcc-ar)
 set(CMAKE_RANLIB ${CROSS}gcc-ranlib)
+set(CMAKE_C_COMPILER_LAUNCHER "$launcher")
+set(CMAKE_CXX_COMPILER_LAUNCHER "$launcher")
 set(CMAKE_SYSROOT $("${CROSS}gcc" -print-sysroot))
 set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
 # The optimization level is the profile's, in CFLAGS: Release only adds NDEBUG (by default it appends -O3 after it).
@@ -91,12 +123,12 @@ log NanoKVM-Server
 # CMake names the object of a source outside its trees by the source's full path. Reached through OUTPUT/build,
 # live555 and libspng get object names without the directories of this build.
 mkdir -p "$out/build/ext"
-ln -sfn "$src/live555" "$out/build/ext/live555"
-ln -sfn "$src/libspng/spng" "$out/build/ext/spng"
-"$CMAKE" -S "$here" -B "$out/build" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$toolchain" -DCMAKE_BUILD_TYPE=Release \
+ln -sfn ../../tree/src/live555 "$out/build/ext/live555"
+ln -sfn ../../tree/src/libspng/spng "$out/build/ext/spng"
+"$CMAKE" -S "$tree/server-cpp" -B "$out/build" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$toolchain" -DCMAKE_BUILD_TYPE=Release \
     "-DCMAKE_C_FLAGS=$CFLAGS" "-DCMAKE_CXX_FLAGS=$CFLAGS" \
     -DLWS_ROOT="$deps/lws" -DOPENSSL_ROOT="$OPENSSL" -DGLAZE_ROOT="$src/glaze" -DRYML_HEADER="$src/rapidyaml.hpp" \
-    -DKVM_INCLUDE="$here/../support/additional/kvm/include" -DKVM_LIB_DIR="$NATIVE" -DTURBOJPEG_ROOT="$deps/turbo" \
+    -DKVM_INCLUDE="$tree/kvm-include" -DKVM_LIB_DIR="$NATIVE" -DTURBOJPEG_ROOT="$deps/turbo" \
     -DSPNG_SRC="$out/build/ext/spng" -DZLIB_ROOT="$ZLIB" -DCURL_INCLUDE="$src/curl/include" -DCURL_LIB="$curl_lib" \
     -DLDC_ROOT="$deps/ldc" -DLIVE555_SRC="$out/build/ext/live555" > "$out/server.cmake.log" 2>&1 || { tail -30 "$out/server.cmake.log" >&2; exit 1; }
 ninja -C "$out/build" -j "$JOBS" > "$out/server.log" 2>&1 || { grep -E "error|FAILED" "$out/server.log" | head -30 >&2; exit 1; }

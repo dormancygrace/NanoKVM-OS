@@ -1055,6 +1055,10 @@ std::vector<std::string> stable_package_targets(const std::string &output, Error
 				targets.insert(targets.end(), {"!nanokvm-openssl", "openssl"});
 				continue;
 			}
+			if (name == "nanokvm-musl") {
+				targets.insert(targets.end(), {"!nanokvm-musl", "musl"});
+				continue;
+			}
 			if (name == "nanokvm-openssl3" || name == "nanokvm-exfatprogs1" || name == "nanokvm-tpu") {
 				targets.push_back("!" + name);
 				continue;

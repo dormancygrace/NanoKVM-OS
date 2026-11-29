@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useState } from 'react';
 import { AttachAddon } from '@xterm/addon-attach';
 import { FitAddon } from '@xterm/addon-fit';
+import { WebglAddon } from '@xterm/addon-webgl';
 import { Terminal as XtermTerminal } from '@xterm/xterm';
 import { useTranslation } from 'react-i18next';
 
@@ -76,6 +77,7 @@ const TerminalSession = () => {
     const fitAddon = new FitAddon();
     terminal.loadAddon(fitAddon);
     terminal.open(terminalEle);
+    drawWithWebgl(terminal);
     fitAddon.fit();
 
     const searchParams = readSerialSession();
@@ -191,3 +193,16 @@ const TerminalSession = () => {
     </>
   );
 };
+
+// Draws the terminal with WebGL instead of one DOM element per row and run of
+// text. A browser without WebGL2, or one that takes the context away, keeps
+// the DOM renderer.
+function drawWithWebgl(terminal: XtermTerminal) {
+  try {
+    const webgl = new WebglAddon();
+    webgl.onContextLoss(() => webgl.dispose());
+    terminal.loadAddon(webgl);
+  } catch {
+    // the DOM renderer stays
+  }
+}

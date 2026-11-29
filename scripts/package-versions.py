@@ -126,7 +126,7 @@ def select(payloads, recipes, version, previous, peer=None):
     published = (previous or {}).get('packages', {})
     if previous and release_revision(previous['release']) > revision:
         published = {}
-    channels = [m['packages'] for m in (previous, peer) if m]
+    channels = [m for m in (previous, peer) if m]
     chosen = {}
     components = component_versions()
     for name in PACKAGES:
@@ -146,14 +146,18 @@ def select(payloads, recipes, version, previous, peer=None):
         explicit = musl_revision(recipes) if group == ('nanokvm-musl',) else None
         matching = []
         seen = []
-        for packages in channels:
-            builds = [packages.get(name, {}) for name in group]
+        stable_high = -1
+        for channel in channels:
+            builds = [channel['packages'].get(name, {}) for name in group]
             if not all(b.get('version') == upstream and 'pkgrel' in b for b in builds):
                 continue
             rel = builds[0]['pkgrel']
             if any(b['pkgrel'] != rel for b in builds):
                 raise ValueError(f'{group}: published components have different revisions')
             seen.append(rel)
+            if '_beta' not in channel['release']:
+                stable_high = max(stable_high, rel)
+            stable_high = max(stable_high, builds[0].get('stable_high_pkgrel', -1))
             if all(b['content_sha256'] == chosen[name]['content_sha256'] for name, b in zip(group, builds)):
                 if explicit is None or rel == explicit:
                     matching.append(rel)
@@ -166,9 +170,17 @@ def select(payloads, recipes, version, previous, peer=None):
                 raise ValueError(f'{group[0]}: bump pkgrel above {max(seen)} for a changed {upstream} build')
             pkgrel = explicit
         else:
-            pkgrel = max(revision, max(seen, default=-1) + 1)
+            # A signed but unpublished beta may already own the next revision
+            # after the public beta. Keep each release's reserved number.
+            if revision in seen:
+                raise ValueError(f'{group[0]}: revision {revision} already published for different content')
+            pkgrel = revision
         for name in group:
             chosen[name].update(version=upstream, pkgrel=pkgrel, changed=not matching)
+            # Stable may have shipped an identical APK borrowed from a newer
+            # beta. A later stable fix must replace that higher installed APK.
+            if stable_high > pkgrel:
+                chosen[name]['stable_high_pkgrel'] = stable_high
     return chosen
 
 
@@ -177,8 +189,12 @@ def apk_name(name, item):
 
 
 def version_lines(packages):
-    return ''.join(f"{name} {p['version']} {int(p['changed'])} {p.get('pkgrel', 0)}\n"
-                   for name, p in packages.items())
+    lines = []
+    for name, item in packages.items():
+        pkgrel = item.get('pkgrel', 0)
+        exact = ' exact' if item.get('stable_high_pkgrel', -1) > pkgrel else ''
+        lines.append(f"{name} {item['version']} {int(item['changed'])} {pkgrel}{exact}\n")
+    return ''.join(lines)
 
 
 def initial(args):

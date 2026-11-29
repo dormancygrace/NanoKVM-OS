@@ -15,8 +15,12 @@ depends="!i2c-tools=4.4-r100 alpine-base busybox-extras tzdata busybox-openrc !o
 # The beta metapackage selects the tested builds, including a component
 # superseded on stable. Leave Alpine dependencies and independent add-ons alone.
 case "$pkgver" in
-    *_beta*) depends=$(printf '%s\n' "$depends" | sed -E 's/(^| )(nanokvm(-[a-z0-9-]+)?)>=/\1\2=/g') ;;
+    *_beta*) exact_pattern='nanokvm(-[a-z0-9-]+)?' ;;
+    *)       exact_pattern=${exact_components:-} ;;
 esac
+if [ -n "$exact_pattern" ]; then
+    depends=$(printf '%s\n' "$depends" | sed -E "s/(^| )($exact_pattern)>=/\1\2=/g")
+fi
 source="$pkgname-$pkgver.tar.gz"
 # /kvmapp/version moved here from nanokvm (3.3.0).
 replaces="nanokvm"

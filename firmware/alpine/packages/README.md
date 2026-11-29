@@ -48,14 +48,17 @@ changes that identifier once, rebuilding every core package:
 - `nanokvm-openssl3` and `nanokvm-exfatprogs1` use the upstream OpenSSL and
   exfatprogs versions. When the upstream version, recipe and payload match
   either published channel, both channels reuse the same signed APK. The
-  kernel and modules must match together. A changed build gets an ordered
-  revision at least as high as the encoded OS release (major, three-digit
-  minor, patch and beta number, with 999 for stable), and above previously
-  used revisions of that upstream version in the two channel manifests;
+  kernel and modules must match together. A changed build uses its OS release's
+  reserved revision (major, three-digit minor, patch and beta number, with 999
+  for stable). Maintenance builds keep their own numbers even while a signed
+  draft beta is waiting to be published;
 - `nanokvm-musl` follows upstream with the short revision in its recipe.
   Both channels share a single revision sequence for the same musl version.
 
-The stable `nanokvm-release` uses minimum versions of its core components.
+The stable `nanokvm-release` normally uses minimum versions. If stable previously
+shipped a higher revision of the same upstream component, it pins that component
+until the new stable revision overtakes it. This lets apk replace a superseded
+build when a maintenance release follows a shared beta APK.
 The beta metapackage requires the exact versions and revisions of those
 components from its build manifest. An ordinary APK upgrade to that beta
 selects its tested build even if a newer revision is installed from stable.

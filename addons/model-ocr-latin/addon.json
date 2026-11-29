@@ -1,6 +1,6 @@
 {
   "name": "nanokvm-model-ocr-latin",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "license": "Apache-2.0",
   "description": "NanoKVM text recognition in Latin letters: English and the European languages (PaddleOCR PP-OCRv6)",
   "url": "https://github.com/dormancygrace/NanoKVM-OS/blob/main/tpu/README.md",

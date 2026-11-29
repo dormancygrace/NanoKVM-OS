@@ -5,8 +5,9 @@
 //   nanokvm-ocr DET.cvimodel REC.cvimodel DICT.txt [SURE.cvimodel] < picture
 //
 // Several recognition models of one height may be given, comma-separated:
-// each line goes through the narrowest that holds it. REC.cvimodel:N is one
-// model with N programs, its widths, sharing the weights. SURE, a bigger
+// each line goes through the narrowest that holds it. One model may hold
+// several programs, its widths, sharing the weights: all are used (a count
+// after the name, REC.cvimodel:N, is accepted and ignored). SURE, a bigger
 // recognizer with the same dictionary (given the same way), reads again the
 // lines with a doubtful character.
 //
@@ -933,8 +934,11 @@ int main(int argc, char **argv) {
         return true;
     };
     // Recognition models of one height in several widths, narrowest first.
-    // REC.cvimodel:N is one recognizer whose N programs (its widths) share
-    // the weights, loaded once, once a ModelFiles has read their files.
+    // One recognizer holds its widths as programs that share the weights,
+    // loaded once, once a ModelFiles has read their files. All of them are
+    // opened; the N of REC.cvimodel:N is not needed and not used (a model
+    // made for an older helper has three programs, a newer one more, with
+    // those three first).
     using Recs = std::vector<std::unique_ptr<Model>>;
     auto load_recs = [&](const char *list, Recs &recs, ModelFiles &files) {
         files.wait();
@@ -946,11 +950,13 @@ int main(int argc, char **argv) {
         }
         for (const std::string &arg : rec_paths) {
             const size_t colon = arg.rfind(':');
-            const int programs = colon == std::string::npos ? 1 : std::atoi(arg.c_str() + colon + 1);
-            const std::string path = programs > 1 ? arg.substr(0, colon) : arg;
+            const bool counted = colon != std::string::npos && std::atoi(arg.c_str() + colon + 1) > 0;
+            const std::string path = counted ? arg.substr(0, colon) : arg;
             recs.push_back(std::make_unique<Model>());
             const Model &first = *recs.back();
             if (!load(*recs.back(), path.c_str())) return false;
+            int32_t programs = 1;
+            if (CVI_NN_GetProgramNum(first.handle, &programs) != 0) return false;
             for (int program = 1; program < programs; ++program) {
                 recs.push_back(std::make_unique<Model>());
                 Model &m = *recs.back();
@@ -981,7 +987,7 @@ int main(int argc, char **argv) {
     //
     // A detector file the cache already holds was read by an earlier run
     // under the same hold, outside the TPU's memory: then nothing is held, as
-    // the kernel clears every byte of it it hands out (64 MiB) and the hold
+    // the kernel clears the entire allocation it hands out and the hold
     // would only keep the file there. Between runs the cache loses a few of
     // its pages (well under 1 %); the runtime reads those itself.
     auto start = std::chrono::steady_clock::now();

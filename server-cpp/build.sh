@@ -5,6 +5,8 @@
 # deps/usrsctp, deps/plog filled in), libjpeg-turbo/, libspng/, live555/, curl/. The environment gives the rest:
 #   CROSS     the toolchain prefix (.../riscv64-buildroot-linux-musl-)
 #   CFLAGS    the server CPU profile (scripts/nanokvm_cpu_profile.py server: -O3)
+#             Link-time optimization is added here, for the server and its static libraries alike: the server
+#             comes out 3.3 MB smaller and holds about 3 MB less memory; its CPU load is unchanged.
 #   OPENSSL   the nanokvm-openssl build (include/, libssl.so, libcrypto.so)
 #   ZLIB      the zlib-ng build of the tools step (zlib.h, libz.so)
 #   NATIVE    the native capture libraries (libkvm.so, libkvm_mmf.so)
@@ -17,6 +19,9 @@ here=$(cd "$(dirname "$0")" && pwd)
 : "${CROSS:?}" "${CFLAGS:?}" "${OPENSSL:?}" "${ZLIB:?}" "${NATIVE:?}" "${CMAKE:=cmake}" "${JOBS:=4}"
 mkdir -p "$out/deps"
 out=$(realpath "$out")
+# Whole-program optimization. The maps keep the directories of this build out of the code (assertion and log
+# texts, the names the optimizer derives from paths): the same sources give the same server in any directory.
+CFLAGS="$CFLAGS -flto=$JOBS -ffile-prefix-map=$out=out -ffile-prefix-map=$src=src -ffile-prefix-map=$here=server-cpp"
 deps=$out/deps
 log() { printf '== server: %s\n' "$*"; }
 
@@ -26,6 +31,9 @@ set(CMAKE_SYSTEM_NAME Linux)
 set(CMAKE_SYSTEM_PROCESSOR riscv64)
 set(CMAKE_C_COMPILER ${CROSS}gcc)
 set(CMAKE_CXX_COMPILER ${CROSS}g++)
+# The static libraries hold compiler bytecode, which only the plugin-aware archiver indexes.
+set(CMAKE_AR ${CROSS}gcc-ar)
+set(CMAKE_RANLIB ${CROSS}gcc-ranlib)
 set(CMAKE_SYSROOT $("${CROSS}gcc" -print-sysroot))
 set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
 # The optimization level is the profile's, in CFLAGS: Release only adds NDEBUG (by default it appends -O3 after it).
@@ -80,12 +88,17 @@ log "live555 (built with the server)"
 patches "$src/live555" live555
 
 log NanoKVM-Server
+# CMake names the object of a source outside its trees by the source's full path. Reached through OUTPUT/build,
+# live555 and libspng get object names without the directories of this build.
+mkdir -p "$out/build/ext"
+ln -sfn "$src/live555" "$out/build/ext/live555"
+ln -sfn "$src/libspng/spng" "$out/build/ext/spng"
 "$CMAKE" -S "$here" -B "$out/build" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$toolchain" -DCMAKE_BUILD_TYPE=Release \
-    "-DCMAKE_C_FLAGS=$CFLAGS" "-DCMAKE_CXX_FLAGS=$CFLAGS -ffile-prefix-map=$here=server-cpp" \
+    "-DCMAKE_C_FLAGS=$CFLAGS" "-DCMAKE_CXX_FLAGS=$CFLAGS" \
     -DLWS_ROOT="$deps/lws" -DOPENSSL_ROOT="$OPENSSL" -DGLAZE_ROOT="$src/glaze" -DRYML_HEADER="$src/rapidyaml.hpp" \
     -DKVM_INCLUDE="$here/../support/additional/kvm/include" -DKVM_LIB_DIR="$NATIVE" -DTURBOJPEG_ROOT="$deps/turbo" \
-    -DSPNG_SRC="$src/libspng/spng" -DZLIB_ROOT="$ZLIB" -DCURL_INCLUDE="$src/curl/include" -DCURL_LIB="$curl_lib" \
-    -DLDC_ROOT="$deps/ldc" -DLIVE555_SRC="$src/live555" > "$out/server.cmake.log" 2>&1 || { tail -30 "$out/server.cmake.log" >&2; exit 1; }
+    -DSPNG_SRC="$out/build/ext/spng" -DZLIB_ROOT="$ZLIB" -DCURL_INCLUDE="$src/curl/include" -DCURL_LIB="$curl_lib" \
+    -DLDC_ROOT="$deps/ldc" -DLIVE555_SRC="$out/build/ext/live555" > "$out/server.cmake.log" 2>&1 || { tail -30 "$out/server.cmake.log" >&2; exit 1; }
 ninja -C "$out/build" -j "$JOBS" > "$out/server.log" 2>&1 || { grep -E "error|FAILED" "$out/server.log" | head -30 >&2; exit 1; }
 for exe in "$out"/build/NanoKVM-Server "$out"/build/nkos-*; do
     [ -f "$exe" ] || continue

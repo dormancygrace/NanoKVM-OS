@@ -1,13 +1,14 @@
 name: Release build
 
-# Builds every output of platform/build.sh on a GitHub runner and publishes
-# their hashes (OUTPUT/images/SHA256SUMS) as the outputs-sha256 artifact. On a
+# Builds the components of platform/build.sh (scripts/build-components.py) on a
+# GitHub runner and publishes the hashes of their outputs
+# (OUTPUT/images/SHA256SUMS) as the outputs-sha256 artifact. On a
 # pull request it also comments with the outputs that differ from the build
 # of main the pull request merges into. No signing keys are involved: the
 # packages, rootfs and image steps follow with signing in CI.
 #
-# Changes the outputs cannot depend on are not built: documentation, tests
-# (but those this workflow runs) and the other workflows of CI.
+# Changes the outputs cannot depend on are not built: documentation, tests and
+# the other workflows of CI.
 on:
   push:
     branches: [main]
@@ -54,25 +55,35 @@ jobs:
           # could read it.
           persist-credentials: false
 
-      # Builds of main save the caches that every other ref restores.
-      - uses: ./.github/actions/prepare-build
-        id: prepare
-        with:
-          out: ${{ env.OUT }}
-          save-caches: 'true'
-
+      # Only an exact restore can verify all outputs without installing the toolchain.
       - name: Restore component outputs
+        id: restore
         uses: ./.github/actions/component-cache
         with:
           out: ${{ env.OUT }}
           mode: restore
 
+      # Builds of main save the caches that every other ref restores.
+      - uses: ./.github/actions/prepare-build
+        id: prepare
+        if: steps.restore.outputs.cache-hit != 'true'
+        with:
+          out: ${{ env.OUT }}
+          save-caches: ${{ github.ref == 'refs/heads/main' }}
+
       - name: Build
+        id: build
+        shell: bash
         env:
           # No Git record of the patched trees: it serves local patch work only.
           NANOKVM_PATCH_GIT: '0'
+          EXACT: ${{ steps.restore.outputs.cache-hit }}
         run: |
-          python3 scripts/build-components.py --out "$OUT"
+          # Without the toolchain (exact hit) a component that would need rebuilding fails here, with its name.
+          verify=; [ "$EXACT" != true ] || verify=--verify
+          python3 scripts/build-components.py --out "$OUT" $verify | tee "$RUNNER_TEMP/components.log"
+          # The components compiled in this run; none means the compiler cache is unchanged.
+          echo "built=$(sed -n 's/^Components: built=\([^;]*\);.*/\1/p' "$RUNNER_TEMP/components.log")" >> "$GITHUB_OUTPUT"
           du -sh "$OUT" "$OUT"/* 2>/dev/null | sort -h | tail -8
           df -h /
 
@@ -135,7 +146,8 @@ jobs:
 
       - name: Save compiler cache
         uses: ./.github/actions/save-compiler-cache
-        if: always() && steps.prepare.outputs.ccache-key != ''
+        # Not when every component was reused: the snapshot would only duplicate the restored one.
+        if: always() && steps.prepare.outputs.ccache-key != '' && (steps.build.outcome != 'success' || steps.build.outputs.built != '')
         with:
           out: ${{ env.OUT }}
           key: ${{ steps.prepare.outputs.ccache-key }}
@@ -152,6 +164,7 @@ jobs:
       pull-requests: write
     steps:
       - name: Comment on the pull request
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
@@ -159,11 +172,18 @@ jobs:
         run: |
           marker='<!-- release-build-outputs -->'
           body="$marker"$'\n'"$REPORT"
-          # sed reads to the end, unlike head: no SIGPIPE for gh under pipefail.
-          id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
-                 --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | sed -n 1p)
-          if [ -n "$id" ]; then
-            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -f body="$body" > /dev/null
-          else
-            gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body="$body" > /dev/null
-          fi
+          # A transient API error (502, 504) must not turn a good build red: three tries. A create that failed
+          # may still have been accepted, so each try looks for the comment first and updates it by ID (safe
+          # to repeat); only when there is none does it create one.
+          for try in 1 2 3; do
+            [ "$try" = 1 ] || sleep $((try * 10))
+            ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
+                    --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id") || continue
+            id=${ids%%$'\n'*}
+            if [ -n "$id" ]; then
+              gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -f body="$body" > /dev/null && exit 0
+            else
+              gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body="$body" > /dev/null && exit 0
+            fi
+          done
+          exit 1

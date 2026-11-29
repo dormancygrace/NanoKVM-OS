@@ -6,8 +6,8 @@ used by its architecture alternatives. It must not inherit userspace FP/vector
 flags. The Go compiler and prebuilt vendor objects are outside this policy.
 """
 import argparse
-import hashlib
 import json
+import os
 from pathlib import Path
 import shlex
 import subprocess
@@ -18,6 +18,11 @@ PROFILE = json.loads(PROFILE_FILE.read_text())
 
 
 def flags(kind='userspace'):
+    # build-components.py checks the kinds a component's build asks for against those it fingerprints.
+    log = os.environ.get('NANOKVM_PROFILE_KINDS')
+    if log:
+        with open(log, 'a') as file:
+            file.write(kind + '\n')
     if kind not in ('userspace', 'kernel', 'bootloader', 'audio', 'openssl', 'smallcore', 'tpu', 'server'):
         raise ValueError('Unknown CPU build profile: ' + kind)
     if kind == 'kernel' and PROFILE.get('kernel_lto', 'none') != 'none':
@@ -90,7 +95,6 @@ def record(output, compiler, kind='userspace', effective_flags=None):
     data = {
         'schema': 1, 'profile': PROFILE['name'], 'kind': kind,
         'compiler_family': 'gcc', 'lto': 'none',
-        'profile_sha256': hashlib.sha256(PROFILE_FILE.read_bytes()).hexdigest(),
         'compiler_version': subprocess.check_output([str(compiler), '-dumpfullversion'], text=True).strip(),
         'compiler_target': subprocess.check_output([str(compiler), '-dumpmachine'], text=True).strip(),
         'flags': actual,
@@ -101,10 +105,16 @@ def record(output, compiler, kind='userspace', effective_flags=None):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('kind', choices=('userspace', 'kernel', 'bootloader', 'audio', 'openssl', 'smallcore', 'tpu', 'server'))
+    p.add_argument('kind', nargs='?', choices=('userspace', 'kernel', 'bootloader', 'audio', 'openssl', 'smallcore', 'tpu', 'server'))
+    p.add_argument('--name', action='store_true', help='print the profile name, which the records carry')
     p.add_argument('--record', type=Path)
     p.add_argument('--compiler')
     args = p.parse_args()
+    if args.name:
+        print(PROFILE['name'])
+        return
+    if not args.kind:
+        p.error('a kind is required')
     if args.record:
         if not args.compiler:
             p.error('--record requires --compiler')

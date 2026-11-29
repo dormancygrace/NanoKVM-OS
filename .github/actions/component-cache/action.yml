@@ -7,6 +7,10 @@ inputs:
   mode:
     required: true
     description: restore before compilation, save after successful compilation
+outputs:
+  cache-hit:
+    description: Whether restore retrieved the exact component key
+    value: ${{ steps.restore.outputs.cache-hit }}
 runs:
   using: composite
   steps:
@@ -26,6 +30,7 @@ runs:
     # Cache final outputs and small immutable ABI exports. Working source
     # trees/objects are recreated only when a consumer needs rebuilding.
     - name: Restore component outputs
+      id: restore
       if: inputs.mode == 'restore'
       uses: actions/cache/restore@v6
       with:

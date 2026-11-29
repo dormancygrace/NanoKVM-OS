@@ -13,11 +13,15 @@ import shlex
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-SCHEMA = 3
+sys.path.insert(0, str(ROOT / 'scripts'))
+from nanokvm_cpu_profile import flags as profile_flags  # noqa: E402
+
+SCHEMA = 4
 # paths, upstream pins, dependencies, outputs consumed by later steps.
 COMPONENTS = {
     'kernel': (['platform/kernel'], ['linux'], [], ['images/Image', 'component-support/kernel']),
@@ -66,8 +70,17 @@ COMPONENTS = {
     'web': (['web', '.nvmrc'], ['node', 'pnpm'], [], ['images/web']),
     'firmware': ([], ['aic8800', 'regdb', 'sipeed-sdk'], [], ['images/firmware']),
 }
-COMMON = ['platform/build.sh', 'platform/compiler-cache.sh', 'platform/cpu-profile.json',
+COMMON = ['platform/build.sh', 'platform/compiler-cache.sh',
           'scripts/nanokvm_cpu_profile.py', 'scripts/build-components.py']
+# The kinds of platform/cpu-profile.json whose flags each component is built with, beyond 'userspace', which
+# toolchain-id covers. A component fingerprints these flags, not the whole profile, so changing the server's
+# optimization rebuilds the server only. The build checks the kinds it asks for against these and those of its
+# dependencies (kernel-state, for example, asks for the kernel's).
+PROFILE_KINDS = {
+    'kernel': ['kernel'], 'modules': ['kernel', 'smallcore'], 'uboot': ['bootloader'], 'opensbi': [], 'fip': [],
+    'initramfs': [], 'boot': [], 'native': [], 'tpu': ['tpu'], 'system': [], 'tools': ['openssl', 'audio', 'kernel'],
+    'server': ['server'], 'web': [], 'firmware': [],
+}
 
 
 def tree_digest(root, names, source=False):
@@ -107,9 +120,18 @@ def hashed(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
 
+def allowed_kinds(name):
+    """The profile kinds a component's build may ask for: its own and its dependencies'."""
+    kinds = {'userspace', *PROFILE_KINDS[name]}
+    for dependency in COMPONENTS[name][2]:
+        kinds |= allowed_kinds(dependency)
+    return kinds
+
+
 def declared_inputs(name):
     paths, pins, dependencies, _ = COMPONENTS[name]
-    result_paths, result_pins = set(COMMON + paths), set(pins)
+    # The profile is read by nanokvm_cpu_profile.py; its flags enter the fingerprint per kind.
+    result_paths, result_pins = set(COMMON + paths + ['platform/cpu-profile.json']), set(pins)
     if name not in ('web', 'firmware'):
         # toolchain-id fingerprints this entire tree and the Buildroot pin.
         result_paths.add('firmware/buildroot')
@@ -178,6 +200,8 @@ def run_checked(root, out, name, command, env):
     opened = set()
     with tempfile.TemporaryDirectory(prefix='component-inputs-', dir=out) as temporary:
         trace = Path(temporary) / 'files'
+        kinds_log = Path(temporary) / 'profile-kinds'
+        env = dict(env, NANOKVM_PROFILE_KINDS=str(kinds_log))
         # -yy resolves returned file descriptors, including relative openat
         # calls made after chdir or through a directory fd in a child process.
         subprocess.run(['strace', '--seccomp-bpf', '-f', '-qq', '-yy', '-s', '0',
@@ -206,6 +230,10 @@ def run_checked(root, out, name, command, env):
                 if relative == 'platform/sources.lock':
                     continue  # Individual pins are checked/fingerprinted above.
                 opened.add(relative)
+        used = set(kinds_log.read_text().split()) if kinds_log.exists() else set()
+    undeclared = sorted(used - allowed_kinds(name))
+    if undeclared:
+        raise ValueError(f'{name}: undeclared CPU profile kinds ' + ', '.join(undeclared) + ' (PROFILE_KINDS)')
     unknown = sorted(p for p in opened if not any(p == item or p.startswith(item + '/')
                                                 for item in paths))
     if unknown:
@@ -243,6 +271,7 @@ class Inputs:
         paths, pins, _, outputs = COMPONENTS[name]
         source = tree_digest(self.root, sorted(set(COMMON + paths)), source=True)
         return hashed({'schema': SCHEMA, 'source': source,
+                       'profile': {kind: profile_flags(kind) for kind in PROFILE_KINDS[name]},
                        'pins': {pin: self.lock[pin] for pin in pins},
                        'toolchain': None if name in ('web', 'firmware') else self.toolchain,
                        'context': self.context, 'outputs': outputs})

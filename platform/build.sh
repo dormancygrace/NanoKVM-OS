@@ -122,7 +122,8 @@ release=7.3.6-nanokvm-os-r10
 kernel_timestamp='Mon Nov 23 00:00:00 UTC 2026'
 uboot_epoch=1788737047
 rtl8733bs_epoch=1788607804
-isa=$(python3 "$repo/scripts/nanokvm_cpu_profile.py" kernel)
+# The kernel's CPU flags, asked for where the kernel and its modules are built.
+kernel_isa() { python3 "$repo/scripts/nanokvm_cpu_profile.py" kernel; }
 boards=(detect alpha beta pcie lite)
 
 dl=$out/downloads
@@ -222,9 +223,22 @@ apply_patches() {
 
 # Fingerprint of everything the toolchain step builds from: the pinned
 # Buildroot archive, firmware/buildroot (source patches, defconfig, external
-# recipes, package patches, BusyBox configuration) and this step's recipe.
+# recipes, package patches, BusyBox configuration), the userspace flags of the
+# CPU profile with its name (recorded in the cpu-profile.json files of the
+# compiled outputs) and this step's recipe. The defconfig's BR2_TARGET_OPTIMIZATION,
+# which Buildroot builds its target packages with, must be those flags. The
+# other fields of the profile (kernel, server, TPU, OpenSSL, ...) do not reach
+# the toolchain, so changing them keeps it and its compiler cache namespace.
 toolchain_id() {
-    { lock buildroot; object_id "$repo/firmware/buildroot"; cat "$here/cpu-profile.json"; declare -f toolchain; } | sha256sum | cut -d' ' -f1
+    local flags defconfig
+    flags=$(python3 "$repo/scripts/nanokvm_cpu_profile.py" userspace)
+    defconfig=$(sed -n 's/^BR2_TARGET_OPTIMIZATION="\(.*\)"$/\1/p' "$repo/firmware/buildroot/configs/nanokvm_platform_defconfig")
+    [ "$defconfig" = "$flags" ] || {
+        echo "firmware/buildroot/configs/nanokvm_platform_defconfig: BR2_TARGET_OPTIMIZATION must be the userspace flags of platform/cpu-profile.json: $flags" >&2
+        return 1
+    }
+    { lock buildroot; object_id "$repo/firmware/buildroot"; echo "$flags"; python3 "$repo/scripts/nanokvm_cpu_profile.py" --name
+      declare -f toolchain; } | sha256sum | cut -d' ' -f1
 }
 
 toolchain_stale() {
@@ -282,7 +296,7 @@ toolchain() {
 kernel_make() {
     KBUILD_BUILD_USER=nanokvm KBUILD_BUILD_HOST=builder KBUILD_BUILD_VERSION=1 \
         KBUILD_BUILD_TIMESTAMP=$kernel_timestamp make -C "$ksrc" O="$kbuild" ARCH=riscv \
-        CROSS_COMPILE="$cross" CC="${cross}gcc" LOCALVERSION= "KCFLAGS=$isa" \
+        CROSS_COMPILE="$cross" CC="${cross}gcc" LOCALVERSION= "KCFLAGS=$(kernel_isa)" \
         PAHOLE=nkos-no-pahole RUSTC=nkos-no-rustc BINDGEN=nkos-no-bindgen "$@"
 }
 
@@ -387,7 +401,7 @@ modules() {
     build() {
         local dir=$1; shift
         (cd "$dir" && PWD=$dir make -C "$ksrc" O="$kbuild" ARCH=riscv CROSS_COMPILE="$cross" CC="${cross}gcc" \
-            "KCFLAGS=$isa $maps" M="$dir" "$@" -j"$jobs" modules)
+            "KCFLAGS=$(kernel_isa) $maps" M="$dir" "$@" -j"$jobs" modules)
     }
     # Not snsr_i2c: the HDMI receivers are driven from user space over /dev/i2c.
     for name in sys base cif vi vpss ive vcodec jpeg cvi_vc_drv dwa rgn; do
@@ -402,7 +416,7 @@ modules() {
     # Vendor diagnostics use __DATE__ and __TIME__.
     KBUILD_BUILD_USER=nanokvm KBUILD_BUILD_HOST=builder SOURCE_DATE_EPOCH=$rtl8733bs_epoch \
         make -C "$ksrc" O="$kbuild" ARCH=riscv CROSS_COMPILE="$cross" M="$m/rtl8733bs" \
-        "KCFLAGS=$isa -ffile-prefix-map=$ksrc=./linux -ffile-prefix-map=$kbuild=./linux-build -ffile-prefix-map=$m/rtl8733bs=./rtl8733bs" \
+        "KCFLAGS=$(kernel_isa) -ffile-prefix-map=$ksrc=./linux -ffile-prefix-map=$kbuild=./linux-build -ffile-prefix-map=$m/rtl8733bs=./rtl8733bs" \
         CONFIG_PLATFORM_I386_PC=n \
         'USER_EXTRA_CFLAGS=-DCONFIG_LITTLE_ENDIAN -DCONFIG_IOCTL_CFG80211 -DRTW_USE_CFG80211_STA_EVENT' \
         -j"$jobs" modules
@@ -1475,8 +1489,10 @@ source_archive() {
     git -C "$repo" rev-parse HEAD > "$stage/$name/SOURCE-COMMIT"
     cp "$here/README.md" "$stage/$name/README.md"
     (cd "$stage/$name" && find . -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS)
+    # xz -T0 writes the multithreaded format (blocks of 3 x the dictionary) on any number of CPUs, one included
+    # (XZ Utils 5.4 and later), so the archive has the same bytes everywhere; -T1 wrote a single block.
     tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$(git -C "$repo" log -1 --format=%ct)" \
-        -C "$stage" -cf - "$name" | "$host/xz" -T1 -6 > "$out/$name.tar.xz"
+        -C "$stage" -cf - "$name" | "$host/xz" -T0 -6 > "$out/$name.tar.xz"
     rm -rf "$stage"
     (cd "$out" && sha256sum "$name.tar.xz")
 }

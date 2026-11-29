@@ -11,8 +11,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # One group per pull request: a newer push replaces its run. Each main run has its own group, so no main
+  # commit loses its result: a shared group would still replace a pending main run with the next one.
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # What a pull request touches, so the jobs it cannot affect are skipped
@@ -55,7 +57,7 @@ jobs:
             echo "rustdesk=$(changed '^addons/rustdesk/')"
             echo "assembly=$(changed '^firmware/(cpu/go-crypto-c906|crypto/openssl-c906)/|^addons/rustdesk/src/(poly1305|salsa20)_c906[.]S$|^platform/kernel/[0-9]+-crypto-')"
             echo "openssl=$(changed '^firmware/crypto/openssl-c906/|^platform/sources[.]lock$|^tests/test-openssl-source[.]py$')"
-            echo "signing=$(changed '^firmware/alpine/(packages/|release[.]env$)|^scripts/(build-alpine-packages|check-ec-key)[.]sh$|^tests/test-ecdsa-packages[.]py$')"
+            echo "signing=$(changed '^firmware/alpine/(packages/|release[.]env$)|^scripts/(build-alpine-packages|check-ec-key)[.]sh$|^scripts/package-versions[.]py$|^platform/sources[.]lock$|^tests/test-ecdsa-packages[.]py$')"
             echo "safe_update=$(changed '^firmware/alpine/safe-update/')"
             echo "server=$(changed '^server-cpp/|^platform/sources[.]lock$')"
           } | tee -a "$GITHUB_OUTPUT"
@@ -98,8 +100,6 @@ jobs:
         working-directory: web
     steps:
       - uses: actions/checkout@v7
-      - name: Node runtime libraries
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libatomic1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 12
@@ -130,10 +130,18 @@ jobs:
             case "$f" in *.patch) continue ;; esac
             [ -f "$f" ] || continue
             if head -n1 "$f" | grep -qE '^#!.*(/|env )(ba|da)?sh( |$)'; then
-              printf '%s\0' "$f"
+              printf '%s\0' "$f" >> "$RUNNER_TEMP/shell-scripts"
+            elif head -n1 "$f" | grep -qE '^#!/sbin/openrc-run( |$)'; then
+              printf '%s\0' "$f" >> "$RUNNER_TEMP/openrc-scripts"
             fi
-          done > "$RUNNER_TEMP/shell-scripts"
+          done
           xargs -0 shellcheck -S error < "$RUNNER_TEMP/shell-scripts"
+          # OpenRC runs init scripts with /bin/sh; shellcheck does not know the openrc-run shebang.
+          xargs -0 -r shellcheck -s sh -S error < "$RUNNER_TEMP/openrc-scripts"
+      # Always: it reads inputs from all over the repository (manifests, the Buildroot defconfig) and takes
+      # a fraction of a second.
+      - name: Every upstream input has a monitor (offline)
+        run: python3 scripts/check-upstream.py --inventory > /dev/null
       - name: Python syntax
         run: git ls-files -z '*.py' | xargs -0 python3 -m py_compile
       - name: Generated OLED font is up to date

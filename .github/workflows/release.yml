@@ -152,7 +152,7 @@ jobs:
               args=()
               [ "$PACKAGES_ONLY" != true ] || args+=(--packages-only)
               jq -s . "$RUNNER_TEMP/release-list" |
-                python3 scripts/next-release.py --pages --channel "${CHANNEL:-stable}" --kind "$KIND" --ref "$REF" "${args[@]}" > "$RUNNER_TEMP/next"
+                python3 scripts/next-release.py --pages --baseline "$NANOKVM_VERSION" --channel "${CHANNEL:-stable}" --kind "$KIND" --ref "$REF" "${args[@]}" > "$RUNNER_TEMP/next"
               cat "$RUNNER_TEMP/next" >> "$GITHUB_OUTPUT"
               echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
               [ "$KIND" = minor ] && echo draft=true >> "$GITHUB_OUTPUT" || echo draft=false >> "$GITHUB_OUTPUT"
@@ -187,7 +187,7 @@ jobs:
               case "$BASE_REF" in v4|release/[0-9]*.[0-9]*) ;; *) BASE_REF=main ;; esac
               gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[]' > "$RUNNER_TEMP/release-list"
               jq -s . "$RUNNER_TEMP/release-list" |
-                python3 scripts/next-release.py --pages --channel "$channel" --kind patch --ref "$BASE_REF" > "$RUNNER_TEMP/next"
+                python3 scripts/next-release.py --pages --baseline "$NANOKVM_VERSION" --channel "$channel" --kind patch --ref "$BASE_REF" > "$RUNNER_TEMP/next"
               cat "$RUNNER_TEMP/next" >> "$GITHUB_OUTPUT"
               printf 'image=true\ndraft=true\npublish=false\n' >> "$GITHUB_OUTPUT" ;;
           esac

@@ -2,7 +2,8 @@
 """The version of the next release, for the Release workflow's button.
 
   main selects 5.x and v4 selects 4.x. Patch and minor advance within
-  the selected major. The first release of a major is X.0.0.
+  the selected major. The first stable release uses the declared stable baseline for that major,
+  or X.0.0 when the baseline belongs to another line or is a prerelease.
   A release/X.Y branch can only patch that specific minor line.
 
 Drafts reserve versions. Stable ignores beta releases. --channel beta uses
@@ -27,12 +28,12 @@ BETA = re.compile(r'v(\d+)\.(\d+)\.(\d+)-beta(?:\.([1-9][0-9]*))?')
 BRANCH = re.compile(r'release/(\d+)\.(\d+)')
 
 
-def next_release(releases, kind, ref, channel='stable'):
+def next_release(releases, kind, ref, channel='stable', baseline=''):
     if channel not in ('stable', 'beta'):
         raise ValueError('unknown release channel')
     stable = [r for r in releases if not r.get('prerelease') and not BETA.fullmatch(r['tag_name'])]
     if channel == 'beta':
-        result = next_release(stable, kind, ref)
+        result = next_release(stable, kind, ref, baseline=baseline)
         target = result['version']
         base = tuple(map(int, RELEASE.fullmatch(target).groups()))
         if any(tuple(map(int, m.groups()[:3])) > base for r in releases
@@ -56,7 +57,9 @@ def next_release(releases, kind, ref, channel='stable'):
             _, minor, patch = max(line)
             version = (major, minor, patch + 1) if kind == 'patch' else (major, minor + 1, 0)
         else:
-            version = (major, 0, 0)
+            initial = RELEASE.fullmatch(baseline)
+            version = (tuple(map(int, initial.groups())) if initial and int(initial[1]) == major
+                       else (major, 0, 0))
     elif m := BRANCH.fullmatch(ref):
         if kind != 'patch':
             raise ValueError('a release branch takes patch releases only')
@@ -112,6 +115,7 @@ def with_pages(releases):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--baseline', default='', help='declared OS version from release.env')
     parser.add_argument('--channel', choices=('stable', 'beta'), default='stable')
     parser.add_argument('--kind', choices=('patch', 'minor'), required=True)
     parser.add_argument('--ref', required=True)
@@ -122,7 +126,7 @@ def main():
         releases = json.load(sys.stdin)
         if args.pages:
             releases = with_pages(releases)
-        values = next_release(releases, args.kind, args.ref, args.channel)
+        values = next_release(releases, args.kind, args.ref, args.channel, args.baseline)
         if args.packages_only:
             head = newer_public_os(releases, values['version'], include_beta=args.channel == 'beta')
             if head:

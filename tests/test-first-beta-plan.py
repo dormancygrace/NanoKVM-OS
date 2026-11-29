@@ -22,6 +22,19 @@ class FirstBetaPlan(unittest.TestCase):
                 bad = plan + '(15/15) Purging nanokvm-web (5.0.0_beta-r0)\n'
                 self.assertNotEqual(subprocess.run(cmd, input=bad, text=True, capture_output=True).returncode, 0)
 
+    def test_repair_only_reinstalls_the_requested_names(self):
+        with tempfile.TemporaryDirectory() as temp:
+            db = Path(temp) / 'installed'
+            db.write_text('P:nanokvm-kmod\nV:7.3.6-r0\nf:f\n')
+            cmd = ['awk', '-v', 'targets=nanokvm-kmod 7.3.6-r0', '-v', 'repair=nanokvm-kmod',
+                   '-f', str(PARSER), str(db), '-']
+            good = '(1/1) Reinstalling nanokvm-kmod (7.3.6-r0)\n'
+            for plan, allowed in [(good, True), ('', False), (good + good, False),
+                                  (good.replace('Reinstalling', 'Installing'), False),
+                                  (good + '(2/2) Purging another-package (1-r0)\n', False)]:
+                rc = subprocess.run(cmd, input=plan, text=True, capture_output=True).returncode
+                self.assertEqual(rc == 0, allowed)
+
 
 if __name__ == '__main__':
     unittest.main()

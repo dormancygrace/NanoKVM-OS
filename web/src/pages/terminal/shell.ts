@@ -285,6 +285,7 @@ export function attachShell(
   connect();
 
   return {
+    resize,
     dispose() {
       disposed = true;
       window.clearTimeout(retryTimer);

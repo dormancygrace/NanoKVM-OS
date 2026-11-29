@@ -14,8 +14,6 @@ flashing a full SD image is a separate operation that replaces the card.
 3. Reboot when prompted. Future Stable and Beta updates stay on 5.x.
    Returning to 4.x requires writing a 4.x image to the SD card.
 
-For the private 5.0.0-beta build, follow the [first-beta upgrade instructions](../scripts/upgrade-first-beta/README.md).
-
 ## Updating an existing installation
 
 Read the [current release notes](https://github.com/dormancygrace/NanoKVM-OS/releases/latest).
@@ -177,23 +175,19 @@ source link such a package installs names the Git tree it was built from; for Ru
 crates are pinned by `Cargo.lock`. No source
 archive is published.
 
-Pages retains the current stable OS release and two previous stable releases,
-only the latest beta, and the current version plus two previous versions of
-each package released on its own. Packages shared by
-retained releases remain available even when
-originally built earlier. The stable and beta repository URLs do not change.
-The beta feed selects the newer of the current stable and beta releases;
-switching back to stable still uses the stable index and permits downgrades.
+Pages retains three stable releases per major line, the latest beta, and the
+current and two previous versions of each independent add-on. The original
+repository addresses continue to serve the 4.3.2 bridge and its required
+packages. Switching from Beta to Stable on 5.x selects the signed stable
+package set for that major.
 There is no general historical rollback selector.
 
 The Pages catalog (`package-store/catalog.json`) and its hash-checked files
 are the durable input to the next deployment. Completed production jobs stage
 `pages-candidate-*` Actions artifacts (90 days) as transport. The Pages workflow
 consumes all outstanding candidates, including those from a completed run
-whose later step failed. PR and dry-run artifacts are never candidates. An OS
-candidate is stored while its release is a draft, but enters an update index
-only after the public OS release is published. Every pending draft newer than
-its channel's published release is retained, and of older ones only the newest.
+whose later step failed. PR and dry-run artifacts are never candidates. A full OS candidate stays in Actions while its GitHub release is a draft.
+Pages imports it once the public release tag matches its source commit.
 An APK that a feed serves is stored once, as that feed file; the catalog
 records where.
 

@@ -96,6 +96,51 @@ the dynamic symbols of the built library with `nanokvm-zlib/zlib-1.3.2.symbols`
 to the first release that has this API, and refresh the symbol list when
 Alpine moves to a newer zlib.
 
+## musl in place of Alpine's musl
+
+`nanokvm-musl` installs musl, the C library and dynamic linker of every
+dynamically linked program, as `/lib/ld-musl-riscv64.so.1` with the
+`/lib/libc.musl-riscv64.so.1` link. It is the release Alpine 3.24 ships
+(`platform/sources.lock`) with Alpine's patches (`platform/musl/0001`-`0006`,
+from aports `main/musl`), built as Alpine builds it: rv64gc and musl's own
+`-O2` profile. `platform/musl/0010` adds `memcpy`, `memmove` and `memset` in
+assembly and a word-wise `memcmp`; they use the C906's misaligned scalar
+accesses, as the kernel's copies do (`platform/kernel` 0045, 0052).
+
+| Function, C906 | Alpine's musl | nanokvm-musl |
+|---|---|---|
+| `memcpy`, 16 / 200 / 4096 bytes, different alignment | 63 / 359 / 6088 ns | 33 / 148 / 2142 ns |
+| `memcpy`, 4096 bytes, same alignment | 2895 ns | 1613 ns |
+| `memmove`, 1024 bytes, overlapping | 6556 ns | 558 ns |
+| `memset`, 31 / 1024 bytes | 77 / 273 ns | 44 / 240 ns |
+| `memcmp`, 200 bytes, equal | 1446 ns | 215 ns |
+
+curl spends 9% less CPU time on an HTTPS download (1120 ms against 1020 ms for
+32 MB over loopback). musl's libc-test gives the same 13 known failures with
+either library, and a test of every alignment, length up to 300 bytes and
+overlap distance, with the buffers next to inaccessible pages, finds no
+difference from bytewise copies.
+
+Platform contract: these functions must not be used on strongly ordered
+(uncached) mappings, where the C906 traps misaligned accesses. Device registers
+are accessed with volatile loads and stores of their own size. On the device
+only NanoKVM-Server maps device memory; its uncached mappings are register
+windows, and no `memcpy`, `memmove` or `memset` of the C library goes through
+them.
+
+The package provides `musl` and `so:libc.musl-riscv64.so.1` and replaces
+`musl`, so installing it, or upgrading to a `nanokvm-release` that depends on
+it, removes Alpine's `musl` in the same transaction. `musl-utils` and
+`musl-fts` depend on the library name and stay. `musl-dev` asks for an exact
+`musl` version and cannot be installed next to it. `platform/build.sh` checks
+that the library defines every dynamic symbol of Alpine's
+(`nanokvm-musl/musl-1.2.6.symbols`, taken from Alpine's `musl-1.2.6-r3`).
+
+Alpine's musl security fixes no longer arrive through `apk upgrade`. When
+Alpine publishes a new musl revision, add its new patches to `platform/musl`;
+when it moves to a new musl release, move the pin in `platform/sources.lock`,
+replace the patches and refresh the symbol list.
+
 ## OpenSSL runtime
 
 `nanokvm-openssl3` replaces Alpine's `openssl`, `libssl3` and `libcrypto3`

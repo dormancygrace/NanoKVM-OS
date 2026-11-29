@@ -1046,6 +1046,7 @@
           "screenModel": "Screen classifier",
           "bootloader": "Bootloader",
           "zlib": "Compression library",
+          "musl": "C library",
           "openssl": "OpenSSL",
           "exfatprogs": "exFAT tools",
           "i2ctools": "I2C tools",

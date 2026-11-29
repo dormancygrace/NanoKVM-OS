@@ -19,6 +19,7 @@ const labels: Record<string, string> = {
   'nanokvm-model-screen': 'screenModel',
   'nanokvm-bootloader': 'bootloader',
   'nanokvm-zlib': 'zlib',
+  'nanokvm-musl': 'musl',
   'nanokvm-openssl': 'openssl',
   'nanokvm-openssl3': 'openssl',
   'nanokvm-exfatprogs': 'exfatprogs',

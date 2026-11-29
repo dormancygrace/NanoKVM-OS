@@ -897,6 +897,31 @@ tools() {
     [ -z "$missing" ] || { echo "zlib-ng does not export these zlib 1.3.2 symbols:" $missing >&2; exit 1; }
     cp "$t/zlib-ng/LICENSE.md" "$img/tools/zlib-ng/"
 
+    # musl, the C library and dynamic linker of every dynamically linked program (nanokvm-musl replaces Alpine's
+    # musl): the release Alpine 3.24 ships with Alpine's patches (platform/musl/0001-0006), built as Alpine builds
+    # it (rv64gc, musl's own -O2 profile), plus memcpy, memmove, memset and memcmp for the C906 (0010; README).
+    local musl_archive musl_version
+    musl_archive=$(lock musl | awk '{ print $2 }')
+    musl_version=$(echo "${musl_archive##*/}" | sed -E 's/^musl-([0-9.]+)\.tar\.gz$/\1/')
+    rm -rf "$t/musl"
+    mkdir -p "$t/musl"
+    tar -xzf "$dl/${musl_archive##*/}" -C "$t/musl" --strip-components=1
+    apply_patches "$t/musl" "$here/musl"
+    echo "$musl_version" > "$t/musl/VERSION"
+    (cd "$t/musl" && CROSS_COMPILE="$cross" CC="${cross}gcc" \
+        CFLAGS="-march=rv64gc -mabi=lp64d -ffile-prefix-map=$t/musl=musl" \
+        LDFLAGS="-Wl,-soname,libc.musl-riscv64.so.1" ./configure --host=riscv64-linux-musl --prefix=/usr > /dev/null &&
+        make -j "$jobs" lib/libc.so > /dev/null)
+    mkdir -p "$img/tools/musl"
+    "${cross}strip" --strip-unneeded --remove-section=.comment --remove-section=.note \
+        -o "$img/tools/musl/ld-musl-riscv64.so.1" "$t/musl/lib/libc.so"
+    # nanokvm-musl provides so:libc.musl-riscv64.so.1: it must define every dynamic symbol of Alpine's musl.
+    "${cross}readelf" --dyn-syms -W "$img/tools/musl/ld-musl-riscv64.so.1" |
+        awk '$7 != "UND" && $5 != "LOCAL" && NF >= 8 { print $8 }' | LC_ALL=C sort -u > "$t/musl/symbols"
+    missing=$(LC_ALL=C comm -23 "$repo/firmware/alpine/packages/nanokvm-musl/musl-$musl_version.symbols" "$t/musl/symbols")
+    [ -z "$missing" ] || { echo "musl does not export these symbols of Alpine's musl:" $missing >&2; exit 1; }
+    cp "$t/musl/COPYRIGHT" "$img/tools/musl/"
+
     # What the server step compiles and links against: OpenSSL's headers, its shared libraries for the server and
     # its static ones for nkos-standby, and zlib-ng. The working tree above is not kept by the component cache;
     # this export is a declared output, so a reused tools component still lets the server be rebuilt.
@@ -1344,6 +1369,10 @@ rootfs() {
     grep -qx 'P:nanokvm-openssl3' "$r/lib/apk/db/installed" &&
         ! grep -qxE 'P:(openssl|openssl3|libcrypto3|libssl3)' "$r/lib/apk/db/installed" || {
         echo "rootfs: OpenSSL is not exclusively nanokvm-openssl3's" >&2; exit 1; }
+    # nanokvm-musl replaces Alpine's musl; both installed would share the dynamic linker.
+    grep -qx 'P:nanokvm-musl' "$r/lib/apk/db/installed" && ! grep -qx 'P:musl' "$r/lib/apk/db/installed" &&
+        [ "$(readlink "$r/lib/libc.musl-riscv64.so.1")" = ld-musl-riscv64.so.1 ] || {
+        echo "rootfs: the C library is not nanokvm-musl's" >&2; exit 1; }
     # nanokvm-zlib replaces Alpine's zlib; both installed would share libz.so.1.
     ! grep -qx 'P:zlib' "$r/lib/apk/db/installed" && [ "$(readlink "$r/usr/lib/libz.so.1")" = libz.so.1.3.2.zlib-ng ] || {
         echo "rootfs: libz.so.1 is not nanokvm-zlib's" >&2; exit 1; }

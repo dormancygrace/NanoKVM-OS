@@ -47,6 +47,7 @@ const protectedPackages = new Set([
   'nanokvm-kmod',
   'nanokvm-firmware',
   'nanokvm-zlib',
+  'nanokvm-musl',
   'nanokvm-openssl',
   'nanokvm-openssl3',
   'nanokvm-bootloader',

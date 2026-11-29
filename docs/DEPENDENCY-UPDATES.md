@@ -40,6 +40,11 @@ The frontend and script CI suites remain mandatory. RustDesk has a host `cargo t
 - **RustDesk stable protocol reference**, paired with the hbb_common submodule commit from that release (never hbb_common/main).
 - The vendor kernel reference.
 
+**musl:** the watch reports new musl releases. Alpine's patches in
+`platform/musl` (from aports `main/musl` of the Alpine branch) are followed
+by hand: a new Alpine musl revision means adding its patches
+(`firmware/alpine/packages/README.md`, "musl in place of Alpine's musl").
+
 **inih and miniz:** monitor published stable GitHub releases, resolving each
 release tag to its exact commit. Keep the existing post-release pins until a
 stable release contains them: inih `2bbdec4a` includes fixes after r62, and

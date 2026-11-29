@@ -1,0 +1,362 @@
+Subject: [PATCH] riscv64: memcpy, memmove, memset and memcmp for the SG2002's C906
+
+The C906 does misaligned scalar loads and stores in hardware, as the kernel's
+memcpy and memmove (platform/kernel 0045, 0052) use. memcpy, memmove and
+memset are assembly: overlapping words for short lengths, no byte loops,
+32- or 64-byte blocks whose stores stay in ascending order (the C906 then
+streams large copies). memcmp compares 64-bit words, joining the right
+operand's aligned words with shifts when the two differ in alignment.
+
+Platform contract: not for strongly ordered (uncached) mappings, where the
+C906 traps misaligned accesses; device registers are accessed with volatile
+loads and stores of their own size.
+
+diff --git a/src/string/memcmp.c b/src/string/memcmp.c
+index bdbce9f..572f813 100644
+--- a/src/string/memcmp.c
++++ b/src/string/memcmp.c
+@@ -1,8 +1,40 @@
+ #include <string.h>
++#include <stdint.h>
++
++/* C906: 64-bit words with aligned loads only; the right operand's words are joined with shifts when it is aligned
++ * differently. A load reaches at most into the aligned word holding the last byte compared. */
++typedef uint64_t __attribute__((__may_alias__)) w64;
++
++/* The first differing byte of two unequal words (little endian: the lowest byte comes first in memory). */
++static inline int diff(w64 a, w64 b)
++{
++	while ((a & 255) == (b & 255)) a >>= 8, b >>= 8;
++	return (int)(a & 255) - (int)(b & 255);
++}
+ 
+ int memcmp(const void *vl, const void *vr, size_t n)
+ {
+ 	const unsigned char *l=vl, *r=vr;
++	if (n >= 16) {
++		for (; (uintptr_t)l & 7; n--, l++, r++) if (*l != *r) return *l - *r;
++		size_t off = (uintptr_t)r & 7;
++		if (!off) {
++			for (; n >= 8; n -= 8, l += 8, r += 8) {
++				w64 a = *(const w64 *)l, b = *(const w64 *)r;
++				if (a != b) return diff(a, b);
++			}
++		} else {
++			const w64 *wr = (const w64 *)(r - off);
++			unsigned sh = off * 8, rs = 64 - sh;
++			w64 cur = *wr++;
++			for (; n >= 8; n -= 8, l += 8) {
++				w64 nx = *wr++, b = cur >> sh | nx << rs, a = *(const w64 *)l;
++				if (a != b) return diff(a, b);
++				cur = nx;
++			}
++			r = (const unsigned char *)wr - 8 + off;
++		}
++	}
+ 	for (; n && *l == *r; n--, l++, r++);
+ 	return n ? *l-*r : 0;
+ }
+diff --git a/src/string/riscv64/memcpy.S b/src/string/riscv64/memcpy.S
+new file mode 100644
+index 0000000..4e7d9a0
+--- /dev/null
++++ b/src/string/riscv64/memcpy.S
+@@ -0,0 +1,100 @@
++/* memcpy for the SG2002's C906, which does misaligned scalar loads and stores in hardware (as the kernel's memcpy,
++ * patch 0045). Platform contract: the C906 traps misaligned accesses to strongly ordered (uncached) mappings, so
++ * this libc's mem* functions must not be used on such mappings; device registers are accessed with volatile loads
++ * and stores of their own size.
++ *
++ * Up to 32 bytes: overlapping words from both ends. Longer: one misaligned word aligns the destination, then
++ * 32-byte blocks with stores in ascending order (the C906 then streams large copies), words, and an overlapping last
++ * word. Every access stays inside [d, d+n) and [s, s+n). Overlapping ranges are undefined for memcpy, but musl's
++ * C memcpy copies them forward correctly when d < s, and code relies on that: above 32 bytes, where the head store
++ * comes before later loads, overlapping ranges go to memmove (up to 32 bytes everything is loaded first).
++ *
++ * void *memcpy(void *restrict d, const void *restrict s, size_t n): a0 d, a1 s, a2 n; returns d. */
++
++	.text
++	.global	memcpy
++	.type	memcpy, @function
++	.p2align 3
++memcpy:
++	add	t1, a1, a2		/* source end */
++	add	t2, a0, a2		/* destination end */
++	li	t6, 16
++	bgtu	a2, t6, .Lgt16
++	li	t0, 8
++	bltu	a2, t0, .Llt8
++	ld	a4, 0(a1)
++	ld	a5, -8(t1)
++	sd	a4, 0(a0)
++	sd	a5, -8(t2)
++	ret
++.Llt8:	li	t0, 4
++	bltu	a2, t0, .Llt4
++	lw	a4, 0(a1)
++	lw	a5, -4(t1)
++	sw	a4, 0(a0)
++	sw	a5, -4(t2)
++	ret
++.Llt4:	beqz	a2, 1f
++	lbu	a4, 0(a1)
++	li	t0, 2
++	bltu	a2, t0, 2f
++	lhu	a5, -2(t1)
++	sb	a4, 0(a0)
++	sh	a5, -2(t2)
++1:	ret
++2:	sb	a4, 0(a0)
++	ret
++.Lgt16:	li	t6, 32
++	bgtu	a2, t6, .Lgt32
++	ld	a4, 0(a1)
++	ld	a5, 8(a1)
++	ld	a6, -16(t1)
++	ld	a7, -8(t1)
++	sd	a4, 0(a0)
++	sd	a5, 8(a0)
++	sd	a6, -16(t2)
++	sd	a7, -8(t2)
++	ret
++.Lgt32:	sub	t0, a0, a1
++	bltu	t0, a2, .Loverlap	/* d in [s, s+n) */
++	sub	t0, a1, a0
++	bltu	t0, a2, .Loverlap	/* s in [d, d+n) */
++	ld	t3, -8(t1)		/* the last word */
++	mv	a3, a0
++	andi	t0, a0, 7
++	beqz	t0, 1f
++	ld	a4, 0(a1)		/* the first word, then on from the destination's 8-byte boundary */
++	sd	a4, 0(a3)
++	sub	t0, zero, t0
++	addi	t0, t0, 8
++	add	a1, a1, t0
++	add	a3, a3, t0
++1:	sub	a2, t2, a3
++	srli	t0, a2, 5
++	beqz	t0, 3f
++2:	ld	a4, 0(a1)
++	ld	a5, 8(a1)
++	ld	a6, 16(a1)
++	ld	a7, 24(a1)
++	sd	a4, 0(a3)
++	sd	a5, 8(a3)
++	sd	a6, 16(a3)
++	sd	a7, 24(a3)
++	addi	a1, a1, 32
++	addi	a3, a3, 32
++	addi	t0, t0, -1
++	bnez	t0, 2b
++	andi	a2, a2, 31
++3:	srli	t0, a2, 3
++	beqz	t0, 5f
++4:	ld	a4, 0(a1)
++	addi	a1, a1, 8
++	sd	a4, 0(a3)
++	addi	a3, a3, 8
++	addi	t0, t0, -1
++	bnez	t0, 4b
++5:	sd	t3, -8(t2)
++	ret
++.Loverlap:
++	tail	memmove
++	.size	memcpy, .-memcpy
+diff --git a/src/string/riscv64/memmove.S b/src/string/riscv64/memmove.S
+new file mode 100644
+index 0000000..eb24539
+--- /dev/null
++++ b/src/string/riscv64/memmove.S
+@@ -0,0 +1,113 @@
++/* memmove for the SG2002's C906, with misaligned scalar accesses in hardware (as the kernel's memmove, patch 0052;
++ * same platform contract as memcpy.S: not for strongly ordered mappings).
++ *
++ * Up to 32 bytes everything is loaded before anything is stored. Longer copies run in the safe direction in 32-byte
++ * blocks, each loaded completely before it is stored, then words; the word at the far end (forward: the last,
++ * backward: the first) is loaded before the first store and stored last, which covers the remaining 0-7 bytes.
++ *
++ * void *memmove(void *d, const void *s, size_t n): a0 d, a1 s, a2 n; returns d. */
++
++	.text
++	.global	memmove
++	.type	memmove, @function
++	.p2align 3
++memmove:
++	beq	a0, a1, 9f
++	add	t1, a1, a2
++	add	t2, a0, a2
++	li	t6, 32
++	bgtu	a2, t6, .Lbig
++	li	t0, 16
++	bgtu	a2, t0, .L17
++	li	t0, 8
++	bltu	a2, t0, .Llt8
++	ld	a4, 0(a1)
++	ld	a5, -8(t1)
++	sd	a4, 0(a0)
++	sd	a5, -8(t2)
++9:	ret
++.Llt8:	li	t0, 4
++	bltu	a2, t0, .Llt4
++	lw	a4, 0(a1)
++	lw	a5, -4(t1)
++	sw	a4, 0(a0)
++	sw	a5, -4(t2)
++	ret
++.Llt4:	beqz	a2, 9b
++	lbu	a4, 0(a1)
++	li	t0, 2
++	bltu	a2, t0, 1f
++	lhu	a5, -2(t1)
++	sb	a4, 0(a0)
++	sh	a5, -2(t2)
++	ret
++1:	sb	a4, 0(a0)
++	ret
++.L17:	ld	a4, 0(a1)
++	ld	a5, 8(a1)
++	ld	a6, -16(t1)
++	ld	a7, -8(t1)
++	sd	a4, 0(a0)
++	sd	a5, 8(a0)
++	sd	a6, -16(t2)
++	sd	a7, -8(t2)
++	ret
++
++.Lbig:	sub	t0, a0, a1
++	bltu	t0, a2, .Lback		/* d inside (s, s+n): backward */
++	/* forward */
++	ld	t3, -8(t1)
++	mv	a3, a0
++	srli	t0, a2, 5
++	beqz	t0, 2f
++1:	ld	a4, 0(a1)
++	ld	a5, 8(a1)
++	ld	a6, 16(a1)
++	ld	a7, 24(a1)
++	sd	a4, 0(a3)
++	sd	a5, 8(a3)
++	sd	a6, 16(a3)
++	sd	a7, 24(a3)
++	addi	a1, a1, 32
++	addi	a3, a3, 32
++	addi	t0, t0, -1
++	bnez	t0, 1b
++	andi	a2, a2, 31
++2:	srli	t0, a2, 3
++	beqz	t0, 4f
++3:	ld	a4, 0(a1)
++	addi	a1, a1, 8
++	sd	a4, 0(a3)
++	addi	a3, a3, 8
++	addi	t0, t0, -1
++	bnez	t0, 3b
++4:	sd	t3, -8(t2)
++	ret
++
++.Lback:	ld	t3, 0(a1)
++	srli	t0, a2, 5
++	beqz	t0, 2f
++1:	ld	a4, -8(t1)
++	ld	a5, -16(t1)
++	ld	a6, -24(t1)
++	ld	a7, -32(t1)
++	sd	a4, -8(t2)
++	sd	a5, -16(t2)
++	sd	a6, -24(t2)
++	sd	a7, -32(t2)
++	addi	t1, t1, -32
++	addi	t2, t2, -32
++	addi	t0, t0, -1
++	bnez	t0, 1b
++	andi	a2, a2, 31
++2:	srli	t0, a2, 3
++	beqz	t0, 4f
++3:	ld	a4, -8(t1)
++	addi	t1, t1, -8
++	sd	a4, -8(t2)
++	addi	t2, t2, -8
++	addi	t0, t0, -1
++	bnez	t0, 3b
++4:	sd	t3, 0(a0)
++	ret
++	.size	memmove, .-memmove
+diff --git a/src/string/riscv64/memset.S b/src/string/riscv64/memset.S
+new file mode 100644
+index 0000000..7a43213
+--- /dev/null
++++ b/src/string/riscv64/memset.S
+@@ -0,0 +1,73 @@
++/* memset for the SG2002's C906, with misaligned scalar stores in hardware (same platform contract as memcpy.S: not
++ * for strongly ordered mappings). Up to 32 bytes: overlapping stores from both ends. Longer: a misaligned first and
++ * last word, aligned 64-byte blocks in ascending order between them, then aligned words.
++ *
++ * void *memset(void *d, int c, size_t n): a0 d, a1 c, a2 n; returns d. */
++
++	.text
++	.global	memset
++	.type	memset, @function
++	.p2align 3
++memset:
++	add	t2, a0, a2
++	li	t0, 8
++	bgeu	a2, t0, .Lge8
++	li	t0, 4
++	bltu	a2, t0, .Llt4
++	/* 4-7 bytes: the byte repeated in 32 bits by shifts (the multiply costs more here) */
++	andi	a1, a1, 0xff
++	slli	t0, a1, 8
++	or	a1, a1, t0
++	slli	t0, a1, 16
++	or	a1, a1, t0
++	sw	a1, 0(a0)
++	sw	a1, -4(t2)
++	ret
++.Llt4:	beqz	a2, 1f
++	sb	a1, 0(a0)
++	sb	a1, -1(t2)
++	li	t0, 3
++	bltu	a2, t0, 1f
++	sb	a1, 1(a0)
++1:	ret
++.Lge8:	andi	a1, a1, 0xff
++	li	t0, 0x0101010101010101
++	mul	a1, a1, t0
++	li	t6, 16
++	bgtu	a2, t6, .Lgt16
++	sd	a1, 0(a0)
++	sd	a1, -8(t2)
++	ret
++.Lgt16:	li	t6, 32
++	bgtu	a2, t6, .Lgt32
++	sd	a1, 0(a0)
++	sd	a1, 8(a0)
++	sd	a1, -16(t2)
++	sd	a1, -8(t2)
++	ret
++.Lgt32:	sd	a1, 0(a0)
++	sd	a1, -8(t2)
++	addi	a3, a0, 8
++	andi	a3, a3, -8		/* the first aligned word after the first store */
++	andi	t3, t2, -8		/* aligned end */
++	sub	t0, t3, a3
++	srli	t0, t0, 6
++	beqz	t0, 2f
++	.p2align 4
++1:	sd	a1, 0(a3)
++	sd	a1, 8(a3)
++	sd	a1, 16(a3)
++	sd	a1, 24(a3)
++	sd	a1, 32(a3)
++	sd	a1, 40(a3)
++	sd	a1, 48(a3)
++	sd	a1, 56(a3)
++	addi	a3, a3, 64
++	addi	t0, t0, -1
++	bnez	t0, 1b
++2:	bgeu	a3, t3, 4f
++3:	sd	a1, 0(a3)
++	addi	a3, a3, 8
++	bltu	a3, t3, 3b
++4:	ret
++	.size	memset, .-memset

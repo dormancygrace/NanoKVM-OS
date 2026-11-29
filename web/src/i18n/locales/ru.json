@@ -982,6 +982,7 @@
           "screenModel": "Классификатор экрана",
           "bootloader": "Загрузчик",
           "zlib": "Библиотека сжатия",
+          "musl": "Библиотека C",
           "openssl": "OpenSSL",
           "exfatprogs": "Утилиты exFAT",
           "i2ctools": "Утилиты I2C",

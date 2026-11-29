@@ -32,6 +32,7 @@ PACKAGES = {
     'nanokvm': 'app',
     'nanokvm-web': 'web',
     'nanokvm-zlib': 'zlib',
+    'nanokvm-musl': 'musl',
     'nanokvm-openssl3': 'openssl',
     'nanokvm-openssl': None,
     'nanokvm-exfatprogs1': 'exfatprogs',

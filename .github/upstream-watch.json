@@ -275,6 +275,15 @@
       "lock_entry": "curl"
     },
     {
+      "name": "musl",
+      "path": "platform/sources.lock",
+      "pattern": "musl-([0-9.]+)\\.tar\\.gz",
+      "kind": "index",
+      "url": "https://musl.libc.org/releases/",
+      "upstream_pattern": "musl-([0-9]+\\.[0-9]+\\.[0-9]+)\\.tar\\.gz",
+      "lock_entry": "musl"
+    },
+    {
       "name": "ZeroTier One",
       "path": "firmware/alpine/packages/nanokvm-zerotier/APKBUILD",
       "pattern": "^pkgver=([0-9.]+)$",

@@ -205,21 +205,18 @@ Error run_apk(const std::string &action)
 		if (!data) return finish(files::read_error(repositories_path, err));
 		std::string branch;
 		ChannelStatus status;
-		int i = channel_line(*data, branch, status);
+		int i = channel_line(*data, repository_lists(), branch, status);
 		if (!status.available || status.channel != "stable") return finish("stable repository changed");
 		std::string repo = gostr::trim_space(gostr::split(*data, "\n")[static_cast<std::size_t>(i)]);
 		std::vector<std::string> query{"--repositories-file=/dev/null", "--repository=" + repo, "search", "--exact"};
 		query.insert(query.end(), core_packages.begin(), core_packages.end());
-		// search fails when a name is not in the index (a core package a release from before it lacks); it still
-		// lists the others, and stable_package_targets checks that nothing else is missing.
+		// Only signed packages from the selected Stable repository may decide a rollback.
 		auto search = apkrun::output_split(command(query));
-		if (!search.ok && (search.not_started || gostr::trim_space(search.output).empty()))
+		if (!search.ok)
 			return finish("cannot read stable packages: " + gostr::trim_space(search.stderr_output));
 		Error e;
 		auto targets = stable_package_targets(search.output, e);
 		if (!e.empty()) return finish(e);
-		auto names = tpu_dependents(targets, files::read(installed_db_path).value_or(""));
-		if (!names.empty()) return finish("stable has no TPU runtime; remove " + gostr::join(names, ", ") + " first");
 		args = {"add", "--virtual", constraint};
 		args.insert(args.end(), targets.begin(), targets.end());
 		// APK checks the complete dependency graph before installing anything.

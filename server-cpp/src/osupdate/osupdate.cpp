@@ -37,9 +37,9 @@ using gostr::split;
 using gostr::trim_space;
 
 const std::vector<std::string> core_packages{
-	"nanokvm", "nanokvm-web", "nanokvm-app", "nanokvm-release", "nanokvm-base", "nanokvm-keys", "nanokvm-kernel",
-	"nanokvm-kmod", "nanokvm-firmware", "nanokvm-bootloader", "nanokvm-zlib", "nanokvm-musl", "nanokvm-openssl",
-	"nanokvm-openssl3", "nanokvm-exfatprogs", "nanokvm-exfatprogs1", "nanokvm-i2c-tools", "nanokvm-tpu"};
+	"nanokvm", "nanokvm-web", "nanokvm-release", "nanokvm-base", "nanokvm-keys", "nanokvm-kernel",
+	"nanokvm-kmod", "nanokvm-firmware", "nanokvm-bootloader", "nanokvm-zlib", "nanokvm-musl",
+	"nanokvm-openssl3", "nanokvm-exfatprogs1", "nanokvm-tpu"};
 
 // ---- Lock and files ----
 
@@ -901,16 +901,15 @@ bool prerelease(const std::string &version)
 
 namespace {
 
-// ^https://dormancygrace\.github\.io/NanoKVM-OS/(beta/)?alpine/(v[0-9]+\.[0-9]+)/riscv64(?:/Packages\.adb)?/?$
-bool channel_repository(std::string_view line, bool &beta, std::string &branch)
+constexpr std::string_view pages = "https://dormancygrace.github.io/NanoKVM-OS/";
+
+bool official_feed(std::string_view line, std::string_view path, std::string &branch)
 {
-	std::string_view prefix = "https://dormancygrace.github.io/NanoKVM-OS/";
-	if (!has_prefix(line, prefix)) return false;
-	line.remove_prefix(prefix.size());
-	beta = has_prefix(line, "beta/");
-	if (beta) line.remove_prefix(5);
-	if (!has_prefix(line, "alpine/v")) return false;
-	line.remove_prefix(7);
+	if (!line.starts_with(pages)) return false;
+	line.remove_prefix(pages.size());
+	if (!line.starts_with(path)) return false;
+	line.remove_prefix(path.size());
+	if (!line.starts_with('v')) return false;
 	std::size_t i = 1;
 	std::size_t start = i;
 	while (i < line.size() && line[i] >= '0' && line[i] <= '9') i++;
@@ -929,18 +928,22 @@ bool channel_repository(std::string_view line, bool &beta, std::string &branch)
 
 } // namespace
 
-int channel_line(const std::string &data, std::string &branch, ChannelStatus &status)
+int channel_line(const std::string &data, const std::string &lists, std::string &branch, ChannelStatus &status)
 {
 	int found = -1;
 	branch.clear();
 	status = ChannelStatus{};
 	auto lines = split(data, "\n");
+	const auto writable_count = lines.size();
+	auto extra = split(lists, "\n");
+	lines.insert(lines.end(), extra.begin(), extra.end());
 	for (std::size_t i = 0; i < lines.size(); i++) {
 		std::string line = trim_space(lines[i]);
 		if (line.empty() || has_prefix(line, "#")) continue;
-		bool beta = false;
 		std::string b;
-		if (!channel_repository(line, beta, b)) {
+		if (official_feed(line, "addons/", b)) continue;
+		bool beta = official_feed(line, "testing/alpine/", b);
+		if (!beta && !official_feed(line, "stable/alpine/", b)) {
 			if (gostr::to_lower_ascii(line).find("nanokvm") != std::string::npos) {
 				branch.clear();
 				status = ChannelStatus{};
@@ -948,7 +951,7 @@ int channel_line(const std::string &data, std::string &branch, ChannelStatus &st
 			}
 			continue;
 		}
-		if (found >= 0) {
+		if (found >= 0 || i >= writable_count) {
 			branch.clear();
 			status = ChannelStatus{};
 			return -1;
@@ -967,7 +970,7 @@ ChannelStatus get_channel()
 	if (!data) return ChannelStatus{};
 	std::string branch;
 	ChannelStatus status;
-	channel_line(*data, branch, status);
+	channel_line(*data, repository_lists(), branch, status);
 	if (status.available && status.channel == "stable") {
 		for (const auto &c : installed_components())
 			if (is_core_package(c.name) && prerelease(c.installed)) {
@@ -1017,11 +1020,11 @@ Error set_channel(const std::string &channel)
 	if (!data) return files::read_error(repositories_path, err);
 	std::string branch;
 	ChannelStatus status;
-	int i = channel_line(*data, branch, status);
+	int i = channel_line(*data, repository_lists(), branch, status);
 	if (!status.available) return "update channel requires one official NanoKVM OS repository";
 	if (status.channel == channel) return "";
 	auto lines = split(*data, "\n");
-	lines[static_cast<std::size_t>(i)] = "https://dormancygrace.github.io/NanoKVM-OS/" + std::string(channel == "beta" ? "beta/" : "") +
+	lines[static_cast<std::size_t>(i)] = std::string(pages) + (channel == "beta" ? "testing/" : "stable/") +
 	                                     "alpine/" + branch + "/riscv64/Packages.adb";
 	UpdateNotice cleared;
 	cleared.state = "never";
@@ -1046,46 +1049,10 @@ std::vector<std::string> stable_package_targets(const std::string &output, Error
 		return error = "to return to NanoKVM OS 4.x, write a 4.x image to the SD card", std::vector<std::string>{};
 	std::vector<std::string> targets;
 	for (const auto &name : core_packages) {
-		if (found[name].empty()) {
-			if (name == "nanokvm-app" && !found["nanokvm-release"].empty()) {
-				targets.push_back(name + "=" + found["nanokvm-release"]);
-				continue;
-			}
-			if (name == "nanokvm-openssl") {
-				targets.insert(targets.end(), {"!nanokvm-openssl", "openssl"});
-				continue;
-			}
-			if (name == "nanokvm-musl") {
-				targets.insert(targets.end(), {"!nanokvm-musl", "musl"});
-				continue;
-			}
-			if (name == "nanokvm-openssl3" || name == "nanokvm-exfatprogs1" || name == "nanokvm-tpu") {
-				targets.push_back("!" + name);
-				continue;
-			}
-			return error = "stable repository is missing " + name, std::vector<std::string>{};
-		}
+		if (found[name].empty()) return error = "stable repository is missing " + name, std::vector<std::string>{};
 		targets.push_back(name + "=" + found[name]);
 	}
 	return targets;
-}
-
-std::vector<std::string> tpu_dependents(const std::vector<std::string> &targets, const std::string &installed_db)
-{
-	std::vector<std::string> names;
-	if (std::find(targets.begin(), targets.end(), "!nanokvm-tpu") == targets.end()) return names;
-	for (const auto &record : split(installed_db, "\n\n")) {
-		std::string name;
-		bool needs = false;
-		for (const auto &line : split(record, "\n")) {
-			if (has_prefix(line, "P:")) name = line.substr(2);
-			if (has_prefix(line, "D:"))
-				for (const auto &dep : fields(line.substr(2)))
-					needs = needs || dep == "nanokvm-tpu-abi" || has_prefix(dep, "nanokvm-tpu-abi=");
-		}
-		if (!name.empty() && needs) names.push_back(name);
-	}
-	return names;
 }
 
 // ---- Community repository (community.go) ----

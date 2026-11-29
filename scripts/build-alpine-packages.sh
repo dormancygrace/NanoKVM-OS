@@ -164,20 +164,13 @@ export REPODEST SRCDEST PKGVER
 # The versions of the other packages, for the dependencies of
 # nanokvm-release: V_nanokvm_web for nanokvm-web, and so on.
 packages="nanokvm-keys nanokvm-base nanokvm-kernel nanokvm-kmod nanokvm-firmware nanokvm-bootloader \
-	 nanokvm nanokvm-web nanokvm-zlib nanokvm-musl nanokvm-openssl3 nanokvm-openssl nanokvm-exfatprogs1 nanokvm-exfatprogs nanokvm-i2c-tools nanokvm-tpu nanokvm-release"
-# Only an exceptional stable downgrade needs an exact dependency. Names come
-# from the fixed package list; older three/four-column manifests have no marker.
-exact_components=
+	 nanokvm nanokvm-web nanokvm-zlib nanokvm-musl nanokvm-openssl3 nanokvm-exfatprogs1 nanokvm-tpu nanokvm-release"
 for pkg in $packages; do
-	if [ "$(pkg_field "$pkg" 5)" = exact ]; then
-		exact_components="${exact_components:+$exact_components|}$pkg"
-	fi
 	key=$(echo "$pkg" | tr - _)
 	version=$(pkg_version "$pkg")
 	revision=$(pkg_revision "$pkg")
 	export "V_$key=$version" "F_$key=$version-r$revision"
 done
-export exact_components
 
 # APK v2's historical RSA256 marker selects SHA-256 in apk-tools; OpenSSL
 # selects the signature algorithm from the PEM key. With our validated EC key
@@ -212,10 +205,6 @@ prepare_recipe() {
 	recipe_dir=$WORK/recipes/$pkg
 	mkdir -p "$recipe_dir"
 	cp -a "$ROOT/firmware/alpine/packages/$pkg/." "$recipe_dir/"
-	# Metapackages have no payload.
-	case $pkg in
-	*-sg2002|nanokvm-openssl|nanokvm-exfatprogs|nanokvm-i2c-tools) return 0 ;;
-	esac
 	# A source name without an URL is local to the APKBUILD directory. Keep the
 	# generated archive there so both `abuild checksum` and the actual build read
 	# the same bytes; SRCDEST remains the persistent archive cache/output.

@@ -88,6 +88,8 @@ std::string update_json(const SoftwareUpdate &u)
 	return "{\"name\":" + json::str(u.name) + ",\"installed\":" + json::str(u.installed) + ",\"available\":" + json::str(u.available) + "}";
 }
 
+} // namespace
+
 // The *.list files of /etc/apk/repositories.d in name order.
 std::string repository_lists()
 {
@@ -106,6 +108,8 @@ std::string repository_lists()
 		if (auto more = files::read(std::string(repositories_dir) + "/" + list)) data += *more + "\n";
 	return data;
 }
+
+namespace {
 
 std::optional<std::vector<std::string>> nanokvm_repositories(Error &error)
 {

@@ -52,7 +52,8 @@ def main():
         s = store.Store(temporary)
         s.load()
         public = {r['tag_name'] for r in releases if not r['draft'] and r.get('published_at')}
-        if not s.snapshots or store.retained(s.snapshots, public) != s.snapshots:
+        public.update(i['tag'] for i in s.snapshots.values() if store.packages_release(i))
+        if not s.snapshots or s.retained_snapshots(s.snapshots, public) != s.snapshots:
             raise ValueError('Pages catalog is empty or has not applied retention')
         # Require all legacy snapshots that migration promises to preserve.
         required = {}
@@ -67,13 +68,16 @@ def main():
                 required[key] = dict(kind='addon', tag=r['tag_name'], files={})
         # Include newer Pages-only versions before deciding what is obsolete.
         required.update(s.snapshots)
-        if not store.retained(required, public).keys() <= s.snapshots.keys():
+        if not s.retained_snapshots(required, public).keys() <= s.snapshots.keys():
             raise ValueError('Pages migration is incomplete')
         for item in s.snapshots.values():
             for f in item['files'].values():
                 s.get(f)
         branch = store.a.alpine_branch()
-        for prefix in ('alpine', 'beta/alpine', 'addons'):
+        available = [dict(tag_name=tag) for tag in public if store.a.VERSION.fullmatch(tag)]
+        prefixes = [(Path(feed) / 'alpine').as_posix() for feed in store.OS_FEEDS
+                    if store.feed_releases(available, feed)]
+        for prefix in [*prefixes, 'addons']:
             data = store.a.fetch(f'{store.BASE}/{prefix}/v{branch}/riscv64/Packages.adb')
             index = Path(temporary) / 'Packages.adb'
             index.write_bytes(data)

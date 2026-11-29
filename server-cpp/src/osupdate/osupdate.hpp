@@ -103,7 +103,6 @@ std::optional<std::map<std::string, std::string>> installed_versions(Error &erro
 bool package_state(const std::vector<std::string> &names, std::vector<std::string> &missing, std::vector<std::string> &broken,
                    Error &error);
 std::vector<std::string> stable_package_targets(const std::string &output, Error &error);
-std::vector<std::string> tpu_dependents(const std::vector<std::string> &targets, const std::string &installed_db);
 void upgrade_selections(std::vector<std::string> &skip, std::vector<std::string> &bounded);
 std::vector<std::string> nanokvm_file_pins();
 
@@ -147,7 +146,7 @@ ChannelStatus get_channel();
 std::string to_json(const ChannelStatus &c);
 Error set_channel(const std::string &channel);
 // channelLine: the index of the official repository line (-1 when none) and its Alpine branch.
-int channel_line(const std::string &data, std::string &branch, ChannelStatus &status);
+int channel_line(const std::string &data, const std::string &lists, std::string &branch, ChannelStatus &status);
 
 // ---- Community repository ----
 

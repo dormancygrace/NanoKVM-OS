@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Index inventory and signature-boundary regression tests."""
 import importlib.util
+import io
+import json
+import tarfile
 from pathlib import Path
 import subprocess
 import sys
@@ -22,7 +25,7 @@ class IndexTests(unittest.TestCase):
         (self.repo / 'APKINDEX.tar.gz').write_bytes(b'legacy')
         self.addon = 'nanokvm-rustdesk-0.6.0-r0.apk'
         self.calls = []
-    def run_index(self, wrong=False, inventory=False, unsigned_core=False, addons_only=True, pins=None):
+    def run_index(self, wrong=False, inventory=False, unsigned_core=False, addons_only=True, pins=None, records=None):
         def call(command, **kwargs):
             self.calls.append(command)
             if unsigned_core and 'verify' in command:
@@ -32,10 +35,12 @@ class IndexTests(unittest.TestCase):
                     dump = FIXTURE.replace('version: 0.5.5-r0', 'version: 0.6.0-r0')
                     return dump.replace('name: nanokvm-rustdesk\n', 'name: nanokvm\n', 1) if wrong else dump
                 core = '' if addons_only else '  - name: nanokvm\n    version: 3.3.1-r0\n'
+                if records:
+                    return ''.join('  - name: ' + p['P'] + '\n    version: ' + p['V'] + '\n' for p in records) + '  - name: i2c-tools\n    version: 4.4-r3\n'
                 return core + ('' if inventory else '  - name: nanokvm-rustdesk\n    version: 0.6.0-r0\n')
             return ''
         pins = {self.addon: {}} if pins is None else pins
-        with mock.patch.object(m.addon_packages, 'verify_repository'), mock.patch.object(m.addon_packages, 'manifest', return_value=pins), mock.patch.object(m.assembler, 'index_packages', return_value={'nanokvm-3.3.1-r0.apk': 42}) as core, mock.patch.object(m.subprocess, 'check_output', side_effect=call):
+        with mock.patch.object(m.addon_packages, 'verify_repository'), mock.patch.object(m.addon_packages, 'manifest', return_value=pins), mock.patch.object(m.assembler, 'index_records', return_value=records or [{'P': 'nanokvm', 'V': '3.3.1-r0', 'S': '42'}]) as core, mock.patch.object(m.subprocess, 'check_output', side_effect=call):
             (self.repo / 'addons.json').write_text('{}')
             result = m.build_index(self.repo, self.repo / 'keys', addons_only=addons_only)
             self.core_read = core.called
@@ -55,6 +60,12 @@ class IndexTests(unittest.TestCase):
         mk = next(c for c in self.calls if 'mkndx' in c)
         self.assertEqual(mk[-1:], [str(self.repo / 'nanokvm-3.3.1-r0.apk')])
         self.assertIn('NanoKVM OS packages', mk)
+    def test_direct_dependency_indexes_alpine_i2c_without_a_forwarder(self):
+        with mock.patch.object(m, 'alpine_i2c') as download:
+            result = self.run_index(addons_only=False, pins={}, records=[
+                {'P': 'nanokvm-release', 'V': '5.0.1-r0', 'D': 'i2c-tools'}])
+        download.assert_called_once_with(self.repo)
+        self.assertEqual(result, [m.I2C_APK, 'nanokvm-release-5.0.1-r0.apk'])
     def test_addon_cannot_impersonate_core_package(self):
         with self.assertRaisesRegex(ValueError, 'metadata mismatch'): self.run_index(wrong=True)
         self.assertFalse(any('mkndx' in c for c in self.calls))
@@ -104,6 +115,64 @@ class TrustTests(unittest.TestCase):
                            {'head_repository': {'full_name': 'someone/NanoKVM-OS'}}):
                 self.assertFalse(s.trusted_run(run(workflow, **change)), (workflow, change))
         self.assertFalse(s.trusted_run(run('ci.yml')))
+
+
+class ChannelRepositoryTests(unittest.TestCase):
+    def test_bridge_and_isolated_feeds_across_release_history(self):
+        import pages_store as store
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            site = root / 'site'
+            catalog = store.Store(root / 'cache')
+            published = {}
+            sha = 'a' * 40
+
+            def add(tag, public=True):
+                version = tag[1:].replace('-beta', '_beta')
+                apk = f'nanokvm-release-{version}-r0.apk'
+                data = tag.encode()
+                record = f'P:nanokvm-release\nV:{version}-r0\nS:{len(data)}\n'.encode()
+                index = io.BytesIO()
+                with tarfile.open(fileobj=index, mode='w:gz') as archive:
+                    member = tarfile.TarInfo('APKINDEX')
+                    member.size = len(record)
+                    archive.addfile(member, io.BytesIO(record))
+                files = {name: catalog.put(name, payload) for name, payload in {
+                    apk: data, 'Packages.adb': data, 'APKINDEX.tar.gz': index.getvalue(),
+                    'packages.json': json.dumps({'release': version}).encode()
+                }.items()}
+                catalog.add('os', tag, files, sha)
+                if public:
+                    published[tag] = {'tag_name': tag, 'assets': [
+                        {'name': f'NanoKVM-OS-{tag}-source.tar.xz'}]}
+
+            with mock.patch.object(store, 'tag_commit', return_value=sha):
+                add('v4.3.1')
+                add('v5.0.1', public=False)
+                catalog.render(site, published)
+                self.assertFalse((site / 'stable').exists())
+                self.assertFalse((site / 'testing').exists())
+                self.assertNotIn('os/v5.0.1', catalog.snapshots)
+                self.assertFalse(any('5.0.1' in p.name for p in site.rglob('*')))
+                tags = ['v4.3.2', 'v4.4.0', 'v4.5.0', 'v4.6.0', 'v5.0.1',
+                        'v5.1.0', 'v5.2.0-beta', 'v5.2.0-beta.2']
+                for tag in tags:
+                    add(tag)
+                catalog.render(site, published)
+                for feed, head in {'': '4.3.2', 'beta': '4.3.2', 'legacy': '4.6.0',
+                                   'stable': '5.1.0', 'testing': '5.2.0_beta.2'}.items():
+                    repo = site / feed / 'alpine' / ('v' + store.a.alpine_branch()) / 'riscv64'
+                    self.assertEqual(json.loads((repo / 'packages.json').read_text())['release'], head)
+                    self.assertTrue((repo / f'nanokvm-release-{head}-r0.apk').exists())
+                    self.assertTrue(all(apk.name.startswith('nanokvm-release-' + head[0])
+                                        for apk in repo.glob('*.apk')))
+                self.assertNotIn('os/v5.2.0-beta', catalog.snapshots)
+                self.assertNotIn('os/v4.3.1', catalog.snapshots)
+                self.assertIn('os/v4.3.2', catalog.snapshots)
+                add('v5.2.0')
+                catalog.render(site, published)
+                manifests = list((site / 'testing' / 'alpine').rglob('packages.json'))
+                self.assertEqual(json.loads(manifests[0].read_text())['release'], '5.2.0')
 
 
 if __name__ == '__main__': unittest.main()

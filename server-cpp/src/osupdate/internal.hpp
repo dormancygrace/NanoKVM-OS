@@ -13,6 +13,7 @@
 namespace nkos::osupdate {
 
 extern const std::vector<std::string> core_packages;
+std::string repository_lists();
 bool is_core_package(const std::string &name);
 bool prerelease(const std::string &version);
 

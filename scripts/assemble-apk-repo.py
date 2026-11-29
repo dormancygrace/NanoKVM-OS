@@ -269,7 +269,7 @@ def image_badge(output, published, include_beta=False):
 ''')
 
 
-def assemble(output, published, keep, branch, keys, fetch=fetch, channel='stable', base=None):
+def assemble(output, published, keep, branch, keys, fetch=fetch, channel='stable', base=None, prefix=None):
     """base: the pins of the add-on repository's packages that nanokvm-release
     depends on (addon_packages.BASE), which the OS index offers too."""
     published = [r for r in published if channel == 'beta' or not is_beta(r)]
@@ -292,10 +292,15 @@ def assemble(output, published, keep, branch, keys, fetch=fetch, channel='stable
     if 'packages.json' in {a['name'] for a in newest['assets']}:
         (repo / 'packages.json').write_bytes(checked(newest, 'packages.json', sums[newest['tag_name']], fetch))
     # The size each package has in the newest index that names it.
-    wanted = {}
+    wanted, digests = {}, {}
     for release in reversed(published[:keep]):
-        index = checked(release, 'APKINDEX.tar.gz', sums[release['tag_name']], fetch)
-        wanted.update(index_packages(index))
+        release_sums = sums[release['tag_name']]
+        index = checked(release, 'APKINDEX.tar.gz', release_sums, fetch)
+        for name, size in index_packages(index).items():
+            # Two cached indexes for one URL must agree on its bytes.
+            if name in release_sums and digests.setdefault(name, release_sums[name]) != release_sums[name]:
+                raise ValueError(f'Conflicting APK contents for {name} in one feed')
+            wanted[name] = size
     for name, size in sorted(wanted.items()):
         source = next((r for r in published if name in {a['name'] for a in r['assets']}), None)
         if source is None:
@@ -319,7 +324,8 @@ def assemble(output, published, keep, branch, keys, fetch=fetch, channel='stable
     for key in sorted(Path(keys).glob('*.pub')):
         shutil.copy(key, output / 'keys' / key.name)
         key_links.append(f'<li><a href="keys/{escape(key.name)}">{escape(key.name)}</a></li>')
-    prefix = 'beta/' if channel == 'beta' else ''
+    prefix = ('beta' if channel == 'beta' else '') if prefix is None else prefix
+    prefix = prefix + '/' if prefix else ''
     line = f'{PAGES_URL}/{prefix}alpine/v{branch}/riscv64/Packages.adb'
     addon_line = addon_repository(branch)
     (output / 'index.html').write_text(f'''<!doctype html>

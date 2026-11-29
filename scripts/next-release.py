@@ -36,7 +36,9 @@ def next_release(releases, kind, ref, channel='stable', baseline=''):
         result = next_release(stable, kind, ref, baseline=baseline)
         target = result['version']
         base = tuple(map(int, RELEASE.fullmatch(target).groups()))
-        if any(tuple(map(int, m.groups()[:3])) > base for r in releases
+        if base[0] == 4:
+            raise ValueError('v4 publishes stable updates to the legacy channel only')
+        if any(int(m[1]) == base[0] and tuple(map(int, m.groups()[:3])) > base for r in releases
                if (m := BETA.fullmatch(r['tag_name']))):
             raise ValueError('a newer beta target already exists; use its release line')
         candidates = [r for r in releases if (m := BETA.fullmatch(r['tag_name']))
@@ -65,7 +67,7 @@ def next_release(releases, kind, ref, channel='stable', baseline=''):
             raise ValueError('a release branch takes patch releases only')
         branch = tuple(map(int, m.groups()))
         line = [v for v in versions if v[:2] == branch]
-        newer = [v for v in versions if v[:2] > branch]
+        newer = [v for v in versions if v[0] == branch[0] and v[:2] > branch]
         if newer:
             raise ValueError(f'v{".".join(map(str, max(newer)))} is released already; devices follow the '
                              'newest line, so they would never receive a patch of an older one')
@@ -128,7 +130,9 @@ def main():
             releases = with_pages(releases)
         values = next_release(releases, args.kind, args.ref, args.channel, args.baseline)
         if args.packages_only:
-            head = newer_public_os(releases, values['version'], include_beta=args.channel == 'beta')
+            line = values['version'].split('.')[0] + '.'
+            head = newer_public_os([r for r in releases if r['tag_name'].startswith(line)],
+                                   values['version'], include_beta=args.channel == 'beta')
             if head:
                 raise ValueError(f"{values['version']} cannot advance the {args.channel} feed past {head}; "
                                  "disable packages_only and publish a regular maintenance release")

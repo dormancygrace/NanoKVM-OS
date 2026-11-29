@@ -97,7 +97,9 @@ with tempfile.TemporaryDirectory() as directory:
     run('sh', fixture / 'scripts/build-alpine-packages.sh', 'stock', env=env)
     repo = work / 'repo/stock/recipes/riscv64'
     packages = sorted(repo.glob('*.apk'))
-    assert len(packages) == 17
+    assert len(packages) == 14
+    for name in ('nanokvm-i2c-tools', 'nanokvm-openssl', 'nanokvm-exfatprogs'):
+        assert not list(repo.glob(f'{name}-*.apk')), name
     for path in packages + [repo / 'APKINDEX.tar.gz']:
         run('apk', '--keys-dir', ec, 'verify', path)
         run('apk', '--keys-dir', rsa, 'verify', path, ok=False)
@@ -109,13 +111,17 @@ with tempfile.TemporaryDirectory() as directory:
             assert names == ['.SIGN.RSA256.test.pub'], names
             (work / 'signature').write_bytes(archive.extractfile(names[0]).read())
         archive_data, control, payload = member(rest)
-        if path.name.startswith('nanokvm-i2c-tools-'):
+        if path.name.startswith('nanokvm-release-'):
             with tarfile.open(fileobj=io.BytesIO(archive_data)) as archive:
                 metadata = archive.extractfile('.PKGINFO').read().decode().splitlines()
-            assert [x for x in metadata if x.startswith('depend = ')] == ['depend = i2c-tools']
-            assert not any(x.startswith(('provides = ', 'replaces = ')) for x in metadata)
-            with tarfile.open(fileobj=io.BytesIO(gzip.decompress(payload))) as archive:
-                assert not archive.getmembers(), 'the compatibility APK must contain no files'
+            dependencies = {line.removeprefix('depend = ') for line in metadata if line.startswith('depend = ')}
+            for name in ('nanokvm-kernel', 'nanokvm-kmod', 'nanokvm-openssl3', 'nanokvm-exfatprogs1'):
+                artifact, = repo.glob(f'{name}-*.apk')
+                version = artifact.name.removeprefix(f'{name}-').removesuffix('.apk')
+                assert f'{name}={version}' in dependencies, (name, version)
+            for name in ('nanokvm-i2c-tools', 'nanokvm-openssl', 'nanokvm-exfatprogs'):
+                assert f'!{name}' in dependencies
+            assert 'i2c-tools' in dependencies
         (work / 'control').write_bytes(control)
         run('openssl', 'dgst', '-sha256', '-verify', public, '-signature', work / 'signature', work / 'control')
         tampered = work / path.name
@@ -173,4 +179,4 @@ with tempfile.TemporaryDirectory() as directory:
     run('apk', '--allow-untrusted', '--sign-key', key, 'adbsign', '--reset-signatures', repo / 'Packages.adb')
     run('apk', '--keys-dir', ec, 'verify', repo / 'Packages.adb')
     run('apk', '--keys-dir', rsa, 'verify', repo / 'Packages.adb', ok=False)
-    print('PASS: 17 real abuild packages; ECDSA/SHA-256 verified by apk and OpenSSL; tamper/wrong-key rejected; v2/v3 upgrade and index rotation')
+    print('PASS: 14 real abuild packages; ECDSA/SHA-256 verified by apk and OpenSSL; tamper/wrong-key rejected; v2/v3 upgrade and index rotation')

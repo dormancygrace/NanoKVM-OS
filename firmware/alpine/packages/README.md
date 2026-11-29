@@ -48,17 +48,14 @@ changes that identifier once, rebuilding every core package:
 - `nanokvm-openssl3` and `nanokvm-exfatprogs1` use the upstream OpenSSL and
   exfatprogs versions. When the upstream version, recipe and payload match
   either published channel, both channels reuse the same signed APK. The
-  kernel and modules must match together. A changed build uses its OS release's
-  reserved revision (major, three-digit minor, patch and beta number, with 999
-  for stable). Maintenance builds keep their own numbers even while a signed
-  draft beta is waiting to be published;
-- `nanokvm-musl` follows upstream with the short revision in its recipe.
-  Both channels share a single revision sequence for the same musl version.
+  kernel and modules must match together. Kernel, modules, OpenSSL, exfatprogs
+  and musl use the numeric revision in their recipes. Start a new upstream
+  version at r0 and increment the revision for changed builds of that version.
+  Both channels reuse the same signed file when the revision and content match.
 
-The stable `nanokvm-release` normally uses minimum versions. If stable previously
-shipped a higher revision of the same upstream component, it pins that component
-until the new stable revision overtakes it. This lets apk replace a superseded
-build when a maintenance release follows a shared beta APK.
+The stable metapackage pins the kernel, modules, OpenSSL and exfatprogs to the
+exact tested revisions. This also moves devices from the old OS-derived
+revisions to the short sequence in 5.0.1.
 The beta metapackage requires the exact versions and revisions of those
 components from its build manifest. An ordinary APK upgrade to that beta
 selects its tested build even if a newer revision is installed from stable.
@@ -68,8 +65,9 @@ therefore show `nanokvm-web` 3.3.0 next to `nanokvm-release` 3.5.0. The packages
 step reads the previous repository from `NANOKVM_PREVIOUS`, a URL or a
 directory with `packages.json`; without it every package is built. It writes `packages.json` next to the indexes.
 
-The old `nanokvm-exfatprogs` name forwards explicit APK world entries to
-`nanokvm-exfatprogs1`. Fresh installs depend directly on the latter.
+The 4.3.2 updater migrates explicit selections of the old OpenSSL, exfatprogs
+and i2c-tools packages before upgrading to 5.x. The release depends on
+`nanokvm-openssl3`, `nanokvm-exfatprogs1` and Alpine's `i2c-tools` directly.
 
 ## Bootloader
 

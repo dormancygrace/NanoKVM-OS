@@ -110,18 +110,20 @@ def build_index(repo, keys, apk='apk', addons_only=False):
         for name in assembler.INDEXES:
             run('verify', str(repo / name))
     mirrored = {}
-    forwarder = False
+    needs_i2c = False
+    records = []
     if not addons_only:
         index = (repo / 'APKINDEX.tar.gz').read_bytes()
-        core = assembler.index_packages(index)
         # Retain the official file for cached indexes while the feed still
         # serves a release with the old package name. Seeding it on legacy
         # heads also makes the first transition independent of CDN retention.
-        if any(repo.glob('nanokvm-i2c-tools-*.apk')):
+        records = assembler.index_records(index)
+        core = {f"{record['P']}-{record['V']}.apk" for record in records}
+        needs_i2c = any(p['P'] in ('nanokvm-release', 'nanokvm-i2c-tools')
+                        and 'i2c-tools' in p.get('D', '').split() for p in records)
+        if needs_i2c or any(repo.glob('nanokvm-i2c-tools-*.apk')):
             alpine_i2c(repo)
             mirrored[I2C_APK] = ALPINE_KEYS
-            forwarder = any(p['P'] == 'nanokvm-i2c-tools' and 'i2c-tools' in p.get('D', '').split()
-                            for p in assembler.index_records(index))
     addon_packages.verify_repository(repo, apk, keys, mirrored)
     addons = addon_packages.manifest((repo / 'addons.json').read_bytes())
     newest = {}
@@ -137,11 +139,11 @@ def build_index(repo, keys, apk='apk', addons_only=False):
         # index offers the newest one this release's OS packages satisfy, so
         # a channel whose head is older than an add-on's minimum keeps the
         # version that works with it.
-        if satisfied(info.get('depends', ''),assembler.index_records((repo / 'APKINDEX.tar.gz').read_bytes())):
+        if satisfied(info.get('depends', ''), records):
             version = version_key(info['version'])
             if match[1] not in newest or version > newest[match[1]][0]:
                 newest[match[1]] = (version, filename)
-    selected = sorted(set(core) | ({I2C_APK} if forwarder else set()) | {filename for _, filename in newest.values()})
+    selected = sorted(set(core) | ({I2C_APK} if needs_i2c else set()) | {filename for _, filename in newest.values()})
     pending = repo / 'Packages.pending.adb'
     description = 'NanoKVM OS add-ons' if addons_only else 'NanoKVM OS packages'
     run('--allow-untrusted', 'mkndx', '--description', description,

@@ -2,7 +2,7 @@
 """Durable Pages package snapshots; Actions artifacts are transport, not storage.
 
 The catalog and its hash-checked objects are carried into every deployment.
-Public OS releases activate staged OS snapshots. Package-only OS updates and
+Public OS releases activate their signed candidates. Package-only OS updates and
 add-ons activate independently.
 """
 import argparse
@@ -32,6 +32,10 @@ BASE = a.PAGES_URL
 CATALOG = 'package-store/catalog.json'
 LIMIT = 950_000_000  # Leave headroom below the published Pages 1 GB limit.
 WORKFLOWS = {'release.yml': 'os', 'rustdesk.yml': 'addon', 'addon.yml': 'addon', 'zerotier.yml': 'addon'}
+BRIDGE = 'v4.3.2'
+# Original stable and beta URLs are embedded in already-installed updaters.
+# Both stop at the bridge; only its new updater can opt in to v5.
+OS_FEEDS = ('', 'beta', 'legacy', 'stable', 'testing')
 SAFE = re.compile(r'[A-Za-z0-9][A-Za-z0-9+_.-]*')
 
 
@@ -54,33 +58,35 @@ def version(item):
     return tuple(map(int, m[2].split('.'))), int(m[3])
 
 
+def feed_releases(published, feed):
+    """Newest first. Empty stable/testing feeds stay absent until first use."""
+    releases = sorted(published, key=a.order, reverse=True)
+    if feed in ('', 'beta'):
+        return [r for r in releases if r['tag_name'].startswith('v4.') and not a.is_beta(r)
+                and a.order(r) <= a.order({'tag_name': BRIDGE})]
+    major = 'v4.' if feed == 'legacy' else 'v5.'
+    return [r for r in releases if r['tag_name'].startswith(major)
+            and (feed == 'testing' or not a.is_beta(r))]
+
+
 def retained(snapshots, published):
-    """Three stable, ONE beta, three per add-on; latest pending OS per channel,
-    and every pending OS snapshot newer than its channel's published head."""
-    heads = {}
-    for tag in published:
-        if m := a.VERSION.fullmatch(tag):
-            v = version({'kind': 'os', 'tag': tag})
-            heads[bool(m[4])] = max(heads.get(bool(m[4]), v), v)
-    groups = {}
+    """Keep three stable releases per line, one beta and the frozen bridge."""
+    groups, result = {}, {}
     for item in snapshots.values():
         if item['kind'] == 'addon':
-            group, keep = addon_packages.TAG.fullmatch(item['tag'])[1], 3
+            group = (addon_packages.TAG.fullmatch(item['tag'])[1], 3)
         else:
-            beta = bool(a.VERSION.fullmatch(item['tag'])[4])
-            active = item['tag'] in published
-            group = ('beta' if beta else 'stable') + ('' if active else '-pending')
-            keep = 1 if beta or not active else 3
-        groups.setdefault((group, keep), []).append(item)
-    result = {}
-    for (group, keep), items in groups.items():
-        items = sorted(items, key=version, reverse=True)
-        if group.endswith('-pending'):
-            # Any of these drafts may be published next and become the head,
-            # and its artifact id stays in `seen`: a pruned one never returns.
-            head = heads.get(group.startswith('beta'))
-            keep = max(keep, sum(head is None or version(i) > head for i in items))
-        result.update((identity(i['kind'], i['tag']), i) for i in items[:keep])
+            tag = item['tag']
+            m = a.VERSION.fullmatch(tag)
+            if tag not in published or m[1] not in ('4', '5'):
+                continue
+            group = (m[1], 1 if m[4] else 3)
+            if tag == BRIDGE:
+                result[identity('os', tag)] = item
+        groups.setdefault(group, []).append(item)
+    for (_, keep), items in groups.items():
+        newest = sorted(items, key=version, reverse=True)[:keep]
+        result.update((identity(i['kind'], i['tag']), i) for i in newest)
     return result
 
 
@@ -123,7 +129,7 @@ class Store:
         url = BASE + '/' + path
         if path in self.served:
             feed = self.served[path]
-            if (not re.fullmatch(r'(?:(?:beta/)?alpine|' + a.ADDON_DIR + r')/v[0-9.]+/riscv64/[A-Za-z0-9][A-Za-z0-9+_.-]*[.]apk', feed)
+            if (not re.fullmatch(r'(?:(?:(?:beta|legacy|stable|testing)/)?alpine|' + a.ADDON_DIR + r')/v[0-9.]+/riscv64/[A-Za-z0-9][A-Za-z0-9+_.-]*[.]apk', feed)
                     or feed.rsplit('/', 1)[1] != path.rsplit('/', 1)[1]):
                 raise ValueError('Invalid catalog feed path')
             # Feed names are not content addresses: key the cached copy by hash.
@@ -201,26 +207,45 @@ class Store:
                     raise ValueError('Wrong OS manifest version')
                 # Unchanged packages may originate many releases earlier. Keep
                 # the complete dependency closure, not just changed APKs.
-                available = {n: f for s in self.snapshots.values() if s['kind'] == 'os' for n, f in s['files'].items()}
+                available = {(n, f['sha256']): f for s in self.snapshots.values() if s['kind'] == 'os' for n, f in s['files'].items()}
                 for name, size in a.index_packages(self.get(files['APKINDEX.tar.gz'])).items():
                     filename(name)
-                    if name not in files:
-                        files[name] = available[name]
                     record = next(p for p in manifest['packages'].values() if p['apk'] == name)
+                    if name not in files:
+                        files[name] = available[name, record['apk_sha256']]
                     if files[name]['size'] != size or files[name]['sha256'] != record['apk_sha256']:
                         raise ValueError(f'Incorrect OS package closure: {name}')
             elif tag + '.apk' not in files:
                 raise ValueError('Missing add-on APK')
             self.add(kind, tag, files, meta['commit'], meta.get('published_at'))
 
-    def ingest(self):
+    def ingest(self, public):
         # Scan ALL pending production artifacts. GitHub concurrency replaces
         # pending runs, so consuming only the triggering run loses publications.
+        # A draft's public downloads and its matching package candidate stay in
+        # GitHub until the maintainer publishes it. Pages has no private paths.
+        # A packages-only update instead has an immutable tag reserved first.
+        refs = json.loads(a.fetch(f'https://api.github.com/repos/{a.REPOSITORY}/git/matching-refs/tags/v',
+                                  'application/vnd.github+json'))
+        tagged = {r['ref'].removeprefix('refs/tags/') for r in refs}
+        # Older publishers staged private drafts in the catalog and recorded
+        # their artifact IDs. Recover an activated head even if already seen.
+        missing = {items[0]['tag_name'] for feed in OS_FEEDS
+                   if (items := feed_releases(public.values(), feed))
+                   and 'os/' + items[0]['tag_name'] not in self.snapshots}
         pending, page = [], 1
         while True:
             url = f'https://api.github.com/repos/{a.REPOSITORY}/actions/artifacts?per_page=100&page={page}'
             batch = json.loads(a.fetch(url, 'application/vnd.github+json'))['artifacts']
-            pending.extend(x for x in batch if x['name'].startswith('pages-candidate-') and not x['expired'] and x['id'] not in self.seen)
+            for artifact in batch:
+                name = artifact['name']
+                if artifact['expired'] or not name.startswith('pages-candidate-'):
+                    continue
+                tag = name.removeprefix('pages-candidate-os-')
+                if tag != name and tag not in tagged:
+                    continue
+                if artifact['id'] not in self.seen or tag in missing:
+                    pending.append(artifact)
             if len(batch) < 100:
                 break
             page += 1
@@ -239,7 +264,16 @@ class Store:
                 continue
             if run['status'] != 'completed':
                 continue  # Its workflow_run event schedules another pass.
-            self.candidate(a.fetch(artifact['archive_download_url'], 'application/vnd.github+json'), WORKFLOWS[workflow], run['head_sha'])
+            data = a.fetch(artifact['archive_download_url'], 'application/vnd.github+json')
+            if WORKFLOWS[workflow] == 'os':
+                with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                    meta = snapshot_meta(archive)
+                if artifact['name'] != 'pages-candidate-os-' + meta['tag']:
+                    raise ValueError('Candidate name differs from OS version')
+                if meta['tag'] not in public and not meta.get('packages_only'):
+                    continue
+                same_commit(tag_commit(meta['tag']), meta['commit'])
+            self.candidate(data, WORKFLOWS[workflow], run['head_sha'])
             self.seen.add(artifact['id'])
 
     def bootstrap(self):
@@ -274,21 +308,43 @@ class Store:
             files = {name: self.put(name, addon_packages.checked(name, pin, a.fetch))}
             self.add('addon', tag, files, tag_commit(tag))
 
-    def render(self, output):
-        public = {r['tag_name']: r for r in inventory() if not r['draft'] and r.get('published_at') and a.VERSION.fullmatch(r['tag_name'])}
+    def retained_snapshots(self, snapshots, public):
+        result = retained(snapshots, public)
+        # Preserve the exact base add-ons used to build every retained OS,
+        # even after three newer add-ons require a different major.
+        for item in list(result.values()):
+            if item['kind'] != 'os' or 'installed-packages.txt' not in item['files']:
+                continue
+            installed = self.get(item['files']['installed-packages.txt']).decode()
+            for line in installed.splitlines():
+                name, sep, version = line.partition('=')
+                if sep and name in addon_packages.BASE:
+                    key = 'addon/' + name + '-' + version
+                    if key in snapshots:
+                        result[key] = snapshots[key]
+        return result
+
+    def render(self, output, public):
+        public = public.copy()
         for item in self.snapshots.values():
             if release := packages_release(item):
                 if item['tag'] in public:
                     raise ValueError('Package-only update also has a GitHub Release')
                 public[item['tag']] = release
-        for beta in (False, True):
-            candidates = [r for r in public.values() if bool(a.VERSION.fullmatch(r['tag_name'])[4]) == beta
-                          and any(x['name'] == f"NanoKVM-OS-{r['tag_name']}-source.tar.xz" for x in r['assets'])]
-            if candidates:
-                head = max(candidates, key=a.order)['tag_name']
-                if 'os/' + head not in self.snapshots:
-                    raise ValueError(f'Published OS release {head} has no staged packages')
-        self.snapshots = retained(self.snapshots, public)
+        # Forget private snapshots carried over from the old catalog. Their
+        # original release artifacts remain available for a later publication.
+        eligible = [r for r in public.values() if self.snapshots.get('os/' + r['tag_name'], {}).get('packages_only') or any(
+            x['name'] == f"NanoKVM-OS-{r['tag_name']}-source.tar.xz" for x in r['assets'])]
+        for feed in OS_FEEDS:
+            candidates = feed_releases(eligible, feed)
+            if candidates and 'os/' + candidates[0]['tag_name'] not in self.snapshots:
+                raise ValueError(f"Published OS release {candidates[0]['tag_name']} has no staged packages")
+        self.snapshots = self.retained_snapshots(self.snapshots, public)
+        # Bind the public downloads and immutable packages to the same commit,
+        # including snapshots accepted by a previous version of the publisher.
+        for item in self.snapshots.values():
+            if item['kind'] == 'os':
+                same_commit(item['commit'], tag_commit(item['tag']))
         releases, pins, payloads = [], {}, {}
         branch = a.alpine_branch()
         for item in self.snapshots.values():
@@ -311,11 +367,24 @@ class Store:
                 payloads[url] = payloads[BASE + '/' + f['path']]
                 pins[name] = {'url': url, 'sha256': f['sha256'], 'size': f['size']}
         releases.sort(key=a.order, reverse=True)
-        # The beta channel remains the newer of latest stable and latest beta.
-        # The stable feed keeps its three releases; beta keeps just its head.
-        for channel, directory, keep in [('stable', output, 3), ('beta', output / 'beta', 1)]:
-            a.assemble(directory, releases, keep, branch, a.ROOT / 'firmware/alpine/keys',
-                       fetch=lambda url: payloads[url], channel=channel, base=pins)
+        for feed in OS_FEEDS:
+            candidates = feed_releases(releases, feed)
+            if not candidates:
+                if feed in ('', 'beta', 'legacy'):
+                    raise ValueError('Missing legacy OS package snapshot')
+                continue
+            directory = output / feed
+            keep = 1 if feed in ('beta', 'testing') else 3
+            a.assemble(directory, candidates, keep, branch, a.ROOT / 'firmware/alpine/keys',
+                       fetch=lambda url: payloads[url], channel='beta' if feed == 'testing' else 'stable',
+                       base=pins, prefix=feed)
+            head = candidates[0]['tag_name']
+            if self.snapshots['os/' + head].get('packages_only'):
+                index = directory / 'index.html'
+                index.write_text(index.read_text() + '<p><a href="' + BASE +
+                                 '/updates/' + head + '/">Source and checksums</a></p>\n')
+        # Permanent README image links track public images, independently of the
+        # original APK endpoints whose versions stop at the bridge.
         for directory, include_beta in [(output, False), (output / 'beta', True)]:
             shutil.rmtree(directory / 'latest-image')
             a.image_badge(directory, sorted(public.values(), key=a.order, reverse=True), include_beta)
@@ -337,19 +406,12 @@ class Store:
                 f'<p><a href="{escape(source_url)}">Corresponding source</a> · '
                 '<a href="SHA256SUMS">SHA-256 checksums</a> · '
                 f'<a href="https://github.com/{a.REPOSITORY}/tree/{item["commit"]}">Source commit</a></p>\n')
-        for directory, include_beta in ((output, False), (output / 'beta', True)):
-            eligible = [r for r in public.values() if include_beta or not a.is_beta(r)]
-            latest = max(eligible, key=a.order)['tag_name']
-            if self.snapshots['os/' + latest].get('packages_only'):
-                index = directory / 'index.html'
-                index.write_text(index.read_text() + '<p><a href="' + BASE +
-                                 '/updates/' + latest + '/">Source and checksums</a></p>\n')
-
         # An APK a feed serves byte for byte is stored once, as that feed
         # file; the rest (pending OS releases, indexes, metadata) as objects.
         # Pages has no links or redirects, so the catalog records the feed
         # path. The sign job rewrites only Packages.adb, never an APK.
-        feeds = [output / d / ('v' + branch) / 'riscv64' for d in ('alpine', 'beta/alpine', a.ADDON_DIR)]
+        feeds = [output / d / ('v' + branch) / 'riscv64' for d in
+                 [*(Path(feed) / 'alpine' for feed in OS_FEEDS), a.ADDON_DIR]]
         self.served = {}
         for item in self.snapshots.values():
             for f in item['files'].values():
@@ -434,7 +496,7 @@ def tag_commit(tag):
 
 def same_commit(actual, expected):
     if commit_sha(actual) != commit_sha(expected):
-        raise ValueError('Version is already staged from a different commit; use a new version')
+        raise ValueError(f'Version commit mismatch: {actual} differs from {expected}')
 
 
 def trusted_run(run, kind=None):
@@ -549,9 +611,11 @@ def main():
             if error.code != 404 or not args.bootstrap:
                 raise
             store.bootstrap()
+        public = {r['tag_name']: r for r in inventory()
+                  if not r['draft'] and r.get('published_at') and a.VERSION.fullmatch(r['tag_name'])}
         if not args.no_ingest:
-            store.ingest()
-        store.render(args.output)
+            store.ingest(public)
+        store.render(args.output, public)
 
 
 if __name__ == '__main__':

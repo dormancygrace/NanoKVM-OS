@@ -46,7 +46,9 @@ case "${PGO:-use}" in
         rm -rf "$out/profile"; mkdir -p "$out/profile"
         tar -xJf "$here/profile/server.gcda.tar.xz" -C "$out/profile"
         # A function changed since the recording has no counts and is compiled as without a profile.
-        CFLAGS="$CFLAGS -fprofile-use -fprofile-dir=$out/profile -fprofile-correction -Wno-missing-profile -Wno-coverage-mismatch" ;;
+        # -fprofile-use turns the loop vectorizer on unless it is switched off by its own name: the profile's
+        # -fno-tree-vectorize does not count for it. Compiler vectorization stays off (XTheadVector).
+        CFLAGS="$CFLAGS -fprofile-use -fprofile-dir=$out/profile -fprofile-correction -Wno-missing-profile -Wno-coverage-mismatch -fno-tree-loop-vectorize" ;;
     generate)
         # Counters only (the toolchain's libgcov has no thread-safe value profilers), updated atomically.
         CFLAGS="$CFLAGS -fprofile-generate -fprofile-update=atomic -fno-profile-values -fprofile-dir=/var/tmp/nkos-pgo" ;;

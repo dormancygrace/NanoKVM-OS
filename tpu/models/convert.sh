@@ -115,15 +115,13 @@ if want det; then
     model_deploy.py --mlir det.mlir --quantize INT8 --calibration_table /models/calibration/det.cali --chip cv181x \
         --fuse_preprocess --customization_format BGR_PLANAR --model ocr-det.cvimodel >/dev/null
 fi
-recognizer() {  # MODEL OUTPUT
+recognizer() {  # MODEL OUTPUT WIDTH...
     # --merge_weight shares the weights with every model deployed before in
     # the same directory: one directory per recognizer.
-    local m=$1 programs=()
+    local m=$1 output=$2 programs=()
+    shift 2
     rm -rf $m.build && mkdir $m.build
-    # The TPU time of a line follows the program width (6 ms at 160, 23 ms at
-    # 640), and most lines of a screen fall between 320 and 640. The first
-    # three programs are the ones a helper that opens three expects.
-    for width in 160 320 640 240 400 480 560; do
+    for width; do
         (cd $m.build &&
         model_transform.py --model_name ocr_${m/-/_}_$width --model_def ../$m.head.onnx --input_shapes "[[1,3,48,$width]]" \
             --mean 127.5,127.5,127.5 --scale 0.0078431,0.0078431,0.0078431 --pixel_format bgr --mlir $m$width.mlir >/dev/null &&
@@ -132,14 +130,20 @@ recognizer() {  # MODEL OUTPUT
             --merge_weight --model $m$width.cvimodel >/dev/null)
         programs+=($m.build/$m$width.cvimodel)
     done
-    model_tool --combine "${programs[@]}" -o "$2" >/dev/null
+    model_tool --combine "${programs[@]}" -o "$output" >/dev/null
 }
+# The TPU time of a line follows the program width (6 ms at 160, 23 ms at 640), and most lines of a screen fall
+# between 320 and 640: the recognizers have a program every 80. The first three programs are the ones a helper
+# that opens three expects. The second reading keeps three: each program of the bigger model takes 2 MB of the
+# file and 2.7 MiB of TPU memory, for a twentieth of the lines.
+widths="160 320 640 240 400 480 560"
+sure_widths="160 320 640"
 for m in latin chinese cyrillic; do
     want $m || continue
     mkdir -p $m
     cp $m.dict.txt $m/ocr-dict.txt
-    recognizer $m $m/ocr-rec.cvimodel
-    [ $m = cyrillic ] || recognizer $m-sure $m/ocr-sure.cvimodel
+    recognizer $m $m/ocr-rec.cvimodel $widths
+    [ $m = cyrillic ] || recognizer $m-sure $m/ocr-sure.cvimodel $sure_widths
 done
 # The screen-state classifier, ours (screen/): trained on synthetic screens
 # by screen/train.sh; it takes the B, G and R planes scaled to 0..1.

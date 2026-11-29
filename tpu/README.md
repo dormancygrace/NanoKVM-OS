@@ -97,6 +97,8 @@ with the normalization fused into the models (8-bit BGR planes in):
   through the narrowest that holds it (the TPU time of a line follows the
   width). The first three programs are 160, 320 and 640: a NanoKVM OS whose
   helper opens three programs reads with those.
+  The second reading keeps those three: every further program of the bigger
+  model costs 2 MB of the package and 2.7 MiB of TPU memory.
   - `latin`: PP-OCRv6 small with its output cut to Latin letters (English
     and the European languages written in Latin letters).
   - `cyrillic`: PP-OCRv5 mobile Cyrillic (Russian, Ukrainian, Belarusian,

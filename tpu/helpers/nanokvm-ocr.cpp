@@ -444,9 +444,11 @@ int argmax(const float *p, int n, float &best) {
         }
         const vfloat32m1_t m = __riscv_vfredmax_vs_f32m4_f32m1(top, __riscv_vfmv_v_f_f32m1(p[0], 1), vl);
         best = __riscv_vfmv_f_s_f32m1_f32(m);
-        const vbool8_t is_best = __riscv_vmfeq_vf_f32m4_b8(top, best, vl);
-        const vuint32m1_t first = __riscv_vredminu_vs_u32m4_u32m1_m(is_best, where,
-            __riscv_vmv_v_x_u32m1(UINT32_MAX, 1), vl);
+        // Not a masked reduction: GCC may put its result in v0, the mask register, which RVV 1.0 allows and
+        // RVV 0.7.1 does not (an illegal instruction on the C906). The other lanes get the largest index instead.
+        const vbool8_t not_best = __riscv_vmfne_vf_f32m4_b8(top, best, vl);
+        const vuint32m1_t first = __riscv_vredminu_vs_u32m4_u32m1(
+            __riscv_vmerge_vxm_u32m4(where, UINT32_MAX, not_best, vl), __riscv_vmv_v_x_u32m1(UINT32_MAX, 1), vl);
         at = static_cast<int>(__riscv_vmv_x_s_u32m1_u32(first));
     }
     for (; i < n; ++i)

@@ -189,6 +189,7 @@ jobs:
       - name: Generated C906 assembly is up to date
         if: needs.changes.outputs.assembly == 'true'
         run: |
+          sudo apt-get update
           sudo apt-get install -y binutils-riscv64-linux-gnu
           cd firmware/cpu/go-crypto-c906
           python3 gen_chacha_riscv64.py --binutils riscv64-linux-gnu- --check chacha_riscv64.s

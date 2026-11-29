@@ -4,6 +4,18 @@ NanoKVM OS uses native APK packages in the writable system root. Routine
 updates preserve settings, user data and independently installed packages;
 flashing a full SD image is a separate operation that replaces the card.
 
+## Moving from 4.x to 5.x
+
+1. Install the offered updates on 4.x until the device runs **4.3.2**.
+   It switches to the **Legacy** channel automatically. Remaining on Legacy
+   keeps the device on 4.x even when a new 5.x release is available.
+2. In **Settings → System → Updates**, select **Stable** when ready to move
+   to 5.x. Review the package changes and confirm the installation.
+3. Reboot when prompted. Future Stable and Beta updates stay on 5.x.
+   Returning to 4.x requires writing a 4.x image to the SD card.
+
+For the private 5.0.0-beta build, follow the [first-beta upgrade instructions](../scripts/upgrade-first-beta/README.md).
+
 ## Updating an existing installation
 
 Read the [current release notes](https://github.com/dormancygrace/NanoKVM-OS/releases/latest).
@@ -18,7 +30,7 @@ reboot
 ```
 
 `apk update` refreshes repository indexes; `apk upgrade` installs the available
-updates. There are eighteen core packages; the packages released on their own
+updates. The 5.0.1 release has fourteen core packages; the packages released on their own
 (RustDesk, the computer sensors, the TPU models) and Alpine dependency updates
 are additional.
 

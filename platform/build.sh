@@ -1210,14 +1210,14 @@ previous_file() {
             [ "$code" != 200 ] || return 0
             rm -f "$2"
             [ "$code" = 404 ] || { echo "$NANOKVM_PREVIOUS/$1: HTTP $code" >&2; exit 1; }
-            # The first channel-enabled build may precede beta Pages deployment.
-            # Only absence of the official beta manifest permits stable fallback;
+            # A new major can be built before its beta feed exists.
+            # Use only its own stable feed as fallback for the beta manifest;
             # network/server errors and missing APKs must still fail visibly.
             if [ "$1" = packages.json ]; then
                 case $NANOKVM_PREVIOUS in
-                    https://dormancygrace.github.io/NanoKVM-OS/beta/alpine/*)
-                        fallback=${NANOKVM_PREVIOUS/\/beta\/alpine\//\/alpine\/}
-                        echo "Beta manifest not published; reusing stable packages from $fallback" >&2
+                    https://dormancygrace.github.io/NanoKVM-OS/testing/alpine/*)
+                        fallback=${NANOKVM_PREVIOUS/\/testing\/alpine\//\/stable\/alpine\/}
+                        echo "Testing manifest not published; reusing stable packages from $fallback" >&2
                         NANOKVM_PREVIOUS=$fallback
                         previous_file "$1" "$2"
                         return $? ;;
@@ -1242,8 +1242,8 @@ package_versions() {
     if [ -n "${NANOKVM_PREVIOUS:-}" ] && previous_file packages.json "$v/previous.json"; then
         primary_manifest=$v/previous.json
         case $NANOKVM_PREVIOUS in
-            https://dormancygrace.github.io/NanoKVM-OS/beta/alpine/*)
-                peer_feed=${NANOKVM_PREVIOUS/\/beta\/alpine\//\/alpine\/}
+            https://dormancygrace.github.io/NanoKVM-OS/testing/alpine/*)
+                peer_feed=${NANOKVM_PREVIOUS/\/testing\/alpine\//\/stable\/alpine\/}
                 peer_manifest=$v/stable.json
                 baseline=$("$host/python3" "$repo/scripts/package-versions.py" baseline --version "$apkver" --previous "$primary_manifest")
                 if NANOKVM_PREVIOUS=$peer_feed previous_file packages.json "$peer_manifest"; then
@@ -1357,7 +1357,7 @@ rootfs() {
     # nanokvm-release, which does not depend on them: a device updated from a
     # release without them gets them from the server (base_packages in
     # server-cpp/src/osupdate/apkpkg.cpp, the same list).
-    BIND=$rel/apk:/mnt/nanokvm-apk in_chroot "$r" /sbin/apk --no-cache --preserve-env add nanokvm-release \
+    BIND=$rel/apk:/mnt/nanokvm-apk in_chroot "$r" /sbin/apk --no-cache --preserve-env add 'nanokvm-release>=5.0.0_alpha0' \
         lldpd lldpd-openrc net-snmp net-snmp-openrc nut nut-openrc openvpn
     # They are installed: the server does not install them again, so one the
     # user removes before its first check stays removed.
@@ -1375,8 +1375,8 @@ rootfs() {
     # GitHub Pages (nanokvm-keys moves older devices there), Alpine main and
     # Alpine community, where LLDP and UPS (lldpd, nut) come from.
     case ${NANOKVM_CHANNEL:-stable} in
-        stable) channel_path= ;;
-        beta) channel_path=beta/ ;;
+        stable) channel_path=stable/ ;;
+        beta) channel_path=testing/ ;;
         *) echo 'Unknown NanoKVM release channel' >&2; exit 1 ;;
     esac
     printf '%s\n' "https://dormancygrace.github.io/NanoKVM-OS/${channel_path}alpine/v3.24/riscv64/Packages.adb" https://dl-cdn.alpinelinux.org/alpine/v3.24/main \

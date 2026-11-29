@@ -84,7 +84,7 @@ NanoKVM still supplies its SG2002 kernel, drivers, board firmware and applicatio
 The target repository list is:
 
 1. the signed NanoKVM repository on GitHub Pages, read through its v3 index
-   (`https://dormancygrace.github.io/NanoKVM-OS/alpine/v3.24/riscv64/Packages.adb`; see [signing keys](#signing-keys));
+   (`https://dormancygrace.github.io/NanoKVM-OS/stable/alpine/v3.24/riscv64/Packages.adb`; see [signing keys](#signing-keys));
 2. Alpine v3.24 `main`;
 3. Alpine v3.24 `community`, right after `main` and from the same mirror.
 
@@ -222,39 +222,31 @@ changes before publication:
 
 #### Stable and beta channels
 
-The workflow's **channel** selector is independent of its source branch:
-`stable` (default) publishes normal releases, while `beta` publishes opt-in
-previews. Keep developing on `main`; `release/X.Y` remains an optional source
-branch for fixes. Separate Git branches named stable and beta are not needed.
+Release 4.x from `v4` and 5.x from `main`. Select `stable` for a
+production release. On `v4` it updates Legacy. On `main` it updates
+Stable. Select `beta` on `main` for a 5.x prerelease.
 
-For example, after v3.3.4, select `kind: minor`, `channel: beta` to build
-**v3.4.0-beta.1** (APK **3.4.0_beta1-r0**); repeat for beta.2. Select the same
-kind with `channel: stable` to build **v3.4.0**. Drafts reserve beta numbers;
-betas do not advance the next stable version. Beta releases are GitHub
-prereleases and never replace Latest. Patch/minor draft behavior and signing
-approval are the same in both channels. A beta for an older target than the
-existing beta series is refused.
+The OS indexes on Pages have the following paths. Each ends in
+`v3.24/riscv64/Packages.adb`.
 
-Pages publishes two independently indexed and signed feeds:
+| Path | Devices | Release offered |
+| --- | --- | --- |
+| `alpine/`, `beta/alpine/` | Devices using the original channel URLs | Up to and including the 4.3.2 bridge |
+| `legacy/alpine/` | Devices staying on 4.x | Latest stable 4.x |
+| `stable/alpine/` | Devices on stable 5.x | Latest stable 5.x |
+| `testing/alpine/` | Devices testing 5.x | Latest eligible 5.x beta or stable |
 
-- Stable: `https://dormancygrace.github.io/NanoKVM-OS/alpine/v3.24/riscv64/Packages.adb`
-- Beta: `https://dormancygrace.github.io/NanoKVM-OS/beta/alpine/v3.24/riscv64/Packages.adb`
+Installing 4.3.2 moves the official repository to Legacy. To upgrade to
+5.x, choose **Stable** in **Settings → System → Updates** and confirm the
+installation. Users who stay on Legacy continue to receive 4.x updates.
+Switching between Stable and Beta on 5.x stays within the 5.x line. To
+return to 4.x from 5.x, flash a 4.x SD image.
 
-Stable excludes every prerelease (and beta tags even if mislabelled on GitHub).
-Beta selects the highest stable or beta version; the final release outranks its
-betas. Before the first beta it mirrors Stable. Each feed retains packages
-referenced by its six newest eligible releases. Neither includes add-ons
-other than those of `BASE`: both channels read the one add-on repository. The root latest-image badge stays stable; the
-`beta/latest-image/` page can also point to beta images.
-
-Release assembly compares package contents against the newest tested manifest
-from the beta feed, which includes Stable. Unchanged stable packages retain
-their versions; a stable build always rebuilds a package previously versioned
-as a prerelease. This also replaces an experimental change that was reverted
-before release. If the beta manifest is not published yet (HTTP 404), assembly
-falls back to the stable manifest and fetches reused APKs from that same feed.
-Network failures and other HTTP errors stop the build; they do not silently
-trigger a full rebuild.
+Pages retains the current and two previous stable releases on each major
+line, one beta, and the 4.3.2 bridge. Both major lines use the add-on
+repository. The 5.x build compares component manifests within its own
+major line. A missing manifest can bootstrap a new feed. Other HTTP errors
+stop the build.
 
 The UI changes only the official NanoKVM line in `/etc/apk/repositories`, keeps
 Alpine and unrelated repositories, and refuses ambiguous/custom NanoKVM feeds.
@@ -279,154 +271,78 @@ configuration/data migrations must provide a backward migration before a beta
 is published. If the web UI is unusable, select the stable repository in
 `/etc/apk/repositories` over SSH, then run `nkos-update apk rollback`.
 
-Deploy `apk-repository.yml` from the new main **before publishing the first OS
-release with this selector** so the beta URL already exists. This deployment
-needs the usual signing approval; it does not release a new OS. Then run the
-Release workflow with `channel: beta`, `dry_run: true` to check the candidate
-before a real beta publication. A new beta image receives e.g. `v1.6-beta.1`
-and defaults to the beta feed; stable images and existing installations default
-to stable. For local builds, set `NANOKVM_CHANNEL=beta` together with matching
-`NANOKVM_VERSION`/`NANOKVM_APK_VERSION` and image versions.
+Deploy the updated Pages workflow before publishing the bridge. Verify that
+both original feeds offer 4.3.2 and that the Legacy index resolves its full
+package set before publishing 5.0.1 to Stable.
 
 Use **Use workflow from** to select the source branch; there is no separate
 checkout ref. Every job uses the same commit selected when the run starts.
 
-The workflow (`.github/workflows/release.yml`) takes the next version after the
-newest eligible release (`scripts/next-release.py`; drafts count), builds everything on
-a GitHub runner without the signing keys, and then waits in the `release`
-environment until a maintainer approves the sign job. The build job also
-builds the packages, root file system and SD image, signed with a throwaway
-key (`platform/build.sh -u`). The sign job runs no build tool and restores
-nothing from a cache. In an Alpine x86_64 minirootfs pinned in
-`platform/sources.lock` (`scripts/sign-release.sh`), it gives the packages that
-changed the signature of the ECDSA release key (environment secret
-`APK_EC_KEY`: the unencrypted PEM private key matching
-`nkos-release-ec-b8e89b66.pub`) in place of the throwaway one, and makes and
-signs both indexes anew. Only the signature of a package changes, not its
-identity, so an image built in the build job installs updates as usual. The
-dry run takes the same path with a test key; its image does not trust that
-key. Public OS releases contain the corresponding-source
-archive, `SHA256SUMS`, and the SD image when requested. Packages and metadata go
-to a separate technical release in this same repository (see below). An unchanged
-package keeps its version and stays in the release that first carried it
-([package versions](packages/README.md#package-versions)).
+The Release workflow selects the next version for the chosen branch from public
+releases, drafts, Pages-only updates and reserved tags. A patch can publish
+immediately after signing. A minor release stays in draft for the maintainer
+to review and publish. A pushed OS tag must match `firmware/alpine/release.env`
+and point to a commit on the release branch for its major version.
 
-The SD image is always built, as a check that the packages install from
-scratch, but attached only with `image` checked: when first boot, the card
-layout or installation changes, since a new card runs the image's code until
-its first update. The bootloader needs no image; its package updates it.
-New image numbers also reserve those held by drafts. Release notes start
-from a published tag, never an unpublished draft. Publication stages both asset
-sets as drafts, publishes package storage first, and only then publishes the OS
-release (or leaves its draft ready for review). Retrying an already published
-OS release only restarts the repository update and does not replace public assets.
-The page of the APK repository links the newest image for new cards.
+The build job uses a throwaway signing key to assemble the packages, install
+them in a fresh root filesystem and build the SD image. The protected signing
+job uses the pinned Alpine signer from `platform/sources.lock` and the
+`APK_EC_KEY` environment secret. It signs changed APKs and regenerates the v2
+and v3 indexes. An unchanged component reuses the exact signed APK recorded in
+the previous manifest for its release line. See [package versions](packages/README.md#package-versions).
 
-A pushed `vX.Y.Z` tag releases with the versions of
-`firmware/alpine/release.env`, as a draft with the image. While devices still
-read `https://nkos.pesin.pro/repos/nanokvm/riscv64/`, upload each release's
-`*.apk` files, `APKINDEX.tar.gz` and `Packages.adb` there too: the packages
-first and the two indexes last, keeping older package files for clients with a
-cached index.
+A pull request that changes the release process, or a dispatch with `dry_run`,
+builds with test keys and saves the results as a workflow artifact. For a
+local build, use `platform/build.sh -o OUTPUT -e KEY.key` with `KEY.pub` next
+to the key.
 
-A pull request that changes the release process, or a run with `dry_run`,
-builds the same release with local test keys and keeps it as an artifact. A local build signs the same way with
-`platform/build.sh -o OUTPUT -e KEY.key`, with `KEY.pub` next to it.
+### OS downloads and package publication
 
-The APK repository workflow deploys the same repository to GitHub Pages, at
-`https://dormancygrace.github.io/NanoKVM-OS/alpine/v3.24/riscv64/Packages.adb`,
-with the add-on repository beside it, when an OS or supported independent
-add-on release is published. The release
-publisher also dispatches this workflow from main because events created with
-`GITHUB_TOKEN` do not start another workflow. Manual release events also
-dispatch assembly from main, so deployment satisfies the `github-pages`
-environment branch policy instead of attempting to deploy from a tag. The workflow
-(`.github/workflows/apk-repository.yml`, `scripts/assemble-apk-repo.py`) takes
-the indexes of the newest eligible release in each channel (the highest version) and the packages that the indexes of
-the newest six releases name, checks each file against its release's
-`SHA256SUMS` and the index, and verifies the result with Alpine's apk before it
-deploys. The page `https://dormancygrace.github.io/NanoKVM-OS/` lists the
-stable repository line and the public keys; `/beta/` lists the beta feed.
+| Publication | Destination | Files |
+| --- | --- | --- |
+| OS release | GitHub Releases | Corresponding-source archive and `SHA256SUMS`, plus the SD image and stock migration archive when requested |
+| OS packages | GitHub Pages channel feeds and package catalog | Signed APK indexes, APK files, release manifests and installed package/license lists |
+| Pages-only patch | Git tag and GitHub Pages | OS package update and corresponding source and checksums linked from `updates/<tag>/` |
+| Independent add-on | Shared Pages add-on repository | Signed APKs and add-on index |
 
-### Public downloads and technical package storage
+Checking **image** includes both the SD image and the stock migration archive.
+Use **stock_installer** to include the migration archive on its own. GitHub
+also adds its automatic source ZIP and tarball to a public OS release. The
+README image badge links to the latest public release that carries an SD
+image. A package-only patch keeps that link on the previous image.
 
-New OS releases separate their files into two releases in **NanoKVM-OS**:
+For a full OS release, the publisher prepares and verifies the public
+downloads in a GitHub draft, then uploads the matching signed package set as
+a `pages-candidate-os-<tag>` Actions artifact with 90-day retention. Review
+and publish the draft while its candidate is available. A draft stays out of
+the Pages feeds and catalog. Publishing it creates or uses its Git tag. The
+Pages workflow checks that the tag resolves to the exact commit in the
+candidate before activation. Once a candidate exists, retries reuse its
+original bytes and verify the draft's checksums. A different build cannot
+silently replace the package set for that release.
 
-| Release | Attached files |
-| --- | --- |
-| `vX.Y.Z` (or `vX.Y.Z-beta.N`) | Corresponding-source archive, optional SD image ZIP, and `SHA256SUMS` covering only those downloads |
-| `os-packages-vX.Y.Z` (or `os-packages-vX.Y.Z-beta.N`) | Changed APKs, both indexes, `packages.json`, installed package/license lists, image build manifest when applicable, and its own `SHA256SUMS` |
+For a **packages_only** patch, the publisher reserves a Git tag at the build
+commit and includes the corresponding source in the signed-package candidate.
+Pages activates the tagged update without creating a GitHub Release. Add-ons
+publish independently through their production workflows.
 
-GitHub also provides its automatic source ZIP/tarball on each tag. Those do not
-replace the complete corresponding-source archive. Technical releases are
-labelled **Package storage**, marked as prereleases and explicitly excluded
-from Latest. They still appear in GitHub's releases list; this is storage in
-the same repository, not a hidden asset service.
+The APK repository workflow runs the assembler from `main`. It can be
+dispatched manually and is scheduled after publication or completion of a
+workflow with a production candidate. Each assembly carries forward the
+existing catalog and verifies content hashes. Pages retains three published
+stable versions per major, the newest beta and the 4.3.2 bridge. Each retained
+OS snapshot includes the exact APKs its index references, including unchanged
+packages built for an earlier release. The shared add-on store keeps three
+versions per add-on and the base add-on versions required by retained OS
+images. The current installable version in each OS index is selected for
+compatibility with that channel.
 
-The assembly artifact has `assets/public/` and `assets/packages/` directories,
-including in dry runs. The publisher preserves edited OS release notes and
-appends a hidden `nanokvm-package-storage` comment. Pages pairs releases by the
-exact `os-packages-` tag convention; the comment also makes missing storage an
-error instead of silently serving an older version. Keep the comment when
-editing notes. A published storage release without its published OS release
-is ignored. A minor OS draft can therefore be published manually after review:
-its technical files are already complete. The OS tag and prerelease flag, not
-the storage release's flag, decide Stable/Beta membership.
-
-Old all-in-one releases remain readable and are not moved. Device repository
-URLs, keys, package names and update/rollback commands do not change. Pages
-retains each channel's six newest package sets and can retrieve an unchanged
-APK from **any older eligible release**, including old technical storage.
-**Keep old technical releases and their tags even outside the six-release
-window.** Independent add-on releases remain independent and continue to
-augment both channels.
-
-Uploads only replace draft assets while storage is unpublished. A rerun of the
-`sign` job reassembles and re-signs packages and indexes; randomized ECDSA
-signatures can change their bytes. The image is also rebuilt from those packages.
-Once storage is published, the publisher resumes from the **original remote
-pair**: it verifies the storage inventory, hashes and package manifest, then the
-public draft's image/source inventory and hashes, and finishes publication
-without uploading freshly assembled files. A retry needs neither a saved local
-assembly nor an artifact of the signed output. Corrupt or incomplete original
-assets stop publication; a new build is never silently mixed with old storage.
-If a maintainer publishes the OS draft before the storage publication completes,
-rerunning the publisher verifies every uploaded storage file against its
-SHA256SUMS and checks the changed APK set against `packages.json`, then publishes
-the complete storage draft before dispatching Pages. It uses the original remote
-assets; local build output is not needed on this recovery path. Missing or
-corrupt storage stops with its tag in the error; restore its original files
-before retrying. The public OS release is not modified.
-
-An **OS version that has never been published** cannot be rebuilt from another
-commit: its packages stay staged for that commit, as the
-`pages-candidate-os-<version>` Actions artifact for 90 days and, once the APK
-repository workflow has run, as the pending `os/<version>` snapshot in the Pages
-catalog, and staging refuses that version from any other commit. To abandon it,
-keep its draft and tag and release the next version instead. Deleting the draft
-does not free the version: the allocator then proposes it again, and the build
-fails at staging. Delete an abandoned draft only once a newer release of its
-channel exists. For a pushed tag, set the next version in `release.env`. Do not
-delete a version that has ever been published; issue a new patch/beta version
-instead, retaining its existing files for clients.
-
-If only the Pages dispatch failed after OS publication, rerunning the publisher
-or dispatching `apk-repository.yml` from main is sufficient. Existing published
-releases are never overwritten by this publisher.
-
-Merge the assembler and publisher together before the first split release;
-release branches must carry both changes. Make the first split publication a
-**beta** and verify the real GitHub asset pairing before a stable release:
-confirm that the technical release is published, both feed manifests and APKs
-verify, the beta feed selects the new version, Stable stays on its previous
-version, and the image/checksum links point to the public beta release. CI's
-current live-inventory check covers only legacy releases until the first split
-release exists; fixture tests do not replace this rollout check. Both channels
-are deployed together, so a pairing failure blocks the entire new Pages
-deployment while preserving the previously deployed Stable and Beta feeds.
-A failure to resolve or verify a
-published release's storage stops Pages assembly before deployment, leaving
-the currently deployed repository in place.
+Before deployment, CI verifies signatures and checks with Alpine's APK solver
+that the OS metapackage and its dependencies resolve from each published
+index. A failed check leaves the previous Pages site online. After correcting
+a Pages-only deployment failure, dispatch **APK repository** from `main` to
+retry. Publish corrections under a new version so clients can verify them against
+their signed indexes.
 
 ### ECDSA-only signing from v3.4.0
 

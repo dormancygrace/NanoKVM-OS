@@ -198,7 +198,7 @@ jobs:
       - name: Script tests
         run: |
           set -e
-          for t in tests/test-apk-resign.py tests/test-release-build-tar.py firmware/services/test_serial_bridge.py; do
+          for t in tests/test-component-revisions.py tests/test-apk-resign.py tests/test-release-build-tar.py firmware/services/test_serial_bridge.py; do
             echo "::group::$t"; python3 "$t"; echo "::endgroup::"
           done
 

@@ -100,7 +100,7 @@ jobs:
               python3 /scripts/index-apk-repo.py --repo "$addonrepo" --keys /keys --addons
               apk --allow-untrusted --sign-key "$testkeys/test.key" adbsign --reset-signatures "$addonrepo/Packages.pending.adb"
               apk --keys-dir "$testkeys" verify "$addonrepo/Packages.pending.adb"
-              for repo in /site/alpine/$branch/riscv64 /site/beta/alpine/$branch/riscv64; do
+              for repo in /site/alpine/$branch/riscv64 /site/*/alpine/$branch/riscv64; do
                 apk --keys-dir /keys verify "$repo/Packages.adb"
                 python3 /scripts/index-apk-repo.py --repo "$repo" --keys /keys
                 apk --allow-untrusted --sign-key "$testkeys/test.key" adbsign --reset-signatures "$repo/Packages.pending.adb"
@@ -123,8 +123,10 @@ jobs:
                 apk --root "$root" --arch riscv64 $os_only add --simulate nanokvm-release > /dev/null
                 # Old rollback clients request this concrete package from the OS
                 # index even on devices that never enabled Alpine community.
-                if apk --root "$root" --arch riscv64 --repositories-file=/dev/null --repository="$repo/Packages.pending.adb" search -e i2c-tools | grep -q "^i2c-tools-"; then
+                if apk --root "$root" --arch riscv64 --repositories-file=/dev/null --repository="$repo/Packages.pending.adb" search -e nanokvm-i2c-tools | grep -q "^nanokvm-i2c-tools-"; then
                   apk --root "$root" --arch riscv64 $os_only add --simulate nanokvm-release nanokvm-i2c-tools > /dev/null
+                fi
+                if apk --root "$root" --arch riscv64 --repositories-file=/dev/null --repository="$repo/Packages.pending.adb" search -e i2c-tools | grep -q "^i2c-tools-"; then
                   apk --root "$root" --arch riscv64 $os_only fetch --stdout i2c-tools | cmp - "$repo"/i2c-tools-*.apk
                 fi
                 # On a line of its own: a failure inside a for list would not stop the check.
@@ -191,7 +193,7 @@ jobs:
           sudo install -d -m 0700 "$s/signing"
           sudo install -m 0600 "$k/release.key" "$s/signing/"
           sudo install -m 0644 "$k/nkos-release-ec-b8e89b66.pub" "$s/signing/"
-          for repo in site/alpine/$branch/riscv64 site/beta/alpine/$branch/riscv64 site/addons/$branch/riscv64; do
+          for repo in site/alpine/$branch/riscv64 site/*/alpine/$branch/riscv64 site/addons/$branch/riscv64; do
             sudo install -m 0644 "$repo/Packages.pending.adb" "$s/Packages.adb"
             sudo chroot "$s" /sbin/apk --allow-untrusted --sign-key /signing/release.key \
               adbsign --reset-signatures /Packages.adb

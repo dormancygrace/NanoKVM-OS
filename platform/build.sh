@@ -122,7 +122,8 @@ release=7.3.6-nanokvm-os-r10
 kernel_timestamp='Mon Nov 23 00:00:00 UTC 2026'
 uboot_epoch=1788737047
 rtl8733bs_epoch=1788607804
-isa=$(python3 "$repo/scripts/nanokvm_cpu_profile.py" kernel)
+# The kernel's CPU flags, asked for where the kernel and its modules are built.
+kernel_isa() { python3 "$repo/scripts/nanokvm_cpu_profile.py" kernel; }
 boards=(detect alpha beta pcie lite)
 
 dl=$out/downloads
@@ -293,7 +294,7 @@ toolchain() {
 kernel_make() {
     KBUILD_BUILD_USER=nanokvm KBUILD_BUILD_HOST=builder KBUILD_BUILD_VERSION=1 \
         KBUILD_BUILD_TIMESTAMP=$kernel_timestamp make -C "$ksrc" O="$kbuild" ARCH=riscv \
-        CROSS_COMPILE="$cross" CC="${cross}gcc" LOCALVERSION= "KCFLAGS=$isa" \
+        CROSS_COMPILE="$cross" CC="${cross}gcc" LOCALVERSION= "KCFLAGS=$(kernel_isa)" \
         PAHOLE=nkos-no-pahole RUSTC=nkos-no-rustc BINDGEN=nkos-no-bindgen "$@"
 }
 
@@ -398,7 +399,7 @@ modules() {
     build() {
         local dir=$1; shift
         (cd "$dir" && PWD=$dir make -C "$ksrc" O="$kbuild" ARCH=riscv CROSS_COMPILE="$cross" CC="${cross}gcc" \
-            "KCFLAGS=$isa $maps" M="$dir" "$@" -j"$jobs" modules)
+            "KCFLAGS=$(kernel_isa) $maps" M="$dir" "$@" -j"$jobs" modules)
     }
     # Not snsr_i2c: the HDMI receivers are driven from user space over /dev/i2c.
     for name in sys base cif vi vpss ive vcodec jpeg cvi_vc_drv dwa rgn; do
@@ -413,7 +414,7 @@ modules() {
     # Vendor diagnostics use __DATE__ and __TIME__.
     KBUILD_BUILD_USER=nanokvm KBUILD_BUILD_HOST=builder SOURCE_DATE_EPOCH=$rtl8733bs_epoch \
         make -C "$ksrc" O="$kbuild" ARCH=riscv CROSS_COMPILE="$cross" M="$m/rtl8733bs" \
-        "KCFLAGS=$isa -ffile-prefix-map=$ksrc=./linux -ffile-prefix-map=$kbuild=./linux-build -ffile-prefix-map=$m/rtl8733bs=./rtl8733bs" \
+        "KCFLAGS=$(kernel_isa) -ffile-prefix-map=$ksrc=./linux -ffile-prefix-map=$kbuild=./linux-build -ffile-prefix-map=$m/rtl8733bs=./rtl8733bs" \
         CONFIG_PLATFORM_I386_PC=n \
         'USER_EXTRA_CFLAGS=-DCONFIG_LITTLE_ENDIAN -DCONFIG_IOCTL_CFG80211 -DRTW_USE_CFG80211_STA_EVENT' \
         -j"$jobs" modules

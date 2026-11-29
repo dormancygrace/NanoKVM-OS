@@ -22,7 +22,7 @@ Both C loop vectorization and SLP are explicitly disabled. The userspace ISA
 still includes xtheadvector: existing vendor/intrinsic/assembly implementations
 remain usable. Kernel ISA stays separate from userspace FP/vector ISA.
 
-platform/cpu-profile.json supplies the defaults. The common flags/metadata
+platform/cpu-profile.json supplies the defaults. The component cache fingerprints, per component, the flags of the kinds it is built with (`PROFILE_KINDS` in scripts/build-components.py; the build checks the kinds it asks for), and the toolchain only the userspace flags, which the Buildroot defconfig's `BR2_TARGET_OPTIMIZATION` must equal: changing the server's optimization rebuilds the server, not the toolchain or the kernel. The common flags/metadata
 helper accepts userspace, kernel, audio, bootloader, openssl, smallcore, tpu and server. Kbuild is pinned to
 the GCC compiler and CONFIG_LTO_NONE; the command auditor rejects accidental
 -flto options. Kernel PI/EFI/LZ4 and external JPEG/Realtek Makefiles inherit

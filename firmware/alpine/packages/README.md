@@ -128,16 +128,22 @@ only NanoKVM-Server maps device memory; its uncached mappings are register
 windows, and no `memcpy`, `memmove` or `memset` of the C library goes through
 them.
 
-The package provides `musl` and `so:libc.musl-riscv64.so.1` and replaces
+The package version follows musl in `platform/sources.lock`. The first NanoKVM
+build of 1.2.6 is `nanokvm-musl-1.2.6-r0`. Increment the recipe's `pkgrel`
+for each changed build of that musl version across both release channels.
+Start at `r0` again for a new upstream version.
+
+The package provides `musl=1.2.6-r3` and `so:libc.musl-riscv64.so.1` and replaces
 `musl`, so installing it, or upgrading to a `nanokvm-release` that depends on
 it, removes Alpine's `musl` in the same transaction. `musl-utils` and
-`musl-fts` depend on the library name and stay. `musl-dev` asks for an exact
-`musl` version and cannot be installed next to it. `platform/build.sh` checks
+`musl-fts` depend on the library name and stay. Alpine's matching `musl-dev`
+can stay installed because its exact dependency is satisfied. `platform/build.sh` checks
 that the library defines every dynamic symbol of Alpine's
 (`nanokvm-musl/musl-1.2.6.symbols`, taken from Alpine's `musl-1.2.6-r3`).
 
 Alpine's musl security fixes no longer arrive through `apk upgrade`. When
-Alpine publishes a new musl revision, add its new patches to `platform/musl`;
+Alpine publishes a new musl revision, apply its new patches in `platform/musl`
+and update the provided Alpine revision;
 when it moves to a new musl release, move the pin in `platform/sources.lock`,
 replace the patches and refresh the symbol list.
 

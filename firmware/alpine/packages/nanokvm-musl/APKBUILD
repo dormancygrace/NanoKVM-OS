@@ -1,14 +1,12 @@
 pkgname=nanokvm-musl
-pkgver=${PKGVER:-0.1.0}
+pkgver=${PKGVER:?missing pinned musl version}
 pkgrel=0
 pkgdesc="musl C library with memcpy, memmove, memset and memcmp for the C906"
 url="https://musl.libc.org/"
 arch="riscv64"
 license="MIT"
-# In place of Alpine's musl: installing this package removes musl. Its
-# dependents ask for so:libc.musl-riscv64.so.1, and nanokvm-openssl3 for musl;
-# musl-dev, which wants an exact musl, cannot be installed next to it.
-provides="musl=1.2.6-r100 so:libc.musl-riscv64.so.1=1"
+# Alpine backports carried in platform/musl, including the revision required by musl-dev.
+provides="musl=1.2.6-r3 so:libc.musl-riscv64.so.1=1"
 replaces="musl"
 provider_priority=100
 source="$pkgname-$pkgver.tar.gz"

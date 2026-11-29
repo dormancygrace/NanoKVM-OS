@@ -151,7 +151,7 @@ def select(payloads, recipes, version, previous, peer=None):
         matching = []
         seen = []
         for channel in channels:
-            # The old v4 and 5.0.0-beta indexes used the OS number for
+            # The 4.x indexes used the OS number for
             # these revisions. 5.0.1 starts a distinct sequence at r0.
             if group != ('nanokvm-musl',) and channel.get('component_revision_scheme') != 'recipe':
                 continue

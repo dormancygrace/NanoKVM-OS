@@ -28,22 +28,23 @@ class ComponentRevisions(TestCase):
     def test_old_revision_resets_once(self):
         fresh = self.select()
         old = copy.deepcopy(fresh)
+        del old['nanokvm-musl']
         for name in ('nanokvm-kernel', 'nanokvm-kmod', 'nanokvm-exfatprogs1', 'nanokvm-openssl3'):
-            old[name]['pkgrel'] = 5000000000
-        beta = {'release': '5.0.0_beta', 'packages': old}
-        result = self.select(None, beta)
+            old[name]['pkgrel'] = 4003002999
+        bridge = {'release': '4.3.2', 'packages': old}
+        result = self.select(bridge)
         self.assertEqual(result['nanokvm-kernel']['pkgrel'], 0)
         self.assertTrue(result['nanokvm-kernel']['changed'])
-        self.assertFalse(result['nanokvm-musl']['changed'])
+        self.assertTrue(result['nanokvm-musl']['changed'])
         signed = {'release': '5.0.1', 'component_revision_scheme': 'recipe', 'packages': result}
-        self.assertFalse(self.select(signed, beta)['nanokvm-kernel']['changed'])
+        self.assertFalse(self.select(signed, bridge)['nanokvm-kernel']['changed'])
         (self.payloads / 'kmod/module').write_text('changed')
         with self.assertRaisesRegex(ValueError, 'bump pkgrel'):
             self.select(signed)
         for name in ('nanokvm-kernel', 'nanokvm-kmod'):
             recipe = self.recipes / name / 'APKBUILD'
             recipe.write_text(recipe.read_text().replace('pkgrel=0', 'pkgrel=1'))
-        result = self.select(signed, beta)
+        result = self.select(signed, bridge)
         for name in ('nanokvm-kernel', 'nanokvm-kmod'):
             self.assertEqual(result[name]['pkgrel'], 1)
             self.assertTrue(result[name]['changed'])

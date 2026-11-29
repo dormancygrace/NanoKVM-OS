@@ -1,0 +1,29 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] cvikernel: pass the formats and the layer id to the 1822 kernel
+
+Two wrappers of the CV1822 code filled the kernel's parameters without
+fields the caller gives and the kernel reads: the BF16 general copy left
+src_fmt and dst_fmt unset (the kernel asserts that they are equal), and
+the arithmetic shift left layer_id unset (it goes into the command).
+Link-time optimization inlines the kernel functions into the wrappers and
+GCC reports the uninitialized reads (-Wmaybe-uninitialized).
+---
+--- a/cvikernel/src/cv1822/cvikernel_1822.c	2026-11-29 17:36:12.976801536 +0200
++++ b/cvikernel/src/cv1822/cvikernel_1822.c	2026-11-29 17:36:12.999931321 +0200
+@@ -777,6 +777,8 @@
+   bmk_param.dst_base_reg_index = param->dst_base_reg_index;
+   bmk_param.dst_address = param->dst_address;
+   bmk_param.src_bytes = param->src_bytes;
++  bmk_param.src_fmt = param->src_fmt;
++  bmk_param.dst_fmt = param->dst_fmt;
+ 
+   bmk1822_tdma_l2g_bf16_general_copy(bmk_ctx, &bmk_param);
+ }
+@@ -1479,6 +1481,7 @@
+   bmk1822_tensor_lmem_t tl_bits;
+   convert_lmem_tensor(&tl_bits, param->bits);
+   bmk_param.bits = &tl_bits;
++  bmk_param.layer_id = param->layer_id;
+ 
+   bmk1822_tiu_element_wise_arith_shift(bmk_ctx, &bmk_param);
+ }

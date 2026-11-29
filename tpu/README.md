@@ -19,7 +19,7 @@ The core package `nanokvm-tpu` installs `/usr/lib/nanokvm-tpu/bin`:
 
 Both are linked statically with Sophgo's runtime (cviruntime and cvikernel,
 as ported to dma-buf heaps for the mainline driver) and the C++ library:
-they need only the C library, about 1.4 MB each. The runtime's tools
+they need only the C library, about 1.3 MB each. The runtime's tools
 (`model_runner`, cnpy) and its PMU profiling are not built. The kernel side
 (the `cv181x_tpu` driver, loaded on demand, and the CMA dma-buf heap) is part
 of the kernel.

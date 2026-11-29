@@ -222,9 +222,20 @@ apply_patches() {
 
 # Fingerprint of everything the toolchain step builds from: the pinned
 # Buildroot archive, firmware/buildroot (source patches, defconfig, external
-# recipes, package patches, BusyBox configuration) and this step's recipe.
+# recipes, package patches, BusyBox configuration), the userspace flags of the
+# CPU profile and this step's recipe. The defconfig's BR2_TARGET_OPTIMIZATION,
+# which Buildroot builds its target packages with, must be those flags. The
+# other fields of the profile (kernel, server, TPU, OpenSSL, ...) do not reach
+# the toolchain, so changing them keeps it and its compiler cache namespace.
 toolchain_id() {
-    { lock buildroot; object_id "$repo/firmware/buildroot"; cat "$here/cpu-profile.json"; declare -f toolchain; } | sha256sum | cut -d' ' -f1
+    local flags defconfig
+    flags=$(python3 "$repo/scripts/nanokvm_cpu_profile.py" userspace)
+    defconfig=$(sed -n 's/^BR2_TARGET_OPTIMIZATION="\(.*\)"$/\1/p' "$repo/firmware/buildroot/configs/nanokvm_platform_defconfig")
+    [ "$defconfig" = "$flags" ] || {
+        echo "firmware/buildroot/configs/nanokvm_platform_defconfig: BR2_TARGET_OPTIMIZATION must be the userspace flags of platform/cpu-profile.json: $flags" >&2
+        return 1
+    }
+    { lock buildroot; object_id "$repo/firmware/buildroot"; echo "$flags"; declare -f toolchain; } | sha256sum | cut -d' ' -f1
 }
 
 toolchain_stale() {

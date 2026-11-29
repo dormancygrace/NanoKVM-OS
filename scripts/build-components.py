@@ -270,11 +270,15 @@ class Inputs:
     def own(self, name):
         paths, pins, _, outputs = COMPONENTS[name]
         source = tree_digest(self.root, sorted(set(COMMON + paths)), source=True)
-        return hashed({'schema': SCHEMA, 'source': source,
-                       'profile': {kind: profile_flags(kind) for kind in PROFILE_KINDS[name]},
-                       'pins': {pin: self.lock[pin] for pin in pins},
-                       'toolchain': None if name in ('web', 'firmware') else self.toolchain,
-                       'context': self.context, 'outputs': outputs})
+        inputs = {'schema': SCHEMA, 'source': source,
+                  'profile': {kind: profile_flags(kind) for kind in PROFILE_KINDS[name]},
+                  'pins': {pin: self.lock[pin] for pin in pins},
+                  'toolchain': None if name in ('web', 'firmware') else self.toolchain,
+                  'context': self.context, 'outputs': outputs}
+        if name == 'server':
+            # server-cpp/build.sh: with the recorded profile (the default), instrumented to record one, or without.
+            inputs['pgo'] = os.environ.get('PGO') or 'use'
+        return hashed(inputs)
 
     def all(self):
         own, result = {}, {}

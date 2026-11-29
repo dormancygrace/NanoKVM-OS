@@ -7,6 +7,9 @@ import _ "embed"
 const Constraint = ".nanokvm-stable-rollback"
 const Service = "nanokvm-rollback-recovery"
 
+//go:embed major-world.sh
+var MajorWorldPlan string
+
 //go:embed recovery.initd
 var RecoveryService []byte
 

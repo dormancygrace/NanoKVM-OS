@@ -1136,7 +1136,7 @@ signing_key() {
 # Copy $1 of the published repository NANOKVM_PREVIOUS (an URL or a
 # directory) to $2. Returns 1 when it does not have $1.
 previous_file() {
-    local code fallback
+    local code
     case $NANOKVM_PREVIOUS in
         http://*|https://*)
             code=$(curl -sS -L -o "$2" -w '%{http_code}' "$NANOKVM_PREVIOUS/$1") || {
@@ -1144,15 +1144,11 @@ previous_file() {
             [ "$code" != 200 ] || return 0
             rm -f "$2"
             [ "$code" = 404 ] || { echo "$NANOKVM_PREVIOUS/$1: HTTP $code" >&2; exit 1; }
-            # The first channel-enabled build may precede beta Pages deployment.
-            # Only absence of the official beta manifest permits stable fallback;
-            # network/server errors and missing APKs must still fail visibly.
+            # Bootstrap the first Legacy build from the original stable feed.
             if [ "$1" = packages.json ]; then
                 case $NANOKVM_PREVIOUS in
-                    https://dormancygrace.github.io/NanoKVM-OS/beta/alpine/*)
-                        fallback=${NANOKVM_PREVIOUS/\/beta\/alpine\//\/alpine\/}
-                        echo "Beta manifest not published; reusing stable packages from $fallback" >&2
-                        NANOKVM_PREVIOUS=$fallback
+                    https://dormancygrace.github.io/NanoKVM-OS/legacy/alpine/*)
+                        NANOKVM_PREVIOUS=${NANOKVM_PREVIOUS/\/legacy\/alpine\//\/alpine\/}
                         previous_file "$1" "$2"
                         return $? ;;
                 esac
@@ -1170,18 +1166,13 @@ previous_file() {
 # the packages.json of the previous release. Without it, or before the first
 # release with packages.json, build every package.
 package_versions() {
-    local v=$b/build/versions apkver dir=$b/build/repo/stock/recipes/riscv64 file sum baseline previous=()
+    local v=$b/build/versions apkver dir=$b/build/repo/stock/recipes/riscv64 file sum previous=()
     apkver=${NANOKVM_APK_VERSION:-$(sed -n 's/^NANOKVM_APK_VERSION=//p' "$repo/firmware/alpine/release.env")}
     mkdir -p "$v"
     if [ -n "${NANOKVM_PREVIOUS:-}" ] && previous_file packages.json "$v/previous.json"; then
-        case $NANOKVM_PREVIOUS in
-            https://dormancygrace.github.io/NanoKVM-OS/beta/alpine/*)
-                baseline=$("$host/python3" "$repo/scripts/package-versions.py" baseline --version "$apkver" --previous "$v/previous.json")
-                if [ "$baseline" = stable ]; then
-                    NANOKVM_PREVIOUS=${NANOKVM_PREVIOUS/\/beta\/alpine\//\/alpine\/}
-                    previous_file packages.json "$v/previous.json" || { echo "Missing stable package manifest" >&2; exit 1; }
-                fi ;;
-        esac
+        "$host/python3" -c 'import json, sys
+if json.load(open(sys.argv[1]))["release"].split(".")[0] != "4":
+    sys.exit("Expected a 4.x Legacy manifest")' "$v/previous.json"
         previous=(--previous "$v/previous.json")
     fi
     "$host/python3" "$repo/scripts/package-versions.py" select --payloads "$b/build/payloads" \
@@ -1294,12 +1285,7 @@ rootfs() {
     # The repositories of the device: the v3 index of NanoKVM OS releases on
     # GitHub Pages (nanokvm-keys moves older devices there), Alpine main and
     # Alpine community, where LLDP and UPS (lldpd, nut) come from.
-    case ${NANOKVM_CHANNEL:-stable} in
-        stable) channel_path= ;;
-        beta) channel_path=beta/ ;;
-        *) echo 'Unknown NanoKVM release channel' >&2; exit 1 ;;
-    esac
-    printf '%s\n' "https://dormancygrace.github.io/NanoKVM-OS/${channel_path}alpine/v3.24/riscv64/Packages.adb" https://dl-cdn.alpinelinux.org/alpine/v3.24/main \
+    printf '%s\n' https://dormancygrace.github.io/NanoKVM-OS/legacy/alpine/v3.24/riscv64/Packages.adb https://dl-cdn.alpinelinux.org/alpine/v3.24/main \
         https://dl-cdn.alpinelinux.org/alpine/v3.24/community > "$r/etc/apk/repositories"
     rm -f "$r/etc/resolv.conf"
     # The settings APIs call these; refuse an incomplete root.

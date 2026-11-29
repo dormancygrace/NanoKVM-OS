@@ -28,6 +28,22 @@ Completed component transactions refresh affected services through
 separate apply command is required. `nanokvm-bootloader` also updates the bootloader on the SD card. It verifies the written file and
 keeps `/boot/fip.prev` for recovery; see [bootloader updates](BOOT.md#updating-fipbin).
 
+## Moving from 4.x to 5.x
+
+Install 4.3.2 through the usual update page first. It selects **Legacy** for
+devices using the official 4.x repositories. Fresh 4.3.2 images also use Legacy.
+Devices on this channel continue receiving 4.x updates.
+
+To upgrade, open **Settings → System → Updates → Advanced**, select **Stable**,
+check for updates and choose **Install updates**. Until you start the
+installation, you can switch back to Legacy. The updater transfers old package
+selections to their replacements and verifies the complete 5.x package set
+against the signed Stable index before installing it. Version holds that
+conflict with the transition are reported in the update log.
+
+After the upgrade, the device can switch between Stable and Beta within 5.x.
+Returning from 5.x to 4.x requires flashing a 4.x image to the SD card.
+
 ## Update notices and component versions
 
 **Settings → System → Updates** lists the installed NanoKVM OS packages, the
@@ -73,7 +89,7 @@ upgrading it moves the official NanoKVM repository from the earlier URLs on
 `nkos.pesin.pro` to GitHub Pages:
 
 ```text
-https://dormancygrace.github.io/NanoKVM-OS/alpine/v3.24/riscv64/Packages.adb
+https://dormancygrace.github.io/NanoKVM-OS/legacy/alpine/v3.24/riscv64/Packages.adb
 ```
 
 Core packages and both indexes are signed with ECDSA P-256. Devices that trust

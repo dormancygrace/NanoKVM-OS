@@ -13,7 +13,7 @@ import (
 
 // The repository line is the persistent source of truth, including on images.
 // Never rewrite mirrors, tagged overlays or unrelated Alpine repositories.
-var channelRepository = regexp.MustCompile(`^https://dormancygrace\.github\.io/NanoKVM-OS/(beta/)?alpine/(v[0-9]+\.[0-9]+)/riscv64(?:/Packages\.adb)?/?$`)
+var channelRepository = regexp.MustCompile(`^https://dormancygrace\.github\.io/NanoKVM-OS/(beta/|legacy/|stable/|testing/)?alpine/(v[0-9]+\.[0-9]+)/riscv64(?:/Packages\.adb)?/?$`)
 
 // updateLock is Lock, which the channel tests replace: Lock needs the
 // device's update state directory.
@@ -30,7 +30,7 @@ func channelLine(data string) (int, string, ChannelStatus) {
 	status := ChannelStatus{Channel: "custom"}
 	for i, line := range strings.Split(data, "\n") {
 		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
+		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "https://dormancygrace.github.io/NanoKVM-OS/addons/") {
 			continue
 		}
 		m := channelRepository.FindStringSubmatch(line)
@@ -44,13 +44,26 @@ func channelLine(data string) (int, string, ChannelStatus) {
 			return -1, "", ChannelStatus{Channel: "custom"}
 		}
 		found, branch = i, m[2]
-		status.Channel = "stable"
-		if m[1] != "" {
-			status.Channel = "beta"
+		status.Channel = "legacy"
+		switch m[1] {
+		case "stable/":
+			status.Channel = "stable"
+		case "testing/":
+			return -1, "", ChannelStatus{Channel: "custom"}
 		}
 	}
 	status.Available = found >= 0
 	return found, branch, status
+}
+
+// Extra untagged OS repositories participate in APK selection too. The
+// settings can only edit the single official line in the primary file.
+func configuredChannel(data string) (int, string, ChannelStatus) {
+	i, branch, state := channelLine(data + "\n" + string(repositoryLists()))
+	if i >= len(strings.Split(data, "\n")) {
+		return -1, "", ChannelStatus{Channel: "custom"}
+	}
+	return i, branch, state
 }
 
 func GetChannel() ChannelStatus {
@@ -58,20 +71,19 @@ func GetChannel() ChannelStatus {
 	if err != nil {
 		return ChannelStatus{Channel: "custom"}
 	}
-	_, _, status := channelLine(string(data))
-	if status.Available && status.Channel == "stable" {
-		for _, component := range installedComponents() {
-			if isCorePackage(component.Name) && prereleasePackage.MatchString(component.Installed) {
-				status.RollbackAvailable = true
-				break
-			}
+	_, _, status := configuredChannel(string(data))
+	if status.Available && status.Channel == "legacy" {
+		installed, err := installedVersions()
+		if err == nil {
+			release := installed["nanokvm-release"]
+			status.RollbackAvailable = strings.HasPrefix(release, "4.") && prereleasePackage.MatchString(release)
 		}
 	}
 	return status
 }
 
 func SetChannel(channel string) error {
-	if channel != "stable" && channel != "beta" {
+	if channel != "stable" && channel != "legacy" && channel != "beta" {
 		return errors.New("invalid update channel")
 	}
 	lock, err := updateLock()
@@ -98,19 +110,21 @@ func SetChannel(channel string) error {
 	if err != nil {
 		return err
 	}
-	i, branch, status := channelLine(string(data))
+	i, branch, status := configuredChannel(string(data))
 	if !status.Available {
 		return errors.New("update channel requires one official NanoKVM OS repository")
+	}
+	if channel == "beta" {
+		return errors.New("upgrade to NanoKVM OS 5 on Stable before switching to Beta")
+	}
+	if err := requireBridgeVersion(); err != nil {
+		return err
 	}
 	if status.Channel == channel {
 		return nil
 	}
-	prefix := ""
-	if channel == "beta" {
-		prefix = "beta/"
-	}
 	lines := strings.Split(string(data), "\n")
-	lines[i] = "https://dormancygrace.github.io/NanoKVM-OS/" + prefix + "alpine/" + branch + "/riscv64/Packages.adb"
+	lines[i] = "https://dormancygrace.github.io/NanoKVM-OS/" + channel + "/alpine/" + branch + "/riscv64/Packages.adb"
 	// Clear old offers before the atomic switch. Failure may lose a cached
 	// check, but can never offer packages from the old channel as current.
 	if err = saveNotice(UpdateNotice{State: "never", Updates: []SoftwareUpdate{}}); err != nil {

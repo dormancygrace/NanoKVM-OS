@@ -204,7 +204,7 @@ void set_network_flag(http::Request &req, http::Response &res, const std::string
                       bool (*current)(const usbinternet::Runtime &), const std::string &what)
 {
 	bool enabled = false, expected = false;
-	if (!bind_flag({req.header("content-type"), req.body, req.query}, enabled, expected))
+	if (!bind_flag(req.body, enabled, expected))
 		return api::err(res, -1, "invalid " + what + " setting");
 	http::defer(req, res, [name, current, what, enabled, expected](http::Response &out) {
 		std::lock_guard lock(storage::gadget_mutex());
@@ -277,7 +277,7 @@ void add_routes(http::Router &router)
 	// The single-device toggle of older clients, through the same budget, rollback and rebind as a composition.
 	router.add("POST", "/api/vm/device/virtual", auth::guarded([](http::Request &req, http::Response &res) {
 		std::string device;
-		if (!bind_device({req.header("content-type"), req.body, req.query}, device)) return api::err(res, -1, "invalid argument");
+		if (!bind_device(req.body, device)) return api::err(res, -1, "invalid argument");
 		if (device != "network" && device != "disk" && device != "serial" && device != "audio")
 			return api::err(res, -2, "invalid arguments");
 		http::defer(req, res, [device](http::Response &out) {
@@ -296,7 +296,7 @@ void add_routes(http::Router &router)
 	// A whole composition in one apply.
 	router.add("PUT", "/api/vm/device/virtual", auth::guarded([](http::Request &req, http::Response &res) {
 		CompositionRequest r;
-		if (!bind_composition({req.header("content-type"), req.body, req.query}, r))
+		if (!bind_composition(req.body, r))
 			return api::err(res, -1, "invalid composition");
 		Composition candidate;
 		candidate.mode = r.mode;
@@ -337,7 +337,7 @@ void add_routes(http::Router &router)
 
 	router.add("PUT", "/api/vm/usb/role", auth::guarded([](http::Request &req, http::Response &res) {
 		std::string role;
-		if (!bind_role({req.header("content-type"), req.body, req.query}, role)) return api::err(res, -1, "invalid role");
+		if (!bind_role(req.body, role)) return api::err(res, -1, "invalid role");
 		http::defer(req, res, [role](http::Response &out) {
 			std::lock_guard lock(storage::gadget_mutex());
 			if (auto e = set_live_role(role); !e.empty()) {

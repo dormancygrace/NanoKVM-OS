@@ -1,6 +1,6 @@
 #include "usb/host_sensors_core.hpp"
 
-#include "usb/gojson_read.hpp"
+#include "common/json_read.hpp"
 #include "usb/gotext.hpp"
 
 #include <arpa/inet.h>
@@ -79,53 +79,18 @@ bool parse(std::string_view data, Report &r, std::string &error)
 		error = "the report is too long";
 		return false;
 	}
-	// The slice reuses its elements within its capacity, as Go's does for a repeated "sensors".
-	std::vector<Sensor> elements;
-	std::size_t length = 0;
-	std::size_t end = 0;
-	std::string decode_error;
-	bool ok = goj::decode(data, "Report", [&](goj::Reader &rd) {
-		rd.object("Report", "hostsensors.Report", {
-			{"v", [&](goj::Reader &x) { x.integer(r.v); }},
-			{"host", [&](goj::Reader &x) { x.string(r.host); }},
-			{"os", [&](goj::Reader &x) { x.string(r.os); }},
-			{"agent", [&](goj::Reader &x) { x.string(r.agent); }},
-			{"interval", [&](goj::Reader &x) { x.integer(r.interval); }},
-			{"limited", [&](goj::Reader &x) { x.boolean(r.limited); }},
-			{"sensors", [&](goj::Reader &x) {
-				x.slice("[]hostsensors.Sensor", [&] { elements.clear(), length = 0; },
-				        [&](std::size_t i, goj::Reader &y) {
-					        if (i >= elements.size()) elements.emplace_back();
-					        Sensor &s = elements[i];
-					        y.object("Sensor", "hostsensors.Sensor", {
-						        {"hw", [&](goj::Reader &z) { z.string(s.hw); }},
-						        {"type", [&](goj::Reader &z) { z.string(s.type); }},
-						        {"name", [&](goj::Reader &z) { z.string(s.name); }},
-						        {"kind", [&](goj::Reader &z) { z.string(s.kind); }},
-						        {"value", [&](goj::Reader &z) { z.float64(s.value); }},
-					        });
-				        },
-				        [&](std::size_t n) {
-					        // An empty array is a new empty slice (no capacity left to reuse).
-					        if (n == 0) elements.clear();
-					        length = n;
-				        });
-			}},
-		});
-	}, end, decode_error);
-	if (!ok) {
-		error = "not a report: " + decode_error;
+	Report in;
+	// The whole text is checked: a report with a broken part does not count as a sign of life.
+	if (!json::read_bounded(in, data)) {
+		error = "not a report: it is not the JSON this server reads";
 		return false;
 	}
-	if (goj::more(data, end)) {
-		error = "text after the report";
-		return false;
-	}
+	r.v = in.v, r.host = in.host, r.os = in.os, r.agent = in.agent, r.interval = in.interval, r.limited = in.limited;
 	if (r.v != version) {
 		error = std::format("report version {}, this server reads {}", r.v, version);
 		return false;
 	}
-	if (length > max_sensors) {
+	if (in.sensors.size() > max_sensors) {
 		error = std::format("more than {} sensors", max_sensors);
 		return false;
 	}
@@ -134,8 +99,7 @@ bool parse(std::string_view data, Report &r, std::string &error)
 		return false;
 	}
 	if (!clean("host", r.host, error) || !clean("os", r.os, error) || !clean("agent", r.agent, error)) return false;
-	for (std::size_t i = 0; i < length; i++) {
-		Sensor s = elements[i];
+	for (Sensor &s : in.sensors) {
 		if (!kinds.contains(s.kind)) continue;
 		if (std::isnan(s.value) || std::isinf(s.value)) {
 			error = "a value that is not a number";
@@ -284,21 +248,10 @@ std::string key(const Sensor &s) { return s.type + "\t" + s.hw + "\t" + s.kind +
 bool parse_view(std::string_view data, View &v, std::string &error)
 {
 	v = {};
-	std::string decode_error;
-	bool ok = goj::unmarshal(data, "View", [&](goj::Reader &rd) {
-		rd.object("View", "hostsensors.View", {
-			{"overrides", [&](goj::Reader &x) {
-				x.map("map[string]bool", [] {}, [&](const std::string &k, goj::Reader &y) {
-					bool value = false;
-					y.boolean(value);
-					v.overrides[k] = value;
-				});
-			}},
-		});
-	}, decode_error);
+	bool ok = json::read(v, data);
 	if (!ok) {
 		v = {};
-		error = "not a view: " + decode_error;
+		error = "not a view: it is not the JSON this server reads";
 		return false;
 	}
 	if (v.overrides.size() > max_view_entries) {
@@ -354,17 +307,21 @@ std::string read_mode(const std::string &path)
 	return mode == "serial" || mode == "network" ? mode : "off";
 }
 
+namespace {
+// The add-on's source record.
+struct AddonSource {
+	std::string package_version;
+};
+} // namespace
+
 std::string addon_version(const std::string &source_json)
 {
 	std::string data;
 	int err = 0;
 	if (!read_file(source_json, data, err)) return {};
-	std::string version, error;
-	if (!goj::unmarshal(data, "", [&](goj::Reader &r) {
-		    r.object("", "struct { PackageVersion string \"json:\\\"package_version\\\"\" }",
-		             {{"package_version", [&](goj::Reader &x) { x.string(version); }}});
-	    }, error))
-		return {};
+	AddonSource source;
+	if (!json::read(source, data)) return {};
+	const std::string &version = source.package_version;
 	return version.substr(0, version.find('-'));
 }
 

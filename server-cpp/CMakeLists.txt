@@ -201,7 +201,6 @@ add_executable(NanoKVM-Server
   src/system/ssh_keys.cpp
   src/usb/composition.cpp
   src/usb/gadget.cpp
-  src/usb/gojson_read.cpp
   src/usb/gotext.cpp
   src/usb/requests.cpp
   src/usb/remote_access.cpp
@@ -329,9 +328,9 @@ target_compile_options(nkos-apply-updates PRIVATE -Wall -Wextra -Wno-missing-fie
 target_link_options(nkos-apply-updates PRIVATE -static-libstdc++ -static-libgcc)
 
 # nkos-usb-internet: USB internet sharing for S30usbnet and its watcher (no libkvm, no lws).
-add_executable(nkos-usb-internet tools/nkos-usb-internet.cpp src/usb/usbinternet.cpp src/usb/gojson_read.cpp
+add_executable(nkos-usb-internet tools/nkos-usb-internet.cpp src/usb/usbinternet.cpp
   src/usb/gotext.cpp src/config/yaml.cpp src/common/process.cpp)
-target_include_directories(nkos-usb-internet PRIVATE src ${CMAKE_BINARY_DIR}/third_party)
+target_include_directories(nkos-usb-internet PRIVATE src ${CMAKE_BINARY_DIR}/third_party ${GLAZE_ROOT}/include)
 target_compile_options(nkos-usb-internet PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
 target_link_options(nkos-usb-internet PRIVATE -static-libstdc++ -static-libgcc)
 

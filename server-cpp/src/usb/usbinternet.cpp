@@ -2,7 +2,7 @@
 
 #include "common/process.hpp"
 #include "config/yaml.hpp"
-#include "usb/gojson_read.hpp"
+#include "common/json_read.hpp"
 #include "usb/gotext.hpp"
 
 #include <algorithm>
@@ -149,6 +149,33 @@ struct Applied {
 	std::optional<std::map<std::string, std::string>> forward;
 };
 
+// status.json, with the names it is written with.
+struct StatusFile {
+	bool enabled = false;
+	std::string state, uplink, address;
+	bool flowOffload = false;
+	std::string offloadReason;
+	bool ipv6 = false, hostAccess = false;
+	long long updatedAt = 0;
+};
+
+// One interface of "ip -j address show".
+struct LinkAddress {
+	std::string local;
+	long long prefixlen = 0;
+};
+struct Link {
+	std::vector<std::string> flags;
+	std::vector<LinkAddress> addr_info;
+};
+
+// applied.json, with the names applied_json writes.
+struct AppliedFile {
+	bool FlowUnsupported = false, AddressOwned = false;
+	std::string Prefix, Address, Uplink, Config, Rules, Routing;
+	std::optional<std::map<std::string, std::string>> Forward;
+};
+
 std::string applied_json(const Applied &a)
 {
 	using gotext::json_string;
@@ -181,29 +208,12 @@ std::string load(const Runtime &r, Applied &a)
 		if (errno == ENOENT || e.ends_with(gotext::errno_text(ENOENT))) return {};
 		return e;
 	}
-	std::string error;
-	goj::unmarshal(data, "applied", [&](goj::Reader &rd) {
-		rd.object("applied", "usbinternet.applied", {
-			{"FlowUnsupported", [&](goj::Reader &x) { x.boolean(a.flow_unsupported); }},
-			{"AddressOwned", [&](goj::Reader &x) { x.boolean(a.address_owned); }},
-			{"Prefix", [&](goj::Reader &x) { x.string(a.prefix); }},
-			{"Address", [&](goj::Reader &x) { x.string(a.address); }},
-			{"Uplink", [&](goj::Reader &x) { x.string(a.uplink); }},
-			{"Config", [&](goj::Reader &x) { x.string(a.config); }},
-			{"Rules", [&](goj::Reader &x) { x.string(a.rules); }},
-			{"Routing", [&](goj::Reader &x) { x.string(a.routing); }},
-			{"Forward", [&](goj::Reader &x) {
-				if (x.is_null()) a.forward.reset();
-				x.map("map[string]string", [&] { if (!a.forward) a.forward.emplace(); },
-				      [&](const std::string &k, goj::Reader &y) {
-					      std::string v;
-					      y.string(v);
-					      (*a.forward)[k] = v;
-				      });
-			}},
-		});
-	}, error);
-	return error;
+	AppliedFile in;
+	if (!json::read(in, data)) return "the applied state " + path + " is not readable JSON";
+	a.flow_unsupported = in.FlowUnsupported, a.address_owned = in.AddressOwned;
+	a.prefix = in.Prefix, a.address = in.Address, a.uplink = in.Uplink, a.config = in.Config, a.rules = in.Rules;
+	a.routing = in.Routing, a.forward = in.Forward;
+	return {};
 }
 
 struct Route {
@@ -213,27 +223,10 @@ struct Route {
 bool parse_routes(const std::string &data, std::vector<Route> &routes, std::string &error)
 {
 	routes.clear();
-	std::vector<Route> elements;
-	std::size_t length = 0;
-	bool ok = goj::unmarshal(data, "", [&](goj::Reader &rd) {
-		rd.slice("[]usbinternet.route", [&] { elements.clear(), length = 0; },
-		         [&](std::size_t i, goj::Reader &x) {
-			         if (i >= elements.size()) elements.emplace_back();
-			         Route &rt = elements[i];
-			         x.object("route", "usbinternet.route", {
-				         {"dst", [&](goj::Reader &y) { y.string(rt.dst); }},
-				         {"dev", [&](goj::Reader &y) { y.string(rt.dev); }},
-				         {"gateway", [&](goj::Reader &y) { y.string(rt.gateway); }},
-				         {"type", [&](goj::Reader &y) { y.string(rt.type); }},
-			         });
-		         },
-		         [&](std::size_t n) {
-			         if (n == 0) elements.clear();
-			         length = n;
-		         });
-	}, error);
-	if (ok) routes.assign(elements.begin(), elements.begin() + static_cast<long>(length));
-	return ok;
+	if (json::read(routes, data)) return true;
+	routes.clear();
+	error = "the route list is not readable JSON";
+	return false;
 }
 
 // The process of a running dnsmasq the helper started, and whether it is ours.
@@ -455,20 +448,9 @@ Status read_status(const Runtime &r, long long now)
 	std::string data;
 	bool valid = false;
 	if (read_file(r.run + "/status.json", data).empty()) {
-		std::string error;
-		valid = goj::unmarshal(data, "Status", [&](goj::Reader &rd) {
-			rd.object("Status", "usbinternet.Status", {
-				{"enabled", [&](goj::Reader &x) { x.boolean(saved.enabled); }},
-				{"state", [&](goj::Reader &x) { x.string(saved.state); }},
-				{"uplink", [&](goj::Reader &x) { x.string(saved.uplink); }},
-				{"address", [&](goj::Reader &x) { x.string(saved.address); }},
-				{"flowOffload", [&](goj::Reader &x) { x.boolean(saved.flow_offload); }},
-				{"offloadReason", [&](goj::Reader &x) { x.string(saved.offload_reason); }},
-				{"ipv6", [&](goj::Reader &x) { x.boolean(saved.ipv6); }},
-				{"hostAccess", [&](goj::Reader &x) { x.boolean(saved.host_access); }},
-				{"updatedAt", [&](goj::Reader &x) { x.integer(saved.updated_at, "int64"); }},
-			});
-		}, error);
+		StatusFile in;
+		valid = json::read(in, data);
+		saved = {in.enabled, in.state, in.uplink, in.address, in.flowOffload, in.offloadReason, in.ipv6, in.hostAccess, in.updatedAt};
 	}
 	Status s;
 	if (!watch_needed(r)) {
@@ -599,82 +581,73 @@ std::string subnet_prefix(const Prefix &p)
 	return s.substr(0, s.rfind('.'));
 }
 
+// One entry of nft's JSON ruleset: an object with one member, named by what it is.
+struct NftObject {
+	std::string family, table, name, type, hook, policy, chain;
+	long long prio = 0;
+	std::optional<std::vector<glz::generic>> expr;
+};
+struct NftRuleset {
+	std::vector<std::map<std::string, std::optional<NftObject>>> nftables;
+};
+
+// Whether two JSON values are the same: the members of an object in any order, the elements of an array in theirs.
+bool same(const glz::generic &a, const glz::generic &b)
+{
+	if (a.is_object()) {
+		if (!b.is_object() || a.get_object().size() != b.get_object().size()) return false;
+		for (const auto &[name, value] : a.get_object()) {
+			auto other = b.get_object().find(std::string_view(name));
+			if (other == b.get_object().end() || !same(value, other->second)) return false;
+		}
+		return true;
+	}
+	if (a.is_array()) {
+		if (!b.is_array() || a.get_array().size() != b.get_array().size()) return false;
+		for (std::size_t i = 0; i < a.get_array().size(); i++)
+			if (!same(a.get_array()[i], b.get_array()[i])) return false;
+		return true;
+	}
+	if (a.is_string()) return b.is_string() && a.get_string() == b.get_string();
+	if (a.is_number()) return b.is_number() && a.get_number() == b.get_number();
+	if (a.is_boolean()) return b.is_boolean() && a.get<bool>() == b.get<bool>();
+	return a.is_null() && b.is_null();
+}
+
 bool trusted_mss(const std::string &data)
 {
-	std::vector<std::vector<std::pair<std::string, std::string>>> objects;
-	std::string error;
-	if (!goj::unmarshal(data, "", [&](goj::Reader &rd) {
-		    rd.object("", "struct { NFT []map[string]json.RawMessage \"json:\\\"nftables\\\"\" }", {
-			    {"nftables", [&](goj::Reader &x) {
-				    x.slice("[]map[string]json.RawMessage", [&] { objects.clear(); },
-				            [&](std::size_t i, goj::Reader &y) {
-					            if (i >= objects.size()) objects.emplace_back();
-					            auto &o = objects[i];
-					            y.map("map[string]json.RawMessage", [] {}, [&](const std::string &k, goj::Reader &z) {
-						            std::string raw;
-						            z.raw(raw);
-						            auto it = std::find_if(o.begin(), o.end(), [&](auto &m) { return m.first == k; });
-						            if (it != o.end()) it->second = raw;
-						            else o.emplace_back(k, raw);
-					            });
-				            },
-				            [&](std::size_t n) { objects.resize(n); });
-			    }},
-		    });
-	    }, error))
+	NftRuleset ruleset;
+	if (!json::read_checked(ruleset, data)) return false;
+	std::vector<glz::generic> expected;
+	if (!json::read(expected, R"([{"match":{"op":"!=","left":{"meta":{"key":"oifname"}},"right":"lo"}},{"match":{"op":"==","left":{"&":[{"payload":{"protocol":"tcp","field":"flags"}},{"|":["syn","rst"]}]},"right":"syn"}},{"mangle":{"key":{"tcp option":{"name":"maxseg","field":"size"}},"value":{"rt":{"key":"mtu"}}}}])"))
 		return false;
-	goj::Any expected;
-	{
-		std::string e;
-		goj::unmarshal(R"([{"match":{"op":"!=","left":{"meta":{"key":"oifname"}},"right":"lo"}},{"match":{"op":"==","left":{"&":[{"payload":{"protocol":"tcp","field":"flags"}},{"|":["syn","rst"]}]},"right":"syn"}},{"mangle":{"key":{"tcp option":{"name":"maxseg","field":"size"}},"value":{"rt":{"key":"mtu"}}}}])",
-		               "", [&](goj::Reader &rd) { rd.any(expected); }, e);
-	}
 	int chains = 0, entries = 0;
-	for (auto &object : objects)
-		for (auto &[kind, raw] : object) {
-			std::string family, tbl, name, type, hook, policy, chain;
-			long long prio = 0;
-			std::optional<goj::Any> expr;
-			std::string e;
-			bool ok = goj::unmarshal(raw, "", [&](goj::Reader &rd) {
-				rd.object("", "struct", {
-					{"Family", [&](goj::Reader &x) { x.string(family); }}, {"Table", [&](goj::Reader &x) { x.string(tbl); }},
-					{"Name", [&](goj::Reader &x) { x.string(name); }}, {"Type", [&](goj::Reader &x) { x.string(type); }},
-					{"Hook", [&](goj::Reader &x) { x.string(hook); }}, {"Policy", [&](goj::Reader &x) { x.string(policy); }},
-					{"Chain", [&](goj::Reader &x) { x.string(chain); }}, {"Prio", [&](goj::Reader &x) { x.integer(prio); }},
-					{"Expr", [&](goj::Reader &x) {
-						goj::Any v;
-						x.any(v);
-						if (v.kind == goj::Any::array) expr = std::move(v);
-						else if (v.kind == goj::Any::null) expr.reset();
-						else x.fail_type(v.kind == goj::Any::object ? "object" : v.kind == goj::Any::string ? "string" : v.kind == goj::Any::boolean ? "bool" : "number", "[]interface {}");
-					}},
-				});
-			}, e);
-			if (!ok) return false;
-			if (family != "inet" || (tbl != "nkos_mss" && !(kind == "table" && name == "nkos_mss"))) continue;
+	for (auto &entry : ruleset.nftables)
+		for (auto &[kind, object] : entry) {
+			NftObject o = object.value_or(NftObject{});
+			if (o.family != "inet" || (o.table != "nkos_mss" && !(kind == "table" && o.name == "nkos_mss"))) continue;
 			if (kind == "table") {
 			} else if (kind == "chain") {
 				chains++;
-				if (name != "postrouting" || type != "filter" || hook != "postrouting" || prio != -150 || policy != "accept") return false;
+				if (o.name != "postrouting" || o.type != "filter" || o.hook != "postrouting" || o.prio != -150 || o.policy != "accept")
+					return false;
 			} else if (kind == "rule") {
 				entries++;
-				if (chain != "postrouting") return false;
-				goj::Any expression;
-				bool any_expression = false;
+				if (o.chain != "postrouting") return false;
+				std::vector<glz::generic> expression;
 				int counters = 0;
-				if (expr)
-					for (auto &e2 : expr->items) {
-						if (e2.kind == goj::Any::object && e2.members.size() == 1 && e2.members[0].first == "counter" &&
-						    e2.members[0].second.kind != goj::Any::null) {
+				if (o.expr)
+					for (auto &e : *o.expr) {
+						if (e.is_object() && e.get_object().size() == 1 && e.get_object().begin()->first == "counter" &&
+						    !e.get_object().begin()->second.is_null()) {
 							counters++;
 							continue;
 						}
-						any_expression = true;
-						expression.kind = goj::Any::array;
-						expression.items.push_back(e2);
+						expression.push_back(e);
 					}
-				if (counters != 1 || !any_expression || !(expression == expected)) return false;
+				if (counters != 1 || expression.size() != expected.size()) return false;
+				for (std::size_t i = 0; i < expected.size(); i++)
+					if (!same(expression[i], expected[i])) return false;
 			} else {
 				return false;
 			}
@@ -682,70 +655,43 @@ bool trusted_mss(const std::string &data)
 	return chains == 1 && entries == 1;
 }
 
+// The tables and chains of nft's JSON ruleset, by the fields that say whose they are.
+struct NftTable {
+	std::string family, name, comment;
+};
+struct NftChain {
+	std::string family, table, hook;
+};
+struct NftOwner {
+	std::optional<NftTable> table;
+	std::optional<NftChain> chain;
+};
+struct NftOwners {
+	std::vector<NftOwner> nftables;
+};
+
 bool inspect_rules(const std::string &data, bool &exists_out, bool &foreign, std::string &error)
 {
 	exists_out = foreign = false;
-	struct Item {
-		std::optional<std::array<std::string, 3>> table, chain;  // family,name,comment / family,table,hook
-	};
-	std::vector<Item> items;
-	std::size_t length = 0;
-	static const char *type = "struct { NFT []struct { Table *struct { Family string; Name string; Comment string } "
-	                          "\"json:\\\"table\\\"\"; Chain *struct { Family string; Table string; Hook string } "
-	                          "\"json:\\\"chain\\\"\" } \"json:\\\"nftables\\\"\" }";
-	if (!goj::unmarshal(data, "", [&](goj::Reader &rd) {
-		    rd.object("", type, {
-			    {"nftables", [&](goj::Reader &x) {
-				    x.slice("[]struct { Table *struct { Family string; Name string; Comment string } \"json:\\\"table\\\"\"; Chain *struct { Family string; Table string; Hook string } \"json:\\\"chain\\\"\" }", [&] { items.clear(), length = 0; },
-				            [&](std::size_t i, goj::Reader &y) {
-					            if (i >= items.size()) items.emplace_back();
-					            Item &it = items[i];
-					            y.object("", "struct { Table *struct { Family string; Name string; Comment string } \"json:\\\"table\\\"\"; Chain *struct { Family string; Table string; Hook string } \"json:\\\"chain\\\"\" }", {
-						            {"table", [&](goj::Reader &z) {
-							            z.pointer_object("", "struct { Family string; Name string; Comment string }", [&] {
-								            if (!it.table) it.table.emplace();
-								            auto *t = &*it.table;
-								            return std::vector<goj::Field>{
-									            {"Family", [t](goj::Reader &w) { w.string((*t)[0]); }},
-									            {"Name", [t](goj::Reader &w) { w.string((*t)[1]); }},
-									            {"Comment", [t](goj::Reader &w) { w.string((*t)[2]); }}};
-							            }, [&] { it.table.reset(); });
-						            }},
-						            {"chain", [&](goj::Reader &z) {
-							            z.pointer_object("", "struct { Family string; Table string; Hook string }", [&] {
-								            if (!it.chain) it.chain.emplace();
-								            auto *c = &*it.chain;
-								            return std::vector<goj::Field>{
-									            {"Family", [c](goj::Reader &w) { w.string((*c)[0]); }},
-									            {"Table", [c](goj::Reader &w) { w.string((*c)[1]); }},
-									            {"Hook", [c](goj::Reader &w) { w.string((*c)[2]); }}};
-							            }, [&] { it.chain.reset(); });
-						            }},
-					            });
-				            },
-				            [&](std::size_t n) {
-					            if (n == 0) items.clear();
-					            length = n;
-				            });
-			    }},
-		    });
-	    }, error))
+	NftOwners ruleset;
+	if (!json::read_checked(ruleset, data)) {
+		error = "the nft ruleset is not readable JSON";
 		return false;
-	for (std::size_t i = 0; i < length; i++) {
-		auto &r = items[i];
-		if (r.table && (*r.table)[0] == "inet" && (*r.table)[1] == table) {
-			if ((*r.table)[2] != owner) {
+	}
+	for (auto &r : ruleset.nftables) {
+		if (r.table && r.table->family == "inet" && r.table->name == table) {
+			if (r.table->comment != owner) {
 				error = "nft table name is already owned by another service";
 				return false;
 			}
 			exists_out = true;
 		}
-		if (r.chain && !((*r.chain)[0] == "inet" && (*r.chain)[1] == table)) {
-			const std::string &hook = (*r.chain)[2];
+		if (r.chain && !(r.chain->family == "inet" && r.chain->table == table)) {
+			const std::string &hook = r.chain->hook;
 			if (hook == "ingress" || hook == "prerouting" || hook == "forward" || hook == "postrouting") {
 				// The Wi-Fi access point's table (S30wifi) matches only wlan0 traffic.
-				bool mss = (*r.chain)[0] == "inet" && (*r.chain)[1] == "nkos_mss" && trusted_mss(data);
-				bool ap = (*r.chain)[0] == "inet" && (*r.chain)[1] == "nkos_wifi_ap";
+				bool mss = r.chain->family == "inet" && r.chain->table == "nkos_mss" && trusted_mss(data);
+				bool ap = r.chain->family == "inet" && r.chain->table == "nkos_wifi_ap";
 				if (!mss && !ap) foreign = true;
 			}
 		}
@@ -755,51 +701,28 @@ bool inspect_rules(const std::string &data, bool &exists_out, bool &foreign, std
 
 bool default_policy(const std::string &data)
 {
-	std::vector<std::vector<std::pair<std::string, std::string>>> rules;
-	std::string error;
-	if (!goj::unmarshal(data, "", [&](goj::Reader &rd) {
-		    rd.slice("[]map[string]json.RawMessage", [&] { rules.clear(); },
-		             [&](std::size_t i, goj::Reader &x) {
-			             if (i >= rules.size()) rules.emplace_back();
-			             auto &o = rules[i];
-			             x.map("map[string]json.RawMessage", [] {}, [&](const std::string &k, goj::Reader &y) {
-				             std::string raw;
-				             y.raw(raw);
-				             auto it = std::find_if(o.begin(), o.end(), [&](auto &m) { return m.first == k; });
-				             if (it != o.end()) it->second = raw;
-				             else o.emplace_back(k, raw);
-			             });
-		             },
-		             [&](std::size_t n) { rules.resize(n); });
-	    }, error))
-		return false;
+	std::vector<std::map<std::string, glz::raw_json>> rules;
+	if (!json::read_checked(rules, data)) return false;
 	if (rules.size() != 3) return false;
 	std::vector<long long> seen;
 	for (auto &r : rules) {
-		auto get = [&](const char *k) -> const std::string * {
-			for (auto &[name, raw] : r)
-				if (name == k) return &raw;
-			return nullptr;
-		};
 		long long priority = 0;
-		goj::Any tbl;
-		std::string e;
-		auto *pr = get("priority");
-		auto *tr = get("table");
-		if (!pr || !goj::unmarshal(*pr, "", [&](goj::Reader &x) { x.integer(priority); }, e)) return false;
-		if (!tr || !goj::unmarshal(*tr, "", [&](goj::Reader &x) { x.any(tbl); }, e)) return false;
+		glz::generic tbl;
+		auto pr = r.find("priority"), tr = r.find("table");
+		if (pr == r.end() || !json::read(priority, pr->second.str)) return false;
+		if (tr == r.end() || !json::read(tbl, tr->second.str)) return false;
 		for (auto &[key, value] : r) {
 			if (key == "priority" || key == "table") continue;
 			if (key == "src" || key == "dst") {
-				if (value != "\"all\"") return false;
+				if (value.str != "\"all\"") return false;
 				continue;
 			}
 			return false;
 		}
-		// fmt.Sprint(table): a name, or a number (float64) such as 255.
+		// The table is a name, or its number (as a number or as text).
 		auto is = [&](const char *word, double number) {
-			return (tbl.kind == goj::Any::string && tbl.text == word) || (tbl.kind == goj::Any::number && tbl.value == number) ||
-			       (tbl.kind == goj::Any::string && tbl.text == std::format("{}", static_cast<int>(number)));
+			return (tbl.is_string() && tbl.get_string() == word) || (tbl.is_number() && tbl.get_number() == number) ||
+			       (tbl.is_string() && tbl.get_string() == std::format("{}", static_cast<int>(number)));
 		};
 		bool ok = (priority == 0 && is("local", 255)) || (priority == 32766 && is("main", 254)) ||
 		          (priority == 32767 && is("default", 253));
@@ -988,47 +911,8 @@ std::string apply(const Runtime &r, const std::string &preferred_in, bool stop)
 		std::string prefix = subnet_prefix(subnet);
 		std::string addresses;
 		if (!command(addresses, e, "", {"ip", "-j", "address", "show", "dev", "usb0"})) return e;
-		struct Link {
-			std::vector<std::string> flags;
-			std::vector<std::pair<std::string, long long>> addrs;
-		};
 		std::vector<Link> links;
-		std::size_t link_count = 0;
-		bool parsed = goj::unmarshal(addresses, "", [&](goj::Reader &rd) {
-			rd.slice("[]struct", [&] { links.clear(), link_count = 0; },
-			         [&](std::size_t i, goj::Reader &x) {
-				         if (i >= links.size()) links.emplace_back();
-				         Link &l = links[i];
-				         x.object("", "struct", {
-					         {"flags", [&](goj::Reader &y) {
-						         std::size_t n = 0;
-						         y.slice("[]string", [&] { l.flags.clear(); },
-						                 [&](std::size_t k, goj::Reader &z) {
-							                 if (k >= l.flags.size()) l.flags.emplace_back();
-							                 z.string(l.flags[k]);
-						                 },
-						                 [&](std::size_t c) { n = c; l.flags.resize(n); });
-					         }},
-					         {"addr_info", [&](goj::Reader &y) {
-						         y.slice("[]struct", [&] { l.addrs.clear(); },
-						                 [&](std::size_t k, goj::Reader &z) {
-							                 if (k >= l.addrs.size()) l.addrs.emplace_back();
-							                 auto &ad = l.addrs[k];
-							                 z.object("", "struct", {
-								                 {"local", [&](goj::Reader &w) { w.string(ad.first); }},
-								                 {"prefixlen", [&](goj::Reader &w) { w.integer(ad.second); }},
-							                 });
-						                 },
-						                 [&](std::size_t c) { l.addrs.resize(c); });
-					         }},
-				         });
-			         },
-			         [&](std::size_t n) {
-				         if (n == 0) links.clear();
-				         link_count = n;
-			         });
-		}, e);
-		if (!parsed || link_count != 1) return "cannot inspect USB interface";
+		if (!json::read(links, addresses) || links.size() != 1) return "cannot inspect USB interface";
 		const Link &link = links[0];
 		if (std::find(link.flags.begin(), link.flags.end(), "UP") == link.flags.end())
 			if (auto x = run("", {"ip", "link", "set", "dev", "usb0", "up"}); !x.empty()) return x;
@@ -1038,8 +922,8 @@ std::string apply(const Runtime &r, const std::string &preferred_in, bool stop)
 			if (auto x = run("", {"ip", "address", "del", a.address, "dev", "usb0"}); !x.empty()) return x;
 		}
 		bool present = false;
-		for (auto &[local, len] : link.addrs)
-			if (local == prefix + ".1" && len == 24) present = true;
+		for (auto &ad : link.addr_info)
+			if (ad.local == prefix + ".1" && ad.prefixlen == 24) present = true;
 		bool owned = a.address == address && a.address_owned;
 		if (!present) owned = true;
 		a.prefix = prefix;

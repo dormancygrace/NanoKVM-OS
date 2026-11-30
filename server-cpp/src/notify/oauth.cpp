@@ -321,8 +321,12 @@ std::optional<FlowResult> OAuth::finish(const std::string &id, const std::string
 	gostd::url::Values form;
 	if (c.kind == oauth_google) {
 		std::string code = gostd::trim_space(code_text);
-		if (auto u = gostd::url::parse(code)) {
-			auto q = gostd::url::parse_query(u->raw_query);
+		// The paste may be the whole callback URL or just its query. The
+		// one-time state below binds either form to the initiated flow.
+		std::string_view pasted = code;
+		pasted = pasted.substr(0, pasted.find('#'));
+		if (auto query = pasted.find('?'); query != std::string_view::npos) {
+			auto q = gostd::url::parse_query(pasted.substr(query + 1));
 			if (q.contains("code") || q.contains("error")) {
 				auto first = [&](const char *k) { return q.contains(k) ? q[k].front() : std::string(); };
 				if (auto e = first("error"); !e.empty()) {

@@ -118,15 +118,22 @@ std::optional<std::string> unescape(std::string_view s, bool form)
 	return out;
 }
 
-std::string escape(std::string_view s, bool form)
+bool unreserved(unsigned char c)
 {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+	       std::string_view("-_.~").find(c) != std::string_view::npos;
+}
+
+enum class Escape { path, segment, query };
+
+std::string escape(std::string_view s, Escape mode)
+{
+	std::string_view reserved = mode == Escape::path ? "$&+,/:;=:@" : "$&+:=@";
 	std::string out;
 	for (unsigned char c : s) {
-		bool unreserved = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-		                  std::string_view("-_.~").find(c) != std::string_view::npos;
-		if (form && c == ' ') {
+		if (mode == Escape::query && c == ' ') {
 			out += '+';
-		} else if (unreserved || (!form && std::string_view("$&+:=@").find(c) != std::string_view::npos)) {
+		} else if (unreserved(c) || (mode != Escape::query && reserved.find(c) != std::string_view::npos)) {
 			out += static_cast<char>(c);
 		} else {
 			out += '%';
@@ -135,6 +142,15 @@ std::string escape(std::string_view s, bool form)
 		}
 	}
 	return out;
+}
+
+bool valid_escaped_path(std::string_view raw)
+{
+	// Percent triplets have already been checked by unescape. Retain existing
+	// escapes and reserved characters when all other bytes are valid in a path.
+	return std::all_of(raw.begin(), raw.end(), [](unsigned char c) {
+		return unreserved(c) || std::string_view("!$&'()*+,/:;=:@[]%").find(c) != std::string_view::npos;
+	});
 }
 
 std::optional<std::string> part(CURLU *url, CURLUPart name, unsigned flags = 0)
@@ -147,10 +163,15 @@ std::optional<std::string> part(CURLU *url, CURLUPart name, unsigned flags = 0)
 
 } // namespace
 
-std::string query_escape(std::string_view s) { return escape(s, true); }
-std::string path_escape(std::string_view s) { return escape(s, false); }
+std::string query_escape(std::string_view s) { return escape(s, Escape::query); }
+std::string path_escape(std::string_view s) { return escape(s, Escape::segment); }
 
-std::string URL::request_uri() const { return has_query ? escaped_path + "?" + raw_query : escaped_path; }
+std::string URL::request_uri() const
+{
+	std::string uri = escaped_path.empty() ? "/" : escaped_path;
+	if (has_query) uri += "?" + raw_query;
+	return uri;
+}
 
 std::optional<URL> parse(std::string_view raw)
 {
@@ -166,10 +187,13 @@ std::optional<URL> parse(std::string_view raw)
 	auto scheme = part(url.get(), CURLUPART_SCHEME);
 	auto host = part(url.get(), CURLUPART_HOST);
 	if (!scheme || (*scheme != "http" && *scheme != "https") || !host || host->empty()) return std::nullopt;
-	auto escaped_path = part(url.get(), CURLUPART_PATH).value_or("/");
+	auto suffix = host_start.find_first_of("/?#");
+	std::string escaped_path;
+	if (suffix != std::string_view::npos && host_start[suffix] == '/') escaped_path = part(url.get(), CURLUPART_PATH).value_or("");
 	auto path = unescape(escaped_path, false);
 	auto fragment = part(url.get(), CURLUPART_FRAGMENT);
 	if (!path || (fragment && !unescape(*fragment, false))) return std::nullopt;
+	if (!valid_escaped_path(escaped_path)) escaped_path = escape(*path, Escape::path);
 	auto query = part(url.get(), CURLUPART_QUERY, CURLU_GET_EMPTY);
 	return URL{std::move(*path), std::move(escaped_path), query.value_or(""), query.has_value()};
 }

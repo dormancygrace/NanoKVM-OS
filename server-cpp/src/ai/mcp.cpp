@@ -8,6 +8,7 @@
 #include "common/text.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <map>
 #include <mutex>
@@ -368,35 +369,6 @@ std::string validate(const Value &inst, const Value &schema, const std::string &
 
 // --- JSON-RPC ---
 
-// segmentio/encoding's prefix of the input at an error.
-std::string input_prefix(std::string_view rest)
-{
-	if (rest.size() < 32) return std::string(rest);
-	return std::string(rest.substr(0, 32)) + "...";
-}
-
-// "json: cannot unmarshal %q into Go struct field T.f of type t" / "... into Go value of type t".
-std::string type_error(std::string_view doc, const Value &v, std::size_t doc_begin, const std::string &into)
-{
-	std::size_t at = v.offset >= doc_begin ? v.offset - doc_begin : 0;
-	return "json: cannot unmarshal " + text::quote(input_prefix(doc.substr(std::min(at, doc.size())))) + " into " + into;
-}
-
-// The decoder's text for a syntax error of the request (segmentio/encoding, as the SDK decodes).
-std::string syntax_error(std::string_view body, const json::ParseError &e)
-{
-	if (e.kind == json::ParseError::Kind::eof) return "unexpected EOF";
-	std::string_view rest = body.substr(std::min(e.offset, body.size()));
-	if (e.message.find("after object key") != std::string::npos && e.message.find("pair") == std::string::npos) {
-		return std::string("json: expected ':' after object field key but found '") + rest[0] + "': " + input_prefix(rest);
-	}
-	if (e.message.find("beginning of object key string") != std::string::npos)
-		return "json: expected '\"' at the beginning of a string value: " + input_prefix(rest);
-	if (e.message.find("looking for beginning of value") != std::string::npos && !rest.empty() && rest[0] == ']')
-		return "json: unexpected trailing comma after object field: " + input_prefix(rest);
-	return "json: " + e.message + ": " + input_prefix(rest);
-}
-
 struct Id {
 	enum class Kind { none, number, string } kind = Kind::none;
 	long long n = 0;
@@ -413,60 +385,46 @@ struct Message {
 	bool request = false;
 	std::string method;
 	Id id;
-	const Value *params = nullptr;  // absent: nullptr
-	Value value;
-	std::size_t doc_begin = 0, doc_end = 0;
+	const Value *params = nullptr;  // into the parsed request; absent: nullptr
 };
 
-// jsonrpc2.DecodeMessage of one message; error set on failure.
-bool decode_message(std::string_view body, const Value &v, std::size_t begin, std::size_t end, Message &out, std::string &error)
+// One JSON-RPC message of the request; error set when it is none.
+bool decode_message(const Value &v, Message &out, std::string &error)
 {
-	std::string_view doc = body.substr(begin, end - begin);
 	if (!v.is_object()) {
-		if (v.is_null()) {
-			error = "invalid message version tag \"\"; expected \"2.0\"";
-			return false;
-		}
-		error = "unmarshaling jsonrpc message: " + type_error(doc, v, begin, "Go value of type jsonrpc2.wireDecode");
+		error = "a JSON-RPC message must be an object";
 		return false;
 	}
-	out.value = v;
-	out.doc_begin = begin;
-	out.doc_end = end;
 	const Value *tag = v.get("jsonrpc");
-	if (tag && !tag->is_null() && !tag->is_string()) {
-		error = "unmarshaling jsonrpc message: " + type_error(doc, *tag, begin, "Go struct field jsonrpc2.wireDecode.jsonrpc of type string");
+	if (!tag || !tag->is_string() || tag->str != "2.0") {
+		error = "\"jsonrpc\" must be \"2.0\"";
 		return false;
 	}
-	std::string version = tag && tag->is_string() ? tag->str : "";
-	if (version != "2.0") {
-		error = "invalid message version tag " + text::quote(version) + "; expected \"2.0\"";
-		return false;
-	}
-	const Value *id = out.value.get("id");
+	const Value *id = v.get("id");
 	if (id && !id->is_null()) {
-		if (id->is_number()) {
-			out.id.kind = Id::Kind::number;
-			out.id.n = static_cast<long long>(id->num);
-		} else if (id->is_string()) {
+		if (id->is_string()) {
 			out.id.kind = Id::Kind::string;
 			out.id.s = id->str;
 		} else {
-			error = std::string("parse error: invalid ID type ") +
-			        (id->is_bool() ? "bool" : id->is_array() ? "[]interface {}" : "map[string]interface {}");
-			return false;
+			// A number is taken from its text, so that the id in the answer is the id that was sent.
+			const char *last = id->str.data() + id->str.size();
+			auto parsed = id->is_number() ? std::from_chars(id->str.data(), last, out.id.n) : std::from_chars_result{last, std::errc::invalid_argument};
+			if (parsed.ec != std::errc() || parsed.ptr != last) {
+				error = "\"id\" must be a string or an integer";
+				return false;
+			}
+			out.id.kind = Id::Kind::number;
 		}
 	}
-	const Value *method = out.value.get("method");
+	const Value *method = v.get("method");
 	if (method) {
 		if (!method->is_string()) {
-			std::string_view raw = body.substr(method->offset, method->end - method->offset);
-			error = "unmarshaling jsonrpc message: json: cannot unmarshal " + text::quote(input_prefix(raw)) + " into Go value of type string";
+			error = "\"method\" must be a string";
 			return false;
 		}
 		out.request = true;
 		out.method = method->str;
-		out.params = out.value.get("params");
+		out.params = v.get("params");
 		return true;
 	}
 	if (out.id.kind == Id::Kind::none) {
@@ -478,31 +436,30 @@ bool decode_message(std::string_view body, const Value &v, std::size_t begin, st
 
 struct MethodInfo {
 	bool notification = false, missing_params_ok = false;
-	const char *params_type = nullptr;
 };
 
 const std::map<std::string, MethodInfo> &method_infos()
 {
 	static const std::map<std::string, MethodInfo> m = {
-	    {"completion/complete", {false, false, "CompleteParams"}},
-	    {"server/discover", {false, true, "DiscoverParams"}},
-	    {"initialize", {false, false, "initializeParamsV2"}},
-	    {"ping", {false, true, "PingParams"}},
-	    {"prompts/list", {false, true, "ListPromptsParams"}},
-	    {"prompts/get", {false, false, "GetPromptParams"}},
-	    {"tools/list", {false, true, "ListToolsParams"}},
-	    {"tools/call", {false, false, "CallToolParamsRaw"}},
-	    {"resources/list", {false, true, "ListResourcesParams"}},
-	    {"resources/templates/list", {false, true, "ListResourceTemplatesParams"}},
-	    {"resources/read", {false, false, "ReadResourceParams"}},
-	    {"logging/setLevel", {false, false, "SetLoggingLevelParams"}},
-	    {"resources/subscribe", {false, false, "SubscribeParams"}},
-	    {"subscriptions/listen", {false, false, "SubscriptionsListenParams"}},
-	    {"resources/unsubscribe", {false, false, "UnsubscribeParams"}},
-	    {"notifications/cancelled", {true, true, "CancelledParams"}},
-	    {"notifications/initialized", {true, true, "InitializedParams"}},
-	    {"notifications/roots/list_changed", {true, true, "RootsListChangedParams"}},
-	    {"notifications/progress", {true, false, "ProgressNotificationParams"}},
+	    {"completion/complete", {false, false}},
+	    {"server/discover", {false, true}},
+	    {"initialize", {false, false}},
+	    {"ping", {false, true}},
+	    {"prompts/list", {false, true}},
+	    {"prompts/get", {false, false}},
+	    {"tools/list", {false, true}},
+	    {"tools/call", {false, false}},
+	    {"resources/list", {false, true}},
+	    {"resources/templates/list", {false, true}},
+	    {"resources/read", {false, false}},
+	    {"logging/setLevel", {false, false}},
+	    {"resources/subscribe", {false, false}},
+	    {"subscriptions/listen", {false, false}},
+	    {"resources/unsubscribe", {false, false}},
+	    {"notifications/cancelled", {true, true}},
+	    {"notifications/initialized", {true, true}},
+	    {"notifications/roots/list_changed", {true, true}},
+	    {"notifications/progress", {true, false}},
 	};
 	return m;
 }
@@ -1351,28 +1308,21 @@ ToolResult run_tool(const std::string &name, Devices &devices, const Value &args
 struct Session {
 	Devices &devices;
 	std::vector<Tool> tools;
-	std::string_view body;
 };
 
-// "handling 'm': invalid params: unmarshaling %q into a *mcp.T: <err>" for a params type mismatch; "" when fine.
-std::string params_type_error(const Session &s, const Message &m, const Value &params, const MethodInfo &info,
-                              const std::vector<std::pair<const char *, Value::Kind>> &fields)
+// What is wrong with the type of params or of one of its named members; "" when fine.
+std::string params_type_error(const Value &params, const std::vector<std::pair<const char *, Value::Kind>> &fields)
 {
-	std::string_view raw = s.body.substr(params.offset, params.end - params.offset);
-	std::string prefix = std::string("unmarshaling ") + text::quote(raw) + " into a *mcp." + info.params_type + ": ";
-	if (!params.is_object() && !params.is_null())
-		return prefix + type_error(raw, params, params.offset, std::string("Go value of type mcp.") + info.params_type);
+	if (!params.is_object() && !params.is_null()) return "\"params\" must be an object";
 	for (const auto &[name, kind] : fields) {
 		const Value *f = params.get(name);
 		if (!f || f->is_null() || f->kind == kind) continue;
-		return prefix + type_error(raw, *f, params.offset, std::string("Go struct field mcp.") + info.params_type + "." + name + " of type " +
-		                                                       (kind == Value::Kind::string ? "string" : "object"));
+		return std::string("\"") + name + "\" must be " + (kind == Value::Kind::string ? "a string" : "an object");
 	}
-	(void)m;
 	return {};
 }
 
-std::string handle_call(Session &s, const Message &m, const MethodInfo &info)
+std::string handle_call(Session &s, const Message &m)
 {
 	const std::string &method = m.method;
 	static const Value null_value;
@@ -1380,7 +1330,7 @@ std::string handle_call(Session &s, const Message &m, const MethodInfo &info)
 	auto invalid = [&](const std::string &e) { return response_error(m.id, -32602, "handling '" + method + "': invalid params: " + e); };
 
 	if (method == "initialize") {
-		if (auto e = params_type_error(s, m, params, info, {{"protocolVersion", Value::Kind::string}}); !e.empty())
+		if (auto e = params_type_error(params, {{"protocolVersion", Value::Kind::string}}); !e.empty())
 			return response_error(m.id, 0, "handling 'initialize': " + e);
 		if (params.is_null()) return response_error(m.id, 0, "handling 'initialize': missing required \"params\"");
 		std::string requested;
@@ -1395,7 +1345,7 @@ std::string handle_call(Session &s, const Message &m, const MethodInfo &info)
 	if (method == "tools/list" || method == "resources/list" || method == "prompts/list" || method == "resources/templates/list")
 		fields = {{"cursor", Value::Kind::string}};
 	if (method == "tools/call") fields = {{"name", Value::Kind::string}};
-	if (auto e = params_type_error(s, m, params, info, fields); !e.empty()) return invalid(e);
+	if (auto e = params_type_error(params, fields); !e.empty()) return invalid(e);
 
 	if (method == "ping") return response_ok(m.id, "{}");
 	if (method == "tools/list" || method == "resources/list" || method == "prompts/list" || method == "resources/templates/list") {
@@ -1429,9 +1379,7 @@ std::string handle_call(Session &s, const Message &m, const MethodInfo &info)
 		Value args = Value::object();
 		if (const Value *a = params.get("arguments"); a && !a->is_null()) {
 			if (!a->is_object()) {
-				std::string_view raw = s.body.substr(a->offset, a->end - a->offset);
-				ToolResult r = go_error("validating \"arguments\": unmarshaling arguments: json: cannot unmarshal " +
-				                        text::quote(input_prefix(raw)) + " into Go value of type map[string]interface {}");
+				ToolResult r = go_error("validating \"arguments\": \"arguments\" must be an object");
 				return response_ok(m.id, encode_result(r));
 			}
 			args = *a;
@@ -1608,35 +1556,27 @@ HttpResponse serve(const HttpRequest &req, Devices &devices)
 	if (!req.header_values("Last-Event-ID").empty()) return text_error(400, "can't send Last-Event-ID for POST request");
 	if (req.body.empty()) return text_error(400, "POST requires a non-empty body");
 
-	// readBatch: an array of messages, else one message (the decoder reads one value and ignores what follows).
+	// An array of messages, else one message. The parsed request stays here: the messages point into it.
 	std::string_view body = req.body;
 	std::vector<Message> messages;
 	bool batch = false;
+	Value whole;
 	{
-		Value whole;
 		auto err = json::parse(body, whole);
-		if (!err && (whole.is_array() || whole.is_null())) {
-			batch = true;
-			if (whole.arr.empty()) return text_error(400, "malformed payload: empty batch");
-			for (const auto &item : whole.arr) {
-				Message m;
-				std::string e;
-				if (!decode_message(body, item, item.offset, item.end, m, e)) return text_error(400, "malformed payload: " + e);
-				messages.push_back(std::move(m));
-			}
-		} else {
-			// One message: a value followed by anything.
-			Value one;
-			std::size_t end = body.size();
-			auto e1 = json::parse(body, one);
-			if (e1 && e1->message.find("after top-level value") != std::string::npos) {
-				end = e1->offset;
-				e1 = json::parse(body.substr(0, end), one);
-			}
-			if (e1) return text_error(400, "malformed payload: unmarshaling jsonrpc message: " + syntax_error(body, *e1));
+		bool cut = false;
+		if (err && err->message.find("after top-level value") != std::string::npos) {
+			// One message followed by anything: what follows is not read.
+			cut = true;
+			body = body.substr(0, err->offset);
+			err = json::parse(body, whole);
+		}
+		if (err) return text_error(400, "malformed payload: " + err->message);
+		batch = !cut && (whole.is_array() || whole.is_null());
+		if (batch && whole.arr.empty()) return text_error(400, "malformed payload: empty batch");
+		for (std::size_t i = 0; i < (batch ? whole.arr.size() : 1); i++) {
 			Message m;
 			std::string e;
-			if (!decode_message(body.substr(0, end), one, 0, end, m, e)) return text_error(400, "malformed payload: " + e);
+			if (!decode_message(batch ? whole.arr[i] : whole, m, e)) return text_error(400, "malformed payload: " + e);
 			messages.push_back(std::move(m));
 		}
 	}
@@ -1692,7 +1632,7 @@ HttpResponse serve(const HttpRequest &req, Devices &devices)
 		return r;
 	}
 
-	Session session{devices, tool_set(host_control_allowed(), devices.text_available && devices.text_available(), devices), body};
+	Session session{devices, tool_set(host_control_allowed(), devices.text_available && devices.text_available(), devices)};
 	std::vector<std::string> responses;
 	std::set<std::string> answered;  // a batch's calls by id: a repeated id is answered once
 	bool listen = false;
@@ -1700,7 +1640,7 @@ HttpResponse serve(const HttpRequest &req, Devices &devices)
 		if (!m.request || m.id.kind == Id::Kind::none) continue;
 		if (!answered.insert(m.id.json()).second) continue;
 		listen = listen || m.method == "subscriptions/listen";
-		responses.push_back(handle_call(session, m, method_infos().at(m.method)));
+		responses.push_back(handle_call(session, m));
 	}
 	HttpResponse r;
 	r.content_type = "application/json";

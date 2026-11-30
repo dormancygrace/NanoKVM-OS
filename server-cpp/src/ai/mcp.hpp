@@ -6,7 +6,8 @@
 // screenshots, read the screen text and the host's state, and, while the administrator allows host control, press
 // the power button, change the virtual disk's medium and send Wake-on-LAN. The answers are those of the Go MCP SDK
 // (modelcontextprotocol/go-sdk with google/jsonschema-go) for the protocol versions up to 2025-11-25: the same
-// status codes, messages, tool list, argument validation and results.
+// status codes, tool list, argument validation and results. A request that is not a JSON-RPC message, or whose
+// params have the wrong type, is refused with the same status and code but in this server's own words.
 //
 // This file is the protocol and the tools on top of Devices; mcp_routes.cpp connects them to the server.
 

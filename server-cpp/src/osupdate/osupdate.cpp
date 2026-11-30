@@ -5,6 +5,7 @@
 #include "osupdate/osupdate.hpp"
 
 #include "common/gojson.hpp"
+#include "common/oserr.hpp"
 #include "common/process.hpp"
 #include "osupdate/apkrun.hpp"
 #include "osupdate/files.hpp"
@@ -63,7 +64,7 @@ std::optional<UpdateLock> recovery_lock(Error &error)
 	struct stat st{};
 	if (::lstat(base, &st) != 0 || !S_ISDIR(st.st_mode)) return error = "unsafe update state directory", std::nullopt;
 	int fd = ::open((std::string(base) + "/lock").c_str(), O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0600);
-	if (fd < 0) return error = goerr::errno_text(errno), std::nullopt;
+	if (fd < 0) return error = oserr::errno_text(errno), std::nullopt;
 	UpdateLock lock(fd);
 	if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) return error = "unsafe update lock", std::nullopt;
 	if (::flock(fd, LOCK_EX | LOCK_NB) != 0) return error = "another update operation is in progress", std::nullopt;
@@ -96,9 +97,9 @@ std::string dir_of(const std::string &name)
 Error sync_dir(const std::string &name)
 {
 	int fd = ::open(name.c_str(), O_RDONLY | O_CLOEXEC);
-	if (fd < 0) return goerr::path_error("open", name, errno);
+	if (fd < 0) return oserr::path_error("open", name, errno);
 	Error e;
-	if (::fsync(fd) != 0) e = goerr::path_error("sync", name, errno);
+	if (::fsync(fd) != 0) e = oserr::path_error("sync", name, errno);
 	::close(fd);
 	return e;
 }
@@ -117,11 +118,11 @@ int create_temp(const std::string &dir, std::string &name, Error &error)
 		int fd = ::open(name.c_str(), O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
 		if (fd >= 0) return fd;
 		if (errno != EEXIST) {
-			error = goerr::path_error("open", dir + "/.write-*", errno);
+			error = oserr::path_error("open", dir + "/.write-*", errno);
 			return -1;
 		}
 	}
-	error = goerr::path_error("open", dir + "/.write-*", EEXIST);
+	error = oserr::path_error("open", dir + "/.write-*", EEXIST);
 	return -1;
 }
 
@@ -131,20 +132,20 @@ Error write_temp_and_rename(const std::string &name, const std::string &data, un
 	Error error;
 	int fd = create_temp(dir, tmp, error);
 	if (fd < 0) return error;
-	if (::fchmod(fd, like ? (like->st_mode & 0777) : mode) != 0) error = goerr::path_error("chmod", tmp, errno);
-	if (error.empty() && like && ::fchown(fd, like->st_uid, like->st_gid) != 0) error = goerr::path_error("chown", tmp, errno);
+	if (::fchmod(fd, like ? (like->st_mode & 0777) : mode) != 0) error = oserr::path_error("chmod", tmp, errno);
+	if (error.empty() && like && ::fchown(fd, like->st_uid, like->st_gid) != 0) error = oserr::path_error("chown", tmp, errno);
 	std::size_t off = 0;
 	while (error.empty() && off < data.size()) {
 		ssize_t n = ::write(fd, data.data() + off, data.size() - off);
 		if (n < 0 && errno == EINTR) continue;
-		if (n < 0) error = goerr::path_error("write", tmp, errno);
+		if (n < 0) error = oserr::path_error("write", tmp, errno);
 		else off += static_cast<std::size_t>(n);
 	}
-	if (error.empty() && ::fsync(fd) != 0) error = goerr::path_error("sync", tmp, errno);
-	if (::close(fd) != 0 && error.empty()) error = goerr::path_error("close", tmp, errno);
+	if (error.empty() && ::fsync(fd) != 0) error = oserr::path_error("sync", tmp, errno);
+	if (::close(fd) != 0 && error.empty()) error = oserr::path_error("close", tmp, errno);
 	if (error.empty() && ::rename(tmp.c_str(), name.c_str()) != 0) {
 		int e = errno;
-		error = "rename " + tmp + " " + name + ": " + goerr::errno_text(e);
+		error = "rename " + tmp + " " + name + ": " + oserr::errno_text(e);
 	}
 	if (!error.empty()) {
 		::unlink(tmp.c_str());
@@ -167,12 +168,12 @@ Error write_repositories(const std::string &data)
 	if (::realpath(repositories_path, resolved)) {
 		name = resolved;
 	} else if (errno != ENOENT) {
-		return goerr::path_error("lstat", repositories_path, errno);
+		return oserr::path_error("lstat", repositories_path, errno);
 	}
 	struct stat st{};
 	if (::stat(name.c_str(), &st) != 0) {
 		if (errno == ENOENT) return write_atomic(name, data, 0644);
-		return goerr::path_error("stat", name, errno);
+		return oserr::path_error("stat", name, errno);
 	}
 	return write_temp_and_rename(name, data, 0, &st);
 }
@@ -181,7 +182,7 @@ bool start_detached(const std::vector<std::string> &argv, int output_fd, int loc
 {
 	int report[2];
 	if (::pipe2(report, O_CLOEXEC) != 0) {
-		error = goerr::errno_text(errno);
+		error = oserr::errno_text(errno);
 		return false;
 	}
 	std::vector<char *> args;
@@ -189,7 +190,7 @@ bool start_detached(const std::vector<std::string> &argv, int output_fd, int loc
 	args.push_back(nullptr);
 	pid_t pid = ::fork();
 	if (pid < 0) {
-		error = goerr::start_error(argv[0], errno);
+		error = oserr::start_error(argv[0], errno);
 		::close(report[0]);
 		::close(report[1]);
 		return false;
@@ -226,7 +227,7 @@ bool start_detached(const std::vector<std::string> &argv, int output_fd, int loc
 		int status = 0;
 		while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {
 		}
-		error = goerr::start_error(argv[0], exec_errno);
+		error = oserr::start_error(argv[0], exec_errno);
 		return false;
 	}
 	std::thread([pid] {
@@ -693,7 +694,7 @@ std::optional<std::map<std::string, std::string>> installed_versions(Error &erro
 {
 	DbStamp stamp;
 	int err = 0;
-	if (!db_stamp(stamp, err)) return error = goerr::path_error("stat", installed_db_path, err), std::nullopt;
+	if (!db_stamp(stamp, err)) return error = oserr::path_error("stat", installed_db_path, err), std::nullopt;
 	std::lock_guard lock(versions_mutex);
 	if (!versions_cache || !(stamp == versions_stamp)) {
 		auto data = files::read(installed_db_path, err);
@@ -819,14 +820,14 @@ Error save_apk_status(const ApkStatus &s)
 	if (auto e = files::mkdir_all(apk_state_dir, 0700); !e.empty()) return e;
 	std::string tmp = std::string(apk_state_dir) + "/state.tmp";
 	int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
-	if (fd < 0) return goerr::path_error("open", tmp, errno);
+	if (fd < 0) return oserr::path_error("open", tmp, errno);
 	std::string data = to_json(s);
 	Error e;
-	if (::write(fd, data.data(), data.size()) != static_cast<ssize_t>(data.size())) e = goerr::path_error("write", tmp, errno);
+	if (::write(fd, data.data(), data.size()) != static_cast<ssize_t>(data.size())) e = oserr::path_error("write", tmp, errno);
 	::close(fd);
 	if (!e.empty()) return e;
 	if (::rename(tmp.c_str(), (std::string(apk_state_dir) + "/state.json").c_str()) != 0)
-		return "rename " + tmp + " " + apk_state_dir + "/state.json: " + goerr::errno_text(errno);
+		return "rename " + tmp + " " + apk_state_dir + "/state.json: " + oserr::errno_text(errno);
 	return "";
 }
 
@@ -875,7 +876,7 @@ Error start_apk(const std::string &action)
 	if (auto err = save_apk_status(s); !err.empty()) return err;
 	std::string log_path = std::string(apk_state_dir) + "/operation.log";
 	int log = ::open(log_path.c_str(), O_CREAT | O_TRUNC | O_WRONLY | O_CLOEXEC, 0600);
-	if (log < 0) return goerr::path_error("open", log_path, errno);
+	if (log < 0) return oserr::path_error("open", log_path, errno);
 	bool started = start_detached({helper, "apk-inherited", action}, log, l->fd(), e);
 	::close(log);
 	if (!started) {
@@ -993,7 +994,7 @@ namespace {
 std::optional<UpdateLock> lock_community_db(Error &error)
 {
 	int fd = ::open("/lib/apk/db/lock", O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
-	if (fd < 0) return error = goerr::errno_text(errno), std::nullopt;
+	if (fd < 0) return error = oserr::errno_text(errno), std::nullopt;
 	if (::flock(fd, LOCK_EX | LOCK_NB) != 0) {
 		::close(fd);
 		return error = "apk database is in use", std::nullopt;

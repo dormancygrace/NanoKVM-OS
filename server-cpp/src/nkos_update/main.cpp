@@ -4,9 +4,8 @@
 //   recovery-resume | recovery-reboot | refresh-indexes | apk ACTION
 //   apk-inherited ACTION | software-inherited ACTION PACKAGE   (the update lock inherited as descriptor 3)
 
-#include "osupdate/goerr.hpp"
-#include "osupdate/goerr.hpp"
 #include "osupdate/internal.hpp"
+#include "common/oserr.hpp"
 #include "osupdate/osupdate.hpp"
 #include "recovery/recovery.hpp"
 
@@ -67,7 +66,7 @@ int main(int argc, char **argv)
 		return fail("invalid inherited update lock");
 	// The helper keeps the lock; the services it launches do not.
 	::fcntl(3, F_SETFD, FD_CLOEXEC);
-	if (::flock(3, LOCK_EX | LOCK_NB) != 0) return fail(goerr::errno_text(errno));
+	if (::flock(3, LOCK_EX | LOCK_NB) != 0) return fail(oserr::errno_text(errno));
 	std::string e = apk ? osupdate::run_apk(args[2]) : osupdate::run_software(args[2], args[3]);
 	if (!e.empty()) return fail(e);
 	return 0;

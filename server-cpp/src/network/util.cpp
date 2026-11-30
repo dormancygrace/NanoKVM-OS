@@ -347,48 +347,6 @@ Error make_error(std::string text) { return Error{0, std::move(text)}; }
 
 Error wrap(const std::string &prefix, const Error &err) { return Error{err.code, prefix + ": " + err.text}; }
 
-std::string errno_text(int code)
-{
-	switch (code) {
-	case EPERM: return "operation not permitted";
-	case ENOENT: return "no such file or directory";
-	case ESRCH: return "no such process";
-	case EINTR: return "interrupted system call";
-	case EIO: return "input/output error";
-	case ENXIO: return "no such device or address";
-	case E2BIG: return "argument list too long";
-	case ENOEXEC: return "exec format error";
-	case EBADF: return "bad file descriptor";
-	case EAGAIN: return "resource temporarily unavailable";
-	case ENOMEM: return "cannot allocate memory";
-	case EACCES: return "permission denied";
-	case EBUSY: return "device or resource busy";
-	case EEXIST: return "file exists";
-	case EXDEV: return "invalid cross-device link";
-	case ENODEV: return "no such device";
-	case ENOTDIR: return "not a directory";
-	case EISDIR: return "is a directory";
-	case EINVAL: return "invalid argument";
-	case ENFILE: return "too many open files in system";
-	case EMFILE: return "too many open files";
-	case ETXTBSY: return "text file busy";
-	case EFBIG: return "file too large";
-	case ENOSPC: return "no space left on device";
-	case EROFS: return "read-only file system";
-	case EMLINK: return "too many links";
-	case EPIPE: return "broken pipe";
-	case ENAMETOOLONG: return "file name too long";
-	case ENOTEMPTY: return "directory not empty";
-	case ELOOP: return "too many levels of symbolic links";
-	case ECONNREFUSED: return "connection refused";
-	case ETIMEDOUT: return "connection timed out";
-	case EDQUOT: return "disk quota exceeded";
-	case ENETUNREACH: return "network is unreachable";
-	case EADDRINUSE: return "address already in use";
-	}
-	return "errno " + std::to_string(code);
-}
-
 Error path_error(const char *op, const std::string &path, int code)
 {
 	return Error{code, std::string(op) + " " + path + ": " + errno_text(code)};
@@ -1291,7 +1249,7 @@ RunResult run(const std::vector<std::string> &argv, const RunOptions &options)
 		if (r.exit_code != 0) r.error = "exit status " + std::to_string(r.exit_code);
 	} else if (WIFSIGNALED(status)) {
 		int sig = WTERMSIG(status);
-		r.error = std::string("signal: ") + (sig == SIGKILL ? "killed" : sig == SIGTERM ? "terminated" : ::strsignal(sig));
+		r.error = "signal: " + oserr::signal_text(sig);
 	}
 	if (killed && r.error.empty()) r.error = "signal: killed";
 	if (delay_expired && r.error.empty()) r.error = "exec: WaitDelay expired before I/O complete";

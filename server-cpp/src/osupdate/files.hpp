@@ -2,7 +2,8 @@
 
 // File helpers of the update and recovery code, with Go's error texts (os.ReadFile, os.Stat, os.MkdirAll).
 
-#include "osupdate/goerr.hpp"
+
+#include "common/oserr.hpp"
 
 #include <cerrno>
 #include <fcntl.h>
@@ -50,7 +51,7 @@ inline std::optional<std::string> read(const std::string &path)
 // os.ReadFile's error text.
 inline std::string read_error(const std::string &path, int err)
 {
-	return goerr::path_error(err == EISDIR ? "read" : "open", path, err);
+	return oserr::path_error(err == EISDIR ? "read" : "open", path, err);
 }
 
 // os.Stat succeeds.
@@ -66,7 +67,7 @@ inline std::string mkdir_all(const std::string &path, unsigned mode)
 	struct stat st{};
 	if (::stat(path.c_str(), &st) == 0) {
 		if (S_ISDIR(st.st_mode)) return "";
-		return goerr::path_error("mkdir", path, ENOTDIR);
+		return oserr::path_error("mkdir", path, ENOTDIR);
 	}
 	auto slash = path.find_last_of('/');
 	if (slash != std::string::npos && slash > 0) {
@@ -76,7 +77,7 @@ inline std::string mkdir_all(const std::string &path, unsigned mode)
 	if (::mkdir(path.c_str(), mode) != 0) {
 		int e = errno;
 		if (::lstat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) return "";
-		return goerr::path_error("mkdir", path, e);
+		return oserr::path_error("mkdir", path, e);
 	}
 	return "";
 }

@@ -5,6 +5,8 @@
 // values (mime.FormatMediaType), and the text of Go's error values (os.PathError, os.LinkError, the errno messages
 // of the syscall package, exec's exit status), which several answers pass on to the page as Go wrote them.
 
+#include "common/oserr.hpp"
+
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -35,12 +37,10 @@ bool is_space(char32_t r);
 // len(utf16.Encode([]rune(s))).
 std::size_t utf16_length(std::string_view s);
 
-// Error texts. errno_text is the syscall package's message ("no such file or directory").
-std::string errno_text(int err);
-// os.PathError: "op path: text".
-std::string path_error(std::string_view op, std::string_view path, int err);
-// exec.ExitError for a wait status ("exit status 1", "signal: killed").
-std::string exit_text(int exit_code, int signal);
+// Error texts (common/oserr.hpp).
+using oserr::errno_text;
+using oserr::exit_text;
+using oserr::path_error;
 
 // An error as Go would have it: the text, the errno behind it (errors.Is checks) and, for the storage family's own
 // sentinel errors, a tag.

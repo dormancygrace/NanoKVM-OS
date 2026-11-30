@@ -6,6 +6,8 @@
 // device's ECDSA P-256 self-signed pair. OpenSSL does the cryptography (hashes, signatures, curve arithmetic, key
 // generation); the decisions follow Go's code.
 
+#include "common/oserr.hpp"
+
 #include <cstdint>
 #include <expected>
 #include <map>
@@ -97,10 +99,8 @@ std::string generate_certificate_files(const std::string &crt, const std::string
 
 // os.ReadFile with Go's error texts ("open /path: no such file or directory").
 std::optional<std::string> read_file(const std::string &path, std::string &error);
-// A Go *PathError text for errno.
-std::string path_error(std::string_view op, const std::string &path, int err);
-// Go's syscall.Errno text.
-std::string errno_text(int err);
+using oserr::errno_text;
+using oserr::path_error;
 
 // Time formats: "2006-01-02" and RFC 3339 in UTC.
 std::string format_date(std::int64_t unix);

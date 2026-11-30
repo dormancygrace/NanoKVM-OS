@@ -2,7 +2,8 @@
 
 // Go's path/filepath and os helpers the extensions family needs, with Go's semantics and error texts.
 
-#include "osupdate/goerr.hpp"
+
+#include "common/oserr.hpp"
 
 #include <cerrno>
 #include <fcntl.h>
@@ -44,7 +45,7 @@ inline std::string dir(const std::string &path)
 	return slash == 0 ? "/" : path.substr(0, slash);
 }
 
-inline std::string path_error(std::string_view op, const std::string &path, int err) { return goerr::path_error(op, path, err); }
+using oserr::path_error;
 
 // os.ReadFile, with the errno of a failure.
 inline std::optional<std::string> read_file(const std::string &path, int &err)

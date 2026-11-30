@@ -4,6 +4,7 @@
 // helper's stdout and stderr (the operation log).
 
 #include "common/process.hpp"
+#include "common/oserr.hpp"
 #include "osupdate/files.hpp"
 #include "osupdate/gostr.hpp"
 #include "osupdate/internal.hpp"
@@ -53,8 +54,8 @@ void say(const std::string &text) { (void)!::write(1, text.data(), text.size());
 Error sync_path(const std::string &path)
 {
 	int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
-	if (fd < 0) return goerr::path_error("open", path, errno);
-	Error e = ::fsync(fd) == 0 ? "" : goerr::path_error("sync", path, errno);
+	if (fd < 0) return oserr::path_error("open", path, errno);
+	Error e = ::fsync(fd) == 0 ? "" : oserr::path_error("sync", path, errno);
 	::close(fd);
 	return e;
 }
@@ -69,7 +70,7 @@ Error install_rollback_recovery()
 	if (auto e = sync_path(recovery_script); !e.empty()) return e;
 	if (::symlink(recovery_script, recovery_link) != 0) {
 		int e = errno;
-		if (e != EEXIST) return "symlink " + std::string(recovery_script) + " " + recovery_link + ": " + goerr::errno_text(e);
+		if (e != EEXIST) return "symlink " + std::string(recovery_script) + " " + recovery_link + ": " + oserr::errno_text(e);
 		char target[4096];
 		ssize_t n = ::readlink(recovery_link, target, sizeof target);
 		if (n < 0 || std::string(target, static_cast<std::size_t>(n)) != recovery_script) return "unexpected rollback recovery service link";
@@ -85,14 +86,14 @@ Error install_rollback_recovery()
 Error remove_rollback_recovery()
 {
 	for (const char *path : {recovery_link, recovery_script})
-		if (int e = files::remove(path); e && e != ENOENT) return goerr::path_error("remove", path, e);
+		if (int e = files::remove(path); e && e != ENOENT) return oserr::path_error("remove", path, e);
 	return "";
 }
 
 Error run_wait(const std::vector<std::string> &argv)
 {
 	int report[2];
-	if (::pipe2(report, O_CLOEXEC) != 0) return goerr::errno_text(errno);
+	if (::pipe2(report, O_CLOEXEC) != 0) return oserr::errno_text(errno);
 	std::vector<char *> args;
 	for (const auto &a : argv) args.push_back(const_cast<char *>(a.c_str()));
 	args.push_back(nullptr);
@@ -100,7 +101,7 @@ Error run_wait(const std::vector<std::string> &argv)
 	if (pid < 0) {
 		::close(report[0]);
 		::close(report[1]);
-		return goerr::start_error(argv[0], errno);
+		return oserr::start_error(argv[0], errno);
 	}
 	if (pid == 0) {
 		int null = ::open("/dev/null", O_RDWR);
@@ -123,9 +124,9 @@ Error run_wait(const std::vector<std::string> &argv)
 	int status = 0;
 	while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {
 	}
-	if (failed) return goerr::start_error(argv[0], exec_errno);
+	if (failed) return oserr::start_error(argv[0], exec_errno);
 	if (WIFEXITED(status) && WEXITSTATUS(status) == 0) return "";
-	return WIFEXITED(status) ? goerr::exit_text(WEXITSTATUS(status), 0) : goerr::exit_text(-1, WTERMSIG(status));
+	return WIFEXITED(status) ? oserr::exit_text(WEXITSTATUS(status), 0) : oserr::exit_text(-1, WTERMSIG(status));
 }
 
 Error run_apk(const std::string &action)
@@ -257,7 +258,7 @@ Error run_scheduled_index_refresh()
 	std::string log_path = std::string(apk_state_dir) + "/software.log";
 	int log = ::open(log_path.c_str(), O_CREAT | O_TRUNC | O_WRONLY | O_CLOEXEC, 0600);
 	if (log < 0) {
-		Error err = goerr::path_error("open", log_path, errno);
+		Error err = oserr::path_error("open", log_path, errno);
 		(void)save_software_status(SoftwareStatus{"failed", "refresh", "", err, ""});
 		return err;
 	}

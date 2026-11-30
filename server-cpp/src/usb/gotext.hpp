@@ -3,6 +3,8 @@
 // Text as the Go server treats it, where its answers show it: UTF-8 decoding (utf8.DecodeRune), unicode.IsPrint,
 // strings.TrimSpace, strconv.Quote (%q), and a string or a float64 as encoding/json writes them.
 
+#include "common/oserr.hpp"
+
 #include <cstddef>
 #include <string>
 #include <string_view>
@@ -29,8 +31,7 @@ std::string json_string(std::string_view s);
 // json.Marshal of a float64 (finite).
 std::string json_float(double f);
 
-// syscall.Errno.Error (Go's own table of the Linux errors).
-std::string errno_text(int err);
+using oserr::errno_text;
 // fmt's %-Ns: s padded with spaces to width runes.
 std::string pad_right(std::string_view s, std::size_t width);
 

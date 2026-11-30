@@ -106,6 +106,7 @@ add_executable(NanoKVM-Server
   src/ai/routes.cpp
   src/common/log.cpp
   src/common/loop.cpp
+  src/common/oserr.cpp
   src/common/process.cpp
   src/common/tz.cpp
   src/common/image.cpp
@@ -330,7 +331,7 @@ target_link_options(nkos-apply-updates PRIVATE -static-libstdc++ -static-libgcc)
 
 # nkos-usb-internet: USB internet sharing for S30usbnet and its watcher (no libkvm, no lws).
 add_executable(nkos-usb-internet tools/nkos-usb-internet.cpp src/usb/usbinternet.cpp
-  src/usb/gotext.cpp src/config/yaml.cpp src/common/process.cpp)
+  src/usb/gotext.cpp src/config/yaml.cpp src/common/oserr.cpp src/common/process.cpp)
 target_include_directories(nkos-usb-internet PRIVATE src ${CMAKE_BINARY_DIR}/third_party ${GLAZE_ROOT}/include)
 target_compile_options(nkos-usb-internet PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
 target_link_options(nkos-usb-internet PRIVATE -static-libstdc++ -static-libgcc)
@@ -340,6 +341,7 @@ target_link_options(nkos-usb-internet PRIVATE -static-libstdc++ -static-libgcc)
 add_executable(nkos-update
   src/nkos_update/main.cpp
   src/common/log.cpp
+  src/common/oserr.cpp
   src/common/process.cpp
   src/config/yaml.cpp
   src/osupdate/apkrun.cpp
@@ -360,7 +362,7 @@ target_link_libraries(nkos-update PRIVATE ${OPENSSL_ROOT}/libcrypto.so pthread)
 # nkos-standby, the RAM helper of network standby (src/standby/helper.cpp). Fully static: the server's preparation
 # refuses a helper with a program interpreter, and it runs from the RAM root after the SD card is released. OpenSSL
 # for its HTTPS listener; nothing of the server's other libraries.
-add_executable(nkos-standby src/standby/helper.cpp src/standby/core.cpp src/storage/go.cpp)
+add_executable(nkos-standby src/standby/helper.cpp src/standby/core.cpp src/storage/go.cpp src/common/oserr.cpp)
 target_include_directories(nkos-standby PRIVATE src ${OPENSSL_ROOT}/include)
 target_compile_options(nkos-standby PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
 target_link_options(nkos-standby PRIVATE -static)

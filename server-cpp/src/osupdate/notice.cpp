@@ -4,6 +4,7 @@
 // /run, compared with the installed packages. The Alpine indexes are left to the Software page.
 
 #include "common/log.hpp"
+#include "common/oserr.hpp"
 #include "osupdate/files.hpp"
 #include "osupdate/godecode.hpp"
 #include "osupdate/gostr.hpp"
@@ -169,7 +170,7 @@ Error set_notice_enabled(bool enabled)
 {
 	if (enabled) {
 		int e = files::remove(notice_disabled_path);
-		if (e && e != ENOENT) return goerr::path_error("remove", notice_disabled_path, e);
+		if (e && e != ENOENT) return oserr::path_error("remove", notice_disabled_path, e);
 		return "";
 	}
 	return write_atomic(notice_disabled_path, "", 0644);
@@ -229,14 +230,14 @@ std::optional<UpdateLock> lock_notice(bool wait, bool &busy, Error &error)
 	busy = false;
 	if (auto e = files::mkdir_all(apk_state_dir, 0700); !e.empty()) return error = e, std::nullopt;
 	int fd = ::open((std::string(apk_state_dir) + "/notice.lock").c_str(), O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0600);
-	if (fd < 0) return error = goerr::errno_text(errno), std::nullopt;
+	if (fd < 0) return error = oserr::errno_text(errno), std::nullopt;
 	UpdateLock lock(fd);
 	struct stat st{};
 	if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) return error = "unsafe notice lock", std::nullopt;
 	auto deadline = apkrun::Clock::now() + check_timeout;
 	for (;;) {
 		if (::flock(fd, LOCK_EX | LOCK_NB) == 0) return lock;
-		if (errno != EWOULDBLOCK && errno != EINTR) return error = goerr::errno_text(errno), std::nullopt;
+		if (errno != EWOULDBLOCK && errno != EINTR) return error = oserr::errno_text(errno), std::nullopt;
 		if (!wait) {
 			busy = true;
 			return std::nullopt;

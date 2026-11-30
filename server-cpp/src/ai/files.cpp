@@ -9,13 +9,6 @@
 
 namespace nkos::ai {
 
-std::string errno_text(int e)
-{
-	std::string s = std::strerror(e);
-	if (s.size() > 1 && s[0] >= 'A' && s[0] <= 'Z' && !(s[1] >= 'A' && s[1] <= 'Z')) s[0] = static_cast<char>(s[0] - 'A' + 'a');
-	return s;
-}
-
 int read_file(const std::string &path, std::string &out)
 {
 	out.clear();

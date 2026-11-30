@@ -177,7 +177,7 @@ export const RemoteImage = ({ isOpen, source, onConnected }: Props) => {
         )}
       </p>
       {!status.connected && !connecting && source === 'browser' && (
-        <label className="flex h-10 cursor-pointer items-center justify-center rounded-xl border-2 border-solid border-neutral-600 transition hover:bg-neutral-500">
+        <label className="flex h-10 cursor-pointer items-center justify-center rounded-xl border-2 border-solid border-neutral-600 transition focus-within:outline-2 focus-within:outline-blue-400 hover:bg-neutral-500">
           <span className="w-full truncate px-2 text-center text-sm text-neutral-100">
             {file ? file.name : t('image.remote.select')}
           </span>

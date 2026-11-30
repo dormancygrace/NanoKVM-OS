@@ -5,6 +5,7 @@
 #include "auth/session.hpp"
 #include "common/fs.hpp"
 #include "common/log.hpp"
+#include "common/oserr.hpp"
 #include "common/process.hpp"
 #include "config/config.hpp"
 
@@ -46,6 +47,18 @@ struct ClockReq {
 
 using fs::read_file;
 
+// A settings file: its text, nullopt when it does not exist, or nullopt and error set when it exists and cannot be
+// read (nothing may then be written in its place).
+std::optional<std::string> read_setting(const std::string &path, std::string &error)
+{
+	std::string data;
+	const char *op = nullptr;
+	int e = read_file(path, data, &op);
+	if (e == 0) return data;
+	if (e != ENOENT) error = oserr::path_error(op, path, e);
+	return std::nullopt;
+}
+
 std::string trim(const std::string &s)
 {
 	auto a = s.find_first_not_of(" \t\r\n");
@@ -86,9 +99,10 @@ std::optional<std::string> zone_data(const std::string &name, std::string &error
 		error = "unknown time zone";
 		return std::nullopt;
 	}
-	auto data = read_file("/usr/share/zoneinfo/" + name);
+	std::string path = "/usr/share/zoneinfo/" + name, read_error;
+	auto data = read_setting(path, read_error);
 	if (!data) {
-		error = "unknown time zone; install tzdata";
+		error = read_error.empty() ? "unknown time zone; install tzdata" : read_error;
 		return std::nullopt;
 	}
 	if (data->size() < 44 || data->compare(0, 4, "TZif") != 0) {
@@ -140,16 +154,19 @@ std::optional<std::string> validate(const TimeConfig &c)
 std::pair<TimeConfig, std::optional<std::string>> read_config()
 {
 	TimeConfig c;
-	if (auto data = read_file(std::string(etc) + "/kvm/date-time.json")) {
+	std::string error;
+	if (auto data = read_setting(std::string(etc) + "/kvm/date-time.json", error)) {
 		if (auto e = glz::read<glz::opts{.error_on_unknown_keys = false}>(c, *data); e) return {c, "invalid date-time.json"};
 		if (c.dateFormat.empty()) c.dateFormat = "auto";
 		return {c, validate(c)};
 	}
-	if (auto tz = read_file(std::string(etc) + "/timezone")) {
-		std::string error;
-		if (zone_data(trim(*tz), error)) c.timezone = trim(*tz);
+	if (!error.empty()) return {c, error};
+	if (auto tz = read_setting(std::string(etc) + "/timezone", error)) {
+		std::string zone_error;
+		if (zone_data(trim(*tz), zone_error)) c.timezone = trim(*tz);
 	}
-	if (auto conf = read_file(std::string(etc) + "/chrony.conf")) {
+	if (!error.empty()) return {c, error};
+	if (auto conf = read_setting(std::string(etc) + "/chrony.conf", error)) {
 		std::vector<std::string> servers;
 		std::istringstream in(*conf);
 		std::string line;
@@ -159,6 +176,7 @@ std::pair<TimeConfig, std::optional<std::string>> read_config()
 		}
 		if (!servers.empty()) c.servers = servers;
 	}
+	if (!error.empty()) return {c, error};
 	return {c, std::nullopt};
 }
 
@@ -191,8 +209,10 @@ std::optional<std::string> save_config(TimeConfig c)
 	if (read_error) return read_error;
 	std::string error;
 	auto tz = zone_data(c.timezone, error);
+	if (!tz) return error;
 	std::string ntp_path = std::string(etc) + "/chrony.conf";
-	std::string ntp = read_file(ntp_path).value_or("");
+	std::string ntp = read_setting(ntp_path, error).value_or("");
+	if (!error.empty()) return error;
 	std::string json;
 	struct Pretty : glz::opts {
 		std::uint8_t indentation_width = 2;
@@ -217,7 +237,11 @@ std::optional<std::string> save_config(TimeConfig c)
 		}
 	};
 	for (const auto &[path, data] : files) {
-		auto before = read_file(path);
+		auto before = read_setting(path, error);
+		if (!error.empty()) {
+			rollback();
+			return error;
+		}
 		backups.push_back({path, before.value_or(""), !before});
 		if (!config::atomic_write(path, data, 0644)) {
 			rollback();
@@ -263,7 +287,10 @@ void date_time(http::Response &res)
 		std::lock_guard lock(store_mutex);
 		return read_config();
 	}();
-	if (error) return api::err(res, -1, "Cannot read date and time settings");
+	if (error) {
+		log::warn("read date and time settings: {}", *error);
+		return api::err(res, -1, "Cannot read date and time settings");
+	}
 	bool synced = chrony_synchronized().value_or(false);
 	std::string config_json;
 	(void)glz::write_json(cfg, config_json);
@@ -322,7 +349,10 @@ void add_time_routes(http::Router &router)
 				std::lock_guard lock(store_mutex);
 				return read_config().first.timezone;
 			}();
-			if (save_config(cfg)) return api::err(out, -2, "Cannot apply date and time settings; previous configuration was restored where possible");
+			if (auto e = save_config(cfg)) {
+				log::warn("save date and time settings: {}", *e);
+				return api::err(out, -2, "Cannot apply date and time settings; previous configuration was restored where possible");
+			}
 			struct stat st{};
 			if (previous_zone != cfg.timezone || ::stat(crond_zone_stale, &st) == 0) {
 				if (auto e = restart_crond_for_zone()) {

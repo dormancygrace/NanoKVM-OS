@@ -155,6 +155,7 @@ struct Exchange {
 	int status = 0;
 	std::vector<std::pair<std::string, std::string>> headers;
 	bool redirect = false, accepted = false, oversized = false, refused = false, handshake_failed = false;
+	bool opened_allowed_socket = false;
 	std::size_t received = 0;
 	Error failure;
 	Failure kind;
@@ -290,7 +291,9 @@ curl_socket_t on_open_socket(void *user, curlsocktype, curl_sockaddr *address)
 		c->x->refused = true;
 		return CURL_SOCKET_BAD;
 	}
-	return ::socket(address->family, address->socktype | SOCK_CLOEXEC, address->protocol);
+	auto fd = ::socket(address->family, address->socktype | SOCK_CLOEXEC, address->protocol);
+	if (fd != CURL_SOCKET_BAD) c->x->opened_allowed_socket = true;
+	return fd;
 }
 
 } // namespace
@@ -359,7 +362,7 @@ Error HttpSource::fetch_once(const std::shared_ptr<Context> &attempt, const go::
 			}
 			return x.failure;
 		}
-		if (x.refused) return Error::of(err_local_address);
+		if (x.refused && !x.opened_allowed_socket && rc != CURLE_OK) return Error::of(err_local_address);
 		if (x.oversized) {
 			kind = Failure{};
 			failure = &kind;

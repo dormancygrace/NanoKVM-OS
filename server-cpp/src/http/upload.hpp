@@ -62,7 +62,10 @@ public:
 	// Opens path with flags (O_WRONLY and O_CLOEXEC are added) and mode; nullptr with error set when it fails.
 	static std::shared_ptr<FileWriter> open(const std::string &path, int flags, unsigned mode, std::string &error);
 	~FileWriter();
-	void write(std::string_view data);
+	// Queues data; false (with the reason in failure()) once an earlier write has failed: the caller stops the
+	// upload then instead of reading the rest of the body for nothing.
+	bool write(std::string_view data);
+	std::string failure();
 	// The request whose body is written here. Loop thread, before the first write.
 	void feeds(std::uint64_t request_id) { request_ = request_id; }
 	// Whether the request is held for the disk now (a stall timer must not count that time). Loop thread.

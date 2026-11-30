@@ -49,6 +49,9 @@ class Context : public std::enable_shared_from_this<Context> {
 public:
 	static std::shared_ptr<Context> make(std::shared_ptr<Context> parent = nullptr,
 	                                     SteadyClock::time_point deadline = SteadyClock::time_point::max());
+	// A child that goes away uncancelled takes its hook off the parent, as the deferred cancel of
+	// context.WithTimeout does: otherwise every finished read would leave one on the source for its lifetime.
+	~Context();
 	void cancel();
 	bool canceled() const;
 	bool expired() const { return SteadyClock::now() >= deadline_; }

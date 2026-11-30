@@ -5,6 +5,7 @@
 #include "common/loop.hpp"
 #include "common/process.hpp"
 #include "common/time.hpp"
+#include "storage/storage.hpp"
 
 #include <glaze/glaze.hpp>
 
@@ -568,6 +569,9 @@ std::function<void()> hold_closed()
 void reset_usb_phy(std::function<void(std::string error)> done)
 {
 	loop::blocking([done = std::move(done)] {
+		// restart_phy unbinds and rebinds the gadget and rewrites the drive's name: not while a mount or a
+		// composition change writes the same files.
+		std::lock_guard gadget(storage::gadget_mutex());
 		auto wait_both = [](Job::Kind kind) {
 			std::promise<bool> k, m;
 			auto fk = k.get_future(), fm = m.get_future();

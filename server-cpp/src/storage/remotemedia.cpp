@@ -310,8 +310,11 @@ std::unique_ptr<NbdDevice> NbdDevice::open(std::uint64_t size, ReadBlock read, E
 void NbdDevice::close()
 {
 	std::call_once(once_, [this] {
-		if (user_ >= 0) ::shutdown(user_, SHUT_RDWR);
+		// The disconnect goes first, while the socket is still open: the kernel sends NBD_CMD_DISC (nbd_serve
+		// returns on it) and treats the closing socket as expected, instead of logging a failed receive and a
+		// failed disconnect on a socket already shut.
 		if (file_ >= 0) (void)nbd_ioctl(file_, nbd_disconnect, 0);
+		if (user_ >= 0) ::shutdown(user_, SHUT_RDWR);
 		if (doit_.joinable()) doit_.join();
 		if (file_ >= 0) (void)nbd_ioctl(file_, nbd_clear_sock, 0);
 		if (kernel_ >= 0) ::close(kernel_);

@@ -208,15 +208,23 @@ FileWriter::~FileWriter()
 	if (fd_ >= 0) ::close(fd_);
 }
 
-void FileWriter::write(std::string_view data)
+bool FileWriter::write(std::string_view data)
 {
 	std::unique_lock lock(mutex_);
-	if (aborting_ || finishing_ || !error_.empty()) return;
+	if (!error_.empty()) return false;
+	if (aborting_ || finishing_) return true;
 	queue_.emplace_back(data);
 	queued_ += data.size();
 	cv_.notify_one();
 	// The card is slower than the network: the request waits, not the loop (see the header).
 	if (queued_ > queue_high && request_ && !holding_ && pause_request_body(request_, true)) holding_ = true;
+	return true;
+}
+
+std::string FileWriter::failure()
+{
+	std::lock_guard lock(mutex_);
+	return error_;
 }
 
 void FileWriter::finish(std::function<void(const std::string &)> done)

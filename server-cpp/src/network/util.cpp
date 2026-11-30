@@ -37,78 +37,9 @@ namespace nkos::network {
 
 namespace {
 
-// One UTF-8 rune at s[i]: the code point (0xFFFD for an invalid byte) and its length.
-std::pair<char32_t, std::size_t> decode_rune(std::string_view s, std::size_t i)
-{
-	unsigned char c = static_cast<unsigned char>(s[i]);
-	if (c < 0x80) return {c, 1};
-	int n = c >= 0xf0 && c <= 0xf4 ? 4 : c >= 0xe0 ? 3 : c >= 0xc2 && c < 0xe0 ? 2 : 0;
-	if (c >= 0xf5) n = 0;
-	if (n == 0 || i + n > s.size()) return {0xfffd, 1};
-	char32_t cp = n == 4 ? c & 7 : n == 3 ? c & 15 : c & 31;
-	for (int k = 1; k < n; k++) {
-		unsigned char cc = static_cast<unsigned char>(s[i + k]);
-		if ((cc & 0xc0) != 0x80) return {0xfffd, 1};
-		cp = (cp << 6) | (cc & 0x3f);
-	}
-	if ((n == 3 && (cp < 0x800 || (cp >= 0xd800 && cp <= 0xdfff))) || (n == 4 && (cp < 0x10000 || cp > 0x10ffff)))
-		return {0xfffd, 1};
-	return {cp, static_cast<std::size_t>(n)};
-}
+using text::decode_rune;
 
 } // namespace
-
-bool is_space_rune(char32_t r)
-{
-	switch (r) {
-	case '\t': case '\n': case '\v': case '\f': case '\r': case ' ': case 0x85: case 0xa0: case 0x1680: case 0x2028:
-	case 0x2029: case 0x202f: case 0x205f: case 0x3000:
-		return true;
-	}
-	return r >= 0x2000 && r <= 0x200a;
-}
-
-std::vector<std::string> fields(std::string_view s)
-{
-	std::vector<std::string> out;
-	std::size_t start = std::string_view::npos;
-	for (std::size_t i = 0; i < s.size();) {
-		auto [r, n] = decode_rune(s, i);
-		if (is_space_rune(r)) {
-			if (start != std::string_view::npos) out.emplace_back(s.substr(start, i - start));
-			start = std::string_view::npos;
-		} else if (start == std::string_view::npos) {
-			start = i;
-		}
-		i += n;
-	}
-	if (start != std::string_view::npos) out.emplace_back(s.substr(start));
-	return out;
-}
-
-std::string trim_space(std::string_view s)
-{
-	std::size_t a = 0;
-	while (a < s.size()) {
-		auto [r, n] = decode_rune(s, a);
-		if (!is_space_rune(r)) break;
-		a += n;
-	}
-	std::size_t b = s.size();
-	while (b > a) {
-		// The rune that ends at b.
-		std::size_t start = b - 1;
-		while (start > a && (static_cast<unsigned char>(s[start]) & 0xc0) == 0x80 && b - start < 4) start--;
-		auto [r, n] = decode_rune(s, start);
-		if (start + n != b) {
-			r = 0xfffd;
-			start = b - 1;
-		}
-		if (!is_space_rune(r)) break;
-		b = start;
-	}
-	return std::string(s.substr(a, b - a));
-}
 
 std::string trim_right(std::string_view s, std::string_view cutset)
 {
@@ -146,23 +77,6 @@ std::string join(const std::vector<std::string> &parts, std::string_view sep)
 		out += parts[i];
 	}
 	return out;
-}
-
-bool valid_utf8(std::string_view s)
-{
-	for (std::size_t i = 0; i < s.size();) {
-		auto [r, n] = decode_rune(s, i);
-		if (r == 0xfffd && n == 1 && static_cast<unsigned char>(s[i]) >= 0x80) return false;
-		i += n;
-	}
-	return true;
-}
-
-std::size_t rune_count(std::string_view s)
-{
-	std::size_t count = 0;
-	for (std::size_t i = 0; i < s.size(); count++) i += decode_rune(s, i).second;
-	return count;
 }
 
 std::string hex_encode(std::string_view s)

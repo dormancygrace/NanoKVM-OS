@@ -81,47 +81,11 @@ std::string join(std::string_view a, std::string_view b)
 	return clean(std::string(a) + "/" + std::string(b));
 }
 
-namespace {
-
-// utf8.DecodeRuneInString: the rune and its length; (U+FFFD, 1) for an invalid sequence.
-std::pair<char32_t, std::size_t> decode(std::string_view s, std::size_t i)
-{
-	auto b = [&](std::size_t k) { return static_cast<unsigned char>(s[i + k]); };
-	unsigned char c = b(0);
-	if (c < 0x80) return {c, 1};
-	std::size_t left = s.size() - i;
-	auto cont = [&](std::size_t k, unsigned lo = 0x80, unsigned hi = 0xbf) { return k < left && b(k) >= lo && b(k) <= hi; };
-	if (c >= 0xc2 && c <= 0xdf) {
-		if (cont(1)) return {static_cast<char32_t>((c & 0x1f) << 6 | (b(1) & 0x3f)), 2};
-	} else if (c >= 0xe0 && c <= 0xef) {
-		unsigned lo = c == 0xe0 ? 0xa0 : 0x80, hi = c == 0xed ? 0x9f : 0xbf;
-		if (cont(1, lo, hi) && cont(2)) return {static_cast<char32_t>((c & 0x0f) << 12 | (b(1) & 0x3f) << 6 | (b(2) & 0x3f)), 3};
-	} else if (c >= 0xf0 && c <= 0xf4) {
-		unsigned lo = c == 0xf0 ? 0x90 : 0x80, hi = c == 0xf4 ? 0x8f : 0xbf;
-		if (cont(1, lo, hi) && cont(2) && cont(3))
-			return {static_cast<char32_t>((c & 0x07) << 18 | (b(1) & 0x3f) << 12 | (b(2) & 0x3f) << 6 | (b(3) & 0x3f)), 4};
-	}
-	return {0xfffd, 1};
-}
-
-
-} // namespace
-
-bool valid_utf8(std::string_view s)
-{
-	for (std::size_t i = 0; i < s.size();) {
-		auto [r, n] = decode(s, i);
-		if (r == 0xfffd && n == 1 && static_cast<unsigned char>(s[i]) >= 0x80) return false;
-		i += n;
-	}
-	return true;
-}
-
 std::u32string runes(std::string_view s)
 {
 	std::u32string out;
 	for (std::size_t i = 0; i < s.size();) {
-		auto [r, n] = decode(s, i);
+		auto [r, n] = text::decode_rune(s, i);
 		out += r;
 		i += n;
 	}
@@ -129,17 +93,6 @@ std::u32string runes(std::string_view s)
 }
 
 bool is_control(char32_t r) { return r < 0x20 || (r >= 0x7f && r <= 0x9f); }
-
-bool is_space(char32_t r)
-{
-	switch (r) {
-	case '\t': case '\n': case '\v': case '\f': case '\r': case ' ': case 0x85: case 0xa0:
-	case 0x1680: case 0x2028: case 0x2029: case 0x202f: case 0x205f: case 0x3000:
-		return true;
-	default:
-		return r >= 0x2000 && r <= 0x200a;
-	}
-}
 
 void remove_all(const std::string &path)
 {
@@ -164,51 +117,6 @@ std::size_t utf16_length(std::string_view s)
 	std::size_t n = 0;
 	for (char32_t r : runes(s)) n += r >= 0x10000 ? 2 : 1;
 	return n;
-}
-
-std::string trim_space(std::string_view s)
-{
-	std::size_t start = 0;
-	while (start < s.size()) {
-		auto [r, n] = decode(s, start);
-		if (!is_space(r)) break;
-		start += n;
-	}
-	std::size_t end = s.size();
-	while (end > start) {
-		// The last rune: back to its first byte.
-		std::size_t at = end - 1;
-		while (at > start && (static_cast<unsigned char>(s[at]) & 0xc0) == 0x80 && end - at < 4) at--;
-		auto [r, n] = decode(s, at);
-		if (at + n != end) {
-			// Not a whole rune ending here: an invalid byte, which is no space.
-			break;
-		}
-		if (!is_space(r)) break;
-		end = at;
-	}
-	return std::string(s.substr(start, end - start));
-}
-
-std::vector<std::string> fields(std::string_view s)
-{
-	std::vector<std::string> out;
-	std::string cur;
-	bool in = false;
-	for (std::size_t i = 0; i < s.size();) {
-		auto [r, n] = decode(s, i);
-		if (is_space(r)) {
-			if (in) out.push_back(std::move(cur));
-			cur.clear();
-			in = false;
-		} else {
-			cur.append(s.substr(i, n));
-			in = true;
-		}
-		i += n;
-	}
-	if (in) out.push_back(std::move(cur));
-	return out;
 }
 
 namespace {
@@ -247,7 +155,7 @@ std::string to_lower(std::string_view s)
 	std::string out;
 	out.reserve(s.size());
 	for (std::size_t i = 0; i < s.size();) {
-		auto [r, n] = decode(s, i);
+		auto [r, n] = text::decode_rune(s, i);
 		if (r >= 'A' && r <= 'Z') out += static_cast<char>(r + 32);
 		else if (r == 0x212a) out += 'k';
 		else if (r == 0x130) out += 'i';

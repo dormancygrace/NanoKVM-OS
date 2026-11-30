@@ -6,6 +6,7 @@
 // of the syscall package, exec's exit status), which several answers pass on to the page as Go wrote them.
 
 #include "common/oserr.hpp"
+#include "common/text.hpp"
 
 #include <cstdint>
 #include <optional>
@@ -22,18 +23,18 @@ std::string dir(std::string_view path);
 std::string ext(std::string_view path);
 std::string join(std::string_view a, std::string_view b);
 
-// strings.
-std::string trim_space(std::string_view s);
-std::vector<std::string> fields(std::string_view s);
+// strings (white space: common/text.hpp).
+using text::fields;
+using text::trim_space;
 bool equal_fold(std::string_view a, std::string_view b);
 std::string to_lower(std::string_view s);
 
 // unicode/utf8 and unicode.
-bool valid_utf8(std::string_view s);
+using text::valid_utf8;
 // The runes as Go's range loop decodes them: U+FFFD for each byte of an invalid sequence.
 std::u32string runes(std::string_view s);
 bool is_control(char32_t r);
-bool is_space(char32_t r);
+using text::is_space;
 // len(utf16.Encode([]rune(s))).
 std::size_t utf16_length(std::string_view s);
 

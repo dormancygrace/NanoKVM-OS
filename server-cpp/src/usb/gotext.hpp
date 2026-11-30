@@ -4,6 +4,7 @@
 // strings.TrimSpace, strconv.Quote (%q), and a string or a float64 as encoding/json writes them.
 
 #include "common/oserr.hpp"
+#include "common/text.hpp"
 
 #include <cstddef>
 #include <string>
@@ -14,13 +15,13 @@ namespace nkos::usb::gotext {
 // utf8.DecodeRuneInString: the rune at the start of s and its length; an invalid sequence is U+FFFD of length 1
 // (0 for an empty s).
 char32_t decode_rune(std::string_view s, std::size_t &size);
-void append_rune(std::string &out, char32_t r);
-bool valid_utf8(std::string_view s);
-std::size_t rune_count(std::string_view s);
+using text::append_rune;
+using text::rune_count;
+using text::valid_utf8;
 
 bool is_print(char32_t r);
-bool is_space(char32_t r);
-std::string trim_space(std::string_view s);
+using text::is_space;
+using text::trim_space;
 
 // strconv.Quote, strconv.QuoteRune.
 std::string quote(std::string_view s);

@@ -23,74 +23,9 @@ char32_t decode_rune(std::string_view s, std::size_t &size)
 		size = 0;
 		return 0xfffd;
 	}
-	auto b = [&](std::size_t i) { return static_cast<unsigned char>(s[i]); };
-	unsigned char c = b(0);
-	size = 1;
-	if (c < 0x80) return c;
-	// The second byte's range depends on the first (shortest form, no surrogates, at most U+10FFFF).
-	unsigned char lo = 0x80, hi = 0xbf;
-	int n;
-	char32_t r;
-	if (c >= 0xc2 && c <= 0xdf) n = 2, r = c & 0x1f;
-	else if (c >= 0xe0 && c <= 0xef) {
-		n = 3, r = c & 0x0f;
-		if (c == 0xe0) lo = 0xa0;
-		if (c == 0xed) hi = 0x9f;
-	} else if (c >= 0xf0 && c <= 0xf4) {
-		n = 4, r = c & 0x07;
-		if (c == 0xf0) lo = 0x90;
-		if (c == 0xf4) hi = 0x8f;
-	} else {
-		return 0xfffd;
-	}
-	if (s.size() < static_cast<std::size_t>(n) || b(1) < lo || b(1) > hi) return 0xfffd;
-	r = (r << 6) | (b(1) & 0x3f);
-	for (int i = 2; i < n; i++) {
-		if (b(i) < 0x80 || b(i) > 0xbf) return 0xfffd;
-		r = (r << 6) | (b(i) & 0x3f);
-	}
-	size = static_cast<std::size_t>(n);
+	auto [r, n] = text::decode_rune(s, 0);
+	size = n;
 	return r;
-}
-
-void append_rune(std::string &out, char32_t r)
-{
-	if (r > 0x10ffff || (r >= 0xd800 && r <= 0xdfff)) r = 0xfffd;
-	if (r < 0x80) out += static_cast<char>(r);
-	else if (r < 0x800) {
-		out += static_cast<char>(0xc0 | (r >> 6));
-		out += static_cast<char>(0x80 | (r & 0x3f));
-	} else if (r < 0x10000) {
-		out += static_cast<char>(0xe0 | (r >> 12));
-		out += static_cast<char>(0x80 | ((r >> 6) & 0x3f));
-		out += static_cast<char>(0x80 | (r & 0x3f));
-	} else {
-		out += static_cast<char>(0xf0 | (r >> 18));
-		out += static_cast<char>(0x80 | ((r >> 12) & 0x3f));
-		out += static_cast<char>(0x80 | ((r >> 6) & 0x3f));
-		out += static_cast<char>(0x80 | (r & 0x3f));
-	}
-}
-
-bool valid_utf8(std::string_view s)
-{
-	for (std::size_t i = 0; i < s.size();) {
-		std::size_t n;
-		if (decode_rune(s.substr(i), n) == 0xfffd && n == 1) return false;
-		i += n;
-	}
-	return true;
-}
-
-std::size_t rune_count(std::string_view s)
-{
-	std::size_t count = 0;
-	for (std::size_t i = 0; i < s.size(); count++) {
-		std::size_t n;
-		decode_rune(s.substr(i), n);
-		i += n;
-	}
-	return count;
 }
 
 bool is_print(char32_t r)
@@ -98,40 +33,6 @@ bool is_print(char32_t r)
 	auto it = std::upper_bound(std::begin(print_ranges), std::end(print_ranges), r,
 	                           [](char32_t v, const std::pair<char32_t, char32_t> &range) { return v < range.first; });
 	return it != std::begin(print_ranges) && r <= std::prev(it)->second;
-}
-
-bool is_space(char32_t r)
-{
-	switch (r) {
-	case '\t': case '\n': case '\v': case '\f': case '\r': case ' ': case 0x85: case 0xa0: case 0x1680: case 0x2028:
-	case 0x2029: case 0x202f: case 0x205f: case 0x3000:
-		return true;
-	}
-	return r >= 0x2000 && r <= 0x200a;
-}
-
-std::string trim_space(std::string_view s)
-{
-	std::size_t start = 0;
-	while (start < s.size()) {
-		std::size_t n;
-		char32_t r = decode_rune(s.substr(start), n);
-		if (!is_space(r)) break;
-		start += n;
-	}
-	std::size_t end = s.size();
-	while (end > start) {
-		// The last rune: back up to its first byte (at most four bytes), as utf8.DecodeLastRuneInString.
-		std::size_t begin = end - 1;
-		std::size_t limit = end >= 4 ? end - 4 : 0;
-		while (begin > limit && begin > start && (static_cast<unsigned char>(s[begin]) & 0xc0) == 0x80) begin--;
-		std::size_t n;
-		char32_t r = decode_rune(s.substr(begin, end - begin), n);
-		if (begin + n != end) r = 0xfffd, n = 1, begin = end - 1;
-		if (!is_space(r)) break;
-		end = begin;
-	}
-	return std::string(s.substr(start, end - start));
 }
 
 namespace {

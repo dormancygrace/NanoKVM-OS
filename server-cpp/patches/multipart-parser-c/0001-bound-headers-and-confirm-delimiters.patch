@@ -1,0 +1,108 @@
+--- a/multipart_parser.c
++++ b/multipart_parser.c
+@@ -50,0 +51 @@
++  size_t header_bytes, tail_length;
+@@ -85,2 +86,4 @@
+-                               strlen(boundary) + 9);
+-
++                               strlen(boundary) + 9 + 256);
++
++  if (!p) return NULL;
++  p->header_bytes = 0;
+@@ -119,0 +123,2 @@
++    if (p->state >= s_header_field_start && p->state <= s_header_value_almost_done &&
++        ++p->header_bytes > 16384) return i;
+@@ -169,2 +174,3 @@
+-        cl = tolower(c);
+-        if ((c != '-') && (cl < 'a' || cl > 'z')) {
++        cl = tolower((unsigned char)c);
++        if ((cl < 'a' || cl > 'z') && (c < '0' || c > '9') &&
++            (!c || !strchr("!#$%&'*+-.^_`|~", c))) {
+@@ -223,12 +229,12 @@
+-      case s_part_data:
+-        multipart_log("s_part_data");
+-        if (c == CR) {
+-            EMIT_DATA_CB(part_data, buf + mark, i - mark);
+-            mark = i;
+-            p->state = s_part_data_almost_boundary;
+-            p->lookbehind[0] = CR;
+-            break;
+-        }
+-        if (is_last)
+-            EMIT_DATA_CB(part_data, buf + mark, (i - mark) + 1);
+-        break;
++      case s_part_data: {
++        const char *cr = memchr(buf + i, CR, len - i);
++        if (!cr) {
++          EMIT_DATA_CB(part_data, buf + mark, len - mark);
++          return len;
++        }
++        i = (size_t)(cr - buf);
++        EMIT_DATA_CB(part_data, buf + mark, i - mark);
++        p->state = s_part_data_almost_boundary;
++        p->lookbehind[0] = CR;
++        break;
++      }
+@@ -258,3 +264,3 @@
+-        if ((++ p->index) == p->boundary_length) {
+-            NOTIFY_CB(part_data_end);
+-            p->state = s_part_data_almost_end;
++        if ((++p->index) == p->boundary_length) {
++          p->tail_length = 0;
++          p->state = s_part_data_almost_end;
+@@ -265,10 +271,11 @@
+-        multipart_log("s_part_data_almost_end");
+-        if (c == '-') {
+-            p->state = s_part_data_final_hyphen;
+-            break;
+-        }
+-        if (c == CR) {
+-            p->state = s_part_data_end;
+-            break;
+-        }
+-        return i;
++        if (c == ' ' || c == '\t') {
++          if (p->tail_length >= 256) return i;
++          p->lookbehind[2 + p->boundary_length + p->tail_length++] = c;
++          break;
++        }
++        if ((c == '-' && !p->tail_length) || c == CR) {
++          p->lookbehind[2 + p->boundary_length + p->tail_length++] = c;
++          p->state = c == '-' ? s_part_data_final_hyphen : s_part_data_end;
++          break;
++        }
++        goto false_boundary;
+@@ -277 +283,0 @@
+-        multipart_log("s_part_data_final_hyphen");
+@@ -279,5 +285,6 @@
+-            NOTIFY_CB(body_end);
+-            p->state = s_end;
+-            break;
+-        }
+-        return i;
++          NOTIFY_CB(part_data_end);
++          NOTIFY_CB(body_end);
++          p->state = s_end;
++          break;
++        }
++        goto false_boundary;
+@@ -286 +292,0 @@
+-        multipart_log("s_part_data_end");
+@@ -288,5 +294,12 @@
+-            p->state = s_header_field_start;
+-            NOTIFY_CB(part_data_begin);
+-            break;
+-        }
+-        return i;
++          NOTIFY_CB(part_data_end);
++          p->header_bytes = 0;
++          p->state = s_header_field_start;
++          NOTIFY_CB(part_data_begin);
++          break;
++        }
++false_boundary:
++        /* A boundary prefix in the binary part is data until its suffix matches. */
++        EMIT_DATA_CB(part_data, p->lookbehind, 2 + p->boundary_length + p->tail_length);
++        p->state = s_part_data;
++        mark = i--;
++        break;

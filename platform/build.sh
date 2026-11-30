@@ -739,7 +739,7 @@ server() {
     local s=$out/server src=$out/server/src name file dep
     rm -rf "$s" "${img:?}/server"
     mkdir -p "$src" "$img/server"
-    for name in libwebsockets glaze rapidyaml libjpeg-turbo libspng live555 curl; do
+    for name in libwebsockets glaze rapidyaml libjpeg-turbo libspng live555 curl multipart-parser-c; do
         file=$(lock "$name" | awk '{ print $2 }')
         file=$dl/${file##*/}
         case $name in

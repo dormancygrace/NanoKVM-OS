@@ -155,6 +155,34 @@ The build enables `enable-ec_nistp_64_gcc_128`: OpenSSL has no RISC-V
 assembly for P-256 and otherwise uses its generic big-number code. On the
 SG2002 an ECDSA P-256 signature takes 1.8 ms with it and 13.8 ms without.
 
+## Big numbers (RSA, DH, the generic curves)
+
+OpenSSL 3.5 has no RISC-V assembly for its big numbers: `BN_mod_mul_montgomery` multiplies and reduces in C
+(`bn_asm.c`), and an RSA 2048 signature takes 27.9 ms on the SG2002 (35.8 a second), an ECDSA P-384 signature
+4.6 ms. `0017-bn-mont-riscv64.patch` adds `crypto/bn/asm/riscv64-mont.pl` from OpenSSL's master branch, byte for
+byte the file at commit `e074eab6c455` (SHA-256 `96d6af9bced1eb94...`), and the two `build.info` entries that go
+with it (`OPENSSL_BN_ASM_MONT` for `riscv64`). It is plain RV64GC code: a Montgomery multiplication
+(`bn_mul_mont`, OpenSSL commits `f60c6774af` and `b34e890c21`) and, for a square of a multiple of eight words, a
+Montgomery squaring ported from the ARMv8 `__bn_sqr8x_mont` (`ed002f9958`). It is Apache-2.0 like the rest of
+OpenSSL and is not in the 3.5 or 3.6 branches. Drop the patch when the pinned release has the file.
+
+Upstream measured RSA 2048 on an SG2042: 101.6 to 209 signatures a second with the multiplication, 220 with the
+squaring. Not measured on the SG2002 yet: see the pull request that added the patch.
+
+Checked under QEMU's C906 CPU:
+
+- `bn_mul_mont` from the generated file against a plain word-by-word Montgomery product: 56,800 cases, 2 to 72
+  words, random, all-ones and alternating operands, the modulus minus one, squares (`ap == bp`), and the result
+  written over an operand.
+- The built `openssl`: PKCS#1 signatures with keys of 1024, 1100, 1536, 1984, 2048, 2049, 2560, 3072 and 4096 bits
+  are the same bytes as those of the library without the patch and verify with another OpenSSL, and it verifies
+  that one's signatures; raw RSA public and private operations equal Python's `pow` for 36 inputs; ECDSA with
+  P-384, P-521 and brainpoolP512r1 verifies both ways; a DH exchange with another OpenSSL gives the same secret.
+
+The patch changes the size of `bn_mul_mont_fixed_top`, which is in the function order below, so 348 of the 624
+listed functions move by 4 to 144 bytes: measure records and small digests again, as after any change here. The
+dynamic symbol table is unchanged.
+
 ## Direct SG2002 transport
 
 `0002-hwcrypto-transport.patch` adds the shared private ioctl client for subsequent

@@ -566,6 +566,16 @@ std::string stop_vpn(const Target &t)
 	return "OpenVPN did not exit; retained process, manual restart required";
 }
 
+// A target the updater of an earlier release saved for a running tailscaled or dnsmasq: their init scripts, which
+// nothing started, are gone from the package. The process has nothing to do with the script and is left alone.
+bool retired_legacy(const Target &t)
+{
+	if (t.kind != "legacy" || !t.paths || t.paths->size() != 1) return false;
+	const std::string &script = (*t.paths)[0];
+	return (t.name == "tailscaled" && script == "/usr/libexec/nanokvm/legacy/S98tailscaled") ||
+	       (t.name == "dnsmasq" && script == "/usr/libexec/nanokvm/legacy/S80dnsmasq");
+}
+
 std::pair<std::vector<Target>, std::optional<std::vector<std::string>>> plan(const Snapshot &s)
 {
 	std::optional<std::vector<std::string>> deferred;
@@ -576,7 +586,7 @@ std::pair<std::vector<Target>, std::optional<std::vector<std::string>>> plan(con
 	for (const auto &t : targets)
 		if (t.name == "nanokvm-app" && running(t)) app_running = true;
 	for (const auto &t : targets) {
-		if (!changed(t)) continue;
+		if (!changed(t) || retired_legacy(t)) continue;
 		if (t.kind == "reboot" || t.kind == "firmware") {
 			push(deferred, t.name);
 			continue;

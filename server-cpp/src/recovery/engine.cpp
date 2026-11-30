@@ -2,7 +2,7 @@
 // (the parts the server runs; Resume runs in nkos-update recovery-resume at boot).
 
 #include "recovery/internal.hpp"
-#include "recovery/yaml_v3.hpp"
+#include "recovery/yaml_edit.hpp"
 
 #include "common/base64.hpp"
 #include "common/gojson.hpp"
@@ -285,8 +285,7 @@ bool Engine::prepare(const Archive *a, const Options &o, Plan &p, Preview &v, Er
 	desired["etc/kvm/.jwt_secret"] = std::nullopt;
 	if (o.action == "reset" || o.mode == "device") desired["etc/kvm/.picoclaw_internal_token"] = std::nullopt;
 	if (auto it = desired.find("etc/kvm/server.yaml"); it != desired.end() && it->second) {
-		bool panicked = false;
-		auto out = yamlv3::reset_web_settings(it->second->data.value_or(""), error, panicked);
+		auto out = yamledit::reset_web_settings(it->second->data.value_or(""), error);
 		if (!out) return false;
 		it->second->data = *out;
 	}

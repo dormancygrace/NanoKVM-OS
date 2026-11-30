@@ -1,7 +1,7 @@
 // Settings archives and their policy, as the Go server's recovery/archive.go and policy.go.
 
 #include "recovery/internal.hpp"
-#include "recovery/yaml_v3.hpp"
+#include "recovery/yaml_edit.hpp"
 
 #include "common/base64.hpp"
 #include "common/gojson.hpp"
@@ -513,7 +513,7 @@ Error validate(const Archive &a)
 				return "settings entry outside the archive's groups: " + f.path;
 			if (f.path == "etc/kvm/pwd")
 				if (auto e = validate_accounts(f.data.value_or("")); !e.empty()) return e;
-			if (f.path == "etc/kvm/server.yaml" && !yamlv3::valid_ports(f.data.value_or(""))) return "invalid server configuration";
+			if (f.path == "etc/kvm/server.yaml" && !yamledit::valid_ports(f.data.value_or(""))) return "invalid server configuration";
 		}
 	if (a.packages)
 		for (const auto &s : *a.packages)

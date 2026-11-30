@@ -3,6 +3,7 @@
 #include "common/yaml_parser.hpp"
 #include "config/yaml.hpp"
 
+#include <cctype>
 #include <set>
 
 namespace nkos::recovery::yamledit {
@@ -39,11 +40,14 @@ bool plain_keys_below(const ryml::Tree &tree, Id id)
 	return true;
 }
 
-Id child_named(const ryml::Tree &tree, Id map, std::string_view key)
+// Whether the server reads a top-level key as the setting `name` or as something below it: it lower-cases keys and
+// takes a dotted key ("jwt.secretKey") for a path.
+bool names_setting(std::string_view key, std::string_view name)
 {
-	for (Id child = tree.first_child(map); child != ryml::NONE; child = tree.next_sibling(child))
-		if (tree.has_key(child) && view(tree.key(child)) == key) return child;
-	return ryml::NONE;
+	if (key.size() < name.size() || (key.size() > name.size() && key[name.size()] != '.')) return false;
+	for (std::size_t i = 0; i < name.size(); i++)
+		if (std::tolower(static_cast<unsigned char>(key[i])) != name[i]) return false;
+	return true;
 }
 
 // Parses text and calls use(tree, root) with the document's node, or with NONE for a file without a document.
@@ -98,17 +102,21 @@ void emit_entries(const ryml::Tree &tree, Id map, std::size_t depth, std::string
 	}
 }
 
-// Every mapping with entries in block style, also one that was written in braces.
-void block_mappings(ryml::Tree &tree, Id id)
+// Every mapping with entries in block style, also one that was written in braces. A scalar of several lines in
+// double quotes: a block scalar ("|", ">") does not come back the same from every writer and reader (its
+// indentation indicator, the leading spaces of its first line).
+void set_styles(ryml::Tree &tree, Id id)
 {
 	if (tree.is_map(id) && tree.has_children(id)) tree.set_container_style(id, ryml::BLOCK);
-	for (Id child = tree.first_child(id); child != ryml::NONE; child = tree.next_sibling(child)) block_mappings(tree, child);
+	if (tree.has_key(id) && view(tree.key(id)).find('\n') != std::string_view::npos) tree.set_key_style(id, ryml::KEY_DQUO);
+	if (tree.has_val(id) && view(tree.val(id)).find('\n') != std::string_view::npos) tree.set_val_style(id, ryml::VAL_DQUO);
+	for (Id child = tree.first_child(id); child != ryml::NONE; child = tree.next_sibling(child)) set_styles(tree, child);
 }
 
 std::string emit(ryml::Tree &tree, Id root)
 {
 	std::string out;
-	block_mappings(tree, root);
+	set_styles(tree, root);
 	if (tree.is_map(root) && tree.has_children(root)) {
 		emit_entries(tree, root, 0, out);
 	} else {
@@ -147,13 +155,24 @@ bool valid_ports(std::string_view data)
 {
 	std::string error;
 	// A key given twice is refused here, before a restore, as the reset of the web settings refuses it.
-	bool unique = false;
+	bool unique = false, dotted = false;
 	if (!with_document(data, error, nullptr, [&](const ryml::Tree &tree, Id root) {
 		    unique = root != ryml::NONE && plain_keys_below(tree, root);
+		    if (!unique || !tree.is_map(root)) return;
+		    for (Id child = tree.first_child(root); child != ryml::NONE; child = tree.next_sibling(child)) {
+			    std::string_view key = view(tree.key(child));
+			    if (!names_setting(key, "port")) continue;
+			    if (key.size() > 4) dotted = true;
+			    for (Id port = tree.first_child(child); port != ryml::NONE; port = tree.next_sibling(port))
+				    if (tree.has_key(port) && view(tree.key(port)).find('.') != std::string_view::npos) dotted = true;
+		    }
 	    }) || !unique)
 		return false;
 	auto settings = yaml::parse(data, error);
 	if (!settings) return false;
+	// The ports are a "port" mapping, as the server writes them: its edits of single settings do not find
+	// "port.http: 80".
+	if (dotted) return false;
 	for (const char *key : {"port.http", "port.https"}) {
 		auto value = yaml::as_int(settings->path(key));
 		if (!value || *value < 1 || *value > 65535) return false;
@@ -174,12 +193,25 @@ std::optional<std::string> reset_web_settings(std::string_view data, std::string
 			error = "server.yaml names a key twice";
 			return;
 		}
-		for (std::string_view key : {"jwt", "authentication"})
-			if (Id old = child_named(tree, root, key); old != ryml::NONE) tree.remove(old);
+		for (Id child = tree.first_child(root); child != ryml::NONE;) {
+			Id next = tree.next_sibling(child);
+			std::string_view key = view(tree.key(child));
+			if (names_setting(key, "jwt") || names_setting(key, "authentication")) tree.remove(child);
+			child = next;
+		}
 		add_entry(tree, root, tree.last_child(root), "authentication", "enable");
 		out = emit(tree, root);
 	});
 	if (!parsed) error = "server.yaml: " + parse_error;
+	if (!out) return out;
+	// What the server will read from the result is what the reset promises.
+	std::string read_error;
+	auto settings = yaml::parse(*out, read_error);
+	auto authentication = settings ? settings->path("authentication") : nullptr;
+	if (!settings || settings->path("jwt") || !authentication || authentication->text != "enable") {
+		error = "server.yaml: the web settings could not be reset";
+		return std::nullopt;
+	}
 	return out;
 }
 

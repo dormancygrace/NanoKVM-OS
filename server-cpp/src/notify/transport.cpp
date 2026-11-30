@@ -168,7 +168,7 @@ Result send_email(const Channel &ch, const Rendered &r, OAuth &oauth)
 		if (!user.empty() && security != "starttls" && security != "tls") return permanent("a login needs STARTTLS or TLS");
 	}
 	// "From" may carry a display name: the envelope takes the address alone.
-	auto sender = mail::parse(ch.get("from"));
+	auto sender = gostd::mail::parse_address(ch.get("from"));
 	if (!sender) return permanent("mail: invalid address");
 	std::vector<std::string> to = split_list(ch.get("to"));
 	// Lines end in CRLF: the quoted-printable encoder keeps those as line ends.

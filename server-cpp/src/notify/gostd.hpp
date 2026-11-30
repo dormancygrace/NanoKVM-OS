@@ -1,8 +1,8 @@
 #pragma once
 
 // The parts of Go's standard library the notifications rely on, with Go's behaviour: what the Go server accepted,
-// wrote and sent stays the same (UTF-8 and Unicode spaces, %q, URLs and query strings, multipart bodies, the time
-// layouts of the messages). E-mail is in notify/mail.hpp.
+// wrote and sent stays the same (UTF-8 and Unicode spaces, %q, URLs and query strings, mail addresses, RFC 2047
+// words, multipart bodies, the time layouts of the messages).
 
 #include <chrono>
 #include <cstddef>
@@ -26,6 +26,8 @@ bool is_space(char32_t r);
 std::string trim_space(std::string_view s);
 std::vector<std::string> fields(std::string_view s);
 std::string to_lower(std::string_view s);
+// strings.ContainsAny.
+bool contains_any(std::string_view s, std::string_view chars);
 // strconv.Quote: the %q of a string.
 std::string quote(std::string_view s);
 // strings.NewReplacer(old1, new1, ...).Replace for the replacers of the notifications: at each position the first
@@ -57,6 +59,27 @@ Values parse_query(std::string_view query);
 std::string encode(const Values &values);
 
 } // namespace url
+
+namespace mail {
+
+struct Address {
+	std::string name, address;
+	// Address.String.
+	std::string string() const;
+};
+
+// mail.ParseAddress; nullopt where Go returns an error.
+std::optional<Address> parse_address(std::string_view s);
+
+} // namespace mail
+
+namespace mime {
+
+// mime.QEncoding.Encode and mime.BEncoding.Encode.
+std::string q_encode(std::string_view charset, std::string_view s);
+std::string b_encode(std::string_view charset, std::string_view s);
+
+} // namespace mime
 
 // mime/multipart.Writer: parts of header lines (written sorted by name) and content.
 class Multipart {

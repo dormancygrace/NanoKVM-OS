@@ -72,6 +72,11 @@ for name in leaf issuer other; do
 	openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -subj "/CN=$name.example" -days 365 \
 		-keyout "$f/$name.key" -out "$f/$name.crt" 2> /dev/null
 done
+openssl ecparam -name prime256v1 -genkey -param_enc explicit -noout -out "$f/explicit.key" 2>/dev/null
+openssl ec -in "$f/explicit.key" -param_enc named_curve -out "$f/named.key" 2>/dev/null
+for form in explicit named; do
+	openssl req -new -x509 -key "$f/$form.key" -subj "/CN=EC example" -days 1 -out "$f/$form.crt" 2>/dev/null
+done
 
 status=0
 for t in "$tests"/*_test.cpp; do

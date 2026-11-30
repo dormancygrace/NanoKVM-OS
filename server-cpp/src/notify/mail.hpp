@@ -18,8 +18,10 @@ struct Address {
 	std::string header() const;
 };
 
-// "user@host", or a name (plain or in double quotes) before "<user@host>". nullopt for anything else: comments,
-// groups, quoted local parts and address literals are not read.
+// "user@host", or a name (plain or in double quotes) before "<user@host>"; also the forms earlier releases took and
+// a saved channel may hold: a local part in quotes, an address literal ("user@[192.0.2.1]"), comments in
+// parentheses, a group of one ("name: user@host;"). address is the address as it goes into the envelope. nullopt
+// for anything else.
 std::optional<Address> parse(std::string_view text);
 
 // A header value as it may stand in a header: the text itself when it is printable ASCII, else RFC 2047 words

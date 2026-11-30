@@ -217,20 +217,36 @@ Result send_email(const Channel &ch, const Rendered &r, OAuth &oauth)
 	curl_slist *headers = nullptr;
 	for (const auto &line : mail::headers(*sender, to, r)) headers = curl_slist_append(headers, line.c_str());
 	curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
-	// The body: the text, and the picture as an attachment.
+	// The body: the text, and the picture as an attachment. A step that fails (curl_mime_data copies the picture
+	// and may run out of memory) leaves a part empty: nothing is sent then.
 	curl_mime *body = curl_mime_init(curl);
-	curl_mimepart *part = curl_mime_addpart(body);
-	curl_mime_data_cb(part, static_cast<curl_off_t>(text.size()), on_read, nullptr, nullptr, &upload);
-	curl_mime_type(part, "text/plain; charset=utf-8");
-	curl_mime_encoder(part, "quoted-printable");
-	if (!r.image.empty()) {
-		part = curl_mime_addpart(body);
-		curl_mime_data(part, r.image.data(), r.image.size());
-		curl_mime_type(part, "image/jpeg");
-		curl_mime_filename(part, "screen.jpg");
-		curl_mime_encoder(part, "base64");
+	bool built = body != nullptr;
+	auto step = [&built](CURLcode code) { built = built && code == CURLE_OK; };
+	curl_mimepart *part = built ? curl_mime_addpart(body) : nullptr;
+	built = built && part;
+	if (built) {
+		step(curl_mime_data_cb(part, static_cast<curl_off_t>(text.size()), on_read, nullptr, nullptr, &upload));
+		step(curl_mime_type(part, "text/plain; charset=utf-8"));
+		step(curl_mime_encoder(part, "quoted-printable"));
 	}
-	curl_easy_setopt(curl, CURLOPT_MIMEPOST, body);
+	if (built && !r.image.empty()) {
+		part = curl_mime_addpart(body);
+		built = part != nullptr;
+		if (built) {
+			step(curl_mime_data(part, r.image.data(), r.image.size()));
+			step(curl_mime_type(part, "image/jpeg"));
+			step(curl_mime_filename(part, "screen.jpg"));
+			step(curl_mime_encoder(part, "base64"));
+		}
+	}
+	if (built) step(curl_easy_setopt(curl, CURLOPT_MIMEPOST, body));
+	if (!built || !headers) {
+		curl_slist_free_all(rcpt);
+		curl_slist_free_all(headers);
+		curl_easy_cleanup(curl);
+		curl_mime_free(body);
+		return Error{"cannot build the message"};
+	}
 	curl_easy_setopt(curl, CURLOPT_PREREQFUNCTION, before_mail);
 	curl_easy_setopt(curl, CURLOPT_PREREQDATA, &upload);
 	curl_easy_setopt(curl, CURLOPT_VERBOSE, 1L);

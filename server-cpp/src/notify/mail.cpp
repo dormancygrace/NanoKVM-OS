@@ -50,18 +50,76 @@ bool utf8(std::string_view s)
 	return true;
 }
 
+// A local part in double quotes: any character but a control one, a quote or a backslash only after a backslash.
+bool quoted_local(std::string_view s)
+{
+	if (s.size() < 3 || s.front() != '"' || s.back() != '"') return false;
+	for (std::size_t i = 1; i + 1 < s.size(); i++) {
+		unsigned char c = static_cast<unsigned char>(s[i]);
+		if (c < 0x20 || c == 0x7f || c == '"') return false;
+		if (c == '\\' && ++i + 1 >= s.size()) return false;
+	}
+	return true;
+}
+
+// An address literal: "[192.0.2.1]", "[IPv6:2001:db8::1]".
+bool literal(std::string_view s)
+{
+	if (s.size() < 3 || s.front() != '[' || s.back() != ']') return false;
+	for (unsigned char c : s.substr(1, s.size() - 2))
+		if (c <= 0x20 || c >= 0x7f || c == '[' || c == ']' || c == '\\') return false;
+	return true;
+}
+
 bool valid(std::string_view address)
 {
 	auto at = address.rfind('@');
 	if (at == std::string_view::npos || address.size() > 254 || !utf8(address)) return false;
-	return dotted(address.substr(0, at), "!#$%&'*+-/=?^_`{|}~") && dotted(address.substr(at + 1), "-");
+	std::string_view local = address.substr(0, at), domain = address.substr(at + 1);
+	constexpr std::string_view signs = "!#$%&'*+-/=?^_`{|}~";
+	return (dotted(local, signs) || quoted_local(local)) && (dotted(domain, signs) || literal(domain));
+}
+
+// The text without its comments ("(...)", nested or not) outside a quoted string; nullopt when one is not closed.
+std::optional<std::string> without_comments(std::string_view s)
+{
+	std::string out;
+	int depth = 0;
+	bool quoted = false;
+	for (std::size_t i = 0; i < s.size(); i++) {
+		char c = s[i];
+		if (c == '\\' && i + 1 < s.size() && (quoted || depth)) {
+			if (!depth) out += c, out += s[i + 1];
+			i++;
+		} else if (quoted) {
+			out += c;
+			if (c == '"') quoted = false;
+		} else if (c == '(') {
+			depth++;
+		} else if (c == ')') {
+			if (--depth < 0) return std::nullopt;
+		} else if (!depth) {
+			out += c;
+			if (c == '"') quoted = true;
+		}
+	}
+	if (depth || quoted) return std::nullopt;
+	return out;
 }
 
 } // namespace
 
 std::optional<Address> parse(std::string_view text)
 {
-	std::string s = gostd::trim_space(text);
+	auto bare = without_comments(text);
+	if (!bare) return std::nullopt;
+	std::string s = gostd::trim_space(*bare);
+	// A group with one member: "name: member;".
+	if (!s.empty() && s.back() == ';' && s.front() != '"' && s.find('<') > s.find(':')) {
+		s = gostd::trim_space(std::string_view(s).substr(s.find(':') + 1, s.size() - s.find(':') - 2));
+		if (s.find(',') != std::string::npos && s.find('<') == std::string::npos && s.find('"') == std::string::npos)
+			return std::nullopt;
+	}
 	Address a;
 	if (s.empty() || s.back() != '>') {
 		a.address = s;
@@ -111,6 +169,9 @@ std::string Address::header() const
 	std::string s = "<" + address + ">";
 	if (name.empty()) return s;
 	if (!printable(name)) return encoded(name) + " " + s;
+	// A name that was entered as RFC 2047 words stays as it is: in quotes a reader would show it undecoded.
+	if (name.starts_with("=?") && name.ends_with("?=") && name.find_first_of("\"\\<>(),;:@[]") == std::string::npos)
+		return name + " " + s;
 	std::string quoted = "\"";
 	for (char c : name) {
 		if (c == '"' || c == '\\') quoted += '\\';

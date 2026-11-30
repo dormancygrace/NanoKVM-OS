@@ -339,6 +339,14 @@ std::expected<Parsed, std::string> parse_certificate_pair(std::string_view cert_
 		const unsigned char *der = pem.bytes.get();
 		Cert cert(d2i_X509(nullptr, &der, pem.size), X509_free);
 		if (!cert || der != pem.bytes.get() + pem.size) return std::unexpected("invalid X.509 certificate");
+		const long version = X509_get_version(cert.get());
+		if (version < X509_VERSION_1 || version > X509_VERSION_3) return std::unexpected("invalid X.509 certificate version");
+		if (ASN1_STRING_type(X509_get0_serialNumber(cert.get())) == V_ASN1_NEG_INTEGER)
+			return std::unexpected("negative X.509 certificate serial number");
+		const X509_ALGOR *signature_algorithm = nullptr;
+		X509_get0_signature(nullptr, &signature_algorithm, cert.get());
+		if (X509_ALGOR_cmp(signature_algorithm, X509_get0_tbs_sigalg(cert.get())) != 0)
+			return std::unexpected("certificate signature algorithms do not match");
 		if (X509_get_extension_flags(cert.get()) & EXFLAG_INVALID) return std::unexpected("invalid X.509 certificate extensions");
 		if (PEM_write_bio_X509(cert_out.get(), cert.get()) != 1) return std::unexpected("cannot encode the TLS certificate");
 		if (!leaf) {

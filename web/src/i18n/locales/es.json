@@ -2673,6 +2673,21 @@
     "overlay": {
       "locked": "PicoClaw está controlando el dispositivo. La entrada manual está en pausa."
     },
+    "tool": {
+      "screenshot": "Haciendo una captura de pantalla",
+      "screenText": "Leyendo el texto de la pantalla",
+      "loadImage": "Mirando la captura de pantalla",
+      "actions": "Controlando el host",
+      "generic": "Usando {{name}}",
+      "type": "Escribiendo {{text}}",
+      "hotkey": "Pulsando {{keys}}",
+      "click": "Haciendo clic",
+      "doubleClick": "Haciendo doble clic",
+      "move": "Moviendo el ratón",
+      "drag": "Arrastrando",
+      "scroll": "Desplazando",
+      "wait": "Esperando"
+    },
     "control": {
       "picoclaw": "Control del dispositivo: PicoClaw",
       "picoclawDescription": "PicoClaw puede enviar entradas de teclado y ratón. La entrada manual puede pausarse.",

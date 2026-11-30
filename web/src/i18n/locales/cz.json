@@ -2271,6 +2271,21 @@
     "overlay": {
       "locked": "PicoClaw ovládá zařízení. Ruční zadávání je pozastaveno."
     },
+    "tool": {
+      "screenshot": "Pořizuji snímek obrazovky",
+      "screenText": "Čtu text na obrazovce",
+      "loadImage": "Prohlížím snímek obrazovky",
+      "actions": "Ovládám hostitele",
+      "generic": "Používám {{name}}",
+      "type": "Píšu {{text}}",
+      "hotkey": "Mačkám {{keys}}",
+      "click": "Klikám",
+      "doubleClick": "Dvojklik",
+      "move": "Posouvám myš",
+      "drag": "Přetahuji",
+      "scroll": "Posouvám obsah",
+      "wait": "Čekám"
+    },
     "control": {
       "picoclaw": "Ovládání zařízení: PicoClaw",
       "picoclawDescription": "PicoClaw může psát na klávesnici a hýbat myší. Může se stát, že ruční vstup bude pozastaven.",

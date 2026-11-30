@@ -2673,6 +2673,21 @@
     "overlay": {
       "locked": "PicoClaw がデバイスを制御しています。手動入力が一時停止されます。"
     },
+    "tool": {
+      "screenshot": "スクリーンショットを撮影中",
+      "screenText": "画面の文字を読み取り中",
+      "loadImage": "スクリーンショットを確認中",
+      "actions": "ホストを操作中",
+      "generic": "{{name}} を使用中",
+      "type": "{{text}} を入力中",
+      "hotkey": "{{keys}} を押しています",
+      "click": "クリック中",
+      "doubleClick": "ダブルクリック中",
+      "move": "マウスを移動中",
+      "drag": "ドラッグ中",
+      "scroll": "スクロール中",
+      "wait": "待機中"
+    },
     "control": {
       "picoclaw": "デバイス制御: PicoClaw",
       "picoclawDescription": "PicoClaw はキーボードとマウスの入力を送信できます。手動入力が一時停止する場合があります。",

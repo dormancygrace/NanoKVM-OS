@@ -2673,6 +2673,21 @@
     "overlay": {
       "locked": "PicoClaw contrôle l'appareil. La saisie manuelle est suspendue."
     },
+    "tool": {
+      "screenshot": "Capture d’écran en cours",
+      "screenText": "Lecture du texte de l’écran",
+      "loadImage": "Examen de la capture d’écran",
+      "actions": "Contrôle de l’hôte",
+      "generic": "Utilisation de {{name}}",
+      "type": "Saisie de {{text}}",
+      "hotkey": "Appui sur {{keys}}",
+      "click": "Clic",
+      "doubleClick": "Double-clic",
+      "move": "Déplacement de la souris",
+      "drag": "Glisser-déposer",
+      "scroll": "Défilement",
+      "wait": "Attente"
+    },
     "control": {
       "picoclaw": "Contrôle de l'appareil : PicoClaw",
       "picoclawDescription": "PicoClaw peut envoyer des commandes au clavier et à la souris. La saisie manuelle peut être suspendue.",

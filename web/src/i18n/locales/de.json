@@ -2673,6 +2673,21 @@
     "overlay": {
       "locked": "PicoClaw steuert das Gerät. Die manuelle Eingabe wird angehalten."
     },
+    "tool": {
+      "screenshot": "Erstelle einen Screenshot",
+      "screenText": "Lese den Bildschirmtext",
+      "loadImage": "Sehe mir den Screenshot an",
+      "actions": "Steuere den Host",
+      "generic": "Verwende {{name}}",
+      "type": "Tippe {{text}}",
+      "hotkey": "Drücke {{keys}}",
+      "click": "Klicke",
+      "doubleClick": "Doppelklicke",
+      "move": "Bewege die Maus",
+      "drag": "Ziehe",
+      "scroll": "Scrolle",
+      "wait": "Warte"
+    },
     "control": {
       "picoclaw": "Gerätesteuerung: PicoClaw",
       "picoclawDescription": "PicoClaw kann Tastatur- und Mauseingaben senden. Manuelle Eingaben können vorübergehend ausgesetzt werden.",

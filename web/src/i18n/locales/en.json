@@ -3042,6 +3042,21 @@
     "overlay": {
       "locked": "PicoClaw is controlling the device. Manual input is paused."
     },
+    "tool": {
+      "screenshot": "Taking a screenshot",
+      "screenText": "Reading the screen text",
+      "loadImage": "Looking at the screenshot",
+      "actions": "Controlling the host",
+      "generic": "Using {{name}}",
+      "type": "Typing {{text}}",
+      "hotkey": "Pressing {{keys}}",
+      "click": "Clicking",
+      "doubleClick": "Double-clicking",
+      "move": "Moving the mouse",
+      "drag": "Dragging",
+      "scroll": "Scrolling",
+      "wait": "Waiting"
+    },
     "control": {
       "picoclaw": "Device control: PicoClaw",
       "picoclawDescription": "PicoClaw can write keyboard and mouse input. Manual input may pause.",

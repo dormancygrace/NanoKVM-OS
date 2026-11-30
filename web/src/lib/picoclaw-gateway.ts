@@ -1,3 +1,8 @@
+import {
+  messageKindOf,
+  toolCallsFromPayload,
+  type GatewayToolCall
+} from '@/lib/picoclaw-protocol.ts';
 import { clearPicoclawSessionId, setPicoclawSessionId } from '@/lib/picoclaw-storage.ts';
 import { getBaseUrl } from '@/lib/service.ts';
 
@@ -28,6 +33,13 @@ export type GatewayToolAction = {
   raw: Record<string, unknown>;
 };
 
+export type GatewayToolCalls = {
+  // the id of the message, which the ids of its calls are built from
+  id: string;
+  calls: GatewayToolCall[];
+  raw: Record<string, unknown>;
+};
+
 export type GatewayObservation = {
   id: string;
   text?: string;
@@ -52,6 +64,7 @@ type GatewayEventMap = {
   run_state: GatewayRunState;
   assistant_message: GatewayAssistantMessage;
   tool_action: GatewayToolAction;
+  tool_calls: GatewayToolCalls;
   observation: GatewayObservation;
   error: GatewayError;
   close: GatewayClose;
@@ -96,6 +109,14 @@ export function generateUUIDv4() {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+// PicoClaw says nothing when a run is over: it stops its typing signal with the first message, also an
+// interim one such as "I'll list the logs", and the agent goes on to work. A text message is taken as
+// the last one when no tool call follows it within this time (the call is sent right after the text).
+const RUN_END_GRACE_MS = 1500;
+// A run that says nothing for this long is taken as over, so that a lost message cannot leave the chat
+// busy for good.
+const RUN_SILENCE_LIMIT_MS = 2 * 60 * 1000;
+
 class PicoClawGateway {
   private ws: WebSocket | null = null;
   private listeners = new Map<EventName, Set<Listener<EventName>>>();
@@ -106,6 +127,8 @@ class PicoClawGateway {
   private reconnectAttempts = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private explicitClose = false;
+  private runEndTimer: ReturnType<typeof setTimeout> | null = null;
+  private runSilenceTimer: ReturnType<typeof setTimeout> | null = null;
 
   public connect(options: ConnectOptions = {}) {
     if (options.sessionId) {
@@ -264,6 +287,7 @@ class PicoClawGateway {
 
   public close(code = 1000, reason = 'NORMAL_CLOSURE') {
     this.explicitClose = true;
+    this.clearRunTimers();
     this.clearReconnectTimer();
 
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
@@ -310,7 +334,28 @@ class PicoClawGateway {
   }
 
   private setRunState(state: GatewayRunState) {
+    this.clearRunTimers();
+    if (state === 'busy') {
+      this.runSilenceTimer = setTimeout(() => this.setRunState('idle'), RUN_SILENCE_LIMIT_MS);
+    }
     this.emit('run_state', state);
+  }
+
+  // The last message was text: the run is over unless the agent goes on within the grace time.
+  private endRunSoon() {
+    this.clearRunTimers();
+    this.runEndTimer = setTimeout(() => this.setRunState('idle'), RUN_END_GRACE_MS);
+  }
+
+  private clearRunTimers() {
+    if (this.runEndTimer) {
+      clearTimeout(this.runEndTimer);
+      this.runEndTimer = null;
+    }
+    if (this.runSilenceTimer) {
+      clearTimeout(this.runSilenceTimer);
+      this.runSilenceTimer = null;
+    }
   }
 
   private handleMessage(rawData: string | ArrayBuffer | Blob) {
@@ -367,12 +412,26 @@ class PicoClawGateway {
       return;
     }
     if (type === 'message.create' || type === 'message.update') {
-      this.setRunState('idle');
-      this.emit('assistant_message', {
-        id: String(message.id || generateUUIDv4()),
-        text: extractText(message),
-        raw: message
-      });
+      const payload = (message.payload || {}) as Record<string, unknown>;
+      const kind = messageKindOf(payload);
+      const id = String(message.id || generateUUIDv4());
+
+      if (kind === 'tool_calls') {
+        // the agent is acting: it is not done
+        this.setRunState('busy');
+        const calls = toolCallsFromPayload(payload);
+        if (calls.length > 0) {
+          this.emit('tool_calls', { id, calls, raw: message });
+        }
+        return;
+      }
+
+      this.emit('assistant_message', { id, text: extractText(message), raw: message });
+      if (kind === 'thought') {
+        this.setRunState('busy');
+      } else {
+        this.endRunSoon();
+      }
       return;
     }
 

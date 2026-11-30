@@ -2673,6 +2673,21 @@
     "overlay": {
       "locked": "PicoClaw 正在控制设备，手动输入已暂停。"
     },
+    "tool": {
+      "screenshot": "正在截取屏幕",
+      "screenText": "正在识别屏幕文字",
+      "loadImage": "正在查看屏幕截图",
+      "actions": "正在控制主机",
+      "generic": "正在使用 {{name}}",
+      "type": "正在输入 {{text}}",
+      "hotkey": "正在按 {{keys}}",
+      "click": "正在点击",
+      "doubleClick": "正在双击",
+      "move": "正在移动鼠标",
+      "drag": "正在拖动",
+      "scroll": "正在滚动",
+      "wait": "正在等待"
+    },
     "control": {
       "picoclaw": "设备控制：PicoClaw",
       "picoclawDescription": "PicoClaw 可以写入键鼠，手动输入可能会被暂停。",

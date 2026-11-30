@@ -1,0 +1,38 @@
+# Optional package; deliberately absent from platform/packages.list.
+# ZeroClaw's agent (Apache-2.0 OR MIT), built with only the agent runtime and
+# the Agent Client Protocol server on standard input and output: no gateway,
+# web dashboard or other channels. The NanoKVM server starts it on demand and
+# writes its configuration; the package has no service and no configuration.
+#
+# scripts/build-zeroclaw-addon.py reads pkgver, _features and the archive
+# checksum from this recipe and cross-compiles with the NanoKVM toolchain and
+# the Rust code generation and release profile of the RustDesk add-on
+# (addons/rustdesk), at opt-level 2. A native riscv64 Alpine build of this recipe gets
+# ZeroClaw's own profile and generic riscv64 code.
+pkgname=nanokvm-zeroclaw
+pkgver=0.9.0
+pkgrel=0
+_features="agent-runtime,channel-acp-server"
+pkgdesc="ZeroClaw AI agent for NanoKVM OS"
+url="https://github.com/zeroclaw-labs/zeroclaw"
+arch="riscv64"
+license="Apache-2.0 OR MIT"
+depends="nanokvm-os>=5.0.1"
+makedepends="cargo"
+source="zeroclaw-$pkgver.tar.gz::https://github.com/zeroclaw-labs/zeroclaw/archive/refs/tags/v$pkgver.tar.gz"
+builddir="$srcdir/zeroclaw-$pkgver"
+options="!check"
+
+build() {
+	# The archive has no .git: name the release in `zeroclaw --version`.
+	ZEROCLAW_BUILD_ID="v$pkgver" cargo build --locked --release \
+		--no-default-features --features "$_features" --bin zeroclaw
+}
+
+package() {
+	install -Dm755 target/release/zeroclaw "$pkgdir"/usr/bin/zeroclaw
+}
+
+sha512sums="
+be158714d1ce814ae6323581d21b4facf7c19b6235bc9a2b548bb10cb5930590cd65406c247cc1c163485a92ed5a910dbf6d5e0b53cda776760d007894861b62  zeroclaw-0.9.0.tar.gz
+"

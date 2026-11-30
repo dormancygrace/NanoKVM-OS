@@ -2,6 +2,7 @@
 
 #include "api/response.hpp"
 #include "auth/session.hpp"
+#include "common/fs.hpp"
 #include "common/image.hpp"
 #include "common/loop.hpp"
 #include "config/config.hpp"
@@ -31,14 +32,7 @@ struct Config {
 	std::optional<std::string> buttonColor, startPage;
 };
 
-std::optional<std::string> read_file(const std::string &path)
-{
-	std::ifstream in(path, std::ios::binary);
-	if (!in) return std::nullopt;
-	std::ostringstream s;
-	s << in.rdbuf();
-	return s.str();
-}
+using fs::read_file;
 
 std::string trim(const std::string &s)
 {

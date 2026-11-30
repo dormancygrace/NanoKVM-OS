@@ -69,6 +69,7 @@ const Config &load();
 const Config &get();
 
 // Writes data atomically: temporary file in the same directory, mode, fsync, rename, fsync of the directory.
-bool atomic_write(const std::string &path, std::string_view data, unsigned mode);
+// *replaced (when given) tells whether path holds the new data, also when only the directory's fsync failed.
+bool atomic_write(const std::string &path, std::string_view data, unsigned mode, bool *replaced = nullptr);
 
 } // namespace nkos::config

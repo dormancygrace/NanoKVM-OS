@@ -1,5 +1,6 @@
 #include "video/screen.hpp"
 
+#include "common/fs.hpp"
 #include "video/vision.hpp"
 
 #include <algorithm>
@@ -18,14 +19,7 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
-std::optional<std::string> read_file(const std::string &path)
-{
-	std::ifstream in(path, std::ios::binary);
-	if (!in) return std::nullopt;
-	std::ostringstream s;
-	s << in.rdbuf();
-	return s.str();
-}
+using fs::read_file;
 
 std::optional<int> parse_int(std::string text)
 {

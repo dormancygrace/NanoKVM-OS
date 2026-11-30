@@ -462,25 +462,7 @@ std::string write_private(const std::string &path, std::string_view data)
 	return error;
 }
 
-std::optional<std::string> read_file(const std::string &path)
-{
-	int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
-	if (fd < 0) return std::nullopt;
-	std::string data;
-	char buf[16384];
-	while (true) {
-		ssize_t n = ::read(fd, buf, sizeof buf);
-		if (n < 0 && errno == EINTR) continue;
-		if (n < 0) {
-			::close(fd);
-			return std::nullopt;
-		}
-		if (n == 0) break;
-		data.append(buf, static_cast<std::size_t>(n));
-	}
-	::close(fd);
-	return data;
-}
+using fs::read_file;
 
 bool stat_ok(const std::string &path)
 {

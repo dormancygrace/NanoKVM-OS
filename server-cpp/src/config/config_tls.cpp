@@ -1,5 +1,6 @@
 #include "config/config_tls.hpp"
 
+#include "common/fs.hpp"
 #include "config/yaml.hpp"
 
 #include <algorithm>
@@ -16,16 +17,9 @@ namespace {
 
 std::optional<std::string> read_file(const std::string &path, int &err)
 {
-	FILE *f = std::fopen(path.c_str(), "rb");
-	if (!f) {
-		err = errno;
-		return std::nullopt;
-	}
 	std::string data;
-	char buf[4096];
-	size_t n;
-	while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) data.append(buf, n);
-	std::fclose(f);
+	err = fs::read_file(path, data);
+	if (err) return std::nullopt;
 	return data;
 }
 

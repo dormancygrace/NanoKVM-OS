@@ -1,5 +1,7 @@
 #include "ai/files.hpp"
 
+#include "common/fs.hpp"
+
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
@@ -9,26 +11,7 @@
 
 namespace nkos::ai {
 
-int read_file(const std::string &path, std::string &out)
-{
-	out.clear();
-	int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
-	if (fd < 0) return errno;
-	char buf[8192];
-	for (;;) {
-		ssize_t n = ::read(fd, buf, sizeof buf);
-		if (n < 0 && errno == EINTR) continue;
-		if (n < 0) {
-			int e = errno;
-			::close(fd);
-			return e;
-		}
-		if (n == 0) break;
-		out.append(buf, static_cast<std::size_t>(n));
-	}
-	::close(fd);
-	return 0;
-}
+using fs::read_file;
 
 std::string save_file(const std::string &path, std::string_view data, const std::string &temp_prefix, const std::string &what)
 {

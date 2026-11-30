@@ -45,23 +45,9 @@ bool exists(const std::string &p)
 // os.ReadFile: "" or the error.
 std::string read_file(const std::string &path, std::string &out)
 {
-	out.clear();
-	int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
-	if (fd < 0) return path_error("open", path, errno);
-	char buf[4096];
-	for (;;) {
-		ssize_t n = ::read(fd, buf, sizeof buf);
-		if (n < 0 && errno == EINTR) continue;
-		if (n < 0) {
-			int e = errno;
-			::close(fd);
-			return path_error("read", path, e);
-		}
-		if (n == 0) break;
-		out.append(buf, static_cast<std::size_t>(n));
-	}
-	::close(fd);
-	return {};
+	const char *op = nullptr;
+	int e = fs::read_file(path, out, &op);
+	return e ? path_error(op, path, e) : "";
 }
 
 // os.WriteFile(path, data, 0600).

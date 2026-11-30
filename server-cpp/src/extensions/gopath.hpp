@@ -35,26 +35,9 @@ using oserr::path_error;
 // os.ReadFile, with the errno of a failure.
 inline std::optional<std::string> read_file(const std::string &path, int &err)
 {
-	err = 0;
-	int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
-	if (fd < 0) {
-		err = errno;
-		return std::nullopt;
-	}
 	std::string data;
-	char buf[16384];
-	while (true) {
-		ssize_t n = ::read(fd, buf, sizeof buf);
-		if (n < 0 && errno == EINTR) continue;
-		if (n < 0) {
-			err = errno;
-			::close(fd);
-			return std::nullopt;
-		}
-		if (n == 0) break;
-		data.append(buf, static_cast<std::size_t>(n));
-	}
-	::close(fd);
+	err = fs::read_file(path, data);
+	if (err) return std::nullopt;
 	return data;
 }
 

@@ -3,7 +3,9 @@
 #include "api/request.hpp"
 #include "api/response.hpp"
 #include "auth/session.hpp"
+#include "common/fs.hpp"
 #include "common/log.hpp"
+#include "common/oserr.hpp"
 #include "common/process.hpp"
 #include "config/config.hpp"
 
@@ -12,6 +14,7 @@
 #include <algorithm>
 #include <arpa/inet.h>
 #include <cerrno>
+#include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
 #include <format>
@@ -43,13 +46,18 @@ struct ClockReq {
 	std::int64_t now = 0;
 };
 
-std::optional<std::string> read_file(const std::string &path)
+using fs::read_file;
+
+// A settings file: its text, nullopt when it does not exist, or nullopt and error set when it exists and cannot be
+// read (nothing may then be written in its place).
+std::optional<std::string> read_setting(const std::string &path, std::string &error)
 {
-	std::ifstream in(path, std::ios::binary);
-	if (!in) return std::nullopt;
-	std::ostringstream s;
-	s << in.rdbuf();
-	return s.str();
+	std::string data;
+	const char *op = nullptr;
+	int e = read_file(path, data, &op);
+	if (e == 0) return data;
+	if (e != ENOENT) error = oserr::path_error(op, path, e);
+	return std::nullopt;
 }
 
 std::string trim(const std::string &s)
@@ -82,8 +90,9 @@ std::vector<std::string> zones()
 	return names;
 }
 
-// The zone's TZif data; an error message when the name is not a zone.
-std::optional<std::string> zone_data(const std::string &name, std::string &error)
+// The zone's TZif data; an error message when the name is not a zone or its file cannot be read (*unreadable then
+// set, when given).
+std::optional<std::string> zone_data(const std::string &name, std::string &error, bool *unreadable = nullptr)
 {
 	if (name.empty() || name.find('\\') != std::string::npos || name.front() == '/' || name == ".." ||
 	    name.starts_with("../") || name.find("/../") != std::string::npos || name.ends_with("/..") ||
@@ -92,12 +101,19 @@ std::optional<std::string> zone_data(const std::string &name, std::string &error
 		error = "unknown time zone";
 		return std::nullopt;
 	}
-	auto data = read_file("/usr/share/zoneinfo/" + name);
-	if (!data) {
-		error = "unknown time zone; install tzdata";
+	std::string path = "/usr/share/zoneinfo/" + name, data;
+	const char *op = nullptr;
+	if (int e = read_file(path, data, &op)) {
+		// No such file (or a directory of zones): not a zone. Any other error is the device's.
+		if (e == ENOENT || e == ENOTDIR) error = "unknown time zone; install tzdata";
+		else if (e == EISDIR) error = "invalid time zone";
+		else {
+			error = oserr::path_error(op, path, e);
+			if (unreadable) *unreadable = true;
+		}
 		return std::nullopt;
 	}
-	if (data->size() < 44 || data->compare(0, 4, "TZif") != 0) {
+	if (data.size() < 44 || data.compare(0, 4, "TZif") != 0) {
 		error = "invalid time zone";
 		return std::nullopt;
 	}
@@ -146,16 +162,21 @@ std::optional<std::string> validate(const TimeConfig &c)
 std::pair<TimeConfig, std::optional<std::string>> read_config()
 {
 	TimeConfig c;
-	if (auto data = read_file(std::string(etc) + "/kvm/date-time.json")) {
+	std::string error;
+	if (auto data = read_setting(std::string(etc) + "/kvm/date-time.json", error)) {
 		if (auto e = glz::read<glz::opts{.error_on_unknown_keys = false}>(c, *data); e) return {c, "invalid date-time.json"};
 		if (c.dateFormat.empty()) c.dateFormat = "auto";
 		return {c, validate(c)};
 	}
-	if (auto tz = read_file(std::string(etc) + "/timezone")) {
-		std::string error;
-		if (zone_data(trim(*tz), error)) c.timezone = trim(*tz);
+	if (!error.empty()) return {c, error};
+	if (auto tz = read_setting(std::string(etc) + "/timezone", error)) {
+		std::string zone_error;
+		bool unreadable = false;
+		if (zone_data(trim(*tz), zone_error, &unreadable)) c.timezone = trim(*tz);
+		else if (unreadable) return {c, zone_error};
 	}
-	if (auto conf = read_file(std::string(etc) + "/chrony.conf")) {
+	if (!error.empty()) return {c, error};
+	if (auto conf = read_setting(std::string(etc) + "/chrony.conf", error)) {
 		std::vector<std::string> servers;
 		std::istringstream in(*conf);
 		std::string line;
@@ -165,6 +186,7 @@ std::pair<TimeConfig, std::optional<std::string>> read_config()
 		}
 		if (!servers.empty()) c.servers = servers;
 	}
+	if (!error.empty()) return {c, error};
 	return {c, std::nullopt};
 }
 
@@ -187,6 +209,20 @@ std::string server_config(const std::string &old_text, const std::vector<std::st
 	return out + "\n";
 }
 
+// Puts a symbolic link to target at path in place of what is there: made in a directory of its own beside path and
+// renamed over it, so nothing else beside path is touched.
+bool restore_link(const std::string &path, const std::string &target)
+{
+	auto slash = path.rfind('/');
+	std::string stage = path.substr(0, slash + 1) + "." + path.substr(slash + 1) + ".restore-XXXXXX";
+	if (!::mkdtemp(stage.data())) return false;
+	std::string link = stage + "/link";
+	bool ok = ::symlink(target.c_str(), link.c_str()) == 0 && ::rename(link.c_str(), path.c_str()) == 0;
+	if (!ok) ::unlink(link.c_str());
+	::rmdir(stage.c_str());
+	return ok;
+}
+
 // Writes the files (each atomically), restores every one on a failure, restarts chrony when the servers changed.
 std::optional<std::string> save_config(TimeConfig c)
 {
@@ -197,8 +233,10 @@ std::optional<std::string> save_config(TimeConfig c)
 	if (read_error) return read_error;
 	std::string error;
 	auto tz = zone_data(c.timezone, error);
+	if (!tz) return error;
 	std::string ntp_path = std::string(etc) + "/chrony.conf";
-	std::string ntp = read_file(ntp_path).value_or("");
+	std::string ntp = read_setting(ntp_path, error).value_or("");
+	if (!error.empty()) return error;
 	std::string json;
 	struct Pretty : glz::opts {
 		std::uint8_t indentation_width = 2;
@@ -211,23 +249,51 @@ std::optional<std::string> save_config(TimeConfig c)
 	};
 	bool restart = old.servers != c.servers;
 	if (restart) files.push_back({ntp_path, server_config(ntp, c.servers)});
+	// Every file's previous state, all taken before the first write: the target of a symbolic link (/etc/localtime
+	// usually is one), the bytes of a file, or that there was none.
 	struct Backup {
-		std::string path, data;
-		bool missing;
+		std::string path, data, link;
+		bool missing = false;
 	};
 	std::vector<Backup> backups;
+	for (const auto &file : files) {
+		Backup b{file.first};
+		char target[4096];
+		ssize_t n = ::readlink(b.path.c_str(), target, sizeof target);
+		if (n >= 0 && static_cast<std::size_t>(n) < sizeof target) {
+			b.link.assign(target, static_cast<std::size_t>(n));
+		} else if (n >= 0 || (errno != EINVAL && errno != ENOENT)) {
+			return oserr::path_error("readlink", b.path, n >= 0 ? ENAMETOOLONG : errno);
+		} else {
+			auto before = read_setting(b.path, error);
+			if (!error.empty()) return error;
+			b.data = before.value_or("");
+			b.missing = !before;
+		}
+		backups.push_back(std::move(b));
+	}
+	std::size_t written = 0;
 	auto rollback = [&] {
-		for (auto it = backups.rbegin(); it != backups.rend(); ++it) {
-			if (it->missing) ::unlink(it->path.c_str());
-			else config::atomic_write(it->path, it->data, 0644);
+		while (written > 0) {
+			const Backup &b = backups[--written];
+			if (b.missing) {
+				::unlink(b.path.c_str());
+			} else if (!b.link.empty()) {
+				restore_link(b.path, b.link);
+			} else {
+				config::atomic_write(b.path, b.data, 0644);
+			}
 		}
 	};
 	for (const auto &[path, data] : files) {
-		auto before = read_file(path);
-		backups.push_back({path, before.value_or(""), !before});
-		if (!config::atomic_write(path, data, 0644)) {
+		bool replaced = false;
+		bool ok = config::atomic_write(path, data, 0644, &replaced);
+		// A failed fsync of the directory comes after the rename: the file is replaced and is restored too.
+		if (replaced) written++;
+		if (!ok) {
+			std::string e = std::strerror(errno);
 			rollback();
-			return std::string(std::strerror(errno));
+			return e;
 		}
 	}
 	if (restart) {
@@ -269,7 +335,10 @@ void date_time(http::Response &res)
 		std::lock_guard lock(store_mutex);
 		return read_config();
 	}();
-	if (error) return api::err(res, -1, "Cannot read date and time settings");
+	if (error) {
+		log::warn("read date and time settings: {}", *error);
+		return api::err(res, -1, "Cannot read date and time settings");
+	}
 	bool synced = chrony_synchronized().value_or(false);
 	std::string config_json;
 	(void)glz::write_json(cfg, config_json);
@@ -328,7 +397,10 @@ void add_time_routes(http::Router &router)
 				std::lock_guard lock(store_mutex);
 				return read_config().first.timezone;
 			}();
-			if (save_config(cfg)) return api::err(out, -2, "Cannot apply date and time settings; previous configuration was restored where possible");
+			if (auto e = save_config(cfg)) {
+				log::warn("save date and time settings: {}", *e);
+				return api::err(out, -2, "Cannot apply date and time settings; previous configuration was restored where possible");
+			}
 			struct stat st{};
 			if (previous_zone != cfg.timezone || ::stat(crond_zone_stale, &st) == 0) {
 				if (auto e = restart_crond_for_zone()) {

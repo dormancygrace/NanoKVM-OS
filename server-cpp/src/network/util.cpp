@@ -231,26 +231,11 @@ Error join_errors(const std::vector<Error> &errs)
 
 std::optional<std::string> read_file(const std::string &path, Error *err)
 {
-	int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
-	if (fd < 0) {
-		if (err) *err = path_error("open", path, errno);
-		return std::nullopt;
-	}
 	std::string data;
-	char buf[8192];
-	for (;;) {
-		ssize_t n = ::read(fd, buf, sizeof buf);
-		if (n < 0) {
-			if (errno == EINTR) continue;
-			if (err) *err = path_error("read", path, errno);
-			::close(fd);
-			return std::nullopt;
-		}
-		if (n == 0) break;
-		data.append(buf, static_cast<std::size_t>(n));
-	}
-	::close(fd);
-	if (err) *err = {};
+	const char *op = nullptr;
+	int e = fs::read_file(path, data, &op);
+	if (err) *err = e ? path_error(op, path, e) : Error{};
+	if (e) return std::nullopt;
 	return data;
 }
 

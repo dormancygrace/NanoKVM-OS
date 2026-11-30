@@ -1,5 +1,6 @@
 #include "config/config.hpp"
 
+#include "common/fs.hpp"
 #include "common/log.hpp"
 #include "config/yaml.hpp"
 
@@ -54,17 +55,7 @@ constexpr std::string_view default_yaml =
 	"        - ::1/128\n"
 	"    allowedOrigins: []\n";
 
-std::optional<std::string> read_file(const std::string &path)
-{
-	FILE *f = std::fopen(path.c_str(), "rb");
-	if (!f) return std::nullopt;
-	std::string data;
-	char buf[4096];
-	size_t n;
-	while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) data.append(buf, n);
-	std::fclose(f);
-	return data;
-}
+using fs::read_file;
 
 bool is_regular(const std::string &path)
 {
@@ -206,8 +197,9 @@ Cert Cert::with_defaults() const
 	return c;
 }
 
-bool atomic_write(const std::string &path, std::string_view data, unsigned mode)
+bool atomic_write(const std::string &path, std::string_view data, unsigned mode, bool *replaced)
 {
+	if (replaced) *replaced = false;
 	std::string dir = path.substr(0, path.rfind('/'));
 	std::string name = path.substr(path.rfind('/') + 1);
 	std::string tmp = dir + "/." + name + ".tmp-XXXXXX";
@@ -229,6 +221,7 @@ bool atomic_write(const std::string &path, std::string_view data, unsigned mode)
 		errno = saved;
 		return false;
 	}
+	if (replaced) *replaced = true;
 	int d = ::open(dir.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
 	if (d >= 0) {
 		ok = ::fsync(d) == 0;

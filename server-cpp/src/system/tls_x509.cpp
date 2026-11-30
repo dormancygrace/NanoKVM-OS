@@ -1,6 +1,7 @@
 #include "system/tls_x509.hpp"
 
 #include "common/base64.hpp"
+#include "common/fs.hpp"
 #include "common/gojson.hpp"
 #include "common/text.hpp"
 #include "config/config.hpp"
@@ -2072,8 +2073,6 @@ bool same_public(const PublicKey &a, const PublicKey &b)
 	}
 }
 
-std::string mode_error(std::string_view op, const std::string &path) { return path_error(op, path, errno); }
-
 } // namespace
 
 // ---- public API ----
@@ -2087,25 +2086,12 @@ Instant now()
 
 std::optional<std::string> read_file(const std::string &path, std::string &error)
 {
-	int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
-	if (fd < 0) {
-		error = mode_error("open", path);
+	std::string data;
+	const char *op = nullptr;
+	if (int e = fs::read_file(path, data, &op)) {
+		error = path_error(op, path, e);
 		return std::nullopt;
 	}
-	std::string data;
-	char buf[8192];
-	for (;;) {
-		ssize_t n = ::read(fd, buf, sizeof buf);
-		if (n < 0) {
-			if (errno == EINTR) continue;
-			error = mode_error("read", path);
-			::close(fd);
-			return std::nullopt;
-		}
-		if (n == 0) break;
-		data.append(buf, static_cast<size_t>(n));
-	}
-	::close(fd);
 	return data;
 }
 

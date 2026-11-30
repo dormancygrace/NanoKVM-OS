@@ -5,6 +5,7 @@
 // (process groups, a replaced environment, Go's error texts), the private file write of the VPN profiles, Go's
 // strconv.Quote and duration texts, the random source, and the program-version cache (internal/toolcache).
 
+#include "common/fs.hpp"
 #include "common/text.hpp"
 #include "http/router.hpp"
 
@@ -107,7 +108,7 @@ std::string not_found(const std::string &name);
 // writePrivate / atomicWrite of the VPN services: the directory (0700), a ".pending-" temporary file there (0600),
 // synced, renamed over path, the directory synced. "" or Go's error text.
 std::string write_private(const std::string &path, std::string_view data);
-std::optional<std::string> read_file(const std::string &path);
+using fs::read_file;
 bool stat_ok(const std::string &path);
 bool lstat_ok(const std::string &path);
 // errno of os.Remove (0 on success).

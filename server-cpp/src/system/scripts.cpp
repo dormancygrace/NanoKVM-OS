@@ -1,4 +1,5 @@
 #include "system/scripts.hpp"
+#include "common/fs.hpp"
 #include "osupdate/apkpkg.hpp"
 #include "osupdate/osupdate.hpp"
 
@@ -64,10 +65,9 @@ std::mutex autostart_mutex;
 
 std::string read_file(const std::string &path, bool &ok)
 {
-	std::ifstream f(path, std::ios::binary);
-	ok = static_cast<bool>(f);
-	if (!f) return "";
-	return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+	std::string data;
+	ok = fs::read_file(path, data) == 0;
+	return data;
 }
 
 bool lower_suffix(const std::string &name, const char *suffix)

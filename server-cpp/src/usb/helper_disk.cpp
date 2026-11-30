@@ -1,5 +1,6 @@
 #include "usb/helper_disk.hpp"
 
+#include "common/fs.hpp"
 #include "common/log.hpp"
 #include "config/config.hpp"
 #include "usb/gotext.hpp"
@@ -246,13 +247,7 @@ bool build(const std::vector<File> &files, std::string &image, std::string &erro
 
 namespace {
 
-bool read_file(const std::string &path, std::string &out)
-{
-	std::ifstream in(path, std::ios::binary);
-	if (!in) return false;
-	out.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-	return !in.bad();
-}
+bool read_file(const std::string &path, std::string &out) { return fs::read_file(path, out) == 0; }
 
 std::string mkdir_all(const std::string &dir)
 {

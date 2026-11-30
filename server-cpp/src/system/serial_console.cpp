@@ -2,6 +2,7 @@
 
 #include "api/response.hpp"
 #include "auth/session.hpp"
+#include "common/fs.hpp"
 #include "common/log.hpp"
 #include "common/loop.hpp"
 #include "system/serial_terminal.hpp"
@@ -52,12 +53,7 @@ std::string trim(std::string s)
 	return s;
 }
 
-std::optional<std::string> read_file(const std::string &path)
-{
-	std::ifstream f(path, std::ios::binary);
-	if (!f) return std::nullopt;
-	return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-}
+using fs::read_file;
 
 bool regular(const std::string &path)
 {

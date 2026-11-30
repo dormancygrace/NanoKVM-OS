@@ -23,6 +23,7 @@ opensbi https://github.com/riscv-software-src/opensbi.git cbf9f6734dd85a982c63e3
 # Application and native media libraries
 # NanoKVM-Server (server-cpp): HTTP/1.1, HTTP/2 and WebSocket on OpenSSL; JSON; server.yaml.
 libwebsockets https://github.com/warmcat/libwebsockets/archive/refs/tags/v5.1.0.tar.gz 9acbba00aaa9e6178ae09c6f920d95449b527c1417e81d2cdd4103bc6d64d13f
+multipart-parser-c https://github.com/iafonov/multipart-parser-c/archive/772639cf10db6d9f5a655ee9b7eb20b815fab396.tar.gz 40024925c5832b7496e3077e7ec67b210678d479dd9221cc3ddb7fb8006dadb1
 glaze      https://github.com/stephenberry/glaze/archive/refs/tags/v9.1.0.tar.gz 55f8a675397c505f9bee6c160e1c26b0085868f185d04d7a7727531fdbff4bd4
 rapidyaml  https://github.com/biojppm/rapidyaml/releases/download/v0.16.0/rapidyaml.v0.16.0.singlehdr.hpp 0d0b8076174cf62f034406b03529fda542ebc9a17506d3bd6d949aedc4bfa6ab
 # WebRTC: libdatachannel v0.24.8 and the commits of its submodules (libjuice v1.7.5 for ICE, libsrtp on OpenSSL,

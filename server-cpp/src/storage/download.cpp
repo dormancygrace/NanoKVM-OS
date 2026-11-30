@@ -15,6 +15,7 @@
 #include "common/log.hpp"
 #include "common/loop.hpp"
 #include "common/process.hpp"
+#include "http/multipart.hpp"
 #include "http/upload.hpp"
 
 #include <glaze/glaze.hpp>
@@ -795,7 +796,7 @@ public:
 				auto self = weak.lock();
 				return self && self->part_data(data);
 			},
-			[weak] {
+			[weak](std::size_t, std::size_t) {
 				auto self = weak.lock();
 				return self && self->end_part();
 			}});
@@ -821,7 +822,7 @@ public:
 	void end(http::Request &) override
 	{
 		if (answered_ || file_done_) return;
-		if (!stream_.finish()) return fail(in_file_ ? "unexpected EOF" : "failed to read part");
+		if (!stream_->finish()) return fail(in_file_ ? "unexpected EOF" : "failed to read part");
 		fail("file is required");
 	}
 
@@ -843,7 +844,7 @@ public:
 private:
 	void feed(std::string_view chunk)
 	{
-		if (!stream_.feed(chunk) && !answered_ && !file_done_) fail(in_file_ ? "unexpected EOF" : "failed to read part");
+		if (!stream_->feed(chunk) && !answered_ && !file_done_) fail(in_file_ ? "unexpected EOF" : "failed to read part");
 	}
 
 	bool begin_part(const std::string &name, const std::optional<std::string> &filename)
@@ -986,7 +987,7 @@ private:
 	std::shared_ptr<Event> done_;
 	std::optional<std::string> expected_;
 	std::int64_t content_length_, request_limit_, body_ = 0, budget_ = 0, written_ = 0;
-	http::MultipartStream stream_ = *http::MultipartStream::make("multipart/form-data; boundary=x", {});
+	std::optional<http::MultipartStream> stream_;
 	std::string filename_, temp_;
 	std::shared_ptr<http::FileWriter> writer_;
 	std::unique_ptr<Sha256> hasher_;

@@ -25,6 +25,11 @@ fetch() {
 glaze=$(fetch glaze)
 lws=$(fetch libwebsockets)
 ryml=$(fetch rapidyaml)
+multipart=$(fetch multipart-parser-c)
+mkdir -p "$b/multipart"
+tar -xzf "$multipart" -C "$b/multipart" --strip-components=1
+for patch_file in "$tests"/../patches/multipart-parser-c/*.patch; do patch -d "$b/multipart" --fuzz=0 -p1 < "$patch_file"; done
+cc -c -O1 -ffunction-sections -fdata-sections "$b/multipart/multipart_parser.c" -o "$b/obj/multipart_parser.o"
 cp "$ryml" "$b/inc/ryml_all.hpp"
 if [ ! -f "$b/glaze.stamp" ] || [ "$(cat "$b/glaze.stamp")" != "$glaze" ]; then
 	rm -rf "$b/glaze" && mkdir "$b/glaze" && tar -xzf "$glaze" -C "$b/glaze" --strip-components=1
@@ -47,10 +52,10 @@ fi
 
 # The server units the tests reach, as one archive.
 units="api/multipart auth/brute_force auth/jwt auth/password auth/session auth/store auth/totp bmc/config bmc/ipmi
-	bmc/redfish common/fs common/log common/loop common/oserr common/path common/process common/text config/config config/yaml http/router network/util osupdate/osupdate
+	bmc/redfish common/fs common/log common/loop common/oserr common/path common/process common/text config/config config/yaml http/multipart http/router network/util osupdate/osupdate
 	storage/download storage/go storage/userdisk system/ssh_keys system/tls_x509"
 flags=(-std=c++23 -O1 -pthread -ffunction-sections -fdata-sections -I"$src" -I"$b/glaze/include" -I"$b/inc"
-	-I"$b/lws/include" -I"$tests")
+	-I"$b/lws/include" -I"$b/multipart" -I"$tests")
 export b src
 printf '%s\n' $units | xargs -P "$(nproc)" -I{} sh -c 'o="$b/obj/$(echo {} | tr / _).o"; g++ "$@" -c "$src/{}.cpp" -o "$o"' _ "${flags[@]}"
 rm -f "$b/libserver.a" && ar rcs "$b/libserver.a" "$b"/obj/*.o

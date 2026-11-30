@@ -11,6 +11,7 @@
 #include <openssl/x509v3.h>
 
 #include <arpa/inet.h>
+#include <array>
 #include <cerrno>
 #include <climits>
 #include <ctime>
@@ -34,6 +35,41 @@ struct PemBlock {
 	std::unique_ptr<unsigned char, OpenSslFree> bytes;
 	long size;
 };
+
+// OpenSSL treats a blank line as the end of the optional PEM headers.
+std::string_view normalize_pem(std::string_view pem, std::string &normalized)
+{
+	bool in_block = false, headers = false, body = false;
+	std::size_t copied = 0;
+	for (std::size_t start = 0; start < pem.size();) {
+		auto newline = pem.find('\n', start);
+		auto end = newline == std::string_view::npos ? pem.size() : newline + 1;
+		auto line = pem.substr(start, end - start);
+		if (line.starts_with("-----BEGIN ")) {
+			in_block = true;
+			headers = body = false;
+		} else if (line.starts_with("-----END ")) {
+			in_block = false;
+		} else if (in_block) {
+			if (line.find_first_not_of(" \t\r\n") == std::string_view::npos) {
+				if (headers && !body) {
+					body = true;  // Retain the separator in PEM with headers.
+				} else {
+					normalized.append(pem.substr(copied, start - copied));
+					copied = end;
+				}
+			} else if (!body && line.find(':') != std::string_view::npos) {
+				headers = true;
+			} else {
+				body = true;
+			}
+		}
+		start = end;
+	}
+	if (!copied) return pem;
+	normalized.append(pem.substr(copied));
+	return normalized;
+}
 
 Bio input_bio(std::string_view pem)
 {
@@ -92,9 +128,62 @@ std::string key_type(EVP_PKEY *key)
 	}
 }
 
+bool named_ec_parameters(EVP_PKEY *key)
+{
+	if (!key) return false;
+	if (EVP_PKEY_get_base_id(key) != EVP_PKEY_EC) return true;
+	int explicit_parameters = 0;
+	return EVP_PKEY_get_int_param(key, OSSL_PKEY_PARAM_EC_DECODED_FROM_EXPLICIT_PARAMS, &explicit_parameters) == 1 &&
+	       explicit_parameters == 0;
+}
+
+struct ClearBn {
+	void operator()(BIGNUM *n) const { BN_clear_free(n); }
+};
+
+// Match the old RSA consistency checks without repeating primality tests on
+// every load, including TLS status and ACME comparisons.
+bool rsa_consistent(EVP_PKEY *key)
+{
+	constexpr std::array names{OSSL_PKEY_PARAM_RSA_N, OSSL_PKEY_PARAM_RSA_E, OSSL_PKEY_PARAM_RSA_D,
+	                           OSSL_PKEY_PARAM_RSA_FACTOR1, OSSL_PKEY_PARAM_RSA_FACTOR2,
+	                           OSSL_PKEY_PARAM_RSA_EXPONENT1, OSSL_PKEY_PARAM_RSA_EXPONENT2,
+	                           OSSL_PKEY_PARAM_RSA_COEFFICIENT1};
+	std::array<std::unique_ptr<BIGNUM, ClearBn>, names.size()> values;
+	for (std::size_t i = 0; i < names.size(); ++i) {
+		BIGNUM *raw = nullptr;
+		int ok = EVP_PKEY_get_bn_param(key, names[i], &raw);
+		values[i].reset(raw);
+		if (ok != 1 || !raw || BN_is_negative(raw)) return false;
+	}
+	const auto &[n, e, d, p, q, dp, dq, qinv] = values;
+	int half = BN_num_bits(n.get()) / 2;
+	if (!BN_is_odd(e.get()) || BN_is_one(e.get()) || BN_num_bits(e.get()) > 31 ||
+	    !BN_is_odd(p.get()) || BN_is_one(p.get()) || !BN_is_odd(q.get()) || BN_is_one(q.get()) ||
+	    BN_num_bits(d.get()) <= half || BN_cmp(d.get(), n.get()) >= 0 || BN_cmp(qinv.get(), p.get()) >= 0)
+		return false;
+
+	std::unique_ptr<BN_CTX, decltype(&BN_CTX_free)> ctx(BN_CTX_new(), BN_CTX_free);
+	if (!ctx) return false;
+	BN_CTX_start(ctx.get());
+	BIGNUM *tmp = BN_CTX_get(ctx.get()), *mod = BN_CTX_get(ctx.get());
+	if (!mod) return false;
+	auto exponent_matches = [&](const BIGNUM *factor, const BIGNUM *crt) {
+		return BN_copy(mod, factor) && BN_sub_word(mod, 1) == 1 &&
+		       BN_nnmod(tmp, d.get(), mod, ctx.get()) == 1 && BN_cmp(tmp, crt) == 0 &&
+		       BN_mod_mul(tmp, e.get(), crt, mod, ctx.get()) == 1 && BN_is_one(tmp);
+	};
+	return BN_sub(tmp, p.get(), q.get()) == 1 && !BN_is_zero(tmp) && BN_num_bits(tmp) > half - 100 &&
+	       BN_mul(tmp, p.get(), q.get(), ctx.get()) == 1 && BN_cmp(tmp, n.get()) == 0 &&
+	       exponent_matches(p.get(), dp.get()) && exponent_matches(q.get(), dq.get()) &&
+	       BN_mod_mul(tmp, q.get(), qinv.get(), p.get(), ctx.get()) == 1 && BN_is_one(tmp);
+}
+
 std::string check_key(X509 *cert, EVP_PKEY *key, const std::string &type)
 {
 	if (type.empty()) return "unsupported TLS private key type";
+	if (!named_ec_parameters(key) || !named_ec_parameters(X509_get0_pubkey(cert)))
+		return "the TLS certificate and key must use named EC parameters";
 	if (X509_check_private_key(cert, key) != 1) {
 		ERR_clear_error();
 		return "private key does not match the certificate";
@@ -105,6 +194,9 @@ std::string check_key(X509 *cert, EVP_PKEY *key, const std::string &type)
 		int multi_prime = EVP_PKEY_get_bn_param(key, OSSL_PKEY_PARAM_RSA_FACTOR3, &factor);
 		BN_clear_free(factor);
 		if (multi_prime == 1) return "multi-prime RSA keys are not supported";
+		if (rsa_consistent(key)) return {};
+		ERR_clear_error();
+		return "invalid TLS private key";
 	}
 	std::unique_ptr<EVP_PKEY_CTX, decltype(&EVP_PKEY_CTX_free)> ctx(EVP_PKEY_CTX_new_from_pkey(nullptr, key, nullptr), EVP_PKEY_CTX_free);
 	if (ctx && EVP_PKEY_pairwise_check(ctx.get()) == 1) return {};
@@ -232,7 +324,8 @@ std::string format_date(std::int64_t seconds) { return format_date(utc(seconds))
 std::expected<Parsed, std::string> parse_certificate_pair(std::string_view cert_pem, std::string_view key_pem)
 {
 	Parsed out;
-	Bio cert_in = input_bio(cert_pem), key_in = input_bio(key_pem);
+	std::string normalized_cert, normalized_key;
+	Bio cert_in = input_bio(normalize_pem(cert_pem, normalized_cert)), key_in = input_bio(normalize_pem(key_pem, normalized_key));
 	Bio cert_out(BIO_new(BIO_s_mem()), BIO_free), key_out(BIO_new(BIO_s_mem()), BIO_free);
 	if (!cert_in || !key_in || !cert_out || !key_out) return std::unexpected("cannot read the TLS certificate or key");
 	Cert leaf(nullptr, X509_free);

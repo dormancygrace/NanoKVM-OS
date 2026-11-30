@@ -38,17 +38,12 @@ namespace url {
 
 std::string query_escape(std::string_view s);
 std::string path_escape(std::string_view s);
-std::optional<std::string> query_unescape(std::string_view s);
-
-// url.URL, the parts the notifications use.
+// The HTTP URL parts used by notifications and the OAuth callback.
 struct URL {
-	std::string scheme, opaque, host, path, raw_path, raw_query, fragment;
-	bool force_query = false;
-	std::string escaped_path() const;
+	std::string path, escaped_path, raw_query;
+	bool has_query = false;
 	std::string request_uri() const;
 };
-
-// url.Parse; nullopt where Go returns an error.
 std::optional<URL> parse(std::string_view raw);
 
 // url.Values: keys in order, each with its values in order.

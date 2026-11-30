@@ -49,7 +49,10 @@ export const Credits = () => {
     { name: 'Sipeed NanoKVM', contribution: tr('sipeed') },
     { name: 'SOPHGO / CVITEK', contribution: tr('silicon') },
     { name: 'Linux · Buildroot · Alpine Linux · APK Tools', contribution: tr('systemStack') },
-    { name: 'Go · Pion · React · Ant Design · OpenSSL · Opus', contribution: tr('appStack') },
+    {
+      name: 'libwebsockets · libdatachannel · React · Ant Design · OpenSSL · Opus',
+      contribution: tr('appStack')
+    },
     { name: 'Radxa · PiKVM', contribution: tr('projects') },
     { name: tr('contributorsTitle'), contribution: tr('contributors') }
   ];

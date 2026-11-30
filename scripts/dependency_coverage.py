@@ -35,7 +35,7 @@ def validate_coverage(root, sources):
     if stale:
         raise ValueError('Stale unmonitored entries: ' + ', '.join(stale))
     configured = dependabot_directories((root / '.github/dependabot.yml').read_text())
-    manifests = {'package.json': 'npm', 'go.mod': 'gomod', 'Cargo.toml': 'cargo', 'Dockerfile': 'docker',
+    manifests = {'package.json': 'npm', 'Cargo.toml': 'cargo', 'Dockerfile': 'docker',
                  'rust-toolchain.toml': 'rust-toolchain', 'rust-toolchain': 'rust-toolchain'}
     missing = []
     for path in files:

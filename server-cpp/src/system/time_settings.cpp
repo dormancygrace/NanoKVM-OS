@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <arpa/inet.h>
 #include <cerrno>
+#include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
 #include <format>
@@ -208,6 +209,20 @@ std::string server_config(const std::string &old_text, const std::vector<std::st
 	return out + "\n";
 }
 
+// Puts a symbolic link to target at path in place of what is there: made in a directory of its own beside path and
+// renamed over it, so nothing else beside path is touched.
+bool restore_link(const std::string &path, const std::string &target)
+{
+	auto slash = path.rfind('/');
+	std::string stage = path.substr(0, slash + 1) + "." + path.substr(slash + 1) + ".restore-XXXXXX";
+	if (!::mkdtemp(stage.data())) return false;
+	std::string link = stage + "/link";
+	bool ok = ::symlink(target.c_str(), link.c_str()) == 0 && ::rename(link.c_str(), path.c_str()) == 0;
+	if (!ok) ::unlink(link.c_str());
+	::rmdir(stage.c_str());
+	return ok;
+}
+
 // Writes the files (each atomically), restores every one on a failure, restarts chrony when the servers changed.
 std::optional<std::string> save_config(TimeConfig c)
 {
@@ -264,22 +279,22 @@ std::optional<std::string> save_config(TimeConfig c)
 			if (b.missing) {
 				::unlink(b.path.c_str());
 			} else if (!b.link.empty()) {
-				std::string temp = b.path + ".restore";
-				::unlink(temp.c_str());
-				if (::symlink(b.link.c_str(), temp.c_str()) != 0 || ::rename(temp.c_str(), b.path.c_str()) != 0)
-					::unlink(temp.c_str());
+				restore_link(b.path, b.link);
 			} else {
 				config::atomic_write(b.path, b.data, 0644);
 			}
 		}
 	};
 	for (const auto &[path, data] : files) {
-		if (!config::atomic_write(path, data, 0644)) {
+		bool replaced = false;
+		bool ok = config::atomic_write(path, data, 0644, &replaced);
+		// A failed fsync of the directory comes after the rename: the file is replaced and is restored too.
+		if (replaced) written++;
+		if (!ok) {
 			std::string e = std::strerror(errno);
 			rollback();
 			return e;
 		}
-		written++;
 	}
 	if (restart) {
 		auto restart_chrony = [] {

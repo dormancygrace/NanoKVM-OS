@@ -197,8 +197,9 @@ Cert Cert::with_defaults() const
 	return c;
 }
 
-bool atomic_write(const std::string &path, std::string_view data, unsigned mode)
+bool atomic_write(const std::string &path, std::string_view data, unsigned mode, bool *replaced)
 {
+	if (replaced) *replaced = false;
 	std::string dir = path.substr(0, path.rfind('/'));
 	std::string name = path.substr(path.rfind('/') + 1);
 	std::string tmp = dir + "/." + name + ".tmp-XXXXXX";
@@ -220,6 +221,7 @@ bool atomic_write(const std::string &path, std::string_view data, unsigned mode)
 		errno = saved;
 		return false;
 	}
+	if (replaced) *replaced = true;
 	int d = ::open(dir.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
 	if (d >= 0) {
 		ok = ::fsync(d) == 0;

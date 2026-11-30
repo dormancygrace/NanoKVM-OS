@@ -33,4 +33,6 @@ type ImageDownloadStatus = {
   status: string;
   file: string;
   percentage: string;
+  // Why the last download failed (status "failed"), as the device reports it.
+  error?: string;
 };

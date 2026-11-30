@@ -102,14 +102,15 @@ void emit_entries(const ryml::Tree &tree, Id map, std::size_t depth, std::string
 	}
 }
 
-// Every mapping with entries in block style, also one that was written in braces. A scalar of several lines in
-// double quotes: a block scalar ("|", ">") does not come back the same from every writer and reader (its
-// indentation indicator, the leading spaces of its first line).
+// Use block mappings for the settings editors. Quote block scalars even when their decoded value is
+// one line: re-indenting a literal or folded block can turn indentation into content.
 void set_styles(ryml::Tree &tree, Id id)
 {
 	if (tree.is_map(id) && tree.has_children(id)) tree.set_container_style(id, ryml::BLOCK);
-	if (tree.has_key(id) && view(tree.key(id)).find('\n') != std::string_view::npos) tree.set_key_style(id, ryml::KEY_DQUO);
-	if (tree.has_val(id) && view(tree.val(id)).find('\n') != std::string_view::npos) tree.set_val_style(id, ryml::VAL_DQUO);
+	if (tree.has_key(id) && (tree.is_key_literal(id) || tree.is_key_folded(id) || view(tree.key(id)).find('\n') != std::string_view::npos))
+		tree.set_key_style(id, ryml::KEY_DQUO);
+	if (tree.has_val(id) && (tree.is_val_literal(id) || tree.is_val_folded(id) || view(tree.val(id)).find('\n') != std::string_view::npos))
+		tree.set_val_style(id, ryml::VAL_DQUO);
 	for (Id child = tree.first_child(id); child != ryml::NONE; child = tree.next_sibling(child)) set_styles(tree, child);
 }
 

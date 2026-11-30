@@ -9,7 +9,7 @@
 #include "common/gojson.hpp"
 #include "common/tz.hpp"
 #include "notify/json.hpp"
-#include "recovery/yaml_v3.hpp"
+#include "recovery/yaml_edit.hpp"
 #include "storage/go.hpp"
 #include "system/log_mask.hpp"
 
@@ -597,7 +597,7 @@ std::optional<std::string> redact_settings(std::string_view data)
 		if (!write_redacted(value, out, 0, false)) return std::nullopt;
 		return out + "\n";
 	}
-	return recovery::yamlv3::redact(data, secret_key);
+	return recovery::yamledit::redact(data, secret_key);
 }
 
 std::optional<std::string> pack(const std::string &dir, const std::optional<std::string> &report, std::string note,

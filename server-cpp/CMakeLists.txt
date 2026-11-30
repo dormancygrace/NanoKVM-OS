@@ -194,7 +194,7 @@ add_executable(NanoKVM-Server
   src/recovery/engine.cpp
   src/recovery/filesystem.cpp
   src/recovery/routes.cpp
-  src/recovery/yaml_v3.cpp
+  src/recovery/yaml_edit.cpp
   src/system/cli.cpp
   src/system/tls_x509.cpp
   src/system/tls.cpp
@@ -351,7 +351,7 @@ add_executable(nkos-update
   src/recovery/archive.cpp
   src/recovery/engine.cpp
   src/recovery/filesystem.cpp
-  src/recovery/yaml_v3.cpp
+  src/recovery/yaml_edit.cpp
 )
 target_include_directories(nkos-update PRIVATE src ${CMAKE_BINARY_DIR}/third_party ${OPENSSL_ROOT}/include)
 target_compile_options(nkos-update PRIVATE -Wall -Wextra -Wno-missing-field-initializers)

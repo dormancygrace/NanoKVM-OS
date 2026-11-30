@@ -2,6 +2,8 @@
 
 #include "storage/go.hpp"
 
+#include "common/fs.hpp"
+
 #include <arpa/inet.h>
 #include <cerrno>
 #include <charconv>
@@ -127,23 +129,9 @@ Error rename(const std::string &from, const std::string &to)
 
 Error read_file(const std::string &path, std::string &data)
 {
-	data.clear();
-	int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
-	if (fd < 0) return Error::path("open", path, errno);
-	char buf[8192];
-	for (;;) {
-		ssize_t n = ::read(fd, buf, sizeof buf);
-		if (n < 0 && errno == EINTR) continue;
-		if (n < 0) {
-			int e = errno;
-			::close(fd);
-			return Error::path("read", path, e);
-		}
-		if (n == 0) break;
-		data.append(buf, static_cast<std::size_t>(n));
-	}
-	::close(fd);
-	return {};
+	const char *op = nullptr;
+	int e = fs::read_file(path, data, &op);
+	return e ? Error::path(op, path, e) : Error{};
 }
 
 Error write_file(const std::string &path, std::string_view data, unsigned mode)

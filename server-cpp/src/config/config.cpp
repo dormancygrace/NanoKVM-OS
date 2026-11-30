@@ -1,5 +1,6 @@
 #include "config/config.hpp"
 
+#include "common/fs.hpp"
 #include "common/log.hpp"
 #include "config/yaml.hpp"
 
@@ -54,17 +55,7 @@ constexpr std::string_view default_yaml =
 	"        - ::1/128\n"
 	"    allowedOrigins: []\n";
 
-std::optional<std::string> read_file(const std::string &path)
-{
-	FILE *f = std::fopen(path.c_str(), "rb");
-	if (!f) return std::nullopt;
-	std::string data;
-	char buf[4096];
-	size_t n;
-	while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) data.append(buf, n);
-	std::fclose(f);
-	return data;
-}
+using fs::read_file;
 
 bool is_regular(const std::string &path)
 {

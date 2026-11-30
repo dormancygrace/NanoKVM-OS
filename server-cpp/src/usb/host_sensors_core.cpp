@@ -1,5 +1,6 @@
 #include "usb/host_sensors_core.hpp"
 
+#include "common/fs.hpp"
 #include "common/json_read.hpp"
 #include "common/text.hpp"
 #include "usb/gotext.hpp"
@@ -273,13 +274,8 @@ namespace {
 
 bool read_file(const std::string &path, std::string &out, int &err)
 {
-	std::ifstream in(path, std::ios::binary);
-	if (!in) {
-		err = errno;
-		return false;
-	}
-	out.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-	return true;
+	err = fs::read_file(path, out);
+	return err == 0;
 }
 
 } // namespace

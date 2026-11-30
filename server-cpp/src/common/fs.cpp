@@ -3,7 +3,9 @@
 #include "common/oserr.hpp"
 
 #include <cerrno>
+#include <fcntl.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 namespace nkos::fs {
 
@@ -29,6 +31,38 @@ std::string mkdir_all(const std::string &path, unsigned mode, int *err)
 		return fail(e);
 	}
 	return "";
+}
+
+int read_file(const std::string &path, std::string &out, const char **op)
+{
+	out.clear();
+	int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+	if (fd < 0) {
+		if (op) *op = "open";
+		return errno;
+	}
+	char buf[16384];
+	for (;;) {
+		ssize_t n = ::read(fd, buf, sizeof buf);
+		if (n < 0 && errno == EINTR) continue;
+		if (n < 0) {
+			int e = errno;
+			::close(fd);
+			if (op) *op = "read";
+			return e;
+		}
+		if (n == 0) break;
+		out.append(buf, static_cast<std::size_t>(n));
+	}
+	::close(fd);
+	return 0;
+}
+
+std::optional<std::string> read_file(const std::string &path)
+{
+	std::string data;
+	if (read_file(path, data) != 0) return std::nullopt;
+	return data;
 }
 
 } // namespace nkos::fs

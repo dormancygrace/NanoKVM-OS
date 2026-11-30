@@ -3,6 +3,7 @@
 #include "api/request.hpp"
 #include "api/response.hpp"
 #include "auth/session.hpp"
+#include "common/fs.hpp"
 #include "common/log.hpp"
 #include "common/process.hpp"
 #include "config/config.hpp"
@@ -43,14 +44,7 @@ struct ClockReq {
 	std::int64_t now = 0;
 };
 
-std::optional<std::string> read_file(const std::string &path)
-{
-	std::ifstream in(path, std::ios::binary);
-	if (!in) return std::nullopt;
-	std::ostringstream s;
-	s << in.rdbuf();
-	return s.str();
-}
+using fs::read_file;
 
 std::string trim(const std::string &s)
 {

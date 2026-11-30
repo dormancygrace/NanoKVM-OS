@@ -130,7 +130,7 @@ void tls_tests()
 	CHECK(p && p->cert_out.find("PRIVATE KEY") == std::string::npos && p->key_out.find("CERTIFICATE") == std::string::npos &&
 	          p->key_out.find("PRIVATE KEY") != std::string::npos, "a combined file is split");
 	p = parse_certificate_pair(cert + issuer, key);
-	CHECK(p && p->pair.chain.size() == 2, "the chain is kept");
+	CHECK(p && p->pair.chain_length == 2, "the chain is kept");
 	std::string chain = cert;
 	for (int i = 0; i < 8; i++) chain += issuer;
 	p = parse_certificate_pair(chain, key);

@@ -346,12 +346,11 @@ Snapshot gather()
 		t.before = fingerprint(t.paths, t.trees);
 		add_target(std::move(t));
 	}
-	// Legacy optional services have no OpenRC daemon records.
+	// A legacy optional service has no OpenRC daemon record.
 	struct Legacy {
 		const char *name, *comm, *script;
 	};
-	for (const Legacy &spec : {Legacy{"tailscaled", "tailscaled", "S98tailscaled"}, Legacy{"dnsmasq", "dnsmasq", "S80dnsmasq"},
-	                           Legacy{"picoclaw", "picoclaw", "S96picoclaw"}}) {
+	for (const Legacy &spec : {Legacy{"picoclaw", "picoclaw", "S96picoclaw"}}) {
 		bool found = false;
 		if (s.targets)
 			for (const auto &t : *s.targets)
@@ -567,6 +566,31 @@ std::string stop_vpn(const Target &t)
 	return "OpenVPN did not exit; retained process, manual restart required";
 }
 
+// A target the updater of an earlier release saved for a running tailscaled or dnsmasq: the init script first, then
+// the process's executable and mapped files. The scripts, which nothing started, are gone from the package.
+bool retired_legacy(const Target &t)
+{
+	if (t.kind != "legacy" || !t.paths || t.paths->empty()) return false;
+	const std::string &script = (*t.paths)[0];
+	return (t.name == "tailscaled" && script == "/usr/libexec/nanokvm/legacy/S98tailscaled") ||
+	       (t.name == "dnsmasq" && script == "/usr/libexec/nanokvm/legacy/S80dnsmasq");
+}
+
+// Whether a file of such a target other than the script changed: the process then runs replaced code.
+bool process_files_changed(const Target &t)
+{
+	if (!t.before) return true;
+	std::vector<std::string> files(t.paths->begin() + 1, t.paths->end());
+	auto now = fingerprint(files, std::nullopt);
+	for (const auto &file : files) {
+		auto before = t.before->find(file);
+		auto after = now.find(file);
+		if ((before == t.before->end()) != (after == now.end())) return true;
+		if (before != t.before->end() && !(before->second == after->second)) return true;
+	}
+	return false;
+}
+
 std::pair<std::vector<Target>, std::optional<std::vector<std::string>>> plan(const Snapshot &s)
 {
 	std::optional<std::vector<std::string>> deferred;
@@ -578,6 +602,12 @@ std::pair<std::vector<Target>, std::optional<std::vector<std::string>>> plan(con
 		if (t.name == "nanokvm-app" && running(t)) app_running = true;
 	for (const auto &t : targets) {
 		if (!changed(t)) continue;
+		if (retired_legacy(t)) {
+			// There is no script to restart it with: a process on replaced files waits for a reboot; one whose only
+			// change is the missing script is left alone.
+			if (running(t) && process_files_changed(t)) push(deferred, t.name);
+			continue;
+		}
 		if (t.kind == "reboot" || t.kind == "firmware") {
 			push(deferred, t.name);
 			continue;

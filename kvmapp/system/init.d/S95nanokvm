@@ -57,17 +57,6 @@ hardware_daemon=/kvmapp/kvm_system/kvm_system
 start_background() {
     executable="$1"
     if [ "$executable" = "$server" ]; then
-        # Preserve the currently tested Go sysmon policy; 0 explicitly disables it.
-        : "${NANOKVM_SYSMON_TIMER_SLACK_NS:=250000}"
-        # Sysmon sleep floor while GOMAXPROCS=1; 0 explicitly disables it.
-        : "${NANOKVM_SYSMON_MIN_DELAY_US:=1000}"
-        export NANOKVM_SYSMON_TIMER_SLACK_NS NANOKVM_SYSMON_MIN_DELAY_US
-        # Measured WebRTC packet sender settings; explicit overrides are kept.
-        # (The frame queue, UDP batching with GSO and CryptoDMA SRTP AES are built in.)
-        : "${NANOKVM_WEBRTC_UDP_BATCH_FLUSH_US:=1000}"
-        : "${GOMAXPROCS:=1}"
-        export NANOKVM_WEBRTC_UDP_BATCH_FLUSH_US
-        export GOMAXPROCS
         : "${LD_LIBRARY_PATH:=/kvmapp/server/dl_lib}"
         export LD_LIBRARY_PATH
     fi

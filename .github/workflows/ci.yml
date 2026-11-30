@@ -164,11 +164,13 @@ jobs:
         env:
           CHECK_OPENSSL: ${{ needs.changes.outputs.openssl }}
         run: |
-          # The Azure mirror can stall on the large cross-toolchain packages.
-          if [ "$CHECK_OPENSSL" = true ] && [ -f /etc/apt/apt-mirrors.txt ]; then
-            sudo sed -i 's|://azure[.]archive[.]ubuntu[.]com/|://archive.ubuntu.com/|g' /etc/apt/apt-mirrors.txt
+          # Prefer the main archive for large packages when reachable. Keep the runner's mirrors as fallbacks.
+          mirrors=/etc/apt/apt-mirrors.txt
+          if [ "$CHECK_OPENSSL" = true ] && [ -f "$mirrors" ] &&
+             curl -fsS --max-time 8 -o /dev/null https://archive.ubuntu.com/ubuntu/dists/noble/InRelease; then
+            printf 'https://archive.ubuntu.com/ubuntu/\tpriority:0\n' | sudo tee -a "$mirrors" >/dev/null
           fi
-          sudo apt-get update
+          sudo apt-get -o APT::Update::Error-Mode=any -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 update
       - name: Generated C906 assembly is up to date
         if: needs.changes.outputs.assembly == 'true'
         run: |

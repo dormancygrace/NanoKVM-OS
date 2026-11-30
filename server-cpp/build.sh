@@ -69,6 +69,10 @@ case "${PGO:-use}" in
         CFLAGS="$CFLAGS -fprofile-use -fprofile-dir=$out/profile -fprofile-correction -Wno-missing-profile -Wno-coverage-mismatch -fno-tree-loop-vectorize" ;;
     generate)
         # Counters only (the toolchain's libgcov has no thread-safe value profilers), updated atomically.
+        # An object names its counters' file after its own path, but ccache keys it by source and options only: a
+        # unit shared with a helper program would come from the cache under the helper's name. (With -fprofile-use
+        # ccache does not find the profile under its mangled name and compiles without caching.)
+        export CCACHE_DISABLE=1
         CFLAGS="$CFLAGS -fprofile-generate -fprofile-update=atomic -fno-profile-values -fprofile-dir=/var/tmp/nkos-pgo" ;;
     none) ;;
     *) echo "PGO=$PGO: use generate or none" >&2; exit 2 ;;

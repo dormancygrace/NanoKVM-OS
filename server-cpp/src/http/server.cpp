@@ -195,6 +195,10 @@ Watched *watched_of(lws *wsi)
 
 // The open requests by id, for complete(): a pending request is answered while its connection exists.
 std::map<std::uint64_t, std::pair<lws *, Session *>> open_requests;
+
+// How long a request without a body may wait for an answer given later. The longest such handler is the developer
+// archive: its collector may run 90 s, then the snapshot and the packing follow.
+constexpr int pending_answer_secs = 180;
 std::uint64_t next_id = 1;
 
 void forget(Pss *pss)
@@ -562,13 +566,13 @@ int callback(lws *wsi, enum lws_callback_reasons reason, void *user, void *in, s
 		handle(wsi, s, *vd);
 		if (s.response.pending) {
 			// libwebsockets arms its content timer (timeout_secs) on the request once this callback returns, and
-			// closes a request that is still unanswered then. A request with a body has that timer cleared when
-			// its body ends; one without a body gets the same here, after the callback: the handler that answers
-			// later keeps its own deadline.
+			// closes a request that is still unanswered then. A request without a body gets a longer one here,
+			// after the callback. It is not cleared: an HTTP/2 connection counts as busy only while one of its
+			// streams has a timer, and would otherwise be closed as idle while the answer is being prepared.
 			loop::post([id = s.request.id] {
 				auto it = open_requests.find(id);
 				if (it != open_requests.end() && it->second.second->response.pending)
-					lws_set_timeout(it->second.first, NO_PENDING_TIMEOUT, 0);
+					lws_set_timeout(it->second.first, PENDING_TIMEOUT_HTTP_CONTENT, pending_answer_secs);
 			});
 			return 0;
 		}

@@ -702,10 +702,13 @@ int callback(lws *wsi, enum lws_callback_reasons reason, void *user, void *in, s
 		if (pss->session->fd >= 0) return write_file(wsi, *pss->session);
 		if (auto stream = pss->session->response.stream) {
 			if (!stream->queue_.empty()) {
-				// In 16 KB writes (an HTTP/2 frame's default maximum) within the peer's window, as many as the
-				// connection takes in this callback.
+				// In 16 KB writes (an HTTP/2 frame's default maximum) within the peer's window. A part (an MJPEG
+				// picture) goes out whole while the socket takes it: the kernel reports a TCP socket writable only
+				// below tcp_notsent_lowat (16 KB here), so asking before every write sent 16 KB per turn of the
+				// event loop. The next part waits until the socket is writable, so no stale part piles up there.
 				constexpr std::size_t chunk = 16384;
 				unsigned char buf[LWS_PRE + chunk];
+				bool more = true;
 				do {
 					const std::string &data = stream->queue_.front();
 					std::size_t n = std::min(chunk, data.size() - stream->front_sent_);
@@ -716,11 +719,17 @@ int callback(lws *wsi, enum lws_callback_reasons reason, void *user, void *in, s
 					if (lws_write(wsi, buf + LWS_PRE, n, LWS_WRITE_HTTP) != static_cast<int>(n)) return -1;
 					stream->front_sent_ += n;
 					stream->written_ += n;
-					if (stream->front_sent_ == data.size()) {
+					bool whole = stream->front_sent_ == data.size();
+					if (whole) {
 						stream->queue_.pop_front();
 						stream->front_sent_ = 0;
 					}
-				} while (!stream->queue_.empty() && !lws_send_pipe_choked(wsi));
+					if (stream->queue_.empty() || lws_partial_buffered(wsi) ||
+					    lws_partial_buffered(lws_get_network_wsi(wsi)))
+						more = false;
+					else if (whole)
+						more = !lws_send_pipe_choked(wsi);
+				} while (more);
 				if (!stream->queue_.empty() || stream->ended_) lws_callback_on_writable(wsi);
 				return 0;
 			}

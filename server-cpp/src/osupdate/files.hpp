@@ -3,6 +3,7 @@
 // File helpers of the update and recovery code, with Go's error texts (os.ReadFile, os.Stat, os.MkdirAll).
 
 
+#include "common/fs.hpp"
 #include "common/oserr.hpp"
 
 #include <cerrno>
@@ -61,26 +62,7 @@ inline bool exists(const std::string &path)
 	return ::stat(path.c_str(), &st) == 0;
 }
 
-// os.MkdirAll: "" on success, else Go's error.
-inline std::string mkdir_all(const std::string &path, unsigned mode)
-{
-	struct stat st{};
-	if (::stat(path.c_str(), &st) == 0) {
-		if (S_ISDIR(st.st_mode)) return "";
-		return oserr::path_error("mkdir", path, ENOTDIR);
-	}
-	auto slash = path.find_last_of('/');
-	if (slash != std::string::npos && slash > 0) {
-		std::string parent = path.substr(0, slash);
-		if (auto e = mkdir_all(parent, mode); !e.empty()) return e;
-	}
-	if (::mkdir(path.c_str(), mode) != 0) {
-		int e = errno;
-		if (::lstat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) return "";
-		return oserr::path_error("mkdir", path, e);
-	}
-	return "";
-}
+using fs::mkdir_all;
 
 // os.Remove: unlink, else rmdir; 0 on success, else the errno Go reports.
 inline int remove(const std::string &path)

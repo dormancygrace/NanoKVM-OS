@@ -6,6 +6,7 @@
 // changed. Also the part of usbinternet's runtime it reads and writes (the menu port, the sharing flag, the status).
 
 #include "storage/internal.hpp"
+#include "common/fs.hpp"
 #include "common/text.hpp"
 #include "usb/usbinternet.hpp"
 #include "storage/storage.hpp"
@@ -82,16 +83,9 @@ std::string image_for(bool secure_boot) { return secure_boot ? ipxe_sb_image : i
 // os.MkdirAll.
 Error mkdir_all(const std::string &path, unsigned mode)
 {
-	struct stat st{};
-	if (::stat(path.c_str(), &st) == 0) {
-		if (S_ISDIR(st.st_mode)) return {};
-		return Error::path("mkdir", path, ENOTDIR);
-	}
-	std::string parent = go::dir(path);
-	if (parent != path && parent != "/" && parent != ".")
-		if (auto e = mkdir_all(parent, mode)) return e;
-	if (::mkdir(path.c_str(), mode) != 0 && errno != EEXIST) return Error::path("mkdir", path, errno);
-	return {};
+	int e = 0;
+	auto text = fs::mkdir_all(path, mode, &e);
+	return text.empty() ? Error{} : Error{std::move(text), e, {}};
 }
 
 Error write_file_atomic(const std::string &path, const std::string &data)

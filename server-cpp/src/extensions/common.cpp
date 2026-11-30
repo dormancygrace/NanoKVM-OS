@@ -1,5 +1,6 @@
 #include "extensions/common.hpp"
 
+#include "common/fs.hpp"
 #include "common/gojson.hpp"
 #include "common/oserr.hpp"
 #include "common/process.hpp"
@@ -423,20 +424,7 @@ std::string parent(const std::string &path)
 	return path.substr(0, slash);
 }
 
-std::string mkdir_all(const std::string &path, mode_t mode)
-{
-	struct stat st{};
-	if (::stat(path.c_str(), &st) == 0) {
-		if (S_ISDIR(st.st_mode)) return "";
-		return oserr::path_error("mkdir", path, ENOTDIR);
-	}
-	std::string up = parent(path);
-	if (up != path && up != "." && up != "/") {
-		if (auto e = mkdir_all(up, mode); !e.empty()) return e;
-	}
-	if (::mkdir(path.c_str(), mode) != 0 && errno != EEXIST) return oserr::path_error("mkdir", path, errno);
-	return "";
-}
+using fs::mkdir_all;
 
 } // namespace
 

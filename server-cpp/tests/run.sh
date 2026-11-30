@@ -47,7 +47,7 @@ fi
 
 # The server units the tests reach, as one archive.
 units="api/multipart auth/brute_force auth/jwt auth/password auth/session auth/store auth/totp bmc/config bmc/ipmi
-	bmc/redfish common/log common/loop common/oserr common/path common/process common/text config/config config/yaml http/router network/util osupdate/osupdate
+	bmc/redfish common/fs common/log common/loop common/oserr common/path common/process common/text config/config config/yaml http/router network/util osupdate/osupdate
 	storage/download storage/go storage/userdisk system/ssh_keys system/tls_x509"
 flags=(-std=c++23 -O1 -pthread -ffunction-sections -fdata-sections -I"$src" -I"$b/glaze/include" -I"$b/inc"
 	-I"$b/lws/include" -I"$tests")

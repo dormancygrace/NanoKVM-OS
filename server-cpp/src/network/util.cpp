@@ -1,6 +1,7 @@
 // Go's standard library semantics the network family depends on (see util.hpp).
 #include "common/json_depth.hpp"
 
+#include "common/fs.hpp"
 #include "network/util.hpp"
 
 #include "common/gojson.hpp"
@@ -360,25 +361,9 @@ Error mkdir(const std::string &path, unsigned mode)
 
 Error mkdir_all(const std::string &path, unsigned mode)
 {
-	struct stat st{};
-	if (::stat(path.c_str(), &st) == 0) {
-		if (S_ISDIR(st.st_mode)) return {};
-		return path_error("mkdir", path, ENOTDIR);
-	}
-	std::size_t end = path.size();
-	while (end > 0 && path[end - 1] == '/') end--;
-	std::size_t slash = path.rfind('/', end ? end - 1 : 0);
-	if (end > 0 && slash != std::string::npos && slash > 0) {
-		std::string parent = path.substr(0, slash);
-		while (parent.size() > 1 && parent.back() == '/') parent.pop_back();
-		if (auto err = mkdir_all(parent, mode)) return err;
-	}
-	if (::mkdir(path.c_str(), mode) != 0) {
-		int e = errno;
-		if (::lstat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) return {};
-		return path_error("mkdir", path, e);
-	}
-	return {};
+	int e = 0;
+	auto text = fs::mkdir_all(path, mode, &e);
+	return text.empty() ? Error{} : Error{e, std::move(text)};
 }
 
 Error chmod_path(const std::string &path, unsigned mode)

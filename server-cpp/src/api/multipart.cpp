@@ -19,11 +19,11 @@ std::optional<std::vector<Part>> multipart(std::string_view type, std::string_vi
 		    if (keep) parts.push_back({name, filename, {}});
 		    return true;
 	    },
-	    [&](std::string_view data) {
-		    if (keep) parts.back().data.append(data);
+	    {},
+	    [&](std::size_t offset, std::size_t length) {
+		    if (keep) parts.back().data = body.substr(offset, length);
 		    return true;
-	    },
-	    {}});
+	    }});
 	if (!stream || !stream->feed(body) || !stream->finish()) return std::nullopt;
 	return parts;
 }
@@ -38,7 +38,7 @@ const Part *form_file(const std::vector<Part> &parts, std::string_view field)
 std::optional<std::string> form_value(const std::vector<Part> &parts, std::string_view field)
 {
 	for (const auto &part : parts)
-		if (part.name == field && !part.filename) return part.data;
+		if (part.name == field && !part.filename) return std::string(part.data);
 	return std::nullopt;
 }
 

@@ -796,7 +796,7 @@ public:
 				auto self = weak.lock();
 				return self && self->part_data(data);
 			},
-			[weak] {
+			[weak](std::size_t, std::size_t) {
 				auto self = weak.lock();
 				return self && self->end_part();
 			}});

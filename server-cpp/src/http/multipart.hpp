@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -14,7 +15,8 @@ public:
 	struct Callbacks {
 		std::function<bool(const std::string &name, const std::optional<std::string> &filename)> begin;
 		std::function<bool(std::string_view data)> data;
-		std::function<bool()> end;
+		// The completed part's data range relative to the beginning of the stream.
+		std::function<bool(std::size_t offset, std::size_t length)> end;
 	};
 
 	static std::optional<MultipartStream> make(std::string_view content_type, Callbacks callbacks);

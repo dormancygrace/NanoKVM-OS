@@ -60,8 +60,8 @@ struct MultipartStream::State {
 	static constexpr std::size_t max_buffered_part_data = 64 << 10;
 	std::unique_ptr<multipart_parser, decltype(&multipart_parser_free)> parser{nullptr, multipart_parser_free};
 	Callbacks callbacks;
-	std::string boundary, leading, field, value, disposition, pending;
-	bool beginning = true, started = false, ended = false, failed = false, saw_value = false;
+	std::string field, value, disposition, pending;
+	bool ended = false, failed = false, saw_value = false;
 
 	static State &get(multipart_parser *p) { return *static_cast<State *>(multipart_parser_get_data(p)); }
 
@@ -135,7 +135,11 @@ const multipart_parser_settings MultipartStream::State::settings{
     },
     .on_part_data_end = [](multipart_parser *p) {
 	    auto &s = get(p);
-	    return s.flush() && (!s.callbacks.end || s.callbacks.end()) ? 0 : 1;
+	    if (!s.flush()) return 1;
+	    if (!s.callbacks.end) return 0;
+	    std::size_t offset, length;
+	    multipart_parser_get_part_range(p, &offset, &length);
+	    return s.callbacks.end(offset, length) ? 0 : 1;
     },
     .on_body_end = [](multipart_parser *p) {
 	    get(p).ended = true;
@@ -156,9 +160,9 @@ std::optional<MultipartStream> MultipartStream::make(std::string_view type, Call
 	    std::any_of(boundary->begin(), boundary->end(), [](unsigned char c) { return c < ' ' || c > '~'; }))
 		return std::nullopt;
 	auto state = std::make_unique<State>();
-	state->boundary = "--" + *boundary;
+	boundary->insert(0, "--");
 	state->callbacks = std::move(callbacks);
-	state->parser.reset(multipart_parser_init(state->boundary.c_str(), &State::settings));
+	state->parser.reset(multipart_parser_init(boundary->c_str(), &State::settings));
 	if (!state->parser) return std::nullopt;
 	multipart_parser_set_data(state->parser.get(), state.get());
 	return MultipartStream(std::move(state));
@@ -169,53 +173,6 @@ bool MultipartStream::feed(std::string_view chunk)
 	auto &s = *state_;
 	if (s.failed) return false;
 	if (s.ended) return true;
-	std::string first;
-	if (!s.started) {
-		s.leading.append(chunk);
-		const std::string marker = "\r\n" + s.boundary;
-		std::size_t at = s.beginning && s.leading.starts_with(s.boundary) ? 0 : std::string::npos;
-		std::size_t search = 0;
-		for (;;) {
-			if (at == std::string::npos) {
-				auto line = s.leading.find(marker, search);
-				if (line == std::string::npos) {
-					if (s.leading.size() > marker.size()) {
-						s.leading.erase(0, s.leading.size() - marker.size());
-						s.beginning = false;
-					}
-					return true;
-				}
-				at = line + 2;
-			}
-			std::size_t end = at + s.boundary.size();
-			std::size_t tail = end;
-			while (tail < s.leading.size() && (s.leading[tail] == ' ' || s.leading[tail] == '\t')) ++tail;
-			if (tail - end > 256) {
-				s.failed = true;
-				return false;
-			}
-			if (s.leading.size() - tail < 2) {
-				s.leading.erase(0, at);
-				s.beginning = true;
-				return true;
-			}
-			auto suffix = std::string_view(s.leading).substr(tail, 2);
-			if (suffix == "--" && tail == end) {
-				s.ended = true;
-				return true;
-			}
-			if (suffix == "\r\n") {
-				s.leading.erase(end, tail - end);
-				s.leading.erase(0, at);
-				first.swap(s.leading);
-				chunk = first;
-				s.started = true;
-				break;
-			}
-			search = at + s.boundary.size();
-			at = std::string::npos;
-		}
-	}
 	s.failed = multipart_parser_execute(s.parser.get(), chunk.data(), chunk.size()) != chunk.size() || !s.flush();
 	return !s.failed;
 }

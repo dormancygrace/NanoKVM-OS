@@ -23,4 +23,8 @@ bool hash_is_current(const std::string &hash);
 // refused (the original API's "cryptojs", AES under a passphrase printed in its web page, is gone).
 std::optional<std::string> decode_credential(std::string_view value, std::string_view encoding);
 
+// A password that a request assigns to an account: passwordEncoding must be there and say "plain". A client of the
+// original API left the field out and sent ciphertext, which would otherwise be stored as the password.
+std::optional<std::string> decode_new_password(std::string_view value, std::string_view encoding);
+
 } // namespace nkos::auth

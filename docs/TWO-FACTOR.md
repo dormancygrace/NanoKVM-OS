@@ -64,7 +64,9 @@ The secret, the last accepted step and SHA-256 hashes of the unused recovery cod
 | `GET /api/auth/users` | administrators | | `totpEnabled` per user |
 
 For all account requests and SSH setup, send passwords over HTTPS as they are entered. The server uses the supplied
-password verbatim, including percent escapes. `passwordEncoding` may be left out or be `"plain"`; any other value is
-refused. The original API's `"cryptojs"` format (AES under a passphrase that every copy of its web page carried) is no
-longer accepted: a client that still sends it gets "invalid parameters" or a failed sign-in and has to send the
-password itself.
+password verbatim, including percent escapes. Send `passwordEncoding` as `"plain"`. A request that sets a password
+(a new account, a password change or reset, SSH setup) is refused without it; a request that only checks one (sign-in,
+a confirmation, the current password of a change) may leave it out. Any other value is refused. The original API's
+`"cryptojs"` format (AES under a passphrase that every copy of its web page carried) is no longer accepted: a client
+that still sends it gets "invalid parameters", "invalid password" or a failed sign-in and has to send the password
+itself.

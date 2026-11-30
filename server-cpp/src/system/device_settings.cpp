@@ -263,7 +263,7 @@ void add_device_settings_routes(http::Router &router)
 			encoding = params->string("passwordEncoding", ok);
 		}
 		if (!params || !ok || !password || password->empty()) return api::err(res, -1, "a new root password is required");
-		auto plain = auth::decode_credential(*password, encoding.value_or(""));
+		auto plain = auth::decode_new_password(*password, encoding.value_or(""));
 		std::string lowered = plain ? trim(*plain) : "";
 		for (auto &c : lowered) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
 		if (!plain || lowered == "root") return api::err(res, -1, "invalid root password");

@@ -126,6 +126,12 @@ void password_tests()
 	for (const char *enc : {"", "plain"})
 		CHECK(auth::decode_credential(raw, enc) == raw && auth::decode_credential("p%41ss", enc) == "p%41ss", enc);
 	for (const char *enc : {"cryptojs", "aes", "base64", "PLAIN"}) CHECK(!auth::decode_credential(raw, enc), enc);
+	// A new password needs the field: a request without it changes nothing, with it the text is the password as sent.
+	std::string stored = *fresh;
+	for (const char *enc : {"", "cryptojs", "plain"})
+		if (auto next = auth::decode_new_password(raw, enc)) stored = *auth::hash_password(*next);
+		else CHECK(auth::verify_password(stored, "new password"), enc);
+	CHECK(auth::verify_password(stored, raw) && !auth::verify_password(stored, "new password"));
 }
 
 void store_tests(const std::string &dir)

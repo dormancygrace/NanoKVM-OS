@@ -146,4 +146,10 @@ std::optional<std::string> decode_credential(std::string_view value, std::string
 	return std::nullopt;
 }
 
+std::optional<std::string> decode_new_password(std::string_view value, std::string_view encoding)
+{
+	if (encoding != "plain") return std::nullopt;
+	return std::string(value);
+}
+
 } // namespace nkos::auth

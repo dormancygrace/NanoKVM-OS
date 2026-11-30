@@ -289,7 +289,7 @@ Testing, bug reports, translations and code contributions are just as valuable; 
 
 ## ❤️ Credits and licenses
 
-Built on the work of [Sipeed](https://github.com/sipeed/NanoKVM), [SOPHGO](https://github.com/sophgo), [Milk-V](https://github.com/milkv-duo), Alpine, Linux, Buildroot, Go and [Pion](https://github.com/pion), with thanks to the contributors and hardware testers.
+Built on the work of [Sipeed](https://github.com/sipeed/NanoKVM), [SOPHGO](https://github.com/sophgo), [Milk-V](https://github.com/milkv-duo), Alpine, Linux, Buildroot, [libwebsockets](https://github.com/warmcat/libwebsockets) and [libdatachannel](https://github.com/paullouisageneau/libdatachannel), with thanks to the contributors and hardware testers.
 
 Special thanks to **[iPXE](https://github.com/ipxe/ipxe)** for the network bootloader and official boot images, including UEFI Secure Boot support, and to **[netboot.xyz](https://github.com/netbootxyz/netboot.xyz)** for the network boot menus, operating system installers and recovery tools that make our [Network boot feature](docs/NETBOOT.md) possible.
 

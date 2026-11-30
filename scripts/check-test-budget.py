@@ -14,8 +14,8 @@ import re
 import subprocess
 import sys
 
-TEST = re.compile(r'(^|/)(tests?|testdata|e2e|linux-test)/|_test\.go$|\.test\.tsx?$|\.spec\.tsx?$'
-                  r'|(^|/)(test|verify|bench)[-_][^/]*\.(py|c|S|sh|go)$|\.jsonl$')
+TEST = re.compile(r'(^|/)(tests?|testdata|e2e|linux-test)/|\.test\.tsx?$|\.spec\.tsx?$'
+                  r'|(^|/)(test|verify|bench)[-_][^/]*\.(py|c|S|sh)$|\.jsonl$')
 IGNORED = re.compile(r'(^|/)third_party/|\.(md|json|lock|svg|png|csv|txt)$|^\.github/')
 
 base, head = sys.argv[1], sys.argv[2]

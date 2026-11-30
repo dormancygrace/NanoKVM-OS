@@ -26,7 +26,8 @@ native APK packages or flash the current image.
 
 In scope: the server, web interface, init scripts, packaging and release
 artifacts in this repository. Problems in upstream components (Sipeed
-NanoKVM, SOPHGO SDK, Alpine packages, Pion, the Linux kernel) are best
-reported upstream as well; we track and ship their fixes.
+NanoKVM, SOPHGO SDK, Alpine packages, libwebsockets, libdatachannel, the
+Linux kernel) are best reported upstream as well; we track and ship their
+fixes.
 
 This is a community project; reports are handled on a best-effort basis.

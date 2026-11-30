@@ -1,7 +1,7 @@
 #include "osupdate/apkrun.hpp"
 
+#include "common/oserr.hpp"
 #include "common/process.hpp"
-#include "osupdate/goerr.hpp"
 
 #include <algorithm>
 #include <cerrno>
@@ -69,7 +69,7 @@ bool acquire(const Cmd &cmd, Fd &lock, std::string &error)
 {
 	int fd = ::open(lock_path, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0600);
 	if (fd < 0) {
-		error = "cannot open APK lock: " + goerr::errno_text(errno);
+		error = "cannot open APK lock: " + oserr::errno_text(errno);
 		return false;
 	}
 	lock.fd = fd;
@@ -83,7 +83,7 @@ bool acquire(const Cmd &cmd, Fd &lock, std::string &error)
 	for (;;) {
 		if (::flock(fd, LOCK_EX | LOCK_NB) == 0) return true;
 		if (errno != EWOULDBLOCK && errno != EINTR) {
-			error = "cannot lock APK: " + goerr::errno_text(errno);
+			error = "cannot lock APK: " + oserr::errno_text(errno);
 			return false;
 		}
 		if (cancelled(cmd)) {
@@ -118,14 +118,14 @@ bool wait_for_apply(const Cmd &cmd, std::string &error)
 		int err = 0;
 		bool pending = exists(pending_path, err);
 		if (!pending && err != ENOENT) {
-			error = "cannot inspect APK application: " + goerr::path_error("stat", pending_path, err);
+			error = "cannot inspect APK application: " + oserr::path_error("stat", pending_path, err);
 			return false;
 		}
 		if (!pending) {
 			int fd = ::open(lock_file.c_str(), O_RDWR | O_CLOEXEC | O_NOFOLLOW);
 			if (fd < 0 && errno == ENOENT) return true;
 			if (fd < 0) {
-				error = "cannot open APK application lock: " + goerr::errno_text(errno);
+				error = "cannot open APK application lock: " + oserr::errno_text(errno);
 				return false;
 			}
 			if (::flock(fd, LOCK_EX | LOCK_NB) == 0) {
@@ -134,14 +134,14 @@ bool wait_for_apply(const Cmd &cmd, std::string &error)
 				::close(fd);
 				if (!still && stat_err == ENOENT) return true;
 				if (!still) {
-					error = "cannot inspect APK application: " + goerr::path_error("stat", pending_path, stat_err);
+					error = "cannot inspect APK application: " + oserr::path_error("stat", pending_path, stat_err);
 					return false;
 				}
 			} else {
 				int e = errno;
 				::close(fd);
 				if (e != EWOULDBLOCK && e != EINTR) {
-					error = "cannot lock APK application: " + goerr::errno_text(e);
+					error = "cannot lock APK application: " + oserr::errno_text(e);
 					return false;
 				}
 			}
@@ -235,7 +235,7 @@ Result execute(const Cmd &cmd, Output mode)
 
 	int out[2] = {-1, -1}, err[2] = {-1, -1}, report[2] = {-1, -1};
 	if ((capture && ::pipe2(out, O_CLOEXEC) != 0) || (split && ::pipe2(err, O_CLOEXEC) != 0) || ::pipe2(report, O_CLOEXEC) != 0) {
-		r.error = goerr::errno_text(errno);
+		r.error = oserr::errno_text(errno);
 		for (int fd : {out[0], out[1], err[0], err[1], report[0], report[1]})
 			if (fd >= 0) ::close(fd);
 		return r;
@@ -246,7 +246,7 @@ Result execute(const Cmd &cmd, Output mode)
 	argv.push_back(nullptr);
 	pid_t pid = ::fork();
 	if (pid < 0) {
-		r.error = goerr::start_error(cmd.path, errno);
+		r.error = oserr::start_error(cmd.path, errno);
 		for (int fd : {out[0], out[1], err[0], err[1], report[0], report[1]})
 			if (fd >= 0) ::close(fd);
 		return r;
@@ -286,7 +286,7 @@ Result execute(const Cmd &cmd, Output mode)
 		}
 		if (capture) ::close(out[0]);
 		if (split) ::close(err[0]);
-		r.error = goerr::start_error(cmd.path, exec_errno);
+		r.error = oserr::start_error(cmd.path, exec_errno);
 		return r;
 	}
 	set_oom_and_priority(pid, kind == Class::index_query ? 19 : 0);
@@ -354,9 +354,9 @@ Result execute(const Cmd &cmd, Output mode)
 	if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {
 		r.ok = true;
 	} else if (WIFEXITED(status)) {
-		r.error = goerr::exit_text(WEXITSTATUS(status), 0);
+		r.error = oserr::exit_text(WEXITSTATUS(status), 0);
 	} else if (WIFSIGNALED(status)) {
-		r.error = goerr::exit_text(-1, WTERMSIG(status));
+		r.error = oserr::exit_text(-1, WTERMSIG(status));
 	}
 	return r;
 }

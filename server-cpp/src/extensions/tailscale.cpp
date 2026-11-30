@@ -1,10 +1,10 @@
 #include "extensions/tailscale.hpp"
 
 #include "common/log.hpp"
+#include "common/oserr.hpp"
 #include "extensions/vpn.hpp"
 #include "osupdate/apkpkg.hpp"
 #include "osupdate/godecode.hpp"
-#include "osupdate/goerr.hpp"
 
 #include <atomic>
 #include <cerrno>
@@ -208,7 +208,7 @@ std::optional<TsStatus> local_status(std::string &error, bool &unreachable)
 	auto get_error = [&](const std::string &e) { return "Get \"" + status_url + "\": " + e; };
 	int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
 	if (fd < 0) {
-		error = get_error("dial unix " + local_api_socket + ": socket: " + goerr::errno_text(errno));
+		error = get_error("dial unix " + local_api_socket + ": socket: " + oserr::errno_text(errno));
 		return std::nullopt;
 	}
 	sockaddr_un addr{};
@@ -217,7 +217,7 @@ std::optional<TsStatus> local_status(std::string &error, bool &unreachable)
 	if (::connect(fd, reinterpret_cast<sockaddr *>(&addr), sizeof addr) != 0) {
 		int e = errno;
 		::close(fd);
-		std::string dial = "dial unix " + local_api_socket + ": connect: " + goerr::errno_text(e);
+		std::string dial = "dial unix " + local_api_socket + ": connect: " + oserr::errno_text(e);
 		if (e == ENOENT || e == ECONNREFUSED) {
 			unreachable = true;
 			error = get_error("tailscaled is not reachable: " + dial);

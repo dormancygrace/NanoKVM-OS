@@ -2,6 +2,7 @@
 
 #include "common/log.hpp"
 #include "common/loop.hpp"
+#include "common/oserr.hpp"
 #include "common/process.hpp"
 #include "config/config.hpp"
 #include "notify/notify.hpp"
@@ -182,20 +183,12 @@ std::string rate_profile_path(std::uint16_t id, int rate) { return edid::rate_pr
 // Writes a monitor file through a temporary file and a rename, owner-only as the Go server's temporary files left it.
 bool write_file(const std::string &path, const std::string &value) { return config::atomic_write(path, value, 0600); }
 
-// An OS error as Go words it ("no such file or directory").
-std::string os_error(int e)
-{
-	std::string s = std::strerror(e);
-	if (!s.empty()) s[0] = static_cast<char>(std::tolower(static_cast<unsigned char>(s[0])));
-	return s;
-}
-
 // How a failed command ended, as Go's exec errors say it.
 std::string exit_text(const process::Result &r)
 {
 	if (!r.started) return r.error;
 	if (r.exit_code >= 0) return std::format("exit status {}", r.exit_code);
-	return r.signal == SIGKILL ? "signal: killed" : std::format("signal: {}", strsignal(r.signal));
+	return "signal: " + oserr::signal_text(r.signal);
 }
 
 // errors.Join of two messages.
@@ -227,7 +220,7 @@ void record_profile(const std::string &data)
 std::string apply_profile(const std::string &path, const std::optional<edid::Identity> &id)
 {
 	struct stat st{};
-	if (::stat(path.c_str(), &st) != 0) return std::format("monitor profile is unavailable: stat {}: {}", path, os_error(errno));
+	if (::stat(path.c_str(), &st) != 0) return std::format("monitor profile is unavailable: stat {}: {}", path, oserr::errno_text(errno));
 	if (!S_ISREG(st.st_mode)) return "monitor profile is unavailable: " + path + " is not a regular file";
 	std::string error;
 	auto data = profile_bytes(path, id, &error);
@@ -267,7 +260,7 @@ std::string apply_profile(const std::string &path, const std::optional<edid::Ide
 		} else if (cube && !pending_before && r.output.find(write_skipped) != std::string::npos) {
 			// The receiver already held this EDID: no power cycle is needed for it.
 			if (std::remove(power_cycle_file) != 0 && errno != ENOENT)
-				log::warn("cannot clear the power-cycle reminder: remove {}: {}", power_cycle_file, os_error(errno));
+				log::warn("cannot clear the power-cycle reminder: remove {}: {}", power_cycle_file, oserr::errno_text(errno));
 		}
 	}
 	if (kvmv_edid_maintenance(0) != 0) failure = join(failure, "cannot restore HDMI after monitor change");
@@ -424,7 +417,7 @@ std::string held_profile_name(const std::string &hash)
 
 std::string mark(const char *path)
 {
-	return write_file(path, "1\n") ? "" : std::format("{}: {}", path, os_error(errno));
+	return write_file(path, "1\n") ? "" : std::format("{}: {}", path, oserr::errno_text(errno));
 }
 
 // The receiver's EDID (256 bytes), read by nanokvm_update_edid with the register sequence programming uses to
@@ -438,7 +431,7 @@ std::string read_receiver_edid(std::string &edid)
 	char name[] = "/run/nanokvm-edid-XXXXXX.bin";
 	int fd = ::mkstemps(name, 4);
 	if (fd < 0) {
-		error = std::format("open /run/nanokvm-edid-*.bin: {}", os_error(errno));
+		error = std::format("open /run/nanokvm-edid-*.bin: {}", oserr::errno_text(errno));
 	} else {
 		::close(fd);
 		auto r = process::run({update_tool, "--dump", name}, {.timeout = std::chrono::seconds(30)});
@@ -479,7 +472,7 @@ bool receiver_holds(bool read_at_start, const std::string &hash)
 	auto checked = [] {
 		int fd = ::open(receiver_checked_file, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
 		if (fd < 0) {
-			log::warn("cannot record the HDMI receiver EDID check: open {}: {}", receiver_checked_file, os_error(errno));
+			log::warn("cannot record the HDMI receiver EDID check: open {}: {}", receiver_checked_file, oserr::errno_text(errno));
 			return;
 		}
 		::close(fd);
@@ -497,7 +490,7 @@ bool receiver_holds(bool read_at_start, const std::string &hash)
 	if (held == hash) {
 		checked();
 		if (!write_file(verified_file, verified_tag(hash) + "\n"))
-			log::warn("cannot record the HDMI receiver EDID check: {}", os_error(errno));
+			log::warn("cannot record the HDMI receiver EDID check: {}", oserr::errno_text(errno));
 		return true;
 	}
 	log::warn("the HDMI receiver holds {}, not the recorded profile; programming the saved one", held_profile_name(held));
@@ -547,7 +540,7 @@ std::string check_cube(bool read_at_start, std::string &path, bool &rgb_missing)
 	if (auto e = apply_profile(target, saved_identity()); !e.empty()) return e;
 	path = target;
 	if (height != selected_resolution() && !write_file(resolution_file, std::to_string(height)))
-		return "saving monitor resolution failed: " + os_error(errno);
+		return "saving monitor resolution failed: " + oserr::errno_text(errno);
 	// Every Cube profile declares the RGB range.
 	return join(mark(edid_checked_file), mark(rgb_range_checked_file));
 }
@@ -563,7 +556,7 @@ std::string saved_profile_path(int fps)
 std::string retire_stream_rate(int &fps)
 {
 	if (fps != 100) return "";
-	if (!config::atomic_write("/kvmapp/kvm/fps", "90", 0600)) return "saving the stream rate failed: " + os_error(errno);
+	if (!config::atomic_write("/kvmapp/kvm/fps", "90", 0600)) return "saving the stream rate failed: " + oserr::errno_text(errno);
 	fps = 90;
 	loop::post([] { set_screen("fps", 90); });
 	return "";
@@ -576,12 +569,12 @@ bool migrate_retired_portrait(std::string &error)
 {
 	if (read_video_value(portrait_resolution_file) != edid::retired_portrait) return false;
 	if (portrait_enabled() && !write_file(deferred_file, "1\n")) {
-		error = "requesting the portrait profile: " + os_error(errno);
+		error = "requesting the portrait profile: " + oserr::errno_text(errno);
 		return false;
 	}
 	std::uint16_t replacement = retired_portrait_replacement();
 	if (!write_file(portrait_resolution_file, std::format("{}\n", replacement))) {
-		error = "saving the portrait profile: " + os_error(errno);
+		error = "saving the portrait profile: " + oserr::errno_text(errno);
 		return false;
 	}
 	log::info("the 1296x2304 portrait profile is retired; the portrait profile is now {}x{}", portrait_width(replacement), replacement);
@@ -629,7 +622,7 @@ std::string retire_windows_pointer()
 		}
 	}
 	for (const char *name : {retired_pointer_marker, retired_container_id_file})
-		if (std::remove(name) != 0 && errno != ENOENT) return std::format("remove {}: {}", name, os_error(errno));
+		if (std::remove(name) != 0 && errno != ENOENT) return std::format("remove {}: {}", name, oserr::errno_text(errno));
 	return "";
 }
 
@@ -649,7 +642,7 @@ std::string program_on_first_start(bool read_at_start, int &fps, std::string &pa
 		if (trim(*data) != "1") return "invalid deferred monitor request";
 		deferred = true;
 	} else if (unreadable(deferred_file)) {
-		return std::format("reading deferred monitor request: open {}: {}", deferred_file, os_error(errno ? errno : EACCES));
+		return std::format("reading deferred monitor request: open {}: {}", deferred_file, oserr::errno_text(errno ? errno : EACCES));
 	}
 	// A confirmed memory switch is an explicit request, unlike first-install maintenance: it finishes on a Cube or
 	// Lite too. A write whose software replug did not complete (an LT6911D on a Cube or Lite) is applied again: the
@@ -693,7 +686,7 @@ std::string program_on_first_start(bool read_at_start, int &fps, std::string &pa
 	if (auto e = apply_profile(target, saved_identity()); !e.empty()) return e;
 	path = target;
 	if (deferred && std::remove(deferred_file) != 0 && errno != ENOENT)
-		return std::format("clearing deferred monitor request: remove {}: {}", deferred_file, os_error(errno));
+		return std::format("clearing deferred monitor request: remove {}: {}", deferred_file, oserr::errno_text(errno));
 	if (rgb_range) return mark(rgb_range_checked_file);
 	return "";
 }

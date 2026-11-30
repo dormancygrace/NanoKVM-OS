@@ -232,34 +232,6 @@ std::string json_string(std::string_view s)
 	return out + "\"";
 }
 
-std::string errno_text(int err)
-{
-	static const std::pair<int, const char *> table[] = {
-		{1, "operation not permitted"}, {2, "no such file or directory"}, {3, "no such process"},
-		{4, "interrupted system call"}, {5, "input/output error"}, {6, "no such device or address"},
-		{7, "argument list too long"}, {8, "exec format error"}, {9, "bad file descriptor"}, {10, "no child processes"},
-		{11, "resource temporarily unavailable"}, {12, "cannot allocate memory"}, {13, "permission denied"},
-		{14, "bad address"}, {15, "block device required"}, {16, "device or resource busy"}, {17, "file exists"},
-		{18, "invalid cross-device link"}, {19, "no such device"}, {20, "not a directory"}, {21, "is a directory"},
-		{22, "invalid argument"}, {23, "too many open files in system"}, {24, "too many open files"},
-		{25, "inappropriate ioctl for device"}, {26, "text file busy"}, {27, "file too large"},
-		{28, "no space left on device"}, {29, "illegal seek"}, {30, "read-only file system"}, {31, "too many links"},
-		{32, "broken pipe"}, {33, "numerical argument out of domain"}, {34, "numerical result out of range"},
-		{35, "resource deadlock avoided"}, {36, "file name too long"}, {37, "no locks available"},
-		{38, "function not implemented"}, {39, "directory not empty"}, {40, "too many levels of symbolic links"},
-		{90, "message too long"}, {93, "protocol not supported"}, {95, "operation not supported"},
-		{97, "address family not supported by protocol"}, {98, "address already in use"},
-		{99, "cannot assign requested address"}, {100, "network is down"}, {101, "network is unreachable"},
-		{103, "software caused connection abort"}, {104, "connection reset by peer"}, {105, "no buffer space available"},
-		{107, "transport endpoint is not connected"}, {110, "connection timed out"}, {111, "connection refused"},
-		{112, "host is down"}, {113, "no route to host"}, {116, "stale file handle"}, {121, "remote I/O error"},
-		{122, "disk quota exceeded"}, {123, "no medium found"}, {125, "operation canceled"},
-	};
-	for (auto &[n, text] : table)
-		if (n == err) return text;
-	return "errno " + std::to_string(err);
-}
-
 std::string pad_right(std::string_view s, std::size_t width)
 {
 	std::size_t runes = rune_count(s);

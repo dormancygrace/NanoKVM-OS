@@ -1,5 +1,6 @@
 #include "notify/transport.hpp"
 
+#include "common/oserr.hpp"
 #include "notify/mail.hpp"
 
 #include "common/base64.hpp"
@@ -306,7 +307,7 @@ Result send_email(const Channel &ch, const Rendered &r, OAuth &oauth)
 
 // ---- syslog ----
 
-std::string errno_text(int e) { return std::strerror(e); }
+using oserr::errno_text;
 
 // Connects to host:port (tcp or udp), trying the addresses in turn until the deadline; -1 and error otherwise.
 int dial(const std::string &host, const std::string &port, bool udp, std::chrono::steady_clock::time_point deadline,

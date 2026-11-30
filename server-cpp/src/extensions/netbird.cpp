@@ -1,6 +1,7 @@
 #include "extensions/netbird.hpp"
 
 #include "common/log.hpp"
+#include "common/oserr.hpp"
 #include "extensions/gopath.hpp"
 #include "extensions/vpn.hpp"
 #include "network/util.hpp"
@@ -245,7 +246,7 @@ std::string cli_login(std::string &url)
 		}
 		std::string e;
 		if (WIFEXITED(status) && WEXITSTATUS(status) != 0) e = "exit status " + std::to_string(WEXITSTATUS(status));
-		else if (WIFSIGNALED(status)) e = "signal: " + goerr::signal_text(WTERMSIG(status));
+		else if (WIFSIGNALED(status)) e = "signal: " + oserr::signal_text(WTERMSIG(status));
 		{
 			std::lock_guard l(shared->mu);
 			shared->ended = true;

@@ -1,11 +1,11 @@
 #include "extensions/zerotier.hpp"
 
+#include "common/oserr.hpp"
 #include "extensions/netbird.hpp"
 #include "extensions/vpn.hpp"
 #include "network/util.hpp"
 #include "osupdate/apkpkg.hpp"
 #include "osupdate/godecode.hpp"
-#include "osupdate/goerr.hpp"
 #include "osupdate/osupdate.hpp"
 
 #include <algorithm>
@@ -160,7 +160,7 @@ bool in_runlevel(std::string &error)
 	error.clear();
 	struct stat st{};
 	if (::lstat(runlevel_link.c_str(), &st) == 0) return true;
-	if (errno != ENOENT) error = goerr::path_error("lstat", runlevel_link, errno);
+	if (errno != ENOENT) error = oserr::path_error("lstat", runlevel_link, errno);
 	return false;
 }
 

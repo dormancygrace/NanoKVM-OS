@@ -1,6 +1,7 @@
 #include "osupdate/apkpkg.hpp"
 
 #include "common/log.hpp"
+#include "common/oserr.hpp"
 #include "osupdate/apkrun.hpp"
 #include "osupdate/files.hpp"
 #include "osupdate/gostr.hpp"
@@ -272,7 +273,7 @@ std::string install_base(bool &changes)
 	}
 	if (auto e = osupdate::files::mkdir_all("/etc/kvm", 0755); !e.empty()) return e;
 	int fd = ::open(base_marker, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
-	if (fd < 0) return goerr::path_error("open", base_marker, errno);
+	if (fd < 0) return oserr::path_error("open", base_marker, errno);
 	::close(fd);
 	return "";
 }

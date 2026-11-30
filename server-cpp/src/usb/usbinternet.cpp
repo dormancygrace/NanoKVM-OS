@@ -1,5 +1,6 @@
 #include "usb/usbinternet.hpp"
 
+#include "common/oserr.hpp"
 #include "common/process.hpp"
 #include "config/yaml.hpp"
 #include "common/json_read.hpp"
@@ -104,18 +105,7 @@ std::string exit_text(const process::Result &r, const std::string &name)
 {
 	if (!r.started) return "exec: \"" + name + "\": executable file not found in $PATH";
 	if (r.timed_out) return "signal: killed";
-	if (r.signal != 0) {
-		switch (r.signal) {
-		case SIGKILL: return "signal: killed";
-		case SIGTERM: return "signal: terminated";
-		case SIGINT: return "signal: interrupt";
-		case SIGSEGV: return "signal: segmentation fault";
-		case SIGABRT: return "signal: aborted";
-		case SIGPIPE: return "signal: broken pipe";
-		default: return "signal: " + std::to_string(r.signal);
-		}
-	}
-	return "exit status " + std::to_string(r.exit_code);
+	return oserr::exit_text(r.exit_code, r.signal);
 }
 
 // Runtime.command: combined output, 4 s.

@@ -32,20 +32,6 @@ namespace nkos::system::tls {
 
 namespace {
 
-// ---- Go error texts and files ----
-
-const char *const errno_texts[] = {
-	nullptr, "operation not permitted", "no such file or directory", "no such process", "interrupted system call",
-	"input/output error", "no such device or address", "argument list too long", "exec format error",
-	"bad file descriptor", "no child processes", "resource temporarily unavailable", "cannot allocate memory",
-	"permission denied", "bad address", "block device required", "device or resource busy", "file exists",
-	"invalid cross-device link", "no such device", "not a directory", "is a directory", "invalid argument",
-	"too many open files in system", "too many open files", "inappropriate ioctl for device", "text file busy",
-	"file too large", "no space left on device", "illegal seek", "read-only file system", "too many links",
-	"broken pipe", "numerical argument out of domain", "numerical result out of range", "resource deadlock avoided",
-	"file name too long", "no locks available", "function not implemented", "directory not empty",
-	"too many levels of symbolic links"};
-
 // ---- BIGNUM helpers ----
 
 struct BnFree {
@@ -2126,17 +2112,6 @@ Instant now()
 	timespec ts{};
 	clock_gettime(CLOCK_REALTIME, &ts);
 	return {ts.tv_sec, ts.tv_nsec};
-}
-
-std::string errno_text(int err)
-{
-	if (err > 0 && err < static_cast<int>(std::size(errno_texts)) && errno_texts[err]) return errno_texts[err];
-	return "errno " + std::to_string(err);
-}
-
-std::string path_error(std::string_view op, const std::string &path, int err)
-{
-	return std::string(op) + " " + path + ": " + errno_text(err);
 }
 
 std::optional<std::string> read_file(const std::string &path, std::string &error)

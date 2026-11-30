@@ -1,6 +1,7 @@
 #include "input/control.hpp"
 
 #include "common/log.hpp"
+#include "common/oserr.hpp"
 
 #include <cerrno>
 #include <cstring>
@@ -47,15 +48,8 @@ Clock::time_point manual_until{};
 
 std::mutex write_lane;
 
-// Go's text of an errno (syscall.Errno.Error()): glibc's with a lower-case first letter.
-std::string errno_text(int e)
-{
-	std::string s = std::strerror(e);
-	if (!s.empty() && s[0] >= 'A' && s[0] <= 'Z' && !(s.size() > 1 && s[1] >= 'A' && s[1] <= 'Z')) s[0] = static_cast<char>(s[0] - 'A' + 'a');
-	return s;
-}
-
-std::string path_error(const char *op, const std::string &path, int e) { return std::string(op) + " " + path + ": " + errno_text(e); }
+using oserr::errno_text;
+using oserr::path_error;
 
 std::string trim_space(const std::string &s)
 {

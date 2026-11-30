@@ -1,8 +1,8 @@
 #include "extensions/common.hpp"
 
 #include "common/gojson.hpp"
+#include "common/oserr.hpp"
 #include "common/process.hpp"
-#include "osupdate/goerr.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -276,7 +276,7 @@ Result run(const Command &cmd)
 	};
 	if ((capture && ::pipe2(out, O_CLOEXEC)) || (split && ::pipe2(err, O_CLOEXEC)) || (cmd.input && ::pipe2(in, O_CLOEXEC)) ||
 	    ::pipe2(report, O_CLOEXEC)) {
-		r.error = goerr::errno_text(errno);
+		r.error = oserr::errno_text(errno);
 		close_all();
 		return r;
 	}
@@ -296,7 +296,7 @@ Result run(const Command &cmd)
 	if (!cmd.dir.empty() && !cmd.group) {
 		struct stat st{};
 		if (::stat(cmd.dir.c_str(), &st) != 0) {
-			r.error = goerr::path_error("chdir", cmd.dir, errno);
+			r.error = oserr::path_error("chdir", cmd.dir, errno);
 			close_all();
 			return r;
 		}
@@ -305,7 +305,7 @@ Result run(const Command &cmd)
 
 	pid_t pid = ::fork();
 	if (pid < 0) {
-		r.error = "fork/exec " + program + ": " + goerr::errno_text(errno);
+		r.error = "fork/exec " + program + ": " + oserr::errno_text(errno);
 		close_all();
 		if (null_fd >= 0) ::close(null_fd);
 		return r;
@@ -345,7 +345,7 @@ Result run(const Command &cmd)
 		while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {
 		}
 		close_all();
-		r.error = "fork/exec " + program + ": " + goerr::errno_text(exec_errno);
+		r.error = "fork/exec " + program + ": " + oserr::errno_text(exec_errno);
 		return r;
 	}
 	r.started = true;
@@ -440,7 +440,7 @@ Result run(const Command &cmd)
 	} else if (WIFSIGNALED(status)) {
 		r.exit_code = -1;
 		r.exited = true;
-		r.error = "signal: " + goerr::signal_text(WTERMSIG(status));
+		r.error = "signal: " + oserr::signal_text(WTERMSIG(status));
 	}
 	if (r.error.empty() && killed) r.error = "context deadline exceeded";
 	if (r.error.empty() && delay_expired) r.error = "exec: WaitDelay expired before I/O complete";
@@ -461,7 +461,7 @@ Child spawn(const std::vector<std::string> &argv, bool group, bool pipe_out, boo
 	}
 	int out[2] = {-1, -1}, err[2] = {-1, -1}, report[2] = {-1, -1};
 	if ((pipe_out && ::pipe2(out, O_CLOEXEC)) || (pipe_err && ::pipe2(err, O_CLOEXEC)) || ::pipe2(report, O_CLOEXEC)) {
-		c.error = goerr::errno_text(errno);
+		c.error = oserr::errno_text(errno);
 		for (int fd : {out[0], out[1], err[0], err[1], report[0], report[1]})
 			if (fd >= 0) ::close(fd);
 		return c;
@@ -498,7 +498,7 @@ Child spawn(const std::vector<std::string> &argv, bool group, bool pipe_out, boo
 		if (pid > 0) ::waitpid(pid, nullptr, 0);
 		for (int fd : {out[0], err[0]})
 			if (fd >= 0) ::close(fd);
-		c.error = "fork/exec " + program + ": " + goerr::errno_text(pid > 0 ? exec_errno : errno);
+		c.error = "fork/exec " + program + ": " + oserr::errno_text(pid > 0 ? exec_errno : errno);
 		return c;
 	}
 	if (group) ::setpgid(pid, pid);
@@ -539,13 +539,13 @@ std::string mkdir_all(const std::string &path, mode_t mode)
 	struct stat st{};
 	if (::stat(path.c_str(), &st) == 0) {
 		if (S_ISDIR(st.st_mode)) return "";
-		return goerr::path_error("mkdir", path, ENOTDIR);
+		return oserr::path_error("mkdir", path, ENOTDIR);
 	}
 	std::string up = parent(path);
 	if (up != path && up != "." && up != "/") {
 		if (auto e = mkdir_all(up, mode); !e.empty()) return e;
 	}
-	if (::mkdir(path.c_str(), mode) != 0 && errno != EEXIST) return goerr::path_error("mkdir", path, errno);
+	if (::mkdir(path.c_str(), mode) != 0 && errno != EEXIST) return oserr::path_error("mkdir", path, errno);
 	return "";
 }
 
@@ -560,27 +560,27 @@ std::string write_private(const std::string &path, std::string_view data)
 	for (int attempt = 0; attempt < 10000 && fd < 0; attempt++) {
 		temp = dir + "/.pending-" + temp_suffix();
 		fd = ::open(temp.c_str(), O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
-		if (fd < 0 && errno != EEXIST) return goerr::path_error("open", temp, errno);
+		if (fd < 0 && errno != EEXIST) return oserr::path_error("open", temp, errno);
 	}
-	if (fd < 0) return goerr::path_error("open", temp, EEXIST);
+	if (fd < 0) return oserr::path_error("open", temp, EEXIST);
 	std::string error;
 	for (std::size_t done = 0; done < data.size() && error.empty();) {
 		ssize_t n = ::write(fd, data.data() + done, data.size() - done);
 		if (n < 0 && errno == EINTR) continue;
-		if (n < 0) error = goerr::path_error("write", temp, errno);
+		if (n < 0) error = oserr::path_error("write", temp, errno);
 		else done += static_cast<std::size_t>(n);
 	}
-	if (error.empty() && ::fsync(fd) != 0) error = goerr::path_error("sync", temp, errno);
-	if (::close(fd) != 0 && error.empty()) error = goerr::path_error("close", temp, errno);
+	if (error.empty() && ::fsync(fd) != 0) error = oserr::path_error("sync", temp, errno);
+	if (::close(fd) != 0 && error.empty()) error = oserr::path_error("close", temp, errno);
 	if (error.empty() && ::rename(temp.c_str(), path.c_str()) != 0)
-		error = "rename " + temp + " " + path + ": " + goerr::errno_text(errno);
+		error = "rename " + temp + " " + path + ": " + oserr::errno_text(errno);
 	if (!error.empty()) {
 		::unlink(temp.c_str());
 		return error;
 	}
 	int d = ::open(dir.c_str(), O_RDONLY | O_CLOEXEC);
-	if (d < 0) return goerr::path_error("open", dir, errno);
-	if (::fsync(d) != 0) error = goerr::path_error("sync", dir, errno);
+	if (d < 0) return oserr::path_error("open", dir, errno);
+	if (::fsync(d) != 0) error = oserr::path_error("sync", dir, errno);
 	::close(d);
 	return error;
 }
@@ -628,9 +628,9 @@ int remove_file(const std::string &path)
 std::string remove_all(const std::string &path)
 {
 	struct stat st{};
-	if (::lstat(path.c_str(), &st) != 0) return errno == ENOENT ? "" : goerr::path_error("unlinkat", path, errno);
+	if (::lstat(path.c_str(), &st) != 0) return errno == ENOENT ? "" : oserr::path_error("unlinkat", path, errno);
 	if (!S_ISDIR(st.st_mode)) {
-		if (::unlink(path.c_str()) != 0 && errno != ENOENT) return goerr::path_error("unlinkat", path, errno);
+		if (::unlink(path.c_str()) != 0 && errno != ENOENT) return oserr::path_error("unlinkat", path, errno);
 		return "";
 	}
 	std::string first;
@@ -644,9 +644,9 @@ std::string remove_all(const std::string &path)
 		for (const auto &n : names)
 			if (auto e = remove_all(path + "/" + n); !e.empty() && first.empty()) first = e;
 	} else {
-		return goerr::path_error("open", path, errno);
+		return oserr::path_error("open", path, errno);
 	}
-	if (::rmdir(path.c_str()) != 0 && errno != ENOENT && first.empty()) first = goerr::path_error("unlinkat", path, errno);
+	if (::rmdir(path.c_str()) != 0 && errno != ENOENT && first.empty()) first = oserr::path_error("unlinkat", path, errno);
 	return first;
 }
 

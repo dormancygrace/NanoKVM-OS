@@ -5,6 +5,7 @@
 // interfaces as net.Interfaces lists them, external commands as os/exec runs them (stdout only unless combined),
 // request binding as Gin does it (encoding/json or the form) and the API's JSON answers as gin writes them.
 
+#include "common/oserr.hpp"
 #include "http/router.hpp"
 
 #include <array>
@@ -58,7 +59,7 @@ struct Error {
 };
 Error make_error(std::string text);
 Error wrap(const std::string &prefix, const Error &err);  // fmt.Errorf("prefix: %w", err)
-std::string errno_text(int code);                        // syscall.Errno.Error()
+using oserr::errno_text;
 Error path_error(const char *op, const std::string &path, int code);
 Error join_errors(const std::vector<Error> &errs);       // errors.Join
 

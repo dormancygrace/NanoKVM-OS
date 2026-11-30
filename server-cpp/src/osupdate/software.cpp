@@ -1,6 +1,7 @@
 // The Software page and the scheduled index refresh, as the Go server's osupdate/software.go and index_schedule.go.
 
 #include "common/process.hpp"
+#include "common/oserr.hpp"
 #include "osupdate/files.hpp"
 #include "osupdate/godecode.hpp"
 #include "osupdate/gostr.hpp"
@@ -410,7 +411,7 @@ Error start_software(const std::string &action, const std::string &name)
 	if (auto err = save_software_status(SoftwareStatus{"running", action, name, "", ""}); !err.empty()) return err;
 	std::string log_path = software_log_path();
 	int log = ::open(log_path.c_str(), O_CREAT | O_TRUNC | O_WRONLY | O_CLOEXEC, 0600);
-	if (log < 0) return goerr::path_error("open", log_path, errno);
+	if (log < 0) return oserr::path_error("open", log_path, errno);
 	bool started = start_detached({helper, "software-inherited", action, name}, log, l->fd(), e);
 	::close(log);
 	if (!started) {
@@ -512,9 +513,9 @@ Error exec_command(const std::string &name, std::vector<std::string> args, const
 	options.input = input;
 	auto r = process::run(args, options);
 	output = r.output;
-	if (!r.started) return goerr::start_error(path, EACCES);
+	if (!r.started) return oserr::start_error(path, EACCES);
 	if (r.timed_out) return "signal: killed";
-	if (r.exit_code != 0) return goerr::exit_text(r.exit_code, r.signal);
+	if (r.exit_code != 0) return oserr::exit_text(r.exit_code, r.signal);
 	return "";
 }
 

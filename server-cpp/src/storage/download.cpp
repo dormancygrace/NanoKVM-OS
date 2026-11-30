@@ -891,7 +891,11 @@ private:
 		// The budget writer: what fits is written, then the space error.
 		bool over = static_cast<std::int64_t>(data.size()) > budget_ - written_;
 		std::string_view fits = over ? data.substr(0, static_cast<std::size_t>(budget_ - written_)) : data;
-		if (!fits.empty()) writer_->write(fits);
+		if (!fits.empty() && !writer_->write(fits)) {
+			// The card refused an earlier part: the upload ends now, not after the whole body (as the Go server).
+			fail("write " + temp_ + ": " + go::to_lower(writer_->failure()));
+			return false;
+		}
 		written_ += static_cast<std::int64_t>(fits.size());
 		if (over) {
 			fail(err_image_space);

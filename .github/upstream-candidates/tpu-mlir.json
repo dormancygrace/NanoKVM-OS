@@ -1,0 +1,12 @@
+{
+  "component": "OCR converter: tpu-mlir",
+  "current": "1.30.2",
+  "candidate": "1.31",
+  "candidate_key": "1.31",
+  "status": "pending-review",
+  "upstream": "https://github.com/sophgo/tpu-mlir/tags",
+  "source_path": "tpu/models/convert.sh",
+  "strategy": "review",
+  "evidence": {},
+  "pin_files_updated": []
+}

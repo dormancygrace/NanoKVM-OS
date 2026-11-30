@@ -55,7 +55,7 @@ commits and prereleases do not qualify as release updates.
 
 **tinyalsa cadence:** monitor commits on the upstream default branch quarterly, at 05:41 UTC on January 1, April 1, July 1 and October 1. Both reports and draft PR discovery skip tinyalsa in daily runs; the quarterly run checks only tinyalsa. Manual dispatch and CLI runs default to all sources; use --cadence daily or --cadence quarterly to select a group. Commits are tracked because upstream releases are infrequent.
 
-**PicoClaw monitoring is disabled:** neither the report nor the PR publisher queries its release channel. On-demand installation and updates use the application's latest-download URL.
+**PicoClaw monitoring is disabled:** neither the report nor the PR publisher queries its release channel. On-demand installation fetches the release pinned in `server-cpp/src/ai/picoclaw.hpp` (tag and SHA-256 of the archive); a new version changes both there.
 
 **Linux release policy:** the kernel.org feed is filtered to point releases `X.Y.Z` with `Z >= 1`. Initial series releases (both `X.Y` and `X.Y.0`) and release candidates are skipped. For example, `7.3` / `7.3.0` do not replace `7.2.11` as an update candidate, but `7.3.1` does. A series' first release can still be pinned by hand (a pin of `7.3` builds as `7.3.0`); the publisher then proposes `7.3.1` with the release name and kernel version moved together. This filter applies only to Linux; other components retain their own release policies. Kernel candidates also produce draft PRs through the separate kernel publisher described below, rather than native Dependabot.
 

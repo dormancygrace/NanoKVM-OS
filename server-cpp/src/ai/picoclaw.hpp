@@ -36,7 +36,11 @@ inline std::string internal_token_file = "/etc/kvm/.picoclaw_internal_token";
 // The 30 s runtime check that the first status request starts (off in the differential check).
 inline bool probe_loop = true;
 inline constexpr const char *internal_token_header = "X-NanoKVM-Internal-Token";
-inline constexpr const char *download_url = "https://github.com/sipeed/picoclaw/releases/latest/download/picoclaw_Linux_riscv64.tar.gz";
+// The release is pinned together with the SHA-256 of its archive (from the release's picoclaw_<version>_checksums.txt),
+// so a replaced upload fails the install. A new version changes the tag and the digest together.
+inline constexpr const char *release_tag = "v0.3.1";
+inline constexpr const char *download_url = "https://github.com/sipeed/picoclaw/releases/download/v0.3.1/picoclaw_Linux_riscv64.tar.gz";
+inline constexpr const char *download_sha256 = "5124e553c8fb6f90cd57f7478a37409d2d98531cb028ca6ead6cc6867650d58a";
 
 // config.GetPicoclawInternalToken: read or created (64 hex characters) at the first use.
 bool internal_token(std::string &token, std::string &error);
@@ -105,6 +109,8 @@ void mcp_handler(http::Request &request, http::Response &response);
 void load_image(http::Request &request, http::Response &response);
 void get_runtime_session(http::Request &request, http::Response &response);
 // Administrators.
+// GET: the model in use for the model form (identifier, API base, whether a key is stored), never its key.
+void get_model_config(http::Request &request, http::Response &response);
 void update_model_config(http::Request &request, http::Response &response);
 void update_host_tools(http::Request &request, http::Response &response);
 void update_agent_profile(http::Request &request, http::Response &response);

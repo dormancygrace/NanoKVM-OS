@@ -1,5 +1,5 @@
-// PicoClaw's installation (runtime_install.go, runtime_release.go): the latest official release's archive and
-// checksum file from GitHub, the SHA-256 checked, the binary taken from the tar.gz and installed as
+// PicoClaw's installation (runtime_install.go): the pinned official release's archive from GitHub, checked
+// against the SHA-256 pinned with it (picoclaw.hpp), the binary taken from the tar.gz and installed as
 // /usr/bin/picoclaw; progress in the runtime status while it runs in a thread of its own.
 
 #include "ai/files.hpp"
@@ -44,30 +44,6 @@ std::string status_text(int code)
 	}
 }
 
-struct Release {
-	std::string tag, archive_url, checksum_url;
-};
-
-bool select_release(const std::string &location, Release &r, std::string &error)
-{
-	const std::string prefix = "https://github.com/sipeed/picoclaw/releases/download/";
-	if (location.rfind(prefix, 0) != 0 || location.find_first_of("?#@") != std::string::npos) {
-		error = "unexpected PicoClaw release URL";
-		return false;
-	}
-	std::string rest = location.substr(prefix.size());
-	auto slash = rest.find('/');
-	std::string tag = rest.substr(0, slash), asset = slash == std::string::npos ? "" : rest.substr(slash + 1);
-	if (slash == std::string::npos || asset != archive_name || tag.size() < 2 || tag[0] != 'v' || tag.find_first_of("\\?#") != std::string::npos) {
-		error = "invalid PicoClaw release asset";
-		return false;
-	}
-	r.tag = tag;
-	r.archive_url = location;
-	r.checksum_url = prefix + tag + "/picoclaw_" + tag.substr(1) + "_checksums.txt";
-	return true;
-}
-
 void set_progress(const std::string &stage, int progress)
 {
 	runtime_update_install([&](InstallState &s) {
@@ -98,11 +74,6 @@ std::string sha256_file(const std::string &path)
 		out += hex[md[i] & 15];
 	}
 	return out;
-}
-
-bool valid_digest(const std::string &d)
-{
-	return d.size() == 64 && d.find_first_not_of("0123456789abcdefABCDEF") == std::string::npos;
 }
 
 // The binary "picoclaw" from the tar.gz into dir; its path, or error.
@@ -256,53 +227,16 @@ void run_install()
 			std::filesystem::remove_all(cache_dir, e);
 		}
 	} clean;
-	set_progress("downloading", 5);
-	http_client::Request head;
-	head.method = "HEAD";
-	head.url = download_url;
-	head.follow_redirects = false;
-	head.timeout = left();
-	auto r = http_client::perform(head);
-	if (r.status == 0) return failed("cannot resolve latest PicoClaw release: " + r.error);
-	if (r.status != 302 && r.status != 307 && r.status != 301) return failed("cannot resolve latest PicoClaw release: " + status_text(r.status));
-	Release release;
+	log::info("picoclaw install: official release {}", release_tag);
+	const std::string digest = download_sha256;
 	std::string error;
-	if (!select_release(r.header("location").value_or(""), release, error)) return failed(error);
-	log::info("picoclaw install: selected official release {}", release.tag);
-	http_client::Request sums;
-	sums.url = release.checksum_url;
-	sums.timeout = left();
-	sums.max_body = 128 * 1024;
-	auto s = http_client::perform(sums);
-	if (s.status == 0 && !s.too_large) return failed("failed to download picoclaw checksum: " + s.error);
-	if (s.status != 200) return failed("failed to download picoclaw checksum: unexpected status " + status_text(s.status));
-	std::string digest;
-	std::size_t start = 0;
-	while (start < s.body.size() && digest.empty()) {
-		auto nl = s.body.find('\n', start);
-		std::string line = json::trim_space(s.body.substr(start, nl == std::string::npos ? std::string::npos : nl - start));
-		start = nl == std::string::npos ? s.body.size() : nl + 1;
-		std::vector<std::string> fields;
-		std::size_t i = 0;
-		while (i < line.size()) {
-			while (i < line.size() && std::isspace(static_cast<unsigned char>(line[i]))) i++;
-			std::size_t j = i;
-			while (j < line.size() && !std::isspace(static_cast<unsigned char>(line[j]))) j++;
-			if (j > i) fields.push_back(line.substr(i, j - i));
-			i = j;
-		}
-		if (fields.size() < 2 || !valid_digest(fields[0])) continue;
-		std::string name = fields.back();
-		if (!name.empty() && name[0] == '*') name = name.substr(1);
-		if (name == archive_name) digest = json::to_lower(fields[0]);
-	}
-	if (digest.empty()) return failed("failed to parse sha256 digest from checksum file");
+	set_progress("downloading", 10);
 	std::string archive = cache_dir + "/picoclaw.tar.gz";
 	{
 		std::ofstream file(archive, std::ios::binary | std::ios::trunc);
 		if (!file) return failed("failed to create archive file: open " + archive + ": " + errno_text(errno));
 		http_client::Request get;
-		get.url = release.archive_url;
+		get.url = download_url;
 		get.timeout = left();
 		std::int64_t total = -1, received = 0;
 		get.on_headers = [&](int, const std::vector<std::pair<std::string, std::string>> &headers) {

@@ -2338,7 +2338,7 @@
         "noModel": "尚未配置模型",
         "openChat": "打开聊天",
         "changeModel": "更换模型",
-        "changeModelDescription": "保存后不再显示 API 密钥和基础地址：更换模型时请填写全部三项。"
+        "changeModelDescription": "保存后不再显示 API 密钥：留空即保留原密钥。基础地址换到其他服务器时需要重新输入密钥。"
       }
     },
     "schedule": {

@@ -2608,7 +2608,7 @@
         "noModel": "No model configured",
         "openChat": "Open chat",
         "changeModel": "Change the model",
-        "changeModelDescription": "The API key and base URL are not shown once saved: enter all three to change the model."
+        "changeModelDescription": "The API key is never shown once saved: leave its field empty to keep it. A new API base server needs the key again."
       }
     },
     "schedule": {

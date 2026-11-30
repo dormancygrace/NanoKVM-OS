@@ -2338,7 +2338,7 @@
         "noModel": "Aucun modèle configuré",
         "openChat": "Ouvrir le chat",
         "changeModel": "Changer de modèle",
-        "changeModelDescription": "La clé d'API et l'URL de base ne sont plus affichées une fois enregistrées : saisissez les trois champs pour changer de modèle."
+        "changeModelDescription": "La clé d’API n’est jamais affichée une fois enregistrée : laissez son champ vide pour la conserver. Un autre serveur d’URL de base demande à nouveau la clé."
       }
     },
     "schedule": {

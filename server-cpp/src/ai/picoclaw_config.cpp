@@ -864,7 +864,8 @@ bool anthropic_temperature(Value &item)
 {
 	if (!item.is_object()) return false;
 	std::string model = json::to_lower(v_text(item.get("model")));
-	if (model.rfind("anthropic/", 0) != 0) return false;
+	std::string provider = item.get("provider") ? json::to_lower(v_text(item.get("provider"))) : std::string();
+	if (model.rfind("anthropic/", 0) != 0 && provider != "anthropic") return false;
 	Value *extra = item.get("extra_body");
 	if (!extra || !extra->is_object()) {
 		item.set("extra_body", Value::object());

@@ -1937,7 +1937,7 @@
         "noModel": "Model není nastaven",
         "openChat": "Otevřít chat",
         "changeModel": "Změnit model",
-        "changeModelDescription": "Klíč API a základní URL se po uložení nezobrazují: pro změnu modelu vyplňte všechna tři pole."
+        "changeModelDescription": "Klíč API se po uložení nezobrazuje: ponechte pole prázdné, aby zůstal zachován. Pro jiný server základní URL je třeba klíč zadat znovu."
       }
     },
     "schedule": {

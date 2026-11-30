@@ -2338,7 +2338,7 @@
         "noModel": "モデルが設定されていません",
         "openChat": "チャットを開く",
         "changeModel": "モデルを変更",
-        "changeModelDescription": "API キーとベース URL は保存後に表示されません。モデルを変更するには 3 項目すべてを入力してください。"
+        "changeModelDescription": "API キーは保存後に表示されません。空のままにすると保持されます。ベース URL を別のサーバーに変えた場合はキーを再入力してください。"
       }
     },
     "schedule": {

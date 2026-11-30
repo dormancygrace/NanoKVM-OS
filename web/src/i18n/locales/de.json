@@ -2338,7 +2338,7 @@
         "noModel": "Kein Modell eingerichtet",
         "openChat": "Chat öffnen",
         "changeModel": "Modell ändern",
-        "changeModelDescription": "API-Schlüssel und Basis-URL werden nach dem Speichern nicht angezeigt: zum Ändern alle drei Felder ausfüllen."
+        "changeModelDescription": "Der API-Schlüssel wird nach dem Speichern nie angezeigt: Feld leer lassen, um ihn zu behalten. Ein anderer Server der Basis-URL braucht den Schlüssel erneut."
       }
     },
     "schedule": {

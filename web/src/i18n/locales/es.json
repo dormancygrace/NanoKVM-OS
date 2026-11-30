@@ -2338,7 +2338,7 @@
         "noModel": "No hay modelo configurado",
         "openChat": "Abrir chat",
         "changeModel": "Cambiar el modelo",
-        "changeModelDescription": "La clave de API y la URL base no se muestran tras guardarlas: introduzca los tres campos para cambiar el modelo."
+        "changeModelDescription": "La clave de API no se muestra tras guardarla: deje su campo vacío para conservarla. Otro servidor en la URL base necesita la clave de nuevo."
       }
     },
     "schedule": {

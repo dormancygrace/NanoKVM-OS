@@ -388,6 +388,48 @@ struct Message {
 	const Value *params = nullptr;  // into the parsed request; absent: nullptr
 };
 
+// JSON integer IDs can have a decimal point or exponent. Work from the original digits:
+// even a fraction too small for double to distinguish must not round to an integer ID.
+bool read_integer_id(std::string_view token, long long &result)
+{
+	auto read = [&](std::string_view digits) {
+		const char *end = digits.data() + digits.size();
+		auto [ptr, ec] = std::from_chars(digits.data(), end, result);
+		return ec == std::errc{} && ptr == end;
+	};
+	if (token.find_first_of(".eE") == std::string_view::npos) return read(token);
+
+	bool negative = token.front() == '-';
+	if (negative) token.remove_prefix(1);
+	auto e = token.find_first_of("eE");
+	std::string digits(token.substr(0, e));
+	auto point = digits.find('.');
+	long long fractional = 0;
+	if (point != std::string::npos) {
+		fractional = static_cast<long long>(digits.size() - point - 1);
+		digits.erase(point, 1);
+	}
+	auto first = digits.find_first_not_of('0');
+	if (first == std::string::npos) {
+		result = 0;
+		return true;
+	}
+	int exponent = 0;  // A larger exponent cannot yield a nonzero int64 within the request body limit.
+	if (e != std::string_view::npos) {
+		auto power = token.substr(e + 1);
+		if (power.front() == '+') power.remove_prefix(1);
+		auto [ptr, ec] = std::from_chars(power.data(), power.data() + power.size(), exponent);
+		if (ec != std::errc{} || ptr != power.data() + power.size()) return false;
+	}
+	auto last = digits.find_last_not_of('0');
+	auto zeros = static_cast<long long>(digits.size() - last - 1) + exponent - fractional;
+	if (zeros < 0 || zeros > 19 || last - first + 1 > 19 - static_cast<std::size_t>(zeros)) return false;
+	digits = digits.substr(first, last - first + 1);
+	digits.append(static_cast<std::size_t>(zeros), '0');
+	if (negative) digits.insert(0, 1, '-');
+	return read(digits);
+}
+
 // One JSON-RPC message of the request; error set when it is none.
 bool decode_message(const Value &v, Message &out, std::string &error)
 {
@@ -405,15 +447,11 @@ bool decode_message(const Value &v, Message &out, std::string &error)
 		if (id->is_string()) {
 			out.id.kind = Id::Kind::string;
 			out.id.s = id->str;
-		} else {
-			// A number is taken from its text, so that the id in the answer is the id that was sent.
-			const char *last = id->str.data() + id->str.size();
-			auto parsed = id->is_number() ? std::from_chars(id->str.data(), last, out.id.n) : std::from_chars_result{last, std::errc::invalid_argument};
-			if (parsed.ec != std::errc() || parsed.ptr != last) {
-				error = "\"id\" must be a string or an integer";
-				return false;
-			}
+		} else if (id->is_number() && read_integer_id(id->str, out.id.n)) {
 			out.id.kind = Id::Kind::number;
+		} else {
+			error = "\"id\" must be a string or an integer";
+			return false;
 		}
 	}
 	const Value *method = v.get("method");
@@ -1562,16 +1600,11 @@ HttpResponse serve(const HttpRequest &req, Devices &devices)
 	bool batch = false;
 	Value whole;
 	{
-		auto err = json::parse(body, whole);
-		bool cut = false;
-		if (err && err->message.find("after top-level value") != std::string::npos) {
-			// One message followed by anything: what follows is not read.
-			cut = true;
-			body = body.substr(0, err->offset);
-			err = json::parse(body, whole);
-		}
-		if (err) return text_error(400, "malformed payload: " + err->message);
-		batch = !cut && (whole.is_array() || whole.is_null());
+		if (auto err = json::parse_first(body, whole)) return text_error(400, "malformed payload: " + err->message);
+		batch = whole.is_array() || whole.is_null();
+		// A single message historically ignores trailing text, but a batch must consume the entire body.
+		if (batch && body.find_first_not_of(" \t\r\n", whole.end) != std::string_view::npos)
+			return text_error(400, "malformed payload: unexpected text after JSON value");
 		if (batch && whole.arr.empty()) return text_error(400, "malformed payload: empty batch");
 		for (std::size_t i = 0; i < (batch ? whole.arr.size() : 1); i++) {
 			Message m;

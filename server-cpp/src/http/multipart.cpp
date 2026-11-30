@@ -57,9 +57,10 @@ std::optional<std::string> parameter(std::string_view value, std::string_view ke
 } // namespace
 
 struct MultipartStream::State {
+	static constexpr std::size_t max_buffered_part_data = 64 << 10;
 	std::unique_ptr<multipart_parser, decltype(&multipart_parser_free)> parser{nullptr, multipart_parser_free};
 	Callbacks callbacks;
-	std::string boundary, leading, field, value, disposition;
+	std::string boundary, leading, field, value, disposition, pending;
 	bool beginning = true, started = false, ended = false, failed = false, saw_value = false;
 
 	static State &get(multipart_parser *p) { return *static_cast<State *>(multipart_parser_get_data(p)); }
@@ -73,6 +74,25 @@ struct MultipartStream::State {
 		field.clear();
 		value.clear();
 		saw_value = false;
+		return true;
+	}
+
+	// The C parser can report a piece at every carriage return. Coalesce its
+	// pieces before the image upload queues disk writes.
+	bool flush()
+	{
+		if (pending.empty()) return true;
+		bool ok = callbacks.data(pending);
+		pending.clear();
+		return ok;
+	}
+
+	bool data(std::string_view bytes)
+	{
+		if (!callbacks.data || bytes.empty()) return true;
+		if (bytes.size() >= max_buffered_part_data) return flush() && callbacks.data(bytes);
+		if (pending.size() + bytes.size() > max_buffered_part_data && !flush()) return false;
+		pending.append(bytes);
 		return true;
 	}
 
@@ -93,8 +113,7 @@ const multipart_parser_settings MultipartStream::State::settings{
 	    return 0;
     },
     .on_part_data = [](multipart_parser *p, const char *data, std::size_t length) {
-	    auto &cb = get(p).callbacks.data;
-	    return cb && !cb(std::string_view(data, length)) ? 1 : 0;
+	    return get(p).data(std::string_view(data, length)) ? 0 : 1;
     },
     .on_part_data_begin = [](multipart_parser *p) {
 	    get(p).disposition.clear();
@@ -115,8 +134,8 @@ const multipart_parser_settings MultipartStream::State::settings{
 	    return s.callbacks.begin(name, filename) ? 0 : 1;
     },
     .on_part_data_end = [](multipart_parser *p) {
-	    auto &cb = get(p).callbacks.end;
-	    return cb && !cb() ? 1 : 0;
+	    auto &s = get(p);
+	    return s.flush() && (!s.callbacks.end || s.callbacks.end()) ? 0 : 1;
     },
     .on_body_end = [](multipart_parser *p) {
 	    get(p).ended = true;
@@ -197,7 +216,7 @@ bool MultipartStream::feed(std::string_view chunk)
 			at = std::string::npos;
 		}
 	}
-	s.failed = multipart_parser_execute(s.parser.get(), chunk.data(), chunk.size()) != chunk.size();
+	s.failed = multipart_parser_execute(s.parser.get(), chunk.data(), chunk.size()) != chunk.size() || !s.flush();
 	return !s.failed;
 }
 

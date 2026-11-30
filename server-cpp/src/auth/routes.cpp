@@ -431,7 +431,7 @@ void change_password(Request &req, Response &res)
 	std::string username = req.auth->username;
 	std::uint64_t version = req.auth->token_version;
 	bool has_token = req.auth->has_token;
-	auto decoded = decode_credential(*next, encoding.value_or(""));
+	auto decoded = decode_new_password(*next, encoding.value_or(""));
 
 	auto apply = [call, username, forced, version, has_token, decoded] {
 		if (!decoded || decoded->empty()) {
@@ -568,7 +568,7 @@ void create_user(Request &req, Response &res)
 	}
 	if (!params || !ok || !username || username->empty() || !password || password->empty() || !role || role->empty())
 		return api::err(res, -1, "invalid parameters");
-	auto plain = decode_credential(*password, encoding.value_or(""));
+	auto plain = decode_new_password(*password, encoding.value_or(""));
 	if (!plain || plain->empty()) return api::err(res, -2, "invalid password");
 	if (auto e = validate_password(*plain)) return api::err(res, -2, *e);
 	auto call = start(req, res);
@@ -629,7 +629,7 @@ void change_user_password_route(Request &req, Response &res)
 	auto user = store().get(username, error);
 	if (!user) return api::err(res, -2, error);
 	if (user->system_account) return api::err(res, -3, "the device owner must change its own password");
-	auto plain = decode_credential(*password, encoding.value_or(""));
+	auto plain = decode_new_password(*password, encoding.value_or(""));
 	if (!plain || plain->empty()) return api::err(res, -4, "invalid password");
 	auto call = start(req, res);
 	loop::work([call, username, plain = *plain] {

@@ -122,15 +122,16 @@ void password_tests()
 	auto fresh = auth::hash_password("new password");
 	CHECK(fresh && auth::verify_password(*fresh, "new password") && !auth::verify_password(*fresh, "new passwore"));
 	// Passwords travel as entered: any other encoding is refused, not guessed at.
-	// A known answer from the original server, including Base64 '+' and '/' and their JSON-escaped forms.
 	const char *raw = "U2FsdGVkX18zLUxaLNGy7jL96oMO4tq6wDYwVzUMO3XfTY2Zy/ipO4LDEqtBT+fx";
-	const char *escaped = "U2FsdGVkX18zLUxaLNGy7jL96oMO4tq6wDYwVzUMO3XfTY2Zy%2FipO4LDEqtBT%2Bfx";
-	for (const char *enc : {"", "cryptojs"}) {
-		CHECK(auth::decode_credential(raw, enc) == "operator-password" && auth::decode_credential(escaped, enc) == "operator-password");
-		CHECK(!auth::decode_credential("p%41ss", enc) && !auth::decode_credential(std::string(raw) + "=", enc));
-	}
-	CHECK(auth::decode_credential(raw, "plain") == raw && auth::decode_credential("p%41ss", "plain") == "p%41ss");
-	for (const char *enc : {"aes", "base64", "PLAIN"}) CHECK(!auth::decode_credential(raw, enc), enc);
+	for (const char *enc : {"", "plain"})
+		CHECK(auth::decode_credential(raw, enc) == raw && auth::decode_credential("p%41ss", enc) == "p%41ss", enc);
+	for (const char *enc : {"cryptojs", "aes", "base64", "PLAIN"}) CHECK(!auth::decode_credential(raw, enc), enc);
+	// A new password needs the field: a request without it changes nothing, with it the text is the password as sent.
+	std::string stored = *fresh;
+	for (const char *enc : {"", "cryptojs", "plain"})
+		if (auto next = auth::decode_new_password(raw, enc)) stored = *auth::hash_password(*next);
+		else CHECK(auth::verify_password(stored, "new password"), enc);
+	CHECK(auth::verify_password(stored, raw) && !auth::verify_password(stored, "new password"));
 }
 
 void store_tests(const std::string &dir)

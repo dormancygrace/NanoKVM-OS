@@ -19,7 +19,12 @@ bool verify_password(const std::string &hash, std::string_view password);
 // Whether hash is in the current form (Argon2id with the current parameters).
 bool hash_is_current(const std::string &hash);
 
-// The password of an API request: "plain" preserves every byte; omitted or "cryptojs" uses the legacy wire format.
+// The password of an API request, as it was entered: passwordEncoding is "plain" or left out. Any other value is
+// refused (the original API's "cryptojs", AES under a passphrase printed in its web page, is gone).
 std::optional<std::string> decode_credential(std::string_view value, std::string_view encoding);
+
+// A password that a request assigns to an account: passwordEncoding must be there and say "plain". A client of the
+// original API left the field out and sent ciphertext, which would otherwise be stored as the password.
+std::optional<std::string> decode_new_password(std::string_view value, std::string_view encoding);
 
 } // namespace nkos::auth

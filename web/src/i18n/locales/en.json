@@ -3099,6 +3099,7 @@
       "apiKey": "API key",
       "apiKeyPlaceholder": "Enter the model API key",
       "apiKeyOptionalPlaceholder": "Optional for this local provider",
+      "apiKeyKeepPlaceholder": "Leave empty to keep the current key",
       "save": "Save",
       "saving": "Saving",
       "saved": "Model configuration saved",

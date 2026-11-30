@@ -7,8 +7,17 @@ export function modelProviderAllowsEmptyApiKey(model: string): boolean {
   return slash > 0 && keylessProviders.has(identifier.slice(0, slash).trim().toLowerCase());
 }
 
-export function modelConfigComplete(model: string, apiBase: string, apiKey: string): boolean {
+// keySet: a key is stored for the model; an empty field keeps it (the server asks for it again when the API
+// base moves to another server).
+export function modelConfigComplete(
+  model: string,
+  apiBase: string,
+  apiKey: string,
+  keySet = false
+): boolean {
   return Boolean(
-    model.trim() && apiBase.trim() && (apiKey.trim() || modelProviderAllowsEmptyApiKey(model))
+    model.trim() &&
+    apiBase.trim() &&
+    (apiKey.trim() || keySet || modelProviderAllowsEmptyApiKey(model))
   );
 }

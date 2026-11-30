@@ -64,6 +64,7 @@ export const Sidebar = () => {
     modelApiBase,
     modelApiKey,
     modelIdentifier,
+    modelKeySet,
     isModelConfigOpen,
     picoclawMutation,
     runState,
@@ -311,6 +312,7 @@ export const Sidebar = () => {
             apiKey={modelApiKey}
             disabled={actionBusy}
             isSaving={isSavingModelConfig}
+            keySet={modelKeySet}
             modelIdentifier={modelIdentifier}
             modelName={runtimeStatus?.model_name}
             hostTools={runtimeStatus?.runtime_intent?.host_tools === true}

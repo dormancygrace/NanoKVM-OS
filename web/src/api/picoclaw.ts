@@ -20,6 +20,13 @@ export type PicoclawSessionListItem = {
   updated: string;
 };
 
+// The model in use, never its key.
+export type PicoclawStoredModel = { model: string; api_base: string; key_set: boolean };
+
+export function getPicoclawModelConfig() {
+  return http.get<PicoclawStoredModel>('/api/picoclaw/model/config');
+}
+
 export function setPicoclawModelConfig(data: ModelConfigRequest) {
   return http.post<{ status: PicoclawRuntimeStatus; installed?: boolean }>(
     '/api/picoclaw/model/config',

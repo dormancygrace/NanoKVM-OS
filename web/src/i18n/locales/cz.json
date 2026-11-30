@@ -2333,6 +2333,7 @@
       "saveFailed": "Nastavení pro model se nepodařilo uložit",
       "invalid": "Identifikátor modelu, základ URL API rozhraní a klíč k API je třeba vyplnit",
       "apiKeyOptionalPlaceholder": "Volitelné pro tohoto lokálního poskytovatele",
+      "apiKeyKeepPlaceholder": "Nechte prázdné pro zachování aktuálního klíče",
       "invalidNoKey": "Identifikátor modelu a základ URL API rozhraní je třeba vyplnit",
       "hostTools": "Nástroje na NanoKVM",
       "hostToolsHint": "Příkazy, zápis souborů a naplánované příkazy na samotném NanoKVM. Nástroje KVM (obrazovka, klávesnice, myš) fungují i bez nich.",

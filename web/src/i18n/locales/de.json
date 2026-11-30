@@ -2730,6 +2730,7 @@
       "apiKey": "API-Schlüssel",
       "apiKeyPlaceholder": "API-Schlüssel des Modells eingeben",
       "apiKeyOptionalPlaceholder": "Optional für diesen lokalen Anbieter",
+      "apiKeyKeepPlaceholder": "Leer lassen, um den aktuellen Schlüssel zu behalten",
       "save": "Speichern",
       "saving": "Speichern",
       "saved": "Modellkonfiguration gespeichert",

@@ -21,6 +21,8 @@ type SidebarModelConfigProps = {
   apiKey: string;
   disabled?: boolean;
   isSaving: boolean;
+  // a key is stored: the key field may stay empty
+  keySet: boolean;
   modelIdentifier: string;
   modelName?: string;
   // The agent's tools on the NanoKVM itself, as stored. The switch saves
@@ -41,6 +43,7 @@ export const SidebarModelConfig = ({
   apiKey,
   disabled,
   isSaving,
+  keySet,
   modelIdentifier,
   modelName,
   hostTools,
@@ -121,9 +124,11 @@ export const SidebarModelConfig = ({
           <Input.Password
             prefix={<KeyRoundIcon size={13} className="text-neutral-500" />}
             placeholder={t(
-              keyOptional
-                ? 'picoclaw.model.apiKeyOptionalPlaceholder'
-                : 'picoclaw.model.apiKeyPlaceholder'
+              keySet
+                ? 'picoclaw.model.apiKeyKeepPlaceholder'
+                : keyOptional
+                  ? 'picoclaw.model.apiKeyOptionalPlaceholder'
+                  : 'picoclaw.model.apiKeyPlaceholder'
             )}
             value={apiKey}
             onChange={(e) => onApiKeyChange(e.target.value)}

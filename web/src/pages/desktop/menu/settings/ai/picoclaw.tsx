@@ -11,7 +11,12 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
-import { getRuntimeStatus, setPicoclawHostTools, setPicoclawModelConfig } from '@/api/picoclaw.ts';
+import {
+  getPicoclawModelConfig,
+  getRuntimeStatus,
+  setPicoclawHostTools,
+  setPicoclawModelConfig
+} from '@/api/picoclaw.ts';
 import { modelConfigComplete, modelProviderAllowsEmptyApiKey } from '@/lib/picoclaw-model.ts';
 import { picoclawRuntimeStatusAtom, type PicoclawRuntimeStatus } from '@/jotai/picoclaw.ts';
 import { confirmAction } from '@/components/ui/confirm.ts';
@@ -22,14 +27,15 @@ import { PicoclawInstall } from './picoclaw-install';
 const replyText = (rsp: { msg?: string; message?: string }) => rsp.message || rsp.msg || '';
 
 // Settings > AI > PicoClaw: the model the agent talks to and its tools on the
-// NanoKVM, the same settings as the chat panel's menu. The server never sends
-// the API key or base URL back: saving takes all three again.
+// NanoKVM, the same settings as the chat panel's menu. The form shows the saved
+// model and API base; the key is never sent back, and an empty key field keeps it.
 export const PicoclawSettingsPage = ({ onOpenChat }: { onOpenChat: () => void }) => {
   const { t } = useTranslation();
   const [status, setStatus] = useAtom(picoclawRuntimeStatusAtom);
   const [model, setModel] = useState('');
   const [apiKey, setApiKey] = useState('');
   const [apiBase, setApiBase] = useState('');
+  const [keySet, setKeySet] = useState(false);
   const [saving, setSaving] = useState(false);
   const [savingTools, setSavingTools] = useState(false);
 
@@ -45,8 +51,23 @@ export const PicoclawSettingsPage = ({ onOpenChat }: { onOpenChat: () => void })
     };
   }, [setStatus]);
 
+  useEffect(() => {
+    let active = true;
+    getPicoclawModelConfig()
+      .then((rsp) => {
+        if (!active || rsp.code !== 0) return;
+        setKeySet(rsp.data.key_set === true);
+        setModel((current) => current || rsp.data.model || '');
+        setApiBase((current) => current || rsp.data.api_base || '');
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
   async function saveModel() {
-    if (!modelConfigComplete(model, apiBase, apiKey)) {
+    if (!modelConfigComplete(model, apiBase, apiKey, keySet)) {
       message.error(
         t(
           modelProviderAllowsEmptyApiKey(model)
@@ -65,6 +86,7 @@ export const PicoclawSettingsPage = ({ onOpenChat }: { onOpenChat: () => void })
       });
       if (rsp.code !== 0) throw new Error(replyText(rsp) || t('picoclaw.model.saveFailed'));
       if (rsp.data?.status) setStatus(rsp.data.status as PicoclawRuntimeStatus);
+      if (apiKey.trim()) setKeySet(true);
       setApiKey('');
       message.success(t('picoclaw.model.saved'));
     } catch (error) {
@@ -170,9 +192,11 @@ export const PicoclawSettingsPage = ({ onOpenChat }: { onOpenChat: () => void })
                 prefix={<KeyRoundIcon size={13} />}
                 autoComplete="off"
                 placeholder={t(
-                  keyOptional
-                    ? 'picoclaw.model.apiKeyOptionalPlaceholder'
-                    : 'picoclaw.model.apiKeyPlaceholder'
+                  keySet
+                    ? 'picoclaw.model.apiKeyKeepPlaceholder'
+                    : keyOptional
+                      ? 'picoclaw.model.apiKeyOptionalPlaceholder'
+                      : 'picoclaw.model.apiKeyPlaceholder'
                 )}
                 value={apiKey}
                 onChange={(e) => setApiKey(e.target.value)}

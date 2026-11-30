@@ -764,6 +764,7 @@ void add_routes(http::Router &router)
 	router.add("POST", "/api/picoclaw/load-image", loopback(picoclaw::load_image));
 	router.add("GET", "/api/picoclaw/runtime/session", loopback(picoclaw::get_runtime_session));
 	auth::Guard admin{{"admin"}};
+	router.add("GET", "/api/picoclaw/model/config", auth::guarded(blocking(picoclaw::get_model_config), admin));
 	router.add("POST", "/api/picoclaw/model/config", auth::guarded(blocking(picoclaw::update_model_config), admin));
 	router.add("POST", "/api/picoclaw/host-tools", auth::guarded(blocking(picoclaw::update_host_tools), admin));
 	router.add("POST", "/api/picoclaw/agent/profile", auth::guarded(blocking(picoclaw::update_agent_profile), admin));

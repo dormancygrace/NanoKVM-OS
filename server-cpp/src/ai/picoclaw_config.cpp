@@ -5,6 +5,7 @@
 #include "ai/files.hpp"
 #include "ai/picoclaw_internal.hpp"
 #include "common/text.hpp"
+#include "storage/go.hpp"
 
 #include <algorithm>
 #include <cerrno>
@@ -659,8 +660,13 @@ bool host_tools_enabled()
 	return error.empty() && intent.host_tools;
 }
 
+bool anthropic_temperature(Value &item);
+
 std::string startup_defaults(Editor &editor)
 {
+	if (Value *list = editor.raw.get("model_list"); list && list->is_array())
+		for (auto &item : list->arr)
+			if (anthropic_temperature(item)) editor.changed = true;
 	editor.set_value(Value::number(config_version), {"version"}, true);
 	editor.set_value(Value::boolean(true), {"agents", "defaults", "tool_feedback", "enabled"});
 	editor.set_value(Value::string(gateway_host), {"gateway", "host"});
@@ -819,6 +825,57 @@ std::string indexed_model_name(const Value &list, std::size_t target, const std:
 	return name;
 }
 
+// Whether the model_list entry at index holds a key: in the entry itself (older configurations) or in
+// .security.yml under name:n (or the bare name).
+bool entry_has_key(const Value &list, std::size_t index, const std::string &name, const Security &sec)
+{
+	const Value &item = list.arr[index];
+	if (const Value *k = item.get("api_key"); k && k->is_string() && !json::trim_space(k->str).empty()) return true;
+	if (const Value *k = item.get("api_keys"); k && k->is_array() && !k->arr.empty()) return true;
+	for (const auto &key : {indexed_model_name(list, index, name), name})
+		if (auto it = sec.model_list.find(key); it != sec.model_list.end() && !it->second.empty()) return true;
+	return false;
+}
+
+// The index of the first model_list entry named name (the one an update edits), or npos.
+std::size_t first_entry(const Value &list, const std::string &name)
+{
+	for (std::size_t i = 0; i < list.arr.size(); i++)
+		if (list.arr[i].is_object() && v_text(list.arr[i].get("model_name")) == name) return i;
+	return std::string::npos;
+}
+
+// Scheme, host and port of an http(s) URL, lower case, the port filled in; empty for anything else.
+std::string url_origin(const std::string &raw)
+{
+	auto u = storage::go::parse_url(json::trim_space(raw));
+	if (!u) return {};
+	std::string scheme = json::to_lower(u->scheme), host = json::to_lower(u->hostname()), port = u->port();
+	if ((scheme != "http" && scheme != "https") || host.empty()) return {};
+	if (port.empty()) port = scheme == "https" ? "443" : "80";
+	return scheme + "://" + host + ":" + port;
+}
+
+// PicoClaw sends temperature 0.7 in every request, and recent Anthropic models reject a temperature below 1
+// ("temperature is deprecated for this model"). Its chat-completions provider (the anthropic protocol) merges
+// the model's extra_body over the request: a temperature of 1, the API's default that these models accept, is
+// set there unless the entry names one itself. True when the entry changed.
+bool anthropic_temperature(Value &item)
+{
+	if (!item.is_object()) return false;
+	std::string model = json::to_lower(v_text(item.get("model")));
+	if (model.rfind("anthropic/", 0) != 0) return false;
+	Value *extra = item.get("extra_body");
+	if (!extra || !extra->is_object()) {
+		item.set("extra_body", Value::object());
+		extra = item.get("extra_body");
+	} else if (extra->get("temperature")) {
+		return false;
+	}
+	extra->set("temperature", Value::number(1));
+	return true;
+}
+
 } // namespace
 
 // --- Paths ---
@@ -953,6 +1010,26 @@ std::string ensure_startup_defaults(bool *not_exist)
 	return {};
 }
 
+StoredModel stored_model(std::string &error)
+{
+	StoredModel out;
+	bool not_exist = false;
+	auto doc = load_document(error, &not_exist);
+	if (!doc) {
+		if (not_exist) error.clear();
+		return out;
+	}
+	const Value *list = doc->raw.get("model_list");
+	if (!list || !list->is_array()) return out;
+	std::string name = json::trim_space(doc->config.model_name);
+	std::size_t i = first_entry(*list, name);
+	if (name.empty() || i == std::string::npos) return out;
+	out.model = v_text(list->arr[i].get("model"));
+	out.api_base = v_text(list->arr[i].get("api_base"));
+	out.key_set = entry_has_key(*list, i, name, doc->security);
+	return out;
+}
+
 std::string update_model_config(const std::string &api_base, const std::string &api_key, const std::string &model, std::string &error)
 {
 	if (api_base.empty()) {
@@ -965,10 +1042,6 @@ std::string update_model_config(const std::string &api_base, const std::string &
 	}
 	std::string name;
 	if (!validate_model(model, name, error)) return {};
-	if (api_key.empty() && !keyless_provider(model)) {
-		error = "model api_key is required";
-		return {};
-	}
 	bool not_exist = false;
 	auto doc = load_document(error, &not_exist);
 	if (!doc) {
@@ -988,6 +1061,20 @@ std::string update_model_config(const std::string &api_base, const std::string &
 	doc->raw.set("version", Value::number(config_version));
 	Value list = Value::array();
 	if (const Value *l = doc->raw.get("model_list"); l && l->is_array()) list = *l;
+	// An empty key keeps the stored one, but only towards the server it was saved for: a key never goes to a
+	// new scheme, host or port without being entered again.
+	bool keep_key = false;
+	if (api_key.empty()) {
+		std::size_t first = first_entry(list, name);
+		bool stored = first != std::string::npos && entry_has_key(list, first, name, doc->security);
+		std::string saved_origin = stored ? url_origin(v_text(list.arr[first].get("api_base"))) : std::string();
+		if (stored && !saved_origin.empty() && saved_origin == url_origin(api_base)) {
+			keep_key = true;
+		} else if (!keyless_provider(model)) {
+			error = stored ? "enter the API key again: the API base points to another server" : "model api_key is required";
+			return {};
+		}
+	}
 	std::size_t index = 0;
 	bool updated = false;
 	for (std::size_t i = 0; i < list.arr.size(); i++) {
@@ -997,8 +1084,11 @@ std::string update_model_config(const std::string &api_base, const std::string &
 		item.set("model_name", Value::string(name));
 		item.set("model", Value::string(model));
 		item.set("api_base", Value::string(api_base));
-		item.erase("api_key");
-		item.erase("api_keys");
+		if (!keep_key) {
+			item.erase("api_key");
+			item.erase("api_keys");
+		}
+		anthropic_temperature(item);
 		updated = true;
 		index = i;
 		break;
@@ -1008,6 +1098,7 @@ std::string update_model_config(const std::string &api_base, const std::string &
 		item.set("model_name", Value::string(name));
 		item.set("model", Value::string(model));
 		item.set("api_base", Value::string(api_base));
+		anthropic_temperature(item);
 		list.arr.push_back(item);
 		index = list.arr.size() - 1;
 	}
@@ -1030,6 +1121,7 @@ std::string update_model_config(const std::string &api_base, const std::string &
 		error = e;
 		return {};
 	}
+	if (keep_key) return name;
 	std::string security_name = indexed_model_name(list, index, name);
 	if (api_key.empty()) {
 		doc->security.model_list.erase(security_name);

@@ -1,8 +1,8 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAtom, useSetAtom } from 'jotai';
 import { useTranslation } from 'react-i18next';
 
-import type { PicoclawSessionListItem } from '@/api/picoclaw.ts';
+import { getPicoclawModelConfig, type PicoclawSessionListItem } from '@/api/picoclaw.ts';
 import {
   getPicoclawRuntimeInstallSnapshot,
   type PicoclawRuntimeInstallSnapshot
@@ -56,6 +56,8 @@ export const useSidebar = () => {
   const [modelApiBase, setModelApiBase] = useState('');
   const [modelApiKey, setModelApiKey] = useState('');
   const [modelIdentifier, setModelIdentifier] = useState('');
+  // a key is stored for the saved model: the key field may stay empty
+  const [modelKeySet, setModelKeySet] = useState(false);
   const [isInitializing, setIsInitializing] = useState(true);
   const [isModelConfigOpen, setIsModelConfigOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
@@ -104,6 +106,24 @@ export const useSidebar = () => {
     : isSnapshotInstalling
       ? installSnapshot?.installStage
       : undefined;
+  // The form shows the model in use. Its key never comes back: the field stays empty and an empty
+  // field keeps it. replace: opened to change the model, so the saved values replace what was typed.
+  async function loadStoredModel(replace: boolean) {
+    try {
+      const rsp = await getPicoclawModelConfig();
+      if (rsp.code !== 0) return;
+      setModelKeySet(rsp.data.key_set === true);
+      if (!rsp.data.model) return;
+      setModelIdentifier((current) => (replace || !current ? rsp.data.model : current));
+      setModelApiBase((current) => (replace || !current ? rsp.data.api_base : current));
+    } catch {
+      // the form still works: a key is then asked for
+    }
+  }
+  useEffect(() => {
+    void loadStoredModel(false);
+  }, []);
+
   const actions = createPicoclawSidebarActions({
     t,
     runtimeStatus,
@@ -112,6 +132,7 @@ export const useSidebar = () => {
     modelApiBase,
     modelApiKey,
     modelIdentifier,
+    modelKeySet,
     refreshStatePromiseRef,
     mutationRef,
     mutationEpochRef,
@@ -240,7 +261,9 @@ export const useSidebar = () => {
     handleOpenHistory: sessionActions.handleOpenHistory,
     handleOpenModelConfig: () => {
       setIsHistoryOpen(false);
+      setModelApiKey('');
       setIsModelConfigOpen(true);
+      void loadStoredModel(true);
     },
     handleSaveModelConfig: actions.handleSaveModelConfig,
     handleHostToolsChange: actions.handleHostToolsChange,
@@ -267,6 +290,7 @@ export const useSidebar = () => {
     modelApiBase,
     modelApiKey,
     modelIdentifier,
+    modelKeySet,
     isModelConfigOpen,
     runState,
     runtimeStatus,

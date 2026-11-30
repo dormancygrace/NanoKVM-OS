@@ -106,7 +106,15 @@ std::optional<GatewaySettings> load_gateway_settings(std::string &error);
 
 std::string ensure_startup_defaults(bool *not_exist = nullptr);
 // updatePicoclawModelConfig: the model name, or error.
+// An empty api_key keeps the key stored for the model, as long as api_base keeps the scheme, host and port it was
+// saved with (a keyless provider then saves without a key).
 std::string update_model_config(const std::string &api_base, const std::string &api_key, const std::string &model, std::string &error);
+// The model in use for the model form: identifier, API base and whether a key is stored, never the key.
+struct StoredModel {
+	std::string model, api_base;
+	bool key_set = false;
+};
+StoredModel stored_model(std::string &error);
 std::string workspace_path(std::string &error);
 std::string detect_agent_profile();
 std::string apply_agent_profile(const std::string &profile);

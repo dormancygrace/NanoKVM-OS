@@ -66,6 +66,7 @@ type PicoclawSidebarActionOptions = {
   modelApiBase: string;
   modelApiKey: string;
   modelIdentifier: string;
+  modelKeySet: boolean;
   refreshStatePromiseRef: MutableRefObject<Promise<PicoclawRuntimeStatus | null> | null>;
   mutationRef: MutableRefObject<PicoclawMutation>;
   mutationEpochRef: MutableRefObject<number>;
@@ -98,6 +99,7 @@ export function createPicoclawSidebarActions(options: PicoclawSidebarActionOptio
     modelApiBase,
     modelApiKey,
     modelIdentifier,
+    modelKeySet,
     refreshStatePromiseRef,
     mutationRef,
     mutationEpochRef,
@@ -774,7 +776,7 @@ export function createPicoclawSidebarActions(options: PicoclawSidebarActionOptio
     const apiBase = modelApiBase.trim();
     const apiKey = modelApiKey.trim();
     const model = modelIdentifier.trim();
-    if (!modelConfigComplete(model, apiBase, apiKey)) {
+    if (!modelConfigComplete(model, apiBase, apiKey, modelKeySet)) {
       setMessages((current) => [
         ...current,
         createErrorMessage({

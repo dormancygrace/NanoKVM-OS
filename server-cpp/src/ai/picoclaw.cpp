@@ -1828,6 +1828,15 @@ void release_runtime_session(http::Request &req, http::Response &res)
 	write_success(res, "{\"current_session\":" + json::quote(owner) + ",\"released\":true}");
 }
 
+void get_model_config(http::Request &, http::Response &res)
+{
+	std::string error;
+	StoredModel m = stored_model(error);
+	if (!error.empty()) return write_error(res, make_error(code_runtime_unavailable, error));
+	write_success(res, "{\"model\":" + json::quote(m.model) + ",\"api_base\":" + json::quote(m.api_base) +
+	                       ",\"key_set\":" + (m.key_set ? "true" : "false") + "}");
+}
+
 void update_model_config(http::Request &req, http::Response &res)
 {
 	Value body;

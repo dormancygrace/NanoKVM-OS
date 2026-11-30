@@ -2730,6 +2730,7 @@
       "apiKey": "API キー",
       "apiKeyPlaceholder": "モデルの API キーを入力してください",
       "apiKeyOptionalPlaceholder": "このローカルプロバイダーでは任意",
+      "apiKeyKeepPlaceholder": "空のままにすると現在のキーが保持されます",
       "save": "保存",
       "saving": "保存中",
       "saved": "モデル構成が保存されました",

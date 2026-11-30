@@ -2730,6 +2730,7 @@
       "apiKey": "Clave API",
       "apiKeyPlaceholder": "Introduzca la clave API del modelo",
       "apiKeyOptionalPlaceholder": "Opcional para este proveedor local",
+      "apiKeyKeepPlaceholder": "Déjalo vacío para conservar la clave actual",
       "save": "Guardar",
       "saving": "Guardando",
       "saved": "Configuración del modelo guardada",

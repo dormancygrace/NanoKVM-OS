@@ -346,12 +346,11 @@ Snapshot gather()
 		t.before = fingerprint(t.paths, t.trees);
 		add_target(std::move(t));
 	}
-	// Legacy optional services have no OpenRC daemon records.
+	// A legacy optional service has no OpenRC daemon record.
 	struct Legacy {
 		const char *name, *comm, *script;
 	};
-	for (const Legacy &spec : {Legacy{"tailscaled", "tailscaled", "S98tailscaled"}, Legacy{"dnsmasq", "dnsmasq", "S80dnsmasq"},
-	                           Legacy{"picoclaw", "picoclaw", "S96picoclaw"}}) {
+	for (const Legacy &spec : {Legacy{"picoclaw", "picoclaw", "S96picoclaw"}}) {
 		bool found = false;
 		if (s.targets)
 			for (const auto &t : *s.targets)

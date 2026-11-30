@@ -113,11 +113,9 @@ base  file  /usr/libexec/nanokvm/legacy/S38memory         0755  kvmapp/system/in
 base  file  /usr/libexec/nanokvm/legacy/S49chronyd        0755  firmware/alpine/compat/S49chronyd
 base  file  /usr/libexec/nanokvm/legacy/S49persistent-cron 0755 kvmapp/system/init.d/S49persistent-cron
 base  file  /usr/libexec/nanokvm/legacy/S50sshd           0755  firmware/alpine/compat/S50sshd
-base  file  /usr/libexec/nanokvm/legacy/S80dnsmasq        0755  kvmapp/system/init.d/S80dnsmasq
 base  file  /usr/libexec/nanokvm/legacy/S94hwcrypto      0755  kvmapp/system/init.d/S94hwcrypto
 base  link  /usr/libexec/nanokvm/legacy/S95nanokvm        -     /kvmapp/system/init.d/S95nanokvm
 base  file  /usr/libexec/nanokvm/legacy/S96picoclaw       0755  kvmapp/system/init.d/S96picoclaw
-base  file  /usr/libexec/nanokvm/legacy/S98tailscaled     0755  kvmapp/system/init.d/S98tailscaled
 base  link  /etc/init.d/S02config                         -     /usr/libexec/nanokvm/legacy/S02config
 base  link  /etc/init.d/S02ipv6                           -     /usr/libexec/nanokvm/legacy/S02ipv6
 base  link  /etc/init.d/S03usbdev                         -     /usr/libexec/nanokvm/legacy/S03usbdev
@@ -133,11 +131,9 @@ base  link  /etc/init.d/S38memory                         -     /usr/libexec/nan
 base  link  /etc/init.d/S49chronyd                        -     /usr/libexec/nanokvm/legacy/S49chronyd
 base  link  /etc/init.d/S49persistent-cron                -     /usr/libexec/nanokvm/legacy/S49persistent-cron
 base  link  /etc/init.d/S50sshd                           -     /usr/libexec/nanokvm/legacy/S50sshd
-base  link  /etc/init.d/S80dnsmasq                        -     /usr/libexec/nanokvm/legacy/S80dnsmasq
 base  link  /etc/init.d/S94hwcrypto                      -     /usr/libexec/nanokvm/legacy/S94hwcrypto
 base  link  /etc/init.d/S95nanokvm                        -     /usr/libexec/nanokvm/legacy/S95nanokvm
 base  link  /etc/init.d/S96picoclaw                       -     /usr/libexec/nanokvm/legacy/S96picoclaw
-base  link  /etc/init.d/S98tailscaled                     -     /usr/libexec/nanokvm/legacy/S98tailscaled
 base  file  /usr/sbin/devmem                              0755  @tools/devmem
 base  file  /usr/sbin/nanokvm-stage-update                0755  firmware/alpine/compat/nanokvm-stage-update
 base  file  /usr/sbin/nanokvm-wifi-tx-live                0755  firmware/alpine/compat/nanokvm-wifi-tx-live
@@ -200,10 +196,6 @@ firmware tree /usr/share/nanokvm/edid              0644  @tools/edid
 firmware tree /usr/share/licenses/nanokvm-firmware 0644 @firmware/licenses
 firmware file /usr/share/nanokvm/board-defaults/sensor_cfg.ini       0644 firmware/boards/sensor-defaults/sensor_cfg.ini
 firmware file /usr/share/nanokvm/board-defaults/sensor_cfg.ini.LT    0644 firmware/boards/sensor-defaults/sensor_cfg.ini
-firmware file /usr/share/nanokvm/board-defaults/sensor_cfg.ini.OA    0644 firmware/boards/sensor-defaults/sensor_cfg.ini.OA
-firmware file /usr/share/nanokvm/board-defaults/sensor_cfg.ini.SC035 0644 firmware/boards/sensor-defaults/sensor_cfg.ini.SC035
-firmware file /usr/share/nanokvm/board-defaults/sensor_cfg.ini.alpha 0644 firmware/boards/sensor-defaults/sensor_cfg.ini.alpha
-firmware file /usr/share/nanokvm/board-defaults/sensor_cfg.ini.beta  0644 firmware/boards/sensor-defaults/sensor_cfg.ini.beta
 
 # nanokvm-kernel and nanokvm-kmod: the platform outputs
 kernel tree /usr/lib/nanokvm/boot                  0644  @boot

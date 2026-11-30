@@ -591,7 +591,28 @@ struct NftRuleset {
 	std::vector<std::map<std::string, std::optional<NftObject>>> nftables;
 };
 
-std::string canonical(const std::vector<glz::generic> &values) { return glz::write_json(values).value_or("?"); }
+// Whether two JSON values are the same: the members of an object in any order, the elements of an array in theirs.
+bool same(const glz::generic &a, const glz::generic &b)
+{
+	if (a.is_object()) {
+		if (!b.is_object() || a.get_object().size() != b.get_object().size()) return false;
+		for (const auto &[name, value] : a.get_object()) {
+			auto other = b.get_object().find(std::string_view(name));
+			if (other == b.get_object().end() || !same(value, other->second)) return false;
+		}
+		return true;
+	}
+	if (a.is_array()) {
+		if (!b.is_array() || a.get_array().size() != b.get_array().size()) return false;
+		for (std::size_t i = 0; i < a.get_array().size(); i++)
+			if (!same(a.get_array()[i], b.get_array()[i])) return false;
+		return true;
+	}
+	if (a.is_string()) return b.is_string() && a.get_string() == b.get_string();
+	if (a.is_number()) return b.is_number() && a.get_number() == b.get_number();
+	if (a.is_boolean()) return b.is_boolean() && a.get<bool>() == b.get<bool>();
+	return a.is_null() && b.is_null();
+}
 
 bool trusted_mss(const std::string &data)
 {
@@ -624,7 +645,9 @@ bool trusted_mss(const std::string &data)
 						}
 						expression.push_back(e);
 					}
-				if (counters != 1 || expression.empty() || canonical(expression) != canonical(expected)) return false;
+				if (counters != 1 || expression.size() != expected.size()) return false;
+				for (std::size_t i = 0; i < expected.size(); i++)
+					if (!same(expression[i], expected[i])) return false;
 			} else {
 				return false;
 			}

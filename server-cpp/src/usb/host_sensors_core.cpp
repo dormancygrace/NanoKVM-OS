@@ -80,7 +80,8 @@ bool parse(std::string_view data, Report &r, std::string &error)
 		return false;
 	}
 	Report in;
-	if (!json::read(in, data)) {
+	// The whole text is checked: a report with a broken part does not count as a sign of life.
+	if (!json::read_bounded(in, data)) {
 		error = "not a report: it is not the JSON this server reads";
 		return false;
 	}

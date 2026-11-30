@@ -6,6 +6,7 @@
 // changed. Also the part of usbinternet's runtime it reads and writes (the menu port, the sharing flag, the status).
 
 #include "storage/internal.hpp"
+#include "common/text.hpp"
 #include "usb/usbinternet.hpp"
 #include "storage/storage.hpp"
 
@@ -244,7 +245,7 @@ Error parse_github_release(const std::string &repo, const std::string &body, Git
 Error ipxe_digests(const GithubRelease &rel, std::map<std::string, std::string> &want)
 {
 	want.clear();
-	if (!ipxe_tag(rel.tag)) return Error::of("unexpected iPXE release " + go_quote(rel.tag));
+	if (!ipxe_tag(rel.tag)) return Error::of("unexpected iPXE release " + text::quote(rel.tag));
 	for (const auto &a : rel.assets) {
 		if (a.name != ipxe_image && a.name != ipxe_sb_image) continue;
 		std::string hex;
@@ -820,7 +821,7 @@ Error update_netboot_releases(const NetbootState &st, NetbootState &next, const 
 	std::map<std::string, std::string> digests;
 	if (auto e = ipxe_digests(ipxe_rel, digests)) return e;
 	if (auto e = latest_github_release("netbootxyz/netboot.xyz", canceled, deadline, xyz_rel)) return e;
-	if (!netbootxyz_tag(xyz_rel.tag)) return Error::of("unexpected netboot.xyz release " + go_quote(xyz_rel.tag));
+	if (!netbootxyz_tag(xyz_rel.tag)) return Error::of("unexpected netboot.xyz release " + text::quote(xyz_rel.tag));
 	if (auto e = netbootxyz_available(xyz_rel.tag, canceled, deadline)) return e;
 	next = st;
 	next.netbootxyz = xyz_rel.tag;

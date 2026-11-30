@@ -1,6 +1,7 @@
 #include "usb/host_sensors_core.hpp"
 
 #include "common/json_read.hpp"
+#include "common/text.hpp"
 #include "usb/gotext.hpp"
 
 #include <arpa/inet.h>
@@ -52,7 +53,7 @@ bool clean(const char *field, std::string &s, std::string &error)
 	for (std::size_t i = 0; i < s.size();) {
 		std::size_t n;
 		char32_t r = gotext::decode_rune(std::string_view(s).substr(i), n);
-		if (!gotext::is_print(r)) {
+		if (!text::is_print(r)) {
 			error = std::string(field) + ": a character that cannot be shown";
 			return false;
 		}

@@ -2,6 +2,7 @@
 
 #include "common/log.hpp"
 #include "common/oserr.hpp"
+#include "common/text.hpp"
 
 #include <cerrno>
 #include <cstring>
@@ -56,35 +57,6 @@ std::string trim_space(const std::string &s)
 	auto a = s.find_first_not_of(" \t\r\n\v\f");
 	if (a == std::string::npos) return {};
 	return s.substr(a, s.find_last_not_of(" \t\r\n\v\f") - a + 1);
-}
-
-// strconv.Quote of short ASCII-ish text (the mode file's content).
-std::string go_quote(const std::string &s)
-{
-	static const char hex[] = "0123456789abcdef";
-	std::string out = "\"";
-	for (unsigned char c : s) {
-		switch (c) {
-		case '"': out += "\\\""; break;
-		case '\\': out += "\\\\"; break;
-		case '\n': out += "\\n"; break;
-		case '\r': out += "\\r"; break;
-		case '\t': out += "\\t"; break;
-		case '\v': out += "\\v"; break;
-		case '\f': out += "\\f"; break;
-		case '\a': out += "\\a"; break;
-		case '\b': out += "\\b"; break;
-		default:
-			if (c < 0x20 || c == 0x7f) {
-				out += "\\x";
-				out += hex[c >> 4];
-				out += hex[c & 15];
-			} else {
-				out += static_cast<char>(c);
-			}
-		}
-	}
-	return out + "\"";
 }
 
 WallClock::time_point to_wall(const struct timespec &ts)
@@ -143,7 +115,7 @@ std::string load_locked()
 	if (!mode) {
 		st.mode = Mode::off;
 		st.loaded = true;
-		st.last_error = "invalid AI control mode " + go_quote(text);
+		st.last_error = "invalid AI control mode " + text::quote(text);
 		cache_file_info(info);
 		return {};
 	}

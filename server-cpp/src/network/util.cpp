@@ -91,56 +91,6 @@ std::string hex_encode(std::string_view s)
 	return out;
 }
 
-std::string go_quote(std::string_view s)
-{
-	static const char digits[] = "0123456789abcdef";
-	std::string out = "\"";
-	auto printable = [](char32_t r) {
-		if (r < 0x20 || (r >= 0x7f && r < 0xa0)) return false;
-		if (r == 0xa0 || r == 0xad || r == 0x1680 || (r >= 0x2000 && r <= 0x200f) || (r >= 0x2028 && r <= 0x202f) ||
-		    (r >= 0x205f && r <= 0x2064) || r == 0x3000 || r == 0xfeff || (r >= 0xfff9 && r <= 0xfffb) || r == 0xfffe ||
-		    r == 0xffff || (r >= 0xe000 && r <= 0xf8ff) || r >= 0xf0000)
-			return false;
-		return true;
-	};
-	for (std::size_t i = 0; i < s.size();) {
-		auto [r, n] = decode_rune(s, i);
-		if (r == 0xfffd && n == 1 && static_cast<unsigned char>(s[i]) >= 0x80) {
-			unsigned char c = static_cast<unsigned char>(s[i]);
-			out += "\\x";
-			out += digits[c >> 4];
-			out += digits[c & 15];
-			i++;
-			continue;
-		}
-		i += n;
-		if (r == '"' || r == '\\') {
-			out += '\\';
-			out += static_cast<char>(r);
-			continue;
-		}
-		if (printable(r)) {
-			out.append(s.substr(i - n, n));
-			continue;
-		}
-		switch (r) {
-		case '\a': out += "\\a"; continue;
-		case '\b': out += "\\b"; continue;
-		case '\f': out += "\\f"; continue;
-		case '\n': out += "\\n"; continue;
-		case '\r': out += "\\r"; continue;
-		case '\t': out += "\\t"; continue;
-		case '\v': out += "\\v"; continue;
-		}
-		char buf[16];
-		if (r < ' ' || r == 0x7f) std::snprintf(buf, sizeof buf, "\\x%02x", static_cast<unsigned>(r));
-		else if (r < 0x10000) std::snprintf(buf, sizeof buf, "\\u%04x", static_cast<unsigned>(r));
-		else std::snprintf(buf, sizeof buf, "\\U%08x", static_cast<unsigned>(r));
-		out += buf;
-	}
-	return out + "\"";
-}
-
 namespace {
 
 int hex_value(char c)

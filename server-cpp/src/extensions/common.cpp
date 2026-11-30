@@ -26,7 +26,6 @@ namespace nkos::extensions {
 
 namespace {
 
-#include "extensions/isprint.inc"
 
 } // namespace
 
@@ -63,79 +62,6 @@ void answer_later(http::Request &req, http::Response &res, std::function<Reply()
 }
 
 // --- Go texts -------------------------------------------------------------------------------------------------------
-
-bool is_print(char32_t r)
-{
-	if (r <= 0xff) {
-		if (r >= 0x20 && r <= 0x7e) return true;
-		if (r >= 0xa1 && r <= 0xff) return r != 0xad;
-		return false;
-	}
-	// The first entry not below r: the start or end of a range that may hold it.
-	auto in_ranges = [](const auto &table, auto x) {
-		auto it = std::lower_bound(std::begin(table), std::end(table), x);
-		std::size_t i = static_cast<std::size_t>(it - std::begin(table));
-		std::size_t n = std::size(table);
-		return i < n && table[i & ~std::size_t(1)] <= x && x <= table[i | 1];
-	};
-	auto listed = [](const auto &table, auto x) { return std::binary_search(std::begin(table), std::end(table), x); };
-	if (r < 0x10000) {
-		auto x = static_cast<std::uint16_t>(r);
-		return in_ranges(is_print16, x) && !listed(is_not_print16, x);
-	}
-	auto x = static_cast<std::uint32_t>(r);
-	if (!in_ranges(is_print32, x)) return false;
-	if (r >= 0x20000) return true;
-	return !listed(is_not_print32, static_cast<std::uint16_t>(r - 0x10000));
-}
-
-std::string go_quote(std::string_view s)
-{
-	static const char hex[] = "0123456789abcdef";
-	std::string out = "\"";
-	for (std::size_t i = 0; i < s.size();) {
-		auto [r, n] = decode_rune(s, i);
-		if (n == 1 && r == 0xfffd) {
-			unsigned char c = static_cast<unsigned char>(s[i]);
-			out += "\\x";
-			out += hex[c >> 4];
-			out += hex[c & 15];
-			i++;
-			continue;
-		}
-		i += n;
-		if (r == '"' || r == '\\') {
-			out += '\\';
-			out += static_cast<char>(r);
-			continue;
-		}
-		if (is_print(r)) {
-			append_rune(out, r);
-			continue;
-		}
-		switch (r) {
-		case '\a': out += "\\a"; continue;
-		case '\b': out += "\\b"; continue;
-		case '\f': out += "\\f"; continue;
-		case '\n': out += "\\n"; continue;
-		case '\r': out += "\\r"; continue;
-		case '\t': out += "\\t"; continue;
-		case '\v': out += "\\v"; continue;
-		}
-		if (r < ' ' || r == 0x7f) {
-			out += "\\x";
-			out += hex[(r >> 4) & 15];
-			out += hex[r & 15];
-		} else if (r < 0x10000) {
-			out += "\\u";
-			for (int sh = 12; sh >= 0; sh -= 4) out += hex[(r >> sh) & 15];
-		} else {
-			out += "\\U";
-			for (int sh = 28; sh >= 0; sh -= 4) out += hex[(r >> sh) & 15];
-		}
-	}
-	return out + "\"";
-}
 
 std::int64_t parse_int_value(std::string_view s)
 {

@@ -4,6 +4,7 @@
 
 #include "ai/files.hpp"
 #include "ai/picoclaw_internal.hpp"
+#include "common/text.hpp"
 
 #include <algorithm>
 #include <cerrno>
@@ -783,7 +784,7 @@ bool validate_model(const std::string &model_in, std::string &name, std::string 
 	}
 	static const std::regex pattern("^[a-z][a-z0-9_-]*$");
 	if (!std::regex_match(provider, pattern)) {
-		error = "model provider " + json::go_quote(provider) + " is invalid";
+		error = "model provider " + text::quote(provider) + " is invalid";
 		return false;
 	}
 	if (provider == "openao") {
@@ -791,7 +792,7 @@ bool validate_model(const std::string &model_in, std::string &name, std::string 
 		return false;
 	}
 	if (std::find(known_providers.begin(), known_providers.end(), provider) == known_providers.end()) {
-		error = "model provider " + json::go_quote(provider) + " is not supported by this PicoClaw integration";
+		error = "model provider " + text::quote(provider) + " is not supported by this PicoClaw integration";
 		return false;
 	}
 	name = extract_model_name(model);

@@ -227,7 +227,7 @@ bool normalize(const std::string &data, const std::map<std::string, std::string>
 				return line_error(number + 1, "unsupported DNS option");
 		}
 		std::string encoded = key;
-		for (const auto &a : args) encoded += " " + go_quote(a);
+		for (const auto &a : args) encoded += " " + text::quote(a);
 		output.push_back(encoded);
 	}
 	bool needs_auth = result.needs_auth;

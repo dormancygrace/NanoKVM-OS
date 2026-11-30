@@ -34,9 +34,6 @@ std::string join(const std::vector<std::string> &parts, std::string_view sep);
 using text::valid_utf8;
 using text::rune_count;
 std::string hex_encode(std::string_view s);
-// strconv.Quote (fmt's %q): Go escapes for quotes, backslashes, control characters, invalid UTF-8 and the
-// non-printable code points it is most likely to meet.
-std::string go_quote(std::string_view s);
 // hex.DecodeString: even length, hex digits of either case.
 std::optional<std::string> hex_decode(std::string_view s);
 // strconv.Atoi: optional sign, decimal digits, int64 range; nullopt on error.

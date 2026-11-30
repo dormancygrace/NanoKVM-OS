@@ -80,8 +80,6 @@ std::string float_f(double f);
 std::string float_rat(double f);
 // fmt's %v of a decoded interface{} value (map[a:1 b:[x y]], <nil>, true, ...).
 std::string go_v(const Value &v);
-// strconv.Quote.
-std::string go_quote(std::string_view s);
 
 // Runes of a UTF-8 string as Go ranges over it (an invalid byte is one U+FFFD).
 std::vector<char32_t> runes(std::string_view s);

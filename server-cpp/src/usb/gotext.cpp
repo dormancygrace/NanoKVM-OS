@@ -9,10 +9,6 @@ namespace nkos::usb::gotext {
 
 namespace {
 
-constexpr std::pair<char32_t, char32_t> print_ranges[] = {
-#include "usb/unicode_print.inc"
-};
-
 constexpr char hex_digits[] = "0123456789abcdef";
 
 } // namespace
@@ -28,74 +24,9 @@ char32_t decode_rune(std::string_view s, std::size_t &size)
 	return r;
 }
 
-bool is_print(char32_t r)
-{
-	auto it = std::upper_bound(std::begin(print_ranges), std::end(print_ranges), r,
-	                           [](char32_t v, const std::pair<char32_t, char32_t> &range) { return v < range.first; });
-	return it != std::begin(print_ranges) && r <= std::prev(it)->second;
-}
-
 namespace {
 
-std::string quote_with(std::string_view s, char q)
-{
-	std::string out(1, q);
-	for (std::size_t i = 0; i < s.size();) {
-		std::size_t width;
-		char32_t r = decode_rune(s.substr(i), width);
-		if (width == 1 && r == 0xfffd) {
-			unsigned char c = static_cast<unsigned char>(s[i]);
-			out += "\\x";
-			out += hex_digits[c >> 4];
-			out += hex_digits[c & 15];
-			i++;
-			continue;
-		}
-		i += width;
-		if (r == static_cast<char32_t>(q) || r == '\\') {
-			out += '\\';
-			out += static_cast<char>(r);
-			continue;
-		}
-		if (is_print(r)) {
-			append_rune(out, r);
-			continue;
-		}
-		switch (r) {
-		case '\a': out += "\\a"; continue;
-		case '\b': out += "\\b"; continue;
-		case '\f': out += "\\f"; continue;
-		case '\n': out += "\\n"; continue;
-		case '\r': out += "\\r"; continue;
-		case '\t': out += "\\t"; continue;
-		case '\v': out += "\\v"; continue;
-		}
-		if (r < ' ' || r == 0x7f) {
-			out += "\\x";
-			out += hex_digits[r >> 4];
-			out += hex_digits[r & 15];
-		} else if (r < 0x10000) {
-			out += "\\u";
-			for (int shift = 12; shift >= 0; shift -= 4) out += hex_digits[(r >> shift) & 15];
-		} else {
-			out += "\\U";
-			for (int shift = 28; shift >= 0; shift -= 4) out += hex_digits[(r >> shift) & 15];
-		}
-	}
-	return out + q;
-}
-
 } // namespace
-
-std::string quote(std::string_view s) { return quote_with(s, '"'); }
-
-std::string quote_rune(char32_t r)
-{
-	if (r > 0x10ffff || (r >= 0xd800 && r <= 0xdfff)) r = 0xfffd;
-	std::string s;
-	append_rune(s, r);
-	return quote_with(s, '\'');
-}
 
 std::string json_string(std::string_view s)
 {

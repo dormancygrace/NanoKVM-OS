@@ -5,6 +5,7 @@
 #include "network/internal.hpp"
 
 #include "common/log.hpp"
+#include "common/text.hpp"
 
 #include <openssl/sha.h>
 
@@ -140,7 +141,7 @@ Error validate_wifi_ap(const WifiAP &ap, bool keep_password)
 	if (ap.dns.size() > 3) return make_error("at most three DNS servers");
 	for (const auto &server : ap.dns) {
 		auto addr = parse_addr(server);
-		if (!addr || !addr->is4() || addr->unspecified()) return make_error(go_quote(server) + " is not an IPv4 address");
+		if (!addr || !addr->is4() || addr->unspecified()) return make_error(text::quote(server) + " is not an IPv4 address");
 	}
 	// The derived network (10.x.y, from the chip ID) can clash with the Ethernet network too: check it as a chosen one.
 	std::string subnet = ap.subnet;

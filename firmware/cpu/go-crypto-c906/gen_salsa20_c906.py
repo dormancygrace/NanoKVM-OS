@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Generate salsa20_c906.S, Salsa20 for the T-Head C906 in the RustDesk add-on.
 
-The five-block design of the ChaCha kernels (gen_chacha_riscv64.py,
-gen_chacha_linux.py): four blocks in XTheadVector lanes (VLEN 128, SEW 32,
+The five-block design of the ChaCha kernel (gen_chacha_linux.py): four blocks in XTheadVector lanes (VLEN 128, SEW 32,
 LMUL 1), one state word per vector register, and a fifth block in scalar
 registers, its instructions interleaved with the vector ones.
 
@@ -34,11 +33,9 @@ import argparse
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import gen_chacha_riscv64 as G  # noqa: E402
-from gen_chacha_riscv64 import V, vv, vx, vi, vmacc_vx, srriw, vmv_v_x, vmv_v_v, vid, vsetvli, vle, vse, vssseg, verify  # noqa: E402
+from xtheadvector import ABI, V, vv, vx, vi, vmacc_vx, srriw, vmv_v_x, vmv_v_v, vid, vsetvli, vle, vse, vssseg, verify  # noqa: E402
 
-G.ABI.update({0: 'zero', 1: 'ra', 2: 'sp', 27: 's11', 31: 't6'})
-R = G.ABI
+R = ABI
 STATE, IN, OUT, GROUPS, CTR = 10, 11, 12, 13, 14               # a0..a4
 S = [5, 6, 7, 8, 9, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25]  # t0-t2 s0 s1 a5-a7 s2-s9: the fifth block
 ST = 1                                                          # ra: the scalar block's temporary

@@ -14,7 +14,7 @@ with the copy in the patch or source tree; CI runs every check (`ci.yml`,
 | `gen_ghash_table.py` | GHASH, kernel `0041`, OpenSSL `0010` |
 | `gen_aes_c906.py` | AES block functions, kernel `0080` |
 | `gen_sha2_c906.py` | SHA-256 and SHA-512 blocks, kernel `0079`, OpenSSL `0003` |
-| `gen_chacha_riscv64.py`, `goasm_c906.py` | shared: XTheadVector encoder, ChaCha round schedule, GNU as checks |
+| `xtheadvector.py` | shared: XTheadVector encoder, ChaCha round schedule, GNU as check |
 
 `LICENSE` and `CRYPTOGAMS-LICENSE` are the licences nanokvm-openssl ships for
 this code (`scripts/build-openssl.py`).
@@ -24,7 +24,7 @@ this code (`scripts/build-openssl.py`).
 The XTheadVector (RVV 0.7.1 draft, VLEN 128) instructions are emitted as
 `.4byte` words with the mnemonic as a comment, so the kernel, OpenSSL and Rust
 builds need no XTheadVector support in their assembler.
-`gen_chacha_riscv64.py` computes each word with a field encoder
+`xtheadvector.py` computes each word with a field encoder
 written from the XTheadVector formats (0.7.1 `vsetvli` vtype with `vediv`,
 `nf`/`mop` load/store fields) and assembles the same mnemonics with GNU as;
 generation fails if they differ or objdump does not decode the word back to

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Generate chacha-riscv64-xtheadvector.S, ChaCha for the Linux kernel on the C906.
 
-The same five-block kernel as the Go one (gen_chacha_riscv64.py): four blocks
-in XTheadVector lanes, a fifth in scalar registers, their instructions
+Five blocks per iteration (the round schedule of xtheadvector.py): four
+blocks in XTheadVector lanes, a fifth in scalar registers, their instructions
 interleaved. This output follows the kernel's C calling convention
 and lib/crypto's ChaCha interface:
 
@@ -27,13 +27,10 @@ import argparse
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import gen_chacha_riscv64 as G  # noqa: E402
-
-G.ABI.update({0: 'zero', 1: 'ra', 2: 'sp', 27: 's11', 31: 't6'})
-from gen_chacha_riscv64 import (V, double_round, vv, vx,  # noqa: E402
+from xtheadvector import (ABI, V, double_round, vv, vx,  # noqa: E402
                                 vmv_v_x, vmv_v_v, vid, vsetvli, vle, vse, vssseg, verify)
 
-R = G.ABI
+R = ABI
 STATE, IN, OUT, NGROUPS, NROUNDS = 10, 11, 12, 13, 14          # a0..a4
 # The fifth block's state words.
 S = [5, 6, 7, 8, 9, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25]  # t0-t2 s0 s1 a5-a7 s2-s9
@@ -50,7 +47,6 @@ assert FRAME % 16 == 0 and len(set(S + [TMP, ROUNDS, CTR, XREM, XVL, XKS, STATE,
 # vmacc.vx multipliers 1<<16, 1<<12, 1<<8, 1<<7 while the rounds run: t3 is
 # free there (th.srriw needs no temporary), s10, s11 and t6 serve the XOR loop.
 MULREG = {16: TMP, 12: XREM, 8: XVL, 7: XKS}
-G.S = S  # the scalar block's registers for the shared round schedule
 
 
 def addw(d, s):
@@ -114,7 +110,7 @@ def build():
     for rot, reg in MULREG.items():
         a(f'li\t{R[reg]}, {1 << rot}')
     a.label('.Ldoubleround')
-    a(*double_round(MULREG, add=addw, xor=xor))
+    a(*double_round(MULREG, S, addw, xor))
     a(f'addi\t{R[ROUNDS]}, {R[ROUNDS]}, -1', f'bnez\t{R[ROUNDS]}, .Ldoubleround')
     # Add the initial state.
     for i in range(16):

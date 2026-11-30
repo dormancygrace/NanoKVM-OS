@@ -27,16 +27,16 @@ adds them.
        h[1] below 2^26 + 2^7, the others below 2^26.
 
 The prologue computes r^2..r^5 (about 200 scalar instructions). The body
-uses neither ra (Go does not save it in leaf functions) nor x27 (Go's g), gp
-or tp, and keeps sp. Its frame is FRAME bytes at base(sp): the limb buffer,
-the saved h and r pointers, and the lane powers r^5..r^2. Each ABI wraps it.
+uses neither ra, s11, gp nor tp, and keeps sp. Its frame is FRAME bytes at
+sp: the limb buffer, the saved h and r pointers, and the lane powers
+r^5..r^2. Each ABI wraps it.
 
 The generator executes the kernel on random and extreme inputs against a
 big-integer Poly1305 and checks, on every instruction, that scalar
 multiplies have operands below 2^32 and that no 32-bit vector sum wraps. GNU as
 assembles the kernel; every word must decode back to its mnemonic.
 
-Usage: gen_poly1305_vector.py --binutils PREFIX (--go | --linux | --openssl | --rust) (--output FILE | --check FILE)
+Usage: gen_poly1305_vector.py --binutils PREFIX (--linux | --openssl | --rust) (--output FILE | --check FILE)
 With --linux or --openssl, --check also takes platform/kernel/0077-*.patch or
 firmware/crypto/openssl-c906/0012-poly1305-c906.patch.
 """
@@ -79,16 +79,16 @@ def term(i, j):
     return ('r', i - j) if i >= j else ('s', i - j + 5)
 
 
-def split_block(base, src, lane):
+def split_block(src, lane):
     """Limbs of the block at src(MSG) into buf[limb][lane]."""
     out = []
     for n, (off, ext) in enumerate(LIMBS):
         t = T1 if n % 2 == 0 else T2
-        out += [f'lw {t},{src + off}({MSG})', ext.format(t=t), f'sw {t},{base + 16 * n + 4 * lane}(sp)']
+        out += [f'lw {t},{src + off}({MSG})', ext.format(t=t), f'sw {t},{16 * n + 4 * lane}(sp)']
     return out
 
 
-def scalar_block(base, split_next):
+def scalar_block(split_next):
     s = []
     for i, (off, ext) in enumerate(LIMBS):
         s += [f'lw {T1},{64 + off}({MSG})', ext.format(t=T1), f'add {H[i]},{H[i]},{T1}']
@@ -101,7 +101,7 @@ def scalar_block(base, split_next):
             prods.append(f"{'mul' if first[i] else 'th.mula'} {D[i]},{H[j]},{rr}")
             first[i] = False
     if split_next:                  # T1/T2 are free between the products
-        split = [x for lane in range(4) for x in split_block(base, GROUP + 16 * lane, lane)]
+        split = [x for lane in range(4) for x in split_block(GROUP + 16 * lane, lane)]
         merged, k = [], 0
         for n, p in enumerate(prods):
             merged.append(p)
@@ -118,14 +118,14 @@ def scalar_block(base, split_next):
     return s
 
 
-def vector_block(base):
+def vector_block():
     """(instruction, cycles) of the four-lane part of a group."""
     v = []
 
     def a(x, c=2):
         v.append((x, c))
     for i in range(5):
-        a(f'addi {T2},sp,{base + 16 * i}', 0)
+        a(f'addi {T2},sp,{16 * i}', 0)
         a(f'th.vle.v {VM[i]},({T2})')
     for i in range(5):
         a(f'th.vadd.vv {VH[i]},{VH[i]},{VM[i]}')
@@ -157,9 +157,9 @@ def vector_block(base):
     return v
 
 
-def group(base, split_next):
+def group(split_next):
     """Vector and scalar parts interleaved by vector cycles."""
-    vec, sca = vector_block(base), scalar_block(base, split_next)
+    vec, sca = vector_block(), scalar_block(split_next)
     total = sum(c for _, c in vec)
     out, k = [], 0
     cum = 0
@@ -198,14 +198,14 @@ def mul26(a, b, bs, out):
     return m
 
 
-def powers(base):
+def powers():
     """r^2..r^5 from r (in R, S): r^5 stays in R/S, the lane table
     buf2[limb][lane] = r^5, r^4, r^3, r^2 goes to the frame. a0, a3, a4 and a5
     are free here (their values are in the frame or set later)."""
     spare = [None, 'a3', 'a4', 'a5', 'a0']
 
     def store(regs, lane):
-        return [f'sw {x},{base + LANES + 16 * i + 4 * lane}(sp)' for i, x in enumerate(regs)]
+        return [f'sw {x},{LANES + 16 * i + 4 * lane}(sp)' for i, x in enumerate(regs)]
     p = mul26(R, R, S, H) + store(H, 3)                  # r^2 in H
     p += mul26(H, R, S, D) + store(D, 2)                 # r^3 in D
     p += [f'th.addsl {spare[i]},{H[i]},{H[i]},2' for i in range(1, 5)]
@@ -216,34 +216,34 @@ def powers(base):
     return p
 
 
-def kernel(base):
+def kernel():
     """The body: arguments in a0 (r), a1 (msg), a2 (groups), a3 (h)."""
     k = []
-    k += [f'sd a3,{base + 80}(sp)', f'sd a0,{base + 88}(sp)']
+    k += [f'sd a3,{80}(sp)', f'sd a0,{88}(sp)']
     k += [f'ld {R[i]},{8 * i}(a0)' for i in range(5)]
     k += [f'th.addsl {S[i]},{R[i]},{R[i]},2' for i in range(1, 5)]
-    k += powers(base)
+    k += powers()
     k += [f'li {KM},0x3ffffff', f'li {KHI},0x1000000', f'li {VL},4']
     for lane in range(4):
-        k += split_block(base, 16 * lane, lane)
+        k += split_block(16 * lane, lane)
     k.append(f'th.vsetvli zero,{VL},e32,m1')
     k += [f'th.vmv.v.x {VR[i]},{R[i]}' for i in range(5)]
     k += [f'th.vmv.v.x {VS[i]},{S[i]}' for i in range(1, 5)]
-    k.append(f'ld {T2},{base + 80}(sp)')            # the powers used a3
+    k.append(f'ld {T2},{80}(sp)')            # the powers used a3
     for i in range(5):
         k += [f'ld {T1},{8 * i}({T2})', f'th.vmv.v.i {VH[i]},0', f'th.vmv.s.x {VH[i]},{T1}', f'li {H[i]},0']
     k += [f'addi {END},{END},-1', f'li {T1},{GROUP}', f'mul {END},{END},{T1}', f'add {END},{END},{MSG}',
           f'beq {MSG},{END},2f', '1:']
-    k += group(base, True)
+    k += group(True)
     k += [f'addi {MSG},{MSG},{GROUP}', f'bne {MSG},{END},1b', '2:']
-    k.append(f'ld {T1},{base + 88}(sp)')
+    k.append(f'ld {T1},{88}(sp)')
     k += [f'ld {R[i]},{8 * i}({T1})' for i in range(5)]
     k += [f'th.addsl {S[i]},{R[i]},{R[i]},2' for i in range(1, 5)]
     for i in range(5):
-        k += [f'addi {T2},sp,{base + LANES + 16 * i}', f'th.vle.v {VR[i]},({T2})']
+        k += [f'addi {T2},sp,{LANES + 16 * i}', f'th.vle.v {VR[i]},({T2})']
     for i in range(1, 5):
         k += [f'th.vsll.vi {VS[i]},{VR[i]},2', f'th.vadd.vv {VS[i]},{VS[i]},{VR[i]}']
-    k += group(base, False)
+    k += group(False)
     for i in range(5):              # h_i = scalar lane + the four vector lanes
         k += [f'th.vmv.s.x v0,{H[i]}', f'th.vredsum.vs v0,{VH[i]},v0', f'th.vmv.x.s {H[i]},v0']
     for i in range(4):
@@ -251,7 +251,7 @@ def kernel(base):
     k += [f'srli {T1},{H[4]},26', f'th.extu {H[4]},{H[4]},25,0', f'th.addsl {T1},{T1},{T1},2',
           f'add {H[0]},{H[0]},{T1}', f'srli {T1},{H[0]},26', f'th.extu {H[0]},{H[0]},25,0',
           f'add {H[1]},{H[1]},{T1}']
-    k.append(f'ld {T1},{base + 80}(sp)')
+    k.append(f'ld {T1},{80}(sp)')
     k += [f'sd {H[i]},{8 * i}({T1})' for i in range(5)]
     return k
 
@@ -416,7 +416,7 @@ def limbs(x):
     return [(x >> (26 * i)) & M26 for i in range(4)] + [x >> 104]
 
 
-def run_case(prog, base, rnd, r, h, msg, groups):
+def run_case(prog, rnd, r, h, msg, groups):
     sp = 0x7000_0000
     mem = {}
     key_addr, h_addr, msg_addr = 0x1000, 0x2000, 0x3000 + rnd.randrange(16)
@@ -428,7 +428,7 @@ def run_case(prog, base, rnd, r, h, msg, groups):
     for i, x in enumerate(h):
         for j, b in enumerate(x.to_bytes(8, 'little')):
             mem[h_addr + 8 * i + j] = b
-    for i in range(base + FRAME):
+    for i in range(FRAME):
         mem[sp + i] = 0xa5
     regs = {x: 0x5a5a for x in ['ra', 'gp', 'tp', 's11'] + H + R + S[1:] + D + [T1, KM, KHI]}
     regs.update(sp=sp, a0=key_addr, a1=msg_addr, a2=groups, a3=h_addr)
@@ -446,7 +446,7 @@ def run_case(prog, base, rnd, r, h, msg, groups):
         raise Fault(f'output limbs not carried: {out}')
 
 
-def selftest(prog, base):
+def selftest(prog):
     rnd = random.Random(1305)
     rmax = 0x0ffffffc0ffffffc0ffffffc0fffffff
     # Negative control: without the 2^128 pad bit of the scalar lane the
@@ -454,7 +454,7 @@ def selftest(prog, base):
     broken = [x for x in prog if x != f'add {H[4]},{H[4]},{KHI}']
     assert len(broken) == len(prog) - 2
     try:
-        run_case(broken, base, rnd, rmax, [0] * 5, rnd.randbytes(2 * GROUP), 2)
+        run_case(broken, rnd, rmax, [0] * 5, rnd.randbytes(2 * GROUP), 2)
     except Fault:
         pass
     else:
@@ -469,7 +469,7 @@ def selftest(prog, base):
         else:
             msg = rnd.randbytes(GROUP * groups)
             h = [rnd.randrange(1 << 27) for _ in range(5)]
-        run_case(prog, base, rnd, r, h, msg, groups)
+        run_case(prog, rnd, r, h, msg, groups)
         cases += 1
     return cases
 
@@ -504,40 +504,6 @@ def assemble(prog, binutils):
         if ins.startswith('th.v') and ins.split()[0] not in {x.split()[0] for x in prog}:
             sys.exit(f'unexpected vector instruction {ins}')
     return out
-
-
-GO_HEADER = '''\
-// Code generated by firmware/cpu/go-crypto-c906/gen_poly1305_vector.py. DO NOT EDIT.
-
-// Copyright 2026 The Go Authors. All rights reserved.
-// Use of this source code is governed by a BSD-style
-// license that can be found in the LICENSE file.
-
-//go:build gc && !purego
-
-#include "textflag.h"
-
-// poly1305BlocksVector hashes groups of five 16-byte blocks (padbit 1) into h,
-// in radix 2^26: four blocks in XTheadVector lanes and one in scalar
-// registers per group (see gen_poly1305_vector.py and README.md). r and h are
-// 26-bit limbs; h's limbs are below 2^27 on entry and carried on exit. The
-// frame holds the limb buffer of the next group, the h and r pointers and
-// r^5..r^2, which the prologue computes. It needs XTheadVector with vector
-// state enabled.
-//
-// func poly1305BlocksVector(r *[5]uint64, msg *byte, groups int, h *[5]uint64)
-TEXT ·poly1305BlocksVector(SB), NOSPLIT, ${frame}-32
-	MOV	r+0(FP), X10
-	MOV	msg+8(FP), X11
-	MOV	groups+16(FP), X12
-	MOV	h+24(FP), X13
-'''
-
-
-def render_go(words):
-    text = GO_HEADER.replace('{frame}', str(FRAME))
-    text += ''.join(f'\tWORD\t$0x{w:08x}\t// {i}\n' for w, i in words)
-    return text + '\tRET\n'
 
 
 LINUX_SAVED = [f's{i}' for i in range(11)]          # the body uses s0-s10, not s11 or ra
@@ -655,7 +621,6 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--binutils', required=True)
     abi = p.add_mutually_exclusive_group(required=True)
-    abi.add_argument('--go', action='store_true', help='Go ABI0 (sum_vector_riscv64.s)')
     abi.add_argument('--linux', action='store_true',
                      help='Linux lib/crypto (poly1305-riscv64-xtheadvector.S); --check also takes the kernel patch')
     abi.add_argument('--rust', action='store_true',
@@ -666,18 +631,13 @@ def main():
     g.add_argument('--output', type=Path)
     g.add_argument('--check', type=Path)
     a = p.parse_args()
-    # Go: locals start at 8(SP), 0(SP) is the return address slot. Linux: the
-    # frame starts at sp, the saved registers follow it.
-    base = 8 if a.go else 0
-    prog = kernel(base)
+    prog = kernel()
     try:
-        cases = selftest(prog, base)
+        cases = selftest(prog)
     except Fault as e:
         sys.exit(f'self-test: {e}')
     words = assemble(prog, a.binutils)
-    if a.go:
-        text = render_go(words)
-    elif a.linux:
+    if a.linux:
         text = render_linux(words)
     elif a.rust:
         text = render_rust(words)

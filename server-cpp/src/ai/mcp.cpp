@@ -7,7 +7,10 @@
 #include "common/log.hpp"
 #include "common/text.hpp"
 
+#include <cxxmcp/protocol/serialization.hpp>
+
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <map>
 #include <mutex>
@@ -20,6 +23,7 @@ namespace nkos::ai::mcp {
 
 using json::Value;
 namespace control = input::control;
+namespace rpc = ::mcp::protocol;
 
 namespace {
 
@@ -397,82 +401,52 @@ std::string syntax_error(std::string_view body, const json::ParseError &e)
 	return "json: " + e.message + ": " + input_prefix(rest);
 }
 
-struct Id {
-	enum class Kind { none, number, string } kind = Kind::none;
-	long long n = 0;
-	std::string s;
-	std::string json() const
-	{
-		if (kind == Kind::number) return std::to_string(n);
-		if (kind == Kind::string) return json::quote(s, false);
-		return "null";
-	}
-};
+using Id = std::optional<rpc::RequestId>;
 
 struct Message {
 	bool request = false;
 	std::string method;
 	Id id;
-	const Value *params = nullptr;  // absent: nullptr
-	Value value;
-	std::size_t doc_begin = 0, doc_end = 0;
+	std::optional<Value> params;
 };
 
-// jsonrpc2.DecodeMessage of one message; error set on failure.
-bool decode_message(std::string_view body, const Value &v, std::size_t begin, std::size_t end, Message &out, std::string &error)
+bool decode_message(std::string_view body, const Value &value, std::size_t begin, std::size_t end, Message &out, std::string &error)
 {
-	std::string_view doc = body.substr(begin, end - begin);
-	if (!v.is_object()) {
-		if (v.is_null()) {
-			error = "invalid message version tag \"\"; expected \"2.0\"";
-			return false;
-		}
-		error = "unmarshaling jsonrpc message: " + type_error(doc, v, begin, "Go value of type jsonrpc2.wireDecode");
-		return false;
-	}
-	out.value = v;
-	out.doc_begin = begin;
-	out.doc_end = end;
-	const Value *tag = v.get("jsonrpc");
-	if (tag && !tag->is_null() && !tag->is_string()) {
-		error = "unmarshaling jsonrpc message: " + type_error(doc, *tag, begin, "Go struct field jsonrpc2.wireDecode.jsonrpc of type string");
-		return false;
-	}
-	std::string version = tag && tag->is_string() ? tag->str : "";
-	if (version != "2.0") {
-		error = "invalid message version tag " + text::quote(version) + "; expected \"2.0\"";
-		return false;
-	}
-	const Value *id = out.value.get("id");
-	if (id && !id->is_null()) {
-		if (id->is_number()) {
-			out.id.kind = Id::Kind::number;
-			out.id.n = static_cast<long long>(id->num);
-		} else if (id->is_string()) {
-			out.id.kind = Id::Kind::string;
-			out.id.s = id->str;
-		} else {
-			error = std::string("parse error: invalid ID type ") +
-			        (id->is_bool() ? "bool" : id->is_array() ? "[]interface {}" : "map[string]interface {}");
+	auto document = body.substr(begin, end - begin);
+	const auto *id = value.get("id");
+	if (id && id->is_number()) {
+		// cxxmcp stores numeric IDs as int64_t. Reject an out-of-range number before it can wrap.
+		std::int64_t number;
+		const char *last = id->str.data() + id->str.size();
+		auto parsed = std::from_chars(id->str.data(), last, number);
+		if (parsed.ec != std::errc() || parsed.ptr != last) {
+			error = "JSON-RPC ID must be a string or a signed 64-bit integer";
 			return false;
 		}
 	}
-	const Value *method = out.value.get("method");
-	if (method) {
-		if (!method->is_string()) {
-			std::string_view raw = body.substr(method->offset, method->end - method->offset);
-			error = "unmarshaling jsonrpc message: json: cannot unmarshal " + text::quote(input_prefix(raw)) + " into Go value of type string";
-			return false;
+	auto wire = rpc::parse_message(document);
+	// Older MCP clients sometimes include a null ID on notifications.
+	if (!wire && id && id->is_null() && value.get("method")) {
+		auto notification = rpc::Json::parse(document, nullptr, false);
+		if (notification.is_object()) {
+			notification.erase("id");
+			wire = rpc::parse_message(notification.dump());
 		}
+	}
+	if (!wire) {
+		error = wire.error().message;
+		return false;
+	}
+	if (auto *request = std::get_if<rpc::JsonRpcRequest>(&*wire)) {
 		out.request = true;
-		out.method = method->str;
-		out.params = out.value.get("params");
-		return true;
+		out.method = std::move(request->method);
+		out.id = std::move(request->id);
+	} else if (auto *notification = std::get_if<rpc::JsonRpcNotification>(&*wire)) {
+		out.request = true;
+		out.method = std::move(notification->method);
 	}
-	if (out.id.kind == Id::Kind::none) {
-		error = "invalid request";
-		return false;
-	}
+	// Retain source offsets for tool argument errors and distinguish absent params from null.
+	if (const auto *params = value.get("params")) out.params = *params;
 	return true;
 }
 
@@ -507,17 +481,26 @@ const std::map<std::string, MethodInfo> &method_infos()
 	return m;
 }
 
+std::string encode_response(rpc::JsonRpcResponse reply)
+{
+	auto encoded = rpc::serialize_message(std::move(reply));
+	if (encoded) return std::move(*encoded);
+	return R"({"jsonrpc":"2.0","id":null,"error":{"code":-32603,"message":"cannot encode MCP response"}})";
+}
+
 std::string response_ok(const Id &id, const std::string &result)
 {
-	return "{\"jsonrpc\":\"2.0\",\"id\":" + id.json() + ",\"result\":" + result + "}";
+	auto value = rpc::Json::parse(result, nullptr, false);
+	if (value.is_discarded())
+		return encode_response(rpc::make_error_response(id, {-32603, "cannot encode MCP result", std::nullopt}));
+	return encode_response(rpc::make_response(*id, std::move(value)));
 }
 
 std::string response_error(const Id &id, int code, const std::string &message, const std::string &data = {})
 {
-	std::string out = "{\"jsonrpc\":\"2.0\",\"id\":" + id.json() + ",\"error\":{\"code\":" + std::to_string(code) +
-	                  ",\"message\":" + json::quote(message, false);
-	if (!data.empty()) out += ",\"data\":" + data;
-	return out + "}}";
+	rpc::ErrorObject error{code, message, std::nullopt};
+	if (!data.empty()) error.data = rpc::Json::parse(data);
+	return encode_response(rpc::make_error_response(id, std::move(error)));
 }
 
 HttpResponse text_error(int status, const std::string &text)
@@ -1355,7 +1338,7 @@ struct Session {
 };
 
 // "handling 'm': invalid params: unmarshaling %q into a *mcp.T: <err>" for a params type mismatch; "" when fine.
-std::string params_type_error(const Session &s, const Message &m, const Value &params, const MethodInfo &info,
+std::string params_type_error(const Session &s, const Value &params, const MethodInfo &info,
                               const std::vector<std::pair<const char *, Value::Kind>> &fields)
 {
 	std::string_view raw = s.body.substr(params.offset, params.end - params.offset);
@@ -1368,7 +1351,6 @@ std::string params_type_error(const Session &s, const Message &m, const Value &p
 		return prefix + type_error(raw, *f, params.offset, std::string("Go struct field mcp.") + info.params_type + "." + name + " of type " +
 		                                                       (kind == Value::Kind::string ? "string" : "object"));
 	}
-	(void)m;
 	return {};
 }
 
@@ -1380,7 +1362,7 @@ std::string handle_call(Session &s, const Message &m, const MethodInfo &info)
 	auto invalid = [&](const std::string &e) { return response_error(m.id, -32602, "handling '" + method + "': invalid params: " + e); };
 
 	if (method == "initialize") {
-		if (auto e = params_type_error(s, m, params, info, {{"protocolVersion", Value::Kind::string}}); !e.empty())
+		if (auto e = params_type_error(s, params, info, {{"protocolVersion", Value::Kind::string}}); !e.empty())
 			return response_error(m.id, 0, "handling 'initialize': " + e);
 		if (params.is_null()) return response_error(m.id, 0, "handling 'initialize': missing required \"params\"");
 		std::string requested;
@@ -1395,7 +1377,7 @@ std::string handle_call(Session &s, const Message &m, const MethodInfo &info)
 	if (method == "tools/list" || method == "resources/list" || method == "prompts/list" || method == "resources/templates/list")
 		fields = {{"cursor", Value::Kind::string}};
 	if (method == "tools/call") fields = {{"name", Value::Kind::string}};
-	if (auto e = params_type_error(s, m, params, info, fields); !e.empty()) return invalid(e);
+	if (auto e = params_type_error(s, params, info, fields); !e.empty()) return invalid(e);
 
 	if (method == "ping") return response_ok(m.id, "{}");
 	if (method == "tools/list" || method == "resources/list" || method == "prompts/list" || method == "resources/templates/list") {
@@ -1625,18 +1607,16 @@ HttpResponse serve(const HttpRequest &req, Devices &devices)
 				messages.push_back(std::move(m));
 			}
 		} else {
-			// One message: a value followed by anything.
-			Value one;
+			// Preserve the legacy single-message reader's treatment of trailing bytes.
 			std::size_t end = body.size();
-			auto e1 = json::parse(body, one);
-			if (e1 && e1->message.find("after top-level value") != std::string::npos) {
-				end = e1->offset;
-				e1 = json::parse(body.substr(0, end), one);
+			if (err && err->message.find("after top-level value") != std::string::npos) {
+				end = err->offset;
+				err = json::parse(body.substr(0, end), whole);
 			}
-			if (e1) return text_error(400, "malformed payload: unmarshaling jsonrpc message: " + syntax_error(body, *e1));
+			if (err) return text_error(400, "malformed payload: unmarshaling jsonrpc message: " + syntax_error(body, *err));
 			Message m;
 			std::string e;
-			if (!decode_message(body.substr(0, end), one, 0, end, m, e)) return text_error(400, "malformed payload: " + e);
+			if (!decode_message(body.substr(0, end), whole, 0, end, m, e)) return text_error(400, "malformed payload: " + e);
 			messages.push_back(std::move(m));
 		}
 	}
@@ -1649,7 +1629,7 @@ HttpResponse serve(const HttpRequest &req, Devices &devices)
 		if (!m.request) continue;
 		auto it = method_infos().find(m.method);
 		if (it == method_infos().end()) return text_error(400, "JSON RPC not handled: " + text::quote(m.method) + " unsupported");
-		bool is_call = m.id.kind != Id::Kind::none;
+		bool is_call = m.id.has_value();
 		if (it->second.notification && is_call) return text_error(400, "invalid request: unexpected id for " + text::quote(m.method));
 		if (!it->second.notification && !is_call) return text_error(400, "invalid request: missing id for " + text::quote(m.method));
 		if (!it->second.missing_params_ok && !m.params) return text_error(400, "invalid request: missing required \"params\"");
@@ -1694,11 +1674,11 @@ HttpResponse serve(const HttpRequest &req, Devices &devices)
 
 	Session session{devices, tool_set(host_control_allowed(), devices.text_available && devices.text_available(), devices), body};
 	std::vector<std::string> responses;
-	std::set<std::string> answered;  // a batch's calls by id: a repeated id is answered once
+	std::set<rpc::RequestId> answered;  // a batch's calls by id: a repeated id is answered once
 	bool listen = false;
 	for (const auto &m : messages) {
-		if (!m.request || m.id.kind == Id::Kind::none) continue;
-		if (!answered.insert(m.id.json()).second) continue;
+		if (!m.request || !m.id) continue;
+		if (!answered.insert(*m.id).second) continue;
 		listen = listen || m.method == "subscriptions/listen";
 		responses.push_back(handle_call(session, m, method_infos().at(m.method)));
 	}

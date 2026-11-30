@@ -748,6 +748,9 @@ server() {
             *) tar -xf "$file" -C "$src" && mv "$src/$name"-* "$src/$name" ;;
         esac
     done
+    file=$(lock cxxmcp | awk '{ print $2 }')
+    tar -xf "$dl/${file##*/}" -C "$src"
+    mv "$src"/cxxmcp-* "$src/cxxmcp"
     unpack_git libdatachannel . "$src/libdatachannel"
     for dep in libjuice libsrtp usrsctp plog; do
         rm -rf "${src:?}/libdatachannel/deps/$dep"

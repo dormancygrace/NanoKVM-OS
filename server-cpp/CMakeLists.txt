@@ -43,6 +43,15 @@ foreach(v LWS_ROOT OPENSSL_ROOT GLAZE_ROOT RYML_HEADER KVM_INCLUDE KVM_LIB_DIR T
   endif()
 endforeach()
 
+# Only the protocol library is built. The device routes MCP through libwebsockets.
+set(CXXMCP_ROOT "" CACHE PATH "cxxmcp source directory")
+if(NOT CXXMCP_ROOT)
+  message(FATAL_ERROR "CXXMCP_ROOT is not set")
+endif()
+set(CXXMCP_BUILD_SDK OFF)
+set(CXXMCP_BUILD_TESTS OFF)
+add_subdirectory("${CXXMCP_ROOT}" "${CMAKE_BINARY_DIR}/cxxmcp" EXCLUDE_FROM_ALL)
+
 # live555: the RTSP server of the video stream (src/video/rtsp.cpp). Without OpenSSL: no RTSP over TLS or SRTP.
 set(LIVE555_DIRS liveMedia groupsock UsageEnvironment BasicUsageEnvironment)
 set(LIVE555_SOURCES)
@@ -322,6 +331,7 @@ target_link_libraries(NanoKVM-Server PRIVATE
   ${LDC_ROOT}/lib/libsrtp2.a
   ${LDC_ROOT}/lib/libusrsctp.a
   live555
+  cxxmcp::protocol
   pthread
 )
 

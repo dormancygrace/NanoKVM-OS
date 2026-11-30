@@ -4,11 +4,8 @@
 // streamable HTTP transport, stateless, JSON answers) to external AI clients with the API key of /etc/kvm/mcp.json,
 // while the AI control mode is mcp. Its tools type, press keys, move, click, drag and scroll the mouse, take
 // screenshots, read the screen text and the host's state, and, while the administrator allows host control, press
-// the power button, change the virtual disk's medium and send Wake-on-LAN. The answers are those of the Go MCP SDK
-// (modelcontextprotocol/go-sdk with google/jsonschema-go) for the protocol versions up to 2025-11-25: the same
-// status codes, messages, tool list, argument validation and results.
-//
-// This file is the protocol and the tools on top of Devices; mcp_routes.cpp connects them to the server.
+// the power button, change the virtual disk's medium and send Wake-on-LAN. cxxmcp handles JSON-RPC framing.
+// The tool schemas and results follow the original Go server. routes.cpp connects the tools to Devices.
 
 #include "ai/hid_sink.hpp"
 #include "http/router.hpp"

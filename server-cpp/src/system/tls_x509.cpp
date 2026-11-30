@@ -113,28 +113,34 @@ struct OidLess {
 	bool operator()(const ASN1_OBJECT *a, const ASN1_OBJECT *b) const { return OBJ_cmp(a, b) < 0; }
 };
 
-template <typename T>
-std::unique_ptr<T, void (*)(T *)> decode_extension(X509_EXTENSION *extension, T *(*decode)(T **, const unsigned char **, long),
-                                                  void (*release)(T *))
+template <typename T, const ASN1_ITEM *(*Item)()>
+auto decode_extension(X509_EXTENSION *extension)
 {
+	const auto release = [](T *value) { ASN1_item_free(reinterpret_cast<ASN1_VALUE *>(value), Item()); };
+	std::unique_ptr<T, decltype(release)> decoded(nullptr, release);
 	const ASN1_OCTET_STRING *encoded = X509_EXTENSION_get_data(extension);
 	const int size = ASN1_STRING_length(encoded);
-	std::unique_ptr<T, decltype(release)> decoded(nullptr, release);
 	if (size <= 0) return decoded;
 	const unsigned char *start = ASN1_STRING_get0_data(encoded), *next = start;
-	decoded.reset(decode(nullptr, &next, size));
+	decoded.reset(reinterpret_cast<T *>(ASN1_item_d2i(nullptr, &next, size, Item())));
 	if (next != start + size) decoded.reset();
 	return decoded;
 }
 
 bool valid_certificate_policies(X509_EXTENSION *extension)
 {
-	auto policies = decode_extension(extension, d2i_CERTIFICATEPOLICIES, CERTIFICATEPOLICIES_free);
+	auto policies = decode_extension<CERTIFICATEPOLICIES, CERTIFICATEPOLICIES_it>(extension);
 	if (!policies) return false;
 	std::set<const ASN1_OBJECT *, OidLess> seen;
 	for (int i = 0; i < sk_POLICYINFO_num(policies.get()); ++i)
 		if (!seen.insert(sk_POLICYINFO_value(policies.get(), i)->policyid).second) return false;
 	return true;
+}
+
+bool fits_signed_policy_skip_count(const ASN1_INTEGER *value)
+{
+	std::int64_t count;
+	return ASN1_INTEGER_get_int64(&count, value) == 1;
 }
 
 bool valid_extensions(X509 *cert)
@@ -147,17 +153,33 @@ bool valid_extensions(X509 *cert)
 		const bool critical = X509_EXTENSION_get_critical(extension);
 		switch (OBJ_obj2nid(oid)) {
 		case NID_subject_key_identifier:
-			if (critical || !decode_extension(extension, d2i_ASN1_OCTET_STRING, ASN1_OCTET_STRING_free)) return false;
+			if (critical || !decode_extension<ASN1_OCTET_STRING, ASN1_OCTET_STRING_it>(extension)) return false;
 			break;
 		case NID_authority_key_identifier:
-			if (critical || !decode_extension(extension, d2i_AUTHORITY_KEYID, AUTHORITY_KEYID_free)) return false;
+			if (critical || !decode_extension<AUTHORITY_KEYID, AUTHORITY_KEYID_it>(extension)) return false;
 			break;
 		case NID_info_access:
-			if (critical || !decode_extension(extension, d2i_AUTHORITY_INFO_ACCESS, AUTHORITY_INFO_ACCESS_free)) return false;
+			if (critical || !decode_extension<AUTHORITY_INFO_ACCESS, AUTHORITY_INFO_ACCESS_it>(extension)) return false;
 			break;
 		case NID_certificate_policies:
 			if (!valid_certificate_policies(extension)) return false;
 			break;
+		case NID_policy_mappings:
+			if (!decode_extension<POLICY_MAPPINGS, POLICY_MAPPINGS_it>(extension)) return false;
+			break;
+		case NID_policy_constraints: {
+			auto constraints = decode_extension<POLICY_CONSTRAINTS, POLICY_CONSTRAINTS_it>(extension);
+			if (!constraints ||
+			    (constraints->requireExplicitPolicy && !fits_signed_policy_skip_count(constraints->requireExplicitPolicy)) ||
+			    (constraints->inhibitPolicyMapping && !fits_signed_policy_skip_count(constraints->inhibitPolicyMapping)))
+				return false;
+			break;
+		}
+		case NID_inhibit_any_policy: {
+			auto count = decode_extension<ASN1_INTEGER, ASN1_INTEGER_it>(extension);
+			if (!count || !fits_signed_policy_skip_count(count.get())) return false;
+			break;
+		}
 		}
 	}
 	return !(X509_get_extension_flags(cert) & EXFLAG_INVALID);

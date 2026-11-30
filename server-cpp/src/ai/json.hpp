@@ -6,6 +6,8 @@
 // work on generic values. Objects keep their keys in the order read; sort_keys() gives Go's map order. Numbers keep
 // the text they were read from beside their float64 value.
 
+#include "common/text.hpp"
+
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -87,7 +89,7 @@ void append_utf8(std::string &out, char32_t r);
 std::string utf8(const std::vector<char32_t> &runes);
 
 // strings.TrimSpace (Unicode white space) and strings.ToLower of ASCII-only use.
-std::string trim_space(std::string_view s);
+using text::trim_space;
 std::string to_lower(std::string_view s);
 std::string to_upper(std::string_view s);
 

@@ -64,43 +64,6 @@ void answer_later(http::Request &req, http::Response &res, std::function<Reply()
 
 // --- Go texts -------------------------------------------------------------------------------------------------------
 
-std::pair<char32_t, std::size_t> decode_rune(std::string_view s, std::size_t i)
-{
-	unsigned char c = static_cast<unsigned char>(s[i]);
-	if (c < 0x80) return {c, 1};
-	int n = c >= 0xf0 && c <= 0xf4 ? 4 : c >= 0xe0 ? (c >= 0xf0 ? 0 : 3) : c >= 0xc2 ? 2 : 0;
-	if (n == 0 || i + static_cast<std::size_t>(n) > s.size()) return {0xfffd, 1};
-	char32_t r = n == 4 ? c & 7 : n == 3 ? c & 15 : c & 31;
-	for (int k = 1; k < n; k++) {
-		unsigned char cc = static_cast<unsigned char>(s[i + static_cast<std::size_t>(k)]);
-		if ((cc & 0xc0) != 0x80) return {0xfffd, 1};
-		r = (r << 6) | (cc & 0x3f);
-	}
-	if ((n == 2 && r < 0x80) || (n == 3 && (r < 0x800 || (r >= 0xd800 && r <= 0xdfff))) || (n == 4 && (r < 0x10000 || r > 0x10ffff)))
-		return {0xfffd, 1};
-	return {r, static_cast<std::size_t>(n)};
-}
-
-void append_rune(std::string &out, char32_t r)
-{
-	if (r > 0x10ffff || (r >= 0xd800 && r <= 0xdfff)) r = 0xfffd;
-	if (r < 0x80) {
-		out += static_cast<char>(r);
-	} else if (r < 0x800) {
-		out += static_cast<char>(0xc0 | (r >> 6));
-		out += static_cast<char>(0x80 | (r & 0x3f));
-	} else if (r < 0x10000) {
-		out += static_cast<char>(0xe0 | (r >> 12));
-		out += static_cast<char>(0x80 | ((r >> 6) & 0x3f));
-		out += static_cast<char>(0x80 | (r & 0x3f));
-	} else {
-		out += static_cast<char>(0xf0 | (r >> 18));
-		out += static_cast<char>(0x80 | ((r >> 12) & 0x3f));
-		out += static_cast<char>(0x80 | ((r >> 6) & 0x3f));
-		out += static_cast<char>(0x80 | (r & 0x3f));
-	}
-}
-
 bool is_print(char32_t r)
 {
 	if (r <= 0xff) {

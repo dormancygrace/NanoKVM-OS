@@ -149,44 +149,6 @@ std::string utf8(const std::vector<char32_t> &rs)
 	return out;
 }
 
-namespace {
-
-bool unicode_space(char32_t r)
-{
-	switch (r) {
-	case '\t': case '\n': case '\v': case '\f': case '\r': case ' ': case 0x85: case 0xa0: case 0x1680:
-	case 0x2028: case 0x2029: case 0x202f: case 0x205f: case 0x3000:
-		return true;
-	default:
-		return r >= 0x2000 && r <= 0x200a;
-	}
-}
-
-} // namespace
-
-std::string trim_space(std::string_view s)
-{
-	std::size_t a = 0, b = s.size();
-	while (a < b) {
-		auto [r, n] = decode(s, a);
-		if (!unicode_space(r) || (r == 0xfffd && n == 1 && static_cast<unsigned char>(s[a]) >= 0x80)) break;
-		a += n;
-	}
-	while (b > a) {
-		// Step back over one rune.
-		std::size_t start = b - 1;
-		while (start > a && (static_cast<unsigned char>(s[start]) & 0xc0) == 0x80 && b - start < 4) start--;
-		auto [r, n] = decode(s, start);
-		if (start + n != b) {
-			start = b - 1;
-			r = 0xfffd;
-		}
-		if (!unicode_space(r) || (r == 0xfffd && static_cast<unsigned char>(s[start]) >= 0x80)) break;
-		b = start;
-	}
-	return std::string(s.substr(a, b - a));
-}
-
 std::string to_lower(std::string_view s)
 {
 	std::string out(s);

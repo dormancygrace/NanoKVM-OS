@@ -1,5 +1,7 @@
 #include "api/multipart.hpp"
 
+#include "common/path.hpp"
+
 #include <algorithm>
 #include <cctype>
 
@@ -51,16 +53,6 @@ std::optional<std::string> header_param(std::string_view value, std::string_view
 	return std::nullopt;
 }
 
-// The last path element, as Go's filepath.Base (and "/" for a name of only slashes, "." for an empty one).
-std::string base_name(std::string name)
-{
-	while (name.size() > 1 && name.back() == '/') name.pop_back();
-	if (name == "/") return name;
-	auto slash = name.rfind('/');
-	if (slash != std::string::npos) name = name.substr(slash + 1);
-	return name.empty() ? "." : name;
-}
-
 } // namespace
 
 std::optional<std::vector<Part>> multipart(const http::Request &request)
@@ -102,7 +94,7 @@ std::optional<std::vector<Part>> multipart(std::string_view type, std::string_vi
 			if (lower(value.substr(0, value.find(';'))) != "form-data") continue;
 			has_disposition = true;
 			part.name = header_param(value, "name").value_or("");
-			if (auto filename = header_param(value, "filename")) part.filename = base_name(*filename);
+			if (auto filename = header_param(value, "filename")) part.filename = path::base(*filename);
 		}
 		std::size_t data_start = headers_end + 4;
 		std::size_t next = body.find("\r\n" + delimiter, data_start);

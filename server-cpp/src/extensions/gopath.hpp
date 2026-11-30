@@ -4,6 +4,7 @@
 
 
 #include "common/oserr.hpp"
+#include "common/path.hpp"
 
 #include <cerrno>
 #include <fcntl.h>
@@ -18,24 +19,8 @@ namespace nkos::extensions::gopath {
 // filepath.Join of a clean directory and a name without separators.
 inline std::string join(const std::string &dir, const std::string &name) { return dir == "/" ? "/" + name : dir + "/" + name; }
 
-// filepath.Base.
-inline std::string base(std::string_view path)
-{
-	if (path.empty()) return ".";
-	while (path.size() > 1 && path.back() == '/') path.remove_suffix(1);
-	if (path == "/") return "/";
-	auto slash = path.rfind('/');
-	if (slash != std::string_view::npos) path.remove_prefix(slash + 1);
-	return std::string(path);
-}
-
-// filepath.Ext: from the last dot of the last element.
-inline std::string ext(std::string_view path)
-{
-	for (std::size_t i = path.size(); i > 0 && path[i - 1] != '/'; i--)
-		if (path[i - 1] == '.') return std::string(path.substr(i - 1));
-	return "";
-}
+using path::base;
+using path::ext;
 
 // filepath.Dir for an absolute clean path.
 inline std::string dir(const std::string &path)

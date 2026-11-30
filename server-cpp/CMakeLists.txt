@@ -107,6 +107,7 @@ add_executable(NanoKVM-Server
   src/common/log.cpp
   src/common/loop.cpp
   src/common/oserr.cpp
+  src/common/path.cpp
   src/common/process.cpp
   src/common/text.cpp
   src/common/tz.cpp
@@ -343,6 +344,7 @@ add_executable(nkos-update
   src/nkos_update/main.cpp
   src/common/log.cpp
   src/common/oserr.cpp
+  src/common/path.cpp
   src/common/process.cpp
   src/common/text.cpp
   src/config/yaml.cpp
@@ -364,7 +366,7 @@ target_link_libraries(nkos-update PRIVATE ${OPENSSL_ROOT}/libcrypto.so pthread)
 # nkos-standby, the RAM helper of network standby (src/standby/helper.cpp). Fully static: the server's preparation
 # refuses a helper with a program interpreter, and it runs from the RAM root after the SD card is released. OpenSSL
 # for its HTTPS listener; nothing of the server's other libraries.
-add_executable(nkos-standby src/standby/helper.cpp src/standby/core.cpp src/storage/go.cpp src/common/oserr.cpp src/common/text.cpp)
+add_executable(nkos-standby src/standby/helper.cpp src/standby/core.cpp src/storage/go.cpp src/common/oserr.cpp src/common/path.cpp src/common/text.cpp)
 target_include_directories(nkos-standby PRIVATE src ${OPENSSL_ROOT}/include)
 target_compile_options(nkos-standby PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
 target_link_options(nkos-standby PRIVATE -static)

@@ -6,6 +6,7 @@
 // of the syscall package, exec's exit status), which several answers pass on to the page as Go wrote them.
 
 #include "common/oserr.hpp"
+#include "common/path.hpp"
 #include "common/text.hpp"
 
 #include <cstdint>
@@ -16,12 +17,12 @@
 
 namespace nkos::storage::go {
 
-// path/filepath (Unix).
-std::string clean(std::string_view path);
-std::string base(std::string_view path);
-std::string dir(std::string_view path);
-std::string ext(std::string_view path);
-std::string join(std::string_view a, std::string_view b);
+// path/filepath (common/path.hpp).
+using path::base;
+using path::clean;
+using path::dir;
+using path::ext;
+using path::join;
 
 // strings (white space: common/text.hpp).
 using text::fields;

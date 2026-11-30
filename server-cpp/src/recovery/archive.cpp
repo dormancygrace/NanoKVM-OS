@@ -1,6 +1,7 @@
 // Settings archives and their policy, as the Go server's recovery/archive.go and policy.go.
 
 #include "recovery/internal.hpp"
+#include "common/path.hpp"
 #include "recovery/yaml_edit.hpp"
 
 #include "common/base64.hpp"
@@ -459,7 +460,7 @@ bool retired(const std::string &p) { return p == "etc/kvm/GOMEMLIMIT"; }
 
 bool allowed(const std::string &p)
 {
-	if (p.empty() || go_clean(p) != p || p[0] == '/' || p.find_first_of(std::string("\\\0\r\n", 4)) != std::string::npos) return false;
+	if (p.empty() || path::clean(p) != p || p[0] == '/' || p.find_first_of(std::string("\\\0\r\n", 4)) != std::string::npos) return false;
 	if (retired(p)) return true;
 	for (const auto &s : settings_list())
 		if (p == s) return true;

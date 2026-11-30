@@ -1,6 +1,7 @@
 #include "http/upload.hpp"
 
 #include "common/loop.hpp"
+#include "common/path.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -58,15 +59,6 @@ std::optional<std::string> header_param(std::string_view value, std::string_view
 		if (k == key) return v;
 	}
 	return std::nullopt;
-}
-
-std::string base_name(std::string name)
-{
-	while (name.size() > 1 && name.back() == '/') name.pop_back();
-	if (name == "/") return name;
-	auto slash = name.rfind('/');
-	if (slash != std::string::npos) name = name.substr(slash + 1);
-	return name.empty() ? "." : name;
 }
 
 } // namespace
@@ -156,7 +148,7 @@ bool MultipartStream::step()
 			if (colon == std::string_view::npos || lower(trim(h.substr(0, colon))) != "content-disposition") continue;
 			std::string_view value = trim(h.substr(colon + 1));
 			name = header_param(value, "name").value_or("");
-			if (auto f = header_param(value, "filename")) filename = base_name(*f);
+			if (auto f = header_param(value, "filename")) filename = path::base(*f);
 		}
 		buf_.erase(0, end);
 		state_ = State::data;

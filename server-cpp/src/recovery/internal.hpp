@@ -12,7 +12,6 @@
 
 namespace nkos::recovery {
 
-std::string go_clean(const std::string &p);
 const std::vector<std::string> &settings_list();
 const std::vector<std::string> &settings_trees();
 std::optional<std::vector<File>> inventory(const std::string &root, Error &error);

@@ -5,6 +5,7 @@
 #include "recovery/internal.hpp"
 
 #include "common/oserr.hpp"
+#include "common/path.hpp"
 
 
 #include <dirent.h>
@@ -51,7 +52,7 @@ struct PathErr {
 // the way when create is set.
 int parent(const std::string &root, const std::string &name, bool create, std::string &base, PathErr &perr)
 {
-	if (name.empty() || go_clean(name) != name || name[0] == '/' || name.rfind("../", 0) == 0) {
+	if (name.empty() || path::clean(name) != name || name[0] == '/' || name.rfind("../", 0) == 0) {
 		perr.text = "unsafe relative path";
 		return -1;
 	}
@@ -109,31 +110,6 @@ bool read_all(int fd, std::size_t limit, std::string &data, int &err)
 
 } // namespace
 
-// path.Clean for slash-separated paths.
-std::string go_clean(const std::string &p)
-{
-	if (p.empty()) return ".";
-	bool rooted = p[0] == '/';
-	std::vector<std::string> out;
-	std::size_t i = 0;
-	while (i < p.size()) {
-		auto slash = p.find('/', i);
-		std::string part = p.substr(i, slash == std::string::npos ? std::string::npos : slash - i);
-		i = slash == std::string::npos ? p.size() : slash + 1;
-		if (part.empty() || part == ".") continue;
-		if (part == "..") {
-			if (!out.empty() && out.back() != "..") out.pop_back();
-			else if (!rooted) out.push_back("..");
-			continue;
-		}
-		out.push_back(part);
-	}
-	std::string r = rooted ? "/" : "";
-	for (std::size_t k = 0; k < out.size(); k++) r += (k ? "/" : "") + out[k];
-	if (r.empty()) return ".";
-	return r;
-}
-
 std::optional<File> read(const std::string &root, const std::string &name, std::size_t limit, Error &error)
 {
 	error.clear();
@@ -154,8 +130,8 @@ std::optional<File> read(const std::string &root, const std::string &name, std::
 			return std::nullopt;
 		}
 		std::string dest(target, static_cast<std::size_t>(size));
-		if (dest.empty() || dest[0] != '/') dest = go_clean("/etc/" + dest);
-		dest = go_clean(dest);
+		if (dest.empty() || dest[0] != '/') dest = path::clean("/etc/" + dest);
+		dest = path::clean(dest);
 		if (dest.rfind("/usr/share/zoneinfo/", 0) != 0) {
 			error = "unsafe time zone link";
 			return std::nullopt;

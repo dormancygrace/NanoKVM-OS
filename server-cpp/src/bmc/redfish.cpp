@@ -2,6 +2,7 @@
 
 #include "bmc/json.hpp"
 #include "common/base64.hpp"
+#include "common/path.hpp"
 #include "network/util.hpp"
 
 #include <openssl/crypto.h>
@@ -93,16 +94,6 @@ std::string lower(std::string s)
 bool same(const std::string &a, const std::string &b)
 {
 	return a.size() == b.size() && CRYPTO_memcmp(a.data(), b.data(), a.size()) == 0;
-}
-
-// path.Base.
-std::string path_base(std::string p)
-{
-	if (p.empty()) return ".";
-	while (p.size() > 1 && p.back() == '/') p.pop_back();
-	if (p == "/") return "/";
-	auto slash = p.rfind('/');
-	return slash == std::string::npos ? p : p.substr(slash + 1);
 }
 
 // A request body decoded as json.NewDecoder(http.MaxBytesReader(body, limit)).Decode does: the first JSON value,
@@ -698,7 +689,7 @@ std::string Handler::medium_json(const std::string &base)
 	medium["Status"] = Json::object({{"State", "Enabled"}, {"Health", "OK"}});
 	if (!current.inserted) return medium.str();
 	medium["Image"] = current.image;
-	medium["ImageName"] = path_base(current.image);
+	medium["ImageName"] = path::base(current.image);
 	medium["Inserted"] = true;
 	medium["WriteProtected"] = current.cd;
 	medium["ConnectedVia"] = current.via;

@@ -560,7 +560,18 @@ int callback(lws *wsi, enum lws_callback_reasons reason, void *user, void *in, s
 			}
 		}
 		handle(wsi, s, *vd);
-		if (s.response.pending) return 0;
+		if (s.response.pending) {
+			// libwebsockets arms its content timer (timeout_secs) on the request once this callback returns, and
+			// closes a request that is still unanswered then. A request with a body has that timer cleared when
+			// its body ends; one without a body gets the same here, after the callback: the handler that answers
+			// later keeps its own deadline.
+			loop::post([id = s.request.id] {
+				auto it = open_requests.find(id);
+				if (it != open_requests.end() && it->second.second->response.pending)
+					lws_set_timeout(it->second.first, NO_PENDING_TIMEOUT, 0);
+			});
+			return 0;
+		}
 		return respond(wsi, s);
 	}
 	case LWS_CALLBACK_EVENT_WAIT_CANCELLED:

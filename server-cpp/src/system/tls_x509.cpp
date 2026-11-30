@@ -17,6 +17,7 @@
 #include <ctime>
 #include <format>
 #include <memory>
+#include <set>
 
 namespace nkos::system::tls {
 
@@ -106,6 +107,60 @@ bool encrypted_key(const PemBlock &block)
 	auto proc = headers.find("Proc-Type:");
 	return std::string_view(block.name.get()) == "ENCRYPTED PRIVATE KEY" ||
 	       (proc != std::string_view::npos && headers.substr(proc, headers.find('\n', proc) - proc).find("ENCRYPTED") != std::string_view::npos);
+}
+
+struct OidLess {
+	bool operator()(const ASN1_OBJECT *a, const ASN1_OBJECT *b) const { return OBJ_cmp(a, b) < 0; }
+};
+
+template <typename T>
+std::unique_ptr<T, void (*)(T *)> decode_extension(X509_EXTENSION *extension, T *(*decode)(T **, const unsigned char **, long),
+                                                  void (*release)(T *))
+{
+	const ASN1_OCTET_STRING *encoded = X509_EXTENSION_get_data(extension);
+	const int size = ASN1_STRING_length(encoded);
+	std::unique_ptr<T, decltype(release)> decoded(nullptr, release);
+	if (size <= 0) return decoded;
+	const unsigned char *start = ASN1_STRING_get0_data(encoded), *next = start;
+	decoded.reset(decode(nullptr, &next, size));
+	if (next != start + size) decoded.reset();
+	return decoded;
+}
+
+bool valid_certificate_policies(X509_EXTENSION *extension)
+{
+	auto policies = decode_extension(extension, d2i_CERTIFICATEPOLICIES, CERTIFICATEPOLICIES_free);
+	if (!policies) return false;
+	std::set<const ASN1_OBJECT *, OidLess> seen;
+	for (int i = 0; i < sk_POLICYINFO_num(policies.get()); ++i)
+		if (!seen.insert(sk_POLICYINFO_value(policies.get(), i)->policyid).second) return false;
+	return true;
+}
+
+bool valid_extensions(X509 *cert)
+{
+	std::set<const ASN1_OBJECT *, OidLess> seen;
+	for (int i = 0, count = X509_get_ext_count(cert); i < count; ++i) {
+		X509_EXTENSION *extension = X509_get_ext(cert, i);
+		const ASN1_OBJECT *oid = X509_EXTENSION_get_object(extension);
+		if (!seen.insert(oid).second) return false;
+		const bool critical = X509_EXTENSION_get_critical(extension);
+		switch (OBJ_obj2nid(oid)) {
+		case NID_subject_key_identifier:
+			if (critical || !decode_extension(extension, d2i_ASN1_OCTET_STRING, ASN1_OCTET_STRING_free)) return false;
+			break;
+		case NID_authority_key_identifier:
+			if (critical || !decode_extension(extension, d2i_AUTHORITY_KEYID, AUTHORITY_KEYID_free)) return false;
+			break;
+		case NID_info_access:
+			if (critical || !decode_extension(extension, d2i_AUTHORITY_INFO_ACCESS, AUTHORITY_INFO_ACCESS_free)) return false;
+			break;
+		case NID_certificate_policies:
+			if (!valid_certificate_policies(extension)) return false;
+			break;
+		}
+	}
+	return !(X509_get_extension_flags(cert) & EXFLAG_INVALID);
 }
 
 std::string key_type(EVP_PKEY *key)
@@ -347,7 +402,7 @@ std::expected<Parsed, std::string> parse_certificate_pair(std::string_view cert_
 		X509_get0_signature(nullptr, &signature_algorithm, cert.get());
 		if (X509_ALGOR_cmp(signature_algorithm, X509_get0_tbs_sigalg(cert.get())) != 0)
 			return std::unexpected("certificate signature algorithms do not match");
-		if (X509_get_extension_flags(cert.get()) & EXFLAG_INVALID) return std::unexpected("invalid X.509 certificate extensions");
+		if (!valid_extensions(cert.get())) return std::unexpected("invalid X.509 certificate extensions");
 		if (PEM_write_bio_X509(cert_out.get(), cert.get()) != 1) return std::unexpected("cannot encode the TLS certificate");
 		if (!leaf) {
 			out.pair.leaf.der.assign(reinterpret_cast<const char *>(pem.bytes.get()), static_cast<std::size_t>(pem.size));

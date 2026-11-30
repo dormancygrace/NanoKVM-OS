@@ -3,6 +3,7 @@
 #include "api/multipart.hpp"
 #include "api/request.hpp"
 #include "auth/session.hpp"
+#include "common/fs.hpp"
 #include "common/gojson.hpp"
 #include "common/log.hpp"
 #include "common/loop.hpp"
@@ -47,17 +48,7 @@ std::string sync_dir(const std::string &dir)
 	return err;
 }
 
-// os.MkdirAll.
-std::string mkdir_all(const std::string &dir, mode_t mode)
-{
-	struct stat st{};
-	if (::stat(dir.c_str(), &st) == 0) return S_ISDIR(st.st_mode) ? "" : path_error("mkdir", dir, ENOTDIR);
-	std::string parent = dir_of(dir);
-	if (parent != dir && parent != "/" && parent != ".")
-		if (auto e = mkdir_all(parent, mode); !e.empty()) return e;
-	if (::mkdir(dir.c_str(), mode) != 0 && errno != EEXIST) return path_error("mkdir", dir, errno);
-	return "";
-}
+using fs::mkdir_all;
 
 bool after(Instant t, std::int64_t unix) { return t.sec > unix || (t.sec == unix && t.nsec > 0); }
 

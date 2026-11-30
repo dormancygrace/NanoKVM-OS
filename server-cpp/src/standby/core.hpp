@@ -6,6 +6,8 @@
 // Wi-Fi configuration, routes, RAM budget) and the copy of executables with their libraries into the RAM root.
 // Nothing here needs the server's event loop or libraries.
 
+#include "common/fs.hpp"
+
 #include <chrono>
 #include <cstdint>
 #include <functional>
@@ -170,7 +172,7 @@ Failure recover_fatal(const Failure &err, const std::function<void(std::chrono::
 // copyFile: a regular file of at most 32 MiB, to a new file (O_EXCL) with mode; parents made 0700.
 Error copy_file(const std::string &src, const std::string &dst, unsigned mode);
 // os.MkdirAll.
-Error mkdir_all(const std::string &path, unsigned mode);
+using fs::mkdir_all;
 // staticELF: no program interpreter.
 Error static_elf(const std::string &name);
 // stageELF: the executable at name in source_root (normally "/"), its interpreter and the libraries it imports,

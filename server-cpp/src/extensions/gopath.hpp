@@ -2,7 +2,7 @@
 
 // Go's path/filepath and os helpers the extensions family needs, with Go's semantics and error texts.
 
-
+#include "common/fs.hpp"
 #include "common/oserr.hpp"
 #include "common/path.hpp"
 
@@ -58,20 +58,6 @@ inline std::optional<std::string> read_file(const std::string &path, int &err)
 	return data;
 }
 
-// os.MkdirAll: "" or Go's error text.
-inline std::string mkdir_all(const std::string &path, mode_t mode)
-{
-	struct stat st{};
-	if (::stat(path.c_str(), &st) == 0) return S_ISDIR(st.st_mode) ? "" : path_error("mkdir", path, ENOTDIR);
-	std::string up = dir(path);
-	if (up != path && up != "/" && up != ".")
-		if (auto e = mkdir_all(up, mode); !e.empty()) return e;
-	if (::mkdir(path.c_str(), mode) != 0) {
-		int e = errno;
-		if (::lstat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) return "";
-		return path_error("mkdir", path, e);
-	}
-	return "";
-}
+using fs::mkdir_all;
 
 } // namespace nkos::extensions::gopath

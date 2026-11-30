@@ -1,6 +1,7 @@
 #include "standby/core.hpp"
 
 #include "common/base64.hpp"
+#include "common/fs.hpp"
 #include "common/gojson.hpp"
 #include "common/text.hpp"
 #include "storage/go.hpp"
@@ -924,28 +925,7 @@ bool magic_packet(std::string_view packet, std::string_view mac)
 
 // --- RAM root staging ----------------------------------------------------------------------------------------------
 
-Error mkdir_all(const std::string &path, unsigned mode)
-{
-	struct stat st{};
-	if (::stat(path.c_str(), &st) == 0) {
-		if (S_ISDIR(st.st_mode)) return "";
-		return go::path_error("mkdir", path, ENOTDIR);
-	}
-	std::size_t end = path.size();
-	while (end > 0 && path[end - 1] == '/') end--;
-	std::size_t j = end;
-	while (j > 0 && path[j - 1] != '/') j--;
-	if (j > 1) {
-		std::string parent = path.substr(0, j - 1);
-		if (Error e = mkdir_all(parent, mode); !e.empty()) return e;
-	}
-	if (::mkdir(path.c_str(), mode) != 0) {
-		int err = errno;
-		if (::lstat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) return "";
-		return go::path_error("mkdir", path, err);
-	}
-	return "";
-}
+using fs::mkdir_all;
 
 Error copy_file(const std::string &src, const std::string &dst, unsigned mode)
 {

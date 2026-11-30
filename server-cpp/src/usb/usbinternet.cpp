@@ -1,5 +1,6 @@
 #include "usb/usbinternet.hpp"
 
+#include "common/fs.hpp"
 #include "common/oserr.hpp"
 #include "common/process.hpp"
 #include "config/yaml.hpp"
@@ -74,16 +75,7 @@ std::string write_file(const std::string &path, const std::string &data)
 	return error;
 }
 
-std::string mkdir_all(const std::string &dir, mode_t mode)
-{
-	struct stat st{};
-	if (::stat(dir.c_str(), &st) == 0) return S_ISDIR(st.st_mode) ? "" : "mkdir " + dir + ": not a directory";
-	auto slash = dir.rfind('/');
-	if (slash != std::string::npos && slash > 0)
-		if (auto e = mkdir_all(dir.substr(0, slash), mode); !e.empty()) return e;
-	if (::mkdir(dir.c_str(), mode) != 0 && errno != EEXIST) return path_error("mkdir", dir, errno);
-	return {};
-}
+using fs::mkdir_all;
 
 // atomicFile: a temporary file in the directory, synced, renamed over path (mode 0600, as os.CreateTemp).
 std::string atomic_file(const std::string &path, const std::string &data)

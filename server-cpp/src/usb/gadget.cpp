@@ -1,5 +1,6 @@
 #include "usb/gadget.hpp"
 
+#include "common/fs.hpp"
 #include "common/log.hpp"
 #include "usb/gotext.hpp"
 
@@ -119,19 +120,7 @@ std::string sync_dir(const std::string &dir)
 }
 
 // os.MkdirAll(dir, 0755).
-std::string mkdir_all(const std::string &dir)
-{
-	struct stat st{};
-	if (::stat(dir.c_str(), &st) == 0) {
-		if (S_ISDIR(st.st_mode)) return {};
-		return "mkdir " + dir + ": not a directory";
-	}
-	std::string parent = dir_of(dir);
-	if (parent != dir && parent != "/" && parent != ".")
-		if (auto e = mkdir_all(parent); !e.empty()) return e;
-	if (::mkdir(dir.c_str(), 0755) != 0 && errno != EEXIST) return path_error("mkdir", dir, errno);
-	return {};
-}
+std::string mkdir_all(const std::string &dir) { return fs::mkdir_all(dir, 0755); }
 
 // Joins errors as errors.Join does: one per line.
 std::string join_errors(const std::vector<std::string> &errors)

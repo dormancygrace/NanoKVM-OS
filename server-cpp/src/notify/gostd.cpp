@@ -13,14 +13,10 @@ namespace nkos::notify::gostd {
 
 namespace {
 
-struct Range {
-	char32_t lo, hi;
-};
 struct LowerRange {
 	char32_t lo, hi;
 	int step, delta;
 };
-#include "common/text.hpp"
 #include "notify/unicode_tables.inc"
 
 char32_t to_lower_rune(char32_t r)

@@ -5,6 +5,7 @@
 #include "ai/keys.hpp"
 #include "common/base64.hpp"
 #include "common/log.hpp"
+#include "common/text.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -152,7 +153,6 @@ struct ToolDef {
 	const char *json;
 };
 #include "ai/mcp_tools.inc"
-#include "common/text.hpp"
 
 struct Tool {
 	std::string name;

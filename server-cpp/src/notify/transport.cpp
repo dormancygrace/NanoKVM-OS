@@ -185,8 +185,20 @@ Result send_email(const Channel &ch, const Rendered &r, OAuth &oauth)
 	char errbuf[CURL_ERROR_SIZE] = {};
 	SmtpTrace trace;
 	Upload upload{&text, &trace, oauth2 || !user.empty()};
-	curl_slist *rcpt = nullptr;
-	for (const auto &a : to) rcpt = curl_slist_append(rcpt, a.c_str());
+	// A list that could not be completed is freed and left empty.
+	auto list_of = [](const std::vector<std::string> &lines) -> curl_slist * {
+		curl_slist *list = nullptr;
+		for (const auto &line : lines) {
+			curl_slist *longer = curl_slist_append(list, line.c_str());
+			if (!longer) {
+				curl_slist_free_all(list);
+				return nullptr;
+			}
+			list = longer;
+		}
+		return list;
+	};
+	curl_slist *rcpt = list_of(to);
 	std::string from = "<" + sender->address + ">";
 	curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
 	curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "smtp,smtps");
@@ -214,8 +226,7 @@ Result send_email(const Channel &ch, const Rendered &r, OAuth &oauth)
 	curl_easy_setopt(curl, CURLOPT_SASL_IR, 1L);
 	curl_easy_setopt(curl, CURLOPT_MAIL_FROM, from.c_str());
 	curl_easy_setopt(curl, CURLOPT_MAIL_RCPT, rcpt);
-	curl_slist *headers = nullptr;
-	for (const auto &line : mail::headers(*sender, to, r)) headers = curl_slist_append(headers, line.c_str());
+	curl_slist *headers = list_of(mail::headers(*sender, to, r));
 	curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
 	// The body: the text, and the picture as an attachment. A step that fails (curl_mime_data copies the picture
 	// and may run out of memory) leaves a part empty: nothing is sent then.
@@ -240,7 +251,7 @@ Result send_email(const Channel &ch, const Rendered &r, OAuth &oauth)
 		}
 	}
 	if (built) step(curl_easy_setopt(curl, CURLOPT_MIMEPOST, body));
-	if (!built || !headers) {
+	if (!built || !headers || (!rcpt && !to.empty())) {
 		curl_slist_free_all(rcpt);
 		curl_slist_free_all(headers);
 		curl_easy_cleanup(curl);

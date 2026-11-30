@@ -56,10 +56,48 @@ bool quoted_local(std::string_view s)
 	if (s.size() < 3 || s.front() != '"' || s.back() != '"') return false;
 	for (std::size_t i = 1; i + 1 < s.size(); i++) {
 		unsigned char c = static_cast<unsigned char>(s[i]);
-		if (c < 0x20 || c == 0x7f || c == '"') return false;
-		if (c == '\\' && ++i + 1 >= s.size()) return false;
+		if (c == '"') return false;
+		// The character after a backslash is checked like any other.
+		if (c == '\\') {
+			if (++i + 1 >= s.size()) return false;
+			c = static_cast<unsigned char>(s[i]);
+		}
+		if ((c < 0x20 && c != '\t') || c == 0x7f) return false;
 	}
 	return true;
+}
+
+// A display name: words and quoted strings, in any mix ('Operations "Night Shift"'), joined by single spaces.
+std::optional<std::string> display_name(std::string_view s)
+{
+	std::string name;
+	for (std::size_t i = 0; i < s.size();) {
+		if (s[i] == ' ' || s[i] == '\t') {
+			i++;
+			continue;
+		}
+		std::string word;
+		if (s[i] == '"') {
+			for (i++;; i++) {
+				if (i >= s.size()) return std::nullopt;
+				if (s[i] == '"') break;
+				if (s[i] == '\\' && ++i >= s.size()) return std::nullopt;
+				word += s[i];
+			}
+			i++;
+		} else {
+			auto end = s.find_first_of(" \t\"", i);
+			if (end == std::string_view::npos) end = s.size();
+			word = s.substr(i, end - i);
+			if (word.find_first_of("<>()[]:;@\\,") != std::string::npos) return std::nullopt;
+			i = end;
+		}
+		name += (name.empty() ? "" : " ") + word;
+	}
+	for (unsigned char c : name)
+		if (c < 0x20 || c == 0x7f) return std::nullopt;
+	if (!utf8(name)) return std::nullopt;
+	return name;
 }
 
 // An address literal: "[192.0.2.1]", "[IPv6:2001:db8::1]".
@@ -127,20 +165,9 @@ std::optional<Address> parse(std::string_view text)
 		auto open = s.rfind('<');
 		if (open == std::string::npos) return std::nullopt;
 		a.address = s.substr(open + 1, s.size() - open - 2);
-		std::string name = gostd::trim_space(std::string_view(s).substr(0, open));
-		if (name.size() >= 2 && name.front() == '"' && name.back() == '"') {
-			for (std::size_t i = 1; i + 1 < name.size(); i++) {
-				if (name[i] == '"') return std::nullopt;
-				if (name[i] == '\\' && ++i + 1 >= name.size()) return std::nullopt;
-				a.name += name[i];
-			}
-		} else {
-			if (name.find_first_of("\"<>()[]:;@\\,") != std::string::npos) return std::nullopt;
-			a.name = name;
-		}
-		for (unsigned char c : a.name)
-			if (c < 0x20 || c == 0x7f) return std::nullopt;
-		if (!utf8(a.name)) return std::nullopt;
+		auto name = display_name(std::string_view(s).substr(0, open));
+		if (!name) return std::nullopt;
+		a.name = *name;
 	}
 	if (!valid(a.address)) return std::nullopt;
 	return a;

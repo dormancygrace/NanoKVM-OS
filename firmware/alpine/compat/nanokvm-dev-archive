@@ -24,6 +24,8 @@ budget=20971520
 # Bytes written so far, counted as files are written (a du of the whole
 # directory before every file would double the collection time).
 used=0
+# Starting a process takes about 25 ms on this CPU and the collection is a few
+# hundred of them: the helpers below start as few as they can.
 
 # room NAME NEED : true while NEED more bytes keep the collection in budget;
 # otherwise NAME is listed as skipped.
@@ -33,11 +35,12 @@ room() {
 	return 1
 }
 
-# count FILE... : add the sizes of the written files to used.
+# count FILE... : add the sizes of the written files to used: one wc for all
+# of them, whose last line is the total (/dev/null makes it always a total).
 count() {
-	for f in "$@"; do
-		[ -f "$f" ] && used=$((used + $(wc -c <"$f")))
-	done
+	[ $# -gt 0 ] || return 0
+	set -- $(wc -c "$@" /dev/null 2>/dev/null | tail -n 1)
+	used=$((used + ${1:-0}))
 	return 0
 }
 
@@ -48,32 +51,56 @@ run() {
 	room "$1" $((cap + errcap)) || return 0
 	file=$out/$1
 	shift
-	mkdir -p "${file%/*}"
+	[ -d "${file%/*}" ] || mkdir -p "${file%/*}"
 	{
 		{
 			timeout 10 "$@" 2>&1 1>&3 3>&-
-			echo $? >"$file.status"
+			echo $? >"$out/.status"
 		} | head -c "$errcap" >"$file.err"
 	} 3>&1 | head -c "$cap" >"$file"
-	status=$(cat "$file.status" 2>/dev/null)
-	rm -f "$file.status"
+	status=0
+	read -r status <"$out/.status" 2>/dev/null
 	[ "${status:-0}" -eq 0 ] || echo "exit status $status" >>"$file.err"
-	[ -s "$file.err" ] || rm -f "$file.err"
-	count "$file" "$file.err"
+	if [ -s "$file.err" ]; then
+		count "$file" "$file.err"
+	else
+		# Left empty: all of them are removed at the end, in one go, by their
+		# names inside the collection (this script's own names, without blanks).
+		empty="$empty ${file#"$out"/}.err"
+		count "$file"
+	fi
 }
+empty=
 
 # copy DIR FILE... : regular files, the last 1 MiB of each, named by path.
 copy() {
 	dir=$out/$1
 	shift
-	mkdir -p "$dir"
+	[ -d "$dir" ] || mkdir -p "$dir"
+	# The files written by this call are appended to its arguments (the loop's
+	# list was expanded before it started) and counted together; until then
+	# each counts as its largest possible size. Near the budget the written ones
+	# are counted first, so a file is skipped only if it does not fit.
+	sources=$#
+	pending=0
 	for src in "$@"; do
 		[ -f "$src" ] || continue
-		name=$(echo "${src#/}" | tr / _)
-		room "${dir#"$out"/}/$name" "$cap" || continue
+		name=${src#/}
+		while [ "$name" != "${name#*/}" ]; do name=${name%%/*}_${name#*/}; done
+		if [ "$pending" -gt 0 ] && [ $((used + pending + cap)) -gt "$budget" ]; then
+			shift "$sources"
+			sources=0
+			count "$@"
+			set --
+			pending=0
+		fi
+		room "${dir#"$out"/}/$name" $((pending + cap)) || continue
 		tail -c "$cap" "$src" >"$dir/$name" 2>/dev/null
-		count "$dir/$name"
+		set -- "$@" "$dir/$name"
+		pending=$((pending + cap))
 	done
+	shift "$sources"
+	count "$@"
 }
 
 # System
@@ -91,7 +118,9 @@ run system/top top -b -n 1
 run system/lsmod lsmod
 run system/rc-status rc-status -a
 run system/app-status rc-service nanokvm-app status
-run system/apk-installed sh -c 'apk info -v 2>/dev/null | sort'
+# The installed packages as "apk info -v" lists them, from apk's database (apk
+# itself takes four seconds here).
+run system/apk-installed sh -c 'awk -F: "\$1 == \"P\" { p = \$2 } \$1 == \"V\" { print p \"-\" \$2 }" /lib/apk/db/installed | sort'
 run system/model cat /proc/device-tree/model
 run system/thermal sh -c 'for z in /sys/class/thermal/thermal_zone*; do echo "$z $(cat "$z/type" 2>/dev/null) $(cat "$z/temp" 2>/dev/null)"; done'
 run system/cpufreq sh -c 'cd /sys/devices/system/cpu/cpu0/cpufreq 2>/dev/null && grep . scaling_* cpuinfo_* 2>/dev/null'
@@ -117,9 +146,10 @@ for f in /run/log/*; do copy logs "$f"; done
 
 # Hardware: capture pipeline, HDMI receiver state, USB gadget. No I2C bus
 # scan: probing addresses can upset the HDMI receiver.
-for p in vi vi_dbg vpss venc vb sys; do run "hardware/cvitek-$p" cat /proc/cvitek/$p; done
-# Capture counters three times a second apart: are frames still arriving?
-run hardware/vi_dbg-samples sh -c 'for i in 1 2 3; do date; cat /proc/cvitek/vi_dbg; sleep 1; done'
+for p in vi vpss venc vb sys; do run "hardware/cvitek-$p" cat /proc/cvitek/$p; done
+# Capture counters twice, a second apart: are frames still arriving? (One read
+# of vi_dbg takes over a second, so it is not also read by itself above.)
+run hardware/vi_dbg-samples sh -c 'date; cat /proc/cvitek/vi_dbg; sleep 1; date; cat /proc/cvitek/vi_dbg'
 run hardware/mipi-rx cat /proc/mipi-rx
 run hardware/lt-int cat /proc/lt_int
 # Named status files only: /run/nanokvm also holds saved screen frames.
@@ -177,4 +207,5 @@ copy config /etc/kvm/server.yaml /etc/kvm/date-time.json /etc/kvm/memory.conf \
 	/etc/kvm/mcp.json /etc/kvm/picoclaw-runtime.json
 run config/usb-flags ls -la /etc/kvm/usb
 
-echo "nanokvm-dev-archive 4" >"$out/collector"
+(cd "$out" && rm -f .status $empty)
+echo "nanokvm-dev-archive 5" >"$out/collector"

@@ -359,7 +359,7 @@ Error HttpSource::fetch_once(const std::shared_ptr<Context> &attempt, const go::
 			}
 			return x.failure;
 		}
-		if (x.refused) return Error::of(err_local_address);
+		if (x.refused && rc != CURLE_OK) return Error::of(err_local_address);
 		if (x.oversized) {
 			kind = Failure{};
 			failure = &kind;

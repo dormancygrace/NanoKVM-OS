@@ -202,6 +202,15 @@
       "lock_entry": "rapidyaml"
     },
     {
+      "name": "cxxmcp",
+      "path": "platform/sources.lock",
+      "pattern": "cxxmcp/archive/refs/tags/v([0-9.]+)\\.tar",
+      "kind": "github-tags",
+      "repo": "caomengxuan666/cxxmcp",
+      "upstream_pattern": "^v([0-9]+\\.[0-9]+\\.[0-9]+)$",
+      "lock_entry": "cxxmcp"
+    },
+    {
       "name": "libdatachannel",
       "path": "platform/sources.lock",
       "pattern": "^libdatachannel\\s+\\S+\\s+([0-9a-f]{40})",

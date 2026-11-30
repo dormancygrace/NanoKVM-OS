@@ -1,9 +1,7 @@
 #pragma once
 
-// The USB requests as the Go server binds and validates them (proto.ParseFormRequest: Gin's ShouldBind, then the
-// validate tags; c.ShouldBindJSON for the computer sensors). Each returns false where Go answers its "invalid ..."
-// error. Form bodies bind the fields by their Go names, as Gin does for fields without a form tag; multipart, XML,
-// YAML, TOML and protobuf bodies are refused.
+// The USB requests: a JSON body read into its fields and checked. Each returns false for a body that is not the
+// request (not JSON, a field of another type, a required field missing or out of its values).
 
 #include "usb/gadget.hpp"
 
@@ -13,11 +11,7 @@
 
 namespace nkos::usb {
 
-struct Body {
-	std::string_view content_type, body, query;
-};
-
-// proto.SetUSBCompositionReq.
+// A whole composition: the seven devices, mode (normal or hid-only) and revision are required.
 struct CompositionRequest {
 	std::optional<bool> keyboard, relative, absolute, network, disk, serial, audio;
 	std::string mode, revision;
@@ -25,16 +19,16 @@ struct CompositionRequest {
 	std::optional<StorageIdentity> storage_identity;
 	std::optional<bool> user_disk;
 };
-bool bind_composition(const Body &in, CompositionRequest &out);
+bool bind_composition(std::string_view body, CompositionRequest &out);
 
-// proto.UpdateVirtualDeviceReq (Device, required).
-bool bind_device(const Body &in, std::string &device);
-// proto.SetUSBRoleReq (gadget, host or off).
-bool bind_role(const Body &in, std::string &role);
-// proto.SetUSBInternetReq (both required).
-bool bind_flag(const Body &in, bool &enabled, bool &expected);
+// {"device": name}, required.
+bool bind_device(std::string_view body, std::string &device);
+// {"role": gadget, host or off}.
+bool bind_role(std::string_view body, std::string &role);
+// {"enabled", "expectedEnabled"}, both required.
+bool bind_flag(std::string_view body, bool &enabled, bool &expected);
 
-// c.ShouldBindJSON into struct{Mode string `json:"mode"`}.
+// {"mode": text}.
 bool bind_mode(std::string_view body, std::string &mode);
 
 } // namespace nkos::usb

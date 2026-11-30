@@ -12,7 +12,7 @@
 
 #include "common/base64.hpp"
 #include "common/log.hpp"
-#include "usb/gojson_read.hpp"
+#include "common/json_read.hpp"
 #include "video/rtc_common.hpp"
 
 #include <openssl/rand.h>
@@ -122,34 +122,14 @@ bool write_event(Conn &c, const wire::RtcEvent &e, Clock::time_point deadline)
 	return c.write_all(wire::length_prefix(data.size()) + data, deadline);
 }
 
-// webrtc.ICECandidateInit of a candidate command.
+// A candidate command's candidate, as a browser's RTCIceCandidateInit.
 struct CandidateInit {
 	std::string candidate;
-	std::optional<std::string> mid;
+	std::optional<std::string> sdpMid;
+	std::optional<std::uint16_t> sdpMLineIndex;
+	std::optional<std::string> usernameFragment;
 };
-bool parse_candidate(const std::string &json, CandidateInit &out)
-{
-	std::string error;
-	return usb::goj::unmarshal(json, "", [&out](usb::goj::Reader &v) {
-		v.object("", "", {{"candidate", [&out](usb::goj::Reader &x) { x.string(out.candidate); }},
-		                  {"sdpMid", [&out](usb::goj::Reader &x) {
-			                   if (x.is_null()) return x.skip();
-			                   std::string mid;
-			                   x.string(mid);
-			                   out.mid = mid;
-		                   }},
-		                  {"sdpMLineIndex", [](usb::goj::Reader &x) {
-			                   if (x.is_null()) return x.skip();
-			                   long long index = 0;
-			                   x.integer(index, "uint16");
-		                   }},
-		                  {"usernameFragment", [](usb::goj::Reader &x) {
-			                   if (x.is_null()) return x.skip();
-			                   std::string f;
-			                   x.string(f);
-		                   }}});
-	}, error);
-}
+bool parse_candidate(const std::string &json, CandidateInit &out) { return json::read(out, json); }
 
 void Bridge::serve(Conn &c)
 {
@@ -184,7 +164,7 @@ void Bridge::serve(Conn &c)
 			CandidateInit init;
 			if (!parse_candidate(cmd.candidate, init)) break;
 			try {
-				s->pc->addRemoteCandidate(rtc::Candidate(init.candidate, init.mid.value_or("0")));
+				s->pc->addRemoteCandidate(rtc::Candidate(init.candidate, init.sdpMid.value_or("0")));
 			} catch (const std::exception &) {
 				break;
 			}

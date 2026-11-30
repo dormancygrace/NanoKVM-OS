@@ -2,7 +2,7 @@
 
 #include "common/power_action.hpp"
 #include "config/config.hpp"
-#include "usb/gojson_read.hpp"
+#include "common/json_read.hpp"
 #include "usb/gotext.hpp"
 
 #include <cerrno>
@@ -41,13 +41,7 @@ Config load(const std::string &path)
 	Config c;
 	c.action.clear();
 	c.minutes = 0;
-	std::string error;
-	bool ok = goj::unmarshal(data, "Config", [&](goj::Reader &r) {
-		r.object("Config", "hostwatchdog.Config", {
-			{"action", [&](goj::Reader &x) { x.string(c.action); }},
-			{"minutes", [&](goj::Reader &x) { x.integer(c.minutes); }},
-		});
-	}, error);
+	bool ok = json::read(c, data);
 	if (!ok || !validate(c).empty()) return off_config;
 	return c;
 }

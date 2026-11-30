@@ -13,7 +13,7 @@
 #include "system/serial_terminal.hpp"
 #include "usb/apk_selected.hpp"
 #include "usb/core_hooks.hpp"
-#include "usb/gojson_read.hpp"
+#include "common/json_read.hpp"
 #include "usb/gotext.hpp"
 #include "usb/helper_disk.hpp"
 #include "usb/host_sensors_core.hpp"
@@ -339,7 +339,11 @@ std::string watchdog_link()
 	return ok ? v : "";
 }
 
-// The BMC page's "power LED connected" setting, reread every 30 s (notifyPowerLED's cache).
+struct BmcSetting {
+	bool powerLedDisconnected = false;
+};
+
+// The BMC page's "power LED connected" setting, reread every 30 s.
 bool power_led_disconnected()
 {
 	static std::mutex mutex;
@@ -353,19 +357,9 @@ bool power_led_disconnected()
 		std::ifstream in("/etc/kvm/bmc/config.json", std::ios::binary);
 		if (in) {
 			std::string data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-			bool redfish = false, ipmi = false, disconnected = false, media = false;
-			std::string user, password;
-			long long port = 0, hold = 0;
-			std::string error;
-			bool ok = goj::unmarshal(data, "Config", [&](goj::Reader &r) {
-				r.object("Config", "bmc.Config", {
-					{"redfish", [&](goj::Reader &x) { x.boolean(redfish); }}, {"ipmi", [&](goj::Reader &x) { x.boolean(ipmi); }},
-					{"username", [&](goj::Reader &x) { x.string(user); }}, {"password", [&](goj::Reader &x) { x.string(password); }},
-					{"ipmiPort", [&](goj::Reader &x) { x.integer(port); }}, {"holdSeconds", [&](goj::Reader &x) { x.integer(hold); }},
-					{"powerLedDisconnected", [&](goj::Reader &x) { x.boolean(disconnected); }},
-					{"virtualMedia", [&](goj::Reader &x) { x.boolean(media); }},
-				});
-			}, error);
+			BmcSetting setting;
+			bool ok = json::read(setting, data);
+			bool disconnected = setting.powerLedDisconnected;
 			unconnected = ok && disconnected;
 		}
 	}
@@ -780,14 +774,7 @@ void add_host_sensors_routes(http::Router &router)
 	}, admin));
 	router.add("PUT", "/api/vm/host-sensors/watchdog", auth::guarded([](http::Request &req, http::Response &res) {
 		watchdog::Config config{"", 0};
-		std::size_t end;
-		std::string error;
-		bool ok = goj::decode(req.body, "Config", [&](goj::Reader &r) {
-			r.object("Config", "hostwatchdog.Config", {
-				{"action", [&](goj::Reader &x) { x.string(config.action); }},
-				{"minutes", [&](goj::Reader &x) { x.integer(config.minutes); }},
-			});
-		}, end, error);
+		bool ok = json::read(config, req.body);
 		if (!ok) return api::err(res, -1, "invalid watchdog setting");
 		http::defer(req, res, [config](http::Response &out) {
 			if (auto e = watchdog::save(watchdog_file, config); !e.empty()) return api::err(out, -1, e);

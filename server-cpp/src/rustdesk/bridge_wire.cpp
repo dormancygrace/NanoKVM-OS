@@ -2,16 +2,35 @@
 
 #include "common/base64.hpp"
 #include "common/gojson.hpp"
-#include "usb/gojson_read.hpp"
+#include "common/json_read.hpp"
 #include "usb/gotext.hpp"
 
 #include <algorithm>
 
 namespace nkos::rustdesk::wire {
 
-namespace goj = usb::goj;
-
 namespace {
+
+// The daemon's lines, as it writes them.
+struct MediaRequestLine {
+	long long version = 0;
+	std::string video;
+	std::optional<std::string> codec;  // null: the server's choice
+};
+struct MediaCommandLine {
+	std::string request;
+	long long fps = 0;
+};
+struct AudioRequestLine {
+	long long version = 0;
+	std::string audio;
+};
+struct RtcCommandLine {
+	std::string op, offer, token, candidate;
+};
+struct OfferPayload {
+	std::string type, sdp;
+};
 
 void put16(std::string &b, std::size_t at, std::uint16_t v)
 {
@@ -35,29 +54,6 @@ std::string media_base()
 	return h;
 }
 
-// strings.EqualFold against an ASCII lower-case name: ASCII case, and the Kelvin sign and the long s, which fold
-// into k and s.
-bool fold_equal(std::string_view key, std::string_view name)
-{
-	std::size_t i = 0;
-	for (char n : name) {
-		if (i >= key.size()) return false;
-		unsigned char c = static_cast<unsigned char>(key[i]);
-		if (n == 'k' && key.substr(i, 3) == "\xe2\x84\xaa") {
-			i += 3;
-			continue;
-		}
-		if (n == 's' && key.substr(i, 2) == "\xc5\xbf") {
-			i += 2;
-			continue;
-		}
-		if (std::tolower(c) != n || c >= 0x80) return false;
-		i++;
-	}
-	return i == key.size();
-}
-
-bool json_space(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
 
 } // namespace
 
@@ -87,14 +83,13 @@ std::string media_error(std::string_view message)
 
 bool parse_media_request(std::string_view line, MediaRequest &out)
 {
+	MediaRequestLine in;
+	if (!json::read(in, line)) return false;
 	MediaRequest r;
-	std::string error;
-	bool ok = goj::unmarshal(line, "", [&r](goj::Reader &v) {
-		v.object("", "", {{"Version", [&r](goj::Reader &x) { x.integer(r.version); }},
-		                  {"Video", [&r](goj::Reader &x) { x.string(r.video); }},
-		                  {"Codec", [&r](goj::Reader &x) { x.string(r.codec, "stream.VideoCodec"); }}});
-	}, error);
-	if (!ok || r.version != 1 || (r.video != "info" && r.video != "encoded") ||
+	r.version = in.version;
+	r.video = in.video;
+	r.codec = in.codec.value_or("");
+	if (r.version != 1 || (r.video != "info" && r.video != "encoded") ||
 	    (!r.codec.empty() && r.codec != "auto" && r.codec != "h264" && r.codec != "h265"))
 		return false;
 	out = r;
@@ -104,15 +99,9 @@ bool parse_media_request(std::string_view line, MediaRequest &out)
 MediaCommand parse_media_command(std::string_view line, long long &fps)
 {
 	if (line == "{\"request\":\"keyframe\"}\n") return MediaCommand::keyframe;
-	std::string request;
-	long long value = 0;
-	std::string error;
-	bool ok = goj::unmarshal(line, "", [&](goj::Reader &v) {
-		v.object("", "", {{"Request", [&request](goj::Reader &x) { x.string(request); }},
-		                  {"FPS", [&value](goj::Reader &x) { x.integer(value); }}});
-	}, error);
-	if (ok && request == "fps" && value > 0) {
-		fps = value;
+	MediaCommandLine in;
+	if (json::read(in, line) && in.request == "fps" && in.fps > 0) {
+		fps = in.fps;
 		return MediaCommand::fps;
 	}
 	return MediaCommand::none;
@@ -147,29 +136,9 @@ std::string audio_header(std::uint8_t codec, std::size_t length)
 
 bool parse_audio_request(std::string_view line, std::string &audio)
 {
-	long long version = 0;
-	std::string value;
-	bool unknown = false;
-	std::size_t end = 0;
-	std::string error;
-	bool ok = goj::decode(line, "", [&](goj::Reader &v) {
-		v.object("", "", {{"version", [&version](goj::Reader &x) { x.integer(version); }},
-		                  {"audio", [&value](goj::Reader &x) { x.string(value); }}});
-	}, end, error);
-	if (!ok) return false;
-	// DisallowUnknownFields: a name that matches neither field.
-	std::size_t end2 = 0;
-	(void)goj::decode(line, "", [&unknown](goj::Reader &v) {
-		v.map("map[string]any", [] {}, [&unknown](const std::string &key, goj::Reader &x) {
-			if (!fold_equal(key, "version") && !fold_equal(key, "audio")) unknown = true;
-			x.skip();
-		});
-	}, end2, error);
-	if (unknown || version != 1 || (value != "info" && value != "opus")) return false;
-	// The next Decode must find the end of the input.
-	for (std::size_t i = end; i < line.size(); i++)
-		if (!json_space(line[i])) return false;
-	audio = value;
+	AudioRequestLine in;
+	if (!json::read_exact(in, line) || in.version != 1 || (in.audio != "info" && in.audio != "opus")) return false;
+	audio = in.audio;
 	return true;
 }
 
@@ -255,15 +224,10 @@ bool record_reports(const std::uint8_t *record, RelativePointer *pointer, Kind &
 
 bool parse_rtc_command(std::string_view json, RtcCommand &out)
 {
-	RtcCommand c;
-	std::string error;
-	bool ok = goj::unmarshal(json, "", [&c](goj::Reader &v) {
-		v.object("", "", {{"op", [&c](goj::Reader &x) { x.string(c.op); }},
-		                  {"offer", [&c](goj::Reader &x) { x.string(c.offer); }},
-		                  {"token", [&c](goj::Reader &x) { x.string(c.token); }},
-		                  {"candidate", [&c](goj::Reader &x) { x.string(c.candidate); }}});
-	}, error);
-	out = c;
+	RtcCommandLine in;
+	bool ok = json::read(in, json);
+	out = RtcCommand{};
+	if (ok) out.op = in.op, out.offer = in.offer, out.token = in.token, out.candidate = in.candidate;
 	return ok;
 }
 
@@ -301,29 +265,14 @@ bool decode_offer(std::string_view endpoint, std::string &sdp, std::string &erro
 		error = "invalid WebRTC endpoint";
 		return false;
 	}
-	// webrtc.SessionDescription: its type unmarshals case-insensitively and refuses an unknown one (null too).
-	bool type_error = false, offer = false;
-	std::string text, json_error;
-	bool ok = goj::unmarshal(*payload, "", [&](goj::Reader &v) {
-		v.object("", "", {{"type", [&](goj::Reader &x) {
-			                   if (x.is_null()) {
-				                   x.skip();
-				                   type_error = true;
-				                   return;
-			                   }
-			                   std::string t;
-			                   x.string(t);
-			                   std::transform(t.begin(), t.end(), t.begin(), [](unsigned char c) { return std::tolower(c); });
-			                   if (t != "offer" && t != "pranswer" && t != "answer" && t != "rollback") type_error = true;
-			                   offer = t == "offer";
-		                   }},
-		                  {"sdp", [&text](goj::Reader &x) { x.string(text); }}});
-	}, json_error);
-	if (!ok || type_error || !offer) {
+	OfferPayload in;
+	bool ok = json::read(in, *payload);
+	std::transform(in.type.begin(), in.type.end(), in.type.begin(), [](unsigned char c) { return std::tolower(c); });
+	if (!ok || in.type != "offer") {
 		error = "invalid SDP offer";
 		return false;
 	}
-	sdp = text;
+	sdp = in.sdp;
 	return true;
 }
 

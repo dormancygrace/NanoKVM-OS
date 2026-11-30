@@ -1,7 +1,7 @@
 #include "usb/remote_access.hpp"
 
 #include "common/gojson.hpp"
-#include "usb/gojson_read.hpp"
+#include "common/json_read.hpp"
 #include "usb/gotext.hpp"
 
 #include <cerrno>
@@ -15,7 +15,7 @@ namespace {
 struct Flags {
 	std::string mode;
 	bool keyboard = false, relative = false, absolute = false, network = false, disk = false, serial = false,
-	     audio = false, user_disk = false;
+	     audio = false, userDisk = false;
 	bool operator==(const Flags &) const = default;
 };
 
@@ -35,7 +35,7 @@ Composition with_identity(const Flags &f, const Identity &identity)
 	s.disk = f.disk;
 	s.serial = f.serial;
 	s.audio = f.audio;
-	s.user_disk = f.user_disk;
+	s.user_disk = f.userDisk;
 	s.identity = identity;
 	return s;
 }
@@ -44,20 +44,7 @@ struct Marker {
 	Flags before, applied;
 };
 
-std::vector<goj::Field> flag_fields(Flags &f)
-{
-	return {{"mode", [&f](goj::Reader &r) { r.string(f.mode); }},
-	        {"keyboard", [&f](goj::Reader &r) { r.boolean(f.keyboard); }},
-	        {"relative", [&f](goj::Reader &r) { r.boolean(f.relative); }},
-	        {"absolute", [&f](goj::Reader &r) { r.boolean(f.absolute); }},
-	        {"network", [&f](goj::Reader &r) { r.boolean(f.network); }},
-	        {"disk", [&f](goj::Reader &r) { r.boolean(f.disk); }},
-	        {"serial", [&f](goj::Reader &r) { r.boolean(f.serial); }},
-	        {"audio", [&f](goj::Reader &r) { r.boolean(f.audio); }},
-	        {"userDisk", [&f](goj::Reader &r) { r.boolean(f.user_disk); }}};
-}
-
-// readRemoteAccessMarker: a file that cannot be read or decoded is no marker.
+// A file that cannot be read or decoded is no marker.
 bool read_marker(const std::string &path, Marker &m)
 {
 	m = {};
@@ -66,13 +53,8 @@ bool read_marker(const std::string &path, Marker &m)
 		// os.ReadFile reads what is there, a regular file or not; only a regular one can hold a marker.
 		return false;
 	}
-	std::string error;
 	Marker decoded;
-	bool ok = goj::unmarshal(snapshot.data, "remoteAccessMarker", [&decoded](goj::Reader &r) {
-		r.object("remoteAccessMarker", "vm.remoteAccessMarker",
-		         {{"before", [&decoded](goj::Reader &v) { v.object("usbFlags", "vm.usbFlags", flag_fields(decoded.before)); }},
-		          {"applied", [&decoded](goj::Reader &v) { v.object("usbFlags", "vm.usbFlags", flag_fields(decoded.applied)); }}});
-	}, error);
+	bool ok = json::read(decoded, snapshot.data);
 	if (!ok) return false;
 	m = decoded;
 	return true;
@@ -83,7 +65,7 @@ std::string flags_json(const Flags &f)
 	auto b = [](bool v) { return v ? "true" : "false"; };
 	return "{\"mode\":" + gojson::quote(f.mode) + ",\"keyboard\":" + b(f.keyboard) + ",\"relative\":" + b(f.relative) +
 	       ",\"absolute\":" + b(f.absolute) + ",\"network\":" + b(f.network) + ",\"disk\":" + b(f.disk) +
-	       ",\"serial\":" + b(f.serial) + ",\"audio\":" + b(f.audio) + ",\"userDisk\":" + b(f.user_disk) + "}";
+	       ",\"serial\":" + b(f.serial) + ",\"audio\":" + b(f.audio) + ",\"userDisk\":" + b(f.userDisk) + "}";
 }
 
 std::string write_marker(const std::string &path, const Marker &m)

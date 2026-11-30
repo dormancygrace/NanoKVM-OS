@@ -1,7 +1,6 @@
 #include "usb/gadget.hpp"
 
 #include "common/log.hpp"
-#include "usb/gojson_read.hpp"
 #include "usb/gotext.hpp"
 
 #include <openssl/evp.h>

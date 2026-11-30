@@ -1,6 +1,7 @@
 #include "notify/model.hpp"
 
 #include "notify/gostd.hpp"
+#include "notify/mail.hpp"
 #include "notify_messages.inc"
 
 #include <algorithm>
@@ -525,7 +526,7 @@ std::string check_value(const Field &f, const std::string &value)
 		auto u = gostd::url::parse(value);
 		if (!u || (u->scheme != "http" && u->scheme != "https") || u->host.empty()) return "not an http or https address";
 	} else if (f.kind == "email") {
-		if (!gostd::mail::parse_address(value)) return "not an e-mail address";
+		if (!mail::parse(value)) return "not an e-mail address";
 	} else if (f.kind == "number") {
 		auto n = parse_int(value);
 		if (!n || *n < 0 || (f.key == "port" && (*n < 1 || *n > 65535))) return "not a valid number";
@@ -545,7 +546,7 @@ std::string validate_email(std::map<std::string, std::string> &settings)
 		return it == settings.end() ? std::string() : it->second;
 	};
 	for (const auto &to : split_list(get("to")))
-		if (!gostd::mail::parse_address(to)) return "to: " + gostd::quote(to) + " is not an address";
+		if (!mail::parse(to)) return "to: " + gostd::quote(to) + " is not an address";
 	if (get("auth") != "oauth2") {
 		if (!get("username").empty() && get("security") == "none") return "a login needs STARTTLS or TLS";
 		return "";

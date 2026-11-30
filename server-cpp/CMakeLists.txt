@@ -155,6 +155,7 @@ add_executable(NanoKVM-Server
   src/system/logs.cpp
   src/system/notify.cpp
   src/notify/gostd.cpp
+  src/notify/mail.cpp
   src/notify/json.cpp
   src/notify/model.cpp
   src/notify/channels.cpp

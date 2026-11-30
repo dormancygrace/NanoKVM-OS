@@ -1,5 +1,7 @@
 #include "notify/transport.hpp"
 
+#include "notify/mail.hpp"
+
 #include "common/base64.hpp"
 
 #include <curl/curl.h>
@@ -122,6 +124,7 @@ std::string reply_text(const SmtpTrace &t)
 	return std::string(code) + " " + gostd::quote(msg);
 }
 
+// The text of the message, which libcurl reads as it sends.
 struct Upload {
 	const std::string *data;
 	const SmtpTrace *trace;
@@ -130,15 +133,19 @@ struct Upload {
 	std::size_t at = 0;
 };
 
+// Before MAIL FROM, once the greeting, STARTTLS and the login are over. libcurl skips the login when the server
+// offers none; the message, its header lines included, never goes without the login the channel has.
+int before_mail(void *user, char *, char *, int, int)
+{
+	auto *u = static_cast<Upload *>(user);
+	if (!u->login || u->trace->auth_sent) return CURL_PREREQFUNC_OK;
+	u->unauthenticated = true;
+	return CURL_PREREQFUNC_ABORT;
+}
+
 size_t on_read(char *buffer, size_t size, size_t count, void *user)
 {
 	auto *u = static_cast<Upload *>(user);
-	if (u->login && !u->trace->auth_sent) {
-		// libcurl skips the login when the server offers none; Go's client logs in anyway and is refused. The
-		// message never goes without the login the channel has.
-		u->unauthenticated = true;
-		return CURL_READFUNC_ABORT;
-	}
 	size_t n = std::min(size * count, u->data->size() - u->at);
 	std::memcpy(buffer, u->data->data() + u->at, n);
 	u->at += n;
@@ -161,10 +168,15 @@ Result send_email(const Channel &ch, const Rendered &r, OAuth &oauth)
 		if (!user.empty() && security != "starttls" && security != "tls") return permanent("a login needs STARTTLS or TLS");
 	}
 	// "From" may carry a display name: the envelope takes the address alone.
-	auto sender = gostd::mail::parse_address(ch.get("from"));
+	auto sender = mail::parse(ch.get("from"));
 	if (!sender) return permanent("mail: invalid address");
 	std::vector<std::string> to = split_list(ch.get("to"));
-	std::string message = email_message(*sender, to, r);
+	// Lines end in CRLF: the quoted-printable encoder keeps those as line ends.
+	std::string text;
+	for (char c : r.text()) {
+		if (c == '\n') text += '\r';
+		text += c;
+	}
 
 	std::call_once(curl_once, [] { curl_global_init(CURL_GLOBAL_DEFAULT); });
 	CURL *curl = curl_easy_init();
@@ -172,7 +184,7 @@ Result send_email(const Channel &ch, const Rendered &r, OAuth &oauth)
 	std::string url = (security == "tls" ? "smtps://" : "smtp://") + host_port(host, ch.get("port")) + "/" + hello_name();
 	char errbuf[CURL_ERROR_SIZE] = {};
 	SmtpTrace trace;
-	Upload upload{&message, &trace, oauth2 || !user.empty()};
+	Upload upload{&text, &trace, oauth2 || !user.empty()};
 	curl_slist *rcpt = nullptr;
 	for (const auto &a : to) rcpt = curl_slist_append(rcpt, a.c_str());
 	std::string from = "<" + sender->address + ">";
@@ -202,16 +214,33 @@ Result send_email(const Channel &ch, const Rendered &r, OAuth &oauth)
 	curl_easy_setopt(curl, CURLOPT_SASL_IR, 1L);
 	curl_easy_setopt(curl, CURLOPT_MAIL_FROM, from.c_str());
 	curl_easy_setopt(curl, CURLOPT_MAIL_RCPT, rcpt);
-	curl_easy_setopt(curl, CURLOPT_UPLOAD, 1L);
-	curl_easy_setopt(curl, CURLOPT_READFUNCTION, on_read);
-	curl_easy_setopt(curl, CURLOPT_READDATA, &upload);
-	curl_easy_setopt(curl, CURLOPT_INFILESIZE_LARGE, static_cast<curl_off_t>(message.size()));
+	curl_slist *headers = nullptr;
+	for (const auto &line : mail::headers(*sender, to, r)) headers = curl_slist_append(headers, line.c_str());
+	curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
+	// The body: the text, and the picture as an attachment.
+	curl_mime *body = curl_mime_init(curl);
+	curl_mimepart *part = curl_mime_addpart(body);
+	curl_mime_data_cb(part, static_cast<curl_off_t>(text.size()), on_read, nullptr, nullptr, &upload);
+	curl_mime_type(part, "text/plain; charset=utf-8");
+	curl_mime_encoder(part, "quoted-printable");
+	if (!r.image.empty()) {
+		part = curl_mime_addpart(body);
+		curl_mime_data(part, r.image.data(), r.image.size());
+		curl_mime_type(part, "image/jpeg");
+		curl_mime_filename(part, "screen.jpg");
+		curl_mime_encoder(part, "base64");
+	}
+	curl_easy_setopt(curl, CURLOPT_MIMEPOST, body);
+	curl_easy_setopt(curl, CURLOPT_PREREQFUNCTION, before_mail);
+	curl_easy_setopt(curl, CURLOPT_PREREQDATA, &upload);
 	curl_easy_setopt(curl, CURLOPT_VERBOSE, 1L);
 	curl_easy_setopt(curl, CURLOPT_DEBUGFUNCTION, on_debug);
 	curl_easy_setopt(curl, CURLOPT_DEBUGDATA, &trace);
 	CURLcode code = curl_easy_perform(curl);
 	curl_slist_free_all(rcpt);
+	curl_slist_free_all(headers);
 	curl_easy_cleanup(curl);
+	curl_mime_free(body);
 	if (code == CURLE_OK) return std::nullopt;
 	if (upload.unauthenticated) {
 		Error e = permanent("smtp: server doesn't support AUTH");

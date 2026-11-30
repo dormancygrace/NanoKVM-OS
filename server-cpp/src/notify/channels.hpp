@@ -60,10 +60,6 @@ bool is_http_type(std::string_view type);
 // truncate: at most n characters, the last one "…" when cut.
 std::string truncate(std::string_view text, std::size_t n);
 
-// The e-mail of an event (headers, quoted-printable text, the picture attached). boundary and message_id: empty
-// for random ones.
-std::string email_message(const gostd::mail::Address &from, const std::vector<std::string> &to, const Rendered &r,
-                          const std::string &boundary = {}, const std::string &message_id = {});
 // The EHLO name.
 std::string hello_name();
 

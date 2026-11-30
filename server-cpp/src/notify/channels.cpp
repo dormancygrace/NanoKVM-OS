@@ -276,60 +276,6 @@ std::string hello_name()
 	return name.find_first_of(" \t") != std::string::npos ? "nanokvm" : name;
 }
 
-std::string email_message(const gostd::mail::Address &from, const std::vector<std::string> &to, const Rendered &r,
-                          const std::string &boundary, const std::string &message_id)
-{
-	std::string buf;
-	auto header = [&](std::string_view key, std::string_view value) {
-		buf.append(key);
-		buf += ": ";
-		buf.append(value);
-		buf += "\r\n";
-	};
-	std::string domain = "nanokvm";
-	if (auto at = from.address.rfind('@'); at != std::string::npos) domain = from.address.substr(at + 1);
-	std::string list;
-	for (std::size_t i = 0; i < to.size(); i++) list += (i ? ", " : "") + to[i];
-	header("From", from.string());
-	header("To", list);
-	header("Subject", gostd::mime::q_encode("utf-8", "[" + r.device + "] " + r.title));
-	header("Date", gostd::format_rfc1123z(r.time));
-	auto secs = std::chrono::floor<std::chrono::seconds>(r.time.time_since_epoch()).count();
-	header("Message-ID", "<" + (message_id.empty() ? new_id() : message_id) + "." + std::to_string(secs) + "@" + domain + ">");
-	// Out-of-office replies are not sent to it (RFC 3834).
-	header("Auto-Submitted", "auto-generated");
-	header("MIME-Version", "1.0");
-	std::string text;
-	{
-		std::string t = r.text(), crlf;
-		for (char c : t) {
-			if (c == '\n') crlf += "\r\n";
-			else crlf += c;
-		}
-		text = gostd::mime::quoted_printable(crlf);
-	}
-	if (r.image.empty()) {
-		header("Content-Type", "text/plain; charset=utf-8");
-		header("Content-Transfer-Encoding", "quoted-printable");
-		buf += "\r\n";
-		buf += text;
-		return buf;
-	}
-	gostd::Multipart w(boundary);
-	header("Content-Type", "multipart/mixed; boundary=" + w.boundary());
-	buf += "\r\n";
-	w.part({{"Content-Type", "text/plain; charset=utf-8"}, {"Content-Transfer-Encoding", "quoted-printable"}}, text);
-	std::string encoded = base64::encode(r.image), lines;
-	std::size_t i = 0;
-	for (; encoded.size() - i > 76; i += 76) lines += encoded.substr(i, 76) + "\r\n";
-	lines += encoded.substr(i) + "\r\n";
-	w.part({{"Content-Type", "image/jpeg"},
-	        {"Content-Transfer-Encoding", "base64"},
-	        {"Content-Disposition", "attachment; filename=\"screen.jpg\""}},
-	       lines);
-	return buf + w.close();
-}
-
 std::string syslog_message(const Rendered &r, const std::string &protocol)
 {
 	constexpr int facility = 3;  // daemon

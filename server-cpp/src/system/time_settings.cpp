@@ -89,8 +89,9 @@ std::vector<std::string> zones()
 	return names;
 }
 
-// The zone's TZif data; an error message when the name is not a zone.
-std::optional<std::string> zone_data(const std::string &name, std::string &error)
+// The zone's TZif data; an error message when the name is not a zone or its file cannot be read (*unreadable then
+// set, when given).
+std::optional<std::string> zone_data(const std::string &name, std::string &error, bool *unreadable = nullptr)
 {
 	if (name.empty() || name.find('\\') != std::string::npos || name.front() == '/' || name == ".." ||
 	    name.starts_with("../") || name.find("/../") != std::string::npos || name.ends_with("/..") ||
@@ -99,13 +100,19 @@ std::optional<std::string> zone_data(const std::string &name, std::string &error
 		error = "unknown time zone";
 		return std::nullopt;
 	}
-	std::string path = "/usr/share/zoneinfo/" + name, read_error;
-	auto data = read_setting(path, read_error);
-	if (!data) {
-		error = read_error.empty() ? "unknown time zone; install tzdata" : read_error;
+	std::string path = "/usr/share/zoneinfo/" + name, data;
+	const char *op = nullptr;
+	if (int e = read_file(path, data, &op)) {
+		// No such file (or a directory of zones): not a zone. Any other error is the device's.
+		if (e == ENOENT || e == ENOTDIR) error = "unknown time zone; install tzdata";
+		else if (e == EISDIR) error = "invalid time zone";
+		else {
+			error = oserr::path_error(op, path, e);
+			if (unreadable) *unreadable = true;
+		}
 		return std::nullopt;
 	}
-	if (data->size() < 44 || data->compare(0, 4, "TZif") != 0) {
+	if (data.size() < 44 || data.compare(0, 4, "TZif") != 0) {
 		error = "invalid time zone";
 		return std::nullopt;
 	}
@@ -163,7 +170,9 @@ std::pair<TimeConfig, std::optional<std::string>> read_config()
 	if (!error.empty()) return {c, error};
 	if (auto tz = read_setting(std::string(etc) + "/timezone", error)) {
 		std::string zone_error;
-		if (zone_data(trim(*tz), zone_error)) c.timezone = trim(*tz);
+		bool unreadable = false;
+		if (zone_data(trim(*tz), zone_error, &unreadable)) c.timezone = trim(*tz);
+		else if (unreadable) return {c, zone_error};
 	}
 	if (!error.empty()) return {c, error};
 	if (auto conf = read_setting(std::string(etc) + "/chrony.conf", error)) {
@@ -225,28 +234,52 @@ std::optional<std::string> save_config(TimeConfig c)
 	};
 	bool restart = old.servers != c.servers;
 	if (restart) files.push_back({ntp_path, server_config(ntp, c.servers)});
+	// Every file's previous state, all taken before the first write: the target of a symbolic link (/etc/localtime
+	// usually is one), the bytes of a file, or that there was none.
 	struct Backup {
-		std::string path, data;
-		bool missing;
+		std::string path, data, link;
+		bool missing = false;
 	};
 	std::vector<Backup> backups;
+	for (const auto &file : files) {
+		Backup b{file.first};
+		char target[4096];
+		ssize_t n = ::readlink(b.path.c_str(), target, sizeof target);
+		if (n >= 0 && static_cast<std::size_t>(n) < sizeof target) {
+			b.link.assign(target, static_cast<std::size_t>(n));
+		} else if (n >= 0 || (errno != EINVAL && errno != ENOENT)) {
+			return oserr::path_error("readlink", b.path, n >= 0 ? ENAMETOOLONG : errno);
+		} else {
+			auto before = read_setting(b.path, error);
+			if (!error.empty()) return error;
+			b.data = before.value_or("");
+			b.missing = !before;
+		}
+		backups.push_back(std::move(b));
+	}
+	std::size_t written = 0;
 	auto rollback = [&] {
-		for (auto it = backups.rbegin(); it != backups.rend(); ++it) {
-			if (it->missing) ::unlink(it->path.c_str());
-			else config::atomic_write(it->path, it->data, 0644);
+		while (written > 0) {
+			const Backup &b = backups[--written];
+			if (b.missing) {
+				::unlink(b.path.c_str());
+			} else if (!b.link.empty()) {
+				std::string temp = b.path + ".restore";
+				::unlink(temp.c_str());
+				if (::symlink(b.link.c_str(), temp.c_str()) != 0 || ::rename(temp.c_str(), b.path.c_str()) != 0)
+					::unlink(temp.c_str());
+			} else {
+				config::atomic_write(b.path, b.data, 0644);
+			}
 		}
 	};
 	for (const auto &[path, data] : files) {
-		auto before = read_setting(path, error);
-		if (!error.empty()) {
-			rollback();
-			return error;
-		}
-		backups.push_back({path, before.value_or(""), !before});
 		if (!config::atomic_write(path, data, 0644)) {
+			std::string e = std::strerror(errno);
 			rollback();
-			return std::string(std::strerror(errno));
+			return e;
 		}
+		written++;
 	}
 	if (restart) {
 		auto restart_chrony = [] {

@@ -34,5 +34,6 @@ function serverMessage(error: unknown) {
 export function requestErrorText(error: unknown, fallback: string): string | null {
   if (isHandledRequestError(error)) return null;
   const detail = serverMessage(error);
-  return detail && detail !== fallback ? `${fallback}: ${detail}` : fallback;
+  if (!detail || detail === fallback) return fallback;
+  return /[.!?。！？]$/.test(fallback) ? `${fallback} ${detail}` : `${fallback}: ${detail}`;
 }

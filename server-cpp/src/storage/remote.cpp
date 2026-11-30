@@ -143,6 +143,7 @@ Error serve_remote(const std::shared_ptr<RemoteSession> &r, Source &source, cons
 			Service &s = service();
 			std::unique_lock lock(s.mu);
 			std::unique_lock h(gadget_mutex());
+			if (r->closed.fired()) return canceled_error();
 			err = require_active_usb_storage();
 			bool replaced = false;
 			if (!err) {
@@ -172,9 +173,11 @@ Error serve_remote(const std::shared_ptr<RemoteSession> &r, Source &source, cons
 				lock.lock();
 				h.lock();
 				if (r->closed.fired()) err = canceled_error();
-				else if ((err = require_active_usb_storage())) {
-				} else if (!trimmed_file(mount_device).empty()) {
-					err = Error::of("USB medium changed while connecting");
+				else err = require_active_usb_storage();
+				if (!err) {
+					std::string current;
+					if (go::read_file(mount_device, current) || !go::trim_space(current).empty())
+						err = Error::of("USB medium changed while connecting");
 				}
 				if (err) restore();
 			}

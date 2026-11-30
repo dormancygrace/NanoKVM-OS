@@ -1100,6 +1100,8 @@ void start_downloads()
 		if (!err && ::fsync(fd) != 0) err = Error::path("sync", job.path, errno);
 		int close_errno = ::close(fd) == 0 ? 0 : errno;
 		if (!err && close_errno) err = Error::path("close", job.path, close_errno);
+		if (!err && ctx->canceled()) err = Error::of("context canceled", "canceled");
+		if (!err) err = validate_uploaded_image(job.path, job.filename);
 		if (!err) err = install([ctx] { return ctx->canceled(); }, job.path, job.filename);
 		// A finished attempt has no checkpoint any more; a crash still keeps it.
 		::unlink(job.path.c_str());

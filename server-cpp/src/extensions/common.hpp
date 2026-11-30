@@ -45,9 +45,7 @@ void answer_later(http::Request &req, http::Response &res, std::function<Reply()
 
 // --- Go texts -------------------------------------------------------------------------------------------------------
 
-// strconv.Quote, with Go's IsPrint table.
-std::string go_quote(std::string_view s);
-bool is_print(char32_t r);
+using text::is_print;
 using text::append_rune;
 using text::decode_rune;
 // strconv.ParseInt(s, 10, 64) and ParseUint(s, 10, 64) with the error ignored, as callers that write "n, _ :=" get

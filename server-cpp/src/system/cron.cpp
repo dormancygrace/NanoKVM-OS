@@ -1,5 +1,7 @@
 #include "system/cron.hpp"
 
+#include "common/text.hpp"
+
 #include <cctype>
 #include <sstream>
 #include <strings.h>
@@ -92,26 +94,6 @@ bool all(const std::array<bool, N> &mask)
 	return true;
 }
 
-// Go's strconv.Quote for the ASCII a cron field is likely to hold; other bytes as \x escapes.
-std::string quote(const std::string &s)
-{
-	std::string out = "\"";
-	for (unsigned char c : s) {
-		if (c == '"' || c == '\\') {
-			out += '\\';
-			out += static_cast<char>(c);
-		} else if (c >= 0x20 && c < 0x7f) {
-			out += static_cast<char>(c);
-		} else {
-			static const char hex[] = "0123456789abcdef";
-			out += "\\x";
-			out += hex[c >> 4];
-			out += hex[c & 15];
-		}
-	}
-	return out + "\"";
-}
-
 } // namespace
 
 std::optional<Schedule> parse(const std::string &expr, std::string &error)
@@ -139,7 +121,7 @@ std::optional<Schedule> parse(const std::string &expr, std::string &error)
 	};
 	for (int i = 0; i < 5; i++) {
 		if (!field(fields[i], spec[i].mask, spec[i].mod, spec[i].off, spec[i].names, spec[i].count)) {
-			error = std::string(spec[i].name) + ": crond cannot read " + quote(fields[i]);
+			error = std::string(spec[i].name) + ": crond cannot read " + text::quote(fields[i]);
 			return std::nullopt;
 		}
 	}

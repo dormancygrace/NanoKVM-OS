@@ -86,7 +86,14 @@ jobs:
       - uses: actions/checkout@v7
       - name: Host toolchain
         run: |
-          apt-get update
+          update_index() {
+            apt-get -o APT::Update::Error-Mode=any -o Acquire::http::Timeout=10 update
+          }
+          if ! update_index; then
+            # GitHub-hosted runners can lose the route to Ubuntu's default package servers.
+            sed -i -E 's#://(archive|security)[.]ubuntu[.]com/#://azure.archive.ubuntu.com/#g' /etc/apt/sources.list.d/ubuntu.sources
+            update_index
+          fi
           apt-get install -y --no-install-recommends g++ cmake ninja-build patch libssl-dev libcrypt-dev curl ca-certificates openssl openssh-client
       - run: bash server-cpp/tests/run.sh "$RUNNER_TEMP/server-tests"
 
@@ -157,11 +164,13 @@ jobs:
         env:
           CHECK_OPENSSL: ${{ needs.changes.outputs.openssl }}
         run: |
-          # The Azure mirror can stall on the large cross-toolchain packages.
-          if [ "$CHECK_OPENSSL" = true ] && [ -f /etc/apt/apt-mirrors.txt ]; then
-            sudo sed -i 's|://azure[.]archive[.]ubuntu[.]com/|://archive.ubuntu.com/|g' /etc/apt/apt-mirrors.txt
+          # Prefer the main archive for large packages when reachable. Keep the runner's mirrors as fallbacks.
+          mirrors=/etc/apt/apt-mirrors.txt
+          if [ "$CHECK_OPENSSL" = true ] && [ -f "$mirrors" ] &&
+             curl -fsS --max-time 8 -o /dev/null https://archive.ubuntu.com/ubuntu/dists/noble/InRelease; then
+            printf 'https://archive.ubuntu.com/ubuntu/\tpriority:0\n' | sudo tee -a "$mirrors" >/dev/null
           fi
-          sudo apt-get update
+          sudo apt-get -o APT::Update::Error-Mode=any -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 update
       - name: Generated C906 assembly is up to date
         if: needs.changes.outputs.assembly == 'true'
         run: |

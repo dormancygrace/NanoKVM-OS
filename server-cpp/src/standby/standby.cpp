@@ -1,4 +1,5 @@
 #include "standby/standby.hpp"
+#include "common/text.hpp"
 #include "http/server.hpp"
 
 #include "auth/session.hpp"
@@ -305,7 +306,7 @@ Error mem_available(std::int64_t &out)
 		auto f = network::fields(line);
 		if (f.size() > 1 && f[0] == "MemAvailable:") {
 			auto n = network::atoi(f[1]);
-			if (!n) return "strconv.ParseInt: parsing " + network::go_quote(f[1]) + ": invalid syntax";
+			if (!n) return "strconv.ParseInt: parsing " + text::quote(f[1]) + ": invalid syntax";
 			out = *n * 1024;
 			return "";
 		}

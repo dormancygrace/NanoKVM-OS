@@ -13,23 +13,11 @@ namespace nkos::notify::gostd {
 
 namespace {
 
-struct Range {
-	char32_t lo, hi;
-};
 struct LowerRange {
 	char32_t lo, hi;
 	int step, delta;
 };
 #include "notify/unicode_tables.inc"
-
-bool is_print(char32_t r)
-{
-	auto it = std::upper_bound(std::begin(print_ranges), std::end(print_ranges), r,
-	                           [](char32_t v, const Range &x) { return v < x.lo; });
-	if (it == std::begin(print_ranges)) return false;
-	--it;
-	return r <= it->hi;
-}
 
 char32_t to_lower_rune(char32_t r)
 {
@@ -76,47 +64,6 @@ bool contains_any(std::string_view s, std::string_view chars)
 		i += n;
 	}
 	return false;
-}
-
-std::string quote(std::string_view s)
-{
-	std::string out = "\"";
-	for (std::size_t i = 0; i < s.size();) {
-		auto [r, n] = decode_rune(s, i);
-		if (n == 1 && r == 0xFFFD) {
-			unsigned char c = static_cast<unsigned char>(s[i]);
-			out += "\\x";
-			out += lowerhex[c >> 4];
-			out += lowerhex[c & 15];
-			i++;
-			continue;
-		}
-		i += n;
-		if (r == '"' || r == '\\') {
-			out += '\\';
-			out += static_cast<char>(r);
-			continue;
-		}
-		if (is_print(r)) {
-			append_rune(out, r);
-			continue;
-		}
-		switch (r) {
-		case '\a': out += "\\a"; continue;
-		case '\b': out += "\\b"; continue;
-		case '\f': out += "\\f"; continue;
-		case '\n': out += "\\n"; continue;
-		case '\r': out += "\\r"; continue;
-		case '\t': out += "\\t"; continue;
-		case '\v': out += "\\v"; continue;
-		}
-		char buf[16];
-		if (r < ' ' || r == 0x7f) std::snprintf(buf, sizeof buf, "\\x%02x", static_cast<unsigned>(r));
-		else if (r < 0x10000) std::snprintf(buf, sizeof buf, "\\u%04x", static_cast<unsigned>(r));
-		else std::snprintf(buf, sizeof buf, "\\U%08x", static_cast<unsigned>(r));
-		out += buf;
-	}
-	return out + "\"";
 }
 
 std::string replace(std::string_view s, const std::vector<std::pair<std::string_view, std::string_view>> &pairs)

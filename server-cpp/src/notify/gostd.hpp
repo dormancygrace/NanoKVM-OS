@@ -29,7 +29,7 @@ std::string to_lower(std::string_view s);
 // strings.ContainsAny.
 bool contains_any(std::string_view s, std::string_view chars);
 // strconv.Quote: the %q of a string.
-std::string quote(std::string_view s);
+using text::quote;
 // strings.NewReplacer(old1, new1, ...).Replace for the replacers of the notifications: at each position the first
 // pair (in order) whose old string matches is replaced.
 std::string replace(std::string_view s, const std::vector<std::pair<std::string_view, std::string_view>> &pairs);

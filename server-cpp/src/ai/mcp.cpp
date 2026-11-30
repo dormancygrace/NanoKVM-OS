@@ -5,6 +5,7 @@
 #include "ai/keys.hpp"
 #include "common/base64.hpp"
 #include "common/log.hpp"
+#include "common/text.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -249,7 +250,7 @@ bool equal_value(const Value &a, const Value &b)
 std::string quote_list(const std::vector<std::string> &list)
 {
 	std::string out = "[";
-	for (std::size_t i = 0; i < list.size(); i++) out += (i ? " " : "") + json::go_quote(list[i]);
+	for (std::size_t i = 0; i < list.size(); i++) out += (i ? " " : "") + text::quote(list[i]);
 	return out + "]";
 }
 
@@ -269,7 +270,7 @@ std::string validate(const Value &inst, const Value &schema, const std::string &
 		std::string got = json_type(inst);
 		if (t->is_string()) {
 			if (!(got == t->str || (got == "integer" && t->str == "number")))
-				return fail("type: " + json::go_v(inst) + " has type " + json::go_quote(got) + ", want " + json::go_quote(t->str));
+				return fail("type: " + json::go_v(inst) + " has type " + text::quote(got) + ", want " + text::quote(t->str));
 		} else if (t->is_array()) {
 			bool ok = false;
 			std::string joined;
@@ -277,7 +278,7 @@ std::string validate(const Value &inst, const Value &schema, const std::string &
 				if (x.str == got || (got == "integer" && x.str == "number")) ok = true;
 				joined += (joined.empty() ? "" : ", ") + x.str;
 			}
-			if (!ok) return fail("type: " + json::go_v(inst) + " has type " + json::go_quote(got) + ", want one of " + json::go_quote(joined));
+			if (!ok) return fail("type: " + json::go_v(inst) + " has type " + text::quote(got) + ", want one of " + text::quote(joined));
 		}
 	}
 	if (auto e = schema.get("enum")) {
@@ -295,9 +296,9 @@ std::string validate(const Value &inst, const Value &schema, const std::string &
 	if (inst.is_string()) {
 		auto n = static_cast<long long>(json::runes(inst.str).size());
 		if (auto m = schema.get("minLength"); m && n < static_cast<long long>(m->num))
-			return fail("minLength: " + json::go_quote(inst.str) + " contains " + std::to_string(n) + " Unicode code points, fewer than " + json::float_v(m->num));
+			return fail("minLength: " + text::quote(inst.str) + " contains " + std::to_string(n) + " Unicode code points, fewer than " + json::float_v(m->num));
 		if (auto m = schema.get("maxLength"); m && n > static_cast<long long>(m->num))
-			return fail("maxLength: " + json::go_quote(inst.str) + " contains " + std::to_string(n) + " Unicode code points, more than " + json::float_v(m->num));
+			return fail("maxLength: " + text::quote(inst.str) + " contains " + std::to_string(n) + " Unicode code points, more than " + json::float_v(m->num));
 	}
 	if (auto any = schema.get("anyOf")) {
 		std::vector<std::string> errs;
@@ -378,7 +379,7 @@ std::string input_prefix(std::string_view rest)
 std::string type_error(std::string_view doc, const Value &v, std::size_t doc_begin, const std::string &into)
 {
 	std::size_t at = v.offset >= doc_begin ? v.offset - doc_begin : 0;
-	return "json: cannot unmarshal " + json::go_quote(input_prefix(doc.substr(std::min(at, doc.size())))) + " into " + into;
+	return "json: cannot unmarshal " + text::quote(input_prefix(doc.substr(std::min(at, doc.size())))) + " into " + into;
 }
 
 // The decoder's text for a syntax error of the request (segmentio/encoding, as the SDK decodes).
@@ -439,7 +440,7 @@ bool decode_message(std::string_view body, const Value &v, std::size_t begin, st
 	}
 	std::string version = tag && tag->is_string() ? tag->str : "";
 	if (version != "2.0") {
-		error = "invalid message version tag " + json::go_quote(version) + "; expected \"2.0\"";
+		error = "invalid message version tag " + text::quote(version) + "; expected \"2.0\"";
 		return false;
 	}
 	const Value *id = out.value.get("id");
@@ -460,7 +461,7 @@ bool decode_message(std::string_view body, const Value &v, std::size_t begin, st
 	if (method) {
 		if (!method->is_string()) {
 			std::string_view raw = body.substr(method->offset, method->end - method->offset);
-			error = "unmarshaling jsonrpc message: json: cannot unmarshal " + json::go_quote(input_prefix(raw)) + " into Go value of type string";
+			error = "unmarshaling jsonrpc message: json: cannot unmarshal " + text::quote(input_prefix(raw)) + " into Go value of type string";
 			return false;
 		}
 		out.request = true;
@@ -1358,7 +1359,7 @@ std::string params_type_error(const Session &s, const Message &m, const Value &p
                               const std::vector<std::pair<const char *, Value::Kind>> &fields)
 {
 	std::string_view raw = s.body.substr(params.offset, params.end - params.offset);
-	std::string prefix = std::string("unmarshaling ") + json::go_quote(raw) + " into a *mcp." + info.params_type + ": ";
+	std::string prefix = std::string("unmarshaling ") + text::quote(raw) + " into a *mcp." + info.params_type + ": ";
 	if (!params.is_object() && !params.is_null())
 		return prefix + type_error(raw, params, params.offset, std::string("Go value of type mcp.") + info.params_type);
 	for (const auto &[name, kind] : fields) {
@@ -1417,20 +1418,20 @@ std::string handle_call(Session &s, const Message &m, const MethodInfo &info)
 	if (method == "prompts/get") {
 		std::string name;
 		if (auto n = params.get("name"); n && n->is_string()) name = n->str;
-		return response_error(m.id, -32602, "unknown prompt " + json::go_quote(name));
+		return response_error(m.id, -32602, "unknown prompt " + text::quote(name));
 	}
 	if (method == "subscriptions/listen") return response_error(m.id, -32602, "invalid params: missing required 'notifications' field");
 	if (method == "tools/call") {
 		std::string name;
 		if (auto n = params.get("name"); n && n->is_string()) name = n->str;
 		auto it = std::find_if(s.tools.begin(), s.tools.end(), [&](const Tool &t) { return t.name == name; });
-		if (it == s.tools.end()) return response_error(m.id, -32602, "unknown tool " + json::go_quote(name));
+		if (it == s.tools.end()) return response_error(m.id, -32602, "unknown tool " + text::quote(name));
 		Value args = Value::object();
 		if (const Value *a = params.get("arguments"); a && !a->is_null()) {
 			if (!a->is_object()) {
 				std::string_view raw = s.body.substr(a->offset, a->end - a->offset);
 				ToolResult r = go_error("validating \"arguments\": unmarshaling arguments: json: cannot unmarshal " +
-				                        json::go_quote(input_prefix(raw)) + " into Go value of type map[string]interface {}");
+				                        text::quote(input_prefix(raw)) + " into Go value of type map[string]interface {}");
 				return response_ok(m.id, encode_result(r));
 			}
 			args = *a;
@@ -1439,7 +1440,7 @@ std::string handle_call(Session &s, const Message &m, const MethodInfo &info)
 			return response_ok(m.id, encode_result(go_error("validating \"arguments\": " + e)));
 		return response_ok(m.id, encode_result(run_tool(name, s.devices, args)));
 	}
-	return response_error(m.id, -32601, "method not found: " + json::go_quote(method));
+	return response_error(m.id, -32601, "method not found: " + text::quote(method));
 }
 
 // mime.ParseMediaType's media type, or "" when it does not parse.
@@ -1572,7 +1573,7 @@ HttpResponse serve(const HttpRequest &req, Devices &devices)
 	}
 
 	// The SDK's DNS rebinding protection: a request that reached a loopback address must name a loopback host.
-	if (req.loopback && !loopback_host(req.host)) return text_error(403, "Forbidden: invalid Host header " + json::go_quote(req.host));
+	if (req.loopback && !loopback_host(req.host)) return text_error(403, "Forbidden: invalid Host header " + text::quote(req.host));
 
 	std::string version = req.header("Mcp-Protocol-Version");
 	if (!version.empty() && std::find(supported_versions.begin(), supported_versions.end(), version) == supported_versions.end() &&
@@ -1647,10 +1648,10 @@ HttpResponse serve(const HttpRequest &req, Devices &devices)
 	for (const auto &m : messages) {
 		if (!m.request) continue;
 		auto it = method_infos().find(m.method);
-		if (it == method_infos().end()) return text_error(400, "JSON RPC not handled: " + json::go_quote(m.method) + " unsupported");
+		if (it == method_infos().end()) return text_error(400, "JSON RPC not handled: " + text::quote(m.method) + " unsupported");
 		bool is_call = m.id.kind != Id::Kind::none;
-		if (it->second.notification && is_call) return text_error(400, "invalid request: unexpected id for " + json::go_quote(m.method));
-		if (!it->second.notification && !is_call) return text_error(400, "invalid request: missing id for " + json::go_quote(m.method));
+		if (it->second.notification && is_call) return text_error(400, "invalid request: unexpected id for " + text::quote(m.method));
+		if (!it->second.notification && !is_call) return text_error(400, "invalid request: missing id for " + text::quote(m.method));
 		if (!it->second.missing_params_ok && !m.params) return text_error(400, "invalid request: missing required \"params\"");
 		// The 2026-07-28 protocol: its calls carry the version in _meta and in the header.
 		std::string meta_version;
@@ -1666,8 +1667,8 @@ HttpResponse serve(const HttpRequest &req, Devices &devices)
 			else if (meta_version.empty())
 				r.body = response_error(m.id, -32602, "missing or invalid _meta field \"io.modelcontextprotocol/protocolVersion\"");
 			else if (version != meta_version)
-				r.body = response_error(m.id, -32020, "Mcp-Protocol-Version header " + json::go_quote(version) +
-				                                          " does not match request io.modelcontextprotocol/protocolVersion " + json::go_quote(meta_version));
+				r.body = response_error(m.id, -32020, "Mcp-Protocol-Version header " + text::quote(version) +
+				                                          " does not match request io.modelcontextprotocol/protocolVersion " + text::quote(meta_version));
 			else
 				r.body = {};
 			if (!r.body.empty()) return r;

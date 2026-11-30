@@ -19,13 +19,12 @@ using text::append_rune;
 using text::rune_count;
 using text::valid_utf8;
 
-bool is_print(char32_t r);
+using text::is_print;
 using text::is_space;
 using text::trim_space;
 
-// strconv.Quote, strconv.QuoteRune.
-std::string quote(std::string_view s);
-std::string quote_rune(char32_t r);
+// strconv.Quote.
+using text::quote;
 
 // json.Marshal of a string (HTML characters, U+2028 and U+2029 escaped, invalid UTF-8 as U+FFFD).
 std::string json_string(std::string_view s);

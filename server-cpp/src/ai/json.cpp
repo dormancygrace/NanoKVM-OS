@@ -795,48 +795,4 @@ std::string go_v(const Value &v)
 	return {};
 }
 
-std::string go_quote(std::string_view s)
-{
-	static const char hex[] = "0123456789abcdef";
-	std::string out = "\"";
-	for (std::size_t i = 0; i < s.size();) {
-		auto [r, n] = decode(s, i);
-		if (r == 0xfffd && n == 1) {
-			unsigned char c = static_cast<unsigned char>(s[i]);
-			out += "\\x";
-			out += hex[c >> 4];
-			out += hex[c & 15];
-			i++;
-			continue;
-		}
-		i += n;
-		switch (r) {
-		case '"': out += "\\\""; continue;
-		case '\\': out += "\\\\"; continue;
-		case '\a': out += "\\a"; continue;
-		case '\b': out += "\\b"; continue;
-		case '\f': out += "\\f"; continue;
-		case '\n': out += "\\n"; continue;
-		case '\r': out += "\\r"; continue;
-		case '\t': out += "\\t"; continue;
-		case '\v': out += "\\v"; continue;
-		default: break;
-		}
-		if (r < 0x20 || r == 0x7f) {
-			out += "\\x";
-			out += hex[r >> 4];
-			out += hex[r & 15];
-		} else if (r == 0xfeff || (r >= 0x80 && r < 0xa0) || r == 0xad || r == 0x2028 || r == 0x2029 ||
-		           (r >= 0x200b && r <= 0x200f) || (r >= 0x202a && r <= 0x202e) || (r >= 0x2060 && r <= 0x206f)) {
-			// Not printable for strconv.IsPrint: escaped.
-			char buf[16];
-			std::snprintf(buf, sizeof buf, r > 0xffff ? "\\U%08x" : "\\u%04x", static_cast<unsigned>(r));
-			out += buf;
-		} else {
-			append_utf8(out, r);
-		}
-	}
-	return out + "\"";
-}
-
 } // namespace nkos::ai::json

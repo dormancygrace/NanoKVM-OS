@@ -5,6 +5,7 @@
 #include "auth/session.hpp"
 #include "common/log.hpp"
 #include "common/loop.hpp"
+#include "common/text.hpp"
 #include "common/time.hpp"
 #include "config/config.hpp"
 #include "input/control.hpp"
@@ -72,31 +73,6 @@ std::vector<char32_t> utf8_runes(const std::string &s)
 		i += static_cast<std::size_t>(len);
 	}
 	return out;
-}
-
-// strconv.QuoteRune of a rune for the error message.
-std::string quote_rune(char32_t r)
-{
-	if (r == '\'') return "'\\''";
-	if (r == '\\') return "'\\\\'";
-	if (r == '\n') return "'\\n'";
-	if (r == '\t') return "'\\t'";
-	if (r == '\r') return "'\\r'";
-	if (r == '\a') return "'\\a'";
-	if (r == '\b') return "'\\b'";
-	if (r == '\f') return "'\\f'";
-	if (r == '\v') return "'\\v'";
-	if (r >= 0x80 && r < 0xa0) return std::format("'\\u{:04x}'", static_cast<unsigned>(r));
-	if (r < 0x20 || r == 0x7f) return std::format("'\\x{:02x}'", static_cast<unsigned>(r));
-	std::string out = "'";
-	if (r < 0x80) out += static_cast<char>(r);
-	else if (r < 0x800) out += static_cast<char>(0xc0 | r >> 6), out += static_cast<char>(0x80 | (r & 0x3f));
-	else if (r < 0x10000)
-		out += static_cast<char>(0xe0 | r >> 12), out += static_cast<char>(0x80 | (r >> 6 & 0x3f)), out += static_cast<char>(0x80 | (r & 0x3f));
-	else
-		out += static_cast<char>(0xf0 | r >> 18), out += static_cast<char>(0x80 | (r >> 12 & 0x3f)),
-			out += static_cast<char>(0x80 | (r >> 6 & 0x3f)), out += static_cast<char>(0x80 | (r & 0x3f));
-	return out + "'";
 }
 
 Report keyboard_report(std::uint8_t modifiers, std::initializer_list<std::uint8_t> keys = {})
@@ -361,7 +337,7 @@ void add_keyboard_routes(http::Router &router)
 					list += ", ...";
 					break;
 				}
-				list += (i ? ", " : "") + quote_rune(missing[i]);
+				list += (i ? ", " : "") + text::quote_rune(missing[i]);
 			}
 			return api::err(res, -2, "the keyboard layout cannot type " + list);
 		}

@@ -2,6 +2,7 @@
 
 #include "common/http_client.hpp"
 #include "common/log.hpp"
+#include "common/text.hpp"
 #include "config/config.hpp"
 #include "config/yaml.hpp"
 #include "extensions/gopath.hpp"
@@ -274,14 +275,14 @@ std::string normalize(Settings &s)
 	std::set<std::string> seen;
 	for (auto &raw : *s.domains) {
 		std::string d = to_lower_ascii(trim_space(raw));
-		if (d.size() > 253 || !domain_ok(d) || network::parse_ip(d)) return go_quote(d) + " is not a valid domain name";
-		if (seen.count(d)) return go_quote(d) + " is listed twice";
+		if (d.size() > 253 || !domain_ok(d) || network::parse_ip(d)) return text::quote(d) + " is not a valid domain name";
+		if (seen.count(d)) return text::quote(d) + " is listed twice";
 		seen.insert(d);
 		raw = d;
 	}
 	s.email = trim_space(s.email);
 	if (!s.email.empty() && (s.email.size() > 254 || !email_ok(s.email))) return "the e-mail address is not valid";
-	if (!ca_servers.count(s.ca)) return "unknown certificate authority " + go_quote(s.ca);
+	if (!ca_servers.count(s.ca)) return "unknown certificate authority " + text::quote(s.ca);
 	if (s.ca == "zerossl" && s.email.empty()) return "ZeroSSL needs an e-mail address to register the account";
 	if (s.challenge == "http") {
 		for (const auto &d : *s.domains)
@@ -809,7 +810,7 @@ std::optional<Release> latest_release(std::string &error)
 	std::string tag = trim_space(tag_name);
 	if (!tag.empty() && tag[0] == 'v') tag.erase(0, 1);
 	if (draft || prerelease || !release_tag(tag)) {
-		error = "unexpected release " + go_quote(tag_name);
+		error = "unexpected release " + text::quote(tag_name);
 		return std::nullopt;
 	}
 	Release r{tag, now_rfc3339()};
@@ -1105,7 +1106,7 @@ std::string install_tag(const std::string &tag, const std::string &url)
 	}
 	if (auto got = script_version(*data); got != tag) {
 		(void)remove_all(staging);
-		return "the downloaded script says version " + go_quote(got) + ", the release is " + tag;
+		return "the downloaded script says version " + text::quote(got) + ", the release is " + tag;
 	}
 	std::string old = root + "/bin.old";
 	(void)remove_all(old);

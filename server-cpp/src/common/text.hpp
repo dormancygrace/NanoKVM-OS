@@ -2,7 +2,7 @@
 
 // UTF-8 text as the server reads and writes it: runes decoded as utf8.DecodeRuneInString does (an invalid or
 // incomplete sequence is U+FFFD of one byte), and white space as unicode.IsSpace sees it, so names, SSIDs, package
-// lists and settings are trimmed and split the same way everywhere.
+// lists and settings are trimmed and split the same way everywhere; and text quoted for messages as fmt's %q does.
 
 #include <cstddef>
 #include <string>
@@ -26,5 +26,13 @@ bool is_space(char32_t r);
 std::string trim_space(std::string_view s);
 // The runs of s between white space runes.
 std::vector<std::string> fields(std::string_view s);
+
+// unicode.IsPrint: letters, marks, numbers, punctuation, symbols and the ASCII space (Unicode 17.0.0).
+bool is_print(char32_t r);
+// strconv.Quote (fmt's %q): s in double quotes, printable runes as they are, \" \\ \a \b \f \n \r \t \v, other
+// runes as \xNN, \uNNNN or \UNNNNNNNN, and each byte of invalid UTF-8 as \xNN.
+std::string quote(std::string_view s);
+// strconv.QuoteRune: the same for one rune, in single quotes.
+std::string quote_rune(char32_t r);
 
 } // namespace nkos::text

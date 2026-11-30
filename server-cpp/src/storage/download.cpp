@@ -37,7 +37,7 @@
 
 namespace nkos::storage {
 
-// --- SHA-256, strconv.Quote ---
+// --- SHA-256 ---
 
 Sha256::Sha256() : ctx_(EVP_MD_CTX_new()) { EVP_DigestInit_ex(static_cast<EVP_MD_CTX *>(ctx_), EVP_sha256(), nullptr); }
 Sha256::~Sha256() { EVP_MD_CTX_free(static_cast<EVP_MD_CTX *>(ctx_)); }
@@ -58,69 +58,6 @@ std::string Sha256::hex(std::string_view bytes)
 		out += digits[c & 15];
 	}
 	return out;
-}
-
-namespace {
-
-// unicode.IsPrint for the runes a quoted name meets: not the spaces other than ' ', not the controls, not the
-// format characters, not private use and not the noncharacters.
-bool printable(char32_t c)
-{
-	if (c < 0x20 || (c >= 0x7f && c <= 0xa0)) return false;
-	if (go::is_space(c) && c != ' ') return false;
-	static const std::pair<char32_t, char32_t> format[] = {
-		{0xad, 0xad}, {0x600, 0x605}, {0x61c, 0x61c}, {0x6dd, 0x6dd}, {0x70f, 0x70f}, {0x890, 0x891}, {0x8e2, 0x8e2},
-		{0x180e, 0x180e}, {0x200b, 0x200f}, {0x2028, 0x202e}, {0x2060, 0x206f}, {0xd800, 0xf8ff}, {0xfdd0, 0xfdef},
-		{0xfeff, 0xfeff}, {0xfff0, 0xfffb}, {0xfffe, 0xffff}, {0x110bd, 0x110bd}, {0x110cd, 0x110cd}, {0x13430, 0x1343f},
-		{0x1bca0, 0x1bca3}, {0x1d173, 0x1d17a}, {0xe0000, 0xe0fff}, {0xf0000, 0x10ffff}};
-	for (auto [a, b] : format)
-		if (c >= a && c <= b) return false;
-	return (c & 0xfffe) != 0xfffe;
-}
-
-} // namespace
-
-std::string go_quote(std::string_view s)
-{
-	static const char hex[] = "0123456789abcdef";
-	std::string out = "\"";
-	for (std::size_t i = 0; i < s.size();) {
-		unsigned char b = static_cast<unsigned char>(s[i]);
-		std::u32string one = go::runes(s.substr(i, std::min<std::size_t>(4, s.size() - i)));
-		char32_t c = one.empty() ? 0xfffd : one[0];
-		std::size_t n = c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
-		// An invalid byte decodes as U+FFFD of width one; a real U+FFFD is three bytes.
-		if (c == 0xfffd && s.substr(i, 3) != "\xef\xbf\xbd") n = 1;
-		if (c == 0xfffd && n == 1 && b >= 0x80) {
-			out += "\\x";
-			out += hex[b >> 4];
-			out += hex[b & 15];
-		} else if (c == '"' || c == '\\') {
-			out += '\\';
-			out += static_cast<char>(c);
-		} else if (c >= 0x20 && c < 0x7f) {
-			out += static_cast<char>(c);
-		} else if (c == '\a') out += "\\a";
-		else if (c == '\b') out += "\\b";
-		else if (c == '\f') out += "\\f";
-		else if (c == '\n') out += "\\n";
-		else if (c == '\r') out += "\\r";
-		else if (c == '\t') out += "\\t";
-		else if (c == '\v') out += "\\v";
-		else if (c < 0x20 || c == 0x7f) {
-			out += "\\x";
-			out += hex[c >> 4];
-			out += hex[c & 15];
-		} else if (!printable(c)) {
-			char buf[16];
-			std::snprintf(buf, sizeof buf, c > 0xffff ? "\\U%08x" : "\\u%04x", static_cast<unsigned>(c));
-			out += buf;
-		} else {
-			out.append(s.substr(i, n));
-		}
-		i += n;
-	}
-	return out + "\"";
 }
 
 // --- Policies ---

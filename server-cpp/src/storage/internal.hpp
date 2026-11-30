@@ -234,8 +234,6 @@ private:
 	void *ctx_;
 };
 
-// strconv.Quote.
-std::string go_quote(std::string_view s);
 
 // --- Download (service/download) ---
 inline std::string transfer_sentinel_path = "/run/nanokvm-transfer-in-progress";

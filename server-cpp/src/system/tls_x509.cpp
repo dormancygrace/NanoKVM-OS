@@ -2,6 +2,7 @@
 
 #include "common/base64.hpp"
 #include "common/gojson.hpp"
+#include "common/text.hpp"
 #include "config/config.hpp"
 
 #include <openssl/bn.h>
@@ -172,36 +173,6 @@ void set_unix(GoTime &g)
 {
 	g.unix = days_from_civil(g.year, static_cast<unsigned>(g.month), static_cast<unsigned>(g.day)) * 86400 + g.hour * 3600 +
 	         g.minute * 60 + g.second - g.offset;
-}
-
-// ---- Go string quoting (strconv.Quote for the texts that reach messages) ----
-
-std::string go_quote(std::string_view s)
-{
-	static const char hex[] = "0123456789abcdef";
-	std::string out = "\"";
-	for (size_t i = 0; i < s.size(); i++) {
-		unsigned char c = static_cast<unsigned char>(s[i]);
-		switch (c) {
-		case '"': out += "\\\""; continue;
-		case '\\': out += "\\\\"; continue;
-		case '\a': out += "\\a"; continue;
-		case '\b': out += "\\b"; continue;
-		case '\f': out += "\\f"; continue;
-		case '\n': out += "\\n"; continue;
-		case '\r': out += "\\r"; continue;
-		case '\t': out += "\\t"; continue;
-		case '\v': out += "\\v"; continue;
-		}
-		if (c < 0x20 || c == 0x7f || c >= 0x80) {
-			out += "\\x";
-			out += hex[c >> 4];
-			out += hex[c & 15];
-		} else {
-			out += static_cast<char>(c);
-		}
-	}
-	return out + "\"";
 }
 
 std::string hex_lower(std::string_view b)
@@ -1448,7 +1419,7 @@ std::optional<std::string> uri_error(const std::string &uri)
 	for (unsigned char c : uri)
 		if (c < 0x20 || c == 0x7f)
 			return std::format("x509: cannot parse URI {}: parse {}: net/url: invalid control character in URL",
-			                   go_quote(uri), go_quote(uri));
+			                   text::quote(uri), text::quote(uri));
 	// url.URL.Host: the authority after "scheme://" without the user information (the port included).
 	std::string_view u = uri;
 	if (auto hash = u.find('#'); hash != std::string_view::npos) u = u.substr(0, hash);
@@ -1460,7 +1431,7 @@ std::optional<std::string> uri_error(const std::string &uri)
 	std::string_view host = rest.substr(0, rest.find_first_of("/?"));
 	if (auto at = host.rfind('@'); at != std::string_view::npos) host.remove_prefix(at + 1);
 	if (!host.empty() && !domain_name_valid(host, false))
-		return std::format("x509: cannot parse URI {}: invalid domain", go_quote(uri));
+		return std::format("x509: cannot parse URI {}: invalid domain", text::quote(uri));
 	return std::nullopt;
 }
 
@@ -1546,8 +1517,8 @@ std::optional<std::string> parse_name_constraints(std::string_view value, bool &
 			if (!sd.read_any(&v, &tg, true)) return "x509: invalid NameConstraints extension";
 			std::string s(v);
 			if (tg == tag::context(2)) {
-				if (!ascii(s)) return std::format("x509: invalid constraint value: x509: {} cannot be encoded as an IA5String", go_quote(s));
-				if (!domain_name_valid(s, true)) return std::format("x509: failed to parse dnsName constraint {}", go_quote(s));
+				if (!ascii(s)) return std::format("x509: invalid constraint value: x509: {} cannot be encoded as an IA5String", text::quote(s));
+				if (!domain_name_valid(s, true)) return std::format("x509: failed to parse dnsName constraint {}", text::quote(s));
 			} else if (tg == tag::context(7)) {
 				std::string_view ip, mask;
 				if (v.size() == 8) ip = v.substr(0, 4), mask = v.substr(4);
@@ -1556,13 +1527,13 @@ std::optional<std::string> parse_name_constraints(std::string_view value, bool &
 				if (!valid_ip_mask(mask)) return std::format("x509: IP constraint contained invalid mask {}", hex_lower(mask));
 				if (v4_mapped(ip)) return "x509: IP constraint contained IPv4-mapped IPv6 address";
 			} else if (tg == tag::context(1)) {
-				if (!ascii(s)) return std::format("x509: invalid constraint value: x509: {} cannot be encoded as an IA5String", go_quote(s));
+				if (!ascii(s)) return std::format("x509: invalid constraint value: x509: {} cannot be encoded as an IA5String", text::quote(s));
 				if (s.find('@') == std::string::npos && !domain_name_valid(s, true))
-					return std::format("x509: failed to parse rfc822Name constraint {}", go_quote(s));
+					return std::format("x509: failed to parse rfc822Name constraint {}", text::quote(s));
 			} else if (tg == tag::context(6)) {
-				if (!ascii(s)) return std::format("x509: invalid constraint value: x509: {} cannot be encoded as an IA5String", go_quote(s));
-				if (parse_ip(s)) return std::format("x509: failed to parse URI constraint {}: cannot be IP address", go_quote(s));
-				if (!domain_name_valid(s, true)) return std::format("x509: failed to parse URI constraint {}", go_quote(s));
+				if (!ascii(s)) return std::format("x509: invalid constraint value: x509: {} cannot be encoded as an IA5String", text::quote(s));
+				if (parse_ip(s)) return std::format("x509: failed to parse URI constraint {}: cannot be IP address", text::quote(s));
+				if (!domain_name_valid(s, true)) return std::format("x509: failed to parse URI constraint {}", text::quote(s));
 			} else {
 				unhandled = true;
 			}
@@ -2429,7 +2400,7 @@ std::expected<Certificate, std::string> parse_certificate(std::string_view der)
 					if (!x.read(parsed.value, tag::OCTET_STRING)) return std::unexpected("x509: malformed extension value field");
 					std::string id = oid_string(parsed.id);
 					if (!seen.insert(id).second)
-						return std::unexpected(std::format("x509: certificate contains duplicate extension with OID {}", go_quote(id)));
+						return std::unexpected(std::format("x509: certificate contains duplicate extension with OID {}", text::quote(id)));
 					exts.push_back(std::move(parsed));
 				}
 				for (const auto &x : exts)

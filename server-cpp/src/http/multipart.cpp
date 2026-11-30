@@ -133,7 +133,7 @@ std::optional<MultipartStream> MultipartStream::make(std::string_view type, Call
 {
 	if (!iequal(trim(type.substr(0, type.find(';'))), "multipart/form-data")) return std::nullopt;
 	auto boundary = parameter(type, "boundary");
-	if (!boundary || boundary->empty() || boundary->size() > 70 ||
+	if (!boundary || boundary->empty() || boundary->size() > 200 ||
 	    std::any_of(boundary->begin(), boundary->end(), [](unsigned char c) { return c < ' ' || c > '~'; }))
 		return std::nullopt;
 	auto state = std::make_unique<State>();

@@ -683,61 +683,6 @@ std::string b_encode(std::string_view charset, std::string_view s)
 	return buf + base64::encode(s.substr(last)) + "?=";
 }
 
-std::string quoted_printable(std::string_view text)
-{
-	constexpr std::size_t line_max = 76;
-	std::string out, line;
-	bool cr = false;
-	auto flush = [&] {
-		out += line;
-		line.clear();
-	};
-	auto crlf = [&] {
-		line += "\r\n";
-		flush();
-	};
-	auto soft = [&] {
-		line += '=';
-		crlf();
-	};
-	auto encode = [&](unsigned char b) {
-		if (line_max - 1 - line.size() < 3) soft();
-		line += '=';
-		line += upperhex[b >> 4];
-		line += upperhex[b & 15];
-	};
-	auto check_last = [&] {
-		if (line.empty()) return;
-		unsigned char b = static_cast<unsigned char>(line.back());
-		if (b == ' ' || b == '\t') {
-			line.pop_back();
-			encode(b);
-		}
-	};
-	auto write = [&](unsigned char b) {
-		if (b == '\n' || b == '\r') {
-			if (cr && b == '\n') {
-				cr = false;
-				return;
-			}
-			if (b == '\r') cr = true;
-			check_last();
-			crlf();
-			return;
-		}
-		if (line.size() == line_max - 1) soft();
-		line += static_cast<char>(b);
-		cr = false;
-	};
-	for (unsigned char b : text) {
-		if ((b >= '!' && b <= '~' && b != '=') || b == ' ' || b == '\t' || b == '\n' || b == '\r') write(b);
-		else encode(b);
-	}
-	check_last();
-	flush();
-	return out;
-}
-
 namespace {
 
 // mime.WordDecoder.Decode with the net/mail decoder: utf-8, iso-8859-1 and us-ascii; other charsets fail with

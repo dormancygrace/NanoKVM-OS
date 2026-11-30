@@ -2,7 +2,7 @@
 
 // The parts of Go's standard library the notifications rely on, with Go's behaviour: what the Go server accepted,
 // wrote and sent stays the same (UTF-8 and Unicode spaces, %q, URLs and query strings, mail addresses, RFC 2047
-// words, quoted-printable, multipart bodies, the time layouts of the messages).
+// words, multipart bodies, the time layouts of the messages).
 
 #include <chrono>
 #include <cstddef>
@@ -78,8 +78,6 @@ namespace mime {
 // mime.QEncoding.Encode and mime.BEncoding.Encode.
 std::string q_encode(std::string_view charset, std::string_view s);
 std::string b_encode(std::string_view charset, std::string_view s);
-// What mime/quotedprintable's Writer writes for s, closed.
-std::string quoted_printable(std::string_view s);
 
 } // namespace mime
 

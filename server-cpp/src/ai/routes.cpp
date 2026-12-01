@@ -89,6 +89,7 @@ struct GadgetHid : HidSink {
 	void push(HidDevice d, hid::Report r)
 	{
 		if (d == HidDevice::keyboard) lane().keyboard(std::move(r));
+		else if (d == HidDevice::media) lane().media(std::move(r));
 		else lane().mouse(std::move(r));
 	}
 	bool write(HidDevice d, const std::vector<std::uint8_t> &data, const std::shared_ptr<control::Cancel> &operation, std::string &error) override
@@ -99,7 +100,10 @@ struct GadgetHid : HidSink {
 		r.complete = [done](bool ok) { done->set_value(ok); };
 		push(d, std::move(r));
 		if (future.get()) return true;
-		error = d == HidDevice::keyboard ? "write /dev/hidg0 failed" : d == HidDevice::relative ? "write /dev/hidg1 failed" : "write /dev/hidg2 failed";
+		error = d == HidDevice::keyboard   ? "write /dev/hidg0 failed"
+		        : d == HidDevice::relative ? "write /dev/hidg1 failed"
+		        : d == HidDevice::media    ? "write media key to /dev/hidg2 failed"
+		                                   : "write /dev/hidg2 failed";
 		return false;
 	}
 	void post(HidDevice d, std::vector<std::uint8_t> data) override { push(d, report(data, nullptr)); }
@@ -228,6 +232,7 @@ mcp::HostState host_status()
 	s.caps_lock = leds.caps_lock;
 	s.num_lock = leds.num_lock;
 	s.scroll_lock = leds.scroll_lock;
+	s.keyboard_protocol = hid::capabilities().keyboard_protocol;
 	return s;
 }
 
@@ -259,6 +264,7 @@ mcp::Devices &mcp_devices()
 			return e ? e.text : std::string();
 		};
 		x.media_images = [](std::string &error) { return storage::images(error); };
+		x.media_keys = [] { return hid::capabilities().media; };
 		x.media_mounted = [](bool &cdrom, std::string &error) { return storage::mounted_image_file(cdrom, error); };
 		x.media_mount = [](const std::string &name, bool cdrom) { return storage::mount_image_file(name, cdrom); };
 		x.wake = [](const std::string &mac, const std::string &iface) {

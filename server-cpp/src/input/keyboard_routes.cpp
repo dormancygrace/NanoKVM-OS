@@ -10,11 +10,13 @@
 #include "config/config.hpp"
 #include "input/control.hpp"
 #include "input/hid.hpp"
+#include "input/media_keys.hpp"
 #include "input/ws.hpp"
 
 #include <glaze/glaze.hpp>
 #include <openssl/rand.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <format>
 #include <fstream>
@@ -84,16 +86,23 @@ Report keyboard_report(std::uint8_t modifiers, std::initializer_list<std::uint8_
 	return r;
 }
 
-bool is_release(const Report &r) { return r[0] == 0 && r[2] == 0; }
+// A keyboard report is 8 bytes; a media or system key report (hid::Lane::media) is its report ID and the keys.
+bool is_keyboard(const Report &r) { return r.size() == 8; }
+bool is_release(const Report &r)
+{
+	if (is_keyboard(r)) return r[0] == 0 && r[2] == 0;
+	return std::all_of(r.begin() + 1, r.end(), [](std::uint8_t b) { return b == 0; });
+}
 
 struct Step {
 	Report report;
 	std::chrono::milliseconds hold{0}, pause{0};
 };
 
-// A run of key reports (a paste, a key sequence) on its own manual session: each report goes to the keyboard writer
-// gated by the session; a press first checks that the caller still speaks for the tab with input control. A release
-// is written only after a press. The last report is always a release.
+// A run of key reports (a paste, a key sequence, a media key) on its own manual session: each report goes to the
+// keyboard writer (a media key's to the mouse writer) gated by the session; a press first checks that the caller still
+// speaks for the tab with input control. A release is written only after a press. The last report is always a
+// release.
 struct KeyRun : std::enable_shared_from_this<KeyRun> {
 	std::vector<Step> steps;
 	std::size_t next = 0;
@@ -104,6 +113,7 @@ struct KeyRun : std::enable_shared_from_this<KeyRun> {
 	std::function<bool()> cancelled = [] { return false; };
 	std::function<void(std::string error, bool owner_changed)> finished;
 	bool pressed = false, done = false;
+	Report final_release = keyboard_report(0);
 
 	void start() { step(); }
 
@@ -118,7 +128,8 @@ struct KeyRun : std::enable_shared_from_this<KeyRun> {
 			if (ok) self->pressed = !release;
 			then(ok);
 		};
-		lane.keyboard(std::move(report));
+		if (is_keyboard(r)) lane.keyboard(std::move(report));
+		else lane.media(std::move(report));
 	}
 
 	void finish(std::string error, bool owner_changed = false)
@@ -126,7 +137,7 @@ struct KeyRun : std::enable_shared_from_this<KeyRun> {
 		if (done) return;
 		done = true;
 		auto self = shared_from_this();
-		write(keyboard_report(0), [self, error, owner_changed](bool) {
+		write(final_release, [self, error, owner_changed](bool) {
 			self->reservation->complete(error.empty());
 			self->manual->close();
 			if (self->finished) self->finished(error, owner_changed);
@@ -469,6 +480,47 @@ void add_keyboard_routes(http::Router &router)
 		};
 		if (detached) api::send(res, 0, "success", started);
 		else res.pending = true;
+		run->start();
+	}));
+
+	// What the USB profile can send: the keyboard's largest key usage and whether the media and system keys exist.
+	router.add("GET", "/api/hid/capabilities", auth::guarded([](http::Request &, http::Response &res) {
+		auto c = hid::capabilities();
+		api::send(res, 0, "success",
+		          std::format(R"({{"keyboard":{},"keyboardMaxUsage":{},"mediaKeys":{},"keyboardProtocol":{}}})", c.keyboard,
+		                      c.keyboard_max_usage, c.media, api::quote(c.keyboard_protocol)));
+	}));
+
+	// One press of a media or system key (input/media_keys.hpp), as the key sequences: for the tab with input control.
+	router.add("POST", "/api/hid/media", auth::guarded([](http::Request &req, http::Response &res) {
+		auto lease = owner_lease(req, res);
+		if (!lease) return;
+		bool ok = true;
+		auto params = api::Params::bind(req);
+		std::optional<std::string> name;
+		if (params) name = params->string("key", ok);
+		if (!params || !ok || !name) return api::err(res, -1, "invalid arguments");
+		auto key = media::find(*name);
+		if (!key) return api::err(res, -2, std::format("unknown media key \"{}\"", *name));
+		if (!hid::capabilities().media)
+			return api::err(res, -2, "media and power keys need the absolute pointer of the normal USB profile: turn on the absolute pointer in Settings > USB (the legacy firmware compatibility mode has no such keys)");
+		auto run = std::make_shared<KeyRun>();
+		run->steps = {{media::press(*key), sequence_hold}, {media::release(*key)}};
+		run->final_release = media::release(*key);
+		run->reservation = run->manual->reserve(control::ReportKind::absolute_mouse, true, true, control::allow_manual);
+		if (!run->reservation) return api::err(res, -3, "HID control is busy");
+		run->owns = [lease = *lease] { return ws::allows_input_lease(lease); };
+		run->cancelled = [id = req.id] { return !http::request_open(id); };
+		run->finished = [id = req.id, name = *name](std::string error, bool owner_changed) {
+			http::Response out;
+			if (owner_changed) api::err(out, input_owner_code, "another session holds input control");
+			else if (!error.empty()) {
+				log::error("media key {} failed: {}", name, error);
+				api::err(out, -3, "media key failed");
+			} else api::ok(out);
+			http::complete(id, std::move(out));
+		};
+		res.pending = true;
 		run->start();
 	}));
 

@@ -10,6 +10,7 @@ import { MenuItem } from '@/components/menu-item.tsx';
 import { MobileMenuItemContext } from '@/components/mobile-menu-context.ts';
 
 import { LeaderKey } from './leader-key.tsx';
+import { MediaKeys } from './media-keys.tsx';
 import { Paste } from './paste.tsx';
 import { Sequences } from './sequences.tsx';
 import { Shortcuts } from './shortcuts';
@@ -27,6 +28,7 @@ export const Keyboard = ({ quickAccess = false }: { quickAccess?: boolean }) => 
       <VirtualKeyboard />
       <Shortcuts />
       <Sequences />
+      <MediaKeys />
       {account.role === 'admin' && <LeaderKey />}
     </div>
   );

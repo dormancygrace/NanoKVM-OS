@@ -3,6 +3,7 @@
 #include "ai/files.hpp"
 #include "ai/json.hpp"
 #include "ai/keys.hpp"
+#include "input/media_keys.hpp"
 #include "common/base64.hpp"
 #include "common/log.hpp"
 #include "common/text.hpp"
@@ -177,15 +178,21 @@ const std::vector<Tool> &all_tools()
 	return tools;
 }
 
-bool host_tool(const std::string &name) { return name == "power" || name == "virtual_media" || name == "wake_on_lan"; }
+bool host_tool(const std::string &name)
+{
+	return name == "power" || name == "press_system_key" || name == "virtual_media" || name == "wake_on_lan";
+}
+bool media_tool(const std::string &name) { return name == "press_media_key" || name == "press_system_key"; }
 
 // The tools of a request: host control while allowed, screen_text while text recognition is available (with its
-// languages), power only with a power control.
+// languages), power only with a power control, the media and system keys while the USB profile has them.
 std::vector<Tool> tool_set(bool control, bool text, const Devices &devices)
 {
 	std::vector<Tool> out;
+	bool media = devices.media_keys && devices.media_keys();
 	for (const auto &t : all_tools()) {
 		if (host_tool(t.name) && !control) continue;
+		if (media_tool(t.name) && !media) continue;
 		if (t.name == "power" && !devices.power) continue;
 		if (t.name == "screen_text" && !text) continue;
 		Tool copy = t;
@@ -670,6 +677,14 @@ struct Remote {
 		return error.empty() ? "HID write failed" : error;
 	}
 	void write_quiet(HidDevice d, const Report &r) const { (void)write_release(d, r); }
+	// The release that ends a press: written also when a takeover cancelled the operation during the hold, so the
+	// key or button comes up; the cancel's cause comes first, then the write's error.
+	std::string finish(HidDevice d, const Report &r) const
+	{
+		auto error = write_release(d, r);
+		if (auto c = context_error(); !c.empty()) return c;
+		return error;
+	}
 
 	std::string type_text(const std::vector<Report> &reports, long long delay_ms) const
 	{
@@ -691,6 +706,22 @@ struct Remote {
 		return {};
 	}
 
+	// One media or system key (input/media_keys.hpp): down, held, up.
+	std::string press_media(const Report &down, const Report &up, long long hold_ms) const
+	{
+		std::lock_guard lock(remote_mu);
+		if (auto e = context_error(); !e.empty()) return e;
+		if (auto e = write(HidDevice::media, down); !e.empty()) {
+			write_quiet(HidDevice::media, up);
+			return e;
+		}
+		if (auto e = sleep(hold_ms); !e.empty()) {
+			write_quiet(HidDevice::media, up);
+			return e;
+		}
+		return finish(HidDevice::media, up);
+	}
+
 	std::string press_keys(const Report &report, long long hold_ms) const
 	{
 		std::lock_guard lock(remote_mu);
@@ -703,7 +734,7 @@ struct Remote {
 			write_quiet(HidDevice::keyboard, key_up);
 			return e;
 		}
-		return write(HidDevice::keyboard, key_up);
+		return finish(HidDevice::keyboard, key_up);
 	}
 
 	std::string move_absolute(double x, double y) const
@@ -733,7 +764,7 @@ struct Remote {
 			write_quiet(HidDevice::absolute, release);
 			return e;
 		}
-		return write(HidDevice::absolute, release);
+		return finish(HidDevice::absolute, release);
 	}
 
 	std::string move_relative(long long dx, long long dy) const
@@ -1032,6 +1063,54 @@ ToolResult press_keys(Call &c)
 	return ok_result();
 }
 
+constexpr long long media_hold_ms = 100;
+
+const input::media::Key *media_key(Call &c, bool system, std::string &error)
+{
+	std::string name = arg_string(c.args, "key");
+	auto key = input::media::find(name);
+	if (!key || key->system != system) {
+		error = "unknown key: " + name;
+		return nullptr;
+	}
+	if (!c.devices.media_keys || !c.devices.media_keys()) {
+		error = "media and system keys need the absolute pointer of the normal USB profile: turn on the absolute "
+		        "pointer in Settings > USB (the legacy firmware compatibility mode has no such keys)";
+		return nullptr;
+	}
+	return key;
+}
+
+ToolResult press_media_key(Call &c)
+{
+	std::string error;
+	auto key = media_key(c, false, error);
+	if (!key) return go_error(error);
+	Begun b;
+	if (!begin(control::OperationKind::hid, b, error)) return go_error(error);
+	Remote remote{*c.devices.hid, b.op};
+	if (auto e = remote.press_media(input::media::press(*key), input::media::release(*key), media_hold_ms); !e.empty())
+		return go_error(e);
+	return ok_result();
+}
+
+// A host control tool, as power: in MCP mode while the switch allows it, then an HID operation.
+ToolResult press_system_key(Call &c)
+{
+	std::string error;
+	auto key = media_key(c, true, error);
+	if (!key) return go_error(error);
+	ControlHold h;
+	if (!begin_control(h, error)) return go_error(error);
+	Begun b;  // the operation only: the control hold above is the write hold; its destructor ends the operation
+	b.op = control::begin_operation(control::OperationKind::hid, error);
+	if (!b.op) return go_error(error);
+	Remote remote{*c.devices.hid, b.op};
+	if (auto e = remote.press_media(input::media::press(*key), input::media::release(*key), media_hold_ms); !e.empty())
+		return go_error(e);
+	return ok_result();
+}
+
 bool normalized_coordinates(const Value &args, double &x, double &y, std::string &error)
 {
 	auto ox = arg_opt_double(args, "x"), oy = arg_opt_double(args, "y");
@@ -1192,6 +1271,7 @@ Value host_state_output(const HostState &h)
 	keyboard.set("capsLock", Value::boolean(h.caps_lock));
 	keyboard.set("numLock", Value::boolean(h.num_lock));
 	keyboard.set("scrollLock", Value::boolean(h.scroll_lock));
+	if (!h.keyboard_protocol.empty()) keyboard.set("protocol", Value::string(h.keyboard_protocol));
 	Value out = Value::object();
 	out.set("power", power);
 	out.set("video", video);
@@ -1328,6 +1408,8 @@ ToolResult run_tool(const std::string &name, Devices &devices, const Value &args
 	Call c{devices, args, name};
 	if (name == "type_text") return type_text(c);
 	if (name == "press_keys") return press_keys(c);
+	if (name == "press_media_key") return press_media_key(c);
+	if (name == "press_system_key") return press_system_key(c);
 	if (name == "move_mouse") return move_mouse(c);
 	if (name == "click_mouse") return click_mouse(c);
 	if (name == "drag_mouse") return drag_mouse(c);

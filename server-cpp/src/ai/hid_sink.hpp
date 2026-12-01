@@ -1,8 +1,8 @@
 #pragma once
 
 // Where the AI families' HID reports go: the server writes them to the USB gadget (keyboard /dev/hidg0, relative
-// mouse /dev/hidg1, absolute mouse /dev/hidg2) through the input lane of the AI operation, the differential check
-// records them.
+// mouse /dev/hidg1, absolute mouse /dev/hidg2, and media keys: report-ID reports on /dev/hidg2, input/hid.hpp)
+// through the input lane of the AI operation, the differential check records them.
 
 #include <cstdint>
 #include <memory>
@@ -15,7 +15,7 @@ class Cancel;
 
 namespace nkos::ai {
 
-enum class HidDevice { keyboard, relative, absolute };
+enum class HidDevice { keyboard, relative, absolute, media };
 
 struct HidSink {
 	virtual ~HidSink() = default;

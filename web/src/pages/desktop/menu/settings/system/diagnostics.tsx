@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { downloadDevArchive, downloadDiagnosticsReport, getDiagnostics } from '@/api/vm';
 import { formatDeviceTime } from '@/lib/date-time.ts';
 import { showRequestError } from '@/lib/show-request-error.ts';
+import { modeOf, type UsbRole } from '@/lib/usb-composition.ts';
 import { timePreferencesAtom } from '@/hooks/useDeviceTime.ts';
 import { Panel, StatusBadge } from '@/components/ui/settings.tsx';
 
@@ -36,7 +37,7 @@ type Snapshot = {
     edidState: string;
     state: string;
   };
-  usb: { selected: string[]; binding: Item };
+  usb: { role?: UsbRole; selected: string[]; binding: Item };
   apk: {
     state: string;
     errorCategory?: string;
@@ -71,7 +72,8 @@ function diagnosticProblems(snapshot: Snapshot, label: (key: string) => string):
   if (snapshot.video.enabled) check(label('capture'), { state: snapshot.video.state });
   if (['error', 'power-cycle-pending'].includes(snapshot.video.edidState))
     problems.push({ label: label('edid'), item: { state: snapshot.video.edidState } });
-  if (snapshot.usb.selected.length > 0) check(label('binding'), snapshot.usb.binding);
+  if (snapshot.usb.selected.length > 0 || snapshot.usb.binding.state === 'error')
+    check(label('binding'), snapshot.usb.binding);
   if (snapshot.firewall.state === 'error')
     problems.push({ label: label('firewall'), item: snapshot.firewall });
   for (const service of snapshot.services)
@@ -200,7 +202,9 @@ const DiagnosticsStatus = () => {
   );
 
   const problems = snapshot ? diagnosticProblems(snapshot, tr) : [];
-  const usbOff = !!snapshot && snapshot.usb.selected.length === 0;
+  const usbMode =
+    snapshot && modeOf(snapshot.usb.role ?? 'gadget', snapshot.usb.selected.length > 0);
+  const usbOff = usbMode === 'disabled' && snapshot?.usb.binding.state !== 'error';
   const running = snapshot?.services.filter((service) => good(service.state)) ?? [];
   const optionalIdle =
     snapshot?.services.filter(
@@ -332,6 +336,8 @@ const DiagnosticsStatus = () => {
               {card(
                 tr('usb'),
                 <>
+                  {snapshot.usb.role &&
+                    line(t('settings.usb.role.label'), t(`settings.usb.role.${usbMode}.title`))}
                   <div className="text-sm">
                     {tr('binding')}: {state(snapshot.usb.binding, usbOff)}
                   </div>

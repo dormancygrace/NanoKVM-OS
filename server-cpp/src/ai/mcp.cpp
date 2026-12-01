@@ -1466,29 +1466,56 @@ const char *screen_state_name(const std::string &cls)
 
 ToolResult screen_state(Call &c)
 {
+	// A read operation of the caller's: its end (a cancelled run) gives the classifier's answer up.
+	Begun b;
 	std::string cls, error;
+	if (!begin(c.caller, control::OperationKind::read_only, b, error)) return go_error(error);
 	double score = 0;
-	if (!c.devices.screen_state(cls, score, error)) return go_error(error.empty() ? "the screen could not be classified" : error);
+	if (!c.devices.screen_state(cls, score, error, [&] { return b.op->cancelled(); }))
+		return go_error(b.op->cancelled() ? b.op->cause() : error.empty() ? "the screen could not be classified" : error);
 	Value out = Value::object();
 	out.set("state", Value::string(screen_state_name(cls)));
 	out.set("score", Value::number(std::round(score * 1000) / 1000));
 	return with_output(out);
 }
 
-// How much two pictures of the screen differ: the mean difference of their bytes (0 to 255); 255 when they cannot
-// be compared.
-double thumb_difference(const std::vector<unsigned char> &a, const std::vector<unsigned char> &b)
+// How much two pictures of the screen differ. whole: the mean difference of their bytes (0 to 255). local: the
+// largest such mean over one block of 16x16 pixels, when the size of a plane is known: a dialog or a menu changes
+// a few blocks completely and the whole picture hardly at all. Two empty pictures (no signal) do not differ; an
+// empty one and a picture, or pictures of different sizes, differ as much as pictures can.
+struct ThumbDifference {
+	double whole = 0, local = 0;
+};
+
+ThumbDifference thumb_difference(const std::vector<unsigned char> &a, const std::vector<unsigned char> &b, int width, int height)
 {
-	if (a.empty() || a.size() != b.size()) return 255;
+	if (a.empty() && b.empty()) return {};
+	if (a.size() != b.size()) return {255, 255};
+	auto diff = [&](std::size_t i) { return static_cast<unsigned>(a[i] > b[i] ? a[i] - b[i] : b[i] - a[i]); };
 	unsigned long long sum = 0;
-	for (std::size_t i = 0; i < a.size(); i++) sum += static_cast<unsigned>(a[i] > b[i] ? a[i] - b[i] : b[i] - a[i]);
-	return static_cast<double>(sum) / static_cast<double>(a.size());
+	for (std::size_t i = 0; i < a.size(); i++) sum += diff(i);
+	ThumbDifference d{static_cast<double>(sum) / static_cast<double>(a.size()), 0};
+	const int block = 16;
+	std::size_t plane = width > 0 && height > 0 ? std::size_t(width) * std::size_t(height) : 0;
+	if (plane == 0 || a.size() % plane != 0) return d;
+	std::size_t planes = a.size() / plane;
+	for (int top = 0; top + block <= height; top += block)
+		for (int left = 0; left + block <= width; left += block) {
+			unsigned long long part = 0;
+			for (std::size_t p = 0; p < planes; p++)
+				for (int y = top; y < top + block; y++)
+					for (int x = left; x < left + block; x++) part += diff(p * plane + std::size_t(y) * std::size_t(width) + std::size_t(x));
+			d.local = std::max(d.local, static_cast<double>(part) / static_cast<double>(planes * block * block));
+		}
+	return d;
 }
 
-// A change is more than a cursor blinking or video noise (the screen watch's level); still is two pictures in a row
-// this close for still_ms.
-constexpr double screen_changed_level = 2.0, screen_still_level = 0.5;
+// A change is more than a cursor blinking or video noise: the whole picture by the screen watch's level, or one
+// block of it clearly (a dialog, a menu). Still is two pictures in a row closer than that for still_ms.
+constexpr ThumbDifference screen_changed_level{2.0, 24.0}, screen_still_level{0.5, 8.0};
 constexpr int screen_poll_ms = 250, screen_still_ms = 750;
+
+bool over(const ThumbDifference &d, const ThumbDifference &level) { return d.whole > level.whole || d.local > level.local; }
 
 ToolResult wait_for_screen(Call &c)
 {
@@ -1501,23 +1528,27 @@ ToolResult wait_for_screen(Call &c)
 	using Clock = std::chrono::steady_clock;
 	auto started = Clock::now(), deadline = started + std::chrono::milliseconds(timeout);
 	auto waited = [&] { return static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - started).count()); };
+	auto differs = [&](const std::vector<unsigned char> &x, const std::vector<unsigned char> &y, const ThumbDifference &level) {
+		return over(thumb_difference(x, y, c.devices.thumb_width, c.devices.thumb_height), level);
+	};
+	// (an empty picture is the screen without a signal: a signal that comes or goes is a change like any other)
 	std::vector<unsigned char> first, last, now;
 	if (!c.devices.screen_thumb(first, error)) return go_error(error.empty() ? "the screen could not be read" : error);
 	last = first;
-	bool changed = false, still = false;
-	Clock::time_point still_since{};
+	bool changed = false, still = false, signal = !first.empty();
+	// Still counts from the first picture: a screen that is already at rest is stable without a change.
+	auto still_since = Clock::now();
 	while (Clock::now() < deadline) {
 		auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now());
 		if (!b.op->sleep(std::min(left, std::chrono::milliseconds(screen_poll_ms)))) return go_error(b.op->cause());
 		if (!c.devices.screen_thumb(now, error)) return go_error(error.empty() ? "the screen could not be read" : error);
-		if (!changed && thumb_difference(first, now) > screen_changed_level) {
+		signal = !now.empty();
+		if (!changed && differs(first, now, screen_changed_level)) {
 			changed = true;
 			if (!stable) break;
 		}
-		if (changed) {
-			// Still: nothing moved between this picture and the one before, for long enough.
-			if (thumb_difference(last, now) > screen_still_level) still_since = {};
-			else if (still_since == Clock::time_point{}) still_since = Clock::now();
+		if (stable) {
+			if (differs(last, now, screen_still_level)) still_since = Clock::now();
 			else if (Clock::now() - still_since >= std::chrono::milliseconds(screen_still_ms)) {
 				still = true;
 				break;
@@ -1530,6 +1561,7 @@ ToolResult wait_for_screen(Call &c)
 	if (stable) out.set("stable", Value::boolean(still));
 	out.set("timedOut", Value::boolean(stable ? !still : !changed));
 	out.set("waitedMs", Value::number(waited()));
+	if (!signal) out.set("signal", Value::boolean(false));
 	return with_output(out);
 }
 
@@ -1549,7 +1581,10 @@ ToolResult capture(Call &c)
 {
 	std::string action = arg_string(c.args, "action");
 	if (action == "start" || action == "stop") {
-		if (c.caller.host_switch && !host_control_allowed()) return go_error("host control is off (Settings > AI > MCP)");
+		// Like the power tools: in the caller's control mode, and for an MCP client while its switch allows it.
+		ControlHold h;
+		std::string error;
+		if (!begin_control(c.caller, h, error)) return go_error(error);
 		if (auto e = c.devices.set_capture(action == "start"); !e.empty()) return go_error(e);
 	} else if (action != "status") {
 		return go_error("unknown capture action: " + action);
@@ -1570,16 +1605,20 @@ constexpr std::size_t serial_text_limit = 8192;
 
 ToolResult serial_console(Call &c)
 {
-	if (c.caller.host_switch && !host_control_allowed()) return go_error("host control is off (Settings > AI > MCP)");
+	// Like the power tools: a console acts on the computer, so it runs in the caller's control mode, and for an MCP
+	// client while its switch allows it. Reading counts too: it takes the output away from every other reader.
+	ControlHold h;
+	std::string error;
+	if (!begin_control(c.caller, h, error)) return go_error(error);
 	std::string send = arg_string(c.args, "text");
-	bool enter = true;
+	// A line of a console ends with a carriage return. Without text the call only reads: Enter is pressed then
+	// only when it is asked for, since a bare Enter answers whatever the console is waiting on.
+	bool enter = !send.empty();
 	if (auto e = arg(c.args, "enter"); e && e->is_bool()) enter = e->b;
-	// A line of a console ends with a carriage return. Without text and without Enter the call only reads.
 	if (enter) send += "\r";
 	int wait = static_cast<int>(std::clamp<long long>(arg_opt_int(c.args, "waitMs").value_or(2000), 100, 10000));
 	// A read operation of the caller's: its end (a cancelled run) ends the wait for output.
 	Begun b;
-	std::string error;
 	if (!begin(c.caller, control::OperationKind::read_only, b, error)) return go_error(error);
 	auto op = b.op;
 	Devices::SerialReply r = c.devices.serial(send, wait, [op] { return op->cancelled(); });

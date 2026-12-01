@@ -49,25 +49,34 @@ const Info *find(std::string_view name);
 struct Permissions {
 	std::map<std::string, Choice, std::less<>> agent;
 	std::map<std::string, bool, std::less<>> mcp;
+	// The file is there and its choices could not be read: nothing is allowed, since a tool the administrator
+	// switched off must not come back because the file broke.
+	bool unknown = false;
 	// Whether who has the tool at all (the agent: allowed or asked for): the choice, else the default; an unknown
 	// tool is nobody's.
 	bool allows(Who who, std::string_view tool) const;
 	// The agent's choice for the tool (deny for an unknown one).
 	Choice agent_choice(std::string_view tool) const;
 };
-// The saved choices; an absent file is none. false with error when the file cannot be read or is not such a file.
+// The saved choices; an absent file is none. false with error when the file cannot be read or is not such a file:
+// permissions then allow nothing.
 bool load(Permissions &permissions, std::string &error);
-// The choices now, for one request: a file that cannot be read gives the defaults with the error logged.
+// The choices now, for one request: a file that cannot be read allows nothing, with the error logged.
 Permissions current();
 // Changes choices and saves: changes maps a tool to "allow", "deny", for the agent also "ask", or "default" (the
-// choice is forgotten). "" or the error; nothing is saved when a name or a value is not known.
+// choice is forgotten). "" or the error; nothing is saved when a name or a value is not known. A file that is not
+// a permissions file is replaced by the changes alone, which is how the page repairs it.
 std::string change(Who who, const std::map<std::string, std::string> &changes);
+// "" when change would take these changes, else its error for the first name or value it would not: for a caller
+// that saves two sections and must refuse both when either is wrong.
+std::string check(Who who, const std::map<std::string, std::string> &changes);
 // Whether the tool is allowed for who now.
 bool allowed(Who who, std::string_view tool);
 
 // The catalogue with the choices, as the page reads it:
 // {"tools":[{"name":"power","group":"power","agent":"ask","agentDefault":"ask","mcp":"allow","mcpDefault":"allow",
-// "available":true}]}. available: the names of the tools this device has now (mcp::available_tools).
+// "available":true}]}, with "damaged":true when the choices could not be read (every tool then shows as off).
+// available: the names of the tools this device has now (mcp::available_tools).
 std::string json(const Permissions &permissions, const std::vector<std::string> &available);
 
 } // namespace nkos::ai::tools

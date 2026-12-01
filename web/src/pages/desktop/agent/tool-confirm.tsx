@@ -18,8 +18,8 @@ import { summarizeToolCall } from './tool-call-summary.ts';
 export const ToolConfirm = () => {
   const { t } = useTranslation();
   const [questions, setQuestions] = useState<GatewayToolConfirm[]>([]);
-  // The id being answered: its buttons wait for the server to take it away.
-  const [answering, setAnswering] = useState('');
+  // The ids being answered: their buttons wait for the server to take the question away.
+  const [answering, setAnswering] = useState<ReadonlySet<string>>(new Set());
 
   useEffect(() => {
     const off = [
@@ -41,7 +41,7 @@ export const ToolConfirm = () => {
   }, []);
 
   function answer(id: string, decision: GatewayToolConfirmDecision) {
-    setAnswering(id);
+    setAnswering((current) => new Set(current).add(id));
     if (!agentGateway.answerToolConfirm(id, decision)) {
       setQuestions((current) => current.filter((item) => item.id !== id));
     }
@@ -71,14 +71,14 @@ export const ToolConfirm = () => {
             <Button
               size="small"
               danger
-              disabled={answering === question.id}
+              disabled={answering.has(question.id)}
               onClick={() => answer(question.id, 'deny')}
             >
               {t('picoclaw.confirm.deny')}
             </Button>
             <Button
               size="small"
-              disabled={answering === question.id}
+              disabled={answering.has(question.id)}
               onClick={() => answer(question.id, 'chat')}
             >
               {t('picoclaw.confirm.chat')}
@@ -86,7 +86,7 @@ export const ToolConfirm = () => {
             <Button
               size="small"
               type="primary"
-              disabled={answering === question.id}
+              disabled={answering.has(question.id)}
               onClick={() => answer(question.id, 'once')}
             >
               {t('picoclaw.confirm.once')}

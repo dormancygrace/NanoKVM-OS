@@ -19,7 +19,9 @@ export type AITool = {
   available: boolean;
 };
 
-export type AITools = { tools: AITool[] };
+// damaged: the saved choices could not be read, so every tool is off until
+// a change writes them again.
+export type AITools = { tools: AITool[]; damaged?: boolean };
 
 // A choice per tool: "default" forgets it.
 export type AIToolAgentChoice = 'allow' | 'ask' | 'deny';

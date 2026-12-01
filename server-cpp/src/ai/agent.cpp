@@ -1048,12 +1048,10 @@ void mcp_handler(http::Request &req, http::Response &res, std::uint64_t ticket)
 
 void get_tools(http::Request &, http::Response &res)
 {
-	tools::Permissions permissions;
-	std::string error;
-	if (!tools::load(permissions, error)) return write_error(res, make_error(code_runtime_unavailable, error));
+	// A file whose choices cannot be read is shown as it acts (every tool off), so that the page can replace it.
 	std::vector<std::string> available;
 	if (platform().tools) available = mcp::available_tools(*platform().tools);
-	write_success(res, tools::json(permissions, available));
+	write_success(res, tools::json(tools::current(), available));
 }
 
 // {"agent":{"power":"allow"},"mcp":{"type_text":"deny","screenshot":"default"}}: either section may be absent.
@@ -1070,13 +1068,10 @@ void set_tools(http::Request &req, http::Response &res)
 			changes[who][tool] = choice.str;
 		}
 	}
-	// Both sections are checked before either is saved.
-	for (const auto &section : changes)
-		for (const auto &[tool, choice] : section) {
-			if (!tools::find(tool)) return write_error(res, make_error(code_invalid_request, "unknown tool: " + tool));
-			if (choice != "allow" && choice != "deny" && choice != "default")
-				return write_error(res, make_error(code_invalid_request, "unknown permission for " + tool + ": " + choice));
-		}
+	// Both sections are checked before either is saved, by the rule that saves them.
+	for (int who = 0; who < 2; who++)
+		if (auto e = tools::check(who == 0 ? tools::Who::agent : tools::Who::mcp, changes[who]); !e.empty())
+			return write_error(res, make_error(code_invalid_request, e));
 	for (int who = 0; who < 2; who++) {
 		if (changes[who].empty()) continue;
 		if (auto e = tools::change(who == 0 ? tools::Who::agent : tools::Who::mcp, changes[who]); !e.empty())

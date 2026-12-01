@@ -406,7 +406,7 @@ void usb_status(Snapshot &s)
 	                                           {"audio", c.audio}};
 	for (auto [name, on] : devices)
 		if (on) s.usb_selected.emplace_back(name);
-	if (s.usb_role != "gadget") {
+	if (s.usb_role != "gadget" || usb::empty(c)) {
 		auto error = usb::verify_role_at(usb::usb_role_switch_glob, paths().gadget_dir, s.usb_role, c);
 		if (error.empty()) s.usb_binding = {"disabled", "gadget binding is disabled in this USB mode"};
 		else s.usb_binding = {"error", error};

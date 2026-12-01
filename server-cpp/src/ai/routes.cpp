@@ -338,7 +338,8 @@ mcp::Devices &mcp_devices()
 			score = verdict->score;
 			return true;
 		};
-		x.screen_thumb = [](std::vector<unsigned char> &thumb, std::string &error) {
+		x.screen_thumb = [](std::vector<unsigned char> &thumb, std::string &error, std::chrono::steady_clock::time_point until,
+		                    const std::function<bool()> &cancelled) {
 			auto done = std::make_shared<std::promise<std::pair<std::optional<video::screen_watch::Planes>, std::string>>>();
 			auto future = done->get_future();
 			loop::post([done] {
@@ -346,13 +347,18 @@ mcp::Devices &mcp_devices()
 					done->set_value({std::move(t), std::move(e)});
 				});
 			});
+			// The caller's time and its cancellation hold here too: a read can take seconds (a capture that is
+			// waking), and its picture, when it comes after them, goes nowhere.
+			using Clock = std::chrono::steady_clock;
+			while (future.wait_until(std::min(until, Clock::now() + std::chrono::milliseconds(50))) != std::future_status::ready)
+				if (Clock::now() >= until || (cancelled && cancelled()) || loop::stopping()) return mcp::Devices::Thumb::late;
 			auto [picture, why] = future.get();
 			if (!picture) {
 				error = why;
-				return false;
+				return mcp::Devices::Thumb::failed;
 			}
 			thumb = std::move(*picture);
-			return true;
+			return mcp::Devices::Thumb::ok;
 		};
 		x.host_sensors = [](bool &on) { return usb::host_sensors_status(on); };
 		x.thumb_width = video::screen_watch::thumb_width;

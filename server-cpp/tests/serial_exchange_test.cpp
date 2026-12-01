@@ -116,6 +116,13 @@ int main()
 		CHECK(ms_since(start) >= 650, std::to_string(ms_since(start)));
 	}
 	{
+		// A call that was given up before it could type types nothing.
+		Host host([](const std::string &) { return std::string(); });
+		auto r = serial_exchange::run(host.port, "rm -rf /\r", 1000ms, 4096, [] { return true; });
+		std::this_thread::sleep_for(100ms);
+		CHECK(r.state == "cancelled" && r.text.empty() && host.received.empty(), r.state + " " + host.received);
+	}
+	{
 		// A command that prints after a pause: the echo of what was typed is not taken for its answer.
 		Host host([](const std::string &received) { return received.ends_with("\r") ? std::string("make\r\n") : std::string(); });
 		std::thread late([&] {

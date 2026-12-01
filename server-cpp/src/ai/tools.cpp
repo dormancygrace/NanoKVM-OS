@@ -35,7 +35,6 @@ Read read(Value &root, std::string &error)
 		error = permissions_file + ": " + err->message;
 		return Read::damaged;
 	}
-	if (v.is_null()) return Read::ok;
 	if (!v.is_object()) {
 		error = permissions_file + ": not an object";
 		return Read::damaged;
@@ -44,21 +43,32 @@ Read read(Value &root, std::string &error)
 	return Read::ok;
 }
 
-void choices(const Value &root, Permissions &out)
+// The choices of both clients. false with error when what this server knows in the file is not what it writes: a
+// client's part that is not an object, or a tool of the catalogue with anything but a choice of that client ("ask"
+// is the agent's only). Reading such a file as "no choice" would give the tool its default back. A name this
+// server does not know is a later version's and is left.
+bool choices(const Value &root, Permissions &out, std::string &error)
 {
 	for (Who who : {Who::agent, Who::mcp}) {
 		const Value *section = root.get(who_name(who));
-		if (!section || !section->is_object()) continue;
+		if (!section) continue;
+		if (!section->is_object()) {
+			error = permissions_file + ": "" + who_name(who) + "" is not an object";
+			return false;
+		}
 		for (const auto &[name, value] : section->obj) {
-			if (!value.is_string() || !find(name)) continue;
-			bool allow = value.str == "allow", deny = value.str == "deny", ask = value.str == "ask";
-			if (who == Who::mcp) {
-				if (allow || deny) out.mcp[name] = allow;
-			} else if (allow || deny || ask) {
-				out.agent[name] = allow ? Choice::allow : ask ? Choice::ask : Choice::deny;
+			if (!find(name)) continue;
+			bool allow = value.is_string() && value.str == "allow", deny = value.is_string() && value.str == "deny";
+			bool ask = who == Who::agent && value.is_string() && value.str == "ask";
+			if (!allow && !deny && !ask) {
+				error = permissions_file + ": "" + who_name(who) + "" has no valid choice for " + name;
+				return false;
 			}
+			if (who == Who::mcp) out.mcp[name] = allow;
+			else out.agent[name] = allow ? Choice::allow : ask ? Choice::ask : Choice::deny;
 		}
 	}
+	return true;
 }
 
 } // namespace
@@ -84,17 +94,17 @@ const std::vector<Info> &catalogue()
 {
 	const Choice yes = Choice::allow, ask = Choice::ask;
 	static const std::vector<Info> all = {
-	    {"screenshot", Group::view, yes, true},      {"screen_text", Group::view, yes, true},
-	    {"screen_state", Group::view, yes, true},    {"wait_for_screen", Group::view, yes, true},
-	    {"host_status", Group::view, yes, true},     {"host_sensors", Group::view, yes, true},
-	    {"type_text", Group::input, yes, true},      {"press_keys", Group::input, yes, true},
-	    {"click_mouse", Group::input, yes, true},    {"move_mouse", Group::input, yes, true},
-	    {"drag_mouse", Group::input, yes, true},     {"scroll_mouse", Group::input, yes, true},
-	    {"press_media_key", Group::input, yes, true},
-	    {"power", Group::power, ask, true},          {"press_system_key", Group::power, ask, true},
-	    {"wake_on_lan", Group::power, ask, true},    {"virtual_media", Group::media, ask, true},
-	    {"serial_console", Group::console, ask, true},
-	    {"capture", Group::device, ask, true},       {"notify_user", Group::device, ask, true},
+	    {"screenshot", Group::view, yes, true, false},      {"screen_text", Group::view, yes, true, false},
+	    {"screen_state", Group::view, yes, true, false},    {"wait_for_screen", Group::view, yes, true, false},
+	    {"host_status", Group::view, yes, true, false},     {"host_sensors", Group::view, yes, true, false},
+	    {"type_text", Group::input, yes, true, false},      {"press_keys", Group::input, yes, true, false},
+	    {"click_mouse", Group::input, yes, true, false},    {"move_mouse", Group::input, yes, true, false},
+	    {"drag_mouse", Group::input, yes, true, false},     {"scroll_mouse", Group::input, yes, true, false},
+	    {"press_media_key", Group::input, yes, true, false},
+	    {"power", Group::power, ask, true, true},           {"press_system_key", Group::power, ask, true, true},
+	    {"wake_on_lan", Group::power, ask, true, true},     {"virtual_media", Group::media, ask, true, true},
+	    {"serial_console", Group::console, ask, true, true},
+	    {"capture", Group::device, ask, true, true},        {"notify_user", Group::device, ask, true, false},
 	};
 	return all;
 }
@@ -135,7 +145,11 @@ bool load(Permissions &permissions, std::string &error)
 			return false;
 		}
 	}
-	choices(root, permissions);
+	if (!choices(root, permissions, error)) {
+		permissions = {};
+		permissions.unknown = true;
+		return false;
+	}
 	return true;
 }
 
@@ -157,25 +171,43 @@ std::string check(Who who, const std::map<std::string, std::string> &changes)
 	return {};
 }
 
-std::string change(Who who, const std::map<std::string, std::string> &changes)
+std::string change(const Changes &c)
 {
-	if (auto e = check(who, changes); !e.empty()) return e;
+	if (auto e = check(Who::agent, c.agent); !e.empty()) return e;
+	if (auto e = check(Who::mcp, c.mcp); !e.empty()) return e;
 	std::lock_guard lock(file_mu);
 	Value root;
 	std::string error;
-	// A file that is not a permissions file is replaced: nothing in it can be kept.
-	if (read(root, error) == Read::unreadable) return error;
-	Value section = Value::object();
-	if (const Value *old = root.get(who_name(who)); old && old->is_object()) section = *old;
-	for (const auto &[name, value] : changes) {
-		if (value == "default") {
-			section.erase(name);
-			continue;
+	Read state = read(root, error);
+	if (state == Read::unreadable) return error;
+	// Whether what this server knows in the file can be read: a change to one tool of a file that cannot would
+	// write the file anew with every other tool at its default.
+	Permissions before;
+	bool damaged = state == Read::damaged || !choices(root, before, error);
+	if (damaged && !c.reset) return "the saved choices cannot be read (" + error + "): restore the defaults first";
+	if (damaged) root = Value::object();
+	for (Who who : {Who::agent, Who::mcp}) {
+		const auto &changes = who == Who::agent ? c.agent : c.mcp;
+		Value section = Value::object();
+		// (a reset forgets this client's choices; what a later version wrote for a tool of its own stays)
+		if (const Value *old = root.get(who_name(who)); old && old->is_object())
+			for (const auto &[name, value] : old->obj)
+				if (!c.reset || !find(name)) section.set(name, value);
+		for (const auto &[name, value] : changes) {
+			if (value == "default") section.erase(name);
+			else section.set(name, Value::string(value));
 		}
-		section.set(name, Value::string(value));
+		if (!section.obj.empty() || root.get(who_name(who))) root.set(who_name(who), section);
 	}
-	root.set(who_name(who), section);
+	// One write for both clients: either all of the request is saved or none of it.
 	return save_file(permissions_file, json::marshal(root) + "\n", ".ai-tools.json.", "AI tool permissions");
+}
+
+std::string change(Who who, const std::map<std::string, std::string> &changes)
+{
+	Changes c;
+	(who == Who::agent ? c.agent : c.mcp) = changes;
+	return change(c);
 }
 
 bool allowed(Who who, std::string_view tool) { return current().allows(who, tool); }
@@ -191,8 +223,8 @@ std::string json(const Permissions &permissions, const std::vector<std::string> 
 	for (const auto &info : catalogue()) {
 		out += std::string(first ? "" : ",") + "{\"name\":" + q(info.name) + ",\"group\":" + q(group_name(info.group)) + ",\"agent\":" +
 		       q(choice_name(permissions.agent_choice(info.name))) + ",\"agentDefault\":" + q(choice_name(info.agent_default)) + ",\"mcp\":" +
-		       q(mcp(permissions.allows(Who::mcp, info.name))) + ",\"mcpDefault\":" + q(mcp(info.mcp_default)) + ",\"available\":" +
-		       b(has(info.name)) + "}";
+		       q(mcp(permissions.allows(Who::mcp, info.name))) + ",\"mcpDefault\":" + q(mcp(info.mcp_default)) + ",\"host\":" +
+		       b(info.host) + ",\"available\":" + b(has(info.name)) + "}";
 		first = false;
 	}
 	return out + (permissions.unknown ? "],\"damaged\":true}" : "]}");

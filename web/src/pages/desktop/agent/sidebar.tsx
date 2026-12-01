@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Button, Modal } from 'antd';
 import { useSetAtom } from 'jotai';
 import {
@@ -8,11 +9,12 @@ import {
   WifiOffIcon
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 
-import { carryConversation, closeGateway, forgetCarriedConversation } from '@/api/agent-gateway.ts';
+import { closeGateway } from '@/api/agent-gateway.ts';
 import { agentChatOpenAtom } from '@/jotai/agent.ts';
 
+import { handoffOf, handoffState, type Handoff } from './handoff.ts';
 import { MessageInput } from './message-input.tsx';
 import { MessageList } from './message-list.tsx';
 import { canConnectGateway, deriveAgentControlViewModel } from './runtime-view.ts';
@@ -26,16 +28,24 @@ import { useSidebar } from './use-sidebar.ts';
 
 // The chat with the assistant. Beside the remote screen it is a panel that
 // closes (no props). On its own page (pages/agent) the page says where its two
-// ways out lead: onClose, and onOpenScreen to the remote screen.
+// ways out lead: onClose, and onOpenScreen to the remote screen, which is
+// given what the navigation there must carry for the conversation to go on.
 export const Sidebar = ({
   onClose,
   onOpenScreen
 }: {
   onClose?: () => void;
-  onOpenScreen?: () => void;
+  onOpenScreen?: (carry?: Handoff) => void;
 } = {}) => {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const location = useLocation();
+  // The conversation the navigation that led here carries, read once: this
+  // opening continues it. Once it has, the navigation's state is emptied, so
+  // that a reload or a step back in the history does not take it up again.
+  const [carried] = useState(() => handoffOf(location.state));
+  const onCarriedTaken = () =>
+    navigate(location.pathname + location.search, { replace: true, state: null });
   const [modal, contextHolder] = Modal.useModal();
   const setIsChatOpen = useSetAtom(agentChatOpenAtom);
   const {
@@ -83,7 +93,7 @@ export const Sidebar = ({
     handleSend,
     handleGrantControl,
     handleReleaseControl
-  } = useSidebar();
+  } = useSidebar({ carried, onCarriedTaken });
   useToolQuestions();
   const runtimeError = runtimeStatus?.last_error;
   const controlView = deriveAgentControlViewModel({
@@ -139,11 +149,8 @@ export const Sidebar = ({
   };
 
   // To the page or back to the panel: a conversation that has begun goes along.
-  const move = (go: () => void) => {
-    if (isFreshConversation || !activeSessionId) forgetCarriedConversation();
-    else carryConversation(activeSessionId);
-    go();
-  };
+  const move = (go: (carry?: Handoff) => void) =>
+    go(isFreshConversation || !activeSessionId ? undefined : handoffState(activeSessionId));
 
   const handleCloseSidebar = () => {
     if (onClose) {
@@ -223,10 +230,10 @@ export const Sidebar = ({
           onClose
             ? undefined
             : () =>
-                move(() => {
+                move((carry) => {
                   // (the chat is on its page now: the screen does not open it again by itself)
                   setIsChatOpen(false);
-                  navigate('/agent');
+                  navigate('/agent', { state: carry });
                 })
         }
         isHistoryOpen={isHistoryOpen}

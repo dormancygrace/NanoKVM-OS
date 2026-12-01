@@ -28,14 +28,22 @@ const minBackupPassword = 12;
 const options = { timeout: 180000, sensitive: true };
 
 // With an archive the request is a form: its fields as JSON in one part, the
-// file as its bytes in another.
-async function call<T>(action: string, data: unknown, archive?: Blob) {
-  let body = data;
-  if (archive) {
+// file as its bytes in another. asFile false: the server is one from before
+// the archive travelled as a file (this web package can be installed next to
+// one), and takes it as base64 in the JSON.
+async function call<T>(action: string, data: object, archive?: Blob, asFile = true) {
+  let body: unknown = data;
+  if (archive && asFile) {
     const form = new FormData();
     form.append('request', JSON.stringify(data));
     form.append('archive', archive, 'NanoKVM-settings.nkos');
     body = form;
+  } else if (archive) {
+    const bytes = new Uint8Array(await archive.arrayBuffer());
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 8192)
+      binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    body = { ...data, archive: btoa(binary) };
   }
   const response = await http.post<T>(`/api/system/recovery/${action}`, body, options);
   if (response.code !== 0) throw new Error(response.msg);
@@ -50,14 +58,21 @@ async function exported(data: unknown) {
     url: '/api/system/recovery/export',
     data,
     responseType: 'blob',
-    headers: { Accept: 'application/octet-stream, application/json' },
+    headers: { Accept: 'application/octet-stream, application/json;q=0.9' },
     ...options
   });
-  if (answer.type.includes('json')) {
-    const failed = JSON.parse(await answer.text()) as { msg?: string };
-    throw new Error(failed.msg);
-  }
-  return answer;
+  if (!answer.type.includes('json')) return answer;
+  const body = JSON.parse(await answer.text()) as {
+    code?: number;
+    msg?: string;
+    data?: { archive?: unknown };
+  };
+  // (a server from before the file travelled as bytes answers a successful
+  // export in JSON, with the archive as base64)
+  const legacy = body.code === 0 ? body.data?.archive : undefined;
+  if (typeof legacy !== 'string' || !legacy) throw new Error(body.msg);
+  const bytes = Uint8Array.from(atob(legacy), (c) => c.charCodeAt(0));
+  return new Blob([bytes], { type: 'application/octet-stream' });
 }
 
 // What the administrator password confirms: every action asks for it when
@@ -86,6 +101,8 @@ export const Recovery = () => {
   const [preview, setPreview] = useState<{ data: Preview; request: Request; archive?: File }>();
   const [checked, setChecked] = useState(false);
   const [available, setAvailable] = useState(false);
+  // The server takes the archive as a file (it says so); an older one does not.
+  const [archiveFile, setArchiveFile] = useState(false);
   const [pending, setPending] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -96,13 +113,16 @@ export const Recovery = () => {
   useEffect(() => {
     let active = true;
     http
-      .get<{ available: boolean; status: { state: string; message?: string } }>(
-        '/api/system/recovery'
-      )
+      .get<{
+        available: boolean;
+        archiveFile?: boolean;
+        status: { state: string; message?: string };
+      }>('/api/system/recovery')
       .then((r) => {
         if (!active) return;
         if (r.code !== 0) throw new Error(r.msg);
         setAvailable(r.data.available);
+        setArchiveFile(r.data.archiveFile === true);
         setPending(r.data.status.state === 'pending');
         setStatus(r.data.status.message || '');
         setLoaded(true);
@@ -162,7 +182,7 @@ export const Recovery = () => {
       archivePassword: action === 'restore' ? archivePassword : '',
       options: { action, mode, keepUsers, keepApps }
     };
-    const data = await call<Preview>('preview', request, archive);
+    const data = await call<Preview>('preview', request, archive, archiveFile);
     setChecked(false);
     setPreview({ data, request, archive });
   }
@@ -171,7 +191,12 @@ export const Recovery = () => {
     setBusy(true);
     setError('');
     try {
-      await call('apply', { ...preview.request, token: preview.data.token }, preview.archive);
+      await call(
+        'apply',
+        { ...preview.request, token: preview.data.token },
+        preview.archive,
+        archiveFile
+      );
       setPreview(undefined);
       setBackupPassword('');
       setArchivePassword('');

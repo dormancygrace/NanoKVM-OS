@@ -5,6 +5,7 @@
 #include "auth/store.hpp"
 #include "common/base64.hpp"
 #include "common/gojson.hpp"
+#include "http/accept.hpp"
 #include "osupdate/osupdate.hpp"
 #include "osupdate/reply.hpp"
 #include "recovery/recovery.hpp"
@@ -56,8 +57,10 @@ void handle(const std::string &action, const std::string &username, const Form &
 		if (!a) return reply(out, "", error);
 		auto data = seal(*a, req.archive_password, error);
 		if (!data) return reply(out, "", error);
-		if (form.accept.find("application/octet-stream") != std::string::npos) {
-			// The file as it is, for a caller that asked for it so; an error above is JSON either way.
+		if (http::prefers_over_json(form.accept, "application/octet-stream")) {
+			// The file as it is, for a caller that would rather have it than JSON (the Accept header's quality
+			// values say so: a caller that refuses it, or names no preference, gets JSON); an error above is
+			// JSON either way.
 			out.status = 200;
 			out.content_type = "application/octet-stream";
 			out.body = std::move(*data);
@@ -92,7 +95,9 @@ void add_routes(http::Router &router)
 	auth::Guard admin{{"admin"}};
 	router.add("GET", "/api/system/recovery", auth::guarded([](http::Request &req, http::Response &res) {
 		http::defer(req, res, [](http::Response &out) {
-			reply(out, "{\"available\":" + std::string(available() ? "true" : "false") + ",\"status\":" + to_json(live().status()) + "}", "");
+			// archiveFile: this server takes the archive as a file part of a form and gives it as bytes. A page
+			// that does not see it sends and expects base64 in JSON, which stays.
+			reply(out, "{\"available\":" + std::string(available() ? "true" : "false") + ",\"archiveFile\":true,\"status\":" + to_json(live().status()) + "}", "");
 		});
 	}, admin));
 	router.add("POST", "/api/system/recovery/:action", auth::guarded([](http::Request &req, http::Response &res) {

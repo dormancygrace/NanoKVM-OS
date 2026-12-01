@@ -312,7 +312,7 @@
       "regenerateConfirmTitle": "Buat ulang kunci API MCP?",
       "regenerateConfirmDesc": "Kunci saat ini akan langsung berhenti berfungsi.",
       "enableConfirmTitle": "Aktifkan kontrol MCP eksternal?",
-      "enableConfirmDesc": "Mengaktifkan MCP akan menghentikan PicoClaw dan menutup semua sesi PicoClaw yang aktif.",
+      "enableConfirmDesc": "Mengaktifkan MCP akan menghentikan ZeroClaw dan menutup semua sesi ZeroClaw yang aktif.",
       "hostControl": "Daya, media virtual, dan Wake-on-LAN",
       "hostControlDesc": "Izinkan juga klien MCP menekan tombol daya dan reset host, memasang image ke disk virtual, dan mengirim Wake-on-LAN",
       "hostControlConfirmTitle": "Izinkan klien MCP mengendalikan host?",
@@ -759,7 +759,7 @@
     "ai": {
       "screenText": {
         "enabled": "Pengenalan teks",
-        "enabledDescription": "Saat aktif, tombol di atas layar membaca teks di layar, dan MCP serta PicoClaw juga bisa membacanya. Saat nonaktif, tidak satu pun bisa.",
+        "enabledDescription": "Saat aktif, tombol di atas layar membaca teks di layar, dan MCP serta ZeroClaw juga bisa membacanya. Saat nonaktif, tidak satu pun bisa.",
         "switchFailed": "Pengaturan tidak dapat disimpan"
       }
     },
@@ -927,9 +927,9 @@
     }
   },
   "picoclaw": {
-    "title": "PicoClaw Asisten",
+    "title": "ZeroClaw Asisten",
     "empty": "Buka panel dan mulai tugas untuk memulai.",
-    "inputPlaceholder": "Jelaskan apa yang Anda ingin PicoClaw lakukan",
+    "inputPlaceholder": "Jelaskan apa yang Anda ingin ZeroClaw lakukan",
     "newConversation": "Percakapan baru",
     "processing": "Memproses...",
     "agent": {
@@ -945,24 +945,24 @@
     "cancel": "Batalkan",
     "status": {
       "connecting": "Menghubungkan ke gerbang...",
-      "connected": "Sesi PicoClaw terhubung",
-      "disconnected": "Sesi PicoClaw ditutup",
+      "connected": "Sesi ZeroClaw terhubung",
+      "disconnected": "Sesi ZeroClaw ditutup",
       "stopped": "Permintaan penghentian terkirim",
-      "runtimeStarted": "Runtime PicoClaw dimulai",
-      "runtimeStartFailed": "Gagal memulai Runtime PicoClaw",
-      "runtimeStopped": "Runtime PicoClaw dihentikan",
-      "runtimeStopFailed": "Gagal menghentikan Runtime PicoClaw",
+      "runtimeStarted": "Runtime ZeroClaw dimulai",
+      "runtimeStartFailed": "Gagal memulai Runtime ZeroClaw",
+      "runtimeStopped": "Runtime ZeroClaw dihentikan",
+      "runtimeStopFailed": "Gagal menghentikan Runtime ZeroClaw",
       "controlSwitchedToMCP": "Kontrol dialihkan ke layanan MCP eksternal"
     },
     "connection": {
       "runtime": {
         "checking": "Memeriksa",
-        "restoring": "Memulihkan PicoClaw",
+        "restoring": "Memulihkan ZeroClaw",
         "ready": "Runtime siap",
         "stopped": "Runtime dihentikan",
         "blockedByMCP": "Kontrol MCP eksternal sedang aktif",
         "readyBlockedByMCP": "Lingkungan eksekusi sedang berjalan, tetapi MCP eksternal saat ini mengendalikan input perangkat.",
-        "readyWithoutControl": "Lingkungan eksekusi sedang berjalan. Berikan kendali perangkat kepada PicoClaw sebelum menghubungkan kembali.",
+        "readyWithoutControl": "Lingkungan eksekusi sedang berjalan. Berikan kendali perangkat kepada ZeroClaw sebelum menghubungkan kembali.",
         "unavailable": "Runtime tidak tersedia",
         "configError": "Kesalahan konfigurasi"
       },
@@ -971,8 +971,8 @@
         "connected": "Terhubung",
         "disconnected": "Terputus",
         "reconnect": "Hubungkan kembali",
-        "reconnectDescription": "Hubungkan kembali ke sesi PicoClaw yang sedang berjalan.",
-        "reconnectBlocked": "PicoClaw memerlukan kendali perangkat sebelum dapat terhubung kembali."
+        "reconnectDescription": "Hubungkan kembali ke sesi ZeroClaw yang sedang berjalan.",
+        "reconnectBlocked": "ZeroClaw memerlukan kendali perangkat sebelum dapat terhubung kembali."
       },
       "run": {
         "idle": "Menganggur",
@@ -985,13 +985,13 @@
       "screenshot": "Tangkapan layar"
     },
     "overlay": {
-      "locked": "PicoClaw sedang mengendalikan perangkat. Input manual dijeda."
+      "locked": "ZeroClaw sedang mengendalikan perangkat. Input manual dijeda."
     },
     "control": {
-      "picoclaw": "Kontrol perangkat: PicoClaw",
-      "picoclawDescription": "PicoClaw dapat mengirim input papan ketik dan tetikus. Input manual dapat dijeda.",
+      "picoclaw": "Kontrol perangkat: ZeroClaw",
+      "picoclawDescription": "ZeroClaw dapat mengirim input papan ketik dan tetikus. Input manual dapat dijeda.",
       "mcp": "Kontrol perangkat: MCP eksternal",
-      "mcpDescription": "MCP eksternal dapat mengirim input ke perangkat. PicoClaw tidak akan mengambil alih kendali input.",
+      "mcpDescription": "MCP eksternal dapat mengirim input ke perangkat. ZeroClaw tidak akan mengambil alih kendali input.",
       "off": "Kendali perangkat: manual / tanpa AI",
       "offDescription": "AI tidak akan mengirim input papan ketik atau tetikus. Kendali manual tetap tersedia.",
       "transitioning": "Kendali perangkat: beralih",
@@ -1001,25 +1001,25 @@
       "releasing": "Releasing...",
       "switching": "Switching...",
       "releasingLabel": "Kendali perangkat: mengembalikan kendali",
-      "releasingDescription": "Kendali perangkat sedang dikembalikan. PicoClaw telah berhenti mengirim input.",
-      "granted": "Kontrol PicoClaw diberikan",
-      "released": "Kontrol PicoClaw dilepaskan",
-      "grantFailed": "Gagal memberikan kontrol PicoClaw",
-      "releaseFailed": "Gagal melepaskan kontrol PicoClaw",
-      "grantConfirmTitle": "Alihkan kontrol perangkat ke PicoClaw?",
+      "releasingDescription": "Kendali perangkat sedang dikembalikan. ZeroClaw telah berhenti mengirim input.",
+      "granted": "Kontrol ZeroClaw diberikan",
+      "released": "Kontrol ZeroClaw dilepaskan",
+      "grantFailed": "Gagal memberikan kontrol ZeroClaw",
+      "releaseFailed": "Gagal melepaskan kontrol ZeroClaw",
+      "grantConfirmTitle": "Alihkan kontrol perangkat ke ZeroClaw?",
       "grantConfirmDesc": "Penulisan perangkat MCP eksternal akan dihentikan."
     },
     "install": {
-      "install": "Instal PicoClaw",
-      "installing": "Menginstal PicoClaw",
-      "success": "PicoClaw berhasil diinstal",
-      "failed": "Gagal menginstal PicoClaw",
+      "install": "Instal ZeroClaw",
+      "installing": "Menginstal ZeroClaw",
+      "success": "ZeroClaw berhasil diinstal",
+      "failed": "Gagal menginstal ZeroClaw",
       "uninstalling": "Mencopot pemasangan runtime...",
       "uninstalled": "Runtime berhasil di-uninstall.",
       "uninstallFailed": "Pencopotan pemasangan gagal.",
-      "requiredTitle": "PicoClaw tidak diinstal",
-      "requiredDescription": "Instal PicoClaw sebelum memulai runtime PicoClaw.",
-      "progressDescription": "PicoClaw sedang diunduh dan diinstal.",
+      "requiredTitle": "ZeroClaw tidak diinstal",
+      "requiredDescription": "Instal ZeroClaw sebelum memulai runtime ZeroClaw.",
+      "progressDescription": "ZeroClaw sedang diunduh dan diinstal.",
       "stages": {
         "preparing": "Mempersiapkan",
         "downloading": "Mengunduh",
@@ -1033,7 +1033,7 @@
     },
     "model": {
       "requiredTitle": "Konfigurasi model diperlukan",
-      "requiredDescription": "Konfigurasikan model PicoClaw sebelum menggunakan obrolan PicoClaw.",
+      "requiredDescription": "Konfigurasikan model ZeroClaw sebelum menggunakan obrolan ZeroClaw.",
       "docsTitle": "Panduan Konfigurasi",
       "docsDesc": "Model dan protokol yang didukung",
       "menuLabel": "Konfigurasi model",
@@ -1051,8 +1051,8 @@
     },
     "uninstall": {
       "menuLabel": "Copot pemasangan",
-      "confirmTitle": "Copot pemasangan PicoClaw",
-      "confirmContent": "Apakah Anda yakin ingin menghapus instalan PicoClaw? Ini akan menghapus semua file yang dapat dieksekusi dan konfigurasi.",
+      "confirmTitle": "Copot pemasangan ZeroClaw",
+      "confirmContent": "Apakah Anda yakin ingin menghapus instalan ZeroClaw? Ini akan menghapus semua file yang dapat dieksekusi dan konfigurasi.",
       "confirmOk": "Copot pemasangan",
       "confirmCancel": "Batalkan"
     },
@@ -1060,7 +1060,7 @@
       "title": "Riwayat",
       "loading": "Memuat sesi...",
       "emptyTitle": "Belum ada riwayat",
-      "emptyDescription": "Sesi PicoClaw sebelumnya akan muncul di sini.",
+      "emptyDescription": "Sesi ZeroClaw sebelumnya akan muncul di sini.",
       "loadFailed": "Gagal memuat riwayat sesi",
       "deleteFailed": "Gagal menghapus sesi",
       "deleteConfirmTitle": "Hapus sesi",
@@ -1070,17 +1070,17 @@
       "messageCount_other": "{{count}} pesan"
     },
     "config": {
-      "startRuntime": "Mulai PicoClaw",
-      "stopRuntime": "Hentikan PicoClaw"
+      "startRuntime": "Mulai ZeroClaw",
+      "stopRuntime": "Hentikan ZeroClaw"
     },
     "start": {
-      "enableConfirmTitle": "Alihkan kontrol ke PicoClaw?",
-      "enableConfirmDesc": "Memulai PicoClaw akan menonaktifkan layanan MCP eksternal.",
-      "enableConfirmOk": "Mulai PicoClaw",
+      "enableConfirmTitle": "Alihkan kontrol ke ZeroClaw?",
+      "enableConfirmDesc": "Memulai ZeroClaw akan menonaktifkan layanan MCP eksternal.",
+      "enableConfirmOk": "Mulai ZeroClaw",
       "enableConfirmCancel": "Batal",
-      "title": "Mulai PicoClaw",
-      "description": "Mulai runtime untuk mulai menggunakan asisten PicoClaw.",
-      "switchFromMCP": "Switch to PicoClaw and start",
+      "title": "Mulai ZeroClaw",
+      "description": "Mulai runtime untuk mulai menggunakan asisten ZeroClaw.",
+      "switchFromMCP": "Switch to ZeroClaw and start",
       "takeoverAndStart": "Take over and start"
     },
     "moreActions": "Tindakan lainnya"

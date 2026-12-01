@@ -1114,7 +1114,7 @@
       "regenerateConfirmTitle": "重新生成 MCP API key？",
       "regenerateConfirmDesc": "当前 key 将立即失效。",
       "enableConfirmTitle": "启用外部 MCP 控制？",
-      "enableConfirmDesc": "启用 MCP 将停止 PicoClaw，并关闭当前活动的 PicoClaw 会话。",
+      "enableConfirmDesc": "启用 MCP 将停止 ZeroClaw，并关闭当前活动的 ZeroClaw 会话。",
       "hostControl": "电源、虚拟介质和网络唤醒",
       "hostControlDesc": "同时允许 MCP 客户端按下主机的电源和复位按钮、在虚拟磁盘上挂载镜像以及发送网络唤醒（Wake-on-LAN）",
       "hostControlConfirmTitle": "允许 MCP 客户端控制主机？",
@@ -2329,11 +2329,11 @@
       "screenText": {
         "title": "文字识别",
         "enabled": "文字识别",
-        "enabledDescription": "开启后，屏幕上方的按钮可以读取屏幕上的文字，MCP 和 PicoClaw 也可以读取。关闭后，它们都无法读取。",
+        "enabledDescription": "开启后，屏幕上方的按钮可以读取屏幕上的文字，MCP 和 ZeroClaw 也可以读取。关闭后，它们都无法读取。",
         "switchFailed": "无法保存设置"
       },
       "picoclaw": {
-        "notInstalled": "未安装 PicoClaw。",
+        "notInstalled": "未安装 ZeroClaw。",
         "model": "模型",
         "noModel": "尚未配置模型",
         "openChat": "打开聊天",
@@ -2613,9 +2613,9 @@
   },
   "picoclaw": {
     "moreActions": "更多操作",
-    "title": "PicoClaw 助手",
-    "empty": "打开面板并发送任务后，PicoClaw 会开始工作。",
-    "inputPlaceholder": "描述你希望 PicoClaw 执行的操作",
+    "title": "ZeroClaw 助手",
+    "empty": "打开面板并发送任务后，ZeroClaw 会开始工作。",
+    "inputPlaceholder": "描述你希望 ZeroClaw 执行的操作",
     "newConversation": "新对话",
     "processing": "正在处理中...",
     "agent": {
@@ -2631,24 +2631,24 @@
     "cancel": "取消",
     "status": {
       "connecting": "正在连接 Gateway...",
-      "connected": "PicoClaw 会话已连接",
-      "disconnected": "PicoClaw 会话已关闭",
+      "connected": "ZeroClaw 会话已连接",
+      "disconnected": "ZeroClaw 会话已关闭",
       "stopped": "已发送停止请求",
-      "runtimeStarted": "PicoClaw 运行时已启动",
-      "runtimeStartFailed": "启动 PicoClaw 运行时失败",
-      "runtimeStopped": "PicoClaw 运行时已停止",
-      "runtimeStopFailed": "停止 PicoClaw 运行时失败",
+      "runtimeStarted": "ZeroClaw 运行时已启动",
+      "runtimeStartFailed": "启动 ZeroClaw 运行时失败",
+      "runtimeStopped": "ZeroClaw 运行时已停止",
+      "runtimeStopFailed": "停止 ZeroClaw 运行时失败",
       "controlSwitchedToMCP": "控制权已切换到外部 MCP 服务"
     },
     "connection": {
       "runtime": {
         "checking": "检查中",
-        "restoring": "正在恢复 PicoClaw",
+        "restoring": "正在恢复 ZeroClaw",
         "ready": "运行时已就绪",
         "stopped": "运行时未启动",
         "blockedByMCP": "外部 MCP 控制已启用",
         "readyBlockedByMCP": "运行时正在运行，但外部 MCP 当前控制设备输入。",
-        "readyWithoutControl": "运行时正在运行，请先授予 PicoClaw 设备控制权后再重新连接。",
+        "readyWithoutControl": "运行时正在运行，请先授予 ZeroClaw 设备控制权后再重新连接。",
         "unavailable": "运行时不可用",
         "configError": "配置错误"
       },
@@ -2657,8 +2657,8 @@
         "connected": "已连接",
         "disconnected": "未连接",
         "reconnect": "重新连接",
-        "reconnectDescription": "重新连接到正在运行的 PicoClaw 会话。",
-        "reconnectBlocked": "PicoClaw 需要先获得设备控制权才能重新连接。"
+        "reconnectDescription": "重新连接到正在运行的 ZeroClaw 会话。",
+        "reconnectBlocked": "ZeroClaw 需要先获得设备控制权才能重新连接。"
       },
       "run": {
         "idle": "空闲",
@@ -2671,13 +2671,13 @@
       "screenshot": "截图"
     },
     "overlay": {
-      "locked": "PicoClaw 正在控制设备，手动输入已暂停。"
+      "locked": "ZeroClaw 正在控制设备，手动输入已暂停。"
     },
     "control": {
-      "picoclaw": "设备控制：PicoClaw",
-      "picoclawDescription": "PicoClaw 可以写入键鼠，手动输入可能会被暂停。",
+      "picoclaw": "设备控制：ZeroClaw",
+      "picoclawDescription": "ZeroClaw 可以写入键鼠，手动输入可能会被暂停。",
       "mcp": "设备控制：外部 MCP",
-      "mcpDescription": "外部 MCP 可以写入设备，PicoClaw 不会接管键鼠。",
+      "mcpDescription": "外部 MCP 可以写入设备，ZeroClaw 不会接管键鼠。",
       "off": "设备控制：手动 / 不使用 AI",
       "offDescription": "AI 不会写入键鼠，手动控制保持可用。",
       "transitioning": "设备控制：正在切换",
@@ -2687,25 +2687,25 @@
       "releasing": "正在释放...",
       "switching": "正在切换...",
       "releasingLabel": "设备控制：正在释放",
-      "releasingDescription": "正在交还设备控制，PicoClaw 已停止当前写入。",
-      "granted": "已授予 PicoClaw 控制权",
+      "releasingDescription": "正在交还设备控制，ZeroClaw 已停止当前写入。",
+      "granted": "已授予 ZeroClaw 控制权",
       "released": "已交还设备控制权",
-      "grantFailed": "授予 PicoClaw 控制权失败",
-      "releaseFailed": "释放 PicoClaw 控制权失败",
-      "grantConfirmTitle": "将设备控制切换到 PicoClaw？",
+      "grantFailed": "授予 ZeroClaw 控制权失败",
+      "releaseFailed": "释放 ZeroClaw 控制权失败",
+      "grantConfirmTitle": "将设备控制切换到 ZeroClaw？",
       "grantConfirmDesc": "外部 MCP 的设备写入将被中断。"
     },
     "install": {
-      "install": "安装 PicoClaw",
-      "installing": "正在安装 PicoClaw",
-      "success": "PicoClaw 安装成功",
-      "failed": "PicoClaw 安装失败",
+      "install": "安装 ZeroClaw",
+      "installing": "正在安装 ZeroClaw",
+      "success": "ZeroClaw 安装成功",
+      "failed": "ZeroClaw 安装失败",
       "uninstalling": "正在卸载运行时...",
       "uninstalled": "运行时卸载成功。",
       "uninstallFailed": "卸载失败。",
-      "requiredTitle": "未安装 PicoClaw",
-      "requiredDescription": "在启动 PicoClaw 运行时之前，需要先下载安装 PicoClaw。",
-      "progressDescription": "正在下载并安装 PicoClaw。",
+      "requiredTitle": "未安装 ZeroClaw",
+      "requiredDescription": "在启动 ZeroClaw 运行时之前，需要先下载安装 ZeroClaw。",
+      "progressDescription": "正在下载并安装 ZeroClaw。",
       "stages": {
         "preparing": "准备中",
         "downloading": "下载中",
@@ -2719,7 +2719,7 @@
     },
     "model": {
       "requiredTitle": "需要配置模型",
-      "requiredDescription": "在使用 PicoClaw 聊天之前，请先配置 PicoClaw 模型。",
+      "requiredDescription": "在使用 ZeroClaw 聊天之前，请先配置 ZeroClaw 模型。",
       "docsTitle": "配置指南",
       "docsDesc": "支持的模型与协议",
       "menuLabel": "配置模型",
@@ -2744,8 +2744,8 @@
     },
     "uninstall": {
       "menuLabel": "卸载",
-      "confirmTitle": "卸载 PicoClaw",
-      "confirmContent": "确定要卸载 PicoClaw 吗？这会删除可执行文件和所有配置文件。",
+      "confirmTitle": "卸载 ZeroClaw",
+      "confirmContent": "确定要卸载 ZeroClaw 吗？这会删除可执行文件和所有配置文件。",
       "confirmOk": "卸载",
       "confirmCancel": "取消"
     },
@@ -2753,7 +2753,7 @@
       "title": "历史会话",
       "loading": "正在加载历史会话...",
       "emptyTitle": "还没有历史会话",
-      "emptyDescription": "之前的 PicoClaw 会话会显示在这里。",
+      "emptyDescription": "之前的 ZeroClaw 会话会显示在这里。",
       "loadFailed": "加载会话历史失败",
       "deleteFailed": "删除会话失败",
       "deleteConfirmTitle": "删除会话",
@@ -2763,17 +2763,17 @@
       "messageCount_other": "{{count}} 条消息"
     },
     "config": {
-      "startRuntime": "启动 PicoClaw",
-      "stopRuntime": "停止 PicoClaw"
+      "startRuntime": "启动 ZeroClaw",
+      "stopRuntime": "停止 ZeroClaw"
     },
     "start": {
-      "enableConfirmTitle": "切换为 PicoClaw 控制？",
-      "enableConfirmDesc": "启动 PicoClaw 前会中断外部 MCP 的设备写入。",
-      "enableConfirmOk": "启动 PicoClaw",
+      "enableConfirmTitle": "切换为 ZeroClaw 控制？",
+      "enableConfirmDesc": "启动 ZeroClaw 前会中断外部 MCP 的设备写入。",
+      "enableConfirmOk": "启动 ZeroClaw",
       "enableConfirmCancel": "取消",
-      "title": "启动 PicoClaw",
-      "description": "启动运行时后即可开始使用 PicoClaw 助手。",
-      "switchFromMCP": "切换到 PicoClaw 并启动",
+      "title": "启动 ZeroClaw",
+      "description": "启动运行时后即可开始使用 ZeroClaw 助手。",
+      "switchFromMCP": "切换到 ZeroClaw 并启动",
       "takeoverAndStart": "接管并启动"
     }
   },

@@ -454,7 +454,7 @@
       "regenerateConfirmTitle": "Nechat znovu vytvořit klíč k MCP API?",
       "regenerateConfirmDesc": "Stávající klíč přestane okamžitě fungovat.",
       "enableConfirmTitle": "Povolit externí ovládání MCP?",
-      "enableConfirmDesc": "Povolením MCP se zastaví PicoClaw a ukončí se všechny aktivní relace PicoClaw.",
+      "enableConfirmDesc": "Povolením MCP se zastaví ZeroClaw a ukončí se všechny aktivní relace ZeroClaw.",
       "hostControl": "Napájení, virtuální média a Wake-on-LAN",
       "hostControlDesc": "Povolit klientům MCP také stisknout tlačítko napájení a resetu hostitele, připojovat obrazy na virtuální disk a posílat Wake-on-LAN",
       "hostControlConfirmTitle": "Povolit klientům MCP ovládat hostitele?",
@@ -1928,11 +1928,11 @@
       "screenText": {
         "title": "Rozpoznávání textu",
         "enabled": "Rozpoznávání textu",
-        "enabledDescription": "Když je zapnuto, tlačítko nad obrazovkou přečte text na ní a číst ho mohou i MCP a PicoClaw. Když je vypnuto, nemůže nikdo z nich.",
+        "enabledDescription": "Když je zapnuto, tlačítko nad obrazovkou přečte text na ní a číst ho mohou i MCP a ZeroClaw. Když je vypnuto, nemůže nikdo z nich.",
         "switchFailed": "Nastavení se nepodařilo uložit"
       },
       "picoclaw": {
-        "notInstalled": "PicoClaw není nainstalován.",
+        "notInstalled": "ZeroClaw není nainstalován.",
         "model": "Model",
         "noModel": "Model není nastaven",
         "openChat": "Otevřít chat",
@@ -2211,9 +2211,9 @@
     }
   },
   "picoclaw": {
-    "title": "PicoClaw asistent",
+    "title": "ZeroClaw asistent",
     "empty": "Otevřete panel a spusťte úlohu.",
-    "inputPlaceholder": "Popište, co chcete, aby PicoClaw (u)dělalo",
+    "inputPlaceholder": "Popište, co chcete, aby ZeroClaw (u)dělalo",
     "newConversation": "Nová konverzace",
     "processing": "Zpracovávání…",
     "agent": {
@@ -2229,24 +2229,24 @@
     "cancel": "Zrušit",
     "status": {
       "connecting": "Připojování k bráně…",
-      "connected": "Relace PicoClaw připojena",
-      "disconnected": "Relace PicoClaw uzavřena",
+      "connected": "Relace ZeroClaw připojena",
+      "disconnected": "Relace ZeroClaw uzavřena",
       "stopped": "Požadavek na zastavení odeslán",
-      "runtimeStarted": "Běhové prostředí PicoClaw spuštěno",
-      "runtimeStartFailed": "Nezdařilo se spustit běhové prostředí PicoClaw",
-      "runtimeStopped": "Běhové prostředí PicoClaw zastaveno",
-      "runtimeStopFailed": "Zastavení běhového prostředí PicoClaw se nezdařilo",
+      "runtimeStarted": "Běhové prostředí ZeroClaw spuštěno",
+      "runtimeStartFailed": "Nezdařilo se spustit běhové prostředí ZeroClaw",
+      "runtimeStopped": "Běhové prostředí ZeroClaw zastaveno",
+      "runtimeStopFailed": "Zastavení běhového prostředí ZeroClaw se nezdařilo",
       "controlSwitchedToMCP": "Ovládání bylo přepnuto na externí službu MCP"
     },
     "connection": {
       "runtime": {
         "checking": "Kontrola",
-        "restoring": "Obnovování PicoClaw",
+        "restoring": "Obnovování ZeroClaw",
         "ready": "Běhové prostředí připraveno",
         "stopped": "Běhové prostředí zastaveno",
         "blockedByMCP": "Externí ovládání MCP je aktivní",
         "readyBlockedByMCP": "Běhové prostředí je spuštěné, ale vstup zařízení v tuto chvíli ovládá externí MCP.",
-        "readyWithoutControl": "Běhové prostředí je spuštěné. Před opětovným připojením udělte PicoClaw řízení zařízení.",
+        "readyWithoutControl": "Běhové prostředí je spuštěné. Před opětovným připojením udělte ZeroClaw řízení zařízení.",
         "unavailable": "Běhové prostředí není k dispozici",
         "configError": "Chyba nastavení"
       },
@@ -2255,8 +2255,8 @@
         "connected": "Připojeno",
         "disconnected": "Odpojeno",
         "reconnect": "Znovu připojit",
-        "reconnectDescription": "Znovu připojit ke spuštěné relaci PicoClaw.",
-        "reconnectBlocked": "Před opětovným připojením PicoClaw potřebuje řízení zařízení."
+        "reconnectDescription": "Znovu připojit ke spuštěné relaci ZeroClaw.",
+        "reconnectBlocked": "Před opětovným připojením ZeroClaw potřebuje řízení zařízení."
       },
       "run": {
         "idle": "Nečinné",
@@ -2269,13 +2269,13 @@
       "screenshot": "Snímek obrazovky"
     },
     "overlay": {
-      "locked": "PicoClaw ovládá zařízení. Ruční zadávání je pozastaveno."
+      "locked": "ZeroClaw ovládá zařízení. Ruční zadávání je pozastaveno."
     },
     "control": {
-      "picoclaw": "Ovládání zařízení: PicoClaw",
-      "picoclawDescription": "PicoClaw může psát na klávesnici a hýbat myší. Může se stát, že ruční vstup bude pozastaven.",
+      "picoclaw": "Ovládání zařízení: ZeroClaw",
+      "picoclawDescription": "ZeroClaw může psát na klávesnici a hýbat myší. Může se stát, že ruční vstup bude pozastaven.",
       "mcp": "Ovládání zařízení: externí MCP",
-      "mcpDescription": "Do zařízení může zapisovat externí MCP. PicoClaw nepřevezme řízení vstupu.",
+      "mcpDescription": "Do zařízení může zapisovat externí MCP. ZeroClaw nepřevezme řízení vstupu.",
       "off": "Ovládání zařízení: ruční / bez AI",
       "offDescription": "AI nebude psát na klávesnici či hýbat myší. Ruční ovládání zůstává k dispozici.",
       "transitioning": "Ovládání zařízení: přepínání",
@@ -2285,25 +2285,25 @@
       "releasing": "Uvolňování…",
       "switching": "Přepínání…",
       "releasingLabel": "Ovládání zařízení: uvolňování",
-      "releasingDescription": "Ovládání zařízení je vraceno nazpět. PicoClaw zastavilo stávající zápisy.",
-      "granted": "Ovládání PicoClaw uděleno",
+      "releasingDescription": "Ovládání zařízení je vraceno nazpět. ZeroClaw zastavilo stávající zápisy.",
+      "granted": "Ovládání ZeroClaw uděleno",
       "released": "Ovládání zařízení navráceno",
-      "grantFailed": "Nepodařilo se udělit PicoClaw ovládání",
-      "releaseFailed": "Nepodařilo se uvolnit ovládání PicoClaw",
-      "grantConfirmTitle": "Přepnout ovládání zařízení na PicoClaw?",
+      "grantFailed": "Nepodařilo se udělit ZeroClaw ovládání",
+      "releaseFailed": "Nepodařilo se uvolnit ovládání ZeroClaw",
+      "grantConfirmTitle": "Přepnout ovládání zařízení na ZeroClaw?",
       "grantConfirmDesc": "Zápisy na zařízení z externího MCP budou přerušeny."
     },
     "install": {
-      "install": "Nainstalovat PicoClaw",
-      "installing": "Instalování PicoClaw",
-      "success": "PicoClaw úspěšně nainstalováno",
-      "failed": "Nepodařilo se nainstalovat PicoClaw",
+      "install": "Nainstalovat ZeroClaw",
+      "installing": "Instalování ZeroClaw",
+      "success": "ZeroClaw úspěšně nainstalováno",
+      "failed": "Nepodařilo se nainstalovat ZeroClaw",
       "uninstalling": "Odinstalovávání běhového prostředí…",
       "uninstalled": "Běhové prostředí bylo úspěšně odinstalováno.",
       "uninstallFailed": "Odinstalace se nezdařila.",
-      "requiredTitle": "PicoClaw není nainstalováno",
-      "requiredDescription": "Pro spouštění běhového prostředí PicoClaw ho nejprve nainstalujte.",
-      "progressDescription": "PicoClaw je stahováno a instalováno.",
+      "requiredTitle": "ZeroClaw není nainstalováno",
+      "requiredDescription": "Pro spouštění běhového prostředí ZeroClaw ho nejprve nainstalujte.",
+      "progressDescription": "ZeroClaw je stahováno a instalováno.",
       "stages": {
         "preparing": "Příprava",
         "downloading": "Stahování",
@@ -2317,7 +2317,7 @@
     },
     "model": {
       "requiredTitle": "Je vyžadováno nastavení modelu",
-      "requiredDescription": "Před použitím chatu PicoClaw nastavte model PicoClaw.",
+      "requiredDescription": "Před použitím chatu ZeroClaw nastavte model ZeroClaw.",
       "docsTitle": "Průvodce nastavením",
       "docsDesc": "Podporované modely a protokoly",
       "menuLabel": "Nastavení modelu",
@@ -2342,8 +2342,8 @@
     },
     "uninstall": {
       "menuLabel": "Odinstalovat",
-      "confirmTitle": "Odinstalovat PicoClaw",
-      "confirmContent": "Opravdu chcete PicoClaw odinstalovat? Tím bude smazán spustitelný soubor a všechny soubory s nastaveními.",
+      "confirmTitle": "Odinstalovat ZeroClaw",
+      "confirmContent": "Opravdu chcete ZeroClaw odinstalovat? Tím bude smazán spustitelný soubor a všechny soubory s nastaveními.",
       "confirmOk": "Odinstalovat",
       "confirmCancel": "Zrušit"
     },
@@ -2351,7 +2351,7 @@
       "title": "Historie",
       "loading": "Načítání relací…",
       "emptyTitle": "Zatím žádná historie",
-      "emptyDescription": "Zde se zobrazí předchozí relace PicoClaw.",
+      "emptyDescription": "Zde se zobrazí předchozí relace ZeroClaw.",
       "loadFailed": "Nepodařilo se načíst historii relací",
       "deleteFailed": "Smazání relace se nezdařilo",
       "deleteConfirmTitle": "Smazat relaci",
@@ -2363,17 +2363,17 @@
       "messageCount_other": "{{count}} zpráv"
     },
     "config": {
-      "startRuntime": "Spustit PicoClaw",
-      "stopRuntime": "Zastavit PicoClaw"
+      "startRuntime": "Spustit ZeroClaw",
+      "stopRuntime": "Zastavit ZeroClaw"
     },
     "start": {
-      "enableConfirmTitle": "Přepnout ovládání na PicoClaw?",
-      "enableConfirmDesc": "Spuštěním PicoClaw bude deaktivována externí služba MCP.",
-      "enableConfirmOk": "Spustit PicoClaw",
+      "enableConfirmTitle": "Přepnout ovládání na ZeroClaw?",
+      "enableConfirmDesc": "Spuštěním ZeroClaw bude deaktivována externí služba MCP.",
+      "enableConfirmOk": "Spustit ZeroClaw",
       "enableConfirmCancel": "Zrušit",
-      "title": "Spustit PicoClaw",
-      "description": "Spusťte běhové prostředí a začněte používat asistenta PicoClaw.",
-      "switchFromMCP": "Přepnout na PicoClaw a spustit",
+      "title": "Spustit ZeroClaw",
+      "description": "Spusťte běhové prostředí a začněte používat asistenta ZeroClaw.",
+      "switchFromMCP": "Přepnout na ZeroClaw a spustit",
       "takeoverAndStart": "Převzít řízení a spustit"
     },
     "moreActions": "Další akce"

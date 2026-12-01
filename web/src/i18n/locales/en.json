@@ -1236,7 +1236,7 @@
       "regenerateConfirmTitle": "Regenerate MCP API key?",
       "regenerateConfirmDesc": "The current key will stop working immediately.",
       "enableConfirmTitle": "Enable external MCP control?",
-      "enableConfirmDesc": "Enabling MCP will stop PicoClaw and close any active PicoClaw session.",
+      "enableConfirmDesc": "Enabling MCP will stop ZeroClaw and close any active ZeroClaw session.",
       "hostControl": "Power, virtual media and Wake-on-LAN",
       "hostControlDesc": "Also let MCP clients press the host's power and reset buttons, mount images on the virtual disk and send Wake-on-LAN",
       "hostControlConfirmTitle": "Let MCP clients control the host?",
@@ -2599,16 +2599,16 @@
         "removeConfirm": "{{language}}. Reading text in it stops until its models are installed again.",
         "changeFailed": "The models could not be installed or removed",
         "enabled": "Text recognition",
-        "enabledDescription": "When on, a button above the screen reads the text on it, and MCP and PicoClaw can read it too. Off, none of them can.",
+        "enabledDescription": "When on, a button above the screen reads the text on it, and MCP and ZeroClaw can read it too. Off, none of them can.",
         "switchFailed": "The setting could not be saved"
       },
       "picoclaw": {
-        "notInstalled": "PicoClaw is not installed.",
+        "notInstalled": "ZeroClaw is not installed.",
         "model": "Model",
         "noModel": "No model configured",
         "openChat": "Open chat",
         "changeModel": "Change the model",
-        "changeModelDescription": "The API key and base URL are not shown once saved: enter all three to change the model."
+        "changeModelDescription": "The API key is not shown once saved; leave the field empty to keep it."
       }
     },
     "schedule": {
@@ -2982,9 +2982,9 @@
   },
   "picoclaw": {
     "moreActions": "More actions",
-    "title": "PicoClaw assistant",
+    "title": "ZeroClaw assistant",
     "empty": "Open the panel and start a task to begin.",
-    "inputPlaceholder": "Describe what you want the PicoClaw to do",
+    "inputPlaceholder": "Describe what you want the agent to do",
     "newConversation": "New conversation",
     "processing": "Processing…",
     "agent": {
@@ -2999,25 +2999,25 @@
     "send": "Send",
     "cancel": "Cancel",
     "status": {
-      "connecting": "Connecting to gateway…",
-      "connected": "PicoClaw session connected",
-      "disconnected": "PicoClaw session closed",
+      "connecting": "Connecting…",
+      "connected": "ZeroClaw session connected",
+      "disconnected": "ZeroClaw session closed",
       "stopped": "Stop request sent",
-      "runtimeStarted": "PicoClaw runtime started",
-      "runtimeStartFailed": "Failed to start PicoClaw runtime",
-      "runtimeStopped": "PicoClaw runtime stopped",
-      "runtimeStopFailed": "Failed to stop PicoClaw runtime",
+      "runtimeStarted": "ZeroClaw runtime started",
+      "runtimeStartFailed": "Failed to start ZeroClaw runtime",
+      "runtimeStopped": "ZeroClaw runtime stopped",
+      "runtimeStopFailed": "Failed to stop ZeroClaw runtime",
       "controlSwitchedToMCP": "Control switched to the external MCP service"
     },
     "connection": {
       "runtime": {
         "checking": "Checking",
-        "restoring": "Restoring PicoClaw",
+        "restoring": "Restoring ZeroClaw",
         "ready": "Runtime ready",
         "stopped": "Runtime stopped",
         "blockedByMCP": "External MCP control is active",
         "readyBlockedByMCP": "The runtime is running, but external MCP currently controls device input.",
-        "readyWithoutControl": "The runtime is running. Grant PicoClaw device control before reconnecting.",
+        "readyWithoutControl": "The runtime is running. Grant ZeroClaw device control before reconnecting.",
         "unavailable": "Runtime unavailable",
         "configError": "Configuration error"
       },
@@ -3026,8 +3026,8 @@
         "connected": "Connected",
         "disconnected": "Disconnected",
         "reconnect": "Reconnect",
-        "reconnectDescription": "Reconnect to the running PicoClaw session.",
-        "reconnectBlocked": "PicoClaw needs device control before reconnecting."
+        "reconnectDescription": "Reconnect to the running ZeroClaw session.",
+        "reconnectBlocked": "ZeroClaw needs device control before reconnecting."
       },
       "run": {
         "idle": "Idle",
@@ -3040,13 +3040,27 @@
       "screenshot": "Screenshot"
     },
     "overlay": {
-      "locked": "PicoClaw is controlling the device. Manual input is paused."
+      "locked": "ZeroClaw is controlling the device. Manual input is paused."
+    },
+    "tool": {
+      "screenshot": "Taking a screenshot",
+      "screenText": "Reading the screen text",
+      "actions": "Controlling the host",
+      "generic": "Using {{name}}",
+      "type": "Typing {{text}}",
+      "hotkey": "Pressing {{keys}}",
+      "click": "Clicking",
+      "doubleClick": "Double-clicking",
+      "move": "Moving the mouse",
+      "drag": "Dragging",
+      "scroll": "Scrolling",
+      "wait": "Waiting"
     },
     "control": {
-      "picoclaw": "Device control: PicoClaw",
-      "picoclawDescription": "PicoClaw can write keyboard and mouse input. Manual input may pause.",
+      "picoclaw": "Device control: ZeroClaw",
+      "picoclawDescription": "ZeroClaw can write keyboard and mouse input. Manual input may pause.",
       "mcp": "Device control: external MCP",
-      "mcpDescription": "External MCP can write to the device. PicoClaw will not take over input.",
+      "mcpDescription": "External MCP can write to the device. ZeroClaw will not take over input.",
       "off": "Device control: manual/no AI",
       "offDescription": "AI will not write keyboard or mouse input. Manual control remains available.",
       "transitioning": "Device control: switching",
@@ -3056,25 +3070,25 @@
       "releasing": "Releasing…",
       "switching": "Switching…",
       "releasingLabel": "Device control: releasing",
-      "releasingDescription": "Device control is being returned. PicoClaw has stopped current writes.",
-      "granted": "PicoClaw control granted",
+      "releasingDescription": "Device control is being returned. ZeroClaw has stopped current writes.",
+      "granted": "ZeroClaw control granted",
       "released": "Device control returned",
-      "grantFailed": "Failed to grant PicoClaw control",
-      "releaseFailed": "Failed to release PicoClaw control",
-      "grantConfirmTitle": "Switch device control to PicoClaw?",
+      "grantFailed": "Failed to grant ZeroClaw control",
+      "releaseFailed": "Failed to release ZeroClaw control",
+      "grantConfirmTitle": "Switch device control to ZeroClaw?",
       "grantConfirmDesc": "External MCP device writes will be interrupted."
     },
     "install": {
-      "install": "Install PicoClaw",
-      "installing": "Installing PicoClaw",
-      "success": "PicoClaw installed successfully",
-      "failed": "Failed to install PicoClaw",
+      "install": "Install ZeroClaw",
+      "installing": "Installing ZeroClaw",
+      "success": "ZeroClaw installed successfully",
+      "failed": "Failed to install ZeroClaw",
       "uninstalling": "Uninstalling runtime…",
       "uninstalled": "Runtime uninstalled successfully.",
       "uninstallFailed": "Uninstall failed.",
-      "requiredTitle": "PicoClaw is not installed",
-      "requiredDescription": "Install PicoClaw before starting the PicoClaw runtime.",
-      "progressDescription": "PicoClaw is being downloaded and installed.",
+      "requiredTitle": "ZeroClaw is not installed",
+      "requiredDescription": "Install the ZeroClaw add-on to chat with the AI agent.",
+      "progressDescription": "ZeroClaw is being installed.",
       "stages": {
         "preparing": "Preparing",
         "downloading": "Downloading",
@@ -3088,23 +3102,24 @@
     },
     "model": {
       "requiredTitle": "Model configuration is required",
-      "requiredDescription": "Configure the PicoClaw model before using PicoClaw chat.",
+      "requiredDescription": "Choose the model ZeroClaw talks to before using the chat.",
       "docsTitle": "Configuration guide",
       "docsDesc": "Supported models and protocols",
       "menuLabel": "Configure model",
       "modelIdentifier": "Model identifier",
       "modelIdentifierPlaceholder": "openai/gpt-5.4",
       "apiBase": "API base URL",
-      "apiBasePlaceholder": "https://api.example.com/v1",
+      "apiBasePlaceholder": "Optional: the provider's own",
       "apiKey": "API key",
       "apiKeyPlaceholder": "Enter the model API key",
       "apiKeyOptionalPlaceholder": "Optional for this local provider",
+      "apiKeyKeepPlaceholder": "Leave empty to keep the current key",
       "save": "Save",
       "saving": "Saving",
       "saved": "Model configuration saved",
       "saveFailed": "Failed to save model configuration",
-      "invalidNoKey": "Model identifier and API base URL are required",
-      "invalid": "Model identifier, API base URL, and API key are required",
+      "invalidNoKey": "A model identifier (provider/model) is required",
+      "invalid": "A model identifier (provider/model) and an API key are required",
       "hostTools": "Tools on the NanoKVM",
       "hostToolsHint": "Commands, file writes and scheduled commands on the NanoKVM itself. The KVM tools (screen, keyboard, mouse) work without them.",
       "hostToolsWarning": "The agent reads the host's screen. Text shown there can steer it into running commands as root on the NanoKVM. Turn this on only for hosts and tasks you trust.",
@@ -3113,8 +3128,8 @@
     },
     "uninstall": {
       "menuLabel": "Uninstall",
-      "confirmTitle": "Uninstall PicoClaw",
-      "confirmContent": "Are you sure you want to uninstall PicoClaw? This will delete the executable and all configuration files.",
+      "confirmTitle": "Uninstall ZeroClaw",
+      "confirmContent": "Uninstall the ZeroClaw add-on? The model settings and chats stay.",
       "confirmOk": "Uninstall",
       "confirmCancel": "Cancel"
     },
@@ -3122,7 +3137,7 @@
       "title": "History",
       "loading": "Loading sessions…",
       "emptyTitle": "No history yet",
-      "emptyDescription": "Previous PicoClaw sessions will appear here.",
+      "emptyDescription": "Previous ZeroClaw sessions will appear here.",
       "loadFailed": "Failed to load session history",
       "deleteFailed": "Failed to delete session",
       "deleteConfirmTitle": "Delete session",
@@ -3133,17 +3148,17 @@
       "messageCount_other": "{{count}} messages"
     },
     "config": {
-      "startRuntime": "Start PicoClaw",
-      "stopRuntime": "Stop PicoClaw"
+      "startRuntime": "Start ZeroClaw",
+      "stopRuntime": "Stop ZeroClaw"
     },
     "start": {
-      "enableConfirmTitle": "Switch control to PicoClaw?",
-      "enableConfirmDesc": "External MCP device writes will be interrupted before PicoClaw starts.",
-      "enableConfirmOk": "Start PicoClaw",
+      "enableConfirmTitle": "Switch control to ZeroClaw?",
+      "enableConfirmDesc": "External MCP device writes will be interrupted before ZeroClaw starts.",
+      "enableConfirmOk": "Start ZeroClaw",
       "enableConfirmCancel": "Cancel",
-      "title": "Start PicoClaw",
-      "description": "Start the runtime to begin using the PicoClaw assistant.",
-      "switchFromMCP": "Switch to PicoClaw and start",
+      "title": "Start ZeroClaw",
+      "description": "Start the runtime to begin using the ZeroClaw assistant.",
+      "switchFromMCP": "Switch to ZeroClaw and start",
       "takeoverAndStart": "Take over and start"
     }
   },

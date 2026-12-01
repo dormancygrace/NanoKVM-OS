@@ -312,7 +312,7 @@
       "regenerateConfirmTitle": "Újragenerálja az MCP API-kulcsot?",
       "regenerateConfirmDesc": "A jelenlegi kulcs azonnal érvényét veszti.",
       "enableConfirmTitle": "Engedélyezi a külső MCP-vezérlést?",
-      "enableConfirmDesc": "Az MCP engedélyezése leállítja a PicoClaw-t, és bezár minden aktív PicoClaw-munkamenetet.",
+      "enableConfirmDesc": "Az MCP engedélyezése leállítja a ZeroClaw-t, és bezár minden aktív ZeroClaw-munkamenetet.",
       "hostControl": "Tápellátás, virtuális adathordozó és Wake-on-LAN",
       "hostControlDesc": "Az MCP-kliensek a gazdagép bekapcsoló- és reset gombját is megnyomhatják, lemezképeket csatolhatnak a virtuális lemezre és Wake-on-LAN-t küldhetnek",
       "hostControlConfirmTitle": "Engedélyezi, hogy az MCP-kliensek vezéreljék a gazdagépet?",
@@ -786,7 +786,7 @@
     "ai": {
       "screenText": {
         "enabled": "Szövegfelismerés",
-        "enabledDescription": "Bekapcsolva a képernyő feletti gomb felolvassa a rajta lévő szöveget, és az MCP és a PicoClaw is olvashatja. Kikapcsolva egyikük sem.",
+        "enabledDescription": "Bekapcsolva a képernyő feletti gomb felolvassa a rajta lévő szöveget, és az MCP és a ZeroClaw is olvashatja. Kikapcsolva egyikük sem.",
         "switchFailed": "A beállítást nem sikerült menteni"
       }
     },
@@ -954,9 +954,9 @@
     }
   },
   "picoclaw": {
-    "title": "PicoClaw Asszisztens",
+    "title": "ZeroClaw Asszisztens",
     "empty": "Nyissa meg a panelt, és indítsa el a feladatot.",
-    "inputPlaceholder": "Írja le, mit szeretne tenni az PicoClaw-val",
+    "inputPlaceholder": "Írja le, mit szeretne tenni az ZeroClaw-val",
     "newConversation": "Új beszélgetés",
     "processing": "Feldolgozás...",
     "agent": {
@@ -972,24 +972,24 @@
     "cancel": "Mégse",
     "status": {
       "connecting": "Csatlakozás az átjáróhoz...",
-      "connected": "PicoClaw munkamenet csatlakoztatva",
-      "disconnected": "PicoClaw munkamenet lezárva",
+      "connected": "ZeroClaw munkamenet csatlakoztatva",
+      "disconnected": "ZeroClaw munkamenet lezárva",
       "stopped": "Leállítási kérés elküldve",
-      "runtimeStarted": "PicoClaw Runtime elindult",
-      "runtimeStartFailed": "Nem sikerült elindítani a PicoClaw Runtime-ot",
-      "runtimeStopped": "PicoClaw Runtime leállt",
-      "runtimeStopFailed": "Nem sikerült leállítani a PicoClaw Runtime-ot",
+      "runtimeStarted": "ZeroClaw Runtime elindult",
+      "runtimeStartFailed": "Nem sikerült elindítani a ZeroClaw Runtime-ot",
+      "runtimeStopped": "ZeroClaw Runtime leállt",
+      "runtimeStopFailed": "Nem sikerült leállítani a ZeroClaw Runtime-ot",
       "controlSwitchedToMCP": "A vezérlés átkerült a külső MCP-szolgáltatáshoz"
     },
     "connection": {
       "runtime": {
         "checking": "Ellenőrzés",
-        "restoring": "A PicoClaw helyreállítása",
+        "restoring": "A ZeroClaw helyreállítása",
         "ready": "Runtime kész",
         "stopped": "Runtime leállt",
         "blockedByMCP": "A külső MCP-vezérlés aktív",
         "readyBlockedByMCP": "A futtatókörnyezet működik, de az eszköz bemenetét jelenleg a külső MCP vezérli.",
-        "readyWithoutControl": "A futtatókörnyezet működik. Újracsatlakozás előtt adja át az eszköz vezérlését a PicoClaw számára.",
+        "readyWithoutControl": "A futtatókörnyezet működik. Újracsatlakozás előtt adja át az eszköz vezérlését a ZeroClaw számára.",
         "unavailable": "Runtime nem érhető el",
         "configError": "Konfigurációs hiba"
       },
@@ -998,8 +998,8 @@
         "connected": "Csatlakoztatva",
         "disconnected": "Nincs kapcsolat",
         "reconnect": "Újracsatlakozás",
-        "reconnectDescription": "Újracsatlakozás a futó PicoClaw-munkamenethez.",
-        "reconnectBlocked": "Az újracsatlakozáshoz a PicoClaw számára át kell adni az eszköz vezérlését."
+        "reconnectDescription": "Újracsatlakozás a futó ZeroClaw-munkamenethez.",
+        "reconnectBlocked": "Az újracsatlakozáshoz a ZeroClaw számára át kell adni az eszköz vezérlését."
       },
       "run": {
         "idle": "Üresjárat",
@@ -1012,13 +1012,13 @@
       "screenshot": "Képernyőkép"
     },
     "overlay": {
-      "locked": "PicoClaw vezérli az eszközt. A kézi bevitel szünetel."
+      "locked": "ZeroClaw vezérli az eszközt. A kézi bevitel szünetel."
     },
     "control": {
-      "picoclaw": "Eszközvezérlés: PicoClaw",
-      "picoclawDescription": "A PicoClaw billentyűzet- és egérbemenetet küldhet. A kézi bevitel szünetelhet.",
+      "picoclaw": "Eszközvezérlés: ZeroClaw",
+      "picoclawDescription": "A ZeroClaw billentyűzet- és egérbemenetet küldhet. A kézi bevitel szünetelhet.",
       "mcp": "Eszközvezérlés: külső MCP",
-      "mcpDescription": "A külső MCP bemenetet küldhet az eszköznek. A PicoClaw nem veszi át a bemenet vezérlését.",
+      "mcpDescription": "A külső MCP bemenetet küldhet az eszköznek. A ZeroClaw nem veszi át a bemenet vezérlését.",
       "off": "Eszközvezérlés: kézi / MI nélkül",
       "offDescription": "Az MI nem küld billentyűzet- vagy egérbemenetet. A kézi vezérlés továbbra is elérhető.",
       "transitioning": "Eszközvezérlés: váltás folyamatban",
@@ -1028,25 +1028,25 @@
       "releasing": "Releasing...",
       "switching": "Switching...",
       "releasingLabel": "Eszközvezérlés: visszaadás folyamatban",
-      "releasingDescription": "Az eszköz vezérlésének visszaadása folyamatban van. A PicoClaw leállította a bemenet küldését.",
-      "granted": "PicoClaw-vezérlés megadva",
-      "released": "PicoClaw-vezérlés feloldva",
-      "grantFailed": "Nem sikerült megadni a PicoClaw-vezérlést",
-      "releaseFailed": "Nem sikerült feloldani a PicoClaw-vezérlést",
-      "grantConfirmTitle": "Átváltja az eszközvezérlést PicoClaw-ra?",
+      "releasingDescription": "Az eszköz vezérlésének visszaadása folyamatban van. A ZeroClaw leállította a bemenet küldését.",
+      "granted": "ZeroClaw-vezérlés megadva",
+      "released": "ZeroClaw-vezérlés feloldva",
+      "grantFailed": "Nem sikerült megadni a ZeroClaw-vezérlést",
+      "releaseFailed": "Nem sikerült feloldani a ZeroClaw-vezérlést",
+      "grantConfirmTitle": "Átváltja az eszközvezérlést ZeroClaw-ra?",
       "grantConfirmDesc": "A külső MCP eszközírásai megszakadnak."
     },
     "install": {
-      "install": "PicoClaw telepítése",
-      "installing": "PicoClaw telepítése folyamatban",
-      "success": "PicoClaw sikeresen telepítve",
-      "failed": "Nem sikerült telepíteni PicoClaw",
+      "install": "ZeroClaw telepítése",
+      "installing": "ZeroClaw telepítése folyamatban",
+      "success": "ZeroClaw sikeresen telepítve",
+      "failed": "Nem sikerült telepíteni ZeroClaw",
       "uninstalling": "Runtime eltávolítása...",
       "uninstalled": "A Runtime sikeresen eltávolítva.",
       "uninstallFailed": "Az eltávolítás nem sikerült.",
-      "requiredTitle": "PicoClaw nincs telepítve",
-      "requiredDescription": "Telepítse a PicoClaw alkalmazást a PicoClaw Runtime elindítása előtt.",
-      "progressDescription": "PicoClaw letöltése és telepítése folyamatban van.",
+      "requiredTitle": "ZeroClaw nincs telepítve",
+      "requiredDescription": "Telepítse a ZeroClaw alkalmazást a ZeroClaw Runtime elindítása előtt.",
+      "progressDescription": "ZeroClaw letöltése és telepítése folyamatban van.",
       "stages": {
         "preparing": "Felkészülés",
         "downloading": "Letöltés",
@@ -1060,7 +1060,7 @@
     },
     "model": {
       "requiredTitle": "Modellkonfiguráció szükséges",
-      "requiredDescription": "A PicoClaw chat használata előtt konfigurálja az PicoClaw modellt.",
+      "requiredDescription": "A ZeroClaw chat használata előtt konfigurálja az ZeroClaw modellt.",
       "docsTitle": "Konfigurációs útmutató",
       "docsDesc": "Támogatott modellek és protokollok",
       "menuLabel": "Modell konfigurálása",
@@ -1078,8 +1078,8 @@
     },
     "uninstall": {
       "menuLabel": "Eltávolítás",
-      "confirmTitle": "Eltávolítás PicoClaw",
-      "confirmContent": "Biztosan eltávolítja a következőt: PicoClaw? Ezzel törli a végrehajtható fájlt és az összes konfigurációs fájlt.",
+      "confirmTitle": "Eltávolítás ZeroClaw",
+      "confirmContent": "Biztosan eltávolítja a következőt: ZeroClaw? Ezzel törli a végrehajtható fájlt és az összes konfigurációs fájlt.",
       "confirmOk": "Eltávolítás",
       "confirmCancel": "Mégse"
     },
@@ -1087,7 +1087,7 @@
       "title": "Előzmények",
       "loading": "Munkamenetek betöltése...",
       "emptyTitle": "Még nincs előzmény",
-      "emptyDescription": "A korábbi PicoClaw munkamenetek itt jelennek meg.",
+      "emptyDescription": "A korábbi ZeroClaw munkamenetek itt jelennek meg.",
       "loadFailed": "Nem sikerült betölteni a munkamenet-előzményeket",
       "deleteFailed": "Nem sikerült törölni a munkamenetet",
       "deleteConfirmTitle": "Munkamenet törlése",
@@ -1098,17 +1098,17 @@
       "messageCount_other": "{{count}} üzenet"
     },
     "config": {
-      "startRuntime": "PicoClaw indítása",
-      "stopRuntime": "PicoClaw leállítása"
+      "startRuntime": "ZeroClaw indítása",
+      "stopRuntime": "ZeroClaw leállítása"
     },
     "start": {
-      "enableConfirmTitle": "Átváltja a vezérlést a PicoClaw-ra?",
-      "enableConfirmDesc": "A PicoClaw indítása letiltja a külső MCP-szolgáltatást.",
-      "enableConfirmOk": "PicoClaw indítása",
+      "enableConfirmTitle": "Átváltja a vezérlést a ZeroClaw-ra?",
+      "enableConfirmDesc": "A ZeroClaw indítása letiltja a külső MCP-szolgáltatást.",
+      "enableConfirmOk": "ZeroClaw indítása",
       "enableConfirmCancel": "Mégse",
-      "title": "PicoClaw indítása",
-      "description": "Indítsa el a Runtime-ot a PicoClaw segéd használatának megkezdéséhez.",
-      "switchFromMCP": "Switch to PicoClaw and start",
+      "title": "ZeroClaw indítása",
+      "description": "Indítsa el a Runtime-ot a ZeroClaw segéd használatának megkezdéséhez.",
+      "switchFromMCP": "Switch to ZeroClaw and start",
       "takeoverAndStart": "Take over and start"
     },
     "moreActions": "További műveletek"

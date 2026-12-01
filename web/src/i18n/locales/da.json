@@ -312,7 +312,7 @@
       "regenerateConfirmTitle": "Generér MCP API-nøglen igen?",
       "regenerateConfirmDesc": "Den nuværende nøgle holder straks op med at virke.",
       "enableConfirmTitle": "Aktivér ekstern MCP-styring?",
-      "enableConfirmDesc": "Aktivering af MCP stopper PicoClaw og lukker alle aktive PicoClaw-sessioner.",
+      "enableConfirmDesc": "Aktivering af MCP stopper ZeroClaw og lukker alle aktive ZeroClaw-sessioner.",
       "hostControl": "Strøm, virtuelle medier og Wake-on-LAN",
       "hostControlDesc": "Lad også MCP-klienter trykke på værtens tænd- og nulstillingsknap, montere images på det virtuelle drev og sende Wake-on-LAN",
       "hostControlConfirmTitle": "Lad MCP-klienter styre værten?",
@@ -756,7 +756,7 @@
     "ai": {
       "screenText": {
         "enabled": "Tekstgenkendelse",
-        "enabledDescription": "Når slået til, læser en knap over skærmen teksten på den, og MCP og PicoClaw kan også læse den. Slået fra kan ingen af dem.",
+        "enabledDescription": "Når slået til, læser en knap over skærmen teksten på den, og MCP og ZeroClaw kan også læse den. Slået fra kan ingen af dem.",
         "switchFailed": "Indstillingen kunne ikke gemmes"
       }
     },
@@ -924,9 +924,9 @@
     }
   },
   "picoclaw": {
-    "title": "PicoClaw Assistent",
+    "title": "ZeroClaw Assistent",
     "empty": "Åbn panelet og start en opgave for at begynde.",
-    "inputPlaceholder": "Beskriv, hvad du vil have PicoClaw til at gøre",
+    "inputPlaceholder": "Beskriv, hvad du vil have ZeroClaw til at gøre",
     "newConversation": "Ny samtale",
     "processing": "Behandler...",
     "agent": {
@@ -942,24 +942,24 @@
     "cancel": "Annuller",
     "status": {
       "connecting": "Opretter forbindelse til gateway...",
-      "connected": "PicoClaw-session tilsluttet",
-      "disconnected": "PicoClaw-session lukket",
+      "connected": "ZeroClaw-session tilsluttet",
+      "disconnected": "ZeroClaw-session lukket",
       "stopped": "Stopanmodning sendt",
-      "runtimeStarted": "PicoClaw runtime startet",
-      "runtimeStartFailed": "Kunne ikke starte PicoClaw runtime",
-      "runtimeStopped": "PicoClaw runtime stoppet",
-      "runtimeStopFailed": "Kunne ikke stoppe PicoClaw runtime",
+      "runtimeStarted": "ZeroClaw runtime startet",
+      "runtimeStartFailed": "Kunne ikke starte ZeroClaw runtime",
+      "runtimeStopped": "ZeroClaw runtime stoppet",
+      "runtimeStopFailed": "Kunne ikke stoppe ZeroClaw runtime",
       "controlSwitchedToMCP": "Styringen er skiftet til den eksterne MCP-tjeneste"
     },
     "connection": {
       "runtime": {
         "checking": "Kontrol",
-        "restoring": "Gendanner PicoClaw",
+        "restoring": "Gendanner ZeroClaw",
         "ready": "Runtime klar",
         "stopped": "Runtime stoppet",
         "blockedByMCP": "Ekstern MCP-styring er aktiv",
         "readyBlockedByMCP": "Kørselsmiljøet kører, men ekstern MCP styrer i øjeblikket enhedens input.",
-        "readyWithoutControl": "Kørselsmiljøet kører. Giv PicoClaw kontrol over enheden, før du opretter forbindelse igen.",
+        "readyWithoutControl": "Kørselsmiljøet kører. Giv ZeroClaw kontrol over enheden, før du opretter forbindelse igen.",
         "unavailable": "Runtime utilgængelig",
         "configError": "Konfigurationsfejl"
       },
@@ -968,8 +968,8 @@
         "connected": "Tilsluttet",
         "disconnected": "Afbrudt",
         "reconnect": "Opret forbindelse igen",
-        "reconnectDescription": "Opret forbindelse til den kørende PicoClaw-session igen.",
-        "reconnectBlocked": "PicoClaw skal have kontrol over enheden, før forbindelsen kan genoprettes."
+        "reconnectDescription": "Opret forbindelse til den kørende ZeroClaw-session igen.",
+        "reconnectBlocked": "ZeroClaw skal have kontrol over enheden, før forbindelsen kan genoprettes."
       },
       "run": {
         "idle": "Tomgang",
@@ -982,13 +982,13 @@
       "screenshot": "Skærmbillede"
     },
     "overlay": {
-      "locked": "PicoClaw styrer enheden. Manuel indtastning er sat på pause."
+      "locked": "ZeroClaw styrer enheden. Manuel indtastning er sat på pause."
     },
     "control": {
-      "picoclaw": "Enhedsstyring: PicoClaw",
-      "picoclawDescription": "PicoClaw kan sende tastatur- og museinput. Manuel input kan blive sat på pause.",
+      "picoclaw": "Enhedsstyring: ZeroClaw",
+      "picoclawDescription": "ZeroClaw kan sende tastatur- og museinput. Manuel input kan blive sat på pause.",
       "mcp": "Enhedsstyring: ekstern MCP",
-      "mcpDescription": "Ekstern MCP kan sende input til enheden. PicoClaw overtager ikke inputstyringen.",
+      "mcpDescription": "Ekstern MCP kan sende input til enheden. ZeroClaw overtager ikke inputstyringen.",
       "off": "Enhedsstyring: manuel / uden AI",
       "offDescription": "AI sender ikke tastatur- eller museinput. Manuel styring er stadig tilgængelig.",
       "transitioning": "Enhedsstyring: skifter",
@@ -998,25 +998,25 @@
       "releasing": "Releasing...",
       "switching": "Switching...",
       "releasingLabel": "Enhedsstyring: giver kontrollen tilbage",
-      "releasingDescription": "Kontrollen over enheden gives tilbage. PicoClaw har stoppet igangværende input.",
-      "granted": "PicoClaw-styring givet",
-      "released": "PicoClaw-styring frigivet",
-      "grantFailed": "Kunne ikke give PicoClaw styring",
-      "releaseFailed": "Kunne ikke frigive PicoClaw styring",
-      "grantConfirmTitle": "Skift enhedsstyring til PicoClaw?",
+      "releasingDescription": "Kontrollen over enheden gives tilbage. ZeroClaw har stoppet igangværende input.",
+      "granted": "ZeroClaw-styring givet",
+      "released": "ZeroClaw-styring frigivet",
+      "grantFailed": "Kunne ikke give ZeroClaw styring",
+      "releaseFailed": "Kunne ikke frigive ZeroClaw styring",
+      "grantConfirmTitle": "Skift enhedsstyring til ZeroClaw?",
       "grantConfirmDesc": "Eksterne MCP-enhedsskrivninger bliver afbrudt."
     },
     "install": {
-      "install": "Installer PicoClaw",
-      "installing": "Installation af PicoClaw",
-      "success": "PicoClaw installeret korrekt",
-      "failed": "Kunne ikke installere PicoClaw",
+      "install": "Installer ZeroClaw",
+      "installing": "Installation af ZeroClaw",
+      "success": "ZeroClaw installeret korrekt",
+      "failed": "Kunne ikke installere ZeroClaw",
       "uninstalling": "Afinstallerer runtime...",
       "uninstalled": "Runtime blev afinstalleret.",
       "uninstallFailed": "Afinstallation mislykkedes.",
-      "requiredTitle": "PicoClaw er ikke installeret",
-      "requiredDescription": "Installer PicoClaw før start af PicoClaw runtime.",
-      "progressDescription": "PicoClaw bliver downloadet og installeret.",
+      "requiredTitle": "ZeroClaw er ikke installeret",
+      "requiredDescription": "Installer ZeroClaw før start af ZeroClaw runtime.",
+      "progressDescription": "ZeroClaw bliver downloadet og installeret.",
       "stages": {
         "preparing": "Forberedelse",
         "downloading": "Downloader",
@@ -1030,7 +1030,7 @@
     },
     "model": {
       "requiredTitle": "Modelkonfiguration er påkrævet",
-      "requiredDescription": "Konfigurer PicoClaw-modellen, før du bruger PicoClaw chat.",
+      "requiredDescription": "Konfigurer ZeroClaw-modellen, før du bruger ZeroClaw chat.",
       "docsTitle": "Konfigurationsvejledning",
       "docsDesc": "Understøttede modeller og protokoller",
       "menuLabel": "Konfigurer model",
@@ -1048,8 +1048,8 @@
     },
     "uninstall": {
       "menuLabel": "Afinstaller",
-      "confirmTitle": "Afinstaller PicoClaw",
-      "confirmContent": "Er du sikker på, at du vil afinstallere PicoClaw? Dette vil slette den eksekverbare fil og alle konfigurationsfiler.",
+      "confirmTitle": "Afinstaller ZeroClaw",
+      "confirmContent": "Er du sikker på, at du vil afinstallere ZeroClaw? Dette vil slette den eksekverbare fil og alle konfigurationsfiler.",
       "confirmOk": "Afinstaller",
       "confirmCancel": "Annuller"
     },
@@ -1057,7 +1057,7 @@
       "title": "Historik",
       "loading": "Indlæser sessioner...",
       "emptyTitle": "Ingen historik endnu",
-      "emptyDescription": "Tidligere PicoClaw sessioner vil blive vist her.",
+      "emptyDescription": "Tidligere ZeroClaw sessioner vil blive vist her.",
       "loadFailed": "Kunne ikke indlæse sessionshistorikken",
       "deleteFailed": "Kunne ikke slette session",
       "deleteConfirmTitle": "Slet session",
@@ -1068,17 +1068,17 @@
       "messageCount_other": "{{count}} beskeder"
     },
     "config": {
-      "startRuntime": "Start PicoClaw",
-      "stopRuntime": "Stop PicoClaw"
+      "startRuntime": "Start ZeroClaw",
+      "stopRuntime": "Stop ZeroClaw"
     },
     "start": {
-      "enableConfirmTitle": "Skift styringen til PicoClaw?",
-      "enableConfirmDesc": "Start af PicoClaw deaktiverer den eksterne MCP-tjeneste.",
-      "enableConfirmOk": "Start PicoClaw",
+      "enableConfirmTitle": "Skift styringen til ZeroClaw?",
+      "enableConfirmDesc": "Start af ZeroClaw deaktiverer den eksterne MCP-tjeneste.",
+      "enableConfirmOk": "Start ZeroClaw",
       "enableConfirmCancel": "Annuller",
-      "title": "Start PicoClaw",
-      "description": "Start runtime for at begynde at bruge PicoClaw-assistenten.",
-      "switchFromMCP": "Switch to PicoClaw and start",
+      "title": "Start ZeroClaw",
+      "description": "Start runtime for at begynde at bruge ZeroClaw-assistenten.",
+      "switchFromMCP": "Switch to ZeroClaw and start",
       "takeoverAndStart": "Take over and start"
     },
     "moreActions": "Flere handlinger"

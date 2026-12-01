@@ -3,16 +3,16 @@ import type {
   GatewayError,
   GatewayObservation,
   GatewayToolAction
-} from '@/lib/picoclaw-gateway.ts';
-import { generateUUIDv4 } from '@/lib/picoclaw-gateway.ts';
-import type { PicoclawChatMessage } from '@/jotai/picoclaw.ts';
+} from '@/lib/agent-gateway.ts';
+import { generateUUIDv4 } from '@/lib/agent-gateway.ts';
+import type { AgentChatMessage } from '@/jotai/agent.ts';
 
 export const HIDDEN_OVERLAY = {
   visible: false,
   message: ''
 } as const;
 
-export function createStatusMessage(text: string): PicoclawChatMessage {
+export function createStatusMessage(text: string): AgentChatMessage {
   return {
     id: generateUUIDv4(),
     kind: 'status',
@@ -21,7 +21,7 @@ export function createStatusMessage(text: string): PicoclawChatMessage {
   };
 }
 
-export function createErrorMessage(error: GatewayError): PicoclawChatMessage {
+export function createErrorMessage(error: GatewayError): AgentChatMessage {
   return {
     id: generateUUIDv4(),
     kind: 'error',
@@ -31,7 +31,7 @@ export function createErrorMessage(error: GatewayError): PicoclawChatMessage {
   };
 }
 
-export function createAssistantMessage(message: GatewayAssistantMessage): PicoclawChatMessage {
+export function createAssistantMessage(message: GatewayAssistantMessage): AgentChatMessage {
   return {
     id: message.id,
     kind: 'assistant',
@@ -41,7 +41,7 @@ export function createAssistantMessage(message: GatewayAssistantMessage): Picocl
   };
 }
 
-export function createToolActionMessage(action: GatewayToolAction): PicoclawChatMessage {
+export function createToolActionMessage(action: GatewayToolAction): AgentChatMessage {
   return {
     id: action.id,
     kind: 'tool_action',
@@ -52,7 +52,18 @@ export function createToolActionMessage(action: GatewayToolAction): PicoclawChat
   };
 }
 
-export function createObservationMessage(observation: GatewayObservation): PicoclawChatMessage {
+// A line of what the agent is doing, shown in the Action box.
+export function createToolCallMessage(id: string, text: string): AgentChatMessage {
+  return {
+    id,
+    kind: 'tool_action',
+    text,
+    action: text,
+    createdAt: Date.now()
+  };
+}
+
+export function createObservationMessage(observation: GatewayObservation): AgentChatMessage {
   return {
     id: observation.id,
     kind: 'observation',
@@ -63,8 +74,8 @@ export function createObservationMessage(observation: GatewayObservation): Picoc
 }
 
 export function retainLatestObservationScreenshot(
-  messages: PicoclawChatMessage[]
-): PicoclawChatMessage[] {
+  messages: AgentChatMessage[]
+): AgentChatMessage[] {
   let latestObservationIndex = -1;
 
   for (let index = messages.length - 1; index >= 0; index -= 1) {

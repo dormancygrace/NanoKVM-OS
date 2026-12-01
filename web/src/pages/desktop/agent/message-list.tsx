@@ -2,14 +2,14 @@ import { useEffect, useRef } from 'react';
 import { BotIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
-import type { PicoclawChatMessage, PicoclawRunState } from '@/jotai/picoclaw.ts';
+import type { AgentChatMessage, AgentRunState } from '@/jotai/agent.ts';
 
 import { MessageLoading } from './message-loading.tsx';
 import { Message } from './message.tsx';
 
 type MessageListProps = {
-  messages: PicoclawChatMessage[];
-  runState: PicoclawRunState;
+  messages: AgentChatMessage[];
+  runState: AgentRunState;
 };
 
 export const MessageList = ({ messages, runState }: MessageListProps) => {

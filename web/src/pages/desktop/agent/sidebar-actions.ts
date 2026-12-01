@@ -1,103 +1,92 @@
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import type { TFunction } from 'i18next';
 
-import { closeGateway, connectGateway, picoclawGateway } from '@/api/picoclaw-gateway.ts';
+import { agentGateway } from '@/api/agent-gateway.ts';
 import {
   getRuntimeStatus,
   installRuntime,
+  setAgentModelConfig,
   setAIControlMode,
-  setPicoclawAgentProfile,
-  setPicoclawHostTools,
-  setPicoclawModelConfig,
-  startRuntime,
-  stopRuntime,
   uninstallRuntime
-} from '@/api/picoclaw.ts';
-import { modelConfigComplete, modelProviderAllowsEmptyApiKey } from '@/lib/picoclaw-model.ts';
+} from '@/api/agent.ts';
+import { modelConfigComplete, modelProviderAllowsEmptyApiKey } from '@/lib/agent-model.ts';
 import {
-  clearPicoclawRuntimeInstallSnapshot,
-  setPicoclawRuntimeInstallSnapshot,
-  type PicoclawRuntimeInstallSnapshot
-} from '@/lib/picoclaw-storage.ts';
-import { normalizeAIControlStatus, type AIControlStatus } from '@/jotai/ai-control.ts';
+  clearAgentRuntimeInstallSnapshot,
+  setAgentRuntimeInstallSnapshot,
+  type AgentRuntimeInstallSnapshot
+} from '@/lib/agent-storage.ts';
 import type {
-  PicoclawChatMessage,
-  PicoclawOverlayState,
-  PicoclawRunState,
-  PicoclawRuntimeStatus,
-  PicoclawTakeoverState,
-  PicoclawTransportState
-} from '@/jotai/picoclaw.ts';
-import { confirmAction } from '@/components/ui/confirm.ts';
+  AgentChatMessage,
+  AgentOverlayState,
+  AgentRunState,
+  AgentRuntimeStatus,
+  AgentTakeoverState,
+  AgentTransportState
+} from '@/jotai/agent.ts';
+import { normalizeAIControlStatus, type AIControlStatus } from '@/jotai/ai-control.ts';
 
-import { PICOCLAW_INPUT_KEYBOARD_LOCK_SOURCE, releasePicoclawInputFocus } from './keyboard-lock.ts';
+import { AGENT_INPUT_KEYBOARD_LOCK_SOURCE, releaseAgentInputFocus } from './keyboard-lock.ts';
 import { createErrorMessage, createStatusMessage, HIDDEN_OVERLAY } from './message-utils.ts';
 
-type RuntimeStatusSetter = Dispatch<SetStateAction<PicoclawRuntimeStatus | null>>;
+type RuntimeStatusSetter = Dispatch<SetStateAction<AgentRuntimeStatus | null>>;
 type AIControlStatusSetter = Dispatch<SetStateAction<AIControlStatus | null>>;
-type MessageSetter = Dispatch<SetStateAction<PicoclawChatMessage[]>>;
-type TakeoverSetter = Dispatch<SetStateAction<PicoclawTakeoverState>>;
+type MessageSetter = Dispatch<SetStateAction<AgentChatMessage[]>>;
+type TakeoverSetter = Dispatch<SetStateAction<AgentTakeoverState>>;
 type KeyboardLockSetter = (action: { source: string; locked: boolean }) => void;
 
-export type PicoclawMutation =
+export type AgentMutation =
   | 'none'
   | 'control_grant'
   | 'control_release'
-  | 'runtime_start'
-  | 'runtime_stop'
   | 'runtime_install'
   | 'runtime_uninstall'
-  | 'agent_switch'
   | 'model_save'
-  | 'host_tools'
   | 'session_switch';
 
-export type PicoclawRefreshOptions = {
+export type AgentRefreshOptions = {
   force?: boolean;
   preserveRuntimeOnError?: boolean;
   allowDuringMutation?: boolean;
 };
 
-type PicoclawSidebarActionOptions = {
+type AgentSidebarActionOptions = {
   t: TFunction;
-  runtimeStatus: PicoclawRuntimeStatus | null;
-  transportState: PicoclawTransportState;
-  installSnapshot: PicoclawRuntimeInstallSnapshot | null;
+  runtimeStatus: AgentRuntimeStatus | null;
+  installSnapshot: AgentRuntimeInstallSnapshot | null;
   modelApiBase: string;
   modelApiKey: string;
   modelIdentifier: string;
-  refreshStatePromiseRef: MutableRefObject<Promise<PicoclawRuntimeStatus | null> | null>;
-  mutationRef: MutableRefObject<PicoclawMutation>;
+  modelKeySet: boolean;
+  refreshStatePromiseRef: MutableRefObject<Promise<AgentRuntimeStatus | null> | null>;
+  mutationRef: MutableRefObject<AgentMutation>;
   mutationEpochRef: MutableRefObject<number>;
   refreshRequestSeqRef: MutableRefObject<number>;
   setRuntimeStatus: RuntimeStatusSetter;
   setAIControlStatus: AIControlStatusSetter;
   setMessages: MessageSetter;
   setTakeover: TakeoverSetter;
-  setOverlay: Dispatch<SetStateAction<PicoclawOverlayState>>;
-  setTransportState: Dispatch<SetStateAction<PicoclawTransportState>>;
-  setRunState: Dispatch<SetStateAction<PicoclawRunState>>;
+  setOverlay: Dispatch<SetStateAction<AgentOverlayState>>;
+  setTransportState: Dispatch<SetStateAction<AgentTransportState>>;
+  setRunState: Dispatch<SetStateAction<AgentRunState>>;
   setIsModelConfigOpen: Dispatch<SetStateAction<boolean>>;
-  setIsTogglingRuntime: Dispatch<SetStateAction<boolean>>;
   setIsInstallRequestPending: Dispatch<SetStateAction<boolean>>;
-  setInstallSnapshot: Dispatch<SetStateAction<PicoclawRuntimeInstallSnapshot | null>>;
+  setInstallSnapshot: Dispatch<SetStateAction<AgentRuntimeInstallSnapshot | null>>;
   setIsSavingModelConfig: Dispatch<SetStateAction<boolean>>;
-  setIsSwitchingAgent: Dispatch<SetStateAction<boolean>>;
   setIsUninstallRequestPending: Dispatch<SetStateAction<boolean>>;
   setIsReleasingControl: Dispatch<SetStateAction<boolean>>;
-  setPicoclawMutation: Dispatch<SetStateAction<PicoclawMutation>>;
+  setAgentMutation: Dispatch<SetStateAction<AgentMutation>>;
   setKeyboardLock: KeyboardLockSetter;
 };
 
-export function createPicoclawSidebarActions(options: PicoclawSidebarActionOptions) {
+export function createAgentSidebarActions(options: AgentSidebarActionOptions) {
   const {
     t,
     runtimeStatus,
-    transportState,
     installSnapshot,
     modelApiBase,
     modelApiKey,
     modelIdentifier,
+    modelKeySet,
     refreshStatePromiseRef,
     mutationRef,
     mutationEpochRef,
@@ -110,14 +99,12 @@ export function createPicoclawSidebarActions(options: PicoclawSidebarActionOptio
     setTransportState,
     setRunState,
     setIsModelConfigOpen,
-    setIsTogglingRuntime,
     setIsInstallRequestPending,
     setInstallSnapshot,
     setIsSavingModelConfig,
-    setIsSwitchingAgent,
     setIsUninstallRequestPending,
     setIsReleasingControl,
-    setPicoclawMutation,
+    setAgentMutation,
     setKeyboardLock
   } = options;
 
@@ -128,13 +115,13 @@ export function createPicoclawSidebarActions(options: PicoclawSidebarActionOptio
     }
   }
 
-  function syncRuntimeStatus(status: PicoclawRuntimeStatus, source = 'picoclaw_runtime_status') {
+  function syncRuntimeStatus(status: AgentRuntimeStatus, source = 'agent_runtime_status') {
     setRuntimeStatus(status);
     syncAIControlStatus(status, source);
     return status;
   }
 
-  function beginMutation(mutation: PicoclawMutation) {
+  function beginMutation(mutation: AgentMutation) {
     if (mutationRef.current !== 'none') {
       return false;
     }
@@ -142,11 +129,11 @@ export function createPicoclawSidebarActions(options: PicoclawSidebarActionOptio
     mutationRef.current = mutation;
     mutationEpochRef.current += 1;
     refreshStatePromiseRef.current = null;
-    setPicoclawMutation(mutation);
+    setAgentMutation(mutation);
     return true;
   }
 
-  function endMutation(mutation: PicoclawMutation) {
+  function endMutation(mutation: AgentMutation) {
     if (mutationRef.current !== mutation) {
       return;
     }
@@ -154,12 +141,12 @@ export function createPicoclawSidebarActions(options: PicoclawSidebarActionOptio
     mutationRef.current = 'none';
     mutationEpochRef.current += 1;
     refreshStatePromiseRef.current = null;
-    setPicoclawMutation('none');
+    setAgentMutation('none');
   }
 
   function markRuntimeStatusUnavailable(source: string) {
-    releasePicoclawInputFocus();
-    setKeyboardLock({ source: PICOCLAW_INPUT_KEYBOARD_LOCK_SOURCE, locked: false });
+    releaseAgentInputFocus();
+    setKeyboardLock({ source: AGENT_INPUT_KEYBOARD_LOCK_SOURCE, locked: false });
     setTakeover((current) => ({
       ...current,
       active: false,
@@ -172,7 +159,7 @@ export function createPicoclawSidebarActions(options: PicoclawSidebarActionOptio
       current
         ? {
             ...current,
-            canControlPicoclaw: false,
+            canControlAgent: false,
             source
           }
         : current
@@ -209,7 +196,7 @@ export function createPicoclawSidebarActions(options: PicoclawSidebarActionOptio
     });
   }
 
-  async function refreshState(options: PicoclawRefreshOptions = {}) {
+  async function refreshState(options: AgentRefreshOptions = {}) {
     const force = options.force === true;
     if (!force && mutationRef.current !== 'none' && options.allowDuringMutation !== true) {
       return runtimeStatus;
@@ -261,44 +248,6 @@ export function createPicoclawSidebarActions(options: PicoclawSidebarActionOptio
     }
   }
 
-  function isUnexpectedEOFError(error: unknown) {
-    if (!(error instanceof Error)) {
-      return false;
-    }
-
-    const message = error.message.toLowerCase();
-    return message.includes('unexpected eof') || message === 'eof';
-  }
-
-  function isExpectedRuntimeState(status: PicoclawRuntimeStatus | null, shouldStop: boolean) {
-    if (!status) {
-      return false;
-    }
-
-    const controlMode = status.control?.mode ?? status.control_mode;
-    const isTransitioning = status.control?.transitioning === true || status.transitioning === true;
-
-    if (shouldStop) {
-      return (
-        status.ready === false &&
-        status.status === 'stopped' &&
-        status.runtime_intent?.desired_running === false &&
-        controlMode === 'off'
-      );
-    }
-
-    return (
-      status.ready === true &&
-      status.status === 'ready' &&
-      status.installed !== false &&
-      status.installing !== true &&
-      status.model_configured !== false &&
-      controlMode === 'picoclaw' &&
-      !isTransitioning &&
-      status.runtime_intent?.desired_running === true
-    );
-  }
-
   function isObject(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null;
   }
@@ -310,7 +259,7 @@ export function createPicoclawSidebarActions(options: PicoclawSidebarActionOptio
     if (typeof value.ready !== 'boolean' || typeof value.control_mode !== 'string') {
       return null;
     }
-    return value as PicoclawRuntimeStatus;
+    return value as AgentRuntimeStatus;
   }
 
   function runtimeStatusFromResponse(response: unknown) {
@@ -340,10 +289,6 @@ export function createPicoclawSidebarActions(options: PicoclawSidebarActionOptio
     return typeof message === 'string' ? message : '';
   }
 
-  function runtimeStatusError(status: PicoclawRuntimeStatus | null) {
-    return status?.last_error || status?.config_error || '';
-  }
-
   function responseCleanupWarning(response: unknown) {
     if (!isObject(response) || !isObject(response.data)) {
       return '';
@@ -356,13 +301,13 @@ export function createPicoclawSidebarActions(options: PicoclawSidebarActionOptio
     if (typeof console === 'undefined' || typeof console.debug !== 'function') {
       return;
     }
-    console.debug('[picoclaw]', label, {
+    console.debug('[agent]', label, {
       ...(fields ?? {}),
       elapsedMs: Math.round(performance.now() - startedAt)
     });
   }
 
-  function setRuntimeControlStatus(mode: 'off' | 'mcp' | 'picoclaw', transitioning: boolean) {
+  function setRuntimeControlStatus(mode: 'off' | 'mcp' | 'agent', transitioning: boolean) {
     setRuntimeStatus((current) =>
       current
         ? {
@@ -377,145 +322,16 @@ export function createPicoclawSidebarActions(options: PicoclawSidebarActionOptio
               }),
               mode,
               transitioning,
-              can_control: mode === 'picoclaw' && !transitioning
+              can_control: mode === 'agent' && !transitioning
             },
             capabilities: {
               chat: current.capabilities?.chat ?? current.ready === true,
               read_only_tools: current.capabilities?.read_only_tools ?? current.ready === true,
-              device_write: mode === 'picoclaw' && !transitioning
+              device_write: mode === 'agent' && !transitioning
             }
           }
         : current
     );
-  }
-
-  async function applyRuntimeToggleSuccess(status: PicoclawRuntimeStatus, shouldStop: boolean) {
-    syncRuntimeStatus(status, shouldStop ? 'runtime_stop' : 'runtime_start');
-    setMessages((current) => [
-      ...current,
-      createStatusMessage(
-        t(shouldStop ? 'picoclaw.status.runtimeStopped' : 'picoclaw.status.runtimeStarted')
-      )
-    ]);
-
-    if (shouldStop) {
-      void closeGateway();
-      setTakeover({
-        active: false,
-        sessionId: picoclawGateway.getSessionId(),
-        reason: 'runtime_stopped'
-      });
-      setOverlay(HIDDEN_OVERLAY);
-      setTransportState('disconnected');
-      setRunState('idle');
-      return;
-    }
-
-    if (transportState !== 'connected') {
-      try {
-        await connectGateway();
-      } catch {
-        // handled by gateway events
-      }
-    }
-  }
-
-  async function confirmRuntimeToggleResult(shouldStop: boolean) {
-    const attempts = 5;
-
-    for (let index = 0; index < attempts; index += 1) {
-      const latestRuntimeStatus = await refreshState({
-        force: true,
-        preserveRuntimeOnError: true,
-        allowDuringMutation: true
-      });
-      if (latestRuntimeStatus && isExpectedRuntimeState(latestRuntimeStatus, shouldStop)) {
-        await applyRuntimeToggleSuccess(latestRuntimeStatus, shouldStop);
-        return latestRuntimeStatus;
-      }
-      if (index < attempts - 1) {
-        await new Promise((resolve) => window.setTimeout(resolve, 500));
-      }
-    }
-
-    return null;
-  }
-
-  function runtimeToggleFailureMessage(
-    raw: unknown,
-    status: PicoclawRuntimeStatus | null,
-    shouldStop: boolean
-  ) {
-    if (raw instanceof Error && !isUnexpectedEOFError(raw)) {
-      return raw.message;
-    }
-
-    return (
-      responseMessage(raw) ||
-      runtimeStatusError(status) ||
-      t(shouldStop ? 'picoclaw.status.runtimeStopFailed' : 'picoclaw.status.runtimeStartFailed')
-    );
-  }
-
-  async function handleStartRuntime() {
-    const isRuntimeReady = runtimeStatus?.ready === true;
-    const mutation: PicoclawMutation = isRuntimeReady ? 'runtime_stop' : 'runtime_start';
-    if (!beginMutation(mutation)) {
-      return;
-    }
-
-    setIsTogglingRuntime(true);
-
-    try {
-      let response;
-
-      try {
-        response = isRuntimeReady ? await stopRuntime() : await startRuntime();
-      } catch (error) {
-        const confirmedStatus = await confirmRuntimeToggleResult(isRuntimeReady);
-        if (confirmedStatus) {
-          return;
-        }
-
-        setMessages((current) => [
-          ...current,
-          createErrorMessage({
-            code: isRuntimeReady ? 'RUNTIME_STOP_FAILED' : 'RUNTIME_START_FAILED',
-            message: runtimeToggleFailureMessage(error, null, isRuntimeReady),
-            raw: error
-          })
-        ]);
-        return;
-      }
-
-      const responseStatus = runtimeStatusFromResponse(response);
-      if (
-        responseCode(response) === 0 &&
-        responseStatus &&
-        isExpectedRuntimeState(responseStatus, isRuntimeReady)
-      ) {
-        await applyRuntimeToggleSuccess(responseStatus, isRuntimeReady);
-      } else if (await confirmRuntimeToggleResult(isRuntimeReady)) {
-        return;
-      } else {
-        if (responseStatus) {
-          syncRuntimeStatus(responseStatus, isRuntimeReady ? 'runtime_stop' : 'runtime_start');
-        }
-        setMessages((current) => [
-          ...current,
-          createErrorMessage({
-            code: isRuntimeReady ? 'RUNTIME_STOP_FAILED' : 'RUNTIME_START_FAILED',
-            message: runtimeToggleFailureMessage(response, responseStatus, isRuntimeReady),
-            raw: response
-          })
-        ]);
-      }
-
-      await refreshState({ force: true, allowDuringMutation: true });
-    } finally {
-      setIsTogglingRuntime(false);
-      endMutation(mutation);
-    }
   }
 
   async function handleGrantControl() {
@@ -524,7 +340,7 @@ export function createPicoclawSidebarActions(options: PicoclawSidebarActionOptio
     }
 
     try {
-      const response = await setAIControlMode('picoclaw');
+      const response = await setAIControlMode('agent');
       if (response.code !== 0) {
         const errorMessage = responseMessage(response) || t('picoclaw.control.grantFailed');
         setMessages((current) => [
@@ -580,11 +396,11 @@ export function createPicoclawSidebarActions(options: PicoclawSidebarActionOptio
 
     const totalStartedAt = performance.now();
     setIsReleasingControl(true);
-    releasePicoclawInputFocus();
-    setKeyboardLock({ source: PICOCLAW_INPUT_KEYBOARD_LOCK_SOURCE, locked: false });
+    releaseAgentInputFocus();
+    setKeyboardLock({ source: AGENT_INPUT_KEYBOARD_LOCK_SOURCE, locked: false });
     setTakeover({
       active: false,
-      sessionId: picoclawGateway.getSessionId(),
+      sessionId: agentGateway.getSessionId(),
       reason: 'control_release_requested'
     });
     setOverlay(HIDDEN_OVERLAY);
@@ -592,7 +408,7 @@ export function createPicoclawSidebarActions(options: PicoclawSidebarActionOptio
     setAIControlStatus({
       mode: 'off',
       transitioning: true,
-      canControlPicoclaw: false,
+      canControlAgent: false,
       source: 'control_release_requested'
     });
     setRuntimeControlStatus('off', true);
@@ -634,7 +450,7 @@ export function createPicoclawSidebarActions(options: PicoclawSidebarActionOptio
       }
       setTakeover({
         active: false,
-        sessionId: picoclawGateway.getSessionId(),
+        sessionId: agentGateway.getSessionId(),
         reason: 'control_released'
       });
       setOverlay(HIDDEN_OVERLAY);
@@ -720,7 +536,7 @@ export function createPicoclawSidebarActions(options: PicoclawSidebarActionOptio
       status: 'installing'
     };
     setInstallSnapshot(pendingSnapshot);
-    setPicoclawRuntimeInstallSnapshot(pendingSnapshot);
+    setAgentRuntimeInstallSnapshot(pendingSnapshot);
 
     try {
       const response = await installRuntime();
@@ -754,7 +570,7 @@ export function createPicoclawSidebarActions(options: PicoclawSidebarActionOptio
       ]);
     } catch (error) {
       setInstallSnapshot(null);
-      clearPicoclawRuntimeInstallSnapshot();
+      clearAgentRuntimeInstallSnapshot();
       const errorMessage = error instanceof Error ? error.message : t('picoclaw.install.failed');
       setMessages((current) => [
         ...current,
@@ -774,7 +590,7 @@ export function createPicoclawSidebarActions(options: PicoclawSidebarActionOptio
     const apiBase = modelApiBase.trim();
     const apiKey = modelApiKey.trim();
     const model = modelIdentifier.trim();
-    if (!modelConfigComplete(model, apiBase, apiKey)) {
+    if (!modelConfigComplete(model, apiKey, modelKeySet)) {
       setMessages((current) => [
         ...current,
         createErrorMessage({
@@ -795,7 +611,7 @@ export function createPicoclawSidebarActions(options: PicoclawSidebarActionOptio
 
     setIsSavingModelConfig(true);
     try {
-      const response = await setPicoclawModelConfig({
+      const response = await setAgentModelConfig({
         model,
         api_base: apiBase,
         api_key: apiKey
@@ -833,116 +649,6 @@ export function createPicoclawSidebarActions(options: PicoclawSidebarActionOptio
     } finally {
       setIsSavingModelConfig(false);
       endMutation('model_save');
-    }
-  }
-
-  async function handleHostToolsChange(enabled: boolean) {
-    if (enabled) {
-      const confirmed = await confirmAction({
-        title: t('picoclaw.model.hostTools'),
-        content: t('picoclaw.model.hostToolsWarning'),
-        okText: t('picoclaw.model.hostToolsEnable'),
-        cancelText: t('picoclaw.cancel'),
-        danger: true
-      });
-      if (!confirmed) {
-        return;
-      }
-    }
-
-    if (!beginMutation('host_tools')) {
-      return;
-    }
-
-    try {
-      const response = await setPicoclawHostTools(enabled);
-      if (response.code === 0) {
-        syncRuntimeStatus(response.data.status, 'host_tools');
-        await refreshState({ force: true, allowDuringMutation: true });
-        return;
-      }
-
-      const errorMessage =
-        (response as { message?: string; msg?: string }).message ||
-        (response as { message?: string; msg?: string }).msg ||
-        t('picoclaw.model.hostToolsFailed');
-      setMessages((current) => [
-        ...current,
-        createErrorMessage({
-          code: 'HOST_TOOLS_SAVE_FAILED',
-          message: errorMessage,
-          raw: response
-        })
-      ]);
-    } catch (error) {
-      const errorMessage =
-        error instanceof Error ? error.message : t('picoclaw.model.hostToolsFailed');
-      setMessages((current) => [
-        ...current,
-        createErrorMessage({
-          code: 'HOST_TOOLS_SAVE_FAILED',
-          message: errorMessage,
-          raw: error
-        })
-      ]);
-    } finally {
-      endMutation('host_tools');
-    }
-  }
-
-  async function handleAgentProfileChange(profile: string) {
-    if (!profile || profile === runtimeStatus?.agent_profile) {
-      return;
-    }
-
-    if (!beginMutation('agent_switch')) {
-      return;
-    }
-
-    setIsSwitchingAgent(true);
-    try {
-      const response = await setPicoclawAgentProfile({ profile });
-      if (response.code === 0) {
-        syncRuntimeStatus(response.data.status, 'agent_profile');
-        setMessages((current) => [...current, createStatusMessage(t('picoclaw.agent.switched'))]);
-        await refreshState({ force: true, allowDuringMutation: true });
-
-        if (response.data.status?.ready === true && transportState !== 'connected') {
-          try {
-            await connectGateway();
-          } catch {
-            // handled by gateway events
-          }
-        }
-        return;
-      }
-
-      const errorMessage =
-        (response as { message?: string; msg?: string }).message ||
-        (response as { message?: string; msg?: string }).msg ||
-        t('picoclaw.agent.switchFailed');
-      setMessages((current) => [
-        ...current,
-        createErrorMessage({
-          code: 'AGENT_PROFILE_SWITCH_FAILED',
-          message: errorMessage,
-          raw: response
-        })
-      ]);
-    } catch (error) {
-      const errorMessage =
-        error instanceof Error ? error.message : t('picoclaw.agent.switchFailed');
-      setMessages((current) => [
-        ...current,
-        createErrorMessage({
-          code: 'AGENT_PROFILE_SWITCH_FAILED',
-          message: errorMessage,
-          raw: error
-        })
-      ]);
-    } finally {
-      setIsSwitchingAgent(false);
-      endMutation('agent_switch');
     }
   }
 
@@ -997,13 +703,10 @@ export function createPicoclawSidebarActions(options: PicoclawSidebarActionOptio
 
   return {
     refreshState,
-    handleStartRuntime,
     handleInstallRuntime,
     handleGrantControl,
     handleReleaseControl,
     handleSaveModelConfig,
-    handleHostToolsChange,
-    handleAgentProfileChange,
     handleUninstallRuntime
   };
 }

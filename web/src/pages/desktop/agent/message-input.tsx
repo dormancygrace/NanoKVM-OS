@@ -4,13 +4,13 @@ import { useSetAtom } from 'jotai';
 import { PlusIcon, SendIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import type { AgentTransportState } from '@/jotai/agent.ts';
 import { keyboardLockAtom } from '@/jotai/keyboard.ts';
-import type { PicoclawTransportState } from '@/jotai/picoclaw.ts';
 
-import { PICOCLAW_INPUT_KEYBOARD_LOCK_SOURCE } from './keyboard-lock.ts';
+import { AGENT_INPUT_KEYBOARD_LOCK_SOURCE } from './keyboard-lock.ts';
 
 type MessageInputProps = {
-  transportState: PicoclawTransportState;
+  transportState: AgentTransportState;
   disabled?: boolean;
   onSend: (content: string) => boolean | void | Promise<boolean | void>;
   onNewConversation: () => void | Promise<void>;
@@ -36,7 +36,7 @@ export const MessageInput = ({
 
   useEffect(() => {
     return () => {
-      setKeyboardLock({ source: PICOCLAW_INPUT_KEYBOARD_LOCK_SOURCE, locked: false });
+      setKeyboardLock({ source: AGENT_INPUT_KEYBOARD_LOCK_SOURCE, locked: false });
     };
   }, [setKeyboardLock]);
 
@@ -46,7 +46,7 @@ export const MessageInput = ({
     }
 
     textareaRef.current?.blur();
-    setKeyboardLock({ source: PICOCLAW_INPUT_KEYBOARD_LOCK_SOURCE, locked: false });
+    setKeyboardLock({ source: AGENT_INPUT_KEYBOARD_LOCK_SOURCE, locked: false });
   }, [isConnecting, setKeyboardLock]);
 
   async function submit() {
@@ -68,12 +68,8 @@ export const MessageInput = ({
         disabled={disabled || isConnecting}
         placeholder={isConnecting ? '...' : t('picoclaw.inputPlaceholder')}
         onChange={(e) => setValue(e.target.value)}
-        onFocus={() =>
-          setKeyboardLock({ source: PICOCLAW_INPUT_KEYBOARD_LOCK_SOURCE, locked: true })
-        }
-        onBlur={() =>
-          setKeyboardLock({ source: PICOCLAW_INPUT_KEYBOARD_LOCK_SOURCE, locked: false })
-        }
+        onFocus={() => setKeyboardLock({ source: AGENT_INPUT_KEYBOARD_LOCK_SOURCE, locked: true })}
+        onBlur={() => setKeyboardLock({ source: AGENT_INPUT_KEYBOARD_LOCK_SOURCE, locked: false })}
         onCompositionStart={() => {
           isComposingRef.current = true;
         }}

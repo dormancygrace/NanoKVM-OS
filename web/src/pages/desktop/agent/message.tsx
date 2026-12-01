@@ -2,12 +2,12 @@ import clsx from 'clsx';
 import { ImageIcon, SparklesIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
-import type { PicoclawChatMessage } from '@/jotai/picoclaw.ts';
+import type { AgentChatMessage } from '@/jotai/agent.ts';
 
 import { MarkdownContent } from './markdown-content.tsx';
 
 type MessageProps = {
-  message: PicoclawChatMessage;
+  message: AgentChatMessage;
 };
 
 function extractDisplayText(value: unknown): string {

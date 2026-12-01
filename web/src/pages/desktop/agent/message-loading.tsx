@@ -15,7 +15,7 @@ export const MessageLoading = ({ text }: MessageLoadingProps) => (
             key={i}
             className="h-1 w-1 rounded-full bg-sky-400/60"
             style={{
-              animation: `picoclaw-loading-bounce 1.4s ease-in-out ${i * 0.16}s infinite`
+              animation: `agent-loading-bounce 1.4s ease-in-out ${i * 0.16}s infinite`
             }}
           />
         ))}

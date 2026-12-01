@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Button, Input, message, Switch } from 'antd';
+import { Button, Input, message } from 'antd';
 import { useAtom } from 'jotai';
 import {
   BookOpenIcon,
@@ -11,27 +11,26 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
-import { getRuntimeStatus, setPicoclawHostTools, setPicoclawModelConfig } from '@/api/picoclaw.ts';
-import { modelConfigComplete, modelProviderAllowsEmptyApiKey } from '@/lib/picoclaw-model.ts';
-import { picoclawRuntimeStatusAtom, type PicoclawRuntimeStatus } from '@/jotai/picoclaw.ts';
-import { confirmAction } from '@/components/ui/confirm.ts';
+import { getAgentModelConfig, getRuntimeStatus, setAgentModelConfig } from '@/api/agent.ts';
+import { modelConfigComplete, modelProviderAllowsEmptyApiKey } from '@/lib/agent-model.ts';
+import { agentRuntimeStatusAtom, type AgentRuntimeStatus } from '@/jotai/agent.ts';
 import { Panel, SettingRow, StatusBadge } from '@/components/ui/settings.tsx';
 
-import { PicoclawInstall } from './picoclaw-install';
+import { AgentInstall } from './agent-install';
 
 const replyText = (rsp: { msg?: string; message?: string }) => rsp.message || rsp.msg || '';
 
-// Settings > AI > PicoClaw: the model the agent talks to and its tools on the
-// NanoKVM, the same settings as the chat panel's menu. The server never sends
-// the API key or base URL back: saving takes all three again.
-export const PicoclawSettingsPage = ({ onOpenChat }: { onOpenChat: () => void }) => {
+// Settings > AI > ZeroClaw: the model the agent talks to, the same settings as the chat panel's menu.
+// The server sends the model and API base back, never the key: an empty key field keeps the stored one
+// while the provider and the API base's server stay.
+export const AgentSettingsPage = ({ onOpenChat }: { onOpenChat: () => void }) => {
   const { t } = useTranslation();
-  const [status, setStatus] = useAtom(picoclawRuntimeStatusAtom);
+  const [status, setStatus] = useAtom(agentRuntimeStatusAtom);
   const [model, setModel] = useState('');
   const [apiKey, setApiKey] = useState('');
   const [apiBase, setApiBase] = useState('');
   const [saving, setSaving] = useState(false);
-  const [savingTools, setSavingTools] = useState(false);
+  const [keySet, setKeySet] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -40,13 +39,21 @@ export const PicoclawSettingsPage = ({ onOpenChat }: { onOpenChat: () => void })
         if (active && rsp.code === 0) setStatus(rsp.data);
       })
       .catch(() => {});
+    getAgentModelConfig()
+      .then((rsp) => {
+        if (!active || rsp.code !== 0) return;
+        setKeySet(rsp.data.key_set === true);
+        setModel(rsp.data.model);
+        setApiBase(rsp.data.api_base);
+      })
+      .catch(() => {});
     return () => {
       active = false;
     };
   }, [setStatus]);
 
   async function saveModel() {
-    if (!modelConfigComplete(model, apiBase, apiKey)) {
+    if (!modelConfigComplete(model, apiKey, keySet)) {
       message.error(
         t(
           modelProviderAllowsEmptyApiKey(model)
@@ -58,14 +65,15 @@ export const PicoclawSettingsPage = ({ onOpenChat }: { onOpenChat: () => void })
     }
     setSaving(true);
     try {
-      const rsp = await setPicoclawModelConfig({
+      const rsp = await setAgentModelConfig({
         model: model.trim(),
         api_base: apiBase.trim(),
         api_key: apiKey.trim()
       });
       if (rsp.code !== 0) throw new Error(replyText(rsp) || t('picoclaw.model.saveFailed'));
-      if (rsp.data?.status) setStatus(rsp.data.status as PicoclawRuntimeStatus);
+      if (rsp.data?.status) setStatus(rsp.data.status as AgentRuntimeStatus);
       setApiKey('');
+      setKeySet(rsp.data?.key_set === true);
       message.success(t('picoclaw.model.saved'));
     } catch (error) {
       message.error(error instanceof Error ? error.message : t('picoclaw.model.saveFailed'));
@@ -74,36 +82,10 @@ export const PicoclawSettingsPage = ({ onOpenChat }: { onOpenChat: () => void })
     }
   }
 
-  async function changeTools(enabled: boolean) {
-    if (enabled) {
-      // Cancel is focused: Enter must not hand the host's shell to the agent.
-      const confirmed = await confirmAction({
-        title: t('picoclaw.model.hostTools'),
-        content: t('picoclaw.model.hostToolsWarning'),
-        okText: t('picoclaw.model.hostToolsEnable'),
-        cancelText: t('picoclaw.cancel'),
-        danger: true,
-        safeDefault: true
-      });
-      if (!confirmed) return;
-    }
-    setSavingTools(true);
-    try {
-      const rsp = await setPicoclawHostTools(enabled);
-      if (rsp.code !== 0) throw new Error(replyText(rsp) || t('picoclaw.model.hostToolsFailed'));
-      if (rsp.data?.status) setStatus(rsp.data.status as PicoclawRuntimeStatus);
-    } catch (error) {
-      message.error(error instanceof Error ? error.message : t('picoclaw.model.hostToolsFailed'));
-    } finally {
-      setSavingTools(false);
-    }
-  }
-
   if (status && !status.installed) {
-    return <PicoclawInstall status={status} onStatus={setStatus} />;
+    return <AgentInstall status={status} onStatus={setStatus} />;
   }
 
-  const hostTools = status?.runtime_intent?.host_tools ?? false;
   const keyOptional = modelProviderAllowsEmptyApiKey(model);
   return (
     <div className="space-y-6">
@@ -144,43 +126,41 @@ export const PicoclawSettingsPage = ({ onOpenChat }: { onOpenChat: () => void })
                 type="link"
                 size="small"
                 icon={<BookOpenIcon size={13} />}
-                href="https://docs.picoclaw.io/docs/configuration/model-list/#supported-vendors-and-protocols"
+                href="https://docs.zeroclaw.com/master/en/providers/catalog.html"
                 target="_blank"
                 rel="noreferrer"
               >
                 {t('picoclaw.model.docsTitle')}
               </Button>
             </div>
-            <SettingRow
-              label={t('picoclaw.model.modelIdentifier')}
-              htmlFor="picoclaw-model"
-              stacked
-            >
+            <SettingRow label={t('picoclaw.model.modelIdentifier')} htmlFor="agent-model" stacked>
               <Input
-                id="picoclaw-model"
+                id="agent-model"
                 prefix={<CpuIcon size={13} />}
                 placeholder={status?.model_name || t('picoclaw.model.modelIdentifierPlaceholder')}
                 value={model}
                 onChange={(e) => setModel(e.target.value)}
               />
             </SettingRow>
-            <SettingRow label={t('picoclaw.model.apiKey')} htmlFor="picoclaw-key" stacked>
+            <SettingRow label={t('picoclaw.model.apiKey')} htmlFor="agent-key" stacked>
               <Input.Password
-                id="picoclaw-key"
+                id="agent-key"
                 prefix={<KeyRoundIcon size={13} />}
                 autoComplete="off"
                 placeholder={t(
-                  keyOptional
-                    ? 'picoclaw.model.apiKeyOptionalPlaceholder'
-                    : 'picoclaw.model.apiKeyPlaceholder'
+                  keySet
+                    ? 'picoclaw.model.apiKeyKeepPlaceholder'
+                    : keyOptional
+                      ? 'picoclaw.model.apiKeyOptionalPlaceholder'
+                      : 'picoclaw.model.apiKeyPlaceholder'
                 )}
                 value={apiKey}
                 onChange={(e) => setApiKey(e.target.value)}
               />
             </SettingRow>
-            <SettingRow label={t('picoclaw.model.apiBase')} htmlFor="picoclaw-base" stacked>
+            <SettingRow label={t('picoclaw.model.apiBase')} htmlFor="agent-base" stacked>
               <Input
-                id="picoclaw-base"
+                id="agent-base"
                 prefix={<LinkIcon size={13} />}
                 placeholder={t('picoclaw.model.apiBasePlaceholder')}
                 value={apiBase}
@@ -194,23 +174,6 @@ export const PicoclawSettingsPage = ({ onOpenChat }: { onOpenChat: () => void })
             </div>
           </div>
         </details>
-      </Panel>
-
-      <Panel className="space-y-3">
-        <SettingRow
-          label={t('picoclaw.model.hostTools')}
-          description={t('picoclaw.model.hostToolsHint')}
-          htmlFor="picoclaw-host-tools"
-        >
-          <Switch
-            id="picoclaw-host-tools"
-            aria-describedby="picoclaw-host-tools-description"
-            checked={hostTools}
-            loading={savingTools}
-            disabled={!status || savingTools}
-            onChange={(checked) => void changeTools(checked)}
-          />
-        </SettingRow>
       </Panel>
     </div>
   );

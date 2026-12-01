@@ -1,4 +1,4 @@
-import { clearPicoclawSessionId, setPicoclawSessionId } from '@/lib/picoclaw-storage.ts';
+import { clearAgentSessionId, setAgentSessionId } from '@/lib/agent-storage.ts';
 import { getBaseUrl } from '@/lib/service.ts';
 
 type GatewayTransportState = 'disconnected' | 'connecting' | 'connected' | 'error';
@@ -6,7 +6,7 @@ type GatewayTransportState = 'disconnected' | 'connecting' | 'connected' | 'erro
 type GatewayRunState = 'idle' | 'busy';
 
 type GatewayControlStatus = {
-  mode: 'off' | 'mcp' | 'picoclaw';
+  mode: 'off' | 'mcp' | 'agent';
   transitioning: boolean;
   can_control: boolean;
   last_error?: string;
@@ -26,6 +26,13 @@ export type GatewayToolAction = {
   x?: number;
   y?: number;
   raw: Record<string, unknown>;
+};
+
+// A tool the agent calls: its name (<server>__<tool> for MCP tools) and arguments.
+export type GatewayToolCall = {
+  id: string;
+  name: string;
+  input: unknown;
 };
 
 export type GatewayObservation = {
@@ -52,6 +59,7 @@ type GatewayEventMap = {
   run_state: GatewayRunState;
   assistant_message: GatewayAssistantMessage;
   tool_action: GatewayToolAction;
+  tool_call: GatewayToolCall;
   observation: GatewayObservation;
   error: GatewayError;
   close: GatewayClose;
@@ -80,7 +88,8 @@ const CLOSE_ERRORS: Record<number, string> = {
   4004: 'AI_TAKEN_OVER',
   4005: 'UPSTREAM_CLOSED',
   4006: 'AI_MODE_CONFLICT',
-  4007: 'RUNTIME_STOPPED'
+  4007: 'RUNTIME_STOPPED',
+  4008: 'SESSION_DELETED'
 };
 
 export function generateUUIDv4() {
@@ -96,7 +105,7 @@ export function generateUUIDv4() {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-class PicoClawGateway {
+class AgentGateway {
   private ws: WebSocket | null = null;
   private listeners = new Map<EventName, Set<Listener<EventName>>>();
   private connectPromise: Promise<string> | null = null;
@@ -110,10 +119,10 @@ class PicoClawGateway {
   public connect(options: ConnectOptions = {}) {
     if (options.sessionId) {
       this.sessionId = options.sessionId;
-      setPicoclawSessionId(options.sessionId);
+      setAgentSessionId(options.sessionId);
     } else if (!this.ws || this.ws.readyState === WebSocket.CLOSED) {
       this.sessionId = generateUUIDv4();
-      setPicoclawSessionId(this.sessionId);
+      setAgentSessionId(this.sessionId);
     }
 
     if (
@@ -131,8 +140,8 @@ class PicoClawGateway {
     const sessionId = this.sessionId || generateUUIDv4();
     const attemptId = ++this.connectionAttemptId;
     this.sessionId = sessionId;
-    setPicoclawSessionId(sessionId);
-    const url = `${getBaseUrl('ws')}/api/picoclaw/gateway/ws?session_id=${encodeURIComponent(sessionId)}`;
+    setAgentSessionId(sessionId);
+    const url = `${getBaseUrl('ws')}/api/agent/ws?session_id=${encodeURIComponent(sessionId)}`;
 
     this.connectPromise = new Promise<string>((resolve, reject) => {
       const ws = new WebSocket(url);
@@ -161,8 +170,20 @@ class PicoClawGateway {
           return;
         }
         this.ws = null;
+        // The chat was deleted (here or in another tab): a new chat, no reconnect to the old one.
+        if (event.code === 4008) {
+          this.autoReconnect = false;
+          clearAgentSessionId();
+          this.sessionId = generateUUIDv4();
+          setAgentSessionId(this.sessionId);
+        }
 
-        if (event.code !== 1000 && event.code !== 4006 && event.code !== 4007) {
+        if (
+          event.code !== 1000 &&
+          event.code !== 4006 &&
+          event.code !== 4007 &&
+          event.code !== 4008
+        ) {
           const code = CLOSE_ERRORS[event.code] || 'UNKNOWN';
           if (code !== 'UNKNOWN') {
             this.emit('error', {
@@ -178,7 +199,7 @@ class PicoClawGateway {
         });
 
         this.setTransportState(
-          event.code === 1000 || event.code === 4006 || event.code === 4007
+          event.code === 1000 || event.code === 4006 || event.code === 4007 || event.code === 4008
             ? 'disconnected'
             : 'error'
         );
@@ -279,9 +300,9 @@ class PicoClawGateway {
 
   public rotateSession() {
     this.close();
-    clearPicoclawSessionId();
+    clearAgentSessionId();
     this.sessionId = generateUUIDv4();
-    setPicoclawSessionId(this.sessionId);
+    setAgentSessionId(this.sessionId);
     return this.sessionId;
   }
 
@@ -335,15 +356,15 @@ class PicoClawGateway {
       this.setRunState('busy');
       return;
     }
+    // a run (one prompt) ends here, after its text, tool calls and errors
     if (type === 'typing.stop') {
+      this.setRunState('idle');
       return;
     }
     if (type === 'pong') {
       return;
     }
     if (type === 'error') {
-      this.setTransportState('error');
-      this.setRunState('idle');
       this.emit('error', {
         code: String(message.code || 'ERROR'),
         message: String(message.message || 'Gateway error'),
@@ -354,7 +375,7 @@ class PicoClawGateway {
     if (type === 'control.mode_changed') {
       const payload = (message.payload || {}) as Record<string, unknown>;
       const mode = String(payload.mode || 'off');
-      if (mode === 'off' || mode === 'mcp' || mode === 'picoclaw') {
+      if (mode === 'off' || mode === 'mcp' || mode === 'agent') {
         this.emit('control_mode_changed', {
           mode,
           transitioning: payload.transitioning === true,
@@ -366,8 +387,16 @@ class PicoClawGateway {
       }
       return;
     }
+    if (type === 'tool.call') {
+      const payload = (message.payload || {}) as Record<string, unknown>;
+      this.emit('tool_call', {
+        id: String(message.id || generateUUIDv4()),
+        name: typeof payload.name === 'string' ? payload.name : '',
+        input: payload.input
+      });
+      return;
+    }
     if (type === 'message.create' || type === 'message.update') {
-      this.setRunState('idle');
       this.emit('assistant_message', {
         id: String(message.id || generateUUIDv4()),
         text: extractText(message),
@@ -484,4 +513,4 @@ function normalizeLiteralEmptyText(value: string) {
   return trimmed;
 }
 
-export const picoclawGateway = new PicoClawGateway();
+export const agentGateway = new AgentGateway();

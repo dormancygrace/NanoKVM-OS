@@ -1,52 +1,52 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAtom, useSetAtom } from 'jotai';
 import { useTranslation } from 'react-i18next';
 
-import type { PicoclawSessionListItem } from '@/api/picoclaw.ts';
+import { getAgentModelConfig, type AgentSessionListItem } from '@/api/agent.ts';
 import {
-  getPicoclawRuntimeInstallSnapshot,
-  type PicoclawRuntimeInstallSnapshot
-} from '@/lib/picoclaw-storage.ts';
+  getAgentRuntimeInstallSnapshot,
+  type AgentRuntimeInstallSnapshot
+} from '@/lib/agent-storage.ts';
+import {
+  agentConfigAtom,
+  agentMessagesAtom,
+  agentOverlayAtom,
+  agentRunStateAtom,
+  agentRuntimeStatusAtom,
+  agentTakeoverStateAtom,
+  agentTransportStateAtom
+} from '@/jotai/agent.ts';
 import { aiControlStatusAtom } from '@/jotai/ai-control.ts';
 import { keyboardLockAtom } from '@/jotai/keyboard.ts';
-import {
-  picoclawConfigAtom,
-  picoclawMessagesAtom,
-  picoclawOverlayAtom,
-  picoclawRunStateAtom,
-  picoclawRuntimeStatusAtom,
-  picoclawTakeoverStateAtom,
-  picoclawTransportStateAtom
-} from '@/jotai/picoclaw.ts';
 
 import {
-  getPicoclawSidebarConnectionLabel,
-  getPicoclawSidebarMode,
-  getPicoclawSidebarStatusColor,
-  isPicoclawRuntimeInstalling
+  getAgentSidebarConnectionLabel,
+  getAgentSidebarMode,
+  getAgentSidebarStatusColor,
+  isAgentRuntimeInstalling
 } from './runtime-view.ts';
-import { createPicoclawSidebarActions, type PicoclawMutation } from './sidebar-actions.ts';
+import { createAgentSidebarActions, type AgentMutation } from './sidebar-actions.ts';
 import {
-  usePicoclawGatewayAutoConnect,
-  usePicoclawGatewayEvents,
-  usePicoclawInstallRefresh,
-  usePicoclawInstallSnapshotSync,
-  usePicoclawSidebarLifecycle,
-  usePicoclawStatusRefresh
+  useAgentGatewayAutoConnect,
+  useAgentGatewayEvents,
+  useAgentInstallRefresh,
+  useAgentInstallSnapshotSync,
+  useAgentSidebarLifecycle,
+  useAgentStatusRefresh
 } from './sidebar-effects.ts';
-import { createPicoclawSidebarSessionActions } from './sidebar-session-actions.ts';
+import { createAgentSidebarSessionActions } from './sidebar-session-actions.ts';
 
 export const useSidebar = () => {
   const { t } = useTranslation();
 
-  const [messages, setMessages] = useAtom(picoclawMessagesAtom);
-  const [transportState, setTransportState] = useAtom(picoclawTransportStateAtom);
-  const [runState, setRunState] = useAtom(picoclawRunStateAtom);
-  const [runtimeStatus, setRuntimeStatus] = useAtom(picoclawRuntimeStatusAtom);
+  const [messages, setMessages] = useAtom(agentMessagesAtom);
+  const [transportState, setTransportState] = useAtom(agentTransportStateAtom);
+  const [runState, setRunState] = useAtom(agentRunStateAtom);
+  const [runtimeStatus, setRuntimeStatus] = useAtom(agentRuntimeStatusAtom);
   const [aiControlStatus, setAIControlStatus] = useAtom(aiControlStatusAtom);
-  const [config] = useAtom(picoclawConfigAtom);
-  const [, setTakeover] = useAtom(picoclawTakeoverStateAtom);
-  const setOverlay = useSetAtom(picoclawOverlayAtom);
+  const [config] = useAtom(agentConfigAtom);
+  const [, setTakeover] = useAtom(agentTakeoverStateAtom);
+  const setOverlay = useSetAtom(agentOverlayAtom);
   const setKeyboardLock = useSetAtom(keyboardLockAtom);
   const previousInstallStateRef = useRef<{ installing: boolean; status: string }>({
     installing: false,
@@ -56,41 +56,37 @@ export const useSidebar = () => {
   const [modelApiBase, setModelApiBase] = useState('');
   const [modelApiKey, setModelApiKey] = useState('');
   const [modelIdentifier, setModelIdentifier] = useState('');
+  // a key is stored for the saved model: the key field may stay empty
+  const [modelKeySet, setModelKeySet] = useState(false);
   const [isInitializing, setIsInitializing] = useState(true);
   const [isModelConfigOpen, setIsModelConfigOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isInstallRequestPending, setIsInstallRequestPending] = useState(false);
   const [isUninstallRequestPending, setIsUninstallRequestPending] = useState(false);
   const [isSavingModelConfig, setIsSavingModelConfig] = useState(false);
-  const [isSwitchingAgent, setIsSwitchingAgent] = useState(false);
   const [isSwitchingSession, setIsSwitchingSession] = useState(false);
-  const [isTogglingRuntime, setIsTogglingRuntime] = useState(false);
-  const isTogglingRuntimeRef = useRef(false);
   const [isReleasingControl, setIsReleasingControl] = useState(false);
-  const [picoclawMutation, setPicoclawMutation] = useState<PicoclawMutation>('none');
-  const mutationRef = useRef<PicoclawMutation>('none');
+  const [agentMutation, setAgentMutation] = useState<AgentMutation>('none');
+  const mutationRef = useRef<AgentMutation>('none');
   const mutationEpochRef = useRef(0);
   const refreshRequestSeqRef = useRef(0);
   const [isFreshConversation, setIsFreshConversation] = useState(true);
   const [isLoadingHistory, setIsLoadingHistory] = useState(false);
   const [isDeletingSession, setIsDeletingSession] = useState(false);
-  const [historySessions, setHistorySessions] = useState<PicoclawSessionListItem[]>([]);
+  const [historySessions, setHistorySessions] = useState<AgentSessionListItem[]>([]);
   const [activeSessionId, setActiveSessionId] = useState('');
-  const [installSnapshot, setInstallSnapshot] = useState<PicoclawRuntimeInstallSnapshot | null>(
-    () => getPicoclawRuntimeInstallSnapshot()
+  const [installSnapshot, setInstallSnapshot] = useState<AgentRuntimeInstallSnapshot | null>(() =>
+    getAgentRuntimeInstallSnapshot()
   );
   const refreshStatePromiseRef = useRef<Promise<NonNullable<typeof runtimeStatus> | null> | null>(
     null
   );
   const isRuntimeMutationPending =
-    picoclawMutation === 'runtime_start' ||
-    picoclawMutation === 'runtime_stop' ||
-    picoclawMutation === 'runtime_install' ||
-    picoclawMutation === 'runtime_uninstall';
+    agentMutation === 'runtime_install' || agentMutation === 'runtime_uninstall';
   const isControlMutationPending =
-    picoclawMutation === 'control_grant' || picoclawMutation === 'control_release';
-  const isSidebarMutationPending = picoclawMutation !== 'none';
-  const isRuntimeStatusInstalling = isPicoclawRuntimeInstalling(runtimeStatus);
+    agentMutation === 'control_grant' || agentMutation === 'control_release';
+  const isSidebarMutationPending = agentMutation !== 'none';
+  const isRuntimeStatusInstalling = isAgentRuntimeInstalling(runtimeStatus);
   const isSnapshotInstalling = !runtimeStatus && installSnapshot?.installing === true;
   const isRuntimeInstallActive = isRuntimeStatusInstalling || isSnapshotInstalling;
   const isInstallingRuntime = isInstallRequestPending || isRuntimeInstallActive;
@@ -104,14 +100,14 @@ export const useSidebar = () => {
     : isSnapshotInstalling
       ? installSnapshot?.installStage
       : undefined;
-  const actions = createPicoclawSidebarActions({
+  const actions = createAgentSidebarActions({
     t,
     runtimeStatus,
-    transportState,
     installSnapshot,
     modelApiBase,
     modelApiKey,
     modelIdentifier,
+    modelKeySet,
     refreshStatePromiseRef,
     mutationRef,
     mutationEpochRef,
@@ -124,20 +120,17 @@ export const useSidebar = () => {
     setTransportState,
     setRunState,
     setIsModelConfigOpen,
-    setIsTogglingRuntime,
     setIsInstallRequestPending,
     setInstallSnapshot,
     setIsSavingModelConfig,
-    setIsSwitchingAgent,
     setIsUninstallRequestPending,
     setIsReleasingControl,
-    setPicoclawMutation,
+    setAgentMutation,
     setKeyboardLock
   });
   const refreshStateRef = useRef(actions.refreshState);
   refreshStateRef.current = actions.refreshState;
-  isTogglingRuntimeRef.current = isTogglingRuntime;
-  const sessionActions = createPicoclawSidebarSessionActions({
+  const sessionActions = createAgentSidebarSessionActions({
     t,
     transportState,
     runState,
@@ -163,7 +156,7 @@ export const useSidebar = () => {
     setRuntimeStatus
   });
 
-  usePicoclawGatewayEvents({
+  useAgentGatewayEvents({
     t,
     refreshStateRef,
     setActiveSessionId,
@@ -174,10 +167,9 @@ export const useSidebar = () => {
     setRunState,
     setRuntimeStatus,
     setAIControlStatus,
-    setKeyboardLock,
-    isTogglingRuntimeRef
+    setKeyboardLock
   });
-  usePicoclawSidebarLifecycle({
+  useAgentSidebarLifecycle({
     t,
     refreshStateRef,
     setActiveSessionId,
@@ -189,15 +181,15 @@ export const useSidebar = () => {
     setTransportState,
     setRunState
   });
-  usePicoclawInstallRefresh(isRuntimeInstallActive, refreshStateRef);
-  usePicoclawGatewayAutoConnect({
+  useAgentInstallRefresh(isRuntimeInstallActive, refreshStateRef);
+  useAgentGatewayAutoConnect({
     activeSessionId,
     runtimeStatus,
     transportState,
     disabled: isSidebarMutationPending
   });
-  usePicoclawStatusRefresh(isRuntimeInstallActive || isSidebarMutationPending, refreshStateRef);
-  usePicoclawInstallSnapshotSync({
+  useAgentStatusRefresh(isRuntimeInstallActive || isSidebarMutationPending, refreshStateRef);
+  useAgentInstallSnapshotSync({
     t,
     runtimeStatus,
     setInstallSnapshot,
@@ -205,13 +197,31 @@ export const useSidebar = () => {
     setMessages
   });
 
+  // The form shows the model in use. Its key never comes back: the field stays empty and an empty
+  // field keeps it. replace: opened to change the model, so the saved values replace what was typed.
+  async function loadStoredModel(replace: boolean) {
+    try {
+      const rsp = await getAgentModelConfig();
+      if (rsp.code !== 0) return;
+      setModelKeySet(rsp.data.key_set === true);
+      if (!rsp.data.model) return;
+      setModelIdentifier((current) => (replace || !current ? rsp.data.model : current));
+      setModelApiBase((current) => (replace || !current ? rsp.data.api_base : current));
+    } catch {
+      // the form still works: a key is then asked for
+    }
+  }
+  useEffect(() => {
+    void loadStoredModel(false);
+  }, []);
+
   const connectionLabel = useMemo(
     () =>
-      getPicoclawSidebarConnectionLabel(runtimeStatus, transportState, runState, isInitializing, t),
+      getAgentSidebarConnectionLabel(runtimeStatus, transportState, runState, isInitializing, t),
     [isInitializing, runState, runtimeStatus, t, transportState]
   );
   const statusColor = useMemo(
-    () => getPicoclawSidebarStatusColor(runtimeStatus, transportState, runState, isInitializing),
+    () => getAgentSidebarStatusColor(runtimeStatus, transportState, runState, isInitializing),
     [isInitializing, runState, runtimeStatus, transportState]
   );
   const sidebarMode = useMemo(() => {
@@ -221,7 +231,7 @@ export const useSidebar = () => {
     if (isHistoryOpen) {
       return 'history';
     }
-    return getPicoclawSidebarMode(runtimeStatus, isInitializing);
+    return getAgentSidebarMode(runtimeStatus, isInitializing);
   }, [isHistoryOpen, isInitializing, isModelConfigOpen, runtimeStatus]);
 
   return {
@@ -229,7 +239,6 @@ export const useSidebar = () => {
     aiControlStatus,
     connectionLabel,
     handleCancelModelConfig: () => setIsModelConfigOpen(false),
-    handleAgentProfileChange: actions.handleAgentProfileChange,
     handleCloseHistory: sessionActions.handleCloseHistory,
     handleDeleteHistorySession: sessionActions.handleDeleteHistorySession,
     handleModelApiBaseChange: setModelApiBase,
@@ -241,9 +250,10 @@ export const useSidebar = () => {
     handleOpenModelConfig: () => {
       setIsHistoryOpen(false);
       setIsModelConfigOpen(true);
+      setModelApiKey('');
+      void loadStoredModel(true);
     },
     handleSaveModelConfig: actions.handleSaveModelConfig,
-    handleHostToolsChange: actions.handleHostToolsChange,
     handleSelectHistorySession: sessionActions.handleSelectHistorySession,
     historySessions,
     isDeletingSession,
@@ -257,20 +267,19 @@ export const useSidebar = () => {
     installProgress,
     installStage,
     isSavingModelConfig,
-    isSwitchingAgent,
     isControlMutationPending,
     isRuntimeMutationPending,
     isSidebarMutationPending,
-    isTogglingRuntime,
     isReleasingControl,
     messages,
     modelApiBase,
     modelApiKey,
     modelIdentifier,
+    modelKeySet,
     isModelConfigOpen,
     runState,
     runtimeStatus,
-    picoclawMutation,
+    agentMutation,
     sidebarMode,
     statusColor,
     handleGrantControl: actions.handleGrantControl,
@@ -279,7 +288,6 @@ export const useSidebar = () => {
     handleUninstallRuntime: actions.handleUninstallRuntime,
     transportState,
     handleSend: sessionActions.handleSend,
-    handleStartRuntime: actions.handleStartRuntime,
     refreshRuntimeState: actions.refreshState,
     handleStop: sessionActions.handleStop
   };

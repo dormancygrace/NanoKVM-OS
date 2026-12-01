@@ -3,19 +3,18 @@ import { Alert, Button } from 'antd';
 import { DownloadIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
-import { getRuntimeStatus, installRuntime } from '@/api/picoclaw.ts';
+import { getRuntimeStatus, installRuntime } from '@/api/agent.ts';
 import { pollWhileVisible } from '@/lib/visible-poll.ts';
-import { type PicoclawRuntimeStatus } from '@/jotai/picoclaw.ts';
+import { type AgentRuntimeStatus } from '@/jotai/agent.ts';
 
-// Settings > AI > PicoClaw without PicoClaw: install it here (the latest
-// release) and follow the download. The status
-// then reports installed and the page shows its settings.
-export const PicoclawInstall = ({
+// Settings > AI > ZeroClaw without ZeroClaw: install the nanokvm-zeroclaw add-on here (from the NanoKVM
+// repository) and follow it. The status then reports installed and the page shows its settings.
+export const AgentInstall = ({
   status,
   onStatus
 }: {
-  status: PicoclawRuntimeStatus;
-  onStatus: (status: PicoclawRuntimeStatus) => void;
+  status: AgentRuntimeStatus;
+  onStatus: (status: AgentRuntimeStatus) => void;
 }) => {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
@@ -26,7 +25,7 @@ export const PicoclawInstall = ({
     return pollWhileVisible(() => {
       getRuntimeStatus()
         .then((response) => {
-          if (response.code === 0) onStatus(response.data as PicoclawRuntimeStatus);
+          if (response.code === 0) onStatus(response.data as AgentRuntimeStatus);
         })
         .catch(() => {});
     }, 2000);
@@ -39,7 +38,7 @@ export const PicoclawInstall = ({
       const response = await installRuntime();
       if (response.code !== 0) throw new Error(response.msg);
       setError('');
-      if (response.data?.status) onStatus(response.data.status as PicoclawRuntimeStatus);
+      if (response.data?.status) onStatus(response.data.status as AgentRuntimeStatus);
     } catch (err) {
       setError(err instanceof Error ? err.message : t('settings.software.requestFailed'));
     } finally {
@@ -57,16 +56,6 @@ export const PicoclawInstall = ({
           status.installing
             ? t('picoclaw.install.installing')
             : t('settings.ai.picoclaw.notInstalled')
-        }
-        description={
-          // A line, not antd's Progress: Progress in this lazy chunk makes the
-          // antd chunks import each other.
-          status.installing ? (
-            <span className="text-fg text-sm">
-              {t(`picoclaw.install.stages.${status.install_stage || 'preparing'}`)} ·{' '}
-              {status.install_progress || 0}%
-            </span>
-          ) : undefined
         }
         action={
           status.installing ? undefined : (

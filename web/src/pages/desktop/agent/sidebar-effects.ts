@@ -2,38 +2,39 @@ import { useEffect, useRef } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import type { TFunction } from 'i18next';
 
-import { closeGateway, connectGateway, picoclawGateway } from '@/api/picoclaw-gateway.ts';
+import { agentGateway, closeGateway, connectGateway } from '@/api/agent-gateway.ts';
 import {
-  clearPicoclawRuntimeInstallSnapshot,
-  setPicoclawRuntimeInstallSnapshot,
-  type PicoclawRuntimeInstallSnapshot
-} from '@/lib/picoclaw-storage.ts';
+  clearAgentRuntimeInstallSnapshot,
+  setAgentRuntimeInstallSnapshot,
+  type AgentRuntimeInstallSnapshot
+} from '@/lib/agent-storage.ts';
 import { pollWhileVisible } from '@/lib/visible-poll.ts';
-import { normalizeAIControlStatus, type AIControlStatus } from '@/jotai/ai-control.ts';
 import type {
-  PicoclawChatMessage,
-  PicoclawOverlayState,
-  PicoclawRunState,
-  PicoclawRuntimeStatus,
-  PicoclawTakeoverState,
-  PicoclawTransportState
-} from '@/jotai/picoclaw.ts';
+  AgentChatMessage,
+  AgentOverlayState,
+  AgentRunState,
+  AgentRuntimeStatus,
+  AgentTakeoverState,
+  AgentTransportState
+} from '@/jotai/agent.ts';
+import { normalizeAIControlStatus, type AIControlStatus } from '@/jotai/ai-control.ts';
 
-import { PICOCLAW_INPUT_KEYBOARD_LOCK_SOURCE, releasePicoclawInputFocus } from './keyboard-lock.ts';
+import { AGENT_INPUT_KEYBOARD_LOCK_SOURCE, releaseAgentInputFocus } from './keyboard-lock.ts';
 import {
   createAssistantMessage,
   createErrorMessage,
   createObservationMessage,
   createStatusMessage,
-  createToolActionMessage,
+  createToolCallMessage,
   HIDDEN_OVERLAY,
   retainLatestObservationScreenshot
 } from './message-utils.ts';
-import { canConnectGateway, isPicoclawRuntimeInstalling } from './runtime-view.ts';
-import type { PicoclawRefreshOptions } from './sidebar-actions.ts';
+import { canConnectGateway, isAgentRuntimeInstalling } from './runtime-view.ts';
+import type { AgentRefreshOptions } from './sidebar-actions.ts';
+import { summarizeToolCall } from './tool-call-summary.ts';
 
-type MessageSetter = Dispatch<SetStateAction<PicoclawChatMessage[]>>;
-type TakeoverSetter = Dispatch<SetStateAction<PicoclawTakeoverState>>;
+type MessageSetter = Dispatch<SetStateAction<AgentChatMessage[]>>;
+type TakeoverSetter = Dispatch<SetStateAction<AgentTakeoverState>>;
 type AIControlStatusSetter = Dispatch<SetStateAction<AIControlStatus | null>>;
 type KeyboardLockSetter = (action: { source: string; locked: boolean }) => void;
 
@@ -44,51 +45,50 @@ const STATUS_REFRESH_INTERVAL_MS = 3000;
 type GatewayEventOptions = {
   t: TFunction;
   refreshStateRef: MutableRefObject<
-    (options?: PicoclawRefreshOptions) => Promise<PicoclawRuntimeStatus | null>
+    (options?: AgentRefreshOptions) => Promise<AgentRuntimeStatus | null>
   >;
   setActiveSessionId: Dispatch<SetStateAction<string>>;
   setTakeover: TakeoverSetter;
   setMessages: MessageSetter;
-  setTransportState: Dispatch<SetStateAction<PicoclawTransportState>>;
-  setOverlay: Dispatch<SetStateAction<PicoclawOverlayState>>;
-  setRunState: Dispatch<SetStateAction<PicoclawRunState>>;
-  setRuntimeStatus: Dispatch<SetStateAction<PicoclawRuntimeStatus | null>>;
+  setTransportState: Dispatch<SetStateAction<AgentTransportState>>;
+  setOverlay: Dispatch<SetStateAction<AgentOverlayState>>;
+  setRunState: Dispatch<SetStateAction<AgentRunState>>;
+  setRuntimeStatus: Dispatch<SetStateAction<AgentRuntimeStatus | null>>;
   setAIControlStatus: AIControlStatusSetter;
   setKeyboardLock: KeyboardLockSetter;
-  isTogglingRuntimeRef: MutableRefObject<boolean>;
 };
 
 type LifecycleOptions = {
   t: TFunction;
   refreshStateRef: MutableRefObject<
-    (options?: PicoclawRefreshOptions) => Promise<PicoclawRuntimeStatus | null>
+    (options?: AgentRefreshOptions) => Promise<AgentRuntimeStatus | null>
   >;
   setActiveSessionId: Dispatch<SetStateAction<string>>;
   setIsFreshConversation: Dispatch<SetStateAction<boolean>>;
   setMessages: MessageSetter;
   setIsInitializing: Dispatch<SetStateAction<boolean>>;
   setTakeover: TakeoverSetter;
-  setOverlay: Dispatch<SetStateAction<PicoclawOverlayState>>;
-  setTransportState: Dispatch<SetStateAction<PicoclawTransportState>>;
-  setRunState: Dispatch<SetStateAction<PicoclawRunState>>;
+  setOverlay: Dispatch<SetStateAction<AgentOverlayState>>;
+  setTransportState: Dispatch<SetStateAction<AgentTransportState>>;
+  setRunState: Dispatch<SetStateAction<AgentRunState>>;
 };
 
 type InstallSnapshotOptions = {
   t: TFunction;
-  runtimeStatus: PicoclawRuntimeStatus | null;
-  setInstallSnapshot: Dispatch<SetStateAction<PicoclawRuntimeInstallSnapshot | null>>;
+  runtimeStatus: AgentRuntimeStatus | null;
+  setInstallSnapshot: Dispatch<SetStateAction<AgentRuntimeInstallSnapshot | null>>;
   previousInstallStateRef: MutableRefObject<{ installing: boolean; status: string }>;
   setMessages: MessageSetter;
 };
 
 type GatewayAutoConnectOptions = {
   activeSessionId: string;
-  runtimeStatus: PicoclawRuntimeStatus | null;
-  transportState: PicoclawTransportState;
+  runtimeStatus: AgentRuntimeStatus | null;
+  transportState: AgentTransportState;
   disabled?: boolean;
 };
 
-export function usePicoclawGatewayEvents({
+export function useAgentGatewayEvents({
   t,
   refreshStateRef,
   setActiveSessionId,
@@ -99,8 +99,7 @@ export function usePicoclawGatewayEvents({
   setRunState,
   setRuntimeStatus,
   setAIControlStatus,
-  setKeyboardLock,
-  isTogglingRuntimeRef
+  setKeyboardLock
 }: GatewayEventOptions) {
   useEffect(() => {
     let disposed = false;
@@ -126,8 +125,8 @@ export function usePicoclawGatewayEvents({
     }
 
     function clearActiveGatewayUI(reason: string) {
-      releasePicoclawInputFocus();
-      setKeyboardLock({ source: PICOCLAW_INPUT_KEYBOARD_LOCK_SOURCE, locked: false });
+      releaseAgentInputFocus();
+      setKeyboardLock({ source: AGENT_INPUT_KEYBOARD_LOCK_SOURCE, locked: false });
       setTakeover((current) => ({
         ...current,
         active: false,
@@ -139,8 +138,8 @@ export function usePicoclawGatewayEvents({
     }
 
     function clearDeviceControlUI(reason: string) {
-      releasePicoclawInputFocus();
-      setKeyboardLock({ source: PICOCLAW_INPUT_KEYBOARD_LOCK_SOURCE, locked: false });
+      releaseAgentInputFocus();
+      setKeyboardLock({ source: AGENT_INPUT_KEYBOARD_LOCK_SOURCE, locked: false });
       setTakeover((current) => ({
         ...current,
         active: false,
@@ -151,8 +150,8 @@ export function usePicoclawGatewayEvents({
     }
 
     function markRuntimeTransportUnavailable(reason: string) {
-      releasePicoclawInputFocus();
-      setKeyboardLock({ source: PICOCLAW_INPUT_KEYBOARD_LOCK_SOURCE, locked: false });
+      releaseAgentInputFocus();
+      setKeyboardLock({ source: AGENT_INPUT_KEYBOARD_LOCK_SOURCE, locked: false });
       setTakeover((current) => ({
         ...current,
         active: false,
@@ -167,7 +166,7 @@ export function usePicoclawGatewayEvents({
     }
 
     const unsubs = [
-      picoclawGateway.on('connected', ({ sessionId }) => {
+      agentGateway.on('connected', ({ sessionId }) => {
         setActiveSessionId(sessionId);
         setTakeover({
           active: true,
@@ -176,14 +175,14 @@ export function usePicoclawGatewayEvents({
         });
         setMessages((current) => [...current, createStatusMessage(t('picoclaw.status.connected'))]);
       }),
-      picoclawGateway.on('transport_state', (state) => {
+      agentGateway.on('transport_state', (state) => {
         setTransportState(state);
 
         if (state === 'connected') {
-          setActiveSessionId(picoclawGateway.getSessionId());
+          setActiveSessionId(agentGateway.getSessionId());
           setTakeover((current) => ({
             active: true,
-            sessionId: current.sessionId || picoclawGateway.getSessionId(),
+            sessionId: current.sessionId || agentGateway.getSessionId(),
             reason: state
           }));
           return;
@@ -202,10 +201,14 @@ export function usePicoclawGatewayEvents({
         setOverlay(HIDDEN_OVERLAY);
         setRunState('idle');
       }),
-      picoclawGateway.on('run_state', (state) => {
+      agentGateway.on('run_state', (state) => {
         setRunState(state);
+        // what the agent was doing on the screen is no longer true
+        if (state === 'idle') {
+          setOverlay(HIDDEN_OVERLAY);
+        }
       }),
-      picoclawGateway.on('assistant_message', (message) => {
+      agentGateway.on('assistant_message', (message) => {
         setMessages((current) => {
           const existingIndex = current.findIndex((item) => item.id === message.id);
           const nextMessage = createAssistantMessage(message);
@@ -219,8 +222,22 @@ export function usePicoclawGatewayEvents({
           return updated;
         });
       }),
-      picoclawGateway.on('tool_action', (action) => {
-        setMessages((current) => [...current, createToolActionMessage(action)]);
+      agentGateway.on('tool_call', (call) => {
+        const line = createToolCallMessage(call.id, summarizeToolCall(call, t));
+        setMessages((current) =>
+          current.some((item) => item.id === line.id) ? current : [...current, line]
+        );
+        const action = line.text?.split('\n')[0].replace(/`/g, '');
+        if (action) {
+          setOverlay({
+            visible: true,
+            message: `${t('picoclaw.overlay.locked')} · ${action}`,
+            action
+          });
+        }
+      }),
+      // the pointer of a mouse action, over the screen (its line came with the tool call)
+      agentGateway.on('tool_action', (action) => {
         setOverlay({
           visible: true,
           message: `${t('picoclaw.overlay.locked')} · ${action.action}`,
@@ -229,15 +246,15 @@ export function usePicoclawGatewayEvents({
           action: action.action
         });
       }),
-      picoclawGateway.on('observation', (observation) => {
+      agentGateway.on('observation', (observation) => {
         setMessages((current) =>
           retainLatestObservationScreenshot([...current, createObservationMessage(observation)])
         );
       }),
-      picoclawGateway.on('error', (error) => {
+      agentGateway.on('error', (error) => {
         setMessages((current) => [...current, createErrorMessage(error)]);
       }),
-      picoclawGateway.on('control_mode_changed', (control) => {
+      agentGateway.on('control_mode_changed', (control) => {
         syncAIControlStatus(control, control.source ?? 'gateway');
         setRuntimeStatus((current) =>
           current
@@ -262,7 +279,14 @@ export function usePicoclawGatewayEvents({
           }
         }
       }),
-      picoclawGateway.on('close', (closeEvent) => {
+      agentGateway.on('close', (closeEvent) => {
+        // The chat was deleted (in another tab): the panel starts empty on a new chat.
+        if (closeEvent.code === 4008) {
+          clearActiveGatewayUI('chat_deleted');
+          setMessages([]);
+          setActiveSessionId(agentGateway.getSessionId());
+          return;
+        }
         if (closeEvent.code === 4006) {
           clearActiveGatewayUI('control_mode_switched');
           setAIControlStatus((current) =>
@@ -270,7 +294,7 @@ export function usePicoclawGatewayEvents({
               ? {
                   ...current,
                   transitioning: true,
-                  canControlPicoclaw: false,
+                  canControlAgent: false,
                   source: 'gateway_close'
                 }
               : current
@@ -298,9 +322,9 @@ export function usePicoclawGatewayEvents({
             current
               ? {
                   ...current,
-                  mode: current.mode === 'picoclaw' ? 'off' : current.mode,
+                  mode: current.mode === 'agent' ? 'off' : current.mode,
                   transitioning: false,
-                  canControlPicoclaw: false,
+                  canControlAgent: false,
                   source: 'gateway_runtime_stopped'
                 }
               : current
@@ -312,12 +336,12 @@ export function usePicoclawGatewayEvents({
                   ready: false,
                   status: 'stopped',
                   current_session: '',
-                  control_mode: current.control_mode === 'picoclaw' ? 'off' : current.control_mode,
+                  control_mode: current.control_mode === 'agent' ? 'off' : current.control_mode,
                   transitioning: false,
                   control: current.control
                     ? {
                         ...current.control,
-                        mode: current.control.mode === 'picoclaw' ? 'off' : current.control.mode,
+                        mode: current.control.mode === 'agent' ? 'off' : current.control.mode,
                         transitioning: false,
                         can_control: false
                       }
@@ -331,12 +355,10 @@ export function usePicoclawGatewayEvents({
               : current
           );
           void confirmRuntimeStatus('gateway_runtime_stopped');
-          if (!isTogglingRuntimeRef.current) {
-            setMessages((current) => [
-              ...current,
-              createStatusMessage(t('picoclaw.status.runtimeStopped'))
-            ]);
-          }
+          setMessages((current) => [
+            ...current,
+            createStatusMessage(t('picoclaw.status.runtimeStopped'))
+          ]);
           return;
         }
         if (closeEvent.code === 1000) {
@@ -362,13 +384,12 @@ export function usePicoclawGatewayEvents({
     setKeyboardLock,
     setTakeover,
     setTransportState,
-    isTogglingRuntimeRef,
     t,
     refreshStateRef
   ]);
 }
 
-export function usePicoclawSidebarLifecycle({
+export function useAgentSidebarLifecycle({
   t,
   refreshStateRef,
   setActiveSessionId,
@@ -390,7 +411,7 @@ export function usePicoclawSidebarLifecycle({
     let cancelled = false;
 
     async function openSidebar() {
-      const nextSessionId = picoclawGateway.rotateSession();
+      const nextSessionId = agentGateway.rotateSession();
       setActiveSessionId(nextSessionId);
       setIsFreshConversation(true);
       setMessages([]);
@@ -471,10 +492,10 @@ export function usePicoclawSidebarLifecycle({
   ]);
 }
 
-export function usePicoclawInstallRefresh(
+export function useAgentInstallRefresh(
   isRuntimeInstallActive: boolean,
   refreshStateRef: MutableRefObject<
-    (options?: PicoclawRefreshOptions) => Promise<PicoclawRuntimeStatus | null>
+    (options?: AgentRefreshOptions) => Promise<AgentRuntimeStatus | null>
   >
 ) {
   useEffect(() => {
@@ -492,7 +513,7 @@ export function usePicoclawInstallRefresh(
   }, [isRuntimeInstallActive, refreshStateRef]);
 }
 
-export function usePicoclawGatewayAutoConnect({
+export function useAgentGatewayAutoConnect({
   activeSessionId,
   runtimeStatus,
   transportState,
@@ -520,10 +541,10 @@ export function usePicoclawGatewayAutoConnect({
   }, [activeSessionId, runtimeStatus, transportState, disabled]);
 }
 
-export function usePicoclawStatusRefresh(
+export function useAgentStatusRefresh(
   disabled: boolean,
   refreshStateRef: MutableRefObject<
-    (options?: PicoclawRefreshOptions) => Promise<PicoclawRuntimeStatus | null>
+    (options?: AgentRefreshOptions) => Promise<AgentRuntimeStatus | null>
   >
 ) {
   useEffect(() => {
@@ -541,7 +562,7 @@ export function usePicoclawStatusRefresh(
   }, [disabled, refreshStateRef]);
 }
 
-export function usePicoclawInstallSnapshotSync({
+export function useAgentInstallSnapshotSync({
   t,
   runtimeStatus,
   setInstallSnapshot,
@@ -553,7 +574,7 @@ export function usePicoclawInstallSnapshotSync({
       return;
     }
 
-    const isInstalling = isPicoclawRuntimeInstalling(runtimeStatus);
+    const isInstalling = isAgentRuntimeInstalling(runtimeStatus);
 
     if (isInstalling) {
       const nextSnapshot = {
@@ -563,10 +584,10 @@ export function usePicoclawInstallSnapshotSync({
         status: runtimeStatus.status
       };
       setInstallSnapshot(nextSnapshot);
-      setPicoclawRuntimeInstallSnapshot(nextSnapshot);
+      setAgentRuntimeInstallSnapshot(nextSnapshot);
     } else {
       setInstallSnapshot(null);
-      clearPicoclawRuntimeInstallSnapshot();
+      clearAgentRuntimeInstallSnapshot();
     }
 
     const previous = previousInstallStateRef.current;

@@ -3,10 +3,10 @@ import { Button, Modal } from 'antd';
 import { Clock3Icon, MessageSquareTextIcon, Trash2Icon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
-import type { PicoclawSessionListItem } from '@/api/picoclaw.ts';
+import type { AgentSessionListItem } from '@/api/agent.ts';
 
 type SidebarHistoryProps = {
-  sessions: PicoclawSessionListItem[];
+  sessions: AgentSessionListItem[];
   activeSessionId?: string;
   isLoading: boolean;
   isDeleting: boolean;
@@ -39,7 +39,7 @@ export const SidebarHistory = ({
   onDelete
 }: SidebarHistoryProps) => {
   const { t } = useTranslation();
-  const [pendingDelete, setPendingDelete] = useState<PicoclawSessionListItem | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<AgentSessionListItem | null>(null);
 
   const content = useMemo(() => {
     if (isLoading) {
@@ -61,7 +61,7 @@ export const SidebarHistory = ({
     }
 
     return (
-      <div className="picoclaw-sidebar-scrollbar box-border flex min-h-0 w-full flex-1 flex-col overflow-x-hidden overflow-y-auto px-3 py-3">
+      <div className="agent-sidebar-scrollbar box-border flex min-h-0 w-full flex-1 flex-col overflow-x-hidden overflow-y-auto px-3 py-3">
         <div className="box-border w-full max-w-full space-y-2">
           {sessions.map((session) => {
             const isActive = session.id === activeSessionId;

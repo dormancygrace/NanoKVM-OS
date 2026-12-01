@@ -1,8 +1,7 @@
-import { Button, message, Modal } from 'antd';
+import { Button, Modal } from 'antd';
 import { useSetAtom } from 'jotai';
 import {
   Loader2Icon,
-  PlayIcon,
   RefreshCwIcon,
   ShieldCheckIcon,
   ShieldOffIcon,
@@ -10,12 +9,12 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
-import { closeGateway } from '@/api/picoclaw-gateway.ts';
-import { picoclawChatOpenAtom } from '@/jotai/picoclaw.ts';
+import { closeGateway } from '@/api/agent-gateway.ts';
+import { agentChatOpenAtom } from '@/jotai/agent.ts';
 
 import { MessageInput } from './message-input.tsx';
 import { MessageList } from './message-list.tsx';
-import { canConnectGateway, derivePicoclawControlViewModel } from './runtime-view.ts';
+import { canConnectGateway, deriveAgentControlViewModel } from './runtime-view.ts';
 import { SidebarHeader } from './sidebar-header.tsx';
 import { SidebarHistory } from './sidebar-history.tsx';
 import { SidebarInstall } from './sidebar-install.tsx';
@@ -25,13 +24,12 @@ import { useSidebar } from './use-sidebar.ts';
 export const Sidebar = () => {
   const { t } = useTranslation();
   const [modal, contextHolder] = Modal.useModal();
-  const setIsChatOpen = useSetAtom(picoclawChatOpenAtom);
+  const setIsChatOpen = useSetAtom(agentChatOpenAtom);
   const {
     connectionLabel,
     isInitializing,
     sidebarMode,
     handleCancelModelConfig,
-    handleAgentProfileChange,
     handleCloseHistory,
     handleDeleteHistorySession,
     handleModelApiBaseChange,
@@ -42,7 +40,6 @@ export const Sidebar = () => {
     handleOpenModelConfig,
     handleReconnectGateway,
     handleSaveModelConfig,
-    handleHostToolsChange,
     handleSelectHistorySession,
     historySessions,
     aiControlStatus,
@@ -53,10 +50,7 @@ export const Sidebar = () => {
     isInstallingRuntime,
     isLoadingHistory,
     isSwitchingSession,
-    installProgress,
-    installStage,
     isSavingModelConfig,
-    isSwitchingAgent,
     isControlMutationPending,
     isRuntimeMutationPending,
     isSidebarMutationPending,
@@ -64,11 +58,10 @@ export const Sidebar = () => {
     modelApiBase,
     modelApiKey,
     modelIdentifier,
+    modelKeySet,
     isModelConfigOpen,
-    picoclawMutation,
     runState,
     transportState,
-    isTogglingRuntime,
     messages,
     runtimeStatus,
     handleInstallRuntime,
@@ -76,34 +69,20 @@ export const Sidebar = () => {
     handleUninstallRuntime,
     handleSend,
     handleGrantControl,
-    handleReleaseControl,
-    handleStartRuntime,
-    refreshRuntimeState
+    handleReleaseControl
   } = useSidebar();
-  const runtimeError = runtimeStatus?.last_error || runtimeStatus?.config_error;
-  const controlView = derivePicoclawControlViewModel({
+  const runtimeError = runtimeStatus?.last_error;
+  const controlView = deriveAgentControlViewModel({
     aiControlStatus,
     runtimeStatus,
     isReleasingControl,
     t
   });
-  const isRuntimeLifecyclePending =
-    runtimeStatus?.restoring === true ||
-    runtimeStatus?.status === 'starting' ||
-    runtimeStatus?.status === 'restoring' ||
-    runtimeStatus?.status === 'stopping';
   const controlActionPending = controlView.isActionPending || isControlMutationPending;
-  const actionBusy =
-    isSidebarMutationPending || controlView.isTransitioning || isRuntimeLifecyclePending;
+  const actionBusy = isSidebarMutationPending || controlView.isTransitioning;
   const canUseGateway = canConnectGateway(runtimeStatus);
   const isGatewayConnected = canUseGateway && transportState === 'connected';
   const isGatewayConnecting = canUseGateway && transportState === 'connecting';
-  const runtimeActionDisabled =
-    actionBusy ||
-    isSavingModelConfig ||
-    isSwitchingAgent ||
-    isUninstallingRuntime ||
-    isInstallingRuntime;
   const controlIconClass =
     controlView.severity === 'success'
       ? 'text-emerald-400'
@@ -112,70 +91,9 @@ export const Sidebar = () => {
         : controlView.severity === 'info'
           ? 'text-sky-400'
           : 'text-neutral-400';
-  const runtimeStartButtonLabel =
-    controlView.mode === 'mcp'
-      ? t('picoclaw.start.switchFromMCP')
-      : controlView.mode === 'off'
-        ? t('picoclaw.start.takeoverAndStart')
-        : t('picoclaw.config.startRuntime');
-
-  async function startRuntimeWithControl(latestRuntimeStatus: typeof runtimeStatus) {
-    if (runtimeActionDisabled) {
-      return;
-    }
-
-    const latestControlMode =
-      latestRuntimeStatus?.control?.mode ?? latestRuntimeStatus?.control_mode ?? controlView.mode;
-    if (latestControlMode !== 'picoclaw') {
-      const granted = await handleGrantControl();
-      if (!granted) {
-        return;
-      }
-    }
-
-    await handleStartRuntime();
-  }
-
-  const handleToggleRuntime = async () => {
-    if (runtimeActionDisabled) {
-      return;
-    }
-    if (runtimeStatus?.ready) {
-      return handleStartRuntime();
-    }
-    const latestRuntimeStatus = await refreshRuntimeState({ force: true });
-    const effectiveRuntimeStatus = latestRuntimeStatus ?? runtimeStatus;
-    if (!effectiveRuntimeStatus) {
-      message.error(t('picoclaw.status.runtimeStartFailed'));
-      return;
-    }
-    if (effectiveRuntimeStatus.ready) return;
-
-    const latestControlMode =
-      effectiveRuntimeStatus.control?.mode ??
-      effectiveRuntimeStatus.control_mode ??
-      controlView.mode;
-    if (latestControlMode === 'mcp') {
-      modal.confirm({
-        title: t('picoclaw.start.enableConfirmTitle'),
-        content: t('picoclaw.start.enableConfirmDesc'),
-        okText: t('picoclaw.start.enableConfirmOk'),
-        cancelText: t('picoclaw.start.enableConfirmCancel'),
-        onOk: () => startRuntimeWithControl(effectiveRuntimeStatus)
-      });
-      return;
-    }
-
-    return startRuntimeWithControl(effectiveRuntimeStatus);
-  };
 
   const handleToggleControl = async () => {
-    if (
-      isRuntimeMutationPending ||
-      isSavingModelConfig ||
-      isSwitchingAgent ||
-      isUninstallingRuntime
-    ) {
+    if (isRuntimeMutationPending || isSavingModelConfig || isUninstallingRuntime) {
       return;
     }
     if (controlView.primaryAction === 'release') {
@@ -191,7 +109,7 @@ export const Sidebar = () => {
     }
     modal.confirm({
       title: t('picoclaw.control.grantConfirmTitle', {
-        defaultValue: 'Switch device control to PicoClaw?'
+        defaultValue: 'Switch device control to ZeroClaw?'
       }),
       content: t('picoclaw.control.grantConfirmDesc', {
         defaultValue: 'External MCP device writes will be interrupted.'
@@ -238,7 +156,6 @@ export const Sidebar = () => {
               controlView.isTransitioning ||
               isRuntimeMutationPending ||
               isSavingModelConfig ||
-              isSwitchingAgent ||
               isUninstallingRuntime
             }
             onClick={() => void handleToggleControl()}
@@ -256,29 +173,19 @@ export const Sidebar = () => {
 
   return (
     <aside
-      data-picoclaw-sidebar="true"
-      className="picoclaw-sidebar-scrollbar bg-panel flex h-full min-h-0 w-full flex-col overflow-x-hidden"
+      data-agent-sidebar="true"
+      className="agent-sidebar-scrollbar bg-panel flex h-full min-h-0 w-full flex-col overflow-x-hidden"
     >
       {contextHolder}
       {/* Header */}
       <SidebarHeader
         isCheckingRuntime={isInitializing}
         installed={runtimeStatus?.installed}
-        modelConfigured={runtimeStatus?.model_configured}
-        isTogglingRuntime={isTogglingRuntime}
         actionDisabled={actionBusy}
-        runtimeActionDisabled={runtimeActionDisabled}
-        agentProfile={runtimeStatus?.agent_profile}
-        isSwitchingAgent={isSwitchingAgent}
         runtimeReady={runtimeStatus?.ready}
-        runtimeToggleTitle={
-          runtimeStatus?.ready ? t('picoclaw.config.stopRuntime') : runtimeStartButtonLabel
-        }
-        onToggleRuntime={handleToggleRuntime}
         onClose={handleCloseSidebar}
         isHistoryOpen={isHistoryOpen}
         onOpenHistory={isHistoryOpen ? handleCloseHistory : handleOpenHistory}
-        onAgentProfileChange={handleAgentProfileChange}
         onOpenModelConfig={handleOpenModelConfig}
         isUninstallingRuntime={isUninstallingRuntime}
         onUninstallRuntime={handleUninstallRuntime}
@@ -299,8 +206,6 @@ export const Sidebar = () => {
           </div>
         ) : sidebarMode === 'install' ? (
           <SidebarInstall
-            installProgress={installProgress}
-            installStage={installStage}
             disabled={actionBusy}
             isInstalling={isInstallingRuntime}
             onInstall={handleInstallRuntime}
@@ -313,9 +218,7 @@ export const Sidebar = () => {
             isSaving={isSavingModelConfig}
             modelIdentifier={modelIdentifier}
             modelName={runtimeStatus?.model_name}
-            hostTools={runtimeStatus?.runtime_intent?.host_tools === true}
-            isSavingHostTools={picoclawMutation === 'host_tools'}
-            onHostToolsChange={handleHostToolsChange}
+            keySet={modelKeySet}
             onApiBaseChange={handleModelApiBaseChange}
             onApiKeyChange={handleModelApiKeyChange}
             onModelIdentifierChange={handleModelIdentifierChange}
@@ -339,33 +242,16 @@ export const Sidebar = () => {
               <div className="flex flex-1 flex-col items-center px-6 pt-10 pb-6 text-center">
                 <div className="flex flex-col items-center gap-4">
                   <div className="border-tint/[0.08] bg-tint/[0.04] mb-5 flex h-12 w-12 items-center justify-center rounded-2xl border">
-                    <PlayIcon className="text-sky-400" size={22} />
+                    <WifiOffIcon className="text-amber-400" size={22} />
                   </div>
                   <div>
-                    <h3 className="mb-1 text-sm font-medium text-neutral-200">
-                      {runtimeStatus?.restoring
-                        ? t('picoclaw.connection.runtime.restoring')
-                        : t('picoclaw.start.title')}
-                    </h3>
-                    <p className="text-xs text-neutral-500">{t('picoclaw.start.description')}</p>
-                    {!isInitializing && (
-                      <p className="mt-2 text-xs text-neutral-400">{connectionLabel}</p>
-                    )}
-                    {(runtimeError || runtimeStatus?.runtime_intent?.last_error) && (
+                    <h3 className="mb-1 text-sm font-medium text-neutral-200">{connectionLabel}</h3>
+                    {runtimeError && (
                       <p className="mt-2 max-w-[280px] text-xs leading-5 wrap-break-word text-red-400">
-                        {runtimeError || runtimeStatus?.runtime_intent?.last_error}
+                        {runtimeError}
                       </p>
                     )}
                   </div>
-                  <Button
-                    type="primary"
-                    icon={<PlayIcon size={14} />}
-                    loading={isTogglingRuntime || isRuntimeLifecyclePending}
-                    disabled={runtimeActionDisabled}
-                    onClick={() => void handleToggleRuntime()}
-                  >
-                    {runtimeStartButtonLabel}
-                  </Button>
                 </div>
               </div>
             ) : !canUseGateway ? (
@@ -384,7 +270,7 @@ export const Sidebar = () => {
                           })
                         : t('picoclaw.connection.runtime.readyWithoutControl', {
                             defaultValue:
-                              'The runtime is running. Grant PicoClaw device control before reconnecting.'
+                              'The runtime is running. Grant ZeroClaw device control before reconnecting.'
                           })}
                     </p>
                   </div>

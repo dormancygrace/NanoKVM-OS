@@ -1,22 +1,15 @@
-import { Button, Progress } from 'antd';
-import { DownloadIcon } from 'lucide-react';
+import { Button } from 'antd';
+import { DownloadIcon, Loader2Icon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+// The nanokvm-zeroclaw add-on from the NanoKVM repository: one APK transaction, no progress to show.
 type SidebarInstallProps = {
-  installProgress?: number;
-  installStage?: string;
   disabled?: boolean;
   isInstalling: boolean;
   onInstall: () => void | Promise<void>;
 };
 
-export const SidebarInstall = ({
-  installProgress,
-  installStage,
-  disabled,
-  isInstalling,
-  onInstall
-}: SidebarInstallProps) => {
+export const SidebarInstall = ({ disabled, isInstalling, onInstall }: SidebarInstallProps) => {
   const { t } = useTranslation();
 
   return (
@@ -37,18 +30,9 @@ export const SidebarInstall = ({
         </div>
 
         {isInstalling && (
-          <div className="mt-6 text-left">
-            <div className="mb-2 flex items-center justify-between text-[11px] text-neutral-500">
-              <span>{t(`picoclaw.install.stages.${installStage || 'downloading'}`)}</span>
-              <span>{installProgress ?? 0}%</span>
-            </div>
-            <Progress
-              percent={installProgress || 0}
-              showInfo={false}
-              strokeColor="#38bdf8"
-              railColor="color-mix(in srgb, var(--color-tint) 7%, transparent)"
-              status="active"
-            />
+          <div className="mt-6 flex items-center justify-center gap-2 text-xs text-neutral-400">
+            <Loader2Icon className="animate-spin text-sky-400" size={14} />
+            {t('picoclaw.install.installing')}
           </div>
         )}
 

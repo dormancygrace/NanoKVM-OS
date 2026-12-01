@@ -1,45 +1,39 @@
 import type { TFunction } from 'i18next';
 
+import type { AgentRunState, AgentRuntimeStatus, AgentTransportState } from '@/jotai/agent.ts';
 import type { AIControlMode, AIControlStatus } from '@/jotai/ai-control.ts';
-import type {
-  PicoclawRunState,
-  PicoclawRuntimeStatus,
-  PicoclawTransportState
-} from '@/jotai/picoclaw.ts';
 
-type PicoclawSidebarMode = 'loading' | 'install' | 'model' | 'chat';
+type AgentSidebarMode = 'loading' | 'install' | 'model' | 'chat';
 
-type PicoclawControlPrimaryAction = 'grant' | 'release' | 'none';
+type AgentControlPrimaryAction = 'grant' | 'release' | 'none';
 
-type PicoclawControlViewModel = {
+type AgentControlViewModel = {
   mode: AIControlMode;
   label: string;
   description: string;
   canDeviceWrite: boolean;
   isTransitioning: boolean;
   isActionPending: boolean;
-  primaryAction: PicoclawControlPrimaryAction;
+  primaryAction: AgentControlPrimaryAction;
   primaryActionLabel: string;
   severity: 'success' | 'warning' | 'neutral' | 'info';
 };
 
-type PicoclawControlViewModelOptions = {
+type AgentControlViewModelOptions = {
   aiControlStatus: AIControlStatus | null;
-  runtimeStatus: PicoclawRuntimeStatus | null;
+  runtimeStatus: AgentRuntimeStatus | null;
   isReleasingControl: boolean;
   t: TFunction;
 };
 
-export function isPicoclawRuntimeInstalling(
-  runtimeStatus: PicoclawRuntimeStatus | null | undefined
-) {
+export function isAgentRuntimeInstalling(runtimeStatus: AgentRuntimeStatus | null | undefined) {
   return runtimeStatus?.installing === true || runtimeStatus?.status === 'installing';
 }
 
-export function getPicoclawSidebarMode(
-  runtimeStatus: PicoclawRuntimeStatus | null,
+export function getAgentSidebarMode(
+  runtimeStatus: AgentRuntimeStatus | null,
   isInitializing: boolean
-): PicoclawSidebarMode {
+): AgentSidebarMode {
   if (isInitializing || !runtimeStatus) {
     return 'loading';
   }
@@ -52,12 +46,12 @@ export function getPicoclawSidebarMode(
   return 'chat';
 }
 
-export function canConnectGateway(runtimeStatus: PicoclawRuntimeStatus | null) {
+export function canConnectGateway(runtimeStatus: AgentRuntimeStatus | null) {
   if (!runtimeStatus) {
     return false;
   }
 
-  if (isPicoclawRuntimeInstalling(runtimeStatus) || runtimeStatus.restoring === true) {
+  if (isAgentRuntimeInstalling(runtimeStatus)) {
     return false;
   }
 
@@ -76,21 +70,17 @@ export function canConnectGateway(runtimeStatus: PicoclawRuntimeStatus | null) {
   return runtimeStatus.ready === true && canChat;
 }
 
-export function getPicoclawSidebarStatusColor(
-  runtimeStatus: PicoclawRuntimeStatus | null,
-  transportState: PicoclawTransportState,
-  runState: PicoclawRunState,
+export function getAgentSidebarStatusColor(
+  runtimeStatus: AgentRuntimeStatus | null,
+  transportState: AgentTransportState,
+  runState: AgentRunState,
   isInitializing: boolean
 ) {
   if (isInitializing || !runtimeStatus) {
     return '#38bdf8';
   }
 
-  if (
-    isPicoclawRuntimeInstalling(runtimeStatus) ||
-    runtimeStatus.restoring === true ||
-    transportState === 'connecting'
-  ) {
+  if (isAgentRuntimeInstalling(runtimeStatus) || transportState === 'connecting') {
     return '#38bdf8';
   }
 
@@ -113,10 +103,10 @@ export function getPicoclawSidebarStatusColor(
   return '#22c55e';
 }
 
-export function getPicoclawSidebarConnectionLabel(
-  runtimeStatus: PicoclawRuntimeStatus | null,
-  transportState: PicoclawTransportState,
-  runState: PicoclawRunState,
+export function getAgentSidebarConnectionLabel(
+  runtimeStatus: AgentRuntimeStatus | null,
+  transportState: AgentTransportState,
+  runState: AgentRunState,
   isInitializing: boolean,
   t: TFunction
 ) {
@@ -124,7 +114,7 @@ export function getPicoclawSidebarConnectionLabel(
     return t('picoclaw.connection.runtime.checking');
   }
 
-  if (isPicoclawRuntimeInstalling(runtimeStatus)) {
+  if (isAgentRuntimeInstalling(runtimeStatus)) {
     return t('picoclaw.install.installing');
   }
 
@@ -159,7 +149,7 @@ export function getPicoclawSidebarConnectionLabel(
   const controlMode = runtimeStatus.control?.mode ?? runtimeStatus.control_mode;
   const canControl =
     runtimeStatus.control?.can_control ??
-    (runtimeStatus.control_mode === 'picoclaw' && runtimeStatus.transitioning !== true);
+    (runtimeStatus.control_mode === 'agent' && runtimeStatus.transitioning !== true);
   if (controlMode === 'mcp' && !canControl) {
     return t('picoclaw.connection.runtime.blockedByMCP');
   }
@@ -186,12 +176,12 @@ export function getPicoclawSidebarConnectionLabel(
   return t('picoclaw.connection.runtime.ready');
 }
 
-export function derivePicoclawControlViewModel({
+export function deriveAgentControlViewModel({
   aiControlStatus,
   runtimeStatus,
   isReleasingControl,
   t
-}: PicoclawControlViewModelOptions): PicoclawControlViewModel {
+}: AgentControlViewModelOptions): AgentControlViewModel {
   const mode =
     runtimeStatus?.control?.mode ?? runtimeStatus?.control_mode ?? aiControlStatus?.mode ?? 'off';
   const backendTransitioning =
@@ -202,11 +192,11 @@ export function derivePicoclawControlViewModel({
   const isTransitioning = isReleasingControl || backendTransitioning;
   const runtimeCanDeviceWrite = runtimeStatus
     ? (runtimeStatus.control?.can_control ??
-      (runtimeStatus.control_mode === 'picoclaw' && runtimeStatus.transitioning !== true))
+      (runtimeStatus.control_mode === 'agent' && runtimeStatus.transitioning !== true))
     : undefined;
   const canDeviceWrite =
-    !isReleasingControl && (runtimeCanDeviceWrite ?? aiControlStatus?.canControlPicoclaw ?? false);
-  const primaryAction: PicoclawControlPrimaryAction = isTransitioning
+    !isReleasingControl && (runtimeCanDeviceWrite ?? aiControlStatus?.canControlAgent ?? false);
+  const primaryAction: AgentControlPrimaryAction = isTransitioning
     ? 'none'
     : canDeviceWrite
       ? 'release'
@@ -247,7 +237,7 @@ export function derivePicoclawControlViewModel({
     };
   }
 
-  if (mode === 'picoclaw') {
+  if (mode === 'agent') {
     return {
       mode,
       label: t('picoclaw.control.picoclaw'),

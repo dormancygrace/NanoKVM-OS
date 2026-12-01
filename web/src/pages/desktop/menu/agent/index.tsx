@@ -2,18 +2,18 @@ import { useSetAtom } from 'jotai';
 import { useTranslation } from 'react-i18next';
 
 import { releasePointerMenuFocus } from '@/lib/menu-focus.ts';
-import { picoclawChatOpenAtom } from '@/jotai/picoclaw.ts';
+import { agentChatOpenAtom } from '@/jotai/agent.ts';
 import { Robot } from '@/components/icons/robot.tsx';
 import { MenuTooltip } from '@/components/menu-tooltip.tsx';
 import { useDismissMobileMenu } from '@/components/mobile-menu-context.ts';
 
-type PicoclawProps = {
+type AgentProps = {
   tooltipPlacement?: 'top' | 'bottom' | 'left' | 'right';
 };
 
-export const Picoclaw = ({ tooltipPlacement = 'bottom' }: PicoclawProps) => {
+export const Agent = ({ tooltipPlacement = 'bottom' }: AgentProps) => {
   const { t } = useTranslation();
-  const setIsChatOpen = useSetAtom(picoclawChatOpenAtom);
+  const setIsChatOpen = useSetAtom(agentChatOpenAtom);
   const dismissMobileMenu = useDismissMobileMenu();
 
   return (

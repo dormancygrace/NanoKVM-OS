@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Alert, Button, Input, Switch } from 'antd';
+import { Button, Input } from 'antd';
 import { useSetAtom } from 'jotai';
 import {
   BookOpenIcon,
@@ -11,10 +11,10 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
-import { modelProviderAllowsEmptyApiKey } from '@/lib/picoclaw-model.ts';
+import { modelProviderAllowsEmptyApiKey } from '@/lib/agent-model.ts';
 import { keyboardLockAtom } from '@/jotai/keyboard.ts';
 
-import { PICOCLAW_MODEL_CONFIG_KEYBOARD_LOCK_SOURCE } from './keyboard-lock.ts';
+import { AGENT_MODEL_CONFIG_KEYBOARD_LOCK_SOURCE } from './keyboard-lock.ts';
 
 type SidebarModelConfigProps = {
   apiBase: string;
@@ -23,11 +23,8 @@ type SidebarModelConfigProps = {
   isSaving: boolean;
   modelIdentifier: string;
   modelName?: string;
-  // The agent's tools on the NanoKVM itself, as stored. The switch saves
-  // on its own, without the API key.
-  hostTools: boolean;
-  isSavingHostTools: boolean;
-  onHostToolsChange: (enabled: boolean) => void | Promise<void>;
+  // a key is stored: the key field may stay empty
+  keySet: boolean;
   onApiBaseChange: (value: string) => void;
   onApiKeyChange: (value: string) => void;
   onModelIdentifierChange: (value: string) => void;
@@ -43,9 +40,7 @@ export const SidebarModelConfig = ({
   isSaving,
   modelIdentifier,
   modelName,
-  hostTools,
-  isSavingHostTools,
-  onHostToolsChange,
+  keySet,
   onApiBaseChange,
   onApiKeyChange,
   onModelIdentifierChange,
@@ -58,9 +53,9 @@ export const SidebarModelConfig = ({
   const keyOptional = modelProviderAllowsEmptyApiKey(modelIdentifier);
 
   useEffect(() => {
-    setKeyboardLock({ source: PICOCLAW_MODEL_CONFIG_KEYBOARD_LOCK_SOURCE, locked: true });
+    setKeyboardLock({ source: AGENT_MODEL_CONFIG_KEYBOARD_LOCK_SOURCE, locked: true });
     return () => {
-      setKeyboardLock({ source: PICOCLAW_MODEL_CONFIG_KEYBOARD_LOCK_SOURCE, locked: false });
+      setKeyboardLock({ source: AGENT_MODEL_CONFIG_KEYBOARD_LOCK_SOURCE, locked: false });
     };
   }, [setKeyboardLock]);
 
@@ -77,7 +72,7 @@ export const SidebarModelConfig = ({
 
       {/* Documentation Link */}
       <a
-        href="https://docs.picoclaw.io/docs/configuration/model-list/#supported-vendors-and-protocols"
+        href="https://docs.zeroclaw.com/master/en/providers/catalog.html"
         target="_blank"
         rel="noreferrer"
         className="group border-tint/[0.06] bg-tint/[0.02] hover:border-tint/[0.1] hover:bg-tint/[0.04] mb-5 flex items-center justify-between rounded-lg border p-3 no-underline! decoration-transparent! transition-colors"
@@ -121,9 +116,11 @@ export const SidebarModelConfig = ({
           <Input.Password
             prefix={<KeyRoundIcon size={13} className="text-neutral-500" />}
             placeholder={t(
-              keyOptional
-                ? 'picoclaw.model.apiKeyOptionalPlaceholder'
-                : 'picoclaw.model.apiKeyPlaceholder'
+              keySet
+                ? 'picoclaw.model.apiKeyKeepPlaceholder'
+                : keyOptional
+                  ? 'picoclaw.model.apiKeyOptionalPlaceholder'
+                  : 'picoclaw.model.apiKeyPlaceholder'
             )}
             value={apiKey}
             onChange={(e) => onApiKeyChange(e.target.value)}
@@ -139,29 +136,6 @@ export const SidebarModelConfig = ({
             value={apiBase}
             onChange={(e) => onApiBaseChange(e.target.value)}
           />
-        </div>
-        <div>
-          <label className="mb-1.5 flex items-center justify-between text-xs text-neutral-500">
-            {t('picoclaw.model.hostTools')}
-            <Switch
-              size="small"
-              checked={hostTools}
-              loading={isSavingHostTools}
-              disabled={disabled}
-              onChange={(checked) => void onHostToolsChange(checked)}
-            />
-          </label>
-          <div className="text-xs leading-5 text-neutral-500">
-            {t('picoclaw.model.hostToolsHint')}
-          </div>
-          {hostTools && (
-            <Alert
-              className="mt-2"
-              type="warning"
-              showIcon
-              title={t('picoclaw.model.hostToolsWarning')}
-            />
-          )}
         </div>
       </div>
 

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useAtomValue } from 'jotai';
 import { useTranslation } from 'react-i18next';
 
-import { picoclawOverlayAtom, picoclawTakeoverStateAtom } from '@/jotai/picoclaw.ts';
+import { agentOverlayAtom, agentTakeoverStateAtom } from '@/jotai/agent.ts';
 
 type ScreenRect = {
   left: number;
@@ -13,8 +13,8 @@ type ScreenRect = {
 
 export const ActionOverlay = () => {
   const { t } = useTranslation();
-  const overlay = useAtomValue(picoclawOverlayAtom);
-  const takeover = useAtomValue(picoclawTakeoverStateAtom);
+  const overlay = useAtomValue(agentOverlayAtom);
+  const takeover = useAtomValue(agentTakeoverStateAtom);
   const [rect, setRect] = useState<ScreenRect | null>(null);
 
   useEffect(() => {

@@ -2,53 +2,53 @@ import type { Dispatch, SetStateAction } from 'react';
 import type { TFunction } from 'i18next';
 
 import {
+  agentGateway,
   closeGateway,
   connectGateway,
-  picoclawGateway,
   sendChatMessage,
   sendStopMessage
-} from '@/api/picoclaw-gateway.ts';
+} from '@/api/agent-gateway.ts';
 import {
-  deletePicoclawSession,
-  getPicoclawSession,
-  listPicoclawSessions,
-  type PicoclawSessionListItem
-} from '@/api/picoclaw.ts';
-import { generateUUIDv4 } from '@/lib/picoclaw-gateway.ts';
+  deleteAgentSession,
+  getAgentSession,
+  listAgentSessions,
+  type AgentSessionListItem
+} from '@/api/agent.ts';
+import { generateUUIDv4 } from '@/lib/agent-gateway.ts';
 import type {
-  PicoclawChatMessage,
-  PicoclawConfigState,
-  PicoclawOverlayState,
-  PicoclawRunState,
-  PicoclawRuntimeStatus,
-  PicoclawTakeoverState,
-  PicoclawTransportState
-} from '@/jotai/picoclaw.ts';
+  AgentChatMessage,
+  AgentConfigState,
+  AgentOverlayState,
+  AgentRunState,
+  AgentRuntimeStatus,
+  AgentTakeoverState,
+  AgentTransportState
+} from '@/jotai/agent.ts';
 
 import { createErrorMessage, createStatusMessage, HIDDEN_OVERLAY } from './message-utils.ts';
 import { canConnectGateway } from './runtime-view.ts';
-import type { PicoclawRefreshOptions } from './sidebar-actions.ts';
+import type { AgentRefreshOptions } from './sidebar-actions.ts';
 
-type RuntimeStatusSetter = Dispatch<SetStateAction<PicoclawRuntimeStatus | null>>;
-type MessageSetter = Dispatch<SetStateAction<PicoclawChatMessage[]>>;
-type TakeoverSetter = Dispatch<SetStateAction<PicoclawTakeoverState>>;
+type RuntimeStatusSetter = Dispatch<SetStateAction<AgentRuntimeStatus | null>>;
+type MessageSetter = Dispatch<SetStateAction<AgentChatMessage[]>>;
+type TakeoverSetter = Dispatch<SetStateAction<AgentTakeoverState>>;
 
-type PicoclawSidebarSessionActionOptions = {
+type AgentSidebarSessionActionOptions = {
   t: TFunction;
-  transportState: PicoclawTransportState;
-  runState: PicoclawRunState;
-  config: PicoclawConfigState;
+  transportState: AgentTransportState;
+  runState: AgentRunState;
+  config: AgentConfigState;
   activeSessionId: string;
   isFreshConversation: boolean;
   isSidebarMutationPending: boolean;
   isSwitchingSession: boolean;
-  refreshState: (options?: PicoclawRefreshOptions) => Promise<PicoclawRuntimeStatus | null>;
+  refreshState: (options?: AgentRefreshOptions) => Promise<AgentRuntimeStatus | null>;
   setMessages: MessageSetter;
   setTakeover: TakeoverSetter;
-  setOverlay: Dispatch<SetStateAction<PicoclawOverlayState>>;
-  setTransportState: Dispatch<SetStateAction<PicoclawTransportState>>;
-  setRunState: Dispatch<SetStateAction<PicoclawRunState>>;
-  setHistorySessions: Dispatch<SetStateAction<PicoclawSessionListItem[]>>;
+  setOverlay: Dispatch<SetStateAction<AgentOverlayState>>;
+  setTransportState: Dispatch<SetStateAction<AgentTransportState>>;
+  setRunState: Dispatch<SetStateAction<AgentRunState>>;
+  setHistorySessions: Dispatch<SetStateAction<AgentSessionListItem[]>>;
   setActiveSessionId: Dispatch<SetStateAction<string>>;
   setIsFreshConversation: Dispatch<SetStateAction<boolean>>;
   setIsHistoryOpen: Dispatch<SetStateAction<boolean>>;
@@ -59,7 +59,7 @@ type PicoclawSidebarSessionActionOptions = {
   setRuntimeStatus: RuntimeStatusSetter;
 };
 
-export function createPicoclawSidebarSessionActions(options: PicoclawSidebarSessionActionOptions) {
+export function createAgentSidebarSessionActions(options: AgentSidebarSessionActionOptions) {
   const {
     t,
     transportState,
@@ -89,7 +89,7 @@ export function createPicoclawSidebarSessionActions(options: PicoclawSidebarSess
   async function loadHistorySessions() {
     setIsLoadingHistory(true);
     try {
-      const response = await listPicoclawSessions({ limit: 100 });
+      const response = await listAgentSessions({ limit: 100 });
       if (response.code === 0) {
         setHistorySessions(response.data || []);
         return response.data || [];
@@ -164,7 +164,7 @@ export function createPicoclawSidebarSessionActions(options: PicoclawSidebarSess
         createErrorMessage({
           code: 'GATEWAY_RECONNECT_BLOCKED',
           message: t('picoclaw.connection.transport.reconnectBlocked', {
-            defaultValue: 'PicoClaw needs device control before reconnecting.'
+            defaultValue: 'ZeroClaw needs device control before reconnecting.'
           }),
           raw: nextRuntimeStatus
         })
@@ -198,7 +198,7 @@ export function createPicoclawSidebarSessionActions(options: PicoclawSidebarSess
     setTransportState('disconnected');
     setRunState('idle');
 
-    const nextSessionId = picoclawGateway.rotateSession();
+    const nextSessionId = agentGateway.rotateSession();
     setActiveSessionId(nextSessionId);
     setIsFreshConversation(true);
 
@@ -243,7 +243,7 @@ export function createPicoclawSidebarSessionActions(options: PicoclawSidebarSess
 
     setIsSwitchingSession(true);
     try {
-      const response = await getPicoclawSession(sessionId);
+      const response = await getAgentSession(sessionId);
       if (response.code !== 0) {
         const errorMessage =
           (response as { message?: string; msg?: string }).message ||
@@ -322,7 +322,7 @@ export function createPicoclawSidebarSessionActions(options: PicoclawSidebarSess
   async function handleDeleteHistorySession(sessionId: string) {
     setIsDeletingSession(true);
     try {
-      const response = await deletePicoclawSession(sessionId);
+      const response = await deleteAgentSession(sessionId);
       if (response.code === 0) {
         setHistorySessions((current) => current.filter((session) => session.id !== sessionId));
         return;

@@ -7,12 +7,12 @@ import { ChevronDownIcon, GripVerticalIcon } from 'lucide-react';
 import Draggable, { DraggableData, DraggableEvent } from 'react-draggable';
 import { useTranslation } from 'react-i18next';
 
-import { getRuntimeStatus } from '@/api/picoclaw.ts';
+import { getRuntimeStatus } from '@/api/agent.ts';
 import { subscribeLiveStatus } from '@/lib/live-status.ts';
 import { pollWhileVisible } from '@/lib/visible-poll.ts';
+import { agentChatOpenAtom, agentRuntimeStatusAtom } from '@/jotai/agent.ts';
 import { atxEnabledAtom, atxLocalChange } from '@/jotai/atx.ts';
 import { isKeyboardOpenAtom } from '@/jotai/keyboard.ts';
-import { picoclawChatOpenAtom, picoclawRuntimeStatusAtom } from '@/jotai/picoclaw.ts';
 import { isHdmiEnabledAtom } from '@/jotai/screen.ts';
 import {
   hostLedStatusVisibleAtom,
@@ -48,7 +48,7 @@ import { Wol } from './wol';
 // Admin-only items come from one lazily loaded chunk (see admin-items.ts).
 const loadAdminItems = () => import('./admin-items.ts');
 const Image = lazy(() => loadAdminItems().then((module) => ({ default: module.Image })));
-const Picoclaw = lazy(() => loadAdminItems().then((module) => ({ default: module.Picoclaw })));
+const Agent = lazy(() => loadAdminItems().then((module) => ({ default: module.Agent })));
 const Script = lazy(() => loadAdminItems().then((module) => ({ default: module.Script })));
 const ScreenText = lazy(() => loadAdminItems().then((module) => ({ default: module.ScreenText })));
 const Terminal = lazy(() => loadAdminItems().then((module) => ({ default: module.Terminal })));
@@ -79,9 +79,9 @@ export const Menu = () => {
   const nodeRef = useRef<HTMLDivElement | null>(null);
   const { account } = useAuth();
   const isAdmin = account.role === 'admin';
-  const picoclawStatus = useAtomValue(picoclawRuntimeStatusAtom);
-  const setPicoclawStatus = useSetAtom(picoclawRuntimeStatusAtom);
-  const setPicoclawOpen = useSetAtom(picoclawChatOpenAtom);
+  const agentStatus = useAtomValue(agentRuntimeStatusAtom);
+  const setAgentStatus = useSetAtom(agentRuntimeStatusAtom);
+  const setAgentOpen = useSetAtom(agentChatOpenAtom);
   useEffect(() => {
     if (!isAdmin) return;
     let active = true;
@@ -91,7 +91,7 @@ export const Menu = () => {
       pending = true;
       try {
         const response = await getRuntimeStatus();
-        if (active && response.code === 0) setPicoclawStatus(response.data);
+        if (active && response.code === 0) setAgentStatus(response.data);
       } catch {
         /* Keep the last known state through brief disconnects. */
       } finally {
@@ -104,10 +104,10 @@ export const Menu = () => {
       active = false;
       stop();
     };
-  }, [isAdmin, setPicoclawStatus]);
+  }, [isAdmin, setAgentStatus]);
   useEffect(() => {
-    if (picoclawStatus?.installed === false) setPicoclawOpen(false);
-  }, [picoclawStatus?.installed, setPicoclawOpen]);
+    if (agentStatus?.installed === false) setAgentOpen(false);
+  }, [agentStatus?.installed, setAgentOpen]);
   const captureEnabled = useAtomValue(isHdmiEnabledAtom);
   const isKeyboardOpen = useAtomValue(isKeyboardOpenAtom);
 
@@ -230,8 +230,8 @@ export const Menu = () => {
         ? [
             ...(isEnabled('terminal') ? [lazyItem('terminal', <Terminal />)] : []),
             ...(isEnabled('script') ? [lazyItem('script', <Script />)] : []),
-            ...(picoclawStatus?.installed === true && isEnabled('picoclaw')
-              ? [lazyItem('picoclaw', <Picoclaw tooltipPlacement={tooltipPlacement} />)]
+            ...(agentStatus?.installed === true && isEnabled('picoclaw')
+              ? [lazyItem('picoclaw', <Agent tooltipPlacement={tooltipPlacement} />)]
               : [])
           ]
         : [],

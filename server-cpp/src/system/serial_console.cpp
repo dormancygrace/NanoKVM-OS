@@ -321,6 +321,12 @@ Exchange exchange(const std::string &send, std::chrono::milliseconds wait, std::
 	auto release = future.get();
 	if (!release) return {"busy", {}, {}, false};
 	Exchange out;
+	if (cancelled && cancelled()) {
+		// (given up while it waited for the port)
+		loop::post(*release);
+		out.state = "cancelled";
+		return out;
+	}
 	struct stat st{};
 	std::string lock = "/var/lock/LCK.." + device.substr(device.rfind('/') + 1);
 	if (::stat(lock.c_str(), &st) == 0 || device_in_use()) {
@@ -332,7 +338,7 @@ Exchange exchange(const std::string &send, std::chrono::milliseconds wait, std::
 		out.text = std::move(r.text);
 		out.truncated = r.truncated;
 		if (out.state == "ok") out.prompt = classify(out.text).first;
-		else log::warn("serial console exchange: {}", out.state);
+		else if (out.state != "cancelled") log::warn("serial console exchange: {}", out.state);
 	}
 	loop::post(*release);
 	return out;

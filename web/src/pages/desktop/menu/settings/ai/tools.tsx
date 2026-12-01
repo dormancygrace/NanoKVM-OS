@@ -18,8 +18,6 @@ import { Panel, SettingsSection } from '@/components/ui/settings.tsx';
 const groups: AIToolGroup[] = ['view', 'input', 'power', 'media', 'console', 'device'];
 const clients: AIToolClient[] = ['agent', 'mcp'];
 const agentChoices: AIToolAgentChoice[] = ['allow', 'ask', 'deny'];
-// The groups with tools an MCP client gets only with its host control switch.
-const hostGroups: AIToolGroup[] = ['power', 'media', 'console', 'device'];
 // For the tools of a group this page does not know.
 const otherGroup = 'other' as AIToolGroup;
 
@@ -70,7 +68,7 @@ export const AIToolsSettingsPage = () => {
       setDamaged(rsp.data.damaged === true);
     } catch {
       message.error(t('settings.ai.tools.saveFailed'));
-      // The server may have stored the change and failed afterwards (a running
+      // The device may have stored the change and failed afterwards (a running
       // agent that did not stop): the page shows what is stored.
       await getAITools()
         .then((rsp) => {
@@ -92,12 +90,11 @@ export const AIToolsSettingsPage = () => {
     clients.some((client) => tool[client] !== defaultOf(tool, client))
   );
 
+  // One request that says what it does. With choices that could not be read
+  // it is the only way on: a single switch would write the file anew with
+  // every other tool at its default, behind the "off" this page shows.
   function reset() {
-    const changes: AIToolChanges = { agent: {}, mcp: {} };
-    for (const tool of tools ?? [])
-      for (const client of clients)
-        if (tool[client] !== defaultOf(tool, client)) changes[client]![tool.name] = 'default';
-    void save('reset', changes);
+    void save('reset', { reset: true });
   }
 
   if (failed) return <Alert type="error" showIcon title={t('settings.ai.tools.loadFailed')} />;
@@ -110,7 +107,7 @@ export const AIToolsSettingsPage = () => {
           <Button
             type="text"
             icon={<RotateCcwIcon size={16} />}
-            disabled={!changed || !!saving}
+            disabled={(!changed && !damaged) || !!saving}
             loading={saving === 'reset'}
             onClick={reset}
           >
@@ -133,9 +130,6 @@ export const AIToolsSettingsPage = () => {
             title={t(`settings.ai.tools.groups.${group}.title`)}
             description={t(`settings.ai.tools.groups.${group}.description`)}
           >
-            {hostGroups.includes(group) && hostControl === false && (
-              <Alert type="info" showIcon title={t('settings.ai.tools.hostControlOff')} />
-            )}
             {/* One grid for the panel: the choice's column is as wide as its longest
                 label in this language, and the heading stands over it. In a narrow
                 panel (a phone) each tool's controls go under its text instead, each
@@ -161,6 +155,14 @@ export const AIToolsSettingsPage = () => {
                     <div className="text-fg-muted text-xs">
                       {t(`settings.ai.tools.details.${tool.name}`, { defaultValue: '' })}
                     </div>
+                    {/* Said at the tool it governs: a group may hold tools of both kinds. */}
+                    {tool.host && hostControl === false && (
+                      <div className="text-fg-muted text-xs italic">
+                        {t('settings.ai.tools.hostControlOff', {
+                          name: t('settings.mcp.hostControl')
+                        })}
+                      </div>
+                    )}
                     {!tool.available && (
                       <div className="text-fg-muted text-xs italic">
                         {t('settings.ai.tools.unavailable')}
@@ -175,7 +177,7 @@ export const AIToolsSettingsPage = () => {
                       size="small"
                       aria-label={`${nameOf(tool)}: ${t('settings.ai.tools.clients.agent')}`}
                       value={tool.agent}
-                      disabled={!!saving}
+                      disabled={damaged || !!saving}
                       options={agentChoices.map((choice) => ({
                         value: choice,
                         label: t(`settings.ai.tools.choices.${choice}`)
@@ -193,7 +195,7 @@ export const AIToolsSettingsPage = () => {
                       aria-label={`${nameOf(tool)}: ${t('settings.ai.tools.clients.mcp')}`}
                       checked={tool.mcp === 'allow'}
                       loading={saving === `mcp:${tool.name}`}
-                      disabled={!!saving && saving !== `mcp:${tool.name}`}
+                      disabled={damaged || (!!saving && saving !== `mcp:${tool.name}`)}
                       onChange={(allowed) =>
                         void save(`mcp:${tool.name}`, {
                           mcp: { [tool.name]: allowed ? 'allow' : 'deny' }

@@ -379,7 +379,7 @@ depends on RustDesk, the computer sensors and the screen model by name: the
 `rootfs` step installs them from the signed add-on repository, whatever their
 newest published versions are, and the OS v3 indexes offer the newest of each
 too. Add-ons declare capability dependencies; a version requiring a newer runtime cannot be
-installed on an incompatible OS. PicoClaw and acme.sh continue to use their
+installed on an incompatible OS. acme.sh continues to use its
 existing upstream and Alpine update mechanisms.
 
 ## Reusing compiled components in CI

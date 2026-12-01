@@ -240,3 +240,15 @@ version:
    Keep the slot at the end of the old list.
 
 Names the kernel no longer has match nothing and are ignored.
+
+A release build checks that every pinned function starts at its offset
+(`scripts/kernel-hot-text/check.py`) and stops otherwise, naming the functions that
+moved. After a kernel update this is usually a function that grew past the next pin,
+which pushes every function after it. `scripts/kernel-hot-text/relocate.py --kbuild
+BUILD/kernel/build --cross PREFIX --list platform/kernel/hot-text.lds --out
+platform/kernel/hot-text.lds`, with that build, moves such functions into the free
+space of the missing-name slot, so every other function keeps its offset and only the
+moved ones get new cache sets. Rebuild, and compare the paths of the moved functions
+with the previous kernel on the device before committing. A pinned name the kernel no
+longer has (GCC names some functions after an optimization, such as `.isra.0`) also
+stops the build: give the entry the function's new name, or remove it.

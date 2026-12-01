@@ -3,20 +3,22 @@ Subject: [PATCH] usb: gadget: f_hid: report the protocol the host selected
 
 A boot keyboard or mouse gadget answers SET_PROTOCOL and GET_PROTOCOL,
 but the program that writes its reports cannot learn which protocol the
-host chose. Firmware (a BIOS or UEFI setup) selects the boot protocol;
-an operating system reads the report descriptor and stays in the report
-protocol. The ioctl GADGET_HID_READ_PROTOCOL on /dev/hidgN gives the
-current value, 0 for boot and 1 for report, so the writer can tell that
-the host is in its firmware.
+host chose. The ioctl GADGET_HID_READ_PROTOCOL on /dev/hidgN gives the
+current value, 0 for boot and 1 for report. A host selects the boot
+protocol when it does not parse the report descriptor (typically
+firmware such as a BIOS or UEFI setup); report is also the value before
+any host has selected one.
 
-The protocol is also set back to report whenever the host configures the
-function. HID 1.11, section 7.2.6: a device starts in the report protocol when it
-is initialized. Until now only binding the function set it, so after a
-firmware selected the boot protocol, GET_PROTOCOL kept answering boot to
-the operating system that enumerated the device next.
+The protocol is also set back to report when the configuration ends: on
+a bus reset, a disconnect or a new SET_CONFIGURATION (HID 1.11, section
+7.2.6: a device starts in the report protocol when it is initialized).
+Until now only binding the function set it, so after firmware selected
+the boot protocol, GET_PROTOCOL kept answering boot to the host that
+enumerated the device next. SET_INTERFACE on the configured interface
+keeps the selected protocol.
 
 diff --git a/drivers/usb/gadget/function/f_hid.c b/drivers/usb/gadget/function/f_hid.c
-index f5cf5c1..c40d5a1 100644
+index f5cf5c1..9cefffa 100644
 --- a/drivers/usb/gadget/function/f_hid.c
 +++ b/drivers/usb/gadget/function/f_hid.c
 @@ -722,9 +722,19 @@ static int f_hidg_get_report(struct file *file, struct usb_hidg_report __user *b
@@ -48,20 +50,22 @@ index f5cf5c1..c40d5a1 100644
  			goto respond;
  		}
  		goto stall;
-@@ -1054,6 +1064,13 @@ static int hidg_set_alt(struct usb_function *f, unsigned intf, unsigned alt)
- 
- 	VDBG(cdev, "hidg_set_alt intf:%d alt:%d\n", intf, alt);
+@@ -1029,6 +1039,15 @@ static void hidg_disable(struct usb_function *f)
+ 	}
+ 	spin_unlock_irqrestore(&hidg->get_report_spinlock, flags);
  
 +	/*
-+	 * A device starts in the report protocol whenever the host configures
-+	 * it (HID 1.11, section 7.2.6): a boot protocol selected by firmware
-+	 * does not stay for the operating system that enumerates it next.
++	 * The configuration ends here (a bus reset, a disconnect or a new
++	 * SET_CONFIGURATION), not on SET_INTERFACE: the next configuration starts
++	 * in the report protocol (HID 1.11, section 7.2.6), so a boot protocol
++	 * selected by firmware does not stay for the host that enumerates the
++	 * device next.
 +	 */
 +	WRITE_ONCE(hidg->protocol, HID_REPORT_PROTOCOL);
 +
- 	if (hidg->in_ep != NULL) {
- 		/* restart endpoint */
- 		usb_ep_disable(hidg->in_ep);
+ 	spin_lock_irqsave(&hidg->read_spinlock, flags);
+ 	hidg->disabled = true;
+ 	spin_unlock_irqrestore(&hidg->read_spinlock, flags);
 diff --git a/include/uapi/linux/usb/g_hid.h b/include/uapi/linux/usb/g_hid.h
 index b965092..a8ecb5f 100644
 --- a/include/uapi/linux/usb/g_hid.h

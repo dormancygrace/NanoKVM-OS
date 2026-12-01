@@ -9,7 +9,9 @@
 // {content} for each piece of the agent's text (a piece ends where the agent calls a tool), tool.call {name,
 // input} for each tool call, error {code, message}. Screenshots reach the page from the MCP handler (agent.cpp).
 // The agent's permission requests are refused: its only tools are the NanoKVM's MCP tools, approved in its
-// configuration.
+// configuration. A tool the administrator set to ask first (ai/tools.hpp) is the server's to ask about: tool.confirm
+// {id, name, input, timeout_ms} to the page, tool.answer {id, decision: once | chat | deny} back, and tool.confirmed
+// {id, decision} when the question is settled (also by the run's end or by confirm_wait).
 //
 // Each prompt is a run with a number of its own. A tool call is admitted only for the run that was open when its
 // request arrived (run_ticket, admit_tool): it takes a step of the run's step limit and holds the agent until it
@@ -58,6 +60,7 @@ constexpr auto write_timeout = std::chrono::seconds(5);
 constexpr auto cancel_grace = std::chrono::seconds(30);
 constexpr auto tools_drain = std::chrono::seconds(5);
 constexpr auto finish_wait = std::chrono::seconds(10);
+constexpr auto confirm_wait = std::chrono::seconds(120);
 constexpr std::size_t max_line = 16u << 20;
 constexpr std::size_t max_queued_prompts = 8;
 constexpr long long max_runtime_ms = 30 * 60 * 1000;
@@ -109,6 +112,15 @@ struct State {
 	std::uint64_t open_run = 0;
 	int inflight = 0, input_calls = 0;
 	std::vector<std::weak_ptr<input::control::Cancel>> run_ops;
+	// The tools that ask first: the confirmations the page has not answered yet (by their id), and the tools the
+	// user allowed for the rest of this connection of the chat.
+	struct Confirm {
+		bool answered = false;
+		std::string decision;  // once, chat or deny
+	};
+	std::map<std::string, Confirm> confirms;
+	std::set<std::string> approved;
+
 	// The agent's hold of the input: the devices a call wrote to that are not released yet (bits 1 << HidDevice);
 	// the release is being written (the mutex is not held meanwhile). The input is the chat's to give up only
 	// when neither is set and no input call is in flight. release_unconfirmed: a release whose result was not
@@ -751,6 +763,17 @@ public:
 				steps = static_cast<int>(std::min(m->num, 50.0));
 			s_->prompts.push_back({text, std::chrono::milliseconds(limit), steps});
 			s_->cv.notify_all();
+		} else if (type == "tool.answer") {
+			// The user's answer to a tool.confirm: allowed once, for this chat, or refused.
+			const Value *payload = msg.get("payload");
+			std::string id = payload && payload->is_object() ? text_of(payload->get("id")) : std::string();
+			std::string decision = payload && payload->is_object() ? text_of(payload->get("decision")) : std::string();
+			auto it = s_->confirms.find(id);
+			if (it != s_->confirms.end() && (decision == "once" || decision == "chat" || decision == "deny")) {
+				it->second.answered = true;
+				it->second.decision = decision;
+				s_->cv.notify_all();
+			}
 		} else if (type == "message.cancel") {
 			// The running prompt's request sends session/cancel and bounds it.
 			s_->prompts.clear();
@@ -794,6 +817,40 @@ public:
 	{
 		std::lock_guard lock(s_->mu);
 		s_->input_used |= 1u << static_cast<int>(device);
+	}
+	bool confirm(const std::string &tool, const Value &arguments, std::string &refusal) override
+	{
+		const char *ended = "the prompt this call belongs to has ended";
+		std::unique_lock lock(s_->mu);
+		if (s_->approved.count(tool)) return true;
+		if (s_->open_run != run_) {
+			refusal = ended;
+			return false;
+		}
+		std::string id = uuid();
+		s_->confirms[id] = {};
+		Value ask = Value::object();
+		ask.set("id", Value::string(id));
+		ask.set("name", Value::string(tool));
+		ask.set("input", arguments);
+		ask.set("timeout_ms", Value::number(static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(confirm_wait).count())));
+		send(*s_, "tool.confirm", ask, id);
+		// The run's end (a cancel, a limit, the chat closing) ends the wait: the call is then refused.
+		s_->cv.wait_for(lock, confirm_wait, [&] { return s_->confirms[id].answered || s_->open_run != run_ || s_->closed; });
+		State::Confirm answer = s_->confirms[id];
+		s_->confirms.erase(id);
+		std::string decision = answer.answered ? answer.decision : s_->open_run != run_ || s_->closed ? "ended" : "timeout";
+		if (decision == "chat") s_->approved.insert(tool);
+		// The page takes the question away, whoever settled it.
+		Value settled = Value::object();
+		settled.set("id", Value::string(id));
+		settled.set("decision", Value::string(decision));
+		send(*s_, "tool.confirmed", settled, id);
+		if (decision == "once" || decision == "chat") return true;
+		refusal = decision == "deny"      ? "the user refused this action. Do not try it again or another way round: ask the user what to do instead"
+		          : decision == "timeout" ? "the user did not answer the confirmation in time: tell them, and do not repeat the call until they ask"
+		                                  : ended;
+		return false;
 	}
 
 private:

@@ -19,6 +19,7 @@ import { SidebarHeader } from './sidebar-header.tsx';
 import { SidebarHistory } from './sidebar-history.tsx';
 import { SidebarInstall } from './sidebar-install.tsx';
 import { SidebarModelConfig } from './sidebar-model-config.tsx';
+import { ToolConfirm } from './tool-confirm.tsx';
 import { useSidebar } from './use-sidebar.ts';
 
 export const Sidebar = () => {
@@ -306,6 +307,7 @@ export const Sidebar = () => {
             ) : (
               <>
                 <MessageList messages={messages} runState={runState} />
+                <ToolConfirm />
                 <div className="border-tint/[0.06] border-t px-3 pt-3 pb-3">
                   <MessageInput
                     transportState={transportState}

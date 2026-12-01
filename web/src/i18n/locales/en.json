@@ -2633,13 +2633,18 @@
       },
       "tools": {
         "title": "Tools",
-        "description": "Choose which tools each AI client may use. ZeroClaw is the built-in assistant; MCP is any external client that connects with the MCP key. A tool that is off is not offered to that client and is refused if it asks for it.",
+        "description": "Choose which tools each AI client may use. ZeroClaw is the built-in assistant; MCP is any external client that connects with the MCP key. A tool that is off is not offered to that client and is refused if it asks for it. With Ask, ZeroClaw has the tool, and each time it wants to use it you are asked in the chat.",
         "agentRestart": "A change for ZeroClaw applies from its next task: a task that is running is stopped.",
         "reset": "Defaults",
         "saveFailed": "The setting could not be saved",
         "loadFailed": "The tools could not be read",
         "unavailable": "Not available on this device now.",
         "hostControlOff": "MCP clients get these tools only while Allow host control is on (Settings > AI > MCP service).",
+        "choices": {
+          "allow": "Allow",
+          "ask": "Ask",
+          "deny": "Off"
+        },
         "clients": {
           "agent": "ZeroClaw",
           "mcp": "MCP"
@@ -3157,6 +3162,12 @@
     },
     "overlay": {
       "locked": "ZeroClaw is controlling the device. Manual input is paused."
+    },
+    "confirm": {
+      "title": "ZeroClaw asks to do this",
+      "once": "Allow once",
+      "chat": "Allow in this chat",
+      "deny": "Refuse"
     },
     "tool": {
       "screenshot": "Taking a screenshot",

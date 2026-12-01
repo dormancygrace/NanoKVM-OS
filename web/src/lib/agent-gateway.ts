@@ -35,6 +35,14 @@ export type GatewayToolCall = {
   input: unknown;
 };
 
+// A tool that asks first: the agent wants to call it and waits for the user's answer.
+export type GatewayToolConfirm = GatewayToolCall & {
+  timeoutMs: number;
+};
+
+// How a question ended: the user's answer, or the run ended or the time ran out.
+export type GatewayToolConfirmDecision = 'once' | 'chat' | 'deny';
+
 export type GatewayObservation = {
   id: string;
   text?: string;
@@ -60,6 +68,8 @@ type GatewayEventMap = {
   assistant_message: GatewayAssistantMessage;
   tool_action: GatewayToolAction;
   tool_call: GatewayToolCall;
+  tool_confirm: GatewayToolConfirm;
+  tool_confirmed: { id: string; decision: string };
   observation: GatewayObservation;
   error: GatewayError;
   close: GatewayClose;
@@ -268,6 +278,22 @@ class AgentGateway {
     return { id, sessionId: this.sessionId };
   }
 
+  // The user's answer to a tool.confirm: once, for the rest of this chat, or no.
+  public answerToolConfirm(id: string, decision: GatewayToolConfirmDecision) {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+      return false;
+    }
+
+    this.ws.send(
+      JSON.stringify({
+        type: 'tool.answer',
+        session_id: this.sessionId,
+        payload: { id, decision }
+      })
+    );
+    return true;
+  }
+
   public sendStopMessage() {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
       return false;
@@ -393,6 +419,24 @@ class AgentGateway {
         id: String(message.id || generateUUIDv4()),
         name: typeof payload.name === 'string' ? payload.name : '',
         input: payload.input
+      });
+      return;
+    }
+    if (type === 'tool.confirm') {
+      const payload = (message.payload || {}) as Record<string, unknown>;
+      this.emit('tool_confirm', {
+        id: String(payload.id || message.id || ''),
+        name: typeof payload.name === 'string' ? payload.name : '',
+        input: payload.input,
+        timeoutMs: typeof payload.timeout_ms === 'number' ? payload.timeout_ms : 120000
+      });
+      return;
+    }
+    if (type === 'tool.confirmed') {
+      const payload = (message.payload || {}) as Record<string, unknown>;
+      this.emit('tool_confirmed', {
+        id: String(payload.id || message.id || ''),
+        decision: typeof payload.decision === 'string' ? payload.decision : ''
       });
       return;
     }

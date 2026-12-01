@@ -16,8 +16,6 @@ namespace {
 
 std::mutex file_mu;  // a change reads, edits and writes the file as one step
 
-std::map<std::string, bool, std::less<>> &of(Permissions &p, Who who) { return who == Who::agent ? p.agent : p.mcp; }
-
 // The file as it is, so that what this server does not know survives a change. An absent file is an empty object.
 bool read(Value &root, std::string &error)
 {
@@ -43,20 +41,28 @@ bool read(Value &root, std::string &error)
 	return true;
 }
 
-void choices(const Value &root, Who who, std::map<std::string, bool, std::less<>> &out)
+void choices(const Value &root, Permissions &out)
 {
-	const Value *section = root.get(who_name(who));
-	if (!section || !section->is_object()) return;
-	for (const auto &[name, value] : section->obj) {
-		if (!value.is_string() || !find(name)) continue;
-		if (value.str == "allow") out[name] = true;
-		else if (value.str == "deny") out[name] = false;
+	for (Who who : {Who::agent, Who::mcp}) {
+		const Value *section = root.get(who_name(who));
+		if (!section || !section->is_object()) continue;
+		for (const auto &[name, value] : section->obj) {
+			if (!value.is_string() || !find(name)) continue;
+			bool allow = value.str == "allow", deny = value.str == "deny", ask = value.str == "ask";
+			if (who == Who::mcp) {
+				if (allow || deny) out.mcp[name] = allow;
+			} else if (allow || deny || ask) {
+				out.agent[name] = allow ? Choice::allow : ask ? Choice::ask : Choice::deny;
+			}
+		}
 	}
 }
 
 } // namespace
 
 const char *who_name(Who who) { return who == Who::agent ? "agent" : "mcp"; }
+
+const char *choice_name(Choice choice) { return choice == Choice::allow ? "allow" : choice == Choice::ask ? "ask" : "deny"; }
 
 const char *group_name(Group group)
 {
@@ -73,18 +79,19 @@ const char *group_name(Group group)
 
 const std::vector<Info> &catalogue()
 {
+	const Choice yes = Choice::allow, ask = Choice::ask;
 	static const std::vector<Info> all = {
-	    {"screenshot", Group::view, true, true},      {"screen_text", Group::view, true, true},
-	    {"screen_state", Group::view, true, true},    {"wait_for_screen", Group::view, true, true},
-	    {"host_status", Group::view, true, true},     {"host_sensors", Group::view, true, true},
-	    {"type_text", Group::input, true, true},
-	    {"press_keys", Group::input, true, true},     {"click_mouse", Group::input, true, true},
-	    {"move_mouse", Group::input, true, true},     {"drag_mouse", Group::input, true, true},
-	    {"scroll_mouse", Group::input, true, true},   {"press_media_key", Group::input, true, true},
-	    {"power", Group::power, false, true},         {"press_system_key", Group::power, false, true},
-	    {"wake_on_lan", Group::power, false, true},   {"virtual_media", Group::media, false, true},
-	    {"serial_console", Group::console, false, true},
-	    {"capture", Group::device, false, true},      {"notify_user", Group::device, false, true},
+	    {"screenshot", Group::view, yes, true},      {"screen_text", Group::view, yes, true},
+	    {"screen_state", Group::view, yes, true},    {"wait_for_screen", Group::view, yes, true},
+	    {"host_status", Group::view, yes, true},     {"host_sensors", Group::view, yes, true},
+	    {"type_text", Group::input, yes, true},      {"press_keys", Group::input, yes, true},
+	    {"click_mouse", Group::input, yes, true},    {"move_mouse", Group::input, yes, true},
+	    {"drag_mouse", Group::input, yes, true},     {"scroll_mouse", Group::input, yes, true},
+	    {"press_media_key", Group::input, yes, true},
+	    {"power", Group::power, ask, true},          {"press_system_key", Group::power, ask, true},
+	    {"wake_on_lan", Group::power, ask, true},    {"virtual_media", Group::media, ask, true},
+	    {"serial_console", Group::console, ask, true},
+	    {"capture", Group::device, ask, true},       {"notify_user", Group::device, ask, true},
 	};
 	return all;
 }
@@ -98,11 +105,19 @@ const Info *find(std::string_view name)
 
 bool Permissions::allows(Who who, std::string_view tool) const
 {
+	if (who == Who::agent) return agent_choice(tool) != Choice::deny;
 	const Info *info = find(tool);
 	if (!info) return false;
-	const auto &chosen = who == Who::agent ? agent : mcp;
-	if (auto it = chosen.find(tool); it != chosen.end()) return it->second;
-	return who == Who::agent ? info->agent_default : info->mcp_default;
+	if (auto it = mcp.find(tool); it != mcp.end()) return it->second;
+	return info->mcp_default;
+}
+
+Choice Permissions::agent_choice(std::string_view tool) const
+{
+	const Info *info = find(tool);
+	if (!info) return Choice::deny;
+	if (auto it = agent.find(tool); it != agent.end()) return it->second;
+	return info->agent_default;
 }
 
 bool load(Permissions &permissions, std::string &error)
@@ -113,8 +128,7 @@ bool load(Permissions &permissions, std::string &error)
 		std::lock_guard lock(file_mu);
 		if (!read(root, error)) return false;
 	}
-	choices(root, Who::agent, permissions.agent);
-	choices(root, Who::mcp, permissions.mcp);
+	choices(root, permissions);
 	return true;
 }
 
@@ -130,7 +144,8 @@ std::string change(Who who, const std::map<std::string, std::string> &changes)
 {
 	for (const auto &[name, value] : changes) {
 		if (!find(name)) return "unknown tool: " + name;
-		if (value != "allow" && value != "deny" && value != "default") return "unknown permission for " + name + ": " + value;
+		bool known = value == "allow" || value == "deny" || value == "default" || (value == "ask" && who == Who::agent);
+		if (!known) return "unknown permission for " + name + ": " + value;
 	}
 	std::lock_guard lock(file_mu);
 	Value root;
@@ -155,12 +170,15 @@ std::string json(const Permissions &permissions, const std::vector<std::string> 
 {
 	auto has = [&](const char *name) { return std::find(available.begin(), available.end(), name) != available.end(); };
 	auto b = [](bool v) { return v ? "true" : "false"; };
+	auto q = [](const char *text) { return json::quote(text); };
+	auto mcp = [](bool allowed) { return allowed ? "allow" : "deny"; };
 	std::string out = "{\"tools\":[";
 	bool first = true;
 	for (const auto &info : catalogue()) {
-		out += std::string(first ? "" : ",") + "{\"name\":" + json::quote(info.name) + ",\"group\":" + json::quote(group_name(info.group)) +
-		       ",\"agent\":" + b(permissions.allows(Who::agent, info.name)) + ",\"agentDefault\":" + b(info.agent_default) +
-		       ",\"mcp\":" + b(permissions.allows(Who::mcp, info.name)) + ",\"mcpDefault\":" + b(info.mcp_default) + ",\"available\":" + b(has(info.name)) + "}";
+		out += std::string(first ? "" : ",") + "{\"name\":" + q(info.name) + ",\"group\":" + q(group_name(info.group)) + ",\"agent\":" +
+		       q(choice_name(permissions.agent_choice(info.name))) + ",\"agentDefault\":" + q(choice_name(info.agent_default)) + ",\"mcp\":" +
+		       q(mcp(permissions.allows(Who::mcp, info.name))) + ",\"mcpDefault\":" + q(mcp(info.mcp_default)) + ",\"available\":" +
+		       b(has(info.name)) + "}";
 		first = false;
 	}
 	return out + "]}";

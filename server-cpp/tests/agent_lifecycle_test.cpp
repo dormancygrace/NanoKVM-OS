@@ -69,11 +69,34 @@ struct Chat {
 	std::shared_ptr<Link> link;
 	std::mutex mu;
 	std::vector<std::string> got;  // message types; an error with its message
+	std::vector<std::pair<std::string, std::string>> confirms;  // the questions: id and tool
 	int stops = 0;
 	std::atomic<int> freed{0};
 	std::atomic<bool> freed_ok{true};
 	std::atomic<long long> freed_at{0};
 
+	// How many messages of that kind came.
+	int count(const std::string &part)
+	{
+		std::lock_guard l(mu);
+		int n = 0;
+		for (auto &m : got) n += m.find(part) != std::string::npos;
+		return n;
+	}
+	// The id of the open question about the tool (waits for it).
+	std::string confirm_id(const std::string &tool)
+	{
+		for (auto end = Clock::now() + 5s; Clock::now() < end; std::this_thread::sleep_for(20ms)) {
+			std::lock_guard l(mu);
+			for (auto it = confirms.rbegin(); it != confirms.rend(); ++it)
+				if (it->second == tool && !it->first.empty()) {
+					std::string id = it->first;
+					it->first.clear();
+					return id;
+				}
+		}
+		return {};
+	}
 	bool told(const std::string &part)
 	{
 		std::lock_guard l(mu);
@@ -112,6 +135,13 @@ std::shared_ptr<Chat> open(const std::string &id, std::chrono::seconds wait = 12
 		    if (type == "error") {
 			    auto q = m.find("\"message\":\"");
 			    type += ": " + m.substr(q + 11, m.find('"', q + 11) - q - 11);
+		    }
+		    if (type == "tool.confirm") {
+			    // {"type":"tool.confirm","id":"<id>",...,"payload":{"id":...,"name":"<tool>",...}}
+			    auto i = m.find("\"id\":\""), n = m.find("\"name\":\"");
+			    std::string id = m.substr(i + 6, m.find('"', i + 6) - i - 6), tool = m.substr(n + 8, m.find('"', n + 8) - n - 8);
+			    raw->confirms.emplace_back(id, tool);
+			    type += " " + tool;
 		    }
 		    raw->got.push_back(type);
 		    if (type == "typing.stop") raw->stops++;
@@ -363,6 +393,39 @@ int main(int argc, char **argv)
 		c->close();
 		CHECK(finished() && c->freed == 1 && !c->freed_ok);
 		release_fails = false;
+	}
+	{
+		// A tool that asks first: the page gets the question, and the call goes on with the user's yes, is
+		// refused with their no, needs no second question after "for this chat", and is refused when the run
+		// ends while the question is open.
+		mode("cancel");
+		auto c = open("chat-confirm-0001");
+		c->prompt("work");
+		auto t = ticket(c->id);
+		auto ask = [&](const std::string &tool, const std::string &decision, std::string &refusal) {
+			auto call = admit_tool(c->id, t, why);
+			if (!call) return false;
+			bool ok = false;
+			std::thread asking([&] { ok = call->confirm(tool, nkos::ai::json::Value::object(), refusal); });
+			std::string id = c->confirm_id(tool);
+			if (!decision.empty()) c->link->send_text("{\"type\":\"tool.answer\",\"payload\":{\"id\":\"" + id + "\",\"decision\":\"" + decision + "\"}}");
+			else c->cancel();
+			asking.join();
+			return ok;
+		};
+		std::string refusal;
+		CHECK(ask("power", "once", refusal) && c->count("tool.confirm ") == 1 && c->count("tool.confirmed") == 1, refusal);
+		CHECK(!ask("power", "deny", refusal) && refusal.find("refused") != std::string::npos && c->count("tool.confirm ") == 2, refusal);
+		CHECK(ask("power", "chat", refusal) && c->count("tool.confirm ") == 3);
+		// Allowed for this chat: no question; another tool still asks.
+		{
+			auto call = admit_tool(c->id, t, why);
+			CHECK(call && call->confirm("power", nkos::ai::json::Value::object(), refusal) && c->count("tool.confirm ") == 3);
+		}
+		CHECK(!ask("serial_console", "", refusal) && refusal.find("has ended") != std::string::npos && c->count("tool.confirm ") == 4, refusal);
+		CHECK(c->stopped(1, 5s));
+		c->close();
+		CHECK(finished());
 	}
 	{
 		// Eight connections at once: an agent registers only when no other is unfinished.

@@ -8,10 +8,12 @@ export type AIToolGroup = 'view' | 'input' | 'power' | 'media' | 'console' | 'de
 export type AITool = {
   name: string;
   group: AIToolGroup;
-  agent: boolean;
-  agentDefault: boolean;
-  mcp: boolean;
-  mcpDefault: boolean;
+  // ZeroClaw: allowed, asked for in the chat at each call, or off.
+  agent: AIToolAgentChoice;
+  agentDefault: AIToolAgentChoice;
+  // MCP clients have nobody to ask: allowed or off.
+  mcp: 'allow' | 'deny';
+  mcpDefault: 'allow' | 'deny';
   // This device has what the tool needs now (text recognition installed,
   // the ATX connection, the host's sensors agent set up, ...).
   available: boolean;
@@ -20,7 +22,8 @@ export type AITool = {
 export type AITools = { tools: AITool[] };
 
 // A choice per tool: "default" forgets it.
-export type AIToolChoice = 'allow' | 'deny' | 'default';
+export type AIToolAgentChoice = 'allow' | 'ask' | 'deny';
+export type AIToolChoice = AIToolAgentChoice | 'default';
 export type AIToolChanges = Partial<Record<AIToolClient, Record<string, AIToolChoice>>>;
 
 export function getAITools() {

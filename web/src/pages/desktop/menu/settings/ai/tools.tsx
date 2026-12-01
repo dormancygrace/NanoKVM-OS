@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Alert, Button, message, Switch } from 'antd';
+import { Alert, Button, message, Segmented, Switch } from 'antd';
 import { RotateCcwIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
@@ -7,6 +7,7 @@ import {
   getAITools,
   setAITools,
   type AITool,
+  type AIToolAgentChoice,
   type AIToolChanges,
   type AIToolClient,
   type AIToolGroup
@@ -16,6 +17,7 @@ import { Panel, SettingsSection } from '@/components/ui/settings.tsx';
 
 const groups: AIToolGroup[] = ['view', 'input', 'power', 'media', 'console', 'device'];
 const clients: AIToolClient[] = ['agent', 'mcp'];
+const agentChoices: AIToolAgentChoice[] = ['allow', 'ask', 'deny'];
 // The groups with tools an MCP client gets only with its host control switch.
 const hostGroups: AIToolGroup[] = ['power', 'media', 'console', 'device'];
 
@@ -113,11 +115,8 @@ export const AIToolsSettingsPage = () => {
             )}
             <Panel flush className="divide-line divide-y">
               <div className="text-fg-muted flex items-center justify-end gap-3 px-4 py-2 text-xs">
-                {clients.map((client) => (
-                  <span key={client} className="w-16 text-center">
-                    {t(`settings.ai.tools.clients.${client}`)}
-                  </span>
-                ))}
+                <span className="w-44 text-center">{t('settings.ai.tools.clients.agent')}</span>
+                <span className="w-16 text-center">{t('settings.ai.tools.clients.mcp')}</span>
               </div>
               {list.map((tool) => (
                 <div key={tool.name} className="flex items-center justify-between gap-3 px-4 py-3">
@@ -135,24 +134,34 @@ export const AIToolsSettingsPage = () => {
                     )}
                   </div>
                   <div className="flex shrink-0 items-center gap-3">
-                    {clients.map((client) => {
-                      const key = `${client}:${tool.name}`;
-                      return (
-                        <span key={client} className="flex w-16 justify-center">
-                          <Switch
-                            aria-label={`${t(`settings.ai.tools.names.${tool.name}`)}: ${t(`settings.ai.tools.clients.${client}`)}`}
-                            checked={tool[client]}
-                            loading={saving === key}
-                            disabled={!!saving && saving !== key}
-                            onChange={(allowed) =>
-                              void save(key, {
-                                [client]: { [tool.name]: allowed ? 'allow' : 'deny' }
-                              })
-                            }
-                          />
-                        </span>
-                      );
-                    })}
+                    <span className="flex w-44 justify-center">
+                      <Segmented<AIToolAgentChoice>
+                        size="small"
+                        aria-label={`${t(`settings.ai.tools.names.${tool.name}`)}: ${t('settings.ai.tools.clients.agent')}`}
+                        value={tool.agent}
+                        disabled={!!saving}
+                        options={agentChoices.map((choice) => ({
+                          value: choice,
+                          label: t(`settings.ai.tools.choices.${choice}`)
+                        }))}
+                        onChange={(choice) =>
+                          void save(`agent:${tool.name}`, { agent: { [tool.name]: choice } })
+                        }
+                      />
+                    </span>
+                    <span className="flex w-16 justify-center">
+                      <Switch
+                        aria-label={`${t(`settings.ai.tools.names.${tool.name}`)}: ${t('settings.ai.tools.clients.mcp')}`}
+                        checked={tool.mcp === 'allow'}
+                        loading={saving === `mcp:${tool.name}`}
+                        disabled={!!saving && saving !== `mcp:${tool.name}`}
+                        onChange={(allowed) =>
+                          void save(`mcp:${tool.name}`, {
+                            mcp: { [tool.name]: allowed ? 'allow' : 'deny' }
+                          })
+                        }
+                      />
+                    </span>
                   </div>
                 </div>
               ))}

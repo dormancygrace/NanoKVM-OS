@@ -2342,6 +2342,8 @@
         "loadFailed": "Impossible de lire les outils",
         "unavailable": "Indisponible sur cet appareil pour le moment.",
         "damaged": "Les choix enregistrés n’ont pas pu être lus : tous les outils sont donc désactivés. Appuyez sur « Valeurs par défaut » pour les enregistrer à nouveau ; les outils pourront ensuite être modifiés.",
+        "unknown": "L’enregistrement a échoué et les choix enregistrés n’ont pas pu être relus ensuite : les interrupteurs n’affichent peut-être pas ce qui est en vigueur. Relisez-les pour continuer.",
+        "readAgain": "Relire",
         "hostControlOff": "Les clients MCP ne disposent de cet outil que lorsque « {{name}} » est activé (Paramètres > IA > Service MCP).",
         "clients": {
           "agent": "ZeroClaw",

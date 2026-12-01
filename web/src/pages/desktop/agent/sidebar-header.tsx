@@ -1,6 +1,14 @@
 import { useState } from 'react';
 import { Button, Dropdown, MenuProps, Modal } from 'antd';
-import { EllipsisIcon, HistoryIcon, SlidersHorizontalIcon, TrashIcon } from 'lucide-react';
+import {
+  ArrowLeftIcon,
+  EllipsisIcon,
+  HistoryIcon,
+  MonitorIcon,
+  PanelTopIcon,
+  SlidersHorizontalIcon,
+  TrashIcon
+} from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { LayoutSidebarRightCollapse } from '@/components/icons/layout-sidebar-right-collapse.tsx';
@@ -12,6 +20,11 @@ type SidebarHeaderProps = {
   actionDisabled?: boolean;
   isHistoryOpen?: boolean;
   onClose?: () => void;
+  // on a page of its own: closing leads back, and the title is shown
+  standalone?: boolean;
+  // to the remote screen (from the page) and to the page (from the screen)
+  onOpenScreen?: () => void;
+  onOpenPage?: () => void;
   onOpenHistory?: () => void;
   onOpenModelConfig?: () => void;
   isUninstallingRuntime?: boolean;
@@ -25,6 +38,9 @@ export const SidebarHeader = ({
   actionDisabled,
   isHistoryOpen,
   onClose,
+  standalone = false,
+  onOpenScreen,
+  onOpenPage,
   onOpenHistory,
   onOpenModelConfig,
   isUninstallingRuntime,
@@ -44,6 +60,16 @@ export const SidebarHeader = ({
   };
 
   const moreMenuItems: MenuProps['items'] = [
+    ...(onOpenPage
+      ? [
+          {
+            key: 'open-page',
+            label: <span className="text-xs">{t('picoclaw.page.open')}</span>,
+            icon: <PanelTopIcon size={14} className="text-neutral-400" />,
+            onClick: () => onOpenPage()
+          }
+        ]
+      : []),
     {
       key: 'model-config',
       label: <span className="text-xs">{t('picoclaw.model.menuLabel')}</span>,
@@ -73,16 +99,33 @@ export const SidebarHeader = ({
             type="text"
             size="small"
             onClick={onClose}
-            aria-label={t('menu.collapse')}
-            title={t('menu.collapse')}
+            aria-label={t(standalone ? 'settings.back' : 'menu.collapse')}
+            title={t(standalone ? 'settings.back' : 'menu.collapse')}
             className="hover:!bg-tint/[0.08] flex! items-center! justify-center! !text-neutral-400 hover:!text-neutral-200"
-            icon={<LayoutSidebarRightCollapse size={18} />}
+            icon={
+              standalone ? <ArrowLeftIcon size={18} /> : <LayoutSidebarRightCollapse size={18} />
+            }
           />
-          {/* <span className="truncate text-[13px] font-medium text-neutral-200">{t('picoclaw.title')}</span> */}
+          {standalone && (
+            <span className="truncate text-[13px] font-medium text-neutral-200">
+              {t('picoclaw.title')}
+            </span>
+          )}
         </div>
 
         {/* Right: Actions */}
         <div className="flex shrink-0 items-center gap-1.5">
+          {onOpenScreen && (
+            <Button
+              type="text"
+              size="small"
+              onClick={onOpenScreen}
+              aria-label={t('picoclaw.page.openScreen')}
+              title={t('picoclaw.page.openScreen')}
+              className="hover:!bg-tint/[0.08] flex! items-center! justify-center! !text-neutral-400 hover:!text-neutral-200"
+              icon={<MonitorIcon size={14} />}
+            />
+          )}
           {isCheckingRuntime ? null : isInstalled ? (
             <>
               {isRuntimeReady ? (

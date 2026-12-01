@@ -8,6 +8,7 @@ import {
   WifiOffIcon
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router-dom';
 
 import { closeGateway } from '@/api/agent-gateway.ts';
 import { agentChatOpenAtom } from '@/jotai/agent.ts';
@@ -22,8 +23,18 @@ import { SidebarModelConfig } from './sidebar-model-config.tsx';
 import { ToolConfirm } from './tool-confirm.tsx';
 import { useSidebar } from './use-sidebar.ts';
 
-export const Sidebar = () => {
+// The chat with the assistant. Beside the remote screen it is a panel that
+// closes (no props). On its own page (pages/agent) the page says where its two
+// ways out lead: onClose, and onOpenScreen to the remote screen.
+export const Sidebar = ({
+  onClose,
+  onOpenScreen
+}: {
+  onClose?: () => void;
+  onOpenScreen?: () => void;
+} = {}) => {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const [modal, contextHolder] = Modal.useModal();
   const setIsChatOpen = useSetAtom(agentChatOpenAtom);
   const {
@@ -123,6 +134,10 @@ export const Sidebar = () => {
 
   const handleCloseSidebar = () => {
     void closeGateway();
+    if (onClose) {
+      onClose();
+      return;
+    }
     setIsChatOpen(false);
   };
 
@@ -185,6 +200,9 @@ export const Sidebar = () => {
         actionDisabled={actionBusy}
         runtimeReady={runtimeStatus?.ready}
         onClose={handleCloseSidebar}
+        standalone={onClose !== undefined}
+        onOpenScreen={onOpenScreen}
+        onOpenPage={onClose ? undefined : () => navigate('/agent')}
         isHistoryOpen={isHistoryOpen}
         onOpenHistory={isHistoryOpen ? handleCloseHistory : handleOpenHistory}
         onOpenModelConfig={handleOpenModelConfig}

@@ -7,6 +7,7 @@ import { Link } from 'react-router-dom';
 
 import { brandingAtom, brandingFavicon } from '@/jotai/branding';
 import { webTitleAtom } from '@/jotai/settings.ts';
+import { Robot } from '@/components/icons/robot.tsx';
 import { DownloadImage } from '@/pages/desktop/menu/download.tsx';
 import { Image } from '@/pages/desktop/menu/image';
 import type { SettingsFrame } from '@/pages/desktop/menu/settings';
@@ -89,6 +90,7 @@ export const Sidebar = ({
           <>
             {link('/overview', <LayoutDashboardIcon size={18} />, t('overview.title'), overview)}
             {link('/screen', <MonitorIcon size={18} />, t('overview.screen.title'), false)}
+            {admin && link('/agent', <Robot size={18} />, t('picoclaw.title'), false)}
             {admin && <Terminal label className={clsx(row, 'text-fg')} placement="rightTop" />}
             <Image label className={clsx(row, 'text-fg')} />
             {admin && <DownloadImage label className={clsx(row, 'text-fg')} placement="rightTop" />}

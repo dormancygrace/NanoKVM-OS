@@ -425,6 +425,9 @@ int main(int argc, char **argv)
 		CHECK(!ask("serial_console", "", refusal) && refusal.find("has ended") != std::string::npos && c->count("tool.confirm ") == 4, refusal);
 		CHECK(c->stopped(1, 5s));
 		c->close();
+		CHECK(finished());
+	}
+	{
 		// The handoff may be the last holder of the agent (the chat's connection is, in the server). A chat that
 		// closes with a tool call in flight is handed off from the agent's own thread: the agent goes there too.
 		mode("cancel");

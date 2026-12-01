@@ -2651,6 +2651,10 @@
           "mcp": "MCP"
         },
         "groups": {
+          "other": {
+            "title": "Other",
+            "description": "Tools this page has no group for."
+          },
           "view": {
             "title": "Looking",
             "description": "See the computer's screen and state. Nothing on the computer changes."

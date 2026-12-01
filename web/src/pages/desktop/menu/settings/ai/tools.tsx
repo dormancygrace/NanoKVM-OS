@@ -20,6 +20,8 @@ const clients: AIToolClient[] = ['agent', 'mcp'];
 const agentChoices: AIToolAgentChoice[] = ['allow', 'ask', 'deny'];
 // The groups with tools an MCP client gets only with its host control switch.
 const hostGroups: AIToolGroup[] = ['power', 'media', 'console', 'device'];
+// For the tools of a group this page does not know.
+const otherGroup = 'other' as AIToolGroup;
 
 const defaultOf = (tool: AITool, client: AIToolClient) =>
   client === 'agent' ? tool.agentDefault : tool.mcpDefault;
@@ -68,10 +70,23 @@ export const AIToolsSettingsPage = () => {
       setDamaged(rsp.data.damaged === true);
     } catch {
       message.error(t('settings.ai.tools.saveFailed'));
+      // The server may have stored the change and failed afterwards (a running
+      // agent that did not stop): the page shows what is stored.
+      await getAITools()
+        .then((rsp) => {
+          if (rsp.code !== 0) return;
+          setTools(rsp.data.tools);
+          setDamaged(rsp.data.damaged === true);
+        })
+        .catch(() => undefined);
     } finally {
       setSaving('');
     }
   }
+
+  // (a tool a newer server may add has no name here yet: its own name then)
+  const nameOf = (tool: AITool) =>
+    t(`settings.ai.tools.names.${tool.name}`, { defaultValue: tool.name });
 
   const changed = (tools ?? []).some((tool) =>
     clients.some((client) => tool[client] !== defaultOf(tool, client))
@@ -106,9 +121,12 @@ export const AIToolsSettingsPage = () => {
         <p className="text-fg-muted m-0 text-xs">{t('settings.ai.tools.agentRestart')}</p>
         {damaged && <Alert type="warning" showIcon title={t('settings.ai.tools.damaged')} />}
       </SettingsSection>
-      {groups.map((group) => {
-        const list = (tools ?? []).filter((tool) => tool.group === group);
-        if (tools && list.length === 0) return null;
+      {[...groups, otherGroup].map((group) => {
+        // (a group a newer server may add: its tools are shown last, not left out)
+        const list = (tools ?? []).filter((tool) =>
+          group === otherGroup ? !groups.includes(tool.group) : tool.group === group
+        );
+        if (list.length === 0 && (tools || group === otherGroup)) return null;
         return (
           <SettingsSection
             key={group}
@@ -138,10 +156,10 @@ export const AIToolsSettingsPage = () => {
                 >
                   <div className="min-w-0 space-y-0.5">
                     <div className={tool.available ? 'text-fg' : 'text-fg-muted'}>
-                      {t(`settings.ai.tools.names.${tool.name}`)}
+                      {nameOf(tool)}
                     </div>
                     <div className="text-fg-muted text-xs">
-                      {t(`settings.ai.tools.details.${tool.name}`)}
+                      {t(`settings.ai.tools.details.${tool.name}`, { defaultValue: '' })}
                     </div>
                     {!tool.available && (
                       <div className="text-fg-muted text-xs italic">
@@ -155,7 +173,7 @@ export const AIToolsSettingsPage = () => {
                     </span>
                     <Segmented<AIToolAgentChoice>
                       size="small"
-                      aria-label={`${t(`settings.ai.tools.names.${tool.name}`)}: ${t('settings.ai.tools.clients.agent')}`}
+                      aria-label={`${nameOf(tool)}: ${t('settings.ai.tools.clients.agent')}`}
                       value={tool.agent}
                       disabled={!!saving}
                       options={agentChoices.map((choice) => ({
@@ -172,7 +190,7 @@ export const AIToolsSettingsPage = () => {
                       {t('settings.ai.tools.clients.mcp')}
                     </span>
                     <Switch
-                      aria-label={`${t(`settings.ai.tools.names.${tool.name}`)}: ${t('settings.ai.tools.clients.mcp')}`}
+                      aria-label={`${nameOf(tool)}: ${t('settings.ai.tools.clients.mcp')}`}
                       checked={tool.mcp === 'allow'}
                       loading={saving === `mcp:${tool.name}`}
                       disabled={!!saving && saving !== `mcp:${tool.name}`}

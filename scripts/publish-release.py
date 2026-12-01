@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from release_assets import digest, image_versions, newer_public_os
+from release_assets import digest, image_versions, newer_public_os, public_checksum_name
 
 
 def gh(*args):
@@ -23,11 +23,21 @@ def releases(repository):
     return [r for page in pages for r in page]
 
 
-def validate(directory):
+def validate(directory, version):
     files = {p.name: p for p in directory.iterdir()}
-    sums = dict((name, sha) for sha, name in
-                (line.split(None, 1) for line in files['SHA256SUMS'].read_text().splitlines()))
-    if set(sums) != files.keys() - {'SHA256SUMS'}:
+    legacy = files['SHA256SUMS']
+    if not legacy.is_file() or legacy.is_symlink():
+        raise ValueError(f'Invalid asset: {legacy}')
+    manifest = legacy.read_bytes()
+    manifests = {legacy.name}
+    versioned = files.get(public_checksum_name(version))
+    if versioned is not None:
+        if not versioned.is_file() or versioned.is_symlink() or versioned.read_bytes() != manifest:
+            raise ValueError(f'Invalid checksum copy: {versioned}')
+        manifests.add(versioned.name)
+    sums = {name: sha for sha, name in
+            (line.split(None, 1) for line in manifest.decode().splitlines())}
+    if set(sums) != files.keys() - manifests:
         raise ValueError(f'Incomplete checksums in {directory}')
     for name, sha in sums.items():
         if not files[name].is_file() or files[name].is_symlink() or digest(files[name]) != sha:
@@ -38,7 +48,8 @@ def validate(directory):
 def stage(tag, current, directory, sha, title, flags):
     if current and not current['draft']:
         raise ValueError(f'Refusing to stage published release: {tag}')
-    files = validate(directory)
+    files = validate(directory, tag)
+    validate_public_names(tag, files, require_versioned=True)
     if current is None:
         # Create without assets first; a failed upload remains a private draft.
         gh('release', 'create', tag, '--target', sha, '--draft', '--title', title, *flags)
@@ -51,8 +62,11 @@ def stage(tag, current, directory, sha, title, flags):
                 gh('release', 'delete-asset', tag, asset['name'], '--yes')
 
 
-def validate_public_names(version, names):
+def validate_public_names(version, names, *, require_versioned=False):
     required = {'SHA256SUMS', f'NanoKVM-OS-{version}-source.tar.xz'}
+    versioned = public_checksum_name(version)
+    if require_versioned or versioned in names:
+        required.add(versioned)
     images = [n for n in names if (versions := image_versions(n)) and versions[1] == version]
     installer = {'nanokvm_' + version.removeprefix('v').split('-', 1)[0] + '.tar.gz'} & set(names)
     if (len(names) != len(set(names)) or any(Path(n).name != n for n in names)
@@ -60,14 +74,14 @@ def validate_public_names(version, names):
         raise ValueError(f'{version}: original public download set is incomplete or unexpected')
 
 
-def verify_public_downloads(version, current):
-    # Resume with the original signed assets, including historical image names.
+def verify_public_downloads(version, current, *, require_versioned=False):
+    # A resumed release may have historical image names and only SHA256SUMS.
     names = [a['name'] for a in current['assets']]
-    validate_public_names(version, names)
+    validate_public_names(version, names, require_versioned=require_versioned)
     with tempfile.TemporaryDirectory() as temporary:
         gh('release', 'download', version, '--pattern', '*', '--dir', temporary)
         try:
-            if set(validate(Path(temporary))) != set(names):
+            if set(validate(Path(temporary), version)) != set(names):
                 raise ValueError('downloaded asset inventory differs from GitHub')
         except (ValueError, KeyError, OSError, TypeError) as error:
             raise ValueError(f'{version}: cannot verify original public downloads: {error}') from error
@@ -91,7 +105,6 @@ def main():
         # An interrupted upload can then replace the whole draft with this
         # assembly's downloads before the matching packages become immutable.
         directory = Path(env['OUT']) / 'assets' / 'public'
-        validate_public_names(version, list(validate(directory)))
         flags = ['--generate-notes']
         if '-beta' in version:
             flags += ['--prerelease', '--latest=false']
@@ -105,7 +118,7 @@ def main():
         raise ValueError('Prepare the OS draft before staging its package candidate')
     # After candidate upload, only the original complete pair may be reused.
     # Never fill gaps with downloads from a freshly signed assembly.
-    verify_public_downloads(version, current)
+    verify_public_downloads(version, current, require_versioned=args.prepare)
     if not args.prepare and current['draft'] and env['DRAFT'] != 'true':
         flags = ['--latest=false'] if current['prerelease'] or newer_public_os(releases(repository), version) else []
         gh('release', 'edit', version, '--draft=false', *flags)

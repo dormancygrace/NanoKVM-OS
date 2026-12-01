@@ -300,7 +300,7 @@ to the key.
 
 | Publication | Destination | Files |
 | --- | --- | --- |
-| OS release | GitHub Releases | Corresponding-source archive and `SHA256SUMS`, plus the SD image and stock migration archive when requested |
+| OS release | GitHub Releases | Corresponding-source archive and `SHA256SUMS.<tag>`, plus the SD image and stock migration archive when requested |
 | OS packages | GitHub Pages channel feeds and package catalog | Signed APK indexes, APK files, release manifests and installed package/license lists |
 | Pages-only patch | Git tag and GitHub Pages | OS package update and corresponding source and checksums linked from `updates/<tag>/` |
 | Independent add-on | Shared Pages add-on repository | Signed APKs and add-on index |

@@ -22,6 +22,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import tomllib
@@ -110,6 +111,23 @@ def profile_coverage(proftext, messages):
                 data = Path(name).read_bytes()
                 found |= {token for token in wanted - found if token in data}
     return len(found) / len(wanted)
+
+
+def report_cargo_failure(log, messages):
+    """Cargo's errors on standard error, for the job log: the compiler's rendered messages and the end of
+    Cargo's own output (build scripts, the linker)."""
+    print('::error::cargo failed; its errors follow', file=sys.stderr)
+    if messages.exists():
+        for line in messages.read_text(errors='replace').splitlines():
+            try:
+                msg = json.loads(line)
+            except ValueError:
+                continue
+            if msg.get('reason') == 'compiler-message' and msg.get('message', {}).get('level') in ('error', 'error: internal compiler error'):
+                print(msg['message'].get('rendered', ''), file=sys.stderr)
+    if log.exists():
+        print('--- end of Cargo output:', file=sys.stderr)
+        print('\n'.join(log.read_text(errors='replace').splitlines()[-80:]), file=sys.stderr)
 
 
 def main():
@@ -226,12 +244,17 @@ def main():
     for key, value in rustdesk_profile.items():
         env['CARGO_PROFILE_RELEASE_' + key.upper().replace('-', '_')] = str(value).lower() if isinstance(value, bool) else str(value)
     with (work / 'build.log').open('w') as log, (root / 'cargo-messages.json').open('w') as messages:
-        subprocess.run(['cargo', 'fetch', '--locked', '--target', TARGET], cwd=tree, env=env, check=True,
-                       stdout=log, stderr=subprocess.STDOUT)
-        subprocess.run(['cargo', 'build', '--locked', '--offline', '--release', '--target', TARGET,
-                        '--no-default-features', '--features', features, '--bin', 'zeroclaw',
-                        '--message-format=json-render-diagnostics'],
-                       cwd=tree, env=env, check=True, stdout=messages, stderr=log)
+        fetched = subprocess.run(['cargo', 'fetch', '--locked', '--target', TARGET], cwd=tree, env=env,
+                               stdout=log, stderr=subprocess.STDOUT)
+        built = None
+        if fetched.returncode == 0:
+            built = subprocess.run(['cargo', 'build', '--locked', '--offline', '--release', '--target', TARGET,
+                                    '--no-default-features', '--features', features, '--bin', 'zeroclaw',
+                                    '--message-format=json-render-diagnostics'],
+                                   cwd=tree, env=env, stdout=messages, stderr=log)
+    if fetched.returncode != 0 or built.returncode != 0:
+        report_cargo_failure(work / 'build.log', root / 'cargo-messages.json')
+        sys.exit(1)
     binary = target_dir / TARGET / 'release/zeroclaw'
     if args.pgo == 'generate':
         shutil.copyfile(binary, output / 'zeroclaw-pgo-generate')

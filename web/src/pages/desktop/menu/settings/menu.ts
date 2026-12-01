@@ -124,6 +124,7 @@ export const builtinMenu = [
   },
   { id: 'ai-agent', order: 20, icon: 'message', title: { text: 'ZeroClaw' } },
   { id: 'ai-mcp', order: 30, icon: 'bot', title: { key: 'settings.mcp.title' } },
+  { id: 'ai-tools', order: 40, icon: 'wrench', title: { key: 'settings.ai.tools.title' } },
 
   { id: 'software', order: 90, icon: 'package', title: { key: 'settings.software.title' } },
   {

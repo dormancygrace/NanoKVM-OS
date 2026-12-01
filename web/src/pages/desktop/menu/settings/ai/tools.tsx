@@ -1,0 +1,159 @@
+import { useEffect, useState } from 'react';
+import { Alert, Button, message, Switch } from 'antd';
+import { RotateCcwIcon } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+
+import {
+  getAITools,
+  setAITools,
+  type AITool,
+  type AIToolChanges,
+  type AIToolClient,
+  type AIToolGroup
+} from '@/api/ai-tools.ts';
+import { getMCPConfig } from '@/api/mcp.ts';
+import { Panel, SettingsSection } from '@/components/ui/settings.tsx';
+
+const groups: AIToolGroup[] = ['view', 'input', 'power', 'media'];
+const clients: AIToolClient[] = ['agent', 'mcp'];
+// The groups whose tools an MCP client gets only with its host control switch.
+const hostGroups: AIToolGroup[] = ['power', 'media'];
+
+const defaultOf = (tool: AITool, client: AIToolClient) =>
+  client === 'agent' ? tool.agentDefault : tool.mcpDefault;
+
+// Settings > AI > Tools: which tools each AI client may use. The built-in
+// agent (ZeroClaw) and the external MCP clients share one catalogue; a tool
+// that is off for a client is not offered to it and is refused if it asks.
+export const AIToolsSettingsPage = () => {
+  const { t } = useTranslation();
+  const [tools, setTools] = useState<AITool[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  // "<client>:<tool>" of the switch being saved, or "reset".
+  const [saving, setSaving] = useState('');
+  const [hostControl, setHostControl] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    getAITools()
+      .then((rsp) => {
+        if (!active) return;
+        if (rsp.code === 0) setTools(rsp.data.tools);
+        else setFailed(true);
+      })
+      .catch(() => active && setFailed(true));
+    // Only for the note about the MCP's own switch: the page works without it.
+    getMCPConfig()
+      .then((rsp) => {
+        if (active && rsp.code === 0) setHostControl(!!rsp.data.allowHostControl);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function save(key: string, changes: AIToolChanges) {
+    if (saving) return;
+    setSaving(key);
+    try {
+      const rsp = await setAITools(changes);
+      if (rsp.code !== 0) throw new Error();
+      setTools(rsp.data.tools);
+    } catch {
+      message.error(t('settings.ai.tools.saveFailed'));
+    } finally {
+      setSaving('');
+    }
+  }
+
+  const changed = (tools ?? []).some((tool) =>
+    clients.some((client) => tool[client] !== defaultOf(tool, client))
+  );
+
+  function reset() {
+    const changes: AIToolChanges = { agent: {}, mcp: {} };
+    for (const tool of tools ?? [])
+      for (const client of clients)
+        if (tool[client] !== defaultOf(tool, client)) changes[client]![tool.name] = 'default';
+    void save('reset', changes);
+  }
+
+  if (failed) return <Alert type="error" showIcon title={t('settings.ai.tools.loadFailed')} />;
+
+  return (
+    <div className="space-y-6">
+      <SettingsSection
+        description={t('settings.ai.tools.description')}
+        actions={
+          <Button
+            type="text"
+            icon={<RotateCcwIcon size={16} />}
+            disabled={!changed || !!saving}
+            loading={saving === 'reset'}
+            onClick={reset}
+          >
+            {t('settings.ai.tools.reset')}
+          </Button>
+        }
+      >
+        <p className="text-fg-muted m-0 text-xs">{t('settings.ai.tools.agentRestart')}</p>
+      </SettingsSection>
+      {groups.map((group) => {
+        const list = (tools ?? []).filter((tool) => tool.group === group);
+        if (tools && list.length === 0) return null;
+        return (
+          <SettingsSection
+            key={group}
+            title={t(`settings.ai.tools.groups.${group}.title`)}
+            description={t(`settings.ai.tools.groups.${group}.description`)}
+          >
+            {hostGroups.includes(group) && hostControl === false && (
+              <Alert type="info" showIcon title={t('settings.ai.tools.hostControlOff')} />
+            )}
+            <Panel flush className="divide-line divide-y">
+              <div className="text-fg-muted flex items-center justify-end gap-3 px-4 py-2 text-xs">
+                {clients.map((client) => (
+                  <span key={client} className="w-16 text-center">
+                    {t(`settings.ai.tools.clients.${client}`)}
+                  </span>
+                ))}
+              </div>
+              {list.map((tool) => (
+                <div key={tool.name} className="flex items-center justify-between gap-3 px-4 py-3">
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="text-fg">{t(`settings.ai.tools.names.${tool.name}`)}</div>
+                    <div className="text-fg-muted text-xs">
+                      {t(`settings.ai.tools.details.${tool.name}`)}
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-3">
+                    {clients.map((client) => {
+                      const key = `${client}:${tool.name}`;
+                      return (
+                        <span key={client} className="flex w-16 justify-center">
+                          <Switch
+                            aria-label={`${t(`settings.ai.tools.names.${tool.name}`)}: ${t(`settings.ai.tools.clients.${client}`)}`}
+                            checked={tool[client]}
+                            loading={saving === key}
+                            disabled={!!saving && saving !== key}
+                            onChange={(allowed) =>
+                              void save(key, {
+                                [client]: { [tool.name]: allowed ? 'allow' : 'deny' }
+                              })
+                            }
+                          />
+                        </span>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+              {!tools && <div className="text-fg-muted px-4 py-3 text-sm">…</div>}
+            </Panel>
+          </SettingsSection>
+        );
+      })}
+    </div>
+  );
+};

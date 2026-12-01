@@ -122,7 +122,7 @@ export const builtinMenu = [
     icon: 'scan-text',
     title: { key: 'settings.ai.screenText.title' }
   },
-  { id: 'ai-picoclaw', order: 20, icon: 'message', title: { text: 'PicoClaw' } },
+  { id: 'ai-agent', order: 20, icon: 'message', title: { text: 'ZeroClaw' } },
   { id: 'ai-mcp', order: 30, icon: 'bot', title: { key: 'settings.mcp.title' } },
 
   { id: 'software', order: 90, icon: 'package', title: { key: 'settings.software.title' } },

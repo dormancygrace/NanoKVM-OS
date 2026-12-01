@@ -1201,7 +1201,7 @@
       "regenerateConfirmTitle": "Создать новый ключ API MCP?",
       "regenerateConfirmDesc": "Текущий ключ немедленно перестанет работать.",
       "enableConfirmTitle": "Включить внешнее управление MCP?",
-      "enableConfirmDesc": "Включение MCP остановит PicoClaw и закроет все активные сеансы PicoClaw.",
+      "enableConfirmDesc": "Включение MCP остановит ZeroClaw и закроет все активные сеансы ZeroClaw.",
       "hostControl": "Питание, виртуальный носитель и Wake-on-LAN",
       "hostControlDesc": "Разрешить MCP-клиентам нажимать кнопки питания и сброса, подключать образы к виртуальному диску и отправлять Wake-on-LAN",
       "hostControlConfirmTitle": "Разрешить MCP-клиентам управлять компьютером?",
@@ -2499,16 +2499,16 @@
         "removeConfirm": "{{language}}. Текст на этом языке не будет распознаваться, пока модели не установят снова.",
         "changeFailed": "Не удалось установить или удалить модели",
         "enabled": "Распознавание текста",
-        "enabledDescription": "Когда включено, кнопка над экраном читает текст на нём, а MCP и PicoClaw тоже могут его читать. Когда выключено, не может никто из них.",
+        "enabledDescription": "Когда включено, кнопка над экраном читает текст на нём, а MCP и ZeroClaw тоже могут его читать. Когда выключено, не может никто из них.",
         "switchFailed": "Не удалось сохранить настройку"
       },
       "picoclaw": {
-        "notInstalled": "PicoClaw не установлен.",
+        "notInstalled": "ZeroClaw не установлен.",
         "model": "Модель",
         "noModel": "Модель не настроена",
         "openChat": "Открыть чат",
         "changeModel": "Сменить модель",
-        "changeModelDescription": "Ключ API и адрес после сохранения не показываются: чтобы сменить модель, введите все три поля."
+        "changeModelDescription": "Сохранённый API-ключ скрыт. Оставьте поле пустым, чтобы сохранить его."
       }
     },
     "schedule": {
@@ -2868,9 +2868,9 @@
   },
   "picoclaw": {
     "moreActions": "Другие действия",
-    "title": "PicoClaw Ассистент",
+    "title": "ZeroClaw Ассистент",
     "empty": "Откройте панель и запустите задачу для начала.",
-    "inputPlaceholder": "Опишите, что вы хотите от PicoClaw.",
+    "inputPlaceholder": "Опишите, что вы хотите от ZeroClaw.",
     "newConversation": "Новый разговор",
     "processing": "Обработка…",
     "agent": {
@@ -2886,24 +2886,24 @@
     "cancel": "Отмена",
     "status": {
       "connecting": "Подключение к шлюзу…",
-      "connected": "Сеанс PicoClaw подключен",
-      "disconnected": "Сеанс PicoClaw отключен",
+      "connected": "Сеанс ZeroClaw подключен",
+      "disconnected": "Сеанс ZeroClaw отключен",
       "stopped": "Запрос на остановку отправлен",
-      "runtimeStarted": "Runtime PicoClaw запущен",
-      "runtimeStartFailed": "Не удалось запустить runtime PicoClaw",
-      "runtimeStopped": "Runtime PicoClaw остановлен",
-      "runtimeStopFailed": "Не удалось остановить runtime PicoClaw",
+      "runtimeStarted": "Runtime ZeroClaw запущен",
+      "runtimeStartFailed": "Не удалось запустить runtime ZeroClaw",
+      "runtimeStopped": "Runtime ZeroClaw остановлен",
+      "runtimeStopFailed": "Не удалось остановить runtime ZeroClaw",
       "controlSwitchedToMCP": "Управление переключено на внешнюю службу MCP"
     },
     "connection": {
       "runtime": {
         "checking": "Проверка",
-        "restoring": "Восстановление PicoClaw",
+        "restoring": "Восстановление ZeroClaw",
         "ready": "Runtime готов",
         "stopped": "Runtime остановлен",
         "blockedByMCP": "Внешнее управление MCP активно",
         "readyBlockedByMCP": "Runtime запущен, но вводом на устройстве сейчас управляет внешний MCP.",
-        "readyWithoutControl": "Runtime запущен. Передайте PicoClaw управление устройством, прежде чем переподключаться.",
+        "readyWithoutControl": "Runtime запущен. Передайте ZeroClaw управление устройством, прежде чем переподключаться.",
         "unavailable": "Runtime недоступен",
         "configError": "Ошибка конфигурации"
       },
@@ -2912,8 +2912,8 @@
         "connected": "Подключено",
         "disconnected": "Отключено",
         "reconnect": "Переподключить",
-        "reconnectDescription": "Переподключиться к запущенному сеансу PicoClaw.",
-        "reconnectBlocked": "Для переподключения PicoClaw нужно управление устройством."
+        "reconnectDescription": "Переподключиться к запущенному сеансу ZeroClaw.",
+        "reconnectBlocked": "Для переподключения ZeroClaw нужно управление устройством."
       },
       "run": {
         "idle": "Простой",
@@ -2926,13 +2926,27 @@
       "screenshot": "Скриншот"
     },
     "overlay": {
-      "locked": "PicoClaw управляет устройством. Ручной ввод приостановлен."
+      "locked": "ZeroClaw управляет устройством. Ручной ввод приостановлен."
+    },
+    "tool": {
+      "screenshot": "Делаю снимок экрана",
+      "screenText": "Читаю текст на экране",
+      "actions": "Управляю удалённым компьютером",
+      "generic": "Использую {{name}}",
+      "type": "Ввожу {{text}}",
+      "hotkey": "Нажимаю {{keys}}",
+      "click": "Щёлкаю",
+      "doubleClick": "Дважды щёлкаю",
+      "move": "Перемещаю указатель",
+      "drag": "Перетаскиваю",
+      "scroll": "Прокручиваю",
+      "wait": "Жду"
     },
     "control": {
-      "picoclaw": "Управление устройством: PicoClaw",
-      "picoclawDescription": "PicoClaw может вводить с клавиатуры и мыши. Ручной ввод может приостанавливаться.",
+      "picoclaw": "Управление устройством: ZeroClaw",
+      "picoclawDescription": "ZeroClaw может вводить с клавиатуры и мыши. Ручной ввод может приостанавливаться.",
       "mcp": "Управление устройством: внешний MCP",
-      "mcpDescription": "Внешний MCP может управлять устройством. PicoClaw не будет перехватывать ввод.",
+      "mcpDescription": "Внешний MCP может управлять устройством. ZeroClaw не будет перехватывать ввод.",
       "off": "Управление устройством: вручную / без ИИ",
       "offDescription": "ИИ не управляет клавиатурой и мышью. Ручное управление доступно.",
       "transitioning": "Управление устройством: переключение",
@@ -2942,25 +2956,25 @@
       "releasing": "Освобождение…",
       "switching": "Переключение…",
       "releasingLabel": "Управление устройством: освобождение",
-      "releasingDescription": "Управление устройством возвращается. PicoClaw прекратил текущий ввод.",
-      "granted": "Управление PicoClaw предоставлено",
-      "released": "Управление PicoClaw освобождено",
-      "grantFailed": "Не удалось предоставить управление PicoClaw",
-      "releaseFailed": "Не удалось освободить управление PicoClaw",
-      "grantConfirmTitle": "Переключить управление устройством на PicoClaw?",
+      "releasingDescription": "Управление устройством возвращается. ZeroClaw прекратил текущий ввод.",
+      "granted": "Управление ZeroClaw предоставлено",
+      "released": "Управление ZeroClaw освобождено",
+      "grantFailed": "Не удалось предоставить управление ZeroClaw",
+      "releaseFailed": "Не удалось освободить управление ZeroClaw",
+      "grantConfirmTitle": "Переключить управление устройством на ZeroClaw?",
       "grantConfirmDesc": "Записи устройства внешним MCP будут прерваны."
     },
     "install": {
-      "install": "Установить PicoClaw",
-      "installing": "Установка PicoClaw",
-      "success": "PicoClaw успешно установлен",
-      "failed": "Не удалось установить PicoClaw",
+      "install": "Установить ZeroClaw",
+      "installing": "Установка ZeroClaw",
+      "success": "ZeroClaw успешно установлен",
+      "failed": "Не удалось установить ZeroClaw",
       "uninstalling": "Удаление runtime…",
       "uninstalled": "Runtime успешно удален.",
       "uninstallFailed": "Не удалось удалить.",
-      "requiredTitle": "PicoClaw не установлен",
-      "requiredDescription": "Установите PicoClaw перед запуском runtime PicoClaw.",
-      "progressDescription": "PicoClaw загружается и устанавливается.",
+      "requiredTitle": "ZeroClaw не установлен",
+      "requiredDescription": "Установите ZeroClaw перед запуском runtime ZeroClaw.",
+      "progressDescription": "ZeroClaw загружается и устанавливается.",
       "stages": {
         "preparing": "Подготовка",
         "downloading": "Загрузка",
@@ -2974,23 +2988,24 @@
     },
     "model": {
       "requiredTitle": "Требуется конфигурация модели",
-      "requiredDescription": "Настройте модель PicoClaw перед использованием чата PicoClaw.",
+      "requiredDescription": "Настройте модель ZeroClaw перед использованием чата ZeroClaw.",
       "docsTitle": "Руководство по настройке",
       "docsDesc": "Поддерживаемые модели и протоколы",
       "menuLabel": "Настройка модели",
       "modelIdentifier": "Идентификатор модели",
       "modelIdentifierPlaceholder": "openai/gpt-5.4",
       "apiBase": "Базовый URL API",
-      "apiBasePlaceholder": "https://api.example.com/v1",
+      "apiBasePlaceholder": "Необязательно. По умолчанию используется адрес провайдера.",
       "apiKey": "API-ключ",
       "apiKeyPlaceholder": "Введите API-ключ модели",
       "apiKeyOptionalPlaceholder": "Необязательно для этого локального провайдера",
+      "apiKeyKeepPlaceholder": "Оставьте поле пустым, чтобы сохранить текущий ключ",
       "save": "Сохранить",
       "saving": "Сохранение",
       "saved": "Конфигурация модели сохранена.",
       "saveFailed": "Не удалось сохранить конфигурацию модели.",
-      "invalidNoKey": "Требуются идентификатор модели и API Base URL",
-      "invalid": "Требуются идентификатор модели, API Base URL и API-ключ",
+      "invalidNoKey": "Укажите идентификатор модели (провайдер/модель).",
+      "invalid": "Укажите идентификатор модели (провайдер/модель) и API-ключ.",
       "hostTools": "Инструменты на NanoKVM",
       "hostToolsHint": "Команды, запись файлов и запланированные команды на самом NanoKVM. Инструменты KVM (экран, клавиатура, мышь) работают и без них.",
       "hostToolsWarning": "Агент читает экран хоста. Текст на нём может заставить агента выполнить команды от root на NanoKVM. Включайте только для хостов и задач, которым доверяете.",
@@ -2999,8 +3014,8 @@
     },
     "uninstall": {
       "menuLabel": "Удалить",
-      "confirmTitle": "Удалить PicoClaw",
-      "confirmContent": "Вы уверены, что хотите удалить PicoClaw? Это приведет к удалению исполняемого файла и всех файлов конфигурации.",
+      "confirmTitle": "Удалить ZeroClaw",
+      "confirmContent": "Вы уверены, что хотите удалить ZeroClaw? Это приведет к удалению исполняемого файла и всех файлов конфигурации.",
       "confirmOk": "Удалить",
       "confirmCancel": "Отмена"
     },
@@ -3008,7 +3023,7 @@
       "title": "История",
       "loading": "Загрузка сеансов…",
       "emptyTitle": "Пока нет истории",
-      "emptyDescription": "Здесь появятся предыдущие сеансы PicoClaw.",
+      "emptyDescription": "Здесь появятся предыдущие сеансы ZeroClaw.",
       "loadFailed": "Не удалось загрузить историю сеансов.",
       "deleteFailed": "Не удалось удалить сеанс.",
       "deleteConfirmTitle": "Удалить сеанс",
@@ -3020,17 +3035,17 @@
       "messageCount_many": "{{count}} сообщений"
     },
     "config": {
-      "startRuntime": "Запустить PicoClaw",
-      "stopRuntime": "Остановить PicoClaw"
+      "startRuntime": "Запустить ZeroClaw",
+      "stopRuntime": "Остановить ZeroClaw"
     },
     "start": {
-      "enableConfirmTitle": "Переключить управление на PicoClaw?",
-      "enableConfirmDesc": "Запуск PicoClaw отключит внешнюю службу MCP.",
-      "enableConfirmOk": "Запустить PicoClaw",
+      "enableConfirmTitle": "Переключить управление на ZeroClaw?",
+      "enableConfirmDesc": "Запуск ZeroClaw отключит внешнюю службу MCP.",
+      "enableConfirmOk": "Запустить ZeroClaw",
       "enableConfirmCancel": "Отмена",
-      "title": "Запустить PicoClaw",
-      "description": "Запустите runtime, чтобы начать использовать помощник PicoClaw.",
-      "switchFromMCP": "Переключить на PicoClaw и запустить",
+      "title": "Запустить ZeroClaw",
+      "description": "Запустите runtime, чтобы начать использовать помощник ZeroClaw.",
+      "switchFromMCP": "Переключить на ZeroClaw и запустить",
       "takeoverAndStart": "Перехватить управление и запустить"
     }
   },

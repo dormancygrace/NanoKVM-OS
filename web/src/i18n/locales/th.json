@@ -312,7 +312,7 @@
       "regenerateConfirmTitle": "สร้างคีย์ API ของ MCP ใหม่หรือไม่?",
       "regenerateConfirmDesc": "คีย์ปัจจุบันจะหยุดทำงานทันที",
       "enableConfirmTitle": "เปิดใช้งานการควบคุม MCP ภายนอกหรือไม่?",
-      "enableConfirmDesc": "การเปิดใช้งาน MCP จะหยุด PicoClaw และปิดเซสชัน PicoClaw ที่ใช้งานอยู่ทั้งหมด",
+      "enableConfirmDesc": "การเปิดใช้งาน MCP จะหยุด ZeroClaw และปิดเซสชัน ZeroClaw ที่ใช้งานอยู่ทั้งหมด",
       "hostControl": "พลังงาน สื่อเสมือน และ Wake-on-LAN",
       "hostControlDesc": "อนุญาตให้ไคลเอนต์ MCP กดปุ่มเปิดปิดและปุ่มรีเซ็ตของเครื่องโฮสต์ เมานต์อิมเมจบนดิสก์เสมือน และส่ง Wake-on-LAN",
       "hostControlConfirmTitle": "อนุญาตให้ไคลเอนต์ MCP ควบคุมเครื่องโฮสต์หรือไม่?",
@@ -761,7 +761,7 @@
     "ai": {
       "screenText": {
         "enabled": "การรู้จำข้อความ",
-        "enabledDescription": "เมื่อเปิด ปุ่มเหนือหน้าจอจะอ่านข้อความบนหน้าจอ และ MCP กับ PicoClaw ก็อ่านได้ด้วย เมื่อปิด ไม่มีส่วนใดอ่านได้",
+        "enabledDescription": "เมื่อเปิด ปุ่มเหนือหน้าจอจะอ่านข้อความบนหน้าจอ และ MCP กับ ZeroClaw ก็อ่านได้ด้วย เมื่อปิด ไม่มีส่วนใดอ่านได้",
         "switchFailed": "ไม่สามารถบันทึกการตั้งค่าได้"
       }
     },
@@ -929,9 +929,9 @@
     }
   },
   "picoclaw": {
-    "title": "PicoClaw ผู้ช่วย",
+    "title": "ZeroClaw ผู้ช่วย",
     "empty": "เปิดแผงควบคุมและเริ่มงานเพื่อเริ่มต้น",
-    "inputPlaceholder": "อธิบายสิ่งที่คุณต้องการให้ PicoClaw ทำ",
+    "inputPlaceholder": "อธิบายสิ่งที่คุณต้องการให้ ZeroClaw ทำ",
     "newConversation": "บทสนทนาใหม่",
     "processing": "กำลังประมวลผล...",
     "agent": {
@@ -947,24 +947,24 @@
     "cancel": "ยกเลิก",
     "status": {
       "connecting": "กำลังเชื่อมต่อกับเกตเวย์...",
-      "connected": "เชื่อมต่อเซสชัน PicoClaw แล้ว",
-      "disconnected": "ตัดการเชื่อมต่อเซสชัน PicoClaw แล้ว",
+      "connected": "เชื่อมต่อเซสชัน ZeroClaw แล้ว",
+      "disconnected": "ตัดการเชื่อมต่อเซสชัน ZeroClaw แล้ว",
       "stopped": "ส่งคำขอหยุดแล้ว",
-      "runtimeStarted": "เริ่ม Runtime PicoClaw แล้ว",
-      "runtimeStartFailed": "ไม่สามารถเริ่ม Runtime PicoClaw ได้",
-      "runtimeStopped": "หยุด Runtime PicoClaw แล้ว",
-      "runtimeStopFailed": "ไม่สามารถหยุด Runtime PicoClaw ได้",
+      "runtimeStarted": "เริ่ม Runtime ZeroClaw แล้ว",
+      "runtimeStartFailed": "ไม่สามารถเริ่ม Runtime ZeroClaw ได้",
+      "runtimeStopped": "หยุด Runtime ZeroClaw แล้ว",
+      "runtimeStopFailed": "ไม่สามารถหยุด Runtime ZeroClaw ได้",
       "controlSwitchedToMCP": "เปลี่ยนการควบคุมไปยังบริการ MCP ภายนอกแล้ว"
     },
     "connection": {
       "runtime": {
         "checking": "กำลังตรวจสอบ",
-        "restoring": "กำลังกู้คืน PicoClaw",
+        "restoring": "กำลังกู้คืน ZeroClaw",
         "ready": "Runtime พร้อมใช้งาน",
         "stopped": "หยุด Runtime แล้ว",
         "blockedByMCP": "การควบคุม MCP ภายนอกกำลังทำงาน",
         "readyBlockedByMCP": "สภาพแวดล้อมการทำงานกำลังทำงานอยู่ แต่ MCP ภายนอกกำลังควบคุมอินพุตของอุปกรณ์",
-        "readyWithoutControl": "สภาพแวดล้อมการทำงานกำลังทำงานอยู่ โปรดให้สิทธิ์ PicoClaw ควบคุมอุปกรณ์ก่อนเชื่อมต่ออีกครั้ง",
+        "readyWithoutControl": "สภาพแวดล้อมการทำงานกำลังทำงานอยู่ โปรดให้สิทธิ์ ZeroClaw ควบคุมอุปกรณ์ก่อนเชื่อมต่ออีกครั้ง",
         "unavailable": "Runtime ไม่พร้อมใช้งาน",
         "configError": "ข้อผิดพลาดในการกำหนดค่า"
       },
@@ -973,8 +973,8 @@
         "connected": "เชื่อมต่อแล้ว",
         "disconnected": "ไม่ได้เชื่อมต่อ",
         "reconnect": "เชื่อมต่ออีกครั้ง",
-        "reconnectDescription": "เชื่อมต่อกับเซสชัน PicoClaw ที่กำลังทำงานอยู่อีกครั้ง",
-        "reconnectBlocked": "PicoClaw ต้องมีสิทธิ์ควบคุมอุปกรณ์ก่อนเชื่อมต่ออีกครั้ง"
+        "reconnectDescription": "เชื่อมต่อกับเซสชัน ZeroClaw ที่กำลังทำงานอยู่อีกครั้ง",
+        "reconnectBlocked": "ZeroClaw ต้องมีสิทธิ์ควบคุมอุปกรณ์ก่อนเชื่อมต่ออีกครั้ง"
       },
       "run": {
         "idle": "ไม่ได้ใช้งาน",
@@ -987,13 +987,13 @@
       "screenshot": "ภาพหน้าจอ"
     },
     "overlay": {
-      "locked": "PicoClaw กำลังควบคุมอุปกรณ์ การป้อนข้อมูลด้วยตนเองถูกหยุดชั่วคราว"
+      "locked": "ZeroClaw กำลังควบคุมอุปกรณ์ การป้อนข้อมูลด้วยตนเองถูกหยุดชั่วคราว"
     },
     "control": {
-      "picoclaw": "การควบคุมอุปกรณ์: PicoClaw",
-      "picoclawDescription": "PicoClaw สามารถส่งอินพุตจากแป้นพิมพ์และเมาส์ได้ การป้อนข้อมูลด้วยตนเองอาจหยุดชั่วคราว",
+      "picoclaw": "การควบคุมอุปกรณ์: ZeroClaw",
+      "picoclawDescription": "ZeroClaw สามารถส่งอินพุตจากแป้นพิมพ์และเมาส์ได้ การป้อนข้อมูลด้วยตนเองอาจหยุดชั่วคราว",
       "mcp": "การควบคุมอุปกรณ์: MCP ภายนอก",
-      "mcpDescription": "MCP ภายนอกสามารถส่งอินพุตไปยังอุปกรณ์ได้ PicoClaw จะไม่เข้าควบคุมอินพุต",
+      "mcpDescription": "MCP ภายนอกสามารถส่งอินพุตไปยังอุปกรณ์ได้ ZeroClaw จะไม่เข้าควบคุมอินพุต",
       "off": "การควบคุมอุปกรณ์: ด้วยตนเอง / ไม่ใช้ AI",
       "offDescription": "AI จะไม่ส่งอินพุตจากแป้นพิมพ์หรือเมาส์ คุณยังควบคุมด้วยตนเองได้",
       "transitioning": "การควบคุมอุปกรณ์: กำลังสลับ",
@@ -1003,25 +1003,25 @@
       "releasing": "Releasing...",
       "switching": "Switching...",
       "releasingLabel": "การควบคุมอุปกรณ์: กำลังคืนการควบคุม",
-      "releasingDescription": "กำลังคืนการควบคุมอุปกรณ์ PicoClaw หยุดส่งอินพุตแล้ว",
-      "granted": "มอบการควบคุม PicoClaw แล้ว",
-      "released": "ปล่อยการควบคุม PicoClaw แล้ว",
-      "grantFailed": "ไม่สามารถมอบการควบคุม PicoClaw ได้",
-      "releaseFailed": "ไม่สามารถปล่อยการควบคุม PicoClaw ได้",
-      "grantConfirmTitle": "เปลี่ยนการควบคุมอุปกรณ์ไปยัง PicoClaw หรือไม่?",
+      "releasingDescription": "กำลังคืนการควบคุมอุปกรณ์ ZeroClaw หยุดส่งอินพุตแล้ว",
+      "granted": "มอบการควบคุม ZeroClaw แล้ว",
+      "released": "ปล่อยการควบคุม ZeroClaw แล้ว",
+      "grantFailed": "ไม่สามารถมอบการควบคุม ZeroClaw ได้",
+      "releaseFailed": "ไม่สามารถปล่อยการควบคุม ZeroClaw ได้",
+      "grantConfirmTitle": "เปลี่ยนการควบคุมอุปกรณ์ไปยัง ZeroClaw หรือไม่?",
       "grantConfirmDesc": "การเขียนอุปกรณ์จาก MCP ภายนอกจะถูกขัดจังหวะ"
     },
     "install": {
-      "install": "ติดตั้ง PicoClaw",
-      "installing": "กำลังติดตั้ง PicoClaw",
-      "success": "PicoClaw ติดตั้งสำเร็จแล้ว",
-      "failed": "ไม่สามารถติดตั้ง PicoClaw",
+      "install": "ติดตั้ง ZeroClaw",
+      "installing": "กำลังติดตั้ง ZeroClaw",
+      "success": "ZeroClaw ติดตั้งสำเร็จแล้ว",
+      "failed": "ไม่สามารถติดตั้ง ZeroClaw",
       "uninstalling": "กำลังถอนการติดตั้ง Runtime...",
       "uninstalled": "ถอนการติดตั้ง Runtime สำเร็จแล้ว",
       "uninstallFailed": "การถอนการติดตั้งล้มเหลว",
-      "requiredTitle": "PicoClaw ไม่ได้ติดตั้ง",
-      "requiredDescription": "ติดตั้ง PicoClaw ก่อนที่จะเริ่ม Runtime PicoClaw",
-      "progressDescription": "PicoClaw กำลังดาวน์โหลดและติดตั้ง",
+      "requiredTitle": "ZeroClaw ไม่ได้ติดตั้ง",
+      "requiredDescription": "ติดตั้ง ZeroClaw ก่อนที่จะเริ่ม Runtime ZeroClaw",
+      "progressDescription": "ZeroClaw กำลังดาวน์โหลดและติดตั้ง",
       "stages": {
         "preparing": "กำลังเตรียมการ",
         "downloading": "กำลังดาวน์โหลด",
@@ -1035,7 +1035,7 @@
     },
     "model": {
       "requiredTitle": "จำเป็นต้องมีการกำหนดค่าโมเดล",
-      "requiredDescription": "กำหนดค่าโมเดล PicoClaw ก่อนใช้แชท PicoClaw",
+      "requiredDescription": "กำหนดค่าโมเดล ZeroClaw ก่อนใช้แชท ZeroClaw",
       "docsTitle": "คู่มือการกำหนดค่า",
       "docsDesc": "รุ่นและโปรโตคอลที่รองรับ",
       "menuLabel": "กำหนดค่าโมเดล",
@@ -1053,8 +1053,8 @@
     },
     "uninstall": {
       "menuLabel": "ถอนการติดตั้ง",
-      "confirmTitle": "ถอนการติดตั้ง PicoClaw",
-      "confirmContent": "คุณแน่ใจหรือไม่ว่าต้องการถอนการติดตั้ง PicoClaw การดำเนินการนี้จะลบไฟล์ปฏิบัติการและไฟล์การกำหนดค่าทั้งหมด",
+      "confirmTitle": "ถอนการติดตั้ง ZeroClaw",
+      "confirmContent": "คุณแน่ใจหรือไม่ว่าต้องการถอนการติดตั้ง ZeroClaw การดำเนินการนี้จะลบไฟล์ปฏิบัติการและไฟล์การกำหนดค่าทั้งหมด",
       "confirmOk": "ถอนการติดตั้ง",
       "confirmCancel": "ยกเลิก"
     },
@@ -1062,7 +1062,7 @@
       "title": "ประวัติ",
       "loading": "กำลังโหลดเซสชัน...",
       "emptyTitle": "ยังไม่มีประวัติ",
-      "emptyDescription": "เซสชัน PicoClaw ก่อนหน้าจะปรากฏที่นี่",
+      "emptyDescription": "เซสชัน ZeroClaw ก่อนหน้าจะปรากฏที่นี่",
       "loadFailed": "ไม่สามารถโหลดประวัติเซสชันได้",
       "deleteFailed": "ไม่สามารถลบเซสชันได้",
       "deleteConfirmTitle": "ลบเซสชัน",
@@ -1072,17 +1072,17 @@
       "messageCount_other": "{{count}} ข้อความ"
     },
     "config": {
-      "startRuntime": "เริ่ม PicoClaw",
-      "stopRuntime": "หยุด PicoClaw"
+      "startRuntime": "เริ่ม ZeroClaw",
+      "stopRuntime": "หยุด ZeroClaw"
     },
     "start": {
-      "enableConfirmTitle": "เปลี่ยนการควบคุมไปยัง PicoClaw หรือไม่?",
-      "enableConfirmDesc": "การเริ่ม PicoClaw จะปิดใช้งานบริการ MCP ภายนอก",
-      "enableConfirmOk": "เริ่ม PicoClaw",
+      "enableConfirmTitle": "เปลี่ยนการควบคุมไปยัง ZeroClaw หรือไม่?",
+      "enableConfirmDesc": "การเริ่ม ZeroClaw จะปิดใช้งานบริการ MCP ภายนอก",
+      "enableConfirmOk": "เริ่ม ZeroClaw",
       "enableConfirmCancel": "ยกเลิก",
-      "title": "เริ่ม PicoClaw",
-      "description": "เริ่ม Runtime เพื่อเริ่มใช้ผู้ช่วย PicoClaw",
-      "switchFromMCP": "Switch to PicoClaw and start",
+      "title": "เริ่ม ZeroClaw",
+      "description": "เริ่ม Runtime เพื่อเริ่มใช้ผู้ช่วย ZeroClaw",
+      "switchFromMCP": "Switch to ZeroClaw and start",
       "takeoverAndStart": "Take over and start"
     },
     "moreActions": "การดำเนินการเพิ่มเติม"

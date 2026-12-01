@@ -279,5 +279,17 @@ unset legacy_root_profile
 # The server memory limit setting is gone and nothing reads its file.
 rm -f /etc/kvm/GOMEMLIMIT
 
+# ZeroClaw (the nanokvm-zeroclaw add-on) replaced PicoClaw, which the server
+# downloaded outside APK: its running gateway, program, settings with the API
+# key, chats, runtime state and loopback token go. The AI control mode it
+# named is the agent's now.
+for picoclaw_pid in $(pidof picoclaw 2>/dev/null); do kill "$picoclaw_pid" 2>/dev/null || true; done
+rm -f /usr/bin/picoclaw /etc/kvm/picoclaw-runtime.json /etc/kvm/.picoclaw_internal_token /tmp/picoclaw.log
+rm -rf /root/.picoclaw /root/.picoclaw-cache /tmp/picoclaw_media
+if [ "$(cat /etc/kvm/ai-control.mode 2>/dev/null)" = picoclaw ]; then
+    printf 'agent\n' > /etc/kvm/ai-control.mode
+fi
+unset picoclaw_pid
+
 # The Ethernet MAC record above failed: the update is not complete.
 [ -z "${eth_mac_lost:-}" ] || exit 1

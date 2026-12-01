@@ -2,7 +2,7 @@
 
 // Text on the screen, as the Go server's service/vm/screen_text.go: one picture of the input from VPSS as B, G and R
 // planes (up to Full HD), read by the TPU helper /usr/lib/nanokvm-tpu/bin/nanokvm-ocr with the models of one
-// language (add-on packages). The web UI's GET /api/vm/screen/text, MCP and PicoClaw read through read(). A switch
+// language (add-on packages). The web UI's GET /api/vm/screen/text, MCP and the agent read through read(). A switch
 // (/etc/kvm/screen-text-off) turns it off. Loop thread only.
 
 #include "http/router.hpp"

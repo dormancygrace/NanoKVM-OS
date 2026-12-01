@@ -117,11 +117,10 @@ std::string config_json(const Config &config, const input::control::ModeStatus &
 
 // --- The management routes (administrators; blocking: a switch waits for the operations running) ---
 
-// What enabling MCP does to the other AI clients (router/mcp.go: PicoClaw's leases and runtime, the HID state) and
+// What enabling MCP does to the other AI clients (the agent's leases and chats, the HID state) and
 // who hears of the new mode. Each returns "" or its error.
 struct Hooks {
-	std::function<std::string()> preempt_picoclaw;
-	std::function<std::string()> stop_picoclaw;
+	std::function<std::string()> preempt_agent;
 	std::function<std::string()> release_hid;
 	std::function<void(const input::control::ModeStatus &)> on_control_change;
 };

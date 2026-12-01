@@ -19,7 +19,7 @@ namespace {
 using Clock = std::chrono::steady_clock;
 
 constexpr auto manual_cooldown = std::chrono::seconds(2);
-constexpr Mode default_mode = Mode::picoclaw;
+constexpr Mode default_mode = Mode::agent;
 
 // controlmode.Manager.
 std::mutex state_mu;
@@ -303,7 +303,7 @@ const char *mode_name(Mode mode)
 {
 	switch (mode) {
 	case Mode::mcp: return "mcp";
-	case Mode::picoclaw: return "picoclaw";
+	case Mode::agent: return "agent";
 	default: return "off";
 	}
 }
@@ -312,7 +312,8 @@ std::optional<Mode> parse_mode(std::string_view name)
 {
 	if (name == "off") return Mode::off;
 	if (name == "mcp") return Mode::mcp;
-	if (name == "picoclaw") return Mode::picoclaw;
+	// "picoclaw": the name before the agent was ZeroClaw, still in /etc/kvm/ai-control.mode of older systems.
+	if (name == "agent" || name == "picoclaw") return Mode::agent;
 	return std::nullopt;
 }
 

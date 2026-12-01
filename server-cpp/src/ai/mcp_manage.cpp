@@ -74,11 +74,10 @@ void set_config(http::Request &req, http::Response &res)
 			    control::Mode::mcp,
 			    [&] {
 				    cancel_mcp();
-				    return h.preempt_picoclaw ? h.preempt_picoclaw() : std::string();
+				    return h.preempt_agent ? h.preempt_agent() : std::string();
 			    },
 			    [&] {
 				    std::vector<std::string> errs;
-				    if (h.stop_picoclaw) errs.push_back(h.stop_picoclaw());
 				    if (h.release_hid) errs.push_back(h.release_hid());
 				    return join(errs);
 			    });

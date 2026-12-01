@@ -2,20 +2,20 @@
   "picoclaw": {
     "connection": {
       "runtime": {
-        "restoring": "משחזר את PicoClaw",
+        "restoring": "משחזר את ZeroClaw",
         "readyBlockedByMCP": "סביבת הריצה פועלת, אך MCP חיצוני שולט כרגע בקלט למכשיר.",
-        "readyWithoutControl": "סביבת הריצה פועלת. יש לתת ל-PicoClaw שליטה במכשיר לפני התחברות מחדש."
+        "readyWithoutControl": "סביבת הריצה פועלת. יש לתת ל-ZeroClaw שליטה במכשיר לפני התחברות מחדש."
       },
       "transport": {
         "disconnected": "מנותק",
         "reconnect": "התחברות מחדש",
-        "reconnectDescription": "התחברות מחדש להפעלת PicoClaw הפעילה.",
-        "reconnectBlocked": "PicoClaw זקוק לשליטה במכשיר לפני התחברות מחדש."
+        "reconnectDescription": "התחברות מחדש להפעלת ZeroClaw הפעילה.",
+        "reconnectBlocked": "ZeroClaw זקוק לשליטה במכשיר לפני התחברות מחדש."
       }
     },
     "control": {
-      "picoclawDescription": "PicoClaw יכול לשלוח קלט מהמקלדת ומהעכבר. הקלט הידני עשוי להיעצר זמנית.",
-      "mcpDescription": "MCP חיצוני יכול לשלוח קלט למכשיר. PicoClaw לא ישתלט על הקלט.",
+      "picoclawDescription": "ZeroClaw יכול לשלוח קלט מהמקלדת ומהעכבר. הקלט הידני עשוי להיעצר זמנית.",
+      "mcpDescription": "MCP חיצוני יכול לשלוח קלט למכשיר. ZeroClaw לא ישתלט על הקלט.",
       "off": "שליטה במכשיר: ידנית / ללא AI",
       "offDescription": "AI לא ישלח קלט מהמקלדת או מהעכבר. השליטה הידנית נשארת זמינה.",
       "transitioning": "שליטה במכשיר: מעבר מתבצע",
@@ -23,7 +23,7 @@
       "releasing": "מחזיר את השליטה…",
       "switching": "מבצע מעבר…",
       "releasingLabel": "שליטה במכשיר: החזרת שליטה",
-      "releasingDescription": "השליטה במכשיר מוחזרת. PicoClaw הפסיק לשלוח קלט."
+      "releasingDescription": "השליטה במכשיר מוחזרת. ZeroClaw הפסיק לשלוח קלט."
     },
     "moreActions": "פעולות נוספות",
     "agent": {
@@ -353,7 +353,7 @@
     "ai": {
       "screenText": {
         "enabled": "זיהוי טקסט",
-        "enabledDescription": "כשהאפשרות פעילה, כפתור מעל המסך קורא את הטקסט שעליו, וגם MCP ו-PicoClaw יכולים לקרוא אותו. כשהיא כבויה, אף אחד מהם לא יכול.",
+        "enabledDescription": "כשהאפשרות פעילה, כפתור מעל המסך קורא את הטקסט שעליו, וגם MCP ו-ZeroClaw יכולים לקרוא אותו. כשהיא כבויה, אף אחד מהם לא יכול.",
         "switchFailed": "לא ניתן היה לשמור את ההגדרה"
       }
     },

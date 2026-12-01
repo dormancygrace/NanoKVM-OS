@@ -94,7 +94,7 @@ jobs:
             sed -i -E 's#://(archive|security)[.]ubuntu[.]com/#://azure.archive.ubuntu.com/#g' /etc/apt/sources.list.d/ubuntu.sources
             update_index
           fi
-          apt-get install -y --no-install-recommends g++ cmake ninja-build patch libssl-dev libcrypt-dev curl ca-certificates openssl openssh-client
+          apt-get install -y --no-install-recommends g++ cmake ninja-build patch libssl-dev libcrypt-dev curl ca-certificates openssl openssh-client python3
       - run: bash server-cpp/tests/run.sh "$RUNNER_TEMP/server-tests"
 
   web:

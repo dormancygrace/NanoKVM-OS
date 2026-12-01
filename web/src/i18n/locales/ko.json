@@ -312,7 +312,7 @@
       "regenerateConfirmTitle": "MCP API 키를 다시 생성하시겠습니까?",
       "regenerateConfirmDesc": "현재 키는 즉시 작동을 중지합니다.",
       "enableConfirmTitle": "외부 MCP 제어를 활성화하시겠습니까?",
-      "enableConfirmDesc": "MCP를 활성화하면 PicoClaw가 중지되고 활성 PicoClaw 세션이 모두 닫힙니다.",
+      "enableConfirmDesc": "MCP를 활성화하면 ZeroClaw가 중지되고 활성 ZeroClaw 세션이 모두 닫힙니다.",
       "hostControl": "전원, 가상 미디어 및 Wake-on-LAN",
       "hostControlDesc": "MCP 클라이언트가 호스트의 전원 및 리셋 버튼을 누르고, 가상 디스크에 이미지를 마운트하고, Wake-on-LAN을 보내도록 허용합니다",
       "hostControlConfirmTitle": "MCP 클라이언트가 호스트를 제어하도록 허용할까요?",
@@ -762,7 +762,7 @@
     "ai": {
       "screenText": {
         "enabled": "텍스트 인식",
-        "enabledDescription": "켜면 화면 위의 버튼이 화면의 텍스트를 읽고, MCP와 PicoClaw도 읽을 수 있습니다. 끄면 아무것도 읽을 수 없습니다.",
+        "enabledDescription": "켜면 화면 위의 버튼이 화면의 텍스트를 읽고, MCP와 ZeroClaw도 읽을 수 있습니다. 끄면 아무것도 읽을 수 없습니다.",
         "switchFailed": "설정을 저장할 수 없습니다"
       }
     },
@@ -930,9 +930,9 @@
     }
   },
   "picoclaw": {
-    "title": "PicoClaw 어시스턴트",
+    "title": "ZeroClaw 어시스턴트",
     "empty": "패널을 열고 작업을 시작하세요.",
-    "inputPlaceholder": "PicoClaw가 무엇을 하기를 원하는지 설명하세요",
+    "inputPlaceholder": "ZeroClaw가 무엇을 하기를 원하는지 설명하세요",
     "newConversation": "새 대화",
     "processing": "처리 중...",
     "agent": {
@@ -948,24 +948,24 @@
     "cancel": "취소",
     "status": {
       "connecting": "게이트웨이 연결 중...",
-      "connected": "PicoClaw 세션이 연결되었습니다",
-      "disconnected": "PicoClaw 세션이 종료되었습니다",
+      "connected": "ZeroClaw 세션이 연결되었습니다",
+      "disconnected": "ZeroClaw 세션이 종료되었습니다",
       "stopped": "중지 요청이 전송되었습니다",
-      "runtimeStarted": "PicoClaw 런타임이 시작되었습니다",
-      "runtimeStartFailed": "PicoClaw 런타임 시작에 실패했습니다",
-      "runtimeStopped": "PicoClaw 런타임이 중지되었습니다",
-      "runtimeStopFailed": "PicoClaw 런타임 중지에 실패했습니다",
+      "runtimeStarted": "ZeroClaw 런타임이 시작되었습니다",
+      "runtimeStartFailed": "ZeroClaw 런타임 시작에 실패했습니다",
+      "runtimeStopped": "ZeroClaw 런타임이 중지되었습니다",
+      "runtimeStopFailed": "ZeroClaw 런타임 중지에 실패했습니다",
       "controlSwitchedToMCP": "제어가 외부 MCP 서비스로 전환되었습니다"
     },
     "connection": {
       "runtime": {
         "checking": "확인 중",
-        "restoring": "PicoClaw 복원 중",
+        "restoring": "ZeroClaw 복원 중",
         "ready": "런타임 준비됨",
         "stopped": "런타임 중지됨",
         "blockedByMCP": "외부 MCP 제어가 활성화되어 있습니다",
         "readyBlockedByMCP": "실행 환경은 작동 중이지만 현재 외부 MCP가 장치 입력을 제어하고 있습니다.",
-        "readyWithoutControl": "실행 환경이 작동 중입니다. 다시 연결하기 전에 PicoClaw에 장치 제어 권한을 부여하세요.",
+        "readyWithoutControl": "실행 환경이 작동 중입니다. 다시 연결하기 전에 ZeroClaw에 장치 제어 권한을 부여하세요.",
         "unavailable": "런타임 사용 불가",
         "configError": "구성 에러"
       },
@@ -974,8 +974,8 @@
         "connected": "연결됨",
         "disconnected": "연결 끊김",
         "reconnect": "다시 연결",
-        "reconnectDescription": "실행 중인 PicoClaw 세션에 다시 연결합니다.",
-        "reconnectBlocked": "다시 연결하려면 PicoClaw에 장치 제어 권한이 있어야 합니다."
+        "reconnectDescription": "실행 중인 ZeroClaw 세션에 다시 연결합니다.",
+        "reconnectBlocked": "다시 연결하려면 ZeroClaw에 장치 제어 권한이 있어야 합니다."
       },
       "run": {
         "idle": "대기",
@@ -988,13 +988,13 @@
       "screenshot": "스크린샷"
     },
     "overlay": {
-      "locked": "PicoClaw가 기기를 제어하고 있습니다. 수동 입력이 일시 중지됩니다."
+      "locked": "ZeroClaw가 기기를 제어하고 있습니다. 수동 입력이 일시 중지됩니다."
     },
     "control": {
-      "picoclaw": "장치 제어: PicoClaw",
-      "picoclawDescription": "PicoClaw가 키보드와 마우스 입력을 보낼 수 있습니다. 수동 입력이 일시 중지될 수 있습니다.",
+      "picoclaw": "장치 제어: ZeroClaw",
+      "picoclawDescription": "ZeroClaw가 키보드와 마우스 입력을 보낼 수 있습니다. 수동 입력이 일시 중지될 수 있습니다.",
       "mcp": "장치 제어: 외부 MCP",
-      "mcpDescription": "외부 MCP가 장치에 입력을 보낼 수 있습니다. PicoClaw는 입력 제어권을 가져오지 않습니다.",
+      "mcpDescription": "외부 MCP가 장치에 입력을 보낼 수 있습니다. ZeroClaw는 입력 제어권을 가져오지 않습니다.",
       "off": "장치 제어: 수동 / AI 사용 안 함",
       "offDescription": "AI는 키보드나 마우스 입력을 보내지 않습니다. 수동 제어는 계속 사용할 수 있습니다.",
       "transitioning": "장치 제어: 전환 중",
@@ -1004,25 +1004,25 @@
       "releasing": "Releasing...",
       "switching": "Switching...",
       "releasingLabel": "장치 제어: 제어권 반환 중",
-      "releasingDescription": "장치 제어권을 반환하고 있습니다. PicoClaw가 입력 전송을 중지했습니다.",
-      "granted": "PicoClaw 제어 권한이 부여되었습니다",
-      "released": "PicoClaw 제어가 해제되었습니다",
-      "grantFailed": "PicoClaw 제어 권한 부여에 실패했습니다",
-      "releaseFailed": "PicoClaw 제어 해제에 실패했습니다",
-      "grantConfirmTitle": "장치 제어를 PicoClaw로 전환할까요?",
+      "releasingDescription": "장치 제어권을 반환하고 있습니다. ZeroClaw가 입력 전송을 중지했습니다.",
+      "granted": "ZeroClaw 제어 권한이 부여되었습니다",
+      "released": "ZeroClaw 제어가 해제되었습니다",
+      "grantFailed": "ZeroClaw 제어 권한 부여에 실패했습니다",
+      "releaseFailed": "ZeroClaw 제어 해제에 실패했습니다",
+      "grantConfirmTitle": "장치 제어를 ZeroClaw로 전환할까요?",
       "grantConfirmDesc": "외부 MCP 장치 쓰기가 중단됩니다."
     },
     "install": {
-      "install": "PicoClaw 설치",
-      "installing": "PicoClaw 설치 중",
-      "success": "PicoClaw가 성공적으로 설치되었습니다",
-      "failed": "PicoClaw 설치에 실패했습니다",
+      "install": "ZeroClaw 설치",
+      "installing": "ZeroClaw 설치 중",
+      "success": "ZeroClaw가 성공적으로 설치되었습니다",
+      "failed": "ZeroClaw 설치에 실패했습니다",
       "uninstalling": "런타임 삭제 중...",
       "uninstalled": "런타임 삭제에 성공했습니다.",
       "uninstallFailed": "삭제에 실패했습니다.",
-      "requiredTitle": "PicoClaw가 설치되지 않았습니다",
-      "requiredDescription": "PicoClaw 런타임을 시작하기 전에 PicoClaw를 설치하세요.",
-      "progressDescription": "PicoClaw가 다운로드되고 설치되고 있습니다.",
+      "requiredTitle": "ZeroClaw가 설치되지 않았습니다",
+      "requiredDescription": "ZeroClaw 런타임을 시작하기 전에 ZeroClaw를 설치하세요.",
+      "progressDescription": "ZeroClaw가 다운로드되고 설치되고 있습니다.",
       "stages": {
         "preparing": "준비 중",
         "downloading": "다운로드 중",
@@ -1036,7 +1036,7 @@
     },
     "model": {
       "requiredTitle": "모델 구성이 필요합니다",
-      "requiredDescription": "PicoClaw 채팅을 사용하기 전에 PicoClaw 모델을 구성하세요.",
+      "requiredDescription": "ZeroClaw 채팅을 사용하기 전에 ZeroClaw 모델을 구성하세요.",
       "docsTitle": "구성 가이드",
       "docsDesc": "지원하는 모델과 프로트콜",
       "menuLabel": "모델 구성",
@@ -1054,8 +1054,8 @@
     },
     "uninstall": {
       "menuLabel": "제거",
-      "confirmTitle": "PicoClaw 제거",
-      "confirmContent": "PicoClaw를 정말로 제거할까요? 실행 파일과 모든 구성 파일이 삭제됩니다.",
+      "confirmTitle": "ZeroClaw 제거",
+      "confirmContent": "ZeroClaw를 정말로 제거할까요? 실행 파일과 모든 구성 파일이 삭제됩니다.",
       "confirmOk": "제거",
       "confirmCancel": "취소"
     },
@@ -1063,7 +1063,7 @@
       "title": "기록",
       "loading": "기록 불러오는 중...",
       "emptyTitle": "기록 없음",
-      "emptyDescription": "이전 PicoClaw 세션은 여기에 표시됩니다.",
+      "emptyDescription": "이전 ZeroClaw 세션은 여기에 표시됩니다.",
       "loadFailed": "세션 기록을 불러오지 못했습니다",
       "deleteFailed": "세션 삭제에 실패했습니다",
       "deleteConfirmTitle": "세션 삭제",
@@ -1073,17 +1073,17 @@
       "messageCount_other": "{{count}}개의 메시지"
     },
     "config": {
-      "startRuntime": "PicoClaw 시작",
-      "stopRuntime": "PicoClaw 중지"
+      "startRuntime": "ZeroClaw 시작",
+      "stopRuntime": "ZeroClaw 중지"
     },
     "start": {
-      "enableConfirmTitle": "제어를 PicoClaw로 전환하시겠습니까?",
-      "enableConfirmDesc": "PicoClaw를 시작하면 외부 MCP 서비스가 비활성화됩니다.",
-      "enableConfirmOk": "PicoClaw 시작",
+      "enableConfirmTitle": "제어를 ZeroClaw로 전환하시겠습니까?",
+      "enableConfirmDesc": "ZeroClaw를 시작하면 외부 MCP 서비스가 비활성화됩니다.",
+      "enableConfirmOk": "ZeroClaw 시작",
       "enableConfirmCancel": "취소",
-      "title": "PicoClaw 시작",
-      "description": "런타임을 시작하여 PicoClaw 어시스턴트 사용을 시작하세요.",
-      "switchFromMCP": "Switch to PicoClaw and start",
+      "title": "ZeroClaw 시작",
+      "description": "런타임을 시작하여 ZeroClaw 어시스턴트 사용을 시작하세요.",
+      "switchFromMCP": "Switch to ZeroClaw and start",
       "takeoverAndStart": "Take over and start"
     },
     "moreActions": "추가 작업"

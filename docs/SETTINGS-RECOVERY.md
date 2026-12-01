@@ -14,7 +14,7 @@ PBKDF2-HMAC-SHA256 (600,000 iterations). There is no password recovery.
 The archive includes managed NanoKVM settings, web accounts, root’s authorized
 SSH keys and password hash, network profiles, supported add-on configuration,
 certificates and an informational list of APK world roots. It does **not** include
-OS files, app binaries, APK databases, ISOs, user-disk contents, PicoClaw workspace
+OS files, app binaries, APK databases, ISOs, user-disk contents, the AI agent's chats
 files or browser-local preferences. Nonstandard paths configured outside the
 managed locations and arbitrary third-party APK configuration are excluded.
 Archives are bounded: 2 MiB of file contents, 512 KiB per file, 1,024 files and
@@ -46,7 +46,7 @@ files. Hardware detection and bootloader/recovery overrides are retained.
 | Choice | Kept | Reset |
 | --- | --- | --- |
 | **Keep users** | Web accounts and passwords, root password, authorized SSH keys, SSH host keys and enabled/disabled SSH state | Other managed OS settings |
-| **Keep apps** | **All installed software, including APK packages**, PicoClaw and acme.sh | Managed settings of RustDesk, PicoClaw, acme.sh, VPNs and NanoKVM OS |
+| **Keep apps** | **All installed software, including APK packages** and acme.sh | Managed settings of RustDesk, ZeroClaw, acme.sh, VPNs and NanoKVM OS |
 
 The choices are independent and checked initially. **Keep apps never means keep
 app settings.** Custom configurations of unrelated APK software remain: deleting
@@ -56,7 +56,7 @@ Without Keep users, web access returns to `admin` / `admin` and requires a passw
 change. Root password access is locked, authorized keys are removed and SSH is
 disabled. Without Keep apps, optional APK world roots and their unused dependencies
 are removed with APK; the `nanokvm-release` system dependency closure is retained.
-PicoClaw and acme.sh program files are also removed. Package removal is offline;
+The acme.sh program files are also removed. Package removal is offline;
 if APK cannot resolve it, the operation reports failure instead of forcing it.
 
 Network settings reset regardless of these choices. Reconnect using Ethernet and

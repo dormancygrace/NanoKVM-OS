@@ -142,7 +142,7 @@ backup_settings() {
 		fail "cannot mount exFAT data read-write for settings backup"
 	/busybox rm -f "$SETTINGS_BACKUP" || fail "cannot remove old settings backup"
 	PRESERVE_PATHS=
-	for path in kvmapp/kvm etc/kvm etc/ssh etc/hosts root/.ssh etc/localtime etc/timezone etc/chrony.conf etc/hostname etc/wireguard var/lib/tailscale root/.picoclaw; do
+	for path in kvmapp/kvm etc/kvm etc/ssh etc/hosts root/.ssh etc/localtime etc/timezone etc/chrony.conf etc/hostname etc/wireguard var/lib/tailscale var/lib/zeroclaw; do
 		[ ! -e "/oldroot/$path" ] || PRESERVE_PATHS="$PRESERVE_PATHS $path"
 	done
 	if [ -n "$PRESERVE_PATHS" ]; then
@@ -173,7 +173,7 @@ validate_settings() {
 			/*|../*|*/../*|*/..|..) fail "unsafe settings path: $path" ;;
 		esac
 		case "$path" in
-			kvmapp/kvm|kvmapp/kvm/*|etc/kvm|etc/kvm/*|etc/ssh|etc/ssh/*|etc/hosts|root/.ssh|root/.ssh/*|etc/localtime|etc/timezone|etc/chrony.conf|etc/hostname|etc/wireguard|etc/wireguard/*|var/lib/tailscale|var/lib/tailscale/*|root/.picoclaw|root/.picoclaw/*) ;;
+			kvmapp/kvm|kvmapp/kvm/*|etc/kvm|etc/kvm/*|etc/ssh|etc/ssh/*|etc/hosts|root/.ssh|root/.ssh/*|etc/localtime|etc/timezone|etc/chrony.conf|etc/hostname|etc/wireguard|etc/wireguard/*|var/lib/tailscale|var/lib/tailscale/*|var/lib/zeroclaw|var/lib/zeroclaw/*) ;;
 			*) fail "unexpected settings path: $path" ;;
 		esac
 	done < /settings.paths

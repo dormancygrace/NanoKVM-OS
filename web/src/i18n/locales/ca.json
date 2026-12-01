@@ -312,7 +312,7 @@
       "regenerateConfirmTitle": "Voleu tornar a generar la clau API MCP?",
       "regenerateConfirmDesc": "La clau actual deixarà de funcionar immediatament.",
       "enableConfirmTitle": "Voleu activar el control MCP extern?",
-      "enableConfirmDesc": "En activar MCP, PicoClaw s’aturarà i es tancarà qualsevol sessió activa de PicoClaw.",
+      "enableConfirmDesc": "En activar MCP, ZeroClaw s’aturarà i es tancarà qualsevol sessió activa de ZeroClaw.",
       "hostControl": "Alimentació, mitjans virtuals i Wake-on-LAN",
       "hostControlDesc": "Permetre també als clients MCP prémer els botons d'engegada i de reinici de l'equip, muntar imatges al disc virtual i enviar Wake-on-LAN",
       "hostControlConfirmTitle": "Permetre que els clients MCP controlin l'equip?",
@@ -760,7 +760,7 @@
     "ai": {
       "screenText": {
         "enabled": "Reconeixement de text",
-        "enabledDescription": "Activat, un botó sobre la pantalla en llegeix el text, i MCP i PicoClaw també el poden llegir. Desactivat, cap d'ells no pot.",
+        "enabledDescription": "Activat, un botó sobre la pantalla en llegeix el text, i MCP i ZeroClaw també el poden llegir. Desactivat, cap d'ells no pot.",
         "switchFailed": "No s'ha pogut desar el paràmetre"
       }
     },
@@ -928,9 +928,9 @@
     }
   },
   "picoclaw": {
-    "title": "PicoClaw Assistent",
+    "title": "ZeroClaw Assistent",
     "empty": "Obriu el tauler i inicieu una tasca per començar.",
-    "inputPlaceholder": "Descriu què vols que faci el PicoClaw",
+    "inputPlaceholder": "Descriu què vols que faci el ZeroClaw",
     "newConversation": "Nova conversa",
     "processing": "S'està processant...",
     "agent": {
@@ -946,24 +946,24 @@
     "cancel": "Cancel·la",
     "status": {
       "connecting": "S'està connectant a la passarel·la...",
-      "connected": "Sessió de PicoClaw connectada",
-      "disconnected": "Sessió de PicoClaw tancada",
+      "connected": "Sessió de ZeroClaw connectada",
+      "disconnected": "Sessió de ZeroClaw tancada",
       "stopped": "S'ha enviat la sol·licitud d'aturada",
-      "runtimeStarted": "Temps d'execució de PicoClaw iniciat",
-      "runtimeStartFailed": "No s'ha pogut iniciar el temps d'execució de PicoClaw",
-      "runtimeStopped": "Temps d'execució de PicoClaw aturat",
-      "runtimeStopFailed": "No s'ha pogut aturar el temps d'execució de PicoClaw",
+      "runtimeStarted": "Temps d'execució de ZeroClaw iniciat",
+      "runtimeStartFailed": "No s'ha pogut iniciar el temps d'execució de ZeroClaw",
+      "runtimeStopped": "Temps d'execució de ZeroClaw aturat",
+      "runtimeStopFailed": "No s'ha pogut aturar el temps d'execució de ZeroClaw",
       "controlSwitchedToMCP": "El control ha canviat al servei MCP extern"
     },
     "connection": {
       "runtime": {
         "checking": "Comprovació",
-        "restoring": "S’està restaurant PicoClaw",
+        "restoring": "S’està restaurant ZeroClaw",
         "ready": "Temps d'execució a punt",
         "stopped": "El temps d'execució s'ha aturat",
         "blockedByMCP": "El control MCP extern està actiu",
         "readyBlockedByMCP": "L’entorn d’execució està actiu, però el MCP extern controla actualment les entrades del dispositiu.",
-        "readyWithoutControl": "L’entorn d’execució està actiu. Concediu a PicoClaw el control del dispositiu abans de tornar a connectar.",
+        "readyWithoutControl": "L’entorn d’execució està actiu. Concediu a ZeroClaw el control del dispositiu abans de tornar a connectar.",
         "unavailable": "Temps d'execució no disponible",
         "configError": "Error de configuració"
       },
@@ -972,8 +972,8 @@
         "connected": "Connectat",
         "disconnected": "Desconnectat",
         "reconnect": "Torna a connectar",
-        "reconnectDescription": "Torna a connectar amb la sessió activa de PicoClaw.",
-        "reconnectBlocked": "PicoClaw necessita controlar el dispositiu per tornar a connectar."
+        "reconnectDescription": "Torna a connectar amb la sessió activa de ZeroClaw.",
+        "reconnectBlocked": "ZeroClaw necessita controlar el dispositiu per tornar a connectar."
       },
       "run": {
         "idle": "Inactiu",
@@ -986,13 +986,13 @@
       "screenshot": "Captura de pantalla"
     },
     "overlay": {
-      "locked": "PicoClaw està controlant el dispositiu. L'entrada manual està en pausa."
+      "locked": "ZeroClaw està controlant el dispositiu. L'entrada manual està en pausa."
     },
     "control": {
-      "picoclaw": "Control del dispositiu: PicoClaw",
-      "picoclawDescription": "PicoClaw pot enviar entrades de teclat i ratolí. L’entrada manual es pot posar en pausa.",
+      "picoclaw": "Control del dispositiu: ZeroClaw",
+      "picoclawDescription": "ZeroClaw pot enviar entrades de teclat i ratolí. L’entrada manual es pot posar en pausa.",
       "mcp": "Control del dispositiu: MCP extern",
-      "mcpDescription": "El MCP extern pot enviar entrades al dispositiu. PicoClaw no prendrà el control de les entrades.",
+      "mcpDescription": "El MCP extern pot enviar entrades al dispositiu. ZeroClaw no prendrà el control de les entrades.",
       "off": "Control del dispositiu: manual / sense IA",
       "offDescription": "La IA no enviarà entrades de teclat ni de ratolí. El control manual continuarà disponible.",
       "transitioning": "Control del dispositiu: canvi en curs",
@@ -1002,25 +1002,25 @@
       "releasing": "Releasing...",
       "switching": "Switching...",
       "releasingLabel": "Control del dispositiu: retorn en curs",
-      "releasingDescription": "S’està retornant el control del dispositiu. PicoClaw ha deixat d’enviar entrades.",
-      "granted": "Control de PicoClaw concedit",
-      "released": "Control de PicoClaw alliberat",
-      "grantFailed": "No s'ha pogut concedir el control a PicoClaw",
-      "releaseFailed": "No s'ha pogut alliberar el control de PicoClaw",
-      "grantConfirmTitle": "Vols canviar el control del dispositiu a PicoClaw?",
+      "releasingDescription": "S’està retornant el control del dispositiu. ZeroClaw ha deixat d’enviar entrades.",
+      "granted": "Control de ZeroClaw concedit",
+      "released": "Control de ZeroClaw alliberat",
+      "grantFailed": "No s'ha pogut concedir el control a ZeroClaw",
+      "releaseFailed": "No s'ha pogut alliberar el control de ZeroClaw",
+      "grantConfirmTitle": "Vols canviar el control del dispositiu a ZeroClaw?",
       "grantConfirmDesc": "Les escriptures del dispositiu MCP extern s'interrompran."
     },
     "install": {
-      "install": "Instal·la PicoClaw",
-      "installing": "Instal·lant PicoClaw",
-      "success": "PicoClaw instal·lat correctament",
-      "failed": "No s'ha pogut instal·lar PicoClaw",
+      "install": "Instal·la ZeroClaw",
+      "installing": "Instal·lant ZeroClaw",
+      "success": "ZeroClaw instal·lat correctament",
+      "failed": "No s'ha pogut instal·lar ZeroClaw",
       "uninstalling": "S'està desinstal·lant el temps d'execució...",
       "uninstalled": "El temps d'execució s'ha desinstal·lat correctament.",
       "uninstallFailed": "La desinstal·lació ha fallat.",
-      "requiredTitle": "PicoClaw no està instal·lat",
-      "requiredDescription": "Instal·leu PicoClaw abans d'iniciar el temps d'execució de PicoClaw.",
-      "progressDescription": "PicoClaw s'està baixant i instal·lant.",
+      "requiredTitle": "ZeroClaw no està instal·lat",
+      "requiredDescription": "Instal·leu ZeroClaw abans d'iniciar el temps d'execució de ZeroClaw.",
+      "progressDescription": "ZeroClaw s'està baixant i instal·lant.",
       "stages": {
         "preparing": "Preparant",
         "downloading": "S'està baixant",
@@ -1034,7 +1034,7 @@
     },
     "model": {
       "requiredTitle": "La configuració del model és necessària",
-      "requiredDescription": "Configura el model PicoClaw abans d'utilitzar el xat PicoClaw.",
+      "requiredDescription": "Configura el model ZeroClaw abans d'utilitzar el xat ZeroClaw.",
       "docsTitle": "Guia de configuració",
       "docsDesc": "Models i protocols compatibles",
       "menuLabel": "Configura el model",
@@ -1052,8 +1052,8 @@
     },
     "uninstall": {
       "menuLabel": "Desinstal·la",
-      "confirmTitle": "Desinstal·la PicoClaw",
-      "confirmContent": "Esteu segur que voleu desinstal·lar PicoClaw? Això suprimirà l'executable i tots els fitxers de configuració.",
+      "confirmTitle": "Desinstal·la ZeroClaw",
+      "confirmContent": "Esteu segur que voleu desinstal·lar ZeroClaw? Això suprimirà l'executable i tots els fitxers de configuració.",
       "confirmOk": "Desinstal·la",
       "confirmCancel": "Cancel·la"
     },
@@ -1061,7 +1061,7 @@
       "title": "Historial",
       "loading": "Carregant sessions...",
       "emptyTitle": "Encara no hi ha historial",
-      "emptyDescription": "Les sessions anteriors de PicoClaw apareixeran aquí.",
+      "emptyDescription": "Les sessions anteriors de ZeroClaw apareixeran aquí.",
       "loadFailed": "No s'ha pogut carregar l'historial de sessions",
       "deleteFailed": "No s'ha pogut suprimir la sessió",
       "deleteConfirmTitle": "Suprimeix la sessió",
@@ -1073,17 +1073,17 @@
       "messageCount_other": "{{count}} missatges"
     },
     "config": {
-      "startRuntime": "Inici PicoClaw",
-      "stopRuntime": "Atura PicoClaw"
+      "startRuntime": "Inici ZeroClaw",
+      "stopRuntime": "Atura ZeroClaw"
     },
     "start": {
-      "enableConfirmTitle": "Voleu canviar el control a PicoClaw?",
-      "enableConfirmDesc": "En iniciar PicoClaw es desactivarà el servei MCP extern.",
-      "enableConfirmOk": "Inicia PicoClaw",
+      "enableConfirmTitle": "Voleu canviar el control a ZeroClaw?",
+      "enableConfirmDesc": "En iniciar ZeroClaw es desactivarà el servei MCP extern.",
+      "enableConfirmOk": "Inicia ZeroClaw",
       "enableConfirmCancel": "Cancel·la",
-      "title": "Inici PicoClaw",
-      "description": "Inicieu el temps d'execució per començar a utilitzar l'assistent PicoClaw.",
-      "switchFromMCP": "Switch to PicoClaw and start",
+      "title": "Inici ZeroClaw",
+      "description": "Inicieu el temps d'execució per començar a utilitzar l'assistent ZeroClaw.",
+      "switchFromMCP": "Switch to ZeroClaw and start",
       "takeoverAndStart": "Take over and start"
     },
     "moreActions": "Més accions"

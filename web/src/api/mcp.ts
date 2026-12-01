@@ -3,7 +3,7 @@ import { http } from '@/lib/http.ts';
 export type MCPConfig = {
   enabled: boolean;
   apiKey: string;
-  controlMode: 'off' | 'mcp' | 'picoclaw';
+  controlMode: 'off' | 'mcp' | 'agent';
   transitioning: boolean;
   // The power, virtual_media and wake_on_lan tools are offered.
   allowHostControl?: boolean;

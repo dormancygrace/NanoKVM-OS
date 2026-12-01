@@ -88,7 +88,7 @@ export function getScreenText(
 }
 
 export type ScreenTextSettings = {
-  // Text recognition is on: the toolbar button, MCP and PicoClaw read.
+  // Text recognition is on: the toolbar button, MCP and the AI agent read.
   enabled: boolean;
   // The models of at least one language are installed, so it can read.
   installed: boolean;

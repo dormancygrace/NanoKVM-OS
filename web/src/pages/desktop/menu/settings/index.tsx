@@ -57,8 +57,8 @@ import { getVirtualDevice } from '@/api/virtual-device.ts';
 import { getBluetoothState } from '@/api/vm.ts';
 import { releasePointerMenuFocus } from '@/lib/menu-focus.ts';
 import { retryableLazy } from '@/lib/retryable-lazy.ts';
+import { agentChatOpenAtom } from '@/jotai/agent.ts';
 import { keyboardLockAtom } from '@/jotai/keyboard.ts';
-import { picoclawChatOpenAtom } from '@/jotai/picoclaw.ts';
 import { settingsRequestAtom, submenuOpenCountAtom } from '@/jotai/settings.ts';
 import { updateNoticeAtom } from '@/jotai/updates.ts';
 import { useResponsiveDevice } from '@/hooks/useResponsiveDevice.ts';
@@ -93,8 +93,8 @@ const Account = lazyPage(() => import('./account').then((module) => ({ default: 
 const Appearance = lazyPage(() =>
   import('./appearance').then((module) => ({ default: module.Appearance }))
 );
-const PicoclawSettingsPage = lazyPage(() =>
-  import('./ai/picoclaw.tsx').then((module) => ({ default: module.PicoclawSettingsPage }))
+const AgentSettingsPage = lazyPage(() =>
+  import('./ai/agent.tsx').then((module) => ({ default: module.AgentSettingsPage }))
 );
 const ScreenTextSettingsPage = lazyPage(() =>
   import('./ai/screen-text.tsx').then((module) => ({ default: module.ScreenTextSettingsPage }))
@@ -385,7 +385,7 @@ export const Settings = ({
     const group = page?.tab !== undefined ? settingsGroupOf(currentTab) : undefined;
     return new Set(group ? [group] : []);
   });
-  const setPicoclawOpen = useSetAtom(picoclawChatOpenAtom);
+  const setAgentOpen = useSetAtom(agentChatOpenAtom);
   const scrollViewportRef = useRef<HTMLDivElement>(null);
 
   const setKeyboardLock = useSetAtom(keyboardLockAtom);
@@ -435,7 +435,7 @@ export const Settings = ({
         'system-diagnostics': <Diagnostics />,
         ai: null,
         'ai-screen-text': <ScreenTextSettingsPage />,
-        'ai-picoclaw': <PicoclawSettingsPage onOpenChat={openChat} />,
+        'ai-agent': <AgentSettingsPage onOpenChat={openChat} />,
         'ai-mcp': <MCP />,
         software: null,
         'software-packages': <Software />
@@ -620,12 +620,12 @@ export const Settings = ({
   // The chat is part of the remote screen.
   function openChat() {
     if (page) {
-      setPicoclawOpen(true);
+      setAgentOpen(true);
       page.onOpenScreen();
       return;
     }
     closeModal();
-    setPicoclawOpen(true);
+    setAgentOpen(true);
   }
 
   function tabTitle(id: string) {

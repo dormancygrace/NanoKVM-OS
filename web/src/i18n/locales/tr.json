@@ -312,7 +312,7 @@
       "regenerateConfirmTitle": "MCP API anahtarı yeniden oluşturulsun mu?",
       "regenerateConfirmDesc": "Geçerli anahtar hemen çalışmayı durduracaktır.",
       "enableConfirmTitle": "Harici MCP kontrolü etkinleştirilsin mi?",
-      "enableConfirmDesc": "MCP etkinleştirildiğinde PicoClaw durdurulur ve tüm etkin PicoClaw oturumları kapatılır.",
+      "enableConfirmDesc": "MCP etkinleştirildiğinde ZeroClaw durdurulur ve tüm etkin ZeroClaw oturumları kapatılır.",
       "hostControl": "Güç, sanal medya ve Wake-on-LAN",
       "hostControlDesc": "MCP istemcilerinin ana makinenin güç ve sıfırlama düğmelerine basmasına, sanal diske imaj bağlamasına ve Wake-on-LAN göndermesine de izin ver",
       "hostControlConfirmTitle": "MCP istemcilerinin ana makineyi denetlemesine izin verilsin mi?",
@@ -761,7 +761,7 @@
     "ai": {
       "screenText": {
         "enabled": "Metin tanıma",
-        "enabledDescription": "Açıkken ekranın üstündeki bir düğme ekrandaki metni okur; MCP ve PicoClaw da okuyabilir. Kapalıyken hiçbiri okuyamaz.",
+        "enabledDescription": "Açıkken ekranın üstündeki bir düğme ekrandaki metni okur; MCP ve ZeroClaw da okuyabilir. Kapalıyken hiçbiri okuyamaz.",
         "switchFailed": "Ayar kaydedilemedi"
       }
     },
@@ -929,9 +929,9 @@
     }
   },
   "picoclaw": {
-    "title": "PicoClaw Asistan",
+    "title": "ZeroClaw Asistan",
     "empty": "Paneli açın ve başlamak için bir görevi başlatın.",
-    "inputPlaceholder": "PicoClaw'nin ne yapmasını istediğinizi açıklayın",
+    "inputPlaceholder": "ZeroClaw'nin ne yapmasını istediğinizi açıklayın",
     "newConversation": "Yeni görüşme",
     "processing": "İşleniyor...",
     "agent": {
@@ -947,24 +947,24 @@
     "cancel": "İptal",
     "status": {
       "connecting": "Ağ geçidine bağlanılıyor...",
-      "connected": "PicoClaw oturumu bağlandı",
-      "disconnected": "PicoClaw oturumu bağlantısı kesildi",
+      "connected": "ZeroClaw oturumu bağlandı",
+      "disconnected": "ZeroClaw oturumu bağlantısı kesildi",
       "stopped": "Durdurma isteği gönderildi",
-      "runtimeStarted": "PicoClaw runtime başlatıldı",
-      "runtimeStartFailed": "PicoClaw runtime başlatılamadı",
-      "runtimeStopped": "PicoClaw runtime durduruldu",
-      "runtimeStopFailed": "PicoClaw runtime durdurulamadı",
+      "runtimeStarted": "ZeroClaw runtime başlatıldı",
+      "runtimeStartFailed": "ZeroClaw runtime başlatılamadı",
+      "runtimeStopped": "ZeroClaw runtime durduruldu",
+      "runtimeStopFailed": "ZeroClaw runtime durdurulamadı",
       "controlSwitchedToMCP": "Kontrol harici MCP hizmetine geçirildi"
     },
     "connection": {
       "runtime": {
         "checking": "Kontrol ediliyor",
-        "restoring": "PicoClaw geri yükleniyor",
+        "restoring": "ZeroClaw geri yükleniyor",
         "ready": "Runtime hazır",
         "stopped": "Runtime durduruldu",
         "blockedByMCP": "Harici MCP kontrolü etkin",
         "readyBlockedByMCP": "Çalışma ortamı çalışıyor, ancak cihazın girişlerini şu anda harici MCP kontrol ediyor.",
-        "readyWithoutControl": "Çalışma ortamı çalışıyor. Yeniden bağlanmadan önce PicoClaw'a cihaz kontrolünü verin.",
+        "readyWithoutControl": "Çalışma ortamı çalışıyor. Yeniden bağlanmadan önce ZeroClaw'a cihaz kontrolünü verin.",
         "unavailable": "Runtime mevcut değil",
         "configError": "Yapılandırma hatası"
       },
@@ -973,8 +973,8 @@
         "connected": "Bağlandı",
         "disconnected": "Bağlantı kesildi",
         "reconnect": "Yeniden bağlan",
-        "reconnectDescription": "Çalışan PicoClaw oturumuna yeniden bağlanın.",
-        "reconnectBlocked": "Yeniden bağlanmak için PicoClaw'ın cihaz kontrolüne sahip olması gerekir."
+        "reconnectDescription": "Çalışan ZeroClaw oturumuna yeniden bağlanın.",
+        "reconnectBlocked": "Yeniden bağlanmak için ZeroClaw'ın cihaz kontrolüne sahip olması gerekir."
       },
       "run": {
         "idle": "Boşta",
@@ -987,13 +987,13 @@
       "screenshot": "Ekran Görüntüsü"
     },
     "overlay": {
-      "locked": "PicoClaw cihazı kontrol ediyor. Manuel giriş duraklatıldı."
+      "locked": "ZeroClaw cihazı kontrol ediyor. Manuel giriş duraklatıldı."
     },
     "control": {
-      "picoclaw": "Cihaz kontrolü: PicoClaw",
-      "picoclawDescription": "PicoClaw klavye ve fare girdileri gönderebilir. Elle giriş geçici olarak duraklatılabilir.",
+      "picoclaw": "Cihaz kontrolü: ZeroClaw",
+      "picoclawDescription": "ZeroClaw klavye ve fare girdileri gönderebilir. Elle giriş geçici olarak duraklatılabilir.",
       "mcp": "Cihaz kontrolü: harici MCP",
-      "mcpDescription": "Harici MCP cihaza girdi gönderebilir. PicoClaw giriş kontrolünü devralmaz.",
+      "mcpDescription": "Harici MCP cihaza girdi gönderebilir. ZeroClaw giriş kontrolünü devralmaz.",
       "off": "Cihaz kontrolü: elle / yapay zekâ olmadan",
       "offDescription": "Yapay zekâ klavye veya fare girdisi göndermez. Elle kontrol kullanılabilir durumda kalır.",
       "transitioning": "Cihaz kontrolü: değiştiriliyor",
@@ -1003,25 +1003,25 @@
       "releasing": "Releasing...",
       "switching": "Switching...",
       "releasingLabel": "Cihaz kontrolü: geri veriliyor",
-      "releasingDescription": "Cihaz kontrolü geri veriliyor. PicoClaw girdi göndermeyi durdurdu.",
-      "granted": "PicoClaw kontrolü verildi",
-      "released": "PicoClaw kontrolü bırakıldı",
-      "grantFailed": "PicoClaw kontrolü verilemedi",
-      "releaseFailed": "PicoClaw kontrolü bırakılamadı",
-      "grantConfirmTitle": "Cihaz kontrolü PicoClaw'a geçirilsin mi?",
+      "releasingDescription": "Cihaz kontrolü geri veriliyor. ZeroClaw girdi göndermeyi durdurdu.",
+      "granted": "ZeroClaw kontrolü verildi",
+      "released": "ZeroClaw kontrolü bırakıldı",
+      "grantFailed": "ZeroClaw kontrolü verilemedi",
+      "releaseFailed": "ZeroClaw kontrolü bırakılamadı",
+      "grantConfirmTitle": "Cihaz kontrolü ZeroClaw'a geçirilsin mi?",
       "grantConfirmDesc": "Harici MCP cihaz yazmaları kesintiye uğrayacak."
     },
     "install": {
-      "install": "Yükle PicoClaw",
-      "installing": "PicoClaw yükleniyor",
-      "success": "PicoClaw başarıyla yüklendi",
-      "failed": "PicoClaw yüklenemedi",
+      "install": "Yükle ZeroClaw",
+      "installing": "ZeroClaw yükleniyor",
+      "success": "ZeroClaw başarıyla yüklendi",
+      "failed": "ZeroClaw yüklenemedi",
       "uninstalling": "Runtime kaldırılıyor...",
       "uninstalled": "Runtime başarıyla kaldırıldı.",
       "uninstallFailed": "Kaldırma başarısız oldu.",
-      "requiredTitle": "PicoClaw kurulu değil",
-      "requiredDescription": "PicoClaw runtime'ı başlatmadan önce PicoClaw'ı yükleyin.",
-      "progressDescription": "PicoClaw indiriliyor ve kuruluyor.",
+      "requiredTitle": "ZeroClaw kurulu değil",
+      "requiredDescription": "ZeroClaw runtime'ı başlatmadan önce ZeroClaw'ı yükleyin.",
+      "progressDescription": "ZeroClaw indiriliyor ve kuruluyor.",
       "stages": {
         "preparing": "Hazırlanıyor",
         "downloading": "İndiriliyor",
@@ -1035,7 +1035,7 @@
     },
     "model": {
       "requiredTitle": "Model yapılandırması gerekli",
-      "requiredDescription": "PicoClaw sohbetini kullanmadan önce PicoClaw modelini yapılandırın.",
+      "requiredDescription": "ZeroClaw sohbetini kullanmadan önce ZeroClaw modelini yapılandırın.",
       "docsTitle": "Yapılandırma Kılavuzu",
       "docsDesc": "Desteklenen modeller ve protokoller",
       "menuLabel": "Modeli yapılandır",
@@ -1053,8 +1053,8 @@
     },
     "uninstall": {
       "menuLabel": "Kaldırma",
-      "confirmTitle": "Kaldırma PicoClaw",
-      "confirmContent": "PicoClaw'yi kaldırmak istediğinizden emin misiniz? Bu, yürütülebilir dosyayı ve tüm yapılandırma dosyalarını siler.",
+      "confirmTitle": "Kaldırma ZeroClaw",
+      "confirmContent": "ZeroClaw'yi kaldırmak istediğinizden emin misiniz? Bu, yürütülebilir dosyayı ve tüm yapılandırma dosyalarını siler.",
       "confirmOk": "Kaldırma",
       "confirmCancel": "İptal"
     },
@@ -1062,7 +1062,7 @@
       "title": "Geçmiş",
       "loading": "Oturumlar yükleniyor...",
       "emptyTitle": "Henüz geçmiş yok",
-      "emptyDescription": "Önceki PicoClaw oturumlar burada görünecek.",
+      "emptyDescription": "Önceki ZeroClaw oturumlar burada görünecek.",
       "loadFailed": "Oturum geçmişi yüklenemedi",
       "deleteFailed": "Oturum silinemedi",
       "deleteConfirmTitle": "Oturumu sil",
@@ -1073,17 +1073,17 @@
       "messageCount_other": "{{count}} mesaj"
     },
     "config": {
-      "startRuntime": "PicoClaw'ı Başlat",
-      "stopRuntime": "PicoClaw'ı Durdur"
+      "startRuntime": "ZeroClaw'ı Başlat",
+      "stopRuntime": "ZeroClaw'ı Durdur"
     },
     "start": {
-      "enableConfirmTitle": "Kontrol PicoClaw'a geçirilsin mi?",
-      "enableConfirmDesc": "PicoClaw'ı başlatmak harici MCP hizmetini devre dışı bırakır.",
-      "enableConfirmOk": "PicoClaw'ı Başlat",
+      "enableConfirmTitle": "Kontrol ZeroClaw'a geçirilsin mi?",
+      "enableConfirmDesc": "ZeroClaw'ı başlatmak harici MCP hizmetini devre dışı bırakır.",
+      "enableConfirmOk": "ZeroClaw'ı Başlat",
       "enableConfirmCancel": "İptal",
-      "title": "PicoClaw'ı Başlat",
-      "description": "PicoClaw yardımcısını kullanmaya başlamak için runtime'ı başlatın.",
-      "switchFromMCP": "Switch to PicoClaw and start",
+      "title": "ZeroClaw'ı Başlat",
+      "description": "ZeroClaw yardımcısını kullanmaya başlamak için runtime'ı başlatın.",
+      "switchFromMCP": "Switch to ZeroClaw and start",
       "takeoverAndStart": "Take over and start"
     },
     "moreActions": "Diğer işlemler"

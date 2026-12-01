@@ -2,7 +2,7 @@
 
 The programs that run neural networks on the CV181x TPU: `nanokvm-ocr`
 reads the text on the remote screen (the web UI's Read text on the screen,
-the MCP tool `screen_text`, PicoClaw's `kvm_screen_text`), and
+the MCP tool `screen_text`, the AI agent's `kvm_screen_text`), and
 `nanokvm-screen` says what the screen shows, for the screen-crash
 notification. They are part of the system; the models they run are
 packages released on their own, so that a model can be updated or added

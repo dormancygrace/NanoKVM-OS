@@ -1115,7 +1115,7 @@
       "regenerateConfirmTitle": "¿Volver a generar la clave API de MCP?",
       "regenerateConfirmDesc": "La clave actual dejará de funcionar inmediatamente.",
       "enableConfirmTitle": "¿Activar el control MCP externo?",
-      "enableConfirmDesc": "Al activar MCP se detendrá PicoClaw y se cerrará cualquier sesión activa de PicoClaw.",
+      "enableConfirmDesc": "Al activar MCP se detendrá ZeroClaw y se cerrará cualquier sesión activa de ZeroClaw.",
       "hostControl": "Encendido, medios virtuales y Wake-on-LAN",
       "hostControlDesc": "Permitir también a los clientes MCP pulsar los botones de encendido y reinicio del equipo, montar imágenes en el disco virtual y enviar Wake-on-LAN",
       "hostControlConfirmTitle": "¿Permitir que los clientes MCP controlen el equipo?",
@@ -2330,16 +2330,16 @@
       "screenText": {
         "title": "Reconocimiento de texto",
         "enabled": "Reconocimiento de texto",
-        "enabledDescription": "Activado, un botón sobre la pantalla lee su texto, y MCP y PicoClaw también pueden leerlo. Desactivado, ninguno puede.",
+        "enabledDescription": "Activado, un botón sobre la pantalla lee su texto, y MCP y ZeroClaw también pueden leerlo. Desactivado, ninguno puede.",
         "switchFailed": "No se pudo guardar el ajuste"
       },
       "picoclaw": {
-        "notInstalled": "PicoClaw no está instalado.",
+        "notInstalled": "ZeroClaw no está instalado.",
         "model": "Modelo",
         "noModel": "No hay modelo configurado",
         "openChat": "Abrir chat",
         "changeModel": "Cambiar el modelo",
-        "changeModelDescription": "La clave de API y la URL base no se muestran tras guardarlas: introduzca los tres campos para cambiar el modelo."
+        "changeModelDescription": "La clave de API guardada no se muestra. Deje el campo vacío para conservarla."
       }
     },
     "schedule": {
@@ -2614,9 +2614,9 @@
   },
   "picoclaw": {
     "moreActions": "Más acciones",
-    "title": "PicoClaw Asistente",
+    "title": "ZeroClaw Asistente",
     "empty": "Abre el panel e inicia una tarea para comenzar.",
-    "inputPlaceholder": "Describe lo que quieres que haga el PicoClaw",
+    "inputPlaceholder": "Describe lo que quieres que haga el ZeroClaw",
     "newConversation": "Nueva conversación",
     "processing": "Procesando...",
     "agent": {
@@ -2632,24 +2632,24 @@
     "cancel": "Cancelar",
     "status": {
       "connecting": "Conectándose a la puerta de enlace...",
-      "connected": "Sesión de PicoClaw conectada",
-      "disconnected": "Sesión de PicoClaw cerrada",
+      "connected": "Sesión de ZeroClaw conectada",
+      "disconnected": "Sesión de ZeroClaw cerrada",
       "stopped": "Solicitud de detención enviada",
-      "runtimeStarted": "Tiempo de ejecución de PicoClaw iniciado",
-      "runtimeStartFailed": "Error al iniciar el tiempo de ejecución de PicoClaw",
-      "runtimeStopped": "Tiempo de ejecución de PicoClaw detenido",
-      "runtimeStopFailed": "No se pudo detener el tiempo de ejecución de PicoClaw",
+      "runtimeStarted": "Tiempo de ejecución de ZeroClaw iniciado",
+      "runtimeStartFailed": "Error al iniciar el tiempo de ejecución de ZeroClaw",
+      "runtimeStopped": "Tiempo de ejecución de ZeroClaw detenido",
+      "runtimeStopFailed": "No se pudo detener el tiempo de ejecución de ZeroClaw",
       "controlSwitchedToMCP": "El control se ha transferido al servicio MCP externo"
     },
     "connection": {
       "runtime": {
         "checking": "Comprobando",
-        "restoring": "Restaurando PicoClaw",
+        "restoring": "Restaurando ZeroClaw",
         "ready": "Tiempo de ejecución listo",
         "stopped": "Tiempo de ejecución detenido",
         "blockedByMCP": "El control MCP externo está activo",
         "readyBlockedByMCP": "El entorno de ejecución está activo, pero el MCP externo controla actualmente las entradas del dispositivo.",
-        "readyWithoutControl": "El entorno de ejecución está activo. Concede a PicoClaw el control del dispositivo antes de volver a conectar.",
+        "readyWithoutControl": "El entorno de ejecución está activo. Concede a ZeroClaw el control del dispositivo antes de volver a conectar.",
         "unavailable": "Tiempo de ejecución no disponible",
         "configError": "Error de configuración"
       },
@@ -2658,8 +2658,8 @@
         "connected": "Conectado",
         "disconnected": "Desconectado",
         "reconnect": "Volver a conectar",
-        "reconnectDescription": "Volver a conectar con la sesión activa de PicoClaw.",
-        "reconnectBlocked": "PicoClaw necesita controlar el dispositivo para volver a conectar."
+        "reconnectDescription": "Volver a conectar con la sesión activa de ZeroClaw.",
+        "reconnectBlocked": "ZeroClaw necesita controlar el dispositivo para volver a conectar."
       },
       "run": {
         "idle": "Inactivo",
@@ -2672,13 +2672,27 @@
       "screenshot": "Captura de pantalla"
     },
     "overlay": {
-      "locked": "PicoClaw está controlando el dispositivo. La entrada manual está en pausa."
+      "locked": "ZeroClaw está controlando el dispositivo. La entrada manual está en pausa."
+    },
+    "tool": {
+      "screenshot": "Capturando la pantalla",
+      "screenText": "Leyendo el texto de la pantalla",
+      "actions": "Controlando el equipo remoto",
+      "generic": "Usando {{name}}",
+      "type": "Escribiendo {{text}}",
+      "hotkey": "Pulsando {{keys}}",
+      "click": "Haciendo clic",
+      "doubleClick": "Haciendo doble clic",
+      "move": "Moviendo el ratón",
+      "drag": "Arrastrando",
+      "scroll": "Desplazando la página",
+      "wait": "Esperando"
     },
     "control": {
-      "picoclaw": "Control del dispositivo: PicoClaw",
-      "picoclawDescription": "PicoClaw puede enviar entradas de teclado y ratón. La entrada manual puede pausarse.",
+      "picoclaw": "Control del dispositivo: ZeroClaw",
+      "picoclawDescription": "ZeroClaw puede enviar entradas de teclado y ratón. La entrada manual puede pausarse.",
       "mcp": "Control del dispositivo: MCP externo",
-      "mcpDescription": "El MCP externo puede enviar entradas al dispositivo. PicoClaw no tomará el control de las entradas.",
+      "mcpDescription": "El MCP externo puede enviar entradas al dispositivo. ZeroClaw no tomará el control de las entradas.",
       "off": "Control del dispositivo: manual / sin IA",
       "offDescription": "La IA no enviará entradas de teclado ni de ratón. El control manual seguirá disponible.",
       "transitioning": "Control del dispositivo: cambiando",
@@ -2688,25 +2702,25 @@
       "releasing": "Releasing...",
       "switching": "Switching...",
       "releasingLabel": "Control del dispositivo: devolviendo el control",
-      "releasingDescription": "Se está devolviendo el control del dispositivo. PicoClaw ha dejado de enviar entradas.",
-      "granted": "Control de PicoClaw concedido",
-      "released": "Control de PicoClaw liberado",
-      "grantFailed": "No se pudo conceder el control de PicoClaw",
-      "releaseFailed": "No se pudo liberar el control de PicoClaw",
-      "grantConfirmTitle": "¿Cambiar el control del dispositivo a PicoClaw?",
+      "releasingDescription": "Se está devolviendo el control del dispositivo. ZeroClaw ha dejado de enviar entradas.",
+      "granted": "Control de ZeroClaw concedido",
+      "released": "Control de ZeroClaw liberado",
+      "grantFailed": "No se pudo conceder el control de ZeroClaw",
+      "releaseFailed": "No se pudo liberar el control de ZeroClaw",
+      "grantConfirmTitle": "¿Cambiar el control del dispositivo a ZeroClaw?",
       "grantConfirmDesc": "Se interrumpirán las escrituras de dispositivo del MCP externo."
     },
     "install": {
-      "install": "Instalar PicoClaw",
-      "installing": "Instalando PicoClaw",
-      "success": "PicoClaw instalado correctamente",
-      "failed": "Error al instalar PicoClaw",
+      "install": "Instalar ZeroClaw",
+      "installing": "Instalando ZeroClaw",
+      "success": "ZeroClaw instalado correctamente",
+      "failed": "Error al instalar ZeroClaw",
       "uninstalling": "Desinstalando el tiempo de ejecución...",
       "uninstalled": "El tiempo de ejecución se desinstaló exitosamente.",
       "uninstallFailed": "Falló la desinstalación.",
-      "requiredTitle": "PicoClaw no está instalado",
-      "requiredDescription": "Instala PicoClaw antes de iniciar el tiempo de ejecución de PicoClaw.",
-      "progressDescription": "PicoClaw se está descargando e instalando.",
+      "requiredTitle": "ZeroClaw no está instalado",
+      "requiredDescription": "Instala ZeroClaw antes de iniciar el tiempo de ejecución de ZeroClaw.",
+      "progressDescription": "ZeroClaw se está descargando e instalando.",
       "stages": {
         "preparing": "Preparando",
         "downloading": "Descargando",
@@ -2720,23 +2734,24 @@
     },
     "model": {
       "requiredTitle": "Se requiere configuración del modelo",
-      "requiredDescription": "Configure el modelo PicoClaw antes de usar el chat PicoClaw.",
+      "requiredDescription": "Configure el modelo ZeroClaw antes de usar el chat ZeroClaw.",
       "docsTitle": "Guía de configuración",
       "docsDesc": "Modelos y protocolos compatibles",
       "menuLabel": "Configurar modelo",
       "modelIdentifier": "Identificador de modelo",
       "modelIdentifierPlaceholder": "openai/gpt-5.4",
       "apiBase": "API Base URL",
-      "apiBasePlaceholder": "https://api.example.com/v1",
+      "apiBasePlaceholder": "Opcional. Por defecto se usa la dirección del proveedor.",
       "apiKey": "Clave API",
       "apiKeyPlaceholder": "Introduzca la clave API del modelo",
       "apiKeyOptionalPlaceholder": "Opcional para este proveedor local",
+      "apiKeyKeepPlaceholder": "Deje el campo vacío para conservar la clave actual",
       "save": "Guardar",
       "saving": "Guardando",
       "saved": "Configuración del modelo guardada",
       "saveFailed": "No se pudo guardar la configuración del modelo",
-      "invalidNoKey": "Se requieren el identificador del modelo y la API Base URL",
-      "invalid": "Se requieren el identificador del modelo, API Base URL y la clave API",
+      "invalidNoKey": "Se requiere un identificador de modelo (proveedor/modelo).",
+      "invalid": "Se requieren un identificador de modelo (proveedor/modelo) y una clave de API.",
       "hostTools": "Herramientas en el NanoKVM",
       "hostToolsHint": "Comandos, escritura de archivos y comandos programados en el propio NanoKVM. Las herramientas KVM (pantalla, teclado, ratón) funcionan sin ellas.",
       "hostToolsWarning": "El agente lee la pantalla del equipo. El texto que aparece en ella puede llevarlo a ejecutar comandos como root en el NanoKVM. Actívelo solo para equipos y tareas de confianza.",
@@ -2745,8 +2760,8 @@
     },
     "uninstall": {
       "menuLabel": "Desinstalar",
-      "confirmTitle": "Desinstalar PicoClaw",
-      "confirmContent": "¿Está seguro de que desea desinstalar PicoClaw? Esto eliminará el ejecutable y todos los archivos de configuración.",
+      "confirmTitle": "Desinstalar ZeroClaw",
+      "confirmContent": "¿Está seguro de que desea desinstalar ZeroClaw? Esto eliminará el ejecutable y todos los archivos de configuración.",
       "confirmOk": "Desinstalar",
       "confirmCancel": "Cancelar"
     },
@@ -2754,7 +2769,7 @@
       "title": "Historial",
       "loading": "Cargando sesiones...",
       "emptyTitle": "Aún no hay historial",
-      "emptyDescription": "Las sesiones PicoClaw anteriores aparecerán aquí.",
+      "emptyDescription": "Las sesiones ZeroClaw anteriores aparecerán aquí.",
       "loadFailed": "Error al cargar el historial de sesiones",
       "deleteFailed": "No se pudo eliminar la sesión",
       "deleteConfirmTitle": "Eliminar sesión",
@@ -2766,17 +2781,17 @@
       "messageCount_other": "{{count}} mensajes"
     },
     "config": {
-      "startRuntime": "Iniciar PicoClaw",
-      "stopRuntime": "Detener PicoClaw"
+      "startRuntime": "Iniciar ZeroClaw",
+      "stopRuntime": "Detener ZeroClaw"
     },
     "start": {
-      "enableConfirmTitle": "¿Cambiar el control a PicoClaw?",
-      "enableConfirmDesc": "Al iniciar PicoClaw se desactivará el servicio MCP externo.",
-      "enableConfirmOk": "Iniciar PicoClaw",
+      "enableConfirmTitle": "¿Cambiar el control a ZeroClaw?",
+      "enableConfirmDesc": "Al iniciar ZeroClaw se desactivará el servicio MCP externo.",
+      "enableConfirmOk": "Iniciar ZeroClaw",
       "enableConfirmCancel": "Cancelar",
-      "title": "Iniciar PicoClaw",
-      "description": "Inicia el tiempo de ejecución para comenzar a utilizar el asistente PicoClaw.",
-      "switchFromMCP": "Switch to PicoClaw and start",
+      "title": "Iniciar ZeroClaw",
+      "description": "Inicia el tiempo de ejecución para comenzar a utilizar el asistente ZeroClaw.",
+      "switchFromMCP": "Switch to ZeroClaw and start",
       "takeoverAndStart": "Take over and start"
     }
   },

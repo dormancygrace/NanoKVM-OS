@@ -312,7 +312,7 @@
       "regenerateConfirmTitle": "Створити новий ключ API MCP?",
       "regenerateConfirmDesc": "Поточний ключ негайно припинить працювати.",
       "enableConfirmTitle": "Увімкнути зовнішнє керування MCP?",
-      "enableConfirmDesc": "Увімкнення MCP зупинить PicoClaw і закриє всі активні сеанси PicoClaw.",
+      "enableConfirmDesc": "Увімкнення MCP зупинить ZeroClaw і закриє всі активні сеанси ZeroClaw.",
       "hostControl": "Живлення, віртуальний носій і Wake-on-LAN",
       "hostControlDesc": "Дозволити MCP-клієнтам натискати кнопки живлення й скидання, підключати образи до віртуального диска та надсилати Wake-on-LAN",
       "hostControlConfirmTitle": "Дозволити MCP-клієнтам керувати комп'ютером?",
@@ -761,7 +761,7 @@
     "ai": {
       "screenText": {
         "enabled": "Розпізнавання тексту",
-        "enabledDescription": "Коли увімкнено, кнопка над екраном читає текст на ньому, а MCP і PicoClaw теж можуть його читати. Коли вимкнено, не може ніхто з них.",
+        "enabledDescription": "Коли увімкнено, кнопка над екраном читає текст на ньому, а MCP і ZeroClaw теж можуть його читати. Коли вимкнено, не може ніхто з них.",
         "switchFailed": "Не вдалося зберегти налаштування"
       }
     },
@@ -929,9 +929,9 @@
     }
   },
   "picoclaw": {
-    "title": "PicoClaw Помічник",
+    "title": "ZeroClaw Помічник",
     "empty": "Для початку відкрийте панель і запустіть завдання.",
-    "inputPlaceholder": "Опишіть, що ви хочете, щоб PicoClaw зробив",
+    "inputPlaceholder": "Опишіть, що ви хочете, щоб ZeroClaw зробив",
     "newConversation": "Нова розмова",
     "processing": "Обробка...",
     "agent": {
@@ -947,24 +947,24 @@
     "cancel": "Скасувати",
     "status": {
       "connecting": "Підключення до шлюзу...",
-      "connected": "Сеанс PicoClaw підключено",
-      "disconnected": "Сеанс PicoClaw відключено",
+      "connected": "Сеанс ZeroClaw підключено",
+      "disconnected": "Сеанс ZeroClaw відключено",
       "stopped": "Запит на зупинку надіслано",
-      "runtimeStarted": "Runtime PicoClaw запущено",
-      "runtimeStartFailed": "Не вдалося запустити runtime PicoClaw",
-      "runtimeStopped": "Runtime PicoClaw зупинено",
-      "runtimeStopFailed": "Не вдалося зупинити runtime PicoClaw",
+      "runtimeStarted": "Runtime ZeroClaw запущено",
+      "runtimeStartFailed": "Не вдалося запустити runtime ZeroClaw",
+      "runtimeStopped": "Runtime ZeroClaw зупинено",
+      "runtimeStopFailed": "Не вдалося зупинити runtime ZeroClaw",
       "controlSwitchedToMCP": "Керування перемкнено на зовнішню службу MCP"
     },
     "connection": {
       "runtime": {
         "checking": "Перевірка",
-        "restoring": "Відновлення PicoClaw",
+        "restoring": "Відновлення ZeroClaw",
         "ready": "Runtime готовий",
         "stopped": "Runtime зупинено",
         "blockedByMCP": "Зовнішнє керування MCP активне",
         "readyBlockedByMCP": "Середовище виконання працює, але введенням на пристрої зараз керує зовнішній MCP.",
-        "readyWithoutControl": "Середовище виконання працює. Перед повторним підключенням надайте PicoClaw керування пристроєм.",
+        "readyWithoutControl": "Середовище виконання працює. Перед повторним підключенням надайте ZeroClaw керування пристроєм.",
         "unavailable": "Runtime недоступний",
         "configError": "Помилка конфігурації"
       },
@@ -973,8 +973,8 @@
         "connected": "Підключено",
         "disconnected": "Від’єднано",
         "reconnect": "Підключитися знову",
-        "reconnectDescription": "Знову підключитися до активного сеансу PicoClaw.",
-        "reconnectBlocked": "Для повторного підключення PicoClaw потрібне керування пристроєм."
+        "reconnectDescription": "Знову підключитися до активного сеансу ZeroClaw.",
+        "reconnectBlocked": "Для повторного підключення ZeroClaw потрібне керування пристроєм."
       },
       "run": {
         "idle": "Бездіяльність",
@@ -987,13 +987,13 @@
       "screenshot": "Скріншот"
     },
     "overlay": {
-      "locked": "PicoClaw керує пристроєм. Ручне введення призупинено."
+      "locked": "ZeroClaw керує пристроєм. Ручне введення призупинено."
     },
     "control": {
-      "picoclaw": "Керування пристроєм: PicoClaw",
-      "picoclawDescription": "PicoClaw може надсилати введення з клавіатури та миші. Ручне введення може призупинятися.",
+      "picoclaw": "Керування пристроєм: ZeroClaw",
+      "picoclawDescription": "ZeroClaw може надсилати введення з клавіатури та миші. Ручне введення може призупинятися.",
       "mcp": "Керування пристроєм: зовнішній MCP",
-      "mcpDescription": "Зовнішній MCP може надсилати введення на пристрій. PicoClaw не перехоплюватиме керування введенням.",
+      "mcpDescription": "Зовнішній MCP може надсилати введення на пристрій. ZeroClaw не перехоплюватиме керування введенням.",
       "off": "Керування пристроєм: вручну / без ШІ",
       "offDescription": "ШІ не надсилатиме введення з клавіатури та миші. Ручне керування залишиться доступним.",
       "transitioning": "Керування пристроєм: перемикання",
@@ -1003,25 +1003,25 @@
       "releasing": "Releasing...",
       "switching": "Switching...",
       "releasingLabel": "Керування пристроєм: повернення",
-      "releasingDescription": "Керування пристроєм повертається. PicoClaw припинив надсилання введення.",
-      "granted": "Керування PicoClaw надано",
-      "released": "Керування PicoClaw звільнено",
-      "grantFailed": "Не вдалося надати керування PicoClaw",
-      "releaseFailed": "Не вдалося звільнити керування PicoClaw",
-      "grantConfirmTitle": "Перемкнути керування пристроєм на PicoClaw?",
+      "releasingDescription": "Керування пристроєм повертається. ZeroClaw припинив надсилання введення.",
+      "granted": "Керування ZeroClaw надано",
+      "released": "Керування ZeroClaw звільнено",
+      "grantFailed": "Не вдалося надати керування ZeroClaw",
+      "releaseFailed": "Не вдалося звільнити керування ZeroClaw",
+      "grantConfirmTitle": "Перемкнути керування пристроєм на ZeroClaw?",
       "grantConfirmDesc": "Записи пристрою зовнішнім MCP буде перервано."
     },
     "install": {
-      "install": "Встановити PicoClaw",
-      "installing": "Встановлення PicoClaw",
-      "success": "PicoClaw успішно встановлено",
-      "failed": "Не вдалося встановити PicoClaw",
+      "install": "Встановити ZeroClaw",
+      "installing": "Встановлення ZeroClaw",
+      "success": "ZeroClaw успішно встановлено",
+      "failed": "Не вдалося встановити ZeroClaw",
       "uninstalling": "Видалення runtime...",
       "uninstalled": "Runtime успішно видалено.",
       "uninstallFailed": "Помилка видалення.",
-      "requiredTitle": "PicoClaw не встановлено",
-      "requiredDescription": "Встановіть PicoClaw перед запуском runtime PicoClaw.",
-      "progressDescription": "PicoClaw завантажується та встановлюється.",
+      "requiredTitle": "ZeroClaw не встановлено",
+      "requiredDescription": "Встановіть ZeroClaw перед запуском runtime ZeroClaw.",
+      "progressDescription": "ZeroClaw завантажується та встановлюється.",
       "stages": {
         "preparing": "Підготовка",
         "downloading": "Завантаження",
@@ -1035,7 +1035,7 @@
     },
     "model": {
       "requiredTitle": "Потрібна конфігурація моделі",
-      "requiredDescription": "Налаштуйте модель PicoClaw перед використанням чату PicoClaw.",
+      "requiredDescription": "Налаштуйте модель ZeroClaw перед використанням чату ZeroClaw.",
       "docsTitle": "Керівництво з налаштування",
       "docsDesc": "Підтримувані моделі та протоколи",
       "menuLabel": "Налаштувати модель",
@@ -1053,8 +1053,8 @@
     },
     "uninstall": {
       "menuLabel": "Видалити",
-      "confirmTitle": "Видалити PicoClaw",
-      "confirmContent": "Ви впевнені, що хочете видалити PicoClaw? Це призведе до видалення виконуваного файлу та всіх конфігураційних файлів.",
+      "confirmTitle": "Видалити ZeroClaw",
+      "confirmContent": "Ви впевнені, що хочете видалити ZeroClaw? Це призведе до видалення виконуваного файлу та всіх конфігураційних файлів.",
       "confirmOk": "Видалити",
       "confirmCancel": "Скасувати"
     },
@@ -1062,7 +1062,7 @@
       "title": "Історія",
       "loading": "Завантаження сеансів...",
       "emptyTitle": "Історії ще немає",
-      "emptyDescription": "Попередні PicoClaw сесії відображатимуться тут.",
+      "emptyDescription": "Попередні ZeroClaw сесії відображатимуться тут.",
       "loadFailed": "Не вдалося завантажити історію сеансу",
       "deleteFailed": "Не вдалося видалити сеанс",
       "deleteConfirmTitle": "Видалити сеанс",
@@ -1074,17 +1074,17 @@
       "messageCount_many": "{{count}} повідомлень"
     },
     "config": {
-      "startRuntime": "Запустити PicoClaw",
-      "stopRuntime": "Зупинити PicoClaw"
+      "startRuntime": "Запустити ZeroClaw",
+      "stopRuntime": "Зупинити ZeroClaw"
     },
     "start": {
-      "enableConfirmTitle": "Перемкнути керування на PicoClaw?",
-      "enableConfirmDesc": "Запуск PicoClaw вимкне зовнішню службу MCP.",
-      "enableConfirmOk": "Запустити PicoClaw",
+      "enableConfirmTitle": "Перемкнути керування на ZeroClaw?",
+      "enableConfirmDesc": "Запуск ZeroClaw вимкне зовнішню службу MCP.",
+      "enableConfirmOk": "Запустити ZeroClaw",
       "enableConfirmCancel": "Скасувати",
-      "title": "Запустити PicoClaw",
-      "description": "Запустіть runtime, щоб почати використовувати помічника PicoClaw.",
-      "switchFromMCP": "Switch to PicoClaw and start",
+      "title": "Запустити ZeroClaw",
+      "description": "Запустіть runtime, щоб почати використовувати помічника ZeroClaw.",
+      "switchFromMCP": "Switch to ZeroClaw and start",
       "takeoverAndStart": "Take over and start"
     },
     "moreActions": "Інші дії"

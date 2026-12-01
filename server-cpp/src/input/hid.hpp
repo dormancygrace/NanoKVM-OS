@@ -16,6 +16,8 @@
 #include "common/time.hpp"
 #include "input/control.hpp"
 
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -23,6 +25,17 @@
 #include <vector>
 
 namespace nkos::input::hid {
+
+// Where the HID device files are (the name without its number: keyboard 0, relative mouse 1, absolute mouse 2), the
+// USB settings' flags and the gadget's configuration. The tests point them at a directory of their own before
+// start().
+inline std::string device_prefix = "/dev/hidg", flags_dir = "/etc/kvm/usb", gadget_dir = "/sys/kernel/config/usb_gadget/g0";
+
+// What became of a report, for a writer that must know (Report::outcome): written; failed (a write was tried and
+// did not succeed: what the computer got is uncertain); off (its USB function is off: a disabled function takes a
+// report and sends nothing); refused (its reservation no longer held when its turn came: nothing was written);
+// dropped (it was queued behind a report of its lane whose write failed: nothing was written).
+enum class Outcome : int { none, written, failed, off, refused, dropped };
 
 struct Report {
 	std::vector<std::uint8_t> data;  // keyboard: 8 bytes; relative mouse: 5 (or 4); absolute: 7 (or 6)
@@ -33,6 +46,10 @@ struct Report {
 	std::function<void(control::ReportKind)> reset;
 	// false: the reservation only gates the write; its owner completes it once (a paste, a key sequence).
 	bool complete_reservation = true;
+	// For a writer that must know what reached the computer: set to the report's outcome before it completes.
+	// With it, a report for a function that is off completes with false (off), without the handling of a failed
+	// write; without it such a report completes with true, as the manual input expects.
+	std::shared_ptr<std::atomic<Outcome>> outcome;
 };
 
 class Lane {
@@ -49,8 +66,24 @@ public:
 	std::shared_ptr<State> state_;
 };
 
-// Releases every key and button on all three devices (a control switch), in order after the queued reports.
+// Releases every key and button on all three devices and the media and system keys (a control switch), in order
+// after the queued reports. The absolute mouse's release keeps the pointer where its last report put it.
 void release_all();
+// The functions of the USB profile (for the live status): enabled, and whether the port is a gadget at all.
+struct Functions {
+	bool keyboard = false, relative = false, absolute = false;
+};
+
+// Releases the keys and buttons of the named devices, in order after the queued reports, and waits for the
+// result: "" when every named device that is on took its release report. Only those devices' own reports: the
+// media and system keys are left alone, and the absolute mouse gets no report when its buttons are known to be
+// up (its release, when one is needed, keeps the pointer's position). Otherwise what was not confirmed: a
+// release that was not written after three attempts, or a writer that did not get to it within timeout (it is
+// held by a change of the USB gadget and does it when that is over). A release that was not written stays owed by
+// the writer: it is written before the next report of that device, or made needless by that report (a report
+// carries the device's whole state), and tried again when the writer has other work. Not from the loop thread or
+// a writer.
+std::string release_wait(Functions which, std::chrono::milliseconds timeout);
 
 // Rereads the disabled functions (usb.disable_*, disable_hid) and reopens the devices.
 void open();
@@ -62,10 +95,6 @@ void reset_usb_phy(std::function<void(std::string error)> done);
 // 4- and 6-byte mouse reports of older pages get the AC pan byte.
 std::vector<std::uint8_t> normalize_mouse_report(std::vector<std::uint8_t> report);
 
-// The functions of the USB profile (for the live status): enabled, and whether the port is a gadget at all.
-struct Functions {
-	bool keyboard = false, relative = false, absolute = false;
-};
 Functions input_functions();
 
 // Keyboard LEDs, as the host last set them; known is false until its first output report. Loop thread.

@@ -8,8 +8,8 @@ import { getAppliedCapabilities, subscribeCapabilities } from '@/lib/hid-capabil
 import { KeyboardReport } from '@/lib/keyboard.ts';
 import { isModifier, isUnsendableKey, setKeyboardMaxUsage } from '@/lib/keymap';
 import { client, MessageEvent } from '@/lib/websocket.ts';
+import { agentTakeoverStateAtom } from '@/jotai/agent.ts';
 import { isKeyboardEnableAtom } from '@/jotai/keyboard.ts';
-import { picoclawTakeoverStateAtom } from '@/jotai/picoclaw.ts';
 
 import { Recorder } from './recorder.tsx';
 import { useAltGr } from './useAltGr.ts';
@@ -25,7 +25,7 @@ export const Keyboard = () => {
   const os = getOperatingSystem();
 
   const isKeyboardEnabled = useAtomValue(isKeyboardEnableAtom);
-  const picoclawTakeoverState = useAtomValue(picoclawTakeoverStateAtom);
+  const agentTakeoverState = useAtomValue(agentTakeoverStateAtom);
 
   const { t } = useTranslation();
   const keyboardRef = useRef(new KeyboardReport());
@@ -63,7 +63,7 @@ export const Keyboard = () => {
   altGrRef.current = altGr;
 
   useEffect(() => {
-    if (!picoclawTakeoverState.active) {
+    if (!agentTakeoverState.active) {
       return;
     }
 
@@ -72,7 +72,7 @@ export const Keyboard = () => {
     leaderKeyRef.current.reset();
     altGrRef.current.reset();
     sendReport(keyboardRef.current.reset());
-  }, [picoclawTakeoverState.active]);
+  }, [agentTakeoverState.active]);
 
   useEffect(() => {
     document.addEventListener('keydown', handleKeyDown);

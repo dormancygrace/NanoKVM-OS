@@ -12,8 +12,8 @@ import { getEncoderCodec, initializeEncoderCodec } from '@/lib/encoder.ts';
 import { refreshLiveStatus, subscribeLiveStatus } from '@/lib/live-status.ts';
 import * as storage from '@/lib/localstorage.ts';
 import { client } from '@/lib/websocket.ts';
+import { agentChatOpenAtom } from '@/jotai/agent.ts';
 import { isKeyboardOpenAtom } from '@/jotai/keyboard.ts';
-import { picoclawChatOpenAtom } from '@/jotai/picoclaw.ts';
 import {
   controlRegionModeAtom,
   inputRegionAtom,
@@ -30,13 +30,13 @@ import { useMediaQuery } from '@/hooks/useMediaQuery.ts';
 import { useResponsiveDevice } from '@/hooks/useResponsiveDevice.ts';
 import { Head } from '@/components/head.tsx';
 
+import { ActionOverlay } from './agent/action-overlay.tsx';
 import { CaptureStatusOverlay, useCaptureStatus } from './capture-status';
 import { CapturePaused } from './capture-status/paused';
 import { ControlNotice } from './control.tsx';
 import { Keyboard } from './keyboard';
 import { Menu } from './menu';
 import { Mouse } from './mouse';
-import { ActionOverlay } from './picoclaw/action-overlay.tsx';
 import { Screen } from './screen';
 import { AutoRegion } from './screen/auto-region.tsx';
 import { getMediaSize, isInputRegionCompatible, isMediaReady } from './screen/geometry.ts';
@@ -84,14 +84,12 @@ async function isMjpegRefused() {
   }
 }
 
-const PicoclawSidebar = lazy(() =>
-  import('./picoclaw').then((module) => ({ default: module.Sidebar }))
-);
+const AgentSidebar = lazy(() => import('./agent').then((module) => ({ default: module.Sidebar })));
 const VirtualKeyboard = lazy(() =>
   import('./virtual-keyboard').then((module) => ({ default: module.VirtualKeyboard }))
 );
 
-const PicoclawLoading = () => (
+const AgentLoading = () => (
   <div className="flex h-full w-full items-center justify-center">
     <Spin size="small" />
   </div>
@@ -140,20 +138,20 @@ export const Desktop = () => {
     : device.isPhoneLandscape
       ? { paddingRight: 'calc(56px + env(safe-area-inset-right))' }
       : undefined;
-  // The PicoClaw sidebar renders once, into a node of its own that the side
+  // The agent sidebar renders once, into a node of its own that the side
   // panel or the full-screen overlay adopts. Moving between them (a resize
   // across the breakpoint) or the video area remounting (a host resolution
   // change) would otherwise unmount it, which closes its gateway and session.
-  const [picoclawHost] = useState(() => {
+  const [agentHost] = useState(() => {
     const host = document.createElement('div');
     host.className = 'h-full w-full';
     return host;
   });
-  const adoptPicoclaw = useCallback(
+  const adoptAgent = useCallback(
     (slot: HTMLDivElement | null) => {
-      if (slot && picoclawHost.parentNode !== slot) slot.appendChild(picoclawHost);
+      if (slot && agentHost.parentNode !== slot) slot.appendChild(agentHost);
     },
-    [picoclawHost]
+    [agentHost]
   );
   const [activeVideoMode, setActiveVideoMode] = useState(getVideoMode);
   // An administrator's transport is the device transport: it follows a change
@@ -224,7 +222,7 @@ export const Desktop = () => {
     setJoinAttempt((attempt) => attempt + 1);
     return true;
   }, []);
-  const [picoclawSidebarWidth, setPicoclawSidebarWidth] = useState(420);
+  const [agentSidebarWidth, setAgentSidebarWidth] = useState(420);
   const captureStatus = useCaptureStatus(activeVideoMode);
   const [recovery, setRecovery] = useState({ active: false, retrying: false });
   const captureEnabled = useAtomValue(isHdmiEnabledAtom) && !recovery.active;
@@ -248,7 +246,7 @@ export const Desktop = () => {
   const setManualRegions = useSetAtom(manualRegionsAtom);
   const setSelectedManualRegion = useSetAtom(selectedManualRegionAtom);
   const setSelectedOriginalResolution = useSetAtom(selectedOriginalResolutionAtom);
-  const isPicoclawChatOpen = useAtomValue(picoclawChatOpenAtom);
+  const isAgentChatOpen = useAtomValue(agentChatOpenAtom);
 
   useEffect(() => {
     if (!videoModeKnown) return;
@@ -437,7 +435,7 @@ export const Desktop = () => {
   function handleSplitterResize(sizes: number[]) {
     const nextSidebarWidth = sizes[1];
     if (typeof nextSidebarWidth === 'number' && nextSidebarWidth > 0) {
-      setPicoclawSidebarWidth(nextSidebarWidth);
+      setAgentSidebarWidth(nextSidebarWidth);
     }
   }
 
@@ -502,13 +500,13 @@ export const Desktop = () => {
                 </div>
               </Splitter.Panel>
               <Splitter.Panel
-                size={isBigScreen && isPicoclawChatOpen ? picoclawSidebarWidth : 0}
-                min={isBigScreen && isPicoclawChatOpen ? 340 : 0}
+                size={isBigScreen && isAgentChatOpen ? agentSidebarWidth : 0}
+                min={isBigScreen && isAgentChatOpen ? 340 : 0}
                 max="45%"
-                resizable={isBigScreen && isPicoclawChatOpen}
+                resizable={isBigScreen && isAgentChatOpen}
               >
-                {isBigScreen && isPicoclawChatOpen ? (
-                  <div ref={adoptPicoclaw} className="h-full w-full" />
+                {isBigScreen && isAgentChatOpen ? (
+                  <div ref={adoptAgent} className="h-full w-full" />
                 ) : null}
               </Splitter.Panel>
             </Splitter>
@@ -527,9 +525,9 @@ export const Desktop = () => {
         </div>
       )}
 
-      {!isBigScreen && isPicoclawChatOpen ? (
+      {!isBigScreen && isAgentChatOpen ? (
         <div
-          ref={adoptPicoclaw}
+          ref={adoptAgent}
           className="bg-panel fixed inset-x-0 top-14 bottom-0 z-980 overflow-hidden shadow-2xl"
           style={
             device.isMobilePortrait
@@ -542,12 +540,12 @@ export const Desktop = () => {
       ) : null}
       {/* After both slots: their refs adopt the host before the sidebar's
           layout effects run, so it never measures a detached node. */}
-      {isPicoclawChatOpen &&
+      {isAgentChatOpen &&
         createPortal(
-          <Suspense fallback={<PicoclawLoading />}>
-            <PicoclawSidebar />
+          <Suspense fallback={<AgentLoading />}>
+            <AgentSidebar />
           </Suspense>,
-          picoclawHost
+          agentHost
         )}
 
       {captureEnabled && usbInput.keyboard && <LazyVirtualKeyboard />}

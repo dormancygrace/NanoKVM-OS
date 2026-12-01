@@ -3,7 +3,7 @@ import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
-import { MarkdownContent } from '../src/pages/desktop/picoclaw/markdown-content.tsx';
+import { MarkdownContent } from '../src/pages/desktop/agent/markdown-content.tsx';
 
 // The page's own location: links are judged against it.
 globalThis.window = { location: new URL('https://nanokvm.local/#/desktop') };

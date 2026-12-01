@@ -312,7 +312,7 @@
       "regenerateConfirmTitle": "Tạo lại khóa API MCP?",
       "regenerateConfirmDesc": "Khóa hiện tại sẽ ngừng hoạt động ngay lập tức.",
       "enableConfirmTitle": "Bật điều khiển MCP bên ngoài?",
-      "enableConfirmDesc": "Bật MCP sẽ dừng PicoClaw và đóng tất cả phiên PicoClaw đang hoạt động.",
+      "enableConfirmDesc": "Bật MCP sẽ dừng ZeroClaw và đóng tất cả phiên ZeroClaw đang hoạt động.",
       "hostControl": "Nguồn, phương tiện ảo và Wake-on-LAN",
       "hostControlDesc": "Cho phép máy khách MCP nhấn nút nguồn và nút reset của máy chủ, gắn ảnh đĩa vào ổ ảo và gửi Wake-on-LAN",
       "hostControlConfirmTitle": "Cho phép máy khách MCP điều khiển máy chủ?",
@@ -762,7 +762,7 @@
     "ai": {
       "screenText": {
         "enabled": "Nhận dạng văn bản",
-        "enabledDescription": "Khi bật, một nút phía trên màn hình đọc văn bản trên đó, và MCP cùng PicoClaw cũng đọc được. Khi tắt, không ai trong số đó đọc được.",
+        "enabledDescription": "Khi bật, một nút phía trên màn hình đọc văn bản trên đó, và MCP cùng ZeroClaw cũng đọc được. Khi tắt, không ai trong số đó đọc được.",
         "switchFailed": "Không thể lưu cài đặt"
       }
     },
@@ -930,9 +930,9 @@
     }
   },
   "picoclaw": {
-    "title": "PicoClaw Trợ lý",
+    "title": "ZeroClaw Trợ lý",
     "empty": "Mở bảng điều khiển và bắt đầu một nhiệm vụ.",
-    "inputPlaceholder": "Mô tả những gì bạn muốn PicoClaw làm",
+    "inputPlaceholder": "Mô tả những gì bạn muốn ZeroClaw làm",
     "newConversation": "Cuộc trò chuyện mới",
     "processing": "Đang xử lý...",
     "agent": {
@@ -948,24 +948,24 @@
     "cancel": "Hủy",
     "status": {
       "connecting": "Đang kết nối với cổng...",
-      "connected": "Phiên PicoClaw đã kết nối",
-      "disconnected": "Phiên PicoClaw đã ngắt kết nối",
+      "connected": "Phiên ZeroClaw đã kết nối",
+      "disconnected": "Phiên ZeroClaw đã ngắt kết nối",
       "stopped": "Đã gửi yêu cầu dừng",
-      "runtimeStarted": "Runtime PicoClaw đã bắt đầu",
-      "runtimeStartFailed": "Không khởi động được runtime PicoClaw",
-      "runtimeStopped": "Runtime PicoClaw đã dừng",
-      "runtimeStopFailed": "Không dừng được runtime PicoClaw",
+      "runtimeStarted": "Runtime ZeroClaw đã bắt đầu",
+      "runtimeStartFailed": "Không khởi động được runtime ZeroClaw",
+      "runtimeStopped": "Runtime ZeroClaw đã dừng",
+      "runtimeStopFailed": "Không dừng được runtime ZeroClaw",
       "controlSwitchedToMCP": "Quyền điều khiển đã chuyển sang dịch vụ MCP bên ngoài"
     },
     "connection": {
       "runtime": {
         "checking": "Đang kiểm tra",
-        "restoring": "Đang khôi phục PicoClaw",
+        "restoring": "Đang khôi phục ZeroClaw",
         "ready": "Runtime đã sẵn sàng",
         "stopped": "Đã dừng runtime",
         "blockedByMCP": "Điều khiển MCP bên ngoài đang hoạt động",
         "readyBlockedByMCP": "Môi trường thực thi đang chạy, nhưng MCP bên ngoài hiện đang điều khiển đầu vào của thiết bị.",
-        "readyWithoutControl": "Môi trường thực thi đang chạy. Hãy cấp quyền điều khiển thiết bị cho PicoClaw trước khi kết nối lại.",
+        "readyWithoutControl": "Môi trường thực thi đang chạy. Hãy cấp quyền điều khiển thiết bị cho ZeroClaw trước khi kết nối lại.",
         "unavailable": "Runtime không khả dụng",
         "configError": "Lỗi cấu hình"
       },
@@ -974,8 +974,8 @@
         "connected": "Đã kết nối",
         "disconnected": "Đã ngắt kết nối",
         "reconnect": "Kết nối lại",
-        "reconnectDescription": "Kết nối lại với phiên PicoClaw đang chạy.",
-        "reconnectBlocked": "PicoClaw cần quyền điều khiển thiết bị trước khi kết nối lại."
+        "reconnectDescription": "Kết nối lại với phiên ZeroClaw đang chạy.",
+        "reconnectBlocked": "ZeroClaw cần quyền điều khiển thiết bị trước khi kết nối lại."
       },
       "run": {
         "idle": "Nhàn rỗi",
@@ -988,13 +988,13 @@
       "screenshot": "Ảnh chụp màn hình"
     },
     "overlay": {
-      "locked": "PicoClaw đang điều khiển thiết bị. Việc nhập thủ công bị tạm dừng."
+      "locked": "ZeroClaw đang điều khiển thiết bị. Việc nhập thủ công bị tạm dừng."
     },
     "control": {
-      "picoclaw": "Điều khiển thiết bị: PicoClaw",
-      "picoclawDescription": "PicoClaw có thể gửi thao tác bàn phím và chuột. Thao tác nhập thủ công có thể bị tạm dừng.",
+      "picoclaw": "Điều khiển thiết bị: ZeroClaw",
+      "picoclawDescription": "ZeroClaw có thể gửi thao tác bàn phím và chuột. Thao tác nhập thủ công có thể bị tạm dừng.",
       "mcp": "Điều khiển thiết bị: MCP bên ngoài",
-      "mcpDescription": "MCP bên ngoài có thể gửi thao tác nhập đến thiết bị. PicoClaw sẽ không giành quyền điều khiển đầu vào.",
+      "mcpDescription": "MCP bên ngoài có thể gửi thao tác nhập đến thiết bị. ZeroClaw sẽ không giành quyền điều khiển đầu vào.",
       "off": "Điều khiển thiết bị: thủ công / không dùng AI",
       "offDescription": "AI sẽ không gửi thao tác bàn phím hoặc chuột. Bạn vẫn có thể điều khiển thủ công.",
       "transitioning": "Điều khiển thiết bị: đang chuyển đổi",
@@ -1004,25 +1004,25 @@
       "releasing": "Releasing...",
       "switching": "Switching...",
       "releasingLabel": "Điều khiển thiết bị: đang trả lại quyền điều khiển",
-      "releasingDescription": "Đang trả lại quyền điều khiển thiết bị. PicoClaw đã ngừng gửi thao tác nhập.",
-      "granted": "Đã cấp quyền điều khiển PicoClaw",
-      "released": "Đã nhả quyền điều khiển PicoClaw",
-      "grantFailed": "Không thể cấp quyền điều khiển PicoClaw",
-      "releaseFailed": "Không thể nhả quyền điều khiển PicoClaw",
-      "grantConfirmTitle": "Chuyển điều khiển thiết bị sang PicoClaw?",
+      "releasingDescription": "Đang trả lại quyền điều khiển thiết bị. ZeroClaw đã ngừng gửi thao tác nhập.",
+      "granted": "Đã cấp quyền điều khiển ZeroClaw",
+      "released": "Đã nhả quyền điều khiển ZeroClaw",
+      "grantFailed": "Không thể cấp quyền điều khiển ZeroClaw",
+      "releaseFailed": "Không thể nhả quyền điều khiển ZeroClaw",
+      "grantConfirmTitle": "Chuyển điều khiển thiết bị sang ZeroClaw?",
       "grantConfirmDesc": "Các thao tác ghi thiết bị của MCP bên ngoài sẽ bị gián đoạn."
     },
     "install": {
-      "install": "Cài đặt PicoClaw",
-      "installing": "Đang cài đặt PicoClaw",
-      "success": "PicoClaw cài đặt thành công",
-      "failed": "Không cài đặt được PicoClaw",
+      "install": "Cài đặt ZeroClaw",
+      "installing": "Đang cài đặt ZeroClaw",
+      "success": "ZeroClaw cài đặt thành công",
+      "failed": "Không cài đặt được ZeroClaw",
       "uninstalling": "Đang gỡ cài đặt runtime...",
       "uninstalled": "Đã gỡ cài đặt thành công runtime.",
       "uninstallFailed": "Gỡ cài đặt không thành công.",
-      "requiredTitle": "PicoClaw chưa được cài đặt",
-      "requiredDescription": "Cài đặt PicoClaw trước khi bắt đầu runtime PicoClaw.",
-      "progressDescription": "PicoClaw đang được tải xuống và cài đặt.",
+      "requiredTitle": "ZeroClaw chưa được cài đặt",
+      "requiredDescription": "Cài đặt ZeroClaw trước khi bắt đầu runtime ZeroClaw.",
+      "progressDescription": "ZeroClaw đang được tải xuống và cài đặt.",
       "stages": {
         "preparing": "Đang chuẩn bị",
         "downloading": "Đang tải xuống",
@@ -1036,7 +1036,7 @@
     },
     "model": {
       "requiredTitle": "Cần có cấu hình mô hình",
-      "requiredDescription": "Định cấu hình mô hình PicoClaw trước khi sử dụng trò chuyện PicoClaw.",
+      "requiredDescription": "Định cấu hình mô hình ZeroClaw trước khi sử dụng trò chuyện ZeroClaw.",
       "docsTitle": "Hướng dẫn cấu hình",
       "docsDesc": "Các mô hình và giao thức được hỗ trợ",
       "menuLabel": "Cấu hình mô hình",
@@ -1054,8 +1054,8 @@
     },
     "uninstall": {
       "menuLabel": "Gỡ cài đặt",
-      "confirmTitle": "Gỡ cài đặt PicoClaw",
-      "confirmContent": "Bạn có chắc chắn muốn gỡ cài đặt PicoClaw không? Thao tác này sẽ xóa tệp thực thi và tất cả các tệp cấu hình.",
+      "confirmTitle": "Gỡ cài đặt ZeroClaw",
+      "confirmContent": "Bạn có chắc chắn muốn gỡ cài đặt ZeroClaw không? Thao tác này sẽ xóa tệp thực thi và tất cả các tệp cấu hình.",
       "confirmOk": "Gỡ cài đặt",
       "confirmCancel": "Hủy"
     },
@@ -1063,7 +1063,7 @@
       "title": "Lịch sử",
       "loading": "Đang tải phiên...",
       "emptyTitle": "Chưa có lịch sử",
-      "emptyDescription": "Các phiên PicoClaw trước đó sẽ xuất hiện ở đây.",
+      "emptyDescription": "Các phiên ZeroClaw trước đó sẽ xuất hiện ở đây.",
       "loadFailed": "Không tải được lịch sử phiên",
       "deleteFailed": "Không xóa được phiên",
       "deleteConfirmTitle": "Xóa phiên",
@@ -1073,17 +1073,17 @@
       "messageCount_other": "{{count}} tin nhắn"
     },
     "config": {
-      "startRuntime": "Bắt đầu PicoClaw",
-      "stopRuntime": "Dừng PicoClaw"
+      "startRuntime": "Bắt đầu ZeroClaw",
+      "stopRuntime": "Dừng ZeroClaw"
     },
     "start": {
-      "enableConfirmTitle": "Chuyển quyền điều khiển sang PicoClaw?",
-      "enableConfirmDesc": "Khởi động PicoClaw sẽ tắt dịch vụ MCP bên ngoài.",
-      "enableConfirmOk": "Bắt đầu PicoClaw",
+      "enableConfirmTitle": "Chuyển quyền điều khiển sang ZeroClaw?",
+      "enableConfirmDesc": "Khởi động ZeroClaw sẽ tắt dịch vụ MCP bên ngoài.",
+      "enableConfirmOk": "Bắt đầu ZeroClaw",
       "enableConfirmCancel": "Hủy",
-      "title": "Bắt đầu PicoClaw",
-      "description": "Bắt đầu runtime để sử dụng trợ lý PicoClaw.",
-      "switchFromMCP": "Switch to PicoClaw and start",
+      "title": "Bắt đầu ZeroClaw",
+      "description": "Bắt đầu runtime để sử dụng trợ lý ZeroClaw.",
+      "switchFromMCP": "Switch to ZeroClaw and start",
       "takeoverAndStart": "Take over and start"
     },
     "moreActions": "Thao tác khác"

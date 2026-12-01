@@ -346,24 +346,6 @@ Snapshot gather()
 		t.before = fingerprint(t.paths, t.trees);
 		add_target(std::move(t));
 	}
-	// A legacy optional service has no OpenRC daemon record.
-	struct Legacy {
-		const char *name, *comm, *script;
-	};
-	for (const Legacy &spec : {Legacy{"picoclaw", "picoclaw", "S96picoclaw"}}) {
-		bool found = false;
-		if (s.targets)
-			for (const auto &t : *s.targets)
-				if (t.name == spec.name) found = true;
-		if (found) continue;
-		Target t{spec.name, "legacy", std::vector<std::string>{std::string("/usr/libexec/nanokvm/legacy/") + spec.script}, {}, {}, {}};
-		for (const auto &p : all)
-			if (p.name == spec.comm) add_process(t, p);
-		if (t.pids && !t.pids->empty()) {
-			t.before = fingerprint(t.paths, std::nullopt);
-			add_target(std::move(t));
-		}
-	}
 	Target vpn{"openvpn", "openvpn", std::vector<std::string>{"/usr/sbin/openvpn"}, {}, {}, {}};
 	for (const auto &p : all)
 		if (p.name == "openvpn" && managed_vpn(p.pid)) add_process(vpn, p);
@@ -566,14 +548,16 @@ std::string stop_vpn(const Target &t)
 	return "OpenVPN did not exit; retained process, manual restart required";
 }
 
-// A target the updater of an earlier release saved for a running tailscaled or dnsmasq: the init script first, then
-// the process's executable and mapped files. The scripts, which nothing started, are gone from the package.
+// A target the updater of an earlier release saved for a running tailscaled, dnsmasq or PicoClaw gateway: the init
+// script first, then the process's executable and mapped files. The scripts are gone from the package (PicoClaw's
+// gateway is stopped by nanokvm-base's post-upgrade).
 bool retired_legacy(const Target &t)
 {
 	if (t.kind != "legacy" || !t.paths || t.paths->empty()) return false;
 	const std::string &script = (*t.paths)[0];
 	return (t.name == "tailscaled" && script == "/usr/libexec/nanokvm/legacy/S98tailscaled") ||
-	       (t.name == "dnsmasq" && script == "/usr/libexec/nanokvm/legacy/S80dnsmasq");
+	       (t.name == "dnsmasq" && script == "/usr/libexec/nanokvm/legacy/S80dnsmasq") ||
+	       (t.name == "picoclaw" && script == "/usr/libexec/nanokvm/legacy/S96picoclaw");
 }
 
 // Whether a file of such a target other than the script changed: the process then runs replaced code.

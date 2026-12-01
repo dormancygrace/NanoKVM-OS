@@ -163,5 +163,17 @@ int main()
 		later.join();
 		CHECK(r.state == "ok" && ms_since(start) < 1500, std::to_string(ms_since(start)));
 	}
+	for (int calls : {4, 5}) {
+		// Given up while a cursor query arrives: after the wait for the port (the 4th question) it is not read,
+		// and before its answer is written (the 5th) the answer is not sent.
+		Host host([](const std::string &) { return std::string(); });
+		int asked = 0;
+		auto r = serial_exchange::run(host.port, "", 2000ms, 4096, [&] {
+			if (++asked == 3) host.print("\x1b[6n");  // the port is prepared; the read begins
+			return asked >= calls;
+		});
+		std::this_thread::sleep_for(100ms);
+		CHECK(r.state == (calls == 4 ? "ok" : "cancelled") && host.received.empty(), r.state + " " + std::to_string(host.received.size()));
+	}
 	return finish("serial_exchange");
 }

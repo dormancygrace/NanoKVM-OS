@@ -677,6 +677,14 @@ struct Remote {
 		return error.empty() ? "HID write failed" : error;
 	}
 	void write_quiet(HidDevice d, const Report &r) const { (void)write_release(d, r); }
+	// The release that ends a press: written also when a takeover cancelled the operation during the hold, so the
+	// key or button comes up; the cancel's cause comes first, then the write's error.
+	std::string finish(HidDevice d, const Report &r) const
+	{
+		auto error = write_release(d, r);
+		if (auto c = context_error(); !c.empty()) return c;
+		return error;
+	}
 
 	std::string type_text(const std::vector<Report> &reports, long long delay_ms) const
 	{
@@ -711,7 +719,7 @@ struct Remote {
 			write_quiet(HidDevice::media, up);
 			return e;
 		}
-		return write(HidDevice::media, up);
+		return finish(HidDevice::media, up);
 	}
 
 	std::string press_keys(const Report &report, long long hold_ms) const
@@ -726,7 +734,7 @@ struct Remote {
 			write_quiet(HidDevice::keyboard, key_up);
 			return e;
 		}
-		return write(HidDevice::keyboard, key_up);
+		return finish(HidDevice::keyboard, key_up);
 	}
 
 	std::string move_absolute(double x, double y) const
@@ -756,7 +764,7 @@ struct Remote {
 			write_quiet(HidDevice::absolute, release);
 			return e;
 		}
-		return write(HidDevice::absolute, release);
+		return finish(HidDevice::absolute, release);
 	}
 
 	std::string move_relative(long long dx, long long dy) const

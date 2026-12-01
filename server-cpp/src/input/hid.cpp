@@ -533,8 +533,11 @@ private:
 		if (!relative_.write(relative_release(), error)) log::warn("failed to release HID state during control switch: release relative mouse: {}", error);
 		if (!absolute_.write(absolute_release({}), error)) log::warn("failed to release HID state during control switch: release absolute mouse: {}", error);
 		if (media_ready()) {
-			if (!absolute_.write_raw(consumer_release(), error) || !absolute_.write_raw(system_release(), error))
-				log::warn("failed to release HID state during control switch: release media keys: {}", error);
+			// Each report ID on its own: a failed Consumer release must not leave a System key down.
+			if (!absolute_.write_raw(consumer_release(), error))
+				log::warn("failed to release HID state during control switch: release media key: {}", error);
+			if (!absolute_.write_raw(system_release(), error))
+				log::warn("failed to release HID state during control switch: release system key: {}", error);
 		}
 	}
 

@@ -100,9 +100,10 @@ struct Capabilities {
 	bool keyboard = false;
 	int keyboard_max_usage = 0x65;
 	bool media = false;
-	// The protocol the host selected for the boot keyboard: "boot" (firmware: a BIOS or UEFI setup, a boot loader),
-	// "report" (an operating system), or "" where the kernel cannot tell (GADGET_HID_READ_PROTOCOL, kernel patch
-	// 0094) or the keyboard is off.
+	// The HID protocol of the boot keyboard: "boot" (the host selected it, as firmware such as a BIOS or UEFI setup
+	// usually does), "report" (the default, also before any host selected one; what operating systems usually use),
+	// or "" where the kernel cannot tell (GADGET_HID_READ_PROTOCOL, kernel patch 0094) or the keyboard is off. It
+	// does not by itself show whether firmware or an operating system runs.
 	std::string keyboard_protocol;
 };
 Capabilities capabilities();

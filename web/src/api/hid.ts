@@ -41,7 +41,8 @@ export type HidCapabilities = {
   keyboard: boolean;
   keyboardMaxUsage: number;
   mediaKeys: boolean;
-  // boot: the host is in its firmware; report: an operating system; '': unknown
+  // The boot keyboard's HID protocol: boot (selected by the host, usually
+  // firmware), report (the default; usually an operating system), '': unknown
   keyboardProtocol: '' | 'boot' | 'report';
 };
 export function getCapabilities() {

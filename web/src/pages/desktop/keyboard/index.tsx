@@ -4,6 +4,7 @@ import { useAtomValue } from 'jotai';
 import { useTranslation } from 'react-i18next';
 
 import { getCapabilities } from '@/api/hid.ts';
+import { usbCompositionChangedEvent } from '@/api/virtual-device.ts';
 import { getOperatingSystem } from '@/lib/browser.ts';
 import { KeyboardReport } from '@/lib/keyboard.ts';
 import { isModifier, isUnsendableKey, setKeyboardMaxUsage } from '@/lib/keymap';
@@ -34,12 +35,35 @@ export const Keyboard = () => {
   // Keys of the HID-only profile's missing range, each reported once.
   const reportedUnsendable = useRef(new Set<string>());
 
+  // The keys the USB profile's keyboard takes: read again when the profile
+  // changes or the connection comes back (the device may have restarted with
+  // another profile). Only the latest answer counts.
   useEffect(() => {
-    getCapabilities()
-      .then((rsp) => {
-        if (rsp.code === 0) setKeyboardMaxUsage(rsp.data.keyboardMaxUsage);
-      })
-      .catch(() => {});
+    let generation = 0;
+    function refresh() {
+      const current = ++generation;
+      getCapabilities()
+        .then((rsp) => {
+          if (current === generation && rsp.code === 0) {
+            setKeyboardMaxUsage(rsp.data.keyboardMaxUsage);
+          }
+        })
+        .catch(() => {});
+    }
+    function connectionChanged() {
+      if (client.getConnectionStatus() === 'connected') refresh();
+    }
+
+    refresh();
+    const unsubscribe = client.subscribeConnectionStatus(connectionChanged);
+    window.addEventListener('nanokvm:usb-updated', refresh);
+    window.addEventListener(usbCompositionChangedEvent, refresh);
+    return () => {
+      generation++;
+      unsubscribe();
+      window.removeEventListener('nanokvm:usb-updated', refresh);
+      window.removeEventListener(usbCompositionChangedEvent, refresh);
+    };
   }, []);
 
   // Send key event helper

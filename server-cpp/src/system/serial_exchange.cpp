@@ -109,6 +109,11 @@ std::string plain_text(const std::string &data)
 	return out;
 }
 
+// Before something is sent: how long the port must be quiet for what came before to count as over, and how long
+// that is waited for at most.
+constexpr auto settle_quiet = std::chrono::milliseconds(60);
+constexpr auto settle_limit = std::chrono::milliseconds(400);
+
 Result run(const std::string &device, const std::string &send, std::chrono::milliseconds wait, std::size_t max_bytes,
            const std::function<bool()> &cancelled, std::chrono::milliseconds quiet)
 {
@@ -122,6 +127,11 @@ Result run(const std::string &device, const std::string &send, std::chrono::mill
 		::close(fd);
 		return {"error", {}, false};
 	}
+	// What the port gets back when the exchange ends is its settings as they were, except the echo. A gadget port
+	// keeps its settings between opens, and one that echoes (the default of a port nobody has used yet) answers
+	// the host with the host's own output the moment it is opened: a login prompt gets its own banner back as
+	// names and passwords. No user of this port wants that echo, so it is not put back.
+	saved.c_lflag &= ~(ECHO | ECHONL);
 	termios raw = saved;
 	raw.c_iflag &= ~(IGNBRK | BRKINT | PARMRK | ISTRIP | INLCR | IGNCR | ICRNL | IXON);
 	raw.c_oflag &= ~OPOST;
@@ -143,9 +153,13 @@ Result run(const std::string &device, const std::string &send, std::chrono::mill
 	// (cancelled while the line was prepared: nothing is dropped from the port and nothing is typed)
 	if (given_up()) return done({"cancelled", {}, false});
 	if (!send.empty()) {
-		// What was sent before (a banner, an old prompt) is not the answer to this. Bounded: a host that prints
-		// without pause must not hold the call here.
-		for (std::size_t dropped_bytes = 0; dropped_bytes < 256 * 1024;) {
+		// What was sent before (a banner, an old prompt) is not the answer to this. What the host wrote while the
+		// port was closed reaches it a few milliseconds after it is opened, so the port is read until it has been
+		// quiet for a moment. Bounded in time and size: a host that prints without pause must not hold the call.
+		auto settle_end = Clock::now() + settle_limit;
+		for (std::size_t dropped_bytes = 0; dropped_bytes < 256 * 1024 && Clock::now() < settle_end && !given_up();) {
+			pollfd p{fd, POLLIN, 0};
+			if (::poll(&p, 1, static_cast<int>(settle_quiet.count())) <= 0) break;
 			ssize_t n = ::read(fd, buf, sizeof buf);
 			if (n <= 0) break;
 			dropped_bytes += static_cast<std::size_t>(n);

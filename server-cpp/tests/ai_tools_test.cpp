@@ -103,7 +103,7 @@ int main(int argc, char **argv)
 	      tools::json(tools::current()));
 
 	// What this server does not know in the file stays through a change (a later version's choice), and is no
-	// permission meanwhile; a file that is not an object is an error, and the defaults apply.
+	// permission meanwhile; a file that is not an object is an error and allows nothing, until a change replaces it.
 	std::ofstream(tools::permissions_file) << R"({"agent":{"power":"ask","shell":"allow","type_text":"deny"},"later":{"x":1}})";
 	p = tools::current();
 	CHECK(!p.allows(Who::agent, "power") && !p.allows(Who::agent, "type_text") && !p.allows(Who::agent, "shell"));
@@ -112,8 +112,10 @@ int main(int argc, char **argv)
 	CHECK(has(saved, R"("power":"ask")") && has(saved, R"("shell":"allow")") && has(saved, R"("later":{"x":1})") && has(saved, R"("wake_on_lan":"deny")"), saved);
 	std::ofstream(tools::permissions_file) << "[1]";
 	std::string error;
-	CHECK(!tools::load(p, error) && !error.empty() && tools::current().allows(Who::agent, "screenshot") && !tools::current().allows(Who::agent, "power"));
-	CHECK(!tools::change(Who::agent, {{"power", "allow"}}).empty() && file_text(tools::permissions_file) == "[1]");
+	CHECK(!tools::load(p, error) && !error.empty() && !tools::current().allows(Who::agent, "screenshot") && !tools::current().allows(Who::mcp, "screenshot"));
+	CHECK(has(tools::json(tools::current()), R"("damaged":true)"));
+	CHECK(tools::change(Who::agent, {{"power", "allow"}}).empty() && file_text(tools::permissions_file) == "{\"agent\":{\"power\":\"allow\"}}\n", file_text(tools::permissions_file));
+	CHECK(tools::current().allows(Who::agent, "power") && tools::current().allows(Who::mcp, "screenshot") && !has(tools::json(tools::current()), "damaged"));
 	std::filesystem::remove(tools::permissions_file);
 
 	// --- The tools of a caller ---

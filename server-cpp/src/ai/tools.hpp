@@ -40,6 +40,8 @@ struct Info {
 	// user first; an MCP client's host tools need the MCP's own host control switch instead.
 	Choice agent_default;
 	bool mcp_default;
+	// A host control tool: an MCP client gets it only while the MCP's own "Allow host control" switch is on.
+	bool host;
 };
 // Every tool, in the page's order.
 const std::vector<Info> &catalogue();
@@ -58,25 +60,33 @@ struct Permissions {
 	// The agent's choice for the tool (deny for an unknown one).
 	Choice agent_choice(std::string_view tool) const;
 };
-// The saved choices; an absent file is none. false with error when the file cannot be read or is not such a file:
+// The saved choices; an absent file is none. false with error when the file cannot be read or is not such a file
+// (not an object, a client's part that is not an object, a tool of the catalogue with anything but a choice):
 // permissions then allow nothing.
 bool load(Permissions &permissions, std::string &error);
 // The choices now, for one request: a file that cannot be read allows nothing, with the error logged.
 Permissions current();
-// Changes choices and saves: changes maps a tool to "allow", "deny", for the agent also "ask", or "default" (the
-// choice is forgotten). "" or the error; nothing is saved when a name or a value is not known. A file that is not
-// a permissions file is replaced by the changes alone, which is how the page repairs it.
+// A change of the choices: per client, a tool to "allow", "deny", for the agent also "ask", or "default" (the
+// choice is forgotten). reset first forgets every choice of both clients.
+struct Changes {
+	std::map<std::string, std::string> agent, mcp;
+	bool reset = false;
+};
+// Changes choices and saves, both clients in one write: "" or the error; nothing is saved when a name or a value
+// is not known, or when the write fails. A file whose choices cannot be read is changed only with reset, which
+// writes it anew: a change to one tool would otherwise give every other tool its default.
+std::string change(const Changes &changes);
+// The same for one client.
 std::string change(Who who, const std::map<std::string, std::string> &changes);
-// "" when change would take these changes, else its error for the first name or value it would not: for a caller
-// that saves two sections and must refuse both when either is wrong.
+// "" when change would take these changes for who, else its error for the first name or value it would not.
 std::string check(Who who, const std::map<std::string, std::string> &changes);
 // Whether the tool is allowed for who now.
 bool allowed(Who who, std::string_view tool);
 
 // The catalogue with the choices, as the page reads it:
 // {"tools":[{"name":"power","group":"power","agent":"ask","agentDefault":"ask","mcp":"allow","mcpDefault":"allow",
-// "available":true}]}, with "damaged":true when the choices could not be read (every tool then shows as off).
-// available: the names of the tools this device has now (mcp::available_tools).
+// "host":true,"available":true}]}, with "damaged":true when the choices could not be read (every tool then shows
+// as off). available: the names of the tools this device has now (mcp::available_tools).
 std::string json(const Permissions &permissions, const std::vector<std::string> &available);
 
 } // namespace nkos::ai::tools

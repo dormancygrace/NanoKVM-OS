@@ -261,7 +261,19 @@ void on_update(State &s, const Value &update)
 		std::string name = text_of(update.get("name"));
 		if (name.empty()) name = text_of(update.get("title"));
 		p.set("name", Value::string(name));
-		if (const Value *input = update.get("rawInput")) p.set("input", *input);
+		if (const Value *input = update.get("rawInput")) {
+			Value shown = *input;
+			// What is typed into the host's console is not for the chat's status line or the overlay on the
+			// remote screen: the console may be at a password prompt.
+			// The page is told only whether the call types at all (text, or a bare Enter) or just reads.
+			if (name.ends_with("serial_console") && shown.is_object()) {
+				const Value *text = shown.get("text"), *enter = shown.get("enter");
+				bool typed = text && text->is_string() && !text->str.empty();
+				shown.set("sends", Value::boolean(typed || (enter && enter->is_bool() && enter->b)));
+				shown.erase("text");
+			}
+			p.set("input", shown);
+		}
 		send(s, "tool.call", p, text_of(update.get("toolCallId")));
 	}
 }
@@ -772,7 +784,9 @@ public:
 			std::string id = payload && payload->is_object() ? text_of(payload->get("id")) : std::string();
 			std::string decision = payload && payload->is_object() ? text_of(payload->get("decision")) : std::string();
 			auto it = s_->confirms.find(id);
-			if (it != s_->confirms.end() && (decision == "once" || decision == "chat" || decision == "deny")) {
+			// The first answer to a question is its answer: a second one (another tab, a double click) that
+			// comes before the waiting call has taken the first does not replace it.
+			if (it != s_->confirms.end() && !it->second.answered && (decision == "once" || decision == "chat" || decision == "deny")) {
 				it->second.answered = true;
 				it->second.decision = decision;
 				s_->cv.notify_all();
@@ -825,7 +839,10 @@ public:
 	{
 		const char *ended = "the prompt this call belongs to has ended";
 		std::unique_lock lock(s_->mu);
-		if (s_->open_run != run_) {
+		// Over: the run is closed, or it is on its way there (the page cancelled it, or it reached a limit): the
+		// worker closes it a moment later, and until then nothing more of it is allowed, asked or not.
+		auto over = [&] { return s_->open_run != run_ || s_->closed || s_->cancel || !s_->stop_reason.empty(); };
+		if (over()) {
 			refusal = ended;
 			return false;
 		}
@@ -840,11 +857,12 @@ public:
 		send(*s_, "tool.confirm", ask, id);
 		// The run's end (a cancel, a limit, the chat closing) ends the wait: the call is then refused.
 		// So does "for this chat" given to another question about the same tool.
-		s_->cv.wait_for(lock, confirm_wait, [&] { return s_->confirms[id].answered || s_->open_run != run_ || s_->closed || s_->approved.count(tool); });
+		s_->cv.wait_for(lock, confirm_wait, [&] { return s_->confirms[id].answered || over() || s_->approved.count(tool); });
 		State::Confirm answer = s_->confirms[id];
 		s_->confirms.erase(id);
-		// A run that ended wins over an answer that came with its end: a cancelled run does nothing more.
-		std::string decision = s_->open_run != run_ || s_->closed ? "ended" : answer.answered ? answer.decision : s_->approved.count(tool) ? "chat" : "timeout";
+		// A run that is over wins over an answer that came with its end: a cancelled run does nothing more, and
+		// its answer allows nothing for the rest of the chat either.
+		std::string decision = over() ? "ended" : answer.answered ? answer.decision : s_->approved.count(tool) ? "chat" : "timeout";
 		if (decision == "chat" && s_->approved.insert(tool).second) s_->cv.notify_all();
 		// The page takes the question away, whoever settled it.
 		Value settled = Value::object();
@@ -931,6 +949,11 @@ std::unique_ptr<ToolRun> admit_tool(const std::string &chat_id, std::uint64_t ti
 	for (const auto &s : agents_of(chat_id)) {
 		std::lock_guard lock(s->mu);
 		if (!s->open_run || s->open_run != ticket) continue;
+		// (cancelled by the page: the run is still open until the worker has closed it, and takes no more calls)
+		if (s->cancel) {
+			error = "the prompt this call belongs to was cancelled";
+			return nullptr;
+		}
 		if (s->max_steps > 0 && s->steps >= s->max_steps) {
 			if (s->stop_reason.empty()) {
 				s->stop_reason = "the run reached its limit of " + std::to_string(s->max_steps) + " tool calls";

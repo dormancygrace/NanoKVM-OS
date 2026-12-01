@@ -47,25 +47,29 @@ std::size_t osc(const std::string &in, std::size_t i)
 }
 std::size_t esc(const std::string &in, std::size_t i) { return i + 1 < in.size() && in[i + 1] != '[' && in[i + 1] != ']' ? 2 : 0; }
 
-// Writes all of data, waiting for the device to take it (at most a second in all).
-bool write_all(int fd, const std::string &data)
+enum class Written { all, failed, cancelled };
+
+// Writes all of data, waiting for the device to take it (at most a second in all). cancelled is asked before
+// every piece: what is not yet written when it says so is not written.
+Written write_all(int fd, const std::string &data, const std::function<bool()> &cancelled = {})
 {
 	auto deadline = Clock::now() + std::chrono::seconds(1);
 	std::size_t off = 0;
 	while (off < data.size()) {
+		if (cancelled && cancelled()) return Written::cancelled;
 		ssize_t n = ::write(fd, data.data() + off, data.size() - off);
 		if (n > 0) {
 			off += static_cast<std::size_t>(n);
 			continue;
 		}
 		if (n < 0 && errno == EINTR) continue;
-		if (n < 0 && errno != EAGAIN) return false;
+		if (n < 0 && errno != EAGAIN) return Written::failed;
 		auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now()).count();
-		if (left <= 0) return false;
+		if (left <= 0) return Written::failed;
 		pollfd p{fd, POLLOUT, 0};
-		::poll(&p, 1, static_cast<int>(left));
+		::poll(&p, 1, static_cast<int>(std::min<long long>(left, 100)));
 	}
-	return true;
+	return Written::all;
 }
 
 } // namespace
@@ -108,6 +112,9 @@ std::string plain_text(const std::string &data)
 Result run(const std::string &device, const std::string &send, std::chrono::milliseconds wait, std::size_t max_bytes,
            const std::function<bool()> &cancelled, std::chrono::milliseconds quiet)
 {
+	// A call that was cancelled while it waited for the port touches nothing.
+	auto given_up = [&] { return cancelled && cancelled(); };
+	if (given_up()) return {"cancelled", {}, false};
 	int fd = ::open(device.c_str(), O_RDWR | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
 	if (fd < 0) return {errno == ENOENT || errno == ENXIO || errno == ENODEV ? "unavailable" : "error", {}, false};
 	termios saved{};
@@ -133,6 +140,8 @@ Result run(const std::string &device, const std::string &send, std::chrono::mill
 		return r;
 	};
 	char buf[4096];
+	// (cancelled while the line was prepared: nothing is dropped from the port and nothing is typed)
+	if (given_up()) return done({"cancelled", {}, false});
 	if (!send.empty()) {
 		// What was sent before (a banner, an old prompt) is not the answer to this. Bounded: a host that prints
 		// without pause must not hold the call here.
@@ -141,7 +150,8 @@ Result run(const std::string &device, const std::string &send, std::chrono::mill
 			if (n <= 0) break;
 			dropped_bytes += static_cast<std::size_t>(n);
 		}
-		if (!write_all(fd, send)) return done({"error", {}, false});
+		Written written = given_up() ? Written::cancelled : write_all(fd, send, cancelled);
+		if (written != Written::all) return done({written == Written::cancelled ? "cancelled" : "error", {}, false});
 	}
 	// The raw bytes are bounded too: a host that floods the port does not grow this without end.
 	const std::size_t raw_limit = std::max<std::size_t>(max_bytes * 4, 64 * 1024);
@@ -163,7 +173,7 @@ Result run(const std::string &device, const std::string &send, std::chrono::mill
 				std::size_t queries = 0;
 				for (std::size_t at = data.find(query); at != std::string::npos; at = data.find(query, at + 1)) queries++;
 				for (; answered < queries; answered++)
-					if (!write_all(fd, reply)) return done({"error", {}, false});
+					if (write_all(fd, reply) != Written::all) return done({"error", {}, false});
 				if (data.size() > raw_limit) {
 					// The start goes (with it, the count of answered queries starts again on what is left).
 					data.erase(0, data.size() - raw_limit / 2);

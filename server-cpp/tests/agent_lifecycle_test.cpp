@@ -439,8 +439,47 @@ int main(int argc, char **argv)
 			// (at once, not when the second question's own time runs out)
 			CHECK(ms_now() - answered < 5000);
 		}
-		CHECK(!ask("serial_console", "", refusal) && refusal.find("has ended") != std::string::npos && c->count("tool.confirm ") == 6, refusal);
+		// The first answer is the answer: a refusal is not turned into a yes by a second message.
+		{
+			auto call = admit_tool(c->id, t, why);
+			bool ok = true;
+			std::thread asking([&] { ok = call && call->confirm("virtual_media", nkos::ai::json::Value::object(), refusal); });
+			std::string id = c->confirm_id("virtual_media");
+			for (const char *decision : {"deny", "once"})
+				c->link->send_text("{\"type\":\"tool.answer\",\"payload\":{\"id\":\"" + id + "\",\"decision\":\"" + decision + "\"}}");
+			asking.join();
+			CHECK(!ok && refusal.find("refused") != std::string::npos, refusal);
+		}
+		// A cancel is final: a yes that arrives after it, before the run has been closed, allows nothing, now or
+		// for the rest of the chat, and the cancelled run takes no further call.
+		{
+			auto call = admit_tool(c->id, t, why);
+			bool ok = true;
+			std::thread asking([&] { ok = call && call->confirm("capture", nkos::ai::json::Value::object(), refusal); });
+			std::string id = c->confirm_id("capture");
+			c->cancel();
+			c->link->send_text("{\"type\":\"tool.answer\",\"payload\":{\"id\":\"" + id + "\",\"decision\":\"chat\"}}");
+			asking.join();
+			CHECK(!ok && refusal.find("has ended") != std::string::npos, refusal);
+			auto late = admit_tool(c->id, t, why);
+			CHECK(!late, why);
+		}
 		CHECK(c->stopped(1, 5s));
+		c->prompt("again");
+		t = ticket(c->id, t);
+		{
+			// (the "chat" given after the cancel was not kept: the tool asks again in the next run)
+			auto call = admit_tool(c->id, t, why);
+			bool ok = false;
+			std::thread asking([&] { ok = call && call->confirm("capture", nkos::ai::json::Value::object(), refusal); });
+			std::string id = c->confirm_id("capture");
+			CHECK(!id.empty());
+			c->link->send_text("{\"type\":\"tool.answer\",\"payload\":{\"id\":\"" + id + "\",\"decision\":\"deny\"}}");
+			asking.join();
+			CHECK(!ok);
+		}
+		CHECK(!ask("serial_console", "", refusal) && refusal.find("has ended") != std::string::npos && c->count("tool.confirm ") == 9, refusal);
+		CHECK(c->stopped(2, 5s));
 		c->close();
 		CHECK(finished());
 	}

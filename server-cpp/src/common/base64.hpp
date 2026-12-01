@@ -4,10 +4,13 @@
 // is not of the alphabet, a missing or misplaced '=', and data after the padding.
 //
 // Written for the large values that still travel as base64 (a screenshot in an MCP answer, a picture in a webhook):
-// the output is sized once and written through a pointer, two characters come from one table entry, and decoding
-// reads the text as it is, without a cleaned copy. append() encodes straight into a string that is being built.
+// the output is sized once, two characters come from one table entry, eight characters are stored as one aligned
+// word, and decoding reads the text as it is, without a cleaned copy. append() encodes straight into a string that
+// is being built: on the device the memory for a result costs more than the encoding, so the result is best
+// written where it is needed.
 
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -16,6 +19,9 @@
 #include <string_view>
 
 namespace nkos::base64 {
+
+// (eight characters are put together as one word, the first in its lowest byte)
+static_assert(std::endian::native == std::endian::little);
 
 
 namespace detail {
@@ -36,20 +42,57 @@ inline constexpr auto values = [] {
 	t['\r'] = t['\n'] = 65;
 	return t;
 }();
+
+// Eight characters for six bytes, the first character in the lowest byte.
+inline std::uint64_t eight(const unsigned char *in)
+{
+	std::uint64_t v = (static_cast<std::uint64_t>(in[0]) << 40) | (static_cast<std::uint64_t>(in[1]) << 32) | (static_cast<std::uint64_t>(in[2]) << 24) |
+	                  (static_cast<std::uint64_t>(in[3]) << 16) | (static_cast<std::uint64_t>(in[4]) << 8) | in[5];
+	return pairs[v >> 36] | (static_cast<std::uint64_t>(pairs[(v >> 24) & 4095]) << 16) | (static_cast<std::uint64_t>(pairs[(v >> 12) & 4095]) << 32) |
+	       (static_cast<std::uint64_t>(pairs[v & 4095]) << 48);
+}
 } // namespace detail
 
 inline std::size_t encoded_size(std::size_t n) { return (n + 2) / 3 * 4; }
 
-// Writes the encoding of data at out (encoded_size(data.size()) characters).
+// Writes the encoding of data at out (encoded_size(data.size()) characters). The characters are made eight at a
+// time and stored as whole aligned words wherever out points: storing them a byte or two at a time is what this
+// costs on a processor without fast unaligned stores.
 inline void encode_to(char *out, std::string_view data)
 {
 	const auto *in = reinterpret_cast<const unsigned char *>(data.data());
 	std::size_t n = data.size(), i = 0;
+	// The bytes to the next word boundary: characters are held back by that many, so that every store is aligned.
+	std::size_t lead = static_cast<std::size_t>(-reinterpret_cast<std::uintptr_t>(out)) & 7;
+	if (n >= 12) {
+		std::uint64_t w = detail::eight(in);
+		i = 6;
+		std::memcpy(out, &w, lead);  // (at most seven bytes, once)
+		out += lead;
+		auto *o = reinterpret_cast<std::uint64_t *>(__builtin_assume_aligned(out, 8));
+		if (lead == 0) {
+			*o++ = w;
+			for (; i + 6 <= n; i += 6) *o++ = detail::eight(in + i);
+			out = reinterpret_cast<char *>(o);
+		} else {
+			unsigned keep = static_cast<unsigned>(8 * lead), rest = 64 - keep;
+			std::uint64_t held = w >> keep;  // 8 - lead characters not yet stored
+			for (; i + 6 <= n; i += 6) {
+				w = detail::eight(in + i);
+				*o++ = held | (w << rest);
+				held = w >> keep;
+			}
+			out = reinterpret_cast<char *>(o);
+			std::memcpy(out, &held, 8 - lead);
+			out += 8 - lead;
+		}
+	}
 	for (; i + 3 <= n; i += 3, out += 4) {
 		unsigned v = (in[i] << 16) | (in[i + 1] << 8) | in[i + 2];
-		std::uint16_t a = detail::pairs[v >> 12], b = detail::pairs[v & 4095];
-		std::memcpy(out, &a, 2);
-		std::memcpy(out + 2, &b, 2);
+		out[0] = detail::alphabet[v >> 18];
+		out[1] = detail::alphabet[(v >> 12) & 63];
+		out[2] = detail::alphabet[(v >> 6) & 63];
+		out[3] = detail::alphabet[v & 63];
 	}
 	if (std::size_t rest = n - i) {
 		unsigned v = in[i] << 16;

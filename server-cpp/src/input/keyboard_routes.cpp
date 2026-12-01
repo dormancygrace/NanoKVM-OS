@@ -354,10 +354,11 @@ void add_keyboard_routes(http::Router &router)
 		}
 		// The host drops keys past the keyboard's usage range (0x65 in the legacy firmware compatibility mode): such
 		// text is refused, not typed with gaps.
-		int max_usage = hid::capabilities().keyboard_max_usage;
+		const auto caps = hid::capabilities();
+		if (!caps.keyboard) return api::err(res, -2, "the USB keyboard is unavailable (Settings > USB)");
 		std::vector<char32_t> beyond;
 		for (char32_t r : runes) {
-			if (map.at(r).code <= max_usage || std::find(beyond.begin(), beyond.end(), r) != beyond.end()) continue;
+			if (map.at(r).code <= caps.keyboard_max_usage || std::find(beyond.begin(), beyond.end(), r) != beyond.end()) continue;
 			beyond.push_back(r);
 			if (beyond.size() > 5) break;
 		}
@@ -365,7 +366,7 @@ void add_keyboard_routes(http::Router &router)
 			std::string list;
 			for (std::size_t i = 0; i < beyond.size() && i < 5; i++) list += (i ? ", " : "") + text::quote_rune(beyond[i]);
 			if (beyond.size() > 5) list += ", ...";
-			return api::err(res, -2, "the keyboard of the legacy firmware compatibility mode has no key for " + list + " (Settings > USB)");
+			return api::err(res, -2, "the current USB keyboard profile has no key for " + list + " (Settings > USB)");
 		}
 		std::size_t keys = 0;
 		for (char32_t r : runes) keys += 1 + follow.count(r);

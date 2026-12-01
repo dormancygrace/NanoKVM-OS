@@ -95,10 +95,14 @@ struct Devices {
 	// screen_state: what the classifier says the screen shows (normal, bsod, console, blank, firmware) and its
 	// score; false with error. available() false or either unset leaves the tool out.
 	std::function<bool()> screen_state_available;
-	std::function<bool(std::string &cls, double &score, std::string &error)> screen_state;
-	// wait_for_screen: a small picture of the screen as it is now, the same size each time; false with error.
-	// Unset leaves the tool out.
+	// cancelled: asked while it waits; true gives the answer up (false with error).
+	std::function<bool(std::string &cls, double &score, std::string &error, const std::function<bool()> &cancelled)> screen_state;
+	// wait_for_screen: a small picture of the screen as it is now, the same size each time, empty while the
+	// computer sends no signal; false with error (the capture is off, no picture in time). Unset leaves the tool
+	// out. thumb_width x thumb_height: the size of one plane of the picture, for finding a change in a part of
+	// it; 0 compares whole pictures only.
 	std::function<bool(std::vector<unsigned char> &thumb, std::string &error)> screen_thumb;
+	int thumb_width = 0, thumb_height = 0;
 	// host_sensors: the sensors' status JSON; on false when the feature is off. Unset leaves the tool out.
 	std::function<std::string(bool &on)> host_sensors;
 	// capture: switches the HDMI capture on or off, "" or the error. Unset leaves the tool out.

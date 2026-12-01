@@ -106,7 +106,7 @@ int main(int argc, char **argv)
 	CHECK(has(page, R"({"name":"capture","group":"device","agent":false,"agentDefault":false,"mcp":true,"mcpDefault":true,"available":false})"), page);
 
 	// What this server does not know in the file stays through a change (a later version's choice), and is no
-	// permission meanwhile; a file that is not an object is an error, and the defaults apply.
+	// permission meanwhile; a file that is not an object is an error and allows nothing, until a change replaces it.
 	std::ofstream(tools::permissions_file) << R"({"agent":{"power":"ask","shell":"allow","type_text":"deny"},"later":{"x":1}})";
 	p = tools::current();
 	CHECK(!p.allows(Who::agent, "power") && !p.allows(Who::agent, "type_text") && !p.allows(Who::agent, "shell"));
@@ -115,8 +115,10 @@ int main(int argc, char **argv)
 	CHECK(has(saved, R"("power":"ask")") && has(saved, R"("shell":"allow")") && has(saved, R"("later":{"x":1})") && has(saved, R"("wake_on_lan":"deny")"), saved);
 	std::ofstream(tools::permissions_file) << "[1]";
 	std::string error;
-	CHECK(!tools::load(p, error) && !error.empty() && tools::current().allows(Who::agent, "screenshot") && !tools::current().allows(Who::agent, "power"));
-	CHECK(!tools::change(Who::agent, {{"power", "allow"}}).empty() && file_text(tools::permissions_file) == "[1]");
+	CHECK(!tools::load(p, error) && !error.empty() && !tools::current().allows(Who::agent, "screenshot") && !tools::current().allows(Who::mcp, "screenshot"));
+	CHECK(has(tools::json(tools::current(), {}), R"("damaged":true)"));
+	CHECK(tools::change(Who::agent, {{"power", "allow"}}).empty() && file_text(tools::permissions_file) == "{\"agent\":{\"power\":\"allow\"}}\n", file_text(tools::permissions_file));
+	CHECK(tools::current().allows(Who::agent, "power") && tools::current().allows(Who::mcp, "screenshot") && !has(tools::json(tools::current(), {}), "damaged"));
 	std::filesystem::remove(tools::permissions_file);
 
 	// --- The tools of a caller ---
@@ -230,7 +232,7 @@ int main(int argc, char **argv)
 	};
 	std::string state_class = "bsod";
 	devices.screen_state_available = [] { return true; };
-	devices.screen_state = [&](std::string &cls, double &score, std::string &) {
+	devices.screen_state = [&](std::string &cls, double &score, std::string &, const std::function<bool()> &) {
 		cls = state_class;
 		score = 0.9312;
 		return true;
@@ -280,7 +282,29 @@ int main(int argc, char **argv)
 	reads = 0;
 	waited = call(devices, agent, "wait_for_screen", R"({"until":"stable","timeoutMs":8000})");
 	CHECK(has(waited, R"(\"changed\":true)") && has(waited, R"(\"stable\":true)") && has(waited, R"(\"timedOut\":false)") && reads >= 8, waited);
-	// No picture: the tool says why.
+	// A screen already at rest is stable without a change, after the still time and well before the timeout.
+	frames = {dark};
+	waited = call(devices, agent, "wait_for_screen", R"({"until":"stable","timeoutMs":8000})");
+	CHECK(has(waited, R"(\"changed\":false)") && has(waited, R"(\"stable\":true)") && has(waited, R"(\"timedOut\":false)"), waited);
+	// A change in one part of the picture (a dialog) counts once the size of the picture is known.
+	std::vector<unsigned char> dialog = dark;
+	for (int y = 32; y < 64; y++)
+		for (int x = 32; x < 64; x++) dialog[std::size_t(y) * 224 + std::size_t(x)] = 250;
+	frames = {dark, dialog};
+	waited = call(devices, agent, "wait_for_screen", R"({"timeoutMs":600})");
+	CHECK(has(waited, R"(\"changed\":false)"), waited);
+	devices.thumb_width = 224;
+	devices.thumb_height = 128;
+	frames = {dark, dialog};
+	reads = 0;
+	waited = call(devices, agent, "wait_for_screen", R"({"timeoutMs":5000})");
+	CHECK(has(waited, R"(\"changed\":true)") && reads == 2, waited);
+	// The signal going away (an empty picture) is a change, and the result says there is none now.
+	frames = {dark, {}};
+	reads = 0;
+	waited = call(devices, agent, "wait_for_screen", R"({"timeoutMs":5000})");
+	CHECK(has(waited, R"(\"changed\":true)") && has(waited, R"(\"signal\":false)"), waited);
+	// No picture for another cause: the tool says why.
 	frames.clear();
 	CHECK(has(call(devices, agent, "wait_for_screen"), "no HDMI signal"));
 

@@ -15,7 +15,7 @@ have, so use the tools you are given and do not assume others:
   its sensors agent runs).
 - Waiting: `wait_for_screen` waits until the screen changes or has stopped changing. Use it after an action
   whose result takes time (a program starting, a page loading, a reboot) instead of taking screenshots in a loop,
-  then take one screenshot.
+  then take one screenshot. It sees a window, a dialog or a page, not a single typed character.
 - Keyboard and mouse: `type_text`, `press_keys`, `click_mouse`, `move_mouse`, `drag_mouse`, `scroll_mouse` and
   `press_media_key`. Mouse positions are normalized [0,1] coordinates of the screen. They work only while the
   user lets the agent control the computer (AI control mode); otherwise the tool says so: tell the user.

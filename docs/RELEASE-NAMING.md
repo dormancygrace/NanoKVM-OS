@@ -11,9 +11,13 @@ uses it for the filename and original-installation metadata.
 | Full SD image | `NanoKVM-OS-v4.0.0.img.zip` | `NanoKVM-OS-v4.0.0-beta.2.img.zip` |
 | APK upstream version | `4.0.0` | `4.0.0_beta2` |
 | Corresponding source | `NanoKVM-OS-v4.0.0-source.tar.xz` | `NanoKVM-OS-v4.0.0-beta.2-source.tar.xz` |
+| GitHub release checksums | `SHA256SUMS.v4.0.0` | `SHA256SUMS.v4.0.0-beta.2` |
 | Stock migration package | `nanokvm_4.0.0.tar.gz` | `nanokvm_4.0.0.tar.gz` (for `v4.0.0-beta.2`) |
 
-The ZIP contains the same stem with `.img`. Checksums use `SHA256SUMS`.
+The ZIP contains the same stem with `.img`. The checksum filename includes the
+full tag so you can keep several release manifests in one directory. GitHub
+releases also include an identical `SHA256SUMS` for older stock installers.
+Older releases may only provide `SHA256SUMS`.
 
 Releases that include an SD image also include the
 [stock migration package](STOCK-INSTALL.md). Its numeric `nanokvm_X.Y.Z.tar.gz`

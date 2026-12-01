@@ -3,7 +3,8 @@ description: >
   The APK repository of a release build (the release-build artifact, built
   with platform/build.sh -u) signed with the release key, and the release
   assets with their SHA256SUMS in OUTPUT/assets/public and
-  OUTPUT/assets/packages. Only changed packages are uploaded; the others stay
+  OUTPUT/assets/packages. Public assets also include SHA256SUMS.<tag>.
+  Only changed packages are uploaded; the others stay
   in the release that first carried them.
 inputs:
   out:

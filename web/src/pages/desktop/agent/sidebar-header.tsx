@@ -25,6 +25,8 @@ type SidebarHeaderProps = {
   // to the remote screen (from the page) and to the page (from the screen)
   onOpenScreen?: () => void;
   onOpenPage?: () => void;
+  // a task is running: moving would end it
+  moveDisabled?: boolean;
   onOpenHistory?: () => void;
   onOpenModelConfig?: () => void;
   isUninstallingRuntime?: boolean;
@@ -41,6 +43,7 @@ export const SidebarHeader = ({
   standalone = false,
   onOpenScreen,
   onOpenPage,
+  moveDisabled = false,
   onOpenHistory,
   onOpenModelConfig,
   isUninstallingRuntime,
@@ -66,7 +69,8 @@ export const SidebarHeader = ({
             key: 'open-page',
             label: <span className="text-xs">{t('picoclaw.page.open')}</span>,
             icon: <PanelTopIcon size={14} className="text-neutral-400" />,
-            onClick: () => onOpenPage()
+            onClick: () => onOpenPage(),
+            disabled: moveDisabled
           }
         ]
       : []),
@@ -120,6 +124,7 @@ export const SidebarHeader = ({
               type="text"
               size="small"
               onClick={onOpenScreen}
+              disabled={moveDisabled}
               aria-label={t('picoclaw.page.openScreen')}
               title={t('picoclaw.page.openScreen')}
               className="hover:!bg-tint/[0.08] flex! items-center! justify-center! !text-neutral-400 hover:!text-neutral-200"

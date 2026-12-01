@@ -2,7 +2,14 @@ import { useEffect, useRef } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import type { TFunction } from 'i18next';
 
-import { agentGateway, closeGateway, connectGateway } from '@/api/agent-gateway.ts';
+import {
+  agentGateway,
+  carriedConversation,
+  closeGateway,
+  connectGateway,
+  forgetCarriedConversation,
+  gatewayClosed
+} from '@/api/agent-gateway.ts';
 import {
   clearAgentRuntimeInstallSnapshot,
   setAgentRuntimeInstallSnapshot,
@@ -411,10 +418,15 @@ export function useAgentSidebarLifecycle({
     let cancelled = false;
 
     async function openSidebar() {
-      const nextSessionId = agentGateway.rotateSession();
+      // A conversation carried over from the panel or the page goes on with
+      // its messages as they are; otherwise the chat opens on a new one.
+      const carried = carriedConversation();
+      if (carried) await gatewayClosed();
+      if (cancelled) return;
+      const nextSessionId = carried || agentGateway.rotateSession();
       setActiveSessionId(nextSessionId);
-      setIsFreshConversation(true);
-      setMessages([]);
+      setIsFreshConversation(!carried);
+      if (!carried) setMessages([]);
       try {
         const nextRuntimeStatus = await refreshStateRef.current();
         if (cancelled) {
@@ -458,6 +470,7 @@ export function useAgentSidebarLifecycle({
         } catch {
           // handled by gateway events
         }
+        if (!cancelled) forgetCarriedConversation();
       } finally {
         if (!cancelled) {
           setIsInitializing(false);

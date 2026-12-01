@@ -35,14 +35,41 @@ export function sendStopMessage() {
   return agentGateway.sendStopMessage();
 }
 
-export async function closeGateway() {
+let lastClose: Promise<void> = Promise.resolve();
+
+export function closeGateway() {
   const activeSessionId = agentGateway.getSessionId();
   agentGateway.close();
-  if (!activeSessionId) {
-    return;
-  }
+  lastClose = activeSessionId
+    ? releaseRuntimeSession(activeSessionId).then(
+        () => undefined,
+        () => undefined
+      )
+    : Promise.resolve();
+  return lastClose;
+}
 
-  await releaseRuntimeSession(activeSessionId).catch(() => undefined);
+// Settled when the last close has also given the conversation's session back
+// to the server: a conversation that is opened again waits for it.
+export function gatewayClosed() {
+  return lastClose;
+}
+
+// A conversation that moves with the user between the chat's panel and its
+// page. Whoever leads away names it; the chat that opens next continues it
+// instead of starting a new one, and forgets it once it has tried to connect.
+let carried = '';
+
+export function carryConversation() {
+  carried = agentGateway.getSessionId();
+}
+
+export function carriedConversation() {
+  return carried;
+}
+
+export function forgetCarriedConversation() {
+  carried = '';
 }
 
 export { agentGateway };

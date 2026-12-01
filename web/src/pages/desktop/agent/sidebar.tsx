@@ -10,7 +10,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 
-import { closeGateway } from '@/api/agent-gateway.ts';
+import { carryConversation, closeGateway } from '@/api/agent-gateway.ts';
 import { agentChatOpenAtom } from '@/jotai/agent.ts';
 
 import { MessageInput } from './message-input.tsx';
@@ -132,6 +132,12 @@ export const Sidebar = ({
     });
   };
 
+  // To the page or back to the panel: a conversation that has begun goes along.
+  const move = (go: () => void) => {
+    if (!isFreshConversation) carryConversation();
+    go();
+  };
+
   const handleCloseSidebar = () => {
     void closeGateway();
     if (onClose) {
@@ -159,7 +165,7 @@ export const Sidebar = ({
             )}
             <span className="truncate font-medium">{controlView.label}</span>
           </div>
-          <div className="mt-0.5 line-clamp-2 max-w-[240px] leading-4 text-neutral-500">
+          <div className="mt-0.5 line-clamp-2 max-w-[240px] leading-4 text-neutral-500 [[data-agent-page]_&]:max-w-none">
             {controlView.description}
           </div>
         </div>
@@ -201,8 +207,9 @@ export const Sidebar = ({
         runtimeReady={runtimeStatus?.ready}
         onClose={handleCloseSidebar}
         standalone={onClose !== undefined}
-        onOpenScreen={onOpenScreen}
-        onOpenPage={onClose ? undefined : () => navigate('/agent')}
+        moveDisabled={runState === 'busy'}
+        onOpenScreen={onOpenScreen && (() => move(onOpenScreen))}
+        onOpenPage={onClose ? undefined : () => move(() => navigate('/agent'))}
         isHistoryOpen={isHistoryOpen}
         onOpenHistory={isHistoryOpen ? handleCloseHistory : handleOpenHistory}
         onOpenModelConfig={handleOpenModelConfig}

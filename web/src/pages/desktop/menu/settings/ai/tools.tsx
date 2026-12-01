@@ -31,6 +31,7 @@ export const AIToolsSettingsPage = () => {
   const { t } = useTranslation();
   const [tools, setTools] = useState<AITool[] | null>(null);
   const [failed, setFailed] = useState(false);
+  const [damaged, setDamaged] = useState(false);
   // "<client>:<tool>" of the switch being saved, or "reset".
   const [saving, setSaving] = useState('');
   const [hostControl, setHostControl] = useState<boolean | null>(null);
@@ -40,8 +41,10 @@ export const AIToolsSettingsPage = () => {
     getAITools()
       .then((rsp) => {
         if (!active) return;
-        if (rsp.code === 0) setTools(rsp.data.tools);
-        else setFailed(true);
+        if (rsp.code === 0) {
+          setTools(rsp.data.tools);
+          setDamaged(rsp.data.damaged === true);
+        } else setFailed(true);
       })
       .catch(() => active && setFailed(true));
     // Only for the note about the MCP's own switch: the page works without it.
@@ -62,6 +65,7 @@ export const AIToolsSettingsPage = () => {
       const rsp = await setAITools(changes);
       if (rsp.code !== 0) throw new Error();
       setTools(rsp.data.tools);
+      setDamaged(rsp.data.damaged === true);
     } catch {
       message.error(t('settings.ai.tools.saveFailed'));
     } finally {
@@ -100,6 +104,7 @@ export const AIToolsSettingsPage = () => {
         }
       >
         <p className="text-fg-muted m-0 text-xs">{t('settings.ai.tools.agentRestart')}</p>
+        {damaged && <Alert type="warning" showIcon title={t('settings.ai.tools.damaged')} />}
       </SettingsSection>
       {groups.map((group) => {
         const list = (tools ?? []).filter((tool) => tool.group === group);

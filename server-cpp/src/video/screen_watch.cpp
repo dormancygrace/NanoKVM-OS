@@ -282,6 +282,8 @@ struct ThumbRead : std::enable_shared_from_this<ThumbRead> {
 				}
 				return self->finish(std::move(planes), {});
 			}
+			// The computer sends no picture: that is what the screen shows now.
+			if (r == -10) return self->finish(Planes{}, {});
 			// No picture yet (a timeout, the capture coming back, the input changing): again until the deadline.
 			bool again = r == -3 || r == -11 || r == -13;
 			if (!again || Clock::now() + 200ms >= self->deadline)
@@ -314,6 +316,7 @@ void classify_now(std::function<void(std::optional<Verdict>, std::string)> done)
 	if (!classifier_installed()) return done(std::nullopt, "the screen classifier is not installed");
 	thumb_now([done = std::move(done)](std::optional<Planes> thumb, std::string error) mutable {
 		if (!thumb) return done(std::nullopt, std::move(error));
+		if (thumb->empty()) return done(std::nullopt, vision::planar_error(-10));
 		classify(*thumb, std::move(done));
 	});
 }

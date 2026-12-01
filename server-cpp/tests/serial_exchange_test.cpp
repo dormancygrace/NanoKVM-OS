@@ -116,6 +116,24 @@ int main()
 		CHECK(ms_since(start) >= 650, std::to_string(ms_since(start)));
 	}
 	{
+		// A command that prints after a pause: the echo of what was typed is not taken for its answer.
+		Host host([](const std::string &received) { return received.ends_with("\r") ? std::string("make\r\n") : std::string(); });
+		std::thread late([&] {
+			std::this_thread::sleep_for(900ms);
+			host.print("built\r\nroot@pc:~# ");
+		});
+		auto r = serial_exchange::run(host.port, "make\r", 4000ms, 4096);
+		late.join();
+		CHECK(r.state == "ok" && r.text == "make\nbuilt\nroot@pc:~# ", r.text);
+	}
+	{
+		// One line longer than what is kept: its end stays, not only what follows it.
+		std::string line(5000, 'x');
+		Host host([&](const std::string &received) { return received.ends_with("\r") ? line + "\r\n$ " : std::string(); });
+		auto r = serial_exchange::run(host.port, "cat big\r", 4000ms, 1024);
+		CHECK(r.state == "ok" && r.truncated && r.text.size() == 1024 && r.text.ends_with("x\n$ "), std::to_string(r.text.size()));
+	}
+	{
 		// More output than is kept: the end stays, from the start of a line, and the result says it was cut.
 		std::string flood;
 		for (int i = 0; i < 2000; i++) flood += "line " + std::to_string(i) + " of the output\r\n";

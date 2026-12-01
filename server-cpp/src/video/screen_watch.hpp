@@ -24,8 +24,9 @@ bool available();
 // The classifier can run: its helper and its model are installed (the OCR is not needed for it).
 bool classifier_installed();
 // A small picture of the screen as it is now (thumb_width x thumb_height, B, G and R planes), read through a
-// capture lease: it starts no stream, counts as no viewer and does not switch on a capture that is off. nullopt
-// with the reason when there is none (the capture is off, no signal, no picture within 3 s).
+// capture lease: it starts no stream, counts as no viewer and does not switch on a capture that is off. An empty
+// picture when the computer sends no signal; nullopt with the reason when there is none for another cause (the
+// capture is off, no picture within 3 s).
 void thumb_now(std::function<void(std::optional<Planes> thumb, std::string error)> done);
 // What the screen shows now: the classifier's verdict on such a picture (normal, bsod, console, blank or
 // firmware, with its score). nullopt with the reason when there is no picture or the TPU is reading the screen.

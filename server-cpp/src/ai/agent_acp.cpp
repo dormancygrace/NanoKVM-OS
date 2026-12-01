@@ -822,11 +822,11 @@ public:
 	{
 		const char *ended = "the prompt this call belongs to has ended";
 		std::unique_lock lock(s_->mu);
-		if (s_->approved.count(tool)) return true;
 		if (s_->open_run != run_) {
 			refusal = ended;
 			return false;
 		}
+		if (s_->approved.count(tool)) return true;
 		std::string id = uuid();
 		s_->confirms[id] = {};
 		Value ask = Value::object();
@@ -836,11 +836,13 @@ public:
 		ask.set("timeout_ms", Value::number(static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(confirm_wait).count())));
 		send(*s_, "tool.confirm", ask, id);
 		// The run's end (a cancel, a limit, the chat closing) ends the wait: the call is then refused.
-		s_->cv.wait_for(lock, confirm_wait, [&] { return s_->confirms[id].answered || s_->open_run != run_ || s_->closed; });
+		// So does "for this chat" given to another question about the same tool.
+		s_->cv.wait_for(lock, confirm_wait, [&] { return s_->confirms[id].answered || s_->open_run != run_ || s_->closed || s_->approved.count(tool); });
 		State::Confirm answer = s_->confirms[id];
 		s_->confirms.erase(id);
-		std::string decision = answer.answered ? answer.decision : s_->open_run != run_ || s_->closed ? "ended" : "timeout";
-		if (decision == "chat") s_->approved.insert(tool);
+		// A run that ended wins over an answer that came with its end: a cancelled run does nothing more.
+		std::string decision = s_->open_run != run_ || s_->closed ? "ended" : answer.answered ? answer.decision : s_->approved.count(tool) ? "chat" : "timeout";
+		if (decision == "chat" && s_->approved.insert(tool).second) s_->cv.notify_all();
 		// The page takes the question away, whoever settled it.
 		Value settled = Value::object();
 		settled.set("id", Value::string(id));
@@ -952,6 +954,8 @@ bool restart_agents()
 	bool ok = true;
 	for (const auto &s : list) {
 		std::unique_lock lock(s->mu);
+		// What the user allowed for the chat was allowed under the old settings.
+		s->approved.clear();
 		if (s->closed) {
 			// Tearing down: its process may still run with the old settings.
 			if (!s->cv.wait_for(lock, finish_wait, [&] { return s->finished; })) ok = false;

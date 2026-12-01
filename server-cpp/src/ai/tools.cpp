@@ -36,7 +36,6 @@ Read read(Value &root, std::string &error)
 		error = permissions_file + ": " + err->message;
 		return Read::damaged;
 	}
-	if (v.is_null()) return Read::ok;
 	if (!v.is_object()) {
 		error = permissions_file + ": not an object";
 		return Read::damaged;
@@ -45,15 +44,27 @@ Read read(Value &root, std::string &error)
 	return Read::ok;
 }
 
-void choices(const Value &root, Who who, std::map<std::string, bool, std::less<>> &out)
+// The choices of one client. false with error when what this server knows in the file is not what it writes: a
+// section that is not an object, or a tool of the catalogue with anything but a choice. Reading such a file as "no
+// choice" would give the tool its default back. A name this server does not know is a later version's and is left.
+bool choices(const Value &root, Who who, std::map<std::string, bool, std::less<>> &out, std::string &error)
 {
 	const Value *section = root.get(who_name(who));
-	if (!section || !section->is_object()) return;
-	for (const auto &[name, value] : section->obj) {
-		if (!value.is_string() || !find(name)) continue;
-		if (value.str == "allow") out[name] = true;
-		else if (value.str == "deny") out[name] = false;
+	if (!section) return true;
+	if (!section->is_object()) {
+		error = permissions_file + ": \"" + who_name(who) + "\" is not an object";
+		return false;
 	}
+	for (const auto &[name, value] : section->obj) {
+		if (!find(name)) continue;
+		if (value.is_string() && value.str == "allow") out[name] = true;
+		else if (value.is_string() && value.str == "deny") out[name] = false;
+		else {
+			error = permissions_file + ": \"" + who_name(who) + "\" has no valid choice for " + name;
+			return false;
+		}
+	}
+	return true;
 }
 
 } // namespace
@@ -74,13 +85,13 @@ const char *group_name(Group group)
 const std::vector<Info> &catalogue()
 {
 	static const std::vector<Info> all = {
-	    {"screenshot", Group::view, true, true},      {"screen_text", Group::view, true, true},
-	    {"host_status", Group::view, true, true},     {"type_text", Group::input, true, true},
-	    {"press_keys", Group::input, true, true},     {"click_mouse", Group::input, true, true},
-	    {"move_mouse", Group::input, true, true},     {"drag_mouse", Group::input, true, true},
-	    {"scroll_mouse", Group::input, true, true},   {"press_media_key", Group::input, true, true},
-	    {"power", Group::power, false, true},         {"press_system_key", Group::power, false, true},
-	    {"wake_on_lan", Group::power, false, true},   {"virtual_media", Group::media, false, true},
+	    {"screenshot", Group::view, true, true, false},      {"screen_text", Group::view, true, true, false},
+	    {"host_status", Group::view, true, true, false},     {"type_text", Group::input, true, true, false},
+	    {"press_keys", Group::input, true, true, false},     {"click_mouse", Group::input, true, true, false},
+	    {"move_mouse", Group::input, true, true, false},     {"drag_mouse", Group::input, true, true, false},
+	    {"scroll_mouse", Group::input, true, true, false},   {"press_media_key", Group::input, true, true, false},
+	    {"power", Group::power, false, true, true},          {"press_system_key", Group::power, false, true, true},
+	    {"wake_on_lan", Group::power, false, true, true},    {"virtual_media", Group::media, false, true, true},
 	};
 	return all;
 }
@@ -113,8 +124,11 @@ bool load(Permissions &permissions, std::string &error)
 			return false;
 		}
 	}
-	choices(root, Who::agent, permissions.agent);
-	choices(root, Who::mcp, permissions.mcp);
+	if (!choices(root, Who::agent, permissions.agent, error) || !choices(root, Who::mcp, permissions.mcp, error)) {
+		permissions = {};
+		permissions.unknown = true;
+		return false;
+	}
 	return true;
 }
 
@@ -126,28 +140,52 @@ Permissions current()
 	return p;
 }
 
-std::string change(Who who, const std::map<std::string, std::string> &changes)
+std::string check(Who who, const std::map<std::string, std::string> &changes)
 {
 	for (const auto &[name, value] : changes) {
 		if (!find(name)) return "unknown tool: " + name;
 		if (value != "allow" && value != "deny" && value != "default") return "unknown permission for " + name + ": " + value;
 	}
+	return {};
+}
+
+std::string change(const Changes &c)
+{
+	if (auto e = check(Who::agent, c.agent); !e.empty()) return e;
+	if (auto e = check(Who::mcp, c.mcp); !e.empty()) return e;
 	std::lock_guard lock(file_mu);
 	Value root;
 	std::string error;
-	// A file that is not a permissions file is replaced: nothing in it can be kept.
-	if (read(root, error) == Read::unreadable) return error;
-	Value section = Value::object();
-	if (const Value *old = root.get(who_name(who)); old && old->is_object()) section = *old;
-	for (const auto &[name, value] : changes) {
-		if (value == "default") {
-			section.erase(name);
-			continue;
+	Read state = read(root, error);
+	if (state == Read::unreadable) return error;
+	// Whether what this server knows in the file can be read: a change to one tool of a file that cannot would
+	// write the file anew with every other tool at its default.
+	Permissions before;
+	bool damaged = state == Read::damaged || !choices(root, Who::agent, before.agent, error) || !choices(root, Who::mcp, before.mcp, error);
+	if (damaged && !c.reset) return "the saved choices cannot be read (" + error + "): restore the defaults first";
+	if (damaged) root = Value::object();
+	for (Who who : {Who::agent, Who::mcp}) {
+		const auto &changes = who == Who::agent ? c.agent : c.mcp;
+		Value section = Value::object();
+		// (a reset forgets this client's choices; what a later version wrote for a tool of its own stays)
+		if (const Value *old = root.get(who_name(who)); old && old->is_object())
+			for (const auto &[name, value] : old->obj)
+				if (!c.reset || !find(name)) section.set(name, value);
+		for (const auto &[name, value] : changes) {
+			if (value == "default") section.erase(name);
+			else section.set(name, Value::string(value));
 		}
-		section.set(name, Value::string(value));
+		if (!section.obj.empty() || root.get(who_name(who))) root.set(who_name(who), section);
 	}
-	root.set(who_name(who), section);
+	// One write for both clients: either all of the request is saved or none of it.
 	return save_file(permissions_file, json::marshal(root) + "\n", ".ai-tools.json.", "AI tool permissions");
+}
+
+std::string change(Who who, const std::map<std::string, std::string> &changes)
+{
+	Changes c;
+	(who == Who::agent ? c.agent : c.mcp) = changes;
+	return change(c);
 }
 
 bool allowed(Who who, std::string_view tool) { return current().allows(who, tool); }
@@ -160,7 +198,7 @@ std::string json(const Permissions &permissions)
 	for (const auto &info : catalogue()) {
 		out += std::string(first ? "" : ",") + "{\"name\":" + json::quote(info.name) + ",\"group\":" + json::quote(group_name(info.group)) +
 		       ",\"agent\":" + b(permissions.allows(Who::agent, info.name)) + ",\"agentDefault\":" + b(info.agent_default) +
-		       ",\"mcp\":" + b(permissions.allows(Who::mcp, info.name)) + ",\"mcpDefault\":" + b(info.mcp_default) + "}";
+		       ",\"mcp\":" + b(permissions.allows(Who::mcp, info.name)) + ",\"mcpDefault\":" + b(info.mcp_default) + ",\"host\":" + b(info.host) + "}";
 		first = false;
 	}
 	return out + (permissions.unknown ? "],\"damaged\":true}" : "]}");

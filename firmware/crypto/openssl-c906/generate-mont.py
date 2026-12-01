@@ -14,8 +14,8 @@ with no carries between them: a step adds two products below 2^56 to a lane and 
 steps (32 words), so it stays below 2^64; longer numbers would not. The steps go in blocks of 8. In a block the
 8 lowest lanes, which its steps use up one by one, are in scalar registers, and the scalar code that finds m_i
 and adds the products for them is spread between the vector instructions. The lanes above are groups of 8 in
-vector registers: 5 groups for 16 words, 7 for 24. 32 words need 10, so the 4 highest are in memory and pass
-through one register. After a block the lowest group is stored and becomes the scalar lanes, and the others move
+vector registers: 5 groups for 16 words, 7 for 24. 32 words need 10, so the 4 highest are in memory; each of them is loaded
+once a block and takes the products of its 8 steps together. After a block the lowest group is stored and becomes the scalar lanes, and the others move
 down. The carries are resolved once at the end, the modulus is subtracted once without a branch, and the stack is
 cleared.
 
@@ -62,7 +62,8 @@ def body(e, num, label):
     LOW = ['s0', 's1', 's2', 's3', 's4', 's5', 's6', 's7']
     SAVED = LOW + ['s8', 's9', 's10']
     BS = 4 * (8 * NG + 16)
-    AL = 96
+    MQ = 96                                       # the quotient digits of a block, for the groups in memory
+    AL = 128
     B = AL + (4 * STEPS + 7) // 8 * 8
     N = B + BS
     LAN = N + BS
@@ -146,6 +147,8 @@ def body(e, num, label):
         e('    add t3, t3, t2')
         e('    mul t1, t3, a6')
         e(f'    th.extu t1, t1, {k - 1}, 0')
+        if NM:
+            e(f'    sw t1, {MQ + 4 * s}(sp)')
         e(f'    addi t5, sp, {B + 4 * (16 - s)}')
         e(f'    addi t6, sp, {N + 4 * (16 - s)}')
         # the scalar lanes, spread between the vector instructions
@@ -153,41 +156,49 @@ def body(e, num, label):
         for j in range(1, 8 - s):
             scalar += [f'    lwu t2, {B + 4 * (8 + j)}(sp)', f'    lwu t4, {N + 4 * (8 + j)}(sp)',
                        f'    th.mula {LOW[s + j]}, t2, t0', f'    th.mula {LOW[s + j]}, t4, t1']
-        groups = [g for g in range(NG) if 8 + 8 * g - s <= STEPS - 1]   # the others meet only zero digits
+        groups = [g for g in range(RGN) if 8 + 8 * g - s <= STEPS - 1]  # the others meet only zero digits
         per = (len(scalar) + 2 * len(groups) - 1) // (2 * len(groups))
-
-        def some_scalar():
+        for g in groups:
+            e('    th.vle.v v4, (t5)')
+            e(f'    th.vwmaccu.vx {RG[g]}, t0, v4')
             for _ in range(per):
                 if scalar:
                     e(scalar.pop(0))
-        in_e64 = False
-        for g in groups:
-            if g < RGN:
-                acc = RG[g]
-            else:
-                acc = TMP
-                if not in_e64:
-                    e('    th.vsetvli x0, s9, e64, m4')
-                e(f'    addi s10, a2, {64 * (g - RGN)}')
-                e(f'    th.vle.v {acc}, (s10)')
-                e('    th.vsetvli x0, s9, e32, m2')
-            e('    th.vle.v v4, (t5)')
-            e(f'    th.vwmaccu.vx {acc}, t0, v4')
-            some_scalar()
             e('    th.vle.v v6, (t6)')
-            e(f'    th.vwmaccu.vx {acc}, t1, v6')
+            e(f'    th.vwmaccu.vx {RG[g]}, t1, v6')
             if g != groups[-1]:
                 e('    addi t5, t5, 32')
                 e('    addi t6, t6, 32')
-            some_scalar()
-            if g >= RGN:
-                e('    th.vsetvli x0, s9, e64, m4')
-                e(f'    th.vse.v {acc}, (s10)')
-                in_e64 = True
-        if in_e64:
-            e('    th.vsetvli x0, s9, e32, m2')
+            for _ in range(per):
+                if scalar:
+                    e(scalar.pop(0))
         for line in scalar:
             e(line)
+
+    def memory_groups(steps):
+        """The products of the block's steps for the groups kept in memory: no quotient digit depends on these
+        lanes before the next block, so each group is loaded and stored once for all the steps."""
+        for g in range(RGN, NG):
+            todo = [s for s in range(steps) if 8 + 8 * g - s <= STEPS - 1]
+            if not todo:
+                continue
+            e('    th.vsetvli x0, s9, e64, m4')
+            e(f'    addi s10, a2, {64 * (g - RGN)}')
+            e(f'    th.vle.v {TMP}, (s10)')
+            e('    th.vsetvli x0, s9, e32, m2')
+            for s in todo:
+                e(f'    lwu t0, {4 * s}(a1)')
+                e(f'    lwu t1, {MQ + 4 * s}(sp)')
+                e(f'    addi t5, sp, {B + 4 * (16 + 8 * g - s)}')
+                e(f'    addi t6, sp, {N + 4 * (16 + 8 * g - s)}')
+                e('    th.vle.v v4, (t5)')
+                e(f'    th.vwmaccu.vx {TMP}, t0, v4')
+                e('    th.vle.v v6, (t6)')
+                e(f'    th.vwmaccu.vx {TMP}, t1, v6')
+            e('    th.vsetvli x0, s9, e64, m4')
+            e(f'    th.vse.v {TMP}, (s10)')
+        if NM:
+            e('    th.vsetvli x0, s9, e32, m2')
 
     def next_block():
         e('    /* next block: the lowest vector group becomes the scalar lanes, the others move down */')
@@ -210,12 +221,14 @@ def body(e, num, label):
     e(f'.Lblock{num}:')
     for s in range(8):
         step(s, 28)
+    memory_groups(8)
     next_block()
     e('    addi a7, a7, -1')
     e(f'    bnez a7, .Lblock{num}')
     e(f'    /* the last {LASTN} steps; the last of them takes the {KLAST} bits that are left */')
     for s in range(LASTN):
         step(s, 28 if s < LASTN - 1 else KLAST)
+    memory_groups(LASTN)
 
     last, h0 = LASTN - 1, 28 - KLAST
     e(f'    /* what is left: the carry plus the lanes above the last one, lane p at 2^(28 (p - {last + 1}) + {h0}); it is')

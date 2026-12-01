@@ -3026,6 +3026,7 @@
       "label": "Agent role"
     },
     "send": "Send",
+    "stop": "Stop the task",
     "cancel": "Cancel",
     "status": {
       "connecting": "Connecting…",

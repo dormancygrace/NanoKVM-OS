@@ -501,14 +501,22 @@ std::optional<Error> capture_screenshot(const control::Cancel &cancel, const Scr
 		std::string jpeg;
 		int result = platform().read_mjpeg ? platform().read_mjpeg(width, height, quality, jpeg) : -1;
 		if (result == -8) return make_error(code_screenshot_failed, "MJPEG is unavailable while the HDMI input is 3840x2160: use H.264 or H.265");
-		if (result == 5 || result == -3 || result == -4 || result == -5) {
+		// No picture yet: unchanged (5), the sink or the capture busy (-3, -4, -5), or none acquired (-1). The last
+		// is what the first read gets after the capture was parked for want of viewers (after a server start, or
+		// some time after the last viewer or read): the capture comes back with this read and has a frame within
+		// a few hundred milliseconds. Tried again for 3 s, as the MCP server's screenshot does.
+		if (result == 5 || result == -1 || result == -3 || result == -4 || result == -5) {
 			if (attempt < 29) {
 				if (!cancel.sleep(std::chrono::milliseconds(100))) return make_error(code_screenshot_failed, "screenshot capture canceled");
 				continue;
 			}
+			log::warn("agent screenshot: no picture in 3 s (the capture gave {})", result);
 			return make_error(code_screenshot_no_signal, "no HDMI signal or frame unavailable");
 		}
-		if (result < 0 || jpeg.empty()) return make_error(code_screenshot_failed, "failed to capture screenshot");
+		if (result < 0 || jpeg.empty()) {
+			log::warn("agent screenshot: the capture failed with {} ({} bytes) at attempt {}", result, jpeg.size(), attempt + 1);
+			return make_error(code_screenshot_failed, "failed to capture screenshot");
+		}
 		if (claim && lease->claim_fresh()) {
 			claim = false;
 			continue;

@@ -26,6 +26,11 @@
 
 namespace nkos::input::hid {
 
+// What became of a report, for a writer that must know (Report::outcome): written; failed (a write was tried and
+// did not succeed: what the computer got is uncertain); off (its USB function is off: a disabled function takes a
+// report and sends nothing); refused (its reservation no longer held when its turn came: nothing was written).
+enum class Outcome : int { none, written, failed, off, refused };
+
 struct Report {
 	std::vector<std::uint8_t> data;  // keyboard: 8 bytes; relative mouse: 5 (or 4); absolute: 7 (or 6)
 	// Asked on the writer thread just before the write; a refused report is not written (complete(false)).
@@ -35,10 +40,10 @@ struct Report {
 	std::function<void(control::ReportKind)> reset;
 	// false: the reservation only gates the write; its owner completes it once (a paste, a key sequence).
 	bool complete_reservation = true;
-	// For a writer that must know what reached the computer: when the report's function is off (a disabled
-	// function takes a report and sends nothing), this is set and the report completes with false, without the
-	// handling of a failed write. Unset: such a report completes with true, as the manual input expects.
-	std::shared_ptr<std::atomic<bool>> suppressed;
+	// For a writer that must know what reached the computer: set to the report's outcome before it completes.
+	// With it, a report for a function that is off completes with false (off), without the handling of a failed
+	// write; without it such a report completes with true, as the manual input expects.
+	std::shared_ptr<std::atomic<Outcome>> outcome;
 };
 
 class Lane {
@@ -55,7 +60,8 @@ public:
 	std::shared_ptr<State> state_;
 };
 
-// Releases every key and button on all three devices (a control switch), in order after the queued reports.
+// Releases every key and button on all three devices and the media and system keys (a control switch), in order
+// after the queued reports. The absolute mouse's release keeps the pointer where its last report put it.
 void release_all();
 // The functions of the USB profile (for the live status): enabled, and whether the port is a gadget at all.
 struct Functions {
@@ -63,7 +69,9 @@ struct Functions {
 };
 
 // Releases the keys and buttons of the named devices, in order after the queued reports, and waits for the
-// result: "" when every named device that is on took its release report. Otherwise what was not confirmed: a
+// result: "" when every named device that is on took its release report. Only those devices' own reports: the
+// media and system keys are left alone, and the absolute mouse gets no report when its buttons are known to be
+// up (its release, when one is needed, keeps the pointer's position). Otherwise what was not confirmed: a
 // release that was not written after three attempts, or a writer that did not get to it within timeout (it is
 // held by a change of the USB gadget and does it when that is over). A release that was not written stays owed by
 // the writer: it is written before the next report of that device, or made needless by that report (a report

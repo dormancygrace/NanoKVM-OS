@@ -200,16 +200,21 @@ void post_reset(const std::function<void(control::ReportKind)> &reset, control::
 }
 
 // A gated write: under the write lane, only while the reservation still holds (without one: always).
+// io (optional) is set when the write was tried: a refused report reaches no device.
 bool gated(const std::shared_ptr<control::Reservation> &reservation, const std::function<bool(std::string &)> &write,
-           std::string &error)
+           std::string &error, bool *io = nullptr)
 {
-	if (!reservation) return write(error);
+	if (!reservation) {
+		if (io) *io = true;
+		return write(error);
+	}
 	control::lock_write_lane();
 	bool ok;
 	if (!reservation->valid()) {
 		error = "manual input is blocked";
 		ok = false;
 	} else {
+		if (io) *io = true;
 		ok = write(error);
 	}
 	control::unlock_write_lane();
@@ -239,6 +244,7 @@ struct Job {
 	Report data;
 	std::function<void(bool ok)> done;  // close_devices, open_retry, release_all: on the writer thread
 	Functions which{true, true, true};   // release_all: the devices to release
+	bool global = true;                  // release_all: everything, the media and system keys too
 };
 
 class Writer {
@@ -310,7 +316,7 @@ private:
 				break;
 			}
 			case Job::release_all: {
-				bool ok = release_everything(job.which);
+				bool ok = release_everything(job.which, job.global);
 				if (job.done) job.done(ok);
 				break;
 			}
@@ -387,9 +393,11 @@ private:
 			post_complete(r, false);
 			return;
 		}
-		if (suppress(r, keyboard_)) return;
+		if (off(r, keyboard_)) return;
 		std::string error;
-		if (!gated(r.reservation, [&](std::string &e) { return write_keyboard(r.data, e); }, error)) {
+		bool io = false;
+		if (!gated(r.reservation, [&](std::string &e) { return write_keyboard(r.data, e); }, error, &io)) {
+			note(r, io ? Outcome::failed : Outcome::refused);
 			log::error("write to {} failed: {}", hid0, error);
 			if (int n = drop_queued(lane)) log::debug("dropped {} stale keyboard HID reports after write failure", n);
 			std::string cleanup_error;
@@ -406,6 +414,7 @@ private:
 		}
 		lane.keyboard_active = keyboard_active(r.data);
 		owed_keyboard_ = false;  // the report is the keyboard's whole state
+		note(r, Outcome::written);
 		post_complete(r, true);
 	}
 
@@ -414,9 +423,11 @@ private:
 		r.data = normalize_mouse_report(std::move(r.data));
 		lane.mouse_execute = r.reservation;
 		lane.mouse_reset = r.reset;
-		auto rel = [&](const Bytes &b, std::string &e) { return gated(r.reservation, [&](std::string &x) { return relative_.write(b, x); }, e); };
-		auto abs = [&](const Bytes &b, std::string &e) { return gated(r.reservation, [&](std::string &x) { return absolute_.write(b, x); }, e); };
+		bool io = false;
+		auto rel = [&](const Bytes &b, std::string &e) { return gated(r.reservation, [&](std::string &x) { return relative_.write(b, x); }, e, &io); };
+		auto abs = [&](const Bytes &b, std::string &e) { return gated(r.reservation, [&](std::string &x) { return write_absolute(b, x); }, e, &io); };
 		auto failure = [&](const std::string &write_error) {
+			note(r, io ? Outcome::failed : Outcome::refused);
 			log::error("mouse HID write failed: {}", write_error);
 			if (int n = drop_queued(lane)) log::debug("dropped {} stale mouse HID reports after write failure", n);
 			if (r.data.size() == 5 && r.data[0]) lane.relative_active = true;
@@ -443,7 +454,7 @@ private:
 			post_complete(r, false);
 		};
 		std::string error;
-		if (r.data.size() == 5 ? suppress(r, relative_) : r.data.size() == 7 && suppress(r, absolute_)) return;
+		if (r.data.size() == 5 ? off(r, relative_) : r.data.size() == 7 && off(r, absolute_)) return;
 		if (r.data.size() == 5) {
 			if (lane.absolute_active) {
 				if (!abs(lane.absolute_release_report, error)) return failure(error);
@@ -453,6 +464,7 @@ private:
 			if (!rel(r.data, error)) return failure(error);
 			lane.relative_active = r.data[0] != 0;
 			owed_relative_ = false;
+			note(r, Outcome::written);
 			post_complete(r, true);
 		} else if (r.data.size() == 7) {
 			if (lane.relative_active) {
@@ -464,6 +476,7 @@ private:
 			lane.absolute_release_report = absolute_release(r.data);
 			lane.absolute_active = r.data[0] != 0;
 			owed_absolute_ = false;
+			note(r, Outcome::written);
 			post_complete(r, true);
 		} else {
 			post_complete(r, false);
@@ -510,6 +523,7 @@ private:
 		}
 		if (consumer) lane.consumer_active = r.data[1] || r.data[2];
 		else lane.system_active = r.data[1] != 0;
+		(consumer ? owed_consumer_ : owed_system_) = false;  // the report is that report ID's whole state
 		post_complete(r, true);
 	}
 
@@ -531,21 +545,38 @@ private:
 			else post_reset(lane.mouse_reset, control::ReportKind::relative_mouse);
 		}
 		if (lane.absolute_active) {
-			if (!gated(lane.mouse_execute, [&](std::string &e) { return absolute_.write(lane.absolute_release_report, e); }, error))
+			if (!gated(lane.mouse_execute, [&](std::string &e) { return write_absolute(lane.absolute_release_report, e); }, error))
 				log::error("release absolute mouse on queue close failed: {}", error);
 			else post_reset(lane.mouse_reset, control::ReportKind::absolute_mouse);
 		}
 		release_media(lane, lane.mouse_execute);
 	}
 
-	// A report whose writer asked to know (Report::suppressed) and whose function is off: not written, completed
-	// with false and the mark. true when that was done.
-	bool suppress(const Report &r, const Device &device)
+	void note(const Report &r, Outcome outcome)
 	{
-		if (!r.suppressed || !device.disabled) return false;
-		r.suppressed->store(true);
+		if (r.outcome) r.outcome->store(outcome);
+	}
+
+	// A report whose writer asked to know (Report::outcome) and whose function is off: not written, completed with
+	// false and that outcome. true when that was done.
+	bool off(const Report &r, const Device &device)
+	{
+		if (!r.outcome || !device.disabled) return false;
+		note(r, Outcome::off);
 		post_complete(r, false);
 		return true;
+	}
+
+	// Every write of an absolute mouse report goes through here: the writer knows the pointer's last position and
+	// whether its buttons are up. A failed write leaves the buttons unknown. (An absolute mouse that is off takes
+	// the report and sends nothing: nothing is learned.)
+	bool write_absolute(const Bytes &report, std::string &error)
+	{
+		bool ok = absolute_.write(report, error);
+		if (absolute_.disabled || report.size() != 7) return ok;
+		last_absolute_ = report;
+		absolute_buttons_ = !ok ? Buttons::unknown : report[0] ? Buttons::down : Buttons::up;
+		return ok;
 	}
 
 	// One release report, up to attempts times (a failed write closes the device; the next one opens it again).
@@ -557,16 +588,38 @@ private:
 		for (int i = 0; i < attempts; i++) {
 			if (i) std::this_thread::sleep_for(100ms);
 			error.clear();
-			bool ok = &device == &keyboard_ ? write_keyboard(report, error) : device.write(report, error);
+			bool ok = &device == &keyboard_   ? write_keyboard(report, error)
+			          : &device == &absolute_ ? write_absolute(report, error)
+			                                  : device.write(report, error);
 			if (ok) return true;
 		}
 		log::warn("failed to release HID state: release {}: {}", what, error);
 		return false;
 	}
 
+	// The absolute mouse's release: the buttons up where the pointer is (the position of its last report; the
+	// corner only when the writer has written none).
+	Bytes absolute_release_here() const { return absolute_release(last_absolute_); }
+
+	// A media or system key release (its own report ID), up to attempts times.
+	bool release_media_id(const Bytes &report, int attempts, const char *what)
+	{
+		std::string error;
+		for (int i = 0; i < attempts; i++) {
+			if (i) std::this_thread::sleep_for(100ms);
+			error.clear();
+			if (absolute_.write_raw(report, error)) return true;
+		}
+		log::warn("failed to release HID state: release {}: {}", what, error);
+		return false;
+	}
+
 	// The release of the named devices of this writer; false when one that is on did not take it. That release
-	// stays owed (retry_owed).
-	bool release_everything(const Functions &which)
+	// stays owed (retry_owed). global: a reset of everything (a control switch): the media and system keys too,
+	// and the absolute mouse whatever is known of its buttons. Otherwise only the named devices' own reports, and
+	// none for an absolute mouse whose buttons are known to be up: a caller that only moved the pointer changes
+	// nothing by releasing.
+	bool release_everything(const Functions &which, bool global)
 	{
 		bool ok = true;
 		auto one = [&](bool wanted, Device &device, const Bytes &report, const char *what, bool &owed) {
@@ -579,40 +632,43 @@ private:
 			return ok;
 		}
 		one(which.relative, relative_, relative_release(), "relative mouse", owed_relative_);
-		one(which.absolute, absolute_, absolute_release({}), "absolute mouse", owed_absolute_);
-		if (which.absolute && media_ready()) {
+		if (global || absolute_buttons_ != Buttons::up || owed_absolute_)
+			one(which.absolute, absolute_, absolute_release_here(), "absolute mouse", owed_absolute_);
+		if (global && which.absolute && media_ready()) {
 			// The media keys share the absolute mouse's function. Each report ID on its own: a failed Consumer
 			// release must not leave a System key down.
-			std::string error;
-			if (!absolute_.write_raw(consumer_release(), error)) {
-				log::warn("failed to release HID state: release media key: {}", error);
-				ok = false;
-			}
-			if (!absolute_.write_raw(system_release(), error)) {
-				log::warn("failed to release HID state: release system key: {}", error);
-				ok = false;
-			}
+			owed_consumer_ = !release_media_id(consumer_release(), 3, "media key");
+			owed_system_ = !release_media_id(system_release(), 3, "system key");
+			ok = ok && !owed_consumer_ && !owed_system_;
 		}
 		return ok;
 	}
 
 	// A release that was not written is owed: before the next report of this writer, at most every half second,
-	// it is tried once more. A report written to the device meanwhile settles it (the report is the device's whole
-	// state), so the release never undoes what a later owner pressed.
+	// it is tried once more. A report written to the device (for the media and system keys: of that report ID)
+	// meanwhile settles it, since a report carries that whole state, so the release never undoes what a later
+	// owner pressed.
 	void retry_owed()
 	{
-		if (!owed_keyboard_ && !owed_relative_ && !owed_absolute_) return;
+		if (!owed_keyboard_ && !owed_relative_ && !owed_absolute_ && !owed_consumer_ && !owed_system_) return;
 		auto now = std::chrono::steady_clock::now();
 		if (now < owed_retry_at_) return;
 		owed_retry_at_ = now + 500ms;
 		if (owed_keyboard_) owed_keyboard_ = !release_device(keyboard_, keyboard_release(), 1, "keyboard (owed)");
 		if (owed_relative_) owed_relative_ = !release_device(relative_, relative_release(), 1, "relative mouse (owed)");
-		if (owed_absolute_) owed_absolute_ = !release_device(absolute_, absolute_release({}), 1, "absolute mouse (owed)");
+		if (owed_absolute_) owed_absolute_ = !release_device(absolute_, absolute_release_here(), 1, "absolute mouse (owed)");
+		if (!media_ready()) owed_consumer_ = owed_system_ = false;  // the profile has no such keys any more
+		if (owed_consumer_) owed_consumer_ = !release_media_id(consumer_release(), 1, "media key (owed)");
+		if (owed_system_) owed_system_ = !release_media_id(system_release(), 1, "system key (owed)");
 	}
 
 	bool mouse_;
-	bool owed_keyboard_ = false, owed_relative_ = false, owed_absolute_ = false;
+	bool owed_keyboard_ = false, owed_relative_ = false, owed_absolute_ = false, owed_consumer_ = false, owed_system_ = false;
 	std::chrono::steady_clock::time_point owed_retry_at_{};
+	// The absolute mouse as this writer last wrote it: the report (its position is the pointer's) and its buttons.
+	enum class Buttons { unknown, up, down };
+	Bytes last_absolute_;
+	Buttons absolute_buttons_ = Buttons::unknown;
 	Device keyboard_{hid0}, relative_{hid1}, absolute_{hid2};
 	std::mutex mutex_;
 	std::condition_variable wake_;
@@ -753,8 +809,8 @@ std::string release_wait(Functions which, std::chrono::milliseconds timeout)
 	auto k = std::make_shared<std::promise<bool>>(), m = std::make_shared<std::promise<bool>>();
 	auto fk = k->get_future(), fm = m->get_future();
 	bool keyboard = which.keyboard, mouse = which.relative || which.absolute;
-	if (keyboard) keyboard_writer.push({Job::release_all, nullptr, {}, [k](bool ok) { k->set_value(ok); }, which});
-	if (mouse) mouse_writer.push({Job::release_all, nullptr, {}, [m](bool ok) { m->set_value(ok); }, which});
+	if (keyboard) keyboard_writer.push({Job::release_all, nullptr, {}, [k](bool ok) { k->set_value(ok); }, which, false});
+	if (mouse) mouse_writer.push({Job::release_all, nullptr, {}, [m](bool ok) { m->set_value(ok); }, which, false});
 	auto deadline = std::chrono::steady_clock::now() + timeout;
 	std::string error;
 	auto result = [&](bool asked, std::future<bool> &f, const char *what) {

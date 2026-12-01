@@ -462,6 +462,9 @@ void fit_within(std::uint16_t sw, std::uint16_t sh, std::uint16_t mw, std::uint1
 	h = static_cast<std::uint16_t>(lh);
 }
 
+// How long a screenshot reads for a picture.
+constexpr auto capture_wait = std::chrono::seconds(3);
+
 struct ScreenshotQuery {
 	std::string format;
 	std::uint16_t width = 0, height = 0, quality = 0;
@@ -496,39 +499,48 @@ std::optional<Error> capture_screenshot(const control::Cancel &cancel, const Scr
 		if (!lease) return make_error(code_screenshot_failed, "screenshot capture canceled");
 	}
 	bool claim = lease != nullptr;
-	for (int attempt = 0; attempt < 30; attempt++) {
-		if (cancel.cancelled()) return make_error(code_screenshot_failed, "screenshot capture canceled");
+	// The reads are bounded by time, not by their number: a read waits for the device thread and for the frame,
+	// and the one read slot is held meanwhile. No read starts after the deadline; one in flight ends normally.
+	auto deadline = Steady::now() + capture_wait;
+	auto canceled = [] { return make_error(code_screenshot_failed, "screenshot capture canceled"); };
+	for (int attempt = 1;; attempt++) {
+		if (cancel.cancelled()) return canceled();
 		std::string jpeg;
 		int result = platform().read_mjpeg ? platform().read_mjpeg(width, height, quality, jpeg) : -1;
+		// Cancelled while the read waited (the prompt was stopped): its picture is not used.
+		if (cancel.cancelled()) return canceled();
 		if (result == -8) return make_error(code_screenshot_failed, "MJPEG is unavailable while the HDMI input is 3840x2160: use H.264 or H.265");
 		// No picture yet: unchanged (5), the sink or the capture busy (-3, -4, -5), or none acquired (-1). The last
 		// is what the first read gets after the capture was parked for want of viewers (after a server start, or
 		// some time after the last viewer or read): the capture comes back with this read and has a frame within
-		// a few hundred milliseconds. Tried again for 3 s, as the MCP server's screenshot does.
-		if (result == 5 || result == -1 || result == -3 || result == -4 || result == -5) {
-			if (attempt < 29) {
-				if (!cancel.sleep(std::chrono::milliseconds(100))) return make_error(code_screenshot_failed, "screenshot capture canceled");
-				continue;
-			}
-			log::warn("agent screenshot: no picture in 3 s (the capture gave {})", result);
-			return make_error(code_screenshot_no_signal, "no HDMI signal or frame unavailable");
-		}
-		if (result < 0 || jpeg.empty()) {
-			log::warn("agent screenshot: the capture failed with {} ({} bytes) at attempt {}", result, jpeg.size(), attempt + 1);
+		// a few hundred milliseconds. Tried again until the deadline, as the MCP server's screenshot does.
+		bool again = result == 5 || result == -1 || result == -3 || result == -4 || result == -5;
+		if (!again && (result < 0 || jpeg.empty())) {
+			log::warn("agent screenshot: the capture failed with {} ({} bytes) at read {}", result, jpeg.size(), attempt);
 			return make_error(code_screenshot_failed, "failed to capture screenshot");
 		}
-		if (claim && lease->claim_fresh()) {
+		if (!again && claim && lease->claim_fresh()) {
+			// The picture from before the capture came on: the next one is taken.
 			claim = false;
-			continue;
+			again = true;
+			result = 0;
 		}
-		data = std::move(jpeg);
-		meta.source_width = sw;
-		meta.source_height = sh;
-		meta.capture_width = width;
-		meta.capture_height = height;
-		return std::nullopt;
+		if (!again) {
+			data = std::move(jpeg);
+			meta.source_width = sw;
+			meta.source_height = sh;
+			meta.capture_width = width;
+			meta.capture_height = height;
+			return std::nullopt;
+		}
+		auto left = deadline - Steady::now();
+		auto pause = result == 0 ? Steady::duration::zero() : Steady::duration(std::chrono::milliseconds(100));
+		if (left <= pause) {
+			log::warn("agent screenshot: no picture in {} s (the capture gave {} at read {})", capture_wait.count(), result, attempt);
+			return make_error(code_screenshot_no_signal, "no HDMI signal or frame unavailable");
+		}
+		if (pause.count() > 0 && !cancel.sleep(pause)) return canceled();
 	}
-	return make_error(code_screenshot_failed, "failed to capture screenshot");
 }
 
 std::string meta_json(const Meta &m)
@@ -660,7 +672,9 @@ bool hid_report(HidDevice device, std::vector<std::uint8_t> report)
 	}
 	hid_error.clear();
 	HidWrite result = platform().hid->write_checked(device, report, hid_operation, hid_error);
-	if (result == HidWrite::off) return false;
+	// Not sent at all (the function is off, or the operation was cancelled before the report's turn): the device
+	// is as it was, and nothing of this report is to be released.
+	if (result == HidWrite::off || result == HidWrite::refused) return false;
 	// Written, or tried: the device's state may have changed, so the run's end releases it.
 	hid_wrote |= 1u << static_cast<int>(device);
 	if (hid_run) hid_run->wrote(device);
@@ -1298,6 +1312,8 @@ void mcp_handler(http::Request &req, http::Response &res, std::uint64_t ticket)
 		std::string data;
 		Meta meta;
 		if (auto e = capture_screenshot(*cancel, q, data, meta)) return res.json(200, rpc_response(id_raw, tool_error(e->message)));
+		// The run ended meanwhile: its picture goes neither to the page nor to the agent.
+		if (cancel->cancelled()) return res.json(200, rpc_response(id_raw, tool_error(run_ended)));
 		std::string b64 = base64::encode(data);
 		std::string sid;
 		std::optional<Error> serr;

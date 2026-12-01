@@ -98,17 +98,23 @@ struct GadgetHid : HidSink {
 	HidWrite write_checked(HidDevice d, const std::vector<std::uint8_t> &data, const std::shared_ptr<control::Cancel> &operation,
 	                       std::string &error) override
 	{
-		auto off = std::make_shared<std::atomic<bool>>(false);
-		if (send(d, data, operation, off, error)) return HidWrite::written;
-		if (!off->load()) return HidWrite::failed;
-		error = std::string(d == HidDevice::keyboard ? "the USB keyboard" : "the USB mouse") + " is off in the USB settings: nothing is sent";
-		return HidWrite::off;
+		auto outcome = std::make_shared<std::atomic<hid::Outcome>>(hid::Outcome::none);
+		if (send(d, data, operation, outcome, error)) return HidWrite::written;
+		switch (outcome->load()) {
+		case hid::Outcome::off:
+			error = std::string(d == HidDevice::keyboard ? "the USB keyboard" : "the USB mouse") + " is off in the USB settings: nothing is sent";
+			return HidWrite::off;
+		case hid::Outcome::refused:
+			error = "the operation was cancelled before the report was written";
+			return HidWrite::refused;
+		default: return HidWrite::failed;
+		}
 	}
 	bool send(HidDevice d, const std::vector<std::uint8_t> &data, const std::shared_ptr<control::Cancel> &operation,
-	          std::shared_ptr<std::atomic<bool>> off, std::string &error)
+	          std::shared_ptr<std::atomic<hid::Outcome>> outcome, std::string &error)
 	{
 		auto r = report(data, operation);
-		r.suppressed = std::move(off);
+		r.outcome = std::move(outcome);
 		auto done = std::make_shared<std::promise<bool>>();
 		auto future = done->get_future();
 		r.complete = [done](bool ok) { done->set_value(ok); };

@@ -16,9 +16,10 @@ class Cancel;
 namespace nkos::ai {
 
 enum class HidDevice { keyboard, relative, absolute, media };
-// What became of a report: written to the computer, not written (error says why), or not sent because its USB
-// function is off.
-enum class HidWrite { written, failed, off };
+// What became of a report: written to the computer; failed (a write was tried: what the computer got is
+// uncertain; error says why); off (not sent: its USB function is off); refused (not sent: its operation was
+// cancelled before the report's turn came).
+enum class HidWrite { written, failed, off, refused };
 
 struct HidSink {
 	virtual ~HidSink() = default;

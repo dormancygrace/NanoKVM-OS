@@ -175,6 +175,7 @@ add_executable(NanoKVM-Server
   ${CMAKE_BINARY_DIR}/generated/notify_messages.inc
   src/system/live_status.cpp
   src/system/time_settings.cpp
+  src/system/serial_exchange.cpp
   src/system/serial_terminal.cpp
   src/system/serial_console.cpp
   src/system/terminal.cpp

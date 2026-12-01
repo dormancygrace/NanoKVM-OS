@@ -1,6 +1,6 @@
 import { http } from '@/lib/http';
 
-export type NotifyKind = 'power' | 'hdmi' | 'security' | 'screen';
+export type NotifyKind = 'power' | 'hdmi' | 'security' | 'screen' | 'agent';
 
 export type NotifyField = {
   key: string;

@@ -3,7 +3,7 @@ import { http } from '@/lib/http.ts';
 // The AI tools and who may use them (GET and PUT /api/ai/tools): one catalogue
 // for the built-in agent and the external MCP clients.
 export type AIToolClient = 'agent' | 'mcp';
-export type AIToolGroup = 'view' | 'input' | 'power' | 'media' | 'device';
+export type AIToolGroup = 'view' | 'input' | 'power' | 'media' | 'console' | 'device';
 
 export type AITool = {
   name: string;

@@ -26,6 +26,12 @@ export function summarizeToolCall(call: GatewayToolCall, t: TFunction): string {
       return t('picoclaw.tool.hostSensors');
     case 'capture':
       return t('picoclaw.tool.capture', { action: code(String(input.action ?? '')) });
+    case 'serial_console':
+      return typeof input.text === 'string' && input.text
+        ? t('picoclaw.tool.serialSend', { text: code(input.text) })
+        : t('picoclaw.tool.serialRead');
+    case 'notify_user':
+      return t('picoclaw.tool.notify');
     case 'type_text':
       return typeof input.text === 'string' && input.text
         ? t('picoclaw.tool.type', { text: code(input.text) })

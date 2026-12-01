@@ -18,6 +18,7 @@
   },
   "screen.bsod": { "title": "Синий экран на хосте", "body": "Windows остановилась с ошибкой." },
   "screen.panic": { "title": "Kernel panic на хосте", "body": "На консоли хоста — сбой." },
+  "agent.message": { "title": "AI-ассистент: {subject}", "body": "Сообщение от AI-ассистента, работающего через этот NanoKVM." },
   "test": { "title": "Проверка уведомлений", "body": "Уведомления от этого NanoKVM доходят до этого канала." },
   "action.button": { "title": "Нажата кнопка", "body": "{actor}: кнопка {button} нажата на {seconds} с." },
   "action.media-inserted": { "title": "Образ подключён", "body": "{actor}: образ {image} вставлен в виртуальный привод." },

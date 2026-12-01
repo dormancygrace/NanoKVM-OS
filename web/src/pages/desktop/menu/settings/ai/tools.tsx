@@ -14,10 +14,10 @@ import {
 import { getMCPConfig } from '@/api/mcp.ts';
 import { Panel, SettingsSection } from '@/components/ui/settings.tsx';
 
-const groups: AIToolGroup[] = ['view', 'input', 'power', 'media', 'device'];
+const groups: AIToolGroup[] = ['view', 'input', 'power', 'media', 'console', 'device'];
 const clients: AIToolClient[] = ['agent', 'mcp'];
-// The groups whose tools an MCP client gets only with its host control switch.
-const hostGroups: AIToolGroup[] = ['power', 'media', 'device'];
+// The groups with tools an MCP client gets only with its host control switch.
+const hostGroups: AIToolGroup[] = ['power', 'media', 'console', 'device'];
 
 const defaultOf = (tool: AITool, client: AIToolClient) =>
   client === 'agent' ? tool.agentDefault : tool.mcpDefault;

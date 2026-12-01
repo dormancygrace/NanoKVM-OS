@@ -22,8 +22,8 @@ enum class Who { agent, mcp };
 const char *who_name(Who who);
 
 // What a tool does, for the page's grouping: look at the computer, send keyboard and mouse input, act on its power,
-// change its virtual disk, change the NanoKVM itself.
-enum class Group { view, input, power, media, device };
+// change its virtual disk, use its text console, change or use the NanoKVM itself.
+enum class Group { view, input, power, media, console, device };
 const char *group_name(Group group);
 
 struct Info {

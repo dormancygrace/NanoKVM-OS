@@ -21,7 +21,7 @@ using Clock = std::chrono::system_clock;
 
 // What an event is about; each channel picks the kinds it gets. "test" is the page's Test button.
 inline constexpr std::string_view kind_power = "power", kind_hdmi = "hdmi", kind_security = "security",
-                                  kind_screen = "screen", kind_test = "test";
+                                  kind_screen = "screen", kind_agent = "agent", kind_test = "test";
 // The kinds a channel can choose, in the page's order.
 const std::vector<std::string> &kinds();
 // The languages of the standard messages; the first is the default.

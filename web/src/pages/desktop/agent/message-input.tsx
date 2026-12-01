@@ -15,7 +15,8 @@ type MessageInputProps = {
   onSend: (content: string) => boolean | void | Promise<boolean | void>;
   // A task is running: Stop takes the place of Send until it has ended.
   busy?: boolean;
-  onStop?: () => void;
+  // false: the request could not be sent, and Stop can be pressed again
+  onStop?: () => boolean | void;
   onNewConversation: () => void | Promise<void>;
   disableNewConversation?: boolean;
 };
@@ -121,8 +122,8 @@ export const MessageInput = ({
           icon={<SquareIcon size={12} fill="currentColor" />}
           loading={stopping}
           onClick={() => {
-            setStopping(true);
-            onStop();
+            // (waiting for the server only once it has been asked)
+            if (onStop() !== false) setStopping(true);
           }}
           className="absolute right-2.5 bottom-2.5 flex! !h-7 !w-7 items-center! justify-center! !rounded-lg"
           aria-label={t('picoclaw.stop')}

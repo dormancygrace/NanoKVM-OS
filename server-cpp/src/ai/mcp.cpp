@@ -212,7 +212,8 @@ void plain_schema(Tool &tool)
 // the host control switch.
 bool host_tool(const std::string &name)
 {
-	return name == "power" || name == "press_system_key" || name == "virtual_media" || name == "wake_on_lan" || name == "capture";
+	const tools::Info *info = tools::find(name);
+	return info && info->host;
 }
 
 // Whether the device has what the tool needs now (text recognition and its languages are the caller's to ask).
@@ -1528,30 +1529,43 @@ ToolResult wait_for_screen(Call &c)
 	auto differs = [&](const std::vector<unsigned char> &x, const std::vector<unsigned char> &y, const ThumbDifference &level) {
 		return over(thumb_difference(x, y, c.devices.thumb_width, c.devices.thumb_height), level);
 	};
+	auto cancelled = [&] { return b.op->cancelled(); };
+	// One picture, within the call's time. late: there was none in time (the wait is over) or the caller gave up.
+	auto read = [&](std::vector<unsigned char> &thumb) { return c.devices.screen_thumb(thumb, error, deadline, cancelled); };
+	auto failed = [&] { return go_error(error.empty() ? "the screen could not be read" : error); };
 	// (an empty picture is the screen without a signal: a signal that comes or goes is a change like any other)
 	std::vector<unsigned char> first, last, now;
-	if (!c.devices.screen_thumb(first, error)) return go_error(error.empty() ? "the screen could not be read" : error);
-	last = first;
-	bool changed = false, still = false, signal = !first.empty();
-	// Still counts from the first picture: a screen that is already at rest is stable without a change.
-	auto still_since = Clock::now();
-	while (Clock::now() < deadline) {
-		auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now());
-		if (!b.op->sleep(std::min(left, std::chrono::milliseconds(screen_poll_ms)))) return go_error(b.op->cause());
-		if (!c.devices.screen_thumb(now, error)) return go_error(error.empty() ? "the screen could not be read" : error);
-		signal = !now.empty();
-		if (!changed && differs(first, now, screen_changed_level)) {
-			changed = true;
-			if (!stable) break;
-		}
-		if (stable) {
-			if (differs(last, now, screen_still_level)) still_since = Clock::now();
-			else if (Clock::now() - still_since >= std::chrono::milliseconds(screen_still_ms)) {
-				still = true;
-				break;
+	bool changed = false, still = false, signal = true;
+	Devices::Thumb got = read(first);
+	if (got == Devices::Thumb::failed) return failed();
+	if (b.op->cancelled()) return go_error(b.op->cause());
+	if (got == Devices::Thumb::ok) {
+		last = first;
+		signal = !first.empty();
+		// Still counts from the first picture: a screen that is already at rest is stable without a change.
+		auto still_since = Clock::now();
+		while (Clock::now() < deadline) {
+			auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now());
+			if (!b.op->sleep(std::min(left, std::chrono::milliseconds(screen_poll_ms)))) return go_error(b.op->cause());
+			got = read(now);
+			if (got == Devices::Thumb::failed) return failed();
+			if (b.op->cancelled()) return go_error(b.op->cause());
+			// A picture that came after the call's time is not this call's: what it shows happened too late.
+			if (got == Devices::Thumb::late || Clock::now() > deadline) break;
+			signal = !now.empty();
+			if (!changed && differs(first, now, screen_changed_level)) {
+				changed = true;
+				if (!stable) break;
 			}
+			if (stable) {
+				if (differs(last, now, screen_still_level)) still_since = Clock::now();
+				else if (Clock::now() - still_since >= std::chrono::milliseconds(screen_still_ms)) {
+					still = true;
+					break;
+				}
+			}
+			last.swap(now);
 		}
-		last.swap(now);
 	}
 	Value out = Value::object();
 	out.set("changed", Value::boolean(changed));

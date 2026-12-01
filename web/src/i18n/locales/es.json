@@ -2333,6 +2333,83 @@
         "enabledDescription": "Activado, un botón sobre la pantalla lee su texto, y MCP y ZeroClaw también pueden leerlo. Desactivado, ninguno puede.",
         "switchFailed": "No se pudo guardar el ajuste"
       },
+      "tools": {
+        "title": "Herramientas",
+        "description": "Elige qué herramientas puede usar cada cliente de IA. ZeroClaw es el asistente integrado; MCP es cualquier cliente externo que se conecta con la clave MCP. Una herramienta desactivada no se ofrece a ese cliente y se rechaza si la solicita.",
+        "agentRestart": "Un cambio para ZeroClaw se aplica a partir de su siguiente tarea; la tarea en curso se detiene.",
+        "reset": "Valores predeterminados",
+        "saveFailed": "No se pudo guardar el ajuste",
+        "loadFailed": "No se pudieron leer las herramientas",
+        "unavailable": "No disponible en este dispositivo en este momento.",
+        "damaged": "No se pudieron leer las opciones guardadas, por lo que todas las herramientas están desactivadas. Pulsa «Valores predeterminados» para guardarlas de nuevo; después podrás cambiar las herramientas.",
+        "hostControlOff": "Los clientes MCP solo disponen de esta herramienta mientras «{{name}}» esté activado (Ajustes > IA > Servicio MCP).",
+        "clients": {
+          "agent": "ZeroClaw",
+          "mcp": "MCP"
+        },
+        "groups": {
+          "view": {
+            "title": "Observación",
+            "description": "Ver la pantalla y el estado del ordenador. Nada cambia en el ordenador."
+          },
+          "input": {
+            "title": "Teclado y ratón",
+            "description": "Escribir, pulsar teclas y usar el ratón, como haces desde esta página. Solo funcionan en el modo de control de IA de ese cliente."
+          },
+          "power": {
+            "title": "Alimentación",
+            "description": "Encender o apagar el ordenador, reiniciarlo o suspenderlo. El trabajo sin guardar en el ordenador puede perderse."
+          },
+          "media": {
+            "title": "Disco virtual",
+            "description": "Cambiar lo que el ordenador ve en el disco USB virtual del NanoKVM."
+          },
+          "device": {
+            "title": "NanoKVM",
+            "description": "Cambian el propio NanoKVM, no el ordenador."
+          }
+        },
+        "names": {
+          "screenshot": "Captura de pantalla",
+          "screen_text": "Texto de la pantalla",
+          "host_status": "Estado del equipo",
+          "type_text": "Escribir texto",
+          "press_keys": "Pulsar teclas",
+          "click_mouse": "Clic",
+          "move_mouse": "Mover el puntero",
+          "drag_mouse": "Arrastrar",
+          "scroll_mouse": "Desplazar",
+          "press_media_key": "Teclas multimedia",
+          "power": "Botones de encendido y reinicio",
+          "press_system_key": "Teclas Power, Sleep y Wake",
+          "wake_on_lan": "Wake-on-LAN",
+          "virtual_media": "Disco virtual",
+          "screen_state": "Estado de la pantalla",
+          "wait_for_screen": "Esperar a la pantalla",
+          "host_sensors": "Sensores del equipo",
+          "capture": "Captura de vídeo"
+        },
+        "details": {
+          "screenshot": "Una imagen de la pantalla.",
+          "screen_text": "El texto de la pantalla, leído en el dispositivo. Requiere el reconocimiento de texto.",
+          "host_status": "Alimentación, señal de vídeo e indicadores del teclado, sin imagen.",
+          "type_text": "Escribe un texto corto.",
+          "press_keys": "Pulsa una tecla o un atajo.",
+          "click_mouse": "Hace clic con un botón del ratón.",
+          "move_mouse": "Mueve el puntero.",
+          "drag_mouse": "Arrastra con un botón pulsado: selecciona texto, mueve una ventana.",
+          "scroll_mouse": "Gira la rueda del ratón.",
+          "press_media_key": "Teclas de reproducción, volumen, brillo y navegador.",
+          "power": "Pulsa el botón de encendido o de reinicio del ordenador a través de la conexión ATX.",
+          "press_system_key": "Pulsa la tecla Power, Sleep o Wake Up del teclado.",
+          "wake_on_lan": "Envía un paquete de activación a un ordenador de la red del NanoKVM.",
+          "virtual_media": "Lista las imágenes de disco y monta o expulsa una.",
+          "screen_state": "Distingue entre un escritorio, una pantalla de error, una consola de texto, una pantalla en blanco y una pantalla de firmware, sin imagen.",
+          "wait_for_screen": "Espera a que la pantalla cambie o deje de cambiar, en lugar de hacer capturas repetidas.",
+          "host_sensors": "Temperaturas, ventiladores y cargas del agente de sensores del ordenador.",
+          "capture": "Activa o desactiva la captura de la pantalla. Al desactivarla, el vídeo termina para todos los que lo ven."
+        }
+      },
       "picoclaw": {
         "notInstalled": "ZeroClaw no está instalado.",
         "model": "Modelo",
@@ -2686,7 +2763,15 @@
       "move": "Moviendo el ratón",
       "drag": "Arrastrando",
       "scroll": "Desplazando la página",
-      "wait": "Esperando"
+      "wait": "Esperando",
+      "hostStatus": "Comprobando el estado del equipo",
+      "power": "Usando el botón de encendido: {{action}}",
+      "wake": "Enviando Wake-on-LAN",
+      "media": "Usando el disco virtual",
+      "screenState": "Comprobando qué muestra la pantalla",
+      "waitScreen": "Esperando a la pantalla",
+      "hostSensors": "Leyendo los sensores del equipo",
+      "capture": "Usando la captura de vídeo: {{action}}"
     },
     "control": {
       "picoclaw": "Control del dispositivo: ZeroClaw",

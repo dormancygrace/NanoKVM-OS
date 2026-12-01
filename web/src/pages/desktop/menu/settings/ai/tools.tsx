@@ -16,8 +16,6 @@ import { Panel, SettingsSection } from '@/components/ui/settings.tsx';
 
 const groups: AIToolGroup[] = ['view', 'input', 'power', 'media', 'device'];
 const clients: AIToolClient[] = ['agent', 'mcp'];
-// The groups whose tools an MCP client gets only with its host control switch.
-const hostGroups: AIToolGroup[] = ['power', 'media', 'device'];
 
 const defaultOf = (tool: AITool, client: AIToolClient) =>
   client === 'agent' ? tool.agentDefault : tool.mcpDefault;
@@ -66,6 +64,15 @@ export const AIToolsSettingsPage = () => {
       setDamaged(rsp.data.damaged === true);
     } catch {
       message.error(t('settings.ai.tools.saveFailed'));
+      // The device may have stored the change and failed afterwards (a running
+      // agent that did not stop): the page shows what is stored.
+      await getAITools()
+        .then((rsp) => {
+          if (rsp.code !== 0) return;
+          setTools(rsp.data.tools);
+          setDamaged(rsp.data.damaged === true);
+        })
+        .catch(() => undefined);
     } finally {
       setSaving('');
     }
@@ -75,12 +82,11 @@ export const AIToolsSettingsPage = () => {
     clients.some((client) => tool[client] !== defaultOf(tool, client))
   );
 
+  // One request that says what it does. With choices that could not be read
+  // it is the only way on: a single switch would write the file anew with
+  // every other tool at its default, behind the "off" this page shows.
   function reset() {
-    const changes: AIToolChanges = { agent: {}, mcp: {} };
-    for (const tool of tools ?? [])
-      for (const client of clients)
-        if (tool[client] !== defaultOf(tool, client)) changes[client]![tool.name] = 'default';
-    void save('reset', changes);
+    void save('reset', { reset: true });
   }
 
   if (failed) return <Alert type="error" showIcon title={t('settings.ai.tools.loadFailed')} />;
@@ -93,7 +99,7 @@ export const AIToolsSettingsPage = () => {
           <Button
             type="text"
             icon={<RotateCcwIcon size={16} />}
-            disabled={!changed || !!saving}
+            disabled={(!changed && !damaged) || !!saving}
             loading={saving === 'reset'}
             onClick={reset}
           >
@@ -113,9 +119,6 @@ export const AIToolsSettingsPage = () => {
             title={t(`settings.ai.tools.groups.${group}.title`)}
             description={t(`settings.ai.tools.groups.${group}.description`)}
           >
-            {hostGroups.includes(group) && hostControl === false && (
-              <Alert type="info" showIcon title={t('settings.ai.tools.hostControlOff')} />
-            )}
             <Panel flush className="divide-line divide-y">
               <div className="text-fg-muted flex items-center justify-end gap-3 px-4 py-2 text-xs">
                 {clients.map((client) => (
@@ -133,6 +136,14 @@ export const AIToolsSettingsPage = () => {
                     <div className="text-fg-muted text-xs">
                       {t(`settings.ai.tools.details.${tool.name}`)}
                     </div>
+                    {/* Said at the tool it governs: a group may hold tools of both kinds. */}
+                    {tool.host && hostControl === false && (
+                      <div className="text-fg-muted text-xs italic">
+                        {t('settings.ai.tools.hostControlOff', {
+                          name: t('settings.mcp.hostControl')
+                        })}
+                      </div>
+                    )}
                     {!tool.available && (
                       <div className="text-fg-muted text-xs italic">
                         {t('settings.ai.tools.unavailable')}
@@ -148,7 +159,7 @@ export const AIToolsSettingsPage = () => {
                             aria-label={`${t(`settings.ai.tools.names.${tool.name}`)}: ${t(`settings.ai.tools.clients.${client}`)}`}
                             checked={tool[client]}
                             loading={saving === key}
-                            disabled={!!saving && saving !== key}
+                            disabled={damaged || (!!saving && saving !== key)}
                             onChange={(allowed) =>
                               void save(key, {
                                 [client]: { [tool.name]: allowed ? 'allow' : 'deny' }

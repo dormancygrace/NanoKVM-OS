@@ -1052,33 +1052,31 @@ void get_tools(http::Request &, http::Response &res)
 }
 
 // {"agent":{"power":"allow"},"mcp":{"type_text":"deny","screenshot":"default"}}: either section may be absent.
+// {"reset":true} forgets every choice first (the page's Defaults; the only change a damaged file takes).
 void set_tools(http::Request &req, http::Response &res)
 {
 	Value body;
 	if (json::parse(req.body, body) || !body.is_object()) return write_error(res, make_error(code_invalid_request, "invalid tool permissions"));
-	std::map<std::string, std::string> changes[2];
+	tools::Changes changes;
 	for (const auto &[section, value] : body.obj) {
-		int who = section == "agent" ? 0 : section == "mcp" ? 1 : -1;
-		if (who < 0 || !value.is_object()) return write_error(res, make_error(code_invalid_request, "invalid tool permissions"));
+		if (section == "reset" && value.is_bool()) {
+			changes.reset = value.b;
+			continue;
+		}
+		bool agent = section == "agent";
+		if ((!agent && section != "mcp") || !value.is_object()) return write_error(res, make_error(code_invalid_request, "invalid tool permissions"));
 		for (const auto &[tool, choice] : value.obj) {
 			if (!choice.is_string()) return write_error(res, make_error(code_invalid_request, "invalid tool permissions"));
-			changes[who][tool] = choice.str;
+			(agent ? changes.agent : changes.mcp)[tool] = choice.str;
 		}
 	}
-	// Both sections are checked before either is saved.
-	for (const auto &section : changes)
-		for (const auto &[tool, choice] : section) {
-			if (!tools::find(tool)) return write_error(res, make_error(code_invalid_request, "unknown tool: " + tool));
-			if (choice != "allow" && choice != "deny" && choice != "default")
-				return write_error(res, make_error(code_invalid_request, "unknown permission for " + tool + ": " + choice));
-		}
-	for (int who = 0; who < 2; who++) {
-		if (changes[who].empty()) continue;
-		if (auto e = tools::change(who == 0 ? tools::Who::agent : tools::Who::mcp, changes[who]); !e.empty())
-			return write_error(res, make_error(code_runtime_unavailable, e));
-	}
+	// Both clients' parts are checked and then written together: a request is saved whole or not at all.
+	for (auto who : {tools::Who::agent, tools::Who::mcp})
+		if (auto e = tools::check(who, who == tools::Who::agent ? changes.agent : changes.mcp); !e.empty())
+			return write_error(res, make_error(code_invalid_request, e));
+	if (auto e = tools::change(changes); !e.empty()) return write_error(res, make_error(code_runtime_unavailable, e));
 	// A running agent read its tool list when it started: it starts again with the new one at its next prompt.
-	if (!changes[0].empty() && !restart_agents())
+	if ((changes.reset || !changes.agent.empty()) && !restart_agents())
 		return write_error(res, make_error(code_runtime_unavailable, "the permissions are saved, but a running agent did not stop: close its chat"));
 	get_tools(req, res);
 }

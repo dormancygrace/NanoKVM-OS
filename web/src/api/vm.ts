@@ -369,7 +369,10 @@ export async function getScreenPreview(): Promise<ScreenPreview | undefined> {
   });
   if (answer.type.startsWith('image/')) return { state: 'ok', picture: answer };
   const body = JSON.parse(await answer.text()) as { code: number; data?: ScreenPreview };
-  return body.code === 0 ? body.data : undefined;
+  if (body.code !== 0 || !body.data) return undefined;
+  // (a device that answers "ok" in JSON did not take the request as one for
+  // a picture: there is none to show)
+  return body.data.state === 'ok' ? { state: 'unavailable' } : body.data;
 }
 
 export function getWebTitle() {

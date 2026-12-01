@@ -38,7 +38,10 @@ class Http {
 
   private setInterceptors() {
     this.instance.interceptors.request.use((config) => {
-      if (config.headers) {
+      // JSON is what every route answers with, except where the caller asks
+      // for the thing itself (a picture, a file): such a request reads its
+      // answer as a blob and says what it accepts.
+      if (config.headers && config.responseType !== 'blob') {
         config.headers.Accept = 'application/json';
       }
 

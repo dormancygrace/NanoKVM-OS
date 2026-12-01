@@ -71,7 +71,7 @@ export type AgentConfigState = {
 export type AgentToolQuestion = {
   id: string;
   name: string;
-  input?: unknown;
+  input: unknown;
 };
 
 export const agentChatOpenAtom = atom(false);

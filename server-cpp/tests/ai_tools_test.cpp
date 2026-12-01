@@ -7,9 +7,11 @@
 #include "check.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <thread>
 
 using namespace nkos;
 using namespace nkos::ai;
@@ -100,25 +102,49 @@ int main(int argc, char **argv)
 	CHECK(!tools::change(Who::agent, {{"screenshot", "deny"}, {"shell", "allow"}}).empty() && tools::current().allows(Who::agent, "screenshot"));
 	CHECK(!tools::change(Who::mcp, {{"screenshot", "sometimes"}}).empty() && tools::current().allows(Who::mcp, "screenshot"));
 	CHECK(tools::change(Who::agent, {{"power", "default"}}).empty() && !tools::current().allows(Who::agent, "power"));
-	// The page's view: the choices, the defaults and whether this device has the tool.
+	// The page's view: the choices, the defaults, the host control tools and whether this device has the tool.
 	std::string page = tools::json(tools::current(), {"type_text", "screenshot"});
-	CHECK(has(page, R"({"name":"type_text","group":"input","agent":false,"agentDefault":true,"mcp":true,"mcpDefault":true,"available":true})"), page);
-	CHECK(has(page, R"({"name":"capture","group":"device","agent":false,"agentDefault":false,"mcp":true,"mcpDefault":true,"available":false})"), page);
+	CHECK(has(page, R"({"name":"type_text","group":"input","agent":false,"agentDefault":true,"mcp":true,"mcpDefault":true,"host":false,"available":true})"), page);
+	CHECK(has(page, R"({"name":"capture","group":"device","agent":false,"agentDefault":false,"mcp":true,"mcpDefault":true,"host":true,"available":false})"), page);
+	// Both clients in one change: all of it is saved in one write, or none of it.
+	tools::Changes both;
+	both.agent = {{"power", "allow"}};
+	both.mcp = {{"type_text", "sometimes"}};
+	CHECK(!tools::change(both).empty() && !tools::current().allows(Who::agent, "power"));
+	both.mcp = {{"type_text", "deny"}};
+	CHECK(tools::change(both).empty() && tools::current().allows(Who::agent, "power") && !tools::current().allows(Who::mcp, "type_text"));
 
-	// What this server does not know in the file stays through a change (a later version's choice), and is no
-	// permission meanwhile; a file that is not an object is an error and allows nothing, until a change replaces it.
-	std::ofstream(tools::permissions_file) << R"({"agent":{"power":"ask","shell":"allow","type_text":"deny"},"later":{"x":1}})";
+	// What a later version wrote for a tool of its own, or beside the clients, stays through a change and is no
+	// permission meanwhile.
+	std::ofstream(tools::permissions_file) << R"({"agent":{"shell":"allow","type_text":"deny"},"later":{"x":1}})";
 	p = tools::current();
-	CHECK(!p.allows(Who::agent, "power") && !p.allows(Who::agent, "type_text") && !p.allows(Who::agent, "shell"));
+	CHECK(!p.unknown && !p.allows(Who::agent, "type_text") && !p.allows(Who::agent, "shell"));
 	CHECK(tools::change(Who::mcp, {{"wake_on_lan", "deny"}}).empty());
 	std::string saved = file_text(tools::permissions_file);
-	CHECK(has(saved, R"("power":"ask")") && has(saved, R"("shell":"allow")") && has(saved, R"("later":{"x":1})") && has(saved, R"("wake_on_lan":"deny")"), saved);
-	std::ofstream(tools::permissions_file) << "[1]";
+	CHECK(has(saved, R"("shell":"allow")") && has(saved, R"("later":{"x":1})") && has(saved, R"("wake_on_lan":"deny")"), saved);
+	// A file that cannot be trusted allows nothing: not an object, null, a client's part that is not an object, a
+	// known tool with anything but a choice. Reading any of them as "no choice" would give tools their defaults.
 	std::string error;
-	CHECK(!tools::load(p, error) && !error.empty() && !tools::current().allows(Who::agent, "screenshot") && !tools::current().allows(Who::mcp, "screenshot"));
-	CHECK(has(tools::json(tools::current(), {}), R"("damaged":true)"));
-	CHECK(tools::change(Who::agent, {{"power", "allow"}}).empty() && file_text(tools::permissions_file) == "{\"agent\":{\"power\":\"allow\"}}\n", file_text(tools::permissions_file));
+	for (const char *damaged : {"[1]", "null", "{broken", R"({"agent":5})", R"({"mcp":{"power":"sometimes"}})", R"({"agent":{"type_text":false}})"}) {
+		std::ofstream(tools::permissions_file) << damaged;
+		CHECK(!tools::load(p, error) && !error.empty() && p.unknown, damaged);
+		CHECK(!tools::current().allows(Who::agent, "screenshot") && !tools::current().allows(Who::mcp, "screenshot"), damaged);
+		CHECK(has(tools::json(tools::current(), {}), R"("damaged":true)"), damaged);
+		// One tool changed would write the file anew with every other tool at its default: refused. Only a reset
+		// writes it anew, and says so by being asked for.
+		CHECK(!tools::change(Who::agent, {{"power", "allow"}}).empty() && file_text(tools::permissions_file) == damaged, damaged);
+	}
+	tools::Changes reset;
+	reset.reset = true;
+	reset.agent = {{"power", "allow"}};
+	CHECK(tools::change(reset).empty() && file_text(tools::permissions_file) == "{\"agent\":{\"power\":\"allow\"}}\n", file_text(tools::permissions_file));
 	CHECK(tools::current().allows(Who::agent, "power") && tools::current().allows(Who::mcp, "screenshot") && !has(tools::json(tools::current(), {}), "damaged"));
+	// A reset of a file that reads forgets the choices and keeps what is not this server's.
+	std::ofstream(tools::permissions_file) << R"({"agent":{"shell":"allow","type_text":"deny"},"mcp":{"power":"deny"},"later":{"x":1}})";
+	reset.agent.clear();
+	CHECK(tools::change(reset).empty() && tools::current().allows(Who::agent, "type_text") && tools::current().allows(Who::mcp, "power"));
+	saved = file_text(tools::permissions_file);
+	CHECK(has(saved, R"("shell":"allow")") && has(saved, R"("later":{"x":1})") && !has(saved, "type_text") && !has(saved, "power"), saved);
 	std::filesystem::remove(tools::permissions_file);
 
 	// --- The tools of a caller ---
@@ -222,13 +248,24 @@ int main(int argc, char **argv)
 	CHECK(!has(before, R"("name":"screen_state")") && !has(before, R"("name":"wait_for_screen")") && !has(before, R"("name":"host_sensors")"), before);
 	std::vector<std::vector<unsigned char>> frames;  // what the screen shows at each read; the last one stays
 	std::size_t reads = 0;
-	devices.screen_thumb = [&](std::vector<unsigned char> &thumb, std::string &error) {
+	// A read that takes slow_read; honest: it gives up at the caller's time, as the server's does.
+	std::chrono::milliseconds slow_read{0};
+	bool honest = true;
+	devices.screen_thumb = [&](std::vector<unsigned char> &thumb, std::string &error, std::chrono::steady_clock::time_point until,
+	                           const std::function<bool()> &) {
+		using Thumb = mcp::Devices::Thumb;
 		if (frames.empty()) {
 			error = "no HDMI signal";
-			return false;
+			return Thumb::failed;
 		}
+		auto ready = std::chrono::steady_clock::now() + slow_read;
+		if (honest && ready > until) {
+			std::this_thread::sleep_until(until);
+			return Thumb::late;
+		}
+		std::this_thread::sleep_until(ready);
 		thumb = frames[std::min(reads++, frames.size() - 1)];
-		return true;
+		return Thumb::ok;
 	};
 	std::string state_class = "bsod";
 	devices.screen_state_available = [] { return true; };
@@ -304,6 +341,34 @@ int main(int argc, char **argv)
 	reads = 0;
 	waited = call(devices, agent, "wait_for_screen", R"({"timeoutMs":5000})");
 	CHECK(has(waited, R"(\"changed\":true)") && has(waited, R"(\"signal\":false)"), waited);
+	// The call's time holds for each read of the screen. A read that takes 320 ms does not make a 100 ms wait last
+	// 320 ms, and a change it shows after the time is not reported as one, whether the read gives up in time
+	// or not.
+	for (bool h : {true, false}) {
+		honest = h;
+		slow_read = std::chrono::milliseconds(320);
+		frames = {bright};
+		reads = 0;
+		auto t0 = std::chrono::steady_clock::now();
+		waited = call(devices, agent, "wait_for_screen", R"({"timeoutMs":100})");
+		auto took = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+		CHECK(has(waited, R"(\"changed\":false)") && has(waited, R"(\"timedOut\":true)") && !has(waited, "isError"), waited);
+		CHECK(h ? took < 250 : took < 450, std::to_string(took));
+	}
+	// (the first picture in time, the second one late: still no change)
+	honest = false;
+	slow_read = std::chrono::milliseconds(0);
+	frames = {dark, bright};
+	reads = 0;
+	devices.screen_thumb = [inner = devices.screen_thumb, &reads, &slow_read](std::vector<unsigned char> &thumb, std::string &error,
+	                                                                           std::chrono::steady_clock::time_point until, const std::function<bool()> &cancelled) {
+		if (reads == 1) slow_read = std::chrono::milliseconds(400);
+		return inner(thumb, error, until, cancelled);
+	};
+	waited = call(devices, agent, "wait_for_screen", R"({"timeoutMs":300})");
+	CHECK(has(waited, R"(\"changed\":false)") && has(waited, R"(\"timedOut\":true)"), waited);
+	slow_read = std::chrono::milliseconds(0);
+	honest = true;
 	// No picture for another cause: the tool says why.
 	frames.clear();
 	CHECK(has(call(devices, agent, "wait_for_screen"), "no HDMI signal"));

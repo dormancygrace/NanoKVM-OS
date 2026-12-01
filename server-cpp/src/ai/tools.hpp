@@ -1,0 +1,61 @@
+#pragma once
+
+// The AI tools and who may use them. One catalogue serves both AI clients: the built-in agent (ZeroClaw, over the
+// loopback MCP of agent.cpp) and the external MCP clients (mcp.cpp); the tools themselves are mcp.cpp's. The
+// administrator allows or denies each tool for each of the two (Settings > AI > Tools); what is not chosen follows
+// the tool's default. A denied tool is not listed to that client and is refused if called.
+//
+// /etc/kvm/ai-tools.json (0600) holds only the choices: {"agent":{"power":"allow"},"mcp":{"type_text":"deny"}}.
+// A name or a value this server does not know is kept in the file and ignored.
+
+#include <map>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace nkos::ai::tools {
+
+inline std::string permissions_file = "/etc/kvm/ai-tools.json";
+
+// The clients.
+enum class Who { agent, mcp };
+const char *who_name(Who who);
+
+// What a tool does, for the page's grouping: look at the computer, send keyboard and mouse input, act on its power,
+// change its virtual disk.
+enum class Group { view, input, power, media };
+const char *group_name(Group group);
+
+struct Info {
+	const char *name;
+	Group group;
+	// Allowed unless the administrator chose otherwise. The agent decides by itself what to do next, so what can
+	// switch the computer off or change its disk is off for it until allowed; an MCP client's host tools also
+	// need the MCP's own host control switch.
+	bool agent_default, mcp_default;
+};
+// Every tool, in the page's order.
+const std::vector<Info> &catalogue();
+const Info *find(std::string_view name);
+
+// The administrator's choices: tool name to allowed.
+struct Permissions {
+	std::map<std::string, bool, std::less<>> agent, mcp;
+	// Whether who may use the tool: the choice, else the default; an unknown tool is not allowed.
+	bool allows(Who who, std::string_view tool) const;
+};
+// The saved choices; an absent file is none. false with error when the file cannot be read or is not such a file.
+bool load(Permissions &permissions, std::string &error);
+// The choices now, for one request: a file that cannot be read gives the defaults with the error logged.
+Permissions current();
+// Changes choices and saves: changes maps a tool to "allow", "deny" or "default" (the choice is forgotten). "" or
+// the error; nothing is saved when a name or a value is not known.
+std::string change(Who who, const std::map<std::string, std::string> &changes);
+// Whether the tool is allowed for who now.
+bool allowed(Who who, std::string_view tool);
+
+// The catalogue with the choices, as the page reads it:
+// {"tools":[{"name":"screenshot","group":"view","agent":true,"agentDefault":true,"mcp":true,"mcpDefault":true}]}.
+std::string json(const Permissions &permissions);
+
+} // namespace nkos::ai::tools

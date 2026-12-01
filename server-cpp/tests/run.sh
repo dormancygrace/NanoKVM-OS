@@ -52,8 +52,8 @@ if [ ! -f "$b/lws.stamp" ] || [ "$(cat "$b/lws.stamp")" != "$lws_stamp" ]; then
 fi
 
 # The server units the tests reach, as one archive.
-units="ai/agent_acp ai/agent_store ai/files ai/json api/multipart auth/brute_force auth/jwt auth/password auth/session auth/store auth/totp bmc/config bmc/ipmi
-	bmc/redfish common/fs common/log common/loop common/oserr common/path common/process common/text config/config config/yaml http/multipart http/router input/control input/hid network/util osupdate/osupdate
+units="ai/agent_acp ai/agent_store ai/files ai/json ai/keys ai/mcp ai/tools api/multipart auth/brute_force auth/jwt auth/password auth/session auth/store auth/totp bmc/config bmc/ipmi
+	bmc/redfish common/fs common/log common/loop common/oserr common/path common/process common/text config/config config/yaml http/multipart http/router input/control input/hid input/media_keys network/util osupdate/osupdate
 	storage/download storage/go storage/userdisk system/ssh_keys system/tls_x509"
 flags=(-std=c++23 -O1 -pthread -ffunction-sections -fdata-sections -I"$src" -I"$b/glaze/include" -I"$b/inc"
 	-I"$b/lws/include" -I"$b/multipart" -I"$tests")

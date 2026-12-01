@@ -4,86 +4,54 @@ import type { GatewayToolCall } from '@/lib/agent-gateway.ts';
 
 const MAX_TYPED_TEXT = 60;
 
-type KvmAction = {
-  action: string;
-  text?: string;
-  keys?: string[];
-};
-
 // What the agent is doing with one tool call, in a few words: "Taking a screenshot", "Typing `ls -la`"
-// or "Pressing `Enter`". A call to the keyboard and mouse can hold several actions.
+// or "Pressing `Ctrl + C`". The tools are the NanoKVM's MCP tools.
 export function summarizeToolCall(call: GatewayToolCall, t: TFunction): string {
   // ZeroClaw names an MCP tool <server>__<tool>; the NanoKVM's server is "nanokvm"
   const name = call.name.replace(/^nanokvm__/, '');
+  const input = (call.input ?? {}) as Record<string, unknown>;
 
   switch (name) {
-    case 'kvm_screenshot':
+    case 'screenshot':
       return t('picoclaw.tool.screenshot');
-    case 'kvm_screen_text':
+    case 'screen_text':
       return t('picoclaw.tool.screenText');
-    case 'kvm_actions':
-      return summarizeActions(call.input, t) || t('picoclaw.tool.actions');
+    case 'host_status':
+      return t('picoclaw.tool.hostStatus');
+    case 'type_text':
+      return typeof input.text === 'string' && input.text
+        ? t('picoclaw.tool.type', { text: code(input.text) })
+        : t('picoclaw.tool.actions');
+    case 'press_keys': {
+      const keys = Array.isArray(input.keys)
+        ? input.keys.map(String).map(keyLabel).filter(Boolean)
+        : [];
+      return keys.length > 0
+        ? t('picoclaw.tool.hotkey', { keys: code(keys.join(' + ')) })
+        : t('picoclaw.tool.actions');
+    }
+    case 'press_media_key':
+    case 'press_system_key':
+      return typeof input.key === 'string' && input.key
+        ? t('picoclaw.tool.hotkey', { keys: code(input.key) })
+        : t('picoclaw.tool.actions');
+    case 'click_mouse':
+      return t(Number(input.clicks) >= 2 ? 'picoclaw.tool.doubleClick' : 'picoclaw.tool.click');
+    case 'move_mouse':
+      return t('picoclaw.tool.move');
+    case 'drag_mouse':
+      return t('picoclaw.tool.drag');
+    case 'scroll_mouse':
+      return t('picoclaw.tool.scroll');
+    case 'power':
+      return t('picoclaw.tool.power', { action: code(String(input.action ?? '')) });
+    case 'wake_on_lan':
+      return t('picoclaw.tool.wake');
+    case 'virtual_media':
+      return t('picoclaw.tool.media');
     default:
       return t('picoclaw.tool.generic', { name: name || '?' });
   }
-}
-
-function summarizeActions(input: unknown, t: TFunction): string {
-  const lines: string[] = [];
-  for (const action of readActions(input)) {
-    const line = summarizeAction(action, t);
-    // a scroll in ten steps is one line
-    if (line && lines[lines.length - 1] !== line) {
-      lines.push(line);
-    }
-  }
-  return lines.join(' · ');
-}
-
-function summarizeAction(action: KvmAction, t: TFunction): string {
-  switch (action.action) {
-    case 'type':
-      return action.text ? t('picoclaw.tool.type', { text: code(action.text) }) : '';
-    case 'hotkey': {
-      const keys = (action.keys || []).map(keyLabel).filter(Boolean);
-      return keys.length > 0 ? t('picoclaw.tool.hotkey', { keys: code(keys.join(' + ')) }) : '';
-    }
-    case 'click':
-      return t('picoclaw.tool.click');
-    case 'double-click':
-    case 'double_click':
-      return t('picoclaw.tool.doubleClick');
-    case 'move':
-      return t('picoclaw.tool.move');
-    case 'drag':
-      return t('picoclaw.tool.drag');
-    case 'scroll':
-      return t('picoclaw.tool.scroll');
-    case 'wait':
-      return t('picoclaw.tool.wait');
-    default:
-      return '';
-  }
-}
-
-function readActions(input: unknown): KvmAction[] {
-  const actions = (input as { actions?: unknown } | null)?.actions;
-  if (!Array.isArray(actions)) {
-    return [];
-  }
-  return actions.flatMap((item) => {
-    const action = item as Record<string, unknown>;
-    if (!action || typeof action.action !== 'string') {
-      return [];
-    }
-    return [
-      {
-        action: action.action,
-        text: typeof action.text === 'string' ? action.text : undefined,
-        keys: Array.isArray(action.keys) ? action.keys.map(String) : undefined
-      }
-    ];
-  });
 }
 
 // Inline code for the markdown of the chat.

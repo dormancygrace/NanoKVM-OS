@@ -13,6 +13,7 @@
 // This file is the protocol and the tools on top of Devices; mcp_routes.cpp connects them to the server.
 
 #include "ai/hid_sink.hpp"
+#include "ai/json.hpp"
 #include "http/router.hpp"
 #include "input/control.hpp"
 
@@ -93,6 +94,33 @@ struct Devices {
 	std::function<bool()> media_keys;
 };
 
+// --- Who calls the tools ---
+
+// The tools serve two clients: the external MCP clients (serve) and the built-in agent (serve_local), each in its
+// own AI control mode, with its own permissions (ai/tools.hpp) and its own way of running an operation.
+struct Caller {
+	input::control::Mode mode = input::control::Mode::mcp;
+	// What a tool answers when the mode is not the caller's.
+	std::string disabled = "MCP service is disabled";
+	// Whether the caller may use the tool; unset: every tool.
+	std::function<bool(const std::string &tool)> allowed;
+	// Whether the host control tools also need the MCP's own switch (allowHostControl of mcp.json).
+	bool host_switch = true;
+	// The tools are listed with schemas a model provider takes as they are: no oneOf, anyOf, allOf or not at the
+	// top of a tool's input schema (Anthropic and OpenAI refuse those), the rule said in the description instead.
+	// The arguments are still validated against the full schema.
+	bool plain_schemas = false;
+	// A tool call that passed its checks is about to run: "" to let it, else the refusal the tool answers. Unset:
+	// it runs.
+	std::function<std::string(const std::string &tool)> admit;
+	// The operation of a tool call: it sends input (hid) or only reads. nullptr with error when it cannot start;
+	// end is called with it when the call is over. Unset: the AI operation slot (input/control.hpp).
+	std::function<std::shared_ptr<input::control::Cancel>(input::control::OperationKind kind, std::string &error)> begin;
+	std::function<void(const std::shared_ptr<input::control::Cancel> &operation)> end;
+	// A tool call ended: its arguments, whether it succeeded and the picture a screenshot gave (base64 JPEG).
+	std::function<void(const std::string &tool, const json::Value &arguments, bool ok, const std::string &image_base64)> done;
+};
+
 // --- The endpoint ---
 
 struct HttpRequest {
@@ -111,6 +139,10 @@ struct HttpResponse {
 // Any /api/mcp: the API key middleware, the cross-origin check and the MCP handler. Blocking (tools wait for the
 // computer): never on the loop thread.
 HttpResponse serve(const HttpRequest &request, Devices &devices);
+
+// One JSON-RPC message of a caller that is already authenticated (the built-in agent, on loopback): the same
+// methods, tools, argument validation and results as serve gives, for that caller. Blocking.
+HttpResponse serve_local(const std::string &body, Devices &devices, const Caller &caller);
 
 // The management routes' data (GetMCPConfigRsp).
 std::string config_json(const Config &config, const input::control::ModeStatus &status);

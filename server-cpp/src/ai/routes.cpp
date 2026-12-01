@@ -468,7 +468,8 @@ void setup_platform()
 	};
 	p.release_hid = release_hid_wait;
 	p.serve_loop = loop::turn;
-	p.text = &mcp_devices();
+	p.tools = &mcp_devices();
+	p.capture_enabled = [] { return on_loop([] { return !video::hdmi::disabled(); }); };
 	p.http_port = config::get().port.http;
 }
 
@@ -612,6 +613,8 @@ void add_routes(http::Router &router)
 	router.add("GET", "/api/agent/runtime/status", auth::guarded(blocking(agent::get_runtime_status), admin));
 	router.add("DELETE", "/api/agent/runtime/session", auth::guarded(blocking(agent::release_runtime_session), admin));
 	router.add("POST", "/api/agent/runtime/install", auth::guarded(blocking(agent::install_runtime), admin));
+	router.add("GET", "/api/ai/tools", auth::guarded(blocking(agent::get_tools), admin));
+	router.add("PUT", "/api/ai/tools", auth::guarded(blocking(agent::set_tools), admin));
 	router.add("POST", "/api/agent/runtime/uninstall", auth::guarded(blocking(agent::uninstall_runtime), admin));
 	router.ws("/api/agent/ws", auth::guarded_ws([](http::Request &req, http::Response &res) -> std::shared_ptr<http::WsHandler> {
 		std::shared_ptr<agent::ChatConn> session;

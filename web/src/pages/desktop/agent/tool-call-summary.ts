@@ -18,6 +18,14 @@ export function summarizeToolCall(call: GatewayToolCall, t: TFunction): string {
       return t('picoclaw.tool.screenText');
     case 'host_status':
       return t('picoclaw.tool.hostStatus');
+    case 'screen_state':
+      return t('picoclaw.tool.screenState');
+    case 'wait_for_screen':
+      return t('picoclaw.tool.waitScreen');
+    case 'host_sensors':
+      return t('picoclaw.tool.hostSensors');
+    case 'capture':
+      return t('picoclaw.tool.capture', { action: code(String(input.action ?? '')) });
     case 'type_text':
       return typeof input.text === 'string' && input.text
         ? t('picoclaw.tool.type', { text: code(input.text) })

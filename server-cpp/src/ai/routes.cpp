@@ -22,9 +22,11 @@
 #include "input/hid.hpp"
 #include "network/network.hpp"
 #include "storage/storage.hpp"
+#include "usb/host_sensors.hpp"
 #include "video/hdmi.hpp"
 #include "video/screen.hpp"
 #include "video/screen_text.hpp"
+#include "video/screen_watch.hpp"
 #include "video/vision.hpp"
 
 #include <arpa/inet.h>
@@ -308,6 +310,44 @@ mcp::Devices &mcp_devices()
 			std::string message;
 			return network::wake("", mac, iface, message) == 0 ? std::string() : message;
 		};
+		// The screen as the classifier and a waiting tool see it: asked on the loop, answered there, waited for
+		// here (a blocking thread).
+		x.screen_state_available = [] { return on_loop([] { return video::screen_watch::classifier_installed(); }); };
+		x.screen_state = [](std::string &cls, double &score, std::string &error) {
+			auto done = std::make_shared<std::promise<std::pair<std::optional<video::screen_watch::Verdict>, std::string>>>();
+			auto future = done->get_future();
+			loop::post([done] {
+				video::screen_watch::classify_now([done](std::optional<video::screen_watch::Verdict> v, std::string e) {
+					done->set_value({std::move(v), std::move(e)});
+				});
+			});
+			auto [verdict, why] = future.get();
+			if (!verdict) {
+				error = why;
+				return false;
+			}
+			cls = verdict->cls;
+			score = verdict->score;
+			return true;
+		};
+		x.screen_thumb = [](std::vector<unsigned char> &thumb, std::string &error) {
+			auto done = std::make_shared<std::promise<std::pair<std::optional<video::screen_watch::Planes>, std::string>>>();
+			auto future = done->get_future();
+			loop::post([done] {
+				video::screen_watch::thumb_now([done](std::optional<video::screen_watch::Planes> t, std::string e) {
+					done->set_value({std::move(t), std::move(e)});
+				});
+			});
+			auto [picture, why] = future.get();
+			if (!picture) {
+				error = why;
+				return false;
+			}
+			thumb = std::move(*picture);
+			return true;
+		};
+		x.host_sensors = [](bool &on) { return usb::host_sensors_status(on); };
+		x.set_capture = [](bool on) { return on_loop([on] { return video::hdmi::set_capture(on); }); };
 		return x;
 	}();
 	return d;

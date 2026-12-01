@@ -156,6 +156,7 @@ struct ToolDef {
 	const char *json;
 };
 #include "ai/mcp_tools.inc"
+#include "ai/mcp_tools_more.inc"
 
 struct Tool {
 	std::string name;
@@ -167,13 +168,15 @@ const std::vector<Tool> &all_tools()
 {
 	static const std::vector<Tool> tools = [] {
 		std::vector<Tool> out;
-		for (const auto &d : tool_defs) {
+		auto add = [&](const ToolDef &d) {
 			Tool t{d.name, d.json, {}};
 			Value v;
 			(void)json::parse(t.json, v);
 			if (auto s = v.get("inputSchema")) t.input_schema = *s;
 			out.push_back(std::move(t));
-		}
+		};
+		for (const auto &d : tool_defs) add(d);
+		for (const auto &d : more_tool_defs) add(d);
 		return out;
 	}();
 	return tools;
@@ -205,11 +208,25 @@ void plain_schema(Tool &tool)
 	tool.json = json::marshal(v);
 }
 
+// The tools that act on the computer or the device beyond its screen and input: an MCP client has them only with
+// the host control switch.
 bool host_tool(const std::string &name)
 {
-	return name == "power" || name == "press_system_key" || name == "virtual_media" || name == "wake_on_lan";
+	return name == "power" || name == "press_system_key" || name == "virtual_media" || name == "wake_on_lan" || name == "capture";
 }
-bool media_tool(const std::string &name) { return name == "press_media_key" || name == "press_system_key"; }
+
+// Whether the device has what the tool needs now (text recognition and its languages are the caller's to ask).
+bool device_has(const std::string &name, const Devices &devices)
+{
+	if (name == "power") return static_cast<bool>(devices.power);
+	if (name == "press_media_key" || name == "press_system_key") return devices.media_keys && devices.media_keys();
+	if (name == "screen_text") return devices.text_available && devices.text_available();
+	if (name == "screen_state") return devices.screen_state && devices.screen_state_available && devices.screen_state_available();
+	if (name == "wait_for_screen") return static_cast<bool>(devices.screen_thumb);
+	if (name == "host_sensors") return static_cast<bool>(devices.host_sensors);
+	if (name == "capture") return static_cast<bool>(devices.set_capture);
+	return true;
+}
 
 // The tools of a caller's request: the ones it is allowed, host control while the MCP's switch allows it (for a
 // caller that needs it), screen_text while text recognition is available (with its languages), power only with a
@@ -217,14 +234,11 @@ bool media_tool(const std::string &name) { return name == "press_media_key" || n
 std::vector<Tool> tool_set(const Caller &caller, bool text, const Devices &devices)
 {
 	std::vector<Tool> out;
-	bool media = devices.media_keys && devices.media_keys();
 	bool control = !caller.host_switch || host_control_allowed();
 	for (const auto &t : all_tools()) {
 		if (caller.allowed && !caller.allowed(t.name)) continue;
 		if (host_tool(t.name) && !control) continue;
-		if (media_tool(t.name) && !media) continue;
-		if (t.name == "power" && !devices.power) continue;
-		if (t.name == "screen_text" && !text) continue;
+		if (t.name == "screen_text" ? !text : !device_has(t.name, devices)) continue;
 		Tool copy = t;
 		if (t.name == "screen_text" && devices.text_languages) {
 			// The language enum is the reader's languages.
@@ -1439,6 +1453,116 @@ ToolResult wake_on_lan(Call &c)
 	return ok_result();
 }
 
+// --- The tools beyond the Go server's ---
+
+// The classifier's classes as the tool names them.
+const char *screen_state_name(const std::string &cls)
+{
+	return cls == "normal" ? "desktop" : cls == "bsod" ? "stop_screen" : cls == "console" ? "console" : cls == "blank" ? "blank" : cls == "firmware" ? "firmware" : "unknown";
+}
+
+ToolResult screen_state(Call &c)
+{
+	std::string cls, error;
+	double score = 0;
+	if (!c.devices.screen_state(cls, score, error)) return go_error(error.empty() ? "the screen could not be classified" : error);
+	Value out = Value::object();
+	out.set("state", Value::string(screen_state_name(cls)));
+	out.set("score", Value::number(std::round(score * 1000) / 1000));
+	return with_output(out);
+}
+
+// How much two pictures of the screen differ: the mean difference of their bytes (0 to 255); 255 when they cannot
+// be compared.
+double thumb_difference(const std::vector<unsigned char> &a, const std::vector<unsigned char> &b)
+{
+	if (a.empty() || a.size() != b.size()) return 255;
+	unsigned long long sum = 0;
+	for (std::size_t i = 0; i < a.size(); i++) sum += static_cast<unsigned>(a[i] > b[i] ? a[i] - b[i] : b[i] - a[i]);
+	return static_cast<double>(sum) / static_cast<double>(a.size());
+}
+
+// A change is more than a cursor blinking or video noise (the screen watch's level); still is two pictures in a row
+// this close for still_ms.
+constexpr double screen_changed_level = 2.0, screen_still_level = 0.5;
+constexpr int screen_poll_ms = 250, screen_still_ms = 750;
+
+ToolResult wait_for_screen(Call &c)
+{
+	bool stable = arg_string(c.args, "until") == "stable";
+	long long timeout = std::clamp<long long>(arg_opt_int(c.args, "timeoutMs").value_or(10000), 100, 30000);
+	// A read operation of the caller's: its end (a cancelled run, another operation taking over) ends the wait.
+	Begun b;
+	std::string error;
+	if (!begin(c.caller, control::OperationKind::read_only, b, error)) return go_error(error);
+	using Clock = std::chrono::steady_clock;
+	auto started = Clock::now(), deadline = started + std::chrono::milliseconds(timeout);
+	auto waited = [&] { return static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - started).count()); };
+	std::vector<unsigned char> first, last, now;
+	if (!c.devices.screen_thumb(first, error)) return go_error(error.empty() ? "the screen could not be read" : error);
+	last = first;
+	bool changed = false, still = false;
+	Clock::time_point still_since{};
+	while (Clock::now() < deadline) {
+		auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now());
+		if (!b.op->sleep(std::min(left, std::chrono::milliseconds(screen_poll_ms)))) return go_error(b.op->cause());
+		if (!c.devices.screen_thumb(now, error)) return go_error(error.empty() ? "the screen could not be read" : error);
+		if (!changed && thumb_difference(first, now) > screen_changed_level) {
+			changed = true;
+			if (!stable) break;
+		}
+		if (changed) {
+			// Still: nothing moved between this picture and the one before, for long enough.
+			if (thumb_difference(last, now) > screen_still_level) still_since = {};
+			else if (still_since == Clock::time_point{}) still_since = Clock::now();
+			else if (Clock::now() - still_since >= std::chrono::milliseconds(screen_still_ms)) {
+				still = true;
+				break;
+			}
+		}
+		last.swap(now);
+	}
+	Value out = Value::object();
+	out.set("changed", Value::boolean(changed));
+	if (stable) out.set("stable", Value::boolean(still));
+	out.set("timedOut", Value::boolean(stable ? !still : !changed));
+	out.set("waitedMs", Value::number(waited()));
+	return with_output(out);
+}
+
+ToolResult host_sensors(Call &c)
+{
+	bool on = false;
+	std::string status = c.devices.host_sensors(on);
+	if (!on) return go_error("the host's sensors are off (Settings > System > Host sensors): there is no report");
+	Value v;
+	if (status.empty() || json::parse(status, v) || !v.is_object()) return go_error("the host's sensors gave no status");
+	if (const Value *report = v.get("report"); !report || report->is_null())
+		return go_error("no report from the host yet: its sensors agent is not running or has not sent one");
+	return with_output(v);
+}
+
+ToolResult capture(Call &c)
+{
+	std::string action = arg_string(c.args, "action");
+	if (action == "start" || action == "stop") {
+		if (c.caller.host_switch && !host_control_allowed()) return go_error("host control is off (Settings > AI > MCP)");
+		if (auto e = c.devices.set_capture(action == "start"); !e.empty()) return go_error(e);
+	} else if (action != "status") {
+		return go_error("unknown capture action: " + action);
+	}
+	Value out = Value::object();
+	if (c.devices.host_status) {
+		// (after a start the capture takes a moment to see the signal: the caller asks again)
+		HostState h = c.devices.host_status();
+		out.set("capture", Value::boolean(action == "start" ? true : action == "stop" ? false : h.capture));
+		out.set("signal", Value::boolean(action == "stop" ? false : h.signal));
+	} else {
+		out.set("capture", Value::boolean(action == "start"));
+	}
+	return with_output(out);
+}
+
 ToolResult run_tool(const std::string &name, Devices &devices, const Value &args, const Caller &caller)
 {
 	Call c{devices, args, name, caller};
@@ -1456,6 +1580,10 @@ ToolResult run_tool(const std::string &name, Devices &devices, const Value &args
 	if (name == "power") return power(c);
 	if (name == "virtual_media") return virtual_media(c);
 	if (name == "wake_on_lan") return wake_on_lan(c);
+	if (name == "screen_state") return screen_state(c);
+	if (name == "wait_for_screen") return wait_for_screen(c);
+	if (name == "host_sensors") return host_sensors(c);
+	if (name == "capture") return capture(c);
 	return go_error("unknown tool");
 }
 
@@ -1824,6 +1952,14 @@ HttpResponse serve(const HttpRequest &req, Devices &devices)
 		r.body = responses.empty() ? std::string() : responses[0];
 	}
 	return r;
+}
+
+std::vector<std::string> available_tools(const Devices &devices)
+{
+	std::vector<std::string> out;
+	for (const auto &t : all_tools())
+		if (device_has(t.name, devices)) out.push_back(t.name);
+	return out;
 }
 
 HttpResponse serve_local(const std::string &body, Devices &devices, const Caller &caller)

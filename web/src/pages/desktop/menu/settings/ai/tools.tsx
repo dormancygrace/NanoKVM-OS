@@ -14,10 +14,10 @@ import {
 import { getMCPConfig } from '@/api/mcp.ts';
 import { Panel, SettingsSection } from '@/components/ui/settings.tsx';
 
-const groups: AIToolGroup[] = ['view', 'input', 'power', 'media'];
+const groups: AIToolGroup[] = ['view', 'input', 'power', 'media', 'device'];
 const clients: AIToolClient[] = ['agent', 'mcp'];
 // The groups whose tools an MCP client gets only with its host control switch.
-const hostGroups: AIToolGroup[] = ['power', 'media'];
+const hostGroups: AIToolGroup[] = ['power', 'media', 'device'];
 
 const defaultOf = (tool: AITool, client: AIToolClient) =>
   client === 'agent' ? tool.agentDefault : tool.mcpDefault;
@@ -122,10 +122,17 @@ export const AIToolsSettingsPage = () => {
               {list.map((tool) => (
                 <div key={tool.name} className="flex items-center justify-between gap-3 px-4 py-3">
                   <div className="min-w-0 space-y-0.5">
-                    <div className="text-fg">{t(`settings.ai.tools.names.${tool.name}`)}</div>
+                    <div className={tool.available ? 'text-fg' : 'text-fg-muted'}>
+                      {t(`settings.ai.tools.names.${tool.name}`)}
+                    </div>
                     <div className="text-fg-muted text-xs">
                       {t(`settings.ai.tools.details.${tool.name}`)}
                     </div>
+                    {!tool.available && (
+                      <div className="text-fg-muted text-xs italic">
+                        {t('settings.ai.tools.unavailable')}
+                      </div>
+                    )}
                   </div>
                   <div className="flex shrink-0 items-center gap-3">
                     {clients.map((client) => {

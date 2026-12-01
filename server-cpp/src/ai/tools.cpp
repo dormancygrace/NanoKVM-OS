@@ -4,6 +4,7 @@
 #include "ai/json.hpp"
 #include "common/log.hpp"
 
+#include <algorithm>
 #include <cerrno>
 #include <mutex>
 
@@ -64,6 +65,7 @@ const char *group_name(Group group)
 	case Group::input: return "input";
 	case Group::power: return "power";
 	case Group::media: return "media";
+	case Group::device: return "device";
 	}
 	return "";
 }
@@ -72,12 +74,15 @@ const std::vector<Info> &catalogue()
 {
 	static const std::vector<Info> all = {
 	    {"screenshot", Group::view, true, true},      {"screen_text", Group::view, true, true},
-	    {"host_status", Group::view, true, true},     {"type_text", Group::input, true, true},
+	    {"screen_state", Group::view, true, true},    {"wait_for_screen", Group::view, true, true},
+	    {"host_status", Group::view, true, true},     {"host_sensors", Group::view, true, true},
+	    {"type_text", Group::input, true, true},
 	    {"press_keys", Group::input, true, true},     {"click_mouse", Group::input, true, true},
 	    {"move_mouse", Group::input, true, true},     {"drag_mouse", Group::input, true, true},
 	    {"scroll_mouse", Group::input, true, true},   {"press_media_key", Group::input, true, true},
 	    {"power", Group::power, false, true},         {"press_system_key", Group::power, false, true},
 	    {"wake_on_lan", Group::power, false, true},   {"virtual_media", Group::media, false, true},
+	    {"capture", Group::device, false, true},
 	};
 	return all;
 }
@@ -144,15 +149,16 @@ std::string change(Who who, const std::map<std::string, std::string> &changes)
 
 bool allowed(Who who, std::string_view tool) { return current().allows(who, tool); }
 
-std::string json(const Permissions &permissions)
+std::string json(const Permissions &permissions, const std::vector<std::string> &available)
 {
+	auto has = [&](const char *name) { return std::find(available.begin(), available.end(), name) != available.end(); };
 	auto b = [](bool v) { return v ? "true" : "false"; };
 	std::string out = "{\"tools\":[";
 	bool first = true;
 	for (const auto &info : catalogue()) {
 		out += std::string(first ? "" : ",") + "{\"name\":" + json::quote(info.name) + ",\"group\":" + json::quote(group_name(info.group)) +
 		       ",\"agent\":" + b(permissions.allows(Who::agent, info.name)) + ",\"agentDefault\":" + b(info.agent_default) +
-		       ",\"mcp\":" + b(permissions.allows(Who::mcp, info.name)) + ",\"mcpDefault\":" + b(info.mcp_default) + "}";
+		       ",\"mcp\":" + b(permissions.allows(Who::mcp, info.name)) + ",\"mcpDefault\":" + b(info.mcp_default) + ",\"available\":" + b(has(info.name)) + "}";
 		first = false;
 	}
 	return out + "]}";

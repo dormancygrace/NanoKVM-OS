@@ -255,6 +255,69 @@ void tick()
 
 bool available() { return screen_text::available() && exists(helper) && exists(model); }
 
+bool classifier_installed() { return exists(helper) && exists(model); }
+
+namespace {
+
+// One read of the screen at the classifier's size, tried again while the capture has no picture yet.
+struct ThumbRead : std::enable_shared_from_this<ThumbRead> {
+	std::unique_ptr<hdmi::Lease> lease;
+	bool fresh_claim = false;  // the first picture after the capture came on is from before
+	Clock::time_point deadline;
+	std::function<void(std::optional<Planes>, std::string)> done;
+
+	void finish(std::optional<Planes> thumb, std::string error)
+	{
+		lease.reset();
+		auto d = std::move(done);
+		d(std::move(thumb), std::move(error));
+	}
+	void try_read()
+	{
+		vision::read_bgr_scaled(thumb_width, thumb_height, [self = shared_from_this()](int r, std::vector<unsigned char> planes) {
+			if (r == 0 && planes.size() == std::size_t(thumb_width) * thumb_height * 3) {
+				if (self->fresh_claim && hdmi::claim_fresh_frame()) {
+					self->fresh_claim = false;
+					return self->try_read();
+				}
+				return self->finish(std::move(planes), {});
+			}
+			// No picture yet (a timeout, the capture coming back, the input changing): again until the deadline.
+			bool again = r == -3 || r == -11 || r == -13;
+			if (!again || Clock::now() + 200ms >= self->deadline)
+				return self->finish(std::nullopt, r == 0 ? "the picture has the wrong size" : vision::planar_error(r));
+			loop::after(200ms, [self] { self->try_read(); });
+		});
+	}
+};
+
+} // namespace
+
+void thumb_now(std::function<void(std::optional<Planes>, std::string)> done)
+{
+	if (hdmi::disabled()) return done(std::nullopt, "the screen capture is turned off");
+	auto read = std::make_shared<ThumbRead>();
+	read->lease = std::make_unique<hdmi::Lease>();
+	read->fresh_claim = hdmi::needs_fresh_frame();
+	read->deadline = Clock::now() + 3s;
+	read->done = std::move(done);
+	auto wait = read->lease->ready_at() - Clock::now();
+	if (wait >= 3s) return read->finish(std::nullopt, "the capture is not ready");
+	if (wait > Clock::duration::zero())
+		loop::after(std::chrono::duration_cast<std::chrono::milliseconds>(wait) + 1ms, [read] { read->try_read(); });
+	else
+		read->try_read();
+}
+
+void classify_now(std::function<void(std::optional<Verdict>, std::string)> done)
+{
+	if (!classifier_installed()) return done(std::nullopt, "the screen classifier is not installed");
+	thumb_now([done = std::move(done)](std::optional<Planes> thumb, std::string error) mutable {
+		if (!thumb) return done(std::nullopt, std::move(error));
+		classify(*thumb, std::move(done));
+	});
+}
+
 void start()
 {
 	if (watch) return;

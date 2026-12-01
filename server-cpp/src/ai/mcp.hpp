@@ -92,6 +92,17 @@ struct Devices {
 	std::function<std::string(const std::string &mac, const std::string &iface)> wake;
 	// Whether the USB profile has the media and system keys now; false or empty leaves their tools out.
 	std::function<bool()> media_keys;
+	// screen_state: what the classifier says the screen shows (normal, bsod, console, blank, firmware) and its
+	// score; false with error. available() false or either unset leaves the tool out.
+	std::function<bool()> screen_state_available;
+	std::function<bool(std::string &cls, double &score, std::string &error)> screen_state;
+	// wait_for_screen: a small picture of the screen as it is now, the same size each time; false with error.
+	// Unset leaves the tool out.
+	std::function<bool(std::vector<unsigned char> &thumb, std::string &error)> screen_thumb;
+	// host_sensors: the sensors' status JSON; on false when the feature is off. Unset leaves the tool out.
+	std::function<std::string(bool &on)> host_sensors;
+	// capture: switches the HDMI capture on or off, "" or the error. Unset leaves the tool out.
+	std::function<std::string(bool on)> set_capture;
 };
 
 // --- Who calls the tools ---
@@ -139,6 +150,9 @@ struct HttpResponse {
 // Any /api/mcp: the API key middleware, the cross-origin check and the MCP handler. Blocking (tools wait for the
 // computer): never on the loop thread.
 HttpResponse serve(const HttpRequest &request, Devices &devices);
+
+// The tools this device has now, whoever may use them: what the Tools page marks as available.
+std::vector<std::string> available_tools(const Devices &devices);
 
 // One JSON-RPC message of a caller that is already authenticated (the built-in agent, on loopback): the same
 // methods, tools, argument validation and results as serve gives, for that caller. Blocking.

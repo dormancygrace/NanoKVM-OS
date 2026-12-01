@@ -6,6 +6,7 @@
 #include "ai/tools.hpp"
 #include "check.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -89,7 +90,7 @@ int main(int argc, char **argv)
 		CHECK(p.allows(Who::agent, t) && p.allows(Who::mcp, t), t);
 	for (const char *t : {"power", "press_system_key", "wake_on_lan", "virtual_media"}) CHECK(!p.allows(Who::agent, t) && p.allows(Who::mcp, t), t);
 	CHECK(!p.allows(Who::agent, "shell") && !p.allows(Who::mcp, "shell"));
-	CHECK(tools::catalogue().size() == 14);
+	CHECK(tools::catalogue().size() == 18);
 
 	// A change is one client's, is saved, and "default" forgets it. A name or a value that is not known changes
 	// nothing.
@@ -99,8 +100,10 @@ int main(int argc, char **argv)
 	CHECK(!tools::change(Who::agent, {{"screenshot", "deny"}, {"shell", "allow"}}).empty() && tools::current().allows(Who::agent, "screenshot"));
 	CHECK(!tools::change(Who::mcp, {{"screenshot", "sometimes"}}).empty() && tools::current().allows(Who::mcp, "screenshot"));
 	CHECK(tools::change(Who::agent, {{"power", "default"}}).empty() && !tools::current().allows(Who::agent, "power"));
-	CHECK(has(tools::json(tools::current()), R"({"name":"type_text","group":"input","agent":false,"agentDefault":true,"mcp":true,"mcpDefault":true})"),
-	      tools::json(tools::current()));
+	// The page's view: the choices, the defaults and whether this device has the tool.
+	std::string page = tools::json(tools::current(), {"type_text", "screenshot"});
+	CHECK(has(page, R"({"name":"type_text","group":"input","agent":false,"agentDefault":true,"mcp":true,"mcpDefault":true,"available":true})"), page);
+	CHECK(has(page, R"({"name":"capture","group":"device","agent":false,"agentDefault":false,"mcp":true,"mcpDefault":true,"available":false})"), page);
 
 	// What this server does not know in the file stays through a change (a later version's choice), and is no
 	// permission meanwhile; a file that is not an object is an error, and the defaults apply.
@@ -209,6 +212,99 @@ int main(int argc, char **argv)
 	CHECK(tools::change(Who::agent, {{"click_mouse", "deny"}}).empty());
 	CHECK(!has(mcp::serve_local(R"({"jsonrpc":"2.0","id":1,"method":"tools/list"})", devices, agent).body, R"("name":"click_mouse")"));
 	CHECK(has(call(devices, agent, "click_mouse", R"({"mode":"absolute","x":0.5,"y":0.5})"), "not allowed") && hid.reports.empty());
+
+	// --- The tools beyond the Go server's ---
+
+	// A tool whose device this NanoKVM lacks is not listed and not available; with it, it is.
+	std::string before = mcp::serve_local(R"({"jsonrpc":"2.0","id":1,"method":"tools/list"})", devices, agent).body;
+	CHECK(!has(before, R"("name":"screen_state")") && !has(before, R"("name":"wait_for_screen")") && !has(before, R"("name":"host_sensors")"), before);
+	std::vector<std::vector<unsigned char>> frames;  // what the screen shows at each read; the last one stays
+	std::size_t reads = 0;
+	devices.screen_thumb = [&](std::vector<unsigned char> &thumb, std::string &error) {
+		if (frames.empty()) {
+			error = "no HDMI signal";
+			return false;
+		}
+		thumb = frames[std::min(reads++, frames.size() - 1)];
+		return true;
+	};
+	std::string state_class = "bsod";
+	devices.screen_state_available = [] { return true; };
+	devices.screen_state = [&](std::string &cls, double &score, std::string &) {
+		cls = state_class;
+		score = 0.9312;
+		return true;
+	};
+	bool sensors_on = false;
+	std::string sensors = R"({"report":null,"transport":"","age":0,"stale":false,"rejected":0})";
+	devices.host_sensors = [&](bool &on) {
+		on = sensors_on;
+		return on ? sensors : std::string();
+	};
+	std::vector<std::string> switched;
+	devices.set_capture = [&](bool on) {
+		switched.push_back(on ? "on" : "off");
+		return std::string();
+	};
+	devices.host_status = [] {
+		mcp::HostState h;
+		h.capture = true;
+		h.signal = true;
+		return h;
+	};
+	std::string after = mcp::serve_local(R"({"jsonrpc":"2.0","id":1,"method":"tools/list"})", devices, agent).body;
+	CHECK(has(after, R"("name":"screen_state")") && has(after, R"("name":"wait_for_screen")") && has(after, R"("name":"host_sensors")"), after);
+	// (the capture is off for the agent until the administrator allows it)
+	CHECK(!has(after, R"("name":"capture")"));
+	auto available = mcp::available_tools(devices);
+	CHECK(std::find(available.begin(), available.end(), "capture") != available.end() &&
+	      std::find(available.begin(), available.end(), "screen_text") == available.end());
+
+	// screen_state: the classifier's class by the tool's name for it.
+	std::string state = call(devices, agent, "screen_state");
+	CHECK(has(state, R"(\"state\":\"stop_screen\")") && has(state, "0.931") && !has(state, "isError"), state);
+
+	// wait_for_screen. A screen that does not change: timed out, not changed, after about the timeout.
+	std::vector<unsigned char> dark(224 * 128 * 3, 10), bright(224 * 128 * 3, 200), other(224 * 128 * 3, 120);
+	frames = {dark};
+	reads = 0;
+	std::string waited = call(devices, agent, "wait_for_screen", R"({"timeoutMs":600})");
+	CHECK(has(waited, R"(\"changed\":false)") && has(waited, R"(\"timedOut\":true)") && !has(waited, "isError"), waited);
+	// A change: returned at once for "change".
+	frames = {dark, dark, bright};
+	reads = 0;
+	waited = call(devices, agent, "wait_for_screen", R"({"timeoutMs":5000})");
+	CHECK(has(waited, R"(\"changed\":true)") && has(waited, R"(\"timedOut\":false)") && reads == 3, waited);
+	// "stable": the change, then pictures that still differ, then the screen holds still.
+	frames = {dark, bright, other, bright, other, other};
+	reads = 0;
+	waited = call(devices, agent, "wait_for_screen", R"({"until":"stable","timeoutMs":8000})");
+	CHECK(has(waited, R"(\"changed\":true)") && has(waited, R"(\"stable\":true)") && has(waited, R"(\"timedOut\":false)") && reads >= 8, waited);
+	// No picture: the tool says why.
+	frames.clear();
+	CHECK(has(call(devices, agent, "wait_for_screen"), "no HDMI signal"));
+
+	// host_sensors: off, on without a report, on with one.
+	CHECK(has(call(devices, agent, "host_sensors"), "sensors are off"));
+	sensors_on = true;
+	CHECK(has(call(devices, agent, "host_sensors"), "no report from the host yet"));
+	sensors = R"({"report":{"v":1,"host":"pc","sensors":[{"hw":"cpu","type":"cpu","name":"Core","kind":"temperature","value":41.5}]},"transport":"network","age":1200,"stale":false,"rejected":0})";
+	std::string report = call(devices, agent, "host_sensors");
+	CHECK(has(report, "41.5") && has(report, R"(\"transport\":\"network\")") && !has(report, "isError"), report);
+
+	// capture: denied for the agent by default; allowed, it switches the capture and reports the state.
+	CHECK(has(call(devices, agent, "capture", R"({"action":"start"})"), "not allowed") && switched.empty());
+	CHECK(tools::change(Who::agent, {{"capture", "allow"}}).empty());
+	std::string cap = call(devices, agent, "capture", R"({"action":"status"})");
+	CHECK(has(cap, R"(\"capture\":true)") && has(cap, R"(\"signal\":true)") && switched.empty(), cap);
+	CHECK(!has(call(devices, agent, "capture", R"({"action":"stop"})"), "isError") && !has(call(devices, agent, "capture", R"({"action":"start"})"), "isError"));
+	CHECK(switched.size() == 2 && switched[0] == "off" && switched[1] == "on");
+	// An MCP client needs the host control switch for it, as for the power tools (it is off in this fixture).
+	mcp::Caller external;
+	external.begin = agent.begin;
+	external.end = agent.end;
+	CHECK(!has(mcp::serve_local(R"({"jsonrpc":"2.0","id":1,"method":"tools/list"})", devices, external).body, R"("name":"capture")"));
+	CHECK(has(mcp::serve_local(R"({"jsonrpc":"2.0","id":1,"method":"tools/list"})", devices, external).body, R"("name":"wait_for_screen")"));
 
 	// Arguments are checked before anything runs; a tool that does not exist is a protocol error.
 	CHECK(has(call(devices, agent, "move_mouse", R"({"x":"left"})"), "validating") && hid.reports.empty());

@@ -19,7 +19,8 @@ import { SidebarHeader } from './sidebar-header.tsx';
 import { SidebarHistory } from './sidebar-history.tsx';
 import { SidebarInstall } from './sidebar-install.tsx';
 import { SidebarModelConfig } from './sidebar-model-config.tsx';
-import { ToolConfirm, useToolQuestions } from './tool-confirm.tsx';
+import { ToolConfirm } from './tool-confirm.tsx';
+import { useToolQuestions } from './tool-questions.ts';
 import { useSidebar } from './use-sidebar.ts';
 
 export const Sidebar = () => {

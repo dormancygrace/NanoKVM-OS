@@ -1,0 +1,231 @@
+--- a/multipart_parser.c
++++ b/multipart_parser.c
+@@ -50,0 +51,3 @@
++  size_t header_bytes, tail_length;
++  size_t offset, part_start, part_end;
++  int in_part;
+@@ -62 +64,0 @@
+-  s_start,
+@@ -63,0 +66,2 @@
++  s_preamble,
++  s_preamble_cr,
+@@ -69,0 +74 @@
++  s_header_line_end,
+@@ -85 +90 @@
+-                               strlen(boundary) + 9);
++                               strlen(boundary) + 9 + 256);
+@@ -86,0 +92,4 @@
++  if (!p) return NULL;
++  p->header_bytes = 0;
++  p->offset = 0;
++  p->in_part = 0;
+@@ -93 +102 @@
+-  p->state = s_start;
++  p->state = s_start_boundary;
+@@ -110,0 +120,5 @@
++void multipart_parser_get_part_range(const multipart_parser *p, size_t *start, size_t *length) {
++  *start = p->part_start;
++  *length = p->part_end - p->part_start;
++}
++
+@@ -119,0 +134,2 @@
++    if (p->state >= s_header_field_start && p->state <= s_header_line_end &&
++        ++p->header_bytes > 16384) return i;
+@@ -121,6 +136,0 @@
+-      case s_start:
+-        multipart_log("s_start");
+-        p->index = 0;
+-        p->state = s_start_boundary;
+-
+-      /* fallthrough */
+@@ -128,15 +138,4 @@
+-        multipart_log("s_start_boundary");
+-        if (p->index == p->boundary_length) {
+-          if (c != CR) {
+-            return i;
+-          }
+-          p->index++;
+-          break;
+-        } else if (p->index == (p->boundary_length + 1)) {
+-          if (c != LF) {
+-            return i;
+-          }
+-          p->index = 0;
+-          NOTIFY_CB(part_data_begin);
+-          p->state = s_header_field_start;
+-          break;
++        if (c != p->multipart_boundary[p->index]) goto preamble;
++        if (++p->index == p->boundary_length) {
++          p->tail_length = 0;
++          p->state = s_part_data_almost_end;
+@@ -144,2 +143,8 @@
+-        if (c != p->multipart_boundary[p->index]) {
+-          return i;
++        break;
++
++      case s_preamble:
++preamble: {
++        const char *cr = memchr(buf + i, CR, len - i);
++        if (!cr) {
++          p->state = s_preamble;
++          goto consumed;
+@@ -147 +152,2 @@
+-        p->index++;
++        i = (size_t)(cr - buf);
++        p->state = s_preamble_cr;
+@@ -148,0 +155 @@
++      }
+@@ -150,4 +157,8 @@
+-      case s_header_field_start:
+-        multipart_log("s_header_field_start");
+-        mark = i;
+-        p->state = s_header_field;
++      case s_preamble_cr:
++        if (c == LF) {
++          p->index = 0;
++          p->state = s_start_boundary;
++        } else if (c != CR) {
++          p->state = s_preamble;
++        }
++        break;
+@@ -155,3 +166,9 @@
+-      /* fallthrough */
+-      case s_header_field:
+-        multipart_log("s_header_field");
++      case s_header_line_end:
++        if (c == ' ' || c == '\t') {
++          /* Unfold by dropping the preceding CRLF and keeping the whitespace. */
++          mark = i;
++          p->state = s_header_value;
++          goto header_value;
++        }
++        /* fallthrough */
++      case s_header_field_start:
+@@ -161,0 +179,3 @@
++        if (c == ':') return i;
++        mark = i;
++        p->state = s_header_field;
+@@ -162,0 +183,3 @@
++        /* fallthrough */
++      case s_header_field:
++        multipart_log("s_header_field");
+@@ -169,2 +192,3 @@
+-        cl = tolower(c);
+-        if ((c != '-') && (cl < 'a' || cl > 'z')) {
++        cl = tolower((unsigned char)c);
++        if ((cl < 'a' || cl > 'z') && (c < '0' || c > '9') &&
++            (!c || !strchr("!#$%&'*+-.^_`|~", c))) {
+@@ -189 +213 @@
+-        if (c == ' ') {
++        if (c == ' ' || c == '\t') {
+@@ -197,0 +222 @@
++header_value:
+@@ -213 +238 @@
+-        p->state = s_header_field_start;
++        p->state = s_header_line_end;
+@@ -217,0 +243 @@
++        p->part_start = p->offset + i;
+@@ -223,11 +249,10 @@
+-      case s_part_data:
+-        multipart_log("s_part_data");
+-        if (c == CR) {
+-            EMIT_DATA_CB(part_data, buf + mark, i - mark);
+-            mark = i;
+-            p->state = s_part_data_almost_boundary;
+-            p->lookbehind[0] = CR;
+-            break;
+-        }
+-        if (is_last)
+-            EMIT_DATA_CB(part_data, buf + mark, (i - mark) + 1);
++      case s_part_data: {
++        const char *cr = memchr(buf + i, CR, len - i);
++        if (!cr) {
++          EMIT_DATA_CB(part_data, buf + mark, len - mark);
++          goto consumed;
++        }
++        i = (size_t)(cr - buf);
++        EMIT_DATA_CB(part_data, buf + mark, i - mark);
++        p->state = s_part_data_almost_boundary;
++        p->lookbehind[0] = CR;
+@@ -234,0 +260 @@
++      }
+@@ -258,3 +284,3 @@
+-        if ((++ p->index) == p->boundary_length) {
+-            NOTIFY_CB(part_data_end);
+-            p->state = s_part_data_almost_end;
++        if ((++p->index) == p->boundary_length) {
++          p->tail_length = 0;
++          p->state = s_part_data_almost_end;
+@@ -265,4 +291,4 @@
+-        multipart_log("s_part_data_almost_end");
+-        if (c == '-') {
+-            p->state = s_part_data_final_hyphen;
+-            break;
++        if (c == ' ' || c == '\t') {
++          if (p->tail_length >= 256) return i;
++          p->lookbehind[2 + p->boundary_length + p->tail_length++] = c;
++          break;
+@@ -270,3 +296,4 @@
+-        if (c == CR) {
+-            p->state = s_part_data_end;
+-            break;
++        if ((c == '-' && !p->tail_length) || c == CR) {
++          p->lookbehind[2 + p->boundary_length + p->tail_length++] = c;
++          p->state = c == '-' ? s_part_data_final_hyphen : s_part_data_end;
++          break;
+@@ -274 +301 @@
+-        return i;
++        goto false_boundary;
+@@ -277 +303,0 @@
+-        multipart_log("s_part_data_final_hyphen");
+@@ -279,3 +305,7 @@
+-            NOTIFY_CB(body_end);
+-            p->state = s_end;
+-            break;
++          if (p->in_part) {
++            p->part_end = p->offset + i - (2 + p->boundary_length + p->tail_length);
++            NOTIFY_CB(part_data_end);
++          }
++          NOTIFY_CB(body_end);
++          p->state = s_end;
++          break;
+@@ -283 +313 @@
+-        return i;
++        goto false_boundary;
+@@ -286 +315,0 @@
+-        multipart_log("s_part_data_end");
+@@ -288,3 +317,9 @@
+-            p->state = s_header_field_start;
+-            NOTIFY_CB(part_data_begin);
+-            break;
++          if (p->in_part) {
++            p->part_end = p->offset + i - (2 + p->boundary_length + p->tail_length);
++            NOTIFY_CB(part_data_end);
++          }
++          p->in_part = 1;
++          p->header_bytes = 0;
++          p->state = s_header_field_start;
++          NOTIFY_CB(part_data_begin);
++          break;
+@@ -292 +327,7 @@
+-        return i;
++false_boundary:
++        if (!p->in_part) goto preamble;
++        /* A boundary prefix in the binary part is data until its suffix matches. */
++        EMIT_DATA_CB(part_data, p->lookbehind, 2 + p->boundary_length + p->tail_length);
++        p->state = s_part_data;
++        mark = i--;
++        break;
+@@ -295,2 +336 @@
+-        multipart_log("s_end: %02X", (int) c);
+-        break;
++        goto consumed;
+@@ -304,0 +345,2 @@
++consumed:
++  p->offset += len;
+--- a/multipart_parser.h
++++ b/multipart_parser.h
+@@ -43,0 +44,3 @@
++/* The completed part's byte range in the stream, available in on_part_data_end. */
++void multipart_parser_get_part_range(const multipart_parser *p, size_t *start, size_t *length);
++

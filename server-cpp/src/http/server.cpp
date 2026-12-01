@@ -1065,7 +1065,8 @@ int run(const config::Config &config, const Router &router, std::function<void()
 {
 	lws_set_log_level(LLL_ERR | LLL_WARN, nullptr);
 	lws_context_creation_info info{};
-	info.options = LWS_SERVER_OPTION_DO_SSL_GLOBAL_INIT | LWS_SERVER_OPTION_EXPLICIT_VHOSTS;
+	info.options = LWS_SERVER_OPTION_DO_SSL_GLOBAL_INIT | LWS_SERVER_OPTION_EXPLICIT_VHOSTS |
+	               LWS_SERVER_OPTION_DISABLE_OS_CA_CERTS;
 	info.port = CONTEXT_PORT_NO_LISTEN;
 	context = lws_create_context(&info);
 	if (!context) {
@@ -1098,7 +1099,7 @@ int run(const config::Config &config, const Router &router, std::function<void()
 		v.iface = iface;
 		v.protocols = protocols;
 		v.user = &serve;
-		v.options = LWS_SERVER_OPTION_DO_SSL_GLOBAL_INIT;
+		v.options = LWS_SERVER_OPTION_DO_SSL_GLOBAL_INIT | LWS_SERVER_OPTION_DISABLE_OS_CA_CERTS;
 		v.ssl_cert_filepath = cert.crt.c_str();
 		v.ssl_private_key_filepath = cert.key.c_str();
 		v.alpn = "h2,http/1.1";

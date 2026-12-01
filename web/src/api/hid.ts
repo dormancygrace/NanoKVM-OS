@@ -29,6 +29,26 @@ export function sendKeySequence(
   );
 }
 
+// press one media or system key on the host (KeyboardEvent.code names:
+// MediaPlayPause, AudioVolumeUp, ..., Power, Sleep, WakeUp)
+export function pressMediaKey(key: string) {
+  return http.post('/api/hid/media', { key }, { headers: inputLeaseHeaders() });
+}
+
+// what the USB profile can send: the keyboard's largest key usage, and whether
+// the media and system keys exist (not in the HID-only compatibility profile)
+export type HidCapabilities = {
+  keyboard: boolean;
+  keyboardMaxUsage: number;
+  mediaKeys: boolean;
+  // The boot keyboard's HID protocol: boot (selected by the host, usually
+  // firmware), report (the default; usually an operating system), '': unknown
+  keyboardProtocol: '' | 'boot' | 'report';
+};
+export function getCapabilities() {
+  return http.get<HidCapabilities>('/api/hid/capabilities');
+}
+
 // the running key sequence (REISUB goes on after its request) and the last result
 export function getKeySequenceStatus() {
   return http.get('/api/hid/sequence');

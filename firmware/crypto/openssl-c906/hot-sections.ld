@@ -1,4 +1,14 @@
 .text : {
+  /* big numbers: the Montgomery multiplications of 0017 and 0018 and their caller, in a block of 64 KiB of their
+     own (they take 33). Everything else then stands where it stood before those patches, 64 KiB later: no call
+     between other functions changes its length and the low 16 bits of every address stay, so each function keeps
+     its lines of the instruction cache (16 KiB a way). Measured: 36 and 48 KiB moved small digests by up to
+     15 % either way; see README.md. */
+  *libcrypto-shlib-riscv64-c906-mont.o(.text)
+  *libcrypto-shlib-riscv64-mont.o(.text)
+  *(.text.bn_mul_mont_fixed_top)
+  /* only where those functions are (libcrypto): libssl, the modules and the tool get no gap */
+  . = . ? 0x10000 : 0;
   /* shared */
   *(.text.CRYPTO_free)
   *(.text.ossl_prov_is_running)
@@ -274,7 +284,9 @@
   *(.text.ossl_asn1_get_const_field_ptr)
   *(.text.cbd_2)
   *(.text.bn_from_montgomery_word)
-  *(.text.bn_mul_mont_fixed_top)
+  /* bn_mul_mont_fixed_top stood here: 140 bytes with the C multiplication, and 4 of alignment. It is in the first
+     block now; 144 empty bytes from riscv64-c906-mont.S keep what follows in place. */
+  *(.text.nkos_bn_gap)
   *(.text.ossl_rcu_uptr_deref)
   *(.text.ASN1_OCTET_STRING_it)
   *(.text.fe_sq)

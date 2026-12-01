@@ -130,11 +130,18 @@ void tls_tests()
 	CHECK(p && p->cert_out.find("PRIVATE KEY") == std::string::npos && p->key_out.find("CERTIFICATE") == std::string::npos &&
 	          p->key_out.find("PRIVATE KEY") != std::string::npos, "a combined file is split");
 	p = parse_certificate_pair(cert + issuer, key);
-	CHECK(p && p->pair.chain.size() == 2, "the chain is kept");
+	CHECK(p && p->pair.chain_length == 2, "the chain is kept");
 	std::string chain = cert;
 	for (int i = 0; i < 8; i++) chain += issuer;
 	p = parse_certificate_pair(chain, key);
 	CHECK(!p && p.error().find("more than") != std::string::npos, "a long chain");
+	const std::string named_cert = read(dir + "/named.crt"), named_key = read(dir + "/named.key");
+	CHECK(parse_certificate_pair(named_cert, named_key), "named curve");
+	for (const auto &pair : {std::pair{named_cert, read(dir + "/explicit.key")},
+	                         std::pair{read(dir + "/explicit.crt"), named_key}}) {
+		p = parse_certificate_pair(pair.first, pair.second);
+		CHECK(!p && p.error().find("named EC parameters") != std::string::npos, "explicit curve");
+	}
 	const std::string encrypted = "-----BEGIN ENCRYPTED PRIVATE KEY-----\nMIIB\n-----END ENCRYPTED PRIVATE KEY-----\n",
 	                  legacy = "-----BEGIN EC PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-256-CBC,00\n\nMIIB\n-----END EC PRIVATE KEY-----\n";
 	struct {

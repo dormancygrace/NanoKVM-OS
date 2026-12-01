@@ -9,15 +9,19 @@
 
 #include <glaze/glaze.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <condition_variable>
 #include <cstring>
 #include <deque>
+#include <format>
 #include <fcntl.h>
 #include <future>
 #include <mutex>
+#include <optional>
 #include <poll.h>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <thread>
 #include <unistd.h>
@@ -31,6 +35,7 @@ using Bytes = std::vector<std::uint8_t>;
 
 constexpr const char *hid0 = "/dev/hidg0", *hid1 = "/dev/hidg1", *hid2 = "/dev/hidg2";
 constexpr const char *flags_dir = "/etc/kvm/usb";
+constexpr const char *gadget_dir = "/sys/kernel/config/usb_gadget/g0";
 constexpr auto write_timeout = 50ms;
 
 bool exists(const std::string &path)
@@ -51,11 +56,59 @@ Disabled disabled_functions()
 	        all || exists(std::string(flags_dir) + "/usb.disable_absolute")};
 }
 
+std::optional<Bytes> read_bytes(const std::string &path)
+{
+	int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+	if (fd < 0) return std::nullopt;
+	Bytes out;
+	std::uint8_t buf[512];
+	for (;;) {
+		ssize_t n = ::read(fd, buf, sizeof buf);
+		if (n < 0 && errno == EINTR) continue;
+		if (n <= 0) break;
+		out.insert(out.end(), buf, buf + n);
+		if (out.size() > 4096) break;
+	}
+	::close(fd);
+	return out;
+}
+
+// GADGET_HID_READ_PROTOCOL of <linux/usb/g_hid.h> (platform/kernel/0094): 0 boot, 1 report.
+constexpr unsigned long read_protocol_ioctl = _IOR('g', 0x43, std::uint8_t);
+
+std::string keyboard_protocol()
+{
+	int fd = ::open(hid0, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+	if (fd < 0) return {};
+	std::uint8_t protocol = 0xff;
+	int r = ::ioctl(fd, read_protocol_ioctl, &protocol);
+	::close(fd);
+	if (r != 0) return {};
+	return protocol == 0 ? "boot" : protocol == 1 ? "report" : "";
+}
+
+std::string function_dir(const char *function) { return std::string(gadget_dir) + "/functions/" + function; }
+bool function_linked(const char *function) { return exists(std::string(gadget_dir) + "/configs/c.1/" + function); }
+bool gadget_role()
+{
+	return !exists(std::string(flags_dir) + "/usb.host") && !exists(std::string(flags_dir) + "/usb.off");
+}
+
+// The absolute pointer function's descriptor: with report IDs (the normal profile, which also carries the media and
+// system keys) or without (the HID-only profile).
+bool absolute_has_report_ids()
+{
+	auto d = read_bytes(function_dir("hid.GS2") + "/report_desc");
+	return d && describe_report_descriptor(*d).report_ids;
+}
+
 // One device file, owned by one writer thread.
 struct Device {
 	const char *path;
 	int fd = -1;
 	bool disabled = false;
+	// Put before each report write() takes (the absolute pointer's report ID in the normal profile); 0: none.
+	std::uint8_t report_id = 0;
 
 	bool ensure_open(std::string &error)
 	{
@@ -72,8 +125,17 @@ struct Device {
 		if (fd >= 0) ::close(fd);
 		fd = -1;
 	}
-	// A write the host does not take (EAGAIN) is retried until the timeout; a failure closes the device.
 	bool write(const Bytes &data, std::string &error)
+	{
+		if (!report_id) return write_raw(data, error);
+		Bytes prefixed;
+		prefixed.reserve(data.size() + 1);
+		prefixed.push_back(report_id);
+		prefixed.insert(prefixed.end(), data.begin(), data.end());
+		return write_raw(prefixed, error);
+	}
+	// A write the host does not take (EAGAIN) is retried until the timeout; a failure closes the device.
+	bool write_raw(const Bytes &data, std::string &error)
 	{
 		if (disabled) return true;
 		if (!ensure_open(error)) return false;
@@ -105,6 +167,8 @@ std::atomic<bool> keyboard_open{false};
 void notify_led_reader();
 
 Bytes keyboard_release() { return Bytes(8, 0); }
+Bytes consumer_release() { return {consumer_report_id, 0, 0}; }
+Bytes system_release() { return {system_report_id, 0}; }
 Bytes relative_release() { return Bytes(5, 0); }
 Bytes absolute_release(const Bytes &position)
 {
@@ -162,6 +226,7 @@ struct Lane::State {
 	// Mouse thread.
 	bool relative_active = false, absolute_active = false;
 	Bytes absolute_release_report = Bytes(7, 0);
+	bool consumer_active = false, system_active = false;
 	std::shared_ptr<control::Reservation> mouse_execute;
 	std::function<void(control::ReportKind)> mouse_reset;
 };
@@ -169,7 +234,7 @@ struct Lane::State {
 namespace {
 
 struct Job {
-	enum Kind { report, close_lane, release_all, open, close_devices, open_retry, hold } kind;
+	enum Kind { report, media, close_lane, release_all, open, close_devices, open_retry, hold } kind;
 	std::shared_ptr<Lane::State> lane;
 	Report data;
 	std::function<void(bool ok)> done;  // close_devices, open_retry, release_all: on the writer thread
@@ -255,6 +320,10 @@ private:
 				if (mouse_) mouse_report(*job.lane, job.data);
 				else keyboard_report(*job.lane, job.data);
 				break;
+			case Job::media:
+				retry_owed();
+				media_report(*job.lane, job.data);
+				break;
 			}
 		}
 		for (auto &d : devices()) d->close();
@@ -268,6 +337,7 @@ private:
 		keyboard_.disabled = d.keyboard;
 		relative_.disabled = d.relative;
 		absolute_.disabled = d.absolute;
+		absolute_.report_id = absolute_has_report_ids() ? pointer_report_id : 0;
 		for (auto *dev : devices()) {
 			dev->close();
 			std::string error;
@@ -400,6 +470,49 @@ private:
 		}
 	}
 
+	bool media_ready() const { return !absolute_.disabled && absolute_.report_id; }
+
+	// Lifts the media and system keys a lane holds; a failure leaves them marked.
+	void release_media(Lane::State &lane, const std::shared_ptr<control::Reservation> &reservation)
+	{
+		std::string error;
+		if (lane.consumer_active) {
+			if (gated(reservation, [&](std::string &e) { return absolute_.write_raw(consumer_release(), e); }, error))
+				lane.consumer_active = false;
+			else log::error("release media key failed: {}", error);
+		}
+		if (lane.system_active) {
+			if (gated(reservation, [&](std::string &e) { return absolute_.write_raw(system_release(), e); }, error))
+				lane.system_active = false;
+			else log::error("release system key failed: {}", error);
+		}
+	}
+
+	void media_report(Lane::State &lane, Report &r)
+	{
+		lane.mouse_execute = r.reservation;
+		lane.mouse_reset = r.reset;
+		bool consumer = r.data.size() == 3 && r.data[0] == consumer_report_id;
+		bool system = r.data.size() == 2 && r.data[0] == system_report_id;
+		if ((!consumer && !system) || !media_ready()) {
+			post_complete(r, false);
+			return;
+		}
+		std::string error;
+		if (!gated(r.reservation, [&](std::string &e) { return absolute_.write_raw(r.data, e); }, error)) {
+			log::error("media key HID write failed: {}", error);
+			if (int n = drop_queued(lane)) log::debug("dropped {} stale media key reports after write failure", n);
+			if (consumer && (r.data[1] || r.data[2])) lane.consumer_active = true;
+			if (system && r.data[1]) lane.system_active = true;
+			release_media(lane, r.reservation);
+			post_complete(r, false);
+			return;
+		}
+		if (consumer) lane.consumer_active = r.data[1] || r.data[2];
+		else lane.system_active = r.data[1] != 0;
+		post_complete(r, true);
+	}
+
 	void close_lane(Lane::State &lane)
 	{
 		std::string error;
@@ -422,6 +535,7 @@ private:
 				log::error("release absolute mouse on queue close failed: {}", error);
 			else post_reset(lane.mouse_reset, control::ReportKind::absolute_mouse);
 		}
+		release_media(lane, lane.mouse_execute);
 	}
 
 	// A report whose writer asked to know (Report::suppressed) and whose function is off: not written, completed
@@ -466,6 +580,19 @@ private:
 		}
 		one(which.relative, relative_, relative_release(), "relative mouse", owed_relative_);
 		one(which.absolute, absolute_, absolute_release({}), "absolute mouse", owed_absolute_);
+		if (which.absolute && media_ready()) {
+			// The media keys share the absolute mouse's function. Each report ID on its own: a failed Consumer
+			// release must not leave a System key down.
+			std::string error;
+			if (!absolute_.write_raw(consumer_release(), error)) {
+				log::warn("failed to release HID state: release media key: {}", error);
+				ok = false;
+			}
+			if (!absolute_.write_raw(system_release(), error)) {
+				log::warn("failed to release HID state: release system key: {}", error);
+				ok = false;
+			}
+		}
 		return ok;
 	}
 
@@ -595,6 +722,25 @@ Lane::~Lane()
 
 void Lane::keyboard(Report report) { keyboard_writer.push({Job::report, state_, std::move(report)}); }
 void Lane::mouse(Report report) { mouse_writer.push({Job::report, state_, std::move(report)}); }
+void Lane::media(Report report) { mouse_writer.push({Job::media, state_, std::move(report)}); }
+
+// --- capabilities of the USB profile ------------------------------------------------------------------------------
+
+std::vector<std::function<void(const Capabilities &)>> capability_subscribers;
+std::string last_capabilities;  // loop thread
+
+// After a change of the gadget or a reopen: tells the subscribers (every connected page) when the capabilities
+// differ from the last ones they got. Any thread.
+void capabilities_may_have_changed()
+{
+	loop::post([] {
+		auto c = capabilities();
+		auto json = capabilities_json(c);
+		if (json == last_capabilities) return;
+		last_capabilities = json;
+		for (auto &s : capability_subscribers) s(c);
+	});
+}
 
 void release_all()
 {
@@ -627,6 +773,7 @@ void open()
 {
 	keyboard_writer.push({Job::open, nullptr, {}});
 	mouse_writer.push({Job::open, nullptr, {}});
+	capabilities_may_have_changed();
 }
 
 std::function<void()> hold_closed()
@@ -645,7 +792,10 @@ std::function<void()> hold_closed()
 	}});
 	fk.wait();
 	fm.wait();
-	return [release] { release->set_value(); };
+	return [release] {
+		release->set_value();
+		capabilities_may_have_changed();
+	};
 }
 
 void reset_usb_phy(std::function<void(std::string error)> done)
@@ -685,6 +835,71 @@ Functions input_functions()
 }
 
 bool keyboard_usb_enabled() { return exists("/sys/kernel/config/usb_gadget/g0/configs/c.1/hid.GS0"); }
+
+DescriptorInfo describe_report_descriptor(const std::vector<std::uint8_t> &d)
+{
+	DescriptorInfo info;
+	std::uint32_t usage_page = 0, logical_max = 0, usage_max = 0;
+	bool usage_max_set = false;
+	for (std::size_t i = 0; i < d.size();) {
+		std::uint8_t prefix = d[i];
+		if (prefix == 0xfe) {  // a long item: skipped
+			if (i + 1 >= d.size()) break;
+			i += 3 + d[i + 1];
+			continue;
+		}
+		std::size_t size = prefix & 3;
+		if (size == 3) size = 4;
+		if (i + 1 + size > d.size()) break;
+		std::uint32_t value = 0;
+		for (std::size_t k = 0; k < size; k++) value |= static_cast<std::uint32_t>(d[i + 1 + k]) << (8 * k);
+		switch (prefix & 0xfc) {
+		case 0x04: usage_page = value; break;   // Usage Page
+		case 0x24: logical_max = value; break;  // Logical Maximum
+		case 0x84: info.report_ids = true; break;  // Report ID
+		case 0x28:  // Usage Maximum
+			usage_max = value;
+			usage_max_set = true;
+			break;
+		case 0x80:  // Input: the keyboard's key array (keyboard page, array) ends at its smaller maximum
+			if (usage_page == 0x07 && !(value & 0x02)) {
+				std::uint32_t top = usage_max_set ? std::min(logical_max, usage_max) : logical_max;
+				info.keyboard_max_usage = static_cast<int>(std::max<std::uint32_t>(top, info.keyboard_max_usage));
+			}
+			break;
+		default: break;
+		}
+		if ((prefix & 0x0c) == 0x00) usage_max_set = false;  // a main item ends the local items
+		i += 1 + size;
+	}
+	return info;
+}
+
+Capabilities capabilities()
+{
+	Capabilities c;
+	if (!gadget_role()) return c;
+	if (function_linked("hid.GS0")) {
+		c.keyboard = true;
+		c.keyboard_protocol = keyboard_protocol();
+		if (auto d = read_bytes(function_dir("hid.GS0") + "/report_desc")) {
+			auto info = describe_report_descriptor(*d);
+			if (info.keyboard_max_usage) c.keyboard_max_usage = info.keyboard_max_usage;
+		}
+	}
+	c.media = function_linked("hid.GS2") && absolute_has_report_ids();
+	return c;
+}
+
+std::string capabilities_json(const Capabilities &c)
+{
+	return std::format(R"({{"keyboard":{},"keyboardMaxUsage":{},"mediaKeys":{}}})", c.keyboard, c.keyboard_max_usage, c.media);
+}
+
+void on_capabilities(std::function<void(const Capabilities &)> subscriber)
+{
+	capability_subscribers.push_back(std::move(subscriber));
+}
 
 LedStatus led_status()
 {

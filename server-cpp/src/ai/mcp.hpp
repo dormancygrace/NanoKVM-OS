@@ -4,7 +4,8 @@
 // streamable HTTP transport, stateless, JSON answers) to external AI clients with the API key of /etc/kvm/mcp.json,
 // while the AI control mode is mcp. Its tools type, press keys, move, click, drag and scroll the mouse, take
 // screenshots, read the screen text and the host's state, and, while the administrator allows host control, press
-// the power button, change the virtual disk's medium and send Wake-on-LAN. The answers are those of the Go MCP SDK
+// the power button, press the host's Power, Sleep and Wake Up keys, change the virtual disk's medium and send
+// Wake-on-LAN. Media keys (playback, volume, brightness) need no host control. The answers are those of the Go MCP SDK
 // (modelcontextprotocol/go-sdk with google/jsonschema-go) for the protocol versions up to 2025-11-25: the same
 // status codes, tool list, argument validation and results. A request that is not a JSON-RPC message, or whose
 // params have the wrong type, is refused with the same status and code but in this server's own words.
@@ -69,6 +70,7 @@ struct HostState {
 	std::string power_error;
 	bool capture = false, signal = false;
 	bool keys_known = false, caps_lock = false, num_lock = false, scroll_lock = false;
+	std::string keyboard_protocol;  // "boot", "report" or "" (unknown)
 };
 
 struct Devices {
@@ -87,6 +89,8 @@ struct Devices {
 	std::function<std::string(bool &cdrom, std::string &error)> media_mounted;
 	std::function<std::string(const std::string &name, bool cdrom)> media_mount;
 	std::function<std::string(const std::string &mac, const std::string &iface)> wake;
+	// Whether the USB profile has the media and system keys now; false or empty leaves their tools out.
+	std::function<bool()> media_keys;
 };
 
 // --- The endpoint ---

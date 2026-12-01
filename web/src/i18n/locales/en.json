@@ -656,6 +656,7 @@
     "pasteSpeed": "Typing speed",
     "pasteSpeedNormal": "Normal speed",
     "pasteSpeedSlow": "Slow, for a BIOS",
+    "unsendableKey": "{{key}} is not sent: the keyboard of the legacy firmware compatibility mode has no such key (Settings > USB)",
     "sequences": {
       "title": "Key sequences",
       "tips": "Pressed by the NanoKVM with fixed timing; this tab must hold input control.",
@@ -693,6 +694,33 @@
         "running": "Running, {{seconds}} s left",
         "confirmTitle": "Restart the host with REISUB?",
         "confirm": "Every process gets SIGTERM, then SIGKILL, filesystems are synced and remounted read-only, then the host reboots. {{seconds}} s between the steps."
+      }
+    },
+    "mediaKeys": {
+      "title": "Media and power keys",
+      "tips": "The keys of a multimedia keyboard, pressed once by the NanoKVM; this tab must hold input control.",
+      "media": "Playback, volume and brightness",
+      "system": "System keys",
+      "systemDesc": "Handled by the host's operating system, like the keys of a keyboard: Power runs its power button action. Wake Up wakes a sleeping host that allows USB wake.",
+      "unavailable": "Not available now. Media and system keys travel with the absolute pointer: turn on Absolute pointer in Settings > USB. The legacy firmware compatibility mode has no such keys at all.",
+      "failed": "The key was not sent",
+      "keys": {
+        "MediaTrackPrevious": "Previous track",
+        "MediaPlayPause": "Play / pause",
+        "MediaStop": "Stop",
+        "MediaTrackNext": "Next track",
+        "AudioVolumeMute": "Mute",
+        "AudioVolumeDown": "Volume down",
+        "AudioVolumeUp": "Volume up",
+        "BrightnessDown": "Brightness down",
+        "BrightnessUp": "Brightness up",
+        "Sleep": "Sleep",
+        "WakeUp": "Wake up",
+        "Power": "Power"
+      },
+      "power": {
+        "confirmTitle": "Press the Power key?",
+        "confirm": "The host's operating system runs its power button action, usually shutting down or sleeping."
       }
     },
     "shortcut": {
@@ -1784,8 +1812,8 @@
         }
       },
       "compatibilityProfile": {
-        "title": "HID-only compatibility profile (USB 1.1)",
-        "description": "Older descriptors for firmware and hosts that reject the composite device: keyboard and pointers only, without network, disk, serial helper disk or audio."
+        "title": "Legacy firmware compatibility (USB 1.1)",
+        "description": "Only when the keyboard or mouse does not work in a BIOS/UEFI setup, a boot loader or a KVM switch in the normal mode. The NanoKVM then is a plain USB 1.1 keyboard and mouse, as in the HID specification's examples: no network, disk, serial helper disk, audio or media and power keys, and no F13–F24, volume or extra mouse buttons. Switch back once the operating system runs."
       },
       "updateFailed": "Failed to update the USB composition.",
       "devices": {

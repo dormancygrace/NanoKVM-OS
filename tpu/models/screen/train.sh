@@ -12,7 +12,7 @@ here=$(dirname "$(realpath "$0")")
 mkdir -p "$work"
 docker run --rm -v "$work:/work" -v "$here:/src:ro" -v nanokvm-tpu-pip:/root/.cache/pip -w /work \
     sophgo/tpuc_dev:v3.4 bash -euo pipefail -c '
-pip install -q --retries 10 --timeout 120 tpu_mlir==1.30.2 "numpy<2"
+pip install -q --retries 10 --timeout 120 tpu_mlir==1.31 "numpy<2"
 rm -rf train valid calibration
 python3 /src/synth.py train 30000 1
 python3 /src/synth.py valid 3000 2

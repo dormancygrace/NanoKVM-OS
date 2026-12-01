@@ -118,13 +118,24 @@ export const AIToolsSettingsPage = () => {
             {hostGroups.includes(group) && hostControl === false && (
               <Alert type="info" showIcon title={t('settings.ai.tools.hostControlOff')} />
             )}
-            <Panel flush className="divide-line divide-y">
-              <div className="text-fg-muted flex items-center justify-end gap-3 px-4 py-2 text-xs">
-                <span className="w-44 text-center">{t('settings.ai.tools.clients.agent')}</span>
-                <span className="w-16 text-center">{t('settings.ai.tools.clients.mcp')}</span>
+            {/* One grid for the panel: the choice's column is as wide as its longest
+                label in this language, and the heading stands over it. In a narrow
+                panel (a phone) each tool's controls go under its text instead, each
+                with its client's name. */}
+            <Panel
+              flush
+              className="divide-line @container grid grid-cols-[minmax(0,1fr)_auto_4rem] divide-y"
+            >
+              <div className="text-fg-muted col-span-3 grid grid-cols-subgrid items-center gap-x-3 px-4 py-2 text-xs @max-md:hidden">
+                <span />
+                <span className="text-center">{t('settings.ai.tools.clients.agent')}</span>
+                <span className="text-center">{t('settings.ai.tools.clients.mcp')}</span>
               </div>
               {list.map((tool) => (
-                <div key={tool.name} className="flex items-center justify-between gap-3 px-4 py-3">
+                <div
+                  key={tool.name}
+                  className="col-span-3 grid grid-cols-subgrid items-center gap-x-3 px-4 py-3 @max-md:flex @max-md:flex-col @max-md:items-stretch @max-md:gap-2"
+                >
                   <div className="min-w-0 space-y-0.5">
                     <div className={tool.available ? 'text-fg' : 'text-fg-muted'}>
                       {t(`settings.ai.tools.names.${tool.name}`)}
@@ -138,39 +149,43 @@ export const AIToolsSettingsPage = () => {
                       </div>
                     )}
                   </div>
-                  <div className="flex shrink-0 items-center gap-3">
-                    <span className="flex w-44 justify-center">
-                      <Segmented<AIToolAgentChoice>
-                        size="small"
-                        aria-label={`${t(`settings.ai.tools.names.${tool.name}`)}: ${t('settings.ai.tools.clients.agent')}`}
-                        value={tool.agent}
-                        disabled={!!saving}
-                        options={agentChoices.map((choice) => ({
-                          value: choice,
-                          label: t(`settings.ai.tools.choices.${choice}`)
-                        }))}
-                        onChange={(choice) =>
-                          void save(`agent:${tool.name}`, { agent: { [tool.name]: choice } })
-                        }
-                      />
+                  <span className="flex items-center justify-center @max-md:justify-between">
+                    <span className="text-fg-muted text-xs @md:hidden">
+                      {t('settings.ai.tools.clients.agent')}
                     </span>
-                    <span className="flex w-16 justify-center">
-                      <Switch
-                        aria-label={`${t(`settings.ai.tools.names.${tool.name}`)}: ${t('settings.ai.tools.clients.mcp')}`}
-                        checked={tool.mcp === 'allow'}
-                        loading={saving === `mcp:${tool.name}`}
-                        disabled={!!saving && saving !== `mcp:${tool.name}`}
-                        onChange={(allowed) =>
-                          void save(`mcp:${tool.name}`, {
-                            mcp: { [tool.name]: allowed ? 'allow' : 'deny' }
-                          })
-                        }
-                      />
+                    <Segmented<AIToolAgentChoice>
+                      size="small"
+                      aria-label={`${t(`settings.ai.tools.names.${tool.name}`)}: ${t('settings.ai.tools.clients.agent')}`}
+                      value={tool.agent}
+                      disabled={!!saving}
+                      options={agentChoices.map((choice) => ({
+                        value: choice,
+                        label: t(`settings.ai.tools.choices.${choice}`)
+                      }))}
+                      onChange={(choice) =>
+                        void save(`agent:${tool.name}`, { agent: { [tool.name]: choice } })
+                      }
+                    />
+                  </span>
+                  <span className="flex items-center justify-center @max-md:justify-between">
+                    <span className="text-fg-muted text-xs @md:hidden">
+                      {t('settings.ai.tools.clients.mcp')}
                     </span>
-                  </div>
+                    <Switch
+                      aria-label={`${t(`settings.ai.tools.names.${tool.name}`)}: ${t('settings.ai.tools.clients.mcp')}`}
+                      checked={tool.mcp === 'allow'}
+                      loading={saving === `mcp:${tool.name}`}
+                      disabled={!!saving && saving !== `mcp:${tool.name}`}
+                      onChange={(allowed) =>
+                        void save(`mcp:${tool.name}`, {
+                          mcp: { [tool.name]: allowed ? 'allow' : 'deny' }
+                        })
+                      }
+                    />
+                  </span>
                 </div>
               ))}
-              {!tools && <div className="text-fg-muted px-4 py-3 text-sm">…</div>}
+              {!tools && <div className="text-fg-muted col-span-3 px-4 py-3 text-sm">…</div>}
             </Panel>
           </SettingsSection>
         );

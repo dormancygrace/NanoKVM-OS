@@ -552,6 +552,7 @@
     "dropdownFrench": "Francés",
     "dropdownRussian": "ruso",
     "dropdownSpanish": "Español",
+    "dropdownJapanese": "Japonés (JIS)",
     "sequences": {
       "title": "Secuencias de teclas",
       "tips": "El NanoKVM las pulsa con una temporización fija; esta pestaña debe tener el control de la entrada.",

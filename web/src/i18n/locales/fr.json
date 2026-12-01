@@ -552,6 +552,7 @@
     "dropdownFrench": "Français",
     "dropdownRussian": "Russe",
     "dropdownSpanish": "Espagnol",
+    "dropdownJapanese": "Japonais (JIS)",
     "sequences": {
       "title": "Séquences de touches",
       "tips": "Envoyées par le NanoKVM avec un timing fixe ; cet onglet doit détenir le contrôle de la saisie.",

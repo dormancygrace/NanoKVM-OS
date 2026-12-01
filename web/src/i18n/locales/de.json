@@ -552,6 +552,7 @@
     "dropdownFrench": "Französisch",
     "dropdownRussian": "Russisch",
     "dropdownSpanish": "Spanisch",
+    "dropdownJapanese": "Japanisch (JIS)",
     "sequences": {
       "title": "Tastenfolgen",
       "tips": "Wird vom NanoKVM mit festem Timing gedrückt; dieser Tab muss die Eingabesteuerung besitzen.",

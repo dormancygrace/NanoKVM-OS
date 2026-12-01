@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <fstream>
 #include <mutex>
+#include <semaphore>
 #include <thread>
 #include <unistd.h>
 
@@ -23,7 +24,9 @@ using namespace std::chrono_literals;
 
 namespace {
 long long ms_now() { return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count(); }
-std::atomic<int> releases{0}, release_ms{0};
+std::atomic<int> releases{0};
+std::atomic<bool> hold_release{false};
+std::binary_semaphore release_entered{0}, resume_release{0};
 std::atomic<unsigned> release_devices{0};
 std::atomic<bool> release_fails{false};
 std::atomic<long long> release_done_at{0};
@@ -39,7 +42,10 @@ bool internal_token(std::string &token, std::string &) { return token = "test-to
 std::string release_agent_input(unsigned devices)
 {
 	if (!devices) return {};
-	if (release_ms > 0) std::this_thread::sleep_for(std::chrono::milliseconds(release_ms.load()));
+	if (hold_release.exchange(false)) {
+		release_entered.release();
+		resume_release.acquire();
+	}
 	releases++;
 	release_devices = devices;
 	release_done_at = ms_now();
@@ -127,6 +133,16 @@ std::uint64_t ticket(const std::string &chat, std::uint64_t not_this = 0)
 	return 0;
 }
 
+std::unique_ptr<ToolRun> require_tool(const std::string &chat, std::uint64_t run, std::string &why)
+{
+	auto call = admit_tool(chat, run, why);
+	if (!call) {
+		std::fprintf(stderr, "agent_lifecycle: could not admit a tool for %s: %s\n", chat.c_str(), why.c_str());
+		::_exit(1);
+	}
+	return call;
+}
+
 bool finished(std::chrono::seconds wait = 10s) { return wait_agents(wait); }
 
 std::shared_ptr<Cancel> operation() { return std::make_shared<Cancel>(); }
@@ -173,8 +189,8 @@ int main(int argc, char **argv)
 		CHECK(!admit_tool(c->id, run_ticket(c->id), why), "admitted before a prompt");
 		c->prompt("work");
 		auto t = ticket(c->id);
-		auto call = admit_tool(c->id, t, why);
-		CHECK(t && call, why);
+		auto call = require_tool(c->id, t, why);
+		CHECK(t, why);
 		auto op = operation();
 		CHECK(call->add_operation(op));
 		call->wrote(HidDevice::keyboard);
@@ -195,9 +211,9 @@ int main(int argc, char **argv)
 		mode("cancel");
 		auto c = open("chat-readonly-01");
 		c->prompt("look");
-		auto call = admit_tool(c->id, ticket(c->id), why);
+		auto call = require_tool(c->id, ticket(c->id), why);
 		auto read = operation(), wait = operation();
-		CHECK(call && call->add_read(read) && call->add_operation(wait), why);
+		CHECK(call->add_read(read) && call->add_operation(wait), why);
 		int before = releases;
 		call.reset();
 		c->cancel();
@@ -210,8 +226,8 @@ int main(int argc, char **argv)
 		mode("cancel");
 		auto c = open("chat-mask-000001");
 		c->prompt("click");
-		auto call = admit_tool(c->id, ticket(c->id), why);
-		CHECK(call && call->add_operation(operation()), why);
+		auto call = require_tool(c->id, ticket(c->id), why);
+		CHECK(call->add_operation(operation()), why);
 		call->wrote(HidDevice::absolute);
 		int before = releases;
 		call.reset();
@@ -246,8 +262,7 @@ int main(int argc, char **argv)
 		auto c = open("chat-stale-00001");
 		c->prompt("one");
 		auto first = ticket(c->id);
-		auto call = admit_tool(c->id, first, why);
-		CHECK(call, why);
+		auto call = require_tool(c->id, first, why);
 		auto start = Clock::now();
 		c->cancel();
 		CHECK(c->stopped(1, 8s) && Clock::now() - start >= 4900ms && c->told("has not returned yet"));
@@ -269,9 +284,9 @@ int main(int argc, char **argv)
 		mode("cancel");
 		auto c = open("chat-closeheld-1");
 		c->prompt("work");
-		auto call = admit_tool(c->id, ticket(c->id), why);
+		auto call = require_tool(c->id, ticket(c->id), why);
 		auto op = operation();
-		CHECK(call && call->add_operation(op), why);
+		CHECK(call->add_operation(op), why);
 		call->wrote(HidDevice::keyboard);
 		int before = releases;
 		c->close();
@@ -295,18 +310,18 @@ int main(int argc, char **argv)
 		mode("cancel");
 		auto c = open("chat-releasing-1");
 		c->prompt("work");
-		auto call = admit_tool(c->id, ticket(c->id), why);
-		CHECK(call && call->add_operation(operation()), why);
+		auto call = require_tool(c->id, ticket(c->id), why);
+		CHECK(call->add_operation(operation()), why);
 		call->wrote(HidDevice::keyboard);
 		call.reset();
-		release_ms = 600;
+		hold_release = true;
 		int before = releases;
 		c->cancel();
-		std::this_thread::sleep_for(250ms);
+		CHECK(release_entered.try_acquire_for(5s), "the release did not start");
 		c->close();
 		CHECK(c->freed == 0 && releases == before, "handed off before the release was written");
+		resume_release.release();
 		CHECK(finished() && c->freed == 1 && releases - before == 1 && release_done_at <= c->freed_at);
-		release_ms = 0;
 	}
 	{
 		// A call that only reads does not hold the input (the handoff does not wait for it), but the agent is
@@ -314,8 +329,8 @@ int main(int argc, char **argv)
 		mode("cancel");
 		auto c = open("chat-readheld-01");
 		c->prompt("look");
-		auto call = admit_tool(c->id, ticket(c->id), why);
-		CHECK(call && call->add_read(operation()), why);
+		auto call = require_tool(c->id, ticket(c->id), why);
+		CHECK(call->add_read(operation()), why);
 		c->close();
 		std::this_thread::sleep_for(1s);
 		CHECK(c->freed == 1 && !finished(0s));
@@ -338,8 +353,8 @@ int main(int argc, char **argv)
 		mode("cancel");
 		auto c = open("chat-unconfirm-1");
 		c->prompt("type");
-		auto call = admit_tool(c->id, ticket(c->id), why);
-		CHECK(call && call->add_operation(operation()), why);
+		auto call = require_tool(c->id, ticket(c->id), why);
+		CHECK(call->add_operation(operation()), why);
 		call->wrote(HidDevice::keyboard);
 		call.reset();
 		release_fails = true;

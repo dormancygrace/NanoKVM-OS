@@ -28,8 +28,9 @@ namespace nkos::input::hid {
 
 // What became of a report, for a writer that must know (Report::outcome): written; failed (a write was tried and
 // did not succeed: what the computer got is uncertain); off (its USB function is off: a disabled function takes a
-// report and sends nothing); refused (its reservation no longer held when its turn came: nothing was written).
-enum class Outcome : int { none, written, failed, off, refused };
+// report and sends nothing); refused (its reservation no longer held when its turn came: nothing was written);
+// dropped (it was queued behind a report of its lane whose write failed: nothing was written).
+enum class Outcome : int { none, written, failed, off, refused, dropped };
 
 struct Report {
 	std::vector<std::uint8_t> data;  // keyboard: 8 bytes; relative mouse: 5 (or 4); absolute: 7 (or 6)

@@ -107,6 +107,9 @@ struct GadgetHid : HidSink {
 		case hid::Outcome::refused:
 			error = "the operation was cancelled before the report was written";
 			return HidWrite::refused;
+		case hid::Outcome::dropped:
+			error = "an earlier report was not written; this one was discarded";
+			return HidWrite::dropped;
 		default: return HidWrite::failed;
 		}
 	}

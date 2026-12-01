@@ -503,10 +503,16 @@ std::optional<Error> capture_screenshot(const control::Cancel &cancel, const Scr
 	// and the one read slot is held meanwhile. No read starts after the deadline; one in flight ends normally.
 	auto deadline = Steady::now() + capture_wait;
 	auto canceled = [] { return make_error(code_screenshot_failed, "screenshot capture canceled"); };
+	int result = 0;
 	for (int attempt = 1;; attempt++) {
 		if (cancel.cancelled()) return canceled();
+		// The clock is read right before each further read: a pause may end late.
+		if (attempt > 1 && Steady::now() >= deadline) {
+			log::warn("agent screenshot: no picture in {} s (the capture gave {} at read {})", capture_wait.count(), result, attempt - 1);
+			return make_error(code_screenshot_no_signal, "no HDMI signal or frame unavailable");
+		}
 		std::string jpeg;
-		int result = platform().read_mjpeg ? platform().read_mjpeg(width, height, quality, jpeg) : -1;
+		result = platform().read_mjpeg ? platform().read_mjpeg(width, height, quality, jpeg) : -1;
 		// Cancelled while the read waited (the prompt was stopped): its picture is not used.
 		if (cancel.cancelled()) return canceled();
 		if (result == -8) return make_error(code_screenshot_failed, "MJPEG is unavailable while the HDMI input is 3840x2160: use H.264 or H.265");
@@ -533,12 +539,10 @@ std::optional<Error> capture_screenshot(const control::Cancel &cancel, const Scr
 			meta.capture_height = height;
 			return std::nullopt;
 		}
+		// The pause before the next read, cut to what is left; the top of the loop decides whether one starts.
 		auto left = deadline - Steady::now();
 		auto pause = result == 0 ? Steady::duration::zero() : Steady::duration(std::chrono::milliseconds(100));
-		if (left <= pause) {
-			log::warn("agent screenshot: no picture in {} s (the capture gave {} at read {})", capture_wait.count(), result, attempt);
-			return make_error(code_screenshot_no_signal, "no HDMI signal or frame unavailable");
-		}
+		if (pause > left) pause = left;
 		if (pause.count() > 0 && !cancel.sleep(pause)) return canceled();
 	}
 }
@@ -672,9 +676,9 @@ bool hid_report(HidDevice device, std::vector<std::uint8_t> report)
 	}
 	hid_error.clear();
 	HidWrite result = platform().hid->write_checked(device, report, hid_operation, hid_error);
-	// Not sent at all (the function is off, or the operation was cancelled before the report's turn): the device
-	// is as it was, and nothing of this report is to be released.
-	if (result == HidWrite::off || result == HidWrite::refused) return false;
+	// Not sent at all (the function is off, the operation was cancelled before the report's turn, or the report
+	// was discarded behind a failed one): the device is as it was, and nothing of this report is to be released.
+	if (result == HidWrite::off || result == HidWrite::refused || result == HidWrite::dropped) return false;
 	// Written, or tried: the device's state may have changed, so the run's end releases it.
 	hid_wrote |= 1u << static_cast<int>(device);
 	if (hid_run) hid_run->wrote(device);

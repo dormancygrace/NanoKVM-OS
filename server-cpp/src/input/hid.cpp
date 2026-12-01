@@ -375,6 +375,7 @@ private:
 		std::lock_guard lock(mutex_);
 		for (auto it = jobs_.begin(); it != jobs_.end();) {
 			if (it->kind == Job::report && it->lane.get() == &lane) {
+				note(it->data, Outcome::dropped);
 				post_complete(it->data, false);
 				it = jobs_.erase(it);
 				dropped++;
@@ -397,7 +398,8 @@ private:
 		std::string error;
 		bool io = false;
 		if (!gated(r.reservation, [&](std::string &e) { return write_keyboard(r.data, e); }, error, &io)) {
-			note(r, io ? Outcome::failed : Outcome::refused);
+			if (refused(r, io)) return;
+			note(r, Outcome::failed);
 			log::error("write to {} failed: {}", hid0, error);
 			if (int n = drop_queued(lane)) log::debug("dropped {} stale keyboard HID reports after write failure", n);
 			std::string cleanup_error;
@@ -427,13 +429,16 @@ private:
 		auto rel = [&](const Bytes &b, std::string &e) { return gated(r.reservation, [&](std::string &x) { return relative_.write(b, x); }, e, &io); };
 		auto abs = [&](const Bytes &b, std::string &e) { return gated(r.reservation, [&](std::string &x) { return write_absolute(b, x); }, e, &io); };
 		auto failure = [&](const std::string &write_error) {
-			note(r, io ? Outcome::failed : Outcome::refused);
+			if (refused(r, io)) return;
+			note(r, Outcome::failed);
 			log::error("mouse HID write failed: {}", write_error);
 			if (int n = drop_queued(lane)) log::debug("dropped {} stale mouse HID reports after write failure", n);
 			if (r.data.size() == 5 && r.data[0]) lane.relative_active = true;
+			// The failed report's position did not reach the computer: the buttons are released where the pointer
+			// was last put by a delivered report.
 			if (r.data.size() == 7 && r.data[0]) {
 				lane.absolute_active = true;
-				lane.absolute_release_report = absolute_release(r.data);
+				lane.absolute_release_report = absolute_release_here();
 			}
 			std::string e;
 			if (lane.relative_active || r.data.size() == 5) {
@@ -444,7 +449,7 @@ private:
 				}
 			}
 			if (lane.absolute_active || r.data.size() == 7) {
-				Bytes release = r.data.size() == 7 ? absolute_release(r.data) : lane.absolute_release_report;
+				Bytes release = r.data.size() == 7 ? absolute_release_here() : lane.absolute_release_report;
 				if (!abs(release, e)) log::error("release absolute mouse after write failure failed: {}", e);
 				else {
 					lane.absolute_active = false;
@@ -512,7 +517,9 @@ private:
 			return;
 		}
 		std::string error;
-		if (!gated(r.reservation, [&](std::string &e) { return absolute_.write_raw(r.data, e); }, error)) {
+		bool io = false;
+		if (!gated(r.reservation, [&](std::string &e) { return absolute_.write_raw(r.data, e); }, error, &io)) {
+			if (refused(r, io)) return;
 			log::error("media key HID write failed: {}", error);
 			if (int n = drop_queued(lane)) log::debug("dropped {} stale media key reports after write failure", n);
 			if (consumer && (r.data[1] || r.data[2])) lane.consumer_active = true;
@@ -567,14 +574,26 @@ private:
 		return true;
 	}
 
-	// Every write of an absolute mouse report goes through here: the writer knows the pointer's last position and
-	// whether its buttons are up. A failed write leaves the buttons unknown. (An absolute mouse that is off takes
-	// the report and sends nothing: nothing is learned.)
+	// A report whose reservation no longer held when its turn came (no write was tried): it alone completes, with
+	// false. Nothing reached a device, so the lane's held keys and buttons are as they were, nothing is released
+	// for it, and the reports queued behind it stay: each answers for its own reservation. true when that was done.
+	bool refused(const Report &r, bool io)
+	{
+		if (io) return false;
+		note(r, Outcome::refused);
+		post_complete(r, false);
+		return true;
+	}
+
+	// Every write of an absolute mouse report goes through here: the writer knows where the pointer was last put
+	// by a delivered report and whether its buttons are up. A failed write leaves the buttons unknown and the
+	// position where it was: the failed report's coordinates did not reach the computer. (An absolute mouse that
+	// is off takes the report and sends nothing: nothing is learned.)
 	bool write_absolute(const Bytes &report, std::string &error)
 	{
 		bool ok = absolute_.write(report, error);
 		if (absolute_.disabled || report.size() != 7) return ok;
-		last_absolute_ = report;
+		if (ok) last_absolute_ = report;
 		absolute_buttons_ = !ok ? Buttons::unknown : report[0] ? Buttons::down : Buttons::up;
 		return ok;
 	}
@@ -597,8 +616,8 @@ private:
 		return false;
 	}
 
-	// The absolute mouse's release: the buttons up where the pointer is (the position of its last report; the
-	// corner only when the writer has written none).
+	// The absolute mouse's release: the buttons up where the pointer is (the position of the last delivered
+	// report; the corner only when the writer has delivered none).
 	Bytes absolute_release_here() const { return absolute_release(last_absolute_); }
 
 	// A media or system key release (its own report ID), up to attempts times.
@@ -665,7 +684,8 @@ private:
 	bool mouse_;
 	bool owed_keyboard_ = false, owed_relative_ = false, owed_absolute_ = false, owed_consumer_ = false, owed_system_ = false;
 	std::chrono::steady_clock::time_point owed_retry_at_{};
-	// The absolute mouse as this writer last wrote it: the report (its position is the pointer's) and its buttons.
+	// The absolute mouse as this writer knows it: the last delivered report (its position is the pointer's) and
+	// the buttons, unknown after a failed write.
 	enum class Buttons { unknown, up, down };
 	Bytes last_absolute_;
 	Buttons absolute_buttons_ = Buttons::unknown;

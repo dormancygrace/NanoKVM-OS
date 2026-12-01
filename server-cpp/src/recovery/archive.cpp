@@ -39,7 +39,7 @@ const char *const settings_text = R"(
  etc/kvm/wifi.ap.enabled etc/kvm/wifi.ap.ssid etc/kvm/wifi.ap.pass etc/kvm/wifi.ap.band etc/kvm/wifi.ap.channel
  etc/kvm/wifi.ap.hidden etc/kvm/wifi.ap.subnet etc/kvm/wifi.ap.internet etc/kvm/wifi.ap.dns
  etc/kvm/usb-before-rustdesk.json
- etc/kvm/picoclaw-runtime.json etc/kvm/pwd
+ etc/kvm/zeroclaw.json etc/kvm/pwd
  kvmapp/kvm/fps kvmapp/kvm/qlty kvmapp/kvm/res kvmapp/kvm/type
  kvmapp/kvm/transport kvmapp/kvm/mjpeg_chroma kvmapp/kvm/ap.pass
  boot/hostname.prefix boot/eth.mac boot/eth.disabled boot/eth.nodhcp boot/eth.vlan boot/hostname
@@ -47,7 +47,6 @@ const char *const settings_text = R"(
  boot/resolv.conf.manual.bak boot/sshd_config
  etc/kvm/cron/crontabs/root etc/kvm/cache/wol etc/hostname etc/hosts etc/timezone etc/localtime etc/chrony.conf etc/kvm/date-time.json
  root/.ssh/authorized_keys
- root/.picoclaw/config.json root/.picoclaw/.security.yml
  etc/ssh/ssh_host_ed25519_key etc/ssh/ssh_host_ed25519_key.pub
  etc/ssh/ssh_host_rsa_key etc/ssh/ssh_host_rsa_key.pub
  etc/ssh/ssh_host_ecdsa_key etc/ssh/ssh_host_ecdsa_key.pub
@@ -73,6 +72,8 @@ const std::vector<SettingsGroup> &groups()
 	static const std::vector<SettingsGroup> list{
 		// The RTSP stream (on/off, port, password); a backup from before it leaves the device's as it is.
 		{"rtsp", {"etc/kvm/rtsp.json"}, {"etc/kvm/rtsp.json"}},
+		// The AI agent's model and key; a backup from before ZeroClaw leaves the device's as it is.
+		{"zeroclaw", {"etc/kvm/zeroclaw.json"}, {"etc/kvm/zeroclaw.json"}},
 		// The node identity and the networks joined with it. Without identity.secret ZeroTier had not started:
 		// network files then are only preseeded join requests, and restoring them would delete the identity and
 		// networks made since.
@@ -456,7 +457,12 @@ bool version_pattern(const std::string &s, std::string &major, std::string &mino
 	return true;
 }
 
-bool retired(const std::string &p) { return p == "etc/kvm/GOMEMLIMIT"; }
+// Files of earlier releases: accepted in an archive and not restored (PicoClaw's, replaced by ZeroClaw's).
+bool retired(const std::string &p)
+{
+	return p == "etc/kvm/GOMEMLIMIT" || p == "etc/kvm/picoclaw-runtime.json" || p == "root/.picoclaw/config.json" ||
+	       p == "root/.picoclaw/.security.yml";
+}
 
 bool allowed(const std::string &p)
 {
@@ -479,13 +485,13 @@ bool portable(const std::string &p)
 	    prefix("etc/kvm/monitor_"))
 		return false;
 	for (const char *x : {"etc/kvm/wireguard/", "etc/kvm/openvpn/", "etc/kvm/tls/", "etc/kvm/acme/", "etc/nanokvm-rustdesk/",
-	                      "var/lib/zerotier-one/", "root/.picoclaw/", "etc/kvm/usb/"})
+	                      "var/lib/zerotier-one/", "etc/kvm/usb/"})
 		if (prefix(x)) return false;
 	static const std::set<std::string> local{
 		"etc/kvm/bmc/config.json", "etc/kvm/cron/crontabs/root", "etc/kvm/cache/wol", "etc/netbird/config.json",
 		"var/lib/tailscale/tailscaled.state", "etc/kvm/acme/settings.json", "etc/kvm/server.yaml", "etc/kvm/server.crt",
 		"etc/kvm/server.key", "etc/hostname", "etc/hosts", "etc/kvm/ssh_stop", "etc/kvm/usb-before-rustdesk.json",
-		"etc/kvm/mcp.json", "etc/kvm/autostart.list", "etc/kvm/picoclaw-runtime.json", "etc/kvm/rtsp.json",
+		"etc/kvm/mcp.json", "etc/kvm/autostart.list", "etc/kvm/zeroclaw.json", "etc/kvm/rtsp.json",
 		// Notification channels hold tokens and passwords; the addresses are this device's login history.
 		"etc/kvm/notify/config.json", "etc/kvm/notify/addresses.json"};
 	if (local.count(p)) return false;

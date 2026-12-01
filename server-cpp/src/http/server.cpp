@@ -1131,7 +1131,7 @@ int run(const config::Config &config, const Router &router, std::function<void()
 	}
 	log::info("HTTP listening on port {}{}", config.port.http, https ? " (redirects to HTTPS)" : "");
 	// main.go (NeedsDedicatedLoopbackListener): a server bound to one address also serves the plain-HTTP port on
-	// 127.0.0.1, where PicoClaw calls its loopback routes.
+	// 127.0.0.1, where the agent calls its loopback MCP.
 	if (needs_loopback_listener(config.host)) {
 		lws_context_creation_info l = h;
 		l.vhost_name = "loopback";

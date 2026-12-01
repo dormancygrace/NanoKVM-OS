@@ -99,10 +99,9 @@ add_executable(NanoKVM-Server
   src/ai/mcp_manage.cpp
   src/ai/capture.cpp
   src/ai/control_routes.cpp
-  src/ai/picoclaw.cpp
-  src/ai/picoclaw_config.cpp
-  src/ai/picoclaw_sessions.cpp
-  src/ai/picoclaw_install.cpp
+  src/ai/agent.cpp
+  src/ai/agent_acp.cpp
+  src/ai/agent_store.cpp
   src/ai/routes.cpp
   src/common/log.cpp
   src/common/loop.cpp

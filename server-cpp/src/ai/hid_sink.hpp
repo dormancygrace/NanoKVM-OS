@@ -23,7 +23,7 @@ struct HidSink {
 	// operation whose report it is (a cancelled one's reports are not written); nullptr for none.
 	virtual bool write(HidDevice device, const std::vector<std::uint8_t> &report,
 	                   const std::shared_ptr<input::control::Cancel> &operation, std::string &error) = 0;
-	// Writes without waiting (PicoClaw's WriteHid0/1/2: errors are only logged).
+	// Writes without waiting (the agent's actions: errors are only logged).
 	virtual void post(HidDevice device, std::vector<std::uint8_t> report) = 0;
 };
 

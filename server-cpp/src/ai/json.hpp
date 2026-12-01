@@ -1,7 +1,7 @@
 #pragma once
 
 // JSON values as Go's encoding/json sees them when it decodes into interface{} (map[string]any, []any, float64,
-// string, bool, nil) and writes them back: the AI families keep files other programs own (PicoClaw's config.json),
+// string, bool, nil) and writes them back: the AI families
 // answer JSON-RPC with arbitrary ids and params, and validate tool arguments the way the Go MCP SDK does, so they
 // work on generic values. Objects keep their keys in the order read; sort_keys() gives Go's map order. Numbers keep
 // the text they were read from beside their float64 value.

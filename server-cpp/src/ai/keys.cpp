@@ -37,7 +37,7 @@ const std::map<std::string_view, std::uint8_t> mcp_codes = {
     {"Numpad0", 0x62}, {"NumpadDecimal", 0x63}, {"IntlBackslash", 0x64}, {"ContextMenu", 0x65},
 };
 
-// service/picoclaw/keyboard_map.go keycodeMap.
+// The agent's hotkey names: MCP's and the aliases below.
 const std::map<std::string_view, std::uint8_t> pico_codes = [] {
 	std::map<std::string_view, std::uint8_t> m = mcp_codes;
 	const std::pair<std::string_view, std::uint8_t> more[] = {
@@ -89,7 +89,7 @@ bool mcp_key_code(std::string_view name, std::uint8_t &code)
 	return true;
 }
 
-bool picoclaw_key(const std::string &key, std::uint8_t &code, bool &modifier, std::string &error)
+bool hotkey_key(const std::string &key, std::uint8_t &code, bool &modifier, std::string &error)
 {
 	std::string trimmed = json::trim_space(key);
 	if (trimmed.empty()) {

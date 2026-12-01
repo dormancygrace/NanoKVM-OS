@@ -195,7 +195,7 @@ int main(int argc, char **argv)
 		                                       "/api/branding/logo", "/api/branding/favicon",
 		                                       "/api/extensions/openvpn/import", "/api/extensions/wireguard/import",
 		                                       "/api/vm/script/upload", "/api/vm/video/watermark",
-		                                       "/api/picoclaw/actions", "/api/picoclaw/mcp", "/api/picoclaw/load-image"};
+		                                       "/api/agent/mcp"};
 		if (own.count(req.path) || req.path.rfind("/api/system/recovery/", 0) == 0) return 8u << 20;
 		return http::Router::default_body_limit;
 	});
@@ -327,6 +327,7 @@ int main(int argc, char **argv)
 		if (!std::ofstream("/run/nanokvm/listening")) log::error("cannot mark the server listening");
 	}, [] {
 		// Still on the loop: peers close before the capture they read is released.
+		ai::stop();
 		video::rtsp::stop();
 		video::webrtc::stop();
 		video::audio::stop();

@@ -1,0 +1,133 @@
+#pragma once
+
+// The AI agent: ZeroClaw (/usr/bin/zeroclaw, the optional nanokvm-zeroclaw package) and what the server does for
+// it. The server owns the model settings (/etc/kvm/zeroclaw.json: provider/model, API base, key), keeps the chats
+// (one directory each under chats_dir: the agent's own data and the server's chat.json), installs and removes the
+// package, and runs the agent: one `zeroclaw acp` per open chat, started at the chat's first prompt with a
+// config.toml it writes and the key in its environment, spoken to over standard input and output (the Agent Client
+// Protocol), stopped when the chat closes or idles. The web page chats through a WebSocket (/api/agent/ws) whose
+// messages keep the shape of the earlier gateway relay; the agent calls back over loopback with the internal token
+// (X-NanoKVM-Internal-Token) to the server's MCP tools (kvm_screenshot, kvm_actions, kvm_screen_text). Driving the
+// computer needs the AI control mode agent.
+
+#include "ai/hid_sink.hpp"
+#include "ai/mcp.hpp"
+#include "http/router.hpp"
+#include "input/control.hpp"
+
+#include <chrono>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace nkos::ai::agent {
+
+inline std::string binary_path = "/usr/bin/zeroclaw";
+inline std::string settings_file = "/etc/kvm/zeroclaw.json";
+inline std::string chats_dir = "/var/lib/zeroclaw/chats";
+inline std::string internal_token_file = "/etc/kvm/.agent_internal_token";
+inline constexpr const char *package_name = "nanokvm-zeroclaw";
+inline constexpr const char *internal_token_header = "X-NanoKVM-Internal-Token";
+inline constexpr const char *session_header = "X-NanoKVM-Agent-Session";
+
+// Read or created (64 hex characters) at the first use.
+bool internal_token(std::string &token, std::string &error);
+
+// One side of a chat: the web page's socket (downstream) or the agent (upstream).
+struct Link {
+	virtual ~Link() = default;
+	// Sends a text message; false when the connection is gone.
+	virtual bool send_text(const std::string &data) = 0;
+	// Sends a close frame with code and reason and drops the connection.
+	virtual void close(int code, const std::string &reason) = 0;
+};
+
+// The platform: devices as the service uses them (the server's in routes.cpp).
+struct Platform {
+	HidSink *hid = nullptr;
+	// One JPEG read: result as kvm_vision.h (0 a picture, 5 unchanged, < 0 none).
+	std::function<int(std::uint16_t width, std::uint16_t height, std::uint16_t quality, std::string &jpeg)> read_mjpeg;
+	// The stream settings: width, height and quality.
+	std::function<void(std::uint16_t &width, std::uint16_t &height, std::uint16_t &quality)> screen;
+	// A capture lease for a read; claim_fresh says whether the next picture must be dropped. nullptr when cancelled.
+	struct ReadLease {
+		virtual ~ReadLease() = default;
+		virtual bool claim_fresh() = 0;
+	};
+	std::function<std::unique_ptr<ReadLease>(const input::control::Cancel &cancel)> read_lease;
+	// A capture lease for a running task: released by the returned function.
+	std::function<std::function<void()>()> task_lease;
+	// A timer: fn runs after delay unless the returned cancel was called.
+	std::function<std::function<void()>(std::chrono::milliseconds delay, std::function<void()> fn)> after;
+	// Releases every pressed key and button.
+	std::function<std::string()> release_hid;
+	// The screen text reader (MCP's).
+	mcp::Devices *text = nullptr;
+	// The server's HTTP port, for the MCP URL given to the agent.
+	int http_port = 80;
+};
+Platform &platform();
+
+// --- Routes (http glue in routes.cpp; each runs on the blocking pool) ---
+
+// Loopback, internal token.
+void mcp_handler(http::Request &request, http::Response &response);
+// Administrators.
+void get_model_config(http::Request &request, http::Response &response);
+void update_model_config(http::Request &request, http::Response &response);
+void list_sessions(http::Request &request, http::Response &response);
+void get_session(http::Request &request, http::Response &response);
+void delete_session(http::Request &request, http::Response &response);
+void get_runtime_status(http::Request &request, http::Response &response);
+void release_runtime_session(http::Request &request, http::Response &response);
+void install_runtime(http::Request &request, http::Response &response);
+void uninstall_runtime(http::Request &request, http::Response &response);
+
+// GET /api/agent/ws: whether the chat may open (nullopt), or the refusal (status and JSON body).
+struct Refusal {
+	int status = 200;
+	std::string body;
+};
+// Checks the mode and the session lock and registers the chat (fast, on the loop thread): nullopt with the
+// chat's id, or the refusal.
+std::optional<Refusal> admit_chat(const std::string &requested, std::string &session_out);
+// Sets up the agent's side of an admitted chat (the agent itself starts at the first prompt); false when it cannot
+// run (the chat is then closed with 4002).
+bool connect_agent(const std::string &session_id);
+// The web page's socket of an admitted chat, before connect_agent.
+void set_downstream(const std::string &session_id, std::shared_ptr<Link> downstream);
+// The downstream is up: messages flow both ways from now on.
+void attach_downstream(const std::string &session_id, std::shared_ptr<Link> downstream);
+// A message from the web page.
+void downstream_message(const std::string &session_id, const std::string &data, bool binary);
+// The web page went away (code 1000 when it closed normally).
+void downstream_closed(const std::string &session_id, int code, const std::string &reason);
+// Largest message from the web page (bytes) and its socket's ping interval.
+inline constexpr int max_message_bytes = 1 << 20;
+inline constexpr int ping_interval_ms = 30000;
+
+// --- For the control mode and MCP ---
+
+std::string preempt_control_leases_for_mcp();
+int cancel_active_control_operations();
+void publish_control_mode_changed(const input::control::ModeStatus &status, const std::string &source);
+// The runtime status as JSON (the control route's "runtime").
+std::string runtime_status_json();
+// An agent chat holds the input: manual input yields.
+bool blocks_manual_input();
+// The server stops: no chat is admitted, open chats close, and their agents' cleanup is waited for (bounded).
+// On the loop thread, before the loop ends.
+void stop();
+// Close code of a deleted chat's socket (the page starts a new chat, it does not reconnect).
+inline constexpr int code_chat_deleted = 4008;
+
+// --- The agent process (agent_acp.cpp) ---
+
+// The agent of one chat: messages of the web page in (message.send, message.cancel), the relay's messages out
+// through on_message (from the agent's threads). The process starts at the first prompt; failures are reported
+// as error messages, the chat stays open.
+std::shared_ptr<Link> open_agent(const std::string &chat_id, std::function<void(const std::string &)> on_message);
+
+} // namespace nkos::ai::agent

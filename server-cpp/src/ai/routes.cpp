@@ -1,6 +1,6 @@
-// The AI families on the server: the routes of router/control.go, router/mcp.go and router/picoclaw.go, and what
+// The AI families on the server: the routes of router/control.go, router/mcp.go and the agent's, and what
 // their services use of the rest of the server (HID lanes, capture leases and JPEG reads, screen text, the host's
-// state, virtual media, Wake-on-LAN, the BMC's power logic) and the PicoClaw gateway's WebSocket (libcurl).
+// state, virtual media, Wake-on-LAN, the BMC's power logic) and the agent's chat socket.
 
 #include "ai/routes.hpp"
 
@@ -8,7 +8,7 @@
 #include "ai/control_routes.hpp"
 #include "ai/json.hpp"
 #include "ai/mcp.hpp"
-#include "ai/picoclaw.hpp"
+#include "ai/agent.hpp"
 #include "api/response.hpp"
 #include "auth/session.hpp"
 #include "bmc/config.hpp"
@@ -31,7 +31,6 @@
 #include <atomic>
 #include <condition_variable>
 #include <deque>
-#include <curl/curl.h>
 #include <future>
 #include <netdb.h>
 #include <openssl/crypto.h>
@@ -124,7 +123,7 @@ std::mutex read_slot;
 
 // AcquireHdmiCaptureLeaseForRead: the capture kept running, the wait for a resumed capture's first frame, the one
 // read slot, and whether the next picture is stale.
-struct ReadLease : capture::Lease, picoclaw::Platform::ReadLease {
+struct ReadLease : capture::Lease, agent::Platform::ReadLease {
 	std::shared_ptr<video::hdmi::Lease> lease;
 	bool needs_fresh = false, slot = false;
 	~ReadLease() override
@@ -181,6 +180,14 @@ void stream_size(std::uint16_t &width, std::uint16_t &height, std::uint16_t &qua
 	width = s.width;
 	height = s.height;
 	quality = s.quality;
+	// 0x0: the stream keeps the input's size, which the agent's screenshot is fitted to (and reports).
+	if (width == 0 || height == 0) {
+		auto [w, h] = on_loop([] { return video::capture_input_size(); });
+		if (w > 0 && h > 0 && w <= 65535 && h <= 65535) {
+			width = static_cast<std::uint16_t>(w);
+			height = static_cast<std::uint16_t>(h);
+		}
+	}
 }
 
 // --- Screen text (kvmcapture.textReader) ---
@@ -270,205 +277,8 @@ mcp::Devices &mcp_devices()
 	return d;
 }
 
-// --- The PicoClaw gateway's WebSocket (libcurl) ---
-
-class CurlLink : public picoclaw::Link, public std::enable_shared_from_this<CurlLink> {
-public:
-	~CurlLink() override
-	{
-		if (curl_) curl_easy_cleanup(curl_);
-		if (headers_) curl_slist_free_all(headers_);
-	}
-
-	// Connects; status: 0 connected, else the refused handshake's HTTP status (-1 none).
-	static std::shared_ptr<CurlLink> dial(const std::string &url, const std::string &token, std::chrono::milliseconds timeout, int &status,
-	                                      std::string &error)
-	{
-		auto link = std::shared_ptr<CurlLink>(new CurlLink);
-		link->curl_ = curl_easy_init();
-		if (!link->curl_) {
-			status = -1;
-			error = "curl initialization failed";
-			return nullptr;
-		}
-		CURL *c = link->curl_;
-		curl_easy_setopt(c, CURLOPT_URL, url.c_str());
-		curl_easy_setopt(c, CURLOPT_CONNECT_ONLY, 2L);
-		curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT_MS, static_cast<long>(timeout.count() > 0 ? timeout.count() : 10000));
-		curl_easy_setopt(c, CURLOPT_TIMEOUT_MS, static_cast<long>(timeout.count() > 0 ? timeout.count() : 10000));
-		curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
-		curl_easy_setopt(c, CURLOPT_PROXY, "");
-		if (!token.empty()) link->headers_ = curl_slist_append(nullptr, ("Authorization: Bearer " + token).c_str());
-		if (link->headers_) curl_easy_setopt(c, CURLOPT_HTTPHEADER, link->headers_);
-		CURLcode rc = curl_easy_perform(c);
-		if (rc != CURLE_OK) {
-			long code = 0;
-			curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &code);
-			status = code > 0 ? static_cast<int>(code) : -1;
-			error = std::string("websocket: ") + curl_easy_strerror(rc);
-			return nullptr;
-		}
-		curl_easy_setopt(c, CURLOPT_TIMEOUT_MS, 0L);
-		curl_socket_t fd = CURL_SOCKET_BAD;
-		curl_easy_getinfo(c, CURLINFO_ACTIVESOCKET, &fd);
-		link->fd_ = fd;
-		status = 0;
-		return link;
-	}
-
-	void run(std::function<void(const std::string &, bool)> on_message, std::function<void(int, const std::string &)> on_closed,
-	         std::chrono::milliseconds read_timeout, std::chrono::milliseconds ping_interval, std::size_t max_message,
-	         std::function<bool()> renew_lock)
-	{
-		auto self = shared_from_this();
-		std::thread([self, on_message, on_closed, read_timeout, ping_interval, max_message, renew_lock] {
-			std::string message;
-			bool binary = false;
-			int close_code = 1006;
-			std::string close_reason = "relay closed: connection lost";
-			auto last_rx = std::chrono::steady_clock::now(), last_ping = last_rx;
-			while (!self->closed_) {
-				pollfd p{static_cast<int>(self->fd_), POLLIN, 0};
-				int r = ::poll(&p, 1, 500);
-				auto now = std::chrono::steady_clock::now();
-				if (read_timeout.count() > 0 && now - last_rx > read_timeout) {
-					close_code = 4005;
-					close_reason = "relay closed: read timeout";
-					break;
-				}
-				if (ping_interval.count() > 0 && now - last_ping >= ping_interval) {
-					last_ping = now;
-					if (!renew_lock()) {
-						close_code = 4004;
-						close_reason = "session lock lost";
-						break;
-					}
-					std::lock_guard lock(self->mu_);
-					std::size_t sent = 0;
-					curl_ws_send(self->curl_, "upstream", 8, &sent, 0, CURLWS_PING);
-				}
-				if (r <= 0) continue;
-				for (;;) {
-					char buf[16384];
-					std::size_t got = 0;
-					curl_ws_frame frame{};
-					CURLcode rc;
-					{
-						std::lock_guard lock(self->mu_);
-						const curl_ws_frame *meta = nullptr;
-						rc = curl_ws_recv(self->curl_, buf, sizeof buf, &got, &meta);
-						if (rc == CURLE_OK) frame = *meta;
-					}
-					if (rc == CURLE_AGAIN) break;
-					if (rc != CURLE_OK) {
-						self->closed_ = true;
-						break;
-					}
-					last_rx = std::chrono::steady_clock::now();
-					if (frame.flags & CURLWS_CLOSE) {
-						close_code = got >= 2 ? (static_cast<unsigned char>(buf[0]) << 8 | static_cast<unsigned char>(buf[1])) : 1005;
-						close_reason = got > 2 ? std::string(buf + 2, got - 2) : "";
-						self->closed_ = true;
-						break;
-					}
-					if (frame.flags & (CURLWS_PING | CURLWS_PONG)) continue;
-					const std::size_t room = max_message - message.size();
-					if (got > room || frame.bytesleft > static_cast<curl_off_t>(room - got)) {
-						close_code = 1009;
-						close_reason = "gateway message too large";
-						self->closed_ = true;
-						break;
-					}
-					if (frame.flags & CURLWS_BINARY) binary = true;
-					message.append(buf, got);
-					if (frame.bytesleft == 0 && !(frame.flags & CURLWS_CONT)) {
-						on_message(message, binary);
-						message.clear();
-						binary = false;
-					}
-				}
-			}
-			if (!self->closing_) on_closed(close_code, close_reason);
-		}).detach();
-	}
-
-	bool send_text(const std::string &data) override
-	{
-		if (closed_) return false;
-		std::lock_guard lock(mu_);
-		std::size_t done = 0;
-		auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-		while (done < data.size() || data.empty()) {
-			std::size_t sent = 0;
-			CURLcode rc = curl_ws_send(curl_, data.data() + done, data.size() - done, &sent, 0, CURLWS_TEXT);
-			if (rc == CURLE_AGAIN) {
-				if (std::chrono::steady_clock::now() > deadline) return false;
-				pollfd p{static_cast<int>(fd_), POLLOUT, 0};
-				::poll(&p, 1, 100);
-				continue;
-			}
-			if (rc != CURLE_OK) return false;
-			done += sent;
-			if (data.empty()) break;
-		}
-		return true;
-	}
-
-	void close(int code, const std::string &reason) override
-	{
-		if (closing_.exchange(true)) return;
-		std::string payload;
-		payload += static_cast<char>((code >> 8) & 0xff);
-		payload += static_cast<char>(code & 0xff);
-		payload += reason.substr(0, 123);
-		{
-			std::lock_guard lock(mu_);
-			std::size_t sent = 0;
-			curl_ws_send(curl_, payload.data(), payload.size(), &sent, 0, CURLWS_CLOSE);
-		}
-		closed_ = true;
-		if (fd_ != CURL_SOCKET_BAD) ::shutdown(static_cast<int>(fd_), SHUT_RDWR);
-	}
-
-private:
-	CurlLink() = default;
-	CURL *curl_ = nullptr;
-	curl_slist *headers_ = nullptr;
-	curl_socket_t fd_ = CURL_SOCKET_BAD;
-	std::mutex mu_;
-	std::atomic<bool> closed_{false}, closing_{false};
-};
-
-bool port_in_use(const std::string &host_port, std::chrono::milliseconds timeout)
-{
-	auto colon = host_port.rfind(':');
-	std::string host = host_port.substr(0, colon), port = host_port.substr(colon + 1);
-	if (!host.empty() && host.front() == '[') host = host.substr(1, host.size() - 2);
-	addrinfo hints{}, *res = nullptr;
-	hints.ai_socktype = SOCK_STREAM;
-	if (getaddrinfo(host.c_str(), port.c_str(), &hints, &res) != 0 || !res) return false;
-	bool in_use = false;
-	int fd = ::socket(res->ai_family, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
-	if (fd >= 0) {
-		int r = ::connect(fd, res->ai_addr, res->ai_addrlen);
-		if (r == 0) in_use = true;
-		else if (errno == EINPROGRESS) {
-			pollfd p{fd, POLLOUT, 0};
-			if (::poll(&p, 1, static_cast<int>(timeout.count())) > 0) {
-				int err = 0;
-				socklen_t len = sizeof err;
-				getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &len);
-				in_use = err == 0;
-			}
-		}
-		::close(fd);
-	}
-	freeaddrinfo(res);
-	return in_use;
-}
-
 // The web page's end of the relay: a WebSocket of the server, used from any thread through the loop.
-struct Downstream : picoclaw::Link {
+struct Downstream : agent::Link {
 	struct State {
 		http::WebSocket *ws = nullptr;  // loop thread
 		std::atomic<bool> open{true};
@@ -491,7 +301,7 @@ struct Downstream : picoclaw::Link {
 	}
 };
 
-// One relay's work in order on a thread of its own (the dial and the sends to the gateway may wait). The thread
+// One relay's work in order on a thread of its own (the agent's setup may wait). The thread
 // ends after the jobs queued before the relay went away.
 class Serial {
 public:
@@ -549,21 +359,18 @@ struct Relay : http::WsHandler, std::enable_shared_from_this<Relay> {
 
 	void opened(http::WebSocket &ws) override
 	{
-		int read_timeout = 0, ping = 0, max_bytes = 0;
-		picoclaw::relay_settings(read_timeout, ping, max_bytes);
-		ws.max_message = static_cast<std::size_t>(max_bytes > 0 ? max_bytes : 1 << 20);
-		if (ping > 0) ws.ping_period = std::chrono::seconds(std::max(1, ping / 1000));
-		if (read_timeout > 0) ws.read_timeout = std::chrono::seconds(std::max(1, read_timeout / 1000));
+		ws.max_message = static_cast<std::size_t>(agent::max_message_bytes);
+		ws.ping_period = std::chrono::seconds(agent::ping_interval_ms / 1000);
 		downstream->state->ws = &ws;
-		picoclaw::set_downstream(session, downstream);
+		agent::set_downstream(session, downstream);
 		auto self = shared_from_this();
 		serial->post([self] {
 			if (!self->downstream->state->open) return;
-			if (!picoclaw::connect_gateway(self->session)) {
+			if (!agent::connect_agent(self->session)) {
 				self->downstream->state->open = false;
 				return;
 			}
-			if (self->downstream->state->open) picoclaw::attach_downstream(self->session, self->downstream);
+			if (self->downstream->state->open) agent::attach_downstream(self->session, self->downstream);
 		});
 	}
 	void received(http::WebSocket &ws, std::string_view data, bool binary) override
@@ -571,13 +378,13 @@ struct Relay : http::WsHandler, std::enable_shared_from_this<Relay> {
 		if (!downstream->state->open || ws.closing()) return;
 		if (queued_messages >= max_queued_messages || data.size() > ws.max_message - queued_bytes.load()) {
 			downstream->state->open = false;
-			ws.close(1013, "gateway send queue full");
+			ws.close(1013, "agent send queue full");
 			return;
 		}
 		++queued_messages;
 		queued_bytes += data.size();
 		serial->post([self = shared_from_this(), message = std::string(data), binary] {
-			if (self->downstream->state->open) picoclaw::downstream_message(self->session, message, binary);
+			if (self->downstream->state->open) agent::downstream_message(self->session, message, binary);
 			self->queued_bytes -= message.size();
 			--self->queued_messages;
 		});
@@ -588,17 +395,22 @@ struct Relay : http::WsHandler, std::enable_shared_from_this<Relay> {
 		downstream->state->open = false;
 		int code = ws.close_code_;
 		std::string reason = ws.close_reason_;
-		serial->post([id = session, code, reason] { picoclaw::downstream_closed(id, code, reason); });
+		serial->post([id = session, code, reason] { agent::downstream_closed(id, code, reason); });
 	}
+};
+
+// The socket of a deleted chat: closed at once with code_chat_deleted.
+struct DeletedChat : http::WsHandler {
+	void opened(http::WebSocket &ws) override { ws.close(agent::code_chat_deleted, "session deleted"); }
 };
 
 void setup_platform()
 {
-	auto &p = picoclaw::platform();
+	auto &p = agent::platform();
 	p.hid = &gadget();
 	p.read_mjpeg = read_mjpeg;
 	p.screen = stream_size;
-	p.read_lease = [](const control::Cancel &cancel) -> std::unique_ptr<picoclaw::Platform::ReadLease> { return ReadLease::acquire(&cancel); };
+	p.read_lease = [](const control::Cancel &cancel) -> std::unique_ptr<agent::Platform::ReadLease> { return ReadLease::acquire(&cancel); };
 	p.task_lease = [] {
 		auto lease = on_loop([] { return std::make_shared<video::hdmi::Lease>(); });
 		return std::function<void()>([lease]() mutable { loop::post([l = std::move(lease)]() mutable { l.reset(); }); });
@@ -614,31 +426,6 @@ void setup_platform()
 	};
 	p.release_hid = release_hid;
 	p.text = &mcp_devices();
-	p.run = [](const std::string &command, std::chrono::milliseconds timeout, std::string &output, std::string &error) {
-		auto r = process::run({"sh", "-c", command}, {.timeout = timeout});
-		output = r.output;
-		error = r.timed_out ? "signal: killed" : !r.started ? r.error : r.exit_code != 0 ? "exit status " + std::to_string(r.exit_code) : "";
-		return r.started && !r.timed_out ? r.exit_code : -1;
-	};
-	p.probe = [](const std::string &url, const std::string &token, std::chrono::milliseconds timeout, std::string &error) {
-		int status = -1;
-		auto link = CurlLink::dial(url, token, timeout, status, error);
-		if (!link) return status;
-		link->close(1000, "runtime probe complete");
-		return 0;
-	};
-	p.connect = [](const std::string &url, const std::string &token, std::chrono::milliseconds timeout,
-	               std::function<void(const std::string &, bool)> on_message, std::function<void(int, const std::string &)> on_closed, std::function<bool()> renew_lock, int &status,
-	               std::string &error) -> std::shared_ptr<picoclaw::Link> {
-		auto link = CurlLink::dial(url, token, timeout, status, error);
-		if (!link) return nullptr;
-		int read_timeout = 0, ping = 0, max_bytes = 0;
-		picoclaw::relay_settings(read_timeout, ping, max_bytes);
-		link->run(std::move(on_message), std::move(on_closed), std::chrono::milliseconds(read_timeout), std::chrono::milliseconds(ping),
-		          static_cast<std::size_t>(max_bytes > 0 ? max_bytes : 1 << 20), std::move(renew_lock));
-		return link;
-	};
-	p.port_in_use = port_in_use;
 	p.http_port = config::get().port.http;
 }
 
@@ -655,8 +442,8 @@ bool internal_caller(const http::Request &req)
 	bool loopback = addr == "::1" || addr.rfind("127.", 0) == 0;
 	if (!loopback) return false;
 	std::string token, error;
-	if (!picoclaw::internal_token(token, error) || token.empty()) return false;
-	std::string provided = req.header(picoclaw::internal_token_header);
+	if (!agent::internal_token(token, error) || token.empty()) return false;
+	std::string provided = req.header(agent::internal_token_header);
 	return provided.size() == token.size() && CRYPTO_memcmp(provided.data(), token.data(), token.size()) == 0;
 }
 
@@ -664,7 +451,7 @@ bool internal_caller(const http::Request &req)
 http::Request detach(const http::Request &req)
 {
 	return req.detached({"content-type", "authorization", "accept", "origin", "sec-fetch-site", "mcp-protocol-version", "last-event-id",
-	                     "mcp-method", "mcp-name", "host", "x-picoclaw-session-id", "x-nanokvm-internal-token"});
+	                     "mcp-method", "mcp-name", "host", "x-nanokvm-agent-session", "x-nanokvm-internal-token"});
 }
 
 http::Handler blocking(void (*handler)(http::Request &, http::Response &))
@@ -726,8 +513,7 @@ void control_routes::add_routes(http::Router &router)
 bool plain_http(const http::Request &request, http::Response &response)
 {
 	// router.LoopbackHTTPAllowedPaths: a loopback caller with the internal token reaches them over plain HTTP.
-	static const std::set<std::string> paths = {"/api/picoclaw/mcp", "/api/picoclaw/runtime/session", "/api/picoclaw/screenshot",
-	                                            "/api/picoclaw/actions", "/api/picoclaw/load-image"};
+	static const std::set<std::string> paths = {"/api/agent/mcp"};
 	if (!routes_router || !paths.count(request.path) || !internal_caller(request)) return false;
 	auto &req = const_cast<http::Request &>(request);
 	routes_router->dispatch(req, response);
@@ -738,8 +524,8 @@ bool plain_http(const http::Request &request, http::Response &response)
 bool ensure_internal_token()
 {
 	std::string token, error;
-	if (picoclaw::internal_token(token, error)) return true;
-	log::error("failed to initialize picoclaw internal token: {}", error);
+	if (agent::internal_token(token, error)) return true;
+	log::error("failed to initialize the agent internal token: {}", error);
 	return false;
 }
 
@@ -748,38 +534,32 @@ void add_routes(http::Router &router)
 	setup_platform();
 	control_routes::release_hid = release_hid;
 	auto &h = mcp::hooks();
-	h.preempt_picoclaw = picoclaw::preempt_control_leases_for_mcp;
-	h.stop_picoclaw = picoclaw::stop_runtime_for_mcp;
+	h.preempt_agent = agent::preempt_control_leases_for_mcp;
 	h.release_hid = release_hid;
-	h.on_control_change = [](const control::ModeStatus &s) { picoclaw::publish_control_mode_changed(s, "mcp_config"); };
-	control::ai_session_holds_input = picoclaw::blocks_manual_input;
+	h.on_control_change = [](const control::ModeStatus &s) { agent::publish_control_mode_changed(s, "mcp_config"); };
+	control::ai_session_holds_input = agent::blocks_manual_input;
 
 	control_routes::add_routes(router);
 	mcp::add_routes(router);
 
-	// router/picoclaw.go: the loopback routes for the runtime, the web page's routes for administrators.
-	router.add("GET", "/api/picoclaw/screenshot", loopback(picoclaw::screenshot));
-	router.add("POST", "/api/picoclaw/actions", loopback(picoclaw::actions));
-	router.add("POST", "/api/picoclaw/mcp", loopback(picoclaw::mcp_handler));
-	router.add("POST", "/api/picoclaw/load-image", loopback(picoclaw::load_image));
-	router.add("GET", "/api/picoclaw/runtime/session", loopback(picoclaw::get_runtime_session));
+	// The agent: its loopback MCP, the web page's routes for administrators.
+	router.add("POST", "/api/agent/mcp", loopback(agent::mcp_handler));
 	auth::Guard admin{{"admin"}};
-	router.add("POST", "/api/picoclaw/model/config", auth::guarded(blocking(picoclaw::update_model_config), admin));
-	router.add("POST", "/api/picoclaw/host-tools", auth::guarded(blocking(picoclaw::update_host_tools), admin));
-	router.add("POST", "/api/picoclaw/agent/profile", auth::guarded(blocking(picoclaw::update_agent_profile), admin));
-	router.add("GET", "/api/picoclaw/sessions", auth::guarded(blocking(picoclaw::list_sessions), admin));
-	router.add("GET", "/api/picoclaw/sessions/:id", auth::guarded(blocking(picoclaw::get_session), admin));
-	router.add("DELETE", "/api/picoclaw/sessions/:id", auth::guarded(blocking(picoclaw::delete_session), admin));
-	router.add("GET", "/api/picoclaw/runtime/status", auth::guarded(blocking(picoclaw::get_runtime_status), admin));
-	router.add("DELETE", "/api/picoclaw/runtime/session", auth::guarded(blocking(picoclaw::release_runtime_session), admin));
-	router.add("POST", "/api/picoclaw/runtime/install", auth::guarded(blocking(picoclaw::install_runtime), admin));
-	router.add("POST", "/api/picoclaw/runtime/uninstall", auth::guarded(blocking(picoclaw::uninstall_runtime), admin));
-	router.add("POST", "/api/picoclaw/runtime/start", auth::guarded(blocking(picoclaw::start_runtime), admin));
-	router.add("POST", "/api/picoclaw/runtime/stop", auth::guarded(blocking(picoclaw::stop_runtime), admin));
-	router.ws("/api/picoclaw/gateway/ws", auth::guarded_ws([](http::Request &req, http::Response &res) -> std::shared_ptr<http::WsHandler> {
+	router.add("GET", "/api/agent/model/config", auth::guarded(blocking(agent::get_model_config), admin));
+	router.add("POST", "/api/agent/model/config", auth::guarded(blocking(agent::update_model_config), admin));
+	router.add("GET", "/api/agent/sessions", auth::guarded(blocking(agent::list_sessions), admin));
+	router.add("GET", "/api/agent/sessions/:id", auth::guarded(blocking(agent::get_session), admin));
+	router.add("DELETE", "/api/agent/sessions/:id", auth::guarded(blocking(agent::delete_session), admin));
+	router.add("GET", "/api/agent/runtime/status", auth::guarded(blocking(agent::get_runtime_status), admin));
+	router.add("DELETE", "/api/agent/runtime/session", auth::guarded(blocking(agent::release_runtime_session), admin));
+	router.add("POST", "/api/agent/runtime/install", auth::guarded(blocking(agent::install_runtime), admin));
+	router.add("POST", "/api/agent/runtime/uninstall", auth::guarded(blocking(agent::uninstall_runtime), admin));
+	router.ws("/api/agent/ws", auth::guarded_ws([](http::Request &req, http::Response &res) -> std::shared_ptr<http::WsHandler> {
 		std::string session;
-		if (auto refusal = picoclaw::admit_gateway(req.query_value("session_id"), session)) {
-			res.json(refusal->status, refusal->body.empty() ? std::string("\"gateway is unavailable\"") : refusal->body);
+		if (auto refusal = agent::admit_chat(req.query_value("session_id"), session)) {
+			// A deleted chat: the page sees why (a refused handshake has no reason) and starts a new chat.
+			if (refusal->status == 410) return std::make_shared<DeletedChat>();
+			res.json(refusal->status, refusal->body);
 			return nullptr;
 		}
 		auto relay = std::make_shared<Relay>();
@@ -790,6 +570,8 @@ void add_routes(http::Router &router)
 	routes_router = &router;
 }
 
-void start() { picoclaw::start(); }
+void start() {}
+
+void stop() { agent::stop(); }
 
 } // namespace nkos::ai

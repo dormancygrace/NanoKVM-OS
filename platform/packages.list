@@ -115,7 +115,6 @@ base  file  /usr/libexec/nanokvm/legacy/S49persistent-cron 0755 kvmapp/system/in
 base  file  /usr/libexec/nanokvm/legacy/S50sshd           0755  firmware/alpine/compat/S50sshd
 base  file  /usr/libexec/nanokvm/legacy/S94hwcrypto      0755  kvmapp/system/init.d/S94hwcrypto
 base  link  /usr/libexec/nanokvm/legacy/S95nanokvm        -     /kvmapp/system/init.d/S95nanokvm
-base  file  /usr/libexec/nanokvm/legacy/S96picoclaw       0755  kvmapp/system/init.d/S96picoclaw
 base  link  /etc/init.d/S02config                         -     /usr/libexec/nanokvm/legacy/S02config
 base  link  /etc/init.d/S02ipv6                           -     /usr/libexec/nanokvm/legacy/S02ipv6
 base  link  /etc/init.d/S03usbdev                         -     /usr/libexec/nanokvm/legacy/S03usbdev
@@ -133,7 +132,6 @@ base  link  /etc/init.d/S49persistent-cron                -     /usr/libexec/nan
 base  link  /etc/init.d/S50sshd                           -     /usr/libexec/nanokvm/legacy/S50sshd
 base  link  /etc/init.d/S94hwcrypto                      -     /usr/libexec/nanokvm/legacy/S94hwcrypto
 base  link  /etc/init.d/S95nanokvm                        -     /usr/libexec/nanokvm/legacy/S95nanokvm
-base  link  /etc/init.d/S96picoclaw                       -     /usr/libexec/nanokvm/legacy/S96picoclaw
 base  file  /usr/sbin/devmem                              0755  @tools/devmem
 base  file  /usr/sbin/nanokvm-stage-update                0755  firmware/alpine/compat/nanokvm-stage-update
 base  file  /usr/sbin/nanokvm-wifi-tx-live                0755  firmware/alpine/compat/nanokvm-wifi-tx-live
@@ -160,10 +158,7 @@ app   link  /kvmapp/kvm/state                             -     /run/nanokvm/sta
 app   link  /kvmapp/kvm/width                             -     /run/nanokvm/width
 app   link  /kvmapp/kvm/wifi_state                        -     /run/nanokvm/wifi_state
 app   file  /kvmapp/kvm_system/kvm_system                 0755  @system/kvm_system
-app   file  /kvmapp/picoclaw/AGENT.md                     0644  kvmapp/picoclaw/AGENT.md
-app   file  /kvmapp/picoclaw/AGENT_KVM.md                 0644  kvmapp/picoclaw/AGENT_KVM.md
-app   file  /kvmapp/picoclaw/skills/kvm-control/SKILL.md  0644  kvmapp/picoclaw/skills/kvm-control/SKILL.md
-app   file  /kvmapp/picoclaw/skills/kvm-control/scripts/nanokvm-bridge.sh 0755 kvmapp/picoclaw/skills/kvm-control/scripts/nanokvm-bridge.sh
+app   file  /kvmapp/zeroclaw/instructions.md               0644  kvmapp/zeroclaw/instructions.md
 app   file  /kvmapp/server/NanoKVM-Server                 0755  @server/NanoKVM-Server
 app   file  /usr/sbin/nkos-totp-reset                     0755  firmware/alpine/compat/nkos-totp-reset
 app   tree  /kvmapp/server/dl_lib                         0644  @native
@@ -175,7 +170,6 @@ app   file  /kvmapp/system/init.d/S03usbdev               0755  kvmapp/system/in
 app   file  /kvmapp/system/init.d/S03usbhid               0755  kvmapp/system/init.d/S03usbhid
 app   file  /kvmapp/system/init.d/S15kvmhwd               0755  firmware/alpine/compat/S15kvmhwd
 app   file  /kvmapp/system/init.d/S95nanokvm              0755  kvmapp/system/init.d/S95nanokvm
-app   file  /kvmapp/system/init.d/S96picoclaw             0755  kvmapp/system/init.d/S96picoclaw
 app   file  /kvmapp/system/init.d/nanokvm-server-supervisor 0755 kvmapp/system/init.d/nanokvm-server-supervisor
 app   file  /kvmapp/system/share/usb-audio/SOURCE         0644  @tools/usb-audio/SOURCE
 app   file  /kvmapp/system/share/usb-audio/tinyalsa-LICENSE 0644 @tools/usb-audio/tinyalsa-LICENSE

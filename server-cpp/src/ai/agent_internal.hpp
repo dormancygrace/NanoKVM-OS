@@ -1,0 +1,121 @@
+#pragma once
+
+// What the agent's files share: the error answers (agent.cpp), the model settings, the agent's configuration and
+// the chats (agent_store.cpp).
+
+#include "ai/agent.hpp"
+#include "ai/json.hpp"
+#include "common/time.hpp"
+
+#include <chrono>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace nkos::ai::agent {
+
+// --- Errors ---
+
+inline constexpr const char *code_lock_held = "AI_LOCK_HELD";
+inline constexpr const char *code_screenshot_failed = "SCREENSHOT_FAILED";
+inline constexpr const char *code_screenshot_no_signal = "SCREENSHOT_NO_SIGNAL";
+inline constexpr const char *code_invalid_action = "INVALID_ACTION";
+inline constexpr const char *code_invalid_request = "INVALID_REQUEST";
+inline constexpr const char *code_runtime_unavailable = "RUNTIME_UNAVAILABLE";
+inline constexpr const char *code_session_id_missing = "SESSION_ID_MISSING";
+inline constexpr const char *code_session_id_invalid = "SESSION_ID_INVALID";
+inline constexpr const char *code_session_not_found = "SESSION_NOT_FOUND";
+inline constexpr const char *code_mode_conflict = "AI_MODE_CONFLICT";
+inline constexpr const char *code_control_required = "CONTROL_REQUIRED";
+inline constexpr const char *code_owned_by_mcp = "CONTROL_OWNED_BY_MCP";
+inline constexpr const char *code_transitioning = "CONTROL_TRANSITIONING";
+
+struct Error {
+	int status = 200;
+	std::string code, message, session_id;
+	std::optional<int> index;
+};
+inline Error make_error(const std::string &code, const std::string &message) { return Error{200, code, message, {}, {}}; }
+
+// {"code":0,"data":...,"msg":"success"} and {"code":"<CODE>","message":...} (data: JSON, "" for none).
+void write_success(http::Response &res, const std::string &data_json);
+void write_error(http::Response &res, const Error &e, const std::string &data_json = {});
+
+// --- Model settings (/etc/kvm/zeroclaw.json, 0600) ---
+
+struct Settings {
+	std::string model;     // provider/model, as the web page names it
+	std::string api_base;  // empty: the provider's own
+	std::string api_key;
+};
+// The stored settings; error set when the file exists but cannot be read.
+Settings load_settings(std::string &error);
+std::string save_settings(const Settings &s);
+// Providers that run without a key (local servers).
+bool keyless_provider(const std::string &provider);
+// What the agent's configuration needs of the settings: ZeroClaw's provider family, the model, its URI. error when
+// the model is not provider/model.
+struct Provider {
+	std::string family, model, uri;
+};
+std::optional<Provider> provider_of(const Settings &s, std::string &error);
+// Whether the settings let the agent run.
+bool model_configured(const Settings &s);
+// Scheme, host and port of an http(s) URL, lower case, the port filled in; empty for anything else.
+std::string url_origin(const std::string &raw);
+
+// --- The agent's files of a chat ---
+
+// A chat id: letters, digits and '-', 8 to 64 characters (the web page's UUIDs).
+bool valid_chat_id(const std::string &id);
+std::string chat_dir(const std::string &id);
+// Writes the chat directory's config.toml (no secrets but the loopback token) and the agent's instructions; the
+// environment of the process (the key) comes back in env. "" or the error.
+std::string prepare_agent(const std::string &chat_id, const Settings &s, std::vector<std::string> &env);
+// Once a chat's agent is gone: removes its config.toml (it holds the loopback token) and the pictures it kept,
+// or the whole directory of a deleted chat.
+void unprepare_agent(const std::string &chat_id);
+
+// --- Chats (chat.json in the chat directory) ---
+
+struct ChatMessage {
+	std::string role;  // user or assistant
+	std::string content;
+};
+struct Chat {
+	std::string id, title, acp_session;
+	WallClock::time_point created{}, updated{};
+	std::vector<ChatMessage> messages;
+};
+// The chat; nullopt when it has none yet (error set when it cannot be read).
+std::optional<Chat> load_chat(const std::string &id, std::string &error);
+std::string save_chat(const Chat &c);
+// Appends a message (a new chat gets its title from the first user message) and saves.
+void chat_append(const std::string &id, const std::string &role, const std::string &content);
+// The agent's session id of the chat (ZeroClaw's, for session/load).
+void chat_set_acp_session(const std::string &id, const std::string &acp_session);
+// What the chat list shows of a chat (its messages are not kept).
+struct ChatSummary {
+	std::string id, title, preview;
+	std::size_t message_count = 0;
+	WallClock::time_point created{}, updated{};
+};
+// Every chat with messages, the newest first.
+std::vector<ChatSummary> list_chats(std::string &error);
+// Deletes the chat: its id cannot be opened again (until the server restarts, when its directory is gone), its
+// directory goes now and again once its agent has exited (unprepare_agent). "" or the error.
+std::string remove_chat(const std::string &id);
+bool chat_deleted(const std::string &id);
+void mark_chat_deleted(const std::string &id);
+
+// --- Runs (agent_acp.cpp) and their input (agent.cpp) ---
+
+// A tool call of the chat's running prompt takes a step; false when the prompt's step limit is used up (the run is
+// then cancelled).
+bool reserve_step(const std::string &chat_id);
+// Cancels the chat's keyboard and mouse operations and waits for them to end (at most 5 s).
+void stop_chat_input(const std::string &chat);
+// Waits until every agent's worker has finished its cleanup; false when the timeout passed.
+bool wait_agents(std::chrono::milliseconds timeout);
+
+} // namespace nkos::ai::agent

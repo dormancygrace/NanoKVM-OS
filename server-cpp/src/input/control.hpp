@@ -2,7 +2,7 @@
 
 // Who may send input, as the Go server's controlmode and inputcontrol packages.
 //
-// The AI control mode (/etc/kvm/ai-control.mode: off, mcp or picoclaw; picoclaw when absent) says which AI client may
+// The AI control mode (/etc/kvm/ai-control.mode: off, mcp or agent; agent when absent) says which AI client may
 // drive the computer. A switch preempts the side giving up control, waits up to 30 s for the operations holding the
 // mode to finish, cleans up (releases keys), then saves the new mode; while it runs the mode reads as transitioning
 // and no new operation starts. Manual input (a browser page) always wins over an AI operation: it cancels one in
@@ -29,7 +29,7 @@
 
 namespace nkos::input::control {
 
-enum class Mode { off, mcp, picoclaw };
+enum class Mode { off, mcp, agent };
 const char *mode_name(Mode mode);
 std::optional<Mode> parse_mode(std::string_view name);
 
@@ -184,12 +184,12 @@ private:
 void lock_write_lane();
 void unlock_write_lane();
 
-// Manual input is active or cooling down: AI input (MCP, PicoClaw, the jiggler) waits.
+// Manual input is active or cooling down: AI input (MCP, the agent, the jiggler) waits.
 bool manual_active();
 
-// Whether a PicoClaw session holds the input (set by the AI routes): manual input then yields while the mode is
-// picoclaw (the allow function of the browser's input, paste and key sequences).
+// Whether an agent chat holds the input (set by the AI routes): manual input then yields while the mode is
+// agent (the allow function of the browser's input, paste and key sequences).
 inline std::function<bool()> ai_session_holds_input;
-inline bool allow_manual(Mode mode) { return mode != Mode::picoclaw || !ai_session_holds_input || !ai_session_holds_input(); }
+inline bool allow_manual(Mode mode) { return mode != Mode::agent || !ai_session_holds_input || !ai_session_holds_input(); }
 
 } // namespace nkos::input::control

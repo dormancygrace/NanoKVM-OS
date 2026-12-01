@@ -200,11 +200,11 @@ copy network /proc/net/dev /proc/net/snmp /etc/resolv.conf /etc/kvm/wifi.band_pr
 	/etc/kvm/mdns_disabled /etc/kvm/network/ipv6
 run network/vpn-presence sh -c 'for d in /var/lib/tailscale /etc/wireguard /etc/openvpn /var/lib/netbird /etc/netbird; do [ -e "$d" ] && echo "$d present"; done; true'
 
-# Settings: an allow-list. Not read: .jwt_secret, .picoclaw_internal_token,
-# pwd, server.key, server.crt, scripts/, Wi-Fi and VPN configuration.
+# Settings: an allow-list. Not read: .jwt_secret, .agent_internal_token,
+# zeroclaw.json (the AI key), pwd, server.key, server.crt, scripts/, Wi-Fi and VPN configuration.
 copy config /etc/kvm/server.yaml /etc/kvm/date-time.json /etc/kvm/memory.conf \
 	/etc/kvm/ai-control.mode /etc/kvm/screen-text-language \
-	/etc/kvm/mcp.json /etc/kvm/picoclaw-runtime.json
+	/etc/kvm/mcp.json
 run config/usb-flags ls -la /etc/kvm/usb
 
 (cd "$out" && rm -f .status $empty)

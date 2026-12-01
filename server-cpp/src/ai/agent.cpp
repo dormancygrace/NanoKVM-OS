@@ -1045,10 +1045,8 @@ void mcp_handler(http::Request &req, http::Response &res, std::uint64_t ticket)
 
 void get_tools(http::Request &, http::Response &res)
 {
-	tools::Permissions permissions;
-	std::string error;
-	if (!tools::load(permissions, error)) return write_error(res, make_error(code_runtime_unavailable, error));
-	write_success(res, tools::json(permissions));
+	// A file whose choices cannot be read is shown as it acts (every tool off), so that the page can replace it.
+	write_success(res, tools::json(tools::current()));
 }
 
 // {"agent":{"power":"allow"},"mcp":{"type_text":"deny","screenshot":"default"}}: either section may be absent.

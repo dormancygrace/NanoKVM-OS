@@ -17,29 +17,32 @@ std::mutex file_mu;  // a change reads, edits and writes the file as one step
 
 std::map<std::string, bool, std::less<>> &of(Permissions &p, Who who) { return who == Who::agent ? p.agent : p.mcp; }
 
+enum class Read { ok, unreadable, damaged };
+
 // The file as it is, so that what this server does not know survives a change. An absent file is an empty object.
-bool read(Value &root, std::string &error)
+// damaged: the file is there and is not such a file (root stays an empty object).
+Read read(Value &root, std::string &error)
 {
 	root = Value::object();
 	std::string data;
 	int e = read_file(permissions_file, data);
-	if (e == ENOENT) return true;
+	if (e == ENOENT) return Read::ok;
 	if (e != 0) {
 		error = "open " + permissions_file + ": " + errno_text(e);
-		return false;
+		return Read::unreadable;
 	}
 	Value v;
 	if (auto err = json::parse(data, v)) {
 		error = permissions_file + ": " + err->message;
-		return false;
+		return Read::damaged;
 	}
-	if (v.is_null()) return true;
+	if (v.is_null()) return Read::ok;
 	if (!v.is_object()) {
 		error = permissions_file + ": not an object";
-		return false;
+		return Read::damaged;
 	}
 	root = std::move(v);
-	return true;
+	return Read::ok;
 }
 
 void choices(const Value &root, Who who, std::map<std::string, bool, std::less<>> &out)
@@ -91,6 +94,7 @@ const Info *find(std::string_view name)
 
 bool Permissions::allows(Who who, std::string_view tool) const
 {
+	if (unknown) return false;
 	const Info *info = find(tool);
 	if (!info) return false;
 	const auto &chosen = who == Who::agent ? agent : mcp;
@@ -104,7 +108,10 @@ bool load(Permissions &permissions, std::string &error)
 	Value root;
 	{
 		std::lock_guard lock(file_mu);
-		if (!read(root, error)) return false;
+		if (read(root, error) != Read::ok) {
+			permissions.unknown = true;
+			return false;
+		}
 	}
 	choices(root, Who::agent, permissions.agent);
 	choices(root, Who::mcp, permissions.mcp);
@@ -115,7 +122,7 @@ Permissions current()
 {
 	Permissions p;
 	std::string error;
-	if (!load(p, error)) log::error("AI tool permissions: {}; the defaults apply", error);
+	if (!load(p, error)) log::error("AI tool permissions: {}; every tool is off until they are saved again", error);
 	return p;
 }
 
@@ -128,7 +135,8 @@ std::string change(Who who, const std::map<std::string, std::string> &changes)
 	std::lock_guard lock(file_mu);
 	Value root;
 	std::string error;
-	if (!read(root, error)) return error;
+	// A file that is not a permissions file is replaced: nothing in it can be kept.
+	if (read(root, error) == Read::unreadable) return error;
 	Value section = Value::object();
 	if (const Value *old = root.get(who_name(who)); old && old->is_object()) section = *old;
 	for (const auto &[name, value] : changes) {
@@ -155,7 +163,7 @@ std::string json(const Permissions &permissions)
 		       ",\"mcp\":" + b(permissions.allows(Who::mcp, info.name)) + ",\"mcpDefault\":" + b(info.mcp_default) + "}";
 		first = false;
 	}
-	return out + "]}";
+	return out + (permissions.unknown ? "],\"damaged\":true}" : "]}");
 }
 
 } // namespace nkos::ai::tools

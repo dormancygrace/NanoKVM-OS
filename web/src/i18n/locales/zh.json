@@ -2338,7 +2338,7 @@
         "noModel": "尚未配置模型",
         "openChat": "打开聊天",
         "changeModel": "更换模型",
-        "changeModelDescription": "保存后不再显示 API 密钥和基础地址：更换模型时请填写全部三项。"
+        "changeModelDescription": "已保存的 API 密钥不会显示。留空即可保留当前密钥。"
       }
     },
     "schedule": {
@@ -2673,6 +2673,20 @@
     "overlay": {
       "locked": "ZeroClaw 正在控制设备，手动输入已暂停。"
     },
+    "tool": {
+      "screenshot": "正在截屏",
+      "screenText": "正在读取屏幕文字",
+      "actions": "正在控制远程计算机",
+      "generic": "正在使用 {{name}}",
+      "type": "正在输入 {{text}}",
+      "hotkey": "正在按下 {{keys}}",
+      "click": "正在单击",
+      "doubleClick": "正在双击",
+      "move": "正在移动鼠标",
+      "drag": "正在拖动",
+      "scroll": "正在滚动",
+      "wait": "正在等待"
+    },
     "control": {
       "picoclaw": "设备控制：ZeroClaw",
       "picoclawDescription": "ZeroClaw 可以写入键鼠，手动输入可能会被暂停。",
@@ -2726,16 +2740,17 @@
       "modelIdentifier": "模型标识",
       "modelIdentifierPlaceholder": "openai/gpt-5.4",
       "apiBase": "API Base URL",
-      "apiBasePlaceholder": "https://api.example.com/v1",
+      "apiBasePlaceholder": "可选，默认使用服务提供商的地址",
       "apiKey": "API Key",
       "apiKeyPlaceholder": "请输入模型 API Key",
       "apiKeyOptionalPlaceholder": "此本地服务商可不填",
+      "apiKeyKeepPlaceholder": "留空以保留当前密钥",
       "save": "保存模型配置",
       "saving": "正在保存模型配置",
       "saved": "模型配置已保存",
       "saveFailed": "保存模型配置失败",
-      "invalidNoKey": "模型标识和 API Base URL 不能为空",
-      "invalid": "模型标识、API Base URL 和 API Key 不能为空",
+      "invalidNoKey": "请输入模型标识（提供商/模型）。",
+      "invalid": "请输入模型标识（提供商/模型）和 API 密钥。",
       "hostTools": "NanoKVM 上的工具",
       "hostToolsHint": "在 NanoKVM 本身执行命令、写入文件和计划命令。KVM 工具（屏幕、键盘、鼠标）无需它们即可工作。",
       "hostToolsWarning": "智能体会读取主机屏幕。屏幕上显示的文本可能诱使它在 NanoKVM 上以 root 身份执行命令。仅对可信的主机和任务启用。",

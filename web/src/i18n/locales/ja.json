@@ -2338,7 +2338,7 @@
         "noModel": "モデルが設定されていません",
         "openChat": "チャットを開く",
         "changeModel": "モデルを変更",
-        "changeModelDescription": "API キーとベース URL は保存後に表示されません。モデルを変更するには 3 項目すべてを入力してください。"
+        "changeModelDescription": "保存済みの API キーは表示されません。空欄にすると現在のキーが保持されます。"
       }
     },
     "schedule": {
@@ -2673,6 +2673,20 @@
     "overlay": {
       "locked": "ZeroClaw がデバイスを制御しています。手動入力が一時停止されます。"
     },
+    "tool": {
+      "screenshot": "スクリーンショットを撮影中",
+      "screenText": "画面上のテキストを読み取り中",
+      "actions": "接続先のコンピューターを操作中",
+      "generic": "{{name}} を使用中",
+      "type": "{{text}} を入力中",
+      "hotkey": "{{keys}} を押下中",
+      "click": "クリック中",
+      "doubleClick": "ダブルクリック中",
+      "move": "マウスを移動中",
+      "drag": "ドラッグ中",
+      "scroll": "スクロール中",
+      "wait": "待機中"
+    },
     "control": {
       "picoclaw": "デバイス制御: ZeroClaw",
       "picoclawDescription": "ZeroClaw はキーボードとマウスの入力を送信できます。手動入力が一時停止する場合があります。",
@@ -2726,16 +2740,17 @@
       "modelIdentifier": "モデル識別子",
       "modelIdentifierPlaceholder": "openai/gpt-5.4",
       "apiBase": "API Base URL",
-      "apiBasePlaceholder": "https://api.example.com/v1",
+      "apiBasePlaceholder": "省略するとプロバイダーの既定の URL を使用します",
       "apiKey": "API キー",
       "apiKeyPlaceholder": "モデルの API キーを入力してください",
       "apiKeyOptionalPlaceholder": "このローカルプロバイダーでは任意",
+      "apiKeyKeepPlaceholder": "現在のキーを保持するには空欄にしてください",
       "save": "保存",
       "saving": "保存中",
       "saved": "モデル構成が保存されました",
       "saveFailed": "モデル構成の保存に失敗しました",
-      "invalidNoKey": "モデル識別子と API Base URL は必須です",
-      "invalid": "モデル識別子、API Base URL、API キーは必須です",
+      "invalidNoKey": "モデル識別子（プロバイダー/モデル）を入力してください。",
+      "invalid": "モデル識別子（プロバイダー/モデル）と API キーを入力してください。",
       "hostTools": "NanoKVM 上のツール",
       "hostToolsHint": "NanoKVM 自体でのコマンド実行、ファイル書き込み、スケジュールされたコマンド。KVM ツール（画面、キーボード、マウス）はこれらなしで動作します。",
       "hostToolsWarning": "エージェントはホストの画面を読み取ります。画面上のテキストによって、NanoKVM 上で root としてコマンドを実行させられる可能性があります。信頼できるホストと作業でのみ有効にしてください。",

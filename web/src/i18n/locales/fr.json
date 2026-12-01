@@ -2338,7 +2338,7 @@
         "noModel": "Aucun modèle configuré",
         "openChat": "Ouvrir le chat",
         "changeModel": "Changer de modèle",
-        "changeModelDescription": "La clé d'API et l'URL de base ne sont plus affichées une fois enregistrées : saisissez les trois champs pour changer de modèle."
+        "changeModelDescription": "La clé API enregistrée est masquée. Laissez ce champ vide pour la conserver."
       }
     },
     "schedule": {
@@ -2673,6 +2673,20 @@
     "overlay": {
       "locked": "ZeroClaw contrôle l'appareil. La saisie manuelle est suspendue."
     },
+    "tool": {
+      "screenshot": "Capture de l’écran",
+      "screenText": "Lecture du texte à l’écran",
+      "actions": "Prise de contrôle de l’ordinateur distant",
+      "generic": "Utilisation de {{name}}",
+      "type": "Saisie de {{text}}",
+      "hotkey": "Appui sur {{keys}}",
+      "click": "Clic",
+      "doubleClick": "Double-clic",
+      "move": "Déplacement de la souris",
+      "drag": "Glissement",
+      "scroll": "Défilement",
+      "wait": "En attente"
+    },
     "control": {
       "picoclaw": "Contrôle de l'appareil : ZeroClaw",
       "picoclawDescription": "ZeroClaw peut envoyer des commandes au clavier et à la souris. La saisie manuelle peut être suspendue.",
@@ -2726,16 +2740,17 @@
       "modelIdentifier": "Identifiant du modèle",
       "modelIdentifierPlaceholder": "openai/gpt-5.4",
       "apiBase": "API Base URL",
-      "apiBasePlaceholder": "https://api.example.com/v1",
+      "apiBasePlaceholder": "Facultatif. L’adresse du fournisseur est utilisée par défaut.",
       "apiKey": "Clé API",
       "apiKeyPlaceholder": "Saisissez la clé API du modèle",
       "apiKeyOptionalPlaceholder": "Facultatif pour ce fournisseur local",
+      "apiKeyKeepPlaceholder": "Laissez ce champ vide pour conserver la clé actuelle",
       "save": "Enregistrer",
       "saving": "Enregistrement",
       "saved": "Configuration du modèle enregistrée",
       "saveFailed": "Échec de l'enregistrement de la configuration du modèle",
-      "invalidNoKey": "L'identifiant du modèle et l'API Base URL sont requis",
-      "invalid": "L’identifiant du modèle, l’API Base URL et la clé API sont requis",
+      "invalidNoKey": "Un identifiant de modèle (fournisseur/modèle) est requis.",
+      "invalid": "Un identifiant de modèle (fournisseur/modèle) et une clé API sont requis.",
       "hostTools": "Outils sur le NanoKVM",
       "hostToolsHint": "Commandes, écriture de fichiers et commandes planifiées sur le NanoKVM lui-même. Les outils KVM (écran, clavier, souris) fonctionnent sans eux.",
       "hostToolsWarning": "L'agent lit l'écran de l'hôte. Un texte affiché peut l'amener à exécuter des commandes en root sur le NanoKVM. N'activez cette option que pour des hôtes et des tâches de confiance.",

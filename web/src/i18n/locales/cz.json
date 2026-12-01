@@ -1937,7 +1937,7 @@
         "noModel": "Model není nastaven",
         "openChat": "Otevřít chat",
         "changeModel": "Změnit model",
-        "changeModelDescription": "Klíč API a základní URL se po uložení nezobrazují: pro změnu modelu vyplňte všechna tři pole."
+        "changeModelDescription": "Uložený klíč API se nezobrazuje. Chcete-li jej ponechat, nechte pole prázdné."
       }
     },
     "schedule": {
@@ -2271,6 +2271,20 @@
     "overlay": {
       "locked": "ZeroClaw ovládá zařízení. Ruční zadávání je pozastaveno."
     },
+    "tool": {
+      "screenshot": "Pořizování snímku obrazovky",
+      "screenText": "Čtení textu na obrazovce",
+      "actions": "Ovládání vzdáleného počítače",
+      "generic": "Používání nástroje {{name}}",
+      "type": "Psaní textu {{text}}",
+      "hotkey": "Stisknutí kláves {{keys}}",
+      "click": "Kliknutí",
+      "doubleClick": "Dvojité kliknutí",
+      "move": "Pohyb myši",
+      "drag": "Přetažení",
+      "scroll": "Posouvání",
+      "wait": "Čekání"
+    },
     "control": {
       "picoclaw": "Ovládání zařízení: ZeroClaw",
       "picoclawDescription": "ZeroClaw může psát na klávesnici a hýbat myší. Může se stát, že ruční vstup bude pozastaven.",
@@ -2324,16 +2338,17 @@
       "modelIdentifier": "Identifikátor modelu",
       "modelIdentifierPlaceholder": "openai/gpt-5.4",
       "apiBase": "Základ URL API rozhraní",
-      "apiBasePlaceholder": "https://api.example.com/v1",
+      "apiBasePlaceholder": "Nepovinné. Ve výchozím nastavení se použije adresa poskytovatele.",
       "apiKey": "Klíč k API",
       "apiKeyPlaceholder": "Zadejte klíč k API modelu",
       "save": "Uložit",
       "saving": "Ukládání",
       "saved": "Nastavení modelu uloženo",
       "saveFailed": "Nastavení pro model se nepodařilo uložit",
-      "invalid": "Identifikátor modelu, základ URL API rozhraní a klíč k API je třeba vyplnit",
+      "invalid": "Zadejte identifikátor modelu (poskytovatel/model) a klíč API.",
       "apiKeyOptionalPlaceholder": "Volitelné pro tohoto lokálního poskytovatele",
-      "invalidNoKey": "Identifikátor modelu a základ URL API rozhraní je třeba vyplnit",
+      "apiKeyKeepPlaceholder": "Chcete-li ponechat stávající klíč, nechte pole prázdné",
+      "invalidNoKey": "Zadejte identifikátor modelu (poskytovatel/model).",
       "hostTools": "Nástroje na NanoKVM",
       "hostToolsHint": "Příkazy, zápis souborů a naplánované příkazy na samotném NanoKVM. Nástroje KVM (obrazovka, klávesnice, myš) fungují i bez nich.",
       "hostToolsWarning": "Agent čte obrazovku hostitele. Text zobrazený na ní ho může přimět spustit příkazy jako root na NanoKVM. Zapněte jen pro důvěryhodné hostitele a úlohy.",

@@ -2338,7 +2338,7 @@
         "noModel": "Kein Modell eingerichtet",
         "openChat": "Chat öffnen",
         "changeModel": "Modell ändern",
-        "changeModelDescription": "API-Schlüssel und Basis-URL werden nach dem Speichern nicht angezeigt: zum Ändern alle drei Felder ausfüllen."
+        "changeModelDescription": "Der gespeicherte API-Schlüssel wird nicht angezeigt. Lassen Sie das Feld leer, um ihn beizubehalten."
       }
     },
     "schedule": {
@@ -2673,6 +2673,20 @@
     "overlay": {
       "locked": "ZeroClaw steuert das Gerät. Die manuelle Eingabe wird angehalten."
     },
+    "tool": {
+      "screenshot": "Screenshot wird aufgenommen",
+      "screenText": "Bildschirmtext wird gelesen",
+      "actions": "Zielrechner wird gesteuert",
+      "generic": "{{name}} wird verwendet",
+      "type": "{{text}} wird eingegeben",
+      "hotkey": "{{keys}} werden gedrückt",
+      "click": "Klicken",
+      "doubleClick": "Doppelklicken",
+      "move": "Maus wird bewegt",
+      "drag": "Ziehen",
+      "scroll": "Scrollen",
+      "wait": "Warten"
+    },
     "control": {
       "picoclaw": "Gerätesteuerung: ZeroClaw",
       "picoclawDescription": "ZeroClaw kann Tastatur- und Mauseingaben senden. Manuelle Eingaben können vorübergehend ausgesetzt werden.",
@@ -2726,16 +2740,17 @@
       "modelIdentifier": "Modell-ID",
       "modelIdentifierPlaceholder": "openai/gpt-5.4",
       "apiBase": "API Base URL",
-      "apiBasePlaceholder": "https://api.example.com/v1",
+      "apiBasePlaceholder": "Optional. Standardmäßig wird die Adresse des Anbieters verwendet.",
       "apiKey": "API-Schlüssel",
       "apiKeyPlaceholder": "API-Schlüssel des Modells eingeben",
       "apiKeyOptionalPlaceholder": "Optional für diesen lokalen Anbieter",
+      "apiKeyKeepPlaceholder": "Leer lassen, um den aktuellen Schlüssel beizubehalten",
       "save": "Speichern",
       "saving": "Speichern",
       "saved": "Modellkonfiguration gespeichert",
       "saveFailed": "Modellkonfiguration konnte nicht gespeichert werden",
-      "invalidNoKey": "Modellkennung und API Base URL sind erforderlich",
-      "invalid": "Modellkennung, API Base URL und API-Schlüssel sind erforderlich",
+      "invalidNoKey": "Eine Modellkennung (Anbieter/Modell) ist erforderlich.",
+      "invalid": "Eine Modellkennung (Anbieter/Modell) und ein API-Schlüssel sind erforderlich.",
       "hostTools": "Werkzeuge auf dem NanoKVM",
       "hostToolsHint": "Befehle, Dateischreibzugriffe und geplante Befehle auf dem NanoKVM selbst. Die KVM-Werkzeuge (Bildschirm, Tastatur, Maus) funktionieren auch ohne sie.",
       "hostToolsWarning": "Der Agent liest den Bildschirm des Hosts. Dort angezeigter Text kann ihn dazu bringen, Befehle als root auf dem NanoKVM auszuführen. Nur für vertrauenswürdige Hosts und Aufgaben einschalten.",

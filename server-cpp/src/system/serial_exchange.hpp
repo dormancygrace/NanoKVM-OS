@@ -12,7 +12,8 @@ namespace nkos::system::serial_exchange {
 
 struct Result {
 	// "ok"; "unavailable" (the device does not exist or is not connected); "error"; "cancelled" (given up before
-	// all of send was written: none or only a part of it reached the host).
+	// all of send was written: none or only a part of it reached the host; or before the answer to a cursor query
+	// of the host was written).
 	std::string state;
 	// What came back, as text: the terminal's control sequences removed, line ends as \n, at most max_bytes (the
 	// end is kept: the latest output and the prompt).

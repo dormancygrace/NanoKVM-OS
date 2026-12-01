@@ -2342,6 +2342,8 @@
         "loadFailed": "No se pudieron leer las herramientas",
         "unavailable": "No disponible en este dispositivo en este momento.",
         "damaged": "No se pudieron leer las opciones guardadas, por lo que todas las herramientas están desactivadas. Pulsa «Valores predeterminados» para guardarlas de nuevo; después podrás cambiar las herramientas.",
+        "unknown": "No se pudo guardar y después no se pudieron leer las opciones guardadas, por lo que los interruptores quizá no muestren lo que está en vigor. Léalas de nuevo para continuar.",
+        "readAgain": "Leer de nuevo",
         "hostControlOff": "Los clientes MCP solo disponen de esta herramienta mientras «{{name}}» esté activado (Ajustes > IA > Servicio MCP).",
         "choices": {
           "allow": "Permitir",

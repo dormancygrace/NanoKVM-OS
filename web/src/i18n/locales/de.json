@@ -2342,6 +2342,8 @@
         "loadFailed": "Die Werkzeuge konnten nicht gelesen werden",
         "unavailable": "Auf diesem Gerät derzeit nicht verfügbar.",
         "damaged": "Die gespeicherte Auswahl konnte nicht gelesen werden, daher sind alle Werkzeuge aus. Wählen Sie „Standardwerte“, um sie neu zu speichern; danach lassen sich die Werkzeuge wieder ändern.",
+        "unknown": "Das Speichern ist fehlgeschlagen, und die gespeicherten Einstellungen konnten danach nicht gelesen werden. Die Schalter zeigen daher möglicherweise nicht, was gilt. Lesen Sie sie erneut, um fortzufahren.",
+        "readAgain": "Erneut lesen",
         "hostControlOff": "MCP-Clients erhalten dieses Werkzeug nur, solange „{{name}}“ eingeschaltet ist (Einstellungen > KI > MCP-Dienst).",
         "choices": {
           "allow": "Erlauben",

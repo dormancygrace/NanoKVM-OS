@@ -10,7 +10,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 
-import { carryConversation, closeGateway } from '@/api/agent-gateway.ts';
+import { carryConversation, closeGateway, forgetCarriedConversation } from '@/api/agent-gateway.ts';
 import { agentChatOpenAtom } from '@/jotai/agent.ts';
 
 import { MessageInput } from './message-input.tsx';
@@ -139,7 +139,8 @@ export const Sidebar = ({
 
   // To the page or back to the panel: a conversation that has begun goes along.
   const move = (go: () => void) => {
-    if (!isFreshConversation) carryConversation();
+    if (isFreshConversation || !activeSessionId) forgetCarriedConversation();
+    else carryConversation(activeSessionId);
     go();
   };
 
@@ -214,7 +215,16 @@ export const Sidebar = ({
         standalone={onClose !== undefined}
         moveDisabled={runState === 'busy'}
         onOpenScreen={onOpenScreen && (() => move(onOpenScreen))}
-        onOpenPage={onClose ? undefined : () => move(() => navigate('/agent'))}
+        onOpenPage={
+          onClose
+            ? undefined
+            : () =>
+                move(() => {
+                  // (the chat is on its page now: the screen does not open it again by itself)
+                  setIsChatOpen(false);
+                  navigate('/agent');
+                })
+        }
         isHistoryOpen={isHistoryOpen}
         onOpenHistory={isHistoryOpen ? handleCloseHistory : handleOpenHistory}
         onOpenModelConfig={handleOpenModelConfig}

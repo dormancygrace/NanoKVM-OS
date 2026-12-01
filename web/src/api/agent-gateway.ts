@@ -57,19 +57,22 @@ export function gatewayClosed() {
 
 // A conversation that moves with the user between the chat's panel and its
 // page. Whoever leads away names it; the chat that opens next continues it
-// instead of starting a new one, and forgets it once it has tried to connect.
-let carried = '';
+// instead of starting a new one, and forgets it when it has opened. A move
+// that never arrives (the user went elsewhere) is forgotten after a moment, so
+// that it is not taken up by a chat opened later.
+const carryLife = 10_000;
+let carried = { id: '', at: 0 };
 
-export function carryConversation() {
-  carried = agentGateway.getSessionId();
+export function carryConversation(sessionId: string) {
+  carried = { id: sessionId, at: Date.now() };
 }
 
 export function carriedConversation() {
-  return carried;
+  return carried.id && Date.now() - carried.at < carryLife ? carried.id : '';
 }
 
 export function forgetCarriedConversation() {
-  carried = '';
+  carried = { id: '', at: 0 };
 }
 
 export { agentGateway };

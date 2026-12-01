@@ -186,7 +186,8 @@ export const useSidebar = () => {
     activeSessionId,
     runtimeStatus,
     transportState,
-    disabled: isSidebarMutationPending
+    // (while the chat opens, its opening connects, with the conversation it chose)
+    disabled: isSidebarMutationPending || isInitializing
   });
   useAgentStatusRefresh(isRuntimeInstallActive || isSidebarMutationPending, refreshStateRef);
   useAgentInstallSnapshotSync({

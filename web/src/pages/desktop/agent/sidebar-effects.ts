@@ -419,15 +419,19 @@ export function useAgentSidebarLifecycle({
 
     async function openSidebar() {
       // A conversation carried over from the panel or the page goes on with
-      // its messages as they are; otherwise the chat opens on a new one.
+      // its messages as they are; otherwise the chat opens on a new one. The
+      // id is set before anything is awaited: nothing may connect without it.
       const carried = carriedConversation();
-      if (carried) await gatewayClosed();
-      if (cancelled) return;
       const nextSessionId = carried || agentGateway.rotateSession();
       setActiveSessionId(nextSessionId);
       setIsFreshConversation(!carried);
       if (!carried) setMessages([]);
       try {
+        if (carried) {
+          // (the old connection has given the session back by then)
+          await gatewayClosed();
+          if (cancelled) return;
+        }
         const nextRuntimeStatus = await refreshStateRef.current();
         if (cancelled) {
           return;
@@ -470,9 +474,11 @@ export function useAgentSidebarLifecycle({
         } catch {
           // handled by gateway events
         }
-        if (!cancelled) forgetCarriedConversation();
       } finally {
         if (!cancelled) {
+          // Taken up or not (the runtime may not be ready): this opening has
+          // it now, as the conversation it shows.
+          forgetCarriedConversation();
           setIsInitializing(false);
         }
       }
@@ -535,8 +541,11 @@ export function useAgentGatewayAutoConnect({
   const lastAttemptAtRef = useRef(0);
 
   useEffect(() => {
+    // Never without the conversation's id: the gateway would make one up, and
+    // the page would then show one conversation and talk in another.
     if (
       disabled ||
+      !activeSessionId ||
       !canConnectGateway(runtimeStatus) ||
       transportState === 'connected' ||
       transportState === 'connecting'
@@ -550,7 +559,7 @@ export function useAgentGatewayAutoConnect({
     }
 
     lastAttemptAtRef.current = now;
-    void connectGateway(activeSessionId || undefined).catch(() => undefined);
+    void connectGateway(activeSessionId).catch(() => undefined);
   }, [activeSessionId, runtimeStatus, transportState, disabled]);
 }
 

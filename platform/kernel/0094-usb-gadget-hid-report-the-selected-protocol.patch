@@ -1,0 +1,76 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] usb: gadget: f_hid: report the protocol the host selected
+
+A boot keyboard or mouse gadget answers SET_PROTOCOL and GET_PROTOCOL,
+but the program that writes its reports cannot learn which protocol the
+host chose. Firmware (a BIOS or UEFI setup) selects the boot protocol;
+an operating system reads the report descriptor and stays in the report
+protocol. The ioctl GADGET_HID_READ_PROTOCOL on /dev/hidgN gives the
+current value, 0 for boot and 1 for report, so the writer can tell that
+the host is in its firmware.
+
+The protocol is also set back to report whenever the host configures the
+function. HID 1.11, section 7.2.6: a device starts in the report protocol when it
+is initialized. Until now only binding the function set it, so after a
+firmware selected the boot protocol, GET_PROTOCOL kept answering boot to
+the operating system that enumerated the device next.
+
+diff --git a/drivers/usb/gadget/function/f_hid.c b/drivers/usb/gadget/function/f_hid.c
+index f5cf5c1..c40d5a1 100644
+--- a/drivers/usb/gadget/function/f_hid.c
++++ b/drivers/usb/gadget/function/f_hid.c
+@@ -722,9 +722,19 @@ static int f_hidg_get_report(struct file *file, struct usb_hidg_report __user *b
+ 	return 0;
+ }
+ 
++static long f_hidg_get_protocol(struct file *file, __u8 __user *buffer)
++{
++	struct f_hidg *hidg = file->private_data;
++	__u8 protocol = READ_ONCE(hidg->protocol);
++
++	return put_user(protocol, buffer);
++}
++
+ static long f_hidg_ioctl(struct file *file, unsigned int code, unsigned long arg)
+ {
+ 	switch (code) {
++	case GADGET_HID_READ_PROTOCOL:
++		return f_hidg_get_protocol(file, (__u8 __user *)arg);
+ 	case GADGET_HID_READ_GET_REPORT_ID:
+ 		return f_hidg_get_report_id(file, (__u8 __user *)arg);
+ 	case GADGET_HID_WRITE_GET_REPORT:
+@@ -934,7 +944,7 @@ static int hidg_setup(struct usb_function *f,
+ 		 * are also compatible with the Report Protocol
+ 		 */
+ 		if (hidg->bInterfaceSubClass == USB_INTERFACE_SUBCLASS_BOOT) {
+-			hidg->protocol = value;
++			WRITE_ONCE(hidg->protocol, value);
+ 			goto respond;
+ 		}
+ 		goto stall;
+@@ -1054,6 +1064,13 @@ static int hidg_set_alt(struct usb_function *f, unsigned intf, unsigned alt)
+ 
+ 	VDBG(cdev, "hidg_set_alt intf:%d alt:%d\n", intf, alt);
+ 
++	/*
++	 * A device starts in the report protocol whenever the host configures
++	 * it (HID 1.11, section 7.2.6): a boot protocol selected by firmware
++	 * does not stay for the operating system that enumerates it next.
++	 */
++	WRITE_ONCE(hidg->protocol, HID_REPORT_PROTOCOL);
++
+ 	if (hidg->in_ep != NULL) {
+ 		/* restart endpoint */
+ 		usb_ep_disable(hidg->in_ep);
+diff --git a/include/uapi/linux/usb/g_hid.h b/include/uapi/linux/usb/g_hid.h
+index b965092..a8ecb5f 100644
+--- a/include/uapi/linux/usb/g_hid.h
++++ b/include/uapi/linux/usb/g_hid.h
+@@ -36,5 +36,7 @@ struct usb_hidg_report {
+ 
+ #define GADGET_HID_READ_GET_REPORT_ID   _IOR('g', 0x41, __u8)
+ #define GADGET_HID_WRITE_GET_REPORT     _IOW('g', 0x42, struct usb_hidg_report)
++/* The protocol the host selected with SET_PROTOCOL: 0 boot, 1 report. */
++#define GADGET_HID_READ_PROTOCOL        _IOR('g', 0x43, __u8)
+ 
+ #endif /* __UAPI_LINUX_USB_G_HID_H */

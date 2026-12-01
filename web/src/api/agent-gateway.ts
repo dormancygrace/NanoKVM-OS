@@ -40,39 +40,25 @@ let lastClose: Promise<void> = Promise.resolve();
 export function closeGateway() {
   const activeSessionId = agentGateway.getSessionId();
   agentGateway.close();
-  lastClose = activeSessionId
+  const release = activeSessionId
     ? releaseRuntimeSession(activeSessionId).then(
         () => undefined,
         () => undefined
       )
     : Promise.resolve();
+  // Every release that is still on its way stays in the wait. Two closes of
+  // one conversation can follow each other quickly (the panel, the page, the
+  // panel again), and the earlier release may end last: a chat that reopened
+  // after the later one alone would have its session given back under it.
+  const earlier = lastClose;
+  lastClose = Promise.all([earlier, release]).then(() => undefined);
   return lastClose;
 }
 
-// Settled when the last close has also given the conversation's session back
-// to the server: a conversation that is opened again waits for it.
+// Settled when every close so far has also given its conversation's session
+// back to the server: a conversation that is opened again waits for it.
 export function gatewayClosed() {
   return lastClose;
-}
-
-// A conversation that moves with the user between the chat's panel and its
-// page. Whoever leads away names it; the chat that opens next continues it
-// instead of starting a new one, and forgets it when it has opened. A move
-// that never arrives (the user went elsewhere) is forgotten after a moment, so
-// that it is not taken up by a chat opened later.
-const carryLife = 10_000;
-let carried = { id: '', at: 0 };
-
-export function carryConversation(sessionId: string) {
-  carried = { id: sessionId, at: Date.now() };
-}
-
-export function carriedConversation() {
-  return carried.id && Date.now() - carried.at < carryLife ? carried.id : '';
-}
-
-export function forgetCarriedConversation() {
-  carried = { id: '', at: 0 };
 }
 
 export { agentGateway };

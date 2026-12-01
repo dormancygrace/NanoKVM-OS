@@ -20,10 +20,10 @@ export const AgentPage = () => {
       <div data-agent-page="true" className="border-line h-full w-full max-w-4xl sm:border-x">
         <Sidebar
           onClose={() => navigate('/overview')}
-          onOpenScreen={() => {
-            // the chat stays open beside the screen
+          onOpenScreen={(carry) => {
+            // the chat stays open beside the screen, on the same conversation
             setChatOpen(true);
-            navigate('/screen');
+            navigate('/screen', { state: carry });
           }}
         />
       </div>

@@ -2,14 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import type { TFunction } from 'i18next';
 
-import {
-  agentGateway,
-  carriedConversation,
-  closeGateway,
-  connectGateway,
-  forgetCarriedConversation,
-  gatewayClosed
-} from '@/api/agent-gateway.ts';
+import { agentGateway, closeGateway, connectGateway, gatewayClosed } from '@/api/agent-gateway.ts';
 import {
   clearAgentRuntimeInstallSnapshot,
   setAgentRuntimeInstallSnapshot,
@@ -74,6 +67,10 @@ type LifecycleOptions = {
   setIsFreshConversation: Dispatch<SetStateAction<boolean>>;
   setMessages: MessageSetter;
   setIsInitializing: Dispatch<SetStateAction<boolean>>;
+  // The conversation this opening continues ('' for a new one), and what to
+  // do once the opening has taken it.
+  carried: string;
+  onCarriedTaken?: () => void;
   setTakeover: TakeoverSetter;
   setOverlay: Dispatch<SetStateAction<AgentOverlayState>>;
   setTransportState: Dispatch<SetStateAction<AgentTransportState>>;
@@ -403,12 +400,18 @@ export function useAgentSidebarLifecycle({
   setIsFreshConversation,
   setMessages,
   setIsInitializing,
+  carried,
+  onCarriedTaken,
   setTakeover,
   setOverlay,
   setTransportState,
   setRunState
 }: LifecycleOptions) {
   const tRef = useRef(t);
+  const takenRef = useRef(onCarriedTaken);
+  takenRef.current = onCarriedTaken;
+  // (what the chat was opened with: it does not change while the chat is open)
+  const carriedRef = useRef(carried);
 
   useEffect(() => {
     tRef.current = t;
@@ -421,7 +424,7 @@ export function useAgentSidebarLifecycle({
       // A conversation carried over from the panel or the page goes on with
       // its messages as they are; otherwise the chat opens on a new one. The
       // id is set before anything is awaited: nothing may connect without it.
-      const carried = carriedConversation();
+      const carried = carriedRef.current;
       const nextSessionId = carried || agentGateway.rotateSession();
       setActiveSessionId(nextSessionId);
       setIsFreshConversation(!carried);
@@ -478,7 +481,7 @@ export function useAgentSidebarLifecycle({
         if (!cancelled) {
           // Taken up or not (the runtime may not be ready): this opening has
           // it now, as the conversation it shows.
-          forgetCarriedConversation();
+          if (carried) takenRef.current?.();
           setIsInitializing(false);
         }
       }

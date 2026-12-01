@@ -2710,6 +2710,10 @@
     }
   },
   "picoclaw": {
+    "page": {
+      "open": "Auf eigener Seite öffnen",
+      "openScreen": "Entfernten Bildschirm öffnen"
+    },
     "moreActions": "Weitere Aktionen",
     "title": "ZeroClaw Assistent",
     "empty": "Öffnen Sie das Bedienfeld und starten Sie eine Aufgabe.",

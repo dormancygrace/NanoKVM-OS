@@ -215,6 +215,46 @@ fault at 20.8–20.9 µs: the cost is in the code built in. The kernel is built 
 trading about 1.2 µs per pipe round trip for 2 µs per page fault; the web server's CPU for new TLS connections and
 for downloads is the same with both.
 
+## Functions that outgrew their place (Linux 7.3.7)
+
+Linux 7.3.7 made seven functions of the receive path longer than the space before the next pin:
+`gro_receive_skb` (+28 bytes), `dev_gro_receive` (+358), `kfree_skb_partial` (+114),
+`napi_skb_free_stolen_head` (+18), `tcp_queue_rcv` (+48), `tcp_data_queue` (+40) and `tcp_try_rmem_schedule`
+(+90). Each pushed the functions after it: 113 of the 395 pinned functions moved by 64 to 832 bytes, and with the
+end of the list the slot of `stat()` of a missing name and all the code after it.
+
+Those seven functions now lie in the slot, after the functions of the missing-name lookup: the slot had 10.7 KiB
+free and they take 10.3 KiB. Every other pinned function stays at its offset, the slot and the code after it keep
+their cache sets, and the kernel takes no more memory. Only the seven functions have new cache sets.
+
+Linux 7.3.6 of the previous release and 7.3.7 with this layout were each booted five times in turn, 7.3.7 with
+the list unchanged twice (pathbench and the pipe/page-fault bench, three passes per boot; cycles and I-cache
+misses per call from the C906 PMU on two boots of each; ranges over all passes):
+
+| Path | 7.3.6 | 7.3.7, list unchanged | 7.3.7, this layout |
+| --- | ---: | ---: | ---: |
+| `stat()` of a missing name | 5.23–5.34 µs | 6.29–6.36 µs | 5.23–5.39 µs (one pass of 15: 6.12) |
+| `stat()`, 1 / 4 / 8 components | 3.41–3.54 / 4.12–4.27 / 5.07–5.16 µs | 3.42–3.47 / 4.12–4.19 / 5.07–5.12 µs | 3.43–3.51 / 4.13–4.23 / 5.05–5.18 µs |
+| pipe round trip | 23.2–25.1 µs | 24.4–27.5 µs | 24.5–27.4 µs |
+| pipe round trip, I-cache misses | 71–91 | 79–100 | 78–102 |
+| `sched_yield()` round trip | 9,270–9,890 cycles, 22 I-cache misses | 12,710–12,860, 33–34 | 12,030–12,450, 34–35 |
+| anonymous page fault | 18.4–18.6 µs | 18.5–18.6 µs | 18.4–18.8 µs |
+
+With the list unchanged the slot moved, and `stat()` of a missing name took 19 % longer in every pass; with the
+seven functions in the slot it is back. `open()`+`close()` varied by up to 0.3 µs from boot to boot with each
+kernel (and up to 0.8 µs in single passes) and showed no difference beyond that.
+
+The pipe and `sched_yield()` round trips cost more on 7.3.7 with either list. The scheduler functions on those
+paths did not move, but 7.3.7 changed them: the I/O-wait accounting moved into the wakeup (`kernel/sched/core.c`),
+and `__schedule`, `try_to_wake_up` and the load-average functions became 10 to 68 bytes longer in place. Most of
+the extra `sched_yield()` cycles are the 12 extra I-cache misses (about 180 cycles each); the placement of these
+functions has not been measured again for 7.3.7.
+
+TCP receive, TCP send and UDP receive over Wi-Fi at 20 Mbit/s had the same C906 counters with all three kernels,
+within the spread between runs. That path runs `tcp_queue_rcv`, `tcp_data_queue` and `tcp_try_rmem_schedule`
+thousands of times per second but the GRO functions rarely; Ethernet receive, which runs `dev_gro_receive` and
+`gro_receive_skb` for every packet, was not measured.
+
 ## Changing the list
 
 The list is measured, not derived: a pipe round trip moved by 15 % when a few

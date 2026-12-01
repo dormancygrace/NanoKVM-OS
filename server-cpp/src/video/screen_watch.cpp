@@ -259,12 +259,17 @@ bool classifier_installed() { return exists(helper) && exists(model); }
 
 namespace {
 
+const char *const gave_up = "the read was given up";
+
 // One read of the screen at the classifier's size, tried again while the capture has no picture yet.
 struct ThumbRead : std::enable_shared_from_this<ThumbRead> {
 	std::unique_ptr<hdmi::Lease> lease;
 	bool fresh_claim = false;  // the first picture after the capture came on is from before
 	Clock::time_point deadline;
+	std::shared_ptr<std::atomic<bool>> given_up;  // set by a caller that no longer waits
 	std::function<void(std::optional<Planes>, std::string)> done;
+
+	bool over() const { return (given_up && given_up->load()) || Clock::now() >= deadline; }
 
 	void finish(std::optional<Planes> thumb, std::string error)
 	{
@@ -274,6 +279,8 @@ struct ThumbRead : std::enable_shared_from_this<ThumbRead> {
 	}
 	void try_read()
 	{
+		// Also where a try that was scheduled begins: nothing is read for a caller that has left meanwhile.
+		if (over()) return finish(std::nullopt, gave_up);
 		vision::read_bgr_scaled(thumb_width, thumb_height, [self = shared_from_this()](int r, std::vector<unsigned char> planes) {
 			if (r == 0 && planes.size() == std::size_t(thumb_width) * thumb_height * 3) {
 				if (self->fresh_claim && hdmi::claim_fresh_frame()) {
@@ -286,7 +293,7 @@ struct ThumbRead : std::enable_shared_from_this<ThumbRead> {
 			if (r == -10) return self->finish(Planes{}, {});
 			// No picture yet (a timeout, the capture coming back, the input changing): again until the deadline.
 			bool again = r == -3 || r == -11 || r == -13;
-			if (!again || Clock::now() + 200ms >= self->deadline)
+			if (!again || self->over() || Clock::now() + 200ms >= self->deadline)
 				return self->finish(std::nullopt, r == 0 ? "the picture has the wrong size" : vision::planar_error(r));
 			loop::after(200ms, [self] { self->try_read(); });
 		});
@@ -295,30 +302,36 @@ struct ThumbRead : std::enable_shared_from_this<ThumbRead> {
 
 } // namespace
 
-void thumb_now(std::function<void(std::optional<Planes>, std::string)> done)
+void thumb_now(std::function<void(std::optional<Planes>, std::string)> done, ReadLimits limits)
 {
 	if (hdmi::disabled()) return done(std::nullopt, "the screen capture is turned off");
 	auto read = std::make_shared<ThumbRead>();
+	read->deadline = Clock::now() + 3s;
+	if (limits.until && *limits.until < read->deadline) read->deadline = *limits.until;
+	read->given_up = std::move(limits.given_up);
+	read->done = std::move(done);
+	// Before the lease: it would switch a parked capture on for a caller that is gone.
+	if (read->over()) return read->finish(std::nullopt, gave_up);
 	read->lease = std::make_unique<hdmi::Lease>();
 	read->fresh_claim = hdmi::needs_fresh_frame();
-	read->deadline = Clock::now() + 3s;
-	read->done = std::move(done);
 	auto wait = read->lease->ready_at() - Clock::now();
-	if (wait >= 3s) return read->finish(std::nullopt, "the capture is not ready");
+	if (Clock::now() + wait >= read->deadline) return read->finish(std::nullopt, "the capture is not ready");
 	if (wait > Clock::duration::zero())
 		loop::after(std::chrono::duration_cast<std::chrono::milliseconds>(wait) + 1ms, [read] { read->try_read(); });
 	else
 		read->try_read();
 }
 
-void classify_now(std::function<void(std::optional<Verdict>, std::string)> done)
+void classify_now(std::function<void(std::optional<Verdict>, std::string)> done, ReadLimits limits)
 {
 	if (!classifier_installed()) return done(std::nullopt, "the screen classifier is not installed");
-	thumb_now([done = std::move(done)](std::optional<Planes> thumb, std::string error) mutable {
-		if (!thumb) return done(std::nullopt, std::move(error));
-		if (thumb->empty()) return done(std::nullopt, vision::planar_error(-10));
-		classify(*thumb, std::move(done));
-	});
+	thumb_now(
+		[done = std::move(done)](std::optional<Planes> thumb, std::string error) mutable {
+			if (!thumb) return done(std::nullopt, std::move(error));
+			if (thumb->empty()) return done(std::nullopt, vision::planar_error(-10));
+			classify(*thumb, std::move(done));
+		},
+		std::move(limits));
 }
 
 void start()

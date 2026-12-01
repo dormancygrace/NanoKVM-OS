@@ -120,8 +120,9 @@ is possible; the saved state on the card decides.
 
 Use a release that includes the migration package:
 
-1. Download `nanokvm_X.Y.Z.tar.gz` and `SHA256SUMS` from that NanoKVM OS release.
-   Verify the package against the published checksum. Keep its original filename.
+1. Download `nanokvm_X.Y.Z.tar.gz` and `SHA256SUMS.<tag>` from that NanoKVM OS
+   release. Older releases use `SHA256SUMS`. Verify the package against the
+   published checksum and keep the package's original filename.
 2. In stock Sipeed **2.5.1 or newer**, open the offline application update,
    upload the package, and start the update. This authorizes installation and
    the required reboots.

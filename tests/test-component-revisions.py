@@ -2,7 +2,6 @@
 """Cross-channel package identities during and after migration to short revisions."""
 import copy
 import runpy
-import shutil
 import tempfile
 from pathlib import Path
 from unittest import TestCase, main
@@ -17,10 +16,11 @@ class ComponentRevisions(TestCase):
         self.addCleanup(scratch.cleanup)
         self.payloads = Path(scratch.name) / 'payloads'
         self.recipes = Path(scratch.name) / 'recipes'
-        shutil.copytree(ROOT / 'firmware/alpine/packages', self.recipes)
-        self.payloads.mkdir()
-        for name in versions['PACKAGES'].values():
-            (self.payloads / name).mkdir()
+        for name, payload in versions['PACKAGES'].items():
+            (self.payloads / payload).mkdir(parents=True)
+            recipe = self.recipes / name / 'APKBUILD'
+            recipe.parent.mkdir(parents=True)
+            recipe.write_text('pkgrel=0\n')
 
     def select(self, previous=None, peer=None):
         return versions['select'](self.payloads, self.recipes, '5.0.1', previous, peer)
@@ -43,7 +43,7 @@ class ComponentRevisions(TestCase):
             self.select(signed)
         for name in ('nanokvm-kernel', 'nanokvm-kmod'):
             recipe = self.recipes / name / 'APKBUILD'
-            recipe.write_text(recipe.read_text().replace('pkgrel=0', 'pkgrel=1'))
+            recipe.write_text('pkgrel=1\n')
         result = self.select(signed, bridge)
         for name in ('nanokvm-kernel', 'nanokvm-kmod'):
             self.assertEqual(result[name]['pkgrel'], 1)

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import { Alert, Button, Divider, message, Modal, Tooltip } from 'antd';
 import { useSetAtom } from 'jotai';
@@ -20,6 +20,7 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import * as api from '@/api/hid.ts';
+import { getAppliedCapabilities, subscribeCapabilities } from '@/lib/hid-capabilities.ts';
 import { keyboardLockAtom } from '@/jotai/keyboard.ts';
 import { confirmAction } from '@/components/ui/confirm.ts';
 
@@ -61,18 +62,13 @@ export const MediaKeys = () => {
   const setKeyboardLock = useSetAtom(keyboardLockAtom);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [available, setAvailable] = useState<boolean | null>(null);
+  // Follows the applied USB profile while the dialog is open (any viewer's change).
+  const capabilities = useSyncExternalStore(subscribeCapabilities, getAppliedCapabilities);
+  const available = capabilities ? capabilities.mediaKeys : null;
   const [busy, setBusy] = useState('');
 
-  async function afterOpenChange(open: boolean) {
+  function afterOpenChange(open: boolean) {
     setKeyboardLock({ source: 'media-keys', locked: open });
-    if (!open) return;
-    try {
-      const rsp = await api.getCapabilities();
-      setAvailable(rsp.code === 0 ? rsp.data.mediaKeys : null);
-    } catch {
-      setAvailable(null);
-    }
   }
 
   async function press(code: string) {

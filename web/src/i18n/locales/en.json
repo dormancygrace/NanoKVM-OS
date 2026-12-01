@@ -702,7 +702,7 @@
       "media": "Playback, volume and brightness",
       "system": "System keys",
       "systemDesc": "Handled by the host's operating system, like the keys of a keyboard: Power runs its power button action. Wake Up wakes a sleeping host that allows USB wake.",
-      "unavailable": "Not available in the legacy firmware compatibility mode (Settings > USB): its pointer has no media or system keys.",
+      "unavailable": "Not available now. Media and system keys travel with the absolute pointer: turn on Absolute pointer in Settings > USB. The legacy firmware compatibility mode has no such keys at all.",
       "failed": "The key was not sent",
       "keys": {
         "MediaTrackPrevious": "Previous track",

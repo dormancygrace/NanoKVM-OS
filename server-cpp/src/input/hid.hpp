@@ -107,6 +107,13 @@ struct Capabilities {
 	std::string keyboard_protocol;
 };
 Capabilities capabilities();
+// What every page needs to follow a change of the USB profile (the keyboard's largest usage, the media keys), as
+// the event hid-capabilities: {"keyboard","keyboardMaxUsage","mediaKeys"}. The protocol is left out: it changes with
+// the host, and GET /api/hid/capabilities reads it.
+inline constexpr const char *capabilities_event = "hid-capabilities";
+std::string capabilities_json(const Capabilities &c);
+// Called on the loop thread when the USB profile's capabilities changed (after a gadget change or a reopen).
+void on_capabilities(std::function<void(const Capabilities &)> subscriber);
 
 // Starts the writer threads and the LED reader; stop() ends them.
 void start();

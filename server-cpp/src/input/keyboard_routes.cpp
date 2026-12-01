@@ -503,7 +503,7 @@ void add_keyboard_routes(http::Router &router)
 		auto key = media::find(*name);
 		if (!key) return api::err(res, -2, std::format("unknown media key \"{}\"", *name));
 		if (!hid::capabilities().media)
-			return api::err(res, -2, "media and power keys need the normal USB profile with the absolute mouse, not the legacy firmware compatibility mode");
+			return api::err(res, -2, "media and power keys need the absolute pointer of the normal USB profile: turn on the absolute pointer in Settings > USB (the legacy firmware compatibility mode has no such keys)");
 		auto run = std::make_shared<KeyRun>();
 		run->steps = {{media::press(*key), sequence_hold}, {media::release(*key)}};
 		run->final_release = media::release(*key);

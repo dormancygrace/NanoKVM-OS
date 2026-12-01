@@ -15,6 +15,7 @@
 #include <condition_variable>
 #include <cstring>
 #include <deque>
+#include <format>
 #include <fcntl.h>
 #include <future>
 #include <mutex>
@@ -653,6 +654,24 @@ void Lane::keyboard(Report report) { keyboard_writer.push({Job::report, state_, 
 void Lane::mouse(Report report) { mouse_writer.push({Job::report, state_, std::move(report)}); }
 void Lane::media(Report report) { mouse_writer.push({Job::media, state_, std::move(report)}); }
 
+// --- capabilities of the USB profile ------------------------------------------------------------------------------
+
+std::vector<std::function<void(const Capabilities &)>> capability_subscribers;
+std::string last_capabilities;  // loop thread
+
+// After a change of the gadget or a reopen: tells the subscribers (every connected page) when the capabilities
+// differ from the last ones they got. Any thread.
+void capabilities_may_have_changed()
+{
+	loop::post([] {
+		auto c = capabilities();
+		auto json = capabilities_json(c);
+		if (json == last_capabilities) return;
+		last_capabilities = json;
+		for (auto &s : capability_subscribers) s(c);
+	});
+}
+
 void release_all()
 {
 	keyboard_writer.push({Job::release_all, nullptr, {}});
@@ -663,6 +682,7 @@ void open()
 {
 	keyboard_writer.push({Job::open, nullptr, {}});
 	mouse_writer.push({Job::open, nullptr, {}});
+	capabilities_may_have_changed();
 }
 
 std::function<void()> hold_closed()
@@ -681,7 +701,10 @@ std::function<void()> hold_closed()
 	}});
 	fk.wait();
 	fm.wait();
-	return [release] { release->set_value(); };
+	return [release] {
+		release->set_value();
+		capabilities_may_have_changed();
+	};
 }
 
 void reset_usb_phy(std::function<void(std::string error)> done)
@@ -775,6 +798,16 @@ Capabilities capabilities()
 	}
 	c.media = function_linked("hid.GS2") && absolute_has_report_ids();
 	return c;
+}
+
+std::string capabilities_json(const Capabilities &c)
+{
+	return std::format(R"({{"keyboard":{},"keyboardMaxUsage":{},"mediaKeys":{}}})", c.keyboard, c.keyboard_max_usage, c.media);
+}
+
+void on_capabilities(std::function<void(const Capabilities &)> subscriber)
+{
+	capability_subscribers.push_back(std::move(subscriber));
 }
 
 LedStatus led_status()

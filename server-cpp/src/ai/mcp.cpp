@@ -1074,8 +1074,8 @@ const input::media::Key *media_key(Call &c, bool system, std::string &error)
 		return nullptr;
 	}
 	if (!c.devices.media_keys || !c.devices.media_keys()) {
-		error = "media and system keys need the normal USB profile with the absolute mouse (not the legacy firmware "
-		        "compatibility mode, Settings > USB)";
+		error = "media and system keys need the absolute pointer of the normal USB profile: turn on the absolute "
+		        "pointer in Settings > USB (the legacy firmware compatibility mode has no such keys)";
 		return nullptr;
 	}
 	return key;

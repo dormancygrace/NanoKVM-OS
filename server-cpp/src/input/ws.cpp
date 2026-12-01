@@ -208,6 +208,7 @@ void Client::opened(http::WebSocket &socket)
 	hid::open();
 	for (const auto &status : video::capture_status::latest()) send_event(*this, video::capture_status::event, status);
 	send_event(*this, hid::led_status_event, hid::led_status_json(hid::led_status()));
+	send_event(*this, hid::capabilities_event, hid::capabilities_json(hid::capabilities()));
 	send_control_status();
 	// A page counts as visible until it says otherwise.
 	page_visible = true;
@@ -342,6 +343,7 @@ void add_routes(http::Router &router)
 		subscribed = true;
 		video::capture_status::subscribe([](const std::string &json) { broadcast(video::capture_status::event, json); });
 		hid::on_led_status([](const hid::LedStatus &status) { broadcast(hid::led_status_event, hid::led_status_json(status)); });
+		hid::on_capabilities([](const hid::Capabilities &c) { broadcast(hid::capabilities_event, hid::capabilities_json(c)); });
 	}
 	router.ws("/api/ws", auth::guarded_ws([](http::Request &, http::Response &) -> std::shared_ptr<http::WsHandler> {
 		return std::make_shared<Client>();

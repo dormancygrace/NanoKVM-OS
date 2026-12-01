@@ -203,34 +203,34 @@ that follow a vector instruction run while it is still at work. So the code mult
 - The steps go in blocks of 8. The 8 lowest lanes of a block, which its steps use up one by one, are in scalar
   registers; the scalar code that finds `m_i` and adds the products for those lanes is spread between the
   vector instructions. The lanes above are groups of 8 in vector registers: 5 groups for 16 words, 7 for 24.
-  32 words need 10, so the 4 highest stay in memory and pass through one register.
+  32 words need 10, so the 4 highest stay in memory. No quotient digit depends on them within a block, so each
+  is loaded once a block and takes the products of its 8 steps together.
 - The carries are resolved once at the end, the modulus is subtracted once without a branch, and the stack is
   cleared. No branch and no memory address depends on the operands.
 
 One multiplication on the device, in µs (C / the file of 0017 for a product and for a square / this code):
-16 words 10.5 / 11.3 and 9.4 / 5.7; 24 words 30.7 / 25.1 and 20.7 / 10.9; 32 words 55 / 44 to 64 and 37 / 22.7.
+16 words 10.5 / 11.3 and 9.4 / 5.7; 24 words 30.7 / 25.1 and 20.7 / 10.9; 32 words 55 / 44 to 64 and 37 / 19.3.
 
 `openssl speed` on an idle SG2002, the installed library against the one with 0017 and 0018, alternated:
 
 | operation | before | after | |
 | --- | --- | --- | --- |
 | RSA 2048 signature | 27.8 ms | 15.9 ms | +75 % |
-| RSA 2048 verification | 0.694 ms | 0.469 ms | +48 % |
+| RSA 2048 verification | 0.691 ms | 0.404 ms | +71 % |
 | RSA 3072 signature | 83.8 ms | 43.7 ms | +92 % |
-| RSA 4096 signature | 172.7 ms | 115.4 ms | +50 % |
+| RSA 4096 signature | 172.7 ms | 96.3 ms | +79 % |
 | RSA 3072 and 4096 verification | 1.57 and 2.49 ms | the same | |
-| DH 2048 (ffdhe2048) | 11.3 ms | 7.3 ms | +54 % |
+| DH 2048 (ffdhe2048) | 11.3 ms | 6.1 ms | +85 % |
 | DH 3072 | 31.0 ms | the same | |
 | ECDSA P-256 signature | 1.6 ms | 1.4 ms | +10 % |
 | ECDSA P-384 signature | 4.6 ms | 4.2 ms | +9 % |
 
 Checked on the device (QEMU has no XTheadVector): the generated function against a plain word-by-word Montgomery
-product, 60,000 cases for each of the three lengths with random, all-ones and sparse moduli, zero, one, the
+product, 100,000 cases for each of the three lengths with random, all-ones and sparse moduli, zero, one, the
 modulus minus one, squares, and the result written over an operand; with the built library, PKCS#1 signatures
-and raw private operations with keys of 2048, 2049, 3072 and 4096 bits made by either library are the same bytes
-as the installed library's and verify both ways, raw public operations for 1024 to 4096 bits are equal, DH
-exchanges between the two libraries with ffdhe2048 and ffdhe3072 give the same secret, and ECDSA with P-256,
-P-384, P-521 and brainpoolP512r1 verifies both ways.
+with keys of 2048, 3072 and 4096 bits made by either library are the same bytes as the installed library's and
+verify both ways, raw public operations are equal, DH exchanges between the two libraries with ffdhe2048 and
+ffdhe3072 give the same secret, and ECDSA with P-256, P-384, P-521 and brainpoolP512r1 verifies both ways.
 
 To regenerate the file in the patch:
 

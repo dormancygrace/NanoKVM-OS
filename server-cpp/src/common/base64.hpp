@@ -51,6 +51,16 @@ inline std::uint64_t eight(const unsigned char *in)
 	return pairs[v >> 36] | (static_cast<std::uint64_t>(pairs[(v >> 24) & 4095]) << 16) | (static_cast<std::uint64_t>(pairs[(v >> 12) & 4095]) << 32) |
 	       (static_cast<std::uint64_t>(pairs[v & 4095]) << 48);
 }
+
+// Stores eight characters at out, which is word-aligned, and returns where the next ones go. The output is a
+// string's storage: an array of char, not of words, so it is written as bytes. A copy of this fixed size to an
+// address known to be aligned is one word store in the compiled code (sd on the C906), which is the point of
+// aligning it.
+inline char *store(char *out, std::uint64_t w)
+{
+	std::memcpy(__builtin_assume_aligned(out, alignof(std::uint64_t)), &w, sizeof w);
+	return out + sizeof w;
+}
 } // namespace detail
 
 inline std::size_t encoded_size(std::size_t n) { return (n + 2) / 3 * 4; }
@@ -68,21 +78,18 @@ inline void encode_to(char *out, std::string_view data)
 		std::uint64_t w = detail::eight(in);
 		i = 6;
 		std::memcpy(out, &w, lead);  // (at most seven bytes, once)
-		out += lead;
-		auto *o = reinterpret_cast<std::uint64_t *>(__builtin_assume_aligned(out, 8));
+		out += lead;  // word-aligned from here to the end of the block below
 		if (lead == 0) {
-			*o++ = w;
-			for (; i + 6 <= n; i += 6) *o++ = detail::eight(in + i);
-			out = reinterpret_cast<char *>(o);
+			out = detail::store(out, w);
+			for (; i + 6 <= n; i += 6) out = detail::store(out, detail::eight(in + i));
 		} else {
 			unsigned keep = static_cast<unsigned>(8 * lead), rest = 64 - keep;
 			std::uint64_t held = w >> keep;  // 8 - lead characters not yet stored
 			for (; i + 6 <= n; i += 6) {
 				w = detail::eight(in + i);
-				*o++ = held | (w << rest);
+				out = detail::store(out, held | (w << rest));
 				held = w >> keep;
 			}
-			out = reinterpret_cast<char *>(o);
 			std::memcpy(out, &held, 8 - lead);
 			out += 8 - lead;
 		}

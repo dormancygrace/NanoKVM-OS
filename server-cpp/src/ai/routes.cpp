@@ -473,6 +473,9 @@ struct Relay : http::WsHandler, std::enable_shared_from_this<Relay> {
 	{
 		ws.max_message = static_cast<std::size_t>(agent::max_message_bytes);
 		ws.ping_period = std::chrono::seconds(agent::ping_interval_ms / 1000);
+		// Three pings may go unanswered. With the default (30 s, the ping period itself) a chat with nothing to say
+		// was closed whenever a pong was not back before the next ping was due.
+		ws.read_timeout = 3 * ws.ping_period;
 		downstream->state->ws = &ws;
 		agent::set_downstream(session, downstream);
 		auto self = shared_from_this();

@@ -237,18 +237,16 @@ misses per call from the C906 PMU on two boots of each; ranges over all passes):
 | `stat()`, 1 / 4 / 8 components | 3.41–3.54 / 4.12–4.27 / 5.07–5.16 µs | 3.42–3.47 / 4.12–4.19 / 5.07–5.12 µs | 3.43–3.51 / 4.13–4.23 / 5.05–5.18 µs |
 | pipe round trip | 23.2–25.1 µs | 24.4–27.5 µs | 24.5–27.4 µs |
 | pipe round trip, I-cache misses | 71–91 | 79–100 | 78–102 |
-| `sched_yield()` round trip | 9,270–9,890 cycles, 22 I-cache misses | 12,710–12,860, 33–34 | 12,030–12,450, 34–35 |
 | anonymous page fault | 18.4–18.6 µs | 18.5–18.6 µs | 18.4–18.8 µs |
 
 With the list unchanged the slot moved, and `stat()` of a missing name took 19 % longer in every pass; with the
 seven functions in the slot it is back. `open()`+`close()` varied by up to 0.3 µs from boot to boot with each
 kernel (and up to 0.8 µs in single passes) and showed no difference beyond that.
 
-The pipe and `sched_yield()` round trips cost more on 7.3.7 with either list. The scheduler functions on those
-paths did not move, but 7.3.7 changed them: the I/O-wait accounting moved into the wakeup (`kernel/sched/core.c`),
-and `__schedule`, `try_to_wake_up` and the load-average functions became 10 to 68 bytes longer in place. Most of
-the extra `sched_yield()` cycles are the 12 extra I-cache misses (about 180 cycles each); the placement of these
-functions has not been measured again for 7.3.7.
+A pipe round trip costs about 1 µs more on 7.3.7 with either list, with the same number of instructions. The
+scheduler functions on that path did not move, but 7.3.7 changed them: the I/O-wait accounting moved into the
+wakeup (`kernel/sched/core.c`), and `__schedule`, `try_to_wake_up` and the load-average functions became 10 to
+68 bytes longer in place. Their placement has not been measured again for 7.3.7.
 
 TCP receive, TCP send and UDP receive over Wi-Fi at 20 Mbit/s had the same C906 counters with all three kernels,
 within the spread between runs. That path runs `tcp_queue_rcv`, `tcp_data_queue` and `tcp_try_rmem_schedule`

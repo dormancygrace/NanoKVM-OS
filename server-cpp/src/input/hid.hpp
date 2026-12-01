@@ -1,7 +1,11 @@
 #pragma once
 
 // The USB HID gadget: keyboard /dev/hidg0, relative mouse /dev/hidg1, absolute mouse /dev/hidg2, as the Go server's
-// service/hid. Reports are written by two threads, one for the keyboard and one for the mice, so a host that does
+// service/hid. In the normal USB profile the absolute mouse function also carries the media keys (Consumer Control)
+// and the system keys (Power, Sleep, Wake Up) under report IDs; its pointer reports get their ID here, so producers
+// write the same 7 bytes in both profiles.
+//
+// Reports are written by two threads, one for the keyboard and one for the mice (and media keys), so a host that does
 // not take keyboard reports does not hold the mouse up and nothing waits on the event loop. A write retries for
 // 50 ms while the host does not accept reports (EAGAIN); a failed one closes the device (reopened by the next
 // write), drops the reports queued behind it on that lane and releases what the lane held down.
@@ -12,6 +16,8 @@
 #include "common/time.hpp"
 #include "input/control.hpp"
 
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -19,6 +25,17 @@
 #include <vector>
 
 namespace nkos::input::hid {
+
+// Where the HID device files are (the name without its number: keyboard 0, relative mouse 1, absolute mouse 2), the
+// USB settings' flags and the gadget's configuration. The tests point them at a directory of their own before
+// start().
+inline std::string device_prefix = "/dev/hidg", flags_dir = "/etc/kvm/usb", gadget_dir = "/sys/kernel/config/usb_gadget/g0";
+
+// What became of a report, for a writer that must know (Report::outcome): written; failed (a write was tried and
+// did not succeed: what the computer got is uncertain); off (its USB function is off: a disabled function takes a
+// report and sends nothing); refused (its reservation no longer held when its turn came: nothing was written);
+// dropped (it was queued behind a report of its lane whose write failed: nothing was written).
+enum class Outcome : int { none, written, failed, off, refused, dropped };
 
 struct Report {
 	std::vector<std::uint8_t> data;  // keyboard: 8 bytes; relative mouse: 5 (or 4); absolute: 7 (or 6)
@@ -29,6 +46,10 @@ struct Report {
 	std::function<void(control::ReportKind)> reset;
 	// false: the reservation only gates the write; its owner completes it once (a paste, a key sequence).
 	bool complete_reservation = true;
+	// For a writer that must know what reached the computer: set to the report's outcome before it completes.
+	// With it, a report for a function that is off completes with false (off), without the handling of a failed
+	// write; without it such a report completes with true, as the manual input expects.
+	std::shared_ptr<std::atomic<Outcome>> outcome;
 };
 
 class Lane {
@@ -37,13 +58,32 @@ public:
 	~Lane();  // closes: releases held keys and buttons through the reservation of the last report
 	void keyboard(Report report);
 	void mouse(Report report);
+	// A media or system key report, with its report ID: {consumer_report_id, usage low, usage high} (usage 0: none
+	// held) or {system_report_id, bits}. Fails (complete(false)) where the profile has no media keys.
+	void media(Report report);
 
 	struct State;
 	std::shared_ptr<State> state_;
 };
 
-// Releases every key and button on all three devices (a control switch), in order after the queued reports.
+// Releases every key and button on all three devices and the media and system keys (a control switch), in order
+// after the queued reports. The absolute mouse's release keeps the pointer where its last report put it.
 void release_all();
+// The functions of the USB profile (for the live status): enabled, and whether the port is a gadget at all.
+struct Functions {
+	bool keyboard = false, relative = false, absolute = false;
+};
+
+// Releases the keys and buttons of the named devices, in order after the queued reports, and waits for the
+// result: "" when every named device that is on took its release report. Only those devices' own reports: the
+// media and system keys are left alone, and the absolute mouse gets no report when its buttons are known to be
+// up (its release, when one is needed, keeps the pointer's position). Otherwise what was not confirmed: a
+// release that was not written after three attempts, or a writer that did not get to it within timeout (it is
+// held by a change of the USB gadget and does it when that is over). A release that was not written stays owed by
+// the writer: it is written before the next report of that device, or made needless by that report (a report
+// carries the device's whole state), and tried again when the writer has other work. Not from the loop thread or
+// a writer.
+std::string release_wait(Functions which, std::chrono::milliseconds timeout);
 
 // Rereads the disabled functions (usb.disable_*, disable_hid) and reopens the devices.
 void open();
@@ -55,10 +95,6 @@ void reset_usb_phy(std::function<void(std::string error)> done);
 // 4- and 6-byte mouse reports of older pages get the AC pan byte.
 std::vector<std::uint8_t> normalize_mouse_report(std::vector<std::uint8_t> report);
 
-// The functions of the USB profile (for the live status): enabled, and whether the port is a gadget at all.
-struct Functions {
-	bool keyboard = false, relative = false, absolute = false;
-};
 Functions input_functions();
 
 // Keyboard LEDs, as the host last set them; known is false until its first output report. Loop thread.
@@ -72,6 +108,41 @@ LedStatus led_status();
 std::string led_status_json(const LedStatus &status);
 void on_led_status(std::function<void(const LedStatus &)> subscriber);
 bool keyboard_usb_enabled();
+
+// Report IDs of the absolute mouse function in the normal profile (kvmapp/system/init.d/S03usbdev).
+inline constexpr std::uint8_t pointer_report_id = 1, consumer_report_id = 2, system_report_id = 3;
+// System Control bits of the system key report: Power Down, Sleep, Wake Up.
+inline constexpr std::uint8_t system_power = 1, system_sleep = 2, system_wake = 4;
+
+// What a HID report descriptor tells: whether it uses report IDs, and the largest usage of a keyboard key array (0:
+// none).
+struct DescriptorInfo {
+	bool report_ids = false;
+	int keyboard_max_usage = 0;
+};
+DescriptorInfo describe_report_descriptor(const std::vector<std::uint8_t> &descriptor);
+
+// What the USB profile lets the server send now, from the gadget's descriptors: the keyboard and the largest key
+// usage its array takes (0x65 in the HID-only profile, 0xE7 in the normal one; hosts drop larger codes), and the media
+// and system keys (the normal profile with the absolute mouse function).
+struct Capabilities {
+	bool keyboard = false;
+	int keyboard_max_usage = 0x65;
+	bool media = false;
+	// The HID protocol of the boot keyboard: "boot" (the host selected it, as firmware such as a BIOS or UEFI setup
+	// usually does), "report" (the default, also before any host selected one; what operating systems usually use),
+	// or "" where the kernel cannot tell (GADGET_HID_READ_PROTOCOL, kernel patch 0094) or the keyboard is off. It
+	// does not by itself show whether firmware or an operating system runs.
+	std::string keyboard_protocol;
+};
+Capabilities capabilities();
+// What every page needs to follow a change of the USB profile (the keyboard's largest usage, the media keys), as
+// the event hid-capabilities: {"keyboard","keyboardMaxUsage","mediaKeys"}. The protocol is left out: it changes with
+// the host, and GET /api/hid/capabilities reads it.
+inline constexpr const char *capabilities_event = "hid-capabilities";
+std::string capabilities_json(const Capabilities &c);
+// Called on the loop thread when the USB profile's capabilities changed (after a gadget change or a reopen).
+void on_capabilities(std::function<void(const Capabilities &)> subscriber);
 
 // Starts the writer threads and the LED reader; stop() ends them.
 void start();

@@ -119,7 +119,7 @@ struct Engine {
 };
 
 // Boot: nkos-update recovery-resume: resumes a pending recovery under the recovery lock, refused while
-// NanoKVM-Server runs; a package reset runs apk del and removes picoclaw and the acme.sh program tree.
+// NanoKVM-Server runs; a package reset runs apk del and removes the acme.sh program tree.
 Error boot();
 
 // Live: the device (root /, the installed version, the board of /etc/kvm/hw).

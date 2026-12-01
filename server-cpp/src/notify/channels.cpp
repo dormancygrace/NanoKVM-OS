@@ -319,7 +319,7 @@ std::vector<std::string> secret_forms(const Channel &ch)
 			auto u = gostd::url::parse(value);
 			if (!u) continue;
 			add(u->request_uri());
-			add(u->escaped_path());
+			add(u->escaped_path);
 			add(u->path);
 			add(u->raw_query);
 			for (std::size_t start = 0;;) {

@@ -26,6 +26,7 @@ set(CMAKE_SKIP_BUILD_RPATH ON)
 set(LWS_ROOT "" CACHE PATH "libwebsockets install prefix")
 set(OPENSSL_ROOT "" CACHE PATH "OpenSSL build or install prefix")
 set(GLAZE_ROOT "" CACHE PATH "glaze source tree")
+set(MULTIPART_ROOT "" CACHE PATH "multipart-parser-c source directory")
 set(RYML_HEADER "" CACHE FILEPATH "rapidyaml single header")
 set(KVM_INCLUDE "" CACHE PATH "kvm_vision.h directory")
 set(KVM_LIB_DIR "" CACHE PATH "libkvm.so directory")
@@ -37,7 +38,7 @@ set(LDC_ROOT "" CACHE PATH "libdatachannel install (include/rtc, lib/*.a)")
 set(CURL_LIB "" CACHE FILEPATH "the image's libcurl.so.4")
 set(LIVE555_SRC "" CACHE PATH "live555 source tree (liveMedia/, groupsock/, UsageEnvironment/, BasicUsageEnvironment/)")
 
-foreach(v LWS_ROOT OPENSSL_ROOT GLAZE_ROOT RYML_HEADER KVM_INCLUDE KVM_LIB_DIR TURBOJPEG_ROOT SPNG_SRC ZLIB_ROOT CURL_INCLUDE CURL_LIB LDC_ROOT LIVE555_SRC)
+foreach(v LWS_ROOT OPENSSL_ROOT GLAZE_ROOT RYML_HEADER MULTIPART_ROOT KVM_INCLUDE KVM_LIB_DIR TURBOJPEG_ROOT SPNG_SRC ZLIB_ROOT CURL_INCLUDE CURL_LIB LDC_ROOT LIVE555_SRC)
   if(NOT ${v})
     message(FATAL_ERROR "${v} is not set")
   endif()
@@ -99,10 +100,9 @@ add_executable(NanoKVM-Server
   src/ai/mcp_manage.cpp
   src/ai/capture.cpp
   src/ai/control_routes.cpp
-  src/ai/picoclaw.cpp
-  src/ai/picoclaw_config.cpp
-  src/ai/picoclaw_sessions.cpp
-  src/ai/picoclaw_install.cpp
+  src/ai/agent.cpp
+  src/ai/agent_acp.cpp
+  src/ai/agent_store.cpp
   src/ai/routes.cpp
   src/common/log.cpp
   src/common/loop.cpp
@@ -128,13 +128,16 @@ add_executable(NanoKVM-Server
   src/config/config.cpp
   src/config/config_tls.cpp
   src/http/server.cpp
+  src/http/multipart.cpp
   src/http/upload.cpp
+  ${MULTIPART_ROOT}/multipart_parser.c
   src/http/router.cpp
   src/http/static_files.cpp
   src/input/control.cpp
   src/input/hid.cpp
   src/input/jiggler.cpp
   src/input/keyboard_routes.cpp
+  src/input/media_keys.cpp
   src/input/region.cpp
   src/input/ws.cpp
   src/input/attention.cpp
@@ -282,6 +285,7 @@ add_executable(NanoKVM-Server
 )
 
 target_include_directories(NanoKVM-Server PRIVATE
+  ${MULTIPART_ROOT}
   src
   ${CMAKE_BINARY_DIR}/generated
   ${CMAKE_BINARY_DIR}/third_party
@@ -361,7 +365,7 @@ add_executable(nkos-update
   src/recovery/filesystem.cpp
   src/recovery/yaml_edit.cpp
 )
-target_include_directories(nkos-update PRIVATE src ${CMAKE_BINARY_DIR}/third_party ${OPENSSL_ROOT}/include)
+target_include_directories(nkos-update PRIVATE src ${GLAZE_ROOT}/include ${CMAKE_BINARY_DIR}/third_party ${OPENSSL_ROOT}/include)
 target_compile_options(nkos-update PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
 target_link_options(nkos-update PRIVATE -static-libstdc++ -static-libgcc)
 target_link_libraries(nkos-update PRIVATE ${OPENSSL_ROOT}/libcrypto.so pthread)

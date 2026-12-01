@@ -37,7 +37,7 @@ function mockServiceWorker(): Plugin {
 // - app: the API wrappers and atoms, which are small and widely shared.
 // Merging small sets can create import cycles between chunks (it did for app
 // code split the same way); keep the chunks free of cycles.
-// Large optional parts (terminal, picoclaw, virtual keyboard, settings pages,
+// Large optional parts (terminal, AI agent, virtual keyboard, settings pages,
 // players, locales) stay lazily loaded chunks of their own.
 const htmlOrMain = /\.html$|[\\/]src[\\/]main\.tsx$/;
 // These small helpers are already part of desktop startup and shared by its

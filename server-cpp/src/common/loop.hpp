@@ -43,5 +43,8 @@ void device(std::function<void()> fn);
 
 // The loop calls this when lws_cancel_service woke it: runs the posted functions.
 void drain();
+// After the loop stopped serving, on its thread: runs the posted functions and the timers that are due, for a stop
+// step that waits for work which needs them.
+void turn();
 
 } // namespace nkos::loop

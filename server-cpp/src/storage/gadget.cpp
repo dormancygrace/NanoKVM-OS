@@ -38,6 +38,11 @@ std::shared_ptr<Context> Context::make(std::shared_ptr<Context> parent, SteadyCl
 	return c;
 }
 
+Context::~Context()
+{
+	if (parent_ && !canceled_) parent_->stop(parent_hook_);
+}
+
 void Context::cancel()
 {
 	std::vector<std::pair<std::uint64_t, std::function<void()>>> hooks;
@@ -72,9 +77,11 @@ std::uint64_t Context::on_cancel(std::function<void()> f)
 
 bool Context::stop(std::uint64_t id)
 {
+	std::function<void()> removed;  // destroyed after the lock: what a hook captured may own another context
 	std::lock_guard lock(mu_);
 	for (auto it = hooks_.begin(); it != hooks_.end(); ++it)
 		if (it->first == id) {
+			removed = std::move(it->second);
 			hooks_.erase(it);
 			return true;
 		}

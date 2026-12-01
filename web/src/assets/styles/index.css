@@ -250,24 +250,24 @@ body {
   }
 }
 
-/* PicoClaw Chat Custom Scrollbar */
-.picoclaw-sidebar-scrollbar *::-webkit-scrollbar {
+/* Agent Chat Custom Scrollbar */
+.agent-sidebar-scrollbar *::-webkit-scrollbar {
   width: 4px;
   height: 4px;
 }
-.picoclaw-sidebar-scrollbar *::-webkit-scrollbar-track {
+.agent-sidebar-scrollbar *::-webkit-scrollbar-track {
   background: transparent;
 }
-.picoclaw-sidebar-scrollbar *::-webkit-scrollbar-thumb {
+.agent-sidebar-scrollbar *::-webkit-scrollbar-thumb {
   background: color-mix(in srgb, var(--color-tint) 15%, transparent);
   border-radius: 4px;
 }
-.picoclaw-sidebar-scrollbar *::-webkit-scrollbar-thumb:hover {
+.agent-sidebar-scrollbar *::-webkit-scrollbar-thumb:hover {
   background: color-mix(in srgb, var(--color-tint) 30%, transparent);
 }
 
-/* PicoClaw Chat Loading Animation */
-@keyframes picoclaw-loading-bounce {
+/* Agent Chat Loading Animation */
+@keyframes agent-loading-bounce {
   0%,
   100% {
     transform: translateY(0.5px);

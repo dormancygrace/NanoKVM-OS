@@ -1,5 +1,6 @@
 // The Software page and the scheduled index refresh, as the Go server's osupdate/software.go and index_schedule.go.
 
+#include "common/json_read.hpp"
 #include "common/process.hpp"
 #include "common/oserr.hpp"
 #include "osupdate/files.hpp"
@@ -107,6 +108,23 @@ std::string read_tail(const std::string &name, std::size_t limit, bool &ok)
 	return out;
 }
 
+// apk query --fields name describes each package with its canonical name.
+struct ApkName {
+	std::string name;
+};
+
+std::optional<std::set<std::string>> dependency_names(std::string_view data, Error &error)
+{
+	std::vector<ApkName> packages;
+	if (!nkos::json::read_checked(packages, data)) return error = "invalid APK dependency query JSON", std::nullopt;
+	std::set<std::string> names;
+	for (const auto &package : packages) {
+		if (!valid_package_name(package.name)) return error = "invalid package name", std::nullopt;
+		names.insert(package.name);
+	}
+	return names;
+}
+
 // requiredSystemPackages: APK's solver resolves the installed system roots, never a newer repository.
 std::optional<std::set<std::string>> required_system_packages(Error &error)
 {
@@ -127,36 +145,10 @@ std::optional<std::set<std::string>> required_system_packages(Error &error)
 	if (!ok) return error = "APK dependency query failed: " + run_error, std::nullopt;
 	auto start = output.find('[');
 	if (start == std::string::npos) return error = "APK dependency query returned no package list", std::nullopt;
-	std::string json_error;
-	auto doc = godecode::unmarshal(std::string_view(output).substr(start), json_error);
-	if (!doc) return error = json_error, std::nullopt;
-	const char *element = "struct { Name string \"json:\\\"name\\\"\" }";
-	std::vector<std::string> names;
-	std::string type_error;
-	if (doc->kind == godecode::Value::Kind::array) {
-		for (std::size_t i = 0; i < doc->items.size(); i++) {
-			const auto &item = doc->items[i];
-			std::string name, index = std::to_string(i);
-			if (item.kind == godecode::Value::Kind::object) {
-				for (const auto &[k, v] : item.members)
-					if (godecode::key_matches(k, "name") && !godecode::get(v, name) && type_error.empty())
-						type_error = "json: cannot unmarshal " + godecode::kind_name(v) + " into Go struct field ." + index + ".name of type string";
-			} else if (item.kind != godecode::Value::Kind::null && type_error.empty()) {
-				type_error = "json: cannot unmarshal " + godecode::kind_name(item) + " into ." + index + " of type " + element;
-			}
-			names.push_back(name);
-		}
-	} else if (doc->kind != godecode::Value::Kind::null) {
-		type_error = "json: cannot unmarshal " + godecode::kind_name(*doc) + " into Go value of type []" + element;
-	}
-	if (!type_error.empty()) return error = type_error, std::nullopt;
-	std::set<std::string> required;
-	for (const auto &name : names) {
-		if (!valid_package_name(name)) return error = "invalid package name", std::nullopt;
-		required.insert(name);
-	}
+	auto required = dependency_names(std::string_view(output).substr(start), error);
+	if (!required) return std::nullopt;
 	for (const auto &name : protected_packages)
-		if (installed->count(name) && !required.count(name))
+		if (installed->count(name) && !required->count(name))
 			return error = "APK dependency query omitted system root " + name, std::nullopt;
 	return required;
 }

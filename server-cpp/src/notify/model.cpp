@@ -522,8 +522,7 @@ std::optional<std::int64_t> parse_int(std::string_view s)
 std::string check_value(const Field &f, const std::string &value)
 {
 	if (f.kind == "url") {
-		auto u = gostd::url::parse(value);
-		if (!u || (u->scheme != "http" && u->scheme != "https") || u->host.empty()) return "not an http or https address";
+		if (!gostd::url::parse(value)) return "not an http or https address";
 	} else if (f.kind == "email") {
 		if (!gostd::mail::parse_address(value)) return "not an e-mail address";
 	} else if (f.kind == "number") {

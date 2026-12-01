@@ -4,9 +4,11 @@
 
 #include <algorithm>
 #include <arpa/inet.h>
+#include <curl/curl.h>
 #include <cstdio>
 #include <ctime>
 #include <format>
+#include <memory>
 #include <sys/random.h>
 
 namespace nkos::notify::gostd {
@@ -84,45 +86,11 @@ std::string replace(std::string_view s, const std::vector<std::pair<std::string_
 	return out;
 }
 
-// ---- net/url ----
+// ---- Notification URLs and form encoding ----
 
 namespace url {
 
 namespace {
-
-enum class Mode { path, path_segment, host, zone, user_password, query_component, fragment };
-
-bool should_escape(unsigned char c, Mode mode)
-{
-	if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) return false;
-	if (mode == Mode::host || mode == Mode::zone) {
-		switch (c) {
-		case '!': case '$': case '&': case '\'': case '(': case ')': case '*': case '+': case ',': case ';': case '=':
-		case ':': case '[': case ']': case '<': case '>': case '"':
-			return false;
-		}
-	}
-	switch (c) {
-	case '-': case '_': case '.': case '~':
-		return false;
-	case '$': case '&': case '+': case ',': case '/': case ':': case ';': case '=': case '?': case '@':
-		switch (mode) {
-		case Mode::path: return c == '?';
-		case Mode::path_segment: return c == '/' || c == ';' || c == ',' || c == '?';
-		case Mode::user_password: return c == '@' || c == '/' || c == '?' || c == ':';
-		case Mode::query_component: return true;
-		case Mode::fragment: return false;
-		default: break;
-		}
-	}
-	if (mode == Mode::fragment) {
-		switch (c) {
-		case '!': case '(': case ')': case '*':
-			return false;
-		}
-	}
-	return true;
-}
 
 bool ishex(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'); }
 
@@ -133,263 +101,101 @@ unsigned char unhex(char c)
 	return static_cast<unsigned char>(c - 'A' + 10);
 }
 
-std::optional<std::string> unescape(std::string_view s, Mode mode)
+std::optional<std::string> unescape(std::string_view s, bool form)
 {
-	int n = 0;
-	bool has_plus = false;
-	for (std::size_t i = 0; i < s.size();) {
-		switch (s[i]) {
-		case '%':
-			n++;
-			if (i + 2 >= s.size() || !ishex(s[i + 1]) || !ishex(s[i + 2])) return std::nullopt;
-			if (mode == Mode::host && unhex(s[i + 1]) < 8 && s.substr(i, 3) != "%25") return std::nullopt;
-			if (mode == Mode::zone) {
-				unsigned char v = static_cast<unsigned char>(unhex(s[i + 1]) << 4 | unhex(s[i + 2]));
-				if (s.substr(i, 3) != "%25" && v != ' ' && should_escape(v, Mode::host)) return std::nullopt;
-			}
-			i += 3;
-			break;
-		case '+':
-			has_plus = mode == Mode::query_component;
-			i++;
-			break;
-		default:
-			if ((mode == Mode::host || mode == Mode::zone) && static_cast<unsigned char>(s[i]) < 0x80 &&
-			    should_escape(static_cast<unsigned char>(s[i]), mode))
-				return std::nullopt;
-			i++;
-		}
-	}
-	if (n == 0 && !has_plus) return std::string(s);
-	std::string t;
+	std::string out;
+	out.reserve(s.size());
 	for (std::size_t i = 0; i < s.size(); i++) {
-		if (s[i] == '%') {
-			t += static_cast<char>(unhex(s[i + 1]) << 4 | unhex(s[i + 2]));
+		char c = s[i];
+		if (c == '%') {
+			if (i + 2 >= s.size() || !ishex(s[i + 1]) || !ishex(s[i + 2])) return std::nullopt;
+			out += static_cast<char>(unhex(s[i + 1]) << 4 | unhex(s[i + 2]));
 			i += 2;
-		} else if (s[i] == '+') {
-			t += mode == Mode::query_component ? ' ' : '+';
 		} else {
-			t += s[i];
+			out += form && c == '+' ? ' ' : c;
 		}
 	}
-	return t;
+	return out;
 }
 
-std::string escape(std::string_view s, Mode mode)
+bool unreserved(unsigned char c)
 {
-	std::string t;
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+	       std::string_view("-_.~").find(c) != std::string_view::npos;
+}
+
+enum class Escape { path, segment, query };
+
+std::string escape(std::string_view s, Escape mode)
+{
+	std::string_view reserved = mode == Escape::path ? "$&+,/:;=:@" : "$&+:=@";
+	std::string out;
 	for (unsigned char c : s) {
-		if (c == ' ' && mode == Mode::query_component) {
-			t += '+';
-		} else if (should_escape(c, mode)) {
-			t += '%';
-			t += upperhex[c >> 4];
-			t += upperhex[c & 15];
+		if (mode == Escape::query && c == ' ') {
+			out += '+';
+		} else if (unreserved(c) || (mode != Escape::query && reserved.find(c) != std::string_view::npos)) {
+			out += static_cast<char>(c);
 		} else {
-			t += static_cast<char>(c);
+			out += '%';
+			out += upperhex[c >> 4];
+			out += upperhex[c & 15];
 		}
 	}
-	return t;
+	return out;
 }
 
-bool valid_encoded(std::string_view s, Mode mode)
+bool valid_escaped_path(std::string_view raw)
 {
-	for (unsigned char c : s) {
-		switch (c) {
-		case '!': case '$': case '&': case '\'': case '(': case ')': case '*': case '+': case ',': case ';': case '=':
-		case ':': case '@': case '[': case ']': case '%':
-			break;
-		default:
-			if (should_escape(c, mode)) return false;
-		}
-	}
-	return true;
+	// Percent triplets have already been checked by unescape. Retain existing
+	// escapes and reserved characters when all other bytes are valid in a path.
+	return std::all_of(raw.begin(), raw.end(), [](unsigned char c) {
+		return unreserved(c) || std::string_view("!$&'()*+,/:;=:@[]%").find(c) != std::string_view::npos;
+	});
 }
 
-bool valid_optional_port(std::string_view port)
+std::optional<std::string> part(CURLU *url, CURLUPart name, unsigned flags = 0)
 {
-	if (port.empty()) return true;
-	if (port[0] != ':') return false;
-	for (char c : port.substr(1))
-		if (c < '0' || c > '9') return false;
-	return true;
-}
-
-bool valid_userinfo(std::string_view s)
-{
-	for (std::size_t i = 0; i < s.size();) {
-		auto [r, n] = decode_rune(s, i);
-		i += n;
-		if ((r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9')) continue;
-		switch (r) {
-		case '-': case '.': case '_': case ':': case '~': case '!': case '$': case '&': case '\'': case '(': case ')':
-		case '*': case '+': case ',': case ';': case '=': case '%': case '@':
-			continue;
-		}
-		return false;
-	}
-	return true;
-}
-
-// netip.ParseAddr for a bracketed host: an IPv6 address with an optional zone; false also for IPv4.
-bool ipv6_literal(const std::string &host)
-{
-	std::string addr = host;
-	if (auto pct = addr.find('%'); pct != std::string::npos) {
-		if (pct + 1 == addr.size()) return false;
-		addr = addr.substr(0, pct);
-	}
-	if (addr.find(':') == std::string::npos) return false;
-	unsigned char buf[16];
-	return inet_pton(AF_INET6, addr.c_str(), buf) == 1;
-}
-
-std::optional<std::string> parse_host(std::string_view scheme, std::string_view host)
-{
-	auto open = host.rfind('[');
-	if (open != std::string_view::npos && open > 0) return std::nullopt;
-	if (open == 0) {
-		auto close = host.rfind(']');
-		if (close == std::string_view::npos) return std::nullopt;
-		std::string_view colon_port = host.substr(close + 1);
-		if (!valid_optional_port(colon_port)) return std::nullopt;
-		auto port = unescape(colon_port, Mode::host);
-		if (!port) return std::nullopt;
-		std::string_view hostname = host.substr(1, close - 1);
-		std::string unescaped;
-		if (auto zone = hostname.find("%25"); zone != std::string_view::npos) {
-			auto a = unescape(hostname.substr(0, zone), Mode::host);
-			auto b = unescape(hostname.substr(zone), Mode::zone);
-			if (!a || !b) return std::nullopt;
-			unescaped = *a + *b;
-		} else {
-			auto a = unescape(hostname, Mode::host);
-			if (!a) return std::nullopt;
-			unescaped = *a;
-		}
-		if (!ipv6_literal(unescaped)) return std::nullopt;
-		return "[" + unescaped + "]" + *port;
-	}
-	if (auto i = host.find(':'); i != std::string_view::npos) {
-		auto last = host.rfind(':');
-		// Go 1.26's urlstrictcolons: http and https take the first colon, other schemes the last.
-		if (last != i && scheme != "http" && scheme != "https") i = last;
-		if (!valid_optional_port(host.substr(i))) return std::nullopt;
-	}
-	return unescape(host, Mode::host);
+	char *value = nullptr;
+	if (curl_url_get(url, name, &value, flags) != CURLUE_OK) return std::nullopt;
+	std::unique_ptr<char, decltype(&curl_free)> owned(value, curl_free);
+	return std::string(value);
 }
 
 } // namespace
 
-std::string query_escape(std::string_view s) { return escape(s, Mode::query_component); }
-std::string path_escape(std::string_view s) { return escape(s, Mode::path_segment); }
-std::optional<std::string> query_unescape(std::string_view s) { return unescape(s, Mode::query_component); }
-
-std::string URL::escaped_path() const
-{
-	if (!raw_path.empty() && valid_encoded(raw_path, Mode::path)) {
-		auto p = unescape(raw_path, Mode::path);
-		if (p && *p == path) return raw_path;
-	}
-	if (path == "*") return "*";
-	return escape(path, Mode::path);
-}
+std::string query_escape(std::string_view s) { return escape(s, Escape::query); }
+std::string path_escape(std::string_view s) { return escape(s, Escape::segment); }
 
 std::string URL::request_uri() const
 {
-	std::string result = opaque;
-	if (result.empty()) {
-		result = escaped_path();
-		if (result.empty()) result = "/";
-	} else if (result.starts_with("//")) {
-		result = scheme + ":" + result;
-	}
-	if (force_query || !raw_query.empty()) result += "?" + raw_query;
-	return result;
+	std::string uri = escaped_path.empty() ? "/" : escaped_path;
+	if (has_query) uri += "?" + raw_query;
+	return uri;
 }
 
 std::optional<URL> parse(std::string_view raw)
 {
-	std::string_view rest = raw, frag;
-	bool has_frag = false;
-	if (auto h = raw.find('#'); h != std::string_view::npos) {
-		rest = raw.substr(0, h);
-		frag = raw.substr(h + 1);
-		has_frag = true;
-	}
-	URL u;
-	for (unsigned char c : rest)
-		if (c < ' ' || c == 0x7f) return std::nullopt;
-	if (rest == "*") {
-		u.path = "*";
-	} else {
-		// getScheme
-		std::size_t i = 0;
-		bool scheme_found = false;
-		for (; i < rest.size(); i++) {
-			char c = rest[i];
-			if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) continue;
-			if ((c >= '0' && c <= '9') || c == '+' || c == '-' || c == '.') {
-				if (i == 0) break;
-				continue;
-			}
-			if (c == ':') {
-				if (i == 0) return std::nullopt;
-				scheme_found = true;
-			}
-			break;
-		}
-		if (scheme_found) {
-			for (char c : rest.substr(0, i)) u.scheme += static_cast<char>(c >= 'A' && c <= 'Z' ? c + 32 : c);
-			rest = rest.substr(i + 1);
-		}
-		if (rest.ends_with("?") && std::count(rest.begin(), rest.end(), '?') == 1) {
-			u.force_query = true;
-			rest.remove_suffix(1);
-		} else if (auto q = rest.find('?'); q != std::string_view::npos) {
-			u.raw_query = std::string(rest.substr(q + 1));
-			rest = rest.substr(0, q);
-		}
-		if (!rest.starts_with("/")) {
-			if (!u.scheme.empty()) {
-				u.opaque = std::string(rest);
-				goto fragment;
-			}
-			std::string_view segment = rest.substr(0, rest.find('/'));
-			if (segment.find(':') != std::string_view::npos) return std::nullopt;
-		}
-		if ((!u.scheme.empty() || !rest.starts_with("///")) && rest.starts_with("//")) {
-			std::string_view authority = rest.substr(2);
-			rest = {};
-			if (auto slash = authority.find('/'); slash != std::string_view::npos) {
-				rest = authority.substr(slash);
-				authority = authority.substr(0, slash);
-			}
-			auto at = authority.rfind('@');
-			auto host = parse_host(u.scheme, at == std::string_view::npos ? authority : authority.substr(at + 1));
-			if (!host) return std::nullopt;
-			if (at != std::string_view::npos) {
-				std::string_view userinfo = authority.substr(0, at);
-				if (!valid_userinfo(userinfo)) return std::nullopt;
-				auto colon = userinfo.find(':');
-				if (!unescape(userinfo.substr(0, colon), Mode::user_password)) return std::nullopt;
-				if (colon != std::string_view::npos && !unescape(userinfo.substr(colon + 1), Mode::user_password))
-					return std::nullopt;
-			}
-			u.host = *host;
-		}
-		auto path = unescape(rest, Mode::path);
-		if (!path) return std::nullopt;
-		u.path = *path;
-		if (escape(u.path, Mode::path) != rest) u.raw_path = std::string(rest);
-	}
-fragment:
-	if (has_frag && !frag.empty()) {
-		auto f = unescape(frag, Mode::fragment);
-		if (!f) return std::nullopt;
-		u.fragment = *f;
-	}
-	return u;
+	auto authority = raw.find("://");
+	if (authority == std::string_view::npos) return std::nullopt;
+	auto host_start = raw.substr(authority + 3);
+	if (host_start.empty() || host_start.find_first_of("/?#") == 0) return std::nullopt;
+	if (std::any_of(raw.begin(), raw.end(), [](unsigned char c) { return c < ' ' || c == 0x7f; })) return std::nullopt;
+
+	std::unique_ptr<CURLU, decltype(&curl_url_cleanup)> url(curl_url(), curl_url_cleanup);
+	if (!url || curl_url_set(url.get(), CURLUPART_URL, std::string(raw).c_str(), CURLU_PATH_AS_IS | CURLU_ALLOW_SPACE) != CURLUE_OK)
+		return std::nullopt;
+	auto scheme = part(url.get(), CURLUPART_SCHEME);
+	auto host = part(url.get(), CURLUPART_HOST);
+	if (!scheme || (*scheme != "http" && *scheme != "https") || !host || host->empty()) return std::nullopt;
+	auto suffix = host_start.find_first_of("/?#");
+	std::string escaped_path;
+	if (suffix != std::string_view::npos && host_start[suffix] == '/') escaped_path = part(url.get(), CURLUPART_PATH).value_or("");
+	auto path = unescape(escaped_path, false);
+	auto fragment = part(url.get(), CURLUPART_FRAGMENT);
+	if (!path || (fragment && !unescape(*fragment, false))) return std::nullopt;
+	if (!valid_escaped_path(escaped_path)) escaped_path = escape(*path, Escape::path);
+	auto query = part(url.get(), CURLUPART_QUERY, CURLU_GET_EMPTY);
+	return URL{std::move(*path), std::move(escaped_path), query.value_or(""), query.has_value()};
 }
 
 Values parse_query(std::string_view query)
@@ -410,9 +216,9 @@ Values parse_query(std::string_view query)
 			value = key.substr(eq + 1);
 			key = key.substr(0, eq);
 		}
-		auto k = query_unescape(key);
+		auto k = unescape(key, true);
 		if (!k) continue;
-		auto v = query_unescape(value);
+		auto v = unescape(value, true);
 		if (!v) continue;
 		m[*k].push_back(*v);
 	}

@@ -68,7 +68,7 @@ needs() {
     esac
 }
 pip install -q --retries 10 --timeout 120 \
-    tpu_mlir==1.30.2 paddlepaddle==3.0.0 paddle2onnx==2.0.1 pyyaml "numpy<2"
+    tpu_mlir==1.31 paddlepaddle==3.0.0 paddle2onnx==2.0.1 pyyaml "numpy<2"
 # (the last line counts without its newline too)
 while read -r name sha url || [ -n "$name" ]; do
     [ -n "$name" ] && [ "${name#\#}" = "$name" ] || continue

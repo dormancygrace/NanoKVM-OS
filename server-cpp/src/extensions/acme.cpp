@@ -1287,13 +1287,13 @@ Tls &tls()
 		d.load = [](const std::string &crt, const std::string &key) { return st::server_certificate().load(crt, key); };
 		d.served_leaf = []() -> std::optional<std::string> {
 			auto served = st::server_certificate().current();
-			if (!served.pair || served.pair->pair.chain.empty()) return std::nullopt;
-			return served.pair->pair.chain[0];
+			if (!served.pair) return std::nullopt;
+			return served.pair->pair.leaf.der;
 		};
 		d.pair_leaf = [](const std::string &crt, const std::string &key) -> std::optional<std::string> {
 			auto pair = st::load_certificate_pair(crt, key);
-			if (!pair || pair->pair.chain.empty()) return std::nullopt;
-			return pair->pair.chain[0];
+			if (!pair) return std::nullopt;
+			return pair->pair.leaf.der;
 		};
 		d.ensure_generated = [] { return st::ensure_server_certificate(default_cert, default_key, st::Paths{}, st::now()); };
 		d.describe = [](const std::string &crt, const std::string &key) -> std::optional<std::string> {

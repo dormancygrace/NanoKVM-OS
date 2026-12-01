@@ -166,7 +166,7 @@ deserve credit too when their authors can be identified.
 ### Hebrew starter
 
 Hebrew (עברית, he) has a partial translation of common interface labels and
-PicoClaw control messages in `locales/he.json`. Weblate uses the English source
+AI agent control messages in `locales/he.json`. Weblate uses the English source
 strings; do not copy English values into the Hebrew file as if they were
 translated. Untranslated strings fall back to English. This translation does
 not introduce a full right-to-left layout.

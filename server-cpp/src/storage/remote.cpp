@@ -29,6 +29,7 @@ struct RemoteSession {
 	std::string kind, name = "remote.iso", location, actor;
 	std::uint64_t size = 0;
 	bool mounted = false;  // under service().mu
+	bool replaces_card = false;  // the web page's connections replace an image from the card; Redfish and MCP do not
 	std::atomic<std::uint64_t> read_bytes{0};
 	Event closed, released;
 	std::shared_ptr<Context> ctx;  // URL sources: cancelled by close
@@ -77,7 +78,9 @@ Error reserve_remote(const std::shared_ptr<RemoteSession> &r)
 	if (require_active_usb_storage()) return Error::of("Enable USB storage before connecting an ISO");
 	std::string current;
 	if (go::read_file(mount_device, current)) return Error::of("Cannot read USB storage state");
-	if (!go::trim_space(current).empty()) return Error::of("Unmount the current image first", "in-use");
+	current = go::trim_space(current);
+	if (current == nbd_device) return Error::of("Remote media is already connected", "in-use");
+	if (!current.empty() && !r->replaces_card) return Error::of("Unmount the current image first", "in-use");
 	s.remote = r;
 	s.remote_error.clear();
 	s.remote_kind = r->kind;
@@ -138,17 +141,46 @@ Error serve_remote(const std::shared_ptr<RemoteSession> &r, Source &source, cons
 		Error err;
 		{
 			Service &s = service();
-			std::lock_guard lock(s.mu);
-			std::lock_guard h(gadget_mutex());
+			std::unique_lock lock(s.mu);
+			std::unique_lock h(gadget_mutex());
+			if (r->closed.fired()) return canceled_error();
 			err = require_active_usb_storage();
+			bool replaced = false;
 			if (!err) {
 				std::string current;
-				if (go::read_file(mount_device, current) || !go::trim_space(current).empty())
+				if (go::read_file(mount_device, current)) err = Error::of("USB medium changed while connecting");
+				else if (current = go::trim_space(current); current == nbd_device || (!current.empty() && !r->replaces_card))
 					err = Error::of("USB medium changed while connecting");
+				else if (!current.empty()) {
+					// An image from the card is replaced, as one card image replaces another; never by force: the
+					// computer may be using it.
+					if (eject_local_image(false))
+						err = Error::of("The computer is using the mounted image; eject it there or here first", "in-use");
+					else {
+						replaced = true;
+						record_medium(r->actor, "");
+					}
+				}
 			}
 			bool changed = false;
 			DriveRestore restore;
 			if (!err) err = set_drive(true, inquiry("remote"), changed, restore);
+			if (!err && replaced && !changed) {
+				// The computer must see the drive empty between two media of the same drive (mount_local_image).
+				h.unlock();
+				lock.unlock();
+				std::this_thread::sleep_for(medium_swap_pause);
+				lock.lock();
+				h.lock();
+				if (r->closed.fired()) err = canceled_error();
+				else err = require_active_usb_storage();
+				if (!err) {
+					std::string current;
+					if (go::read_file(mount_device, current) || !go::trim_space(current).empty())
+						err = Error::of("USB medium changed while connecting");
+				}
+				if (err) restore();
+			}
 			if (!err && (err = go::write_file(mount_device, nbd_device, 0600))) restore();
 			if (!err && changed) {
 				// A failed reconnection leaves the medium in: the cleanup ejects it, and the drive is put back
@@ -159,7 +191,7 @@ Error serve_remote(const std::shared_ptr<RemoteSession> &r, Source &source, cons
 			}
 			if (!err) r->mounted = true;
 		}
-		if (err) return Error::of("Could not connect the remote ISO to USB storage");
+		if (err) return err.tag == "in-use" || err.tag == "canceled" ? err : Error::of("Could not connect the remote ISO to USB storage");
 		if (mounted)
 			if (auto e = mounted()) return e;
 		for (;;) {
@@ -204,9 +236,10 @@ using Opener = std::function<std::unique_ptr<Source>(const std::shared_ptr<Conte
 
 // Reserves the drive and connects a URL source in a thread of its own; the session's ready gets the outcome.
 std::shared_ptr<RemoteSession> start_remote(const std::string &kind, const std::string &location, const std::string &actor,
-                                            Opener open, Error &error)
+                                            Opener open, Error &error, bool replaces_card = false)
 {
 	auto r = std::make_shared<RemoteSession>();
+	r->replaces_card = replaces_card;
 	r->kind = kind;
 	r->location = location;
 	r->actor = actor;
@@ -722,7 +755,7 @@ void connect_remote_url(http::Request &req, http::Response &res, const std::stri
 	std::string actor = web_actor(req);
 	http::defer(req, res, [kind, actor, open = std::move(open)](http::Response &out) {
 		Error err;
-		if (!start_remote(kind, "", actor, open, err)) {
+		if (!start_remote(kind, "", actor, open, err, true)) {
 			out.json(409, "{\"code\":-2,\"msg\":" + api::quote(err.text) + "}");
 			return;
 		}
@@ -809,6 +842,7 @@ void add_remote_routes(http::Router &router)
 	router.ws("/api/storage/remote/connect", auth::guarded_ws([](http::Request &req, http::Response &) -> std::shared_ptr<http::WsHandler> {
 		auto h = std::make_shared<BrowserHandler>();
 		h->session = std::make_shared<RemoteSession>();
+		h->session->replaces_card = true;
 		h->session->kind = "browser";
 		h->session->actor = web_actor(req);
 		return h;

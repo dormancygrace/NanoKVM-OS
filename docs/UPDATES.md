@@ -118,8 +118,8 @@ repository line (before 3.5.0) can update.
 Use **Settings → Software → Packages**, or `apk add NAME` / `apk del NAME`.
 APK resolves dependencies and verifies signatures. AI → Text recognition
 installs and removes the OCR models of each language from the signed add-on
-repository. AI → PicoClaw installs PicoClaw and Settings → System → Security
-installs acme.sh, both from their upstream release downloads.
+repository, and AI → ZeroClaw the `nanokvm-zeroclaw` add-on from it. Settings → System → Security
+installs acme.sh from its upstream release download.
 
 New full SD images use the OS release version. A package-only hotfix does not
 require a new image; the latest-image link continues to offer the newest

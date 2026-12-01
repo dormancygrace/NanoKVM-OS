@@ -47,6 +47,9 @@ struct Request {
 	std::string route;   // the matched route's pattern ("" when none matched)
 
 	std::optional<Auth> auth;
+	// What the route's check (CheckedHandler) noted when the headers were accepted, for its handler: the body may
+	// arrive much later. Unset when the check has not run (a request without a body).
+	std::optional<std::uint64_t> noted;
 
 	std::string param(std::string_view name) const;
 	// The value of a query parameter (first occurrence, %-decoded); empty when absent.

@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useRef } from 'react';
+import { message } from 'antd';
 import { useAtomValue } from 'jotai';
+import { useTranslation } from 'react-i18next';
 
 import { getOperatingSystem } from '@/lib/browser.ts';
+import { getAppliedCapabilities, subscribeCapabilities } from '@/lib/hid-capabilities.ts';
 import { KeyboardReport } from '@/lib/keyboard.ts';
-import { isModifier } from '@/lib/keymap';
+import { isModifier, isUnsendableKey, setKeyboardMaxUsage } from '@/lib/keymap';
 import { client, MessageEvent } from '@/lib/websocket.ts';
+import { agentTakeoverStateAtom } from '@/jotai/agent.ts';
 import { isKeyboardEnableAtom } from '@/jotai/keyboard.ts';
-import { picoclawTakeoverStateAtom } from '@/jotai/picoclaw.ts';
 
 import { Recorder } from './recorder.tsx';
 import { useAltGr } from './useAltGr.ts';
@@ -22,11 +25,25 @@ export const Keyboard = () => {
   const os = getOperatingSystem();
 
   const isKeyboardEnabled = useAtomValue(isKeyboardEnableAtom);
-  const picoclawTakeoverState = useAtomValue(picoclawTakeoverStateAtom);
+  const agentTakeoverState = useAtomValue(agentTakeoverStateAtom);
 
+  const { t } = useTranslation();
   const keyboardRef = useRef(new KeyboardReport());
   const pressedKeys = useRef(new Set<string>());
   const isComposing = useRef(false);
+  // Keys of the HID-only profile's missing range, each reported once.
+  const reportedUnsendable = useRef(new Set<string>());
+
+  // The keys the applied USB profile's keyboard takes, kept current for every
+  // viewer by lib/hid-capabilities.
+  useEffect(() => {
+    function update() {
+      const capabilities = getAppliedCapabilities();
+      if (capabilities) setKeyboardMaxUsage(capabilities.keyboardMaxUsage);
+    }
+    update();
+    return subscribeCapabilities(update);
+  }, []);
 
   // Send key event helper
   const sendKeyEvent = useCallback((type: 'keydown' | 'keyup', code: string) => {
@@ -46,7 +63,7 @@ export const Keyboard = () => {
   altGrRef.current = altGr;
 
   useEffect(() => {
-    if (!picoclawTakeoverState.active) {
+    if (!agentTakeoverState.active) {
       return;
     }
 
@@ -55,7 +72,7 @@ export const Keyboard = () => {
     leaderKeyRef.current.reset();
     altGrRef.current.reset();
     sendReport(keyboardRef.current.reset());
-  }, [picoclawTakeoverState.active]);
+  }, [agentTakeoverState.active]);
 
   useEffect(() => {
     document.addEventListener('keydown', handleKeyDown);
@@ -74,6 +91,14 @@ export const Keyboard = () => {
 
       const code = normalizeKeyCode(event, os);
       if (!code || pressedKeys.current.has(code)) return;
+
+      if (isUnsendableKey(code)) {
+        if (!reportedUnsendable.current.has(code)) {
+          reportedUnsendable.current.add(code);
+          void message.info(t('keyboard.unsendableKey', { key: code }));
+        }
+        return;
+      }
 
       if (code === 'CapsLock' && os === 'macOS') {
         sendKeyEvent('keydown', code);
@@ -182,7 +207,7 @@ export const Keyboard = () => {
 
       releaseKeys();
     };
-  }, [isKeyboardEnabled, os, sendKeyEvent]);
+  }, [isKeyboardEnabled, os, sendKeyEvent, t]);
 
   return (
     <>

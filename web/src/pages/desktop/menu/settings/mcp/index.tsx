@@ -31,7 +31,7 @@ export const MCP = () => {
   const [config, setConfig] = useState<MCPConfig>({
     enabled: false,
     apiKey: '',
-    controlMode: 'picoclaw',
+    controlMode: 'agent',
     transitioning: false
   });
   const [isLoading, setIsLoading] = useState(false);

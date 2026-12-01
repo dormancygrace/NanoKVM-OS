@@ -1,11 +1,11 @@
 import { atom } from 'jotai';
 
-export type AIControlMode = 'off' | 'mcp' | 'picoclaw';
+export type AIControlMode = 'off' | 'mcp' | 'agent';
 
 export type AIControlStatus = {
   mode: AIControlMode;
   transitioning: boolean;
-  canControlPicoclaw: boolean;
+  canControlAgent: boolean;
   changedAt?: string;
   lastError?: string;
   source?: string;
@@ -31,7 +31,7 @@ export function normalizeAIControlStatus(value: unknown, source?: string): AICon
 
   const transitioning = readBoolean(control?.transitioning ?? record.transitioning) ?? false;
   const explicitCanControl = readBoolean(
-    control?.can_control ?? record.can_control ?? record.canControlPicoclaw
+    control?.can_control ?? record.can_control ?? record.canControlAgent
   );
   const deviceWrite = readBoolean(capabilities?.device_write);
   const changedAt = readString(control?.changed_at ?? control?.changedAt ?? record.changed_at);
@@ -41,8 +41,8 @@ export function normalizeAIControlStatus(value: unknown, source?: string): AICon
   return {
     mode,
     transitioning,
-    canControlPicoclaw:
-      explicitCanControl ?? deviceWrite ?? (mode === 'picoclaw' && transitioning !== true),
+    canControlAgent:
+      explicitCanControl ?? deviceWrite ?? (mode === 'agent' && transitioning !== true),
     changedAt,
     lastError,
     source: source ?? payloadSource
@@ -50,7 +50,7 @@ export function normalizeAIControlStatus(value: unknown, source?: string): AICon
 }
 
 function parseAIControlMode(value: unknown): AIControlMode | null {
-  if (value === 'off' || value === 'mcp' || value === 'picoclaw') {
+  if (value === 'off' || value === 'mcp' || value === 'agent') {
     return value;
   }
 

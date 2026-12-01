@@ -22,7 +22,7 @@ export const Paste = () => {
   const [isReadingClipboard, setIsReadingClipboard] = useState(false);
   const [langue, setLangue] = useState(() => {
     const saved = storage.getPasteLayout();
-    return ['en', 'de', 'fr', 'ru', 'es'].includes(saved) ? saved : 'en';
+    return ['en', 'de', 'fr', 'ru', 'es', 'ja'].includes(saved) ? saved : 'en';
   });
   const [speed, setSpeed] = useState(storage.getPasteSpeed);
   const [status, setStatus] = useState<InputStatus>('');
@@ -36,7 +36,8 @@ export const Paste = () => {
     { value: 'de', label: t('keyboard.dropdownGerman') },
     { value: 'fr', label: t('keyboard.dropdownFrench') },
     { value: 'ru', label: t('keyboard.dropdownRussian') },
-    { value: 'es', label: t('keyboard.dropdownSpanish') }
+    { value: 'es', label: t('keyboard.dropdownSpanish') },
+    { value: 'ja', label: t('keyboard.dropdownJapanese') }
   ];
 
   useEffect(() => {
@@ -198,7 +199,7 @@ export const Paste = () => {
         if (code === 0x20ac) continue;
         return false;
       } else {
-        // For English/German, only allow ASCII
+        // For English, German and Japanese, only allow ASCII
         if (code <= 0x7f) continue;
         return false;
       }

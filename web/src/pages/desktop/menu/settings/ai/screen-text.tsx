@@ -61,7 +61,7 @@ const languageInstalled = (settings: ScreenTextSettings | null, language: string
   settings?.languages.some((lang) => lang.name === language && lang.installed) ?? false;
 
 // Settings > AI > Text recognition: reading the text on the screen with the
-// TPU, on or off for the toolbar button, MCP and PicoClaw together, and the
+// TPU, on or off for the toolbar button, MCP and the AI agent together, and the
 // languages whose models are installed. The models are downloaded from the
 // NanoKVM add-on repository on request. Each read picks its language (the
 // reading dialog remembers the last one).

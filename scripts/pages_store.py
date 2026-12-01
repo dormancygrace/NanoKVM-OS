@@ -31,7 +31,7 @@ _spec.loader.exec_module(a)
 BASE = a.PAGES_URL
 CATALOG = 'package-store/catalog.json'
 LIMIT = 950_000_000  # Leave headroom below the published Pages 1 GB limit.
-WORKFLOWS = {'release.yml': 'os', 'rustdesk.yml': 'addon', 'addon.yml': 'addon', 'zerotier.yml': 'addon'}
+WORKFLOWS = {'release.yml': 'os', 'rustdesk.yml': 'addon', 'addon.yml': 'addon', 'zerotier.yml': 'addon', 'zeroclaw.yml': 'addon'}
 BRIDGE = 'v4.3.2'
 # Original stable and beta URLs are embedded in already-installed updaters.
 # Both stop at the bridge; only its new updater can opt in to v5.

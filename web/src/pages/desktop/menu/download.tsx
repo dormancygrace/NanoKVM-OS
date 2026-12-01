@@ -185,7 +185,9 @@ export const DownloadImage = ({
           if (rsp.data.status === 'failed') {
             remoteDownloadActive.current = false;
             setIsRemoteDownloading(false);
-            setLog(t('download.failed'));
+            setLog(
+              rsp.data.error ? `${t('download.failed')}: ${rsp.data.error}` : t('download.failed')
+            );
             stopStatusPolling();
           }
           if (rsp.data.status === 'success') {

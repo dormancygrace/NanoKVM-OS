@@ -1,6 +1,6 @@
 pkgname=nanokvm-openssl3
 pkgver=${PKGVER:-0.1.0}
-pkgrel=0
+pkgrel=1
 pkgdesc="OpenSSL 3.5 LTS runtime built for the C906 with -O3"
 url="https://openssl-library.org/"
 arch="riscv64"

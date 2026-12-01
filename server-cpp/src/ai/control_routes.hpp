@@ -1,8 +1,8 @@
 #pragma once
 
 // The AI control mode routes of router/control.go (administrators): GET /api/ai/control/status answers the mode,
-// PUT /api/ai/control/mode switches it (off, mcp or picoclaw): the side giving up control is preempted (MCP's
-// operation and PicoClaw's operations and sessions), its runtime stopped when MCP takes over, the HID state released.
+// PUT /api/ai/control/mode switches it (off, mcp or agent): the side giving up control is preempted (MCP's
+// operation and the agent's operations and chats), the agent's chats closed when MCP takes over, the HID state released.
 
 #include "http/router.hpp"
 

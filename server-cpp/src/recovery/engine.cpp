@@ -122,7 +122,8 @@ Error validate_plan(const Plan &p)
 	if (p.changes)
 		for (const auto &c : *p.changes) {
 			if (!p.covers_path(c.path)) return "recovery change outside the plan's settings groups";
-			if ((!allowed(c.path) && c.path != "etc/shadow" && c.path != "etc/kvm/.jwt_secret" && c.path != "etc/kvm/.picoclaw_internal_token") ||
+			if ((!allowed(c.path) && c.path != "etc/shadow" && c.path != "etc/kvm/.jwt_secret" && c.path != "etc/kvm/.agent_internal_token" &&
+			     c.path != "etc/kvm/.picoclaw_internal_token") ||
 			    seen.count(c.path))
 				return "invalid recovery destination";
 			seen.insert(c.path);
@@ -283,7 +284,7 @@ bool Engine::prepare(const Archive *a, const Options &o, Plan &p, Preview &v, Er
 		if (cfg) desired[cfg->path] = *cfg;
 	}
 	desired["etc/kvm/.jwt_secret"] = std::nullopt;
-	if (o.action == "reset" || o.mode == "device") desired["etc/kvm/.picoclaw_internal_token"] = std::nullopt;
+	if (o.action == "reset" || o.mode == "device") desired["etc/kvm/.agent_internal_token"] = std::nullopt;
 	if (auto it = desired.find("etc/kvm/server.yaml"); it != desired.end() && it->second) {
 		auto out = yamledit::reset_web_settings(it->second->data.value_or(""), error);
 		if (!out) return false;
@@ -653,7 +654,6 @@ Error boot()
 			auto r = apkrun::combined_output(cmd);
 			if (!r.ok) return "APK reset failed: " + r.error + " (" + gostr::trim_space(r.output) + ")";
 		}
-		if (auto e2 = write("/", "usr/bin/picoclaw", nullptr); !e2.empty()) return e2;
 		return remove_acme_binaries("/");
 	});
 }

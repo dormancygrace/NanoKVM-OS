@@ -15,6 +15,7 @@
 #include "common/log.hpp"
 #include "common/loop.hpp"
 #include "common/process.hpp"
+#include "http/multipart.hpp"
 #include "http/upload.hpp"
 
 #include <glaze/glaze.hpp>
@@ -423,7 +424,7 @@ struct DownloadService {
 	std::mutex mu;
 	std::shared_ptr<Context> cancel;
 	std::shared_ptr<Event> done;
-	std::string status = "idle", file, percentage;
+	std::string status = "idle", file, percentage, error;
 	TransferProgress progress;
 };
 DownloadService &downloads()
@@ -456,6 +457,7 @@ std::shared_ptr<Event> begin_download(const std::string &file, std::shared_ptr<C
 	s.done = done;
 	s.status = "in_progress";
 	s.file = file;
+	s.error.clear();
 	s.percentage.clear();
 	s.progress = {};
 	return done;
@@ -478,7 +480,7 @@ void set_download_progress(const std::shared_ptr<Event> &done, const TransferPro
 	}
 }
 
-void finish_download(const std::shared_ptr<Event> &done, const std::string &status)
+void finish_download(const std::shared_ptr<Event> &done, const std::string &status, const std::string &error = {})
 {
 	auto &s = downloads();
 	{
@@ -487,6 +489,7 @@ void finish_download(const std::shared_ptr<Event> &done, const std::string &stat
 		s.cancel = nullptr;
 		s.done = nullptr;
 		s.status = status;
+		s.error = status == "failed" ? error : std::string();
 		s.file.clear();
 		s.percentage.clear();
 		s.progress = {};
@@ -496,11 +499,12 @@ void finish_download(const std::shared_ptr<Event> &done, const std::string &stat
 }
 
 std::string status_json(const std::string &status, const std::string &file, const std::string &percentage,
-                        const TransferProgress &p = {})
+                        const TransferProgress &p = {}, const std::string &error = {})
 {
 	return "{\"downloadedBytes\":" + std::to_string(p.bytes) + ",\"totalBytes\":" + std::to_string(p.total) +
 	       ",\"bytesPerSecond\":" + go::json_float(p.bytes_per_second) + ",\"status\":" + gojson::quote(status) +
-	       ",\"file\":" + gojson::quote(file) + ",\"percentage\":" + gojson::quote(percentage) + "}";
+	       ",\"file\":" + gojson::quote(file) + ",\"percentage\":" + gojson::quote(percentage) +
+	       ",\"error\":" + gojson::quote(error) + "}";
 }
 
 Error install(const std::function<bool()> &canceled, const std::string &temp, const std::string &filename)
@@ -737,7 +741,7 @@ void complete_image_download(const std::shared_ptr<Event> &done, const Error &er
 		status = "failed";
 		log::error("Failed to download image: {}", err.text);
 	}
-	finish_download(done, status);
+	finish_download(done, status, err.text);
 }
 
 void download_remote_image(const std::shared_ptr<Context> &ctx, const std::shared_ptr<Event> &done, const std::string &url,
@@ -756,6 +760,7 @@ void download_remote_image(const std::shared_ptr<Context> &ctx, const std::share
 	int close_errno = ::close(fd) == 0 ? 0 : errno;
 	if (ctx->canceled()) err = Error::of("context canceled", "canceled");
 	else if (!err && close_errno) err = Error::of("close downloaded image failed: " + go::path_error("close", temp, close_errno));
+	if (!err) err = validate_uploaded_image(temp, filename);
 	if (!err) {
 		err = install([ctx] { return ctx->canceled(); }, temp, filename);
 		if (err && ctx->canceled()) err = Error::of("context canceled", "canceled");
@@ -791,7 +796,7 @@ public:
 				auto self = weak.lock();
 				return self && self->part_data(data);
 			},
-			[weak] {
+			[weak](std::size_t, std::size_t) {
 				auto self = weak.lock();
 				return self && self->end_part();
 			}});
@@ -817,7 +822,7 @@ public:
 	void end(http::Request &) override
 	{
 		if (answered_ || file_done_) return;
-		if (!stream_.finish()) return fail(in_file_ ? "unexpected EOF" : "failed to read part");
+		if (!stream_->finish()) return fail(in_file_ ? "unexpected EOF" : "failed to read part");
 		fail("file is required");
 	}
 
@@ -839,7 +844,7 @@ public:
 private:
 	void feed(std::string_view chunk)
 	{
-		if (!stream_.feed(chunk) && !answered_ && !file_done_) fail(in_file_ ? "unexpected EOF" : "failed to read part");
+		if (!stream_->feed(chunk) && !answered_ && !file_done_) fail(in_file_ ? "unexpected EOF" : "failed to read part");
 	}
 
 	bool begin_part(const std::string &name, const std::optional<std::string> &filename)
@@ -891,7 +896,11 @@ private:
 		// The budget writer: what fits is written, then the space error.
 		bool over = static_cast<std::int64_t>(data.size()) > budget_ - written_;
 		std::string_view fits = over ? data.substr(0, static_cast<std::size_t>(budget_ - written_)) : data;
-		if (!fits.empty()) writer_->write(fits);
+		if (!fits.empty() && !writer_->write(fits)) {
+			// The card refused an earlier part: the upload ends now, not after the whole body (as the Go server).
+			fail("write " + temp_ + ": " + go::to_lower(writer_->failure()));
+			return false;
+		}
 		written_ += static_cast<std::int64_t>(fits.size());
 		if (over) {
 			fail(err_image_space);
@@ -978,7 +987,7 @@ private:
 	std::shared_ptr<Event> done_;
 	std::optional<std::string> expected_;
 	std::int64_t content_length_, request_limit_, body_ = 0, budget_ = 0, written_ = 0;
-	http::MultipartStream stream_ = *http::MultipartStream::make("multipart/form-data; boundary=x", {});
+	std::optional<http::MultipartStream> stream_;
 	std::string filename_, temp_;
 	std::shared_ptr<http::FileWriter> writer_;
 	std::unique_ptr<Sha256> hasher_;
@@ -1096,6 +1105,8 @@ void start_downloads()
 		if (!err && ::fsync(fd) != 0) err = Error::path("sync", job.path, errno);
 		int close_errno = ::close(fd) == 0 ? 0 : errno;
 		if (!err && close_errno) err = Error::path("close", job.path, close_errno);
+		if (!err && ctx->canceled()) err = Error::of("context canceled", "canceled");
+		if (!err) err = validate_uploaded_image(job.path, job.filename);
 		if (!err) err = install([ctx] { return ctx->canceled(); }, job.path, job.filename);
 		// A finished attempt has no checkpoint any more; a crash still keeps it.
 		::unlink(job.path.c_str());
@@ -1162,14 +1173,17 @@ void add_download_routes(http::Router &router)
 		// The name lands in /data: only images the storage page lists.
 		std::string filename = go::base(u->path);
 		if (auto e = validate_image_filename(filename)) return api::err(res, -1, "invalid url: " + e.text);
-		auto ctx = Context::make();
-		Error err;
-		auto done = begin_download(*file, ctx, err);
-		if (!done) return api::err(res, -1, err.text);
-		std::thread([ctx, done, url = *file, expected, filename] {
-			download_remote_image(ctx, done, url, expected, filename);
-		}).detach();
-		api::send(res, 0, "success", status_json("in_progress", *file, ""));
+		http::defer(req, res, [url = *file, expected, filename](http::Response &out) {
+			if (auto e = check_image_unused(go::join(image_directory, filename))) return api::err(out, -1, e.text);
+			auto ctx = Context::make();
+			Error err;
+			auto done = begin_download(url, ctx, err);
+			if (!done) return api::err(out, -1, err.text);
+			std::thread([ctx, done, url, expected, filename] {
+				download_remote_image(ctx, done, url, expected, filename);
+			}).detach();
+			api::send(out, 0, "success", status_json("in_progress", url, ""));
+		});
 	}, admin));
 	router.add("POST", "/api/download/image/cancel", auth::guarded([](http::Request &req, http::Response &res) {
 		std::shared_ptr<Context> cancel;
@@ -1190,7 +1204,7 @@ void add_download_routes(http::Router &router)
 	router.add("GET", "/api/download/image/status", auth::guarded([](http::Request &, http::Response &res) {
 		auto &s = downloads();
 		std::lock_guard lock(s.mu);
-		api::send(res, 0, "success", status_json(s.status, s.file, s.percentage, s.progress));
+		api::send(res, 0, "success", status_json(s.status, s.file, s.percentage, s.progress, s.error));
 	}, admin));
 	router.add("GET", "/api/download/image/enabled", auth::guarded([](http::Request &, http::Response &res) {
 		// access(2) answers EROFS on a read-only mount without writing: a probe file would mark the exFAT volume

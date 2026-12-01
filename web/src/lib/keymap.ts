@@ -238,7 +238,24 @@ export function getModifierBit(code: string): number {
   return ModifierMap[code] ?? 0;
 }
 
-// Get keycode for code
+// The largest key usage the remote keyboard takes (GET /api/hid/capabilities):
+// 0xE7 in the normal USB profile, 0x65 in the HID-only compatibility profile,
+// whose boot keyboard descriptor ends there. A host drops larger codes, so
+// they are not sent.
+let keyboardMaxUsage = 0xe7;
+
+export function setKeyboardMaxUsage(max: number) {
+  if (Number.isInteger(max) && max >= 0x65 && max <= 0xe7) keyboardMaxUsage = max;
+}
+
+// Get keycode for code: undefined for keys the remote keyboard cannot send.
 export function getKeycode(code: string): number | undefined {
-  return KeycodeMap[code];
+  const keycode = KeycodeMap[code];
+  return keycode !== undefined && keycode <= keyboardMaxUsage ? keycode : undefined;
+}
+
+// A key the keymap knows that the current USB profile's keyboard cannot send.
+export function isUnsendableKey(code: string): boolean {
+  const keycode = KeycodeMap[code];
+  return keycode !== undefined && keycode > keyboardMaxUsage;
 }

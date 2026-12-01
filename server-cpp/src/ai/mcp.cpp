@@ -207,7 +207,8 @@ void plain_schema(Tool &tool)
 
 bool host_tool(const std::string &name)
 {
-	return name == "power" || name == "press_system_key" || name == "virtual_media" || name == "wake_on_lan";
+	const tools::Info *info = tools::find(name);
+	return info && info->host;
 }
 bool media_tool(const std::string &name) { return name == "press_media_key" || name == "press_system_key"; }
 

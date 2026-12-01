@@ -5,14 +5,14 @@
  * ones after it (docs/KERNEL-HOT-TEXT.md).
  */
 		/*
-		 * The list starts at a fixed offset in the I-cache way (0x740), not where the code before it
+		 * The list starts at a fixed offset in the I-cache way (0x780), not where the code before it
 		 * ends: when the scheduler core grew by a few bytes, the list followed it by a line and every
 		 * path changed. The location counter counts from the start of .text, which lies at 0x2000 in the
 		 * way; the assertion stops the build if that ever changes.
 		 */
-		. = ALIGN(. - 0x2740, 0x4000) + 0x2740;
+		. = ALIGN(. - 0x2780, 0x4000) + 0x2780;
 		__hot_list = .;
-		ASSERT((ABSOLUTE(__hot_list) & 0x3fff) == 0x740, "hot-text.lds: the hot list is not at 0x740 in the I-cache way");
+		ASSERT((ABSOLUTE(__hot_list) & 0x3fff) == 0x780, "hot-text.lds: the hot list is not at 0x780 in the I-cache way");
 		KEEP(*(.text.riscv_v_context_nesting_end))
 		. = MAX(., __hot_list + 0x1c0);
 		KEEP(*(.text.riscv_v_context_nesting_start))

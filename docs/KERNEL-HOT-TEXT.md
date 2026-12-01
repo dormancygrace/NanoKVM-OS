@@ -31,7 +31,7 @@ At the start of `.text` (`arch/riscv/kernel/vmlinux.lds.S`):
 2. the scheduler core: `kernel/sched/core.o`'s `.sched.text` (`__schedule`,
    `schedule`), then the rest of `.sched.text`, which keeps its bounds;
 3. the listed functions, starting at a fixed offset in the I-cache way
-   (0x740): the functions shared by the system-call paths, then each path's own
+   (0x780): the functions shared by the system-call paths, then each path's own
    functions (pipe, read, write, stat, open, getppid, page fault, Ethernet and
    Wi-Fi send and receive), so that a path is the shared block plus one run.
    The shared block and the pipe path have a spare line after each function.
@@ -252,6 +252,32 @@ TCP receive, TCP send and UDP receive over Wi-Fi at 20 Mbit/s had the same C906 
 within the spread between runs. That path runs `tcp_queue_rcv`, `tcp_data_queue` and `tcp_try_rmem_schedule`
 thousands of times per second but the GRO functions rarely; Ethernet receive, which runs `dev_gro_receive` and
 `gro_receive_skb` for every packet, was not measured.
+
+## The list start for Linux 7.3.7
+
+Linux 7.3.7 changed scheduler functions on the pipe and context-switch paths in place: `try_to_wake_up` is
+68 bytes longer from its ninth line on, `__schedule` 10 bytes from its fourth, and the load-average functions
+differ from their first instruction. With the list where it was (0x740 in the I-cache way), a pipe round trip
+took about 2 µs longer than with Linux 7.3.6, and a context switch between two processes calling `sched_yield()`
+had 14.5 I-cache misses instead of 10.1. As after Linux 7.3.6, the best start of the list moved with the
+scheduler code: it now begins one line later, at 0x780, and the code before it is unchanged.
+
+Release kernels, the previous Linux 7.3.6 and 7.3.7 with each list start, booted in turn (pathbench and the
+pipe/page-fault bench; cycles and I-cache misses per context switch from the C906 PMU, the `sched_yield()`
+partner yielding throughout; ranges over the boots: 7.3.6 three, 0x740 and 0x780 two, 0x700 and 0x7c0 one):
+
+| Path | 7.3.6 | 0x700 | 0x740 | 0x780 (now) | 0x7c0 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| pipe round trip | 22.8–25.2 µs | 24.4–25.0 µs | 25.5–25.8 µs | 23.3–23.9 µs | 26.4 µs |
+| `open()`+`close()`, 1 / 4 / 8 components | 5.5–6.3 / 6.3–6.9 / 7.1–7.9 µs | 6.8–7.6 / 7.7–8.5 / 8.6–9.4 µs | 5.4–6.5 / 6.1–7.3 / 7.1–8.3 µs | 4.9–5.0 / 5.6–5.7 / 6.5–7.3 µs | 5.5 / 6.3 / 7.2 µs |
+| `stat()` of a missing name | 5.23–5.28 µs | 5.72–5.76 µs | 5.22–5.30 µs | 5.31–5.35 µs | 5.24 µs |
+| anonymous page fault | 18.4–18.5 µs | 18.2–18.3 µs | 18.5–18.6 µs | 18.3–18.4 µs | 18.4 µs |
+| `sched_yield()` switch, I-cache misses | 10.1 | 9.6 | 14.5 | 12.6–12.9 | 8.9 |
+
+`stat()` with names of 1, 4 and 8 components stayed within 0.05 µs. At 0x780 a pipe round trip is back at its
+7.3.6 time and `open()` is 10 % faster, for 0.08 µs more in `stat()` of a missing name. Pinning
+`try_to_wake_up` one line earlier instead, so that its moved tail returns to its old cache sets, made a pipe
+round trip 2 µs slower still.
 
 ## Changing the list
 

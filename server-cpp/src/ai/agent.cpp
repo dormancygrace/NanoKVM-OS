@@ -1020,13 +1020,15 @@ void mcp_handler(http::Request &req, http::Response &res, std::uint64_t ticket)
 		if (tool == "screenshot" && ok && !jpeg.empty()) {
 			// The page shows what the agent saw. The message says a picture follows; the picture is the next
 			// binary message, as its bytes: only screenshots are sent as binary messages, so the page pairs them.
+			// The two are queued as one: another screenshot that ends at the same moment (the handlers run on
+			// several threads) cannot put its message between them.
 			Value image = Value::object();
 			image.set("mime_type", Value::string("image/jpeg"));
 			image.set("bytes", Value::number(static_cast<double>(jpeg.size())));
 			Value payload = Value::object();
 			payload.set("content", Value::string("screenshot captured"));
 			payload.set("image", image);
-			if (!down->send_text(gateway_message("observation", new_uuid(), sid, now_ms(), payload)) || !down->send_binary(jpeg))
+			if (!down->send_with_bytes(gateway_message("observation", new_uuid(), sid, now_ms(), payload), jpeg))
 				log::warn("failed to deliver the agent observation message");
 			return;
 		}

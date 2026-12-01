@@ -40,8 +40,10 @@ struct Link {
 	virtual ~Link() = default;
 	// Sends a text message; false when the connection is gone.
 	virtual bool send_text(const std::string &data) = 0;
-	// Sends bytes as they are (a binary message); false when the connection is gone or cannot carry them.
-	virtual bool send_binary(std::string_view /*data*/) { return false; }
+	// Sends a text message and, right after it, the bytes it announces as a binary message. The two are queued as
+	// one: no other message of this link comes between them, whichever threads send meanwhile. false when the
+	// connection is gone or cannot carry bytes.
+	virtual bool send_with_bytes(const std::string & /*text*/, std::string_view /*bytes*/) { return false; }
 	// Sends a close frame with code and reason and drops the connection.
 	virtual void close(int code, const std::string &reason) = 0;
 };

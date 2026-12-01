@@ -405,14 +405,24 @@ struct Downstream : agent::Link {
 		std::atomic<bool> open{true};
 	};
 	std::shared_ptr<State> state = std::make_shared<State>();
-	bool send_text(const std::string &data) override { return send(data, false); }
-	bool send_binary(std::string_view data) override { return send(data, true); }
-	// The message is made here, on the caller's thread: the one copy of the data on its way to the socket.
-	bool send(std::string_view data, bool binary)
+	// The messages are made here, on the caller's thread: the one copy of the data on its way to the socket.
+	bool send_text(const std::string &data) override
 	{
 		if (!state->open) return false;
-		loop::post([s = state, message = http::make_message(data, binary)] {
+		loop::post([s = state, message = http::make_message(data, false)] {
 			if (s->open && s->ws && !s->ws->closing()) s->ws->send(message);
+		});
+		return true;
+	}
+	// One job of the loop queues both: tool calls end on several threads at once, and two jobs would let another
+	// call's text come between a text and its bytes (the page pairs them by their order).
+	bool send_with_bytes(const std::string &text, std::string_view bytes) override
+	{
+		if (!state->open) return false;
+		loop::post([s = state, head = http::make_message(text, false), body = http::make_message(bytes, true)] {
+			if (!s->open || !s->ws || s->ws->closing()) return;
+			s->ws->send(head);
+			if (!s->ws->closing()) s->ws->send(body);
 		});
 		return true;
 	}

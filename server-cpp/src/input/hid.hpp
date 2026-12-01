@@ -26,6 +26,11 @@
 
 namespace nkos::input::hid {
 
+// Where the HID device files are (the name without its number: keyboard 0, relative mouse 1, absolute mouse 2), the
+// USB settings' flags and the gadget's configuration. The tests point them at a directory of their own before
+// start().
+inline std::string device_prefix = "/dev/hidg", flags_dir = "/etc/kvm/usb", gadget_dir = "/sys/kernel/config/usb_gadget/g0";
+
 // What became of a report, for a writer that must know (Report::outcome): written; failed (a write was tried and
 // did not succeed: what the computer got is uncertain); off (its USB function is off: a disabled function takes a
 // report and sends nothing); refused (its reservation no longer held when its turn came: nothing was written);

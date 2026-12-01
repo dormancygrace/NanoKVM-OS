@@ -3,7 +3,8 @@
 # runs them. glaze, rapidyaml and libwebsockets are the versions pinned in platform/sources.lock, downloaded once into
 # BUILD_DIR and checked against their sha256; libwebsockets is configured as server-cpp/build-libwebsockets.sh does,
 # for the host. Each test links only the units it reaches (--gc-sections), no device library.
-# Needs g++ with C++23, cmake, ninja, OpenSSL 3.2 or later (headers), libcrypt, curl, patch, openssl and ssh-keygen.
+# Needs g++ with C++23, cmake, ninja, OpenSSL 3.2 or later (headers), libcrypt, curl, patch, openssl, ssh-keygen and
+# python3 (the agent's stand-in).
 set -euo pipefail
 tests=$(cd "$(dirname "$0")" && pwd)
 src=$tests/../src
@@ -51,8 +52,8 @@ if [ ! -f "$b/lws.stamp" ] || [ "$(cat "$b/lws.stamp")" != "$lws_stamp" ]; then
 fi
 
 # The server units the tests reach, as one archive.
-units="api/multipart auth/brute_force auth/jwt auth/password auth/session auth/store auth/totp bmc/config bmc/ipmi
-	bmc/redfish common/fs common/log common/loop common/oserr common/path common/process common/text config/config config/yaml http/multipart http/router network/util osupdate/osupdate
+units="ai/agent_acp ai/agent_store ai/files ai/json api/multipart auth/brute_force auth/jwt auth/password auth/session auth/store auth/totp bmc/config bmc/ipmi
+	bmc/redfish common/fs common/log common/loop common/oserr common/path common/process common/text config/config config/yaml http/multipart http/router input/control input/hid network/util osupdate/osupdate
 	storage/download storage/go storage/userdisk system/ssh_keys system/tls_x509"
 flags=(-std=c++23 -O1 -pthread -ffunction-sections -fdata-sections -I"$src" -I"$b/glaze/include" -I"$b/inc"
 	-I"$b/lws/include" -I"$b/multipart" -I"$tests")
@@ -77,6 +78,9 @@ openssl ec -in "$f/explicit.key" -param_enc named_curve -out "$f/named.key" 2>/d
 for form in explicit named; do
 	openssl req -new -x509 -key "$f/$form.key" -subj "/CN=EC example" -days 1 -out "$f/$form.crt" 2>/dev/null
 done
+
+# The agent's stand-in for agent_lifecycle_test.
+install -m 0755 "$tests/agent_peer.py" "$f/zeroclaw"
 
 status=0
 for t in "$tests"/*_test.cpp; do

@@ -33,9 +33,8 @@ namespace {
 using namespace std::chrono_literals;
 using Bytes = std::vector<std::uint8_t>;
 
-constexpr const char *hid0 = "/dev/hidg0", *hid1 = "/dev/hidg1", *hid2 = "/dev/hidg2";
-constexpr const char *flags_dir = "/etc/kvm/usb";
-constexpr const char *gadget_dir = "/sys/kernel/config/usb_gadget/g0";
+// The device files: keyboard 0, relative mouse 1, absolute mouse 2 (device_prefix: hid.hpp).
+std::string hid_path(int index) { return device_prefix + std::to_string(index); }
 constexpr auto write_timeout = 50ms;
 
 bool exists(const std::string &path)
@@ -78,7 +77,7 @@ constexpr unsigned long read_protocol_ioctl = _IOR('g', 0x43, std::uint8_t);
 
 std::string keyboard_protocol()
 {
-	int fd = ::open(hid0, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+	int fd = ::open(hid_path(0).c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
 	if (fd < 0) return {};
 	std::uint8_t protocol = 0xff;
 	int r = ::ioctl(fd, read_protocol_ioctl, &protocol);
@@ -104,7 +103,8 @@ bool absolute_has_report_ids()
 
 // One device file, owned by one writer thread.
 struct Device {
-	const char *path;
+	int index;  // of its device file (hid_path)
+	std::string path() const { return hid_path(index); }
 	int fd = -1;
 	bool disabled = false;
 	// Put before each report write() takes (the absolute pointer's report ID in the normal profile); 0: none.
@@ -113,9 +113,9 @@ struct Device {
 	bool ensure_open(std::string &error)
 	{
 		if (fd >= 0) return true;
-		fd = ::open(path, O_WRONLY | O_NONBLOCK | O_CLOEXEC);
+		fd = ::open(path().c_str(), O_WRONLY | O_NONBLOCK | O_CLOEXEC);
 		if (fd < 0) {
-			error = std::string(path) + ": " + std::strerror(errno);
+			error = path() + ": " + std::strerror(errno);
 			return false;
 		}
 		return true;
@@ -157,7 +157,7 @@ struct Device {
 			}
 			std::this_thread::sleep_for(1ms);
 		}
-		error = std::string(path) + ": " + error;
+		error = path() + ": " + error;
 		close();
 		return false;
 	}
@@ -347,7 +347,7 @@ private:
 		for (auto *dev : devices()) {
 			dev->close();
 			std::string error;
-			if (!dev->disabled && !dev->ensure_open(error)) log::error("open {} failed: {}", dev->path, error);
+			if (!dev->disabled && !dev->ensure_open(error)) log::error("open {} failed: {}", dev->path(), error);
 		}
 		if (!mouse_) {
 			keyboard_open = keyboard_.fd >= 0;
@@ -400,7 +400,7 @@ private:
 		if (!gated(r.reservation, [&](std::string &e) { return write_keyboard(r.data, e); }, error, &io)) {
 			if (refused(r, io)) return;
 			note(r, Outcome::failed);
-			log::error("write to {} failed: {}", hid0, error);
+			log::error("write to {} failed: {}", hid_path(0), error);
 			if (int n = drop_queued(lane)) log::debug("dropped {} stale keyboard HID reports after write failure", n);
 			std::string cleanup_error;
 			if (!gated(r.reservation, [&](std::string &e) { return write_keyboard(keyboard_release(), e); }, cleanup_error)) {
@@ -689,7 +689,7 @@ private:
 	enum class Buttons { unknown, up, down };
 	Bytes last_absolute_;
 	Buttons absolute_buttons_ = Buttons::unknown;
-	Device keyboard_{hid0}, relative_{hid1}, absolute_{hid2};
+	Device keyboard_{0}, relative_{1}, absolute_{2};
 	std::mutex mutex_;
 	std::condition_variable wake_;
 	std::deque<Job> jobs_;
@@ -744,7 +744,7 @@ void read_leds()
 {
 	int reader = -1;
 	while (!led_stopping) {
-		if (reader < 0 && keyboard_open) reader = ::open(hid0, O_RDONLY | O_CLOEXEC);
+		if (reader < 0 && keyboard_open) reader = ::open(hid_path(0).c_str(), O_RDONLY | O_CLOEXEC);
 		struct pollfd fds[2] = {{led_notify[0], POLLIN, 0}, {reader, POLLIN, 0}};
 		int n = ::poll(fds, reader >= 0 ? 2 : 1, -1);
 		if (n < 0) continue;
@@ -910,7 +910,7 @@ Functions input_functions()
 	return {!d.keyboard, !d.relative, !d.absolute};
 }
 
-bool keyboard_usb_enabled() { return exists("/sys/kernel/config/usb_gadget/g0/configs/c.1/hid.GS0"); }
+bool keyboard_usb_enabled() { return function_linked("hid.GS0"); }
 
 DescriptorInfo describe_report_descriptor(const std::vector<std::uint8_t> &d)
 {

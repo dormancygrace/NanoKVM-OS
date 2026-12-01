@@ -353,14 +353,23 @@ export function setHostname(hostname: string) {
 // get WebTitle
 export type ScreenPreview = {
   state: 'ok' | 'disabled' | 'no-signal' | 'unavailable';
-  jpeg?: string; // base64
-  width?: number;
-  height?: number;
+  // with ok: the picture, a JPEG of at most 640 x 360
+  picture?: Blob;
 };
 
 // A small still picture of the host screen; it starts no video session.
-export function getScreenPreview() {
-  return http.get<ScreenPreview>('/api/vm/screen/preview');
+// Asked as a picture: with one, the answer is the JPEG itself; without (the
+// capture is off, no signal), it is JSON that says so. undefined when the
+// request was refused.
+export async function getScreenPreview(): Promise<ScreenPreview | undefined> {
+  const answer = await http.request({
+    url: '/api/vm/screen/preview',
+    responseType: 'blob',
+    headers: { Accept: 'image/jpeg, application/json' }
+  });
+  if (answer.type.startsWith('image/')) return { state: 'ok', picture: answer };
+  const body = JSON.parse(await answer.text()) as { code: number; data?: ScreenPreview };
+  return body.code === 0 ? body.data : undefined;
 }
 
 export function getWebTitle() {

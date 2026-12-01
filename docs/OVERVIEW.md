@@ -124,4 +124,4 @@ there), `/#/screen` and `/#/settings/<page>`.
 | --- | --- | --- |
 | `GET /api/branding` | anyone | includes `startPage`: `overview` or `screen` |
 | `POST /api/branding/start-page` `{"page": "overview"}` | administrator | saves the start page |
-| `GET /api/vm/screen/preview` | signed in | `state` (`ok`, `disabled`, `no-signal`, `unavailable`) and, with `ok`, a JPEG of at most 640 × 360 as base64 in `jpeg` |
+| `GET /api/vm/screen/preview` | signed in | `state` (`ok`, `disabled`, `no-signal`, `unavailable`) and, with `ok`, a JPEG of at most 640 × 360 as base64 in `jpeg`. With `Accept: image/jpeg` in the request, the answer for `ok` is the JPEG itself (`Content-Type: image/jpeg`); the other states are the same JSON |

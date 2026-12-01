@@ -1,0 +1,33 @@
+# The load of the recorded execution profile (../README.md): a RustDesk
+# controller with the NanoKVM app's sockets faked on the device itself. Not
+# part of the add-on; the add-on's build does not compile it.
+[package]
+name = "nanokvm-rustdesk-pgo-load"
+version = "1.0.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+publish = false
+
+[[bin]]
+name = "rdload"
+path = "src/main.rs"
+
+[dependencies]
+base64 = "0.23"
+blake2 = "0.11"
+bytes = "1.10"
+crypto_box = "0.9"
+crypto_secretbox = "0.1"
+ed25519-dalek = "3.0"
+prost = "0.14"
+rand = "0.10"
+serde_json = "1.0"
+sha2 = "0.11"
+tokio = { version = "1.44", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+zeroize = "1.8"
+
+[profile.release]
+opt-level = 2
+lto = "fat"
+codegen-units = 1
+strip = "symbols"

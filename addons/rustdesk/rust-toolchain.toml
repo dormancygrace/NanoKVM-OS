@@ -2,3 +2,5 @@
 channel = "1.100.1"
 profile = "minimal"
 targets = ["riscv64gc-unknown-linux-musl"]
+# llvm-profdata, which turns the recorded execution profile into the compiler's input.
+components = ["llvm-tools"]

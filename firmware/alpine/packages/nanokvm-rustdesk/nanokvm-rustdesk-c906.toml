@@ -1,9 +1,11 @@
 # The qualified C906 build for the native Alpine recipe, passed with
 # `cargo --config`, so it applies to whichever source archive the recipe
 # pins: the same settings as addons/rustdesk/Cargo.toml [profile.release]
-# and addons/rustdesk/.cargo/config.toml. Keep the three equal.
+# and addons/rustdesk/.cargo/config.toml. Keep the three equal. The execution
+# profile (addons/rustdesk/pgo) is not used here: it fits only the compiler and
+# target of scripts/build-rustdesk-addon.py.
 [profile.release]
-opt-level = 3
+opt-level = 2
 lto = "fat"
 codegen-units = 1
 strip = "symbols"

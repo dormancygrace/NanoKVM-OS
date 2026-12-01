@@ -365,6 +365,21 @@ int main(int argc, char **argv)
 		release_fails = false;
 	}
 	{
+		// The handoff may be the last holder of the agent (the chat's connection is, in the server). A chat that
+		// closes with a tool call in flight is handed off from the agent's own thread: the agent goes there too.
+		mode("cancel");
+		auto holder = std::make_shared<std::shared_ptr<Link>>();
+		auto link = open_agent("chat-lastref-001", [](const std::string &) {}, [holder](bool) {}, 12s);
+		*holder = link;
+		link->send_text(R"({"type":"message.send","payload":{"content":"work"}})");
+		auto call = require_tool("chat-lastref-001", ticket("chat-lastref-001"), why);
+		link->close(1000, "closed");
+		link.reset();
+		holder.reset();
+		call.reset();
+		CHECK(finished());
+	}
+	{
 		// Eight connections at once: an agent registers only when no other is unfinished.
 		mode("ok");
 		std::atomic<int> opened{0}, overlaps{0}, live{0};

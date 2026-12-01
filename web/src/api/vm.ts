@@ -358,21 +358,31 @@ export type ScreenPreview = {
 };
 
 // A small still picture of the host screen; it starts no video session.
-// Asked as a picture: with one, the answer is the JPEG itself; without (the
-// capture is off, no signal), it is JSON that says so. undefined when the
-// request was refused.
+// Asked as a picture rather than as JSON: with one, the answer is the JPEG
+// itself; without (the capture is off, no signal), it is JSON that says so.
+// undefined when the request was refused.
 export async function getScreenPreview(): Promise<ScreenPreview | undefined> {
   const answer = await http.request({
     url: '/api/vm/screen/preview',
     responseType: 'blob',
-    headers: { Accept: 'image/jpeg, application/json' }
+    headers: { Accept: 'image/jpeg, application/json;q=0.9' }
   });
   if (answer.type.startsWith('image/')) return { state: 'ok', picture: answer };
-  const body = JSON.parse(await answer.text()) as { code: number; data?: ScreenPreview };
+  const body = JSON.parse(await answer.text()) as {
+    code: number;
+    data?: { state: ScreenPreview['state']; jpeg?: unknown };
+  };
   if (body.code !== 0 || !body.data) return undefined;
-  // (a device that answers "ok" in JSON did not take the request as one for
-  // a picture: there is none to show)
-  return body.data.state === 'ok' ? { state: 'unavailable' } : body.data;
+  if (body.data.state !== 'ok') return { state: body.data.state };
+  // A server from before the picture travelled as bytes (this web package can
+  // be installed next to one) answers "ok" in JSON, with the JPEG as base64.
+  try {
+    if (typeof body.data.jpeg !== 'string' || !body.data.jpeg) return { state: 'unavailable' };
+    const bytes = Uint8Array.from(atob(body.data.jpeg), (c) => c.charCodeAt(0));
+    return { state: 'ok', picture: new Blob([bytes], { type: 'image/jpeg' }) };
+  } catch {
+    return { state: 'unavailable' };
+  }
 }
 
 export function getWebTitle() {

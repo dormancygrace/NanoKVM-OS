@@ -5,6 +5,7 @@
 #include "common/base64.hpp"
 #include "common/image.hpp"
 #include "common/loop.hpp"
+#include "http/accept.hpp"
 #include "system/failsafe.hpp"
 #include "video/hdmi.hpp"
 #include "video/screen.hpp"
@@ -247,7 +248,8 @@ void add_routes(http::Router &router)
 	router.add("GET", "/api/vm/screen/preview", auth::guarded([](http::Request &req, http::Response &res) {
 		if (!system::failsafe::require_video(res)) return;
 		res.pending = true;
-		request({req.id, req.header("accept").find("image/jpeg") != std::string::npos});
+		// The picture itself for a request that would rather have it than JSON; JSON for every other one.
+		request({req.id, http::prefers_over_json(req.header("accept"), "image/jpeg")});
 	}));
 }
 

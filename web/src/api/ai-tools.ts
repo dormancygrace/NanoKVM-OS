@@ -12,15 +12,22 @@ export type AITool = {
   agentDefault: boolean;
   mcp: boolean;
   mcpDefault: boolean;
+  // A host control tool: an MCP client gets it only while the MCP service's
+  // own host control switch is on.
+  host: boolean;
 };
 
 // damaged: the saved choices could not be read, so every tool is off until
-// a change writes them again.
+// a reset writes them again.
 export type AITools = { tools: AITool[]; damaged?: boolean };
 
 // A choice per tool: "default" forgets it.
 export type AIToolChoice = 'allow' | 'deny' | 'default';
-export type AIToolChanges = Partial<Record<AIToolClient, Record<string, AIToolChoice>>>;
+// reset forgets every choice of both clients first; it is the only change
+// the device takes while the saved choices are damaged.
+export type AIToolChanges = Partial<Record<AIToolClient, Record<string, AIToolChoice>>> & {
+  reset?: boolean;
+};
 
 export function getAITools() {
   return http.get<AITools>('/api/ai/tools');

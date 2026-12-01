@@ -2638,8 +2638,8 @@
         "reset": "Defaults",
         "saveFailed": "The setting could not be saved",
         "loadFailed": "The tools could not be read",
-        "damaged": "The saved choices could not be read, so every tool is off. Change a tool or press Defaults to save them again.",
-        "hostControlOff": "MCP clients get these tools only while Allow host control is on (Settings > AI > MCP service).",
+        "damaged": "The saved choices could not be read, so every tool is off. Press Defaults to save them again; the tools can be changed after that.",
+        "hostControlOff": "MCP clients get this tool only while “{{name}}” is on (Settings > AI > MCP service).",
         "clients": {
           "agent": "ZeroClaw",
           "mcp": "MCP"

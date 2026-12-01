@@ -1940,6 +1940,8 @@
         "saveFailed": "Nastavení se nepodařilo uložit",
         "loadFailed": "Nástroje se nepodařilo načíst",
         "damaged": "Uložené volby se nepodařilo přečíst, proto jsou všechny nástroje vypnuté. Stiskněte „Výchozí“, aby se uložily znovu; poté lze nástroje měnit.",
+        "unknown": "Uložení se nezdařilo a uložené volby se poté nepodařilo načíst, takže přepínače nemusí ukazovat, co platí. Pro pokračování je načtěte znovu.",
+        "readAgain": "Načíst znovu",
         "hostControlOff": "Klienti MCP mají tento nástroj jen tehdy, je-li zapnuto „{{name}}“ (Nastavení > AI > Služba MCP).",
         "clients": {
           "agent": "ZeroClaw",

@@ -28,7 +28,11 @@ export const AIToolsSettingsPage = () => {
   const [tools, setTools] = useState<AITool[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [damaged, setDamaged] = useState(false);
-  // "<client>:<tool>" of the switch being saved, or "reset".
+  // A save failed and what the device stores could not be read afterwards:
+  // the switches may not show what is in effect, so nothing is edited until
+  // a read succeeds.
+  const [unknown, setUnknown] = useState(false);
+  // "<client>:<tool>" of the switch being saved, "reset", or "read".
   const [saving, setSaving] = useState('');
   const [hostControl, setHostControl] = useState<boolean | null>(null);
 
@@ -54,6 +58,19 @@ export const AIToolsSettingsPage = () => {
     };
   }, []);
 
+  // Shows what the device stores; false when it could not be read.
+  async function readStored() {
+    try {
+      const rsp = await getAITools();
+      if (rsp.code !== 0) return false;
+      setTools(rsp.data.tools);
+      setDamaged(rsp.data.damaged === true);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async function save(key: string, changes: AIToolChanges) {
     if (saving) return;
     setSaving(key);
@@ -65,17 +82,19 @@ export const AIToolsSettingsPage = () => {
     } catch {
       message.error(t('settings.ai.tools.saveFailed'));
       // The device may have stored the change and failed afterwards (a running
-      // agent that did not stop): the page shows what is stored.
-      await getAITools()
-        .then((rsp) => {
-          if (rsp.code !== 0) return;
-          setTools(rsp.data.tools);
-          setDamaged(rsp.data.damaged === true);
-        })
-        .catch(() => undefined);
+      // agent that did not stop), or its answer was lost: the page shows what
+      // is stored, and says so when it cannot tell.
+      setUnknown(!(await readStored()));
     } finally {
       setSaving('');
     }
+  }
+
+  async function readAgain() {
+    if (saving) return;
+    setSaving('read');
+    setUnknown(!(await readStored()));
+    setSaving('');
   }
 
   const changed = (tools ?? []).some((tool) =>
@@ -99,7 +118,7 @@ export const AIToolsSettingsPage = () => {
           <Button
             type="text"
             icon={<RotateCcwIcon size={16} />}
-            disabled={(!changed && !damaged) || !!saving}
+            disabled={(!changed && !damaged) || unknown || !!saving}
             loading={saving === 'reset'}
             onClick={reset}
           >
@@ -108,7 +127,21 @@ export const AIToolsSettingsPage = () => {
         }
       >
         <p className="text-fg-muted m-0 text-xs">{t('settings.ai.tools.agentRestart')}</p>
-        {damaged && <Alert type="warning" showIcon title={t('settings.ai.tools.damaged')} />}
+        {damaged && !unknown && (
+          <Alert type="warning" showIcon title={t('settings.ai.tools.damaged')} />
+        )}
+        {unknown && (
+          <Alert
+            type="warning"
+            showIcon
+            title={t('settings.ai.tools.unknown')}
+            action={
+              <Button size="small" loading={saving === 'read'} onClick={() => void readAgain()}>
+                {t('settings.ai.tools.readAgain')}
+              </Button>
+            }
+          />
+        )}
       </SettingsSection>
       {groups.map((group) => {
         const list = (tools ?? []).filter((tool) => tool.group === group);
@@ -152,7 +185,7 @@ export const AIToolsSettingsPage = () => {
                             aria-label={`${t(`settings.ai.tools.names.${tool.name}`)}: ${t(`settings.ai.tools.clients.${client}`)}`}
                             checked={tool[client]}
                             loading={saving === key}
-                            disabled={damaged || (!!saving && saving !== key)}
+                            disabled={damaged || unknown || (!!saving && saving !== key)}
                             onChange={(allowed) =>
                               void save(key, {
                                 [client]: { [tool.name]: allowed ? 'allow' : 'deny' }

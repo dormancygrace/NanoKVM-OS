@@ -23,10 +23,13 @@ int main()
 		CHECK(text == want && text.size() == base64::encoded_size(n), std::to_string(n));
 		auto back = base64::decode(text);
 		CHECK(back && *back == data, std::to_string(n));
-		// Appended to a string that is being built, and read back with line ends in it.
-		std::string built = "{\"data\":\"";
-		base64::append(built, data);
-		CHECK(built == "{\"data\":\"" + want, std::to_string(n));
+		// Appended to a string that is being built, at every position against a word boundary (the encoder stores
+		// whole aligned words wherever it starts), and read back with line ends in it.
+		for (std::size_t lead = 0; lead < 9; lead++) {
+			std::string built(lead, '#');
+			base64::append(built, data);
+			CHECK(built == std::string(lead, '#') + want, std::to_string(n) + " at " + std::to_string(lead));
+		}
 		std::string lines;
 		for (std::size_t i = 0; i < text.size(); i++) lines += text[i], lines += i % 7 == 6 ? "\r\n" : "";
 		back = base64::decode(lines + "\n");

@@ -61,8 +61,11 @@ struct Platform {
 	std::function<std::function<void()>()> task_lease;
 	// A timer: fn runs after delay unless the returned cancel was called.
 	std::function<std::function<void()>(std::chrono::milliseconds delay, std::function<void()> fn)> after;
-	// Releases every pressed key and button.
+	// Releases every pressed key and button and waits until that is written ("" or why it was not).
 	std::function<std::string()> release_hid;
+	// Whether reports for the device reach the computer (unset: yes). A disabled function takes a report and
+	// sends nothing.
+	std::function<bool(HidDevice)> hid_enabled;
 	// One turn of the stopped loop's posted functions and timers (stop() waits on the loop thread for work that
 	// needs them).
 	std::function<void()> serve_loop;
@@ -142,5 +145,8 @@ inline constexpr int code_chat_deleted = 4008;
 // close(): the chat's tool calls are over (or cancelled, their input dropped) and its keys are released.
 std::shared_ptr<Link> open_agent(const std::string &chat_id, std::function<void(const std::string &)> on_message,
                                  std::function<void()> on_input_free, std::chrono::milliseconds timeout);
+// The server stops: no agent registers from now on (open_agent gives nullptr). After it, the agents wait_agents
+// sees are all there will be.
+void seal_agents();
 
 } // namespace nkos::ai::agent

@@ -12,6 +12,7 @@
 #include "common/time.hpp"
 #include "input/control.hpp"
 
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -44,6 +45,9 @@ public:
 
 // Releases every key and button on all three devices (a control switch), in order after the queued reports.
 void release_all();
+// The same, waited for: true once both writers have done it, false when one has not within timeout (a writer held
+// by a change of the USB gadget). Not from the loop thread or a writer.
+bool release_all_wait(std::chrono::milliseconds timeout);
 
 // Rereads the disabled functions (usb.disable_*, disable_hid) and reopens the devices.
 void open();

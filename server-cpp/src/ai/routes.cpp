@@ -116,6 +116,19 @@ std::string release_hid()
 	return {};
 }
 
+// For the agent: waited for, so that the input is handed to the next owner only after the release is written.
+std::string release_hid_wait()
+{
+	return hid::release_all_wait(std::chrono::seconds(3)) ? std::string() : "the HID writers did not release in 3 s";
+}
+
+// Whether reports for the device reach the computer at all (the function is on and the port is a gadget).
+bool hid_enabled(HidDevice d)
+{
+	auto f = hid::input_functions();
+	return d == HidDevice::keyboard ? f.keyboard : d == HidDevice::relative ? f.relative : f.absolute;
+}
+
 // --- Capture ---
 
 // One read at a time through the leases (hdmiCaptureReadSlot).
@@ -422,7 +435,8 @@ void setup_platform()
 		});
 		return std::function<void()>([cancelled] { *cancelled = true; });
 	};
-	p.release_hid = release_hid;
+	p.release_hid = release_hid_wait;
+	p.hid_enabled = hid_enabled;
 	p.serve_loop = loop::turn;
 	p.text = &mcp_devices();
 	p.http_port = config::get().port.http;
@@ -542,17 +556,23 @@ void add_routes(http::Router &router)
 	mcp::add_routes(router);
 
 	// The agent: its loopback MCP, the web page's routes for administrators.
-	// The agent's tool calls: the run a call belongs to is read here, on the loop, before the request waits for a
-	// pool thread; a call that waited past its prompt's end is refused, not given to the next prompt.
+	// The agent's tool calls. The run a call belongs to is the one running when the request's headers are accepted
+	// (the check below, before the body is read); it is kept through the body and the wait for a pool thread, and
+	// a call whose run has ended by then is refused, not given to the next prompt.
 	router.add("POST", "/api/agent/mcp",
 	           http::CheckedHandler{[](http::Request &req, http::Response &res) {
 		                                if (!internal_caller(req)) return api::plain_json(res, 401, "unauthorized");
-		                                std::uint64_t ticket = agent::mcp_run_ticket(req);
+		                                // (no body: the check did not run, the headers are these)
+		                                std::uint64_t ticket = req.noted ? *req.noted : agent::mcp_run_ticket(req);
 		                                http::defer(req, res, [copy = detach(req), ticket](http::Response &out) mutable {
 			                                agent::mcp_handler(copy, out, ticket);
 		                                });
 	                                },
-	                                internal_caller});
+	                                [](http::Request &req) {
+		                                if (!internal_caller(req)) return false;
+		                                req.noted = agent::mcp_run_ticket(req);
+		                                return true;
+	                                }});
 	auth::Guard admin{{"admin"}};
 	router.add("GET", "/api/agent/model/config", auth::guarded(blocking(agent::get_model_config), admin));
 	router.add("POST", "/api/agent/model/config", auth::guarded(blocking(agent::update_model_config), admin));

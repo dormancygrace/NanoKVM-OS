@@ -262,9 +262,15 @@ void session_remove(const std::shared_ptr<ChatConn> &c)
 	std::lock_guard lock(sessions_mu);
 	if (auto it = sessions.find(c->id); it != sessions.end() && it->second == c) sessions.erase(it);
 }
+// Renews the connection's hold of the lock, only while it is the chat's registered connection and not closing: a
+// message that was queued before a close must not take the lock again for a connection whose close has already
+// given it up. One step with close_session's change of the state (sessions_mu), so a close that follows releases
+// the token this leaves.
 bool lock_keep_conn(const std::shared_ptr<ChatConn> &c)
 {
-	std::lock_guard lock(sessions_mu);  // token belongs to the connection
+	std::lock_guard lock(sessions_mu);
+	auto it = sessions.find(c->id);
+	if (it == sessions.end() || it->second != c || c->state == "closing" || c->state == "closed") return false;
 	return lock_keep(c->id, c->lock_token);
 }
 
@@ -631,8 +637,17 @@ std::uint16_t hid_coord(double v)
 thread_local std::shared_ptr<control::Cancel> hid_operation;
 // Why this thread's last report was not written.
 thread_local std::string hid_error;
+// Which devices reach the computer, read once for the operation (keyboard, relative, absolute).
+thread_local bool hid_on[3] = {true, true, true};
 
-// false when the report was not written (hid_error says why).
+void read_hid_enabled()
+{
+	for (HidDevice d : {HidDevice::keyboard, HidDevice::relative, HidDevice::absolute})
+		hid_on[static_cast<int>(d)] = !platform().hid_enabled || platform().hid_enabled(d);
+}
+
+// false when the report was not written (hid_error says why). A device that is off takes a report and sends
+// nothing: that is not a written report.
 bool hid_report(HidDevice device, std::vector<std::uint8_t> report)
 {
 	if (!hid_operation) {
@@ -640,6 +655,11 @@ bool hid_report(HidDevice device, std::vector<std::uint8_t> report)
 		return true;
 	}
 	hid_error.clear();
+	if (!hid_on[static_cast<int>(device)]) {
+		hid_error = std::string(device == HidDevice::keyboard ? "the USB keyboard" : "the USB mouse") +
+		            " is off (USB settings, or the port is not connected as a device): nothing is sent";
+		return false;
+	}
 	return platform().hid->write(device, report, hid_operation, hid_error);
 }
 
@@ -652,13 +672,6 @@ bool mouse(double x, double y, std::uint8_t buttons, int wheel)
 }
 
 bool keyboard(std::vector<std::uint8_t> report) { return hid_report(HidDevice::keyboard, std::move(report)); }
-
-void release_all_hid()
-{
-	platform().hid->post(HidDevice::keyboard, {0, 0, 0, 0, 0, 0, 0, 0});
-	platform().hid->post(HidDevice::relative, {0, 0, 0, 0});
-	platform().hid->post(HidDevice::absolute, {0, 0, 0, 0, 0, 0});
-}
 
 std::optional<Error> point_of(const std::optional<double> &x, const std::optional<double> &y, double &ox, double &oy)
 {
@@ -803,20 +816,25 @@ std::optional<Error> execute_actions(const control::Cancel &c, const std::string
 {
 	auto started = Steady::now();
 	if (list.empty()) return make_error(code_invalid_action, "empty actions");
+	read_hid_enabled();
 	int total = 0;
 	for (std::size_t i = 0; i < list.size(); i++) {
+		int writes = 0;  // of this action
 		auto fail = [&](Error e) {
 			e.index = static_cast<int>(i);
-			if (e.code == code_hid_write_failed)
-				e.message = "action " + std::to_string(i) + " (" + list[i].action + ") did not reach the computer: " + e.message + "; " +
-				            std::to_string(total) + " earlier reports were sent";
-			release_all_hid();
+			if (e.code == code_hid_write_failed) {
+				std::string name = "action " + std::to_string(i) + " (" + list[i].action + ")";
+				e.message = (writes > 0 ? name + " reached the computer only in part, " + std::to_string(writes) + " of its reports were sent: "
+				                        : name + " did not reach the computer: ") +
+				            e.message + "; " + std::to_string(total) + " reports of earlier actions were sent";
+			}
+			// Waited for: the call returns, and with it the run can give up the input, only after the release.
+			release_agent_input();
 			return e;
 		};
 		if (auto e = control_operation_error(c)) return fail(*e);
 		bool acquired;
 		if (auto e = lock_acquire(session_id, acquired)) return fail(*e);
-		int writes = 0;
 		if (auto e = execute_action(c, list[i], writes)) return fail(*e);
 		total += writes;
 	}
@@ -1013,7 +1031,7 @@ void publish_control_mode_changed(const control::ModeStatus &status, const std::
 void release_agent_input()
 {
 	if (control::mode_status().mode != control::Mode::agent || !platform().release_hid) return;
-	if (auto e = platform().release_hid(); !e.empty()) log::error("failed to release the agent's HID state: {}", e);
+	if (auto e = platform().release_hid(); !e.empty()) log::error("the agent's keys and buttons may not be released: {}", e);
 }
 
 void stop()
@@ -1027,6 +1045,9 @@ void stop()
 	// functions and timers are served here until every agent is finished (no call left, process gone, files
 	// cleaned).
 	close_all_sessions(1001, "server stopping");
+	// A connection admitted before this and still setting up finds itself closed; its agent either registered
+	// before the seal, and is then waited for below, or does not register at all.
+	seal_agents();
 	auto deadline = Steady::now() + std::chrono::seconds(12);
 	while (!wait_agents(std::chrono::milliseconds(10))) {
 		if (platform().serve_loop) platform().serve_loop();
@@ -1501,31 +1522,38 @@ std::optional<Refusal> admit_chat(const std::string &requested, std::shared_ptr<
 	std::string id = json::trim_space(requested);
 	if (id.empty()) id = new_uuid();
 	if (!valid_chat_id(id)) return refuse(400, make_error(code_session_id_invalid, "invalid session id"));
-	// The deleted check and the registration below are one step against a deletion.
-	std::lock_guard admit(admit_mu);
-	if (stopping) return refuse(503, make_error(code_runtime_unavailable, "the server is stopping"));
-	if (chat_deleted(id)) return refuse(410, make_error(code_session_not_found, "the chat was deleted"));
-	std::lock_guard lock(sessions_mu);
-	if (auto it = sessions.find(id); it != sessions.end()) {
-		if (it->second->state == "closing" || it->second->state == "closed") sessions.erase(it);
-		else return Refusal{409, "{\"code\":\"AI_LOCK_HELD\",\"message\":\"session is already connected\"}"};
+	// The connections this one displaces: found in the step that claims the lock, closed right after it.
+	std::vector<std::shared_ptr<ChatConn>> displaced;
+	{
+		// The deleted check and the registration below are one step against a deletion.
+		std::lock_guard admit(admit_mu);
+		if (stopping) return refuse(503, make_error(code_runtime_unavailable, "the server is stopping"));
+		if (chat_deleted(id)) return refuse(410, make_error(code_session_not_found, "the chat was deleted"));
+		std::lock_guard lock(sessions_mu);
+		if (auto it = sessions.find(id); it != sessions.end()) {
+			if (it->second->state == "closing" || it->second->state == "closed") sessions.erase(it);
+			else return Refusal{409, "{\"code\":\"AI_LOCK_HELD\",\"message\":\"session is already connected\"}"};
+		}
+		auto c = std::make_shared<ChatConn>();
+		c->id = id;
+		c->number = ++conn_counter;
+		c->state = "connecting";
+		if (auto e = lock_claim(id, c->lock_token)) return Refusal{409, "{\"code\":\"AI_LOCK_HELD\",\"message\":" + json::quote(e->message) + "}"};
+		// The lock was free for this chat, so a connection of another chat that is still open has lost it (it sat
+		// idle past the lock's time). Exactly those are retired, here; a later step of this connection's setup
+		// closes nobody.
+		for (auto &[other_id, other] : sessions)
+			if (other->state != "closing" && other->state != "closed") displaced.push_back(other);
+		sessions[id] = c;
+		conn = c;
 	}
-	auto c = std::make_shared<ChatConn>();
-	c->id = id;
-	c->number = ++conn_counter;
-	c->state = "connecting";
-	if (auto e = lock_claim(id, c->lock_token)) return Refusal{409, "{\"code\":\"AI_LOCK_HELD\",\"message\":" + json::quote(e->message) + "}"};
-	sessions[id] = c;
-	conn = c;
+	// Closing retires the displaced chat's agent (it does not wait); connect_agent waits for its cleanup.
+	for (auto &other : displaced) close_session(other, 4004, "session lock lost: another chat took it");
 	return std::nullopt;
 }
 
 int connect_agent(const std::shared_ptr<ChatConn> &conn)
 {
-	// This connection holds the session lock (admit_chat), so any other open connection has lost it: a chat left
-	// idle past the lock's time. It is closed here, which retires its agent; waiting for it is part of the handoff.
-	for (auto &other : session_snapshot())
-		if (other != conn) close_session(other, 4004, "session lock lost: another chat took it");
 	// Called from the agent's threads with its state locked: a close (which stops the agent, taking that lock) goes
 	// to a thread of its own.
 	auto close_later = [](std::shared_ptr<ChatConn> c, int code, std::string reason) {

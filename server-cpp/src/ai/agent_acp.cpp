@@ -104,12 +104,15 @@ struct State {
 	bool cancel = false;  // the page cancelled the running prompt
 
 	// The running prompt: its number while it takes tool calls (0: none does), the calls that have not returned
-	// (of this run or an earlier one), the operations they registered, whether one of them sent input, its steps
+	// (of this run or an earlier one) and how many of them send input, the operations they registered, its steps
 	// and step limit, why it is being stopped ("" while it runs).
 	std::uint64_t open_run = 0;
-	int inflight = 0;
+	int inflight = 0, input_calls = 0;
 	std::vector<std::weak_ptr<input::control::Cancel>> run_ops;
-	bool input_used = false;
+	// The agent's hold of the input: a call sent input that is not released yet; the release is being written
+	// (the mutex is not held meanwhile). The input is the chat's to give up only when neither is set and no input
+	// call is in flight.
+	bool input_used = false, releasing = false;
 	int steps = 0, max_steps = 0;
 	std::string stop_reason;
 
@@ -134,6 +137,7 @@ struct State {
 std::mutex agents_mu;
 std::condition_variable agents_cv;
 std::set<std::shared_ptr<State>> agents;
+bool sealed = false;  // the server stops: no agent registers any more
 // Run numbers: one sequence for every agent, so a number never names a run of another agent of the chat.
 std::atomic<std::uint64_t> run_counter{0};
 
@@ -352,26 +356,19 @@ void close_run(State &s, const char *cause)
 	s.run_ops.clear();
 }
 
-// Releases every key and button if a tool call sent input since the last release (s.mu held through lock).
+// Releases every key and button if a tool call sent input since the last release, and waits until that is written
+// (s.mu held through lock; not held during the release, which releasing covers). Not while a call that sends
+// input is still in flight: its own cleanup comes first, and the release is then due (input_used stays).
 void release_input(const std::shared_ptr<State> &s, std::unique_lock<std::mutex> &lock)
 {
-	if (!s->input_used) return;
+	if (!s->input_used || s->input_calls > 0 || s->releasing) return;
 	s->input_used = false;
+	s->releasing = true;
 	lock.unlock();
 	release_agent_input();
 	lock.lock();
-}
-
-// Ends the running prompt's tools: closes it to tool calls, cancels their operations, waits tools_drain for the
-// calls to return and releases the input a call used (s.mu held through lock). false when a call has not returned:
-// its operation is cancelled, so the writer drops what it still sends.
-bool drain_tools(const std::shared_ptr<State> &s, std::unique_lock<std::mutex> &lock)
-{
-	close_run(*s, "agent run ended");
-	bool drained = s->cv.wait_for(lock, tools_drain, [&] { return s->inflight == 0; });
-	if (!drained) log::warn("agent chat {}: a tool call of the ended run has not returned", s->chat);
-	release_input(s, lock);
-	return drained;
+	s->releasing = false;
+	s->cv.notify_all();
 }
 
 // The closed chat's input is free (s.mu held through lock): told once.
@@ -384,6 +381,35 @@ void tell_input_free(const std::shared_ptr<State> &s, std::unique_lock<std::mute
 	fn();
 	lock.lock();
 }
+
+// The closed chat gives up the input (s.mu held through lock): its run is closed to tool calls, every call that
+// sends input has returned (its own cleanup included; such a call ends within its 35 s limit), and the release is
+// written. Until then the session lock stays with this chat. A call that only reads does not hold the input.
+void give_up_input(const std::shared_ptr<State> &s, std::unique_lock<std::mutex> &lock)
+{
+	close_run(*s, "agent chat closed");
+	if (!s->input_free) return;
+	if (s->input_calls > 0) log::info("agent chat {}: the input is kept until a tool call that sends input returns", s->chat);
+	// (releasing: restart_agents may be releasing from its thread)
+	s->cv.wait(lock, [&] { return s->input_calls == 0 && !s->releasing; });
+	release_input(s, lock);
+	tell_input_free(s, lock);
+}
+
+// Ends the running prompt's tools: closes it to tool calls, cancels their operations, waits tools_drain for the
+// calls to return and releases the input a call used (s.mu held through lock). false when a call has not returned:
+// its operation is cancelled, so the writer drops what it still sends, and the release waits for it if it sends
+// input.
+bool drain_tools(const std::shared_ptr<State> &s, std::unique_lock<std::mutex> &lock)
+{
+	close_run(*s, "agent run ended");
+	if (s->closed) give_up_input(s, lock);
+	bool drained = s->cv.wait_for(lock, tools_drain, [&] { return s->inflight == 0; });
+	if (!drained) log::warn("agent chat {}: a tool call of the ended run has not returned", s->chat);
+	release_input(s, lock);
+	return drained;
+}
+
 
 // Waits until the process of generation is gone, at most kill_after and a second (s.mu held through lock); false
 // when it is still there.
@@ -589,6 +615,7 @@ void run_prompt(const std::shared_ptr<State> &s, std::unique_lock<std::mutex> &l
 	if (s->inflight > 0) {
 		log::warn("agent chat {}: the prompt waits for a tool call of the previous run", s->chat);
 		s->cv.wait(lock, [&] { return s->inflight == 0 || s->closed || s->cancel; });
+		release_input(s, lock);
 		if (s->closed || s->cancel) {
 			send(*s, "typing.stop", Value::object());
 			return;
@@ -664,11 +691,12 @@ void worker(std::shared_ptr<State> s)
 		s->prompts.pop_front();
 		run_prompt(s, lock, prompt);
 	}
-	// Teardown: the run's tools and the input first (the chat then gives up the input), the process, the files;
-	// then the agent is finished. A tool call that does not return or a process that does not exit even after
-	// SIGKILL keeps the agent unfinished, and new chats wait (open_agent) and fail.
-	drain_tools(s, lock);
-	tell_input_free(s, lock);
+	// Teardown: the run's tools and the input first, the process, the files; then the agent is finished. The chat
+	// gives up the input only when every call that sends input has returned (its own cleanup included) and the
+	// release is written: until then the session lock stays with this chat. A tool call that does not return or a
+	// process that does not exit even after SIGKILL keeps the agent unfinished, and new chats wait (open_agent)
+	// and fail.
+	give_up_input(s, lock);
 	retire(s, lock);
 	if (!s->cv.wait_for(lock, finish_wait, [&] { return !s->alive && s->inflight == 0; })) {
 		log::warn("agent chat {}: the agent did not stop ({})", s->chat, s->alive ? "its process runs" : "a tool call has not returned");
@@ -732,7 +760,7 @@ public:
 		s_->emit = nullptr;
 		close_run(*s_, "agent chat closed");
 		s_->cv.notify_all();
-		if (s_->inflight == 0 && !s_->input_used) tell_input_free(s_, lock);
+		if (s_->inflight == 0 && !s_->input_used && !s_->releasing) tell_input_free(s_, lock);
 	}
 
 private:
@@ -747,6 +775,7 @@ public:
 	{
 		std::lock_guard lock(s_->mu);
 		s_->inflight--;
+		if (input_) s_->input_calls--;
 		s_->cv.notify_all();
 	}
 	bool add_operation(const std::shared_ptr<input::control::Cancel> &op) override { return add(op, true); }
@@ -761,11 +790,16 @@ private:
 			return false;
 		}
 		s_->run_ops.push_back(op);
-		if (input) s_->input_used = true;
+		if (input) {
+			s_->input_used = true;
+			if (!input_) s_->input_calls++;
+			input_ = true;
+		}
 		return true;
 	}
 	std::shared_ptr<State> s_;
 	std::uint64_t run_;
+	bool input_ = false;  // counted in input_calls
 };
 
 std::vector<std::shared_ptr<State>> agents_of(const std::string &chat_id)
@@ -790,11 +824,20 @@ std::shared_ptr<Link> open_agent(const std::string &chat_id, std::function<void(
 		// The wait for the earlier agents and the registration of this one are one step: two connections cannot
 		// both find the set empty.
 		std::unique_lock lock(agents_mu);
-		if (!agents_cv.wait_for(lock, timeout, [] { return agents.empty(); })) return nullptr;
+		if (!agents_cv.wait_for(lock, timeout, [] { return sealed || agents.empty(); }) || sealed) return nullptr;
 		agents.insert(s);
 	}
 	std::thread(worker, s).detach();
 	return std::make_shared<Agent>(s);
+}
+
+void seal_agents()
+{
+	{
+		std::lock_guard lock(agents_mu);
+		sealed = true;
+	}
+	agents_cv.notify_all();
 }
 
 std::uint64_t run_ticket(const std::string &chat_id)

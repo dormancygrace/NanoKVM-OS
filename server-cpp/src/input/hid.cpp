@@ -172,7 +172,7 @@ struct Job {
 	enum Kind { report, close_lane, release_all, open, close_devices, open_retry, hold } kind;
 	std::shared_ptr<Lane::State> lane;
 	Report data;
-	std::function<void(bool ok)> done;  // close_devices, open_retry: on the writer thread
+	std::function<void(bool ok)> done;  // close_devices, open_retry, release_all: on the writer thread
 };
 
 class Writer {
@@ -243,7 +243,10 @@ private:
 				if (job.done) job.done(ok);
 				break;
 			}
-			case Job::release_all: release_everything(); break;
+			case Job::release_all:
+				release_everything();
+				if (job.done) job.done(true);
+				break;
 			case Job::close_lane: close_lane(*job.lane); break;
 			case Job::report:
 				if (mouse_) mouse_report(*job.lane, job.data);
@@ -539,6 +542,16 @@ void release_all()
 {
 	keyboard_writer.push({Job::release_all, nullptr, {}});
 	mouse_writer.push({Job::release_all, nullptr, {}});
+}
+
+bool release_all_wait(std::chrono::milliseconds timeout)
+{
+	auto k = std::make_shared<std::promise<void>>(), m = std::make_shared<std::promise<void>>();
+	auto fk = k->get_future(), fm = m->get_future();
+	keyboard_writer.push({Job::release_all, nullptr, {}, [k](bool) { k->set_value(); }});
+	mouse_writer.push({Job::release_all, nullptr, {}, [m](bool) { m->set_value(); }});
+	auto deadline = std::chrono::steady_clock::now() + timeout;
+	return fk.wait_until(deadline) == std::future_status::ready && fm.wait_until(deadline) == std::future_status::ready;
 }
 
 void open()

@@ -389,11 +389,14 @@ struct Downstream : agent::Link {
 		std::atomic<bool> open{true};
 	};
 	std::shared_ptr<State> state = std::make_shared<State>();
-	bool send_text(const std::string &data) override
+	bool send_text(const std::string &data) override { return send(data, false); }
+	bool send_binary(std::string_view data) override { return send(data, true); }
+	// The message is made here, on the caller's thread: the one copy of the data on its way to the socket.
+	bool send(std::string_view data, bool binary)
 	{
 		if (!state->open) return false;
-		loop::post([s = state, data] {
-			if (s->open && s->ws && !s->ws->closing()) s->ws->send(http::make_message(data, false));
+		loop::post([s = state, message = http::make_message(data, binary)] {
+			if (s->open && s->ws && !s->ws->closing()) s->ws->send(message);
 		});
 		return true;
 	}

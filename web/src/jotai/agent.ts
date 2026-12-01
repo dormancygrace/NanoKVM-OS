@@ -41,7 +41,7 @@ export type AgentChatMessage = {
   id: string;
   kind: AgentMessageKind;
   text?: string;
-  imageBase64?: string;
+  imageUrl?: string;
   createdAt: number;
   action?: string;
   pending?: boolean;

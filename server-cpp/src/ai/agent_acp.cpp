@@ -401,6 +401,9 @@ void tell_input_free(const std::shared_ptr<State> &s, std::unique_lock<std::mute
 	bool released = !s->release_unconfirmed;
 	lock.unlock();
 	fn(released);
+	// What the function holds goes while the lock is free: it may be the last holder of the chat's connection
+	// and, through it, of this agent, whose destructor takes the lock.
+	fn = nullptr;
 	lock.lock();
 }
 

@@ -272,6 +272,31 @@ const std::vector<std::pair<char32_t, KeyChar>> es_map = {
 	{0x20ac, {0x40, 8}},
 };
 
+// Japanese JIS (106/109 keys): letters, digits and , . / keep their US places; these symbols move. \ _ | use the
+// International1 (Ro, 0x87) and International3 (Yen, 0x89) keys, beyond the HID-only profile's key range.
+const std::vector<std::pair<char32_t, KeyChar>> ja_map = {
+	{0x0022, {0x02, 31}},   // " Shift+2
+	{0x0026, {0x02, 35}},   // & Shift+6
+	{0x0027, {0x02, 36}},   // ' Shift+7
+	{0x0028, {0x02, 37}},   // ( Shift+8
+	{0x0029, {0x02, 38}},   // ) Shift+9
+	{0x003d, {0x02, 45}},   // = Shift+-
+	{0x005e, {0x00, 46}},   // ^ (US =)
+	{0x007e, {0x02, 46}},   // ~ Shift+^
+	{0x0040, {0x00, 47}},   // @ (US [)
+	{0x0060, {0x02, 47}},   // ` Shift+@
+	{0x005b, {0x00, 48}},   // [ (US ])
+	{0x007b, {0x02, 48}},   // { Shift+[
+	{0x005d, {0x00, 50}},   // ] (Non-US #)
+	{0x007d, {0x02, 50}},   // } Shift+]
+	{0x002b, {0x02, 51}},   // + Shift+;
+	{0x003a, {0x00, 52}},   // : (US ')
+	{0x002a, {0x02, 52}},   // * Shift+:
+	{0x005c, {0x00, 135}},  // \ Ro
+	{0x005f, {0x02, 135}},  // _ Shift+Ro
+	{0x007c, {0x02, 137}},  // | Shift+Yen
+};
+
 const std::vector<std::pair<char32_t, KeyChar>> es_dead_key_follow = {
 	{0x00e1, {0x00, 4}},
 	{0x00e9, {0x00, 8}},

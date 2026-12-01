@@ -552,6 +552,7 @@
     "dropdownFrench": "法语",
     "dropdownRussian": "俄语",
     "dropdownSpanish": "西班牙语",
+    "dropdownJapanese": "日语 (JIS)",
     "sequences": {
       "title": "按键序列",
       "tips": "由 NanoKVM 以固定时序按下；此标签页必须持有输入控制权。",

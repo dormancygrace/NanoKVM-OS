@@ -48,7 +48,7 @@ std::map<char32_t, KeyChar> layout(const std::string &lang)
 {
 	std::map<char32_t, KeyChar> m;
 	for (const auto &[r, c] : us_map) m[r] = c;
-	const std::vector<std::pair<char32_t, KeyChar>> *over = lang == "de" ? &de_map : lang == "fr" ? &fr_map : lang == "es" ? &es_map : nullptr;
+	const std::vector<std::pair<char32_t, KeyChar>> *over = lang == "de" ? &de_map : lang == "fr" ? &fr_map : lang == "es" ? &es_map : lang == "ja" ? &ja_map : nullptr;
 	if (over)
 		for (const auto &[r, c] : *over) m[r] = c;
 	return m;
@@ -351,6 +351,22 @@ void add_keyboard_routes(http::Router &router)
 				list += (i ? ", " : "") + text::quote_rune(missing[i]);
 			}
 			return api::err(res, -2, "the keyboard layout cannot type " + list);
+		}
+		// The host drops keys past the keyboard's usage range (0x65 in the legacy firmware compatibility mode): such
+		// text is refused, not typed with gaps.
+		const auto caps = hid::capabilities();
+		if (!caps.keyboard) return api::err(res, -2, "the USB keyboard is unavailable (Settings > USB)");
+		std::vector<char32_t> beyond;
+		for (char32_t r : runes) {
+			if (map.at(r).code <= caps.keyboard_max_usage || std::find(beyond.begin(), beyond.end(), r) != beyond.end()) continue;
+			beyond.push_back(r);
+			if (beyond.size() > 5) break;
+		}
+		if (!beyond.empty()) {
+			std::string list;
+			for (std::size_t i = 0; i < beyond.size() && i < 5; i++) list += (i ? ", " : "") + text::quote_rune(beyond[i]);
+			if (beyond.size() > 5) list += ", ...";
+			return api::err(res, -2, "the current USB keyboard profile has no key for " + list + " (Settings > USB)");
 		}
 		std::size_t keys = 0;
 		for (char32_t r : runes) keys += 1 + follow.count(r);

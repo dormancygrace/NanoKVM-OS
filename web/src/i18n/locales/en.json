@@ -1845,6 +1845,10 @@
         "serial": {
           "title": "USB serial console",
           "description": "CDC ACM serial port for the connected computer"
+        },
+        "printer": {
+          "title": "USB printer",
+          "description": "Receive PostScript print jobs from the connected computer."
         }
       },
       "storageIdentity": {
@@ -1858,7 +1862,17 @@
         "invalid": "Use printable ASCII, without surrounding spaces: manufacturer up to 8 characters, disk names up to 16."
       },
       "confirmNetworkRemoval": "Remove the USB network?",
-      "confirmNetworkRemovalDescription": "The connected computer loses its network link to NanoKVM, and with it any page or SSH session that uses it, possibly this one."
+      "confirmNetworkRemovalDescription": "The connected computer loses its network link to NanoKVM, and with it any page or SSH session that uses it, possibly this one.",
+      "printJobs": {
+        "title": "Print jobs",
+        "setup": "Use the CUPS printer description or configure a PostScript driver to send ASCII with Ctrl-D after each job.",
+        "driver": "Download PPD",
+        "empty": "No completed jobs.",
+        "format": "The last job was discarded. Use an ASCII PostScript driver.",
+        "large": "The last job exceeded 16 MiB and was discarded.",
+        "full": "The queue holds four jobs. Delete a job and print again.",
+        "storage": "Could not access the print queue."
+      }
     },
     "network": {
       "title": "Network",

@@ -5,7 +5,8 @@ export const usbDevices = [
   'network',
   'disk',
   'serial',
-  'audio'
+  'audio',
+  'printer'
 ] as const;
 export type UsbDevice = (typeof usbDevices)[number];
 export type UsbComposition = Record<UsbDevice, boolean> & {
@@ -117,7 +118,7 @@ export function identityProblem(identity: UsbIdentity): 'id' | 'string' | 'seria
 }
 
 const hid = { keyboard: true, relative: true, absolute: true };
-const none = { network: false, disk: false, serial: false, audio: false };
+const none = { network: false, disk: false, serial: false, audio: false, printer: false };
 /*
  * Starting points, in the order shown. The first one is what a fresh install
  * runs (three HID functions and the virtual disk without media), so a new
@@ -168,7 +169,14 @@ export function setCompatibilityProfile(
   enabled: boolean
 ): UsbComposition {
   if (!enabled) return { ...composition, mode: 'normal' };
-  return { ...composition, mode: 'hid-only', network: false, disk: false, audio: false };
+  return {
+    ...composition,
+    mode: 'hid-only',
+    network: false,
+    disk: false,
+    audio: false,
+    printer: false
+  };
 }
 
 export function sameComposition(a: UsbComposition, b: UsbComposition) {
@@ -218,7 +226,7 @@ export function toggleDevice(composition: UsbComposition, name: UsbDevice): UsbC
   const enabled = !composition[name];
   // Network/storage additions select the normal profile without a separate mode switch.
   const mode =
-    enabled && (name === 'network' || name === 'disk' || name === 'audio')
+    enabled && (name === 'network' || name === 'disk' || name === 'audio' || name === 'printer')
       ? 'normal'
       : composition.mode;
   return { ...composition, mode, [name]: enabled };
@@ -237,6 +245,7 @@ export function normalizeUsbStatus(status: UsbStatus): UsbStatus {
   // Display older servers, but require a revision before applying a whole composition.
   return {
     ...status,
+    printer: status.printer ?? false,
     audio: status.audio ?? false,
     keyboard: status.keyboard ?? status.hid,
     relative: status.relative ?? status.hid,

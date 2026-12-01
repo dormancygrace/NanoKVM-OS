@@ -1632,6 +1632,10 @@
         "serial": {
           "title": "Serielle USB-Konsole",
           "description": "Serieller CDC-ACM-Port für den angeschlossenen Computer"
+        },
+        "printer": {
+          "title": "USB-Drucker",
+          "description": "Empfängt PostScript-Druckaufträge vom angeschlossenen Computer."
         }
       },
       "storageIdentity": {
@@ -1645,7 +1649,17 @@
         "invalid": "Druckbare ASCII-Zeichen ohne äußere Leerzeichen: Hersteller bis zu 8, Laufwerksnamen bis zu 16."
       },
       "confirmNetworkRemoval": "USB-Netzwerk entfernen?",
-      "confirmNetworkRemovalDescription": "Der angeschlossene Computer verliert seine Netzwerkverbindung zu NanoKVM und damit jede Seite oder SSH-Sitzung darüber, vielleicht auch diese."
+      "confirmNetworkRemovalDescription": "Der angeschlossene Computer verliert seine Netzwerkverbindung zu NanoKVM und damit jede Seite oder SSH-Sitzung darüber, vielleicht auch diese.",
+      "printJobs": {
+        "title": "Druckaufträge",
+        "setup": "Für CUPS die Druckerbeschreibung verwenden. Andere PostScript-Treiber auf ASCII und Strg-D am Auftragsende einstellen.",
+        "driver": "PPD herunterladen",
+        "empty": "Keine abgeschlossenen Aufträge.",
+        "format": "Letzter Auftrag verworfen. Einen ASCII-PostScript-Treiber verwenden.",
+        "large": "Letzter Auftrag verworfen, da er größer als 16 MiB war.",
+        "full": "Die Warteschlange fasst vier Aufträge. Einen Auftrag löschen und erneut drucken.",
+        "storage": "Zugriff auf die Druckwarteschlange fehlgeschlagen."
+      }
     },
     "network": {
       "title": "Netzwerk",

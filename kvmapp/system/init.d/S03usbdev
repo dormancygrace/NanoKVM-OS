@@ -123,6 +123,7 @@ start_usb_dev(){
         [ ! -e "$conf/usb.ncm" ] &&
         [ ! -e "$conf/usb.rndis0" ] &&
         [ ! -e "$conf/usb.disk0" ] &&
+        [ ! -e "$conf/usb.printer" ] &&
         [ ! -e "$conf/usb.audio" ]; then
         mkdir -p /sys/kernel/config/usb_gadget/g0/configs/c.1 \
             /sys/kernel/config/usb_gadget/g0/functions/hid.GS0 \
@@ -424,6 +425,12 @@ start_usb_dev(){
         echo 0 > functions/uac1.audio0/p_mute_present || return 1
         echo 0 > functions/uac1.audio0/p_volume_present || return 1
         ln -s functions/uac1.audio0 configs/c.1/ || return 1
+    fi
+
+    if [ -e "$conf/usb.printer" ]; then
+        mkdir -p functions/printer.usb0 || return 1
+        printf '%s' 'MFG:NanoKVM;MDL:PostScript;CMD:POSTSCRIPT;CLS:PRINTER;' > functions/printer.usb0/pnp_string || return 1
+        ln -s functions/printer.usb0 configs/c.1/ || return 1
     fi
 
     # An empty composition means USB disconnected, not an empty enumerated device.

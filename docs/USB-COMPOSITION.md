@@ -17,7 +17,7 @@ page and **Apply mode**:
 
 | Mode | The port | What shows below the switch |
 | --- | --- | --- |
-| Gadget | A device for the computer: keyboard, mouse, disk, network, serial, audio | The composition |
+| Gadget | A device for the computer: keyboard, mouse, disk, network, serial, audio, printer | The composition |
 | Host | A host: devices attach to the NanoKVM | The attached devices |
 | Disabled | Unused | Nothing; the composition is kept |
 
@@ -76,9 +76,9 @@ adds audio and still counts as RustDesk's own change. The identity is not
 part of this: it stays what it is.
 
 The expandable manual section controls keyboard, relative mouse, absolute
-pointer, network, storage, ACM and audio individually, and the **HID-only
+pointer, network, storage, ACM, audio and printer individually, and the **HID-only
 compatibility profile (USB 1.1)** switch: older descriptors for firmware and
-hosts that reject the composite device, without network, storage or audio
+hosts that reject the composite device, without network, storage, audio or printer
 (turning one of those on leaves the profile again). Budget usage follows the
 draft. Only additions that exceed either limit are disabled; already-selected
 functions can always be removed. Over-budget drafts cannot be applied.
@@ -90,6 +90,26 @@ requires the composite IAD class, which some firmware does not recognize.
 
 USB network and serial are **not mutually exclusive**. For example, keyboard +
 network + storage + serial uses 6 IN / 4 OUT.
+
+### Capture a print job
+
+1. In **Settings > USB > Mode**, select **Gadget**, enable the printer in
+   the manual composition, and apply. Adding it to the default KVM preset
+   uses 5 IN and 5 OUT endpoints. The computer enumerates a USB printer.
+2. Download the PPD from **Print jobs** and copy it to the connected computer.
+   On a CUPS host with PPD support, find the printer's USB URI with
+   `lpinfo -v`. Create the queue with
+   `sudo lpadmin -p NanoKVM -E -v 'USB_URI' -P ./nanokvm-postscript.ppd`,
+   substituting the URI from the first command.
+3. Print from an application or run `lp -d NanoKVM document.pdf` on a host
+   with a PDF-to-PostScript filter. The driver sends ASCII PostScript and
+   terminates each job with Ctrl-D. Other PostScript drivers need the same
+   output and end-of-job settings.
+4. In **Print jobs**, select **Refresh** and download the completed `.ps`
+   file. Open or convert it on your own computer. The NanoKVM stores up to
+   four jobs of 16 MiB each. Completed jobs survive USB mode changes and
+   reboots until an administrator deletes them. If the queue fills, delete
+   a job and resend. Disconnecting during a job discards the partial file.
 
 ### USB identity
 
@@ -269,6 +289,7 @@ not included below.
 | RNDIS or NCM network | 2 | 1 | Bulk data plus notification IN endpoint |
 | Mass storage | 1 | 1 | Bulk-only transport |
 | CDC ACM serial | 2 | 1 | Bulk data plus notification IN endpoint |
+| USB printer | 1 | 1 | Bidirectional printer-class interface for PostScript capture |
 | USB audio (UAC1) | 0 | 1 | Adaptive speaker, no feature-unit interrupt endpoint |
 
 The normal HID + network + disk composition consumes `6 IN / 5 OUT` and is
@@ -431,7 +452,7 @@ When the controlling browser disconnects and exactly one viewer remains, that vi
 
 The USB flags are files in `/etc/kvm/usb` on the F2FS root partition:
 
-- the composition: `usb.disk0`, `usb.ncm`, `usb.acm`, `usb.audio`, `disable_hid`, `usb.disable_*`, and others;
+- the composition: `usb.disk0`, `usb.ncm`, `usb.acm`, `usb.audio`, `usb.printer`, `disable_hid`, `usb.disable_*`, and others;
 - the identity, the user disk marker and the USB network settings (`usb.internet`, `usb.host_access`, `rndis.*`).
 
 `S03usbdev`, `S03usbhid`, `S30usbnet` and the server read them there. Each write is a rename followed by a sync of the directory, so a power cut leaves either the old file or the new one. Recovery with preserved settings keeps them with the rest of `/etc/kvm`.

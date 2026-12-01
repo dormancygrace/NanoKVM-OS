@@ -1642,6 +1642,10 @@
         "serial": {
           "title": "USB sériová konzole",
           "description": "CDC ACM sériový port pro připojený počítač"
+        },
+        "printer": {
+          "title": "USB tiskárna",
+          "description": "Přijímá tiskové úlohy ve formátu PostScript z připojeného počítače."
         }
       },
       "internet": {
@@ -1722,7 +1726,17 @@
         "invalid": "Použijte tisknutelné ASCII, bez mezer okolo: výrobce až 8 znaků, názvy disků až 16."
       },
       "confirmNetworkRemoval": "Odebrat USB síť?",
-      "confirmNetworkRemovalDescription": "Připojený počítač ztratí síťové spojení s NanoKVM a s ním i stránky a relace SSH, které ho používají – možná i tuto."
+      "confirmNetworkRemovalDescription": "Připojený počítač ztratí síťové spojení s NanoKVM a s ním i stránky a relace SSH, které ho používají – možná i tuto.",
+      "printJobs": {
+        "title": "Tiskové úlohy",
+        "setup": "V CUPS použijte soubor s popisem tiskárny. V jiném ovladači PostScript nastavte výstup ASCII a odeslání Ctrl-D na konci každé úlohy.",
+        "driver": "Stáhnout PPD",
+        "empty": "Žádné dokončené úlohy.",
+        "format": "Poslední úloha byla zahozena. Použijte ovladač PostScript s výstupem ASCII.",
+        "large": "Poslední úloha překročila 16 MiB a byla zahozena.",
+        "full": "Fronta pojme čtyři úlohy. Jednu smažte a opakujte tisk.",
+        "storage": "Přístup k tiskové frontě selhal."
+      }
     },
     "vpn": {
       "title": "VPN",

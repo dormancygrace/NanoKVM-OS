@@ -35,6 +35,7 @@ import { UsbHostDevices } from './host-devices';
 import { UsbIdentitySection } from './identity';
 import { UsbInternet } from './internet';
 import { UsbMode } from './mode';
+import { PrinterJobs } from './printer-jobs';
 import { SerialConsole } from './serial-console';
 import { StorageIdentitySection } from './storage-identity';
 import { UserDisk } from './user-disk';
@@ -287,6 +288,7 @@ export const Usb = ({ part, withMode = true }: { part: UsbPart; withMode?: boole
         </span>
       </Panel>
       {usbDevices.map((name) => {
+        if (name === 'printer' && !status?.costs.printer) return null;
         const blocked = Boolean(draft && status && !canToggleDevice(draft, name, status));
         return (
           <SettingRow
@@ -355,6 +357,9 @@ export const Usb = ({ part, withMode = true }: { part: UsbPart; withMode?: boole
         />
       )}
       {notGadget && <Alert type="info" showIcon message={t('settings.usb.role.notGadget')} />}
+      {withMode && part === 'composition' && status?.costs.printer && (
+        <PrinterJobs enabled={role === 'gadget' && !!status.printer} />
+      )}
       {showHost && <UsbHostDevices />}
       {showComposition && <UsbInternet usbBusy={loading} network={Boolean(status?.network)} />}
       {(showComposition || showIdentity) && (

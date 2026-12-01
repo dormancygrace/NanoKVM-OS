@@ -140,6 +140,8 @@ int main(int argc, char **argv)
 	                            R"({"mcp":{"power":"ask"}})"}) {
 		std::ofstream(tools::permissions_file) << damaged;
 		CHECK(!tools::load(p, error) && !error.empty() && p.unknown, damaged);
+		// (the reason names the client whose part needs repair)
+		if (has(damaged, R"("power")")) CHECK(has(error, R"("mcp" has no valid choice for power)"), error);
 		CHECK(!tools::current().allows(Who::agent, "screenshot") && !tools::current().allows(Who::mcp, "screenshot"), damaged);
 		CHECK(tools::current().agent_choice("power") == Choice::deny, damaged);
 		CHECK(has(tools::json(tools::current(), {}), R"("damaged":true)"), damaged);

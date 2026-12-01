@@ -38,10 +38,7 @@ import { createAgentSidebarSessionActions } from './sidebar-session-actions.ts';
 
 // carried: the conversation this opening continues (a move from the panel or
 // the page led here), '' for a new one.
-export const useSidebar = ({
-  carried = '',
-  onCarriedTaken
-}: { carried?: string; onCarriedTaken?: () => void } = {}) => {
+export const useSidebar = ({ carried = '' }: { carried?: string } = {}) => {
   const { t } = useTranslation();
 
   const [messages, setMessages] = useAtom(agentMessagesAtom);
@@ -182,7 +179,6 @@ export const useSidebar = ({
     setMessages,
     setIsInitializing,
     carried,
-    onCarriedTaken,
     setTakeover,
     setOverlay,
     setTransportState,

@@ -162,18 +162,22 @@ Result run(const std::string &device, const std::string &send, std::chrono::mill
 	std::size_t answered = 0;
 	static const std::string query = "\x1b[6n", reply = "\x1b[24;80R";
 	while (Clock::now() < deadline) {
-		if (cancelled && cancelled()) break;
+		if (given_up()) break;
 		auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now()).count();
 		pollfd p{fd, POLLIN, 0};
 		if (::poll(&p, 1, static_cast<int>(std::min<long long>(left, 100))) > 0) {
+			// Given up while the port was waited for: what ended the wait is neither read nor answered.
+			if (given_up()) break;
 			ssize_t n = ::read(fd, buf, sizeof buf);
 			if (n > 0) {
 				data.append(buf, static_cast<std::size_t>(n));
 				last_data = Clock::now();
 				std::size_t queries = 0;
 				for (std::size_t at = data.find(query); at != std::string::npos; at = data.find(query, at + 1)) queries++;
+				// (the answer to a cursor query is a write like any other: none after the call was given up)
 				for (; answered < queries; answered++)
-					if (write_all(fd, reply) != Written::all) return done({"error", {}, false});
+					if (Written w = write_all(fd, reply, cancelled); w != Written::all)
+						return done({w == Written::cancelled ? "cancelled" : "error", {}, false});
 				if (data.size() > raw_limit) {
 					// The start goes (with it, the count of answered queries starts again on what is left).
 					data.erase(0, data.size() - raw_limit / 2);

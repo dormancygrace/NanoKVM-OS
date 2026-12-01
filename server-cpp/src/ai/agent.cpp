@@ -460,8 +460,10 @@ void fit_within(std::uint16_t sw, std::uint16_t sh, std::uint16_t mw, std::uint1
 	h = static_cast<std::uint16_t>(lh);
 }
 
-// How long a screenshot reads for a picture.
-constexpr auto capture_wait = std::chrono::seconds(3);
+// How long a screenshot reads for a picture when the call does not say (timeoutMs), and the longest it may ask for.
+// The MCP server's screenshot has the same two numbers (ai/capture.cpp).
+constexpr auto capture_wait = std::chrono::milliseconds(3000);
+constexpr auto capture_wait_max = std::chrono::milliseconds(30000);
 
 struct ScreenshotQuery {
 	std::string format;
@@ -472,7 +474,8 @@ struct Meta {
 	std::uint16_t source_width = 0, source_height = 0, capture_width = 0, capture_height = 0;
 };
 
-std::optional<Error> capture_screenshot(const control::Cancel &cancel, const ScreenshotQuery &q, std::string &data, Meta &meta)
+std::optional<Error> capture_screenshot(const control::Cancel &cancel, const ScreenshotQuery &q, std::chrono::milliseconds wait, std::string &data,
+                                        Meta &meta)
 {
 	std::uint16_t sw = 0, sh = 0, quality = 0;
 	if (platform().screen) platform().screen(sw, sh, quality);
@@ -498,14 +501,15 @@ std::optional<Error> capture_screenshot(const control::Cancel &cancel, const Scr
 	bool claim = lease != nullptr;
 	// The reads are bounded by time, not by their number: a read waits for the device thread and for the frame,
 	// and the one read slot is held meanwhile. No read starts after the deadline; one in flight ends normally.
-	auto deadline = Steady::now() + capture_wait;
+	// A wait of zero is one read.
+	auto deadline = Steady::now() + wait;
 	auto canceled = [] { return make_error(code_screenshot_failed, "screenshot capture canceled"); };
 	int result = 0;
 	for (int attempt = 1;; attempt++) {
 		if (cancel.cancelled()) return canceled();
 		// The clock is read right before each further read: a pause may end late.
 		if (attempt > 1 && Steady::now() >= deadline) {
-			log::warn("agent screenshot: no picture in {} s (the capture gave {} at read {})", capture_wait.count(), result, attempt - 1);
+			log::warn("agent screenshot: no picture in {} ms (the capture gave {} at read {})", wait.count(), result, attempt - 1);
 			return make_error(code_screenshot_no_signal, "no HDMI signal or frame unavailable");
 		}
 		std::string jpeg;
@@ -934,7 +938,7 @@ void mcp_handler(http::Request &req, http::Response &res, std::uint64_t ticket)
 	AgentHid hid(*devices_of_server->hid, run);
 	mcp::Devices devices = *devices_of_server;
 	devices.hid = &hid;
-	devices.capture = [&](int quality, std::optional<int>, std::string &) {
+	devices.capture = [&](int quality, std::optional<int> timeout, std::string &) {
 		mcp::Snapshot shot;
 		// Without the capture there is nothing to read, and waiting for a frame would only take the run's time.
 		if (platform().capture_enabled && !platform().capture_enabled()) {
@@ -953,7 +957,9 @@ void mcp_handler(http::Request &req, http::Response &res, std::uint64_t ticket)
 		if (quality > 0) q.quality = static_cast<std::uint16_t>(std::clamp(quality, 1, 100));
 		std::string data;
 		Meta meta;
-		if (auto e = capture_screenshot(*cancel, q, data, meta)) {
+		// timeoutMs of the call, as the tool's schema offers it: how long the reads go on for a picture.
+		auto wait = timeout ? std::clamp(std::chrono::milliseconds(*timeout), std::chrono::milliseconds(0), capture_wait_max) : capture_wait;
+		if (auto e = capture_screenshot(*cancel, q, wait, data, meta)) {
 			shot.message = e->message;
 			return shot;
 		}

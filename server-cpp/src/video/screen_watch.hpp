@@ -9,7 +9,10 @@
 
 #include "video/screen_watch_core.hpp"
 
+#include <atomic>
+#include <chrono>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 
@@ -26,11 +29,20 @@ bool classifier_installed();
 // A small picture of the screen as it is now (thumb_width x thumb_height, B, G and R planes), read through a
 // capture lease: it starts no stream, counts as no viewer and does not switch on a capture that is off. An empty
 // picture when the computer sends no signal; nullopt with the reason when there is none for another cause (the
-// capture is off, no picture within 3 s).
-void thumb_now(std::function<void(std::optional<Planes> thumb, std::string error)> done);
+// capture is off, no picture within 3 s or within the caller's limits).
+//
+// The caller's limits: its own deadline when that is sooner than the 3 s, and a flag it sets when it stops waiting
+// (a timeout of its own, a cancellation; it may set it from any thread). Past either, the read takes no capture
+// lease and neither schedules nor starts another try, and gives the lease back; a read that the capture already
+// has ends normally.
+struct ReadLimits {
+	std::optional<std::chrono::steady_clock::time_point> until;
+	std::shared_ptr<std::atomic<bool>> given_up;
+};
+void thumb_now(std::function<void(std::optional<Planes> thumb, std::string error)> done, ReadLimits limits = {});
 // What the screen shows now: the classifier's verdict on such a picture (normal, bsod, console, blank or
 // firmware, with its score). nullopt with the reason when there is no picture or the TPU is reading the screen.
-void classify_now(std::function<void(std::optional<Verdict> verdict, std::string error)> done);
+void classify_now(std::function<void(std::optional<Verdict> verdict, std::string error)> done, ReadLimits limits = {});
 
 // Starts watching (StartScreenWatch), after the capture has started. While the watch is on and a channel takes its
 // events, the HDMI idle timeout leaves the capture running: a crash matters most when nobody is watching.

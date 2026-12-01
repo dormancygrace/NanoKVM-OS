@@ -85,25 +85,30 @@ void release_runtime_session(http::Request &request, http::Response &response);
 void install_runtime(http::Request &request, http::Response &response);
 void uninstall_runtime(http::Request &request, http::Response &response);
 
+// One connection of the web page to a chat (opaque): every later step names it, so that a connection that is going
+// away never acts on the one that replaced it.
+struct ChatConn;
+
 // GET /api/agent/ws: whether the chat may open (nullopt), or the refusal (status and JSON body).
 struct Refusal {
 	int status = 200;
 	std::string body;
 };
-// Checks the mode and the session lock and registers the chat (fast, on the loop thread): nullopt with the
-// chat's id, or the refusal.
-std::optional<Refusal> admit_chat(const std::string &requested, std::string &session_out);
-// Sets up the agent's side of an admitted chat (the agent itself starts at the first prompt); false when it cannot
-// run (the chat is then closed with 4002).
-bool connect_agent(const std::string &session_id);
-// The web page's socket of an admitted chat, before connect_agent.
-void set_downstream(const std::string &session_id, std::shared_ptr<Link> downstream);
+// Checks the mode and the session lock and registers the chat's connection (fast, on the loop thread): nullopt with
+// the connection, or the refusal.
+std::optional<Refusal> admit_chat(const std::string &requested, std::shared_ptr<ChatConn> &conn);
+// Sets up the agent's side of an admitted connection once every earlier agent has finished (the agent itself
+// starts at the first prompt). 0, or the close code for the page: code_chat_deleted when the chat was deleted
+// meanwhile, 4002 when the agent cannot be set up.
+int connect_agent(const std::shared_ptr<ChatConn> &conn);
+// The web page's socket of an admitted connection, before connect_agent.
+void set_downstream(const std::shared_ptr<ChatConn> &conn, std::shared_ptr<Link> downstream);
 // The downstream is up: messages flow both ways from now on.
-void attach_downstream(const std::string &session_id, std::shared_ptr<Link> downstream);
+void attach_downstream(const std::shared_ptr<ChatConn> &conn, std::shared_ptr<Link> downstream);
 // A message from the web page.
-void downstream_message(const std::string &session_id, const std::string &data, bool binary);
+void downstream_message(const std::shared_ptr<ChatConn> &conn, const std::string &data, bool binary);
 // The web page went away (code 1000 when it closed normally).
-void downstream_closed(const std::string &session_id, int code, const std::string &reason);
+void downstream_closed(const std::shared_ptr<ChatConn> &conn, int code, const std::string &reason);
 // Largest message from the web page (bytes) and its socket's ping interval.
 inline constexpr int max_message_bytes = 1 << 20;
 inline constexpr int ping_interval_ms = 30000;

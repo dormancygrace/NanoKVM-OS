@@ -151,13 +151,43 @@ bool lock_renew(const std::string &id)
 	lock_expires = Steady::now() + lock_duration;
 	return true;
 }
-// A chat keeps the lock while it is open: renewed by its messages, taken again when it lapsed while the chat sat
-// idle and nobody else took it.
-bool keep_lock(const std::string &id)
+// A chat connection's hold of the lock: a token that a later holder (also a reconnect of the same chat) replaces,
+// so that a connection going away releases only its own hold.
+std::uint64_t lock_token = 0, lock_counter = 0;
+// The connection takes the lock (a new token).
+std::optional<Error> lock_claim(const std::string &id, std::uint64_t &token)
 {
-	if (lock_renew(id)) return true;
-	bool acquired;
-	return !lock_acquire(id, acquired);
+	std::lock_guard lock(lock_mu);
+	auto now = Steady::now();
+	lock_clear_expired(now);
+	if (!lock_owner.empty() && lock_owner != id) {
+		auto e = make_error(code_lock_held, "another agent session is running");
+		e.session_id = lock_owner;
+		return e;
+	}
+	lock_owner = id;
+	token = lock_token = ++lock_counter;
+	lock_acquired = now;
+	lock_expires = now + lock_duration;
+	return std::nullopt;
+}
+// The connection keeps its hold: renewed, or taken again when it lapsed while the chat sat idle and nobody else
+// took it; false when another connection holds it.
+bool lock_keep(const std::string &id, std::uint64_t &token)
+{
+	std::lock_guard lock(lock_mu);
+	auto now = Steady::now();
+	lock_clear_expired(now);
+	if (lock_owner == id && lock_token == token) {
+		lock_expires = now + lock_duration;
+		return true;
+	}
+	if (!lock_owner.empty()) return false;
+	lock_owner = id;
+	token = lock_token = ++lock_counter;
+	lock_acquired = now;
+	lock_expires = now + lock_duration;
+	return true;
 }
 bool lock_release(const std::string &id)
 {
@@ -168,12 +198,12 @@ bool lock_release(const std::string &id)
 	lock_acquired = lock_expires = {};
 	return true;
 }
-bool lock_release_owned(const std::string &id)
+// Releases the lock if this hold is still the current one.
+bool lock_release_token(std::uint64_t token)
 {
-	if (id.empty()) return false;
 	std::lock_guard lock(lock_mu);
 	lock_clear_expired(Steady::now());
-	if (lock_owner != id) return false;
+	if (lock_owner.empty() || lock_token != token) return false;
 	lock_owner.clear();
 	lock_acquired = lock_expires = {};
 	return true;
@@ -185,49 +215,59 @@ std::string lock_get_owner()
 	return lock_owner;
 }
 
-// SessionManager.
-struct GatewaySession {
+} // namespace
+
+// A connection of the page to a chat (the relay's session). sessions holds the current one of each chat.
+struct ChatConn {
 	std::string id;
+	std::uint64_t number = 0;     // for its leases' keys
+	std::uint64_t lock_token = 0;  // its hold of the session lock (lock_mu)
 	std::string state = "created";
 	std::shared_ptr<Link> downstream, upstream;
 	std::once_flag closed;
 };
-std::mutex sessions_mu;
-std::map<std::string, std::shared_ptr<GatewaySession>> sessions;
 
-std::shared_ptr<GatewaySession> session_get(const std::string &id)
+namespace {
+
+using GatewaySession = ChatConn;
+std::mutex sessions_mu;
+std::map<std::string, std::shared_ptr<ChatConn>> sessions;
+std::uint64_t conn_counter = 0;
+
+std::shared_ptr<ChatConn> session_get(const std::string &id)
 {
 	std::lock_guard lock(sessions_mu);
 	auto it = sessions.find(id);
 	return it == sessions.end() ? nullptr : it->second;
 }
-std::vector<std::shared_ptr<GatewaySession>> session_snapshot()
+std::vector<std::shared_ptr<ChatConn>> session_snapshot()
 {
 	std::lock_guard lock(sessions_mu);
-	std::vector<std::shared_ptr<GatewaySession>> out;
+	std::vector<std::shared_ptr<ChatConn>> out;
 	for (auto &[k, v] : sessions) out.push_back(v);
 	return out;
 }
-void session_set_state(const std::string &id, const std::string &state)
+void session_set_state(const std::shared_ptr<ChatConn> &c, const std::string &state)
 {
 	std::lock_guard lock(sessions_mu);
-	if (auto it = sessions.find(id); it != sessions.end()) it->second->state = state;
+	c->state = state;
 }
-void session_remove(const std::string &id)
+// Removes the connection from sessions if it is still the chat's current one.
+void session_remove(const std::shared_ptr<ChatConn> &c)
 {
 	std::lock_guard lock(sessions_mu);
-	sessions.erase(id);
+	if (auto it = sessions.find(c->id); it != sessions.end() && it->second == c) sessions.erase(it);
+}
+bool lock_keep_conn(const std::shared_ptr<ChatConn> &c)
+{
+	std::lock_guard lock(sessions_mu);  // token belongs to the connection
+	return lock_keep(c->id, c->lock_token);
 }
 
-// Control operations in flight (keyboard and mouse input), each with the chat it runs for.
-struct TrackedOp {
-	std::shared_ptr<control::Cancel> cancel;
-	std::string chat;
-};
+// Control operations in flight (keyboard and mouse input).
 std::mutex ops_mu;
-std::condition_variable ops_cv;
 std::uint64_t next_op = 0;
-std::map<std::uint64_t, TrackedOp> ops;
+std::map<std::uint64_t, std::shared_ptr<control::Cancel>> ops;
 
 struct Operation {
 	std::shared_ptr<control::Cancel> cancel;
@@ -238,16 +278,15 @@ struct Operation {
 		cancel->cancel("context canceled");
 		std::lock_guard lock(ops_mu);
 		ops.erase(id);
-		ops_cv.notify_all();
 	}
 };
-std::unique_ptr<Operation> begin_operation(bool timed, const std::string &chat = {})
+std::unique_ptr<Operation> begin_operation(bool timed)
 {
 	auto op = std::make_unique<Operation>();
 	op->cancel = timed ? std::make_shared<control::Cancel>(Steady::now() + max_control_operation, cause_timeout) : std::make_shared<control::Cancel>();
 	std::lock_guard lock(ops_mu);
 	op->id = ++next_op;
-	ops[op->id] = {op->cancel, chat};
+	ops[op->id] = op->cancel;
 	return op;
 }
 
@@ -326,10 +365,11 @@ void release_capture_lease(const std::string &key)
 	if (release) release();
 }
 
-void release_session_leases(const std::string &session_id)
+std::string lease_prefix(const ChatConn &c) { return "task:" + std::to_string(c.number) + ":"; }
+
+void release_session_leases(const ChatConn &c)
 {
-	if (session_id.empty()) return;
-	std::string prefix = "task:" + session_id + ":";
+	std::string prefix = lease_prefix(c);
 	std::vector<std::string> keys;
 	{
 		std::lock_guard lock(lease_mu);
@@ -339,12 +379,17 @@ void release_session_leases(const std::string &session_id)
 	for (const auto &k : keys) release_capture_lease(k);
 }
 
-void release_gateway_session(const std::string &id)
+void release_gateway_session(const std::shared_ptr<ChatConn> &c)
 {
 	bool release_hid = control::mode_status().mode == control::Mode::agent;
-	if (!lock_release_owned(id)) return;
+	std::uint64_t token;
+	{
+		std::lock_guard lock(sessions_mu);
+		token = c->lock_token;
+	}
+	if (!lock_release_token(token)) return;
 	if (release_hid && platform().release_hid)
-		if (auto e = platform().release_hid(); !e.empty()) log::error("failed to release HID state for agent session {}: {}", id, e);
+		if (auto e = platform().release_hid(); !e.empty()) log::error("failed to release HID state for agent session {}: {}", c->id, e);
 }
 
 
@@ -352,13 +397,19 @@ void close_session(const std::shared_ptr<GatewaySession> &session, int code, con
 {
 	if (!session) return;
 	std::call_once(session->closed, [&] {
-		release_session_leases(session->id);
-		session_set_state(session->id, "closing");
-		if (session->upstream) session->upstream->close(1000, "relay closing");
-		if (session->downstream) session->downstream->close(code, reason);
-		release_gateway_session(session->id);
-		session_set_state(session->id, "closed");
-		session_remove(session->id);
+		release_session_leases(*session);
+		session_set_state(session, "closing");
+		std::shared_ptr<Link> up, down;
+		{
+			std::lock_guard lock(sessions_mu);
+			up = session->upstream;
+			down = session->downstream;
+		}
+		if (up) up->close(1000, "relay closing");
+		if (down) down->close(code, reason);
+		release_gateway_session(session);
+		session_set_state(session, "closed");
+		session_remove(session);
 	});
 }
 
@@ -554,18 +605,30 @@ std::uint16_t hid_coord(double v)
 	return static_cast<std::uint16_t>(static_cast<std::uint16_t>(std::floor(0x7fff * v)) + 1);
 }
 
+// The operation whose reports this thread writes (kvm_actions): each report goes out with its reservation and is
+// waited for, so a cancelled operation's reports are dropped by the writer, and none of them is still queued once
+// the operation has returned.
+thread_local std::shared_ptr<control::Cancel> hid_operation;
+
+void hid_report(HidDevice device, std::vector<std::uint8_t> report)
+{
+	if (!hid_operation) return platform().hid->post(device, std::move(report));
+	std::string error;
+	platform().hid->write(device, report, hid_operation, error);
+}
+
 int mouse(double x, double y, std::uint8_t buttons, int wheel)
 {
 	auto ax = hid_coord(x), ay = hid_coord(y);
-	platform().hid->post(HidDevice::absolute, {buttons, static_cast<std::uint8_t>(ax & 0xff), static_cast<std::uint8_t>(ax >> 8),
-	                                           static_cast<std::uint8_t>(ay & 0xff), static_cast<std::uint8_t>(ay >> 8),
-	                                           static_cast<std::uint8_t>(static_cast<std::int8_t>(wheel))});
+	hid_report(HidDevice::absolute, {buttons, static_cast<std::uint8_t>(ax & 0xff), static_cast<std::uint8_t>(ax >> 8),
+	                                 static_cast<std::uint8_t>(ay & 0xff), static_cast<std::uint8_t>(ay >> 8),
+	                                 static_cast<std::uint8_t>(static_cast<std::int8_t>(wheel))});
 	return 1;
 }
 
 int keyboard(std::vector<std::uint8_t> report)
 {
-	platform().hid->post(HidDevice::keyboard, std::move(report));
+	hid_report(HidDevice::keyboard, std::move(report));
 	return 1;
 }
 
@@ -870,7 +933,7 @@ int cancel_active_control_operations()
 	std::vector<std::shared_ptr<control::Cancel>> list;
 	{
 		std::lock_guard lock(ops_mu);
-		for (auto &[id, c] : ops) list.push_back(c.cancel);
+		for (auto &[id, c] : ops) list.push_back(c);
 	}
 	for (auto &c : list) c->cancel(cause_mode_switch);
 	log::info("agent control operations canceled for control mode switch: {}", list.size());
@@ -907,16 +970,10 @@ void publish_control_mode_changed(const control::ModeStatus &status, const std::
 	}
 }
 
-void stop_chat_input(const std::string &chat)
+void release_agent_input()
 {
-	if (chat.empty()) return;
-	std::unique_lock lock(ops_mu);
-	for (auto &[id, op] : ops)
-		if (op.chat == chat) op.cancel->cancel(cause_mode_switch);
-	bool done = ops_cv.wait_for(lock, std::chrono::seconds(5), [&] {
-		return std::none_of(ops.begin(), ops.end(), [&](const auto &e) { return e.second.chat == chat; });
-	});
-	if (!done) log::warn("agent chat {}: its keyboard and mouse input did not stop in 5 s", chat);
+	if (control::mode_status().mode != control::Mode::agent || !platform().release_hid) return;
+	if (auto e = platform().release_hid(); !e.empty()) log::error("failed to release the agent's HID state: {}", e);
 }
 
 void stop()
@@ -938,7 +995,6 @@ void release_runtime_session(http::Request &req, http::Response &res)
 	std::string id = json::trim_space(session_header_value(req));
 	if (id.empty()) return write_error(res, make_error(code_session_id_missing, std::string("missing ") + session_header));
 	if (auto s = session_get(id)) close_session(s, 1000, "session released");
-	release_session_leases(id);
 	write_success(res, "{\"current_session\":" + json::quote(lock_get_owner()) + ",\"released\":true}");
 }
 
@@ -979,18 +1035,9 @@ void update_model_config(http::Request &req, http::Response &res)
 	if (next.api_key.empty() && !keyless_provider(model.substr(0, model.find('/'))))
 		return write_error(res, make_error(code_invalid_request, "the API key is required for this provider"));
 	if (auto e = save_settings(next); !e.empty()) return write_error(res, make_error(code_runtime_unavailable, e));
-	// Running agents stop now with their input (agent.restart waits for each); the next prompt starts them with
-	// the new settings.
-	bool stopped = true;
-	for (auto &s : session_snapshot()) {
-		std::shared_ptr<Link> up;
-		{
-			std::lock_guard lock(sessions_mu);
-			up = s->upstream;
-		}
-		if (up && !up->send_text("{\"type\":\"agent.restart\"}")) stopped = false;
-	}
-	if (!stopped)
+	// Every agent not finished stops now with its input, also one whose chat is closing; the next prompt starts
+	// them with the new settings. Success only when the old settings are no longer in use.
+	if (!restart_agents())
 		return write_error(res, make_error(code_runtime_unavailable, "the settings are saved, but a running agent did not stop: close its chat"));
 	write_success(res, "{\"model_name\":" + json::quote(model) + ",\"key_set\":" + (json::trim_space(next.api_key).empty() ? "false" : "true") +
 	                       ",\"status\":" + status_json() + "}");
@@ -1138,9 +1185,14 @@ void mcp_handler(http::Request &req, http::Response &res)
 		std::string id = session_header_value(req);
 		return id.empty() ? lock_get_owner() : id;
 	};
-	// Each tool call takes a step of the chat's running prompt before it does anything.
-	if ((name == "kvm_screenshot" || name == "kvm_screen_text" || name == "kvm_actions") && !reserve_step(session_id_of()))
-		return res.json(200, rpc_response(id_raw, tool_error("the run reached its step limit: stop and report what was done")));
+	// A tool call belongs to the chat's running prompt: admitted while it runs, taking a step of its limit, and
+	// holding it open until the call returns.
+	std::unique_ptr<ToolRun> run;
+	if (name == "kvm_screenshot" || name == "kvm_screen_text" || name == "kvm_actions") {
+		std::string why;
+		run = admit_tool(session_id_of(), why);
+		if (!run) return res.json(200, rpc_response(id_raw, tool_error(why)));
+	}
 	if (name == "kvm_screenshot") {
 		ScreenshotQuery q;
 		q.format = "base64";
@@ -1256,7 +1308,8 @@ void mcp_handler(http::Request &req, http::Response &res)
 			                   ",\"transitioning\":" + (transitioning ? "true" : "false") + "}";
 			return res.json(200, rpc_response(id_raw, {}, rpc_error(-32003, err.message, data)));
 		}
-		auto op = begin_operation(true, session_id_of());
+		auto op = begin_operation(true);
+		run->add_operation(op->cancel);
 		std::vector<Action> list;
 		bool good = args && args->is_object();
 		if (good) {
@@ -1300,7 +1353,10 @@ void mcp_handler(http::Request &req, http::Response &res)
 			}
 		}
 		std::string result;
-		if (auto e = execute_actions(*op->cancel, session_id_of(), list, result)) return res.json(200, rpc_response(id_raw, tool_error(e->message)));
+		hid_operation = op->cancel;
+		auto e = execute_actions(*op->cancel, session_id_of(), list, result);
+		hid_operation = nullptr;
+		if (e) return res.json(200, rpc_response(id_raw, tool_error(e->message)));
 		return res.json(200, rpc_response(id_raw, "{\"content\":[{\"text\":" + json::quote(result) + ",\"type\":\"text\"}]}"));
 	}
 	return res.json(200, rpc_response(id_raw, {}, rpc_error(-32602, "unknown tool: " + name)));
@@ -1309,9 +1365,9 @@ void mcp_handler(http::Request &req, http::Response &res)
 
 // --- The chat relay ---
 
-void update_task_lease(const std::string &source, const std::string &session_id, const std::string &data)
+void update_task_lease(const std::string &source, const ChatConn &conn, const std::string &data)
 {
-	if (session_id.empty() || data.empty()) return;
+	if (data.empty()) return;
 	Value v;
 	if (json::parse(data, v) || !v.is_object()) return;
 	std::string id, type;
@@ -1324,16 +1380,26 @@ void update_task_lease(const std::string &source, const std::string &session_id,
 			for (const auto &[f, y] : x.obj)
 				if (json::to_lower(f) == "max_runtime_ms" && y.is_number()) max_runtime = static_cast<long long>(y.num);
 	}
-	std::string key = "task:" + session_id + ":" + (id.empty() ? "default" : id);
+	std::string key = lease_prefix(conn) + (id.empty() ? "default" : id);
 	if (source == "downstream" && type == "message.send") {
 		auto duration = std::chrono::milliseconds(120000);
 		if (max_runtime > 0) duration = std::chrono::milliseconds(std::min<long long>(max_runtime, 1800000));
+		// The lease is taken on the loop: never while holding lease_mu, which the loop takes to release one.
+		bool have;
+		{
+			std::lock_guard lock(lease_mu);
+			auto it = leases.find(key);
+			have = it != leases.end() && it->second;
+		}
+		std::function<void()> fresh;
+		if (!have && platform().task_lease) fresh = platform().task_lease();
 		std::function<void()> old_timer;
 		{
 			std::lock_guard lock(lease_mu);
-			if (!leases[key] && platform().task_lease) leases[key] = platform().task_lease();
+			if (fresh && !leases[key]) leases[key] = std::move(fresh);
 			if (auto it = lease_timers.find(key); it != lease_timers.end()) old_timer = it->second;
 		}
+		if (fresh) fresh();  // taken twice meanwhile: one goes
 		if (old_timer) old_timer();
 		std::function<void()> timer;
 		if (platform().after) timer = platform().after(duration, [key] { release_capture_lease(key); });
@@ -1341,15 +1407,14 @@ void update_task_lease(const std::string &source, const std::string &session_id,
 		lease_timers[key] = timer;
 	} else if (source == "upstream" && type == "typing.stop") {
 		// The run ended (its id is not the prompt's).
-		release_session_leases(session_id);
+		release_session_leases(conn);
 	} else if (source == "downstream" && type == "message.cancel") {
-		if (id.empty()) release_session_leases(session_id);
+		if (id.empty()) release_session_leases(conn);
 		else release_capture_lease(key);
 	}
 }
 
-
-std::optional<Refusal> admit_chat(const std::string &requested, std::string &session_out)
+std::optional<Refusal> admit_chat(const std::string &requested, std::shared_ptr<ChatConn> &conn)
 {
 	std::string error;
 	auto mode = control::mode_status(&error);
@@ -1367,96 +1432,94 @@ std::optional<Refusal> admit_chat(const std::string &requested, std::string &ses
 	std::lock_guard admit(admit_mu);
 	if (stopping) return refuse(503, make_error(code_runtime_unavailable, "the server is stopping"));
 	if (chat_deleted(id)) return refuse(410, make_error(code_session_not_found, "the chat was deleted"));
-	bool acquired;
-	if (auto e = lock_acquire(id, acquired)) return Refusal{409, "{\"code\":\"AI_LOCK_HELD\",\"message\":" + json::quote(e->message) + "}"};
-	{
-		std::lock_guard lock(sessions_mu);
-		if (auto it = sessions.find(id); it != sessions.end()) {
-			if (it->second->state == "closing" || it->second->state == "closed") {
-				sessions.erase(it);
-			} else {
-				return Refusal{409, "{\"code\":\"AI_LOCK_HELD\",\"message\":\"session is already connected\"}"};
-			}
-		}
-		auto s = std::make_shared<GatewaySession>();
-		s->id = id;
-		s->state = "connecting";
-		sessions[id] = s;
+	std::lock_guard lock(sessions_mu);
+	if (auto it = sessions.find(id); it != sessions.end()) {
+		if (it->second->state == "closing" || it->second->state == "closed") sessions.erase(it);
+		else return Refusal{409, "{\"code\":\"AI_LOCK_HELD\",\"message\":\"session is already connected\"}"};
 	}
-	session_out = id;
+	auto c = std::make_shared<ChatConn>();
+	c->id = id;
+	c->number = ++conn_counter;
+	c->state = "connecting";
+	if (auto e = lock_claim(id, c->lock_token)) return Refusal{409, "{\"code\":\"AI_LOCK_HELD\",\"message\":" + json::quote(e->message) + "}"};
+	sessions[id] = c;
+	conn = c;
 	return std::nullopt;
 }
 
-bool connect_agent(const std::string &id)
+int connect_agent(const std::shared_ptr<ChatConn> &conn)
 {
-	auto session = session_get(id);
-	if (!session) return false;
+	// Every earlier agent is finished first: its process gone, its input released and its files cleaned.
+	if (!wait_agents(std::chrono::seconds(12))) {
+		close_session(conn, 4002, "an earlier agent has not stopped");
+		return 4002;
+	}
 	// Called from the agent's threads with its state locked: a close (which stops the agent, taking that lock) goes
 	// to a thread of its own.
-	auto close_later = [](std::shared_ptr<GatewaySession> s, int code, std::string reason) {
-		std::thread([s, code, reason] { close_session(s, code, reason); }).detach();
+	auto close_later = [](std::shared_ptr<ChatConn> c, int code, std::string reason) {
+		std::thread([c, code, reason] { close_session(c, code, reason); }).detach();
 	};
-	auto up = open_agent(id, [id, close_later](const std::string &data) {
-		auto s = session_get(id);
-		if (!s) return;
-		if (!keep_lock(id)) return close_later(s, 4004, "session lock lost");
-		update_task_lease("upstream", id, data);
+	std::weak_ptr<ChatConn> weak = conn;
+	auto up = open_agent(conn->id, [weak, close_later](const std::string &data) {
+		auto c = weak.lock();
+		if (!c) return;
+		if (!lock_keep_conn(c)) return close_later(c, 4004, "session lock lost");
+		update_task_lease("upstream", *c, data);
 		std::shared_ptr<Link> down;
 		{
 			std::lock_guard lock(sessions_mu);
-			down = s->downstream;
+			down = c->downstream;
 		}
-		if (down && !down->send_text(data)) close_later(s, 4005, "relay closed: downstream write failed");
+		if (down && !down->send_text(data)) close_later(c, 4005, "relay closed: downstream write failed");
 	});
+	bool deleted;
 	{
+		std::lock_guard admit(admit_mu);
+		deleted = chat_deleted(conn->id);
 		std::lock_guard lock(sessions_mu);
-		auto it = sessions.find(id);
-		// The page went away meanwhile.
-		if (it == sessions.end() || it->second != session || it->second->state == "closing" || it->second->state == "closed") {
-			up->close(1000, "relay closing");
-			return false;
+		if (!deleted && conn->state != "closing" && conn->state != "closed") {
+			conn->upstream = up;
+			return 0;
 		}
-		session->upstream = up;
 	}
-	return true;
+	// The chat was deleted or the page went away meanwhile.
+	up->close(1000, "relay closing");
+	int code = deleted ? code_chat_deleted : 4002;
+	close_session(conn, code, deleted ? "session deleted" : "chat closed");
+	return code;
 }
 
-void set_downstream(const std::string &id, std::shared_ptr<Link> downstream)
+void set_downstream(const std::shared_ptr<ChatConn> &conn, std::shared_ptr<Link> downstream)
 {
 	std::lock_guard lock(sessions_mu);
-	if (auto it = sessions.find(id); it != sessions.end()) it->second->downstream = std::move(downstream);
+	conn->downstream = std::move(downstream);
 }
 
-void attach_downstream(const std::string &id, std::shared_ptr<Link> downstream)
+void attach_downstream(const std::shared_ptr<ChatConn> &conn, std::shared_ptr<Link> downstream)
 {
 	std::lock_guard lock(sessions_mu);
-	if (auto it = sessions.find(id); it != sessions.end()) {
-		it->second->downstream = std::move(downstream);
-		it->second->state = "active";
-	}
+	if (conn->state == "closing" || conn->state == "closed") return;
+	conn->downstream = std::move(downstream);
+	conn->state = "active";
 }
 
-void downstream_message(const std::string &id, const std::string &data, bool binary)
+void downstream_message(const std::shared_ptr<ChatConn> &conn, const std::string &data, bool binary)
 {
-	auto s = session_get(id);
-	if (!s) return;
-	if (!keep_lock(id)) return close_session(s, 4004, "session lock lost");
-	update_task_lease("downstream", id, data);
 	(void)binary;
+	if (!lock_keep_conn(conn)) return close_session(conn, 4004, "session lock lost");
+	update_task_lease("downstream", *conn, data);
 	std::shared_ptr<Link> up;
 	{
 		std::lock_guard lock(sessions_mu);
-		up = s->upstream;
+		up = conn->upstream;
 	}
-	if (!up || !up->send_text(data)) close_session(s, 1000, "relay closed: upstream write failed");
+	if (!up || !up->send_text(data)) close_session(conn, 1000, "relay closed: upstream write failed");
 }
 
-void downstream_closed(const std::string &id, int code, const std::string &reason)
+void downstream_closed(const std::shared_ptr<ChatConn> &conn, int code, const std::string &reason)
 {
-	auto s = session_get(id);
-	if (!s) return;
 	int c = code == 1000 || code == 1001 || code == 1005 || code == 1006 || code == 0 ? 1000 : code;
-	close_session(s, c, reason.empty() ? "closed" : reason);
+	close_session(conn, c, reason.empty() ? "closed" : reason);
 }
 
 } // namespace nkos::ai::agent

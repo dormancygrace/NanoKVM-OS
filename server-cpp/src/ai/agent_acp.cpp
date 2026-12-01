@@ -3,15 +3,21 @@
 // earlier ZeroClaw session, else session/new) and stops when the chat closes or no prompt came for idle_exit.
 //
 // The web page's messages: message.send {content, max_runtime_ms, max_steps} (a prompt; prompts queue while one
-// runs; a run longer than max_runtime_ms, at most 30 minutes, or with more tool calls than max_steps is cancelled)
-// and message.cancel. A cancelled run that has not ended cancel_grace later stops its process. agent.restart (the
-// server's, after new model settings) stops the process at once and waits for it: the next prompt starts it with
-// the new settings.
+// runs; a run longer than max_runtime_ms, at most 30 minutes, is cancelled) and message.cancel. A cancelled run that
+// has not ended cancel_grace later stops its process.
 // The relay's messages to it: typing.start and typing.stop around each prompt (the run), message.create
 // {content} for each piece of the agent's text (a piece ends where the agent calls a tool), tool.call {name,
 // input} for each tool call, error {code, message}. Screenshots reach the page from the MCP handler (agent.cpp).
 // The agent's permission requests are refused: its only tools are the NanoKVM's MCP tools, approved in its
 // configuration.
+//
+// A tool call is admitted only for the chat's running prompt (admit_tool): it takes a step of the run's step limit
+// and holds the run open until it returns. Ending a run (its reply, a cancel, a limit, a stopped process) closes
+// the run to tool calls, cancels the input operations they registered, waits for those calls to return and then
+// releases every key and button. An agent is finished when its process has exited and its files are cleaned; a
+// new chat connection waits for every earlier agent to be finished, and new model settings retire every agent that
+// is not (restart_agents). Each step that writes to the process gives up after write_timeout, and a write that
+// failed retires the process: the stream may end mid-message.
 
 #include "ai/agent_internal.hpp"
 
@@ -25,10 +31,11 @@
 #include <deque>
 #include <fcntl.h>
 #include <map>
-#include <optional>
 #include <mutex>
 #include <openssl/rand.h>
+#include <optional>
 #include <poll.h>
+#include <set>
 #include <sys/prctl.h>
 #include <sys/wait.h>
 #include <thread>
@@ -43,11 +50,13 @@ namespace {
 constexpr auto idle_exit = std::chrono::minutes(10);
 constexpr auto start_timeout = std::chrono::seconds(60);
 constexpr auto kill_after = std::chrono::seconds(3);
+constexpr auto write_timeout = std::chrono::seconds(5);
+constexpr auto cancel_grace = std::chrono::seconds(30);
+constexpr auto tools_drain = std::chrono::seconds(5);
+constexpr auto finish_wait = std::chrono::seconds(10);
 constexpr std::size_t max_line = 16u << 20;
 constexpr std::size_t max_queued_prompts = 8;
 constexpr long long max_runtime_ms = 30 * 60 * 1000;
-constexpr auto cancel_grace = std::chrono::seconds(30);
-constexpr auto write_timeout = std::chrono::seconds(5);
 
 struct Prompt {
 	std::string text;
@@ -84,16 +93,18 @@ struct State {
 
 	std::mutex mu;
 	std::condition_variable cv;
-	bool closed = false;
+	bool closed = false;    // the chat closed: the worker tears down
+	bool finished = false;  // process exited, input released and files cleaned
 	std::deque<Prompt> prompts;
 	bool cancel = false;  // the page cancelled the running prompt
-	// The running prompt (between its session/prompt and the reply): its tool calls reserved at MCP admission
-	// (reserve_step), its step limit, why it is being stopped ("" while it runs).
-	bool running = false;
+
+	// The running prompt: whether it takes tool calls, the calls inside it, the input operations they registered,
+	// its steps and step limit, why it is being stopped ("" while it runs).
+	bool tools_open = false;
+	int inflight = 0;
+	std::vector<std::weak_ptr<input::control::Cancel>> run_ops;
 	int steps = 0, max_steps = 0;
 	std::string stop_reason;
-	// The chat's agent before this one (a reconnect): its process must be gone before this one starts.
-	std::weak_ptr<State> previous;
 
 	// The process (generation counts the processes; a reader of an older one changes nothing).
 	unsigned generation = 0;
@@ -112,18 +123,10 @@ struct State {
 	std::mutex write_mu;
 };
 
-// The current agent of each chat, and the agents' workers that have not finished their cleanup.
-std::mutex registry_mu;
-std::condition_variable registry_cv;
-std::map<std::string, std::weak_ptr<State>> registry;
-int workers = 0;
-
-bool is_current(const std::shared_ptr<State> &s)
-{
-	std::lock_guard lock(registry_mu);
-	auto it = registry.find(s->chat);
-	return it == registry.end() || it->second.expired() || it->second.lock() == s;
-}
+// The agents that are not finished.
+std::mutex agents_mu;
+std::condition_variable agents_cv;
+std::set<std::shared_ptr<State>> agents;
 
 void send(State &s, const std::string &type, Value payload, const std::string &id = {})
 {
@@ -157,7 +160,9 @@ void flush_piece(State &s)
 	send(s, "message.create", p);
 }
 
-// Writes a line to the process of generation (write_mu, then mu: the descriptor is the one of that process).
+// Writes a line to the process of generation (write_mu, then mu: the descriptor is the one of that process). The
+// pipe is non-blocking: a process that stops reading holds write_mu for write_timeout at most. false: not written,
+// or only in part.
 bool write_line(State &s, unsigned generation, const std::string &line)
 {
 	std::lock_guard wlock(s.write_mu);
@@ -167,7 +172,6 @@ bool write_line(State &s, unsigned generation, const std::string &line)
 		if (generation != s.generation || s.in < 0) return false;
 		fd = s.in;
 	}
-	// The pipe is non-blocking: a process that stops reading holds write_mu for write_timeout at most.
 	std::string data = line + "\n";
 	std::size_t off = 0;
 	auto deadline = std::chrono::steady_clock::now() + write_timeout;
@@ -200,6 +204,22 @@ void close_input(State &s, unsigned generation)
 	s.in = -1;
 }
 
+// Stops the process of generation: its standard input closes (ZeroClaw then exits), SIGKILL after kill_after. The
+// kill deadline runs on its own, whatever closing the input waits for. Neither lock held by the caller.
+void stop_process(const std::shared_ptr<State> &s, unsigned generation)
+{
+	{
+		std::lock_guard lock(s->mu);
+		if (!s->alive || s->generation != generation) return;
+	}
+	std::thread([s, generation] {
+		std::unique_lock lock(s->mu);
+		if (s->cv.wait_for(lock, kill_after, [&] { return !s->alive || s->generation != generation; })) return;
+		::kill(s->pid, SIGKILL);
+	}).detach();
+	close_input(*s, generation);
+}
+
 // One update of the running prompt (s.mu held).
 void on_update(State &s, const Value &update)
 {
@@ -208,7 +228,7 @@ void on_update(State &s, const Value &update)
 	if (kind == "agent_message_chunk") {
 		if (const Value *c = update.get("content"); c && c->is_object()) s.piece += text_of(c->get("text"));
 	} else if (kind == "tool_call" && text_of(update.get("kind")) != "think") {
-		// ("think": ZeroClaw's own marks, such as turn-cancelled, not tools)
+		// ("think": ZeroClaw's own marks, such as turn-cancelled, not tools; the steps are taken at admit_tool)
 		flush_piece(s);
 		Value p = Value::object();
 		std::string name = text_of(update.get("name"));
@@ -220,7 +240,7 @@ void on_update(State &s, const Value &update)
 }
 
 // A message of the agent.
-void on_line(State &s, unsigned generation, const std::string &line)
+void on_line(const std::shared_ptr<State> &s, unsigned generation, const std::string &line)
 {
 	Value msg;
 	if (json::parse(line, msg) || !msg.is_object()) return;
@@ -232,20 +252,20 @@ void on_line(State &s, unsigned generation, const std::string &line)
 		std::string answer = method == "session/request_permission"
 		                         ? "{\"jsonrpc\":\"2.0\",\"id\":" + id_raw + ",\"result\":{\"outcome\":{\"outcome\":\"selected\",\"optionId\":\"reject-once\"}}}"
 		                         : "{\"jsonrpc\":\"2.0\",\"id\":" + id_raw + ",\"error\":{\"code\":-32601,\"message\":\"method not found\"}}";
-		if (method == "session/request_permission") log::warn("agent chat {}: refused a permission request", s.chat);
-		write_line(s, generation, answer);
+		if (method == "session/request_permission") log::warn("agent chat {}: refused a permission request", s->chat);
+		if (!write_line(*s, generation, answer)) stop_process(s, generation);
 		return;
 	}
-	std::lock_guard lock(s.mu);
-	if (generation != s.generation) return;
+	std::lock_guard lock(s->mu);
+	if (generation != s->generation) return;
 	if (method == "session/update") {
 		if (const Value *params = msg.get("params"); params && params->is_object())
-			if (const Value *update = params->get("update"); update && update->is_object()) on_update(s, *update);
+			if (const Value *update = params->get("update"); update && update->is_object()) on_update(*s, *update);
 		return;
 	}
 	if (!method.empty() || !id || !id->is_number()) return;
-	auto it = s.replies.find(static_cast<long>(id->num));
-	if (it == s.replies.end()) return;
+	auto it = s->replies.find(static_cast<long>(id->num));
+	if (it == s->replies.end()) return;
 	Reply &r = it->second;
 	r.done = true;
 	if (const Value *e = msg.get("error"); e && e->is_object()) {
@@ -255,7 +275,7 @@ void on_line(State &s, unsigned generation, const std::string &line)
 	} else if (const Value *result = msg.get("result")) {
 		r.result = *result;
 	}
-	s.cv.notify_all();
+	s->cv.notify_all();
 }
 
 void reader(std::shared_ptr<State> s, unsigned generation, int out, pid_t pid)
@@ -270,7 +290,7 @@ void reader(std::shared_ptr<State> s, unsigned generation, int out, pid_t pid)
 		buf.append(chunk, static_cast<std::size_t>(n));
 		std::size_t start = 0;
 		for (auto nl = buf.find('\n'); nl != std::string::npos; nl = buf.find('\n', start)) {
-			on_line(*s, generation, buf.substr(start, nl - start));
+			on_line(s, generation, buf.substr(start, nl - start));
 			start = nl + 1;
 		}
 		buf.erase(0, start);
@@ -314,22 +334,23 @@ void drain_stderr(std::shared_ptr<State> s, unsigned generation, int err)
 	::close(err);
 }
 
-// Stops the process: its standard input closes (ZeroClaw then exits), SIGKILL after kill_after.
-void stop_process(const std::shared_ptr<State> &s)
+// Closes the running prompt to tool calls, cancels the input operations its calls registered, waits for those
+// calls to return and releases every key and button if it used any tool (s.mu held through lock). false when a
+// call has not returned after tools_drain.
+bool drain_tools(const std::shared_ptr<State> &s, std::unique_lock<std::mutex> &lock)
 {
-	unsigned generation;
-	{
-		std::lock_guard lock(s->mu);
-		if (!s->alive) return;
-		generation = s->generation;
+	s->tools_open = false;
+	for (auto &w : s->run_ops)
+		if (auto op = w.lock()) op->cancel("agent run ended");
+	s->run_ops.clear();
+	bool drained = s->cv.wait_for(lock, tools_drain, [&] { return s->inflight == 0; });
+	if (!drained) log::warn("agent chat {}: a tool call of the ended run has not returned", s->chat);
+	if (s->steps > 0) {
+		lock.unlock();
+		release_agent_input();
+		lock.lock();
 	}
-	// The kill deadline runs on its own, whatever closing the input waits for.
-	std::thread([s, generation] {
-		std::unique_lock lock(s->mu);
-		if (s->cv.wait_for(lock, kill_after, [&] { return !s->alive || s->generation != generation; })) return;
-		::kill(s->pid, SIGKILL);
-	}).detach();
-	close_input(*s, generation);
+	return drained;
 }
 
 // Waits until the process of generation is gone, at most kill_after and a second (s.mu held through lock); false
@@ -339,24 +360,23 @@ bool wait_exit(const std::shared_ptr<State> &s, std::unique_lock<std::mutex> &lo
 	return s->cv.wait_for(lock, kill_after + std::chrono::seconds(1), [&] { return !s->alive || s->generation != generation; });
 }
 
-// Stops the process and the chat's admitted keyboard and mouse input, and waits for both (s.mu held through
-// lock); false when the process is still there.
+// Ends the running prompt's tools and stops the process, and waits for both (s.mu held through lock); false when
+// a tool call or the process is still there.
 bool retire(const std::shared_ptr<State> &s, std::unique_lock<std::mutex> &lock)
 {
+	bool drained = drain_tools(s, lock);
+	if (!s->alive) return drained;
 	unsigned generation = s->generation;
-	bool alive = s->alive;
-	std::string chat = s->chat;
 	lock.unlock();
-	if (alive) stop_process(s);
-	stop_chat_input(chat);
+	stop_process(s, generation);
 	lock.lock();
-	return !alive || wait_exit(s, lock, generation);
+	return wait_exit(s, lock, generation) && drained;
 }
 
 // Sends a request and waits for its reply (s.mu held through lock). false when the process is gone, closed or the
-// timeout passed (r.message says which). run: a prompt's run, cancelled (session/cancel) when the page cancels it,
-// when it exceeds run_limit or its step limit; if its reply has not come cancel_grace later, the process is stopped
-// and waited for.
+// timeout passed (r.message says which); a failed write retires the process. run: a prompt's run, cancelled
+// (session/cancel) when the page cancels it, when it exceeds run_limit or its step limit; if its reply has not come
+// cancel_grace later, the run's tools are drained and the process is stopped and waited for.
 bool request(const std::shared_ptr<State> &s, std::unique_lock<std::mutex> &lock, const std::string &method, Value params, Reply &r,
              std::chrono::milliseconds timeout = std::chrono::milliseconds::zero(), bool run = false,
              std::chrono::milliseconds run_limit = std::chrono::milliseconds::zero())
@@ -371,6 +391,7 @@ bool request(const std::shared_ptr<State> &s, std::unique_lock<std::mutex> &lock
 	std::string line = "{\"jsonrpc\":\"2.0\",\"id\":" + std::to_string(id) + ",\"method\":" + json::quote(method) + ",\"params\":" + json::marshal(params) + "}";
 	lock.unlock();
 	bool written = write_line(*s, generation, line);
+	if (!written) stop_process(s, generation);
 	lock.lock();
 	auto done = [&] { return s->replies[id].done || s->generation != generation || !s->alive || s->closed; };
 	bool in_time = true, retired = false;
@@ -383,16 +404,20 @@ bool request(const std::shared_ptr<State> &s, std::unique_lock<std::mutex> &lock
 				s->stop_reason = "the run exceeded its time limit of " + std::to_string(run_limit.count() / 1000) + " s";
 			if (!kill_at && (s->cancel || !s->stop_reason.empty())) {
 				if (!s->stop_reason.empty()) log::warn("agent chat {}: {}, it is cancelled", s->chat, s->stop_reason);
+				// No new tool call of this run; the ones running are cancelled.
+				s->tools_open = false;
+				for (auto &w : s->run_ops)
+					if (auto op = w.lock()) op->cancel("agent run cancelled");
 				std::string note = "{\"jsonrpc\":\"2.0\",\"method\":\"session/cancel\",\"params\":{\"sessionId\":" + json::quote(s->session) + "}}";
 				kill_at = now + cancel_grace;
 				lock.unlock();
-				write_line(*s, generation, note);
+				if (!write_line(*s, generation, note)) stop_process(s, generation);
 				lock.lock();
 				continue;
 			}
 			if (done()) break;
 			if (kill_at && now >= *kill_at) {
-				// The run did not end: its process goes, and its admitted input; the chat waits for both.
+				// The run did not end: its tools and process go; the chat waits for both.
 				log::warn("agent chat {}: the cancelled run did not end, its agent is stopped", s->chat);
 				retire(s, lock);
 				retired = true;
@@ -410,7 +435,9 @@ bool request(const std::shared_ptr<State> &s, std::unique_lock<std::mutex> &lock
 	if (r.done) return true;
 	if (retired) {
 		r.message = "the cancelled run did not end; its agent was stopped";
-	} else if (!written || !s->alive || s->generation != generation) {
+	} else if (!written) {
+		r.message = "the agent does not read its input; it was stopped";
+	} else if (!s->alive || s->generation != generation) {
 		std::string tail = json::trim_space(s->stderr_tail);
 		if (auto nl = tail.rfind('\n'); nl != std::string::npos) tail = tail.substr(nl + 1);
 		r.message = "the agent stopped" + (tail.empty() ? std::string() : ": " + tail);
@@ -430,11 +457,6 @@ std::string start_process(const std::shared_ptr<State> &s, std::unique_lock<std:
 	if (!error.empty()) return error;
 	if (!model_configured(settings)) return "the AI model is not configured";
 	if (::access(binary_path.c_str(), X_OK) != 0) return "ZeroClaw is not installed";
-	if (auto prev = s->previous.lock()) {
-		std::unique_lock plock(prev->mu);
-		if (!prev->cv.wait_for(plock, kill_after + std::chrono::seconds(2), [&] { return !prev->alive; }))
-			return "the chat's earlier agent has not stopped yet";
-	}
 	std::vector<std::string> env;
 	if (auto e = prepare_agent(s->chat, settings, env); !e.empty()) return e;
 	env.push_back("PATH=/usr/sbin:/usr/bin:/sbin:/bin");
@@ -540,9 +562,13 @@ void run_prompt(const std::shared_ptr<State> &s, std::unique_lock<std::mutex> &l
 		if (auto e = start_process(s, lock); !e.empty()) {
 			log::warn("agent chat {}: {}", chat, e);
 			send_error(*s, code_runtime_unavailable, e);
-			lock.unlock();
-			stop_process(s);
-			lock.lock();
+			if (s->alive) {
+				unsigned generation = s->generation;
+				lock.unlock();
+				stop_process(s, generation);
+				lock.lock();
+				wait_exit(s, lock, generation);
+			}
 			send(*s, "typing.stop", Value::object());
 			return;
 		}
@@ -558,15 +584,10 @@ void run_prompt(const std::shared_ptr<State> &s, std::unique_lock<std::mutex> &l
 	params.set("sessionId", Value::string(s->session));
 	params.set("prompt", Value::array({block}));
 	Reply r;
-	s->running = true;
+	s->tools_open = true;
 	bool ok = request(s, lock, "session/prompt", params, r, std::chrono::milliseconds::zero(), true, prompt.limit);
-	s->running = false;
-	if (s->cancel || !s->stop_reason.empty()) {
-		// A stopped run's admitted input stops before the run is reported over.
-		lock.unlock();
-		stop_chat_input(s->chat);
-		lock.lock();
-	}
+	// The run is over for its tools before it is reported over.
+	drain_tools(s, lock);
 	flush_piece(*s);
 	std::string all = s->all;
 	if (!s->stop_reason.empty()) {
@@ -591,10 +612,9 @@ void worker(std::shared_ptr<State> s)
 		if (!woke) {
 			if (!s->alive) continue;
 			log::info("agent chat {}: idle, the agent stops", s->chat);
-			std::string chat = s->chat;
-			if (retire(s, lock) && is_current(s)) {
+			if (retire(s, lock)) {
 				lock.unlock();
-				unprepare_agent(chat);
+				unprepare_agent(s->chat);
 				lock.lock();
 			}
 			continue;
@@ -603,16 +623,26 @@ void worker(std::shared_ptr<State> s)
 		s->prompts.pop_front();
 		run_prompt(s, lock, prompt);
 	}
-	std::string chat = s->chat;
+	// Teardown: the run's tools, the process, the files; then the agent is finished. A process that does not exit
+	// even after SIGKILL keeps the agent unfinished, and new chats wait (finish_wait) and fail.
 	bool gone = retire(s, lock);
 	lock.unlock();
-	// The loopback token leaves the chat's directory with the agent; a newer agent of the chat keeps its files.
-	if (gone && is_current(s)) unprepare_agent(chat);
-	if (!gone) log::warn("agent chat {}: the agent did not stop", chat);
-	std::lock_guard rlock(registry_mu);
-	if (auto it = registry.find(chat); it != registry.end() && (it->second.expired() || it->second.lock() == s)) registry.erase(it);
-	workers--;
-	registry_cv.notify_all();
+	if (gone) unprepare_agent(s->chat);
+	else log::warn("agent chat {}: the agent did not stop", s->chat);
+	lock.lock();
+	if (gone || s->cv.wait_for(lock, finish_wait, [&] { return !s->alive; })) {
+		if (!gone) {
+			lock.unlock();
+			unprepare_agent(s->chat);
+			lock.lock();
+		}
+		s->finished = true;
+		s->cv.notify_all();
+		lock.unlock();
+		std::lock_guard alock(agents_mu);
+		agents.erase(s);
+		agents_cv.notify_all();
+	}
 }
 
 class Agent : public Link {
@@ -626,7 +656,7 @@ public:
 		if (json::parse(data, msg) || !msg.is_object()) return true;
 		std::string type = text_of(msg.get("type"));
 		std::unique_lock lock(s_->mu);
-		if (s_->closed) return type == "agent.restart";
+		if (s_->closed) return false;
 		if (type == "message.send") {
 			const Value *payload = msg.get("payload");
 			std::string text = payload && payload->is_object() ? json::trim_space(text_of(payload->get("content"))) : std::string();
@@ -643,10 +673,6 @@ public:
 				steps = static_cast<int>(std::min(m->num, 50.0));
 			s_->prompts.push_back({text, std::chrono::milliseconds(limit), steps});
 			s_->cv.notify_all();
-		} else if (type == "agent.restart") {
-			// The process of the old settings goes now with its input (a running prompt ends with an error); the
-			// caller waits, and learns whether it is gone.
-			if (s_->alive) return retire(s_, lock);
 		} else if (type == "message.cancel") {
 			// The running prompt's request sends session/cancel and bounds it.
 			s_->prompts.clear();
@@ -669,6 +695,27 @@ private:
 	std::shared_ptr<State> s_;
 };
 
+// A tool call of a running prompt: it holds the run open; input operations it registers are cancelled with it.
+class RunGuard : public ToolRun {
+public:
+	explicit RunGuard(std::shared_ptr<State> s) : s_(std::move(s)) {}
+	~RunGuard() override
+	{
+		std::lock_guard lock(s_->mu);
+		s_->inflight--;
+		s_->cv.notify_all();
+	}
+	void add_operation(const std::shared_ptr<input::control::Cancel> &op) override
+	{
+		std::lock_guard lock(s_->mu);
+		if (!s_->tools_open) op->cancel("agent run ended");
+		else s_->run_ops.push_back(op);
+	}
+
+private:
+	std::shared_ptr<State> s_;
+};
+
 } // namespace
 
 std::shared_ptr<Link> open_agent(const std::string &chat_id, std::function<void(const std::string &)> on_message)
@@ -677,41 +724,64 @@ std::shared_ptr<Link> open_agent(const std::string &chat_id, std::function<void(
 	s->chat = chat_id;
 	s->emit = std::move(on_message);
 	{
-		std::lock_guard lock(registry_mu);
-		auto &slot = registry[chat_id];
-		s->previous = slot;
-		slot = s;
-		workers++;
+		std::lock_guard lock(agents_mu);
+		agents.insert(s);
 	}
 	std::thread(worker, s).detach();
 	return std::make_shared<Agent>(s);
 }
 
-bool reserve_step(const std::string &chat_id)
+std::unique_ptr<ToolRun> admit_tool(const std::string &chat_id, std::string &error)
 {
-	std::shared_ptr<State> s;
+	std::vector<std::shared_ptr<State>> list;
 	{
-		std::lock_guard lock(registry_mu);
-		if (auto it = registry.find(chat_id); it != registry.end()) s = it->second.lock();
+		std::lock_guard lock(agents_mu);
+		for (const auto &s : agents)
+			if (s->chat == chat_id) list.push_back(s);
 	}
-	if (!s) return true;
-	std::lock_guard lock(s->mu);
-	if (!s->running) return true;
-	if (s->max_steps > 0 && s->steps >= s->max_steps) {
-		if (s->stop_reason.empty()) {
-			s->stop_reason = "the run reached its limit of " + std::to_string(s->max_steps) + " tool calls";
-			s->cv.notify_all();
+	for (const auto &s : list) {
+		std::lock_guard lock(s->mu);
+		if (!s->tools_open) continue;
+		if (s->max_steps > 0 && s->steps >= s->max_steps) {
+			if (s->stop_reason.empty()) {
+				s->stop_reason = "the run reached its limit of " + std::to_string(s->max_steps) + " tool calls";
+				s->cv.notify_all();
+			}
+			error = "the run reached its step limit: stop and report what was done";
+			return nullptr;
 		}
-		return false;
+		s->steps++;
+		s->inflight++;
+		return std::make_unique<RunGuard>(s);
 	}
-	s->steps++;
-	return true;
+	error = "no prompt of this chat is running";
+	return nullptr;
+}
+
+bool restart_agents()
+{
+	std::vector<std::shared_ptr<State>> list;
+	{
+		std::lock_guard lock(agents_mu);
+		list.assign(agents.begin(), agents.end());
+	}
+	bool ok = true;
+	for (const auto &s : list) {
+		std::unique_lock lock(s->mu);
+		if (s->closed) {
+			// Tearing down: its process may still run with the old settings.
+			if (!s->cv.wait_for(lock, finish_wait, [&] { return s->finished; })) ok = false;
+		} else if (s->alive || s->inflight > 0) {
+			if (!retire(s, lock)) ok = false;
+		}
+	}
+	return ok;
 }
 
 bool wait_agents(std::chrono::milliseconds timeout)
 {
-	std::unique_lock lock(registry_mu);
-	return registry_cv.wait_for(lock, timeout, [] { return workers == 0; });
+	std::unique_lock lock(agents_mu);
+	return agents_cv.wait_for(lock, timeout, [] { return agents.empty(); });
 }
 
 } // namespace nkos::ai::agent

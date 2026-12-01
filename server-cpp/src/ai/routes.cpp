@@ -349,7 +349,7 @@ private:
 };
 
 struct Relay : http::WsHandler, std::enable_shared_from_this<Relay> {
-	std::string session;
+	std::shared_ptr<agent::ChatConn> session;
 	std::shared_ptr<Downstream> downstream = std::make_shared<Downstream>();
 	std::shared_ptr<Serial> serial = std::make_shared<Serial>();
 	// The loop is the sole producer; the serial worker releases the budget after each send.
@@ -366,10 +366,8 @@ struct Relay : http::WsHandler, std::enable_shared_from_this<Relay> {
 		auto self = shared_from_this();
 		serial->post([self] {
 			if (!self->downstream->state->open) return;
-			if (!agent::connect_agent(self->session)) {
-				self->downstream->state->open = false;
-				return;
-			}
+			// A failed setup closes the page's socket itself (connect_agent closes the connection with its code).
+			if (agent::connect_agent(self->session) != 0) return;
 			if (self->downstream->state->open) agent::attach_downstream(self->session, self->downstream);
 		});
 	}
@@ -555,7 +553,7 @@ void add_routes(http::Router &router)
 	router.add("POST", "/api/agent/runtime/install", auth::guarded(blocking(agent::install_runtime), admin));
 	router.add("POST", "/api/agent/runtime/uninstall", auth::guarded(blocking(agent::uninstall_runtime), admin));
 	router.ws("/api/agent/ws", auth::guarded_ws([](http::Request &req, http::Response &res) -> std::shared_ptr<http::WsHandler> {
-		std::string session;
+		std::shared_ptr<agent::ChatConn> session;
 		if (auto refusal = agent::admit_chat(req.query_value("session_id"), session)) {
 			// A deleted chat: the page sees why (a refused handshake has no reason) and starts a new chat.
 			if (refusal->status == 410) return std::make_shared<DeletedChat>();

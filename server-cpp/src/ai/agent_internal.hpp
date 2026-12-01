@@ -4,10 +4,12 @@
 // the chats (agent_store.cpp).
 
 #include "ai/agent.hpp"
+#include "input/control.hpp"
 #include "ai/json.hpp"
 #include "common/time.hpp"
 
 #include <chrono>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -110,12 +112,21 @@ void mark_chat_deleted(const std::string &id);
 
 // --- Runs (agent_acp.cpp) and their input (agent.cpp) ---
 
-// A tool call of the chat's running prompt takes a step; false when the prompt's step limit is used up (the run is
-// then cancelled).
-bool reserve_step(const std::string &chat_id);
-// Cancels the chat's keyboard and mouse operations and waits for them to end (at most 5 s).
-void stop_chat_input(const std::string &chat);
-// Waits until every agent's worker has finished its cleanup; false when the timeout passed.
+// A tool call admitted for a running prompt: it holds the run open until destroyed; an input operation it
+// registers is cancelled when the run ends.
+struct ToolRun {
+	virtual ~ToolRun() = default;
+	virtual void add_operation(const std::shared_ptr<input::control::Cancel> &op) = 0;
+};
+// Admits a tool call of the chat: only while one of its prompts runs, taking a step of its step limit (past the
+// limit the run is cancelled). nullptr with error otherwise.
+std::unique_ptr<ToolRun> admit_tool(const std::string &chat_id, std::string &error);
+// New model settings: every agent that is not finished stops (its run's tools drained, its process exited) or, if
+// it is tearing down, finishes. false when one did not in time.
+bool restart_agents();
+// Waits until every agent is finished (process exited, input released, files cleaned); false on timeout.
 bool wait_agents(std::chrono::milliseconds timeout);
+// Releases every key and button the agent may hold (agent.cpp), after a run's tools ended.
+void release_agent_input();
 
 } // namespace nkos::ai::agent

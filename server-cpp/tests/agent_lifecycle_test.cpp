@@ -422,7 +422,24 @@ int main(int argc, char **argv)
 			auto call = admit_tool(c->id, t, why);
 			CHECK(call && call->confirm("power", nkos::ai::json::Value::object(), refusal) && c->count("tool.confirm ") == 3);
 		}
-		CHECK(!ask("serial_console", "", refusal) && refusal.find("has ended") != std::string::npos && c->count("tool.confirm ") == 4, refusal);
+		// Two questions about one tool at once: "for this chat" given to one settles the other too.
+		{
+			auto first = admit_tool(c->id, t, why), second = admit_tool(c->id, t, why);
+			bool ok_first = false, ok_second = false;
+			std::string no_first, no_second;
+			std::thread asks_first([&] { ok_first = first && first->confirm("wake_on_lan", nkos::ai::json::Value::object(), no_first); });
+			std::string id = c->confirm_id("wake_on_lan");
+			std::thread asks_second([&] { ok_second = second && second->confirm("wake_on_lan", nkos::ai::json::Value::object(), no_second); });
+			CHECK(!c->confirm_id("wake_on_lan").empty());
+			auto answered = ms_now();
+			c->link->send_text("{\"type\":\"tool.answer\",\"payload\":{\"id\":\"" + id + "\",\"decision\":\"chat\"}}");
+			asks_first.join();
+			asks_second.join();
+			CHECK(ok_first && ok_second && c->count("tool.confirm ") == 5 && c->count("tool.confirmed") == 5, no_first + no_second);
+			// (at once, not when the second question's own time runs out)
+			CHECK(ms_now() - answered < 5000);
+		}
+		CHECK(!ask("serial_console", "", refusal) && refusal.find("has ended") != std::string::npos && c->count("tool.confirm ") == 6, refusal);
 		CHECK(c->stopped(1, 5s));
 		c->close();
 		CHECK(finished());

@@ -244,7 +244,8 @@ def main():
     for key, value in rustdesk_profile.items():
         env['CARGO_PROFILE_RELEASE_' + key.upper().replace('-', '_')] = str(value).lower() if isinstance(value, bool) else str(value)
     with (work / 'build.log').open('w') as log, (root / 'cargo-messages.json').open('w') as messages:
-        fetched = subprocess.run(['cargo', 'fetch', '--locked', '--target', TARGET], cwd=tree, env=env,
+        # Every platform's crates: the offline build also needs the host's (build scripts, proc macros).
+        fetched = subprocess.run(['cargo', 'fetch', '--locked'], cwd=tree, env=env,
                                stdout=log, stderr=subprocess.STDOUT)
         built = None
         if fetched.returncode == 0:

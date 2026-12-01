@@ -32,7 +32,11 @@ export const AIToolsSettingsPage = () => {
   const [tools, setTools] = useState<AITool[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [damaged, setDamaged] = useState(false);
-  // "<client>:<tool>" of the switch being saved, or "reset".
+  // A save failed and what the device stores could not be read afterwards:
+  // the switches may not show what is in effect, so nothing is edited until
+  // a read succeeds.
+  const [unknown, setUnknown] = useState(false);
+  // "<client>:<tool>" of the switch being saved, "reset", or "read".
   const [saving, setSaving] = useState('');
   const [hostControl, setHostControl] = useState<boolean | null>(null);
 
@@ -58,6 +62,19 @@ export const AIToolsSettingsPage = () => {
     };
   }, []);
 
+  // Shows what the device stores; false when it could not be read.
+  async function readStored() {
+    try {
+      const rsp = await getAITools();
+      if (rsp.code !== 0) return false;
+      setTools(rsp.data.tools);
+      setDamaged(rsp.data.damaged === true);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async function save(key: string, changes: AIToolChanges) {
     if (saving) return;
     setSaving(key);
@@ -69,17 +86,19 @@ export const AIToolsSettingsPage = () => {
     } catch {
       message.error(t('settings.ai.tools.saveFailed'));
       // The device may have stored the change and failed afterwards (a running
-      // agent that did not stop): the page shows what is stored.
-      await getAITools()
-        .then((rsp) => {
-          if (rsp.code !== 0) return;
-          setTools(rsp.data.tools);
-          setDamaged(rsp.data.damaged === true);
-        })
-        .catch(() => undefined);
+      // agent that did not stop), or its answer was lost: the page shows what
+      // is stored, and says so when it cannot tell.
+      setUnknown(!(await readStored()));
     } finally {
       setSaving('');
     }
+  }
+
+  async function readAgain() {
+    if (saving) return;
+    setSaving('read');
+    setUnknown(!(await readStored()));
+    setSaving('');
   }
 
   // (a tool a newer server may add has no name here yet: its own name then)
@@ -107,7 +126,7 @@ export const AIToolsSettingsPage = () => {
           <Button
             type="text"
             icon={<RotateCcwIcon size={16} />}
-            disabled={(!changed && !damaged) || !!saving}
+            disabled={(!changed && !damaged) || unknown || !!saving}
             loading={saving === 'reset'}
             onClick={reset}
           >
@@ -116,7 +135,21 @@ export const AIToolsSettingsPage = () => {
         }
       >
         <p className="text-fg-muted m-0 text-xs">{t('settings.ai.tools.agentRestart')}</p>
-        {damaged && <Alert type="warning" showIcon title={t('settings.ai.tools.damaged')} />}
+        {damaged && !unknown && (
+          <Alert type="warning" showIcon title={t('settings.ai.tools.damaged')} />
+        )}
+        {unknown && (
+          <Alert
+            type="warning"
+            showIcon
+            title={t('settings.ai.tools.unknown')}
+            action={
+              <Button size="small" loading={saving === 'read'} onClick={() => void readAgain()}>
+                {t('settings.ai.tools.readAgain')}
+              </Button>
+            }
+          />
+        )}
       </SettingsSection>
       {[...groups, otherGroup].map((group) => {
         // (a group a newer server may add: its tools are shown last, not left out)
@@ -177,7 +210,7 @@ export const AIToolsSettingsPage = () => {
                       size="small"
                       aria-label={`${nameOf(tool)}: ${t('settings.ai.tools.clients.agent')}`}
                       value={tool.agent}
-                      disabled={damaged || !!saving}
+                      disabled={damaged || unknown || !!saving}
                       options={agentChoices.map((choice) => ({
                         value: choice,
                         label: t(`settings.ai.tools.choices.${choice}`)
@@ -195,7 +228,7 @@ export const AIToolsSettingsPage = () => {
                       aria-label={`${nameOf(tool)}: ${t('settings.ai.tools.clients.mcp')}`}
                       checked={tool.mcp === 'allow'}
                       loading={saving === `mcp:${tool.name}`}
-                      disabled={damaged || (!!saving && saving !== `mcp:${tool.name}`)}
+                      disabled={damaged || unknown || (!!saving && saving !== `mcp:${tool.name}`)}
                       onChange={(allowed) =>
                         void save(`mcp:${tool.name}`, {
                           mcp: { [tool.name]: allowed ? 'allow' : 'deny' }

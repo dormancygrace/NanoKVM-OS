@@ -1941,6 +1941,8 @@
         "loadFailed": "Nástroje se nepodařilo načíst",
         "unavailable": "Na tomto zařízení nyní není k dispozici.",
         "damaged": "Uložené volby se nepodařilo přečíst, proto jsou všechny nástroje vypnuté. Stiskněte „Výchozí“, aby se uložily znovu; poté lze nástroje měnit.",
+        "unknown": "Uložení se nezdařilo a uložené volby se poté nepodařilo načíst, takže přepínače nemusí ukazovat, co platí. Pro pokračování je načtěte znovu.",
+        "readAgain": "Načíst znovu",
         "hostControlOff": "Klienti MCP mají tento nástroj jen tehdy, je-li zapnuto „{{name}}“ (Nastavení > AI > Služba MCP).",
         "choices": {
           "allow": "Povolit",

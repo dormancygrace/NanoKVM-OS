@@ -2640,6 +2640,8 @@
         "loadFailed": "The tools could not be read",
         "unavailable": "Not available on this device now.",
         "damaged": "The saved choices could not be read, so every tool is off. Press Defaults to save them again; the tools can be changed after that.",
+        "unknown": "The save failed and the stored choices could not be read afterwards, so the switches may not show what is in effect. Read them again to go on.",
+        "readAgain": "Read again",
         "hostControlOff": "MCP clients get this tool only while “{{name}}” is on (Settings > AI > MCP service).",
         "choices": {
           "allow": "Allow",

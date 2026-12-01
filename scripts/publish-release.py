@@ -74,10 +74,10 @@ def validate_public_names(version, names, *, require_versioned=False):
         raise ValueError(f'{version}: original public download set is incomplete or unexpected')
 
 
-def verify_public_downloads(version, current):
+def verify_public_downloads(version, current, *, require_versioned=False):
     # A resumed release may have historical image names and only SHA256SUMS.
     names = [a['name'] for a in current['assets']]
-    validate_public_names(version, names)
+    validate_public_names(version, names, require_versioned=require_versioned)
     with tempfile.TemporaryDirectory() as temporary:
         gh('release', 'download', version, '--pattern', '*', '--dir', temporary)
         try:
@@ -118,7 +118,7 @@ def main():
         raise ValueError('Prepare the OS draft before staging its package candidate')
     # After candidate upload, only the original complete pair may be reused.
     # Never fill gaps with downloads from a freshly signed assembly.
-    verify_public_downloads(version, current)
+    verify_public_downloads(version, current, require_versioned=args.prepare)
     if not args.prepare and current['draft'] and env['DRAFT'] != 'true':
         flags = ['--latest=false'] if current['prerelease'] or newer_public_os(releases(repository), version) else []
         gh('release', 'edit', version, '--draft=false', *flags)

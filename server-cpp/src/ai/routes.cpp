@@ -315,7 +315,7 @@ mcp::Devices &mcp_devices()
 		// The screen as the classifier and a waiting tool see it: asked on the loop, answered there, waited for
 		// here (a blocking thread).
 		x.screen_state_available = [] { return on_loop([] { return video::screen_watch::classifier_installed(); }); };
-		x.screen_state = [](std::string &cls, double &score, std::string &error) {
+		x.screen_state = [](std::string &cls, double &score, std::string &error, const std::function<bool()> &cancelled) {
 			auto done = std::make_shared<std::promise<std::pair<std::optional<video::screen_watch::Verdict>, std::string>>>();
 			auto future = done->get_future();
 			loop::post([done] {
@@ -323,6 +323,12 @@ mcp::Devices &mcp_devices()
 					done->set_value({std::move(v), std::move(e)});
 				});
 			});
+			// (the read and the classifier finish by themselves; their answer then goes nowhere)
+			while (future.wait_for(std::chrono::milliseconds(100)) != std::future_status::ready)
+				if ((cancelled && cancelled()) || loop::stopping()) {
+					error = "cancelled";
+					return false;
+				}
 			auto [verdict, why] = future.get();
 			if (!verdict) {
 				error = why;
@@ -349,6 +355,8 @@ mcp::Devices &mcp_devices()
 			return true;
 		};
 		x.host_sensors = [](bool &on) { return usb::host_sensors_status(on); };
+		x.thumb_width = video::screen_watch::thumb_width;
+		x.thumb_height = video::screen_watch::thumb_height;
 		x.set_capture = [](bool on) { return on_loop([on] { return video::hdmi::set_capture(on); }); };
 		x.serial_available = [] { return system::serial_console::port_present(); };
 		x.serial = [](const std::string &send, int wait_ms, const std::function<bool()> &cancelled) {

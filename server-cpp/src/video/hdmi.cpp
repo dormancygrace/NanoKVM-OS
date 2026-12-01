@@ -345,13 +345,14 @@ std::string set_capture(bool on)
 {
 	if (on) {
 		if (system::failsafe::video_disabled()) return "the video is off while the device recovers";
-		if (::unlink(disable_file) != 0 && errno != ENOENT) log::error("failed to remove hdmi disable file: {}", std::strerror(errno));
+		// The saved setting first: a capture switched without it would read as the opposite everywhere else.
+		if (::unlink(disable_file) != 0 && errno != ENOENT) return std::string("the capture setting could not be saved: ") + std::strerror(errno);
 		enable_capture();
 		return {};
 	}
 	int fd = ::open(disable_file, O_CREAT | O_RDONLY | O_CLOEXEC, 0644);
-	if (fd < 0) log::error("failed to create hdmi disable file: {}", std::strerror(errno));
-	else ::close(fd);
+	if (fd < 0) return std::string("the capture setting could not be saved: ") + std::strerror(errno);
+	::close(fd);
 	disable_capture();
 	return {};
 }
@@ -392,11 +393,11 @@ void add_routes(http::Router &router)
 	}));
 	router.add("POST", "/api/vm/hdmi/enable", auth::guarded([](http::Request &, http::Response &res) {
 		if (!system::failsafe::require_video(res)) return;
-		set_capture(true);
+		if (auto e = set_capture(true); !e.empty()) return api::err(res, -1, e);
 		api::ok(res);
 	}, {{"admin"}}));
 	router.add("POST", "/api/vm/hdmi/disable", auth::guarded([](http::Request &, http::Response &res) {
-		set_capture(false);
+		if (auto e = set_capture(false); !e.empty()) return api::err(res, -1, e);
 		api::ok(res);
 	}, {{"admin"}}));
 	router.add("POST", "/api/vm/hdmi/timeout", auth::guarded([](http::Request &req, http::Response &res) {

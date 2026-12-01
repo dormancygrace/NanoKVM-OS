@@ -41,22 +41,28 @@ const Info *find(std::string_view name);
 // The administrator's choices: tool name to allowed.
 struct Permissions {
 	std::map<std::string, bool, std::less<>> agent, mcp;
+	// The file is there and its choices could not be read: nothing is allowed, since a tool the administrator
+	// switched off must not come back because the file broke.
+	bool unknown = false;
 	// Whether who may use the tool: the choice, else the default; an unknown tool is not allowed.
 	bool allows(Who who, std::string_view tool) const;
 };
-// The saved choices; an absent file is none. false with error when the file cannot be read or is not such a file.
+// The saved choices; an absent file is none. false with error when the file cannot be read or is not such a file:
+// permissions then allow nothing.
 bool load(Permissions &permissions, std::string &error);
-// The choices now, for one request: a file that cannot be read gives the defaults with the error logged.
+// The choices now, for one request: a file that cannot be read allows nothing, with the error logged.
 Permissions current();
 // Changes choices and saves: changes maps a tool to "allow", "deny" or "default" (the choice is forgotten). "" or
-// the error; nothing is saved when a name or a value is not known.
+// the error; nothing is saved when a name or a value is not known. A file that is not a permissions file is
+// replaced by the changes alone, which is how the page repairs it.
 std::string change(Who who, const std::map<std::string, std::string> &changes);
 // Whether the tool is allowed for who now.
 bool allowed(Who who, std::string_view tool);
 
 // The catalogue with the choices, as the page reads it:
 // {"tools":[{"name":"screenshot","group":"view","agent":true,"agentDefault":true,"mcp":true,"mcpDefault":true,
-// "available":true}]}. available: the names of the tools this device has now (mcp::available_tools).
+// "available":true}]}, with "damaged":true when the choices could not be read (every tool then shows as off).
+// available: the names of the tools this device has now (mcp::available_tools).
 std::string json(const Permissions &permissions, const std::vector<std::string> &available);
 
 } // namespace nkos::ai::tools

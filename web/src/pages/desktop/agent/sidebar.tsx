@@ -68,6 +68,7 @@ export const Sidebar = () => {
     isUninstallingRuntime,
     handleUninstallRuntime,
     handleSend,
+    handleStop,
     handleGrantControl,
     handleReleaseControl
   } = useSidebar();
@@ -311,6 +312,8 @@ export const Sidebar = () => {
                     transportState={transportState}
                     disabled={actionBusy}
                     onSend={handleSend}
+                    busy={runState === 'busy'}
+                    onStop={handleStop}
                     onNewConversation={handleNewConversation}
                     disableNewConversation={isFreshConversation || actionBusy}
                   />

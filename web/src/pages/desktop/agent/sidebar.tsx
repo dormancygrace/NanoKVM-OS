@@ -146,11 +146,14 @@ export const Sidebar = ({
   };
 
   const handleCloseSidebar = () => {
-    void closeGateway();
     if (onClose) {
+      // Leaving the page takes the chat off the screen, which closes its
+      // connection. Closing it here first would leave the chat a moment in
+      // which it reconnects, only to be closed again.
       onClose();
       return;
     }
+    void closeGateway();
     setIsChatOpen(false);
   };
 

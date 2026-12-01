@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button, Modal } from 'antd';
 import { useSetAtom } from 'jotai';
 import {
@@ -41,11 +41,16 @@ export const Sidebar = ({
   const navigate = useNavigate();
   const location = useLocation();
   // The conversation the navigation that led here carries, read once: this
-  // opening continues it. Once it has, the navigation's state is emptied, so
-  // that a reload or a step back in the history does not take it up again.
+  // opening continues it. The navigation's state is emptied on arrival,
+  // before any of the opening's work (a release, the runtime's status, the
+  // socket): a user who leaves while the chat is still opening and steps back
+  // later, or reloads, does not take the same conversation up a second time.
   const [carried] = useState(() => handoffOf(location.state));
-  const onCarriedTaken = () =>
-    navigate(location.pathname + location.search, { replace: true, state: null });
+  const arrival = useRef({ carried, navigate, path: location.pathname + location.search });
+  useEffect(() => {
+    const { carried, navigate, path } = arrival.current;
+    if (carried) navigate(path, { replace: true, state: null });
+  }, []);
   const [modal, contextHolder] = Modal.useModal();
   const setIsChatOpen = useSetAtom(agentChatOpenAtom);
   const {
@@ -93,7 +98,7 @@ export const Sidebar = ({
     handleSend,
     handleGrantControl,
     handleReleaseControl
-  } = useSidebar({ carried, onCarriedTaken });
+  } = useSidebar({ carried });
   useToolQuestions();
   const runtimeError = runtimeStatus?.last_error;
   const controlView = deriveAgentControlViewModel({

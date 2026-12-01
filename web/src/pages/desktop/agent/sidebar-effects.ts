@@ -70,7 +70,6 @@ type LifecycleOptions = {
   // The conversation this opening continues ('' for a new one), and what to
   // do once the opening has taken it.
   carried: string;
-  onCarriedTaken?: () => void;
   setTakeover: TakeoverSetter;
   setOverlay: Dispatch<SetStateAction<AgentOverlayState>>;
   setTransportState: Dispatch<SetStateAction<AgentTransportState>>;
@@ -401,15 +400,12 @@ export function useAgentSidebarLifecycle({
   setMessages,
   setIsInitializing,
   carried,
-  onCarriedTaken,
   setTakeover,
   setOverlay,
   setTransportState,
   setRunState
 }: LifecycleOptions) {
   const tRef = useRef(t);
-  const takenRef = useRef(onCarriedTaken);
-  takenRef.current = onCarriedTaken;
   // (what the chat was opened with: it does not change while the chat is open)
   const carriedRef = useRef(carried);
 
@@ -478,12 +474,7 @@ export function useAgentSidebarLifecycle({
           // handled by gateway events
         }
       } finally {
-        if (!cancelled) {
-          // Taken up or not (the runtime may not be ready): this opening has
-          // it now, as the conversation it shows.
-          if (carried) takenRef.current?.();
-          setIsInitializing(false);
-        }
+        if (!cancelled) setIsInitializing(false);
       }
     }
 

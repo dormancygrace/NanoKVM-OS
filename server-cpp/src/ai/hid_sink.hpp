@@ -16,6 +16,9 @@ class Cancel;
 namespace nkos::ai {
 
 enum class HidDevice { keyboard, relative, absolute };
+// What became of a report: written to the computer, not written (error says why), or not sent because its USB
+// function is off.
+enum class HidWrite { written, failed, off };
 
 struct HidSink {
 	virtual ~HidSink() = default;
@@ -23,7 +26,11 @@ struct HidSink {
 	// operation whose report it is (a cancelled one's reports are not written); nullptr for none.
 	virtual bool write(HidDevice device, const std::vector<std::uint8_t> &report,
 	                   const std::shared_ptr<input::control::Cancel> &operation, std::string &error) = 0;
-	// Writes without waiting (the agent's actions: errors are only logged).
+	// The same, for a writer that counts what reached the computer: a report for a function that is off is told
+	// apart from a written one. The device's state is read by the writer at the write, not before.
+	virtual HidWrite write_checked(HidDevice device, const std::vector<std::uint8_t> &report,
+	                               const std::shared_ptr<input::control::Cancel> &operation, std::string &error) = 0;
+	// Writes without waiting (errors are only logged).
 	virtual void post(HidDevice device, std::vector<std::uint8_t> report) = 0;
 };
 

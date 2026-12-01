@@ -117,8 +117,11 @@ void mark_chat_deleted(const std::string &id);
 // registers is cancelled when its run ends; false when the run has already ended (op is cancelled at once).
 struct ToolRun {
 	virtual ~ToolRun() = default;
-	// An operation that sends keyboard or mouse input: the run's end also releases every key and button.
+	// An operation that may send keyboard or mouse input: the chat keeps the input until this call has returned.
 	virtual bool add_operation(const std::shared_ptr<input::control::Cancel> &op) = 0;
+	// The call wrote (or tried to write) a report to the device: the run's end releases that device, and only
+	// the devices so named.
+	virtual void wrote(HidDevice device) = 0;
 	// An operation that only reads (a screenshot).
 	virtual bool add_read(const std::shared_ptr<input::control::Cancel> &op) = 0;
 };
@@ -133,7 +136,8 @@ std::unique_ptr<ToolRun> admit_tool(const std::string &chat_id, std::uint64_t ti
 bool restart_agents();
 // Waits until every agent is finished (process exited, no tool call left, files cleaned); false on timeout.
 bool wait_agents(std::chrono::milliseconds timeout);
-// Releases every key and button (agent.cpp), after the tools of a run that sent input ended.
-void release_agent_input();
+// Releases the keys and buttons of the devices (bits 1 << HidDevice) and waits for the result (agent.cpp): "" when
+// the release is written or not needed, else what could not be confirmed.
+std::string release_agent_input(unsigned devices);
 
 } // namespace nkos::ai::agent

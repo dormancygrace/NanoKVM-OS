@@ -92,7 +92,22 @@ struct GadgetHid : HidSink {
 	}
 	bool write(HidDevice d, const std::vector<std::uint8_t> &data, const std::shared_ptr<control::Cancel> &operation, std::string &error) override
 	{
+		return send(d, data, operation, nullptr, error);
+	}
+	HidWrite write_checked(HidDevice d, const std::vector<std::uint8_t> &data, const std::shared_ptr<control::Cancel> &operation,
+	                       std::string &error) override
+	{
+		auto off = std::make_shared<std::atomic<bool>>(false);
+		if (send(d, data, operation, off, error)) return HidWrite::written;
+		if (!off->load()) return HidWrite::failed;
+		error = std::string(d == HidDevice::keyboard ? "the USB keyboard" : "the USB mouse") + " is off in the USB settings: nothing is sent";
+		return HidWrite::off;
+	}
+	bool send(HidDevice d, const std::vector<std::uint8_t> &data, const std::shared_ptr<control::Cancel> &operation,
+	          std::shared_ptr<std::atomic<bool>> off, std::string &error)
+	{
 		auto r = report(data, operation);
+		r.suppressed = std::move(off);
 		auto done = std::make_shared<std::promise<bool>>();
 		auto future = done->get_future();
 		r.complete = [done](bool ok) { done->set_value(ok); };
@@ -116,17 +131,10 @@ std::string release_hid()
 	return {};
 }
 
-// For the agent: waited for, so that the input is handed to the next owner only after the release is written.
-std::string release_hid_wait()
+// For the agent: the devices it wrote to, waited for, with the outcome ("" when the releases are written).
+std::string release_hid_wait(bool keyboard, bool relative, bool absolute)
 {
-	return hid::release_all_wait(std::chrono::seconds(3)) ? std::string() : "the HID writers did not release in 3 s";
-}
-
-// Whether reports for the device reach the computer at all (the function is on and the port is a gadget).
-bool hid_enabled(HidDevice d)
-{
-	auto f = hid::input_functions();
-	return d == HidDevice::keyboard ? f.keyboard : d == HidDevice::relative ? f.relative : f.absolute;
+	return hid::release_wait({keyboard, relative, absolute}, std::chrono::seconds(3));
 }
 
 // --- Capture ---
@@ -369,6 +377,13 @@ struct Relay : http::WsHandler, std::enable_shared_from_this<Relay> {
 	// Count the write in progress and messages waiting behind the dial, including empty ones.
 	static constexpr std::size_t max_queued_messages = 64;
 	std::atomic<std::size_t> queued_messages{0}, queued_bytes{0};
+	// Whether closed() came. A relay whose upgrade never established (the response could not be written) gets
+	// neither opened() nor closed(): its admission, with the session lock it claimed, is given back when it goes.
+	bool ended = false;
+	~Relay() override
+	{
+		if (!ended && session) agent::downstream_closed(session, 1006, "the connection was not established");
+	}
 
 	void opened(http::WebSocket &ws) override
 	{
@@ -402,6 +417,7 @@ struct Relay : http::WsHandler, std::enable_shared_from_this<Relay> {
 	}
 	void closed(http::WebSocket &ws) override
 	{
+		ended = true;
 		downstream->state->ws = nullptr;
 		downstream->state->open = false;
 		int code = ws.close_code_;
@@ -436,7 +452,6 @@ void setup_platform()
 		return std::function<void()>([cancelled] { *cancelled = true; });
 	};
 	p.release_hid = release_hid_wait;
-	p.hid_enabled = hid_enabled;
 	p.serve_loop = loop::turn;
 	p.text = &mcp_devices();
 	p.http_port = config::get().port.http;

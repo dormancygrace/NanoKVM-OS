@@ -94,7 +94,7 @@ struct Reply {
 struct State {
 	std::string chat;
 	std::function<void(const std::string &)> emit;
-	std::function<void()> input_free;  // called once, when the closed chat's input is released
+	std::function<void(bool released)> input_free;  // called once, when the closed chat gives up the input
 
 	std::mutex mu;
 	std::condition_variable cv;
@@ -109,10 +109,12 @@ struct State {
 	std::uint64_t open_run = 0;
 	int inflight = 0, input_calls = 0;
 	std::vector<std::weak_ptr<input::control::Cancel>> run_ops;
-	// The agent's hold of the input: a call sent input that is not released yet; the release is being written
-	// (the mutex is not held meanwhile). The input is the chat's to give up only when neither is set and no input
-	// call is in flight.
-	bool input_used = false, releasing = false;
+	// The agent's hold of the input: the devices a call wrote to that are not released yet (bits 1 << HidDevice);
+	// the release is being written (the mutex is not held meanwhile). The input is the chat's to give up only
+	// when neither is set and no input call is in flight. release_unconfirmed: a release whose result was not
+	// "written" since the chat opened.
+	unsigned input_used = 0;
+	bool releasing = false, release_unconfirmed = false;
 	int steps = 0, max_steps = 0;
 	std::string stop_reason;
 
@@ -356,18 +358,25 @@ void close_run(State &s, const char *cause)
 	s.run_ops.clear();
 }
 
-// Releases every key and button if a tool call sent input since the last release, and waits until that is written
-// (s.mu held through lock; not held during the release, which releasing covers). Not while a call that sends
-// input is still in flight: its own cleanup comes first, and the release is then due (input_used stays).
+// Releases the devices the run's calls wrote to since the last release, and waits for the result (s.mu held
+// through lock; not held during the release, which releasing covers). Not while a call that sends input is still
+// in flight: its own cleanup comes first, and the release is then due (input_used stays). A release that is not
+// confirmed is told to the page and remembered for the handoff; the HID writer owes it from then on.
 void release_input(const std::shared_ptr<State> &s, std::unique_lock<std::mutex> &lock)
 {
 	if (!s->input_used || s->input_calls > 0 || s->releasing) return;
-	s->input_used = false;
+	unsigned devices = s->input_used;
+	s->input_used = 0;
 	s->releasing = true;
 	lock.unlock();
-	release_agent_input();
+	std::string error = release_agent_input(devices);
 	lock.lock();
 	s->releasing = false;
+	if (!error.empty()) {
+		s->release_unconfirmed = true;
+		log::error("agent chat {}: {}", s->chat, error);
+		send_error(*s, "INPUT_RELEASE_UNCONFIRMED", "a key or button the agent pressed may still be held: " + error);
+	}
 	s->cv.notify_all();
 }
 
@@ -377,8 +386,9 @@ void tell_input_free(const std::shared_ptr<State> &s, std::unique_lock<std::mute
 	auto fn = std::move(s->input_free);
 	s->input_free = nullptr;
 	if (!fn) return;
+	bool released = !s->release_unconfirmed;
 	lock.unlock();
-	fn();
+	fn(released);
 	lock.lock();
 }
 
@@ -780,6 +790,11 @@ public:
 	}
 	bool add_operation(const std::shared_ptr<input::control::Cancel> &op) override { return add(op, true); }
 	bool add_read(const std::shared_ptr<input::control::Cancel> &op) override { return add(op, false); }
+	void wrote(HidDevice device) override
+	{
+		std::lock_guard lock(s_->mu);
+		s_->input_used |= 1u << static_cast<int>(device);
+	}
 
 private:
 	bool add(const std::shared_ptr<input::control::Cancel> &op, bool input)
@@ -790,9 +805,9 @@ private:
 			return false;
 		}
 		s_->run_ops.push_back(op);
-		if (input) {
-			s_->input_used = true;
-			if (!input_) s_->input_calls++;
+		// (what it writes is told by wrote(): an operation that sends nothing leaves nothing to release)
+		if (input && !input_) {
+			s_->input_calls++;
 			input_ = true;
 		}
 		return true;
@@ -814,7 +829,7 @@ std::vector<std::shared_ptr<State>> agents_of(const std::string &chat_id)
 } // namespace
 
 std::shared_ptr<Link> open_agent(const std::string &chat_id, std::function<void(const std::string &)> on_message,
-                                 std::function<void()> on_input_free, std::chrono::milliseconds timeout)
+                                 std::function<void(bool released)> on_input_free, std::chrono::milliseconds timeout)
 {
 	auto s = std::make_shared<State>();
 	s->chat = chat_id;

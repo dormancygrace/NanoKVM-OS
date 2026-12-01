@@ -61,11 +61,9 @@ struct Platform {
 	std::function<std::function<void()>()> task_lease;
 	// A timer: fn runs after delay unless the returned cancel was called.
 	std::function<std::function<void()>(std::chrono::milliseconds delay, std::function<void()> fn)> after;
-	// Releases every pressed key and button and waits until that is written ("" or why it was not).
-	std::function<std::string()> release_hid;
-	// Whether reports for the device reach the computer (unset: yes). A disabled function takes a report and
-	// sends nothing.
-	std::function<bool(HidDevice)> hid_enabled;
+	// Releases the keys and buttons of the named devices and waits for the result: "" when written, else what is
+	// not confirmed (the writer then still owes the release and sends it before the device's next report).
+	std::function<std::string(bool keyboard, bool relative, bool absolute)> release_hid;
 	// One turn of the stopped loop's posted functions and timers (stop() waits on the loop thread for work that
 	// needs them).
 	std::function<void()> serve_loop;
@@ -142,9 +140,10 @@ inline constexpr int code_chat_deleted = 4008;
 // through on_message (from the agent's threads). The process starts at the first prompt; failures are reported
 // as error messages, the chat stays open. It waits up to timeout for every earlier agent to be finished and
 // registers this one in the same step; nullptr when one has not finished. on_input_free is called once after
-// close(): the chat's tool calls are over (or cancelled, their input dropped) and its keys are released.
+// close(): the chat's calls that send input have returned and what they pressed is released (released) or the
+// release could not be confirmed (false: the HID writer still owes it).
 std::shared_ptr<Link> open_agent(const std::string &chat_id, std::function<void(const std::string &)> on_message,
-                                 std::function<void()> on_input_free, std::chrono::milliseconds timeout);
+                                 std::function<void(bool released)> on_input_free, std::chrono::milliseconds timeout);
 // The server stops: no agent registers from now on (open_agent gives nullptr). After it, the agents wait_agents
 // sees are all there will be.
 void seal_agents();

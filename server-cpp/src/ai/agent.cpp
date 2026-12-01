@@ -635,19 +635,15 @@ std::uint16_t hid_coord(double v)
 // waited for, so a cancelled operation's reports are dropped by the writer, and none of them is still queued once
 // the operation has returned.
 thread_local std::shared_ptr<control::Cancel> hid_operation;
+// The tool call it belongs to, which is told the devices written to, and those devices for this call's own
+// cleanup (bits 1 << HidDevice).
+thread_local ToolRun *hid_run = nullptr;
+thread_local unsigned hid_wrote = 0;
 // Why this thread's last report was not written.
 thread_local std::string hid_error;
-// Which devices reach the computer, read once for the operation (keyboard, relative, absolute).
-thread_local bool hid_on[3] = {true, true, true};
 
-void read_hid_enabled()
-{
-	for (HidDevice d : {HidDevice::keyboard, HidDevice::relative, HidDevice::absolute})
-		hid_on[static_cast<int>(d)] = !platform().hid_enabled || platform().hid_enabled(d);
-}
-
-// false when the report was not written (hid_error says why). A device that is off takes a report and sends
-// nothing: that is not a written report.
+// false when the report was not written (hid_error says why). The writer says what became of it at the write: a
+// function that is off takes a report and sends nothing, which is not a written report.
 bool hid_report(HidDevice device, std::vector<std::uint8_t> report)
 {
 	if (!hid_operation) {
@@ -655,12 +651,12 @@ bool hid_report(HidDevice device, std::vector<std::uint8_t> report)
 		return true;
 	}
 	hid_error.clear();
-	if (!hid_on[static_cast<int>(device)]) {
-		hid_error = std::string(device == HidDevice::keyboard ? "the USB keyboard" : "the USB mouse") +
-		            " is off (USB settings, or the port is not connected as a device): nothing is sent";
-		return false;
-	}
-	return platform().hid->write(device, report, hid_operation, hid_error);
+	HidWrite result = platform().hid->write_checked(device, report, hid_operation, hid_error);
+	if (result == HidWrite::off) return false;
+	// Written, or tried: the device's state may have changed, so the run's end releases it.
+	hid_wrote |= 1u << static_cast<int>(device);
+	if (hid_run) hid_run->wrote(device);
+	return result == HidWrite::written;
 }
 
 bool mouse(double x, double y, std::uint8_t buttons, int wheel)
@@ -816,7 +812,7 @@ std::optional<Error> execute_actions(const control::Cancel &c, const std::string
 {
 	auto started = Steady::now();
 	if (list.empty()) return make_error(code_invalid_action, "empty actions");
-	read_hid_enabled();
+	hid_wrote = 0;
 	int total = 0;
 	for (std::size_t i = 0; i < list.size(); i++) {
 		int writes = 0;  // of this action
@@ -828,8 +824,9 @@ std::optional<Error> execute_actions(const control::Cancel &c, const std::string
 				                        : name + " did not reach the computer: ") +
 				            e.message + "; " + std::to_string(total) + " reports of earlier actions were sent";
 			}
-			// Waited for: the call returns, and with it the run can give up the input, only after the release.
-			release_agent_input();
+			// What this call pressed is released before it returns (waited for), on the devices it wrote to: a
+			// call that wrote nothing releases nothing.
+			release_agent_input(hid_wrote);
 			return e;
 		};
 		if (auto e = control_operation_error(c)) return fail(*e);
@@ -1028,10 +1025,14 @@ void publish_control_mode_changed(const control::ModeStatus &status, const std::
 	}
 }
 
-void release_agent_input()
+std::string release_agent_input(unsigned devices)
 {
-	if (control::mode_status().mode != control::Mode::agent || !platform().release_hid) return;
-	if (auto e = platform().release_hid(); !e.empty()) log::error("the agent's keys and buttons may not be released: {}", e);
+	// (another mode: the switch away from the agent released everything itself)
+	if (!devices || control::mode_status().mode != control::Mode::agent || !platform().release_hid) return {};
+	auto has = [&](HidDevice d) { return (devices & (1u << static_cast<int>(d))) != 0; };
+	std::string e = platform().release_hid(has(HidDevice::keyboard), has(HidDevice::relative), has(HidDevice::absolute));
+	if (!e.empty()) log::error("the agent's keys and buttons may not be released: {}", e);
+	return e;
 }
 
 void stop()
@@ -1434,8 +1435,10 @@ void mcp_handler(http::Request &req, http::Response &res, std::uint64_t ticket)
 		}
 		std::string result;
 		hid_operation = op->cancel;
+		hid_run = run.get();
 		auto e = execute_actions(*op->cancel, session_id_of(), list, result);
 		hid_operation = nullptr;
+		hid_run = nullptr;
 		if (e) return res.json(200, rpc_response(id_raw, tool_error(e->message)));
 		return res.json(200, rpc_response(id_raw, "{\"content\":[{\"text\":" + json::quote(result) + ",\"type\":\"text\"}]}"));
 	}
@@ -1577,8 +1580,12 @@ int connect_agent(const std::shared_ptr<ChatConn> &conn)
 		    if (down && !down->send_text(data)) close_later(c, 4005, "relay closed: downstream write failed");
 	    },
 	    // Held by the agent until it is told: the connection may be gone from sessions by then, and its hold of the
-	    // lock must still be given up.
-	    [conn] { release_gateway_session(conn); },
+	    // lock must still be given up. An unconfirmed release does not keep the lock: the HID writer owes it and
+	    // sends it before the device's next report, whoever writes that.
+	    [conn](bool released) {
+		    if (!released) log::warn("agent chat {}: the session lock is given up with the release of its keys not confirmed", conn->id);
+		    release_gateway_session(conn);
+	    },
 	    std::chrono::seconds(12));
 	if (!up) {
 		close_session(conn, 4002, "an earlier agent has not stopped");

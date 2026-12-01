@@ -20,23 +20,44 @@ type Preview = {
   packages: string[];
   version: string;
 };
-type Request = { password: string; archivePassword: string; archive: string; options: Options };
+// What a request says; the archive, when there is one, goes beside it as a file.
+type Request = { password: string; archivePassword: string; options: Options; token?: string };
 const maxArchive = 4 * 1024 * 1024;
 const minBackupPassword = 12;
 
-async function call<T>(action: string, data: unknown) {
-  const response = await http.post<T>(`/api/system/recovery/${action}`, data, {
-    timeout: 180000,
-    sensitive: true
-  });
+const options = { timeout: 180000, sensitive: true };
+
+// With an archive the request is a form: its fields as JSON in one part, the
+// file as its bytes in another.
+async function call<T>(action: string, data: unknown, archive?: Blob) {
+  let body = data;
+  if (archive) {
+    const form = new FormData();
+    form.append('request', JSON.stringify(data));
+    form.append('archive', archive, 'NanoKVM-settings.nkos');
+    body = form;
+  }
+  const response = await http.post<T>(`/api/system/recovery/${action}`, body, options);
   if (response.code !== 0) throw new Error(response.msg);
   return response.data;
 }
-function encode(bytes: Uint8Array) {
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += 8192)
-    binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
-  return btoa(binary);
+
+// The exported settings as a file: the answer is the file itself, or JSON
+// that says why there is none.
+async function exported(data: unknown) {
+  const answer = await http.request({
+    method: 'post',
+    url: '/api/system/recovery/export',
+    data,
+    responseType: 'blob',
+    headers: { Accept: 'application/octet-stream, application/json' },
+    ...options
+  });
+  if (answer.type.includes('json')) {
+    const failed = JSON.parse(await answer.text()) as { msg?: string };
+    throw new Error(failed.msg);
+  }
+  return answer;
 }
 
 // What the administrator password confirms: every action asks for it when
@@ -62,7 +83,7 @@ export const Recovery = () => {
   const [keepApps, setKeepApps] = useState(true);
   const [ask, setAsk] = useState<Ask>();
   const [adminPassword, setAdminPassword] = useState('');
-  const [preview, setPreview] = useState<{ data: Preview; request: Request }>();
+  const [preview, setPreview] = useState<{ data: Preview; request: Request; archive?: File }>();
   const [checked, setChecked] = useState(false);
   const [available, setAvailable] = useState(false);
   const [pending, setPending] = useState(false);
@@ -122,12 +143,8 @@ export const Recovery = () => {
   }
 
   async function download(password: string) {
-    const result = await call<{ archive: string }>('export', {
-      password,
-      archivePassword: backupPassword
-    });
-    const bytes = Uint8Array.from(atob(result.archive), (c) => c.charCodeAt(0));
-    const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+    const archive = await exported({ password, archivePassword: backupPassword });
+    const url = URL.createObjectURL(archive);
     const anchor = document.createElement('a');
     anchor.href = url;
     anchor.download = 'NanoKVM-settings.nkos';
@@ -135,27 +152,26 @@ export const Recovery = () => {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   async function inspect(action: Options['action'], password: string) {
-    let archive = '';
+    let archive: File | undefined;
     if (action === 'restore') {
       if (!file || file.size > maxArchive) throw new Error(label('fileLimit'));
-      archive = encode(new Uint8Array(await file.arrayBuffer()));
+      archive = file;
     }
     const request: Request = {
       password,
       archivePassword: action === 'restore' ? archivePassword : '',
-      archive,
       options: { action, mode, keepUsers, keepApps }
     };
-    const data = await call<Preview>('preview', request);
+    const data = await call<Preview>('preview', request, archive);
     setChecked(false);
-    setPreview({ data, request });
+    setPreview({ data, request, archive });
   }
   async function apply() {
     if (!preview || !checked) return;
     setBusy(true);
     setError('');
     try {
-      await call('apply', { ...preview.request, token: preview.data.token });
+      await call('apply', { ...preview.request, token: preview.data.token }, preview.archive);
       setPreview(undefined);
       setBackupPassword('');
       setArchivePassword('');

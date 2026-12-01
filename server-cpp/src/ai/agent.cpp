@@ -224,6 +224,10 @@ struct ChatConn {
 	std::uint64_t lock_token = 0;  // its hold of the session lock (lock_mu)
 	std::string state = "created";
 	std::shared_ptr<Link> downstream, upstream;
+	// How it closed (sessions_mu): for a page socket that attaches after the close.
+	int close_code = 0;
+	std::string close_reason;
+	bool leases_closed = false;  // no capture lease is taken for it any more (lease_mu)
 	std::once_flag closed;
 };
 
@@ -367,6 +371,17 @@ void release_capture_lease(const std::string &key)
 
 std::string lease_prefix(const ChatConn &c) { return "task:" + std::to_string(c.number) + ":"; }
 
+void release_session_leases(const ChatConn &c);
+// The connection closes: a lease being taken for it now is given back when it arrives (update_task_lease).
+void close_session_leases(ChatConn &c)
+{
+	{
+		std::lock_guard lock(lease_mu);
+		c.leases_closed = true;
+	}
+	release_session_leases(c);
+}
+
 void release_session_leases(const ChatConn &c)
 {
 	std::string prefix = lease_prefix(c);
@@ -379,35 +394,40 @@ void release_session_leases(const ChatConn &c)
 	for (const auto &k : keys) release_capture_lease(k);
 }
 
+// The connection gives up the session lock, if its hold is still the current one. The agent has released the
+// keys and buttons its run pressed before this is called (open_agent's on_input_free), so nothing is reset here:
+// from now on the input may be another chat's or the manual operator's.
 void release_gateway_session(const std::shared_ptr<ChatConn> &c)
 {
-	bool release_hid = control::mode_status().mode == control::Mode::agent;
 	std::uint64_t token;
 	{
 		std::lock_guard lock(sessions_mu);
 		token = c->lock_token;
 	}
-	if (!lock_release_token(token)) return;
-	if (release_hid && platform().release_hid)
-		if (auto e = platform().release_hid(); !e.empty()) log::error("failed to release HID state for agent session {}: {}", c->id, e);
+	lock_release_token(token);
 }
-
 
 void close_session(const std::shared_ptr<GatewaySession> &session, int code, const std::string &reason)
 {
 	if (!session) return;
 	std::call_once(session->closed, [&] {
-		release_session_leases(*session);
-		session_set_state(session, "closing");
 		std::shared_ptr<Link> up, down;
 		{
+			// One step against set_downstream, attach_downstream and connect_agent: what they add after it is
+			// closed by them.
 			std::lock_guard lock(sessions_mu);
+			session->state = "closing";
+			session->close_code = code;
+			session->close_reason = reason;
 			up = session->upstream;
 			down = session->downstream;
 		}
+		close_session_leases(*session);
+		// With an agent, the lock is given up when the agent has ended its run's tool calls and released its
+		// input (at once when it has neither).
 		if (up) up->close(1000, "relay closing");
+		else release_gateway_session(session);
 		if (down) down->close(code, reason);
-		release_gateway_session(session);
 		session_set_state(session, "closed");
 		session_remove(session);
 	});
@@ -609,28 +629,29 @@ std::uint16_t hid_coord(double v)
 // waited for, so a cancelled operation's reports are dropped by the writer, and none of them is still queued once
 // the operation has returned.
 thread_local std::shared_ptr<control::Cancel> hid_operation;
+// Why this thread's last report was not written.
+thread_local std::string hid_error;
 
-void hid_report(HidDevice device, std::vector<std::uint8_t> report)
+// false when the report was not written (hid_error says why).
+bool hid_report(HidDevice device, std::vector<std::uint8_t> report)
 {
-	if (!hid_operation) return platform().hid->post(device, std::move(report));
-	std::string error;
-	platform().hid->write(device, report, hid_operation, error);
+	if (!hid_operation) {
+		platform().hid->post(device, std::move(report));
+		return true;
+	}
+	hid_error.clear();
+	return platform().hid->write(device, report, hid_operation, hid_error);
 }
 
-int mouse(double x, double y, std::uint8_t buttons, int wheel)
+bool mouse(double x, double y, std::uint8_t buttons, int wheel)
 {
 	auto ax = hid_coord(x), ay = hid_coord(y);
-	hid_report(HidDevice::absolute, {buttons, static_cast<std::uint8_t>(ax & 0xff), static_cast<std::uint8_t>(ax >> 8),
-	                                 static_cast<std::uint8_t>(ay & 0xff), static_cast<std::uint8_t>(ay >> 8),
-	                                 static_cast<std::uint8_t>(static_cast<std::int8_t>(wheel))});
-	return 1;
+	return hid_report(HidDevice::absolute, {buttons, static_cast<std::uint8_t>(ax & 0xff), static_cast<std::uint8_t>(ax >> 8),
+	                                        static_cast<std::uint8_t>(ay & 0xff), static_cast<std::uint8_t>(ay >> 8),
+	                                        static_cast<std::uint8_t>(static_cast<std::int8_t>(wheel))});
 }
 
-int keyboard(std::vector<std::uint8_t> report)
-{
-	hid_report(HidDevice::keyboard, std::move(report));
-	return 1;
-}
+bool keyboard(std::vector<std::uint8_t> report) { return hid_report(HidDevice::keyboard, std::move(report)); }
 
 void release_all_hid()
 {
@@ -664,21 +685,37 @@ std::optional<Error> execute_action(const control::Cancel &c, const Action &a, i
 {
 	writes = 0;
 	if (auto e = control_operation_error(c)) return e;
+	// A report that was not written ends the action: writes counts the ones the host received.
+	auto m = [&](double px, double py, std::uint8_t buttons, int wheel) {
+		if (!mouse(px, py, buttons, wheel)) return false;
+		writes++;
+		return true;
+	};
+	auto k = [&](std::vector<std::uint8_t> report) {
+		if (!keyboard(std::move(report))) return false;
+		writes++;
+		return true;
+	};
+	auto failed = [&]() -> Error {
+		// A cancelled operation's reports are dropped by the writer: that is the cancellation, not a device error.
+		if (auto e = control_operation_error(c)) return *e;
+		return make_error(code_hid_write_failed, hid_error.empty() ? "the HID report was not written" : hid_error);
+	};
 	std::string kind = json::to_lower(json::trim_space(a.action));
 	double x = 0, y = 0;
 	std::uint8_t button = 0;
 	if (kind == "click") {
 		if (auto e = point_of(a.x, a.y, x, y)) return e;
 		if (auto e = button_of(a.button, button)) return e;
-		writes += mouse(x, y, 0, 0);
-		writes += mouse(x, y, button, 0);
+		if (!m(x, y, 0, 0)) return failed();
+		if (!m(x, y, button, 0)) return failed();
 		if (auto e = wait_operation(c, std::chrono::milliseconds(40))) return e;
-		writes += mouse(x, y, 0, 0);
+		if (!m(x, y, 0, 0)) return failed();
 		return std::nullopt;
 	}
 	if (kind == "move") {
 		if (auto e = point_of(a.x, a.y, x, y)) return e;
-		writes += mouse(x, y, 0, 0);
+		if (!m(x, y, 0, 0)) return failed();
 		return std::nullopt;
 	}
 	if (kind == "wait") {
@@ -693,14 +730,14 @@ std::optional<Error> execute_action(const control::Cancel &c, const Action &a, i
 		if (!a.to) return make_error(code_invalid_action, "action requires point coordinates");
 		if (auto e = point_of(a.to->x, a.to->y, tx, ty)) return e;
 		if (auto e = button_of(a.button, button)) return e;
-		writes += mouse(fx, fy, 0, 0);
-		writes += mouse(fx, fy, button, 0);
+		if (!m(fx, fy, 0, 0)) return failed();
+		if (!m(fx, fy, button, 0)) return failed();
 		for (int step = 1; step <= 10; step++) {
 			if (auto e = control_operation_error(c)) return e;
 			double r = static_cast<double>(step) / 10;
-			writes += mouse(fx + (tx - fx) * r, fy + (ty - fy) * r, button, 0);
+			if (!m(fx + (tx - fx) * r, fy + (ty - fy) * r, button, 0)) return failed();
 		}
-		writes += mouse(tx, ty, 0, 0);
+		if (!m(tx, ty, 0, 0)) return failed();
 		return std::nullopt;
 	}
 	if (kind == "scroll") {
@@ -716,8 +753,8 @@ std::optional<Error> execute_action(const control::Cancel &c, const Action &a, i
 		else return make_error(code_invalid_action, "invalid scroll direction");
 		for (long long i = 0; i < amount; i++) {
 			if (auto e = control_operation_error(c)) return e;
-			writes += mouse(x, y, 0, wheel);
-			writes += mouse(x, y, 0, 0);
+			if (!m(x, y, 0, wheel)) return failed();
+			if (!m(x, y, 0, 0)) return failed();
 			if (auto e = wait_operation(c, std::chrono::milliseconds(20))) return e;
 		}
 		return std::nullopt;
@@ -731,8 +768,8 @@ std::optional<Error> execute_action(const control::Cancel &c, const Action &a, i
 				writes = 0;
 				return make_error(code_invalid_action, "unsupported character in type action");
 			}
-			writes += keyboard({mods, 0, code, 0, 0, 0, 0, 0});
-			writes += keyboard({0, 0, 0, 0, 0, 0, 0, 0});
+			if (!k({mods, 0, code, 0, 0, 0, 0, 0})) return failed();
+			if (!k({0, 0, 0, 0, 0, 0, 0, 0})) return failed();
 			if (auto e = wait_operation(c, std::chrono::milliseconds(30))) return e;
 		}
 		return std::nullopt;
@@ -753,9 +790,9 @@ std::optional<Error> execute_action(const control::Cancel &c, const Action &a, i
 			if (next >= report.size()) return make_error(code_invalid_action, "hotkey supports at most 6 non-modifier keys");
 			report[next++] = code;
 		}
-		writes += keyboard(report);
+		if (!k(report)) return failed();
 		if (auto e = wait_operation(c, std::chrono::milliseconds(40))) return e;
-		writes += keyboard({0, 0, 0, 0, 0, 0, 0, 0});
+		if (!k({0, 0, 0, 0, 0, 0, 0, 0})) return failed();
 		return std::nullopt;
 	}
 	return make_error(code_invalid_action, "unknown or invalid action");
@@ -770,6 +807,9 @@ std::optional<Error> execute_actions(const control::Cancel &c, const std::string
 	for (std::size_t i = 0; i < list.size(); i++) {
 		auto fail = [&](Error e) {
 			e.index = static_cast<int>(i);
+			if (e.code == code_hid_write_failed)
+				e.message = "action " + std::to_string(i) + " (" + list[i].action + ") did not reach the computer: " + e.message + "; " +
+				            std::to_string(total) + " earlier reports were sent";
 			release_all_hid();
 			return e;
 		};
@@ -982,8 +1022,18 @@ void stop()
 		std::lock_guard lock(admit_mu);
 		stopping = true;
 	}
+	// Closing cancels the runs' tool calls. A call still in flight may wait for the loop (a screenshot's capture
+	// lease and its picture, a screen read), and this is the loop thread after its last turn: the loop's posted
+	// functions and timers are served here until every agent is finished (no call left, process gone, files
+	// cleaned).
 	close_all_sessions(1001, "server stopping");
-	if (!wait_agents(std::chrono::seconds(6))) log::warn("agent: chats did not finish their cleanup before the server stopped");
+	auto deadline = Steady::now() + std::chrono::seconds(12);
+	while (!wait_agents(std::chrono::milliseconds(10))) {
+		if (platform().serve_loop) platform().serve_loop();
+		if (Steady::now() < deadline) continue;
+		log::warn("agent: chats did not finish their cleanup before the server stopped");
+		break;
+	}
 }
 
 // --- Route handlers ---
@@ -1129,7 +1179,13 @@ void uninstall_runtime(http::Request &, http::Response &res)
 
 // --- Loopback routes ---
 
-void mcp_handler(http::Request &req, http::Response &res)
+std::uint64_t mcp_run_ticket(const http::Request &req)
+{
+	std::string id = session_header_value(req);
+	return run_ticket(id.empty() ? lock_get_owner() : id);
+}
+
+void mcp_handler(http::Request &req, http::Response &res, std::uint64_t ticket)
 {
 	// ShouldBindJSON into jsonRPCRequest: the first JSON value of the body; jsonrpc and method strings, id and params
 	// raw. A type error still leaves the id read.
@@ -1185,12 +1241,13 @@ void mcp_handler(http::Request &req, http::Response &res)
 		std::string id = session_header_value(req);
 		return id.empty() ? lock_get_owner() : id;
 	};
-	// A tool call belongs to the chat's running prompt: admitted while it runs, taking a step of its limit, and
-	// holding it open until the call returns.
+	// A tool call belongs to the prompt that was running when its request arrived (ticket): admitted while that run
+	// still takes calls, taking a step of its limit, and holding the agent until the call returns.
 	std::unique_ptr<ToolRun> run;
+	const char *run_ended = "the prompt this call belongs to has ended";
 	if (name == "kvm_screenshot" || name == "kvm_screen_text" || name == "kvm_actions") {
 		std::string why;
-		run = admit_tool(session_id_of(), why);
+		run = admit_tool(session_id_of(), ticket, why);
 		if (!run) return res.json(200, rpc_response(id_raw, tool_error(why)));
 	}
 	if (name == "kvm_screenshot") {
@@ -1205,10 +1262,12 @@ void mcp_handler(http::Request &req, http::Response &res)
 				if (x.is_number() && x.num >= 0 && x.num <= 65535 && x.str.find_first_of(".eE") == std::string::npos)
 					*t = static_cast<std::uint16_t>(x.num);
 			}
-		control::Cancel cancel;
+		// The run's end (also the server stopping) cancels the capture's waits.
+		auto cancel = std::make_shared<control::Cancel>();
+		if (!run->add_read(cancel)) return res.json(200, rpc_response(id_raw, tool_error(run_ended)));
 		std::string data;
 		Meta meta;
-		if (auto e = capture_screenshot(cancel, q, data, meta)) return res.json(200, rpc_response(id_raw, tool_error(e->message)));
+		if (auto e = capture_screenshot(*cancel, q, data, meta)) return res.json(200, rpc_response(id_raw, tool_error(e->message)));
 		std::string b64 = base64::encode(data);
 		std::string sid;
 		std::optional<Error> serr;
@@ -1309,7 +1368,7 @@ void mcp_handler(http::Request &req, http::Response &res)
 			return res.json(200, rpc_response(id_raw, {}, rpc_error(-32003, err.message, data)));
 		}
 		auto op = begin_operation(true);
-		run->add_operation(op->cancel);
+		if (!run->add_operation(op->cancel)) return res.json(200, rpc_response(id_raw, tool_error(run_ended)));
 		std::vector<Action> list;
 		bool good = args && args->is_object();
 		if (good) {
@@ -1365,7 +1424,7 @@ void mcp_handler(http::Request &req, http::Response &res)
 
 // --- The chat relay ---
 
-void update_task_lease(const std::string &source, const ChatConn &conn, const std::string &data)
+void update_task_lease(const std::string &source, ChatConn &conn, const std::string &data)
 {
 	if (data.empty()) return;
 	Value v;
@@ -1393,18 +1452,32 @@ void update_task_lease(const std::string &source, const ChatConn &conn, const st
 		}
 		std::function<void()> fresh;
 		if (!have && platform().task_lease) fresh = platform().task_lease();
+		// The connection may have closed while the lease was taken: then nothing is kept for it, neither the lease
+		// nor a timer (close_session_leases released what was there and nothing would release these).
 		std::function<void()> old_timer;
+		bool closed;
 		{
 			std::lock_guard lock(lease_mu);
-			if (fresh && !leases[key]) leases[key] = std::move(fresh);
-			if (auto it = lease_timers.find(key); it != lease_timers.end()) old_timer = it->second;
+			closed = conn.leases_closed;
+			if (!closed) {
+				if (fresh && !leases[key]) leases[key] = std::move(fresh);
+				if (auto it = lease_timers.find(key); it != lease_timers.end()) old_timer = it->second;
+			}
 		}
-		if (fresh) fresh();  // taken twice meanwhile: one goes
+		if (fresh) fresh();  // closed, or taken twice meanwhile: this one goes
+		if (closed) return;
 		if (old_timer) old_timer();
 		std::function<void()> timer;
 		if (platform().after) timer = platform().after(duration, [key] { release_capture_lease(key); });
-		std::lock_guard lock(lease_mu);
-		lease_timers[key] = timer;
+		{
+			std::lock_guard lock(lease_mu);
+			closed = conn.leases_closed;
+			if (!closed) lease_timers[key] = timer;
+		}
+		if (closed) {
+			if (timer) timer();
+			release_capture_lease(key);
+		}
 	} else if (source == "upstream" && type == "typing.stop") {
 		// The run ended (its id is not the prompt's).
 		release_session_leases(conn);
@@ -1449,29 +1522,40 @@ std::optional<Refusal> admit_chat(const std::string &requested, std::shared_ptr<
 
 int connect_agent(const std::shared_ptr<ChatConn> &conn)
 {
-	// Every earlier agent is finished first: its process gone, its input released and its files cleaned.
-	if (!wait_agents(std::chrono::seconds(12))) {
-		close_session(conn, 4002, "an earlier agent has not stopped");
-		return 4002;
-	}
+	// This connection holds the session lock (admit_chat), so any other open connection has lost it: a chat left
+	// idle past the lock's time. It is closed here, which retires its agent; waiting for it is part of the handoff.
+	for (auto &other : session_snapshot())
+		if (other != conn) close_session(other, 4004, "session lock lost: another chat took it");
 	// Called from the agent's threads with its state locked: a close (which stops the agent, taking that lock) goes
 	// to a thread of its own.
 	auto close_later = [](std::shared_ptr<ChatConn> c, int code, std::string reason) {
 		std::thread([c, code, reason] { close_session(c, code, reason); }).detach();
 	};
 	std::weak_ptr<ChatConn> weak = conn;
-	auto up = open_agent(conn->id, [weak, close_later](const std::string &data) {
-		auto c = weak.lock();
-		if (!c) return;
-		if (!lock_keep_conn(c)) return close_later(c, 4004, "session lock lost");
-		update_task_lease("upstream", *c, data);
-		std::shared_ptr<Link> down;
-		{
-			std::lock_guard lock(sessions_mu);
-			down = c->downstream;
-		}
-		if (down && !down->send_text(data)) close_later(c, 4005, "relay closed: downstream write failed");
-	});
+	// Every earlier agent is finished first (its process gone, no tool call left, its files cleaned), and this one
+	// is registered in the same step.
+	auto up = open_agent(
+	    conn->id,
+	    [weak, close_later](const std::string &data) {
+		    auto c = weak.lock();
+		    if (!c) return;
+		    if (!lock_keep_conn(c)) return close_later(c, 4004, "session lock lost");
+		    update_task_lease("upstream", *c, data);
+		    std::shared_ptr<Link> down;
+		    {
+			    std::lock_guard lock(sessions_mu);
+			    down = c->downstream;
+		    }
+		    if (down && !down->send_text(data)) close_later(c, 4005, "relay closed: downstream write failed");
+	    },
+	    // Held by the agent until it is told: the connection may be gone from sessions by then, and its hold of the
+	    // lock must still be given up.
+	    [conn] { release_gateway_session(conn); },
+	    std::chrono::seconds(12));
+	if (!up) {
+		close_session(conn, 4002, "an earlier agent has not stopped");
+		return 4002;
+	}
 	bool deleted;
 	{
 		std::lock_guard admit(admit_mu);
@@ -1489,18 +1573,38 @@ int connect_agent(const std::shared_ptr<ChatConn> &conn)
 	return code;
 }
 
+// The page's socket of a connection that has already closed gets the close it missed.
 void set_downstream(const std::shared_ptr<ChatConn> &conn, std::shared_ptr<Link> downstream)
 {
-	std::lock_guard lock(sessions_mu);
-	conn->downstream = std::move(downstream);
+	int code;
+	std::string reason;
+	{
+		std::lock_guard lock(sessions_mu);
+		if (conn->state != "closing" && conn->state != "closed") {
+			conn->downstream = std::move(downstream);
+			return;
+		}
+		code = conn->close_code;
+		reason = conn->close_reason;
+	}
+	downstream->close(code, reason);
 }
 
 void attach_downstream(const std::shared_ptr<ChatConn> &conn, std::shared_ptr<Link> downstream)
 {
-	std::lock_guard lock(sessions_mu);
-	if (conn->state == "closing" || conn->state == "closed") return;
-	conn->downstream = std::move(downstream);
-	conn->state = "active";
+	int code;
+	std::string reason;
+	{
+		std::lock_guard lock(sessions_mu);
+		if (conn->state != "closing" && conn->state != "closed") {
+			conn->downstream = std::move(downstream);
+			conn->state = "active";
+			return;
+		}
+		code = conn->close_code;
+		reason = conn->close_reason;
+	}
+	downstream->close(code, reason);
 }
 
 void downstream_message(const std::shared_ptr<ChatConn> &conn, const std::string &data, bool binary)

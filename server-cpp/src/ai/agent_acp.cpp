@@ -11,12 +11,15 @@
 // The agent's permission requests are refused: its only tools are the NanoKVM's MCP tools, approved in its
 // configuration.
 //
-// A tool call is admitted only for the chat's running prompt (admit_tool): it takes a step of the run's step limit
-// and holds the run open until it returns. Ending a run (its reply, a cancel, a limit, a stopped process) closes
-// the run to tool calls, cancels the input operations they registered, waits for those calls to return and then
-// releases every key and button. An agent is finished when its process has exited and its files are cleaned; a
-// new chat connection waits for every earlier agent to be finished, and new model settings retire every agent that
-// is not (restart_agents). Each step that writes to the process gives up after write_timeout, and a write that
+// Each prompt is a run with a number of its own. A tool call is admitted only for the run that was open when its
+// request arrived (run_ticket, admit_tool): it takes a step of the run's step limit and holds the agent until it
+// returns. Ending a run (its reply, a cancel, a limit, a stopped process) closes it to tool calls, cancels the
+// operations its calls registered and waits for those calls to return; the keys and buttons are released only if a
+// call of the run sent input. A call that has not returned keeps the next prompt waiting. An agent is finished
+// when its process has exited, no tool call is left and its files are cleaned; a new chat connection waits for
+// every earlier agent to be finished and registers its own in the same step (open_agent), and new model settings
+// retire every agent that is not finished (restart_agents). A closed chat gives up the input (input_free) once its
+// run's calls are over and its keys are released: the session lock goes to the next chat only then. Each step that writes to the process gives up after write_timeout, and a write that
 // failed retires the process: the stream may end mid-message.
 
 #include "ai/agent_internal.hpp"
@@ -25,6 +28,7 @@
 #include "common/log.hpp"
 #include "common/process.hpp"
 
+#include <atomic>
 #include <cerrno>
 #include <condition_variable>
 #include <csignal>
@@ -90,6 +94,7 @@ struct Reply {
 struct State {
 	std::string chat;
 	std::function<void(const std::string &)> emit;
+	std::function<void()> input_free;  // called once, when the closed chat's input is released
 
 	std::mutex mu;
 	std::condition_variable cv;
@@ -98,11 +103,13 @@ struct State {
 	std::deque<Prompt> prompts;
 	bool cancel = false;  // the page cancelled the running prompt
 
-	// The running prompt: whether it takes tool calls, the calls inside it, the input operations they registered,
-	// its steps and step limit, why it is being stopped ("" while it runs).
-	bool tools_open = false;
+	// The running prompt: its number while it takes tool calls (0: none does), the calls that have not returned
+	// (of this run or an earlier one), the operations they registered, whether one of them sent input, its steps
+	// and step limit, why it is being stopped ("" while it runs).
+	std::uint64_t open_run = 0;
 	int inflight = 0;
 	std::vector<std::weak_ptr<input::control::Cancel>> run_ops;
+	bool input_used = false;
 	int steps = 0, max_steps = 0;
 	std::string stop_reason;
 
@@ -127,6 +134,8 @@ struct State {
 std::mutex agents_mu;
 std::condition_variable agents_cv;
 std::set<std::shared_ptr<State>> agents;
+// Run numbers: one sequence for every agent, so a number never names a run of another agent of the chat.
+std::atomic<std::uint64_t> run_counter{0};
 
 void send(State &s, const std::string &type, Value payload, const std::string &id = {})
 {
@@ -334,23 +343,46 @@ void drain_stderr(std::shared_ptr<State> s, unsigned generation, int err)
 	::close(err);
 }
 
-// Closes the running prompt to tool calls, cancels the input operations its calls registered, waits for those
-// calls to return and releases every key and button if it used any tool (s.mu held through lock). false when a
-// call has not returned after tools_drain.
+// Closes the running prompt to tool calls and cancels the operations its calls registered (s.mu held).
+void close_run(State &s, const char *cause)
+{
+	s.open_run = 0;
+	for (auto &w : s.run_ops)
+		if (auto op = w.lock()) op->cancel(cause);
+	s.run_ops.clear();
+}
+
+// Releases every key and button if a tool call sent input since the last release (s.mu held through lock).
+void release_input(const std::shared_ptr<State> &s, std::unique_lock<std::mutex> &lock)
+{
+	if (!s->input_used) return;
+	s->input_used = false;
+	lock.unlock();
+	release_agent_input();
+	lock.lock();
+}
+
+// Ends the running prompt's tools: closes it to tool calls, cancels their operations, waits tools_drain for the
+// calls to return and releases the input a call used (s.mu held through lock). false when a call has not returned:
+// its operation is cancelled, so the writer drops what it still sends.
 bool drain_tools(const std::shared_ptr<State> &s, std::unique_lock<std::mutex> &lock)
 {
-	s->tools_open = false;
-	for (auto &w : s->run_ops)
-		if (auto op = w.lock()) op->cancel("agent run ended");
-	s->run_ops.clear();
+	close_run(*s, "agent run ended");
 	bool drained = s->cv.wait_for(lock, tools_drain, [&] { return s->inflight == 0; });
 	if (!drained) log::warn("agent chat {}: a tool call of the ended run has not returned", s->chat);
-	if (s->steps > 0) {
-		lock.unlock();
-		release_agent_input();
-		lock.lock();
-	}
+	release_input(s, lock);
 	return drained;
+}
+
+// The closed chat's input is free (s.mu held through lock): told once.
+void tell_input_free(const std::shared_ptr<State> &s, std::unique_lock<std::mutex> &lock)
+{
+	auto fn = std::move(s->input_free);
+	s->input_free = nullptr;
+	if (!fn) return;
+	lock.unlock();
+	fn();
+	lock.lock();
 }
 
 // Waits until the process of generation is gone, at most kill_after and a second (s.mu held through lock); false
@@ -405,9 +437,7 @@ bool request(const std::shared_ptr<State> &s, std::unique_lock<std::mutex> &lock
 			if (!kill_at && (s->cancel || !s->stop_reason.empty())) {
 				if (!s->stop_reason.empty()) log::warn("agent chat {}: {}, it is cancelled", s->chat, s->stop_reason);
 				// No new tool call of this run; the ones running are cancelled.
-				s->tools_open = false;
-				for (auto &w : s->run_ops)
-					if (auto op = w.lock()) op->cancel("agent run cancelled");
+				close_run(*s, "agent run cancelled");
 				std::string note = "{\"jsonrpc\":\"2.0\",\"method\":\"session/cancel\",\"params\":{\"sessionId\":" + json::quote(s->session) + "}}";
 				kill_at = now + cancel_grace;
 				lock.unlock();
@@ -554,6 +584,16 @@ void run_prompt(const std::shared_ptr<State> &s, std::unique_lock<std::mutex> &l
 	s->steps = 0;
 	s->max_steps = prompt.max_steps;
 	s->stop_reason.clear();
+	// A tool call of an earlier run that has not returned still holds the agent: this prompt waits for it (a call
+	// ends by itself: an input operation within 35 s, a screen read within its own limit).
+	if (s->inflight > 0) {
+		log::warn("agent chat {}: the prompt waits for a tool call of the previous run", s->chat);
+		s->cv.wait(lock, [&] { return s->inflight == 0 || s->closed || s->cancel; });
+		if (s->closed || s->cancel) {
+			send(*s, "typing.stop", Value::object());
+			return;
+		}
+	}
 	std::string chat = s->chat;
 	lock.unlock();
 	chat_append(chat, "user", text);
@@ -584,12 +624,13 @@ void run_prompt(const std::shared_ptr<State> &s, std::unique_lock<std::mutex> &l
 	params.set("sessionId", Value::string(s->session));
 	params.set("prompt", Value::array({block}));
 	Reply r;
-	s->tools_open = true;
+	s->open_run = ++run_counter;
 	bool ok = request(s, lock, "session/prompt", params, r, std::chrono::milliseconds::zero(), true, prompt.limit);
 	// The run is over for its tools before it is reported over.
-	drain_tools(s, lock);
+	bool drained = drain_tools(s, lock);
 	flush_piece(*s);
 	std::string all = s->all;
+	if (!drained) send_error(*s, "TOOL_NOT_STOPPED", "a tool call of this run has not returned yet; the next prompt waits for it");
 	if (!s->stop_reason.empty()) {
 		send_error(*s, "RUN_LIMIT", s->stop_reason);
 	} else if (!ok || r.failed) {
@@ -623,26 +664,25 @@ void worker(std::shared_ptr<State> s)
 		s->prompts.pop_front();
 		run_prompt(s, lock, prompt);
 	}
-	// Teardown: the run's tools, the process, the files; then the agent is finished. A process that does not exit
-	// even after SIGKILL keeps the agent unfinished, and new chats wait (finish_wait) and fail.
-	bool gone = retire(s, lock);
-	lock.unlock();
-	if (gone) unprepare_agent(s->chat);
-	else log::warn("agent chat {}: the agent did not stop", s->chat);
-	lock.lock();
-	if (gone || s->cv.wait_for(lock, finish_wait, [&] { return !s->alive; })) {
-		if (!gone) {
-			lock.unlock();
-			unprepare_agent(s->chat);
-			lock.lock();
-		}
-		s->finished = true;
-		s->cv.notify_all();
-		lock.unlock();
-		std::lock_guard alock(agents_mu);
-		agents.erase(s);
-		agents_cv.notify_all();
+	// Teardown: the run's tools and the input first (the chat then gives up the input), the process, the files;
+	// then the agent is finished. A tool call that does not return or a process that does not exit even after
+	// SIGKILL keeps the agent unfinished, and new chats wait (open_agent) and fail.
+	drain_tools(s, lock);
+	tell_input_free(s, lock);
+	retire(s, lock);
+	if (!s->cv.wait_for(lock, finish_wait, [&] { return !s->alive && s->inflight == 0; })) {
+		log::warn("agent chat {}: the agent did not stop ({})", s->chat, s->alive ? "its process runs" : "a tool call has not returned");
+		s->cv.wait(lock, [&] { return !s->alive && s->inflight == 0; });
 	}
+	lock.unlock();
+	unprepare_agent(s->chat);
+	lock.lock();
+	s->finished = true;
+	s->cv.notify_all();
+	lock.unlock();
+	std::lock_guard alock(agents_mu);
+	agents.erase(s);
+	agents_cv.notify_all();
 }
 
 class Agent : public Link {
@@ -682,66 +722,95 @@ public:
 		return true;
 	}
 
+	// Does not wait: the worker ends the run's tools, releases the input and tells input_free. With no call in
+	// flight and no input to release the chat gives up the input here, so the next chat need not wait for a thread.
 	void close(int, const std::string &) override
 	{
-		std::lock_guard lock(s_->mu);
+		std::unique_lock lock(s_->mu);
 		if (s_->closed) return;
 		s_->closed = true;
 		s_->emit = nullptr;
+		close_run(*s_, "agent chat closed");
 		s_->cv.notify_all();
+		if (s_->inflight == 0 && !s_->input_used) tell_input_free(s_, lock);
 	}
 
 private:
 	std::shared_ptr<State> s_;
 };
 
-// A tool call of a running prompt: it holds the run open; input operations it registers are cancelled with it.
+// A tool call of a run: it holds the agent until it returns; what it registers is cancelled with its run.
 class RunGuard : public ToolRun {
 public:
-	explicit RunGuard(std::shared_ptr<State> s) : s_(std::move(s)) {}
+	RunGuard(std::shared_ptr<State> s, std::uint64_t run) : s_(std::move(s)), run_(run) {}
 	~RunGuard() override
 	{
 		std::lock_guard lock(s_->mu);
 		s_->inflight--;
 		s_->cv.notify_all();
 	}
-	void add_operation(const std::shared_ptr<input::control::Cancel> &op) override
-	{
-		std::lock_guard lock(s_->mu);
-		if (!s_->tools_open) op->cancel("agent run ended");
-		else s_->run_ops.push_back(op);
-	}
+	bool add_operation(const std::shared_ptr<input::control::Cancel> &op) override { return add(op, true); }
+	bool add_read(const std::shared_ptr<input::control::Cancel> &op) override { return add(op, false); }
 
 private:
+	bool add(const std::shared_ptr<input::control::Cancel> &op, bool input)
+	{
+		std::lock_guard lock(s_->mu);
+		if (s_->open_run != run_) {
+			op->cancel("agent run ended");
+			return false;
+		}
+		s_->run_ops.push_back(op);
+		if (input) s_->input_used = true;
+		return true;
+	}
 	std::shared_ptr<State> s_;
+	std::uint64_t run_;
 };
+
+std::vector<std::shared_ptr<State>> agents_of(const std::string &chat_id)
+{
+	std::vector<std::shared_ptr<State>> list;
+	std::lock_guard lock(agents_mu);
+	for (const auto &s : agents)
+		if (s->chat == chat_id) list.push_back(s);
+	return list;
+}
 
 } // namespace
 
-std::shared_ptr<Link> open_agent(const std::string &chat_id, std::function<void(const std::string &)> on_message)
+std::shared_ptr<Link> open_agent(const std::string &chat_id, std::function<void(const std::string &)> on_message,
+                                 std::function<void()> on_input_free, std::chrono::milliseconds timeout)
 {
 	auto s = std::make_shared<State>();
 	s->chat = chat_id;
 	s->emit = std::move(on_message);
+	s->input_free = std::move(on_input_free);
 	{
-		std::lock_guard lock(agents_mu);
+		// The wait for the earlier agents and the registration of this one are one step: two connections cannot
+		// both find the set empty.
+		std::unique_lock lock(agents_mu);
+		if (!agents_cv.wait_for(lock, timeout, [] { return agents.empty(); })) return nullptr;
 		agents.insert(s);
 	}
 	std::thread(worker, s).detach();
 	return std::make_shared<Agent>(s);
 }
 
-std::unique_ptr<ToolRun> admit_tool(const std::string &chat_id, std::string &error)
+std::uint64_t run_ticket(const std::string &chat_id)
 {
-	std::vector<std::shared_ptr<State>> list;
-	{
-		std::lock_guard lock(agents_mu);
-		for (const auto &s : agents)
-			if (s->chat == chat_id) list.push_back(s);
-	}
-	for (const auto &s : list) {
+	for (const auto &s : agents_of(chat_id)) {
 		std::lock_guard lock(s->mu);
-		if (!s->tools_open) continue;
+		if (s->open_run) return s->open_run;
+	}
+	return 0;
+}
+
+std::unique_ptr<ToolRun> admit_tool(const std::string &chat_id, std::uint64_t ticket, std::string &error)
+{
+	for (const auto &s : agents_of(chat_id)) {
+		std::lock_guard lock(s->mu);
+		if (!s->open_run || s->open_run != ticket) continue;
 		if (s->max_steps > 0 && s->steps >= s->max_steps) {
 			if (s->stop_reason.empty()) {
 				s->stop_reason = "the run reached its limit of " + std::to_string(s->max_steps) + " tool calls";
@@ -752,9 +821,9 @@ std::unique_ptr<ToolRun> admit_tool(const std::string &chat_id, std::string &err
 		}
 		s->steps++;
 		s->inflight++;
-		return std::make_unique<RunGuard>(s);
+		return std::make_unique<RunGuard>(s, ticket);
 	}
-	error = "no prompt of this chat is running";
+	error = ticket ? "the prompt this call belongs to has ended" : "no prompt of this chat is running";
 	return nullptr;
 }
 

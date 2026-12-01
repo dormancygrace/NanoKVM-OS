@@ -63,6 +63,9 @@ struct Platform {
 	std::function<std::function<void()>(std::chrono::milliseconds delay, std::function<void()> fn)> after;
 	// Releases every pressed key and button.
 	std::function<std::string()> release_hid;
+	// One turn of the stopped loop's posted functions and timers (stop() waits on the loop thread for work that
+	// needs them).
+	std::function<void()> serve_loop;
 	// The screen text reader (MCP's).
 	mcp::Devices *text = nullptr;
 	// The server's HTTP port, for the MCP URL given to the agent.
@@ -72,8 +75,10 @@ Platform &platform();
 
 // --- Routes (http glue in routes.cpp; each runs on the blocking pool) ---
 
-// Loopback, internal token.
-void mcp_handler(http::Request &request, http::Response &response);
+// Loopback, internal token. mcp_run_ticket on the loop thread when the request arrives; its result goes to
+// mcp_handler, which may run later: a tool call belongs to the prompt that was running when it arrived.
+std::uint64_t mcp_run_ticket(const http::Request &request);
+void mcp_handler(http::Request &request, http::Response &response, std::uint64_t ticket);
 // Administrators.
 void get_model_config(http::Request &request, http::Response &response);
 void update_model_config(http::Request &request, http::Response &response);
@@ -132,7 +137,10 @@ inline constexpr int code_chat_deleted = 4008;
 
 // The agent of one chat: messages of the web page in (message.send, message.cancel), the relay's messages out
 // through on_message (from the agent's threads). The process starts at the first prompt; failures are reported
-// as error messages, the chat stays open.
-std::shared_ptr<Link> open_agent(const std::string &chat_id, std::function<void(const std::string &)> on_message);
+// as error messages, the chat stays open. It waits up to timeout for every earlier agent to be finished and
+// registers this one in the same step; nullptr when one has not finished. on_input_free is called once after
+// close(): the chat's tool calls are over (or cancelled, their input dropped) and its keys are released.
+std::shared_ptr<Link> open_agent(const std::string &chat_id, std::function<void(const std::string &)> on_message,
+                                 std::function<void()> on_input_free, std::chrono::milliseconds timeout);
 
 } // namespace nkos::ai::agent

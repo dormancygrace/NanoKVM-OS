@@ -423,6 +423,7 @@ void setup_platform()
 		return std::function<void()>([cancelled] { *cancelled = true; });
 	};
 	p.release_hid = release_hid;
+	p.serve_loop = loop::turn;
 	p.text = &mcp_devices();
 	p.http_port = config::get().port.http;
 }
@@ -541,7 +542,17 @@ void add_routes(http::Router &router)
 	mcp::add_routes(router);
 
 	// The agent: its loopback MCP, the web page's routes for administrators.
-	router.add("POST", "/api/agent/mcp", loopback(agent::mcp_handler));
+	// The agent's tool calls: the run a call belongs to is read here, on the loop, before the request waits for a
+	// pool thread; a call that waited past its prompt's end is refused, not given to the next prompt.
+	router.add("POST", "/api/agent/mcp",
+	           http::CheckedHandler{[](http::Request &req, http::Response &res) {
+		                                if (!internal_caller(req)) return api::plain_json(res, 401, "unauthorized");
+		                                std::uint64_t ticket = agent::mcp_run_ticket(req);
+		                                http::defer(req, res, [copy = detach(req), ticket](http::Response &out) mutable {
+			                                agent::mcp_handler(copy, out, ticket);
+		                                });
+	                                },
+	                                internal_caller});
 	auth::Guard admin{{"admin"}};
 	router.add("GET", "/api/agent/model/config", auth::guarded(blocking(agent::get_model_config), admin));
 	router.add("POST", "/api/agent/model/config", auth::guarded(blocking(agent::update_model_config), admin));

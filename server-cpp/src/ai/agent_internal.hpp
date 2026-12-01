@@ -22,6 +22,7 @@ inline constexpr const char *code_lock_held = "AI_LOCK_HELD";
 inline constexpr const char *code_screenshot_failed = "SCREENSHOT_FAILED";
 inline constexpr const char *code_screenshot_no_signal = "SCREENSHOT_NO_SIGNAL";
 inline constexpr const char *code_invalid_action = "INVALID_ACTION";
+inline constexpr const char *code_hid_write_failed = "HID_WRITE_FAILED";
 inline constexpr const char *code_invalid_request = "INVALID_REQUEST";
 inline constexpr const char *code_runtime_unavailable = "RUNTIME_UNAVAILABLE";
 inline constexpr const char *code_session_id_missing = "SESSION_ID_MISSING";
@@ -112,21 +113,27 @@ void mark_chat_deleted(const std::string &id);
 
 // --- Runs (agent_acp.cpp) and their input (agent.cpp) ---
 
-// A tool call admitted for a running prompt: it holds the run open until destroyed; an input operation it
-// registers is cancelled when the run ends.
+// A tool call admitted for a run (a prompt being answered): it holds the chat's agent until destroyed. What it
+// registers is cancelled when its run ends; false when the run has already ended (op is cancelled at once).
 struct ToolRun {
 	virtual ~ToolRun() = default;
-	virtual void add_operation(const std::shared_ptr<input::control::Cancel> &op) = 0;
+	// An operation that sends keyboard or mouse input: the run's end also releases every key and button.
+	virtual bool add_operation(const std::shared_ptr<input::control::Cancel> &op) = 0;
+	// An operation that only reads (a screenshot).
+	virtual bool add_read(const std::shared_ptr<input::control::Cancel> &op) = 0;
 };
-// Admits a tool call of the chat: only while one of its prompts runs, taking a step of its step limit (past the
-// limit the run is cancelled). nullptr with error otherwise.
-std::unique_ptr<ToolRun> admit_tool(const std::string &chat_id, std::string &error);
+// The number of the chat's run that takes tool calls now; 0 when none does. Taken when a tool request arrives
+// (cheap, on the loop thread), so that a request that waited in a queue is not given to a later prompt.
+std::uint64_t run_ticket(const std::string &chat_id);
+// Admits a tool call for the run of that ticket: only while that run still takes calls, taking a step of its step
+// limit (past the limit the run is cancelled). nullptr with error otherwise.
+std::unique_ptr<ToolRun> admit_tool(const std::string &chat_id, std::uint64_t ticket, std::string &error);
 // New model settings: every agent that is not finished stops (its run's tools drained, its process exited) or, if
 // it is tearing down, finishes. false when one did not in time.
 bool restart_agents();
-// Waits until every agent is finished (process exited, input released, files cleaned); false on timeout.
+// Waits until every agent is finished (process exited, no tool call left, files cleaned); false on timeout.
 bool wait_agents(std::chrono::milliseconds timeout);
-// Releases every key and button the agent may hold (agent.cpp), after a run's tools ended.
+// Releases every key and button (agent.cpp), after the tools of a run that sent input ended.
 void release_agent_input();
 
 } // namespace nkos::ai::agent

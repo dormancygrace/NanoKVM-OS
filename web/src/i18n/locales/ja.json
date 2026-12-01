@@ -552,6 +552,7 @@
     "dropdownFrench": "フランス語",
     "dropdownRussian": "ロシア語",
     "dropdownSpanish": "スペイン語",
+    "dropdownJapanese": "日本語 (JIS)",
     "sequences": {
       "title": "キーシーケンス",
       "tips": "NanoKVM が一定のタイミングでキーを押します。このタブが入力の操作権を持っている必要があります。",

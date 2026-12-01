@@ -53,7 +53,7 @@ bool choices(const Value &root, Permissions &out, std::string &error)
 		const Value *section = root.get(who_name(who));
 		if (!section) continue;
 		if (!section->is_object()) {
-			error = permissions_file + ": "" + who_name(who) + "" is not an object";
+			error = permissions_file + ": \"" + who_name(who) + "\" is not an object";
 			return false;
 		}
 		for (const auto &[name, value] : section->obj) {
@@ -61,7 +61,7 @@ bool choices(const Value &root, Permissions &out, std::string &error)
 			bool allow = value.is_string() && value.str == "allow", deny = value.is_string() && value.str == "deny";
 			bool ask = who == Who::agent && value.is_string() && value.str == "ask";
 			if (!allow && !deny && !ask) {
-				error = permissions_file + ": "" + who_name(who) + "" has no valid choice for " + name;
+				error = permissions_file + ": \"" + who_name(who) + "\" has no valid choice for " + name;
 				return false;
 			}
 			if (who == Who::mcp) out.mcp[name] = allow;

@@ -72,6 +72,23 @@ bool write_all(int fd, const std::string &data)
 
 std::string strip_sequences(const std::string &data) { return strip(strip(strip(data, csi), osc), esc); }
 
+namespace {
+
+// Whether what came back is so far only the console repeating what was typed (or nothing visible at all).
+bool only_echo(const std::string &data, const std::string &send)
+{
+	auto visible = [](const std::string &text) {
+		std::string out;
+		for (char c : strip_sequences(text))
+			if (c != '\r' && c != '\n') out += c;
+		return out;
+	};
+	std::string got = visible(data), typed = visible(send);
+	return got.size() <= typed.size() && typed.compare(0, got.size(), got) == 0;
+}
+
+} // namespace
+
 std::string plain_text(const std::string &data)
 {
 	std::string clean = strip_sequences(data), out;
@@ -117,8 +134,12 @@ Result run(const std::string &device, const std::string &send, std::chrono::mill
 	};
 	char buf[4096];
 	if (!send.empty()) {
-		// What was sent before (a banner, an old prompt) is not the answer to this.
-		while (::read(fd, buf, sizeof buf) > 0) {
+		// What was sent before (a banner, an old prompt) is not the answer to this. Bounded: a host that prints
+		// without pause must not hold the call here.
+		for (std::size_t dropped_bytes = 0; dropped_bytes < 256 * 1024;) {
+			ssize_t n = ::read(fd, buf, sizeof buf);
+			if (n <= 0) break;
+			dropped_bytes += static_cast<std::size_t>(n);
 		}
 		if (!write_all(fd, send)) return done({"error", {}, false});
 	}
@@ -155,14 +176,16 @@ Result run(const std::string &device, const std::string &send, std::chrono::mill
 			if (n < 0 && errno != EAGAIN && errno != EINTR) break;
 			if (n == 0 && (p.revents & (POLLHUP | POLLERR))) break;
 		}
-		// After something was sent, the answer is complete once the other end has been quiet for a moment.
-		if (!send.empty() && !data.empty() && Clock::now() - last_data > quiet) break;
+		// After something was sent, the answer is complete once the other end has been quiet for a moment. The
+		// echo of what was typed is not an answer yet: a command that prints later is waited for.
+		if (!send.empty() && !data.empty() && Clock::now() - last_data > quiet && !only_echo(data, send)) break;
 	}
 	Result r{"ok", plain_text(data), dropped};
 	if (r.text.size() > max_bytes) {
 		// The end is kept, from the start of a line where there is one.
 		std::size_t from = r.text.size() - max_bytes;
-		if (auto nl = r.text.find('\n', from); nl != std::string::npos && nl + 1 < r.text.size()) from = nl + 1;
+		// (a line end close by: one far away would throw the kept part away with it)
+		if (auto nl = r.text.find('\n', from); nl != std::string::npos && nl + 1 < r.text.size() && nl - from < max_bytes / 8) from = nl + 1;
 		r.text.erase(0, from);
 		r.truncated = true;
 	}

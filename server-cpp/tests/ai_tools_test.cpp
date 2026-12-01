@@ -347,8 +347,10 @@ int main(int argc, char **argv)
 	std::string console = call(devices, agent, "serial_console", R"({"text":"uname -r"})");
 	CHECK(typed.size() == 1 && typed[0] == "uname -r\r" && has(console, "7.3.6") && has(console, R"(\"prompt\":\"shell\")") && !has(console, "isError"), console);
 	call(devices, agent, "serial_console", R"({"text":"y","enter":false})");
-	call(devices, agent, "serial_console", R"({"enter":false})");
-	CHECK(typed.size() == 3 && typed[1] == "y" && typed[2].empty());
+	// Without text nothing is sent, unless Enter is asked for.
+	call(devices, agent, "serial_console");
+	call(devices, agent, "serial_console", R"({"enter":true})");
+	CHECK(typed.size() == 4 && typed[1] == "y" && typed[2].empty() && typed[3] == "\r");
 	serial_reply.state = "busy";
 	CHECK(has(call(devices, agent, "serial_console", R"({"text":"ls"})"), "in use"));
 	serial_reply.state = "unavailable";

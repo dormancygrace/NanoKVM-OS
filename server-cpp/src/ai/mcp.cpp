@@ -1605,16 +1605,20 @@ constexpr std::size_t serial_text_limit = 8192;
 
 ToolResult serial_console(Call &c)
 {
-	if (c.caller.host_switch && !host_control_allowed()) return go_error("host control is off (Settings > AI > MCP)");
+	// Like the power tools: a console acts on the computer, so it runs in the caller's control mode, and for an MCP
+	// client while its switch allows it. Reading counts too: it takes the output away from every other reader.
+	ControlHold h;
+	std::string error;
+	if (!begin_control(c.caller, h, error)) return go_error(error);
 	std::string send = arg_string(c.args, "text");
-	bool enter = true;
+	// A line of a console ends with a carriage return. Without text the call only reads: Enter is pressed then
+	// only when it is asked for, since a bare Enter answers whatever the console is waiting on.
+	bool enter = !send.empty();
 	if (auto e = arg(c.args, "enter"); e && e->is_bool()) enter = e->b;
-	// A line of a console ends with a carriage return. Without text and without Enter the call only reads.
 	if (enter) send += "\r";
 	int wait = static_cast<int>(std::clamp<long long>(arg_opt_int(c.args, "waitMs").value_or(2000), 100, 10000));
 	// A read operation of the caller's: its end (a cancelled run) ends the wait for output.
 	Begun b;
-	std::string error;
 	if (!begin(c.caller, control::OperationKind::read_only, b, error)) return go_error(error);
 	auto op = b.op;
 	Devices::SerialReply r = c.devices.serial(send, wait, [op] { return op->cancelled(); });

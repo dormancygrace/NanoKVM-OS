@@ -360,7 +360,8 @@ mcp::Devices &mcp_devices()
 		x.set_capture = [](bool on) { return on_loop([on] { return video::hdmi::set_capture(on); }); };
 		x.serial_available = [] { return system::serial_console::port_present(); };
 		x.serial = [](const std::string &send, int wait_ms, const std::function<bool()> &cancelled) {
-			auto r = system::serial_console::exchange(send, std::chrono::milliseconds(wait_ms), 8192, cancelled);
+			auto r = system::serial_console::exchange(send, std::chrono::milliseconds(wait_ms), 8192,
+			                                          [&] { return (cancelled && cancelled()) || loop::stopping(); });
 			return mcp::Devices::SerialReply{r.state, r.text, r.prompt, r.truncated};
 		};
 		x.notify = [](const std::string &subject, const std::string &text) -> std::string {

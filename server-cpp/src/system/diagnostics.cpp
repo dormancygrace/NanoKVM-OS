@@ -416,7 +416,16 @@ void usb_status(Snapshot &s)
 		s.usb_binding = {"unavailable", e == ENOENT ? "USB gadget is not present" : "cannot inspect USB gadget"};
 		return;
 	}
-	std::string udc = text(go::join(paths().gadget_dir, "UDC"));
+	if (auto error = usb::verify_controller_role_at(usb::usb_role_switch_glob, s.usb_role); !error.empty()) {
+		s.usb_binding = {"error", error};
+		return;
+	}
+	std::string udc;
+	if (auto error = go::read_file(go::join(paths().gadget_dir, "UDC"), udc)) {
+		s.usb_binding = {"error", error.text};
+		return;
+	}
+	udc = go::trim_space(udc);
 	if (udc.empty()) {
 		s.usb_binding = {"stopped", "gadget is not bound to a USB controller"};
 		return;

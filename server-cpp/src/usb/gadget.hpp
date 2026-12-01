@@ -125,6 +125,7 @@ struct RoleStore {
 	std::function<std::string()> exclude;  // may be empty
 	std::string set(const std::string &role) const;
 };
+std::string verify_controller_role_at(const std::string &role_glob, const std::string &role);
 std::string verify_role_at(const std::string &role_glob, const std::string &gadget, const std::string &role,
                            const Composition &s);
 

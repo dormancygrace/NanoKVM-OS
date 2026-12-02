@@ -12,9 +12,9 @@ name: Cache cleanup
 # inputs keeps using the old toolchain, which must not make it look newer than
 # the one main builds now.
 on:
-  # Fork PR caches belong to the base repository. Use its workflow/token only;
-  # never check out or execute PR code in this workflow.
-  pull_request_target:
+  # Same-repository PRs can clean their merge ref on close. The scheduled
+  # sweep handles fork caches with a token from the default branch.
+  pull_request:
     branches-ignore: [v4]
     types: [closed]
   schedule:
@@ -27,6 +27,7 @@ permissions:
 
 jobs:
   clean:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     name: Delete superseded caches
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -39,7 +40,7 @@ jobs:
       GH_REPO: ${{ github.repository }}
     steps:
       - name: Select superseded main caches
-        if: github.event_name != 'pull_request_target'
+        if: github.event_name != 'pull_request'
         run: |
           gh cache list --ref refs/heads/main --limit 1000 --sort created_at --order desc \
             --json id,key,sizeInBytes > caches.json

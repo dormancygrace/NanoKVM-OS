@@ -12,8 +12,9 @@ name: Cache cleanup
 # inputs keeps using the old toolchain, which must not make it look newer than
 # the one main builds now.
 on:
-  # Same-repository PRs can clean their merge ref on close. The scheduled
-  # sweep handles fork caches with a token from the default branch.
+  # A same-repository PR can change this workflow, which runs with actions: write
+  # on close. Forks and closes triggered by Dependabot use the scheduled sweep
+  # from the default branch instead.
   pull_request:
     branches-ignore: [v4]
     types: [closed]
@@ -27,7 +28,9 @@ permissions:
 
 jobs:
   clean:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.actor != 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository)
     name: Delete superseded caches
     runs-on: ubuntu-latest
     timeout-minutes: 15

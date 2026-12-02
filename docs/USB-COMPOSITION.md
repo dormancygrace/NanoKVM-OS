@@ -109,9 +109,12 @@ interface is optional. Print data stays on the USB cable.
 
 Print normally, then select **Refresh** under **Print jobs** in NanoKVM.
 An administrator can download and delete completed files. PDF jobs pass
-through unchanged. Select pages in the printing application so it sends only those pages.
-The printer captures one copy in the colors supplied by the host. It rejects job tickets
-that request page selection, additional copies, or conversion to monochrome.
+through unchanged. To save selected pages, choose them in the application and
+have it send only those pages. NanoKVM captures one copy in the supplied colors.
+If a job asks the printer to select pages, make extra copies, or convert to
+monochrome, NanoKVM reports those options back to the host. It rejects the job
+when the host requires those options (`ipp-attribute-fidelity=true`). With
+fidelity false or omitted, it captures the entire document as supplied.
 PWG Raster and Apple Raster jobs become multipage PDFs,
 and JPEG images are embedded in a PDF. The queue holds four completed files
 of up to 16 MiB each. If it fills, delete a job and resend it. The IPP job

@@ -69,7 +69,43 @@ Subject: Advertise capture settings and release an empty closed job
  
    /* document-password-supported */
    if (cupsArrayFind(docformats, (void *)"application/pdf"))
-@@ -8711,21 +8697,21 @@
+@@ -7674,6 +7660,10 @@
+   const char	*formatted = NULL;	/* Formatted message */
+ 
+ 
++  /* Successful job handlers must preserve substitutions reported during validation. */
++  if (status == IPP_STATUS_OK && ippGetStatusCode(client->response) == IPP_STATUS_OK_IGNORED_OR_SUBSTITUTED)
++    status = IPP_STATUS_OK_IGNORED_OR_SUBSTITUTED;
++
+   ippSetStatusCode(client->response, status);
+ 
+   if (message)
+@@ -8671,6 +8661,24 @@
+ }
+ 
+ 
++/* Apply the client's fidelity policy before storing capture job attributes. */
++static void
++unsupported_capture_option(ippeve_client_t *client, ipp_attribute_t *attr,
++                           int fidelity, int *valid)
++{
++  if (fidelity)
++  {
++    respond_unsupported(client, attr);
++    *valid = 0;
++  }
++  else
++  {
++    respond_ignored(client, attr);
++    ippDeleteAttribute(client->request, attr);
++  }
++}
++
++
+ /*
+  * 'valid_job_attributes()' - Determine whether the job attributes are valid.
+  *
+@@ -8711,21 +8719,19 @@
  
    fidelity = ippGetBoolean(attr, 0);
  
@@ -91,8 +127,7 @@ Subject: Advertise capture settings and release an empty closed job
 +  if ((attr = ippFindAttribute(client->request, "copies", IPP_TAG_ZERO)) != NULL &&
 +      (ippGetCount(attr) != 1 || ippGetValueTag(attr) != IPP_TAG_INTEGER || ippGetInteger(attr, 0) != 1))
 +  {
-+    respond_unsupported(client, attr);
-+    valid = 0;
++    unsupported_capture_option(client, attr, fidelity, &valid);
 +  }
 +
 +  if ((attr = ippFindAttribute(client->request, "print-color-mode", IPP_TAG_ZERO)) != NULL)
@@ -101,8 +136,17 @@ Subject: Advertise capture settings and release an empty closed job
 +    if (ippGetCount(attr) != 1 || ippGetValueTag(attr) != IPP_TAG_KEYWORD ||
 +        !ippContainsString(supported, ippGetString(attr, 0, NULL)))
 +    {
-+      respond_unsupported(client, attr);
-+      valid = 0;
++      unsupported_capture_option(client, attr, fidelity, &valid);
      }
    }
  
+@@ -8970,8 +8976,7 @@
+ 
+   if ((attr = ippFindAttribute(client->request, "page-ranges", IPP_TAG_ZERO)) != NULL)
+   {
+-    respond_unsupported(client, attr);
+-    valid = 0;
++    unsupported_capture_option(client, attr, fidelity, &valid);
+   }
+ 
+   if ((attr = ippFindAttribute(client->request, "print-quality", IPP_TAG_ZERO)) != NULL)

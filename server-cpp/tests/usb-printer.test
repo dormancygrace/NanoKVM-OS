@@ -49,6 +49,22 @@
   EXPECT print-color-mode IN-GROUP unsupported-attributes-tag
 }
 {
+  NAME "Report substitutions when fidelity is omitted"
+  OPERATION Validate-Job
+  GROUP operation-attributes-tag
+  ATTR charset attributes-charset utf-8
+  ATTR naturalLanguage attributes-natural-language en
+  ATTR uri printer-uri $uri
+  GROUP job-attributes-tag
+  ATTR integer copies 2
+  ATTR keyword print-color-mode monochrome
+  ATTR rangeOfInteger page-ranges 2-2
+  STATUS successful-ok-ignored-or-substituted-attributes
+  EXPECT copies IN-GROUP unsupported-attributes-tag WITH-VALUE 2
+  EXPECT print-color-mode IN-GROUP unsupported-attributes-tag WITH-VALUE monochrome
+  EXPECT page-ranges IN-GROUP unsupported-attributes-tag WITH-VALUE 2-2
+}
+{
   NAME "Create an empty job"
   OPERATION Create-Job
   GROUP operation-attributes-tag
@@ -80,13 +96,21 @@
   EXPECT job-state WITH-VALUE 8
 }
 {
-  NAME "Create a print job"
+  NAME "Create a best-effort job with capture defaults"
   OPERATION Create-Job
   GROUP operation-attributes-tag
   ATTR charset attributes-charset utf-8
   ATTR naturalLanguage attributes-natural-language en
   ATTR uri printer-uri $uri
-  STATUS successful-ok
+  ATTR boolean ipp-attribute-fidelity false
+  GROUP job-attributes-tag
+  ATTR integer copies 2
+  ATTR keyword print-color-mode monochrome
+  ATTR rangeOfInteger page-ranges 2-2
+  STATUS successful-ok-ignored-or-substituted-attributes
+  EXPECT copies IN-GROUP unsupported-attributes-tag WITH-VALUE 2
+  EXPECT print-color-mode IN-GROUP unsupported-attributes-tag WITH-VALUE monochrome
+  EXPECT page-ranges IN-GROUP unsupported-attributes-tag WITH-VALUE 2-2
   EXPECT job-id OF-TYPE integer
 }
 {

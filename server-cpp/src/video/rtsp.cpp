@@ -12,14 +12,7 @@
 #include "video/source.hpp"
 
 #include <BasicUsageEnvironment.hh>
-#include <H264VideoRTPSink.hh>
-#include <H264VideoStreamDiscreteFramer.hh>
-#include <H265VideoRTPSink.hh>
-#include <H265VideoStreamDiscreteFramer.hh>
-#include <OnDemandServerMediaSubsession.hh>
-#include <RTPInterface.hh>
-#include <RTSPServer.hh>
-#include <SimpleRTPSink.hh>
+#include <liveMedia.hh>
 
 #include <glaze/glaze.hpp>
 #include <openssl/rand.h>

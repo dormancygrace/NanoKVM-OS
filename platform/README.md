@@ -297,8 +297,8 @@ not test newly built boot images.
 
 ## Component optimization profiles
 
-Kernel and modules use GCC `-O3` without LTO; the server, OpenSSL and the TPU
-runtime use `-O3`. The userspace default is scalar `-O2`. The initramfs BusyBox selects `-Oz`.
+Kernel and modules use GCC `-O3` without LTO; OpenSSL and the TPU runtime use
+`-O3`, the server `-O2` with its execution profile. The userspace default is scalar `-O2`. The initramfs BusyBox selects `-Oz`.
 USB audio uses the small core for float Opus encoding with the
 `smallcore` profile; tinyalsa and the capture helper use the `audio` profile. Handwritten vendor RVV/assembly remains available.
 See [component profiles](../docs/COMPONENT-BUILD-PROFILES.md) for the profile

@@ -7,7 +7,7 @@ optimization level.
 | --- | --- | --- |
 | Linux and matching modules, including UAC | GCC 16.2, -O3, thead-c906, lp64 | Compiler vectorization off; LTO off |
 | Media libraries, MMF/capture, JSON/miniz and kvm_system | GCC 16.2, -O2, thead-c906, lp64d | Compiler vectorization off |
-| NanoKVM-Server and its helpers (server-cpp), with libdatachannel, libwebsockets, libjpeg-turbo, libspng and live555 | GCC 16.2, -O3 server profile, thead-c906, lp64d | Compiler vectorization off; LTO across the server and these static libraries, optimized with the recorded execution profile server-cpp/profile (both added by server-cpp/build.sh). The build uses the same profile for its link-time copy of libcurl. The device loads Alpine’s libcurl.so.4. |
+| NanoKVM-Server and its helpers (server-cpp), with libdatachannel, libwebsockets, libjpeg-turbo, libspng and live555 | GCC 16.2, -O2 server profile, thead-c906, lp64d | Compiler vectorization off; LTO across the server and these static libraries, optimized with the recorded execution profile server-cpp/profile (both added by server-cpp/build.sh). The build uses the same profile for its link-time copy of libcurl. The device loads Alpine’s libcurl.so.4. |
 | Source-owned network tools and private musl | GCC -O2 source profile | Compiler vectorization off |
 | BusyBox of the initramfs | GCC -Oz (BusyBox's own Makefile.flags comes after the profile) | Compiler vectorization off |
 | tinyalsa and usb-audio-capture | GCC -O2 audio profile | Compiler vectorization off |
@@ -63,7 +63,10 @@ emit legacy RVV 0.7.1.
   which has no vector unit.
 - RustDesk: the speed comes mostly from the T-Head target features, not
   from LTO.
-- Server: -O3. All measurements of the server were made at this level.
+- Server: -O2 with its recorded execution profile. Against -O3 with a profile
+  recorded the same way, the CPU load under a WebRTC H.264 and a Direct H.265
+  stream was the same within the spread between runs (-O2 0.9 % and 3 % lower),
+  and the server is 0.5 MB smaller (7.6 MB instead of 8.1 MB).
 - TPU runtime and its programs: -O3. A recognition of a full 1920 x 1080 screen
   of text took about 12 % less CPU than at -O2 (user 0.65 s instead of 0.82 s),
   with the same text; the TPU's own time (about 31 s) is the same.

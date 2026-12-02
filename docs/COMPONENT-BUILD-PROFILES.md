@@ -63,10 +63,13 @@ emit legacy RVV 0.7.1.
   which has no vector unit.
 - RustDesk: the speed comes mostly from the T-Head target features, not
   from LTO.
-- Server: -O2 with its recorded execution profile. Against -O3 with a profile
-  recorded the same way, the CPU load under a WebRTC H.264 and a Direct H.265
-  stream was the same within the spread between runs (-O2 0.9 % and 3 % lower),
-  and the server is 0.5 MB smaller (7.6 MB instead of 8.1 MB).
+- Server: -O2 with its recorded execution profile. On `7ba9c467`, separate
+  -O2 and -O3 profiles recorded under the same load produced servers of
+  7,628,792 and 8,128,552 bytes, respectively. The -O2 median CPU cost was
+  0.9 % lower for WebRTC H.264 and 3 % lower for Direct H.265, within the
+  spread between runs. On `d8c6a472`, switching from the shipped -O3 profile
+  to -O2 with the new profile reduced the server from 8,595,512 to 8,456,296
+  bytes (139,216 bytes smaller).
 - TPU runtime and its programs: -O3. A recognition of a full 1920 x 1080 screen
   of text took about 12 % less CPU than at -O2 (user 0.65 s instead of 0.82 s),
   with the same text; the TPU's own time (about 31 s) is the same.

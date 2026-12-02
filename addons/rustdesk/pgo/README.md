@@ -9,10 +9,11 @@ there were no profile.
 
 ## Effect
 
-On a NanoKVM (SG2002), 60 fps H.265, CPU time of the daemon in 60 s; the package built with this profile
-against the previous build (opt-level 3, no profile), two runs each, alternating:
+The table shows daemon CPU time over 60 seconds of H.265 at 60 fps on a NanoKVM (SG2002).
+It compares the recorded profile at `0dbf780a` (curve25519-dalek 5.0.0) with the previous
+opt-level 3 build, alternating two runs of each.
 
-| Session | opt-level 3, no profile | opt-level 2 with this profile |
+| Session | opt-level 3, no profile | opt-level 2 with the measured profile |
 | --- | --- | --- |
 | By ID through the relay, video only | 177, 178 ticks | 160, 161 ticks (−10 %) |
 | By ID through the relay, with sound and input | 461, 463 ticks | 402, 412 ticks (−12 %) |
@@ -20,9 +21,9 @@ against the previous build (opt-level 3, no profile), two runs each, alternating
 | WebRTC, with sound and input | 380, 372 ticks | 322, 323 ticks (−14 %) |
 
 Without a profile, opt-level 2 and 3 took the same time in every session measured; level 2 makes the
-smaller program, and a profile recorded only from video sessions gave less than this one in the other three.
-The program is about 250 KB larger than at opt-level 3 without a profile, and its peak memory about 270 KB
-higher.
+smaller program, and a profile recorded only from video sessions gave smaller gains than the five-session profile in the other three.
+The measured program was about 250 KB larger than at opt-level 3 without a profile, and its peak memory was
+about 270 KB higher.
 
 The counters name a function by its mangled symbol, which carries the hash of its crate's version and build
 settings. A function changed after the recording has no counts and is compiled without a profile; the builder

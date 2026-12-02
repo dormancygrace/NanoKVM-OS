@@ -2688,7 +2688,11 @@
       "move": "Moviendo el ratón",
       "drag": "Arrastrando",
       "scroll": "Desplazando la página",
-      "wait": "Esperando"
+      "wait": "Esperando",
+      "hostStatus": "Comprobando el estado del equipo",
+      "power": "Usando el botón de encendido: {{action}}",
+      "wake": "Enviando Wake-on-LAN",
+      "media": "Usando el disco virtual"
     },
     "control": {
       "picoclaw": "Control del dispositivo: ZeroClaw",

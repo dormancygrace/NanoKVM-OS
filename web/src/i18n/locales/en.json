@@ -3085,7 +3085,11 @@
       "move": "Moving the mouse",
       "drag": "Dragging",
       "scroll": "Scrolling",
-      "wait": "Waiting"
+      "wait": "Waiting",
+      "hostStatus": "Checking the host's state",
+      "power": "Using the power button: {{action}}",
+      "wake": "Sending Wake-on-LAN",
+      "media": "Using the virtual disk"
     },
     "control": {
       "picoclaw": "Device control: ZeroClaw",

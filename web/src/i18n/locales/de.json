@@ -2688,7 +2688,11 @@
       "move": "Maus wird bewegt",
       "drag": "Ziehen",
       "scroll": "Scrollen",
-      "wait": "Warten"
+      "wait": "Warten",
+      "hostStatus": "Zustand des Hosts wird geprüft",
+      "power": "Power-Taste wird betätigt: {{action}}",
+      "wake": "Wake-on-LAN wird gesendet",
+      "media": "Virtuelle Festplatte wird verwendet"
     },
     "control": {
       "picoclaw": "Gerätesteuerung: ZeroClaw",

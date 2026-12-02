@@ -97,6 +97,7 @@ add_executable(NanoKVM-Server
   src/ai/files.cpp
   src/ai/keys.cpp
   src/ai/mcp.cpp
+  src/ai/tools.cpp
   src/ai/mcp_manage.cpp
   src/ai/capture.cpp
   src/ai/control_routes.cpp

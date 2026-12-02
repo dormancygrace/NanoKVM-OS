@@ -6,6 +6,7 @@
 #include "ai/agent.hpp"
 #include "input/control.hpp"
 #include "ai/json.hpp"
+#include "ai/tools.hpp"
 #include "common/time.hpp"
 
 #include <chrono>

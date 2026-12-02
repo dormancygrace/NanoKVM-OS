@@ -3,6 +3,7 @@
 #include "ai/files.hpp"
 #include "ai/json.hpp"
 #include "ai/keys.hpp"
+#include "ai/tools.hpp"
 #include "input/media_keys.hpp"
 #include "common/base64.hpp"
 #include "common/log.hpp"
@@ -178,19 +179,49 @@ const std::vector<Tool> &all_tools()
 	return tools;
 }
 
+// What a tool's top-level oneOf says, in words, for a caller whose list carries plain schemas.
+const char *schema_rule(const std::string &name)
+{
+	if (name == "click_mouse")
+		return " Arguments: either mode \"absolute\" with x and y (button left or right), or mode \"relative\" without x and y to click "
+		       "where the pointer is.";
+	if (name == "move_mouse")
+		return " Arguments: either x and y (an absolute position), or mode \"relative\" with deltaX and/or deltaY and without x and y.";
+	return "";
+}
+
+// The tool as a model provider takes it: the combinators at the top of its input schema removed from what is
+// listed (tools/call validates against the full schema), their rule added to the description.
+void plain_schema(Tool &tool)
+{
+	Value v;
+	if (json::parse(tool.json, v) || !v.is_object()) return;
+	Value *schema = v.get("inputSchema");
+	if (!schema || !schema->is_object()) return;
+	bool changed = false;
+	for (const char *key : {"oneOf", "anyOf", "allOf", "not"}) changed = schema->erase(key) || changed;
+	if (!changed) return;
+	if (Value *d = v.get("description"); d && d->is_string()) d->str += schema_rule(tool.name);
+	tool.json = json::marshal(v);
+}
+
 bool host_tool(const std::string &name)
 {
-	return name == "power" || name == "press_system_key" || name == "virtual_media" || name == "wake_on_lan";
+	const tools::Info *info = tools::find(name);
+	return info && info->host;
 }
 bool media_tool(const std::string &name) { return name == "press_media_key" || name == "press_system_key"; }
 
-// The tools of a request: host control while allowed, screen_text while text recognition is available (with its
-// languages), power only with a power control, the media and system keys while the USB profile has them.
-std::vector<Tool> tool_set(bool control, bool text, const Devices &devices)
+// The tools of a caller's request: the ones it is allowed, host control while the MCP's switch allows it (for a
+// caller that needs it), screen_text while text recognition is available (with its languages), power only with a
+// power control, the media and system keys while the USB profile has them.
+std::vector<Tool> tool_set(const Caller &caller, bool text, const Devices &devices)
 {
 	std::vector<Tool> out;
 	bool media = devices.media_keys && devices.media_keys();
+	bool control = !caller.host_switch || host_control_allowed();
 	for (const auto &t : all_tools()) {
+		if (caller.allowed && !caller.allowed(t.name)) continue;
 		if (host_tool(t.name) && !control) continue;
 		if (media_tool(t.name) && !media) continue;
 		if (t.name == "power" && !devices.power) continue;
@@ -208,6 +239,7 @@ std::vector<Tool> tool_set(bool control, bool text, const Devices &devices)
 				lang->get("language")->set("enum", e);
 			}
 		}
+		if (caller.plain_schemas) plain_schema(copy);
 		out.push_back(std::move(copy));
 	}
 	return out;
@@ -899,6 +931,7 @@ struct Call {
 	Devices &devices;
 	const Value &args;
 	const std::string &name;
+	const Caller &caller;
 };
 
 // Typed reads of validated arguments.
@@ -936,27 +969,31 @@ std::string normalized_mode(const std::string &mode, const char *fallback)
 	return m.empty() ? fallback : m;
 }
 
-// executor.begin: the mode held as mcp and the operation slot for HID tools.
+// executor.begin: the caller's mode held and its operation for HID tools (the operation slot for an MCP client).
 struct Begun {
 	std::unique_ptr<control::Hold> hold;
 	std::shared_ptr<control::Cancel> op;
+	const Caller *caller = nullptr;
 	~Begun()
 	{
-		if (op) control::end_operation(op);
+		if (!op) return;
+		if (caller && caller->end) caller->end(op);
+		else control::end_operation(op);
 	}
 };
 
-bool begin(control::OperationKind kind, Begun &b, std::string &error)
+bool begin(const Caller &caller, control::OperationKind kind, Begun &b, std::string &error)
 {
 	if (kind == control::OperationKind::hid) {
 		std::string e;
-		b.hold = control::acquire_write(control::Mode::mcp, e);
+		b.hold = control::acquire_write(caller.mode, e);
 		if (!b.hold) {
-			error = "MCP service is disabled: " + e;
+			error = caller.disabled + ": " + e;
 			return false;
 		}
 	}
-	b.op = control::begin_operation(kind, error);
+	b.caller = &caller;
+	b.op = caller.begin ? caller.begin(kind, error) : control::begin_operation(kind, error);
 	if (!b.op) {
 		b.hold.reset();
 		return false;
@@ -964,7 +1001,7 @@ bool begin(control::OperationKind kind, Begun &b, std::string &error)
 	return true;
 }
 
-// beginControl: the host control tools run in MCP mode while the switch allows them.
+// beginControl: the host control tools run in the caller's mode, for an MCP client while the switch allows them.
 struct ControlHold {
 	std::unique_ptr<control::Hold> hold;
 	bool locked = false;
@@ -974,17 +1011,17 @@ struct ControlHold {
 	}
 };
 
-bool begin_control(ControlHold &h, std::string &error)
+bool begin_control(const Caller &caller, ControlHold &h, std::string &error)
 {
 	std::string e;
-	h.hold = control::acquire_write(control::Mode::mcp, e);
+	h.hold = control::acquire_write(caller.mode, e);
 	if (!h.hold) {
-		error = "MCP service is disabled: " + e;
+		error = caller.disabled + ": " + e;
 		return false;
 	}
 	host_gate.lock_shared();
 	h.locked = true;
-	if (!host_control_allowed()) {
+	if (caller.host_switch && !host_control_allowed()) {
 		error = "host control is off (Settings > AI > MCP)";
 		return false;
 	}
@@ -1023,7 +1060,7 @@ ToolResult type_text(Call &c)
 		return go_error("typing duration exceeds 30s for " + std::to_string(typeable) + " typeable runes at " + duration_string(delay) + " delay");
 	Begun b;
 	std::string error;
-	if (!begin(control::OperationKind::hid, b, error)) return go_error(error);
+	if (!begin(c.caller, control::OperationKind::hid, b, error)) return go_error(error);
 	Remote remote{*c.devices.hid, b.op};
 	if (auto e = remote.type_text(reports, delay); !e.empty()) return go_error(e);
 	Value out = Value::object();
@@ -1039,7 +1076,7 @@ ToolResult press_keys(Call &c)
 	if (!keys || keys->arr.empty()) return go_error("keys must not be empty");
 	Begun b;
 	std::string error;
-	if (!begin(control::OperationKind::hid, b, error)) return go_error(error);
+	if (!begin(c.caller, control::OperationKind::hid, b, error)) return go_error(error);
 	auto h = arg_opt_int(c.args, "holdMs");
 	long long hold = h ? clamp_int(*h, 0, 1000) : default_hold_ms;
 	Report report(8, 0);
@@ -1087,7 +1124,7 @@ ToolResult press_media_key(Call &c)
 	auto key = media_key(c, false, error);
 	if (!key) return go_error(error);
 	Begun b;
-	if (!begin(control::OperationKind::hid, b, error)) return go_error(error);
+	if (!begin(c.caller, control::OperationKind::hid, b, error)) return go_error(error);
 	Remote remote{*c.devices.hid, b.op};
 	if (auto e = remote.press_media(input::media::press(*key), input::media::release(*key), media_hold_ms); !e.empty())
 		return go_error(e);
@@ -1101,7 +1138,7 @@ ToolResult press_system_key(Call &c)
 	auto key = media_key(c, true, error);
 	if (!key) return go_error(error);
 	ControlHold h;
-	if (!begin_control(h, error)) return go_error(error);
+	if (!begin_control(c.caller, h, error)) return go_error(error);
 	Begun b;  // the operation only: the control hold above is the write hold; its destructor ends the operation
 	b.op = control::begin_operation(control::OperationKind::hid, error);
 	if (!b.op) return go_error(error);
@@ -1144,7 +1181,7 @@ ToolResult move_mouse(Call &c)
 		return go_error("unknown mouse mode: " + mode);
 	}
 	Begun b;
-	if (!begin(control::OperationKind::hid, b, error)) return go_error(error);
+	if (!begin(c.caller, control::OperationKind::hid, b, error)) return go_error(error);
 	Remote remote{*c.devices.hid, b.op};
 	std::string e = mode == "absolute" ? remote.move_absolute(x, y) : remote.move_relative(dx, dy);
 	if (!e.empty()) return go_error(e);
@@ -1172,7 +1209,7 @@ ToolResult click_mouse(Call &c)
 		return go_error("unknown mouse mode: " + mode);
 	}
 	Begun b;
-	if (!begin(control::OperationKind::hid, b, error)) return go_error(error);
+	if (!begin(c.caller, control::OperationKind::hid, b, error)) return go_error(error);
 	Remote remote{*c.devices.hid, b.op};
 	if (mode == "absolute") {
 		for (long long i = 0; i < clicks; i++) {
@@ -1199,7 +1236,7 @@ ToolResult drag_mouse(Call &c)
 	long long duration = d ? clamp_int(*d, 0, max_drag_duration_ms) : default_drag_duration_ms;
 	Begun b;
 	std::string error;
-	if (!begin(control::OperationKind::hid, b, error)) return go_error(error);
+	if (!begin(c.caller, control::OperationKind::hid, b, error)) return go_error(error);
 	auto num = [](const Value &p, const char *k) {
 		auto v = p.get(k);
 		return v && v->is_number() ? v->num : 0.0;
@@ -1214,7 +1251,7 @@ ToolResult scroll_mouse(Call &c)
 {
 	Begun b;
 	std::string error;
-	if (!begin(control::OperationKind::hid, b, error)) return go_error(error);
+	if (!begin(c.caller, control::OperationKind::hid, b, error)) return go_error(error);
 	Remote remote{*c.devices.hid, b.op};
 	if (auto e = remote.scroll(arg_int(c.args, "deltaY")); !e.empty()) return go_error(e);
 	return ok_result();
@@ -1351,7 +1388,7 @@ ToolResult power(Call &c)
 	if (it == actions.end()) return go_error("unknown power action: " + raw);
 	ControlHold h;
 	std::string error;
-	if (!begin_control(h, error)) return go_error(error);
+	if (!begin_control(c.caller, h, error)) return go_error(error);
 	if (auto e = c.devices.power(it->second); !e.empty()) return go_error(e);
 	return ok_result();
 }
@@ -1367,7 +1404,7 @@ ToolResult virtual_media(Call &c)
 	if (action == "mount" && file.empty()) return go_error("mount needs file, one of the listed images");
 	ControlHold h;
 	std::string error;
-	if (!begin_control(h, error)) return go_error(error);
+	if (!begin_control(c.caller, h, error)) return go_error(error);
 	Value out = Value::object();
 	std::vector<std::string> images;
 	bool listed = false;
@@ -1398,14 +1435,14 @@ ToolResult wake_on_lan(Call &c)
 {
 	ControlHold h;
 	std::string error;
-	if (!begin_control(h, error)) return go_error(error);
+	if (!begin_control(c.caller, h, error)) return go_error(error);
 	if (auto e = c.devices.wake(arg_string(c.args, "mac"), arg_string(c.args, "interface")); !e.empty()) return go_error(e);
 	return ok_result();
 }
 
-ToolResult run_tool(const std::string &name, Devices &devices, const Value &args)
+ToolResult run_tool(const std::string &name, Devices &devices, const Value &args, const Caller &caller)
 {
-	Call c{devices, args, name};
+	Call c{devices, args, name, caller};
 	if (name == "type_text") return type_text(c);
 	if (name == "press_keys") return press_keys(c);
 	if (name == "press_media_key") return press_media_key(c);
@@ -1428,6 +1465,7 @@ ToolResult run_tool(const std::string &name, Devices &devices, const Value &args
 struct Session {
 	Devices &devices;
 	std::vector<Tool> tools;
+	const Caller &caller;
 };
 
 // What is wrong with the type of params or of one of its named members; "" when fine.
@@ -1495,7 +1533,13 @@ std::string handle_call(Session &s, const Message &m)
 		std::string name;
 		if (auto n = params.get("name"); n && n->is_string()) name = n->str;
 		auto it = std::find_if(s.tools.begin(), s.tools.end(), [&](const Tool &t) { return t.name == name; });
-		if (it == s.tools.end()) return response_error(m.id, -32602, "unknown tool " + text::quote(name));
+		if (it == s.tools.end()) {
+			// A tool that exists but is not this caller's says why: a model then tells the user instead of trying
+			// other names.
+			if (s.caller.allowed && tools::find(name) && !s.caller.allowed(name))
+				return response_ok(m.id, encode_result(go_error("the tool " + name + " is not allowed for this client (Settings > AI > Tools)")));
+			return response_error(m.id, -32602, "unknown tool " + text::quote(name));
+		}
 		Value args = Value::object();
 		if (const Value *a = params.get("arguments"); a && !a->is_null()) {
 			if (!a->is_object()) {
@@ -1506,7 +1550,11 @@ std::string handle_call(Session &s, const Message &m)
 		}
 		if (auto e = validate(args, it->input_schema, ""); !e.empty())
 			return response_ok(m.id, encode_result(go_error("validating \"arguments\": " + e)));
-		return response_ok(m.id, encode_result(run_tool(name, s.devices, args)));
+		if (s.caller.admit)
+			if (auto refusal = s.caller.admit(name); !refusal.empty()) return response_ok(m.id, encode_result(go_error(refusal)));
+		ToolResult result = run_tool(name, s.devices, args, s.caller);
+		if (s.caller.done) s.caller.done(name, args, result.error.empty() && result.tool_error.empty(), result.image_base64);
+		return response_ok(m.id, encode_result(result));
 	}
 	return response_error(m.id, -32601, "method not found: " + text::quote(method));
 }
@@ -1747,7 +1795,10 @@ HttpResponse serve(const HttpRequest &req, Devices &devices)
 		return r;
 	}
 
-	Session session{devices, tool_set(host_control_allowed(), devices.text_available && devices.text_available(), devices)};
+	// The external clients: the MCP mode, the operation slot, the MCP's host control switch and their permissions.
+	Caller external;
+	external.allowed = [permissions = tools::current()](const std::string &tool) { return permissions.allows(tools::Who::mcp, tool); };
+	Session session{devices, tool_set(external, devices.text_available && devices.text_available(), devices), external};
 	std::vector<std::string> responses;
 	std::set<std::string> answered;  // a batch's calls by id: a repeated id is answered once
 	bool listen = false;
@@ -1773,6 +1824,27 @@ HttpResponse serve(const HttpRequest &req, Devices &devices)
 	} else {
 		r.body = responses.empty() ? std::string() : responses[0];
 	}
+	return r;
+}
+
+HttpResponse serve_local(const std::string &body, Devices &devices, const Caller &caller)
+{
+	if (body.size() > max_request_body) return text_error(413, "request body exceeds " + std::to_string(max_request_body) + " bytes");
+	Value whole;
+	if (auto err = json::parse_first(body, whole)) return text_error(400, "malformed payload: " + err->message);
+	Message m;
+	std::string error;
+	if (!decode_message(whole, m, error)) return text_error(400, "malformed payload: " + error);
+	HttpResponse r;
+	if (!m.request || m.id.kind == Id::Kind::none) {
+		// A notification (notifications/initialized) or a response: taken, nothing to answer.
+		r.status = 202;
+		return r;
+	}
+	Session session{devices, tool_set(caller, devices.text_available && devices.text_available(), devices), caller};
+	r.content_type = "application/json";
+	r.cache_control = "no-cache, no-transform";
+	r.body = handle_call(session, m);
 	return r;
 }
 

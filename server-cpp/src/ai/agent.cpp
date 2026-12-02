@@ -4,7 +4,6 @@
 #include "ai/agent_internal.hpp"
 
 #include "ai/files.hpp"
-#include "ai/keys.hpp"
 #include "api/request.hpp"
 #include "common/base64.hpp"
 #include "common/log.hpp"
@@ -95,7 +94,6 @@ namespace {
 
 constexpr auto lock_duration = std::chrono::minutes(30);
 constexpr auto max_control_operation = std::chrono::seconds(35);
-constexpr int max_wait_ms = 30000;
 constexpr const char *cause_mode_switch = "agent control operation canceled by control mode switch";
 constexpr const char *cause_timeout = "agent control operation timed out";
 
@@ -462,8 +460,10 @@ void fit_within(std::uint16_t sw, std::uint16_t sh, std::uint16_t mw, std::uint1
 	h = static_cast<std::uint16_t>(lh);
 }
 
-// How long a screenshot reads for a picture.
-constexpr auto capture_wait = std::chrono::seconds(3);
+// How long a screenshot reads for a picture when the call does not say (timeoutMs), and the longest it may ask for.
+// The MCP server's screenshot has the same two numbers (ai/capture.cpp).
+constexpr auto capture_wait = std::chrono::milliseconds(3000);
+constexpr auto capture_wait_max = std::chrono::milliseconds(30000);
 
 struct ScreenshotQuery {
 	std::string format;
@@ -475,7 +475,8 @@ struct Meta {
 	std::uint16_t source_width = 0, source_height = 0, capture_width = 0, capture_height = 0;
 };
 
-std::optional<Error> capture_screenshot(const control::Cancel &cancel, const ScreenshotQuery &q, std::string &data, Meta &meta)
+std::optional<Error> capture_screenshot(const control::Cancel &cancel, const ScreenshotQuery &q, std::chrono::milliseconds wait, std::string &data,
+                                        Meta &meta)
 {
 	std::uint16_t sw = 0, sh = 0, quality = 0;
 	if (platform().screen) platform().screen(sw, sh, quality);
@@ -493,22 +494,30 @@ std::optional<Error> capture_screenshot(const control::Cancel &cancel, const Scr
 		fit_within(width, height, 0, q.height, width, height);
 	}
 	if (q.quality > 0) quality = q.quality;
+	// The call's time starts here, before the lease: getting it can take a second (the capture warming up) or
+	// as long as another read holds the read slot. The reads are bounded by time, not by their number: a read
+	// waits for the device thread and for the frame, and the one read slot is held meanwhile. No read starts after
+	// the deadline, the first included; one in flight ends normally. A wait of zero is one read, however long the
+	// lease takes.
+	auto deadline = Steady::now() + wait;
+	auto canceled = [] { return make_error(code_screenshot_failed, "screenshot capture canceled"); };
+	auto late = [&] {
+		log::warn("agent screenshot: the capture was not ready in {} ms", wait.count());
+		return make_error(code_screenshot_no_signal, "the capture was not ready in time: no picture");
+	};
 	std::unique_ptr<Platform::ReadLease> lease;
 	if (platform().read_lease) {
-		lease = platform().read_lease(cancel);
-		if (!lease) return make_error(code_screenshot_failed, "screenshot capture canceled");
+		lease = platform().read_lease(cancel, wait.count() > 0 ? std::optional(deadline) : std::nullopt);
+		if (!lease) return cancel.cancelled() ? canceled() : late();
+		if (wait.count() > 0 && Steady::now() >= deadline) return late();
 	}
 	bool claim = lease != nullptr;
-	// The reads are bounded by time, not by their number: a read waits for the device thread and for the frame,
-	// and the one read slot is held meanwhile. No read starts after the deadline; one in flight ends normally.
-	auto deadline = Steady::now() + capture_wait;
-	auto canceled = [] { return make_error(code_screenshot_failed, "screenshot capture canceled"); };
 	int result = 0;
 	for (int attempt = 1;; attempt++) {
 		if (cancel.cancelled()) return canceled();
 		// The clock is read right before each further read: a pause may end late.
 		if (attempt > 1 && Steady::now() >= deadline) {
-			log::warn("agent screenshot: no picture in {} s (the capture gave {} at read {})", capture_wait.count(), result, attempt - 1);
+			log::warn("agent screenshot: no picture in {} ms (the capture gave {} at read {})", wait.count(), result, attempt - 1);
 			return make_error(code_screenshot_no_signal, "no HDMI signal or frame unavailable");
 		}
 		std::string jpeg;
@@ -545,327 +554,6 @@ std::optional<Error> capture_screenshot(const control::Cancel &cancel, const Scr
 		if (pause > left) pause = left;
 		if (pause.count() > 0 && !cancel.sleep(pause)) return canceled();
 	}
-}
-
-std::string meta_json(const Meta &m)
-{
-	std::string out = "{";
-	if (!m.image_base64.empty()) out += "\"image_base64\":" + json::quote(m.image_base64) + ",";
-	return out + "\"source_width\":" + std::to_string(m.source_width) + ",\"source_height\":" + std::to_string(m.source_height) +
-	       ",\"capture_width\":" + std::to_string(m.capture_width) + ",\"capture_height\":" + std::to_string(m.capture_height) +
-	       ",\"format\":\"jpeg\"}";
-}
-
-struct Point {
-	std::optional<double> x, y;
-};
-struct Action {
-	std::string action, button, text, direction;
-	std::optional<double> x, y;
-	std::optional<Point> from, to;
-	std::vector<std::string> keys;
-	long long amount = 0, duration_ms = 0;
-};
-
-// json.Unmarshal into Action (case-insensitive members, the last wins); false on a type error.
-bool decode_action(const Value &v, Action &a)
-{
-	if (!v.is_object()) return v.is_null();
-	bool ok = true;
-	auto num = [&](const Value &x, std::optional<double> &out) {
-		if (x.is_null()) out.reset();
-		else if (x.is_number()) out = x.num;
-		else ok = false;
-	};
-	auto integer = [&](const Value &x, long long &out) {
-		if (x.is_null()) return;
-		if (!x.is_number() || x.str.find_first_of(".eE") != std::string::npos) ok = false;
-		else out = std::strtoll(x.str.c_str(), nullptr, 10);
-	};
-	auto str = [&](const Value &x, std::string &out) {
-		if (x.is_null()) return;
-		if (!x.is_string()) ok = false;
-		else out = x.str;
-	};
-	auto point = [&](const Value &x, std::optional<Point> &out) {
-		if (x.is_null()) {
-			out.reset();
-			return;
-		}
-		if (!x.is_object()) {
-			ok = false;
-			return;
-		}
-		Point p = out ? *out : Point{};
-		for (const auto &[k, y] : x.obj) {
-			if (json::to_lower(k) == "x") num(y, p.x);
-			else if (json::to_lower(k) == "y") num(y, p.y);
-		}
-		out = p;
-	};
-	for (const auto &[k, x] : v.obj) {
-		std::string key = json::to_lower(k);
-		if (key == "action") str(x, a.action);
-		else if (key == "x") num(x, a.x);
-		else if (key == "y") num(x, a.y);
-		else if (key == "from") point(x, a.from);
-		else if (key == "to") point(x, a.to);
-		else if (key == "button") str(x, a.button);
-		else if (key == "text") str(x, a.text);
-		else if (key == "direction") str(x, a.direction);
-		else if (key == "amount") integer(x, a.amount);
-		else if (key == "duration_ms") integer(x, a.duration_ms);
-		else if (key == "keys") {
-			// HotkeyKeys: a list, or a comma-separated string.
-			if (x.is_null()) a.keys.clear();
-			else if (x.is_array()) {
-				std::vector<std::string> keys;
-				for (const auto &item : x.arr) {
-					if (!item.is_string() && !item.is_null()) {
-						ok = false;
-						break;
-					}
-					std::string t = json::trim_space(item.str);
-					if (!t.empty()) keys.push_back(t);
-				}
-				a.keys = keys;
-			} else if (x.is_string()) {
-				a.keys.clear();
-				if (!json::trim_space(x.str).empty()) {
-					std::size_t start = 0;
-					while (start <= x.str.size()) {
-						auto comma = x.str.find(',', start);
-						std::string t = json::trim_space(x.str.substr(start, comma == std::string::npos ? std::string::npos : comma - start));
-						if (!t.empty()) a.keys.push_back(t);
-						if (comma == std::string::npos) break;
-						start = comma + 1;
-					}
-				}
-			} else {
-				ok = false;
-			}
-		}
-	}
-	return ok;
-}
-
-std::uint16_t hid_coord(double v)
-{
-	v = std::max(0.0, std::min(1.0, v));
-	return static_cast<std::uint16_t>(static_cast<std::uint16_t>(std::floor(0x7fff * v)) + 1);
-}
-
-// The operation whose reports this thread writes (kvm_actions): each report goes out with its reservation and is
-// waited for, so a cancelled operation's reports are dropped by the writer, and none of them is still queued once
-// the operation has returned.
-thread_local std::shared_ptr<control::Cancel> hid_operation;
-// The tool call it belongs to, which is told the devices written to, and those devices for this call's own
-// cleanup (bits 1 << HidDevice).
-thread_local ToolRun *hid_run = nullptr;
-thread_local unsigned hid_wrote = 0;
-// Why this thread's last report was not written.
-thread_local std::string hid_error;
-
-// false when the report was not written (hid_error says why). The writer says what became of it at the write: a
-// function that is off takes a report and sends nothing, which is not a written report.
-bool hid_report(HidDevice device, std::vector<std::uint8_t> report)
-{
-	if (!hid_operation) {
-		platform().hid->post(device, std::move(report));
-		return true;
-	}
-	hid_error.clear();
-	HidWrite result = platform().hid->write_checked(device, report, hid_operation, hid_error);
-	// Not sent at all (the function is off, the operation was cancelled before the report's turn, or the report
-	// was discarded behind a failed one): the device is as it was, and nothing of this report is to be released.
-	if (result == HidWrite::off || result == HidWrite::refused || result == HidWrite::dropped) return false;
-	// Written, or tried: the device's state may have changed, so the run's end releases it.
-	hid_wrote |= 1u << static_cast<int>(device);
-	if (hid_run) hid_run->wrote(device);
-	return result == HidWrite::written;
-}
-
-bool mouse(double x, double y, std::uint8_t buttons, int wheel)
-{
-	auto ax = hid_coord(x), ay = hid_coord(y);
-	return hid_report(HidDevice::absolute, {buttons, static_cast<std::uint8_t>(ax & 0xff), static_cast<std::uint8_t>(ax >> 8),
-	                                        static_cast<std::uint8_t>(ay & 0xff), static_cast<std::uint8_t>(ay >> 8),
-	                                        static_cast<std::uint8_t>(static_cast<std::int8_t>(wheel))});
-}
-
-bool keyboard(std::vector<std::uint8_t> report) { return hid_report(HidDevice::keyboard, std::move(report)); }
-
-std::optional<Error> point_of(const std::optional<double> &x, const std::optional<double> &y, double &ox, double &oy)
-{
-	if (!x || !y) return make_error(code_invalid_action, "action requires x and y");
-	if (*x < 0 || *x > 1 || *y < 0 || *y > 1) return make_error(code_invalid_action, "coordinates must be within [0,1]");
-	ox = *x;
-	oy = *y;
-	return std::nullopt;
-}
-
-std::optional<Error> button_of(const std::string &b, std::uint8_t &bit)
-{
-	std::string n = json::to_lower(json::trim_space(b));
-	if (n.empty() || n == "left") bit = 1;
-	else if (n == "right") bit = 2;
-	else if (n == "middle") bit = 4;
-	else if (n == "back") bit = 8;
-	else if (n == "forward") bit = 16;
-	else return make_error(code_invalid_action, "invalid mouse button");
-	return std::nullopt;
-}
-
-std::optional<Error> execute_action(const control::Cancel &c, const Action &a, int &writes)
-{
-	writes = 0;
-	if (auto e = control_operation_error(c)) return e;
-	// A report that was not written ends the action: writes counts the ones the host received.
-	auto m = [&](double px, double py, std::uint8_t buttons, int wheel) {
-		if (!mouse(px, py, buttons, wheel)) return false;
-		writes++;
-		return true;
-	};
-	auto k = [&](std::vector<std::uint8_t> report) {
-		if (!keyboard(std::move(report))) return false;
-		writes++;
-		return true;
-	};
-	auto failed = [&]() -> Error {
-		// A cancelled operation's reports are dropped by the writer: that is the cancellation, not a device error.
-		if (auto e = control_operation_error(c)) return *e;
-		return make_error(code_hid_write_failed, hid_error.empty() ? "the HID report was not written" : hid_error);
-	};
-	std::string kind = json::to_lower(json::trim_space(a.action));
-	double x = 0, y = 0;
-	std::uint8_t button = 0;
-	if (kind == "click") {
-		if (auto e = point_of(a.x, a.y, x, y)) return e;
-		if (auto e = button_of(a.button, button)) return e;
-		if (!m(x, y, 0, 0)) return failed();
-		if (!m(x, y, button, 0)) return failed();
-		if (auto e = wait_operation(c, std::chrono::milliseconds(40))) return e;
-		if (!m(x, y, 0, 0)) return failed();
-		return std::nullopt;
-	}
-	if (kind == "move") {
-		if (auto e = point_of(a.x, a.y, x, y)) return e;
-		if (!m(x, y, 0, 0)) return failed();
-		return std::nullopt;
-	}
-	if (kind == "wait") {
-		if (a.duration_ms < 0) return make_error(code_invalid_action, "wait duration must be >= 0");
-		if (a.duration_ms > max_wait_ms) return make_error(code_invalid_action, "wait duration must be <= 30000 milliseconds");
-		return wait_operation(c, std::chrono::milliseconds(a.duration_ms));
-	}
-	if (kind == "drag") {
-		double fx, fy, tx, ty;
-		if (!a.from) return make_error(code_invalid_action, "action requires point coordinates");
-		if (auto e = point_of(a.from->x, a.from->y, fx, fy)) return e;
-		if (!a.to) return make_error(code_invalid_action, "action requires point coordinates");
-		if (auto e = point_of(a.to->x, a.to->y, tx, ty)) return e;
-		if (auto e = button_of(a.button, button)) return e;
-		if (!m(fx, fy, 0, 0)) return failed();
-		if (!m(fx, fy, button, 0)) return failed();
-		for (int step = 1; step <= 10; step++) {
-			if (auto e = control_operation_error(c)) return e;
-			double r = static_cast<double>(step) / 10;
-			if (!m(fx + (tx - fx) * r, fy + (ty - fy) * r, button, 0)) return failed();
-		}
-		if (!m(tx, ty, 0, 0)) return failed();
-		return std::nullopt;
-	}
-	if (kind == "scroll") {
-		x = y = 0.5;
-		if (a.x || a.y)
-			if (auto e = point_of(a.x, a.y, x, y)) return e;
-		long long amount = a.amount == 0 ? 1 : a.amount;
-		if (amount < 0) return make_error(code_invalid_action, "scroll amount must be > 0");
-		std::string dir = json::to_lower(json::trim_space(a.direction));
-		int wheel;
-		if (dir.empty() || dir == "up") wheel = 1;
-		else if (dir == "down") wheel = -1;
-		else return make_error(code_invalid_action, "invalid scroll direction");
-		for (long long i = 0; i < amount; i++) {
-			if (auto e = control_operation_error(c)) return e;
-			if (!m(x, y, 0, wheel)) return failed();
-			if (!m(x, y, 0, 0)) return failed();
-			if (auto e = wait_operation(c, std::chrono::milliseconds(20))) return e;
-		}
-		return std::nullopt;
-	}
-	if (kind == "type") {
-		if (a.text.empty()) return make_error(code_invalid_action, "type requires text");
-		for (char32_t r : json::runes(a.text)) {
-			if (auto e = control_operation_error(c)) return e;
-			std::uint8_t mods, code;
-			if (!us_char(r, mods, code)) {
-				writes = 0;
-				return make_error(code_invalid_action, "unsupported character in type action");
-			}
-			if (!k({mods, 0, code, 0, 0, 0, 0, 0})) return failed();
-			if (!k({0, 0, 0, 0, 0, 0, 0, 0})) return failed();
-			if (auto e = wait_operation(c, std::chrono::milliseconds(30))) return e;
-		}
-		return std::nullopt;
-	}
-	if (kind == "hotkey") {
-		if (a.keys.empty()) return make_error(code_invalid_action, "hotkey requires at least one key");
-		std::vector<std::uint8_t> report(8, 0);
-		std::size_t next = 2;
-		for (const auto &k : a.keys) {
-			std::uint8_t code;
-			bool modifier;
-			std::string error;
-			if (!hotkey_key(k, code, modifier, error)) return make_error(code_invalid_action, error);
-			if (modifier) {
-				report[0] |= code;
-				continue;
-			}
-			if (next >= report.size()) return make_error(code_invalid_action, "hotkey supports at most 6 non-modifier keys");
-			report[next++] = code;
-		}
-		if (!k(report)) return failed();
-		if (auto e = wait_operation(c, std::chrono::milliseconds(40))) return e;
-		if (!k({0, 0, 0, 0, 0, 0, 0, 0})) return failed();
-		return std::nullopt;
-	}
-	return make_error(code_invalid_action, "unknown or invalid action");
-}
-
-std::optional<Error> execute_actions(const control::Cancel &c, const std::string &session_id, const std::vector<Action> &list,
-                                     std::string &result_json)
-{
-	auto started = Steady::now();
-	if (list.empty()) return make_error(code_invalid_action, "empty actions");
-	hid_wrote = 0;
-	int total = 0;
-	for (std::size_t i = 0; i < list.size(); i++) {
-		int writes = 0;  // of this action
-		auto fail = [&](Error e) {
-			e.index = static_cast<int>(i);
-			if (e.code == code_hid_write_failed) {
-				std::string name = "action " + std::to_string(i) + " (" + list[i].action + ")";
-				e.message = (writes > 0 ? name + " reached the computer only in part, " + std::to_string(writes) + " of its reports were sent: "
-				                        : name + " did not reach the computer: ") +
-				            e.message + "; " + std::to_string(total) + " reports of earlier actions were sent";
-			}
-			// What this call pressed is released before it returns (waited for), on the devices it wrote to: a
-			// call that wrote nothing releases nothing.
-			release_agent_input(hid_wrote);
-			return e;
-		};
-		if (auto e = control_operation_error(c)) return fail(*e);
-		bool acquired;
-		if (auto e = lock_acquire(session_id, acquired)) return fail(*e);
-		if (auto e = execute_action(c, list[i], writes)) return fail(*e);
-		total += writes;
-	}
-	auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(Steady::now() - started).count();
-	std::string action = list.size() > 1 ? "batch" : list[0].action;
-	result_json = "{\"action\":" + json::quote(action) + ",\"duration_ms\":" + std::to_string(ms) + ",\"hid_writes\":" + std::to_string(total);
-	result_json += ",\"executed_actions\":" + std::to_string(list.size()) + "}";
-	return std::nullopt;
 }
 
 // A gateway message (picoGatewayMessage): payload members sorted.
@@ -927,31 +615,6 @@ std::shared_ptr<GatewaySession> active_session(const http::Request &req, std::st
 		return nullptr;
 	}
 	return session;
-}
-
-// --- The agent's MCP (JSON-RPC over POST) ---
-
-const char *tool_definitions_all =
-    R"json([{"description":"Capture the current HDMI frame from the downstream remote host as a base64-encoded JPEG image.","inputSchema":{"properties":{"height":{"description":"Target height in pixels (optional)","type":"integer"},"quality":{"description":"JPEG quality 1-100 (optional, default: 60)","type":"integer"},"width":{"description":"Target width in pixels (optional, default: 960)","type":"integer"}},"type":"object"},"name":"kvm_screenshot"},{"description":"Send one or more HID actions (click, type, hotkey, scroll, drag, move, wait) to the downstream remote host. Use normalized [0,1] coordinates for mouse actions.","inputSchema":{"properties":{"actions":{"description":"Array of action objects. Each requires an 'action' field (click, move, type, hotkey, scroll, drag, wait).","items":{"properties":{"action":{"type":"string"},"amount":{"type":"integer"},"button":{"type":"string"},"direction":{"type":"string"},"duration_ms":{"description":"Wait duration in milliseconds, up to 30000","maximum":30000,"minimum":0,"type":"integer"},"from":{"properties":{"x":{"type":"number"},"y":{"type":"number"}},"type":"object"},"keys":{"items":{"type":"string"},"type":"array"},"text":{"type":"string"},"to":{"properties":{"x":{"type":"number"},"y":{"type":"number"}},"type":"object"},"x":{"type":"number"},"y":{"type":"number"}},"required":["action"],"type":"object"},"type":"array"}},"required":["actions"],"type":"object"},"name":"kvm_actions"})json";
-const char *tool_definition_text =
-    R"json({"description":"Read the text on the downstream remote host's screen (OCR on the NanoKVM's TPU; needs text recognition models, inputs up to 1920x1080; takes 3-15 s). Returns the lines in reading order and their pieces with boxes in normalized [0,1] coordinates, as kvm_actions uses: click the middle of a box to click that text.","inputSchema":{"properties":{"area":{"description":"Read only this part of the screen (normalized): it is read at full resolution, so small text is found","properties":{"h":{"type":"number"},"w":{"type":"number"},"x":{"type":"number"},"y":{"type":"number"}},"required":["x","y","w","h"],"type":"object"},"language":{"description":"latin (English and European languages), chinese (Simplified and Traditional Chinese, Japanese, English) or cyrillic (Russian, Ukrainian and others, with English); omitted, latin","enum":["latin","chinese","cyrillic"],"type":"string"}},"type":"object"},"name":"kvm_screen_text"}])json";
-
-std::string rpc_response(const std::string &id_raw, const std::string &result, const std::string &error = {})
-{
-	std::string out = "{\"jsonrpc\":\"2.0\",\"id\":" + (id_raw.empty() ? std::string("null") : id_raw);
-	if (!result.empty()) out += ",\"result\":" + result;
-	if (!error.empty()) out += ",\"error\":" + error;
-	return out + "}";
-}
-std::string rpc_error(int code, const std::string &message, const std::string &data = {})
-{
-	std::string out = "{\"code\":" + std::to_string(code) + ",\"message\":" + json::quote(message);
-	if (!data.empty()) out += ",\"data\":" + data;
-	return out + "}";
-}
-std::string tool_error(const std::string &message)
-{
-	return "{\"content\":[{\"text\":" + json::quote(message) + ",\"type\":\"text\"}],\"isError\":true}";
 }
 
 } // namespace
@@ -1233,244 +896,200 @@ std::uint64_t mcp_run_ticket(const http::Request &req)
 	return run_ticket(id.empty() ? lock_get_owner() : id);
 }
 
+// The device the agent's tools write to: the server's, with the run told which devices a call wrote to (its end
+// releases those) and a report that was not sent told apart from one that was.
+struct AgentHid : HidSink {
+	HidSink &base;
+	std::unique_ptr<ToolRun> &run;
+	AgentHid(HidSink &b, std::unique_ptr<ToolRun> &r) : base(b), run(r) {}
+	void wrote(HidDevice device)
+	{
+		if (run) run->wrote(device);
+	}
+	bool write(HidDevice device, const std::vector<std::uint8_t> &report, const std::shared_ptr<control::Cancel> &operation,
+	           std::string &error) override
+	{
+		return write_checked(device, report, operation, error) == HidWrite::written;
+	}
+	HidWrite write_checked(HidDevice device, const std::vector<std::uint8_t> &report, const std::shared_ptr<control::Cancel> &operation,
+	                       std::string &error) override
+	{
+		HidWrite result = base.write_checked(device, report, operation, error);
+		// Written, or tried: the device's state may have changed. Not sent at all (the function is off, the
+		// operation was cancelled before the report's turn, the report was discarded): nothing to release for it.
+		if (result == HidWrite::written || result == HidWrite::failed) wrote(device);
+		return result;
+	}
+	void post(HidDevice device, std::vector<std::uint8_t> report) override
+	{
+		wrote(device);
+		base.post(device, std::move(report));
+	}
+};
+
+// POST /api/agent/mcp: the built-in agent's MCP. The tools are the MCP server's (ai/mcp.cpp), for a caller of its
+// own: the AI control mode agent instead of mcp, the administrator's choices for the agent (ai/tools.hpp), and a
+// tool call that belongs to the chat's running prompt: admitted for the run that was running when its request
+// arrived (ticket), taking a step of its limit, holding the agent until it returns, its operation cancelled when
+// the run ends. The screenshot is the agent's own (a picture sized for a model, read until a deadline).
 void mcp_handler(http::Request &req, http::Response &res, std::uint64_t ticket)
 {
-	// ShouldBindJSON into jsonRPCRequest: the first JSON value of the body; jsonrpc and method strings, id and params
-	// raw. A type error still leaves the id read.
-	Value msg;
-	auto perr = json::parse_first(req.body, msg);
-	std::string id_raw;
-	bool ok = !perr && (msg.is_object() || msg.is_null());
-	std::string version, method;
-	const Value *params = nullptr;
-	if (!perr && msg.is_object())
-		for (const auto &[k, x] : msg.obj) {
-			std::string n = json::to_lower(k);
-			if (n == "jsonrpc" || n == "method") {
-				if (x.is_null()) continue;
-				if (!x.is_string()) ok = false;
-				else (n == "jsonrpc" ? version : method) = x.str;
-			} else if (n == "params") {
-				params = &x;
-			} else if (n == "id") {
-				id_raw = json::compact(req.body.substr(x.offset, x.end - x.offset));
-			}
-		}
-	if (!ok) return res.json(400, rpc_response(perr ? std::string() : id_raw, {}, rpc_error(-32700, "parse error")));
-	if (version != "2.0") return res.json(200, rpc_response(id_raw, {}, rpc_error(-32600, "invalid request: jsonrpc must be 2.0")));
-	auto *text = platform().text;
-	bool text_on = text && text->read_text && text->text_available && text->text_available();
-	if (method == "initialize")
-		return res.json(200, rpc_response(id_raw, R"({"capabilities":{"tools":{}},"protocolVersion":"2024-11-05","serverInfo":{"name":"nanokvm","version":"1.0.0"}})"));
-	if (method == "ping") return res.json(200, rpc_response(id_raw, "{}"));
-	if (method == "tools/list") {
-		std::string list = tool_definitions_all;
-		std::string tools = text_on ? list + "," + tool_definition_text : list + "]";
-		return res.json(200, rpc_response(id_raw, "{\"tools\":" + tools + "}"));
-	}
-	if (method != "tools/call")
-		return res.json(200, rpc_response(id_raw, {}, rpc_error(-32601, "method not found: " + method)));
-	// json.Unmarshal of the params: absent fails, null leaves the name empty.
-	std::string name;
-	const Value *args = nullptr;
-	bool params_ok = params && (params->is_object() || params->is_null());
-	if (params_ok && params->is_object())
-		for (const auto &[k, x] : params->obj) {
-			std::string n = json::to_lower(k);
-			if (n == "name") {
-				if (x.is_string()) name = x.str;
-				else if (!x.is_null()) params_ok = false;
-			} else if (n == "arguments") {
-				args = &x;
-			}
-		}
-	if (!params_ok) return res.json(200, rpc_response(id_raw, {}, rpc_error(-32602, "invalid params")));
-	auto session_id_of = [&] {
-		std::string id = session_header_value(req);
-		return id.empty() ? lock_get_owner() : id;
-	};
-	// A tool call belongs to the prompt that was running when its request arrived (ticket): admitted while that run
-	// still takes calls, taking a step of its limit, and holding the agent until the call returns.
+	auto *devices_of_server = platform().tools;
+	if (!devices_of_server || !devices_of_server->hid) return res.json(503, R"({"error":"the tools are unavailable"})");
+	std::string chat = session_header_value(req);
+	if (chat.empty()) chat = lock_get_owner();
+
 	std::unique_ptr<ToolRun> run;
+	std::vector<std::unique_ptr<Operation>> operations;  // of this call; they end with it
 	const char *run_ended = "the prompt this call belongs to has ended";
-	if (name == "kvm_screenshot" || name == "kvm_screen_text" || name == "kvm_actions") {
-		std::string why;
-		run = admit_tool(session_id_of(), ticket, why);
-		if (!run) return res.json(200, rpc_response(id_raw, tool_error(why)));
-	}
-	if (name == "kvm_screenshot") {
-		ScreenshotQuery q;
-		q.format = "base64";
-		// json.Unmarshal skips a field it cannot set and sets the others.
-		if (args && args->is_object())
-			for (const auto &[k, x] : args->obj) {
-				std::string n = json::to_lower(k);
-				std::uint16_t *t = n == "width" ? &q.width : n == "height" ? &q.height : n == "quality" ? &q.quality : nullptr;
-				if (!t || x.is_null()) continue;
-				if (x.is_number() && x.num >= 0 && x.num <= 65535 && x.str.find_first_of(".eE") == std::string::npos)
-					*t = static_cast<std::uint16_t>(x.num);
-			}
+
+	AgentHid hid(*devices_of_server->hid, run);
+	mcp::Devices devices = *devices_of_server;
+	devices.hid = &hid;
+	devices.capture = [&](int quality, std::optional<int> timeout, std::string &) {
+		mcp::Snapshot shot;
+		// Without the capture there is nothing to read, and waiting for a frame would only take the run's time.
+		if (platform().capture_enabled && !platform().capture_enabled()) {
+			shot.message = "the screen capture is turned off: there is no picture until the user starts the capture (Start capture on the "
+			               "screen page). Tell the user; do not retry before they answer";
+			return shot;
+		}
 		// The run's end (also the server stopping) cancels the capture's waits.
 		auto cancel = std::make_shared<control::Cancel>();
-		if (!run->add_read(cancel)) return res.json(200, rpc_response(id_raw, tool_error(run_ended)));
+		if (!run || !run->add_read(cancel)) {
+			shot.message = run_ended;
+			return shot;
+		}
+		ScreenshotQuery q;
+		q.format = "base64";
+		if (quality > 0) q.quality = static_cast<std::uint16_t>(std::clamp(quality, 1, 100));
 		std::string data;
 		Meta meta;
-		if (auto e = capture_screenshot(*cancel, q, data, meta)) return res.json(200, rpc_response(id_raw, tool_error(e->message)));
+		// timeoutMs of the call, as the tool's schema offers it: how long the reads go on for a picture.
+		auto wait = timeout ? std::clamp(std::chrono::milliseconds(*timeout), std::chrono::milliseconds(0), capture_wait_max) : capture_wait;
+		if (auto e = capture_screenshot(*cancel, q, wait, data, meta)) {
+			shot.message = e->message;
+			return shot;
+		}
 		// The run ended meanwhile: its picture goes neither to the page nor to the agent.
-		if (cancel->cancelled()) return res.json(200, rpc_response(id_raw, tool_error(run_ended)));
-		std::string b64 = base64::encode(data);
-		std::string sid;
-		std::optional<Error> serr;
-		if (auto session = active_session(req, sid, serr)) {
-			std::shared_ptr<Link> down;
-			{
-				std::lock_guard lock(sessions_mu);
-				down = session->downstream;
-			}
-			if (down) {
-				Value payload = Value::object();
-				payload.set("content", Value::string("screenshot captured"));
-				payload.set("image_base64", Value::string(b64));
-				payload.set("mime_type", Value::string("image/jpeg"));
-				if (!down->send_text(gateway_message("observation", new_uuid(), sid, now_ms(), payload)))
-					log::warn("failed to deliver the agent observation message");
-			}
+		if (cancel->cancelled()) {
+			shot.message = run_ended;
+			return shot;
 		}
-		std::string result = "{\"content\":[{\"text\":\"screenshot captured\",\"type\":\"text\"},{\"data\":" + json::quote(b64) +
-		                     ",\"mimeType\":\"image/jpeg\",\"type\":\"image\"}],\"meta\":{\"capture_height\":" + std::to_string(meta.capture_height) +
-		                     ",\"capture_width\":" + std::to_string(meta.capture_width) + ",\"source_height\":" + std::to_string(meta.source_height) +
-		                     ",\"source_width\":" + std::to_string(meta.source_width) + "}}";
-		return res.json(200, rpc_response(id_raw, result));
-	}
-	if (name == "kvm_screen_text") {
-		if (!text || !text->read_text) return res.json(200, rpc_response(id_raw, tool_error("reading the screen text needs the models of a language (Settings > AI > Text recognition)")));
-		std::string language;
-		std::optional<mcp::ScreenBox> area;
-		if (args && !args->is_null()) {
-			bool good = args->is_object();
-			if (good)
-				for (const auto &[k, x] : args->obj) {
-					std::string n = json::to_lower(k);
-					if (n == "language") {
-						if (x.is_string()) language = x.str;
-						else if (!x.is_null()) good = false;
-					} else if (n == "area") {
-						if (x.is_null()) {
-							area.reset();
-							continue;
-						}
-						if (!x.is_object()) {
-							good = false;
-							continue;
-						}
-						mcp::ScreenBox b = area ? *area : mcp::ScreenBox{};
-						for (const auto &[f, y] : x.obj) {
-							std::string m = json::to_lower(f);
-							double *t = m == "x" ? &b.x : m == "y" ? &b.y : m == "w" ? &b.w : m == "h" ? &b.h : nullptr;
-							if (!t || y.is_null()) continue;
-							if (!y.is_number()) good = false;
-							else *t = y.num;
-						}
-						area = b;
-					}
-				}
-			if (!good) return res.json(200, rpc_response(id_raw, tool_error("invalid screen text arguments")));
-		}
-		if (area && (area->x < 0 || area->y < 0 || area->w <= 0 || area->h <= 0 || area->x + area->w > 1 || area->y + area->h > 1))
-			return res.json(200, rpc_response(id_raw, tool_error("area must be non-empty and lie within the screen")));
-		mcp::ScreenText t;
-		std::string error;
-		if (!text->read_text(language, area, t, error)) return res.json(200, rpc_response(id_raw, tool_error(error)));
-		Value out = Value::object();
-		out.set("ok", Value::boolean(true));
-		out.set("language", Value::string(t.language));
-		out.set("width", Value::number(t.width));
-		out.set("height", Value::number(t.height));
-		out.set("text", Value::string(t.text));
-		Value pieces = Value::array();
-		for (const auto &p : t.pieces) {
-			Value box = Value::object();
-			box.set("x", Value::number(p.box.x));
-			box.set("y", Value::number(p.box.y));
-			box.set("w", Value::number(p.box.w));
-			box.set("h", Value::number(p.box.h));
-			Value piece = Value::object();
-			piece.set("text", Value::string(p.text));
-			piece.set("score", Value::number(p.score));
-			piece.set("box", box);
-			pieces.arr.push_back(piece);
-		}
-		out.set("pieces", t.pieces_null && t.pieces.empty() ? Value::null() : pieces);
-		// ScreenTextResult in field order (embedded ScreenText after ok).
-		std::string body = json::marshal(out);
-		return res.json(200, rpc_response(id_raw, "{\"content\":[{\"text\":" + json::quote(body) + ",\"type\":\"text\"}]}"));
-	}
-	if (name == "kvm_actions") {
-		Error err;
-		auto hold = acquire_control(err);
-		if (!hold) {
-			std::string error;
-			auto status = control::mode_status(&error);
-			std::string mode = error.empty() ? control::mode_name(status.mode) : "";
-			bool transitioning = error.empty() && status.transitioning;
-			std::string data = "{\"control_mode\":" + json::quote(mode) + ",\"reason\":" + json::quote(err.code) +
-			                   ",\"transitioning\":" + (transitioning ? "true" : "false") + "}";
-			return res.json(200, rpc_response(id_raw, {}, rpc_error(-32003, err.message, data)));
-		}
+		shot.ok = true;
+		shot.width = meta.capture_width;
+		shot.height = meta.capture_height;
+		shot.jpeg = std::move(data);
+		return shot;
+	};
+
+	mcp::Caller caller;
+	caller.mode = control::Mode::agent;
+	caller.disabled = "the agent does not control the computer now (the AI control mode is not Agent): tell the user";
+	caller.host_switch = false;
+	caller.plain_schemas = true;
+	caller.allowed = [permissions = tools::current()](const std::string &tool) { return permissions.allows(tools::Who::agent, tool); };
+	caller.admit = [&](const std::string &) -> std::string {
+		std::string why;
+		run = admit_tool(chat, ticket, why);
+		if (!run) return why;
+		// The chat's hold of the input is renewed with each call; another chat's hold refuses it.
+		bool acquired;
+		if (auto e = lock_acquire(chat, acquired)) return e->message;
+		return {};
+	};
+	caller.begin = [&](control::OperationKind kind, std::string &error) -> std::shared_ptr<control::Cancel> {
 		auto op = begin_operation(true);
-		if (!run->add_operation(op->cancel)) return res.json(200, rpc_response(id_raw, tool_error(run_ended)));
-		std::vector<Action> list;
-		bool good = args && args->is_object();
-		if (good) {
-			for (const auto &[k, x] : args->obj) {
-				if (json::to_lower(k) != "actions") continue;
-				list.clear();
-				if (x.is_null()) continue;
-				if (!x.is_array()) {
-					good = false;
-					continue;
-				}
-				for (const auto &item : x.arr) {
-					Action a;
-					if (!decode_action(item, a)) good = false;
-					list.push_back(a);
-				}
-			}
-		} else if (args && args->is_null()) {
-			good = true;
+		auto cancel = op->cancel;
+		if (!run || !(kind == control::OperationKind::hid ? run->add_operation(cancel) : run->add_read(cancel))) {
+			error = run_ended;
+			return nullptr;
 		}
-		if (!good) return res.json(200, rpc_response(id_raw, tool_error("invalid actions payload")));
-		if (list.empty()) return res.json(200, rpc_response(id_raw, tool_error("empty actions array")));
-		// The page's overlay follows the pointer actions.
+		operations.push_back(std::move(op));
+		return cancel;
+	};
+	caller.end = [&](const std::shared_ptr<control::Cancel> &cancel) {
+		std::erase_if(operations, [&](const auto &op) { return op->cancel == cancel; });
+	};
+	caller.done = [&](const std::string &tool, const Value &arguments, bool ok, const std::string &image_base64) {
 		std::string sid;
 		std::optional<Error> serr;
-		if (auto session = active_session(req, sid, serr)) {
-			std::shared_ptr<Link> down;
-			{
-				std::lock_guard lock(sessions_mu);
-				down = session->downstream;
-			}
-			for (const auto &a : list) {
-				std::optional<double> x = a.x, y = a.y;
-				if ((!x || !y) && a.to) x = a.to->x, y = a.to->y;
-				if (!down || !x || !y) continue;
-				Value payload = Value::object();
-				payload.set("action", Value::string(a.action));
-				payload.set("x", Value::number(*x));
-				payload.set("y", Value::number(*y));
-				down->send_text(gateway_message("tool.action", new_uuid(), sid, now_ms(), payload));
-			}
+		auto session = active_session(req, sid, serr);
+		if (!session) return;
+		std::shared_ptr<Link> down;
+		{
+			std::lock_guard lock(sessions_mu);
+			down = session->downstream;
 		}
-		std::string result;
-		hid_operation = op->cancel;
-		hid_run = run.get();
-		auto e = execute_actions(*op->cancel, session_id_of(), list, result);
-		hid_operation = nullptr;
-		hid_run = nullptr;
-		if (e) return res.json(200, rpc_response(id_raw, tool_error(e->message)));
-		return res.json(200, rpc_response(id_raw, "{\"content\":[{\"text\":" + json::quote(result) + ",\"type\":\"text\"}]}"));
+		if (!down) return;
+		if (tool == "screenshot" && ok && !image_base64.empty()) {
+			// The page shows what the agent saw.
+			Value payload = Value::object();
+			payload.set("content", Value::string("screenshot captured"));
+			payload.set("image_base64", Value::string(image_base64));
+			payload.set("mime_type", Value::string("image/jpeg"));
+			if (!down->send_text(gateway_message("observation", new_uuid(), sid, now_ms(), payload)))
+				log::warn("failed to deliver the agent observation message");
+			return;
+		}
+		// The page's overlay follows the pointer: where a click or an absolute move went, where a drag ended. Not
+		// for a call that failed: nothing moved.
+		if (!ok) return;
+		const Value *at = &arguments;
+		if (tool == "drag_mouse") at = arguments.get("to");
+		else if (tool != "click_mouse" && tool != "move_mouse") return;
+		const Value *x = at ? at->get("x") : nullptr, *y = at ? at->get("y") : nullptr;
+		if (!x || !y || !x->is_number() || !y->is_number()) return;
+		Value payload = Value::object();
+		payload.set("action", Value::string(tool == "click_mouse" ? "click" : tool == "drag_mouse" ? "drag" : "move"));
+		payload.set("x", Value::number(x->num));
+		payload.set("y", Value::number(y->num));
+		down->send_text(gateway_message("tool.action", new_uuid(), sid, now_ms(), payload));
+	};
+
+	auto answer = mcp::serve_local(req.body, devices, caller);
+	res.status = answer.status;
+	if (!answer.content_type.empty()) res.set_header("Content-Type", answer.content_type);
+	if (!answer.cache_control.empty()) res.set_header("Cache-Control", answer.cache_control);
+	res.body = std::move(answer.body);
+}
+
+// --- The tools' permissions (GET and PUT /api/ai/tools, administrators) ---
+
+void get_tools(http::Request &, http::Response &res)
+{
+	// A file whose choices cannot be read is shown as it acts (every tool off), so that the page can replace it.
+	write_success(res, tools::json(tools::current()));
+}
+
+// {"agent":{"power":"allow"},"mcp":{"type_text":"deny","screenshot":"default"}}: either section may be absent.
+// {"reset":true} forgets every choice first (the page's Defaults; the only change a damaged file takes).
+void set_tools(http::Request &req, http::Response &res)
+{
+	Value body;
+	if (json::parse(req.body, body) || !body.is_object()) return write_error(res, make_error(code_invalid_request, "invalid tool permissions"));
+	tools::Changes changes;
+	for (const auto &[section, value] : body.obj) {
+		if (section == "reset" && value.is_bool()) {
+			changes.reset = value.b;
+			continue;
+		}
+		bool agent = section == "agent";
+		if ((!agent && section != "mcp") || !value.is_object()) return write_error(res, make_error(code_invalid_request, "invalid tool permissions"));
+		for (const auto &[tool, choice] : value.obj) {
+			if (!choice.is_string()) return write_error(res, make_error(code_invalid_request, "invalid tool permissions"));
+			(agent ? changes.agent : changes.mcp)[tool] = choice.str;
+		}
 	}
-	return res.json(200, rpc_response(id_raw, {}, rpc_error(-32602, "unknown tool: " + name)));
+	// Both clients' parts are checked and then written together: a request is saved whole or not at all.
+	for (auto who : {tools::Who::agent, tools::Who::mcp})
+		if (auto e = tools::check(who, who == tools::Who::agent ? changes.agent : changes.mcp); !e.empty())
+			return write_error(res, make_error(code_invalid_request, e));
+	if (auto e = tools::change(changes); !e.empty()) return write_error(res, make_error(code_runtime_unavailable, e));
+	// A running agent read its tool list when it started: it starts again with the new one at its next prompt.
+	if ((changes.reset || !changes.agent.empty()) && !restart_agents())
+		return write_error(res, make_error(code_runtime_unavailable, "the permissions are saved, but a running agent did not stop: close its chat"));
+	get_tools(req, res);
 }
 
 

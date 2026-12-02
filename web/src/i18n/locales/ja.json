@@ -2688,7 +2688,11 @@
       "move": "マウスを移動中",
       "drag": "ドラッグ中",
       "scroll": "スクロール中",
-      "wait": "待機中"
+      "wait": "待機中",
+      "hostStatus": "ホストの状態を確認中",
+      "power": "電源ボタンを操作中: {{action}}",
+      "wake": "Wake-on-LAN を送信中",
+      "media": "仮想ディスクを操作中"
     },
     "control": {
       "picoclaw": "デバイス制御: ZeroClaw",

@@ -2688,7 +2688,11 @@
       "move": "正在移动鼠标",
       "drag": "正在拖动",
       "scroll": "正在滚动",
-      "wait": "正在等待"
+      "wait": "正在等待",
+      "hostStatus": "正在检查主机状态",
+      "power": "正在操作电源按钮：{{action}}",
+      "wake": "正在发送 Wake-on-LAN",
+      "media": "正在使用虚拟硬盘"
     },
     "control": {
       "picoclaw": "设备控制：ZeroClaw",

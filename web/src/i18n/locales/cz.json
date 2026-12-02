@@ -2286,7 +2286,11 @@
       "move": "Pohyb myši",
       "drag": "Přetažení",
       "scroll": "Posouvání",
-      "wait": "Čekání"
+      "wait": "Čekání",
+      "hostStatus": "Zjišťování stavu hostitele",
+      "power": "Použití tlačítka napájení: {{action}}",
+      "wake": "Odesílání Wake-on-LAN",
+      "media": "Používání virtuálního disku"
     },
     "control": {
       "picoclaw": "Ovládání zařízení: ZeroClaw",

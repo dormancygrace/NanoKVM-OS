@@ -2688,7 +2688,11 @@
       "move": "Déplacement de la souris",
       "drag": "Glissement",
       "scroll": "Défilement",
-      "wait": "En attente"
+      "wait": "En attente",
+      "hostStatus": "Vérification de l’état de l’hôte",
+      "power": "Utilisation du bouton d’alimentation : {{action}}",
+      "wake": "Envoi de Wake-on-LAN",
+      "media": "Utilisation du disque virtuel"
     },
     "control": {
       "picoclaw": "Contrôle de l'appareil : ZeroClaw",

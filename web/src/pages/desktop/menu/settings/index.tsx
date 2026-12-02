@@ -272,8 +272,8 @@ export type SettingsPageHost = {
   onTab: (tab: string) => void;
   // to the overview
   onClose: () => void;
-  // to the remote screen, where the chat lives
-  onOpenScreen: () => void;
+  // to the chat's own page
+  onOpenChat: () => void;
   // The address names a page this account or this device does not have.
   onUnavailable: () => void;
   // A page is at work (an installation, a connection) and must stay: the
@@ -623,11 +623,11 @@ export const Settings = ({
     setSubmenuOpenCount((count) => Math.max(0, count - 1));
   }
 
-  // The chat is part of the remote screen.
+  // As a page the settings lead to the chat's own page; the dialog is over
+  // the remote screen, where the chat is a panel.
   function openChat() {
     if (page) {
-      setAgentOpen(true);
-      page.onOpenScreen();
+      page.onOpenChat();
       return;
     }
     closeModal();

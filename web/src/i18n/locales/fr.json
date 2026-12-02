@@ -2712,6 +2712,10 @@
     }
   },
   "picoclaw": {
+    "page": {
+      "open": "Ouvrir sur sa propre page",
+      "openScreen": "Ouvrir l’écran distant"
+    },
     "moreActions": "Plus d'actions",
     "title": "ZeroClaw Assistante",
     "empty": "Ouvrez le panneau et démarrez une tâche pour commencer.",

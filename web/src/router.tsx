@@ -56,6 +56,14 @@ export const router = createHashRouter([
               const { Terminal } = await import('./pages/terminal');
               return { Component: Terminal };
             }
+          },
+          {
+            // the assistant's chat without the remote screen
+            path: 'agent',
+            lazy: async () => {
+              const { AgentPage } = await import('./pages/agent');
+              return { Component: AgentPage };
+            }
           }
         ]
       },

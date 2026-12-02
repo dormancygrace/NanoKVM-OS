@@ -35,14 +35,30 @@ export function sendStopMessage() {
   return agentGateway.sendStopMessage();
 }
 
-export async function closeGateway() {
+let lastClose: Promise<void> = Promise.resolve();
+
+export function closeGateway() {
   const activeSessionId = agentGateway.getSessionId();
   agentGateway.close();
-  if (!activeSessionId) {
-    return;
-  }
+  const release = activeSessionId
+    ? releaseRuntimeSession(activeSessionId).then(
+        () => undefined,
+        () => undefined
+      )
+    : Promise.resolve();
+  // Every release that is still on its way stays in the wait. Two closes of
+  // one conversation can follow each other quickly (the panel, the page, the
+  // panel again), and the earlier release may end last: a chat that reopened
+  // after the later one alone would have its session given back under it.
+  const earlier = lastClose;
+  lastClose = Promise.all([earlier, release]).then(() => undefined);
+  return lastClose;
+}
 
-  await releaseRuntimeSession(activeSessionId).catch(() => undefined);
+// Settled when every close so far has also given its conversation's session
+// back to the server: a conversation that is opened again waits for it.
+export function gatewayClosed() {
+  return lastClose;
 }
 
 export { agentGateway };

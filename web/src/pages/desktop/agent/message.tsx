@@ -141,10 +141,11 @@ export const Message = ({ message }: MessageProps) => {
         {observationText && (
           <MarkdownContent content={observationText} className="mb-2 wrap-break-word" />
         )}
+        {/* Beside the screen a strip is enough; on the chat's own page this is the only view of the host. */}
         {message.imageBase64 && (
           <img
             alt={t('picoclaw.message.screenshot')}
-            className="max-h-44 w-full rounded-md object-cover"
+            className="max-h-44 w-full rounded-md object-cover [[data-agent-page]_&]:max-h-[70vh] [[data-agent-page]_&]:object-contain"
             src={`data:image/jpeg;base64,${message.imageBase64}`}
           />
         )}

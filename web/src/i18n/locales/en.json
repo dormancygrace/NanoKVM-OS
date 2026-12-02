@@ -3109,6 +3109,10 @@
     }
   },
   "picoclaw": {
+    "page": {
+      "open": "Open on its own page",
+      "openScreen": "Open the remote screen"
+    },
     "moreActions": "More actions",
     "title": "ZeroClaw assistant",
     "empty": "Open the panel and start a task to begin.",

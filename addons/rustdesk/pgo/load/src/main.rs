@@ -342,23 +342,29 @@ async fn main() {
         }
     });
     let wait = Duration::from_secs(20);
-    let (st, el, (u0, s0), (u1, s1)) = match mode {
-        Mode::Relay => {
-            let (mut s, _) = tokio::time::timeout(wait, hbbr.accept()).await.expect("daemon did not reach the relay").unwrap();
-            s.set_nodelay(true).unwrap();
-            let _: RendezvousMessage = read_message(&mut s).await.unwrap();
-            session(s, Some(true), &password, audio, input, seconds, &pidfile).await
-        }
-        Mode::Direct => {
-            let s = TcpStream::connect("127.0.0.1:21118").await.unwrap();
-            s.set_nodelay(true).unwrap();
-            session(s, None, &password, audio, input, seconds, &pidfile).await
-        }
-        Mode::Webrtc => {
-            let s = tokio::time::timeout(wait, data_rx.recv()).await.expect("daemon did not attach to the WebRTC bridge").unwrap();
-            session(s, Some(false), &password, audio, input, seconds, &pidfile).await
+    // Keep a live peer without a handshake or first keyframe from holding the recording open.
+    let transfer = async {
+        match mode {
+            Mode::Relay => {
+                let (mut s, _) = tokio::time::timeout(wait, hbbr.accept()).await.expect("daemon did not reach the relay").unwrap();
+                s.set_nodelay(true).unwrap();
+                let _: RendezvousMessage = read_message(&mut s).await.unwrap();
+                session(s, Some(true), &password, audio, input, seconds, &pidfile).await
+            }
+            Mode::Direct => {
+                let s = TcpStream::connect("127.0.0.1:21118").await.unwrap();
+                s.set_nodelay(true).unwrap();
+                session(s, None, &password, audio, input, seconds, &pidfile).await
+            }
+            Mode::Webrtc => {
+                let s = tokio::time::timeout(wait, data_rx.recv()).await.expect("daemon did not attach to the WebRTC bridge").unwrap();
+                session(s, Some(false), &password, audio, input, seconds, &pidfile).await
+            }
         }
     };
+    let (st, el, (u0, s0), (u1, s1)) = tokio::time::timeout(Duration::from_secs(seconds.saturating_add(90)), transfer)
+        .await
+        .expect("the session did not complete within its recording window");
     let t = (u1 - u0) + (s1 - s0);
     println!("RESULT mode={mode:?} audio={audio} input={input} seconds={el:.2} frames={} keyframes={} bytes={} fps={:.2} kbps={:.0} audio_pkts={} utime={} stime={} ticks={} ticks_per_100frames={:.2}",
         st.frames, st.keys, st.bytes, st.frames as f64 / el, st.bytes as f64 * 8.0 / el / 1000.0, st.audio, u1 - u0, s1 - s0, t, t as f64 * 100.0 / st.frames.max(1) as f64);

@@ -22,6 +22,7 @@ if [ -e "$etc" ]; then
 fi
 work=$(mktemp -d /var/tmp/nanokvm-rustdesk-record.XXXXXX)
 l= d=
+own_etc=
 # The load and the daemon of a session are this script's children: ended and reaped before their files go.
 stop_children() {
 	for p in $l $d; do kill -TERM "$p" 2> /dev/null || true; done
@@ -30,7 +31,11 @@ stop_children() {
 }
 cleanup() {
 	stop_children
-	rm -rf "$etc" "$work"
+	if [ -n "$own_etc" ]; then
+		rm -f "$etc/config.json"
+		rmdir "$etc" || true
+	fi
+	rm -rf "$work"
 }
 trap cleanup EXIT
 trap 'exit 1' INT TERM HUP
@@ -38,6 +43,7 @@ mkdir -p /var/tmp/nanokvm-rustdesk-pgo
 umask 077
 head -c 18 /dev/urandom | base64 | tr -d '/+=' > "$work/password"
 mkdir "$etc"
+own_etc=1
 cat > "$etc/config.json" <<EOF
 {
   "service_enabled": true,

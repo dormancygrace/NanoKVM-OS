@@ -960,7 +960,9 @@ private:
 			fail("cannot create temporary file");
 			return false;
 		}
-		writer_->feeds(id_);
+		writer_->feeds(id_, [weak = weak_from_this()] {
+			if (auto self = weak.lock(); self && !self->answered_ && !self->file_done_) self->fail("failed to resume upload");
+		});
 		in_file_ = true;
 		if (expected_) hasher_ = std::make_unique<Sha256>();
 		meter_ = std::make_unique<TransferMeter>(0);

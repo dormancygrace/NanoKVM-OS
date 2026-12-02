@@ -94,7 +94,9 @@ private:
 		stage_ = std::move(stage);
 		if (done_) return drop();
 		if (!error.empty()) return fail(error);
-		stage_->writer->feeds(id_);
+		stage_->writer->feeds(id_, [weak = weak_from_this()] {
+			if (auto self = weak.lock(); self && !self->done_) self->fail("Could not resume the update upload");
+		});
 		append(prefix_);
 		std::string().swap(prefix_);
 		if (done_) return;

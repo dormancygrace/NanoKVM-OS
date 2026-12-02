@@ -43,11 +43,22 @@ bool FileWriter::write(std::string_view data)
 	std::unique_lock lock(mutex_);
 	if (!error_.empty()) return false;
 	if (aborting_ || finishing_) return true;
+	// Allow bytes already in flight when the pause takes effect, bounded even if the peer keeps sending.
+	constexpr auto queue_limit = queue_high + (1u << 20);
+	if (data.size() > queue_limit - queued_) {
+		error_ = "Upload buffer limit exceeded";
+		return false;
+	}
+	if (queued_ + data.size() > queue_high && !holding_) {
+		if (!pause_request_body(request_, true)) {
+			error_ = "Could not pause the upload";
+			return false;
+		}
+		holding_ = true;
+	}
 	queue_.emplace_back(data);
 	queued_ += data.size();
 	cv_.notify_one();
-	// The card is slower than the network: the request waits, not the loop (see the header).
-	if (queued_ > queue_high && request_ && !holding_ && pause_request_body(request_, true)) holding_ = true;
 	return true;
 }
 
@@ -75,6 +86,17 @@ void FileWriter::abort()
 		done_ = nullptr;
 	}
 	cv_.notify_one();
+}
+
+void FileWriter::resume()
+{
+	{
+		std::lock_guard lock(mutex_);
+		resume_pending_ = false;
+		if (aborting_ || queued_ >= queue_low) return;
+		holding_ = false;
+	}
+	if (request_open(request_) && !pause_request_body(request_, false)) resume_failed_();
 }
 
 void FileWriter::run()
@@ -108,9 +130,12 @@ void FileWriter::run()
 			queue_.clear();
 			queued_ = 0;
 		}
-		// The request may be gone by the time this runs on the loop; resuming one that is gone does nothing.
-		if (queued_ < queue_low && holding_.exchange(false))
-			loop::post([id = request_] { pause_request_body(id, false); });
+		if (queued_ < queue_low && holding_ && !resume_pending_) {
+			resume_pending_ = true;
+			loop::post([weak = weak_from_this()] {
+				if (auto self = weak.lock()) self->resume();
+			});
+		}
 	}
 	std::string result;
 	{

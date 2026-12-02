@@ -233,7 +233,8 @@ limit() {
         timeout "$_t" "$@"
         return
     fi
-    "$@" &
+    # A background command in non-interactive sh otherwise reads /dev/null.
+    "$@" <&3 3<&- &
     _pid=$!
     (sleep "$_t"; kill "$_pid" 2>/dev/null) &
     _dog=$!
@@ -241,7 +242,7 @@ limit() {
     _r=$?
     kill "$_dog" 2>/dev/null
     return $_r
-}
+} 3<&0
 
 # find_tty: the NanoKVM's serial port (a ttyACM of the USB device with its
 # IDs), in TTY.

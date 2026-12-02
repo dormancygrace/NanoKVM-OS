@@ -95,17 +95,33 @@ dhcp_running() {
     [ -f "$NANOKVM_ETH_DHCP_PID" ] && kill -0 "$(cat "$NANOKVM_ETH_DHCP_PID")" 2>/dev/null
 }
 
+# -R: a client stopped (the link went, or the service stops) releases its
+# lease and runs the script's deconfig, which removes the address and the
+# routes; without it they stayed after the cable was pulled.
 start_dhcp() {
-    set -- -S -B -i "$1" -t 10 -T 1 -A 5 -b -O 121 -p "$NANOKVM_ETH_DHCP_PID"
+    set -- -S -B -R -i "$1" -t 10 -T 1 -A 5 -b -O 121 -p "$NANOKVM_ETH_DHCP_PID"
     if value=$(dhcp_hostname); then
         set -- "$@" -x "hostname:$value" -F "$value"
     fi
     "$NANOKVM_UDHCPC" "$@" </dev/null >/dev/null 2>&1 &
 }
 
+# A process is gone (at most 3 s): kill, then wait, as it is no child here.
+wait_gone() {
+    n=0
+    while kill -0 "$1" 2>/dev/null && [ "$n" -lt 30 ]; do
+        sleep 0.1
+        n=$((n + 1))
+    done
+}
+
+# Stops the client and waits for its deconfig, so that a new client never
+# starts while the old one still removes its lease.
 stop_dhcp() {
     if [ -f "$NANOKVM_ETH_DHCP_PID" ]; then
-        kill "$(cat "$NANOKVM_ETH_DHCP_PID")" 2>/dev/null || true
+        pid=$(cat "$NANOKVM_ETH_DHCP_PID")
+        kill "$pid" 2>/dev/null || true
+        wait_gone "$pid"
         rm -f "$NANOKVM_ETH_DHCP_PID"
     fi
 }
@@ -145,7 +161,9 @@ start_link_watch() {
 
 stop_link_watch() {
     if [ -f "$NANOKVM_ETH_LINK_PID" ]; then
-        kill -TERM -- "-$(cat "$NANOKVM_ETH_LINK_PID")" 2>/dev/null || true
+        pid=$(cat "$NANOKVM_ETH_LINK_PID")
+        kill -TERM -- "-$pid" 2>/dev/null || true
+        wait_gone "$pid"
         rm -f "$NANOKVM_ETH_LINK_PID"
     fi
 }
@@ -155,6 +173,10 @@ start() {
         stop
         return 0
     fi
+    # A start while Ethernet runs replaces it: the old watcher and client go
+    # first (no second watcher survives a stop), before the address is flushed.
+    stop_link_watch
+    stop_dhcp
     "$NANOKVM_IP" link set dev eth0 up
     ethernet_interface || return 1
     # Software interrupt coalescing (docs/ETHERNET-RX-BATCHING.md): while

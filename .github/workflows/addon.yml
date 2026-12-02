@@ -17,6 +17,7 @@ on:
         type: boolean
         default: false
   pull_request:
+    branches-ignore: [v4]
     paths:
       - .github/workflows/addon.yml
       - scripts/pages_store.py

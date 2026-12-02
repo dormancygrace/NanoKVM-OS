@@ -15,6 +15,7 @@ on:
     workflows: ['Release', 'RustDesk add-on', 'Add-on release', 'ZeroTier add-on']
     types: [completed]
   pull_request:
+    branches-ignore: [v4]
     paths:
       - .github/workflows/apk-repository.yml
       - scripts/pages_store.py

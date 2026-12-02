@@ -1,5 +1,7 @@
 # Dependency maintenance
 
+The v4 branch is frozen. GitHub reads dependency automation from the default branch. Automatic CI excludes pull requests into v4, and this branch has no scheduled dependency job. The inventory below describes the 4.x build for manual maintenance.
+
 NanoKVM OS uses two complementary update checks: Dependabot creates dependency PRs, and **Upstream dependency watch** checks current pins, available versions and errors in its Actions log and job summary. Separate jobs propose eligible Linux updates and the configured native/platform dependencies as draft PRs. Neither job creates or updates issues. Standard GitHub-hosted runners suffice for this public repository. Neither service deploys to devices or automatically merges changes.
 
 ## Dependabot

@@ -43,6 +43,8 @@ inline std::string nbd_max_sectors = "/sys/block/nbd0/queue/max_sectors_kb";
 
 // The medium swap pause of mountLocalImage.
 inline std::chrono::milliseconds medium_swap_pause{2500};
+// Between unbinding the gadget and binding it again for a new drive type.
+inline std::chrono::milliseconds rebind_pause{1000};
 
 // --- Cancellation (context.Context, reduced) ---
 class Context : public std::enable_shared_from_this<Context> {
@@ -112,7 +114,6 @@ struct DriveRestore {
 	void operator()() const;
 };
 Error set_drive(bool cdrom, const std::string &name, bool &changed, DriveRestore &restore);
-std::string drive_identity();
 Error reconnect_usb();
 bool dvd_supported();
 

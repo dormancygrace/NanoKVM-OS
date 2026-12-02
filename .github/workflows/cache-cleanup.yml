@@ -52,6 +52,7 @@ jobs:
                     r'(toolchain-[a-z0-9]+)-[0-9a-f]{64}$',
                     r'(ccache-v\d+-[a-z0-9]+-[0-9a-f]{64})-[0-9a-f]{40}-',
                     r'(components-v\d+-[a-z0-9]+-[a-z]+)-[0-9a-f]{64}$',
+                    r'(platform-pnpm-[a-zA-Z0-9]+-[a-zA-Z0-9]+)-[0-9a-f]{64}-[0-9a-f]{64}$',
                     r'(downloads)-[0-9a-f]{64}$')
           seen = set()
           for c in json.load(open('caches.json')):

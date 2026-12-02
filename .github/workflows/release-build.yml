@@ -57,7 +57,6 @@ jobs:
           # could read it.
           persist-credentials: false
 
-      # Only an exact restore can verify all outputs without installing the toolchain.
       - name: Restore component outputs
         id: restore
         uses: ./.github/actions/component-cache
@@ -65,13 +64,37 @@ jobs:
           out: ${{ env.OUT }}
           mode: restore
 
+      - name: Check which components need building
+        id: plan
+        if: steps.restore.outputs.cache-hit != 'true'
+        run: |
+          components=$(python3 scripts/build-components.py --out "$OUT" --plan)
+          echo "Components to prepare: $components"
+          echo "components=$components" >> "$GITHUB_OUTPUT"
+          case " $components " in *' web '*) echo 'web=true' >> "$GITHUB_OUTPUT" ;; esac
+
+      - name: Prepare web tools
+        if: steps.plan.outputs.components == 'web'
+        run: |
+          if ! command -v strace >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends strace
+          fi
+          platform/build.sh -o "$OUT" fetch-web
+
       # Builds of main save the caches that every other ref restores.
       - uses: ./.github/actions/prepare-build
         id: prepare
-        if: steps.restore.outputs.cache-hit != 'true'
+        if: steps.plan.outputs.components != '' && steps.plan.outputs.components != 'web'
         with:
           out: ${{ env.OUT }}
           save-caches: ${{ github.ref == 'refs/heads/main' }}
+
+      - uses: ./.github/actions/web-package-cache
+        id: packages
+        if: steps.plan.outputs.web == 'true'
+        with:
+          out: ${{ env.OUT }}
 
       - name: Build
         id: build
@@ -93,6 +116,13 @@ jobs:
         env:
           NANOKVM_PATCH_GIT: '0'
         run: python3 scripts/build-components.py --out "$OUT" --verify
+
+      - name: Save web package store
+        if: github.ref == 'refs/heads/main' && steps.packages.outputs.missing-key != '' && contains(format(',{0},', steps.build.outputs.built), ',web,')
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.OUT }}/pnpm-store
+          key: ${{ steps.packages.outputs.missing-key }}
 
       - name: Save component outputs
         uses: ./.github/actions/component-cache

@@ -302,7 +302,7 @@ def load_state(path):
             return data['components']
     except (ValueError, KeyError, TypeError):
         pass
-    print('Component metadata is incompatible; rebuilding components', flush=True)
+    print('Component metadata is incompatible; rebuilding components', file=sys.stderr)
     return {}
 
 
@@ -337,10 +337,11 @@ def image_inventory(out, prune=False):
         visit(path)
 
 
-def build(root, out, steps, verify=False):
+def build(root, out, steps, verify=False, plan=False):
     source = Inputs(root, out)
     own, inputs = source.all()
-    image_inventory(out, prune=not verify)
+    if not plan:
+        image_inventory(out, prune=not verify)
     path = out / 'component-state.json'
     records = load_state(path)
     wanted = set(steps)
@@ -365,9 +366,15 @@ def build(root, out, steps, verify=False):
         except FileNotFoundError:
             actual = None
         if previous.get('input') == expected and actual and previous.get('output') == actual:
-            print(f'REUSE {name}: {actual[:12]}', flush=True)
+            if not plan:
+                print(f'REUSE {name}: {actual[:12]}', flush=True)
             reused.append(name)
         else:
+            if plan:
+                built.append(name)
+                # Until the producer builds, a consumer cannot be guaranteed reusable.
+                ready[name] = None
+                continue
             if verify:
                 raise ValueError('Component requires rebuilding: ' + name)
             records.pop(name, None)
@@ -405,6 +412,9 @@ def build(root, out, steps, verify=False):
             save_state(path, records)
             built.append(name)
         ready[name] = actual
+    if plan:
+        print(' '.join(built))
+        return
     image_inventory(out)
     print('Components: built=' + ','.join(built) + '; reused=' + ','.join(reused), flush=True)
 
@@ -414,7 +424,9 @@ def main():
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--key', action='store_true', help='print the Actions snapshot identity')
     parser.add_argument('--check-inputs', action='store_true')
-    parser.add_argument('--verify', action='store_true', help='verify reuse without building')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--plan', action='store_true', help='list components that may need building without changing outputs')
+    mode.add_argument('--verify', action='store_true', help='verify reuse without building')
     parser.add_argument('steps', nargs='*', choices=list(COMPONENTS))
     args = parser.parse_args()
     out = args.out.resolve()
@@ -426,8 +438,9 @@ def main():
     elif args.key:
         print(hashed(fingerprints(ROOT, out)))
     else:
-        build(ROOT, out, args.steps or list(COMPONENTS), args.verify)
-        print(f'Component processing: {time.monotonic() - started:.1f}s', flush=True)
+        build(ROOT, out, args.steps or list(COMPONENTS), args.verify, args.plan)
+        if not args.plan:
+            print(f'Component processing: {time.monotonic() - started:.1f}s', flush=True)
 
 
 if __name__ == '__main__':

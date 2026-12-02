@@ -416,3 +416,9 @@ Unknown restored image files are pruned and newly undeclared outputs are rejecte
 
 Component logs list BUILD and REUSE decisions; --verify checks that every
 selected component can be reused without compiling it.
+On a partial snapshot hit, `--plan` checks the input and output hashes and
+lists components that may need rebuilding. When only the web UI needs work,
+the output-hash job fetches the pinned Node and pnpm tools with `fetch-web`.
+It restores the pnpm store separately, keyed by both tool pins and
+`web/pnpm-lock.yaml`. A successful main build with a rebuilt web UI can save
+the populated store for subsequent builds.

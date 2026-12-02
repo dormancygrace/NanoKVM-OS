@@ -38,11 +38,11 @@ Completed component transactions refresh affected services through
 separate apply command is required. `nanokvm-bootloader` also updates the bootloader on the SD card. It verifies the written file and
 keeps `/boot/fip.prev` for recovery; see [bootloader updates](BOOT.md#updating-fipbin).
 
-## Updating a 5.x device without internet access
+## Updating a Stable 5.x device without internet access
 
 1. On a connected computer, download `NanoKVM-OS-<tag>-offline.tar` from the
-   target OS release. Each archive updates one specific base version on the
-   selected Stable or Beta channel. The signed `base-version` file inside
+   target stable OS release. Each archive updates the preceding public stable
+   version on the Stable channel. Beta devices use the online updater. The signed `base-version` file inside
    the archive names the required version of the installed `nanokvm-release`
    package. Apply successive deltas in order if you are several releases behind.
 2. Open **Settings → System → Updates → Install update from file** on the
@@ -65,7 +65,7 @@ device can use the same archive as a local APK repository. On a trusted
 computer, verify the archive against the SHA-256 published with the release,
 extract it into an empty directory, and copy the directory to private system
 storage on the NanoKVM (for example `/root/offline-update`). Use a newer
-5.x release matching the selected channel. In an SSH session on the NanoKVM,
+stable 5.x release on the Stable channel. In an SSH session on the NanoKVM,
 check that the archive starts at the installed release, then preview the transaction:
 
 ```sh
@@ -214,7 +214,7 @@ removed.
 
 ## Package publication and retention
 
-Public 5.x releases with offline-update support include the signed offline bundle, corresponding source, checksums,
+Public stable 5.x releases with offline-update support include the signed offline bundle, corresponding source, checksums,
 and, when built, the SD image and stock migration archive. APKs, indexes and
 the downloads of packages released on their own live on GitHub Pages. Their
 version tags reserve package revisions without creating GitHub Releases. The

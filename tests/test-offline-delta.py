@@ -17,7 +17,10 @@ def release(tag, *, draft=False):
 # Pages-only v5.0.2 has no public release. v5.0.3 must work from v5.0.1.
 releases = [release('v4.3.2'), release('v5.0.1'), release('v5.0.3-beta'), release('v5.0.3', draft=True)]
 assert delta.previous_public(releases, 'v5.0.3')['tag_name'] == 'v5.0.1'
-assert delta.previous_public(releases, 'v5.0.3-beta.1')['tag_name'] == 'v5.0.3-beta'
+assert delta.previous_public(releases, 'v5.0.3-beta.1') is None
+assert delta.previous_public(releases, 'v5.0.4-beta') is None
+assert delta.previous_public([release('v5.0.0-beta')], 'v5.0.0') is None
+assert delta.previous_public([*releases, release('v5.0.3')], 'v5.0.4')['tag_name'] == 'v5.0.3'
 assert delta.previous_public(releases, 'v5.0.0') is None
 
 with tempfile.TemporaryDirectory() as directory:

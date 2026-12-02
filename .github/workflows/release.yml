@@ -335,7 +335,7 @@ jobs:
           out: ${{ env.OUT }}
           keys: -e ${{ runner.temp }}/keys/${{ env.EC_KEY_NAME }}.key
           image: ${{ needs.build.outputs.image }}
-          offline: ${{ inputs.packages_only != true }}
+          offline: ${{ inputs.packages_only != true && !contains(needs.build.outputs.version, '-beta') }}
 
       - name: Remove the keys
         if: always()
@@ -414,7 +414,7 @@ jobs:
           out: ${{ env.OUT }}
           keys: -d
           image: ${{ needs.build.outputs.image }}
-          offline: ${{ inputs.packages_only != true }}
+          offline: ${{ inputs.packages_only != true && !contains(needs.build.outputs.version, '-beta') }}
 
       - uses: actions/upload-artifact@v7
         with:

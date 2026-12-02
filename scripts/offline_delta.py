@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pick the previous public release available on this channel and diff its APK inventory."""
+"""Pick the previous public stable release and diff its APK inventory."""
 import argparse
 import base64
 import hashlib
@@ -39,10 +39,12 @@ def previous_public(releases, target):
     match = OS_TAG.fullmatch(target)
     if not match:
         raise ValueError(f'Invalid target tag: {target!r}')
+    if match[1] != "5" or match[4]:
+        return None
     candidates = (r for r in releases
                   if not r['draft'] and r.get('published_at')
                   and (m := OS_TAG.fullmatch(r['tag_name'])) and m[1] == match[1]
-                  and (match[4] or not a.is_beta(r))
+                  and not a.is_beta(r)
                   and a.order(r) < a.order({'tag_name': target}))
     return max(candidates, key=a.order, default=None)
 
@@ -142,7 +144,7 @@ def roots_for(base, target):
 
 def prepare(target, installed, output):
     previous = previous_public(inventory(), target)
-    if previous is None or OS_TAG.fullmatch(target)[1] != '5':
+    if previous is None:
         print(f'{target}: no compatible public baseline; skipping offline delta')
         return
     tag = previous['tag_name']

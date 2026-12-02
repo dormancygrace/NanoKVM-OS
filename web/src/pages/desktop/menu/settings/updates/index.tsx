@@ -18,7 +18,12 @@ type State = {
   installed: { version: string };
   components?: Components;
   notice?: UpdateNotice;
-  channel?: { channel: string; available: boolean; rollbackAvailable?: boolean };
+  channel?: {
+    channel: string;
+    available: boolean;
+    rollbackAvailable?: boolean;
+    offlineAvailable?: boolean;
+  };
 };
 
 // System > Updates: the update card first, then the installed components and
@@ -112,7 +117,9 @@ export const Updates = () => {
           action={action}
           onChange={refresh}
         >
-          <OfflineUpdate disabled={working} onBusy={setBusy} onChange={refresh} />
+          {state.channel?.offlineAvailable && (
+            <OfflineUpdate disabled={working} onBusy={setBusy} onChange={refresh} />
+          )}
         </UpdateCard>
       )}
       {state && (

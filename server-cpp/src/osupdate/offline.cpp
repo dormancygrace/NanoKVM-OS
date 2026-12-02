@@ -171,7 +171,8 @@ Error offline_eligibility(const std::string &installed, const std::string &base_
 	if (!installed.starts_with("5.") || !target.starts_with("5.")) return "offline updates require an installed 5.x system and a 5.x release";
 	if (installed != base_version) return "this offline update requires nanokvm-release " + base_version + "; installed: " + installed;
 	if (compare_apk_versions(target, installed) <= 0) return "the offline release must be newer than the installed release";
-	if (!channel.available || channel.channel != (prerelease(target) ? "beta" : "stable")) return "offline release does not match the selected update channel";
+	if (!channel.offline_available() || prerelease(installed) || prerelease(target))
+		return "Offline updates require Stable releases on the Stable channel";
 	return {};
 }
 

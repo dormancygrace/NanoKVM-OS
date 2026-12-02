@@ -19,13 +19,13 @@ full tag so you can keep several release manifests in one directory. GitHub
 releases also include an identical `SHA256SUMS` for older stock installers.
 Older releases may only provide `SHA256SUMS`.
 
-Public releases with offline-update support include `NanoKVM-OS-<tag>-offline.tar`.
+Public stable releases with offline-update support include `NanoKVM-OS-<tag>-offline.tar`.
 It carries changed NanoKVM components and the dependencies APK must install or
-upgrade from the preceding compatible public release. Its signed `base-version`
+upgrade from the preceding public stable release. Its signed `base-version`
 names the required `nanokvm-release` APK version. The signed `installed-db`
 records the resulting package state for the next offline update. The first
 public release on a major has no delta.
-Pages-only OTA publications omit this download.
+Beta releases and Pages-only OTA publications omit this download.
 
 Releases that include an SD image also include the
 [stock migration package](STOCK-INSTALL.md). Its numeric `nanokvm_X.Y.Z.tar.gz`

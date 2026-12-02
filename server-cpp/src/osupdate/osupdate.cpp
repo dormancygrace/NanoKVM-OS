@@ -902,6 +902,7 @@ Error start_apk(const std::string &action)
 
 Error prepare_offline_upload(const UpdateLock &)
 {
+	if (!get_channel().offline_available()) return "Offline updates require an installed Stable release on the Stable channel";
 	// A crash during upload or installation can leave the prior bundle here. The lock excludes any live owner.
 	std::error_code ec;
 	std::filesystem::remove_all(offline_directory, ec);
@@ -1017,7 +1018,7 @@ ChannelStatus get_channel()
 std::string to_json(const ChannelStatus &c)
 {
 	return "{\"channel\":" + json::str(c.channel) + ",\"available\":" + json::boolean(c.available) +
-	       ",\"rollbackAvailable\":" + json::boolean(c.rollback_available) + "}";
+	       ",\"rollbackAvailable\":" + json::boolean(c.rollback_available) + ",\"offlineAvailable\":" + json::boolean(c.offline_available()) + "}";
 }
 
 namespace {

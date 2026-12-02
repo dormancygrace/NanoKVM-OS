@@ -149,6 +149,7 @@ std::vector<Component> installed_components();
 struct ChannelStatus {
 	std::string channel = "custom";
 	bool available = false, rollback_available = false;
+	bool offline_available() const { return available && channel == "stable" && !rollback_available; }
 };
 ChannelStatus get_channel();
 std::string to_json(const ChannelStatus &c);

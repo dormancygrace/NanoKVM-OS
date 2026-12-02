@@ -94,8 +94,8 @@ def split(directory):
         raise ValueError('Stock installer version differs from the release source')
     for file in public:
         offline = OFFLINE_BUNDLE.fullmatch(file.name)
-        if offline and offline[1] != version:
-            raise ValueError('Offline bundle version differs from the release source')
+        if offline and (offline[1] != version or '-beta' in version):
+            raise ValueError('Offline bundle requires a matching stable OS release')
     for name, group in [('public', public), ('packages', packages)]:
         target = directory / name
         target.mkdir()

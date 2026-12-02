@@ -41,8 +41,11 @@ int main()
 	}
 	const ChannelStatus stable_channel{"stable", true}, beta_channel{"beta", true};
 	CHECK(offline_eligibility("5.0.1-r0", "5.0.1-r0", "5.0.2-r0", stable_channel).empty());
-	CHECK(offline_eligibility("5.0.1-r0", "5.0.1-r0", "5.0.2_beta1-r0", beta_channel).empty());
 	for (const auto &[installed, base, to, selected] : std::vector<std::tuple<std::string, std::string, std::string, ChannelStatus>>{
+	         {"5.0.1-r0", "5.0.1-r0", "5.0.2_beta1-r0", beta_channel},
+	         {"5.0.1-r0", "5.0.1-r0", "5.0.2-r0", beta_channel},
+	         {"5.1.0_beta-r0", "5.1.0_beta-r0", "5.1.0-r0", stable_channel},
+	         {"5.0.1-r0", "5.0.1-r0", "5.0.2-r0", {"stable", true, true}},
 	         {"5.0.1-r1", "5.0.1-r0", "5.0.2-r0", stable_channel},
 	         {"5.0.1-r0", "5.0.1-r0", "5.0.1-r0", stable_channel},
 	         {"5.1.0-r0", "5.1.0-r0", "5.0.9-r0", stable_channel},

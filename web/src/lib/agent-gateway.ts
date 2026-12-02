@@ -162,7 +162,9 @@ class AgentGateway {
     const attemptId = ++this.connectionAttemptId;
     this.sessionId = sessionId;
     setAgentSessionId(sessionId);
-    const url = `${getBaseUrl('ws')}/api/agent/ws?session_id=${encodeURIComponent(sessionId)}`;
+    // binary=1: this page reads a screenshot as a binary message. A server
+    // from before that form ignores it and sends base64, which is read too.
+    const url = `${getBaseUrl('ws')}/api/agent/ws?session_id=${encodeURIComponent(sessionId)}&binary=1`;
 
     this.connectPromise = new Promise<string>((resolve, reject) => {
       const ws = new WebSocket(url);
@@ -493,6 +495,24 @@ class AgentGateway {
           mime: typeof image.mime_type === 'string' ? image.mime_type : 'image/jpeg',
           raw: message
         };
+        return;
+      }
+      // A server from before the binary form (this page can be open next to
+      // one): the picture as base64 in the message.
+      const legacy = payload.image_base64;
+      if (typeof legacy === 'string' && legacy) {
+        try {
+          const bytes = Uint8Array.from(atob(legacy), (c) => c.charCodeAt(0));
+          this.pendingPicture = {
+            id: String(message.id || generateUUIDv4()),
+            text: extractText(message),
+            mime: typeof payload.mime_type === 'string' ? payload.mime_type : 'image/jpeg',
+            raw: message
+          };
+          this.handlePicture(bytes.buffer);
+        } catch {
+          // not base64: no picture to show
+        }
         return;
       }
     }

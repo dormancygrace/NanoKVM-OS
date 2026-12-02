@@ -1,0 +1,77 @@
+Consume unregistered interleaved frames by their declared length (rgaufman/live555 d103f7e7).
+
+--- a/liveMedia/RTPInterface.cpp
++++ b/liveMedia/RTPInterface.cpp
+@@ -1,3 +1,4 @@
++#include <algorithm>
+ /**********
+ This library is free software; you can redistribute it and/or modify it under
+ the terms of the GNU Lesser General Public License as published by the
+@@ -212,6 +213,7 @@
+   HashTable* fSubChannelHashTable;
+   ServerRequestAlternativeByteHandler* fServerRequestAlternativeByteHandler;
+   void* fServerRequestAlternativeByteHandlerClientData;
++  u_int16_t fSkipRemaining = 0;
+   u_int8_t fStreamChannelId, fSizeByte1;
+   Boolean fReadErrorOccurred, fDeleteMyselfNext, fAreInReadHandlerLoop;
+   enum { AWAITING_DOLLAR, AWAITING_STREAM_CHANNEL_ID, AWAITING_SIZE1, AWAITING_SIZE2, AWAITING_PACKET_DATA } fTCPReadingState;
+@@ -675,18 +677,25 @@
+   u_int8_t c;
+   struct sockaddr_storage dummy; // not used
+   if (fTCPReadingState != AWAITING_PACKET_DATA) {
++    unsigned char discard[512];
++    unsigned char* dest = fSkipRemaining ? discard : &c;
++    unsigned count = fSkipRemaining ? std::min<unsigned>(fSkipRemaining, sizeof discard) : 1;
+     int result = (fTLSState != NULL && fTLSState->isNeeded)
+-      ? fTLSState->read(&c, 1)
+-      : readSocket(fEnv, fOurSocketNum, &c, 1, dummy);
++      ? fTLSState->read(dest, count)
++      : readSocket(fEnv, fOurSocketNum, dest, count, dummy);
+     if (result == 0) { // There was no more data to read
+       return False;
+-    } else if (result != 1) { // error reading TCP socket, so we will no longer handle it
++    } else if (result < 0) { // error reading TCP socket, so we will no longer handle it
+ #ifdef DEBUG_RECEIVE
+       fprintf(stderr, "SocketDescriptor(socket %d)::tcpReadHandler(): readSocket(1 byte) returned %d (error)\n", fOurSocketNum, result);
+ #endif
+       fReadErrorOccurred = True;
+       fDeleteMyselfNext = True;
+       return False;
++    }
++    if (fSkipRemaining) {
++      fSkipRemaining -= result;
++      return True;
+     }
+   }
+ 
+@@ -709,16 +718,8 @@
+     }
+     case AWAITING_STREAM_CHANNEL_ID: {
+       // The byte that we read is the stream channel id.
+-      if (lookupRTPInterface(c) != NULL) { // sanity check
+-	fStreamChannelId = c;
+-	fTCPReadingState = AWAITING_SIZE1;
+-      } else {
+-	// This wasn't a stream channel id that we expected.  We're (somehow) in a strange state.  Try to recover:
+-#ifdef DEBUG_RECEIVE
+-	fprintf(stderr, "SocketDescriptor(socket %d)::tcpReadHandler(): Saw nonexistent stream channel id: 0x%02x\n", fOurSocketNum, c);
+-#endif
+-	fTCPReadingState = AWAITING_DOLLAR;
+-      }
++      fStreamChannelId = c;
++      fTCPReadingState = AWAITING_SIZE1;
+       break;
+     }
+     case AWAITING_SIZE1: {
+@@ -738,6 +739,11 @@
+ 	rtpInterface->fNextTCPReadStreamSocketNum = fOurSocketNum;
+ 	rtpInterface->fNextTCPReadStreamChannelId = fStreamChannelId;
+ 	rtpInterface->fNextTCPReadTLSState = fTLSState;
++      } else {
++        // The track may have been removed. Resume RTSP only at the next frame boundary.
++        fSkipRemaining = size;
++        fTCPReadingState = AWAITING_DOLLAR;
++        break;
+       }
+       fTCPReadingState = AWAITING_PACKET_DATA;
+       break;

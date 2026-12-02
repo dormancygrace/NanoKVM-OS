@@ -121,14 +121,16 @@ wait_gone() {
 
 # Stops the client and waits until it has exited, which is after its deconfig
 # hook (udhcpc waits for its script): the PID file stays until then, so no new
-# client starts while the old one still removes its lease and address.
+# client starts while the old one still removes its lease and address. With
+# $1, at most $1 tenths of a second: then it fails and keeps the PID file, so
+# the next start still waits for that client.
 stop_dhcp() {
     [ -f "$NANOKVM_ETH_DHCP_PID" ] || return 0
     pid=$(cat "$NANOKVM_ETH_DHCP_PID")
     kill "$pid" 2>/dev/null || true
     if ! wait_gone "$pid" 30; then
         logger -t S30eth "waiting for DHCP client $pid to release its lease"
-        wait_gone "$pid"
+        wait_gone "$pid" "${1:+$(($1 - 30))}" || return 1
     fi
     rm -f "$NANOKVM_ETH_DHCP_PID"
 }
@@ -281,7 +283,9 @@ stop() {
         "$NANOKVM_IPV6_INIT" down eth0 || return 1
     fi
     stop_link_watch
-    stop_dhcp
+    # A stop (shutdown included) does not hang on a client whose deconfig
+    # hangs: 10 s, then it goes on; the PID file stays for the next start.
+    stop_dhcp 100 || echo "DHCP client still releasing its lease; continuing" >&2
     remove_vlan
     "$NANOKVM_IP" addr flush dev eth0 || true
     "$NANOKVM_IP" link set dev eth0 down

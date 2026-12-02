@@ -776,13 +776,14 @@ server() {
 
 # Web UI. npm packages are checked against pnpm-lock.yaml.
 web() {
-    local w=$out/web node store=${NANOKVM_PNPM_STORE:-$dl/pnpm-store}
+    local w=$out/web node pnpm store=${NANOKVM_PNPM_STORE:-$dl/pnpm-store}
     node=$(lock node | awk '{ print $2 }')
     node=${node##*/}
+    pnpm=$(lock pnpm | awk '{ print $2 }')
     rm -rf "$w" "${img:?}/web"
     mkdir -p "$w/src" "$store" "$img"
     tar -xJf "$dl/$node" -C "$w"
-    tar -xzf "$dl/exe.linux-x64-12.8.1.tgz" -C "$w"
+    tar -xzf "$dl/${pnpm##*/}" -C "$w"
     (cd "$repo/web" && tar --exclude=./node_modules --exclude=./dist -cf - .) | tar -xf - -C "$w/src"
     (
         export PATH=$w/${node%.tar.xz}/bin:$PATH

@@ -46,8 +46,11 @@ constexpr const char *no_text_reader =
 
 // Protocol versions the Go SDK negotiates, newest first.
 const std::vector<std::string> supported_versions = {"2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"};
+// The newest version this server speaks (the _meta request form): the one .github/upstream-watch.json compares with
+// the latest dated MCP specification.
 constexpr const char *version_new = "2026-07-28";
 constexpr const char *version_default = "2025-03-26";
+// The newest version of the initialize era: what initialize answers for an unknown or a newer request.
 constexpr const char *version_latest = "2025-11-25";
 
 // --- Config ---
@@ -585,8 +588,24 @@ std::string result_object(bool modern, const std::string &fields)
 	return "{" + modern_head() + (fields.empty() ? "" : ",") + fields + "}";
 }
 
-// The versions the 2026-07-28 request form (a version in each request's _meta) is spoken in.
-const std::vector<std::string> modern_versions = {"2026-07-28"};
+// The versions the 2026-07-28 request form (a version in each request's _meta) is spoken in: version_new, the
+// constant the upstream watch reads.
+const std::vector<std::string> modern_versions = {version_new};
+
+// A message's params._meta object, or null.
+const Value *message_meta(const Message &m)
+{
+	const Value *meta = m.params && m.params->is_object() ? m.params->get("_meta") : nullptr;
+	return meta && meta->is_object() ? meta : nullptr;
+}
+
+// The protocol version in a message's _meta, "" when there is none.
+std::string meta_protocol_version(const Message &m)
+{
+	if (const Value *meta = message_meta(m))
+		if (auto v = meta->get("io.modelcontextprotocol/protocolVersion"); v && v->is_string()) return v->str;
+	return {};
+}
 
 // The 2026-07-28 methods a client may call here: the server advertises tools only, so the prompt, resource and
 // completion methods are not there, and the methods of the initialize era (initialize, ping, logging/setLevel,
@@ -1992,12 +2011,6 @@ HttpResponse serve(const HttpRequest &req, Devices &devices)
 	if (req.loopback && !loopback_host(req.host)) return text_error(403, "Forbidden: invalid Host header " + text::quote(req.host));
 
 	std::string version = req.header("Mcp-Protocol-Version");
-	if (!version.empty() && std::find(supported_versions.begin(), supported_versions.end(), version) == supported_versions.end() &&
-	    version < version_new) {
-		std::string list;
-		for (const auto &v : supported_versions) list += (list.empty() ? "" : ",") + v;
-		return text_error(400, "Bad Request: Unsupported protocol version (supported versions: " + list + ")");
-	}
 	if (req.method != "POST") {
 		auto r = text_error(405, "Method Not Allowed");
 		r.allow = "POST";
@@ -2021,8 +2034,6 @@ HttpResponse serve(const HttpRequest &req, Devices &devices)
 	}
 	if (!json_ok || !stream_ok) return text_error(400, "Accept must contain both 'application/json' and 'text/event-stream'");
 	if (req.body.size() > max_request_body) return text_error(413, "request body exceeds " + std::to_string(max_request_body) + " bytes");
-	// 2026-07-28 has no stream resumption: a Last-Event-ID is ignored there.
-	if (version < version_new && !req.header_values("Last-Event-ID").empty()) return text_error(400, "can't send Last-Event-ID for POST request");
 	if (req.body.empty()) return text_error(400, "POST requires a non-empty body");
 
 	// An array of messages, else one message. The parsed request stays here: the messages point into it.
@@ -2044,6 +2055,19 @@ HttpResponse serve(const HttpRequest &req, Devices &devices)
 			messages.push_back(std::move(m));
 		}
 	}
+	// The 2026-07-28 form is told by the header's version or by a version in a message's _meta, whatever its date:
+	// its version errors are JSON-RPC (-32022 below), and it has no stream resumption, so a Last-Event-ID is
+	// ignored. The initialize-era form keeps the plain-text answers.
+	bool modern_form = version >= version_new;
+	for (const auto &m : messages) modern_form = modern_form || !meta_protocol_version(m).empty();
+	if (!modern_form) {
+		if (!version.empty() && std::find(supported_versions.begin(), supported_versions.end(), version) == supported_versions.end()) {
+			std::string list;
+			for (const auto &v : supported_versions) list += (list.empty() ? "" : ",") + v;
+			return text_error(400, "Bad Request: Unsupported protocol version (supported versions: " + list + ")");
+		}
+		if (!req.header_values("Last-Event-ID").empty()) return text_error(400, "can't send Last-Event-ID for POST request");
+	}
 	std::string effective = version.empty() ? version_default : version;
 	if (batch && effective >= "2025-06-18")
 		return text_error(400, "JSON-RPC batching is not supported in 2025-06-18 and later (request version: " + effective + ")");
@@ -2052,11 +2076,8 @@ HttpResponse serve(const HttpRequest &req, Devices &devices)
 	for (const auto &m : messages) {
 		if (!m.request) continue;
 		bool is_call = m.id.kind != Id::Kind::none;
-		const Value *meta = m.params && m.params->is_object() ? m.params->get("_meta") : nullptr;
-		if (meta && !meta->is_object()) meta = nullptr;
-		std::string meta_version;
-		if (meta)
-			if (auto v = meta->get("io.modelcontextprotocol/protocolVersion"); v && v->is_string()) meta_version = v->str;
+		const Value *meta = message_meta(m);
+		std::string meta_version = meta_protocol_version(m);
 		// The 2026-07-28 protocol: each call carries the version in _meta and in the header, and the method (and
 		// the tool) in headers too. Its errors are JSON-RPC errors with their own HTTP status.
 		if (is_call && (effective >= version_new || !meta_version.empty())) {

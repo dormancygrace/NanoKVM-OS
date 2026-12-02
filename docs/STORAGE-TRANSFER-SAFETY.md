@@ -56,13 +56,20 @@ The image downloader also takes a magnet link (in the URL field) or a .torrent f
 runs `nkos-torrent`, a helper on Transmission's libtransmission, as a child process like curl: at nice 10, killed
 with the server, and gone when the download ends. A torrent that crashes the engine does not take the server down.
 
-- Nothing reaches the card before the checks. A magnet link's metadata arrives with the session on the tmpfs
-  (`/run/nanokvm-torrent`); the torrent is then added again, paused, from that metadata. The server picks the
-  image among the torrent's files (an .iso or .img file; a torrent with several takes `file` naming one in the
-  API), checks its name and that no drive uses it, and checks the free space against the same 128 MiB reserve,
-  before the helper downloads that one file.
-- Every piece is checked against the torrent's hash before it counts; the finished file is checked as an upload
-  is (ISO 9660/UDF or whole 512-byte sectors) and renamed into place like a URL download. Partial files lie in the
+- Nothing reaches the card before the checks. A magnet link's metadata arrives in a session of its own on the
+  tmpfs (`/run/nanokvm-torrent`); the helper keeps a copy of it in memory, closes that session and opens the
+  download, paused, from the copy. The images are the torrent's .iso files and its .img files of whole 512-byte
+  sectors, empty ones left out. With one, it is taken; with several, the status lists them (index, path, size)
+  and the download waits until the web (`/api/download/torrent/select`, by index) chooses one or more. Two chosen
+  images cannot share a name, since each keeps its file name in the image directory.
+- Each chosen image's name is checked, and that no drive uses it. The free space is checked against the same
+  128 MiB reserve, counting more than the chosen files: a piece that spans the edge of a chosen file is written
+  whole, so its neighbour's file gets that part too, and on exFAT (no sparse files) the neighbour takes everything
+  from its start up to there. Only then does the helper download the chosen files.
+- Every piece is checked against the torrent's hash before it counts; each finished image is checked as an upload
+  is (ISO 9660/UDF or whole 512-byte sectors), all of them before the first is renamed into place like a URL
+  download. A SHA-256 given with the torrent allows one image to be chosen and is checked on it before it goes into
+  place; a mismatch ends in `checksum_failed`. Partial files lie in the
   hidden `.nanokvm-torrent` directory of the data directory, which the image list skips and every end of a
   download, failed and cancelled ones included, removes.
 - While it downloads, the device uploads at most 100 KB/s to its peers, which expect it, and it stops at

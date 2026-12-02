@@ -64,7 +64,8 @@ void jwt_tests()
 		return "{\"username\":\"" + user + "\",\"tokenVersion\":" + std::to_string(version) + ",\"sub\":\"" + sub +
 		       "\",\"exp\":" + std::to_string(std::time(nullptr) + exp) + extra + "}";
 	};
-	auto own = auth::parse(auth::generate("admin", 7));
+	auto jwt = auth::generate("admin", 7);
+	auto own = jwt ? auth::parse(*jwt) : std::nullopt;
 	CHECK(own && own->username == "admin" && own->token_version == 7);
 	CHECK(auth::parse(token(hs256, claims("admin", "admin", 1, 3600))), "control: a well-formed token");
 	struct Case {

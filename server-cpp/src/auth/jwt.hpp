@@ -18,7 +18,7 @@ struct Token {
 };
 
 // A new token for username, valid for the configured refresh duration.
-std::string generate(const std::string &username, std::uint64_t token_version);
+std::optional<std::string> generate(const std::string &username, std::uint64_t token_version);
 
 // The claims of a valid token: HS256 with the secret, exp present and not passed, nbf (if any) passed, and
 // sub equal to a non-empty username with a non-zero tokenVersion. nullopt otherwise.

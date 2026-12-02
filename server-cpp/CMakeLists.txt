@@ -48,7 +48,7 @@ foreach(v LWS_ROOT OPENSSL_ROOT GLAZE_ROOT RYML_HEADER MULTIPART_ROOT KVM_INCLUD
   endif()
 endforeach()
 
-# live555: the RTSP server of the video stream (src/video/rtsp.cpp). Without OpenSSL: no RTSP over TLS or SRTP.
+# live555: the RTSP server of the video stream (src/video/rtsp.cpp).
 set(LIVE555_DIRS liveMedia groupsock UsageEnvironment BasicUsageEnvironment)
 set(LIVE555_SOURCES)
 set(LIVE555_INCLUDES)
@@ -59,8 +59,9 @@ foreach(d ${LIVE555_DIRS})
 endforeach()
 add_library(live555 STATIC ${LIVE555_SOURCES})
 target_include_directories(live555 PUBLIC ${LIVE555_INCLUDES})
-target_compile_definitions(live555 PRIVATE SOCKLEN_T=socklen_t NO_OPENSSL=1 _LARGEFILE_SOURCE=1 _FILE_OFFSET_BITS=64 BSD=1)
-target_compile_definitions(live555 PUBLIC NO_OPENSSL=1)
+target_compile_definitions(live555 PRIVATE SOCKLEN_T=socklen_t _LARGEFILE_SOURCE=1 _FILE_OFFSET_BITS=64 BSD=1)
+target_include_directories(live555 PUBLIC ${OPENSSL_ROOT}/include)
+target_link_libraries(live555 PUBLIC ${OPENSSL_ROOT}/libssl.so ${OPENSSL_ROOT}/libcrypto.so)
 set_target_properties(live555 PROPERTIES CXX_STANDARD 20 POSITION_INDEPENDENT_CODE ON)
 target_compile_options(live555 PRIVATE -w)
 # Three live555 files each define their own enum MPEGParseState with different values. The whole program is

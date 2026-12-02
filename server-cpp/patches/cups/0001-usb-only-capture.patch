@@ -154,12 +154,14 @@ Subject: Restrict the IPP output device to USB-submitted documents
    {
     /*
      * Got an error while reading the print data, so abort this job.
-@@ -3631,21 +3592,7 @@
+@@ -3631,20 +3592,19 @@
    if (!ra || cupsArrayFind(ra, "printer-current-time"))
      ippAddDate(client->response, IPP_TAG_PRINTER, "printer-current-time", ippTimeToDate(time(NULL)));
  
--  if (!ra || cupsArrayFind(ra, "printer-icons"))
--  {
++
++
+   if (!ra || cupsArrayFind(ra, "printer-icons"))
+   {
 -    char	uris[3][1024];		/* Buffers for URIs */
 -    const char	*values[3];		/* Values for attribute */
 -
@@ -172,12 +174,19 @@ Subject: Restrict the IPP output device to USB-submitted documents
 -    values[2] = uris[2];
 -
 -    ippAddStrings(client->response, IPP_TAG_PRINTER, IPP_TAG_URI, "printer-icons", 3, NULL, values);
--  }
-+
++    char uri[1024];
++    httpAssembleURI(HTTP_URI_CODING_ALL, uri, sizeof(uri), WEB_SCHEME, NULL, client->host_field, client->host_port, "/icon.png");
++    ippAddString(client->response, IPP_TAG_PRINTER, IPP_TAG_URI, "printer-icons", NULL, uri);
++  }
++  if (!ra || cupsArrayFind(ra, "printer-supply-info-uri"))
++  {
++    char uri[1024];
++    httpAssembleURI(HTTP_URI_CODING_ALL, uri, sizeof(uri), WEB_SCHEME, NULL, client->host_field, client->host_port, "/");
++    ippAddString(client->response, IPP_TAG_PRINTER, IPP_TAG_URI, "printer-supply-info-uri", NULL, uri);
+   }
  
    if (!ra || cupsArrayFind(ra, "printer-more-info"))
-   {
-@@ -3654,6 +3601,7 @@
+@@ -3654,6 +3614,7 @@
      httpAssembleURI(HTTP_URI_CODING_ALL, uri, sizeof(uri), WEB_SCHEME, NULL, client->host_field, client->host_port, "/");
      ippAddString(client->response, IPP_TAG_PRINTER, IPP_TAG_URI, "printer-more-info", NULL, uri);
    }
@@ -185,7 +194,7 @@ Subject: Restrict the IPP output device to USB-submitted documents
  
    if (!ra || cupsArrayFind(ra, "printer-state"))
      ippAddInteger(client->response, IPP_TAG_PRINTER, IPP_TAG_ENUM, "printer-state", (int)printer->state);
-@@ -3698,21 +3646,7 @@
+@@ -3698,21 +3659,7 @@
      }
    }
  
@@ -208,7 +217,7 @@ Subject: Restrict the IPP output device to USB-submitted documents
  
    if (!ra || cupsArrayFind(ra, "printer-up-time"))
      ippAddInteger(client->response, IPP_TAG_PRINTER, IPP_TAG_INTEGER, "printer-up-time", (int)(time(NULL) - printer->start_time));
-@@ -4518,8 +4452,7 @@
+@@ -4518,8 +4465,7 @@
    {
      "black_1",
      "sgray_8",
@@ -218,7 +227,16 @@ Subject: Restrict the IPP output device to USB-submitted documents
    };
    static const char * const sides_supported[] =
    {					/* sides-supported values */
-@@ -5094,8 +5027,7 @@
+@@ -4946,7 +4892,7 @@
+ 
+     if (ppm_color > 0 && duplex)
+       ippAddString(attrs, IPP_TAG_PRINTER, IPP_CONST_TAG(IPP_TAG_KEYWORD), "pwg-raster-document-sheet-back", NULL, "rotated");
+-    else if (duplex)
++    else
+       ippAddString(attrs, IPP_TAG_PRINTER, IPP_CONST_TAG(IPP_TAG_KEYWORD), "pwg-raster-document-sheet-back", NULL, "normal");
+ 
+     if (ppm_color > 0)
+@@ -5094,8 +5040,7 @@
    {
      "black_1",
      "sgray_8",
@@ -228,7 +246,7 @@ Subject: Restrict the IPP output device to USB-submitted documents
    };
    static const char * const sides_supported[] =
    {					/* sides-supported values */
-@@ -6017,6 +5949,7 @@
+@@ -6017,6 +5962,7 @@
      return (0);
    }
  
@@ -236,31 +254,61 @@ Subject: Restrict the IPP output device to USB-submitted documents
    strlcpy(client->host_field, httpGetField(client->http, HTTP_FIELD_HOST), sizeof(client->host_field));
    if ((ptr = strrchr(client->host_field, ':')) != NULL)
    {
-@@ -6079,6 +6012,23 @@
+@@ -6079,6 +6025,53 @@
   /*
    * Handle new transfers...
    */
 +
-+  if ((client->operation == HTTP_STATE_GET || client->operation == HTTP_STATE_HEAD) &&
-+      !strcmp(client->uri, "/"))
++  if (client->operation == HTTP_STATE_GET || client->operation == HTTP_STATE_HEAD)
 +  {
-+    static const char info[] = "NanoKVM PDF printer\n";
-+    if (!respond_http(client, HTTP_STATUS_OK, NULL, "text/plain", sizeof(info) - 1))
++    static const char info[] = "NanoKVM PDF printer. This virtual printer uses no ink or toner.\n";
++    const char *data, *type;
++    size_t length;
++
++    if (!strcmp(client->uri, "/icon.png"))
++    {
++      data = (const char *)printer_png;
++      length = sizeof(printer_png);
++      type = "image/png";
++    }
++    else if (!strcmp(client->uri, "/"))
++    {
++      data = info;
++      length = sizeof(info) - 1;
++      type = "text/plain";
++    }
++    else
++      return (respond_http(client, HTTP_STATUS_NOT_FOUND, NULL, NULL, 0));
++
++    if (!respond_http(client, HTTP_STATUS_OK, NULL, type, length))
 +      return (0);
-+    return (client->operation == HTTP_STATE_HEAD ||
-+            httpWrite2(client->http, info, sizeof(info) - 1) == sizeof(info) - 1);
++    if (client->operation == HTTP_STATE_HEAD)
++      return (1);
++    return (httpWrite2(client->http, data, length) == (ssize_t)length &&
++            httpFlushWrite(client->http) >= 0);
 +  }
 +
-+  if (client->operation != HTTP_STATE_POST ||
-+      (strcmp(client->uri, "/ipp/print") && strncmp(client->uri, "/ipp/print/", 11)))
++  if (client->operation != HTTP_STATE_POST)
++    return (respond_http(client, HTTP_STATUS_METHOD_NOT_ALLOWED, NULL, NULL, 0));
++
++  if ((strcmp(client->uri, "/ipp/print") && strncmp(client->uri, "/ipp/print/", 11)) ||
++      strcmp(httpGetField(client->http, HTTP_FIELD_CONTENT_TYPE), "application/ipp"))
 +  {
-+    respond_http(client, HTTP_STATUS_NOT_FOUND, NULL, NULL, 0);
-+    return (0);
++    /* A USB interface is a persistent stream. Finish discovery probes (e.g.
++       /ipp/faxout) before the host reuses the same bulk endpoint pair. */
++    char discard[4096];
++    ssize_t bytes;
++    if (httpGetExpect(client->http) == HTTP_STATUS_CONTINUE &&
++        !respond_http(client, HTTP_STATUS_CONTINUE, NULL, NULL, 0))
++      return (0);
++    while ((bytes = httpRead2(client->http, discard, sizeof(discard))) > 0)
++      ;
++    return (bytes == 0 && respond_http(client, HTTP_STATUS_NOT_FOUND, NULL, NULL, 0));
 +  }
  
    switch (client->operation)
    {
-@@ -6555,10 +6505,6 @@
+@@ -6555,10 +6548,6 @@
  		ipp_print_job(client);
  		break;
  
@@ -271,7 +319,7 @@ Subject: Restrict the IPP output device to USB-submitted documents
  	    case IPP_OP_VALIDATE_JOB :
  		ipp_validate_job(client);
  		break;
-@@ -6569,10 +6515,6 @@
+@@ -6569,10 +6558,6 @@
  
  	    case IPP_OP_SEND_DOCUMENT :
  		ipp_send_document(client);
@@ -282,14 +330,27 @@ Subject: Restrict the IPP output device to USB-submitted documents
  		break;
  
  	    case IPP_OP_CANCEL_JOB :
-@@ -7077,6 +7019,10 @@
-     job->state = IPP_JSTATE_CANCELED;
+@@ -7078,6 +7063,10 @@
    else if (job->state == IPP_JSTATE_PROCESSING)
      job->state = IPP_JSTATE_COMPLETED;
-+
+ 
 +  if (job->filename)
 +    unlink(job->filename);  /* Only the administrator's PDF queue is persistent. */
 +
- 
++
    error:
  
+   job->completed           = time(NULL);
+@@ -7577,10 +7566,8 @@
+     * Send a plain text message.
+     */
+ 
+-    if (httpPrintf(client->http, "%s", message) < 0)
+-      return (0);
+-
+-    if (httpWrite2(client->http, "", 0) < 0)
++    if (client->operation != HTTP_STATE_HEAD &&
++        httpWrite2(client->http, message, length) != (ssize_t)length)
+       return (0);
+   }
+   else if (client->response)

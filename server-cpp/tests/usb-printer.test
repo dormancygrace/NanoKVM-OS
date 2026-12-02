@@ -11,6 +11,9 @@
   EXPECT document-format-supported WITH-VALUE image/pwg-raster
   EXPECT document-format-supported WITH-VALUE image/urf
   EXPECT document-format-supported WITH-VALUE image/jpeg
+  EXPECT printer-icons OF-TYPE uri
+  EXPECT printer-supply-info-uri OF-TYPE uri
+  EXPECT pwg-raster-document-sheet-back WITH-VALUE normal
   EXPECT printer-uuid OF-TYPE uri
 }
 {

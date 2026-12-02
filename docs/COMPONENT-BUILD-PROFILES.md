@@ -7,7 +7,7 @@ optimization level.
 | --- | --- | --- |
 | Linux and matching modules, including UAC | GCC 16.2, -O3, thead-c906, lp64 | Compiler vectorization off; LTO off |
 | Media libraries, MMF/capture, JSON/miniz and kvm_system | GCC 16.2, -O2, thead-c906, lp64d | Compiler vectorization off |
-| NanoKVM-Server and its helpers (server-cpp), with libdatachannel, libwebsockets, libjpeg-turbo, libspng and live555 | GCC 16.2, -O2 server profile, thead-c906, lp64d | Compiler vectorization off; LTO across the server and these static libraries, optimized with the recorded execution profile server-cpp/profile (both added by server-cpp/build.sh). The build uses the same profile for its link-time copy of libcurl. The device loads Alpine’s libcurl.so.4. |
+| NanoKVM-Server and its helpers (server-cpp), with libdatachannel, libwebsockets, libjpeg-turbo, libspng and live555 | GCC 16.2, -O2 server profile, thead-c906, lp64d | Compiler vectorization off; LTO across the server and these static libraries, optimized with the recorded execution profile server-cpp/profile (both added by server-cpp/build.sh). The build uses the same profile for its link-time copy of libcurl. The device loads Alpine’s libcurl.so.4. The BitTorrent helper nkos-torrent and its libtransmission are built at -Os on top (a download waits on the network; the piece hashes are OpenSSL’s). |
 | Source-owned network tools and private musl | GCC -O2 source profile | Compiler vectorization off |
 | BusyBox of the initramfs | GCC -Oz (BusyBox's own Makefile.flags comes after the profile) | Compiler vectorization off |
 | tinyalsa and usb-audio-capture | GCC -O2 audio profile | Compiler vectorization off |

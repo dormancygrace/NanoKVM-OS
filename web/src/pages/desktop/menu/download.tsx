@@ -1,18 +1,21 @@
 import { ChangeEvent, useEffect, useEffectEvent, useRef, useState } from 'react';
-import { Button, Divider, Input } from 'antd';
-import type { InputRef, PopoverProps } from 'antd';
+import { Button, Divider, Input, Tree } from 'antd';
+import type { InputRef, PopoverProps, TreeDataNode } from 'antd';
 import clsx from 'clsx';
 import { useSetAtom } from 'jotai';
-import { DownloadIcon } from 'lucide-react';
+import { DownloadIcon, FileIcon, FolderIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import {
   cancelDownloadImage,
   checkImageUpload,
   downloadImage,
+  downloadTorrent,
   imageEnabled,
+  selectTorrentImages,
   statusImage
 } from '@/api/download.ts';
+import type { TorrentChoice, TorrentPeers } from '@/api/download.ts';
 import { notifyAuthExpired } from '@/lib/auth-events.ts';
 import { readTransferProgress, transferBytes } from '@/lib/download-progress';
 import { pollWhileVisible } from '@/lib/visible-poll.ts';
@@ -22,6 +25,65 @@ import { MenuItem } from '@/components/menu-item.tsx';
 import './download-progress.css';
 
 const imageUpdatedEvent = 'nanokvm:image-updated';
+const isTorrentFile = (name: string) => /\.torrent$/i.test(name);
+const isImageOrTorrent = (name: string) => /\.(iso|img|torrent)$/i.test(name);
+// The server takes a body of at most 8 MiB: 6 MiB become 8 MiB of base64, less room for the JSON around it.
+const maxTorrentFile = (6 << 20) - (64 << 10);
+
+// A torrent's images as a tree of its directories: a directory's key is "dir:" and its path, an image's key its
+// index in the torrent.
+function choiceTree(choices: TorrentChoice[]): TreeDataNode[] {
+  const root: TreeDataNode[] = [];
+  const dirs = new Map<string, TreeDataNode[]>();
+  for (const c of choices) {
+    const parts = c.path.split('/');
+    let level = root;
+    for (let i = 0; i < parts.length - 1; i++) {
+      const key = `dir:${parts.slice(0, i + 1).join('/')}`;
+      let children = dirs.get(key);
+      if (!children) {
+        children = [];
+        dirs.set(key, children);
+        level.push({
+          key,
+          title: (
+            <span className="flex min-w-0 items-start gap-1.5">
+              <FolderIcon size={14} className="shrink-0 text-amber-400" />
+              <span className="min-w-0 break-all" title={parts[i]}>
+                {parts[i]}
+              </span>
+            </span>
+          ),
+          children
+        });
+      }
+      level = children;
+    }
+    level.push({
+      key: String(c.index),
+      isLeaf: true,
+      title: (
+        <span className="flex min-w-0 items-start gap-1.5">
+          <FileIcon size={14} className="shrink-0 text-neutral-400" />
+          <span className="min-w-0 flex-1 break-all" title={c.path}>
+            {parts[parts.length - 1]}
+          </span>
+          <span className="shrink-0 text-neutral-400 tabular-nums">{transferBytes(c.size)}</span>
+        </span>
+      )
+    });
+  }
+  return root;
+}
+
+async function torrentBase64(file: File) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+}
 
 // label, className, placement: the button outside a toolbar (see MenuItem).
 export const DownloadImage = ({
@@ -48,6 +110,15 @@ export const DownloadImage = ({
   const [checkingFile, setCheckingFile] = useState(false);
   const [diskCheckFailed, setDiskCheckFailed] = useState(false);
   const [popoverKey, setPopoverKey] = useState(0);
+  // A torrent's images while it waits for a choice, and the indices ticked.
+  const [choices, setChoices] = useState<TorrentChoice[]>([]);
+  const [picked, setPicked] = useState<number[]>([]);
+  const [choosing, setChoosing] = useState(false);
+  const [fetchingMetadata, setFetchingMetadata] = useState(false);
+  // Why the server refused a choice: kept apart from the log, which every status poll clears.
+  const [choiceError, setChoiceError] = useState('');
+  const [peers, setPeers] = useState<TorrentPeers | null>(null);
+  const choicesKey = useRef('');
 
   const inputRef = useRef<InputRef>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -168,14 +239,18 @@ export const DownloadImage = ({
         if (rsp.data.status) {
           setStatus(rsp.data.status);
           if (rsp.data.status === 'in_progress') {
-            const isRemoteDownload = /^https?:\/\//.test(rsp.data.file);
+            const isUrl = /^https?:\/\//.test(rsp.data.file);
+            const isRemoteDownload = isUrl || rsp.data.torrent === true;
             remoteDownloadActive.current = isRemoteDownload;
             setIsRemoteDownloading(isRemoteDownload);
             setProgress(readTransferProgress(rsp.data));
             setTransferName(rsp.data.file || '');
             setLog('');
-            if (isRemoteDownload) setInput(rsp.data.file);
+            if (isUrl) setInput(rsp.data.file);
           }
+          showChoices(rsp.data.status === 'in_progress' ? (rsp.data.choices ?? []) : []);
+          setFetchingMetadata(rsp.data.status === 'in_progress' && rsp.data.metadata === true);
+          setPeers(rsp.data.status === 'in_progress' ? (rsp.data.peers ?? null) : null);
           if (rsp.data.status === 'checksum_failed') {
             remoteDownloadActive.current = false;
             setIsRemoteDownloading(false);
@@ -210,12 +285,48 @@ export const DownloadImage = ({
       });
   }
 
+  // The same images as before keep what is ticked.
+  function showChoices(next: TorrentChoice[]) {
+    const key = next.map((c) => c.index).join(',');
+    if (key === choicesKey.current) return;
+    choicesKey.current = key;
+    setChoices(next);
+    setPicked([]);
+    setChoiceError('');
+  }
+
+  function chooseImages() {
+    if (picked.length === 0 || choosing) return;
+    setChoosing(true);
+    selectTorrentImages(picked)
+      .then((rsp) => {
+        if (rsp.code !== 0) {
+          setChoiceError(rsp.msg || t('download.failed'));
+          return;
+        }
+        setChoiceError('');
+        choicesKey.current = '';
+        setChoices([]);
+        setPicked([]);
+      })
+      .catch(() => setChoiceError(t('download.failed')))
+      .finally(() => setChoosing(false));
+  }
+
   function download(url?: string) {
     if (!url) return;
-
     const checksum = getValidatedSHA256();
     if (checksum === null) return;
+    const trimmed = url.trim();
+    if (trimmed.startsWith('magnet:')) {
+      startRemote(() => downloadTorrent({ magnet: trimmed, sha256sum: checksum }), trimmed);
+      return;
+    }
+    startRemote(() => downloadImage(url, checksum), url);
+  }
 
+  // A download the device makes itself (a URL or a torrent): its status is polled once the request has created it.
+  function startRemote(request: () => Promise<{ code: number; msg: string }>, name: string) {
     // Invalidate the status request started when the popover was opened.
     // Start polling only after the download request has created the server-side
     // download state, otherwise the first response can still be `idle`.
@@ -226,9 +337,9 @@ export const DownloadImage = ({
     setStatus('in_progress');
     setLog('');
     setProgress(readTransferProgress());
-    setTransferName(url);
+    setTransferName(name);
 
-    downloadImage(url, checksum)
+    request()
       .then((rsp) => {
         if (requestGeneration !== downloadRequestGeneration.current) return;
 
@@ -283,8 +394,32 @@ export const DownloadImage = ({
       });
   }
 
+  async function startTorrentFile(file: File) {
+    if (file.size > maxTorrentFile) {
+      setStatus('failed');
+      setLog(t('download.torrentTooLarge'));
+      return;
+    }
+    const checksum = getValidatedSHA256();
+    if (checksum === null) return;
+    let torrent: string;
+    try {
+      torrent = await torrentBase64(file);
+    } catch {
+      setStatus('failed');
+      setLog(t('download.failed'));
+      return;
+    }
+    setSelectedFile(null);
+    startRemote(() => downloadTorrent({ torrent, sha256sum: checksum }), file.name);
+  }
+
   async function checkAndUpload(file: File | null) {
     if (!file || checkingFile) return;
+    if (isTorrentFile(file.name)) {
+      await startTorrentFile(file);
+      return;
+    }
     const generation = downloadRequestGeneration.current;
     setCheckingFile(true);
     try {
@@ -302,9 +437,9 @@ export const DownloadImage = ({
 
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0] ?? null;
-    if (!file || !/\.(iso|img)$/i.test(file.name)) {
+    if (!file || !isImageOrTorrent(file.name)) {
       setStatus('failed');
-      setLog(t('download.imageFileRequired'));
+      setLog(t('download.imageOrTorrentRequired'));
       return;
     }
     setIsRemoteDownloading(false);
@@ -397,7 +532,15 @@ export const DownloadImage = ({
   }
 
   const content = (
-    <div key={popoverKey} className="w-[min(360px,calc(100vw-4.5rem))] min-w-0">
+    <div
+      key={popoverKey}
+      className={clsx(
+        'min-w-0',
+        choices.length > 0
+          ? 'w-[min(560px,calc(100vw-4.5rem))]'
+          : 'w-[min(360px,calc(100vw-4.5rem))]'
+      )}
+    >
       <div className="flex items-center justify-between px-1">
         <span className="text-base font-bold text-neutral-300">{t('download.title')}</span>
       </div>
@@ -435,6 +578,7 @@ export const DownloadImage = ({
                 value={input}
                 onChange={handleChange}
                 disabled={status === 'in_progress'}
+                placeholder={t('download.inputPlaceholder')}
                 className="min-w-0 flex-1"
               />
               <Button
@@ -480,9 +624,9 @@ export const DownloadImage = ({
                   e.preventDefault();
                   setIsDragging(false);
                   const file = e.dataTransfer.files?.[0] ?? null;
-                  if (!file || !/\.(iso|img)$/i.test(file.name)) {
+                  if (!file || !isImageOrTorrent(file.name)) {
                     setStatus('failed');
-                    setLog(t('download.imageFileRequired'));
+                    setLog(t('download.imageOrTorrentRequired'));
                     return;
                   }
                   setStatus('idle');
@@ -511,7 +655,7 @@ export const DownloadImage = ({
                 <Input
                   id="file-upload"
                   type="file"
-                  accept=".iso,.img"
+                  accept=".iso,.img,.torrent"
                   onChange={handleFileChange}
                   disabled={status === 'in_progress'}
                   className="hidden"
@@ -535,11 +679,15 @@ export const DownloadImage = ({
           <div className="flex items-center justify-between gap-4 text-sm text-neutral-300">
             <span>
               {t(
-                progress.percent !== null && progress.percent >= 100
-                  ? 'download.finishing'
-                  : isRemoteDownloading
-                    ? 'download.downloading'
-                    : 'download.uploading'
+                fetchingMetadata
+                  ? 'download.torrentMetadata'
+                  : choices.length > 0
+                    ? 'download.torrentWaiting'
+                    : progress.percent !== null && progress.percent >= 100
+                      ? 'download.finishing'
+                      : isRemoteDownloading
+                        ? 'download.downloading'
+                        : 'download.uploading'
               )}
             </span>
             <span className="tabular-nums">{percentLabel}</span>
@@ -549,32 +697,80 @@ export const DownloadImage = ({
               </Button>
             )}
           </div>
-          <div
-            role="progressbar"
-            aria-label={t('download.progress')}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={progress.percent ?? undefined}
-            className="h-2 overflow-hidden rounded-full bg-neutral-700"
-          >
-            <div
-              className={clsx(
-                'download-progress-fill',
-                progress.percent === null && 'download-indeterminate'
-              )}
-              style={progressStyle}
-            />
-          </div>
-          <div className="flex items-center justify-between gap-4 text-xs text-neutral-400 tabular-nums">
-            <span>
-              {progress.bytes === null ? '—' : transferBytes(progress.bytes)}
-              {progress.total ? ` / ${transferBytes(progress.total)}` : ''}
-            </span>
-            <span>{progress.speed === null ? '—' : `${transferBytes(progress.speed)}/s`}</span>
-          </div>
+          {choices.length === 0 && (
+            <>
+              <div
+                role="progressbar"
+                aria-label={t('download.progress')}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={progress.percent ?? undefined}
+                className="h-2 overflow-hidden rounded-full bg-neutral-700"
+              >
+                <div
+                  className={clsx(
+                    'download-progress-fill',
+                    progress.percent === null && 'download-indeterminate'
+                  )}
+                  style={progressStyle}
+                />
+              </div>
+              <div className="flex items-center justify-between gap-4 text-xs text-neutral-400 tabular-nums">
+                <span>
+                  {progress.bytes === null ? '—' : transferBytes(progress.bytes)}
+                  {progress.total ? ` / ${transferBytes(progress.total)}` : ''}
+                </span>
+                <span>{progress.speed === null ? '—' : `${transferBytes(progress.speed)}/s`}</span>
+              </div>
+            </>
+          )}
+          {peers && choices.length === 0 && (
+            <div className="text-xs text-neutral-400 tabular-nums">
+              {t('download.torrentPeers', { connected: peers.connected, sending: peers.sending })}
+              {peers.seeds >= 0 && ` · ${t('download.torrentSeeds', { count: peers.seeds })}`}
+            </div>
+          )}
           {filename && (
-            <div className="max-w-[360px] truncate text-xs text-neutral-500" title={filename}>
+            <div className="truncate text-xs text-neutral-500" title={filename}>
               {filename}
+            </div>
+          )}
+          {choices.length > 0 && (
+            <div className="space-y-2 pt-1">
+              <div className="text-sm text-neutral-300">{t('download.torrentChoose')}</div>
+              <Tree
+                checkable
+                blockNode
+                selectable={false}
+                defaultExpandAll
+                treeData={choiceTree(choices)}
+                checkedKeys={picked.map(String)}
+                onCheck={(checked) => {
+                  const keys = Array.isArray(checked) ? checked : checked.checked;
+                  setChoiceError('');
+                  setPicked(
+                    keys
+                      .map(String)
+                      .filter((k) => !k.startsWith('dir:'))
+                      .map(Number)
+                  );
+                }}
+                className="torrent-choices max-h-60 overflow-y-auto bg-transparent text-xs"
+              />
+              {choiceError && (
+                <div role="alert" className="text-sm wrap-break-word text-red-400">
+                  {choiceError}
+                </div>
+              )}
+              <Button
+                type="primary"
+                size="small"
+                loading={choosing}
+                disabled={picked.length === 0}
+                onClick={chooseImages}
+              >
+                {t('download.ok')}
+              </Button>
             </div>
           )}
         </div>

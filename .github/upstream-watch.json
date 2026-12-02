@@ -266,6 +266,15 @@
       "lock_entry": "libjpeg-turbo"
     },
     {
+      "name": "Transmission",
+      "path": "platform/sources.lock",
+      "pattern": "transmission/releases/download/([0-9.]+)/transmission-",
+      "kind": "github-tags",
+      "repo": "transmission/transmission",
+      "upstream_pattern": "^([0-9]+\\.[0-9]+\\.[0-9]+)$",
+      "lock_entry": "transmission"
+    },
+    {
       "name": "OpenPrinting CUPS",
       "path": "platform/sources.lock",
       "pattern": "cups/releases/download/v([0-9.]+)/cups-",
@@ -305,10 +314,10 @@
       "name": "musl",
       "path": "platform/sources.lock",
       "pattern": "musl-([0-9.]+)\\.tar\\.gz",
-      "kind": "index",
-      "url": "https://musl.libc.org/releases/",
-      "upstream_pattern": "musl-([0-9]+\\.[0-9]+\\.[0-9]+)\\.tar\\.gz",
-      "lock_entry": "musl"
+      "kind": "github-tags",
+      "upstream_pattern": "^v([0-9]+\\.[0-9]+\\.[0-9]+)$",
+      "lock_entry": "musl",
+      "repo": "ifduyue/musl"
     },
     {
       "name": "ZeroTier One",
@@ -417,7 +426,7 @@
       "path": "platform/sources.lock",
       "pattern": "wireless-regdb-([0-9.]+)\\.tar",
       "kind": "index",
-      "url": "https://mirrors.edge.kernel.org/pub/software/network/wireless-regdb/",
+      "url": "https://cdn.kernel.org/pub/software/network/wireless-regdb/",
       "upstream_pattern": "wireless-regdb-([0-9]+\\.[0-9]+\\.[0-9]+)\\.tar",
       "pull_request": {
         "id": "wireless-regdb",
@@ -535,7 +544,7 @@
     },
     {
       "name": "OCR converter: tpu-mlir",
-      "path": "tpu/models/convert.sh",
+      "path": "tpu/models/requirements-tools.txt",
       "pattern": "tpu_mlir==([0-9.]+)",
       "kind": "github-tags",
       "repo": "sophgo/tpu-mlir",
@@ -557,6 +566,73 @@
         "id": "tpu-runtime",
         "mode": "review"
       }
+    },
+    {
+      "name": "OCR converter image",
+      "path": "tpu/models/converter-image",
+      "pattern": "^sophgo/tpuc_dev:v([0-9.]+)$",
+      "kind": "docker-tags",
+      "repo": "sophgo/tpuc_dev",
+      "upstream_pattern": "^v([0-9]+\\.[0-9]+(?:\\.[0-9]+)?)$"
+    },
+    {
+      "name": "MCP protocol",
+      "path": "server-cpp/src/ai/mcp.cpp",
+      "pattern": "version_new = \"([0-9-]+)\"",
+      "kind": "github-tags",
+      "repo": "modelcontextprotocol/modelcontextprotocol",
+      "separator": "-",
+      "upstream_pattern": "^([0-9]{4}-[0-9]{2}-[0-9]{2})$"
+    },
+    {
+      "name": "PawnIO installer",
+      "path": "addons/host-sensors/addon.json",
+      "pattern": "\"pawnio\": \"([^\"]+)\"",
+      "kind": "github-channel",
+      "assets": [
+        "PawnIO_setup.exe"
+      ]
+    },
+    {
+      "name": "acme.sh",
+      "path": "server-cpp/src/extensions/acme.cpp",
+      "pattern": "https://api.github.com/repos/([^\"]+)/releases/latest",
+      "kind": "github-channel"
+    },
+    {
+      "name": "iPXE",
+      "path": "server-cpp/src/storage/netboot.cpp",
+      "pattern": "latest_github_release\\(\"(ipxe/[^\"]+)\"",
+      "kind": "github-channel",
+      "assets": [
+        "ipxe.iso",
+        "ipxe-x86_64-sb.iso"
+      ]
+    },
+    {
+      "name": "netboot.xyz",
+      "path": "server-cpp/src/storage/netboot.cpp",
+      "pattern": "latest_github_release\\(\"(netbootxyz/[^\"]+)\"",
+      "kind": "github-channel"
+    },
+    {
+      "name": "Windows sensor build: .NET LTS channel",
+      "path": ".github/workflows/addon.yml",
+      "pattern": "dotnet-install\\.sh\" --channel ([0-9.]+)",
+      "kind": "dotnet-lts",
+      "url": "https://builds.dotnet.microsoft.com/dotnet/release-metadata/releases-index.json"
+    },
+    {
+      "name": "OCR converter: PyYAML",
+      "kind": "pypi-channel",
+      "path": "tpu/models/requirements.txt",
+      "pattern": "^(PyYAML)$"
+    },
+    {
+      "name": "Model tools: NumPy",
+      "kind": "pypi-channel",
+      "path": "tpu/models/requirements-tools.txt",
+      "pattern": "^(numpy<[0-9]+)$"
     }
   ]
 }

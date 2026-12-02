@@ -2,7 +2,8 @@
 # build.sh SOURCES OUTPUT: NanoKVM-Server and its helpers from the unpacked inputs of platform/sources.lock.
 #
 # SOURCES holds: libwebsockets/, glaze/, rapidyaml.hpp, libdatachannel/ (with deps/libjuice, deps/libsrtp,
-# deps/usrsctp, deps/plog filled in), libjpeg-turbo/, libspng/, live555/, curl/. The environment gives the rest:
+# deps/usrsctp, deps/plog filled in), libjpeg-turbo/, libspng/, live555/, curl/, transmission/. The environment gives
+# the rest:
 #   CROSS     the toolchain prefix (.../riscv64-buildroot-linux-musl-)
 #   CFLAGS    the server CPU profile (scripts/nanokvm_cpu_profile.py server: -O2)
 #             Link-time optimization and the recorded execution profile (profile/README.md) are added here,
@@ -143,6 +144,12 @@ ninja -C "$deps/curl.build" -j "$JOBS" >> "$deps/curl.log" 2>&1 || { tail -20 "$
 curl_lib=$(find "$deps/curl.build" -name 'libcurl.so.4' | head -1)
 [ -n "$curl_lib" ]
 
+log "libtransmission (for nkos-torrent)"
+patches "$src/transmission" transmission
+# For size: a download waits on the network, and the piece hashes are OpenSSL's.
+PATH=$(dirname "$CMAKE"):$PATH bash "$here/build-transmission.sh" "$src/transmission" "$deps/transmission" "$toolchain" \
+    "$OPENSSL" "$src/curl/include" "$curl_lib" "$CFLAGS -Os"
+
 log "live555 (built with the server)"
 patches "$src/live555" live555
 patches "$src/multipart-parser-c" multipart-parser-c
@@ -159,7 +166,8 @@ ln -sfn ../../tree/src/multipart-parser-c "$out/build/ext/multipart-parser-c"
     -DLWS_ROOT="$deps/lws" -DOPENSSL_ROOT="$OPENSSL" -DGLAZE_ROOT="$src/glaze" -DRYML_HEADER="$src/rapidyaml.hpp" \
     -DKVM_INCLUDE="$tree/kvm-include" -DKVM_LIB_DIR="$NATIVE" -DTURBOJPEG_ROOT="$deps/turbo" \
     -DSPNG_SRC="$out/build/ext/spng" -DZLIB_ROOT="$ZLIB" -DCURL_INCLUDE="$src/curl/include" -DCURL_LIB="$curl_lib" \
-    -DMULTIPART_ROOT="$out/build/ext/multipart-parser-c" -DLDC_ROOT="$deps/ldc" -DLIVE555_SRC="$out/build/ext/live555" > "$out/server.cmake.log" 2>&1 || { tail -30 "$out/server.cmake.log" >&2; exit 1; }
+    -DMULTIPART_ROOT="$out/build/ext/multipart-parser-c" -DLDC_ROOT="$deps/ldc" -DLIVE555_SRC="$out/build/ext/live555" \
+    -DTRANSMISSION_SRC="$src/transmission" -DTRANSMISSION_ROOT="$deps/transmission" > "$out/server.cmake.log" 2>&1 || { tail -30 "$out/server.cmake.log" >&2; exit 1; }
 ninja -C "$out/build" -j "$JOBS" > "$out/server.log" 2>&1 || { grep -E "error|FAILED" "$out/server.log" | head -30 >&2; exit 1; }
 for exe in "$out"/build/NanoKVM-Server "$out"/build/nkos-*; do
     [ -f "$exe" ] || continue

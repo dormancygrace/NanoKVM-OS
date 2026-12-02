@@ -22,7 +22,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def request_bytes(url):
+def request_bytes(url, limit=4 * 1024 * 1024):
     if urllib.parse.urlparse(url).scheme != 'https':
         raise ValueError('Only HTTPS sources are supported')
     headers = {'User-Agent': 'NanoKVM-OS-upstream-watch'}
@@ -32,9 +32,9 @@ def request_bytes(url):
             headers['Authorization'] = 'Bearer ' + os.environ['GH_TOKEN']
     req = urllib.request.Request(url, headers=headers)
     with urllib.request.build_opener(NoRedirect).open(req, timeout=25) as response:
-        raw = response.read(4 * 1024 * 1024 + 1)
-    if len(raw) > 4 * 1024 * 1024:
-        raise ValueError('Source response exceeds 4 MiB')
+        raw = response.read(limit + 1)
+    if len(raw) > limit:
+        raise ValueError(f'Source response exceeds {limit} bytes')
     return raw
 
 
@@ -54,6 +54,17 @@ def github_tags(repo):
         if len(batch) < 100:
             return tags
     raise ValueError('Tag pagination exceeded 2000 entries; refusing an incomplete latest-version check')
+
+
+def docker_tags(repo):
+    tags = []
+    for page in range(1, 21):
+        url = f'https://hub.docker.com/v2/repositories/{repo}/tags?page_size=100&page={page}'
+        batch = json.loads(request(url))
+        tags.extend(item['name'] for item in batch['results'])
+        if not batch['next']:
+            return tags
+    raise ValueError('Docker tag pagination exceeded 2000 entries')
 
 
 def version(value, separator='.'):
@@ -176,12 +187,23 @@ def check(source, root=ROOT):
             result['status'] = 'update available' if b > a else ('current' if a == b else 'pinned ahead')
             if source.get('policy'):
                 result['detail'] = source['policy']
+        elif kind == 'pypi-channel':
+            package, _, upper = current.partition('<')
+            url = 'https://pypi.org/pypi/' + urllib.parse.quote(package, safe='') + '/json'
+            data = json.loads(request_bytes(url, limit=16 * 1024 * 1024))
+            stable = [v for v, files in data['releases'].items()
+                      if re.fullmatch(r'[0-9]+(?:\.[0-9]+)*', v) and any(not f['yanked'] for f in files)]
+            eligible = [v for v in stable if not upper or version(v) < version(upper)]
+            result.update(latest=max(eligible, key=version), link=data['info']['package_url'],
+                          status='repository-managed', detail='Latest stable release: ' + max(stable, key=version))
         elif kind == 'github-channel':
-            data = github('repos/' + source['repo'] + '/releases/latest')
-            if not any(a['name'] == source['asset'] for a in data['assets']):
-                raise ValueError('Latest release is missing required asset: ' + source['asset'])
+            data = github('repos/' + current + '/releases/latest')
+            assets = {a['name'] for a in data['assets']}
+            missing = set(source.get('assets', ())) - assets
+            if missing:
+                raise ValueError('Latest release is missing: ' + ', '.join(sorted(missing)))
             result.update(current='latest release channel', latest=data['tag_name'], link=data['html_url'],
-                          status='repository-managed', detail='Fetched on demand; installed device version is not inspected')
+                          status='repository-managed', detail='Resolved when building or installing this component')
         elif kind == 'rustdesk-release-reference':
             reference = rustdesk_release_reference()
             pinned = json.loads((root / source['path']).read_text())
@@ -231,16 +253,25 @@ def check(source, root=ROOT):
                           link=data['html_url'])
             result['status'] = {'ahead': 'upstream changes', 'identical': 'current',
                                 'behind': 'pinned ahead', 'diverged': 'review branch divergence'}[data['status']]
-        elif kind in ('github-tags', 'index'):
-            if kind == 'github-tags':
+        elif kind in ('github-tags', 'docker-tags', 'dotnet-lts', 'index'):
+            if kind == 'dotnet-lts':
+                channels = json.loads(request(source['url']))['releases-index']
+                candidates = [r['channel-version'] for r in channels
+                              if r['release-type'] == 'lts' and r['support-phase'] in ('active', 'maintenance')]
+                result['link'] = source['url']
+            elif kind == 'github-tags':
                 repo = source['repo']
                 tags = github_tags(repo)
                 text = '\n'.join(item['name'] for item in tags)
                 result['link'] = 'https://github.com/' + repo + '/tags'
+            elif kind == 'docker-tags':
+                text = '\n'.join(docker_tags(source['repo']))
+                result['link'] = 'https://hub.docker.com/r/' + source['repo'] + '/tags'
             else:
                 text = request(source['url'])
                 result['link'] = source['url']
-            candidates = re.findall(source['upstream_pattern'], text, re.MULTILINE)
+            if kind != 'dotnet-lts':
+                candidates = re.findall(source['upstream_pattern'], text, re.MULTILINE)
             if not candidates:
                 raise ValueError('No stable upstream versions found')
             sep = source.get('separator', '.')

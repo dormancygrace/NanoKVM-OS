@@ -66,6 +66,7 @@
 #include "common/loop.hpp"
 #include "common/process.hpp"
 
+#include <syslog.h>
 #include <cerrno>
 #include <cstring>
 #include <future>
@@ -144,6 +145,9 @@ int main(int argc, char **argv)
 	system::startpriority::raise();
 	const config::Config &conf = config::load();
 	log::set_level(conf.logger.level);
+	// The native libraries (capture, HDMI receiver) write some messages with syslog(3): as nanokvm, not as lines
+	// without a source.
+	::openlog("nanokvm", LOG_PID, LOG_USER);
 	system::logs::init();
 	system::logs::capture_native_stderr();
 
@@ -192,7 +196,7 @@ int main(int argc, char **argv)
 	// most the server keeps of any body. The server applies the limit while it reads: a longer body is not kept,
 	// and the request arrives here marked.
 	router.set_body_limit([](const http::Request &req) -> std::size_t {
-		static const std::set<std::string> own{"/api/download/file", "/api/storage/user-disk/files/upload",
+		static const std::set<std::string> own{"/api/download/file", "/api/download/torrent", "/api/storage/user-disk/files/upload",
 		                                       "/api/branding/logo", "/api/branding/favicon",
 		                                       "/api/extensions/openvpn/import", "/api/extensions/wireguard/import",
 		                                       "/api/vm/script/upload", "/api/vm/video/watermark",

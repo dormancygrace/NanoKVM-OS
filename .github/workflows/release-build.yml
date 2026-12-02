@@ -16,6 +16,7 @@ on:
             '!.github/workflows/ci.yml',
             '!.github/workflows/codeql.yml']
   pull_request:
+    branches-ignore: [v4]
     paths: ['**', '!docs/**', '!*.md', '!**/README.md', '!tests/**',
             '!.github/workflows/ci.yml',
             '!.github/workflows/codeql.yml']
@@ -32,6 +33,7 @@ concurrency:
 
 jobs:
   build:
+    if: github.ref != 'refs/heads/v4'
     name: Build and hash the outputs
     # Ubuntu 26.04: the kernel configuration depends on the host OpenSSL
     # (OPENSSL_SUPPORTS_ML_DSA needs 3.5, which 24.04 lacks).

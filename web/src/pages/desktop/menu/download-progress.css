@@ -70,3 +70,12 @@
     transition: none;
   }
 }
+
+/* A torrent's images: long names truncate, the size stays visible. */
+.torrent-choices .ant-tree-treenode {
+  width: 100%;
+}
+
+.torrent-choices .ant-tree-node-content-wrapper {
+  min-width: 0;
+}

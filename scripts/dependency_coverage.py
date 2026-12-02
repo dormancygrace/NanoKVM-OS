@@ -13,6 +13,9 @@ def dependabot_directories(text):
     result = {}
     for block in re.split(r'^  - package-ecosystem: ', text, flags=re.M)[1:]:
         ecosystem = block.splitlines()[0].strip().strip('"\'')
+        target = re.search(r'^    target-branch: (\S+)$', block, re.M)
+        if target and target[1].strip('"\'') != 'main':
+            continue
         directories = re.findall(r'^    directory: (\S+)$', block, re.M)
         match = re.search(r'^    directories:\n((?:      - [^\n]+\n)+)', block, re.M)
         if match:
@@ -35,15 +38,23 @@ def validate_coverage(root, sources):
     if stale:
         raise ValueError('Stale unmonitored entries: ' + ', '.join(stale))
     configured = dependabot_directories((root / '.github/dependabot.yml').read_text())
-    manifests = {'package.json': 'npm', 'Cargo.toml': 'cargo', 'Dockerfile': 'docker',
+    manifests = {'package.json': 'npm', 'Cargo.toml': 'cargo', 'Dockerfile': 'docker', 'go.mod': 'gomod', 'pyproject.toml': 'pip',
                  'rust-toolchain.toml': 'rust-toolchain', 'rust-toolchain': 'rust-toolchain'}
     missing = []
     for path in files:
-        ecosystem = manifests.get(Path(path).name)
-        if ecosystem and path not in UNMONITORED and ('/' if str(Path(path).parent) == '.' else '/' + str(Path(path).parent)) not in configured.get(ecosystem, set()):
+        item = Path(path)
+        ecosystem = manifests.get(item.name)
+        if item.suffix in ('.csproj', '.fsproj', '.vbproj'):
+            ecosystem = 'nuget'
+        elif item.match('requirements*.txt'):
+            ecosystem = 'pip'
+        elif item.name in ('action.yml', 'action.yaml') and path.startswith('.github/actions/'):
+            ecosystem = 'github-actions'
+        directory = Path('/') / item.parent
+        if ecosystem and path not in UNMONITORED and not any(
+                directory.match(d) for d in configured.get(ecosystem, ())):
             missing.append(path)
-        # Fail visibly when a new ecosystem needs configuration, not just the known ones.
-        if Path(path).name in {'pyproject.toml', 'requirements.txt', 'Gemfile', 'composer.json', 'pom.xml'}:
+        if item.name in {'Gemfile', 'composer.json', 'pom.xml'}:
             missing.append(path + ' (new ecosystem: add coverage)')
     if '/' not in configured.get('github-actions', set()):
         missing.append('.github/workflows')

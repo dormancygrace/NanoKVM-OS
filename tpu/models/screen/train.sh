@@ -10,15 +10,15 @@ set -euo pipefail
 work=$(realpath -m "${1:?usage: train.sh WORK}")
 here=$(dirname "$(realpath "$0")")
 mkdir -p "$work"
-docker run --rm -v "$work:/work" -v "$here:/src:ro" -v nanokvm-tpu-pip:/root/.cache/pip -w /work \
-    sophgo/tpuc_dev:v3.4 bash -euo pipefail -c '
-pip install -q --retries 10 --timeout 120 tpu_mlir==1.31 "numpy<2"
+docker run --rm -v "$work:/work" -v "$here/..:/models:ro" -v nanokvm-tpu-pip:/root/.cache/pip -w /work \
+    "$(cat "$here/../converter-image")" bash -euo pipefail -c '
+pip install -q --retries 10 --timeout 120 -r /models/requirements-tools.txt
 rm -rf train valid calibration
-python3 /src/synth.py train 30000 1
-python3 /src/synth.py valid 3000 2
-python3 /src/train.py train valid screen.onnx
+python3 /models/screen/synth.py train 30000 1
+python3 /models/screen/synth.py valid 3000 2
+python3 /models/screen/train.py train valid screen.onnx
 # Calibration on fresh screens of every class.
-python3 /src/synth.py calibration 400 3
+python3 /models/screen/synth.py calibration 400 3
 mkdir -p calibration/all && find calibration -mindepth 2 -name "*.png" -exec cp {} calibration/all/ \;
 model_transform.py --model_name screen --model_def screen.onnx --input_shapes "[[1,3,128,224]]" \
     --mean 0,0,0 --scale 0.0039216,0.0039216,0.0039216 --pixel_format bgr --mlir screen.mlir >/dev/null

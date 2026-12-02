@@ -243,6 +243,13 @@ private:
 inline std::string transfer_sentinel_path = "/run/nanokvm-transfer-in-progress";
 inline std::string image_resume_path = "/run/nanokvm-download-resume.json";
 inline std::string image_curl_path = "/usr/bin/curl";
+// BitTorrent downloads: the helper, its state (session, a magnet link's metadata) on the tmpfs, and the directory
+// in image_directory where the pieces land until the image is complete (hidden: the image list skips it).
+inline std::string torrent_tool = "/usr/sbin/nkos-torrent";
+inline std::string torrent_state_dir = "/run/nanokvm-torrent";
+inline std::string torrent_work_name = ".nanokvm-torrent";
+// Peers expect uploads from a downloader; this caps them (KB/s). Nothing is seeded after completion.
+inline constexpr int torrent_upload_kbps = 100;
 inline std::chrono::milliseconds image_retry_delay{1000};
 inline constexpr int image_retry_limit = 6;
 inline constexpr std::uint64_t image_free_reserve = 128ull << 20;

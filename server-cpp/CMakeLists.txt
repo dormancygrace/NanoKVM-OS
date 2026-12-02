@@ -82,6 +82,7 @@ set(LIVE555_SOURCES
   liveMedia/H264or5VideoStreamFramer.cpp
   liveMedia/H265VideoRTPSink.cpp
   liveMedia/H265VideoStreamDiscreteFramer.cpp
+  liveMedia/HMAC_SHA1.cpp
   liveMedia/Locale.cpp
   liveMedia/MIKEY.cpp
   liveMedia/MPEGVideoStreamFramer.cpp

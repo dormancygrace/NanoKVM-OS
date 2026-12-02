@@ -95,9 +95,22 @@ struct GadgetHid : HidSink {
 		else if (d == HidDevice::media) lane().media(std::move(r));
 		else lane().mouse(std::move(r));
 	}
+	static std::string not_read_text(HidDevice d)
+	{
+		return std::string(d == HidDevice::keyboard   ? "the computer is not reading the USB keyboard"
+		                   : d == HidDevice::relative ? "the computer is not reading the USB mouse"
+		                                              : "the computer is not reading the absolute pointer") +
+		       " (nothing on it has the device open, as in firmware without USB input or a text console without a"
+		       " mouse driver): nothing was sent";
+	}
 	bool write(HidDevice d, const std::vector<std::uint8_t> &data, const std::shared_ptr<control::Cancel> &operation, std::string &error) override
 	{
-		return send(d, data, operation, nullptr, error);
+		// The outcome only names the failure: a function that is off is still taken as written, as before.
+		auto outcome = std::make_shared<std::atomic<hid::Outcome>>(hid::Outcome::none);
+		if (send(d, data, operation, outcome, error)) return true;
+		if (outcome->load() == hid::Outcome::off) return true;
+		if (outcome->load() == hid::Outcome::not_read) error = not_read_text(d);
+		return false;
 	}
 	HidWrite write_checked(HidDevice d, const std::vector<std::uint8_t> &data, const std::shared_ptr<control::Cancel> &operation,
 	                       std::string &error) override
@@ -114,6 +127,9 @@ struct GadgetHid : HidSink {
 		case hid::Outcome::dropped:
 			error = "an earlier report was not written; this one was discarded";
 			return HidWrite::dropped;
+		case hid::Outcome::not_read:
+			error = not_read_text(d);
+			return HidWrite::failed;
 		default: return HidWrite::failed;
 		}
 	}

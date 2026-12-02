@@ -36,6 +36,10 @@ using Bytes = std::vector<std::uint8_t>;
 // The device files: keyboard 0, relative mouse 1, absolute mouse 2 (device_prefix: hid.hpp).
 std::string hid_path(int index) { return device_prefix + std::to_string(index); }
 constexpr auto write_timeout = 50ms;
+constexpr const char *not_taken = "the computer did not take the report within 50 ms";
+
+// A write the computer did not take (EAGAIN until the timeout): nothing on it reads the device.
+bool not_read(const std::string &error) { return error.ends_with(not_taken); }
 
 bool exists(const std::string &path)
 {
@@ -152,7 +156,7 @@ struct Device {
 				break;
 			}
 			if (std::chrono::steady_clock::now() >= deadline) {
-				error = "timeout after 50ms";
+				error = not_taken;
 				break;
 			}
 			std::this_thread::sleep_for(1ms);
@@ -399,7 +403,7 @@ private:
 		bool io = false;
 		if (!gated(r.reservation, [&](std::string &e) { return write_keyboard(r.data, e); }, error, &io)) {
 			if (refused(r, io)) return;
-			note(r, Outcome::failed);
+			note(r, not_read(error) ? Outcome::not_read : Outcome::failed);
 			log::error("write to {} failed: {}", hid_path(0), error);
 			if (int n = drop_queued(lane)) log::debug("dropped {} stale keyboard HID reports after write failure", n);
 			std::string cleanup_error;
@@ -430,7 +434,7 @@ private:
 		auto abs = [&](const Bytes &b, std::string &e) { return gated(r.reservation, [&](std::string &x) { return write_absolute(b, x); }, e, &io); };
 		auto failure = [&](const std::string &write_error) {
 			if (refused(r, io)) return;
-			note(r, Outcome::failed);
+			note(r, not_read(write_error) ? Outcome::not_read : Outcome::failed);
 			log::error("mouse HID write failed: {}", write_error);
 			if (int n = drop_queued(lane)) log::debug("dropped {} stale mouse HID reports after write failure", n);
 			if (r.data.size() == 5 && r.data[0]) lane.relative_active = true;

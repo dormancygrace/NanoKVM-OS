@@ -109,6 +109,7 @@ struct HidSession {
 	std::shared_ptr<input::control::ManualSession> manual = input::control::ManualSession::create();
 	std::unique_ptr<input::hid::Lane> lane = std::make_unique<input::hid::Lane>();
 	bool relative_only = false;
+	bool unread_pointer_logged = false;  // a pointer the computer does not read: logged once
 	wire::RelativePointer pointer;
 	std::map<Kind, std::vector<std::uint8_t>> held;
 	std::size_t inflight = 0;  // reports queued on the lanes and not answered yet
@@ -521,13 +522,15 @@ std::uint8_t State::control_record(const std::string &id, const std::uint8_t *re
 			r.data = report;
 			r.reservation = reservation;
 			r.complete_reservation = false;
+			auto outcome = std::make_shared<std::atomic<hid::Outcome>>(hid::Outcome::none);
+			r.outcome = outcome;
 			r.reset = [weak = std::weak_ptr<HidSession>(s)](control::ReportKind k) {
 				if (auto locked = weak.lock()) {
 					locked->held.erase(static_cast<Kind>(static_cast<int>(k)));
 					locked->manual->reset(k);
 				}
 			};
-			r.complete = [s, kind, report, progress, reservation, pending, deadline, lease, kind_byte](bool ok) {
+			r.complete = [s, kind, report, progress, reservation, pending, deadline, lease, kind_byte, outcome](bool ok) {
 				// writeReport, once the report is written: the other mouse let go first (the lane wrote its
 				// release), and what this report holds down is what a release must lift. A report that failed or
 				// was refused changes nothing here; the lane reports what it released after a failure (reset).
@@ -537,7 +540,17 @@ std::uint8_t State::control_record(const std::string &id, const std::uint8_t *re
 					if (wire::report_held(kind, report)) s->held[kind] = report;
 					else s->held.erase(kind);
 				}
-				if (!ok) progress->ok = false;
+				// A function that is off takes nothing, as before. A pointer the computer does not read (no driver of
+				// it open: firmware, a text console) is not the session's failure: the report is lost, and the
+				// keyboard and the other reports go on. The first such report of a session is logged.
+				auto o = outcome->load();
+				bool unread = !ok && o == hid::Outcome::not_read && kind != Kind::keyboard;
+				if (unread && !s->unread_pointer_logged) {
+					s->unread_pointer_logged = true;
+					log::warn("RustDesk: the computer is not reading the {} pointer; its reports are dropped",
+					          kind == Kind::absolute ? "absolute" : "relative");
+				}
+				if (!ok && o != hid::Outcome::off && !unread) progress->ok = false;
 				if (--s->inflight == 0 && s->closed) release_session(s);
 				if (--progress->left > 0) return;
 				std::uint8_t status = wire::status_ok;

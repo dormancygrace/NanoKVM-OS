@@ -35,7 +35,9 @@ inline std::string device_prefix = "/dev/hidg", flags_dir = "/etc/kvm/usb", gadg
 // did not succeed: what the computer got is uncertain); off (its USB function is off: a disabled function takes a
 // report and sends nothing); refused (its reservation no longer held when its turn came: nothing was written);
 // dropped (it was queued behind a report of its lane whose write failed: nothing was written).
-enum class Outcome : int { none, written, failed, off, refused, dropped };
+// not_read: the write waited in vain for the computer to take the report (nothing on it reads the device: firmware
+// without USB input, or an operating system without a program that has the device open).
+enum class Outcome : int { none, written, failed, off, refused, dropped, not_read };
 
 struct Report {
 	std::vector<std::uint8_t> data;  // keyboard: 8 bytes; relative mouse: 5 (or 4); absolute: 7 (or 6)

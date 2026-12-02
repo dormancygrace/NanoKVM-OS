@@ -1642,6 +1642,10 @@
         "serial": {
           "title": "USB sériová konzole",
           "description": "CDC ACM sériový port pro připojený počítač"
+        },
+        "printer": {
+          "title": "USB tiskárna",
+          "description": "Přijímat dokumenty z připojeného počítače přes IPP-over-USB."
         }
       },
       "internet": {
@@ -1722,7 +1726,14 @@
         "invalid": "Použijte tisknutelné ASCII, bez mezer okolo: výrobce až 8 znaků, názvy disků až 16."
       },
       "confirmNetworkRemoval": "Odebrat USB síť?",
-      "confirmNetworkRemovalDescription": "Připojený počítač ztratí síťové spojení s NanoKVM a s ním i stránky a relace SSH, které ho používají – možná i tuto."
+      "confirmNetworkRemovalDescription": "Připojený počítač ztratí síťové spojení s NanoKVM a s ním i stránky a relace SSH, které ho používají – možná i tuto.",
+      "printJobs": {
+        "title": "Tiskové úlohy",
+        "setup": "Při tisku vyberte NanoKVM PDF. Obnovením tohoto seznamu zobrazíte soubory PDF ke stažení.",
+        "empty": "Žádné dokončené úlohy.",
+        "full": "Fronta pojme čtyři úlohy. Jednu smažte a opakujte tisk.",
+        "storage": "Přístup k tiskové frontě selhal."
+      }
     },
     "vpn": {
       "title": "VPN",

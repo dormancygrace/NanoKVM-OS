@@ -1845,6 +1845,10 @@
         "serial": {
           "title": "USB serial console",
           "description": "CDC ACM serial port for the connected computer"
+        },
+        "printer": {
+          "title": "USB printer",
+          "description": "Receive documents from the connected computer over IPP-over-USB."
         }
       },
       "storageIdentity": {
@@ -1858,7 +1862,14 @@
         "invalid": "Use printable ASCII, without surrounding spaces: manufacturer up to 8 characters, disk names up to 16."
       },
       "confirmNetworkRemoval": "Remove the USB network?",
-      "confirmNetworkRemovalDescription": "The connected computer loses its network link to NanoKVM, and with it any page or SSH session that uses it, possibly this one."
+      "confirmNetworkRemovalDescription": "The connected computer loses its network link to NanoKVM, and with it any page or SSH session that uses it, possibly this one.",
+      "printJobs": {
+        "title": "Print jobs",
+        "setup": "Select NanoKVM PDF in the computer’s print dialog. Refresh here to download completed PDF files.",
+        "empty": "No completed jobs.",
+        "full": "The queue holds four jobs. Delete a job and print again.",
+        "storage": "Could not access the print queue."
+      }
     },
     "network": {
       "title": "Network",

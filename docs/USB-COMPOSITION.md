@@ -17,7 +17,7 @@ page and **Apply mode**:
 
 | Mode | The port | What shows below the switch |
 | --- | --- | --- |
-| Gadget | A device for the computer: keyboard, mouse, disk, network, serial, audio | The composition |
+| Gadget | A device for the computer: keyboard, mouse, disk, network, serial, audio, printer | The composition |
 | Host | A host: devices attach to the NanoKVM | The attached devices |
 | Disabled | Unused | Nothing; the composition is kept |
 
@@ -76,9 +76,9 @@ adds audio and still counts as RustDesk's own change. The identity is not
 part of this: it stays what it is.
 
 The expandable manual section controls keyboard, relative mouse, absolute
-pointer, network, storage, ACM and audio individually, and the **HID-only
+pointer, network, storage, ACM, audio and printer individually, and the **HID-only
 compatibility profile (USB 1.1)** switch: older descriptors for firmware and
-hosts that reject the composite device, without network, storage or audio
+hosts that reject the composite device, without network, storage, audio or printer
 (turning one of those on leaves the profile again). Budget usage follows the
 draft. Only additions that exceed either limit are disabled; already-selected
 functions can always be removed. Over-budget drafts cannot be applied.
@@ -90,6 +90,36 @@ requires the composite IAD class, which some firmware does not recognize.
 
 USB network and serial are **not mutually exclusive**. For example, keyboard +
 network + storage + serial uses 6 IN / 4 OUT.
+
+### Capture a print job
+
+Enable **Printer** in **Settings > USB > Mode** and apply the gadget composition.
+The computer sees a USB printer named **NanoKVM PDF**. Its two independent
+IPP-over-USB interfaces use two bulk IN and two bulk OUT endpoints in total.
+The default KVM preset plus the printer uses 6 IN / 6 OUT. The USB network
+interface is optional. Print data stays on the USB cable.
+
+- On macOS, add the USB printer in **Printers & Scanners** and select **AirPrint**.
+- On Windows 10 (21H2 or later) and Windows 11, use **Printers & scanners** to
+  add the printer with the built-in **Microsoft IPP Class Driver**.
+- On Linux, enable the distribution's **ipp-usb** service with CUPS driverless
+  printing and DNS-SD discovery. Select **NanoKVM PDF** in the print dialog.
+  A Linux system with only the legacy USB printer backend needs ipp-usb for
+  this protocol.
+
+Print normally, then select **Refresh** under **Print jobs** in NanoKVM.
+An administrator can download and delete completed files. PDF jobs pass
+through unchanged. To save selected pages, choose them in the application and
+have it send only those pages. NanoKVM captures one copy in the supplied colors.
+If a job asks the printer to select pages, make extra copies, or convert to
+monochrome, NanoKVM reports those options back to the host. It rejects the job
+when the host requires those options (`ipp-attribute-fidelity=true`). With
+fidelity false or omitted, it captures the entire document as supplied.
+PWG Raster and Apple Raster jobs become multipage PDFs,
+and JPEG images are embedded in a PDF. The queue holds four completed files
+of up to 16 MiB each. If it fills, delete a job and resend it. The IPP job
+status reports conversion and storage failures. Existing PostScript captures
+remain downloadable.
 
 ### USB identity
 
@@ -269,6 +299,7 @@ not included below.
 | RNDIS or NCM network | 2 | 1 | Bulk data plus notification IN endpoint |
 | Mass storage | 1 | 1 | Bulk-only transport |
 | CDC ACM serial | 2 | 1 | Bulk data plus notification IN endpoint |
+| USB printer | 2 | 2 | Two IPP-over-USB interfaces sharing one PDF queue |
 | USB audio (UAC1) | 0 | 1 | Adaptive speaker, no feature-unit interrupt endpoint |
 
 The normal HID + network + disk composition consumes `6 IN / 5 OUT` and is
@@ -431,7 +462,7 @@ When the controlling browser disconnects and exactly one viewer remains, that vi
 
 The USB flags are files in `/etc/kvm/usb` on the F2FS root partition:
 
-- the composition: `usb.disk0`, `usb.ncm`, `usb.acm`, `usb.audio`, `disable_hid`, `usb.disable_*`, and others;
+- the composition: `usb.disk0`, `usb.ncm`, `usb.acm`, `usb.audio`, `usb.printer`, `disable_hid`, `usb.disable_*`, and others;
 - the identity, the user disk marker and the USB network settings (`usb.internet`, `usb.host_access`, `rndis.*`).
 
 `S03usbdev`, `S03usbhid`, `S30usbnet` and the server read them there. Each write is a rename followed by a sync of the directory, so a power cut leaves either the old file or the new one. Recovery with preserved settings keeps them with the rest of `/etc/kvm`.

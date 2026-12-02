@@ -1,0 +1,78 @@
+#!/bin/sh
+# Start the two IPP interfaces before S03usbdev binds the composite gadget.
+set -eu
+run=/run/nanokvm-ipp
+functions=/sys/kernel/config/usb_gadget/g0/functions
+service=/usr/libexec/nanokvm/nkos-ipp
+
+alive() {
+    [ -f "$run/pid" ] || return 1
+    read -r pid < "$run/pid"
+    case "$pid" in ''|*[!0-9]*) return 1 ;; esac
+    [ "$(readlink "/proc/$pid/exe")" = "$service" ] || [ "$(readlink "/proc/$pid/exe")" = "$service (deleted)" ]
+}
+
+ready() {
+    [ "$(cat "$functions/ffs.ipp0/ready")" = 1 ] && [ "$(cat "$functions/ffs.ipp1/ready")" = 1 ];
+}
+
+stop() {
+    if alive; then
+        kill "$pid"
+        tries=0
+        while alive; do
+            [ "$tries" -lt 60 ] || return 1
+            sleep 0.05
+            tries=$((tries + 1))
+        done
+    fi
+    cleanup_status=0
+    rm -f "$run/pid" "$run/http" || cleanup_status=1
+    for dir in "$run"/ffs "$run"/ffs0 "$run"/ffs1; do
+        [ ! -e "$dir/ep0" ] || umount "$dir" || cleanup_status=1
+    done
+    # A pending input is private to this lifetime of the IPP engine.
+    if [ -d "$run/jobs" ]; then rm -f "$run/jobs/"* || cleanup_status=1; fi
+    return "$cleanup_status"
+}
+
+abort_start() {
+    status=$?
+    trap - 0 HUP INT TERM
+    # The PID file itself can fail to publish. We still own this child.
+    if [ -n "$starting_pid" ]; then
+        kill -KILL "$starting_pid" 2>/dev/null || :
+        wait "$starting_pid" 2>/dev/null || :
+    fi
+    stop || status=1
+    exit "$status"
+}
+
+case "$1" in
+    stop) stop ;;
+    start)
+        if alive && ready; then exit 0; fi
+        stop
+        starting_pid=
+        trap abort_start 0
+        trap 'exit 1' HUP INT TERM
+        umask 077
+        mkdir -p "$run/jobs"
+        for i in 0 1; do
+            mkdir -p "$functions/ffs.ipp$i" "$run/ffs$i"
+            mount -t functionfs "ipp$i" "$run/ffs$i"
+        done
+        NKOS_PRINTER_SERIAL=$(cat /sys/kernel/config/usb_gadget/g0/strings/0x409/serialnumber)
+        export NKOS_PRINTER_SERIAL
+        "$service" --usb </dev/null >/dev/null 2>&1 &
+        starting_pid=$!
+        echo "$starting_pid" > "$run/pid"
+        tries=0
+        until ready; do
+            if ! kill -0 "$starting_pid" 2>/dev/null || [ "$tries" -ge 100 ]; then exit 1; fi
+            sleep 0.05
+            tries=$((tries + 1))
+        done
+        trap - 0 HUP INT TERM ;;
+    *) exit 2 ;;
+esac

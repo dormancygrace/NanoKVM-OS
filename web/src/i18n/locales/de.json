@@ -1632,6 +1632,10 @@
         "serial": {
           "title": "Serielle USB-Konsole",
           "description": "Serieller CDC-ACM-Port für den angeschlossenen Computer"
+        },
+        "printer": {
+          "title": "USB-Drucker",
+          "description": "Dokumente vom angeschlossenen Computer über IPP-over-USB empfangen."
         }
       },
       "storageIdentity": {
@@ -1645,7 +1649,14 @@
         "invalid": "Druckbare ASCII-Zeichen ohne äußere Leerzeichen: Hersteller bis zu 8, Laufwerksnamen bis zu 16."
       },
       "confirmNetworkRemoval": "USB-Netzwerk entfernen?",
-      "confirmNetworkRemovalDescription": "Der angeschlossene Computer verliert seine Netzwerkverbindung zu NanoKVM und damit jede Seite oder SSH-Sitzung darüber, vielleicht auch diese."
+      "confirmNetworkRemovalDescription": "Der angeschlossene Computer verliert seine Netzwerkverbindung zu NanoKVM und damit jede Seite oder SSH-Sitzung darüber, vielleicht auch diese.",
+      "printJobs": {
+        "title": "Druckaufträge",
+        "setup": "Im Druckdialog NanoKVM PDF auswählen. Diese Liste aktualisieren, um fertige PDF-Dateien herunterzuladen.",
+        "empty": "Keine abgeschlossenen Aufträge.",
+        "full": "Die Warteschlange fasst vier Aufträge. Einen Auftrag löschen und erneut drucken.",
+        "storage": "Zugriff auf die Druckwarteschlange fehlgeschlagen."
+      }
     },
     "network": {
       "title": "Netzwerk",

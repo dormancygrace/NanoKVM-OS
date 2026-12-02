@@ -1632,6 +1632,10 @@
         "serial": {
           "title": "USB シリアルコンソール",
           "description": "接続先コンピューター用の CDC ACM シリアルポート"
+        },
+        "printer": {
+          "title": "USB プリンター",
+          "description": "接続したコンピューターから IPP-over-USB で印刷データを受信します。"
         }
       },
       "storageIdentity": {
@@ -1645,7 +1649,14 @@
         "invalid": "先頭と末尾に空白のない印字可能なASCII文字を使用してください。メーカーは8文字まで、ディスク名は16文字までです。"
       },
       "confirmNetworkRemoval": "USB ネットワークを外しますか?",
-      "confirmNetworkRemovalDescription": "接続中のコンピューターは NanoKVM とのネットワーク接続を失い、それを使うページや SSH セッション(このページも含む可能性あり)も切れます。"
+      "confirmNetworkRemovalDescription": "接続中のコンピューターは NanoKVM とのネットワーク接続を失い、それを使うページや SSH セッション(このページも含む可能性あり)も切れます。",
+      "printJobs": {
+        "title": "印刷ジョブ",
+        "setup": "印刷画面で NanoKVM PDF を選択し、この一覧を更新して完成した PDF をダウンロードしてください。",
+        "empty": "完了したジョブはありません。",
+        "full": "保持できるジョブは 4 件です。1 件削除して印刷し直してください。",
+        "storage": "印刷キューにアクセスできません。"
+      }
     },
     "network": {
       "title": "ネットワーク",

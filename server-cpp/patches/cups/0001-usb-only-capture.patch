@@ -1,0 +1,356 @@
+Subject: Restrict the IPP output device to USB-submitted documents
+
+--- a/tools/ippeveprinter.c
++++ b/tools/ippeveprinter.c
+@@ -1430,7 +1430,7 @@
+ #ifndef _WIN32
+   char			path[1024];	/* Full path to command */
+ #endif /* !_WIN32 */
+-  unsigned char		sha256[32];	/* SHA-256 digest/sum */
++  unsigned char		digest[16];	/* Stable printer identity derived from the gadget serial */
+   char			uuid_data[1024],/* Data to hash for printer-uuid */
+ 			uuid[128],	/* printer-uuid */
+ 			*iconsptr;	/* Pointer into icons string */
+@@ -1463,11 +1463,9 @@
+   static const int	ops[] =		/* operations-supported values */
+   {
+     IPP_OP_PRINT_JOB,
+-    IPP_OP_PRINT_URI,
+     IPP_OP_VALIDATE_JOB,
+     IPP_OP_CREATE_JOB,
+     IPP_OP_SEND_DOCUMENT,
+-    IPP_OP_SEND_URI,
+     IPP_OP_CANCEL_JOB,
+     IPP_OP_GET_JOB_ATTRIBUTES,
+     IPP_OP_GET_JOBS,
+@@ -1726,65 +1724,19 @@
+   * Create the listener sockets...
+   */
+ 
+-  if (printer->port)
+-  {
+-    if ((printer->ipv4 = create_listener(servername, printer->port, AF_INET)) < 0)
+-    {
+-      perror("Unable to create IPv4 listener");
+-      goto bad_printer;
+-    }
+-  }
+-  else
+-  {
+-#ifdef _WIN32
+-   /*
+-    * Windows is almost always used as a single user system, so use a default
+-    * port number of 8631.
+-    */
+-
+-    serverport = 8631;
+-
+-#else
+-   /*
+-    * Use 8000 + UID mod 1000 for the default port number...
+-    */
+-
+-    serverport = 8000 + ((int)getuid() % 1000);
+-#endif /* _WIN32 */
+-
+-    while (serverport < 10000)
+-    {
+-      if ((printer->ipv4 = create_listener(servername, serverport, AF_INET)) >= 0)
+-        break;
+-
+-      serverport ++;
+-    }
+-
+-    if (serverport < 10000)
+-    {
+-      _cupsLangPrintf(stderr, _("Listening on port %d."), serverport);
+-      printer->port = serverport;
+-    }
+-    else
+-    {
+-      perror("Unable to create IPv4 listener");
+-      goto bad_printer;
+-    }
+-  }
+-
+-  if ((printer->ipv6 = create_listener(servername, printer->port, AF_INET6)) < 0)
+-  {
+-    perror("Unable to create IPv6 listener");
++  /* Each USB interface has a private HTTP connection to this socket. */
++  if ((printer->ipv4 = create_listener("/run/nanokvm-ipp/http", 0, AF_LOCAL)) < 0)
+     goto bad_printer;
+-  }
+ 
+  /*
+   * Prepare values for the printer attributes...
+   */
+ 
+-  snprintf(uuid_data, sizeof(uuid_data), "_IPPEVEPRINTER_:%s:%d:%s", printer->hostname, printer->port, printer->name);
+-  cupsHashData("sha2-256", (unsigned char *)uuid_data, strlen(uuid_data), sha256, sizeof(sha256));
+-  snprintf(uuid, sizeof(uuid), "urn:uuid:%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x", sha256[0], sha256[1], sha256[3], sha256[4], sha256[5], sha256[6], (sha256[10] & 15) | 0x30, sha256[11], (sha256[15] & 0x3f) | 0x40, sha256[16], sha256[20], sha256[21], sha256[25], sha256[26], sha256[30], sha256[31]);
++  snprintf(uuid_data, sizeof(uuid_data), "_IPPEVEPRINTER_:%s:%d:%s", printer->hostname, printer->port, getenv("NKOS_PRINTER_SERIAL") ? getenv("NKOS_PRINTER_SERIAL") : printer->name);
++  cupsHashData("md5", (unsigned char *)uuid_data, strlen(uuid_data), digest, sizeof(digest));
++  snprintf(uuid, sizeof(uuid), "urn:uuid:%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x",
++           digest[0], digest[1], digest[2], digest[3], digest[4], digest[5], (digest[6] & 15) | 0x30, digest[7],
++           (digest[8] & 0x3f) | 0x80, digest[9], digest[10], digest[11], digest[12], digest[13], digest[14], digest[15]);
+ 
+   if (Verbosity)
+   {
+@@ -1904,7 +1856,7 @@
+   ippAddBoolean(printer->attrs, IPP_TAG_PRINTER, "job-ids-supported", 1);
+ 
+   /* job-k-octets-supported */
+-  ippAddRange(printer->attrs, IPP_TAG_PRINTER, "job-k-octets-supported", 0, k_supported);
++  ippAddRange(printer->attrs, IPP_TAG_PRINTER, "job-k-octets-supported", 0, k_supported < 16384 ? k_supported : 16384);
+ 
+   /* job-priority-default */
+   ippAddInteger(printer->attrs, IPP_TAG_PRINTER, IPP_TAG_INTEGER, "job-priority-default", 50);
+@@ -1976,7 +1928,6 @@
+   ippAddString(printer->attrs, IPP_TAG_PRINTER, IPP_TAG_URI, "printer-uuid", NULL, uuid);
+ 
+   /* reference-uri-scheme-supported */
+-  ippAddStrings(printer->attrs, IPP_TAG_PRINTER, IPP_CONST_TAG(IPP_TAG_URISCHEME), "reference-uri-schemes-supported", (int)(sizeof(reference_uri_schemes_supported) / sizeof(reference_uri_schemes_supported[0])), NULL, reference_uri_schemes_supported);
+ 
+   /* uri-authentication-supported */
+ #ifdef HAVE_TLS
+@@ -2414,16 +2365,26 @@
+   if (Verbosity)
+     fprintf(stderr, "Created job file \"%s\", format \"%s\".\n", filename, job->format);
+ 
++  size_t received = 0;
+   while ((bytes = httpRead2(client->http, buffer, sizeof(buffer))) > 0)
+   {
+-    if (write(job->fd, buffer, (size_t)bytes) < bytes)
+-    {
+-      int error = errno;		/* Write error */
+-
++    received += (size_t)bytes;
++    if (received > 16 * 1024 * 1024)
++    {
+       close(job->fd);
+       job->fd = -1;
+-
+       unlink(filename);
++      respond_ipp(client, IPP_STATUS_ERROR_REQUEST_ENTITY, "Print job exceeds 16 MiB.");
++      goto abort_job;
++    }
++    if (write(job->fd, buffer, (size_t)bytes) < bytes)
++    {
++      int error = errno;		/* Write error */
++
++      close(job->fd);
++      job->fd = -1;
++
++      unlink(filename);
+ 
+       respond_ipp(client, IPP_STATUS_ERROR_INTERNAL, "Unable to write print file: %s", strerror(error));
+ 
+@@ -2431,7 +2392,7 @@
+     }
+   }
+ 
+-  if (bytes < 0)
++  if (bytes < 0 || httpGetState(client->http) == HTTP_STATE_POST_RECV)
+   {
+    /*
+     * Got an error while reading the print data, so abort this job.
+@@ -3631,20 +3592,19 @@
+   if (!ra || cupsArrayFind(ra, "printer-current-time"))
+     ippAddDate(client->response, IPP_TAG_PRINTER, "printer-current-time", ippTimeToDate(time(NULL)));
+ 
++
++
+   if (!ra || cupsArrayFind(ra, "printer-icons"))
+   {
+-    char	uris[3][1024];		/* Buffers for URIs */
+-    const char	*values[3];		/* Values for attribute */
+-
+-    httpAssembleURI(HTTP_URI_CODING_ALL, uris[0], sizeof(uris[0]), WEB_SCHEME, NULL, client->host_field, client->host_port, "/icon-sm.png");
+-    httpAssembleURI(HTTP_URI_CODING_ALL, uris[1], sizeof(uris[1]), WEB_SCHEME, NULL, client->host_field, client->host_port, "/icon.png");
+-    httpAssembleURI(HTTP_URI_CODING_ALL, uris[2], sizeof(uris[2]), WEB_SCHEME, NULL, client->host_field, client->host_port, "/icon-lg.png");
+-
+-    values[0] = uris[0];
+-    values[1] = uris[1];
+-    values[2] = uris[2];
+-
+-    ippAddStrings(client->response, IPP_TAG_PRINTER, IPP_TAG_URI, "printer-icons", 3, NULL, values);
++    char uri[1024];
++    httpAssembleURI(HTTP_URI_CODING_ALL, uri, sizeof(uri), WEB_SCHEME, NULL, client->host_field, client->host_port, "/icon.png");
++    ippAddString(client->response, IPP_TAG_PRINTER, IPP_TAG_URI, "printer-icons", NULL, uri);
++  }
++  if (!ra || cupsArrayFind(ra, "printer-supply-info-uri"))
++  {
++    char uri[1024];
++    httpAssembleURI(HTTP_URI_CODING_ALL, uri, sizeof(uri), WEB_SCHEME, NULL, client->host_field, client->host_port, "/");
++    ippAddString(client->response, IPP_TAG_PRINTER, IPP_TAG_URI, "printer-supply-info-uri", NULL, uri);
+   }
+ 
+   if (!ra || cupsArrayFind(ra, "printer-more-info"))
+@@ -3654,6 +3614,7 @@
+     httpAssembleURI(HTTP_URI_CODING_ALL, uri, sizeof(uri), WEB_SCHEME, NULL, client->host_field, client->host_port, "/");
+     ippAddString(client->response, IPP_TAG_PRINTER, IPP_TAG_URI, "printer-more-info", NULL, uri);
+   }
++
+ 
+   if (!ra || cupsArrayFind(ra, "printer-state"))
+     ippAddInteger(client->response, IPP_TAG_PRINTER, IPP_TAG_ENUM, "printer-state", (int)printer->state);
+@@ -3698,21 +3659,7 @@
+     }
+   }
+ 
+-  if (!ra || cupsArrayFind(ra, "printer-strings-uri"))
+-  {
+-    char	uri[1024];		/* URI value */
+-
+-    httpAssembleURI(HTTP_URI_CODING_ALL, uri, sizeof(uri), WEB_SCHEME, NULL, client->host_field, client->host_port, "/en.strings");
+-    ippAddString(client->response, IPP_TAG_PRINTER, IPP_TAG_URI, "printer-strings-uri", NULL, uri);
+-  }
+-
+-  if (!ra || cupsArrayFind(ra, "printer-supply-info-uri"))
+-  {
+-    char	uri[1024];		/* URI value */
+-
+-    httpAssembleURI(HTTP_URI_CODING_ALL, uri, sizeof(uri), WEB_SCHEME, NULL, client->host_field, client->host_port, "/supplies");
+-    ippAddString(client->response, IPP_TAG_PRINTER, IPP_TAG_URI, "printer-supply-info-uri", NULL, uri);
+-  }
++
+ 
+   if (!ra || cupsArrayFind(ra, "printer-up-time"))
+     ippAddInteger(client->response, IPP_TAG_PRINTER, IPP_TAG_INTEGER, "printer-up-time", (int)(time(NULL) - printer->start_time));
+@@ -4518,8 +4465,7 @@
+   {
+     "black_1",
+     "sgray_8",
+-    "srgb_8",
+-    "srgb_16"
++    "srgb_8"
+   };
+   static const char * const sides_supported[] =
+   {					/* sides-supported values */
+@@ -4946,7 +4892,7 @@
+ 
+     if (ppm_color > 0 && duplex)
+       ippAddString(attrs, IPP_TAG_PRINTER, IPP_CONST_TAG(IPP_TAG_KEYWORD), "pwg-raster-document-sheet-back", NULL, "rotated");
+-    else if (duplex)
++    else
+       ippAddString(attrs, IPP_TAG_PRINTER, IPP_CONST_TAG(IPP_TAG_KEYWORD), "pwg-raster-document-sheet-back", NULL, "normal");
+ 
+     if (ppm_color > 0)
+@@ -5094,8 +5040,7 @@
+   {
+     "black_1",
+     "sgray_8",
+-    "srgb_8",
+-    "srgb_16"
++    "srgb_8"
+   };
+   static const char * const sides_supported[] =
+   {					/* sides-supported values */
+@@ -6017,6 +5962,7 @@
+     return (0);
+   }
+ 
++  httpSetDefaultField(client->http, HTTP_FIELD_SERVER, httpGetField(client->http, HTTP_FIELD_HOST));
+   strlcpy(client->host_field, httpGetField(client->http, HTTP_FIELD_HOST), sizeof(client->host_field));
+   if ((ptr = strrchr(client->host_field, ':')) != NULL)
+   {
+@@ -6079,6 +6025,53 @@
+  /*
+   * Handle new transfers...
+   */
++
++  if (client->operation == HTTP_STATE_GET || client->operation == HTTP_STATE_HEAD)
++  {
++    static const char info[] = "NanoKVM PDF printer. This virtual printer uses no ink or toner.\n";
++    const char *data, *type;
++    size_t length;
++
++    if (!strcmp(client->uri, "/icon.png"))
++    {
++      data = (const char *)printer_png;
++      length = sizeof(printer_png);
++      type = "image/png";
++    }
++    else if (!strcmp(client->uri, "/"))
++    {
++      data = info;
++      length = sizeof(info) - 1;
++      type = "text/plain";
++    }
++    else
++      return (respond_http(client, HTTP_STATUS_NOT_FOUND, NULL, NULL, 0));
++
++    if (!respond_http(client, HTTP_STATUS_OK, NULL, type, length))
++      return (0);
++    if (client->operation == HTTP_STATE_HEAD)
++      return (1);
++    return (httpWrite2(client->http, data, length) == (ssize_t)length &&
++            httpFlushWrite(client->http) >= 0);
++  }
++
++  if (client->operation != HTTP_STATE_POST)
++    return (respond_http(client, HTTP_STATUS_METHOD_NOT_ALLOWED, NULL, NULL, 0));
++
++  if ((strcmp(client->uri, "/ipp/print") && strncmp(client->uri, "/ipp/print/", 11)) ||
++      strcmp(httpGetField(client->http, HTTP_FIELD_CONTENT_TYPE), "application/ipp"))
++  {
++    /* A USB interface is a persistent stream. Finish discovery probes (e.g.
++       /ipp/faxout) before the host reuses the same bulk endpoint pair. */
++    char discard[4096];
++    ssize_t bytes;
++    if (httpGetExpect(client->http) == HTTP_STATUS_CONTINUE &&
++        !respond_http(client, HTTP_STATUS_CONTINUE, NULL, NULL, 0))
++      return (0);
++    while ((bytes = httpRead2(client->http, discard, sizeof(discard))) > 0)
++      ;
++    return (bytes == 0 && respond_http(client, HTTP_STATUS_NOT_FOUND, NULL, NULL, 0));
++  }
+ 
+   switch (client->operation)
+   {
+@@ -6555,10 +6548,6 @@
+ 		ipp_print_job(client);
+ 		break;
+ 
+-	    case IPP_OP_PRINT_URI :
+-		ipp_print_uri(client);
+-		break;
+-
+ 	    case IPP_OP_VALIDATE_JOB :
+ 		ipp_validate_job(client);
+ 		break;
+@@ -6569,10 +6558,6 @@
+ 
+ 	    case IPP_OP_SEND_DOCUMENT :
+ 		ipp_send_document(client);
+-		break;
+-
+-	    case IPP_OP_SEND_URI :
+-		ipp_send_uri(client);
+ 		break;
+ 
+ 	    case IPP_OP_CANCEL_JOB :
+@@ -7078,6 +7063,10 @@
+   else if (job->state == IPP_JSTATE_PROCESSING)
+     job->state = IPP_JSTATE_COMPLETED;
+ 
++  if (job->filename)
++    unlink(job->filename);  /* Only the administrator's PDF queue is persistent. */
++
++
+   error:
+ 
+   job->completed           = time(NULL);
+@@ -7577,10 +7566,8 @@
+     * Send a plain text message.
+     */
+ 
+-    if (httpPrintf(client->http, "%s", message) < 0)
+-      return (0);
+-
+-    if (httpWrite2(client->http, "", 0) < 0)
++    if (client->operation != HTTP_STATE_HEAD &&
++        httpWrite2(client->http, message, length) != (ssize_t)length)
+       return (0);
+   }
+   else if (client->response)

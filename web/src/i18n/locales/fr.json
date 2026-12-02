@@ -1632,6 +1632,10 @@
         "serial": {
           "title": "Console série USB",
           "description": "Port série CDC ACM pour l'ordinateur connecté"
+        },
+        "printer": {
+          "title": "Imprimante USB",
+          "description": "Recevoir les documents de l’ordinateur connecté via IPP-over-USB."
         }
       },
       "storageIdentity": {
@@ -1645,7 +1649,14 @@
         "invalid": "Utilisez des caractères ASCII imprimables sans espaces aux extrémités : 8 maximum pour le fabricant, 16 pour les disques."
       },
       "confirmNetworkRemoval": "Retirer le réseau USB ?",
-      "confirmNetworkRemovalDescription": "L'ordinateur connecté perd son lien réseau avec NanoKVM, et avec lui toute page ou session SSH qui l'utilise, peut-être celle-ci."
+      "confirmNetworkRemovalDescription": "L'ordinateur connecté perd son lien réseau avec NanoKVM, et avec lui toute page ou session SSH qui l'utilise, peut-être celle-ci.",
+      "printJobs": {
+        "title": "Travaux d’impression",
+        "setup": "Sélectionnez NanoKVM PDF dans la fenêtre d’impression. Actualisez cette liste pour télécharger les fichiers PDF prêts.",
+        "empty": "Aucun travail terminé.",
+        "full": "La file peut contenir quatre travaux. Supprimez-en un et relancez l’impression.",
+        "storage": "Impossible d’accéder à la file d’impression."
+      }
     },
     "network": {
       "title": "Réseau",

@@ -11,9 +11,9 @@
 
 namespace nkos::usb {
 
-// A whole composition: the seven devices, mode (normal or hid-only) and revision are required.
+// The original seven device fields, mode (normal or hid-only) and revision are required. Printer is optional for older clients.
 struct CompositionRequest {
-	std::optional<bool> keyboard, relative, absolute, network, disk, serial, audio;
+	std::optional<bool> keyboard, relative, absolute, network, disk, serial, audio, printer;
 	std::string mode, revision;
 	std::optional<Identity> identity;
 	std::optional<StorageIdentity> storage_identity;

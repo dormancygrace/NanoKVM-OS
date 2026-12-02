@@ -73,7 +73,7 @@ struct Composition {
 	     audio = false;
 	Identity identity;
 	StorageIdentity storage_identity;
-	bool user_disk = false;
+	bool user_disk = false, printer = false;
 	bool operator==(const Composition &) const = default;
 };
 

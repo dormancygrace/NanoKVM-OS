@@ -65,7 +65,7 @@ COMPONENTS = {
               ['busybox', 'exfatprogs', 'lolcat', 'tinyalsa', 'openssl', 'zlib-ng', 'musl'],
               ['kernel'], ['images/tools', 'component-support/tools']),
     'server': (['server-cpp'],
-               ['libwebsockets', 'glaze', 'rapidyaml', 'libdatachannel', 'libjuice', 'libsrtp', 'usrsctp',
+               ['cups', 'libwebsockets', 'glaze', 'rapidyaml', 'libdatachannel', 'libjuice', 'libsrtp', 'usrsctp',
                 'plog', 'libjpeg-turbo', 'libspng', 'live555', 'curl', 'multipart-parser-c'],
                ['native', 'tools'], ['images/server']),
     'web': (['web', '.nvmrc'], ['node', 'pnpm'], [], ['images/web']),

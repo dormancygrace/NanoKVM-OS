@@ -4,7 +4,8 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
-#include <cups/raster.h>
+#include <cups/raster-private.h>
+#include <arpa/inet.h>
 #include <memory>
 #include <stdexcept>
 #include <sys/file.h>
@@ -104,14 +105,35 @@ struct Deflater {
 	}
 };
 
-void raster(FILE *input, Pdf &pdf)
+void raster(FILE *input, Pdf &pdf, bool apple)
 {
 	std::unique_ptr<cups_raster_t, decltype(&cupsRasterClose)> r(
 	    cupsRasterOpen(fileno(input), CUPS_RASTER_READ), cupsRasterClose);
 	require(bool(r), "invalid raster");
 	cups_page_header2_t h{};
 	uint64_t pixels = 0;
-	while (cupsRasterReadHeader2(r.get(), &h)) {
+	unsigned declared = 0;
+	int fd = fileno(input);
+	struct stat file{};
+	require(fstat(fd, &file) == 0, "cannot stat raster");
+	if (apple) {
+		uint32_t count;
+		require(pread(fd, &count, sizeof count, 8) == sizeof count, "missing Apple Raster page count");
+		declared = ntohl(count);
+	}
+	for (;;) {
+		// libcups can prefetch the next page. Only EOF at a page boundary ends a job.
+		off_t pos = lseek(fd, 0, SEEK_CUR);
+		require(pos >= 0, "cannot locate raster page");
+		if (r->bufptr == r->bufend && pos == file.st_size)
+			break;
+		require(cupsRasterReadHeader2(r.get(), &h), "truncated or invalid raster page header");
+		unsigned count = h.cupsInteger[CUPS_RASTER_PWG_TotalPageCount];
+		if (count && !apple) {
+			require(!declared || declared == count, "inconsistent raster page counts");
+			declared = count;
+		}
+		require(!declared || pdf.pages.size() < declared, "extra raster page");
 		bool rgb = h.cupsColorSpace == CUPS_CSPACE_SRGB || h.cupsColorSpace == CUPS_CSPACE_RGB;
 		bool black = h.cupsColorSpace == CUPS_CSPACE_K;
 		require(rgb || black || h.cupsColorSpace == CUPS_CSPACE_SW || h.cupsColorSpace == CUPS_CSPACE_W,
@@ -134,6 +156,7 @@ void raster(FILE *input, Pdf &pdf)
 			         }
 		         });
 	}
+	require(!declared || declared == pdf.pages.size(), "missing raster pages");
 	pdf.finish();
 }
 
@@ -206,12 +229,12 @@ void convert(FILE *input, FILE *out, std::string_view mime)
 	} else {
 		require(mime == "image/urf" || mime == "image/pwg-raster", "unsupported document format");
 		pdf.put("%PDF-1.4\n");
-		raster(input, pdf);
+		raster(input, pdf, mime == "image/urf");
 	}
 }
 } // namespace
 
-int capture(const char *file, const char *format)
+int stage_capture(const char *file, const char *format)
 {
 	using namespace nkos::usb::printer;
 	try {
@@ -225,7 +248,7 @@ int capture(const char *file, const char *format)
 		require(sync_dir("/var/lib/nanokvm"), "cannot sync queue parent");
 		int dir = open(spool, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
 		require(dir >= 0 && flock(dir, LOCK_EX) == 0, "cannot lock print queue");
-		// The print command is a single-use child. Its directory lock spans publication.
+		// The print command is a single-use child. The engine serializes the commit after conversion.
 		std::vector<Job> jobs;
 		require(list(jobs) && jobs.size() < max_jobs, "print queue full or unavailable");
 		const auto tmp = path(".incoming");
@@ -245,13 +268,34 @@ int capture(const char *file, const char *format)
 		require(ftell(output.get()) <= static_cast<long>(max_bytes) && !ferror(output.get()) &&
 		            fflush(output.get()) == 0 && fsync(fd) == 0,
 		        "cannot save print job");
+		cleanup.p = nullptr;
+		close(dir);
+		return 0;
+	} catch (const std::exception &e) {
+		fprintf(stderr, "ERROR: %s\n", e.what());
+		return 1;
+	}
+}
+
+int publish_capture()
+{
+	using namespace nkos::usb::printer;
+	try {
+		int dir = open(spool, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+		require(dir >= 0 && flock(dir, LOCK_EX) == 0, "cannot lock print queue");
+		std::vector<Job> jobs;
+		require(list(jobs) && jobs.size() < max_jobs, "print queue full or unavailable");
+		const auto tmp = path(".incoming");
 		auto id = std::chrono::duration_cast<std::chrono::microseconds>(
 		              std::chrono::system_clock::now().time_since_epoch())
 		              .count();
 		while (link(tmp.c_str(), path("print-" + std::to_string(id++) + ".pdf").c_str()) < 0)
 			require(errno == EEXIST, "cannot publish print job");
-		require(unlink(tmp.c_str()) == 0 && fsync(dir) == 0, "cannot sync print queue");
-		cleanup.p = nullptr;
+		if (unlink(tmp.c_str()) != 0 || fsync(dir) != 0) {
+			unlink(path("print-" + std::to_string(id - 1) + ".pdf").c_str());
+			fsync(dir);
+			throw std::runtime_error("cannot sync print queue");
+		}
 		close(dir);
 		return 0;
 	} catch (const std::exception &e) {

@@ -430,7 +430,7 @@ start_usb_dev(){
 
     if [ -e "$conf/usb.printer" ]; then
         /usr/libexec/nanokvm/usb-ipp start || return 1
-        ln -s functions/ffs.ipp configs/c.1/ || return 1
+        for i in 0 1; do ln -s "functions/ffs.ipp$i" configs/c.1/ || return 1; done
     fi
 
     # An empty composition means USB disconnected, not an empty enumerated device.
@@ -450,7 +450,7 @@ stop_usb_dev(){
         echo '' > /sys/kernel/config/usb_gadget/g0/UDC || return 1
     fi
     if [ -e /run/nanokvm-ipp/pid ]; then
-        rm -f /sys/kernel/config/usb_gadget/g0/configs/c.1/ffs.ipp
+        rm -f /sys/kernel/config/usb_gadget/g0/configs/c.1/ffs.ipp /sys/kernel/config/usb_gadget/g0/configs/c.1/ffs.ipp[01]
         /usr/libexec/nanokvm/usb-ipp stop || return 1
     fi
 }

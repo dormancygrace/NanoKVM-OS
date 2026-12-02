@@ -2,7 +2,7 @@
 # Start the two IPP interfaces before S03usbdev binds the composite gadget.
 set -eu
 run=/run/nanokvm-ipp
-function=/sys/kernel/config/usb_gadget/g0/functions/ffs.ipp
+functions=/sys/kernel/config/usb_gadget/g0/functions
 service=/usr/libexec/nanokvm/nkos-ipp
 
 alive() {
@@ -10,6 +10,10 @@ alive() {
     read -r pid < "$run/pid"
     case "$pid" in ''|*[!0-9]*) return 1 ;; esac
     [ "$(readlink "/proc/$pid/exe")" = "$service" ] || [ "$(readlink "/proc/$pid/exe")" = "$service (deleted)" ]
+}
+
+ready() {
+    [ "$(cat "$functions/ffs.ipp0/ready")" = 1 ] && [ "$(cat "$functions/ffs.ipp1/ready")" = 1 ];
 }
 
 stop() {
@@ -23,7 +27,9 @@ stop() {
         done
     fi
     rm -f "$run/pid" "$run/http"
-    [ ! -e "$run/ffs/ep0" ] || umount "$run/ffs"
+    for dir in "$run"/ffs "$run"/ffs0 "$run"/ffs1; do
+        [ ! -e "$dir/ep0" ] || umount "$dir"
+    done
     # A pending input is private to this lifetime of the IPP engine.
     if [ -d "$run/jobs" ]; then rm -f "$run/jobs/"*; fi
 }
@@ -31,17 +37,20 @@ stop() {
 case "$1" in
     stop) stop ;;
     start)
-        if alive && [ "$(cat "$function/ready")" = 1 ]; then exit 0; fi
+        if alive && ready; then exit 0; fi
         stop
         umask 077
-        mkdir -p "$function" "$run/ffs" "$run/jobs"
-        mount -t functionfs ipp "$run/ffs"
+        mkdir -p "$run/jobs"
+        for i in 0 1; do
+            mkdir -p "$functions/ffs.ipp$i" "$run/ffs$i"
+            mount -t functionfs "ipp$i" "$run/ffs$i" || { stop; exit 1; }
+        done
         NKOS_PRINTER_SERIAL=$(cat /sys/kernel/config/usb_gadget/g0/strings/0x409/serialnumber)
         export NKOS_PRINTER_SERIAL
         "$service" --usb </dev/null >/dev/null 2>&1 &
         echo "$!" > "$run/pid"
         tries=0
-        while [ "$(cat "$function/ready")" != 1 ]; do
+        until ready; do
             if ! alive || [ "$tries" -ge 100 ]; then stop; exit 1; fi
             sleep 0.05
             tries=$((tries + 1))

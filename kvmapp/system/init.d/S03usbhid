@@ -256,7 +256,7 @@ stop_usb_dev(){
         echo '' > /sys/kernel/config/usb_gadget/g0/UDC || return 1
     fi
     if [ -e /run/nanokvm-ipp/pid ]; then
-        rm -f /sys/kernel/config/usb_gadget/g0/configs/c.1/ffs.ipp
+        rm -f /sys/kernel/config/usb_gadget/g0/configs/c.1/ffs.ipp /sys/kernel/config/usb_gadget/g0/configs/c.1/ffs.ipp[01]
         /usr/libexec/nanokvm/usb-ipp stop || return 1
     fi
 }

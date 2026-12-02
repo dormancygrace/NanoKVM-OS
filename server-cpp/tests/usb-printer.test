@@ -11,10 +11,25 @@
   EXPECT document-format-supported WITH-VALUE image/pwg-raster
   EXPECT document-format-supported WITH-VALUE image/urf
   EXPECT document-format-supported WITH-VALUE image/jpeg
+  EXPECT page-ranges-supported OF-TYPE boolean WITH-VALUE false
   EXPECT printer-icons OF-TYPE uri
   EXPECT printer-supply-info-uri OF-TYPE uri
   EXPECT pwg-raster-document-sheet-back WITH-VALUE normal
   EXPECT printer-uuid OF-TYPE uri
+}
+{
+  NAME "Reject page selection that the capture cannot apply"
+  OPERATION Validate-Job
+  GROUP operation-attributes-tag
+  ATTR charset attributes-charset utf-8
+  ATTR naturalLanguage attributes-natural-language en
+  ATTR uri printer-uri $uri
+  ATTR mimeMediaType document-format application/pdf
+  ATTR boolean ipp-attribute-fidelity true
+  GROUP job-attributes-tag
+  ATTR rangeOfInteger page-ranges 2-2
+  STATUS client-error-attributes-or-values-not-supported
+  EXPECT page-ranges IN-GROUP unsupported-attributes-tag
 }
 {
   NAME "Create a print job"

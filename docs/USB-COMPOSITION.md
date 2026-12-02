@@ -109,7 +109,8 @@ interface is optional. Print data stays on the USB cable.
 
 Print normally, then select **Refresh** under **Print jobs** in NanoKVM.
 An administrator can download and delete completed files. PDF jobs pass
-through unchanged. PWG Raster and Apple Raster jobs become multipage PDFs,
+through unchanged. Select pages in the printing application so it sends only those pages.
+The printer rejects IPP job tickets that ask it to select a page range. PWG Raster and Apple Raster jobs become multipage PDFs,
 and JPEG images are embedded in a PDF. The queue holds four completed files
 of up to 16 MiB each. If it fills, delete a job and resend it. The IPP job
 status reports conversion and storage failures. Existing PostScript captures

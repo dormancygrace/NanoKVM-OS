@@ -152,11 +152,11 @@ object_id() (
 
 # Check that a Git archive in downloads/ holds the pinned objects.
 check_git_archive() (
-    local name=$1 spec path id extra
+    local name=$1 archive=${2:-$dl/$1.tar} spec path id extra
     local -a selected=()
     scratch=$(mktemp -d)
     trap 'rm -rf "$scratch"' EXIT
-    tar -xf "$dl/$name.tar" -C "$scratch"
+    tar -xf "$archive" -C "$scratch" || exit 1
     read -r _ _ _ specs <<< "$(lock "$name")"
     for spec in $specs; do
         path=${spec%%=*} id=${spec#*=}
@@ -166,7 +166,7 @@ check_git_archive() (
     # A full-tree pin covers every file. For a sparse pin, a restored archive
     # may still contain files from paths dropped from the lock.
     if [[ " $specs" != *" .="* ]]; then
-        extra=$(find "$scratch" "${selected[@]}" ! -type d -print -quit)
+        extra=$(find "$scratch" "${selected[@]}" ! -type d -print -quit) || exit 1
         [ -z "$extra" ] || { echo "$name: unpinned archive member ${extra#"$scratch"/}" >&2; exit 1; }
     fi
 )
@@ -194,9 +194,9 @@ fetch() {
             fi
             git -C "$clone" checkout -q FETCH_HEAD
             git -C "$clone" archive --format=tar -o "$dl/$name.tar.part" HEAD -- "${paths[@]}"
-            mv "$dl/$name.tar.part" "$dl/$name.tar"
             rm -rf "$clone"
-            check_git_archive "$name"
+            check_git_archive "$name" "$dl/$name.tar.part"
+            mv "$dl/$name.tar.part" "$dl/$name.tar"
         fi
         echo "$name: verified"
     done < "$here/sources.lock"

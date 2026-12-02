@@ -1,0 +1,34 @@
+Extend OMIT_REGISTER_HANDLING to outbound registration and the REGISTER proxy subclass. Keep the base server response to unsupported commands.
+
+--- a/liveMedia/RTSPServerRegister.cpp
++++ b/liveMedia/RTSPServerRegister.cpp
+@@ -26,6 +26,7 @@
+ 
+ ////////// Implementation of "RTSPServer::registerStream()": //////////
+ 
++#ifndef OMIT_REGISTER_HANDLING
+ static void rtspRegisterResponseHandler(RTSPClient* rtspClient, int resultCode, char* resultString); // forward
+ 
+ // A class that represents the state of a "REGISTER" request in progress:
+@@ -192,6 +193,8 @@
+   delete authenticator; // ditto
+   return requestId;
+ }
++
++#endif
+ 
+ Boolean RTSPServer::weImplementREGISTER(char const* /*cmd*//*"REGISTER" or "DEREGISTER"*/,
+ 					char const* /*proxyURLSuffix*/, char*& responseStr) {
+@@ -325,6 +328,7 @@
+ 
+ ///////// RTSPServerWithREGISTERProxying implementation /////////
+ 
++#ifndef OMIT_REGISTER_HANDLING
+ RTSPServerWithREGISTERProxying* RTSPServerWithREGISTERProxying
+ ::createNew(UsageEnvironment& env, Port ourPort,
+ 	    UserAuthenticationDatabase* authDatabase, UserAuthenticationDatabase* authDatabaseForREGISTER,
+@@ -436,3 +440,4 @@
+ 
+   return RTSPServer::getAuthenticationDatabaseForCommand(cmdName);
+ }
++#endif

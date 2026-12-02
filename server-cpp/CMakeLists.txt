@@ -49,26 +49,74 @@ foreach(v LWS_ROOT OPENSSL_ROOT GLAZE_ROOT RYML_HEADER MULTIPART_ROOT KVM_INCLUD
 endforeach()
 
 # live555: the RTSP server of the video stream (src/video/rtsp.cpp). Without OpenSSL: no RTSP over TLS or SRTP.
-set(LIVE555_DIRS liveMedia groupsock UsageEnvironment BasicUsageEnvironment)
-set(LIVE555_SOURCES)
-set(LIVE555_INCLUDES)
-foreach(d ${LIVE555_DIRS})
-  file(GLOB s ${LIVE555_SRC}/${d}/*.cpp ${LIVE555_SRC}/${d}/*.c)
-  list(APPEND LIVE555_SOURCES ${s})
-  list(APPEND LIVE555_INCLUDES ${LIVE555_SRC}/${d}/include)
-endforeach()
+# Native dependencies of the H.264/H.265 discrete framers, Opus RTP sink and RTSP server.
+set(LIVE555_SOURCES
+  BasicUsageEnvironment/BasicHashTable.cpp
+  BasicUsageEnvironment/BasicTaskScheduler.cpp
+  BasicUsageEnvironment/BasicTaskScheduler0.cpp
+  BasicUsageEnvironment/BasicUsageEnvironment.cpp
+  BasicUsageEnvironment/BasicUsageEnvironment0.cpp
+  BasicUsageEnvironment/DelayQueue.cpp
+  UsageEnvironment/HashTable.cpp
+  UsageEnvironment/UsageEnvironment.cpp
+  UsageEnvironment/strDup.cpp
+  groupsock/GroupEId.cpp
+  groupsock/Groupsock.cpp
+  groupsock/GroupsockHelper.cpp
+  groupsock/NetAddress.cpp
+  groupsock/NetInterface.cpp
+  groupsock/inet.c
+  liveMedia/Base64.cpp
+  liveMedia/BasicUDPSink.cpp
+  liveMedia/BitVector.cpp
+  liveMedia/DigestAuthentication.cpp
+  liveMedia/FramedFilter.cpp
+  liveMedia/FramedSource.cpp
+  liveMedia/GenericMediaServer.cpp
+  liveMedia/H264VideoRTPSink.cpp
+  liveMedia/H264VideoRTPSource.cpp
+  liveMedia/H264VideoStreamDiscreteFramer.cpp
+  liveMedia/H264or5VideoRTPSink.cpp
+  liveMedia/H264or5VideoStreamDiscreteFramer.cpp
+  liveMedia/H264or5VideoStreamFramer.cpp
+  liveMedia/H265VideoRTPSink.cpp
+  liveMedia/H265VideoStreamDiscreteFramer.cpp
+  liveMedia/Locale.cpp
+  liveMedia/MIKEY.cpp
+  liveMedia/MPEGVideoStreamFramer.cpp
+  liveMedia/MPEGVideoStreamParser.cpp
+  liveMedia/Media.cpp
+  liveMedia/MediaSink.cpp
+  liveMedia/MediaSource.cpp
+  liveMedia/MultiFramedRTPSink.cpp
+  liveMedia/MultiFramedRTPSource.cpp
+  liveMedia/OnDemandServerMediaSubsession.cpp
+  liveMedia/RTCP.cpp
+  liveMedia/RTPInterface.cpp
+  liveMedia/RTPSink.cpp
+  liveMedia/RTPSource.cpp
+  liveMedia/RTSPCommon.cpp
+  liveMedia/RTSPServer.cpp
+  liveMedia/RTSPServerRegister.cpp
+  liveMedia/SRTPCryptographicContext.cpp
+  liveMedia/ServerMediaSession.cpp
+  liveMedia/SimpleRTPSink.cpp
+  liveMedia/StreamParser.cpp
+  liveMedia/TLSState.cpp
+  liveMedia/VideoRTPSink.cpp
+  liveMedia/ourMD5.cpp
+  liveMedia/rtcp_from_spec.c
+)
+list(TRANSFORM LIVE555_SOURCES PREPEND "${LIVE555_SRC}/")
 add_library(live555 STATIC ${LIVE555_SOURCES})
-target_include_directories(live555 PUBLIC ${LIVE555_INCLUDES})
-target_compile_definitions(live555 PRIVATE SOCKLEN_T=socklen_t NO_OPENSSL=1 _LARGEFILE_SOURCE=1 _FILE_OFFSET_BITS=64 BSD=1)
-target_compile_definitions(live555 PUBLIC NO_OPENSSL=1)
+foreach(d liveMedia groupsock UsageEnvironment BasicUsageEnvironment)
+  target_include_directories(live555 PUBLIC ${LIVE555_SRC}/${d}/include)
+endforeach()
+target_compile_definitions(live555
+  PUBLIC NO_OPENSSL=1 OMIT_REGISTER_HANDLING
+  PRIVATE SOCKLEN_T=socklen_t _LARGEFILE_SOURCE=1 _FILE_OFFSET_BITS=64 BSD=1 NO_SSTREAM)
 set_target_properties(live555 PROPERTIES CXX_STANDARD 20 POSITION_INDEPENDENT_CODE ON)
 target_compile_options(live555 PRIVATE -w)
-# Three live555 files each define their own enum MPEGParseState with different values. The whole program is
-# optimized as one, where that is one type defined three ways: two of them get names of their own.
-set_source_files_properties(${LIVE555_SRC}/liveMedia/MPEG4VideoStreamFramer.cpp
-  PROPERTIES COMPILE_DEFINITIONS MPEGParseState=MPEG4ParseState)
-set_source_files_properties(${LIVE555_SRC}/liveMedia/MPEG1or2Demux.cpp
-  PROPERTIES COMPILE_DEFINITIONS MPEGParseState=MPEGDemuxParseState)
 
 # The single header is included under a fixed name.
 configure_file(${RYML_HEADER} ${CMAKE_BINARY_DIR}/third_party/ryml_all.hpp COPYONLY)

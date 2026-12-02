@@ -22,8 +22,8 @@ enum class Who { agent, mcp };
 const char *who_name(Who who);
 
 // What a tool does, for the page's grouping: look at the computer, send keyboard and mouse input, act on its power,
-// change its virtual disk.
-enum class Group { view, input, power, media };
+// change its virtual disk, change the NanoKVM itself.
+enum class Group { view, input, power, media, device };
 const char *group_name(Group group);
 
 struct Info {
@@ -74,8 +74,8 @@ bool allowed(Who who, std::string_view tool);
 
 // The catalogue with the choices, as the page reads it:
 // {"tools":[{"name":"screenshot","group":"view","agent":true,"agentDefault":true,"mcp":true,"mcpDefault":true,
-// "host":false}]},
-// with "damaged":true when the choices could not be read (every tool then shows as off).
-std::string json(const Permissions &permissions);
+// "host":false,"available":true}]}, with "damaged":true when the choices could not be read (every tool then shows
+// as off). available: the names of the tools this device has now (mcp::available_tools).
+std::string json(const Permissions &permissions, const std::vector<std::string> &available);
 
 } // namespace nkos::ai::tools

@@ -17,6 +17,9 @@ namespace nkos::video::hdmi {
 
 // EnableHdmiCapture or DisableHdmiCapture by the saved setting; at start, after vision::init.
 void start();
+// Switches the capture on or off and saves the choice, as the page's switch does (POST /api/vm/hdmi/enable and
+// /disable). "" or why not: the capture cannot be switched on while recovery keeps the video off.
+std::string set_capture(bool on);
 
 // A transport's viewer count (its total; the transports add up). While there are viewers the video gate is held:
 // taken before the update, so before a viewer wakes the capture, with the background OCR already ended; released

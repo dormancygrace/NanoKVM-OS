@@ -2340,6 +2340,7 @@
         "reset": "Valores predeterminados",
         "saveFailed": "No se pudo guardar el ajuste",
         "loadFailed": "No se pudieron leer las herramientas",
+        "unavailable": "No disponible en este dispositivo en este momento.",
         "damaged": "No se pudieron leer las opciones guardadas, por lo que todas las herramientas están desactivadas. Pulsa «Valores predeterminados» para guardarlas de nuevo; después podrás cambiar las herramientas.",
         "unknown": "No se pudo guardar y después no se pudieron leer las opciones guardadas, por lo que los interruptores quizá no muestren lo que está en vigor. Léalas de nuevo para continuar.",
         "readAgain": "Leer de nuevo",
@@ -2364,6 +2365,10 @@
           "media": {
             "title": "Disco virtual",
             "description": "Cambiar lo que el ordenador ve en el disco USB virtual del NanoKVM."
+          },
+          "device": {
+            "title": "NanoKVM",
+            "description": "Cambian el propio NanoKVM, no el ordenador."
           }
         },
         "names": {
@@ -2380,7 +2385,11 @@
           "power": "Botones de encendido y reinicio",
           "press_system_key": "Teclas Power, Sleep y Wake",
           "wake_on_lan": "Wake-on-LAN",
-          "virtual_media": "Disco virtual"
+          "virtual_media": "Disco virtual",
+          "screen_state": "Estado de la pantalla",
+          "wait_for_screen": "Esperar a la pantalla",
+          "host_sensors": "Sensores del equipo",
+          "capture": "Captura de vídeo"
         },
         "details": {
           "screenshot": "Una imagen de la pantalla.",
@@ -2396,7 +2405,11 @@
           "power": "Pulsa el botón de encendido o de reinicio del ordenador a través de la conexión ATX.",
           "press_system_key": "Pulsa la tecla Power, Sleep o Wake Up del teclado.",
           "wake_on_lan": "Envía un paquete de activación a un ordenador de la red del NanoKVM.",
-          "virtual_media": "Lista las imágenes de disco y monta o expulsa una."
+          "virtual_media": "Lista las imágenes de disco y monta o expulsa una.",
+          "screen_state": "Distingue entre un escritorio, una pantalla de error, una consola de texto, una pantalla en blanco y una pantalla de firmware, sin imagen.",
+          "wait_for_screen": "Espera a que la pantalla cambie o deje de cambiar, en lugar de hacer capturas repetidas.",
+          "host_sensors": "Temperaturas, ventiladores y cargas del agente de sensores del ordenador.",
+          "capture": "Activa o desactiva la captura de la pantalla. Al desactivarla, el vídeo termina para todos los que lo ven."
         }
       },
       "picoclaw": {
@@ -2758,7 +2771,11 @@
       "hostStatus": "Comprobando el estado del equipo",
       "power": "Usando el botón de encendido: {{action}}",
       "wake": "Enviando Wake-on-LAN",
-      "media": "Usando el disco virtual"
+      "media": "Usando el disco virtual",
+      "screenState": "Comprobando qué muestra la pantalla",
+      "waitScreen": "Esperando a la pantalla",
+      "hostSensors": "Leyendo los sensores del equipo",
+      "capture": "Usando la captura de vídeo: {{action}}"
     },
     "control": {
       "picoclaw": "Control del dispositivo: ZeroClaw",

@@ -2638,6 +2638,7 @@
         "reset": "Defaults",
         "saveFailed": "The setting could not be saved",
         "loadFailed": "The tools could not be read",
+        "unavailable": "Not available on this device now.",
         "damaged": "The saved choices could not be read, so every tool is off. Press Defaults to save them again; the tools can be changed after that.",
         "unknown": "The save failed and the stored choices could not be read afterwards, so the switches may not show what is in effect. Read them again to go on.",
         "readAgain": "Read again",
@@ -2662,6 +2663,10 @@
           "media": {
             "title": "Virtual disk",
             "description": "Change what the computer sees in the NanoKVM's virtual USB disk."
+          },
+          "device": {
+            "title": "NanoKVM",
+            "description": "Change the NanoKVM itself, not the computer."
           }
         },
         "names": {
@@ -2678,7 +2683,11 @@
           "power": "Power and reset buttons",
           "press_system_key": "Power, Sleep and Wake keys",
           "wake_on_lan": "Wake-on-LAN",
-          "virtual_media": "Virtual disk"
+          "virtual_media": "Virtual disk",
+          "screen_state": "Screen state",
+          "wait_for_screen": "Wait for the screen",
+          "host_sensors": "Host sensors",
+          "capture": "Screen capture"
         },
         "details": {
           "screenshot": "A picture of the screen.",
@@ -2694,7 +2703,11 @@
           "power": "Presses the computer's power or reset button through the ATX connection.",
           "press_system_key": "Presses the keyboard's Power, Sleep or Wake Up key.",
           "wake_on_lan": "Sends a wake packet to a computer on the NanoKVM's network.",
-          "virtual_media": "Lists disk images and mounts or ejects one."
+          "virtual_media": "Lists disk images and mounts or ejects one.",
+          "screen_state": "Tells a desktop, a stop screen, a text console, a blank screen and a firmware screen apart, without a picture.",
+          "wait_for_screen": "Waits until the screen changes or stops changing, instead of repeated screenshots.",
+          "host_sensors": "Temperatures, fans and loads from the sensors agent on the computer.",
+          "capture": "Switches the capture of the screen on or off. Off ends the video for everyone watching."
         }
       },
       "picoclaw": {
@@ -3155,7 +3168,11 @@
       "hostStatus": "Checking the host's state",
       "power": "Using the power button: {{action}}",
       "wake": "Sending Wake-on-LAN",
-      "media": "Using the virtual disk"
+      "media": "Using the virtual disk",
+      "screenState": "Checking what the screen shows",
+      "waitScreen": "Waiting for the screen",
+      "hostSensors": "Reading the host's sensors",
+      "capture": "Using the screen capture: {{action}}"
     },
     "control": {
       "picoclaw": "Device control: ZeroClaw",

@@ -4,6 +4,7 @@
 #include "ai/json.hpp"
 #include "common/log.hpp"
 
+#include <algorithm>
 #include <cerrno>
 #include <mutex>
 
@@ -78,6 +79,7 @@ const char *group_name(Group group)
 	case Group::input: return "input";
 	case Group::power: return "power";
 	case Group::media: return "media";
+	case Group::device: return "device";
 	}
 	return "";
 }
@@ -86,12 +88,15 @@ const std::vector<Info> &catalogue()
 {
 	static const std::vector<Info> all = {
 	    {"screenshot", Group::view, true, true, false},      {"screen_text", Group::view, true, true, false},
-	    {"host_status", Group::view, true, true, false},     {"type_text", Group::input, true, true, false},
+	    {"screen_state", Group::view, true, true, false},    {"wait_for_screen", Group::view, true, true, false},
+	    {"host_status", Group::view, true, true, false},     {"host_sensors", Group::view, true, true, false},
+	    {"type_text", Group::input, true, true, false},
 	    {"press_keys", Group::input, true, true, false},     {"click_mouse", Group::input, true, true, false},
 	    {"move_mouse", Group::input, true, true, false},     {"drag_mouse", Group::input, true, true, false},
 	    {"scroll_mouse", Group::input, true, true, false},   {"press_media_key", Group::input, true, true, false},
 	    {"power", Group::power, false, true, true},          {"press_system_key", Group::power, false, true, true},
 	    {"wake_on_lan", Group::power, false, true, true},    {"virtual_media", Group::media, false, true, true},
+	    {"capture", Group::device, false, true, true},
 	};
 	return all;
 }
@@ -190,15 +195,17 @@ std::string change(Who who, const std::map<std::string, std::string> &changes)
 
 bool allowed(Who who, std::string_view tool) { return current().allows(who, tool); }
 
-std::string json(const Permissions &permissions)
+std::string json(const Permissions &permissions, const std::vector<std::string> &available)
 {
+	auto has = [&](const char *name) { return std::find(available.begin(), available.end(), name) != available.end(); };
 	auto b = [](bool v) { return v ? "true" : "false"; };
 	std::string out = "{\"tools\":[";
 	bool first = true;
 	for (const auto &info : catalogue()) {
 		out += std::string(first ? "" : ",") + "{\"name\":" + json::quote(info.name) + ",\"group\":" + json::quote(group_name(info.group)) +
 		       ",\"agent\":" + b(permissions.allows(Who::agent, info.name)) + ",\"agentDefault\":" + b(info.agent_default) +
-		       ",\"mcp\":" + b(permissions.allows(Who::mcp, info.name)) + ",\"mcpDefault\":" + b(info.mcp_default) + ",\"host\":" + b(info.host) + "}";
+		       ",\"mcp\":" + b(permissions.allows(Who::mcp, info.name)) + ",\"mcpDefault\":" + b(info.mcp_default) + ",\"host\":" + b(info.host) +
+		       ",\"available\":" + b(has(info.name)) + "}";
 		first = false;
 	}
 	return out + (permissions.unknown ? "],\"damaged\":true}" : "]}");

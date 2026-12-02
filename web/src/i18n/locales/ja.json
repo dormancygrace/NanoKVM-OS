@@ -2340,6 +2340,7 @@
         "reset": "既定値",
         "saveFailed": "設定を保存できませんでした",
         "loadFailed": "ツールを読み込めませんでした",
+        "unavailable": "現在このデバイスでは利用できません。",
         "damaged": "保存された選択を読み込めなかったため、すべてのツールがオフになっています。「既定値」を押して保存し直すと、ツールを変更できるようになります。",
         "unknown": "保存に失敗し、その後、保存済みの設定を読み取れませんでした。スイッチが実際の状態を示していない可能性があります。続けるには読み込み直してください。",
         "readAgain": "再読み込み",
@@ -2364,6 +2365,10 @@
           "media": {
             "title": "仮想ディスク",
             "description": "NanoKVM の仮想 USB ディスクとしてコンピューターに見える内容を変更します。"
+          },
+          "device": {
+            "title": "NanoKVM",
+            "description": "コンピューターではなく、NanoKVM 自体を変更します。"
           }
         },
         "names": {
@@ -2380,7 +2385,11 @@
           "power": "電源ボタンとリセットボタン",
           "press_system_key": "Power／Sleep／Wake キー",
           "wake_on_lan": "Wake-on-LAN",
-          "virtual_media": "仮想ディスク"
+          "virtual_media": "仮想ディスク",
+          "screen_state": "画面の状態",
+          "wait_for_screen": "画面の待機",
+          "host_sensors": "ホストのセンサー",
+          "capture": "画面キャプチャ"
         },
         "details": {
           "screenshot": "画面の画像。",
@@ -2396,7 +2405,11 @@
           "power": "ATX 接続を通じてコンピューターの電源ボタンまたはリセットボタンを押します。",
           "press_system_key": "キーボードの Power、Sleep、Wake Up キーを押します。",
           "wake_on_lan": "NanoKVM のネットワーク上のコンピューターにウェイクアップパケットを送信します。",
-          "virtual_media": "ディスクイメージを一覧表示し、マウントまたは取り出します。"
+          "virtual_media": "ディスクイメージを一覧表示し、マウントまたは取り出します。",
+          "screen_state": "デスクトップ、停止エラー画面、テキストコンソール、空白の画面、ファームウェア画面を画像なしで判別します。",
+          "wait_for_screen": "スクリーンショットを繰り返す代わりに、画面が変化するか変化が止まるまで待ちます。",
+          "host_sensors": "コンピューター上のセンサーエージェントから取得した温度、ファン、負荷。",
+          "capture": "画面のキャプチャをオンまたはオフにします。オフにすると、視聴中の全員の映像が終了します。"
         }
       },
       "picoclaw": {
@@ -2758,7 +2771,11 @@
       "hostStatus": "ホストの状態を確認中",
       "power": "電源ボタンを操作中: {{action}}",
       "wake": "Wake-on-LAN を送信中",
-      "media": "仮想ディスクを操作中"
+      "media": "仮想ディスクを操作中",
+      "screenState": "画面の表示内容を確認中",
+      "waitScreen": "画面を待機中",
+      "hostSensors": "ホストのセンサーを読み取り中",
+      "capture": "画面キャプチャを操作中: {{action}}"
     },
     "control": {
       "picoclaw": "デバイス制御: ZeroClaw",

@@ -22,9 +22,11 @@
 #include "input/hid.hpp"
 #include "network/network.hpp"
 #include "storage/storage.hpp"
+#include "usb/host_sensors.hpp"
 #include "video/hdmi.hpp"
 #include "video/screen.hpp"
 #include "video/screen_text.hpp"
+#include "video/screen_watch.hpp"
 #include "video/vision.hpp"
 
 #include <arpa/inet.h>
@@ -315,6 +317,71 @@ mcp::Devices &mcp_devices()
 			std::string message;
 			return network::wake("", mac, iface, message) == 0 ? std::string() : message;
 		};
+		// The screen as the classifier and a waiting tool see it: asked on the loop, answered there, waited for
+		// here (a blocking thread).
+		x.screen_state_available = [] { return on_loop([] { return video::screen_watch::classifier_installed(); }); };
+		x.screen_state = [](std::string &cls, double &score, std::string &error, const std::function<bool()> &cancelled) {
+			auto done = std::make_shared<std::promise<std::pair<std::optional<video::screen_watch::Verdict>, std::string>>>();
+			auto future = done->get_future();
+			// Set when this call stops waiting: the read then takes no further try (video/screen_watch.hpp).
+			auto left = std::make_shared<std::atomic<bool>>(false);
+			loop::post([done, left] {
+				video::screen_watch::classify_now(
+					[done](std::optional<video::screen_watch::Verdict> v, std::string e) { done->set_value({std::move(v), std::move(e)}); },
+					{.until = std::nullopt, .given_up = left});
+			});
+			// (a read that the capture already has and the classifier finish by themselves; their answer then
+			// goes nowhere)
+			while (future.wait_for(std::chrono::milliseconds(100)) != std::future_status::ready)
+				if ((cancelled && cancelled()) || loop::stopping()) {
+					left->store(true);
+					error = "cancelled";
+					return false;
+				}
+			auto [verdict, why] = future.get();
+			if (!verdict) {
+				error = why;
+				return false;
+			}
+			cls = verdict->cls;
+			score = verdict->score;
+			return true;
+		};
+		x.screen_thumb = [](std::vector<unsigned char> &thumb, std::string &error, std::chrono::steady_clock::time_point until,
+		                    const std::function<bool()> &cancelled) {
+			auto done = std::make_shared<std::promise<std::pair<std::optional<video::screen_watch::Planes>, std::string>>>();
+			auto future = done->get_future();
+			// The caller's time and its cancellation hold for the read itself as well: past them it holds no
+			// capture lease and tries no more (video/screen_watch.hpp).
+			auto left = std::make_shared<std::atomic<bool>>(false), short_of_time = std::make_shared<std::atomic<bool>>(false);
+			loop::post([done, until, left, short_of_time] {
+				video::screen_watch::thumb_now(
+					[done](std::optional<video::screen_watch::Planes> t, std::string e) { done->set_value({std::move(t), std::move(e)}); },
+					{.until = until, .given_up = left, .out_of_time = short_of_time});
+			});
+			// And here: a read can take seconds (a capture that is waking), and its picture, when it comes after
+			// them, goes nowhere.
+			using Clock = std::chrono::steady_clock;
+			while (future.wait_until(std::min(until, Clock::now() + std::chrono::milliseconds(50))) != std::future_status::ready)
+				if (Clock::now() >= until || (cancelled && cancelled()) || loop::stopping()) {
+					left->store(true);
+					return mcp::Devices::Thumb::late;
+				}
+			auto [picture, why] = future.get();
+			if (!picture) {
+				// No picture because this call's time was too short for the capture (warming up, busy for a
+				// moment): the wait timed out, the screen is not at fault.
+				if (short_of_time->load()) return mcp::Devices::Thumb::late;
+				error = why;
+				return mcp::Devices::Thumb::failed;
+			}
+			thumb = std::move(*picture);
+			return mcp::Devices::Thumb::ok;
+		};
+		x.host_sensors = [](bool &on) { return usb::host_sensors_status(on); };
+		x.thumb_width = video::screen_watch::thumb_width;
+		x.thumb_height = video::screen_watch::thumb_height;
+		x.set_capture = [](bool on) { return on_loop([on] { return video::hdmi::set_capture(on); }); };
 		return x;
 	}();
 	return d;

@@ -2340,6 +2340,7 @@
         "reset": "默认值",
         "saveFailed": "无法保存设置",
         "loadFailed": "无法读取工具列表",
+        "unavailable": "此设备当前不可用。",
         "damaged": "无法读取已保存的选择，因此所有工具均已关闭。请按“默认值”重新保存，之后即可更改各个工具。",
         "unknown": "保存失败，之后也无法读取已保存的选项，因此开关显示的可能不是实际生效的状态。请重新读取后再继续。",
         "readAgain": "重新读取",
@@ -2364,6 +2365,10 @@
           "media": {
             "title": "虚拟硬盘",
             "description": "更改计算机在 NanoKVM 虚拟 USB 硬盘中看到的内容。"
+          },
+          "device": {
+            "title": "NanoKVM",
+            "description": "更改的是 NanoKVM 本身，而不是计算机。"
           }
         },
         "names": {
@@ -2380,7 +2385,11 @@
           "power": "电源和复位按钮",
           "press_system_key": "Power、Sleep 和 Wake 键",
           "wake_on_lan": "Wake-on-LAN",
-          "virtual_media": "虚拟硬盘"
+          "virtual_media": "虚拟硬盘",
+          "screen_state": "屏幕状态",
+          "wait_for_screen": "等待屏幕",
+          "host_sensors": "主机传感器",
+          "capture": "屏幕采集"
         },
         "details": {
           "screenshot": "屏幕的图片。",
@@ -2396,7 +2405,11 @@
           "power": "通过 ATX 连接按下计算机的电源或复位按钮。",
           "press_system_key": "按下键盘上的 Power、Sleep 或 Wake Up 键。",
           "wake_on_lan": "向 NanoKVM 所在网络中的计算机发送唤醒数据包。",
-          "virtual_media": "列出磁盘镜像，并挂载或弹出其中一个。"
+          "virtual_media": "列出磁盘镜像，并挂载或弹出其中一个。",
+          "screen_state": "无需图片即可区分桌面、停止错误屏幕、文本控制台、空白屏幕和固件屏幕。",
+          "wait_for_screen": "等待屏幕发生变化或停止变化，而不是反复截图。",
+          "host_sensors": "来自计算机上传感器代理的温度、风扇和负载。",
+          "capture": "开启或关闭屏幕采集。关闭后，所有观看者的视频都会结束。"
         }
       },
       "picoclaw": {
@@ -2758,7 +2771,11 @@
       "hostStatus": "正在检查主机状态",
       "power": "正在操作电源按钮：{{action}}",
       "wake": "正在发送 Wake-on-LAN",
-      "media": "正在使用虚拟硬盘"
+      "media": "正在使用虚拟硬盘",
+      "screenState": "正在检查屏幕显示的内容",
+      "waitScreen": "正在等待屏幕",
+      "hostSensors": "正在读取主机传感器",
+      "capture": "正在使用屏幕采集：{{action}}"
     },
     "control": {
       "picoclaw": "设备控制：ZeroClaw",

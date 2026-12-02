@@ -2340,6 +2340,7 @@
         "reset": "Standardwerte",
         "saveFailed": "Die Einstellung konnte nicht gespeichert werden",
         "loadFailed": "Die Werkzeuge konnten nicht gelesen werden",
+        "unavailable": "Auf diesem Gerät derzeit nicht verfügbar.",
         "damaged": "Die gespeicherte Auswahl konnte nicht gelesen werden, daher sind alle Werkzeuge aus. Wählen Sie „Standardwerte“, um sie neu zu speichern; danach lassen sich die Werkzeuge wieder ändern.",
         "unknown": "Das Speichern ist fehlgeschlagen, und die gespeicherten Einstellungen konnten danach nicht gelesen werden. Die Schalter zeigen daher möglicherweise nicht, was gilt. Lesen Sie sie erneut, um fortzufahren.",
         "readAgain": "Erneut lesen",
@@ -2364,6 +2365,10 @@
           "media": {
             "title": "Virtuelle Festplatte",
             "description": "Ändern, was der Computer auf der virtuellen USB-Festplatte des NanoKVM sieht."
+          },
+          "device": {
+            "title": "NanoKVM",
+            "description": "Ändern den NanoKVM selbst, nicht den Computer."
           }
         },
         "names": {
@@ -2380,7 +2385,11 @@
           "power": "Power- und Reset-Taste",
           "press_system_key": "Tasten Power, Sleep und Wake",
           "wake_on_lan": "Wake-on-LAN",
-          "virtual_media": "Virtuelle Festplatte"
+          "virtual_media": "Virtuelle Festplatte",
+          "screen_state": "Bildschirmzustand",
+          "wait_for_screen": "Auf den Bildschirm warten",
+          "host_sensors": "Sensoren des Hosts",
+          "capture": "Bildschirmaufnahme"
         },
         "details": {
           "screenshot": "Ein Bild des Bildschirms.",
@@ -2396,7 +2405,11 @@
           "power": "Drückt die Power- oder Reset-Taste des Computers über die ATX-Verbindung.",
           "press_system_key": "Drückt die Taste Power, Sleep oder Wake Up der Tastatur.",
           "wake_on_lan": "Sendet ein Weckpaket an einen Computer im Netzwerk des NanoKVM.",
-          "virtual_media": "Listet Disk-Images auf und bindet eines ein oder wirft es aus."
+          "virtual_media": "Listet Disk-Images auf und bindet eines ein oder wirft es aus.",
+          "screen_state": "Unterscheidet Desktop, Stoppbildschirm, Textkonsole, leeren Bildschirm und Firmware-Bildschirm, ohne Bild.",
+          "wait_for_screen": "Wartet, bis sich der Bildschirm ändert oder nicht mehr ändert, statt wiederholt Screenshots aufzunehmen.",
+          "host_sensors": "Temperaturen, Lüfter und Auslastung vom Sensor-Agenten auf dem Computer.",
+          "capture": "Schaltet die Aufnahme des Bildschirms ein oder aus. Beim Ausschalten endet das Video für alle Zuschauer."
         }
       },
       "picoclaw": {
@@ -2758,7 +2771,11 @@
       "hostStatus": "Zustand des Hosts wird geprüft",
       "power": "Power-Taste wird betätigt: {{action}}",
       "wake": "Wake-on-LAN wird gesendet",
-      "media": "Virtuelle Festplatte wird verwendet"
+      "media": "Virtuelle Festplatte wird verwendet",
+      "screenState": "Bildschirminhalt wird geprüft",
+      "waitScreen": "Warten auf den Bildschirm",
+      "hostSensors": "Sensoren des Hosts werden gelesen",
+      "capture": "Bildschirmaufnahme wird verwendet: {{action}}"
     },
     "control": {
       "picoclaw": "Gerätesteuerung: ZeroClaw",

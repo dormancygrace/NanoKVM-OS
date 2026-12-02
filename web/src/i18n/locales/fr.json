@@ -2340,6 +2340,7 @@
         "reset": "Valeurs par défaut",
         "saveFailed": "Impossible d’enregistrer le réglage",
         "loadFailed": "Impossible de lire les outils",
+        "unavailable": "Indisponible sur cet appareil pour le moment.",
         "damaged": "Les choix enregistrés n’ont pas pu être lus : tous les outils sont donc désactivés. Appuyez sur « Valeurs par défaut » pour les enregistrer à nouveau ; les outils pourront ensuite être modifiés.",
         "unknown": "L’enregistrement a échoué et les choix enregistrés n’ont pas pu être relus ensuite : les interrupteurs n’affichent peut-être pas ce qui est en vigueur. Relisez-les pour continuer.",
         "readAgain": "Relire",
@@ -2364,6 +2365,10 @@
           "media": {
             "title": "Disque virtuel",
             "description": "Modifier ce que l’ordinateur voit dans le disque USB virtuel du NanoKVM."
+          },
+          "device": {
+            "title": "NanoKVM",
+            "description": "Modifient le NanoKVM lui-même, pas l’ordinateur."
           }
         },
         "names": {
@@ -2380,7 +2385,11 @@
           "power": "Boutons d’alimentation et de réinitialisation",
           "press_system_key": "Touches Power, Sleep et Wake",
           "wake_on_lan": "Wake-on-LAN",
-          "virtual_media": "Disque virtuel"
+          "virtual_media": "Disque virtuel",
+          "screen_state": "État de l’écran",
+          "wait_for_screen": "Attendre l’écran",
+          "host_sensors": "Capteurs de l’hôte",
+          "capture": "Capture vidéo"
         },
         "details": {
           "screenshot": "Une image de l’écran.",
@@ -2396,7 +2405,11 @@
           "power": "Appuie sur le bouton d’alimentation ou de réinitialisation de l’ordinateur via la connexion ATX.",
           "press_system_key": "Appuie sur la touche Power, Sleep ou Wake Up du clavier.",
           "wake_on_lan": "Envoie un paquet de réveil à un ordinateur du réseau du NanoKVM.",
-          "virtual_media": "Liste les images disque et en monte ou en éjecte une."
+          "virtual_media": "Liste les images disque et en monte ou en éjecte une.",
+          "screen_state": "Distingue un bureau, un écran d’arrêt, une console texte, un écran vide et un écran de micrologiciel, sans image.",
+          "wait_for_screen": "Attend que l’écran change ou cesse de changer, au lieu de captures d’écran répétées.",
+          "host_sensors": "Températures, ventilateurs et charges fournis par l’agent de capteurs de l’ordinateur.",
+          "capture": "Active ou désactive la capture de l’écran. La désactivation met fin à la vidéo pour tous les spectateurs."
         }
       },
       "picoclaw": {
@@ -2758,7 +2771,11 @@
       "hostStatus": "Vérification de l’état de l’hôte",
       "power": "Utilisation du bouton d’alimentation : {{action}}",
       "wake": "Envoi de Wake-on-LAN",
-      "media": "Utilisation du disque virtuel"
+      "media": "Utilisation du disque virtuel",
+      "screenState": "Vérification de ce qu’affiche l’écran",
+      "waitScreen": "Attente de l’écran",
+      "hostSensors": "Lecture des capteurs de l’hôte",
+      "capture": "Utilisation de la capture vidéo : {{action}}"
     },
     "control": {
       "picoclaw": "Contrôle de l'appareil : ZeroClaw",

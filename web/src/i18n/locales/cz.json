@@ -1939,6 +1939,7 @@
         "reset": "Výchozí",
         "saveFailed": "Nastavení se nepodařilo uložit",
         "loadFailed": "Nástroje se nepodařilo načíst",
+        "unavailable": "Na tomto zařízení nyní není k dispozici.",
         "damaged": "Uložené volby se nepodařilo přečíst, proto jsou všechny nástroje vypnuté. Stiskněte „Výchozí“, aby se uložily znovu; poté lze nástroje měnit.",
         "unknown": "Uložení se nezdařilo a uložené volby se poté nepodařilo načíst, takže přepínače nemusí ukazovat, co platí. Pro pokračování je načtěte znovu.",
         "readAgain": "Načíst znovu",
@@ -1963,6 +1964,10 @@
           "media": {
             "title": "Virtuální disk",
             "description": "Změna toho, co počítač vidí na virtuálním USB disku NanoKVM."
+          },
+          "device": {
+            "title": "NanoKVM",
+            "description": "Mění samotný NanoKVM, nikoli počítač."
           }
         },
         "names": {
@@ -1979,7 +1984,11 @@
           "power": "Tlačítka napájení a resetu",
           "press_system_key": "Klávesy Power, Sleep a Wake",
           "wake_on_lan": "Probouzení po síti (WoL)",
-          "virtual_media": "Virtuální disk"
+          "virtual_media": "Virtuální disk",
+          "screen_state": "Stav obrazovky",
+          "wait_for_screen": "Čekání na obrazovku",
+          "host_sensors": "Senzory hostitele",
+          "capture": "Zachytávání obrazovky"
         },
         "details": {
           "screenshot": "Snímek obrazovky.",
@@ -1995,7 +2004,11 @@
           "power": "Stiskne tlačítko napájení nebo resetu počítače přes připojení ATX.",
           "press_system_key": "Stiskne klávesu Power, Sleep nebo Wake Up na klávesnici.",
           "wake_on_lan": "Odešle probouzecí paket počítači v síti NanoKVM.",
-          "virtual_media": "Vypíše obrazy disků a jeden připojí nebo vysune."
+          "virtual_media": "Vypíše obrazy disků a jeden připojí nebo vysune.",
+          "screen_state": "Rozliší plochu, obrazovku se stop chybou, textovou konzoli, prázdnou obrazovku a obrazovku firmwaru, bez obrázku.",
+          "wait_for_screen": "Čeká, až se obrazovka změní nebo se přestane měnit, místo opakovaných snímků.",
+          "host_sensors": "Teploty, ventilátory a zatížení z agenta senzorů v počítači.",
+          "capture": "Zapne nebo vypne zachytávání obrazovky. Vypnutí ukončí video všem, kdo se dívají."
         }
       },
       "picoclaw": {
@@ -2356,7 +2369,11 @@
       "hostStatus": "Zjišťování stavu hostitele",
       "power": "Použití tlačítka napájení: {{action}}",
       "wake": "Odesílání Wake-on-LAN",
-      "media": "Používání virtuálního disku"
+      "media": "Používání virtuálního disku",
+      "screenState": "Zjišťování, co je na obrazovce",
+      "waitScreen": "Čekání na obrazovku",
+      "hostSensors": "Čtení senzorů hostitele",
+      "capture": "Používání zachytávání obrazovky: {{action}}"
     },
     "control": {
       "picoclaw": "Ovládání zařízení: ZeroClaw",

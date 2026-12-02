@@ -3,7 +3,7 @@ import { http } from '@/lib/http.ts';
 // The AI tools and who may use them (GET and PUT /api/ai/tools): one catalogue
 // for the built-in agent and the external MCP clients.
 export type AIToolClient = 'agent' | 'mcp';
-export type AIToolGroup = 'view' | 'input' | 'power' | 'media';
+export type AIToolGroup = 'view' | 'input' | 'power' | 'media' | 'device';
 
 export type AITool = {
   name: string;
@@ -15,6 +15,9 @@ export type AITool = {
   // A host control tool: an MCP client gets it only while the MCP service's
   // own host control switch is on.
   host: boolean;
+  // This device has what the tool needs now (text recognition installed,
+  // the ATX connection, the host's sensors agent set up, ...).
+  available: boolean;
 };
 
 // damaged: the saved choices could not be read, so every tool is off until

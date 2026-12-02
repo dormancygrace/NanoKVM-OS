@@ -17,6 +17,7 @@ on:
         type: boolean
         default: false
   pull_request:
+    branches-ignore: [v4]
     paths:
       - .github/workflows/addon.yml
       - scripts/pages_store.py
@@ -131,7 +132,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/tpu-pip
-          key: tpu-pip-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tpu/models/convert.sh') }}
+          key: tpu-pip-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tpu/models/convert.sh', 'tpu/models/requirements*.txt', 'tpu/models/converter-image') }}
 
       - name: Convert models
         if: steps.kind.outputs.parts != ''

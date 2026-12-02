@@ -12,6 +12,7 @@ on:
         type: boolean
         default: false
   pull_request:
+    branches-ignore: [v4]
     paths:
       - .github/workflows/zeroclaw.yml
       - .github/actions/prepare-build/**

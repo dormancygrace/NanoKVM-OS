@@ -49,7 +49,7 @@ cp "$here/sources.txt" "$out/"
 # Cache pip downloads locally in a Docker volume, or in the CI cache directory.
 docker run --rm -v "$out:/work" -v "$here:/models:ro" -v "$pip_cache:/root/.cache/pip" -w /work \
     -e OMP_NUM_THREADS="$jobs" -e OPENBLAS_NUM_THREADS="$jobs" -e MKL_NUM_THREADS="$jobs" \
-    -e PIP_CACHE_OWNER="$cache_owner" -e PARTS="$parts" sophgo/tpuc_dev:v3.4 bash -euo pipefail -c '
+    -e PIP_CACHE_OWNER="$cache_owner" -e PARTS="$parts" "$(cat "$here/converter-image")" bash -euo pipefail -c '
 # Root pip requires a root-owned cache. Return a host bind mount to its
 # caller even when conversion fails, so actions/cache can archive the files.
 if [ -n "$PIP_CACHE_OWNER" ]; then
@@ -67,8 +67,7 @@ needs() {
         *) return 1 ;;
     esac
 }
-pip install -q --retries 10 --timeout 120 \
-    tpu_mlir==1.31 paddlepaddle==3.0.0 paddle2onnx==2.0.1 pyyaml "numpy<2"
+pip install -q --retries 10 --timeout 120 -r /models/requirements.txt
 # (the last line counts without its newline too)
 while read -r name sha url || [ -n "$name" ]; do
     [ -n "$name" ] && [ "${name#\#}" = "$name" ] || continue

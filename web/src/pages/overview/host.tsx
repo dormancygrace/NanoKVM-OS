@@ -11,6 +11,7 @@ import { subscribeLiveStatus } from '@/lib/live-status.ts';
 import { atxEnabledAtom, atxLocalChange } from '@/jotai/atx.ts';
 import { captureBusyAtom, captureReadyAtom, isHdmiEnabledAtom } from '@/jotai/screen.ts';
 import { useVirtualDisk } from '@/hooks/useVirtualDisk.ts';
+import { Robot } from '@/components/icons/robot.tsx';
 import { Panel } from '@/components/ui/settings.tsx';
 import { DownloadImage } from '@/pages/desktop/menu/download.tsx';
 import { Image } from '@/pages/desktop/menu/image';
@@ -129,6 +130,16 @@ export const HostActions = ({ admin, locked }: { admin: boolean; locked: boolean
       <Image label className={tile} />
       {admin && <DownloadImage label className={tile} placement={side(download)} />}
       {admin && <Terminal label className={tile} placement={side(download + 1)} />}
+      {admin && (
+        <Link
+          to="/agent"
+          {...way.props}
+          className={clsx('flex items-center gap-3 text-sm no-underline', tile, way.className)}
+        >
+          <Robot size={18} />
+          <span className="truncate">{t('picoclaw.title')}</span>
+        </Link>
+      )}
       {admin && (
         <Link
           to={settingsPath('system-events')}

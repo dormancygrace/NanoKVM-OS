@@ -97,6 +97,7 @@ add_executable(NanoKVM-Server
   src/ai/files.cpp
   src/ai/keys.cpp
   src/ai/mcp.cpp
+  src/ai/tools.cpp
   src/ai/mcp_manage.cpp
   src/ai/capture.cpp
   src/ai/control_routes.cpp
@@ -174,6 +175,7 @@ add_executable(NanoKVM-Server
   ${CMAKE_BINARY_DIR}/generated/notify_messages.inc
   src/system/live_status.cpp
   src/system/time_settings.cpp
+  src/system/serial_exchange.cpp
   src/system/serial_terminal.cpp
   src/system/serial_console.cpp
   src/system/terminal.cpp
@@ -207,6 +209,7 @@ add_executable(NanoKVM-Server
   src/system/tls_x509.cpp
   src/system/tls.cpp
   src/system/ssh_keys.cpp
+  src/usb/printer.cpp
   src/usb/composition.cpp
   src/usb/gadget.cpp
   src/usb/gotext.cpp

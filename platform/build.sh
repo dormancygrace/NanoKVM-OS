@@ -341,6 +341,12 @@ kernel() {
     kernel_source
     kernel_make -j"$jobs" Image modules
     [ "$(cat "$kbuild/include/config/kernel.release")" = "$release" ]
+    # Every pinned hot function at its offset (docs/KERNEL-HOT-TEXT.md). The debug
+    # configuration makes the functions longer, so only the release one is checked.
+    if [ "$kernel_profile" = release ]; then
+        python3 "$repo/scripts/kernel-hot-text/check.py" --kbuild "$kbuild" --cross "$cross" \
+            --list "$here/kernel/hot-text.lds"
+    fi
     mkdir -p "$img"
     cp "$kbuild/arch/riscv/boot/Image" "$img/Image"
     kernel_exports
@@ -739,7 +745,7 @@ server() {
     local s=$out/server src=$out/server/src name file dep
     rm -rf "$s" "${img:?}/server"
     mkdir -p "$src" "$img/server"
-    for name in libwebsockets glaze rapidyaml libjpeg-turbo libspng live555 curl multipart-parser-c; do
+    for name in cups libwebsockets glaze rapidyaml libjpeg-turbo libspng live555 curl multipart-parser-c; do
         file=$(lock "$name" | awk '{ print $2 }')
         file=$dl/${file##*/}
         case $name in
@@ -757,6 +763,9 @@ server() {
         OPENSSL="$out/component-support/tools/openssl" ZLIB="$out/component-support/tools/zlib-ng" \
         NATIVE="$img/native" CMAKE="$host/cmake" JOBS="$jobs" \
         bash "$repo/server-cpp/build.sh" "$src" "$s/out"
+    CROSS="$cross" CFLAGS="$(python3 "$repo/scripts/nanokvm_cpu_profile.py" server)" \
+        ZLIB="$out/component-support/tools/zlib-ng" JOBS="$jobs" \
+        bash "$repo/server-cpp/build-ipp.sh" "$src/cups" "$img/server"
     cp "$s/out/NanoKVM-Server" "$s/out/nkos-update" "$s/out/nkos-apply-updates" "$s/out/nkos-usb-internet" \
         "$s/out/nkos-standby" "$img/server/"
 }

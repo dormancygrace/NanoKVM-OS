@@ -1632,6 +1632,10 @@
         "serial": {
           "title": "USB 串口控制台",
           "description": "为所连接电脑提供的 CDC ACM 串口"
+        },
+        "printer": {
+          "title": "USB 打印机",
+          "description": "通过 IPP-over-USB 接收已连接电脑的打印任务。"
         }
       },
       "storageIdentity": {
@@ -1645,7 +1649,14 @@
         "invalid": "请使用可打印的 ASCII 字符，首尾不留空格：制造商最多 8 个字符，磁盘名称最多 16 个。"
       },
       "confirmNetworkRemoval": "移除 USB 网络？",
-      "confirmNetworkRemovalDescription": "已连接的电脑将失去与 NanoKVM 的网络连接，以及使用该连接的页面或 SSH 会话，可能包括本页面。"
+      "confirmNetworkRemovalDescription": "已连接的电脑将失去与 NanoKVM 的网络连接，以及使用该连接的页面或 SSH 会话，可能包括本页面。",
+      "printJobs": {
+        "title": "打印任务",
+        "setup": "在电脑的打印对话框中选择 NanoKVM PDF。刷新此列表即可下载已完成的 PDF 文件。",
+        "empty": "没有已完成的任务。",
+        "full": "队列最多容纳四个任务。请删除一个任务后重新打印。",
+        "storage": "无法访问打印队列。"
+      }
     },
     "network": {
       "title": "网络",
@@ -2333,6 +2344,102 @@
         "enabledDescription": "开启后，屏幕上方的按钮可以读取屏幕上的文字，MCP 和 ZeroClaw 也可以读取。关闭后，它们都无法读取。",
         "switchFailed": "无法保存设置"
       },
+      "tools": {
+        "title": "工具",
+        "description": "选择每个 AI 客户端可以使用的工具。ZeroClaw 是内置助手；MCP 是使用 MCP 密钥连接的任何外部客户端。关闭的工具不会提供给该客户端，即使它请求也会被拒绝。选择“询问”时，ZeroClaw 可以使用该工具，但每次使用前都会在聊天中征求你的同意。",
+        "agentRestart": "对 ZeroClaw 的更改从下一个任务开始生效；正在运行的任务会被停止。",
+        "reset": "默认值",
+        "saveFailed": "无法保存设置",
+        "loadFailed": "无法读取工具列表",
+        "unavailable": "此设备当前不可用。",
+        "damaged": "无法读取已保存的选择，因此所有工具均已关闭。请按“默认值”重新保存，之后即可更改各个工具。",
+        "unknown": "保存失败，之后也无法读取已保存的选项，因此开关显示的可能不是实际生效的状态。请重新读取后再继续。",
+        "readAgain": "重新读取",
+        "hostControlOff": "只有在“{{name}}”开启时，MCP 客户端才能使用此工具（设置 > AI > MCP 服务）。",
+        "choices": {
+          "allow": "允许",
+          "ask": "询问",
+          "deny": "关闭"
+        },
+        "clients": {
+          "agent": "ZeroClaw",
+          "mcp": "MCP"
+        },
+        "groups": {
+          "other": {
+            "title": "其他",
+            "description": "此页面没有对应分组的工具。"
+          },
+          "view": {
+            "title": "查看",
+            "description": "查看计算机的屏幕和状态。计算机上不会有任何改动。"
+          },
+          "input": {
+            "title": "键盘和鼠标",
+            "description": "输入文字、按键和使用鼠标，与你在此页面上的操作相同。仅在该客户端的 AI 控制模式下有效。"
+          },
+          "power": {
+            "title": "电源",
+            "description": "开启或关闭计算机、重新启动或使其进入睡眠。计算机上未保存的工作可能会丢失。"
+          },
+          "media": {
+            "title": "虚拟硬盘",
+            "description": "更改计算机在 NanoKVM 虚拟 USB 硬盘中看到的内容。"
+          },
+          "console": {
+            "title": "串口控制台",
+            "description": "通过 USB 串口使用计算机的文本控制台。需要 USB 配置中的串口功能，以及计算机上该端口的控制台。"
+          },
+          "device": {
+            "title": "NanoKVM",
+            "description": "更改或使用的是 NanoKVM 本身，而不是计算机。"
+          }
+        },
+        "names": {
+          "screenshot": "截图",
+          "screen_text": "屏幕文字",
+          "host_status": "主机状态",
+          "type_text": "输入文字",
+          "press_keys": "按键",
+          "click_mouse": "单击",
+          "move_mouse": "移动指针",
+          "drag_mouse": "拖动",
+          "scroll_mouse": "滚动",
+          "press_media_key": "媒体键",
+          "power": "电源和复位按钮",
+          "press_system_key": "Power、Sleep 和 Wake 键",
+          "wake_on_lan": "Wake-on-LAN",
+          "virtual_media": "虚拟硬盘",
+          "screen_state": "屏幕状态",
+          "wait_for_screen": "等待屏幕",
+          "host_sensors": "主机传感器",
+          "capture": "屏幕采集",
+          "serial_console": "串口控制台",
+          "notify_user": "通知用户"
+        },
+        "details": {
+          "screenshot": "屏幕的图片。",
+          "screen_text": "在设备上识别出的屏幕文字。需要文字识别。",
+          "host_status": "电源、视频信号和键盘指示灯，不含图片。",
+          "type_text": "输入一段短文字。",
+          "press_keys": "按下一个键或快捷键。",
+          "click_mouse": "单击鼠标按键。",
+          "move_mouse": "移动指针。",
+          "drag_mouse": "按住按键拖动：选择文字、移动窗口。",
+          "scroll_mouse": "滚动鼠标滚轮。",
+          "press_media_key": "播放、音量、亮度和浏览器按键。",
+          "power": "通过 ATX 连接按下计算机的电源或复位按钮。",
+          "press_system_key": "按下键盘上的 Power、Sleep 或 Wake Up 键。",
+          "wake_on_lan": "向 NanoKVM 所在网络中的计算机发送唤醒数据包。",
+          "virtual_media": "列出磁盘镜像，并挂载或弹出其中一个。",
+          "screen_state": "无需图片即可区分桌面、停止错误屏幕、文本控制台、空白屏幕和固件屏幕。",
+          "wait_for_screen": "等待屏幕发生变化或停止变化，而不是反复截图。",
+          "host_sensors": "来自计算机上传感器代理的温度、风扇和负载。",
+          "capture": "开启或关闭屏幕采集。关闭后，所有观看者的视频都会结束。",
+          "serial_console": "通过 USB 串口在计算机的文本控制台中输入并读取应答。若控制台已登录，这将在计算机上执行命令。",
+          "notify_user": "通过你的通知渠道（设置 > 通知）向你发送通知，例如在耗时较长的任务结束时。"
+        }
+      },
       "picoclaw": {
         "notInstalled": "未安装 ZeroClaw。",
         "model": "模型",
@@ -2425,12 +2532,14 @@
         "power": "主机电源",
         "hdmi": "HDMI 信号",
         "security": "登录",
-        "screen": "屏幕上的崩溃"
+        "screen": "屏幕上的崩溃",
+        "agent": "助手消息"
       },
       "eventHint": {
         "power": "主机被开启或关闭；需要启用 ATX 控制并连接电源指示灯。",
         "hdmi": "画面丢失或恢复，包括主机关闭显示器时；仅在视频采集运行时检测。",
-        "security": "登录失败后被封锁的地址、IPMI 登录尝试过多、从新地址登录。"
+        "security": "登录失败后被封锁的地址、IPMI 登录尝试过多、从新地址登录。",
+        "agent": "AI 助手通过其通知工具发送的内容，前提是该工具已被允许（设置 > AI > 工具）。"
       },
       "field": {
         "token": "令牌",
@@ -2515,6 +2624,7 @@
         "security_new-address": "从新地址登录",
         "screen_bsod": "蓝屏",
         "screen_panic": "Kernel panic",
+        "agent_message": "助手消息",
         "test": "测试消息"
       },
       "provider": {
@@ -2613,6 +2723,10 @@
     }
   },
   "picoclaw": {
+    "page": {
+      "open": "在单独页面中打开",
+      "openScreen": "打开远程屏幕"
+    },
     "moreActions": "更多操作",
     "title": "ZeroClaw 助手",
     "empty": "打开面板并发送任务后，ZeroClaw 会开始工作。",
@@ -2629,12 +2743,14 @@
       "label": "智能体角色"
     },
     "send": "发送",
+    "stop": "停止任务",
     "cancel": "取消",
     "status": {
       "connecting": "正在连接 Gateway...",
       "connected": "ZeroClaw 会话已连接",
       "disconnected": "ZeroClaw 会话已关闭",
       "stopped": "已发送停止请求",
+      "stopFailed": "无法发送停止请求",
       "runtimeStarted": "ZeroClaw 运行时已启动",
       "runtimeStartFailed": "启动 ZeroClaw 运行时失败",
       "runtimeStopped": "ZeroClaw 运行时已停止",
@@ -2674,6 +2790,12 @@
     "overlay": {
       "locked": "ZeroClaw 正在控制设备，手动输入已暂停。"
     },
+    "confirm": {
+      "title": "ZeroClaw 请求执行此操作",
+      "once": "允许一次",
+      "chat": "在此聊天中允许",
+      "deny": "拒绝"
+    },
     "tool": {
       "screenshot": "正在截屏",
       "screenText": "正在读取屏幕文字",
@@ -2686,7 +2808,18 @@
       "move": "正在移动鼠标",
       "drag": "正在拖动",
       "scroll": "正在滚动",
-      "wait": "正在等待"
+      "wait": "正在等待",
+      "hostStatus": "正在检查主机状态",
+      "power": "正在操作电源按钮：{{action}}",
+      "wake": "正在发送 Wake-on-LAN",
+      "media": "正在使用虚拟硬盘",
+      "screenState": "正在检查屏幕显示的内容",
+      "waitScreen": "正在等待屏幕",
+      "hostSensors": "正在读取主机传感器",
+      "capture": "正在使用屏幕采集：{{action}}",
+      "serialSend": "正在向控制台输入",
+      "serialRead": "正在读取控制台",
+      "notify": "正在向你发送通知"
     },
     "control": {
       "picoclaw": "设备控制：ZeroClaw",

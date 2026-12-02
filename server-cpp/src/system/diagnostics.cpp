@@ -398,18 +398,34 @@ std::string video_value(int value) { return value <= 0 ? "" : std::to_string(val
 
 void usb_status(Snapshot &s)
 {
+	s.usb_role = usb::role_flags(usb::flags_dir);
 	auto c = usb::read_composition(usb::flags_dir, usb::gadget_root);
 	std::pair<const char *, bool> devices[] = {{"keyboard", c.keyboard}, {"relative mouse", c.relative},
 	                                           {"absolute mouse", c.absolute}, {"network", c.network},
 	                                           {"disk", c.disk},          {"serial", c.serial},
-	                                           {"audio", c.audio}};
+	                                           {"audio", c.audio}, {"printer", c.printer}};
 	for (auto [name, on] : devices)
 		if (on) s.usb_selected.emplace_back(name);
+	if (s.usb_role != "gadget" || usb::empty(c)) {
+		auto error = usb::verify_role_at(usb::usb_role_switch_glob, paths().gadget_dir, s.usb_role, c);
+		if (error.empty()) s.usb_binding = {"disabled", "gadget binding is disabled in this USB mode"};
+		else s.usb_binding = {"error", error};
+		return;
+	}
 	if (int e = stat_error(paths().gadget_dir)) {
 		s.usb_binding = {"unavailable", e == ENOENT ? "USB gadget is not present" : "cannot inspect USB gadget"};
 		return;
 	}
-	std::string udc = text(go::join(paths().gadget_dir, "UDC"));
+	if (auto error = usb::verify_controller_role_at(usb::usb_role_switch_glob, s.usb_role); !error.empty()) {
+		s.usb_binding = {"error", error};
+		return;
+	}
+	std::string udc;
+	if (auto error = go::read_file(go::join(paths().gadget_dir, "UDC"), udc)) {
+		s.usb_binding = {"error", error.text};
+		return;
+	}
+	udc = go::trim_space(udc);
 	if (udc.empty()) {
 		s.usb_binding = {"stopped", "gadget is not bound to a USB controller"};
 		return;
@@ -556,7 +572,7 @@ Out report(const Snapshot &s)
 		"nanokvm-storage", "nanokvm-modules", "nanokvm-board", "nanokvm-network", "nanokvm-app", "nanokvm-usb",
 		"nanokvm-ssh",     "chronyd",         "dnsmasq",       "tailscaled",      "netbird",     "zerotier-one",  "openvpn client"};
 	static const std::set<std::string_view> usb_names = {"keyboard", "relative mouse", "absolute mouse", "network",
-	                                                     "disk",     "serial",         "audio"};
+	                                                     "disk",     "serial",         "audio", "printer"};
 	Out versions = Out::object();
 	versions.set("Application", Out::str(safe_scalar(s.application)));
 	versions.set("Image", Out::str(safe_scalar(s.image)));
@@ -591,6 +607,7 @@ Out report(const Snapshot &s)
 	for (const auto &u : s.usb_selected)
 		if (usb_names.contains(u)) selected.add(Out::str(u));
 	Out usb = Out::object();
+	if (s.usb_role == "host" || s.usb_role == "off" || s.usb_role == "gadget") usb.set("Role", Out::str(s.usb_role));
 	usb.set("Selected", std::move(selected));
 	usb.set("Binding", Out::str(safe_state(s.usb_binding.state)));
 	Out apk = Out::object();
@@ -927,6 +944,7 @@ std::string snapshot_json(const Snapshot &s)
 	video.set("edidState", Out::str(s.video.edid_state));
 	video.set("state", Out::str(s.video.state));
 	Out usb = Out::object();
+	usb.set("role", Out::str(s.usb_role));
 	usb.set("selected", Out::strings(s.usb_selected));
 	usb.set("binding", item_json(s.usb_binding));
 	Out apk = Out::object();

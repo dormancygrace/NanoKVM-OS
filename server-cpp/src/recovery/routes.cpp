@@ -1,9 +1,11 @@
 #include "recovery/routes.hpp"
 
+#include "api/multipart.hpp"
 #include "auth/session.hpp"
 #include "auth/store.hpp"
 #include "common/base64.hpp"
 #include "common/gojson.hpp"
+#include "http/accept.hpp"
 #include "osupdate/osupdate.hpp"
 #include "osupdate/reply.hpp"
 #include "recovery/recovery.hpp"
@@ -20,12 +22,29 @@ using osupdate::reply;
 // One KDF or decoded archive at a time on a memory-constrained device.
 std::atomic<bool> busy{false};
 
-void handle(const std::string &action, const std::string &username, const std::string &body, http::Response &out)
+// What of the request's headers the work needs, on its thread.
+struct Form {
+	std::string content_type, accept;
+};
+
+// The request: JSON, with the archive as base64 in it, or multipart/form-data with the JSON in the part "request"
+// and the archive as its bytes in the file part "archive".
+bool read_request(const Form &form, const std::string &body, Request &req)
+{
+	auto parts = api::multipart(form.content_type, body);
+	if (!parts) return decode_request(body, req);
+	auto fields = api::form_value(*parts, "request");
+	if (!fields || !decode_request(*fields, req)) return false;
+	if (const api::Part *file = api::form_file(*parts, "archive")) req.archive = std::string(file->data);
+	return true;
+}
+
+void handle(const std::string &action, const std::string &username, const Form &form, const std::string &body, http::Response &out)
 {
 	// http.MaxBytesReader: the base64 of the largest archive plus room for the rest of the request.
 	constexpr std::size_t body_limit = max_archive * 4 / 3 + (64 << 10);
 	Request req;
-	if (body.size() > body_limit || !decode_request(body, req)) return reply(out, "", "invalid or excessive recovery request");
+	if (body.size() > body_limit || !read_request(form, body, req)) return reply(out, "", "invalid or excessive recovery request");
 	std::string error;
 	auto user = auth::store().authenticate(username, req.password, error);
 	if (!error.empty() || !user || user->role != "admin") return reply(out, "", "current administrator password is required");
@@ -38,6 +57,15 @@ void handle(const std::string &action, const std::string &username, const std::s
 		if (!a) return reply(out, "", error);
 		auto data = seal(*a, req.archive_password, error);
 		if (!data) return reply(out, "", error);
+		if (http::prefers_over_json(form.accept, "application/octet-stream")) {
+			// The file as it is, for a caller that would rather have it than JSON (the Accept header's quality
+			// values say so: a caller that refuses it, or names no preference, gets JSON); an error above is
+			// JSON either way.
+			out.status = 200;
+			out.content_type = "application/octet-stream";
+			out.body = std::move(*data);
+			return;
+		}
 		return reply(out, "{\"archive\":" + gojson::quote(base64::encode(*data)) + "}", "");
 	}
 	if (!available()) return reply(out, "", "update nanokvm-base before restoring or resetting settings");
@@ -67,7 +95,9 @@ void add_routes(http::Router &router)
 	auth::Guard admin{{"admin"}};
 	router.add("GET", "/api/system/recovery", auth::guarded([](http::Request &req, http::Response &res) {
 		http::defer(req, res, [](http::Response &out) {
-			reply(out, "{\"available\":" + std::string(available() ? "true" : "false") + ",\"status\":" + to_json(live().status()) + "}", "");
+			// archiveFile: this server takes the archive as a file part of a form and gives it as bytes. A page
+			// that does not see it sends and expects base64 in JSON, which stays.
+			reply(out, "{\"available\":" + std::string(available() ? "true" : "false") + ",\"archiveFile\":true,\"status\":" + to_json(live().status()) + "}", "");
 		});
 	}, admin));
 	router.add("POST", "/api/system/recovery/:action", auth::guarded([](http::Request &req, http::Response &res) {
@@ -76,10 +106,10 @@ void add_routes(http::Router &router)
 		if (!busy.compare_exchange_strong(expected, true)) return reply(res, "", "another recovery request is running");
 		res.pending = true;
 		std::thread([id = req.id, headers = res.headers, action = req.param("action"), username = req.auth ? req.auth->username : "",
-		             body = req.body] {
+		             form = Form{req.header("content-type"), req.header("accept")}, body = std::move(req.body)] {
 			http::Response out;
 			out.headers = headers;
-			handle(action, username, body, out);
+			handle(action, username, form, body, out);
 			busy.store(false);
 			http::complete(id, std::move(out));
 		}).detach();

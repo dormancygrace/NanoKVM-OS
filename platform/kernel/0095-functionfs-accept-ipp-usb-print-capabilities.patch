@@ -1,0 +1,80 @@
+Subject: usb: gadget: f_fs: recognize IPP printer descriptors and requests
+
+--- a/drivers/usb/gadget/function/f_fs.c
++++ b/drivers/usb/gadget/function/f_fs.c
+@@ -2677,6 +2677,13 @@
+ 			if (length != sizeof(struct hid_descriptor))
+ 				goto inv_length;
+ 			break;
++		} else if (*current_class == USB_CLASS_PRINTER && *current_subclass == 1) {
++			/* IPP USB 1.0, section 4.3. Both optional string IDs are zero. */
++			static const u8 ipp_info[] = { 10, 0x21, 1, 1, 0, 4, 1, 0, 0, 0 };
++
++			if (length != sizeof(ipp_info) || memcmp(data, ipp_info, length))
++				goto inv_length;
++			break;
+ 		} else if (*current_class == USB_INTERFACE_CLASS_CCID) {
+ 			pr_vdebug("ccid descriptor\n");
+ 			if (length != sizeof(struct ccid_descriptor))
+@@ -3933,6 +3940,32 @@
+ 	}
+ }
+ 
++/* Printer class GET_DEVICE_ID encodes its interface in the high byte.
++ * SOFT_RESET uses recipient OTHER on some hosts. Match only IPP interfaces.
++ */
++static int ffs_ipp_request(struct ffs_function *func,
++			   const struct usb_ctrlrequest *ctrl)
++{
++	struct usb_descriptor_header **d = func->function.fs_descriptors;
++	unsigned int id = le16_to_cpu(ctrl->wIndex);
++
++	if (ctrl->bRequestType == (USB_DIR_IN | USB_TYPE_CLASS | USB_RECIP_INTERFACE) &&
++	    ctrl->bRequest == 0 && !ctrl->wValue)
++		id >>= 8;
++	else if (!(ctrl->bRequestType == (USB_TYPE_CLASS | USB_RECIP_OTHER) &&
++		   ctrl->bRequest == 2 && !ctrl->wLength && !ctrl->wValue))
++		return -1;
++	for (; d && *d; d++) {
++		struct usb_interface_descriptor *intf = (void *)*d;
++
++		if (intf->bDescriptorType == USB_DT_INTERFACE &&
++		    intf->bInterfaceClass == USB_CLASS_PRINTER && intf->bInterfaceProtocol == 4 &&
++		    intf->bInterfaceNumber == id)
++			return ffs_func_revmap_intf(func, id);
++	}
++	return -1;
++}
++
+ static int ffs_func_setup(struct usb_function *f,
+ 			  const struct usb_ctrlrequest *creq)
+ {
+@@ -3960,6 +3993,10 @@
+ 	if (ffs->state != FFS_ACTIVE)
+ 		return -ENODEV;
+ 
++	ret = ffs_ipp_request(func, creq);
++	if (ret >= 0)
++		goto queue_setup;
++
+ 	switch (creq->bRequestType & USB_RECIP_MASK) {
+ 	case USB_RECIP_INTERFACE:
+ 		ret = ffs_func_revmap_intf(func, le16_to_cpu(creq->wIndex));
+@@ -3982,6 +4019,7 @@
+ 			return -EOPNOTSUPP;
+ 	}
+ 
++queue_setup:
+ 	spin_lock_irqsave(&ffs->ev.waitq.lock, flags);
+ 	ffs->ev.setup = *creq;
+ 	ffs->ev.setup.wIndex = cpu_to_le16(ret);
+@@ -4000,6 +4038,9 @@
+ 	if (config0 && !(func->ffs->user_flags & FUNCTIONFS_CONFIG0_SETUP))
+ 		return false;
+ 
++	if (ffs_ipp_request(func, creq) >= 0)
++		return true;
++
+ 	switch (creq->bRequestType & USB_RECIP_MASK) {
+ 	case USB_RECIP_INTERFACE:
+ 		return (ffs_func_revmap_intf(func,

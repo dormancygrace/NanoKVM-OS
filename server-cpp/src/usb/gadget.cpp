@@ -33,7 +33,7 @@ struct Cost {
 // Sorted by name, as Go writes the map.
 const std::vector<std::pair<std::string, Cost>> costs = {
 	{"absolute", {1, 1}}, {"audio", {0, 1}}, {"disk", {1, 1}}, {"hid", {3, 3}},
-	{"keyboard", {1, 1}}, {"network", {2, 1}}, {"relative", {1, 1}}, {"serial", {2, 1}},
+	{"keyboard", {1, 1}}, {"network", {2, 1}}, {"printer", {2, 2}}, {"relative", {1, 1}}, {"serial", {2, 1}},
 };
 Cost cost(const std::string &name)
 {
@@ -407,7 +407,7 @@ std::string gadget_mode_at(const std::string &gadget, std::string &error)
 			while (t.size() > 1 && t.back() == '/') t.pop_back();
 			std::string function = t.substr(t.rfind('/') == std::string::npos ? 0 : t.rfind('/') + 1);
 			if (function.starts_with("rndis.") || function.starts_with("ncm.") || function.starts_with("mass_storage.") ||
-			    function.starts_with("uac1."))
+			    function.starts_with("uac1.") || function == "ffs.ipp0" || function == "ffs.ipp1")
 				return "normal";
 		}
 	}
@@ -431,6 +431,7 @@ Composition read_composition(const std::string &dir, const std::string &gadget)
 	s.network = network;
 	s.disk = disk;
 	s.serial = device_exists(join(dir, "usb.acm"));
+	s.printer = s.mode != "hid-only" && device_exists(join(dir, "usb.printer"));
 	s.audio = s.mode != "hid-only" && device_exists(join(dir, "usb.audio"));
 	s.identity = read_identity(dir);
 	s.storage_identity = read_storage_identity(dir);
@@ -453,14 +454,15 @@ std::pair<int, int> endpoint_usage(const Composition &s)
 	add("disk", s.disk);
 	add("serial", s.serial);
 	add("audio", s.audio);
+	add("printer", s.printer);
 	return {in, out};
 }
 
 std::string validate(const Composition &s)
 {
 	if (s.mode != "normal" && s.mode != "hid-only") return "invalid USB mode";
-	if (s.mode == "hid-only" && (s.network || s.disk || s.audio))
-		return "USB network, disk and audio are unavailable in HID-only mode";
+	if (s.mode == "hid-only" && (s.network || s.disk || s.audio || s.printer))
+		return "USB network, disk, audio and printer are unavailable in HID-only mode";
 	auto [in, out] = endpoint_usage(s);
 	if (in > in_endpoint_limit || out > out_endpoint_limit) return "USB endpoint budget exceeded";
 	if (s.user_disk && !s.disk) return "the user disk needs the virtual disk";
@@ -470,13 +472,14 @@ std::string validate(const Composition &s)
 
 bool empty(const Composition &s)
 {
-	return !s.keyboard && !s.relative && !s.absolute && !s.network && !s.disk && !s.serial && !s.audio;
+	return !s.keyboard && !s.relative && !s.absolute && !s.network && !s.disk && !s.serial && !s.audio && !s.printer;
 }
 
 bool enabled(const Composition &s, const std::string &device)
 {
 	if (device == "network") return s.network;
 	if (device == "disk") return s.disk;
+	if (device == "printer") return s.printer;
 	if (device == "audio") return s.audio;
 	if (device == "serial") return s.serial;
 	return false;
@@ -488,6 +491,9 @@ Composition with(Composition s, const std::string &device, bool on)
 	else if (device == "disk") s.disk = on;
 	else if (device == "audio") {
 		s.audio = on;
+		if (on) s.mode = "normal";
+	} else if (device == "printer") {
+		s.printer = on;
 		if (on) s.mode = "normal";
 	} else if (device == "serial") s.serial = on;
 	return s;
@@ -503,6 +509,7 @@ std::string revision(const Composition &s)
 	                               quote(id.product_id), quote(id.manufacturer), quote(id.product), b(s.user_disk),
 	                               quote(id.serial_number));
 	text += std::format(":{{{} {} {} {}}}", quote(st.vendor), quote(st.image), quote(st.setup), quote(st.user));
+	if (s.printer) text += ":printer";
 	unsigned char sum[32];
 	EVP_Digest(text.data(), text.size(), sum, nullptr, EVP_sha256(), nullptr);
 	std::string hex;
@@ -515,15 +522,15 @@ std::string response_json(Composition s, const std::string &role, const std::str
 {
 	// As a host, and switched off, the port presents no function; the composition stays in its flags.
 	if (role != "gadget")
-		s.keyboard = s.relative = s.absolute = s.network = s.disk = s.serial = s.audio = s.user_disk = false;
+		s.keyboard = s.relative = s.absolute = s.network = s.disk = s.serial = s.audio = s.printer = s.user_disk = false;
 	auto [in, out] = endpoint_usage(s);
 	Identity id = normalized(s.identity);
 	StorageIdentity st = normalized(s.storage_identity);
 	using gotext::json_string;
 	std::string j = std::format(R"({{"keyboard":{},"relative":{},"absolute":{},"revision":{},"network":{},"media":false,)"
-	                            R"("disk":{},"serial":{},"audio":{},"hid":{},"mode":{},)",
+	                            R"("disk":{},"serial":{},"audio":{},"printer":{},"hid":{},"mode":{},)",
 	                            b(s.keyboard), b(s.relative), b(s.absolute), json_string(revision(s)), b(s.network),
-	                            b(s.disk), b(s.serial), b(s.audio), b(s.keyboard || s.relative || s.absolute),
+	                            b(s.disk), b(s.serial), b(s.audio), b(s.printer), b(s.keyboard || s.relative || s.absolute),
 	                            json_string(s.mode));
 	j += std::format(R"("budget":{{"inUsed":{},"inLimit":{},"outUsed":{},"outLimit":{}}},"costs":{{)", in,
 	                 in_endpoint_limit, out, out_endpoint_limit);
@@ -545,7 +552,7 @@ std::string response_json(Composition s, const std::string &role, const std::str
 // --- boot files ---
 
 const std::vector<std::string> composition_files = [] {
-	std::vector<std::string> v = {"usb.rndis0", "usb.ncm", "usb.disk0", "usb.acm", "usb.audio", "disable_hid",
+	std::vector<std::string> v = {"usb.rndis0", "usb.ncm", "usb.disk0", "usb.acm", "usb.audio", "usb.printer", "disable_hid",
 	                              "usb.disable_keyboard", "usb.disable_relative", "usb.disable_absolute",
 	                              "usb.vid", "usb.pid", "usb.manufacturer", "usb.product", "usb.serialnumber",
 	                              "usb.userdisk"};
@@ -668,7 +675,7 @@ std::string CompositionStore::apply(const Composition &current, const Compositio
 	// USB networking uses NCM; a legacy RNDIS preference goes on apply.
 	std::map<std::string, bool> flags = {
 		{"usb.rndis0", false}, {"usb.ncm", candidate.network}, {"usb.disk0", candidate.disk},
-		{"usb.acm", candidate.serial}, {"usb.audio", candidate.audio},
+		{"usb.acm", candidate.serial}, {"usb.audio", candidate.audio}, {"usb.printer", candidate.printer},
 		{"disable_hid", !candidate.keyboard && !candidate.relative && !candidate.absolute},
 		{"usb.disable_keyboard", !candidate.keyboard}, {"usb.disable_relative", !candidate.relative},
 		{"usb.disable_absolute", !candidate.absolute},
@@ -727,6 +734,7 @@ std::string verify_composition_at(const std::string &root, const Composition &s)
 	auto linked = [&](const char *name) { return is_symlink(root + "/configs/c.1/" + name); };
 	if (linked("hid.GS0") != s.keyboard || linked("hid.GS1") != s.relative || linked("hid.GS2") != s.absolute ||
 	    linked("mass_storage.disk0") != s.disk || linked("acm.GS0") != s.serial || linked("uac1.audio0") != s.audio ||
+	    linked("ffs.ipp0") != s.printer || linked("ffs.ipp1") != s.printer ||
 	    (linked("rndis.usb0") || linked("ncm.usb0")) != s.network)
 		return "USB functions do not match the requested composition";
 	if (s.disk) {
@@ -792,8 +800,7 @@ std::string RoleStore::set(const std::string &role) const
 	return {};
 }
 
-std::string verify_role_at(const std::string &role_glob, const std::string &gadget, const std::string &role,
-                           const Composition &s)
+std::string verify_controller_role_at(const std::string &role_glob, const std::string &role)
 {
 	std::string want = role == "host" ? "host" : "device";
 	std::vector<std::string> paths;
@@ -811,6 +818,13 @@ std::string verify_role_at(const std::string &role_glob, const std::string &gadg
 		if (got == "none") got = "device";
 		if (got != want) return "the USB controller is a " + got + ", not a " + want;
 	}
+	return {};
+}
+
+std::string verify_role_at(const std::string &role_glob, const std::string &gadget, const std::string &role,
+                           const Composition &s)
+{
+	if (auto e = verify_controller_role_at(role_glob, role); !e.empty()) return e;
 	std::string udc;
 	if (auto e = read_file(gadget + "/UDC", udc); !e.empty()) return e;
 	bool bound = !gotext::trim_space(udc).empty();

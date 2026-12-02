@@ -1632,6 +1632,10 @@
         "serial": {
           "title": "USB シリアルコンソール",
           "description": "接続先コンピューター用の CDC ACM シリアルポート"
+        },
+        "printer": {
+          "title": "USB プリンター",
+          "description": "接続したコンピューターから IPP-over-USB で印刷データを受信します。"
         }
       },
       "storageIdentity": {
@@ -1645,7 +1649,14 @@
         "invalid": "先頭と末尾に空白のない印字可能なASCII文字を使用してください。メーカーは8文字まで、ディスク名は16文字までです。"
       },
       "confirmNetworkRemoval": "USB ネットワークを外しますか?",
-      "confirmNetworkRemovalDescription": "接続中のコンピューターは NanoKVM とのネットワーク接続を失い、それを使うページや SSH セッション(このページも含む可能性あり)も切れます。"
+      "confirmNetworkRemovalDescription": "接続中のコンピューターは NanoKVM とのネットワーク接続を失い、それを使うページや SSH セッション(このページも含む可能性あり)も切れます。",
+      "printJobs": {
+        "title": "印刷ジョブ",
+        "setup": "印刷画面で NanoKVM PDF を選択し、この一覧を更新して完成した PDF をダウンロードしてください。",
+        "empty": "完了したジョブはありません。",
+        "full": "保持できるジョブは 4 件です。1 件削除して印刷し直してください。",
+        "storage": "印刷キューにアクセスできません。"
+      }
     },
     "network": {
       "title": "ネットワーク",
@@ -2333,6 +2344,102 @@
         "enabledDescription": "オンにすると、画面上部のボタンで画面の文字を読み取れ、MCP と ZeroClaw も読み取れます。オフでは、どれも読み取れません。",
         "switchFailed": "設定を保存できませんでした"
       },
+      "tools": {
+        "title": "ツール",
+        "description": "各 AI クライアントが使用できるツールを選択します。ZeroClaw は内蔵アシスタント、MCP は MCP キーで接続する外部クライアントです。オフにしたツールはそのクライアントに提示されず、要求されても拒否されます。「確認」にすると、ZeroClaw はそのツールを使えますが、使用のたびにチャットで確認を求められます。",
+        "agentRestart": "ZeroClaw への変更は次のタスクから適用されます。実行中のタスクは停止されます。",
+        "reset": "既定値",
+        "saveFailed": "設定を保存できませんでした",
+        "loadFailed": "ツールを読み込めませんでした",
+        "unavailable": "現在このデバイスでは利用できません。",
+        "damaged": "保存された選択を読み込めなかったため、すべてのツールがオフになっています。「既定値」を押して保存し直すと、ツールを変更できるようになります。",
+        "unknown": "保存に失敗し、その後、保存済みの設定を読み取れませんでした。スイッチが実際の状態を示していない可能性があります。続けるには読み込み直してください。",
+        "readAgain": "再読み込み",
+        "hostControlOff": "MCP クライアントがこのツールを使えるのは、「{{name}}」がオンのときだけです（設定 > AI > MCP サービス）。",
+        "choices": {
+          "allow": "許可",
+          "ask": "確認",
+          "deny": "オフ"
+        },
+        "clients": {
+          "agent": "ZeroClaw",
+          "mcp": "MCP"
+        },
+        "groups": {
+          "other": {
+            "title": "その他",
+            "description": "このページにグループがないツール。"
+          },
+          "view": {
+            "title": "閲覧",
+            "description": "コンピューターの画面と状態を確認します。コンピューター側は何も変更されません。"
+          },
+          "input": {
+            "title": "キーボードとマウス",
+            "description": "このページから行うのと同じように、文字入力、キー操作、マウス操作を行います。そのクライアントの AI 制御モードでのみ動作します。"
+          },
+          "power": {
+            "title": "電源",
+            "description": "コンピューターの電源のオン／オフ、再起動、スリープを行います。コンピューター上の保存されていない作業は失われる可能性があります。"
+          },
+          "media": {
+            "title": "仮想ディスク",
+            "description": "NanoKVM の仮想 USB ディスクとしてコンピューターに見える内容を変更します。"
+          },
+          "console": {
+            "title": "シリアルコンソール",
+            "description": "USB シリアル経由でコンピューターのテキストコンソールを使用します。USB プロファイルのシリアル機能と、コンピューター側のそのポート上のコンソールが必要です。"
+          },
+          "device": {
+            "title": "NanoKVM",
+            "description": "コンピューターではなく、NanoKVM 自体を変更または使用します。"
+          }
+        },
+        "names": {
+          "screenshot": "スクリーンショット",
+          "screen_text": "画面のテキスト",
+          "host_status": "ホストの状態",
+          "type_text": "テキスト入力",
+          "press_keys": "キー操作",
+          "click_mouse": "クリック",
+          "move_mouse": "ポインターの移動",
+          "drag_mouse": "ドラッグ",
+          "scroll_mouse": "スクロール",
+          "press_media_key": "メディアキー",
+          "power": "電源ボタンとリセットボタン",
+          "press_system_key": "Power／Sleep／Wake キー",
+          "wake_on_lan": "Wake-on-LAN",
+          "virtual_media": "仮想ディスク",
+          "screen_state": "画面の状態",
+          "wait_for_screen": "画面の待機",
+          "host_sensors": "ホストのセンサー",
+          "capture": "画面キャプチャ",
+          "serial_console": "シリアルコンソール",
+          "notify_user": "ユーザーへの通知"
+        },
+        "details": {
+          "screenshot": "画面の画像。",
+          "screen_text": "デバイス上で読み取った画面のテキスト。文字認識が必要です。",
+          "host_status": "電源、映像信号、キーボードのインジケーター（画像なし）。",
+          "type_text": "短いテキストを入力します。",
+          "press_keys": "1 つのキーまたはショートカットを押します。",
+          "click_mouse": "マウスボタンをクリックします。",
+          "move_mouse": "ポインターを移動します。",
+          "drag_mouse": "ボタンを押したままドラッグします（テキストの選択、ウィンドウの移動）。",
+          "scroll_mouse": "マウスホイールを回します。",
+          "press_media_key": "再生、音量、明るさ、ブラウザーの各キー。",
+          "power": "ATX 接続を通じてコンピューターの電源ボタンまたはリセットボタンを押します。",
+          "press_system_key": "キーボードの Power、Sleep、Wake Up キーを押します。",
+          "wake_on_lan": "NanoKVM のネットワーク上のコンピューターにウェイクアップパケットを送信します。",
+          "virtual_media": "ディスクイメージを一覧表示し、マウントまたは取り出します。",
+          "screen_state": "デスクトップ、停止エラー画面、テキストコンソール、空白の画面、ファームウェア画面を画像なしで判別します。",
+          "wait_for_screen": "スクリーンショットを繰り返す代わりに、画面が変化するか変化が止まるまで待ちます。",
+          "host_sensors": "コンピューター上のセンサーエージェントから取得した温度、ファン、負荷。",
+          "capture": "画面のキャプチャをオンまたはオフにします。オフにすると、視聴中の全員の映像が終了します。",
+          "serial_console": "USB シリアルポート経由でコンピューターのテキストコンソールに入力し、応答を読み取ります。ログイン済みのコンソールでは、コンピューター上でコマンドが実行されます。",
+          "notify_user": "設定したチャンネル（設定 > 通知）を通じて通知を送信します。たとえば長いタスクが終了したときなどです。"
+        }
+      },
       "picoclaw": {
         "notInstalled": "ZeroClaw はインストールされていません。",
         "model": "モデル",
@@ -2425,12 +2532,14 @@
         "power": "ホストの電源",
         "hdmi": "HDMI 信号",
         "security": "ログイン",
-        "screen": "画面上のクラッシュ"
+        "screen": "画面上のクラッシュ",
+        "agent": "アシスタントのメッセージ"
       },
       "eventHint": {
         "power": "ホストの電源が入った、または切れた。ATX 制御と電源 LED の接続が必要です。",
         "hdmi": "映像が途切れた、または戻った（ホストが画面をオフにした場合も含む）。ビデオキャプチャ中に検出します。",
-        "security": "ログイン失敗でブロックされたアドレス、IPMI のログイン試行の超過、新しいアドレスからのログイン。"
+        "security": "ログイン失敗でブロックされたアドレス、IPMI のログイン試行の超過、新しいアドレスからのログイン。",
+        "agent": "AI アシスタントが通知ツールで送信する内容。そのツールが許可されている場合（設定 > AI > ツール）。"
       },
       "field": {
         "token": "トークン",
@@ -2515,6 +2624,7 @@
         "security_new-address": "新しいアドレスからのログイン",
         "screen_bsod": "ブルースクリーン",
         "screen_panic": "Kernel panic",
+        "agent_message": "アシスタントのメッセージ",
         "test": "テストメッセージ"
       },
       "provider": {
@@ -2613,6 +2723,10 @@
     }
   },
   "picoclaw": {
+    "page": {
+      "open": "専用ページで開く",
+      "openScreen": "リモート画面を開く"
+    },
     "moreActions": "その他の操作",
     "title": "ZeroClaw アシスタント",
     "empty": "パネルを開いてタスクを開始して開始します。",
@@ -2629,12 +2743,14 @@
       "label": "エージェントの役割"
     },
     "send": "送信",
+    "stop": "タスクを停止",
     "cancel": "キャンセル",
     "status": {
       "connecting": "ゲートウェイに接続しています...",
       "connected": "ZeroClaw セッションが接続されました",
       "disconnected": "ZeroClaw セッションが終了しました",
       "stopped": "停止要求が送信されました",
+      "stopFailed": "停止要求を送信できませんでした",
       "runtimeStarted": "ZeroClaw ランタイムが開始されました",
       "runtimeStartFailed": "ZeroClaw ランタイムの開始に失敗しました",
       "runtimeStopped": "ZeroClaw ランタイムが停止しました",
@@ -2674,6 +2790,12 @@
     "overlay": {
       "locked": "ZeroClaw がデバイスを制御しています。手動入力が一時停止されます。"
     },
+    "confirm": {
+      "title": "ZeroClaw が次の操作の許可を求めています",
+      "once": "今回のみ許可",
+      "chat": "このチャットで許可",
+      "deny": "拒否"
+    },
     "tool": {
       "screenshot": "スクリーンショットを撮影中",
       "screenText": "画面上のテキストを読み取り中",
@@ -2686,7 +2808,18 @@
       "move": "マウスを移動中",
       "drag": "ドラッグ中",
       "scroll": "スクロール中",
-      "wait": "待機中"
+      "wait": "待機中",
+      "hostStatus": "ホストの状態を確認中",
+      "power": "電源ボタンを操作中: {{action}}",
+      "wake": "Wake-on-LAN を送信中",
+      "media": "仮想ディスクを操作中",
+      "screenState": "画面の表示内容を確認中",
+      "waitScreen": "画面を待機中",
+      "hostSensors": "ホストのセンサーを読み取り中",
+      "capture": "画面キャプチャを操作中: {{action}}",
+      "serialSend": "コンソールに入力中",
+      "serialRead": "コンソールを読み取り中",
+      "notify": "通知を送信中"
     },
     "control": {
       "picoclaw": "デバイス制御: ZeroClaw",

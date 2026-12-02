@@ -194,7 +194,7 @@ Receiver-specific features, including higher resolutions and programmable EDID, 
 
 The [latest SD image page](https://dormancygrace.github.io/NanoKVM-OS/latest-image/) always points to the newest published image. An application-only release does not replace it.
 
-1. Open that page and download the image ZIP and `SHA256SUMS` from the same image release.
+1. Open that page and download the image ZIP and its checksum manifest from the same release.
 2. Verify the ZIP checksum, extract the `.img` and flash it to an SD card of at least **1 GB** (**2 GB or larger** recommended). Flashing replaces the card's existing installation and data.
 3. Boot NanoKVM, allow automatic board selection and its restart to finish, then open `https://DEVICE-IP/`.
 4. Sign in with **admin / admin** and set a new password when prompted. For the administrator, this also sets the Linux root password used by SSH. SSH is disabled by default.
@@ -252,7 +252,7 @@ platform/build.sh -d
 
 `-d` generates **local test signing keys**. Official release builds require the maintainer's ECDSA key; test-signed packages are not official updates. See [build and signing instructions](platform/README.md).
 
-The platform uses **Linux 7.3.7**, **U-Boot 2026.10**, **OpenSBI 1.9** and a **GCC 16.2 / T-Head C906** toolchain built with **Buildroot 2026.08.2**. Kernel/modules use `-O3` without LTO; native userspace uses the reviewed scalar `-O2` profile. The server is C++ (`server-cpp/`, the same toolchain and profile), and web builds use **Node.js 26 LTS**. Ordinary userspace comes from official Alpine repositories; NanoKVM packages provide **OpenSSL 3.5.9 LTS** with the C906 `-O3` profile, the zlib-compatible zlib-ng library, exfatprogs, lolcat and BusyBox devmem.
+The platform uses **Linux 7.3.7**, **U-Boot 2026.10**, **OpenSBI 1.9** and a **GCC 16.2 / T-Head C906** toolchain built with **Buildroot 2026.08.2**. Kernel/modules use `-O3` without LTO; native userspace uses the reviewed scalar `-O2` profile. The server is C++ (`server-cpp/`, the same toolchain and profile), and web builds use **Node.js 26 LTS**. Ordinary userspace comes from official Alpine repositories; NanoKVM packages provide **OpenSSL 3.5.10 LTS** with the C906 `-O3` profile, the zlib-compatible zlib-ng library, exfatprogs, lolcat and BusyBox devmem.
 
 Pinned platform inputs and the web lockfile fix their respective source versions. Alpine 3.24 repositories continue receiving updates, so later builds can install newer Alpine packages; the build records them in `release/installed-packages.txt`.
 

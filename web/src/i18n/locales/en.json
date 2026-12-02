@@ -1845,6 +1845,10 @@
         "serial": {
           "title": "USB serial console",
           "description": "CDC ACM serial port for the connected computer"
+        },
+        "printer": {
+          "title": "USB printer",
+          "description": "Receive documents from the connected computer over IPP-over-USB."
         }
       },
       "storageIdentity": {
@@ -1858,7 +1862,14 @@
         "invalid": "Use printable ASCII, without surrounding spaces: manufacturer up to 8 characters, disk names up to 16."
       },
       "confirmNetworkRemoval": "Remove the USB network?",
-      "confirmNetworkRemovalDescription": "The connected computer loses its network link to NanoKVM, and with it any page or SSH session that uses it, possibly this one."
+      "confirmNetworkRemovalDescription": "The connected computer loses its network link to NanoKVM, and with it any page or SSH session that uses it, possibly this one.",
+      "printJobs": {
+        "title": "Print jobs",
+        "setup": "Select NanoKVM PDF in the computer’s print dialog. Refresh here to download completed PDF files.",
+        "empty": "No completed jobs.",
+        "full": "The queue holds four jobs. Delete a job and print again.",
+        "storage": "Could not access the print queue."
+      }
     },
     "network": {
       "title": "Network",
@@ -2631,6 +2642,102 @@
         "enabledDescription": "When on, a button above the screen reads the text on it, and MCP and ZeroClaw can read it too. Off, none of them can.",
         "switchFailed": "The setting could not be saved"
       },
+      "tools": {
+        "title": "Tools",
+        "description": "Choose which tools each AI client may use. ZeroClaw is the built-in assistant; MCP is any external client that connects with the MCP key. A tool that is off is not offered to that client and is refused if it asks for it. With Ask, ZeroClaw has the tool, and each time it wants to use it you are asked in the chat.",
+        "agentRestart": "A change for ZeroClaw applies from its next task: a task that is running is stopped.",
+        "reset": "Defaults",
+        "saveFailed": "The setting could not be saved",
+        "loadFailed": "The tools could not be read",
+        "unavailable": "Not available on this device now.",
+        "damaged": "The saved choices could not be read, so every tool is off. Press Defaults to save them again; the tools can be changed after that.",
+        "unknown": "The save failed and the stored choices could not be read afterwards, so the switches may not show what is in effect. Read them again to go on.",
+        "readAgain": "Read again",
+        "hostControlOff": "MCP clients get this tool only while “{{name}}” is on (Settings > AI > MCP service).",
+        "choices": {
+          "allow": "Allow",
+          "ask": "Ask",
+          "deny": "Off"
+        },
+        "clients": {
+          "agent": "ZeroClaw",
+          "mcp": "MCP"
+        },
+        "groups": {
+          "other": {
+            "title": "Other",
+            "description": "Tools this page has no group for."
+          },
+          "view": {
+            "title": "Looking",
+            "description": "See the computer's screen and state. Nothing on the computer changes."
+          },
+          "input": {
+            "title": "Keyboard and mouse",
+            "description": "Type, press keys and use the mouse, as you do from this page. They work only in the AI control mode of that client."
+          },
+          "power": {
+            "title": "Power",
+            "description": "Switch the computer on or off, restart it or put it to sleep. Unsaved work on the computer can be lost."
+          },
+          "media": {
+            "title": "Virtual disk",
+            "description": "Change what the computer sees in the NanoKVM's virtual USB disk."
+          },
+          "console": {
+            "title": "Serial console",
+            "description": "Use the computer's text console over USB serial. Needs the serial function in the USB profile and a console on that port on the computer."
+          },
+          "device": {
+            "title": "NanoKVM",
+            "description": "Change or use the NanoKVM itself, not the computer."
+          }
+        },
+        "names": {
+          "screenshot": "Screenshot",
+          "screen_text": "Screen text",
+          "host_status": "Host state",
+          "type_text": "Type text",
+          "press_keys": "Press keys",
+          "click_mouse": "Click",
+          "move_mouse": "Move the pointer",
+          "drag_mouse": "Drag",
+          "scroll_mouse": "Scroll",
+          "press_media_key": "Media keys",
+          "power": "Power and reset buttons",
+          "press_system_key": "Power, Sleep and Wake keys",
+          "wake_on_lan": "Wake-on-LAN",
+          "virtual_media": "Virtual disk",
+          "screen_state": "Screen state",
+          "wait_for_screen": "Wait for the screen",
+          "host_sensors": "Host sensors",
+          "capture": "Screen capture",
+          "serial_console": "Serial console",
+          "notify_user": "Notify the user"
+        },
+        "details": {
+          "screenshot": "A picture of the screen.",
+          "screen_text": "The text on the screen, read on the device. Needs text recognition.",
+          "host_status": "Power, video signal and keyboard indicators, without a picture.",
+          "type_text": "Types a short text.",
+          "press_keys": "Presses one key or shortcut.",
+          "click_mouse": "Clicks a mouse button.",
+          "move_mouse": "Moves the pointer.",
+          "drag_mouse": "Drags with a button held: selects text, moves a window.",
+          "scroll_mouse": "Turns the mouse wheel.",
+          "press_media_key": "Playback, volume, brightness and browser keys.",
+          "power": "Presses the computer's power or reset button through the ATX connection.",
+          "press_system_key": "Presses the keyboard's Power, Sleep or Wake Up key.",
+          "wake_on_lan": "Sends a wake packet to a computer on the NanoKVM's network.",
+          "virtual_media": "Lists disk images and mounts or ejects one.",
+          "screen_state": "Tells a desktop, a stop screen, a text console, a blank screen and a firmware screen apart, without a picture.",
+          "wait_for_screen": "Waits until the screen changes or stops changing, instead of repeated screenshots.",
+          "host_sensors": "Temperatures, fans and loads from the sensors agent on the computer.",
+          "capture": "Switches the capture of the screen on or off. Off ends the video for everyone watching.",
+          "serial_console": "Types into the computer's text console over the USB serial port and reads the answer. With a logged-in console this runs commands on the computer.",
+          "notify_user": "Sends you a notification through your channels (Settings > Notifications), for example when a long task ends."
+        }
+      },
       "picoclaw": {
         "notInstalled": "ZeroClaw is not installed.",
         "model": "Model",
@@ -2723,13 +2830,15 @@
         "power": "Host power",
         "hdmi": "HDMI signal",
         "security": "Logins",
-        "screen": "Crash on the screen"
+        "screen": "Crash on the screen",
+        "agent": "Assistant messages"
       },
       "eventHint": {
         "power": "the host was switched on or off; needs ATX control with the power LED connected.",
         "hdmi": "the picture was lost or came back, also when the host turns its display off; seen while video capture runs.",
         "security": "an address blocked after failed logins, too many IPMI login attempts, a login from a new address.",
-        "screen": "a blue screen or a kernel panic, recognised by the TPU when text recognition is installed and on; the text is read when nobody watches the video, and a screenshot is sent with it."
+        "screen": "a blue screen or a kernel panic, recognised by the TPU when text recognition is installed and on; the text is read when nobody watches the video, and a screenshot is sent with it.",
+        "agent": "what the AI assistant sends with its notification tool, when that tool is allowed (Settings > AI > Tools)."
       },
       "field": {
         "token": "Token",
@@ -2814,6 +2923,7 @@
         "security_new-address": "Login from a new address",
         "screen_bsod": "Blue screen",
         "screen_panic": "Kernel panic",
+        "agent_message": "Assistant message",
         "test": "Test message"
       },
       "provider": {
@@ -3010,6 +3120,10 @@
     }
   },
   "picoclaw": {
+    "page": {
+      "open": "Open on its own page",
+      "openScreen": "Open the remote screen"
+    },
     "moreActions": "More actions",
     "title": "ZeroClaw assistant",
     "empty": "Open the panel and start a task to begin.",
@@ -3026,12 +3140,14 @@
       "label": "Agent role"
     },
     "send": "Send",
+    "stop": "Stop the task",
     "cancel": "Cancel",
     "status": {
       "connecting": "Connecting…",
       "connected": "ZeroClaw session connected",
       "disconnected": "ZeroClaw session closed",
       "stopped": "Stop request sent",
+      "stopFailed": "The stop request could not be sent",
       "runtimeStarted": "ZeroClaw runtime started",
       "runtimeStartFailed": "Failed to start ZeroClaw runtime",
       "runtimeStopped": "ZeroClaw runtime stopped",
@@ -3071,6 +3187,12 @@
     "overlay": {
       "locked": "ZeroClaw is controlling the device. Manual input is paused."
     },
+    "confirm": {
+      "title": "ZeroClaw asks to do this",
+      "once": "Allow once",
+      "chat": "Allow in this chat",
+      "deny": "Refuse"
+    },
     "tool": {
       "screenshot": "Taking a screenshot",
       "screenText": "Reading the screen text",
@@ -3083,7 +3205,18 @@
       "move": "Moving the mouse",
       "drag": "Dragging",
       "scroll": "Scrolling",
-      "wait": "Waiting"
+      "wait": "Waiting",
+      "hostStatus": "Checking the host's state",
+      "power": "Using the power button: {{action}}",
+      "wake": "Sending Wake-on-LAN",
+      "media": "Using the virtual disk",
+      "screenState": "Checking what the screen shows",
+      "waitScreen": "Waiting for the screen",
+      "hostSensors": "Reading the host's sensors",
+      "capture": "Using the screen capture: {{action}}",
+      "serialSend": "Typing in the console",
+      "serialRead": "Reading the console",
+      "notify": "Sending you a notification"
     },
     "control": {
       "picoclaw": "Device control: ZeroClaw",

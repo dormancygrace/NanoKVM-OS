@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import type { TFunction } from 'i18next';
 
-import { agentGateway, closeGateway, connectGateway } from '@/api/agent-gateway.ts';
+import { agentGateway, closeGateway, connectGateway, gatewayClosed } from '@/api/agent-gateway.ts';
 import {
   clearAgentRuntimeInstallSnapshot,
   setAgentRuntimeInstallSnapshot,
@@ -67,6 +67,9 @@ type LifecycleOptions = {
   setIsFreshConversation: Dispatch<SetStateAction<boolean>>;
   setMessages: MessageSetter;
   setIsInitializing: Dispatch<SetStateAction<boolean>>;
+  // The conversation this opening continues ('' for a new one), and what to
+  // do once the opening has taken it.
+  carried: string;
   setTakeover: TakeoverSetter;
   setOverlay: Dispatch<SetStateAction<AgentOverlayState>>;
   setTransportState: Dispatch<SetStateAction<AgentTransportState>>;
@@ -396,12 +399,15 @@ export function useAgentSidebarLifecycle({
   setIsFreshConversation,
   setMessages,
   setIsInitializing,
+  carried,
   setTakeover,
   setOverlay,
   setTransportState,
   setRunState
 }: LifecycleOptions) {
   const tRef = useRef(t);
+  // (what the chat was opened with: it does not change while the chat is open)
+  const carriedRef = useRef(carried);
 
   useEffect(() => {
     tRef.current = t;
@@ -411,11 +417,20 @@ export function useAgentSidebarLifecycle({
     let cancelled = false;
 
     async function openSidebar() {
-      const nextSessionId = agentGateway.rotateSession();
+      // A conversation carried over from the panel or the page goes on with
+      // its messages as they are; otherwise the chat opens on a new one. The
+      // id is set before anything is awaited: nothing may connect without it.
+      const carried = carriedRef.current;
+      const nextSessionId = carried || agentGateway.rotateSession();
       setActiveSessionId(nextSessionId);
-      setIsFreshConversation(true);
-      setMessages([]);
+      setIsFreshConversation(!carried);
+      if (!carried) setMessages([]);
       try {
+        if (carried) {
+          // (the old connection has given the session back by then)
+          await gatewayClosed();
+          if (cancelled) return;
+        }
         const nextRuntimeStatus = await refreshStateRef.current();
         if (cancelled) {
           return;
@@ -459,9 +474,7 @@ export function useAgentSidebarLifecycle({
           // handled by gateway events
         }
       } finally {
-        if (!cancelled) {
-          setIsInitializing(false);
-        }
+        if (!cancelled) setIsInitializing(false);
       }
     }
 
@@ -522,8 +535,11 @@ export function useAgentGatewayAutoConnect({
   const lastAttemptAtRef = useRef(0);
 
   useEffect(() => {
+    // Never without the conversation's id: the gateway would make one up, and
+    // the page would then show one conversation and talk in another.
     if (
       disabled ||
+      !activeSessionId ||
       !canConnectGateway(runtimeStatus) ||
       transportState === 'connected' ||
       transportState === 'connecting'
@@ -537,7 +553,7 @@ export function useAgentGatewayAutoConnect({
     }
 
     lastAttemptAtRef.current = now;
-    void connectGateway(activeSessionId || undefined).catch(() => undefined);
+    void connectGateway(activeSessionId).catch(() => undefined);
   }, [activeSessionId, runtimeStatus, transportState, disabled]);
 }
 

@@ -13,9 +13,11 @@
 // This file is the protocol and the tools on top of Devices; mcp_routes.cpp connects them to the server.
 
 #include "ai/hid_sink.hpp"
+#include "ai/json.hpp"
 #include "http/router.hpp"
 #include "input/control.hpp"
 
+#include <chrono>
 #include <functional>
 #include <optional>
 #include <string>
@@ -91,6 +93,64 @@ struct Devices {
 	std::function<std::string(const std::string &mac, const std::string &iface)> wake;
 	// Whether the USB profile has the media and system keys now; false or empty leaves their tools out.
 	std::function<bool()> media_keys;
+	// screen_state: what the classifier says the screen shows (normal, bsod, console, blank, firmware) and its
+	// score; false with error. available() false or either unset leaves the tool out.
+	std::function<bool()> screen_state_available;
+	// cancelled: asked while it waits; true gives the answer up (false with error).
+	std::function<bool(std::string &cls, double &score, std::string &error, const std::function<bool()> &cancelled)> screen_state;
+	// wait_for_screen: a small picture of the screen as it is now, the same size each time, empty while the
+	// computer sends no signal. failed with error (the capture is off, the read failed); late when there is none
+	// by `until` or cancelled() said to give up: the read may still be going on and its picture is dropped. Unset
+	// leaves the tool out. thumb_width x thumb_height: the size of one plane of the picture, for finding a
+	// change in a part of it; 0 compares whole pictures only.
+	enum class Thumb { ok, failed, late };
+	std::function<Thumb(std::vector<unsigned char> &thumb, std::string &error, std::chrono::steady_clock::time_point until,
+	                    const std::function<bool()> &cancelled)>
+	    screen_thumb;
+	int thumb_width = 0, thumb_height = 0;
+	// host_sensors: the sensors' status JSON; on false when the feature is off. Unset leaves the tool out.
+	std::function<std::string(bool &on)> host_sensors;
+	// capture: switches the HDMI capture on or off, "" or the error. Unset leaves the tool out.
+	std::function<std::string(bool on)> set_capture;
+	// serial_console: one exchange on the gadget's serial port (system/serial_console.hpp): state "ok", "busy",
+	// "unavailable" or "error", the text that came back and what it ends with. available() false or either unset
+	// leaves the tool out.
+	struct SerialReply {
+		std::string state, text, prompt;
+		bool truncated = false;
+	};
+	std::function<bool()> serial_available;
+	std::function<SerialReply(const std::string &send, int wait_ms, const std::function<bool()> &cancelled)> serial;
+	// notify_user: queues a notification of the assistant's for the user's channels; "" or why it cannot be sent
+	// (no channel takes them). Unset leaves the tool out.
+	std::function<std::string(const std::string &subject, const std::string &text)> notify;
+};
+
+// --- Who calls the tools ---
+
+// The tools serve two clients: the external MCP clients (serve) and the built-in agent (serve_local), each in its
+// own AI control mode, with its own permissions (ai/tools.hpp) and its own way of running an operation.
+struct Caller {
+	input::control::Mode mode = input::control::Mode::mcp;
+	// What a tool answers when the mode is not the caller's.
+	std::string disabled = "MCP service is disabled";
+	// Whether the caller may use the tool; unset: every tool.
+	std::function<bool(const std::string &tool)> allowed;
+	// Whether the host control tools also need the MCP's own switch (allowHostControl of mcp.json).
+	bool host_switch = true;
+	// The tools are listed with schemas a model provider takes as they are: no oneOf, anyOf, allOf or not at the
+	// top of a tool's input schema (Anthropic and OpenAI refuse those), the rule said in the description instead.
+	// The arguments are still validated against the full schema.
+	bool plain_schemas = false;
+	// A tool call that passed its checks is about to run: "" to let it, else the refusal the tool answers (the
+	// caller may wait here, for its user's confirmation). Unset: it runs.
+	std::function<std::string(const std::string &tool, const json::Value &arguments)> admit;
+	// The operation of a tool call: it sends input (hid) or only reads. nullptr with error when it cannot start;
+	// end is called with it when the call is over. Unset: the AI operation slot (input/control.hpp).
+	std::function<std::shared_ptr<input::control::Cancel>(input::control::OperationKind kind, std::string &error)> begin;
+	std::function<void(const std::shared_ptr<input::control::Cancel> &operation)> end;
+	// A tool call ended: its arguments, whether it succeeded and the picture a screenshot gave (the JPEG's bytes).
+	std::function<void(const std::string &tool, const json::Value &arguments, bool ok, const std::string &jpeg)> done;
 };
 
 // --- The endpoint ---
@@ -111,6 +171,13 @@ struct HttpResponse {
 // Any /api/mcp: the API key middleware, the cross-origin check and the MCP handler. Blocking (tools wait for the
 // computer): never on the loop thread.
 HttpResponse serve(const HttpRequest &request, Devices &devices);
+
+// The tools this device has now, whoever may use them: what the Tools page marks as available.
+std::vector<std::string> available_tools(const Devices &devices);
+
+// One JSON-RPC message of a caller that is already authenticated (the built-in agent, on loopback): the same
+// methods, tools, argument validation and results as serve gives, for that caller. Blocking.
+HttpResponse serve_local(const std::string &body, Devices &devices, const Caller &caller);
 
 // The management routes' data (GetMCPConfigRsp).
 std::string config_json(const Config &config, const input::control::ModeStatus &status);

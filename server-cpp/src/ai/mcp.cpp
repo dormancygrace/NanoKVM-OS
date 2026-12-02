@@ -3,6 +3,7 @@
 #include "ai/files.hpp"
 #include "ai/json.hpp"
 #include "ai/keys.hpp"
+#include "ai/tools.hpp"
 #include "input/media_keys.hpp"
 #include "common/base64.hpp"
 #include "common/log.hpp"
@@ -155,6 +156,7 @@ struct ToolDef {
 	const char *json;
 };
 #include "ai/mcp_tools.inc"
+#include "ai/mcp_tools_more.inc"
 
 struct Tool {
 	std::string name;
@@ -166,35 +168,80 @@ const std::vector<Tool> &all_tools()
 {
 	static const std::vector<Tool> tools = [] {
 		std::vector<Tool> out;
-		for (const auto &d : tool_defs) {
+		auto add = [&](const ToolDef &d) {
 			Tool t{d.name, d.json, {}};
 			Value v;
 			(void)json::parse(t.json, v);
 			if (auto s = v.get("inputSchema")) t.input_schema = *s;
 			out.push_back(std::move(t));
-		}
+		};
+		for (const auto &d : tool_defs) add(d);
+		for (const auto &d : more_tool_defs) add(d);
 		return out;
 	}();
 	return tools;
 }
 
+// What a tool's top-level oneOf says, in words, for a caller whose list carries plain schemas.
+const char *schema_rule(const std::string &name)
+{
+	if (name == "click_mouse")
+		return " Arguments: either mode \"absolute\" with x and y (button left or right), or mode \"relative\" without x and y to click "
+		       "where the pointer is.";
+	if (name == "move_mouse")
+		return " Arguments: either x and y (an absolute position), or mode \"relative\" with deltaX and/or deltaY and without x and y.";
+	return "";
+}
+
+// The tool as a model provider takes it: the combinators at the top of its input schema removed from what is
+// listed (tools/call validates against the full schema), their rule added to the description.
+void plain_schema(Tool &tool)
+{
+	Value v;
+	if (json::parse(tool.json, v) || !v.is_object()) return;
+	Value *schema = v.get("inputSchema");
+	if (!schema || !schema->is_object()) return;
+	bool changed = false;
+	for (const char *key : {"oneOf", "anyOf", "allOf", "not"}) changed = schema->erase(key) || changed;
+	if (!changed) return;
+	if (Value *d = v.get("description"); d && d->is_string()) d->str += schema_rule(tool.name);
+	tool.json = json::marshal(v);
+}
+
+// The tools that act on the computer or the device beyond its screen and input: an MCP client has them only with
+// the host control switch.
 bool host_tool(const std::string &name)
 {
-	return name == "power" || name == "press_system_key" || name == "virtual_media" || name == "wake_on_lan";
+	const tools::Info *info = tools::find(name);
+	return info && info->host;
 }
-bool media_tool(const std::string &name) { return name == "press_media_key" || name == "press_system_key"; }
 
-// The tools of a request: host control while allowed, screen_text while text recognition is available (with its
-// languages), power only with a power control, the media and system keys while the USB profile has them.
-std::vector<Tool> tool_set(bool control, bool text, const Devices &devices)
+// Whether the device has what the tool needs now (text recognition and its languages are the caller's to ask).
+bool device_has(const std::string &name, const Devices &devices)
+{
+	if (name == "power") return static_cast<bool>(devices.power);
+	if (name == "press_media_key" || name == "press_system_key") return devices.media_keys && devices.media_keys();
+	if (name == "screen_text") return devices.text_available && devices.text_available();
+	if (name == "screen_state") return devices.screen_state && devices.screen_state_available && devices.screen_state_available();
+	if (name == "wait_for_screen") return static_cast<bool>(devices.screen_thumb);
+	if (name == "host_sensors") return static_cast<bool>(devices.host_sensors);
+	if (name == "capture") return static_cast<bool>(devices.set_capture);
+	if (name == "serial_console") return devices.serial && devices.serial_available && devices.serial_available();
+	if (name == "notify_user") return static_cast<bool>(devices.notify);
+	return true;
+}
+
+// The tools of a caller's request: the ones it is allowed, host control while the MCP's switch allows it (for a
+// caller that needs it), screen_text while text recognition is available (with its languages), power only with a
+// power control, the media and system keys while the USB profile has them.
+std::vector<Tool> tool_set(const Caller &caller, bool text, const Devices &devices)
 {
 	std::vector<Tool> out;
-	bool media = devices.media_keys && devices.media_keys();
+	bool control = !caller.host_switch || host_control_allowed();
 	for (const auto &t : all_tools()) {
+		if (caller.allowed && !caller.allowed(t.name)) continue;
 		if (host_tool(t.name) && !control) continue;
-		if (media_tool(t.name) && !media) continue;
-		if (t.name == "power" && !devices.power) continue;
-		if (t.name == "screen_text" && !text) continue;
+		if (t.name == "screen_text" ? !text : !device_has(t.name, devices)) continue;
 		Tool copy = t;
 		if (t.name == "screen_text" && devices.text_languages) {
 			// The language enum is the reader's languages.
@@ -208,6 +255,7 @@ std::vector<Tool> tool_set(bool control, bool text, const Devices &devices)
 				lang->get("language")->set("enum", e);
 			}
 		}
+		if (caller.plain_schemas) plain_schema(copy);
 		out.push_back(std::move(copy));
 	}
 	return out;
@@ -547,7 +595,7 @@ struct ToolResult {
 	std::string tool_error;     // toolError(...) with the output
 	bool has_output = false;
 	Value output;
-	std::string image_base64;  // the screenshot's content instead of the output's text
+	std::string jpeg;  // the screenshot's picture: the content instead of the output's text
 };
 
 ToolResult go_error(std::string e)
@@ -573,18 +621,32 @@ ToolResult ok_result()
 	return with_output(v);
 }
 
-std::string encode_result(const ToolResult &r)
+// The answer to a tools/call: the JSON-RPC envelope with the result written into it, once. A screenshot goes in as
+// base64, which MCP's image content is: encoded in place, with no string of it in between and no pass for JSON
+// escapes, which its alphabet does not need.
+std::string tool_response(const Id &id, const ToolResult &r)
 {
-	if (!r.error.empty() || (!r.has_output && r.tool_error.empty()))
-		return R"({"content":[{"type":"text","text":)" + json::quote(r.error) + R"(}],"isError":true})";
-	std::string out = json::marshal(r.output);
-	std::string content;
-	if (!r.tool_error.empty()) content = R"([{"type":"text","text":)" + json::quote(r.tool_error) + "}]";
-	else if (!r.image_base64.empty()) content = R"([{"type":"image","mimeType":"image/jpeg","data":)" + json::quote(r.image_base64) + "}]";
-	else content = R"([{"type":"text","text":)" + json::quote(out) + "}]";
-	std::string result = "{\"content\":" + content + ",\"structuredContent\":" + out;
-	if (!r.tool_error.empty()) result += ",\"isError\":true";
-	return result + "}";
+	std::string out = "{\"jsonrpc\":\"2.0\",\"id\":" + id.json() + ",\"result\":";
+	if (!r.error.empty() || (!r.has_output && r.tool_error.empty())) {
+		out += R"({"content":[{"type":"text","text":)" + json::quote(r.error) + R"(}],"isError":true})";
+		return out + "}";
+	}
+	std::string structured = json::marshal(r.output);
+	if (!r.tool_error.empty()) {
+		out += R"({"content":[{"type":"text","text":)" + json::quote(r.tool_error) + "}]";
+	} else if (!r.jpeg.empty()) {
+		static constexpr std::string_view head = R"({"content":[{"type":"image","mimeType":"image/jpeg","data":")";
+		out.reserve(out.size() + head.size() + base64::encoded_size(r.jpeg.size()) + structured.size() + 64);
+		out += head;
+		base64::append(out, r.jpeg);
+		out += "\"}]";
+	} else {
+		out += R"({"content":[{"type":"text","text":)" + json::quote(structured) + "}]";
+	}
+	out += ",\"structuredContent\":";
+	out += structured;
+	if (!r.tool_error.empty()) out += ",\"isError\":true";
+	return out + "}}";
 }
 
 int clamp_int(long long v, long long lo, long long hi) { return static_cast<int>(std::clamp(v, lo, hi)); }
@@ -899,6 +961,7 @@ struct Call {
 	Devices &devices;
 	const Value &args;
 	const std::string &name;
+	const Caller &caller;
 };
 
 // Typed reads of validated arguments.
@@ -936,27 +999,31 @@ std::string normalized_mode(const std::string &mode, const char *fallback)
 	return m.empty() ? fallback : m;
 }
 
-// executor.begin: the mode held as mcp and the operation slot for HID tools.
+// executor.begin: the caller's mode held and its operation for HID tools (the operation slot for an MCP client).
 struct Begun {
 	std::unique_ptr<control::Hold> hold;
 	std::shared_ptr<control::Cancel> op;
+	const Caller *caller = nullptr;
 	~Begun()
 	{
-		if (op) control::end_operation(op);
+		if (!op) return;
+		if (caller && caller->end) caller->end(op);
+		else control::end_operation(op);
 	}
 };
 
-bool begin(control::OperationKind kind, Begun &b, std::string &error)
+bool begin(const Caller &caller, control::OperationKind kind, Begun &b, std::string &error)
 {
 	if (kind == control::OperationKind::hid) {
 		std::string e;
-		b.hold = control::acquire_write(control::Mode::mcp, e);
+		b.hold = control::acquire_write(caller.mode, e);
 		if (!b.hold) {
-			error = "MCP service is disabled: " + e;
+			error = caller.disabled + ": " + e;
 			return false;
 		}
 	}
-	b.op = control::begin_operation(kind, error);
+	b.caller = &caller;
+	b.op = caller.begin ? caller.begin(kind, error) : control::begin_operation(kind, error);
 	if (!b.op) {
 		b.hold.reset();
 		return false;
@@ -964,7 +1031,7 @@ bool begin(control::OperationKind kind, Begun &b, std::string &error)
 	return true;
 }
 
-// beginControl: the host control tools run in MCP mode while the switch allows them.
+// beginControl: the host control tools run in the caller's mode, for an MCP client while the switch allows them.
 struct ControlHold {
 	std::unique_ptr<control::Hold> hold;
 	bool locked = false;
@@ -974,17 +1041,17 @@ struct ControlHold {
 	}
 };
 
-bool begin_control(ControlHold &h, std::string &error)
+bool begin_control(const Caller &caller, ControlHold &h, std::string &error)
 {
 	std::string e;
-	h.hold = control::acquire_write(control::Mode::mcp, e);
+	h.hold = control::acquire_write(caller.mode, e);
 	if (!h.hold) {
-		error = "MCP service is disabled: " + e;
+		error = caller.disabled + ": " + e;
 		return false;
 	}
 	host_gate.lock_shared();
 	h.locked = true;
-	if (!host_control_allowed()) {
+	if (caller.host_switch && !host_control_allowed()) {
 		error = "host control is off (Settings > AI > MCP)";
 		return false;
 	}
@@ -1023,7 +1090,7 @@ ToolResult type_text(Call &c)
 		return go_error("typing duration exceeds 30s for " + std::to_string(typeable) + " typeable runes at " + duration_string(delay) + " delay");
 	Begun b;
 	std::string error;
-	if (!begin(control::OperationKind::hid, b, error)) return go_error(error);
+	if (!begin(c.caller, control::OperationKind::hid, b, error)) return go_error(error);
 	Remote remote{*c.devices.hid, b.op};
 	if (auto e = remote.type_text(reports, delay); !e.empty()) return go_error(e);
 	Value out = Value::object();
@@ -1039,7 +1106,7 @@ ToolResult press_keys(Call &c)
 	if (!keys || keys->arr.empty()) return go_error("keys must not be empty");
 	Begun b;
 	std::string error;
-	if (!begin(control::OperationKind::hid, b, error)) return go_error(error);
+	if (!begin(c.caller, control::OperationKind::hid, b, error)) return go_error(error);
 	auto h = arg_opt_int(c.args, "holdMs");
 	long long hold = h ? clamp_int(*h, 0, 1000) : default_hold_ms;
 	Report report(8, 0);
@@ -1087,7 +1154,7 @@ ToolResult press_media_key(Call &c)
 	auto key = media_key(c, false, error);
 	if (!key) return go_error(error);
 	Begun b;
-	if (!begin(control::OperationKind::hid, b, error)) return go_error(error);
+	if (!begin(c.caller, control::OperationKind::hid, b, error)) return go_error(error);
 	Remote remote{*c.devices.hid, b.op};
 	if (auto e = remote.press_media(input::media::press(*key), input::media::release(*key), media_hold_ms); !e.empty())
 		return go_error(e);
@@ -1101,7 +1168,7 @@ ToolResult press_system_key(Call &c)
 	auto key = media_key(c, true, error);
 	if (!key) return go_error(error);
 	ControlHold h;
-	if (!begin_control(h, error)) return go_error(error);
+	if (!begin_control(c.caller, h, error)) return go_error(error);
 	Begun b;  // the operation only: the control hold above is the write hold; its destructor ends the operation
 	b.op = control::begin_operation(control::OperationKind::hid, error);
 	if (!b.op) return go_error(error);
@@ -1144,7 +1211,7 @@ ToolResult move_mouse(Call &c)
 		return go_error("unknown mouse mode: " + mode);
 	}
 	Begun b;
-	if (!begin(control::OperationKind::hid, b, error)) return go_error(error);
+	if (!begin(c.caller, control::OperationKind::hid, b, error)) return go_error(error);
 	Remote remote{*c.devices.hid, b.op};
 	std::string e = mode == "absolute" ? remote.move_absolute(x, y) : remote.move_relative(dx, dy);
 	if (!e.empty()) return go_error(e);
@@ -1172,7 +1239,7 @@ ToolResult click_mouse(Call &c)
 		return go_error("unknown mouse mode: " + mode);
 	}
 	Begun b;
-	if (!begin(control::OperationKind::hid, b, error)) return go_error(error);
+	if (!begin(c.caller, control::OperationKind::hid, b, error)) return go_error(error);
 	Remote remote{*c.devices.hid, b.op};
 	if (mode == "absolute") {
 		for (long long i = 0; i < clicks; i++) {
@@ -1199,7 +1266,7 @@ ToolResult drag_mouse(Call &c)
 	long long duration = d ? clamp_int(*d, 0, max_drag_duration_ms) : default_drag_duration_ms;
 	Begun b;
 	std::string error;
-	if (!begin(control::OperationKind::hid, b, error)) return go_error(error);
+	if (!begin(c.caller, control::OperationKind::hid, b, error)) return go_error(error);
 	auto num = [](const Value &p, const char *k) {
 		auto v = p.get(k);
 		return v && v->is_number() ? v->num : 0.0;
@@ -1214,7 +1281,7 @@ ToolResult scroll_mouse(Call &c)
 {
 	Begun b;
 	std::string error;
-	if (!begin(control::OperationKind::hid, b, error)) return go_error(error);
+	if (!begin(c.caller, control::OperationKind::hid, b, error)) return go_error(error);
 	Remote remote{*c.devices.hid, b.op};
 	if (auto e = remote.scroll(arg_int(c.args, "deltaY")); !e.empty()) return go_error(e);
 	return ok_result();
@@ -1250,7 +1317,7 @@ ToolResult screenshot(Call &c)
 		return r;
 	}
 	auto r = with_output(shot_output(s, s.message));
-	r.image_base64 = base64::encode(s.jpeg);
+	r.jpeg = std::move(s.jpeg);
 	return r;
 }
 
@@ -1351,7 +1418,7 @@ ToolResult power(Call &c)
 	if (it == actions.end()) return go_error("unknown power action: " + raw);
 	ControlHold h;
 	std::string error;
-	if (!begin_control(h, error)) return go_error(error);
+	if (!begin_control(c.caller, h, error)) return go_error(error);
 	if (auto e = c.devices.power(it->second); !e.empty()) return go_error(e);
 	return ok_result();
 }
@@ -1367,7 +1434,7 @@ ToolResult virtual_media(Call &c)
 	if (action == "mount" && file.empty()) return go_error("mount needs file, one of the listed images");
 	ControlHold h;
 	std::string error;
-	if (!begin_control(h, error)) return go_error(error);
+	if (!begin_control(c.caller, h, error)) return go_error(error);
 	Value out = Value::object();
 	std::vector<std::string> images;
 	bool listed = false;
@@ -1398,14 +1465,218 @@ ToolResult wake_on_lan(Call &c)
 {
 	ControlHold h;
 	std::string error;
-	if (!begin_control(h, error)) return go_error(error);
+	if (!begin_control(c.caller, h, error)) return go_error(error);
 	if (auto e = c.devices.wake(arg_string(c.args, "mac"), arg_string(c.args, "interface")); !e.empty()) return go_error(e);
 	return ok_result();
 }
 
-ToolResult run_tool(const std::string &name, Devices &devices, const Value &args)
+// --- The tools beyond the Go server's ---
+
+// The classifier's classes as the tool names them.
+const char *screen_state_name(const std::string &cls)
 {
-	Call c{devices, args, name};
+	return cls == "normal" ? "desktop" : cls == "bsod" ? "stop_screen" : cls == "console" ? "console" : cls == "blank" ? "blank" : cls == "firmware" ? "firmware" : "unknown";
+}
+
+ToolResult screen_state(Call &c)
+{
+	// A read operation of the caller's: its end (a cancelled run) gives the classifier's answer up.
+	Begun b;
+	std::string cls, error;
+	if (!begin(c.caller, control::OperationKind::read_only, b, error)) return go_error(error);
+	double score = 0;
+	if (!c.devices.screen_state(cls, score, error, [&] { return b.op->cancelled(); }))
+		return go_error(b.op->cancelled() ? b.op->cause() : error.empty() ? "the screen could not be classified" : error);
+	Value out = Value::object();
+	out.set("state", Value::string(screen_state_name(cls)));
+	out.set("score", Value::number(std::round(score * 1000) / 1000));
+	return with_output(out);
+}
+
+// How much two pictures of the screen differ. whole: the mean difference of their bytes (0 to 255). local: the
+// largest such mean over one block of 16x16 pixels, when the size of a plane is known: a dialog or a menu changes
+// a few blocks completely and the whole picture hardly at all. Two empty pictures (no signal) do not differ; an
+// empty one and a picture, or pictures of different sizes, differ as much as pictures can.
+struct ThumbDifference {
+	double whole = 0, local = 0;
+};
+
+ThumbDifference thumb_difference(const std::vector<unsigned char> &a, const std::vector<unsigned char> &b, int width, int height)
+{
+	if (a.empty() && b.empty()) return {};
+	if (a.size() != b.size()) return {255, 255};
+	auto diff = [&](std::size_t i) { return static_cast<unsigned>(a[i] > b[i] ? a[i] - b[i] : b[i] - a[i]); };
+	unsigned long long sum = 0;
+	for (std::size_t i = 0; i < a.size(); i++) sum += diff(i);
+	ThumbDifference d{static_cast<double>(sum) / static_cast<double>(a.size()), 0};
+	const int block = 16;
+	std::size_t plane = width > 0 && height > 0 ? std::size_t(width) * std::size_t(height) : 0;
+	if (plane == 0 || a.size() % plane != 0) return d;
+	std::size_t planes = a.size() / plane;
+	for (int top = 0; top + block <= height; top += block)
+		for (int left = 0; left + block <= width; left += block) {
+			unsigned long long part = 0;
+			for (std::size_t p = 0; p < planes; p++)
+				for (int y = top; y < top + block; y++)
+					for (int x = left; x < left + block; x++) part += diff(p * plane + std::size_t(y) * std::size_t(width) + std::size_t(x));
+			d.local = std::max(d.local, static_cast<double>(part) / static_cast<double>(planes * block * block));
+		}
+	return d;
+}
+
+// A change is more than a cursor blinking or video noise: the whole picture by the screen watch's level, or one
+// block of it clearly (a dialog, a menu). Still is two pictures in a row closer than that for still_ms.
+constexpr ThumbDifference screen_changed_level{2.0, 24.0}, screen_still_level{0.5, 8.0};
+constexpr int screen_poll_ms = 250, screen_still_ms = 750;
+
+bool over(const ThumbDifference &d, const ThumbDifference &level) { return d.whole > level.whole || d.local > level.local; }
+
+ToolResult wait_for_screen(Call &c)
+{
+	bool stable = arg_string(c.args, "until") == "stable";
+	long long timeout = std::clamp<long long>(arg_opt_int(c.args, "timeoutMs").value_or(10000), 100, 30000);
+	// A read operation of the caller's: its end (a cancelled run, another operation taking over) ends the wait.
+	Begun b;
+	std::string error;
+	if (!begin(c.caller, control::OperationKind::read_only, b, error)) return go_error(error);
+	using Clock = std::chrono::steady_clock;
+	auto started = Clock::now(), deadline = started + std::chrono::milliseconds(timeout);
+	auto waited = [&] { return static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - started).count()); };
+	auto differs = [&](const std::vector<unsigned char> &x, const std::vector<unsigned char> &y, const ThumbDifference &level) {
+		return over(thumb_difference(x, y, c.devices.thumb_width, c.devices.thumb_height), level);
+	};
+	auto cancelled = [&] { return b.op->cancelled(); };
+	// One picture, within the call's time. late: there was none in time (the wait is over) or the caller gave up.
+	auto read = [&](std::vector<unsigned char> &thumb) { return c.devices.screen_thumb(thumb, error, deadline, cancelled); };
+	auto failed = [&] { return go_error(error.empty() ? "the screen could not be read" : error); };
+	// (an empty picture is the screen without a signal: a signal that comes or goes is a change like any other)
+	std::vector<unsigned char> first, last, now;
+	bool changed = false, still = false, signal = true;
+	Devices::Thumb got = read(first);
+	if (got == Devices::Thumb::failed) return failed();
+	if (b.op->cancelled()) return go_error(b.op->cause());
+	if (got == Devices::Thumb::ok) {
+		last = first;
+		signal = !first.empty();
+		// Still counts from the first picture: a screen that is already at rest is stable without a change.
+		auto still_since = Clock::now();
+		while (Clock::now() < deadline) {
+			auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now());
+			if (!b.op->sleep(std::min(left, std::chrono::milliseconds(screen_poll_ms)))) return go_error(b.op->cause());
+			got = read(now);
+			if (got == Devices::Thumb::failed) return failed();
+			if (b.op->cancelled()) return go_error(b.op->cause());
+			// A picture that came after the call's time is not this call's: what it shows happened too late.
+			if (got == Devices::Thumb::late || Clock::now() > deadline) break;
+			signal = !now.empty();
+			if (!changed && differs(first, now, screen_changed_level)) {
+				changed = true;
+				if (!stable) break;
+			}
+			if (stable) {
+				if (differs(last, now, screen_still_level)) still_since = Clock::now();
+				else if (Clock::now() - still_since >= std::chrono::milliseconds(screen_still_ms)) {
+					still = true;
+					break;
+				}
+			}
+			last.swap(now);
+		}
+	}
+	Value out = Value::object();
+	out.set("changed", Value::boolean(changed));
+	if (stable) out.set("stable", Value::boolean(still));
+	out.set("timedOut", Value::boolean(stable ? !still : !changed));
+	out.set("waitedMs", Value::number(waited()));
+	if (!signal) out.set("signal", Value::boolean(false));
+	return with_output(out);
+}
+
+ToolResult host_sensors(Call &c)
+{
+	bool on = false;
+	std::string status = c.devices.host_sensors(on);
+	if (!on) return go_error("the host's sensors are off (Settings > System > Host sensors): there is no report");
+	Value v;
+	if (status.empty() || json::parse(status, v) || !v.is_object()) return go_error("the host's sensors gave no status");
+	if (const Value *report = v.get("report"); !report || report->is_null())
+		return go_error("no report from the host yet: its sensors agent is not running or has not sent one");
+	return with_output(v);
+}
+
+ToolResult capture(Call &c)
+{
+	std::string action = arg_string(c.args, "action");
+	if (action == "start" || action == "stop") {
+		// Like the power tools: in the caller's control mode, and for an MCP client while its switch allows it.
+		ControlHold h;
+		std::string error;
+		if (!begin_control(c.caller, h, error)) return go_error(error);
+		if (auto e = c.devices.set_capture(action == "start"); !e.empty()) return go_error(e);
+	} else if (action != "status") {
+		return go_error("unknown capture action: " + action);
+	}
+	Value out = Value::object();
+	if (c.devices.host_status) {
+		// (after a start the capture takes a moment to see the signal: the caller asks again)
+		HostState h = c.devices.host_status();
+		out.set("capture", Value::boolean(action == "start" ? true : action == "stop" ? false : h.capture));
+		out.set("signal", Value::boolean(action == "stop" ? false : h.signal));
+	} else {
+		out.set("capture", Value::boolean(action == "start"));
+	}
+	return with_output(out);
+}
+
+constexpr std::size_t serial_text_limit = 8192;
+
+ToolResult serial_console(Call &c)
+{
+	// Like the power tools: a console acts on the computer, so it runs in the caller's control mode, and for an MCP
+	// client while its switch allows it. Reading counts too: it takes the output away from every other reader.
+	ControlHold h;
+	std::string error;
+	if (!begin_control(c.caller, h, error)) return go_error(error);
+	std::string send = arg_string(c.args, "text");
+	// A line of a console ends with a carriage return. Without text the call only reads: Enter is pressed then
+	// only when it is asked for, since a bare Enter answers whatever the console is waiting on.
+	bool enter = !send.empty();
+	if (auto e = arg(c.args, "enter"); e && e->is_bool()) enter = e->b;
+	if (enter) send += "\r";
+	int wait = static_cast<int>(std::clamp<long long>(arg_opt_int(c.args, "waitMs").value_or(2000), 100, 10000));
+	// A read operation of the caller's: its end (a cancelled run) ends the wait for output.
+	Begun b;
+	if (!begin(c.caller, control::OperationKind::read_only, b, error)) return go_error(error);
+	auto op = b.op;
+	Devices::SerialReply r = c.devices.serial(send, wait, [op] { return op->cancelled(); });
+	// (a call that was given up says so first: what it typed, if anything, is not known to be whole)
+	if (op->cancelled() || r.state == "cancelled") return go_error(op->cancelled() ? op->cause() : "cancelled");
+	if (r.state == "busy")
+		return go_error("the serial port is in use: a terminal page of the NanoKVM, the host sensors in serial mode or another program has it");
+	if (r.state == "unavailable")
+		return go_error("there is no serial port to the host: the USB profile has no serial function, or the host is not connected");
+	if (r.state != "ok") return go_error("the serial port failed");
+	Value out = Value::object();
+	out.set("received", Value::string(r.text.size() > serial_text_limit ? r.text.substr(r.text.size() - serial_text_limit) : r.text));
+	out.set("prompt", Value::string(r.prompt));
+	out.set("truncated", Value::boolean(r.truncated || r.text.size() > serial_text_limit));
+	return with_output(out);
+}
+
+ToolResult notify_user(Call &c)
+{
+	std::string subject = json::trim_space(arg_string(c.args, "subject")), text = json::trim_space(arg_string(c.args, "message"));
+	if (subject.empty() || text.empty()) return go_error("a notification needs a subject and a message");
+	// One line: the subject becomes the notification's title.
+	for (auto &ch : subject)
+		if (ch == '\n' || ch == '\r' || ch == '\t') ch = ' ';
+	if (auto e = c.devices.notify(subject, text); !e.empty()) return go_error(e);
+	return ok_result();
+}
+
+ToolResult run_tool(const std::string &name, Devices &devices, const Value &args, const Caller &caller)
+{
+	Call c{devices, args, name, caller};
 	if (name == "type_text") return type_text(c);
 	if (name == "press_keys") return press_keys(c);
 	if (name == "press_media_key") return press_media_key(c);
@@ -1420,6 +1691,12 @@ ToolResult run_tool(const std::string &name, Devices &devices, const Value &args
 	if (name == "power") return power(c);
 	if (name == "virtual_media") return virtual_media(c);
 	if (name == "wake_on_lan") return wake_on_lan(c);
+	if (name == "screen_state") return screen_state(c);
+	if (name == "wait_for_screen") return wait_for_screen(c);
+	if (name == "host_sensors") return host_sensors(c);
+	if (name == "capture") return capture(c);
+	if (name == "serial_console") return serial_console(c);
+	if (name == "notify_user") return notify_user(c);
 	return go_error("unknown tool");
 }
 
@@ -1428,6 +1705,7 @@ ToolResult run_tool(const std::string &name, Devices &devices, const Value &args
 struct Session {
 	Devices &devices;
 	std::vector<Tool> tools;
+	const Caller &caller;
 };
 
 // What is wrong with the type of params or of one of its named members; "" when fine.
@@ -1495,18 +1773,28 @@ std::string handle_call(Session &s, const Message &m)
 		std::string name;
 		if (auto n = params.get("name"); n && n->is_string()) name = n->str;
 		auto it = std::find_if(s.tools.begin(), s.tools.end(), [&](const Tool &t) { return t.name == name; });
-		if (it == s.tools.end()) return response_error(m.id, -32602, "unknown tool " + text::quote(name));
+		if (it == s.tools.end()) {
+			// A tool that exists but is not this caller's says why: a model then tells the user instead of trying
+			// other names.
+			if (s.caller.allowed && tools::find(name) && !s.caller.allowed(name))
+				return tool_response(m.id, go_error("the tool " + name + " is not allowed for this client (Settings > AI > Tools)"));
+			return response_error(m.id, -32602, "unknown tool " + text::quote(name));
+		}
 		Value args = Value::object();
 		if (const Value *a = params.get("arguments"); a && !a->is_null()) {
 			if (!a->is_object()) {
 				ToolResult r = go_error("validating \"arguments\": \"arguments\" must be an object");
-				return response_ok(m.id, encode_result(r));
+				return tool_response(m.id, r);
 			}
 			args = *a;
 		}
 		if (auto e = validate(args, it->input_schema, ""); !e.empty())
-			return response_ok(m.id, encode_result(go_error("validating \"arguments\": " + e)));
-		return response_ok(m.id, encode_result(run_tool(name, s.devices, args)));
+			return tool_response(m.id, go_error("validating \"arguments\": " + e));
+		if (s.caller.admit)
+			if (auto refusal = s.caller.admit(name, args); !refusal.empty()) return tool_response(m.id, go_error(refusal));
+		ToolResult result = run_tool(name, s.devices, args, s.caller);
+		if (s.caller.done) s.caller.done(name, args, result.error.empty() && result.tool_error.empty(), result.jpeg);
+		return tool_response(m.id, result);
 	}
 	return response_error(m.id, -32601, "method not found: " + text::quote(method));
 }
@@ -1747,7 +2035,10 @@ HttpResponse serve(const HttpRequest &req, Devices &devices)
 		return r;
 	}
 
-	Session session{devices, tool_set(host_control_allowed(), devices.text_available && devices.text_available(), devices)};
+	// The external clients: the MCP mode, the operation slot, the MCP's host control switch and their permissions.
+	Caller external;
+	external.allowed = [permissions = tools::current()](const std::string &tool) { return permissions.allows(tools::Who::mcp, tool); };
+	Session session{devices, tool_set(external, devices.text_available && devices.text_available(), devices), external};
 	std::vector<std::string> responses;
 	std::set<std::string> answered;  // a batch's calls by id: a repeated id is answered once
 	bool listen = false;
@@ -1773,6 +2064,35 @@ HttpResponse serve(const HttpRequest &req, Devices &devices)
 	} else {
 		r.body = responses.empty() ? std::string() : responses[0];
 	}
+	return r;
+}
+
+std::vector<std::string> available_tools(const Devices &devices)
+{
+	std::vector<std::string> out;
+	for (const auto &t : all_tools())
+		if (device_has(t.name, devices)) out.push_back(t.name);
+	return out;
+}
+
+HttpResponse serve_local(const std::string &body, Devices &devices, const Caller &caller)
+{
+	if (body.size() > max_request_body) return text_error(413, "request body exceeds " + std::to_string(max_request_body) + " bytes");
+	Value whole;
+	if (auto err = json::parse_first(body, whole)) return text_error(400, "malformed payload: " + err->message);
+	Message m;
+	std::string error;
+	if (!decode_message(whole, m, error)) return text_error(400, "malformed payload: " + error);
+	HttpResponse r;
+	if (!m.request || m.id.kind == Id::Kind::none) {
+		// A notification (notifications/initialized) or a response: taken, nothing to answer.
+		r.status = 202;
+		return r;
+	}
+	Session session{devices, tool_set(caller, devices.text_available && devices.text_available(), devices), caller};
+	r.content_type = "application/json";
+	r.cache_control = "no-cache, no-transform";
+	r.body = handle_call(session, m);
 	return r;
 }
 

@@ -35,9 +35,16 @@ inline std::string device_prefix = "/dev/hidg", flags_dir = "/etc/kvm/usb", gadg
 // did not succeed: what the computer got is uncertain); off (its USB function is off: a disabled function takes a
 // report and sends nothing); refused (its reservation no longer held when its turn came: nothing was written);
 // dropped (it was queued behind a report of its lane whose write failed: nothing was written).
-// not_read: the write waited in vain for the computer to take the report (nothing on it reads the device: firmware
-// without USB input, or an operating system without a program that has the device open).
+// not_read: the write timed out waiting for the computer to take the report (or the report was dropped behind one
+// that did); nothing of it was sent.
 enum class Outcome : int { none, written, failed, off, refused, dropped, not_read };
+
+// Why a report was not written, for a writer that reports it without changing how the report is handled (unlike
+// Report::outcome). Set on the writer thread before the report completes.
+struct Failure {
+	bool not_read = false;  // the computer did not take this report, or one it was dropped behind, in time
+	std::string what;       // the device and the step, e.g. "release of the relative mouse: /dev/hidg1: ..."
+};
 
 struct Report {
 	std::vector<std::uint8_t> data;  // keyboard: 8 bytes; relative mouse: 5 (or 4); absolute: 7 (or 6)
@@ -52,6 +59,7 @@ struct Report {
 	// With it, a report for a function that is off completes with false (off), without the handling of a failed
 	// write; without it such a report completes with true, as the manual input expects.
 	std::shared_ptr<std::atomic<Outcome>> outcome;
+	std::shared_ptr<Failure> failure;
 };
 
 class Lane {

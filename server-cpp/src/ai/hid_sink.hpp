@@ -20,7 +20,8 @@ enum class HidDevice { keyboard, relative, absolute, media };
 // uncertain; error says why); off (not sent: its USB function is off); refused (not sent: its operation was
 // cancelled before the report's turn came); dropped (not sent: an earlier report of the same queue failed and the
 // ones behind it were discarded).
-enum class HidWrite { written, failed, off, refused, dropped };
+// not_read: the report timed out waiting for the computer (or was dropped behind one that did): it was not sent.
+enum class HidWrite { written, failed, off, refused, dropped, not_read };
 
 struct HidSink {
 	virtual ~HidSink() = default;

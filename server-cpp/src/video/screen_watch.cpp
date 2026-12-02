@@ -268,12 +268,21 @@ struct ThumbRead : std::enable_shared_from_this<ThumbRead> {
 	Clock::time_point deadline;                    // no further try is scheduled past it
 	std::optional<Clock::time_point> until;        // the caller's own deadline, when it has one
 	std::shared_ptr<std::atomic<bool>> given_up;   // set by a caller that no longer waits
+	std::shared_ptr<std::atomic<bool>> out_of_time;  // told when the caller's limits ended the read
 	std::function<void(std::optional<Planes>, std::string)> done;
 
 	// The caller is gone: nothing more is read for it. (The reader's own deadline only stops further tries after
 	// a read without a picture, as it always did; it does not cut the second read of a capture that just came on.)
 	bool left() const { return (given_up && given_up->load()) || (until && Clock::now() >= *until); }
 
+	// The caller's deadline is the one that counts (it is sooner than the reader's own).
+	bool callers_time() const { return until && deadline == *until; }
+	// Ends the read for the caller's limits: not a failure of the capture.
+	void finish_out_of_time(std::string error)
+	{
+		if (out_of_time) out_of_time->store(true);
+		finish(std::nullopt, std::move(error));
+	}
 	void finish(std::optional<Planes> thumb, std::string error)
 	{
 		lease.reset();
@@ -283,7 +292,7 @@ struct ThumbRead : std::enable_shared_from_this<ThumbRead> {
 	void try_read()
 	{
 		// Also where a try that was scheduled begins: nothing is read for a caller that has left meanwhile.
-		if (left()) return finish(std::nullopt, gave_up);
+		if (left()) return finish_out_of_time(gave_up);
 		vision::read_bgr_scaled(thumb_width, thumb_height, [self = shared_from_this()](int r, std::vector<unsigned char> planes) {
 			if (r == 0 && planes.size() == std::size_t(thumb_width) * thumb_height * 3) {
 				if (self->fresh_claim && hdmi::claim_fresh_frame()) {
@@ -296,8 +305,10 @@ struct ThumbRead : std::enable_shared_from_this<ThumbRead> {
 			if (r == -10) return self->finish(Planes{}, {});
 			// No picture yet (a timeout, the capture coming back, the input changing): again until the deadline.
 			bool again = r == -3 || r == -11 || r == -13;
-			if (!again || self->left() || Clock::now() + 200ms >= self->deadline)
-				return self->finish(std::nullopt, r == 0 ? "the picture has the wrong size" : vision::planar_error(r));
+			bool no_time = self->left() || Clock::now() + 200ms >= self->deadline;
+			// (a picture that may still come, and only the caller's time is too short to wait for it)
+			if (again && no_time && (self->left() || self->callers_time())) return self->finish_out_of_time(vision::planar_error(r));
+			if (!again || no_time) return self->finish(std::nullopt, r == 0 ? "the picture has the wrong size" : vision::planar_error(r));
 			loop::after(200ms, [self] { self->try_read(); });
 		});
 	}
@@ -313,13 +324,17 @@ void thumb_now(std::function<void(std::optional<Planes>, std::string)> done, Rea
 	if (limits.until && *limits.until < read->deadline) read->deadline = *limits.until;
 	read->until = limits.until;
 	read->given_up = std::move(limits.given_up);
+	read->out_of_time = std::move(limits.out_of_time);
 	read->done = std::move(done);
 	// Before the lease: it would switch a parked capture on for a caller that is gone.
-	if (read->left()) return read->finish(std::nullopt, gave_up);
+	if (read->left()) return read->finish_out_of_time(gave_up);
 	read->lease = std::make_unique<hdmi::Lease>();
 	read->fresh_claim = hdmi::needs_fresh_frame();
 	auto wait = read->lease->ready_at() - Clock::now();
-	if (Clock::now() + wait >= read->deadline) return read->finish(std::nullopt, "the capture is not ready");
+	if (Clock::now() + wait >= read->deadline) {
+		if (read->callers_time()) return read->finish_out_of_time("the capture is not ready");
+		return read->finish(std::nullopt, "the capture is not ready");
+	}
 	if (wait > Clock::duration::zero())
 		loop::after(std::chrono::duration_cast<std::chrono::milliseconds>(wait) + 1ms, [read] { read->try_read(); });
 	else

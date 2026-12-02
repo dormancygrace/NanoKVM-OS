@@ -236,6 +236,10 @@ start_usb_dev(){
     then
         mkdir -p functions/acm.GS0
         ln -s functions/acm.GS0 configs/c.1
+        # As in S03usbdev: a serial port nobody has set up echoes what it
+        # receives, and its first opener would send the computer's own
+        # output back to it as input. Off here, before the gadget is bound.
+        [ -c /dev/ttyGS0 ] && stty -F /dev/ttyGS0 -echo 2>/dev/null
     fi
 
     # An empty composition means USB disconnected, not an empty enumerated device.

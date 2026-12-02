@@ -157,7 +157,7 @@ std::string release_hid_wait(bool keyboard, bool relative, bool absolute)
 // --- Capture ---
 
 // One read at a time through the leases (hdmiCaptureReadSlot).
-std::mutex read_slot;
+std::timed_mutex read_slot;
 
 // AcquireHdmiCaptureLeaseForRead: the capture kept running, the wait for a resumed capture's first frame, the one
 // read slot, and whether the next picture is stale.
@@ -174,19 +174,26 @@ struct ReadLease : capture::Lease, agent::Platform::ReadLease {
 		if (!needs_fresh) return false;
 		return on_loop([] { return video::hdmi::claim_fresh_frame(); });
 	}
-	static std::unique_ptr<ReadLease> acquire(const control::Cancel *cancel)
+	// until: the caller's deadline. A capture that is not ready by then, or a read slot that is not free by then,
+	// gives no lease (and the capture lease taken here is given back).
+	static std::unique_ptr<ReadLease> acquire(const control::Cancel *cancel, std::optional<std::chrono::steady_clock::time_point> until = {})
 	{
 		auto l = std::make_unique<ReadLease>();
 		auto ready = on_loop([&] {
 			l->lease = std::make_shared<video::hdmi::Lease>();
 			return l->lease->ready_at();
 		});
+		if (until && ready >= *until) return nullptr;
 		auto wait = ready - std::chrono::steady_clock::now();
 		if (wait > std::chrono::steady_clock::duration::zero()) {
 			if (cancel && !cancel->sleep(wait)) return nullptr;
 			if (!cancel) std::this_thread::sleep_for(wait);
 		}
-		read_slot.lock();
+		if (until) {
+			if (!read_slot.try_lock_until(*until)) return nullptr;
+		} else {
+			read_slot.lock();
+		}
 		l->slot = true;
 		l->needs_fresh = on_loop([] { return video::hdmi::needs_fresh_frame(); });
 		return l;
@@ -348,11 +355,11 @@ mcp::Devices &mcp_devices()
 			auto future = done->get_future();
 			// The caller's time and its cancellation hold for the read itself as well: past them it holds no
 			// capture lease and tries no more (video/screen_watch.hpp).
-			auto left = std::make_shared<std::atomic<bool>>(false);
-			loop::post([done, until, left] {
+			auto left = std::make_shared<std::atomic<bool>>(false), short_of_time = std::make_shared<std::atomic<bool>>(false);
+			loop::post([done, until, left, short_of_time] {
 				video::screen_watch::thumb_now(
 					[done](std::optional<video::screen_watch::Planes> t, std::string e) { done->set_value({std::move(t), std::move(e)}); },
-					{.until = until, .given_up = left});
+					{.until = until, .given_up = left, .out_of_time = short_of_time});
 			});
 			// And here: a read can take seconds (a capture that is waking), and its picture, when it comes after
 			// them, goes nowhere.
@@ -364,6 +371,9 @@ mcp::Devices &mcp_devices()
 				}
 			auto [picture, why] = future.get();
 			if (!picture) {
+				// No picture because this call's time was too short for the capture (warming up, busy for a
+				// moment): the wait timed out, the screen is not at fault.
+				if (short_of_time->load()) return mcp::Devices::Thumb::late;
 				error = why;
 				return mcp::Devices::Thumb::failed;
 			}
@@ -553,7 +563,9 @@ void setup_platform()
 	p.hid = &gadget();
 	p.read_mjpeg = read_mjpeg;
 	p.screen = stream_size;
-	p.read_lease = [](const control::Cancel &cancel) -> std::unique_ptr<agent::Platform::ReadLease> { return ReadLease::acquire(&cancel); };
+	p.read_lease = [](const control::Cancel &cancel, std::optional<std::chrono::steady_clock::time_point> until) -> std::unique_ptr<agent::Platform::ReadLease> {
+		return ReadLease::acquire(&cancel, until);
+	};
 	p.task_lease = [] {
 		auto lease = on_loop([] { return std::make_shared<video::hdmi::Lease>(); });
 		return std::function<void()>([lease]() mutable { loop::post([l = std::move(lease)]() mutable { l.reset(); }); });

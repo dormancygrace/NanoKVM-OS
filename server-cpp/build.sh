@@ -145,6 +145,7 @@ curl_lib=$(find "$deps/curl.build" -name 'libcurl.so.4' | head -1)
 [ -n "$curl_lib" ]
 
 log "libtransmission (for nkos-torrent)"
+patches "$src/transmission" transmission
 # For size: a download waits on the network, and the piece hashes are OpenSSL's.
 PATH=$(dirname "$CMAKE"):$PATH bash "$here/build-transmission.sh" "$src/transmission" "$deps/transmission" "$toolchain" \
     "$OPENSSL" "$src/curl/include" "$curl_lib" "$CFLAGS -Os"

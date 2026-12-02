@@ -3,7 +3,8 @@
 // killed with the server) and talks to it over stdin and stdout, one line per message:
 //
 //   metadata PERCENT                  a magnet link's metadata, while it arrives
-//   pieces SIZE                       the piece size (a piece at a file's edge is written into its neighbour too)
+//   pieces SIZE                       the piece size (a piece at a file's edge is written into its neighbour too:
+//                                     files not chosen lie in STATE_DIR/unwanted, on the server's tmpfs)
 //   file INDEX LENGTH PATH            the torrent's files in order (PATH: the subpath in the torrent, control
 //                                     characters as ?)
 //   files                             end of the list; then the server answers on stdin:
@@ -20,7 +21,9 @@
 // thread, after the call returns); the download opens, paused, in a new session from the copy. The session uploads
 // at most UPLOAD_KBPS while it downloads (peers expect it), forwards no
 // router port (UPnP and NAT-PMP off), allocates no file space ahead and fetches the pieces in order (the image card
-// may be exFAT, which has no sparse files) and stops at completion: no seeding.
+// may be exFAT, which has no sparse files) and stops at completion: no seeding. The files not chosen, which only
+// take the edges of the pieces they share with a chosen one, are created in STATE_DIR/unwanted (a tmpfs takes only
+// the pages written; exFAT would fill such a file with zeros up to the write).
 
 #include <libtransmission/error.h>
 #include <libtransmission/log.h>
@@ -177,6 +180,7 @@ int main(int argc, char **argv)
 		if (metainfo.empty()) fail("the torrent file cannot be read");
 	}
 
+	tr_setUnwantedFilesDir((state + "/unwanted").c_str());
 	tr_session *session = tr_sessionInit(state, false, settings(meta_dir, upload_kbps));
 	tr_torrent *tor = add(session, metainfo, true, true, work.c_str());
 	say("pieces " + std::to_string(tr_torrentView(tor).piece_size));

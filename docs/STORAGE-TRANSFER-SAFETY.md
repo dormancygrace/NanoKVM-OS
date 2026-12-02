@@ -61,11 +61,16 @@ with the server, and gone when the download ends. A torrent that crashes the eng
   download, paused, from the copy. The images are the torrent's .iso files and its .img files of whole 512-byte
   sectors, empty ones left out. With one, it is taken; with several, the status lists them (index, path, size)
   and the download waits until the web (`/api/download/torrent/select`, by index) chooses one or more. Two chosen
-  images cannot share a name, since each keeps its file name in the image directory.
-- Each chosen image's name is checked, and that no drive uses it. The free space is checked against the same
-  128 MiB reserve, counting more than the chosen files: a piece that spans the edge of a chosen file is written
-  whole, so its neighbour's file gets that part too, and on exFAT (no sparse files) the neighbour takes everything
-  from its start up to there. Only then does the helper download the chosen files.
+  images cannot share a name, ignoring case as exFAT does, since each keeps its file name in the image directory.
+- Each chosen image's name is checked, and that no drive uses it, and the free space against the same 128 MiB
+  reserve. A piece that spans the edge of a chosen file is written whole, so the files not chosen get their part
+  of it; the helper keeps those files on its tmpfs, which takes only the parts written (on exFAT, which has no
+  sparse files, one write near a file's end would fill everything before it with zeros). The parts must fit there
+  (at most a piece on each side of a chosen file), or the download stops with the sizes. Only then does the
+  helper download the chosen files.
+- The pieces come in order: the helper asks peers only for pieces within 16 MiB (at least two pieces) after the
+  first one still missing, whatever else they have, so a file on exFAT is never extended far past its data. A
+  peer that only has later pieces waits until the download gets there.
 - Every piece is checked against the torrent's hash before it counts; each finished image is checked as an upload
   is (ISO 9660/UDF or whole 512-byte sectors), all of them before the first is renamed into place like a URL
   download. A SHA-256 given with the torrent allows one image to be chosen and is checked on it before it goes into

@@ -22,6 +22,7 @@
 #include <glaze/glaze.hpp>
 #include <openssl/evp.h>
 
+#include <cctype>
 #include <cerrno>
 #include <climits>
 #include <csignal>
@@ -35,6 +36,7 @@
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
+#include <sys/statvfs.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -1225,9 +1227,9 @@ Error torrent_choose(const std::shared_ptr<Context> &ctx, const std::shared_ptr<
 	return {};
 }
 
-// What the files around the chosen ones take on the card. A piece is written whole: a piece at the edge of a chosen
-// file also writes its unchosen neighbour's part of it, and exFAT has no sparse files, so that neighbour takes
-// everything from its start to the end of the part written. files are in torrent order.
+// What the files around the chosen ones receive. A piece is written whole: a piece at the edge of a chosen file also
+// writes its unchosen neighbour's part of it. The helper keeps the files not chosen on its tmpfs, which takes only the
+// bytes written: these parts, at most a piece on each side of a chosen file. files are in torrent order.
 std::int64_t torrent_neighbours(const std::vector<TorrentFile> &files, const std::vector<const TorrentFile *> &chosen,
                                 std::int64_t piece)
 {
@@ -1246,14 +1248,30 @@ std::int64_t torrent_neighbours(const std::vector<TorrentFile> &files, const std
 	std::int64_t extra = 0;
 	for (std::size_t i = 0; i < files.size(); i++) {
 		if (files[i].length <= 0 || std::find(chosen.begin(), chosen.end(), &files[i]) != chosen.end()) continue;
-		std::int64_t begin = start[i], end = start[i] + files[i].length, reach = 0;
+		std::int64_t begin = start[i], end = start[i] + files[i].length;
+		std::vector<std::pair<std::int64_t, std::int64_t>> parts;
 		for (const auto &[first, last] : spans) {
 			std::int64_t lo = std::max(begin, first * piece), hi = std::min(end, (last + 1) * piece);
-			if (lo < hi) reach = std::max(reach, hi - begin);
+			if (lo < hi) parts.emplace_back(lo, hi);
 		}
-		extra += reach;
+		std::sort(parts.begin(), parts.end());
+		std::int64_t covered = begin;  // parts may overlap: a file between two chosen ones inside one piece
+		for (const auto &[lo, hi] : parts) {
+			if (hi > covered) extra += hi - std::max(lo, covered);
+			covered = std::max(covered, hi);
+		}
 	}
 	return extra;
+}
+
+// Room for the neighbours' parts on the helper's tmpfs, with a little kept for its metadata and resume files.
+Error torrent_neighbour_room(std::int64_t &room)
+{
+	struct statvfs st {};
+	if (::statvfs(torrent_state_dir.c_str(), &st) != 0) return Error::path("statvfs", torrent_state_dir, errno);
+	std::int64_t available = static_cast<std::int64_t>(st.f_bavail) * static_cast<std::int64_t>(st.f_frsize);
+	room = std::max<std::int64_t>(0, available - (4 << 20));
+	return {};
 }
 
 // One download: metadata, the choice of the images, the checks of their names and of free space, then the pieces.
@@ -1326,8 +1344,16 @@ Error torrent_transfer(const std::shared_ptr<Context> &ctx, const std::shared_pt
 				err = budget_of(dir, budget);
 				::close(dir);
 				if (err) break;
-				if (size + torrent_neighbours(files, chosen, piece) > budget) {
+				if (size > budget) {
 					err = Error::of(err_image_space, "space");
+					break;
+				}
+				std::int64_t room = 0, shared = torrent_neighbours(files, chosen, piece);
+				if ((err = torrent_neighbour_room(room))) break;
+				if (shared > room) {
+					err = Error::of("the chosen images share " + std::to_string(shared >> 20) +
+					                " MiB of pieces with files not chosen; there is room for " +
+					                std::to_string(room >> 20) + " MiB of them in memory");
 					break;
 				}
 				set_download_progress(done, meter.sample(0, size, SteadyClock::now()));
@@ -1660,15 +1686,17 @@ void add_download_routes(http::Router &router)
 		std::lock_guard lock(s.mu);
 		if (!s.choice_made || s.choices.empty()) return api::err(res, -1, "no torrent waits for a choice");
 		std::vector<std::size_t> chosen;
-		std::vector<std::string> names;
+		std::vector<std::string> names;  // in lower case: the image card's exFAT does not tell case apart
 		for (std::size_t index : selection.files) {
 			auto c = std::find_if(s.choices.begin(), s.choices.end(), [&](const TorrentChoice &x) { return x.index == index; });
 			if (c == s.choices.end()) return api::err(res, -1, "the torrent offers no image " + std::to_string(index));
 			if (std::find(chosen.begin(), chosen.end(), index) != chosen.end()) continue;
-			if (std::find(names.begin(), names.end(), c->name) != names.end())
-				return api::err(res, -1, "two chosen images are named " + c->name);
+			std::string name = c->name;  // ASCII only (valid_image_name)
+			std::transform(name.begin(), name.end(), name.begin(), [](unsigned char ch) { return std::tolower(ch); });
+			if (std::find(names.begin(), names.end(), name) != names.end())
+				return api::err(res, -1, "two chosen images are named " + c->name + " (the card ignores case)");
 			chosen.push_back(index);
-			names.push_back(c->name);
+			names.push_back(std::move(name));
 		}
 		if (s.single && chosen.size() > 1) return api::err(res, -1, "a SHA-256 checks one image: choose one");
 		s.chosen = std::move(chosen);

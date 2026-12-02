@@ -1,0 +1,114 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] sequential download: stay near the first missing piece
+
+The order of a sequential download was only a preference: a peer that
+had none of the next pieces still got asked for any piece it had, the
+torrent's last piece came right after the first, and a file's first
+and last pieces (raised priority) or a rare piece came before their
+place. nkos-torrent writes into an exFAT data partition, which has no
+sparse files: a piece far ahead made the kernel extend the file with
+zeros up to it, gigabytes of card writes for one piece, and the device
+stalled on them.
+
+In sequential mode a peer is now asked only for pieces within 16 MiB
+(at least two pieces) after the first piece still missing, in order
+inside that window (pieces already started first, as before), and the
+last piece has no early place. A peer that only has pieces further on
+waits until the download gets there; a request a peer leaves
+unanswered goes back to the others after its timeout.
+
+--- a/libtransmission/peer-mgr-wishlist.cc
++++ b/libtransmission/peer-mgr-wishlist.cc
+@@ -17,6 +17,7 @@
+ #include "libtransmission/transmission.h"
+ 
+ #include "libtransmission/bitfield.h"
++#include "libtransmission/block-info.h"
+ #include "libtransmission/crypto-utils.h" // for tr_salt_shaker
+ #include "libtransmission/tr-macros.h"
+ #include "libtransmission/peer-mgr-wishlist.h"
+@@ -60,6 +61,7 @@
+             , replication{ mediator->count_piece_replication(piece_in) }
+             , priority{ mediator->priority(piece_in) }
+             , salt{ salt_in }
++            , sequential{ mediator->is_sequential_download() }
+         {
+             unrequested.reserve(block_span.end - block_span.begin);
+             for (auto [begin, i] = block_span; i > begin; --i)
+@@ -101,6 +103,10 @@
+         tr_priority_t priority;
+ 
+         tr_piece_index_t salt;
++
++        // In a sequential download the order (salt) comes before priority and rarity: a file edge's raised
++        // priority or a rare piece would otherwise be fetched far ahead.
++        bool sequential;
+     };
+ 
+     using CandidateVec = std::vector<Candidate>;
+@@ -334,17 +340,13 @@
+             return salter_();
+         }
+ 
+-        // Download first and last piece first
++        // In order, the first piece first: nothing ahead, since on a file system without sparse files (exFAT) a
++        // piece written ahead makes the kernel write zeros over the whole file before it.
+         if (piece == 0U)
+         {
+             return 0U;
+         }
+ 
+-        if (piece == n_pieces - 1U)
+-        {
+-            return 1U;
+-        }
+-
+         if (sequential_download_from_piece <= 1)
+         {
+             return piece + 1U;
+@@ -581,6 +583,21 @@
+         return {};
+     }
+ 
++    // A sequential download asks for nothing beyond a window after the first piece it lacks, whatever the peer has:
++    // on a file system without sparse files (exFAT) a piece written far ahead makes the kernel write zeros up to it.
++    auto window_end = ~tr_block_index_t{};
++    if (mediator_.is_sequential_download() && mediator_.sequential_download_from_piece() <= 1U &&
++        !std::empty(candidates_))
++    {
++        auto const& first = *std::min_element(
++            std::begin(candidates_),
++            std::end(candidates_),
++            [](auto const& a, auto const& b) { return a.piece < b.piece; });
++        auto const piece_blocks = first.raw_block_span.end - first.raw_block_span.begin;
++        window_end = first.raw_block_span.begin +
++            std::max(tr_block_index_t{ (16U << 20U) / tr_block_info::BlockSize }, 2U * piece_blocks);
++    }
++
+     auto blocks = small::vector<tr_block_index_t>{};
+     blocks.reserve(n_wanted_blocks);
+     for (auto const& candidate : candidates_)
+@@ -594,8 +611,9 @@
+             break;
+         }
+ 
+-        // if the peer doesn't have this piece that we want...
+-        if (candidate.replication == 0 || !peer_has_piece(candidate.piece))
++        // if the peer doesn't have this piece that we want, or it is too far ahead...
++        if (candidate.raw_block_span.begin >= window_end || candidate.replication == 0 ||
++            !peer_has_piece(candidate.piece))
+         {
+             continue;
+         }
+@@ -619,6 +637,11 @@
+         return val;
+     }
+ 
++    if (sequential)
++    {
++        return tr_compare_3way(salt, that.salt);
++    }
++
+     // prefer higher priority
+     if (auto const val = tr_compare_3way(priority, that.priority); val != 0)
+     {

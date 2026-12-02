@@ -142,6 +142,10 @@ def main():
     parser.add_argument('--pgo', choices=('use', 'generate'), default='use',
                         help='use: optimize with the recorded profile (the package); generate: only build the '
                              'instrumented program that records one (README.md next to the recipe)')
+    parser.add_argument('--pgo-profile', type=Path,
+                        help='with --pgo use: another recording (.proftext.xz), a candidate to measure (pgo/README.md)')
+    parser.add_argument('--opt-level', default='2', choices=('s', 'z', '1', '2', '3'),
+                        help='the opt-level, for measuring another one (pgo/README.md, "The optimization level")')
     args = parser.parse_args()
     if args.source_url and not args.source_url.startswith('https://'):
         parser.error('--source-url must be an HTTPS URL')
@@ -198,7 +202,8 @@ def main():
     # about 30 % less CPU than with ZeroClaw's "z" (size), the same as at
     # opt-level 3, whose binary is 2 MB larger. ZeroClaw's other settings
     # (panic = "abort") stay.
-    rustdesk_profile = dict(tomllib.loads((RUSTDESK / 'Cargo.toml').read_text())['profile']['release'], **{'opt-level': 2})
+    level = int(args.opt_level) if args.opt_level.isdigit() else args.opt_level
+    rustdesk_profile = dict(tomllib.loads((RUSTDESK / 'Cargo.toml').read_text())['profile']['release'], **{'opt-level': level})
     profile = dict(tomllib.loads((tree / 'Cargo.toml').read_text())['profile']['release'], **rustdesk_profile)
     env = {k: v for k, v in os.environ.items()
            if k not in ('RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS', 'CFLAGS', 'CXXFLAGS', 'RUSTUP_TOOLCHAIN')}
@@ -224,7 +229,7 @@ def main():
         if not profdata.exists():
             raise SystemExit(f'{profdata} is missing: rustup component add llvm-tools --toolchain {channel}')
         text = root / 'zeroclaw.proftext'
-        with lzma.open(PKG / 'zeroclaw.proftext.xz') as packed:
+        with lzma.open(args.pgo_profile.resolve() if args.pgo_profile else PKG / 'zeroclaw.proftext.xz') as packed:
             text.write_bytes(packed.read())
         subprocess.run([str(profdata), 'merge', '-o', str(root / 'zeroclaw.profdata'), str(text)], check=True)
         pgo_flags = ['-C', f'profile-use={root / "zeroclaw.profdata"}']

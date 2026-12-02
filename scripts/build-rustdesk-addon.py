@@ -26,6 +26,7 @@ parser.add_argument("--apk",type=Path,required=True,help="host apk-tools 3 with 
 parser.add_argument("--output",type=Path,required=True)
 parser.add_argument("--package-revision", type=int, help="package revision for this fresh source/build; defaults to the recipe for the same version, otherwise zero")
 parser.add_argument("--pgo",choices=("use","generate"),default="use",help="use: optimize with the recorded execution profile (the package); generate: only build the instrumented daemon that records one (addons/rustdesk/pgo/README.md)")
+parser.add_argument("--pgo-profile",type=Path,help="with --pgo use: another recording (.proftext.xz) than the committed one, a candidate to measure (pgo/README.md)")
 source_group=parser.add_mutually_exclusive_group(required=True)
 source_group.add_argument("--source-url",help="public URL of the Git tree this package revision is built from")
 source_group.add_argument("--local-only",action="store_true",help="local unpublished package with corresponding source beside the APK")
@@ -100,7 +101,7 @@ build_flags=rust_flags+["-C",f"link-arg=-L{unwind_dir}"]
 # The indexed profile lies in this build's own temporary directory: the flags
 # change with every build, so Cargo compiles everything again and the count
 # is always complete.
-pgo_text=source/"pgo/nanokvm-rustdesk.proftext.xz"
+pgo_text=args.pgo_profile.resolve() if args.pgo_profile else source/"pgo/nanokvm-rustdesk.proftext.xz"
 pgo_record=None
 if args.pgo=="generate":
     build_flags+=["-C","profile-generate=/var/tmp/nanokvm-rustdesk-pgo"]

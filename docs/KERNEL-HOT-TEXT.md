@@ -279,6 +279,12 @@ partner yielding throughout; ranges over the boots: 7.3.6 three, 0x740 and 0x780
 `try_to_wake_up` one line earlier instead, so that its moved tail returns to its old cache sets, made a pipe
 round trip 2 µs slower still.
 
+Network over Wi-Fi at 20 Mbit/s with the list at 0x780 against 7.3.6, two boots each, two runs per boot (C906
+counters over each run of about 37 MB): TCP receive, TCP send and UDP receive took the same CPU time per MB
+within the spread. TCP receive had 1 % more I-cache misses (21.9–22.2 against 21.7–21.9 million per run), TCP
+send and UDP receive the same within the spread. Ethernet receive, which runs the relocated GRO functions for every
+packet, is not measured.
+
 ## Changing the list
 
 The list is measured, not derived: a pipe round trip moved by 15 % when a few

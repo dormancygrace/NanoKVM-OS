@@ -2631,6 +2631,72 @@
         "enabledDescription": "When on, a button above the screen reads the text on it, and MCP and ZeroClaw can read it too. Off, none of them can.",
         "switchFailed": "The setting could not be saved"
       },
+      "tools": {
+        "title": "Tools",
+        "description": "Choose which tools each AI client may use. ZeroClaw is the built-in assistant; MCP is any external client that connects with the MCP key. A tool that is off is not offered to that client and is refused if it asks for it.",
+        "agentRestart": "A change for ZeroClaw applies from its next task: a task that is running is stopped.",
+        "reset": "Defaults",
+        "saveFailed": "The setting could not be saved",
+        "loadFailed": "The tools could not be read",
+        "damaged": "The saved choices could not be read, so every tool is off. Press Defaults to save them again; the tools can be changed after that.",
+        "unknown": "The save failed and the stored choices could not be read afterwards, so the switches may not show what is in effect. Read them again to go on.",
+        "readAgain": "Read again",
+        "hostControlOff": "MCP clients get this tool only while “{{name}}” is on (Settings > AI > MCP service).",
+        "clients": {
+          "agent": "ZeroClaw",
+          "mcp": "MCP"
+        },
+        "groups": {
+          "view": {
+            "title": "Looking",
+            "description": "See the computer's screen and state. Nothing on the computer changes."
+          },
+          "input": {
+            "title": "Keyboard and mouse",
+            "description": "Type, press keys and use the mouse, as you do from this page. They work only in the AI control mode of that client."
+          },
+          "power": {
+            "title": "Power",
+            "description": "Switch the computer on or off, restart it or put it to sleep. Unsaved work on the computer can be lost."
+          },
+          "media": {
+            "title": "Virtual disk",
+            "description": "Change what the computer sees in the NanoKVM's virtual USB disk."
+          }
+        },
+        "names": {
+          "screenshot": "Screenshot",
+          "screen_text": "Screen text",
+          "host_status": "Host state",
+          "type_text": "Type text",
+          "press_keys": "Press keys",
+          "click_mouse": "Click",
+          "move_mouse": "Move the pointer",
+          "drag_mouse": "Drag",
+          "scroll_mouse": "Scroll",
+          "press_media_key": "Media keys",
+          "power": "Power and reset buttons",
+          "press_system_key": "Power, Sleep and Wake keys",
+          "wake_on_lan": "Wake-on-LAN",
+          "virtual_media": "Virtual disk"
+        },
+        "details": {
+          "screenshot": "A picture of the screen.",
+          "screen_text": "The text on the screen, read on the device. Needs text recognition.",
+          "host_status": "Power, video signal and keyboard indicators, without a picture.",
+          "type_text": "Types a short text.",
+          "press_keys": "Presses one key or shortcut.",
+          "click_mouse": "Clicks a mouse button.",
+          "move_mouse": "Moves the pointer.",
+          "drag_mouse": "Drags with a button held: selects text, moves a window.",
+          "scroll_mouse": "Turns the mouse wheel.",
+          "press_media_key": "Playback, volume, brightness and browser keys.",
+          "power": "Presses the computer's power or reset button through the ATX connection.",
+          "press_system_key": "Presses the keyboard's Power, Sleep or Wake Up key.",
+          "wake_on_lan": "Sends a wake packet to a computer on the NanoKVM's network.",
+          "virtual_media": "Lists disk images and mounts or ejects one."
+        }
+      },
       "picoclaw": {
         "notInstalled": "ZeroClaw is not installed.",
         "model": "Model",

@@ -2333,6 +2333,72 @@
         "enabledDescription": "Activado, un botón sobre la pantalla lee su texto, y MCP y ZeroClaw también pueden leerlo. Desactivado, ninguno puede.",
         "switchFailed": "No se pudo guardar el ajuste"
       },
+      "tools": {
+        "title": "Herramientas",
+        "description": "Elige qué herramientas puede usar cada cliente de IA. ZeroClaw es el asistente integrado; MCP es cualquier cliente externo que se conecta con la clave MCP. Una herramienta desactivada no se ofrece a ese cliente y se rechaza si la solicita.",
+        "agentRestart": "Un cambio para ZeroClaw se aplica a partir de su siguiente tarea; la tarea en curso se detiene.",
+        "reset": "Valores predeterminados",
+        "saveFailed": "No se pudo guardar el ajuste",
+        "loadFailed": "No se pudieron leer las herramientas",
+        "damaged": "No se pudieron leer las opciones guardadas, por lo que todas las herramientas están desactivadas. Pulsa «Valores predeterminados» para guardarlas de nuevo; después podrás cambiar las herramientas.",
+        "unknown": "No se pudo guardar y después no se pudieron leer las opciones guardadas, por lo que los interruptores quizá no muestren lo que está en vigor. Léalas de nuevo para continuar.",
+        "readAgain": "Leer de nuevo",
+        "hostControlOff": "Los clientes MCP solo disponen de esta herramienta mientras «{{name}}» esté activado (Ajustes > IA > Servicio MCP).",
+        "clients": {
+          "agent": "ZeroClaw",
+          "mcp": "MCP"
+        },
+        "groups": {
+          "view": {
+            "title": "Observación",
+            "description": "Ver la pantalla y el estado del ordenador. Nada cambia en el ordenador."
+          },
+          "input": {
+            "title": "Teclado y ratón",
+            "description": "Escribir, pulsar teclas y usar el ratón, como haces desde esta página. Solo funcionan en el modo de control de IA de ese cliente."
+          },
+          "power": {
+            "title": "Alimentación",
+            "description": "Encender o apagar el ordenador, reiniciarlo o suspenderlo. El trabajo sin guardar en el ordenador puede perderse."
+          },
+          "media": {
+            "title": "Disco virtual",
+            "description": "Cambiar lo que el ordenador ve en el disco USB virtual del NanoKVM."
+          }
+        },
+        "names": {
+          "screenshot": "Captura de pantalla",
+          "screen_text": "Texto de la pantalla",
+          "host_status": "Estado del equipo",
+          "type_text": "Escribir texto",
+          "press_keys": "Pulsar teclas",
+          "click_mouse": "Clic",
+          "move_mouse": "Mover el puntero",
+          "drag_mouse": "Arrastrar",
+          "scroll_mouse": "Desplazar",
+          "press_media_key": "Teclas multimedia",
+          "power": "Botones de encendido y reinicio",
+          "press_system_key": "Teclas Power, Sleep y Wake",
+          "wake_on_lan": "Wake-on-LAN",
+          "virtual_media": "Disco virtual"
+        },
+        "details": {
+          "screenshot": "Una imagen de la pantalla.",
+          "screen_text": "El texto de la pantalla, leído en el dispositivo. Requiere el reconocimiento de texto.",
+          "host_status": "Alimentación, señal de vídeo e indicadores del teclado, sin imagen.",
+          "type_text": "Escribe un texto corto.",
+          "press_keys": "Pulsa una tecla o un atajo.",
+          "click_mouse": "Hace clic con un botón del ratón.",
+          "move_mouse": "Mueve el puntero.",
+          "drag_mouse": "Arrastra con un botón pulsado: selecciona texto, mueve una ventana.",
+          "scroll_mouse": "Gira la rueda del ratón.",
+          "press_media_key": "Teclas de reproducción, volumen, brillo y navegador.",
+          "power": "Pulsa el botón de encendido o de reinicio del ordenador a través de la conexión ATX.",
+          "press_system_key": "Pulsa la tecla Power, Sleep o Wake Up del teclado.",
+          "wake_on_lan": "Envía un paquete de activación a un ordenador de la red del NanoKVM.",
+          "virtual_media": "Lista las imágenes de disco y monta o expulsa una."
+        }
+      },
       "picoclaw": {
         "notInstalled": "ZeroClaw no está instalado.",
         "model": "Modelo",

@@ -2333,6 +2333,72 @@
         "enabledDescription": "オンにすると、画面上部のボタンで画面の文字を読み取れ、MCP と ZeroClaw も読み取れます。オフでは、どれも読み取れません。",
         "switchFailed": "設定を保存できませんでした"
       },
+      "tools": {
+        "title": "ツール",
+        "description": "各 AI クライアントが使用できるツールを選択します。ZeroClaw は内蔵アシスタント、MCP は MCP キーで接続する外部クライアントです。オフにしたツールはそのクライアントに提示されず、要求されても拒否されます。",
+        "agentRestart": "ZeroClaw への変更は次のタスクから適用されます。実行中のタスクは停止されます。",
+        "reset": "既定値",
+        "saveFailed": "設定を保存できませんでした",
+        "loadFailed": "ツールを読み込めませんでした",
+        "damaged": "保存された選択を読み込めなかったため、すべてのツールがオフになっています。「既定値」を押して保存し直すと、ツールを変更できるようになります。",
+        "unknown": "保存に失敗し、その後、保存済みの設定を読み取れませんでした。スイッチが実際の状態を示していない可能性があります。続けるには読み込み直してください。",
+        "readAgain": "再読み込み",
+        "hostControlOff": "MCP クライアントがこのツールを使えるのは、「{{name}}」がオンのときだけです（設定 > AI > MCP サービス）。",
+        "clients": {
+          "agent": "ZeroClaw",
+          "mcp": "MCP"
+        },
+        "groups": {
+          "view": {
+            "title": "閲覧",
+            "description": "コンピューターの画面と状態を確認します。コンピューター側は何も変更されません。"
+          },
+          "input": {
+            "title": "キーボードとマウス",
+            "description": "このページから行うのと同じように、文字入力、キー操作、マウス操作を行います。そのクライアントの AI 制御モードでのみ動作します。"
+          },
+          "power": {
+            "title": "電源",
+            "description": "コンピューターの電源のオン／オフ、再起動、スリープを行います。コンピューター上の保存されていない作業は失われる可能性があります。"
+          },
+          "media": {
+            "title": "仮想ディスク",
+            "description": "NanoKVM の仮想 USB ディスクとしてコンピューターに見える内容を変更します。"
+          }
+        },
+        "names": {
+          "screenshot": "スクリーンショット",
+          "screen_text": "画面のテキスト",
+          "host_status": "ホストの状態",
+          "type_text": "テキスト入力",
+          "press_keys": "キー操作",
+          "click_mouse": "クリック",
+          "move_mouse": "ポインターの移動",
+          "drag_mouse": "ドラッグ",
+          "scroll_mouse": "スクロール",
+          "press_media_key": "メディアキー",
+          "power": "電源ボタンとリセットボタン",
+          "press_system_key": "Power／Sleep／Wake キー",
+          "wake_on_lan": "Wake-on-LAN",
+          "virtual_media": "仮想ディスク"
+        },
+        "details": {
+          "screenshot": "画面の画像。",
+          "screen_text": "デバイス上で読み取った画面のテキスト。文字認識が必要です。",
+          "host_status": "電源、映像信号、キーボードのインジケーター（画像なし）。",
+          "type_text": "短いテキストを入力します。",
+          "press_keys": "1 つのキーまたはショートカットを押します。",
+          "click_mouse": "マウスボタンをクリックします。",
+          "move_mouse": "ポインターを移動します。",
+          "drag_mouse": "ボタンを押したままドラッグします（テキストの選択、ウィンドウの移動）。",
+          "scroll_mouse": "マウスホイールを回します。",
+          "press_media_key": "再生、音量、明るさ、ブラウザーの各キー。",
+          "power": "ATX 接続を通じてコンピューターの電源ボタンまたはリセットボタンを押します。",
+          "press_system_key": "キーボードの Power、Sleep、Wake Up キーを押します。",
+          "wake_on_lan": "NanoKVM のネットワーク上のコンピューターにウェイクアップパケットを送信します。",
+          "virtual_media": "ディスクイメージを一覧表示し、マウントまたは取り出します。"
+        }
+      },
       "picoclaw": {
         "notInstalled": "ZeroClaw はインストールされていません。",
         "model": "モデル",

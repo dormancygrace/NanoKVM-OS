@@ -2333,6 +2333,72 @@
         "enabledDescription": "Wenn eingeschaltet, liest eine Schaltfläche über dem Bildschirm dessen Text, und auch MCP und ZeroClaw können ihn lesen. Ausgeschaltet kann es keiner von ihnen.",
         "switchFailed": "Die Einstellung konnte nicht gespeichert werden"
       },
+      "tools": {
+        "title": "Werkzeuge",
+        "description": "Legen Sie fest, welche Werkzeuge jeder KI-Client verwenden darf. ZeroClaw ist der eingebaute Assistent; MCP ist jeder externe Client, der sich mit dem MCP-Schlüssel verbindet. Ein ausgeschaltetes Werkzeug wird diesem Client nicht angeboten und abgelehnt, wenn er es anfordert.",
+        "agentRestart": "Eine Änderung für ZeroClaw gilt ab seiner nächsten Aufgabe; eine laufende Aufgabe wird beendet.",
+        "reset": "Standardwerte",
+        "saveFailed": "Die Einstellung konnte nicht gespeichert werden",
+        "loadFailed": "Die Werkzeuge konnten nicht gelesen werden",
+        "damaged": "Die gespeicherte Auswahl konnte nicht gelesen werden, daher sind alle Werkzeuge aus. Wählen Sie „Standardwerte“, um sie neu zu speichern; danach lassen sich die Werkzeuge wieder ändern.",
+        "unknown": "Das Speichern ist fehlgeschlagen, und die gespeicherten Einstellungen konnten danach nicht gelesen werden. Die Schalter zeigen daher möglicherweise nicht, was gilt. Lesen Sie sie erneut, um fortzufahren.",
+        "readAgain": "Erneut lesen",
+        "hostControlOff": "MCP-Clients erhalten dieses Werkzeug nur, solange „{{name}}“ eingeschaltet ist (Einstellungen > KI > MCP-Dienst).",
+        "clients": {
+          "agent": "ZeroClaw",
+          "mcp": "MCP"
+        },
+        "groups": {
+          "view": {
+            "title": "Ansehen",
+            "description": "Bildschirm und Zustand des Computers ansehen. Am Computer ändert sich nichts."
+          },
+          "input": {
+            "title": "Tastatur und Maus",
+            "description": "Text eingeben, Tasten drücken und die Maus bedienen, wie Sie es von dieser Seite aus tun. Sie funktionieren nur im KI-Steuermodus des jeweiligen Clients."
+          },
+          "power": {
+            "title": "Stromversorgung",
+            "description": "Den Computer ein- oder ausschalten, neu starten oder in den Ruhezustand versetzen. Nicht gespeicherte Arbeit auf dem Computer kann verloren gehen."
+          },
+          "media": {
+            "title": "Virtuelle Festplatte",
+            "description": "Ändern, was der Computer auf der virtuellen USB-Festplatte des NanoKVM sieht."
+          }
+        },
+        "names": {
+          "screenshot": "Screenshot",
+          "screen_text": "Bildschirmtext",
+          "host_status": "Zustand des Hosts",
+          "type_text": "Text eingeben",
+          "press_keys": "Tasten drücken",
+          "click_mouse": "Klicken",
+          "move_mouse": "Zeiger bewegen",
+          "drag_mouse": "Ziehen",
+          "scroll_mouse": "Scrollen",
+          "press_media_key": "Medientasten",
+          "power": "Power- und Reset-Taste",
+          "press_system_key": "Tasten Power, Sleep und Wake",
+          "wake_on_lan": "Wake-on-LAN",
+          "virtual_media": "Virtuelle Festplatte"
+        },
+        "details": {
+          "screenshot": "Ein Bild des Bildschirms.",
+          "screen_text": "Der Text auf dem Bildschirm, auf dem Gerät erkannt. Benötigt die Texterkennung.",
+          "host_status": "Stromversorgung, Videosignal und Tastaturanzeigen, ohne Bild.",
+          "type_text": "Gibt einen kurzen Text ein.",
+          "press_keys": "Drückt eine Taste oder Tastenkombination.",
+          "click_mouse": "Klickt mit einer Maustaste.",
+          "move_mouse": "Bewegt den Zeiger.",
+          "drag_mouse": "Zieht mit gedrückter Taste: markiert Text, verschiebt ein Fenster.",
+          "scroll_mouse": "Dreht das Mausrad.",
+          "press_media_key": "Tasten für Wiedergabe, Lautstärke, Helligkeit und Browser.",
+          "power": "Drückt die Power- oder Reset-Taste des Computers über die ATX-Verbindung.",
+          "press_system_key": "Drückt die Taste Power, Sleep oder Wake Up der Tastatur.",
+          "wake_on_lan": "Sendet ein Weckpaket an einen Computer im Netzwerk des NanoKVM.",
+          "virtual_media": "Listet Disk-Images auf und bindet eines ein oder wirft es aus."
+        }
+      },
       "picoclaw": {
         "notInstalled": "ZeroClaw ist nicht installiert.",
         "model": "Modell",

@@ -2333,6 +2333,72 @@
         "enabledDescription": "开启后，屏幕上方的按钮可以读取屏幕上的文字，MCP 和 ZeroClaw 也可以读取。关闭后，它们都无法读取。",
         "switchFailed": "无法保存设置"
       },
+      "tools": {
+        "title": "工具",
+        "description": "选择每个 AI 客户端可以使用的工具。ZeroClaw 是内置助手；MCP 是使用 MCP 密钥连接的任何外部客户端。关闭的工具不会提供给该客户端，即使它请求也会被拒绝。",
+        "agentRestart": "对 ZeroClaw 的更改从下一个任务开始生效；正在运行的任务会被停止。",
+        "reset": "默认值",
+        "saveFailed": "无法保存设置",
+        "loadFailed": "无法读取工具列表",
+        "damaged": "无法读取已保存的选择，因此所有工具均已关闭。请按“默认值”重新保存，之后即可更改各个工具。",
+        "unknown": "保存失败，之后也无法读取已保存的选项，因此开关显示的可能不是实际生效的状态。请重新读取后再继续。",
+        "readAgain": "重新读取",
+        "hostControlOff": "只有在“{{name}}”开启时，MCP 客户端才能使用此工具（设置 > AI > MCP 服务）。",
+        "clients": {
+          "agent": "ZeroClaw",
+          "mcp": "MCP"
+        },
+        "groups": {
+          "view": {
+            "title": "查看",
+            "description": "查看计算机的屏幕和状态。计算机上不会有任何改动。"
+          },
+          "input": {
+            "title": "键盘和鼠标",
+            "description": "输入文字、按键和使用鼠标，与你在此页面上的操作相同。仅在该客户端的 AI 控制模式下有效。"
+          },
+          "power": {
+            "title": "电源",
+            "description": "开启或关闭计算机、重新启动或使其进入睡眠。计算机上未保存的工作可能会丢失。"
+          },
+          "media": {
+            "title": "虚拟硬盘",
+            "description": "更改计算机在 NanoKVM 虚拟 USB 硬盘中看到的内容。"
+          }
+        },
+        "names": {
+          "screenshot": "截图",
+          "screen_text": "屏幕文字",
+          "host_status": "主机状态",
+          "type_text": "输入文字",
+          "press_keys": "按键",
+          "click_mouse": "单击",
+          "move_mouse": "移动指针",
+          "drag_mouse": "拖动",
+          "scroll_mouse": "滚动",
+          "press_media_key": "媒体键",
+          "power": "电源和复位按钮",
+          "press_system_key": "Power、Sleep 和 Wake 键",
+          "wake_on_lan": "Wake-on-LAN",
+          "virtual_media": "虚拟硬盘"
+        },
+        "details": {
+          "screenshot": "屏幕的图片。",
+          "screen_text": "在设备上识别出的屏幕文字。需要文字识别。",
+          "host_status": "电源、视频信号和键盘指示灯，不含图片。",
+          "type_text": "输入一段短文字。",
+          "press_keys": "按下一个键或快捷键。",
+          "click_mouse": "单击鼠标按键。",
+          "move_mouse": "移动指针。",
+          "drag_mouse": "按住按键拖动：选择文字、移动窗口。",
+          "scroll_mouse": "滚动鼠标滚轮。",
+          "press_media_key": "播放、音量、亮度和浏览器按键。",
+          "power": "通过 ATX 连接按下计算机的电源或复位按钮。",
+          "press_system_key": "按下键盘上的 Power、Sleep 或 Wake Up 键。",
+          "wake_on_lan": "向 NanoKVM 所在网络中的计算机发送唤醒数据包。",
+          "virtual_media": "列出磁盘镜像，并挂载或弹出其中一个。"
+        }
+      },
       "picoclaw": {
         "notInstalled": "未安装 ZeroClaw。",
         "model": "模型",

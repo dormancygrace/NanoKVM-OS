@@ -1932,6 +1932,72 @@
         "enabledDescription": "Když je zapnuto, tlačítko nad obrazovkou přečte text na ní a číst ho mohou i MCP a ZeroClaw. Když je vypnuto, nemůže nikdo z nich.",
         "switchFailed": "Nastavení se nepodařilo uložit"
       },
+      "tools": {
+        "title": "Nástroje",
+        "description": "Zvolte, které nástroje smí každý klient AI používat. ZeroClaw je vestavěný asistent; MCP je jakýkoli externí klient, který se připojuje pomocí klíče MCP. Vypnutý nástroj se tomuto klientovi nenabízí a jeho volání se odmítne.",
+        "agentRestart": "Změna pro ZeroClaw platí od jeho příští úlohy; běžící úloha se zastaví.",
+        "reset": "Výchozí",
+        "saveFailed": "Nastavení se nepodařilo uložit",
+        "loadFailed": "Nástroje se nepodařilo načíst",
+        "damaged": "Uložené volby se nepodařilo přečíst, proto jsou všechny nástroje vypnuté. Stiskněte „Výchozí“, aby se uložily znovu; poté lze nástroje měnit.",
+        "unknown": "Uložení se nezdařilo a uložené volby se poté nepodařilo načíst, takže přepínače nemusí ukazovat, co platí. Pro pokračování je načtěte znovu.",
+        "readAgain": "Načíst znovu",
+        "hostControlOff": "Klienti MCP mají tento nástroj jen tehdy, je-li zapnuto „{{name}}“ (Nastavení > AI > Služba MCP).",
+        "clients": {
+          "agent": "ZeroClaw",
+          "mcp": "MCP"
+        },
+        "groups": {
+          "view": {
+            "title": "Sledování",
+            "description": "Zobrazení obrazovky a stavu počítače. Na počítači se nic nemění."
+          },
+          "input": {
+            "title": "Klávesnice a myš",
+            "description": "Psaní, mačkání kláves a ovládání myši, stejně jako z této stránky. Fungují jen v režimu ovládání AI daného klienta."
+          },
+          "power": {
+            "title": "Napájení",
+            "description": "Zapnutí nebo vypnutí počítače, jeho restart nebo uspání. Neuložená práce na počítači může být ztracena."
+          },
+          "media": {
+            "title": "Virtuální disk",
+            "description": "Změna toho, co počítač vidí na virtuálním USB disku NanoKVM."
+          }
+        },
+        "names": {
+          "screenshot": "Snímek obrazovky",
+          "screen_text": "Text na obrazovce",
+          "host_status": "Stav hostitele",
+          "type_text": "Psaní textu",
+          "press_keys": "Stisk kláves",
+          "click_mouse": "Kliknutí",
+          "move_mouse": "Pohyb ukazatele",
+          "drag_mouse": "Tažení",
+          "scroll_mouse": "Posouvání",
+          "press_media_key": "Multimediální klávesy",
+          "power": "Tlačítka napájení a resetu",
+          "press_system_key": "Klávesy Power, Sleep a Wake",
+          "wake_on_lan": "Probouzení po síti (WoL)",
+          "virtual_media": "Virtuální disk"
+        },
+        "details": {
+          "screenshot": "Snímek obrazovky.",
+          "screen_text": "Text na obrazovce, přečtený v zařízení. Vyžaduje rozpoznávání textu.",
+          "host_status": "Napájení, videosignál a indikátory klávesnice, bez obrázku.",
+          "type_text": "Napíše krátký text.",
+          "press_keys": "Stiskne jednu klávesu nebo zkratku.",
+          "click_mouse": "Klikne tlačítkem myši.",
+          "move_mouse": "Posune ukazatel.",
+          "drag_mouse": "Táhne se stisknutým tlačítkem: vybere text, přesune okno.",
+          "scroll_mouse": "Otočí kolečkem myši.",
+          "press_media_key": "Klávesy přehrávání, hlasitosti, jasu a prohlížeče.",
+          "power": "Stiskne tlačítko napájení nebo resetu počítače přes připojení ATX.",
+          "press_system_key": "Stiskne klávesu Power, Sleep nebo Wake Up na klávesnici.",
+          "wake_on_lan": "Odešle probouzecí paket počítači v síti NanoKVM.",
+          "virtual_media": "Vypíše obrazy disků a jeden připojí nebo vysune."
+        }
+      },
       "picoclaw": {
         "notInstalled": "ZeroClaw není nainstalován.",
         "model": "Model",

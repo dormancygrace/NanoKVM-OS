@@ -24,7 +24,8 @@ from nanokvm_cpu_profile import flags as profile_flags  # noqa: E402
 SCHEMA = 4
 # paths, upstream pins, dependencies, outputs consumed by later steps.
 COMPONENTS = {
-    'kernel': (['platform/kernel'], ['linux'], [], ['images/Image', 'component-support/kernel']),
+    'kernel': (['platform/kernel', 'scripts/kernel-hot-text/check.py', 'scripts/kernel-hot-text/hotlist.py'], ['linux'], [],
+               ['images/Image', 'component-support/kernel']),
     'modules': (['platform/modules', 'scripts/build-c906l-firmware.py'],
                 ['osdrv', 'aic8800', 'sipeed-sdk', 'opus'], ['kernel'],
                 ['images/lib']),

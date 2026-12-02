@@ -341,6 +341,12 @@ kernel() {
     kernel_source
     kernel_make -j"$jobs" Image modules
     [ "$(cat "$kbuild/include/config/kernel.release")" = "$release" ]
+    # Every pinned hot function at its offset (docs/KERNEL-HOT-TEXT.md). The debug
+    # configuration makes the functions longer, so only the release one is checked.
+    if [ "$kernel_profile" = release ]; then
+        python3 "$repo/scripts/kernel-hot-text/check.py" --kbuild "$kbuild" --cross "$cross" \
+            --list "$here/kernel/hot-text.lds"
+    fi
     mkdir -p "$img"
     cp "$kbuild/arch/riscv/boot/Image" "$img/Image"
     kernel_exports

@@ -142,9 +142,9 @@ struct Caller {
 	// top of a tool's input schema (Anthropic and OpenAI refuse those), the rule said in the description instead.
 	// The arguments are still validated against the full schema.
 	bool plain_schemas = false;
-	// A tool call that passed its checks is about to run: "" to let it, else the refusal the tool answers. Unset:
-	// it runs.
-	std::function<std::string(const std::string &tool)> admit;
+	// A tool call that passed its checks is about to run: "" to let it, else the refusal the tool answers (the
+	// caller may wait here, for its user's confirmation). Unset: it runs.
+	std::function<std::string(const std::string &tool, const json::Value &arguments)> admit;
 	// The operation of a tool call: it sends input (hid) or only reads. nullptr with error when it cannot start;
 	// end is called with it when the call is over. Unset: the AI operation slot (input/control.hpp).
 	std::function<std::shared_ptr<input::control::Cancel>(input::control::OperationKind kind, std::string &error)> begin;

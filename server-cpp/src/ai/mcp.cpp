@@ -1777,7 +1777,7 @@ std::string handle_call(Session &s, const Message &m)
 		if (auto e = validate(args, it->input_schema, ""); !e.empty())
 			return response_ok(m.id, encode_result(go_error("validating \"arguments\": " + e)));
 		if (s.caller.admit)
-			if (auto refusal = s.caller.admit(name); !refusal.empty()) return response_ok(m.id, encode_result(go_error(refusal)));
+			if (auto refusal = s.caller.admit(name, args); !refusal.empty()) return response_ok(m.id, encode_result(go_error(refusal)));
 		ToolResult result = run_tool(name, s.devices, args, s.caller);
 		if (s.caller.done) s.caller.done(name, args, result.error.empty() && result.tool_error.empty(), result.image_base64);
 		return response_ok(m.id, encode_result(result));

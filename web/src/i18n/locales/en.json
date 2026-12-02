@@ -2633,7 +2633,7 @@
       },
       "tools": {
         "title": "Tools",
-        "description": "Choose which tools each AI client may use. ZeroClaw is the built-in assistant; MCP is any external client that connects with the MCP key. A tool that is off is not offered to that client and is refused if it asks for it.",
+        "description": "Choose which tools each AI client may use. ZeroClaw is the built-in assistant; MCP is any external client that connects with the MCP key. A tool that is off is not offered to that client and is refused if it asks for it. With Ask, ZeroClaw has the tool, and each time it wants to use it you are asked in the chat.",
         "agentRestart": "A change for ZeroClaw applies from its next task: a task that is running is stopped.",
         "reset": "Defaults",
         "saveFailed": "The setting could not be saved",
@@ -2643,11 +2643,20 @@
         "unknown": "The save failed and the stored choices could not be read afterwards, so the switches may not show what is in effect. Read them again to go on.",
         "readAgain": "Read again",
         "hostControlOff": "MCP clients get this tool only while “{{name}}” is on (Settings > AI > MCP service).",
+        "choices": {
+          "allow": "Allow",
+          "ask": "Ask",
+          "deny": "Off"
+        },
         "clients": {
           "agent": "ZeroClaw",
           "mcp": "MCP"
         },
         "groups": {
+          "other": {
+            "title": "Other",
+            "description": "Tools this page has no group for."
+          },
           "view": {
             "title": "Looking",
             "description": "See the computer's screen and state. Nothing on the computer changes."
@@ -3162,6 +3171,12 @@
     },
     "overlay": {
       "locked": "ZeroClaw is controlling the device. Manual input is paused."
+    },
+    "confirm": {
+      "title": "ZeroClaw asks to do this",
+      "once": "Allow once",
+      "chat": "Allow in this chat",
+      "deny": "Refuse"
     },
     "tool": {
       "screenshot": "Taking a screenshot",

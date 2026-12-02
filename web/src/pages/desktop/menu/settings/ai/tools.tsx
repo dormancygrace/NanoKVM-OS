@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Alert, Button, message, Switch } from 'antd';
+import { Alert, Button, message, Segmented, Switch } from 'antd';
 import { RotateCcwIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
@@ -7,6 +7,7 @@ import {
   getAITools,
   setAITools,
   type AITool,
+  type AIToolAgentChoice,
   type AIToolChanges,
   type AIToolClient,
   type AIToolGroup
@@ -16,6 +17,9 @@ import { Panel, SettingsSection } from '@/components/ui/settings.tsx';
 
 const groups: AIToolGroup[] = ['view', 'input', 'power', 'media', 'console', 'device'];
 const clients: AIToolClient[] = ['agent', 'mcp'];
+const agentChoices: AIToolAgentChoice[] = ['allow', 'ask', 'deny'];
+// For the tools of a group this page does not know.
+const otherGroup = 'other' as AIToolGroup;
 
 const defaultOf = (tool: AITool, client: AIToolClient) =>
   client === 'agent' ? tool.agentDefault : tool.mcpDefault;
@@ -97,6 +101,10 @@ export const AIToolsSettingsPage = () => {
     setSaving('');
   }
 
+  // (a tool a newer server may add has no name here yet: its own name then)
+  const nameOf = (tool: AITool) =>
+    t(`settings.ai.tools.names.${tool.name}`, { defaultValue: tool.name });
+
   const changed = (tools ?? []).some((tool) =>
     clients.some((client) => tool[client] !== defaultOf(tool, client))
   );
@@ -143,31 +151,42 @@ export const AIToolsSettingsPage = () => {
           />
         )}
       </SettingsSection>
-      {groups.map((group) => {
-        const list = (tools ?? []).filter((tool) => tool.group === group);
-        if (tools && list.length === 0) return null;
+      {[...groups, otherGroup].map((group) => {
+        // (a group a newer server may add: its tools are shown last, not left out)
+        const list = (tools ?? []).filter((tool) =>
+          group === otherGroup ? !groups.includes(tool.group) : tool.group === group
+        );
+        if (list.length === 0 && (tools || group === otherGroup)) return null;
         return (
           <SettingsSection
             key={group}
             title={t(`settings.ai.tools.groups.${group}.title`)}
             description={t(`settings.ai.tools.groups.${group}.description`)}
           >
-            <Panel flush className="divide-line divide-y">
-              <div className="text-fg-muted flex items-center justify-end gap-3 px-4 py-2 text-xs">
-                {clients.map((client) => (
-                  <span key={client} className="w-16 text-center">
-                    {t(`settings.ai.tools.clients.${client}`)}
-                  </span>
-                ))}
+            {/* One grid for the panel: the choice's column is as wide as its longest
+                label in this language, and the heading stands over it. In a narrow
+                panel (a phone) each tool's controls go under its text instead, each
+                with its client's name. */}
+            <Panel
+              flush
+              className="divide-line @container grid grid-cols-[minmax(0,1fr)_auto_4rem] divide-y"
+            >
+              <div className="text-fg-muted col-span-3 grid grid-cols-subgrid items-center gap-x-3 px-4 py-2 text-xs @max-md:hidden">
+                <span />
+                <span className="text-center">{t('settings.ai.tools.clients.agent')}</span>
+                <span className="text-center">{t('settings.ai.tools.clients.mcp')}</span>
               </div>
               {list.map((tool) => (
-                <div key={tool.name} className="flex items-center justify-between gap-3 px-4 py-3">
+                <div
+                  key={tool.name}
+                  className="col-span-3 grid grid-cols-subgrid items-center gap-x-3 px-4 py-3 @max-md:flex @max-md:flex-col @max-md:items-stretch @max-md:gap-2"
+                >
                   <div className="min-w-0 space-y-0.5">
                     <div className={tool.available ? 'text-fg' : 'text-fg-muted'}>
-                      {t(`settings.ai.tools.names.${tool.name}`)}
+                      {nameOf(tool)}
                     </div>
                     <div className="text-fg-muted text-xs">
-                      {t(`settings.ai.tools.details.${tool.name}`)}
+                      {t(`settings.ai.tools.details.${tool.name}`, { defaultValue: '' })}
                     </div>
                     {/* Said at the tool it governs: a group may hold tools of both kinds. */}
                     {tool.host && hostControl === false && (
@@ -183,29 +202,43 @@ export const AIToolsSettingsPage = () => {
                       </div>
                     )}
                   </div>
-                  <div className="flex shrink-0 items-center gap-3">
-                    {clients.map((client) => {
-                      const key = `${client}:${tool.name}`;
-                      return (
-                        <span key={client} className="flex w-16 justify-center">
-                          <Switch
-                            aria-label={`${t(`settings.ai.tools.names.${tool.name}`)}: ${t(`settings.ai.tools.clients.${client}`)}`}
-                            checked={tool[client]}
-                            loading={saving === key}
-                            disabled={damaged || unknown || (!!saving && saving !== key)}
-                            onChange={(allowed) =>
-                              void save(key, {
-                                [client]: { [tool.name]: allowed ? 'allow' : 'deny' }
-                              })
-                            }
-                          />
-                        </span>
-                      );
-                    })}
-                  </div>
+                  <span className="flex items-center justify-center @max-md:justify-between">
+                    <span className="text-fg-muted text-xs @md:hidden">
+                      {t('settings.ai.tools.clients.agent')}
+                    </span>
+                    <Segmented<AIToolAgentChoice>
+                      size="small"
+                      aria-label={`${nameOf(tool)}: ${t('settings.ai.tools.clients.agent')}`}
+                      value={tool.agent}
+                      disabled={damaged || unknown || !!saving}
+                      options={agentChoices.map((choice) => ({
+                        value: choice,
+                        label: t(`settings.ai.tools.choices.${choice}`)
+                      }))}
+                      onChange={(choice) =>
+                        void save(`agent:${tool.name}`, { agent: { [tool.name]: choice } })
+                      }
+                    />
+                  </span>
+                  <span className="flex items-center justify-center @max-md:justify-between">
+                    <span className="text-fg-muted text-xs @md:hidden">
+                      {t('settings.ai.tools.clients.mcp')}
+                    </span>
+                    <Switch
+                      aria-label={`${nameOf(tool)}: ${t('settings.ai.tools.clients.mcp')}`}
+                      checked={tool.mcp === 'allow'}
+                      loading={saving === `mcp:${tool.name}`}
+                      disabled={damaged || unknown || (!!saving && saving !== `mcp:${tool.name}`)}
+                      onChange={(allowed) =>
+                        void save(`mcp:${tool.name}`, {
+                          mcp: { [tool.name]: allowed ? 'allow' : 'deny' }
+                        })
+                      }
+                    />
+                  </span>
                 </div>
               ))}
-              {!tools && <div className="text-fg-muted px-4 py-3 text-sm">…</div>}
+              {!tools && <div className="text-fg-muted col-span-3 px-4 py-3 text-sm">…</div>}
             </Panel>
           </SettingsSection>
         );

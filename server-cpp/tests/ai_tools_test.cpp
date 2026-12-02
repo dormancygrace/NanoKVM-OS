@@ -80,6 +80,7 @@ int main(int argc, char **argv)
 	tools::permissions_file = dir + "/ai-tools.json";
 	mcp::config_file = dir + "/mcp.json";
 	control::mode_file = dir + "/ai-control.mode";
+	using tools::Choice;
 	using tools::Who;
 
 	// --- Permissions ---
@@ -90,7 +91,10 @@ int main(int argc, char **argv)
 	for (const char *t : {"screenshot", "screen_text", "host_status", "type_text", "press_keys", "click_mouse", "move_mouse", "drag_mouse",
 	                      "scroll_mouse", "press_media_key"})
 		CHECK(p.allows(Who::agent, t) && p.allows(Who::mcp, t), t);
-	for (const char *t : {"power", "press_system_key", "wake_on_lan", "virtual_media"}) CHECK(!p.allows(Who::agent, t) && p.allows(Who::mcp, t), t);
+	// What acts beyond the screen and the input asks the user first when the agent calls it.
+	for (const char *t : {"power", "press_system_key", "wake_on_lan", "virtual_media", "serial_console", "capture", "notify_user"})
+		CHECK(p.agent_choice(t) == Choice::ask && p.allows(Who::agent, t) && p.allows(Who::mcp, t), t);
+	CHECK(p.agent_choice("screenshot") == Choice::allow && p.agent_choice("shell") == Choice::deny);
 	CHECK(!p.allows(Who::agent, "shell") && !p.allows(Who::mcp, "shell"));
 	CHECK(tools::catalogue().size() == 20);
 
@@ -98,21 +102,27 @@ int main(int argc, char **argv)
 	// nothing.
 	CHECK(tools::change(Who::agent, {{"power", "allow"}, {"type_text", "deny"}}).empty());
 	p = tools::current();
-	CHECK(p.allows(Who::agent, "power") && !p.allows(Who::agent, "type_text") && p.allows(Who::mcp, "type_text"));
+	CHECK(p.agent_choice("power") == Choice::allow && !p.allows(Who::agent, "type_text") && p.allows(Who::mcp, "type_text"));
 	CHECK(!tools::change(Who::agent, {{"screenshot", "deny"}, {"shell", "allow"}}).empty() && tools::current().allows(Who::agent, "screenshot"));
 	CHECK(!tools::change(Who::mcp, {{"screenshot", "sometimes"}}).empty() && tools::current().allows(Who::mcp, "screenshot"));
-	CHECK(tools::change(Who::agent, {{"power", "default"}}).empty() && !tools::current().allows(Who::agent, "power"));
+	CHECK(tools::change(Who::agent, {{"power", "default"}}).empty() && tools::current().agent_choice("power") == Choice::ask);
+	// Asking first is the agent's choice only: an MCP client has nobody to ask.
+	CHECK(tools::change(Who::agent, {{"click_mouse", "ask"}}).empty() && tools::current().agent_choice("click_mouse") == Choice::ask);
+	CHECK(tools::change(Who::agent, {{"click_mouse", "default"}}).empty());
+	CHECK(!tools::change(Who::mcp, {{"click_mouse", "ask"}}).empty() && tools::current().allows(Who::mcp, "click_mouse"));
+	// (the page's PUT checks both sections by this rule before it saves either)
+	CHECK(tools::check(Who::agent, {{"type_text", "ask"}}).empty() && !tools::check(Who::mcp, {{"type_text", "ask"}}).empty());
 	// The page's view: the choices, the defaults, the host control tools and whether this device has the tool.
 	std::string page = tools::json(tools::current(), {"type_text", "screenshot"});
-	CHECK(has(page, R"({"name":"type_text","group":"input","agent":false,"agentDefault":true,"mcp":true,"mcpDefault":true,"host":false,"available":true})"), page);
-	CHECK(has(page, R"({"name":"capture","group":"device","agent":false,"agentDefault":false,"mcp":true,"mcpDefault":true,"host":true,"available":false})"), page);
+	CHECK(has(page, R"({"name":"type_text","group":"input","agent":"deny","agentDefault":"allow","mcp":"allow","mcpDefault":"allow","host":false,"available":true})"), page);
+	CHECK(has(page, R"({"name":"capture","group":"device","agent":"ask","agentDefault":"ask","mcp":"allow","mcpDefault":"allow","host":true,"available":false})"), page);
 	// Both clients in one change: all of it is saved in one write, or none of it.
 	tools::Changes both;
 	both.agent = {{"power", "allow"}};
 	both.mcp = {{"type_text", "sometimes"}};
-	CHECK(!tools::change(both).empty() && !tools::current().allows(Who::agent, "power"));
+	CHECK(!tools::change(both).empty() && tools::current().agent_choice("power") == Choice::ask);
 	both.mcp = {{"type_text", "deny"}};
-	CHECK(tools::change(both).empty() && tools::current().allows(Who::agent, "power") && !tools::current().allows(Who::mcp, "type_text"));
+	CHECK(tools::change(both).empty() && tools::current().agent_choice("power") == Choice::allow && !tools::current().allows(Who::mcp, "type_text"));
 
 	// What a later version wrote for a tool of its own, or beside the clients, stays through a change and is no
 	// permission meanwhile.
@@ -125,10 +135,14 @@ int main(int argc, char **argv)
 	// A file that cannot be trusted allows nothing: not an object, null, a client's part that is not an object, a
 	// known tool with anything but a choice. Reading any of them as "no choice" would give tools their defaults.
 	std::string error;
-	for (const char *damaged : {"[1]", "null", "{broken", R"({"agent":5})", R"({"mcp":{"power":"sometimes"}})", R"({"agent":{"type_text":false}})"}) {
+	for (const char *damaged : {"[1]", "null", "{broken", R"({"agent":5})", R"({"mcp":{"power":"sometimes"}})", R"({"agent":{"type_text":false}})",
+	                            R"({"mcp":{"power":"ask"}})"}) {
 		std::ofstream(tools::permissions_file) << damaged;
 		CHECK(!tools::load(p, error) && !error.empty() && p.unknown, damaged);
+		// (the reason names the client whose part needs repair)
+		if (has(damaged, R"("power")")) CHECK(has(error, R"("mcp" has no valid choice for power)"), error);
 		CHECK(!tools::current().allows(Who::agent, "screenshot") && !tools::current().allows(Who::mcp, "screenshot"), damaged);
+		CHECK(tools::current().agent_choice("power") == Choice::deny, damaged);
 		CHECK(has(tools::json(tools::current(), {}), R"("damaged":true)"), damaged);
 		// One tool changed would write the file anew with every other tool at its default: refused. Only a reset
 		// writes it anew, and says so by being asked for.
@@ -176,7 +190,15 @@ int main(int argc, char **argv)
 	agent.disabled = "the agent does not control the computer now";
 	agent.host_switch = false;
 	agent.allowed = [](const std::string &tool) { return tools::current().allows(Who::agent, tool); };
-	agent.admit = [&](const std::string &) { return refusal; };
+	// As the server's agent does: a tool that asks first runs only with the user's yes.
+	std::vector<std::string> asked;
+	bool approve = false;
+	agent.admit = [&](const std::string &tool, const json::Value &) -> std::string {
+		if (!refusal.empty()) return refusal;
+		if (tools::current().agent_choice(tool) != Choice::ask) return {};
+		asked.push_back(tool);
+		return approve ? std::string() : std::string("the user refused this action");
+	};
 	agent.begin = [&](control::OperationKind, std::string &) {
 		begun++;
 		return std::make_shared<control::Cancel>();
@@ -189,7 +211,8 @@ int main(int argc, char **argv)
 	// Listed: what the agent is allowed, by the same descriptions the MCP clients get.
 	std::string list = mcp::serve_local(R"({"jsonrpc":"2.0","id":1,"method":"tools/list"})", devices, agent).body;
 	CHECK(has(list, R"("name":"screenshot")") && has(list, R"("name":"click_mouse")") && has(list, R"("name":"host_status")"), list);
-	CHECK(!has(list, R"("name":"power")") && !has(list, R"("name":"virtual_media")") && !has(list, R"("name":"wake_on_lan")"));
+	// (a tool that asks first is listed: the question comes when it is called)
+	CHECK(has(list, R"("name":"power")") && has(list, R"("name":"virtual_media")") && has(list, R"("name":"wake_on_lan")"));
 	// (screen_text needs the reader, the media keys the USB profile: this fixture has neither)
 	CHECK(!has(list, R"("name":"screen_text")") && !has(list, R"("name":"press_media_key")"));
 
@@ -230,11 +253,21 @@ int main(int argc, char **argv)
 
 	// A tool the agent is denied: answered as not allowed, not run; allowed by the administrator, it runs without
 	// the MCP's host control switch (which is off here).
+	CHECK(tools::change(Who::agent, {{"power", "deny"}}).empty());
 	std::string denied = call(devices, agent, "power", R"({"action":"press"})");
-	CHECK(has(denied, "isError") && has(denied, "not allowed") && power_presses == 0, denied);
+	CHECK(has(denied, "isError") && has(denied, "not allowed") && power_presses == 0 && asked.empty(), denied);
+	// A tool that asks first: without the user's yes it does not run; with it, it does.
+	CHECK(tools::change(Who::agent, {{"power", "default"}}).empty());
+	std::string unanswered = call(devices, agent, "power", R"({"action":"press"})");
+	CHECK(has(unanswered, "isError") && has(unanswered, "the user refused") && power_presses == 0 && asked.size() == 1 && asked[0] == "power", unanswered);
+	approve = true;
+	CHECK(!has(call(devices, agent, "power", R"({"action":"press"})"), "isError") && power_presses == 1 && asked.size() == 2);
+	// Allowed outright, nobody is asked.
 	CHECK(tools::change(Who::agent, {{"power", "allow"}}).empty());
 	CHECK(has(mcp::serve_local(R"({"jsonrpc":"2.0","id":1,"method":"tools/list"})", devices, agent).body, R"("name":"power")"));
+	power_presses = 0;
 	std::string pressed = call(devices, agent, "power", R"({"action":"press"})");
+	CHECK(asked.size() == 2);
 	CHECK(!has(pressed, "isError") && power_presses == 1, pressed);
 	// A tool the administrator took from the agent is gone from its list and refused.
 	CHECK(tools::change(Who::agent, {{"click_mouse", "deny"}}).empty());
@@ -293,8 +326,7 @@ int main(int argc, char **argv)
 	};
 	std::string after = mcp::serve_local(R"({"jsonrpc":"2.0","id":1,"method":"tools/list"})", devices, agent).body;
 	CHECK(has(after, R"("name":"screen_state")") && has(after, R"("name":"wait_for_screen")") && has(after, R"("name":"host_sensors")"), after);
-	// (the capture is off for the agent until the administrator allows it)
-	CHECK(!has(after, R"("name":"capture")"));
+	CHECK(has(after, R"("name":"capture")"));
 	auto available = mcp::available_tools(devices);
 	CHECK(std::find(available.begin(), available.end(), "capture") != available.end() &&
 	      std::find(available.begin(), available.end(), "screen_text") == available.end());
@@ -381,7 +413,8 @@ int main(int argc, char **argv)
 	std::string report = call(devices, agent, "host_sensors");
 	CHECK(has(report, "41.5") && has(report, R"(\"transport\":\"network\")") && !has(report, "isError"), report);
 
-	// capture: denied for the agent by default; allowed, it switches the capture and reports the state.
+	// capture: denied, it is refused; allowed, it switches the capture and reports the state.
+	CHECK(tools::change(Who::agent, {{"capture", "deny"}}).empty());
 	CHECK(has(call(devices, agent, "capture", R"({"action":"start"})"), "not allowed") && switched.empty());
 	CHECK(tools::change(Who::agent, {{"capture", "allow"}}).empty());
 	std::string cap = call(devices, agent, "capture", R"({"action":"status"})");
@@ -395,7 +428,7 @@ int main(int argc, char **argv)
 	CHECK(!has(mcp::serve_local(R"({"jsonrpc":"2.0","id":1,"method":"tools/list"})", devices, external).body, R"("name":"capture")"));
 	CHECK(has(mcp::serve_local(R"({"jsonrpc":"2.0","id":1,"method":"tools/list"})", devices, external).body, R"("name":"wait_for_screen")"));
 
-	// serial_console: off for the agent by default; allowed, what is typed gets its carriage return and the
+	// serial_console: allowed, what is typed gets its carriage return and the
 	// answer comes back with what it ends with. A port in use and a missing port are said as such.
 	std::vector<std::string> typed;
 	mcp::Devices::SerialReply serial_reply{"ok", "uname -r\n7.3.6\nroot@pc:~# ", "shell", false};

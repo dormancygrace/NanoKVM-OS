@@ -67,7 +67,17 @@ export type AgentConfigState = {
   maxRuntimeMs: number;
 };
 
+// A tool call that waits for the user's yes or no (Settings > AI > Tools: Ask).
+export type AgentToolQuestion = {
+  id: string;
+  name: string;
+  input: unknown;
+};
+
 export const agentChatOpenAtom = atom(false);
+// The open questions of the chat's connection. Kept apart from the card that
+// shows them: the card is not on screen in every view of the chat.
+export const agentToolQuestionsAtom = atom<AgentToolQuestion[]>([]);
 export const agentMessagesAtom = atom<AgentChatMessage[]>([]);
 export const agentTransportStateAtom = atom<AgentTransportState>('disconnected');
 export const agentRunStateAtom = atom<AgentRunState>('idle');

@@ -988,14 +988,17 @@ void mcp_handler(http::Request &req, http::Response &res, std::uint64_t ticket)
 	caller.disabled = "the agent does not control the computer now (the AI control mode is not Agent): tell the user";
 	caller.host_switch = false;
 	caller.plain_schemas = true;
-	caller.allowed = [permissions = tools::current()](const std::string &tool) { return permissions.allows(tools::Who::agent, tool); };
-	caller.admit = [&](const std::string &) -> std::string {
+	const tools::Permissions permissions = tools::current();
+	caller.allowed = [&permissions](const std::string &tool) { return permissions.allows(tools::Who::agent, tool); };
+	caller.admit = [&](const std::string &tool, const Value &arguments) -> std::string {
 		std::string why;
 		run = admit_tool(chat, ticket, why);
 		if (!run) return why;
 		// The chat's hold of the input is renewed with each call; another chat's hold refuses it.
 		bool acquired;
 		if (auto e = lock_acquire(chat, acquired)) return e->message;
+		// A tool that asks first waits here for the user's answer in the chat.
+		if (permissions.agent_choice(tool) == tools::Choice::ask && !run->confirm(tool, arguments, why)) return why;
 		return {};
 	};
 	caller.begin = [&](control::OperationKind kind, std::string &error) -> std::shared_ptr<control::Cancel> {

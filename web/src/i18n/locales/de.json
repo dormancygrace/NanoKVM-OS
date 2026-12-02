@@ -2335,7 +2335,7 @@
       },
       "tools": {
         "title": "Werkzeuge",
-        "description": "Legen Sie fest, welche Werkzeuge jeder KI-Client verwenden darf. ZeroClaw ist der eingebaute Assistent; MCP ist jeder externe Client, der sich mit dem MCP-Schlüssel verbindet. Ein ausgeschaltetes Werkzeug wird diesem Client nicht angeboten und abgelehnt, wenn er es anfordert.",
+        "description": "Legen Sie fest, welche Werkzeuge jeder KI-Client verwenden darf. ZeroClaw ist der eingebaute Assistent; MCP ist jeder externe Client, der sich mit dem MCP-Schlüssel verbindet. Ein ausgeschaltetes Werkzeug wird diesem Client nicht angeboten und abgelehnt, wenn er es anfordert. Bei „Fragen“ steht ZeroClaw das Werkzeug zur Verfügung, und vor jeder Verwendung werden Sie im Chat gefragt.",
         "agentRestart": "Eine Änderung für ZeroClaw gilt ab seiner nächsten Aufgabe; eine laufende Aufgabe wird beendet.",
         "reset": "Standardwerte",
         "saveFailed": "Die Einstellung konnte nicht gespeichert werden",
@@ -2345,11 +2345,20 @@
         "unknown": "Das Speichern ist fehlgeschlagen, und die gespeicherten Einstellungen konnten danach nicht gelesen werden. Die Schalter zeigen daher möglicherweise nicht, was gilt. Lesen Sie sie erneut, um fortzufahren.",
         "readAgain": "Erneut lesen",
         "hostControlOff": "MCP-Clients erhalten dieses Werkzeug nur, solange „{{name}}“ eingeschaltet ist (Einstellungen > KI > MCP-Dienst).",
+        "choices": {
+          "allow": "Erlauben",
+          "ask": "Fragen",
+          "deny": "Aus"
+        },
         "clients": {
           "agent": "ZeroClaw",
           "mcp": "MCP"
         },
         "groups": {
+          "other": {
+            "title": "Sonstige",
+            "description": "Werkzeuge, für die diese Seite keine Gruppe hat."
+          },
           "view": {
             "title": "Ansehen",
             "description": "Bildschirm und Zustand des Computers ansehen. Am Computer ändert sich nichts."
@@ -2765,6 +2774,12 @@
     },
     "overlay": {
       "locked": "ZeroClaw steuert das Gerät. Die manuelle Eingabe wird angehalten."
+    },
+    "confirm": {
+      "title": "ZeroClaw bittet um Erlaubnis",
+      "once": "Einmal erlauben",
+      "chat": "In diesem Chat erlauben",
+      "deny": "Ablehnen"
     },
     "tool": {
       "screenshot": "Screenshot wird aufgenommen",

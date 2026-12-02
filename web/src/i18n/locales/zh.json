@@ -2335,7 +2335,7 @@
       },
       "tools": {
         "title": "工具",
-        "description": "选择每个 AI 客户端可以使用的工具。ZeroClaw 是内置助手；MCP 是使用 MCP 密钥连接的任何外部客户端。关闭的工具不会提供给该客户端，即使它请求也会被拒绝。",
+        "description": "选择每个 AI 客户端可以使用的工具。ZeroClaw 是内置助手；MCP 是使用 MCP 密钥连接的任何外部客户端。关闭的工具不会提供给该客户端，即使它请求也会被拒绝。选择“询问”时，ZeroClaw 可以使用该工具，但每次使用前都会在聊天中征求你的同意。",
         "agentRestart": "对 ZeroClaw 的更改从下一个任务开始生效；正在运行的任务会被停止。",
         "reset": "默认值",
         "saveFailed": "无法保存设置",
@@ -2345,11 +2345,20 @@
         "unknown": "保存失败，之后也无法读取已保存的选项，因此开关显示的可能不是实际生效的状态。请重新读取后再继续。",
         "readAgain": "重新读取",
         "hostControlOff": "只有在“{{name}}”开启时，MCP 客户端才能使用此工具（设置 > AI > MCP 服务）。",
+        "choices": {
+          "allow": "允许",
+          "ask": "询问",
+          "deny": "关闭"
+        },
         "clients": {
           "agent": "ZeroClaw",
           "mcp": "MCP"
         },
         "groups": {
+          "other": {
+            "title": "其他",
+            "description": "此页面没有对应分组的工具。"
+          },
           "view": {
             "title": "查看",
             "description": "查看计算机的屏幕和状态。计算机上不会有任何改动。"
@@ -2765,6 +2774,12 @@
     },
     "overlay": {
       "locked": "ZeroClaw 正在控制设备，手动输入已暂停。"
+    },
+    "confirm": {
+      "title": "ZeroClaw 请求执行此操作",
+      "once": "允许一次",
+      "chat": "在此聊天中允许",
+      "deny": "拒绝"
     },
     "tool": {
       "screenshot": "正在截屏",

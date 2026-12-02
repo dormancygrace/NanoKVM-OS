@@ -19,6 +19,8 @@ import { SidebarHeader } from './sidebar-header.tsx';
 import { SidebarHistory } from './sidebar-history.tsx';
 import { SidebarInstall } from './sidebar-install.tsx';
 import { SidebarModelConfig } from './sidebar-model-config.tsx';
+import { ToolConfirm } from './tool-confirm.tsx';
+import { useToolQuestions } from './tool-questions.ts';
 import { useSidebar } from './use-sidebar.ts';
 
 export const Sidebar = () => {
@@ -72,6 +74,7 @@ export const Sidebar = () => {
     handleGrantControl,
     handleReleaseControl
   } = useSidebar();
+  useToolQuestions();
   const runtimeError = runtimeStatus?.last_error;
   const controlView = deriveAgentControlViewModel({
     aiControlStatus,
@@ -84,6 +87,10 @@ export const Sidebar = () => {
   const canUseGateway = canConnectGateway(runtimeStatus);
   const isGatewayConnected = canUseGateway && transportState === 'connected';
   const isGatewayConnecting = canUseGateway && transportState === 'connecting';
+  const showsConversation =
+    !['loading', 'install', 'model', 'history'].includes(sidebarMode) &&
+    runtimeStatus?.ready === true &&
+    isGatewayConnected;
   const controlIconClass =
     controlView.severity === 'success'
       ? 'text-emerald-400'
@@ -307,6 +314,7 @@ export const Sidebar = () => {
             ) : (
               <>
                 <MessageList messages={messages} runState={runState} />
+                <ToolConfirm />
                 <div className="border-tint/[0.06] border-t px-3 pt-3 pb-3">
                   <MessageInput
                     transportState={transportState}
@@ -322,6 +330,8 @@ export const Sidebar = () => {
             )}
           </>
         )}
+        {/* (the conversation shows the question above its input; any other view, at its foot) */}
+        {!showsConversation && <ToolConfirm />}
       </div>
     </aside>
   );

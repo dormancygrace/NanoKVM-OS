@@ -8,10 +8,12 @@ export type AIToolGroup = 'view' | 'input' | 'power' | 'media' | 'console' | 'de
 export type AITool = {
   name: string;
   group: AIToolGroup;
-  agent: boolean;
-  agentDefault: boolean;
-  mcp: boolean;
-  mcpDefault: boolean;
+  // ZeroClaw: allowed, asked for in the chat at each call, or off.
+  agent: AIToolAgentChoice;
+  agentDefault: AIToolAgentChoice;
+  // MCP clients have nobody to ask: allowed or off.
+  mcp: 'allow' | 'deny';
+  mcpDefault: 'allow' | 'deny';
   // A host control tool: an MCP client gets it only while the MCP service's
   // own host control switch is on.
   host: boolean;
@@ -25,7 +27,8 @@ export type AITool = {
 export type AITools = { tools: AITool[]; damaged?: boolean };
 
 // A choice per tool: "default" forgets it.
-export type AIToolChoice = 'allow' | 'deny' | 'default';
+export type AIToolAgentChoice = 'allow' | 'ask' | 'deny';
+export type AIToolChoice = AIToolAgentChoice | 'default';
 // reset forgets every choice of both clients first; it is the only change
 // the device takes while the saved choices are damaged.
 export type AIToolChanges = Partial<Record<AIToolClient, Record<string, AIToolChoice>>> & {

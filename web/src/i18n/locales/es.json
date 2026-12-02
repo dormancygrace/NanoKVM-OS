@@ -2335,7 +2335,7 @@
       },
       "tools": {
         "title": "Herramientas",
-        "description": "Elige qué herramientas puede usar cada cliente de IA. ZeroClaw es el asistente integrado; MCP es cualquier cliente externo que se conecta con la clave MCP. Una herramienta desactivada no se ofrece a ese cliente y se rechaza si la solicita.",
+        "description": "Elige qué herramientas puede usar cada cliente de IA. ZeroClaw es el asistente integrado; MCP es cualquier cliente externo que se conecta con la clave MCP. Una herramienta desactivada no se ofrece a ese cliente y se rechaza si la solicita. Con «Preguntar», ZeroClaw dispone de la herramienta y, cada vez que quiere usarla, se te pregunta en el chat.",
         "agentRestart": "Un cambio para ZeroClaw se aplica a partir de su siguiente tarea; la tarea en curso se detiene.",
         "reset": "Valores predeterminados",
         "saveFailed": "No se pudo guardar el ajuste",
@@ -2345,11 +2345,20 @@
         "unknown": "No se pudo guardar y después no se pudieron leer las opciones guardadas, por lo que los interruptores quizá no muestren lo que está en vigor. Léalas de nuevo para continuar.",
         "readAgain": "Leer de nuevo",
         "hostControlOff": "Los clientes MCP solo disponen de esta herramienta mientras «{{name}}» esté activado (Ajustes > IA > Servicio MCP).",
+        "choices": {
+          "allow": "Permitir",
+          "ask": "Preguntar",
+          "deny": "Desactivado"
+        },
         "clients": {
           "agent": "ZeroClaw",
           "mcp": "MCP"
         },
         "groups": {
+          "other": {
+            "title": "Otras",
+            "description": "Herramientas para las que esta página no tiene grupo."
+          },
           "view": {
             "title": "Observación",
             "description": "Ver la pantalla y el estado del ordenador. Nada cambia en el ordenador."
@@ -2765,6 +2774,12 @@
     },
     "overlay": {
       "locked": "ZeroClaw está controlando el dispositivo. La entrada manual está en pausa."
+    },
+    "confirm": {
+      "title": "ZeroClaw pide permiso para esto",
+      "once": "Permitir una vez",
+      "chat": "Permitir en este chat",
+      "deny": "Rechazar"
     },
     "tool": {
       "screenshot": "Capturando la pantalla",

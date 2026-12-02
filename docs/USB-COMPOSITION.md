@@ -93,23 +93,27 @@ network + storage + serial uses 6 IN / 4 OUT.
 
 ### Capture a print job
 
-1. In **Settings > USB > Mode**, select **Gadget**, enable the printer in
-   the manual composition, and apply. Adding it to the default KVM preset
-   uses 5 IN and 5 OUT endpoints. The computer enumerates a USB printer.
-2. Download the PPD from **Print jobs** and copy it to the connected computer.
-   On a CUPS host with PPD support, find the printer's USB URI with
-   `lpinfo -v`. Create the queue with
-   `sudo lpadmin -p NanoKVM -E -v 'USB_URI' -P ./nanokvm-postscript.ppd`,
-   substituting the URI from the first command.
-3. Print from an application or run `lp -d NanoKVM document.pdf` on a host
-   with a PDF-to-PostScript filter. The driver sends ASCII PostScript and
-   terminates each job with Ctrl-D. Other PostScript drivers need the same
-   output and end-of-job settings.
-4. In **Print jobs**, select **Refresh** and download the completed `.ps`
-   file. Open or convert it on your own computer. The NanoKVM stores up to
-   four jobs of 16 MiB each. Completed jobs survive USB mode changes and
-   reboots until an administrator deletes them. If the queue fills, delete
-   a job and resend. Disconnecting during a job discards the partial file.
+Enable **Printer** in **Settings > USB > Mode** and apply the gadget composition.
+The computer sees a USB printer named **NanoKVM PDF**. Its two independent
+IPP-over-USB interfaces use two bulk IN and two bulk OUT endpoints in total.
+The default KVM preset plus the printer uses 6 IN / 6 OUT. The USB network
+interface is optional. Print data stays on the USB cable.
+
+- On macOS, add the USB printer in **Printers & Scanners** and select **AirPrint**.
+- On Windows 10 (21H2 or later) and Windows 11, use **Printers & scanners** to
+  add the printer with the built-in **Microsoft IPP Class Driver**.
+- On Linux, enable the distribution's **ipp-usb** service with CUPS driverless
+  printing and DNS-SD discovery. Select **NanoKVM PDF** in the print dialog.
+  A Linux system with only the legacy USB printer backend needs ipp-usb for
+  this protocol.
+
+Print normally, then select **Refresh** under **Print jobs** in NanoKVM.
+An administrator can download and delete completed files. PDF jobs pass
+through unchanged. PWG Raster and Apple Raster jobs become multipage PDFs,
+and JPEG images are embedded in a PDF. The queue holds four completed files
+of up to 16 MiB each. If it fills, delete a job and resend it. The IPP job
+status reports conversion and storage failures. Existing PostScript captures
+remain downloadable.
 
 ### USB identity
 
@@ -289,7 +293,7 @@ not included below.
 | RNDIS or NCM network | 2 | 1 | Bulk data plus notification IN endpoint |
 | Mass storage | 1 | 1 | Bulk-only transport |
 | CDC ACM serial | 2 | 1 | Bulk data plus notification IN endpoint |
-| USB printer | 1 | 1 | Bidirectional printer-class interface for PostScript capture |
+| USB printer | 2 | 2 | Two IPP-over-USB interfaces sharing one PDF queue |
 | USB audio (UAC1) | 0 | 1 | Adaptive speaker, no feature-unit interrupt endpoint |
 
 The normal HID + network + disk composition consumes `6 IN / 5 OUT` and is

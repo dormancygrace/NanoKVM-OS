@@ -57,14 +57,7 @@ export const PrinterJobs = ({ enabled }: { enabled: boolean }) => {
           {t(files + 'refresh')}
         </Button>
       </div>
-      {enabled && (
-        <p className="text-fg-muted my-2 text-sm">
-          {t(key + 'setup')}{' '}
-          <a href="/nanokvm-postscript.ppd" download>
-            {t(key + 'driver')}
-          </a>
-        </p>
-      )}
+      {enabled && <p className="text-fg-muted my-2 text-sm">{t(key + 'setup')}</p>}
       {failed && <Alert type="error" message={t(key + 'storage')} />}
       {queue?.problem && <Alert type="warning" message={t(key + queue.problem)} />}
       {queue && !queue.jobs.length && <p className="text-fg-muted text-sm">{t(key + 'empty')}</p>}

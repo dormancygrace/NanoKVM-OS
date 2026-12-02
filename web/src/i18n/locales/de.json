@@ -1635,7 +1635,7 @@
         },
         "printer": {
           "title": "USB-Drucker",
-          "description": "Empfängt PostScript-Druckaufträge vom angeschlossenen Computer."
+          "description": "Dokumente vom angeschlossenen Computer über IPP-over-USB empfangen."
         }
       },
       "storageIdentity": {
@@ -1652,11 +1652,8 @@
       "confirmNetworkRemovalDescription": "Der angeschlossene Computer verliert seine Netzwerkverbindung zu NanoKVM und damit jede Seite oder SSH-Sitzung darüber, vielleicht auch diese.",
       "printJobs": {
         "title": "Druckaufträge",
-        "setup": "Für CUPS die Druckerbeschreibung verwenden. Andere PostScript-Treiber auf ASCII und Strg-D am Auftragsende einstellen.",
-        "driver": "PPD herunterladen",
+        "setup": "Im Druckdialog NanoKVM PDF auswählen. Diese Liste aktualisieren, um fertige PDF-Dateien herunterzuladen.",
         "empty": "Keine abgeschlossenen Aufträge.",
-        "format": "Letzter Auftrag verworfen. Einen ASCII-PostScript-Treiber verwenden.",
-        "large": "Letzter Auftrag verworfen, da er größer als 16 MiB war.",
         "full": "Die Warteschlange fasst vier Aufträge. Einen Auftrag löschen und erneut drucken.",
         "storage": "Zugriff auf die Druckwarteschlange fehlgeschlagen."
       }

@@ -321,7 +321,6 @@ int main(int argc, char **argv)
 		input::jiggler::start();
 		system::atx::start();
 		usb::start_host_sensors();
-		usb::printer::start();
 		system::start_dashboard();
 		system::start_device_settings();
 		system::logs::start();
@@ -335,7 +334,6 @@ int main(int argc, char **argv)
 		video::webrtc::stop();
 		video::audio::stop();
 	});
-	usb::printer::stop();
 	rustdesk::stop();
 	system::atx::stop();
 	input::jiggler::stop();

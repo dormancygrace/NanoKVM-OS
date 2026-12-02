@@ -1,0 +1,50 @@
+# ipptool -tv -f document.pdf ipp://localhost:PORT/ipp/print usb-printer.test
+{
+  NAME "Discover the driverless capture formats"
+  OPERATION Get-Printer-Attributes
+  GROUP operation-attributes-tag
+  ATTR charset attributes-charset utf-8
+  ATTR naturalLanguage attributes-natural-language en
+  ATTR uri printer-uri $uri
+  STATUS successful-ok
+  EXPECT document-format-supported WITH-VALUE application/pdf
+  EXPECT document-format-supported WITH-VALUE image/pwg-raster
+  EXPECT document-format-supported WITH-VALUE image/urf
+  EXPECT document-format-supported WITH-VALUE image/jpeg
+  EXPECT printer-uuid OF-TYPE uri
+}
+{
+  NAME "Create a print job"
+  OPERATION Create-Job
+  GROUP operation-attributes-tag
+  ATTR charset attributes-charset utf-8
+  ATTR naturalLanguage attributes-natural-language en
+  ATTR uri printer-uri $uri
+  STATUS successful-ok
+  EXPECT job-id OF-TYPE integer
+}
+{
+  NAME "Send the document"
+  OPERATION Send-Document
+  GROUP operation-attributes-tag
+  ATTR charset attributes-charset utf-8
+  ATTR naturalLanguage attributes-natural-language en
+  ATTR uri printer-uri $uri
+  ATTR integer job-id $job-id
+  ATTR mimeMediaType document-format $filetype
+  ATTR boolean last-document true
+  FILE $filename
+  STATUS successful-ok
+}
+{
+  NAME "Confirm the document was captured"
+  OPERATION Get-Job-Attributes
+  GROUP operation-attributes-tag
+  ATTR charset attributes-charset utf-8
+  ATTR naturalLanguage attributes-natural-language en
+  ATTR uri printer-uri $uri
+  ATTR integer job-id $job-id
+  STATUS successful-ok
+  EXPECT job-state WITH-VALUE 9 REPEAT-NO-MATCH REPEAT-LIMIT 10
+  DISPLAY job-state-reasons
+}

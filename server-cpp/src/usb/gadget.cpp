@@ -33,7 +33,7 @@ struct Cost {
 // Sorted by name, as Go writes the map.
 const std::vector<std::pair<std::string, Cost>> costs = {
 	{"absolute", {1, 1}}, {"audio", {0, 1}}, {"disk", {1, 1}}, {"hid", {3, 3}},
-	{"keyboard", {1, 1}}, {"network", {2, 1}}, {"printer", {1, 1}}, {"relative", {1, 1}}, {"serial", {2, 1}},
+	{"keyboard", {1, 1}}, {"network", {2, 1}}, {"printer", {2, 2}}, {"relative", {1, 1}}, {"serial", {2, 1}},
 };
 Cost cost(const std::string &name)
 {
@@ -407,7 +407,7 @@ std::string gadget_mode_at(const std::string &gadget, std::string &error)
 			while (t.size() > 1 && t.back() == '/') t.pop_back();
 			std::string function = t.substr(t.rfind('/') == std::string::npos ? 0 : t.rfind('/') + 1);
 			if (function.starts_with("rndis.") || function.starts_with("ncm.") || function.starts_with("mass_storage.") ||
-			    function.starts_with("uac1.") || function.starts_with("printer."))
+			    function.starts_with("uac1.") || function == "ffs.ipp")
 				return "normal";
 		}
 	}
@@ -734,7 +734,7 @@ std::string verify_composition_at(const std::string &root, const Composition &s)
 	auto linked = [&](const char *name) { return is_symlink(root + "/configs/c.1/" + name); };
 	if (linked("hid.GS0") != s.keyboard || linked("hid.GS1") != s.relative || linked("hid.GS2") != s.absolute ||
 	    linked("mass_storage.disk0") != s.disk || linked("acm.GS0") != s.serial || linked("uac1.audio0") != s.audio ||
-	    linked("printer.usb0") != s.printer ||
+	    linked("ffs.ipp") != s.printer ||
 	    (linked("rndis.usb0") || linked("ncm.usb0")) != s.network)
 		return "USB functions do not match the requested composition";
 	if (s.disk) {

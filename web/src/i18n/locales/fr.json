@@ -1635,7 +1635,7 @@
         },
         "printer": {
           "title": "Imprimante USB",
-          "description": "Reçoit les travaux PostScript de l’ordinateur connecté."
+          "description": "Recevoir les documents de l’ordinateur connecté via IPP-over-USB."
         }
       },
       "storageIdentity": {
@@ -1652,11 +1652,8 @@
       "confirmNetworkRemovalDescription": "L'ordinateur connecté perd son lien réseau avec NanoKVM, et avec lui toute page ou session SSH qui l'utilise, peut-être celle-ci.",
       "printJobs": {
         "title": "Travaux d’impression",
-        "setup": "Utilisez la description d’imprimante pour CUPS ou configurez un pilote PostScript en ASCII avec Ctrl-D à la fin de chaque travail.",
-        "driver": "Télécharger le PPD",
+        "setup": "Sélectionnez NanoKVM PDF dans la fenêtre d’impression. Actualisez cette liste pour télécharger les fichiers PDF prêts.",
         "empty": "Aucun travail terminé.",
-        "format": "Le dernier travail a été rejeté. Utilisez un pilote PostScript en ASCII.",
-        "large": "Le dernier travail dépassait 16 Mio et a été rejeté.",
         "full": "La file peut contenir quatre travaux. Supprimez-en un et relancez l’impression.",
         "storage": "Impossible d’accéder à la file d’impression."
       }

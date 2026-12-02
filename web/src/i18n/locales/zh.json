@@ -1635,7 +1635,7 @@
         },
         "printer": {
           "title": "USB 打印机",
-          "description": "接收所连接计算机发送的 PostScript 打印任务。"
+          "description": "通过 IPP-over-USB 接收已连接电脑的打印任务。"
         }
       },
       "storageIdentity": {
@@ -1652,11 +1652,8 @@
       "confirmNetworkRemovalDescription": "已连接的电脑将失去与 NanoKVM 的网络连接，以及使用该连接的页面或 SSH 会话，可能包括本页面。",
       "printJobs": {
         "title": "打印任务",
-        "setup": "在 CUPS 中使用此打印机描述文件，或将 PostScript 驱动设置为输出 ASCII，并在每个任务结束时发送 Ctrl-D。",
-        "driver": "下载 PPD",
+        "setup": "在电脑的打印对话框中选择 NanoKVM PDF。刷新此列表即可下载已完成的 PDF 文件。",
         "empty": "没有已完成的任务。",
-        "format": "上一个任务已丢弃。请使用输出 ASCII 的 PostScript 驱动。",
-        "large": "上一个任务超过 16 MiB，已丢弃。",
         "full": "队列最多容纳四个任务。请删除一个任务后重新打印。",
         "storage": "无法访问打印队列。"
       }

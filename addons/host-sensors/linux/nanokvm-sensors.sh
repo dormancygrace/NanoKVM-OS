@@ -233,9 +233,14 @@ limit() {
         timeout "$_t" "$@"
         return
     fi
-    "$@" &
+    # A background command in non-interactive sh otherwise reads /dev/null.
+    if [ -e /proc/self/fd/0 ]; then
+        { "$@" <&3 3<&- & } 3<&0
+    else
+        "$@" </dev/null &
+    fi
     _pid=$!
-    (sleep "$_t"; kill "$_pid" 2>/dev/null) &
+    (sleep "$_t"; kill "$_pid" 2>/dev/null) </dev/null >/dev/null 2>&1 &
     _dog=$!
     wait "$_pid"
     _r=$?

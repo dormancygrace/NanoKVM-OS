@@ -30,6 +30,16 @@ constexpr int accept_quality(std::string_view header, std::string_view type)
 		}
 		return true;
 	};
+	// Commas and semicolons inside a quoted parameter value belong to that value.
+	constexpr auto separator = [](std::string_view s, char delimiter) {
+		bool quoted = false;
+		for (std::size_t i = 0; i < s.size(); ++i) {
+			if (quoted && s[i] == '\\' && i + 1 < s.size()) ++i;
+			else if (s[i] == '"') quoted = !quoted;
+			else if (!quoted && s[i] == delimiter) return i;
+		}
+		return std::string_view::npos;
+	};
 	// "1", "0", "0.5", "0.125": at most three decimals.
 	constexpr auto quality = [](std::string_view q) {
 		if (q.empty() || (q[0] != '0' && q[0] != '1')) return 1000;
@@ -43,15 +53,15 @@ constexpr int accept_quality(std::string_view header, std::string_view type)
 	std::string_view major = type.substr(0, type.find('/'));
 	int found = 0, specific = 0;  // how specific the range was that gave it: 3 the type, 2 type/*, 1 */*
 	while (!header.empty()) {
-		auto comma = header.find(',');
+		auto comma = separator(header, ',');
 		std::string_view item = header.substr(0, comma);
 		header = comma == std::string_view::npos ? std::string_view() : header.substr(comma + 1);
-		auto semicolon = item.find(';');
+		auto semicolon = separator(item, ';');
 		std::string_view range = trim(item.substr(0, semicolon));
 		int q = 1000;
 		bool variant = false, weighted = false;  // a media-type parameter before q; q was seen
 		for (std::string_view rest = semicolon == std::string_view::npos ? std::string_view() : item.substr(semicolon + 1); !rest.empty();) {
-			auto next = rest.find(';');
+			auto next = separator(rest, ';');
 			std::string_view parameter = trim(rest.substr(0, next));
 			rest = next == std::string_view::npos ? std::string_view() : rest.substr(next + 1);
 			auto equals = parameter.find('=');
@@ -86,6 +96,7 @@ static_assert(!prefers_over_json("application/json, image/jpeg;q=0", "image/jpeg
 static_assert(accept_quality("image/*;q=0.8, IMAGE/JPEG ; Q=0.25, */*;q=0.1", "image/jpeg") == 250 && accept_quality("image/*;q=0.8, */*;q=0.1", "image/jpeg") == 800);
 static_assert(!prefers_over_json("image/jpeg;profile=alternate, image/jpeg;q=0, application/json;q=0.8", "image/jpeg"));
 static_assert(accept_quality("image/jpeg;profile=x", "image/jpeg") == 0 && accept_quality("image/jpeg;q=0.5;ext=1", "image/jpeg") == 500);
+static_assert(!prefers_over_json(R"(text/plain;note="quote\", image/jpeg, a;b", image/jpeg;q=0, application/json;q=0.8)", "image/jpeg"));
 static_assert(accept_quality("text/html, */*;q=0.125", "application/octet-stream") == 125 && accept_quality("text/html", "application/octet-stream") == 0);
 
 } // namespace nkos::http

@@ -105,6 +105,8 @@ struct State {
 	bool finished = false;  // process exited, input released and files cleaned
 	std::deque<Prompt> prompts;
 	bool cancel = false;  // the page cancelled the running prompt
+	// The worker has taken a prompt and has not reported it over (typing.stop) yet.
+	bool running = false;
 
 	// The running prompt: its number while it takes tool calls (0: none does), the calls that have not returned
 	// (of this run or an earlier one) and how many of them send input, the operations they registered, its steps
@@ -726,7 +728,9 @@ void worker(std::shared_ptr<State> s)
 		}
 		Prompt prompt = std::move(s->prompts.front());
 		s->prompts.pop_front();
+		s->running = true;
 		run_prompt(s, lock, prompt);
+		s->running = false;
 	}
 	// Teardown: the run's tools and the input first, the process, the files; then the agent is finished. The chat
 	// gives up the input only when every call that sends input has returned (its own cleanup included) and the
@@ -792,9 +796,14 @@ public:
 				s_->cv.notify_all();
 			}
 		} else if (type == "message.cancel") {
-			// The running prompt's request sends session/cancel and bounds it.
+			// The running prompt's request sends session/cancel and bounds it; that prompt is reported over when
+			// its run has ended, tools and input included.
+			bool waiting = !s_->prompts.empty();
 			s_->prompts.clear();
 			s_->cancel = true;
+			// A prompt that only waited (the worker had not taken it yet) ends here, and nothing else would say
+			// so: the page has shown it as running since it sent it.
+			if (waiting && !s_->running) send(*s_, "typing.stop", Value::object());
 			s_->cv.notify_all();
 		}
 		return true;

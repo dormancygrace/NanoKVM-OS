@@ -2728,12 +2728,14 @@
       "label": "智能体角色"
     },
     "send": "发送",
+    "stop": "停止任务",
     "cancel": "取消",
     "status": {
       "connecting": "正在连接 Gateway...",
       "connected": "ZeroClaw 会话已连接",
       "disconnected": "ZeroClaw 会话已关闭",
       "stopped": "已发送停止请求",
+      "stopFailed": "无法发送停止请求",
       "runtimeStarted": "ZeroClaw 运行时已启动",
       "runtimeStartFailed": "启动 ZeroClaw 运行时失败",
       "runtimeStopped": "ZeroClaw 运行时已停止",

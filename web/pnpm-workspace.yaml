@@ -1,7 +1,6 @@
 allowBuilds:
   esbuild: true
   msw: true
-# GHSA-g3hv-75wg-m249: eslint and typescript-eslint still ask for
-# minimatch ^10, which is affected below 11.0.1 (dev tooling only).
+# ESLint tooling still requests minimatch 10. Keep its shared override on a patched release.
 overrides:
-  minimatch: 11.0.3
+  minimatch: 11.0.10

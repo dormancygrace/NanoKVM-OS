@@ -499,6 +499,25 @@ int main(int argc, char **argv)
 		CHECK(finished());
 	}
 	{
+		// Stop pressed right after a prompt was sent: whether the worker had taken the prompt or it was still
+		// waiting, the page is told once that it is over. (A prompt that only waited used to end without a word,
+		// and the page stayed busy.)
+		mode("cancel");
+		auto c = open("chat-stop-early01");
+		for (int i = 1; i <= 20; i++) {
+			c->prompt("work");
+			c->cancel();
+			CHECK(c->stopped(i, 5s), std::to_string(i));
+		}
+		std::this_thread::sleep_for(300ms);
+		{
+			std::lock_guard l(c->mu);
+			CHECK(c->stops == 20, std::to_string(c->stops));
+		}
+		c->close();
+		CHECK(finished());
+	}
+	{
 		// Eight connections at once: an agent registers only when no other is unfinished.
 		mode("ok");
 		std::atomic<int> opened{0}, overlaps{0}, live{0};

@@ -2728,12 +2728,14 @@
       "label": "エージェントの役割"
     },
     "send": "送信",
+    "stop": "タスクを停止",
     "cancel": "キャンセル",
     "status": {
       "connecting": "ゲートウェイに接続しています...",
       "connected": "ZeroClaw セッションが接続されました",
       "disconnected": "ZeroClaw セッションが終了しました",
       "stopped": "停止要求が送信されました",
+      "stopFailed": "停止要求を送信できませんでした",
       "runtimeStarted": "ZeroClaw ランタイムが開始されました",
       "runtimeStartFailed": "ZeroClaw ランタイムの開始に失敗しました",
       "runtimeStopped": "ZeroClaw ランタイムが停止しました",

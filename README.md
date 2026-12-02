@@ -194,7 +194,7 @@ Receiver-specific features, including higher resolutions and programmable EDID, 
 
 The [latest SD image page](https://dormancygrace.github.io/NanoKVM-OS/latest-image/) always points to the newest published image. An application-only release does not replace it.
 
-1. Open that page and download the image ZIP and `SHA256SUMS` from the same image release.
+1. Open that page and download the image ZIP and its checksum manifest from the same release.
 2. Verify the ZIP checksum, extract the `.img` and flash it to an SD card of at least **1 GB** (**2 GB or larger** recommended). Flashing replaces the card's existing installation and data.
 3. Boot NanoKVM, allow automatic board selection and its restart to finish, then open `https://DEVICE-IP/`.
 4. Sign in with **admin / admin** and set a new password when prompted. For the administrator, this also sets the Linux root password used by SSH. SSH is disabled by default.

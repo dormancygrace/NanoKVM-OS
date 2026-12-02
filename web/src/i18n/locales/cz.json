@@ -2326,12 +2326,14 @@
       "label": "Role agenta"
     },
     "send": "Odeslat",
+    "stop": "Zastavit úlohu",
     "cancel": "Zrušit",
     "status": {
       "connecting": "Připojování k bráně…",
       "connected": "Relace ZeroClaw připojena",
       "disconnected": "Relace ZeroClaw uzavřena",
       "stopped": "Požadavek na zastavení odeslán",
+      "stopFailed": "Požadavek na zastavení se nepodařilo odeslat",
       "runtimeStarted": "Běhové prostředí ZeroClaw spuštěno",
       "runtimeStartFailed": "Nezdařilo se spustit běhové prostředí ZeroClaw",
       "runtimeStopped": "Běhové prostředí ZeroClaw zastaveno",

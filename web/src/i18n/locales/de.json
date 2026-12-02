@@ -2728,12 +2728,14 @@
       "label": "Agentenrolle"
     },
     "send": "Senden",
+    "stop": "Aufgabe stoppen",
     "cancel": "Abbrechen",
     "status": {
       "connecting": "Verbindung zum Gateway wird hergestellt...",
       "connected": "ZeroClaw Sitzung verbunden",
       "disconnected": "ZeroClaw Sitzung geschlossen",
       "stopped": "Stoppanforderung gesendet",
+      "stopFailed": "Die Stoppanforderung konnte nicht gesendet werden",
       "runtimeStarted": "ZeroClaw Runtime gestartet",
       "runtimeStartFailed": "ZeroClaw Runtime konnte nicht gestartet werden",
       "runtimeStopped": "ZeroClaw Runtime gestoppt",

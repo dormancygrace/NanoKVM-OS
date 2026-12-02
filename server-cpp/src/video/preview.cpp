@@ -5,6 +5,7 @@
 #include "common/base64.hpp"
 #include "common/image.hpp"
 #include "common/loop.hpp"
+#include "http/accept.hpp"
 #include "system/failsafe.hpp"
 #include "video/hdmi.hpp"
 #include "video/screen.hpp"
@@ -34,29 +35,42 @@ constexpr auto retry = 200ms;
 
 struct Preview {
 	std::string state;  // ok, disabled, no-signal, unavailable; empty: none yet
-	std::string jpeg;   // base64
+	std::string jpeg;   // the picture's bytes
 	int width = 0, height = 0;
 };
 
 Preview last;
 Clock::time_point last_at;
 std::uint64_t last_capture = 0;
+// A request for the preview: its handle, and whether it takes the picture as it is (Accept: image/jpeg).
+struct Asked {
+	std::uint64_t id = 0;
+	bool image = false;
+};
 // Requests waiting for the picture being taken.
-std::vector<std::uint64_t> waiting;
+std::vector<Asked> waiting;
 bool taking = false;
 
 std::uint64_t capture_generation() { return hdmi::capture_switches() + watermark::changes(); }
 
+// The answer in JSON. With a picture it carries it as base64: for a caller that did not ask for the picture itself.
 std::string json(const Preview &p)
 {
 	if (p.state != "ok") return std::format("{{\"state\":\"{}\"}}", p.state);
-	return std::format("{{\"state\":\"ok\",\"jpeg\":\"{}\",\"width\":{},\"height\":{}}}", p.jpeg, p.width, p.height);
+	return std::format("{{\"state\":\"ok\",\"jpeg\":\"{}\",\"width\":{},\"height\":{}}}", base64::encode(p.jpeg), p.width, p.height);
 }
 
-void answer(std::uint64_t id, const Preview &p)
+void answer(const Asked &asked, const Preview &p)
 {
+	std::uint64_t id = asked.id;
 	http::Response out;
 	out.set_header("Cache-Control", "no-store");
+	if (asked.image && p.state == "ok") {
+		// The picture as it is: no base64, no JSON around it. The other states stay JSON, which says the state.
+		out.content_type = "image/jpeg";
+		out.body = p.jpeg;
+		return http::complete(id, std::move(out));
+	}
 	api::send(out, 0, "success", json(p));
 	http::complete(id, std::move(out));
 }
@@ -156,9 +170,9 @@ struct Take : std::enable_shared_from_this<Take> {
 			// Encoding a 640x360 picture takes tens of milliseconds: off the loop.
 			loop::blocking([self = shared_from_this(), planes = std::move(planes), w, h] {
 				auto jpeg = to_jpeg(planes, w, h);
-				loop::post([self, jpeg = std::move(jpeg), w, h] {
+				loop::post([self, jpeg = std::move(jpeg), w, h]() mutable {
 					if (!jpeg) return self->finish(Preview{"unavailable"});
-					self->finish(Preview{"ok", base64::encode(*jpeg), w, h});
+					self->finish(Preview{"ok", std::move(*jpeg), w, h});
 				});
 			});
 			return;
@@ -194,7 +208,7 @@ void take(std::function<void(Preview)> done)
 	}
 }
 
-void request(std::uint64_t id)
+void request(const Asked &id)
 {
 	std::uint64_t capture = capture_generation();
 	if (last_capture != capture) {
@@ -223,7 +237,7 @@ void request(std::uint64_t id)
 		}
 		auto ids = std::move(waiting);
 		waiting.clear();
-		for (auto i : ids) answer(i, p);
+		for (const auto &i : ids) answer(i, p);
 	});
 }
 
@@ -234,7 +248,8 @@ void add_routes(http::Router &router)
 	router.add("GET", "/api/vm/screen/preview", auth::guarded([](http::Request &req, http::Response &res) {
 		if (!system::failsafe::require_video(res)) return;
 		res.pending = true;
-		request(req.id);
+		// The picture itself for a request that would rather have it than JSON; JSON for every other one.
+		request({req.id, http::prefers_over_json(req.header("accept"), "image/jpeg")});
 	}));
 }
 

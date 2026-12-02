@@ -45,7 +45,8 @@ from pathlib import Path
 from urllib.parse import quote, urlsplit
 
 import addon_packages
-from release_assets import OS_TAG as VERSION, STORAGE_PREFIX, STORAGE_MARKER, storage_tag, image_versions
+from release_assets import (OS_TAG as VERSION, STORAGE_PREFIX, STORAGE_MARKER,
+                            storage_tag, image_versions, public_checksum_name)
 
 ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = 'dormancygrace/NanoKVM-OS'
@@ -235,9 +236,12 @@ def install_link(published):
         image = next((a for a in public_assets if (versions := image_versions(a['name']))
                       and versions[1] == release['tag_name']), None)
         if image:
-            sums = next(a for a in public_assets if a['name'] == 'SHA256SUMS')
+            downloads = {a['name']: a['browser_download_url'] for a in public_assets}
+            sums_name = public_checksum_name(release['tag_name'])
+            if sums_name not in downloads:
+                sums_name = 'SHA256SUMS'
             return (f'\n<p>To install on a new SD card: <a href="{escape(image["browser_download_url"])}">'
-                    f'{escape(image["name"])}</a> (<a href="{escape(sums["browser_download_url"])}">SHA256SUMS</a>), '
+                    f'{escape(image["name"])}</a> (<a href="{escape(downloads[sums_name])}">{escape(sums_name)}</a>), '
                     f'from release {escape(release["tag_name"])}. It updates itself to the current release.</p>')
     return ''
 

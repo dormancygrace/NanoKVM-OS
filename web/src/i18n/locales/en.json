@@ -3125,12 +3125,14 @@
       "label": "Agent role"
     },
     "send": "Send",
+    "stop": "Stop the task",
     "cancel": "Cancel",
     "status": {
       "connecting": "Connecting…",
       "connected": "ZeroClaw session connected",
       "disconnected": "ZeroClaw session closed",
       "stopped": "Stop request sent",
+      "stopFailed": "The stop request could not be sent",
       "runtimeStarted": "ZeroClaw runtime started",
       "runtimeStartFailed": "Failed to start ZeroClaw runtime",
       "runtimeStopped": "ZeroClaw runtime stopped",

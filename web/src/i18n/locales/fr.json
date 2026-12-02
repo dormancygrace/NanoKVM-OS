@@ -2728,12 +2728,14 @@
       "label": "Rôle de l'agent"
     },
     "send": "Envoyer",
+    "stop": "Arrêter la tâche",
     "cancel": "Annuler",
     "status": {
       "connecting": "Connexion à la passerelle...",
       "connected": "Session ZeroClaw connectée",
       "disconnected": "Session ZeroClaw fermée",
       "stopped": "Demande d'arrêt envoyée",
+      "stopFailed": "Impossible d’envoyer la demande d’arrêt",
       "runtimeStarted": "Runtime ZeroClaw démarré",
       "runtimeStartFailed": "Échec du démarrage du runtime ZeroClaw",
       "runtimeStopped": "Runtime ZeroClaw arrêté",

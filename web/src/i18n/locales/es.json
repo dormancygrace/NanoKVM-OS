@@ -2728,12 +2728,14 @@
       "label": "Rol del agente"
     },
     "send": "Enviar",
+    "stop": "Detener la tarea",
     "cancel": "Cancelar",
     "status": {
       "connecting": "Conectándose a la puerta de enlace...",
       "connected": "Sesión de ZeroClaw conectada",
       "disconnected": "Sesión de ZeroClaw cerrada",
       "stopped": "Solicitud de detención enviada",
+      "stopFailed": "No se pudo enviar la solicitud de detención",
       "runtimeStarted": "Tiempo de ejecución de ZeroClaw iniciado",
       "runtimeStartFailed": "Error al iniciar el tiempo de ejecución de ZeroClaw",
       "runtimeStopped": "Tiempo de ejecución de ZeroClaw detenido",

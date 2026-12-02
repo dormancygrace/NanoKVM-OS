@@ -2982,12 +2982,14 @@
       "label": "Роль агента"
     },
     "send": "Отправить",
+    "stop": "Остановить задачу",
     "cancel": "Отмена",
     "status": {
       "connecting": "Подключение к шлюзу…",
       "connected": "Сеанс ZeroClaw подключен",
       "disconnected": "Сеанс ZeroClaw отключен",
       "stopped": "Запрос на остановку отправлен",
+      "stopFailed": "Не удалось отправить запрос на остановку",
       "runtimeStarted": "Runtime ZeroClaw запущен",
       "runtimeStartFailed": "Не удалось запустить runtime ZeroClaw",
       "runtimeStopped": "Runtime ZeroClaw остановлен",

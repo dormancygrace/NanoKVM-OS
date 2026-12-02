@@ -512,8 +512,9 @@ std::uint8_t State::control_record(const std::string &id, const std::uint8_t *re
 		// The writers run the reports in order; the last answer decides the record.
 		struct Progress {
 			std::size_t left = 0;
-			bool ok = true;         // no failure the session must be told of
-			bool delivered = true;  // every report reached the computer
+			bool ok = true;          // no failure the session must be told of
+			bool delivered = true;   // every report reached the computer
+			bool partly = false;     // some report reached the computer
 		};
 		auto progress = std::make_shared<Progress>();
 		progress->left = reports.size();
@@ -551,7 +552,8 @@ std::uint8_t State::control_record(const std::string &id, const std::uint8_t *re
 					log::warn("RustDesk: a {} pointer report was not taken by the computer in time: {}",
 					          kind == Kind::absolute ? "absolute" : "relative", failure->what);
 				}
-				if (!ok) progress->delivered = false;
+				if (ok) progress->partly = true;
+				else progress->delivered = false;
 				if (!ok && !unread) progress->ok = false;
 				if (--s->inflight == 0 && s->closed) release_session(s);
 				if (--progress->left > 0) return;
@@ -562,9 +564,13 @@ std::uint8_t State::control_record(const std::string &id, const std::uint8_t *re
 					else status = wire::status_failed;
 					log::error("RustDesk HID report failed: record={} status={}", kind_byte, status);
 				}
+				// The reservation follows what the computer took: all of it, a failure, none of it, or the first
+				// reports only (a split move), in which case this kind holds what s->held recorded from the taken
+				// reports and the writer's confirmed release.
 				if (progress->delivered) reservation->complete(true);
 				else if (!progress->ok) reservation->complete(false);
-				else reservation->retire();
+				else if (!progress->partly) reservation->retire();
+				else reservation->complete_holding(s->held.contains(kind));
 				pending->set(status);
 			};
 			if (kind == Kind::keyboard) s->lane->keyboard(std::move(r));

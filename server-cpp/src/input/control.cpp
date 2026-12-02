@@ -564,6 +564,13 @@ void Reservation::complete(bool success)
 	session_->complete(generation_, kind_, held_, success, start_cooldown_);
 }
 
+void Reservation::complete_holding(bool held)
+{
+	if (done_ || !session_) return;
+	done_ = true;
+	session_->complete(generation_, kind_, held, true, start_cooldown_ || !held);
+}
+
 void Reservation::retire()
 {
 	if (done_ || !session_) return;

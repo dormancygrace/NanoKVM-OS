@@ -228,12 +228,13 @@ def pin_changes(source, result, root=ROOT):
         if build != (root / build_path).read_text():
             files[build_path] = build
         if name == 'openssl':
-            # Only the versioned virtual packages track upstream. Leave SONAMEs and revisions alone.
+            # The package revision starts at zero for each upstream release. Virtual packages keep their alias revision.
             path = 'firmware/alpine/packages/nanokvm-openssl3/APKBUILD'
             text = (root / path).read_text()
             provides = re.findall(r'^provides="([^"\n]*)"$', text, re.MULTILINE)
             if len(provides) != 1:
                 raise ValueError('Expected one provides assignment in ' + path)
+            text = publisher.replace_once(text, r'^pkgrel=[0-9]+$', 'pkgrel=0')
             entries = provides[0].split()
             for package in ('openssl', 'openssl3', 'libcrypto3', 'libssl3', 'cmd:openssl'):
                 matches = [i for i, entry in enumerate(entries) if entry.partition('=')[0] == package]

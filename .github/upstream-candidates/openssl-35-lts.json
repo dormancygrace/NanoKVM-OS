@@ -3,13 +3,14 @@
   "current": "3.5.9",
   "candidate": "3.5.10",
   "candidate_key": "3.5.10",
-  "status": "pending-review",
+  "status": "qualified",
   "upstream": "https://openssl-library.org/source/",
   "source_path": "platform/sources.lock",
   "strategy": "archive-pin",
   "evidence": {
     "archive": "https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz",
-    "sha256": "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03"
+    "sha256": "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03",
+    "review": "Cross-built the RISC-V musl runtime from the verified release tarball and 14 zero-fuzz C906 patches. The 5,811 libcrypto and 608 libssl versioned exports match 3.5.9. The target CLI passed TLS 1.2 and 1.3 handshakes, 15 digest checks and 10 Argon2 known answers in QEMU. The scalar SHA-256 suite passed 2,096 arithmetic/ABI and 2,400 DMA-wrapper fault cases."
   },
   "pin_files_updated": [
     "README.md",

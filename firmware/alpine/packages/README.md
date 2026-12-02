@@ -155,29 +155,23 @@ replace the patches and refresh the symbol list.
 ## OpenSSL runtime
 
 `nanokvm-openssl3` replaces Alpine's `openssl`, `libssl3` and `libcrypto3`
-with the unmodified OpenSSL 3.5.10 LTS sources pinned in `platform/sources.lock`.
+with OpenSSL 3.5.10 LTS from `platform/sources.lock` and the NanoKVM C906 patches.
 It provides their package names and ABI3 SONAMEs, so curl, OpenSSH and apk
 continue to use their existing linkage. As with `nanokvm-zlib`, the release depends on the named
-NanoKVM package at its selected minimum revision.
+NanoKVM package at its exact tested version and revision.
 Alpine development, static and FIPS packages require an exact upstream package
 version and are not supplied by this runtime package.
 
-`scripts/build-openssl.py` uses the shared C906 profile with `-O3`, disables
-compiler vectorization, removes `xtheadvector` from the baseline ISA, and uses
-scalar inline memory operations. Upstream
-assembly and runtime CPU dispatch are retained; no NanoKVM crypto assembly,
-CryptoDMA hook or engine activation is added. Alpine's feature switches and
-configuration paths are retained. The package contains the legacy provider and
-built engines, plus the build flags and pinned-source metadata under
-`/usr/share/nanokvm/openssl/`.
+`scripts/build-openssl.py` applies the patches under `firmware/crypto/openssl-c906/` and builds with the
+C906 `-O3` profile. The profile enables the T-Head vector extension for the explicit vector routines and
+disables compiler auto-vectorization. The runtime includes the legacy provider and records the build
+flags, upstream checksum and applied patch digests under `/usr/share/nanokvm/openssl/`.
 
 The pin follows the OpenSSL 3.5 LTS branch, supported upstream through
 8 April 2030. The provided package revision `r100` only outranks
 Alpine revisions of the same upstream version. Provider priority does not pin
-a newer versioned alias. The named `nanokvm-openssl3>=...` dependency in
-`nanokvm-release` keeps the selected runtime installed even when Alpine offers
-a higher upstream version; signed APK tests cover that case during fresh
-installation and upgrade. Requests requiring a newer library version fail
+a newer versioned alias. The exact `nanokvm-openssl3` dependency in
+`nanokvm-release` keeps the selected runtime installed across upgrades. Requests requiring a newer library version fail
 until NanoKVM publishes a compatible runtime. Do not raise the provided version
 without updating the source.
 

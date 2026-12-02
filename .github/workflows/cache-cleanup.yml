@@ -15,6 +15,7 @@ on:
   # Fork PR caches belong to the base repository. Use its workflow/token only;
   # never check out or execute PR code in this workflow.
   pull_request_target:
+    branches-ignore: [v4]
     types: [closed]
   schedule:
     # Daily: main fills about 1 GB a day.

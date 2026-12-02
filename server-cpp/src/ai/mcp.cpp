@@ -595,7 +595,7 @@ struct ToolResult {
 	std::string tool_error;     // toolError(...) with the output
 	bool has_output = false;
 	Value output;
-	std::string image_base64;  // the screenshot's content instead of the output's text
+	std::string jpeg;  // the screenshot's picture: the content instead of the output's text
 };
 
 ToolResult go_error(std::string e)
@@ -621,18 +621,32 @@ ToolResult ok_result()
 	return with_output(v);
 }
 
-std::string encode_result(const ToolResult &r)
+// The answer to a tools/call: the JSON-RPC envelope with the result written into it, once. A screenshot goes in as
+// base64, which MCP's image content is: encoded in place, with no string of it in between and no pass for JSON
+// escapes, which its alphabet does not need.
+std::string tool_response(const Id &id, const ToolResult &r)
 {
-	if (!r.error.empty() || (!r.has_output && r.tool_error.empty()))
-		return R"({"content":[{"type":"text","text":)" + json::quote(r.error) + R"(}],"isError":true})";
-	std::string out = json::marshal(r.output);
-	std::string content;
-	if (!r.tool_error.empty()) content = R"([{"type":"text","text":)" + json::quote(r.tool_error) + "}]";
-	else if (!r.image_base64.empty()) content = R"([{"type":"image","mimeType":"image/jpeg","data":)" + json::quote(r.image_base64) + "}]";
-	else content = R"([{"type":"text","text":)" + json::quote(out) + "}]";
-	std::string result = "{\"content\":" + content + ",\"structuredContent\":" + out;
-	if (!r.tool_error.empty()) result += ",\"isError\":true";
-	return result + "}";
+	std::string out = "{\"jsonrpc\":\"2.0\",\"id\":" + id.json() + ",\"result\":";
+	if (!r.error.empty() || (!r.has_output && r.tool_error.empty())) {
+		out += R"({"content":[{"type":"text","text":)" + json::quote(r.error) + R"(}],"isError":true})";
+		return out + "}";
+	}
+	std::string structured = json::marshal(r.output);
+	if (!r.tool_error.empty()) {
+		out += R"({"content":[{"type":"text","text":)" + json::quote(r.tool_error) + "}]";
+	} else if (!r.jpeg.empty()) {
+		static constexpr std::string_view head = R"({"content":[{"type":"image","mimeType":"image/jpeg","data":")";
+		out.reserve(out.size() + head.size() + base64::encoded_size(r.jpeg.size()) + structured.size() + 64);
+		out += head;
+		base64::append(out, r.jpeg);
+		out += "\"}]";
+	} else {
+		out += R"({"content":[{"type":"text","text":)" + json::quote(structured) + "}]";
+	}
+	out += ",\"structuredContent\":";
+	out += structured;
+	if (!r.tool_error.empty()) out += ",\"isError\":true";
+	return out + "}}";
 }
 
 int clamp_int(long long v, long long lo, long long hi) { return static_cast<int>(std::clamp(v, lo, hi)); }
@@ -1303,7 +1317,7 @@ ToolResult screenshot(Call &c)
 		return r;
 	}
 	auto r = with_output(shot_output(s, s.message));
-	r.image_base64 = base64::encode(s.jpeg);
+	r.jpeg = std::move(s.jpeg);
 	return r;
 }
 
@@ -1763,24 +1777,24 @@ std::string handle_call(Session &s, const Message &m)
 			// A tool that exists but is not this caller's says why: a model then tells the user instead of trying
 			// other names.
 			if (s.caller.allowed && tools::find(name) && !s.caller.allowed(name))
-				return response_ok(m.id, encode_result(go_error("the tool " + name + " is not allowed for this client (Settings > AI > Tools)")));
+				return tool_response(m.id, go_error("the tool " + name + " is not allowed for this client (Settings > AI > Tools)"));
 			return response_error(m.id, -32602, "unknown tool " + text::quote(name));
 		}
 		Value args = Value::object();
 		if (const Value *a = params.get("arguments"); a && !a->is_null()) {
 			if (!a->is_object()) {
 				ToolResult r = go_error("validating \"arguments\": \"arguments\" must be an object");
-				return response_ok(m.id, encode_result(r));
+				return tool_response(m.id, r);
 			}
 			args = *a;
 		}
 		if (auto e = validate(args, it->input_schema, ""); !e.empty())
-			return response_ok(m.id, encode_result(go_error("validating \"arguments\": " + e)));
+			return tool_response(m.id, go_error("validating \"arguments\": " + e));
 		if (s.caller.admit)
-			if (auto refusal = s.caller.admit(name, args); !refusal.empty()) return response_ok(m.id, encode_result(go_error(refusal)));
+			if (auto refusal = s.caller.admit(name, args); !refusal.empty()) return tool_response(m.id, go_error(refusal));
 		ToolResult result = run_tool(name, s.devices, args, s.caller);
-		if (s.caller.done) s.caller.done(name, args, result.error.empty() && result.tool_error.empty(), result.image_base64);
-		return response_ok(m.id, encode_result(result));
+		if (s.caller.done) s.caller.done(name, args, result.error.empty() && result.tool_error.empty(), result.jpeg);
+		return tool_response(m.id, result);
 	}
 	return response_error(m.id, -32601, "method not found: " + text::quote(method));
 }

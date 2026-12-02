@@ -68,7 +68,7 @@ export function createObservationMessage(observation: GatewayObservation): Agent
     id: observation.id,
     kind: 'observation',
     text: observation.text,
-    imageBase64: observation.imageBase64,
+    imageUrl: observation.imageUrl,
     createdAt: Date.now()
   };
 }
@@ -80,7 +80,7 @@ export function retainLatestObservationScreenshot(
 
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
-    if (message.kind === 'observation' && message.imageBase64) {
+    if (message.kind === 'observation' && message.imageUrl) {
       latestObservationIndex = index;
       break;
     }
@@ -91,17 +91,13 @@ export function retainLatestObservationScreenshot(
   }
 
   return messages.map((message, index) => {
-    if (
-      message.kind !== 'observation' ||
-      !message.imageBase64 ||
-      index === latestObservationIndex
-    ) {
+    if (message.kind !== 'observation' || !message.imageUrl || index === latestObservationIndex) {
       return message;
     }
 
     return {
       ...message,
-      imageBase64: undefined,
+      imageUrl: undefined,
       raw: undefined
     };
   });

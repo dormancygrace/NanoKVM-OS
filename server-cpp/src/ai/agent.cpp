@@ -471,7 +471,6 @@ struct ScreenshotQuery {
 };
 
 struct Meta {
-	std::string image_base64;
 	std::uint16_t source_width = 0, source_height = 0, capture_width = 0, capture_height = 0;
 };
 
@@ -1014,7 +1013,7 @@ void mcp_handler(http::Request &req, http::Response &res, std::uint64_t ticket)
 	caller.end = [&](const std::shared_ptr<control::Cancel> &cancel) {
 		std::erase_if(operations, [&](const auto &op) { return op->cancel == cancel; });
 	};
-	caller.done = [&](const std::string &tool, const Value &arguments, bool ok, const std::string &image_base64) {
+	caller.done = [&](const std::string &tool, const Value &arguments, bool ok, const std::string &jpeg) {
 		std::string sid;
 		std::optional<Error> serr;
 		auto session = active_session(req, sid, serr);
@@ -1025,14 +1024,27 @@ void mcp_handler(http::Request &req, http::Response &res, std::uint64_t ticket)
 			down = session->downstream;
 		}
 		if (!down) return;
-		if (tool == "screenshot" && ok && !image_base64.empty()) {
-			// The page shows what the agent saw.
+		if (tool == "screenshot" && ok && !jpeg.empty()) {
+			// The page shows what the agent saw. The message says a picture follows; the picture is the next
+			// binary message, as its bytes: only screenshots are sent as binary messages, so the page pairs them.
+			// The two are queued as one: another screenshot that ends at the same moment (the handlers run on
+			// several threads) cannot put its message between them.
 			Value payload = Value::object();
 			payload.set("content", Value::string("screenshot captured"));
-			payload.set("image_base64", Value::string(image_base64));
-			payload.set("mime_type", Value::string("image/jpeg"));
-			if (!down->send_text(gateway_message("observation", new_uuid(), sid, now_ms(), payload)))
-				log::warn("failed to deliver the agent observation message");
+			bool sent;
+			if (down->takes_bytes()) {
+				Value image = Value::object();
+				image.set("mime_type", Value::string("image/jpeg"));
+				image.set("bytes", Value::number(static_cast<double>(jpeg.size())));
+				payload.set("image", image);
+				sent = down->send_with_bytes(gateway_message("observation", new_uuid(), sid, now_ms(), payload), jpeg);
+			} else {
+				// A page that did not ask for bytes: the picture as base64 in the message, as before.
+				payload.set("image_base64", Value::string(base64::encode(jpeg)));
+				payload.set("mime_type", Value::string("image/jpeg"));
+				sent = down->send_text(gateway_message("observation", new_uuid(), sid, now_ms(), payload));
+			}
+			if (!sent) log::warn("failed to deliver the agent observation message");
 			return;
 		}
 		// The page's overlay follows the pointer: where a click or an absolute move went, where a drag ended. Not

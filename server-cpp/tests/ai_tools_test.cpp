@@ -5,6 +5,7 @@
 #include "ai/mcp.hpp"
 #include "ai/tools.hpp"
 #include "check.hpp"
+#include "common/base64.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -204,8 +205,10 @@ int main(int argc, char **argv)
 		return std::make_shared<control::Cancel>();
 	};
 	agent.end = [&](const std::shared_ptr<control::Cancel> &) { ended++; };
+	std::string last_picture;
 	agent.done = [&](const std::string &tool, const json::Value &, bool ok, const std::string &image) {
 		events.push_back(tool + (ok ? " ok" : " failed") + (image.empty() ? "" : " image"));
+		if (!image.empty()) last_picture = image;
 	};
 
 	// Listed: what the agent is allowed, by the same descriptions the MCP clients get.
@@ -228,6 +231,9 @@ int main(int argc, char **argv)
 	// A screenshot is the caller's own capture; the caller is told, with the picture.
 	std::string shot = call(devices, agent, "screenshot");
 	CHECK(captures == 1 && has(shot, R"("type":"image")") && !has(shot, "isError") && events.back() == "screenshot ok image", shot);
+	// (in the answer the picture is base64, MCP's image content; the caller is given its bytes)
+	CHECK(has(shot, R"("mimeType":"image/jpeg","data":")" + base64::encode("\xff\xd8jpeg") + R"("}],"structuredContent":{)") && shot.ends_with("}}"), shot);
+	CHECK(last_picture == "\xff\xd8jpeg");
 
 	// Input needs the caller's mode: off, the tool says so and nothing is written.
 	std::ofstream(control::mode_file) << "off\n";

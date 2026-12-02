@@ -149,8 +149,8 @@ struct Caller {
 	// end is called with it when the call is over. Unset: the AI operation slot (input/control.hpp).
 	std::function<std::shared_ptr<input::control::Cancel>(input::control::OperationKind kind, std::string &error)> begin;
 	std::function<void(const std::shared_ptr<input::control::Cancel> &operation)> end;
-	// A tool call ended: its arguments, whether it succeeded and the picture a screenshot gave (base64 JPEG).
-	std::function<void(const std::string &tool, const json::Value &arguments, bool ok, const std::string &image_base64)> done;
+	// A tool call ended: its arguments, whether it succeeded and the picture a screenshot gave (the JPEG's bytes).
+	std::function<void(const std::string &tool, const json::Value &arguments, bool ok, const std::string &jpeg)> done;
 };
 
 // --- The endpoint ---

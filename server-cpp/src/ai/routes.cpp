@@ -415,11 +415,26 @@ struct Downstream : agent::Link {
 		std::atomic<bool> open{true};
 	};
 	std::shared_ptr<State> state = std::make_shared<State>();
+	bool binary = false;  // the page said so when it opened the socket (binary=1); set before the socket is used
+	bool takes_bytes() const override { return binary; }
+	// The messages are made here, on the caller's thread: the one copy of the data on its way to the socket.
 	bool send_text(const std::string &data) override
 	{
 		if (!state->open) return false;
-		loop::post([s = state, data] {
-			if (s->open && s->ws && !s->ws->closing()) s->ws->send(http::make_message(data, false));
+		loop::post([s = state, message = http::make_message(data, false)] {
+			if (s->open && s->ws && !s->ws->closing()) s->ws->send(message);
+		});
+		return true;
+	}
+	// One job of the loop queues both: tool calls end on several threads at once, and two jobs would let another
+	// call's text come between a text and its bytes (the page pairs them by their order).
+	bool send_with_bytes(const std::string &text, std::string_view bytes) override
+	{
+		if (!state->open) return false;
+		loop::post([s = state, head = http::make_message(text, false), body = http::make_message(bytes, true)] {
+			if (!s->open || !s->ws || s->ws->closing()) return;
+			s->ws->send(head);
+			if (!s->ws->closing()) s->ws->send(body);
 		});
 		return true;
 	}
@@ -726,6 +741,9 @@ void add_routes(http::Router &router)
 		}
 		auto relay = std::make_shared<Relay>();
 		relay->session = session;
+		// A page that reads screenshots as binary messages says so. One from before (still open across a server
+		// update, it reconnects) does not, and gets them the way it reads them.
+		relay->downstream->binary = req.query_value("binary") == "1";
 		return relay;
 	}, admin));
 

@@ -118,9 +118,10 @@ struct LoginRsp {
 void finish_login(const std::shared_ptr<Call> &call, const User &user)
 {
 	clear_login_attempt(call->client, user.username);
-	std::string token = generate(user.username, user.token_version);
-	set_cookie(*call, token);
-	if (call->return_token) api::ok(call->response, LoginRsp{token});
+	auto token = generate(user.username, user.token_version);
+	if (!token) return fail(call, 0ms, -1, "Failed to sign session token");
+	set_cookie(*call, *token);
+	if (call->return_token) api::ok(call->response, LoginRsp{*token});
 	else api::ok(call->response);
 	log::info("user logged in: {}", user.username);
 	nkos::notify::login_succeeded(user.username, call->address);
@@ -469,9 +470,10 @@ void change_password(Request &req, Response &res)
 					api::ok(call->response);
 					return finish(call);
 				}
-				std::string token = generate(user->username, user->token_version);
+				auto token = generate(user->username, user->token_version);
+				if (!token) return fail(call, 0ms, -1, "Failed to sign session token");
 				call->response.set_header("Cache-Control", "no-store");
-				set_cookie(*call, token);
+				set_cookie(*call, *token);
 				ChangePasswordRsp data{true, std::nullopt};
 				if (call->return_token) data.token = token;
 				api::ok(call->response, data);

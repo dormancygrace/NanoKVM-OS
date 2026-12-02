@@ -1,0 +1,16 @@
+{
+  "component": "server",
+  "kind": "gcc",
+  "profile": "server.gcda.tar.xz",
+  "recorded": {
+    "source": "7ba9c467aebb",
+    "method": "by hand before pgo/, one run without per-scenario counts: Direct, WebRTC, MJPEG, tiles and RTSP in both codecs; system installs from SD, HTTPS and browser-mounted media with input, on Direct and on WebRTC; audio, MCP, the ZeroClaw agent, RustDesk sessions; no BitTorrent (nkos-torrent came later)",
+    "scenarios": {},
+    "not_recorded": [
+      "torrent"
+    ],
+    "functions": 79407,
+    "functions_ran": 12743,
+    "sha256": "f08092329b4ac48e9b612b0b58b22a8c977490e46c139d09ef7651b8df67b049"
+  }
+}

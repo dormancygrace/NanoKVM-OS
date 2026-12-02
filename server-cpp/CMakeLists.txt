@@ -445,6 +445,24 @@ target_link_libraries(nkos-torrent PRIVATE ${TRANSMISSION_ROOT}/lib/libtransmiss
   -Wl,--start-group ${TRANSMISSION_LIBS} -Wl,--end-group
   ${CURL_LIB} ${OPENSSL_ROOT}/libssl.so ${OPENSSL_ROOT}/libcrypto.so pthread)
 
+# nkos-pgo-seed: the seeder of the torrent scenario of the execution profile (pgo/README.md, tools/nkos-pgo-seed.cpp).
+# Only the instrumented build (PGO=generate) makes it; nothing installs it. It uses libtransmission's torrent maker,
+# whose headers want the bundled libraries' headers too.
+option(NKOS_PGO_SEED "build nkos-pgo-seed" OFF)
+if(NKOS_PGO_SEED)
+  add_executable(nkos-pgo-seed tools/nkos-pgo-seed.cpp)
+  set(TR_THIRD ${TRANSMISSION_SRC}/third-party)
+  target_include_directories(nkos-pgo-seed PRIVATE ${TRANSMISSION_ROOT}/include ${TRANSMISSION_SRC} ${TR_THIRD}/fmt/include
+    ${TR_THIRD}/small/include ${TR_THIRD}/fast_float/include ${TR_THIRD}/utfcpp/source ${TR_THIRD}/libevent/include
+    ${TRANSMISSION_ROOT}.build/third-party/libevent.bld/pfx/include ${OPENSSL_ROOT}/include)
+  target_compile_definitions(nkos-pgo-seed PRIVATE FMT_HEADER_ONLY)
+  target_compile_options(nkos-pgo-seed PRIVATE -Os -w)
+  target_link_options(nkos-pgo-seed PRIVATE -Os -static-libstdc++ -static-libgcc -Wl,--allow-shlib-undefined)
+  target_link_libraries(nkos-pgo-seed PRIVATE ${TRANSMISSION_ROOT}/lib/libtransmission.a
+    -Wl,--start-group ${TRANSMISSION_LIBS} -Wl,--end-group
+    ${CURL_LIB} ${OPENSSL_ROOT}/libssl.so ${OPENSSL_ROOT}/libcrypto.so pthread)
+endif()
+
 # nkos-standby, the RAM helper of network standby (src/standby/helper.cpp). Fully static: the server's preparation
 # refuses a helper with a program interpreter, and it runs from the RAM root after the SD card is released. OpenSSL
 # for its HTTPS listener; nothing of the server's other libraries.

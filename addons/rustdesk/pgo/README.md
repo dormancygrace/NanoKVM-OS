@@ -36,13 +36,9 @@ larger changes of the session code.
 `load/` is the other side of the sessions (`rdload`). It runs on the NanoKVM beside the daemon and fakes
 the ID server and the relay on 127.0.0.1, the app's HID and audio sockets, and the app's WebRTC bridge
 socket (mounted over the app's in the daemon's own mount namespace). The video is the app's real HDMI stream;
-nothing reaches USB. `record.sh` runs these sessions, one daemon each:
-
-1. By ID through the relay (encrypted), video only, 30 s.
-2. The same with sound and input, 45 s.
-3. By address (plain TCP), with sound and input, 30 s.
-4. WebRTC (the bridge's data stream after offer and answer), with sound and input, 45 s.
-5. WebRTC, video only, 20 s.
+nothing reaches USB. The sessions are the scenarios of `pgo/components/rustdesk.py`, one daemon each, recorded
+and weighted as all our profiles are (`pgo/README.md`); `manifest.json` says which ran, how long and with what
+weight, and `pgo/pgo.py show rustdesk` lists them.
 
 Sound is a 20 ms Opus-sized packet stream. Input is a pointer that moves every frame (absolute, as the desktop
 client sends it), a click and a wheel step about once a second, ten key presses a second as the desktop
@@ -53,17 +49,11 @@ ID server or relay, direct connections by ID (NAT punching). Their code is compi
 
 ## Recording it again
 
-1. Build the instrumented daemon: `scripts/build-rustdesk-addon.py --pgo generate` with the usual options. It
-   writes `nanokvm-rustdesk-pgo-generate` to the output directory and makes no package.
-2. Build the load for the device, from `pgo/load` with the same linker and flags as the daemon (the
-   `.cargo/config.toml` of the add-on applies; add the `libunwind.a` directory as the README of the add-on
-   describes): `cargo build --locked --release --target riscv64gc-unknown-linux-musl`.
-3. Copy both programs and `record.sh` to a NanoKVM that shows an HDMI picture, uses H.264 or H.265 and has no
-   RustDesk configuration (`/etc/nanokvm-rustdesk` absent), and run as root
-   `sh record.sh ./nanokvm-rustdesk-pgo-generate ./rdload`. It takes about three minutes and removes its
-   configuration again; the counters are in `/var/tmp/nanokvm-rustdesk-pgo`.
-4. Merge them and replace the file here, without `--sparse`:
-   `llvm-profdata merge --text -o nanokvm-rustdesk.proftext *.profraw && xz -9 nanokvm-rustdesk.proftext`.
-   Remove the counters and the programs from the device.
+`pgo/README.md`, "Recording": the instrumented daemon (`scripts/build-rustdesk-addon.py --pgo generate`) and the
+load built for the device from `load/` with the same linker and flags as the daemon (the `.cargo/config.toml` of
+the add-on applies; add the `libunwind.a` directory as the README of the add-on describes:
+`cargo build --locked --release --target riscv64gc-unknown-linux-musl`), both in one directory, then
+`pgo/pgo.py record rustdesk` and `pgo/pgo.py merge rustdesk`. The device needs an HDMI picture, H.264 or H.265,
+and no RustDesk configuration of its own (`/etc/nanokvm-rustdesk` absent).
 
 `rdload` also measures: with `--pidfile` it prints the daemon's CPU ticks over the session (the table above).

@@ -64,17 +64,21 @@ case "${PGO:-use}" in
     use)
         rm -rf "$out/profile"; mkdir -p "$out/profile"
         tar -xJf "$here/profile/server.gcda.tar.xz" -C "$out/profile"
-        # A function changed since the recording has no counts and is compiled as without a profile.
+        # A function whose control flow changed since the recording has no counts and is compiled as without a
+        # profile, as is a unit the recording did not run; a function whose lines only moved keeps its counts. The
+        # compiler says which (warnings, not errors) and the build counts them into profile-fit.json below.
         # -fprofile-use turns the loop vectorizer on unless it is switched off by its own name: the profile's
         # -fno-tree-vectorize does not count for it. Compiler vectorization stays off (XTheadVector).
-        CFLAGS="$CFLAGS -fprofile-use -fprofile-dir=$out/profile -fprofile-correction -Wno-missing-profile -Wno-coverage-mismatch -fno-tree-loop-vectorize" ;;
+        CFLAGS="$CFLAGS -fprofile-use -fprofile-dir=$out/profile -fprofile-correction -Wmissing-profile -Wno-error=coverage-mismatch -fno-tree-loop-vectorize" ;;
     generate)
         # Counters only (the toolchain's libgcov has no thread-safe value profilers), updated atomically.
         # An object names its counters' file after its own path, but ccache keys it by source and options only: a
         # unit shared with a helper program would come from the cache under the helper's name. (With -fprofile-use
         # ccache does not find the profile under its mangled name and compiles without caching.)
         export CCACHE_DISABLE=1
-        CFLAGS="$CFLAGS -fprofile-generate -fprofile-update=atomic -fno-profile-values -fprofile-dir=/var/tmp/nkos-pgo" ;;
+        CFLAGS="$CFLAGS -fprofile-generate -fprofile-update=atomic -fno-profile-values -fprofile-dir=/var/tmp/nkos-pgo"
+        # And the torrent scenario's seeder (pgo/README.md).
+        pgo_seed=-DNKOS_PGO_SEED=ON ;;
     none) ;;
     *) echo "PGO=$PGO: use generate or none" >&2; exit 2 ;;
 esac
@@ -167,10 +171,32 @@ ln -sfn ../../tree/src/multipart-parser-c "$out/build/ext/multipart-parser-c"
     -DKVM_INCLUDE="$tree/kvm-include" -DKVM_LIB_DIR="$NATIVE" -DTURBOJPEG_ROOT="$deps/turbo" \
     -DSPNG_SRC="$out/build/ext/spng" -DZLIB_ROOT="$ZLIB" -DCURL_INCLUDE="$src/curl/include" -DCURL_LIB="$curl_lib" \
     -DMULTIPART_ROOT="$out/build/ext/multipart-parser-c" -DLDC_ROOT="$deps/ldc" -DLIVE555_SRC="$out/build/ext/live555" \
-    -DTRANSMISSION_SRC="$src/transmission" -DTRANSMISSION_ROOT="$deps/transmission" > "$out/server.cmake.log" 2>&1 || { tail -30 "$out/server.cmake.log" >&2; exit 1; }
+    -DTRANSMISSION_SRC="$src/transmission" -DTRANSMISSION_ROOT="$deps/transmission" ${pgo_seed:-} > "$out/server.cmake.log" 2>&1 || { tail -30 "$out/server.cmake.log" >&2; exit 1; }
 ninja -C "$out/build" -j "$JOBS" > "$out/server.log" 2>&1 || { grep -E "error|FAILED" "$out/server.log" | head -30 >&2; exit 1; }
 for exe in "$out"/build/NanoKVM-Server "$out"/build/nkos-*; do
     [ -f "$exe" ] || continue
     "${CROSS}strip" --strip-unneeded --remove-section=.comment --remove-section=.note -o "$out/$(basename "$exe")" "$exe"
 done
 ls -l "$out"/NanoKVM-Server "$out"/nkos-*
+# How well the profile fits these sources (pgo/README.md, "When to record again"): functions that lost their counts
+# (control flow changed), functions whose lines only moved (counts kept), units the recording did not run.
+if [ "${PGO:-use}" = use ]; then
+    logs=("$out/server.log" "$deps"/*.log)
+    dropped=$(cat "${logs[@]}" | grep -c -e 'does not match its profile data' -e 'profile data may be corrupted' || true)
+    moved=$(cat "${logs[@]}" | grep -c 'source locations for function .* have changed' || true)
+    missing=$(cat "${logs[@]}" | grep -c 'profile count data file not found' || true)
+    python3 - "$here/profile/manifest.json" "$dropped" "$moved" "$missing" > "$out/profile-fit.json" <<'PY'
+import json, sys
+manifest, dropped, moved, missing = sys.argv[1], *map(int, sys.argv[2:])
+try:
+    rec = json.load(open(manifest)).get('recorded', {})
+except FileNotFoundError:
+    rec = {}
+ran = rec.get('functions_ran') or 0
+print(json.dumps({'component': 'server', 'profile': 'server-cpp/profile/server.gcda.tar.xz',
+                  'recorded': (rec.get('source') or '?')[:10], 'dropped': dropped, 'moved': moved,
+                  'units_without_profile': missing, 'functions_ran': ran,
+                  'stale': bool(ran) and dropped * 10 > ran}))
+PY
+    log "profile fit: $dropped functions without counts, $moved with moved lines, $missing units without a profile"
+fi

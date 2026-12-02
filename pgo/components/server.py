@@ -1,0 +1,337 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""NanoKVM-Server and nkos-torrent: GCC counters (server-cpp/profile, pgo/README.md).
+
+Built with PGO=generate (server-cpp/build.sh), every program of server-cpp writes its counters to
+/var/tmp/nkos-pgo when it exits. The server and the torrent helper are bind-mounted over the installed ones; the
+other helpers run too rarely to matter and keep the installed builds.
+"""
+
+import os
+import re
+import shlex
+import subprocess
+import time
+from pathlib import Path
+
+from components import Scenario
+
+NAME = 'server'
+KIND = 'gcc'
+MANIFEST = 'server-cpp/profile/manifest.json'
+PROFILE = 'server.gcda.tar.xz'
+COUNTERS = '/var/tmp/nkos-pgo'
+SERVICE = 'nanokvm-app'
+# Device path: the file of the instrumented build (the server build's output directory).
+PROGRAMS = {'/kvmapp/server/NanoKVM-Server': 'NanoKVM-Server', '/usr/sbin/nkos-torrent': 'nkos-torrent'}
+PROCESSES = ['NanoKVM-Server', 'nkos-torrent']
+# What the scenarios change through the API, put back at the end (the server applies it when it starts again).
+STATE = ['/etc/kvm/usb', '/kvmapp/kvm/type', '/kvmapp/kvm/transport', '/etc/kvm/ai-control.mode',
+         '/etc/kvm/mcp.json', '/etc/kvm/rtsp.json', '/etc/kvm/encoder_codec', '/etc/nanokvm-rustdesk']
+SEED_DIR = '/var/tmp/nkos-pgo-seed'
+
+# --- helpers ---
+
+
+def video(c, step, secs, **args):
+    return c.bridge.run(step, secs=secs, **args)
+
+
+def usb(c, disk=True, keyboard=True, pointer=True, audio=True):
+    """The USB gadget on, with these functions."""
+    b = c.bridge
+    b.run('api', method='PUT', path='/api/vm/usb/role', body={'role': 'gadget'})
+    rev = b.run('api', method='GET', path='/api/vm/device/virtual')['data']['revision']
+    r = b.run('api', method='PUT', path='/api/vm/device/virtual',
+              body={'mode': 'normal', 'revision': rev, 'keyboard': keyboard, 'relative': pointer,
+                    'absolute': pointer, 'network': False, 'disk': disk, 'serial': False, 'audio': audio})
+    if r.get('code') != 0:
+        raise RuntimeError(f'USB functions: {r}')
+    time.sleep(6)
+
+
+def with_load(c, work, codec='h265', longest=1800):
+    """work() while a Direct stream runs (a viewer is watching while the host does something); the stream ends
+    with the work."""
+    sid = c.bridge.start('direct', codec=codec, secs=longest)
+    try:
+        out = work()
+    finally:
+        c.bridge.run('stop_streams')
+        stream = c.bridge.wait(sid, 120)
+    return out, stream
+
+
+def image(c):
+    """The test image on the device's image card (the scenarios' media), and its size and SHA-256."""
+    path = c.args.image_on_device
+    out = c.device.run(f'stat -c %s {shlex.quote(path)} && sha256sum {shlex.quote(path)}').split()
+    return path, int(out[0]), out[1]
+
+
+# --- scenarios ---
+
+
+def direct(codec):
+    def run(c):
+        c.bridge.run('codec', codec=codec)
+        return video(c, 'direct', 60, codec=codec)
+    return run
+
+
+def webrtc(codec, audio=False):
+    def run(c):
+        c.bridge.run('codec', codec=codec)
+        return video(c, 'webrtc', 60, codec=codec, audio=audio)
+    return run
+
+
+def mjpeg(c):
+    return video(c, 'mjpeg', 45)
+
+
+def tiles(c):
+    return video(c, 'tiles', 30)
+
+
+def direct_webrtc(c):
+    c.bridge.run('codec', codec='h264')
+    return c.bridge.run('parallel', secs=60, parallel=[{'step': 'direct', 'codec': 'h264', 'secs': 60},
+                                                      {'step': 'webrtc', 'codec': 'h264', 'secs': 60}])
+
+
+def rtsp(c):
+    """Both codecs over RTSP to ffmpeg on this computer (the password is read on the device, never printed)."""
+    b = c.bridge
+    b.run('api', method='POST', path='/api/stream/rtsp', body={'enabled': True})
+    time.sleep(3)
+    password = c.device.run("sed -n 's/.*\"password\": *\"\\([^\"]*\\)\".*/\\1/p' /etc/kvm/rtsp.json").strip()
+    port = c.device.run("sed -n 's/.*\"port\": *\\([0-9]*\\).*/\\1/p' /etc/kvm/rtsp.json").strip() or '8554'
+    seen = {}
+    for codec in ('h264', 'h265'):
+        b.run('codec', codec=codec)
+        r = subprocess.run(['ffmpeg', '-nostdin', '-loglevel', 'error', '-rtsp_transport', 'tcp', '-i',
+                            f'rtsp://stream:{password}@{c.args.address}:{port}/stream', '-t', '40', '-c', 'copy',
+                            '-f', 'null', '-'], capture_output=True, text=True, timeout=120)
+        seen[codec] = r.returncode
+    b.run('api', method='POST', path='/api/stream/rtsp', body={'enabled': False})
+    if any(seen.values()):
+        raise RuntimeError(f'ffmpeg: {seen}')
+    return seen
+
+
+def input_video(c):
+    """Pointer, wheel, clicks and Shift taps at 60 reports/s to a host that reads them, during Direct."""
+    usb(c, disk=False, audio=False)
+    c.host.input_sink(True)
+    try:
+        c.bridge.run('input_start')
+        _, stream = with_load(c, lambda: time.sleep(60))
+        n = c.bridge.run('input_stop')
+    finally:
+        c.host.input_sink(False)
+    return {'stream': stream, 'input': n}
+
+
+def paste(c):
+    usb(c, disk=False, audio=False)
+    c.host.input_sink(True)
+    try:
+        c.bridge.run('input_start')
+        text = ('the quick brown fox jumps over the lazy dog 0123456789 -=[];,./\n' * 6)
+        out = [c.bridge.run('paste', text=text, timeout=180) for _ in range(3)]
+        c.bridge.run('input_stop')
+    finally:
+        c.host.input_sink(False)
+    return {'pastes': [o.get('code') for o in out]}
+
+
+def media_card(c):
+    """The test image mounted from the image card as a CD; the host reads all of it during Direct."""
+    path, size, sha = image(c)
+    usb(c, keyboard=False, pointer=False, audio=False)
+    r = c.bridge.run('api', method='POST', path='/api/storage/image/mount', body={'file': path, 'cdrom': True})
+    if r.get('code') != 0:
+        raise RuntimeError(f'mount: {r}')
+    try:
+        read, stream = with_load(c, lambda: c.host.read_media(size))
+    finally:
+        c.bridge.run('api', method='POST', path='/api/storage/image/mount', body={'file': '', 'force': True})
+    if read != sha:
+        raise RuntimeError(f'the host read {read}, the image is {sha}: corrupted read')
+    return {'stream': stream}
+
+
+def media_https(c):
+    """An image on an HTTPS server, mounted remotely; the host reads all of it."""
+    b = c.bridge
+    url = c.args.https_image
+    usb(c, keyboard=False, pointer=False, audio=False)
+    b.run('api', method='POST', path='/api/storage/remote/http', body={'url': url, 'username': '', 'password': ''})
+    size = 0
+    for _ in range(60):
+        s = (b.run('api', method='GET', path='/api/storage/remote') or {}).get('data') or {}
+        if s.get('mounted'):
+            size = int(s.get('size') or 0)
+            break
+        time.sleep(1)
+    if not size:
+        raise RuntimeError('the HTTPS image did not mount')
+    try:
+        read = c.host.read_media(size)
+    finally:
+        b.run('api', method='POST', path='/api/storage/remote/disconnect')
+    return {'size': size, 'sha256': read}
+
+
+def media_browser(c):
+    """The test image served by this browser tab (mounted from the browser); the host reads all of it."""
+    local = Path(c.args.image_local)
+    size = local.stat().st_size
+    url = c.bridge.serve_file('image', local)
+    usb(c, keyboard=False, pointer=False, audio=False)
+    r = c.bridge.run('mount_from_browser', src=url, name=local.name, size=size)
+    if 'mounted' not in r:
+        raise RuntimeError(f'browser mount: {r}')
+    try:
+        read = c.host.read_media(size)
+    finally:
+        out = c.bridge.run('unmount_from_browser')
+    return {'reads': out}
+
+
+def audio(c):
+    """The host plays into the NanoKVM's sound card; a viewer listens (/api/stream/audio)."""
+    usb(c, disk=False, keyboard=False, pointer=False, audio=True)
+    sid = c.bridge.start('audio', secs=70)
+    c.audio_host.play_audio(60)
+    r = c.bridge.wait(sid, 130)
+    if not r.get('packets'):
+        raise RuntimeError(f'no audio reached the viewer: {r}')
+    return r
+
+
+def mcp(c):
+    b = c.bridge
+    b.run('mcp_start')
+    calls = [
+        ('screen_state', {}), ('screenshot', {'quality': 60}), ('move_mouse', {'mode': 'absolute', 'x': 0.5, 'y': 0.5}),
+        ('screenshot', {'quality': 80}), ('host_status', {}), ('wait_for_screen', {'timeoutMs': 3000}),
+        ('screenshot', {'quality': 60}),
+    ]
+    out = [b.run('mcp_tool', name=n, args=a)['status'] for n, a in calls * 3]
+    b.run('mcp_stop')
+    return {'calls': len(out), 'statuses': sorted(set(out))}
+
+
+def agent(c):
+    c.bridge.run('api', method='PUT', path='/api/ai/control/mode', body={'mode': 'agent'})
+    r = c.bridge.run('agent', secs=300, prompts=[
+        'Take a screenshot and describe what is on the screen in two sentences.',
+        'What is the time shown on the screen, if any? Answer briefly.'])
+    if r.get('error') or r.get('timeout'):
+        raise RuntimeError(f'agent: {r}')
+    return {'runs': r['runs'], 'tools': r['tools']}
+
+
+def screen_text(c):
+    r = [c.bridge.run('api', method='GET', path='/api/vm/screen/text?lang=latin', timeout=120) for _ in range(3)]
+    return {'codes': [x.get('code') for x in r]}
+
+
+def web(c):
+    """What the web interface asks for when it is opened and used."""
+    paths = ['/', '/api/branding', '/api/vm/info', '/api/vm/dashboard', '/api/vm/live-status', '/api/vm/screen',
+             '/api/vm/hdmi', '/api/vm/hardware', '/api/vm/device/virtual', '/api/stream/state', '/api/hid/capabilities',
+             '/api/hid/leds', '/api/hid/shortcuts', '/api/storage/image', '/api/storage/image/mounted',
+             '/api/storage/remote', '/api/download/image/status', '/api/download/image/enabled', '/api/network/wifi',
+             '/api/network/ethernet', '/api/network/webrtc', '/api/vm/memory/status', '/api/vm/logs',
+             '/api/ai/control/status', '/api/mcp/config', '/api/rustdesk/status']
+    codes = {}
+    for _ in range(5):
+        for p in paths:
+            r = c.bridge.run('api', method='GET', path=p)
+            codes[p] = r.get('code', r.get('status'))
+    return codes
+
+
+def torrent(c):
+    """A magnet link downloaded from a seeder on the device itself (libtransmission, its own tracker), during
+    Direct; the image is checked by its SHA-256 and removed."""
+    d = c.device
+    seed = Path(c.args.build) / 'nkos-pgo-seed'
+    if not seed.exists():
+        raise RuntimeError(f'{seed}: the instrumented build makes it (PGO=generate)')
+    address = d.run("ip -4 route get 1.1.1.1 | sed -n 's/.* src \\([0-9.]*\\).*/\\1/p'").strip()
+    d.run(f'rm -rf {SEED_DIR}; mkdir -p {SEED_DIR}/data/pgo {SEED_DIR}/state {SEED_DIR}/discard')
+    d.put(seed, f'{SEED_DIR}/seed')
+    d.run(f'dd if=/dev/urandom of={SEED_DIR}/data/pgo/pgo-torrent.img bs=1M count=256 2>/dev/null', timeout=300)
+    sha = d.run(f'sha256sum {SEED_DIR}/data/pgo/pgo-torrent.img').split()[0]
+    # The seeder's own counters go to discard/: it shares libtransmission's objects with nkos-torrent.
+    d.run(f'cd {SEED_DIR} && GCOV_PREFIX={SEED_DIR}/discard setsid ./seed {SEED_DIR}/data/pgo {SEED_DIR}/state '
+          f'51913 6981 {address} > {SEED_DIR}/seed.log 2>&1 < /dev/null & sleep 8; head -1 {SEED_DIR}/seed.log')
+    magnet = d.run(f"sed -n 's/^magnet //p' {SEED_DIR}/seed.log").strip()
+    if not magnet.startswith('magnet:'):
+        d.run(f'pkill -f {SEED_DIR}/seed || true')
+        raise RuntimeError('the seeder printed no magnet link')
+    b = c.bridge
+    try:
+        r = b.run('api', method='POST', path='/api/download/torrent', body={'magnet': magnet, 'sha256sum': sha})
+        if r.get('code') != 0:
+            raise RuntimeError(f'torrent: {r}')
+
+        def wait():
+            for _ in range(600):
+                s = (b.run('api', method='GET', path='/api/download/image/status') or {}).get('data') or {}
+                if s.get('status') not in ('in_progress', None):
+                    return s
+                time.sleep(2)
+            raise RuntimeError('the torrent download did not end in 20 minutes')
+        status, stream = with_load(c, wait)
+    finally:
+        d.run(f'pkill -f {SEED_DIR}/seed || true; sleep 1; rm -rf {SEED_DIR}')
+    if status.get('status') != 'success':
+        raise RuntimeError(f'torrent: {status}')
+    images = d.run('for f in /data/*/pgo-torrent.img /data/pgo-torrent.img; do [ -f "$f" ] && echo "$f"; done; true').split()
+    for f in images:
+        d.run(f'rm -f {shlex.quote(f)}')
+    return {'status': status.get('status'), 'removed': images}
+
+
+SCENARIOS = [
+    Scenario('direct-h265', 18, set(), direct('h265'), 'Direct stream, H.265, 60 s'),
+    Scenario('direct-h264', 8, set(), direct('h264'), 'Direct stream, H.264, 60 s'),
+    Scenario('webrtc-h264', 14, set(), webrtc('h264'), 'WebRTC, H.264, 60 s'),
+    Scenario('webrtc-h265', 6, set(), webrtc('h265'), 'WebRTC, H.265, 60 s'),
+    Scenario('mjpeg', 4, set(), mjpeg, 'MJPEG stream, 45 s'),
+    Scenario('tiles', 2, set(), tiles, 'tiled MJPEG, 30 s'),
+    Scenario('direct-webrtc', 4, set(), direct_webrtc, 'Direct and WebRTC together, H.264, 60 s'),
+    Scenario('rtsp', 2, set(), rtsp, 'RTSP to ffmpeg, H.264 then H.265, 40 s each'),
+    Scenario('input', 10, {'input'}, input_video, 'pointer, wheel, clicks, Shift at 60 reports/s, during Direct'),
+    Scenario('paste', 2, {'input'}, paste, 'three pastes of 400 characters'),
+    Scenario('media-card', 5, {'media', 'image'}, media_card, 'image from the card as a CD, read whole, during Direct'),
+    Scenario('media-https', 3, {'media', 'https-image'}, media_https, 'image mounted from HTTPS, read whole'),
+    Scenario('media-browser', 3, {'media', 'image'}, media_browser, 'image mounted from the browser, read whole'),
+    Scenario('audio', 3, {'audio'}, audio, 'the host plays, a viewer listens, 60 s'),
+    Scenario('mcp', 2, set(), mcp, 'MCP: screenshots, screen state, pointer, host status'),
+    Scenario('agent', 2, {'agent'}, agent, 'two agent turns (ZeroClaw configured on the device)'),
+    Scenario('screen-text', 1, {'ocr'}, screen_text, 'screen text recognition, 3 times'),
+    Scenario('web', 2, set(), web, "the web interface's requests"),
+    Scenario('torrent', 4, set(), torrent, '256 MB image by magnet link from a seeder on the device, during Direct'),
+]
+
+
+def options(p):
+    p.add_argument('--image-on-device', help='media-card: an image on the device, e.g. /data/alpine.iso')
+    p.add_argument('--image-local', help='media-browser: the same or another image on this computer')
+    p.add_argument('--https-image', help='media-https: an image URL the device can reach')
+
+
+def available(args):
+    """The needs the options and the device satisfy (besides the hosts)."""
+    have = set()
+    if args.image_on_device and args.image_local:
+        have.add('image')
+    if args.https_image:
+        have.add('https-image')
+    have |= set(args.with_ or [])
+    return have

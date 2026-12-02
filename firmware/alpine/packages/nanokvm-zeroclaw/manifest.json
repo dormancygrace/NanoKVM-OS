@@ -1,0 +1,14 @@
+{
+  "component": "zeroclaw",
+  "kind": "llvm",
+  "profile": "zeroclaw.proftext.xz",
+  "recorded": {
+    "source": "45ae8167c66c",
+    "method": "by hand, before pgo/ (no per-scenario counts)",
+    "scenarios": {},
+    "not_recorded": [],
+    "functions": 86737,
+    "functions_ran": 6941,
+    "sha256": "7e4a4d29a23691180e4f1b2caef3608195af3aaf0e96b6e27c0c18b22ed7dc01"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "component": "rustdesk",
+  "kind": "llvm",
+  "profile": "nanokvm-rustdesk.proftext.xz",
+  "recorded": {
+    "source": "a571bc18f0cc",
+    "method": "by hand, before pgo/ (no per-scenario counts)",
+    "scenarios": {},
+    "not_recorded": [],
+    "functions": 3912,
+    "functions_ran": 1115,
+    "sha256": "501df546e60d583deff68354d398a4816619fab0c5b0cdabe93566ee8e320012"
+  }
+}

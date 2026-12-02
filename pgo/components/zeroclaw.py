@@ -14,8 +14,11 @@ MANIFEST = 'firmware/alpine/packages/nanokvm-zeroclaw/manifest.json'
 PROFILE = 'zeroclaw.proftext.xz'
 COUNTERS = '/var/tmp/nanokvm-zeroclaw-pgo'
 SERVICE = 'nanokvm-app'
-PROGRAMS = {'/usr/bin/zeroclaw': 'zeroclaw-pgo-generate'}
+# The server too when the build directory has one (a device whose installed server is older than the agent).
+PROGRAMS = {'/usr/bin/zeroclaw': ('zeroclaw-pgo-generate', 'zeroclaw'),
+            '/kvmapp/server/NanoKVM-Server': ('NanoKVM-Server', None)}
 PROCESSES = ['NanoKVM-Server', 'zeroclaw']
+MEASURED = ['zeroclaw']
 STATE = ['/etc/kvm/ai-control.mode']
 
 

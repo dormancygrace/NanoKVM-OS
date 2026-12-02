@@ -16,6 +16,7 @@ import hashlib
 import json
 import shlex
 import shutil
+import signal
 import statistics
 import subprocess
 import sys
@@ -96,10 +97,15 @@ def connect(args):
 
 def programs(comp, build):
     found = {}
-    for target, name in comp.PROGRAMS.items():
-        path = Path(build) / name
-        if not path.exists():
-            raise SystemExit(f'{path}: not in the build')
+    for target, names in comp.PROGRAMS.items():
+        # A tuple: the names it may have, the instrumented build's first (record) or the optimized one's (measure).
+        # None among them: optional (the installed program stays when the build has none).
+        names = names if isinstance(names, tuple) else (names,)
+        path = next((Path(build) / n for n in names if n and (Path(build) / n).exists()), None)
+        if not path:
+            if None in names:
+                continue
+            raise SystemExit(f'{Path(build) / names[0]}: not in the build')
         found[target] = path
     return found
 
@@ -304,15 +310,16 @@ def work_done(result):
 
 def usage(samples, program):
     """CPU ticks (summed per-interval increases: a process that ends within the window still counts), seconds
-    covered, mean and peak PSS and peak RSS in kB, of one program's samples."""
+    covered, and memory in kB while it ran: RSS mean and peak, RssAnon (heap) peak, RssFile (code) mean."""
     rows = [x for x in samples if x[1] == program]
     if len(rows) < 2:
         return None
     ticks = sum(max(0, b[2] - a[2]) for a, b in zip(rows, rows[1:]))
     seconds = rows[-1][0] - rows[0][0]
-    live = [x[3] for x in rows if x[3]] or [0]
-    return {'ticks': ticks, 'seconds': round(seconds, 1), 'pss_mean': round(statistics.mean(live)),
-            'pss_peak': max(live), 'rss_peak': max(x[4] for x in rows)}
+    live = [x for x in rows if x[3]] or [(0, '', 0, 0, 0, 0)]
+    return {'ticks': ticks, 'seconds': round(seconds, 1), 'rss_mean': round(statistics.mean(x[3] for x in live)),
+            'rss_peak': max(x[3] for x in live), 'anon_peak': max(x[4] for x in live),
+            'file_mean': round(statistics.mean(x[5] for x in live))}
 
 
 def measure(args):
@@ -353,8 +360,9 @@ def measure(args):
                             continue
                         rows.append(dict(u, round=r, build=b, scenario=s.name, program=program,
                                          amount=amount or seconds, unit=unit))
-                        print(f'round {r} build {b} {s.name} {program}: {u["ticks"]} ticks, PSS {u["pss_mean"]} kB '
-                              f'(peak {u["pss_peak"]}), {amount or seconds:.1f} {unit}', flush=True)
+                        print(f'round {r} build {b} {s.name} {program}: {u["ticks"]} ticks, RSS {u["rss_mean"]} kB '
+                              f'(peak {u["rss_peak"]}, heap peak {u["anon_peak"]}, code {u["file_mean"]}), '
+                              f'{amount or seconds:.1f} {unit}', flush=True)
                 hook(comp, 'end')(comp, ctx)
     finally:
         try:
@@ -373,9 +381,10 @@ def measure(args):
 
 
 def report(rows, todo, watched, builds):
-    """Medians over the rounds: CPU ticks per unit of work, mean and peak PSS (MB), for each scenario and program."""
+    """Medians over the rounds, for each scenario and program: CPU ticks per unit of work (range), RSS mean / peak,
+    heap (RssAnon) peak and code (RssFile) mean, in MB."""
     med = statistics.median
-    print('\n| scenario | program | ' + ' | '.join(f'build {i}: CPU ticks/unit, PSS mean / peak MB' for i in range(len(builds))) + ' |')
+    print('\n| scenario | program | ' + ' | '.join(f'build {i}: CPU ticks/unit; RSS mean/peak, heap, code MB' for i in range(len(builds))) + ' |')
     print('|---|---|' + '---|' * len(builds))
     for s in todo:
         for program in watched:
@@ -387,8 +396,9 @@ def report(rows, todo, watched, builds):
                     continue
                 unit = v[0]['unit']
                 per = [x['ticks'] / x['amount'] for x in v]
-                cells.append(f'{med(per):.2f} ({min(per):.2f}-{max(per):.2f}), '
-                             f'{med([x["pss_mean"] for x in v]) / 1024:.1f} / {med([x["pss_peak"] for x in v]) / 1024:.1f}')
+                mb = lambda key: med([x[key] for x in v]) / 1024
+                cells.append(f'{med(per):.2f} ({min(per):.2f}-{max(per):.2f}); '
+                             f'{mb("rss_mean"):.1f}/{mb("rss_peak"):.1f}, {mb("anon_peak"):.1f}, {mb("file_mean"):.1f}')
             if any(c != '-' for c in cells):
                 print(f'| {s.name} | {program} (per {unit}) | ' + ' | '.join(cells) + ' |')
     print('\nBuilds: ' + ', '.join(f'{i}: {b}' for i, b in enumerate(builds)))
@@ -476,6 +486,12 @@ def main():
     q.set_defaults(func=show)
 
     args = p.parse_args()
+    # Stopped from outside (SIGTERM, or SIGINT, which a shell's background job ignores): the device is put back by
+    # the finally blocks, as on an error.
+    def stop_here(signum, frame):
+        raise KeyboardInterrupt(f'signal {signum}')
+    signal.signal(signal.SIGTERM, stop_here)
+    signal.signal(signal.SIGINT, stop_here)
     args.func(args)
 
 

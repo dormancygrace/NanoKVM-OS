@@ -23,8 +23,11 @@ SERVICE = 'nanokvm-app'
 BROWSER = False
 WORK = f'{STAGE}/rd'
 DAEMON, LOAD = f'{WORK}/daemon', f'{WORK}/rdload'
-PROGRAMS = {DAEMON: 'nanokvm-rustdesk-pgo-generate', LOAD: 'rdload'}
+# The server too when the build directory has one (its RustDesk bridge must match the daemon).
+PROGRAMS = {DAEMON: ('nanokvm-rustdesk-pgo-generate', 'nanokvm-rustdesk'), LOAD: 'rdload',
+            '/kvmapp/server/NanoKVM-Server': ('NanoKVM-Server', None)}
 PROCESSES = []
+MEASURED = ['daemon']  # the daemon as it runs from WORK (measure)
 STATE = ['/etc/nanokvm-rustdesk']
 BRIDGE = '/run/nanokvm-rustdesk'
 
@@ -33,6 +36,11 @@ def begin(comp, c):
     d = c.device
     if d.run('[ -e /etc/nanokvm-rustdesk ] && echo yes || true').strip():
         raise RuntimeError('/etc/nanokvm-rustdesk exists: record on a device without a RustDesk configuration')
+    # A server put in place by the recorder runs from its next start; it starts before the configuration exists.
+    d.service(SERVICE, 'stop')
+    d.wait_gone('NanoKVM-Server')
+    d.service(SERVICE, 'start')
+    d.wait_http()
     c.runlevel_had = bool(d.run('rc-update show default 2>/dev/null | grep -w nanokvm-rustdesk || true').strip())
     # The configuration as addons/rustdesk/pgo/record.sh wrote it: the bridge, its own sockets, no official server.
     d.run(f'''set -e; umask 077; mkdir -p {WORK}/w; head -c 18 /dev/urandom | base64 | tr -d "/+=" > {WORK}/password

@@ -33,7 +33,8 @@ the same weighting, the same record of how a profile was made, and the same chec
    recorded with, each scenario's weight, length, counter total and factor, the scenarios not recorded, and how
    many functions ran. `pgo.py merge` writes it with the profile.
 5. **Measure before replacing.** `pgo.py measure` runs the same scenarios with the current and the new build, in
-   rotated order over several rounds, and gives the component's CPU time per second for each. A new profile goes
+   rotated order over several rounds, sampling each program's CPU time and memory (RSS: heap and code) once a second on the
+   device, and gives CPU per unit of work and mean and peak memory for each. A new profile goes
    in with that table, the program's size and its memory in the pull request.
 6. **Know when it is stale.** Each optimized build counts the functions that lost their counts (below) and
    reports it; the release build's pull request comment shows it under *Execution profiles*.
@@ -102,9 +103,17 @@ both in the `--build` directory (`nanokvm-rustdesk-pgo-generate`, `rdload`); no 
 A profile changes what a level costs: code that never ran is compiled for size whatever the level, so `-O2` or
 `-O3` with a profile may come close to `-Os` in size while the code that runs is faster. A component's level is
 therefore chosen by measurement, with a profile recorded at each candidate level (a profile serves only its own
-level): `pgo.py measure` over the component's own scenarios, CPU time per unit of work (frames, megabytes
-downloaded) and the program's size and memory, three rotated rounds. The level and the table go in the pull
-request that sets it; `docs/COMPONENT-BUILD-PROFILES.md` keeps the reason.
+level): `pgo.py measure` over the component's own scenarios, three rotated rounds. What decides, in this order:
+
+1. memory: the program's RSS, mean and peak over each scenario, and of it the heap (`RssAnon`) and the code
+   and mapped files (`RssFile`; the NanoKVM kernel has no smaps, so no PSS); the device has 256 MB, shared with
+   the video buffers;
+2. CPU: ticks per unit of work (100 frames, a megabyte downloaded, a second of a session);
+3. size on disk only breaks a tie.
+
+The level and the table go in the pull request that sets it; `docs/COMPONENT-BUILD-PROFILES.md` keeps the
+reason. A part with its own processes gets its own level (`platform/cpu-profile.json`: `server_optimization`,
+`torrent_optimization`; the add-ons' opt-level in their `Cargo.toml`).
 
 ## When to record again
 

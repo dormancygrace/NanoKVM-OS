@@ -114,6 +114,9 @@ struct GadgetHid : HidSink {
 		case hid::Outcome::dropped:
 			error = "an earlier report was not written; this one was discarded";
 			return HidWrite::dropped;
+		// Known not to have reached the computer: nothing of this report was sent (the error names the device and
+		// the step that timed out).
+		case hid::Outcome::not_read: return HidWrite::not_read;
 		default: return HidWrite::failed;
 		}
 	}
@@ -122,15 +125,20 @@ struct GadgetHid : HidSink {
 	{
 		auto r = report(data, operation);
 		r.outcome = std::move(outcome);
+		// The failure detail only describes a failed write; it does not change how the report is handled.
+		auto failure = std::make_shared<hid::Failure>();
+		r.failure = failure;
 		auto done = std::make_shared<std::promise<bool>>();
 		auto future = done->get_future();
 		r.complete = [done](bool ok) { done->set_value(ok); };
 		push(d, std::move(r));
 		if (future.get()) return true;
-		error = d == HidDevice::keyboard   ? "write /dev/hidg0 failed"
-		        : d == HidDevice::relative ? "write /dev/hidg1 failed"
-		        : d == HidDevice::media    ? "write media key to /dev/hidg2 failed"
-		                                   : "write /dev/hidg2 failed";
+		if (!failure->what.empty()) error = failure->what;
+		else
+			error = d == HidDevice::keyboard   ? "write /dev/hidg0 failed"
+			        : d == HidDevice::relative ? "write /dev/hidg1 failed"
+			        : d == HidDevice::media    ? "write media key to /dev/hidg2 failed"
+			                                   : "write /dev/hidg2 failed";
 		return false;
 	}
 	void post(HidDevice d, std::vector<std::uint8_t> data) override { push(d, report(data, nullptr)); }

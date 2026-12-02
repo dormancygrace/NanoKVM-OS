@@ -36,6 +36,10 @@ using Bytes = std::vector<std::uint8_t>;
 // The device files: keyboard 0, relative mouse 1, absolute mouse 2 (device_prefix: hid.hpp).
 std::string hid_path(int index) { return device_prefix + std::to_string(index); }
 constexpr auto write_timeout = 50ms;
+constexpr const char *not_taken = "the computer did not take the report within 50 ms";
+
+// A write the computer did not take (EAGAIN until the timeout): nothing on it reads the device.
+bool not_read(const std::string &error) { return error.ends_with(not_taken); }
 
 bool exists(const std::string &path)
 {
@@ -152,7 +156,7 @@ struct Device {
 				break;
 			}
 			if (std::chrono::steady_clock::now() >= deadline) {
-				error = "timeout after 50ms";
+				error = not_taken;
 				break;
 			}
 			std::this_thread::sleep_for(1ms);
@@ -369,13 +373,17 @@ private:
 	}
 
 	// The reports of a lane queued behind a failed one are stale.
-	int drop_queued(const Lane::State &lane)
+	// The reports queued behind a failed one on its lane: not written. unread: the failed report was not taken by
+	// the computer in time, and these are not either.
+	int drop_queued(const Lane::State &lane, bool unread)
 	{
 		int dropped = 0;
 		std::lock_guard lock(mutex_);
 		for (auto it = jobs_.begin(); it != jobs_.end();) {
 			if (it->kind == Job::report && it->lane.get() == &lane) {
-				note(it->data, Outcome::dropped);
+				note(it->data, unread ? Outcome::not_read : Outcome::dropped);
+				fail(it->data, unread, std::string("not written: an earlier report of this device ") +
+				                           (unread ? "was not taken by the computer in time" : "failed"));
 				post_complete(it->data, false);
 				it = jobs_.erase(it);
 				dropped++;
@@ -399,9 +407,10 @@ private:
 		bool io = false;
 		if (!gated(r.reservation, [&](std::string &e) { return write_keyboard(r.data, e); }, error, &io)) {
 			if (refused(r, io)) return;
-			note(r, Outcome::failed);
+			note(r, not_read(error) ? Outcome::not_read : Outcome::failed);
+			fail(r, not_read(error), error);
 			log::error("write to {} failed: {}", hid_path(0), error);
-			if (int n = drop_queued(lane)) log::debug("dropped {} stale keyboard HID reports after write failure", n);
+			if (int n = drop_queued(lane, not_read(error))) log::debug("dropped {} stale keyboard HID reports after write failure", n);
 			std::string cleanup_error;
 			if (!gated(r.reservation, [&](std::string &e) { return write_keyboard(keyboard_release(), e); }, cleanup_error)) {
 				log::error("release keyboard after write failure failed: {}", cleanup_error);
@@ -430,9 +439,10 @@ private:
 		auto abs = [&](const Bytes &b, std::string &e) { return gated(r.reservation, [&](std::string &x) { return write_absolute(b, x); }, e, &io); };
 		auto failure = [&](const std::string &write_error) {
 			if (refused(r, io)) return;
-			note(r, Outcome::failed);
+			note(r, not_read(write_error) ? Outcome::not_read : Outcome::failed);
+			fail(r, not_read(write_error), write_error);
 			log::error("mouse HID write failed: {}", write_error);
-			if (int n = drop_queued(lane)) log::debug("dropped {} stale mouse HID reports after write failure", n);
+			if (int n = drop_queued(lane, not_read(write_error))) log::debug("dropped {} stale mouse HID reports after write failure", n);
 			if (r.data.size() == 5 && r.data[0]) lane.relative_active = true;
 			// The failed report's position did not reach the computer: the buttons are released where the pointer
 			// was last put by a delivered report.
@@ -462,7 +472,7 @@ private:
 		if (r.data.size() == 5 ? off(r, relative_) : r.data.size() == 7 && off(r, absolute_)) return;
 		if (r.data.size() == 5) {
 			if (lane.absolute_active) {
-				if (!abs(lane.absolute_release_report, error)) return failure(error);
+				if (!abs(lane.absolute_release_report, error)) return failure("release of the absolute pointer: " + error);
 				lane.absolute_active = false;
 				post_reset(r.reset, control::ReportKind::absolute_mouse);
 			}
@@ -473,7 +483,7 @@ private:
 			post_complete(r, true);
 		} else if (r.data.size() == 7) {
 			if (lane.relative_active) {
-				if (!rel(relative_release(), error)) return failure(error);
+				if (!rel(relative_release(), error)) return failure("release of the relative mouse: " + error);
 				lane.relative_active = false;
 				post_reset(r.reset, control::ReportKind::relative_mouse);
 			}
@@ -520,10 +530,16 @@ private:
 		bool io = false;
 		if (!gated(r.reservation, [&](std::string &e) { return absolute_.write_raw(r.data, e); }, error, &io)) {
 			if (refused(r, io)) return;
+			bool unread = not_read(error);
+			note(r, unread ? Outcome::not_read : Outcome::failed);
+			fail(r, unread, error);
 			log::error("media key HID write failed: {}", error);
-			if (int n = drop_queued(lane)) log::debug("dropped {} stale media key reports after write failure", n);
-			if (consumer && (r.data[1] || r.data[2])) lane.consumer_active = true;
-			if (system && r.data[1]) lane.system_active = true;
+			if (int n = drop_queued(lane, unread)) log::debug("dropped {} stale media key reports after write failure", n);
+			// A report the computer did not take pressed nothing; one that failed otherwise may have.
+			if (!unread) {
+				if (consumer && (r.data[1] || r.data[2])) lane.consumer_active = true;
+				if (system && r.data[1]) lane.system_active = true;
+			}
 			release_media(lane, r.reservation);
 			post_complete(r, false);
 			return;
@@ -531,6 +547,7 @@ private:
 		if (consumer) lane.consumer_active = r.data[1] || r.data[2];
 		else lane.system_active = r.data[1] != 0;
 		(consumer ? owed_consumer_ : owed_system_) = false;  // the report is that report ID's whole state
+		note(r, Outcome::written);
 		post_complete(r, true);
 	}
 
@@ -562,6 +579,12 @@ private:
 	void note(const Report &r, Outcome outcome)
 	{
 		if (r.outcome) r.outcome->store(outcome);
+	}
+	void fail(const Report &r, bool unread, const std::string &what)
+	{
+		if (!r.failure) return;
+		r.failure->not_read = unread;
+		r.failure->what = what;
 	}
 
 	// A report whose writer asked to know (Report::outcome) and whose function is off: not written, completed with

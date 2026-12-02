@@ -564,6 +564,22 @@ void Reservation::complete(bool success)
 	session_->complete(generation_, kind_, held_, success, start_cooldown_);
 }
 
+void Reservation::complete_holding(bool held)
+{
+	if (done_ || !session_) return;
+	done_ = true;
+	// Part of the record reached the computer, and a split record's reports carry the same buttons: held_ says
+	// whether the taken reports pressed something.
+	session_->complete_holding(generation_, kind_, held_, held);
+}
+
+void Reservation::retire()
+{
+	if (done_ || !session_) return;
+	done_ = true;
+	session_->retire(generation_);
+}
+
 std::shared_ptr<Reservation> Reservation::for_operation(std::shared_ptr<Cancel> operation)
 {
 	auto r = std::make_shared<Reservation>();
@@ -633,6 +649,24 @@ void ManualSession::complete(std::uint64_t generation, ReportKind kind, bool hel
 	finish_if_idle();
 }
 
+void ManualSession::complete_holding(std::uint64_t generation, ReportKind kind, bool pressed, bool held)
+{
+	if (!active_ || generation != generation_) return;
+	if (pending_ > 0) pending_--;
+	// The cooldown follows a release the computer took: a kind that was held, before or by the taken reports, and
+	// no longer is (released by a taken report or by the writer's cleanup).
+	if ((held_[static_cast<int>(kind)] || pressed) && !held) cooldown_on_idle_ = true;
+	held_[static_cast<int>(kind)] = held;
+	finish_if_idle();
+}
+
+void ManualSession::retire(std::uint64_t generation)
+{
+	if (!active_ || generation != generation_) return;
+	if (pending_ > 0) pending_--;
+	finish_if_idle();
+}
+
 void ManualSession::finish_if_idle()
 {
 	if (!active_ || pending_ > 0 || held_[0] || held_[1] || held_[2]) return;
@@ -652,6 +686,8 @@ void ManualSession::end(bool cooldown)
 void ManualSession::reset(ReportKind kind)
 {
 	if (!active_) return;
+	// The writer's release reached the computer: the end of what this kind held, as a release report would be.
+	if (held_[static_cast<int>(kind)]) cooldown_on_idle_ = true;
 	held_[static_cast<int>(kind)] = false;
 	if (!active_ || pending_ > 0 || held_[0] || held_[1] || held_[2]) return;
 	active_ = false;

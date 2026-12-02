@@ -109,6 +109,7 @@ struct HidSession {
 	std::shared_ptr<input::control::ManualSession> manual = input::control::ManualSession::create();
 	std::unique_ptr<input::hid::Lane> lane = std::make_unique<input::hid::Lane>();
 	bool relative_only = false;
+	bool unread_pointer_logged = false;  // a pointer the computer does not read: logged once
 	wire::RelativePointer pointer;
 	std::map<Kind, std::vector<std::uint8_t>> held;
 	std::size_t inflight = 0;  // reports queued on the lanes and not answered yet
@@ -511,7 +512,9 @@ std::uint8_t State::control_record(const std::string &id, const std::uint8_t *re
 		// The writers run the reports in order; the last answer decides the record.
 		struct Progress {
 			std::size_t left = 0;
-			bool ok = true;
+			bool ok = true;          // no failure the session must be told of
+			bool delivered = true;   // every report reached the computer
+			bool partly = false;     // some report reached the computer
 		};
 		auto progress = std::make_shared<Progress>();
 		progress->left = reports.size();
@@ -521,13 +524,15 @@ std::uint8_t State::control_record(const std::string &id, const std::uint8_t *re
 			r.data = report;
 			r.reservation = reservation;
 			r.complete_reservation = false;
+			auto failure = std::make_shared<hid::Failure>();
+			r.failure = failure;
 			r.reset = [weak = std::weak_ptr<HidSession>(s)](control::ReportKind k) {
 				if (auto locked = weak.lock()) {
 					locked->held.erase(static_cast<Kind>(static_cast<int>(k)));
 					locked->manual->reset(k);
 				}
 			};
-			r.complete = [s, kind, report, progress, reservation, pending, deadline, lease, kind_byte](bool ok) {
+			r.complete = [s, kind, report, progress, reservation, pending, deadline, lease, kind_byte, failure](bool ok) {
 				// writeReport, once the report is written: the other mouse let go first (the lane wrote its
 				// release), and what this report holds down is what a release must lift. A report that failed or
 				// was refused changes nothing here; the lane reports what it released after a failure (reset).
@@ -537,7 +542,19 @@ std::uint8_t State::control_record(const std::string &id, const std::uint8_t *re
 					if (wire::report_held(kind, report)) s->held[kind] = report;
 					else s->held.erase(kind);
 				}
-				if (!ok) progress->ok = false;
+				// A pointer report the computer did not take in time (or one dropped behind it, as when a move on a
+				// relative-only mouse is several reports) is not the session's failure: it is lost, and the keyboard
+				// and the other reports go on. Nothing is held for it, and what earlier reports hold down stays
+				// held (the lane reports what it released). The first such report of a session is logged.
+				bool unread = !ok && failure->not_read && kind != Kind::keyboard;
+				if (unread && !s->unread_pointer_logged) {
+					s->unread_pointer_logged = true;
+					log::warn("RustDesk: a {} pointer report was not taken by the computer in time: {}",
+					          kind == Kind::absolute ? "absolute" : "relative", failure->what);
+				}
+				if (ok) progress->partly = true;
+				else progress->delivered = false;
+				if (!ok && !unread) progress->ok = false;
 				if (--s->inflight == 0 && s->closed) release_session(s);
 				if (--progress->left > 0) return;
 				std::uint8_t status = wire::status_ok;
@@ -547,7 +564,13 @@ std::uint8_t State::control_record(const std::string &id, const std::uint8_t *re
 					else status = wire::status_failed;
 					log::error("RustDesk HID report failed: record={} status={}", kind_byte, status);
 				}
-				reservation->complete(progress->ok);
+				// The reservation follows what the computer took: all of it, a failure, none of it, or the first
+				// reports only (a split move), in which case this kind holds what s->held recorded from the taken
+				// reports and the writer's confirmed release.
+				if (progress->delivered) reservation->complete(true);
+				else if (!progress->ok) reservation->complete(false);
+				else if (!progress->partly) reservation->retire();
+				else reservation->complete_holding(s->held.contains(kind));
 				pending->set(status);
 			};
 			if (kind == Kind::keyboard) s->lane->keyboard(std::move(r));

@@ -915,7 +915,8 @@ struct AgentHid : HidSink {
 	{
 		HidWrite result = base.write_checked(device, report, operation, error);
 		// Written, or tried: the device's state may have changed. Not sent at all (the function is off, the
-		// operation was cancelled before the report's turn, the report was discarded): nothing to release for it.
+		// operation was cancelled before the report's turn, the report was discarded, the computer did not take it
+		// in time): nothing to release for it; earlier reports that were written stay tracked.
 		if (result == HidWrite::written || result == HidWrite::failed) wrote(device);
 		return result;
 	}

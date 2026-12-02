@@ -131,6 +131,12 @@ public:
 	// if any, has not passed.
 	bool valid() const;
 	void complete(bool success);
+	// A report that did not reach the computer and changed nothing there (it was not taken in time): ends the
+	// report without touching what earlier reports hold down.
+	void retire();
+	// A report of which the computer took only part: what this kind now holds is held (what the computer took,
+	// less what the writer released after the failure). The other kinds keep what they hold.
+	void complete_holding(bool held);
 	// The gate of an AI operation's reports: valid while it is not cancelled.
 	static std::shared_ptr<Reservation> for_operation(std::shared_ptr<Cancel> operation);
 	// A report that must not reach the computer after this time (the RustDesk bridge answers its frame by then).
@@ -168,6 +174,8 @@ public:
 private:
 	friend class Reservation;
 	void complete(std::uint64_t generation, ReportKind kind, bool held, bool success, bool start_cooldown);
+	void retire(std::uint64_t generation);
+	void complete_holding(std::uint64_t generation, ReportKind kind, bool pressed, bool held);
 	bool release_report(ReportKind kind, bool held) const;
 	void finish_if_idle();
 	void end(bool cooldown);

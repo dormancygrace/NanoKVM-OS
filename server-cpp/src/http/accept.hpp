@@ -10,7 +10,9 @@ namespace nkos::http {
 // The quality, in thousandths, that an Accept header gives a media type such as "image/jpeg": that of the most
 // specific range that matches it (the type itself, then its type/*, then */*). 0 when no range matches it or the
 // one that does refuses it (q=0). A request without the header takes everything (1000). Names are compared
-// without regard to case; parameters other than q are ignored, and a q that cannot be read counts as none.
+// without regard to case, and a q that cannot be read counts as none. `type` is a plain media type, as the routes
+// here answer with: a range that carries parameters of its own (image/jpeg;profile=x) asks for that variant only
+// and does not match it. What follows q in a range (an extension) is ignored.
 constexpr int accept_quality(std::string_view header, std::string_view type)
 {
 	constexpr auto trim = [](std::string_view s) {
@@ -47,13 +49,20 @@ constexpr int accept_quality(std::string_view header, std::string_view type)
 		auto semicolon = item.find(';');
 		std::string_view range = trim(item.substr(0, semicolon));
 		int q = 1000;
+		bool variant = false, weighted = false;  // a media-type parameter before q; q was seen
 		for (std::string_view rest = semicolon == std::string_view::npos ? std::string_view() : item.substr(semicolon + 1); !rest.empty();) {
 			auto next = rest.find(';');
 			std::string_view parameter = trim(rest.substr(0, next));
 			rest = next == std::string_view::npos ? std::string_view() : rest.substr(next + 1);
 			auto equals = parameter.find('=');
-			if (equals != std::string_view::npos && same(trim(parameter.substr(0, equals)), "q")) q = quality(trim(parameter.substr(equals + 1)));
+			if (equals != std::string_view::npos && same(trim(parameter.substr(0, equals)), "q")) {
+				if (!weighted) q = quality(trim(parameter.substr(equals + 1)));
+				weighted = true;
+			} else if (!weighted && !parameter.empty()) {
+				variant = true;
+			}
 		}
+		if (variant) continue;
 		int how = same(range, type) ? 3 : range.ends_with("/*") && same(range.substr(0, range.size() - 2), major) ? 2 : range == "*/*" || range == "*" ? 1 : 0;
 		if (how > specific) {
 			specific = how;
@@ -75,6 +84,8 @@ static_assert(accept_quality("", "image/jpeg") == 1000 && !prefers_over_json("",
 static_assert(prefers_over_json("image/jpeg", "image/jpeg") && prefers_over_json("image/jpeg, application/json;q=0.9", "image/jpeg"));
 static_assert(!prefers_over_json("application/json, image/jpeg;q=0", "image/jpeg") && !prefers_over_json("application/json, image/jpeg", "image/jpeg"));
 static_assert(accept_quality("image/*;q=0.8, IMAGE/JPEG ; Q=0.25, */*;q=0.1", "image/jpeg") == 250 && accept_quality("image/*;q=0.8, */*;q=0.1", "image/jpeg") == 800);
+static_assert(!prefers_over_json("image/jpeg;profile=alternate, image/jpeg;q=0, application/json;q=0.8", "image/jpeg"));
+static_assert(accept_quality("image/jpeg;profile=x", "image/jpeg") == 0 && accept_quality("image/jpeg;q=0.5;ext=1", "image/jpeg") == 500);
 static_assert(accept_quality("text/html, */*;q=0.125", "application/octet-stream") == 125 && accept_quality("text/html", "application/octet-stream") == 0);
 
 } // namespace nkos::http

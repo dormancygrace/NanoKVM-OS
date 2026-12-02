@@ -52,7 +52,19 @@ class Http {
       (response) => {
         return response.data;
       },
-      (error) => {
+      async (error) => {
+        // A request that reads its answer as a blob gets the device's JSON
+        // error as a blob too: read here, so that the codes below (a password
+        // to confirm, a forced password change) are seen for it as well. A
+        // successful answer stays the bytes it is.
+        const body: unknown = error.response?.data;
+        if (body instanceof Blob) {
+          try {
+            error.response.data = JSON.parse(await body.text());
+          } catch {
+            // not JSON: nothing to read codes from
+          }
+        }
         // Aborts, session expiry and the password redirect are expected.
         if (!isHandledRequestError(error) && !error.config?.sensitive) console.log(error);
         const code = error.response?.status;

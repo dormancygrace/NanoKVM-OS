@@ -1,13 +1,8 @@
 # Dependency maintenance
 
-Go module version updates target `v4`. Dependabot reads the five Go manifests
-on that branch. The scheduled upstream workflow also checks out `v4` for the
-Go runtime, patched Pion sources and Go proxy exceptions. These produce draft
-review PRs against `v4`; other upstream proposals continue to target `main`.
-Major Go version updates get separate PRs. The Go groups and ignore rules apply
-to version updates on `v4`. GitHub targets the default branch for Dependabot
-security-update PRs. Maintainers review security fixes for `v4` and the two
-modules tracked through the Go proxy. Go changes run the server and patched-module CI suites.
+Dependency automation follows the C++ firmware on `main`. The historical Go
+server on `v4` is frozen. Automatic CI excludes pull requests targeting `v4`.
+Production release tags and manual releases have separate triggers.
 
 NanoKVM OS uses two complementary update checks: Dependabot creates dependency PRs, and **Upstream dependency watch** checks current pins, available versions and errors in its Actions log and job summary. Separate jobs propose eligible Linux updates and the configured native/platform dependencies as draft PRs. Neither job creates or updates issues. Standard GitHub-hosted runners suffice for this public repository. Neither service deploys to devices or automatically merges changes.
 
@@ -16,8 +11,10 @@ NanoKVM OS uses two complementary update checks: Dependabot creates dependency P
 `.github/dependabot.yml` checks these manifests daily at 06:00 UTC:
 
 - All repository GitHub Actions.
-- `web/package.json` and `web/pnpm-lock.yaml`, including development and indirect dependencies.
-- `addons/rustdesk/Cargo.toml` and `Cargo.lock`.
+- `web/package.json` and `web/pnpm-lock.yaml`, including direct development dependencies. Security alerts also cover transitive packages.
+- RustDesk and its PGO load generator (both Cargo manifests and lockfiles), plus the pinned Rust toolchain.
+- The Windows host sensor agent's NuGet references, including LibreHardwareMonitorLib and the .NET Framework reference assemblies.
+- The Python requirements for TPU conversion and training. Both use the same TPU-MLIR and NumPy constraints. The independent watcher reports the newest stable PyYAML and the newest NumPy within the shared ABI constraint. TPU-MLIR releases go through calibration review.
 
 Minor/patch updates are grouped; major npm/Cargo upgrades remain separate candidates. Security updates have separate groups and are enabled in repository settings. The explicit **three-day cooldown** delays normal update PRs, not the check's visibility of new releases. Daily checks avoid adding a full week after that waiting period. Open-PR limits limit queued PRs, not inventory coverage.
 
@@ -38,9 +35,11 @@ The frontend and script CI suites remain mandatory. RustDesk has a host `cargo t
 - **Buildroot stable releases only**, including stable point releases. Selected recipes (binutils, musl, initramfs BusyBox, filesystem and host tools) follow that Buildroot release; master snapshots, release candidates and per-recipe development changes are not reported or proposed separately. GCC stable releases retain their independent check.
 - **All stock Alpine dependencies named in local APKBUILD `depends`/`makedepends`**, plus optional VPN packages and the core BusyBox and APK tools. Stable main/community availability is checked, for the optional VPN packages too. Installed device versions are not inspected.
 - **RustDesk stable protocol reference**, paired with the hbb_common submodule commit from that release (never hbb_common/main).
-- The vendor kernel reference.
+- The vendor kernel reference, the Sophgo conversion container and the supported .NET LTS build channel. Host tools installed from runner distribution repositories follow that distribution.
+- PawnIO, acme.sh, iPXE and netboot.xyz release channels. PawnIO is embedded at add-on build time. The other three are fetched when their features are used.
+- The latest dated MCP specification tag against the version the native server negotiates. The original C++ port used Go SDK v1.8.0 as a reference. The retired Go branch pins v1.9.0. The C++ server has no SDK dependency. Its initialize response defaults to 2025-11-25. It handles some transport headers from 2026-07-28, but does not implement server/discover.
 
-**musl:** the watch reports new musl releases. Alpine's patches in
+**musl:** the watch reads stable tags from the ifduyue mirror of upstream Git. The build verifies the pinned upstream archive. Alpine's patches in
 `platform/musl` (from aports `main/musl` of the Alpine branch) are followed
 by hand: a new Alpine musl revision means adding its patches
 (`firmware/alpine/packages/README.md`, "musl in place of Alpine's musl").
@@ -75,7 +74,7 @@ Run `python3 scripts/propose-kernel-update.py` for a read-only preview; `--publi
 
 ## Native dependencies and integration notifications
 
-The scheduled workflow starts on `main` at 05:23 UTC. Its proposal jobs check out `main` and `v4` independently. Tinyalsa uses the quarterly schedule described above. The `pull_request` policies in `.github/upstream-watch.json` select the sources below.
+The scheduled workflow starts on `main` at 05:23 UTC. The report and proposal jobs use `main`. Tinyalsa uses the quarterly schedule described above. The `pull_request` policies in `.github/upstream-watch.json` select the sources below.
 
 | Sources | Draft PR behavior |
 |---|---|
@@ -93,11 +92,11 @@ Pin-update PRs hash downloaded archive bytes over HTTPS without extracting or ex
 
 Every proposal includes a small .github/upstream-candidates/<component>.json record and is a draft. **Review-only PRs do not change an active dependency.** Their record preserves the candidate, links and integration work; merging it acknowledges the notification, not completion of an upgrade. Active pins must be updated and validated separately before calling the dependency upgraded.
 
-Candidate branches use `deps/upstream-<component>-<digest>` for `main` and `deps/v4-upstream-<component>-<digest>` for `v4`. Linux uses `deps/upstream-linux-<version>`. The bots recognise a candidate by the branch name after its prefix. A rerun preserves open PRs and manual edits; closed proposals are not recreated. Changed candidates may create new PRs. Merged candidate records also suppress repeated notifications. Neither publisher rewrites existing proposal branches, enables auto-merge, installs software, nor changes recorded output hashes.
+Candidate branches use `deps/upstream-<component>-<digest>`. Linux uses `deps/upstream-linux-<version>`. The bots recognise a candidate by the branch name after its prefix. A rerun preserves open PRs and manual edits; closed proposals are not recreated. Changed candidates may create new PRs. Merged candidate records also suppress repeated notifications. Neither publisher rewrites existing proposal branches, enables auto-merge, installs software, nor changes recorded output hashes.
 
-Stock Alpine APK updates remain report-only. Dependabot continues owning normal npm/Cargo/Actions/Rust toolchain updates. Linux keeps its dedicated first-point-release policy.
+Stock Alpine APK updates remain report-only. Dependabot continues owning normal npm, Cargo, Rust toolchain, Actions, pip and NuGet updates. Linux keeps its dedicated first-point-release policy.
 
-For a read-only preview, run `python3 scripts/propose-upstream-updates.py --base main` from a `main` checkout or use `--base v4` from a `v4` checkout. Add --publish to create PRs, and optionally --output /tmp/upstream-candidates.json to save the result summary.
+For a read-only preview, run `python3 scripts/propose-upstream-updates.py` from a `main` checkout. Add --publish to create PRs, and optionally --output /tmp/upstream-candidates.json to save the result summary.
 
 ## Which BusyBox and QEMU?
 
@@ -111,12 +110,12 @@ There are two separate build inputs: Buildroot's BusyBox for the early-boot init
 
 `python3 scripts/check-upstream.py --inventory` validates that:
 
-1. Every tracked npm, Cargo and Docker manifest has a Dependabot directory.
+1. Every tracked npm, Cargo, Rust toolchain, pip, NuGet and Docker manifest, and every local composite action, has a matching Dependabot directory on the default branch. A new Go module also requires an explicit monitoring decision.
 2. Every platform source-lock entry has exactly one monitor owner.
 3. Every explicitly selected Buildroot package has a monitored recipe or a declared feature relationship.
 4. Source-pin expressions resolve unambiguously; frontend dependency syntax is understood.
 
-The same contracts run in CI (`Init scripts and tooling`) on every pull request and push to main. Adding a new input without its monitor fails CI. New Python/Ruby/PHP/Maven manifest families also fail visibly until coverage is implemented.
+The same contracts run in CI (`Init scripts and tooling`) on every pull request and push to main. Adding a new input without its monitor fails CI. New Ruby/PHP/Maven manifest families also fail visibly until coverage is implemented.
 
 This is comprehensive coverage of the declared inputs above, **not a claim to discover every upstream vulnerability or unversioned binary**. Transitive native recipes are maintained through Buildroot; the watcher does not independently audit every C library's upstream/CVEs. Vendor blobs follow their SDK source pins; local patches require review. Files that are not active manifests or build inputs are not tracked. Additions must be reflected in the coverage contracts.
 

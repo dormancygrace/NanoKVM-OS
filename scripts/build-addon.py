@@ -30,8 +30,8 @@ KINDS = ('models', 'dotnet')
 # Where model add-ons install their models: the TPU programs of the core
 # package nanokvm-tpu read them there.
 MODELS_PREFIX = '/usr/lib/nanokvm-tpu/models'
-# The TPU model converter (tpu/models/convert.sh), recorded with the models.
-CONVERTER = ROOT / 'tpu/models/convert.sh'
+# Inputs recorded with the converted models.
+MODEL_TOOLS = ROOT / 'tpu/models'
 
 
 def recipe(name, addons=ADDONS):
@@ -130,11 +130,12 @@ def build_dotnet(r, dotnet, pawnio, output):
 
 
 def converter():
-    """The converter's pins, as convert.sh states them."""
-    text = CONVERTER.read_text()
-    image = re.search(r'sophgo/tpuc_dev:(\S+)', text)
-    mlir = re.search(r'tpu_mlir==(\S+)', text)
-    return {'image': f'sophgo/tpuc_dev:{image[1]}', 'tpu_mlir': mlir[1]}
+    """The image and compiler used by the conversion step."""
+    tools = (MODEL_TOOLS / 'requirements-tools.txt').read_text()
+    mlir = re.search(r'^tpu_mlir==([0-9.]+)$', tools, re.M)
+    if not mlir:
+        raise ValueError('Missing TPU-MLIR version in requirements-tools.txt')
+    return {'image': (MODEL_TOOLS / 'converter-image').read_text().strip(), 'tpu_mlir': mlir[1]}
 
 
 def convert_parts(r):

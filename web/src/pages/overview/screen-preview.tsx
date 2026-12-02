@@ -41,16 +41,16 @@ export const ScreenPreview = () => {
       window.clearTimeout(retry);
       if (document.hidden) return;
       getScreenPreview()
-        .then((rsp) => {
+        .then((next) => {
           if (!active) return;
-          if (rsp.code !== 0) {
+          if (!next) {
             setStale(true);
             return;
           }
           setStale(false);
-          setPreview(rsp.data);
+          setPreview(next);
           // no picture yet (the capture was just switched on): ask again soon
-          if (rsp.data.state !== 'ok') {
+          if (next.state !== 'ok') {
             retry = window.setTimeout(read, soon);
           }
         })
@@ -67,8 +67,22 @@ export const ScreenPreview = () => {
     };
   }, [ready, enabled]);
 
+  // The picture's address for the page; given back when the next one comes
+  // or the panel goes.
+  const blob = preview?.state === 'ok' ? preview.picture : undefined;
+  const [address, setAddress] = useState<string>();
+  useEffect(() => {
+    if (!blob) {
+      setAddress(undefined);
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    setAddress(url);
+    return () => URL.revokeObjectURL(url);
+  }, [blob]);
+
   const off = ready && !enabled;
-  const picture = !off && preview?.state === 'ok' && preview.jpeg;
+  const picture = !off && preview?.state === 'ok' && address;
   const state = !ready
     ? t('capture.checking')
     : off
@@ -104,7 +118,7 @@ export const ScreenPreview = () => {
       >
         {picture ? (
           <img
-            src={`data:image/jpeg;base64,${picture}`}
+            src={picture}
             alt={tr('title')}
             className="h-full w-full object-contain transition-opacity group-hover:opacity-80"
           />

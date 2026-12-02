@@ -234,15 +234,19 @@ limit() {
         return
     fi
     # A background command in non-interactive sh otherwise reads /dev/null.
-    "$@" <&3 3<&- &
+    if [ -e /proc/self/fd/0 ]; then
+        { "$@" <&3 3<&- & } 3<&0
+    else
+        "$@" </dev/null &
+    fi
     _pid=$!
-    (sleep "$_t"; kill "$_pid" 2>/dev/null) &
+    (sleep "$_t"; kill "$_pid" 2>/dev/null) </dev/null >/dev/null 2>&1 &
     _dog=$!
     wait "$_pid"
     _r=$?
     kill "$_dog" 2>/dev/null
     return $_r
-} 3<&0
+}
 
 # find_tty: the NanoKVM's serial port (a ttyACM of the USB device with its
 # IDs), in TTY.

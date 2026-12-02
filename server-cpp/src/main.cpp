@@ -196,7 +196,7 @@ int main(int argc, char **argv)
 	// most the server keeps of any body. The server applies the limit while it reads: a longer body is not kept,
 	// and the request arrives here marked.
 	router.set_body_limit([](const http::Request &req) -> std::size_t {
-		static const std::set<std::string> own{"/api/download/file", "/api/storage/user-disk/files/upload",
+		static const std::set<std::string> own{"/api/download/file", "/api/download/torrent", "/api/storage/user-disk/files/upload",
 		                                       "/api/branding/logo", "/api/branding/favicon",
 		                                       "/api/extensions/openvpn/import", "/api/extensions/wireguard/import",
 		                                       "/api/vm/script/upload", "/api/vm/video/watermark",

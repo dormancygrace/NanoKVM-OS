@@ -739,13 +739,13 @@ system() {
 
 # NanoKVM-Server (server-cpp) and its helpers, from the inputs pinned in
 # sources.lock: libwebsockets, glaze, rapidyaml, libdatachannel with its
-# libjuice, libsrtp, usrsctp and plog, libjpeg-turbo, libspng, live555 and curl's
+# libjuice, libsrtp, usrsctp and plog, libjpeg-turbo, libspng, live555, Transmission and curl's
 # headers; OpenSSL and zlib-ng of the tools step, libkvm of the native step.
 server() {
     local s=$out/server src=$out/server/src name file dep
     rm -rf "$s" "${img:?}/server"
     mkdir -p "$src" "$img/server"
-    for name in cups libwebsockets glaze rapidyaml libjpeg-turbo libspng live555 curl multipart-parser-c; do
+    for name in cups libwebsockets glaze rapidyaml libjpeg-turbo libspng live555 curl multipart-parser-c transmission; do
         file=$(lock "$name" | awk '{ print $2 }')
         file=$dl/${file##*/}
         case $name in
@@ -767,7 +767,7 @@ server() {
         ZLIB="$out/component-support/tools/zlib-ng" JOBS="$jobs" \
         bash "$repo/server-cpp/build-ipp.sh" "$src/cups" "$img/server"
     cp "$s/out/NanoKVM-Server" "$s/out/nkos-update" "$s/out/nkos-apply-updates" "$s/out/nkos-usb-internet" \
-        "$s/out/nkos-standby" "$img/server/"
+        "$s/out/nkos-standby" "$s/out/nkos-torrent" "$img/server/"
 }
 
 # Web UI. npm packages are checked against pnpm-lock.yaml.

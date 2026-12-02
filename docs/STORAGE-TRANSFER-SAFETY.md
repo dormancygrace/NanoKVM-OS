@@ -50,6 +50,41 @@ A crash can leave a checkpoint for automatic ETag/Range-validated resumption;
 a completed failed or cancelled attempt cleans up its temporary file.
 The resumable metadata remains runtime-only and does not survive a reboot.
 
+## BitTorrent downloads
+
+The image downloader also takes a magnet link (in the URL field) or a .torrent file (in the file box). The server
+runs `nkos-torrent`, a helper on Transmission's libtransmission, as a child process like curl: at nice 10, killed
+with the server, and gone when the download ends. A torrent that crashes the engine does not take the server down.
+
+- Nothing reaches the card before the checks. A magnet link's metadata arrives in a session of its own on the
+  tmpfs (`/run/nanokvm-torrent`); the helper keeps a copy of it in memory, closes that session and opens the
+  download, paused, from the copy. The images are the torrent's .iso files and its .img files of whole 512-byte
+  sectors, empty ones left out. With one, it is taken; with several, the status lists them (index, path, size)
+  and the download waits until the web (`/api/download/torrent/select`, by index) chooses one or more. Two chosen
+  images cannot share a name, ignoring case as exFAT does, since each keeps its file name in the image directory.
+- Each chosen image's name is checked, and that no drive uses it, and the free space against the same 128 MiB
+  reserve. A piece that spans the edge of a chosen file is written whole, so the files not chosen get their part
+  of it. The helper reads and writes those files only on tmpfs. This keeps a skipped file separate even if its
+  name differs from a chosen one only by case. Before downloading, the server checks that tmpfs has room for
+  every page touched by the shared pieces. Only then does the
+  helper download the chosen files.
+- The pieces come in order: the helper asks peers only for pieces within 16 MiB (at least two pieces) after the
+  first one still missing, whatever else they have, so a file on exFAT is never extended far past its data. A
+  peer that only has later pieces waits until the download gets there.
+- Every piece is checked against the torrent's hash before it counts; each finished image is checked as an upload
+  is (ISO 9660/UDF or whole 512-byte sectors), all of them before the first is renamed into place like a URL
+  download. A SHA-256 given with the torrent allows one image to be chosen and is checked on it before it goes into
+  place; a mismatch ends in `checksum_failed`. Partial files lie in the
+  hidden `.nanokvm-torrent` directory of the data directory, which the image list skips and every end of a
+  download, failed and cancelled ones included, removes.
+- While it downloads, the device uploads at most 100 KB/s to its peers, which expect it, and it stops at
+  completion: nothing is seeded afterwards. Downloading by BitTorrent makes the device's public address known to
+  the torrent's peers, trackers and the DHT.
+- No port is opened on the router (UPnP and NAT-PMP are off) and the firewall is unchanged: peers the device
+  contacts serve it; incoming connections arrive only where the network already lets them in. Files are written
+  without preallocation (the card may be exFAT).
+- A download does not continue after a restart of the server: startup removes its partial files and session.
+
 ## Browser-mounted ISO reads
 
 Browser media remains read-only and validates the response ID, exact payload

@@ -16,6 +16,8 @@ project(nanokvm_server CXX C ASM)
 #   LDC_ROOT     libdatachannel install with its libjuice, libsrtp2 and usrsctp static libraries (WebRTC)
 #   CURL_INCLUDE, CURL_LIB  libcurl headers and the image's libcurl.so.4 (Alpine's, on nanokvm-openssl)
 #   LIVE555_SRC  live555 source tree (the RTSP server), built here as a static library
+#   TRANSMISSION_SRC, TRANSMISSION_ROOT  the Transmission source tree (libtransmission's headers) and the build of
+#                libtransmission with its bundled libraries (lib/*.a, include/ for generated headers): nkos-torrent
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -37,8 +39,10 @@ set(CURL_INCLUDE "" CACHE PATH "libcurl headers (curl/curl.h)")
 set(LDC_ROOT "" CACHE PATH "libdatachannel install (include/rtc, lib/*.a)")
 set(CURL_LIB "" CACHE FILEPATH "the image's libcurl.so.4")
 set(LIVE555_SRC "" CACHE PATH "live555 source tree (liveMedia/, groupsock/, UsageEnvironment/, BasicUsageEnvironment/)")
+set(TRANSMISSION_SRC "" CACHE PATH "Transmission source tree (libtransmission/)")
+set(TRANSMISSION_ROOT "" CACHE PATH "libtransmission build (lib/*.a, include/)")
 
-foreach(v LWS_ROOT OPENSSL_ROOT GLAZE_ROOT RYML_HEADER MULTIPART_ROOT KVM_INCLUDE KVM_LIB_DIR TURBOJPEG_ROOT SPNG_SRC ZLIB_ROOT CURL_INCLUDE CURL_LIB LDC_ROOT LIVE555_SRC)
+foreach(v LWS_ROOT OPENSSL_ROOT GLAZE_ROOT RYML_HEADER MULTIPART_ROOT KVM_INCLUDE KVM_LIB_DIR TURBOJPEG_ROOT SPNG_SRC ZLIB_ROOT CURL_INCLUDE CURL_LIB LDC_ROOT LIVE555_SRC TRANSMISSION_SRC TRANSMISSION_ROOT)
   if(NOT ${v})
     message(FATAL_ERROR "${v} is not set")
   endif()
@@ -372,6 +376,19 @@ target_include_directories(nkos-update PRIVATE src ${GLAZE_ROOT}/include ${CMAKE
 target_compile_options(nkos-update PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
 target_link_options(nkos-update PRIVATE -static-libstdc++ -static-libgcc)
 target_link_libraries(nkos-update PRIVATE ${OPENSSL_ROOT}/libcrypto.so pthread)
+# nkos-torrent: one BitTorrent download of an image (src/storage/torrent.cpp runs it), on libtransmission and its
+# bundled libraries, our OpenSSL and the image's libcurl. A process of its own: low priority, and a torrent that
+# crashes the engine does not take the server down.
+add_executable(nkos-torrent tools/nkos-torrent.cpp)
+target_include_directories(nkos-torrent PRIVATE ${TRANSMISSION_ROOT}/include ${TRANSMISSION_SRC} ${OPENSSL_ROOT}/include)
+target_compile_options(nkos-torrent PRIVATE -Os -Wall -Wextra -Wno-missing-field-initializers)
+target_link_options(nkos-torrent PRIVATE -Os -static-libstdc++ -static-libgcc -Wl,--allow-shlib-undefined)
+file(GLOB TRANSMISSION_LIBS ${TRANSMISSION_ROOT}/lib/*.a)
+list(REMOVE_ITEM TRANSMISSION_LIBS ${TRANSMISSION_ROOT}/lib/libtransmission.a)
+target_link_libraries(nkos-torrent PRIVATE ${TRANSMISSION_ROOT}/lib/libtransmission.a
+  -Wl,--start-group ${TRANSMISSION_LIBS} -Wl,--end-group
+  ${CURL_LIB} ${OPENSSL_ROOT}/libssl.so ${OPENSSL_ROOT}/libcrypto.so pthread)
+
 # nkos-standby, the RAM helper of network standby (src/standby/helper.cpp). Fully static: the server's preparation
 # refuses a helper with a program interpreter, and it runs from the RAM root after the SD card is released. OpenSSL
 # for its HTTPS listener; nothing of the server's other libraries.

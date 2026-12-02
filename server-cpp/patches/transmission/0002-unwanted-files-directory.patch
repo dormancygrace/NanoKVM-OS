@@ -1,0 +1,85 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] files not wanted: a directory of their own
+
+A piece at the edge of a wanted file also holds the end of the file
+before it or the start of the file after it, and libtransmission
+writes the whole piece: into those files, in the download directory.
+On exFAT, which has no sparse files, the first write into a skipped
+file near its end made the kernel fill everything before it with
+zeros: a whole neighbour of gigabytes for a few bytes of a piece.
+
+tr_setUnwantedFilesDir() names a directory for the files not wanted:
+they are created and looked for there, while the wanted ones stay in
+the download directory. nkos-torrent points it at its tmpfs, where a
+file written near its end takes only the pages written.
+
+--- a/libtransmission/transmission.h
++++ b/libtransmission/transmission.h
+@@ -334,6 +334,13 @@
+ /** @brief enable or disable use of the incomplete download folder */
+ void tr_sessionSetIncompleteDirEnabled(tr_session* session, bool enabled);
+ 
++/**
++ * @brief Files not wanted are created and looked for in this directory, not the download directory (nullptr or
++ *        "": off). For the pieces a wanted file shares with them; set it before any torrent starts.
++ */
++void tr_setUnwantedFilesDir(char const* dir);
++char const* tr_unwantedFilesDir();
++
+ /** @brief return true if files will end in ".part" until they're complete */
+ bool tr_sessionIsIncompleteFileNamingEnabled(tr_session const* session);
+ 
+--- a/libtransmission/torrent.cc
++++ b/libtransmission/torrent.cc
+@@ -1188,12 +1188,36 @@
+     tor->set_location(location, move_from_old_path, setme_state);
+ }
+ 
++namespace
++{
++std::string unwanted_files_dir; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
++} // namespace
++
++void tr_setUnwantedFilesDir(char const* dir)
++{
++    unwanted_files_dir = dir != nullptr ? dir : "";
++}
++
++char const* tr_unwantedFilesDir()
++{
++    return unwanted_files_dir.c_str();
++}
++
+ std::optional<tr_torrent_files::FoundFile> tr_torrent::find_file(tr_file_index_t file_index) const
+ {
+     using namespace location_helpers;
+ 
+     auto paths = std::array<std::string_view, 4>{};
+-    auto const n_paths = buildSearchPathArray(this, std::data(paths));
++    auto n_paths = size_t{};
++    if (!std::empty(unwanted_files_dir) && !file_is_wanted(file_index))
++    {
++        // exFAT may resolve this spelling to a wanted file. Only look in the unwanted directory.
++        paths[n_paths++] = unwanted_files_dir;
++    }
++    else
++    {
++        n_paths = buildSearchPathArray(this, std::data(paths));
++    }
+     return files().find(file_index, std::data(paths), n_paths);
+ }
+ 
+--- a/libtransmission/inout.cc
++++ b/libtransmission/inout.cc
+@@ -99,7 +99,10 @@
+     auto err = ENOENT;
+     if (writable)
+     {
+-        auto const base = tor.current_dir();
++        // a file not wanted only takes the edges of the pieces it shares with a wanted one
++        auto const* const unwanted_dir = tr_unwantedFilesDir();
++        auto const base = *unwanted_dir != '\0' && !tor.file_is_wanted(file_index) ? std::string_view{ unwanted_dir } :
++                                                                                        tor.current_dir().sv();
+         auto const suffix = session.isIncompleteFileNamingEnabled() ? tr_torrent_files::PartialFileSuffix : ""sv;
+         auto const filename = tr_pathbuf{ base, '/', tor.file_subpath(file_index), suffix };
+         if (auto const fd = open_files.get(tor_id, file_index, writable, filename, prealloc, file_size); fd)

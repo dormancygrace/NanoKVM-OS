@@ -179,7 +179,9 @@ MKL thread limits (default: `nproc`). Pip downloads are cached in the
 `NANOKVM_TPU_PIP_CACHE` (cached between GitHub Actions runs). `models/sources.txt` pins its inputs by SHA-256. INT8
 needs calibration: the tables in `models/calibration/` were measured on
 synthetic screens and text lines, and fit these sources and this tpu-mlir
-only (they name layers). `stage.sh` stores the models' command buffers in
+only (they name layers). After Paddle2ONNX exports each graph, the converter
+removes ONNX `Identity` nodes so the Cyrillic recognizer's affine blocks can
+fold into the adjacent convolutions before INT8 compilation. `stage.sh` stores the models' command buffers in
 the form the runtime would give them at load (`helpers/cvimodel-dmabuf.c`),
 which saves that step on the device. It takes the runtime's source from the
 `tpu-runtime` pin of `platform/sources.lock` (checked by tree id) and needs

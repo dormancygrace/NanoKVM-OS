@@ -94,7 +94,10 @@ private:
 		stage_ = std::move(stage);
 		if (done_) return drop();
 		if (!error.empty()) return fail(error);
-		stage_->writer->feeds(id_);
+		stage_->writer->feeds(id_, [weak = weak_from_this()] {
+			if (auto self = weak.lock(); self && !self->done_ && !self->stage_->writer->resume())
+				self->fail("Could not resume the update upload");
+		});
 		append(prefix_);
 		std::string().swap(prefix_);
 		if (done_) return;
@@ -105,7 +108,7 @@ private:
 
 	void append(std::string_view chunk) {
 		if (received_ > stage_->capacity) return fail("Update bundle exceeds the available upload space");
-		if (!chunk.empty() && !stage_->writer->write(chunk)) fail(stage_->writer->failure());
+		if (auto error = stage_->writer->write(chunk)) fail(error.message);
 	}
 
 	void check_stall() {
@@ -140,10 +143,10 @@ private:
 		if (!received_ || (length_ && *length_ != received_)) return fail("Incomplete update bundle");
 		done_ = true;
 		auto self = shared_from_this();
-		stage_->writer->finish([self](const Error &write_error) {
+		stage_->writer->finish([self](const http::WriteError &write_error) {
 			loop::blocking([self, stage = std::move(self->stage_), write_error] {
 				stage->writer.reset();
-				Error error = write_error.empty() ? start_offline(*stage->lock) : write_error;
+				Error error = write_error ? write_error.message : start_offline(*stage->lock);
 				stage->handed_off = error.empty();
 				self->respond(error);
 			});

@@ -558,7 +558,7 @@ public:
 		last_data_ = SteadyClock::now();
 		// io.LimitReader(body, limit+1): one byte beyond the limit fails the upload.
 		if (received_ > limit_) return fail(Error::of(err_space, "space"));
-		writer_->write(chunk);
+		if (auto error = writer_->write(chunk)) fail(write_error(error));
 	}
 
 	void end(http::Request &) override
@@ -613,10 +613,13 @@ private:
 		}
 		if (err) return fail(err);
 		writer_ = std::move(opening_writer_);
-		writer_->feeds(id_);
+		writer_->feeds(id_, [weak = weak_from_this()] {
+			if (auto self = weak.lock(); self && !self->done_ && !self->writer_->resume())
+				self->fail(Error::of("failed to resume upload"));
+		});
 		last_data_ = SteadyClock::now();
 		if (received_ > limit_) return fail(Error::of(err_space, "space"));
-		if (!pending_.empty()) writer_->write(pending_);
+		if (auto error = writer_->write(pending_)) return fail(write_error(error));
 		pending_.clear();
 		pending_.shrink_to_fit();
 		if (!resume_input()) return fail(Error::of("failed to resume upload"));
@@ -630,14 +633,20 @@ private:
 		return !paused || !http::request_open(id_) || http::pause_request_body(id_, false);
 	}
 
+	Error write_error(const http::WriteError &error) const
+	{
+		if (!error.file_errno) return Error::of(error.message);
+		return {"write " + temp_ + ": " + error.message, error.file_errno, {}};
+	}
+
 	void finish()
 	{
 		done_ = true;
 		auto self = shared_from_this();
-		writer_->finish([self](const std::string &error) {
+		writer_->finish([self](const http::WriteError &error) {
 			Error err;
-			if (!error.empty())
-				err = Error{"write " + self->temp_ + ": " + error, error == "No space left on device" ? ENOSPC : EIO, {}};
+			if (error)
+				err = self->write_error(error);
 			else if (self->size_ >= 0 && self->received_ != self->size_)
 				err = Error::of("unexpected EOF");
 			loop::blocking([self, err] { self->publish(err); });

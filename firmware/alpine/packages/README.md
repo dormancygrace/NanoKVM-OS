@@ -155,7 +155,7 @@ replace the patches and refresh the symbol list.
 ## OpenSSL runtime
 
 `nanokvm-openssl3` replaces Alpine's `openssl`, `libssl3` and `libcrypto3`
-with the unmodified OpenSSL 3.5.9 LTS sources pinned in `platform/sources.lock`.
+with the unmodified OpenSSL 3.5.10 LTS sources pinned in `platform/sources.lock`.
 It provides their package names and ABI3 SONAMEs, so curl, OpenSSH and apk
 continue to use their existing linkage. As with `nanokvm-zlib`, the release depends on the named
 NanoKVM package at its selected minimum revision.

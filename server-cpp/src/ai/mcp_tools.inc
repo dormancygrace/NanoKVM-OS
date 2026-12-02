@@ -1,5 +1,4 @@
-// Imported in b31c56ab from server/service/mcp at that revision. Each entry preserves the Go
-// server's tools/list representation and order.
+// The original tools/list definitions came from the Go server in server/service/mcp at b31c56ab.
 
 const ToolDef tool_defs[] = {
 	{"click_mouse", R"json({"description":"Click a remote mouse button","inputSchema":{"type":"object","properties":{"button":{"type":"string","enum":["left","right","middle"]},"clicks":{"type":"integer","description":"Number of clicks","minimum":1,"maximum":5},"mode":{"type":"string","enum":["absolute","relative"]},"x":{"type":"number","description":"Absolute normalized x coordinate","minimum":0,"maximum":1},"y":{"type":"number","description":"Absolute normalized y coordinate","minimum":0,"maximum":1}},"additionalProperties":false,"oneOf":[{"type":"object","properties":{"button":{"type":"string","enum":["left","right"]},"mode":{"type":"string","enum":["absolute"]}},"required":["mode","x","y"]},{"type":"object","properties":{"button":{"type":"string","enum":["left","right","middle"]},"mode":{"type":"string","enum":["relative"]}},"not":{"anyOf":[{"type":"object","required":["x"]},{"type":"object","required":["y"]}]}}]},"name":"click_mouse","outputSchema":{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"],"additionalProperties":false}})json"},

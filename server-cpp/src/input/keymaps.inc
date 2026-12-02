@@ -1,5 +1,5 @@
-// Imported in a96b2f64 from server/service/hid/paste.go at that revision:
-// the US layout and the German, French and Spanish overrides, in assignment order. {modifiers, HID usage}.
+// a96b2f64 imported the US layout and the German, French and Spanish overrides from server/service/hid/paste.go.
+// 78bb98ad added the Japanese JIS overrides. Entries are {modifiers, HID usage} in assignment order.
 
 const std::vector<std::pair<char32_t, KeyChar>> us_map = {
 	{0x0061, {0x00, 4}},

@@ -20,6 +20,7 @@ class Device:
         """ssh: the command that runs a shell command on the device, as a list (ssh root@HOST, with options)."""
         self.ssh = list(ssh)
         self.bound = []
+        self.created = []  # mount points made for programs the installed system does not have
 
     def run(self, command, data=None, timeout=600, check=True):
         r = subprocess.run(self.ssh + [command], input=data, capture_output=True, timeout=timeout)
@@ -69,13 +70,18 @@ class Device:
                 continue
             staged = f'{STAGE}/bin/{target.strip("/").replace("/", "_")}'
             self.put(local, staged)
+            if not self.run(f'[ -e {shlex.quote(target)} ] && echo yes || true').strip():
+                self.run(f': > {shlex.quote(target)}')
+                self.created.append(target)
             self.run(f'grep -q " {target} " /proc/mounts || mount --bind {shlex.quote(staged)} {shlex.quote(target)}')
             self.bound.append(target)
 
     def unbind(self):
         for target in self.bound:
             self.run(f'while grep -q " {target} " /proc/mounts; do umount {shlex.quote(target)}; done')
-        self.bound = []
+        for target in self.created:
+            self.run(f'rm -f {shlex.quote(target)}')
+        self.bound, self.created = [], []
 
     def cleanup(self, counters):
         self.run(f'rm -rf {STAGE} {shlex.quote(counters)}')

@@ -97,6 +97,15 @@ RustDesk: `scripts/build-rustdesk-addon.py --pgo generate` and `pgo/load` built 
 both in the `--build` directory (`nanokvm-rustdesk-pgo-generate`, `rdload`); no browser, no USB host. ZeroClaw:
 `scripts/build-zeroclaw-addon.py --pgo generate` (`zeroclaw-pgo-generate`) and `--with agent`.
 
+## The optimization level
+
+A profile changes what a level costs: code that never ran is compiled for size whatever the level, so `-O2` or
+`-O3` with a profile may come close to `-Os` in size while the code that runs is faster. A component's level is
+therefore chosen by measurement, with a profile recorded at each candidate level (a profile serves only its own
+level): `pgo.py measure` over the component's own scenarios, CPU time per unit of work (frames, megabytes
+downloaded) and the program's size and memory, three rotated rounds. The level and the table go in the pull
+request that sets it; `docs/COMPONENT-BUILD-PROFILES.md` keeps the reason.
+
 ## When to record again
 
 A profile names functions by a checksum of their control flow. A function whose control flow changed since the

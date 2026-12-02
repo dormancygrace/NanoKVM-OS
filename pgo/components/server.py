@@ -267,14 +267,20 @@ def torrent(c):
     d.run(f'dd if=/dev/urandom of={SEED_DIR}/data/pgo/pgo-torrent.img bs=1M count=256 2>/dev/null', timeout=300)
     sha = d.run(f'sha256sum {SEED_DIR}/data/pgo/pgo-torrent.img').split()[0]
     # The seeder's own counters go to discard/: it shares libtransmission's objects with nkos-torrent.
-    d.run(f'cd {SEED_DIR} && GCOV_PREFIX={SEED_DIR}/discard setsid ./seed {SEED_DIR}/data/pgo {SEED_DIR}/state '
-          f'51913 6981 {address} > {SEED_DIR}/seed.log 2>&1 < /dev/null & sleep 8; head -1 {SEED_DIR}/seed.log')
-    magnet = d.run(f"sed -n 's/^magnet //p' {SEED_DIR}/seed.log").strip()
-    if not magnet.startswith('magnet:'):
-        d.run(f'pkill -f {SEED_DIR}/seed || true')
-        raise RuntimeError('the seeder printed no magnet link')
+    # Stopped by its pid: pkill -f would match the shell that runs it too.
+    d.run(f'cd {SEED_DIR} && (GCOV_PREFIX={SEED_DIR}/discard setsid ./seed {SEED_DIR}/data/pgo {SEED_DIR}/state '
+          f'51913 6981 {address} > {SEED_DIR}/seed.log 2>&1 < /dev/null & echo $! > {SEED_DIR}/seed.pid)')
     b = c.bridge
     try:
+        # It hashes the data before it prints the magnet link (about a minute for 256 MB).
+        magnet = ''
+        for _ in range(90):
+            magnet = d.run(f"sed -n 's/^magnet //p' {SEED_DIR}/seed.log").strip()
+            if magnet.startswith('magnet:'):
+                break
+            time.sleep(2)
+        else:
+            raise RuntimeError('the seeder printed no magnet link: ' + d.run(f'tail -3 {SEED_DIR}/seed.log'))
         r = b.run('api', method='POST', path='/api/download/torrent', body={'magnet': magnet, 'sha256sum': sha})
         if r.get('code') != 0:
             raise RuntimeError(f'torrent: {r}')
@@ -288,7 +294,10 @@ def torrent(c):
             raise RuntimeError('the torrent download did not end in 20 minutes')
         status, stream = with_load(c, wait)
     finally:
-        d.run(f'pkill -f {SEED_DIR}/seed || true; sleep 1; rm -rf {SEED_DIR}')
+        # It ends its session on SIGTERM (a few seconds); then it is killed.
+        d.run(f'p=$(cat {SEED_DIR}/seed.pid 2>/dev/null); if [ -n "$p" ]; then kill $p 2>/dev/null; '
+              f'n=0; while kill -0 $p 2>/dev/null && [ $n -lt 20 ]; do sleep 1; n=$((n+1)); done; kill -9 $p 2>/dev/null; fi; '
+              f'rm -rf {SEED_DIR}; true')
     if status.get('status') != 'success':
         raise RuntimeError(f'torrent: {status}')
     images = d.run('for f in /data/*/pgo-torrent.img /data/pgo-torrent.img; do [ -f "$f" ] && echo "$f"; done; true').split()

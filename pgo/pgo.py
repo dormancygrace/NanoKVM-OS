@@ -15,6 +15,7 @@ import datetime
 import hashlib
 import json
 import shlex
+import shutil
 import statistics
 import subprocess
 import sys
@@ -250,13 +251,13 @@ def merge(args):
                 for f in sorted(merged.iterdir()):
                     t.add(f, arcname='./' + f.name, filter=_plain)
             subprocess.run(['xz', '-9', '-f', '-T1', str(Path(tmp) / 'p.tar')], check=True)
-            Path(tmp, 'p.tar.xz').replace(target)
+            shutil.move(str(Path(tmp, 'p.tar.xz')), str(target))
         else:
             merged = Path(tmp) / 'merged.proftext'
             totals, scale = profiles.merge_llvm(found, used, merged)
             stats = profiles.llvm_stats(merged)
             subprocess.run(['xz', '-9', '-f', '-T1', str(merged)], check=True)
-            Path(str(merged) + '.xz').replace(target)
+            shutil.move(str(merged) + '.xz', str(target))
     results = {n: json.loads((run_dir / 'scenarios' / n / 'result.json').read_text()) for n in found}
     manifest = json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
     manifest.update({

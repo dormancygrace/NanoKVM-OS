@@ -1,0 +1,77 @@
+Bound the complete request before waiting for body data (rgaufman/live555 4faa7c56).
+
+--- a/liveMedia/RTSPCommon.cpp
++++ b/liveMedia/RTSPCommon.cpp
+@@ -1,3 +1,5 @@
++#include <charconv>
++#include <climits>
+ /**********
+ This library is free software; you can redistribute it and/or modify it under
+ the terms of the GNU Lesser General Public License as published by the
+@@ -200,17 +202,23 @@
+     }
+   }
+ 
+-  // Also: Look for "Content-Length:" (optional, case insensitive)
+-  contentLength = 0; // default value
+-  for (j = i; (int)j < (int)(reqStrSize-15); ++j) {
+-    if (_strncasecmp("Content-Length:", &(reqStr[j]), 15) == 0) {
+-      j += 15;
+-      while (j < reqStrSize && (reqStr[j] ==  ' ' || reqStr[j] == '\t')) ++j;
+-      unsigned num;
+-      if (sscanf(&reqStr[j], "%u", &num) == 1) {
+-	contentLength = num;
+-      }
+-    }
++  contentLength = 0;
++  Boolean haveLength = False;
++  for (j = i; j + 15 <= reqStrSize; ++j) {
++    if (j == 0 || reqStr[j-1] != '\n' || _strncasecmp("Content-Length:", &reqStr[j], 15) != 0) continue;
++    j += 15;
++    while (j < reqStrSize && (reqStr[j] == ' ' || reqStr[j] == '\t')) ++j;
++    unsigned value;
++    char const* end = reqStr + reqStrSize;
++    auto parsed = std::from_chars(reqStr + j, end, value);
++    char const* tail = parsed.ptr;
++    while (tail < end && (*tail == ' ' || *tail == '\t')) ++tail;
++    if (haveLength || parsed.ec != std::errc{} || (tail < end && *tail != '\r' && *tail != '\n')) {
++      contentLength = UINT_MAX; // The server rejects lengths that cannot fit.
++      break;
++    }
++    contentLength = value;
++    haveLength = True;
+   }
+   return True;
+ }
+--- a/liveMedia/RTSPServer.cpp
++++ b/liveMedia/RTSPServer.cpp
+@@ -830,15 +830,12 @@
+ 						    sessionIdStr, sizeof sessionIdStr,
+ 						    contentLength, urlIsRTSPS);
+     fLastCRLF[2] = '\r'; // restore its value
+-    // Check first for a bogus "Content-Length" value that would cause a pointer wraparound:
+-    if (tmpPtr + 2 + contentLength < tmpPtr + 2) {
+-#ifdef DEBUG
+-      fprintf(stderr, "parseRTSPRequestString() returned a bogus \"Content-Length:\" value: 0x%x (%d)\n", contentLength, (int)contentLength);
+-#endif
+-      contentLength = 0;
+-      parseSucceeded = False;
+-    }
+-    if (parseSucceeded) {
++    // Reserve the trailing NUL before computing a pointer past the body.
++    unsigned const headerSize = tmpPtr + 2 - fRequestBuffer;
++    if (parseSucceeded && contentLength >= sizeof fRequestBuffer - headerSize) {
++      handleCmd_bad();
++      fIsActive = False; // The body cannot fit. Its bytes cannot start another request.
++    } else if (parseSucceeded) {
+ #ifdef DEBUG
+       fprintf(stderr, "parseRTSPRequestString() succeeded, returning cmdName \"%s\", urlPreSuffix \"%s\", urlSuffix \"%s\", CSeq \"%s\", Content-Length %u, with %d bytes following the message.\n", cmdName, urlPreSuffix, urlSuffix, cseq, contentLength, ptr + newBytesRead - (tmpPtr + 2));
+ #endif
+@@ -1018,6 +1015,7 @@
+         RTPInterfaceWrite(envir().taskScheduler(), fClientOutputSocket, (char const*)fResponseBuffer, numBytesToWrite);
+    }
+     
++    if (!fIsActive) break;
+     if (playAfterSetup) {
+       // The client has asked for streaming to commence now, rather than after a
+       // subsequent "PLAY" command.  So, simulate the effect of a "PLAY" command:

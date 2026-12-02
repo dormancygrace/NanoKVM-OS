@@ -165,6 +165,10 @@ For an unsigned local test package from the repository root, with cargo,
 fakeroot, a riscv64 musl GCC and apk-tools 3 mkpkg available:
 fakeroot python3 scripts/build-rustdesk-addon.py --linker /path/to/riscv64-linux-gcc --apk /path/to/host-apk --output work/rustdesk-artifacts --source-url https://github.com/dormancygrace/NanoKVM-OS/tree/nanokvm-rustdesk-VERSION-rN/addons/rustdesk
 
+The builder optimizes with the recorded execution profile (pgo/README.md); it
+needs rustup's `llvm-tools` component, which rust-toolchain.toml selects.
+`--pgo generate` builds only the instrumented daemon that records a new profile.
+
 The exported source can also cross-build directly without repository scripts.
 The binary links the linker's musl, which must be 1.2.6 or later (Buildroot's
 is): rustup's own musl for this target starts threads on a misaligned stack, so
@@ -346,7 +350,7 @@ implemented in this version.
 
 ## C906 build
 
-The release build is the C906 build: `cargo build --locked --offline --release --target riscv64gc-unknown-linux-musl` with the existing cross-linker environment (the native Alpine recipe uses `--target riscv64-alpine-linux-musl`). The release profile selects optimization level 3, full LTO and one codegen unit; `.cargo/config.toml` enables static CRT, the scalar T-Head extensions every C906 implements and unaligned loads and stores (the C906 executes them itself; without the flag LLVM reads a word at an unknown alignment byte by byte) for both targets, so no extra option is needed. Keep the explicit `--target`: it confines the flags to target code (build scripts and proc-macros are built for the host). The settings above apply to every release build. The packaging builder records the exact flags and compiler identity in build-profile.json. This Rust backend does not implement RVV 0.7.1, so compiled code is scalar; the only vector instructions are the two generated kernels of the frame cipher (see "C906 framing and Salsa testing").
+The release build is the C906 build: `cargo build --locked --offline --release --target riscv64gc-unknown-linux-musl` with the existing cross-linker environment (the native Alpine recipe uses `--target riscv64-alpine-linux-musl`). The release profile selects optimization level 2, full LTO and one codegen unit; `.cargo/config.toml` enables static CRT, the scalar T-Head extensions every C906 implements and unaligned loads and stores (the C906 executes them itself; without the flag LLVM reads a word at an unknown alignment byte by byte) for both targets, so no extra option is needed. Keep the explicit `--target`: it confines the flags to target code (build scripts and proc-macros are built for the host). The settings above apply to every release build. The packaging builder also optimizes with the execution profile recorded on a NanoKVM (pgo/README.md: 10 to 14 % less CPU per session) and records the exact flags, compiler identity and profile in build-profile.json. This Rust backend does not implement RVV 0.7.1, so compiled code is scalar; the only vector instructions are the two generated kernels of the frame cipher (see "C906 framing and Salsa testing").
 
 Local unpublished APK/source pairs can be built with --local-only instead of --source-url; source.json records the local archive digest and publication state. This avoids claiming a public download exists before publication.
 

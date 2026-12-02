@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 """Build an optional RustDesk APK and its complete corresponding source.
+The daemon is optimized with the execution profile recorded on a NanoKVM
+(addons/rustdesk/pgo); --pgo generate builds only the instrumented daemon that
+records one.
 No device access, package installation, signing, publication or image changes.
 """
 import argparse
 import hashlib
 import json
+import lzma
 import re
 import shlex
 import os
@@ -21,6 +25,7 @@ parser.add_argument("--linker",type=Path,required=True,help="riscv64 musl GCC")
 parser.add_argument("--apk",type=Path,required=True,help="host apk-tools 3 with mkpkg")
 parser.add_argument("--output",type=Path,required=True)
 parser.add_argument("--package-revision", type=int, help="package revision for this fresh source/build; defaults to the recipe for the same version, otherwise zero")
+parser.add_argument("--pgo",choices=("use","generate"),default="use",help="use: optimize with the recorded execution profile (the package); generate: only build the instrumented daemon that records one (addons/rustdesk/pgo/README.md)")
 source_group=parser.add_mutually_exclusive_group(required=True)
 source_group.add_argument("--source-url",help="public URL of the Git tree this package revision is built from")
 source_group.add_argument("--local-only",action="store_true",help="local unpublished package with corresponding source beside the APK")
@@ -59,9 +64,9 @@ stage.mkdir()
 for expected in [f"nanokvm-rustdesk-{version}-source.tar.gz",f"nanokvm-rustdesk-{package_version}.apk","APKBUILD"]:
     if (output/expected).exists():
         raise SystemExit(f"refusing to overwrite artifact: {output/expected}")
-for name in ["src","tests","Cargo.toml","Cargo.lock","LICENSE","NOTICE","README.md","upstream.json","rust-toolchain.toml"]:
+for name in ["src","tests","pgo","Cargo.toml","Cargo.lock","LICENSE","NOTICE","README.md","upstream.json","rust-toolchain.toml"]:
     p=source/name
-    if p.is_dir():shutil.copytree(p,stage/name,dirs_exist_ok=True)
+    if p.is_dir():shutil.copytree(p,stage/name,dirs_exist_ok=True,ignore=shutil.ignore_patterns("target"))
     elif p.exists():shutil.copyfile(p,stage/name)
 with (build/"cargo-vendor.log").open("w") as vendor_log:
     vendor=subprocess.check_output(["cargo","vendor","--locked","--offline","--versioned-dirs",str(stage/"vendor")],cwd=source,text=True,stderr=vendor_log)
@@ -85,13 +90,60 @@ unwind_dir=root/"work"/"rust-unwind"
 unwind_dir.mkdir(parents=True,exist_ok=True)
 shutil.copyfile(rust_sysroot/"lib/rustlib"/target/"lib/self-contained/libunwind.a",unwind_dir/"libunwind.a")
 build_flags=rust_flags+["-C",f"link-arg=-L{unwind_dir}"]
+# Profile-guided optimization: the code the recorded sessions ran is laid out
+# and optimized for speed, the rest for size (pgo/README.md). The profile names
+# functions by their mangled symbols, which carry the hash of each crate's
+# version and build settings: a profile of another compiler, crate version or
+# Cargo profile gives no counts, without an error. LLVM reports each function
+# it finds no counts for, and each whose counts it discards because its control
+# flow changed; together more than a tenth of the profile fails the build.
+# The indexed profile lies in this build's own temporary directory: the flags
+# change with every build, so Cargo compiles everything again and the count
+# is always complete.
+pgo_text=source/"pgo/nanokvm-rustdesk.proftext.xz"
+pgo_record=None
+if args.pgo=="generate":
+    build_flags+=["-C","profile-generate=/var/tmp/nanokvm-rustdesk-pgo"]
+    target_dir=root/"work"/"rust-target-pgo-generate"
+else:
+    host=re.search(r"^host: (\S+)$",subprocess.check_output(["rustc","-vV"],cwd=source,text=True),re.M).group(1)
+    profdata=rust_sysroot/"lib/rustlib"/host/"bin/llvm-profdata"
+    if not profdata.exists():
+        raise SystemExit(f"{profdata} is missing: rustup installs it with rust-toolchain.toml's llvm-tools component")
+    pgo_dir=staging_root/"pgo"
+    pgo_dir.mkdir()
+    with lzma.open(pgo_text) as packed:
+        text=packed.read()
+    (pgo_dir/"nanokvm-rustdesk.proftext").write_bytes(text)
+    subprocess.run([str(profdata),"merge","-o",str(pgo_dir/"nanokvm-rustdesk.profdata"),str(pgo_dir/"nanokvm-rustdesk.proftext")],check=True)
+    build_flags+=["-C",f"profile-use={pgo_dir/'nanokvm-rustdesk.profdata'}","-C","llvm-args=-pgo-warn-missing-function"]
+    pgo_record={"profile":"pgo/nanokvm-rustdesk.proftext.xz","sha256":hashlib.sha256(pgo_text.read_bytes()).hexdigest(),
+                "functions":text.count(b"\n# Func Hash:\n")}
 # No RUSTFLAGS: it would override the flags of .cargo/config.toml. The
 # target-specific variable replaces them too, so it repeats them in full.
 env={k:v for k,v in os.environ.items() if k not in ("RUSTFLAGS","CARGO_ENCODED_RUSTFLAGS")}
 env.update(CARGO_TARGET_DIR=str(target_dir),CARGO_TARGET_RISCV64GC_UNKNOWN_LINUX_MUSL_LINKER=str(args.linker.absolute()),
            CARGO_TARGET_RISCV64GC_UNKNOWN_LINUX_MUSL_RUSTFLAGS=" ".join(build_flags))
-subprocess.run(["cargo","build","--locked","--release","--target",target],cwd=source,env=env,check=True)
+cargo_log=build/"cargo-build.log"
+with cargo_log.open("w") as log:
+    built=subprocess.run(["cargo","build","--locked","--release","--target",target],cwd=source,env=env,stdout=log,stderr=subprocess.STDOUT)
+if built.returncode!=0:
+    print(cargo_log.read_text()[-20000:])
+    raise SystemExit(f"cargo build failed; log: {cargo_log}")
 binary=target_dir/target/"release"/"nanokvm-rustdesk"
+if args.pgo=="generate":
+    instrumented=output/"nanokvm-rustdesk-pgo-generate"
+    shutil.copyfile(binary,instrumented)
+    instrumented.chmod(0o755)
+    print(instrumented)
+    raise SystemExit(0)
+log_text=cargo_log.read_text()
+pgo_record["functions_without_counts"]=log_text.count("no profile data available for function")
+pgo_record["functions_changed"]=log_text.count("function control flow change detected")
+print(f"execution profile: {pgo_record['functions']} functions, {pgo_record['functions_without_counts']} of this build without counts, {pgo_record['functions_changed']} changed since the recording")
+# A function whose control flow changed since the recording loses its counters too.
+if pgo_record["functions_without_counts"]+pgo_record["functions_changed"]>pgo_record["functions"]//10:
+    raise SystemExit(f"{pgo_text} does not fit this build (compiler, crates or profile changed): record it again (pgo/README.md); log: {cargo_log}")
 # musl 1.2.6 rounds the new thread's stack down to 16 bytes before __clone stores
 # fn and arg: c.andi a1,-16 (c1 99) before c.addi a1,-16 (c1 15) and the stores
 # c.sd a0,0(a1); c.sd a3,8(a1) (88 e1 94 e5). Refuse a binary without it.
@@ -105,6 +157,7 @@ build_profile={
     "rustflags":rust_flags,
     "libc":"the linker's musl (link-self-contained=no); __clone stack alignment checked",
     "cargo_profile":tomllib.loads((source/"Cargo.toml").read_text()).get("profile",{}).get("release",{}),
+    "execution_profile":pgo_record,
     "rustc":subprocess.check_output(["rustc","-vV"],cwd=source,text=True),
     "binary_sha256":hashlib.sha256(binary.read_bytes()).hexdigest(),
     "scope":"T-Head scalar extensions; no RVV 0.7.1 code generation in this Rust backend"

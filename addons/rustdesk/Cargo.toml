@@ -31,8 +31,11 @@ zeroize = "1.8"
 tokio = { version = "1.44", features = ["test-util"] }
 
 # The qualified C906 build; the target flags are in .cargo/config.toml.
+# Opt-level 2: on the C906 level 3 used the same CPU in every session measured
+# and made a larger binary. The packaging builder adds the recorded execution
+# profile (pgo/README.md).
 [profile.release]
-opt-level = 3
+opt-level = 2
 lto = "fat"
 codegen-units = 1
 strip = "symbols"

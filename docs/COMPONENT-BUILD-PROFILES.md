@@ -16,7 +16,7 @@ optimization level.
 | musl (nanokvm-musl, the C library and dynamic linker) | Alpine's build: rv64gc, lp64d, musl's own -O2 profile; Alpine's patches; memcpy, memmove, memset (assembly) and memcmp for the C906 (platform/musl) | Compiler vectorization not used; the assembly uses misaligned scalar accesses, not XTheadVector |
 | OpenSSL 3.5.10 LTS (nanokvm-openssl3) | GCC -O3, thead-c906, lp64d, with xtheadvector | Compiler vectorization and LTO off; scalar inline memory operations; upstream crypto code with firmware/crypto/openssl-c906 patches |
 | TPU runtime (cviruntime, cvikernel; static in nanokvm-ocr and nanokvm-screen) | GCC -O3 tpu profile, thead-c906, lp64d, with xtheadvector | Upstream flags otherwise; LTO across the runtime and each program; the C++ library linked statically |
-| RustDesk | Rust opt-level=3, scalar XTHead | fat LTO; codegen-units=1 |
+| RustDesk | Rust opt-level=2, scalar XTHead | fat LTO; codegen-units=1; optimized with the recorded execution profile addons/rustdesk/pgo (added by scripts/build-rustdesk-addon.py) |
 | U-Boot/FIP and official Alpine packages (except zlib and OpenSSL) | Their own build policies | Not covered by these profiles |
 
 Both C loop vectorization and SLP are explicitly disabled. The userspace ISA
@@ -49,7 +49,7 @@ cargo build --locked --offline --release --target riscv64gc-unknown-linux-musl
 
 The matching musl linker must be supplied through Cargo's target linker
 setting. The packaging builder does this through --linker. The release profile
-selects -O3, full LTO and one codegen unit; addons/rustdesk/.cargo/config.toml
+selects opt-level 2, full LTO and one codegen unit; addons/rustdesk/.cargo/config.toml
 carries the scalar T-Head target features and static CRT for this target and
 for the native Alpine target riscv64-alpine-linux-musl. Keep the explicit
 --target, which confines the flags to target code. This Rust backend does not
@@ -62,7 +62,9 @@ emit legacy RVV 0.7.1.
 - Opus: scalar float -O2 uses the least CPU. It runs on the small core,
   which has no vector unit.
 - RustDesk: the speed comes mostly from the T-Head target features, not
-  from LTO.
+  from LTO. Opt-level 2 and 3 take the same CPU, with and without the
+  execution profile; the profile takes 10 to 14 % less CPU per session
+  (addons/rustdesk/pgo/README.md).
 - Server: -O2 with its recorded execution profile. On `7ba9c467`, separate
   -O2 and -O3 profiles recorded under the same load produced servers of
   7,628,792 and 8,128,552 bytes, respectively. The -O2 median CPU cost was

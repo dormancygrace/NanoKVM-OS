@@ -155,7 +155,7 @@ void* thread_sys_handle(void *)
 		// Observe direct IPv4 assignments on every page. The existing state
 		// updates are intentionally limited to the main page, but an address
 		// acquired while viewing the Wi-Fi page must still open its time window.
-		kvm_observe_oled_ip_window();
+		if (OLED_state) kvm_observe_oled_ip_window();
 		// net
 		if(kvm_sys_state.page == 0){
 			// The Wi-Fi state is also the server's (/run/nanokvm/wifi_state,

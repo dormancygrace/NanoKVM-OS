@@ -494,17 +494,24 @@ std::optional<Error> capture_screenshot(const control::Cancel &cancel, const Scr
 		fit_within(width, height, 0, q.height, width, height);
 	}
 	if (q.quality > 0) quality = q.quality;
-	std::unique_ptr<Platform::ReadLease> lease;
-	if (platform().read_lease) {
-		lease = platform().read_lease(cancel);
-		if (!lease) return make_error(code_screenshot_failed, "screenshot capture canceled");
-	}
-	bool claim = lease != nullptr;
-	// The reads are bounded by time, not by their number: a read waits for the device thread and for the frame,
-	// and the one read slot is held meanwhile. No read starts after the deadline; one in flight ends normally.
-	// A wait of zero is one read.
+	// The call's time starts here, before the lease: getting it can take a second (the capture warming up) or
+	// as long as another read holds the read slot. The reads are bounded by time, not by their number: a read
+	// waits for the device thread and for the frame, and the one read slot is held meanwhile. No read starts after
+	// the deadline, the first included; one in flight ends normally. A wait of zero is one read, however long the
+	// lease takes.
 	auto deadline = Steady::now() + wait;
 	auto canceled = [] { return make_error(code_screenshot_failed, "screenshot capture canceled"); };
+	auto late = [&] {
+		log::warn("agent screenshot: the capture was not ready in {} ms", wait.count());
+		return make_error(code_screenshot_no_signal, "the capture was not ready in time: no picture");
+	};
+	std::unique_ptr<Platform::ReadLease> lease;
+	if (platform().read_lease) {
+		lease = platform().read_lease(cancel, wait.count() > 0 ? std::optional(deadline) : std::nullopt);
+		if (!lease) return cancel.cancelled() ? canceled() : late();
+		if (wait.count() > 0 && Steady::now() >= deadline) return late();
+	}
+	bool claim = lease != nullptr;
 	int result = 0;
 	for (int attempt = 1;; attempt++) {
 		if (cancel.cancelled()) return canceled();

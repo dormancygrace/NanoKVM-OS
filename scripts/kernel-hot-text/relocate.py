@@ -57,8 +57,11 @@ def main():
         sys.exit(f'the slot has {size:#x} bytes; with these functions it would need {used:#x}')
     print(f'slot use {used:#x} of {size:#x}')
 
-    # Insert before the slot's assertion, if any, else before its closing line; then drop the entries and their pins.
-    at = end - 1 if lines[end - 1].strip().startswith('ASSERT(') else end
+    # Insert before the slot's assertion block (the assertion, its #if/#endif and comment), if any, else before
+    # the slot's closing line; then drop the entries and their pins.
+    at = end
+    while at > start and lines[at - 1].strip().startswith(('ASSERT(', '#', '/*', '*')):
+        at -= 1
     add = ([] if any('grew past the next pin' in l for l in lines[start:end]) else COMMENT) + [lines[i] for i in take]
     lines[at:at] = add
     drop = set(take) | {i - 1 for i in take if PIN.match(lines[i - 1])}

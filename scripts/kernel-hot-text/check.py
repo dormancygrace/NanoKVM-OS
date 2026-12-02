@@ -21,7 +21,10 @@ def main():
 
     k = Kernel(a.kbuild, a.cross)
     base = k.addr['__hot_list']
-    entries = [(pin, line) for _, pin, line in pinned(a.list.read_text().splitlines()) if pin is not None]
+    # The first entry starts the list: pin.py writes no MAX for it, it is pinned at offset 0 all the same.
+    entries = [(0 if n == 0 and pin is None else pin, line)
+               for n, (_, pin, line) in enumerate(pinned(a.list.read_text().splitlines()))]
+    entries = [(pin, line) for pin, line in entries if pin is not None]
     moved, missing, grown = [], [], []
     for n, (pin, line) in enumerate(entries):
         name = line.strip()

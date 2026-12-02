@@ -1,0 +1,108 @@
+Subject: Advertise capture settings and release an empty closed job
+
+--- a/tools/ippeveprinter.c
++++ b/tools/ippeveprinter.c
+@@ -3301,33 +3301,20 @@
+   * we can't cancel...
+   */
+ 
+-  switch (job->state)
+-  {
+-    case IPP_JSTATE_CANCELED :
+-	respond_ipp(client, IPP_STATUS_ERROR_NOT_POSSIBLE,
+-		    "Job #%d is canceled - can\'t close.", job->id);
+-        break;
+-
+-    case IPP_JSTATE_ABORTED :
+-	respond_ipp(client, IPP_STATUS_ERROR_NOT_POSSIBLE,
+-		    "Job #%d is aborted - can\'t close.", job->id);
+-        break;
+-
+-    case IPP_JSTATE_COMPLETED :
+-	respond_ipp(client, IPP_STATUS_ERROR_NOT_POSSIBLE,
+-		    "Job #%d is completed - can\'t close.", job->id);
+-        break;
+-
+-    case IPP_JSTATE_PROCESSING :
+-    case IPP_JSTATE_STOPPED :
+-	respond_ipp(client, IPP_STATUS_ERROR_NOT_POSSIBLE,
+-		    "Job #%d is already closed.", job->id);
+-        break;
+-
+-    default :
+-	respond_ipp(client, IPP_STATUS_OK, NULL);
+-        break;
+-  }
++  _cupsRWLockWrite(&client->printer->rwlock);
++  expire_capture(client->printer);
++  if (client->printer->active_job == job && job->document_deadline)
++  {
++    /* No Send-Document claimed this job. Closing it consumes the empty job. */
++    job->document_deadline = 0;
++    job->state = IPP_JSTATE_ABORTED;
++    job->completed = time(NULL);
++    client->printer->active_job = NULL;
++    respond_ipp(client, IPP_STATUS_OK, NULL);
++  }
++  else
++    respond_ipp(client, IPP_STATUS_ERROR_NOT_POSSIBLE, "Job is already closed.");
++  _cupsRWUnlock(&client->printer->rwlock);
+ }
+ 
+ 
+@@ -4443,8 +4430,7 @@
+   static const char * const print_color_mode_supported_color[] =
+   {					/* print-color-mode-supported values */
+     "auto",
+-    "color",
+-    "monochrome"
++    "color"
+   };
+   static const int	print_quality_supported[] =
+   {					/* print-quality-supported values */
+@@ -4586,7 +4572,7 @@
+   ippAddInteger(attrs, IPP_TAG_PRINTER, IPP_TAG_INTEGER, "copies-default", 1);
+ 
+   /* copies-supported */
+-  ippAddRange(attrs, IPP_TAG_PRINTER, "copies-supported", 1, (cupsArrayFind(docformats, (void *)"application/pdf") != NULL || cupsArrayFind(docformats, (void *)"image/jpeg") != NULL) ? 999 : 1);
++  ippAddRange(attrs, IPP_TAG_PRINTER, "copies-supported", 1, 1);
+ 
+   /* document-password-supported */
+   if (cupsArrayFind(docformats, (void *)"application/pdf"))
+@@ -8711,21 +8697,21 @@
+ 
+   fidelity = ippGetBoolean(attr, 0);
+ 
+-  if ((attr = ippFindAttribute(client->request, "copies", IPP_TAG_ZERO)) != NULL)
+-  {
+-    if (ippGetCount(attr) != 1 || ippGetValueTag(attr) != IPP_TAG_INTEGER ||
+-        ippGetInteger(attr, 0) < 1 || ippGetInteger(attr, 0) > 999)
+-    {
+-      if (fidelity)
+-      {
+-        respond_unsupported(client, attr);
+-        valid = 0;
+-      }
+-      else
+-      {
+-        respond_ignored(client, attr);
+-        ippDeleteAttribute(client->request, attr);
+-      }
++  if ((attr = ippFindAttribute(client->request, "copies", IPP_TAG_ZERO)) != NULL &&
++      (ippGetCount(attr) != 1 || ippGetValueTag(attr) != IPP_TAG_INTEGER || ippGetInteger(attr, 0) != 1))
++  {
++    respond_unsupported(client, attr);
++    valid = 0;
++  }
++
++  if ((attr = ippFindAttribute(client->request, "print-color-mode", IPP_TAG_ZERO)) != NULL)
++  {
++    supported = ippFindAttribute(client->printer->attrs, "print-color-mode-supported", IPP_TAG_KEYWORD);
++    if (ippGetCount(attr) != 1 || ippGetValueTag(attr) != IPP_TAG_KEYWORD ||
++        !ippContainsString(supported, ippGetString(attr, 0, NULL)))
++    {
++      respond_unsupported(client, attr);
++      valid = 0;
+     }
+   }
+ 

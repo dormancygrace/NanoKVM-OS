@@ -78,8 +78,10 @@ while read -r name sha url || [ -n "$name" ]; do
     rm -rf "$m.src" && mkdir "$m.src"
     tar -xf "$name" -C "$m.src" --strip-components=1
     # PaddleOCR 3 models describe the network in inference.json.
-    paddle2onnx --model_dir "$m.src" --model_filename inference.json --params_filename inference.pdiparams \
-        --save_file "$m.onnx" --opset_version 14 >/dev/null
+    PIP_NO_INDEX=1 paddle2onnx --model_dir "$m.src" --model_filename inference.json --params_filename inference.pdiparams \
+        --save_file "$m.raw.onnx" --opset_version 14 >/dev/null
+    # Expose adjacent operators to the Latin head and Cyrillic affine passes.
+    onnxoptimizer "$m.raw.onnx" "$m.onnx" -p eliminate_identity
 done < sources.txt
 dict() {  # MODEL: the dictionary is part of the model configuration
     python3 -c "

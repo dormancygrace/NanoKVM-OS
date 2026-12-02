@@ -543,8 +543,8 @@ std::uint8_t State::control_record(const std::string &id, const std::uint8_t *re
 				}
 				// A pointer report the computer did not take in time (or one dropped behind it, as when a move on a
 				// relative-only mouse is several reports) is not the session's failure: it is lost, and the keyboard
-				// and the other reports go on. It was not delivered all the same: the reservation is told so, and
-				// nothing is held for it. The first such report of a session is logged.
+				// and the other reports go on. Nothing is held for it, and what earlier reports hold down stays
+				// held (the lane reports what it released). The first such report of a session is logged.
 				bool unread = !ok && failure->not_read && kind != Kind::keyboard;
 				if (unread && !s->unread_pointer_logged) {
 					s->unread_pointer_logged = true;
@@ -562,7 +562,9 @@ std::uint8_t State::control_record(const std::string &id, const std::uint8_t *re
 					else status = wire::status_failed;
 					log::error("RustDesk HID report failed: record={} status={}", kind_byte, status);
 				}
-				reservation->complete(progress->delivered);
+				if (progress->delivered) reservation->complete(true);
+				else if (!progress->ok) reservation->complete(false);
+				else reservation->retire();
 				pending->set(status);
 			};
 			if (kind == Kind::keyboard) s->lane->keyboard(std::move(r));

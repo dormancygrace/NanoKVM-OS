@@ -564,6 +564,13 @@ void Reservation::complete(bool success)
 	session_->complete(generation_, kind_, held_, success, start_cooldown_);
 }
 
+void Reservation::retire()
+{
+	if (done_ || !session_) return;
+	done_ = true;
+	session_->retire(generation_);
+}
+
 std::shared_ptr<Reservation> Reservation::for_operation(std::shared_ptr<Cancel> operation)
 {
 	auto r = std::make_shared<Reservation>();
@@ -630,6 +637,13 @@ void ManualSession::complete(std::uint64_t generation, ReportKind kind, bool hel
 	if (start_cooldown) cooldown_on_idle_ = true;
 	if (success) held_[static_cast<int>(kind)] = held;
 	else held_[0] = held_[1] = held_[2] = false;
+	finish_if_idle();
+}
+
+void ManualSession::retire(std::uint64_t generation)
+{
+	if (!active_ || generation != generation_) return;
+	if (pending_ > 0) pending_--;
 	finish_if_idle();
 }
 

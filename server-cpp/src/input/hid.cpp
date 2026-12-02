@@ -530,11 +530,16 @@ private:
 		bool io = false;
 		if (!gated(r.reservation, [&](std::string &e) { return absolute_.write_raw(r.data, e); }, error, &io)) {
 			if (refused(r, io)) return;
-			fail(r, not_read(error), error);
+			bool unread = not_read(error);
+			note(r, unread ? Outcome::not_read : Outcome::failed);
+			fail(r, unread, error);
 			log::error("media key HID write failed: {}", error);
-			if (int n = drop_queued(lane, not_read(error))) log::debug("dropped {} stale media key reports after write failure", n);
-			if (consumer && (r.data[1] || r.data[2])) lane.consumer_active = true;
-			if (system && r.data[1]) lane.system_active = true;
+			if (int n = drop_queued(lane, unread)) log::debug("dropped {} stale media key reports after write failure", n);
+			// A report the computer did not take pressed nothing; one that failed otherwise may have.
+			if (!unread) {
+				if (consumer && (r.data[1] || r.data[2])) lane.consumer_active = true;
+				if (system && r.data[1]) lane.system_active = true;
+			}
 			release_media(lane, r.reservation);
 			post_complete(r, false);
 			return;
@@ -542,6 +547,7 @@ private:
 		if (consumer) lane.consumer_active = r.data[1] || r.data[2];
 		else lane.system_active = r.data[1] != 0;
 		(consumer ? owed_consumer_ : owed_system_) = false;  // the report is that report ID's whole state
+		note(r, Outcome::written);
 		post_complete(r, true);
 	}
 

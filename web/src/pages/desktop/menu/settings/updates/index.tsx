@@ -11,13 +11,19 @@ import { SettingRow } from '@/components/ui/settings.tsx';
 
 import { UpdateCard, type APKState } from './card';
 import { ComponentList, Fold } from './components';
+import { OfflineUpdate } from './offline';
 
 type State = {
   apk?: APKState;
   installed: { version: string };
   components?: Components;
   notice?: UpdateNotice;
-  channel?: { channel: string; available: boolean; rollbackAvailable?: boolean };
+  channel?: {
+    channel: string;
+    available: boolean;
+    rollbackAvailable?: boolean;
+    offlineAvailable?: boolean;
+  };
 };
 
 // System > Updates: the update card first, then the installed components and
@@ -110,7 +116,11 @@ export const Updates = () => {
           busy={busy}
           action={action}
           onChange={refresh}
-        />
+        >
+          {state.channel?.offlineAvailable && (
+            <OfflineUpdate disabled={working} onBusy={setBusy} onChange={refresh} />
+          )}
+        </UpdateCard>
       )}
       {state && (
         <Fold title={t('settings.updates.components.title')}>

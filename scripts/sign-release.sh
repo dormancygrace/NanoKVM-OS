@@ -12,12 +12,17 @@
 #     Only the first gzip stream, the signature, changes, so their identity
 #     (the control hash) stays; their size does not.
 #   - Both indexes are made anew from the final files and signed.
+#   - BUILD_OFFLINE_UPDATE=true also signs the incremental offline repository
+#     for a public release and its SHA-256 manifest.
 # apk and abuild-sign come from Alpine's x86_64 minirootfs, checked against
 # platform/sources.lock, and Alpine's signed repository. -d signs with an EC
 # test key in OUTPUT/keys, as platform/build.sh -d does.
 set -euo pipefail
 export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin LC_ALL=C
 umask 022
+# Only the host-side reader of public release metadata needs the API token.
+metadata_token=${GH_TOKEN:-}
+unset GH_TOKEN
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(dirname "$here")
 out=
@@ -110,8 +115,47 @@ signer /bin/sh -euc 'cd /work/repo
 version=$1; shift
 /sbin/apk --sign-key /work/keys/release.key --allow-untrusted mkndx \
     --description "NanoKVM OS $version" --output Packages.adb "$@"' sh "$version" "${core[@]}"
-as_root rm -rf "$root/work/keys"
 signer /sbin/apk --keys-dir /work/release verify /work/repo/APKINDEX.tar.gz /work/repo/Packages.adb
+
+# Public releases ship an offline delta from the preceding public version.
+# Packages-only publications keep their existing Pages-only layout.
+if [ "${BUILD_OFFLINE_UPDATE:-false}" = true ]; then
+    GH_TOKEN="$metadata_token" python3 "$here/offline_delta.py" prepare "$version" "$out/release/installed-packages.txt" "$w/delta"
+fi
+if [ -d "$w/delta" ]; then
+    as_root cp -r "$w/delta" "$root/work/delta"
+    as_root install -m 0644 "$repo/firmware/alpine/etc/apk/repositories.d/nanokvm-addons.list" "$root/work/addons.list"
+    as_root install -m 0755 "$here/build-offline-repository.sh" "$root/work/build-offline-repository.sh"
+    signer /bin/sh /work/build-offline-repository.sh plan
+    for base in "$w/delta/bases"/*; do
+        as_root cat "$root/work/delta/bases/${base##*/}/plan" > "$base/plan"
+    done
+    python3 "$here/offline_delta.py" plan "$w/delta"
+    as_root install -m 0644 "$w/delta/fetch" "$root/work/delta/fetch"
+    signer /bin/sh /work/build-offline-repository.sh fetch "$version"
+    for base in "$w/delta/bases"/*; do
+        as_root cat "$root/work/delta/bases/${base##*/}/offline-plan" > "$base/offline-plan"
+    done
+    as_root cat "$root/work/delta/selected.json" > "$w/delta/selected.json"
+    python3 "$here/offline_delta.py" finish "$w/delta"
+    as_root install -m 0644 "$w/delta/installed-db" "$w/delta"/installed-db.* "$root/work/offline/"
+    (
+        cd "$root/work/offline"
+        printf '%s\n' Packages.adb minimum-version installed-db installed-db.* *.apk | sort > "$w/files"
+        [ "$(wc -l < "$w/files")" -le 4096 ] || { echo "Too many offline repository files" >&2; exit 1; }
+        xargs -a "$w/files" sha256sum -- > "$w/SHA256SUMS"
+        openssl dgst -sha256 -sign "$eckey" -out "$w/SHA256SUMS.sig" "$w/SHA256SUMS"
+        bundle=$out/release/NanoKVM-OS-$version-offline.tar
+        tar --format=ustar --mtime=@0 --owner=0 --group=0 --numeric-owner --mode=0644 \
+            -cf "$bundle.tmp" --verbatim-files-from -T "$w/files" -C "$w" SHA256SUMS SHA256SUMS.sig
+        [ "$(stat -c %s "$bundle.tmp")" -le $((256 * 1024 * 1024)) ] || {
+            echo "Offline update exceeds the 256 MiB upload limit" >&2; exit 1; }
+        mv "$bundle.tmp" "$bundle"
+    )
+elif [ "${BUILD_OFFLINE_UPDATE:-false}" = true ]; then
+    touch "$out/offline-no-baseline"
+fi
+as_root rm -rf "$root/work/keys"
 
 # Back to OUTPUT, with packages.json for the new files and the release key's
 # public half in place of the build key's.

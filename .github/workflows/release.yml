@@ -10,7 +10,7 @@ name: Release
 # environment, so the signing keys are used only after a maintainer approves
 # the run. It signs the packages that changed and both indexes, then
 # stages them as temporary Actions artifacts for Pages. Public OS releases
-# contain corresponding source and checksums; SD image releases also include
+# contain the offline update, corresponding source and checksums. SD image releases also include
 # the stock Sipeed migration package.
 # A patch release is published at once, which publishes its packages (apk-repository.yml); a minor release and a pushed tag
 # stay drafts for their notes.
@@ -60,9 +60,13 @@ on:
       - scripts/release_assets.py
       - scripts/release_build_tar.py
       - scripts/sign-release.sh
+      - scripts/build-offline-repository.sh
+      - scripts/offline_delta.py
+      - firmware/alpine/offline-minimums.json
       - scripts/apk_resign.py
       - scripts/check-release-key.sh
       - scripts/alpine-signer.sh
+      - tests/test-offline-delta.py
       - tests/test-apk-resign.py
       - tests/test-release-build-tar.py
       - scripts/build-stock-installer.py
@@ -333,6 +337,7 @@ jobs:
           out: ${{ env.OUT }}
           keys: -e ${{ runner.temp }}/keys/${{ env.EC_KEY_NAME }}.key
           image: ${{ needs.build.outputs.image }}
+          offline: ${{ inputs.packages_only != true && !contains(needs.build.outputs.version, '-beta') }}
 
       - name: Remove the keys
         if: always()
@@ -411,6 +416,7 @@ jobs:
           out: ${{ env.OUT }}
           keys: -d
           image: ${{ needs.build.outputs.image }}
+          offline: ${{ inputs.packages_only != true && !contains(needs.build.outputs.version, '-beta') }}
 
       - uses: actions/upload-artifact@v7
         with:

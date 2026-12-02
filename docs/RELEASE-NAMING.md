@@ -19,6 +19,21 @@ full tag so you can keep several release manifests in one directory. GitHub
 releases also include an identical `SHA256SUMS` for older stock installers.
 Older releases may only provide `SHA256SUMS`.
 
+Public stable releases with offline-update support include `NanoKVM-OS-<tag>-offline.tar`.
+It carries changed NanoKVM components and required dependencies for the signed
+range `minimum-version <= installed nanokvm-release < target`. By default the
+minimum is the previous public stable release on the same major. To support a
+wider range, add an entry such as `"v6.0.0": "v5.3.0"` to
+`firmware/alpine/offline-minimums.json` before building the target. The minimum
+must be a published stable release from 5.x or later. With no eligible baseline
+the build skips the archive. Build-time APK simulations cover every public stable
+baseline in the range, and the device checks its own installed packages before
+applying the update. The signed `installed-db` lists the target NanoKVM component versions. Numbered
+`installed-db.N` files preserve each distinct resulting APK world and package
+inventory so later releases can plan for every supported upgrade path. When a
+release also shipped an SD image, its stock inventory is another baseline.
+Beta releases and Pages-only OTA publications omit this download.
+
 Releases that include an SD image also include the
 [stock migration package](STOCK-INSTALL.md). Its numeric `nanokvm_X.Y.Z.tar.gz`
 filename is required by the Sipeed offline updater; do not rename it. The

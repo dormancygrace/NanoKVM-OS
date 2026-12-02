@@ -37,7 +37,7 @@ The frontend and script CI suites remain mandatory. RustDesk has a host `cargo t
 - **RustDesk stable protocol reference**, paired with the hbb_common submodule commit from that release (never hbb_common/main).
 - The vendor kernel reference, the Sophgo conversion container and the supported .NET LTS build channel. Host tools installed from runner distribution repositories follow that distribution.
 - PawnIO, acme.sh, iPXE and netboot.xyz release channels. PawnIO is embedded at add-on build time. The other three are fetched when their features are used.
-- The latest dated MCP specification tag against the version the native server negotiates. The original C++ port used Go SDK v1.8.0 as a reference. The retired Go branch pins v1.9.0. The C++ server has no SDK dependency. Its initialize response defaults to 2025-11-25. It handles some transport headers from 2026-07-28, but does not implement server/discover.
+- The latest dated MCP specification tag against the newest version the native server speaks (`version_new` in `server-cpp/src/ai/mcp.cpp`, 2026-07-28: `server/discover` and per-request `_meta`). The original C++ port used Go SDK v1.8.0 as a reference. The retired Go branch pins v1.9.0. The C++ server has no SDK dependency. Its `initialize` answer for the older versions defaults to 2025-11-25.
 
 **musl:** the watch reads stable tags from the ifduyue mirror of upstream Git. The build verifies the pinned upstream archive. Alpine's patches in
 `platform/musl` (from aports `main/musl` of the Alpine branch) are followed

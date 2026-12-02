@@ -29,3 +29,12 @@ export const setUpdateNoticeEnabled = (enabled: boolean) =>
 
 export const availableUpdates = (notice: UpdateNotice | null | undefined) =>
   notice?.enabled ? notice.updates : [];
+
+export function installOfflineUpdate(file: File, onProgress: (percent: number) => void) {
+  return http.post<null>('/api/os/update/offline', file, {
+    headers: { 'Content-Type': 'application/octet-stream' },
+    timeout: 0,
+    onUploadProgress: ({ loaded }) =>
+      onProgress(Math.min(100, Math.floor((loaded * 100) / file.size)))
+  });
+}

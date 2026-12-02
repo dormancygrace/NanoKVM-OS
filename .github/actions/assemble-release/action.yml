@@ -16,6 +16,9 @@ inputs:
   image:
     description: attach the SD image (it is always built, as a check that the packages install)
     default: 'true'
+  offline:
+    description: include the offline update archive in public releases
+    default: 'true'
 runs:
   using: composite
   steps:
@@ -34,6 +37,8 @@ runs:
       env:
         OUT: ${{ inputs.out }}
         KEYS: ${{ inputs.keys }}
+        BUILD_OFFLINE_UPDATE: ${{ inputs.offline }}
+        GH_TOKEN: ${{ github.token }}
       run: |
         python3 scripts/release_build_tar.py "$RUNNER_TEMP/release-build.tar" "$OUT"
         # The key options are words: -e FILE, or -d.
@@ -45,6 +50,7 @@ runs:
       env:
         OUT: ${{ inputs.out }}
         IMAGE: ${{ inputs.image }}
+        OFFLINE: ${{ inputs.offline }}
       run: |
         a=$OUT/assets
         rm -rf "$a"
@@ -60,6 +66,9 @@ runs:
         cp "$OUT"/NanoKVM-OS-*-source.tar.xz "$a/"
         if [ -d "$OUT/release/stock-installer" ]; then
           cp "$OUT"/release/stock-installer/nanokvm_*.tar.gz "$a/"
+        fi
+        if [ "$OFFLINE" = true ] && [ ! -f "$OUT/offline-no-baseline" ]; then
+          cp "$OUT/release/NanoKVM-OS-$NANOKVM_VERSION-offline.tar" "$a/"
         fi
         python3 scripts/release_assets.py "$a"
         ls -la "$a/public" "$a/packages"

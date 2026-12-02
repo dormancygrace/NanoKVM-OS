@@ -50,6 +50,7 @@ void check_in_background()
 
 void add_routes(http::Router &router)
 {
+	add_offline_route(router);
 	auth::Guard admin{{"admin"}};
 	auto add = [&](const char *method, const std::string &path, http::Handler handler) {
 		router.add(method, "/api/os/update" + path, auth::guarded(std::move(handler), admin));

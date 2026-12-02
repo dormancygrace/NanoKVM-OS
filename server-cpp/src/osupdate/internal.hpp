@@ -22,6 +22,8 @@ inline constexpr auto check_timeout = std::chrono::seconds(130);
 
 Error write_repositories(const std::string &data);
 Error save_notice(const UpdateNotice &n);
+Error run_offline();
+Error offline_eligibility(const std::string &installed, const std::string &minimum, const std::string &target, const ChannelStatus &channel);
 Error save_apk_status_idle();
 Error save_apk_status(const ApkStatus &s);
 Error remove_rollback_recovery();

@@ -2,6 +2,8 @@
 #include "check.hpp"
 #include "osupdate/internal.hpp"
 
+#include <tuple>
+
 using namespace nkos::osupdate;
 
 int main()
@@ -37,5 +39,23 @@ int main()
 		error.clear();
 		CHECK(stable_package_targets(components + release, error).empty() && !error.empty(), release);
 	}
+	const ChannelStatus stable_channel{"stable", true}, beta_channel{"beta", true};
+	CHECK(offline_eligibility("5.0.1-r0", "5.0.1-r0", "5.0.2-r0", stable_channel).empty());
+	for (const auto &from : {"5.3.0-r0", "5.3.0-r1", "5.4.0-r0", "5.10.0-r0"})
+		CHECK(offline_eligibility(from, "5.3.0-r0", "6.0.0-r0", stable_channel).empty(), from);
+	for (const auto &[installed, base, to, selected] : std::vector<std::tuple<std::string, std::string, std::string, ChannelStatus>>{
+	         {"5.0.1-r0", "5.0.1-r0", "5.0.2_beta1-r0", beta_channel},
+	         {"5.0.1-r0", "5.0.1-r0", "5.0.2-r0", beta_channel},
+	         {"5.1.0_beta-r0", "5.1.0_beta-r0", "5.1.0-r0", stable_channel},
+	         {"5.0.1-r0", "5.0.1-r0", "5.0.2-r0", {"stable", true, true}},
+	         {"5.1.2-r0", "5.3.0-r0", "6.0.0-r0", stable_channel},
+	         {"5.0.1-r0", "5.0.1-r0", "5.0.1-r0", stable_channel},
+	         {"5.1.0-r0", "5.1.0-r0", "5.0.9-r0", stable_channel},
+	         {"4.3.2-r0", "4.3.2-r0", "5.0.2-r0", stable_channel},
+	         {"6.0.0-r0", "5.3.0-r0", "6.0.0-r0", stable_channel},
+	         {"6.1.0-r0", "5.3.0-r0", "6.0.0-r0", stable_channel},
+	         {"5.0.1-r0", "5.0.1-r0", "5.0.2_beta1-r0", stable_channel},
+	         {"5.0.1-r0", "5.0.1-r0", "5.0.2-r0", {}}})
+		CHECK(!offline_eligibility(installed, base, to, selected).empty(), to);
 	return finish("osupdate");
 }

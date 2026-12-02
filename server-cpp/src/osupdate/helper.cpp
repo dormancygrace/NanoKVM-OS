@@ -145,6 +145,13 @@ Error run_apk(const std::string &action)
 		std::this_thread::sleep_for(std::chrono::seconds(1));
 		return finish(run_wait({"/sbin/reboot"}));
 	}
+	if (action == "offline") {
+		if (auto e = run_offline(); !e.empty()) return finish(e);
+		(void)check_updates(false);
+		ApkStatus s;
+		s.state = "installed";
+		return finish(save_apk_status(s));
+	}
 	if (action != "check" && action != "install" && action != "rollback") return finish("invalid package operation");
 	if (action == "rollback") {
 		auto status = get_channel();

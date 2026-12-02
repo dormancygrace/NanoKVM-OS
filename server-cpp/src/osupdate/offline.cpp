@@ -104,8 +104,12 @@ Error extract_repository(const fs::path &bundle, const fs::path &repo, const fs:
 			if (!in.read(dest.data(), dest.size())) return "truncated offline signature files";
 		} else {
 			if (name == "minimum-version" && length > 128) return "invalid offline minimum version";
-			if (name == "installed-db" && length > 256 * 1024) return "offline package inventory too large";
-			if (name != "Packages.adb" && name != "minimum-version" && name != "installed-db") {
+			constexpr std::string_view state_prefix = "installed-db.";
+			const bool solver_state = name.starts_with(state_prefix) && name.size() > state_prefix.size() &&
+			                          name.find_first_not_of("0123456789", state_prefix.size()) == name.npos;
+			const bool inventory = name == "installed-db" || solver_state;
+			if (inventory && length > 256 * 1024) return "offline package inventory too large";
+			if (name != "Packages.adb" && name != "minimum-version" && !inventory) {
 				std::string package, version;
 				if (!name.ends_with(".apk") || !detail::apk_package_version(name.substr(0, name.size() - 4), package, version) ||
 				    !valid_package_name(package))

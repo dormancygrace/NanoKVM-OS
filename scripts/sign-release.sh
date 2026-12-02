@@ -138,10 +138,11 @@ if [ -d "$w/delta" ]; then
     done
     as_root cat "$root/work/delta/selected.json" > "$w/delta/selected.json"
     python3 "$here/offline_delta.py" finish "$w/delta"
-    as_root install -m 0644 "$w/delta/installed-db" "$root/work/offline/installed-db"
+    as_root install -m 0644 "$w/delta/installed-db" "$w/delta"/installed-db.* "$root/work/offline/"
     (
         cd "$root/work/offline"
-        printf '%s\n' Packages.adb minimum-version installed-db *.apk | sort > "$w/files"
+        printf '%s\n' Packages.adb minimum-version installed-db installed-db.* *.apk | sort > "$w/files"
+        [ "$(wc -l < "$w/files")" -le 4096 ] || { echo "Too many offline repository files" >&2; exit 1; }
         xargs -a "$w/files" sha256sum -- > "$w/SHA256SUMS"
         openssl dgst -sha256 -sign "$eckey" -out "$w/SHA256SUMS.sig" "$w/SHA256SUMS"
         bundle=$out/release/NanoKVM-OS-$version-offline.tar

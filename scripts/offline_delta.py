@@ -15,6 +15,7 @@ from pages_store import a, inventory
 from release_assets import OS_TAG
 
 RECORD = re.compile(r'([a-z0-9][a-z0-9+_.-]*)=([0-9][A-Za-z0-9+_.~-]*)')
+STATE_FILE = re.compile(r'installed-db[.](?:0|[1-9][0-9]*)')
 MAX_BUNDLE = 256 * 1024 * 1024
 MAX_STATE = 256 * 1024
 KEYS = Path(__file__).resolve().parents[1] / 'firmware/alpine/keys'
@@ -52,7 +53,7 @@ def supported_bases(releases, target, minimum=None):
     raise ValueError(f'{target}: minimum {minimum!r} must be an earlier published Stable release (5.x or newer)')
 
 
-def signed_state(release, filename, work):
+def signed_states(release, filename, work):
     asset = next(x for x in release['assets'] if x['name'] == filename)
     if not 0 < asset['size'] <= MAX_BUNDLE:
         raise ValueError('Invalid published offline bundle size')
@@ -61,9 +62,10 @@ def signed_state(release, filename, work):
     with tarfile.open(fileobj=io.BytesIO(data), mode='r:') as archive:
         files = {}
         for item in archive:
-            if item.name not in ('SHA256SUMS', 'SHA256SUMS.sig', 'installed-db'):
+            if item.name not in ('SHA256SUMS', 'SHA256SUMS.sig', 'installed-db') and not STATE_FILE.fullmatch(item.name):
                 continue
-            if item.name in files or not item.isreg() or not 0 < item.size <= MAX_STATE:
+            limit = 1024 * 1024 if item.name == 'SHA256SUMS' else MAX_STATE
+            if item.name in files or not item.isreg() or not 0 < item.size <= limit:
                 raise ValueError(f'Invalid prior bundle metadata: {item.name!r}')
             files[item.name] = archive.extractfile(item).read()
     for name in ('SHA256SUMS', 'SHA256SUMS.sig'):
@@ -72,15 +74,25 @@ def signed_state(release, filename, work):
                                work/'SHA256SUMS.sig', work/'SHA256SUMS'], capture_output=True).returncode == 0
                for key in KEYS.glob('*-ec-*.pub')):
         raise ValueError('Prior bundle manifest is not signed by a release key')
-    data = files['installed-db']
-    if a.checksums(files['SHA256SUMS'].decode()).get('installed-db') != hashlib.sha256(data).hexdigest():
-        raise ValueError('Prior inventory differs from its signed manifest')
-    return data
+    manifest = a.checksums(files['SHA256SUMS'].decode())
+    numbered = {name for name in manifest if STATE_FILE.fullmatch(name)}
+    if numbered != {name for name in files if STATE_FILE.fullmatch(name)}:
+        raise ValueError('Prior bundle lacks signed solver states')
+    # Older bundles stored their only solver state directly in installed-db.
+    names = [f'installed-db.{i}' for i in range(len(numbered))] or ['installed-db']
+    states = []
+    for name in names:
+        data = files[name]
+        if manifest.get(name) != hashlib.sha256(data).hexdigest():
+            raise ValueError(f'Prior inventory differs from its signed manifest: {name}')
+        states.append(data)
+    return states
+
 
 
 # Package and solver fields only. File records, scripts and paths from the
 # installed database must never become inputs to the signing job.
-FIELDS = frozenset('CPVADpikrqSIsf')
+FIELDS = 'CPVADpikrqSIsf'
 
 
 def compact_db(data):
@@ -99,7 +111,7 @@ def compact_db(data):
 
 
 def db_text(records):
-    return ''.join(''.join(f'{k}:{v}\n' for k, v in fields.items()) + '\n'
+    return ''.join(''.join(f'{k}:{fields[k]}\n' for k in FIELDS if k in fields) + '\n'
                    for _, fields in sorted(records.items()))
 
 
@@ -152,22 +164,33 @@ def prepare(target, installed, output):
         print(f'{target}: no compatible public baseline; skipping offline delta')
         return
     target_packages = packages(installed.read_bytes(), target)
-    for i, release in enumerate(bases):
-        directory = output / 'bases' / str(i)
-        directory.mkdir(parents=True)
-        base_version = prepare_base(release, target, target_packages, directory)
-        if i == 0:
-            (output / 'minimum-version').write_text(base_version + '\n')
+    output.mkdir()
+    # Device-side minimum component versions come from the actual target image.
+    expected = {p: {'P': p, 'V': v} for p, v in target_packages.items()
+                if p == 'nanokvm' or p.startswith('nanokvm-')}
+    (output / 'installed-db').write_text(db_text(expected))
+    count = 0
+    for release in bases:
+        tag = release['tag_name']
+        assets = {item['name'] for item in release['assets']}
+        filename = f'NanoKVM-OS-{tag}-offline.tar'
+        states = []
+        if filename in assets:
+            with tempfile.TemporaryDirectory() as temp:
+                states = signed_states(release, filename, Path(temp))
+        # A clean SD image can have different providers from an upgraded system.
+        if not states or f'nanokvm_{tag[1:]}.tar.gz' in assets:
+            states.append(bootstrap(release))
+        for state in dict.fromkeys(states):
+            directory = output / 'bases' / str(count)
+            directory.mkdir(parents=True)
+            base_version = prepare_base(state, tag, target, target_packages, directory)
+            if count == 0:
+                (output / 'minimum-version').write_text(base_version + '\n')
+            count += 1
 
 
-def prepare_base(previous, target, target_packages, output):
-    tag = previous['tag_name']
-    filename = f'NanoKVM-OS-{tag}-offline.tar'
-    with tempfile.TemporaryDirectory() as temp:
-        if any(x['name'] == filename for x in previous['assets']):
-            state = signed_state(previous, filename, Path(temp))
-        else:
-            state = bootstrap(previous)
+def prepare_base(state, tag, target, target_packages, output):
     world, body = state.split(b'\n\n', 1)
     if len(state) > MAX_STATE or any(v.startswith(b'-') for v in world.splitlines()):
         raise ValueError('Invalid offline baseline')
@@ -237,14 +260,19 @@ def finish(directory):
     records = {(r['P'], r['V']): r for r in index}
     if {f'{p}={v}' for p, v in records} != set((directory/'fetch').read_text().splitlines()):
         raise ValueError('APK files differ from the planned package union')
-    for base in (directory / 'bases').iterdir():
-        if plan_changes(base/'plan') != plan_changes(base/'offline-plan'):
+    states = set()
+    for base in sorted((directory / 'bases').iterdir(), key=lambda path: int(path.name)):
+        changes = plan_changes(base/'offline-plan')
+        if plan_changes(base/'plan') != changes:
             raise ValueError(f'Offline APK upgrade differs from the dependency plan for {base.name}')
-    floor = directory / 'bases' / '0'
-    baseline = compact_db((floor/'installed').read_bytes())
-    for name, version in plan_changes(floor/'offline-plan').items():
-        baseline[name] = records[name, version]
-    (directory/'installed-db').write_bytes(encode_state((floor/'world').read_text(), baseline))
+        baseline = compact_db((base/'installed').read_bytes())
+        for name, version in changes.items():
+            baseline[name] = records[name, version]
+        state = encode_state((base/'world').read_text(), baseline)
+        if state not in states:
+            (directory / f'installed-db.{len(states)}').write_bytes(state)
+            states.add(state)
+
 
 
 if __name__ == '__main__':

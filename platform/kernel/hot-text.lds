@@ -828,5 +828,11 @@
 		KEEP(*(.text.tcp_queue_rcv))
 		KEEP(*(.text.tcp_data_queue))
 		KEEP(*(.text.tcp_try_rmem_schedule))
+		/*
+		 * Only the measured release configuration must fit: the function tracer and frame pointers of
+		 * the debug kernel make the functions longer, and there the slot just grows.
+		 */
+#if !defined(CONFIG_FUNCTION_TRACER) && !defined(CONFIG_FRAME_POINTER)
 		ASSERT(. <= __hot_missing + 0x4000, "hot-text.lds: the missing-name slot overflows its I-cache way");
+#endif
 		. = MAX(., __hot_missing + 0x4000);

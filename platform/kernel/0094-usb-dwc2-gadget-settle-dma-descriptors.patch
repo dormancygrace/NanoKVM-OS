@@ -1,0 +1,101 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] usb: dwc2: gadget: settle DMA descriptors before the controller fetches them
+
+With descriptor DMA (0042) the gadget's descriptor lists are coherent DMA
+memory. The C906 maps that non-cacheable but bufferable: a store can be
+acknowledged before it reaches memory, and the fence of dma_wmb() or of
+the writel() that enables the endpoint does not wait for it. Under memory
+load (video encoding) the controller then fetched a stale descriptor. A
+bulk IN request of the mass storage function went out with the buffer of
+the request before it: a host reading a mounted image got 16 KiB of the
+previous 16 KiB in place of the data, in three of eight full reads of a
+370 MB image while video was streaming; another read ended in a timeout and a
+bus reset.
+
+Read every descriptor back after writing it and before the controller
+may fetch it: a load from the same address returns only once the stores
+to it have landed. This covers bulk, interrupt and control transfers,
+the isochronous chain and the OUT parking descriptor (0084).
+
+diff --git a/drivers/usb/dwc2/gadget.c b/drivers/usb/dwc2/gadget.c
+--- a/drivers/usb/dwc2/gadget.c
++++ b/drivers/usb/dwc2/gadget.c
+@@ -810,6 +810,32 @@
+ 	return desc_size;
+ }
+ 
++/*
++ * dwc2_gadget_ddma_settle - let the controller see descriptors just written.
++ * @desc: the first descriptor written
++ * @count: how many were written
++ *
++ * The descriptor lists are coherent DMA memory, which the C906 maps
++ * non-cacheable but bufferable: a store can be acknowledged before it reaches
++ * memory, and neither the fence of dma_wmb() nor the one in the writel()
++ * that enables the endpoint waits for it. Under memory load the controller
++ * then fetched an old descriptor: a bulk IN request went out with the buffer
++ * of the request before it (16 KiB of a mass storage read replaced by the
++ * previous 16 KiB). A load from the same address returns only once the
++ * stores to it have landed.
++ */
++static void dwc2_gadget_ddma_settle(struct dwc2_dma_desc *desc,
++				    unsigned int count)
++{
++	unsigned int i;
++
++	for (i = 0; i < count; i++) {
++		(void)READ_ONCE(desc[i].buf);
++		(void)READ_ONCE(desc[i].status);
++	}
++	mb();
++}
++
+ static void dwc2_gadget_fill_nonisoc_xfer_ddma_one(struct dwc2_hsotg_ep *hs_ep,
+ 						 struct dwc2_dma_desc **desc,
+ 						 dma_addr_t dma_buff,
+@@ -893,6 +919,7 @@
+ 	if (!ureq || !ureq->num_sgs) {
+ 		dwc2_gadget_fill_nonisoc_xfer_ddma_one(hs_ep, &desc,
+ 			dma_buff, len, true);
++		dwc2_gadget_ddma_settle(hs_ep->desc_list, hs_ep->desc_count);
+ 		return;
+ 	}
+ 
+@@ -905,6 +932,7 @@
+ 	}
+ 
+ 	hs_ep->desc_count = desc_count;
++	dwc2_gadget_ddma_settle(hs_ep->desc_list, desc_count);
+ }
+ 
+ /*
+@@ -969,6 +997,10 @@
+ 
+ 	desc->status &= ~DEV_DMA_BUFF_STS_MASK;
+ 	desc->status |= (DEV_DMA_BUFF_STS_HREADY << DEV_DMA_BUFF_STS_SHIFT);
++	/* this descriptor, and the one before it that lost its L bit */
++	dwc2_gadget_ddma_settle(desc, 1);
++	if (index)
++		dwc2_gadget_ddma_settle(desc - 1, 1);
+ 
+ 	/* Increment frame number by interval for IN */
+ 	if (hs_ep->dir_in)
+@@ -1029,6 +1061,9 @@
+ 			break;
+ 	}
+ 
++	/* the whole chain was rewritten above */
++	dwc2_gadget_ddma_settle(hs_ep->desc_list, MAX_DMA_DESC_NUM_HS_ISOC);
++
+ 	hs_ep->compl_desc = 0;
+ 	depctl = hs_ep->dir_in ? DIEPCTL(index) : DOEPCTL(index);
+ 	dma_reg = hs_ep->dir_in ? DIEPDMA(index) : DOEPDMA(index);
+@@ -2265,7 +2300,7 @@
+ 		       DEV_DMA_L | DEV_DMA_IOC |
+ 		       (mps & DEV_DMA_NBYTES_MASK);
+ 	hs_ep->desc_count = 1;
+-	dma_wmb();
++	dwc2_gadget_ddma_settle(desc, 1);
+ 	dwc2_writel(hsotg, hs_ep->desc_list_dma, DOEPDMA(hs_ep->index));
+ 	/* NAK stays set: only what already sits in the RxFIFO comes in */
+ 	dwc2_set_bit(hsotg, DOEPCTL(hs_ep->index),

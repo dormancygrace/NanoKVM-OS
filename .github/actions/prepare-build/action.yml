@@ -60,7 +60,7 @@ runs:
         echo "toolchain=toolchain-$ImageOS-$id" >> "$GITHUB_OUTPUT"
         echo "ccache-prefix=ccache-v1-$ImageOS-$id-" >> "$GITHUB_OUTPUT"
         echo "ccache-key=ccache-v1-$ImageOS-$id-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}" >> "$GITHUB_OUTPUT"
-        echo "downloads=downloads-${{ hashFiles('platform/sources.lock', 'firmware/buildroot/**') }}" >> "$GITHUB_OUTPUT"
+        echo "downloads=downloads-${{ hashFiles('platform/sources.lock', 'firmware/buildroot/**', '.github/actions/prepare-build/prune-downloads.py') }}" >> "$GITHUB_OUTPUT"
 
     - name: Restore downloads
       id: downloads
@@ -109,6 +109,13 @@ runs:
       with:
         path: ${{ inputs.out }}/buildroot-output
         key: ${{ steps.keys.outputs.toolchain }}
+
+    - name: Drop superseded downloads from the next snapshot
+      if: inputs.save-caches == 'true' && steps.downloads.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        OUT: ${{ inputs.out }}
+      run: python3 "$GITHUB_ACTION_PATH/prune-downloads.py" "$OUT/downloads"
 
     - name: Save downloads
       if: inputs.save-caches == 'true' && steps.downloads.outputs.cache-hit != 'true'

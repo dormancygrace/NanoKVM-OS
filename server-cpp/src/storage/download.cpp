@@ -11,6 +11,7 @@
 #include "api/request.hpp"
 #include "api/response.hpp"
 #include "auth/session.hpp"
+#include "common/base64.hpp"
 #include "common/gojson.hpp"
 #include "common/log.hpp"
 #include "common/loop.hpp"
@@ -426,6 +427,7 @@ struct DownloadService {
 	std::shared_ptr<Event> done;
 	std::string status = "idle", file, percentage, error;
 	TransferProgress progress;
+	bool torrent = false;  // the running download is a BitTorrent one
 };
 DownloadService &downloads()
 {
@@ -460,7 +462,15 @@ std::shared_ptr<Event> begin_download(const std::string &file, std::shared_ptr<C
 	s.error.clear();
 	s.percentage.clear();
 	s.progress = {};
+	s.torrent = false;
 	return done;
+}
+
+void set_download_torrent(const std::shared_ptr<Event> &done)
+{
+	auto &s = downloads();
+	std::lock_guard lock(s.mu);
+	if (s.done == done) s.torrent = true;
 }
 
 void set_download_file(const std::shared_ptr<Event> &done, const std::string &file)
@@ -493,18 +503,19 @@ void finish_download(const std::shared_ptr<Event> &done, const std::string &stat
 		s.file.clear();
 		s.percentage.clear();
 		s.progress = {};
+		s.torrent = false;
 		::unlink(transfer_sentinel_path.c_str());
 	}
 	done->fire();
 }
 
 std::string status_json(const std::string &status, const std::string &file, const std::string &percentage,
-                        const TransferProgress &p = {}, const std::string &error = {})
+                        const TransferProgress &p = {}, const std::string &error = {}, bool torrent = false)
 {
 	return "{\"downloadedBytes\":" + std::to_string(p.bytes) + ",\"totalBytes\":" + std::to_string(p.total) +
 	       ",\"bytesPerSecond\":" + go::json_float(p.bytes_per_second) + ",\"status\":" + gojson::quote(status) +
 	       ",\"file\":" + gojson::quote(file) + ",\"percentage\":" + gojson::quote(percentage) +
-	       ",\"error\":" + gojson::quote(error) + "}";
+	       ",\"error\":" + gojson::quote(error) + ",\"torrent\":" + (torrent ? "true" : "false") + "}";
 }
 
 Error install(const std::function<bool()> &canceled, const std::string &temp, const std::string &filename)
@@ -1041,10 +1052,239 @@ std::shared_ptr<ImageUpload> begin_image_upload(http::Request &req, http::Respon
 	return upload;
 }
 
+// --- BitTorrent (nkos-torrent) ---
+
+struct TorrentFile {
+	std::size_t index = 0;
+	std::int64_t length = 0;
+	std::string path;
+};
+
+// The helper with its standard input and output on pipes; killed with the server, behind the interactive work.
+struct TorrentChild {
+	pid_t pid = -1;
+	int in = -1, out = -1;
+};
+
+TorrentChild spawn_torrent(const std::vector<std::string> &args)
+{
+	std::vector<std::string> argv{torrent_tool};
+	argv.insert(argv.end(), args.begin(), args.end());
+	std::vector<char *> raw;
+	for (auto &a : argv) raw.push_back(a.data());
+	raw.push_back(nullptr);
+	int to[2] = {-1, -1}, from[2] = {-1, -1};
+	if (::pipe2(to, O_CLOEXEC) != 0) return {};
+	if (::pipe2(from, O_CLOEXEC) != 0) {
+		::close(to[0]);
+		::close(to[1]);
+		return {};
+	}
+	int null = ::open("/dev/null", O_RDWR | O_CLOEXEC);
+	pid_t parent = ::getpid();
+	pid_t pid = ::fork();
+	if (pid == 0) {
+		process::cloexec_inherited();
+		::prctl(PR_SET_PDEATHSIG, SIGKILL);
+		if (::getppid() != parent) ::_exit(127);
+		::setpriority(PRIO_PROCESS, 0, 10);
+		if (::dup2(to[0], 0) < 0 || ::dup2(from[1], 1) < 0 || ::dup2(null, 2) < 0) ::_exit(127);
+		::execv(raw[0], raw.data());
+		::_exit(127);
+	}
+	if (null >= 0) ::close(null);
+	::close(to[0]);
+	::close(from[1]);
+	if (pid < 0) {
+		::close(to[1]);
+		::close(from[0]);
+		return {};
+	}
+	return {pid, to[1], from[0]};
+}
+
+// The image among the torrent's files: an .iso or .img file, the one named by choice when the torrent has more.
+Error torrent_choose(const std::vector<TorrentFile> &files, const std::string &choice, const TorrentFile *&chosen)
+{
+	std::vector<const TorrentFile *> images;
+	for (const auto &f : files) {
+		std::string name = go::base(f.path);
+		if (validate_image_filename(name)) continue;
+		if (!choice.empty() && name != choice) continue;
+		images.push_back(&f);
+	}
+	if (images.size() == 1) {
+		chosen = images.front();
+		return {};
+	}
+	if (!choice.empty()) return Error::of("the torrent has no image named " + choice);
+	if (images.empty()) return Error::of("the torrent has no .iso or .img file");
+	std::string names;
+	for (const auto *f : images) names += (names.empty() ? "" : ", ") + go::base(f->path);
+	return Error::of("the torrent has " + std::to_string(images.size()) + " images (" + names + "): choose one");
+}
+
+// One download: metadata, the choice of the image, the checks of its name and of free space, then the pieces.
+// The helper writes nothing to the card before the start sent here; its partial files stay in the hidden work
+// directory, which goes away at the end.
+Error torrent_transfer(const std::shared_ptr<Context> &ctx, const std::shared_ptr<Event> &done, const std::string &source,
+                       const std::string &choice, const std::string &work, std::string &filename, std::string &complete)
+{
+	auto child = spawn_torrent({torrent_state_dir, work, std::to_string(torrent_upload_kbps), source});
+	if (child.pid < 0) return Error::of("start " + torrent_tool + " failed");
+	auto reaped = std::make_shared<std::pair<std::mutex, bool>>();
+	reaped->second = false;
+	pid_t pid = child.pid;
+	std::uint64_t kill_hook = ctx->on_cancel([reaped, pid] {
+		std::lock_guard lock(reaped->first);
+		if (!reaped->second) ::kill(pid, SIGKILL);
+	});
+	Error err;
+	std::vector<TorrentFile> files;
+	TransferMeter meter(0);
+	std::string buffer;
+	char chunk[4096];
+	for (;;) {
+		ssize_t n = ::read(child.out, chunk, sizeof chunk);
+		if (n < 0 && errno == EINTR) continue;
+		if (n <= 0) break;
+		buffer.append(chunk, static_cast<std::size_t>(n));
+		for (std::size_t eol; !err && (eol = buffer.find('\n')) != std::string::npos; buffer.erase(0, eol + 1)) {
+			std::string line = buffer.substr(0, eol);
+			std::string word = line.substr(0, line.find(' '));
+			std::string rest = line.size() > word.size() ? line.substr(word.size() + 1) : std::string();
+			if (word == "file") {
+				TorrentFile f;
+				unsigned long long index = 0;
+				long long length = 0;
+				int used = 0;
+				if (std::sscanf(rest.c_str(), "%llu %lld %n", &index, &length, &used) < 2) continue;
+				f.index = index;
+				f.length = length;
+				f.path = rest.substr(static_cast<std::size_t>(used));
+				files.push_back(std::move(f));
+			} else if (word == "files") {
+				const TorrentFile *chosen = nullptr;
+				if ((err = torrent_choose(files, choice, chosen))) break;
+				filename = go::base(chosen->path);
+				set_download_file(done, filename);
+				if ((err = check_image_unused(go::join(image_directory, filename)))) break;
+				int dir = ::open(image_directory.c_str(), O_RDONLY | O_CLOEXEC);
+				if (dir < 0) {
+					err = Error::path("open", image_directory, errno);
+					break;
+				}
+				std::int64_t budget = 0;
+				err = budget_of(dir, budget);
+				::close(dir);
+				if (err) break;
+				if (chosen->length > budget) {
+					err = Error::of(err_image_space, "space");
+					break;
+				}
+				set_download_progress(done, meter.sample(0, chosen->length, SteadyClock::now()));
+				std::string start = "start " + std::to_string(chosen->index) + "\n";
+				if (::write(child.in, start.data(), start.size()) != static_cast<ssize_t>(start.size()))
+					err = Error::of("the torrent helper went away");
+			} else if (word == "progress") {
+				long long have = 0, total = 0;
+				if (std::sscanf(rest.c_str(), "%lld %lld", &have, &total) == 2)
+					set_download_progress(done, meter.sample(have, total, SteadyClock::now()));
+			} else if (word == "done") {
+				complete = rest;
+			} else if (word == "error") {
+				err = Error::of("torrent: " + rest);
+			}
+		}
+		if (err) break;
+	}
+	if (err) ::kill(child.pid, SIGKILL);
+	::close(child.in);
+	::close(child.out);
+	int status = 0;
+	while (::waitpid(child.pid, &status, 0) < 0 && errno == EINTR) {
+	}
+	{
+		std::lock_guard lock(reaped->first);
+		reaped->second = true;
+	}
+	ctx->stop(kill_hook);
+	if (ctx->canceled()) return Error::of("context canceled", "canceled");
+	if (err) return err;
+	if (complete.empty())
+		return Error::of("torrent: " + go::exit_text(WIFEXITED(status) ? WEXITSTATUS(status) : -1,
+		                                             WIFEXITED(status) ? 0 : WTERMSIG(status)));
+	// Only a file below the work directory becomes an image.
+	if (!go::clean(complete).starts_with(go::clean(work) + "/")) return Error::of("torrent: the completed file is elsewhere");
+	return {};
+}
+
+void download_torrent_image(const std::shared_ptr<Context> &ctx, const std::shared_ptr<Event> &done, const std::string &source,
+                            const std::string &choice)
+{
+	std::string work = go::join(image_directory, torrent_work_name), filename, complete;
+	go::remove_all(work);
+	go::remove_all(torrent_state_dir);
+	Error err;
+	if (::mkdir(work.c_str(), 0700) != 0) err = Error::path("mkdir", work, errno);
+	else if (::mkdir(torrent_state_dir.c_str(), 0700) != 0) err = Error::path("mkdir", torrent_state_dir, errno);
+	std::string arg = source;
+	if (!err && !source.starts_with("magnet:")) {
+		// A .torrent file's bytes: kept on the tmpfs for the helper.
+		arg = go::join(torrent_state_dir, "source.torrent");
+		err = go::write_file(arg, source, 0600);
+	}
+	if (!err) err = torrent_transfer(ctx, done, arg, choice, work, filename, complete);
+	if (!err) err = validate_uploaded_image(complete, filename);
+	if (!err) {
+		err = install([ctx] { return ctx->canceled(); }, complete, filename);
+		if (err && ctx->canceled()) err = Error::of("context canceled", "canceled");
+		else if (err) err = Error::of("install downloaded image failed: " + err.text, err.tag);
+	}
+	go::remove_all(work);
+	go::remove_all(torrent_state_dir);
+	if (err.tag == "canceled") log::debug("Torrent download canceled");
+	complete_image_download(done, err);
+}
+
+// A magnet link's display name, for the status until the torrent names its image.
+std::string magnet_name(const std::string &magnet)
+{
+	auto q = magnet.find('?');
+	for (std::size_t at = q == std::string::npos ? magnet.size() : q + 1; at < magnet.size();) {
+		auto end = magnet.find('&', at);
+		std::string part = magnet.substr(at, end == std::string::npos ? std::string::npos : end - at);
+		if (part.starts_with("dn=")) {
+			// Percent-decoded, '+' as a space; a control character or a bad escape leaves the generic label.
+			std::string name;
+			bool bad = false;
+			for (std::size_t i = 3; i < part.size() && !bad; i++) {
+				char c = part[i];
+				if (c == '+') c = ' ';
+				else if (c == '%') {
+					unsigned v = 0;
+					if (i + 2 >= part.size() || std::sscanf(part.substr(i + 1, 2).c_str(), "%2x", &v) != 1) bad = true;
+					c = static_cast<char>(v);
+					i += 2;
+				}
+				if (static_cast<unsigned char>(c) < 0x20 || c == 0x7f) bad = true;
+				name += c;
+			}
+			if (!bad && !name.empty() && name.size() <= 255) return name;
+		}
+		if (end == std::string::npos) break;
+		at = end + 1;
+	}
+	return "magnet link";
+}
+
 } // namespace
 
 void start_downloads()
 {
+	// A torrent download does not continue after a restart: its partial files and session go.
+	go::remove_all(go::join(image_directory, torrent_work_name));
+	go::remove_all(torrent_state_dir);
 	// The old process is gone; a checked partial download continues.
 	::unlink(transfer_sentinel_path.c_str());
 	// cleanupImageTransfers: only os.CreateTemp's exact transfer names in /data's root, never other dotfiles; the
@@ -1185,6 +1425,46 @@ void add_download_routes(http::Router &router)
 			api::send(out, 0, "success", status_json("in_progress", url, ""));
 		});
 	}, admin));
+	// An image by BitTorrent: a magnet link, or a .torrent file's bytes in base64; file names the image when the
+	// torrent has several .iso or .img files. Status and cancel are the image download's.
+	router.add("POST", "/api/download/torrent", auth::guarded([](http::Request &req, http::Response &res) {
+		auto params = api::Params::bind(req);
+		bool ok = true;
+		std::optional<std::string> magnet, torrent, file;
+		if (params) {
+			magnet = params->string("magnet", ok);
+			if (ok) torrent = params->string("torrent", ok);
+			if (ok) file = params->string("file", ok);
+		}
+		if (!params || !ok || magnet.value_or("").empty() == torrent.value_or("").empty())
+			return api::err(res, -1, "invalid arguments");
+		std::string source, label;
+		if (magnet && !magnet->empty()) {
+			if (magnet->size() > 8192 || !magnet->starts_with("magnet:?") ||
+			    (magnet->find("xt=urn:btih:") == std::string::npos && magnet->find("xt=urn:btmh:") == std::string::npos))
+				return api::err(res, -1, "invalid magnet link");
+			source = *magnet;
+			label = magnet_name(*magnet);
+		} else {
+			auto bytes = base64::decode(*torrent);
+			if (!bytes || bytes->empty() || bytes->front() != 'd') return api::err(res, -1, "invalid torrent file");
+			source = std::move(*bytes);
+			label = "torrent file";
+		}
+		std::string choice = file.value_or("");
+		if (!choice.empty())
+			if (auto e = validate_image_filename(choice)) return api::err(res, -1, "invalid file: " + e.text);
+		if (::access(image_directory.c_str(), W_OK) != 0) return api::err(res, -1, "image storage is not writable");
+		http::defer(req, res, [source = std::move(source), label, choice](http::Response &out) {
+			auto ctx = Context::make();
+			Error err;
+			auto done = begin_download(label, ctx, err);
+			if (!done) return api::err(out, -1, err.text);
+			set_download_torrent(done);
+			std::thread([ctx, done, source, choice] { download_torrent_image(ctx, done, source, choice); }).detach();
+			api::send(out, 0, "success", status_json("in_progress", label, "", {}, {}, true));
+		});
+	}, admin));
 	router.add("POST", "/api/download/image/cancel", auth::guarded([](http::Request &req, http::Response &res) {
 		std::shared_ptr<Context> cancel;
 		std::shared_ptr<Event> done;
@@ -1204,7 +1484,7 @@ void add_download_routes(http::Router &router)
 	router.add("GET", "/api/download/image/status", auth::guarded([](http::Request &, http::Response &res) {
 		auto &s = downloads();
 		std::lock_guard lock(s.mu);
-		api::send(res, 0, "success", status_json(s.status, s.file, s.percentage, s.progress, s.error));
+		api::send(res, 0, "success", status_json(s.status, s.file, s.percentage, s.progress, s.error, s.torrent));
 	}, admin));
 	router.add("GET", "/api/download/image/enabled", auth::guarded([](http::Request &, http::Response &res) {
 		// access(2) answers EROFS on a read-only mount without writing: a probe file would mark the exFAT volume

@@ -50,6 +50,29 @@ A crash can leave a checkpoint for automatic ETag/Range-validated resumption;
 a completed failed or cancelled attempt cleans up its temporary file.
 The resumable metadata remains runtime-only and does not survive a reboot.
 
+## BitTorrent downloads
+
+The image downloader also takes a magnet link (in the URL field) or a .torrent file (in the file box). The server
+runs `nkos-torrent`, a helper on Transmission's libtransmission, as a child process like curl: at nice 10, killed
+with the server, and gone when the download ends. A torrent that crashes the engine does not take the server down.
+
+- Nothing reaches the card before the checks. A magnet link's metadata arrives with the session on the tmpfs
+  (`/run/nanokvm-torrent`); the torrent is then added again, paused, from that metadata. The server picks the
+  image among the torrent's files (an .iso or .img file; a torrent with several takes `file` naming one in the
+  API), checks its name and that no drive uses it, and checks the free space against the same 128 MiB reserve,
+  before the helper downloads that one file.
+- Every piece is checked against the torrent's hash before it counts; the finished file is checked as an upload
+  is (ISO 9660/UDF or whole 512-byte sectors) and renamed into place like a URL download. Partial files lie in the
+  hidden `.nanokvm-torrent` directory of the data directory, which the image list skips and every end of a
+  download, failed and cancelled ones included, removes.
+- While it downloads, the device uploads at most 100 KB/s to its peers, which expect it, and it stops at
+  completion: nothing is seeded afterwards. Downloading by BitTorrent makes the device's public address known to
+  the torrent's peers, trackers and the DHT.
+- No port is opened on the router (UPnP and NAT-PMP are off) and the firewall is unchanged: peers the device
+  contacts serve it; incoming connections arrive only where the network already lets them in. Files are written
+  without preallocation (the card may be exFAT).
+- A download does not continue after a restart of the server: startup removes its partial files and session.
+
 ## Browser-mounted ISO reads
 
 Browser media remains read-only and validates the response ID, exact payload

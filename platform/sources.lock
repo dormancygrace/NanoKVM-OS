@@ -39,6 +39,8 @@ libjpeg-turbo https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3
 libspng    https://github.com/randy408/libspng/archive/refs/tags/v0.7.4.tar.gz 47ec02be6c0a6323044600a9221b049f63e1953faf816903e7383d4dc4234487
 # libcurl's headers; the library is the image's nanokvm-openssl build of the same version.
 curl       https://curl.se/download/curl-8.23.0.tar.xz        8dadd7d2536a314f982ad05a651b713f426bf7d02cc2c76cffb9796f2218e6c5
+# Image downloads by BitTorrent (nkos-torrent): Transmission's release archive, with its bundled libraries.
+transmission https://github.com/transmission/transmission/releases/download/4.1.4/transmission-4.1.4.tar.xz 86e7aa020cdf64826447034bc85f4d3b7c848d8c0891d9dc9b9fddfb2c805d22
 # RTSP server: live555 (live.com keeps only the latest archive; VideoLAN's contrib mirror keeps each release).
 live555    https://download.videolan.org/pub/contrib/live555/live.2026.06.24.tar.gz b22182db20fe554be886f74c453f6b900e471de9585a401b0b60228aebc27ef7
 # musl, the release Alpine 3.24 ships; platform/musl adds Alpine's patches and the C906 mem* functions.

@@ -10,6 +10,7 @@ import {
   cancelDownloadImage,
   checkImageUpload,
   downloadImage,
+  downloadTorrent,
   imageEnabled,
   statusImage
 } from '@/api/download.ts';
@@ -22,6 +23,19 @@ import { MenuItem } from '@/components/menu-item.tsx';
 import './download-progress.css';
 
 const imageUpdatedEvent = 'nanokvm:image-updated';
+const isTorrentFile = (name: string) => /\.torrent$/i.test(name);
+const isImageOrTorrent = (name: string) => /\.(iso|img|torrent)$/i.test(name);
+// The server takes at most 8 MiB of base64.
+const maxTorrentFile = 6 << 20;
+
+async function torrentBase64(file: File) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+}
 
 // label, className, placement: the button outside a toolbar (see MenuItem).
 export const DownloadImage = ({
@@ -168,13 +182,14 @@ export const DownloadImage = ({
         if (rsp.data.status) {
           setStatus(rsp.data.status);
           if (rsp.data.status === 'in_progress') {
-            const isRemoteDownload = /^https?:\/\//.test(rsp.data.file);
+            const isUrl = /^https?:\/\//.test(rsp.data.file);
+            const isRemoteDownload = isUrl || rsp.data.torrent === true;
             remoteDownloadActive.current = isRemoteDownload;
             setIsRemoteDownloading(isRemoteDownload);
             setProgress(readTransferProgress(rsp.data));
             setTransferName(rsp.data.file || '');
             setLog('');
-            if (isRemoteDownload) setInput(rsp.data.file);
+            if (isUrl) setInput(rsp.data.file);
           }
           if (rsp.data.status === 'checksum_failed') {
             remoteDownloadActive.current = false;
@@ -212,10 +227,19 @@ export const DownloadImage = ({
 
   function download(url?: string) {
     if (!url) return;
+    const trimmed = url.trim();
+    if (trimmed.startsWith('magnet:')) {
+      startRemote(() => downloadTorrent({ magnet: trimmed }), trimmed);
+      return;
+    }
 
     const checksum = getValidatedSHA256();
     if (checksum === null) return;
+    startRemote(() => downloadImage(url, checksum), url);
+  }
 
+  // A download the device makes itself (a URL or a torrent): its status is polled once the request has created it.
+  function startRemote(request: () => Promise<{ code: number; msg: string }>, name: string) {
     // Invalidate the status request started when the popover was opened.
     // Start polling only after the download request has created the server-side
     // download state, otherwise the first response can still be `idle`.
@@ -226,9 +250,9 @@ export const DownloadImage = ({
     setStatus('in_progress');
     setLog('');
     setProgress(readTransferProgress());
-    setTransferName(url);
+    setTransferName(name);
 
-    downloadImage(url, checksum)
+    request()
       .then((rsp) => {
         if (requestGeneration !== downloadRequestGeneration.current) return;
 
@@ -283,8 +307,30 @@ export const DownloadImage = ({
       });
   }
 
+  async function startTorrentFile(file: File) {
+    if (file.size > maxTorrentFile) {
+      setStatus('failed');
+      setLog(t('download.torrentTooLarge'));
+      return;
+    }
+    let torrent: string;
+    try {
+      torrent = await torrentBase64(file);
+    } catch {
+      setStatus('failed');
+      setLog(t('download.failed'));
+      return;
+    }
+    setSelectedFile(null);
+    startRemote(() => downloadTorrent({ torrent }), file.name);
+  }
+
   async function checkAndUpload(file: File | null) {
     if (!file || checkingFile) return;
+    if (isTorrentFile(file.name)) {
+      await startTorrentFile(file);
+      return;
+    }
     const generation = downloadRequestGeneration.current;
     setCheckingFile(true);
     try {
@@ -302,9 +348,9 @@ export const DownloadImage = ({
 
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0] ?? null;
-    if (!file || !/\.(iso|img)$/i.test(file.name)) {
+    if (!file || !isImageOrTorrent(file.name)) {
       setStatus('failed');
-      setLog(t('download.imageFileRequired'));
+      setLog(t('download.imageOrTorrentRequired'));
       return;
     }
     setIsRemoteDownloading(false);
@@ -435,6 +481,7 @@ export const DownloadImage = ({
                 value={input}
                 onChange={handleChange}
                 disabled={status === 'in_progress'}
+                placeholder={t('download.inputPlaceholder')}
                 className="min-w-0 flex-1"
               />
               <Button
@@ -480,9 +527,9 @@ export const DownloadImage = ({
                   e.preventDefault();
                   setIsDragging(false);
                   const file = e.dataTransfer.files?.[0] ?? null;
-                  if (!file || !/\.(iso|img)$/i.test(file.name)) {
+                  if (!file || !isImageOrTorrent(file.name)) {
                     setStatus('failed');
-                    setLog(t('download.imageFileRequired'));
+                    setLog(t('download.imageOrTorrentRequired'));
                     return;
                   }
                   setStatus('idle');
@@ -511,7 +558,7 @@ export const DownloadImage = ({
                 <Input
                   id="file-upload"
                   type="file"
-                  accept=".iso,.img"
+                  accept=".iso,.img,.torrent"
                   onChange={handleFileChange}
                   disabled={status === 'in_progress'}
                   className="hidden"

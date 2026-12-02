@@ -57,7 +57,7 @@ jobs:
             echo "rustdesk=$(changed '^addons/rustdesk/')"
             echo "assembly=$(changed '^firmware/(cpu/go-crypto-c906|crypto/openssl-c906)/|^addons/rustdesk/src/(poly1305|salsa20)_c906[.]S$|^platform/kernel/[0-9]+-crypto-')"
             echo "openssl=$(changed '^firmware/crypto/openssl-c906/|^platform/sources[.]lock$|^tests/test-openssl-source[.]py$')"
-            echo "signing=$(changed '^firmware/alpine/(packages/|release[.]env$)|^scripts/(build-alpine-packages|check-ec-key)[.]sh$|^scripts/package-versions[.]py$|^platform/sources[.]lock$|^tests/test-ecdsa-packages[.]py$')"
+            echo "signing=$(changed '^firmware/alpine/(packages/|release[.]env$)|^scripts/(build-alpine-packages|check-ec-key|build-offline-repository)[.]sh$|^scripts/(package-versions|offline_delta)[.]py$|^platform/sources[.]lock$|^tests/test-(ecdsa-packages|offline-delta)[.]py$')"
             echo "safe_update=$(changed '^firmware/alpine/safe-update/')"
             echo "server=$(changed '^server-cpp/|^platform/sources[.]lock$')"
           } | tee -a "$GITHUB_OUTPUT"
@@ -203,7 +203,8 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/src:ro" -w /src alpine:3.24 sh -ec '
             apk add --no-cache alpine-sdk alpine-keys python3 openssl coreutils > /dev/null
-            python3 tests/test-ecdsa-packages.py'
+            python3 tests/test-ecdsa-packages.py
+            python3 tests/test-offline-delta.py apk'
       - name: Script tests
         run: |
           set -e

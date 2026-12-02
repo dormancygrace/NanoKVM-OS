@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Alert, Button, Collapse, message, Popconfirm, Spin, Switch } from 'antd';
 import { useAtomValue } from 'jotai';
 import { useTranslation } from 'react-i18next';
@@ -30,7 +30,8 @@ export const UpdateCard = ({
   components,
   busy,
   action,
-  onChange
+  onChange,
+  children
 }: {
   version?: string;
   apk?: APKState;
@@ -39,6 +40,7 @@ export const UpdateCard = ({
   busy: boolean;
   action: (name: string) => Promise<void>;
   onChange: () => Promise<void>;
+  children: ReactNode;
 }) => {
   const { t, i18n } = useTranslation();
   const tr = useCallback(
@@ -160,6 +162,7 @@ export const UpdateCard = ({
             </Button>
           </Popconfirm>
         )}
+        {children}
       </div>
 
       {apk?.reboot && (

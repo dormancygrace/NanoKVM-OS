@@ -9,6 +9,7 @@
 namespace nkos::osupdate {
 
 void add_routes(http::Router &router);
+void add_offline_route(http::Router &router);
 
 // RunNoticeSchedule: the update notice is checked two minutes after the start, then when due (daily; failed
 // attempts hourly). Starts a thread.

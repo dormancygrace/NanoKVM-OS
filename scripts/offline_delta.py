@@ -1,0 +1,242 @@
+#!/usr/bin/env python3
+"""Pick the previous public release available on this channel and diff its APK inventory."""
+import argparse
+import base64
+import hashlib
+import io
+import json
+from pathlib import Path
+import re
+import subprocess
+import tarfile
+import tempfile
+
+from pages_store import a, inventory
+from release_assets import OS_TAG
+
+RECORD = re.compile(r'([a-z0-9][a-z0-9+_.-]*)=([0-9][A-Za-z0-9+_.~-]*)')
+MAX_BUNDLE = 256 * 1024 * 1024
+MAX_STATE = 256 * 1024
+KEYS = Path(__file__).resolve().parents[1] / 'firmware/alpine/keys'
+
+
+def packages(data, tag):
+    if len(data) > 256 * 1024:
+        raise ValueError('Oversized package inventory')
+    result = {}
+    for line in data.decode('ascii').splitlines():
+        match = RECORD.fullmatch(line)
+        if not match or match[1] in result:
+            raise ValueError(f'Invalid installed package record: {line!r}')
+        result[match[1]] = match[2]
+    expected = tag[1:].replace('-beta', '_beta').replace('_beta.', '_beta')
+    if not re.fullmatch(re.escape(expected) + r'-r[0-9]+', result.get('nanokvm-release', '')):
+        raise ValueError(f'Installed nanokvm-release differs from {tag}')
+    return result
+
+
+def previous_public(releases, target):
+    match = OS_TAG.fullmatch(target)
+    if not match:
+        raise ValueError(f'Invalid target tag: {target!r}')
+    candidates = (r for r in releases
+                  if not r['draft'] and r.get('published_at')
+                  and (m := OS_TAG.fullmatch(r['tag_name'])) and m[1] == match[1]
+                  and (match[4] or not a.is_beta(r))
+                  and a.order(r) < a.order({'tag_name': target}))
+    return max(candidates, key=a.order, default=None)
+
+
+def signed_state(release, filename, work):
+    asset = next(x for x in release['assets'] if x['name'] == filename)
+    if not 0 < asset['size'] <= MAX_BUNDLE:
+        raise ValueError('Invalid published offline bundle size')
+    sums = a.checksums(a.asset(release, 'SHA256SUMS').decode())
+    data = a.checked(release, filename, sums, size=asset['size'])
+    with tarfile.open(fileobj=io.BytesIO(data), mode='r:') as archive:
+        files = {}
+        for item in archive:
+            if item.name not in ('SHA256SUMS', 'SHA256SUMS.sig', 'installed-db'):
+                continue
+            if item.name in files or not item.isreg() or not 0 < item.size <= MAX_STATE:
+                raise ValueError(f'Invalid prior bundle metadata: {item.name!r}')
+            files[item.name] = archive.extractfile(item).read()
+    for name in ('SHA256SUMS', 'SHA256SUMS.sig'):
+        (work / name).write_bytes(files[name])
+    if not any(subprocess.run(['openssl', 'dgst', '-sha256', '-verify', key, '-signature',
+                               work/'SHA256SUMS.sig', work/'SHA256SUMS'], capture_output=True).returncode == 0
+               for key in KEYS.glob('*-ec-*.pub')):
+        raise ValueError('Prior bundle manifest is not signed by a release key')
+    data = files['installed-db']
+    if a.checksums(files['SHA256SUMS'].decode()).get('installed-db') != hashlib.sha256(data).hexdigest():
+        raise ValueError('Prior inventory differs from its signed manifest')
+    return data
+
+
+# Package and solver fields only. File records, scripts and paths from the
+# installed database must never become inputs to the signing job.
+FIELDS = frozenset('CPVADpikrqSIsf')
+
+
+def compact_db(data):
+    result = {}
+    for paragraph in data.decode('ascii', errors='surrogateescape').strip().split('\n\n'):
+        fields = {}
+        for line in paragraph.splitlines():
+            if len(line) > 2 and line[1] == ':' and line[0] in FIELDS:
+                if line[0] in fields:
+                    raise ValueError('Repeated package field')
+                fields[line[0]] = line[2:]
+        if not RECORD.fullmatch(fields['P'] + '=' + fields['V']) or fields['P'] in result:
+            raise ValueError('Invalid package identity in the installed database')
+        result[fields['P']] = fields
+    return result
+
+
+def db_text(records):
+    return ''.join(''.join(f'{k}:{v}\n' for k, v in fields.items()) + '\n'
+                   for _, fields in sorted(records.items()))
+
+
+def encode_state(world, records):
+    data = (world.strip() + '\n\n' + db_text(records)).encode('ascii')
+    if len(data) > MAX_STATE:
+        raise ValueError('Oversized package solver state')
+    return data
+
+
+def bootstrap(release):
+    # The migration archive contains the exact installed riscv64 database and
+    # world of the shipped image, including virtual providers from old Alpine
+    # versions no longer offered by the current repositories.
+    version = release['tag_name'][1:].split('-')[0]
+    filename = f'nanokvm_{version}.tar.gz'
+    asset = next((item for item in release['assets'] if item['name'] == filename), None)
+    if not asset or not 0 < asset['size'] <= MAX_BUNDLE:
+        raise ValueError(f'{release["tag_name"]} has no usable migration archive for the initial offline base')
+    sums = a.checksums(a.asset(release, 'SHA256SUMS').decode())
+    raw = a.checked(release, filename, sums, size=asset['size'])
+    with tarfile.open(fileobj=io.BytesIO(raw), mode='r|gz') as outer:
+        for item in outer:
+            if item.name != f'nanokvm_{version}/migration/alpine-rootfs.tar.gz':
+                continue
+            if not item.isreg() or not 0 < item.size <= MAX_BUNDLE:
+                raise ValueError('Invalid migration root filesystem')
+            files = {}
+            with tarfile.open(fileobj=outer.extractfile(item), mode='r|gz') as root:
+                for member in root:
+                    path = member.name.removeprefix('./')
+                    if path in ('etc/apk/world', 'lib/apk/db/installed'):
+                        if path in files or not member.isreg() or not 0 < member.size <= 4 * 1024 * 1024:
+                            raise ValueError(f'Invalid migration package metadata: {path}')
+                        files[path] = root.extractfile(member).read()
+            return encode_state(files['etc/apk/world'].decode('ascii'), compact_db(files['lib/apk/db/installed']))
+    raise ValueError('Migration archive lacks the root filesystem')
+
+
+def roots_for(base, target):
+    return sorted(f'{name}={version}' for name, version in target.items()
+                  if (name == 'nanokvm' or name.startswith('nanokvm-'))
+                  and base.get(name, {}).get('V') != version)
+
+
+def prepare(target, installed, output):
+    previous = previous_public(inventory(), target)
+    if previous is None or OS_TAG.fullmatch(target)[1] != '5':
+        print(f'{target}: no compatible public baseline; skipping offline delta')
+        return
+    tag = previous['tag_name']
+    filename = f'NanoKVM-OS-{tag}-offline.tar'
+    with tempfile.TemporaryDirectory() as temp:
+        if any(x['name'] == filename for x in previous['assets']):
+            state = signed_state(previous, filename, Path(temp))
+        else:
+            state = bootstrap(previous)
+    world, body = state.split(b'\n\n', 1)
+    if len(state) > MAX_STATE or any(v.startswith(b'-') for v in world.splitlines()):
+        raise ValueError('Invalid offline baseline')
+    records = compact_db(body)
+    base = packages(''.join(f'{p}={r["V"]}\n' for p, r in records.items()).encode(), tag)
+    target_packages = packages(installed.read_bytes(), target)
+    roots = roots_for(records, target_packages)
+    if not any(x.startswith('nanokvm-release=') for x in roots):
+        raise ValueError('Missing target release package in delta')
+    output.mkdir()
+    (output / 'world').write_bytes(world + b'\n')
+    (output / 'installed').write_text(db_text(records))
+    (output / 'base-version').write_text(base['nanokvm-release'] + '\n')
+    (output / 'roots').write_text('\n'.join(roots) + '\n')
+    print(f'{tag} -> {target}: {len(roots)} changed NanoKVM packages')
+
+
+ACTION = re.compile(r'^\(\s*\d+/\s*\d+\) (Installing|Upgrading) ([^ ]+) \(([^()]*)\)$')
+
+
+def plan_changes(plan):
+    changes = {}
+    for line in plan.read_text().splitlines():
+        if not line.startswith('('):
+            continue
+        match = ACTION.fullmatch(line)
+        if not match:
+            raise ValueError(f'Unsupported APK transaction: {line}')
+        _, name, versions = match.groups()
+        version = versions.split(' -> ')[-1]
+        if not RECORD.fullmatch(name + '=' + version) or name in changes:
+            raise ValueError(f'Invalid APK transaction: {line}')
+        changes[name] = version
+    return changes
+
+
+def index_record(package):
+    # APK's text installed database encodes a v3 SHA256 identity as its first
+    # 160 bits plus the S flag. v2 packages use the original SHA1 identity.
+    digest = bytes.fromhex(package['hashes'])
+    if len(digest) not in (20, 32):
+        raise ValueError('Unsupported package identity')
+    record = {'C': 'Q1' + base64.b64encode(digest[:20]).decode(),
+              'P': package['name'], 'V': package['version'], 'A': package['arch']}
+    for key, field in [('installed-size', 'I'), ('file-size', 'S'), ('depends', 'D'),
+                       ('provides', 'p'), ('install-if', 'i'), ('provider-priority', 'k')]:
+        value = package.get(key)
+        if value is not None:
+            record[field] = ' '.join(value) if isinstance(value, list) else str(value)
+    if len(digest) == 32:
+        record['f'] = 'S'
+    return record
+
+
+def finish(directory):
+    baseline = compact_db((directory/'installed').read_bytes())
+    changes = plan_changes(directory/'plan')
+    index = [index_record(p) for p in json.loads((directory/'selected.json').read_text())['packages']]
+    if changes != plan_changes(directory / 'offline-plan'):
+        raise ValueError('Offline APK upgrade differs from the dependency plan')
+    if {p['P']: p['V'] for p in index} != changes:
+        raise ValueError('APK files differ from the planned transaction')
+    for record in index:
+        baseline[record['P']] = {k: v for k, v in record.items() if k in FIELDS}
+    (directory/'installed-db').write_bytes(encode_state((directory/'world').read_text(), baseline))
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest='cmd', required=True)
+    prepare_parser = commands.add_parser('prepare')
+    prepare_parser.add_argument('target')
+    prepare_parser.add_argument('installed', type=Path)
+    prepare_parser.add_argument('output', type=Path)
+    for command in ('plan', 'finish'):
+        commands.add_parser(command).add_argument('directory', type=Path)
+    args = parser.parse_args()
+    if args.cmd == 'prepare':
+        prepare(args.target, args.installed, args.output)
+    elif args.cmd == 'plan':
+        changed = plan_changes(args.directory/'plan')
+        coordinates = {f'{p}={v}' for p, v in changed.items()}
+        roots = set((args.directory / 'roots').read_text().splitlines())
+        if not roots <= coordinates:
+            raise ValueError(f'Changes missing from APK plan: {sorted(roots - coordinates)}')
+        (args.directory / 'fetch').write_text(''.join(x + '\n' for x in sorted(coordinates)))
+    else:
+        finish(args.directory)

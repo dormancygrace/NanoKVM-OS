@@ -1036,6 +1036,10 @@
       "requestFailed": "The software request failed. Check device connectivity and retry."
     },
     "updates": {
+      "offline": {
+        "install": "Install update from file",
+        "invalidSize": "Choose a NanoKVM OS offline update archive (.tar) between 1 byte and 256 MiB."
+      },
       "apk": {
         "check": "Check for updates",
         "install": "Install updates",

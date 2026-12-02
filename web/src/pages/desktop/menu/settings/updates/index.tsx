@@ -11,6 +11,7 @@ import { SettingRow } from '@/components/ui/settings.tsx';
 
 import { UpdateCard, type APKState } from './card';
 import { ComponentList, Fold } from './components';
+import { OfflineUpdate } from './offline';
 
 type State = {
   apk?: APKState;
@@ -110,7 +111,9 @@ export const Updates = () => {
           busy={busy}
           action={action}
           onChange={refresh}
-        />
+        >
+          <OfflineUpdate disabled={working} onBusy={setBusy} onChange={refresh} />
+        </UpdateCard>
       )}
       {state && (
         <Fold title={t('settings.updates.components.title')}>

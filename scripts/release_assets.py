@@ -10,6 +10,7 @@ TECHNICAL = {'APKINDEX.tar.gz', 'Packages.adb', 'packages.json', 'addons.json',
              'build-manifest.json', 'installed-packages.txt', 'installed-licenses.txt'}
 # addons.json is accepted for old builds, not produced by current OS releases.
 REQUIRED = TECHNICAL - {'build-manifest.json', 'addons.json'}
+OFFLINE_BUNDLE = re.compile(r'NanoKVM-OS-(v[0-9A-Za-z.-]+)-offline\.tar')
 STOCK_INSTALLER = re.compile(r'nanokvm_\d+\.\d+\.\d+\.tar\.gz')
 
 
@@ -77,7 +78,7 @@ def split(directory):
         if file.is_symlink() or not file.is_file():
             raise ValueError(f'Not a regular release file: {file}')
         if re.fullmatch(r'NanoKVM-OS-.+-source\.tar\.xz', file.name) or image_versions(
-                file.name) or STOCK_INSTALLER.fullmatch(file.name):
+                file.name) or STOCK_INSTALLER.fullmatch(file.name) or OFFLINE_BUNDLE.fullmatch(file.name):
             public.append(file)
         elif file.name in TECHNICAL or file.name.endswith('.apk'):
             packages.append(file)
@@ -91,6 +92,10 @@ def split(directory):
     installers = [f.name for f in public if STOCK_INSTALLER.fullmatch(f.name)]
     if installers and installers != [installer_name]:
         raise ValueError('Stock installer version differs from the release source')
+    for file in public:
+        offline = OFFLINE_BUNDLE.fullmatch(file.name)
+        if offline and offline[1] != version:
+            raise ValueError('Offline bundle version differs from the release source')
     for name, group in [('public', public), ('packages', packages)]:
         target = directory / name
         target.mkdir()

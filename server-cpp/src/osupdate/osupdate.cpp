@@ -20,6 +20,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
+#include <filesystem>
 #include <set>
 #include <sys/file.h>
 #include <sys/stat.h>
@@ -861,6 +862,31 @@ ApkStatus get_apk_status()
 	return s;
 }
 
+static Error start_apk_locked(const std::string &action, const std::string &state, const UpdateLock &l)
+{
+	Error e;
+	ApkStatus s;
+	s.state = state;
+	if (auto err = files::mkdir_all(apk_state_dir, 0700); !err.empty()) return err;
+	std::string log_path = std::string(apk_state_dir) + "/operation.log";
+	int log = ::open(log_path.c_str(), O_CREAT | O_TRUNC | O_WRONLY | O_CLOEXEC, 0600);
+	if (log < 0) return oserr::path_error("open", log_path, errno);
+	if (auto err = save_apk_status(s); !err.empty()) {
+		::close(log);
+		return err;
+	}
+	bool started = start_detached({helper, "apk-inherited", action}, log, l.fd(), e);
+	::close(log);
+	if (!started) {
+		ApkStatus failed;
+		failed.state = "failed";
+		failed.message = e;
+		(void)save_apk_status(failed);
+		return e;
+	}
+	return "";
+}
+
 Error start_apk(const std::string &action)
 {
 	static const std::map<std::string, std::string> states{
@@ -871,22 +897,28 @@ Error start_apk(const std::string &action)
 	Error e;
 	auto l = lock(e);
 	if (!l) return e;
-	ApkStatus s;
-	s.state = state->second;
-	if (auto err = save_apk_status(s); !err.empty()) return err;
-	std::string log_path = std::string(apk_state_dir) + "/operation.log";
-	int log = ::open(log_path.c_str(), O_CREAT | O_TRUNC | O_WRONLY | O_CLOEXEC, 0600);
-	if (log < 0) return oserr::path_error("open", log_path, errno);
-	bool started = start_detached({helper, "apk-inherited", action}, log, l->fd(), e);
-	::close(log);
-	if (!started) {
-		ApkStatus failed;
-		failed.state = "failed";
-		failed.message = e;
-		(void)save_apk_status(failed);
-		return e;
-	}
-	return "";
+	return start_apk_locked(action, state->second, *l);
+}
+
+Error prepare_offline_upload(const UpdateLock &)
+{
+	// A crash during upload or installation can leave the prior bundle here. The lock excludes any live owner.
+	std::error_code ec;
+	std::filesystem::remove_all(offline_directory, ec);
+	if (ec) return "cannot clear the previous offline update: " + ec.message();
+	if (::mkdir(offline_directory, 0700) < 0) return oserr::path_error("mkdir", offline_directory, errno);
+	return {};
+}
+
+void discard_offline_upload(const UpdateLock &)
+{
+	std::error_code ec;
+	std::filesystem::remove_all(offline_directory, ec);
+}
+
+Error start_offline(const UpdateLock &l)
+{
+	return start_apk_locked("offline", "installing", l);
 }
 
 // ---- Channel (channel.go) ----

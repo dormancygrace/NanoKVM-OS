@@ -38,6 +38,54 @@ Completed component transactions refresh affected services through
 separate apply command is required. `nanokvm-bootloader` also updates the bootloader on the SD card. It verifies the written file and
 keeps `/boot/fip.prev` for recovery; see [bootloader updates](BOOT.md#updating-fipbin).
 
+## Updating a 5.x device without internet access
+
+1. On a connected computer, download `NanoKVM-OS-<tag>-offline.tar` from the
+   target OS release. Each archive updates one specific base version on the
+   selected Stable or Beta channel. The signed `base-version` file inside
+   the archive names the required version of the installed `nanokvm-release`
+   package. Apply successive deltas in order if you are several releases behind.
+2. Open **Settings → System → Updates → Install update from file** on the
+   NanoKVM. Choose the intact tar file and confirm its name. The upload
+   progress is followed by the usual package installation log.
+3. Reboot if the update page requests it.
+
+The archive targets new or changed NanoKVM OS components and bundled modules.
+It includes an Alpine package only when the base installation needs it to meet
+the dependencies of those components or their libraries. APK reuses installed
+libraries that already meet the requirements. Before installation the updater
+verifies the archive signature, base version, target channel and APK transaction. It reports missing dependencies or conflicting local packages in
+the update log. Allow space on the system partition for the upload, unpacking
+and installation. Package-only hotfixes on Pages have no GitHub release archive.
+
+### First offline upgrade from a 5.x version without the file picker
+
+NanoKVM OS 5.0.1 predates the file picker. The first upgrade on an isolated
+device can use the same archive as a local APK repository. On a trusted
+computer, verify the archive against the SHA-256 published with the release,
+extract it into an empty directory, and copy the directory to private system
+storage on the NanoKVM (for example `/root/offline-update`). Use a newer
+5.x release matching the selected channel. In an SSH session on the NanoKVM,
+check that the archive starts at the installed release, then preview the transaction:
+
+```sh
+cd /root/offline-update || exit 1
+base=$(cat base-version) || exit 1
+installed=$(apk --no-network --repositories-file=/dev/null query --from=installed --fields=version --format=default nanokvm-release)
+[ "$installed" = "Version: $base" ] || { echo "This archive requires nanokvm-release $base"; exit 1; }
+# Use the already installed NanoKVM packages as the upgrade targets.
+set -- $(apk --no-network --repositories-file=/dev/null query --from=installed --fields=name --format=default 'nanokvm' 'nanokvm-*' | sed -n 's/^Name: //p')
+[ "$#" -gt 0 ] || exit 1
+repo=$PWD/Packages.adb
+apk --no-network --no-cache --repositories-file=/dev/null --repository="$repo" upgrade --no-self-upgrade --simulate "$@"
+```
+
+Check that the plan upgrades `nanokvm-release` to the expected version
+and preserves the packages you want to keep. Once satisfied, run the same
+command without `--simulate`. The installed trust keys are used, and the
+device's repository configuration stays in place. After a successful
+upgrade you can delete the copied directory and reboot if requested.
+
 ## Update notices and component versions
 
 **Settings → System → Updates** lists the installed NanoKVM OS packages, the
@@ -166,7 +214,7 @@ removed.
 
 ## Package publication and retention
 
-New GitHub Releases contain OS releases only: corresponding source, checksums,
+Public 5.x releases with offline-update support include the signed offline bundle, corresponding source, checksums,
 and, when built, the SD image and stock migration archive. APKs, indexes and
 the downloads of packages released on their own live on GitHub Pages. Their
 version tags reserve package revisions without creating GitHub Releases. The

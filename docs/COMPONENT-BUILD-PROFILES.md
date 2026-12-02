@@ -7,7 +7,7 @@ optimization level.
 | --- | --- | --- |
 | Linux and matching modules, including UAC | GCC 16.2, -O3, thead-c906, lp64 | Compiler vectorization off; LTO off |
 | Media libraries, MMF/capture, JSON/miniz and kvm_system | GCC 16.2, -O2, thead-c906, lp64d | Compiler vectorization off |
-| NanoKVM-Server and its helpers (server-cpp), with libdatachannel, libwebsockets, libjpeg-turbo, libspng and live555 | GCC 16.2, -O3 server profile, thead-c906, lp64d | Compiler vectorization off; LTO across the server and these static libraries, optimized with the recorded execution profile server-cpp/profile (both added by server-cpp/build.sh). The build uses the same profile for its link-time copy of libcurl. The device loads Alpine’s libcurl.so.4. |
+| NanoKVM-Server and its helpers (server-cpp), with libdatachannel, libwebsockets, libjpeg-turbo, libspng and live555 | GCC 16.2, -O2 server profile, thead-c906, lp64d | Compiler vectorization off; LTO across the server and these static libraries, optimized with the recorded execution profile server-cpp/profile (both added by server-cpp/build.sh). The build uses the same profile for its link-time copy of libcurl. The device loads Alpine’s libcurl.so.4. |
 | Source-owned network tools and private musl | GCC -O2 source profile | Compiler vectorization off |
 | BusyBox of the initramfs | GCC -Oz (BusyBox's own Makefile.flags comes after the profile) | Compiler vectorization off |
 | tinyalsa and usb-audio-capture | GCC -O2 audio profile | Compiler vectorization off |
@@ -63,7 +63,13 @@ emit legacy RVV 0.7.1.
   which has no vector unit.
 - RustDesk: the speed comes mostly from the T-Head target features, not
   from LTO.
-- Server: -O3. All measurements of the server were made at this level.
+- Server: -O2 with its recorded execution profile. On `7ba9c467`, separate
+  -O2 and -O3 profiles recorded under the same load produced servers of
+  7,628,792 and 8,128,552 bytes, respectively. The -O2 median CPU cost was
+  0.9 % lower for WebRTC H.264 and 3 % lower for Direct H.265, within the
+  spread between runs. On `d8c6a472`, switching from the shipped -O3 profile
+  to -O2 with the new profile reduced the server from 8,595,512 to 8,456,296
+  bytes (139,216 bytes smaller).
 - TPU runtime and its programs: -O3. A recognition of a full 1920 x 1080 screen
   of text took about 12 % less CPU than at -O2 (user 0.65 s instead of 0.82 s),
   with the same text; the TPU's own time (about 31 s) is the same.

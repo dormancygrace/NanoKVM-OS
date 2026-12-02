@@ -4,7 +4,7 @@
 # SOURCES holds: libwebsockets/, glaze/, rapidyaml.hpp, libdatachannel/ (with deps/libjuice, deps/libsrtp,
 # deps/usrsctp, deps/plog filled in), libjpeg-turbo/, libspng/, live555/, curl/. The environment gives the rest:
 #   CROSS     the toolchain prefix (.../riscv64-buildroot-linux-musl-)
-#   CFLAGS    the server CPU profile (scripts/nanokvm_cpu_profile.py server: -O3)
+#   CFLAGS    the server CPU profile (scripts/nanokvm_cpu_profile.py server: -O2)
 #             Link-time optimization and the recorded execution profile (profile/README.md) are added here,
 #             for the server and its static libraries alike.
 #   PGO       unset: optimize with the recorded profile; "generate": the instrumented server that records one;

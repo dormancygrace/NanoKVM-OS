@@ -5,6 +5,8 @@ RESERVE_INET="192.168.90.1/22"
 : "${NANOKVM_ETH_CONFIG:=/boot/eth.nodhcp}"
 : "${NANOKVM_ETH_DISABLED:=/boot/eth.disabled}"
 : "${NANOKVM_ETH_DHCP_PID:=/run/udhcpc.eth0.pid}"
+: "${NANOKVM_ETH_LINK_PID:=/run/nanokvm-eth-link.pid}"
+: "${NANOKVM_ETH_CARRIER:=/sys/class/net/eth0/carrier}"
 : "${NANOKVM_ETH_VLAN:=/boot/eth.vlan}"
 : "${NANOKVM_ETH_VLAN_STATE:=/run/nanokvm-eth-vlan}"
 : "${NANOKVM_WIFI_SCRIPT:=/etc/init.d/S30wifi}"
@@ -89,6 +91,65 @@ ethernet_interface() {
     "$NANOKVM_IP" link set dev "$eth_iface" up
 }
 
+dhcp_running() {
+    [ -f "$NANOKVM_ETH_DHCP_PID" ] && kill -0 "$(cat "$NANOKVM_ETH_DHCP_PID")" 2>/dev/null
+}
+
+start_dhcp() {
+    set -- -S -B -i "$1" -t 10 -T 1 -A 5 -b -O 121 -p "$NANOKVM_ETH_DHCP_PID"
+    if value=$(dhcp_hostname); then
+        set -- "$@" -x "hostname:$value" -F "$value"
+    fi
+    "$NANOKVM_UDHCPC" "$@" </dev/null >/dev/null 2>&1 &
+}
+
+stop_dhcp() {
+    if [ -f "$NANOKVM_ETH_DHCP_PID" ]; then
+        kill "$(cat "$NANOKVM_ETH_DHCP_PID")" 2>/dev/null || true
+        rm -f "$NANOKVM_ETH_DHCP_PID"
+    fi
+}
+
+# DHCP runs only while eth0 has a link. Without one udhcpc would send a
+# discover every second for as long as the device runs, each one a line of
+# the system log: an unplugged port filled it (docs/LOGS.md). A started
+# client takes a fresh lease, so a cable moved to another network gets its
+# address at once. The watcher runs in its own process group (stop ends it
+# with its ip monitor) and logs each change of the link once.
+watch_link() {
+    iface=$1
+    last=
+    follow() {
+        carrier=$(cat "$NANOKVM_ETH_CARRIER" 2>/dev/null)
+        [ "$carrier" = 1 ] || carrier=0
+        [ "$carrier" = "$last" ] && return 0
+        last=$carrier
+        if [ "$carrier" = 1 ]; then
+            logger -t S30eth "eth0 link up: DHCP on $iface"
+            dhcp_running || start_dhcp "$iface"
+        else
+            logger -t S30eth "eth0 has no link: DHCP waits for one"
+            stop_dhcp
+        fi
+    }
+    "$NANOKVM_IP" monitor link dev eth0 | {
+        follow
+        while read -r _; do follow; done
+    }
+}
+
+start_link_watch() {
+    setsid "$0" watch-link "$1" </dev/null >/dev/null 2>&1 &
+    printf '%s\n' "$!" > "$NANOKVM_ETH_LINK_PID"
+}
+
+stop_link_watch() {
+    if [ -f "$NANOKVM_ETH_LINK_PID" ]; then
+        kill -TERM -- "-$(cat "$NANOKVM_ETH_LINK_PID")" 2>/dev/null || true
+        rm -f "$NANOKVM_ETH_LINK_PID"
+    fi
+}
+
 start() {
     if [ -e "$NANOKVM_ETH_DISABLED" ]; then
         stop
@@ -156,11 +217,7 @@ start() {
             "$NANOKVM_IP" a add "$inet" brd + dev "$eth_iface"
         } || exit 1
     else
-        set -- -S -B -i "$eth_iface" -t 10 -T 1 -A 5 -b -O 121 -p "$NANOKVM_ETH_DHCP_PID"
-        if value=$(dhcp_hostname); then
-            set -- "$@" -x "hostname:$value" -F "$value"
-        fi
-        "$NANOKVM_UDHCPC" "$@" &
+        start_link_watch "$eth_iface"
     fi
     # Restarting an existing link does not generate a udev add event.
     if [ -x "$NANOKVM_IPV6_INIT" ]; then
@@ -177,10 +234,8 @@ stop() {
     if [ -x "$NANOKVM_IPV6_INIT" ]; then
         "$NANOKVM_IPV6_INIT" down eth0 || return 1
     fi
-    if [ -f "$NANOKVM_ETH_DHCP_PID" ]; then
-        kill "$(cat "$NANOKVM_ETH_DHCP_PID")" 2>/dev/null || true
-        rm -f "$NANOKVM_ETH_DHCP_PID"
-    fi
+    stop_link_watch
+    stop_dhcp
     if [ -f "$NANOKVM_ETH_VLAN_STATE" ]; then
         vlan_iface=$(cat "$NANOKVM_ETH_VLAN_STATE")
         case "$vlan_iface" in
@@ -200,6 +255,7 @@ stop() {
 case "$1" in
     start) start ;;
     stop) stop ;;
+    watch-link) watch_link "$2" ;;
     restart|reload)
         $0 stop
         $0 start

@@ -1,7 +1,9 @@
 #pragma once
 
-// The server's log: one line per message on standard output, which OpenRC passes to syslog as it does for the Go
-// server ("logger" in server.yaml: level debug/info/warn/error). Formatting happens only when the level is enabled.
+// The server's log ("logger" in server.yaml: level debug/info/warn/error): one line per message into the
+// application log (system/logs: a ring in memory, the log viewer and the archive of the last boots on the card,
+// docs/LOGS.md) and on standard output, which the start script discards (it is for a server run by hand).
+// Formatting happens only when the level is enabled.
 
 #include <format>
 #include <string_view>

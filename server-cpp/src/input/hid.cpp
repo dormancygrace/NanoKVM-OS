@@ -412,8 +412,9 @@ private:
 			log::error("write to {} failed: {}", hid_path(0), error);
 			if (int n = drop_queued(lane, not_read(error))) log::debug("dropped {} stale keyboard HID reports after write failure", n);
 			std::string cleanup_error;
+			// The release goes the way the report did and fails for the same reason: the failure is logged once.
 			if (!gated(r.reservation, [&](std::string &e) { return write_keyboard(keyboard_release(), e); }, cleanup_error)) {
-				log::error("release keyboard after write failure failed: {}", cleanup_error);
+				log::debug("release keyboard after write failure failed: {}", cleanup_error);
 				lane.keyboard_active = lane.keyboard_active || keyboard_active(r.data);
 				post_complete(r, false);
 				return;
@@ -450,9 +451,10 @@ private:
 				lane.absolute_active = true;
 				lane.absolute_release_report = absolute_release_here();
 			}
+			// The releases go the way the report did and fail for the same reason: the failure is logged once.
 			std::string e;
 			if (lane.relative_active || r.data.size() == 5) {
-				if (!rel(relative_release(), e)) log::error("release relative mouse after write failure failed: {}", e);
+				if (!rel(relative_release(), e)) log::debug("release relative mouse after write failure failed: {}", e);
 				else {
 					lane.relative_active = false;
 					post_reset(r.reset, control::ReportKind::relative_mouse);
@@ -460,7 +462,7 @@ private:
 			}
 			if (lane.absolute_active || r.data.size() == 7) {
 				Bytes release = r.data.size() == 7 ? absolute_release_here() : lane.absolute_release_report;
-				if (!abs(release, e)) log::error("release absolute mouse after write failure failed: {}", e);
+				if (!abs(release, e)) log::debug("release absolute mouse after write failure failed: {}", e);
 				else {
 					lane.absolute_active = false;
 					post_reset(r.reset, control::ReportKind::absolute_mouse);

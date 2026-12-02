@@ -150,7 +150,7 @@ The root file system uses official Alpine packages (`BUILD_PROFILE="stock"`), wi
 | `opensbi/` | upstream generic SG2002 configuration, M-mode DT, FDT handoff and C906 draft VS compatibility patches |
 | `sources.lock` | Every upstream input: archives by SHA-256, Git trees by commit and tree id |
 | `build.sh` | All build steps |
-| `packages.list` | The contents of the fifteen APK packages: each file, its mode and where it comes from |
+| `packages.list` | The core package payloads: each file, its mode and where it comes from |
 | `kernel/` | `config` and patches for kernel.org Linux 7.3.7 |
 | `modules/<name>/` | Patches for the SOPHGO media drivers (`osdrv`), AIC8800 and RTL8733BS Wi-Fi; `hwcrypto/` is the CryptoDMA driver source |
 | `uboot/` | `defconfig` and patches for U-Boot 2026.10 |
@@ -314,7 +314,7 @@ APK owns the old MPI library paths and removes files no longer shipped when upgr
 
 ### Application package split
 
-The build produces sixteen core APKs. `nanokvm` owns the server, board service,
+[The APK builder](../scripts/build-alpine-packages.sh) lists the core packages in build order. Optional add-ons are built separately. `nanokvm` owns the server, board service,
 native libraries and application scripts; `nanokvm-web` owns
 `/kvmapp/server/web`. The separate `nanokvm-app` compatibility APK is no longer
 built. `nanokvm-release` provides its old name at the release's APK version

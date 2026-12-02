@@ -1,9 +1,8 @@
-# Contents of the fifteen nanokvm-* APK packages (firmware/alpine/packages).
+# Contents of the core NanoKVM APK payloads (firmware/alpine/packages).
 #
 #   package  type  path  mode  source
 #
-# package: keys, base, app, release, firmware, kernel, kmod,
-#          zlib, bootloader, tpu
+# package: payload subdirectory used by scripts/build-alpine-packages.sh
 # type:    file  one file
 #          tree  every file below a directory, with this mode; directories 0755
 #          dir   a directory with a mode other than 0755

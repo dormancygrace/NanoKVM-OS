@@ -78,7 +78,6 @@ export const Software = () => {
   const [finishedOperations, setFinishedOperations] = useState(0);
   const [removal, setRemoval] = useState<{ name: string; preview: string }>();
   const refreshInFlight = useRef(false);
-  const updatesInFlight = useRef(false);
   const searchGeneration = useRef(0);
   const operationState = useRef('');
 
@@ -225,28 +224,31 @@ export const Software = () => {
     }
   };
 
-  const loadUpdates = useCallback(async () => {
-    if (updatesInFlight.current) return;
-    updatesInFlight.current = true;
-    setUpdatesLoading(true);
-    try {
-      const rsp = await http.get<{ updates: PackageUpdate[] }>('/api/os/update/software/updates');
-      if (rsp.code === 0) {
-        setUpdates(rsp.data.updates || []);
-        setUpdatesError('');
-      } else setUpdatesError(rsp.msg);
-    } catch {
-      setUpdatesError(t('settings.software.requestFailed'));
-    } finally {
-      updatesInFlight.current = false;
-      setUpdatesLoading(false);
-    }
-  }, [t]);
-
-  // A finished operation changes what can be upgraded: reload the list.
   useEffect(() => {
-    if (activeTab === 'updates') void loadUpdates();
-  }, [activeTab, loadUpdates, finishedOperations]);
+    if (activeTab !== 'updates') return;
+    const request = new AbortController();
+    const loadUpdates = async () => {
+      setUpdatesLoading(true);
+      try {
+        const rsp = await http.request<{ updates: PackageUpdate[] }>({
+          method: 'get',
+          url: '/api/os/update/software/updates',
+          signal: request.signal
+        });
+        if (request.signal.aborted) return;
+        if (rsp.code === 0) {
+          setUpdates(rsp.data.updates || []);
+          setUpdatesError('');
+        } else setUpdatesError(rsp.msg);
+      } catch {
+        if (!request.signal.aborted) setUpdatesError(t('settings.software.requestFailed'));
+      } finally {
+        if (!request.signal.aborted) setUpdatesLoading(false);
+      }
+    };
+    void loadUpdates();
+    return () => request.abort();
+  }, [activeTab, finishedOperations, t]);
 
   const indexWarning =
     state?.indexes?.state === 'missing' ? (

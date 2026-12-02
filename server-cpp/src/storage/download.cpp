@@ -961,7 +961,8 @@ private:
 			return false;
 		}
 		writer_->feeds(id_, [weak = weak_from_this()] {
-			if (auto self = weak.lock(); self && !self->answered_ && !self->file_done_) self->fail("failed to resume upload");
+			if (auto self = weak.lock(); self && !self->answered_ && !self->file_done_ && !self->writer_->resume())
+				self->fail("failed to resume upload");
 		});
 		in_file_ = true;
 		if (expected_) hasher_ = std::make_unique<Sha256>();
@@ -977,9 +978,8 @@ private:
 		// The budget writer: what fits is written, then the space error.
 		bool over = static_cast<std::int64_t>(data.size()) > budget_ - written_;
 		std::string_view fits = over ? data.substr(0, static_cast<std::size_t>(budget_ - written_)) : data;
-		if (!fits.empty() && !writer_->write(fits)) {
-			// The card refused an earlier part: the upload ends now, not after the whole body (as the Go server).
-			fail("write " + temp_ + ": " + go::to_lower(writer_->failure()));
+		if (auto error = writer_->write(fits)) {
+			fail(write_error(error));
 			return false;
 		}
 		written_ += static_cast<std::int64_t>(fits.size());
@@ -989,6 +989,11 @@ private:
 		}
 		if (hasher_) hasher_->update(data);
 		return true;
+	}
+
+	std::string write_error(const http::WriteError &error) const
+	{
+		return error.file_errno ? "write " + temp_ + ": " + go::to_lower(error.message) : error.message;
 	}
 
 	bool end_part()
@@ -1007,10 +1012,10 @@ private:
 			loop::blocking([self] { self->answer("checksum_failed", Error::of(err_sha_mismatch)); });
 			return true;
 		}
-		writer_->finish([self](const std::string &error) {
+		writer_->finish([self](const http::WriteError &error) {
 			if (self->canceled_) return;
 			Error err;
-			if (!error.empty()) err = Error::of("write " + self->temp_ + ": " + go::to_lower(error));
+			if (error) err = Error::of(self->write_error(error));
 			self->answered_ = true;
 			loop::blocking([self, err] {
 				if (err) return self->answer("failed", err);

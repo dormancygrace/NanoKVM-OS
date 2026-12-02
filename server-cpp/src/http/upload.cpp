@@ -2,7 +2,6 @@
 
 #include "common/loop.hpp"
 
-#include <algorithm>
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
@@ -38,37 +37,31 @@ FileWriter::~FileWriter()
 	if (fd_ >= 0) ::close(fd_);
 }
 
-bool FileWriter::write(std::string_view data)
+WriteError FileWriter::write(std::string_view data)
 {
 	std::unique_lock lock(mutex_);
-	if (!error_.empty()) return false;
-	if (aborting_ || finishing_) return true;
+	if (error_) return error_;
+	if (aborting_ || finishing_ || data.empty()) return {};
 	// Allow bytes already in flight when the pause takes effect, bounded even if the peer keeps sending.
 	constexpr auto queue_limit = queue_high + (1u << 20);
 	if (data.size() > queue_limit - queued_) {
-		error_ = "Upload buffer limit exceeded";
-		return false;
+		error_ = {"Upload buffer limit exceeded"};
+		return error_;
 	}
 	if (queued_ + data.size() > queue_high && !holding_) {
 		if (!pause_request_body(request_, true)) {
-			error_ = "Could not pause the upload";
-			return false;
+			error_ = {"Could not pause the upload"};
+			return error_;
 		}
 		holding_ = true;
 	}
 	queue_.emplace_back(data);
 	queued_ += data.size();
 	cv_.notify_one();
-	return true;
+	return {};
 }
 
-std::string FileWriter::failure()
-{
-	std::lock_guard lock(mutex_);
-	return error_;
-}
-
-void FileWriter::finish(std::function<void(const std::string &)> done)
+void FileWriter::finish(std::function<void(const WriteError &)> done)
 {
 	{
 		std::lock_guard lock(mutex_);
@@ -88,15 +81,15 @@ void FileWriter::abort()
 	cv_.notify_one();
 }
 
-void FileWriter::resume()
+bool FileWriter::resume()
 {
 	{
 		std::lock_guard lock(mutex_);
 		resume_pending_ = false;
-		if (aborting_ || queued_ >= queue_low) return;
+		if (aborting_ || !holding_ || queued_ >= queue_low) return true;
 		holding_ = false;
 	}
-	if (request_open(request_) && !pause_request_body(request_, false)) resume_failed_();
+	return !request_open(request_) || pause_request_body(request_, false);
 }
 
 void FileWriter::run()
@@ -111,12 +104,13 @@ void FileWriter::run()
 			chunk = std::move(queue_.front());
 			queue_.pop_front();
 		}
-		std::string failure;
+		WriteError failure;
 		for (std::size_t off = 0; off < chunk.size();) {
 			ssize_t n = ::write(fd_, chunk.data() + off, chunk.size() - off);
 			if (n < 0 && errno == EINTR) continue;
 			if (n <= 0) {
-				failure = n < 0 ? std::strerror(errno) : "short write";
+				int code = n < 0 ? errno : EIO;
+				failure = {n < 0 ? std::strerror(code) : "short write", code};
 				break;
 			}
 			off += static_cast<std::size_t>(n);
@@ -124,26 +118,27 @@ void FileWriter::run()
 		}
 		std::lock_guard lock(mutex_);
 		queued_ -= chunk.size();
-		if (!failure.empty() && error_.empty()) {
+		if (failure) {
 			// Nothing more is written; finish() or abort() reports it. write() queues nothing after an error.
-			error_ = failure;
+			if (!error_) error_ = std::move(failure);
 			queue_.clear();
 			queued_ = 0;
 		}
-		if (queued_ < queue_low && holding_ && !resume_pending_) {
+		if (!aborting_ && queued_ < queue_low && holding_ && !resume_pending_) {
 			resume_pending_ = true;
-			loop::post([weak = weak_from_this()] {
-				if (auto self = weak.lock()) self->resume();
-			});
+			loop::post(drained_);
 		}
 	}
-	std::string result;
+	WriteError result;
 	{
 		std::lock_guard lock(mutex_);
 		result = error_;
 	}
-	if (result.empty() && ::fsync(fd_) != 0) result = std::strerror(errno);
-	std::function<void(const std::string &)> done;
+	if (!result && ::fsync(fd_) != 0) {
+		int code = errno;
+		result = {std::strerror(code), code};
+	}
+	std::function<void(const WriteError &)> done;
 	{
 		std::lock_guard lock(mutex_);
 		done = std::move(done_);

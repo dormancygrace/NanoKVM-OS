@@ -1,8 +1,8 @@
 #pragma once
 
 // The listeners, on one libwebsockets event loop: HTTPS (HTTP/2 and HTTP/1.1 by ALPN) and HTTP, which redirects to
-// HTTPS (307, as the Go server) unless the configuration serves plain HTTP. TLS 1.3 prefers ChaCha20-Poly1305: on
-// the C906 it costs less than AES-GCM (measured, .workspace/tasks/cpp-migration/bench/RESULTS.md).
+// HTTPS (307, as the Go server) unless the configuration serves plain HTTP. TLS 1.3 prefers ChaCha20-Poly1305
+// because it used less CPU per MB than AES-128-GCM in the C906 streaming benchmark.
 
 #include "config/config.hpp"
 #include "http/router.hpp"

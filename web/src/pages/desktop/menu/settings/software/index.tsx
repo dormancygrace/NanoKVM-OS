@@ -77,10 +77,10 @@ export const Software = () => {
   const [actionError, setActionError] = useState('');
   const [finishedOperations, setFinishedOperations] = useState(0);
   const [removal, setRemoval] = useState<{ name: string; preview: string }>();
-  const refreshInFlight = useRef(false);
-  const updatesInFlight = useRef(false);
+  const summaryRequest = useRef<AbortController | null>(null);
   const searchGeneration = useRef(0);
-  const operationState = useRef('');
+  const awaitingCompletion = useRef(false);
+  const operationGeneration = useRef(0);
 
   const working = busy || state?.operation.state === 'running';
   const currentAction = pendingAction?.action || state?.operation.action || '';
@@ -89,35 +89,49 @@ export const Software = () => {
     (actionStarted &&
       (state?.operation.state === 'succeeded' || state?.operation.state === 'failed'));
   const refresh = useCallback(async () => {
-    if (refreshInFlight.current) return;
-    refreshInFlight.current = true;
+    summaryRequest.current?.abort();
+    const request = new AbortController();
+    summaryRequest.current = request;
+    const generation = operationGeneration.current;
     try {
-      const rsp = await http.get<SoftwareState>('/api/os/update/software');
+      const rsp = await http.request<SoftwareState>({
+        method: 'get',
+        url: '/api/os/update/software',
+        signal: request.signal
+      });
+      if (request.signal.aborted) return;
       if (rsp.code === 0) {
-        operationState.current = rsp.data.operation?.state || '';
-        setState(rsp.data);
+        if (generation === operationGeneration.current && rsp.data.operation?.state === 'running') {
+          awaitingCompletion.current = true;
+        }
+        setState((current) =>
+          current && generation !== operationGeneration.current
+            ? { ...rsp.data, operation: current.operation, indexes: current.indexes }
+            : rsp.data
+        );
         setLoadError('');
       } else setLoadError(rsp.msg);
     } catch {
-      setLoadError(t('settings.software.requestFailed'));
-    } finally {
-      refreshInFlight.current = false;
+      if (!request.signal.aborted) setLoadError(t('settings.software.requestFailed'));
     }
   }, [t]);
 
   const refreshStatus = useCallback(async () => {
+    const generation = operationGeneration.current;
     try {
       const rsp = await http.get<Omit<SoftwareState, 'installed'>>(
         '/api/os/update/software/status'
       );
-      if (rsp.code !== 0) return;
+      if (rsp.code !== 0 || generation !== operationGeneration.current) return;
       const nextOperation = rsp.data.operation;
-      const previousState = operationState.current;
-      operationState.current = nextOperation.state;
       setState((current) =>
         current ? { ...current, operation: nextOperation, indexes: rsp.data.indexes } : current
       );
-      if (previousState === 'running' && nextOperation.state !== 'running') {
+      if (nextOperation.state === 'running') {
+        awaitingCompletion.current = true;
+      } else if (awaitingCompletion.current) {
+        awaitingCompletion.current = false;
+        operationGeneration.current += 1;
         void refresh();
         setFinishedOperations((count) => count + 1);
       }
@@ -129,7 +143,11 @@ export const Software = () => {
   useEffect(() => {
     void refresh();
     const stopPolling = pollWhileVisible(() => void refreshStatus(), 3000);
-    return () => stopPolling();
+    return () => {
+      stopPolling();
+      summaryRequest.current?.abort();
+      operationGeneration.current += 1;
+    };
   }, [refresh, refreshStatus]);
 
   const run = async (action: string, name = '') => {
@@ -140,7 +158,11 @@ export const Software = () => {
     setBusy(true);
     try {
       const rsp = await http.post(`/api/os/update/software/${action}`, { name });
-      if (rsp.code !== 0) setActionError(rsp.msg);
+      if (rsp.code === 0) {
+        // The helper can finish before the first poll observes it running.
+        operationGeneration.current += 1;
+        awaitingCompletion.current = true;
+      } else setActionError(rsp.msg);
       await refreshStatus();
     } catch {
       setActionError(t('settings.software.requestFailed'));
@@ -225,28 +247,31 @@ export const Software = () => {
     }
   };
 
-  const loadUpdates = useCallback(async () => {
-    if (updatesInFlight.current) return;
-    updatesInFlight.current = true;
-    setUpdatesLoading(true);
-    try {
-      const rsp = await http.get<{ updates: PackageUpdate[] }>('/api/os/update/software/updates');
-      if (rsp.code === 0) {
-        setUpdates(rsp.data.updates || []);
-        setUpdatesError('');
-      } else setUpdatesError(rsp.msg);
-    } catch {
-      setUpdatesError(t('settings.software.requestFailed'));
-    } finally {
-      updatesInFlight.current = false;
-      setUpdatesLoading(false);
-    }
-  }, [t]);
-
-  // A finished operation changes what can be upgraded: reload the list.
   useEffect(() => {
-    if (activeTab === 'updates') void loadUpdates();
-  }, [activeTab, loadUpdates, finishedOperations]);
+    if (activeTab !== 'updates') return;
+    const request = new AbortController();
+    const loadUpdates = async () => {
+      setUpdatesLoading(true);
+      try {
+        const rsp = await http.request<{ updates: PackageUpdate[] }>({
+          method: 'get',
+          url: '/api/os/update/software/updates',
+          signal: request.signal
+        });
+        if (request.signal.aborted) return;
+        if (rsp.code === 0) {
+          setUpdates(rsp.data.updates || []);
+          setUpdatesError('');
+        } else setUpdatesError(rsp.msg);
+      } catch {
+        if (!request.signal.aborted) setUpdatesError(t('settings.software.requestFailed'));
+      } finally {
+        if (!request.signal.aborted) setUpdatesLoading(false);
+      }
+    };
+    void loadUpdates();
+    return () => request.abort();
+  }, [activeTab, finishedOperations, t]);
 
   const indexWarning =
     state?.indexes?.state === 'missing' ? (

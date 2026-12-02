@@ -353,11 +353,11 @@ mcp::Devices &mcp_devices()
 			auto future = done->get_future();
 			// The caller's time and its cancellation hold for the read itself as well: past them it holds no
 			// capture lease and tries no more (video/screen_watch.hpp).
-			auto left = std::make_shared<std::atomic<bool>>(false);
-			loop::post([done, until, left] {
+			auto left = std::make_shared<std::atomic<bool>>(false), short_of_time = std::make_shared<std::atomic<bool>>(false);
+			loop::post([done, until, left, short_of_time] {
 				video::screen_watch::thumb_now(
 					[done](std::optional<video::screen_watch::Planes> t, std::string e) { done->set_value({std::move(t), std::move(e)}); },
-					{.until = until, .given_up = left});
+					{.until = until, .given_up = left, .out_of_time = short_of_time});
 			});
 			// And here: a read can take seconds (a capture that is waking), and its picture, when it comes after
 			// them, goes nowhere.
@@ -369,6 +369,9 @@ mcp::Devices &mcp_devices()
 				}
 			auto [picture, why] = future.get();
 			if (!picture) {
+				// No picture because this call's time was too short for the capture (warming up, busy for a
+				// moment): the wait timed out, the screen is not at fault.
+				if (short_of_time->load()) return mcp::Devices::Thumb::late;
 				error = why;
 				return mcp::Devices::Thumb::failed;
 			}

@@ -568,7 +568,7 @@ void Reservation::complete_holding(bool held)
 {
 	if (done_ || !session_) return;
 	done_ = true;
-	session_->complete(generation_, kind_, held, true, start_cooldown_ || !held);
+	session_->complete_holding(generation_, kind_, held);
 }
 
 void Reservation::retire()
@@ -647,6 +647,16 @@ void ManualSession::complete(std::uint64_t generation, ReportKind kind, bool hel
 	finish_if_idle();
 }
 
+void ManualSession::complete_holding(std::uint64_t generation, ReportKind kind, bool held)
+{
+	if (!active_ || generation != generation_) return;
+	if (pending_ > 0) pending_--;
+	// The cooldown follows a release the computer took: a kind that was held and no longer is.
+	if (held_[static_cast<int>(kind)] && !held) cooldown_on_idle_ = true;
+	held_[static_cast<int>(kind)] = held;
+	finish_if_idle();
+}
+
 void ManualSession::retire(std::uint64_t generation)
 {
 	if (!active_ || generation != generation_) return;
@@ -673,6 +683,8 @@ void ManualSession::end(bool cooldown)
 void ManualSession::reset(ReportKind kind)
 {
 	if (!active_) return;
+	// The writer's release reached the computer: the end of what this kind held, as a release report would be.
+	if (held_[static_cast<int>(kind)]) cooldown_on_idle_ = true;
 	held_[static_cast<int>(kind)] = false;
 	if (!active_ || pending_ > 0 || held_[0] || held_[1] || held_[2]) return;
 	active_ = false;

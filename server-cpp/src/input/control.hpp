@@ -175,6 +175,7 @@ private:
 	friend class Reservation;
 	void complete(std::uint64_t generation, ReportKind kind, bool held, bool success, bool start_cooldown);
 	void retire(std::uint64_t generation);
+	void complete_holding(std::uint64_t generation, ReportKind kind, bool held);
 	bool release_report(ReportKind kind, bool held) const;
 	void finish_if_idle();
 	void end(bool cooldown);

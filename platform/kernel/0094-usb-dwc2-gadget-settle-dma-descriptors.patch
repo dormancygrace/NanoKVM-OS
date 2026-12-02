@@ -15,7 +15,10 @@ bus reset.
 Read every descriptor back after writing it and before the controller
 may fetch it: a load from the same address returns only once the stores
 to it have landed. This covers bulk, interrupt and control transfers,
-the isochronous chain and the OUT parking descriptor (0084).
+the isochronous chain and the OUT parking descriptor (0084). A
+descriptor appended to a running isochronous chain is filled and settled
+before the L bit of the one before it is cleared (and settled): the
+controller can follow that link at once.
 
 diff --git a/drivers/usb/dwc2/gadget.c b/drivers/usb/dwc2/gadget.c
 --- a/drivers/usb/dwc2/gadget.c
@@ -69,18 +72,37 @@ diff --git a/drivers/usb/dwc2/gadget.c b/drivers/usb/dwc2/gadget.c
  }
  
  /*
-@@ -969,6 +997,10 @@
+@@ -939,10 +967,6 @@
+ 		return 1;
+ 	}
+ 
+-	/* Clear L bit of previous desc if more than one entries in the chain */
+-	if (hs_ep->next_desc)
+-		hs_ep->desc_list[index - 1].status &= ~DEV_DMA_L;
+-
+ 	dev_dbg(hsotg->dev, "%s: Filling ep %d, dir %s isoc desc # %d\n",
+ 		__func__, hs_ep->index, hs_ep->dir_in ? "in" : "out", index);
+ 
+@@ -969,6 +993,18 @@
  
  	desc->status &= ~DEV_DMA_BUFF_STS_MASK;
  	desc->status |= (DEV_DMA_BUFF_STS_HREADY << DEV_DMA_BUFF_STS_SHIFT);
-+	/* this descriptor, and the one before it that lost its L bit */
++	/*
++	 * The controller reaches this descriptor only through the L bit of the
++	 * one before, which a running chain may be at now: this one is complete
++	 * in memory before that bit goes.
++	 */
 +	dwc2_gadget_ddma_settle(desc, 1);
-+	if (index)
-+		dwc2_gadget_ddma_settle(desc - 1, 1);
++
++	/* Clear L bit of previous desc if more than one entries in the chain */
++	if (hs_ep->next_desc) {
++		hs_ep->desc_list[index - 1].status &= ~DEV_DMA_L;
++		dwc2_gadget_ddma_settle(&hs_ep->desc_list[index - 1], 1);
++	}
  
  	/* Increment frame number by interval for IN */
  	if (hs_ep->dir_in)
-@@ -1029,6 +1061,9 @@
+@@ -1029,6 +1065,9 @@
  			break;
  	}
  
@@ -90,7 +112,7 @@ diff --git a/drivers/usb/dwc2/gadget.c b/drivers/usb/dwc2/gadget.c
  	hs_ep->compl_desc = 0;
  	depctl = hs_ep->dir_in ? DIEPCTL(index) : DOEPCTL(index);
  	dma_reg = hs_ep->dir_in ? DIEPDMA(index) : DOEPDMA(index);
-@@ -2265,7 +2300,7 @@
+@@ -2265,7 +2304,7 @@
  		       DEV_DMA_L | DEV_DMA_IOC |
  		       (mps & DEV_DMA_NBYTES_MASK);
  	hs_ep->desc_count = 1;

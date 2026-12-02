@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <chrono>
+#include <system_error>
 #include <csignal>
 #include <cstdio>
 #include <cstring>
@@ -91,7 +93,7 @@ int connect_engine()
 }
 
 // ep files do not implement poll. A blocking USB reader supplies a pollable bounded socket.
-[[noreturn]] void channel(unsigned i)
+[[noreturn]] void channel(unsigned i, int ready_fd)
 {
 	int out = endpoint(i, 1), in = endpoint(i, 2), feed[2];
 	usb_endpoint_descriptor desc{};
@@ -99,17 +101,24 @@ int connect_engine()
 	    socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, feed) < 0)
 		_exit(1);
 	unsigned packet = le16toh(desc.wMaxPacketSize) & 0x7ff;
-	std::thread([=] {
-		std::array<char, 16384> b;
-		for (;;) {
-			ssize_t n = read(out, b.data(), b.size());
-			if (n < 0 && errno == EINTR)
-				continue;
-			if (n < 0 || !send_all(feed[1], b.data(), n))
-				break;
-		}
-		shutdown(feed[1], SHUT_WR);
-	}).detach();
+	try {
+		std::thread([=] {
+			std::array<char, 16384> b;
+			for (;;) {
+				ssize_t n = read(out, b.data(), b.size());
+				if (n < 0 && errno == EINTR)
+					continue;
+				if (n < 0 || !send_all(feed[1], b.data(), n))
+					break;
+			}
+			shutdown(feed[1], SHUT_WR);
+		}).detach();
+	} catch (const std::system_error &) {
+		_exit(1);
+	}
+	if (!send_all(ready_fd, "1", 1))
+		_exit(1);
+	close(ready_fd);
 	std::array<char, 16384> b;
 	pollfd p[] = {{feed[0], POLLIN, 0}, {-1, POLLIN, 0}};
 	for (;;) {
@@ -159,19 +168,56 @@ void child_signals(pid_t parent)
 	sigprocmask(SIG_SETMASK, &empty, nullptr);
 }
 
-bool spawn_channel(pid_t &child, unsigned i)
+using Clock = std::chrono::steady_clock;
+struct Channel {
+	pid_t worker = -1;
+	bool enabled = false;
+	Clock::time_point retry_at{};
+};
+
+bool start_channel(Channel &state, unsigned interface)
 {
-	terminate(child);
-	auto parent = getpid();
-	child = fork();
-	if (!child) {
+	terminate(state.worker);
+	int ready[2];
+	state.retry_at = Clock::now() + std::chrono::milliseconds(250);
+	if (pipe2(ready, O_CLOEXEC) < 0)
+		return false;
+
+	pid_t parent = getpid();
+	state.worker = fork();
+	if (state.worker == 0) {
+		close(ready[0]);
 		child_signals(parent);
-		channel(i);
+		channel(interface, ready[1]);
 	}
-	return child > 0;
+	close(ready[1]);
+	char marker;
+	pollfd ack{ready[0], POLLIN, 0};
+	bool started = state.worker > 0 && poll(&ack, 1, 500) > 0 &&
+	               read(ready[0], &marker, 1) == 1 && marker == '1';
+	close(ready[0]);
+	if (!started) {
+		terminate(state.worker);
+		state.retry_at = Clock::now() + std::chrono::milliseconds(250);
+	}
+	return started;
 }
 
-void setup(int ep0, const usb_ctrlrequest &s, pid_t &worker, unsigned interface)
+int retry_channels(std::array<Channel, 2> &channels)
+{
+	int timeout = -1;
+	for (unsigned i = 0; i < channels.size(); ++i) {
+		auto &state = channels[i];
+		if (!state.enabled || state.worker > 0)
+			continue;
+		if (Clock::now() >= state.retry_at && start_channel(state, i))
+			continue;
+		timeout = 250;
+	}
+	return timeout;
+}
+
+void setup(int ep0, const usb_ctrlrequest &s, Channel &state, unsigned interface)
 {
 	unsigned len = le16toh(s.wLength), i = le16toh(s.wIndex);
 	if (s.bRequestType == 0xa1 && s.bRequest == 0) {
@@ -180,11 +226,13 @@ void setup(int ep0, const usb_ctrlrequest &s, pid_t &worker, unsigned interface)
 		memcpy(id + 2, ieee, sizeof ieee - 1);
 		(void)write(ep0, id, std::min<size_t>(len, sizeof id));
 	} else if (s.bRequestType == 0xa1 && s.bRequest == 1) {
-		unsigned char ready = 0x18; // selected, no error
+		unsigned char ready = state.enabled && state.worker > 0 ? 0x18 : 0; // selected, no error
 		(void)write(ep0, &ready, std::min(len, 1u));
 	} else if ((s.bRequestType == 0x21 || s.bRequestType == 0x23) && s.bRequest == 2 && i == 0 && !len) {
-		spawn_channel(worker, interface);
-		(void)read(ep0, nullptr, 0);
+		if (state.enabled && start_channel(state, interface))
+			(void)read(ep0, nullptr, 0);  // acknowledge OUT
+		else
+			(void)write(ep0, nullptr, 0); // stall OUT
 	} else if (s.bRequestType == 0x81 && s.bRequest == USB_REQ_GET_DESCRIPTOR &&
 	           le16toh(s.wValue) == 0x2100) {
 		(void)write(ep0, info, std::min<size_t>(len, sizeof info));
@@ -222,13 +270,19 @@ int serve()
 	}
 	if (engine < 0)
 		return 1;
-	std::array<pid_t, 2> workers{-1, -1};
+	std::array<Channel, 2> channels{};
 	pollfd p[] = {{signals, POLLIN, 0}, {controls[0], POLLIN, 0}, {controls[1], POLLIN, 0}};
-	std::array<bool, 2> enabled{};
 	for (int i = 0; i < 100 && access(socket_path, F_OK) != 0; ++i)
 		usleep(20000);
 	bool ok = access(socket_path, F_OK) == 0 && describe(controls[0]) && describe(controls[1]);
-	while (ok && poll(p, 3, -1) > 0) {
+	while (ok) {
+		int result = poll(p, 3, retry_channels(channels));
+		if (result < 0) {
+			if (errno == EINTR) continue;
+			ok = false;
+			break;
+		}
+		if (!result) continue;
 		if (p[0].revents) {
 			signalfd_siginfo sig{};
 			if (read(signals, &sig, sizeof sig) != sizeof sig || sig.ssi_signo != SIGCHLD)
@@ -238,12 +292,10 @@ int serve()
 				ok = false;
 				break;
 			}
-			for (unsigned i = 0; i < workers.size(); ++i)
-				if (workers[i] > 0 && waitpid(workers[i], nullptr, WNOHANG) == workers[i]) {
-					workers[i] = -1;
-					if (enabled[i])
-						ok = spawn_channel(workers[i], i) && ok;
-				}
+			for (auto &state : channels) {
+				if (state.worker > 0 && waitpid(state.worker, nullptr, WNOHANG) == state.worker)
+					state.worker = -1;
+			}
 		}
 		for (unsigned i = 0; i < controls.size(); ++i) {
 			if (!p[i + 1].revents)
@@ -254,17 +306,17 @@ int serve()
 				break;
 			}
 			if (e.type == FUNCTIONFS_ENABLE) {
-				enabled[i] = true;
-				ok = spawn_channel(workers[i], i) && ok;
+				channels[i].enabled = true;
+				start_channel(channels[i], i);
 			} else if (e.type == FUNCTIONFS_DISABLE || e.type == FUNCTIONFS_UNBIND) {
-				enabled[i] = false;
-				terminate(workers[i]);
+				channels[i].enabled = false;
+				terminate(channels[i].worker);
 			} else if (e.type == FUNCTIONFS_SETUP)
-				setup(controls[i], e.u.setup, workers[i], i);
+				setup(controls[i], e.u.setup, channels[i], i);
 		}
 	}
-	for (auto &w : workers)
-		terminate(w);
+	for (auto &state : channels)
+		terminate(state.worker);
 	terminate(engine);
 	for (int fd : controls)
 		close(fd);

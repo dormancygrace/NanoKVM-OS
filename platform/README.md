@@ -260,10 +260,11 @@ least-recently-used cleanup. It survives removal of component build trees.
 For local builds, use a shared directory outside disposable task outputs:
 
 ```sh
-export NANOKVM_CCACHE_DIR=/home/dgrace/build/nanokvm-os/cache/ccache
+build_root="$HOME/build/nanokvm-os"
+export NANOKVM_CCACHE_DIR="$build_root/cache/ccache"
 export NANOKVM_CCACHE_MAXSIZE=5G
-platform/build.sh -o /home/dgrace/build/nanokvm-os/current kernel modules
-platform/build.sh -o /home/dgrace/build/nanokvm-os/current cache-stats
+platform/build.sh -o "$build_root/current" kernel modules
+platform/build.sh -o "$build_root/current" cache-stats
 ```
 
 `NANOKVM_CCACHE=0` bypasses both Buildroot and SDK compiler caching for a

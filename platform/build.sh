@@ -104,11 +104,6 @@ esac
 # Keep builds inside OUTPUT from finding an enclosing Git checkout.
 export GIT_CEILING_DIRECTORIES=$out
 
-# Only release assembly needs these recipes. Component builds never read them.
-case " ${steps[*]} " in
-    *" payloads "* | *" packages "* | *" rootfs "* | *" image "* | *" stock-installer "* | *" source "* | *" clean "*)
-        source "$here/package-steps.sh" ;;
-esac
 release=7.3.7-nanokvm-os-r10
 [ "$kernel_profile" = release ] || release=$release-debug
 # Fixed build times keep identical inputs reproducible. The kernel timestamp
@@ -1048,16 +1043,14 @@ done
 
 for step in "${steps[@]}"; do
     case $step in
-        fetch|toolchain|kernel|modules|uboot|opensbi|fip|initramfs|boot|native|tpu|system|server|web|tools|firmware|hashes|payloads)
+        fetch|toolchain|kernel|modules|uboot|opensbi|fip|initramfs|boot|native|tpu|system|server|web|tools|firmware|hashes)
             log "$step"; "$step" ;;
         kernel-state) log kernel-state; kernel_state ;;
         osdrv-source) log osdrv-source; osdrv_source ;;
-        packages|rootfs|image|clean)
-            if [ "${NANOKVM_USERNS:-0}" = 1 ]; then log "$step"; "$step"; else in_userns "$step"; fi ;;
-        stock-installer) log stock-installer; stock_installer ;;
-        source) log source; source_archive ;;
         toolchain-id) toolchain_id ;;
         cache-stats) "$host/ccache" --show-stats ;;
-        *) usage ;;
+        *)
+            declare -F package_step >/dev/null || source "$here/package-steps.sh"
+            package_step "$step" ;;
     esac
 done

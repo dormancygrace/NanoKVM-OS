@@ -1,15 +1,20 @@
 #!/bin/bash
 # Sourced by build.sh for the APKs, root filesystem, SD image and release archives.
 
-# The Release workflow sets the versions of a release; local builds read
-# firmware/alpine/release.env.
-version=
-case " ${steps[*]} " in
-    *" payloads "* | *" packages "* | *" rootfs "* | *" image "* | *" stock-installer "* | *" source "*)
-        version=${NANOKVM_VERSION:-$(sed -n 's/^NANOKVM_VERSION=//p' "$repo/firmware/alpine/release.env")} ;;
-esac
-# Official Alpine packages.
-profile=stock
+package_step() {
+    local version profile=stock
+    if [ "$1" != clean ]; then
+        version=${NANOKVM_VERSION:-$(sed -n 's/^NANOKVM_VERSION=//p' "$repo/firmware/alpine/release.env")}
+    fi
+    case $1 in
+        payloads) log payloads; payloads ;;
+        packages|rootfs|image|clean)
+            if [ "${NANOKVM_USERNS:-0}" = 1 ]; then log "$1"; "$1"; else in_userns "$1"; fi ;;
+        stock-installer) log stock-installer; stock_installer ;;
+        source) log source; source_archive ;;
+        *) usage ;;
+    esac
+}
 
 # The public half of the EC key: NAME.pub next to NAME.key.
 ec_public() { echo "${1%.key}.pub"; }

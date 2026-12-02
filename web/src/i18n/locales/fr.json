@@ -2366,9 +2366,13 @@
             "title": "Disque virtuel",
             "description": "Modifier ce que l’ordinateur voit dans le disque USB virtuel du NanoKVM."
           },
+          "console": {
+            "title": "Console série",
+            "description": "Utiliser la console texte de l’ordinateur via la liaison série USB. Nécessite la fonction série dans le profil USB et une console sur ce port de l’ordinateur."
+          },
           "device": {
             "title": "NanoKVM",
-            "description": "Modifient le NanoKVM lui-même, pas l’ordinateur."
+            "description": "Modifient ou utilisent le NanoKVM lui-même, pas l’ordinateur."
           }
         },
         "names": {
@@ -2389,7 +2393,9 @@
           "screen_state": "État de l’écran",
           "wait_for_screen": "Attendre l’écran",
           "host_sensors": "Capteurs de l’hôte",
-          "capture": "Capture vidéo"
+          "capture": "Capture vidéo",
+          "serial_console": "Console série",
+          "notify_user": "Notifier l’utilisateur"
         },
         "details": {
           "screenshot": "Une image de l’écran.",
@@ -2409,7 +2415,9 @@
           "screen_state": "Distingue un bureau, un écran d’arrêt, une console texte, un écran vide et un écran de micrologiciel, sans image.",
           "wait_for_screen": "Attend que l’écran change ou cesse de changer, au lieu de captures d’écran répétées.",
           "host_sensors": "Températures, ventilateurs et charges fournis par l’agent de capteurs de l’ordinateur.",
-          "capture": "Active ou désactive la capture de l’écran. La désactivation met fin à la vidéo pour tous les spectateurs."
+          "capture": "Active ou désactive la capture de l’écran. La désactivation met fin à la vidéo pour tous les spectateurs.",
+          "serial_console": "Écrit dans la console texte de l’ordinateur via le port série USB et lit la réponse. Avec une console où une session est ouverte, cela exécute des commandes sur l’ordinateur.",
+          "notify_user": "Vous envoie une notification par vos canaux (Paramètres > Notifications), par exemple à la fin d’une longue tâche."
         }
       },
       "picoclaw": {
@@ -2504,12 +2512,14 @@
         "power": "Alimentation de l'hôte",
         "hdmi": "Signal HDMI",
         "security": "Connexions",
-        "screen": "Plantage à l'écran"
+        "screen": "Plantage à l'écran",
+        "agent": "Messages de l’assistant"
       },
       "eventHint": {
         "power": "l'hôte a été allumé ou éteint ; nécessite le contrôle ATX avec la LED d'alimentation branchée.",
         "hdmi": "l'image a été perdue ou est revenue, y compris quand l'hôte éteint son écran ; détecté pendant la capture vidéo.",
-        "security": "une adresse bloquée après des connexions échouées, trop de tentatives de connexion IPMI, une connexion depuis une nouvelle adresse."
+        "security": "une adresse bloquée après des connexions échouées, trop de tentatives de connexion IPMI, une connexion depuis une nouvelle adresse.",
+        "agent": "ce que l’assistant IA envoie avec son outil de notification, lorsque cet outil est autorisé (Paramètres > IA > Outils)."
       },
       "field": {
         "token": "Jeton",
@@ -2594,6 +2604,7 @@
         "security_new-address": "Connexion depuis une nouvelle adresse",
         "screen_bsod": "Écran bleu",
         "screen_panic": "Kernel panic",
+        "agent_message": "Message de l’assistant",
         "test": "Message de test"
       },
       "provider": {
@@ -2775,7 +2786,10 @@
       "screenState": "Vérification de ce qu’affiche l’écran",
       "waitScreen": "Attente de l’écran",
       "hostSensors": "Lecture des capteurs de l’hôte",
-      "capture": "Utilisation de la capture vidéo : {{action}}"
+      "capture": "Utilisation de la capture vidéo : {{action}}",
+      "serialSend": "Saisie dans la console",
+      "serialRead": "Lecture de la console",
+      "notify": "Envoi d’une notification"
     },
     "control": {
       "picoclaw": "Contrôle de l'appareil : ZeroClaw",

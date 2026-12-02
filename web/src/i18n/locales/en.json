@@ -2664,9 +2664,13 @@
             "title": "Virtual disk",
             "description": "Change what the computer sees in the NanoKVM's virtual USB disk."
           },
+          "console": {
+            "title": "Serial console",
+            "description": "Use the computer's text console over USB serial. Needs the serial function in the USB profile and a console on that port on the computer."
+          },
           "device": {
             "title": "NanoKVM",
-            "description": "Change the NanoKVM itself, not the computer."
+            "description": "Change or use the NanoKVM itself, not the computer."
           }
         },
         "names": {
@@ -2687,7 +2691,9 @@
           "screen_state": "Screen state",
           "wait_for_screen": "Wait for the screen",
           "host_sensors": "Host sensors",
-          "capture": "Screen capture"
+          "capture": "Screen capture",
+          "serial_console": "Serial console",
+          "notify_user": "Notify the user"
         },
         "details": {
           "screenshot": "A picture of the screen.",
@@ -2707,7 +2713,9 @@
           "screen_state": "Tells a desktop, a stop screen, a text console, a blank screen and a firmware screen apart, without a picture.",
           "wait_for_screen": "Waits until the screen changes or stops changing, instead of repeated screenshots.",
           "host_sensors": "Temperatures, fans and loads from the sensors agent on the computer.",
-          "capture": "Switches the capture of the screen on or off. Off ends the video for everyone watching."
+          "capture": "Switches the capture of the screen on or off. Off ends the video for everyone watching.",
+          "serial_console": "Types into the computer's text console over the USB serial port and reads the answer. With a logged-in console this runs commands on the computer.",
+          "notify_user": "Sends you a notification through your channels (Settings > Notifications), for example when a long task ends."
         }
       },
       "picoclaw": {
@@ -2802,13 +2810,15 @@
         "power": "Host power",
         "hdmi": "HDMI signal",
         "security": "Logins",
-        "screen": "Crash on the screen"
+        "screen": "Crash on the screen",
+        "agent": "Assistant messages"
       },
       "eventHint": {
         "power": "the host was switched on or off; needs ATX control with the power LED connected.",
         "hdmi": "the picture was lost or came back, also when the host turns its display off; seen while video capture runs.",
         "security": "an address blocked after failed logins, too many IPMI login attempts, a login from a new address.",
-        "screen": "a blue screen or a kernel panic, recognised by the TPU when text recognition is installed and on; the text is read when nobody watches the video, and a screenshot is sent with it."
+        "screen": "a blue screen or a kernel panic, recognised by the TPU when text recognition is installed and on; the text is read when nobody watches the video, and a screenshot is sent with it.",
+        "agent": "what the AI assistant sends with its notification tool, when that tool is allowed (Settings > AI > Tools)."
       },
       "field": {
         "token": "Token",
@@ -2893,6 +2903,7 @@
         "security_new-address": "Login from a new address",
         "screen_bsod": "Blue screen",
         "screen_panic": "Kernel panic",
+        "agent_message": "Assistant message",
         "test": "Test message"
       },
       "provider": {
@@ -3172,7 +3183,10 @@
       "screenState": "Checking what the screen shows",
       "waitScreen": "Waiting for the screen",
       "hostSensors": "Reading the host's sensors",
-      "capture": "Using the screen capture: {{action}}"
+      "capture": "Using the screen capture: {{action}}",
+      "serialSend": "Typing in the console",
+      "serialRead": "Reading the console",
+      "notify": "Sending you a notification"
     },
     "control": {
       "picoclaw": "Device control: ZeroClaw",

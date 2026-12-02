@@ -79,6 +79,7 @@ const char *group_name(Group group)
 	case Group::input: return "input";
 	case Group::power: return "power";
 	case Group::media: return "media";
+	case Group::console: return "console";
 	case Group::device: return "device";
 	}
 	return "";
@@ -96,7 +97,8 @@ const std::vector<Info> &catalogue()
 	    {"scroll_mouse", Group::input, true, true, false},   {"press_media_key", Group::input, true, true, false},
 	    {"power", Group::power, false, true, true},          {"press_system_key", Group::power, false, true, true},
 	    {"wake_on_lan", Group::power, false, true, true},    {"virtual_media", Group::media, false, true, true},
-	    {"capture", Group::device, false, true, true},
+	    {"serial_console", Group::console, false, true, true},
+	    {"capture", Group::device, false, true, true},       {"notify_user", Group::device, false, true, false},
 	};
 	return all;
 }

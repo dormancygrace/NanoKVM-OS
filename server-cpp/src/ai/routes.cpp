@@ -22,6 +22,8 @@
 #include "input/hid.hpp"
 #include "network/network.hpp"
 #include "storage/storage.hpp"
+#include "notify/notify.hpp"
+#include "system/serial_console.hpp"
 #include "usb/host_sensors.hpp"
 #include "video/hdmi.hpp"
 #include "video/screen.hpp"
@@ -382,6 +384,25 @@ mcp::Devices &mcp_devices()
 		x.thumb_width = video::screen_watch::thumb_width;
 		x.thumb_height = video::screen_watch::thumb_height;
 		x.set_capture = [](bool on) { return on_loop([on] { return video::hdmi::set_capture(on); }); };
+		x.serial_available = [] { return system::serial_console::port_present(); };
+		x.serial = [](const std::string &send, int wait_ms, const std::function<bool()> &cancelled) {
+			auto r = system::serial_console::exchange(send, std::chrono::milliseconds(wait_ms), 8192,
+			                                          [&] { return (cancelled && cancelled()) || loop::stopping(); });
+			return mcp::Devices::SerialReply{r.state, r.text, r.prompt, r.truncated};
+		};
+		x.notify = [](const std::string &subject, const std::string &text) -> std::string {
+			// The channels choose their events: the assistant's messages are an event of their own.
+			if (!notify::wants(notify::kind_agent))
+				return "no notification channel takes the assistant's messages: the user adds them to a channel (Settings > Notifications)";
+			notify::Event e;
+			e.kind = std::string(notify::kind_agent);
+			e.message = "agent.message";
+			e.vars = {{"subject", subject}};
+			e.details = text;
+			e.time = std::chrono::system_clock::now();
+			notify::emit(std::move(e));
+			return {};
+		};
 		return x;
 	}();
 	return d;

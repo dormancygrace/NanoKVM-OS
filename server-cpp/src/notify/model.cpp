@@ -29,7 +29,7 @@ std::string fmt_size(std::size_t n) { return std::to_string(n); }
 
 const std::vector<std::string> &kinds()
 {
-	static const std::vector<std::string> k = {"power", "hdmi", "security", "screen"};
+	static const std::vector<std::string> k = {"power", "hdmi", "security", "screen", "agent"};
 	return k;
 }
 
@@ -74,6 +74,8 @@ const std::vector<MessageSpec> &message_specs()
 		{"watchdog.unknown", "power", {"minutes", "error"}},
 		{"screen.bsod", "screen", {}},
 		{"screen.panic", "screen", {}},
+		// What an AI client sends with its notify_user tool: its own subject, its text as the details.
+		{"agent.message", "agent", {"subject"}},
 		{"test", "test", {}},
 	};
 	return specs;
@@ -879,6 +881,7 @@ json::Out preview(PreviewRequest request, Clock::time_point now, std::string &er
 		{"screen.bsod", {.details = "Your PC ran into a problem and needs to restart.\nStop code: CRITICAL_PROCESS_DIED"}},
 		{"screen.panic", {.details = "Kernel panic - not syncing: VFS: Unable to mount root fs on unknown-block(0,0)\n"
 		                             "Call Trace:\n dump_stack+0x10"}},
+		{"agent.message", {.vars = {{"subject", "Installation finished"}}, .details = "Windows Update installed 3 updates and asks for a restart."}},
 	};
 	json::Out out = json::Out::array();
 	for (const auto &spec : message_specs()) {

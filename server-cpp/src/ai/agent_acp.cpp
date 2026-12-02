@@ -251,7 +251,19 @@ void on_update(State &s, const Value &update)
 		std::string name = text_of(update.get("name"));
 		if (name.empty()) name = text_of(update.get("title"));
 		p.set("name", Value::string(name));
-		if (const Value *input = update.get("rawInput")) p.set("input", *input);
+		if (const Value *input = update.get("rawInput")) {
+			Value shown = *input;
+			// What is typed into the host's console is not for the chat's status line or the overlay on the
+			// remote screen: the console may be at a password prompt.
+			// The page is told only whether the call types at all (text, or a bare Enter) or just reads.
+			if (name.ends_with("serial_console") && shown.is_object()) {
+				const Value *text = shown.get("text"), *enter = shown.get("enter");
+				bool typed = text && text->is_string() && !text->str.empty();
+				shown.set("sends", Value::boolean(typed || (enter && enter->is_bool() && enter->b)));
+				shown.erase("text");
+			}
+			p.set("input", shown);
+		}
 		send(s, "tool.call", p, text_of(update.get("toolCallId")));
 	}
 }

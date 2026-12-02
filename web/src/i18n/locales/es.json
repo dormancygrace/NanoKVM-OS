@@ -2366,9 +2366,13 @@
             "title": "Disco virtual",
             "description": "Cambiar lo que el ordenador ve en el disco USB virtual del NanoKVM."
           },
+          "console": {
+            "title": "Consola serie",
+            "description": "Usar la consola de texto del ordenador a través del puerto serie USB. Requiere la función serie en el perfil USB y una consola en ese puerto en el ordenador."
+          },
           "device": {
             "title": "NanoKVM",
-            "description": "Cambian el propio NanoKVM, no el ordenador."
+            "description": "Cambian o usan el propio NanoKVM, no el ordenador."
           }
         },
         "names": {
@@ -2389,7 +2393,9 @@
           "screen_state": "Estado de la pantalla",
           "wait_for_screen": "Esperar a la pantalla",
           "host_sensors": "Sensores del equipo",
-          "capture": "Captura de vídeo"
+          "capture": "Captura de vídeo",
+          "serial_console": "Consola serie",
+          "notify_user": "Notificar al usuario"
         },
         "details": {
           "screenshot": "Una imagen de la pantalla.",
@@ -2409,7 +2415,9 @@
           "screen_state": "Distingue entre un escritorio, una pantalla de error, una consola de texto, una pantalla en blanco y una pantalla de firmware, sin imagen.",
           "wait_for_screen": "Espera a que la pantalla cambie o deje de cambiar, en lugar de hacer capturas repetidas.",
           "host_sensors": "Temperaturas, ventiladores y cargas del agente de sensores del ordenador.",
-          "capture": "Activa o desactiva la captura de la pantalla. Al desactivarla, el vídeo termina para todos los que lo ven."
+          "capture": "Activa o desactiva la captura de la pantalla. Al desactivarla, el vídeo termina para todos los que lo ven.",
+          "serial_console": "Escribe en la consola de texto del ordenador a través del puerto serie USB y lee la respuesta. Con una consola con sesión iniciada, esto ejecuta comandos en el ordenador.",
+          "notify_user": "Te envía una notificación a través de tus canales (Ajustes > Notificaciones), por ejemplo cuando termina una tarea larga."
         }
       },
       "picoclaw": {
@@ -2504,12 +2512,14 @@
         "power": "Alimentación del host",
         "hdmi": "Señal HDMI",
         "security": "Inicios de sesión",
-        "screen": "Fallo en la pantalla"
+        "screen": "Fallo en la pantalla",
+        "agent": "Mensajes del asistente"
       },
       "eventHint": {
         "power": "el host se encendió o se apagó; requiere control ATX con el LED de encendido conectado.",
         "hdmi": "la imagen se perdió o volvió, también cuando el host apaga su pantalla; se detecta mientras la captura de vídeo está activa.",
-        "security": "una dirección bloqueada tras inicios de sesión fallidos, demasiados intentos de inicio de sesión IPMI, un inicio de sesión desde una dirección nueva."
+        "security": "una dirección bloqueada tras inicios de sesión fallidos, demasiados intentos de inicio de sesión IPMI, un inicio de sesión desde una dirección nueva.",
+        "agent": "lo que el asistente de IA envía con su herramienta de notificación, cuando esa herramienta está permitida (Ajustes > IA > Herramientas)."
       },
       "field": {
         "token": "Token",
@@ -2594,6 +2604,7 @@
         "security_new-address": "Inicio de sesión desde una dirección nueva",
         "screen_bsod": "Pantalla azul",
         "screen_panic": "Kernel panic",
+        "agent_message": "Mensaje del asistente",
         "test": "Mensaje de prueba"
       },
       "provider": {
@@ -2775,7 +2786,10 @@
       "screenState": "Comprobando qué muestra la pantalla",
       "waitScreen": "Esperando a la pantalla",
       "hostSensors": "Leyendo los sensores del equipo",
-      "capture": "Usando la captura de vídeo: {{action}}"
+      "capture": "Usando la captura de vídeo: {{action}}",
+      "serialSend": "Escribiendo en la consola",
+      "serialRead": "Leyendo la consola",
+      "notify": "Enviándote una notificación"
     },
     "control": {
       "picoclaw": "Control del dispositivo: ZeroClaw",

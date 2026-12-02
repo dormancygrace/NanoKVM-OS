@@ -14,7 +14,7 @@ import {
 import { getMCPConfig } from '@/api/mcp.ts';
 import { Panel, SettingsSection } from '@/components/ui/settings.tsx';
 
-const groups: AIToolGroup[] = ['view', 'input', 'power', 'media', 'device'];
+const groups: AIToolGroup[] = ['view', 'input', 'power', 'media', 'console', 'device'];
 const clients: AIToolClient[] = ['agent', 'mcp'];
 
 const defaultOf = (tool: AITool, client: AIToolClient) =>

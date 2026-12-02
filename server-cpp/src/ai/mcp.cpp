@@ -226,6 +226,8 @@ bool device_has(const std::string &name, const Devices &devices)
 	if (name == "wait_for_screen") return static_cast<bool>(devices.screen_thumb);
 	if (name == "host_sensors") return static_cast<bool>(devices.host_sensors);
 	if (name == "capture") return static_cast<bool>(devices.set_capture);
+	if (name == "serial_console") return devices.serial && devices.serial_available && devices.serial_available();
+	if (name == "notify_user") return static_cast<bool>(devices.notify);
 	return true;
 }
 
@@ -1612,6 +1614,52 @@ ToolResult capture(Call &c)
 	return with_output(out);
 }
 
+constexpr std::size_t serial_text_limit = 8192;
+
+ToolResult serial_console(Call &c)
+{
+	// Like the power tools: a console acts on the computer, so it runs in the caller's control mode, and for an MCP
+	// client while its switch allows it. Reading counts too: it takes the output away from every other reader.
+	ControlHold h;
+	std::string error;
+	if (!begin_control(c.caller, h, error)) return go_error(error);
+	std::string send = arg_string(c.args, "text");
+	// A line of a console ends with a carriage return. Without text the call only reads: Enter is pressed then
+	// only when it is asked for, since a bare Enter answers whatever the console is waiting on.
+	bool enter = !send.empty();
+	if (auto e = arg(c.args, "enter"); e && e->is_bool()) enter = e->b;
+	if (enter) send += "\r";
+	int wait = static_cast<int>(std::clamp<long long>(arg_opt_int(c.args, "waitMs").value_or(2000), 100, 10000));
+	// A read operation of the caller's: its end (a cancelled run) ends the wait for output.
+	Begun b;
+	if (!begin(c.caller, control::OperationKind::read_only, b, error)) return go_error(error);
+	auto op = b.op;
+	Devices::SerialReply r = c.devices.serial(send, wait, [op] { return op->cancelled(); });
+	// (a call that was given up says so first: what it typed, if anything, is not known to be whole)
+	if (op->cancelled() || r.state == "cancelled") return go_error(op->cancelled() ? op->cause() : "cancelled");
+	if (r.state == "busy")
+		return go_error("the serial port is in use: a terminal page of the NanoKVM, the host sensors in serial mode or another program has it");
+	if (r.state == "unavailable")
+		return go_error("there is no serial port to the host: the USB profile has no serial function, or the host is not connected");
+	if (r.state != "ok") return go_error("the serial port failed");
+	Value out = Value::object();
+	out.set("received", Value::string(r.text.size() > serial_text_limit ? r.text.substr(r.text.size() - serial_text_limit) : r.text));
+	out.set("prompt", Value::string(r.prompt));
+	out.set("truncated", Value::boolean(r.truncated || r.text.size() > serial_text_limit));
+	return with_output(out);
+}
+
+ToolResult notify_user(Call &c)
+{
+	std::string subject = json::trim_space(arg_string(c.args, "subject")), text = json::trim_space(arg_string(c.args, "message"));
+	if (subject.empty() || text.empty()) return go_error("a notification needs a subject and a message");
+	// One line: the subject becomes the notification's title.
+	for (auto &ch : subject)
+		if (ch == '\n' || ch == '\r' || ch == '\t') ch = ' ';
+	if (auto e = c.devices.notify(subject, text); !e.empty()) return go_error(e);
+	return ok_result();
+}
+
 ToolResult run_tool(const std::string &name, Devices &devices, const Value &args, const Caller &caller)
 {
 	Call c{devices, args, name, caller};
@@ -1633,6 +1681,8 @@ ToolResult run_tool(const std::string &name, Devices &devices, const Value &args
 	if (name == "wait_for_screen") return wait_for_screen(c);
 	if (name == "host_sensors") return host_sensors(c);
 	if (name == "capture") return capture(c);
+	if (name == "serial_console") return serial_console(c);
+	if (name == "notify_user") return notify_user(c);
 	return go_error("unknown tool");
 }
 

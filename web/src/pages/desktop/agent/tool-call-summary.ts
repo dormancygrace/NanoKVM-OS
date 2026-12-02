@@ -26,6 +26,17 @@ export function summarizeToolCall(call: GatewayToolCall, t: TFunction): string {
       return t('picoclaw.tool.hostSensors');
     case 'capture':
       return t('picoclaw.tool.capture', { action: code(String(input.action ?? '')) });
+    case 'serial_console': {
+      // Never the text: the console may be at a password prompt, and this
+      // line is shown in the chat and over the remote screen. The device
+      // leaves the text out of the event and says whether the call types at
+      // all (text, or a bare Enter) or only reads.
+      const sends =
+        typeof input.sends === 'boolean' ? input.sends : !!input.text || input.enter === true;
+      return t(sends ? 'picoclaw.tool.serialSend' : 'picoclaw.tool.serialRead');
+    }
+    case 'notify_user':
+      return t('picoclaw.tool.notify');
     case 'type_text':
       return typeof input.text === 'string' && input.text
         ? t('picoclaw.tool.type', { text: code(input.text) })

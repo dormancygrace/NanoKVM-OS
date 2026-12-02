@@ -2366,9 +2366,13 @@
             "title": "虚拟硬盘",
             "description": "更改计算机在 NanoKVM 虚拟 USB 硬盘中看到的内容。"
           },
+          "console": {
+            "title": "串口控制台",
+            "description": "通过 USB 串口使用计算机的文本控制台。需要 USB 配置中的串口功能，以及计算机上该端口的控制台。"
+          },
           "device": {
             "title": "NanoKVM",
-            "description": "更改的是 NanoKVM 本身，而不是计算机。"
+            "description": "更改或使用的是 NanoKVM 本身，而不是计算机。"
           }
         },
         "names": {
@@ -2389,7 +2393,9 @@
           "screen_state": "屏幕状态",
           "wait_for_screen": "等待屏幕",
           "host_sensors": "主机传感器",
-          "capture": "屏幕采集"
+          "capture": "屏幕采集",
+          "serial_console": "串口控制台",
+          "notify_user": "通知用户"
         },
         "details": {
           "screenshot": "屏幕的图片。",
@@ -2409,7 +2415,9 @@
           "screen_state": "无需图片即可区分桌面、停止错误屏幕、文本控制台、空白屏幕和固件屏幕。",
           "wait_for_screen": "等待屏幕发生变化或停止变化，而不是反复截图。",
           "host_sensors": "来自计算机上传感器代理的温度、风扇和负载。",
-          "capture": "开启或关闭屏幕采集。关闭后，所有观看者的视频都会结束。"
+          "capture": "开启或关闭屏幕采集。关闭后，所有观看者的视频都会结束。",
+          "serial_console": "通过 USB 串口在计算机的文本控制台中输入并读取应答。若控制台已登录，这将在计算机上执行命令。",
+          "notify_user": "通过你的通知渠道（设置 > 通知）向你发送通知，例如在耗时较长的任务结束时。"
         }
       },
       "picoclaw": {
@@ -2504,12 +2512,14 @@
         "power": "主机电源",
         "hdmi": "HDMI 信号",
         "security": "登录",
-        "screen": "屏幕上的崩溃"
+        "screen": "屏幕上的崩溃",
+        "agent": "助手消息"
       },
       "eventHint": {
         "power": "主机被开启或关闭；需要启用 ATX 控制并连接电源指示灯。",
         "hdmi": "画面丢失或恢复，包括主机关闭显示器时；仅在视频采集运行时检测。",
-        "security": "登录失败后被封锁的地址、IPMI 登录尝试过多、从新地址登录。"
+        "security": "登录失败后被封锁的地址、IPMI 登录尝试过多、从新地址登录。",
+        "agent": "AI 助手通过其通知工具发送的内容，前提是该工具已被允许（设置 > AI > 工具）。"
       },
       "field": {
         "token": "令牌",
@@ -2594,6 +2604,7 @@
         "security_new-address": "从新地址登录",
         "screen_bsod": "蓝屏",
         "screen_panic": "Kernel panic",
+        "agent_message": "助手消息",
         "test": "测试消息"
       },
       "provider": {
@@ -2775,7 +2786,10 @@
       "screenState": "正在检查屏幕显示的内容",
       "waitScreen": "正在等待屏幕",
       "hostSensors": "正在读取主机传感器",
-      "capture": "正在使用屏幕采集：{{action}}"
+      "capture": "正在使用屏幕采集：{{action}}",
+      "serialSend": "正在向控制台输入",
+      "serialRead": "正在读取控制台",
+      "notify": "正在向你发送通知"
     },
     "control": {
       "picoclaw": "设备控制：ZeroClaw",

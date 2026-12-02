@@ -1965,9 +1965,13 @@
             "title": "Virtuální disk",
             "description": "Změna toho, co počítač vidí na virtuálním USB disku NanoKVM."
           },
+          "console": {
+            "title": "Sériová konzole",
+            "description": "Používání textové konzole počítače přes USB sériový port. Vyžaduje sériovou funkci v profilu USB a konzoli na tomto portu v počítači."
+          },
           "device": {
             "title": "NanoKVM",
-            "description": "Mění samotný NanoKVM, nikoli počítač."
+            "description": "Mění nebo používají samotný NanoKVM, nikoli počítač."
           }
         },
         "names": {
@@ -1988,7 +1992,9 @@
           "screen_state": "Stav obrazovky",
           "wait_for_screen": "Čekání na obrazovku",
           "host_sensors": "Senzory hostitele",
-          "capture": "Zachytávání obrazovky"
+          "capture": "Zachytávání obrazovky",
+          "serial_console": "Sériová konzole",
+          "notify_user": "Oznámení uživateli"
         },
         "details": {
           "screenshot": "Snímek obrazovky.",
@@ -2008,7 +2014,9 @@
           "screen_state": "Rozliší plochu, obrazovku se stop chybou, textovou konzoli, prázdnou obrazovku a obrazovku firmwaru, bez obrázku.",
           "wait_for_screen": "Čeká, až se obrazovka změní nebo se přestane měnit, místo opakovaných snímků.",
           "host_sensors": "Teploty, ventilátory a zatížení z agenta senzorů v počítači.",
-          "capture": "Zapne nebo vypne zachytávání obrazovky. Vypnutí ukončí video všem, kdo se dívají."
+          "capture": "Zapne nebo vypne zachytávání obrazovky. Vypnutí ukončí video všem, kdo se dívají.",
+          "serial_console": "Píše do textové konzole počítače přes USB sériový port a čte odpověď. Je-li konzole přihlášená, spouští tím příkazy v počítači.",
+          "notify_user": "Pošle vám oznámení vašimi kanály (Nastavení > Oznámení), například když skončí dlouhá úloha."
         }
       },
       "picoclaw": {
@@ -2103,12 +2111,14 @@
         "power": "Napájení hostitele",
         "hdmi": "Signál HDMI",
         "security": "Přihlášení",
-        "screen": "Pád na obrazovce"
+        "screen": "Pád na obrazovce",
+        "agent": "Zprávy asistenta"
       },
       "eventHint": {
         "power": "hostitel byl zapnut nebo vypnut; vyžaduje ovládání ATX s připojenou LED napájení.",
         "hdmi": "obraz zmizel nebo se vrátil, i když hostitel vypne obrazovku; zjišťuje se, dokud běží záznam videa.",
-        "security": "adresa zablokovaná po neúspěšných přihlášeních, příliš mnoho pokusů o přihlášení přes IPMI, přihlášení z nové adresy."
+        "security": "adresa zablokovaná po neúspěšných přihlášeních, příliš mnoho pokusů o přihlášení přes IPMI, přihlášení z nové adresy.",
+        "agent": "to, co asistent AI posílá svým nástrojem pro oznámení, pokud je tento nástroj povolen (Nastavení > AI > Nástroje)."
       },
       "field": {
         "token": "Token",
@@ -2193,6 +2203,7 @@
         "security_new-address": "Přihlášení z nové adresy",
         "screen_bsod": "Modrá obrazovka",
         "screen_panic": "Kernel panic",
+        "agent_message": "Zpráva asistenta",
         "test": "Zkušební zpráva"
       },
       "provider": {
@@ -2373,7 +2384,10 @@
       "screenState": "Zjišťování, co je na obrazovce",
       "waitScreen": "Čekání na obrazovku",
       "hostSensors": "Čtení senzorů hostitele",
-      "capture": "Používání zachytávání obrazovky: {{action}}"
+      "capture": "Používání zachytávání obrazovky: {{action}}",
+      "serialSend": "Psaní do konzole",
+      "serialRead": "Čtení konzole",
+      "notify": "Odesílání oznámení"
     },
     "control": {
       "picoclaw": "Ovládání zařízení: ZeroClaw",

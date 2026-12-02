@@ -306,6 +306,12 @@ start_usb_dev(){
     then
         mkdir -p functions/acm.GS0
         ln -s functions/acm.GS0 configs/c.1/
+        # A serial port nobody has set up echoes what it receives. Opened by
+        # the server, it would send the computer's own output back to it as
+        # input: a login prompt gets its banner back as names and passwords.
+        # The echo goes here, before the gadget is bound and the computer can
+        # have sent anything; the port keeps its settings between opens.
+        [ -c /dev/ttyGS0 ] && stty -F /dev/ttyGS0 -echo 2>/dev/null
     fi
 
     if [ -e $conf/usb.disk0 ]

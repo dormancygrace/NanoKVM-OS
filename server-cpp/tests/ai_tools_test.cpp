@@ -92,7 +92,7 @@ int main(int argc, char **argv)
 		CHECK(p.allows(Who::agent, t) && p.allows(Who::mcp, t), t);
 	for (const char *t : {"power", "press_system_key", "wake_on_lan", "virtual_media"}) CHECK(!p.allows(Who::agent, t) && p.allows(Who::mcp, t), t);
 	CHECK(!p.allows(Who::agent, "shell") && !p.allows(Who::mcp, "shell"));
-	CHECK(tools::catalogue().size() == 18);
+	CHECK(tools::catalogue().size() == 20);
 
 	// A change is one client's, is saved, and "default" forgets it. A name or a value that is not known changes
 	// nothing.
@@ -394,6 +394,51 @@ int main(int argc, char **argv)
 	external.end = agent.end;
 	CHECK(!has(mcp::serve_local(R"({"jsonrpc":"2.0","id":1,"method":"tools/list"})", devices, external).body, R"("name":"capture")"));
 	CHECK(has(mcp::serve_local(R"({"jsonrpc":"2.0","id":1,"method":"tools/list"})", devices, external).body, R"("name":"wait_for_screen")"));
+
+	// serial_console: off for the agent by default; allowed, what is typed gets its carriage return and the
+	// answer comes back with what it ends with. A port in use and a missing port are said as such.
+	std::vector<std::string> typed;
+	mcp::Devices::SerialReply serial_reply{"ok", "uname -r\n7.3.6\nroot@pc:~# ", "shell", false};
+	bool serial_port = false;
+	devices.serial_available = [&] { return serial_port; };
+	devices.serial = [&](const std::string &send, int, const std::function<bool()> &) {
+		typed.push_back(send);
+		return serial_reply;
+	};
+	CHECK(tools::change(Who::agent, {{"serial_console", "allow"}, {"notify_user", "allow"}}).empty());
+	CHECK(!has(mcp::serve_local(R"({"jsonrpc":"2.0","id":1,"method":"tools/list"})", devices, agent).body, R"("name":"serial_console")"));
+	serial_port = true;
+	CHECK(has(mcp::serve_local(R"({"jsonrpc":"2.0","id":1,"method":"tools/list"})", devices, agent).body, R"("name":"serial_console")"));
+	std::string console = call(devices, agent, "serial_console", R"({"text":"uname -r"})");
+	CHECK(typed.size() == 1 && typed[0] == "uname -r\r" && has(console, "7.3.6") && has(console, R"(\"prompt\":\"shell\")") && !has(console, "isError"), console);
+	call(devices, agent, "serial_console", R"({"text":"y","enter":false})");
+	// Without text nothing is sent, unless Enter is asked for.
+	call(devices, agent, "serial_console");
+	call(devices, agent, "serial_console", R"({"enter":true})");
+	CHECK(typed.size() == 4 && typed[1] == "y" && typed[2].empty() && typed[3] == "\r");
+	serial_reply.state = "busy";
+	CHECK(has(call(devices, agent, "serial_console", R"({"text":"ls"})"), "in use"));
+	serial_reply.state = "unavailable";
+	CHECK(has(call(devices, agent, "serial_console", R"({"text":"ls"})"), "no serial port"));
+	CHECK(tools::change(Who::agent, {{"serial_console", "deny"}}).empty());
+	std::size_t typed_before = typed.size();
+	CHECK(has(call(devices, agent, "serial_console", R"({"text":"rm -rf /"})"), "not allowed") && typed.size() == typed_before);
+	// An MCP client needs the host control switch for the console, as for the power tools.
+	CHECK(!has(mcp::serve_local(R"({"jsonrpc":"2.0","id":1,"method":"tools/list"})", devices, external).body, R"("name":"serial_console")"));
+
+	// notify_user: the subject as one line and the text go to the device's notifications; why it cannot be sent
+	// is the tool's answer.
+	std::vector<std::string> sent;
+	std::string notify_error;
+	devices.notify = [&](const std::string &subject, const std::string &text) {
+		if (notify_error.empty()) sent.push_back(subject + "|" + text);
+		return notify_error;
+	};
+	std::string told = call(devices, agent, "notify_user", R"({"subject":"Update\ndone","message":"3 updates installed."})");
+	CHECK(!has(told, "isError") && sent.size() == 1 && sent[0] == "Update done|3 updates installed.", sent.empty() ? told : sent[0]);
+	notify_error = "no notification channel takes the assistant's messages";
+	CHECK(has(call(devices, agent, "notify_user", R"({"subject":"x","message":"y"})"), "no notification channel") && sent.size() == 1);
+	CHECK(has(call(devices, agent, "notify_user", R"({"subject":"x"})"), "validating") && sent.size() == 1);
 
 	// Arguments are checked before anything runs; a tool that does not exist is a protocol error.
 	CHECK(has(call(devices, agent, "move_mouse", R"({"x":"left"})"), "validating") && hid.reports.empty());

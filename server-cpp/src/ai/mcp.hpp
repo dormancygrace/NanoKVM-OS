@@ -112,6 +112,18 @@ struct Devices {
 	std::function<std::string(bool &on)> host_sensors;
 	// capture: switches the HDMI capture on or off, "" or the error. Unset leaves the tool out.
 	std::function<std::string(bool on)> set_capture;
+	// serial_console: one exchange on the gadget's serial port (system/serial_console.hpp): state "ok", "busy",
+	// "unavailable" or "error", the text that came back and what it ends with. available() false or either unset
+	// leaves the tool out.
+	struct SerialReply {
+		std::string state, text, prompt;
+		bool truncated = false;
+	};
+	std::function<bool()> serial_available;
+	std::function<SerialReply(const std::string &send, int wait_ms, const std::function<bool()> &cancelled)> serial;
+	// notify_user: queues a notification of the assistant's for the user's channels; "" or why it cannot be sent
+	// (no channel takes them). Unset leaves the tool out.
+	std::function<std::string(const std::string &subject, const std::string &text)> notify;
 };
 
 // --- Who calls the tools ---

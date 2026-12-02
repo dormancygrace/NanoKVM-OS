@@ -2366,9 +2366,13 @@
             "title": "Virtuelle Festplatte",
             "description": "Ändern, was der Computer auf der virtuellen USB-Festplatte des NanoKVM sieht."
           },
+          "console": {
+            "title": "Serielle Konsole",
+            "description": "Die Textkonsole des Computers über USB-Seriell verwenden. Benötigt die serielle Funktion im USB-Profil und eine Konsole an diesem Anschluss auf dem Computer."
+          },
           "device": {
             "title": "NanoKVM",
-            "description": "Ändern den NanoKVM selbst, nicht den Computer."
+            "description": "Ändern oder verwenden den NanoKVM selbst, nicht den Computer."
           }
         },
         "names": {
@@ -2389,7 +2393,9 @@
           "screen_state": "Bildschirmzustand",
           "wait_for_screen": "Auf den Bildschirm warten",
           "host_sensors": "Sensoren des Hosts",
-          "capture": "Bildschirmaufnahme"
+          "capture": "Bildschirmaufnahme",
+          "serial_console": "Serielle Konsole",
+          "notify_user": "Benutzer benachrichtigen"
         },
         "details": {
           "screenshot": "Ein Bild des Bildschirms.",
@@ -2409,7 +2415,9 @@
           "screen_state": "Unterscheidet Desktop, Stoppbildschirm, Textkonsole, leeren Bildschirm und Firmware-Bildschirm, ohne Bild.",
           "wait_for_screen": "Wartet, bis sich der Bildschirm ändert oder nicht mehr ändert, statt wiederholt Screenshots aufzunehmen.",
           "host_sensors": "Temperaturen, Lüfter und Auslastung vom Sensor-Agenten auf dem Computer.",
-          "capture": "Schaltet die Aufnahme des Bildschirms ein oder aus. Beim Ausschalten endet das Video für alle Zuschauer."
+          "capture": "Schaltet die Aufnahme des Bildschirms ein oder aus. Beim Ausschalten endet das Video für alle Zuschauer.",
+          "serial_console": "Schreibt über den seriellen USB-Anschluss in die Textkonsole des Computers und liest die Antwort. Bei angemeldeter Konsole werden damit Befehle auf dem Computer ausgeführt.",
+          "notify_user": "Sendet Ihnen eine Benachrichtigung über Ihre Kanäle (Einstellungen > Benachrichtigungen), zum Beispiel wenn eine lange Aufgabe endet."
         }
       },
       "picoclaw": {
@@ -2504,12 +2512,14 @@
         "power": "Stromversorgung des Hosts",
         "hdmi": "HDMI-Signal",
         "security": "Anmeldungen",
-        "screen": "Absturz auf dem Bildschirm"
+        "screen": "Absturz auf dem Bildschirm",
+        "agent": "Nachrichten des Assistenten"
       },
       "eventHint": {
         "power": "der Host wurde ein- oder ausgeschaltet; braucht ATX-Steuerung mit angeschlossener Power-LED.",
         "hdmi": "das Bild ging verloren oder kam zurück, auch wenn der Host seinen Bildschirm abschaltet; erkannt, solange die Videoaufnahme läuft.",
-        "security": "eine Adresse nach fehlgeschlagenen Anmeldungen gesperrt, zu viele IPMI-Anmeldeversuche, eine Anmeldung von einer neuen Adresse."
+        "security": "eine Adresse nach fehlgeschlagenen Anmeldungen gesperrt, zu viele IPMI-Anmeldeversuche, eine Anmeldung von einer neuen Adresse.",
+        "agent": "was der KI-Assistent mit seinem Benachrichtigungswerkzeug sendet, wenn dieses Werkzeug erlaubt ist (Einstellungen > KI > Werkzeuge)."
       },
       "field": {
         "token": "Token",
@@ -2594,6 +2604,7 @@
         "security_new-address": "Anmeldung von einer neuen Adresse",
         "screen_bsod": "Bluescreen",
         "screen_panic": "Kernel panic",
+        "agent_message": "Nachricht des Assistenten",
         "test": "Testnachricht"
       },
       "provider": {
@@ -2775,7 +2786,10 @@
       "screenState": "Bildschirminhalt wird geprüft",
       "waitScreen": "Warten auf den Bildschirm",
       "hostSensors": "Sensoren des Hosts werden gelesen",
-      "capture": "Bildschirmaufnahme wird verwendet: {{action}}"
+      "capture": "Bildschirmaufnahme wird verwendet: {{action}}",
+      "serialSend": "Eingabe in die Konsole",
+      "serialRead": "Konsole wird gelesen",
+      "notify": "Benachrichtigung wird an Sie gesendet"
     },
     "control": {
       "picoclaw": "Gerätesteuerung: ZeroClaw",

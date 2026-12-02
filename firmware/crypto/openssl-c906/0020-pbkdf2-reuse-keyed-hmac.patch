@@ -1,0 +1,55 @@
+--- a/providers/implementations/kdfs/pbkdf2.c
++++ b/providers/implementations/kdfs/pbkdf2.c
+@@ -384,7 +384,7 @@
+     int cplen, k, tkeylen, mdlen;
+     uint64_t j;
+     unsigned long i = 1;
+-    HMAC_CTX *hctx_tpl = NULL, *hctx = NULL;
++    HMAC_CTX *hctx = NULL;
+ 
+     mdlen = EVP_MD_get_size(digest);
+     if (mdlen <= 0)
+@@ -415,15 +415,12 @@
+     }
+ #endif
+ 
+-    hctx_tpl = HMAC_CTX_new();
+-    if (hctx_tpl == NULL)
++    hctx = HMAC_CTX_new();
++    if (hctx == NULL)
+         return 0;
+     p = key;
+     tkeylen = keylen;
+-    if (!HMAC_Init_ex(hctx_tpl, pass, passlen, digest, NULL))
+-        goto err;
+-    hctx = HMAC_CTX_new();
+-    if (hctx == NULL)
++    if (!HMAC_Init_ex(hctx, pass, passlen, digest, NULL))
+         goto err;
+     while (tkeylen) {
+         if (tkeylen > mdlen)
+@@ -438,7 +435,7 @@
+         itmp[1] = (unsigned char)((i >> 16) & 0xff);
+         itmp[2] = (unsigned char)((i >> 8) & 0xff);
+         itmp[3] = (unsigned char)(i & 0xff);
+-        if (!HMAC_CTX_copy(hctx, hctx_tpl))
++        if (!HMAC_Init_ex(hctx, NULL, 0, NULL, NULL))
+             goto err;
+         if (!HMAC_Update(hctx, salt, saltlen)
+             || !HMAC_Update(hctx, itmp, 4)
+@@ -446,7 +443,7 @@
+             goto err;
+         memcpy(p, digtmp, cplen);
+         for (j = 1; j < iter; j++) {
+-            if (!HMAC_CTX_copy(hctx, hctx_tpl))
++            if (!HMAC_Init_ex(hctx, NULL, 0, NULL, NULL))
+                 goto err;
+             if (!HMAC_Update(hctx, digtmp, mdlen)
+                 || !HMAC_Final(hctx, digtmp, NULL))
+@@ -462,6 +459,5 @@
+ 
+ err:
+     HMAC_CTX_free(hctx);
+-    HMAC_CTX_free(hctx_tpl);
+     return ret;
+ }

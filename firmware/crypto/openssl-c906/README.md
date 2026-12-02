@@ -460,3 +460,10 @@ fill joins its outstanding workers and frees the hash memory.
 The memory of a hash is not mapped with 2 MiB pages: with transparent huge pages a hash took about 110 ms less,
 but the huge-page code in the kernel's fault path makes every anonymous page fault of every process
 slower (20.8 µs instead of 18.8 µs), and without them a mapping of its own saves nothing over OpenSSL's allocation.
+
+## HMAC and PBKDF2
+
+Patch 0019 prepares the inner and outer HMAC pads up to the selected digest's block size.
+Patch 0020 keeps one keyed HMAC context throughout a PBKDF2 derivation. Between PRF calls,
+reinitializing with a null key restores its saved inner digest state. The password, salt,
+iteration count and derived bytes follow the same PBKDF2 parameters as before.

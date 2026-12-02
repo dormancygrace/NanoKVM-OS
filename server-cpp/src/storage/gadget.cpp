@@ -17,6 +17,7 @@
 #include <cstdlib>
 #include <dirent.h>
 #include <fcntl.h>
+#include <functional>
 #include <future>
 #include <sys/stat.h>
 #include <thread>
@@ -331,16 +332,16 @@ bool wait_udc_state(const std::string &controller, const std::string &state, boo
 	}
 }
 
-// As a USB composition change: ALSA lets the audio function go before the gadget does.
-void stop_audio_for_rebind()
+// ALSA lets the audio function go while the gadget is unbound; the listeners keep their subscription.
+void on_loop(std::function<void()> f)
 {
 	std::promise<void> done;
-	auto f = done.get_future();
-	loop::post([&done] {
-		video::audio::stop();
+	auto fut = done.get_future();
+	loop::post([&done, &f] {
+		f();
 		done.set_value();
 	});
-	f.wait();
+	fut.wait();
 }
 
 } // namespace
@@ -353,23 +354,32 @@ Error reconnect_usb()
 	if (controller.empty()) return Error::of("USB gadget is not connected");
 	bool configured = udc_state(controller) == "configured";
 	// No request may be left on an endpoint the controller has to stop (dwc2: "End Point Request ERROR: -108",
-	// "ep_stop_xfr: timeout"): the audio function is let go and the HID writers keep their devices closed until the
-	// gadget is back, as for a composition change.
-	stop_audio_for_rebind();
+	// "ep_stop_xfr: timeout"): the audio capture pauses (its listeners stay) and the HID writers keep their devices
+	// closed until the gadget is back.
+	on_loop(video::audio::pause);
 	auto release_hid = input::hid::hold_closed();
 	Error err;
 	for (int attempt = 0; attempt < 2; attempt++) {
 		if ((err = go::write_file(usb_gadget_udc, "\n", 0600))) break;
 		// The computer must see the device leave before it comes back; a port passed through to a virtual machine
 		// is captured again only after it noticed the detach (100 ms left the controller "not attached").
-		wait_udc_state(controller, "not attached", false, std::chrono::seconds(2));
+		bool detached = wait_udc_state(controller, "not attached", false, std::chrono::seconds(2));
 		std::this_thread::sleep_for(rebind_pause);
 		if ((err = go::write_file(usb_gadget_udc, controller, 0600))) break;
-		if (!configured || wait_udc_state(controller, "configured", false, std::chrono::seconds(5))) break;
-		if (attempt == 0) log::warn("USB device not configured again 5 s after the rebind; rebinding once more");
-		else err = Error::of("the computer did not configure the USB device again");
+		if (!configured) break;  // no computer had configured it: nothing to wait for
+		// A reconnect counts only as a detach followed by a new configuration.
+		if (detached && wait_udc_state(controller, "configured", false, std::chrono::seconds(5))) break;
+		if (attempt == 0) log::warn("USB device not {} after the rebind; rebinding once more", detached ? "configured again" : "detached");
+		else err = Error::of(detached ? "the computer did not configure the USB device again" : "the USB controller did not detach");
+	}
+	// Never leave the gadget unbound.
+	if (err) {
+		std::string now;
+		if (!go::read_file(usb_gadget_udc, now) && go::trim_space(now).empty())
+			if (auto e = go::write_file(usb_gadget_udc, controller, 0600)) log::error("bind the USB gadget again: {}", e.text);
 	}
 	release_hid();
+	loop::post(video::audio::resume);
 	return err;
 }
 

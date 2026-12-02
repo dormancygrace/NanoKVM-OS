@@ -14,6 +14,26 @@ import time
 
 STAGE = '/var/tmp/nkos-pgo-stage'
 
+# sampler.sh INTERVAL PROGRAM...: "UPTIME PROGRAM TICKS PSS_KB RSS_KB" per program and interval, until samples.stop.
+SAMPLER = r'''interval=$1; shift
+names="$*"
+while [ ! -e samples.stop ]; do
+  t=$(cut -d' ' -f1 /proc/uptime)
+  for n in $names; do
+    tk=0; ps=0; rs=0
+    for p in $(pidof "$n"); do
+      set -- $(cut -d' ' -f14,15 /proc/$p/stat 2>/dev/null) 0 0
+      tk=$((tk + $1 + $2))
+      m=$(awk '/^Pss:/ {p = $2} /^Rss:/ {r = $2} END {print p + 0, r + 0}' /proc/$p/smaps_rollup 2>/dev/null)
+      set -- $m 0 0
+      ps=$((ps + $1)); rs=$((rs + $2))
+    done
+    echo "$t $n $tk $ps $rs"
+  done
+  sleep "$interval"
+done
+'''
+
 
 class Device:
     def __init__(self, ssh):
@@ -109,6 +129,22 @@ class Device:
                 return
             time.sleep(1)
         raise RuntimeError('the web server did not answer')
+
+    def sampler_start(self, programs, interval=1):
+        """Once per interval, for each program: its processes' CPU ticks (utime + stime) and memory (PSS and RSS, kB),
+        summed, into a file on the device; sampler_stop() ends it and returns the samples."""
+        self.run(f'mkdir -p {STAGE} && rm -f {STAGE}/samples {STAGE}/samples.stop && cat > {STAGE}/sampler.sh',
+                 data=SAMPLER.encode())
+        names = ' '.join(shlex.quote(p) for p in programs)
+        self.run(f'cd {STAGE} && (setsid sh sampler.sh {int(interval)} {names} > samples 2>/dev/null < /dev/null &)')
+
+    def sampler_stop(self):
+        self.run(f'touch {STAGE}/samples.stop; sleep 2')
+        samples = []
+        for line in self.run(f'cat {STAGE}/samples').splitlines():
+            t, name, ticks, pss, rss = line.split()
+            samples.append((float(t), name, int(ticks), int(pss), int(rss)))
+        return samples
 
     def ticks(self, programs):
         """utime + stime (clock ticks) of every process running one of programs, summed."""

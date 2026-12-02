@@ -41,6 +41,7 @@ set(CURL_LIB "" CACHE FILEPATH "the image's libcurl.so.4")
 set(LIVE555_SRC "" CACHE PATH "live555 source tree (liveMedia/, groupsock/, UsageEnvironment/, BasicUsageEnvironment/)")
 set(TRANSMISSION_SRC "" CACHE PATH "Transmission source tree (libtransmission/)")
 set(TRANSMISSION_ROOT "" CACHE PATH "libtransmission build (lib/*.a, include/)")
+set(TORRENT_OPT "-Os" CACHE STRING "the optimization level of nkos-torrent (platform/cpu-profile.json torrent_optimization)")
 
 foreach(v LWS_ROOT OPENSSL_ROOT GLAZE_ROOT RYML_HEADER MULTIPART_ROOT KVM_INCLUDE KVM_LIB_DIR TURBOJPEG_ROOT SPNG_SRC ZLIB_ROOT CURL_INCLUDE CURL_LIB LDC_ROOT LIVE555_SRC TRANSMISSION_SRC TRANSMISSION_ROOT)
   if(NOT ${v})
@@ -437,8 +438,8 @@ target_link_libraries(nkos-update PRIVATE ${OPENSSL_ROOT}/libcrypto.so pthread)
 # crashes the engine does not take the server down.
 add_executable(nkos-torrent tools/nkos-torrent.cpp)
 target_include_directories(nkos-torrent PRIVATE ${TRANSMISSION_ROOT}/include ${TRANSMISSION_SRC} ${OPENSSL_ROOT}/include)
-target_compile_options(nkos-torrent PRIVATE -Os -Wall -Wextra -Wno-missing-field-initializers)
-target_link_options(nkos-torrent PRIVATE -Os -static-libstdc++ -static-libgcc -Wl,--allow-shlib-undefined)
+target_compile_options(nkos-torrent PRIVATE ${TORRENT_OPT} -Wall -Wextra -Wno-missing-field-initializers)
+target_link_options(nkos-torrent PRIVATE ${TORRENT_OPT} -static-libstdc++ -static-libgcc -Wl,--allow-shlib-undefined)
 file(GLOB TRANSMISSION_LIBS ${TRANSMISSION_ROOT}/lib/*.a)
 list(REMOVE_ITEM TRANSMISSION_LIBS ${TRANSMISSION_ROOT}/lib/libtransmission.a)
 target_link_libraries(nkos-torrent PRIVATE ${TRANSMISSION_ROOT}/lib/libtransmission.a

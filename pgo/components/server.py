@@ -258,9 +258,10 @@ def torrent(c):
     """A magnet link downloaded from a seeder on the device itself (libtransmission, its own tracker), during
     Direct; the image is checked by its SHA-256 and removed."""
     d = c.device
-    seed = Path(c.args.build) / 'nkos-pgo-seed'
+    # The instrumented build makes the seeder; an optimized one (measure) takes it from --seeder.
+    seed = Path(c.args.seeder or Path(c.args.build if isinstance(c.args.build, str) else c.args.build[0]) / 'nkos-pgo-seed')
     if not seed.exists():
-        raise RuntimeError(f'{seed}: the instrumented build makes it (PGO=generate)')
+        raise RuntimeError(f'{seed}: the instrumented build makes it (PGO=generate); measure needs --seeder')
     address = d.run("ip -4 route get 1.1.1.1 | sed -n 's/.* src \\([0-9.]*\\).*/\\1/p'").strip()
     d.run(f'rm -rf {SEED_DIR}; mkdir -p {SEED_DIR}/data/pgo {SEED_DIR}/state {SEED_DIR}/discard')
     d.put(seed, f'{SEED_DIR}/seed')
@@ -303,7 +304,7 @@ def torrent(c):
     images = d.run('for f in /data/*/pgo-torrent.img /data/pgo-torrent.img; do [ -f "$f" ] && echo "$f"; done; true').split()
     for f in images:
         d.run(f'rm -f {shlex.quote(f)}')
-    return {'status': status.get('status'), 'removed': images}
+    return {'status': status.get('status'), 'removed': images, 'megabytes': 256}
 
 
 SCENARIOS = [
@@ -333,6 +334,7 @@ def options(p):
     p.add_argument('--image-on-device', help='media-card: an image on the device, e.g. /data/alpine.iso')
     p.add_argument('--image-local', help='media-browser: the same or another image on this computer')
     p.add_argument('--https-image', help='media-https: an image URL the device can reach')
+    p.add_argument('--seeder', help='torrent: nkos-pgo-seed (default: the one in --build, which PGO=generate makes)')
 
 
 def available(args):

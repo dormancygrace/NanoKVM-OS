@@ -63,7 +63,8 @@ CFLAGS="$CFLAGS -flto=$JOBS -fprofile-prefix-path=$out"
 case "${PGO:-use}" in
     use)
         rm -rf "$out/profile"; mkdir -p "$out/profile"
-        tar -xJf "$here/profile/server.gcda.tar.xz" -C "$out/profile"
+        # PGO_PROFILE: another recording to build with (pgo/README.md, a candidate before it replaces this one).
+        tar -xJf "${PGO_PROFILE:-$here/profile/server.gcda.tar.xz}" -C "$out/profile"
         # A function whose control flow changed since the recording has no counts and is compiled as without a
         # profile, as is a unit the recording did not run; a function whose lines only moved keeps its counts. The
         # compiler says which (warnings, not errors) and the build counts them into profile-fit.json below.
@@ -150,9 +151,10 @@ curl_lib=$(find "$deps/curl.build" -name 'libcurl.so.4' | head -1)
 
 log "libtransmission (for nkos-torrent)"
 patches "$src/transmission" transmission
-# For size: a download waits on the network, and the piece hashes are OpenSSL's.
+# At the torrent profile's level (platform/cpu-profile.json torrent_optimization), after the server's in CFLAGS.
+torrent_opt=$(printf '%s\n' ${TORRENT_CFLAGS:--Os} | grep -m1 '^-O')
 PATH=$(dirname "$CMAKE"):$PATH bash "$here/build-transmission.sh" "$src/transmission" "$deps/transmission" "$toolchain" \
-    "$OPENSSL" "$src/curl/include" "$curl_lib" "$CFLAGS -Os"
+    "$OPENSSL" "$src/curl/include" "$curl_lib" "$CFLAGS $torrent_opt"
 
 log "live555 (built with the server)"
 patches "$src/live555" live555
@@ -171,7 +173,7 @@ ln -sfn ../../tree/src/multipart-parser-c "$out/build/ext/multipart-parser-c"
     -DKVM_INCLUDE="$tree/kvm-include" -DKVM_LIB_DIR="$NATIVE" -DTURBOJPEG_ROOT="$deps/turbo" \
     -DSPNG_SRC="$out/build/ext/spng" -DZLIB_ROOT="$ZLIB" -DCURL_INCLUDE="$src/curl/include" -DCURL_LIB="$curl_lib" \
     -DMULTIPART_ROOT="$out/build/ext/multipart-parser-c" -DLDC_ROOT="$deps/ldc" -DLIVE555_SRC="$out/build/ext/live555" \
-    -DTRANSMISSION_SRC="$src/transmission" -DTRANSMISSION_ROOT="$deps/transmission" ${pgo_seed:-} > "$out/server.cmake.log" 2>&1 || { tail -30 "$out/server.cmake.log" >&2; exit 1; }
+    -DTRANSMISSION_SRC="$src/transmission" -DTRANSMISSION_ROOT="$deps/transmission" -DTORRENT_OPT="$torrent_opt" ${pgo_seed:-} > "$out/server.cmake.log" 2>&1 || { tail -30 "$out/server.cmake.log" >&2; exit 1; }
 ninja -C "$out/build" -j "$JOBS" > "$out/server.log" 2>&1 || { grep -E "error|FAILED" "$out/server.log" | head -30 >&2; exit 1; }
 for exe in "$out"/build/NanoKVM-Server "$out"/build/nkos-*; do
     [ -f "$exe" ] || continue

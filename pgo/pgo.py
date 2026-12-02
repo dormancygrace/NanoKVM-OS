@@ -289,56 +289,109 @@ def _plain(info):
     return info
 
 
+def work_done(result):
+    """A scenario's amount of work, from what it saw: (amount, unit) or (None, 'second')."""
+    if isinstance(result, dict):
+        if result.get('frames'):
+            return result['frames'] / 100, '100 frames'
+        video = result.get('video')
+        if isinstance(video, dict) and video.get('frames'):
+            return video['frames'] / 100, '100 frames'
+        if result.get('megabytes'):
+            return result['megabytes'], 'MB'
+    return None, 'second'
+
+
+def usage(samples, program):
+    """CPU ticks (summed per-interval increases: a process that ends within the window still counts), seconds
+    covered, mean and peak PSS and peak RSS in kB, of one program's samples."""
+    rows = [x for x in samples if x[1] == program]
+    if len(rows) < 2:
+        return None
+    ticks = sum(max(0, b[2] - a[2]) for a, b in zip(rows, rows[1:]))
+    seconds = rows[-1][0] - rows[0][0]
+    live = [x[3] for x in rows if x[3]] or [0]
+    return {'ticks': ticks, 'seconds': round(seconds, 1), 'pss_mean': round(statistics.mean(live)),
+            'pss_peak': max(live), 'rss_peak': max(x[4] for x in rows)}
+
+
 def measure(args):
-    """CPU of the component's processes over the same scenarios with each build: rounds in rotated order."""
+    """CPU and memory of the component's programs over the same scenarios with each build, in rounds of rotated
+    order (pgo/README.md, "The optimization level")."""
     comp = components.load(args.component)
     host, audio_host = hosts.make(args.usb_host), hosts.make(args.audio_host or args.usb_host)
     todo, left = chosen(comp, args, needs_met(args, host, audio_host, comp))
     for name, why in left.items():
         print(f'skipped {name}: {why}')
     builds = [programs(comp, b) for b in args.build]
-    dev, br = connect(args)
+    dev, br = connect(args) if getattr(comp, 'BROWSER', True) else (device.Device(shlex.split(args.ssh)), None)
     ctx = Context(args, dev, br, host, audio_host)
+    watched = getattr(comp, 'MEASURED', comp.PROCESSES)
     rows = []
-    dev.save(comp.STATE)
+    dev.save(comp.STATE + [comp.COUNTERS])
     try:
         for r in range(args.rounds):
             order = list(range(len(builds)))
             order = order[r % len(order):] + order[:r % len(order)]
             for b in order:
-                dev.service(comp.SERVICE, 'stop')
-                for p in comp.PROCESSES:
-                    dev.wait_gone(p)
+                stop(comp, dev)
                 dev.unbind()
                 dev.bind(builds[b])
+                hook(comp, 'begin')(comp, ctx)
                 for s in todo:
-                    restart(comp, dev)
-                    t0, k0 = time.monotonic(), dev.ticks(comp.PROCESSES)
+                    hook(comp, 'before')(comp, ctx)
+                    dev.sampler_start(watched)
+                    t0 = time.monotonic()
                     result = s.run(ctx)
-                    k1, t1 = dev.ticks(comp.PROCESSES), time.monotonic()
-                    rows.append({'round': r, 'build': b, 'scenario': s.name, 'ticks': k1 - k0,
-                                 'seconds': round(t1 - t0, 1), 'result': result})
-                    print(f'round {r} build {b} {s.name}: {k1 - k0} ticks in {t1 - t0:.0f} s', flush=True)
+                    seconds = time.monotonic() - t0
+                    samples = dev.sampler_stop()
+                    hook(comp, 'after')(comp, ctx)
+                    amount, unit = work_done(result)
+                    for program in watched:
+                        u = usage(samples, program)
+                        if not u:
+                            continue
+                        rows.append(dict(u, round=r, build=b, scenario=s.name, program=program,
+                                         amount=amount or seconds, unit=unit))
+                        print(f'round {r} build {b} {s.name} {program}: {u["ticks"]} ticks, PSS {u["pss_mean"]} kB '
+                              f'(peak {u["pss_peak"]}), {amount or seconds:.1f} {unit}', flush=True)
+                hook(comp, 'end')(comp, ctx)
     finally:
-        dev.service(comp.SERVICE, 'stop')
-        for p in comp.PROCESSES:
-            dev.wait_gone(p)
-        dev.unbind()
-        dev.restore()
-        dev.cleanup(comp.COUNTERS)
-        dev.service(comp.SERVICE, 'start')
-        br.stop()
+        try:
+            stop(comp, dev)
+            dev.unbind()
+            dev.restore()
+            dev.cleanup(comp.COUNTERS)
+            dev.service(comp.SERVICE, 'start')
+            dev.wait_http()
+        finally:
+            if br:
+                br.stop()
     if args.out:
         Path(args.out).write_text(json.dumps(rows, indent=2, default=str) + '\n')
-    print('\n| scenario | ' + ' | '.join(f'build {i}: ticks/s (median, range)' for i in range(len(builds))) + ' |')
-    print('|---|' + '---|' * len(builds))
+    report(rows, todo, watched, args.build)
+
+
+def report(rows, todo, watched, builds):
+    """Medians over the rounds: CPU ticks per unit of work, mean and peak PSS (MB), for each scenario and program."""
+    med = statistics.median
+    print('\n| scenario | program | ' + ' | '.join(f'build {i}: CPU ticks/unit, PSS mean / peak MB' for i in range(len(builds))) + ' |')
+    print('|---|---|' + '---|' * len(builds))
     for s in todo:
-        cells = []
-        for b in range(len(builds)):
-            v = [x['ticks'] / x['seconds'] for x in rows if x['build'] == b and x['scenario'] == s.name]
-            cells.append(f'{statistics.median(v):.1f} ({min(v):.1f}-{max(v):.1f})' if v else '-')
-        print(f'| {s.name} | ' + ' | '.join(cells) + ' |')
-    print('\nBuilds: ' + ', '.join(f'{i}: {b}' for i, b in enumerate(args.build)))
+        for program in watched:
+            cells, unit = [], ''
+            for b in range(len(builds)):
+                v = [x for x in rows if x['build'] == b and x['scenario'] == s.name and x['program'] == program]
+                if not v:
+                    cells.append('-')
+                    continue
+                unit = v[0]['unit']
+                per = [x['ticks'] / x['amount'] for x in v]
+                cells.append(f'{med(per):.2f} ({min(per):.2f}-{max(per):.2f}), '
+                             f'{med([x["pss_mean"] for x in v]) / 1024:.1f} / {med([x["pss_peak"] for x in v]) / 1024:.1f}')
+            if any(c != '-' for c in cells):
+                print(f'| {s.name} | {program} (per {unit}) | ' + ' | '.join(cells) + ' |')
+    print('\nBuilds: ' + ', '.join(f'{i}: {b}' for i, b in enumerate(builds)))
 
 
 def fit(args):

@@ -51,12 +51,14 @@ struct Platform {
 	std::function<int(std::uint16_t width, std::uint16_t height, std::uint16_t quality, std::string &jpeg)> read_mjpeg;
 	// The stream settings: width, height and quality.
 	std::function<void(std::uint16_t &width, std::uint16_t &height, std::uint16_t &quality)> screen;
-	// A capture lease for a read; claim_fresh says whether the next picture must be dropped. nullptr when cancelled.
+	// A capture lease for a read; claim_fresh says whether the next picture must be dropped. Getting it can take
+	// time (the capture warming up, another read holding the one read slot): with `until`, no longer than that.
+	// nullptr when cancelled, or when it was not to be had by `until`.
 	struct ReadLease {
 		virtual ~ReadLease() = default;
 		virtual bool claim_fresh() = 0;
 	};
-	std::function<std::unique_ptr<ReadLease>(const input::control::Cancel &cancel)> read_lease;
+	std::function<std::unique_ptr<ReadLease>(const input::control::Cancel &cancel, std::optional<std::chrono::steady_clock::time_point> until)> read_lease;
 	// A capture lease for a running task: released by the returned function.
 	std::function<std::function<void()>()> task_lease;
 	// A timer: fn runs after delay unless the returned cancel was called.

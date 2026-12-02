@@ -38,6 +38,9 @@ bool classifier_installed();
 struct ReadLimits {
 	std::optional<std::chrono::steady_clock::time_point> until;
 	std::shared_ptr<std::atomic<bool>> given_up;
+	// Set by the read when it ended without a picture because of these limits (no time left for the capture to
+	// warm up or for another try), not because the capture failed: the caller ran out of time, nothing is wrong.
+	std::shared_ptr<std::atomic<bool>> out_of_time;
 };
 void thumb_now(std::function<void(std::optional<Planes> thumb, std::string error)> done, ReadLimits limits = {});
 // What the screen shows now: the classifier's verdict on such a picture (normal, bsod, console, blank or

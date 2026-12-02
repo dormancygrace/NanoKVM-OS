@@ -12,7 +12,7 @@ buffer in the server. Nothing of these is written to the SD card directly.
 **What goes where.**
 
 - **System log:** the services' lines, among them DHCP, SSH logins and cron. The NanoKVM init scripts log through
-  `logger`. The capture and HDMI-receiver libraries, which use syslog(3), appear as `NanoKVM-Server`.
+  `logger`. The capture and HDMI-receiver libraries, which use syslog(3), appear as `nanokvm`.
 - **Application log:** the server's own messages and what the native libraries write to standard error. The server
   also writes its messages to standard output, which the start script discards; it is for a server run by hand.
 - **Kernel log:** the kernel's ring. No klogd copies it into the system log.

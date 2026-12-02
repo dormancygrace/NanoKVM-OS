@@ -43,6 +43,7 @@ struct Hub {
 	http::FdWatch watch = 0;
 	bool running = false;     // a capture run (with retries) is on
 	bool exiting = false;     // the previous helper has not been reaped yet
+	bool paused = false;      // a USB rebind: no helper, the listeners wait for resume()
 	std::string buffer;
 	std::uint64_t index = 0;
 	std::chrono::milliseconds backoff = 100ms;
@@ -92,7 +93,7 @@ void Hub::start_run()
 // re-enumeration), until no listener is left or audio is disabled.
 void Hub::attempt()
 {
-	if (!running) return;
+	if (!running || paused) return;
 	if (!enabled()) return end_run();
 	auto card = capture_card();
 	std::string why = "USB audio capture card is unavailable";
@@ -190,7 +191,7 @@ void Hub::helper_gone(const std::string &why)
 			loop::post([] { hub.exiting = false; });
 		});
 	}
-	if (!running) return;
+	if (!running || paused) return;
 	if (!enabled()) return end_run();
 	log::warn("USB audio capture interrupted, retrying in {}ms: {}", backoff.count(), why);
 	std::uint64_t g = ++generation;
@@ -479,6 +480,24 @@ std::chrono::nanoseconds pause_gap(std::chrono::nanoseconds elapsed, std::uint64
 void stop()
 {
 	if (hub.running || hub.pid > 0) hub.end_run();
+}
+
+void pause()
+{
+	hub.paused = true;
+	hub.generation++;  // a pending retry does not start a helper
+	if (hub.watch || hub.pid > 0) hub.helper_gone("paused for a USB rebind");
+}
+
+void resume()
+{
+	if (!hub.paused) return;
+	hub.paused = false;
+	if (!hub.running) return;
+	if (hub.listeners.empty()) return hub.end_run();
+	hub.backoff = 100ms;
+	hub.generation++;
+	hub.attempt();
 }
 
 void add_routes(http::Router &router)

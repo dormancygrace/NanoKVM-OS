@@ -51,6 +51,11 @@ std::chrono::nanoseconds pause_gap(std::chrono::nanoseconds elapsed, std::uint64
 // Releases ALSA before a USB rebind (any change of the gadget's functions).
 void stop();
 
+// Releases ALSA for a rebind that keeps the audio function (a new drive type): the listeners stay and get the
+// capture again after resume(); no helper starts in between.
+void pause();
+void resume();
+
 // GET /api/stream/audio.
 void add_routes(http::Router &router);
 

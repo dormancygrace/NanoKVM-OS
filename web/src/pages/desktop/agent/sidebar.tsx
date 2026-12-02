@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import { Button, Modal } from 'antd';
 import { useSetAtom } from 'jotai';
 import {
@@ -8,10 +9,12 @@ import {
   WifiOffIcon
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useLocation, useNavigate } from 'react-router-dom';
 
 import { closeGateway } from '@/api/agent-gateway.ts';
 import { agentChatOpenAtom } from '@/jotai/agent.ts';
 
+import { handoffOf, handoffState, type Handoff } from './handoff.ts';
 import { MessageInput } from './message-input.tsx';
 import { MessageList } from './message-list.tsx';
 import { canConnectGateway, deriveAgentControlViewModel } from './runtime-view.ts';
@@ -19,10 +22,35 @@ import { SidebarHeader } from './sidebar-header.tsx';
 import { SidebarHistory } from './sidebar-history.tsx';
 import { SidebarInstall } from './sidebar-install.tsx';
 import { SidebarModelConfig } from './sidebar-model-config.tsx';
+import { ToolConfirm } from './tool-confirm.tsx';
+import { useToolQuestions } from './tool-questions.ts';
 import { useSidebar } from './use-sidebar.ts';
 
-export const Sidebar = () => {
+// The chat with the assistant. Beside the remote screen it is a panel that
+// closes (no props). On its own page (pages/agent) the page says where its two
+// ways out lead: onClose, and onOpenScreen to the remote screen, which is
+// given what the navigation there must carry for the conversation to go on.
+export const Sidebar = ({
+  onClose,
+  onOpenScreen
+}: {
+  onClose?: () => void;
+  onOpenScreen?: (carry?: Handoff) => void;
+} = {}) => {
   const { t } = useTranslation();
+  const navigate = useNavigate();
+  const location = useLocation();
+  // The conversation the navigation that led here carries, read once: this
+  // opening continues it. The navigation's state is emptied on arrival,
+  // before any of the opening's work (a release, the runtime's status, the
+  // socket): a user who leaves while the chat is still opening and steps back
+  // later, or reloads, does not take the same conversation up a second time.
+  const [carried] = useState(() => handoffOf(location.state));
+  const arrival = useRef({ carried, navigate, path: location.pathname + location.search });
+  useEffect(() => {
+    const { carried, navigate, path } = arrival.current;
+    if (carried) navigate(path, { replace: true, state: null });
+  }, []);
   const [modal, contextHolder] = Modal.useModal();
   const setIsChatOpen = useSetAtom(agentChatOpenAtom);
   const {
@@ -68,9 +96,11 @@ export const Sidebar = () => {
     isUninstallingRuntime,
     handleUninstallRuntime,
     handleSend,
+    handleStop,
     handleGrantControl,
     handleReleaseControl
-  } = useSidebar();
+  } = useSidebar({ carried });
+  useToolQuestions();
   const runtimeError = runtimeStatus?.last_error;
   const controlView = deriveAgentControlViewModel({
     aiControlStatus,
@@ -83,6 +113,10 @@ export const Sidebar = () => {
   const canUseGateway = canConnectGateway(runtimeStatus);
   const isGatewayConnected = canUseGateway && transportState === 'connected';
   const isGatewayConnecting = canUseGateway && transportState === 'connecting';
+  const showsConversation =
+    !['loading', 'install', 'model', 'history'].includes(sidebarMode) &&
+    runtimeStatus?.ready === true &&
+    isGatewayConnected;
   const controlIconClass =
     controlView.severity === 'success'
       ? 'text-emerald-400'
@@ -120,7 +154,18 @@ export const Sidebar = () => {
     });
   };
 
+  // To the page or back to the panel: a conversation that has begun goes along.
+  const move = (go: (carry?: Handoff) => void) =>
+    go(isFreshConversation || !activeSessionId ? undefined : handoffState(activeSessionId));
+
   const handleCloseSidebar = () => {
+    if (onClose) {
+      // Leaving the page takes the chat off the screen, which closes its
+      // connection. Closing it here first would leave the chat a moment in
+      // which it reconnects, only to be closed again.
+      onClose();
+      return;
+    }
     void closeGateway();
     setIsChatOpen(false);
   };
@@ -143,7 +188,7 @@ export const Sidebar = () => {
             )}
             <span className="truncate font-medium">{controlView.label}</span>
           </div>
-          <div className="mt-0.5 line-clamp-2 max-w-[240px] leading-4 text-neutral-500">
+          <div className="mt-0.5 line-clamp-2 max-w-[240px] leading-4 text-neutral-500 [[data-agent-page]_&]:max-w-none">
             {controlView.description}
           </div>
         </div>
@@ -184,6 +229,19 @@ export const Sidebar = () => {
         actionDisabled={actionBusy}
         runtimeReady={runtimeStatus?.ready}
         onClose={handleCloseSidebar}
+        standalone={onClose !== undefined}
+        moveDisabled={runState === 'busy'}
+        onOpenScreen={onOpenScreen && (() => move(onOpenScreen))}
+        onOpenPage={
+          onClose
+            ? undefined
+            : () =>
+                move((carry) => {
+                  // (the chat is on its page now: the screen does not open it again by itself)
+                  setIsChatOpen(false);
+                  navigate('/agent', { state: carry });
+                })
+        }
         isHistoryOpen={isHistoryOpen}
         onOpenHistory={isHistoryOpen ? handleCloseHistory : handleOpenHistory}
         onOpenModelConfig={handleOpenModelConfig}
@@ -306,11 +364,14 @@ export const Sidebar = () => {
             ) : (
               <>
                 <MessageList messages={messages} runState={runState} />
+                <ToolConfirm />
                 <div className="border-tint/[0.06] border-t px-3 pt-3 pb-3">
                   <MessageInput
                     transportState={transportState}
                     disabled={actionBusy}
                     onSend={handleSend}
+                    busy={runState === 'busy'}
+                    onStop={handleStop}
                     onNewConversation={handleNewConversation}
                     disableNewConversation={isFreshConversation || actionBusy}
                   />
@@ -319,6 +380,8 @@ export const Sidebar = () => {
             )}
           </>
         )}
+        {/* (the conversation shows the question above its input; any other view, at its foot) */}
+        {!showsConversation && <ToolConfirm />}
       </div>
     </aside>
   );

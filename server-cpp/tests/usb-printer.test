@@ -1,0 +1,140 @@
+# ipptool -tv -f document.pdf ipp://localhost:PORT/ipp/print usb-printer.test
+{
+  NAME "Discover the driverless capture formats"
+  OPERATION Get-Printer-Attributes
+  GROUP operation-attributes-tag
+  ATTR charset attributes-charset utf-8
+  ATTR naturalLanguage attributes-natural-language en
+  ATTR uri printer-uri $uri
+  STATUS successful-ok
+  EXPECT document-format-supported WITH-VALUE application/pdf
+  EXPECT document-format-supported WITH-VALUE image/pwg-raster
+  EXPECT document-format-supported WITH-VALUE image/urf
+  EXPECT document-format-supported WITH-VALUE image/jpeg
+  EXPECT copies-supported OF-TYPE rangeOfInteger WITH-VALUE 1-1
+  EXPECT print-color-mode-supported WITH-ALL-VALUES "/^(auto|color)$/"
+  EXPECT page-ranges-supported OF-TYPE boolean WITH-VALUE false
+  EXPECT printer-icons OF-TYPE uri
+  EXPECT printer-supply-info-uri OF-TYPE uri
+  EXPECT pwg-raster-document-sheet-back WITH-VALUE normal
+  EXPECT printer-uuid OF-TYPE uri
+}
+{
+  NAME "Reject page selection that the capture cannot apply"
+  OPERATION Validate-Job
+  GROUP operation-attributes-tag
+  ATTR charset attributes-charset utf-8
+  ATTR naturalLanguage attributes-natural-language en
+  ATTR uri printer-uri $uri
+  ATTR mimeMediaType document-format application/pdf
+  ATTR boolean ipp-attribute-fidelity true
+  GROUP job-attributes-tag
+  ATTR rangeOfInteger page-ranges 2-2
+  STATUS client-error-attributes-or-values-not-supported
+  EXPECT page-ranges IN-GROUP unsupported-attributes-tag
+}
+{
+  NAME "Reject copy expansion and monochrome conversion"
+  OPERATION Validate-Job
+  GROUP operation-attributes-tag
+  ATTR charset attributes-charset utf-8
+  ATTR naturalLanguage attributes-natural-language en
+  ATTR uri printer-uri $uri
+  ATTR boolean ipp-attribute-fidelity true
+  GROUP job-attributes-tag
+  ATTR integer copies 2
+  ATTR keyword print-color-mode monochrome
+  STATUS client-error-attributes-or-values-not-supported
+  EXPECT copies IN-GROUP unsupported-attributes-tag
+  EXPECT print-color-mode IN-GROUP unsupported-attributes-tag
+}
+{
+  NAME "Report substitutions when fidelity is omitted"
+  OPERATION Validate-Job
+  GROUP operation-attributes-tag
+  ATTR charset attributes-charset utf-8
+  ATTR naturalLanguage attributes-natural-language en
+  ATTR uri printer-uri $uri
+  GROUP job-attributes-tag
+  ATTR integer copies 2
+  ATTR keyword print-color-mode monochrome
+  ATTR rangeOfInteger page-ranges 2-2
+  STATUS successful-ok-ignored-or-substituted-attributes
+  EXPECT copies IN-GROUP unsupported-attributes-tag WITH-VALUE 2
+  EXPECT print-color-mode IN-GROUP unsupported-attributes-tag WITH-VALUE monochrome
+  EXPECT page-ranges IN-GROUP unsupported-attributes-tag WITH-VALUE 2-2
+}
+{
+  NAME "Create an empty job"
+  OPERATION Create-Job
+  GROUP operation-attributes-tag
+  ATTR charset attributes-charset utf-8
+  ATTR naturalLanguage attributes-natural-language en
+  ATTR uri printer-uri $uri
+  STATUS successful-ok
+  EXPECT job-id OF-TYPE integer
+}
+{
+  NAME "Close the empty job and release the slot"
+  OPERATION Close-Job
+  GROUP operation-attributes-tag
+  ATTR charset attributes-charset utf-8
+  ATTR naturalLanguage attributes-natural-language en
+  ATTR uri printer-uri $uri
+  ATTR integer job-id $job-id
+  STATUS successful-ok
+}
+{
+  NAME "Confirm the empty job was aborted"
+  OPERATION Get-Job-Attributes
+  GROUP operation-attributes-tag
+  ATTR charset attributes-charset utf-8
+  ATTR naturalLanguage attributes-natural-language en
+  ATTR uri printer-uri $uri
+  ATTR integer job-id $job-id
+  STATUS successful-ok
+  EXPECT job-state WITH-VALUE 8
+}
+{
+  NAME "Create a best-effort job with capture defaults"
+  OPERATION Create-Job
+  GROUP operation-attributes-tag
+  ATTR charset attributes-charset utf-8
+  ATTR naturalLanguage attributes-natural-language en
+  ATTR uri printer-uri $uri
+  ATTR boolean ipp-attribute-fidelity false
+  GROUP job-attributes-tag
+  ATTR integer copies 2
+  ATTR keyword print-color-mode monochrome
+  ATTR rangeOfInteger page-ranges 2-2
+  STATUS successful-ok-ignored-or-substituted-attributes
+  EXPECT copies IN-GROUP unsupported-attributes-tag WITH-VALUE 2
+  EXPECT print-color-mode IN-GROUP unsupported-attributes-tag WITH-VALUE monochrome
+  EXPECT page-ranges IN-GROUP unsupported-attributes-tag WITH-VALUE 2-2
+  EXPECT job-id OF-TYPE integer
+}
+{
+  NAME "Send the document"
+  OPERATION Send-Document
+  GROUP operation-attributes-tag
+  ATTR charset attributes-charset utf-8
+  ATTR naturalLanguage attributes-natural-language en
+  ATTR uri printer-uri $uri
+  ATTR integer job-id $job-id
+  ATTR mimeMediaType document-format $filetype
+  ATTR boolean last-document true
+  FILE $filename
+  STATUS successful-ok
+}
+{
+  NAME "Confirm the document was captured"
+  OPERATION Get-Job-Attributes
+  GROUP operation-attributes-tag
+  ATTR charset attributes-charset utf-8
+  ATTR naturalLanguage attributes-natural-language en
+  ATTR uri printer-uri $uri
+  ATTR integer job-id $job-id
+  STATUS successful-ok
+  EXPECT job-state WITH-VALUE 9 REPEAT-NO-MATCH REPEAT-LIMIT 10
+  DISPLAY job-state-reasons
+}

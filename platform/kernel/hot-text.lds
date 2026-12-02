@@ -5,14 +5,14 @@
  * ones after it (docs/KERNEL-HOT-TEXT.md).
  */
 		/*
-		 * The list starts at a fixed offset in the I-cache way (0x740), not where the code before it
+		 * The list starts at a fixed offset in the I-cache way (0x780), not where the code before it
 		 * ends: when the scheduler core grew by a few bytes, the list followed it by a line and every
 		 * path changed. The location counter counts from the start of .text, which lies at 0x2000 in the
 		 * way; the assertion stops the build if that ever changes.
 		 */
-		. = ALIGN(. - 0x2740, 0x4000) + 0x2740;
+		. = ALIGN(. - 0x2780, 0x4000) + 0x2780;
 		__hot_list = .;
-		ASSERT((ABSOLUTE(__hot_list) & 0x3fff) == 0x740, "hot-text.lds: the hot list is not at 0x740 in the I-cache way");
+		ASSERT((ABSOLUTE(__hot_list) & 0x3fff) == 0x780, "hot-text.lds: the hot list is not at 0x780 in the I-cache way");
 		KEEP(*(.text.riscv_v_context_nesting_end))
 		. = MAX(., __hot_list + 0x1c0);
 		KEEP(*(.text.riscv_v_context_nesting_start))
@@ -583,8 +583,6 @@
 		KEEP(*(.text.napi_build_skb))
 		. = MAX(., __hot_list + 0x24e80);
 		KEEP(*(.text.tcp4_gro_receive))
-		. = MAX(., __hot_list + 0x25240);
-		KEEP(*(.text.gro_receive_skb))
 		. = MAX(., __hot_list + 0x253c0);
 		KEEP(*(.text.refill_desc3))
 		. = MAX(., __hot_list + 0x25440);
@@ -599,8 +597,6 @@
 		KEEP(*(.text.tcp_v4_fill_cb))
 		. = MAX(., __hot_list + 0x26780);
 		KEEP(*(.text.ip_local_deliver))
-		. = MAX(., __hot_list + 0x268c0);
-		KEEP(*(.text.dev_gro_receive))
 		. = MAX(., __hot_list + 0x27140);
 		KEEP(*(.text.ip_rcv_core))
 		. = MAX(., __hot_list + 0x273c0);
@@ -635,8 +631,6 @@
 		KEEP(*(.text.anon_rmap_tree_remove))
 		. = MAX(., __hot_list + 0x29240);
 		KEEP(*(.text.hrtimer_try_to_cancel))
-		. = MAX(., __hot_list + 0x29300);
-		KEEP(*(.text.kfree_skb_partial))
 		. = MAX(., __hot_list + 0x29380);
 		KEEP(*(.text.skb_try_coalesce))
 		. = MAX(., __hot_list + 0x29840);
@@ -669,8 +663,6 @@
 		KEEP(*(.text._copy_from_user))
 		. = MAX(., __hot_list + 0x2a600);
 		KEEP(*(.text.skb_gro_receive))
-		. = MAX(., __hot_list + 0x2aa80);
-		KEEP(*(.text.napi_skb_free_stolen_head))
 		. = MAX(., __hot_list + 0x2abc0);
 		KEEP(*(.text.fput))
 		. = MAX(., __hot_list + 0x2ad80);
@@ -744,8 +736,6 @@
 		KEEP(*(.text.sock_def_readable))
 		. = MAX(., __hot_list + 0x2d940);
 		KEEP(*(.text.__tcp_select_window))
-		. = MAX(., __hot_list + 0x2db80);
-		KEEP(*(.text.tcp_queue_rcv))
 		. = MAX(., __hot_list + 0x2dd00);
 		KEEP(*(.text.tcp_data_ready))
 		. = MAX(., __hot_list + 0x2dd80);
@@ -756,12 +746,8 @@
 		KEEP(*(.text.tcp_send_delayed_ack))
 		. = MAX(., __hot_list + 0x2e4c0);
 		KEEP(*(.text.tcp_ack))
-		. = MAX(., __hot_list + 0x2fd40);
-		KEEP(*(.text.tcp_data_queue))
 		. = MAX(., __hot_list + 0x30b00);
 		KEEP(*(.text.tcp_urg))
-		. = MAX(., __hot_list + 0x30cc0);
-		KEEP(*(.text.tcp_try_rmem_schedule))
 		. = MAX(., __hot_list + 0x31780);
 		KEEP(*(.text.tcp_leave_memory_pressure))
 		. = MAX(., __hot_list + 0x31800);
@@ -831,4 +817,22 @@
 		KEEP(*(.text.dentry_kill))
 		KEEP(*(.text.dentry_free))
 		KEEP(*(.text.__d_free))
+		/*
+		 * Receive-path functions of the order above that grew past the next pin there (Linux 7.3.7):
+		 * here they leave the functions after them at their offsets.
+		 */
+		KEEP(*(.text.gro_receive_skb))
+		KEEP(*(.text.dev_gro_receive))
+		KEEP(*(.text.kfree_skb_partial))
+		KEEP(*(.text.napi_skb_free_stolen_head))
+		KEEP(*(.text.tcp_queue_rcv))
+		KEEP(*(.text.tcp_data_queue))
+		KEEP(*(.text.tcp_try_rmem_schedule))
+		/*
+		 * Only the measured release configuration must fit: the function tracer and frame pointers of
+		 * the debug kernel make the functions longer, and there the slot just grows.
+		 */
+#if !defined(CONFIG_FUNCTION_TRACER) && !defined(CONFIG_FRAME_POINTER)
+		ASSERT(. <= __hot_missing + 0x4000, "hot-text.lds: the missing-name slot overflows its I-cache way");
+#endif
 		. = MAX(., __hot_missing + 0x4000);

@@ -1,0 +1,331 @@
+Subject: Coordinate USB capture publication, fidelity and job state
+
+--- a/tools/ippeveprinter.c
++++ b/tools/ippeveprinter.c
+@@ -81,6 +81,7 @@
+ #  endif /* HAVE_PAM_PAM_APPL_H */
+ #endif /* HAVE_LIBPAM */
+ 
++#include <spawn.h>
+ #include "printer-png.h"
+ #include "printer-lg-png.h"
+ #include "printer-sm-png.h"
+@@ -240,6 +241,7 @@
+   int			impressions,	/* job-impressions value */
+ 			impcompleted;	/* job-impressions-completed value */
+   ipp_t			*attrs;		/* Static attributes */
++  time_t                document_deadline; /* Monotonic deadline while waiting for Send-Document */
+   int			cancel;		/* Non-zero when job canceled */
+   char			*filename;	/* Print file name */
+   int			fd;		/* Print file descriptor */
+@@ -845,6 +847,88 @@
+ }
+ 
+ 
++static time_t
++monotonic_seconds(void)
++{
++  struct timespec now;
++  clock_gettime(CLOCK_MONOTONIC, &now);
++  return now.tv_sec;
++}
++
++/* Called with the printer write lock held. */
++static void
++expire_capture(ippeve_printer_t *printer)
++{
++  ippeve_job_t *job = printer->active_job;
++  if (job && job->document_deadline && monotonic_seconds() >= job->document_deadline)
++  {
++    job->document_deadline = 0;
++    job->state = IPP_JSTATE_ABORTED;
++    job->completed = time(NULL);
++    printer->active_job = NULL;
++  }
++}
++
++static void
++cancel_capture(ippeve_printer_t *printer, ippeve_job_t *job)
++{
++  job->cancel = 1;
++  if (job->document_deadline)
++  {
++    job->document_deadline = 0;
++    job->state = IPP_JSTATE_CANCELED;
++    job->completed = time(NULL);
++    printer->active_job = NULL;
++  }
++}
++
++/* Conversion is isolated in a child. Only the engine authorizes publication. */
++static int
++capture_command(char **argv)
++{
++  pid_t pid;
++  int status;
++  if (posix_spawn(&pid, argv[0], NULL, NULL, argv, environ))
++    return 0;
++  while (waitpid(pid, &status, 0) < 0)
++    if (errno != EINTR) return 0;
++  return WIFEXITED(status) && WEXITSTATUS(status) == 0;
++}
++
++static void *
++process_capture(ippeve_job_t *job)
++{
++  ippeve_printer_t *printer = job->printer;
++  char *stage[] = { printer->command, "--stage", job->filename, (char *)job->format, NULL };
++  char *publish[] = { printer->command, "--publish", NULL };
++  int staged;
++
++  _cupsRWLockWrite(&printer->rwlock);
++  job->state = IPP_JSTATE_PROCESSING;
++  job->processing = time(NULL);
++  printer->state = IPP_PSTATE_PROCESSING;
++  staged = !job->cancel;
++  _cupsRWUnlock(&printer->rwlock);
++
++  staged = staged && capture_command(stage);
++
++  _cupsRWLockWrite(&printer->rwlock);
++  if (job->cancel)
++    job->state = IPP_JSTATE_CANCELED;
++  else if (staged && capture_command(publish))
++    job->state = IPP_JSTATE_COMPLETED;
++  else
++    job->state = IPP_JSTATE_ABORTED;
++
++  unlink("/var/lib/nanokvm/print-jobs/.incoming");
++  unlink(job->filename);
++  job->completed = time(NULL);
++  printer->state = IPP_PSTATE_IDLE;
++  printer->active_job = NULL;
++  _cupsRWUnlock(&printer->rwlock);
++  return NULL;
++}
++
+ /*
+  * 'clean_jobs()' - Clean out old (completed) jobs.
+  */
+@@ -856,12 +940,11 @@
+   time_t	cleantime;		/* Clean time */
+ 
+ 
+-  if (cupsArrayCount(printer->jobs) == 0)
+-    return;
+ 
+   cleantime = time(NULL) - 60;
+ 
+   _cupsRWLockWrite(&(printer->rwlock));
++  expire_capture(printer);
+   for (job = (ippeve_job_t *)cupsArrayFirst(printer->jobs);
+        job;
+        job = (ippeve_job_t *)cupsArrayNext(printer->jobs))
+@@ -1129,8 +1212,8 @@
+ 
+ 
+   _cupsRWLockWrite(&(client->printer->rwlock));
+-  if (client->printer->active_job &&
+-      client->printer->active_job->state < IPP_JSTATE_CANCELED)
++  expire_capture(client->printer);
++  if (client->printer->active_job)
+   {
+    /*
+     * Only accept a single job at a time...
+@@ -1154,6 +1237,8 @@
+   job->printer    = client->printer;
+   job->attrs      = ippNew();
+   job->state      = IPP_JSTATE_HELD;
++  if (ippGetOperation(client->request) == IPP_OP_CREATE_JOB)
++    job->document_deadline = monotonic_seconds() + 60;
+   job->fd         = -1;
+ 
+  /*
+@@ -1537,7 +1622,6 @@
+     "output-device",
+     "overrides",
+     "page-delivery",
+-    "page-ranges",
+     "presentation-direction-number-up",
+     "print-color-mode",
+     "print-content-optimize",
+@@ -2429,7 +2513,7 @@
+   * Process the job...
+   */
+ 
+-  t = _cupsThreadCreate((_cups_thread_func_t)process_job, job);
++  t = _cupsThreadCreate((_cups_thread_func_t)process_capture, job);
+ 
+   if (t)
+   {
+@@ -2463,9 +2547,12 @@
+   */
+ 
+   abort_job:
+-
+-  job->state     = IPP_JSTATE_ABORTED;
++  _cupsRWLockWrite(&client->printer->rwlock);
++  job->state = job->cancel ? IPP_JSTATE_CANCELED : IPP_JSTATE_ABORTED;
+   job->completed = time(NULL);
++  if (client->printer->active_job == job)
++    client->printer->active_job = NULL;
++  _cupsRWUnlock(&client->printer->rwlock);
+ 
+   ra = cupsArrayNew((cups_array_func_t)strcmp, NULL);
+   cupsArrayAdd(ra, "job-id");
+@@ -3152,44 +3239,15 @@
+   * we can't cancel...
+   */
+ 
+-  switch (job->state)
+-  {
+-    case IPP_JSTATE_CANCELED :
+-	respond_ipp(client, IPP_STATUS_ERROR_NOT_POSSIBLE,
+-		    "Job #%d is already canceled - can\'t cancel.", job->id);
+-        break;
+-
+-    case IPP_JSTATE_ABORTED :
+-	respond_ipp(client, IPP_STATUS_ERROR_NOT_POSSIBLE,
+-		    "Job #%d is already aborted - can\'t cancel.", job->id);
+-        break;
+-
+-    case IPP_JSTATE_COMPLETED :
+-	respond_ipp(client, IPP_STATUS_ERROR_NOT_POSSIBLE,
+-		    "Job #%d is already completed - can\'t cancel.", job->id);
+-        break;
+-
+-    default :
+-       /*
+-        * Cancel the job...
+-	*/
+-
+-	_cupsRWLockWrite(&(client->printer->rwlock));
+-
+-	if (job->state == IPP_JSTATE_PROCESSING ||
+-	    (job->state == IPP_JSTATE_HELD && job->fd >= 0))
+-          job->cancel = 1;
+-	else
+-	{
+-	  job->state     = IPP_JSTATE_CANCELED;
+-	  job->completed = time(NULL);
+-	}
+-
+-	_cupsRWUnlock(&(client->printer->rwlock));
+-
+-	respond_ipp(client, IPP_STATUS_OK, NULL);
+-        break;
+-  }
++  _cupsRWLockWrite(&client->printer->rwlock);
++  if (job->state >= IPP_JSTATE_CANCELED)
++    respond_ipp(client, IPP_STATUS_ERROR_NOT_POSSIBLE, "Job is already in a terminal state.");
++  else
++  {
++    cancel_capture(client->printer, job);
++    respond_ipp(client, IPP_STATUS_OK, NULL);
++  }
++  _cupsRWUnlock(&client->printer->rwlock);
+ }
+ 
+ 
+@@ -3209,30 +3267,8 @@
+ 
+   _cupsRWLockWrite(&client->printer->rwlock);
+ 
+-  if ((job = client->printer->active_job) != NULL)
+-  {
+-   /*
+-    * See if the job is already completed, canceled, or aborted; if so,
+-    * we can't cancel...
+-    */
+-
+-    if (job->state < IPP_JSTATE_CANCELED)
+-    {
+-     /*
+-      * Cancel the job...
+-      */
+-
+-      if (job->state == IPP_JSTATE_PROCESSING || (job->state == IPP_JSTATE_HELD && job->fd >= 0))
+-      {
+-	job->cancel = 1;
+-      }
+-      else
+-      {
+-	job->state     = IPP_JSTATE_CANCELED;
+-	job->completed = time(NULL);
+-      }
+-    }
+-  }
++  if ((job = client->printer->active_job) != NULL && job->state < IPP_JSTATE_CANCELED)
++    cancel_capture(client->printer, job);
+ 
+   respond_ipp(client, IPP_STATUS_OK, NULL);
+ 
+@@ -3895,14 +3931,25 @@
+     return;
+   }
+ 
+-  if (!have_data && !job->filename)
++  _cupsRWLockWrite(&client->printer->rwlock);
++  expire_capture(client->printer);
++  if (client->printer->active_job != job || !job->document_deadline)
++  {
++    _cupsRWUnlock(&client->printer->rwlock);
++    flush_document_data(client);
++    respond_ipp(client, IPP_STATUS_ERROR_NOT_POSSIBLE, "Job is not waiting for a document.");
++    return;
++  }
++  job->document_deadline = 0;
++  if (!have_data)
++  {
+     job->state = IPP_JSTATE_ABORTED;
+-
+- /*
+-  * Then finish getting the document data and process things...
+-  */
+-
+-  _cupsRWLockWrite(&(client->printer->rwlock));
++    job->completed = time(NULL);
++    client->printer->active_job = NULL;
++    _cupsRWUnlock(&client->printer->rwlock);
++    respond_ipp(client, IPP_STATUS_ERROR_BAD_REQUEST, "Missing document.");
++    return;
++  }
+ 
+   copy_attributes(job->attrs, client->request, NULL, IPP_TAG_JOB, 0);
+ 
+@@ -4774,7 +4821,7 @@
+     ippAddStrings(attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD, "overrides-supported", (int)(sizeof(overrides_supported) / sizeof(overrides_supported[0])), NULL, overrides_supported);
+ 
+   /* page-ranges-supported */
+-  ippAddBoolean(attrs, IPP_TAG_PRINTER, "page-ranges-supported", cupsArrayFind(docformats, (void *)"application/pdf") != NULL);
++  ippAddBoolean(attrs, IPP_TAG_PRINTER, "page-ranges-supported", 0);
+ 
+   /* pages-per-minute */
+   ippAddInteger(attrs, IPP_TAG_PRINTER, IPP_TAG_INTEGER, "pages-per-minute", ppm);
+@@ -5940,6 +5987,12 @@
+ 
+   while ((http_status = httpUpdate(client->http)) == HTTP_STATUS_CONTINUE);
+ 
++  if (httpGetVersion(client->http) != HTTP_VERSION_1_1)
++  {
++    respond_http(client, HTTP_STATUS_NOT_SUPPORTED, NULL, NULL, 0);
++    return (0);
++  }
++
+   if (http_status != HTTP_STATUS_OK)
+   {
+     respond_http(client, HTTP_STATUS_BAD_REQUEST, NULL, NULL, 0);
+@@ -8917,11 +8970,8 @@
+ 
+   if ((attr = ippFindAttribute(client->request, "page-ranges", IPP_TAG_ZERO)) != NULL)
+   {
+-    if (ippGetValueTag(attr) != IPP_TAG_RANGE)
+-    {
+-      respond_unsupported(client, attr);
+-      valid = 0;
+-    }
++    respond_unsupported(client, attr);
++    valid = 0;
+   }
+ 
+   if ((attr = ippFindAttribute(client->request, "print-quality", IPP_TAG_ZERO)) != NULL)

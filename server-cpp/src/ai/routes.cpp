@@ -22,9 +22,13 @@
 #include "input/hid.hpp"
 #include "network/network.hpp"
 #include "storage/storage.hpp"
+#include "notify/notify.hpp"
+#include "system/serial_console.hpp"
+#include "usb/host_sensors.hpp"
 #include "video/hdmi.hpp"
 #include "video/screen.hpp"
 #include "video/screen_text.hpp"
+#include "video/screen_watch.hpp"
 #include "video/vision.hpp"
 
 #include <arpa/inet.h>
@@ -153,7 +157,7 @@ std::string release_hid_wait(bool keyboard, bool relative, bool absolute)
 // --- Capture ---
 
 // One read at a time through the leases (hdmiCaptureReadSlot).
-std::mutex read_slot;
+std::timed_mutex read_slot;
 
 // AcquireHdmiCaptureLeaseForRead: the capture kept running, the wait for a resumed capture's first frame, the one
 // read slot, and whether the next picture is stale.
@@ -170,19 +174,26 @@ struct ReadLease : capture::Lease, agent::Platform::ReadLease {
 		if (!needs_fresh) return false;
 		return on_loop([] { return video::hdmi::claim_fresh_frame(); });
 	}
-	static std::unique_ptr<ReadLease> acquire(const control::Cancel *cancel)
+	// until: the caller's deadline. A capture that is not ready by then, or a read slot that is not free by then,
+	// gives no lease (and the capture lease taken here is given back).
+	static std::unique_ptr<ReadLease> acquire(const control::Cancel *cancel, std::optional<std::chrono::steady_clock::time_point> until = {})
 	{
 		auto l = std::make_unique<ReadLease>();
 		auto ready = on_loop([&] {
 			l->lease = std::make_shared<video::hdmi::Lease>();
 			return l->lease->ready_at();
 		});
+		if (until && ready >= *until) return nullptr;
 		auto wait = ready - std::chrono::steady_clock::now();
 		if (wait > std::chrono::steady_clock::duration::zero()) {
 			if (cancel && !cancel->sleep(wait)) return nullptr;
 			if (!cancel) std::this_thread::sleep_for(wait);
 		}
-		read_slot.lock();
+		if (until) {
+			if (!read_slot.try_lock_until(*until)) return nullptr;
+		} else {
+			read_slot.lock();
+		}
 		l->slot = true;
 		l->needs_fresh = on_loop([] { return video::hdmi::needs_fresh_frame(); });
 		return l;
@@ -308,6 +319,90 @@ mcp::Devices &mcp_devices()
 			std::string message;
 			return network::wake("", mac, iface, message) == 0 ? std::string() : message;
 		};
+		// The screen as the classifier and a waiting tool see it: asked on the loop, answered there, waited for
+		// here (a blocking thread).
+		x.screen_state_available = [] { return on_loop([] { return video::screen_watch::classifier_installed(); }); };
+		x.screen_state = [](std::string &cls, double &score, std::string &error, const std::function<bool()> &cancelled) {
+			auto done = std::make_shared<std::promise<std::pair<std::optional<video::screen_watch::Verdict>, std::string>>>();
+			auto future = done->get_future();
+			// Set when this call stops waiting: the read then takes no further try (video/screen_watch.hpp).
+			auto left = std::make_shared<std::atomic<bool>>(false);
+			loop::post([done, left] {
+				video::screen_watch::classify_now(
+					[done](std::optional<video::screen_watch::Verdict> v, std::string e) { done->set_value({std::move(v), std::move(e)}); },
+					{.until = std::nullopt, .given_up = left});
+			});
+			// (a read that the capture already has and the classifier finish by themselves; their answer then
+			// goes nowhere)
+			while (future.wait_for(std::chrono::milliseconds(100)) != std::future_status::ready)
+				if ((cancelled && cancelled()) || loop::stopping()) {
+					left->store(true);
+					error = "cancelled";
+					return false;
+				}
+			auto [verdict, why] = future.get();
+			if (!verdict) {
+				error = why;
+				return false;
+			}
+			cls = verdict->cls;
+			score = verdict->score;
+			return true;
+		};
+		x.screen_thumb = [](std::vector<unsigned char> &thumb, std::string &error, std::chrono::steady_clock::time_point until,
+		                    const std::function<bool()> &cancelled) {
+			auto done = std::make_shared<std::promise<std::pair<std::optional<video::screen_watch::Planes>, std::string>>>();
+			auto future = done->get_future();
+			// The caller's time and its cancellation hold for the read itself as well: past them it holds no
+			// capture lease and tries no more (video/screen_watch.hpp).
+			auto left = std::make_shared<std::atomic<bool>>(false), short_of_time = std::make_shared<std::atomic<bool>>(false);
+			loop::post([done, until, left, short_of_time] {
+				video::screen_watch::thumb_now(
+					[done](std::optional<video::screen_watch::Planes> t, std::string e) { done->set_value({std::move(t), std::move(e)}); },
+					{.until = until, .given_up = left, .out_of_time = short_of_time});
+			});
+			// And here: a read can take seconds (a capture that is waking), and its picture, when it comes after
+			// them, goes nowhere.
+			using Clock = std::chrono::steady_clock;
+			while (future.wait_until(std::min(until, Clock::now() + std::chrono::milliseconds(50))) != std::future_status::ready)
+				if (Clock::now() >= until || (cancelled && cancelled()) || loop::stopping()) {
+					left->store(true);
+					return mcp::Devices::Thumb::late;
+				}
+			auto [picture, why] = future.get();
+			if (!picture) {
+				// No picture because this call's time was too short for the capture (warming up, busy for a
+				// moment): the wait timed out, the screen is not at fault.
+				if (short_of_time->load()) return mcp::Devices::Thumb::late;
+				error = why;
+				return mcp::Devices::Thumb::failed;
+			}
+			thumb = std::move(*picture);
+			return mcp::Devices::Thumb::ok;
+		};
+		x.host_sensors = [](bool &on) { return usb::host_sensors_status(on); };
+		x.thumb_width = video::screen_watch::thumb_width;
+		x.thumb_height = video::screen_watch::thumb_height;
+		x.set_capture = [](bool on) { return on_loop([on] { return video::hdmi::set_capture(on); }); };
+		x.serial_available = [] { return system::serial_console::port_present(); };
+		x.serial = [](const std::string &send, int wait_ms, const std::function<bool()> &cancelled) {
+			auto r = system::serial_console::exchange(send, std::chrono::milliseconds(wait_ms), 8192,
+			                                          [&] { return (cancelled && cancelled()) || loop::stopping(); });
+			return mcp::Devices::SerialReply{r.state, r.text, r.prompt, r.truncated};
+		};
+		x.notify = [](const std::string &subject, const std::string &text) -> std::string {
+			// The channels choose their events: the assistant's messages are an event of their own.
+			if (!notify::wants(notify::kind_agent))
+				return "no notification channel takes the assistant's messages: the user adds them to a channel (Settings > Notifications)";
+			notify::Event e;
+			e.kind = std::string(notify::kind_agent);
+			e.message = "agent.message";
+			e.vars = {{"subject", subject}};
+			e.details = text;
+			e.time = std::chrono::system_clock::now();
+			notify::emit(std::move(e));
+			return {};
+		};
 		return x;
 	}();
 	return d;
@@ -320,11 +415,26 @@ struct Downstream : agent::Link {
 		std::atomic<bool> open{true};
 	};
 	std::shared_ptr<State> state = std::make_shared<State>();
+	bool binary = false;  // the page said so when it opened the socket (binary=1); set before the socket is used
+	bool takes_bytes() const override { return binary; }
+	// The messages are made here, on the caller's thread: the one copy of the data on its way to the socket.
 	bool send_text(const std::string &data) override
 	{
 		if (!state->open) return false;
-		loop::post([s = state, data] {
-			if (s->open && s->ws && !s->ws->closing()) s->ws->send(http::make_message(data, false));
+		loop::post([s = state, message = http::make_message(data, false)] {
+			if (s->open && s->ws && !s->ws->closing()) s->ws->send(message);
+		});
+		return true;
+	}
+	// One job of the loop queues both: tool calls end on several threads at once, and two jobs would let another
+	// call's text come between a text and its bytes (the page pairs them by their order).
+	bool send_with_bytes(const std::string &text, std::string_view bytes) override
+	{
+		if (!state->open) return false;
+		loop::post([s = state, head = http::make_message(text, false), body = http::make_message(bytes, true)] {
+			if (!s->open || !s->ws || s->ws->closing()) return;
+			s->ws->send(head);
+			if (!s->ws->closing()) s->ws->send(body);
 		});
 		return true;
 	}
@@ -404,6 +514,9 @@ struct Relay : http::WsHandler, std::enable_shared_from_this<Relay> {
 	{
 		ws.max_message = static_cast<std::size_t>(agent::max_message_bytes);
 		ws.ping_period = std::chrono::seconds(agent::ping_interval_ms / 1000);
+		// Three pings may go unanswered. With the default (30 s, the ping period itself) a chat with nothing to say
+		// was closed whenever a pong was not back before the next ping was due.
+		ws.read_timeout = 3 * ws.ping_period;
 		downstream->state->ws = &ws;
 		agent::set_downstream(session, downstream);
 		auto self = shared_from_this();
@@ -452,7 +565,9 @@ void setup_platform()
 	p.hid = &gadget();
 	p.read_mjpeg = read_mjpeg;
 	p.screen = stream_size;
-	p.read_lease = [](const control::Cancel &cancel) -> std::unique_ptr<agent::Platform::ReadLease> { return ReadLease::acquire(&cancel); };
+	p.read_lease = [](const control::Cancel &cancel, std::optional<std::chrono::steady_clock::time_point> until) -> std::unique_ptr<agent::Platform::ReadLease> {
+		return ReadLease::acquire(&cancel, until);
+	};
 	p.task_lease = [] {
 		auto lease = on_loop([] { return std::make_shared<video::hdmi::Lease>(); });
 		return std::function<void()>([lease]() mutable { loop::post([l = std::move(lease)]() mutable { l.reset(); }); });
@@ -468,7 +583,8 @@ void setup_platform()
 	};
 	p.release_hid = release_hid_wait;
 	p.serve_loop = loop::turn;
-	p.text = &mcp_devices();
+	p.tools = &mcp_devices();
+	p.capture_enabled = [] { return on_loop([] { return !video::hdmi::disabled(); }); };
 	p.http_port = config::get().port.http;
 }
 
@@ -612,6 +728,8 @@ void add_routes(http::Router &router)
 	router.add("GET", "/api/agent/runtime/status", auth::guarded(blocking(agent::get_runtime_status), admin));
 	router.add("DELETE", "/api/agent/runtime/session", auth::guarded(blocking(agent::release_runtime_session), admin));
 	router.add("POST", "/api/agent/runtime/install", auth::guarded(blocking(agent::install_runtime), admin));
+	router.add("GET", "/api/ai/tools", auth::guarded(blocking(agent::get_tools), admin));
+	router.add("PUT", "/api/ai/tools", auth::guarded(blocking(agent::set_tools), admin));
 	router.add("POST", "/api/agent/runtime/uninstall", auth::guarded(blocking(agent::uninstall_runtime), admin));
 	router.ws("/api/agent/ws", auth::guarded_ws([](http::Request &req, http::Response &res) -> std::shared_ptr<http::WsHandler> {
 		std::shared_ptr<agent::ChatConn> session;
@@ -623,6 +741,9 @@ void add_routes(http::Router &router)
 		}
 		auto relay = std::make_shared<Relay>();
 		relay->session = session;
+		// A page that reads screenshots as binary messages says so. One from before (still open across a server
+		// update, it reconnects) does not, and gets them the way it reads them.
+		relay->downstream->binary = req.query_value("binary") == "1";
 		return relay;
 	}, admin));
 

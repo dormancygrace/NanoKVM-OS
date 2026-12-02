@@ -35,10 +35,19 @@ export type GatewayToolCall = {
   input: unknown;
 };
 
+// A tool that asks first: the agent wants to call it and waits for the user's answer.
+export type GatewayToolConfirm = GatewayToolCall & {
+  timeoutMs: number;
+};
+
+// How a question ended: the user's answer, or the run ended or the time ran out.
+export type GatewayToolConfirmDecision = 'once' | 'chat' | 'deny';
+
 export type GatewayObservation = {
   id: string;
   text?: string;
-  imageBase64?: string;
+  // the screenshot, as an address of the page's own (URL.createObjectURL)
+  imageUrl?: string;
   raw: Record<string, unknown>;
 };
 
@@ -60,6 +69,8 @@ type GatewayEventMap = {
   assistant_message: GatewayAssistantMessage;
   tool_action: GatewayToolAction;
   tool_call: GatewayToolCall;
+  tool_confirm: GatewayToolConfirm;
+  tool_confirmed: { id: string; decision: string };
   observation: GatewayObservation;
   error: GatewayError;
   close: GatewayClose;
@@ -115,6 +126,16 @@ class AgentGateway {
   private reconnectAttempts = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private explicitClose = false;
+  // A screenshot arrives as two messages: one that says it follows, then its
+  // bytes as the next binary message (nothing else is sent as binary).
+  private pendingPicture: {
+    id: string;
+    text: string;
+    mime: string;
+    raw: Record<string, unknown>;
+  } | null = null;
+  // The address of the last screenshot: the chat keeps only the latest one.
+  private pictureUrl = '';
 
   public connect(options: ConnectOptions = {}) {
     if (options.sessionId) {
@@ -141,10 +162,14 @@ class AgentGateway {
     const attemptId = ++this.connectionAttemptId;
     this.sessionId = sessionId;
     setAgentSessionId(sessionId);
-    const url = `${getBaseUrl('ws')}/api/agent/ws?session_id=${encodeURIComponent(sessionId)}`;
+    // binary=1: this page reads a screenshot as a binary message. A server
+    // from before that form ignores it and sends base64, which is read too.
+    const url = `${getBaseUrl('ws')}/api/agent/ws?session_id=${encodeURIComponent(sessionId)}&binary=1`;
 
     this.connectPromise = new Promise<string>((resolve, reject) => {
       const ws = new WebSocket(url);
+      ws.binaryType = 'arraybuffer';
+      this.pendingPicture = null;
       this.ws = ws;
 
       ws.onopen = () => {
@@ -268,6 +293,22 @@ class AgentGateway {
     return { id, sessionId: this.sessionId };
   }
 
+  // The user's answer to a tool.confirm: once, for the rest of this chat, or no.
+  public answerToolConfirm(id: string, decision: GatewayToolConfirmDecision) {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+      return false;
+    }
+
+    this.ws.send(
+      JSON.stringify({
+        type: 'tool.answer',
+        session_id: this.sessionId,
+        payload: { id, decision }
+      })
+    );
+    return true;
+  }
+
   public sendStopMessage() {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
       return false;
@@ -334,8 +375,29 @@ class AgentGateway {
     this.emit('run_state', state);
   }
 
+  // The bytes of the screenshot that was just announced, shown from an address
+  // of the page's own: no base64 on the way and none in the page's memory.
+  private handlePicture(data: ArrayBuffer | Blob) {
+    const pending = this.pendingPicture;
+    this.pendingPicture = null;
+    if (!pending) {
+      return;
+    }
+    if (this.pictureUrl) {
+      URL.revokeObjectURL(this.pictureUrl);
+    }
+    this.pictureUrl = URL.createObjectURL(new Blob([data], { type: pending.mime }));
+    this.emit('observation', {
+      id: pending.id,
+      text: pending.text,
+      imageUrl: this.pictureUrl,
+      raw: pending.raw
+    });
+  }
+
   private handleMessage(rawData: string | ArrayBuffer | Blob) {
     if (typeof rawData !== 'string') {
+      this.handlePicture(rawData);
       return;
     }
 
@@ -396,6 +458,24 @@ class AgentGateway {
       });
       return;
     }
+    if (type === 'tool.confirm') {
+      const payload = (message.payload || {}) as Record<string, unknown>;
+      this.emit('tool_confirm', {
+        id: String(payload.id || message.id || ''),
+        name: typeof payload.name === 'string' ? payload.name : '',
+        input: payload.input,
+        timeoutMs: typeof payload.timeout_ms === 'number' ? payload.timeout_ms : 120000
+      });
+      return;
+    }
+    if (type === 'tool.confirmed') {
+      const payload = (message.payload || {}) as Record<string, unknown>;
+      this.emit('tool_confirmed', {
+        id: String(payload.id || message.id || ''),
+        decision: typeof payload.decision === 'string' ? payload.decision : ''
+      });
+      return;
+    }
     if (type === 'message.create' || type === 'message.update') {
       this.emit('assistant_message', {
         id: String(message.id || generateUUIDv4()),
@@ -405,15 +485,36 @@ class AgentGateway {
       return;
     }
 
-    const imageBase64 = extractImageBase64(message);
-    if (imageBase64) {
-      this.emit('observation', {
-        id: String(message.id || generateUUIDv4()),
-        text: extractText(message),
-        imageBase64,
-        raw: message
-      });
-      return;
+    if (type === 'observation') {
+      const payload = (message.payload || {}) as Record<string, unknown>;
+      const image = payload.image as { mime_type?: unknown } | undefined;
+      if (image && typeof image === 'object') {
+        this.pendingPicture = {
+          id: String(message.id || generateUUIDv4()),
+          text: extractText(message),
+          mime: typeof image.mime_type === 'string' ? image.mime_type : 'image/jpeg',
+          raw: message
+        };
+        return;
+      }
+      // A server from before the binary form (this page can be open next to
+      // one): the picture as base64 in the message.
+      const legacy = payload.image_base64;
+      if (typeof legacy === 'string' && legacy) {
+        try {
+          const bytes = Uint8Array.from(atob(legacy), (c) => c.charCodeAt(0));
+          this.pendingPicture = {
+            id: String(message.id || generateUUIDv4()),
+            text: extractText(message),
+            mime: typeof payload.mime_type === 'string' ? payload.mime_type : 'image/jpeg',
+            raw: message
+          };
+          this.handlePicture(bytes.buffer);
+        } catch {
+          // not base64: no picture to show
+        }
+        return;
+      }
     }
 
     const action = extractAction(message);
@@ -465,15 +566,6 @@ function extractText(message: Record<string, unknown>) {
   }
 
   return '';
-}
-
-function extractImageBase64(message: Record<string, unknown>) {
-  const payload = (message.payload || {}) as Record<string, unknown>;
-  const data = (payload.data || message.data || {}) as Record<string, unknown>;
-
-  const value = data.image_base64 || payload.image_base64 || message.image_base64;
-
-  return typeof value === 'string' ? value : undefined;
 }
 
 function extractAction(message: Record<string, unknown>) {

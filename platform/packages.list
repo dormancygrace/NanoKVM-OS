@@ -162,6 +162,10 @@ app   file  /kvmapp/zeroclaw/instructions.md               0644  kvmapp/zeroclaw
 app   file  /kvmapp/server/NanoKVM-Server                 0755  @server/NanoKVM-Server
 app   file  /usr/sbin/nkos-totp-reset                     0755  firmware/alpine/compat/nkos-totp-reset
 app   tree  /kvmapp/server/dl_lib                         0644  @native
+app   file  /usr/libexec/nanokvm/usb-ipp                 0755  kvmapp/system/init.d/usb-ipp
+app   file  /usr/libexec/nanokvm/nkos-ipp                0755  @server/nkos-ipp
+app   file  /usr/libexec/nanokvm/nkos-ipp-engine         0755  @server/nkos-ipp-engine
+app   file  /usr/share/licenses/nanokvm/cups-LICENSE    0644  @server/cups-LICENSE
 app   tree  /usr/share/licenses/nanokvm/native           0644  @native-licenses
 web   tree  /kvmapp/server/web                            0644  @web
 web   file  /kvmapp/web-build-manifest.json                0644  %web-build-manifest.json

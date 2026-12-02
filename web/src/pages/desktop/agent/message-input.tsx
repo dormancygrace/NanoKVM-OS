@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from 'antd';
 import { useSetAtom } from 'jotai';
-import { PlusIcon, SendIcon } from 'lucide-react';
+import { PlusIcon, SendIcon, SquareIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import type { AgentTransportState } from '@/jotai/agent.ts';
@@ -13,6 +13,10 @@ type MessageInputProps = {
   transportState: AgentTransportState;
   disabled?: boolean;
   onSend: (content: string) => boolean | void | Promise<boolean | void>;
+  // A task is running: Stop takes the place of Send until it has ended.
+  busy?: boolean;
+  // false: the request could not be sent, and Stop can be pressed again
+  onStop?: () => boolean | void;
   onNewConversation: () => void | Promise<void>;
   disableNewConversation?: boolean;
 };
@@ -21,6 +25,8 @@ export const MessageInput = ({
   transportState,
   disabled,
   onSend,
+  busy = false,
+  onStop,
   onNewConversation,
   disableNewConversation
 }: MessageInputProps) => {
@@ -31,8 +37,17 @@ export const MessageInput = ({
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const isComposingRef = useRef(false);
 
+  // Stop was pressed: the task ends when the server says so (its tools are
+  // ended first), and the button waits for that.
+  const [stopping, setStopping] = useState(false);
+
   const isConnecting = transportState === 'connecting';
-  const canSubmit = !disabled && !isConnecting;
+  // The next message can be written while a task runs; it is sent after it.
+  const canSubmit = !disabled && !isConnecting && !busy;
+
+  useEffect(() => {
+    if (!busy) setStopping(false);
+  }, [busy]);
 
   useEffect(() => {
     return () => {
@@ -89,7 +104,7 @@ export const MessageInput = ({
             void submit();
           }
         }}
-        className="border-tint/[0.08] bg-tint/[0.04] focus:border-tint/[0.15] focus:bg-tint/[0.06] w-full resize-none rounded-2xl border px-4 py-3 pr-12 text-sm text-neutral-100 placeholder-neutral-600 transition-colors outline-none disabled:opacity-40"
+        className="border-tint/[0.08] bg-tint/[0.04] focus:border-tint/[0.15] focus:bg-tint/[0.06] box-border w-full resize-none rounded-2xl border px-4 py-3 pr-12 text-sm text-neutral-100 placeholder-neutral-600 transition-colors outline-none disabled:opacity-40"
       />
       <Button
         type="text"
@@ -100,15 +115,31 @@ export const MessageInput = ({
         aria-label={t('picoclaw.newConversation')}
         title={t('picoclaw.newConversation')}
       />
-      <Button
-        type="primary"
-        icon={<SendIcon size={14} />}
-        onClick={() => void submit()}
-        disabled={!canSubmit || !value.trim()}
-        className="absolute right-2.5 bottom-2.5 flex! !h-7 !w-7 items-center! justify-center! !rounded-lg"
-        aria-label={t('picoclaw.send')}
-        title={t('picoclaw.send')}
-      />
+      {busy && onStop ? (
+        <Button
+          type="primary"
+          danger
+          icon={<SquareIcon size={12} fill="currentColor" />}
+          loading={stopping}
+          onClick={() => {
+            // (waiting for the server only once it has been asked)
+            if (onStop() !== false) setStopping(true);
+          }}
+          className="absolute right-2.5 bottom-2.5 flex! !h-7 !w-7 items-center! justify-center! !rounded-lg"
+          aria-label={t('picoclaw.stop')}
+          title={t('picoclaw.stop')}
+        />
+      ) : (
+        <Button
+          type="primary"
+          icon={<SendIcon size={14} />}
+          onClick={() => void submit()}
+          disabled={!canSubmit || !value.trim()}
+          className="absolute right-2.5 bottom-2.5 flex! !h-7 !w-7 items-center! justify-center! !rounded-lg"
+          aria-label={t('picoclaw.send')}
+          title={t('picoclaw.send')}
+        />
+      )}
     </div>
   );
 };

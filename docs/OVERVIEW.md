@@ -124,4 +124,4 @@ there), `/#/screen` and `/#/settings/<page>`.
 | --- | --- | --- |
 | `GET /api/branding` | anyone | includes `startPage`: `overview` or `screen` |
 | `POST /api/branding/start-page` `{"page": "overview"}` | administrator | saves the start page |
-| `GET /api/vm/screen/preview` | signed in | `state` (`ok`, `disabled`, `no-signal`, `unavailable`) and, with `ok`, a JPEG of at most 640 × 360 as base64 in `jpeg` |
+| `GET /api/vm/screen/preview` | signed in | `state` (`ok`, `disabled`, `no-signal`, `unavailable`) and, with `ok`, a JPEG of at most 640 × 360 as base64 in `jpeg`. A request whose `Accept` header ranks `image/jpeg` above `application/json` (`Accept: image/jpeg`, or `image/jpeg, application/json;q=0.9`) gets the JPEG itself for `ok` (`Content-Type: image/jpeg`); the other states are the same JSON. Quality values are honoured: no preference between the two, or `image/jpeg;q=0`, gets JSON |

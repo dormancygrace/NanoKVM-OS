@@ -40,6 +40,12 @@ struct Link {
 	virtual ~Link() = default;
 	// Sends a text message; false when the connection is gone.
 	virtual bool send_text(const std::string &data) = 0;
+	// The other end asked for pictures as bytes (a page from before that form did not, and reads none).
+	virtual bool takes_bytes() const { return false; }
+	// Sends a text message and, right after it, the bytes it announces as a binary message. The two are queued as
+	// one: no other message of this link comes between them, whichever threads send meanwhile. false when the
+	// connection is gone or cannot carry bytes.
+	virtual bool send_with_bytes(const std::string & /*text*/, std::string_view /*bytes*/) { return false; }
 	// Sends a close frame with code and reason and drops the connection.
 	virtual void close(int code, const std::string &reason) = 0;
 };
@@ -51,12 +57,14 @@ struct Platform {
 	std::function<int(std::uint16_t width, std::uint16_t height, std::uint16_t quality, std::string &jpeg)> read_mjpeg;
 	// The stream settings: width, height and quality.
 	std::function<void(std::uint16_t &width, std::uint16_t &height, std::uint16_t &quality)> screen;
-	// A capture lease for a read; claim_fresh says whether the next picture must be dropped. nullptr when cancelled.
+	// A capture lease for a read; claim_fresh says whether the next picture must be dropped. Getting it can take
+	// time (the capture warming up, another read holding the one read slot): with `until`, no longer than that.
+	// nullptr when cancelled, or when it was not to be had by `until`.
 	struct ReadLease {
 		virtual ~ReadLease() = default;
 		virtual bool claim_fresh() = 0;
 	};
-	std::function<std::unique_ptr<ReadLease>(const input::control::Cancel &cancel)> read_lease;
+	std::function<std::unique_ptr<ReadLease>(const input::control::Cancel &cancel, std::optional<std::chrono::steady_clock::time_point> until)> read_lease;
 	// A capture lease for a running task: released by the returned function.
 	std::function<std::function<void()>()> task_lease;
 	// A timer: fn runs after delay unless the returned cancel was called.
@@ -67,8 +75,10 @@ struct Platform {
 	// One turn of the stopped loop's posted functions and timers (stop() waits on the loop thread for work that
 	// needs them).
 	std::function<void()> serve_loop;
-	// The screen text reader (MCP's).
-	mcp::Devices *text = nullptr;
+	// The tools' devices (the MCP server's): the agent's tools are those tools.
+	mcp::Devices *tools = nullptr;
+	// Whether the HDMI capture is on (unset: yes). Off: a screenshot has nothing to read.
+	std::function<bool()> capture_enabled;
 	// The server's HTTP port, for the MCP URL given to the agent.
 	int http_port = 80;
 };
@@ -89,6 +99,9 @@ void delete_session(http::Request &request, http::Response &response);
 void get_runtime_status(http::Request &request, http::Response &response);
 void release_runtime_session(http::Request &request, http::Response &response);
 void install_runtime(http::Request &request, http::Response &response);
+// The tools and who may use them (ai/tools.hpp): GET and PUT /api/ai/tools.
+void get_tools(http::Request &request, http::Response &response);
+void set_tools(http::Request &request, http::Response &response);
 void uninstall_runtime(http::Request &request, http::Response &response);
 
 // One connection of the web page to a chat (opaque): every later step names it, so that a connection that is going

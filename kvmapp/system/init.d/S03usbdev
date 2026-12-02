@@ -123,6 +123,7 @@ start_usb_dev(){
         [ ! -e "$conf/usb.ncm" ] &&
         [ ! -e "$conf/usb.rndis0" ] &&
         [ ! -e "$conf/usb.disk0" ] &&
+        [ ! -e "$conf/usb.printer" ] &&
         [ ! -e "$conf/usb.audio" ]; then
         mkdir -p /sys/kernel/config/usb_gadget/g0/configs/c.1 \
             /sys/kernel/config/usb_gadget/g0/functions/hid.GS0 \
@@ -134,6 +135,7 @@ start_usb_dev(){
     fi
     . /etc/profile
     reset_usb_config_links /sys/kernel/config/usb_gadget/g0 || return 1
+    if [ ! -e "$conf/usb.printer" ] && [ -d /run/nanokvm-ipp ]; then /usr/libexec/nanokvm/usb-ipp stop || return 1; fi
     # Retire RNDIS and release NCM too when USB networking is disabled.
     # An unlinked function otherwise retains usb0 and its endpoint resources.
     for unused in rndis.usb0 ncm.usb0; do
@@ -306,6 +308,12 @@ start_usb_dev(){
     then
         mkdir -p functions/acm.GS0
         ln -s functions/acm.GS0 configs/c.1/
+        # A serial port nobody has set up echoes what it receives. Opened by
+        # the server, it would send the computer's own output back to it as
+        # input: a login prompt gets its banner back as names and passwords.
+        # The echo goes here, before the gadget is bound and the computer can
+        # have sent anything; the port keeps its settings between opens.
+        [ -c /dev/ttyGS0 ] && stty -F /dev/ttyGS0 -echo 2>/dev/null
     fi
 
     if [ -e $conf/usb.disk0 ]
@@ -426,6 +434,11 @@ start_usb_dev(){
         ln -s functions/uac1.audio0 configs/c.1/ || return 1
     fi
 
+    if [ -e "$conf/usb.printer" ]; then
+        /usr/libexec/nanokvm/usb-ipp start || return 1
+        for i in 0 1; do ln -s "functions/ffs.ipp$i" configs/c.1/ || return 1; done
+    fi
+
     # An empty composition means USB disconnected, not an empty enumerated device.
     _has_function=0
     for _link in configs/c.1/*; do
@@ -441,6 +454,10 @@ start_usb_dev(){
 stop_usb_dev(){
     if [ -n "$(cat /sys/kernel/config/usb_gadget/g0/UDC)" ]; then
         echo '' > /sys/kernel/config/usb_gadget/g0/UDC || return 1
+    fi
+    if [ -d /run/nanokvm-ipp ]; then
+        rm -f /sys/kernel/config/usb_gadget/g0/configs/c.1/ffs.ipp /sys/kernel/config/usb_gadget/g0/configs/c.1/ffs.ipp[01]
+        /usr/libexec/nanokvm/usb-ipp stop || return 1
     fi
 }
 

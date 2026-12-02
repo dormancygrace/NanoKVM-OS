@@ -1,8 +1,8 @@
 {
   "linux": {
-    "version": "7.3.6",
-    "url": "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.6.tar.xz",
-    "sha256": "8183d475a76a0faffa92d6cd500af421f589dfd0300a0f1060bb875e11d45723"
+    "version": "7.3.7",
+    "url": "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.7.tar.xz",
+    "sha256": "c4cbb90c12f90d59e49320b9ab0b5e7b7de0c15dd56ede5bc0c81ba16b30e59d"
   },
   "sophgo_kernel_port_reference": {
     "url": "https://github.com/sophgo/linux_5.10.git",

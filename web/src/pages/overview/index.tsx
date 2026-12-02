@@ -352,7 +352,7 @@ export const Console = () => {
     [navigate, outside]
   );
   const onClose = useCallback(() => navigate('/overview'), [navigate]);
-  const onOpenScreen = useCallback(() => navigate('/screen'), [navigate]);
+  const onOpenChat = useCallback(() => navigate('/agent'), [navigate]);
   const onUnavailable = useCallback(() => navigate('/settings', { replace: true }), [navigate]);
 
   return (
@@ -361,7 +361,7 @@ export const Console = () => {
         tab,
         onTab,
         onClose,
-        onOpenScreen,
+        onOpenChat,
         onUnavailable,
         onLock: setLocked,
         render: (frame) => <Layout frame={frame} tab={tab} />

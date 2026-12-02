@@ -36,7 +36,9 @@ import {
 } from './sidebar-effects.ts';
 import { createAgentSidebarSessionActions } from './sidebar-session-actions.ts';
 
-export const useSidebar = () => {
+// carried: the conversation this opening continues (a move from the panel or
+// the page led here), '' for a new one.
+export const useSidebar = ({ carried = '' }: { carried?: string } = {}) => {
   const { t } = useTranslation();
 
   const [messages, setMessages] = useAtom(agentMessagesAtom);
@@ -176,6 +178,7 @@ export const useSidebar = () => {
     setIsFreshConversation,
     setMessages,
     setIsInitializing,
+    carried,
     setTakeover,
     setOverlay,
     setTransportState,
@@ -186,7 +189,8 @@ export const useSidebar = () => {
     activeSessionId,
     runtimeStatus,
     transportState,
-    disabled: isSidebarMutationPending
+    // (while the chat opens, its opening connects, with the conversation it chose)
+    disabled: isSidebarMutationPending || isInitializing
   });
   useAgentStatusRefresh(isRuntimeInstallActive || isSidebarMutationPending, refreshStateRef);
   useAgentInstallSnapshotSync({

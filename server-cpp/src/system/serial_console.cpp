@@ -5,6 +5,7 @@
 #include "common/fs.hpp"
 #include "common/log.hpp"
 #include "common/loop.hpp"
+#include "system/serial_exchange.hpp"
 #include "system/serial_terminal.hpp"
 
 #include <glaze/glaze.hpp>
@@ -18,6 +19,7 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <fstream>
+#include <future>
 #include <poll.h>
 #include <regex>
 #include <sys/stat.h>
@@ -156,43 +158,8 @@ StateRsp state()
 // bytes. Then: login, password, shell (a prompt ends the text), text, or silent.
 std::pair<std::string, std::string> classify(const std::string &data)
 {
-	// The three patterns of the Go server, each removed in its own pass, by scanning: std::regex recurses once per
-	// repeated character, and what the host sends here is read on a pool thread's small stack.
-	//   CSI  ESC [ [0-9;?]* [ -/]* [@-~]
-	//   OSC  ESC ] [^BEL ESC]* (BEL | ESC \)
-	//   ESC  ESC and one byte other than [ and ]
-	auto strip = [](const std::string &in, std::size_t (*match)(const std::string &, std::size_t)) {
-		std::string out;
-		for (std::size_t i = 0; i < in.size();) {
-			std::size_t n = in[i] == '\x1b' ? match(in, i) : 0;
-			if (n) {
-				i += n;
-			} else {
-				out += in[i++];
-			}
-		}
-		return out;
-	};
-	auto csi = [](const std::string &in, std::size_t i) -> std::size_t {
-		std::size_t j = i + 1;
-		if (j >= in.size() || in[j] != '[') return 0;
-		j++;
-		while (j < in.size() && ((in[j] >= '0' && in[j] <= '9') || in[j] == ';' || in[j] == '?')) j++;
-		while (j < in.size() && in[j] >= ' ' && in[j] <= '/') j++;
-		return j < in.size() && in[j] >= '@' && in[j] <= '~' ? j + 1 - i : 0;
-	};
-	auto osc = [](const std::string &in, std::size_t i) -> std::size_t {
-		std::size_t j = i + 1;
-		if (j >= in.size() || in[j] != ']') return 0;
-		j++;
-		while (j < in.size() && in[j] != '\x07' && in[j] != '\x1b') j++;
-		if (j < in.size() && in[j] == '\x07') return j + 1 - i;
-		return j + 1 < in.size() && in[j + 1] == '\\' ? j + 2 - i : 0;
-	};
-	auto esc = [](const std::string &in, std::size_t i) -> std::size_t {
-		return i + 1 < in.size() && in[i + 1] != '[' && in[i + 1] != ']' ? 2 : 0;
-	};
-	std::string clean = strip(strip(strip(data, csi), osc), esc);
+	// The Go server's three patterns (CSI, OSC, other ESC), removed by scanning (serial_exchange).
+	std::string clean = serial_exchange::strip_sequences(data);
 	std::string mapped;
 	for (unsigned char c : clean) {
 		if (c == '\n' || c == '\r' || c == '\t') mapped += ' ';
@@ -339,6 +306,42 @@ void helper_disk_lun(bool &attached, bool &stale)
 	if (path != helper_disk_file && path != disk_file()) return;
 	attached = true;
 	stale = path != lun || path != helper_disk_image();
+}
+
+bool port_present() { return ::access(device.c_str(), F_OK) == 0; }
+
+Exchange exchange(const std::string &send, std::chrono::milliseconds wait, std::size_t max_bytes, const std::function<bool()> &cancelled)
+{
+	// The port's one holder within the server, for the exchange and the restoration of the line settings: a
+	// terminal page, the console test or the host's sensors in serial mode have it otherwise. The registry lives
+	// on the loop thread.
+	auto claimed = std::make_shared<std::promise<std::optional<std::function<void()>>>>();
+	auto future = claimed->get_future();
+	loop::post([claimed] { claimed->set_value(serial_terminal::claim_serial_port(device)); });
+	auto release = future.get();
+	if (!release) return {"busy", {}, {}, false};
+	Exchange out;
+	if (cancelled && cancelled()) {
+		// (given up while it waited for the port)
+		loop::post(*release);
+		out.state = "cancelled";
+		return out;
+	}
+	struct stat st{};
+	std::string lock = "/var/lock/LCK.." + device.substr(device.rfind('/') + 1);
+	if (::stat(lock.c_str(), &st) == 0 || device_in_use()) {
+		// Another program has the device (a getty, a terminal program on the NanoKVM).
+		out.state = "busy";
+	} else {
+		auto r = serial_exchange::run(device, send, wait, max_bytes, cancelled);
+		out.state = r.state;
+		out.text = std::move(r.text);
+		out.truncated = r.truncated;
+		if (out.state == "ok") out.prompt = classify(out.text).first;
+		else if (out.state != "cancelled") log::warn("serial console exchange: {}", out.state);
+	}
+	loop::post(*release);
+	return out;
 }
 
 void add_routes(http::Router &router)

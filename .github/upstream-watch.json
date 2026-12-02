@@ -266,6 +266,15 @@
       "lock_entry": "libjpeg-turbo"
     },
     {
+      "name": "OpenPrinting CUPS",
+      "path": "platform/sources.lock",
+      "pattern": "cups/releases/download/v([0-9.]+)/cups-",
+      "kind": "github-tags",
+      "repo": "OpenPrinting/cups",
+      "upstream_pattern": "^v([0-9]+\\.[0-9]+\\.[0-9]+)$",
+      "lock_entry": "cups"
+    },
+    {
       "name": "libspng",
       "path": "platform/sources.lock",
       "pattern": "libspng/archive/refs/tags/v([0-9.]+)\\.tar",

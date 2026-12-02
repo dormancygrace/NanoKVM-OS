@@ -17,6 +17,7 @@ export async function setUsbComposition(composition: UsbComposition, revision: s
     disk,
     serial,
     audio,
+    printer,
     mode,
     identity,
     storageIdentity,
@@ -33,6 +34,7 @@ export async function setUsbComposition(composition: UsbComposition, revision: s
       disk,
       serial,
       audio,
+      printer,
       mode,
       revision,
       // omitted keeps the identity and the user disk in place on the server

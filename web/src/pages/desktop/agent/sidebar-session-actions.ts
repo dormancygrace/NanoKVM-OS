@@ -216,9 +216,15 @@ export function createAgentSidebarSessionActions(options: AgentSidebarSessionAct
     }
   }
 
+  // false when the request could not be sent (the connection is closing):
+  // nothing was asked of the server, and the chat says so.
   function handleStop() {
-    sendStopMessage();
-    setMessages((current) => [...current, createStatusMessage(t('picoclaw.status.stopped'))]);
+    const sent = sendStopMessage();
+    setMessages((current) => [
+      ...current,
+      createStatusMessage(t(sent ? 'picoclaw.status.stopped' : 'picoclaw.status.stopFailed'))
+    ]);
+    return sent;
   }
 
   async function handleOpenHistory() {

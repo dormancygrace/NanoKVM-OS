@@ -19,16 +19,21 @@ version).
 
 ## What the recorded run did
 
-A NanoKVM PCIe at 2560x1440, 60 Hz, the source showing a full-screen moving picture; one browser as the viewer:
+The server built at `-O2` (a profile serves only the optimization level it was recorded at: GCC drops the counts of
+functions whose control flow differs). A NanoKVM PCIe at 2560x1440, 60 Hz; the source showed a moving picture; the
+viewer was one browser; the computer behind the NanoKVM was a virtual machine with the NanoKVM's USB devices.
 
-1. Direct H.265, 60 s.
-2. WebRTC H.265 together with the MJPEG stream, 60 s.
-3. Tiled MJPEG, 40 s.
-4. A few requests of the web interface's API and of its page.
-5. With the device's codec set to H.264: Direct, 40 s, then WebRTC, 40 s.
+1. Direct, WebRTC, MJPEG and tiled MJPEG, each alone, then Direct and WebRTC together; the RTSP stream.
+   These streaming scenarios ran with the device set to H.264 and again to H.265.
+2. Direct with keyboard and pointer input while the computer installed a Linux system from an image on the SD card,
+   from an HTTPS URL and from a file mounted from the browser; the same three installs again with WebRTC.
+3. Control with video and audio together; MCP tools (screenshots, input); the ZeroClaw agent.
+4. RustDesk relay and direct sessions through the server's bridge, with audio. The client sent input, but the guest
+   did not poll the absolute pointer endpoint and the bridge rejected input during the recording.
+5. Requests of the web interface's API and of its page, pasting text.
 
-Not in the run: RustDesk sessions, the RTSP stream, audio, HID input, virtual media, updates, the terminal.
-Their code is compiled for size.
+Not in the run: updates, the terminal, recognition of the screen's text, MCP's virtual media tools. Their code
+is compiled for size.
 
 ## Recording it again
 

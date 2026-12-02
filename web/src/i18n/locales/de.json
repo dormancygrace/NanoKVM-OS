@@ -1632,6 +1632,10 @@
         "serial": {
           "title": "Serielle USB-Konsole",
           "description": "Serieller CDC-ACM-Port für den angeschlossenen Computer"
+        },
+        "printer": {
+          "title": "USB-Drucker",
+          "description": "Dokumente vom angeschlossenen Computer über IPP-over-USB empfangen."
         }
       },
       "storageIdentity": {
@@ -1645,7 +1649,14 @@
         "invalid": "Druckbare ASCII-Zeichen ohne äußere Leerzeichen: Hersteller bis zu 8, Laufwerksnamen bis zu 16."
       },
       "confirmNetworkRemoval": "USB-Netzwerk entfernen?",
-      "confirmNetworkRemovalDescription": "Der angeschlossene Computer verliert seine Netzwerkverbindung zu NanoKVM und damit jede Seite oder SSH-Sitzung darüber, vielleicht auch diese."
+      "confirmNetworkRemovalDescription": "Der angeschlossene Computer verliert seine Netzwerkverbindung zu NanoKVM und damit jede Seite oder SSH-Sitzung darüber, vielleicht auch diese.",
+      "printJobs": {
+        "title": "Druckaufträge",
+        "setup": "Im Druckdialog NanoKVM PDF auswählen. Diese Liste aktualisieren, um fertige PDF-Dateien herunterzuladen.",
+        "empty": "Keine abgeschlossenen Aufträge.",
+        "full": "Die Warteschlange fasst vier Aufträge. Einen Auftrag löschen und erneut drucken.",
+        "storage": "Zugriff auf die Druckwarteschlange fehlgeschlagen."
+      }
     },
     "network": {
       "title": "Netzwerk",
@@ -2333,6 +2344,102 @@
         "enabledDescription": "Wenn eingeschaltet, liest eine Schaltfläche über dem Bildschirm dessen Text, und auch MCP und ZeroClaw können ihn lesen. Ausgeschaltet kann es keiner von ihnen.",
         "switchFailed": "Die Einstellung konnte nicht gespeichert werden"
       },
+      "tools": {
+        "title": "Werkzeuge",
+        "description": "Legen Sie fest, welche Werkzeuge jeder KI-Client verwenden darf. ZeroClaw ist der eingebaute Assistent; MCP ist jeder externe Client, der sich mit dem MCP-Schlüssel verbindet. Ein ausgeschaltetes Werkzeug wird diesem Client nicht angeboten und abgelehnt, wenn er es anfordert. Bei „Fragen“ steht ZeroClaw das Werkzeug zur Verfügung, und vor jeder Verwendung werden Sie im Chat gefragt.",
+        "agentRestart": "Eine Änderung für ZeroClaw gilt ab seiner nächsten Aufgabe; eine laufende Aufgabe wird beendet.",
+        "reset": "Standardwerte",
+        "saveFailed": "Die Einstellung konnte nicht gespeichert werden",
+        "loadFailed": "Die Werkzeuge konnten nicht gelesen werden",
+        "unavailable": "Auf diesem Gerät derzeit nicht verfügbar.",
+        "damaged": "Die gespeicherte Auswahl konnte nicht gelesen werden, daher sind alle Werkzeuge aus. Wählen Sie „Standardwerte“, um sie neu zu speichern; danach lassen sich die Werkzeuge wieder ändern.",
+        "unknown": "Das Speichern ist fehlgeschlagen, und die gespeicherten Einstellungen konnten danach nicht gelesen werden. Die Schalter zeigen daher möglicherweise nicht, was gilt. Lesen Sie sie erneut, um fortzufahren.",
+        "readAgain": "Erneut lesen",
+        "hostControlOff": "MCP-Clients erhalten dieses Werkzeug nur, solange „{{name}}“ eingeschaltet ist (Einstellungen > KI > MCP-Dienst).",
+        "choices": {
+          "allow": "Erlauben",
+          "ask": "Fragen",
+          "deny": "Aus"
+        },
+        "clients": {
+          "agent": "ZeroClaw",
+          "mcp": "MCP"
+        },
+        "groups": {
+          "other": {
+            "title": "Sonstige",
+            "description": "Werkzeuge, für die diese Seite keine Gruppe hat."
+          },
+          "view": {
+            "title": "Ansehen",
+            "description": "Bildschirm und Zustand des Computers ansehen. Am Computer ändert sich nichts."
+          },
+          "input": {
+            "title": "Tastatur und Maus",
+            "description": "Text eingeben, Tasten drücken und die Maus bedienen, wie Sie es von dieser Seite aus tun. Sie funktionieren nur im KI-Steuermodus des jeweiligen Clients."
+          },
+          "power": {
+            "title": "Stromversorgung",
+            "description": "Den Computer ein- oder ausschalten, neu starten oder in den Ruhezustand versetzen. Nicht gespeicherte Arbeit auf dem Computer kann verloren gehen."
+          },
+          "media": {
+            "title": "Virtuelle Festplatte",
+            "description": "Ändern, was der Computer auf der virtuellen USB-Festplatte des NanoKVM sieht."
+          },
+          "console": {
+            "title": "Serielle Konsole",
+            "description": "Die Textkonsole des Computers über USB-Seriell verwenden. Benötigt die serielle Funktion im USB-Profil und eine Konsole an diesem Anschluss auf dem Computer."
+          },
+          "device": {
+            "title": "NanoKVM",
+            "description": "Ändern oder verwenden den NanoKVM selbst, nicht den Computer."
+          }
+        },
+        "names": {
+          "screenshot": "Screenshot",
+          "screen_text": "Bildschirmtext",
+          "host_status": "Zustand des Hosts",
+          "type_text": "Text eingeben",
+          "press_keys": "Tasten drücken",
+          "click_mouse": "Klicken",
+          "move_mouse": "Zeiger bewegen",
+          "drag_mouse": "Ziehen",
+          "scroll_mouse": "Scrollen",
+          "press_media_key": "Medientasten",
+          "power": "Power- und Reset-Taste",
+          "press_system_key": "Tasten Power, Sleep und Wake",
+          "wake_on_lan": "Wake-on-LAN",
+          "virtual_media": "Virtuelle Festplatte",
+          "screen_state": "Bildschirmzustand",
+          "wait_for_screen": "Auf den Bildschirm warten",
+          "host_sensors": "Sensoren des Hosts",
+          "capture": "Bildschirmaufnahme",
+          "serial_console": "Serielle Konsole",
+          "notify_user": "Benutzer benachrichtigen"
+        },
+        "details": {
+          "screenshot": "Ein Bild des Bildschirms.",
+          "screen_text": "Der Text auf dem Bildschirm, auf dem Gerät erkannt. Benötigt die Texterkennung.",
+          "host_status": "Stromversorgung, Videosignal und Tastaturanzeigen, ohne Bild.",
+          "type_text": "Gibt einen kurzen Text ein.",
+          "press_keys": "Drückt eine Taste oder Tastenkombination.",
+          "click_mouse": "Klickt mit einer Maustaste.",
+          "move_mouse": "Bewegt den Zeiger.",
+          "drag_mouse": "Zieht mit gedrückter Taste: markiert Text, verschiebt ein Fenster.",
+          "scroll_mouse": "Dreht das Mausrad.",
+          "press_media_key": "Tasten für Wiedergabe, Lautstärke, Helligkeit und Browser.",
+          "power": "Drückt die Power- oder Reset-Taste des Computers über die ATX-Verbindung.",
+          "press_system_key": "Drückt die Taste Power, Sleep oder Wake Up der Tastatur.",
+          "wake_on_lan": "Sendet ein Weckpaket an einen Computer im Netzwerk des NanoKVM.",
+          "virtual_media": "Listet Disk-Images auf und bindet eines ein oder wirft es aus.",
+          "screen_state": "Unterscheidet Desktop, Stoppbildschirm, Textkonsole, leeren Bildschirm und Firmware-Bildschirm, ohne Bild.",
+          "wait_for_screen": "Wartet, bis sich der Bildschirm ändert oder nicht mehr ändert, statt wiederholt Screenshots aufzunehmen.",
+          "host_sensors": "Temperaturen, Lüfter und Auslastung vom Sensor-Agenten auf dem Computer.",
+          "capture": "Schaltet die Aufnahme des Bildschirms ein oder aus. Beim Ausschalten endet das Video für alle Zuschauer.",
+          "serial_console": "Schreibt über den seriellen USB-Anschluss in die Textkonsole des Computers und liest die Antwort. Bei angemeldeter Konsole werden damit Befehle auf dem Computer ausgeführt.",
+          "notify_user": "Sendet Ihnen eine Benachrichtigung über Ihre Kanäle (Einstellungen > Benachrichtigungen), zum Beispiel wenn eine lange Aufgabe endet."
+        }
+      },
       "picoclaw": {
         "notInstalled": "ZeroClaw ist nicht installiert.",
         "model": "Modell",
@@ -2425,12 +2532,14 @@
         "power": "Stromversorgung des Hosts",
         "hdmi": "HDMI-Signal",
         "security": "Anmeldungen",
-        "screen": "Absturz auf dem Bildschirm"
+        "screen": "Absturz auf dem Bildschirm",
+        "agent": "Nachrichten des Assistenten"
       },
       "eventHint": {
         "power": "der Host wurde ein- oder ausgeschaltet; braucht ATX-Steuerung mit angeschlossener Power-LED.",
         "hdmi": "das Bild ging verloren oder kam zurück, auch wenn der Host seinen Bildschirm abschaltet; erkannt, solange die Videoaufnahme läuft.",
-        "security": "eine Adresse nach fehlgeschlagenen Anmeldungen gesperrt, zu viele IPMI-Anmeldeversuche, eine Anmeldung von einer neuen Adresse."
+        "security": "eine Adresse nach fehlgeschlagenen Anmeldungen gesperrt, zu viele IPMI-Anmeldeversuche, eine Anmeldung von einer neuen Adresse.",
+        "agent": "was der KI-Assistent mit seinem Benachrichtigungswerkzeug sendet, wenn dieses Werkzeug erlaubt ist (Einstellungen > KI > Werkzeuge)."
       },
       "field": {
         "token": "Token",
@@ -2515,6 +2624,7 @@
         "security_new-address": "Anmeldung von einer neuen Adresse",
         "screen_bsod": "Bluescreen",
         "screen_panic": "Kernel panic",
+        "agent_message": "Nachricht des Assistenten",
         "test": "Testnachricht"
       },
       "provider": {
@@ -2613,6 +2723,10 @@
     }
   },
   "picoclaw": {
+    "page": {
+      "open": "Auf eigener Seite öffnen",
+      "openScreen": "Entfernten Bildschirm öffnen"
+    },
     "moreActions": "Weitere Aktionen",
     "title": "ZeroClaw Assistent",
     "empty": "Öffnen Sie das Bedienfeld und starten Sie eine Aufgabe.",
@@ -2629,12 +2743,14 @@
       "label": "Agentenrolle"
     },
     "send": "Senden",
+    "stop": "Aufgabe stoppen",
     "cancel": "Abbrechen",
     "status": {
       "connecting": "Verbindung zum Gateway wird hergestellt...",
       "connected": "ZeroClaw Sitzung verbunden",
       "disconnected": "ZeroClaw Sitzung geschlossen",
       "stopped": "Stoppanforderung gesendet",
+      "stopFailed": "Die Stoppanforderung konnte nicht gesendet werden",
       "runtimeStarted": "ZeroClaw Runtime gestartet",
       "runtimeStartFailed": "ZeroClaw Runtime konnte nicht gestartet werden",
       "runtimeStopped": "ZeroClaw Runtime gestoppt",
@@ -2674,6 +2790,12 @@
     "overlay": {
       "locked": "ZeroClaw steuert das Gerät. Die manuelle Eingabe wird angehalten."
     },
+    "confirm": {
+      "title": "ZeroClaw bittet um Erlaubnis",
+      "once": "Einmal erlauben",
+      "chat": "In diesem Chat erlauben",
+      "deny": "Ablehnen"
+    },
     "tool": {
       "screenshot": "Screenshot wird aufgenommen",
       "screenText": "Bildschirmtext wird gelesen",
@@ -2686,7 +2808,18 @@
       "move": "Maus wird bewegt",
       "drag": "Ziehen",
       "scroll": "Scrollen",
-      "wait": "Warten"
+      "wait": "Warten",
+      "hostStatus": "Zustand des Hosts wird geprüft",
+      "power": "Power-Taste wird betätigt: {{action}}",
+      "wake": "Wake-on-LAN wird gesendet",
+      "media": "Virtuelle Festplatte wird verwendet",
+      "screenState": "Bildschirminhalt wird geprüft",
+      "waitScreen": "Warten auf den Bildschirm",
+      "hostSensors": "Sensoren des Hosts werden gelesen",
+      "capture": "Bildschirmaufnahme wird verwendet: {{action}}",
+      "serialSend": "Eingabe in die Konsole",
+      "serialRead": "Konsole wird gelesen",
+      "notify": "Benachrichtigung wird an Sie gesendet"
     },
     "control": {
       "picoclaw": "Gerätesteuerung: ZeroClaw",

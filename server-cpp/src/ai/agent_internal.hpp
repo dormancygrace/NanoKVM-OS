@@ -6,6 +6,7 @@
 #include "ai/agent.hpp"
 #include "input/control.hpp"
 #include "ai/json.hpp"
+#include "ai/tools.hpp"
 #include "common/time.hpp"
 
 #include <chrono>
@@ -122,6 +123,10 @@ struct ToolRun {
 	// The call wrote (or tried to write) a report to the device: the run's end releases that device, and only
 	// the devices so named.
 	virtual void wrote(HidDevice device) = 0;
+	// A tool that asks first: the page shows the call (tool.confirm) and the user answers once, for the rest of
+	// this chat's connection, or no. Waits for that answer, the run's end or confirm_wait; false with what the
+	// tool then answers the agent. true at once when the user already said yes for this chat.
+	virtual bool confirm(const std::string &tool, const json::Value &arguments, std::string &refusal) = 0;
 	// An operation that only reads (a screenshot).
 	virtual bool add_read(const std::shared_ptr<input::control::Cancel> &op) = 0;
 };

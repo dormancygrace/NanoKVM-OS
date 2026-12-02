@@ -47,7 +47,8 @@ import {
   UsbIcon,
   UserRoundIcon,
   VideoIcon,
-  WifiIcon
+  WifiIcon,
+  WrenchIcon
 } from 'lucide-react';
 import { ErrorBoundary } from 'react-error-boundary';
 import { useTranslation } from 'react-i18next';
@@ -98,6 +99,9 @@ const AgentSettingsPage = lazyPage(() =>
 );
 const ScreenTextSettingsPage = lazyPage(() =>
   import('./ai/screen-text.tsx').then((module) => ({ default: module.ScreenTextSettingsPage }))
+);
+const AIToolsSettingsPage = lazyPage(() =>
+  import('./ai/tools.tsx').then((module) => ({ default: module.AIToolsSettingsPage }))
 );
 const Dashboard = lazyPage(() =>
   import('./dashboard').then((module) => ({ default: module.Dashboard }))
@@ -223,6 +227,7 @@ const menuIcons: Record<string, ReactNode> = {
   stamp: <StampIcon size={16} />,
   stethoscope: <StethoscopeIcon size={16} />,
   usb: <UsbIcon size={16} />,
+  wrench: <WrenchIcon size={16} />,
   user: <UserRoundIcon size={16} />,
   video: <VideoIcon size={16} />,
   vpn: <GlobeLockIcon size={16} />,
@@ -267,8 +272,8 @@ export type SettingsPageHost = {
   onTab: (tab: string) => void;
   // to the overview
   onClose: () => void;
-  // to the remote screen, where the chat lives
-  onOpenScreen: () => void;
+  // to the chat's own page
+  onOpenChat: () => void;
   // The address names a page this account or this device does not have.
   onUnavailable: () => void;
   // A page is at work (an installation, a connection) and must stay: the
@@ -437,6 +442,7 @@ export const Settings = ({
         'ai-screen-text': <ScreenTextSettingsPage />,
         'ai-agent': <AgentSettingsPage onOpenChat={openChat} />,
         'ai-mcp': <MCP />,
+        'ai-tools': <AIToolsSettingsPage />,
         software: null,
         'software-packages': <Software />
       }
@@ -617,11 +623,11 @@ export const Settings = ({
     setSubmenuOpenCount((count) => Math.max(0, count - 1));
   }
 
-  // The chat is part of the remote screen.
+  // As a page the settings lead to the chat's own page; the dialog is over
+  // the remote screen, where the chat is a panel.
   function openChat() {
     if (page) {
-      setAgentOpen(true);
-      page.onOpenScreen();
+      page.onOpenChat();
       return;
     }
     closeModal();

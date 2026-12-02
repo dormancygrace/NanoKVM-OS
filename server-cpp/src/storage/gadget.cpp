@@ -6,8 +6,10 @@
 #include "storage/internal.hpp"
 
 #include "common/log.hpp"
-#include "input/hid.hpp"
+#include "common/loop.hpp"
 #include "system/journal.hpp"
+#include "usb/core_hooks.hpp"
+#include "video/audio.hpp"
 
 #include <algorithm>
 #include <cerrno>
@@ -15,6 +17,8 @@
 #include <cstdlib>
 #include <dirent.h>
 #include <fcntl.h>
+#include <functional>
+#include <future>
 #include <sys/stat.h>
 #include <thread>
 #include <unistd.h>
@@ -281,11 +285,6 @@ Error eject_local_image(bool force)
 	return {};
 }
 
-std::string drive_identity()
-{
-	return go::trim_space(read_or_empty(cdrom_flag)) + "\n" + trim_right_newlines(read_or_empty(inquiry_string));
-}
-
 void DriveRestore::operator()() const
 {
 	for (std::size_t i = 0; i < paths.size(); i++)
@@ -298,7 +297,9 @@ Error set_drive(bool cdrom, const std::string &name, bool &changed, DriveRestore
 	std::string flag = cdrom ? "1" : "0";
 	DriveRestore r;
 	r.paths = {ro_flag, cdrom_flag, inquiry_string};
-	std::string before = drive_identity();
+	// Only the drive's type needs a new enumeration: the computer chooses its disk or optical driver when it scans
+	// the device. The name is read again with every INQUIRY; a new one alone is shown after the next enumeration.
+	std::string before = go::trim_space(read_or_empty(cdrom_flag));
 	for (const auto &path : r.paths) r.old.push_back(trim_right_newlines(read_or_empty(path)));
 	const std::string values[] = {flag, flag, name};
 	for (std::size_t i = 0; i < 3; i++)
@@ -308,24 +309,78 @@ Error set_drive(bool cdrom, const std::string &name, bool &changed, DriveRestore
 			changed = false;
 			return Error::of(go::base(r.paths[i]) + ": " + e.text);
 		}
-	changed = drive_identity() != before;
+	changed = go::trim_space(read_or_empty(cdrom_flag)) != before;
 	restore = std::move(r);
 	return {};
 }
+
+namespace {
+
+std::string udc_state(const std::string &controller)
+{
+	return go::trim_space(read_or_empty("/sys/class/udc/" + controller + "/state"));
+}
+
+// Waits until the controller's state is `state` (or, with `unlike`, anything else); false after `limit`.
+bool wait_udc_state(const std::string &controller, const std::string &state, bool unlike, std::chrono::milliseconds limit)
+{
+	auto end = std::chrono::steady_clock::now() + limit;
+	for (;;) {
+		if ((udc_state(controller) == state) != unlike) return true;
+		if (std::chrono::steady_clock::now() >= end) return false;
+		std::this_thread::sleep_for(std::chrono::milliseconds(100));
+	}
+}
+
+// ALSA lets the audio function go while the gadget is unbound; the listeners keep their subscription.
+void on_loop(std::function<void()> f)
+{
+	std::promise<void> done;
+	auto fut = done.get_future();
+	loop::post([&done, &f] {
+		f();
+		done.set_value();
+	});
+	fut.wait();
+}
+
+} // namespace
 
 Error reconnect_usb()
 {
 	std::string controller;
 	if (auto e = go::read_file(usb_gadget_udc, controller)) return e;
-	if (go::trim_space(controller).empty()) return Error::of("USB gadget is not connected");
-	// The HID devices fail while the gadget is unbound and reopen with their next write; open() reopens them at
-	// once after the rebind, as the Go server's OpenNoLock.
-	struct Reopen {
-		~Reopen() { input::hid::open(); }
-	} reopen;
-	if (auto e = go::write_file(usb_gadget_udc, "\n", 0600)) return e;
-	std::this_thread::sleep_for(std::chrono::milliseconds(100));
-	return go::write_file(usb_gadget_udc, controller, 0600);
+	controller = go::trim_space(controller);
+	if (controller.empty()) return Error::of("USB gadget is not connected");
+	bool configured = udc_state(controller) == "configured";
+	// No request may be left on an endpoint the controller has to stop (dwc2: "End Point Request ERROR: -108",
+	// "ep_stop_xfr: timeout"): the audio capture pauses (its listeners stay) and the HID writers keep their devices
+	// closed until the gadget is back.
+	on_loop(video::audio::pause);
+	auto release_hid = input::hid::hold_closed();
+	Error err;
+	for (int attempt = 0; attempt < 2; attempt++) {
+		if ((err = go::write_file(usb_gadget_udc, "\n", 0600))) break;
+		// The computer must see the device leave before it comes back; a port passed through to a virtual machine
+		// is captured again only after it noticed the detach (100 ms left the controller "not attached").
+		bool detached = wait_udc_state(controller, "not attached", false, std::chrono::seconds(2));
+		std::this_thread::sleep_for(rebind_pause);
+		if ((err = go::write_file(usb_gadget_udc, controller, 0600))) break;
+		if (!configured) break;  // no computer had configured it: nothing to wait for
+		// A reconnect counts only as a detach followed by a new configuration.
+		if (detached && wait_udc_state(controller, "configured", false, std::chrono::seconds(5))) break;
+		if (attempt == 0) log::warn("USB device not {} after the rebind; rebinding once more", detached ? "configured again" : "detached");
+		else err = Error::of(detached ? "the computer did not configure the USB device again" : "the USB controller did not detach");
+	}
+	// Never leave the gadget unbound.
+	if (err) {
+		std::string now;
+		if (!go::read_file(usb_gadget_udc, now) && go::trim_space(now).empty())
+			if (auto e = go::write_file(usb_gadget_udc, controller, 0600)) log::error("bind the USB gadget again: {}", e.text);
+	}
+	release_hid();
+	loop::post(video::audio::resume);
+	return err;
 }
 
 bool dvd_supported() { return go::exists(go::dir(mount_device) + "/dvd"); }

@@ -235,14 +235,18 @@ std::string prepare_agent(const std::string &chat_id, const Settings &s, std::ve
 	if (!internal_token(token, error)) return error;
 	std::string dir = chat_dir(chat_id);
 	if (auto e = mkdirs(dir); !e.empty()) return e;
-	const std::string tools = R"(["nanokvm__kvm_screenshot", "nanokvm__kvm_actions", "nanokvm__kvm_screen_text"])";
+	// Every tool of the catalogue, by ZeroClaw's name for it. Which of them the agent may use is the server's to
+	// say, per call (ai/tools.hpp): this list only keeps ZeroClaw from asking about tools of ours.
+	std::string names = "[";
+	for (const auto &info : tools::catalogue()) names += std::string(names.size() > 1 ? ", " : "") + "\"nanokvm__" + info.name + "\"";
+	names += "]";
 	std::string config = "schema_version = 4\n\n[tools]\noptional = []\n\n";
 	config += "[[mcp.servers]]\nname = \"nanokvm\"\ntransport = \"http\"\nurl = " +
 	          toml("http://127.0.0.1:" + std::to_string(platform().http_port) + "/api/agent/mcp") + "\nheaders = { " +
 	          toml(session_header) + " = " + toml(chat_id) + ", " + toml(internal_token_header) + " = " + toml(token) + " }\n\n";
 	config += "[mcp_bundles.kvm]\nservers = [\"nanokvm\"]\n\n";
 	config += "[runtime_profiles.kvm]\nagentic = true\nmax_tool_iterations = 50\nmax_actions_per_hour = 100000\n\n";
-	config += "[risk_profiles.nanokvm]\nlevel = \"supervised\"\nallowed_tools = " + tools + "\nauto_approve = " + tools +
+	config += "[risk_profiles.nanokvm]\nlevel = \"supervised\"\nallowed_tools = " + names + "\nauto_approve = " + names +
 	          "\nallowed_commands = []\nworkspace_only = true\nblock_high_risk_commands = true\n\n";
 	config += "[agents.kvm]\nenabled = true\nmodel_provider = " + toml(p->family + ".main") +
 	          "\nrisk_profile = \"nanokvm\"\nruntime_profile = \"kvm\"\nmcp_bundles = [\"kvm\"]\nacp_enable_mcp = true\n\n";

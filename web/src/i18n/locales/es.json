@@ -1632,6 +1632,10 @@
         "serial": {
           "title": "Consola serie USB",
           "description": "Puerto serie CDC ACM para el equipo conectado"
+        },
+        "printer": {
+          "title": "Impresora USB",
+          "description": "Recibir documentos del ordenador conectado mediante IPP-over-USB."
         }
       },
       "storageIdentity": {
@@ -1645,7 +1649,14 @@
         "invalid": "Usa ASCII imprimible sin espacios al principio ni al final: hasta 8 caracteres para el fabricante y 16 para los discos."
       },
       "confirmNetworkRemoval": "¿Quitar la red USB?",
-      "confirmNetworkRemovalDescription": "El ordenador conectado pierde su enlace de red con NanoKVM y, con él, cualquier página o sesión SSH que lo use, quizá esta."
+      "confirmNetworkRemovalDescription": "El ordenador conectado pierde su enlace de red con NanoKVM y, con él, cualquier página o sesión SSH que lo use, quizá esta.",
+      "printJobs": {
+        "title": "Trabajos de impresión",
+        "setup": "Selecciona NanoKVM PDF al imprimir. Actualiza esta lista para descargar los archivos PDF terminados.",
+        "empty": "No hay trabajos terminados.",
+        "full": "La cola admite cuatro trabajos. Elimina uno y vuelve a imprimir.",
+        "storage": "No se pudo acceder a la cola de impresión."
+      }
     },
     "network": {
       "title": "Red",
@@ -2333,6 +2344,102 @@
         "enabledDescription": "Activado, un botón sobre la pantalla lee su texto, y MCP y ZeroClaw también pueden leerlo. Desactivado, ninguno puede.",
         "switchFailed": "No se pudo guardar el ajuste"
       },
+      "tools": {
+        "title": "Herramientas",
+        "description": "Elige qué herramientas puede usar cada cliente de IA. ZeroClaw es el asistente integrado; MCP es cualquier cliente externo que se conecta con la clave MCP. Una herramienta desactivada no se ofrece a ese cliente y se rechaza si la solicita. Con «Preguntar», ZeroClaw dispone de la herramienta y, cada vez que quiere usarla, se te pregunta en el chat.",
+        "agentRestart": "Un cambio para ZeroClaw se aplica a partir de su siguiente tarea; la tarea en curso se detiene.",
+        "reset": "Valores predeterminados",
+        "saveFailed": "No se pudo guardar el ajuste",
+        "loadFailed": "No se pudieron leer las herramientas",
+        "unavailable": "No disponible en este dispositivo en este momento.",
+        "damaged": "No se pudieron leer las opciones guardadas, por lo que todas las herramientas están desactivadas. Pulsa «Valores predeterminados» para guardarlas de nuevo; después podrás cambiar las herramientas.",
+        "unknown": "No se pudo guardar y después no se pudieron leer las opciones guardadas, por lo que los interruptores quizá no muestren lo que está en vigor. Léalas de nuevo para continuar.",
+        "readAgain": "Leer de nuevo",
+        "hostControlOff": "Los clientes MCP solo disponen de esta herramienta mientras «{{name}}» esté activado (Ajustes > IA > Servicio MCP).",
+        "choices": {
+          "allow": "Permitir",
+          "ask": "Preguntar",
+          "deny": "Desactivado"
+        },
+        "clients": {
+          "agent": "ZeroClaw",
+          "mcp": "MCP"
+        },
+        "groups": {
+          "other": {
+            "title": "Otras",
+            "description": "Herramientas para las que esta página no tiene grupo."
+          },
+          "view": {
+            "title": "Observación",
+            "description": "Ver la pantalla y el estado del ordenador. Nada cambia en el ordenador."
+          },
+          "input": {
+            "title": "Teclado y ratón",
+            "description": "Escribir, pulsar teclas y usar el ratón, como haces desde esta página. Solo funcionan en el modo de control de IA de ese cliente."
+          },
+          "power": {
+            "title": "Alimentación",
+            "description": "Encender o apagar el ordenador, reiniciarlo o suspenderlo. El trabajo sin guardar en el ordenador puede perderse."
+          },
+          "media": {
+            "title": "Disco virtual",
+            "description": "Cambiar lo que el ordenador ve en el disco USB virtual del NanoKVM."
+          },
+          "console": {
+            "title": "Consola serie",
+            "description": "Usar la consola de texto del ordenador a través del puerto serie USB. Requiere la función serie en el perfil USB y una consola en ese puerto en el ordenador."
+          },
+          "device": {
+            "title": "NanoKVM",
+            "description": "Cambian o usan el propio NanoKVM, no el ordenador."
+          }
+        },
+        "names": {
+          "screenshot": "Captura de pantalla",
+          "screen_text": "Texto de la pantalla",
+          "host_status": "Estado del equipo",
+          "type_text": "Escribir texto",
+          "press_keys": "Pulsar teclas",
+          "click_mouse": "Clic",
+          "move_mouse": "Mover el puntero",
+          "drag_mouse": "Arrastrar",
+          "scroll_mouse": "Desplazar",
+          "press_media_key": "Teclas multimedia",
+          "power": "Botones de encendido y reinicio",
+          "press_system_key": "Teclas Power, Sleep y Wake",
+          "wake_on_lan": "Wake-on-LAN",
+          "virtual_media": "Disco virtual",
+          "screen_state": "Estado de la pantalla",
+          "wait_for_screen": "Esperar a la pantalla",
+          "host_sensors": "Sensores del equipo",
+          "capture": "Captura de vídeo",
+          "serial_console": "Consola serie",
+          "notify_user": "Notificar al usuario"
+        },
+        "details": {
+          "screenshot": "Una imagen de la pantalla.",
+          "screen_text": "El texto de la pantalla, leído en el dispositivo. Requiere el reconocimiento de texto.",
+          "host_status": "Alimentación, señal de vídeo e indicadores del teclado, sin imagen.",
+          "type_text": "Escribe un texto corto.",
+          "press_keys": "Pulsa una tecla o un atajo.",
+          "click_mouse": "Hace clic con un botón del ratón.",
+          "move_mouse": "Mueve el puntero.",
+          "drag_mouse": "Arrastra con un botón pulsado: selecciona texto, mueve una ventana.",
+          "scroll_mouse": "Gira la rueda del ratón.",
+          "press_media_key": "Teclas de reproducción, volumen, brillo y navegador.",
+          "power": "Pulsa el botón de encendido o de reinicio del ordenador a través de la conexión ATX.",
+          "press_system_key": "Pulsa la tecla Power, Sleep o Wake Up del teclado.",
+          "wake_on_lan": "Envía un paquete de activación a un ordenador de la red del NanoKVM.",
+          "virtual_media": "Lista las imágenes de disco y monta o expulsa una.",
+          "screen_state": "Distingue entre un escritorio, una pantalla de error, una consola de texto, una pantalla en blanco y una pantalla de firmware, sin imagen.",
+          "wait_for_screen": "Espera a que la pantalla cambie o deje de cambiar, en lugar de hacer capturas repetidas.",
+          "host_sensors": "Temperaturas, ventiladores y cargas del agente de sensores del ordenador.",
+          "capture": "Activa o desactiva la captura de la pantalla. Al desactivarla, el vídeo termina para todos los que lo ven.",
+          "serial_console": "Escribe en la consola de texto del ordenador a través del puerto serie USB y lee la respuesta. Con una consola con sesión iniciada, esto ejecuta comandos en el ordenador.",
+          "notify_user": "Te envía una notificación a través de tus canales (Ajustes > Notificaciones), por ejemplo cuando termina una tarea larga."
+        }
+      },
       "picoclaw": {
         "notInstalled": "ZeroClaw no está instalado.",
         "model": "Modelo",
@@ -2425,12 +2532,14 @@
         "power": "Alimentación del host",
         "hdmi": "Señal HDMI",
         "security": "Inicios de sesión",
-        "screen": "Fallo en la pantalla"
+        "screen": "Fallo en la pantalla",
+        "agent": "Mensajes del asistente"
       },
       "eventHint": {
         "power": "el host se encendió o se apagó; requiere control ATX con el LED de encendido conectado.",
         "hdmi": "la imagen se perdió o volvió, también cuando el host apaga su pantalla; se detecta mientras la captura de vídeo está activa.",
-        "security": "una dirección bloqueada tras inicios de sesión fallidos, demasiados intentos de inicio de sesión IPMI, un inicio de sesión desde una dirección nueva."
+        "security": "una dirección bloqueada tras inicios de sesión fallidos, demasiados intentos de inicio de sesión IPMI, un inicio de sesión desde una dirección nueva.",
+        "agent": "lo que el asistente de IA envía con su herramienta de notificación, cuando esa herramienta está permitida (Ajustes > IA > Herramientas)."
       },
       "field": {
         "token": "Token",
@@ -2515,6 +2624,7 @@
         "security_new-address": "Inicio de sesión desde una dirección nueva",
         "screen_bsod": "Pantalla azul",
         "screen_panic": "Kernel panic",
+        "agent_message": "Mensaje del asistente",
         "test": "Mensaje de prueba"
       },
       "provider": {
@@ -2613,6 +2723,10 @@
     }
   },
   "picoclaw": {
+    "page": {
+      "open": "Abrir en una página propia",
+      "openScreen": "Abrir la pantalla remota"
+    },
     "moreActions": "Más acciones",
     "title": "ZeroClaw Asistente",
     "empty": "Abre el panel e inicia una tarea para comenzar.",
@@ -2629,12 +2743,14 @@
       "label": "Rol del agente"
     },
     "send": "Enviar",
+    "stop": "Detener la tarea",
     "cancel": "Cancelar",
     "status": {
       "connecting": "Conectándose a la puerta de enlace...",
       "connected": "Sesión de ZeroClaw conectada",
       "disconnected": "Sesión de ZeroClaw cerrada",
       "stopped": "Solicitud de detención enviada",
+      "stopFailed": "No se pudo enviar la solicitud de detención",
       "runtimeStarted": "Tiempo de ejecución de ZeroClaw iniciado",
       "runtimeStartFailed": "Error al iniciar el tiempo de ejecución de ZeroClaw",
       "runtimeStopped": "Tiempo de ejecución de ZeroClaw detenido",
@@ -2674,6 +2790,12 @@
     "overlay": {
       "locked": "ZeroClaw está controlando el dispositivo. La entrada manual está en pausa."
     },
+    "confirm": {
+      "title": "ZeroClaw pide permiso para esto",
+      "once": "Permitir una vez",
+      "chat": "Permitir en este chat",
+      "deny": "Rechazar"
+    },
     "tool": {
       "screenshot": "Capturando la pantalla",
       "screenText": "Leyendo el texto de la pantalla",
@@ -2686,7 +2808,18 @@
       "move": "Moviendo el ratón",
       "drag": "Arrastrando",
       "scroll": "Desplazando la página",
-      "wait": "Esperando"
+      "wait": "Esperando",
+      "hostStatus": "Comprobando el estado del equipo",
+      "power": "Usando el botón de encendido: {{action}}",
+      "wake": "Enviando Wake-on-LAN",
+      "media": "Usando el disco virtual",
+      "screenState": "Comprobando qué muestra la pantalla",
+      "waitScreen": "Esperando a la pantalla",
+      "hostSensors": "Leyendo los sensores del equipo",
+      "capture": "Usando la captura de vídeo: {{action}}",
+      "serialSend": "Escribiendo en la consola",
+      "serialRead": "Leyendo la consola",
+      "notify": "Enviándote una notificación"
     },
     "control": {
       "picoclaw": "Control del dispositivo: ZeroClaw",

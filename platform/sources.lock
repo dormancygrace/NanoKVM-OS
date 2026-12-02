@@ -10,7 +10,7 @@
 #   blob id, so the content is verified however it is transported.
 
 buildroot https://buildroot.org/downloads/buildroot-2026.08.2.tar.xz bc9497c8e3a734c277e541e2f7fcf9a6275dc92f75bd2f753b05981c54be8705
-linux      https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.6.tar.xz  8183d475a76a0faffa92d6cd500af421f589dfd0300a0f1060bb875e11d45723
+linux      https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.7.tar.xz  c4cbb90c12f90d59e49320b9ab0b5e7b7de0c15dd56ede5bc0c81ba16b30e59d
 u-boot     https://github.com/u-boot/u-boot/archive/refs/tags/v2026.10.tar.gz  f943a88389c8fd70a6b0d061a88267465e143c7ca6ea2b75837ab20f5b60c739
 
 osdrv      https://github.com/sophgo/osdrv.git               1b3a49649d18488ecf54fb4fcb6c27599e433fdc  .=2e17c3f6cec2205e0089e6341326333c12fdf1f2
@@ -22,6 +22,7 @@ opensbi https://github.com/riscv-software-src/opensbi.git cbf9f6734dd85a982c63e3
 
 # Application and native media libraries
 # NanoKVM-Server (server-cpp): HTTP/1.1, HTTP/2 and WebSocket on OpenSSL; JSON; server.yaml.
+cups https://github.com/OpenPrinting/cups/releases/download/v2.4.19/cups-2.4.19-source.tar.gz 820984b12a67f98705785aae2dd1347fe0ac097828001d4583ff64574aed6389
 libwebsockets https://github.com/warmcat/libwebsockets/archive/refs/tags/v5.1.0.tar.gz 9acbba00aaa9e6178ae09c6f920d95449b527c1417e81d2cdd4103bc6d64d13f
 multipart-parser-c https://github.com/iafonov/multipart-parser-c/archive/772639cf10db6d9f5a655ee9b7eb20b815fab396.tar.gz 40024925c5832b7496e3077e7ec67b210678d479dd9221cc3ddb7fb8006dadb1
 glaze      https://github.com/stephenberry/glaze/archive/refs/tags/v9.1.0.tar.gz 55f8a675397c505f9bee6c160e1c26b0085868f185d04d7a7727531fdbff4bd4
@@ -42,7 +43,7 @@ curl       https://curl.se/download/curl-8.23.0.tar.xz        8dadd7d2536a314f98
 live555    https://download.videolan.org/pub/contrib/live555/live.2026.06.24.tar.gz b22182db20fe554be886f74c453f6b900e471de9585a401b0b60228aebc27ef7
 # musl, the release Alpine 3.24 ships; platform/musl adds Alpine's patches and the C906 mem* functions.
 musl       https://musl.libc.org/releases/musl-1.2.6.tar.gz d585fd3b613c66151fc3249e8ed44f77020cb5e6c1e635a616d3f9f82460512a
-openssl    https://github.com/openssl/openssl/releases/download/openssl-3.5.9/openssl-3.5.9.tar.gz 603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a
+openssl https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz 809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
 cvi-mpi    https://github.com/sophgo/cvi_mpi.git             693a72a1d52f2e08ea767e0a72905e81f10572a5  .=839006d556c5d57bed19aa2974a57470a5f7a900
 sensors    https://github.com/sophgo/SensorSupportList.git   e2824e1d07f516c41238e123fefbab71a34843bc  .=d64a3a80534b362db4811565e866652d709974c0
 # Sophgo cviruntime and cvikernel ported to dma-buf heaps for the mainline TPU
@@ -61,7 +62,7 @@ exfatprogs https://github.com/exfatprogs/exfatprogs/releases/download/1.4.5/exfa
 lolcat     https://github.com/jaseg/lolcat/archive/refs/tags/v1.5.tar.gz  2af79bed90e0bda52ae500d16e7e7022037fad10c487c317e7f0ff17ec4b14f5
 busybox    https://busybox.net/downloads/busybox-1.38.0.tar.bz2                34f9ea6ff8636f2c9241153b9114eefa9e65674a45318ae1ef95bb5f31c53bb2
 regdb      https://mirrors.edge.kernel.org/pub/software/network/wireless-regdb/wireless-regdb-2026.09.03.tar.xz  b22e0901227b820cd1c280abe681a15b773a5103a5e10dc442e94ebb34cbf58d
-node https://nodejs.org/dist/v26.13.1/node-v26.13.1-linux-x64.tar.xz 5c063e46bab0fbc1c17cc445d7ff129cbdcd0471be6ed83b6ab864f8143bc864
+node https://nodejs.org/dist/v26.14.0/node-v26.14.0-linux-x64.tar.xz 9d71dc178e15eb59247e7acfc863b1ad501d0c8feffbec81ff775d43cfb0e8f1
 pnpm       https://registry.npmjs.org/@pnpm/exe.linux-x64/-/exe.linux-x64-12.8.1.tgz  8178a5581db169d9913fd6f918933b141cd6a760aab75a3c1f25e36a3ff1b5d8
 
 # Alpine packages and the root file system.

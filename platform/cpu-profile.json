@@ -17,5 +17,5 @@
   "kernel_function_align": 64,
   "openssl_optimization": "-O3",
   "tpu_optimization": "-O3",
-  "server_optimization": "-O3"
+  "server_optimization": "-O2"
 }

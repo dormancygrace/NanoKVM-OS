@@ -10,7 +10,7 @@ struct IdentityJson {
 	std::string vendorId, productId, manufacturer, product, serialNumber;
 };
 struct CompositionJson {
-	std::optional<bool> keyboard, relative, absolute, network, disk, serial, audio, userDisk;
+	std::optional<bool> keyboard, relative, absolute, network, disk, serial, audio, userDisk, printer;
 	std::string mode, revision;
 	std::optional<IdentityJson> identity;
 	std::optional<StorageIdentity> storageIdentity;
@@ -36,7 +36,7 @@ bool bind_composition(std::string_view body, CompositionRequest &r)
 	CompositionJson in;
 	if (!json::read(in, body)) return false;
 	r.keyboard = in.keyboard, r.relative = in.relative, r.absolute = in.absolute, r.network = in.network;
-	r.disk = in.disk, r.serial = in.serial, r.audio = in.audio, r.user_disk = in.userDisk;
+	r.disk = in.disk, r.serial = in.serial, r.audio = in.audio, r.printer = in.printer, r.user_disk = in.userDisk;
 	r.mode = in.mode, r.revision = in.revision;
 	if (in.identity)
 		r.identity = Identity{in.identity->vendorId, in.identity->productId, in.identity->manufacturer, in.identity->product,

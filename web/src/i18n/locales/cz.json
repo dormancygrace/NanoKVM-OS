@@ -1642,6 +1642,10 @@
         "serial": {
           "title": "USB sériová konzole",
           "description": "CDC ACM sériový port pro připojený počítač"
+        },
+        "printer": {
+          "title": "USB tiskárna",
+          "description": "Přijímat dokumenty z připojeného počítače přes IPP-over-USB."
         }
       },
       "internet": {
@@ -1722,7 +1726,14 @@
         "invalid": "Použijte tisknutelné ASCII, bez mezer okolo: výrobce až 8 znaků, názvy disků až 16."
       },
       "confirmNetworkRemoval": "Odebrat USB síť?",
-      "confirmNetworkRemovalDescription": "Připojený počítač ztratí síťové spojení s NanoKVM a s ním i stránky a relace SSH, které ho používají – možná i tuto."
+      "confirmNetworkRemovalDescription": "Připojený počítač ztratí síťové spojení s NanoKVM a s ním i stránky a relace SSH, které ho používají – možná i tuto.",
+      "printJobs": {
+        "title": "Tiskové úlohy",
+        "setup": "Při tisku vyberte NanoKVM PDF. Obnovením tohoto seznamu zobrazíte soubory PDF ke stažení.",
+        "empty": "Žádné dokončené úlohy.",
+        "full": "Fronta pojme čtyři úlohy. Jednu smažte a opakujte tisk.",
+        "storage": "Přístup k tiskové frontě selhal."
+      }
     },
     "vpn": {
       "title": "VPN",
@@ -1932,6 +1943,102 @@
         "enabledDescription": "Když je zapnuto, tlačítko nad obrazovkou přečte text na ní a číst ho mohou i MCP a ZeroClaw. Když je vypnuto, nemůže nikdo z nich.",
         "switchFailed": "Nastavení se nepodařilo uložit"
       },
+      "tools": {
+        "title": "Nástroje",
+        "description": "Zvolte, které nástroje smí každý klient AI používat. ZeroClaw je vestavěný asistent; MCP je jakýkoli externí klient, který se připojuje pomocí klíče MCP. Vypnutý nástroj se tomuto klientovi nenabízí a jeho volání se odmítne. V režimu „Zeptat se“ má ZeroClaw nástroj k dispozici a před každým použitím se vás zeptá v chatu.",
+        "agentRestart": "Změna pro ZeroClaw platí od jeho příští úlohy; běžící úloha se zastaví.",
+        "reset": "Výchozí",
+        "saveFailed": "Nastavení se nepodařilo uložit",
+        "loadFailed": "Nástroje se nepodařilo načíst",
+        "unavailable": "Na tomto zařízení nyní není k dispozici.",
+        "damaged": "Uložené volby se nepodařilo přečíst, proto jsou všechny nástroje vypnuté. Stiskněte „Výchozí“, aby se uložily znovu; poté lze nástroje měnit.",
+        "unknown": "Uložení se nezdařilo a uložené volby se poté nepodařilo načíst, takže přepínače nemusí ukazovat, co platí. Pro pokračování je načtěte znovu.",
+        "readAgain": "Načíst znovu",
+        "hostControlOff": "Klienti MCP mají tento nástroj jen tehdy, je-li zapnuto „{{name}}“ (Nastavení > AI > Služba MCP).",
+        "choices": {
+          "allow": "Povolit",
+          "ask": "Zeptat se",
+          "deny": "Vypnuto"
+        },
+        "clients": {
+          "agent": "ZeroClaw",
+          "mcp": "MCP"
+        },
+        "groups": {
+          "other": {
+            "title": "Ostatní",
+            "description": "Nástroje, pro které tato stránka nemá skupinu."
+          },
+          "view": {
+            "title": "Sledování",
+            "description": "Zobrazení obrazovky a stavu počítače. Na počítači se nic nemění."
+          },
+          "input": {
+            "title": "Klávesnice a myš",
+            "description": "Psaní, mačkání kláves a ovládání myši, stejně jako z této stránky. Fungují jen v režimu ovládání AI daného klienta."
+          },
+          "power": {
+            "title": "Napájení",
+            "description": "Zapnutí nebo vypnutí počítače, jeho restart nebo uspání. Neuložená práce na počítači může být ztracena."
+          },
+          "media": {
+            "title": "Virtuální disk",
+            "description": "Změna toho, co počítač vidí na virtuálním USB disku NanoKVM."
+          },
+          "console": {
+            "title": "Sériová konzole",
+            "description": "Používání textové konzole počítače přes USB sériový port. Vyžaduje sériovou funkci v profilu USB a konzoli na tomto portu v počítači."
+          },
+          "device": {
+            "title": "NanoKVM",
+            "description": "Mění nebo používají samotný NanoKVM, nikoli počítač."
+          }
+        },
+        "names": {
+          "screenshot": "Snímek obrazovky",
+          "screen_text": "Text na obrazovce",
+          "host_status": "Stav hostitele",
+          "type_text": "Psaní textu",
+          "press_keys": "Stisk kláves",
+          "click_mouse": "Kliknutí",
+          "move_mouse": "Pohyb ukazatele",
+          "drag_mouse": "Tažení",
+          "scroll_mouse": "Posouvání",
+          "press_media_key": "Multimediální klávesy",
+          "power": "Tlačítka napájení a resetu",
+          "press_system_key": "Klávesy Power, Sleep a Wake",
+          "wake_on_lan": "Probouzení po síti (WoL)",
+          "virtual_media": "Virtuální disk",
+          "screen_state": "Stav obrazovky",
+          "wait_for_screen": "Čekání na obrazovku",
+          "host_sensors": "Senzory hostitele",
+          "capture": "Zachytávání obrazovky",
+          "serial_console": "Sériová konzole",
+          "notify_user": "Oznámení uživateli"
+        },
+        "details": {
+          "screenshot": "Snímek obrazovky.",
+          "screen_text": "Text na obrazovce, přečtený v zařízení. Vyžaduje rozpoznávání textu.",
+          "host_status": "Napájení, videosignál a indikátory klávesnice, bez obrázku.",
+          "type_text": "Napíše krátký text.",
+          "press_keys": "Stiskne jednu klávesu nebo zkratku.",
+          "click_mouse": "Klikne tlačítkem myši.",
+          "move_mouse": "Posune ukazatel.",
+          "drag_mouse": "Táhne se stisknutým tlačítkem: vybere text, přesune okno.",
+          "scroll_mouse": "Otočí kolečkem myši.",
+          "press_media_key": "Klávesy přehrávání, hlasitosti, jasu a prohlížeče.",
+          "power": "Stiskne tlačítko napájení nebo resetu počítače přes připojení ATX.",
+          "press_system_key": "Stiskne klávesu Power, Sleep nebo Wake Up na klávesnici.",
+          "wake_on_lan": "Odešle probouzecí paket počítači v síti NanoKVM.",
+          "virtual_media": "Vypíše obrazy disků a jeden připojí nebo vysune.",
+          "screen_state": "Rozliší plochu, obrazovku se stop chybou, textovou konzoli, prázdnou obrazovku a obrazovku firmwaru, bez obrázku.",
+          "wait_for_screen": "Čeká, až se obrazovka změní nebo se přestane měnit, místo opakovaných snímků.",
+          "host_sensors": "Teploty, ventilátory a zatížení z agenta senzorů v počítači.",
+          "capture": "Zapne nebo vypne zachytávání obrazovky. Vypnutí ukončí video všem, kdo se dívají.",
+          "serial_console": "Píše do textové konzole počítače přes USB sériový port a čte odpověď. Je-li konzole přihlášená, spouští tím příkazy v počítači.",
+          "notify_user": "Pošle vám oznámení vašimi kanály (Nastavení > Oznámení), například když skončí dlouhá úloha."
+        }
+      },
       "picoclaw": {
         "notInstalled": "ZeroClaw není nainstalován.",
         "model": "Model",
@@ -2024,12 +2131,14 @@
         "power": "Napájení hostitele",
         "hdmi": "Signál HDMI",
         "security": "Přihlášení",
-        "screen": "Pád na obrazovce"
+        "screen": "Pád na obrazovce",
+        "agent": "Zprávy asistenta"
       },
       "eventHint": {
         "power": "hostitel byl zapnut nebo vypnut; vyžaduje ovládání ATX s připojenou LED napájení.",
         "hdmi": "obraz zmizel nebo se vrátil, i když hostitel vypne obrazovku; zjišťuje se, dokud běží záznam videa.",
-        "security": "adresa zablokovaná po neúspěšných přihlášeních, příliš mnoho pokusů o přihlášení přes IPMI, přihlášení z nové adresy."
+        "security": "adresa zablokovaná po neúspěšných přihlášeních, příliš mnoho pokusů o přihlášení přes IPMI, přihlášení z nové adresy.",
+        "agent": "to, co asistent AI posílá svým nástrojem pro oznámení, pokud je tento nástroj povolen (Nastavení > AI > Nástroje)."
       },
       "field": {
         "token": "Token",
@@ -2114,6 +2223,7 @@
         "security_new-address": "Přihlášení z nové adresy",
         "screen_bsod": "Modrá obrazovka",
         "screen_panic": "Kernel panic",
+        "agent_message": "Zpráva asistenta",
         "test": "Zkušební zpráva"
       },
       "provider": {
@@ -2212,6 +2322,10 @@
     }
   },
   "picoclaw": {
+    "page": {
+      "open": "Otevřít na samostatné stránce",
+      "openScreen": "Otevřít vzdálenou obrazovku"
+    },
     "title": "ZeroClaw asistent",
     "empty": "Otevřete panel a spusťte úlohu.",
     "inputPlaceholder": "Popište, co chcete, aby ZeroClaw (u)dělalo",
@@ -2227,12 +2341,14 @@
       "label": "Role agenta"
     },
     "send": "Odeslat",
+    "stop": "Zastavit úlohu",
     "cancel": "Zrušit",
     "status": {
       "connecting": "Připojování k bráně…",
       "connected": "Relace ZeroClaw připojena",
       "disconnected": "Relace ZeroClaw uzavřena",
       "stopped": "Požadavek na zastavení odeslán",
+      "stopFailed": "Požadavek na zastavení se nepodařilo odeslat",
       "runtimeStarted": "Běhové prostředí ZeroClaw spuštěno",
       "runtimeStartFailed": "Nezdařilo se spustit běhové prostředí ZeroClaw",
       "runtimeStopped": "Běhové prostředí ZeroClaw zastaveno",
@@ -2272,6 +2388,12 @@
     "overlay": {
       "locked": "ZeroClaw ovládá zařízení. Ruční zadávání je pozastaveno."
     },
+    "confirm": {
+      "title": "ZeroClaw žádá o svolení",
+      "once": "Povolit jednou",
+      "chat": "Povolit v tomto chatu",
+      "deny": "Odmítnout"
+    },
     "tool": {
       "screenshot": "Pořizování snímku obrazovky",
       "screenText": "Čtení textu na obrazovce",
@@ -2284,7 +2406,18 @@
       "move": "Pohyb myši",
       "drag": "Přetažení",
       "scroll": "Posouvání",
-      "wait": "Čekání"
+      "wait": "Čekání",
+      "hostStatus": "Zjišťování stavu hostitele",
+      "power": "Použití tlačítka napájení: {{action}}",
+      "wake": "Odesílání Wake-on-LAN",
+      "media": "Používání virtuálního disku",
+      "screenState": "Zjišťování, co je na obrazovce",
+      "waitScreen": "Čekání na obrazovku",
+      "hostSensors": "Čtení senzorů hostitele",
+      "capture": "Používání zachytávání obrazovky: {{action}}",
+      "serialSend": "Psaní do konzole",
+      "serialRead": "Čtení konzole",
+      "notify": "Odesílání oznámení"
     },
     "control": {
       "picoclaw": "Ovládání zařízení: ZeroClaw",

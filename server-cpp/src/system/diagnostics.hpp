@@ -57,6 +57,7 @@ struct Snapshot {
 		bool enabled = false, signal = false;
 		std::string profile, input, output, measured_fps, edid_state, state;
 	} video;
+	std::string usb_role;
 	std::vector<std::string> usb_selected;
 	Item usb_binding;
 	std::string apk_state, apk_error_category;

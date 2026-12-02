@@ -7,7 +7,7 @@
 # Steps, in order (default: all of them):
 #   fetch      download and verify every input in sources.lock
 #   toolchain  Buildroot 2026.08.2: cross toolchain, host tools, initramfs userland
-#   kernel     Linux 7.3.6 with kernel/*.patch and kernel/config
+#   kernel     Linux 7.3.7 with kernel/*.patch and kernel/config
 #              (NANOKVM_KERNEL_PROFILE=debug adds kernel/config-debug.fragment)
 #   modules    out-of-tree modules; stage /lib/modules like nanokvm-kmod
 #   uboot      U-Boot 2026.10 with uboot/*.patch and uboot/defconfig
@@ -46,7 +46,7 @@
 # with a throwaway key made in OUTPUT/keys/build; the image trusts only the
 # published keys, and scripts/sign-release.sh then signs the repository with
 # the release key, outside the build. NANOKVM_KERNEL_PROFILE=debug builds
-# the kernel and its modules with kernel/config-debug.fragment (release 7.3.6-nanokvm-os-rN-debug)
+# the kernel and its modules with kernel/config-debug.fragment (release 7.3.7-nanokvm-os-rN-debug)
 # and, with -d only, packages and an image that add platform/debug-packages.
 # With NANOKVM_PREVIOUS (the URL or directory of the
 # published repository's riscv64/ with packages.json) a package whose content
@@ -115,11 +115,11 @@ case " ${steps[*]} " in
 esac
 # Official Alpine packages.
 profile=stock
-release=7.3.6-nanokvm-os-r10
+release=7.3.7-nanokvm-os-r10
 [ "$kernel_profile" = release ] || release=$release-debug
 # Fixed build times keep identical inputs reproducible. The kernel timestamp
-# is the upstream Linux 7.3.6 release date (00:00 UTC).
-kernel_timestamp='Mon Nov 23 00:00:00 UTC 2026'
+# is the upstream Linux 7.3.7 release date (00:00 UTC).
+kernel_timestamp='Mon Nov 30 00:00:00 UTC 2026'
 uboot_epoch=1788737047
 rtl8733bs_epoch=1788607804
 # The kernel's CPU flags, asked for where the kernel and its modules are built.
@@ -303,8 +303,8 @@ kernel_make() {
 kernel_source() {
     rm -rf "$out/kernel"
     mkdir -p "$out/kernel" "$kbuild"
-    tar -xf "$dl/linux-7.3.6.tar.xz" -C "$out/kernel"
-    mv "$out/kernel/linux-7.3.6" "$ksrc"
+    tar -xf "$dl/linux-7.3.7.tar.xz" -C "$out/kernel"
+    mv "$out/kernel/linux-7.3.7" "$ksrc"
     # The order of the hot kernel functions, included by vmlinux.lds.S (patch
     # 0088, docs/KERNEL-HOT-TEXT.md).
     cp "$here/kernel/hot-text.lds" "$ksrc/arch/riscv/kernel/vmlinux-hot.lds.h"
@@ -341,6 +341,12 @@ kernel() {
     kernel_source
     kernel_make -j"$jobs" Image modules
     [ "$(cat "$kbuild/include/config/kernel.release")" = "$release" ]
+    # Every pinned hot function at its offset (docs/KERNEL-HOT-TEXT.md). The debug
+    # configuration makes the functions longer, so only the release one is checked.
+    if [ "$kernel_profile" = release ]; then
+        python3 "$repo/scripts/kernel-hot-text/check.py" --kbuild "$kbuild" --cross "$cross" \
+            --list "$here/kernel/hot-text.lds"
+    fi
     mkdir -p "$img"
     cp "$kbuild/arch/riscv/boot/Image" "$img/Image"
     kernel_exports
@@ -739,7 +745,7 @@ server() {
     local s=$out/server src=$out/server/src name file dep
     rm -rf "$s" "${img:?}/server"
     mkdir -p "$src" "$img/server"
-    for name in libwebsockets glaze rapidyaml libjpeg-turbo libspng live555 curl multipart-parser-c; do
+    for name in cups libwebsockets glaze rapidyaml libjpeg-turbo libspng live555 curl multipart-parser-c; do
         file=$(lock "$name" | awk '{ print $2 }')
         file=$dl/${file##*/}
         case $name in
@@ -757,6 +763,9 @@ server() {
         OPENSSL="$out/component-support/tools/openssl" ZLIB="$out/component-support/tools/zlib-ng" \
         NATIVE="$img/native" CMAKE="$host/cmake" JOBS="$jobs" \
         bash "$repo/server-cpp/build.sh" "$src" "$s/out"
+    CROSS="$cross" CFLAGS="$(python3 "$repo/scripts/nanokvm_cpu_profile.py" server)" \
+        ZLIB="$out/component-support/tools/zlib-ng" JOBS="$jobs" \
+        bash "$repo/server-cpp/build-ipp.sh" "$src/cups" "$img/server"
     cp "$s/out/NanoKVM-Server" "$s/out/nkos-update" "$s/out/nkos-apply-updates" "$s/out/nkos-usb-internet" \
         "$s/out/nkos-standby" "$img/server/"
 }

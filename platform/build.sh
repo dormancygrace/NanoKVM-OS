@@ -1570,12 +1570,12 @@ for step in "${steps[@]}"; do
         fetch|toolchain|kernel|modules|uboot|opensbi|fip|initramfs|boot|native|tpu|system|server|web|tools|firmware|hashes|payloads)
             log "$step"; "$step" ;;
         kernel-state) log kernel-state; kernel_state ;;
+        fetch-web) fetch node pnpm ;;
         osdrv-source) log osdrv-source; osdrv_source ;;
         packages|rootfs|image|clean)
             if [ "${NANOKVM_USERNS:-0}" = 1 ]; then log "$step"; "$step"; else in_userns "$step"; fi ;;
         stock-installer) log stock-installer; stock_installer ;;
         source) log source; source_archive ;;
-        fetch-web) fetch node pnpm ;;
         toolchain-id) toolchain_id ;;
         cache-stats) "$host/ccache" --show-stats ;;
         *) usage ;;

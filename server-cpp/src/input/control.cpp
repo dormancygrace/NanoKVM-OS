@@ -568,7 +568,9 @@ void Reservation::complete_holding(bool held)
 {
 	if (done_ || !session_) return;
 	done_ = true;
-	session_->complete_holding(generation_, kind_, held);
+	// Part of the record reached the computer, and a split record's reports carry the same buttons: held_ says
+	// whether the taken reports pressed something.
+	session_->complete_holding(generation_, kind_, held_, held);
 }
 
 void Reservation::retire()
@@ -647,12 +649,13 @@ void ManualSession::complete(std::uint64_t generation, ReportKind kind, bool hel
 	finish_if_idle();
 }
 
-void ManualSession::complete_holding(std::uint64_t generation, ReportKind kind, bool held)
+void ManualSession::complete_holding(std::uint64_t generation, ReportKind kind, bool pressed, bool held)
 {
 	if (!active_ || generation != generation_) return;
 	if (pending_ > 0) pending_--;
-	// The cooldown follows a release the computer took: a kind that was held and no longer is.
-	if (held_[static_cast<int>(kind)] && !held) cooldown_on_idle_ = true;
+	// The cooldown follows a release the computer took: a kind that was held, before or by the taken reports, and
+	// no longer is (released by a taken report or by the writer's cleanup).
+	if ((held_[static_cast<int>(kind)] || pressed) && !held) cooldown_on_idle_ = true;
 	held_[static_cast<int>(kind)] = held;
 	finish_if_idle();
 }

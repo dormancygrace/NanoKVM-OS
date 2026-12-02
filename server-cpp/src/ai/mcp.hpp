@@ -10,6 +10,12 @@
 // status codes, tool list, argument validation and results. A request that is not a JSON-RPC message, or whose
 // params have the wrong type, is refused with the same status and code but in this server's own words.
 //
+// Version 2026-07-28 has no initialize: each call carries the version and the client's capabilities in
+// params._meta, the version also in MCP-Protocol-Version, the method in Mcp-Method and a tool call's tool in
+// Mcp-Name. Such calls get server/discover, tools/list, tools/call and subscriptions/listen (acknowledged with no
+// notifications: this server sends none), results with resultType and the server in _meta, and the errors and
+// HTTP statuses of that version (-32020 header mismatch, -32022 unsupported version, 404 for other methods).
+//
 // This file is the protocol and the tools on top of Devices; mcp_routes.cpp connects them to the server.
 
 #include "ai/hid_sink.hpp"

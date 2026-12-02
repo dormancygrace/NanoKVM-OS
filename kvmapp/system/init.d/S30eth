@@ -106,24 +106,31 @@ start_dhcp() {
     "$NANOKVM_UDHCPC" "$@" </dev/null >/dev/null 2>&1 &
 }
 
-# A process is gone (at most 3 s): kill, then wait, as it is no child here.
+# Waits until a process is gone, as it is no child here: at most $2 tenths of
+# a second (fails if it is still there), without a limit when $2 is empty. A
+# zombie has exited (its parent has not reaped it yet).
 wait_gone() {
     n=0
-    while kill -0 "$1" 2>/dev/null && [ "$n" -lt 30 ]; do
+    while kill -0 "$1" 2>/dev/null; do
+        [ "$(sed 's/.*) //;s/ .*//' "/proc/$1/stat" 2>/dev/null)" = Z ] && return 0
+        [ -n "$2" ] && [ "$n" -ge "$2" ] && return 1
         sleep 0.1
         n=$((n + 1))
     done
 }
 
-# Stops the client and waits for its deconfig, so that a new client never
-# starts while the old one still removes its lease.
+# Stops the client and waits until it has exited, which is after its deconfig
+# hook (udhcpc waits for its script): the PID file stays until then, so no new
+# client starts while the old one still removes its lease and address.
 stop_dhcp() {
-    if [ -f "$NANOKVM_ETH_DHCP_PID" ]; then
-        pid=$(cat "$NANOKVM_ETH_DHCP_PID")
-        kill "$pid" 2>/dev/null || true
+    [ -f "$NANOKVM_ETH_DHCP_PID" ] || return 0
+    pid=$(cat "$NANOKVM_ETH_DHCP_PID")
+    kill "$pid" 2>/dev/null || true
+    if ! wait_gone "$pid" 30; then
+        logger -t S30eth "waiting for DHCP client $pid to release its lease"
         wait_gone "$pid"
-        rm -f "$NANOKVM_ETH_DHCP_PID"
     fi
+    rm -f "$NANOKVM_ETH_DHCP_PID"
 }
 
 # DHCP runs only while eth0 has a link. Without one udhcpc would send a
@@ -163,9 +170,24 @@ stop_link_watch() {
     if [ -f "$NANOKVM_ETH_LINK_PID" ]; then
         pid=$(cat "$NANOKVM_ETH_LINK_PID")
         kill -TERM -- "-$pid" 2>/dev/null || true
-        wait_gone "$pid"
+        wait_gone "$pid" 30 || true
         rm -f "$NANOKVM_ETH_LINK_PID"
     fi
+}
+
+# The VLAN interface a start made, recorded for stop and for the next start.
+remove_vlan() {
+    [ -f "$NANOKVM_ETH_VLAN_STATE" ] || return 0
+    vlan_iface=$(cat "$NANOKVM_ETH_VLAN_STATE")
+    case "$vlan_iface" in
+        eth0.*)
+            id=${vlan_iface#eth0.}
+            if valid_vlan_id "$id"; then
+                "$NANOKVM_IP" link delete dev "$vlan_iface" || true
+            fi
+            ;;
+    esac
+    rm -f "$NANOKVM_ETH_VLAN_STATE"
 }
 
 start() {
@@ -174,9 +196,11 @@ start() {
         return 0
     fi
     # A start while Ethernet runs replaces it: the old watcher and client go
-    # first (no second watcher survives a stop), before the address is flushed.
+    # first (no second watcher survives a stop), then the VLAN interface it
+    # made, which is made again below, before the address is flushed.
     stop_link_watch
     stop_dhcp
+    remove_vlan
     "$NANOKVM_IP" link set dev eth0 up
     ethernet_interface || return 1
     # Software interrupt coalescing (docs/ETHERNET-RX-BATCHING.md): while
@@ -258,18 +282,7 @@ stop() {
     fi
     stop_link_watch
     stop_dhcp
-    if [ -f "$NANOKVM_ETH_VLAN_STATE" ]; then
-        vlan_iface=$(cat "$NANOKVM_ETH_VLAN_STATE")
-        case "$vlan_iface" in
-            eth0.*)
-                id=${vlan_iface#eth0.}
-                if valid_vlan_id "$id"; then
-                    "$NANOKVM_IP" link delete dev "$vlan_iface" || true
-                fi
-                ;;
-        esac
-        rm -f "$NANOKVM_ETH_VLAN_STATE"
-    fi
+    remove_vlan
     "$NANOKVM_IP" addr flush dev eth0 || true
     "$NANOKVM_IP" link set dev eth0 down
 }

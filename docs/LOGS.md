@@ -9,6 +9,21 @@ NanoKVM server, for the current boot and the two before it.
 The kernel log is the kernel's ring buffer and the application log a 1 MiB
 buffer in the server. Nothing of these is written to the SD card directly.
 
+**What goes where.**
+
+- **System log:** the services' lines, among them DHCP, SSH logins and cron. The NanoKVM init scripts log through
+  `logger`. The capture and HDMI-receiver libraries, which use syslog(3), appear as `nanokvm`.
+- **Application log:** the server's own messages and what the native libraries write to standard error. The server
+  also writes its messages to standard output, which the start script discards; it is for a server run by hand.
+- **Kernel log:** the kernel's ring. No klogd copies it into the system log.
+
+On the device, read the system log with `tail -f /run/log/messages`. `logread` does not work, as syslogd writes a
+file, not its shared-memory buffer.
+
+An Ethernet port without a cable adds nothing to the system log. DHCP on Ethernet runs only while the port has a
+link (`S30eth` watches it and logs each change once). Before, udhcpc broadcast a request every second on an
+unplugged port, and those lines made up 97 % of the system log.
+
 **The archive is on the SD card.** Once a minute the server appends the new
 lines of each log, sanitized, to `/var/log/nanokvm-boots`:
 

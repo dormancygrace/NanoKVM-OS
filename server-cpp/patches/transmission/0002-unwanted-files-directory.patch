@@ -31,7 +31,7 @@ file written near its end takes only the pages written.
  
 --- a/libtransmission/torrent.cc
 +++ b/libtransmission/torrent.cc
-@@ -1188,12 +1188,33 @@
+@@ -1188,12 +1188,36 @@
      tor->set_location(location, move_from_old_path, setme_state);
  }
  
@@ -59,10 +59,13 @@ file written near its end takes only the pages written.
 +    auto n_paths = size_t{};
 +    if (!std::empty(unwanted_files_dir) && !file_is_wanted(file_index))
 +    {
++        // exFAT may resolve this spelling to a wanted file. Only look in the unwanted directory.
 +        paths[n_paths++] = unwanted_files_dir;
 +    }
-+
-+    n_paths += buildSearchPathArray(this, std::data(paths) + n_paths);
++    else
++    {
++        n_paths = buildSearchPathArray(this, std::data(paths));
++    }
      return files().find(file_index, std::data(paths), n_paths);
  }
  

@@ -64,9 +64,9 @@ with the server, and gone when the download ends. A torrent that crashes the eng
   images cannot share a name, ignoring case as exFAT does, since each keeps its file name in the image directory.
 - Each chosen image's name is checked, and that no drive uses it, and the free space against the same 128 MiB
   reserve. A piece that spans the edge of a chosen file is written whole, so the files not chosen get their part
-  of it; the helper keeps those files on its tmpfs, which takes only the parts written (on exFAT, which has no
-  sparse files, one write near a file's end would fill everything before it with zeros). The parts must fit there
-  (at most a piece on each side of a chosen file), or the download stops with the sizes. Only then does the
+  of it. The helper reads and writes those files only on tmpfs. This keeps a skipped file separate even if its
+  name differs from a chosen one only by case. Before downloading, the server checks that tmpfs has room for
+  every page touched by the shared pieces. Only then does the
   helper download the chosen files.
 - The pieces come in order: the helper asks peers only for pieces within 16 MiB (at least two pieces) after the
   first one still missing, whatever else they have, so a file on exFAT is never extended far past its data. A

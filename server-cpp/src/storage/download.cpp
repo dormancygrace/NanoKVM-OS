@@ -1228,10 +1228,10 @@ Error torrent_choose(const std::shared_ptr<Context> &ctx, const std::shared_ptr<
 }
 
 // What the files around the chosen ones receive. A piece is written whole: a piece at the edge of a chosen file also
-// writes its unchosen neighbour's part of it. The helper keeps the files not chosen on its tmpfs, which takes only the
-// bytes written: these parts, at most a piece on each side of a chosen file. files are in torrent order.
+// writes its unchosen neighbour's part of it. The helper keeps the files not chosen on its tmpfs, which allocates whole
+// pages per file. Count each page touched by these parts once. Files are in torrent order.
 std::int64_t torrent_neighbours(const std::vector<TorrentFile> &files, const std::vector<const TorrentFile *> &chosen,
-                                std::int64_t piece)
+                                std::int64_t piece, std::int64_t page_size)
 {
 	if (piece <= 0) return 0;
 	std::vector<std::int64_t> start(files.size());
@@ -1252,12 +1252,12 @@ std::int64_t torrent_neighbours(const std::vector<TorrentFile> &files, const std
 		std::vector<std::pair<std::int64_t, std::int64_t>> parts;
 		for (const auto &[first, last] : spans) {
 			std::int64_t lo = std::max(begin, first * piece), hi = std::min(end, (last + 1) * piece);
-			if (lo < hi) parts.emplace_back(lo, hi);
+			if (lo < hi) parts.emplace_back((lo - begin) / page_size, (hi - 1 - begin) / page_size + 1);
 		}
 		std::sort(parts.begin(), parts.end());
-		std::int64_t covered = begin;  // parts may overlap: a file between two chosen ones inside one piece
+		std::int64_t covered = 0;  // end of the file-relative pages already counted
 		for (const auto &[lo, hi] : parts) {
-			if (hi > covered) extra += hi - std::max(lo, covered);
+			if (hi > covered) extra += (hi - std::max(lo, covered)) * page_size;
 			covered = std::max(covered, hi);
 		}
 	}
@@ -1265,12 +1265,19 @@ std::int64_t torrent_neighbours(const std::vector<TorrentFile> &files, const std
 }
 
 // Room for the neighbours' parts on the helper's tmpfs, with a little kept for its metadata and resume files.
-Error torrent_neighbour_room(std::int64_t &room)
+Error check_torrent_neighbour_room(const std::vector<TorrentFile> &files, const std::vector<const TorrentFile *> &chosen,
+                                  std::int64_t piece)
 {
 	struct statvfs st {};
 	if (::statvfs(torrent_state_dir.c_str(), &st) != 0) return Error::path("statvfs", torrent_state_dir, errno);
-	std::int64_t available = static_cast<std::int64_t>(st.f_bavail) * static_cast<std::int64_t>(st.f_frsize);
-	room = std::max<std::int64_t>(0, available - (4 << 20));
+	const auto page_size = static_cast<std::int64_t>(st.f_frsize);
+	if (page_size <= 0) return Error::of("cannot determine the tmpfs allocation unit");
+	const auto available = static_cast<std::int64_t>(st.f_bavail) * page_size;
+	const auto room = std::max<std::int64_t>(0, available - (4 << 20));
+	const auto shared = torrent_neighbours(files, chosen, piece, page_size);
+	if (shared > room)
+		return Error::of("the chosen images need " + std::to_string((shared + (1 << 20) - 1) >> 20) +
+		                 " MiB in memory for shared pieces; " + std::to_string(room >> 20) + " MiB available");
 	return {};
 }
 
@@ -1348,14 +1355,7 @@ Error torrent_transfer(const std::shared_ptr<Context> &ctx, const std::shared_pt
 					err = Error::of(err_image_space, "space");
 					break;
 				}
-				std::int64_t room = 0, shared = torrent_neighbours(files, chosen, piece);
-				if ((err = torrent_neighbour_room(room))) break;
-				if (shared > room) {
-					err = Error::of("the chosen images share " + std::to_string(shared >> 20) +
-					                " MiB of pieces with files not chosen; there is room for " +
-					                std::to_string(room >> 20) + " MiB of them in memory");
-					break;
-				}
+				if ((err = check_torrent_neighbour_room(files, chosen, piece))) break;
 				set_download_progress(done, meter.sample(0, size, SteadyClock::now()));
 				start += "\n";
 				if (::write(child.in, start.data(), start.size()) != static_cast<ssize_t>(start.size()))

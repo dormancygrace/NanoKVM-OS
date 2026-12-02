@@ -305,15 +305,20 @@ async fn main() {
         }
     });
     let mut buf = vec![0u8; 65536];
-    let (daemon, id) = loop {
-        let (n, from) = udp.recv_from(&mut buf).await.unwrap();
-        let Ok(m) = RendezvousMessage::decode(&buf[..n]) else { continue };
-        if let Some(rendezvous_message::Union::RegisterPk(pk)) = m.union {
-            let r = RendezvousMessage { union: Some(rendezvous_message::Union::RegisterPkResponse(RegisterPkResponse { result: 0, ..Default::default() })) };
-            udp.send_to(&r.encode_to_vec(), from).await.unwrap();
-            break (from, pk.id);
+    // A daemon that never registers (it failed to start or exited) ends the load instead of waiting forever.
+    let (daemon, id) = tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            let (n, from) = udp.recv_from(&mut buf).await.unwrap();
+            let Ok(m) = RendezvousMessage::decode(&buf[..n]) else { continue };
+            if let Some(rendezvous_message::Union::RegisterPk(pk)) = m.union {
+                let r = RendezvousMessage { union: Some(rendezvous_message::Union::RegisterPkResponse(RegisterPkResponse { result: 0, ..Default::default() })) };
+                udp.send_to(&r.encode_to_vec(), from).await.unwrap();
+                break (from, pk.id);
+            }
         }
-    };
+    })
+    .await
+    .expect("the daemon did not register within 30 s");
     let peer = encode_addr("127.0.0.1:40000".parse().unwrap());
     let request = match mode {
         Mode::Relay => Some(rendezvous_message::Union::RequestRelay(RequestRelay { id, uuid: format!("{:032x}", rand::random::<u128>()),

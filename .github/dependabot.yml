@@ -44,7 +44,9 @@ updates:
         patterns: ['*']
 
   - package-ecosystem: cargo
-    directory: /addons/rustdesk
+    directories:
+      - /addons/rustdesk
+      - /addons/rustdesk/pgo/load
     schedule:
       interval: daily
       time: "06:00"

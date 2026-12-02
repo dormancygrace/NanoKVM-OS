@@ -95,7 +95,8 @@ build_flags=rust_flags+["-C",f"link-arg=-L{unwind_dir}"]
 # functions by their mangled symbols, which carry the hash of each crate's
 # version and build settings: a profile of another compiler, crate version or
 # Cargo profile gives no counts, without an error. LLVM reports each function
-# it finds no counts for; more than a tenth of the profile fails the build.
+# it finds no counts for, and each whose counts it discards because its control
+# flow changed; together more than a tenth of the profile fails the build.
 # The indexed profile lies in this build's own temporary directory: the flags
 # change with every build, so Cargo compiles everything again and the count
 # is always complete.
@@ -140,7 +141,8 @@ log_text=cargo_log.read_text()
 pgo_record["functions_without_counts"]=log_text.count("no profile data available for function")
 pgo_record["functions_changed"]=log_text.count("function control flow change detected")
 print(f"execution profile: {pgo_record['functions']} functions, {pgo_record['functions_without_counts']} of this build without counts, {pgo_record['functions_changed']} changed since the recording")
-if pgo_record["functions_without_counts"]>pgo_record["functions"]//10:
+# A function whose control flow changed since the recording loses its counters too.
+if pgo_record["functions_without_counts"]+pgo_record["functions_changed"]>pgo_record["functions"]//10:
     raise SystemExit(f"{pgo_text} does not fit this build (compiler, crates or profile changed): record it again (pgo/README.md); log: {cargo_log}")
 # musl 1.2.6 rounds the new thread's stack down to 16 bytes before __clone stores
 # fn and arg: c.andi a1,-16 (c1 99) before c.addi a1,-16 (c1 15) and the stores

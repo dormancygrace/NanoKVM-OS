@@ -21,11 +21,19 @@ if [ -e "$etc" ]; then
 	exit 1
 fi
 work=$(mktemp -d /var/tmp/nanokvm-rustdesk-record.XXXXXX)
+l= d=
+# The load and the daemon of a session are this script's children: ended and reaped before their files go.
+stop_children() {
+	for p in $l $d; do kill -TERM "$p" 2> /dev/null || true; done
+	for p in $l $d; do wait "$p" 2> /dev/null || true; done
+	l= d=
+}
 cleanup() {
+	stop_children
 	rm -rf "$etc" "$work"
 }
 trap cleanup EXIT
-trap 'exit 1' INT TERM
+trap 'exit 1' INT TERM HUP
 mkdir -p /var/tmp/nanokvm-rustdesk-pgo
 umask 077
 head -c 18 /dev/urandom | base64 | tr -d '/+=' > "$work/password"
@@ -68,12 +76,24 @@ session() {
 		sh "$work" "$bridge" "$program" "$etc" > "$work/daemon.log" 2>&1 &
 	d=$!
 	echo $d > "$work/pid"
+	sleep 2
 	status=0
-	wait $l || status=$?
+	if ! kill -0 $d 2> /dev/null; then
+		# The daemon ended at once (configuration, bridge): the load would only wait for its registration.
+		status=1
+		kill -TERM $l 2> /dev/null || true
+		wait $l 2> /dev/null || true
+	else
+		# The load ends by itself (its session length, or 30 s without the daemon's registration).
+		wait $l || status=$?
+	fi
+	l=
 	# The counters are written when the daemon exits normally.
 	kill -TERM $d 2> /dev/null || true
 	wait $d || true
+	d=
 	if [ $status -ne 0 ]; then
+		stop_children
 		cat "$work/load.err" "$work/daemon.log" >&2
 		echo "session $* failed" >&2
 		exit 1

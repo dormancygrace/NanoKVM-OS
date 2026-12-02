@@ -38,13 +38,13 @@ Completed component transactions refresh affected services through
 separate apply command is required. `nanokvm-bootloader` also updates the bootloader on the SD card. It verifies the written file and
 keeps `/boot/fip.prev` for recovery; see [bootloader updates](BOOT.md#updating-fipbin).
 
-## Updating a Stable 5.x device without internet access
+## Updating a Stable device without internet access
 
 1. On a connected computer, download `NanoKVM-OS-<tag>-offline.tar` from the
-   target stable OS release. Each archive updates the preceding public stable
-   version on the Stable channel. Beta devices use the online updater. The signed `base-version` file inside
-   the archive names the required version of the installed `nanokvm-release`
-   package. Apply successive deltas in order if you are several releases behind.
+   target stable OS release. The signed `minimum-version` file gives the oldest
+   supported `nanokvm-release`. An archive for 6.0.0 with a minimum of 5.3.0
+   can upgrade 5.3.0 or 5.4.0 directly. On 5.1.2, first install a compatible
+   intermediate release. Beta devices use the online updater.
 2. Open **Settings → System → Updates → Install update from file** on the
    NanoKVM. Choose the intact tar file and confirm its name. The upload
    progress is followed by the usual package installation log.
@@ -54,7 +54,8 @@ The archive targets new or changed NanoKVM OS components and bundled modules.
 It includes an Alpine package only when the base installation needs it to meet
 the dependencies of those components or their libraries. APK reuses installed
 libraries that already meet the requirements. Before installation the updater
-verifies the archive signature, base version, target channel and APK transaction. It reports missing dependencies or conflicting local packages in
+verifies the archive signature, supported version range, channel and APK transaction.
+It reports missing dependencies or conflicting local packages in
 the update log. Allow space on the system partition for the upload, unpacking
 and installation. Package-only hotfixes on Pages have no GitHub release archive.
 
@@ -65,14 +66,21 @@ device can use the same archive as a local APK repository. On a trusted
 computer, verify the archive against the SHA-256 published with the release,
 extract it into an empty directory, and copy the directory to private system
 storage on the NanoKVM (for example `/root/offline-update`). Use a newer
-stable 5.x release on the Stable channel. In an SSH session on the NanoKVM,
-check that the archive starts at the installed release, then preview the transaction:
+stable release on the Stable channel. In an SSH session on the NanoKVM,
+check the supported version range, then preview the transaction:
 
 ```sh
 cd /root/offline-update || exit 1
-base=$(cat base-version) || exit 1
+minimum=$(cat minimum-version) || exit 1
 installed=$(apk --no-network --repositories-file=/dev/null query --from=installed --fields=version --format=default nanokvm-release)
-[ "$installed" = "Version: $base" ] || { echo "This archive requires nanokvm-release $base"; exit 1; }
+installed=${installed#Version: }
+set -- nanokvm-release-*.apk
+[ "$#" -eq 1 ] && [ -f "$1" ] || exit 1
+target=${1#nanokvm-release-}
+target=${target%.apk}
+case "$installed" in *'_'*|'') exit 1 ;; esac
+case "$(apk version -t "$installed" "$minimum")" in '='|'>') ;; *) echo "Requires NanoKVM OS $minimum or newer"; exit 1 ;; esac
+[ "$(apk version -t "$installed" "$target")" = '<' ] || exit 1
 # Use the already installed NanoKVM packages as the upgrade targets.
 set -- $(apk --no-network --repositories-file=/dev/null query --from=installed --fields=name --format=default 'nanokvm' 'nanokvm-*' | sed -n 's/^Name: //p')
 [ "$#" -gt 0 ] || exit 1
@@ -214,7 +222,7 @@ removed.
 
 ## Package publication and retention
 
-Public stable 5.x releases with offline-update support include the signed offline bundle, corresponding source, checksums,
+Public stable releases with offline-update support include the signed offline bundle, corresponding source, checksums,
 and, when built, the SD image and stock migration archive. APKs, indexes and
 the downloads of packages released on their own live on GitHub Pages. Their
 version tags reserve package revisions without creating GitHub Releases. The

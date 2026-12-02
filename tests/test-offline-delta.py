@@ -16,12 +16,19 @@ def release(tag, *, draft=False):
 
 # Pages-only v5.0.2 has no public release. v5.0.3 must work from v5.0.1.
 releases = [release('v4.3.2'), release('v5.0.1'), release('v5.0.3-beta'), release('v5.0.3', draft=True)]
-assert delta.previous_public(releases, 'v5.0.3')['tag_name'] == 'v5.0.1'
-assert delta.previous_public(releases, 'v5.0.3-beta.1') is None
-assert delta.previous_public(releases, 'v5.0.4-beta') is None
-assert delta.previous_public([release('v5.0.0-beta')], 'v5.0.0') is None
-assert delta.previous_public([*releases, release('v5.0.3')], 'v5.0.4')['tag_name'] == 'v5.0.3'
-assert delta.previous_public(releases, 'v5.0.0') is None
+assert [r['tag_name'] for r in delta.supported_bases(releases, 'v5.0.3')] == ['v5.0.1']
+assert not delta.supported_bases(releases, 'v5.0.3-beta.1')
+assert not delta.supported_bases(releases, 'v5.0.0')
+releases += [release(t) for t in ('v5.1.2', 'v5.4.0', 'v5.3.0', 'v5.4.1-beta')]
+assert [r['tag_name'] for r in delta.supported_bases(releases, 'v6.0.0', 'v5.3.0')] == ['v5.3.0', 'v5.4.0']
+for invalid in ('v4.3.2', 'v5.4.1-beta', 'v5.9.9', 'v6.0.0'):
+    try:
+        delta.supported_bases(releases, 'v6.0.0', invalid)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError(f'accepted invalid minimum: {invalid}')
+
 
 with tempfile.TemporaryDirectory() as directory:
     work = Path(directory)

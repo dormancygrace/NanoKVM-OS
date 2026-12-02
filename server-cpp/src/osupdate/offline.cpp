@@ -103,9 +103,9 @@ Error extract_repository(const fs::path &bundle, const fs::path &repo, const fs:
 			dest.resize(length);
 			if (!in.read(dest.data(), dest.size())) return "truncated offline signature files";
 		} else {
-			if (name == "base-version" && length > 128) return "invalid offline base version";
+			if (name == "minimum-version" && length > 128) return "invalid offline minimum version";
 			if (name == "installed-db" && length > 256 * 1024) return "offline package inventory too large";
-			if (name != "Packages.adb" && name != "base-version" && name != "installed-db") {
+			if (name != "Packages.adb" && name != "minimum-version" && name != "installed-db") {
 				std::string package, version;
 				if (!name.ends_with(".apk") || !detail::apk_package_version(name.substr(0, name.size() - 4), package, version) ||
 				    !valid_package_name(package))
@@ -138,7 +138,7 @@ Error extract_repository(const fs::path &bundle, const fs::path &repo, const fs:
 		auto padding = (512 - length % 512) % 512;
 		if (!in.read(buf.data(), padding) || !zero({buf.data(), static_cast<std::size_t>(padding)})) return "invalid offline archive padding";
 	}
-	if (!ended || !hashes.contains("Packages.adb") || !hashes.contains("base-version") ||
+	if (!ended || !hashes.contains("Packages.adb") || !hashes.contains("minimum-version") ||
 	    !hashes.contains("installed-db") || release.empty()) return "incomplete offline release";
 	std::string expected;
 	for (const auto &[name, hash] : hashes) expected += hash + "  " + name + "\n";
@@ -146,8 +146,20 @@ Error extract_repository(const fs::path &bundle, const fs::path &repo, const fs:
 	return {};
 }
 
-Error validate_plan(const std::string &plan, const std::string &from, const std::string &to, std::vector<std::string> &packages)
+bool stable_os_version(std::string_view version)
 {
+	for (const std::string_view separator : {".", ".", "-r"}) {
+		const auto n = version.find_first_not_of("0123456789");
+		if (!n || n == version.npos || !version.substr(n).starts_with(separator)) return false;
+		version.remove_prefix(n + separator.size());
+	}
+	return !version.empty() && version.find_first_not_of("0123456789") == version.npos;
+}
+
+Error validate_plan(const std::string &plan, const std::map<std::string, std::string> &installed,
+                    const std::map<std::string, std::string> &expected, const std::string &to, std::vector<std::string> &packages)
+{
+	auto projected = installed;
 	bool updates_release = false;
 	for (const auto &line : gostr::split(plan, "\n")) {
 		std::string action, name, change;
@@ -158,21 +170,35 @@ Error validate_plan(const std::string &plan, const std::string &from, const std:
 		if (action != "Upgrading" && action != "Installing" && action != "Reinstalling" && action != "Updating pinning")
 			return "offline update would " + action + " " + name + "; inspect installed packages before updating";
 		packages.push_back(name);
-		if (name == "nanokvm-release" && action == "Upgrading" && change == from + " -> " + to) updates_release = true;
+		if (action == "Installing") projected[name] = change;
+		if (action == "Upgrading") {
+			const auto arrow = change.find(" -> ");
+			if (arrow == change.npos) return "invalid offline APK upgrade plan";
+			projected[name] = change.substr(arrow + 4);
+			if (name == "nanokvm-release" && projected[name] == to) updates_release = true;
+		}
 	}
-	return updates_release ? Error{} : "installed package selections prevent this offline release from being applied";
+	if (!updates_release) return "installed package selections prevent this offline release from being applied";
+	for (const auto &[name, version] : expected) {
+		if (name != "nanokvm" && !name.starts_with("nanokvm-")) continue;
+		auto it = projected.find(name);
+		if (it != projected.end() && compare_apk_versions(it->second, version) < 0)
+			return "offline update requires " + name + " " + version + " but the package plan keeps " + it->second;
+	}
+	return {};
 }
 
 } // namespace
 
-Error offline_eligibility(const std::string &installed, const std::string &base_version, const std::string &target, const ChannelStatus &channel)
+Error offline_eligibility(const std::string &installed, const std::string &minimum, const std::string &target, const ChannelStatus &channel)
 {
-	if (!detail::apk_bare_version(base_version)) return "invalid offline base version";
-	if (!installed.starts_with("5.") || !target.starts_with("5.")) return "offline updates require an installed 5.x system and a 5.x release";
-	if (installed != base_version) return "this offline update requires nanokvm-release " + base_version + "; installed: " + installed;
-	if (compare_apk_versions(target, installed) <= 0) return "the offline release must be newer than the installed release";
-	if (!channel.offline_available() || prerelease(installed) || prerelease(target))
+	if (!channel.offline_available() || !stable_os_version(installed) || !stable_os_version(target))
 		return "Offline updates require Stable releases on the Stable channel";
+	if (!stable_os_version(minimum) || compare_apk_versions(minimum, "5.0.0-r0") < 0 ||
+	    compare_apk_versions(minimum, target) >= 0) return "invalid offline minimum version";
+	if (compare_apk_versions(installed, minimum) < 0)
+		return "This offline update requires NanoKVM OS " + minimum + " or newer; installed: " + installed;
+	if (compare_apk_versions(installed, target) >= 0) return "the offline release must be newer than the installed release";
 	return {};
 }
 
@@ -190,10 +216,10 @@ Error run_offline()
 	auto versions = installed_versions(e);
 	if (!versions) return e;
 	auto current = versions->find("nanokvm-release");
-	auto base_version = files::read((repo / "base-version").string());
-	if (!base_version || !base_version->ends_with('\n')) return "invalid offline base version";
-	base_version->pop_back();
-	if (auto err = offline_eligibility(current == versions->end() ? "" : current->second, *base_version, target, get_channel()); !err.empty())
+	auto minimum = files::read((repo / "minimum-version").string());
+	if (!minimum || !minimum->ends_with('\n')) return "invalid offline minimum version";
+	minimum->pop_back();
+	if (auto err = offline_eligibility(current == versions->end() ? "" : current->second, *minimum, target, get_channel()); !err.empty())
 		return err;
 
 	apkrun::Cmd cmd;
@@ -209,7 +235,10 @@ Error run_offline()
 	auto plan = apkrun::output_split(cmd);
 	if (!plan.ok) return "offline APK dependency check failed: " + gostr::trim_space(plan.stderr_output);
 	std::vector<std::string> packages;
-	if (auto err = validate_plan(plan.output, current->second, target, packages); !err.empty()) return err;
+	const auto expected = parse_installed_db(files::read((repo / "installed-db").string()).value_or(""));
+	auto release = expected.find("nanokvm-release");
+	if (release == expected.end() || release->second != target) return "offline target package inventory mismatch";
+	if (auto err = validate_plan(plan.output, *versions, expected, target, packages); !err.empty()) return err;
 
 	// Bound peak storage conservatively: allow all selected new files and 16 MiB for
 	// package metadata, before relying on space freed by replacing an older file.

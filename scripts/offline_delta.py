@@ -35,18 +35,21 @@ def packages(data, tag):
     return result
 
 
-def previous_public(releases, target):
+def supported_bases(releases, target, minimum=None):
     match = OS_TAG.fullmatch(target)
     if not match:
         raise ValueError(f'Invalid target tag: {target!r}')
-    if match[1] != "5" or match[4]:
-        return None
-    candidates = (r for r in releases
-                  if not r['draft'] and r.get('published_at')
-                  and (m := OS_TAG.fullmatch(r['tag_name'])) and m[1] == match[1]
-                  and not a.is_beta(r)
-                  and a.order(r) < a.order({'tag_name': target}))
-    return max(candidates, key=a.order, default=None)
+    if int(match[1]) < 5 or match[4]:
+        return []
+    eligible = sorted((r for r in releases if not r['draft'] and r.get('published_at')
+                       and (m := OS_TAG.fullmatch(r['tag_name'])) and int(m[1]) >= 5
+                       and not a.is_beta(r) and a.order(r) < a.order({'tag_name': target})), key=a.order)
+    if minimum is None:
+        return [r for r in eligible if OS_TAG.fullmatch(r['tag_name'])[1] == match[1]][-1:]
+    for i, release in enumerate(eligible):
+        if release['tag_name'] == minimum:
+            return eligible[i:]
+    raise ValueError(f'{target}: minimum {minimum!r} must be an earlier published Stable release (5.x or newer)')
 
 
 def signed_state(release, filename, work):
@@ -143,10 +146,21 @@ def roots_for(base, target):
 
 
 def prepare(target, installed, output):
-    previous = previous_public(inventory(), target)
-    if previous is None:
+    minimums = json.loads((KEYS.parent / 'offline-minimums.json').read_text())
+    bases = supported_bases(inventory(), target, minimums.get(target))
+    if not bases:
         print(f'{target}: no compatible public baseline; skipping offline delta')
         return
+    target_packages = packages(installed.read_bytes(), target)
+    for i, release in enumerate(bases):
+        directory = output / 'bases' / str(i)
+        directory.mkdir(parents=True)
+        base_version = prepare_base(release, target, target_packages, directory)
+        if i == 0:
+            (output / 'minimum-version').write_text(base_version + '\n')
+
+
+def prepare_base(previous, target, target_packages, output):
     tag = previous['tag_name']
     filename = f'NanoKVM-OS-{tag}-offline.tar'
     with tempfile.TemporaryDirectory() as temp:
@@ -159,16 +173,14 @@ def prepare(target, installed, output):
         raise ValueError('Invalid offline baseline')
     records = compact_db(body)
     base = packages(''.join(f'{p}={r["V"]}\n' for p, r in records.items()).encode(), tag)
-    target_packages = packages(installed.read_bytes(), target)
     roots = roots_for(records, target_packages)
     if not any(x.startswith('nanokvm-release=') for x in roots):
         raise ValueError('Missing target release package in delta')
-    output.mkdir()
     (output / 'world').write_bytes(world + b'\n')
     (output / 'installed').write_text(db_text(records))
-    (output / 'base-version').write_text(base['nanokvm-release'] + '\n')
     (output / 'roots').write_text('\n'.join(roots) + '\n')
     print(f'{tag} -> {target}: {len(roots)} changed NanoKVM packages')
+    return base['nanokvm-release']
 
 
 ACTION = re.compile(r'^\(\s*\d+/\s*\d+\) (Installing|Upgrading) ([^ ]+) \(([^()]*)\)$')
@@ -208,17 +220,31 @@ def index_record(package):
     return record
 
 
+def plan(directory):
+    union = set()
+    for base in (directory / 'bases').iterdir():
+        changed = plan_changes(base / 'plan')
+        coordinates = {f'{p}={v}' for p, v in changed.items()}
+        roots = set((base / 'roots').read_text().splitlines())
+        if not roots <= coordinates:
+            raise ValueError(f'Changes missing from APK plan: {sorted(roots - coordinates)}')
+        union.update(coordinates)
+    (directory / 'fetch').write_text(''.join(x + '\n' for x in sorted(union)))
+
+
 def finish(directory):
-    baseline = compact_db((directory/'installed').read_bytes())
-    changes = plan_changes(directory/'plan')
     index = [index_record(p) for p in json.loads((directory/'selected.json').read_text())['packages']]
-    if changes != plan_changes(directory / 'offline-plan'):
-        raise ValueError('Offline APK upgrade differs from the dependency plan')
-    if {p['P']: p['V'] for p in index} != changes:
-        raise ValueError('APK files differ from the planned transaction')
-    for record in index:
-        baseline[record['P']] = {k: v for k, v in record.items() if k in FIELDS}
-    (directory/'installed-db').write_bytes(encode_state((directory/'world').read_text(), baseline))
+    records = {(r['P'], r['V']): r for r in index}
+    if {f'{p}={v}' for p, v in records} != set((directory/'fetch').read_text().splitlines()):
+        raise ValueError('APK files differ from the planned package union')
+    for base in (directory / 'bases').iterdir():
+        if plan_changes(base/'plan') != plan_changes(base/'offline-plan'):
+            raise ValueError(f'Offline APK upgrade differs from the dependency plan for {base.name}')
+    floor = directory / 'bases' / '0'
+    baseline = compact_db((floor/'installed').read_bytes())
+    for name, version in plan_changes(floor/'offline-plan').items():
+        baseline[name] = records[name, version]
+    (directory/'installed-db').write_bytes(encode_state((floor/'world').read_text(), baseline))
 
 
 if __name__ == '__main__':
@@ -234,11 +260,6 @@ if __name__ == '__main__':
     if args.cmd == 'prepare':
         prepare(args.target, args.installed, args.output)
     elif args.cmd == 'plan':
-        changed = plan_changes(args.directory/'plan')
-        coordinates = {f'{p}={v}' for p, v in changed.items()}
-        roots = set((args.directory / 'roots').read_text().splitlines())
-        if not roots <= coordinates:
-            raise ValueError(f'Changes missing from APK plan: {sorted(roots - coordinates)}')
-        (args.directory / 'fetch').write_text(''.join(x + '\n' for x in sorted(coordinates)))
+        plan(args.directory)
     else:
         finish(args.directory)

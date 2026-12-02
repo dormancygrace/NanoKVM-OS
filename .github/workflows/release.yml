@@ -61,6 +61,7 @@ on:
       - scripts/sign-release.sh
       - scripts/build-offline-repository.sh
       - scripts/offline_delta.py
+      - firmware/alpine/offline-minimums.json
       - scripts/apk_resign.py
       - scripts/check-release-key.sh
       - scripts/alpine-signer.sh

@@ -127,17 +127,21 @@ if [ -d "$w/delta" ]; then
     as_root install -m 0644 "$repo/firmware/alpine/etc/apk/repositories.d/nanokvm-addons.list" "$root/work/addons.list"
     as_root install -m 0755 "$here/build-offline-repository.sh" "$root/work/build-offline-repository.sh"
     signer /bin/sh /work/build-offline-repository.sh plan
-    as_root cat "$root/work/delta/plan" > "$w/delta/plan"
+    for base in "$w/delta/bases"/*; do
+        as_root cat "$root/work/delta/bases/${base##*/}/plan" > "$base/plan"
+    done
     python3 "$here/offline_delta.py" plan "$w/delta"
     as_root install -m 0644 "$w/delta/fetch" "$root/work/delta/fetch"
     signer /bin/sh /work/build-offline-repository.sh fetch "$version"
-    as_root cat "$root/work/delta/offline-plan" > "$w/delta/offline-plan"
+    for base in "$w/delta/bases"/*; do
+        as_root cat "$root/work/delta/bases/${base##*/}/offline-plan" > "$base/offline-plan"
+    done
     as_root cat "$root/work/delta/selected.json" > "$w/delta/selected.json"
     python3 "$here/offline_delta.py" finish "$w/delta"
     as_root install -m 0644 "$w/delta/installed-db" "$root/work/offline/installed-db"
     (
         cd "$root/work/offline"
-        printf '%s\n' Packages.adb base-version installed-db *.apk | sort > "$w/files"
+        printf '%s\n' Packages.adb minimum-version installed-db *.apk | sort > "$w/files"
         xargs -a "$w/files" sha256sum -- > "$w/SHA256SUMS"
         openssl dgst -sha256 -sign "$eckey" -out "$w/SHA256SUMS.sig" "$w/SHA256SUMS"
         bundle=$out/release/NanoKVM-OS-$version-offline.tar

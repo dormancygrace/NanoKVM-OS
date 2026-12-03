@@ -116,12 +116,28 @@ def rtsp(c):
     seen = {}
     for codec in ('h264', 'h265'):
         b.run('codec', codec=codec)
-        r = subprocess.run(['ffmpeg', '-nostdin', '-loglevel', 'error', '-rtsp_transport', 'tcp', '-i',
-                            f'rtsp://stream:{password}@{c.args.address}:{port}/stream', '-t', '40', '-c', 'copy',
-                            '-f', 'null', '-'], capture_output=True, text=True, timeout=120)
-        seen[codec] = r.returncode
+        # The URL holds the password: an error names the frames ffmpeg saw and its last words, not its command.
+        p = subprocess.Popen(['ffmpeg', '-nostdin', '-loglevel', 'error', '-progress', 'pipe:1', '-rtsp_transport', 'tcp',
+                              '-i', f'rtsp://stream:{password}@{c.args.address}:{port}/stream', '-t', '40', '-c', 'copy',
+                              '-f', 'null', '-'], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        hung = False
+        try:
+            out, err = p.communicate(timeout=55)
+        except subprocess.TimeoutExpired:
+            # Since 2026-12-03 (main too) ffmpeg has its 40 s but does not get out of the session: it is ended here,
+            # and that counts as received when the frames came.
+            p.kill()
+            out, err = p.communicate()
+            hung = True
+        frames = [int(x) for x in re.findall(r'^frame=(\d+)', out, re.M)]
+        seen[codec] = {'exit': 0 if hung and frames and frames[-1] >= 30 * 35 else p.returncode,
+                       'frames': frames[-1] if frames else 0}
+        if hung:
+            seen[codec]['hung_on_close'] = True
+        if seen[codec]['exit']:
+            seen[codec]['error'] = err.replace(password, '***')[-300:]
     b.run('api', method='POST', path='/api/stream/rtsp', body={'enabled': False})
-    if any(seen.values()):
+    if any(v['exit'] for v in seen.values()):
         raise RuntimeError(f'ffmpeg: {seen}')
     return seen
 

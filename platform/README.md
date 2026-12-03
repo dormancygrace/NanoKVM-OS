@@ -391,7 +391,9 @@ components. Each component is reused only when its source files, upstream pins,
 CPU/toolchain configuration, dependencies and recorded output hashes still
 match. A web edit rebuilds the web component; a server edit rebuilds the server.
 Kernel changes also invalidate the modules, native libraries and other consumers
-of kernel headers. Shared build-script changes invalidate all components.
+of kernel headers. Shared build-script changes invalidate all components. Package,
+root filesystem and image recipes live in `package-steps.sh`; changing them
+preserves compiled components.
 
 The first build without a snapshot compiles everything. Subsequent builds restore
 finished outputs and small immutable kernel ABI exports. Pinned kernel sources

@@ -52,6 +52,8 @@ on:
     branches-ignore: [v4]
     paths:
       - .github/workflows/release.yml
+      - platform/package-steps.sh
+      - platform/packages.list
       - scripts/pages_store.py
       - .github/actions/**
       - scripts/next-release.py

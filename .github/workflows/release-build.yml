@@ -13,11 +13,13 @@ on:
   push:
     branches: [main]
     paths: ['**', '!docs/**', '!*.md', '!**/README.md', '!tests/**',
+            '!platform/package-steps.sh', '!platform/packages.list',
             '!.github/workflows/ci.yml',
             '!.github/workflows/codeql.yml']
   pull_request:
     branches-ignore: [v4]
     paths: ['**', '!docs/**', '!*.md', '!**/README.md', '!tests/**',
+            '!platform/package-steps.sh', '!platform/packages.list',
             '!.github/workflows/ci.yml',
             '!.github/workflows/codeql.yml']
   workflow_dispatch:

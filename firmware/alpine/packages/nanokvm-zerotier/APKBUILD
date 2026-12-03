@@ -15,19 +15,24 @@ url="https://github.com/zerotier/ZeroTierOne"
 arch="riscv64"
 license="MPL-2.0 AND BSD-3-Clause AND MIT AND Apache-2.0"
 depends="nanokvm-os>=4.2.0 libgcc libstdc++ openrc"
-makedepends="linux-headers"
+makedepends="linux-headers python3"
 install="$pkgname.post-upgrade $pkgname.pre-deinstall"
 source="zerotier-one-$_ztver.tar.gz::https://github.com/zerotier/ZeroTierOne/archive/refs/tags/$_ztver.tar.gz
 	zerotier-one.initd
 	cpp-httplib-0.15.3.LICENSE
 	0001-aes-ctr-hwcrypto.patch
 	0002-join-control-plane-threads.patch
+	0003-table-ghash-c906.patch
+	ghash-c906.LICENSE
 	"
 builddir="$srcdir/ZeroTierOne-$_ztver"
 
 prepare() {
 	default_prepare
-	cp "$startdir/../../../../platform/modules/hwcrypto/hwcrypto.h" node/hwcrypto.h
+	local repo="$startdir/../../../.."
+	cp "$repo/platform/modules/hwcrypto/hwcrypto.h" node/hwcrypto.h
+	python3 "$repo/firmware/cpu/go-crypto-c906/gen_ghash_table.py" \
+		--flavor openssl --tables 1 --name zt_ghash_blocks_c906 --output node/ghash-c906.S
 }
 
 build() {
@@ -53,6 +58,7 @@ package() {
 	install -Dm755 "$srcdir"/zerotier-one.initd "$pkgdir"/etc/init.d/zerotier-one
 	local licenses="$pkgdir"/usr/share/licenses/$pkgname
 	install -Dm644 LICENSE-MPL.txt "$licenses"/LICENSE-MPL.txt
+	install -Dm644 "$srcdir"/ghash-c906.LICENSE "$licenses"/ghash-c906.LICENSE
 	# The ext/ code compiled in or included (build-zerotier-addon.py derives
 	# this list from the build and refuses an unreviewed one).
 	install -Dm644 ext/miniupnpc/LICENSE "$licenses"/miniupnpc.LICENSE
@@ -81,4 +87,6 @@ c955fe75930cdecb806b766aa3ae07f18dd2b4ee772d69f20375e043bdd3473d8e12fe530cfb8663
 1f25c039257837a151b74d988758bd40c7a2e64267446816246a051476299b6499710c947596b1130be3c977db5bca93ac82c8b179f7e8ad89471a31fd3da384  cpp-httplib-0.15.3.LICENSE
 0edc5356e9545e95e413fec7ee9d5b726eb8c42ea598cd6b5b340b7f387d74e73505d793df5728ca5cfddcbf53bb486bac8d20f2756c52734fc1c528bd1c7f59  0001-aes-ctr-hwcrypto.patch
 5ba60fbd48447e3d6523d8eb33de8480016f6723b1206c6a5643ec9aeb7418d68b49325edfe7d15be77f8b5da5d8ffd403af18547b06550b58470238cee68e91  0002-join-control-plane-threads.patch
+606082b2fea265ec4158282e194b003c4fdd7e86208b81a02ae6f0b9e2594de99d43f8a82b6dcf85341bb3a1340b7b72344f29aced7da3031d2f5ed5033b3458  0003-table-ghash-c906.patch
+4f6dbb410437146c93db55e3f5047da68fa218561bd6ba80a129dcd8d86d5ce6bad0a53d4423ba602ccfafcfc4ecc9e6cf94f7a409f5b20b3526ef1643659205  ghash-c906.LICENSE
 "

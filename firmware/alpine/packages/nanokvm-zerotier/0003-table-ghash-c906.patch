@@ -1,0 +1,132 @@
+--- a/node/AES.cpp
++++ b/node/AES.cpp
+@@ -10,6 +10,8 @@
+ 
+ #include "Constants.hpp"
+ 
++#include <new>
++
+ #include <algorithm>
+ #include <fcntl.h>
+ #include <sys/ioctl.h>
+@@ -112,6 +114,47 @@
+ 
+ }	// anonymous namespace
+ 
++extern "C" void zt_ghash_blocks_c906(uint64_t acc[2], const uint64_t* table, const uint8_t* in, size_t blocks);
++
++const uint64_t* AES::prepareGHASH() const noexcept
++{
++	constexpr unsigned int words = 512;
++	auto* table = new (std::nothrow) uint64_t[words];
++	if (!table)
++		return nullptr;
++
++	uint64_t hi = p_k.sw.h[0], lo = p_k.sw.h[1];
++	table[0] = table[256] = 0;
++	for (unsigned int bit = 128; bit != 0; bit >>= 1) {
++		table[bit] = lo;
++		table[256 + bit] = hi;
++		const uint64_t reduction = (uint64_t(0) - (lo & 1)) & UINT64_C(0xe100000000000000);
++		lo = (hi << 63) | (lo >> 1);
++		hi = (hi >> 1) ^ reduction;
++	}
++	for (unsigned int bit = 2; bit < 256; bit <<= 1) {
++		for (unsigned int low = 1; low < bit; ++low) {
++			table[bit + low] = table[bit] ^ table[low];
++			table[256 + bit + low] = table[256 + bit] ^ table[256 + low];
++		}
++	}
++
++	uint64_t* published = nullptr;
++	if (_ghashTable.compare_exchange_strong(published, table, std::memory_order_acq_rel))
++		return table;
++	Utils::burn(table, words * sizeof(*table));
++	delete[] table;
++	return published;
++}
++
++void AES::clearGHASH() noexcept
++{
++	if (auto* table = _ghashTable.exchange(nullptr, std::memory_order_relaxed)) {
++		Utils::burn(table, 512 * sizeof(*table));
++		delete[] table;
++	}
++}
++
+ void AES::GMAC::update(const void* const data, unsigned int len) noexcept
+ {
+ 	const uint8_t* in = reinterpret_cast<const uint8_t*>(data);
+@@ -152,6 +195,22 @@
+ 		}
+ 	}
+ 
++	// Initialize one 4 KiB table only for keys that hash bulk payloads.
++	if (len >= 16) {
++		const auto* table = _aes._ghashTable.load(std::memory_order_acquire);
++		if (!table && len >= 256)
++			table = _aes.prepareGHASH();
++		if (table) {
++			uint64_t acc[2] = {Utils::ntoh(y1), Utils::ntoh(y0)};
++			const unsigned int blocks = len / 16;
++			zt_ghash_blocks_c906(acc, table, in, blocks);
++			y0 = Utils::hton(acc[1]);
++			y1 = Utils::hton(acc[0]);
++			in += blocks * 16;
++			len %= 16;
++		}
++	}
++
+ 	while (len >= 16) {
+ 		y0 ^= Utils::loadMachineEndian<uint64_t>(in);
+ 		y1 ^= Utils::loadMachineEndian<uint64_t>(in + 8);
+--- a/node/AES.hpp
++++ b/node/AES.hpp
+@@ -26,6 +26,8 @@
+ #define ZT_INLINE inline
+ #endif
+ 
++#include <atomic>
++
+ namespace ZeroTier {
+ 
+ /**
+@@ -71,6 +73,8 @@
+ 
+ 	ZT_INLINE ~AES()
+ 	{
++		if (_ghashTable.load(std::memory_order_relaxed))
++			clearGHASH();
+ 		Utils::burn(&p_k, sizeof(p_k));
+ 	}
+ 
+@@ -81,6 +85,8 @@
+ 	 */
+ 	ZT_INLINE void init(const void* const key) noexcept
+ 	{
++		if (_ghashTable.load(std::memory_order_relaxed))
++			clearGHASH();
+ #ifdef ZT_AES_AESNI
+ 		if (likely(Utils::CPUID.aes)) {
+ 			p_init_aesni(reinterpret_cast<const uint8_t*>(key));
+@@ -542,6 +548,11 @@
+ 	};
+ 
+   private:
++	// Peers share their keyed AES objects between packet workers.
++	mutable std::atomic<uint64_t*> _ghashTable{nullptr};
++	const uint64_t* prepareGHASH() const noexcept;
++	void clearGHASH() noexcept;
++
+ 	static const uint32_t Te0[256];
+ 	static const uint32_t Te4[256];
+ 	static const uint32_t Td0[256];
+--- a/objects.mk
++++ b/objects.mk
+@@ -1,5 +1,6 @@
+ CORE_OBJS=\
+ 	node/AES.o \
++	node/ghash-c906.o \
+ 	node/AES_aesni.o \
+ 	node/AES_armcrypto.o \
+ 	node/ECC.o \

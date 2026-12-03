@@ -18,6 +18,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import urllib.request
@@ -28,6 +29,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PKG = ROOT / 'firmware/alpine/packages/nanokvm-zerotier'
 NAME = 'nanokvm-zerotier'
 HWCRYPTO_HEADER = Path('platform/modules/hwcrypto/hwcrypto.h')
+GHASH_GENERATOR = Path('firmware/cpu/go-crypto-c906/gen_ghash_table.py')
 
 # Code under ext/ that the agent may compile in or include, with its license
 # file and SPDX identifier. An ext/ directory that a build uses and that is
@@ -190,6 +192,9 @@ def main():
         subprocess.run(['patch', '--batch', '--fuzz=0', '-p1', '-i', str(patch)],
                        cwd=tree, check=True)
     shutil.copyfile(ROOT / HWCRYPTO_HEADER, tree / 'node/hwcrypto.h')
+    subprocess.run([sys.executable, str(ROOT / GHASH_GENERATOR), '--flavor', 'openssl',
+                    '--tables', '1', '--name', 'zt_ghash_blocks_c906',
+                    '--output', str(tree / 'node/ghash-c906.S')], check=True)
 
     # The C906 profile without unconditional vector code, as for OpenSSL:
     # ZeroTier's crypto is portable C++.
@@ -223,7 +228,7 @@ def main():
     unknown = sorted(ext - EXT_LICENSES.keys())
     if unknown:
         raise SystemExit('ext/ code without a reviewed license entry: ' + ', '.join(unknown))
-    licenses = {'MPL-2.0'} | {EXT_LICENSES[name][1] for name in ext}
+    licenses = {'MPL-2.0', 'BSD-3-Clause'} | {EXT_LICENSES[name][1] for name in ext}
 
     payload = root / 'payload'
 
@@ -239,6 +244,10 @@ def main():
     install(PKG / 'zerotier-one.initd', 'etc/init.d/zerotier-one', 0o755)
     share = f'usr/share/licenses/{NAME}'
     install(tree / 'LICENSE-MPL.txt', f'{share}/LICENSE-MPL.txt')
+    ghash_license = PKG / 'ghash-c906.LICENSE'
+    if hashlib.sha512(ghash_license.read_bytes()).hexdigest() != sums[ghash_license.name]:
+        raise SystemExit(f'{ghash_license}: sha512 does not match the recipe')
+    install(ghash_license, f'{share}/{ghash_license.name}')
     for name in sorted(ext):
         license_file, spdx = EXT_LICENSES[name]
         src = tree / 'ext' / name / license_file
@@ -270,7 +279,7 @@ def main():
     # NanoKVM modifications are available.
     source = {
         'upstream': url, 'upstream_sha512': digest, 'upstream_version': ztver,
-        'modifications': patches, 'extra_sources': [HWCRYPTO_HEADER.as_posix()],
+        'modifications': patches, 'extra_sources': [HWCRYPTO_HEADER.as_posix(), GHASH_GENERATOR.as_posix()],
         'build': 'make one ZT_NONFREE=0 ZT_SSO_SUPPORTED=0',
         'ext': sorted(ext), 'packaging': args.source_url or 'local build',
         'package_version': package_version,

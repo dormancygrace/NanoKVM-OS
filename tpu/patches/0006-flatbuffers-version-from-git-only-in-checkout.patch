@@ -1,0 +1,27 @@
+Subject: [PATCH] flatbuffers: only describe Git checkouts
+
+The pinned TPU source archive has no Git metadata. Keep the empty
+archive version without invoking git describe on it.
+
+--- a/flatbuffers/CMake/Version.cmake
++++ b/flatbuffers/CMake/Version.cmake
+@@ -1,10 +1,13 @@
+ find_program(GIT git)
+-execute_process(
+-    COMMAND ${GIT} describe
+-    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+-    OUTPUT_VARIABLE GIT_DESCRIBE_DIRTY
+-    OUTPUT_STRIP_TRAILING_WHITESPACE
+-)
++set(GIT_DESCRIBE_DIRTY "")
++if(GIT AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.git")
++    execute_process(
++        COMMAND ${GIT} describe
++        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
++        OUTPUT_VARIABLE GIT_DESCRIBE_DIRTY
++        OUTPUT_STRIP_TRAILING_WHITESPACE
++    )
++endif()
+ string(REGEX REPLACE "^v([0-9]+)\\..*" "\\1" VERSION_MAJOR "${GIT_DESCRIBE_DIRTY}")
+ string(REGEX REPLACE "^v[0-9]+\\.([0-9]+).*" "\\1" VERSION_MINOR "${GIT_DESCRIBE_DIRTY}")
+ string(REGEX REPLACE "^v[0-9]+\\.[0-9]+\\.([0-9]+).*" "\\1" VERSION_PATCH "${GIT_DESCRIBE_DIRTY}")

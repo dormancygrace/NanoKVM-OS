@@ -1,0 +1,16 @@
+Subject: [PATCH] Return after reporting an invalid arithmetic-table index
+
+--- a/src/jdmarker.c
++++ b/src/jdmarker.c
+@@ -407,8 +407,10 @@
+ 
+     TRACEMS2(cinfo, 1, JTRC_DAC, index, val);
+ 
+-    if (index < 0 || index >= (2 * NUM_ARITH_TBLS))
++    if (index < 0 || index >= (2 * NUM_ARITH_TBLS)) {
+       ERREXIT1(cinfo, JERR_DAC_INDEX, index);
++      return FALSE;
++    }
+ 
+     if (index >= NUM_ARITH_TBLS) { /* define AC table */
+       cinfo->arith_ac_K[index - NUM_ARITH_TBLS] = (UINT8)val;

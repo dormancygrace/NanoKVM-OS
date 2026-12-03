@@ -141,14 +141,6 @@ std::optional<Error> lock_acquire(const std::string &id, bool &acquired)
 	e.session_id = lock_owner;
 	return e;
 }
-bool lock_renew(const std::string &id)
-{
-	if (id.empty()) return false;
-	std::lock_guard lock(lock_mu);
-	if (lock_owner != id) return false;
-	lock_expires = Steady::now() + lock_duration;
-	return true;
-}
 // A chat connection's hold of the lock: a token that a later holder (also a reconnect of the same chat) replaces,
 // so that a connection going away releases only its own hold.
 std::uint64_t lock_token = 0, lock_counter = 0;
@@ -302,22 +294,6 @@ std::unique_ptr<Operation> begin_operation(bool timed)
 std::mutex admit_mu;
 bool stopping = false;
 
-std::optional<Error> control_operation_error(const control::Cancel &c)
-{
-	std::string cause = c.cause();
-	if (cause.empty()) return std::nullopt;
-	if (cause == cause_mode_switch) return make_error(code_mode_conflict, "agent control operation canceled because the control mode is switching");
-	if (cause == cause_timeout) return make_error(code_invalid_action, "agent control operation exceeded the 35 second limit");
-	return make_error(code_invalid_action, "agent control operation was canceled");
-}
-std::optional<Error> wait_operation(const control::Cancel &c, std::chrono::milliseconds delay)
-{
-	if (auto e = control_operation_error(c)) return e;
-	if (delay.count() <= 0) return std::nullopt;
-	if (!c.sleep(delay)) return control_operation_error(c);
-	return std::nullopt;
-}
-
 // Capture leases of running tasks.
 std::mutex lease_mu;
 std::map<std::string, std::function<void()>> leases;
@@ -345,14 +321,6 @@ Error control_write_error(control::Mode expected)
 		}
 	}
 	return make_error(code, message);
-}
-
-std::unique_ptr<control::Hold> acquire_control(Error &err)
-{
-	std::string error;
-	auto hold = control::acquire_write(control::Mode::agent, error);
-	if (!hold) err = control_write_error(control::Mode::agent);
-	return hold;
 }
 
 void release_capture_lease(const std::string &key)

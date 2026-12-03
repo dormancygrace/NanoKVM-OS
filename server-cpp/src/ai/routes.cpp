@@ -628,16 +628,6 @@ http::Handler blocking(void (*handler)(http::Request &, http::Response &))
 	};
 }
 
-http::CheckedHandler loopback(void (*handler)(http::Request &, http::Response &))
-{
-	auto run = blocking(handler);
-	return {[run](http::Request &req, http::Response &res) {
-		        if (!internal_caller(req)) return api::plain_json(res, 401, "unauthorized");
-		        run(req, res);
-	        },
-	        internal_caller};
-}
-
 void serve_mcp(http::Request &req, http::Response &res)
 {
 	mcp::HttpRequest r;

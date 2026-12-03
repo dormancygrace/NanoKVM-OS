@@ -204,7 +204,10 @@ def input_session(c, secs=None):
                 out.update(c.bridge.run('input_stop', timeout=30))
                 stopped = True
             except BaseException:
+                # The tab did not confirm: the server must be gone (its HID writes with it) before the grab goes.
+                # If that cannot be confirmed, the grab stays and the failure is reported.
                 c.device.service(SERVICE, 'stop')
+                c.device.wait_gone('NanoKVM-Server')
                 stopped = True
                 raise
     finally:

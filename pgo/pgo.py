@@ -11,6 +11,7 @@
 """
 
 import argparse
+import ctypes
 import datetime
 import hashlib
 import json
@@ -190,16 +191,20 @@ def record(args):
         raise SystemExit('no scenario to run')
     run_dir = Path(args.run)
     (run_dir / 'scenarios').mkdir(parents=True, exist_ok=True)
+    recover_old(run_dir)
     bins = programs(comp, args.build)
     meta_path = run_dir / 'run.json'
     meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}
     build_ids = {t: sha256(p) for t, p in bins.items()}
     if meta and meta.get('programs') != build_ids:
         raise SystemExit(f'{run_dir} holds counters of another build: a run is one instrumented build')
-    # The commit the instrumented build was made from: the one checked out here (a recording names it).
-    meta.update(component=comp.NAME, kind=comp.KIND, programs=build_ids, source=meta.get('source') or git('rev-parse', 'HEAD'),
-                source_dirty=bool(git('status', '--porcelain', '--untracked-files=no')))
-    meta_path.write_text(json.dumps(meta, indent=2) + '\n')
+    # The commit the instrumented build was made from, and whether the checkout had changes then: taken when the
+    # run starts with its build and kept as they are for every later part of the run (the same build; what is
+    # checked out now says nothing about how that build was made).
+    if not meta:
+        meta = dict(component=comp.NAME, kind=comp.KIND, programs=build_ids, source=git('rev-parse', 'HEAD'),
+                    source_dirty=bool(git('status', '--porcelain', '--untracked-files=no')))
+        meta_path.write_text(json.dumps(meta, indent=2) + '\n')
 
     dev, br = connect(args) if getattr(comp, 'BROWSER', True) else (device.Device(shlex.split(args.ssh)), None)
     ctx = Context(args, dev, br, host, audio_host)
@@ -245,21 +250,38 @@ def record(args):
     print(f'counters in {run_dir}/scenarios; next: pgo.py merge {comp.NAME} --run {run_dir}')
 
 
+def _exchange(a, b):
+    """Swaps two directory entries atomically (renameat2 RENAME_EXCHANGE): at every moment each name holds a whole
+    recording."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    AT_FDCWD, RENAME_EXCHANGE = -100, 2
+    if libc.renameat2(AT_FDCWD, os.fsencode(a), AT_FDCWD, os.fsencode(b), RENAME_EXCHANGE) != 0:
+        e = ctypes.get_errno()
+        raise OSError(e, os.strerror(e), str(a))
+
+
 def replace_dir(new, out):
-    """new in place of out (same file system), the previous out put back if that fails."""
-    old = out.with_name(f'.{out.name}.old')
-    if old.exists():
-        shutil.rmtree(old)
+    """new in place of out (same file system). With out present the two are exchanged in one step, then the
+    previous recording (now at new) is removed: an interruption leaves either the previous or the new recording at
+    out, never neither."""
     if out.exists():
-        out.rename(old)
-    try:
+        _exchange(new, out)
+        shutil.rmtree(new)
+    else:
         new.rename(out)
-    except BaseException:
-        if old.exists():
-            old.rename(out)
-        raise
-    if old.exists():
-        shutil.rmtree(old)
+
+
+def recover_old(run_dir):
+    """A .NAME.old left by an earlier recorder that was interrupted between its two renames: back to NAME when NAME
+    is missing (it is the last whole recording), removed otherwise."""
+    for old in (run_dir / 'scenarios').glob('.*.old'):
+        name = old.name[1:-len('.old')]
+        target = old.with_name(name)
+        if target.exists():
+            shutil.rmtree(old)
+        else:
+            old.rename(target)
+            print(f'recovered {target} from an interrupted recording', flush=True)
 
 
 def scenario_profiles(comp, run_dir, tmp):
@@ -288,6 +310,7 @@ def merge(args):
     comp = components.load(args.component)
     run_dir = Path(args.run)
     meta = json.loads((run_dir / 'run.json').read_text())
+    recover_old(run_dir)
     weights = {s.name: s.weight for s in comp.SCENARIOS}
     manifest_path = ROOT / comp.MANIFEST
     old_manifest = manifest_path.read_text() if manifest_path.exists() else None

@@ -22,12 +22,15 @@ the same weighting, the same record of how a profile was made, and the same chec
    that silently did not happen: a stream with no frames, a paste the device refused or a read with the wrong
    digest fails the scenario, as does input sent without the input lease, too few reports, or control lost on the
    way; `merge` takes only scenarios that finished (with their `result.json`). A scenario recorded again replaces
-   the previous recording only once the new one is complete. It makes
+   the previous recording only once the new one is complete, in one atomic exchange of the two directories, so an
+   interruption leaves one whole recording under the scenario's name. It makes
    the new profile and manifest before it replaces either, so a failed merge leaves the previous pair.
 2. **One instrumented build, one run.** The instrumented build is put on a device and each scenario runs on its
    own: the program starts with empty counters, the scenario runs, the program stops and its counters are
    fetched. A run is one build: counters of different builds do not add up (a function that changed between them
-   has different counters), so a profile is always recorded whole, never patched scenario by scenario.
+   has different counters), so a profile is always recorded whole, never patched scenario by scenario. The run's
+   `run.json` names the commit the build was made from and whether the checkout had changes, taken once when the
+   run starts and kept for its later parts.
 3. **Weights.** Each scenario's counters are brought to the same total and multiplied by its weight, then all
    are added (`profiles.py`). A weight is the share of a device's running time the scenario stands for in normal
    use, not how long it ran during the recording; a scenario runs only as long as its steady state needs.

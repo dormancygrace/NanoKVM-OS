@@ -99,7 +99,8 @@ class Device:
         to restore, and then nothing on the device may be removed either."""
         paths = list(paths)
         quoted = ' '.join(shlex.quote(p) for p in paths)
-        present = self.run(f'for p in {quoted}; do [ -e "$p" ] && echo "$p"; done; true').split()
+        # -L too: a symbolic link whose target is missing is still an entry to keep (tar saves the link itself).
+        present = self.run(f'for p in {quoted}; do {{ [ -e "$p" ] || [ -L "$p" ]; }} && echo "$p"; done; true').split()
         d = Path(tempfile.mkdtemp(prefix='nkos-pgo-state-'))  # 0700
         tar = d / 'state.tar'
         try:

@@ -4,7 +4,7 @@
   "profile": "server.gcda.tar.xz",
   "recorded": {
     "source": "0c47fa3f9bfc97228129f125a3bb9a02ef288a8a",
-    "source_dirty": false,
+    "source_dirty": true,
     "build": {
       "/kvmapp/server/NanoKVM-Server": "374db341cef410d7db6924680309fa232a4bc1070030d473b6541a72debdfefa",
       "/usr/sbin/nkos-torrent": "d7096bad4e398e8223bbb5bb6502492b31954239db96e832fd4edfcaa64db98c"

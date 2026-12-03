@@ -1,8 +1,9 @@
 import { existsSync, readFileSync } from 'node:fs';
+import { env } from 'node:process';
 import { fileURLToPath } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import { defineConfig, normalizePath, type Plugin } from 'vite';
+import { createLogger, defineConfig, normalizePath, type Plugin } from 'vite';
 
 // MSW's service worker is only needed with `--mode mocked`. It lives outside
 // public/ so that production builds do not ship it; this plugin serves it
@@ -109,7 +110,15 @@ const codeSplitting = {
   ]
 };
 
-export default defineConfig(({ mode }) => ({
+function fatalWarning(message: string): never {
+  throw new Error(message);
+}
+
+export default defineConfig(({ command, mode }) => ({
+  customLogger:
+    command === 'build' && env.NANOKVM_WERROR !== '0'
+      ? { ...createLogger(), warn: fatalWarning, warnOnce: fatalWarning }
+      : undefined,
   plugins: [react(), tailwindcss(), ...(mode === 'mocked' ? [mockServiceWorker()] : [])],
   resolve: {
     tsconfigPaths: true

@@ -56,7 +56,7 @@ diff --git a/aic8800_fdrv/aicwf_sdio.c b/aic8800_fdrv/aicwf_sdio.c
  static int aicwf_sdio_bus_txdata(struct device *dev, struct sk_buff *pkt)
  {
      uint prio;
-@@ -2003,7 +2010,8 @@
+@@ -2003,9 +2010,10 @@
  
      atomic_inc(&sdiodev->tx_priv->tx_pktcnt);
      spin_unlock_bh(&sdiodev->tx_priv->txqlock);
@@ -67,6 +67,8 @@ diff --git a/aic8800_fdrv/aicwf_sdio.c b/aic8800_fdrv/aicwf_sdio.c
 -	flowctrl:
 +flowctrl:
  #ifdef CONFIG_TX_NETIF_FLOWCTRL
+ 	spin_lock_irqsave(&sdiodev->tx_flow_lock, flags);
+ 	if (atomic_read(&sdiodev->tx_priv->tx_pktcnt) >= tx_fc_high_water) {
 diff --git a/aic8800_fdrv/rwnx_tx.c b/aic8800_fdrv/rwnx_tx.c
 --- a/aic8800_fdrv/rwnx_tx.c
 +++ b/aic8800_fdrv/rwnx_tx.c

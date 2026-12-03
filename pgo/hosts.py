@@ -7,7 +7,7 @@ pointer and plays into the sound card. Two kinds:
   ssh:USER@HOST[:PORT][,key=PATH]
                          a Linux computer (a virtual machine with the NanoKVM passed through will do, except for
                          audio: VirtualBox does not pass an isochronous stream). Needs blockdev, sha256sum,
-                         openvt and, for audio, speaker-test (alsa-utils). sshexe: instead of ssh: reaches it
+                         evtest (input) and, for audio, speaker-test (alsa-utils). sshexe: instead of ssh: reaches it
                          through Windows' ssh.exe from WSL (key=: a Windows path).
   windows                the Windows computer this recorder runs on (WSL): audio only, a tone played into the
                          NanoKVM's sound card by name; the default output is not changed.
@@ -109,26 +109,34 @@ class SshHost:
         return self.run(f'echo 3 > /proc/sys/vm/drop_caches; sha256sum {dev}').split()[0]
 
     def input_sink(self, on):
-        """Switches the host's console to a terminal that discards what is typed (on), or back to the one that was in
-        front (off). Input must not start unless the discarding terminal is in front: what is typed would reach the
-        console that was."""
-        if on:
-            self.vt = self.run('fgconsole').strip()
-            # The terminal keeps a moving picture (random text twice a second) while it swallows what is typed.
-            self.run("set -e; rm -f /run/nkos-pgo-sink.pid; openvt -s -c 9 -- sh -c 'echo $$ > /run/nkos-pgo-sink.pid; "
-                     "stty -echo; (while :; do head -c 1500 /dev/urandom | base64 -w 120; sleep 0.5; done) & "
-                     "echo $! >> /run/nkos-pgo-sink.pid; exec cat > /dev/null'")
-            for _ in range(20):
-                ready = self.run('[ "$(fgconsole)" = 9 ] && [ -f /run/nkos-pgo-sink.pid ] && '
-                                 'p=$(head -n 1 /run/nkos-pgo-sink.pid) && grep -q "^cat" /proc/$p/cmdline 2>/dev/null '
-                                 '&& echo ready; true').strip()
-                if ready:
-                    return
-                time.sleep(0.5)
+        """Takes the NanoKVM's keyboard and pointer away from the host's console (on), or gives them back (off). Each
+        of its input devices is grabbed (EVIOCGRAB, evtest --grab) by a process that discards the events: the host's
+        kernel still reads every report (the server's HID path does all its work), but nothing typed reaches a
+        console or a program. Input must not start unless every device is grabbed."""
+        if not on:
+            self.run('[ -f /run/nkos-pgo-grab.pids ] && kill $(cat /run/nkos-pgo-grab.pids) 2>/dev/null; '
+                     'rm -f /run/nkos-pgo-grab.pids /run/nkos-pgo-grab-*.log; true')
+            return
+        if not self.run('command -v evtest || true').strip():
+            raise RuntimeError('the host has no evtest (Alpine: apk add evtest, community): no input is sent')
+        devices = []
+        for _ in range(20):
+            devices = self.run('for e in /sys/class/input/event*; do grep -q NanoKVM "$e/device/name" 2>/dev/null && '
+                               'echo "/dev/input/${e##*/}"; done; true').split()
+            if devices:
+                break
+            time.sleep(0.5)
+        if not devices:
+            raise RuntimeError('the host shows no NanoKVM input device: no input is sent')
+        starts = '; '.join(f'setsid evtest --grab {d} > /run/nkos-pgo-grab-{i}.log 2>&1 < /dev/null & echo $! >> /run/nkos-pgo-grab.pids'
+                           for i, d in enumerate(devices))
+        self.run(f'rm -f /run/nkos-pgo-grab.pids; {starts}; sleep 1')
+        check = self.run('n=0; for p in $(cat /run/nkos-pgo-grab.pids); do kill -0 $p 2>/dev/null || n=$((n+1)); done; '
+                         'grep -l "grabbed by another" /run/nkos-pgo-grab-*.log >/dev/null 2>&1 && n=$((n+1)); '
+                         'for f in /run/nkos-pgo-grab-*.log; do grep -q "^Testing" "$f" || n=$((n+1)); done; echo $n').strip()
+        if check != '0':
             self.input_sink(False)
-            raise RuntimeError('the host did not bring up its discarding terminal (VT 9): no input is sent')
-        self.run(f'chvt {shlex.quote(self.vt or "1")}; [ -f /run/nkos-pgo-sink.pid ] && kill $(cat /run/nkos-pgo-sink.pid); '
-                 'rm -f /run/nkos-pgo-sink.pid; true')
+            raise RuntimeError(f'the host did not grab all of {devices}: no input is sent')
 
     def play_audio(self, secs):
         self.run(f'timeout {int(secs)} speaker-test -D plughw:NanoKVM -c 2 -r 48000 -t sine -f 440 >/dev/null 2>&1; true',

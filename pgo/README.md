@@ -76,8 +76,9 @@ is how hot it is next to the rest.
   machine with the NanoKVM passed through will do; `,key=PATH` names the SSH key, and `sshexe:` instead of `ssh:`
   goes through Windows' ssh.exe, for a virtual machine whose port WSL cannot reach). The drive is looked for among
   the host's USB disks only, so a virtual machine booted from a DVD of the same image is not read instead. Its
-  console is switched to a terminal that discards what is typed while input runs; input starts only once that
-  terminal is in front, and the one that was in front comes back after. VirtualBox does not pass the USB audio stream, so the `audio` scenario needs a physical
+  NanoKVM's keyboard and pointer are grabbed while input runs (`evtest --grab`, which the host needs): its kernel
+  reads every report, but nothing typed reaches a console or a program; input starts only once every device is
+  grabbed. VirtualBox does not pass the USB audio stream, so the `audio` scenario needs a physical
   computer: `--audio-host windows` plays a tone into the NanoKVM from the Windows computer the recorder runs on
   (WSL), without changing its default output. A run can be done in parts (`--only`, the same `--run` directory and
   build), for instance the audio scenario with the NanoKVM attached to the PC and the rest with it attached to a

@@ -124,8 +124,8 @@ def rtsp(c):
         try:
             out, err = p.communicate(timeout=55)
         except subprocess.TimeoutExpired:
-            # Since 2026-12-03 (main too) ffmpeg has its 40 s but does not get out of the session: it is ended here,
-            # and that counts as received when the frames came.
+            # On 2026-12-03 between about 14:50 and 15:30 ffmpeg had its 40 s but did not leave the session, with
+            # main's server as well (not before nor after): it is ended here, and counts when the frames came.
             p.kill()
             out, err = p.communicate()
             hung = True

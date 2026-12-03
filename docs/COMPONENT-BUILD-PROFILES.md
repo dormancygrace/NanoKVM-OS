@@ -84,6 +84,25 @@ emit legacy RVV 0.7.1.
   downloaded, the same memory: -O3. live555 (RTSP) took 9.21, 9.11 and 9.16
   ticks per second of RTSP at -Os, -O2 and -O3, five rounds, with the same
   memory: it stays at the server's -O2.
+- The result (2026-12-03, `pgo.py measure`, three rotated rounds, a moving
+  picture, the NanoKVM attached to a virtual machine for input): this
+  configuration with its profile against main (dfe3c0ee, its own profile) and
+  against the same configuration without a profile. Per unit of work, CPU ticks
+  of NanoKVM-Server (nkos-torrent for the torrent):
+
+  | | this | main | no profile |
+  |---|---|---|---|
+  | Direct H.265, per 100 frames | 16.54 | 16.62 | 17.19 |
+  | WebRTC H.264, per 100 frames | 75.56 | 76.54 | 77.25 |
+  | MJPEG, per second | 19.28 | 20.15 | 22.68 |
+  | RTSP, per second | 8.81 | 8.56 | 8.73 |
+  | input during Direct, per second | 16.03 | 16.42 | 16.74 |
+  | nkos-torrent, per MB | 10.02 | 10.83 | 10.51 |
+  | server RSS mean, MB | 20.8-23.5 | 21.4-24.0 | 23.1-26.2 |
+  | server code resident (RssFile), MB | 12.6-13.1 | 13.7-14.3 | 15.6-16.4 |
+  | NanoKVM-Server / nkos-torrent on disk, MB | 7.83 / 2.33 | 8.67 / 2.27 | 9.98 / 2.81 |
+
+  RTSP is equal within the rounds' spread (8.50-8.84, 8.36-8.90, 8.67-8.85).
 - TPU runtime and its programs: -O3. A recognition of a full 1920 x 1080 screen
   of text took about 12 % less CPU than at -O2 (user 0.65 s instead of 0.82 s),
   with the same text; the TPU's own time (about 31 s) is the same.

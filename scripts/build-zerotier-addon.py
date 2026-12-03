@@ -180,7 +180,7 @@ def main():
     tree = root / f'ZeroTierOne-{ztver}'
     if not (tree / 'make-linux.mk').exists():
         raise SystemExit(f'{archive}: not a ZeroTierOne {ztver} source tree')
-    patch = PKG / '0001-count-igd-only-with-debug.patch'
+    patch = PKG / '0001-fix-gcc-build-diagnostics.patch'
     patch_digest = hashlib.sha512(patch.read_bytes()).hexdigest()
     if patch_digest != sums.get(patch.name):
         raise SystemExit(f'{patch}: sha512 does not match the recipe')

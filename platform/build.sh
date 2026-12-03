@@ -35,6 +35,7 @@
 #   clean      delete OUTPUT/apk-builder and OUTPUT/rootfs, whose files belong
 #              to subordinate IDs (see packages)
 #   toolchain-id  print the identity of the toolchain inputs (a cache key)
+#   toolchain-check  verify that OUTPUT contains the matching installed SDK
 #   cache-stats   show compiler-cache statistics for this output
 #
 # Outputs are in OUTPUT/images (default: build/platform/images), the
@@ -259,11 +260,24 @@ toolchain_stale() {
     exit 1
 }
 
+check_toolchain() {
+    local stamp=$bo/.platform-toolchain
+    if [ ! -f "$stamp" ]; then
+        printf "SDK is missing or incomplete in %s. Run platform/build.sh -o %q toolchain.\n" "$bo" "$out" >&2
+        return 1
+    fi
+    [ "$(cat "$stamp")" = "$1" ] || toolchain_stale "$stamp" "$1"
+    if [ ! -x "${cross}gcc" ]; then
+        echo "SDK compiler is missing: ${cross}gcc" >&2
+        return 1
+    fi
+}
+
 toolchain() {
     local id
     id=$(toolchain_id)
     if [ -e "$bo/.platform-toolchain" ]; then
-        [ "$(cat "$bo/.platform-toolchain")" = "$id" ] || toolchain_stale "$bo/.platform-toolchain" "$id"
+        check_toolchain "$id"
         echo "already built in $bo"
         return
     fi
@@ -1057,16 +1071,15 @@ case " ${steps[*]} " in
         check_output_kernel_profile ;;
 esac
 
-# Buildroot requires invalidation when the SDK configuration changes. A
-# namespace isolates entries even when local builds share a cache directory.
+sdk_id=
 for step in "${steps[@]}"; do
     case $step in
-        toolchain|kernel|kernel-state|modules|uboot|opensbi|fip|boot|native|tpu|system|server|tools)
-            export CCACHE_NAMESPACE="nkos-$(toolchain_id)"; break ;;
+        toolchain|kernel|kernel-state|modules|uboot|opensbi|fip|initramfs|boot|native|tpu|system|server|tools|payloads|packages|image|stock-installer|source)
+            sdk_id=${sdk_id:-$(toolchain_id)}
+            [ "$step" = toolchain ] || check_toolchain "$sdk_id"
+            # Local builds can share an object cache across SDK revisions.
+            export CCACHE_NAMESPACE="nkos-$sdk_id" ;;
     esac
-done
-
-for step in "${steps[@]}"; do
     case $step in
         toolchain) log toolchain; NANOKVM_WERROR=0 KBUILD_EXTRA_WARN= toolchain ;;
         kernel|modules) log "$step"; KBUILD_EXTRA_WARN=$linux_warnings "$step" ;;
@@ -1076,6 +1089,7 @@ for step in "${steps[@]}"; do
         fetch-web) fetch node pnpm ;;
         osdrv-source) log osdrv-source; osdrv_source ;;
         toolchain-id) toolchain_id ;;
+        toolchain-check) sdk_id=$(toolchain_id); check_toolchain "$sdk_id" ;;
         cache-stats) "$host/ccache" --show-stats ;;
         *)
             declare -F package_step >/dev/null || source "$here/package-steps.sh"

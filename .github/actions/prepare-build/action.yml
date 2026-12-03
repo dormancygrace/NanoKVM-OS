@@ -102,6 +102,12 @@ runs:
         du -sh "$OUT/buildroot-output"
         df -h /
 
+    - name: Verify installed SDK
+      shell: bash
+      env:
+        OUT: ${{ inputs.out }}
+      run: platform/build.sh -o "$OUT" toolchain-check
+
     # Saved as soon as they exist, so a later failure does not lose them.
     - name: Save toolchain
       if: inputs.save-caches == 'true' && steps.toolchain.outputs.cache-hit != 'true'

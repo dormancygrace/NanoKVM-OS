@@ -4,9 +4,11 @@
 The server's virtual media, HID and USB audio code runs only when a host reads the drive, reads the keyboard and
 pointer and plays into the sound card. Two kinds:
 
-  ssh:USER@HOST[:PORT]   a Linux computer (a virtual machine with the NanoKVM passed through will do, except for
+  ssh:USER@HOST[:PORT][,key=PATH]
+                         a Linux computer (a virtual machine with the NanoKVM passed through will do, except for
                          audio: VirtualBox does not pass an isochronous stream). Needs blockdev, sha256sum,
-                         openvt and, for audio, speaker-test (alsa-utils).
+                         openvt and, for audio, speaker-test (alsa-utils). sshexe: instead of ssh: reaches it
+                         through Windows' ssh.exe from WSL (key=: a Windows path).
   windows                the Windows computer this recorder runs on (WSL): audio only, a tone played into the
                          NanoKVM's sound card by name; the default output is not changed.
 
@@ -70,9 +72,13 @@ class SshHost:
     name = 'ssh'
     can = frozenset({'media', 'input', 'audio'})
 
-    def __init__(self, spec):
+    def __init__(self, spec, program='ssh'):
+        # USER@HOST[:PORT][,key=PATH]
+        spec, _, extra = spec.partition(',')
+        key = extra[4:] if extra.startswith('key=') else ''
         target, _, port = spec.partition(':')
-        self.ssh = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10'] + (['-p', port] if port else []) + [target]
+        self.ssh = ([program, '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '-o', 'StrictHostKeyChecking=accept-new']
+                    + (['-i', key, '-o', 'IdentitiesOnly=yes'] if key else []) + (['-p', port] if port else []) + [target])
         self.vt = None
 
     def describe(self):
@@ -88,7 +94,9 @@ class SshHost:
         """The host's block device of the NanoKVM drive of size bytes, once it appears."""
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
+            # Only a USB drive: a virtual machine may boot from a DVD of the same image.
             out = self.run('for d in /sys/block/sr* /sys/block/sd*; do [ -e "$d" ] || continue; '
+                           'readlink -f "$d" | grep -q /usb || continue; '
                            f'n=/dev/${{d##*/}}; [ "$(blockdev --getsize64 $n 2>/dev/null)" = {int(size)} ] && echo $n; done; true')
             if out.strip():
                 return out.split()[0]
@@ -103,7 +111,10 @@ class SshHost:
     def input_sink(self, on):
         """Switches the host's console to a terminal that discards what is typed (on), or back (off)."""
         if on:
-            self.run("openvt -s -c 9 -- sh -c 'echo $$ > /run/nkos-pgo-sink.pid; stty -echo; exec cat > /dev/null'; sleep 1")
+            # The terminal keeps a moving picture (random text twice a second) while it swallows what is typed.
+            self.run("openvt -s -c 9 -- sh -c 'echo $$ > /run/nkos-pgo-sink.pid; stty -echo; "
+                     "(while :; do head -c 1500 /dev/urandom | base64 -w 120; sleep 0.5; done) & echo $! >> /run/nkos-pgo-sink.pid; "
+                     "exec cat > /dev/null'; sleep 1")
         else:
             self.run('chvt 1; [ -f /run/nkos-pgo-sink.pid ] && kill $(cat /run/nkos-pgo-sink.pid); rm -f /run/nkos-pgo-sink.pid; true')
 
@@ -142,4 +153,8 @@ def make(spec):
         return WindowsHost()
     if spec.startswith('ssh:'):
         return SshHost(spec[4:])
-    raise SystemExit(f'host {spec}: ssh:USER@HOST[:PORT], windows or none')
+    if spec.startswith('sshexe:'):
+        # Windows' own ssh.exe, from WSL: a virtual machine's port forwarded on the Windows side, which WSL may not
+        # reach through the Windows firewall (key=: a Windows path).
+        return SshHost(spec[7:], program='ssh.exe')
+    raise SystemExit(f'host {spec}: ssh:USER@HOST[:PORT][,key=PATH], windows or none')

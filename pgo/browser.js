@@ -13,6 +13,12 @@
     const text = await r.text();
     try { return JSON.parse(text); } catch { return {status: r.status, text: text.slice(0, 300)}; }
   };
+  // A ticker in a worker: Chrome slows a hidden tab's own timers to once a second or a minute, a worker's much less.
+  const ticker = (ms, tick) => {
+    const w = new Worker(URL.createObjectURL(new Blob([`setInterval(() => postMessage(0), ${ms})`], {type: 'text/javascript'})));
+    w.onmessage = tick;
+    return {stop: () => w.terminate()};
+  };
   const ok = (r, what) => { if (!r || r.code !== 0) throw new Error(what + ': ' + JSON.stringify(r).slice(0, 200)); return r; };
   // The streams that run: each ends after its seconds, or earlier at the step stop_streams.
   const live = new Set();
@@ -71,9 +77,9 @@
       else if (m.event === 'heartbeat') send('heartbeat', '');
       else if (m.event === 'video-error') s.error = String(m.data).slice(0, 120);
     };
-    const hb = setInterval(() => { if (ws.readyState === 1) send('heartbeat', ''); }, 1000);
+    const hb = ticker(1000, () => { if (ws.readyState === 1) send('heartbeat', ''); });
     until(secs, async () => {
-      clearInterval(hb);
+      hb.stop();
       if (pc) { const st = await pc.getStats(); st.forEach(r => { if (r.type === 'inbound-rtp') s[r.kind] = {frames: r.framesDecoded, bytes: r.bytesReceived, packets: r.packetsReceived}; }); pc.close(); }
       ws.close(); v.remove(); res(s);
     });
@@ -110,18 +116,18 @@
     };
     ws.onopen = () => {
       let t = 0;
-      input.timer = setInterval(() => {
+      input.timer = ticker(16, () => {
         t++; input.reports++;
         const x = Math.round(16384 + 9000 * Math.cos(t / 40)), y = Math.round(16384 + 6000 * Math.sin(t / 40));
         ws.send(new Uint8Array([2, (t % 120 === 60) ? 1 : 0, x & 255, x >> 8, y & 255, y >> 8, (t % 90 === 0) ? 1 : 0, 0]));
         if (t % 30 === 0) ws.send(new Uint8Array([0]));
         if (input.keyboard && t % 12 === 0) ws.send(new Uint8Array([1, 2, 0, 0, 0, 0, 0, 0, 0]));
         if (input.keyboard && t % 12 === 2) ws.send(new Uint8Array([1, 0, 0, 0, 0, 0, 0, 0, 0]));
-      }, 16);
+      });
     };
     setTimeout(() => res(input.lease), 3000);
   });
-  const inputStop = () => { clearInterval(input.timer); if (input.ws) input.ws.close(); input.ws = null; return input.reports; };
+  const inputStop = () => { if (input.timer) input.timer.stop(); input.timer = null; if (input.ws) input.ws.close(); input.ws = null; return input.reports; };
   const paste = async text => {
     input.keyboard = false; await sleep(80);
     const r = await api('POST', '/api/hid/paste', {content: text, langue: 'en', speed: ''}, {'x-nanokvm-input-lease': input.lease || ''});
@@ -224,10 +230,12 @@
   };
 
   const recorder = window.__pgoRecorder;
-  window.__pgoStop = false;
+  // One copy per tab: a copy loaded earlier (without a reload) stops at its next step, or it would take steps meant
+  // for this one and miss streams this one started.
+  const generation = window.__pgoGeneration = (window.__pgoGeneration || 0) + 1;
   (async () => {
     for (;;) {
-      if (window.__pgoStop) return;
+      if (window.__pgoGeneration !== generation) return;
       let s;
       try { s = await (await fetch(recorder + '/step', {cache: 'no-store'})).json(); } catch { await sleep(2000); continue; }
       if (s.step === 'stop') { console.log('pgo: done'); return; }

@@ -58,13 +58,15 @@ is how hot it is next to the rest.
   and puts them back, restarts the service between scenarios and removes everything of its own at the end.
 - **A browser tab** (server, zeroclaw): the recorder prints one line to run in the console of a NanoKVM tab where
   someone is signed in. The tab then plays the viewer (Direct, WebRTC, MJPEG, input, MCP, the agent) as the web
-  interface does and asks the recorder for the next step; nothing in it knows a password. Keep the tab in front:
-  Chrome slows the timers of a hidden tab (to once a minute after a few minutes), and the input scenarios send
-  their reports on a 16 ms timer. The recorder times the streams itself and hands out steps by long poll, so
-  the rest does not depend on the tab's timers.
+  interface does and asks the recorder for the next step; nothing in it knows a password. Chrome slows the timers of a
+  hidden tab (to once a minute after a few minutes): the input reports (every 16 ms) and heartbeats run on a
+  worker's timer, the recorder times the streams itself and hands out steps by long poll, so a hidden tab
+  records the same. Load the script into a freshly reloaded tab: a copy loaded earlier stops at its next step.
 - **A USB host** for the scenarios that need one (`--usb-host`): the drive, keyboard, pointer and sound card only
   do anything when a computer uses them. `ssh:USER@HOST` is a Linux computer the NanoKVM is attached to (a virtual
-  machine with the NanoKVM passed through will do); its console is switched to a terminal that discards what is
+  machine with the NanoKVM passed through will do; `,key=PATH` names the SSH key, and `sshexe:` instead of `ssh:`
+  goes through Windows' ssh.exe, for a virtual machine whose port WSL cannot reach). The drive is looked for among
+  the host's USB disks only, so a virtual machine booted from a DVD of the same image is not read instead. Its console is switched to a terminal that discards what is
   typed while input runs. VirtualBox does not pass the USB audio stream, so the `audio` scenario needs a physical
   computer: `--audio-host windows` plays a tone into the NanoKVM from the Windows computer the recorder runs on
   (WSL), without changing its default output. A run can be done in parts (`--only`, the same `--run` directory and

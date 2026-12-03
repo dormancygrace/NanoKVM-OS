@@ -1,0 +1,26 @@
+name: Restore web package store
+description: Restore the locked pnpm packages for a platform web build
+inputs:
+  out:
+    description: Platform build output directory
+    required: true
+outputs:
+  missing-key:
+    description: Cache key to save after building, empty on an exact hit
+    value: ${{ steps.restore.outputs.cache-hit != 'true' && steps.key.outputs.key || '' }}
+runs:
+  using: composite
+  steps:
+    - id: key
+      shell: bash
+      env:
+        OUT: ${{ inputs.out }}
+      run: |
+        pins=$(awk '$1 == "node" || $1 == "pnpm"' platform/sources.lock | sha256sum | cut -d' ' -f1)
+        echo "key=platform-pnpm-$RUNNER_OS-$RUNNER_ARCH-$pins-${{ hashFiles('web/pnpm-lock.yaml') }}" >> "$GITHUB_OUTPUT"
+        echo "NANOKVM_PNPM_STORE=$OUT/pnpm-store" >> "$GITHUB_ENV"
+    - id: restore
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ inputs.out }}/pnpm-store
+        key: ${{ steps.key.outputs.key }}

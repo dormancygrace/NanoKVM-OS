@@ -207,11 +207,24 @@ jobs:
           out: ${{ env.OUT }}
 
       - name: Restore component outputs
+        id: components
         uses: ./.github/actions/component-cache
         if: steps.version.outputs.skip != 'true'
         with:
           out: ${{ env.OUT }}
           mode: restore
+
+      - name: Check whether the web UI needs building
+        id: web
+        if: steps.version.outputs.skip != 'true' && steps.components.outputs.cache-hit != 'true'
+        run: |
+          components=$(python3 scripts/build-components.py --out "$OUT" --plan web)
+          echo "build=$components" >> "$GITHUB_OUTPUT"
+
+      - uses: ./.github/actions/web-package-cache
+        if: steps.web.outputs.build == 'web'
+        with:
+          out: ${{ env.OUT }}
 
       - name: Build
         if: steps.version.outputs.skip != 'true'

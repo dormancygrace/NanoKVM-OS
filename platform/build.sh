@@ -6,6 +6,7 @@
 #
 # Steps, in order (default: all of them):
 #   fetch      download and verify every input in sources.lock
+#   fetch-web  download and verify only the Node and pnpm archives
 #   toolchain  Buildroot 2026.08.2: cross toolchain, host tools, initramfs userland
 #   kernel     Linux 7.3.7 with kernel/*.patch and kernel/config
 #              (NANOKVM_KERNEL_PROFILE=debug adds kernel/config-debug.fragment)
@@ -165,6 +166,9 @@ fetch() {
     mkdir -p "$dl"
     while read -r name url pin specs; do
         case $name in ''|'#'*) continue ;; esac
+        if [ "$#" -gt 0 ]; then
+            case " $* " in *" $name "*) ;; *) continue ;; esac
+        fi
         if [[ $url != *.git ]]; then
             file=$dl/${url##*/}
             if ! { [ -f "$file" ] && echo "$pin  $file" | sha256sum -c --quiet > /dev/null 2>&1; }; then
@@ -770,18 +774,19 @@ server() {
 
 # Web UI. npm packages are checked against pnpm-lock.yaml.
 web() {
-    local w=$out/web node
+    local w=$out/web node pnpm store=${NANOKVM_PNPM_STORE:-$dl/pnpm-store}
     node=$(lock node | awk '{ print $2 }')
     node=${node##*/}
+    pnpm=$(lock pnpm | awk '{ print $2 }')
     rm -rf "$w" "${img:?}/web"
-    mkdir -p "$w/src" "$dl/pnpm-store" "$img"
+    mkdir -p "$w/src" "$store" "$img"
     tar -xJf "$dl/$node" -C "$w"
-    tar -xzf "$dl/exe.linux-x64-12.8.1.tgz" -C "$w"
+    tar -xzf "$dl/${pnpm##*/}" -C "$w"
     (cd "$repo/web" && tar --exclude=./node_modules --exclude=./dist -cf - .) | tar -xf - -C "$w/src"
     (
         export PATH=$w/${node%.tar.xz}/bin:$PATH
         cd "$w/src"
-        "$w/package/pnpm" install --frozen-lockfile --store-dir "$dl/pnpm-store"
+        "$w/package/pnpm" install --frozen-lockfile --store-dir "$store"
         "$w/package/pnpm" build
     )
     cp -r "$w/src/dist" "$img/web"
@@ -1055,6 +1060,7 @@ for step in "${steps[@]}"; do
         fetch|toolchain|kernel|modules|uboot|opensbi|fip|initramfs|boot|native|tpu|system|server|web|tools|firmware|hashes)
             log "$step"; "$step" ;;
         kernel-state) log kernel-state; kernel_state ;;
+        fetch-web) fetch node pnpm ;;
         osdrv-source) log osdrv-source; osdrv_source ;;
         toolchain-id) toolchain_id ;;
         cache-stats) "$host/ccache" --show-stats ;;

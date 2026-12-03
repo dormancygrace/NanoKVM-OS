@@ -1,0 +1,16 @@
+Subject: [PATCH] socket: keep ancillary message length arithmetic unsigned
+
+Use the same unsigned type for the alignment mask and length, so callers
+of CMSG_NXTHDR do not get a sign-conversion diagnostic from the mask.
+
+--- a/include/sys/socket.h
++++ b/include/sys/socket.h
+@@ -349,7 +349,7 @@
+ #define MSG_FASTOPEN  0x20000000
+ #define MSG_CMSG_CLOEXEC 0x40000000
+ 
+-#define __CMSG_LEN(cmsg) (((cmsg)->cmsg_len + sizeof(long) - 1) & ~(long)(sizeof(long) - 1))
++#define __CMSG_LEN(cmsg) (((cmsg)->cmsg_len + sizeof(long) - 1) & ~(sizeof(long) - 1))
+ #define __CMSG_NEXT(cmsg) ((unsigned char *)(cmsg) + __CMSG_LEN(cmsg))
+ #define __MHDR_END(mhdr) ((unsigned char *)(mhdr)->msg_control + (mhdr)->msg_controllen)
+ 

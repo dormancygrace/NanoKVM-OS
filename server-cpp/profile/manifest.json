@@ -42,9 +42,9 @@
       },
       "input": {
         "weight": 10,
-        "seconds": 68.1,
-        "counts": 63376693,
-        "scale": 35.746695
+        "seconds": 68.9,
+        "counts": 84498247,
+        "scale": 26.811293
       },
       "mcp": {
         "weight": 2,
@@ -54,9 +54,9 @@
       },
       "media-browser": {
         "weight": 3,
-        "seconds": 72.8,
-        "counts": 24907316,
-        "scale": 27.287251
+        "seconds": 93.9,
+        "counts": 103792548,
+        "scale": 6.548179
       },
       "media-card": {
         "weight": 5,
@@ -78,9 +78,9 @@
       },
       "paste": {
         "weight": 2,
-        "seconds": 26.8,
-        "counts": 41728378,
-        "scale": 10.858353
+        "seconds": 25.3,
+        "counts": 56886002,
+        "scale": 7.965078
       },
       "rtsp": {
         "weight": 2,
@@ -123,7 +123,7 @@
       "screen-text"
     ],
     "functions": 98857,
-    "functions_ran": 14726,
-    "sha256": "abffb1abcc170a687f9926b26c9cf960f878b48671f522923a8d7aec666abf9a"
+    "functions_ran": 14703,
+    "sha256": "5a43183b822d58f1115ca296f42f9bc285db9b3381cd5722f0b6fe4e4702246f"
   }
 }

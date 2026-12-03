@@ -1,0 +1,24 @@
+Subject: [PATCH] miniupnpc: count Internet gateways only in debug builds
+
+--- a/ext/miniupnpc/miniupnpc.c
++++ b/ext/miniupnpc/miniupnpc.c
+@@ -568,7 +568,9 @@
+ 	int ndev = 0;
+ 	int i;
+ 	int state = -1; /* state 1 : IGD connected. State 2 : IGD. State 3 : anything */
++#ifdef DEBUG
+ 	int n_igd = 0;
++#endif
+ 	char extIpAddr[16];
+ 	char myLanAddr[40];
+ 	int status_code = -1;
+@@ -612,7 +614,9 @@
+ 			           "urn:schemas-upnp-org:service:WANCommonInterfaceConfig:"))
+ 			{
+ 				desc[i].is_igd = 1;
++#ifdef DEBUG
+ 				n_igd++;
++#endif
+ 				if(lanaddr)
+ 					strncpy(lanaddr, myLanAddr, lanaddrlen);
+ 			}

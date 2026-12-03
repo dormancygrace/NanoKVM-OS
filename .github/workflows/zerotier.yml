@@ -169,7 +169,9 @@ jobs:
         run: |
           a=$RUNNER_TEMP/addon
           t=$RUNNER_TEMP/check
-          docker run --rm -v "$a:$a" -v "$t:$t:ro" -v "$PWD/scripts:/scripts:ro" -e VERSION -e REVISION -e SOURCE_URL alpine:3.24 sh -euc '
+          PATCH_SHA512=$(sha512sum firmware/alpine/packages/nanokvm-zerotier/0001-count-igd-only-with-debug.patch | cut -d ' ' -f 1)
+          export PATCH_SHA512
+          docker run --rm -v "$a:$a" -v "$t:$t:ro" -v "$PWD/scripts:/scripts:ro" -e VERSION -e REVISION -e SOURCE_URL -e PATCH_SHA512 alpine:3.24 sh -euc '
             apk add --no-cache alpine-keys file python3 qemu-riscv64 > /dev/null
             name=nanokvm-zerotier-$VERSION-r$REVISION.apk
             apk=$1/$name
@@ -194,7 +196,9 @@ jobs:
           record = json.load(open(sys.argv[1]))
           assert record["packaging"] == os.environ["SOURCE_URL"], record
           assert record["package_version"] == os.environ["VERSION"] + "-r" + os.environ["REVISION"], record
-          assert record["modifications"] == "none" and "ZT_NONFREE=0" in record["build"], record
+          assert record["modifications"] == "0001-count-igd-only-with-debug.patch", record
+          assert record["patch_sha512"] == os.environ["PATCH_SHA512"], record
+          assert "ZT_NONFREE=0" in record["build"], record
           PY
             rv=$(mktemp -d)
             apk --arch riscv64 --root "$rv" --initdb --keys-dir /usr/share/apk/keys/riscv64 \

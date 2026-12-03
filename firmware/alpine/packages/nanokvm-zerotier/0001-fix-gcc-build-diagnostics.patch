@@ -1,28 +1,24 @@
 Subject: [PATCH] Fix GCC build diagnostics in miniupnpc and selftest
 
-Count Internet gateways only in miniupnpc debug builds. Keep packet key
+Remove the unused gateway count from miniupnpc. Keep packet key
 setup with the disabled test, use a signed clock deadline, and initialize
 both loopback addresses in full socket address storage for the Phy test.
 
 --- a/ext/miniupnpc/miniupnpc.c
 +++ b/ext/miniupnpc/miniupnpc.c
-@@ -568,7 +568,9 @@
+@@ -568,7 +568,6 @@
  	int ndev = 0;
  	int i;
  	int state = -1; /* state 1 : IGD connected. State 2 : IGD. State 3 : anything */
-+#ifdef DEBUG
- 	int n_igd = 0;
-+#endif
+-	int n_igd = 0;
  	char extIpAddr[16];
  	char myLanAddr[40];
  	int status_code = -1;
-@@ -612,7 +614,9 @@
+@@ -612,7 +611,6 @@
  			           "urn:schemas-upnp-org:service:WANCommonInterfaceConfig:"))
  			{
  				desc[i].is_igd = 1;
-+#ifdef DEBUG
- 				n_igd++;
-+#endif
+-				n_igd++;
  				if(lanaddr)
  					strncpy(lanaddr, myLanAddr, lanaddrlen);
  			}

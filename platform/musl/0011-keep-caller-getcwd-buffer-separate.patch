@@ -1,0 +1,31 @@
+Subject: [PATCH] getcwd: keep the original caller buffer separate
+
+Only the actual caller buffer can be returned directly. When the caller
+requests allocation, duplicate the stack buffer. GCC can see that no
+path returns the VLA address.
+
+--- a/src/unistd/getcwd.c
++++ b/src/unistd/getcwd.c
+@@ -8,18 +8,18 @@
+ {
+ 	char tmp[buf ? 1 : PATH_MAX];
+ 	if (!buf) {
+-		buf = tmp;
+ 		size = sizeof tmp;
+ 	} else if (!size) {
+ 		errno = EINVAL;
+ 		return 0;
+ 	}
+-	long ret = syscall(SYS_getcwd, buf, size);
++	char *dest = buf ? buf : tmp;
++	long ret = syscall(SYS_getcwd, dest, size);
+ 	if (ret < 0)
+ 		return 0;
+-	if (ret == 0 || buf[0] != '/') {
++	if (ret == 0 || dest[0] != '/') {
+ 		errno = ENOENT;
+ 		return 0;
+ 	}
+-	return buf == tmp ? strdup(buf) : buf;
++	return buf ? buf : strdup(tmp);
+ }

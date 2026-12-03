@@ -17,5 +17,8 @@
   "kernel_function_align": 64,
   "openssl_optimization": "-O3",
   "tpu_optimization": "-O3",
-  "server_optimization": "-O2"
+  "server_optimization": "-O2",
+  "torrent_optimization": "-O3",
+  "webrtc_optimization": "-O3",
+  "jpeg_optimization": "-O3"
 }

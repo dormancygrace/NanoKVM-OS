@@ -63,22 +63,34 @@ CFLAGS="$CFLAGS -flto=$JOBS -fprofile-prefix-path=$out"
 case "${PGO:-use}" in
     use)
         rm -rf "$out/profile"; mkdir -p "$out/profile"
-        tar -xJf "$here/profile/server.gcda.tar.xz" -C "$out/profile"
-        # A function changed since the recording has no counts and is compiled as without a profile.
+        # PGO_PROFILE: another recording to build with (pgo/README.md, a candidate before it replaces this one).
+        tar -xJf "${PGO_PROFILE:-$here/profile/server.gcda.tar.xz}" -C "$out/profile"
+        # A function whose control flow changed since the recording has no counts and is compiled as without a
+        # profile, as is a unit the recording did not run; a function whose lines only moved keeps its counts. The
+        # compiler says which (warnings, not errors) and the build counts them into profile-fit.json below.
         # -fprofile-use turns the loop vectorizer on unless it is switched off by its own name: the profile's
         # -fno-tree-vectorize does not count for it. Compiler vectorization stays off (XTheadVector).
-        CFLAGS="$CFLAGS -fprofile-use -fprofile-dir=$out/profile -fprofile-correction -Wno-missing-profile -Wno-coverage-mismatch -fno-tree-loop-vectorize" ;;
+        CFLAGS="$CFLAGS -fprofile-use -fprofile-dir=$out/profile -fprofile-correction -Wmissing-profile -Wno-error=coverage-mismatch -fno-tree-loop-vectorize" ;;
     generate)
         # Counters only (the toolchain's libgcov has no thread-safe value profilers), updated atomically.
         # An object names its counters' file after its own path, but ccache keys it by source and options only: a
         # unit shared with a helper program would come from the cache under the helper's name. (With -fprofile-use
         # ccache does not find the profile under its mangled name and compiles without caching.)
         export CCACHE_DISABLE=1
-        CFLAGS="$CFLAGS -fprofile-generate -fprofile-update=atomic -fno-profile-values -fprofile-dir=/var/tmp/nkos-pgo" ;;
+        CFLAGS="$CFLAGS -fprofile-generate -fprofile-update=atomic -fno-profile-values -fprofile-dir=/var/tmp/nkos-pgo"
+        # And the torrent scenario's seeder (pgo/README.md).
+        pgo_seed=-DNKOS_PGO_SEED=ON ;;
     none) ;;
     *) echo "PGO=$PGO: use generate or none" >&2; exit 2 ;;
 esac
 log() { printf '== server: %s\n' "$*"; }
+# Libraries with a level of their own (platform/cpu-profile.json, chosen by measurement, pgo/README.md "The
+# optimization level"): libdatachannel with libjuice, libsrtp and usrsctp (webrtc_optimization, WEBRTC_CFLAGS)
+# and libjpeg-turbo (jpeg_optimization, JPEG_CFLAGS); the level goes after the server's in CFLAGS. With LTO each
+# function keeps the level of its own unit. NKOS_OPT_LWS, _LDC, _TURBO, _LIVE555, _SPNG set another level for a
+# measurement.
+level() { printf '%s\n' $1 | grep -m1 '^-O' || true; }
+: "${NKOS_OPT_LDC:=$(level "${WEBRTC_CFLAGS:-}")}" "${NKOS_OPT_TURBO:=$(level "${JPEG_CFLAGS:-}")}"
 
 toolchain=$deps/toolchain.cmake
 cat > "$toolchain" <<EOF
@@ -111,12 +123,12 @@ patches() {
 
 log libwebsockets
 patches "$src/libwebsockets" libwebsockets
-PATH=$(dirname "$CMAKE"):$PATH bash "$here/build-libwebsockets.sh" "$src/libwebsockets" "$deps/lws" "$toolchain" "$OPENSSL" "$CFLAGS"
+PATH=$(dirname "$CMAKE"):$PATH bash "$here/build-libwebsockets.sh" "$src/libwebsockets" "$deps/lws" "$toolchain" "$OPENSSL" "$CFLAGS ${NKOS_OPT_LWS:-}"
 
 log libdatachannel
 patches "$src/libdatachannel" libdatachannel
 "$CMAKE" -S "$src/libdatachannel" -B "$deps/ldc.build" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$toolchain" \
-    -DCMAKE_BUILD_TYPE=Release "-DCMAKE_C_FLAGS=$CFLAGS" "-DCMAKE_CXX_FLAGS=$CFLAGS" -DCMAKE_INSTALL_PREFIX="$deps/ldc" \
+    -DCMAKE_BUILD_TYPE=Release "-DCMAKE_C_FLAGS=$CFLAGS ${NKOS_OPT_LDC:-}" "-DCMAKE_CXX_FLAGS=$CFLAGS ${NKOS_OPT_LDC:-}" -DCMAKE_INSTALL_PREFIX="$deps/ldc" \
     -DBUILD_SHARED_LIBS=OFF -DUSE_GNUTLS=OFF -DUSE_MBEDTLS=OFF -DUSE_NICE=OFF -DNO_WEBSOCKET=ON -DNO_EXAMPLES=ON \
     -DNO_TESTS=ON -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DOPENSSL_ROOT_DIR="$OPENSSL" -DOPENSSL_INCLUDE_DIR="$OPENSSL/include" \
     -DOPENSSL_SSL_LIBRARY="$OPENSSL/libssl.so" -DOPENSSL_CRYPTO_LIBRARY="$OPENSSL/libcrypto.so" > "$deps/ldc.log" 2>&1 \
@@ -128,7 +140,7 @@ find "$deps/ldc.build" -name '*.a' -exec cp {} "$deps/ldc/lib/" \;
 log libjpeg-turbo
 # Scalar: its RISC-V vector code needs RVV 1.0, the C906 has 0.7.1.
 "$CMAKE" -S "$src/libjpeg-turbo" -B "$deps/turbo.build" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$toolchain" \
-    -DCMAKE_BUILD_TYPE=Release "-DCMAKE_C_FLAGS=$CFLAGS" -DWITH_SIMD=OFF -DENABLE_SHARED=OFF -DWITH_TURBOJPEG=ON \
+    -DCMAKE_BUILD_TYPE=Release "-DCMAKE_C_FLAGS=$CFLAGS ${NKOS_OPT_TURBO:-}" -DWITH_SIMD=OFF -DENABLE_SHARED=OFF -DWITH_TURBOJPEG=ON \
     -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DCMAKE_INSTALL_PREFIX="$deps/turbo" > "$deps/turbo.log" 2>&1 \
     || { tail -20 "$deps/turbo.log" >&2; exit 1; }
 ninja -C "$deps/turbo.build" -j "$JOBS" install >> "$deps/turbo.log" 2>&1 || { tail -20 "$deps/turbo.log" >&2; exit 1; }
@@ -146,9 +158,10 @@ curl_lib=$(find "$deps/curl.build" -name 'libcurl.so.4' | head -1)
 
 log "libtransmission (for nkos-torrent)"
 patches "$src/transmission" transmission
-# For size: a download waits on the network, and the piece hashes are OpenSSL's.
+# At the torrent profile's level (platform/cpu-profile.json torrent_optimization), after the server's in CFLAGS.
+torrent_opt=$(level "${TORRENT_CFLAGS:--O3}")
 PATH=$(dirname "$CMAKE"):$PATH bash "$here/build-transmission.sh" "$src/transmission" "$deps/transmission" "$toolchain" \
-    "$OPENSSL" "$src/curl/include" "$curl_lib" "$CFLAGS -Os"
+    "$OPENSSL" "$src/curl/include" "$curl_lib" "$CFLAGS $torrent_opt"
 
 log "live555 (built with the server)"
 patches "$src/live555" live555
@@ -167,10 +180,39 @@ ln -sfn ../../tree/src/multipart-parser-c "$out/build/ext/multipart-parser-c"
     -DKVM_INCLUDE="$tree/kvm-include" -DKVM_LIB_DIR="$NATIVE" -DTURBOJPEG_ROOT="$deps/turbo" \
     -DSPNG_SRC="$out/build/ext/spng" -DZLIB_ROOT="$ZLIB" -DCURL_INCLUDE="$src/curl/include" -DCURL_LIB="$curl_lib" \
     -DMULTIPART_ROOT="$out/build/ext/multipart-parser-c" -DLDC_ROOT="$deps/ldc" -DLIVE555_SRC="$out/build/ext/live555" \
-    -DTRANSMISSION_SRC="$src/transmission" -DTRANSMISSION_ROOT="$deps/transmission" > "$out/server.cmake.log" 2>&1 || { tail -30 "$out/server.cmake.log" >&2; exit 1; }
+    -DTRANSMISSION_SRC="$src/transmission" -DTRANSMISSION_ROOT="$deps/transmission" -DTORRENT_OPT="$torrent_opt" -DLIVE555_OPT="${NKOS_OPT_LIVE555:-}" -DSPNG_OPT="${NKOS_OPT_SPNG:-}" ${pgo_seed:-} > "$out/server.cmake.log" 2>&1 || { tail -30 "$out/server.cmake.log" >&2; exit 1; }
 ninja -C "$out/build" -j "$JOBS" > "$out/server.log" 2>&1 || { grep -E "error|FAILED" "$out/server.log" | head -30 >&2; exit 1; }
 for exe in "$out"/build/NanoKVM-Server "$out"/build/nkos-*; do
     [ -f "$exe" ] || continue
     "${CROSS}strip" --strip-unneeded --remove-section=.comment --remove-section=.note -o "$out/$(basename "$exe")" "$exe"
 done
 ls -l "$out"/NanoKVM-Server "$out"/nkos-*
+# How well the profile fits these sources (pgo/README.md, "When to record again"): functions that lost their counts
+# (control flow changed), functions whose lines only moved (counts kept), units the recording did not run.
+if [ "${PGO:-use}" = use ]; then
+    logs=("$out/server.log" "$deps"/*.log)
+    dropped=$(cat "${logs[@]}" | grep -c -e 'does not match its profile data' -e 'profile data may be corrupted' || true)
+    moved=$(cat "${logs[@]}" | grep -c 'source locations for function .* have changed' || true)
+    missing=$(cat "${logs[@]}" | grep -c 'profile count data file not found' || true)
+    # The provenance of the profile this build read: the manifest next to it when that manifest names this very file
+    # (by its SHA-256); otherwise unknown (a candidate given by PGO_PROFILE without its manifest).
+    profile_used=${PGO_PROFILE:-$here/profile/server.gcda.tar.xz}
+    python3 - "$profile_used" "$(dirname "$profile_used")/manifest.json" "$dropped" "$moved" "$missing" > "$out/profile-fit.json" <<'PY'
+import hashlib, json, sys
+profile, manifest, dropped, moved, missing = sys.argv[1], sys.argv[2], *map(int, sys.argv[3:])
+digest = hashlib.sha256(open(profile, 'rb').read()).hexdigest()
+try:
+    rec = json.load(open(manifest)).get('recorded', {})
+except (FileNotFoundError, ValueError):
+    rec = {}
+if rec.get('sha256') != digest:
+    rec = {}
+ran = rec.get('functions_ran') or 0
+shown = 'server-cpp/profile/server.gcda.tar.xz' if profile.endswith('server-cpp/profile/server.gcda.tar.xz') else profile
+print(json.dumps({'component': 'server', 'profile': shown, 'profile_sha256': digest,
+                  'recorded': (rec.get('source') or 'unknown')[:10], 'dropped': dropped, 'moved': moved,
+                  'units_without_profile': missing, 'functions_ran': ran,
+                  'stale': bool(ran) and dropped * 10 > ran}))
+PY
+    log "profile fit: $dropped functions without counts, $moved with moved lines, $missing units without a profile"
+fi

@@ -1,0 +1,129 @@
+{
+  "component": "server",
+  "kind": "gcc",
+  "profile": "server.gcda.tar.xz",
+  "recorded": {
+    "source": "0c47fa3f9bfc97228129f125a3bb9a02ef288a8a",
+    "source_dirty": true,
+    "build": {
+      "/kvmapp/server/NanoKVM-Server": "374db341cef410d7db6924680309fa232a4bc1070030d473b6541a72debdfefa",
+      "/usr/sbin/nkos-torrent": "d7096bad4e398e8223bbb5bb6502492b31954239db96e832fd4edfcaa64db98c"
+    },
+    "scenarios": {
+      "agent": {
+        "weight": 2,
+        "seconds": 13.1,
+        "counts": 6273029,
+        "scale": 72.230091
+      },
+      "audio": {
+        "weight": 3,
+        "seconds": 67.7,
+        "counts": 12866380,
+        "scale": 52.823886
+      },
+      "direct-h264": {
+        "weight": 8,
+        "seconds": 60.1,
+        "counts": 50681705,
+        "scale": 35.760554
+      },
+      "direct-h265": {
+        "weight": 18,
+        "seconds": 60.1,
+        "counts": 50209011,
+        "scale": 81.21875
+      },
+      "direct-webrtc": {
+        "weight": 4,
+        "seconds": 60.2,
+        "counts": 102940006,
+        "scale": 8.803214
+      },
+      "input": {
+        "weight": 10,
+        "seconds": 68.9,
+        "counts": 93943739,
+        "scale": 24.115575
+      },
+      "mcp": {
+        "weight": 2,
+        "seconds": 3.7,
+        "counts": 74491497,
+        "scale": 6.082593
+      },
+      "media-browser": {
+        "weight": 3,
+        "seconds": 93.9,
+        "counts": 103792548,
+        "scale": 6.548179
+      },
+      "media-card": {
+        "weight": 5,
+        "seconds": 73.7,
+        "counts": 8937246,
+        "scale": 126.745268
+      },
+      "media-https": {
+        "weight": 3,
+        "seconds": 125.9,
+        "counts": 17417599,
+        "scale": 39.021003
+      },
+      "mjpeg": {
+        "weight": 4,
+        "seconds": 45.0,
+        "counts": 37644511,
+        "scale": 24.072644
+      },
+      "paste": {
+        "weight": 2,
+        "seconds": 26.0,
+        "counts": 63288916,
+        "scale": 7.159255
+      },
+      "rtsp": {
+        "weight": 2,
+        "seconds": 86.1,
+        "counts": 335067227,
+        "scale": 1.35227
+      },
+      "tiles": {
+        "weight": 2,
+        "seconds": 30.0,
+        "counts": 36115876,
+        "scale": 12.54577
+      },
+      "torrent": {
+        "weight": 4,
+        "seconds": 198.3,
+        "counts": 906202914,
+        "scale": 1.0
+      },
+      "web": {
+        "weight": 2,
+        "seconds": 2.3,
+        "counts": 8279703,
+        "scale": 54.724361
+      },
+      "webrtc-h264": {
+        "weight": 14,
+        "seconds": 60.1,
+        "counts": 105141916,
+        "scale": 30.165992
+      },
+      "webrtc-h265": {
+        "weight": 6,
+        "seconds": 60.1,
+        "counts": 130180784,
+        "scale": 10.441667
+      }
+    },
+    "not_recorded": [
+      "screen-text"
+    ],
+    "functions": 98857,
+    "functions_ran": 14703,
+    "sha256": "99e625af2645aa2b5756cd58b803f63799b2dd459a5c86e571003137ca1d7e70"
+  }
+}

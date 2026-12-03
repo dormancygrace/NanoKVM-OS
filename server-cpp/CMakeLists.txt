@@ -41,6 +41,7 @@ set(CURL_LIB "" CACHE FILEPATH "the image's libcurl.so.4")
 set(LIVE555_SRC "" CACHE PATH "live555 source tree (liveMedia/, groupsock/, UsageEnvironment/, BasicUsageEnvironment/)")
 set(TRANSMISSION_SRC "" CACHE PATH "Transmission source tree (libtransmission/)")
 set(TRANSMISSION_ROOT "" CACHE PATH "libtransmission build (lib/*.a, include/)")
+set(TORRENT_OPT "-O3" CACHE STRING "the optimization level of nkos-torrent (platform/cpu-profile.json torrent_optimization)")
 
 foreach(v LWS_ROOT OPENSSL_ROOT GLAZE_ROOT RYML_HEADER MULTIPART_ROOT KVM_INCLUDE KVM_LIB_DIR TURBOJPEG_ROOT SPNG_SRC ZLIB_ROOT CURL_INCLUDE CURL_LIB LDC_ROOT LIVE555_SRC TRANSMISSION_SRC TRANSMISSION_ROOT)
   if(NOT ${v})
@@ -119,6 +120,10 @@ target_include_directories(live555 PUBLIC ${LIVE555_INCLUDES})
 target_compile_definitions(live555 PRIVATE SOCKLEN_T=socklen_t _LARGEFILE_SOURCE=1 _FILE_OFFSET_BITS=64 BSD=1)
 target_include_directories(live555 PUBLIC ${OPENSSL_ROOT}/include)
 target_link_libraries(live555 PUBLIC ${OPENSSL_ROOT}/libssl.so ${OPENSSL_ROOT}/libcrypto.so)
+set(LIVE555_OPT "" CACHE STRING "another optimization level for live555 (server-cpp/build.sh NKOS_OPT_LIVE555)")
+if(LIVE555_OPT)
+  target_compile_options(live555 PRIVATE ${LIVE555_OPT})
+endif()
 set_target_properties(live555 PROPERTIES CXX_STANDARD 20 POSITION_INDEPENDENT_CODE ON)
 target_compile_options(live555 PRIVATE -w)
 target_compile_definitions(live555 PUBLIC OMIT_REGISTER_HANDLING PRIVATE NO_SSTREAM)
@@ -362,7 +367,8 @@ target_include_directories(NanoKVM-Server PRIVATE
   ${LDC_ROOT}/include
 )
 # libspng is C, built with the server; it is quiet only without the C++ warnings.
-set_source_files_properties(${SPNG_SRC}/spng.c PROPERTIES COMPILE_OPTIONS "-w")
+set(SPNG_OPT "" CACHE STRING "another optimization level for libspng (server-cpp/build.sh NKOS_OPT_SPNG)")
+set_source_files_properties(${SPNG_SRC}/spng.c PROPERTIES COMPILE_OPTIONS "-w;${SPNG_OPT}")
 
 target_compile_options(NanoKVM-Server PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
 target_compile_definitions(NanoKVM-Server PRIVATE RTC_STATIC)
@@ -437,13 +443,31 @@ target_link_libraries(nkos-update PRIVATE ${OPENSSL_ROOT}/libcrypto.so pthread)
 # crashes the engine does not take the server down.
 add_executable(nkos-torrent tools/nkos-torrent.cpp)
 target_include_directories(nkos-torrent PRIVATE ${TRANSMISSION_ROOT}/include ${TRANSMISSION_SRC} ${OPENSSL_ROOT}/include)
-target_compile_options(nkos-torrent PRIVATE -Os -Wall -Wextra -Wno-missing-field-initializers)
-target_link_options(nkos-torrent PRIVATE -Os -static-libstdc++ -static-libgcc -Wl,--allow-shlib-undefined)
+target_compile_options(nkos-torrent PRIVATE ${TORRENT_OPT} -Wall -Wextra -Wno-missing-field-initializers)
+target_link_options(nkos-torrent PRIVATE ${TORRENT_OPT} -static-libstdc++ -static-libgcc -Wl,--allow-shlib-undefined)
 file(GLOB TRANSMISSION_LIBS ${TRANSMISSION_ROOT}/lib/*.a)
 list(REMOVE_ITEM TRANSMISSION_LIBS ${TRANSMISSION_ROOT}/lib/libtransmission.a)
 target_link_libraries(nkos-torrent PRIVATE ${TRANSMISSION_ROOT}/lib/libtransmission.a
   -Wl,--start-group ${TRANSMISSION_LIBS} -Wl,--end-group
   ${CURL_LIB} ${OPENSSL_ROOT}/libssl.so ${OPENSSL_ROOT}/libcrypto.so pthread)
+
+# nkos-pgo-seed: the seeder of the torrent scenario of the execution profile (pgo/README.md, tools/nkos-pgo-seed.cpp).
+# Only the instrumented build (PGO=generate) makes it; nothing installs it. It uses libtransmission's torrent maker,
+# whose headers want the bundled libraries' headers too.
+option(NKOS_PGO_SEED "build nkos-pgo-seed" OFF)
+if(NKOS_PGO_SEED)
+  add_executable(nkos-pgo-seed tools/nkos-pgo-seed.cpp)
+  set(TR_THIRD ${TRANSMISSION_SRC}/third-party)
+  target_include_directories(nkos-pgo-seed PRIVATE ${TRANSMISSION_ROOT}/include ${TRANSMISSION_SRC} ${TR_THIRD}/fmt/include
+    ${TR_THIRD}/small/include ${TR_THIRD}/fast_float/include ${TR_THIRD}/utfcpp/source ${TR_THIRD}/libevent/include
+    ${TRANSMISSION_ROOT}.build/third-party/libevent.bld/pfx/include ${OPENSSL_ROOT}/include)
+  target_compile_definitions(nkos-pgo-seed PRIVATE FMT_HEADER_ONLY)
+  target_compile_options(nkos-pgo-seed PRIVATE -Os -w)
+  target_link_options(nkos-pgo-seed PRIVATE -Os -static-libstdc++ -static-libgcc -Wl,--allow-shlib-undefined)
+  target_link_libraries(nkos-pgo-seed PRIVATE ${TRANSMISSION_ROOT}/lib/libtransmission.a
+    -Wl,--start-group ${TRANSMISSION_LIBS} -Wl,--end-group
+    ${CURL_LIB} ${OPENSSL_ROOT}/libssl.so ${OPENSSL_ROOT}/libcrypto.so pthread)
+endif()
 
 # nkos-standby, the RAM helper of network standby (src/standby/helper.cpp). Fully static: the server's preparation
 # refuses a helper with a program interpreter, and it runs from the RAM root after the SD card is released. OpenSSL

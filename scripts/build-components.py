@@ -259,7 +259,8 @@ class Inputs:
         # normalized below; helper source/tool/output locations are supplied by
         # build.sh. Cache controls and release metadata do not change binaries.
         compiler_env = {'CC', 'CXX', 'AR', 'LD', 'CFLAGS', 'CXXFLAGS', 'CPPFLAGS',
-                        'LDFLAGS', 'MAKEFLAGS', 'SOURCE_DATE_EPOCH', 'RUSTFLAGS'}
+                        'LDFLAGS', 'MAKEFLAGS', 'SOURCE_DATE_EPOCH', 'RUSTFLAGS',
+                        'NANOKVM_WERROR', 'KBUILD_EXTRA_WARN'}
         self.context = {'root': str(root), 'output': str(out),
                         'kernel_profile': os.environ.get('NANOKVM_KERNEL_PROFILE', 'release'),
                         'patch_git': os.environ.get('NANOKVM_PATCH_GIT', '0'),

@@ -52,6 +52,7 @@
 # With NANOKVM_PREVIOUS (the URL or directory of the
 # published repository's riscv64/ with packages.json) a package whose content
 # is unchanged keeps its published version and file (scripts/package-versions.py).
+# NANOKVM_WERROR=0 keeps compiler warnings visible for diagnostics.
 set -euo pipefail
 export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin LC_ALL=C TZ=UTC
 umask 022
@@ -74,6 +75,12 @@ shift $((OPTIND - 1))
 out=$(realpath -m "$out")
 source "$here/compiler-cache.sh"
 configure_compiler_cache "$out"
+export NANOKVM_WERROR=${NANOKVM_WERROR:-1}
+case "$NANOKVM_WERROR" in
+    1) export KBUILD_EXTRA_WARN="${KBUILD_EXTRA_WARN:-}e" ;;
+    0) ;;
+    *) echo "NANOKVM_WERROR must be 0 or 1" >&2; exit 2 ;;
+esac
 steps=("$@")
 [ "${#steps[@]}" -gt 0 ] || steps=(fetch toolchain kernel modules uboot opensbi fip initramfs boot
     native tpu system tools server web firmware hashes payloads packages rootfs image)
@@ -1060,7 +1067,8 @@ done
 
 for step in "${steps[@]}"; do
     case $step in
-        fetch|toolchain|kernel|modules|uboot|opensbi|fip|initramfs|boot|native|tpu|system|server|web|tools|firmware|hashes)
+        toolchain) log toolchain; NANOKVM_WERROR=0 KBUILD_EXTRA_WARN= toolchain ;;
+        fetch|kernel|modules|uboot|opensbi|fip|initramfs|boot|native|tpu|system|server|web|tools|firmware|hashes)
             log "$step"; "$step" ;;
         kernel-state) log kernel-state; kernel_state ;;
         fetch-web) fetch node pnpm ;;

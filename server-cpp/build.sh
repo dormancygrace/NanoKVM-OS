@@ -70,7 +70,7 @@ case "${PGO:-use}" in
         # compiler says which (warnings, not errors) and the build counts them into profile-fit.json below.
         # -fprofile-use turns the loop vectorizer on unless it is switched off by its own name: the profile's
         # -fno-tree-vectorize does not count for it. Compiler vectorization stays off (XTheadVector).
-        CFLAGS="$CFLAGS -fprofile-use -fprofile-dir=$out/profile -fprofile-correction -Wmissing-profile -Wno-error=coverage-mismatch -fno-tree-loop-vectorize" ;;
+        CFLAGS="$CFLAGS -fprofile-use -fprofile-dir=$out/profile -fprofile-correction -Wmissing-profile -Wno-error=missing-profile -Wno-error=coverage-mismatch -fno-tree-loop-vectorize" ;;
     generate)
         # Counters only (the toolchain's libgcov has no thread-safe value profilers), updated atomically.
         # An object names its counters' file after its own path, but ccache keys it by source and options only: a

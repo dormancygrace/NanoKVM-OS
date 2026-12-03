@@ -20,7 +20,9 @@ the same weighting, the same record of how a profile was made, and the same chec
    BitTorrent, hold a RustDesk session. Each is scripted end to end and checks its own result (frames arrived, the
    host read the image with the right SHA-256, the download verified), so a profile is never recorded from a load
    that silently did not happen: a stream with no frames, a paste the device refused or a read with the wrong
-   digest fails the scenario, and `merge` takes only scenarios that finished (with their `result.json`). It makes
+   digest fails the scenario, as does input sent without the input lease, too few reports, or control lost on the
+   way; `merge` takes only scenarios that finished (with their `result.json`). A scenario recorded again replaces
+   the previous recording only once the new one is complete. It makes
    the new profile and manifest before it replaces either, so a failed merge leaves the previous pair.
 2. **One instrumented build, one run.** The instrumented build is put on a device and each scenario runs on its
    own: the program starts with empty counters, the scenario runs, the program stops and its counters are

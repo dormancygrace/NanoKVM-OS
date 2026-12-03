@@ -110,7 +110,7 @@
   const input = {ws: null, lease: '', timer: null, reports: 0, keyboard: true};
   const inputStart = () => new Promise(res => {
     const ws = new WebSocket(wss('/api/ws')); ws.binaryType = 'arraybuffer'; input.ws = ws; input.reports = 0; input.control = [];
-    ws.onclose = e => { input.control.push({t: Math.round(performance.now()), closed: e.code}); };
+    ws.onclose = e => { input.control.push({t: Math.round(performance.now()), closed: e.code}); if (input.ws === ws) inputHalt(); };
     ws.onmessage = e => {
       if (typeof e.data !== 'string') return;
       try {
@@ -127,9 +127,12 @@
     ws.onopen = () => {
       let t = 0;
       input.timer = ticker(16, () => {
-        t++; input.reports++;
+        // Only while this socket is open and holds control: a report counts once it is sent.
+        if (ws.readyState !== 1 || !input.lease) return;
+        t++;
         const x = Math.round(16384 + 9000 * Math.cos(t / 40)), y = Math.round(16384 + 6000 * Math.sin(t / 40));
         ws.send(new Uint8Array([2, (t % 120 === 60) ? 1 : 0, x & 255, x >> 8, y & 255, y >> 8, (t % 90 === 0) ? 1 : 0, 0]));
+        input.reports++;
         if (t % 30 === 0) ws.send(new Uint8Array([0]));
         if (input.keyboard && t % 12 === 0) ws.send(new Uint8Array([1, 2, 0, 0, 0, 0, 0, 0, 0]));
         if (input.keyboard && t % 12 === 2) ws.send(new Uint8Array([1, 0, 0, 0, 0, 0, 0, 0, 0]));
@@ -137,7 +140,15 @@
     };
     setTimeout(() => res(input.lease), 3000);
   });
-  const inputStop = () => { if (input.timer) input.timer.stop(); input.timer = null; if (input.ws) input.ws.close(); input.ws = null; return input.reports; };
+  // The producer stops: its worker timer and its socket (no report is sent after this returns).
+  const inputHalt = () => { if (input.timer) input.timer.stop(); input.timer = null; };
+  const inputStop = () => {
+    inputHalt();
+    // Control lost while it ran (another session took it, or the socket closed): the input did not all arrive.
+    const lost = (input.control || []).slice(1).some(e => e.closed !== undefined || !e.enabled);
+    if (input.ws) input.ws.close(); input.ws = null; input.lease = '';
+    return {reports: input.reports, lost};
+  };
   const paste = async text => {
     input.keyboard = false; await sleep(80);
     const r = await api('POST', '/api/hid/paste', {content: text, langue: 'en', speed: ''}, {'x-nanokvm-input-lease': input.lease || ''});
@@ -219,7 +230,7 @@
     parallel: async ({parallel}) => Promise.all(parallel.map(s => run(s))),
     stop_streams: async () => { const n = live.size; [...live].forEach(f => f()); return {stopped: n}; },
     input_start: async () => ({lease: !!(await inputStart())}),
-    input_stop: async () => ({reports: inputStop()}),
+    input_stop: async () => inputStop(),
     paste: async ({text}) => paste(text),
     mount_from_browser: ({src, name, size}) => mountFromBrowser(src, name, size),
     unmount_from_browser: async () => { if (browserMount.ws) browserMount.ws.close(); browserMount.ws = null; return {reads: browserMount.reads, bytes: browserMount.bytes}; },
@@ -244,16 +255,22 @@
   // One copy per tab: a copy loaded earlier (without a reload) stops at its next step, or it would take steps meant
   // for this one and miss streams this one started.
   const generation = window.__pgoGeneration = (window.__pgoGeneration || 0) + 1;
+  // Whatever this copy still runs (input, streams, a browser mount) ends with it.
+  const shutdown = why => {
+    inputStop(); [...live].forEach(f => f());
+    if (browserMount.ws) browserMount.ws.close(); browserMount.ws = null;
+    console.log('pgo: ' + why);
+  };
   (async () => {
     for (;;) {
-      if (window.__pgoGeneration !== generation) return;
+      if (window.__pgoGeneration !== generation) return shutdown('replaced by a newer copy');
       let s;
       let r;
       try { r = await fetch(recorder + '/step', {cache: 'no-store'}); } catch { await sleep(2000); continue; }
       // Refused: another run's token (this copy is stale) or another origin. Stop, do not spin.
-      if (!r.ok) { console.log('pgo: the recorder refused this tab (' + r.status + '): load the new console line'); return; }
+      if (!r.ok) return shutdown('the recorder refused this tab (' + r.status + '): load the new console line');
       try { s = await r.json(); } catch { await sleep(2000); continue; }
-      if (s.step === 'stop') { console.log('pgo: done'); return; }
+      if (s.step === 'stop') return shutdown('done');
       if (s.step === 'wait') continue;  // the recorder held the request (long poll): ask again at once
       // Steps run side by side (a stream while the host reads a drive); the recorder orders what must be ordered.
       run(s).then(result => ({result, error: null}), e => ({result: null, error: String(e && e.message || e)}))

@@ -157,18 +157,22 @@ def session_end(comp, dev, br, begun):
     unmounted, the run's counters removed, the saved state restored, the staging area removed, the service started.
     The saved state stays on this computer if it could not be restored."""
     ctx = begun
-    teardown([
-        ('sampler', dev.sampler_kill),
-        ('end', lambda: ctx and hook(comp, 'end')(comp, ctx)),
-        ('stop', lambda: stop(comp, dev)),
-        ('unbind', dev.unbind),
-        ('counters', lambda: dev.remove_counters(comp.COUNTERS)),
-        ('restore', dev.restore),
-        ('staging', dev.cleanup),
-        ('start', lambda: (dev.service(comp.SERVICE, 'start'), dev.wait_http())),
-        ('lock', dev.unlock),
-        ('bridge', lambda: br and br.stop()),
-    ])
+    steps = []
+    # Without a whole snapshot nothing was changed on the device (save() comes before anything else), and nothing
+    # there is touched: its settings, counters and service stay as they are.
+    if dev.saved is not None:
+        steps += [
+            ('sampler', dev.sampler_kill),
+            ('end', lambda: ctx and hook(comp, 'end')(comp, ctx)),
+            ('stop', lambda: stop(comp, dev)),
+            ('unbind', dev.unbind),
+            ('counters', lambda: dev.remove_counters(comp.COUNTERS)),
+            ('restore', dev.restore),
+            ('staging', dev.cleanup),
+            ('start', lambda: (dev.service(comp.SERVICE, 'start'), dev.wait_http())),
+        ]
+    steps += [('lock', dev.unlock), ('bridge', lambda: br and br.stop())]
+    teardown(steps)
 
 
 def hook(comp, name):
@@ -218,21 +222,44 @@ def record(args):
             seconds = round(time.monotonic() - t0, 1)
             # The counters are written as the programs exit.
             hook(comp, 'after')(comp, ctx)
+            # The new recording is made whole beside the previous one, which it replaces only then: a recording that
+            # fails leaves the last good one to merge.
             out = run_dir / 'scenarios' / s.name
-            if out.exists():
-                subprocess.run(['rm', '-rf', '--', str(out)], check=True)
-            dev.fetch_dir(comp.COUNTERS, out / 'counters')
-            if not any(p.is_file() and p.stat().st_size for p in (out / 'counters').rglob('*')):
-                raise SystemExit(f'scenario {s.name} left no counters in {comp.COUNTERS}: is --build the instrumented '
-                                 'build, and did its programs exit normally?')
-            (out / 'result.json').write_text(json.dumps({'seconds': seconds, 'result': result,
-                                                          'recorded': datetime.datetime.now(datetime.UTC).isoformat(timespec='seconds')},
-                                                         indent=2, default=str) + '\n')
+            new = Path(tempfile.mkdtemp(prefix=f'.{s.name}.', dir=run_dir / 'scenarios'))
+            try:
+                dev.fetch_dir(comp.COUNTERS, new / 'counters')
+                if not any(p.is_file() and p.stat().st_size for p in (new / 'counters').rglob('*')):
+                    raise SystemExit(f'scenario {s.name} left no counters in {comp.COUNTERS}: is --build the '
+                                     'instrumented build, and did its programs exit normally?')
+                (new / 'result.json').write_text(json.dumps({'seconds': seconds, 'result': result,
+                                                             'recorded': datetime.datetime.now(datetime.UTC).isoformat(timespec='seconds')},
+                                                            indent=2, default=str) + '\n')
+                replace_dir(new, out)
+            finally:
+                if new.exists():
+                    shutil.rmtree(new)
             print(f'   {seconds} s: {json.dumps(result, default=str)[:300]}', flush=True)
     finally:
         session_end(comp, dev, br, begun)
         print('device restored', flush=True)
     print(f'counters in {run_dir}/scenarios; next: pgo.py merge {comp.NAME} --run {run_dir}')
+
+
+def replace_dir(new, out):
+    """new in place of out (same file system), the previous out put back if that fails."""
+    old = out.with_name(f'.{out.name}.old')
+    if old.exists():
+        shutil.rmtree(old)
+    if out.exists():
+        out.rename(old)
+    try:
+        new.rename(out)
+    except BaseException:
+        if old.exists():
+            old.rename(out)
+        raise
+    if old.exists():
+        shutil.rmtree(old)
 
 
 def scenario_profiles(comp, run_dir, tmp):

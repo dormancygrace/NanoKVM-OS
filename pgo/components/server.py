@@ -6,6 +6,7 @@ Built with PGO=generate (server-cpp/build.sh), every program of server-cpp write
 other helpers run too rarely to matter and keep the installed builds.
 """
 
+import contextlib
 import hashlib
 import json
 import os
@@ -181,37 +182,61 @@ def rtsp(c):
     return seen
 
 
+@contextlib.contextmanager
+def input_session(c, secs=None):
+    """The tab's input to a host that has grabbed the NanoKVM's devices. The order holds even when the work fails:
+    the host grabs, the tab starts its input (it must hold the input lease), the work runs, the tab stops its input
+    and says so, and only then is the grab released. Should the tab not confirm the stop, the device's input path is
+    cut first (the service stopped: the recorder starts it again) so nothing reaches the host's console.
+    Yields a dict; after the block it holds the tab's {'reports', 'lost'}. With secs, the reports must come to at
+    least half of 60 a second over that time."""
+    c.host.input_sink(True)
+    out = {}
+    stopped = False
+    try:
+        try:
+            started = c.bridge.run('input_start')
+            if not started.get('lease'):
+                raise RuntimeError(f'the tab got no input lease (another session holds input control): {started}')
+            yield out
+        finally:
+            try:
+                out.update(c.bridge.run('input_stop', timeout=30))
+                stopped = True
+            except BaseException:
+                c.device.service(SERVICE, 'stop')
+                stopped = True
+                raise
+    finally:
+        if stopped:
+            c.host.input_sink(False)
+    if out.get('lost'):
+        raise RuntimeError(f'input control was lost during the scenario: {out}')
+    if not out.get('reports') or (secs and out['reports'] < 30 * secs):
+        raise RuntimeError(f'too little input was sent: {out}')
+
+
 def input_video(c):
     """Pointer, wheel, clicks and Shift taps at 60 reports/s to a host that reads them, during Direct."""
     usb(c, disk=False, audio=False)
-    c.host.input_sink(True)
-    try:
-        c.bridge.run('input_start')
+    with input_session(c, secs=60) as sent:
         _, stream = with_load(c, lambda: time.sleep(60))
-        n = c.bridge.run('input_stop')
-    finally:
-        c.host.input_sink(False)
-    return {'stream': stream, 'input': n}
+    return {'stream': stream, 'input': sent}
 
 
 def paste(c):
     usb(c, disk=False, audio=False)
-    c.host.input_sink(True)
-    try:
-        c.bridge.run('input_start')
-        # 120 characters a paste: a longer one (400) broke the request on the device ("Failed to fetch").
-        text = ('the quick brown fox jumps over the lazy dog 0123456789 -=[];,./\n' * 2)[:120]
-        out = []
+    # 120 characters a paste: a longer one (400) broke the request on the device ("Failed to fetch").
+    text = ('the quick brown fox jumps over the lazy dog 0123456789 -=[];,./\n' * 2)[:120]
+    out = []
+    with input_session(c) as sent:
         for _ in range(3):
             r = c.bridge.run('paste', text=text, timeout=180)
             out.append(r)
             # A paste the device refused typed nothing: the scenario's weight would stand for work not done.
             if r.get('code') != 0:
                 raise RuntimeError(f'paste {len(out)} failed: {json.dumps(r)[:600]}')
-        c.bridge.run('input_stop')
-    finally:
-        c.host.input_sink(False)
-    return {'pastes': [o.get('code') for o in out]}
+    return {'pastes': [o.get('code') for o in out], 'input': sent}
 
 
 def media_card(c):

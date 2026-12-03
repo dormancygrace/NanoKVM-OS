@@ -8,6 +8,7 @@ and STAGE and the counter directory are removed at the end.
 
 import io
 import os
+import shutil
 import shlex
 import subprocess
 import tarfile
@@ -94,31 +95,46 @@ class Device:
     def save(self, paths):
         """Saves the files and directories paths (those that exist) on this computer and notes the others, to
         restore() them. The copy (it can hold settings with keys) is readable by this user only and stays until a
-        restore succeeds."""
-        self.saved_paths = list(paths)
+        restore succeeds. Only a snapshot written whole counts as saved (self.saved): one that failed leaves nothing
+        to restore, and then nothing on the device may be removed either."""
+        paths = list(paths)
         quoted = ' '.join(shlex.quote(p) for p in paths)
         present = self.run(f'for p in {quoted}; do [ -e "$p" ] && echo "$p"; done; true').split()
         d = Path(tempfile.mkdtemp(prefix='nkos-pgo-state-'))  # 0700
-        self.saved = d / 'state.tar'
-        # BusyBox tar makes no empty archive: with nothing present, none is kept and restore() only removes.
-        if present:
-            data = subprocess.run(self.ssh + ['tar -cf - ' + ' '.join(shlex.quote(p) for p in present)],
-                                  capture_output=True, check=True, timeout=600).stdout
-            fd = os.open(self.saved, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            with os.fdopen(fd, 'wb') as f:
-                f.write(data)
+        tar = d / 'state.tar'
+        try:
+            if present:
+                r = subprocess.run(self.ssh + ['tar -cf - ' + ' '.join(shlex.quote(p) for p in present)],
+                                   capture_output=True, timeout=600)
+                if r.returncode != 0 or not r.stdout:
+                    raise RuntimeError(f'device: saving {present} failed: {r.stderr.decode(errors="replace")[-300:]}')
+                # The archive must hold every path that was present.
+                with tarfile.open(fileobj=io.BytesIO(r.stdout)) as t:
+                    names = {m.name.strip('/') for m in t.getmembers()}
+                missing = [p for p in present if p.strip('/') not in names]
+                if missing:
+                    raise RuntimeError(f'device: the saved state lacks {missing}')
+                fd = os.open(tar, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                with os.fdopen(fd, 'wb') as f:
+                    f.write(r.stdout)
+                    f.flush()
+                    os.fsync(f.fileno())
+        except BaseException:
+            shutil.rmtree(d, ignore_errors=True)
+            raise
+        # Published: complete (an archive of what was present, or none when nothing was).
+        self.saved_paths, self.saved, self.saved_archive = paths, d, tar if present else None
         print(f'device state saved in {d}', flush=True)
 
     def restore(self):
-        if self.saved is None:  # nothing was saved, nothing changed
+        """Puts the saved paths back as they were (removes those that were absent). Nothing without a whole snapshot."""
+        if self.saved is None:
             return
         quoted = ' '.join(shlex.quote(p) for p in self.saved_paths)
-        data = self.saved.read_bytes() if self.saved.exists() else None
+        data = self.saved_archive.read_bytes() if self.saved_archive else None
         self.run(f'set -e; for p in {quoted}; do rm -rf "$p"; done' + ('; tar -xf - -C /' if data else ''), data=data)
         # Restored: the copy is no longer needed.
-        if self.saved.exists():
-            self.saved.unlink()
-        self.saved.parent.rmdir()
+        shutil.rmtree(self.saved)
         self.saved = None
 
     # --- programs ---

@@ -81,7 +81,9 @@ emit legacy RVV 0.7.1.
   (Direct H.265 16.9 against 17.8 ticks per 100 frames, WebRTC H.264 86.3
   against 83.9). The WebRTC and JPEG libraries go to -O3, where those streams
   were cheaper. nkos-torrent: 9.75 (-Os), 9.09 (-O2), 9.00 (-O3) ticks per MB
-  downloaded, the same memory: -O3.
+  downloaded, the same memory: -O3. live555 (RTSP) took 9.21, 9.11 and 9.16
+  ticks per second of RTSP at -Os, -O2 and -O3, five rounds, with the same
+  memory: it stays at the server's -O2.
 - TPU runtime and its programs: -O3. A recognition of a full 1920 x 1080 screen
   of text took about 12 % less CPU than at -O2 (user 0.65 s instead of 0.82 s),
   with the same text; the TPU's own time (about 31 s) is the same.

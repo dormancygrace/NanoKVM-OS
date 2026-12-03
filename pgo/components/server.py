@@ -33,7 +33,11 @@ SEED_DIR = '/var/tmp/nkos-pgo-seed'
 
 
 def video(c, step, secs, **args):
-    return c.bridge.run(step, secs=secs, **args)
+    """A stream for secs, timed here: the tab's own timer may be late in a hidden tab."""
+    sid = c.bridge.start(step, secs=secs + 600, **args)
+    time.sleep(secs)
+    c.bridge.run('stop_streams')
+    return c.bridge.wait(sid, 120)
 
 
 def usb(c, disk=True, keyboard=True, pointer=True, audio=True):
@@ -95,8 +99,11 @@ def tiles(c):
 
 def direct_webrtc(c):
     c.bridge.run('codec', codec='h264')
-    return c.bridge.run('parallel', secs=60, parallel=[{'step': 'direct', 'codec': 'h264', 'secs': 60},
-                                                      {'step': 'webrtc', 'codec': 'h264', 'secs': 60}])
+    sid = c.bridge.start('parallel', parallel=[{'step': 'direct', 'codec': 'h264', 'secs': 660},
+                                               {'step': 'webrtc', 'codec': 'h264', 'secs': 660}])
+    time.sleep(60)
+    c.bridge.run('stop_streams')
+    return c.bridge.wait(sid, 120)
 
 
 def rtsp(c):
@@ -202,9 +209,10 @@ def media_browser(c):
 def audio(c):
     """The host plays into the NanoKVM's sound card; a viewer listens (/api/stream/audio)."""
     usb(c, disk=False, keyboard=False, pointer=False, audio=True)
-    sid = c.bridge.start('audio', secs=70)
+    sid = c.bridge.start('audio', secs=600)
     c.audio_host.play_audio(60)
-    r = c.bridge.wait(sid, 130)
+    c.bridge.run('stop_streams')
+    r = c.bridge.wait(sid, 120)
     if not r.get('packets'):
         raise RuntimeError(f'no audio reached the viewer: {r}')
     return r

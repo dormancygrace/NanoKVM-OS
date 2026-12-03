@@ -390,7 +390,8 @@ def report(rows, todo, watched, builds):
         for program in watched:
             cells, unit = [], ''
             for b in range(len(builds)):
-                v = [x for x in rows if x['build'] == b and x['scenario'] == s.name and x['program'] == program]
+                v = [x for x in rows if x['build'] == b and x['scenario'] == s.name and x['program'] == program
+                     and (x['ticks'] or x['rss_peak'])]  # a program that did not run in the scenario
                 if not v:
                     cells.append('-')
                     continue

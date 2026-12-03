@@ -84,6 +84,13 @@ case "${PGO:-use}" in
     *) echo "PGO=$PGO: use generate or none" >&2; exit 2 ;;
 esac
 log() { printf '== server: %s\n' "$*"; }
+# Libraries with a level of their own (platform/cpu-profile.json, chosen by measurement, pgo/README.md "The
+# optimization level"): libdatachannel with libjuice, libsrtp and usrsctp (webrtc_optimization, WEBRTC_CFLAGS)
+# and libjpeg-turbo (jpeg_optimization, JPEG_CFLAGS); the level goes after the server's in CFLAGS. With LTO each
+# function keeps the level of its own unit. NKOS_OPT_LWS, _LDC, _TURBO, _LIVE555, _SPNG set another level for a
+# measurement.
+level() { printf '%s\n' $1 | grep -m1 '^-O' || true; }
+: "${NKOS_OPT_LDC:=$(level "${WEBRTC_CFLAGS:-}")}" "${NKOS_OPT_TURBO:=$(level "${JPEG_CFLAGS:-}")}"
 
 toolchain=$deps/toolchain.cmake
 cat > "$toolchain" <<EOF
@@ -116,12 +123,12 @@ patches() {
 
 log libwebsockets
 patches "$src/libwebsockets" libwebsockets
-PATH=$(dirname "$CMAKE"):$PATH bash "$here/build-libwebsockets.sh" "$src/libwebsockets" "$deps/lws" "$toolchain" "$OPENSSL" "$CFLAGS"
+PATH=$(dirname "$CMAKE"):$PATH bash "$here/build-libwebsockets.sh" "$src/libwebsockets" "$deps/lws" "$toolchain" "$OPENSSL" "$CFLAGS ${NKOS_OPT_LWS:-}"
 
 log libdatachannel
 patches "$src/libdatachannel" libdatachannel
 "$CMAKE" -S "$src/libdatachannel" -B "$deps/ldc.build" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$toolchain" \
-    -DCMAKE_BUILD_TYPE=Release "-DCMAKE_C_FLAGS=$CFLAGS" "-DCMAKE_CXX_FLAGS=$CFLAGS" -DCMAKE_INSTALL_PREFIX="$deps/ldc" \
+    -DCMAKE_BUILD_TYPE=Release "-DCMAKE_C_FLAGS=$CFLAGS ${NKOS_OPT_LDC:-}" "-DCMAKE_CXX_FLAGS=$CFLAGS ${NKOS_OPT_LDC:-}" -DCMAKE_INSTALL_PREFIX="$deps/ldc" \
     -DBUILD_SHARED_LIBS=OFF -DUSE_GNUTLS=OFF -DUSE_MBEDTLS=OFF -DUSE_NICE=OFF -DNO_WEBSOCKET=ON -DNO_EXAMPLES=ON \
     -DNO_TESTS=ON -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DOPENSSL_ROOT_DIR="$OPENSSL" -DOPENSSL_INCLUDE_DIR="$OPENSSL/include" \
     -DOPENSSL_SSL_LIBRARY="$OPENSSL/libssl.so" -DOPENSSL_CRYPTO_LIBRARY="$OPENSSL/libcrypto.so" > "$deps/ldc.log" 2>&1 \
@@ -133,7 +140,7 @@ find "$deps/ldc.build" -name '*.a' -exec cp {} "$deps/ldc/lib/" \;
 log libjpeg-turbo
 # Scalar: its RISC-V vector code needs RVV 1.0, the C906 has 0.7.1.
 "$CMAKE" -S "$src/libjpeg-turbo" -B "$deps/turbo.build" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$toolchain" \
-    -DCMAKE_BUILD_TYPE=Release "-DCMAKE_C_FLAGS=$CFLAGS" -DWITH_SIMD=OFF -DENABLE_SHARED=OFF -DWITH_TURBOJPEG=ON \
+    -DCMAKE_BUILD_TYPE=Release "-DCMAKE_C_FLAGS=$CFLAGS ${NKOS_OPT_TURBO:-}" -DWITH_SIMD=OFF -DENABLE_SHARED=OFF -DWITH_TURBOJPEG=ON \
     -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DCMAKE_INSTALL_PREFIX="$deps/turbo" > "$deps/turbo.log" 2>&1 \
     || { tail -20 "$deps/turbo.log" >&2; exit 1; }
 ninja -C "$deps/turbo.build" -j "$JOBS" install >> "$deps/turbo.log" 2>&1 || { tail -20 "$deps/turbo.log" >&2; exit 1; }
@@ -152,7 +159,7 @@ curl_lib=$(find "$deps/curl.build" -name 'libcurl.so.4' | head -1)
 log "libtransmission (for nkos-torrent)"
 patches "$src/transmission" transmission
 # At the torrent profile's level (platform/cpu-profile.json torrent_optimization), after the server's in CFLAGS.
-torrent_opt=$(printf '%s\n' ${TORRENT_CFLAGS:--Os} | grep -m1 '^-O')
+torrent_opt=$(level "${TORRENT_CFLAGS:--O3}")
 PATH=$(dirname "$CMAKE"):$PATH bash "$here/build-transmission.sh" "$src/transmission" "$deps/transmission" "$toolchain" \
     "$OPENSSL" "$src/curl/include" "$curl_lib" "$CFLAGS $torrent_opt"
 
@@ -173,7 +180,7 @@ ln -sfn ../../tree/src/multipart-parser-c "$out/build/ext/multipart-parser-c"
     -DKVM_INCLUDE="$tree/kvm-include" -DKVM_LIB_DIR="$NATIVE" -DTURBOJPEG_ROOT="$deps/turbo" \
     -DSPNG_SRC="$out/build/ext/spng" -DZLIB_ROOT="$ZLIB" -DCURL_INCLUDE="$src/curl/include" -DCURL_LIB="$curl_lib" \
     -DMULTIPART_ROOT="$out/build/ext/multipart-parser-c" -DLDC_ROOT="$deps/ldc" -DLIVE555_SRC="$out/build/ext/live555" \
-    -DTRANSMISSION_SRC="$src/transmission" -DTRANSMISSION_ROOT="$deps/transmission" -DTORRENT_OPT="$torrent_opt" ${pgo_seed:-} > "$out/server.cmake.log" 2>&1 || { tail -30 "$out/server.cmake.log" >&2; exit 1; }
+    -DTRANSMISSION_SRC="$src/transmission" -DTRANSMISSION_ROOT="$deps/transmission" -DTORRENT_OPT="$torrent_opt" -DLIVE555_OPT="${NKOS_OPT_LIVE555:-}" -DSPNG_OPT="${NKOS_OPT_SPNG:-}" ${pgo_seed:-} > "$out/server.cmake.log" 2>&1 || { tail -30 "$out/server.cmake.log" >&2; exit 1; }
 ninja -C "$out/build" -j "$JOBS" > "$out/server.log" 2>&1 || { grep -E "error|FAILED" "$out/server.log" | head -30 >&2; exit 1; }
 for exe in "$out"/build/NanoKVM-Server "$out"/build/nkos-*; do
     [ -f "$exe" ] || continue

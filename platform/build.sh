@@ -763,6 +763,8 @@ server() {
     done
     PATH="$host:$PATH" CROSS="$cross" CFLAGS="$(python3 "$repo/scripts/nanokvm_cpu_profile.py" server)" \
         TORRENT_CFLAGS="$(python3 "$repo/scripts/nanokvm_cpu_profile.py" torrent)" \
+        WEBRTC_CFLAGS="$(python3 "$repo/scripts/nanokvm_cpu_profile.py" webrtc)" \
+        JPEG_CFLAGS="$(python3 "$repo/scripts/nanokvm_cpu_profile.py" jpeg)" \
         OPENSSL="$out/component-support/tools/openssl" ZLIB="$out/component-support/tools/zlib-ng" \
         NATIVE="$img/native" CMAKE="$host/cmake" JOBS="$jobs" \
         bash "$repo/server-cpp/build.sh" "$src" "$s/out"

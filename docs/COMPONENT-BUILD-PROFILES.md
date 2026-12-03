@@ -7,7 +7,7 @@ optimization level.
 | --- | --- | --- |
 | Linux and matching modules, including UAC | GCC 16.2, -O3, thead-c906, lp64 | Compiler vectorization off; LTO off |
 | Media libraries, MMF/capture, JSON/miniz and kvm_system | GCC 16.2, -O2, thead-c906, lp64d | Compiler vectorization off |
-| NanoKVM-Server and its helpers (server-cpp), with libdatachannel, libwebsockets, libjpeg-turbo, libspng and live555 | GCC 16.2, -O2 server profile, thead-c906, lp64d | Compiler vectorization off; LTO across the server and these static libraries, optimized with the recorded execution profile server-cpp/profile (both added by server-cpp/build.sh). The build uses the same profile for its link-time copy of libcurl. The device loads Alpine’s libcurl.so.4. The BitTorrent helper nkos-torrent and its libtransmission are built at -Os on top (a download waits on the network; the piece hashes are OpenSSL’s). |
+| NanoKVM-Server and its helpers (server-cpp), with libdatachannel, libwebsockets, libjpeg-turbo, libspng and live555 | GCC 16.2, -O2 server profile, thead-c906, lp64d | Compiler vectorization off; LTO across the server and these static libraries, optimized with the recorded execution profile server-cpp/profile (both added by server-cpp/build.sh). The build uses the same profile for its link-time copy of libcurl. The device loads Alpine’s libcurl.so.4. libdatachannel with libjuice, libsrtp and usrsctp, and libjpeg-turbo, at -O3 (webrtc_optimization, jpeg_optimization); the BitTorrent helper nkos-torrent and its libtransmission at -O3 (torrent_optimization). |
 | Source-owned network tools and private musl | GCC -O2 source profile | Compiler vectorization off |
 | BusyBox of the initramfs | GCC -Oz (BusyBox's own Makefile.flags comes after the profile) | Compiler vectorization off |
 | tinyalsa and usb-audio-capture | GCC -O2 audio profile | Compiler vectorization off |
@@ -72,6 +72,16 @@ emit legacy RVV 0.7.1.
   spread between runs. On `d8c6a472`, switching from the shipped -O3 profile
   to -O2 with the new profile reduced the server from 8,595,512 to 8,456,296
   bytes (139,216 bytes smaller).
+- Server, by part (2026-12-03, `pgo/README.md` "The optimization level"): each
+  level with a profile recorded at that level, three rotated rounds, a moving
+  picture. With a profile, -Os saved no memory: the code resident in memory
+  (RssFile) was within 0.3 MB at every level (12.2-12.7 MB for the server,
+  7.6 MB for nkos-torrent), the heap did not follow the level, and -Os took
+  5-8 % more CPU. The server's own code: -O2 and -O3 equal within the spread
+  (Direct H.265 16.9 against 17.8 ticks per 100 frames, WebRTC H.264 86.3
+  against 83.9). The WebRTC and JPEG libraries go to -O3, where those streams
+  were cheaper. nkos-torrent: 9.75 (-Os), 9.09 (-O2), 9.00 (-O3) ticks per MB
+  downloaded, the same memory: -O3.
 - TPU runtime and its programs: -O3. A recognition of a full 1920 x 1080 screen
   of text took about 12 % less CPU than at -O2 (user 0.65 s instead of 0.82 s),
   with the same text; the TPU's own time (about 31 s) is the same.

@@ -58,13 +58,16 @@ class Bridge:
                 if self.path == '/browser.js':
                     return self.answer(200, (HERE / 'browser.js').read_bytes(), 'text/javascript')
                 if self.path == '/step':
+                    # A long poll: the tab waits here, not on its own timers, which Chrome slows to once a minute
+                    # in a tab that has been hidden for a while.
                     bridge.seen = time.monotonic()
                     if bridge.stopping:
                         return self.answer(200, '{"step": "stop"}')
                     try:
-                        step = bridge.steps.get_nowait()
+                        step = bridge.steps.get(timeout=20)
                     except queue.Empty:
                         return self.answer(200, '{"step": "wait"}')
+                    bridge.seen = time.monotonic()
                     return self.answer(200, json.dumps(step))
                 if self.path.startswith('/files/'):
                     return self.file(bridge.files.get(self.path[len('/files/'):]))
@@ -124,7 +127,7 @@ class Bridge:
     def wait_for_tab(self, timeout=600):
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            if self.seen and time.monotonic() - self.seen < 5:
+            if self.seen and time.monotonic() - self.seen < 30:
                 return
             time.sleep(0.5)
         raise SystemExit('no NanoKVM tab connected: run the console line in a signed-in tab')

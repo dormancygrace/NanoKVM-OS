@@ -231,7 +231,7 @@
       let s;
       try { s = await (await fetch(recorder + '/step', {cache: 'no-store'})).json(); } catch { await sleep(2000); continue; }
       if (s.step === 'stop') { console.log('pgo: done'); return; }
-      if (s.step === 'wait') { await sleep(500); continue; }
+      if (s.step === 'wait') continue;  // the recorder held the request (long poll): ask again at once
       // Steps run side by side (a stream while the host reads a drive); the recorder orders what must be ordered.
       run(s).then(result => ({result, error: null}), e => ({result: null, error: String(e && e.message || e)}))
         .then(r => fetch(recorder + '/result', {method: 'POST', body: JSON.stringify(Object.assign({id: s.id}, r))}).catch(() => {}));

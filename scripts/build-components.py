@@ -80,7 +80,7 @@ COMMON = ['platform/build.sh', 'platform/compiler-cache.sh',
 PROFILE_KINDS = {
     'kernel': ['kernel'], 'modules': ['kernel', 'smallcore'], 'uboot': ['bootloader'], 'opensbi': [], 'fip': [],
     'initramfs': [], 'boot': [], 'native': [], 'tpu': ['tpu'], 'system': [], 'tools': ['openssl', 'audio', 'kernel'],
-    'server': ['server', 'torrent'], 'web': [], 'firmware': [],
+    'server': ['server', 'torrent', 'webrtc', 'jpeg'], 'web': [], 'firmware': [],
 }
 
 

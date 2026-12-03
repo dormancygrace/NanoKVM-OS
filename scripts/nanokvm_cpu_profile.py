@@ -23,11 +23,11 @@ def flags(kind='userspace'):
     if log:
         with open(log, 'a') as file:
             file.write(kind + '\n')
-    if kind not in ('userspace', 'kernel', 'bootloader', 'audio', 'openssl', 'smallcore', 'tpu', 'server', 'torrent'):
+    if kind not in ('userspace', 'kernel', 'bootloader', 'audio', 'openssl', 'smallcore', 'tpu', 'server', 'torrent', 'webrtc', 'jpeg'):
         raise ValueError('Unknown CPU build profile: ' + kind)
     if kind == 'kernel' and PROFILE.get('kernel_lto', 'none') != 'none':
         raise ValueError('Production GCC kernel requires kernel_lto=none')
-    isa_kind = 'userspace' if kind in ('audio', 'openssl', 'smallcore', 'tpu', 'server', 'torrent') else kind
+    isa_kind = 'userspace' if kind in ('audio', 'openssl', 'smallcore', 'tpu', 'server', 'torrent', 'webrtc', 'jpeg') else kind
     isa = PROFILE[isa_kind + '_isa']
     if kind == 'smallcore':
         # The second C906 (C906L) has no vector unit. OpenSSL keeps
@@ -105,7 +105,7 @@ def record(output, compiler, kind='userspace', effective_flags=None):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('kind', nargs='?', choices=('userspace', 'kernel', 'bootloader', 'audio', 'openssl', 'smallcore', 'tpu', 'server', 'torrent'))
+    p.add_argument('kind', nargs='?', choices=('userspace', 'kernel', 'bootloader', 'audio', 'openssl', 'smallcore', 'tpu', 'server', 'torrent', 'webrtc', 'jpeg'))
     p.add_argument('--name', action='store_true', help='print the profile name, which the records carry')
     p.add_argument('--record', type=Path)
     p.add_argument('--compiler')

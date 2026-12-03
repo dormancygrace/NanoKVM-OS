@@ -58,7 +58,10 @@ is how hot it is next to the rest.
   and puts them back, restarts the service between scenarios and removes everything of its own at the end.
 - **A browser tab** (server, zeroclaw): the recorder prints one line to run in the console of a NanoKVM tab where
   someone is signed in. The tab then plays the viewer (Direct, WebRTC, MJPEG, input, MCP, the agent) as the web
-  interface does and asks the recorder for the next step; nothing in it knows a password.
+  interface does and asks the recorder for the next step; nothing in it knows a password. Keep the tab in front:
+  Chrome slows the timers of a hidden tab (to once a minute after a few minutes), and the input scenarios send
+  their reports on a 16 ms timer. The recorder times the streams itself and hands out steps by long poll, so
+  the rest does not depend on the tab's timers.
 - **A USB host** for the scenarios that need one (`--usb-host`): the drive, keyboard, pointer and sound card only
   do anything when a computer uses them. `ssh:USER@HOST` is a Linux computer the NanoKVM is attached to (a virtual
   machine with the NanoKVM passed through will do); its console is switched to a terminal that discards what is

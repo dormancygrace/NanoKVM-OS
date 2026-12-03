@@ -1,0 +1,66 @@
+Subject: [PATCH] transmission: fix CMake and bundled libevent diagnostics
+
+Upstream libevent uses a local diagnostic exception for its signal callback
+counter (<https://github.com/libevent/libevent/blob/master/event.c>). Limit
+the exception to that assignment and keep the other GCC warnings enabled.
+
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -877,7 +877,7 @@
+ 
+ ## Code Formatting
+ 
+-if(GIT_FOUND)
++if(GIT_FOUND AND EXISTS "${PROJECT_SOURCE_DIR}/.git")
+     execute_process(
+         COMMAND "${GIT_EXECUTABLE}" rev-parse --show-toplevel
+         WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+--- a/third-party/libb64/CMakeLists.txt
++++ b/third-party/libb64/CMakeLists.txt
+@@ -1,4 +1,4 @@
+-cmake_minimum_required(VERSION 3.5 FATAL_ERROR)
++cmake_minimum_required(VERSION 3.10 FATAL_ERROR)
+ project(libb64 VERSION 2.0.0 LANGUAGES C)
+ 
+ set(LIBB64_STANDALONE_BUILD OFF)
+--- a/third-party/libevent/util-internal.h
++++ b/third-party/libevent/util-internal.h
+@@ -303,7 +303,7 @@
+ int evutil_socket_finished_connecting_(evutil_socket_t fd);
+ 
+ EVENT2_EXPORT_SYMBOL
+-int evutil_ersatz_socketpair_(int, int , int, evutil_socket_t[]);
++int evutil_ersatz_socketpair_(int, int , int, evutil_socket_t[2]);
+ 
+ int evutil_resolve_(int family, const char *hostname, struct sockaddr *sa,
+     ev_socklen_t *socklen, int port);
+--- a/third-party/libevent/evutil.c
++++ b/third-party/libevent/evutil.c
+@@ -2532,7 +2532,7 @@
+ evutil_sockaddr_is_loopback_(const struct sockaddr *addr)
+ {
+ 	static const char LOOPBACK_S6[16] =
+-	    "\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\1";
++	    { [15] = 1 };
+ 	if (addr->sa_family == AF_INET) {
+ 		struct sockaddr_in *sin = (struct sockaddr_in *)addr;
+ 		return (ntohl(sin->sin_addr.s_addr) & 0xff000000) == 0x7f000000;
+--- a/third-party/libevent/event.c
++++ b/third-party/libevent/event.c
+@@ -1358,8 +1358,16 @@
+ 
+ 	/* Allows deletes to work */
+ 	ncalls = ev->ev_ncalls;
++	/* The callback may cancel the remaining calls while this frame is live. */
++#if defined(__GNUC__) && !defined(__clang__)
++#pragma GCC diagnostic push
++#pragma GCC diagnostic ignored "-Wdangling-pointer"
++#endif
+ 	if (ncalls != 0)
+ 		ev->ev_pncalls = &ncalls;
++#if defined(__GNUC__) && !defined(__clang__)
++#pragma GCC diagnostic pop
++#endif
+ 	EVBASE_RELEASE_LOCK(base, th_base_lock);
+ 	while (ncalls) {
+ 		ncalls--;

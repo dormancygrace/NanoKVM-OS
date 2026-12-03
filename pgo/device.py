@@ -72,12 +72,14 @@ class Device:
         self.saved_paths = list(paths)
         quoted = ' '.join(shlex.quote(p) for p in paths)
         present = self.run(f'for p in {quoted}; do [ -e "$p" ] && echo "$p"; done; true').split()
-        names = ' '.join(shlex.quote(p) for p in present) if present else '-T /dev/null'
-        self.run(f'mkdir -p {STAGE} && tar -cf {STAGE}/state.tar {names}')
+        # BusyBox tar makes no empty archive: with nothing present, none is made and restore() only removes.
+        self.run(f'mkdir -p {STAGE} && rm -f {STAGE}/state.tar' +
+                 (f' && tar -cf {STAGE}/state.tar {" ".join(shlex.quote(p) for p in present)}' if present else ''))
 
     def restore(self):
         quoted = ' '.join(shlex.quote(p) for p in self.saved_paths)
-        self.run(f'set -e; for p in {quoted}; do rm -rf "$p"; done; tar -xf {STAGE}/state.tar -C /')
+        self.run(f'set -e; for p in {quoted}; do rm -rf "$p"; done; '
+                 f'if [ -f {STAGE}/state.tar ]; then tar -xf {STAGE}/state.tar -C /; fi')
 
     # --- programs ---
 

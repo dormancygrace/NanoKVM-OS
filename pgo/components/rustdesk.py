@@ -77,8 +77,15 @@ def end(comp, c):
         d.run('rc-service nanokvm-rustdesk stop >/dev/null 2>&1; rc-update del nanokvm-rustdesk default >/dev/null 2>&1; true')
 
 
+class Hung(RuntimeError):
+    pass
+
+
 def session(seconds, *load):
-    def run(c):
+    """One daemon and one load session. The daemon writes its counters when it exits on SIGTERM; one that does not
+    exit (it can hang retrying the ID server once the load is gone) is killed, leaves no counters, and the session
+    is run once more."""
+    def once(c):
         d = c.device
         args = ' '.join(shlex.quote(a) for a in load)
         out = d.run(f'''set -e; cd {WORK}; rm -f w/pid
@@ -89,10 +96,23 @@ unshare -m sh -c 'mount --bind "$1/w/webrtc.sock" "$2/webrtc.sock" && exec "$3" 
 p=$!; echo $p > w/pid; sleep 2
 status=0
 if kill -0 $p 2>/dev/null; then wait $l || status=$?; else status=1; kill -TERM $l 2>/dev/null || true; wait $l || true; fi
-kill -TERM $p 2>/dev/null || true; wait $p || true
-[ $status -eq 0 ] || {{ tail -5 load.err daemon.log >&2; exit 1; }}
-sed -n 's/^RESULT //p' load.out''', timeout=seconds + 120)
+kill -TERM $p 2>/dev/null || true
+n=0; while kill -0 $p 2>/dev/null && [ $n -lt 30 ]; do sleep 1; n=$((n + 1)); done
+if kill -0 $p 2>/dev/null; then kill -9 $p; wait $p || true; echo HUNG; exit 0; fi
+wait $p || true
+[ $status -eq 0 ] || {{ tail -n 8 load.err >&2; tail -n 8 daemon.log >&2; exit 1; }}
+sed -n 's/^RESULT //p' load.out''', timeout=seconds + 160)
+        if out.strip() == 'HUNG':
+            raise Hung('the daemon did not exit on SIGTERM within 30 s')
         return {'load': out.strip()}
+
+    def run(c):
+        try:
+            return once(c)
+        except Hung:
+            # Its counters are lost; the session again, with counters from a clean start.
+            c.device.run(f'rm -rf {COUNTERS} && mkdir -p {COUNTERS}')
+            return dict(once(c), retried=True)
     return run
 
 

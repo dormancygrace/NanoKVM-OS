@@ -23,6 +23,7 @@ source="zerotier-one-$_ztver.tar.gz::https://github.com/zerotier/ZeroTierOne/arc
 	0001-aes-ctr-hwcrypto.patch
 	0002-join-control-plane-threads.patch
 	0003-table-ghash-c906.patch
+	0004-batch-gmac-final-blocks.patch
 	ghash-c906.LICENSE
 	"
 builddir="$srcdir/ZeroTierOne-$_ztver"
@@ -89,4 +90,5 @@ c955fe75930cdecb806b766aa3ae07f18dd2b4ee772d69f20375e043bdd3473d8e12fe530cfb8663
 5ba60fbd48447e3d6523d8eb33de8480016f6723b1206c6a5643ec9aeb7418d68b49325edfe7d15be77f8b5da5d8ffd403af18547b06550b58470238cee68e91  0002-join-control-plane-threads.patch
 606082b2fea265ec4158282e194b003c4fdd7e86208b81a02ae6f0b9e2594de99d43f8a82b6dcf85341bb3a1340b7b72344f29aced7da3031d2f5ed5033b3458  0003-table-ghash-c906.patch
 4f6dbb410437146c93db55e3f5047da68fa218561bd6ba80a129dcd8d86d5ce6bad0a53d4423ba602ccfafcfc4ecc9e6cf94f7a409f5b20b3526ef1643659205  ghash-c906.LICENSE
+ba0fca7442b453da8ccb18a360bd4a2ad64824634e5e9b560468b2bdad6cac60cc233befb4d19a54a2be2374cb2e85a750018562b3ca797d18a9c0026fa5ab1f  0004-batch-gmac-final-blocks.patch
 "

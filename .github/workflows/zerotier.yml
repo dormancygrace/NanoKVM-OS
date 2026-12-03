@@ -199,7 +199,8 @@ jobs:
           assert record["packaging"] == os.environ["SOURCE_URL"], record
           assert record["package_version"] == os.environ["VERSION"] + "-r" + os.environ["REVISION"], record
           assert record["modifications"] == [
-              "0001-aes-ctr-hwcrypto.patch", "0002-join-control-plane-threads.patch", "0003-table-ghash-c906.patch"
+              "0001-aes-ctr-hwcrypto.patch", "0002-join-control-plane-threads.patch",
+              "0003-table-ghash-c906.patch", "0004-batch-gmac-final-blocks.patch"
           ], record
           assert record["extra_sources"] == [
               "platform/modules/hwcrypto/hwcrypto.h", "firmware/cpu/go-crypto-c906/gen_ghash_table.py"

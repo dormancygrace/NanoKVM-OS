@@ -20,6 +20,7 @@ install="$pkgname.post-upgrade $pkgname.pre-deinstall"
 source="zerotier-one-$_ztver.tar.gz::https://github.com/zerotier/ZeroTierOne/archive/refs/tags/$_ztver.tar.gz
 	zerotier-one.initd
 	cpp-httplib-0.15.3.LICENSE
+	0001-fix-gcc-build-diagnostics.patch
 	"
 builddir="$srcdir/ZeroTierOne-$_ztver"
 
@@ -72,4 +73,5 @@ sha512sums="
 c955fe75930cdecb806b766aa3ae07f18dd2b4ee772d69f20375e043bdd3473d8e12fe530cfb8663f194fe63d5a66c545983be93b4c81b171fe4da930062ad7b  zerotier-one-1.16.2.tar.gz
 17808e9230918e3e8b9c6b7f2459b0fe33edadc19bec30dcb1f0589f0a246a9e53a725ad7d37b09b2021b56830718c9735cef969939d364438fcbfc9c798d383  zerotier-one.initd
 1f25c039257837a151b74d988758bd40c7a2e64267446816246a051476299b6499710c947596b1130be3c977db5bca93ac82c8b179f7e8ad89471a31fd3da384  cpp-httplib-0.15.3.LICENSE
+856105b8b730a134c59da263077e0fdf279dba8b7e0d48f5a14eda375909f67e71cec67021d9f79528a12a1dab2fbf910b0186e270197a49b125412e2f20b19b  0001-fix-gcc-build-diagnostics.patch
 "

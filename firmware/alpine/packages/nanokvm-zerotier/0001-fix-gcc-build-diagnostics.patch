@@ -1,0 +1,80 @@
+Subject: [PATCH] Fix GCC build diagnostics in miniupnpc and selftest
+
+Remove the unused gateway count from miniupnpc. Keep packet key
+setup with the disabled test, use a signed clock deadline, and initialize
+both loopback addresses in full socket address storage for the Phy test.
+
+--- a/ext/miniupnpc/miniupnpc.c
++++ b/ext/miniupnpc/miniupnpc.c
+@@ -568,7 +568,6 @@
+ 	int ndev = 0;
+ 	int i;
+ 	int state = -1; /* state 1 : IGD connected. State 2 : IGD. State 3 : anything */
+-	int n_igd = 0;
+ 	char extIpAddr[16];
+ 	char myLanAddr[40];
+ 	int status_code = -1;
+@@ -612,7 +611,6 @@
+ 			           "urn:schemas-upnp-org:service:WANCommonInterfaceConfig:"))
+ 			{
+ 				desc[i].is_igd = 1;
+-				n_igd++;
+ 				if(lanaddr)
+ 					strncpy(lanaddr, myLanAddr, lanaddrlen);
+ 			}
+--- a/selftest.cpp
++++ b/selftest.cpp
+@@ -1149,14 +1149,10 @@
+ 
+ static int testPacket()
+ {
+-	unsigned char salsaKey[32];
+ 	Packet a, b;
+ 
+ 	a.burn();
+ 	b.burn();
+-
+-	for (unsigned int i = 0; i < 32; ++i)
+-		salsaKey[i] = (unsigned char)rand();
+ 
+ 	std::cout << "[packet] Testing Packet encoder/decoder... ";
+ 
+@@ -1181,6 +1177,10 @@
+ 	}
+ 
+ 	/*
++	unsigned char salsaKey[32];
++	for (unsigned int i = 0; i < 32; ++i)
++		salsaKey[i] = (unsigned char)rand();
++
+ 	a.armor(salsaKey, true, false, nullptr);
+ 	if (! a.dearmor(salsaKey, nullptr)) {
+ 		std::cout << "FAIL (encrypt-decrypt/verify)" << std::endl;
+@@ -1530,16 +1530,8 @@
+ 	char udpTestPayload[ZT_TEST_PHY_UDP_PACKET_SIZE];
+ 	memset(udpTestPayload, 0xff, sizeof(udpTestPayload));
+ 
+-	struct sockaddr_in bindaddr;
+-	memset(&bindaddr, 0, sizeof(bindaddr));
+-	bindaddr.sin_family = AF_INET;
+-	bindaddr.sin_port = Utils::hton((uint16_t)60002);
+-	bindaddr.sin_addr.s_addr = Utils::hton((uint32_t)0x7f000001);
+-	struct sockaddr_in invalidAddr;
+-	memset(&bindaddr, 0, sizeof(bindaddr));
+-	bindaddr.sin_family = AF_INET;
+-	bindaddr.sin_port = Utils::hton((uint16_t)60004);
+-	bindaddr.sin_addr.s_addr = Utils::hton((uint32_t)0x7f000001);
++	const InetAddress bindaddr("127.0.0.1/60002");
++	const InetAddress invalidAddr("127.0.0.1/60004");
+ 
+ 	std::cout << "[phy] Creating phy endpoint..." << std::endl;
+ 	TestPhyHandlers testPhyHandlers;
+@@ -1567,7 +1559,7 @@
+ 
+ 	std::cout << "[phy] Testing UDP send/receive... ";
+ 	std::cout.flush();
+-	uint64_t timeoutAt = OSUtils::now() + ZT_TEST_PHY_TIMEOUT_MS;
++	int64_t timeoutAt = OSUtils::now() + ZT_TEST_PHY_TIMEOUT_MS;
+ 	while ((OSUtils::now() < timeoutAt) && (phyTestUdpPacketCount < ZT_TEST_PHY_NUM_UDP_PACKETS)) {
+ 		if (phyTestUdpPacketsSent < ZT_TEST_PHY_NUM_UDP_PACKETS) {
+ 			if (! testPhyInstance->udpSend(udpListenSock, (const struct sockaddr*)&bindaddr, udpTestPayload, sizeof(udpTestPayload))) {

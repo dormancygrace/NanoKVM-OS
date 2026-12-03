@@ -6,8 +6,11 @@ Built with PGO=generate (server-cpp/build.sh), every program of server-cpp write
 other helpers run too rarely to matter and keep the installed builds.
 """
 
+import hashlib
+import json
 import os
 import re
+import secrets
 import shlex
 import subprocess
 import time
@@ -32,12 +35,32 @@ SEED_DIR = '/var/tmp/nkos-pgo-seed'
 # --- helpers ---
 
 
+def check_stream(step, r, secs):
+    """A stream that delivered nothing is not the workload its weight stands for: at least a frame a second for
+    Direct and WebRTC video, a 200 answer with data for MJPEG, messages with data for tiles."""
+    r = r or {}
+    if step == 'direct':
+        ok = r.get('frames', 0) >= secs and r.get('bytes', 0) > 0
+    elif step == 'webrtc':
+        v = r.get('video') or {}
+        ok = v.get('frames', 0) >= secs and v.get('bytes', 0) > 0
+    elif step == 'mjpeg':
+        ok = r.get('status') == 200 and r.get('bytes', 0) > 0
+    elif step == 'tiles':
+        ok = r.get('messages', 0) > 0 and r.get('bytes', 0) > 0
+    else:
+        ok = True
+    if not ok:
+        raise RuntimeError(f'{step}: the stream delivered too little in {secs} s: {r}')
+    return r
+
+
 def video(c, step, secs, **args):
     """A stream for secs, timed here: the tab's own timer may be late in a hidden tab."""
     sid = c.bridge.start(step, secs=secs + 600, **args)
     time.sleep(secs)
     c.bridge.run('stop_streams')
-    return c.bridge.wait(sid, 120)
+    return check_stream(step, c.bridge.wait(sid, 120), secs)
 
 
 def usb(c, disk=True, keyboard=True, pointer=True, audio=True):
@@ -57,12 +80,25 @@ def with_load(c, work, codec='h265', longest=1800):
     """work() while a Direct stream runs (a viewer is watching while the host does something); the stream ends
     with the work."""
     sid = c.bridge.start('direct', codec=codec, secs=longest)
+    t0 = time.monotonic()
     try:
         out = work()
     finally:
         c.bridge.run('stop_streams')
         stream = c.bridge.wait(sid, 120)
-    return out, stream
+    return out, check_stream('direct', stream, int(time.monotonic() - t0) // 2)
+
+
+def local_sha256(path, _known={}):
+    """The SHA-256 of a file on this computer (computed once per run)."""
+    key = str(path)
+    if key not in _known:
+        h = hashlib.sha256()
+        with open(path, 'rb') as f:
+            for chunk in iter(lambda: f.read(1 << 20), b''):
+                h.update(chunk)
+        _known[key] = h.hexdigest()
+    return _known[key]
 
 
 def image(c):
@@ -103,7 +139,10 @@ def direct_webrtc(c):
                                                {'step': 'webrtc', 'codec': 'h264', 'secs': 660}])
     time.sleep(60)
     c.bridge.run('stop_streams')
-    return c.bridge.wait(sid, 120)
+    r = c.bridge.wait(sid, 120)
+    check_stream('direct', r[0], 60)
+    check_stream('webrtc', r[1], 60)
+    return r
 
 
 def rtsp(c):
@@ -162,7 +201,13 @@ def paste(c):
         c.bridge.run('input_start')
         # 120 characters a paste: a longer one (400) broke the request on the device ("Failed to fetch").
         text = ('the quick brown fox jumps over the lazy dog 0123456789 -=[];,./\n' * 2)[:120]
-        out = [c.bridge.run('paste', text=text, timeout=180) for _ in range(3)]
+        out = []
+        for _ in range(3):
+            r = c.bridge.run('paste', text=text, timeout=180)
+            out.append(r)
+            # A paste the device refused typed nothing: the scenario's weight would stand for work not done.
+            if r.get('code') != 0:
+                raise RuntimeError(f'paste {len(out)} failed: {json.dumps(r)[:600]}')
         c.bridge.run('input_stop')
     finally:
         c.host.input_sink(False)
@@ -204,6 +249,8 @@ def media_https(c):
         read = c.host.read_media(size)
     finally:
         b.run('api', method='POST', path='/api/storage/remote/disconnect')
+    if read != c.args.https_sha256:
+        raise RuntimeError(f'the host read {read}, the image is {c.args.https_sha256}: corrupted read')
     return {'size': size, 'sha256': read}
 
 
@@ -220,7 +267,10 @@ def media_browser(c):
         read = c.host.read_media(size)
     finally:
         out = c.bridge.run('unmount_from_browser')
-    return {'reads': out}
+    sha = local_sha256(local)
+    if read != sha:
+        raise RuntimeError(f'the host read {read}, the image is {sha}: corrupted read')
+    return {'reads': out, 'sha256': read}
 
 
 def audio(c):
@@ -290,8 +340,10 @@ def torrent(c):
     address = d.run("ip -4 route get 1.1.1.1 | sed -n 's/.* src \\([0-9.]*\\).*/\\1/p'").strip()
     d.run(f'rm -rf {SEED_DIR}; mkdir -p {SEED_DIR}/data/pgo {SEED_DIR}/state {SEED_DIR}/discard')
     d.put(seed, f'{SEED_DIR}/seed')
-    d.run(f'dd if=/dev/urandom of={SEED_DIR}/data/pgo/pgo-torrent.img bs=1M count=256 2>/dev/null', timeout=300)
-    sha = d.run(f'sha256sum {SEED_DIR}/data/pgo/pgo-torrent.img').split()[0]
+    # A name of this run only: the download lands among the device's images, and only that file is removed after.
+    name = f'pgo-torrent-{secrets.token_hex(6)}.img'
+    d.run(f'dd if=/dev/urandom of={SEED_DIR}/data/pgo/{name} bs=1M count=256 2>/dev/null', timeout=300)
+    sha = d.run(f'sha256sum {SEED_DIR}/data/pgo/{name}').split()[0]
     # The seeder's own counters go to discard/: it shares libtransmission's objects with nkos-torrent.
     # Stopped by its pid: pkill -f would match the shell that runs it too.
     d.run(f'cd {SEED_DIR} && (GCOV_PREFIX={SEED_DIR}/discard setsid ./seed {SEED_DIR}/data/pgo {SEED_DIR}/state '
@@ -326,10 +378,11 @@ def torrent(c):
               f'rm -rf {SEED_DIR}; true')
     if status.get('status') != 'success':
         raise RuntimeError(f'torrent: {status}')
-    images = d.run('for f in /data/*/pgo-torrent.img /data/pgo-torrent.img; do [ -f "$f" ] && echo "$f"; done; true').split()
-    for f in images:
-        d.run(f'rm -f {shlex.quote(f)}')
-    return {'status': status.get('status'), 'removed': images, 'megabytes': 256}
+    # The image the server says it installed (by name, in its image directory /data): this run's, and only it.
+    if status.get('file') != name:
+        raise RuntimeError(f'torrent: installed {status.get("file")!r}, expected {name}: nothing removed')
+    d.run(f'rm -f /data/{name}')
+    return {'status': status.get('status'), 'removed': f'/data/{name}', 'megabytes': 256}
 
 
 SCENARIOS = [
@@ -359,6 +412,8 @@ def options(p):
     p.add_argument('--image-on-device', help='media-card: an image on the device, e.g. /data/alpine.iso')
     p.add_argument('--image-local', help='media-browser: the same or another image on this computer')
     p.add_argument('--https-image', help='media-https: an image URL the device can reach')
+    p.add_argument('--https-sha256', help='media-https: the SHA-256 the image at --https-image must have (the host\'s '
+                   'read is checked against it)')
     p.add_argument('--seeder', help='torrent: nkos-pgo-seed (default: the one in --build, which PGO=generate makes)')
 
 
@@ -367,7 +422,7 @@ def available(args):
     have = set()
     if args.image_on_device and args.image_local:
         have.add('image')
-    if args.https_image:
+    if args.https_image and args.https_sha256:
         have.add('https-image')
     have |= set(args.with_ or [])
     return have

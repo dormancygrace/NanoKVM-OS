@@ -279,6 +279,12 @@ class Inputs:
         if name == 'server':
             # server-cpp/build.sh: with the recorded profile (the default), instrumented to record one, or without.
             inputs['pgo'] = os.environ.get('PGO') or 'use'
+            # A candidate profile (PGO_PROFILE, by its content) and per-library levels (NKOS_OPT_*) change the
+            # binaries: a build with them must not reuse one made without them, nor the other way round.
+            candidate = os.environ.get('PGO_PROFILE')
+            if candidate:
+                inputs['pgo_profile'] = hashlib.sha256(Path(candidate).read_bytes()).hexdigest()
+            inputs['levels'] = {k: v for k, v in sorted(os.environ.items()) if k.startswith('NKOS_OPT_')}
         return hashed(inputs)
 
     def all(self):

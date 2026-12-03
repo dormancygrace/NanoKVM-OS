@@ -109,14 +109,26 @@ class SshHost:
         return self.run(f'echo 3 > /proc/sys/vm/drop_caches; sha256sum {dev}').split()[0]
 
     def input_sink(self, on):
-        """Switches the host's console to a terminal that discards what is typed (on), or back (off)."""
+        """Switches the host's console to a terminal that discards what is typed (on), or back to the one that was in
+        front (off). Input must not start unless the discarding terminal is in front: what is typed would reach the
+        console that was."""
         if on:
+            self.vt = self.run('fgconsole').strip()
             # The terminal keeps a moving picture (random text twice a second) while it swallows what is typed.
-            self.run("openvt -s -c 9 -- sh -c 'echo $$ > /run/nkos-pgo-sink.pid; stty -echo; "
-                     "(while :; do head -c 1500 /dev/urandom | base64 -w 120; sleep 0.5; done) & echo $! >> /run/nkos-pgo-sink.pid; "
-                     "exec cat > /dev/null'; sleep 1")
-        else:
-            self.run('chvt 1; [ -f /run/nkos-pgo-sink.pid ] && kill $(cat /run/nkos-pgo-sink.pid); rm -f /run/nkos-pgo-sink.pid; true')
+            self.run("set -e; rm -f /run/nkos-pgo-sink.pid; openvt -s -c 9 -- sh -c 'echo $$ > /run/nkos-pgo-sink.pid; "
+                     "stty -echo; (while :; do head -c 1500 /dev/urandom | base64 -w 120; sleep 0.5; done) & "
+                     "echo $! >> /run/nkos-pgo-sink.pid; exec cat > /dev/null'")
+            for _ in range(20):
+                ready = self.run('[ "$(fgconsole)" = 9 ] && [ -f /run/nkos-pgo-sink.pid ] && '
+                                 'p=$(head -n 1 /run/nkos-pgo-sink.pid) && grep -q "^cat" /proc/$p/cmdline 2>/dev/null '
+                                 '&& echo ready; true').strip()
+                if ready:
+                    return
+                time.sleep(0.5)
+            self.input_sink(False)
+            raise RuntimeError('the host did not bring up its discarding terminal (VT 9): no input is sent')
+        self.run(f'chvt {shlex.quote(self.vt or "1")}; [ -f /run/nkos-pgo-sink.pid ] && kill $(cat /run/nkos-pgo-sink.pid); '
+                 'rm -f /run/nkos-pgo-sink.pid; true')
 
     def play_audio(self, secs):
         self.run(f'timeout {int(secs)} speaker-test -D plughw:NanoKVM -c 2 -r 48000 -t sine -f 440 >/dev/null 2>&1; true',

@@ -306,7 +306,8 @@ def main():
         'build': f'cargo build --locked --release --no-default-features --features {features} --bin zeroclaw',
         'cargo_profile': profile,
         'rustflags': rust_flags,
-        'pgo_profile_sha256': hashlib.sha256((PKG / 'zeroclaw.proftext.xz').read_bytes()).hexdigest(),
+        # The profile this build read: a candidate (--pgo-profile) or the committed one.
+        'pgo_profile_sha256': hashlib.sha256((args.pgo_profile.resolve() if args.pgo_profile else PKG / 'zeroclaw.proftext.xz').read_bytes()).hexdigest(),
         'pgo_crate_coverage': round(coverage, 3),
         'rustc': subprocess.check_output(['rustc', '-vV'], env=env, text=True),
         'libc': "the linker's musl (link-self-contained=no); __clone stack alignment checked",

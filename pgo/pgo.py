@@ -14,6 +14,7 @@ import argparse
 import datetime
 import hashlib
 import json
+import os
 import shlex
 import shutil
 import signal
@@ -88,7 +89,7 @@ def needs_met(args, host, audio_host, comp):
 
 def connect(args):
     dev = device.Device(shlex.split(args.ssh))
-    br = bridge.Bridge(args.port)
+    br = bridge.Bridge(args.port, origin=f'https://{args.address}')
     print(f'Open https://{args.address}/ in a browser, sign in, and run this in its console:\n\n'
           f'    {br.console_line()}\n', flush=True)
     br.wait_for_tab()
@@ -138,6 +139,38 @@ def default_after(comp, ctx):
     stop(comp, ctx.device)
 
 
+def teardown(steps):
+    """Runs each (name, function) in order, every one even when one before failed; then raises the first failure."""
+    failed = []
+    for name, f in steps:
+        try:
+            f()
+        except BaseException as e:  # noqa: BLE001 (a later step must still run)
+            print(f'cleanup: {name} failed: {e}', file=sys.stderr, flush=True)
+            failed.append(e)
+    if failed:
+        raise failed[0]
+
+
+def session_end(comp, dev, br, begun):
+    """Puts the device back as it was: the component's end hook (if begin ran), the service stopped, the programs
+    unmounted, the run's counters removed, the saved state restored, the staging area removed, the service started.
+    The saved state stays on this computer if it could not be restored."""
+    ctx = begun
+    teardown([
+        ('sampler', dev.sampler_kill),
+        ('end', lambda: ctx and hook(comp, 'end')(comp, ctx)),
+        ('stop', lambda: stop(comp, dev)),
+        ('unbind', dev.unbind),
+        ('counters', lambda: dev.remove_counters(comp.COUNTERS)),
+        ('restore', dev.restore),
+        ('staging', dev.cleanup),
+        ('start', lambda: (dev.service(comp.SERVICE, 'start'), dev.wait_http())),
+        ('lock', dev.unlock),
+        ('bridge', lambda: br and br.stop()),
+    ])
+
+
 def hook(comp, name):
     return getattr(comp, name, None) or {'before': default_before, 'after': default_after}.get(name) or (lambda c, x: None)
 
@@ -166,9 +199,12 @@ def record(args):
 
     dev, br = connect(args) if getattr(comp, 'BROWSER', True) else (device.Device(shlex.split(args.ssh)), None)
     ctx = Context(args, dev, br, host, audio_host)
-    dev.save(comp.STATE + [comp.COUNTERS])
+    dev.lock()
+    begun = None
     try:
+        dev.save(comp.STATE + [comp.COUNTERS])
         dev.bind(bins)
+        begun = ctx
         hook(comp, 'begin')(comp, ctx)
         for s in todo:
             print(f'== {s.name}: {s.describe}', flush=True)
@@ -194,18 +230,8 @@ def record(args):
                                                          indent=2, default=str) + '\n')
             print(f'   {seconds} s: {json.dumps(result, default=str)[:300]}', flush=True)
     finally:
-        try:
-            hook(comp, 'end')(comp, ctx)
-            stop(comp, dev)
-            dev.unbind()
-            dev.restore()
-            dev.cleanup(comp.COUNTERS)
-            dev.service(comp.SERVICE, 'start')
-            dev.wait_http()
-            print('device restored', flush=True)
-        finally:
-            if br:
-                br.stop()
+        session_end(comp, dev, br, begun)
+        print('device restored', flush=True)
     print(f'counters in {run_dir}/scenarios; next: pgo.py merge {comp.NAME} --run {run_dir}')
 
 
@@ -230,24 +256,35 @@ def scenario_profiles(comp, run_dir, tmp):
 
 
 def merge(args):
+    """The run's scenarios into the profile and its manifest. Everything is checked and both files are made first:
+    the previous profile and manifest stay as they were unless the new pair is complete."""
     comp = components.load(args.component)
     run_dir = Path(args.run)
     meta = json.loads((run_dir / 'run.json').read_text())
     weights = {s.name: s.weight for s in comp.SCENARIOS}
     manifest_path = ROOT / comp.MANIFEST
+    old_manifest = manifest_path.read_text() if manifest_path.exists() else None
     if args.to:
         # A trial: the profile and a copy of the manifest elsewhere, the component's own left as they are.
         Path(args.to).mkdir(parents=True, exist_ok=True)
-        if manifest_path.exists():
-            (Path(args.to) / 'manifest.json').write_text(manifest_path.read_text())
         manifest_path = Path(args.to) / 'manifest.json'
     target = manifest_path.parent / comp.PROFILE
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory(dir=manifest_path.parent) as tmp:
         found = scenario_profiles(comp, run_dir, tmp)
-        missing = [s.name for s in comp.SCENARIOS if s.name not in found]
         if not found:
             raise SystemExit(f'{run_dir}: no scenario was recorded')
+        missing = [s.name for s in comp.SCENARIOS if s.name not in found]
+        # Each recorded scenario: its result (it passed its own checks) and a weight that counts.
+        results = {}
+        for n in found:
+            rp = run_dir / 'scenarios' / n / 'result.json'
+            if not rp.is_file():
+                raise SystemExit(f'{rp}: missing; the scenario did not finish: record it again')
+            results[n] = json.loads(rp.read_text())
+            if weights[n] <= 0:
+                raise SystemExit(f'scenario {n} has weight {weights[n]}')
         used = {n: weights[n] for n in found}
+        staged = Path(tmp) / comp.PROFILE
         if comp.KIND == 'gcc':
             merged = Path(tmp) / 'merged'
             totals, scale = profiles.merge_gcc(found, used, merged)
@@ -258,32 +295,49 @@ def merge(args):
                 for f in sorted(merged.iterdir()):
                     t.add(f, arcname='./' + f.name, filter=_plain)
             subprocess.run(['xz', '-9', '-f', '-T1', str(Path(tmp) / 'p.tar')], check=True)
-            shutil.move(str(Path(tmp, 'p.tar.xz')), str(target))
+            Path(tmp, 'p.tar.xz').rename(staged)
         else:
             merged = Path(tmp) / 'merged.proftext'
             totals, scale = profiles.merge_llvm(found, used, merged)
             stats = profiles.llvm_stats(merged)
             subprocess.run(['xz', '-9', '-f', '-T1', str(merged)], check=True)
-            shutil.move(str(merged) + '.xz', str(target))
-    results = {n: json.loads((run_dir / 'scenarios' / n / 'result.json').read_text()) for n in found}
-    manifest = json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
-    manifest.update({
-        'component': comp.NAME,
-        'kind': comp.KIND,
-        'profile': comp.PROFILE,
-        'recorded': {
-            'source': meta['source'],
-            'source_dirty': meta.get('source_dirty'),
-            'build': meta['programs'],
-            'scenarios': {n: {'weight': used[n], 'seconds': results[n]['seconds'], 'counts': totals[n],
-                              'scale': round(scale[n], 6)} for n in sorted(found)},
-            'not_recorded': missing,
-            'functions': stats['functions'],
-            'functions_ran': stats['functions_ran'],
-            'sha256': sha256(target),
-        },
-    })
-    manifest_path.write_text(json.dumps(manifest, indent=2) + '\n')
+            Path(str(merged) + '.xz').rename(staged)
+        empty = [n for n in found if not totals.get(n)]
+        if empty:
+            raise SystemExit(f'scenarios without counts: {", ".join(empty)}')
+        manifest = json.loads(old_manifest) if old_manifest else {}
+        manifest.update({
+            'component': comp.NAME,
+            'kind': comp.KIND,
+            'profile': comp.PROFILE,
+            'recorded': {
+                'source': meta['source'],
+                'source_dirty': meta.get('source_dirty'),
+                'build': meta['programs'],
+                'scenarios': {n: {'weight': used[n], 'seconds': results[n]['seconds'], 'counts': totals[n],
+                                  'scale': round(scale[n], 6)} for n in sorted(found)},
+                'not_recorded': missing,
+                'functions': stats['functions'],
+                'functions_ran': stats['functions_ran'],
+                'sha256': sha256(staged),
+            },
+        })
+        staged_manifest = Path(tmp) / 'manifest.json'
+        staged_manifest.write_text(json.dumps(manifest, indent=2) + '\n')
+        # Both in place (same file system: renames). Should the second fail, the first is put back.
+        backup = Path(tmp) / 'previous-profile'
+        had = target.exists()
+        if had:
+            os.link(target, backup)
+        os.replace(staged, target)
+        try:
+            os.replace(staged_manifest, manifest_path)
+        except BaseException:
+            if had:
+                os.replace(backup, target)
+            else:
+                target.unlink()
+            raise
     print(f'{target}: {stats["functions_ran"]} of {stats["functions"]} functions ran; '
           f'{len(found)} scenarios' + (f', not recorded: {", ".join(missing)}' if missing else ''))
     print(f'{manifest_path} updated')
@@ -336,8 +390,10 @@ def measure(args):
     ctx = Context(args, dev, br, host, audio_host)
     watched = getattr(comp, 'MEASURED', comp.PROCESSES)
     rows = []
-    dev.save(comp.STATE + [comp.COUNTERS])
+    dev.lock()
+    begun = None
     try:
+        dev.save(comp.STATE + [comp.COUNTERS])
         for r in range(args.rounds):
             order = list(range(len(builds)))
             order = order[r % len(order):] + order[:r % len(order)]
@@ -345,14 +401,17 @@ def measure(args):
                 stop(comp, dev)
                 dev.unbind()
                 dev.bind(builds[b])
+                begun = ctx
                 hook(comp, 'begin')(comp, ctx)
                 for s in todo:
                     hook(comp, 'before')(comp, ctx)
                     dev.sampler_start(watched)
                     t0 = time.monotonic()
-                    result = s.run(ctx)
-                    seconds = time.monotonic() - t0
-                    samples = dev.sampler_stop()
+                    try:
+                        result = s.run(ctx)
+                    finally:
+                        seconds = time.monotonic() - t0
+                        samples = dev.sampler_stop()
                     hook(comp, 'after')(comp, ctx)
                     amount, unit = work_done(result)
                     for program in watched:
@@ -364,18 +423,10 @@ def measure(args):
                         print(f'round {r} build {b} {s.name} {program}: {u["ticks"]} ticks, RSS {u["rss_mean"]} kB '
                               f'(peak {u["rss_peak"]}, heap peak {u["anon_peak"]}, code {u["file_mean"]}), '
                               f'{amount or seconds:.1f} {unit}', flush=True)
+                begun = None
                 hook(comp, 'end')(comp, ctx)
     finally:
-        try:
-            stop(comp, dev)
-            dev.unbind()
-            dev.restore()
-            dev.cleanup(comp.COUNTERS)
-            dev.service(comp.SERVICE, 'start')
-            dev.wait_http()
-        finally:
-            if br:
-                br.stop()
+        session_end(comp, dev, br, begun)
     if args.out:
         Path(args.out).write_text(json.dumps(rows, indent=2, default=str) + '\n')
     report(rows, todo, watched, args.build)

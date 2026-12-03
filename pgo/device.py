@@ -7,19 +7,25 @@ and STAGE and the counter directory are removed at the end.
 """
 
 import io
+import os
 import shlex
 import subprocess
 import tarfile
+import tempfile
 import time
+from pathlib import Path
 
 STAGE = '/var/tmp/nkos-pgo-stage'
+# One recorder per device: made with mkdir (atomic), removed at the end; one left behind names its owner.
+LOCK = '/run/nkos-pgo.lock'
 
 # sampler.sh INTERVAL PROGRAM...: "UPTIME PROGRAM TICKS RSS_KB ANON_KB FILE_KB" per program and interval, until
 # samples.stop. Memory from /proc/PID/status (the NanoKVM kernel has no smaps: no PSS): RssAnon is the heap and
 # stacks, RssFile the program's code and the files it maps.
 SAMPLER = r'''interval=$1; shift
 names="$*"
-while [ ! -e samples.stop ]; do
+# It ends at samples.stop, or when its directory is gone (the staging area removed).
+while [ ! -e samples.stop ] && [ -e sampler.sh ]; do
   t=$(cut -d' ' -f1 /proc/uptime)
   for n in $names; do
     tk=0; rs=0; an=0; fi=0
@@ -41,8 +47,10 @@ class Device:
     def __init__(self, ssh):
         """ssh: the command that runs a shell command on the device, as a list (ssh root@HOST, with options)."""
         self.ssh = list(ssh)
-        self.bound = []
+        self.bound = []    # mount points this recorder mounted, in order
         self.created = []  # mount points made for programs the installed system does not have
+        self.saved = None  # the saved state, on this computer
+        self.locked = False
 
     def run(self, command, data=None, timeout=600, check=True):
         r = subprocess.run(self.ssh + [command], input=data, capture_output=True, timeout=timeout)
@@ -54,7 +62,7 @@ class Device:
     def put(self, local, remote, mode='0755'):
         with open(local, 'rb') as f:
             data = f.read()
-        self.run(f'cat > {shlex.quote(remote)}.part && chmod {mode} {shlex.quote(remote)}.part && '
+        self.run(f'umask 077; cat > {shlex.quote(remote)}.part && chmod {mode} {shlex.quote(remote)}.part && '
                  f'mv {shlex.quote(remote)}.part {shlex.quote(remote)}', data=data)
 
     def fetch_dir(self, remote, local):
@@ -65,50 +73,90 @@ class Device:
         with tarfile.open(fileobj=io.BytesIO(data)) as t:
             t.extractall(local, filter='data')
 
+    # --- one recorder at a time ---
+
+    def lock(self):
+        owner = f'{os.uname().nodename} {os.getpid()} {time.strftime("%Y-%m-%dT%H:%M:%S")}'
+        out = self.run(f'mkdir {LOCK} 2>/dev/null && echo {shlex.quote(owner)} > {LOCK}/owner && echo ok || '
+                       f'cat {LOCK}/owner 2>/dev/null; true').strip()
+        if out != 'ok':
+            raise SystemExit(f'another recording holds the device ({LOCK}: {out or "no owner"}); '
+                             f'remove {LOCK} only if that recording is gone')
+        self.locked = True
+
+    def unlock(self):
+        if self.locked:
+            self.run(f'rm -rf {LOCK}')
+            self.locked = False
+
     # --- the device's state ---
 
     def save(self, paths):
-        """Saves the files and directories paths (those that exist) and notes the others, to restore() them."""
+        """Saves the files and directories paths (those that exist) on this computer and notes the others, to
+        restore() them. The copy (it can hold settings with keys) is readable by this user only and stays until a
+        restore succeeds."""
         self.saved_paths = list(paths)
         quoted = ' '.join(shlex.quote(p) for p in paths)
         present = self.run(f'for p in {quoted}; do [ -e "$p" ] && echo "$p"; done; true').split()
-        # BusyBox tar makes no empty archive: with nothing present, none is made and restore() only removes.
-        self.run(f'mkdir -p {STAGE} && rm -f {STAGE}/state.tar' +
-                 (f' && tar -cf {STAGE}/state.tar {" ".join(shlex.quote(p) for p in present)}' if present else ''))
+        d = Path(tempfile.mkdtemp(prefix='nkos-pgo-state-'))  # 0700
+        self.saved = d / 'state.tar'
+        # BusyBox tar makes no empty archive: with nothing present, none is kept and restore() only removes.
+        if present:
+            data = subprocess.run(self.ssh + ['tar -cf - ' + ' '.join(shlex.quote(p) for p in present)],
+                                  capture_output=True, check=True, timeout=600).stdout
+            fd = os.open(self.saved, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, 'wb') as f:
+                f.write(data)
+        print(f'device state saved in {d}', flush=True)
 
     def restore(self):
+        if self.saved is None:  # nothing was saved, nothing changed
+            return
         quoted = ' '.join(shlex.quote(p) for p in self.saved_paths)
-        self.run(f'set -e; for p in {quoted}; do rm -rf "$p"; done; '
-                 f'if [ -f {STAGE}/state.tar ]; then tar -xf {STAGE}/state.tar -C /; fi')
+        data = self.saved.read_bytes() if self.saved.exists() else None
+        self.run(f'set -e; for p in {quoted}; do rm -rf "$p"; done' + ('; tar -xf - -C /' if data else ''), data=data)
+        # Restored: the copy is no longer needed.
+        if self.saved.exists():
+            self.saved.unlink()
+        self.saved.parent.rmdir()
+        self.saved = None
 
     # --- programs ---
 
     def bind(self, programs):
-        """programs: {device path: local file}. Each is put in STAGE and bind-mounted over the device path."""
-        self.run(f'mkdir -p {STAGE}/bin')
+        """programs: {device path: local file}. Each is put in STAGE and bind-mounted over the device path. A path
+        something else has mounted over stops the recording: the installed program would run instead."""
+        self.run(f'umask 077; mkdir -p {STAGE}/bin')
         for target, local in programs.items():
             if target.startswith(STAGE + '/'):
                 # A program of the recording only (a load generator, a daemon run by hand): put there, not mounted.
                 self.run(f'mkdir -p {shlex.quote(target.rsplit("/", 1)[0])}')
                 self.put(local, target)
                 continue
+            if self.run(f'grep -q " {target} " /proc/mounts && echo yes || true').strip():
+                raise RuntimeError(f'{target} is already mounted over (another test?): unmount it first')
             staged = f'{STAGE}/bin/{target.strip("/").replace("/", "_")}'
             self.put(local, staged)
             if not self.run(f'[ -e {shlex.quote(target)} ] && echo yes || true').strip():
                 self.run(f': > {shlex.quote(target)}')
                 self.created.append(target)
-            self.run(f'grep -q " {target} " /proc/mounts || mount --bind {shlex.quote(staged)} {shlex.quote(target)}')
+            self.run(f'mount --bind {shlex.quote(staged)} {shlex.quote(target)}')
             self.bound.append(target)
 
     def unbind(self):
-        for target in self.bound:
-            self.run(f'while grep -q " {target} " /proc/mounts; do umount {shlex.quote(target)}; done')
-        for target in self.created:
-            self.run(f'rm -f {shlex.quote(target)}')
-        self.bound, self.created = [], []
+        """Unmounts what bind() mounted, once each, the last first."""
+        while self.bound:
+            self.run(f'umount {shlex.quote(self.bound.pop())}')
+        while self.created:
+            self.run(f'rm -f {shlex.quote(self.created.pop())}')
 
-    def cleanup(self, counters):
-        self.run(f'rm -rf {STAGE} {shlex.quote(counters)}')
+    def remove_counters(self, counters):
+        """The counters this run wrote (the device's own, if it had any, come back with restore())."""
+        self.run(f'rm -rf {shlex.quote(counters)}')
+
+    def cleanup(self):
+        """The recorder's staging directory."""
+        self.run(f'rm -rf {STAGE}')
 
     # --- the service ---
 
@@ -141,10 +189,19 @@ class Device:
         self.run(f'mkdir -p {STAGE} && rm -f {STAGE}/samples {STAGE}/samples.stop && cat > {STAGE}/sampler.sh',
                  data=SAMPLER.encode())
         names = ' '.join(shlex.quote(p) for p in programs)
-        self.run(f'cd {STAGE} && (setsid sh sampler.sh {int(interval)} {names} > samples 2>/dev/null < /dev/null &)')
+        self.run(f'cd {STAGE} && setsid sh sampler.sh {int(interval)} {names} > samples 2>/dev/null < /dev/null & '
+                 f'echo $! > {STAGE}/sampler.pid')
+        self.sampling = True
+
+    def sampler_kill(self):
+        """Ends a sampler that sampler_stop() did not (a scenario failed)."""
+        if getattr(self, 'sampling', False):
+            self.run(f'[ -f {STAGE}/sampler.pid ] && kill $(cat {STAGE}/sampler.pid) 2>/dev/null; true')
+            self.sampling = False
 
     def sampler_stop(self):
         self.run(f'touch {STAGE}/samples.stop; sleep 2')
+        self.sampling = False
         samples = []
         for line in self.run(f'cat {STAGE}/samples').splitlines():
             t, name, ticks, rss, anon, files = line.split()

@@ -118,7 +118,7 @@ else:
     (pgo_dir/"nanokvm-rustdesk.proftext").write_bytes(text)
     subprocess.run([str(profdata),"merge","-o",str(pgo_dir/"nanokvm-rustdesk.profdata"),str(pgo_dir/"nanokvm-rustdesk.proftext")],check=True)
     build_flags+=["-C",f"profile-use={pgo_dir/'nanokvm-rustdesk.profdata'}","-C","llvm-args=-pgo-warn-missing-function"]
-    pgo_record={"profile":"pgo/nanokvm-rustdesk.proftext.xz","sha256":hashlib.sha256(pgo_text.read_bytes()).hexdigest(),
+    pgo_record={"profile":str(args.pgo_profile) if args.pgo_profile else "pgo/nanokvm-rustdesk.proftext.xz","sha256":hashlib.sha256(pgo_text.read_bytes()).hexdigest(),
                 "functions":text.count(b"\n# Func Hash:\n")}
 # No RUSTFLAGS: it would override the flags of .cargo/config.toml. The
 # target-specific variable replaces them too, so it repeats them in full.

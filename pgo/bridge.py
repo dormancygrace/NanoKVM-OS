@@ -1,19 +1,22 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """The recorder's side of browser.js: a small HTTP server on 127.0.0.1 that a NanoKVM tab polls for steps.
 
-GET  /browser.js     the load (with the address of this server)
-GET  /step           the next step, {"step": "wait"} while there is none, {"step": "stop"} at the end
-POST /result         a step's answer: {"id", "result", "error"}
-GET  /files/NAME     a local file served with Range (the image mounted "from the browser")
+GET  /TOKEN/browser.js     the load (with the address of this server)
+GET  /TOKEN/step           the next step, {"step": "wait"} while there is none, {"step": "stop"} at the end
+POST /TOKEN/result         a step's answer: {"id", "result", "error"}
+GET  /TOKEN/files/NAME     a local file served with Range (the image mounted "from the browser")
 
-Every answer carries CORS and Private Network Access headers: the tab is an https page of the NanoKVM, this server
-is http on the loopback address.
+TOKEN is new for each run (in the console line pgo.py prints), and every request must come from the NanoKVM's own
+origin (https://ADDRESS, the Origin header a browser sends): other pages in the browser, which can reach the
+loopback address too, get 403 and neither steps, results nor the image. Answers carry CORS and Private Network
+Access headers for that origin only: the tab is an https page of the NanoKVM, this server is http on loopback.
 """
 
 import http.server
 import json
 import os
 import queue
+import secrets
 import threading
 import time
 from pathlib import Path
@@ -22,7 +25,10 @@ HERE = Path(__file__).resolve().parent
 
 
 class Bridge:
-    def __init__(self, port=0):
+    def __init__(self, port=0, origin=None):
+        """origin: the NanoKVM page's origin, https://ADDRESS."""
+        self.origin = origin
+        self.token = secrets.token_urlsafe(24)
         self.steps = queue.Queue()
         self.results = {}
         self.cond = threading.Condition()
@@ -33,8 +39,19 @@ class Bridge:
         bridge = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
+            def allowed(self):
+                """The run's token and the NanoKVM's origin; the rest of the path, or None."""
+                prefix = '/' + bridge.token + '/'
+                if not self.path.startswith(prefix) or self.headers.get('Origin') != bridge.origin:
+                    self.send_response(403)
+                    self.send_header('Content-Length', '0')
+                    self.end_headers()
+                    return None
+                return '/' + self.path[len(prefix):]
+
             def cors(self):
-                self.send_header('Access-Control-Allow-Origin', '*')
+                self.send_header('Access-Control-Allow-Origin', bridge.origin)
+                self.send_header('Vary', 'Origin')
                 self.send_header('Access-Control-Allow-Headers', 'Range, Content-Type')
                 self.send_header('Access-Control-Expose-Headers', 'Content-Range, Content-Length')
                 self.send_header('Access-Control-Allow-Private-Network', 'true')
@@ -50,14 +67,19 @@ class Bridge:
                 self.wfile.write(data)
 
             def do_OPTIONS(self):
+                if self.allowed() is None:
+                    return
                 self.send_response(204)
                 self.cors()
                 self.end_headers()
 
             def do_GET(self):
-                if self.path == '/browser.js':
+                path = self.allowed()
+                if path is None:
+                    return
+                if path == '/browser.js':
                     return self.answer(200, (HERE / 'browser.js').read_bytes(), 'text/javascript')
-                if self.path == '/step':
+                if path == '/step':
                     # A long poll: the tab waits here, not on its own timers, which Chrome slows to once a minute
                     # in a tab that has been hidden for a while.
                     bridge.seen = time.monotonic()
@@ -69,8 +91,8 @@ class Bridge:
                         return self.answer(200, '{"step": "wait"}')
                     bridge.seen = time.monotonic()
                     return self.answer(200, json.dumps(step))
-                if self.path.startswith('/files/'):
-                    return self.file(bridge.files.get(self.path[len('/files/'):]))
+                if path.startswith('/files/'):
+                    return self.file(bridge.files.get(path[len('/files/'):]))
                 self.answer(404, '{}')
 
             def file(self, path):
@@ -100,7 +122,10 @@ class Bridge:
                         left -= len(chunk)
 
             def do_POST(self):
-                if self.path != '/result':
+                path = self.allowed()
+                if path is None:
+                    return
+                if path != '/result':
                     return self.answer(404, '{}')
                 body = json.loads(self.rfile.read(int(self.headers.get('Content-Length', 0))) or b'{}')
                 with bridge.cond:
@@ -117,7 +142,7 @@ class Bridge:
 
     @property
     def url(self):
-        return f'http://127.0.0.1:{self.port}'
+        return f'http://127.0.0.1:{self.port}/{self.token}'
 
     def console_line(self):
         """What to run in the console of a signed-in NanoKVM tab."""

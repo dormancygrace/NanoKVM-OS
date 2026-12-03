@@ -109,10 +109,20 @@
   // --- input (/api/ws): an absolute pointer every 16 ms, the wheel, a click every 2 s, Shift taps ---
   const input = {ws: null, lease: '', timer: null, reports: 0, keyboard: true};
   const inputStart = () => new Promise(res => {
-    const ws = new WebSocket(wss('/api/ws')); ws.binaryType = 'arraybuffer'; input.ws = ws; input.reports = 0;
+    const ws = new WebSocket(wss('/api/ws')); ws.binaryType = 'arraybuffer'; input.ws = ws; input.reports = 0; input.control = [];
+    ws.onclose = e => { input.control.push({t: Math.round(performance.now()), closed: e.code}); };
     ws.onmessage = e => {
       if (typeof e.data !== 'string') return;
-      try { const m = JSON.parse(e.data); if (m.type === 'control') { const d = JSON.parse(m.data); input.lease = d.lease || input.lease; res(input.lease); } } catch {}
+      try {
+        const m = JSON.parse(e.data);
+        if (m.type === 'control') {
+          const d = JSON.parse(m.data);
+          // Control can move to another session: the lease is this socket's only while it has control.
+          input.lease = d.enabled ? d.lease : '';
+          input.control.push({t: Math.round(performance.now()), enabled: !!d.enabled});
+          res(input.lease);
+        }
+      } catch {}
     };
     ws.onopen = () => {
       let t = 0;
@@ -131,7 +141,8 @@
   const paste = async text => {
     input.keyboard = false; await sleep(80);
     const r = await api('POST', '/api/hid/paste', {content: text, langue: 'en', speed: ''}, {'x-nanokvm-input-lease': input.lease || ''});
-    await sleep(300); input.keyboard = true; return r;
+    await sleep(300); input.keyboard = true;
+    return Object.assign({}, r, {control: (input.control || []).slice(-6)});
   };
 
   // --- virtual media ---
@@ -237,7 +248,11 @@
     for (;;) {
       if (window.__pgoGeneration !== generation) return;
       let s;
-      try { s = await (await fetch(recorder + '/step', {cache: 'no-store'})).json(); } catch { await sleep(2000); continue; }
+      let r;
+      try { r = await fetch(recorder + '/step', {cache: 'no-store'}); } catch { await sleep(2000); continue; }
+      // Refused: another run's token (this copy is stale) or another origin. Stop, do not spin.
+      if (!r.ok) { console.log('pgo: the recorder refused this tab (' + r.status + '): load the new console line'); return; }
+      try { s = await r.json(); } catch { await sleep(2000); continue; }
       if (s.step === 'stop') { console.log('pgo: done'); return; }
       if (s.step === 'wait') continue;  // the recorder held the request (long poll): ask again at once
       // Steps run side by side (a stream while the host reads a drive); the recorder orders what must be ordered.

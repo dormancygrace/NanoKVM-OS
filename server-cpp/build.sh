@@ -194,16 +194,23 @@ if [ "${PGO:-use}" = use ]; then
     dropped=$(cat "${logs[@]}" | grep -c -e 'does not match its profile data' -e 'profile data may be corrupted' || true)
     moved=$(cat "${logs[@]}" | grep -c 'source locations for function .* have changed' || true)
     missing=$(cat "${logs[@]}" | grep -c 'profile count data file not found' || true)
-    python3 - "$here/profile/manifest.json" "$dropped" "$moved" "$missing" > "$out/profile-fit.json" <<'PY'
-import json, sys
-manifest, dropped, moved, missing = sys.argv[1], *map(int, sys.argv[2:])
+    # The provenance of the profile this build read: the manifest next to it when that manifest names this very file
+    # (by its SHA-256); otherwise unknown (a candidate given by PGO_PROFILE without its manifest).
+    profile_used=${PGO_PROFILE:-$here/profile/server.gcda.tar.xz}
+    python3 - "$profile_used" "$(dirname "$profile_used")/manifest.json" "$dropped" "$moved" "$missing" > "$out/profile-fit.json" <<'PY'
+import hashlib, json, sys
+profile, manifest, dropped, moved, missing = sys.argv[1], sys.argv[2], *map(int, sys.argv[3:])
+digest = hashlib.sha256(open(profile, 'rb').read()).hexdigest()
 try:
     rec = json.load(open(manifest)).get('recorded', {})
-except FileNotFoundError:
+except (FileNotFoundError, ValueError):
+    rec = {}
+if rec.get('sha256') != digest:
     rec = {}
 ran = rec.get('functions_ran') or 0
-print(json.dumps({'component': 'server', 'profile': 'server-cpp/profile/server.gcda.tar.xz',
-                  'recorded': (rec.get('source') or '?')[:10], 'dropped': dropped, 'moved': moved,
+shown = 'server-cpp/profile/server.gcda.tar.xz' if profile.endswith('server-cpp/profile/server.gcda.tar.xz') else profile
+print(json.dumps({'component': 'server', 'profile': shown, 'profile_sha256': digest,
+                  'recorded': (rec.get('source') or 'unknown')[:10], 'dropped': dropped, 'moved': moved,
                   'units_without_profile': missing, 'functions_ran': ran,
                   'stale': bool(ran) and dropped * 10 > ran}))
 PY

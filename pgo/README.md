@@ -19,7 +19,9 @@ the same weighting, the same record of how a profile was made, and the same chec
    with the device: watch a Direct stream in H.265, install a system from a mounted image, download an image by
    BitTorrent, hold a RustDesk session. Each is scripted end to end and checks its own result (frames arrived, the
    host read the image with the right SHA-256, the download verified), so a profile is never recorded from a load
-   that silently did not happen.
+   that silently did not happen: a stream with no frames, a paste the device refused or a read with the wrong
+   digest fails the scenario, and `merge` takes only scenarios that finished (with their `result.json`). It makes
+   the new profile and manifest before it replaces either, so a failed merge leaves the previous pair.
 2. **One instrumented build, one run.** The instrumented build is put on a device and each scenario runs on its
    own: the program starts with empty counters, the scenario runs, the program stops and its counters are
    fetched. A run is one build: counters of different builds do not add up (a function that changed between them
@@ -54,27 +56,35 @@ is how hot it is next to the rest.
 ## What a recording needs
 
 - **The device**, reached over SSH as root (`--ssh "ssh root@ADDRESS"`, with whatever options the device needs).
-  The recorder bind-mounts the instrumented programs over the installed ones, saves the files the scenarios change
-  and puts them back, restarts the service between scenarios and removes everything of its own at the end.
+  The recorder bind-mounts the instrumented programs over the installed ones (it stops if something else already
+  has a mount there), saves the files the scenarios change and puts them back, restarts the service between
+  scenarios and removes everything of its own at the end. One recorder at a time holds the device (`/run/nkos-pgo.lock`).
+  The saved files (they can hold MCP and RTSP keys) are kept on this computer, readable by its user only, until
+  they are back on the device; if putting them back fails, the recorder says where they are. Each step of putting
+  the device back runs even when one before it failed.
 - **A browser tab** (server, zeroclaw): the recorder prints one line to run in the console of a NanoKVM tab where
   someone is signed in. The tab then plays the viewer (Direct, WebRTC, MJPEG, input, MCP, the agent) as the web
-  interface does and asks the recorder for the next step; nothing in it knows a password. Chrome slows the timers of a
+  interface does and asks the recorder for the next step; nothing in it knows a password. The line carries a token
+  of this run, and the recorder answers only that token from the NanoKVM's own origin: other pages in the browser
+  get neither steps nor the image. Chrome slows the timers of a
   hidden tab (to once a minute after a few minutes): the input reports (every 16 ms) and heartbeats run on a
   worker's timer, the recorder times the streams itself and hands out steps by long poll, so a hidden tab
-  records the same. Load the script into a freshly reloaded tab: a copy loaded earlier stops at its next step.
+  records the same. Load the line of each run into a freshly reloaded tab: a copy loaded earlier stops at its next
+  step.
 - **A USB host** for the scenarios that need one (`--usb-host`): the drive, keyboard, pointer and sound card only
   do anything when a computer uses them. `ssh:USER@HOST` is a Linux computer the NanoKVM is attached to (a virtual
   machine with the NanoKVM passed through will do; `,key=PATH` names the SSH key, and `sshexe:` instead of `ssh:`
   goes through Windows' ssh.exe, for a virtual machine whose port WSL cannot reach). The drive is looked for among
-  the host's USB disks only, so a virtual machine booted from a DVD of the same image is not read instead. Its console is switched to a terminal that discards what is
-  typed while input runs. VirtualBox does not pass the USB audio stream, so the `audio` scenario needs a physical
+  the host's USB disks only, so a virtual machine booted from a DVD of the same image is not read instead. Its
+  console is switched to a terminal that discards what is typed while input runs; input starts only once that
+  terminal is in front, and the one that was in front comes back after. VirtualBox does not pass the USB audio stream, so the `audio` scenario needs a physical
   computer: `--audio-host windows` plays a tone into the NanoKVM from the Windows computer the recorder runs on
   (WSL), without changing its default output. A run can be done in parts (`--only`, the same `--run` directory and
   build), for instance the audio scenario with the NanoKVM attached to the PC and the rest with it attached to a
   virtual machine.
 - **Images**: `--image-on-device` (an image on the device's card) and `--image-local` (the same image on this
   computer, served to the tab for the mounted-from-browser scenario), `--https-image` (a URL the device can
-  reach).
+  reach) with `--https-sha256` (its SHA-256: each read of an image is checked against the image's own).
 - **What the device offers**: `--with agent` (ZeroClaw configured with a provider and its key), `--with ocr`
   (the screen text models installed). Scenarios whose needs are not met are left out and listed in the manifest
   under `not_recorded`.
@@ -90,7 +100,8 @@ PGO=generate platform/build.sh -o ~/build/pgo-gen fetch server
 # 2. The scenarios. One run directory per build.
 pgo/pgo.py record server --ssh "ssh root@192.168.1.20" --address 192.168.1.20 \
     --build ~/build/pgo-gen/server/out --run ~/build/pgo-run --usb-host ssh:root@192.168.1.30 \
-    --image-on-device /data/alpine.iso --image-local ~/alpine.iso --https-image https://dl-cdn.alpinelinux.org/...
+    --image-on-device /data/alpine.iso --image-local ~/alpine.iso --https-image https://dl-cdn.alpinelinux.org/... \
+    --https-sha256 SHA256_OF_THAT_IMAGE
 # 3. The profile and the manifest, from the run (GCC's counters need the cross toolchain's gcov-tool).
 GCOV_TOOL=~/build/pgo-gen/buildroot-output/host/bin/riscv64-buildroot-linux-musl-gcov-tool \
     pgo/pgo.py merge server --run ~/build/pgo-run

@@ -1,0 +1,1131 @@
+Subject: [PATCH] Drop URI handlers from the USB capture-only IPP engine
+
+The dispatch table already leaves out these URI operations and the engine
+stopped advertising URI schemes. Remove their unreachable implementation.
+
+--- a/tools/ippeveprinter.c
++++ b/tools/ippeveprinter.c
+@@ -300,7 +300,6 @@
+ static int		filter_cb(ippeve_filter_t *filter, ipp_t *dst, ipp_attribute_t *attr);
+ static ippeve_job_t	*find_job(ippeve_client_t *client);
+ static void		finish_document_data(ippeve_client_t *client, ippeve_job_t *job);
+-static void		finish_document_uri(ippeve_client_t *client, ippeve_job_t *job);
+ static void		flush_document_data(ippeve_client_t *client);
+ static int		have_document_data(ippeve_client_t *client);
+ static void		html_escape(ippeve_client_t *client, const char *s, size_t slen);
+@@ -316,9 +315,7 @@
+ static void		ipp_get_printer_attributes(ippeve_client_t *client);
+ static void		ipp_identify_printer(ippeve_client_t *client);
+ static void		ipp_print_job(ippeve_client_t *client);
+-static void		ipp_print_uri(ippeve_client_t *client);
+ static void		ipp_send_document(ippeve_client_t *client);
+-static void		ipp_send_uri(ippeve_client_t *client);
+ static void		ipp_validate_job(ippeve_client_t *client);
+ static ipp_t		*load_ippserver_attributes(const char *servername, int serverport, const char *filename, cups_array_t *docformats);
+ static ipp_t		*load_legacy_attributes(const char *make, const char *model, int ppm, int ppm_color, int duplex, cups_array_t *docformats);
+@@ -329,12 +326,9 @@
+ static int		pam_func(int, const struct pam_message **, struct pam_response **, void *);
+ #endif /* HAVE_LIBPAM */
+ static int		parse_options(ippeve_client_t *client, cups_option_t **options);
+-static void		process_attr_message(ippeve_job_t *job, char *message);
+ static void		*process_client(ippeve_client_t *client);
+ static int		process_http(ippeve_client_t *client);
+ static int		process_ipp(ippeve_client_t *client);
+-static void		*process_job(ippeve_job_t *job);
+-static void		process_state_message(ippeve_job_t *job, char *message);
+ static int		register_printer(ippeve_printer_t *printer);
+ static int		respond_http(ippeve_client_t *client, http_status_t code, const char *content_coding, const char *type, size_t length);
+ static void		respond_ignored(ippeve_client_t *client, ipp_attribute_t *attr);
+@@ -1657,15 +1651,6 @@
+     "separate-documents-uncollated-copies",
+     "separate-documents-collated-copies"
+   };
+-  static const char * const reference_uri_schemes_supported[] =
+-  {					/* reference-uri-schemes-supported */
+-    "file",
+-    "ftp",
+-    "http"
+-#ifdef HAVE_TLS
+-    , "https"
+-#endif /* HAVE_TLS */
+-  };
+ #ifdef HAVE_TLS
+   static const char * const uri_authentication_supported[] =
+   {					/* uri-authentication-supported values */
+@@ -2563,290 +2548,6 @@
+   copy_job_attributes(client, job, ra);
+   cupsArrayDelete(ra);
+ }
+-
+-
+-/*
+- * 'finish_uri()' - Finish fetching a document URI and start processing.
+- */
+-
+-static void
+-finish_document_uri(
+-    ippeve_client_t *client,		/* I - Client */
+-    ippeve_job_t    *job)		/* I - Job */
+-{
+-  ipp_attribute_t	*uri;		/* document-uri */
+-  char			scheme[256],	/* URI scheme */
+-			userpass[256],	/* Username and password info */
+-			hostname[256],	/* Hostname */
+-			resource[1024];	/* Resource path */
+-  int			port;		/* Port number */
+-  http_uri_status_t	uri_status;	/* URI decode status */
+-  http_encryption_t	encryption;	/* Encryption to use, if any */
+-  http_t		*http;		/* Connection for http/https URIs */
+-  http_status_t		status;		/* Access status for http/https URIs */
+-  int			infile;		/* Input file for local file URIs */
+-  char			filename[1024],	/* Filename buffer */
+-			buffer[4096];	/* Copy buffer */
+-  ssize_t		bytes;		/* Bytes read */
+-  ipp_attribute_t	*attr;		/* Current attribute */
+-  cups_array_t		*ra;		/* Attributes to send in response */
+-
+-
+- /*
+-  * Do we have a file to print?
+-  */
+-
+-  if (have_document_data(client))
+-  {
+-    flush_document_data(client);
+-    respond_ipp(client, IPP_STATUS_ERROR_BAD_REQUEST, "Unexpected document data following request.");
+-
+-    goto abort_job;
+-  }
+-
+- /*
+-  * Do we have a document URI?
+-  */
+-
+-  if ((uri = ippFindAttribute(client->request, "document-uri", IPP_TAG_URI)) == NULL)
+-  {
+-    respond_ipp(client, IPP_STATUS_ERROR_BAD_REQUEST, "Missing document-uri.");
+-
+-    goto abort_job;
+-  }
+-
+-  if (ippGetCount(uri) != 1)
+-  {
+-    respond_ipp(client, IPP_STATUS_ERROR_BAD_REQUEST, "Too many document-uri values.");
+-
+-    goto abort_job;
+-  }
+-
+-  uri_status = httpSeparateURI(HTTP_URI_CODING_ALL, ippGetString(uri, 0, NULL),
+-                               scheme, sizeof(scheme), userpass,
+-                               sizeof(userpass), hostname, sizeof(hostname),
+-                               &port, resource, sizeof(resource));
+-  if (uri_status < HTTP_URI_STATUS_OK)
+-  {
+-    respond_ipp(client, IPP_STATUS_ERROR_BAD_REQUEST, "Bad document-uri: %s", httpURIStatusString(uri_status));
+-
+-    goto abort_job;
+-  }
+-
+-  if (strcmp(scheme, "file") &&
+-#ifdef HAVE_TLS
+-      strcmp(scheme, "https") &&
+-#endif /* HAVE_TLS */
+-      strcmp(scheme, "http"))
+-  {
+-    respond_ipp(client, IPP_STATUS_ERROR_URI_SCHEME, "URI scheme \"%s\" not supported.", scheme);
+-
+-    goto abort_job;
+-  }
+-
+-  if (!strcmp(scheme, "file") && access(resource, R_OK))
+-  {
+-    respond_ipp(client, IPP_STATUS_ERROR_DOCUMENT_ACCESS, "Unable to access URI: %s", strerror(errno));
+-
+-    goto abort_job;
+-  }
+-
+- /*
+-  * Get the document format for the job...
+-  */
+-
+-  _cupsRWLockWrite(&(client->printer->rwlock));
+-
+-  if ((attr = ippFindAttribute(job->attrs, "document-format", IPP_TAG_MIMETYPE)) != NULL)
+-    job->format = ippGetString(attr, 0, NULL);
+-  else
+-    job->format = "application/octet-stream";
+-
+- /*
+-  * Create a file for the request data...
+-  */
+-
+-  if ((job->fd = create_job_file(job, filename, sizeof(filename), client->printer->directory, NULL)) < 0)
+-  {
+-    _cupsRWUnlock(&(client->printer->rwlock));
+-
+-    respond_ipp(client, IPP_STATUS_ERROR_INTERNAL, "Unable to create print file: %s", strerror(errno));
+-
+-    goto abort_job;
+-  }
+-
+-  _cupsRWUnlock(&(client->printer->rwlock));
+-
+-  if (!strcmp(scheme, "file"))
+-  {
+-    if ((infile = open(resource, O_RDONLY | O_BINARY)) < 0)
+-    {
+-      respond_ipp(client, IPP_STATUS_ERROR_DOCUMENT_ACCESS, "Unable to access URI: %s", strerror(errno));
+-
+-      goto abort_job;
+-    }
+-
+-    do
+-    {
+-      if ((bytes = read(infile, buffer, sizeof(buffer))) < 0 &&
+-          (errno == EAGAIN || errno == EINTR))
+-      {
+-        bytes = 1;
+-      }
+-      else if (bytes > 0 && write(job->fd, buffer, (size_t)bytes) < bytes)
+-      {
+-	int error = errno;		/* Write error */
+-
+-	close(job->fd);
+-	job->fd = -1;
+-
+-	unlink(filename);
+-	close(infile);
+-
+-	respond_ipp(client, IPP_STATUS_ERROR_INTERNAL, "Unable to write print file: %s", strerror(error));
+-
+-        goto abort_job;
+-      }
+-    }
+-    while (bytes > 0);
+-
+-    close(infile);
+-  }
+-  else
+-  {
+-#ifdef HAVE_TLS
+-    if (port == 443 || !strcmp(scheme, "https"))
+-      encryption = HTTP_ENCRYPTION_ALWAYS;
+-    else
+-#endif /* HAVE_TLS */
+-    encryption = HTTP_ENCRYPTION_IF_REQUESTED;
+-
+-    if ((http = httpConnect2(hostname, port, NULL, AF_UNSPEC, encryption, 1, 30000, NULL)) == NULL)
+-    {
+-      respond_ipp(client, IPP_STATUS_ERROR_DOCUMENT_ACCESS, "Unable to connect to %s: %s", hostname, cupsLastErrorString());
+-
+-      close(job->fd);
+-      job->fd = -1;
+-
+-      unlink(filename);
+-
+-      goto abort_job;
+-    }
+-
+-    httpClearFields(http);
+-    httpSetField(http, HTTP_FIELD_ACCEPT_LANGUAGE, "en");
+-    if (httpGet(http, resource))
+-    {
+-      respond_ipp(client, IPP_STATUS_ERROR_DOCUMENT_ACCESS, "Unable to GET URI: %s", strerror(errno));
+-
+-      close(job->fd);
+-      job->fd = -1;
+-
+-      unlink(filename);
+-      httpClose(http);
+-
+-      goto abort_job;
+-    }
+-
+-    while ((status = httpUpdate(http)) == HTTP_STATUS_CONTINUE);
+-
+-    if (status != HTTP_STATUS_OK)
+-    {
+-      respond_ipp(client, IPP_STATUS_ERROR_DOCUMENT_ACCESS, "Unable to GET URI: %s", httpStatus(status));
+-
+-      close(job->fd);
+-      job->fd = -1;
+-
+-      unlink(filename);
+-      httpClose(http);
+-
+-      goto abort_job;
+-    }
+-
+-    while ((bytes = httpRead2(http, buffer, sizeof(buffer))) > 0)
+-    {
+-      if (write(job->fd, buffer, (size_t)bytes) < bytes)
+-      {
+-	int error = errno;		/* Write error */
+-
+-	close(job->fd);
+-	job->fd = -1;
+-
+-	unlink(filename);
+-	httpClose(http);
+-
+-	respond_ipp(client, IPP_STATUS_ERROR_INTERNAL,
+-		    "Unable to write print file: %s", strerror(error));
+-
+-        goto abort_job;
+-      }
+-    }
+-
+-    httpClose(http);
+-  }
+-
+-  if (close(job->fd))
+-  {
+-    int error = errno;		/* Write error */
+-
+-    job->fd = -1;
+-
+-    unlink(filename);
+-
+-    respond_ipp(client, IPP_STATUS_ERROR_INTERNAL, "Unable to write print file: %s", strerror(error));
+-
+-    goto abort_job;
+-  }
+-
+-  _cupsRWLockWrite(&(client->printer->rwlock));
+-
+-  job->fd       = -1;
+-  job->filename = strdup(filename);
+-  job->state    = IPP_JSTATE_PENDING;
+-
+-  _cupsRWUnlock(&(client->printer->rwlock));
+-
+- /*
+-  * Process the job...
+-  */
+-
+-  process_job(job);
+-
+- /*
+-  * Return the job info...
+-  */
+-
+-  respond_ipp(client, IPP_STATUS_OK, NULL);
+-
+-  ra = cupsArrayNew((cups_array_func_t)strcmp, NULL);
+-  cupsArrayAdd(ra, "job-id");
+-  cupsArrayAdd(ra, "job-state");
+-  cupsArrayAdd(ra, "job-state-reasons");
+-  cupsArrayAdd(ra, "job-uri");
+-
+-  copy_job_attributes(client, job, ra);
+-  cupsArrayDelete(ra);
+-  return;
+-
+- /*
+-  * If we get here we had to abort the job...
+-  */
+-
+-  abort_job:
+-
+-  job->state     = IPP_JSTATE_ABORTED;
+-  job->completed = time(NULL);
+-
+-  ra = cupsArrayNew((cups_array_func_t)strcmp, NULL);
+-  cupsArrayAdd(ra, "job-id");
+-  cupsArrayAdd(ra, "job-state");
+-  cupsArrayAdd(ra, "job-state-reasons");
+-  cupsArrayAdd(ra, "job-uri");
+-
+-  copy_job_attributes(client, job, ra);
+-  cupsArrayDelete(ra);
+-}
+-
+ 
+ /*
+  * 'flush_document_data()' - Safely flush remaining document data.
+@@ -3801,45 +3502,6 @@
+   finish_document_data(client, job);
+ }
+ 
+-
+-/*
+- * 'ipp_print_uri()' - Create a job object with a referenced document.
+- */
+-
+-static void
+-ipp_print_uri(ippeve_client_t *client)	/* I - Client */
+-{
+-  ippeve_job_t		*job;		/* New job */
+-
+-
+- /*
+-  * Validate print job attributes...
+-  */
+-
+-  if (!valid_job_attributes(client))
+-  {
+-    flush_document_data(client);
+-    return;
+-  }
+-
+- /*
+-  * Create the job...
+-  */
+-
+-  if ((job = create_job(client)) == NULL)
+-  {
+-    respond_ipp(client, IPP_STATUS_ERROR_BUSY, "Currently printing another job.");
+-    return;
+-  }
+-
+- /*
+-  * Then finish getting the document data and process things...
+-  */
+-
+-  finish_document_uri(client, job);
+-}
+-
+-
+ /*
+  * 'ipp_send_document()' - Add an attached document to a job object created with
+  *                         Create-Job.
+@@ -3952,93 +3614,6 @@
+   if (have_data)
+     finish_document_data(client, job);
+ }
+-
+-
+-/*
+- * 'ipp_send_uri()' - Add a referenced document to a job object created with
+- *                    Create-Job.
+- */
+-
+-static void
+-ipp_send_uri(ippeve_client_t *client)	/* I - Client */
+-{
+-  ippeve_job_t		*job;		/* Job information */
+-  ipp_attribute_t	*attr;		/* Current attribute */
+-
+-
+- /*
+-  * Get the job...
+-  */
+-
+-  if ((job = find_job(client)) == NULL)
+-  {
+-    respond_ipp(client, IPP_STATUS_ERROR_NOT_FOUND, "Job does not exist.");
+-    return;
+-  }
+-
+- /*
+-  * See if we already have a document for this job or the job has already
+-  * in a non-terminating state...
+-  */
+-
+-  if (job->filename || job->fd >= 0)
+-  {
+-    respond_ipp(client, IPP_STATUS_ERROR_MULTIPLE_JOBS_NOT_SUPPORTED, "Multiple document jobs are not supported.");
+-    return;
+-  }
+-  else if (job->state > IPP_JSTATE_HELD)
+-  {
+-    flush_document_data(client);
+-    respond_ipp(client, IPP_STATUS_ERROR_NOT_POSSIBLE, "Job is not in a pending state.");
+-    return;
+-  }
+-
+-  if ((attr = ippFindAttribute(client->request, "last-document", IPP_TAG_ZERO)) == NULL)
+-  {
+-    respond_ipp(client, IPP_STATUS_ERROR_BAD_REQUEST, "Missing required last-document attribute.");
+-    return;
+-  }
+-  else if (ippGetGroupTag(attr) != IPP_TAG_OPERATION)
+-  {
+-    respond_ipp(client, IPP_STATUS_ERROR_BAD_REQUEST, "The last-document attribute is not in the operation group.");
+-    return;
+-  }
+-  else if (ippGetValueTag(attr) != IPP_TAG_BOOLEAN || ippGetCount(attr) != 1)
+-  {
+-    respond_unsupported(client, attr);
+-    return;
+-  }
+-
+- /*
+-  * Validate document attributes...
+-  */
+-
+-  if (!valid_doc_attributes(client))
+-  {
+-    flush_document_data(client);
+-    return;
+-  }
+-
+- /*
+-  * Then finish getting the document data and process things...
+-  */
+-
+-  _cupsRWLockWrite(&(client->printer->rwlock));
+-
+-  copy_attributes(job->attrs, client->request, NULL, IPP_TAG_JOB, 0);
+-
+-  if ((attr = ippFindAttribute(job->attrs, "document-format-detected", IPP_TAG_MIMETYPE)) != NULL)
+-    job->format = ippGetString(attr, 0, NULL);
+-  else if ((attr = ippFindAttribute(job->attrs, "document-format-supplied", IPP_TAG_MIMETYPE)) != NULL)
+-    job->format = ippGetString(attr, 0, NULL);
+-  else
+-    job->format = "application/octet-stream";
+-
+-  _cupsRWUnlock(&(client->printer->rwlock));
+-
+-  finish_document_uri(client, job);
+-}
+-
+ 
+ /*
+  * 'ipp_validate_job()' - Validate job creation attributes.
+@@ -5724,80 +5299,6 @@
+   return (num_options);
+ }
+ 
+-
+-/*
+- * 'process_attr_message()' - Process an ATTR: message from a command.
+- */
+-
+-static void
+-process_attr_message(
+-    ippeve_job_t *job,			/* I - Job */
+-    char       *message)		/* I - Message */
+-{
+-  int		i,			/* Looping var */
+-		num_options = 0;	/* Number of name=value pairs */
+-  cups_option_t	*options = NULL,	/* name=value pairs from message */
+-		*option;		/* Current option */
+-  ipp_attribute_t *attr;		/* Current attribute */
+-
+-
+- /*
+-  * Grab attributes from the message line...
+-  */
+-
+-  num_options = cupsParseOptions(message + 5, num_options, &options);
+-
+- /*
+-  * Loop through the options and record them in the printer or job objects...
+-  */
+-
+-  for (i = num_options, option = options; i > 0; i --, option ++)
+-  {
+-    if (!strcmp(option->name, "job-impressions"))
+-    {
+-     /*
+-      * Update job-impressions attribute...
+-      */
+-
+-      job->impressions = atoi(option->value);
+-    }
+-    else if (!strcmp(option->name, "job-impressions-completed"))
+-    {
+-     /*
+-      * Update job-impressions-completed attribute...
+-      */
+-
+-      job->impcompleted = atoi(option->value);
+-    }
+-    else if (!strncmp(option->name, "marker-", 7) || !strcmp(option->name, "printer-alert") || !strcmp(option->name, "printer-alert-description") || !strcmp(option->name, "printer-supply") || !strcmp(option->name, "printer-supply-description"))
+-    {
+-     /*
+-      * Update Printer Status attribute...
+-      */
+-
+-      _cupsRWLockWrite(&job->printer->rwlock);
+-
+-      if ((attr = ippFindAttribute(job->printer->attrs, option->name, IPP_TAG_ZERO)) != NULL)
+-        ippDeleteAttribute(job->printer->attrs, attr);
+-
+-      cupsEncodeOption(job->printer->attrs, IPP_TAG_PRINTER, option->name, option->value);
+-
+-      _cupsRWUnlock(&job->printer->rwlock);
+-    }
+-    else
+-    {
+-     /*
+-      * Something else that isn't currently supported...
+-      */
+-
+-      fprintf(stderr, "[Job %d] Ignoring update of attribute \"%s\" with value \"%s\".\n", job->id, option->name, option->value);
+-    }
+-  }
+-
+-  cupsFreeOptions(num_options, options);
+-}
+-
+-
+ /*
+  * 'process_client()' - Process client requests on a thread.
+  */
+@@ -6647,564 +6148,6 @@
+   return (respond_http(client, HTTP_STATUS_OK, NULL, "application/ipp",
+                        ippLength(client->response)));
+ }
+-
+-
+-/*
+- * 'process_job()' - Process a print job.
+- */
+-
+-static void *				/* O - Thread exit status */
+-process_job(ippeve_job_t *job)		/* I - Job */
+-{
+-  job->state          = IPP_JSTATE_PROCESSING;
+-  job->printer->state = IPP_PSTATE_PROCESSING;
+-  job->processing     = time(NULL);
+-
+-  while (job->printer->state_reasons & IPPEVE_PREASON_MEDIA_EMPTY)
+-  {
+-    job->printer->state_reasons |= IPPEVE_PREASON_MEDIA_NEEDED;
+-
+-    sleep(1);
+-  }
+-
+-  job->printer->state_reasons &= (ippeve_preason_t)~IPPEVE_PREASON_MEDIA_NEEDED;
+-
+-  if (job->printer->command)
+-  {
+-   /*
+-    * Execute a command with the job spool file and wait for it to complete...
+-    */
+-
+-    int 		pid,		/* Process ID */
+-			status;		/* Exit status */
+-    struct timeval	start,		/* Start time */
+-			end;		/* End time */
+-    char		*myargv[3],	/* Command-line arguments */
+-			*myenvp[400];	/* Environment variables */
+-    int			myenvc;		/* Number of environment variables */
+-    ipp_attribute_t	*attr;		/* Job attribute */
+-    char		val[1280],	/* IPP_NAME=value */
+-			*valptr;	/* Pointer into string */
+-#ifndef _WIN32
+-    int			mystdout = -1;	/* File for stdout */
+-    int			mypipe[2];	/* Pipe for stderr */
+-    char		line[2048],	/* Line from stderr */
+-			*ptr,		/* Pointer into line */
+-			*endptr;	/* End of line */
+-    ssize_t		bytes;		/* Bytes read */
+-#endif /* !_WIN32 */
+-
+-    fprintf(stderr, "[Job %d] Running command \"%s %s\".\n", job->id, job->printer->command, job->filename);
+-    gettimeofday(&start, NULL);
+-
+-   /*
+-    * Setup the command-line arguments...
+-    */
+-
+-    myargv[0] = job->printer->command;
+-    myargv[1] = job->filename;
+-    myargv[2] = NULL;
+-
+-   /*
+-    * Copy the current environment, then add environment variables for every
+-    * Job attribute and Printer -default attributes...
+-    */
+-
+-    for (myenvc = 0; environ[myenvc] && myenvc < (int)(sizeof(myenvp) / sizeof(myenvp[0]) - 1); myenvc ++)
+-      myenvp[myenvc] = strdup(environ[myenvc]);
+-
+-    if (myenvc > (int)(sizeof(myenvp) / sizeof(myenvp[0]) - 32))
+-    {
+-      fprintf(stderr, "[Job %d] Too many environment variables to process job.\n", job->id);
+-      job->state = IPP_JSTATE_ABORTED;
+-      goto error;
+-    }
+-
+-    snprintf(val, sizeof(val), "CONTENT_TYPE=%s", job->format);
+-    myenvp[myenvc ++] = strdup(val);
+-
+-    if (job->printer->device_uri)
+-    {
+-      snprintf(val, sizeof(val), "DEVICE_URI=%s", job->printer->device_uri);
+-      myenvp[myenvc ++] = strdup(val);
+-    }
+-
+-    if (job->printer->output_format)
+-    {
+-      snprintf(val, sizeof(val), "OUTPUT_TYPE=%s", job->printer->output_format);
+-      myenvp[myenvc ++] = strdup(val);
+-    }
+-
+-#if !CUPS_LITE
+-    if (job->printer->ppdfile)
+-    {
+-      snprintf(val, sizeof(val), "PPD=%s", job->printer->ppdfile);
+-      myenvp[myenvc++] = strdup(val);
+-    }
+-#endif /* !CUPS_LITE */
+-
+-    for (attr = ippFirstAttribute(job->printer->attrs); attr && myenvc < (int)(sizeof(myenvp) / sizeof(myenvp[0]) - 1); attr = ippNextAttribute(job->printer->attrs))
+-    {
+-     /*
+-      * Convert "attribute-name-default" to "IPP_ATTRIBUTE_NAME_DEFAULT=" and
+-      * "pwg-xxx" to "IPP_PWG_XXX", then add the value(s) from the attribute.
+-      */
+-
+-      const char	*name = ippGetName(attr),
+-					/* Attribute name */
+-			*suffix = strstr(name, "-default");
+-					/* Suffix on attribute name */
+-
+-      if (strncmp(name, "pwg-", 4) && (!suffix || suffix[8]))
+-        continue;
+-
+-      valptr = val;
+-      *valptr++ = 'I';
+-      *valptr++ = 'P';
+-      *valptr++ = 'P';
+-      *valptr++ = '_';
+-      while (*name && valptr < (val + sizeof(val) - 2))
+-      {
+-        if (*name == '-')
+-	  *valptr++ = '_';
+-	else
+-	  *valptr++ = (char)toupper(*name & 255);
+-
+-	name ++;
+-      }
+-      *valptr++ = '=';
+-      ippAttributeString(attr, valptr, sizeof(val) - (size_t)(valptr - val));
+-
+-      myenvp[myenvc++] = strdup(val);
+-    }
+-
+-    for (attr = ippFirstAttribute(job->attrs); attr && myenvc < (int)(sizeof(myenvp) / sizeof(myenvp[0]) - 1); attr = ippNextAttribute(job->attrs))
+-    {
+-     /*
+-      * Convert "attribute-name" to "IPP_ATTRIBUTE_NAME=" and then add the
+-      * value(s) from the attribute.
+-      */
+-
+-      const char *name = ippGetName(attr);
+-					/* Attribute name */
+-
+-      if (!name)
+-        continue;
+-
+-      valptr = val;
+-      *valptr++ = 'I';
+-      *valptr++ = 'P';
+-      *valptr++ = 'P';
+-      *valptr++ = '_';
+-      while (*name && valptr < (val + sizeof(val) - 2))
+-      {
+-        if (*name == '-')
+-	  *valptr++ = '_';
+-	else
+-	  *valptr++ = (char)toupper(*name & 255);
+-
+-	name ++;
+-      }
+-      *valptr++ = '=';
+-      ippAttributeString(attr, valptr, sizeof(val) - (size_t)(valptr - val));
+-
+-      myenvp[myenvc++] = strdup(val);
+-    }
+-
+-    if (attr)
+-    {
+-      fprintf(stderr, "[Job %d] Too many environment variables to process job.\n", job->id);
+-      job->state = IPP_JSTATE_ABORTED;
+-      goto error;
+-    }
+-
+-    myenvp[myenvc] = NULL;
+-
+-   /*
+-    * Now run the program...
+-    */
+-
+-#ifdef _WIN32
+-    status = _spawnvpe(_P_WAIT, job->printer->command, myargv, myenvp);
+-
+-#else
+-    if (job->printer->device_uri)
+-    {
+-      char	scheme[32],		/* URI scheme */
+-		userpass[256],		/* username:password (unused) */
+-		host[256],		/* Hostname or IP address */
+-		resource[256];		/* Resource path */
+-      int	port;			/* Port number */
+-
+-
+-      if (httpSeparateURI(HTTP_URI_CODING_ALL, job->printer->device_uri, scheme, sizeof(scheme), userpass, sizeof(userpass), host, sizeof(host), &port, resource, sizeof(resource)) < HTTP_URI_STATUS_OK)
+-      {
+-        fprintf(stderr, "[Job %d] Bad device URI \"%s\".\n", job->id, job->printer->device_uri);
+-      }
+-      else if (!strcmp(scheme, "file"))
+-      {
+-        struct stat	fileinfo;	/* See if this is a file or directory... */
+-
+-        if (stat(resource, &fileinfo))
+-        {
+-          if (errno == ENOENT)
+-          {
+-            if ((mystdout = open(resource, O_WRONLY | O_CREAT | O_TRUNC | O_BINARY, 0666)) >= 0)
+-	      fprintf(stderr, "[Job %d] Saving print command output to \"%s\".\n", job->id, resource);
+-	    else
+-	      fprintf(stderr, "[Job %d] Unable to create \"%s\": %s\n", job->id, resource, strerror(errno));
+-          }
+-          else
+-            fprintf(stderr, "[Job %d] Unable to access \"%s\": %s\n", job->id, resource, strerror(errno));
+-        }
+-        else if (S_ISDIR(fileinfo.st_mode))
+-        {
+-          if ((mystdout = create_job_file(job, line, sizeof(line), resource, "prn")) >= 0)
+-	    fprintf(stderr, "[Job %d] Saving print command output to \"%s\".\n", job->id, line);
+-          else
+-            fprintf(stderr, "[Job %d] Unable to create \"%s\": %s\n", job->id, line, strerror(errno));
+-        }
+-	else if (!S_ISREG(fileinfo.st_mode))
+-	{
+-	  if ((mystdout = open(resource, O_WRONLY | O_CREAT | O_TRUNC | O_BINARY, 0666)) >= 0)
+-	    fprintf(stderr, "[Job %d] Saving print command output to \"%s\".\n", job->id, resource);
+-	  else
+-            fprintf(stderr, "[Job %d] Unable to create \"%s\": %s\n", job->id, resource, strerror(errno));
+-	}
+-        else if ((mystdout = open(resource, O_WRONLY | O_BINARY)) >= 0)
+-	  fprintf(stderr, "[Job %d] Saving print command output to \"%s\".\n", job->id, resource);
+-	else
+-	  fprintf(stderr, "[Job %d] Unable to open \"%s\": %s\n", job->id, resource, strerror(errno));
+-      }
+-      else if (!strcmp(scheme, "socket"))
+-      {
+-        http_addrlist_t	*addrlist;	/* List of addresses */
+-        char		service[32];	/* Service number */
+-
+-        snprintf(service, sizeof(service), "%d", port);
+-
+-        if ((addrlist = httpAddrGetList(host, AF_UNSPEC, service)) == NULL)
+-          fprintf(stderr, "[Job %d] Unable to find \"%s\": %s\n", job->id, host, cupsLastErrorString());
+-        else if (!httpAddrConnect2(addrlist, &mystdout, 30000, &(job->cancel)))
+-          fprintf(stderr, "[Job %d] Unable to connect to \"%s\": %s\n", job->id, host, cupsLastErrorString());
+-
+-        httpAddrFreeList(addrlist);
+-      }
+-      else
+-      {
+-        fprintf(stderr, "[Job %d] Unsupported device URI scheme \"%s\".\n", job->id, scheme);
+-      }
+-    }
+-    else if ((mystdout = create_job_file(job, line, sizeof(line), job->printer->directory, "prn")) >= 0)
+-    {
+-      fprintf(stderr, "[Job %d] Saving print command output to \"%s\".\n", job->id, line);
+-    }
+-
+-    if (mystdout < 0)
+-    {
+-      if ((mystdout = open("/dev/null", O_WRONLY | O_BINARY)) < 0)
+-        fprintf(stderr, "[Job %d] Unable to redirect command output to /dev/null: %s", job->id, strerror(errno));
+-    }
+-
+-    if (pipe(mypipe))
+-    {
+-      fprintf(stderr, "[Job %d] Unable to create pipe for stderr: %s\n", job->id, strerror(errno));
+-      mypipe[0] = mypipe[1] = -1;
+-    }
+-
+-    if ((pid = fork()) == 0)
+-    {
+-     /*
+-      * Child comes here...
+-      */
+-
+-      if (mystdout >= 0)
+-      {
+-	close(1);
+-        dup2(mystdout, 1);
+-        close(mystdout);
+-      }
+-
+-      if (mypipe[1] >= 0)
+-      {
+-	close(2);
+-	dup2(mypipe[1], 2);
+-	close(mypipe[0]);
+-	close(mypipe[1]);
+-      }
+-
+-      execve(job->printer->command, myargv, myenvp);
+-      exit(errno);
+-    }
+-    else if (pid < 0)
+-    {
+-     /*
+-      * Unable to fork process...
+-      */
+-
+-      fprintf(stderr, "[Job %d] Unable to start job processing command: %s\n", job->id, strerror(errno));
+-      status = -1;
+-
+-      close(mystdout);
+-      close(mypipe[0]);
+-      close(mypipe[1]);
+-
+-     /*
+-      * Free memory used for environment...
+-      */
+-
+-      while (myenvc > 0)
+-	free(myenvp[-- myenvc]);
+-    }
+-    else
+-    {
+-     /*
+-      * Free memory used for environment...
+-      */
+-
+-      while (myenvc > 0)
+-	free(myenvp[-- myenvc]);
+-
+-     /*
+-      * Close the output file in the parent process...
+-      */
+-
+-      close(mystdout);
+-
+-     /*
+-      * If the pipe exists, read from it until EOF...
+-      */
+-
+-      if (mypipe[0] >= 0)
+-      {
+-	close(mypipe[1]);
+-
+-	endptr = line;
+-	while ((bytes = read(mypipe[0], endptr, sizeof(line) - (size_t)(endptr - line) - 1)) > 0)
+-	{
+-	  endptr += bytes;
+-	  *endptr = '\0';
+-
+-          while ((ptr = strchr(line, '\n')) != NULL)
+-	  {
+-	    int level = 3;		/* Message log level */
+-
+-	    *ptr++ = '\0';
+-
+-	    if (!strncmp(line, "ATTR:", 5))
+-	    {
+-	     /*
+-	      * Process job/printer attribute updates.
+-	      */
+-
+-	      process_attr_message(job, line);
+-	    }
+-	    else if (!strncmp(line, "DEBUG:", 6))
+-	    {
+-	     /*
+-	      * Debug message...
+-	      */
+-
+-              level = 2;
+-	    }
+-	    else if (!strncmp(line, "ERROR:", 6))
+-	    {
+-	     /*
+-	      * Error message...
+-	      */
+-
+-              level         = 0;
+-              job->message  = strdup(line + 6);
+-              job->msglevel = 0;
+-	    }
+-	    else if (!strncmp(line, "INFO:", 5))
+-	    {
+-	     /*
+-	      * Informational/progress message...
+-	      */
+-
+-              level = 1;
+-              if (job->msglevel)
+-              {
+-                job->message  = strdup(line + 5);
+-                job->msglevel = 1;
+-	      }
+-	    }
+-	    else if (!strncmp(line, "STATE:", 6))
+-	    {
+-	     /*
+-	      * Process printer-state-reasons keywords.
+-	      */
+-
+-	      process_state_message(job, line);
+-	    }
+-
+-	    if (Verbosity >= level)
+-	      fprintf(stderr, "[Job %d] Command - %s\n", job->id, line);
+-
+-	    bytes = ptr - line;
+-            if (ptr < endptr)
+-	      memmove(line, ptr, (size_t)(endptr - ptr));
+-	    endptr -= bytes;
+-	    *endptr = '\0';
+-	  }
+-	}
+-
+-	close(mypipe[0]);
+-      }
+-
+-     /*
+-      * Wait for child to complete...
+-      */
+-
+-#  ifdef HAVE_WAITPID
+-      while (waitpid(pid, &status, 0) < 0);
+-#  else
+-      while (wait(&status) < 0);
+-#  endif /* HAVE_WAITPID */
+-    }
+-#endif /* _WIN32 */
+-
+-    if (status)
+-    {
+-#ifndef _WIN32
+-      if (WIFEXITED(status))
+-#endif /* !_WIN32 */
+-	fprintf(stderr, "[Job %d] Command \"%s\" exited with status %d.\n", job->id,  job->printer->command, WEXITSTATUS(status));
+-#ifndef _WIN32
+-      else
+-	fprintf(stderr, "[Job %d] Command \"%s\" terminated with signal %d.\n", job->id, job->printer->command, WTERMSIG(status));
+-#endif /* !_WIN32 */
+-      job->state = IPP_JSTATE_ABORTED;
+-    }
+-    else
+-      fprintf(stderr, "[Job %d] Command \"%s\" completed successfully.\n", job->id, job->printer->command);
+-
+-   /*
+-    * Report the total processing time...
+-    */
+-
+-    gettimeofday(&end, NULL);
+-
+-    fprintf(stderr, "[Job %d] Processing time was %.3f seconds.\n", job->id, end.tv_sec - start.tv_sec + 0.000001 * (end.tv_usec - start.tv_usec));
+-  }
+-  else
+-  {
+-   /*
+-    * Sleep for a random amount of time to simulate job processing.
+-    */
+-
+-    sleep((unsigned)(5 + (CUPS_RAND() % 11)));
+-  }
+-
+-  if (job->cancel)
+-    job->state = IPP_JSTATE_CANCELED;
+-  else if (job->state == IPP_JSTATE_PROCESSING)
+-    job->state = IPP_JSTATE_COMPLETED;
+-
+-  if (job->filename)
+-    unlink(job->filename);  /* Only the administrator's PDF queue is persistent. */
+-
+-
+-  error:
+-
+-  job->completed           = time(NULL);
+-  job->printer->state      = IPP_PSTATE_IDLE;
+-  job->printer->active_job = NULL;
+-
+-  return (NULL);
+-}
+-
+-
+-/*
+- * 'process_state_message()' - Process a STATE: message from a command.
+- */
+-
+-static void
+-process_state_message(
+-    ippeve_job_t *job,			/* I - Job */
+-    char       *message)		/* I - Message */
+-{
+-  int		i;			/* Looping var */
+-  ippeve_preason_t state_reasons,		/* printer-state-reasons values */
+-		bit;			/* Current reason bit */
+-  char		*ptr,			/* Pointer into message */
+-		*next;			/* Next keyword in message */
+-  int		remove;			/* Non-zero if we are removing keywords */
+-
+-
+- /*
+-  * Skip leading "STATE:" and any whitespace...
+-  */
+-
+-  for (message += 6; *message; message ++)
+-    if (*message != ' ' && *message != '\t')
+-      break;
+-
+- /*
+-  * Support the following forms of message:
+-  *
+-  * "keyword[,keyword,...]" to set the printer-state-reasons value(s).
+-  *
+-  * "-keyword[,keyword,...]" to remove keywords.
+-  *
+-  * "+keyword[,keyword,...]" to add keywords.
+-  *
+-  * Keywords may or may not have a suffix (-report, -warning, -error) per
+-  * RFC 8011.
+-  */
+-
+-  if (*message == '-')
+-  {
+-    remove        = 1;
+-    state_reasons = job->printer->state_reasons;
+-    message ++;
+-  }
+-  else if (*message == '+')
+-  {
+-    remove        = 0;
+-    state_reasons = job->printer->state_reasons;
+-    message ++;
+-  }
+-  else
+-  {
+-    remove        = 0;
+-    state_reasons = IPPEVE_PREASON_NONE;
+-  }
+-
+-  while (*message)
+-  {
+-    if ((next = strchr(message, ',')) != NULL)
+-      *next++ = '\0';
+-
+-    if ((ptr = strstr(message, "-error")) != NULL)
+-      *ptr = '\0';
+-    else if ((ptr = strstr(message, "-report")) != NULL)
+-      *ptr = '\0';
+-    else if ((ptr = strstr(message, "-warning")) != NULL)
+-      *ptr = '\0';
+-
+-    for (i = 0, bit = 1; i < (int)(sizeof(ippeve_preason_strings) / sizeof(ippeve_preason_strings[0])); i ++, bit *= 2)
+-    {
+-      if (!strcmp(message, ippeve_preason_strings[i]))
+-      {
+-        if (remove)
+-	  state_reasons &= ~bit;
+-	else
+-	  state_reasons |= bit;
+-      }
+-    }
+-
+-    if (next)
+-      message = next;
+-    else
+-      break;
+-  }
+-
+-  job->printer->state_reasons = state_reasons;
+-}
+-
+-
+ /*
+  * 'register_printer()' - Register a printer object via DNS-SD.
+  */

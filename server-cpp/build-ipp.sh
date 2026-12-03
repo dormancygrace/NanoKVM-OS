@@ -13,7 +13,7 @@ cxx=${CROSS:-}g++
 host=()
 if [[ -n ${CROSS:-} ]]; then host=(--host="$("$cc" -dumpmachine)"); fi
 CC="$cc" CXX="$cxx" AR="${CROSS:-}ar" RANLIB="${CROSS:-}ranlib" CFLAGS="$flags" CXXFLAGS="$flags" \
-CPPFLAGS="${ZLIB:+-I$ZLIB}" LDFLAGS="${ZLIB:+-L$ZLIB}" PKG_CONFIG=false \
+CPPFLAGS="${ZLIB:+-I$ZLIB}" LDFLAGS="${ZLIB:+-L$ZLIB}" PKGCONFIG=/usr/bin/false \
 ./configure "${host[@]}" --disable-shared --enable-static --disable-pam --disable-dbus \
   --disable-gssapi --disable-libusb --with-dnssd=no --with-tls=no
 make -C cups -j"${JOBS:-4}" libcups.a

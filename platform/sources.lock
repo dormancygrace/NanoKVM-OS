@@ -43,7 +43,7 @@ curl       https://curl.se/download/curl-8.23.0.tar.xz        8dadd7d2536a314f98
 transmission https://github.com/transmission/transmission/releases/download/4.1.4/transmission-4.1.4.tar.xz 86e7aa020cdf64826447034bc85f4d3b7c848d8c0891d9dc9b9fddfb2c805d22
 # RTSP server: live555 (live.com keeps only the latest archive; VideoLAN's contrib mirror keeps each release).
 live555    https://download.videolan.org/pub/contrib/live555/live.2026.06.24.tar.gz b22182db20fe554be886f74c453f6b900e471de9585a401b0b60228aebc27ef7
-# musl, the release Alpine 3.24 ships; platform/musl adds Alpine's patches and the C906 mem* functions.
+# musl 1.2.6 with Alpine runtime patches through r7 and C906 memory routines in platform/musl.
 musl       https://musl.libc.org/releases/musl-1.2.6.tar.gz d585fd3b613c66151fc3249e8ed44f77020cb5e6c1e635a616d3f9f82460512a
 openssl https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz 809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
 cvi-mpi    https://github.com/sophgo/cvi_mpi.git             693a72a1d52f2e08ea767e0a72905e81f10572a5  .=839006d556c5d57bed19aa2974a57470a5f7a900

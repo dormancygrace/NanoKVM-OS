@@ -3,7 +3,7 @@
   "kind": "llvm",
   "profile": "nanokvm-rustdesk.proftext.xz",
   "recorded": {
-    "source": "aa29334e21461db34d6e7cc03ee4bfa8b291f72a",
+    "source": "fa062d4802b61e08cc14bdd24c43421ecdd60631",
     "source_dirty": true,
     "build": {
       "/var/tmp/nkos-pgo-stage/rd/daemon": "3a692d59a88f9b62cecfdf3c65278517293f987a6bfa9be6d8089e8036162d26",

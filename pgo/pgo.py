@@ -80,6 +80,7 @@ def needs_met(args, host, audio_host, comp):
     have = set(host.can) - {'audio'}
     if 'audio' in audio_host.can:
         have.add('audio')
+    have |= set(getattr(args, 'with_', None) or [])
     if hasattr(comp, 'available'):
         have |= comp.available(args)
     return have

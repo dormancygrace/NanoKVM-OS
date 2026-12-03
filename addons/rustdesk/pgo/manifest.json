@@ -3,12 +3,48 @@
   "kind": "llvm",
   "profile": "nanokvm-rustdesk.proftext.xz",
   "recorded": {
-    "source": "a571bc18f0cc",
-    "method": "by hand, before pgo/ (no per-scenario counts)",
-    "scenarios": {},
+    "source": "aa29334e21461db34d6e7cc03ee4bfa8b291f72a",
+    "source_dirty": true,
+    "build": {
+      "/var/tmp/nkos-pgo-stage/rd/daemon": "3a692d59a88f9b62cecfdf3c65278517293f987a6bfa9be6d8089e8036162d26",
+      "/var/tmp/nkos-pgo-stage/rd/rdload": "71f42601437f671c5fdf6aac155c6af8df01d5824dc0a1750a3722f09c5378f2",
+      "/kvmapp/server/NanoKVM-Server": "a27613fa5b3ac7ff62cede58104706a6e2dd32b76c5b78827b09b7a250246651"
+    },
+    "scenarios": {
+      "direct-audio-input": {
+        "weight": 30,
+        "seconds": 32.2,
+        "counts": 5306939,
+        "scale": 2.494186
+      },
+      "relay": {
+        "weight": 10,
+        "seconds": 31.9,
+        "counts": 2298010,
+        "scale": 1.919993
+      },
+      "relay-audio-input": {
+        "weight": 30,
+        "seconds": 46.9,
+        "counts": 10335358,
+        "scale": 1.2807
+      },
+      "webrtc": {
+        "weight": 10,
+        "seconds": 21.7,
+        "counts": 1444994,
+        "scale": 3.053413
+      },
+      "webrtc-audio-input": {
+        "weight": 20,
+        "seconds": 46.8,
+        "counts": 8824328,
+        "scale": 1.0
+      }
+    },
     "not_recorded": [],
     "functions": 3912,
     "functions_ran": 1115,
-    "sha256": "501df546e60d583deff68354d398a4816619fab0c5b0cdabe93566ee8e320012"
+    "sha256": "f743f733786a63a6044050901a7237d99a8695b0ba9acf93e5a48709a9ebed90"
   }
 }

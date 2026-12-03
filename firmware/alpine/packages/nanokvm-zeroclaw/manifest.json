@@ -3,12 +3,41 @@
   "kind": "llvm",
   "profile": "zeroclaw.proftext.xz",
   "recorded": {
-    "source": "45ae8167c66c",
-    "method": "by hand, before pgo/ (no per-scenario counts)",
-    "scenarios": {},
+    "source": "793bf46a178c245426c27b099f95a4f587f006a4",
+    "source_dirty": true,
+    "build": {
+      "/usr/bin/zeroclaw": "7fd10443457348371337642805fe9c9caf626666f647ced2c3cbc2b8db1605be",
+      "/kvmapp/server/NanoKVM-Server": "a27613fa5b3ac7ff62cede58104706a6e2dd32b76c5b78827b09b7a250246651"
+    },
+    "scenarios": {
+      "cancel": {
+        "weight": 10,
+        "seconds": 2.8,
+        "counts": 10731859,
+        "scale": 1.0
+      },
+      "resume": {
+        "weight": 15,
+        "seconds": 5.0,
+        "counts": 11555532,
+        "scale": 1.393081
+      },
+      "text": {
+        "weight": 25,
+        "seconds": 5.2,
+        "counts": 14975390,
+        "scale": 1.791583
+      },
+      "vision": {
+        "weight": 50,
+        "seconds": 22.3,
+        "counts": 43377739,
+        "scale": 1.237024
+      }
+    },
     "not_recorded": [],
-    "functions": 86737,
-    "functions_ran": 6941,
-    "sha256": "7e4a4d29a23691180e4f1b2caef3608195af3aaf0e96b6e27c0c18b22ed7dc01"
+    "functions": 198300,
+    "functions_ran": 10187,
+    "sha256": "ff90e4d3b14dec1a0181b8cb05bc01c425ba61bf868c5b331639f56d3290b0eb"
   }
 }

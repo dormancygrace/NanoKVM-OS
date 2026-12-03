@@ -1,7 +1,7 @@
 # The ZeroClaw add-on and its execution profile
 
 `APKBUILD` pins ZeroClaw's release archive; `scripts/build-zeroclaw-addon.py` builds the package from it with
-the RustDesk add-on's toolchain and code generation, at opt-level 2, and `.github/workflows/zeroclaw.yml`
+the RustDesk add-on's toolchain and code generation, at opt-level "s" (measured: pgo/README.md), and `.github/workflows/zeroclaw.yml`
 publishes it.
 
 `zeroclaw.proftext.xz` holds the counters of ZeroClaw's Rust code from agent sessions on a NanoKVM, in LLVM's

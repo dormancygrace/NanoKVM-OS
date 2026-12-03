@@ -4,7 +4,7 @@
 Cross-compiles ZeroClaw's agent with only the features the recipe names (the
 agent runtime and the Agent Client Protocol server on standard input and
 output) for riscv64 musl. The Rust code generation, release profile (at
-opt-level 2), toolchain and musl linking are those of the RustDesk add-on
+opt-level "s" here), toolchain and musl linking are those of the RustDesk add-on
 (addons/rustdesk: Cargo.toml, .cargo/config.toml and rust-toolchain.toml); the C code of its crates (SQLite, ring) gets the
 'openssl' flags of the CPU profile, as ZeroTier. The upstream archive is pinned
 by the checksum in firmware/alpine/packages/nanokvm-zeroclaw/APKBUILD.
@@ -144,7 +144,7 @@ def main():
                              'instrumented program that records one (README.md next to the recipe)')
     parser.add_argument('--pgo-profile', type=Path,
                         help='with --pgo use: another recording (.proftext.xz), a candidate to measure (pgo/README.md)')
-    parser.add_argument('--opt-level', default='2', choices=('s', 'z', '1', '2', '3'),
+    parser.add_argument('--opt-level', default='s', choices=('s', 'z', '1', '2', '3'),
                         help='the opt-level, for measuring another one (pgo/README.md, "The optimization level")')
     args = parser.parse_args()
     if args.source_url and not args.source_url.startswith('https://'):
@@ -197,11 +197,13 @@ def main():
     # The RustDesk add-on's compiler and code generation: one place for both.
     channel = tomllib.loads((RUSTDESK / 'rust-toolchain.toml').read_text())['toolchain']['channel']
     rust_flags = tomllib.loads((RUSTDESK / '.cargo/config.toml').read_text())['target'][TARGET]['rustflags']
-    # Its release profile too (fat LTO, one codegen unit), at opt-level 2: on
-    # the C906 an agent session (start, a screenshot turn, a text turn) takes
-    # about 30 % less CPU than with ZeroClaw's "z" (size), the same as at
-    # opt-level 3, whose binary is 2 MB larger. ZeroClaw's other settings
-    # (panic = "abort") stay.
+    # Its release profile too (fat LTO, one codegen unit), at opt-level "s"
+    # with the execution profile: measured against 2 and 3, each with a
+    # profile recorded at its level (pgo/README.md, "The optimization
+    # level"), it keeps 0.5-1.3 MB less resident (the code: 12.2 MB against
+    # 12.9-13.4) for 2-4 % more CPU in screenshot and text turns; the agent
+    # mostly waits for its provider. (Without a profile, "z" took about 30 %
+    # more CPU than 2.) ZeroClaw's other settings (panic = "abort") stay.
     level = int(args.opt_level) if args.opt_level.isdigit() else args.opt_level
     rustdesk_profile = dict(tomllib.loads((RUSTDESK / 'Cargo.toml').read_text())['profile']['release'], **{'opt-level': level})
     profile = dict(tomllib.loads((tree / 'Cargo.toml').read_text())['profile']['release'], **rustdesk_profile)

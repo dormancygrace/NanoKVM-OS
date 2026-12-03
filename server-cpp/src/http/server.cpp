@@ -20,8 +20,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
+#include <limits>
 #include <map>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -824,9 +826,11 @@ void Stream::end()
 
 Message make_message(std::string_view data, bool binary)
 {
+	constexpr auto max_storage = static_cast<std::size_t>(std::numeric_limits<std::ptrdiff_t>::max());
+	if (data.size() > max_storage - websocket_headroom) throw std::length_error("WebSocket message too large");
 	Message m;
 	m.storage = std::make_shared<std::vector<unsigned char>>(websocket_headroom + data.size());
-	std::memcpy(m.storage->data() + websocket_headroom, data.data(), data.size());
+	if (!data.empty()) std::memcpy(m.storage->data() + websocket_headroom, data.data(), data.size());
 	m.offset = websocket_headroom;
 	m.size = data.size();
 	m.binary = binary;

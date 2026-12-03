@@ -76,8 +76,9 @@ out=$(realpath -m "$out")
 source "$here/compiler-cache.sh"
 configure_compiler_cache "$out"
 export NANOKVM_WERROR=${NANOKVM_WERROR:-1}
+linux_warnings=${KBUILD_EXTRA_WARN:-}
 case "$NANOKVM_WERROR" in
-    1) export KBUILD_EXTRA_WARN="${KBUILD_EXTRA_WARN:-}e" ;;
+    1) linux_warnings+=e ;;
     0) ;;
     *) echo "NANOKVM_WERROR must be 0 or 1" >&2; exit 2 ;;
 esac
@@ -1068,9 +1069,10 @@ done
 for step in "${steps[@]}"; do
     case $step in
         toolchain) log toolchain; NANOKVM_WERROR=0 KBUILD_EXTRA_WARN= toolchain ;;
-        fetch|kernel|modules|uboot|opensbi|fip|initramfs|boot|native|tpu|system|server|web|tools|firmware|hashes)
+        kernel|modules) log "$step"; KBUILD_EXTRA_WARN=$linux_warnings "$step" ;;
+        kernel-state) log kernel-state; KBUILD_EXTRA_WARN=$linux_warnings kernel_state ;;
+        fetch|uboot|opensbi|fip|initramfs|boot|native|tpu|system|server|web|tools|firmware|hashes)
             log "$step"; "$step" ;;
-        kernel-state) log kernel-state; kernel_state ;;
         fetch-web) fetch node pnpm ;;
         osdrv-source) log osdrv-source; osdrv_source ;;
         toolchain-id) toolchain_id ;;

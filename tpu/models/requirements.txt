@@ -4,4 +4,4 @@ paddle2onnx==2.1.0
 PyYAML
 # Install the Polygraphy folding dependency in the same resolution as TPU-MLIR.
 onnx-graphsurgeon==0.6.1
-onnxoptimizer==0.3.13
+onnxoptimizer==0.4.2

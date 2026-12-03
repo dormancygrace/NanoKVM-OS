@@ -21,6 +21,7 @@ on:
       - platform/sources.lock
       - platform/build.sh
       - firmware/alpine/packages/nanokvm-zerotier/**
+      - platform/modules/hwcrypto/hwcrypto.h
       - scripts/build-zerotier-addon.py
       - scripts/nanokvm_cpu_profile.py
       - platform/cpu-profile.json
@@ -65,7 +66,8 @@ jobs:
             platform/build.sh -o "$RUNNER_TEMP/out-$2" toolchain-id
             git ls-files -s firmware/alpine/packages/nanokvm-zerotier scripts/build-zerotier-addon.py \
               scripts/nanokvm_cpu_profile.py scripts/addon_packages.py scripts/pages_store.py \
-              scripts/next-addon-revision.py .github/workflows/zerotier.yml .github/actions/prepare-build
+              scripts/next-addon-revision.py platform/modules/hwcrypto/hwcrypto.h \
+              .github/workflows/zerotier.yml .github/actions/prepare-build
           )
           git worktree add -q --detach "$RUNNER_TEMP/base" "$BASE"
           fingerprint "$GITHUB_WORKSPACE" head > "$RUNNER_TEMP/head.inputs"
@@ -194,7 +196,9 @@ jobs:
           record = json.load(open(sys.argv[1]))
           assert record["packaging"] == os.environ["SOURCE_URL"], record
           assert record["package_version"] == os.environ["VERSION"] + "-r" + os.environ["REVISION"], record
-          assert record["modifications"] == "none" and "ZT_NONFREE=0" in record["build"], record
+          assert record["modifications"] == ["0001-aes-ctr-hwcrypto.patch", "0002-join-control-plane-threads.patch"], record
+          assert record["extra_sources"] == ["platform/modules/hwcrypto/hwcrypto.h"], record
+          assert "ZT_NONFREE=0" in record["build"], record
           PY
             rv=$(mktemp -d)
             apk --arch riscv64 --root "$rv" --initdb --keys-dir /usr/share/apk/keys/riscv64 \

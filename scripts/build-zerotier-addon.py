@@ -27,6 +27,7 @@ from nanokvm_cpu_profile import flags, record
 ROOT = Path(__file__).resolve().parents[1]
 PKG = ROOT / 'firmware/alpine/packages/nanokvm-zerotier'
 NAME = 'nanokvm-zerotier'
+HWCRYPTO_HEADER = Path('platform/modules/hwcrypto/hwcrypto.h')
 
 # Code under ext/ that the agent may compile in or include, with its license
 # file and SPDX identifier. An ext/ directory that a build uses and that is
@@ -181,6 +182,15 @@ def main():
     if not (tree / 'make-linux.mk').exists():
         raise SystemExit(f'{archive}: not a ZeroTierOne {ztver} source tree')
 
+    patches = [name for name in sums if name.endswith('.patch')]
+    for name in patches:
+        patch = PKG / name
+        if hashlib.sha512(patch.read_bytes()).hexdigest() != sums[name]:
+            raise SystemExit(f'{patch}: sha512 does not match the recipe')
+        subprocess.run(['patch', '--batch', '--fuzz=0', '-p1', '-i', str(patch)],
+                       cwd=tree, check=True)
+    shutil.copyfile(ROOT / HWCRYPTO_HEADER, tree / 'node/hwcrypto.h')
+
     # The C906 profile without unconditional vector code, as for OpenSSL:
     # ZeroTier's crypto is portable C++.
     cflags = flags('openssl') + ['-g0', '-fstack-protector-strong', '-MD']
@@ -256,11 +266,12 @@ def main():
     meta = f'usr/share/{NAME}'
     record(root / 'cpu-profile.json', cxx, 'openssl', cflags)
     install(root / 'cpu-profile.json', f'{meta}/cpu-profile.json')
-    # MPL-2.0 section 3.2: where the Source Code Form is. The agent is
-    # ZeroTier's unmodified release; the packaging is this repository.
+    # MPL-2.0 section 3.2: where the upstream Source Code Form and the
+    # NanoKVM modifications are available.
     source = {
         'upstream': url, 'upstream_sha512': digest, 'upstream_version': ztver,
-        'modifications': 'none', 'build': 'make one ZT_NONFREE=0 ZT_SSO_SUPPORTED=0',
+        'modifications': patches, 'extra_sources': [HWCRYPTO_HEADER.as_posix()],
+        'build': 'make one ZT_NONFREE=0 ZT_SSO_SUPPORTED=0',
         'ext': sorted(ext), 'packaging': args.source_url or 'local build',
         'package_version': package_version,
         'binary_sha256': hashlib.sha256(binary.read_bytes()).hexdigest(),

@@ -20,8 +20,15 @@ install="$pkgname.post-upgrade $pkgname.pre-deinstall"
 source="zerotier-one-$_ztver.tar.gz::https://github.com/zerotier/ZeroTierOne/archive/refs/tags/$_ztver.tar.gz
 	zerotier-one.initd
 	cpp-httplib-0.15.3.LICENSE
+	0001-aes-ctr-hwcrypto.patch
+	0002-join-control-plane-threads.patch
 	"
 builddir="$srcdir/ZeroTierOne-$_ztver"
+
+prepare() {
+	default_prepare
+	cp "$startdir/../../../../platform/modules/hwcrypto/hwcrypto.h" node/hwcrypto.h
+}
 
 build() {
 	# ZT_NONFREE unset: the MPL-2.0 agent only. No SSO (Rust, OpenSSL).
@@ -72,4 +79,6 @@ sha512sums="
 c955fe75930cdecb806b766aa3ae07f18dd2b4ee772d69f20375e043bdd3473d8e12fe530cfb8663f194fe63d5a66c545983be93b4c81b171fe4da930062ad7b  zerotier-one-1.16.2.tar.gz
 17808e9230918e3e8b9c6b7f2459b0fe33edadc19bec30dcb1f0589f0a246a9e53a725ad7d37b09b2021b56830718c9735cef969939d364438fcbfc9c798d383  zerotier-one.initd
 1f25c039257837a151b74d988758bd40c7a2e64267446816246a051476299b6499710c947596b1130be3c977db5bca93ac82c8b179f7e8ad89471a31fd3da384  cpp-httplib-0.15.3.LICENSE
+0edc5356e9545e95e413fec7ee9d5b726eb8c42ea598cd6b5b340b7f387d74e73505d793df5728ca5cfddcbf53bb486bac8d20f2756c52734fc1c528bd1c7f59  0001-aes-ctr-hwcrypto.patch
+5ba60fbd48447e3d6523d8eb33de8480016f6723b1206c6a5643ec9aeb7418d68b49325edfe7d15be77f8b5da5d8ffd403af18547b06550b58470238cee68e91  0002-join-control-plane-threads.patch
 "

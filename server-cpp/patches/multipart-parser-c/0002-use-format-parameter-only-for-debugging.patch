@@ -1,0 +1,13 @@
+Subject: [PATCH] Use the log argument in builds without debug logging
+
+--- a/multipart_parser.c
++++ b/multipart_parser.c
+@@ -18,6 +18,8 @@
+     fprintf(stderr, "[HTTP_MULTIPART_PARSER] %s:%d: ", __FILE__, __LINE__);
+     vfprintf(stderr, format, args);
+     fprintf(stderr, "\n");
++#else
++    (void)format;
+ #endif
+ }
+ 

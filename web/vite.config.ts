@@ -30,7 +30,7 @@ function mockServiceWorker(): Plugin {
 // them a few hundred bytes (single icons, antd helpers, API wrappers) for
 // every distinct set of lazy importers; the desktop page needed 130 requests.
 // These groups merge them:
-// - vendor: everything the entry loads statically, as one file;
+// - antd-startup and vendor: Ant Design and the other initial dependencies;
 // - icons, antd-icons: all icons, which the desktop page mostly needs anyway;
 // - antd: still split by the set of lazy chunks that use it, but with small
 //   sets merged into a neighbour;

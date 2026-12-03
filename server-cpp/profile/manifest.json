@@ -4,7 +4,7 @@
   "profile": "server.gcda.tar.xz",
   "recorded": {
     "source": "0c47fa3f9bfc97228129f125a3bb9a02ef288a8a",
-    "source_dirty": true,
+    "source_dirty": false,
     "build": {
       "/kvmapp/server/NanoKVM-Server": "374db341cef410d7db6924680309fa232a4bc1070030d473b6541a72debdfefa",
       "/usr/sbin/nkos-torrent": "d7096bad4e398e8223bbb5bb6502492b31954239db96e832fd4edfcaa64db98c"
@@ -43,8 +43,8 @@
       "input": {
         "weight": 10,
         "seconds": 68.9,
-        "counts": 84498247,
-        "scale": 26.811293
+        "counts": 93943739,
+        "scale": 24.115575
       },
       "mcp": {
         "weight": 2,
@@ -78,9 +78,9 @@
       },
       "paste": {
         "weight": 2,
-        "seconds": 25.3,
-        "counts": 56886002,
-        "scale": 7.965078
+        "seconds": 26.0,
+        "counts": 63288916,
+        "scale": 7.159255
       },
       "rtsp": {
         "weight": 2,
@@ -124,6 +124,6 @@
     ],
     "functions": 98857,
     "functions_ran": 14703,
-    "sha256": "5a43183b822d58f1115ca296f42f9bc285db9b3381cd5722f0b6fe4e4702246f"
+    "sha256": "99e625af2645aa2b5756cd58b803f63799b2dd459a5c86e571003137ca1d7e70"
   }
 }

@@ -127,7 +127,7 @@ PATH=$(dirname "$CMAKE"):$PATH bash "$here/build-libwebsockets.sh" "$src/libwebs
 
 log libdatachannel
 patches "$src/libdatachannel" libdatachannel
-"$CMAKE" -S "$src/libdatachannel" -B "$deps/ldc.build" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$toolchain" \
+NANOKVM_WERROR=0 "$CMAKE" -S "$src/libdatachannel" -B "$deps/ldc.build" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$toolchain" \
     -DCMAKE_BUILD_TYPE=Release "-DCMAKE_C_FLAGS=$CFLAGS ${NKOS_OPT_LDC:-}" "-DCMAKE_CXX_FLAGS=$CFLAGS ${NKOS_OPT_LDC:-}" -DCMAKE_INSTALL_PREFIX="$deps/ldc" \
     -DBUILD_SHARED_LIBS=OFF -DUSE_GNUTLS=OFF -DUSE_MBEDTLS=OFF -DUSE_NICE=OFF -DNO_WEBSOCKET=ON -DNO_EXAMPLES=ON \
     -DNO_TESTS=ON -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DOPENSSL_ROOT_DIR="$OPENSSL" -DOPENSSL_INCLUDE_DIR="$OPENSSL/include" \
@@ -139,7 +139,7 @@ find "$deps/ldc.build" -name '*.a' -exec cp {} "$deps/ldc/lib/" \;
 
 log libjpeg-turbo
 # Scalar: its RISC-V vector code needs RVV 1.0, the C906 has 0.7.1.
-"$CMAKE" -S "$src/libjpeg-turbo" -B "$deps/turbo.build" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$toolchain" \
+NANOKVM_WERROR=0 "$CMAKE" -S "$src/libjpeg-turbo" -B "$deps/turbo.build" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$toolchain" \
     -DCMAKE_BUILD_TYPE=Release "-DCMAKE_C_FLAGS=$CFLAGS ${NKOS_OPT_TURBO:-}" -DWITH_SIMD=OFF -DENABLE_SHARED=OFF -DWITH_TURBOJPEG=ON \
     -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DCMAKE_INSTALL_PREFIX="$deps/turbo" > "$deps/turbo.log" 2>&1 \
     || { tail -20 "$deps/turbo.log" >&2; exit 1; }
@@ -147,7 +147,7 @@ ninja -C "$deps/turbo.build" -j "$JOBS" install >> "$deps/turbo.log" 2>&1 || { t
 [ -d "$deps/turbo/lib" ] || ln -s lib64 "$deps/turbo/lib"
 
 log "libcurl (to link against; the image's libcurl.so.4 runs)"
-"$CMAKE" -S "$src/curl" -B "$deps/curl.build" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$toolchain" -DCMAKE_BUILD_TYPE=Release \
+NANOKVM_WERROR=0 "$CMAKE" -S "$src/curl" -B "$deps/curl.build" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$toolchain" -DCMAKE_BUILD_TYPE=Release \
     -DBUILD_SHARED_LIBS=ON -DBUILD_STATIC_LIBS=OFF -DBUILD_CURL_EXE=OFF -DBUILD_TESTING=OFF -DBUILD_LIBCURL_DOCS=OFF \
     -DBUILD_MISC_DOCS=OFF -DENABLE_CURL_MANUAL=OFF -DCURL_USE_OPENSSL=OFF -DCURL_ENABLE_SSL=OFF -DCURL_USE_LIBPSL=OFF \
     -DCURL_USE_LIBSSH2=OFF -DUSE_NGHTTP2=OFF -DCURL_BROTLI=OFF -DCURL_ZSTD=OFF -DCURL_ZLIB=OFF -DUSE_LIBIDN2=OFF \
@@ -174,7 +174,7 @@ mkdir -p "$out/build/ext"
 ln -sfn ../../tree/src/live555 "$out/build/ext/live555"
 ln -sfn ../../tree/src/libspng/spng "$out/build/ext/spng"
 ln -sfn ../../tree/src/multipart-parser-c "$out/build/ext/multipart-parser-c"
-"$CMAKE" -S "$tree/server-cpp" -B "$out/build" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$toolchain" -DCMAKE_BUILD_TYPE=Release \
+NANOKVM_WERROR=0 "$CMAKE" -S "$tree/server-cpp" -B "$out/build" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$toolchain" -DCMAKE_BUILD_TYPE=Release \
     "-DCMAKE_C_FLAGS=$CFLAGS" "-DCMAKE_CXX_FLAGS=$CFLAGS" \
     -DLWS_ROOT="$deps/lws" -DOPENSSL_ROOT="$OPENSSL" -DGLAZE_ROOT="$src/glaze" -DRYML_HEADER="$src/rapidyaml.hpp" \
     -DKVM_INCLUDE="$tree/kvm-include" -DKVM_LIB_DIR="$NATIVE" -DTURBOJPEG_ROOT="$deps/turbo" \

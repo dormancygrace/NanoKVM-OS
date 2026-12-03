@@ -334,7 +334,7 @@ kernel_source() {
     # Kconfig takes the last assignment of an option.
     [ "$kernel_profile" = release ] || cat "$here/kernel/config-debug.fragment" >> "$kbuild/.config"
     # Host pahole, rustc and bindgen would be recorded in .config; ignore them.
-    kernel_make olddefconfig
+    NANOKVM_WERROR=0 kernel_make olddefconfig
     if [ "$kernel_profile" = release ]; then
         diff -u "$out/kernel/expected.config" "$kbuild/.config"
     else
@@ -473,7 +473,7 @@ uboot() {
     # Architecture Makefile flags follow KCFLAGS; set its inputs as well.
     local make=(make -C "$u/src" O="$u/build" ARCH=riscv CROSS_COMPILE="$cross" LOCALVERSION=-nanokvm-os
                 "RISCV_MARCH=$boot_isa" "ABI=$boot_abi" "KCFLAGS=$boot_flags")
-    SOURCE_DATE_EPOCH=$uboot_epoch "${make[@]}" olddefconfig
+    NANOKVM_WERROR=0 SOURCE_DATE_EPOCH=$uboot_epoch "${make[@]}" olddefconfig
     SOURCE_DATE_EPOCH=$uboot_epoch "${make[@]}" -j"$jobs"
     cp "$u/build/u-boot.bin" "$img/u-boot.bin"
     python3 "$repo/scripts/nanokvm_cpu_profile.py" bootloader --record "$u/cpu-profile.json" --compiler "${cross}gcc"
@@ -712,10 +712,10 @@ EOF
     "$host/cmake" --build "$build/cvibuilder" --target install -j "$jobs" >> "$build/cvibuilder.log"
     mkdir -p "$inst/flatbuffers/include"
     cp -r "$src/flatbuffers/include/flatbuffers" "$inst/flatbuffers/include/"
-    "${target[@]}" -S "$src/cvikernel" -B "$build/cvikernel" -DCHIP=cv181x > "$build/cvikernel.log"
+    NANOKVM_WERROR=0 "${target[@]}" -S "$src/cvikernel" -B "$build/cvikernel" -DCHIP=cv181x > "$build/cvikernel.log"
     "$host/cmake" --build "$build/cvikernel" --target install -j "$jobs" >> "$build/cvikernel.log"
     # Without the tools (model_runner and cnpy) and the PMU profiling.
-    "${target[@]}" -S "$src/cviruntime" -B "$build/cviruntime" -DCHIP=cv181x -DRUNTIME=SOC \
+    NANOKVM_WERROR=0 "${target[@]}" -S "$src/cviruntime" -B "$build/cviruntime" -DCHIP=cv181x -DRUNTIME=SOC \
         -DENABLE_TEST=OFF -DENABLE_TOOLS=OFF -DENABLE_PMU=OFF -DCVIKERNEL_PATH="$inst" \
         -DRUNTIME_VERSION="$(lock tpu-runtime | awk '{ print substr($3, 1, 9) }')" \
         -DFLATBUFFERS_PATH="$inst/flatbuffers" -DCVIBUILDER_PATH="$build/cvibuilder-install" > "$build/cviruntime.log"
@@ -869,7 +869,7 @@ tools() {
     # The toolchain directory in PATH: libtool then finds the prefixed nm and
     # objdump instead of the build host's; file and mt have no cross version.
     (cd "$exf" && export PATH="$host:$PATH" &&
-        ./configure --host=riscv64-buildroot-linux-musl FILECMD=file MANIFEST_TOOL=: --prefix=/usr CC="${cross}gcc" AR="${cross}ar" \
+        NANOKVM_WERROR=0 ./configure --host=riscv64-buildroot-linux-musl FILECMD=file MANIFEST_TOOL=: --prefix=/usr CC="${cross}gcc" AR="${cross}ar" \
             RANLIB="${cross}ranlib" STRIP="${cross}strip" PKG_CONFIG="$host/pkg-config" \
             BLKID_LIBS="-l:libblkid.so.1" CFLAGS="${cpu_flags[*]} -g0" > "$t/exfatprogs-configure.log" &&
         make -j"$jobs" > "$t/exfatprogs-make.log")
@@ -920,7 +920,7 @@ tools() {
     # generic one, called directly.
     unpack_git zlib-ng . "$t/zlib-ng"
     apply_patches "$t/zlib-ng" "$here/zlib-ng"
-    "$host/cmake" -S "$t/zlib-ng" -B "$t/zlib-ng/build" -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=riscv64 \
+    NANOKVM_WERROR=0 "$host/cmake" -S "$t/zlib-ng" -B "$t/zlib-ng/build" -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=riscv64 \
         -DCMAKE_C_COMPILER="${cross}gcc" -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS_RELEASE=-DNDEBUG \
         -DCMAKE_C_FLAGS="${cpu_flags[*]/_xtheadvector/} -mno-strict-align -ffile-prefix-map=$t/zlib-ng=zlib-ng" \
         -DZLIB_COMPAT=ON -DWITH_RVV=OFF -DWITH_RISCV_ZBC=OFF -DWITH_RUNTIME_CPU_DETECTION=OFF \
@@ -951,7 +951,7 @@ tools() {
     echo "$musl_version" > "$t/musl/VERSION"
     (cd "$t/musl" && CROSS_COMPILE="$cross" CC="${cross}gcc" \
         CFLAGS="-march=rv64gc -mabi=lp64d -ffile-prefix-map=$t/musl=musl" \
-        LDFLAGS="-Wl,-soname,libc.musl-riscv64.so.1" ./configure --host=riscv64-linux-musl --prefix=/usr > /dev/null &&
+        LDFLAGS="-Wl,-soname,libc.musl-riscv64.so.1" NANOKVM_WERROR=0 ./configure --host=riscv64-linux-musl --prefix=/usr > /dev/null &&
         make -j "$jobs" lib/libc.so > /dev/null)
     mkdir -p "$img/tools/musl"
     "${cross}strip" --strip-unneeded --remove-section=.comment --remove-section=.note \

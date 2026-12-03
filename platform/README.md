@@ -94,8 +94,8 @@ npm packages and Alpine packages are downloaded during the build and checked aga
 The platform treats target GCC warnings as errors and uses Kbuild's fatal
 warning mode for Linux and its modules. The production web build also
 fails on Vite warnings. Use `NANOKVM_WERROR=0` for a diagnostic build
-that reports warnings. Buildroot prepares the SDK
-with its upstream warning policy. The server separately reports PGO
+that reports warnings. Buildroot SDK preparation and feature detection
+retain their upstream warning policy. The server separately reports PGO
 coverage so missing or stale sample counts remain visible.
 
 ### Debug kernel

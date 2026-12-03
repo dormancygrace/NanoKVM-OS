@@ -52,7 +52,8 @@ for name, variable, options in sources:
         '-DCMAKE_RANLIB=' + cross + 'ranlib', '-DCMAKE_C_FLAGS=' + flags,
         '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_C_FLAGS_RELEASE=' + next(f for f in reversed(flags.split()) if f.startswith('-O')) + ' -DNDEBUG', '-DCMAKE_POSITION_INDEPENDENT_CODE=ON',
         '-DBUILD_SHARED_LIBS=OFF', '-DCMAKE_INSTALL_LIBDIR=lib',
-        '-DCMAKE_INSTALL_PREFIX=' + str(stage), *options], check=True)
+        '-DCMAKE_INSTALL_PREFIX=' + str(stage), *options],
+        env=dict(os.environ, NANOKVM_WERROR='0'), check=True)
     subprocess.run([cmake, '--build', str(build), '-j' + jobs], check=True)
     subprocess.run([cmake, '--install', str(build)], check=True)
     license_dir = stage / 'share/licenses' / name

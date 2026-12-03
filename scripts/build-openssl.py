@@ -91,7 +91,9 @@ def build(archive, output, cross, jobs):
                '-Wa,--noexecstack']
     log = output / 'build.log'
     with log.open('w') as stream:
-        for cmd in (command, ['make', '-j' + str(jobs), 'build_sw'],
+        subprocess.run(command, cwd=source, env=dict(env, NANOKVM_WERROR='0'),
+                       stdout=stream, stderr=subprocess.STDOUT, check=True)
+        for cmd in (['make', '-j' + str(jobs), 'build_sw'],
                     ['make', 'DESTDIR=' + str(output / 'install'), 'install_sw', 'install_ssldirs']):
             subprocess.run(cmd, cwd=source, env=env, stdout=stream,
                            stderr=subprocess.STDOUT, check=True)

@@ -30,7 +30,7 @@ function mockServiceWorker(): Plugin {
 // them a few hundred bytes (single icons, antd helpers, API wrappers) for
 // every distinct set of lazy importers; the desktop page needed 130 requests.
 // These groups merge them:
-// - vendor: everything the entry loads statically, as one file;
+// - antd-startup and vendor: Ant Design and the other initial dependencies;
 // - icons, antd-icons: all icons, which the desktop page mostly needs anyway;
 // - antd: still split by the set of lazy chunks that use it, but with small
 //   sets merged into a neighbour;
@@ -75,6 +75,7 @@ const desktopHelpers = new Set(
     return normalizePath(file);
   })
 );
+const antdModules = /[\\/]node_modules[\\/].*(antd|@rc-component|rc-[a-z-]+|@ant-design)[\\/]/;
 const codeSplitting = {
   groups: [
     {
@@ -82,6 +83,7 @@ const codeSplitting = {
       test: (id: string) => desktopHelpers.has(normalizePath(id)),
       priority: 2
     },
+    { name: 'antd-startup', tags: ['$initial' as const], test: antdModules, priority: 11 },
     {
       name: 'vendor',
       tags: ['$initial' as const],
@@ -96,7 +98,7 @@ const codeSplitting = {
     },
     {
       name: 'antd',
-      test: /[\\/]node_modules[\\/].*(antd|@rc-component|rc-[a-z-]+|@ant-design)[\\/]/,
+      test: antdModules,
       entriesAware: true,
       entriesAwareMergeThreshold: 96 * 1024,
       priority: 4
@@ -118,8 +120,7 @@ export default defineConfig(({ mode }) => ({
     port: 3001
   },
   build: {
-    // The vendor chunk holds all code the entry needs before the first render
-    // (React, antd core, router, i18n).
+    // Keep the first-render Ant Design code and the other startup dependencies in separate chunks.
     chunkSizeWarningLimit: 800,
     rolldownOptions: {
       output: {

@@ -165,6 +165,7 @@ PATH=$(dirname "$CMAKE"):$PATH bash "$here/build-transmission.sh" "$src/transmis
     "$OPENSSL" "$src/curl/include" "$curl_lib" "$CFLAGS $torrent_opt"
 
 log "live555 (built with the server)"
+chmod -R u+w "$src/live555"
 patches "$src/live555" live555
 patches "$src/multipart-parser-c" multipart-parser-c
 

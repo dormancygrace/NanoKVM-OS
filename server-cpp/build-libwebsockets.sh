@@ -7,6 +7,7 @@ src=$1 out=$2 toolchain=$3 ssl=$4 cflags=$5
 build=$out.build
 rm -rf "$build" "$out"
 cmake -S "$src" -B "$build" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$toolchain" \
+  -DCMAKE_DISABLE_FIND_PACKAGE_Git=ON \
   -DCMAKE_BUILD_TYPE=Release "-DCMAKE_C_FLAGS=$cflags" -DCMAKE_INSTALL_PREFIX="$out" \
   -DLWS_WITH_SSL=ON -DLWS_OPENSSL_INCLUDE_DIRS="$ssl/include" \
   "-DLWS_OPENSSL_LIBRARIES=$ssl/libssl.so;$ssl/libcrypto.so" \

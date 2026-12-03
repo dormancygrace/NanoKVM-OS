@@ -138,6 +138,7 @@ mkdir -p "$deps/ldc/lib"
 find "$deps/ldc.build" -name '*.a' -exec cp {} "$deps/ldc/lib/" \;
 
 log libjpeg-turbo
+patches "$src/libjpeg-turbo" libjpeg-turbo
 # Scalar: its RISC-V vector code needs RVV 1.0, the C906 has 0.7.1.
 "$CMAKE" -S "$src/libjpeg-turbo" -B "$deps/turbo.build" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$toolchain" \
     -DCMAKE_BUILD_TYPE=Release "-DCMAKE_C_FLAGS=$CFLAGS ${NKOS_OPT_TURBO:-}" -DWITH_SIMD=OFF -DENABLE_SHARED=OFF -DWITH_TURBOJPEG=ON \

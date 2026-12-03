@@ -1,0 +1,14 @@
+Subject: [PATCH] Address the RTP extension from the packet allocation
+
+--- a/src/rtppacketizer.cpp
++++ b/src/rtppacketizer.cpp
+@@ -135,7 +135,8 @@
+ 	if (rtpExtHeaderSize) {
+ 		rtp->setExtension(true);
+ 
+-		auto extHeader = rtp->getExtensionHeader();
++		// The packetizer emits no CSRCs, and the extension follows the fixed header.
++		auto extHeader = reinterpret_cast<RtpExtensionHeader *>(message->data() + RtpHeaderSize);
+ 		extHeader->setProfileSpecificId(twoByteHeader ? 0x1000 : 0xbede);
+ 
+ 		auto headerLength = static_cast<uint16_t>(rtpExtHeaderSize / 4) - 1;

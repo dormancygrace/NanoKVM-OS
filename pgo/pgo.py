@@ -191,13 +191,13 @@ def record(args):
         raise SystemExit('no scenario to run')
     run_dir = Path(args.run)
     (run_dir / 'scenarios').mkdir(parents=True, exist_ok=True)
-    recover_old(run_dir)
     bins = programs(comp, args.build)
     meta_path = run_dir / 'run.json'
     meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}
     build_ids = {t: sha256(p) for t, p in bins.items()}
     if meta and meta.get('programs') != build_ids:
         raise SystemExit(f'{run_dir} holds counters of another build: a run is one instrumented build')
+    recover_old(run_dir, comp.SCENARIOS)
     # The commit the instrumented build was made from, and whether the checkout had changes then: taken when the
     # run starts with its build and kept as they are for every later part of the run (the same build; what is
     # checked out now says nothing about how that build was made).
@@ -271,15 +271,14 @@ def replace_dir(new, out):
         new.rename(out)
 
 
-def recover_old(run_dir):
-    """A .NAME.old left by an earlier recorder that was interrupted between its two renames: back to NAME when NAME
-    is missing (it is the last whole recording), removed otherwise."""
-    for old in (run_dir / 'scenarios').glob('.*.old'):
-        name = old.name[1:-len('.old')]
-        target = old.with_name(name)
-        if target.exists():
-            shutil.rmtree(old)
-        else:
+def recover_old(run_dir, scenarios):
+    """Restore a missing scenario from the previous recorder's backup. An existing destination takes priority."""
+    for scenario in scenarios:
+        target = run_dir / 'scenarios' / scenario.name
+        old = target.with_name(f'.{scenario.name}.old')
+        if os.path.lexists(target) or old.is_symlink():
+            continue
+        if (old / 'result.json').is_file() and (old / 'counters').is_dir():
             old.rename(target)
             print(f'recovered {target} from an interrupted recording', flush=True)
 
@@ -310,7 +309,7 @@ def merge(args):
     comp = components.load(args.component)
     run_dir = Path(args.run)
     meta = json.loads((run_dir / 'run.json').read_text())
-    recover_old(run_dir)
+    recover_old(run_dir, comp.SCENARIOS)
     weights = {s.name: s.weight for s in comp.SCENARIOS}
     manifest_path = ROOT / comp.MANIFEST
     old_manifest = manifest_path.read_text() if manifest_path.exists() else None

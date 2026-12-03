@@ -1,11 +1,12 @@
 pkgname=nanokvm-musl
 pkgver=${PKGVER:?missing pinned musl version}
-pkgrel=0
+pkgrel=1
 pkgdesc="musl C library with memcpy, memmove, memset and memcmp for the C906"
 url="https://musl.libc.org/"
 arch="riscv64"
 license="MIT"
-# Alpine backports carried in platform/musl, including the revision required by musl-dev.
+# The runtime includes Alpine 3.25 musl patches through 1.2.6-r7.
+# Keep the version required by Alpine 3.24 musl-dev.
 provides="musl=1.2.6-r3 so:libc.musl-riscv64.so.1=1"
 replaces="musl"
 provider_priority=100

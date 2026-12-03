@@ -180,6 +180,12 @@ def main():
     tree = root / f'ZeroTierOne-{ztver}'
     if not (tree / 'make-linux.mk').exists():
         raise SystemExit(f'{archive}: not a ZeroTierOne {ztver} source tree')
+    patch = PKG / '0001-fix-gcc-build-diagnostics.patch'
+    patch_digest = hashlib.sha512(patch.read_bytes()).hexdigest()
+    if patch_digest != sums.get(patch.name):
+        raise SystemExit(f'{patch}: sha512 does not match the recipe')
+    subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '-p1', '-i', str(patch)],
+                   cwd=tree, check=True)
 
     # The C906 profile without unconditional vector code, as for OpenSSL:
     # ZeroTier's crypto is portable C++.
@@ -257,10 +263,11 @@ def main():
     record(root / 'cpu-profile.json', cxx, 'openssl', cflags)
     install(root / 'cpu-profile.json', f'{meta}/cpu-profile.json')
     # MPL-2.0 section 3.2: where the Source Code Form is. The agent is
-    # ZeroTier's unmodified release; the packaging is this repository.
+    # The upstream archive and the patch shipped with this package recipe.
     source = {
         'upstream': url, 'upstream_sha512': digest, 'upstream_version': ztver,
-        'modifications': 'none', 'build': 'make one ZT_NONFREE=0 ZT_SSO_SUPPORTED=0',
+        'modifications': patch.name, 'patch_sha512': patch_digest,
+        'build': 'make one ZT_NONFREE=0 ZT_SSO_SUPPORTED=0',
         'ext': sorted(ext), 'packaging': args.source_url or 'local build',
         'package_version': package_version,
         'binary_sha256': hashlib.sha256(binary.read_bytes()).hexdigest(),

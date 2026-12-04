@@ -1,0 +1,69 @@
+Subject: Recognize the NanoKVM input lease header under HPACK
+
+libwebsockets delivers literal custom headers but drops their values when
+a peer reuses them by dynamic-table index. Recognize the input-lease header
+as an ordinary token so repeated requests retain it. Treat the lease as a
+credential in header diagnostics. Propagate lexer self-check failures to the build.
+
+--- a/include/libwebsockets/lws-http.h
++++ b/include/libwebsockets/lws-http.h
+@@ -366,6 +366,7 @@
+ #endif
+ 	WSI_TOKEN_X_AUTH_TOKEN,
+ 	WSI_TOKEN_DSS_SIGNATURE,
++	WSI_TOKEN_NANOKVM_INPUT_LEASE,
+ 
+ 	/****** add new things just above ---^ ******/
+ 
+--- a/lib/sansio/http/lextable-strings.h
++++ b/lib/sansio/http/lextable-strings.h
+@@ -130,6 +130,7 @@
+ 
+ 	"x-auth-token:",
+ 	"x-amzn-dss-signature:",
++	"x-nanokvm-input-lease:",
+ 
+ 	"", /* not matchable */
+ 
+--- a/lib/sansio/http/minilex.c
++++ b/lib/sansio/http/minilex.c
+@@ -136,6 +136,7 @@
+ 	0xf0, /* protocol */
+ 	0xff, /* x-auth-token */
+ 	0xff, /* x-amzn-dss-signature */
++	0xff, /* x-nanokvm-input-lease */
+ 
+ 	0xff  /* not matchable */
+ };
+@@ -425,6 +426,10 @@
+ 
+ 	printf("#endif\n\n");
+ 
++#ifdef NANOKVM_GENERATE_LEXTABLE
++	return 0; /* The fresh table is compiled and checked on the second pass. */
++#endif
++
+ 	/*
+ 	 * Try to parse every legal input string
+ 	 */
+@@ -471,7 +476,9 @@ int main(void)
+ 	int m, n;
+ 
+ 	for (n = 0; n < 8; n++) {
+-		issue(n);
++		int rc = issue(n);
++		if (rc)
++			return rc;
+ 	}
+ 
+ 	printf("\n/*\n");
+--- a/lib/sansio/http/header.c
++++ b/lib/sansio/http/header.c
+@@ -92,6 +92,7 @@
+ 	case WSI_TOKEN_HTTP_COOKIE:
+ 	case WSI_TOKEN_HTTP_SET_COOKIE:
+ 	case WSI_TOKEN_X_AUTH_TOKEN:
++	case WSI_TOKEN_NANOKVM_INPUT_LEASE:
+ 	/* gating matches the token enum in lws-http.h */
+ #if defined(LWS_WITH_HTTP_UNCOMMON_HEADERS) || defined(LWS_ROLE_H2) || \
+     defined(LWS_ROLE_H3) || defined(LWS_HTTP_HEADERS_ALL)

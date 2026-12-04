@@ -37,11 +37,12 @@ if [ ! -f "$b/glaze.stamp" ] || [ "$(cat "$b/glaze.stamp")" != "$glaze" ]; then
 	echo "$glaze" > "$b/glaze.stamp"
 fi
 lws_patches=("$tests"/../patches/libwebsockets/*.patch)
-lws_stamp="$lws $(cat "${lws_patches[@]}" | sha256sum)"
+lws_stamp="$lws $(cat "${lws_patches[@]}" "$tests/../generate-lws-header-table.sh" | sha256sum)"
 if [ ! -f "$b/lws.stamp" ] || [ "$(cat "$b/lws.stamp")" != "$lws_stamp" ]; then
 	rm -rf "$b/lws-src" "$b/lws-build" "$b/lws" && mkdir "$b/lws-src"
 	tar -xzf "$lws" -C "$b/lws-src" --strip-components=1
 	for patch_file in "${lws_patches[@]}"; do patch -d "$b/lws-src" -p1 < "$patch_file"; done
+	bash "$tests/../generate-lws-header-table.sh" "$b/lws-src" "$b/lws-build"
 	cmake -S "$b/lws-src" -B "$b/lws-build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$b/lws" \
 		-DLWS_WITH_SSL=ON -DLWS_WITH_HTTP2=ON -DLWS_WITH_HTTP3=OFF -DLWS_WITH_RANGES=ON -DLWS_WITH_SHARED=OFF \
 		-DLWS_WITH_STATIC=ON -DLWS_WITHOUT_TESTAPPS=ON -DLWS_WITHOUT_TEST_SERVER=ON -DLWS_WITHOUT_TEST_CLIENT=ON \

@@ -94,32 +94,40 @@ network + storage + serial uses 6 IN / 4 OUT.
 ### Capture a print job
 
 Enable **Printer** in **Settings > USB > Mode** and apply the gadget composition.
-The computer sees a USB printer named **NanoKVM PDF**. Its two independent
+The computer sees a USB printer named **NanoKVM Printer**. Its two independent
 IPP-over-USB interfaces use two bulk IN and two bulk OUT endpoints in total.
 The default KVM preset plus the printer uses 6 IN / 6 OUT. The USB network
-interface is optional. Print data stays on the USB cable.
+interface is optional. The host sends the document over USB and NanoKVM delivers it through the browser session.
 
 - On macOS, add the USB printer in **Printers & Scanners** and select **AirPrint**.
 - On Windows 10 (21H2 or later) and Windows 11, use **Printers & scanners** to
   add the printer with the built-in **Microsoft IPP Class Driver**.
 - On Linux, enable the distribution's **ipp-usb** service with CUPS driverless
-  printing and DNS-SD discovery. Select **NanoKVM PDF** in the print dialog.
+  printing and DNS-SD discovery. Select **NanoKVM Printer** in the print dialog.
   A Linux system with only the legacy USB printer backend needs ipp-usb for
   this protocol.
 
-Print normally, then select **Refresh** under **Print jobs** in NanoKVM.
-An administrator can download and delete completed files. PDF jobs pass
-through unchanged. To save selected pages, choose them in the application and
+Keep the NanoKVM desktop open in an administrator's browser and print from the
+connected computer. The first connected administrator tab receives the PDF and
+starts a download. **Settings > USB** shows which tab is receiving. If the
+browser asks for permission for consecutive downloads, allow it for this site
+or use the download link in the notification for the latest document.
+
+With no receiver, the printer reports that it cannot accept jobs. Closing the
+receiving tab during a transfer aborts the job. A new tab receives subsequent
+jobs. The device keeps only the current document in temporary memory. Earlier
+firmware's saved files remain available in **Settings > USB**.
+
+PDF input passes through unchanged. To save selected pages, choose them in the application and
 have it send only those pages. NanoKVM captures one copy in the supplied colors.
 If a job asks the printer to select pages, make extra copies, or convert to
 monochrome, NanoKVM reports those options back to the host. It rejects the job
 when the host requires those options (`ipp-attribute-fidelity=true`). With
 fidelity false or omitted, it captures the entire document as supplied.
 PWG Raster and Apple Raster jobs become multipage PDFs,
-and JPEG images are embedded in a PDF. The queue holds four completed files
-of up to 16 MiB each. If it fills, delete a job and resend it. The IPP job
-status reports conversion and storage failures. Existing PostScript captures
-remain downloadable.
+and JPEG images are embedded in a PDF. The maximum input and output size is 16 MiB per document. The IPP job
+completes once the tab has received the PDF and requested the download. Browser
+settings control the final save location.
 
 ### USB identity
 
@@ -299,7 +307,7 @@ not included below.
 | RNDIS or NCM network | 2 | 1 | Bulk data plus notification IN endpoint |
 | Mass storage | 1 | 1 | Bulk-only transport |
 | CDC ACM serial | 2 | 1 | Bulk data plus notification IN endpoint |
-| USB printer | 2 | 2 | Two IPP-over-USB interfaces sharing one PDF queue |
+| USB printer | 2 | 2 | Two IPP-over-USB interfaces sharing one browser receiver |
 | USB audio (UAC1) | 0 | 1 | Adaptive speaker, no feature-unit interrupt endpoint |
 
 The normal HID + network + disk composition consumes `6 IN / 5 OUT` and is

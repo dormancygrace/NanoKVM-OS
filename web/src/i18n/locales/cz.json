@@ -1729,9 +1729,10 @@
       "confirmNetworkRemovalDescription": "Připojený počítač ztratí síťové spojení s NanoKVM a s ním i stránky a relace SSH, které ho používají – možná i tuto.",
       "printJobs": {
         "title": "Tiskové úlohy",
-        "setup": "Při tisku vyberte NanoKVM PDF. Obnovením tohoto seznamu zobrazíte soubory PDF ke stažení.",
-        "empty": "Žádné dokončené úlohy.",
-        "full": "Fronta pojme čtyři úlohy. Jednu smažte a opakujte tisk.",
+        "setup": "Na připojeném počítači vyberte NanoKVM Printer. PDF se stáhne na kartě pro příjem tisku.",
+        "ready": "Tato karta přijímá tiskové úlohy.",
+        "standby": "Tiskové úlohy přijímá jiná karta.",
+        "offline": "Čeká se na připojení k tiskárně.",
         "storage": "Přístup k tiskové frontě selhal."
       }
     },

@@ -31,6 +31,7 @@ import { useResponsiveDevice } from '@/hooks/useResponsiveDevice.ts';
 import { Head } from '@/components/head.tsx';
 
 import { ActionOverlay } from './agent/action-overlay.tsx';
+import { BrowserPrinter } from './browser-printer';
 import { CaptureStatusOverlay, useCaptureStatus } from './capture-status';
 import { CapturePaused } from './capture-status/paused';
 import { ControlNotice } from './control.tsx';
@@ -443,6 +444,7 @@ export const Desktop = () => {
     <div className="box-border h-dvh w-full overflow-hidden bg-black" style={phoneBarRoom}>
       <Head title={t('head.desktop')} />
       {notifierHolder}
+      {admin && <BrowserPrinter />}
 
       <UpdateNotification />
       <ControlNotice />

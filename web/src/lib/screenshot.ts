@@ -1,3 +1,5 @@
+import { downloadBlob } from '@/lib/download.ts';
+
 export type ScreenshotSource = {
   width: number;
   height: number;
@@ -38,13 +40,5 @@ function screenshotFilename(date = new Date()) {
 }
 
 export function downloadScreenshot(blob: Blob, filename = screenshotFilename()) {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  link.style.display = 'none';
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  downloadBlob(blob, filename);
 }

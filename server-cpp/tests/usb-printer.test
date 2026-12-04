@@ -1,3 +1,4 @@
+# Open the NanoKVM desktop in an administrator tab to receive the test PDF.
 # ipptool -tv -f document.pdf ipp://localhost:PORT/ipp/print usb-printer.test
 {
   NAME "Discover the driverless capture formats"
@@ -7,6 +8,8 @@
   ATTR naturalLanguage attributes-natural-language en
   ATTR uri printer-uri $uri
   STATUS successful-ok
+  EXPECT printer-name WITH-VALUE "NanoKVM Printer"
+  EXPECT printer-is-accepting-jobs WITH-VALUE true
   EXPECT document-format-supported WITH-VALUE application/pdf
   EXPECT document-format-supported WITH-VALUE image/pwg-raster
   EXPECT document-format-supported WITH-VALUE image/urf

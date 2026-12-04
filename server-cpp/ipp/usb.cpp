@@ -26,7 +26,7 @@ namespace
 {
 constexpr char socket_path[] = "/run/nanokvm-ipp/http";
 constexpr unsigned char info[] = {10, 0x21, 1, 1, 0, 4, 1, 0, 0, 0};
-constexpr char ieee[] = "MFG:NanoKVM;MDL:PDF;CMD:IPP,PDF,PWGRaster,URF,JPEG;CLS:PRINTER;";
+constexpr char ieee[] = "MFG:NanoKVM;MDL:Printer;CMD:IPP,PDF,PWGRaster,URF,JPEG;CLS:PRINTER;";
 
 bool send_all(int fd, const char *p, size_t n)
 {
@@ -263,9 +263,9 @@ int serve()
 	if (!engine) {
 		child_signals(parent);
 		execl("/usr/libexec/nanokvm/nkos-ipp-engine", "nkos-ipp-engine", "-r", "off", "-n", "localhost", "-p",
-		      "631", "-d", "/run/nanokvm-ipp/jobs", "-m", "PDF", "-M", "NanoKVM", "-s", "10,10", "-f",
+		      "631", "-d", "/run/nanokvm-ipp/jobs", "-m", "Printer", "-M", "NanoKVM", "-s", "10,10", "-f",
 		      "application/pdf,image/pwg-raster,image/urf,image/jpeg", "-c", "/usr/libexec/nanokvm/nkos-ipp",
-		      "NanoKVM PDF", nullptr);
+		      "NanoKVM Printer", nullptr);
 		_exit(1);
 	}
 	if (engine < 0)
@@ -324,16 +324,15 @@ int serve()
 }
 
 int stage_capture(const char *, const char *);
-int publish_capture();
 int main(int argc, char **argv)
 {
 	if (argc == 2 && !strcmp(argv[1], "--usb"))
 		return serve();
-	if ((argc == 4 && !strcmp(argv[1], "--stage")) || (argc == 2 && !strcmp(argv[1], "--publish"))) {
+	if (argc == 4 && !strcmp(argv[1], "--stage")) {
 		pid_t parent = getppid();
 		if (parent == 1 || prctl(PR_SET_PDEATHSIG, SIGKILL) != 0 || getppid() != parent)
 			return 1;
-		return argc == 4 ? stage_capture(argv[2], argv[3]) : publish_capture();
+		return stage_capture(argv[2], argv[3]);
 	}
 	return 2;
 }

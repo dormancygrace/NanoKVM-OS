@@ -13,8 +13,8 @@
 
 namespace nkos::usb::printer
 {
+// Saved documents from firmware that used a persistent queue.
 inline constexpr char spool[] = "/var/lib/nanokvm/print-jobs";
-inline constexpr size_t max_jobs = 4, max_bytes = 16 * 1024 * 1024;
 struct Job {
 	std::string name;
 	int64_t size;

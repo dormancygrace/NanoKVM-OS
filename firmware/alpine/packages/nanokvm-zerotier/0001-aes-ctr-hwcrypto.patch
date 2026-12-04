@@ -1,0 +1,123 @@
+--- a/node/AES.cpp
++++ b/node/AES.cpp
+@@ -10,6 +10,15 @@
+ 
+ #include "Constants.hpp"
+ 
++#include <algorithm>
++#include <atomic>
++#include <chrono>
++#include <fcntl.h>
++#include <mutex>
++#include <sys/ioctl.h>
++#include <unistd.h>
++#include "hwcrypto.h"
++
+ #ifdef __GNUC__
+ #pragma GCC diagnostic ignored "-Wstrict-aliasing"
+ #endif
+@@ -211,6 +220,52 @@
+ 
+ // AES-CTR ------------------------------------------------------------------------------------------------------------
+ 
++namespace {
++
++struct HardwareDevice {
++	int descriptor() noexcept
++	{
++		const int opened = fd.load(std::memory_order_acquire);
++		if (opened >= 0)
++			return opened;
++		return retryOpen();
++	}
++
++	~HardwareDevice()
++	{
++		const int opened = fd.load(std::memory_order_relaxed);
++		if (opened >= 0)
++			close(opened);
++	}
++
++  private:
++	[[gnu::noinline]] int retryOpen() noexcept
++	{
++		const std::unique_lock lock(openMutex, std::try_to_lock);
++		if (!lock)
++			return -1;
++
++		int opened = fd.load(std::memory_order_relaxed);
++		if (opened >= 0)
++			return opened;
++		if (std::chrono::steady_clock::now() < retryAfter)
++			return -1;
++
++		opened = open("/dev/nanokvm-hwcrypto", O_RDWR | O_CLOEXEC);
++		if (opened >= 0)
++			fd.store(opened, std::memory_order_release);
++		else
++			retryAfter = std::chrono::steady_clock::now() + std::chrono::seconds(1);
++		return opened;
++	}
++
++	std::atomic<int> fd{-1};
++	std::mutex openMutex;
++	std::chrono::steady_clock::time_point retryAfter = std::chrono::steady_clock::time_point::min();
++};
++
++} // namespace
++
+ void AES::CTR::crypt(const void* const input, unsigned int len) noexcept
+ {
+ 	const uint8_t* in = reinterpret_cast<const uint8_t*>(input);
+@@ -257,6 +312,51 @@
+ 	out += totalLen;
+ 	_len = (totalLen + len);
+ 
++	constexpr unsigned int minimumOffload = 336;
++	while (len >= minimumOffload) {
++		static HardwareDevice device;
++		const int fd = device.descriptor();
++		if (fd < 0)
++			break;
++
++		alignas(16) uint8_t output[2048];
++		const uint64_t blocksBeforeWrap = (UINT64_C(1) << 32) - ctr;
++		const auto blocks = std::min<uint64_t>(std::min<uint64_t>(len / 16, sizeof(output) / 16), blocksBeforeWrap);
++		const auto bytes = static_cast<unsigned int>(blocks * 16);
++		if (bytes < minimumOffload)
++			break;
++
++		struct hwcrypto_request request {};
++		request.version = HWCRYPTO_ABI;
++		request.algorithm = HWCRYPTO_ALG_AES;
++		request.mode = HWCRYPTO_MODE_CTR;
++		request.encrypt = 1;
++		request.key_length = sizeof(request.key);
++		request.length = bytes;
++		request.output_length = bytes;
++		request.input = reinterpret_cast<uintptr_t>(in);
++		request.output = reinterpret_cast<uintptr_t>(output);
++		memcpy(request.iv, _ctr, sizeof(request.iv));
++		uint32_t key[8];
++		for (unsigned int i = 0; i < 8; ++i)
++			key[i] = Utils::hton(_aes.p_k.sw.ek[i]);
++		memcpy(request.key, key, sizeof(request.key));
++		Utils::burn(key, sizeof(key));
++
++		const bool complete = ioctl(fd, HWCRYPTO_RUN, &request) == 0 && request.output_length == bytes;
++		Utils::burn(request.key, sizeof(request.key));
++		if (!complete)
++			break;
++
++		// Commit only complete output so native CTR can recover from a failed request.
++		memcpy(out, output, bytes);
++		ctr += static_cast<uint32_t>(blocks);
++		reinterpret_cast<uint32_t*>(_ctr)[3] = Utils::hton(ctr);
++		out += bytes;
++		in += bytes;
++		len -= bytes;
++	}
++
+ 	if (likely(len >= 16)) {
+ 		const uint32_t* const restrict rk = _aes.p_k.sw.ek;
+ 		const uint32_t ctr0rk0 = Utils::ntoh(reinterpret_cast<const uint32_t*>(_ctr)[0]) ^ rk[0];

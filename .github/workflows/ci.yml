@@ -18,16 +18,13 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # What a pull request touches, so the jobs it cannot affect are skipped
-  # (none is a required check). A change under .github and a push to main run
-  # everything; the patterns include the files outside each job's directory
-  # that its tests read.
+  # Scope jobs to both sides of renames and every commit in a push.
+  # Editing this workflow itself exercises all of its checks.
   changes:
     name: Changed areas
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-      pull-requests: read
     outputs:
       web: ${{ steps.areas.outputs.web }}
       rustdesk: ${{ steps.areas.outputs.rustdesk }}
@@ -37,28 +34,30 @@ jobs:
       safe_update: ${{ steps.areas.outputs.safe_update }}
       server: ${{ steps.areas.outputs.server }}
     steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - id: areas
         env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
+          BEFORE: ${{ github.event.before }}
         run: |
           files=$RUNNER_TEMP/changed-files
-          if [ -n "$PR" ]; then
-            # A rename changes both the old and the new area.
-            gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[] | .filename, (.previous_filename // empty)' > "$files"
-            # The API lists at most 3000 files: test everything beyond that.
-            [ "$(wc -l < "$files")" -lt 3000 ] || echo .github/ > "$files"
+          base=$BEFORE
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then base=$(git rev-parse HEAD^1); fi
+          if git cat-file -e "$base^{commit}" 2>/dev/null; then
+            git diff --no-renames --name-only -z "$base" HEAD > "$files"
           else
-            echo .github/ > "$files"
+            printf '.github/workflows/ci.yml\0' > "$files"
           fi
-          all='^\.github/'
-          changed() { grep -qE "$all|$1" "$files" && echo true || echo false; }
+          all='^\.github/workflows/ci[.]yml$'
+          changed() { grep -zqP "$all|$1" "$files" && echo true || echo false; }
           {
             echo "web=$(changed '^web/|^\.nvmrc$')"
             echo "rustdesk=$(changed '^addons/rustdesk/')"
             echo "assembly=$(changed '^firmware/(cpu/go-crypto-c906|crypto/openssl-c906)/|^addons/rustdesk/src/(poly1305|salsa20)_c906[.]S$|^platform/kernel/[0-9]+-crypto-')"
             echo "openssl=$(changed '^firmware/crypto/openssl-c906/|^platform/sources[.]lock$|^tests/test-openssl-source[.]py$')"
-            echo "signing=$(changed '^firmware/alpine/(packages/|release[.]env$)|^scripts/(build-alpine-packages|check-ec-key|build-offline-repository)[.]sh$|^scripts/(package-versions|offline_delta)[.]py$|^platform/sources[.]lock$|^tests/test-(ecdsa-packages|offline-delta)[.]py$')"
+            echo "signing=$(changed '^firmware/alpine/(packages/(?!nanokvm-(?:rustdesk|zeroclaw|zerotier)/)|release[.]env$)|^scripts/(build-alpine-packages|check-ec-key|build-offline-repository)[.]sh$|^scripts/(package-versions|offline_delta)[.]py$|^platform/sources[.]lock$|^tests/test-(ecdsa-packages|offline-delta)[.]py$')"
             echo "safe_update=$(changed '^firmware/alpine/safe-update/')"
             echo "server=$(changed '^server-cpp/|^platform/sources[.]lock$')"
           } | tee -a "$GITHUB_OUTPUT"

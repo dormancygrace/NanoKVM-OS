@@ -22,6 +22,7 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 from nanokvm_cpu_profile import flags as profile_flags  # noqa: E402
 
 SCHEMA = 4
+SDK_INDEPENDENT = {"web", "firmware"}
 # paths, upstream pins, dependencies, outputs consumed by later steps.
 COMPONENTS = {
     'kernel': (['platform/kernel', 'scripts/kernel-hot-text/check.py', 'scripts/kernel-hot-text/hotlist.py'], ['linux'], [],
@@ -259,7 +260,8 @@ class Inputs:
         # normalized below; helper source/tool/output locations are supplied by
         # build.sh. Cache controls and release metadata do not change binaries.
         compiler_env = {'CC', 'CXX', 'AR', 'LD', 'CFLAGS', 'CXXFLAGS', 'CPPFLAGS',
-                        'LDFLAGS', 'MAKEFLAGS', 'SOURCE_DATE_EPOCH', 'RUSTFLAGS'}
+                        'LDFLAGS', 'MAKEFLAGS', 'SOURCE_DATE_EPOCH', 'RUSTFLAGS',
+                        'NANOKVM_WERROR', 'KBUILD_EXTRA_WARN'}
         self.context = {'root': str(root), 'output': str(out),
                         'kernel_profile': os.environ.get('NANOKVM_KERNEL_PROFILE', 'release'),
                         'patch_git': os.environ.get('NANOKVM_PATCH_GIT', '0'),
@@ -274,7 +276,7 @@ class Inputs:
         inputs = {'schema': SCHEMA, 'source': source,
                   'profile': {kind: profile_flags(kind) for kind in PROFILE_KINDS[name]},
                   'pins': {pin: self.lock[pin] for pin in pins},
-                  'toolchain': None if name in ('web', 'firmware') else self.toolchain,
+                  'toolchain': None if name in SDK_INDEPENDENT else self.toolchain,
                   'context': self.context, 'outputs': outputs}
         if name == 'server':
             # server-cpp/build.sh: with the recorded profile (the default), instrumented to record one, or without.
@@ -346,8 +348,6 @@ def image_inventory(out, prune=False):
 def build(root, out, steps, verify=False, plan=False):
     source = Inputs(root, out)
     own, inputs = source.all()
-    if not plan:
-        image_inventory(out, prune=not verify)
     path = out / 'component-state.json'
     records = load_state(path)
     wanted = set(steps)
@@ -359,6 +359,15 @@ def build(root, out, steps, verify=False, plan=False):
                 require(dep)
     for name in list(wanted):
         require(name)
+
+    sdk = out / "buildroot-output"
+    sdk_check = [str(root / "platform/build.sh"), "-o", str(out), "toolchain-check"]
+    # A component snapshot can be verified without installing an SDK.
+    sdk_checked = bool(wanted - SDK_INDEPENDENT and (sdk.exists() or sdk.is_symlink()))
+    if sdk_checked:
+        subprocess.run(sdk_check, cwd=root, check=True)
+    if not plan:
+        image_inventory(out, prune=not verify)
     ready = {}
     built, reused = [], []
     kernel_work = osdrv_work = False
@@ -383,6 +392,9 @@ def build(root, out, steps, verify=False, plan=False):
                 continue
             if verify:
                 raise ValueError('Component requires rebuilding: ' + name)
+            if name not in SDK_INDEPENDENT and not sdk_checked:
+                subprocess.run(sdk_check, cwd=root, check=True)
+                sdk_checked = True
             records.pop(name, None)
             save_state(path, records)  # Interrupted builds cannot retain a valid stamp.
             if name in ('modules', 'initramfs', 'boot', 'native', 'tools') and not kernel_work:

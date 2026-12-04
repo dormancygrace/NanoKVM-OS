@@ -14,7 +14,7 @@ host=()
 if [[ -n ${CROSS:-} ]]; then host=(--host="$("$cc" -dumpmachine)"); fi
 CC="$cc" CXX="$cxx" AR="${CROSS:-}ar" RANLIB="${CROSS:-}ranlib" CFLAGS="$flags" CXXFLAGS="$flags" \
 CPPFLAGS="-I$here/src ${ZLIB:+-I$ZLIB}" LDFLAGS="${ZLIB:+-L$ZLIB}" PKGCONFIG=/usr/bin/false \
-./configure "${host[@]}" --disable-shared --enable-static --disable-pam --disable-dbus \
+NANOKVM_WERROR=0 ./configure "${host[@]}" --disable-shared --enable-static --disable-pam --disable-dbus \
   --disable-gssapi --disable-libusb --with-dnssd=no --with-tls=no
 make -C cups -j"${JOBS:-4}" libcups.a
 make -C tools ippeveprinter.o

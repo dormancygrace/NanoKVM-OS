@@ -34,8 +34,44 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  build:
+  scope:
+    name: Changed firmware inputs
     if: github.ref != 'refs/heads/v4'
+    runs-on: ubuntu-26.04
+    outputs:
+      targets: ${{ steps.select.outputs.targets }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: select
+        shell: bash
+        env:
+          PYTHONDONTWRITEBYTECODE: 1
+          BEFORE: ${{ github.event.before }}
+        run: |
+          head=$(git rev-parse HEAD)
+          base=$BEFORE
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then base=$(git rev-parse HEAD^1); fi
+          targets=all
+          if [[ -n "$base" ]] && git cat-file -e "$base^{commit}" 2>/dev/null && git diff --quiet "$base" "$head" -- \
+              .github/workflows/release-build.yml .github/actions/{component-cache,prepare-build,save-compiler-cache,web-package-cache} \
+              scripts/{ci-component-scope,build-components,compare-outputs}.py pgo/pgo.py; then
+            # Use the same checkout and output path on both sides: both paths enter the cache identity.
+            git checkout -q --detach "$base"
+            python3 scripts/ci-component-scope.py inputs "$RUNNER_TEMP/out" > "$RUNNER_TEMP/base.inputs"
+            git checkout -q --detach "$head"
+            python3 scripts/ci-component-scope.py inputs "$RUNNER_TEMP/out" > "$RUNNER_TEMP/head.inputs"
+            targets=$(awk 'NR==FNR {base[$1]=$2; next} base[$1]!=$2 {print $1}' \
+              "$RUNNER_TEMP/base.inputs" "$RUNNER_TEMP/head.inputs" | paste -sd' ' -)
+          fi
+          echo "targets=$targets" >> "$GITHUB_OUTPUT"
+          echo "Firmware components: ${targets:-none}" >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    needs: scope
+    if: needs.scope.outputs.targets != ''
     name: Build and hash the outputs
     # Ubuntu 26.04: the kernel configuration depends on the host OpenSSL
     # (OPENSSL_SUPPORTS_ML_DSA needs 3.5, which 24.04 lacks).
@@ -48,6 +84,8 @@ jobs:
     env:
       # A fixed absolute path: the cached toolchain is not relocatable.
       OUT: /home/runner/nanokvm-out
+      # The builder's default (no positional targets) selects every component.
+      REQUESTED_COMPONENTS: ${{ needs.scope.outputs.targets != 'all' && needs.scope.outputs.targets || '' }}
     outputs:
       report: ${{ steps.compare.outputs.report }}
     steps:
@@ -70,24 +108,30 @@ jobs:
         id: plan
         if: steps.restore.outputs.cache-hit != 'true'
         run: |
-          components=$(python3 scripts/build-components.py --out "$OUT" --plan)
+          read -ra targets <<< "$REQUESTED_COMPONENTS"
+          components=$(python3 scripts/build-components.py --out "$OUT" --plan "${targets[@]}")
           echo "Components to prepare: $components"
           echo "components=$components" >> "$GITHUB_OUTPUT"
+          case "$components" in
+            web|firmware|'web firmware') echo 'host_only=true' >> "$GITHUB_OUTPUT" ;;
+          esac
           case " $components " in *' web '*) echo 'web=true' >> "$GITHUB_OUTPUT" ;; esac
 
-      - name: Prepare web tools
-        if: steps.plan.outputs.components == 'web'
+      - name: Prepare host-only build
+        if: steps.plan.outputs.host_only == 'true'
+        env:
+          COMPONENTS: ${{ steps.plan.outputs.components }}
         run: |
           if ! command -v strace >/dev/null; then
             sudo apt-get update
             sudo apt-get install -y --no-install-recommends strace
           fi
-          platform/build.sh -o "$OUT" fetch-web
+          for component in $COMPONENTS; do platform/build.sh -o "$OUT" "fetch-$component"; done
 
       # Builds of main save the caches that every other ref restores.
       - uses: ./.github/actions/prepare-build
         id: prepare
-        if: steps.plan.outputs.components != '' && steps.plan.outputs.components != 'web'
+        if: steps.plan.outputs.components != '' && steps.plan.outputs.host_only != 'true'
         with:
           out: ${{ env.OUT }}
           save-caches: ${{ github.ref == 'refs/heads/main' }}
@@ -108,16 +152,29 @@ jobs:
         run: |
           # Without the toolchain (exact hit) a component that would need rebuilding fails here, with its name.
           verify=; [ "$EXACT" != true ] || verify=--verify
-          python3 scripts/build-components.py --out "$OUT" $verify | tee "$RUNNER_TEMP/components.log"
+          read -ra targets <<< "$REQUESTED_COMPONENTS"
+          python3 scripts/build-components.py --out "$OUT" $verify "${targets[@]}" | tee "$RUNNER_TEMP/components.log"
           # The components compiled in this run; none means the compiler cache is unchanged.
           echo "built=$(sed -n 's/^Components: built=\([^;]*\);.*/\1/p' "$RUNNER_TEMP/components.log")" >> "$GITHUB_OUTPUT"
           du -sh "$OUT" "$OUT"/* 2>/dev/null | sort -h | tail -8
           df -h /
 
       - name: Verify component reuse
+        id: verified
+        shell: bash
         env:
           NANOKVM_PATCH_GIT: '0'
-        run: python3 scripts/build-components.py --out "$OUT" --verify
+        run: |
+          read -ra targets <<< "$REQUESTED_COMPONENTS"
+          python3 scripts/build-components.py --out "$OUT" --verify "${targets[@]}"
+          complete=false
+          if [[ -z "$REQUESTED_COMPONENTS" ]]; then
+            complete=true
+          elif [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            remaining=$(python3 scripts/build-components.py --out "$OUT" --plan)
+            if [[ -z "$remaining" ]]; then complete=true; fi
+          fi
+          echo "complete=$complete" >> "$GITHUB_OUTPUT"
 
       - name: Save web package store
         if: github.ref == 'refs/heads/main' && steps.packages.outputs.missing-key != '' && contains(format(',{0},', steps.build.outputs.built), ',web,')
@@ -127,19 +184,30 @@ jobs:
           key: ${{ steps.packages.outputs.missing-key }}
 
       - name: Save component outputs
+        if: github.ref == 'refs/heads/main' && (steps.verified.outputs.complete == 'true' || steps.build.outputs.built != '')
         uses: ./.github/actions/component-cache
         with:
           out: ${{ env.OUT }}
-          mode: save
+          mode: ${{ steps.verified.outputs.complete == 'true' && 'save' || 'save-partial' }}
 
       - name: Hashes
-        run: platform/build.sh -o "$OUT" hashes
+        env:
+          COMPLETE: ${{ steps.verified.outputs.complete }}
+        run: |
+          platform/build.sh -o "$OUT" hashes
+          mkdir -p "$RUNNER_TEMP/report"
+          if [[ "$COMPLETE" == true ]]; then
+            cp "$OUT/images/SHA256SUMS" "$RUNNER_TEMP/report/SHA256SUMS"
+          else
+            read -ra targets <<< "$REQUESTED_COMPONENTS"
+            python3 scripts/ci-component-scope.py filter "$OUT/images/SHA256SUMS" "${targets[@]}" > "$RUNNER_TEMP/report/SHA256SUMS"
+          fi
 
       - name: Upload hashes
         uses: actions/upload-artifact@v7
         with:
-          name: outputs-sha256
-          path: ${{ env.OUT }}/images/SHA256SUMS
+          name: ${{ github.ref == 'refs/heads/main' && steps.verified.outputs.complete != 'true' && 'affected-outputs-sha256' || 'outputs-sha256' }}
+          path: ${{ runner.temp }}/report/SHA256SUMS
           retention-days: 90
 
       # The merge commit's first parent is the tip of the base branch. The
@@ -156,20 +224,34 @@ jobs:
           base=$(git rev-parse HEAD^1)
           run='' sha=''
           while read -r id head; do
-            if git merge-base --is-ancestor "$head" "$base" 2>/dev/null; then run=$id sha=$head; break; fi
+            git merge-base --is-ancestor "$head" "$base" || continue
+            # Only main runs with a complete manifest serve as references.
+            if gh run download "$id" -n outputs-sha256 -D "$RUNNER_TEMP/main"; then
+              run=$id sha=$head
+              break
+            fi
           done < <(gh run list --workflow release-build.yml --branch main --status success --limit 100 \
                      --json databaseId,headSha --jq '.[] | "\(.databaseId) \(.headSha)"')
           report=$RUNNER_TEMP/outputs.md
           if [ -z "$run" ]; then
             printf '### Build outputs\n\nNo build of main to compare with yet.\n\n' > "$report"
-          elif ! gh run download "$run" -n outputs-sha256 -D "$RUNNER_TEMP/main"; then
-            # An expired artifact or an API error must not fail a good build.
-            printf '### Build outputs\n\nThe hashes of the main build %s could not be downloaded.\n\n' "$run" > "$report"
           else
             label="the build of main at ${sha:0:10}"
             [ "$sha" = "$base" ] || label="$label; $BASE_REF is at ${base:0:10}, so outputs changed since then are listed too"
-            python3 scripts/compare-outputs.py "$RUNNER_TEMP/main/SHA256SUMS" "$OUT/images/SHA256SUMS" \
-              --markdown --title 'Build outputs' --base "$label" > "$report"
+            reference=$RUNNER_TEMP/main/SHA256SUMS
+            if [[ -n "$REQUESTED_COMPONENTS" ]]; then
+              read -ra targets <<< "$REQUESTED_COMPONENTS"
+              python3 scripts/ci-component-scope.py filter "$reference" "${targets[@]}" > "$RUNNER_TEMP/reference"
+              reference=$RUNNER_TEMP/reference
+              label="$label (components: $REQUESTED_COMPONENTS)"
+            fi
+            if [[ ! -s "$reference" ]]; then
+              # The available main artifact can predate the first output from this component.
+              printf '### Build outputs\n\nNo matching outputs in %s.\n\n' "$label" > "$report"
+            else
+              python3 scripts/compare-outputs.py "$reference" "$RUNNER_TEMP/report/SHA256SUMS" \
+                --markdown --title 'Build outputs' --base "$label" > "$report"
+            fi
           fi
           # How well the execution profiles fit this build (pgo/README.md); nothing when the server came from the
           # component cache.

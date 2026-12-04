@@ -954,8 +954,8 @@ tools() {
     cp "$t/zlib-ng/LICENSE.md" "$img/tools/zlib-ng/"
 
     # musl, the C library and dynamic linker of every dynamically linked program (nanokvm-musl replaces Alpine's
-    # musl): the release Alpine 3.24 ships with Alpine's patches (platform/musl/0001-0006), built as Alpine builds
-    # it (rv64gc, musl's own -O2 profile), plus memcpy, memmove, memset and memcmp for the C906 (0010; README).
+    # musl): Alpine's runtime patches through 1.2.6-r7 (0001-0009) plus the C906 memory routines (0010).
+    # Use the rv64gc baseline and musl's own optimization profile.
     local musl_archive musl_version
     musl_archive=$(lock musl | awk '{ print $2 }')
     musl_version=$(echo "${musl_archive##*/}" | sed -E 's/^musl-([0-9.]+)\.tar\.gz$/\1/')

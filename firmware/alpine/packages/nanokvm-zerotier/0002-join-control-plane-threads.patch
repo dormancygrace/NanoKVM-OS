@@ -1,0 +1,67 @@
+--- a/service/OneService.cpp
++++ b/service/OneService.cpp
+@@ -843,8 +843,6 @@
+ 	httplib::Server _controlPlaneV6;
+ 	std::thread _serverThread;
+ 	std::thread _serverThreadV6;
+-	bool _serverThreadRunning;
+-	bool _serverThreadRunningV6;
+ 
+ 	BlockingQueue<PacketRecord*> _rxPacketQueue;
+ 	std::vector<PacketRecord*> _rxPacketVector;
+@@ -961,8 +959,6 @@
+ 		, _controlPlaneV6()
+ 		, _serverThread()
+ 		, _serverThreadV6()
+-		, _serverThreadRunning(false)
+-		, _serverThreadRunningV6(false)
+ 		, _forceTcpRelay(false)
+ 		, _primaryPort(port)
+ 		, _udpPortPickerCounter(0)
+@@ -1024,12 +1020,14 @@
+ 		curl_global_cleanup();
+ #endif
+ 
+-		_controlPlane.stop();
+-		if (_serverThreadRunning) {
++		if (_serverThread.joinable()) {
++			_controlPlane.wait_until_ready();
++			_controlPlane.stop();
+ 			_serverThread.join();
+ 		}
+-		_controlPlaneV6.stop();
+-		if (_serverThreadRunningV6) {
++		if (_serverThreadV6.joinable()) {
++			_controlPlaneV6.wait_until_ready();
++			_controlPlaneV6.stop();
+ 			_serverThreadV6.join();
+ 		}
+ 		_rxPacketVector_m.lock();
+@@ -2633,13 +2631,11 @@
+ 		_controlPlane.set_address_family(AF_INET);
+ 		if (_controlPlane.bind_to_port("0.0.0.0", _primaryPort)) {
+ 			_serverThread = std::thread([&] {
+-				_serverThreadRunning = true;
+ 				fprintf(stderr, "Starting Control Plane...\n");
+ 				if (! _controlPlane.listen_after_bind()) {
+ 					fprintf(stderr, "Error on listen_after_bind()\n");
+ 				}
+ 				fprintf(stderr, "Control Plane Stopped\n");
+-				_serverThreadRunning = false;
+ 			});
+ 			v4controlPlaneBound = true;
+ 		}
+@@ -2652,13 +2648,11 @@
+ 		_controlPlaneV6.set_address_family(AF_INET6);
+ 		if (_controlPlaneV6.bind_to_port("::", _primaryPort)) {
+ 			_serverThreadV6 = std::thread([&] {
+-				_serverThreadRunningV6 = true;
+ 				fprintf(stderr, "Starting V6 Control Plane...\n");
+ 				if (! _controlPlaneV6.listen_after_bind()) {
+ 					fprintf(stderr, "Error on V6 listen_after_bind()\n");
+ 				}
+ 				fprintf(stderr, "V6 Control Plane Stopped\n");
+-				_serverThreadRunningV6 = false;
+ 			});
+ 			v6controlPlaneBound = true;
+ 		}

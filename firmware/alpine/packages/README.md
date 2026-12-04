@@ -146,11 +146,13 @@ can stay installed because its exact dependency is satisfied. `platform/build.sh
 that the library defines every dynamic symbol of Alpine's
 (`nanokvm-musl/musl-1.2.6.symbols`, taken from Alpine's `musl-1.2.6-r3`).
 
-Alpine's musl security fixes no longer arrive through `apk upgrade`. When
-Alpine publishes a new musl revision, apply its new patches in `platform/musl`
-and update the provided Alpine revision;
-when it moves to a new musl release, move the pin in `platform/sources.lock`,
-replace the patches and refresh the symbol list.
+The runtime carries the libc patches from
+[Alpine 3.25's musl 1.2.6-r7](https://gitlab.alpinelinux.org/alpine/aports/-/blob/v3.25.0/main/musl/APKBUILD).
+The provided revision still matches Alpine 3.24's `musl-dev`. Alpine's
+musl security fixes arrive in updates to `nanokvm-musl`. Backport new libc
+patches in `platform/musl`, and keep the provided version aligned with the
+image's Alpine branch. When updating to a new musl release, update
+`platform/sources.lock`, replace the patches and refresh the symbol list.
 
 ## OpenSSL runtime
 

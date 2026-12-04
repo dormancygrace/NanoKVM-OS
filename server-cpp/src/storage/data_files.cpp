@@ -31,7 +31,6 @@
 #include <linux/fs.h>
 #include <linux/magic.h>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <random>
 #include <string>
@@ -253,28 +252,30 @@ std::string random_text()
 	return s;
 }
 
-// The staging folder, emptied once per run before its first use: what a crash or a power loss left there.
+// The staging folder, emptied before its first use in a run: what a crash or a power loss left there. Uploads run
+// one at a time, so nothing of this run is there yet; a cleanup that fails is tried again by the next upload.
 Failure open_staging(int root, Fd &stage)
 {
-	static std::once_flag emptied;
+	static std::atomic<bool> emptied{false};
 	if (::mkdirat(root, staging, 0700) != 0 && errno != EEXIST) return errno_failure("mkdir", staging, errno);
 	if (auto e = beneath_open(root, staging, O_RDONLY | O_DIRECTORY, stage.fd)) return error_failure("open", staging, e);
-	std::call_once(emptied, [&] {
-		int fd = ::dup(stage.fd);
-		DIR *d = fd < 0 ? nullptr : ::fdopendir(fd);
-		if (!d) {
-			if (fd >= 0) ::close(fd);
-			return log::warn("data files: cannot read {}/{}", image_directory, staging);
-		}
-		std::vector<std::string> names;
-		while (dirent *de = ::readdir(d))
-			if (std::string_view(de->d_name) != "." && std::string_view(de->d_name) != "..") names.push_back(de->d_name);
-		::closedir(d);
-		for (const auto &n : names) {
-			if (::unlinkat(stage.fd, n.c_str(), 0) == 0) log::info("data files: removed an unfinished upload {}", n);
-			else log::warn("data files: remove {}/{}/{}: {}", image_directory, staging, n, go::errno_text(errno));
-		}
-	});
+	if (emptied.load()) return {};
+	int fd = ::dup(stage.fd);
+	DIR *d = fd < 0 ? nullptr : ::fdopendir(fd);
+	if (!d) {
+		int e = errno;
+		if (fd >= 0) ::close(fd);
+		return errno_failure("read", staging, e);
+	}
+	std::vector<std::string> names;
+	while (dirent *de = ::readdir(d))
+		if (std::string_view(de->d_name) != "." && std::string_view(de->d_name) != "..") names.push_back(de->d_name);
+	::closedir(d);
+	for (const auto &n : names) {
+		if (::unlinkat(stage.fd, n.c_str(), 0) != 0) return errno_failure("remove", std::string(staging) + "/" + n, errno);
+		log::info("data files: removed an unfinished upload {}", n);
+	}
+	emptied.store(true);
 	return {};
 }
 
@@ -295,12 +296,13 @@ struct Target {
 		struct stat st{};
 		if (::fstatat(parent.dir.fd, parent.base.c_str(), &st, AT_SYMLINK_NOFOLLOW) == 0) return errno_failure("create", name, EEXIST);
 		if (errno != ENOENT) return errno_failure("lstat", name, errno);
+		// Before the free space is measured: what a previous run left there counts against it.
+		if (auto f = open_staging(root.fd, stage)) return f;
 		struct statvfs sv{};
 		if (::fstatvfs(root.fd, &sv) != 0) return errno_failure("statvfs", ".", errno);
 		std::uint64_t free = std::uint64_t(sv.f_bavail) * sv.f_frsize;
 		capacity = free > space_reserve ? free - space_reserve : 0;
 		if (length && *length > capacity) return {"space", "no room for " + std::to_string(*length) + " bytes in " + absolute(name)};
-		if (auto f = open_staging(root.fd, stage)) return f;
 		temp = random_text();
 		int fd = ::openat(stage.fd, temp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644);
 		if (fd < 0) return errno_failure("create", std::string(staging) + "/" + temp, errno);
@@ -313,8 +315,8 @@ struct Target {
 		return {};
 	}
 
-	// Free space for still more bytes besides the reserve, as the card has it now: other uploads and the image
-	// downloads write there too. Loop thread (one statfs).
+	// Free space for still more bytes besides the reserve, as the card has it now: the image downloads write there
+	// too. One statfs.
 	bool room_for(std::uint64_t still) const
 	{
 		struct statvfs sv{};
@@ -322,8 +324,10 @@ struct Target {
 		return std::uint64_t(sv.f_bavail) * sv.f_frsize >= space_reserve + still;
 	}
 
+	// After the last byte is on the card: the reserve is still free, or nothing is published.
 	Failure publish()
 	{
+		if (!room_for(0)) return {"space", "less than the reserve left on the card after " + absolute(name)};
 		if (::syscall(SYS_renameat2, stage.fd, temp.c_str(), parent.dir.fd, parent.base.c_str(), RENAME_NOREPLACE) != 0)
 			return errno_failure("rename", name, errno);
 		published = true;
@@ -424,7 +428,10 @@ private:
 		if (received_ > target_->capacity) return fail({"space", absolute(name_) + " outgrew the free space"});
 		if (received_ - checked_ >= space_check) {
 			checked_ = received_;
-			std::uint64_t still = length_ && *length_ > received_ ? *length_ - received_ : 0;
+			// The rest of the body and what is received but not yet on the card (the current chunk included).
+			std::uint64_t written = target_->writer->written();
+			std::uint64_t still = (length_ && *length_ > received_ ? *length_ - received_ : 0) +
+			                      (received_ > written ? received_ - written : 0);
 			if (!target_->room_for(still)) return fail({"space", "the card filled up during the upload of " + absolute(name_)});
 		}
 		if (auto error = target_->writer->write(chunk)) fail(write_failure(name_, error));

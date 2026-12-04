@@ -111,7 +111,7 @@ make_release_payload() {
 	cat > "$release_dir/etc/nanokvm-release" <<EOF
 NAME="NanoKVM Alpine"
 VERSION="$PKGVER"
-ALPINE_VERSION="3.24"
+ALPINE_VERSION="3.25"
 BUILD_PROFILE="$PROFILE"
 EOF
 	printf '%s\n' "$PROFILE" > "$release_dir/etc/nanokvm-build-profile"

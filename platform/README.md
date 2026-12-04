@@ -4,7 +4,7 @@
 - the toolchain, the Linux kernel and all kernel modules, U-Boot, OpenSBI, `fip.bin`, the initramfs and the `boot.sd` images;
 - the SOPHGO media libraries, the board service `kvm_system`, the server, the update helpers and the web UI;
 - the board tools, the EDID profiles and the firmware files;
-- the `nanokvm-*` APK packages, the Alpine 3.24 root file system and the SD card image.
+- the `nanokvm-*` APK packages, the Alpine 3.25 root file system and the SD card image.
 
 Every upstream input is pinned in `sources.lock` and checked when it is downloaded. Two builds of the same tree give identical outputs, and CI lists the outputs that each change alters (see [Verification](#verification)). The full image and the `nanokvm-bootloader` package install the built `fip.bin` (see [opensbi/README.md](opensbi/README.md)).
 
@@ -89,7 +89,7 @@ The build needs no root. The packages, rootfs and image steps run as root of a u
 
 The first run downloads about 2 GB and needs about 25 GB of disk space. Building the toolchain takes most of the first run (20 minutes on 16 threads); the other steps take about 10 minutes. Later runs reuse the toolchain while its inputs are unchanged: the Buildroot pin, `firmware/buildroot` and the toolchain recipe in `build.sh`. If one of them changes, `build.sh` refuses the old toolchain and names the directories to delete. Steps can be run on their own, for example `platform/build.sh kernel modules hashes`. The step order is in `build.sh --help`. Use `-o DIR` for another output directory and `-j N` for the number of jobs.
 
-npm packages and Alpine packages are downloaded during the build and checked against `web/pnpm-lock.yaml` and the signed Alpine indexes. Alpine updates its 3.24 packages with security fixes, so a later build installs their newer versions; `release/installed-packages.txt` lists the versions in the image.
+npm packages and Alpine packages are downloaded during the build and checked against `web/pnpm-lock.yaml` and the signed Alpine indexes. Alpine updates its 3.25 packages with security fixes, so a later build installs their newer versions; `release/installed-packages.txt` lists the versions in the image.
 
 The SDK treats target GCC warnings as errors, including for standalone
 add-on builds. Component rebuilds require the SDK prepared from the
@@ -227,7 +227,7 @@ python3 scripts/audit-kbuild-profile.py build/platform/uboot/build --kind bootlo
 
 The audit checks the last effective optimization, ISA and ABI options. Kernel vDSO objects retain Kbuild's explicit portable/CFI ISA choices and are reported separately; they retain the kernel optimization level and C906 tuning. Kernel and bootloader builds do not enable floating-point or automatic vector code generation.
 
-APK signatures depend on the signing key; the root filesystem also depends on the current official Alpine 3.24 package versions. They are listed in `release/installed-packages.txt`. Existing installations with the optional C906 overlay require the documented stock-package migration; installing a NanoKVM application update alone does not replace every Alpine package.
+APK signatures depend on the signing key; the root filesystem also depends on the current official Alpine 3.25 package versions. They are listed in `release/installed-packages.txt`. Existing installations with the optional C906 overlay require the documented stock-package migration; installing a NanoKVM application update alone does not replace every Alpine package.
 
 Identical hashes show that a build reproduces, not that it works on hardware. Boot-test new U-Boot/FIT images, media capture and encoding, and Wi-Fi on a device before publishing. A passing build does not establish compatibility with hardware variants that were not available for testing.
 
@@ -348,7 +348,7 @@ boot and `fsck.exfat` for checking it. The `tools` step builds exfatprogs
 from its pinned upstream release against the device's `libblkid`.
 The OS installs Alpine's `i2c-tools` package for HDMI receiver detection
 (`i2cdetect`). When installing from the local `release/apk/` repository,
-enable Alpine v3.24 community alongside main to resolve this dependency.
+enable Alpine v3.25 community alongside main to resolve this dependency.
 The published OS index also serves the identical Alpine-signed APK, so devices
 can update with only Alpine main enabled. To update the mirrored APK, change
 its filename and SHA-256 together in `scripts/index-apk-repo.py`.

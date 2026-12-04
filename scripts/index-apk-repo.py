@@ -119,9 +119,12 @@ def build_index(repo, keys, apk='apk', addons_only=False):
         # heads also makes the first transition independent of CDN retention.
         records = assembler.index_records(index)
         core = {f"{record['P']}-{record['V']}.apk" for record in records}
-        needs_i2c = any(p['P'] in ('nanokvm-release', 'nanokvm-i2c-tools')
+        manifest = repo / 'packages.json'
+        branch = json.loads(manifest.read_text()).get('alpine_branch', '3.24') if manifest.is_file() else '3.24'
+        needs_i2c = branch == '3.24' and any(p['P'] in ('nanokvm-release', 'nanokvm-i2c-tools')
                         and 'i2c-tools' in p.get('D', '').split() for p in records)
-        if needs_i2c or any(repo.glob('nanokvm-i2c-tools-*.apk')):
+        # Alpine 3.25 images use community directly. Its APK has different bytes.
+        if branch == '3.24' and (needs_i2c or any(repo.glob('nanokvm-i2c-tools-*.apk'))):
             alpine_i2c(repo)
             mirrored[I2C_APK] = ALPINE_KEYS
     addon_packages.verify_repository(repo, apk, keys, mirrored)

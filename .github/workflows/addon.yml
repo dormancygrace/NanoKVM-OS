@@ -198,7 +198,7 @@ jobs:
             prev=$arg
           done
           exec docker run --rm -v "$HOME:$HOME" -v "$RUNNER_TEMP:$RUNNER_TEMP" -v /tmp:/tmp -w "$PWD" \
-            -e FILES="$files" -e OUTPUT="$output" -e OWNER="$HOST_OWNER" alpine:3.24 sh -euc '
+            -e FILES="$files" -e OUTPUT="$output" -e OWNER="$HOST_OWNER" alpine:3.25 sh -euc '
               [ -z "$FILES" ] || chown -R 0:0 "$FILES"
               status=0; apk "$@" || status=$?
               [ -z "$FILES" ] || chown -R "$OWNER" "$FILES"
@@ -238,7 +238,7 @@ jobs:
           TAG: ${{ steps.version.outputs.tag }}
         run: |
           a=$RUNNER_TEMP/addon
-          docker run --rm -v "$a:$a" -v "$PWD:/src:ro" -e TAG -e ADDON -e GITHUB_SHA alpine:3.24 sh -euc '
+          docker run --rm -v "$a:$a" -v "$PWD:/src:ro" -e TAG -e ADDON -e GITHUB_SHA alpine:3.25 sh -euc '
             apk add --no-cache file python3 > /dev/null
             apk=$1/$TAG.apk
             apk adbdump "$apk" | grep -qx "  version: ${TAG#"$ADDON"-}"

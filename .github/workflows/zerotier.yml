@@ -135,7 +135,7 @@ jobs:
             prev=$arg
           done
           exec docker run --rm -v "$HOME:$HOME" -v "$RUNNER_TEMP:$RUNNER_TEMP" -v /tmp:/tmp -w "$PWD" \
-            -e FILES="$files" -e OUTPUT="$output" -e OWNER="$HOST_OWNER" alpine:3.24 sh -euc '
+            -e FILES="$files" -e OUTPUT="$output" -e OWNER="$HOST_OWNER" alpine:3.25 sh -euc '
               [ -z "$FILES" ] || chown -R 0:0 "$FILES"
               status=0; apk "$@" || status=$?
               [ -z "$FILES" ] || chown -R "$OWNER" "$FILES"
@@ -162,7 +162,7 @@ jobs:
           cat "$RUNNER_TEMP/addon/SHA256SUMS"
 
       # The package as Pages will check it, and its binary and ZeroTier's
-      # selftest on the C906 model with Alpine 3.24's riscv64 musl and
+      # selftest on the C906 model with Alpine 3.25's riscv64 musl and
       # libstdc++.
       - name: Check the package
         env:
@@ -174,7 +174,7 @@ jobs:
           t=$RUNNER_TEMP/check
           PATCH_SHA512=$(cd firmware/alpine/packages/nanokvm-zerotier && sha512sum -- *.patch)
           export PATCH_SHA512
-          docker run --rm -v "$a:$a" -v "$t:$t:ro" -v "$PWD/scripts:/scripts:ro" -e VERSION -e REVISION -e SOURCE_URL -e PATCH_SHA512 alpine:3.24 sh -euc '
+          docker run --rm -v "$a:$a" -v "$t:$t:ro" -v "$PWD/scripts:/scripts:ro" -e VERSION -e REVISION -e SOURCE_URL -e PATCH_SHA512 alpine:3.25 sh -euc '
             apk add --no-cache alpine-keys file python3 qemu-riscv64 > /dev/null
             name=nanokvm-zerotier-$VERSION-r$REVISION.apk
             apk=$1/$name

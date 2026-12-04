@@ -21,7 +21,7 @@
 
 **NanoKVM OS** is independent community firmware for the SG2002-based NanoKVM. Control a computer through HDMI and USB from a desktop or phone, mount installation media, reach a headless Linux console, or give the connected computer Internet through the same USB cable.
 
-Underneath the interface is **Alpine Linux 3.24 on a writable F2FS root**, with ordinary APK packages, OpenRC services and the Alpine userspace, plus NanoKVM builds of OpenSSL and zlib-ng. You can install software, update individual components and retain your settings without rebuilding or reflashing the entire card.
+Underneath the interface is **Alpine Linux 3.25 on a writable F2FS root**, with ordinary APK packages, OpenRC services and the Alpine userspace, plus NanoKVM builds of OpenSSL and zlib-ng. You can install software, update individual components and retain your settings without rebuilding or reflashing the entire card.
 
 See the [latest OS release](https://github.com/dormancygrace/NanoKVM-OS/releases/latest) for what’s new, or get the [latest SD image](https://dormancygrace.github.io/NanoKVM-OS/latest-image/) for a fresh installation. New SD images use the OS release version; package-only updates keep the previous image available. New release downloads contain the image (when included), corresponding sources and checksums. APKs and build metadata live in [technical package storage](firmware/alpine/README.md#public-downloads-and-technical-package-storage) in this repository; devices continue to update through the signed APK repository.
 
@@ -254,7 +254,7 @@ platform/build.sh -d
 
 The platform uses **Linux 7.3.7**, **U-Boot 2026.10**, **OpenSBI 1.9** and a **GCC 16.2 / T-Head C906** toolchain built with **Buildroot 2026.08.2**. Kernel/modules use `-O3` without LTO; native userspace uses the reviewed scalar `-O2` profile. The server is C++ (`server-cpp/`, the same toolchain and profile), and web builds use **Node.js 26 LTS**. Ordinary userspace comes from official Alpine repositories; NanoKVM packages provide **OpenSSL 3.5.10 LTS** with the C906 `-O3` profile, the zlib-compatible zlib-ng library, exfatprogs, lolcat and BusyBox devmem.
 
-Pinned platform inputs and the web lockfile fix their respective source versions. Alpine 3.24 repositories continue receiving updates, so later builds can install newer Alpine packages; the build records them in `release/installed-packages.txt`.
+Pinned platform inputs and the web lockfile fix their respective source versions. Alpine 3.25 repositories continue receiving updates, so later builds can install newer Alpine packages; the build records them in `release/installed-packages.txt`.
 
 | Source directory | Contents |
 | --- | --- |

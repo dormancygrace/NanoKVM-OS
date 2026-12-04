@@ -12,8 +12,8 @@ if [ "$1" = plan ]; then
     mkdir -p /work/offline /work/fetched /work/offline-keys "$root/lib/apk/db" "$root/etc/apk" "$root/var/cache/apk"
     cp /usr/share/apk/keys/riscv64/*.pub /work/published/*.pub /work/release/*.pub /work/offline-keys/
     printf '%s\n' /work/repo/Packages.adb "$(cat /work/addons.list)" \
-        https://dl-cdn.alpinelinux.org/alpine/v3.24/main \
-        https://dl-cdn.alpinelinux.org/alpine/v3.24/community > /work/offline-repositories
+        https://dl-cdn.alpinelinux.org/alpine/v3.25/main \
+        https://dl-cdn.alpinelinux.org/alpine/v3.25/community > /work/offline-repositories
     # No global upgrade: already installed providers are eligible, including
     # those no longer present in Alpine's rolling stable package indexes.
     for base in /work/delta/bases/*; do

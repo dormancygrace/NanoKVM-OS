@@ -1,7 +1,7 @@
 # NanoKVM Alpine base
 
 This directory contains the first direct Alpine port for NanoKVM. The port uses
-the official Alpine 3.24 riscv64 userspace and NanoKVM's SG2002 kernel, DTB and
+the official Alpine 3.25 riscv64 userspace and NanoKVM's SG2002 kernel, DTB and
 kernel modules.
 
 ## Scope
@@ -84,9 +84,9 @@ NanoKVM still supplies its SG2002 kernel, drivers, board firmware and applicatio
 The target repository list is:
 
 1. the signed NanoKVM repository on GitHub Pages, read through its v3 index
-   (`https://dormancygrace.github.io/NanoKVM-OS/stable/alpine/v3.24/riscv64/Packages.adb`; see [signing keys](#signing-keys));
-2. Alpine v3.24 `main`;
-3. Alpine v3.24 `community`, right after `main` and from the same mirror.
+   (`https://dormancygrace.github.io/NanoKVM-OS/stable/alpine/v3.25/riscv64/Packages.adb`; see [signing keys](#signing-keys));
+2. Alpine v3.25 `main`;
+3. Alpine v3.25 `community`, right after `main` and from the same mirror.
 
 A device updated from a release without the `community` line gets it from
 `nanokvm-base` (its post-upgrade script). A list that already has a
@@ -226,8 +226,10 @@ Release 4.x from `v4` and 5.x from `main`. Select `stable` for a
 production release. On `v4` it updates Legacy. On `main` it updates
 Stable. Select `beta` on `main` for a 5.x prerelease.
 
-The OS indexes on Pages have the following paths. Each ends in
-`v3.24/riscv64/Packages.adb`.
+The OS indexes on Pages have the following prefixes. Append
+`v3.24/riscv64/Packages.adb` for existing Alpine 3.24 installations or
+`v3.25/riscv64/Packages.adb` for Alpine 3.25 installations on Stable and
+Testing. The add-on feed is shared.
 
 | Path | Devices | Release offered |
 | --- | --- | --- |
@@ -239,11 +241,12 @@ The OS indexes on Pages have the following paths. Each ends in
 Installing 4.3.2 moves the official repository to Legacy. To upgrade to
 5.x, choose **Stable** in **Settings → System → Updates** and confirm the
 installation. Users who stay on Legacy continue to receive 4.x updates.
-Switching between Stable and Beta on 5.x stays within the 5.x line. To
-return to 4.x from 5.x, flash a 4.x SD image.
+Switching between Stable and Beta on 5.x stays on the installed Alpine branch.
+See [Moving from Alpine 3.24 to 3.25](../../docs/UPDATES.md#moving-from-alpine-324-to-325)
+for the userspace upgrade. To return to 4.x from 5.x, flash a 4.x SD image.
 
-Pages retains the current and two previous stable releases on each major
-line, one beta, and the 4.3.2 bridge. Both major lines use the add-on
+Pages retains the current and two previous stable releases per NanoKVM major
+and Alpine branch, one beta per branch, and the 4.3.2 bridge. Both major lines use the add-on
 repository. The 5.x build compares component manifests within its own
 major line. A missing manifest can bootstrap a new feed. Other HTTP errors
 stop the build.

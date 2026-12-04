@@ -105,7 +105,7 @@ Alpine moves to a newer zlib.
 
 `nanokvm-musl` installs musl, the C library and dynamic linker of every
 dynamically linked program, as `/lib/ld-musl-riscv64.so.1` with the
-`/lib/libc.musl-riscv64.so.1` link. It is the release Alpine 3.24 ships
+`/lib/libc.musl-riscv64.so.1` link. It is the release Alpine 3.25 ships
 (`platform/sources.lock`) with Alpine's patches (`platform/musl/0001`-`0006`,
 from aports `main/musl`), built as Alpine builds it: rv64gc and musl's own
 `-O2` profile. `platform/musl/0010` adds `memcpy`, `memmove` and `memset` in
@@ -138,17 +138,17 @@ build of 1.2.6 is `nanokvm-musl-1.2.6-r0`. Increment the recipe's `pkgrel`
 for each changed build of that musl version across both release channels.
 Start at `r0` again for a new upstream version.
 
-The package provides `musl=1.2.6-r3` and `so:libc.musl-riscv64.so.1` and replaces
+The package provides `musl=1.2.6-r7` and `so:libc.musl-riscv64.so.1` and replaces
 `musl`, so installing it, or upgrading to a `nanokvm-release` that depends on
 it, removes Alpine's `musl` in the same transaction. `musl-utils` and
 `musl-fts` depend on the library name and stay. Alpine's matching `musl-dev`
 can stay installed because its exact dependency is satisfied. `platform/build.sh` checks
 that the library defines every dynamic symbol of Alpine's
-(`nanokvm-musl/musl-1.2.6.symbols`, taken from Alpine's `musl-1.2.6-r3`).
+(`nanokvm-musl/musl-1.2.6.symbols`, identical in Alpine's `1.2.6-r3` and `1.2.6-r7`).
 
 The runtime carries the libc patches from
 [Alpine 3.25's musl 1.2.6-r7](https://gitlab.alpinelinux.org/alpine/aports/-/blob/v3.25.0/main/musl/APKBUILD).
-The provided revision still matches Alpine 3.24's `musl-dev`. Alpine's
+The provided revision matches Alpine 3.25's `musl-dev`. Alpine's
 musl security fixes arrive in updates to `nanokvm-musl`. Backport new libc
 patches in `platform/musl`, and keep the provided version aligned with the
 image's Alpine branch. When updating to a new musl release, update

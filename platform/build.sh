@@ -28,7 +28,7 @@
 #   hashes     write OUTPUT/images/SHA256SUMS, the hash of every output
 #   payloads   contents of the NanoKVM packages, from packages.list
 #   packages   signed APK repository of the OS packages
-#   rootfs     Alpine 3.24 root file system with nanokvm-release
+#   rootfs     Alpine 3.25 root file system with nanokvm-release
 #   image      SD card image
 # Not in the default list:
 #   stock-installer  experimental stock offline/SSH migration package

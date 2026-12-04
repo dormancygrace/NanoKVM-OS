@@ -183,21 +183,19 @@ def main():
     tree = root / f'ZeroTierOne-{ztver}'
     if not (tree / 'make-linux.mk').exists():
         raise SystemExit(f'{archive}: not a ZeroTierOne {ztver} source tree')
-
     patches = [name for name in sums if name.endswith('.patch')]
     for name in patches:
         patch = PKG / name
         if hashlib.sha512(patch.read_bytes()).hexdigest() != sums[name]:
             raise SystemExit(f'{patch}: sha512 does not match the recipe')
-        subprocess.run(['patch', '--batch', '--fuzz=0', '-p1', '-i', str(patch)],
+        subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '-p1', '-i', str(patch)],
                        cwd=tree, check=True)
     shutil.copyfile(ROOT / HWCRYPTO_HEADER, tree / 'node/hwcrypto.h')
     subprocess.run([sys.executable, str(ROOT / GHASH_GENERATOR), '--flavor', 'openssl',
                     '--tables', '1', '--name', 'zt_ghash_blocks_c906',
                     '--output', str(tree / 'node/ghash-c906.S')], check=True)
 
-    # The C906 profile without unconditional vector code, as for OpenSSL:
-    # ZeroTier's crypto is portable C++.
+    # Use the same scalar C906 compiler profile as OpenSSL.
     cflags = flags('openssl') + ['-g0', '-fstack-protector-strong', '-MD']
     ldflags = ['-pie', '-Wl,-z,relro,-z,now', '-Wl,-z,noexecstack', '-Wl,--as-needed']
     env = {k: v for k, v in os.environ.items() if k not in ('CFLAGS', 'CXXFLAGS', 'LDFLAGS', 'DEFS')}
@@ -279,7 +277,8 @@ def main():
     # NanoKVM modifications are available.
     source = {
         'upstream': url, 'upstream_sha512': digest, 'upstream_version': ztver,
-        'modifications': patches, 'extra_sources': [HWCRYPTO_HEADER.as_posix(), GHASH_GENERATOR.as_posix()],
+        'modifications': patches, 'patch_sha512': {name: sums[name] for name in patches},
+        'extra_sources': [HWCRYPTO_HEADER.as_posix(), GHASH_GENERATOR.as_posix()],
         'build': 'make one ZT_NONFREE=0 ZT_SSO_SUPPORTED=0',
         'ext': sorted(ext), 'packaging': args.source_url or 'local build',
         'package_version': package_version,

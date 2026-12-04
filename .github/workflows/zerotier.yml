@@ -172,7 +172,9 @@ jobs:
         run: |
           a=$RUNNER_TEMP/addon
           t=$RUNNER_TEMP/check
-          docker run --rm -v "$a:$a" -v "$t:$t:ro" -v "$PWD/scripts:/scripts:ro" -e VERSION -e REVISION -e SOURCE_URL alpine:3.24 sh -euc '
+          PATCH_SHA512=$(cd firmware/alpine/packages/nanokvm-zerotier && sha512sum -- *.patch)
+          export PATCH_SHA512
+          docker run --rm -v "$a:$a" -v "$t:$t:ro" -v "$PWD/scripts:/scripts:ro" -e VERSION -e REVISION -e SOURCE_URL -e PATCH_SHA512 alpine:3.24 sh -euc '
             apk add --no-cache alpine-keys file python3 qemu-riscv64 > /dev/null
             name=nanokvm-zerotier-$VERSION-r$REVISION.apk
             apk=$1/$name
@@ -199,9 +201,13 @@ jobs:
           assert record["packaging"] == os.environ["SOURCE_URL"], record
           assert record["package_version"] == os.environ["VERSION"] + "-r" + os.environ["REVISION"], record
           assert record["modifications"] == [
+              "0001-fix-gcc-build-diagnostics.patch",
               "0001-aes-ctr-hwcrypto.patch", "0002-join-control-plane-threads.patch",
               "0003-table-ghash-c906.patch", "0004-batch-gmac-final-blocks.patch"
           ], record
+          digests = dict(reversed(line.split()) for line in os.environ["PATCH_SHA512"].splitlines())
+          assert record["patch_sha512"] == digests, record
+          assert set(record["modifications"]) == set(digests), record
           assert record["extra_sources"] == [
               "platform/modules/hwcrypto/hwcrypto.h", "firmware/cpu/go-crypto-c906/gen_ghash_table.py"
           ], record

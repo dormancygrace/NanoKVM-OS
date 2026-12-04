@@ -7,8 +7,8 @@
 +#include <new>
 +
  #include <algorithm>
- #include <fcntl.h>
- #include <sys/ioctl.h>
+ #include <atomic>
+ #include <chrono>
 @@ -112,6 +114,47 @@
  
  }	// anonymous namespace

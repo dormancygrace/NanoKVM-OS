@@ -24,6 +24,7 @@ import {
   DownloadIcon,
   EthernetPortIcon,
   FingerprintIcon,
+  FolderOpenIcon,
   GlobeLockIcon,
   InfoIcon,
   LayersIcon,
@@ -149,6 +150,7 @@ const Security = lazyPage(() =>
 const Events = lazyPage(() =>
   import('./system/events').then((module) => ({ default: module.Events }))
 );
+const Files = lazyPage(() => import('./files').then((module) => ({ default: module.Files })));
 const Diagnostics = lazyPage(() =>
   import('./system/diagnostics').then((module) => ({ default: module.Diagnostics }))
 );
@@ -207,6 +209,7 @@ const menuIcons: Record<string, ReactNode> = {
   download: <DownloadIcon size={16} />,
   ethernet: <EthernetPortIcon size={16} />,
   fingerprint: <FingerprintIcon size={16} />,
+  folder: <FolderOpenIcon size={16} />,
   info: <InfoIcon size={16} />,
   layers: <LayersIcon size={16} />,
   lock: <LockIcon size={16} />,
@@ -437,6 +440,7 @@ export const Settings = ({
         'system-updates': <Updates />,
         'system-memory': <Memory />,
         'system-events': <Events />,
+        files: <Files />,
         'system-diagnostics': <Diagnostics />,
         ai: null,
         'ai-screen-text': <ScreenTextSettingsPage />,

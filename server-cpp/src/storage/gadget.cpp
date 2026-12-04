@@ -542,7 +542,7 @@ namespace {
 Error different_image(const std::string &path, const std::string &backing)
 {
 	if (backing.empty()) return {};
-	Error busy = Error::of(go::base(path) + " is in use by USB storage; eject it before deleting or replacing it");
+	Error busy = Error::of(go::base(path) + " is in use by USB storage; eject it before deleting or replacing it", "in-use");
 	if (go::equal_fold(go::clean(path), go::clean(backing))) return busy;
 	// Hard links and other spellings of a name may be the same file.
 	struct stat target{}, source{};

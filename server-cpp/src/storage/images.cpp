@@ -18,6 +18,7 @@ namespace nkos::storage {
 void add_remote_routes(http::Router &router);
 void add_netboot_routes(http::Router &router);
 void add_user_disk_routes(http::Router &router);
+void add_data_file_routes(http::Router &router);
 void add_download_routes(http::Router &router);
 void cleanup_remote();
 void cleanup_netboot();
@@ -152,6 +153,7 @@ void add_routes(http::Router &router)
 	}, admin));
 	add_netboot_routes(router);
 	add_user_disk_routes(router);
+	add_data_file_routes(router);
 	add_download_routes(router);
 }
 

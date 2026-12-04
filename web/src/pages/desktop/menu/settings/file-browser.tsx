@@ -3,25 +3,63 @@ import { Alert, Button, Input, Progress } from 'antd';
 import { DownloadIcon, FileIcon, FolderIcon, Trash2Icon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
-import * as storage from '@/api/storage.ts';
+import type { UserDiskEntry, UserDiskListing } from '@/api/storage.ts';
 import { confirmAction } from '@/components/ui/confirm.ts';
 
-import { dropEntries, planFromDrop, planFromFiles, type UploadPlan } from './user-disk-upload.ts';
+import {
+  dropEntries,
+  planFromDrop,
+  planFromFiles,
+  type UploadPlan
+} from './usb/user-disk-upload.ts';
+
+type Reply<T = unknown> = { code: number; msg: string; data: T };
+
+// Where the files are: the user disk or the NanoKVM's /data. Paths
+// are relative to the source's root, "." for the root itself.
+export type FileSource = {
+  list(path: string, offset: number): Promise<Reply<FileListing>>;
+  upload(
+    path: string,
+    file: File,
+    signal: AbortSignal,
+    progress: (percent: number) => void
+  ): Promise<Reply>;
+  mkdir(path: string, existsOk?: boolean): Promise<Reply>;
+  remove(path: string): Promise<Reply>;
+  downloadUrl(path: string): string;
+};
+
+export type FileListing = UserDiskListing & { truncated?: boolean };
 
 const bytes = (value: number) =>
   value >= 1048576 ? (value / 1048576).toFixed(1) + ' MiB' : (value / 1024).toFixed(1) + ' KiB';
 
-export const UserDiskFiles = ({
-  host,
+const shared = 'settings.usb.userDisk.files.';
+const pageSize = 200;
+
+// texts: a key prefix whose keys replace the user disk's where they exist.
+// load: list the root at once (nothing to wait for, unlike the user disk).
+// root: the name of the root in the path bar.
+export const FileBrowser = ({
+  source,
+  texts,
+  host = false,
+  load = false,
+  root = '/',
   busy,
   onBusy
 }: {
-  host: boolean;
+  source: FileSource;
+  texts?: string;
+  host?: boolean;
+  load?: boolean;
+  root?: string;
   busy: boolean;
   onBusy: (value: boolean) => void;
 }) => {
   const { t } = useTranslation();
-  const [listing, setListing] = useState<storage.UserDiskListing>();
+  const [listing, setListing] = useState<FileListing>();
   const [folder, setFolder] = useState('.');
   const [newFolder, setNewFolder] = useState('');
   const [error, setError] = useState('');
@@ -34,23 +72,29 @@ export const UserDiskFiles = ({
   const abort = useRef<AbortController | null>(null);
   const picker = useRef<HTMLInputElement>(null);
   const folderPicker = useRef<HTMLInputElement>(null);
-  const key = 'settings.usb.userDisk.files.';
+  const text = (key: string, options: Record<string, unknown> = {}) =>
+    t(texts ? [texts + key, shared + key] : shared + key, options);
   const blocked = host || busy;
   const join = (name: string) => (folder === '.' ? name : folder + '/' + name);
 
   useEffect(() => () => abort.current?.abort(), []);
+  useEffect(() => {
+    if (load) void run(() => refresh('.'));
+    // Once, on the first render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useEffect(() => {
     // A previous list is stale once the computer can write to the disk.
     if (host) setListing(undefined);
   }, [host]);
 
   function failure(reason: string) {
-    const known = ['host', 'busy', 'path', 'exists', 'missing', 'space', 'notEmpty'];
-    setError(t(key + 'errors.' + (known.includes(reason) ? reason : 'io')));
+    const known = ['host', 'busy', 'path', 'exists', 'missing', 'space', 'notEmpty', 'inUse'];
+    setError(text('errors.' + (known.includes(reason) ? reason : 'io')));
   }
 
   async function refresh(path: string, offset = 0) {
-    const rsp = await storage.listUserDiskFiles(path, offset);
+    const rsp = await source.list(path, offset);
     if (rsp.code !== 0) {
       setListing(undefined);
       failure(rsp.msg);
@@ -77,52 +121,52 @@ export const UserDiskFiles = ({
     }
   }
 
-  // A name that exists or is invalid on FAT32 is skipped, so the same folder
-  // can be uploaded again after a partial failure. Disk-level errors stop.
-  async function upload(source: UploadPlan | ((signal: AbortSignal) => Promise<UploadPlan>)) {
+  // A name that exists or is invalid is skipped, so the same folder can be
+  // uploaded again after a partial failure. Other errors stop.
+  async function upload(plan: UploadPlan | ((signal: AbortSignal) => Promise<UploadPlan>)) {
     await run(async () => {
       const signal = (abort.current = new AbortController()).signal;
       setSummary('');
       setUploadName('');
       setCount({ done: 0, total: 0 });
       setProgress(0);
-      // Traversing a dropped folder is part of the upload: block other disk
+      // Traversing a dropped folder is part of the upload: block other
       // actions and allow cancellation before any files have been discovered.
-      const plan = typeof source === 'function' ? await source(signal) : source;
+      const resolved = typeof plan === 'function' ? await plan(signal) : plan;
       signal.throwIfAborted();
-      if (!plan.files.length && !plan.dirs.length) return;
+      if (!resolved.files.length && !resolved.dirs.length) return;
       const skipped: string[] = [];
       const under = (path: string) => skipped.some((dir) => path.startsWith(dir + '/'));
       const skip = (msg: string) => msg === 'exists' || msg === 'path';
       let done = 0;
-      setCount({ done, total: plan.files.length });
+      setCount({ done, total: resolved.files.length });
       try {
-        for (const dir of plan.dirs) {
+        for (const dir of resolved.dirs) {
           if (signal.aborted) break;
           if (under(dir)) continue;
           setUploadName(dir + '/');
           setProgress(0);
-          const rsp = await storage.makeUserDiskDirectory(join(dir), true);
+          const rsp = await source.mkdir(join(dir), true);
           if (rsp.code === 0) continue;
           if (!skip(rsp.msg)) return failure(rsp.msg);
           skipped.push(dir);
         }
-        for (const { path, file } of plan.files) {
+        for (const { path, file } of resolved.files) {
           if (signal.aborted) break;
           if (under(path)) continue;
           setUploadName(path);
           setProgress(0);
-          const rsp = await storage.uploadUserDiskFile(join(path), file, signal, setProgress);
-          if (rsp.code === 0) setCount({ done: ++done, total: plan.files.length });
+          const rsp = await source.upload(join(path), file, signal, setProgress);
+          if (rsp.code === 0) setCount({ done: ++done, total: resolved.files.length });
           else if (skip(rsp.msg)) skipped.push(path);
           else return failure(rsp.msg);
         }
       } finally {
-        if (plan.files.length > 1 || skipped.length) {
+        if (resolved.files.length > 1 || skipped.length) {
           const names = skipped.slice(0, 10).join(', ') + (skipped.length > 10 ? ', …' : '');
           setSummary(
-            t(key + 'uploaded', { done, total: plan.files.length }) +
-              (skipped.length ? ' ' + t(key + 'skipped', { names }) : '')
+            text('uploaded', { done, total: resolved.files.length }) +
+              (skipped.length ? ' ' + text('skipped', { names }) : '')
           );
         }
         if (!signal.aborted) await refresh(folder);
@@ -153,15 +197,15 @@ export const UserDiskFiles = ({
     }
   };
 
-  async function remove(entry: storage.UserDiskEntry) {
+  async function remove(entry: UserDiskEntry) {
     const ok = await confirmAction({
-      title: t(key + 'deleteTitle'),
-      content: t(key + 'deleteConfirm', { name: entry.name }),
+      title: text('deleteTitle'),
+      content: text('deleteConfirm', { name: entry.name }),
       danger: true
     });
     if (!ok) return;
     await run(async () => {
-      const rsp = await storage.deleteUserDiskFile(join(entry.name));
+      const rsp = await source.remove(join(entry.name));
       if (rsp.code !== 0) failure(rsp.msg);
       await refresh(folder);
     });
@@ -170,24 +214,24 @@ export const UserDiskFiles = ({
   return (
     <section
       className={
-        'text-fg border-line min-w-0 space-y-3 rounded-sm border-t pt-4' +
+        'text-fg border-line flex min-w-0 flex-col gap-3 rounded-sm border-t pt-4' +
         (dragging ? ' outline-2 outline-offset-4 outline-blue-500 outline-dashed' : '')
       }
       {...dropProps}
     >
-      <div className="font-medium">{t(key + 'title')}</div>
+      <div className="font-medium">{text('title')}</div>
       {host ? (
-        <Alert type="info" showIcon title={t(key + 'host')} />
+        <Alert type="info" showIcon title={text('host')} />
       ) : (
         <>
-          <p className="text-fg-muted m-0 text-xs">{t(key + 'hint')}</p>
+          <p className="text-fg-muted m-0 text-xs">{text('hint')}</p>
           <div className="flex flex-wrap gap-2">
             <Button
               disabled={blocked}
               loading={busy && progress === undefined}
               onClick={() => void run(() => refresh(folder))}
             >
-              {t(key + (listing ? 'refresh' : 'browse'))}
+              {text(listing ? 'refresh' : 'browse')}
             </Button>
             {folder !== '.' && (
               <Button
@@ -196,18 +240,18 @@ export const UserDiskFiles = ({
                   void run(() => refresh(folder.split('/').slice(0, -1).join('/') || '.'))
                 }
               >
-                {t(key + 'up')}
+                {text('up')}
               </Button>
             )}
             <Button disabled={blocked || !listing} onClick={() => picker.current?.click()}>
-              {t(key + 'upload')}
+              {text('upload')}
             </Button>
             <input
               ref={picker}
               type="file"
               multiple
               className="hidden"
-              aria-label={t(key + 'upload')}
+              aria-label={text('upload')}
               onChange={(event) => {
                 const files = Array.from(event.target.files ?? []);
                 event.target.value = '';
@@ -215,7 +259,7 @@ export const UserDiskFiles = ({
               }}
             />
             <Button disabled={blocked || !listing} onClick={() => folderPicker.current?.click()}>
-              {t(key + 'uploadFolder')}
+              {text('uploadFolder')}
             </Button>
             <input
               ref={folderPicker}
@@ -223,7 +267,7 @@ export const UserDiskFiles = ({
               multiple
               {...{ webkitdirectory: '' }}
               className="hidden"
-              aria-label={t(key + 'uploadFolder')}
+              aria-label={text('uploadFolder')}
               onChange={(event) => {
                 const files = Array.from(event.target.files ?? []);
                 event.target.value = '';
@@ -231,18 +275,18 @@ export const UserDiskFiles = ({
               }}
             />
           </div>
-          {listing && <p className="text-fg-muted m-0 text-xs">{t(key + 'dropHint')}</p>}
+          {listing && <p className="text-fg-muted m-0 text-xs">{text('dropHint')}</p>}
           {progress !== undefined && (
             <div className="space-y-2">
               {count.total > 1 && (
                 <div className="text-fg-muted text-xs">
-                  {t(key + 'progress', { done: count.done, total: count.total })}
+                  {text('progress', { done: count.done, total: count.total })}
                 </div>
               )}
               <div className="text-sm break-all">{uploadName}</div>
               <Progress percent={progress} status="active" />
-              <div className="text-fg-muted text-xs">{t(key + 'transferring')}</div>
-              <Button onClick={() => abort.current?.abort()}>{t(key + 'cancel')}</Button>
+              <div className="text-fg-muted text-xs">{text('transferring')}</div>
+              <Button onClick={() => abort.current?.abort()}>{text('cancel')}</Button>
             </div>
           )}
           {listing && (
@@ -254,14 +298,14 @@ export const UserDiskFiles = ({
                     <span key={i} className="flex items-center gap-1">
                       {i > 1 && <span className="text-fg-muted">/</span>}
                       {i === parts.length - 1 ? (
-                        <span>{part || '/'}</span>
+                        <span>{part || root}</span>
                       ) : (
                         <button
                           className="nanokvm-button-base cursor-pointer underline underline-offset-4 disabled:cursor-default disabled:opacity-50"
                           disabled={blocked}
                           onClick={() => void run(() => refresh(target))}
                         >
-                          {part || '/'}
+                          {part || root}
                         </button>
                       )}
                     </span>
@@ -269,29 +313,29 @@ export const UserDiskFiles = ({
                 })}
               </nav>
               <div className="text-fg-muted text-xs">
-                {t(key + 'space', { free: bytes(listing.free), total: bytes(listing.total) })}
+                {text('space', { free: bytes(listing.free), total: bytes(listing.total) })}
               </div>
               <div className="flex flex-wrap gap-2">
                 <Input
                   className="min-w-0 flex-1"
                   value={newFolder}
                   disabled={blocked}
-                  placeholder={t(key + 'folderName')}
-                  aria-label={t(key + 'folderName')}
+                  placeholder={text('folderName')}
+                  aria-label={text('folderName')}
                   onChange={(event) => setNewFolder(event.target.value)}
                 />
                 <Button
                   disabled={blocked || !newFolder || /[/\\]/.test(newFolder)}
                   onClick={() =>
                     void run(async () => {
-                      const rsp = await storage.makeUserDiskDirectory(join(newFolder));
+                      const rsp = await source.mkdir(join(newFolder));
                       if (rsp.code !== 0) failure(rsp.msg);
                       else setNewFolder('');
                       await refresh(folder);
                     })
                   }
                 >
-                  {t(key + 'mkdir')}
+                  {text('mkdir')}
                 </Button>
               </div>
               <ul className="m-0 max-h-80 list-none overflow-y-auto p-0">
@@ -323,8 +367,8 @@ export const UserDiskFiles = ({
                         type="text"
                         disabled={blocked}
                         icon={<DownloadIcon size={16} />}
-                        aria-label={t(key + 'download') + ': ' + entry.name}
-                        href={blocked ? undefined : storage.userDiskDownloadUrl(join(entry.name))}
+                        aria-label={text('download') + ': ' + entry.name}
+                        href={blocked ? undefined : source.downloadUrl(join(entry.name))}
                         target="_blank"
                         rel="noopener noreferrer"
                       />
@@ -334,35 +378,38 @@ export const UserDiskFiles = ({
                       danger
                       disabled={blocked}
                       icon={<Trash2Icon size={16} />}
-                      aria-label={t(key + 'delete') + ': ' + entry.name}
+                      aria-label={text('delete') + ': ' + entry.name}
                       onClick={() => void remove(entry)}
                     />
                   </li>
                 ))}
-                {!listing.entries.length && (
-                  <li className="text-fg-muted py-3">{t(key + 'empty')}</li>
-                )}
+                {!listing.entries.length && <li className="text-fg-muted py-3">{text('empty')}</li>}
               </ul>
-              <div className="flex gap-2">
-                {listing.offset > 0 && (
-                  <Button
-                    disabled={blocked}
-                    onClick={() =>
-                      void run(() => refresh(folder, Math.max(0, listing.offset - 200)))
-                    }
-                  >
-                    {t(key + 'previous')}
-                  </Button>
-                )}
-                {listing.next && (
-                  <Button
-                    disabled={blocked}
-                    onClick={() => void run(() => refresh(folder, listing.offset + 200))}
-                  >
-                    {t(key + 'next')}
-                  </Button>
-                )}
-              </div>
+              {listing.truncated && (
+                <p className="text-fg-muted m-0 text-xs">{text('truncated')}</p>
+              )}
+              {(listing.offset > 0 || listing.next) && (
+                <div className="flex gap-2">
+                  {listing.offset > 0 && (
+                    <Button
+                      disabled={blocked}
+                      onClick={() =>
+                        void run(() => refresh(folder, Math.max(0, listing.offset - pageSize)))
+                      }
+                    >
+                      {text('previous')}
+                    </Button>
+                  )}
+                  {listing.next && (
+                    <Button
+                      disabled={blocked}
+                      onClick={() => void run(() => refresh(folder, listing.offset + pageSize))}
+                    >
+                      {text('next')}
+                    </Button>
+                  )}
+                </div>
+              )}
             </>
           )}
         </>

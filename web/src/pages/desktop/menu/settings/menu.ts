@@ -108,6 +108,8 @@ export const builtinMenu = [
   { id: 'system-updates', order: 60, icon: 'download', title: { key: 'settings.updates.title' } },
   { id: 'system-memory', order: 70, icon: 'memory', title: { key: 'settings.memory.title' } },
   { id: 'system-events', order: 75, icon: 'scan-text', title: { key: 'settings.events.title' } },
+  // Opened from the sidebar, which shows it only when /data exists.
+  { id: 'files', order: 75, icon: 'folder', hidden: true, title: { key: 'settings.files.menu' } },
   {
     id: 'system-diagnostics',
     order: 80,

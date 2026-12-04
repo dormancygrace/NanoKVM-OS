@@ -6,7 +6,15 @@ import * as storage from '@/api/storage.ts';
 import { confirmAction } from '@/components/ui/confirm.ts';
 import { Panel, SettingRow, StatusBadge } from '@/components/ui/settings.tsx';
 
-import { UserDiskFiles } from './user-disk-files.tsx';
+import { FileBrowser, type FileSource } from '../file-browser.tsx';
+
+const userDiskSource: FileSource = {
+  list: storage.listUserDiskFiles,
+  upload: storage.uploadUserDiskFile,
+  mkdir: storage.makeUserDiskDirectory,
+  remove: storage.deleteUserDiskFile,
+  downloadUrl: storage.userDiskDownloadUrl
+};
 
 type UserDiskStatus = {
   file: string;
@@ -195,8 +203,9 @@ export const UserDisk = ({
         )}
       </div>
       {status?.exists && (
-        <UserDiskFiles
+        <FileBrowser
           key={status.modifiedAt}
+          source={userDiskSource}
           host={enabled || status.enabled || status.attached}
           busy={busy || working || filesBusy}
           onBusy={setFilesBusy}

@@ -1307,7 +1307,6 @@ Error torrent_transfer(const std::shared_ptr<Context> &ctx, const std::shared_pt
 	std::vector<TorrentFile> files;
 	std::vector<const TorrentFile *> chosen;
 	std::int64_t piece = 0;
-	TransferMeter meter(0);
 	std::string buffer;
 	char chunk[4096];
 	for (;;) {
@@ -1363,14 +1362,14 @@ Error torrent_transfer(const std::shared_ptr<Context> &ctx, const std::shared_pt
 					break;
 				}
 				if ((err = check_torrent_neighbour_room(files, chosen, piece))) break;
-				set_download_progress(done, meter.sample(0, size, SteadyClock::now()));
+				set_download_progress(done, {0, size, 0});
 				start += "\n";
 				if (::write(child.in, start.data(), start.size()) != static_cast<ssize_t>(start.size()))
 					err = Error::of("the torrent helper went away");
 			} else if (word == "progress") {
-				long long have = 0, total = 0;
-				if (std::sscanf(rest.c_str(), "%lld %lld", &have, &total) == 2)
-					set_download_progress(done, meter.sample(have, total, SteadyClock::now()));
+				long long have = 0, total = 0, down = 0;
+				if (std::sscanf(rest.c_str(), "%lld %lld %lld", &have, &total, &down) == 3)
+					set_download_progress(done, {have, total, static_cast<double>(down)});
 			} else if (word == "done") {
 				// done INDEX PATH
 				auto space = rest.find(' ');

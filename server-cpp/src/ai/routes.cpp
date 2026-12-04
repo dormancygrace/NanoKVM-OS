@@ -634,6 +634,8 @@ void serve_mcp(http::Request &req, http::Response &res)
 	mcp::HttpRequest r;
 	r.method = req.method;
 	r.body = req.body;
+	r.body_over_limit = req.body_over_limit;
+	r.plain_http = !req.tls;
 	r.host = req.header("host");
 	r.header = [&req](std::string_view n) { return req.header(n); };
 	r.header_values = [&req](std::string_view n) { return req.header_values(n); };
@@ -657,6 +659,7 @@ void mcp::add_routes(http::Router &router)
 	router.add("POST", "/api/mcp/config", auth::guarded(blocking(set_config), admin));
 	router.add("POST", "/api/mcp/key/regenerate", auth::guarded(blocking(regenerate_key), admin));
 	router.add("POST", "/api/mcp/host-control", auth::guarded(blocking(set_host_control_route), admin));
+	router.add("POST", "/api/mcp/plain-http", auth::guarded(blocking(set_plain_http_route), admin));
 	for (const char *method : {"GET", "POST", "PUT", "PATCH", "HEAD", "OPTIONS", "DELETE", "CONNECT", "TRACE"})
 		router.add(method, "/api/mcp", blocking(serve_mcp));
 }
@@ -666,6 +669,14 @@ void control_routes::add_routes(http::Router &router)
 	auth::Guard admin{{"admin"}};
 	router.add("GET", "/api/ai/control/status", auth::guarded(status, admin));
 	router.add("PUT", "/api/ai/control/mode", auth::guarded(blocking(set_mode), admin));
+}
+
+bool route_plain_http(const http::Request &request)
+{
+	if (request.path != "/api/mcp") return false;
+	mcp::Config config;
+	std::string error;
+	return mcp::load_config(config, error) && config.allow_plain_http;
 }
 
 bool plain_http(const http::Request &request, http::Response &response)

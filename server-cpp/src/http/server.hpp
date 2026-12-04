@@ -23,9 +23,9 @@ int run(const config::Config &config, const Router &router, std::function<void()
 // be used: the generated one stands in). Before run().
 void use_certificate_files(std::string crt, std::string key);
 
-// While HTTPS serves, the plain-HTTP listener redirects every request to it; handler answers a request itself first
-// when it returns true (the ACME challenge, the loopback paths). Before run().
-void on_plain_http(std::function<bool(const Request &, Response &)> handler);
+// While HTTPS serves, eligible plain-HTTP requests use the router, including its body limits. The handler can
+// answer other exceptions (the ACME challenge and loopback paths) before the listener redirects. Before run().
+void on_plain_http(std::function<bool(const Request &, Response &)> handler, std::function<bool(const Request &)> route);
 // Whether a server bound to host also needs a plain-HTTP listener on 127.0.0.1 (utils.NeedsDedicatedLoopbackListener):
 // a host name other than localhost, or an address that is neither loopback nor unspecified.
 bool needs_loopback_listener(std::string host);

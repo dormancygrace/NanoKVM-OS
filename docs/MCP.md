@@ -1,0 +1,29 @@
+# Connect an MCP client to NanoKVM
+
+1. In the NanoKVM web interface, open **AI → MCP** and enable **Remote control MCP**.
+2. Copy the endpoint and the API key. For HTTPS, use a certificate the client trusts and a name on that certificate. For a trusted LAN or VPN, you can enable **Allow MCP over HTTP** and copy the **HTTP endpoint** shown beside the HTTPS endpoint. HTTP is off by default. The switch only opens `/api/mcp` on the HTTP listener when the web interface uses HTTPS. It also controls MCP access on devices where plain HTTP was previously enabled for the entire web server.
+3. Pick a client below. Replace `http://nanokvm.example/api/mcp` with the copied endpoint and set the key in the location listed. Add the example to your existing configuration if it already contains other servers.
+
+HTTP sends the key, screen contents and control traffic without encryption. Use HTTPS for connections outside a trusted network or VPN.
+
+## What the MCP API key does
+
+NanoKVM requires `Authorization: Bearer <key>` on every request. Each client sends the key from its settings, an environment variable or a prompt configured in the example. A missing or incorrect key returns HTTP 401 when the endpoint is enabled and reachable. Regenerating the key in **AI → MCP** invalidates the previous one. Update every client that uses it.
+
+Keep the key private. It can grant access to the screen, keyboard and mouse, as well as the optional host-control tools. Keep filled-in examples out of version control. The NanoKVM MCP key is separate from the API key that a model provider such as Z.ai issues to the client.
+
+## Client configurations
+
+| Client | Example | Where to add it |
+| --- | --- | --- |
+| Codex | [TOML](mcp/codex.toml) | Add to the Codex host's `~/.codex/config.toml`. Set `NANOKVM_MCP_TOKEN` in the environment that starts Codex, then restart it. [Codex MCP settings](https://learn.chatgpt.com/docs/extend/mcp?surface=cli#configure-with-configtoml) |
+| Claude Desktop | [JSON](mcp/claude-desktop.json) | **Settings → Desktop app → Extensions → Local MCP servers → Edit config**. Put the key after `Bearer ` in `NANOKVM_AUTH_HEADER`. Install Node.js with `npx` on the desktop and restart Claude Desktop. `mcp-remote` runs there and connects to NanoKVM from your network. Remove `--allow-http` when using a trusted HTTPS URL. [Claude Desktop setup](https://modelcontextprotocol.io/docs/2026-07-28/develop/build-server#testing-your-server-with-claude-for-desktop) · [mcp-remote](https://github.com/punkpeye/mcp-remote#custom-headers) |
+| OpenCode | [v2 JSON](mcp/opencode.json) · [v1 JSON](mcp/opencode-v1.json) | Merge the matching example into `opencode.json`. Set `NANOKVM_MCP_TOKEN` in OpenCode's environment. [OpenCode MCP settings](https://opencode.ai/docs/mcp-servers/) · [v1 settings](https://opencode.ai/v1/docs/mcp-servers/) · [GLM setup](https://docs.z.ai/devpack/tool/opencode) |
+| Cherry Studio | [JSON](mcp/cherry-studio.json) | **Settings → MCP → MCP Servers → Add → Import from JSON**. Replace the key placeholder, enable the server and add it to the Agent that will use it. [MCP settings](https://www.cherryai.com/docs/en/advanced-basic/extensions/mcp/) · [ZhiPu/GLM provider](https://github.com/CherryHQ/cherry-studio/blob/main/docs/website/content/i18n/english/pre-basic/providers/zhipu.md) |
+| ZCode by Z.ai | [JSON](mcp/zcode.json) | **Settings → MCP Servers → New → JSON**. Paste the full example with your MCP key. ZCode uses the `Authorization` header for this server. [MCP settings](https://zcode.z.ai/en/docs/mcp-services) · [GLM setup](https://zcode.z.ai/en/docs/configuration) |
+| Qwen Code | [JSON](mcp/qwen-code.json) | Add to the user-level `~/.qwen/settings.json`, replace the key placeholder and check `/mcp`. For GLM, configure an OpenAI-compatible model provider separately. [Qwen Code MCP settings](https://qwenlm.github.io/qwen-code-docs/en/users/features/mcp/) · [Model provider settings](https://qwenlm.github.io/qwen-code-docs/en/users/configuration/model-providers/) |
+| VS Code | [JSON](mcp/vscode.json) | Run **MCP: Open User Configuration**. The example uses a password input, so VS Code prompts for the NanoKVM key. [VS Code MCP configuration](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) |
+| Cursor | [JSON](mcp/cursor.json) | Add to the user-level `~/.cursor/mcp.json` and replace the key placeholder. [Cursor MCP guide](https://cursor.com/guides/coding-agent-mcp) |
+| LM Studio | [JSON](mcp/lm-studio.json) | Open **Program → Install → Edit mcp.json** and replace the key placeholder. Select a model that supports tool calls. [LM Studio MCP settings](https://lmstudio.ai/docs/app/mcp) |
+
+**Open WebUI** (self-hosted) uses a form. In **Admin Settings → External Tools**, add an **MCP (Streamable HTTP)** server, paste the NanoKVM endpoint, select **Bearer** authentication and paste the API key without the `Bearer ` prefix. The Open WebUI server or container needs network access to the NanoKVM. [Open WebUI MCP setup](https://docs.openwebui.com/features/extensibility/mcp/)

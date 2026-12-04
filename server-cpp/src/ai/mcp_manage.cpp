@@ -137,4 +137,23 @@ void set_host_control_route(http::Request &req, http::Response &res)
 	api::send(res, 0, "success", config_json(config, status));
 }
 
+void set_plain_http_route(http::Request &req, http::Response &res)
+{
+	res.set_header("Cache-Control", "no-store");
+	auto enabled = enabled_param(req);
+	if (!enabled) return api::err(res, -1, "invalid arguments");
+	Config config;
+	std::string error;
+	if (!set_plain_http(*enabled, config, error)) {
+		log::error("failed to save MCP HTTP setting: {}", error);
+		return api::err(res, -2, "operation failed");
+	}
+	auto status = control::mode_status(&error);
+	if (!error.empty()) {
+		log::error("failed to load AI control mode: {}", error);
+		return api::err(res, -2, "operation failed");
+	}
+	api::send(res, 0, "success", config_json(config, status));
+}
+
 } // namespace nkos::ai::mcp

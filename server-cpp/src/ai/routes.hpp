@@ -13,6 +13,8 @@ void add_routes(http::Router &router);
 // The plain-HTTP listener's handler while HTTPS serves (http::on_plain_http): the agent's loopback MCP for a
 // loopback caller with the internal token; false for anything else (redirected).
 bool plain_http(const http::Request &request, http::Response &response);
+// Whether an opted-in MCP request can use the normal router on the redirect listener.
+bool route_plain_http(const http::Request &request);
 
 // The token the agent calls back with exists. Before the listeners.
 bool ensure_internal_token();

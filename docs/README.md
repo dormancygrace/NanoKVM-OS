@@ -37,6 +37,7 @@
 
 - [Overview page](OVERVIEW.md): the start page with the state of the device and a preview of the screen
 - [Redfish and IPMI](BMC.md)
+- [MCP client setup and configurations](MCP.md)
 - [Computer sensors](HOST-SENSORS.md)
 - [LLDP, SNMP and UPS](NETWORK-SERVICES.md)
 - [ATX LED display](LEDS.md)

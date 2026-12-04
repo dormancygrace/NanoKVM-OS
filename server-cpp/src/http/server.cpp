@@ -85,6 +85,7 @@ struct Session {
 	bool body_expected = false;
 	bool body_paused = false;  // pause_request_body holds the body
 	std::size_t body_limit = Router::default_body_limit;
+	bool routed = false;
 	std::shared_ptr<BodySink> sink;  // a streamed body (upload route)
 	bool sink_ended = false;
 	int fd = -1;             // a file being sent
@@ -185,6 +186,7 @@ lws_vhost *serving_vhost;
 // The pair the HTTPS vhost was created with (its identity for lws_tls_cert_updated).
 std::string vhost_crt, vhost_key;
 std::function<bool(const Request &, Response &)> plain_http_handler;
+std::function<bool(const Request &)> route_plain_http;
 // The HTTPS vhost's TLS context (LWS_CALLBACK_OPENSSL_LOAD_EXTRA_SERVER_VERIFY_CERTS), for the chain of a pair served
 // at run time.
 SSL_CTX *vhost_ssl_ctx;
@@ -463,7 +465,7 @@ std::string redirect_host(const std::string &request_host, int https_port)
 
 void handle(lws *wsi, Session &s, const VhostData &vd)
 {
-	if (vd.role == Role::redirect) {
+	if (!s.routed) {
 		if (plain_http_handler && plain_http_handler(s.request, s.response)) return;
 		std::string uri = s.request.path;
 		if (!s.request.query.empty()) uri += "?" + s.request.query;
@@ -528,6 +530,7 @@ int callback(lws *wsi, enum lws_callback_reasons reason, void *user, void *in, s
 		s.request.tls = lws_is_ssl(wsi);
 		s.request.peer = peer_address(wsi);
 		s.head = s.request.method == "HEAD";
+		s.routed = vd->role == Role::serve || (route_plain_http && route_plain_http(s.request));
 		(void)in;
 		(void)len;
 		// HTTP/2 bodies can omit Content-Length. The body-method dispatch reports completion even when
@@ -541,7 +544,7 @@ int callback(lws *wsi, enum lws_callback_reasons reason, void *user, void *in, s
 		if (declared ? declared_length > 0
 		             : http2 ? takes_body : lws_hdr_total_length(wsi, WSI_TOKEN_HTTP_TRANSFER_ENCODING) > 0) {
 			s.body_expected = true;
-			if (vd->role == Role::serve && vd->router->is_upload(s.request.method, s.request.path)) {
+			if (s.routed && vd->router->is_upload(s.request.method, s.request.path)) {
 				s.sink = vd->router->dispatch_upload(s.request, s.response);
 				if (!s.sink) {
 					// Refused from its headers: answered now, the body is not read.
@@ -554,7 +557,7 @@ int callback(lws *wsi, enum lws_callback_reasons reason, void *user, void *in, s
 			}
 			// A body the route will not use is not read: the route refuses the request from its headers, or the
 			// declared length is beyond what the route takes. The request is handled now, without its body.
-			if (vd->role == Role::serve) {
+			if (s.routed) {
 				s.body_limit = vd->router->body_limit(s.request);
 				bool admitted = vd->router->admits(s.request);
 				if (admitted && declared && static_cast<unsigned long long>(declared_length) > s.body_limit)
@@ -970,7 +973,11 @@ bool needs_loopback_listener(std::string host)
 	return lower != "localhost";
 }
 
-void on_plain_http(std::function<bool(const Request &, Response &)> handler) { plain_http_handler = std::move(handler); }
+void on_plain_http(std::function<bool(const Request &, Response &)> handler, std::function<bool(const Request &)> route)
+{
+	plain_http_handler = std::move(handler);
+	route_plain_http = std::move(route);
+}
 
 void use_certificate_files(std::string crt, std::string key)
 {
@@ -1084,7 +1091,7 @@ int run(const config::Config &config, const Router &router, std::function<void()
 
 	const bool https = config.proto == "https";
 	static VhostData serve{Role::serve, nullptr, 0}, redirect{Role::redirect, nullptr, 0};
-	serve.router = &router;
+	serve.router = redirect.router = &router;
 	active_router = &router;
 	redirect.https_port = config.port.https;
 	config::Cert cert = config.cert.with_defaults();

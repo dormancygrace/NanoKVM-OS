@@ -1,0 +1,20 @@
+{
+  "mcpServers": {
+    "nanokvm": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "mcp-remote@0.17.4",
+        "http://nanokvm.example/api/mcp",
+        "--allow-http",
+        "--transport",
+        "http-only",
+        "--header",
+        "Authorization:${NANOKVM_AUTH_HEADER}"
+      ],
+      "env": {
+        "NANOKVM_AUTH_HEADER": "Bearer YOUR_NANOKVM_API_KEY"
+      }
+    }
+  }
+}

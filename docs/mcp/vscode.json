@@ -1,0 +1,19 @@
+{
+  "inputs": [
+    {
+      "id": "nanokvm-mcp-token",
+      "type": "promptString",
+      "description": "NanoKVM MCP API key",
+      "password": true
+    }
+  ],
+  "servers": {
+    "nanokvm": {
+      "type": "http",
+      "url": "http://nanokvm.example/api/mcp",
+      "headers": {
+        "Authorization": "Bearer ${input:nanokvm-mcp-token}"
+      }
+    }
+  }
+}

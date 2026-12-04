@@ -284,13 +284,14 @@ int main(int argc, char **argv)
 	network::publish_discovery();
 	osupdate::start();
 	extensions::start();
-	// The plain-HTTP listener answers the ACME HTTP-01 challenge itself; everything else goes to HTTPS.
-	http::on_plain_http([](const http::Request &req, http::Response &res) {
-		if (ai::plain_http(req, res)) return true;
-		if (!req.path.starts_with(extensions::acme::challenge_prefix)) return false;
-		extensions::acme::challenge(req, res);
-		return true;
-	});
+	http::on_plain_http(
+	    [](const http::Request &req, http::Response &res) {
+		    if (ai::plain_http(req, res)) return true;
+		    if (!req.path.starts_with(extensions::acme::challenge_prefix)) return false;
+		    extensions::acme::challenge(req, res);
+		    return true;
+	    },
+	    ai::route_plain_http);
 	apkpkg::start();
 	system::journal::record_start();
 	storage::cleanup_at_start();

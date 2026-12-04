@@ -38,6 +38,7 @@ inline std::string config_file = "/etc/kvm/mcp.json";
 struct Config {
 	std::string api_key;
 	bool allow_host_control = false;
+	bool allow_plain_http = false;
 };
 // loadConfig: an absent file is the empty config; error set otherwise.
 bool load_config(Config &config, std::string &error);
@@ -46,6 +47,7 @@ bool ensure_api_key(Config &config, std::string &error);
 bool regenerate_api_key(Config &config, std::string &error);
 // setHostControl: saved once the host control operations running are done.
 bool set_host_control(bool allowed, Config &config, std::string &error);
+bool set_plain_http(bool allowed, Config &config, std::string &error);
 
 // --- What the tools use ---
 
@@ -167,6 +169,8 @@ struct HttpRequest {
 	std::function<std::string(std::string_view)> header;
 	std::function<std::vector<std::string>(std::string_view)> header_values;
 	bool loopback = false;  // the connection came in on a loopback address
+	bool plain_http = false;
+	bool body_over_limit = false;
 };
 
 struct HttpResponse {
@@ -204,6 +208,7 @@ void get_config(http::Request &request, http::Response &response);
 void set_config(http::Request &request, http::Response &response);
 void regenerate_key(http::Request &request, http::Response &response);
 void set_host_control_route(http::Request &request, http::Response &response);
+void set_plain_http_route(http::Request &request, http::Response &response);
 
 // The routes of router/mcp.go.
 void add_routes(http::Router &router);

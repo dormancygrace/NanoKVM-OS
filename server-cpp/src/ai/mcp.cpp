@@ -10,6 +10,7 @@
 #include "common/base64.hpp"
 #include "common/log.hpp"
 #include "common/text.hpp"
+#include "config/config.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -103,6 +104,13 @@ bool load_config_locked(Config &config, std::string &error)
 		}
 		config.allow_host_control = f->b;
 	}
+	if (auto f = field("allowPlainHttp"); f && !f->is_null()) {
+		if (!f->is_bool()) {
+			error = "decode MCP config: allowPlainHttp must be a boolean";
+			return false;
+		}
+		config.allow_plain_http = f->b;
+	}
 	return true;
 }
 
@@ -110,6 +118,7 @@ bool save_config_locked(const Config &config, std::string &error)
 {
 	std::string data = "{\n  \"apiKey\": " + json::quote(config.api_key);
 	if (config.allow_host_control) data += ",\n  \"allowHostControl\": true";
+	if (config.allow_plain_http) data += ",\n  \"allowPlainHttp\": true";
 	data += "\n}\n";
 	error = save_file(config_file, data, ".mcp.json.", "MCP config");
 	return error.empty();
@@ -1996,12 +2005,22 @@ bool set_host_control(bool allowed, Config &config, std::string &error)
 	}, config, error);
 }
 
+bool set_plain_http(bool allowed, Config &config, std::string &error)
+{
+	return update_config([allowed](Config &c, std::string &) {
+		c.allow_plain_http = allowed;
+		return true;
+	}, config, error);
+}
+
 std::string config_json(const Config &config, const control::ModeStatus &status)
 {
 	bool enabled = status.mode == control::Mode::mcp && !status.transitioning;
 	return std::string("{\"enabled\":") + (enabled ? "true" : "false") + ",\"apiKey\":" + json::quote(config.api_key) +
 	       ",\"controlMode\":\"" + control::mode_name(status.mode) + "\",\"transitioning\":" + (status.transitioning ? "true" : "false") +
-	       ",\"allowHostControl\":" + (config.allow_host_control ? "true" : "false") + "}";
+	       ",\"allowHostControl\":" + (config.allow_host_control ? "true" : "false") +
+	       ",\"allowPlainHttp\":" + (config.allow_plain_http ? "true" : "false") + ",\"httpPort\":" +
+	       std::to_string(nkos::config::get().port.http) + "}";
 }
 
 // --- The endpoint ---
@@ -2016,6 +2035,8 @@ HttpResponse serve(const HttpRequest &req, Devices &devices)
 		log::error("failed to load MCP config for authentication: {}", error);
 		return gin_json(500, "MCP auth unavailable");
 	}
+	// Check again after reading the body so disabling HTTP also closes admission for queued requests.
+	if (req.plain_http && !config.allow_plain_http) return gin_json(403, "MCP over HTTP is disabled");
 	std::string authorization = req.header("Authorization");
 	std::string token;
 	if (authorization.rfind("Bearer ", 0) == 0) token = json::trim_space(authorization.substr(7));
@@ -2069,7 +2090,7 @@ HttpResponse serve(const HttpRequest &req, Devices &devices)
 		}
 	}
 	if (!json_ok || !stream_ok) return text_error(400, "Accept must contain both 'application/json' and 'text/event-stream'");
-	if (req.body.size() > max_request_body) return text_error(413, "request body exceeds " + std::to_string(max_request_body) + " bytes");
+	if (req.body_over_limit || req.body.size() > max_request_body) return text_error(413, "request body exceeds " + std::to_string(max_request_body) + " bytes");
 	if (req.body.empty()) return text_error(400, "POST requires a non-empty body");
 
 	// An array of messages, else one message. The parsed request stays here: the messages point into it.

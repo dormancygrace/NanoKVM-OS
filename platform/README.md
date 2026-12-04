@@ -195,9 +195,9 @@ A changed kernel also needs a new release name: update `CONFIG_LOCALVERSION` in 
 
 `build.sh hashes` writes `images/SHA256SUMS`, the hash of every output. Two builds of the same tree give the same hashes.
 
-The Release build workflow (`.github/workflows/release-build.yml`) builds every push to main and every pull request that can change an output. It publishes `SHA256SUMS` as the `outputs-sha256` artifact and comments on the pull request with the outputs that differ from the main build it starts from (`scripts/compare-outputs.py`). An output that changes although none of its inputs did means the build is not reproducible: treat it as a bug. `opensbi/build-manifest.json` records the hash of `build.sh`, so it changes with every edit of `build.sh`.
+The Release build workflow compares component input fingerprints before restoring a cache. Pull requests build the affected components and any missing prerequisites. Their `outputs-sha256` artifact and comparison with main cover the affected components. Main follows the same selection and saves reusable components. When every component is verified, it publishes a complete reference manifest. A cold or stale cache can instead yield an `affected-outputs-sha256` manifest for that push. Add-on-only changes skip the firmware build on both paths. Manual runs and changes to the build workflow itself check the full set. An output that changes although none of its inputs did means the build is not reproducible: treat it as a bug. `opensbi/build-manifest.json` records the hash of `build.sh`, so it changes with every edit of `build.sh`.
 
-To check that a local build reproduces a CI build, download that run's hashes and compare:
+To check that a local build reproduces a full main build, download that run's hashes and compare:
 
 ```sh
 gh run download RUN-ID -n outputs-sha256 -D ci

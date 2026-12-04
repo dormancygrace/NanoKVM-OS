@@ -268,9 +268,15 @@ Failure open_staging(int root, Fd &stage)
 		return errno_failure("read", staging, e);
 	}
 	std::vector<std::string> names;
-	while (dirent *de = ::readdir(d))
+	for (;;) {
+		errno = 0;
+		dirent *de = ::readdir(d);
+		if (!de) break;
 		if (std::string_view(de->d_name) != "." && std::string_view(de->d_name) != "..") names.push_back(de->d_name);
+	}
+	int read_error = errno;
 	::closedir(d);
+	if (read_error) return errno_failure("read", staging, read_error);
 	for (const auto &n : names) {
 		if (::unlinkat(stage.fd, n.c_str(), 0) != 0) return errno_failure("remove", std::string(staging) + "/" + n, errno);
 		log::info("data files: removed an unfinished upload {}", n);
@@ -315,19 +321,23 @@ struct Target {
 		return {};
 	}
 
-	// Free space for still more bytes besides the reserve, as the card has it now: the image downloads write there
-	// too. One statfs.
-	bool room_for(std::uint64_t still) const
+	// Sample the card first: writes that have already reduced free space must not count as pending as well.
+	Failure check_space(std::uint64_t total) const
 	{
 		struct statvfs sv{};
-		if (::fstatvfs(root.fd, &sv) != 0) return true;  // the write itself fails then
-		return std::uint64_t(sv.f_bavail) * sv.f_frsize >= space_reserve + still;
+		if (::fstatvfs(root.fd, &sv) != 0) return errno_failure("statvfs", ".", errno);
+		std::uint64_t free = std::uint64_t(sv.f_bavail) * sv.f_frsize;
+		std::uint64_t written = writer ? writer->written() : 0;
+		std::uint64_t pending = total > written ? total - written : 0;
+		if (free < space_reserve || pending > free - space_reserve)
+			return {"space", "insufficient free space for " + absolute(name)};
+		return {};
 	}
 
 	// After the last byte is on the card: the reserve is still free, or nothing is published.
 	Failure publish()
 	{
-		if (!room_for(0)) return {"space", "less than the reserve left on the card after " + absolute(name)};
+		if (auto f = check_space(0)) return f;
 		if (::syscall(SYS_renameat2, stage.fd, temp.c_str(), parent.dir.fd, parent.base.c_str(), RENAME_NOREPLACE) != 0)
 			return errno_failure("rename", name, errno);
 		published = true;
@@ -428,11 +438,7 @@ private:
 		if (received_ > target_->capacity) return fail({"space", absolute(name_) + " outgrew the free space"});
 		if (received_ - checked_ >= space_check) {
 			checked_ = received_;
-			// The rest of the body and what is received but not yet on the card (the current chunk included).
-			std::uint64_t written = target_->writer->written();
-			std::uint64_t still = (length_ && *length_ > received_ ? *length_ - received_ : 0) +
-			                      (received_ > written ? received_ - written : 0);
-			if (!target_->room_for(still)) return fail({"space", "the card filled up during the upload of " + absolute(name_)});
+			if (auto f = target_->check_space(std::max(received_, length_.value_or(0)))) return fail(f);
 		}
 		if (auto error = target_->writer->write(chunk)) fail(write_failure(name_, error));
 	}

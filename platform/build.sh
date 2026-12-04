@@ -8,7 +8,7 @@
 #   fetch      download and verify every input in sources.lock
 #   fetch-web  download and verify only the Node and pnpm archives
 #   fetch-firmware  download and verify only the board firmware inputs
-#   toolchain  Buildroot 2026.08.2: cross toolchain, host tools, initramfs userland
+#   toolchain  Buildroot 2026.11: cross toolchain, host tools, initramfs userland
 #   kernel     Linux 7.3.7 with kernel/*.patch and kernel/config
 #              (NANOKVM_KERNEL_PROFILE=debug adds kernel/config-debug.fragment)
 #   modules    out-of-tree modules; stage /lib/modules like nanokvm-kmod
@@ -288,7 +288,7 @@ toolchain() {
     else
         rm -rf "$br" "$bo"
         mkdir -p "$br"
-        tar -xf "$dl/buildroot-2026.08.2.tar.xz" -C "$br" --strip-components=1
+        tar -xf "$dl/buildroot-2026.11.tar.xz" -C "$br" --strip-components=1
         for patch in "$repo"/firmware/buildroot/source-patches/*.patch; do
             patch -s --batch --forward --fuzz=0 -d "$br" -p1 < "$patch"
         done

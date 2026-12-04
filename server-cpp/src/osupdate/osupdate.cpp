@@ -1003,6 +1003,16 @@ std::optional<UpdateLock> lock_community_db(Error &error)
 
 } // namespace
 
+Error activate_alpine_transition(const AlpineTransition &transition)
+{
+	Error err;
+	auto db_lock = lock_community_db(err);
+	if (!db_lock) return err;
+	if (files::read(repositories_path) != transition.original || repository_lists() != transition.extra)
+		return "repositories changed during upgrade planning; check again";
+	return write_repositories(transition.updated);
+}
+
 Error set_channel(const std::string &channel)
 {
 	if (channel != "stable" && channel != "beta") return "invalid update channel";

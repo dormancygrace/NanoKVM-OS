@@ -20,6 +20,13 @@ bool prerelease(const std::string &version);
 // CheckUpdates' context: 2 * noticeTimeout + 10 s.
 inline constexpr auto check_timeout = std::chrono::seconds(130);
 
+struct AlpineTransition {
+	std::string original, updated, extra, old_feed, new_feed, version;
+};
+// The 5.0.2 bridge probes only the official next feed for the selected channel.
+std::optional<AlpineTransition> alpine_transition(bool network, apkrun::Clock::time_point deadline);
+Error activate_alpine_transition(const AlpineTransition &transition);
+
 Error write_repositories(const std::string &data);
 Error save_notice(const UpdateNotice &n);
 Error save_apk_status_idle();

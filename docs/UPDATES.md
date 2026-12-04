@@ -14,6 +14,14 @@ flashing a full SD image is a separate operation that replaces the card.
 3. Reboot when prompted. Future Stable and Beta updates stay on 5.x.
    Returning to 4.x requires writing a 4.x image to the SD card.
 
+## Updating from 5.0.1 to 5.1
+
+On Stable, install 5.0.2 through **Settings → System → Updates** first. This
+maintenance update runs on Alpine 3.24. Once 5.1 is available, check again and
+install it from the same page, then reboot when prompted. The second install
+moves the standard OS and Alpine repositories to 3.25. The add-on repository
+keeps its own branch. Testing follows the same process using the Testing feed.
+
 ## Updating an existing installation
 
 Read the [current release notes](https://github.com/dormancygrace/NanoKVM-OS/releases/latest).

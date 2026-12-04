@@ -159,6 +159,53 @@ const std::vector<std::string> component_order{"nanokvm",       "nanokvm-release
 
 } // namespace
 
+std::optional<AlpineTransition> alpine_transition(bool network, apkrun::Clock::time_point deadline)
+{
+	auto data = files::read(repositories_path);
+	if (!data) return std::nullopt;
+	AlpineTransition next;
+	next.original = *data;
+	next.extra = repository_lists();
+	ChannelStatus channel;
+	std::string branch;
+	int pos = channel_line(*data, next.extra, branch, channel);
+	if (pos < 0 || branch != "v3.24") return std::nullopt;
+	auto lines = split(*data, "\n");
+	next.old_feed = trim_space(lines[pos]);
+	next.new_feed = next.old_feed;
+	next.new_feed.replace(next.new_feed.find("/v3.24/"), 7, "/v3.25/");
+	lines[pos] = next.new_feed;
+	// Only rewrite the two stock Alpine repositories. Retain local repositories,
+	// add-ons, comments and the user's Stable/Testing selection.
+	const std::string mirror = "https://dl-cdn.alpinelinux.org/alpine/";
+	for (const auto *component : {"main", "community"}) {
+		unsigned count = 0;
+		for (auto &line : lines) {
+			if (trim_space(line) != mirror + "v3.24/" + component) continue;
+			line = mirror + "v3.25/" + component;
+			++count;
+		}
+		if (count != 1) return std::nullopt;
+	}
+	next.updated = gostr::join(lines, "\n");
+	if (!files::mkdir_all(notice_cache_dir, 0755).empty()) return std::nullopt;
+	bool ok = false;
+	auto args = notice_args({next.new_feed}, {network ? "--cache-max-age=0" : "--no-network",
+	                                          "search", "--exact", "nanokvm-release"});
+	auto result = run_notice_apk(args, deadline, ok);
+	if (!ok) return std::nullopt;
+	for (const auto &line : split(result, "\n")) {
+		std::string name, version;
+		if (!detail::apk_package_version(trim_space(line), name, version) || name != "nanokvm-release") continue;
+		if (!version.starts_with("5.") || compare_apk_versions(version, "5.1.0_beta0") < 0 ||
+		    (channel.channel == "stable" && prerelease(version))) continue;
+		next.version = version;
+		return next;
+	}
+	return std::nullopt;
+}
+
+
 bool notice_enabled()
 {
 	struct stat st{};
@@ -272,6 +319,10 @@ Error check_updates(bool network)
 	else if (n.checked_at == 0) return "";
 	Error err;
 	auto repos = nanokvm_repositories(err);
+	if (repos) {
+		if (auto next = alpine_transition(network, deadline))
+			std::replace(repos->begin(), repos->end(), next->old_feed, next->new_feed);
+	}
 	if (repos && repos->empty()) {
 		n.state = "unavailable";
 		n.message = "no NanoKVM repository is configured";

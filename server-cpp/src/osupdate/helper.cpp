@@ -151,9 +151,16 @@ Error run_apk(const std::string &action)
 			return finish("select Stable with a prerelease installed before rolling back");
 	}
 	auto deadline = apkrun::Clock::now() + std::chrono::minutes(30);
+	auto next = action == "rollback" ? std::nullopt : alpine_transition(true, deadline);
+	const std::string preview = std::string(apk_state_dir) + "/alpine-transition.repositories";
+	bool use_preview = next.has_value();
+	if (next) {
+		if (auto e = write_atomic(preview, next->updated + "\n" + next->extra, 0600); !e.empty()) return finish(e);
+	}
 	auto command = [&](std::vector<std::string> args) {
 		apkrun::Cmd cmd;
 		cmd.path = apk_executable;
+		if (use_preview) args.insert(args.begin(), "--repositories-file=" + preview);
 		cmd.args = std::move(args);
 		cmd.deadline = deadline;
 		return cmd;
@@ -167,6 +174,24 @@ Error run_apk(const std::string &action)
 		// from being checked.
 		if (action == "check") (void)check_updates(true);
 		return finish("APK index refresh failed: " + e);
+	}
+	if (next) {
+		auto plan = apkrun::combined_output(command({"upgrade", "--no-self-upgrade", "--simulate"}));
+		if (!plan.ok) return finish("Alpine 3.25 upgrade plan failed: " + gostr::trim_space(plan.output));
+		bool os = false, alpine = false;
+		for (const auto &line : gostr::split(plan.output, "\n")) {
+			std::string step, name, change;
+			if (!detail::parse_apk_step(line, step, name, change) || step != "Upgrading") continue;
+			if (name == "nanokvm-release" && change.ends_with(" -> " + next->version)) os = true;
+			if (name == "alpine-release" && change.find(" -> 3.25.") != std::string::npos) alpine = true;
+		}
+		if (!os || !alpine) return finish("package selections block the NanoKVM OS upgrade to Alpine 3.25");
+		if (action == "install") {
+			// Persist before apk can replace this helper. An interrupted transaction
+			// can then retry against the same signed repositories after a reboot.
+			if (auto e = activate_alpine_transition(*next); !e.empty()) return finish(e);
+			use_preview = false;
+		}
 	}
 	if (rollback_constraint_installed())
 		if (auto e = run({"del", constraint}); !e.empty()) return finish("cannot clear interrupted rollback constraint: " + e);

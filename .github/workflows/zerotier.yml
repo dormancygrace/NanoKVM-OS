@@ -21,6 +21,8 @@ on:
       - platform/sources.lock
       - platform/build.sh
       - firmware/alpine/packages/nanokvm-zerotier/**
+      - platform/modules/hwcrypto/hwcrypto.h
+      - firmware/cpu/go-crypto-c906/gen_ghash_table.py
       - scripts/build-zerotier-addon.py
       - scripts/nanokvm_cpu_profile.py
       - platform/cpu-profile.json
@@ -65,7 +67,8 @@ jobs:
             platform/build.sh -o "$RUNNER_TEMP/out-$2" toolchain-id
             git ls-files -s firmware/alpine/packages/nanokvm-zerotier scripts/build-zerotier-addon.py \
               scripts/nanokvm_cpu_profile.py scripts/addon_packages.py scripts/pages_store.py \
-              scripts/next-addon-revision.py .github/workflows/zerotier.yml .github/actions/prepare-build
+              scripts/next-addon-revision.py platform/modules/hwcrypto/hwcrypto.h \
+              firmware/cpu/go-crypto-c906/gen_ghash_table.py .github/workflows/zerotier.yml .github/actions/prepare-build
           )
           git worktree add -q --detach "$RUNNER_TEMP/base" "$BASE"
           fingerprint "$GITHUB_WORKSPACE" head > "$RUNNER_TEMP/head.inputs"
@@ -169,7 +172,7 @@ jobs:
         run: |
           a=$RUNNER_TEMP/addon
           t=$RUNNER_TEMP/check
-          PATCH_SHA512=$(sha512sum firmware/alpine/packages/nanokvm-zerotier/0001-fix-gcc-build-diagnostics.patch | cut -d ' ' -f 1)
+          PATCH_SHA512=$(cd firmware/alpine/packages/nanokvm-zerotier && sha512sum -- *.patch)
           export PATCH_SHA512
           docker run --rm -v "$a:$a" -v "$t:$t:ro" -v "$PWD/scripts:/scripts:ro" -e VERSION -e REVISION -e SOURCE_URL -e PATCH_SHA512 alpine:3.24 sh -euc '
             apk add --no-cache alpine-keys file python3 qemu-riscv64 > /dev/null
@@ -187,6 +190,7 @@ jobs:
             [ "$(readlink "$d/usr/sbin/zerotier-cli")" = zerotier-one ]
             test -x "$d/etc/init.d/zerotier-one"
             test -s "$d/usr/share/licenses/nanokvm-zerotier/LICENSE-MPL.txt"
+            test -s "$d/usr/share/licenses/nanokvm-zerotier/ghash-c906.LICENSE"
             grep -q "Permission is hereby granted" "$d/usr/share/licenses/nanokvm-zerotier/cpp-httplib.LICENSE"
             if grep -q EmbeddedNetworkController "$d/usr/sbin/zerotier-one"; then
               echo "the non-free controller is built in" >&2; exit 1
@@ -196,8 +200,17 @@ jobs:
           record = json.load(open(sys.argv[1]))
           assert record["packaging"] == os.environ["SOURCE_URL"], record
           assert record["package_version"] == os.environ["VERSION"] + "-r" + os.environ["REVISION"], record
-          assert record["modifications"] == "0001-fix-gcc-build-diagnostics.patch", record
-          assert record["patch_sha512"] == os.environ["PATCH_SHA512"], record
+          assert record["modifications"] == [
+              "0001-fix-gcc-build-diagnostics.patch",
+              "0001-aes-ctr-hwcrypto.patch", "0002-join-control-plane-threads.patch",
+              "0003-table-ghash-c906.patch", "0004-batch-gmac-final-blocks.patch"
+          ], record
+          digests = dict(reversed(line.split()) for line in os.environ["PATCH_SHA512"].splitlines())
+          assert record["patch_sha512"] == digests, record
+          assert set(record["modifications"]) == set(digests), record
+          assert record["extra_sources"] == [
+              "platform/modules/hwcrypto/hwcrypto.h", "firmware/cpu/go-crypto-c906/gen_ghash_table.py"
+          ], record
           assert "ZT_NONFREE=0" in record["build"], record
           PY
             rv=$(mktemp -d)

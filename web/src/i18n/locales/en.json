@@ -967,6 +967,7 @@
     "imageOrTorrentRequired": "Select an ISO or IMG image or a .torrent file",
     "torrentTooLarge": "The .torrent file is too large",
     "torrentChoose": "The torrent has several images. Choose which to download:",
+    "torrentVerifying": "Checking saved pieces…",
     "torrentMetadata": "Fetching torrent metadata…",
     "torrentWaiting": "Waiting for a choice",
     "torrentPeers": "Peers: {{connected}} connected, {{sending}} sending",

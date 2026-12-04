@@ -1,0 +1,43 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] expose file information before adding a torrent
+
+The image downloader selects files before verification starts. Keep internal
+metainfo and fmt types within libtransmission.
+
+--- a/libtransmission/transmission.h
++++ b/libtransmission/transmission.h
+@@ -817,6 +817,11 @@
+ 
+ tr_torrent_metainfo const* tr_ctorGetMetainfo(tr_ctor const* ctor);
+ 
++/** Inspect parsed metainfo before adding the torrent. File names are owned by the ctor. */
++uint32_t tr_ctorPieceSize(tr_ctor const* ctor);
++tr_file_index_t tr_ctorFileCount(tr_ctor const* ctor);
++char const* tr_ctorFileInfo(tr_ctor const* ctor, tr_file_index_t file, uint64_t* length);
++
+ /** @brief Set the constructor's metainfo from a raw benc already in memory */
+ bool tr_ctorSetMetainfo(tr_ctor* ctor, char const* metainfo, size_t len, tr_error* error);
+ 
+--- a/libtransmission/torrent-ctor.cc
++++ b/libtransmission/torrent-ctor.cc
+@@ -210,3 +210,20 @@
+     auto const& metainfo = ctor->metainfo();
+     return std::empty(metainfo.info_hash_string()) ? nullptr : &metainfo;
+ }
++
++uint32_t tr_ctorPieceSize(tr_ctor const* ctor)
++{
++    return ctor->metainfo().piece_size();
++}
++
++tr_file_index_t tr_ctorFileCount(tr_ctor const* ctor)
++{
++    return static_cast<tr_file_index_t>(ctor->metainfo().file_count());
++}
++
++char const* tr_ctorFileInfo(tr_ctor const* ctor, tr_file_index_t file, uint64_t* length)
++{
++    auto const& info = ctor->metainfo();
++    *length = info.file_size(file);
++    return info.file_subpath(file).c_str();
++}

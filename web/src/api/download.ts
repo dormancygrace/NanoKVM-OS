@@ -54,6 +54,8 @@ type ImageDownloadStatus = {
   torrent?: boolean;
   // A torrent's metadata is being fetched (before its files are known).
   metadata?: boolean;
+  // The helper is verifying saved pieces before fetching the missing ones.
+  verifying?: boolean;
   // A torrent's swarm: connected peers, those sending to us, the most seeders a tracker knows of (-1: unknown).
   peers?: TorrentPeers;
   // The images of a torrent that offers several, while it waits for a choice.

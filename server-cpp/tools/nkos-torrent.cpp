@@ -9,16 +9,19 @@
 //                                     characters as ?)
 //   files                             end of the list; then the server answers on stdin:
 //   < start INDEX...                  download these files only
+//   < resume INDEX...                 first verify existing pieces on disk, then fetch what is missing
 //   progress HAVE TOTAL DOWN UP PEERS  every second: verified bytes of those files, their length, B/s, connected peers
+//                                     with a trailing "checking" while verifying the saved pieces on resume
 //   peers CONNECTED SENDING SEEDS     when they change, from the metadata on: connected peers, those (and web seeds)
 //                                     sending to us, the most seeders a tracker knows of (-1: none knows)
 //   done INDEX PATH                   for each file once all are complete and every piece verified: where it lies
-//   error TEXT                        and the exit status is 1
+//   error TEXT                        a terminal error; exit status 1
+//   retry TEXT                        a temporary failure; keep the checkpoint and exit with status 1
 //
 // Nothing is written below WORK_DIR before the server's start: a magnet link's metadata is fetched in a session of
 // its own with the download directory in STATE_DIR (the server puts it on a tmpfs). The metainfo that arrived is
-// copied into memory and that session closed (libtransmission removes a torrent and its .torrent file on its own
-// thread, after the call returns); the download opens, paused, in a new session from the copy. The session uploads
+// copied to STATE_DIR/source.torrent for the server to save. A new session adds the torrent after the server
+// selects files. Transmission hashes existing data before it starts requesting pieces. The session uploads
 // at most UPLOAD_KBPS while it downloads (peers expect it), forwards no
 // router port (UPnP and NAT-PMP off), allocates no file space ahead and fetches the pieces in order (the image card
 // may be exFAT, which has no sparse files) and stops at completion: no seeding. The files not chosen, which only
@@ -53,9 +56,9 @@ void say(const std::string &line)
 	std::fflush(stdout);
 }
 
-[[noreturn]] void fail(const std::string &text)
+[[noreturn]] void fail(const std::string &text, bool retryable = false)
 {
-	say("error " + text);
+	say((retryable ? "retry " : "error ") + text);
 	std::exit(1);
 }
 
@@ -99,7 +102,7 @@ tr_variant settings(const std::string &download_dir, long upload_kbps)
 }
 
 // A torrent from a magnet link, or from metainfo (the bytes of a .torrent file).
-tr_torrent *add(tr_session *session, const std::string &source, bool metainfo, bool paused, const char *dir)
+tr_ctor *make_ctor(tr_session *session, const std::string &source, bool metainfo, const char *dir)
 {
 	tr_ctor *ctor = tr_ctorNew(session);
 	tr_error error;
@@ -109,8 +112,13 @@ tr_torrent *add(tr_session *session, const std::string &source, bool metainfo, b
 		tr_ctorFree(ctor);
 		fail(std::string(metainfo ? "invalid torrent file: " : "invalid magnet link: ") + std::string(error.message()));
 	}
-	tr_ctorSetPaused(ctor, TR_FORCE, paused);
+	tr_ctorSetPaused(ctor, TR_FORCE, false);
 	tr_ctorSetDownloadDir(ctor, TR_FORCE, dir);
+	return ctor;
+}
+
+tr_torrent *add(tr_ctor *ctor)
+{
 	tr_torrent *duplicate = nullptr;
 	tr_torrent *tor = tr_torrentNew(ctor, &duplicate);
 	tr_ctorFree(ctor);
@@ -157,11 +165,11 @@ int main(int argc, char **argv)
 	std::string metainfo;
 	if (magnet) {
 		tr_session *meta = tr_sessionInit(state, false, settings(meta_dir, upload_kbps));
-		tr_torrent *tor = add(meta, source, false, false, meta_dir.c_str());
+		tr_torrent *tor = add(make_ctor(meta, source, false, meta_dir.c_str()));
 		int last = -1;
 		while (!tr_torrentHasMetadata(tor)) {
 			const tr_stat *st = tr_torrentStat(tor);
-			if (st->error == TR_STAT_LOCAL_ERROR) fail(printable(st->errorString));
+			if (st->error == TR_STAT_LOCAL_ERROR) fail(printable(st->errorString), true);
 			int pct = static_cast<int>(st->metadataPercentComplete * 100);
 			if (pct != last) say("metadata " + std::to_string(last = pct));
 			say_peers(tor, st);
@@ -174,31 +182,36 @@ int main(int argc, char **argv)
 		}
 		tr_torrentRemove(tor, true, nullptr, nullptr);
 		tr_sessionClose(meta, 3);
-		if (metainfo.empty()) fail("the metadata could not be kept");
+		if (metainfo.empty()) fail("missing torrent metadata");
+		if (!tr_file_save(state + "/source.torrent", metainfo)) fail("the metadata could not be kept", true);
 	} else {
 		metainfo = read_all(source);
 		if (metainfo.empty()) fail("the torrent file cannot be read");
 	}
 
 	tr_setUnwantedFilesDir((state + "/unwanted").c_str());
-	tr_session *session = tr_sessionInit(state, false, settings(meta_dir, upload_kbps));
-	tr_torrent *tor = add(session, metainfo, true, true, work.c_str());
-	say("pieces " + std::to_string(tr_torrentView(tor).piece_size));
-	const auto count = static_cast<tr_file_index_t>(tr_torrentFileCount(tor));
+	auto config = settings(meta_dir, upload_kbps);
+	tr_variantDictAddStr(&config, TR_KEY_torrent_added_verify_mode, "full");
+	tr_session *session = tr_sessionInit(state, false, config);
+	tr_ctor *ctor = make_ctor(session, metainfo, true, work.c_str());
+	say("pieces " + std::to_string(tr_ctorPieceSize(ctor)));
+	const auto count = tr_ctorFileCount(ctor);
 	std::vector<tr_file_index_t> all(count);
 	for (tr_file_index_t i = 0; i < count; i++) {
 		all[i] = i;
-		tr_file_view f = tr_torrentFile(tor, i);
-		say("file " + std::to_string(i) + " " + std::to_string(f.length) + " " + printable(f.name));
+		std::uint64_t length;
+		const char *name = tr_ctorFileInfo(ctor, i, &length);
+		say("file " + std::to_string(i) + " " + std::to_string(length) + " " + printable(name));
 	}
 	say("files");
 
 	std::string line;
 	for (int c; (c = std::fgetc(stdin)) != EOF && c != '\n';) line += static_cast<char>(c);
 	if (line.empty()) return 0;
-	if (line.rfind("start ", 0) != 0) fail("bad command");
+	const bool resume = line.starts_with("resume ");
+	if (!resume && !line.starts_with("start ")) fail("bad command");
 	std::vector<tr_file_index_t> chosen;
-	for (const char *p = line.c_str() + 6; *p;) {
+	for (const char *p = line.c_str() + (resume ? 7 : 6); *p;) {
 		char *end = nullptr;
 		unsigned long index = std::strtoul(p, &end, 10);
 		if (end == p || index >= count) fail("bad command");
@@ -207,26 +220,29 @@ int main(int argc, char **argv)
 		while (*p == ' ') p++;
 	}
 	if (chosen.empty()) fail("bad command");
-	tr_torrentSetFileDLs(tor, all.data(), count, false);
-	tr_torrentSetFileDLs(tor, chosen.data(), static_cast<tr_file_index_t>(chosen.size()), true);
-	tr_torrentStart(tor);
+	// Adding the torrent queues a hash check and starts peer requests once it finishes. Set the wanted mask
+	// before adding so shared-piece neighbours are verified in the unwanted directory.
+	tr_ctorSetFilesWanted(ctor, all.data(), count, false);
+	tr_ctorSetFilesWanted(ctor, chosen.data(), static_cast<tr_file_index_t>(chosen.size()), true);
+	tr_torrent *tor = add(ctor);
 
 	for (;;) {
 		sleep_ms(1000);
 		const tr_stat *st = tr_torrentStat(tor);
-		if (st->error == TR_STAT_LOCAL_ERROR) fail(printable(st->errorString));
+		if (st->error == TR_STAT_LOCAL_ERROR) fail(printable(st->errorString), true);
 		std::uint64_t have = 0, length = 0;
 		for (auto i : chosen) {
 			tr_file_view f = tr_torrentFile(tor, i);
 			have += f.have;
 			length += f.length;
 		}
+		const bool checking = st->activity == TR_STATUS_CHECK || st->activity == TR_STATUS_CHECK_WAIT;
 		say("progress " + std::to_string(have) + " " + std::to_string(length) + " " +
 		    std::to_string(static_cast<long long>(st->pieceDownloadSpeed_KBps * 1000)) + " " +
 		    std::to_string(static_cast<long long>(st->pieceUploadSpeed_KBps * 1000)) + " " +
-		    std::to_string(st->peersConnected));
+		    std::to_string(st->peersConnected) + (resume && checking ? " checking" : ""));
 		say_peers(tor, st);
-		if (length > 0 && have == length && st->leftUntilDone == 0) break;
+		if (!checking && length > 0 && have == length && st->leftUntilDone == 0) break;
 	}
 	std::vector<std::string> paths;
 	for (auto i : chosen) paths.push_back(tr_torrentFindFile(tor, i));

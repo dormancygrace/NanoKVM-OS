@@ -247,6 +247,7 @@ type MenuItemProps = {
   // Outside a toolbar: the title is shown beside the icon, and className
   // gives the trigger its size and shape.
   label?: boolean;
+  labelDetail?: string;
   // where the popover opens, when not below the trigger
   placement?: PopoverProps['placement'];
 };
@@ -262,6 +263,7 @@ export const MenuItem = ({
   onOpenChange,
   onIntent,
   label = false,
+  labelDetail,
   placement: fixedPlacement
 }: MenuItemProps) => {
   const isBigScreen = useMediaQuery('(min-width: 640px)');
@@ -350,6 +352,7 @@ export const MenuItem = ({
       <div
         role="button"
         aria-label={title}
+        aria-description={label ? labelDetail : undefined}
         onClick={releasePointerMenuFocus}
         onPointerEnter={disabled ? undefined : onIntent}
         onFocus={disabled ? undefined : onIntent}
@@ -375,7 +378,16 @@ export const MenuItem = ({
         )}
       >
         {icon}
-        {label && <span className="truncate">{title}</span>}
+        {label && (
+          <span className="min-w-0">
+            <span className="block truncate">{title}</span>
+            {labelDetail && (
+              <span className="text-fg-muted block truncate text-xs leading-tight font-normal tabular-nums">
+                {labelDetail}
+              </span>
+            )}
+          </span>
+        )}
       </div>
     </MenuTooltip>
   );

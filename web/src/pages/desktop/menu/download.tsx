@@ -167,9 +167,9 @@ export const DownloadImage = ({
     } else {
       setKeyboardLock({ source: 'download-popover', locked: false });
 
-      // Keep monitoring an active remote download after the popover closes so
-      // completion can still refresh an already-open image list.
-      const transferActive = remoteDownloadActive.current || fileUploadActive.current;
+      // The server can also report a file upload started in another tab.
+      const transferActive =
+        transferring || remoteDownloadActive.current || fileUploadActive.current;
       if (!transferActive) {
         setInput('');
         setSha256sum('');

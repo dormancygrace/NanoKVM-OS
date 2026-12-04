@@ -247,6 +247,7 @@ inline std::string image_curl_path = "/usr/bin/curl";
 // in image_directory where the pieces land until the image is complete (hidden: the image list skips it).
 inline std::string torrent_tool = "/usr/sbin/nkos-torrent";
 inline std::string torrent_state_dir = "/run/nanokvm-torrent";
+inline std::string torrent_job_dir = "/var/lib/nanokvm-torrent";
 inline std::string torrent_work_name = ".nanokvm-torrent";
 // Peers expect uploads from a downloader; this caps them (KB/s). Nothing is seeded after completion.
 inline constexpr int torrent_upload_kbps = 100;

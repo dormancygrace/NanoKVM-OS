@@ -56,7 +56,7 @@ The image downloader also takes a magnet link (in the URL field) or a .torrent f
 runs `nkos-torrent`, a helper on Transmission's libtransmission, as a child process like curl: at nice 10, killed
 with the server, and gone when the download ends. A torrent that crashes the engine does not take the server down.
 
-- Nothing reaches the card before the checks. A magnet link's metadata arrives in a session of its own on the
+- Image data reaches the card only after the selection and space checks. A magnet link's metadata arrives in a session of its own on the
   tmpfs (`/run/nanokvm-torrent`); the helper keeps a copy of it in memory, closes that session and opens the
   download, paused, from the copy. The images are the torrent's .iso files and its .img files of whole 512-byte
   sectors, empty ones left out. With one, it is taken; with several, the status lists them (index, path, size)
@@ -83,7 +83,10 @@ with the server, and gone when the download ends. A torrent that crashes the eng
 - No port is opened on the router (UPnP and NAT-PMP are off) and the firewall is unchanged: peers the device
   contacts serve it; incoming connections arrive only where the network already lets them in. Files are written
   without preallocation (the card may be exFAT).
-- A download does not continue after a restart of the server: startup removes its partial files and session.
+- After a server restart or device reboot, the downloader restores the selected files and optional SHA-256
+  from a private checkpoint in `/var/lib/nanokvm-torrent`. Transmission verifies the pieces on disk before
+  contacting peers for missing data. An incomplete or corrupt piece is downloaded again, including a boundary
+  piece whose skipped bytes were on tmpfs. Cancelling the download discards the checkpoint and partial files.
 
 ## Browser-mounted ISO reads
 

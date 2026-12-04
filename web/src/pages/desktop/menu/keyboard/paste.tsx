@@ -22,7 +22,7 @@ export const Paste = () => {
   const [isReadingClipboard, setIsReadingClipboard] = useState(false);
   const [langue, setLangue] = useState(() => {
     const saved = storage.getPasteLayout();
-    return ['en', 'de', 'fr', 'ru', 'es', 'ja'].includes(saved) ? saved : 'en';
+    return ['en', 'en-GB', 'de', 'fr', 'ru', 'es', 'ja'].includes(saved) ? saved : 'en';
   });
   const [speed, setSpeed] = useState(storage.getPasteSpeed);
   const [status, setStatus] = useState<InputStatus>('');
@@ -33,6 +33,7 @@ export const Paste = () => {
 
   const languages = [
     { value: 'en', label: t('keyboard.dropdownEnglish') },
+    { value: 'en-GB', label: t('keyboard.dropdownEnglishUK') },
     { value: 'de', label: t('keyboard.dropdownGerman') },
     { value: 'fr', label: t('keyboard.dropdownFrench') },
     { value: 'ru', label: t('keyboard.dropdownRussian') },
@@ -71,78 +72,11 @@ export const Paste = () => {
     }
   }
 
-  // Extended RU → EN translation including punctuation
-  function translateRuToEnWithPunctuation(value: string): string {
-    const letterMap: Record<string, string> = {
-      ё: '`',
-      й: 'q',
-      ц: 'w',
-      у: 'e',
-      к: 'r',
-      е: 't',
-      н: 'y',
-      г: 'u',
-      ш: 'i',
-      щ: 'o',
-      з: 'p',
-      х: '[',
-      ъ: ']',
-      ф: 'a',
-      ы: 's',
-      в: 'd',
-      а: 'f',
-      п: 'g',
-      р: 'h',
-      о: 'j',
-      л: 'k',
-      д: 'l',
-      ж: ';',
-      э: "'",
-      я: 'z',
-      ч: 'x',
-      с: 'c',
-      м: 'v',
-      и: 'b',
-      т: 'n',
-      ь: 'm',
-      б: ',',
-      ю: '.'
-    };
-
-    const punctuationMap: Record<string, string> = {
-      '"': '@',
-      '№': '#',
-      ';': '$',
-      ':': '^',
-      '?': '&',
-      Ё: '~',
-      '/': '|',
-      '.': '/',
-      ',': '?'
-    };
-
-    return Array.from(value)
-      .map((ch) => {
-        const lower = ch.toLowerCase();
-        if (letterMap[lower]) {
-          const translated = letterMap[lower];
-          return ch === lower ? translated : translated.toUpperCase();
-        }
-        if (punctuationMap[ch]) {
-          return punctuationMap[ch];
-        }
-        return ch;
-      })
-      .join('');
-  }
-
   function submit() {
     if (isLoading || !inputValue) return;
     setIsLoading(true);
 
-    const textToSend = langue === 'ru' ? translateRuToEnWithPunctuation(inputValue) : inputValue;
-
-    paste(textToSend, langue, speed)
+    paste(inputValue, langue, speed)
       .then((rsp) => {
         if (rsp.code !== 0) {
           setErrMsg(rsp.msg);
@@ -171,25 +105,28 @@ export const Paste = () => {
     const isRussian = selectedLangue === 'ru';
     const isFrench = selectedLangue === 'fr';
     const isSpanish = selectedLangue === 'es';
+    const isUK = selectedLangue === 'en-GB';
 
     for (const ch of value) {
       const code = ch.codePointAt(0) ?? 0;
 
       if (isRussian) {
-        // For Russian language, allow Cyrillic letters and special characters
-        // that can be typed on Russian keyboard (but not English letters)
+        // Cyrillic letters, digits and the punctuation of the Russian layout: no Latin letters. The server names
+        // any character the layout has no key for.
         if (
-          (code >= 0x0410 && code <= 0x042f) || // (А-Я)
-          (code >= 0x0430 && code <= 0x044f) || // (а-я)
-          code === 0x0401 || // (Ё)
-          code === 0x0451 || // (ё)
-          (code >= 0x20 &&
-            code <= 0x7e &&
-            !(code >= 0x41 && code <= 0x5a) &&
-            !(code >= 0x61 && code <= 0x7a)) // Special chars, digits, space, but not English letters
+          (code >= 0x0410 && code <= 0x044f) ||
+          code === 0x0401 ||
+          code === 0x0451 ||
+          code === 0x2116 ||
+          ch === '\n' ||
+          ch === '\t' ||
+          /[0-9 !"%:?*()_=+\\/.,;-]/.test(ch)
         ) {
           continue;
         }
+        return false;
+      } else if (isUK) {
+        if (code <= 0x7f || ch === '£' || ch === '¬' || ch === '€') continue;
         return false;
       } else if (isFrench || isSpanish) {
         // For French and Spanish, allow ASCII and Latin-1/Extended accented characters

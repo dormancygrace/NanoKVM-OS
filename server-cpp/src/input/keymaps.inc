@@ -1,5 +1,6 @@
 // a96b2f64 imported the US layout and the German, French and Spanish overrides from server/service/hid/paste.go.
-// 78bb98ad added the Japanese JIS overrides. Entries are {modifiers, HID usage} in assignment order.
+// 78bb98ad added the Japanese JIS overrides. The UK overrides follow xkb's gb(basic), the Russian layout xkb's
+// ru(winkeys), which is Windows' Russian. Entries are {modifiers, HID usage} in assignment order.
 
 const std::vector<std::pair<char32_t, KeyChar>> us_map = {
 	{0x0061, {0x00, 4}},
@@ -297,6 +298,95 @@ const std::vector<std::pair<char32_t, KeyChar>> ja_map = {
 	{0x007c, {0x02, 137}},  // | Shift+Yen
 };
 
+// UK (ISO 105 keys): " £ @ move, # ~ have the key left of Enter (Non-US #), \ | the key left of Z (Non-US \).
+const std::vector<std::pair<char32_t, KeyChar>> gb_map = {
+	{0x0022, {0x02, 31}},   // " Shift+2
+	{0x00a3, {0x02, 32}},   // £ Shift+3
+	{0x20ac, {0x40, 33}},   // € AltGr+4
+	{0x0040, {0x02, 52}},   // @ Shift+'
+	{0x00ac, {0x02, 53}},   // ¬ Shift+`
+	{0x0023, {0x00, 50}},   // # Non-US #
+	{0x007e, {0x02, 50}},   // ~ Shift+#
+	{0x005c, {0x00, 100}},  // \ Non-US \ .
+	{0x007c, {0x02, 100}},  // | Shift+\ .
+};
+
+// Russian (ЙЦУКЕН), a whole layout: it types no Latin letter, and of the US punctuation only what is listed. The key
+// left of Z is left out: Windows puts \ / on it, xkb / |.
+const std::vector<std::pair<char32_t, KeyChar>> ru_map = {
+	{0x000a, {0x00, 40}},   // Enter
+	{0x0009, {0x00, 43}},   // Tab
+	{0x0020, {0x00, 44}},   // Space
+	{0x0031, {0x00, 30}},   {0x0032, {0x00, 31}},   {0x0033, {0x00, 32}},   {0x0034, {0x00, 33}},   {0x0035, {0x00, 34}},
+	{0x0036, {0x00, 35}},   {0x0037, {0x00, 36}},   {0x0038, {0x00, 37}},   {0x0039, {0x00, 38}},   {0x0030, {0x00, 39}},
+	{0x0021, {0x02, 30}},   // ! Shift+1
+	{0x0022, {0x02, 31}},   // " Shift+2
+	{0x2116, {0x02, 32}},   // № Shift+3
+	{0x003b, {0x02, 33}},   // ; Shift+4
+	{0x0025, {0x02, 34}},   // % Shift+5
+	{0x003a, {0x02, 35}},   // : Shift+6
+	{0x003f, {0x02, 36}},   // ? Shift+7
+	{0x002a, {0x02, 37}},   // * Shift+8
+	{0x0028, {0x02, 38}},   // ( Shift+9
+	{0x0029, {0x02, 39}},   // ) Shift+0
+	{0x002d, {0x00, 45}},   {0x005f, {0x02, 45}},   // - _
+	{0x003d, {0x00, 46}},   {0x002b, {0x02, 46}},   // = +
+	{0x005c, {0x00, 49}},   {0x002f, {0x02, 49}},   // \ / (the key above Enter)
+	{0x002e, {0x00, 56}},   {0x002c, {0x02, 56}},   // . , (US /)
+	{0x0451, {0x00, 53}},   {0x0401, {0x02, 53}},   // ё Ё (US `)
+	{0x0439, {0x00, 20}},   {0x0419, {0x02, 20}},   // й Q
+	{0x0446, {0x00, 26}},   {0x0426, {0x02, 26}},   // ц W
+	{0x0443, {0x00, 8}},    {0x0423, {0x02, 8}},    // у E
+	{0x043a, {0x00, 21}},   {0x041a, {0x02, 21}},   // к R
+	{0x0435, {0x00, 23}},   {0x0415, {0x02, 23}},   // е T
+	{0x043d, {0x00, 28}},   {0x041d, {0x02, 28}},   // н Y
+	{0x0433, {0x00, 24}},   {0x0413, {0x02, 24}},   // г U
+	{0x0448, {0x00, 12}},   {0x0428, {0x02, 12}},   // ш I
+	{0x0449, {0x00, 18}},   {0x0429, {0x02, 18}},   // щ O
+	{0x0437, {0x00, 19}},   {0x0417, {0x02, 19}},   // з P
+	{0x0445, {0x00, 47}},   {0x0425, {0x02, 47}},   // х [
+	{0x044a, {0x00, 48}},   {0x042a, {0x02, 48}},   // ъ ]
+	{0x0444, {0x00, 4}},    {0x0424, {0x02, 4}},    // ф A
+	{0x044b, {0x00, 22}},   {0x042b, {0x02, 22}},   // ы S
+	{0x0432, {0x00, 7}},    {0x0412, {0x02, 7}},    // в D
+	{0x0430, {0x00, 9}},    {0x0410, {0x02, 9}},    // а F
+	{0x043f, {0x00, 10}},   {0x041f, {0x02, 10}},   // п G
+	{0x0440, {0x00, 11}},   {0x0420, {0x02, 11}},   // р H
+	{0x043e, {0x00, 13}},   {0x041e, {0x02, 13}},   // о J
+	{0x043b, {0x00, 14}},   {0x041b, {0x02, 14}},   // л K
+	{0x0434, {0x00, 15}},   {0x0414, {0x02, 15}},   // д L
+	{0x0436, {0x00, 51}},   {0x0416, {0x02, 51}},   // ж ;
+	{0x044d, {0x00, 52}},   {0x042d, {0x02, 52}},   // э '
+	{0x044f, {0x00, 29}},   {0x042f, {0x02, 29}},   // я Z
+	{0x0447, {0x00, 27}},   {0x0427, {0x02, 27}},   // ч X
+	{0x0441, {0x00, 6}},    {0x0421, {0x02, 6}},    // с C
+	{0x043c, {0x00, 25}},   {0x041c, {0x02, 25}},   // м V
+	{0x0438, {0x00, 5}},    {0x0418, {0x02, 5}},    // и B
+	{0x0442, {0x00, 17}},   {0x0422, {0x02, 17}},   // т N
+	{0x044c, {0x00, 16}},   {0x042c, {0x02, 16}},   // ь M
+	{0x0431, {0x00, 54}},   {0x0411, {0x02, 54}},   // б ,
+	{0x044e, {0x00, 55}},   {0x042e, {0x02, 55}},   // ю .
+};
+
+// German dead keys ^ and ` (xkb de and Windows): a Space after one types the accent itself.
+const std::vector<std::pair<char32_t, KeyChar>> de_dead_key_follow = {
+	{0x005e, {0x00, 44}},
+	{0x0060, {0x00, 44}},
+};
+
+// The French dead key ^ (xkb fr and Windows): a Space after it types ^.
+const std::vector<std::pair<char32_t, KeyChar>> fr_dead_key_follow = {
+	{0x005e, {0x00, 44}},
+};
+
+// Characters a layout cannot type the same way on Windows and in xkb, refused instead of typed:
+// - ´ and ¨ are dead keys in both, but a Space after them types ´ ¨ on Windows and ' " in xkb (its Compose rules);
+// - French ~ (AltGr+2) and ` (AltGr+7), and Spanish ~ (AltGr+4), are dead keys on Windows and plain characters in
+//   xkb, so the Space a dead key needs would be typed too in xkb.
+const std::vector<char32_t> de_unsupported = {0x00b4};
+const std::vector<char32_t> fr_unsupported = {0x007e, 0x0060, 0x00a8};
+const std::vector<char32_t> es_unsupported = {0x007e, 0x00b4, 0x00a8};
+
 const std::vector<std::pair<char32_t, KeyChar>> es_dead_key_follow = {
 	{0x00e1, {0x00, 4}},
 	{0x00e9, {0x00, 8}},
@@ -310,8 +400,6 @@ const std::vector<std::pair<char32_t, KeyChar>> es_dead_key_follow = {
 	{0x00da, {0x02, 24}},
 	{0x00fc, {0x00, 24}},
 	{0x00dc, {0x02, 24}},
-	{0x00b4, {0x00, 44}},
-	{0x00a8, {0x00, 44}},
 	{0x0060, {0x00, 44}},
 	{0x005e, {0x00, 44}},
 };

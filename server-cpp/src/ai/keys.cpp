@@ -1,7 +1,6 @@
 #include "ai/keys.hpp"
 
 #include "ai/json.hpp"
-#include "input/keyboard_routes.hpp"
 
 #include <map>
 
@@ -70,8 +69,6 @@ const std::map<std::string_view, std::string_view> aliases = {
 };
 
 } // namespace
-
-bool us_char(char32_t r, std::uint8_t &mods, std::uint8_t &code) { return input::us_key(r, mods, code); }
 
 bool mcp_modifier(std::string_view name, std::uint8_t &bit)
 {

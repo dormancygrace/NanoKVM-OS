@@ -18,12 +18,6 @@ using namespace nkos;
 using namespace nkos::ai;
 namespace control = input::control;
 
-// The US layout's keys are with the keyboard routes (input/keyboard_routes.cpp), which this test does not link;
-// type_text is not among the tools it calls.
-namespace nkos::input {
-bool us_key(char32_t, std::uint8_t &, std::uint8_t &) { return false; }
-} // namespace nkos::input
-
 namespace {
 
 // The reports a caller's tools wrote, as "device:hex".

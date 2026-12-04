@@ -86,7 +86,9 @@ with the server, and gone when the download ends. A torrent that crashes the eng
 - After a server restart or device reboot, the downloader restores the selected files and optional SHA-256
   from a private checkpoint in `/var/lib/nanokvm-torrent`. Transmission verifies the pieces on disk before
   contacting peers for missing data. An incomplete or corrupt piece is downloaded again, including a boundary
-  piece whose skipped bytes were on tmpfs. Cancelling the download discards the checkpoint and partial files.
+  piece whose skipped bytes were on tmpfs. If the helper exits unexpectedly, the next server start retries
+  with the saved selection and data. A current HTTP download takes precedence on a server restart. Cancelling
+  a running torrent or failing its checksum discards the checkpoint and partial files.
 
 ## Browser-mounted ISO reads
 

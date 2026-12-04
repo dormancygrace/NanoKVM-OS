@@ -11,10 +11,12 @@
 //   < start INDEX...                  download these files only
 //   < resume INDEX...                 first verify existing pieces on disk, then fetch what is missing
 //   progress HAVE TOTAL DOWN UP PEERS  every second: verified bytes of those files, their length, B/s, connected peers
+//                                     with a trailing "checking" while verifying the saved pieces on resume
 //   peers CONNECTED SENDING SEEDS     when they change, from the metadata on: connected peers, those (and web seeds)
 //                                     sending to us, the most seeders a tracker knows of (-1: none knows)
 //   done INDEX PATH                   for each file once all are complete and every piece verified: where it lies
-//   error TEXT                        and the exit status is 1
+//   error TEXT                        a terminal error; exit status 1
+//   retry TEXT                        a temporary failure; keep the checkpoint and exit with status 1
 //
 // Nothing is written below WORK_DIR before the server's start: a magnet link's metadata is fetched in a session of
 // its own with the download directory in STATE_DIR (the server puts it on a tmpfs). The metainfo that arrived is
@@ -54,9 +56,9 @@ void say(const std::string &line)
 	std::fflush(stdout);
 }
 
-[[noreturn]] void fail(const std::string &text)
+[[noreturn]] void fail(const std::string &text, bool retryable = false)
 {
-	say("error " + text);
+	say((retryable ? "retry " : "error ") + text);
 	std::exit(1);
 }
 
@@ -167,7 +169,7 @@ int main(int argc, char **argv)
 		int last = -1;
 		while (!tr_torrentHasMetadata(tor)) {
 			const tr_stat *st = tr_torrentStat(tor);
-			if (st->error == TR_STAT_LOCAL_ERROR) fail(printable(st->errorString));
+			if (st->error == TR_STAT_LOCAL_ERROR) fail(printable(st->errorString), true);
 			int pct = static_cast<int>(st->metadataPercentComplete * 100);
 			if (pct != last) say("metadata " + std::to_string(last = pct));
 			say_peers(tor, st);
@@ -180,7 +182,8 @@ int main(int argc, char **argv)
 		}
 		tr_torrentRemove(tor, true, nullptr, nullptr);
 		tr_sessionClose(meta, 3);
-		if (metainfo.empty() || !tr_file_save(state + "/source.torrent", metainfo)) fail("the metadata could not be kept");
+		if (metainfo.empty()) fail("missing torrent metadata");
+		if (!tr_file_save(state + "/source.torrent", metainfo)) fail("the metadata could not be kept", true);
 	} else {
 		metainfo = read_all(source);
 		if (metainfo.empty()) fail("the torrent file cannot be read");
@@ -226,19 +229,20 @@ int main(int argc, char **argv)
 	for (;;) {
 		sleep_ms(1000);
 		const tr_stat *st = tr_torrentStat(tor);
-		if (st->error == TR_STAT_LOCAL_ERROR) fail(printable(st->errorString));
+		if (st->error == TR_STAT_LOCAL_ERROR) fail(printable(st->errorString), true);
 		std::uint64_t have = 0, length = 0;
 		for (auto i : chosen) {
 			tr_file_view f = tr_torrentFile(tor, i);
 			have += f.have;
 			length += f.length;
 		}
+		const bool checking = st->activity == TR_STATUS_CHECK || st->activity == TR_STATUS_CHECK_WAIT;
 		say("progress " + std::to_string(have) + " " + std::to_string(length) + " " +
 		    std::to_string(static_cast<long long>(st->pieceDownloadSpeed_KBps * 1000)) + " " +
 		    std::to_string(static_cast<long long>(st->pieceUploadSpeed_KBps * 1000)) + " " +
-		    std::to_string(st->peersConnected));
+		    std::to_string(st->peersConnected) + (resume && checking ? " checking" : ""));
 		say_peers(tor, st);
-		if (length > 0 && have == length && st->leftUntilDone == 0) break;
+		if (!checking && length > 0 && have == length && st->leftUntilDone == 0) break;
 	}
 	std::vector<std::string> paths;
 	for (auto i : chosen) paths.push_back(tr_torrentFindFile(tor, i));

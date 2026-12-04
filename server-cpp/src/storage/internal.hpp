@@ -287,6 +287,7 @@ bool curl_lost_connection(int code);
 struct TransferProgress {
 	std::int64_t bytes = 0, total = 0;
 	double bytes_per_second = 0;
+	bool verifying = false;
 	std::string percentage() const;
 };
 class TransferMeter {

@@ -35,6 +35,7 @@
 #include <format>
 #include <map>
 #include <sys/prctl.h>
+#include <sys/socket.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
@@ -582,6 +583,7 @@ std::string status_json(const std::string &status, const std::string &file, cons
 	       ",\"file\":" + gojson::quote(file) + ",\"percentage\":" + gojson::quote(percentage) +
 	       ",\"error\":" + gojson::quote(error) + ",\"torrent\":" + (torrent ? "true" : "false") +
 	       ",\"metadata\":" + (metadata ? "true" : "false") +
+	       (p.verifying ? ",\"verifying\":true" : "") +
 	       (torrent ? ",\"peers\":{\"connected\":" + std::to_string(peers.connected) + ",\"sending\":" +
 	                      std::to_string(peers.sending) + ",\"seeds\":" + std::to_string(peers.seeds) + "}"
 	                : std::string()) +
@@ -1151,7 +1153,8 @@ TorrentChild spawn_torrent(const std::vector<std::string> &args)
 	for (auto &a : argv) raw.push_back(a.data());
 	raw.push_back(nullptr);
 	int to[2] = {-1, -1}, from[2] = {-1, -1};
-	if (::pipe2(to, O_CLOEXEC) != 0) return {};
+	// Startup recovery can write before the HTTP loop installs its SIGPIPE handler.
+	if (::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, to) != 0) return {};
 	if (::pipe2(from, O_CLOEXEC) != 0) {
 		::close(to[0]);
 		::close(to[1]);
@@ -1286,7 +1289,7 @@ Error check_torrent_neighbour_room(const std::vector<TorrentFile> &files, const 
 	const auto shared = torrent_neighbours(files, chosen, piece, page_size);
 	if (shared > room)
 		return Error::of("the chosen images need " + std::to_string((shared + (1 << 20) - 1) >> 20) +
-		                 " MiB in memory for shared pieces; " + std::to_string(room >> 20) + " MiB available");
+		                 " MiB in memory for shared pieces; " + std::to_string(room >> 20) + " MiB available", "space");
 	return {};
 }
 
@@ -1322,13 +1325,16 @@ Error check_partial_tree(const std::string &work)
 {
 	namespace fs = std::filesystem;
 	std::error_code ec;
-	if (!fs::is_directory(fs::symlink_status(work, ec))) return Error::of("partial torrent directory unavailable");
+	const auto root = fs::symlink_status(work, ec);
+	if (ec) return Error::path("stat", work, ec.value());
+	if (!fs::is_directory(root)) return Error::of("invalid partial torrent directory", "invalid");
 	for (fs::recursive_directory_iterator it(work, ec), end; !ec && it != end; it.increment(ec)) {
-		auto type = it->symlink_status(ec).type();
-		if (ec || (type != fs::file_type::directory && type != fs::file_type::regular))
-			return Error::of("unexpected file in partial torrent directory");
+		struct stat st{};
+		if (::lstat(it->path().c_str(), &st) != 0) return Error::path("stat", it->path().string(), errno);
+		if (!S_ISDIR(st.st_mode) && !(S_ISREG(st.st_mode) && st.st_nlink == 1))
+			return Error::of("unexpected file in partial torrent directory", "invalid");
 	}
-	return ec ? Error::of("cannot inspect partial torrent directory") : Error{};
+	return ec ? Error::path("inspect", work, ec.value()) : Error{};
 }
 
 Error remember_torrent_selection(TorrentJob &job, const std::vector<const TorrentFile *> &chosen)
@@ -1346,12 +1352,12 @@ Error remember_torrent_selection(TorrentJob &job, const std::vector<const Torren
 
 // One download: metadata, the choice of the images, the checks of their names and of free space, then the pieces.
 // The helper writes nothing to the card before the start sent here; its partial files stay in the hidden work
-// directory, which goes away at the end. complete gets each image's name and where it lies.
+// directory across interruptions. complete gets each finished image's name and where it lies.
 Error torrent_transfer(const std::shared_ptr<Context> &ctx, const std::shared_ptr<Event> &done, const std::string &source,
                        TorrentJob &job, const std::string &work, std::vector<std::pair<std::string, std::string>> &complete)
 {
 	auto child = spawn_torrent({torrent_state_dir, work, std::to_string(torrent_upload_kbps), source});
-	if (child.pid < 0) return Error::of("start " + torrent_tool + " failed");
+	if (child.pid < 0) return Error::of("start " + torrent_tool + " failed", "interrupted");
 	auto reaped = std::make_shared<std::pair<std::mutex, bool>>();
 	reaped->second = false;
 	pid_t pid = child.pid;
@@ -1449,20 +1455,27 @@ Error torrent_transfer(const std::shared_ptr<Context> &ctx, const std::shared_pt
 				if (!resume && (err = remember_torrent_selection(job, chosen))) break;
 				set_download_progress(done, {0, size, 0});
 				start += "\n";
-				if (::write(child.in, start.data(), start.size()) != static_cast<ssize_t>(start.size()))
-					err = Error::of("the torrent helper went away");
+				for (std::size_t sent = 0; sent < start.size();) {
+					ssize_t n = ::send(child.in, start.data() + sent, start.size() - sent, MSG_NOSIGNAL);
+					if (n < 0 && errno == EINTR) continue;
+					if (n <= 0) {
+						err = Error::of("the torrent helper went away", "interrupted");
+						break;
+					}
+					sent += static_cast<std::size_t>(n);
+				}
 			} else if (word == "progress") {
 				long long have = 0, total = 0, down = 0;
 				if (std::sscanf(rest.c_str(), "%lld %lld %lld", &have, &total, &down) == 3)
-					set_download_progress(done, {have, total, static_cast<double>(down)});
+					set_download_progress(done, {have, total, static_cast<double>(down), line.ends_with(" checking")});
 			} else if (word == "done") {
 				// done INDEX PATH
 				auto space = rest.find(' ');
 				std::string index = rest.substr(0, space), path = space == std::string::npos ? "" : rest.substr(space + 1);
 				for (const auto *f : chosen)
 					if (std::to_string(f->index) == index) complete.emplace_back(go::base(f->path), path);
-			} else if (word == "error") {
-				err = Error::of("torrent: " + rest);
+			} else if (word == "error" || word == "retry") {
+				err = Error::of("torrent: " + rest, word == "retry" ? "interrupted" : "");
 			}
 		}
 		if (err) break;
@@ -1471,8 +1484,10 @@ Error torrent_transfer(const std::shared_ptr<Context> &ctx, const std::shared_pt
 	::close(child.in);
 	::close(child.out);
 	int status = 0;
-	while (::waitpid(child.pid, &status, 0) < 0 && errno == EINTR) {
-	}
+	pid_t waited;
+	do {
+		waited = ::waitpid(child.pid, &status, 0);
+	} while (waited < 0 && errno == EINTR);
 	{
 		std::lock_guard lock(reaped->first);
 		reaped->second = true;
@@ -1480,9 +1495,11 @@ Error torrent_transfer(const std::shared_ptr<Context> &ctx, const std::shared_pt
 	ctx->stop(kill_hook);
 	if (ctx->canceled()) return Error::of("context canceled", "canceled");
 	if (err) return err;
-	if (chosen.empty() || complete.size() != chosen.size())
-		return Error::of("torrent: " + go::exit_text(WIFEXITED(status) ? WEXITSTATUS(status) : -1,
-		                                             WIFEXITED(status) ? 0 : WTERMSIG(status)));
+	if (waited < 0) return Error::of("cannot wait for torrent helper", "interrupted");
+	if (!WIFEXITED(status) || WEXITSTATUS(status) != 0 || chosen.empty() || complete.size() != chosen.size())
+		return Error::of("torrent helper interrupted: " + go::exit_text(WIFEXITED(status) ? WEXITSTATUS(status) : -1,
+		                                                               WIFSIGNALED(status) ? WTERMSIG(status) : 0),
+		                 "interrupted");
 	// Only files below the work directory become images.
 	for (const auto &[name, path] : complete)
 		if (!go::clean(path).starts_with(go::clean(work) + "/")) return Error::of("torrent: a completed file is elsewhere");
@@ -1537,8 +1554,12 @@ void download_torrent_image(const std::shared_ptr<Context> &ctx, const std::shar
 		if (err && ctx->canceled()) err = Error::of("context canceled", "canceled");
 		else if (err) err = Error::of("install downloaded image " + complete[i].first + " failed: " + err.text, err.tag);
 	}
-	go::remove_all(torrent_job_dir);
-	go::remove_all(work);
+	if (ctx->canceled() && err) err = Error::of("context canceled", "canceled");
+	const bool retry = err.tag == "interrupted" || (!job.selected.empty() && (err.tag == "space" || err.sys != 0));
+	if (!retry) {
+		go::remove_all(torrent_job_dir);
+		go::remove_all(work);
+	}
 	go::remove_all(torrent_state_dir);
 	if (err.tag == "canceled") log::debug("Torrent download canceled");
 	complete_image_download(done, err);
@@ -1575,41 +1596,42 @@ std::string magnet_name(const std::string &magnet)
 	return "magnet link";
 }
 
-} // namespace
-
-void start_downloads()
+// Discard malformed metadata once. A temporarily unavailable card or unreadable checkpoint can be retried.
+std::optional<TorrentJob> load_torrent_job()
 {
-	// start_downloads runs before the HTTP service accepts new transfers.
-	::unlink(transfer_sentinel_path.c_str());
-	const std::string work = go::join(image_directory, torrent_work_name);
+	const auto work = go::join(image_directory, torrent_work_name);
 	std::string saved;
-	TorrentJob torrent;
-	auto load = go::read_file(go::join(torrent_job_dir, "job.json"), saved);
-	if (!load && !glz::read_json(torrent, saved)) {
-		if (auto e = check_partial_tree(work)) {
-			log::warn("Cannot resume torrent: {}", e.text);
-			return;
-		}
-		auto ctx = Context::make();
-		Error err;
-		auto done = begin_download(torrent.magnet.empty() ? "torrent file" : magnet_name(torrent.magnet), ctx, err);
-		if (done) {
-			set_download_torrent(done);
-			std::thread([ctx, done, torrent = std::move(torrent)] { download_torrent_image(ctx, done, torrent); }).detach();
-		}
-		return;
+	if (auto e = go::read_file(go::join(torrent_job_dir, "job.json"), saved)) {
+		if (e.sys == ENOENT) go::remove_all(work);
+		else log::warn("Cannot read saved torrent job: {}", e.text);
+		return std::nullopt;
 	}
-	if (load.sys != ENOENT) {
-		log::warn("Cannot read saved torrent job; partial files retained");
-		return;
+	TorrentJob job;
+	std::optional<std::string> checksum;
+	if (glz::read<glz::opts{.error_on_unknown_keys = false, .error_on_missing_keys = true}>(job, saved) ||
+	    (!job.magnet.empty() && !job.magnet.starts_with("magnet:")) || parse_sha256(job.sha256, checksum)) {
+		log::warn("Invalid saved torrent job; discarding checkpoint");
+		go::remove_all(torrent_job_dir);
+		return std::nullopt;
 	}
-	go::remove_all(work);
-	go::remove_all(torrent_state_dir);
+	job.sha256 = checksum ? Sha256::hex(*checksum) : std::string{};
+	if (auto e = check_partial_tree(work)) {
+		log::warn("Cannot resume torrent: {}", e.text);
+		if (e.tag == "invalid") go::remove_all(torrent_job_dir);
+		return std::nullopt;
+	}
+	return job;
+}
+
+// HTTP recovery always cleans unrelated temporary files, even when a torrent is pending.
+bool resume_http_download()
+{
 	// cleanupImageTransfers: only os.CreateTemp's exact transfer names in /data's root, never other dotfiles; the
 	// partial file of a checkpoint that can continue stays.
 	std::string keep;
 	ImageResume job;
-	if (!load_image_resume(image_resume_path, job)) {
+	Error err = load_image_resume(image_resume_path, job);
+	if (!err) {
 		struct stat st{};
 		if (::lstat(job.path.c_str(), &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0 && st.st_size < job.total) keep = job.path;
 	}
@@ -1626,34 +1648,33 @@ void start_downloads()
 		}
 	}
 	// resumeImageDownload
-	Error err = load_image_resume(image_resume_path, job);
-	if (err.sys == ENOENT) return;
+	if (err.sys == ENOENT) return false;
 	if (err) {
 		log::warn("Saved image download cannot be resumed; partial file retained");
 		::unlink(image_resume_path.c_str());
-		return;
+		return false;
 	}
 	// A partial file replaced by a symbolic link is never followed.
 	int fd = ::open(job.path.c_str(), O_RDWR | O_NOFOLLOW | O_CLOEXEC);
 	if (fd < 0) {
 		log::warn("Saved partial image is unavailable");
-		return;
+		return false;
 	}
 	struct stat st{};
 	if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 || st.st_size >= job.total) {
 		::close(fd);
 		log::warn("Saved partial image has an invalid size; file retained");
-		return;
+		return false;
 	}
 	if (::lseek(fd, 0, SEEK_END) < 0) {
 		::close(fd);
-		return;
+		return false;
 	}
 	auto ctx = Context::make();
 	auto done = begin_download(job.url, ctx, err);
 	if (!done) {
 		::close(fd);
-		return;
+		return false;
 	}
 	set_download_progress(done, {st.st_size, job.total, 0});
 	std::thread([ctx, done, job, fd]() mutable {
@@ -1671,6 +1692,27 @@ void start_downloads()
 		::unlink(image_resume_path.c_str());
 		complete_image_download(done, err);
 	}).detach();
+	return true;
+}
+
+} // namespace
+
+void start_downloads()
+{
+	::unlink(transfer_sentinel_path.c_str());
+	go::remove_all(torrent_state_dir);
+	auto torrent = load_torrent_job();
+	// A current HTTP checkpoint takes the single transfer slot ahead of an older interrupted torrent.
+	if (resume_http_download() || !torrent) return;
+	auto ctx = Context::make();
+	Error err;
+	auto done = begin_download(torrent->magnet.empty() ? "torrent file" : magnet_name(torrent->magnet), ctx, err);
+	if (!done) {
+		log::warn("Cannot resume torrent: {}", err.text);
+		return;
+	}
+	set_download_torrent(done);
+	std::thread([ctx, done, job = std::move(*torrent)]() mutable { download_torrent_image(ctx, done, std::move(job)); }).detach();
 }
 
 namespace {

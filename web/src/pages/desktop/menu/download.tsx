@@ -114,7 +114,9 @@ export const DownloadImage = ({
   const [choices, setChoices] = useState<TorrentChoice[]>([]);
   const [picked, setPicked] = useState<number[]>([]);
   const [choosing, setChoosing] = useState(false);
-  const [fetchingMetadata, setFetchingMetadata] = useState(false);
+  const [torrentPhaseLabel, setTorrentPhaseLabel] = useState<
+    'download.torrentMetadata' | 'download.torrentVerifying'
+  >();
   // Why the server refused a choice: kept apart from the log, which every status poll clears.
   const [choiceError, setChoiceError] = useState('');
   const [peers, setPeers] = useState<TorrentPeers | null>(null);
@@ -249,7 +251,15 @@ export const DownloadImage = ({
             if (isUrl) setInput(rsp.data.file);
           }
           showChoices(rsp.data.status === 'in_progress' ? (rsp.data.choices ?? []) : []);
-          setFetchingMetadata(rsp.data.status === 'in_progress' && rsp.data.metadata === true);
+          setTorrentPhaseLabel(
+            rsp.data.status !== 'in_progress'
+              ? undefined
+              : rsp.data.metadata
+                ? 'download.torrentMetadata'
+                : rsp.data.verifying
+                  ? 'download.torrentVerifying'
+                  : undefined
+          );
           setPeers(rsp.data.status === 'in_progress' ? (rsp.data.peers ?? null) : null);
           if (rsp.data.status === 'checksum_failed') {
             remoteDownloadActive.current = false;
@@ -336,6 +346,7 @@ export const DownloadImage = ({
     setIsRemoteDownloading(true);
     setStatus('in_progress');
     setLog('');
+    setTorrentPhaseLabel(undefined);
     setProgress(readTransferProgress());
     setTransferName(name);
 
@@ -467,6 +478,7 @@ export const DownloadImage = ({
     fileUploadActive.current = true;
     setIsRemoteDownloading(false);
     setLog('');
+    setTorrentPhaseLabel(undefined);
     setProgress(readTransferProgress());
     setTransferName(file.name);
 
@@ -521,8 +533,13 @@ export const DownloadImage = ({
   const percentLabel = progress.percent === null ? '—' : `${progress.percent.toFixed(1)}%`;
   const speedLabel = progress.speed === null ? null : `${transferBytes(progress.speed)}/s`;
   const labelDetail =
-    label && transferring && !fetchingMetadata && choices.length === 0
-      ? [speedLabel, progress.percent === null ? null : percentLabel].filter(Boolean).join(' · ')
+    label && transferring && choices.length === 0
+      ? [
+          torrentPhaseLabel ? t(torrentPhaseLabel) : speedLabel,
+          progress.percent === null ? null : percentLabel
+        ]
+          .filter(Boolean)
+          .join(' · ')
       : undefined;
   const progressStyle = progress.percent === null ? undefined : { width: `${progress.percent}%` };
   let filename = transferName;
@@ -684,15 +701,14 @@ export const DownloadImage = ({
           <div className="flex items-center justify-between gap-4 text-sm text-neutral-300">
             <span>
               {t(
-                fetchingMetadata
-                  ? 'download.torrentMetadata'
-                  : choices.length > 0
+                torrentPhaseLabel ??
+                  (choices.length > 0
                     ? 'download.torrentWaiting'
                     : progress.percent !== null && progress.percent >= 100
                       ? 'download.finishing'
                       : isRemoteDownloading
                         ? 'download.downloading'
-                        : 'download.uploading'
+                        : 'download.uploading')
               )}
             </span>
             <span className="tabular-nums">{percentLabel}</span>

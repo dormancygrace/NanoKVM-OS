@@ -8,6 +8,7 @@ export type LiveStatus = {
   hdmi: { enabled: boolean; viewerCount: number; signal: boolean; idleTimeout: number };
   gpio: { pwr: boolean; hdd: boolean } | null;
   input: unknown;
+  hostOs?: unknown;
   audio: { audio: boolean };
   usb: { disk?: boolean; mode?: string } | null;
   // ATX power control is on. A server from before this field omits it.

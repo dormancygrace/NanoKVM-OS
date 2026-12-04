@@ -293,10 +293,10 @@ std::string uuid4()
 }
 
 // The tab with input control, checked once on entry (and again before every press by the run).
-std::optional<std::string> owner_lease(http::Request &req, http::Response &res)
+std::optional<std::string> owner_lease(http::Request &req, http::Response &res, bool require_owner = false)
 {
 	std::string lease = req.header(lease_header);
-	if (!ws::allows_input_lease(lease)) {
+	if (!ws::allows_input_lease(lease, require_owner)) {
 		api::err(res, input_owner_code, "another session holds input control");
 		return std::nullopt;
 	}
@@ -541,7 +541,18 @@ void add_keyboard_routes(http::Router &router)
 		                      c.keyboard_max_usage, c.media, api::quote(c.keyboard_protocol)));
 	}));
 
-	// One press of a media or system key (input/media_keys.hpp), as the key sequences: for the tab with input control.
+	router.add("POST", "/api/hid/host-os", auth::guarded([](http::Request &req, http::Response &res) {
+		if (!owner_lease(req, res, true)) return;
+		bool ok = true;
+		auto params = api::Params::bind(req);
+		auto name = params ? params->string("os", ok) : std::nullopt;
+		auto os = name && ok ? media::parse_host_os(*name) : std::nullopt;
+		if (!os) return api::err(res, -1, "invalid host OS profile");
+		if (!media::set_host_os(*os)) return api::err(res, -3, "failed to save the host OS profile");
+		api::ok(res);
+	}));
+
+	// One press from the special-key panel, for the tab with input control.
 	router.add("POST", "/api/hid/media", auth::guarded([](http::Request &req, http::Response &res) {
 		auto lease = owner_lease(req, res);
 		if (!lease) return;
@@ -550,14 +561,19 @@ void add_keyboard_routes(http::Router &router)
 		std::optional<std::string> name;
 		if (params) name = params->string("key", ok);
 		if (!params || !ok || !name) return api::err(res, -1, "invalid arguments");
-		auto key = media::find(*name);
-		if (!key) return api::err(res, -2, std::format("unknown media key \"{}\"", *name));
-		if (!hid::capabilities().media)
+		auto tap = media::host_key(media::host_os(), *name);
+		if (!tap)
+			return api::err(res, -2, std::format("key \"{}\" is unavailable for the current host OS profile", *name));
+		auto capabilities = hid::capabilities();
+		if (tap->keyboard && !capabilities.keyboard)
+			return api::err(res, -2, "the USB keyboard is disabled");
+		if (!tap->keyboard && !capabilities.media)
 			return api::err(res, -2, "media and power keys need the absolute pointer of the normal USB profile: turn on the absolute pointer in Settings > USB (the legacy firmware compatibility mode has no such keys)");
 		auto run = std::make_shared<KeyRun>();
-		run->steps = {{media::press(*key), sequence_hold}, {media::release(*key)}};
-		run->final_release = media::release(*key);
-		run->reservation = run->manual->reserve(control::ReportKind::absolute_mouse, true, true, control::allow_manual);
+		run->final_release = tap->up;
+		run->steps = {{std::move(tap->down), sequence_hold}, {std::move(tap->up)}};
+		auto kind = tap->keyboard ? control::ReportKind::keyboard : control::ReportKind::absolute_mouse;
+		run->reservation = run->manual->reserve(kind, true, true, control::allow_manual);
 		if (!run->reservation) return api::err(res, -3, "HID control is busy");
 		run->owns = [lease = *lease] { return ws::allows_input_lease(lease); };
 		run->cancelled = [id = req.id] { return !http::request_open(id); };

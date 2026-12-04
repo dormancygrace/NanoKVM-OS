@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { AppleOutlined, WindowsOutlined } from '@ant-design/icons';
 import clsx from 'clsx';
-import { useAtom } from 'jotai';
+import { useAtom, useAtomValue } from 'jotai';
 import { XIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { KeyboardButtonTheme } from 'react-simple-keyboard';
@@ -12,12 +11,12 @@ import { KeyboardSheet } from './keyboard-sheet.tsx';
 import 'react-simple-keyboard/build/css/index.css';
 import '@/assets/styles/keyboard.css';
 
-import { Segmented, Select } from 'antd';
+import { Select } from 'antd';
 
 import { getKeycode, getModifierBit } from '@/lib/keymap.ts';
 import * as storage from '@/lib/localstorage.ts';
 import { client, MessageEvent } from '@/lib/websocket.ts';
-import { isKeyboardOpenAtom } from '@/jotai/keyboard.ts';
+import { hostOsAtom, isKeyboardOpenAtom } from '@/jotai/keyboard.ts';
 import { useMediaQuery } from '@/hooks/useMediaQuery.ts';
 
 import {
@@ -46,7 +45,7 @@ export const VirtualKeyboard = () => {
   const [isKeyboardOpen, setIsKeyboardOpen] = useAtom(isKeyboardOpenAtom);
 
   const [keyboardLayout, setKeyboardLayout] = useState('default');
-  const [keyboardSystem, setKeyboardSystem] = useState('win');
+  const hostOs = useAtomValue(hostOsAtom);
   const [keyboardLanguage, setKeyboardLanguage] = useState('en');
   const [activeModifierKeys, setActiveModifierKeys] = useState<string[]>([]);
 
@@ -81,11 +80,9 @@ export const VirtualKeyboard = () => {
   }, []);
 
   useEffect(() => {
-    if (!isKeyboardOpen) {
-      releaseHeld.current();
-      setActiveModifierKeys([]);
-    }
-  }, [isKeyboardOpen]);
+    releaseHeld.current();
+    setActiveModifierKeys([]);
+  }, [hostOs, isKeyboardOpen]);
 
   function closeKeyboard() {
     releaseHeld.current();
@@ -93,17 +90,7 @@ export const VirtualKeyboard = () => {
     setIsKeyboardOpen(false);
   }
 
-  const systems = [
-    { value: 'win', icon: <WindowsOutlined /> },
-    { value: 'mac', icon: <AppleOutlined /> }
-  ];
-
   useEffect(() => {
-    const system = storage.getKeyboardSystem();
-    if (system && ['win', 'mac'].includes(system)) {
-      setKeyboardSystem(system);
-    }
-
     const language = storage.getKeyboardLanguage();
     if (language && languages.some((lng) => lng.value === language)) {
       setKeyboardLanguage(language);
@@ -120,7 +107,7 @@ export const VirtualKeyboard = () => {
       ['ja', 'ja']
     ]);
 
-    if (keyboardLanguage === 'en' && keyboardSystem === 'mac') {
+    if (keyboardLanguage === 'en' && hostOs === 'mac') {
       setKeyboardLayout('mac');
       return;
     }
@@ -131,7 +118,7 @@ export const VirtualKeyboard = () => {
     }
 
     setKeyboardLayout('default');
-  }, [keyboardSystem, keyboardLanguage]);
+  }, [hostOs, keyboardLanguage]);
 
   // The host repeats held HID keys. Library timers can re-press a key after blur.
   const disableButtonHold = true;
@@ -251,11 +238,6 @@ export const VirtualKeyboard = () => {
     client.send(data);
   }
 
-  function selectSystem(system: string) {
-    setKeyboardSystem(system);
-    storage.setKeyboardSystem(system);
-  }
-
   function selectLanguage(language: string) {
     setKeyboardLanguage(language);
     storage.setKeyboardLanguage(language);
@@ -292,15 +274,6 @@ export const VirtualKeyboard = () => {
             options={languages}
             onChange={selectLanguage}
           />
-
-          {keyboardLanguage === 'en' && (
-            <Segmented
-              size="small"
-              options={systems}
-              value={keyboardSystem}
-              onChange={selectSystem}
-            />
-          )}
         </div>
 
         <div className="flex flex-none items-center justify-end">
@@ -325,6 +298,18 @@ export const VirtualKeyboard = () => {
           onKeyReleased={onKeyReleased}
           layoutName={keyboardLayout}
           {...keyboardOptions}
+          display={{
+            ...keyboardOptions.display,
+            ...(hostOs === 'mac' && {
+              '{winleft}': '⌘',
+              '{winright}': '⌘',
+              '{metaleft}': '⌘',
+              '{metaright}': '⌘',
+              '{altleft}': '⌥',
+              '{altright}': '⌥'
+            }),
+            ...(hostOs === 'linux' && { '{winleft}': 'Super', '{winright}': 'Super' })
+          }}
           disableButtonHold={disableButtonHold}
         />
 
@@ -335,6 +320,7 @@ export const VirtualKeyboard = () => {
               onKeyPress={onKeyPress}
               onKeyReleased={onKeyReleased}
               {...keyboardControlPadOptions}
+              layoutName={hostOs === 'mac' ? 'mac' : 'default'}
               disableButtonHold={disableButtonHold}
             />
 

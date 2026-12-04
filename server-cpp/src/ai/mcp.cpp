@@ -232,6 +232,8 @@ bool host_tool(const std::string &name)
 bool device_has(const std::string &name, const Devices &devices)
 {
 	if (name == "power") return static_cast<bool>(devices.power);
+	if (name == "press_media_key" && input::media::host_os() == input::media::HostOs::macos &&
+	    devices.keyboard_keys && devices.keyboard_keys()) return true;
 	if (name == "press_media_key" || name == "press_system_key") return devices.media_keys && devices.media_keys();
 	if (name == "screen_text") return devices.text_available && devices.text_available();
 	if (name == "screen_state") return devices.screen_state && devices.screen_state_available && devices.screen_state_available();
@@ -1178,27 +1180,33 @@ ToolResult press_keys(Call &c)
 {
 	const Value *keys = arg(c.args, "keys");
 	if (!keys || keys->arr.empty()) return go_error("keys must not be empty");
-	Begun b;
-	std::string error;
-	if (!begin(c.caller, control::OperationKind::hid, b, error)) return go_error(error);
 	auto h = arg_opt_int(c.args, "holdMs");
 	long long hold = h ? clamp_int(*h, 0, 1000) : default_hold_ms;
 	Report report(8, 0);
-	std::set<std::uint8_t> seen;
-	std::size_t index = 2;
-	for (const auto &k : keys->arr) {
-		std::uint8_t mod;
-		if (mcp_modifier(k.str, mod)) {
-			report[0] |= mod;
-			continue;
+	if (keys->arr.size() == 1 && input::media::is_lock_key(keys->arr.front().str)) {
+		auto tap = input::media::host_key(input::media::host_os(), keys->arr.front().str);
+		if (!tap) return go_error("key is unavailable for the current host OS profile: " + keys->arr.front().str);
+		report = std::move(tap->down);
+	} else {
+		std::set<std::uint8_t> seen;
+		std::size_t index = 2;
+		for (const auto &k : keys->arr) {
+			std::uint8_t mod;
+			if (mcp_modifier(k.str, mod)) {
+				report[0] |= mod;
+				continue;
+			}
+			std::uint8_t code;
+			if (!mcp_key_code(k.str, code)) return go_error("unknown key: " + k.str);
+			if (seen.count(code)) continue;
+			if (index >= 8) return go_error("too many non-modifier keys");
+			seen.insert(code);
+			report[index++] = code;
 		}
-		std::uint8_t code;
-		if (!mcp_key_code(k.str, code)) return go_error("unknown key: " + k.str);
-		if (seen.count(code)) continue;
-		if (index >= 8) return go_error("too many non-modifier keys");
-		seen.insert(code);
-		report[index++] = code;
 	}
+	Begun b;
+	std::string error;
+	if (!begin(c.caller, control::OperationKind::hid, b, error)) return go_error(error);
 	Remote remote{*c.devices.hid, b.op};
 	if (auto e = remote.press_keys(report, hold); !e.empty()) return go_error(e);
 	return ok_result();
@@ -1224,14 +1232,22 @@ const input::media::Key *media_key(Call &c, bool system, std::string &error)
 
 ToolResult press_media_key(Call &c)
 {
-	std::string error;
-	auto key = media_key(c, false, error);
-	if (!key) return go_error(error);
+	std::string name = arg_string(c.args, "key");
+	auto key = input::media::find(name);
+	if (!key || key->system) return go_error("unknown key: " + name);
+	auto tap = input::media::host_key(input::media::host_os(), name);
+	if (!tap) return go_error("key is unavailable for the current host OS profile: " + name);
+	if (tap->keyboard && c.devices.keyboard_keys && !c.devices.keyboard_keys())
+		return go_error("the USB keyboard is disabled");
+	if (!tap->keyboard && (!c.devices.media_keys || !c.devices.media_keys()))
+		return go_error("media keys need the absolute pointer of the normal USB profile");
 	Begun b;
+	std::string error;
 	if (!begin(c.caller, control::OperationKind::hid, b, error)) return go_error(error);
 	Remote remote{*c.devices.hid, b.op};
-	if (auto e = remote.press_media(input::media::press(*key), input::media::release(*key), media_hold_ms); !e.empty())
-		return go_error(e);
+	auto result = tap->keyboard ? remote.press_keys(tap->down, media_hold_ms)
+	                           : remote.press_media(tap->down, tap->up, media_hold_ms);
+	if (!result.empty()) return go_error(result);
 	return ok_result();
 }
 
@@ -1409,6 +1425,7 @@ Value host_state_output(const HostState &h)
 	video.set("signal", Value::boolean(h.signal));
 	Value keyboard = Value::object();
 	keyboard.set("known", Value::boolean(h.keys_known));
+	keyboard.set("hostOs", Value::string(std::string(input::media::host_os_name(input::media::host_os()))));
 	keyboard.set("capsLock", Value::boolean(h.caps_lock));
 	keyboard.set("numLock", Value::boolean(h.num_lock));
 	keyboard.set("scrollLock", Value::boolean(h.scroll_lock));

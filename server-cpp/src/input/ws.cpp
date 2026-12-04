@@ -350,14 +350,14 @@ void add_routes(http::Router &router)
 	}));
 }
 
-bool allows_input_lease(const std::string &lease)
+bool allows_input_lease(const std::string &lease, bool require_owner)
 {
 	if (external_cleanup) return false;
 	auto equal = [](const std::string &a, const std::string &b) {
 		return !a.empty() && a.size() == b.size() && CRYPTO_memcmp(a.data(), b.data(), a.size()) == 0;
 	};
 	if (!external_lease.empty()) return equal(lease, external_lease);
-	if (!controller) return true;
+	if (!controller) return !require_owner;
 	return equal(lease, controller->lease);
 }
 

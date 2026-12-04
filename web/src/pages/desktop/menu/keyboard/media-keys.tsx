@@ -1,12 +1,18 @@
 import { useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import { Alert, Button, Divider, message, Modal, Tooltip } from 'antd';
-import { useSetAtom } from 'jotai';
+import { useAtomValue, useSetAtom } from 'jotai';
 import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  BookmarkIcon,
+  HouseIcon,
   MoonIcon,
   MusicIcon,
   PlayIcon,
   PowerIcon,
+  RefreshCwIcon,
+  SearchIcon,
   SkipBackIcon,
   SkipForwardIcon,
   SquareIcon,
@@ -15,23 +21,30 @@ import {
   SunriseIcon,
   Volume1Icon,
   Volume2Icon,
-  VolumeXIcon
+  VolumeXIcon,
+  XIcon
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import * as api from '@/api/hid.ts';
 import { getAppliedCapabilities, subscribeCapabilities } from '@/lib/hid-capabilities.ts';
-import { keyboardLockAtom } from '@/jotai/keyboard.ts';
+import { hostOsAtom, keyboardLockAtom } from '@/jotai/keyboard.ts';
+import { usbInputAtom } from '@/jotai/usb-input.ts';
 import { confirmAction } from '@/components/ui/confirm.ts';
-
-// The keys of a multimedia keyboard: playback, volume and brightness (Consumer
-// Control), and the system keys Sleep, Wake Up and Power. The NanoKVM sends
-// them through its absolute pointer function, which the HID-only compatibility
-// profile does not have; the modal says so instead of sending nothing.
 
 const inputOwnerRequiredCode = -4;
 
-type Key = { code: string; icon: ReactNode };
+type Key = { code: string; icon?: ReactNode };
+
+const browserKeys: Key[] = [
+  { code: 'BrowserBack', icon: <ArrowLeftIcon size={16} /> },
+  { code: 'BrowserForward', icon: <ArrowRightIcon size={16} /> },
+  { code: 'BrowserRefresh', icon: <RefreshCwIcon size={16} /> },
+  { code: 'BrowserStop', icon: <XIcon size={16} /> },
+  { code: 'BrowserHome', icon: <HouseIcon size={16} /> },
+  { code: 'BrowserSearch', icon: <SearchIcon size={16} /> },
+  { code: 'BrowserFavorites', icon: <BookmarkIcon size={16} /> }
+];
 
 const mediaKeys: Key[][] = [
   [
@@ -60,6 +73,13 @@ const systemKeys: Key[] = [
 export const MediaKeys = () => {
   const { t } = useTranslation();
   const setKeyboardLock = useSetAtom(keyboardLockAtom);
+  const mac = useAtomValue(hostOsAtom) === 'mac';
+  const { keyboard } = useAtomValue(usbInputAtom);
+  const lockKeys: Key[] = [
+    { code: 'CapsLock' },
+    { code: mac ? 'Clear' : 'NumLock' },
+    ...(!mac ? [{ code: 'ScrollLock' }] : [])
+  ];
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   // Follows the applied USB profile while the dialog is open (any viewer's change).
@@ -83,7 +103,7 @@ export const MediaKeys = () => {
     }
     setBusy(code);
     try {
-      const rsp = await api.pressMediaKey(code);
+      const rsp = await api.pressPanelKey(code);
       if (rsp.code === inputOwnerRequiredCode) {
         void message.error(t('keyboard.sequences.notController'));
       } else if (rsp.code !== 0) {
@@ -95,18 +115,23 @@ export const MediaKeys = () => {
     setBusy('');
   }
 
-  const button = ({ code, icon }: Key) => (
-    <Tooltip key={code} title={t(`keyboard.mediaKeys.keys.${code}`)}>
-      <Button
-        aria-label={t(`keyboard.mediaKeys.keys.${code}`)}
-        icon={icon}
-        danger={code === 'Power'}
-        loading={busy === code}
-        disabled={available === false || (busy !== '' && busy !== code)}
-        onClick={() => press(code)}
-      />
-    </Tooltip>
-  );
+  function button({ code, icon }: Key, enabled: boolean) {
+    const title = t(`keyboard.mediaKeys.keys.${code}`);
+    return (
+      <Tooltip key={code} title={title}>
+        <Button
+          aria-label={title}
+          icon={icon}
+          danger={code === 'Power'}
+          loading={busy === code}
+          disabled={!enabled || busy !== ''}
+          onClick={() => press(code)}
+        >
+          {icon ? null : title}
+        </Button>
+      </Tooltip>
+    );
+  }
 
   return (
     <>
@@ -146,9 +171,29 @@ export const MediaKeys = () => {
           <div className="flex flex-wrap items-center gap-4">
             {mediaKeys.map((group, i) => (
               <div key={i} className="flex items-center gap-2">
-                {group.map(button)}
+                {group
+                  .filter(({ code }) => !mac || code !== 'MediaStop')
+                  .map((key) => button(key, available !== false))}
               </div>
             ))}
+          </div>
+        </div>
+
+        <Divider style={{ margin: '14px 0' }} />
+
+        <div className="flex flex-col space-y-3">
+          <span>{t(mac ? 'keyboard.mediaKeys.macBrowser' : 'keyboard.mediaKeys.browser')}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            {browserKeys.map((key) => button(key, mac ? keyboard : available !== false))}
+          </div>
+        </div>
+
+        <Divider style={{ margin: '14px 0' }} />
+
+        <div className="flex flex-col space-y-3">
+          <span>{t('keyboard.mediaKeys.locks')}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            {lockKeys.map((key) => button(key, keyboard))}
           </div>
         </div>
 
@@ -159,7 +204,9 @@ export const MediaKeys = () => {
             <span>{t('keyboard.mediaKeys.system')}</span>
             <span className="text-xs text-neutral-500">{t('keyboard.mediaKeys.systemDesc')}</span>
           </div>
-          <div className="flex items-center gap-2">{systemKeys.map(button)}</div>
+          <div className="flex items-center gap-2">
+            {systemKeys.map((key) => button(key, available !== false))}
+          </div>
         </div>
       </Modal>
     </>

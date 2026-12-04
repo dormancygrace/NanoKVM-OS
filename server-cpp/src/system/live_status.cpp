@@ -4,6 +4,7 @@
 #include "auth/session.hpp"
 #include "bmc/config.hpp"
 #include "input/hid.hpp"
+#include "input/media_keys.hpp"
 #include "system/atx.hpp"
 #include "system/failsafe.hpp"
 #include "system/gpio.hpp"
@@ -45,11 +46,12 @@ void add_live_status_route(http::Router &router)
 			}
 		}
 		auto f = input::hid::input_functions();
-		std::string input = std::format(R"({{"absolute":{},"available":{},"keyboard":{},"relative":{}}})", f.absolute,
+		std::string input_json = std::format(R"({{"absolute":{},"available":{},"keyboard":{},"relative":{}}})", f.absolute,
 		                                f.keyboard || f.relative || f.absolute, f.keyboard, f.relative);
 		std::string audio = std::format(R"({{"audio":{},"bitrate":192000,"complexity":3}})", audio_enabled());
-		std::string data = std::format(R"({{"recovery":{},"hdmi":{},"gpio":{},"input":{},"audio":{},"usb":{},"atx":{},"powerOn":{}}})",
-		                               failsafe::status_json(), video::hdmi::state_json(), gpio, input, audio,
+		std::string data = std::format(R"({{"recovery":{},"hdmi":{},"gpio":{},"input":{},"hostOs":{},"audio":{},"usb":{},"atx":{},"powerOn":{}}})",
+		                               failsafe::status_json(), video::hdmi::state_json(), gpio, input_json,
+		                               api::quote(input::media::host_os_name(input::media::host_os())), audio,
 		                               admin ? usb::state_json() : "null", atx_on, power_on);
 		api::send(res, 0, "success", data);
 	}));

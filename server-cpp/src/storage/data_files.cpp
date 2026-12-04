@@ -1,10 +1,14 @@
 // The files of /data for the administrator, where the images and downloads are: GET /api/files lists a directory,
 // GET /api/files/download sends a file, POST /api/files/upload writes a new one, POST /api/files/mkdir and
 // /api/files/delete make a folder and remove a file or an empty folder. GET /api/files/available tells whether
-// the card is there. Paths are relative to /data, as the user disk's are to its root. The NanoKVM's own entries are
-// neither listed nor reached: names that begin with a dot (.nanokvm with the user disk, the torrent pieces, an
-// upload's temporary file; the image list hides them too) and the capture settings, sensor_cfg.ini. An image in a
-// virtual drive is not deleted.
+// the card is there. Paths are relative to /data, as the user disk's are to its root.
+//
+// Every operation opens the card's data partition first and resolves names beneath that descriptor: without the
+// card /data is an empty read-only tmpfs (nanokvm-storage), and a name never reaches the root file system. The
+// NanoKVM's own entries are neither listed nor reached: names that begin with a dot (.nanokvm with the user disk,
+// the torrent pieces, the uploads' staging folder; the image list hides them too) and the capture settings,
+// sensor_cfg.ini. exFAT ignores case and trailing dots, so a name with a trailing dot is refused and the settings
+// file is also recognised by its identity. An image in a virtual drive is not deleted.
 
 #include "storage/internal.hpp"
 
@@ -16,6 +20,7 @@
 #include "http/upload.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cerrno>
 #include <charconv>
 #include <chrono>
@@ -23,15 +28,18 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <functional>
+#include <linux/fs.h>
+#include <linux/magic.h>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <random>
 #include <string>
 #include <string_view>
 #include <sys/stat.h>
-#include <linux/magic.h>
 #include <sys/statfs.h>
 #include <sys/statvfs.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 #include <vector>
 
@@ -46,22 +54,20 @@ using Clock = std::chrono::steady_clock;
 constexpr std::size_t page_size = 200;                 // the user disk's page
 constexpr std::size_t max_entries = 100000;            // a directory is read whole, to be sorted
 constexpr std::uint64_t space_reserve = 16ull << 20;   // left free on the card
+constexpr std::uint64_t space_check = 4ull << 20;      // free space read again after this much of an upload
 constexpr auto upload_stall = std::chrono::seconds(60);
 // Read by the capture library through /mnt/data (firmware/alpine/openrc/nanokvm-storage).
 constexpr std::string_view capture_settings = "sensor_cfg.ini";
+// Where uploads are written before they get their name; emptied before the first upload of a run.
+constexpr const char *staging = ".nanokvm-uploads";
 
-// Why a request failed: the reason the page shows (the user disk's words, and "inUse"), the detail for the log.
+// Why a request failed: the reason the page shows (the user disk's words, "inUse" and "unavailable"), the detail
+// for the log.
 struct Failure {
 	const char *reason = nullptr;
 	std::string detail;
 	explicit operator bool() const { return reason != nullptr; }
 };
-
-// An entry of the NanoKVM's own, whatever its case (exFAT does not tell them apart). top: directly in /data.
-bool own_entry(std::string_view name, bool top)
-{
-	return name.starts_with('.') || (top && go::equal_fold(std::string(name), std::string(capture_settings)));
-}
 
 std::string absolute(const std::string &name) { return name == "." ? image_directory : image_directory + "/" + name; }
 
@@ -73,8 +79,12 @@ Failure errno_failure(const char *op, const std::string &name, int e)
 	else if (e == ENOTEMPTY) reason = "notEmpty";
 	else if (e == ENOSPC || e == EDQUOT) reason = "space";
 	else if (e == EINVAL || e == ENAMETOOLONG) reason = "path";  // a name exFAT does not take, such as one with "<>
-
 	return {reason, std::string(op) + " " + absolute(name) + ": " + go::errno_text(e)};
+}
+
+Failure error_failure(const char *op, const std::string &name, const Error &e)
+{
+	return e.sys ? errno_failure(op, name, e.sys) : Failure{"io", std::string(op) + " " + absolute(name) + ": " + e.text};
 }
 
 Failure path_failure() { return {"path", "invalid path"}; }
@@ -85,8 +95,15 @@ void answer(http::Response &res, const Failure &f)
 	api::err(res, std::string_view(f.reason) == "path" ? -1 : -3, f.reason);
 }
 
+// An entry of the NanoKVM's own by its name. top: directly in /data.
+bool own_entry(std::string_view name, bool top)
+{
+	return name.starts_with('.') || (top && go::equal_fold(std::string(name), std::string(capture_settings)));
+}
+
 // The path below /data that the query names, "." for /data itself: no empty, "." or ".." element and no NUL, so a
-// path means what it reads, and none of the NanoKVM's own entries.
+// path means what it reads; no element that ends with a dot, which exFAT drops (so "x." would be "x"); none of the
+// NanoKVM's own entries.
 bool parse_path(const std::string &value, std::string &name)
 {
 	if (value.empty() || value == ".") {
@@ -97,8 +114,7 @@ bool parse_path(const std::string &value, std::string &name)
 	for (std::size_t start = 0;;) {
 		auto slash = value.find('/', start);
 		auto part = std::string_view(value).substr(start, slash == std::string::npos ? std::string_view::npos : slash - start);
-		if (part.empty() || part == "." || part == ".." || part.size() > 255) return false;
-		if (own_entry(part, start == 0)) return false;
+		if (part.empty() || part.size() > 255 || part.ends_with('.') || own_entry(part, start == 0)) return false;
 		if (slash == std::string::npos) break;
 		start = slash + 1;
 	}
@@ -112,27 +128,64 @@ std::string base_name(const std::string &name)
 	return slash == std::string::npos ? name : name.substr(slash + 1);
 }
 
-// The directory that holds name, and name's last element.
-struct Parent {
+struct Fd {
 	int fd = -1;
-	std::string base;
-	Parent() = default;
-	Parent(const Parent &) = delete;
-	Parent &operator=(const Parent &) = delete;
-	~Parent()
+	Fd() = default;
+	Fd(const Fd &) = delete;
+	Fd &operator=(const Fd &) = delete;
+	~Fd()
 	{
 		if (fd >= 0) ::close(fd);
 	}
 };
 
-Failure open_parent(const std::string &name, Parent &p)
+// The card's data partition for one operation: not the root file system's /data directory or the tmpfs put there
+// without the card.
+Failure open_root(Fd &root)
+{
+	root.fd = ::open(image_directory.c_str(), O_PATH | O_DIRECTORY | O_CLOEXEC);
+	if (root.fd < 0) return {"unavailable", "open " + image_directory + ": " + go::errno_text(errno)};
+	struct stat data{}, top{};
+	struct statfs fs{};
+	if (::fstat(root.fd, &data) != 0 || ::stat("/", &top) != 0 || ::fstatfs(root.fd, &fs) != 0)
+		return {"unavailable", "stat " + image_directory + ": " + go::errno_text(errno)};
+	if (data.st_dev == top.st_dev || fs.f_type == TMPFS_MAGIC)
+		return {"unavailable", image_directory + " is not the card's data partition"};
+	return {};
+}
+
+// name's first element is not the capture settings under another spelling exFAT takes for the same file.
+Failure guard_top(int root, const std::string &name)
+{
+	if (name == ".") return {};
+	std::string first = name.substr(0, name.find('/'));
+	struct stat entry{}, settings{};
+	if (::fstatat(root, first.c_str(), &entry, AT_SYMLINK_NOFOLLOW) != 0) return {};
+	if (::fstatat(root, std::string(capture_settings).c_str(), &settings, AT_SYMLINK_NOFOLLOW) != 0) return {};
+	if (entry.st_dev == settings.st_dev && entry.st_ino == settings.st_ino) return path_failure();
+	return {};
+}
+
+// The data partition and the first element checked: what every operation starts with.
+Failure open_checked(Fd &root, const std::string &name)
+{
+	if (auto f = open_root(root)) return f;
+	return guard_top(root.fd, name);
+}
+
+// The directory that holds name (beneath root), and name's last element.
+struct Parent {
+	Fd dir;
+	std::string base;
+};
+
+Failure open_parent(int root, const std::string &name, Parent &p)
 {
 	if (name == ".") return path_failure();
 	auto slash = name.rfind('/');
 	std::string dir = slash == std::string::npos ? "." : name.substr(0, slash);
 	p.base = base_name(name);
-	p.fd = ::open(absolute(dir).c_str(), O_PATH | O_DIRECTORY | O_CLOEXEC);
-	if (p.fd < 0) return errno_failure("open", dir, errno);
+	if (auto e = beneath_open(root, dir, O_PATH | O_DIRECTORY, p.dir.fd)) return error_failure("open", dir, e);
 	return {};
 }
 
@@ -140,8 +193,10 @@ Failure open_parent(const std::string &name, Parent &p)
 // only, as on the user disk.
 Failure list(const std::string &name, std::size_t offset, std::string &json)
 {
-	int fd = ::open(absolute(name).c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-	if (fd < 0) return errno_failure("open", name, errno);
+	Fd root;
+	if (auto f = open_checked(root, name)) return f;
+	int fd = -1;
+	if (auto e = beneath_open(root.fd, name, O_RDONLY | O_DIRECTORY, fd)) return error_failure("open", name, e);
 	DIR *d = ::fdopendir(fd);
 	if (!d) {
 		int e = errno;
@@ -157,7 +212,7 @@ Failure list(const std::string &name, std::size_t offset, std::string &json)
 	bool truncated = false;
 	while (dirent *de = ::readdir(d)) {
 		std::string n = de->d_name;
-		if (own_entry(n, name == ".")) continue;
+		if (own_entry(n, name == ".")) continue;  // also "." and ".."
 		if (entries.size() == max_entries) {
 			truncated = true;
 			break;
@@ -198,10 +253,36 @@ std::string random_text()
 	return s;
 }
 
-// An upload's file: written under a temporary name next to the target, renamed to it at the end, removed if the
-// upload does not finish. An existing file is never replaced.
+// The staging folder, emptied once per run before its first use: what a crash or a power loss left there.
+Failure open_staging(int root, Fd &stage)
+{
+	static std::once_flag emptied;
+	if (::mkdirat(root, staging, 0700) != 0 && errno != EEXIST) return errno_failure("mkdir", staging, errno);
+	if (auto e = beneath_open(root, staging, O_RDONLY | O_DIRECTORY, stage.fd)) return error_failure("open", staging, e);
+	std::call_once(emptied, [&] {
+		int fd = ::dup(stage.fd);
+		DIR *d = fd < 0 ? nullptr : ::fdopendir(fd);
+		if (!d) {
+			if (fd >= 0) ::close(fd);
+			return log::warn("data files: cannot read {}/{}", image_directory, staging);
+		}
+		std::vector<std::string> names;
+		while (dirent *de = ::readdir(d))
+			if (std::string_view(de->d_name) != "." && std::string_view(de->d_name) != "..") names.push_back(de->d_name);
+		::closedir(d);
+		for (const auto &n : names) {
+			if (::unlinkat(stage.fd, n.c_str(), 0) == 0) log::info("data files: removed an unfinished upload {}", n);
+			else log::warn("data files: remove {}/{}/{}: {}", image_directory, staging, n, go::errno_text(errno));
+		}
+	});
+	return {};
+}
+
+// An upload's file: written in the staging folder, moved to its name at the end without replacing anything there,
+// removed if the upload does not finish.
 struct Target {
 	std::string name, temp;
+	Fd root, stage;
 	Parent parent;
 	std::shared_ptr<http::FileWriter> writer;
 	std::uint64_t capacity = 0;
@@ -209,32 +290,42 @@ struct Target {
 
 	Failure open(std::optional<std::uint64_t> length)
 	{
-		if (auto f = open_parent(name, parent)) return f;
+		if (auto f = open_checked(root, name)) return f;
+		if (auto f = open_parent(root.fd, name, parent)) return f;
 		struct stat st{};
-		if (::fstatat(parent.fd, parent.base.c_str(), &st, AT_SYMLINK_NOFOLLOW) == 0) return errno_failure("create", name, EEXIST);
+		if (::fstatat(parent.dir.fd, parent.base.c_str(), &st, AT_SYMLINK_NOFOLLOW) == 0) return errno_failure("create", name, EEXIST);
 		if (errno != ENOENT) return errno_failure("lstat", name, errno);
 		struct statvfs sv{};
-		if (::fstatvfs(parent.fd, &sv) != 0) return errno_failure("statvfs", name, errno);
+		if (::fstatvfs(root.fd, &sv) != 0) return errno_failure("statvfs", ".", errno);
 		std::uint64_t free = std::uint64_t(sv.f_bavail) * sv.f_frsize;
 		capacity = free > space_reserve ? free - space_reserve : 0;
 		if (length && *length > capacity) return {"space", "no room for " + std::to_string(*length) + " bytes in " + absolute(name)};
-		temp = ".upload-" + random_text();
-		int fd = ::openat(parent.fd, temp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644);
-		if (fd < 0) return errno_failure("create", name, errno);
+		if (auto f = open_staging(root.fd, stage)) return f;
+		temp = random_text();
+		int fd = ::openat(stage.fd, temp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644);
+		if (fd < 0) return errno_failure("create", std::string(staging) + "/" + temp, errno);
 		::close(fd);
 		created = true;
 		std::string error;
-		// Through the parent's descriptor: the same directory whatever happens to the path meanwhile.
-		writer = http::FileWriter::open("/proc/self/fd/" + std::to_string(parent.fd) + "/" + temp, O_NOFOLLOW | O_TRUNC, 0644, error);
+		// Through the staging folder's descriptor: the card opened above, whatever happens to /data meanwhile.
+		writer = http::FileWriter::open("/proc/self/fd/" + std::to_string(stage.fd) + "/" + temp, O_NOFOLLOW | O_TRUNC, 0644, error);
 		if (!writer) return {"io", "open " + temp + ": " + error};
 		return {};
 	}
 
+	// Free space for still more bytes besides the reserve, as the card has it now: other uploads and the image
+	// downloads write there too. Loop thread (one statfs).
+	bool room_for(std::uint64_t still) const
+	{
+		struct statvfs sv{};
+		if (::fstatvfs(root.fd, &sv) != 0) return true;  // the write itself fails then
+		return std::uint64_t(sv.f_bavail) * sv.f_frsize >= space_reserve + still;
+	}
+
 	Failure publish()
 	{
-		struct stat st{};
-		if (::fstatat(parent.fd, parent.base.c_str(), &st, AT_SYMLINK_NOFOLLOW) == 0) return errno_failure("create", name, EEXIST);
-		if (::renameat(parent.fd, temp.c_str(), parent.fd, parent.base.c_str()) != 0) return errno_failure("rename", name, errno);
+		if (::syscall(SYS_renameat2, stage.fd, temp.c_str(), parent.dir.fd, parent.base.c_str(), RENAME_NOREPLACE) != 0)
+			return errno_failure("rename", name, errno);
 		published = true;
 		return {};
 	}
@@ -242,7 +333,7 @@ struct Target {
 	~Target()
 	{
 		writer.reset();
-		if (created && !published) ::unlinkat(parent.fd, temp.c_str(), 0);
+		if (created && !published) ::unlinkat(stage.fd, temp.c_str(), 0);
 	}
 };
 
@@ -252,11 +343,17 @@ Failure write_failure(const std::string &name, const http::WriteError &error)
 	return {"io", "write " + absolute(name) + ": " + error.message};
 }
 
+// The running upload, if any (loop thread): one at a time, so that two do not count on the same free space.
+std::weak_ptr<void> running_upload;
+
 // POST /api/files/upload: the raw body, streamed to the card (http/upload.hpp), as the offline update's upload.
 class Upload final : public http::BodySink, public std::enable_shared_from_this<Upload> {
 public:
 	Upload(const http::Request &req, const http::Response &res, std::string name, std::optional<std::uint64_t> length)
 	    : id_(req.id), headers_(res.headers), name_(std::move(name)), length_(length) {}
+
+	// Held while the upload object lives: its file is removed or published by then.
+	std::shared_ptr<int> slot = std::make_shared<int>();
 
 	void open()
 	{
@@ -297,7 +394,7 @@ public:
 	}
 
 private:
-	std::uint64_t id_, received_ = 0;
+	std::uint64_t id_, received_ = 0, checked_ = 0;
 	decltype(http::Response::headers) headers_;
 	std::string name_, prefix_;
 	std::optional<std::uint64_t> length_;
@@ -325,6 +422,11 @@ private:
 	void append(std::string_view chunk)
 	{
 		if (received_ > target_->capacity) return fail({"space", absolute(name_) + " outgrew the free space"});
+		if (received_ - checked_ >= space_check) {
+			checked_ = received_;
+			std::uint64_t still = length_ && *length_ > received_ ? *length_ - received_ : 0;
+			if (!target_->room_for(still)) return fail({"space", "the card filled up during the upload of " + absolute(name_)});
+		}
 		if (auto error = target_->writer->write(chunk)) fail(write_failure(name_, error));
 	}
 
@@ -385,6 +487,10 @@ std::shared_ptr<Upload> begin_upload(http::Request &req, http::Response &res, bo
 		answer(res, path_failure());
 		return nullptr;
 	}
+	if (!running_upload.expired()) {
+		answer(res, {"busy", "another upload is running"});
+		return nullptr;
+	}
 	std::optional<std::uint64_t> length;
 	if (auto h = req.header("content-length"); !h.empty()) {
 		std::uint64_t n = 0;
@@ -400,6 +506,7 @@ std::shared_ptr<Upload> begin_upload(http::Request &req, http::Response &res, bo
 		return nullptr;
 	}
 	auto upload = std::make_shared<Upload>(req, res, name, length);
+	running_upload = upload->slot;
 	upload->open();
 	return upload;
 }
@@ -407,14 +514,18 @@ std::shared_ptr<Upload> begin_upload(http::Request &req, http::Response &res, bo
 // A file (not one in a virtual drive: remove_image checks under the gadget's lock) or an empty folder.
 Failure remove_entry(const std::string &name)
 {
-	std::string path = absolute(name);
+	Fd root;
+	if (auto f = open_checked(root, name)) return f;
+	Parent p;
+	if (auto f = open_parent(root.fd, name, p)) return f;
 	struct stat st{};
-	if (::lstat(path.c_str(), &st) != 0) return errno_failure("lstat", name, errno);
-	if (S_ISDIR(st.st_mode)) return ::rmdir(path.c_str()) == 0 ? Failure{} : errno_failure("remove", name, errno);
-	if (auto e = remove_image(path)) {
+	if (::fstatat(p.dir.fd, p.base.c_str(), &st, AT_SYMLINK_NOFOLLOW) != 0) return errno_failure("lstat", name, errno);
+	if (S_ISDIR(st.st_mode))
+		return ::unlinkat(p.dir.fd, p.base.c_str(), AT_REMOVEDIR) == 0 ? Failure{} : errno_failure("remove", name, errno);
+	// Through the parent's descriptor: the file on the card opened above.
+	if (auto e = remove_image("/proc/self/fd/" + std::to_string(p.dir.fd) + "/" + p.base)) {
 		if (e.tag == "in-use") return {"inUse", e.text};
-		if (e.sys) return errno_failure("remove", name, e.sys);
-		return {"io", e.text};
+		return error_failure("remove", name, e);
 	}
 	return {};
 }
@@ -422,12 +533,14 @@ Failure remove_entry(const std::string &name)
 // exists_ok: a folder of that name is success (a folder upload); a file of that name is still an error.
 Failure make_directory(const std::string &name, bool exists_ok)
 {
+	Fd root;
+	if (auto f = open_checked(root, name)) return f;
 	Parent p;
-	if (auto f = open_parent(name, p)) return f;
-	if (::mkdirat(p.fd, p.base.c_str(), 0755) == 0) return {};
+	if (auto f = open_parent(root.fd, name, p)) return f;
+	if (::mkdirat(p.dir.fd, p.base.c_str(), 0755) == 0) return {};
 	int e = errno;
 	struct stat st{};
-	if (exists_ok && e == EEXIST && ::fstatat(p.fd, p.base.c_str(), &st, AT_SYMLINK_NOFOLLOW) == 0 && S_ISDIR(st.st_mode))
+	if (exists_ok && e == EEXIST && ::fstatat(p.dir.fd, p.base.c_str(), &st, AT_SYMLINK_NOFOLLOW) == 0 && S_ISDIR(st.st_mode))
 		return {};
 	return errno_failure("mkdir", name, e);
 }
@@ -446,19 +559,71 @@ http::Handler change(std::function<Failure(const std::string &name, bool exists_
 	};
 }
 
+// GET /api/files/download: the file through a stream that follows the administrator's session, as the user disk's
+// download: sign-out, a revoked or changed account or the token's expiry ends it.
+void download(http::Request &req, http::Response &res)
+{
+	std::string name;
+	if (!parse_path(req.query_value("path"), name) || name == ".") return answer(res, path_failure());
+	res.pending = true;
+	auto stream = std::make_shared<http::Stream>();
+	auto revoked = std::make_shared<std::atomic<bool>>(false);
+	auto session = auth::join_session(req, [stream, revoked] {
+		revoked->store(true);
+		stream->abort();
+	});
+	stream->on_close = [session] { auth::leave_session(session); };
+	loop::blocking([id = req.id, headers = res.headers, name, stream, revoked, session] {
+		// A stream that was never attached never closes: an error answered without it, or a client that left
+		// first. This runs on the loop after the response of this thread, whichever it was.
+		struct Leave {
+			std::shared_ptr<http::Stream> stream;
+			std::uint64_t session;
+			~Leave()
+			{
+				loop::post([st = stream, s = session] {
+					if (!st->wsi_) auth::leave_session(s);
+				});
+			}
+		} leave{stream, session};
+		auto fail = [&](const Failure &f) {
+			http::Response out;
+			out.headers = headers;
+			answer(out, f);
+			http::complete(id, std::move(out));
+		};
+		Fd root, file;
+		if (auto f = open_checked(root, name)) return fail(f);
+		if (auto e = beneath_open(root.fd, name, O_RDONLY | O_NONBLOCK, file.fd)) return fail(error_failure("open", name, e));
+		struct stat st{};
+		if (::fstat(file.fd, &st) != 0) return fail(errno_failure("stat", name, errno));
+		if (!S_ISREG(st.st_mode)) return fail(path_failure());
+		http::Response out;
+		out.headers = headers;
+		// Never shown by the browser: an uploaded page must not run on the device's origin.
+		out.set_header("Content-Disposition", go::format_media_type("attachment", "filename", base_name(name)));
+		out.content_type = "application/octet-stream";
+		out.set_header("X-Content-Type-Options", "nosniff");
+		out.set_header("Cache-Control", "no-store");
+		out.set_header("Content-Length", std::to_string(st.st_size));
+		out.stream = stream;
+		http::complete(id, std::move(out));
+		if (auto e = pump_file(id, stream, revoked, file.fd, st.st_size, absolute(name)))
+			log::warn("data files: download of {}: {}", absolute(name), e.text);
+	});
+}
+
 } // namespace
 
 void add_data_file_routes(http::Router &router)
 {
 	auth::Guard admin{{"admin"}};
-	router.add("GET", "/api/files/available", auth::guarded([](http::Request &, http::Response &res) {
-		// Without the card /data is an empty read-only tmpfs (nanokvm-storage): the card is a mount of its own.
-		struct stat data{}, top{};
-		struct statfs fs{};
-		bool available = ::stat(image_directory.c_str(), &data) == 0 && ::stat("/", &top) == 0 &&
-		                 data.st_dev != top.st_dev && ::statfs(image_directory.c_str(), &fs) == 0 &&
-		                 fs.f_type != TMPFS_MAGIC;
-		api::send(res, 0, "success", std::string("{\"available\":") + (available ? "true" : "false") + "}");
+	router.add("GET", "/api/files/available", auth::guarded([](http::Request &req, http::Response &res) {
+		http::defer(req, res, [](http::Response &out) {
+			Fd root;
+			bool available = !open_root(root);
+			api::send(out, 0, "success", std::string("{\"available\":") + (available ? "true" : "false") + "}");
+		});
 	}, admin));
 	router.add("GET", "/api/files", auth::guarded([](http::Request &req, http::Response &res) {
 		std::string name;
@@ -475,24 +640,7 @@ void add_data_file_routes(http::Router &router)
 			api::send(out, 0, "success", json);
 		});
 	}, admin));
-	router.add("GET", "/api/files/download", auth::guarded([](http::Request &req, http::Response &res) {
-		std::string name;
-		if (!parse_path(req.query_value("path"), name) || name == ".") return answer(res, path_failure());
-		http::defer(req, res, [name](http::Response &out) {
-			struct stat st{};
-			if (::stat(absolute(name).c_str(), &st) != 0) return answer(out, errno_failure("stat", name, errno));
-			// A regular file only: the server opens it on its loop, where anything else could block.
-			if (!S_ISREG(st.st_mode)) return answer(out, path_failure());
-			// Never shown by the browser: an uploaded page must not run on the device's origin.
-			out.set_header("Content-Disposition", go::format_media_type("attachment", "filename", base_name(name)));
-			out.set_header("X-Content-Type-Options", "nosniff");
-			out.set_header("Cache-Control", "no-store");
-			out.status = 200;
-			out.content_type = "application/octet-stream";
-			out.file = absolute(name);
-			out.done = true;
-		});
-	}, admin));
+	router.add("GET", "/api/files/download", auth::guarded(download, admin));
 	auto upload = [](http::Request &req, http::Response &res) -> std::shared_ptr<http::BodySink> {
 		return begin_upload(req, res, true);
 	};

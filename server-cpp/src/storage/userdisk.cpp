@@ -264,6 +264,8 @@ Error sys(const char *op, const std::string &name)
 	return Error{std::string(op) + " " + name + ": " + go::errno_text(errno), errno, {}};
 }
 
+} // namespace
+
 // os.Root: a name is resolved beneath the root directory; symbolic links inside it are followed, none leads out.
 int sys_openat2(int dir, const std::string &path, std::uint64_t flags)
 {
@@ -282,6 +284,8 @@ Error beneath_open(int root, const std::string &name, int flags, int &fd)
 	}
 	return {};
 }
+
+namespace {
 
 // The directory holding name (opened beneath root) and name's last element.
 struct Parent {
@@ -785,6 +789,18 @@ void stream_file(std::uint64_t id, std::vector<std::pair<std::string, std::strin
 	out.set_header("Content-Length", std::to_string(size));
 	out.stream = stream;
 	http::complete(id, std::move(out));
+	Error err = pump_file(id, stream, revoked, fd, size, name);
+	::close(fd);
+	if (auto e = unmount_user_disk(root)) log::error("user disk transfer: {}", e.text);
+	else if (err) log::error("user disk transfer: {}", err.text);
+	unlock_disk();
+}
+
+} // namespace
+
+Error pump_file(std::uint64_t id, const std::shared_ptr<http::Stream> &stream,
+                const std::shared_ptr<std::atomic<bool>> &revoked, int fd, std::int64_t size, const std::string &name)
+{
 	auto ask = [&](std::function<std::pair<bool, std::uint64_t>()> f) {
 		auto p = std::make_shared<std::promise<std::pair<bool, std::uint64_t>>>();
 		auto fut = p->get_future();
@@ -829,7 +845,7 @@ void stream_file(std::uint64_t id, std::vector<std::pair<std::string, std::strin
 			if (queued - sent < (1u << 20)) break;
 			if (SteadyClock::now() - progress > user_disk_stall) {
 				err = Error::of("i/o timeout");
-				log::warn("user disk transfer stalled: {}", err.text);
+				log::warn("transfer of {} stalled", name);
 				loop::post([stream] { stream->abort(); });
 				break;
 			}
@@ -838,13 +854,8 @@ void stream_file(std::uint64_t id, std::vector<std::pair<std::string, std::strin
 	}
 	if (!err && !gone) loop::post([stream] { stream->end(); });
 	else if (err) loop::post([stream] { stream->abort(); });
-	::close(fd);
-	if (auto e = unmount_user_disk(root)) log::error("user disk transfer: {}", e.text);
-	else if (err) log::error("user disk transfer: {}", err.text);
-	unlock_disk();
+	return err;
 }
-
-} // namespace
 
 namespace {
 

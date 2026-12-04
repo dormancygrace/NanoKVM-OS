@@ -89,7 +89,17 @@ export const FileBrowser = ({
   }, [host]);
 
   function failure(reason: string) {
-    const known = ['host', 'busy', 'path', 'exists', 'missing', 'space', 'notEmpty', 'inUse'];
+    const known = [
+      'host',
+      'busy',
+      'path',
+      'exists',
+      'missing',
+      'space',
+      'notEmpty',
+      'inUse',
+      'unavailable'
+    ];
     setError(text('errors.' + (known.includes(reason) ? reason : 'io')));
   }
 

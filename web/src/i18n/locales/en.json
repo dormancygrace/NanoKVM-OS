@@ -3013,7 +3013,9 @@
         "path": "Invalid name, or not possible on this path.",
         "missing": "The file or folder no longer exists. Refresh or go up.",
         "space": "Not enough free space in /data.",
+        "busy": "Another upload to /data is running. Try again when it finishes.",
         "inUse": "This image is in the virtual drive. Eject it first.",
+        "unavailable": "The card's data partition is not mounted.",
         "io": "The operation failed. Check the system logs, then refresh."
       }
     },

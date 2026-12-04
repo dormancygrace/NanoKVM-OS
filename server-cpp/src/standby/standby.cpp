@@ -152,9 +152,9 @@ void add_admission(http::Router &router)
 			return;
 		}
 		bool mutating = req.method != "GET" && req.method != "HEAD" && req.method != "OPTIONS";
-		// These GET handlers perform a radio scan or mount the user disk.
+		// These GET handlers perform a radio scan, mount the user disk or hold the card's data partition open.
 		if (path == "/api/network/wifi/scan" || path == "/api/storage/user-disk/files" ||
-		    path == "/api/storage/user-disk/files/download")
+		    path == "/api/storage/user-disk/files/download" || path == "/api/files" || path == "/api/files/download")
 			mutating = true;
 		if (!requests().enter(mutating)) {
 			refuse(res);

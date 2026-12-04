@@ -142,6 +142,7 @@ def pull_body(plan):
 - [Upstream changelog]({plan['changelog']})
 - [Source archive]({plan['url']})
 - SHA-256: {plan['sha256']} from [kernel.org checksums]({plan['checksum_url']}).
+- The kernel and modules start at APK revision r0 for Linux {plan['latest']}. The release and debug module paths use the new kernel suffix.
 - Version pins, extraction paths, reproducible build timestamp and current documentation are updated together.
 
 This is an automated draft, not a qualified firmware update. Checksums are read over HTTPS; the bot does not download/build the kernel or claim signature or device verification. Initial X.Y / X.Y.0 releases and release candidates are excluded.

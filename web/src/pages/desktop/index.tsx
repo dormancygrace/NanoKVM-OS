@@ -1,5 +1,4 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { BrowserPrinter } from './browser-printer';
 import { useAuth } from '@/contexts/auth';
 import { Alert, Button, notification, Spin, Splitter } from 'antd';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
@@ -32,6 +31,7 @@ import { useResponsiveDevice } from '@/hooks/useResponsiveDevice.ts';
 import { Head } from '@/components/head.tsx';
 
 import { ActionOverlay } from './agent/action-overlay.tsx';
+import { BrowserPrinter } from './browser-printer';
 import { CaptureStatusOverlay, useCaptureStatus } from './capture-status';
 import { CapturePaused } from './capture-status/paused';
 import { ControlNotice } from './control.tsx';

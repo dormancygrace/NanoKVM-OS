@@ -98,7 +98,7 @@ struct Devices {
 	std::function<std::string(const std::string &name, bool cdrom)> media_mount;
 	std::function<std::string(const std::string &mac, const std::string &iface)> wake;
 	// Whether the USB profile has the media and system keys now; false or empty leaves their tools out.
-	std::function<bool()> media_keys;
+	std::function<bool()> keyboard_keys, media_keys;
 	// screen_state: what the classifier says the screen shows (normal, bsod, console, blank, firmware) and its
 	// score; false with error. available() false or either unset leaves the tool out.
 	std::function<bool()> screen_state_available;

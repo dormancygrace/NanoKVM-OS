@@ -18,8 +18,8 @@ namespace nkos::input::ws {
 
 void add_routes(http::Router &router);
 
-// An HTTP input request (paste, ATX) may act: no tab holds input control, or it presents the controlling tab's lease.
-bool allows_input_lease(const std::string &lease);
+// An HTTP input request may act with the controller's lease, or without an owner when require_owner is false.
+bool allows_input_lease(const std::string &lease, bool require_owner = false);
 
 // An add-on reserves manual input; browser tabs stay view-only until one takes control, which calls release.
 bool acquire_external_input(const std::string &lease, std::function<void()> release);

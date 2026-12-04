@@ -30,7 +30,7 @@ const std::map<std::string_view, std::uint8_t> mcp_codes = {
     {"PrintScreen", 0x46}, {"ScrollLock", 0x47}, {"Pause", 0x48}, {"Insert", 0x49}, {"Home", 0x4a}, {"PageUp", 0x4b},
     {"Delete", 0x4c}, {"End", 0x4d}, {"PageDown", 0x4e}, {"ArrowRight", 0x4f}, {"ArrowLeft", 0x50},
     {"ArrowDown", 0x51}, {"ArrowUp", 0x52},
-    {"NumLock", 0x53}, {"NumpadDivide", 0x54}, {"NumpadMultiply", 0x55}, {"NumpadSubtract", 0x56}, {"NumpadAdd", 0x57},
+    {"NumLock", 0x53}, {"Clear", 0x53}, {"NumpadDivide", 0x54}, {"NumpadMultiply", 0x55}, {"NumpadSubtract", 0x56}, {"NumpadAdd", 0x57},
     {"NumpadEnter", 0x58}, {"Numpad1", 0x59}, {"Numpad2", 0x5a}, {"Numpad3", 0x5b}, {"Numpad4", 0x5c},
     {"Numpad5", 0x5d}, {"Numpad6", 0x5e}, {"Numpad7", 0x5f}, {"Numpad8", 0x60}, {"Numpad9", 0x61},
     {"Numpad0", 0x62}, {"NumpadDecimal", 0x63}, {"IntlBackslash", 0x64}, {"ContextMenu", 0x65},

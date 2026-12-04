@@ -1,8 +1,13 @@
 #include "input/media_keys.hpp"
 
 #include "input/hid.hpp"
+#include "config/config.hpp"
 
 #include <array>
+#include <atomic>
+#include <fstream>
+#include <map>
+#include <mutex>
 
 namespace nkos::input::media {
 
@@ -38,7 +43,94 @@ constexpr std::array<Key, 26> table = {{
 	{"WakeUp", true, hid::system_wake},
 }};
 
+constexpr const char *host_os_file = "/etc/kvm/host-os";
+constexpr std::uint8_t shift = 0x02, option = 0x04, command = 0x08;
+
+const std::map<std::string_view, std::uint8_t> lock_keys = {
+	{"CapsLock", 0x39}, {"NumLock", 0x53}, {"ScrollLock", 0x47}, {"Clear", 0x53},
+};
+
+struct Chord {
+	std::uint8_t modifiers, usage;
+};
+
+// Chrome on macOS does not act on the browser usages from a consumer report.
+const std::map<std::string_view, Chord> mac_browser = {
+	{"BrowserSearch", {command, 0x0f}}, // Cmd+L
+	{"BrowserHome", {command | shift, 0x0b}}, // Cmd+Shift+H
+	{"BrowserBack", {command, 0x2f}}, // Cmd+[
+	{"BrowserForward", {command, 0x30}}, // Cmd+]
+	{"BrowserStop", {0, 0x29}}, // Esc
+	{"BrowserRefresh", {command, 0x15}}, // Cmd+R
+	{"BrowserFavorites", {command | option, 0x05}}, // Cmd+Option+B
+};
+
+std::atomic<HostOs> &saved_host_os()
+{
+	static std::atomic<HostOs> os{[] {
+		std::ifstream in(host_os_file);
+		std::string value;
+		in >> value;
+		return parse_host_os(value).value_or(HostOs::windows);
+	}()};
+	return os;
+}
+
+Tap keyboard_tap(std::uint8_t modifiers, std::uint8_t usage)
+{
+	return {{modifiers, 0, usage, 0, 0, 0, 0, 0}, std::vector<std::uint8_t>(8, 0), true};
+}
+
 } // namespace
+
+std::optional<HostOs> parse_host_os(std::string_view name)
+{
+	if (name == "win") return HostOs::windows;
+	if (name == "linux") return HostOs::linux_os;
+	if (name == "mac") return HostOs::macos;
+	return std::nullopt;
+}
+
+std::string_view host_os_name(HostOs os)
+{
+	switch (os) {
+	case HostOs::linux_os: return "linux";
+	case HostOs::macos: return "mac";
+	case HostOs::windows: return "win";
+	}
+	return "win";
+}
+
+HostOs host_os() { return saved_host_os().load(); }
+
+bool set_host_os(HostOs os)
+{
+	static std::mutex writer;
+	std::lock_guard lock(writer);
+	bool replaced = false;
+	const bool durable = config::atomic_write(host_os_file, std::string(host_os_name(os)) + '\n', 0644, &replaced);
+	if (replaced) saved_host_os().store(os);
+	return durable;
+}
+
+bool is_lock_key(std::string_view name) { return lock_keys.contains(name); }
+
+std::optional<Tap> host_key(HostOs os, std::string_view name)
+{
+	if (os == HostOs::macos) {
+		if (name == "ScrollLock" || name == "MediaStop") return std::nullopt;
+		if (auto it = mac_browser.find(name); it != mac_browser.end())
+			return keyboard_tap(it->second.modifiers, it->second.usage);
+	}
+	if (auto it = lock_keys.find(name); it != lock_keys.end()) {
+		auto tap = keyboard_tap(0, it->second);
+		// macOS filters brief Caps Lock taps. This duration toggled the LED in both directions.
+		if (os == HostOs::macos && name == "CapsLock") tap.default_hold = std::chrono::milliseconds(145);
+		return tap;
+	}
+	if (auto key = find(name)) return Tap{press(*key), release(*key), false};
+	return std::nullopt;
+}
 
 std::span<const Key> keys() { return table; }
 

@@ -8,7 +8,6 @@ const MOUSE_MODE_KEY = 'nano-kvm-mouse-mode';
 const INPUT_ADAPTER_KEY = 'nano-kvm-input-adapter';
 const MOUSE_SCROLL_DIRECTION_KEY = 'nano-kvm-mouse-scroll-direction';
 const MOUSE_SCROLL_INTERVAL_KEY = 'nano-kvm-mouse-scroll-interval';
-const KEYBOARD_SYSTEM_KEY = 'nano-kvm-keyboard-system';
 const KEYBOARD_LANGUAGE_KEY = 'nano-kvm-keyboard-language';
 const MENU_DISABLED_ITEMS_KEY = 'nano-kvm-menu-disabled-items';
 const MENU_AUTO_HIDE_KEY = 'nano-kvm-menu-auto-hide';
@@ -89,12 +88,16 @@ export function setMouseScrollInterval(interval: number): void {
   localStorage.setItem(MOUSE_SCROLL_INTERVAL_KEY, String(interval));
 }
 
-export function setKeyboardSystem(system: string) {
-  localStorage.setItem(KEYBOARD_SYSTEM_KEY, system);
-}
-
-export function getKeyboardSystem() {
-  return localStorage.getItem(KEYBOARD_SYSTEM_KEY);
+// The old virtual-keyboard layout was per browser. It can suggest a profile once, but cannot choose it for everyone.
+export function takeLegacyMacLayout(): boolean {
+  const key = 'nano-kvm-keyboard-system';
+  try {
+    const previous = localStorage.getItem(key);
+    if (previous !== null) localStorage.removeItem(key);
+    return previous === 'mac';
+  } catch {
+    return false;
+  }
 }
 
 export function setKeyboardLanguage(language: string) {

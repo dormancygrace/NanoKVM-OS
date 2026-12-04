@@ -33,6 +33,7 @@ import { HostLedStatus } from '../host-led-status';
 import { KeyboardLedStatus } from '../keyboard-led-status';
 import { AudioMenu } from './audio';
 import { Fullscreen } from './fullscreen';
+import { HostOsControl } from './host-os-control.tsx';
 import { Keyboard } from './keyboard';
 import { CtrlAltDel } from './keyboard/ctrl-alt-del.tsx';
 import { Mouse } from './mouse';
@@ -207,7 +208,7 @@ export const Menu = () => {
       ],
       audio.available ? [<AudioMenu key="audio" audio={audio} />] : [],
       [
-        ...(usbInput.available ? [<Control key="control" />] : []),
+        ...(usbInput.available ? [<Control key="control" />, <HostOsControl key="host-os" />] : []),
         ...(captureEnabled && usbInput.keyboard && isEnabled('keyboard')
           ? [<Keyboard key="keyboard" quickAccess={responsiveDevice.isTouchLikeDevice} />]
           : []),

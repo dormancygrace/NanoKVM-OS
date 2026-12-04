@@ -1,5 +1,8 @@
 import { atom } from 'jotai';
 
+export type HostOs = 'win' | 'linux' | 'mac';
+export const hostOsAtom = atom<HostOs>('win');
+
 type KeyboardLockSource = string;
 
 type KeyboardLockAction = {

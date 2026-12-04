@@ -1,5 +1,6 @@
 import { http } from '@/lib/http.ts';
 import { inputLeaseHeaders } from '@/lib/input-lease.ts';
+import type { HostOs } from '@/jotai/keyboard.ts';
 
 // paste
 // speed: 'normal', or 'slow' for what drops keys typed fast (a firmware
@@ -29,9 +30,12 @@ export function sendKeySequence(
   );
 }
 
-// press one media or system key on the host (KeyboardEvent.code names:
-// MediaPlayPause, AudioVolumeUp, ..., Power, Sleep, WakeUp)
-export function pressMediaKey(key: string) {
+export function setHostOs(os: HostOs) {
+  return http.post('/api/hid/host-os', { os }, { headers: inputLeaseHeaders() });
+}
+
+// Press one special key or a named keyboard shortcut on the host.
+export function pressPanelKey(key: string) {
   return http.post('/api/hid/media', { key }, { headers: inputLeaseHeaders() });
 }
 

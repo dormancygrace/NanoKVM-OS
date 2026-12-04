@@ -698,6 +698,8 @@
         "confirm": "Every process gets SIGTERM, then SIGKILL, filesystems are synced and remounted read-only, then the host reboots. {{seconds}} s between the steps."
       }
     },
+    "hostOs": "Remote computer OS",
+    "hostOsLegacyMac": "This browser used the Mac layout. Select macOS to use it for everyone connected to this NanoKVM.",
     "mediaKeys": {
       "title": "Media and power keys",
       "tips": "The keys of a multimedia keyboard, pressed once by the NanoKVM; this tab must hold input control.",
@@ -706,7 +708,21 @@
       "systemDesc": "Handled by the host's operating system, like the keys of a keyboard: Power runs its power button action. Wake Up wakes a sleeping host that allows USB wake.",
       "unavailable": "Not available now. Media and system keys travel with the absolute pointer: turn on Absolute pointer in Settings > USB. The legacy firmware compatibility mode has no such keys at all.",
       "failed": "The key was not sent",
+      "browser": "Browser keys",
+      "macBrowser": "Browser shortcuts (Chrome)",
+      "locks": "Lock keys",
       "keys": {
+        "CapsLock": "Caps Lock",
+        "NumLock": "Num Lock",
+        "ScrollLock": "Scroll Lock",
+        "Clear": "Clear",
+        "BrowserBack": "Back",
+        "BrowserForward": "Forward",
+        "BrowserRefresh": "Reload page",
+        "BrowserStop": "Stop loading",
+        "BrowserHome": "Home page",
+        "BrowserSearch": "Search in browser",
+        "BrowserFavorites": "Bookmarks",
         "MediaTrackPrevious": "Previous track",
         "MediaPlayPause": "Play / pause",
         "MediaStop": "Stop",

@@ -320,6 +320,7 @@ mcp::Devices &mcp_devices()
 			return e ? e.text : std::string();
 		};
 		x.media_images = [](std::string &error) { return storage::images(error); };
+		x.keyboard_keys = [] { return hid::capabilities().keyboard; };
 		x.media_keys = [] { return hid::capabilities().media; };
 		x.media_mounted = [](bool &cdrom, std::string &error) { return storage::mounted_image_file(cdrom, error); };
 		x.media_mount = [](const std::string &name, bool cdrom) { return storage::mount_image_file(name, cdrom); };

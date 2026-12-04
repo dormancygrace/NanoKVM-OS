@@ -380,13 +380,17 @@ export const keyboardControlPadOptions = {
     default: [
       '{prtscr} {scrolllock} {pause}',
       '{insert} {home} {pageup}',
-      '{delete} {end} {pagedown}'
-    ]
+      '{delete} {end} {pagedown}',
+      '{numlock}'
+    ],
+    mac: ['{prtscr} {clear} {pause}', '{insert} {home} {pageup}', '{delete} {end} {pagedown}']
   },
 
   display: {
     '{prtscr}': 'PrtScr',
-    '{scrolllock}': 'Lock',
+    '{scrolllock}': 'Scroll',
+    '{numlock}': 'Num',
+    '{clear}': 'Clear',
     '{pause}': 'Pause',
     '{insert}': 'Ins',
     '{home}': 'Home',
@@ -426,6 +430,8 @@ export const specialKeyMap = new Map([
   ['{altright}', 'AltRight'],
   ['{prtscr}', 'PrintScreen'],
   ['{scrolllock}', 'ScrollLock'],
+  ['{numlock}', 'NumLock'],
+  ['{clear}', 'NumLock'],
   ['{pause}', 'Pause'],
   ['{insert}', 'Insert'],
   ['{home}', 'Home'],

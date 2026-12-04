@@ -1652,9 +1652,10 @@
       "confirmNetworkRemovalDescription": "El ordenador conectado pierde su enlace de red con NanoKVM y, con él, cualquier página o sesión SSH que lo use, quizá esta.",
       "printJobs": {
         "title": "Trabajos de impresión",
-        "setup": "Selecciona NanoKVM PDF al imprimir. Actualiza esta lista para descargar los archivos PDF terminados.",
-        "empty": "No hay trabajos terminados.",
-        "full": "La cola admite cuatro trabajos. Elimina uno y vuelve a imprimir.",
+        "setup": "Selecciona NanoKVM Printer en el equipo conectado para descargar el PDF en la pestaña receptora.",
+        "ready": "Esta pestaña recibe los trabajos de impresión.",
+        "standby": "Otra pestaña recibe los trabajos de impresión.",
+        "offline": "Esperando la conexión con la impresora.",
         "storage": "No se pudo acceder a la cola de impresión."
       }
     },

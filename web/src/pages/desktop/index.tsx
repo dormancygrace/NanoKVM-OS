@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { BrowserPrinter } from './browser-printer';
 import { useAuth } from '@/contexts/auth';
 import { Alert, Button, notification, Spin, Splitter } from 'antd';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
@@ -443,6 +444,7 @@ export const Desktop = () => {
     <div className="box-border h-dvh w-full overflow-hidden bg-black" style={phoneBarRoom}>
       <Head title={t('head.desktop')} />
       {notifierHolder}
+      {admin && <BrowserPrinter />}
 
       <UpdateNotification />
       <ControlNotice />

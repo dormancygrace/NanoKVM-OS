@@ -1,20 +1,23 @@
-#include "usb/print_queue.hpp"
+#include "usb/print_delivery.h"
+
+#include <algorithm>
+#include <string>
+#include <string_view>
+#include <vector>
+#include <sys/stat.h>
 
 #include <array>
-#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <cups/raster-private.h>
 #include <arpa/inet.h>
 #include <memory>
 #include <stdexcept>
-#include <sys/file.h>
+
 #include <zlib.h>
 
 namespace
 {
-using namespace nkos::usb::printer;
-
 void require(bool value, const char *message)
 {
 	if (!value)
@@ -29,7 +32,7 @@ struct Pdf {
 
 	void raw(const void *buf, size_t len)
 	{
-		require(fwrite(buf, 1, len, f) == len && ftell(f) <= static_cast<long>(max_bytes),
+		require(fwrite(buf, 1, len, f) == len && ftell(f) <= static_cast<long>(NKOS_PRINT_MAX),
 		        "PDF exceeds spool limit or storage is full");
 	}
 	void put(const std::string &s) { raw(s.data(), s.size()); }
@@ -236,67 +239,15 @@ void convert(FILE *input, FILE *out, std::string_view mime)
 
 int stage_capture(const char *file, const char *format)
 {
-	using namespace nkos::usb::printer;
 	try {
 		require(format, "missing document format");
 		std::unique_ptr<FILE, decltype(&fclose)> in(fopen(file, "rb"), fclose);
 		struct stat st{};
 		require(in && fstat(fileno(in.get()), &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0 &&
-		            st.st_size <= static_cast<off_t>(max_bytes),
+		            st.st_size <= static_cast<off_t>(NKOS_PRINT_MAX),
 		        "invalid input size");
-		require(mkdir(spool, 0700) == 0 || errno == EEXIST, "cannot create print queue");
-		require(sync_dir("/var/lib/nanokvm"), "cannot sync queue parent");
-		int dir = open(spool, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-		require(dir >= 0 && flock(dir, LOCK_EX) == 0, "cannot lock print queue");
-		// The print command is a single-use child. The engine serializes the commit after conversion.
-		std::vector<Job> jobs;
-		require(list(jobs) && jobs.size() < max_jobs, "print queue full or unavailable");
-		const auto tmp = path(".incoming");
-		struct Cleanup {
-			const char *p;
-			~Cleanup()
-			{
-				if (p)
-					unlink(p);
-			}
-		} cleanup{tmp.c_str()};
-		int fd = open(tmp.c_str(), O_CREAT | O_TRUNC | O_NOFOLLOW | O_RDWR | O_CLOEXEC, 0600);
-		require(fd >= 0, "cannot create print job");
-		std::unique_ptr<FILE, decltype(&fclose)> output(fdopen(fd, "w+b"), fclose);
-		require(bool(output), "cannot open print job");
-		convert(in.get(), output.get(), format);
-		require(ftell(output.get()) <= static_cast<long>(max_bytes) && !ferror(output.get()) &&
-		            fflush(output.get()) == 0 && fsync(fd) == 0,
-		        "cannot save print job");
-		cleanup.p = nullptr;
-		close(dir);
-		return 0;
-	} catch (const std::exception &e) {
-		fprintf(stderr, "ERROR: %s\n", e.what());
-		return 1;
-	}
-}
-
-int publish_capture()
-{
-	using namespace nkos::usb::printer;
-	try {
-		int dir = open(spool, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-		require(dir >= 0 && flock(dir, LOCK_EX) == 0, "cannot lock print queue");
-		std::vector<Job> jobs;
-		require(list(jobs) && jobs.size() < max_jobs, "print queue full or unavailable");
-		const auto tmp = path(".incoming");
-		auto id = std::chrono::duration_cast<std::chrono::microseconds>(
-		              std::chrono::system_clock::now().time_since_epoch())
-		              .count();
-		while (link(tmp.c_str(), path("print-" + std::to_string(id++) + ".pdf").c_str()) < 0)
-			require(errno == EEXIST, "cannot publish print job");
-		if (unlink(tmp.c_str()) != 0 || fsync(dir) != 0) {
-			unlink(path("print-" + std::to_string(id - 1) + ".pdf").c_str());
-			fsync(dir);
-			throw std::runtime_error("cannot sync print queue");
-		}
-		close(dir);
+		convert(in.get(), stdout, format);
+		require(fflush(stdout) == 0 && !ferror(stdout), "cannot finish print document");
 		return 0;
 	} catch (const std::exception &e) {
 		fprintf(stderr, "ERROR: %s\n", e.what());

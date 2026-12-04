@@ -1652,9 +1652,10 @@
       "confirmNetworkRemovalDescription": "已连接的电脑将失去与 NanoKVM 的网络连接，以及使用该连接的页面或 SSH 会话，可能包括本页面。",
       "printJobs": {
         "title": "打印任务",
-        "setup": "在电脑的打印对话框中选择 NanoKVM PDF。刷新此列表即可下载已完成的 PDF 文件。",
-        "empty": "没有已完成的任务。",
-        "full": "队列最多容纳四个任务。请删除一个任务后重新打印。",
+        "setup": "在连接的电脑上选择 NanoKVM Printer，PDF 将下载到接收打印任务的浏览器标签页。",
+        "ready": "此标签页正在接收打印任务。",
+        "standby": "另一个标签页正在接收打印任务。",
+        "offline": "正在等待连接打印机。",
         "storage": "无法访问打印队列。"
       }
     },

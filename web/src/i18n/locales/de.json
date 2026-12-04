@@ -1652,9 +1652,10 @@
       "confirmNetworkRemovalDescription": "Der angeschlossene Computer verliert seine Netzwerkverbindung zu NanoKVM und damit jede Seite oder SSH-Sitzung darüber, vielleicht auch diese.",
       "printJobs": {
         "title": "Druckaufträge",
-        "setup": "Im Druckdialog NanoKVM PDF auswählen. Diese Liste aktualisieren, um fertige PDF-Dateien herunterzuladen.",
-        "empty": "Keine abgeschlossenen Aufträge.",
-        "full": "Die Warteschlange fasst vier Aufträge. Einen Auftrag löschen und erneut drucken.",
+        "setup": "Wählen Sie auf dem angeschlossenen Computer NanoKVM Printer, um die PDF-Datei im empfangenden Browsertab herunterzuladen.",
+        "ready": "Dieser Tab empfängt Druckaufträge.",
+        "standby": "Ein anderer Tab empfängt Druckaufträge.",
+        "offline": "Verbindung zum Drucker wird hergestellt.",
         "storage": "Zugriff auf die Druckwarteschlange fehlgeschlagen."
       }
     },

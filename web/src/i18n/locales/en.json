@@ -1877,9 +1877,10 @@
       "confirmNetworkRemovalDescription": "The connected computer loses its network link to NanoKVM, and with it any page or SSH session that uses it, possibly this one.",
       "printJobs": {
         "title": "Print jobs",
-        "setup": "Select NanoKVM PDF in the computer’s print dialog. Refresh here to download completed PDF files.",
-        "empty": "No completed jobs.",
-        "full": "The queue holds four jobs. Delete a job and print again.",
+        "setup": "Select NanoKVM Printer on the connected computer to download a PDF in the receiving browser tab.",
+        "ready": "This tab receives print jobs.",
+        "standby": "Another tab is receiving print jobs.",
+        "offline": "Waiting to connect to the printer.",
         "storage": "Could not access the print queue."
       }
     },

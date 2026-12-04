@@ -1,0 +1,245 @@
+Subject: Tie each IPP job to its receiving browser
+
+--- a/tools/ippeveprinter.c
++++ b/tools/ippeveprinter.c
+@@ -82,6 +82,9 @@
+ #endif /* HAVE_LIBPAM */
+ 
+ #include <spawn.h>
++#include "usb/print_delivery.h"
++extern int nkos_convert_pdf(char **argv);
++extern int nkos_deliver_pdf(int receiver, int pdf);
+ #include "printer-png.h"
+ #include "printer-lg-png.h"
+ #include "printer-sm-png.h"
+@@ -241,6 +244,7 @@
+   int			impressions,	/* job-impressions value */
+ 			impcompleted;	/* job-impressions-completed value */
+   ipp_t			*attrs;		/* Static attributes */
++  int                   receiver, delivering; /* Tab connected at admission; transfer committed */
+   time_t                document_deadline; /* Monotonic deadline while waiting for Send-Document */
+   int			cancel;		/* Non-zero when job canceled */
+   char			*filename;	/* Print file name */
+@@ -851,6 +855,15 @@
+ 
+ /* Called with the printer write lock held. */
+ static void
++release_capture(ippeve_job_t *job)
++{
++  close(job->receiver);
++  job->receiver = -1;
++  job->printer->active_job = NULL;
++}
++
++
++static void
+ expire_capture(ippeve_printer_t *printer)
+ {
+   ippeve_job_t *job = printer->active_job;
+@@ -859,7 +872,7 @@
+     job->document_deadline = 0;
+     job->state = IPP_JSTATE_ABORTED;
+     job->completed = time(NULL);
+-    printer->active_job = NULL;
++    release_capture(job);
+   }
+ }
+ 
+@@ -872,21 +885,8 @@
+     job->document_deadline = 0;
+     job->state = IPP_JSTATE_CANCELED;
+     job->completed = time(NULL);
+-    printer->active_job = NULL;
+-  }
+-}
+-
+-/* Conversion is isolated in a child. Only the engine authorizes publication. */
+-static int
+-capture_command(char **argv)
+-{
+-  pid_t pid;
+-  int status;
+-  if (posix_spawn(&pid, argv[0], NULL, NULL, argv, environ))
+-    return 0;
+-  while (waitpid(pid, &status, 0) < 0)
+-    if (errno != EINTR) return 0;
+-  return WIFEXITED(status) && WEXITSTATUS(status) == 0;
++    release_capture(job);
++  }
+ }
+ 
+ static void *
+@@ -894,31 +894,38 @@
+ {
+   ippeve_printer_t *printer = job->printer;
+   char *stage[] = { printer->command, "--stage", job->filename, (char *)job->format, NULL };
+-  char *publish[] = { printer->command, "--publish", NULL };
+-  int staged;
++  int pdf = -1, delivered = 0;
++  int convert;
+ 
+   _cupsRWLockWrite(&printer->rwlock);
+   job->state = IPP_JSTATE_PROCESSING;
+   job->processing = time(NULL);
+   printer->state = IPP_PSTATE_PROCESSING;
+-  staged = !job->cancel;
++  convert = !job->cancel;
+   _cupsRWUnlock(&printer->rwlock);
+ 
+-  staged = staged && capture_command(stage);
++  if (convert) pdf = nkos_convert_pdf(stage);
+ 
+   _cupsRWLockWrite(&printer->rwlock);
++  if (pdf >= 0 && !job->cancel)
++  {
++    job->delivering = 1;
++    _cupsRWUnlock(&printer->rwlock);
++    delivered = nkos_deliver_pdf(job->receiver, pdf);
++    _cupsRWLockWrite(&printer->rwlock);
++  }
++  if (pdf >= 0) close(pdf);
+   if (job->cancel)
+     job->state = IPP_JSTATE_CANCELED;
+-  else if (staged && capture_command(publish))
++  else if (delivered)
+     job->state = IPP_JSTATE_COMPLETED;
+   else
+     job->state = IPP_JSTATE_ABORTED;
+ 
+-  unlink("/var/lib/nanokvm/print-jobs/.incoming");
+   unlink(job->filename);
+   job->completed = time(NULL);
+   printer->state = IPP_PSTATE_IDLE;
+-  printer->active_job = NULL;
++  release_capture(job);
+   _cupsRWUnlock(&printer->rwlock);
+   return NULL;
+ }
+@@ -1228,6 +1235,14 @@
+     return (NULL);
+   }
+ 
++  job->receiver = nkos_print_receiver();
++  if (job->receiver < 0)
++  {
++    free(job);
++    _cupsRWUnlock(&(client->printer->rwlock));
++    respond_ipp(client, IPP_STATUS_ERROR_NOT_ACCEPTING_JOBS, "No browser is receiving print jobs.");
++    return NULL;
++  }
+   job->printer    = client->printer;
+   job->attrs      = ippNew();
+   job->state      = IPP_JSTATE_HELD;
+@@ -1972,9 +1987,6 @@
+   /* printer-geo-location */
+   ippAddOutOfBand(printer->attrs, IPP_TAG_PRINTER, IPP_TAG_UNKNOWN, "printer-geo-location");
+ 
+-  /* printer-is-accepting-jobs */
+-  ippAddBoolean(printer->attrs, IPP_TAG_PRINTER, "printer-is-accepting-jobs", 1);
+-
+   /* printer-info */
+   ippAddString(printer->attrs, IPP_TAG_PRINTER, IPP_TAG_TEXT, "printer-info", NULL, name);
+ 
+@@ -2536,7 +2548,7 @@
+   job->state = job->cancel ? IPP_JSTATE_CANCELED : IPP_JSTATE_ABORTED;
+   job->completed = time(NULL);
+   if (client->printer->active_job == job)
+-    client->printer->active_job = NULL;
++    release_capture(job);
+   _cupsRWUnlock(&client->printer->rwlock);
+ 
+   ra = cupsArrayNew((cups_array_func_t)strcmp, NULL);
+@@ -2941,7 +2953,9 @@
+   */
+ 
+   _cupsRWLockWrite(&client->printer->rwlock);
+-  if (job->state >= IPP_JSTATE_CANCELED)
++  if (job->delivering)
++    respond_ipp(client, IPP_STATUS_ERROR_NOT_POSSIBLE, "Document has been handed to the browser.");
++  else if (job->state >= IPP_JSTATE_CANCELED)
+     respond_ipp(client, IPP_STATUS_ERROR_NOT_POSSIBLE, "Job is already in a terminal state.");
+   else
+   {
+@@ -2968,10 +2982,15 @@
+ 
+   _cupsRWLockWrite(&client->printer->rwlock);
+ 
+-  if ((job = client->printer->active_job) != NULL && job->state < IPP_JSTATE_CANCELED)
+-    cancel_capture(client->printer, job);
+-
+-  respond_ipp(client, IPP_STATUS_OK, NULL);
++  job = client->printer->active_job;
++  if (job && job->delivering)
++    respond_ipp(client, IPP_STATUS_ERROR_NOT_POSSIBLE, "Document has been handed to the browser.");
++  else
++  {
++    if (job && job->state < IPP_JSTATE_CANCELED)
++      cancel_capture(client->printer, job);
++    respond_ipp(client, IPP_STATUS_OK, NULL);
++  }
+ 
+   _cupsRWUnlock(&client->printer->rwlock);
+ }
+@@ -3010,7 +3029,7 @@
+     job->document_deadline = 0;
+     job->state = IPP_JSTATE_ABORTED;
+     job->completed = time(NULL);
+-    client->printer->active_job = NULL;
++    release_capture(job);
+     respond_ipp(client, IPP_STATUS_OK, NULL);
+   }
+   else
+@@ -3055,8 +3074,8 @@
+ 
+   if ((job = create_job(client)) == NULL)
+   {
+-    respond_ipp(client, IPP_STATUS_ERROR_BUSY,
+-                "Currently printing another job.");
++    if (ippGetStatusCode(client->response) != IPP_STATUS_ERROR_NOT_ACCEPTING_JOBS)
++      respond_ipp(client, IPP_STATUS_ERROR_BUSY, "Currently printing another job.");
+     return;
+   }
+ 
+@@ -3307,6 +3326,13 @@
+   copy_attributes(client->response, printer->attrs, ra, IPP_TAG_ZERO,
+ 		  IPP_TAG_CUPS_CONST);
+ 
++  if (!ra || cupsArrayFind(ra, "printer-is-accepting-jobs"))
++  {
++    int receiver = nkos_print_receiver();
++    ippAddBoolean(client->response, IPP_TAG_PRINTER, "printer-is-accepting-jobs", receiver >= 0);
++    if (receiver >= 0) close(receiver);
++  }
++
+   if (!ra || cupsArrayFind(ra, "printer-config-change-date-time"))
+     ippAddDate(client->response, IPP_TAG_PRINTER, "printer-config-change-date-time", ippTimeToDate(printer->config_time));
+ 
+@@ -3491,7 +3517,9 @@
+ 
+   if ((job = create_job(client)) == NULL)
+   {
+-    respond_ipp(client, IPP_STATUS_ERROR_BUSY, "Currently printing another job.");
++    flush_document_data(client);
++    if (ippGetStatusCode(client->response) != IPP_STATUS_ERROR_NOT_ACCEPTING_JOBS)
++      respond_ipp(client, IPP_STATUS_ERROR_BUSY, "Currently printing another job.");
+     return;
+   }
+ 
+@@ -3594,7 +3622,7 @@
+   {
+     job->state = IPP_JSTATE_ABORTED;
+     job->completed = time(NULL);
+-    client->printer->active_job = NULL;
++    release_capture(job);
+     _cupsRWUnlock(&client->printer->rwlock);
+     respond_ipp(client, IPP_STATUS_ERROR_BAD_REQUEST, "Missing document.");
+     return;
+@@ -5568,7 +5596,7 @@
+ 
+   if (client->operation == HTTP_STATE_GET || client->operation == HTTP_STATE_HEAD)
+   {
+-    static const char info[] = "NanoKVM PDF printer. This virtual printer uses no ink or toner.\n";
++    static const char info[] = "NanoKVM Printer. This virtual printer uses no ink or toner.\n";
+     const char *data, *type;
+     size_t length;
+ 

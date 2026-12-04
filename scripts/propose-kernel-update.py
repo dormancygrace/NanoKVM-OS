@@ -94,22 +94,32 @@ def prepare(root=ROOT):
                      'linux-' + current + '.tar.xz', 'linux-' + current + '"'):
         if required not in build:
             raise ValueError('Kernel build pin changed: ' + required)
+    release_pattern = re.escape(kernel_version(current)) + r'-nanokvm-os-r[0-9]+'
+    reset_release = kernel_version(current) + '-nanokvm-os-r0'
+    build = replace_once(build, '^release=' + release_pattern + '$', 'release=' + reset_release)
     build = replace_version(build, current, latest)
     build = build.replace('release time.', 'release date (00:00 UTC).')
     timestamp = released.strftime('%a %b %d 00:00:00 UTC %Y')
     files[name] = replace_once(build, r"^kernel_timestamp='[^']*'$",
                               "kernel_timestamp='" + timestamp + "'")
     # The saved config and qualified output hashes still need a real rebuild.
-    # Only update the generated config's version heading here.
     name = 'platform/kernel/config'
     config = (root / name).read_text()
-    files[name] = replace_once(config, r'^# Linux/riscv ' + re.escape(kernel_version(current)) + r' Kernel Configuration$',
-                              '# Linux/riscv ' + kernel_version(latest) + ' Kernel Configuration')
+    config = replace_once(config, r'^# Linux/riscv ' + re.escape(kernel_version(current)) + r' Kernel Configuration$',
+                          '# Linux/riscv ' + kernel_version(latest) + ' Kernel Configuration')
+    files[name] = replace_once(config, r'^CONFIG_LOCALVERSION="-nanokvm-os-r[0-9]+"$',
+                              'CONFIG_LOCALVERSION="-nanokvm-os-r0"')
+    name = 'platform/kernel/config-debug.fragment'
+    files[name] = replace_once((root / name).read_text(), r'^CONFIG_LOCALVERSION="-nanokvm-os-r[0-9]+-debug"$',
+                              'CONFIG_LOCALVERSION="-nanokvm-os-r0-debug"')
+    for package in ('nanokvm-kernel', 'nanokvm-kmod'):
+        name = f'firmware/alpine/packages/{package}/APKBUILD'
+        files[name] = replace_once((root / name).read_text(), r'^pkgrel=[0-9]+$', 'pkgrel=0')
     for name in ('README.md', 'platform/README.md'):
         text = (root / name).read_text()
         if current not in text:
             raise ValueError('Missing documented kernel version in ' + name)
-        files[name] = replace_version(text, current, latest)
+        files[name] = replace_version(re.sub(release_pattern, reset_release, text), current, latest)
     return dict(current=current, latest=latest, files=files, sha256=checksum,
                 checksum_url=checksum_url, url=url, changelog=directory + 'ChangeLog-' + latest)
 
@@ -132,6 +142,7 @@ def pull_body(plan):
 - [Upstream changelog]({plan['changelog']})
 - [Source archive]({plan['url']})
 - SHA-256: {plan['sha256']} from [kernel.org checksums]({plan['checksum_url']}).
+- The kernel and modules start at APK revision r0 for Linux {plan['latest']}. The release and debug module paths use the new kernel suffix.
 - Version pins, extraction paths, reproducible build timestamp and current documentation are updated together.
 
 This is an automated draft, not a qualified firmware update. Checksums are read over HTTPS; the bot does not download/build the kernel or claim signature or device verification. Initial X.Y / X.Y.0 releases and release candidates are excluded.

@@ -14,6 +14,30 @@ flashing a full SD image is a separate operation that replaces the card.
 3. Reboot when prompted. Future Stable and Beta updates stay on 5.x.
    Returning to 4.x requires writing a 4.x image to the SD card.
 
+## Moving from Alpine 3.24 to 3.25
+
+NanoKVM OS publishes separate package feeds for the two Alpine branches.
+The regular updater stays on the installed branch. Start with a published
+Alpine 3.25 SD image or migrate in place once the 3.25 feed for your channel is
+available. Offline bundles update packages within one Alpine branch.
+
+For an in-place migration, first bring your NanoKVM OS 5.x installation up to
+date on Alpine 3.24. Use a local console for the upgrade. In
+`/etc/apk/repositories`, change the official NanoKVM OS Stable (or Testing)
+URL and both Alpine URLs from `v3.24` to `v3.25`. Keep the NanoKVM add-on list
+in `/etc/apk/repositories.d` as installed. Check any third-party repositories
+and package holds before proceeding.
+
+```sh
+apk update
+apk upgrade --available --simulate
+```
+
+Check that the plan upgrades both `alpine-release` and `nanokvm-release` and
+preserves your required packages. Run `apk upgrade --available` once the plan
+is correct, then reboot. `--available` follows the new repositories and
+clears APK checksum holds, so review those holds before running it.
+
 ## Updating an existing installation
 
 Read the [current release notes](https://github.com/dormancygrace/NanoKVM-OS/releases/latest).

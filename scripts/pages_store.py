@@ -33,6 +33,10 @@ CATALOG = 'package-store/catalog.json'
 LIMIT = 950_000_000  # Leave headroom below the published Pages 1 GB limit.
 WORKFLOWS = {'release.yml': 'os', 'rustdesk.yml': 'addon', 'addon.yml': 'addon', 'zerotier.yml': 'addon', 'zeroclaw.yml': 'addon'}
 BRIDGE = 'v4.3.2'
+# Existing catalogs and releases predate the Alpine branch field.
+LEGACY_ALPINE = '3.24'
+# Installed NanoKVM versions on both Alpine branches use this add-on feed.
+ADDON_ALPINE = LEGACY_ALPINE
 # Original stable and beta URLs are embedded in already-installed updaters.
 # Both stop at the bridge; only its new updater can opt in to v5.
 OS_FEEDS = ('', 'beta', 'legacy', 'stable', 'testing')
@@ -69,6 +73,13 @@ def feed_releases(published, feed):
             and (feed == 'testing' or not a.is_beta(r))]
 
 
+def release_branch(metadata):
+    branch = metadata.get('alpine_branch', LEGACY_ALPINE)
+    if not isinstance(branch, str) or not re.fullmatch(r'[0-9]+[.][0-9]+', branch):
+        raise ValueError(f'Invalid Alpine branch: {branch!r}')
+    return branch
+
+
 def retained(snapshots, published):
     """Keep three stable releases per line, one beta and the frozen bridge."""
     groups, result = {}, {}
@@ -80,7 +91,7 @@ def retained(snapshots, published):
             m = a.VERSION.fullmatch(tag)
             if tag not in published or m[1] not in ('4', '5'):
                 continue
-            group = (m[1], 1 if m[4] else 3)
+            group = ((m[1], release_branch(item)), 1 if m[4] else 3)
             if tag == BRIDGE:
                 result[identity('os', tag)] = item
         groups.setdefault(group, []).append(item)
@@ -150,15 +161,19 @@ class Store:
                 raise ValueError('Invalid snapshot key')
             for name in item['files']:
                 filename(name)
+            if item['kind'] == 'os':
+                release_branch(item)
             packages_release(item)
         self.snapshots = data['snapshots']
         self.served = data.get('served', {})
         self.seen = set(data['artifacts'])
 
-    def add(self, kind, tag, files, commit, published_at=None):
+    def add(self, kind, tag, files, commit, published_at=None, alpine_branch=LEGACY_ALPINE):
         key = identity(kind, tag)
         commit_sha(commit)
         item = {'kind': kind, 'tag': tag, 'files': files, 'commit': commit}
+        if alpine_branch != LEGACY_ALPINE:
+            item['alpine_branch'] = alpine_branch
         if published_at is not None:
             item.update(packages_only=True, published_at=published_at)
             packages_release(item)
@@ -199,10 +214,12 @@ class Store:
                 elif name != tag + '.apk':
                     raise ValueError('Unexpected add-on file')
                 files[name] = self.put(name, payload)
+            branch = LEGACY_ALPINE
             if kind == 'os':
                 if not REQUIRED <= files.keys():
                     raise ValueError('Incomplete OS metadata')
                 manifest = json.loads(self.get(files['packages.json']))
+                branch = release_branch(manifest)
                 if manifest['release'] != tag[1:].replace('-beta', '_beta').replace('_beta.', '_beta'):
                     raise ValueError('Wrong OS manifest version')
                 # Unchanged packages may originate many releases earlier. Keep
@@ -217,7 +234,7 @@ class Store:
                         raise ValueError(f'Incorrect OS package closure: {name}')
             elif tag + '.apk' not in files:
                 raise ValueError('Missing add-on APK')
-            self.add(kind, tag, files, meta['commit'], meta.get('published_at'))
+            self.add(kind, tag, files, meta['commit'], meta.get('published_at'), branch)
 
     def ingest(self, public):
         # Scan ALL pending production artifacts. GitHub concurrency replaces
@@ -280,18 +297,25 @@ class Store:
         """Read-only import of legacy releases, including unchanged APK closure."""
         releases = a.releases(a.REPOSITORY, channel='beta')
         selected = {}
-        for r in releases:
-            if a.VERSION.fullmatch(r['tag_name']):
-                selected[identity('os', r['tag_name'])] = {'kind': 'os', 'tag': r['tag_name'], 'files': {}}
-        selected = retained(selected, {r['tag_name'] for r in releases})
         sums = {}
         def old_file(release, name):
             tag = release['tag_name']
             if tag not in sums:
                 sums[tag] = a.checksums(a.asset(release, 'SHA256SUMS').decode())
             return a.checked(release, name, sums[tag])
+
         for r in releases:
-            if 'os/' + r['tag_name'] not in selected:
+            if (match := a.VERSION.fullmatch(r['tag_name'])) and match[1] in ('4', '5'):
+                branch = LEGACY_ALPINE
+                if 'packages.json' in {x['name'] for x in r['assets']}:
+                    branch = release_branch(json.loads(old_file(r, 'packages.json')))
+                selected[identity('os', r['tag_name'])] = {
+                    'kind': 'os', 'tag': r['tag_name'], 'files': {}, 'alpine_branch': branch,
+                }
+        selected = retained(selected, {r['tag_name'] for r in releases})
+        for r in releases:
+            key = 'os/' + r['tag_name']
+            if key not in selected:
                 continue
             files = {n: self.put(n, old_file(r, n)) for n in TECHNICAL if n in {x['name'] for x in r['assets']}}
             for name, size in a.index_packages(self.get(files['APKINDEX.tar.gz'])).items():
@@ -299,7 +323,8 @@ class Store:
                 files[name] = self.put(name, old_file(source, name))
                 if files[name]['size'] != size:
                     raise ValueError('Legacy package size mismatch')
-            self.add('os', r['tag_name'], files, tag_commit(r['tag_name']))
+            self.add('os', r['tag_name'], files, tag_commit(r['tag_name']),
+                     alpine_branch=release_branch(selected[key]))
         pins = a.independent_addons(a.REPOSITORY, keep=3)
         # Legacy RustDesk source archives stay in their Releases, where the
         # installed source links point (cleanup keeps them).
@@ -346,7 +371,6 @@ class Store:
             if item['kind'] == 'os':
                 same_commit(item['commit'], tag_commit(item['tag']))
         releases, pins, payloads = [], {}, {}
-        branch = a.alpine_branch()
         for item in self.snapshots.values():
             files = item['files']
             for name, f in files.items():
@@ -358,15 +382,17 @@ class Store:
                 payloads[sum_url] = ''.join(f"{f['sha256']}  {n}\n" for n, f in files.items()).encode()
                 assets.append({'name': 'SHA256SUMS', 'browser_download_url': sum_url})
                 assets.extend(x for x in r['assets'] if x['name'] != 'SHA256SUMS')
-                releases.append({**r, 'assets': assets, '_public_assets': r['assets']})
+                releases.append({**r, 'assets': assets, '_public_assets': r['assets'],
+                                 'alpine_branch': release_branch(item)})
             elif item['kind'] == 'addon':
                 name = item['tag'] + '.apk'
                 f = files[name]
                 # addons.json names where the add-on is served: its feed.
-                url = f'{BASE}/{a.ADDON_DIR}/v{branch}/riscv64/{name}'
+                url = f'{BASE}/{a.ADDON_DIR}/v{ADDON_ALPINE}/riscv64/{name}'
                 payloads[url] = payloads[BASE + '/' + f['path']]
                 pins[name] = {'url': url, 'sha256': f['sha256'], 'size': f['size']}
         releases.sort(key=a.order, reverse=True)
+        feeds = []
         for feed in OS_FEEDS:
             candidates = feed_releases(releases, feed)
             if not candidates:
@@ -375,20 +401,32 @@ class Store:
                 continue
             directory = output / feed
             keep = 1 if feed in ('beta', 'testing') else 3
-            a.assemble(directory, candidates, keep, branch, a.ROOT / 'firmware/alpine/keys',
-                       fetch=lambda url: payloads[url], channel='beta' if feed == 'testing' else 'stable',
-                       base=pins, prefix=feed)
-            head = candidates[0]['tag_name']
-            if self.snapshots['os/' + head].get('packages_only'):
+            head = candidates[0]
+            branches = dict.fromkeys(map(release_branch, candidates))
+            for branch in branches:
+                matching = [item for item in candidates if release_branch(item) == branch]
+                with tempfile.TemporaryDirectory(dir=output.parent) as temp:
+                    # Only the newest branch supplies the channel's landing page.
+                    dest = directory if branch == release_branch(head) else Path(temp)
+                    a.assemble(dest, matching, keep, branch, a.ROOT / 'firmware/alpine/keys',
+                               fetch=lambda url: payloads[url], channel='beta' if feed == 'testing' else 'stable',
+                               base=pins, prefix=feed, addon_branch=ADDON_ALPINE)
+                    relative = Path('alpine') / ('v' + branch) / 'riscv64'
+                    if dest != directory:
+                        shutil.move(dest / relative.parent, directory / relative.parent)
+                    feeds.append(directory / relative)
+            tag = head['tag_name']
+            if self.snapshots['os/' + tag].get('packages_only'):
                 index = directory / 'index.html'
                 index.write_text(index.read_text() + '<p><a href="' + BASE +
-                                 '/updates/' + head + '/">Source and checksums</a></p>\n')
+                                 '/updates/' + tag + '/">Source and checksums</a></p>\n')
         # Permanent README image links track public images, independently of the
         # original APK endpoints whose versions stop at the bridge.
         for directory, include_beta in [(output, False), (output / 'beta', True)]:
             shutil.rmtree(directory / 'latest-image')
             a.image_badge(directory, sorted(public.values(), key=a.order, reverse=True), include_beta)
-        a.assemble_addons(output, branch, pins, fetch=lambda url: payloads[url])
+        a.assemble_addons(output, ADDON_ALPINE, pins, fetch=lambda url: payloads[url])
+        feeds.append(output / a.ADDON_DIR / ('v' + ADDON_ALPINE) / 'riscv64')
         for item in self.snapshots.values():
             if not item.get('packages_only'):
                 continue
@@ -410,8 +448,6 @@ class Store:
         # file; the rest (pending OS releases, indexes, metadata) as objects.
         # Pages has no links or redirects, so the catalog records the feed
         # path. The sign job rewrites only Packages.adb, never an APK.
-        feeds = [output / d / ('v' + branch) / 'riscv64' for d in
-                 [*(Path(feed) / 'alpine' for feed in OS_FEEDS), a.ADDON_DIR]]
         self.served = {}
         for item in self.snapshots.values():
             for f in item['files'].values():

@@ -2,7 +2,7 @@
 # packages that their own tools check:
 #   - Buildroot packages, against Buildroot's hashes;
 #   - npm packages, against web/pnpm-lock.yaml;
-#   - Alpine packages, against the signed Alpine 3.24 indexes.
+#   - Alpine packages, against the signed Alpine 3.25 indexes.
 #
 # Archives:  name  url  sha256
 # Git trees: name  url  commit  path=git-object-id...
@@ -68,7 +68,7 @@ node https://nodejs.org/dist/v26.14.0/node-v26.14.0-linux-x64.tar.xz 9d71dc178e1
 pnpm       https://registry.npmjs.org/@pnpm/exe.linux-x64/-/exe.linux-x64-12.8.1.tgz  8178a5581db169d9913fd6f918933b141cd6a760aab75a3c1f25e36a3ff1b5d8
 
 # Alpine packages and the root file system.
-alpine https://dl-cdn.alpinelinux.org/alpine/v3.24/releases/riscv64/alpine-minirootfs-3.24.4-riscv64.tar.gz 010683db6c73b3ad1c334fc8f93f64ae748ef67ae6d69e964929aeaf8517bff3
+alpine https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/riscv64/alpine-minirootfs-3.25.0-riscv64.tar.gz 9f059906a5ce5281062edf56540e5b4cc281e24f173c4a1ce1d7e8b799d4991f
 # The release signer (scripts/sign-release.sh): apk-tools and abuild-sign on the
 # x86_64 CI host. dl-cdn publishes a .sha256 for it, no signature.
-alpine-signer https://dl-cdn.alpinelinux.org/alpine/v3.24/releases/x86_64/alpine-minirootfs-3.24.4-x86_64.tar.gz cdaa38cb8de3537967ee5b6c9b6cd00cc962da2b018e6eea48696bb274923012
+alpine-signer https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/x86_64/alpine-minirootfs-3.25.0-x86_64.tar.gz 2ca566adec81d9e0002c2a50366c3a139236bfc9b5763165fd02809613bab568

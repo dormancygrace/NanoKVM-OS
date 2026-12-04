@@ -127,7 +127,7 @@ class ChannelRepositoryTests(unittest.TestCase):
             published = {}
             sha = 'a' * 40
 
-            def add(tag, public=True):
+            def add(tag, public=True, alpine_branch='3.24'):
                 version = tag[1:].replace('-beta', '_beta')
                 apk = f'nanokvm-release-{version}-r0.apk'
                 data = tag.encode()
@@ -139,9 +139,9 @@ class ChannelRepositoryTests(unittest.TestCase):
                     archive.addfile(member, io.BytesIO(record))
                 files = {name: catalog.put(name, payload) for name, payload in {
                     apk: data, 'Packages.adb': data, 'APKINDEX.tar.gz': index.getvalue(),
-                    'packages.json': json.dumps({'release': version}).encode()
+                    'packages.json': json.dumps({'release': version, 'alpine_branch': alpine_branch}).encode()
                 }.items()}
-                catalog.add('os', tag, files, sha)
+                catalog.add('os', tag, files, sha, alpine_branch=alpine_branch)
                 if public:
                     published[tag] = {'tag_name': tag, 'assets': [
                         {'name': f'NanoKVM-OS-{tag}-source.tar.xz'}]}
@@ -161,7 +161,7 @@ class ChannelRepositoryTests(unittest.TestCase):
                 catalog.render(site, published)
                 for feed, head in {'': '4.3.2', 'beta': '4.3.2', 'legacy': '4.6.0',
                                    'stable': '5.1.0', 'testing': '5.2.0_beta.2'}.items():
-                    repo = site / feed / 'alpine' / ('v' + store.a.alpine_branch()) / 'riscv64'
+                    repo = site / feed / 'alpine' / 'v3.24' / 'riscv64'
                     self.assertEqual(json.loads((repo / 'packages.json').read_text())['release'], head)
                     self.assertTrue((repo / f'nanokvm-release-{head}-r0.apk').exists())
                     self.assertTrue(all(apk.name.startswith('nanokvm-release-' + head[0])
@@ -169,10 +169,21 @@ class ChannelRepositoryTests(unittest.TestCase):
                 self.assertNotIn('os/v5.2.0-beta', catalog.snapshots)
                 self.assertNotIn('os/v4.3.1', catalog.snapshots)
                 self.assertIn('os/v4.3.2', catalog.snapshots)
-                add('v5.2.0')
+                add('v5.2.0', alpine_branch='3.25')
                 catalog.render(site, published)
-                manifests = list((site / 'testing' / 'alpine').rglob('packages.json'))
-                self.assertEqual(json.loads(manifests[0].read_text())['release'], '5.2.0')
+                for feed, heads in {
+                    'stable': {'3.24': '5.1.0', '3.25': '5.2.0'},
+                    'testing': {'3.24': '5.2.0_beta.2', '3.25': '5.2.0'},
+                }.items():
+                    for branch, head in heads.items():
+                        repo = site / feed / 'alpine' / ('v' + branch) / 'riscv64'
+                        self.assertEqual(json.loads((repo / 'packages.json').read_text())['release'], head)
+                        files = {apk.name for apk in repo.glob('*.apk')}
+                        self.assertIn(f'nanokvm-release-{head}-r0.apk', files)
+                        other = next(v for b, v in heads.items() if b != branch)
+                        self.assertNotIn(f'nanokvm-release-{other}-r0.apk', files)
+                self.assertTrue((site / 'addons/v3.24/riscv64').is_dir())
+                self.assertFalse((site / 'legacy/alpine/v3.25').exists())
 
 
 if __name__ == '__main__': unittest.main()

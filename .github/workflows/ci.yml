@@ -201,7 +201,7 @@ jobs:
       - name: ECDSA package signing and upgrade
         if: needs.changes.outputs.signing == 'true'
         run: |
-          docker run --rm -v "$PWD:/src:ro" -w /src alpine:3.24 sh -ec '
+          docker run --rm -v "$PWD:/src:ro" -w /src alpine:3.25 sh -ec '
             apk add --no-cache alpine-sdk alpine-keys python3 openssl coreutils > /dev/null
             python3 tests/test-ecdsa-packages.py
             python3 tests/test-offline-delta.py apk'

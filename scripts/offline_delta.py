@@ -157,6 +157,13 @@ def roots_for(base, target):
                   and base.get(name, {}).get('V') != version)
 
 
+def alpine_series(version):
+    match = re.fullmatch(r'([0-9]+[.][0-9]+)[.][0-9]+-r[0-9]+', version)
+    if not match:
+        raise ValueError(f'Invalid alpine-release package version: {version!r}')
+    return match[1]
+
+
 def prepare(target, installed, output):
     minimums = json.loads((KEYS.parent / 'offline-minimums.json').read_text())
     bases = supported_bases(inventory(), target, minimums.get(target))
@@ -164,11 +171,7 @@ def prepare(target, installed, output):
         print(f'{target}: no compatible public baseline; skipping offline delta')
         return
     target_packages = packages(installed.read_bytes(), target)
-    output.mkdir()
-    # Device-side minimum component versions come from the actual target image.
-    expected = {p: {'P': p, 'V': v} for p, v in target_packages.items()
-                if p == 'nanokvm' or p.startswith('nanokvm-')}
-    (output / 'installed-db').write_text(db_text(expected))
+    target_series = alpine_series(target_packages['alpine-release'])
     count = 0
     for release in bases:
         tag = release['tag_name']
@@ -182,12 +185,26 @@ def prepare(target, installed, output):
         if not states or f'nanokvm_{tag[1:]}.tar.gz' in assets:
             states.append(bootstrap(release))
         for state in dict.fromkeys(states):
+            records = compact_db(state.split(b'\n\n', 1)[1])
+            base_series = alpine_series(records['alpine-release']['V'])
+            if base_series != target_series:
+                if minimums.get(target) == tag:
+                    raise ValueError(f'{target}: offline minimum {tag} uses Alpine {base_series}, expected {target_series}')
+                print(f'{tag}: skipping Alpine {base_series} baseline for Alpine {target_series}')
+                continue
             directory = output / 'bases' / str(count)
             directory.mkdir(parents=True)
             base_version = prepare_base(state, tag, target, target_packages, directory)
             if count == 0:
                 (output / 'minimum-version').write_text(base_version + '\n')
             count += 1
+    if count:
+        # Device-side minimum component versions come from the actual target image.
+        expected = {p: {'P': p, 'V': v} for p, v in target_packages.items()
+                    if p == 'nanokvm' or p.startswith('nanokvm-')}
+        (output / 'installed-db').write_text(db_text(expected))
+    else:
+        print(f'{target}: no Alpine {target_series} baseline; skipping offline delta')
 
 
 def prepare_base(state, tag, target, target_packages, output):

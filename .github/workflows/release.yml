@@ -88,7 +88,7 @@ env:
   OUT: /home/runner/nanokvm-out
   # The published repository: a package whose content is unchanged keeps its
   # version and file from there (scripts/package-versions.py).
-  NANOKVM_PREVIOUS: https://dormancygrace.github.io/NanoKVM-OS/stable/alpine/v3.24/riscv64
+  NANOKVM_PREVIOUS: https://dormancygrace.github.io/NanoKVM-OS/stable/alpine/v3.25/riscv64
   # The release keys, under their names in firmware/alpine/keys.
   EC_KEY_NAME: nkos-release-ec-b8e89b66
 
@@ -279,7 +279,7 @@ jobs:
           NANOKVM_CHANNEL: ${{ steps.version.outputs.channel }}
           # Compare with the newest tested set, including betas; package-versions.py
           # rebuilds every prerelease package when producing a stable release.
-          NANOKVM_PREVIOUS: https://dormancygrace.github.io/NanoKVM-OS/testing/alpine/v3.24/riscv64
+          NANOKVM_PREVIOUS: https://dormancygrace.github.io/NanoKVM-OS/testing/alpine/v3.25/riscv64
           NANOKVM_VERSION: ${{ steps.version.outputs.version }}
           NANOKVM_APK_VERSION: ${{ steps.version.outputs.apk_version }}
         run: |

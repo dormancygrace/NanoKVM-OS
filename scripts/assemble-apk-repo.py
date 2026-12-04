@@ -273,7 +273,7 @@ def image_badge(output, published, include_beta=False):
 ''')
 
 
-def assemble(output, published, keep, branch, keys, fetch=fetch, channel='stable', base=None, prefix=None):
+def assemble(output, published, keep, branch, keys, fetch=fetch, channel='stable', base=None, prefix=None, addon_branch=None):
     """base: the pins of the add-on repository's packages that nanokvm-release
     depends on (addon_packages.BASE), which the OS index offers too."""
     published = [r for r in published if channel == 'beta' or not is_beta(r)]
@@ -331,7 +331,7 @@ def assemble(output, published, keep, branch, keys, fetch=fetch, channel='stable
     prefix = ('beta' if channel == 'beta' else '') if prefix is None else prefix
     prefix = prefix + '/' if prefix else ''
     line = f'{PAGES_URL}/{prefix}alpine/v{branch}/riscv64/Packages.adb'
-    addon_line = addon_repository(branch)
+    addon_line = addon_repository(addon_branch or branch)
     (output / 'index.html').write_text(f'''<!doctype html>
 <meta charset="utf-8">
 <title>NanoKVM OS packages</title>

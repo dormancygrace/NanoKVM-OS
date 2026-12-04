@@ -37,7 +37,7 @@ payloads() {
     # that a component package changes only when its files do.
     commit=$(git -C "$repo" rev-parse HEAD 2>/dev/null || echo unknown)
     [ -z "$(git -C "$repo" status --porcelain 2>/dev/null)" ] || commit=$commit-dirty
-    printf 'NAME="NanoKVM OS"\nVERSION="%s"\nALPINE_VERSION="3.24"\nBUILD_PROFILE="%s"\nSOURCE_COMMIT="%s"\n' \
+    printf 'NAME="NanoKVM OS"\nVERSION="%s"\nALPINE_VERSION="3.25"\nBUILD_PROFILE="%s"\nSOURCE_COMMIT="%s"\n' \
         "$version" "$profile" "$commit" > "$gen/nanokvm-release"
     printf '%s\n' "$profile" > "$gen/nanokvm-build-profile"
     resolve() {
@@ -162,7 +162,7 @@ register_qemu() {
         "$qemu" > "$bfm/register"
 }
 
-# A fresh Alpine 3.24 minirootfs in $1.
+# A fresh Alpine 3.25 minirootfs in $1.
 alpine_tree() {
     rm -rf "$1"
     mkdir -p "$1"
@@ -242,7 +242,10 @@ previous_file() {
         http://*|https://*)
             code=$(curl -sS -L -o "$2" -w '%{http_code}' "$NANOKVM_PREVIOUS/$1") || {
                 echo "Cannot read $NANOKVM_PREVIOUS/$1" >&2; exit 1; }
-            [ "$code" != 200 ] || return 0
+            if [ "$code" = 200 ]; then
+                [ "$1" != packages.json ] || resolved_previous=$NANOKVM_PREVIOUS
+                return 0
+            fi
             rm -f "$2"
             [ "$code" = 404 ] || { echo "$NANOKVM_PREVIOUS/$1: HTTP $code" >&2; exit 1; }
             # A new major can be built before its beta feed exists.
@@ -254,6 +257,12 @@ previous_file() {
                         fallback=${NANOKVM_PREVIOUS/\/testing\/alpine\//\/stable\/alpine\/}
                         echo "Testing manifest not published; reusing stable packages from $fallback" >&2
                         NANOKVM_PREVIOUS=$fallback
+                        previous_file "$1" "$2"
+                        return $? ;;
+                    https://dormancygrace.github.io/NanoKVM-OS/stable/alpine/v3.25/riscv64)
+                        # Seed the first 3.25 build with the previous branch's
+                        # package identities so unchanged APKs keep their digests.
+                        NANOKVM_PREVIOUS=${NANOKVM_PREVIOUS/\/v3.25\//\/v3.24\/}
                         previous_file "$1" "$2"
                         return $? ;;
                 esac
@@ -271,7 +280,7 @@ previous_file() {
 # the packages.json of the previous release. Without it, or before the first
 # release with packages.json, build every package.
 package_versions() {
-    local v=$b/build/versions apkver dir=$b/build/repo/stock/recipes/riscv64 file sum source feed baseline peer_feed= primary_manifest peer_manifest previous=()
+    local v=$b/build/versions apkver dir=$b/build/repo/stock/recipes/riscv64 file sum source feed baseline peer_feed= primary_manifest peer_manifest resolved_previous= previous=()
     apkver=${NANOKVM_APK_VERSION:-$(sed -n 's/^NANOKVM_APK_VERSION=//p' "$repo/firmware/alpine/release.env")}
     mkdir -p "$v"
     if [ -n "${NANOKVM_PREVIOUS:-}" ] && previous_file packages.json "$v/previous.json"; then
@@ -282,6 +291,7 @@ package_versions() {
                 peer_manifest=$v/stable.json
                 baseline=$("$host/python3" "$repo/scripts/package-versions.py" baseline --version "$apkver" --previous "$primary_manifest")
                 if NANOKVM_PREVIOUS=$peer_feed previous_file packages.json "$peer_manifest"; then
+                    peer_feed=$resolved_previous
                     if [ "$baseline" = stable ]; then
                         feed=$NANOKVM_PREVIOUS
                         NANOKVM_PREVIOUS=$peer_feed
@@ -363,7 +373,7 @@ packages() (
         --versions "$b/build/versions/versions.json" --repo "$rel/apk/recipes/riscv64"
 )
 
-# Alpine 3.24 root file system: the minirootfs with nanokvm-release from the
+# Alpine 3.25 root file system: the minirootfs with nanokvm-release from the
 # packages step and its dependencies from the Alpine mirror.
 rootfs() {
     local r=$out/rootfs/root pub path
@@ -384,8 +394,8 @@ rootfs() {
     # hash.
     printf '%s\n' /mnt/nanokvm-apk/recipes/riscv64/Packages.adb \
         "$(cat "$repo/firmware/alpine/etc/apk/repositories.d/nanokvm-addons.list")" \
-        https://dl-cdn.alpinelinux.org/alpine/v3.24/main \
-        https://dl-cdn.alpinelinux.org/alpine/v3.24/community > "$r/etc/apk/repositories"
+        https://dl-cdn.alpinelinux.org/alpine/v3.25/main \
+        https://dl-cdn.alpinelinux.org/alpine/v3.25/community > "$r/etc/apk/repositories"
     # --preserve-env keeps QEMU_CPU for the package scripts and triggers, which
     # load the new libz.so.1 (kmod's depmod, for one). The network services of
     # Settings > Services and the OpenVPN client are selected next to
@@ -414,8 +424,8 @@ rootfs() {
         beta) channel_path=testing/ ;;
         *) echo 'Unknown NanoKVM release channel' >&2; exit 1 ;;
     esac
-    printf '%s\n' "https://dormancygrace.github.io/NanoKVM-OS/${channel_path}alpine/v3.24/riscv64/Packages.adb" https://dl-cdn.alpinelinux.org/alpine/v3.24/main \
-        https://dl-cdn.alpinelinux.org/alpine/v3.24/community > "$r/etc/apk/repositories"
+    printf '%s\n' "https://dormancygrace.github.io/NanoKVM-OS/${channel_path}alpine/v3.25/riscv64/Packages.adb" https://dl-cdn.alpinelinux.org/alpine/v3.25/main \
+        https://dl-cdn.alpinelinux.org/alpine/v3.25/community > "$r/etc/apk/repositories"
     rm -f "$r/etc/resolv.conf"
     # The settings APIs call these; refuse an incomplete root.
     for path in usr/sbin/nkos-usb-internet etc/init.d/nanokvm-usb-internet usr/sbin/iw usr/sbin/nanokvm_update_edid etc/init.d/nanokvm-policy \

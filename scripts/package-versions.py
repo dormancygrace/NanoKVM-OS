@@ -233,6 +233,12 @@ def write_reused(args):
             raise ValueError(f'{filename}: no matching published file in the supplied manifests')
 
 
+def alpine_branch():
+    source = next(line.split()[1] for line in SOURCE_LOCK.read_text().splitlines()
+                  if line.startswith('alpine '))
+    return re.search(r'/alpine/v([0-9]+[.][0-9]+)/releases/', source)[1]
+
+
 def write_manifest(args):
     versions = json.loads(Path(args.versions).read_text())
     repo = Path(args.repo)
@@ -242,7 +248,8 @@ def write_manifest(args):
         if not file.is_file():
             raise ValueError(f'{file} is missing')
         packages[name] = {**item, 'apk': file.name, 'apk_sha256': hashlib.sha256(file.read_bytes()).hexdigest()}
-    manifest = {'release': versions['release'], 'component_revision_scheme': 'recipe', 'packages': packages}
+    manifest = {'release': versions['release'], 'alpine_branch': alpine_branch(),
+                'component_revision_scheme': 'recipe', 'packages': packages}
     (repo / 'packages.json').write_text(json.dumps(manifest, indent=2) + '\n')
 
 

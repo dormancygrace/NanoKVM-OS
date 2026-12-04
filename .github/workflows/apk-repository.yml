@@ -89,19 +89,19 @@ jobs:
       # repositories.d (nanokvm-base).
       - name: Check with apk
         run: |
-          branch=$(ls site/alpine)
-          docker run --rm -v "$PWD/site:/site" -v "$PWD/firmware/alpine/keys:/keys:ro" -v "$PWD/scripts:/scripts:ro" -e "branch=$branch" \
-            alpine:3.24 sh -euc '
+          docker run --rm -v "$PWD/site:/site" -v "$PWD/firmware/alpine/keys:/keys:ro" -v "$PWD/scripts:/scripts:ro" \
+            alpine:3.25 sh -euc '
               apk add --no-cache python3 openssl > /dev/null
               # Only a disposable test key is available in the assembly job.
               testkeys=$(mktemp -d)
               openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$testkeys/test.key"
               openssl pkey -in "$testkeys/test.key" -pubout -out "$testkeys/test.pub"
-              addonrepo=/site/addons/$branch/riscv64
+              addonrepo=/site/addons/v3.24/riscv64
               python3 /scripts/index-apk-repo.py --repo "$addonrepo" --keys /keys --addons
               apk --allow-untrusted --sign-key "$testkeys/test.key" adbsign --reset-signatures "$addonrepo/Packages.pending.adb"
               apk --keys-dir "$testkeys" verify "$addonrepo/Packages.pending.adb"
-              for repo in /site/alpine/$branch/riscv64 /site/*/alpine/$branch/riscv64; do
+              for repo in /site/alpine/v*/riscv64 /site/*/alpine/v*/riscv64; do
+                branch=$(basename "$(dirname "$repo")")
                 apk --keys-dir /keys verify "$repo/Packages.adb"
                 python3 /scripts/index-apk-repo.py --repo "$repo" --keys /keys
                 apk --allow-untrusted --sign-key "$testkeys/test.key" adbsign --reset-signatures "$repo/Packages.pending.adb"
@@ -120,6 +120,9 @@ jobs:
                 # --simulate reads the Alpine index only from the cache: update first.
                 cp /usr/share/apk/keys/riscv64/*.pub "$root/etc/apk/keys/"
                 os_only="--repositories-file=/dev/null --repository=$repo/Packages.pending.adb --repository=https://dl-cdn.alpinelinux.org/alpine/$branch/main"
+                if [ "$branch" != v3.24 ]; then
+                  os_only="$os_only --repository=https://dl-cdn.alpinelinux.org/alpine/$branch/community"
+                fi
                 apk --root "$root" --arch riscv64 $os_only update
                 apk --root "$root" --arch riscv64 $os_only add --simulate nanokvm-release > /dev/null
                 # Old rollback clients request this concrete package from the OS
@@ -185,7 +188,6 @@ jobs:
            printf '%s\n' "$EC_KEY" > "$k/release.key")
           cp firmware/alpine/keys/nkos-release-ec-b8e89b66.pub "$k/"
           scripts/check-ec-key.sh "$k/release.key" "$k/nkos-release-ec-b8e89b66.pub"
-          branch=$(ls site/alpine)
           # apk from the minirootfs pinned in platform/sources.lock, not a
           # Docker image: the key goes into it.
           s=$RUNNER_TEMP/signer
@@ -194,7 +196,8 @@ jobs:
           sudo install -d -m 0700 "$s/signing"
           sudo install -m 0600 "$k/release.key" "$s/signing/"
           sudo install -m 0644 "$k/nkos-release-ec-b8e89b66.pub" "$s/signing/"
-          for repo in site/alpine/$branch/riscv64 site/*/alpine/$branch/riscv64 site/addons/$branch/riscv64; do
+          for index in site/alpine/v*/riscv64/Packages.pending.adb site/*/alpine/v*/riscv64/Packages.pending.adb site/addons/v3.24/riscv64/Packages.pending.adb; do
+            repo=$(dirname "$index")
             sudo install -m 0644 "$repo/Packages.pending.adb" "$s/Packages.adb"
             sudo chroot "$s" /sbin/apk --allow-untrusted --sign-key /signing/release.key \
               adbsign --reset-signatures /Packages.adb

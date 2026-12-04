@@ -58,10 +58,19 @@ def main():
         # Require all legacy snapshots that migration promises to preserve.
         required = {}
         for r in releases:
-            if (not r['draft'] and store.a.VERSION.fullmatch(r['tag_name']) and
+            if (not r['draft'] and (m := store.a.VERSION.fullmatch(r['tag_name'])) and m[1] in ('4', '5') and
                     any(x['name'] == f"NanoKVM-OS-{r['tag_name']}-source.tar.xz" for x in r['assets'])):
                 key = store.identity('os', r['tag_name'])
-                required[key] = dict(kind='os', tag=r['tag_name'], files={})
+                if key not in s.snapshots:
+                    # Pruned releases still have source archives. Use their own
+                    # branch when testing whether retention should have kept them.
+                    tag = r['tag_name']
+                    url = f'https://api.github.com/repos/{store.a.REPOSITORY}/contents/platform/sources.lock?ref={tag}'
+                    lock = store.a.fetch(url, 'application/vnd.github.raw+json').decode()
+                    match = re.search(r'^alpine\s+\S+/alpine/v([0-9]+[.][0-9]+)/releases/', lock, re.M)
+                    if not match:
+                        raise ValueError(f'{tag}: missing Alpine minirootfs branch')
+                    required[key] = dict(kind='os', tag=tag, files={}, alpine_branch=match[1])
         for r in releases:
             if not r['draft'] and addon_packages.TAG.fullmatch(r['tag_name']):
                 key = store.identity('addon', r['tag_name'])
@@ -73,12 +82,14 @@ def main():
         for item in s.snapshots.values():
             for f in item['files'].values():
                 s.get(f)
-        branch = store.a.alpine_branch()
-        available = [dict(tag_name=tag) for tag in public if store.a.VERSION.fullmatch(tag)]
-        prefixes = [(Path(feed) / 'alpine').as_posix() for feed in store.OS_FEEDS
-                    if store.feed_releases(available, feed)]
-        for prefix in [*prefixes, 'addons']:
-            data = store.a.fetch(f'{store.BASE}/{prefix}/v{branch}/riscv64/Packages.adb')
+        available = [dict(tag_name=i['tag'], alpine_branch=store.release_branch(i))
+                     for i in s.snapshots.values() if i['kind'] == 'os' and i['tag'] in public]
+        feeds = {Path(store.a.ADDON_DIR) / ('v' + store.ADDON_ALPINE)}
+        for feed in store.OS_FEEDS:
+            for release in store.feed_releases(available, feed):
+                feeds.add(Path(feed) / 'alpine' / ('v' + release['alpine_branch']))
+        for feed in sorted(feeds):
+            data = store.a.fetch(f'{store.BASE}/{feed.as_posix()}/riscv64/Packages.adb')
             index = Path(temporary) / 'Packages.adb'
             index.write_bytes(data)
             subprocess.run([args.apk, '--keys-dir', str(store.a.ROOT / 'firmware/alpine/keys'),

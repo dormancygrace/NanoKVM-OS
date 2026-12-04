@@ -305,7 +305,8 @@ does not delete existing GitHub Releases or change a running device.
 
 To review the one-time cleanup, run `python3 scripts/cleanup-release-packages.py`.
 After verification, `--apply` checks every retained Pages object and verifies
-all three deployed indexes with apk-tools 3 before deleting legacy technical
+the deployed OS indexes for each retained Alpine branch and the shared add-on
+index with apk-tools 3 before deleting legacy technical
 and add-on releases (except legacy RustDesk source archives). It also removes APKs and package metadata from older
 all-in-one OS releases and filters their SHA256SUMS, preserving every public
 OS release, image, source archive and migration download. Git tags remain.

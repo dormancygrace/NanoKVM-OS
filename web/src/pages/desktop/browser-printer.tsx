@@ -1,31 +1,12 @@
-import { useEffect, useEffectEvent } from 'react';
-import { notification } from 'antd';
+import { useEffect } from 'react';
 import { useSetAtom } from 'jotai';
-import { useTranslation } from 'react-i18next';
 
 import { downloadBlob } from '@/lib/download.ts';
 import { getBaseUrl } from '@/lib/service.ts';
 import { printReceiverAtom } from '@/jotai/printer.ts';
 
 export function BrowserPrinter() {
-  const [notice, holder] = notification.useNotification();
   const setStatus = useSetAtom(printReceiverAtom);
-  const { t } = useTranslation();
-
-  const showDownload = useEffectEvent((blob: Blob, name: string) => {
-    // The browser may ask permission for automatic downloads. Keep the latest
-    // document in this tab so the user can download it with an explicit click.
-    notice.info({
-      key: 'usb-print',
-      message: name,
-      description: (
-        <button onClick={() => downloadBlob(blob, name)}>
-          {t('settings.usb.userDisk.files.download')}
-        </button>
-      ),
-      duration: 0
-    });
-  });
 
   useEffect(() => {
     let active = true;
@@ -59,7 +40,6 @@ export function BrowserPrinter() {
         downloadBlob(blob, name);
         socket.send('received ' + job.id);
         job = undefined;
-        showDownload(blob, name);
       };
       socket.onclose = (event) => {
         job = undefined;
@@ -79,5 +59,5 @@ export function BrowserPrinter() {
     };
   }, [setStatus]);
 
-  return holder;
+  return null;
 }

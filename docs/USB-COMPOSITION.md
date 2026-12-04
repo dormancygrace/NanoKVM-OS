@@ -110,8 +110,7 @@ interface is optional. The host sends the document over USB and NanoKVM delivers
 Keep the NanoKVM desktop open in an administrator's browser and print from the
 connected computer. The first connected administrator tab receives the PDF and
 starts a download. **Settings > USB** shows which tab is receiving. If the
-browser asks for permission for consecutive downloads, allow it for this site
-or use the download link in the notification for the latest document.
+browser asks for permission for consecutive downloads, allow it for this site.
 
 With no receiver, the printer reports that it cannot accept jobs. Closing the
 receiving tab during a transfer aborts the job. A new tab receives subsequent

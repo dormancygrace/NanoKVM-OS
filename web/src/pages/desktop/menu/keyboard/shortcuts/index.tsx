@@ -34,6 +34,33 @@ export const Shortcuts = () => {
         { code: 'AltLeft', label: 'Alt' },
         { code: 'Delete', label: 'Del' }
       ]
+    },
+    // Keyboard layout switching on the remote computer. Outside full screen
+    // the viewer's own system keeps Win+Space (Windows) and Ctrl+Space
+    // (macOS), and Alt+Shift or Ctrl+Shift switch the viewer's layout too.
+    {
+      keys: [
+        { code: 'MetaLeft', label: 'Win' },
+        { code: 'Space', label: 'Space' }
+      ]
+    },
+    {
+      keys: [
+        { code: 'AltLeft', label: 'Alt' },
+        { code: 'ShiftLeft', label: 'Shift' }
+      ]
+    },
+    {
+      keys: [
+        { code: 'ControlLeft', label: 'Ctrl' },
+        { code: 'ShiftLeft', label: 'Shift' }
+      ]
+    },
+    {
+      keys: [
+        { code: 'ControlLeft', label: 'Ctrl' },
+        { code: 'Space', label: 'Space' }
+      ]
     }
   ];
 

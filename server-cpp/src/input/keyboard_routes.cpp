@@ -32,11 +32,6 @@ using namespace std::chrono_literals;
 using Clock = std::chrono::steady_clock;
 using Report = std::vector<std::uint8_t>;
 
-struct KeyChar {
-	std::uint8_t modifiers;
-	std::uint8_t code;
-};
-
 #include "input/keymaps.inc"
 
 constexpr int input_owner_code = -4;
@@ -44,14 +39,39 @@ constexpr const char *lease_header = "x-nanokvm-input-lease";
 constexpr const char *shortcut_file = "/etc/kvm/shortcuts.json";
 constexpr const char *leader_key_file = "/etc/kvm/leader-key";
 
-std::map<char32_t, KeyChar> layout(const std::string &lang)
+struct Layout {
+	std::map<char32_t, KeyChar> keys;
+	std::map<char32_t, KeyChar> follow;  // the key typed after a dead key (Spanish accents)
+};
+
+using Table = std::vector<std::pair<char32_t, KeyChar>>;
+
+const std::map<std::string, Layout> &layouts()
 {
-	std::map<char32_t, KeyChar> m;
-	for (const auto &[r, c] : us_map) m[r] = c;
-	const std::vector<std::pair<char32_t, KeyChar>> *over = lang == "de" ? &de_map : lang == "fr" ? &fr_map : lang == "es" ? &es_map : lang == "ja" ? &ja_map : nullptr;
-	if (over)
-		for (const auto &[r, c] : *over) m[r] = c;
-	return m;
+	static const std::map<std::string, Layout> all = [] {
+		auto make = [](const Table *base, const Table *over, const Table *follow) {
+			Layout l;
+			for (const Table *t : {base, over})
+				if (t)
+					for (const auto &[r, c] : *t) l.keys[r] = c;
+			if (follow)
+				for (const auto &[r, c] : *follow) l.follow[r] = c;
+			return l;
+		};
+		return std::map<std::string, Layout>{
+			{"en", make(&us_map, nullptr, nullptr)},      {"en-GB", make(&us_map, &gb_map, nullptr)},
+			{"de", make(&us_map, &de_map, nullptr)},      {"fr", make(&us_map, &fr_map, nullptr)},
+			{"es", make(&us_map, &es_map, &es_dead_key_follow)}, {"ru", make(nullptr, &ru_map, nullptr)},
+			{"ja", make(&us_map, &ja_map, nullptr)},
+		};
+	}();
+	return all;
+}
+
+const Layout *find_layout(const std::string &lang)
+{
+	auto it = layouts().find(lang.empty() ? "en" : lang);
+	return it == layouts().end() ? nullptr : &it->second;
 }
 
 std::vector<char32_t> utf8_runes(const std::string &s)
@@ -288,13 +308,23 @@ std::string to_json(const T &v)
 
 } // namespace
 
-bool us_key(char32_t r, std::uint8_t &modifiers, std::uint8_t &code)
+const std::vector<std::string> &layout_names()
 {
-	static const std::map<char32_t, KeyChar> us = layout("");
-	auto it = us.find(r);
-	if (it == us.end()) return false;
-	modifiers = it->second.modifiers;
-	code = it->second.code;
+	static const std::vector<std::string> names = {"en", "en-GB", "de", "fr", "es", "ru", "ja"};
+	return names;
+}
+
+bool layout_known(const std::string &lang) { return find_layout(lang) != nullptr; }
+
+bool layout_keys(const std::string &lang, char32_t r, std::vector<KeyChar> &out)
+{
+	out.clear();
+	const Layout *l = find_layout(lang);
+	if (!l) return false;
+	auto it = l->keys.find(r);
+	if (it == l->keys.end()) return false;
+	out.push_back(it->second);
+	if (auto f = l->follow.find(r); f != l->follow.end()) out.push_back(f->second);
 	return true;
 }
 
@@ -330,11 +360,10 @@ void add_keyboard_routes(http::Router &router)
 		}
 		auto runes = utf8_runes(text);
 		if (runes.size() > max_runes) return api::err(res, -2, "content too long");
-		std::string lang = langue.value_or("");
-		auto map = layout(lang);
-		std::map<char32_t, KeyChar> follow;
-		if (lang == "es")
-			for (const auto &[r, c] : es_dead_key_follow) follow[r] = c;
+		const Layout *layout = find_layout(langue.value_or(""));
+		if (!layout) return api::err(res, -1, "invalid arguments");
+		const auto &map = layout->keys;
+		const auto &follow = layout->follow;
 		std::vector<char32_t> missing;
 		for (char32_t r : runes) {
 			if (map.count(r) || std::find(missing.begin(), missing.end(), r) != missing.end()) continue;
@@ -384,7 +413,7 @@ void add_keyboard_routes(http::Router &router)
 			run->steps.push_back({keyboard_report(0), 0ms, speed.gap});
 		};
 		for (char32_t r : runes) {
-			press(map[r]);
+			press(map.at(r));
 			if (auto f = follow.find(r); f != follow.end()) press(f->second);
 		}
 		run->owns = [lease = *lease] { return ws::allows_input_lease(lease); };

@@ -1,17 +1,14 @@
 #pragma once
 
 // Key names of the AI tools: MCP's press_keys (KeyboardEvent.code names, service/mcp/keyboard.go), the agent's
-// kvm_actions hotkey (codes, aliases and single characters), and the US layout the
-// typing tools use (service/hid's char map).
+// kvm_actions hotkey (codes, aliases and single characters). The typing tool takes the keyboard layouts of
+// input/keyboard_routes.hpp.
 
 #include <cstdint>
 #include <string>
 #include <string_view>
 
 namespace nkos::ai {
-
-// The US layout of service/hid (paste): modifiers and usage of a character.
-bool us_char(char32_t r, std::uint8_t &modifiers, std::uint8_t &code);
 
 // MCP's modifierMap and keyCodeMap.
 bool mcp_modifier(std::string_view name, std::uint8_t &bit);

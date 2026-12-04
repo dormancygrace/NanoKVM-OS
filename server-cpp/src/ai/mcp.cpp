@@ -4,6 +4,8 @@
 #include "ai/json.hpp"
 #include "ai/keys.hpp"
 #include "ai/tools.hpp"
+#include "input/hid.hpp"
+#include "input/keyboard_routes.hpp"
 #include "input/media_keys.hpp"
 #include "common/base64.hpp"
 #include "common/log.hpp"
@@ -173,6 +175,13 @@ const std::vector<Tool> &all_tools()
 		std::vector<Tool> out;
 		auto add = [&](const ToolDef &d) {
 			Tool t{d.name, d.json, {}};
+			if (t.name == "type_text") {
+				// The layout enum is the input module's list.
+				std::string list;
+				for (const auto &l : input::layout_names()) list += (list.empty() ? "" : ",") + json::quote(l);
+				const std::string from = R"("enum":[])";
+				if (auto at = t.json.find(from); at != std::string::npos) t.json.replace(at, from.size(), "\"enum\":[" + list + "]");
+			}
 			Value v;
 			(void)json::parse(t.json, v);
 			if (auto s = v.get("inputSchema")) t.input_schema = *s;
@@ -1114,18 +1123,25 @@ bool begin_control(const Caller &caller, ControlHold &h, std::string &error)
 	return true;
 }
 
-std::vector<Report> type_reports(const std::string &text, std::string &skipped, int &skipped_count)
+// The press and release reports that type text in the layout; a character the layout has no key for, or whose key
+// is past the keyboard's usage range (max_usage), is skipped.
+std::vector<Report> type_reports(const std::string &layout, const std::string &text, int max_usage, std::string &skipped,
+                                 int &skipped_count)
 {
 	std::vector<Report> reports;
+	std::vector<input::KeyChar> keys;
 	for (char32_t r : json::runes(text)) {
-		std::uint8_t mods, code;
-		if (!us_char(r, mods, code)) {
+		bool ok = input::layout_keys(layout, r, keys);
+		for (const auto &k : keys) ok = ok && k.code <= max_usage;
+		if (!ok) {
 			json::append_utf8(skipped, r);
 			skipped_count++;
 			continue;
 		}
-		reports.push_back({mods, 0, code, 0, 0, 0, 0, 0});
-		reports.push_back(key_up);
+		for (const auto &k : keys) {
+			reports.push_back({k.modifiers, 0, k.code, 0, 0, 0, 0, 0});
+			reports.push_back(key_up);
+		}
 	}
 	return reports;
 }
@@ -1136,14 +1152,16 @@ ToolResult type_text(Call &c)
 	auto runes = json::runes(text);
 	if (static_cast<int>(runes.size()) > max_type_text_runes)
 		return go_error("text exceeds maximum length of " + std::to_string(max_type_text_runes) + " runes");
+	std::string layout = arg_string(c.args, "layout");
+	if (!input::layout_known(layout)) return go_error("unknown keyboard layout \"" + layout + "\"");
 	auto d = arg_opt_int(c.args, "delayMs");
 	long long delay = d ? clamp_int(*d, 0, 1000) : default_type_delay_ms;
 	std::string skipped;
 	int skipped_count = 0;
-	auto reports = type_reports(text, skipped, skipped_count);
-	long long typeable = static_cast<long long>(reports.size() / 2);
-	if (typeable * delay > max_type_text_duration_ms)
-		return go_error("typing duration exceeds 30s for " + std::to_string(typeable) + " typeable runes at " + duration_string(delay) + " delay");
+	auto reports = type_reports(layout, text, input::hid::capabilities().keyboard_max_usage, skipped, skipped_count);
+	long long presses = static_cast<long long>(reports.size() / 2);
+	if (presses * delay > max_type_text_duration_ms)
+		return go_error("typing duration exceeds 30s for " + std::to_string(presses) + " key presses at " + duration_string(delay) + " delay");
 	Begun b;
 	std::string error;
 	if (!begin(c.caller, control::OperationKind::hid, b, error)) return go_error(error);

@@ -24,8 +24,9 @@ struct KeyChar {
 // (Russian, without Latin letters), ja (JIS). The layout has to be the one the host has active.
 const std::vector<std::string> &layout_names();
 bool layout_known(const std::string &lang);
-// The presses that type r in the layout lang: one, or two where a dead key comes first (Spanish accents). False
-// when the layout has no key for r or lang is unknown.
+// The presses that type r in the layout lang: one, or two where a dead key comes first (the Spanish accented
+// letters, and an accent itself: its dead key and Space). False when the layout has no key for r, or none that
+// types it the same on Windows and in xkb, or lang is unknown.
 bool layout_keys(const std::string &lang, char32_t r, std::vector<KeyChar> &out);
 
 } // namespace nkos::input

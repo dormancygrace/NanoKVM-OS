@@ -41,7 +41,7 @@ constexpr const char *leader_key_file = "/etc/kvm/leader-key";
 
 struct Layout {
 	std::map<char32_t, KeyChar> keys;
-	std::map<char32_t, KeyChar> follow;  // the key typed after a dead key (Spanish accents)
+	std::map<char32_t, KeyChar> follow;  // the key typed after a dead key
 };
 
 using Table = std::vector<std::pair<char32_t, KeyChar>>;
@@ -49,20 +49,25 @@ using Table = std::vector<std::pair<char32_t, KeyChar>>;
 const std::map<std::string, Layout> &layouts()
 {
 	static const std::map<std::string, Layout> all = [] {
-		auto make = [](const Table *base, const Table *over, const Table *follow) {
+		auto make = [](const Table *base, const Table *over, const Table *follow, const std::vector<char32_t> *refused) {
 			Layout l;
 			for (const Table *t : {base, over})
 				if (t)
 					for (const auto &[r, c] : *t) l.keys[r] = c;
 			if (follow)
 				for (const auto &[r, c] : *follow) l.follow[r] = c;
+			if (refused)
+				for (char32_t r : *refused) l.keys.erase(r);
 			return l;
 		};
 		return std::map<std::string, Layout>{
-			{"en", make(&us_map, nullptr, nullptr)},      {"en-GB", make(&us_map, &gb_map, nullptr)},
-			{"de", make(&us_map, &de_map, nullptr)},      {"fr", make(&us_map, &fr_map, nullptr)},
-			{"es", make(&us_map, &es_map, &es_dead_key_follow)}, {"ru", make(nullptr, &ru_map, nullptr)},
-			{"ja", make(&us_map, &ja_map, nullptr)},
+			{"en", make(&us_map, nullptr, nullptr, nullptr)},
+			{"en-GB", make(&us_map, &gb_map, nullptr, nullptr)},
+			{"de", make(&us_map, &de_map, &de_dead_key_follow, &de_unsupported)},
+			{"fr", make(&us_map, &fr_map, &fr_dead_key_follow, &fr_unsupported)},
+			{"es", make(&us_map, &es_map, &es_dead_key_follow, &es_unsupported)},
+			{"ru", make(nullptr, &ru_map, nullptr, nullptr)},
+			{"ja", make(&us_map, &ja_map, nullptr, nullptr)},
 		};
 	}();
 	return all;

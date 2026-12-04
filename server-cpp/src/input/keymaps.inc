@@ -368,6 +368,25 @@ const std::vector<std::pair<char32_t, KeyChar>> ru_map = {
 	{0x044e, {0x00, 55}},   {0x042e, {0x02, 55}},   // ю .
 };
 
+// German dead keys ^ and ` (xkb de and Windows): a Space after one types the accent itself.
+const std::vector<std::pair<char32_t, KeyChar>> de_dead_key_follow = {
+	{0x005e, {0x00, 44}},
+	{0x0060, {0x00, 44}},
+};
+
+// The French dead key ^ (xkb fr and Windows): a Space after it types ^.
+const std::vector<std::pair<char32_t, KeyChar>> fr_dead_key_follow = {
+	{0x005e, {0x00, 44}},
+};
+
+// Characters a layout cannot type the same way on Windows and in xkb, refused instead of typed:
+// - ´ and ¨ are dead keys in both, but a Space after them types ´ ¨ on Windows and ' " in xkb (its Compose rules);
+// - French ~ (AltGr+2) and ` (AltGr+7), and Spanish ~ (AltGr+4), are dead keys on Windows and plain characters in
+//   xkb, so the Space a dead key needs would be typed too in xkb.
+const std::vector<char32_t> de_unsupported = {0x00b4};
+const std::vector<char32_t> fr_unsupported = {0x007e, 0x0060, 0x00a8};
+const std::vector<char32_t> es_unsupported = {0x007e, 0x00b4, 0x00a8};
+
 const std::vector<std::pair<char32_t, KeyChar>> es_dead_key_follow = {
 	{0x00e1, {0x00, 4}},
 	{0x00e9, {0x00, 8}},
@@ -381,8 +400,6 @@ const std::vector<std::pair<char32_t, KeyChar>> es_dead_key_follow = {
 	{0x00da, {0x02, 24}},
 	{0x00fc, {0x00, 24}},
 	{0x00dc, {0x02, 24}},
-	{0x00b4, {0x00, 44}},
-	{0x00a8, {0x00, 44}},
 	{0x0060, {0x00, 44}},
 	{0x005e, {0x00, 44}},
 };

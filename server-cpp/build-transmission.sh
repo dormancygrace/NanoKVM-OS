@@ -8,7 +8,7 @@ set -euo pipefail
 src=$1 out=$2 toolchain=$3 ssl=$4 curl_include=$5 curl_lib=$6 cflags=$7
 build=$out.build
 rm -rf "$build" "$out"
-cmake -S "$src" -B "$build" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$toolchain" -DCMAKE_BUILD_TYPE=Release \
+NANOKVM_WERROR=0 cmake -S "$src" -B "$build" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$toolchain" -DCMAKE_BUILD_TYPE=Release \
   "-DCMAKE_C_FLAGS=$cflags" "-DCMAKE_CXX_FLAGS=$cflags" \
   -DENABLE_DAEMON=OFF -DENABLE_GTK=OFF -DENABLE_QT=OFF -DENABLE_MAC=OFF -DENABLE_UTILS=OFF -DENABLE_CLI=OFF \
   -DENABLE_TESTS=OFF -DENABLE_NLS=OFF -DINSTALL_WEB=OFF -DINSTALL_DOC=OFF -DINSTALL_LIB=OFF -DREBUILD_WEB=OFF \

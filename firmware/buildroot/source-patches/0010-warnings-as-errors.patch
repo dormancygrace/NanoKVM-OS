@@ -1,0 +1,23 @@
+Subject: [PATCH] toolchain: let the platform treat target GCC warnings as errors
+
+Pass -Werror through the SDK wrapper so component recipes and standalone
+add-on builds share the same default policy.
+
+--- a/toolchain/toolchain-wrapper.c
++++ b/toolchain/toolchain-wrapper.c
+@@ -487,6 +487,15 @@
+ #endif
+ 	}
+ 
++	/* Keep per-warning overrides in the compiler command effective. */
++	const char *werror = getenv("NANOKVM_WERROR");
++	if (!werror || !*werror || !strcmp(werror, "1"))
++		*cur++ = "-Werror";
++	else if (strcmp(werror, "0")) {
++		fprintf(stderr, "NANOKVM_WERROR must be 0 or 1\n");
++		return 2;
++	}
++
+ 	n_args = (cur - args);
+ 	if ((n_args + argc) > DEFAULT_MAX_ARGS) {
+ 		args = realloc(args, (n_args + argc) * sizeof(char *));

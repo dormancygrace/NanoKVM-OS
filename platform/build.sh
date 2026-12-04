@@ -36,6 +36,7 @@
 #   clean      delete OUTPUT/apk-builder and OUTPUT/rootfs, whose files belong
 #              to subordinate IDs (see packages)
 #   toolchain-id  print the identity of the toolchain inputs (a cache key)
+#   toolchain-check  verify that OUTPUT contains the matching installed SDK
 #   cache-stats   show compiler-cache statistics for this output
 #
 # Outputs are in OUTPUT/images (default: build/platform/images), the
@@ -53,6 +54,7 @@
 # With NANOKVM_PREVIOUS (the URL or directory of the
 # published repository's riscv64/ with packages.json) a package whose content
 # is unchanged keeps its published version and file (scripts/package-versions.py).
+# NANOKVM_WERROR=0 keeps compiler warnings visible for diagnostics.
 set -euo pipefail
 export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin LC_ALL=C TZ=UTC
 umask 022
@@ -75,6 +77,13 @@ shift $((OPTIND - 1))
 out=$(realpath -m "$out")
 source "$here/compiler-cache.sh"
 configure_compiler_cache "$out"
+export NANOKVM_WERROR=${NANOKVM_WERROR:-1}
+linux_warnings=${KBUILD_EXTRA_WARN:-}
+case "$NANOKVM_WERROR" in
+    1) linux_warnings+=e ;;
+    0) ;;
+    *) echo "NANOKVM_WERROR must be 0 or 1" >&2; exit 2 ;;
+esac
 steps=("$@")
 [ "${#steps[@]}" -gt 0 ] || steps=(fetch toolchain kernel modules uboot opensbi fip initramfs boot
     native tpu system tools server web firmware hashes payloads packages rootfs image)
@@ -252,11 +261,24 @@ toolchain_stale() {
     exit 1
 }
 
+check_toolchain() {
+    local stamp=$bo/.platform-toolchain
+    if [ ! -f "$stamp" ]; then
+        printf "SDK is missing or incomplete in %s. Run platform/build.sh -o %q toolchain.\n" "$bo" "$out" >&2
+        return 1
+    fi
+    [ "$(cat "$stamp")" = "$1" ] || toolchain_stale "$stamp" "$1"
+    if [ ! -x "${cross}gcc" ]; then
+        echo "SDK compiler is missing: ${cross}gcc" >&2
+        return 1
+    fi
+}
+
 toolchain() {
     local id
     id=$(toolchain_id)
     if [ -e "$bo/.platform-toolchain" ]; then
-        [ "$(cat "$bo/.platform-toolchain")" = "$id" ] || toolchain_stale "$bo/.platform-toolchain" "$id"
+        check_toolchain "$id"
         echo "already built in $bo"
         return
     fi
@@ -328,7 +350,7 @@ kernel_source() {
     # Kconfig takes the last assignment of an option.
     [ "$kernel_profile" = release ] || cat "$here/kernel/config-debug.fragment" >> "$kbuild/.config"
     # Host pahole, rustc and bindgen would be recorded in .config; ignore them.
-    kernel_make olddefconfig
+    NANOKVM_WERROR=0 kernel_make olddefconfig
     if [ "$kernel_profile" = release ]; then
         diff -u "$out/kernel/expected.config" "$kbuild/.config"
     else
@@ -467,7 +489,7 @@ uboot() {
     # Architecture Makefile flags follow KCFLAGS; set its inputs as well.
     local make=(make -C "$u/src" O="$u/build" ARCH=riscv CROSS_COMPILE="$cross" LOCALVERSION=-nanokvm-os
                 "RISCV_MARCH=$boot_isa" "ABI=$boot_abi" "KCFLAGS=$boot_flags")
-    SOURCE_DATE_EPOCH=$uboot_epoch "${make[@]}" olddefconfig
+    NANOKVM_WERROR=0 SOURCE_DATE_EPOCH=$uboot_epoch "${make[@]}" olddefconfig
     SOURCE_DATE_EPOCH=$uboot_epoch "${make[@]}" -j"$jobs"
     cp "$u/build/u-boot.bin" "$img/u-boot.bin"
     python3 "$repo/scripts/nanokvm_cpu_profile.py" bootloader --record "$u/cpu-profile.json" --compiler "${cross}gcc"
@@ -706,10 +728,10 @@ EOF
     "$host/cmake" --build "$build/cvibuilder" --target install -j "$jobs" >> "$build/cvibuilder.log"
     mkdir -p "$inst/flatbuffers/include"
     cp -r "$src/flatbuffers/include/flatbuffers" "$inst/flatbuffers/include/"
-    "${target[@]}" -S "$src/cvikernel" -B "$build/cvikernel" -DCHIP=cv181x > "$build/cvikernel.log"
+    NANOKVM_WERROR=0 "${target[@]}" -S "$src/cvikernel" -B "$build/cvikernel" -DCHIP=cv181x > "$build/cvikernel.log"
     "$host/cmake" --build "$build/cvikernel" --target install -j "$jobs" >> "$build/cvikernel.log"
     # Without the tools (model_runner and cnpy) and the PMU profiling.
-    "${target[@]}" -S "$src/cviruntime" -B "$build/cviruntime" -DCHIP=cv181x -DRUNTIME=SOC \
+    NANOKVM_WERROR=0 "${target[@]}" -S "$src/cviruntime" -B "$build/cviruntime" -DCHIP=cv181x -DRUNTIME=SOC \
         -DENABLE_TEST=OFF -DENABLE_TOOLS=OFF -DENABLE_PMU=OFF -DCVIKERNEL_PATH="$inst" \
         -DRUNTIME_VERSION="$(lock tpu-runtime | awk '{ print substr($3, 1, 9) }')" \
         -DFLATBUFFERS_PATH="$inst/flatbuffers" -DCVIBUILDER_PATH="$build/cvibuilder-install" > "$build/cviruntime.log"
@@ -863,7 +885,7 @@ tools() {
     # The toolchain directory in PATH: libtool then finds the prefixed nm and
     # objdump instead of the build host's; file and mt have no cross version.
     (cd "$exf" && export PATH="$host:$PATH" &&
-        ./configure --host=riscv64-buildroot-linux-musl FILECMD=file MANIFEST_TOOL=: --prefix=/usr CC="${cross}gcc" AR="${cross}ar" \
+        NANOKVM_WERROR=0 ./configure --host=riscv64-buildroot-linux-musl FILECMD=file MANIFEST_TOOL=: --prefix=/usr CC="${cross}gcc" AR="${cross}ar" \
             RANLIB="${cross}ranlib" STRIP="${cross}strip" PKG_CONFIG="$host/pkg-config" \
             BLKID_LIBS="-l:libblkid.so.1" CFLAGS="${cpu_flags[*]} -g0" > "$t/exfatprogs-configure.log" &&
         make -j"$jobs" > "$t/exfatprogs-make.log")
@@ -914,7 +936,7 @@ tools() {
     # generic one, called directly.
     unpack_git zlib-ng . "$t/zlib-ng"
     apply_patches "$t/zlib-ng" "$here/zlib-ng"
-    "$host/cmake" -S "$t/zlib-ng" -B "$t/zlib-ng/build" -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=riscv64 \
+    NANOKVM_WERROR=0 "$host/cmake" -S "$t/zlib-ng" -B "$t/zlib-ng/build" -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=riscv64 \
         -DCMAKE_C_COMPILER="${cross}gcc" -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS_RELEASE=-DNDEBUG \
         -DCMAKE_C_FLAGS="${cpu_flags[*]/_xtheadvector/} -mno-strict-align -ffile-prefix-map=$t/zlib-ng=zlib-ng" \
         -DZLIB_COMPAT=ON -DWITH_RVV=OFF -DWITH_RISCV_ZBC=OFF -DWITH_RUNTIME_CPU_DETECTION=OFF \
@@ -945,7 +967,7 @@ tools() {
     echo "$musl_version" > "$t/musl/VERSION"
     (cd "$t/musl" && CROSS_COMPILE="$cross" CC="${cross}gcc" \
         CFLAGS="-march=rv64gc -mabi=lp64d -ffile-prefix-map=$t/musl=musl" \
-        LDFLAGS="-Wl,-soname,libc.musl-riscv64.so.1" ./configure --host=riscv64-linux-musl --prefix=/usr > /dev/null &&
+        LDFLAGS="-Wl,-soname,libc.musl-riscv64.so.1" NANOKVM_WERROR=0 ./configure --host=riscv64-linux-musl --prefix=/usr > /dev/null &&
         make -j "$jobs" lib/libc.so > /dev/null)
     mkdir -p "$img/tools/musl"
     "${cross}strip" --strip-unneeded --remove-section=.comment --remove-section=.note \
@@ -1050,24 +1072,26 @@ case " ${steps[*]} " in
         check_output_kernel_profile ;;
 esac
 
-# Buildroot requires invalidation when the SDK configuration changes. A
-# namespace isolates entries even when local builds share a cache directory.
+sdk_id=
 for step in "${steps[@]}"; do
     case $step in
-        toolchain|kernel|kernel-state|modules|uboot|opensbi|fip|boot|native|tpu|system|server|tools)
-            export CCACHE_NAMESPACE="nkos-$(toolchain_id)"; break ;;
+        toolchain|kernel|kernel-state|modules|uboot|opensbi|fip|initramfs|boot|native|tpu|system|server|tools|payloads|packages|image|stock-installer|source)
+            sdk_id=${sdk_id:-$(toolchain_id)}
+            [ "$step" = toolchain ] || check_toolchain "$sdk_id"
+            # Local builds can share an object cache across SDK revisions.
+            export CCACHE_NAMESPACE="nkos-$sdk_id" ;;
     esac
-done
-
-for step in "${steps[@]}"; do
     case $step in
-        fetch|toolchain|kernel|modules|uboot|opensbi|fip|initramfs|boot|native|tpu|system|server|web|tools|firmware|hashes)
+        toolchain) log toolchain; NANOKVM_WERROR=0 KBUILD_EXTRA_WARN= toolchain ;;
+        kernel|modules) log "$step"; KBUILD_EXTRA_WARN=$linux_warnings "$step" ;;
+        kernel-state) log kernel-state; KBUILD_EXTRA_WARN=$linux_warnings kernel_state ;;
+        fetch|uboot|opensbi|fip|initramfs|boot|native|tpu|system|server|web|tools|firmware|hashes)
             log "$step"; "$step" ;;
-        kernel-state) log kernel-state; kernel_state ;;
         fetch-web) fetch node pnpm ;;
         fetch-firmware) fetch aic8800 regdb sipeed-sdk ;;
         osdrv-source) log osdrv-source; osdrv_source ;;
         toolchain-id) toolchain_id ;;
+        toolchain-check) sdk_id=$(toolchain_id); check_toolchain "$sdk_id" ;;
         cache-stats) "$host/ccache" --show-stats ;;
         *)
             declare -F package_step >/dev/null || source "$here/package-steps.sh"

@@ -91,6 +91,15 @@ The first run downloads about 2 GB and needs about 25 GB of disk space. Building
 
 npm packages and Alpine packages are downloaded during the build and checked against `web/pnpm-lock.yaml` and the signed Alpine indexes. Alpine updates its 3.24 packages with security fixes, so a later build installs their newer versions; `release/installed-packages.txt` lists the versions in the image.
 
+The SDK treats target GCC warnings as errors, including for standalone
+add-on builds. Component rebuilds require the SDK prepared from the
+current toolchain inputs. The platform uses Kbuild's fatal
+warning mode for Linux and its modules. The production web build also
+fails on Vite warnings. Use `NANOKVM_WERROR=0` for a diagnostic build
+that reports warnings. Buildroot SDK preparation and feature detection
+retain their upstream warning policy. The server separately reports PGO
+coverage so missing or stale sample counts remain visible.
+
 ### Debug kernel
 
 Use a separate output directory for each kernel profile. The builder records

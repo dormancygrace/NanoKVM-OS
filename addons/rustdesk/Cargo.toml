@@ -27,6 +27,9 @@ sha2 = "0.11"
 tokio = { version = "1.44", features = ["io-util", "macros", "net", "rt", "signal", "sync", "time"] }
 zeroize = "1.8"
 
+[lints.rust]
+warnings = "deny"
+
 [dev-dependencies]
 tokio = { version = "1.44", features = ["test-util"] }
 

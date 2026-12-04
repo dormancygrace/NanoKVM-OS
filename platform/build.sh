@@ -7,6 +7,7 @@
 # Steps, in order (default: all of them):
 #   fetch      download and verify every input in sources.lock
 #   fetch-web  download and verify only the Node and pnpm archives
+#   fetch-firmware  download and verify only the board firmware inputs
 #   toolchain  Buildroot 2026.08.2: cross toolchain, host tools, initramfs userland
 #   kernel     Linux 7.3.7 with kernel/*.patch and kernel/config
 #              (NANOKVM_KERNEL_PROFILE=debug adds kernel/config-debug.fragment)
@@ -1064,6 +1065,7 @@ for step in "${steps[@]}"; do
             log "$step"; "$step" ;;
         kernel-state) log kernel-state; kernel_state ;;
         fetch-web) fetch node pnpm ;;
+        fetch-firmware) fetch aic8800 regdb sipeed-sdk ;;
         osdrv-source) log osdrv-source; osdrv_source ;;
         toolchain-id) toolchain_id ;;
         cache-stats) "$host/ccache" --show-stats ;;

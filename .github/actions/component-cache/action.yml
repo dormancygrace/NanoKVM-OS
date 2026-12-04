@@ -6,7 +6,7 @@ inputs:
     description: Fixed absolute platform output directory
   mode:
     required: true
-    description: restore before compilation, save after successful compilation
+    description: restore, save a complete verified snapshot, or save-partial for fallback reuse
 outputs:
   cache-hit:
     description: Whether restore retrieved the exact component key
@@ -21,9 +21,15 @@ runs:
         OUT: ${{ inputs.out }}
         MODE: ${{ inputs.mode }}
       run: |
-        case "$MODE" in restore|save) ;; *) echo 'Use restore or save' >&2; exit 1 ;; esac
+        case "$MODE" in restore|save|save-partial) ;; *) echo 'Invalid component cache mode' >&2; exit 1 ;; esac
         key=$(python3 scripts/build-components.py --out "$OUT" --key)
         [ ${#key} = 64 ]
+        # Only a complete verified snapshot can satisfy an exact cache hit. Partial builds
+        # share the restore prefix; the planner validates each restored component before reuse.
+        if [[ "$MODE" == save-partial ]]; then
+          key=$(sha256sum "$OUT/component-state.json" | cut -d' ' -f1)
+          key=$(printf 'partial %s' "$key" | sha256sum | cut -d' ' -f1)
+        fi
         echo "key=components-v3-$ImageOS-${NANOKVM_KERNEL_PROFILE:-release}-$key" >> "$GITHUB_OUTPUT"
         echo "prefix=components-v3-$ImageOS-${NANOKVM_KERNEL_PROFILE:-release}-" >> "$GITHUB_OUTPUT"
 
@@ -44,7 +50,7 @@ runs:
           ${{ inputs.out }}/component-state.json
 
     - name: Save verified component outputs
-      if: inputs.mode == 'save' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+      if: (inputs.mode == 'save' || inputs.mode == 'save-partial') && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
       uses: actions/cache/save@v6
       with:
         key: ${{ steps.inputs.outputs.key }}

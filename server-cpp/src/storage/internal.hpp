@@ -6,6 +6,10 @@
 
 #include "storage/go.hpp"
 
+namespace nkos::http {
+struct Stream;
+}
+
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -134,6 +138,14 @@ Error check_image_unused(const std::string &path);
 // The rename of a finished transfer; canceled is asked under the gadget lock (the commit point).
 Error install_image(const std::function<bool()> &canceled, const std::string &temp, const std::string &dest);
 Error remove_image(const std::string &path);
+
+// os.Root's open: name resolved beneath the directory root, never out of it (openat2 RESOLVE_BENEATH).
+Error beneath_open(int root, const std::string &name, int flags, int &fd);
+// The body of a download whose response, with stream, is complete: size bytes of fd, at most 1 MiB ahead of the
+// client. Ends at the client's leave, at revoked (the session ended) or when the server stops; ends or aborts the
+// stream. Blocking pool. The read or stall error, if any; fd stays open.
+Error pump_file(std::uint64_t id, const std::shared_ptr<http::Stream> &stream,
+                const std::shared_ptr<std::atomic<bool>> &revoked, int fd, std::int64_t size, const std::string &name);
 
 void record_medium(const std::string &actor, const std::string &image);
 

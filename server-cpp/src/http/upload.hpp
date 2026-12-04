@@ -43,7 +43,8 @@ public:
 	bool holding() const { return holding_; }
 	void finish(std::function<void(const WriteError &error)> done);
 	void abort();
-	std::uint64_t written() const { return written_; }
+	// Bytes on the disk so far (the writer's thread counts them; any thread reads).
+	std::uint64_t written() const { return written_.load(); }
 	int fd() const { return fd_; }
 
 private:
@@ -62,7 +63,7 @@ private:
 	bool finishing_ = false, aborting_ = false;
 	WriteError error_;
 	std::function<void(const WriteError &)> done_;
-	std::uint64_t written_ = 0;
+	std::atomic<std::uint64_t> written_{0};
 };
 
 } // namespace nkos::http

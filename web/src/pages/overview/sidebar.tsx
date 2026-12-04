@@ -1,10 +1,17 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import clsx from 'clsx';
 import { useAtomValue } from 'jotai';
-import { ChevronRightIcon, LayoutDashboardIcon, MonitorIcon, ScrollTextIcon } from 'lucide-react';
+import {
+  ChevronRightIcon,
+  FolderOpenIcon,
+  LayoutDashboardIcon,
+  MonitorIcon,
+  ScrollTextIcon
+} from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 
+import { filesAvailable } from '@/api/files.ts';
 import { brandingAtom, brandingFavicon } from '@/jotai/branding';
 import { webTitleAtom } from '@/jotai/settings.ts';
 import { Robot } from '@/components/icons/robot.tsx';
@@ -47,6 +54,19 @@ export const Sidebar = ({
   const webTitle = useAtomValue(webTitleAtom);
   const locked = frame.locked;
   const way = wayOf(locked);
+  // The files of /data: shown only where the device has it.
+  const [dataFiles, setDataFiles] = useState(false);
+
+  useEffect(() => {
+    if (!admin) return;
+    let live = true;
+    filesAvailable()
+      .then((rsp) => live && setDataFiles(rsp.code === 0 && rsp.data.available))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [admin]);
 
   const link = (to: string, icon: ReactNode, title: string, current: boolean) => (
     <Link
@@ -94,6 +114,14 @@ export const Sidebar = ({
             {admin && <Terminal label className={clsx(row, 'text-fg')} placement="rightTop" />}
             <Image label className={clsx(row, 'text-fg')} />
             {admin && <DownloadImage label className={clsx(row, 'text-fg')} placement="rightTop" />}
+            {admin &&
+              dataFiles &&
+              link(
+                settingsPath('files'),
+                <FolderOpenIcon size={18} />,
+                t('settings.files.menu'),
+                active === 'files'
+              )}
             {admin &&
               link(
                 settingsPath('system-events'),

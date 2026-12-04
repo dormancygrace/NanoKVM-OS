@@ -3018,6 +3018,24 @@
         "journal": "Journal"
       }
     },
+    "files": {
+      "menu": "Files",
+      "title": "Files in /data",
+      "hint": "The NanoKVM's storage for images of the virtual drive, downloads and other files. Uploads never overwrite an existing file. Files and empty folders can be deleted; an image in the virtual drive only after it is ejected.",
+      "transferring": "Transferring and saving…",
+      "skipped": "Skipped (already exists or invalid name): {{names}}",
+      "deleteConfirm": "Delete {{name}}? Only files and empty folders can be deleted.",
+      "truncated": "Only the first 100,000 entries of this folder are listed.",
+      "errors": {
+        "path": "Invalid name, or not possible on this path.",
+        "missing": "The file or folder no longer exists. Refresh or go up.",
+        "space": "Not enough free space in /data.",
+        "busy": "Another upload to /data is running. Try again when it finishes.",
+        "inUse": "This image is in the virtual drive. Eject it first.",
+        "unavailable": "The card's data partition is not mounted.",
+        "io": "The operation failed. Check the system logs, then refresh."
+      }
+    },
     "hostSensors": {
       "watchdog": "Watchdog",
       "watchdogAction": "When the computer hangs",

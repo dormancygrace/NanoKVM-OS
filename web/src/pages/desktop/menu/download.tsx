@@ -167,9 +167,9 @@ export const DownloadImage = ({
     } else {
       setKeyboardLock({ source: 'download-popover', locked: false });
 
-      // Keep monitoring an active remote download after the popover closes so
-      // completion can still refresh an already-open image list.
-      const transferActive = remoteDownloadActive.current || fileUploadActive.current;
+      // The server can also report a file upload started in another tab.
+      const transferActive =
+        transferring || remoteDownloadActive.current || fileUploadActive.current;
       if (!transferActive) {
         setInput('');
         setSha256sum('');
@@ -519,6 +519,11 @@ export const DownloadImage = ({
 
   const transferring = status === 'in_progress';
   const percentLabel = progress.percent === null ? '—' : `${progress.percent.toFixed(1)}%`;
+  const speedLabel = progress.speed === null ? null : `${transferBytes(progress.speed)}/s`;
+  const labelDetail =
+    label && transferring && !fetchingMetadata && choices.length === 0
+      ? [speedLabel, progress.percent === null ? null : percentLabel].filter(Boolean).join(' · ')
+      : undefined;
   const progressStyle = progress.percent === null ? undefined : { width: `${progress.percent}%` };
   let filename = transferName;
   if (/^https?:\/\//.test(transferName)) {
@@ -720,7 +725,7 @@ export const DownloadImage = ({
                   {progress.bytes === null ? '—' : transferBytes(progress.bytes)}
                   {progress.total ? ` / ${transferBytes(progress.total)}` : ''}
                 </span>
-                <span>{progress.speed === null ? '—' : `${transferBytes(progress.speed)}/s`}</span>
+                <span>{speedLabel ?? '—'}</span>
               </div>
             </>
           )}
@@ -822,6 +827,7 @@ export const DownloadImage = ({
       content={content}
       onOpenChange={handleOpenChange}
       label={label}
+      labelDetail={labelDetail || undefined}
       className={className}
       placement={placement}
     />

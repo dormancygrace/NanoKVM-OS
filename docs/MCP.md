@@ -1,8 +1,8 @@
 # Connect an MCP client to NanoKVM
 
 1. In the NanoKVM web interface, open **AI → MCP** and enable **Remote control MCP**.
-2. Copy the endpoint and the API key. For HTTPS, use a certificate the client trusts and a name on that certificate. For a trusted LAN or VPN, you can enable **Allow MCP over HTTP** and copy the **HTTP endpoint** shown beside the HTTPS endpoint. HTTP is off by default. The switch only opens `/api/mcp` on the HTTP listener when the web interface uses HTTPS. It also controls MCP access on devices where plain HTTP was previously enabled for the entire web server.
-3. Pick a client below. Replace `http://nanokvm.example/api/mcp` with the copied endpoint and set the key in the location listed. Add the example to your existing configuration if it already contains other servers.
+2. Keep HTTPS if the client trusts the device certificate and the address matches a name on the certificate. For a trusted LAN or VPN, you can enable **Allow MCP over HTTP**. HTTP is off by default. When the web interface uses HTTPS, the switch only opens `/api/mcp` on the HTTP listener. It also controls MCP access on devices where plain HTTP was enabled for the entire web server.
+3. Under **Client setup**, choose your application and select **Copy configuration**. NanoKVM fills in the current endpoint and token. Enabling HTTP selects the HTTP endpoint for the generated configuration. Follow the instructions below the selector and merge the server into any existing client configuration.
 
 HTTP sends the key, screen contents and control traffic without encryption. Use HTTPS for connections outside a trusted network or VPN.
 
@@ -12,7 +12,9 @@ NanoKVM requires `Authorization: Bearer <key>` on every request. Each client sen
 
 Keep the key private. It can grant access to the screen, keyboard and mouse, as well as the optional host-control tools. Keep filled-in examples out of version control. The NanoKVM MCP key is separate from the API key that a model provider such as Z.ai issues to the client.
 
-## Client configurations
+## Reusable client configuration examples
+
+Replace the example URL with the NanoKVM endpoint and supply your device token as directed for each client.
 
 | Client | Example | Where to add it |
 | --- | --- | --- |

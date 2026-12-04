@@ -14,6 +14,8 @@ import { pollWhileVisible } from '@/lib/visible-poll.ts';
 import { aiControlStatusAtom, normalizeAIControlStatus } from '@/jotai/ai-control.ts';
 import { IconButton, Panel, SettingRow } from '@/components/ui/settings.tsx';
 
+import { ClientSetup } from './client-setup.tsx';
+
 function maskKey(key: string) {
   if (!key) return '-';
   if (key.length <= 16) return `${key.slice(0, 4)}...${key.slice(-4)}`;
@@ -48,6 +50,7 @@ export const MCP = () => {
   const httpEndpoint = new URL(endpoint);
   httpEndpoint.protocol = 'http:';
   httpEndpoint.port = String(config.httpPort ?? 80);
+  const clientEndpoint = config.allowPlainHttp ? httpEndpoint : endpoint;
   const displayKey = isKeyVisible ? config.apiKey || '-' : maskKey(config.apiKey);
 
   const syncConfig = useCallback(
@@ -302,14 +305,13 @@ export const MCP = () => {
                 }
               />
             </Panel>
-            <a
-              className="text-accent mt-3 inline-block text-sm hover:underline"
-              href="https://github.com/dormancygrace/NanoKVM-OS/blob/main/docs/MCP.md"
-              target="_blank"
-              rel="noreferrer"
-            >
-              {t('settings.mcp.clientSetup')}
-            </a>
+            {(config.allowPlainHttp || endpoint.protocol === 'https:') && config.apiKey && (
+              <ClientSetup
+                endpoint={clientEndpoint}
+                token={config.apiKey}
+                showToken={isKeyVisible}
+              />
+            )}
             <div className="mt-6">
               {config.allowPlainHttp !== undefined && (
                 <SettingRow

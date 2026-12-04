@@ -8,6 +8,7 @@ import { Panel } from '@/components/ui/settings.tsx';
 
 import { buildClientConfig, mcpClients } from './client-config.ts';
 import type { MCPClient } from './client-config.ts';
+import { ConfigPreview } from './config-preview.tsx';
 
 const options = mcpClients.map(([value, label]) => ({ value, label }));
 
@@ -52,7 +53,10 @@ export function ClientSetup({ endpoint, token, showToken }: Props) {
             className="border-line bg-surface text-fg max-h-64 overflow-auto rounded-lg border p-3 text-xs break-all whitespace-pre-wrap"
             dir="ltr"
           >
-            <code>{buildClientConfig(client, endpoint, showToken ? token : '••••••••')}</code>
+            <ConfigPreview
+              text={buildClientConfig(client, endpoint, showToken ? token : '••••••••')}
+              isForm={client === 'openWebUi'}
+            />
           </pre>
           <div className="flex flex-wrap items-center gap-3">
             <Button icon={<CopyIcon size={14} />} onClick={copyConfig}>

@@ -1186,6 +1186,7 @@ ToolResult press_keys(Call &c)
 	if (keys->arr.size() == 1 && input::media::is_lock_key(keys->arr.front().str)) {
 		auto tap = input::media::host_key(input::media::host_os(), keys->arr.front().str);
 		if (!tap) return go_error("key is unavailable for the current host OS profile: " + keys->arr.front().str);
+		if (!h && tap->default_hold) hold = tap->default_hold->count();
 		report = std::move(tap->down);
 	} else {
 		std::set<std::uint8_t> seen;

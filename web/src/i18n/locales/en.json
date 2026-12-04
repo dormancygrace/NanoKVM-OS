@@ -699,6 +699,7 @@
       }
     },
     "hostOs": "Remote computer OS",
+    "hostOsLegacyMac": "This browser used the Mac layout. Select macOS to use it for everyone connected to this NanoKVM.",
     "mediaKeys": {
       "title": "Media and power keys",
       "tips": "The keys of a multimedia keyboard, pressed once by the NanoKVM; this tab must hold input control.",

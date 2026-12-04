@@ -4,6 +4,7 @@
 // Control usages (playback, volume, brightness, browser and launch keys) and the System Control keys Power, Sleep and
 // Wake Up. Names are KeyboardEvent.code values, as the web page and the MCP tools use them.
 
+#include <chrono>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -28,6 +29,7 @@ bool set_host_os(HostOs os);
 struct Tap {
 	std::vector<std::uint8_t> down, up;
 	bool keyboard = false;
+	std::optional<std::chrono::milliseconds> default_hold = std::nullopt;
 };
 
 bool is_lock_key(std::string_view name);

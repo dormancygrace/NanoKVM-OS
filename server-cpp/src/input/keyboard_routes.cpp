@@ -549,6 +549,7 @@ void add_keyboard_routes(http::Router &router)
 		auto os = name && ok ? media::parse_host_os(*name) : std::nullopt;
 		if (!os) return api::err(res, -1, "invalid host OS profile");
 		if (!media::set_host_os(*os)) return api::err(res, -3, "failed to save the host OS profile");
+		log::info("host keyboard profile set to {} by {}", media::host_os_name(*os), req.auth ? req.auth->username : "");
 		api::ok(res);
 	}));
 
@@ -571,7 +572,7 @@ void add_keyboard_routes(http::Router &router)
 			return api::err(res, -2, "media and power keys need the absolute pointer of the normal USB profile: turn on the absolute pointer in Settings > USB (the legacy firmware compatibility mode has no such keys)");
 		auto run = std::make_shared<KeyRun>();
 		run->final_release = tap->up;
-		run->steps = {{std::move(tap->down), sequence_hold}, {std::move(tap->up)}};
+		run->steps = {{std::move(tap->down), tap->default_hold.value_or(sequence_hold)}, {std::move(tap->up)}};
 		auto kind = tap->keyboard ? control::ReportKind::keyboard : control::ReportKind::absolute_mouse;
 		run->reservation = run->manual->reserve(kind, true, true, control::allow_manual);
 		if (!run->reservation) return api::err(res, -3, "HID control is busy");

@@ -107,9 +107,10 @@ bool set_host_os(HostOs os)
 {
 	static std::mutex writer;
 	std::lock_guard lock(writer);
-	if (!config::atomic_write(host_os_file, std::string(host_os_name(os)) + '\n', 0644)) return false;
-	saved_host_os().store(os);
-	return true;
+	bool replaced = false;
+	const bool durable = config::atomic_write(host_os_file, std::string(host_os_name(os)) + '\n', 0644, &replaced);
+	if (replaced) saved_host_os().store(os);
+	return durable;
 }
 
 bool is_lock_key(std::string_view name) { return lock_keys.contains(name); }
@@ -121,8 +122,12 @@ std::optional<Tap> host_key(HostOs os, std::string_view name)
 		if (auto it = mac_browser.find(name); it != mac_browser.end())
 			return keyboard_tap(it->second.modifiers, it->second.usage);
 	}
-	if (auto it = lock_keys.find(name); it != lock_keys.end())
-		return keyboard_tap(0, it->second);
+	if (auto it = lock_keys.find(name); it != lock_keys.end()) {
+		auto tap = keyboard_tap(0, it->second);
+		// macOS filters brief Caps Lock taps. This duration toggled the LED in both directions.
+		if (os == HostOs::macos && name == "CapsLock") tap.default_hold = std::chrono::milliseconds(145);
+		return tap;
+	}
 	if (auto key = find(name)) return Tap{press(*key), release(*key), false};
 	return std::nullopt;
 }

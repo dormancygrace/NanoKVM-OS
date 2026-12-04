@@ -88,6 +88,18 @@ export function setMouseScrollInterval(interval: number): void {
   localStorage.setItem(MOUSE_SCROLL_INTERVAL_KEY, String(interval));
 }
 
+// The old virtual-keyboard layout was per browser. It can suggest a profile once, but cannot choose it for everyone.
+export function takeLegacyMacLayout(): boolean {
+  const key = 'nano-kvm-keyboard-system';
+  try {
+    const previous = localStorage.getItem(key);
+    if (previous !== null) localStorage.removeItem(key);
+    return previous === 'mac';
+  } catch {
+    return false;
+  }
+}
+
 export function setKeyboardLanguage(language: string) {
   localStorage.setItem(KEYBOARD_LANGUAGE_KEY, language);
 }

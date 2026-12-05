@@ -16,6 +16,7 @@ static int oled_address = 0;
 
 uint8_t OLED_state = 0;
 uint8_t kvm_hw_ver = 0;
+bool kvm_board_pcie = false;
 
 // The display is written over I2C bit-banged by the kernel (i2c-gpio, a
 // udelay per bit). Each byte of a changed line was sent separately, with a
@@ -207,6 +208,7 @@ int oled_exist(void)
 	const bool manual = read_text("/etc/kvm/oled", &override_text);
 	const OledBoard board = oled_board(revision.empty() ? NULL : revision.c_str(), hw.c_str());
 	kvm_hw_ver = board == OledBoard::Pcie ? 2 : board == OledBoard::Alpha ? 0 : 1;
+	kvm_board_pcie = board == OledBoard::Pcie;
 
 	OledTarget target;
 	if (!oled_detect(board, manual ? override_text.c_str() : NULL, oled_answers, NULL, &target)) {

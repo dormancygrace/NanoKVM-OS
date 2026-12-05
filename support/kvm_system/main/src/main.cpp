@@ -82,7 +82,9 @@ void* thread_key_handle(void *)
 					// long
 					// printf ("[kvmk]按键长按\n");
 					// printf("[kvmk]wifi_state = %d\n", kvm_sys_state.wifi_state);
-					if(kvm_sys_state.wifi_state == -2){
+					// The access point by the button: only on the PCIe
+					// board, the one with Wi-Fi (not a Cube or a Lite).
+					if(!kvm_board_pcie || kvm_sys_state.wifi_state == -2){
 						kvm_sys_state.page = 0;
 						kvm_sys_state.sub_page = 0;
 						continue;

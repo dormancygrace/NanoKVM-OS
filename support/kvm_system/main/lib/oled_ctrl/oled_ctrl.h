@@ -18,6 +18,9 @@
 
 extern uint8_t OLED_state;
 extern uint8_t kvm_hw_ver;
+// The board, whatever panel the OLED override names; set by oled_exist().
+// Only the PCIe board has Wi-Fi.
+extern bool kvm_board_pcie;
 
 #include "oled_font.h"
 

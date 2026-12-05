@@ -1,0 +1,3 @@
+[mcp_servers.nanokvm]
+url = "https://nanokvm.example/api/mcp"
+bearer_token_env_var = "NANOKVM_MCP_TOKEN"

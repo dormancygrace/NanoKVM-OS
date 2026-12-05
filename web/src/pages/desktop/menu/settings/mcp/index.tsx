@@ -14,6 +14,9 @@ import { pollWhileVisible } from '@/lib/visible-poll.ts';
 import { aiControlStatusAtom, normalizeAIControlStatus } from '@/jotai/ai-control.ts';
 import { IconButton, Panel, SettingRow } from '@/components/ui/settings.tsx';
 
+import { getHttpEndpoint } from './client-config.ts';
+import { ClientSetup } from './client-setup.tsx';
+
 function maskKey(key: string) {
   if (!key) return '-';
   if (key.length <= 16) return `${key.slice(0, 4)}...${key.slice(-4)}`;
@@ -38,12 +41,15 @@ export const MCP = () => {
   const [loadFailed, setLoadFailed] = useState(false);
   const [isKeyVisible, setIsKeyVisible] = useState(false);
   const [isEndpointCopied, setIsEndpointCopied] = useState(false);
+  const [isHttpEndpointCopied, setIsHttpEndpointCopied] = useState(false);
   const [isKeyCopied, setIsKeyCopied] = useState(false);
   const isLoadingRef = useRef(false);
   const silentRefreshRef = useRef(false);
   const actionVersionRef = useRef(0);
 
-  const endpoint = useMemo(() => `${getBaseUrl('http')}/api/mcp`, []);
+  const endpoint = useMemo(() => new URL('/api/mcp', getBaseUrl('http')), []);
+  const httpEndpoint = getHttpEndpoint(endpoint, config.allowPlainHttp, config.httpPort);
+  const clientEndpoint = httpEndpoint ?? (endpoint.protocol === 'https:' ? endpoint : undefined);
   const displayKey = isKeyVisible ? config.apiKey || '-' : maskKey(config.apiKey);
 
   const syncConfig = useCallback(
@@ -137,12 +143,11 @@ export const MCP = () => {
     });
   }
 
-  function updateHostControl(enabled: boolean) {
+  function updateOption(enabled: boolean, save: typeof api.setMCPHostControl) {
     if (isLoading) return;
     actionVersionRef.current += 1;
     updateLoading(true);
-    api
-      .setMCPHostControl(enabled)
+    save(enabled)
       .then((rsp) => {
         if (rsp.code !== 0) {
           message.error(responseMessage(rsp) || t('settings.mcp.failed'));
@@ -154,31 +159,33 @@ export const MCP = () => {
       .finally(() => updateLoading(false));
   }
 
-  // Allowing power and media control asks first, like enabling MCP.
-  function setHostControl(enabled: boolean) {
+  function setOption(
+    enabled: boolean,
+    save: typeof api.setMCPHostControl,
+    title: string,
+    description: string
+  ) {
     if (!enabled) {
-      updateHostControl(false);
+      updateOption(false, save);
       return;
     }
+
     modal.confirm({
-      title: t('settings.mcp.hostControlConfirmTitle'),
-      content: (
-        <span className="text-fg-muted text-sm">{t('settings.mcp.hostControlConfirmDesc')}</span>
-      ),
+      title,
+      content: <span className="text-fg-muted text-sm">{description}</span>,
       okText: t('settings.mcp.okBtn'),
       okButtonProps: { danger: true, type: 'default' },
       cancelButtonProps: { type: 'primary' },
       focusable: { autoFocusButton: 'cancel' },
       cancelText: t('settings.mcp.cancelBtn'),
-      onOk: () => updateHostControl(true)
+      onOk: () => updateOption(true, save)
     });
   }
 
-  async function copyText(text: string, type: 'endpoint' | 'key') {
+  async function copyText(text: string, setCopied: (copied: boolean) => void) {
     if (!text) return;
     try {
       await writeClipboardText(text);
-      const setCopied = type === 'endpoint' ? setIsEndpointCopied : setIsKeyCopied;
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
@@ -252,19 +259,30 @@ export const MCP = () => {
         {config.enabled && (
           <div className="animate-in fade-in slide-in-from-top-2 duration-300">
             <Panel flush className="divide-line divide-y overflow-hidden">
-              <CredentialRow
-                label={t('settings.mcp.endpoint')}
-                value={endpoint}
-                copyLabel={t('settings.mcp.copyValue', { label: t('settings.mcp.endpoint') })}
-                copied={isEndpointCopied}
-                onCopy={() => copyText(endpoint, 'endpoint')}
-              />
+              {endpoint.protocol === 'https:' && (
+                <CredentialRow
+                  label={t('settings.mcp.endpoint')}
+                  value={endpoint.href}
+                  copyLabel={t('settings.mcp.copyValue', { label: t('settings.mcp.endpoint') })}
+                  copied={isEndpointCopied}
+                  onCopy={() => copyText(endpoint.href, setIsEndpointCopied)}
+                />
+              )}
+              {httpEndpoint && (
+                <CredentialRow
+                  label={t('settings.mcp.httpEndpoint')}
+                  value={httpEndpoint.href}
+                  copyLabel={t('settings.mcp.copyValue', { label: t('settings.mcp.httpEndpoint') })}
+                  copied={isHttpEndpointCopied}
+                  onCopy={() => copyText(httpEndpoint.href, setIsHttpEndpointCopied)}
+                />
+              )}
               <CredentialRow
                 label={t('settings.mcp.apiKey')}
                 value={displayKey}
                 copyLabel={t('settings.mcp.copyValue', { label: t('settings.mcp.apiKey') })}
                 copied={isKeyCopied}
-                onCopy={() => copyText(config.apiKey, 'key')}
+                onCopy={() => copyText(config.apiKey, setIsKeyCopied)}
                 disabled={!config.apiKey}
                 actions={
                   <>
@@ -286,7 +304,37 @@ export const MCP = () => {
                 }
               />
             </Panel>
+            {clientEndpoint && config.apiKey && (
+              <ClientSetup
+                endpoint={clientEndpoint}
+                token={config.apiKey}
+                showToken={isKeyVisible}
+              />
+            )}
             <div className="mt-6">
+              {config.allowPlainHttp !== undefined && (
+                <SettingRow
+                  label={t('settings.mcp.plainHttp')}
+                  description={t('settings.mcp.plainHttpDesc')}
+                  htmlFor="mcp-plain-http"
+                >
+                  <Switch
+                    id="mcp-plain-http"
+                    aria-label={t('settings.mcp.plainHttp')}
+                    aria-describedby="mcp-plain-http-description"
+                    checked={config.allowPlainHttp}
+                    loading={isLoading}
+                    onChange={(enabled) =>
+                      setOption(
+                        enabled,
+                        api.setMCPPlainHttp,
+                        t('settings.mcp.plainHttpConfirm'),
+                        t('settings.mcp.plainHttpDesc')
+                      )
+                    }
+                  />
+                </SettingRow>
+              )}
               <SettingRow
                 label={t('settings.mcp.hostControl')}
                 description={t('settings.mcp.hostControlDesc')}
@@ -298,7 +346,14 @@ export const MCP = () => {
                   aria-describedby="mcp-host-control-description"
                   checked={!!config.allowHostControl}
                   loading={isLoading}
-                  onChange={(enabled) => setHostControl(enabled)}
+                  onChange={(enabled) =>
+                    setOption(
+                      enabled,
+                      api.setMCPHostControl,
+                      t('settings.mcp.hostControlConfirmTitle'),
+                      t('settings.mcp.hostControlConfirmDesc')
+                    )
+                  }
                 />
               </SettingRow>
             </div>

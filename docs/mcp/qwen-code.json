@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "nanokvm": {
+      "httpUrl": "https://nanokvm.example/api/mcp",
+      "headers": {
+        "Authorization": "Bearer YOUR_NANOKVM_API_KEY"
+      }
+    }
+  }
+}

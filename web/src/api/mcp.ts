@@ -7,6 +7,8 @@ export type MCPConfig = {
   transitioning: boolean;
   // The power, virtual_media and wake_on_lan tools are offered.
   allowHostControl?: boolean;
+  allowPlainHttp?: boolean;
+  httpPort?: number;
 };
 
 export function getMCPConfig() {
@@ -19,6 +21,10 @@ export function setMCPEnabled(enabled: boolean) {
 
 export function setMCPHostControl(enabled: boolean) {
   return http.post<MCPConfig>('/api/mcp/host-control', { enabled });
+}
+
+export function setMCPPlainHttp(enabled: boolean) {
+  return http.post<MCPConfig>('/api/mcp/plain-http', { enabled });
 }
 
 export function regenerateMCPAPIKey() {

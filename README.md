@@ -139,7 +139,7 @@ ATX power/reset controls are available on supported boards. **Wake-on-LAN** incl
 
 RustDesk can forward USB audio. The capture runs at the frame rate a connected RustDesk client asks for (30 FPS unless set higher in the client), for every viewer while that client is connected. The integration does not include clipboard, file transfer, terminal, chat or ATX control. Its [packages and corresponding sources](https://github.com/dormancygrace/NanoKVM-OS/releases?q=nanokvm-rustdesk) are published independently of OS releases, as are the computer sensors and the TPU models: a new version reaches devices with the next package update, without waiting for a new NanoKVM OS version.
 
-ZeroClaw is built from its pinned release for the NanoKVM ([recipe and build profile](firmware/alpine/packages/nanokvm-zeroclaw/README.md)) and published like the other add-ons. An **MCP endpoint** with enable/disable and API-key controls is also available under **AI → MCP** for external AI clients.
+ZeroClaw is built from its pinned release for the NanoKVM ([recipe and build profile](firmware/alpine/packages/nanokvm-zeroclaw/README.md)) and published like the other add-ons. An [MCP endpoint with client configurations](docs/MCP.md) is available under **AI → MCP** for external AI clients.
 
 ### ⚙️ System controls and everyday tools
 

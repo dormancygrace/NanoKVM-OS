@@ -1298,14 +1298,7 @@
         "claudeDesktop": "Open Settings → Desktop app → Extensions → Edit config. Add the server and restart Claude Desktop. Install Node.js with npx if needed.",
         "openCode": "Add this server under mcp.servers in opencode.json, then restart OpenCode.",
         "openCodeV1": "Add this server under mcp in opencode.json, then restart OpenCode.",
-        "cherryStudio": "Open Settings → MCP → MCP Servers → Add → Import from JSON. Paste the configuration, enable the server and add it to your Agent.",
-        "zcode": "Open Settings → MCP Servers → New → JSON. Paste into Full configuration and save.",
-        "qwenCode": "Add this server to your user file ~/.qwen/settings.json. Restart Qwen Code and check /mcp. If prompted, approve NanoKVM there.",
-        "vscodeCopilot": "Add this server to your Copilot user file ~/.copilot/mcp-config.json. In a Copilot chat, open Chat: Open Customizations and check MCP Servers.",
-        "vscode": "Run MCP: Open User Configuration. Add this server to the editor-managed mcp.json and start it.",
-        "cursor": "Add this server to ~/.cursor/mcp.json and enable it in Cursor’s MCP settings.",
-        "lmStudio": "Open Program → Install → Edit mcp.json and add this server.",
-        "openWebUi": "Open admin Settings → Integrations → External Tool Servers. Add a connection of type MCP (Streamable HTTP) and fill in these fields."
+        "qwenCode": "Add this server to your user file ~/.qwen/settings.json. Restart Qwen Code and check /mcp. If prompted, approve NanoKVM there."
       },
       "plainHttp": "Allow MCP over HTTP",
       "plainHttpDesc": "HTTP sends the token and MCP traffic without encryption. Use this only on a trusted network or VPN.",

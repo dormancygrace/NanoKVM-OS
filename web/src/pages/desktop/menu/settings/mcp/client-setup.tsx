@@ -55,7 +55,6 @@ export function ClientSetup({ endpoint, token, showToken }: Props) {
           >
             <ConfigPreview
               text={buildClientConfig(client, endpoint, showToken ? token : '••••••••')}
-              isForm={client === 'openWebUi'}
             />
           </pre>
           <div className="flex flex-wrap items-center gap-3">

@@ -65,7 +65,12 @@ decision; the NanoKVM does nothing on a power failure.
   - **USB** needs the USB port in the host mode
     ([USB composition](USB-COMPOSITION.md)); the page says so when it is not.
     It lists what is attached: **Any UPS the driver finds**, or one device,
-    which the driver then takes by its vendor and product ID.
+    matched by vendor/product ID and its unique serial number. When a serial is
+    missing or shared, the selector uses the USB bus and the last downstream hub
+    port. Moving such a device can require selecting it again. Two matching devices
+    with indistinguishable serials on the same downstream port number of different
+    hubs have separate inventory rows, but cannot be uniquely selected by NUT.
+    Earlier vendor/product-only selections keep their model-wide meaning.
   - **Serial port** offers the two ports of the NanoKVM's header,
     `/dev/ttyS1` and `/dev/ttyS2`. The port must not be in use by the serial
     terminal or the computer sensors.

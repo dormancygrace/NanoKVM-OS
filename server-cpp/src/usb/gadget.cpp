@@ -867,7 +867,7 @@ std::vector<HostDevice> host_devices_at(const std::string &root)
 		std::string vendor = value(dir, "idVendor");
 		if (vendor.empty()) continue;
 		HostDevice device{name, vendor, value(dir, "idProduct"), value(dir, "manufacturer"), value(dir, "product"),
-		                  value(dir, "speed"), value(dir, "bDeviceClass"), {}, value(dir, "bMaxPower")};
+		                  value(dir, "speed"), value(dir, "bDeviceClass"), {}, value(dir, "bMaxPower"), value(dir, "serial")};
 		// A device of class 00 names its classes per interface.
 		std::vector<std::string> interfaces;
 		glob_t g{};
@@ -904,10 +904,10 @@ std::string host_devices_json(const std::vector<HostDevice> &devices, const std:
 			classes += "]";
 		}
 		j += std::format(R"({}{{"port":{},"vendorId":{},"productId":{},"manufacturer":{},"product":{},"speed":{},)"
-		                 R"("class":{},"interfaceClasses":{},"maxPower":{}}})",
+		                 R"("class":{},"interfaceClasses":{},"maxPower":{},"serialNumber":{}}})",
 		                 i ? "," : "", json_string(d.port), json_string(d.vendor_id), json_string(d.product_id),
 		                 json_string(d.manufacturer), json_string(d.product), json_string(d.speed),
-		                 json_string(d.device_class), classes, json_string(d.max_power));
+		                 json_string(d.device_class), classes, json_string(d.max_power), json_string(d.serial));
 	}
 	return j + "],\"portPower\":" + json_string(port_power) + "}";
 }

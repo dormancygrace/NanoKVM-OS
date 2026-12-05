@@ -49,7 +49,7 @@ export type UpsStatus = ServiceStatus & {
     driver: string;
     // 'auto' for USB, or a serial port
     port: string;
-    // USB only: the one device to use, 'vendor:product'; '' is the first UPS found
+    // USB selector: VID:PID, optionally followed by @serial or #bus:leaf-port; empty means auto.
     usbDevice: string;
     network: boolean;
     user: string;

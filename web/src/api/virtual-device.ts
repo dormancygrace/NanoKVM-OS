@@ -65,12 +65,18 @@ export type UsbHostDevice = {
   productId: string;
   manufacturer: string;
   product: string;
+  serialNumber?: string;
   // Mbit/s: 1.5, 12, 480
   speed: string;
   class: string;
   interfaceClasses: string[] | null;
   maxPower: string;
 };
+export function usbHostDeviceName({ manufacturer, product }: UsbHostDevice) {
+  if (!manufacturer || product.toLowerCase().startsWith(manufacturer.toLowerCase())) return product;
+  return [manufacturer, product].filter(Boolean).join(' ');
+}
+
 export type UsbHostDevices = {
   devices: UsbHostDevice[];
   portPower: UsbPortPower;

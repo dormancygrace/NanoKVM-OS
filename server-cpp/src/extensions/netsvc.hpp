@@ -21,6 +21,9 @@ Reply set_enabled(const std::string &service, const network::RequestData &reques
 Reply settings(const std::string &service, const network::RequestData &request);
 Reply reset(const std::string &service);
 
+// Preflight for the OpenRC nut-upsd service, also used when enabling it from Settings.
+std::string check_saved_ups_selector();
+
 // The parsers, for checks.
 struct Neighbor {
 	std::string interface, protocol, name, description, port, port_description, address, age;

@@ -1,6 +1,7 @@
 #include "system/cli.hpp"
 
 #include "auth/store.hpp"
+#include "extensions/netsvc.hpp"
 #include "osupdate/osupdate.hpp"
 #include "recovery/recovery.hpp"
 
@@ -78,6 +79,13 @@ int run_cli(int argc, char **argv)
 	if (argc < 2) return -1;
 	std::string mode = argv[1];
 	std::vector<std::string> args(argv + 2, argv + argc);
+	if (mode == "check-ups-selector") {
+		if (!args.empty()) return 2;
+		auto error = extensions::netsvc::check_saved_ups_selector();
+		if (error.empty()) return 0;
+		std::fprintf(stderr, "UPS: %s\n", error.c_str());
+		return 1;
+	}
 	if (mode == "totp-reset") return totp_reset(args);
 	if (mode == "factory-reset") return factory_reset(args);
 	return -1;

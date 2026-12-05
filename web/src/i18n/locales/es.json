@@ -838,6 +838,11 @@
     "controlRequired": "Otra sesión controla la entrada. Toma el control primero."
   },
   "settings": {
+    "netServices": {
+      "ups": {
+        "ambiguousUsb": "Varios dispositivos USB coinciden con {{id}}. Selecciona un dispositivo con un identificador único o desconecta el duplicado."
+      }
+    },
     "shutdown": {
       "title": "Apagar NanoKVM",
       "description": "Detiene el vídeo, el teclado, los discos virtuales, SSH y los complementos. Espere la confirmación antes de desconectar la alimentación de NanoKVM. Si la alimentación sigue conectada, use la página de reinicio para volver a iniciar NanoKVM OS. El ordenador conectado permanece encendido.",

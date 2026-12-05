@@ -159,6 +159,7 @@ app   link  /kvmapp/kvm/width                             -     /run/nanokvm/wid
 app   link  /kvmapp/kvm/wifi_state                        -     /run/nanokvm/wifi_state
 app   file  /kvmapp/kvm_system/kvm_system                 0755  @system/kvm_system
 app   file  /kvmapp/zeroclaw/instructions.md               0644  kvmapp/zeroclaw/instructions.md
+app   file  /etc/conf.d/nut-upsd                          0644  firmware/alpine/etc/conf.d/nut-upsd
 app   file  /kvmapp/server/NanoKVM-Server                 0755  @server/NanoKVM-Server
 app   file  /usr/sbin/nkos-totp-reset                     0755  firmware/alpine/compat/nkos-totp-reset
 app   tree  /kvmapp/server/dl_lib                         0644  @native

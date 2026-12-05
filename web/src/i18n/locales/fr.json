@@ -838,6 +838,11 @@
     "controlRequired": "Une autre session contrôle la saisie. Prenez d'abord le contrôle."
   },
   "settings": {
+    "netServices": {
+      "ups": {
+        "ambiguousUsb": "Plusieurs périphériques USB correspondent à {{id}}. Sélectionnez un périphérique identifiable de façon unique ou débranchez le doublon."
+      }
+    },
     "shutdown": {
       "title": "Arrêter NanoKVM",
       "description": "Arrête la vidéo, le clavier, les disques virtuels, SSH et les extensions. Attendez la confirmation avant de débrancher l’alimentation de NanoKVM. Si l’alimentation reste branchée, utilisez la page de redémarrage pour relancer NanoKVM OS. L’ordinateur connecté reste allumé.",

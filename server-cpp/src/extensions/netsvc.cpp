@@ -4,11 +4,15 @@
 #include "extensions/gopath.hpp"
 #include "osupdate/apkpkg.hpp"
 #include "osupdate/godecode.hpp"
+#include "usb/gadget.hpp"
+
+#include <strings.h>
 
 #include <algorithm>
 #include <cerrno>
 #include <dirent.h>
 #include <fcntl.h>
+#include <format>
 #include <functional>
 #include <mutex>
 #include <set>
@@ -465,10 +469,89 @@ bool nut_driver(const std::string &s)
 
 bool nut_usb_id(const std::string &s)
 {
-	if (s.size() != 9 || s[4] != ':') return false;
+	if (s.size() < 9 || s[4] != ':') return false;
 	for (std::size_t i = 0; i < 9; i++)
 		if (i != 4 && !((s[i] >= '0' && s[i] <= '9') || (s[i] >= 'a' && s[i] <= 'f'))) return false;
-	return true;
+	if (s.size() == 9) return true;
+	if (s[9] == '@') {
+		if (s.size() <= 10 || s.size() > 136 || s[10] == ' ' || s.back() == ' ') return false;
+		return std::all_of(s.begin() + 10, s.end(), [](unsigned char c) {
+			return c >= 0x20 && c < 0x7f;
+		});
+	}
+	// NUT/libusb reports bus and the last downstream hub port as three decimal digits each.
+	auto number = [](std::string_view n) {
+		return n > "000" && n <= "255" && n.find_first_not_of("0123456789") == n.npos;
+	};
+	return s.size() == 17 && s[9] == '#' && s[13] == ':' &&
+	       number(std::string_view(s).substr(10, 3)) && number(std::string_view(s).substr(14, 3));
+}
+
+// These Alpine NUT drivers use the common USB matcher for all four options.
+const std::vector<std::string> usb_selector_drivers{"blazer_usb", "nutdrv_qx", "riello_usb", "tripplite_usb", "usbhid-ups"};
+constexpr const char *usb_devices = "/sys/bus/usb/devices";
+
+struct UsbKeys {
+	std::string model, serial, port;
+};
+
+UsbKeys nut_usb_keys(const usb::HostDevice &device)
+{
+	UsbKeys keys{device.vendor_id + ":" + device.product_id, {}, {}};
+	// libusb reports only the bus and the last downstream port, not the complete hub path.
+	const auto dash = device.port.find('-');
+	const auto last = device.port.find_last_of("-.");
+	const auto bus = device.port.substr(0, dash), leaf = device.port.substr(last + 1);
+	if (bus.size() <= 3 && leaf.size() <= 3)
+		keys.port = std::format("{}#{:0>3}:{:0>3}", keys.model, bus, leaf);
+
+	// nut_usb_get_string maps each UTF-16 code unit above 0xff to '?'. A Latin-1
+	// byte outside ASCII cannot match any printable ASCII selector we generate.
+	std::string serial;
+	for (std::size_t i = 0; i < device.serial.size();) {
+		auto [rune, width] = text::decode_rune(device.serial, i);
+		i += width;
+		if (rune >= 128 && rune <= 255) return keys;
+		if (rune > 0xffff) serial += '?';
+		serial += rune > 255 ? '?' : static_cast<char>(rune);
+	}
+	auto first = serial.find_first_not_of(" \t\n");
+	if (first != serial.npos) {
+		auto candidate = keys.model + "@" + serial.substr(first, serial.find_last_not_of(" \t\n") - first + 1);
+		if (nut_usb_id(candidate)) keys.serial = std::move(candidate);
+	}
+	return keys;
+}
+
+std::string check_usb_selection(const UpsSettings &s)
+{
+	if (s.usb_device.empty()) return "";
+	if (std::find(usb_selector_drivers.begin(), usb_selector_drivers.end(), s.driver) == usb_selector_drivers.end())
+		return "this UPS driver does not support USB device selectors";
+	if (s.usb_device.size() == 9) return ""; // Explicit model-wide selection from older settings.
+	bool scanned = false;
+	auto devices = usb::host_devices_at(usb_devices, &scanned);
+	if (!scanned) return "could not read the attached USB devices";
+	bool found = false;
+	for (const auto &device : devices) {
+		const auto keys = nut_usb_keys(device);
+		if (s.usb_device != keys.port && ::strcasecmp(s.usb_device.c_str(), keys.serial.c_str()) != 0) continue;
+		if (found) return "multiple USB devices match the selected UPS";
+		found = true;
+	}
+	return "";
+}
+
+// Escape a literal for POSIX ERE, then for NUT's quoted configuration value.
+std::string nut_serial_pattern(std::string_view serial)
+{
+	std::string result = "\"^";
+	for (char c : serial) {
+		if (std::string_view(R"(\.^$|()[]{}*+?)").find(c) != serial.npos) result += "\\\\";
+		if (c == '\\' || c == '"' || c == '#') result += '\\';
+		result += c;
+	}
+	return result + "$\"";
 }
 
 std::vector<std::string> ups_drivers()
@@ -497,7 +580,7 @@ std::string ups_validate(const UpsSettings &s)
 {
 	if (!nut_driver(s.driver) || !stat_ok(gopath::join(nut_drivers, s.driver))) return "unknown UPS driver";
 	if (s.port == nut_usb_port) {
-		if (!s.usb_device.empty() && !nut_usb_id(s.usb_device)) return "the USB device is a vendor and product ID such as 051d:0002";
+		if (!s.usb_device.empty() && !nut_usb_id(s.usb_device)) return "invalid USB device selector";
 		return "";
 	}
 	if (!s.usb_device.empty() || (s.port != "/dev/ttyS1" && s.port != "/dev/ttyS2")) return "the port is USB or one of the serial ports";
@@ -509,8 +592,16 @@ std::map<std::string, std::string> ups_files(const UpsSettings &s)
 	// instead of the local address, which it covers: upsd refuses to start when one of its addresses is taken
 	std::string listen = s.network ? "0.0.0.0" : nut_local;
 	std::string device = "[ups]\n\tdriver = " + s.driver + "\n\tport = " + s.port + "\n";
-	std::string vendor, product;
-	if (cut(s.usb_device, ":", vendor, product)) device += "\tvendorid = " + vendor + "\n\tproductid = " + product + "\n";
+	if (!s.usb_device.empty()) {
+		const auto &id = s.usb_device;
+		device += "\tvendorid = " + id.substr(0, 4) + "\n\tproductid = " + id.substr(5, 4) + "\n";
+		if (id.size() > 9 && id[9] == '@') {
+			// Preserve the device's literal serial for the settings API. NUT consumes the escaped matcher.
+			device += "# usb-selector = " + id + "\n\tserial = " + nut_serial_pattern(id.substr(10)) + "\n";
+		} else if (id.size() > 9) {
+			device += "\tbus = " + id.substr(10, 3) + "\n\tbusport = " + id.substr(14) + "\n";
+		}
+	}
 	return {{"nut.conf", marker + "MODE=netserver\n"},
 	        {"ups.conf", marker + device},
 	        {"upsd.conf", marker + "LISTEN " + listen + " 3493\n"},
@@ -525,6 +616,36 @@ std::string write_ups(const UpsSettings &s)
 	return write_files(files, 0640, "nut");
 }
 
+std::string nut_value(const std::string &contents, const std::string &key)
+{
+	for (const auto &line : network::split(contents, "\n")) {
+		std::string name, rest;
+		if (cut(trim_space(line), "=", name, rest) && trim_space(name) == key) return trim_space(rest);
+	}
+	return "";
+}
+
+bool read_ups_device(const std::string &contents, UpsSettings &s)
+{
+	auto value = [&](const char *key) { return nut_value(contents, key); };
+	s.driver = value("driver");
+	s.port = value("port");
+	std::string vendor = value("vendorid"), product = value("productid");
+	if (vendor.empty() != product.empty()) return false;
+	if (!vendor.empty()) s.usb_device = vendor + ":" + product;
+	const auto bus = value("bus"), leaf = value("busport");
+	const auto serial = value("serial");
+	if (!serial.empty()) {
+		const auto selector = value("# usb-selector");
+		if (!bus.empty() || !leaf.empty() || !selector.starts_with(s.usb_device + "@") ||
+		    !nut_usb_id(selector) || nut_serial_pattern(selector.substr(10)) != serial) return false;
+		s.usb_device = selector;
+	} else if (!bus.empty() || !leaf.empty()) {
+		s.usb_device += "#" + bus + ":" + leaf;
+	}
+	return s.usb_device.empty() || nut_usb_id(s.usb_device);
+}
+
 bool read_ups(UpsSettings &out)
 {
 	UpsSettings s;
@@ -535,17 +656,7 @@ bool read_ups(UpsSettings &out)
 		if (!data || !has_prefix(*data, marker)) return false;
 		text[gopath::base(path)] = *data;
 	}
-	auto value = [&](const std::string &file, const std::string &key) {
-		for (const auto &line : network::split(text[file], "\n")) {
-			std::string name, rest;
-			if (cut(trim_space(line), "=", name, rest) && trim_space(name) == key) return trim_space(rest);
-		}
-		return std::string();
-	};
-	s.driver = value("ups.conf", "driver");
-	s.port = value("ups.conf", "port");
-	std::string vendor = value("ups.conf", "vendorid"), product = value("ups.conf", "productid");
-	if (!vendor.empty() && !product.empty()) s.usb_device = vendor + ":" + product;
+	if (!read_ups_device(text["ups.conf"], s)) return false;
 	// sharing is what upsd does, not what another file says about it
 	bool listens = false;
 	for (const auto &line : network::split(text["upsd.conf"], "\n")) {
@@ -555,7 +666,7 @@ bool read_ups(UpsSettings &out)
 			s.network = s.network || fields[1] != nut_local;
 		}
 	}
-	s.password = value("upsd.users", "password");
+	s.password = nut_value(text["upsd.users"], "password");
 	if (!listens || s.password.empty() || !ups_validate(s).empty()) return false;
 	out = s;
 	return true;
@@ -585,6 +696,19 @@ Unit &ups()
 	return u;
 }
 
+std::string ups_devices_json()
+{
+	std::string json = "[";
+	for (const auto &d : usb::host_devices_at(usb_devices)) {
+		auto keys = nut_usb_keys(d);
+		if (json.size() > 1) json += ',';
+		json += "{\"port\":" + q(d.port) + ",\"manufacturer\":" + q(d.manufacturer) + ",\"product\":" + q(d.product) +
+		        ",\"serialNumber\":" + q(d.serial) + ",\"model\":" + q(keys.model) + ",\"serialKey\":" + q(keys.serial) +
+		        ",\"portKey\":" + q(keys.port) + "}";
+	}
+	return json + "]";
+}
+
 std::string ups_state(bool light)
 {
 	Unit &u = ups();
@@ -611,7 +735,8 @@ std::string ups_state(bool light)
 	       ",\"foreign\":" + json_bool(foreign) + ",\"settings\":{\"driver\":" + q(s.driver) + ",\"port\":" + q(s.port) +
 	       ",\"usbDevice\":" + q(s.usb_device) + ",\"network\":" + json_bool(s.network) + ",\"user\":" + q(s.user) +
 	       ",\"password\":" + q(s.password) + "},\"drivers\":" + json_strings(drivers) + ",\"usbHost\":" + json_bool(usb_host) +
-	       ",\"values\":" + v + "}}";
+	       ",\"usbSelectorDrivers\":" + json_strings(usb_selector_drivers) + ",\"usbDevices\":" +
+	       (!light && usb_host ? ups_devices_json() : "[]") + ",\"values\":" + v + "}}";
 }
 
 // --- the services -----------------------------------------------------------------------------------------------
@@ -809,6 +934,17 @@ bool snmp_source(const std::string &text, std::string &out)
 	return true;
 }
 
+std::string check_saved_ups_selector()
+{
+	std::string conf;
+	if (int err = fs::read_file("/etc/nut/ups.conf", conf))
+		return err == ENOENT ? "" : "could not read the UPS configuration";
+	if (!has_prefix(conf, marker)) return ""; // Hand-written NUT configurations are managed separately.
+	UpsSettings s;
+	if (!read_ups_device(conf, s)) return "invalid saved UPS selector";
+	return check_usb_selection(s);
+}
+
 Reply install(const std::string &service)
 {
 	const Unit &u = find(service)->unit();
@@ -835,6 +971,8 @@ Reply set_enabled(const std::string &service, const network::RequestData &reques
 	Unit &u = e->unit();
 	std::lock_guard lock(u.mutex);
 	if (!u.installed()) return fail(-2, "the service is not installed");
+	if (on && service == "ups")
+		if (auto err = check_saved_ups_selector(); !err.empty()) return fail(-4, err);
 	if (auto err = u.set_enabled(on); !err.empty()) {
 		log::error("switch {}: {}", u.name, err);
 		return fail(-3, "could not switch the service");
@@ -876,12 +1014,14 @@ Reply settings(const std::string &service, const network::RequestData &request)
 	bool has_network = b.boolean("network", "Network", network);
 	b.boolean("newPassword", "NewPassword", new_password);
 	if (!b.ok() || driver.empty() || port.empty() || !has_network) return fail(-1, "invalid arguments");
-	for (auto &c : usb_device) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+	for (std::size_t i = 0; i < std::min<std::size_t>(9, usb_device.size()); ++i)
+		usb_device[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(usb_device[i])));
 	UpsSettings asked;
 	asked.driver = driver;
 	asked.port = port;
 	asked.usb_device = usb_device;
 	if (auto err = ups_validate(asked); !err.empty()) return fail(-4, err);
+	if (auto err = check_usb_selection(asked); !err.empty()) return fail(-4, err);
 	return handle_settings(*e, [=] {
 		UpsSettings next;
 		read_ups(next);

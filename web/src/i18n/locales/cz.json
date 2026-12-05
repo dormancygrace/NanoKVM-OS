@@ -437,6 +437,11 @@
     "controlRequired": "Ovládání vstupu je v držení jiné relace. Nejprve převezměte ovládání."
   },
   "settings": {
+    "netServices": {
+      "ups": {
+        "ambiguousUsb": "Výběru {{id}} odpovídá více zařízení USB. Vyberte jednoznačně identifikovatelné zařízení nebo odpojte duplicitní zařízení."
+      }
+    },
     "shutdown": {
       "title": "Vypnout NanoKVM",
       "description": "Zastaví video, klávesnici, virtuální disky, SSH a doplňky. Před odpojením napájení NanoKVM počkejte na potvrzení. Pokud napájení zůstane připojené, můžete NanoKVM OS znovu spustit na stránce pro restart. Připojený počítač zůstane zapnutý.",

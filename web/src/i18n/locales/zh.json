@@ -838,6 +838,11 @@
     "controlRequired": "另一个会话正在控制输入。请先获取控制。"
   },
   "settings": {
+    "netServices": {
+      "ups": {
+        "ambiguousUsb": "有多个 USB 设备与 {{id}} 匹配。请选择可唯一识别的设备，或拔下重复的设备。"
+      }
+    },
     "shutdown": {
       "title": "关闭 NanoKVM",
       "description": "停止视频、键盘、虚拟磁盘、SSH 和附加组件。断开 NanoKVM 电源前，请等待完成确认。如果保持供电，可通过重启页面重新启动 NanoKVM OS。连接的计算机将保持开机。",

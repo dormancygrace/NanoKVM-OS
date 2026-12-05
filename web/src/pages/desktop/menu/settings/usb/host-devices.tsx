@@ -3,7 +3,7 @@ import { Alert, Tag } from 'antd';
 import { useTranslation } from 'react-i18next';
 
 import * as api from '@/api/virtual-device.ts';
-import type { UsbHostDevice, UsbHostDevices as UsbHostState } from '@/api/virtual-device.ts';
+import type { UsbHostDevices as UsbHostState } from '@/api/virtual-device.ts';
 import { Panel } from '@/components/ui/settings.tsx';
 
 const refreshMs = 3000;
@@ -14,10 +14,6 @@ function speedKey(speed: string) {
   if (speed === '12') return 'full';
   if (speed === '480') return 'high';
   return '';
-}
-
-function deviceName(device: UsbHostDevice) {
-  return [device.manufacturer, device.product].filter(Boolean).join(' ');
 }
 
 // The devices attached to the NanoKVM while its port is a host.
@@ -66,10 +62,11 @@ export const UsbHostDevices = () => {
           <Panel key={device.port} className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <div className="truncate text-sm">
-                {deviceName(device) || t('settings.usb.host.unnamed')}
+                {api.usbHostDeviceName(device) || t('settings.usb.host.unnamed')}
               </div>
               <div className="text-fg-muted font-mono text-xs">
                 {device.vendorId}:{device.productId} · {t('settings.usb.host.port')} {device.port}
+                {device.serialNumber && <> · {device.serialNumber}</>}
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-2">

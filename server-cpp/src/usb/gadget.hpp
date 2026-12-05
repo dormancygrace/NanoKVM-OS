@@ -132,9 +132,9 @@ std::string verify_role_at(const std::string &role_glob, const std::string &gadg
 struct HostDevice {
 	std::string port, vendor_id, product_id, manufacturer, product, speed, device_class;
 	std::vector<std::string> interface_classes;  // empty: null in the JSON
-	std::string max_power;
+	std::string max_power, serial;
 };
-std::vector<HostDevice> host_devices_at(const std::string &root);
+std::vector<HostDevice> host_devices_at(const std::string &root, bool *scanned = nullptr);
 std::string host_devices_json(const std::vector<HostDevice> &devices, const std::string &port_power);
 // usbPortPower: none (PCIe), board (Cube) or shared (Lite).
 std::string port_power();

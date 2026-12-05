@@ -850,10 +850,11 @@ bool host_device_name(const std::string &name)
 }
 } // namespace
 
-std::vector<HostDevice> host_devices_at(const std::string &root)
+std::vector<HostDevice> host_devices_at(const std::string &root, bool *scanned)
 {
 	std::vector<HostDevice> devices;
 	DIR *d = ::opendir(root.c_str());
+	if (scanned) *scanned = d != nullptr;
 	if (!d) return devices;
 	std::vector<std::string> names;
 	while (auto *e = ::readdir(d))
@@ -866,8 +867,10 @@ std::vector<HostDevice> host_devices_at(const std::string &root)
 		std::string dir = join(root, name);
 		std::string vendor = value(dir, "idVendor");
 		if (vendor.empty()) continue;
+		auto serial = read(join(dir, "serial")).value_or("");
+		if (serial.ends_with('\n')) serial.pop_back(); // Remove the sysfs terminator only.
 		HostDevice device{name, vendor, value(dir, "idProduct"), value(dir, "manufacturer"), value(dir, "product"),
-		                  value(dir, "speed"), value(dir, "bDeviceClass"), {}, value(dir, "bMaxPower")};
+		                  value(dir, "speed"), value(dir, "bDeviceClass"), {}, value(dir, "bMaxPower"), std::move(serial)};
 		// A device of class 00 names its classes per interface.
 		std::vector<std::string> interfaces;
 		glob_t g{};
@@ -904,10 +907,10 @@ std::string host_devices_json(const std::vector<HostDevice> &devices, const std:
 			classes += "]";
 		}
 		j += std::format(R"({}{{"port":{},"vendorId":{},"productId":{},"manufacturer":{},"product":{},"speed":{},)"
-		                 R"("class":{},"interfaceClasses":{},"maxPower":{}}})",
+		                 R"("class":{},"interfaceClasses":{},"maxPower":{},"serialNumber":{}}})",
 		                 i ? "," : "", json_string(d.port), json_string(d.vendor_id), json_string(d.product_id),
 		                 json_string(d.manufacturer), json_string(d.product), json_string(d.speed),
-		                 json_string(d.device_class), classes, json_string(d.max_power));
+		                 json_string(d.device_class), classes, json_string(d.max_power), json_string(d.serial));
 	}
 	return j + "],\"portPower\":" + json_string(port_power) + "}";
 }

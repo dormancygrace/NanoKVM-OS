@@ -63,13 +63,15 @@ diff --git a/drivers/usb/dwc2/drd.c b/drivers/usb/dwc2/drd.c
 diff --git a/drivers/usb/dwc2/gadget.c b/drivers/usb/dwc2/gadget.c
 --- a/drivers/usb/dwc2/gadget.c
 +++ b/drivers/usb/dwc2/gadget.c
-@@ -3601,6 +3601,17 @@
+@@ -3601,6 +3601,19 @@
  		dwc2_hsotg_txfifo_flush(hsotg, ep->fifo_index);
  }
  
 +/* Called with hsotg->lock held and before the device clocks are gated. */
 +void dwc2_end_remote_wake(struct dwc2_hsotg *hsotg)
 +{
++	lockdep_assert_held(&hsotg->lock);
++
 +	if (!hsotg->remote_wake_active)
 +		return;
 +
@@ -81,7 +83,7 @@ diff --git a/drivers/usb/dwc2/gadget.c b/drivers/usb/dwc2/gadget.c
  /**
   * dwc2_hsotg_disconnect - disconnect service
   * @hsotg: The device state.
-@@ -3613,6 +3624,7 @@
+@@ -3613,6 +3626,7 @@
  {
  	unsigned int ep;
  
@@ -89,7 +91,7 @@ diff --git a/drivers/usb/dwc2/gadget.c b/drivers/usb/dwc2/gadget.c
  	if (!hsotg->connected)
  		return;
  
-@@ -3890,6 +3902,7 @@
+@@ -3890,6 +3904,7 @@
  
  void dwc2_hsotg_core_disconnect(struct dwc2_hsotg *hsotg)
  {
@@ -97,7 +99,7 @@ diff --git a/drivers/usb/dwc2/gadget.c b/drivers/usb/dwc2/gadget.c
  	/* set the soft-disconnect bit */
  	dwc2_set_bit(hsotg, DCTL, DCTL_SFTDISCON);
  }
-@@ -4950,6 +4963,7 @@
+@@ -4950,6 +4965,7 @@
  
  	spin_lock_irqsave(&hsotg->lock, flags);
  
@@ -105,7 +107,7 @@ diff --git a/drivers/usb/dwc2/gadget.c b/drivers/usb/dwc2/gadget.c
  	hsotg->driver = NULL;
  	hsotg->gadget.dev.of_node = NULL;
  	hsotg->gadget.speed = USB_SPEED_UNKNOWN;
-@@ -5121,6 +5135,21 @@
+@@ -5121,6 +5137,21 @@
  	spin_unlock_irqrestore(&hsotg->lock, flags);
  }
  
@@ -127,7 +129,7 @@ diff --git a/drivers/usb/dwc2/gadget.c b/drivers/usb/dwc2/gadget.c
  /* Remote wakeup for the non-power-down mode used by CV18xx/SG2002. */
  static int dwc2_hsotg_wakeup(struct usb_gadget *gadget)
  {
-@@ -5139,7 +5168,8 @@
+@@ -5139,7 +5170,8 @@
  		ret = -EOPNOTSUPP;
  		goto out;
  	}
@@ -137,9 +139,12 @@ diff --git a/drivers/usb/dwc2/gadget.c b/drivers/usb/dwc2/gadget.c
  		goto out;
  
  	if (hsotg->bus_suspended) {
-@@ -5155,10 +5185,12 @@
+@@ -5153,12 +5185,14 @@
+ 		hsotg->bus_suspended = false;
+ 	}
  
- 	/* USB 2.0 resume signaling must last between 1 and 15 ms. */
+-	/* USB 2.0 resume signaling must last between 1 and 15 ms. */
++	/* Target 10 ms to leave 5 ms for timer latency before the USB maximum. */
  	dwc2_set_bit(hsotg, DCTL, DCTL_RMTWKUPSIG);
 -	mdelay(10);
 -	dwc2_clear_bit(hsotg, DCTL, DCTL_RMTWKUPSIG);
@@ -153,7 +158,7 @@ diff --git a/drivers/usb/dwc2/gadget.c b/drivers/usb/dwc2/gadget.c
  	ret = 0;
  out:
  	spin_unlock_irqrestore(&hsotg->lock, flags);
-@@ -5390,6 +5422,8 @@
+@@ -5390,6 +5424,8 @@
  		break;
  	}
  
@@ -162,7 +167,7 @@ diff --git a/drivers/usb/dwc2/gadget.c b/drivers/usb/dwc2/gadget.c
  	hsotg->gadget.ops = &dwc2_hsotg_gadget_ops;
  	hsotg->gadget.name = dev_name(dev);
  	hsotg->gadget.otg_caps = &hsotg->params.otg_caps;
-@@ -5478,6 +5512,7 @@
+@@ -5478,6 +5514,7 @@
  	int epnum;
  
  	usb_del_gadget_udc(&hsotg->gadget);
@@ -170,7 +175,7 @@ diff --git a/drivers/usb/dwc2/gadget.c b/drivers/usb/dwc2/gadget.c
  	for (epnum = 1; epnum < hsotg->num_of_eps; epnum++)
  		if (hsotg->eps_out[epnum])
  			timer_delete_sync(&hsotg->eps_out[epnum]->park_timer);
-@@ -6068,6 +6103,7 @@
+@@ -6068,6 +6105,7 @@
  {
  	u32 pcgctl;
  

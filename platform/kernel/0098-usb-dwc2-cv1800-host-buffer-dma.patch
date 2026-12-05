@@ -1,0 +1,22 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] usb: dwc2: use buffer DMA for the Sophgo USB host
+
+The SG2002 in PIO mode produces incomplete MJPEG frames with the Anker
+PowerConf C200. Host buffer DMA delivers intact isochronous transfers.
+Keep host descriptor DMA disabled so full- and low-speed devices behind
+a high-speed hub can use split transactions.
+
+diff --git a/drivers/usb/dwc2/params.c b/drivers/usb/dwc2/params.c
+--- a/drivers/usb/dwc2/params.c
++++ b/drivers/usb/dwc2/params.c
+@@ -224,7 +224,9 @@
+ 
+ 	p->otg_caps.hnp_support = false;
+ 	p->otg_caps.srp_support = false;
+-	p->host_dma = false;
++	p->host_dma = true;
++	p->dma_desc_enable = false;
++	p->dma_desc_fs_enable = false;
+ 	/*
+ 	 * Gadget transfers by descriptor DMA, as in the SoC vendor kernel
+ 	 * (cv182x params: g_dma, g_dma_desc). In slave mode the CPU moves every

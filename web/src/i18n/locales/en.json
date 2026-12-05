@@ -3162,6 +3162,7 @@
         "serial": "Serial port",
         "usbDevice": "Device",
         "anyUsb": "Any UPS the driver finds",
+        "ambiguousUsb": "Multiple USB devices match {{id}}. Select a unique device or disconnect the duplicate.",
         "notAttached": "{{id}} (not attached)",
         "noUsbDevices": "Nothing is attached to the USB port.",
         "serialPort": "Port",

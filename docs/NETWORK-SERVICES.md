@@ -70,7 +70,11 @@ decision; the NanoKVM does nothing on a power failure.
     port. Moving such a device can require selecting it again. Two matching devices
     with indistinguishable serials on the same downstream port number of different
     hubs have separate inventory rows, but cannot be uniquely selected by NUT.
-    Earlier vendor/product-only selections keep their model-wide meaning.
+    If more than one attached device matches a saved serial or port, select a
+    unique device or disconnect the duplicate before applying settings or starting
+    the service. An unplugged device keeps its saved selection. Earlier
+    vendor/product-only selections keep their model-wide meaning. Drivers without
+    USB matching options offer only automatic discovery.
   - **Serial port** offers the two ports of the NanoKVM's header,
     `/dev/ttyS1` and `/dev/ttyS2`. The port must not be in use by the serial
     terminal or the computer sensors.

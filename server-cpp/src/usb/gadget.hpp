@@ -134,7 +134,7 @@ struct HostDevice {
 	std::vector<std::string> interface_classes;  // empty: null in the JSON
 	std::string max_power, serial;
 };
-std::vector<HostDevice> host_devices_at(const std::string &root);
+std::vector<HostDevice> host_devices_at(const std::string &root, bool *scanned = nullptr);
 std::string host_devices_json(const std::vector<HostDevice> &devices, const std::string &port_power);
 // usbPortPower: none (PCIe), board (Cube) or shared (Lite).
 std::string port_power();

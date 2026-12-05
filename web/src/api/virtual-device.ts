@@ -72,7 +72,10 @@ export type UsbHostDevice = {
   interfaceClasses: string[] | null;
   maxPower: string;
 };
-export function usbHostDeviceName({ manufacturer, product }: UsbHostDevice) {
+export function usbHostDeviceName({
+  manufacturer,
+  product
+}: Pick<UsbHostDevice, 'manufacturer' | 'product'>) {
   if (!manufacturer || product.toLowerCase().startsWith(manufacturer.toLowerCase())) return product;
   return [manufacturer, product].filter(Boolean).join(' ');
 }

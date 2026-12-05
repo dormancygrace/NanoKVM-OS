@@ -1,10 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Alert, Button, Popconfirm, Radio, Segmented, Select, Switch, Typography } from 'antd';
 import { useTranslation } from 'react-i18next';
 
 import type { UpsSettingsRequest, UpsStatus } from '@/api/extensions/netsvc.ts';
-import { getUsbHostDevices, usbHostDeviceName, type UsbHostDevice } from '@/api/virtual-device.ts';
-import { pollWhileVisible } from '@/lib/visible-poll.ts';
+import { usbHostDeviceName } from '@/api/virtual-device.ts';
 import { Fold, Panel, SettingRow, SettingsSection } from '@/components/ui/settings.tsx';
 
 import { ServicePage, type ServiceActions } from './service-page.tsx';
@@ -47,54 +46,33 @@ const isSerialDriver = (name: string) => !name.includes('usb') && !noPortDrivers
 
 type Draft = { driver: string; port: string; usbDevice: string };
 
-const usbId = (device: UsbHostDevice) => `${device.vendorId}:${device.productId}`.toLowerCase();
+function upsUsbChoices(attached: UpsStatus['usbDevices'], selected: string) {
+  const key = selected.toLowerCase();
+  const matches = (device: UpsStatus['usbDevices'][number]) =>
+    selected !== '' &&
+    (device.model === key || device.portKey === key || device.serialKey.toLowerCase() === key);
+  const count = attached.filter(matches).length;
+  const ambiguous = selected.length > 9 && count > 1;
 
-// libusb 1.x identifies the bus and the final downstream port. A full sysfs port path
-// distinguishes more devices than that, for example 1-2.1 and 1-3.1.
-function nutPort(device: UsbHostDevice) {
-  const [bus, path] = device.port.split('-');
-  const leaf = path?.split('.').pop();
-  return bus && leaf ? `${bus.padStart(3, '0')}:${leaf.padStart(3, '0')}` : '';
-}
-
-function upsUsbChoices(attached: UsbHostDevice[], saved: string) {
   const choices = attached.map((device) => {
-    const id = usbId(device);
-    const peers = attached.filter((peer) => usbId(peer) === id);
-    const serial = device.serialNumber ?? '';
-    const port = nutPort(device);
-    let value = id;
-    let disabled = false;
-    const portKey = id + '#' + port;
-    if (device.serialNumber !== undefined) {
-      // NUT's USB serial matcher is case-insensitive and its libusb string is ASCII.
-      const uniquePort = port && peers.filter((peer) => nutPort(peer) === port).length === 1;
-      if (uniquePort && saved === portKey) {
-        value = portKey;
-      } else if (
-        /^[ -~]{1,126}$/.test(serial) &&
-        peers.filter((peer) => peer.serialNumber?.toLowerCase() === serial.toLowerCase()).length ===
-          1
-      ) {
-        value += '@' + serial;
-      } else if (uniquePort) {
-        value = portKey;
-      } else {
-        disabled = true;
-      }
-    }
-    const label = [usbHostDeviceName(device), id, device.port, serial].filter(Boolean).join(' · ');
-    return { key: device.port, value, label, disabled };
+    const serial = device.serialKey.toLowerCase();
+    const uniqueSerial =
+      serial && attached.filter((d) => d.serialKey.toLowerCase() === serial).length === 1;
+    const uniquePort =
+      device.portKey && attached.filter((d) => d.portKey === device.portKey).length === 1;
+    let value = '';
+    if (count === 1 && selected.length > 9 && matches(device)) value = selected;
+    else if (uniqueSerial) value = device.serialKey;
+    else if (uniquePort) value = device.portKey;
+    const label = [usbHostDeviceName(device), device.model, device.port, device.serialNumber]
+      .filter(Boolean)
+      .join(' · ');
+    return { key: device.port, value, label, disabled: !value };
   });
-  // Older configurations intentionally match any instance of this model.
-  if (
-    saved &&
-    !choices.some((choice) => !choice.disabled && choice.value === saved) &&
-    attached.some((device) => usbId(device) === saved)
-  ) {
-    choices.push({ key: 'model', value: saved, label: saved, disabled: false });
+  if (selected.length === 9 && count) {
+    choices.push({ key: 'model', value: selected, label: selected, disabled: false });
   }
-  return choices;
+  return { choices, count, ambiguous };
 }
 
 const UpsForm = ({ status, actions }: { status: UpsStatus; actions: ServiceActions }) => {
@@ -104,28 +82,9 @@ const UpsForm = ({ status, actions }: { status: UpsStatus; actions: ServiceActio
   const [edited, setEdited] = useState<Draft>();
   const draft = edited ?? { driver: saved.driver, port: saved.port, usbDevice: saved.usbDevice };
   const usb = draft.port === usbPort;
-  const [attached, setAttached] = useState<UsbHostDevice[]>([]);
-
-  // What is attached to the USB port, while that is what the choice is about.
-  const listUsb = usb && status.usbHost;
-  useEffect(() => {
-    if (!listUsb) return;
-    let active = true;
-    const load = () =>
-      getUsbHostDevices()
-        .then((rsp) => {
-          if (active && rsp.code === 0) setAttached(rsp.data.devices);
-        })
-        .catch(() => {
-          /* the last list stays */
-        });
-    void load();
-    const stop = pollWhileVisible(() => void load(), 3000);
-    return () => {
-      active = false;
-      stop();
-    };
-  }, [listUsb]);
+  const attached = status.usbDevices ?? [];
+  const supportsSelector = (driver: string) => status.usbSelectorDrivers?.includes(driver);
+  const selectable = usb && supportsSelector(draft.driver);
 
   const setKind = (kind: string) => {
     if ((kind === 'usb') === usb) return;
@@ -156,16 +115,15 @@ const UpsForm = ({ status, actions }: { status: UpsStatus; actions: ServiceActio
     draft.port !== saved.port ||
     draft.usbDevice !== saved.usbDevice;
   const drivers = status.drivers.filter(usb ? isUsbDriver : isSerialDriver);
-  const usbChoices = upsUsbChoices(listUsb ? attached : [], draft.usbDevice);
-  if (
-    draft.usbDevice &&
-    !usbChoices.some((choice) => choice.value === draft.usbDevice && !choice.disabled)
-  ) {
+  const { choices: usbChoices, count, ambiguous } = upsUsbChoices(attached, draft.usbDevice);
+  const incompatible = usb && !!draft.usbDevice && !selectable;
+  if (draft.usbDevice && (count === 0 || ambiguous || incompatible)) {
     usbChoices.push({
       key: 'saved',
       value: draft.usbDevice,
-      label: t('notAttached', { id: draft.usbDevice }),
-      disabled: false
+      label:
+        count === 0 && !incompatible ? t('notAttached', { id: draft.usbDevice }) : draft.usbDevice,
+      disabled: ambiguous || incompatible
     });
   }
   const names = Object.keys(status.values).sort();
@@ -187,7 +145,9 @@ const UpsForm = ({ status, actions }: { status: UpsStatus; actions: ServiceActio
   return (
     <>
       {usb && !status.usbHost && <Alert type="warning" showIcon message={t('usbNotHost')} />}
-      {!status.running && <Alert type="info" showIcon message={t('notRunningHint')} />}
+      {status.enabled && !status.running && (
+        <Alert type="info" showIcon message={t('notRunningHint')} />
+      )}
       <SettingsSection title={t('device')}>
         <SettingRow label={t('connection')} stacked>
           <Segmented
@@ -208,6 +168,9 @@ const UpsForm = ({ status, actions }: { status: UpsStatus; actions: ServiceActio
             label={t('usbDevice')}
             description={status.usbHost && attached.length === 0 ? t('noUsbDevices') : undefined}
           >
+            {ambiguous && (
+              <Alert type="warning" showIcon message={t('ambiguousUsb', { id: draft.usbDevice })} />
+            )}
             <Radio.Group
               aria-label={t('usbDevice')}
               className="flex flex-col gap-2"
@@ -216,11 +179,13 @@ const UpsForm = ({ status, actions }: { status: UpsStatus; actions: ServiceActio
               onChange={(e) => setEdited({ ...draft, usbDevice: e.target.value })}
             >
               <Radio value="">{t('anyUsb')}</Radio>
-              {usbChoices.map(({ key, value, label, disabled }) => (
-                <Radio key={key} value={disabled ? key : value} disabled={disabled}>
-                  {label}
-                </Radio>
-              ))}
+              {usbChoices
+                .filter(({ key }) => selectable || key === 'saved')
+                .map(({ key, value, label, disabled }) => (
+                  <Radio key={key} value={value || key} disabled={disabled}>
+                    {label}
+                  </Radio>
+                ))}
             </Radio.Group>
           </SettingRow>
         ) : (
@@ -252,14 +217,20 @@ const UpsForm = ({ status, actions }: { status: UpsStatus; actions: ServiceActio
             value={draft.driver}
             disabled={actions.busy}
             options={drivers.map((name) => ({ value: name, label: name }))}
-            onChange={(driver) => setEdited({ ...draft, driver })}
+            onChange={(driver) =>
+              setEdited({
+                ...draft,
+                driver,
+                usbDevice: supportsSelector(driver) ? draft.usbDevice : ''
+              })
+            }
           />
         </SettingRow>
         <div className="flex justify-end">
           <Button
             type="primary"
             loading={actions.saving}
-            disabled={actions.busy || !changed}
+            disabled={actions.busy || !changed || ambiguous || incompatible}
             onClick={async () => {
               if (await actions.save(request(draft))) setEdited(undefined);
             }}

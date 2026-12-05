@@ -157,7 +157,7 @@ export function ServicePage<S extends api.ServiceStatus>({ name, children }: Ser
           }
         />
       )}
-      {status.enabled &&
+      {(status.enabled || name === 'ups') &&
         !status.foreign &&
         children(status, {
           save: (settings) => run('save', () => api.saveSettings<S>(name, settings)),

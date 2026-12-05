@@ -838,6 +838,11 @@
     "controlRequired": "Eine andere Sitzung steuert die Eingabe. Übernehmen Sie zuerst die Steuerung."
   },
   "settings": {
+    "netServices": {
+      "ups": {
+        "ambiguousUsb": "Mehrere USB-Geräte passen zu {{id}}. Wähle ein eindeutig erkennbares Gerät oder trenne das doppelte Gerät."
+      }
+    },
     "shutdown": {
       "title": "NanoKVM herunterfahren",
       "description": "Stoppt Video, Tastatur, virtuelle Laufwerke, SSH und Erweiterungen. Warten Sie auf die Bestätigung, bevor Sie die Stromversorgung von NanoKVM trennen. Bleibt die Stromversorgung angeschlossen, können Sie NanoKVM OS über die Neustartseite wieder starten. Der angeschlossene Computer bleibt eingeschaltet.",

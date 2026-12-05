@@ -1,0 +1,8 @@
+# Alpine starts upsdrvctl in start_pre. Check the managed selector before it opens a device.
+case ${RC_CMD:-} in
+    start|restart)
+        if service_starting; then
+            LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-/kvmapp/server/dl_lib}" /kvmapp/server/NanoKVM-Server check-ups-selector || exit 1
+        fi
+        ;;
+esac

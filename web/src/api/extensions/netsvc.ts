@@ -56,6 +56,16 @@ export type UpsStatus = ServiceStatus & {
     password: string;
   };
   drivers: string[];
+  usbSelectorDrivers: string[];
+  usbDevices: {
+    port: string;
+    manufacturer: string;
+    product: string;
+    serialNumber: string;
+    model: string;
+    serialKey: string;
+    portKey: string;
+  }[];
   // the USB port is in the host mode, which a USB UPS needs
   usbHost: boolean;
   // what the UPS reports; empty when the driver has no UPS

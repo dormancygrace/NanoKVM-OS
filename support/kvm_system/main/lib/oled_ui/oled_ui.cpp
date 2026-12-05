@@ -97,21 +97,24 @@ bool copy_ip_window_snapshot(char *eth_addr, char *wifi_addr, size_t size, bool 
     return active;
 }
 
-void format_window_line(char *output, size_t size, char prefix, const char *address, bool narrow)
+// Sixteen 4-pixel characters fit in the PCIe panel. A maximal IPv4 address
+// therefore omits only the separator, never an address digit.
+void format_narrow_line(char *output, size_t size, char prefix, const char *address)
 {
-    const char *shown = address != NULL && address[0] != 0 ? address : "--";
-    if (narrow) {
-        // Sixteen 4-pixel characters fit in the PCIe panel. A maximal IPv4
-        // address therefore omits only the separator, never an address digit.
-        if (strlen(shown) >= 15U) snprintf(output, size, "%c%.15s", prefix, shown);
-        else snprintf(output, size, "%c:%.14s", prefix, shown);
-    } else {
-        snprintf(output, size, "%s: %.15s", prefix == 'E' ? "ETH" : "WiFi", shown);
-    }
+    if (strlen(address) >= 15U) snprintf(output, size, "%c%.15s", prefix, address);
+    else snprintf(output, size, "%c:%.14s", prefix, address);
 }
 
 bool ip_window_rendered = false;
 
+// Centred; the window lasts ten minutes at most. An address is only there
+// while its interface has a link (kvm_observe_oled_ip_window), so only the
+// reachable ones are shown: Ethernet, then Wi-Fi with a module, whatever the
+// panel. The wide panel draws in the 8x16 font: one address alone (the
+// Ethernet one of a Cube or a Lite, which have no Wi-Fi), two with E: and W:
+// (sixteen characters, 128 pixels, at most). The PCIe panel draws a line in
+// the 4-pixel font per address. The frame goes out every pass: OLED_ShowFrame
+// writes only what changed, and all of it after a failed transfer or a clear.
 void oled_ip_window_status(bool force)
 {
     char eth_addr[16] = {};
@@ -119,37 +122,36 @@ void oled_ip_window_status(bool force)
     bool wifi_module = false;
     if (!copy_ip_window_snapshot(eth_addr, wifi_addr, sizeof(eth_addr), wifi_module)) return;
 
-    static uint64_t moved = 0;
-    static unsigned step = 0;
-    static char shown[2][24] = {};
     const bool narrow = kvm_hw_ver == 2;
-    const unsigned width = narrow ? 64U : 128U;
-    const unsigned pages = narrow ? 4U : 8U;
-    const unsigned font = narrow ? 4U : 8U;
+    const bool wifi = wifi_module && wifi_addr[0] != 0;
     char lines[2][24] = {};
-    format_window_line(lines[0], sizeof(lines[0]), 'E', eth_addr, narrow);
-    const unsigned count = wifi_module ? 2U : 1U;
-    if (count == 2U) format_window_line(lines[1], sizeof(lines[1]), 'W', wifi_addr, narrow);
+    unsigned count = 0;
+    if (eth_addr[0]) format_narrow_line(lines[count++], sizeof(lines[0]), 'E', eth_addr);
+    if (wifi) format_narrow_line(lines[count++], sizeof(lines[0]), 'W', wifi_addr);
+    if (count < 2U && !narrow) snprintf(lines[0], sizeof(lines[0]), "%s", eth_addr[0] ? eth_addr : wifi ? wifi_addr : "--");
+    if (count == 0) {
+        snprintf(lines[0], sizeof(lines[0]), "--");
+        count = 1;
+    }
 
-    const unsigned line_width = std::max(strlen(lines[0]), strlen(lines[1])) * (narrow ? 4U : 6U);
-    const unsigned block_width = std::min(width, line_width);
-    const uint64_t now = oled_monotonic_ms();
-    if (!moved || now - moved >= 60000U) {
-        moved = now;
-        ++step;
-        force = true;
-    }
-    const unsigned x = (step * 13U) % (width - block_width + 1U);
-    const unsigned page = step % (pages - count + 1U);
-    force = force || strcmp(lines[0], shown[0]) != 0 || strcmp(lines[1], shown[1]) != 0;
-    if (force) OLED_Clear();
-    if (count == 1U) shown[1][0] = 0;
+    const int width = narrow ? 64 : 128;
+    const int font = narrow ? 4 : 16;
+    const int line_height = narrow ? 8 : 16;
+    const int text_width = int(std::max(strlen(lines[0]), strlen(lines[1]))) * (narrow ? 4 : 8);
+    OledLayout layout;
+    layout.narrow = narrow;
     for (unsigned i = 0; i < count; ++i) {
-        if (force || strcmp(lines[i], shown[i]) != 0) {
-            OLED_ShowString(x, page + i, lines[i], font);
-            strcpy(shown[i], lines[i]);
-        }
+        OledItem item;
+        item.kind = 't';
+        item.font = font;
+        item.x = (width - std::min(width, text_width)) / 2;
+        item.y = ((narrow ? 32 : 64) - int(count) * line_height) / 2 + int(i) * line_height;
+        item.text = lines[i];
+        layout.items.push_back(item);
     }
+    uint8_t frame[OLED_FRAME_BYTES];
+    oled_layout_render(layout, OledValues(), 0, frame);
+    OLED_ShowFrame(frame, width, narrow ? 4 : 8, force);
     ip_window_rendered = true;
 }
 

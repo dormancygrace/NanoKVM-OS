@@ -1,0 +1,197 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] usb: dwc2: end gadget remote wake signalling with an hrtimer
+
+Let the gadget queue the initiating report while the controller drives
+resume. Invalidate an in-flight pulse on disconnect or clock gating.
+
+diff --git a/drivers/usb/dwc2/core.h b/drivers/usb/dwc2/core.h
+--- a/drivers/usb/dwc2/core.h
++++ b/drivers/usb/dwc2/core.h
+@@ -9,6 +9,7 @@
+ #define __DWC2_CORE_H__
+ 
+ #include <linux/acpi.h>
++#include <linux/hrtimer.h>
+ #include <linux/mutex.h>
+ #include <linux/device-id/pci.h>
+ #include <linux/phy/phy.h>
+@@ -1043,6 +1044,8 @@
+  * @test_mode:          USB test mode requested by the host
+  * @remote_wakeup_allowed: True if device is allowed to wake-up host by
+  *                      remote-wakeup signalling
++ * @remote_wake_timer: Ends device-initiated resume signalling.
++ * @remote_wake_active: DCTL remote wake signal belongs to this session.
+  * @setup_desc_dma:	EP0 setup stage desc chain DMA address
+  * @setup_desc:		EP0 setup stage desc chain pointer
+  * @ctrl_in_desc_dma:	EP0 IN data phase desc chain DMA address
+@@ -1252,6 +1255,8 @@
+ 	unsigned int enabled:1;
+ 	unsigned int connected:1;
+ 	unsigned int remote_wakeup_allowed:1;
++	unsigned int remote_wake_active:1;
++	struct hrtimer remote_wake_timer;
+ 	struct dwc2_hsotg_ep *eps_in[MAX_EPS_CHANNELS];
+ 	struct dwc2_hsotg_ep *eps_out[MAX_EPS_CHANNELS];
+ #endif /* CONFIG_USB_DWC2_PERIPHERAL || CONFIG_USB_DWC2_DUAL_ROLE */
+@@ -1449,6 +1454,7 @@
+ int dwc2_gadget_init(struct dwc2_hsotg *hsotg);
+ void dwc2_hsotg_core_init_disconnected(struct dwc2_hsotg *dwc2,
+ 				       bool reset);
++void dwc2_end_remote_wake(struct dwc2_hsotg *hsotg);
+ void dwc2_hsotg_core_disconnect(struct dwc2_hsotg *hsotg);
+ void dwc2_hsotg_core_connect(struct dwc2_hsotg *hsotg);
+ void dwc2_hsotg_disconnect(struct dwc2_hsotg *dwc2);
+@@ -1487,6 +1493,7 @@
+ { return 0; }
+ static inline void dwc2_hsotg_core_init_disconnected(struct dwc2_hsotg *dwc2,
+ 						     bool reset) {}
++static inline void dwc2_end_remote_wake(struct dwc2_hsotg *hsotg) {}
+ static inline void dwc2_hsotg_core_disconnect(struct dwc2_hsotg *hsotg) {}
+ static inline void dwc2_hsotg_core_connect(struct dwc2_hsotg *hsotg) {}
+ static inline void dwc2_hsotg_disconnect(struct dwc2_hsotg *dwc2) {}
+diff --git a/drivers/usb/dwc2/drd.c b/drivers/usb/dwc2/drd.c
+--- a/drivers/usb/dwc2/drd.c
++++ b/drivers/usb/dwc2/drd.c
+@@ -217,6 +217,7 @@
+ 		dwc2_gadget_exit_clock_gating(hsotg, 0);
+ 
+ 	if (role == USB_ROLE_HOST) {
++		dwc2_end_remote_wake(hsotg);
+ 		already = dwc2_ovr_avalid(hsotg, true);
+ 	} else if (role == USB_ROLE_DEVICE) {
+ 		already = dwc2_ovr_bvalid(hsotg, true);
+diff --git a/drivers/usb/dwc2/gadget.c b/drivers/usb/dwc2/gadget.c
+--- a/drivers/usb/dwc2/gadget.c
++++ b/drivers/usb/dwc2/gadget.c
+@@ -3601,6 +3601,17 @@
+ 		dwc2_hsotg_txfifo_flush(hsotg, ep->fifo_index);
+ }
+ 
++/* Called with hsotg->lock held and before the device clocks are gated. */
++void dwc2_end_remote_wake(struct dwc2_hsotg *hsotg)
++{
++	if (!hsotg->remote_wake_active)
++		return;
++
++	hsotg->remote_wake_active = false;
++	if (dwc2_is_device_mode(hsotg))
++		dwc2_clear_bit(hsotg, DCTL, DCTL_RMTWKUPSIG);
++}
++
+ /**
+  * dwc2_hsotg_disconnect - disconnect service
+  * @hsotg: The device state.
+@@ -3613,6 +3624,7 @@
+ {
+ 	unsigned int ep;
+ 
++	dwc2_end_remote_wake(hsotg);
+ 	if (!hsotg->connected)
+ 		return;
+ 
+@@ -3890,6 +3902,7 @@
+ 
+ void dwc2_hsotg_core_disconnect(struct dwc2_hsotg *hsotg)
+ {
++	dwc2_end_remote_wake(hsotg);
+ 	/* set the soft-disconnect bit */
+ 	dwc2_set_bit(hsotg, DCTL, DCTL_SFTDISCON);
+ }
+@@ -4950,6 +4963,7 @@
+ 
+ 	spin_lock_irqsave(&hsotg->lock, flags);
+ 
++	dwc2_end_remote_wake(hsotg);
+ 	hsotg->driver = NULL;
+ 	hsotg->gadget.dev.of_node = NULL;
+ 	hsotg->gadget.speed = USB_SPEED_UNKNOWN;
+@@ -5121,6 +5135,21 @@
+ 	spin_unlock_irqrestore(&hsotg->lock, flags);
+ }
+ 
++static enum hrtimer_restart dwc2_remote_wake_done(struct hrtimer *timer)
++{
++	struct dwc2_hsotg *hsotg = timer_container_of(hsotg, timer,
++						      remote_wake_timer);
++	unsigned long flags;
++
++	spin_lock_irqsave(&hsotg->lock, flags);
++	/* A new session may have rearmed the timer while we waited. */
++	if (!hrtimer_is_queued(timer))
++		dwc2_end_remote_wake(hsotg);
++	spin_unlock_irqrestore(&hsotg->lock, flags);
++
++	return HRTIMER_NORESTART;
++}
++
+ /* Remote wakeup for the non-power-down mode used by CV18xx/SG2002. */
+ static int dwc2_hsotg_wakeup(struct usb_gadget *gadget)
+ {
+@@ -5139,7 +5168,8 @@
+ 		ret = -EOPNOTSUPP;
+ 		goto out;
+ 	}
+-	if (hsotg->lx_state != DWC2_L2 || !dwc2_is_device_mode(hsotg))
++	if (hsotg->lx_state != DWC2_L2 || !hsotg->connected ||
++	    !dwc2_is_device_mode(hsotg))
+ 		goto out;
+ 
+ 	if (hsotg->bus_suspended) {
+@@ -5155,10 +5185,12 @@
+ 
+ 	/* USB 2.0 resume signaling must last between 1 and 15 ms. */
+ 	dwc2_set_bit(hsotg, DCTL, DCTL_RMTWKUPSIG);
+-	mdelay(10);
+-	dwc2_clear_bit(hsotg, DCTL, DCTL_RMTWKUPSIG);
+-	call_gadget(hsotg, resume);
++	hsotg->remote_wake_active = true;
++	hrtimer_start(&hsotg->remote_wake_timer, ms_to_ktime(10),
++		      HRTIMER_MODE_REL);
++	/* Device clocks are running; functions can queue the first report. */
+ 	hsotg->lx_state = DWC2_L0;
++	call_gadget(hsotg, resume);
+ 	ret = 0;
+ out:
+ 	spin_unlock_irqrestore(&hsotg->lock, flags);
+@@ -5390,6 +5422,8 @@
+ 		break;
+ 	}
+ 
++	hrtimer_setup(&hsotg->remote_wake_timer, dwc2_remote_wake_done,
++		      CLOCK_MONOTONIC, HRTIMER_MODE_REL);
+ 	hsotg->gadget.ops = &dwc2_hsotg_gadget_ops;
+ 	hsotg->gadget.name = dev_name(dev);
+ 	hsotg->gadget.otg_caps = &hsotg->params.otg_caps;
+@@ -5478,6 +5512,7 @@
+ 	int epnum;
+ 
+ 	usb_del_gadget_udc(&hsotg->gadget);
++	hrtimer_cancel(&hsotg->remote_wake_timer);
+ 	for (epnum = 1; epnum < hsotg->num_of_eps; epnum++)
+ 		if (hsotg->eps_out[epnum])
+ 			timer_delete_sync(&hsotg->eps_out[epnum]->park_timer);
+@@ -6068,6 +6103,7 @@
+ {
+ 	u32 pcgctl;
+ 
++	dwc2_end_remote_wake(hsotg);
+ 	dev_dbg(hsotg->dev, "Entering device clock gating.\n");
+ 
+ 	/* Set the Phy Clock bit as suspend is received. */
+diff --git a/drivers/usb/dwc2/platform.c b/drivers/usb/dwc2/platform.c
+--- a/drivers/usb/dwc2/platform.c
++++ b/drivers/usb/dwc2/platform.c
+@@ -164,8 +164,13 @@
+ static int __dwc2_lowlevel_hw_disable(struct dwc2_hsotg *hsotg)
+ {
+ 	struct platform_device *pdev = to_platform_device(hsotg->dev);
++	unsigned long flags;
+ 	int ret = 0;
+ 
++	spin_lock_irqsave(&hsotg->lock, flags);
++	dwc2_end_remote_wake(hsotg);
++	spin_unlock_irqrestore(&hsotg->lock, flags);
++
+ 	if (hsotg->uphy) {
+ 		usb_phy_shutdown(hsotg->uphy);
+ 	} else if (hsotg->plat && hsotg->plat->phy_exit) {

@@ -1,16 +1,12 @@
-import { useAtomValue } from 'jotai';
 import { LayoutDashboardIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 
-import { brandingAtom } from '@/jotai/branding';
 import { MenuTooltip } from '@/components/menu-tooltip.tsx';
 
-// Back to the overview, on a device whose start page it is.
+// Open the overview regardless of the configured start page.
 export const OverviewLink = () => {
   const { t } = useTranslation();
-  const branding = useAtomValue(brandingAtom);
-  if (branding.startPage !== 'overview') return null;
   const label = t('overview.title');
   return (
     <MenuTooltip title={label}>

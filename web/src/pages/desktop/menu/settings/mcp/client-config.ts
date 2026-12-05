@@ -28,8 +28,11 @@ export function buildClientConfig(client: MCPClient, endpoint: URL, token: strin
     case 'codex':
       return [
         '[mcp_servers.nanokvm]',
+        'enabled = true',
         'url = ' + JSON.stringify(url),
-        'http_headers = { Authorization = ' + JSON.stringify(authorization) + ' }'
+        '',
+        '[mcp_servers.nanokvm.http_headers]',
+        'Authorization = ' + JSON.stringify(authorization)
       ].join('\n');
     case 'claudeDesktop':
       return mcpServers({

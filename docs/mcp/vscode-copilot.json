@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "nanokvm": {
+      "type": "http",
+      "url": "http://nanokvm.example/api/mcp",
+      "headers": {
+        "Authorization": "Bearer ${NANOKVM_MCP_TOKEN}"
+      },
+      "tools": [
+        "*"
+      ]
+    }
+  }
+}

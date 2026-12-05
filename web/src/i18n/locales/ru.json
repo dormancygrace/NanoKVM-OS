@@ -1224,11 +1224,12 @@
         "openCodeV1": "Добавьте этот сервер в mcp файла opencode.json и перезапустите OpenCode.",
         "cherryStudio": "Откройте Settings → MCP → MCP Servers → Add → Import from JSON. Вставьте конфигурацию, включите сервер и добавьте его к агенту.",
         "zcode": "Откройте Settings → MCP Servers → New → JSON. Вставьте конфигурацию в Full configuration и сохраните.",
-        "qwenCode": "Добавьте этот сервер в ~/.qwen/settings.json и проверьте его командой /mcp.",
-        "vscode": "Выполните команду MCP: Open User Configuration. Добавьте сервер и запустите его.",
+        "qwenCode": "Добавьте сервер в пользовательский файл ~/.qwen/settings.json. Перезапустите Qwen Code и проверьте /mcp. Если появится запрос, подтвердите NanoKVM там же.",
+        "vscodeCopilot": "Добавьте сервер в пользовательский файл Copilot ~/.copilot/mcp-config.json. В чате Copilot выполните Chat: Open Customizations и проверьте MCP Servers.",
+        "vscode": "Выполните MCP: Open User Configuration. Добавьте сервер в файл mcp.json редактора и запустите его.",
         "cursor": "Добавьте этот сервер в ~/.cursor/mcp.json и включите его в настройках MCP Cursor.",
         "lmStudio": "Откройте Program → Install → Edit mcp.json и добавьте сервер.",
-        "openWebUi": "Откройте Admin Settings → External Tools, добавьте сервер MCP и заполните эти поля."
+        "openWebUi": "Откройте настройки администратора → Integrations → External Tool Servers. Добавьте подключение типа MCP (Streamable HTTP) и заполните эти поля."
       },
       "plainHttp": "Разрешить MCP по HTTP",
       "plainHttpDesc": "По HTTP токен и данные MCP передаются без шифрования. Включайте только в доверенной сети или через VPN.",

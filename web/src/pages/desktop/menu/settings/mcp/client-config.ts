@@ -6,7 +6,8 @@ export const mcpClients = [
   ['cherryStudio', 'Cherry Studio'],
   ['zcode', 'ZCode (Z.ai / GLM)'],
   ['qwenCode', 'Qwen Code'],
-  ['vscode', 'VS Code'],
+  ['vscodeCopilot', 'VS Code (Copilot)'],
+  ['vscode', 'VS Code (editor-managed)'],
   ['cursor', 'Cursor'],
   ['lmStudio', 'LM Studio'],
   ['openWebUi', 'Open WebUI']
@@ -59,6 +60,8 @@ export function buildClientConfig(client: MCPClient, endpoint: URL, token: strin
       return mcpServers(http);
     case 'qwenCode':
       return mcpServers({ httpUrl: url, headers });
+    case 'vscodeCopilot':
+      return mcpServers({ ...http, tools: ['*'] });
     case 'vscode':
       return json({ servers: { nanokvm: http } });
     case 'cursor':

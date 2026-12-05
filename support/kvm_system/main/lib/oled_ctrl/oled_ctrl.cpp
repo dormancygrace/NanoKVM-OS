@@ -49,6 +49,9 @@ static uint8_t oled_ram[OLED_PAGES][OLED_COLUMNS];
 static bool oled_ram_known[OLED_PAGES][OLED_COLUMNS];
 static uint64_t oled_ram_since_ms = 0;
 static bool oled_ram_lost = false;
+// OLED_ShowFrame's copy of the frame last shown; stale once the panel is
+// cleared or filled (the sleep clears it), so the next frame goes out whole.
+static bool oled_frame_known = false;
 static constexpr uint64_t OLED_RAM_REFRESH_MS = 60000;
 // Where the next data byte goes (want_*), and where the controller's
 // cursor is (at_*); valid only when known.
@@ -285,6 +288,7 @@ void OLED_Clear(void)
 		oled_cursor(i, 0);
 		for(n=0;n<128;n++)oled_write_register(OLED_DATA, 0x00); 
 	} //更新显示
+	oled_frame_known = false;
 }
 
 void OLED_Fill(void)  
@@ -296,6 +300,7 @@ void OLED_Fill(void)
 		oled_cursor(i, 0);
 		for(n=0;n<128;n++)oled_write_register(OLED_DATA, 0xFF); 
 	} //更新显示
+	oled_frame_known = false;
 }
 
 // The font index of a character: the 4-pixel font has no lower case (its
@@ -483,10 +488,9 @@ void OLED_Revolve(void)
 void OLED_ShowFrame(const uint8_t *frame, int width, int pages, bool all)
 {
 	static uint8_t shown[OLED_PAGES * OLED_COLUMNS];
-	static bool shown_known = false;
 	static unsigned failures_seen = 0;
 	OledBatch batch;
-	if (!shown_known || failures_seen != oled_transfer_failures) all = true;
+	if (!oled_frame_known || failures_seen != oled_transfer_failures) all = true;
 	failures_seen = oled_transfer_failures;
 	for (int page = 0; page < pages; page++) {
 		const uint8_t *row = frame + page * width;
@@ -501,7 +505,7 @@ void OLED_ShowFrame(const uint8_t *frame, int width, int pages, bool all)
 		}
 	}
 	memcpy(shown, frame, size_t(width) * pages);
-	shown_known = true;
+	oled_frame_known = true;
 }
 
 void OLED_ShowIMG(uint8_t x,uint8_t y,const char *chr,uint8_t width,uint8_t height)

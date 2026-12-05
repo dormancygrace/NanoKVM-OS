@@ -3,7 +3,7 @@
     "servers": {
       "nanokvm": {
         "type": "remote",
-        "url": "http://nanokvm.example/api/mcp",
+        "url": "https://nanokvm.example/api/mcp",
         "oauth": false,
         "headers": {
           "Authorization": "Bearer {env:NANOKVM_MCP_TOKEN}"

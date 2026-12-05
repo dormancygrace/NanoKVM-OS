@@ -48,6 +48,8 @@ bool regenerate_api_key(Config &config, std::string &error);
 // setHostControl: saved once the host control operations running are done.
 bool set_host_control(bool allowed, Config &config, std::string &error);
 bool set_plain_http(bool allowed, Config &config, std::string &error);
+// May run on the HTTP loop; performs no file access or config locking.
+bool plain_http_routable();
 
 // --- What the tools use ---
 

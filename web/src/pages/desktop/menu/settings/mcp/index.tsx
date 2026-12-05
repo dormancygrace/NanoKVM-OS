@@ -14,6 +14,7 @@ import { pollWhileVisible } from '@/lib/visible-poll.ts';
 import { aiControlStatusAtom, normalizeAIControlStatus } from '@/jotai/ai-control.ts';
 import { IconButton, Panel, SettingRow } from '@/components/ui/settings.tsx';
 
+import { getHttpEndpoint } from './client-config.ts';
 import { ClientSetup } from './client-setup.tsx';
 
 function maskKey(key: string) {
@@ -47,10 +48,8 @@ export const MCP = () => {
   const actionVersionRef = useRef(0);
 
   const endpoint = useMemo(() => new URL('/api/mcp', getBaseUrl('http')), []);
-  const httpEndpoint = new URL(endpoint);
-  httpEndpoint.protocol = 'http:';
-  httpEndpoint.port = String(config.httpPort ?? 80);
-  const clientEndpoint = config.allowPlainHttp ? httpEndpoint : endpoint;
+  const httpEndpoint = getHttpEndpoint(endpoint, config.allowPlainHttp, config.httpPort);
+  const clientEndpoint = httpEndpoint ?? (endpoint.protocol === 'https:' ? endpoint : undefined);
   const displayKey = isKeyVisible ? config.apiKey || '-' : maskKey(config.apiKey);
 
   const syncConfig = useCallback(
@@ -269,7 +268,7 @@ export const MCP = () => {
                   onCopy={() => copyText(endpoint.href, setIsEndpointCopied)}
                 />
               )}
-              {config.allowPlainHttp && (
+              {httpEndpoint && (
                 <CredentialRow
                   label={t('settings.mcp.httpEndpoint')}
                   value={httpEndpoint.href}
@@ -305,7 +304,7 @@ export const MCP = () => {
                 }
               />
             </Panel>
-            {(config.allowPlainHttp || endpoint.protocol === 'https:') && config.apiKey && (
+            {clientEndpoint && config.apiKey && (
               <ClientSetup
                 endpoint={clientEndpoint}
                 token={config.apiKey}

@@ -654,6 +654,10 @@ void serve_mcp(http::Request &req, http::Response &res)
 
 void mcp::add_routes(http::Router &router)
 {
+	// Load the saved routing hint before the listeners start.
+	Config config;
+	std::string error;
+	if (!load_config(config, error)) log::error("failed to load MCP config: {}", error);
 	auth::Guard admin{{"admin"}};
 	router.add("GET", "/api/mcp/config", auth::guarded(blocking(get_config), admin));
 	router.add("POST", "/api/mcp/config", auth::guarded(blocking(set_config), admin));
@@ -673,10 +677,7 @@ void control_routes::add_routes(http::Router &router)
 
 bool route_plain_http(const http::Request &request)
 {
-	if (request.path != "/api/mcp") return false;
-	mcp::Config config;
-	std::string error;
-	return mcp::load_config(config, error) && config.allow_plain_http;
+	return request.path == "/api/mcp" && mcp::plain_http_routable();
 }
 
 bool plain_http(const http::Request &request, http::Response &response)

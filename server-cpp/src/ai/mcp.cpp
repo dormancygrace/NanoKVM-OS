@@ -13,6 +13,7 @@
 #include "config/config.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <charconv>
 #include <cmath>
 #include <map>
@@ -59,10 +60,12 @@ constexpr const char *version_latest = "2025-11-25";
 // --- Config ---
 
 std::mutex config_mu;
+// Only a routing hint. The worker checks the persisted policy and key on every external request.
+std::atomic<bool> plain_http_enabled{false};
 // hostControlGate: host control operations run under the shared side, the switch saves under the exclusive one.
 std::shared_mutex host_gate;
 
-bool load_config_locked(Config &config, std::string &error)
+bool read_config_locked(Config &config, std::string &error)
 {
 	config = {};
 	std::string data;
@@ -114,6 +117,13 @@ bool load_config_locked(Config &config, std::string &error)
 	return true;
 }
 
+bool load_config_locked(Config &config, std::string &error)
+{
+	bool ok = read_config_locked(config, error);
+	plain_http_enabled.store(ok && config.allow_plain_http);
+	return ok;
+}
+
 bool save_config_locked(const Config &config, std::string &error)
 {
 	std::string data = "{\n  \"apiKey\": " + json::quote(config.api_key);
@@ -121,7 +131,15 @@ bool save_config_locked(const Config &config, std::string &error)
 	if (config.allow_plain_http) data += ",\n  \"allowPlainHttp\": true";
 	data += "\n}\n";
 	error = save_file(config_file, data, ".mcp.json.", "MCP config");
-	return error.empty();
+	if (!error.empty()) {
+		// The rename may already have succeeded when syncing the directory fails.
+		Config saved;
+		std::string read_error;
+		load_config_locked(saved, read_error);
+		return false;
+	}
+	plain_http_enabled.store(config.allow_plain_http);
+	return true;
 }
 
 bool generate_api_key(std::string &key, std::string &error)
@@ -1985,6 +2003,8 @@ bool load_config(Config &config, std::string &error)
 	std::lock_guard lock(config_mu);
 	return load_config_locked(config, error);
 }
+
+bool plain_http_routable() { return plain_http_enabled.load(); }
 
 bool ensure_api_key(Config &config, std::string &error)
 {

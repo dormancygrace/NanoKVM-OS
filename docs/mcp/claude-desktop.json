@@ -5,8 +5,7 @@
       "args": [
         "-y",
         "mcp-remote@0.17.4",
-        "http://nanokvm.example/api/mcp",
-        "--allow-http",
+        "https://nanokvm.example/api/mcp",
         "--transport",
         "http-only",
         "--header",

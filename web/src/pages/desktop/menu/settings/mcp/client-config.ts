@@ -8,6 +8,17 @@ export const mcpClients = [
 
 export type MCPClient = (typeof mcpClients)[number][0];
 
+export function getHttpEndpoint(endpoint: URL, allowed?: boolean, port?: number): URL | undefined {
+  // On an HTTP page the browser already has the reachable port, including any port mapping.
+  // Older servers have no separate MCP transport switch.
+  if (endpoint.protocol === 'http:') return allowed === false ? undefined : endpoint;
+  if (!allowed) return undefined;
+  const http = new URL(endpoint);
+  http.protocol = 'http:';
+  http.port = String(port ?? 80);
+  return http;
+}
+
 export function buildClientConfig(client: MCPClient, endpoint: URL, token: string): string {
   const url = endpoint.href;
   const authorization = 'Bearer ' + token;

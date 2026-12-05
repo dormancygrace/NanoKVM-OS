@@ -1,0 +1,622 @@
+From: Abdelkader Boudih <oss@seuros.com>
+Subject: [PATCH] crypto: riscv - write the C906 GHASH in C
+
+The generated assembly is replaced by a 45-line C function with the same
+algorithm: a Horner chain of 8-bit steps, one key table lookup and one
+reduction table lookup each. The reduction table is b * 0x1c2 over GF(2).
+
+On the C906 it is about 10% slower than the assembly (72 against 80 MB/s)
+and ghash_kunit, polyval_kunit and aes_gcm_kunit pass.
+
+diff --git a/lib/crypto/Makefile b/lib/crypto/Makefile
+index cc0143417..66f656d59 100644
+--- a/lib/crypto/Makefile
++++ b/lib/crypto/Makefile
+@@ -199,7 +199,6 @@ ifeq ($(CONFIG_RISCV),y)
+ ifeq ($(CONFIG_TOOLCHAIN_HAS_VECTOR_CRYPTO)$(CONFIG_RISCV_EFFICIENT_VECTOR_UNALIGNED_ACCESS),yy)
+ libgf128hash-y += riscv/ghash-riscv64-zvkg.o
+ endif
+-libgf128hash-$(CONFIG_RISCV_ISA_XTHEADVECTOR) += riscv/ghash-riscv64-c906.o
+ endif
+ libgf128hash-$(CONFIG_X86) += x86/ghash-pclmul.o \
+ 			      x86/polyval-pclmul-avx.o
+diff --git a/lib/crypto/riscv/gf128hash.h b/lib/crypto/riscv/gf128hash.h
+index da24ecc3b..1c51e574d 100644
+--- a/lib/crypto/riscv/gf128hash.h
++++ b/lib/crypto/riscv/gf128hash.h
+@@ -30,12 +30,91 @@ asmlinkage void ghash_zvkg(u8 accumulator[GHASH_BLOCK_SIZE],
+ 
+ #ifdef CONFIG_RISCV_ISA_XTHEADVECTOR
+ /*
+- * The kernel is built for the T-Head C906 (XTheadBb, XTheadMemIdx): GHASH
+- * with 8-bit tables, see ghash-riscv64-c906.S. Scalar code, usable in any
+- * context.
++ * GHASH for the T-Head C906 with an 8-bit table (Shoup's method). Scalar code,
++ * usable in any context. Not constant-time: lookups depend on the key and data.
+  */
+-asmlinkage void ghash_blocks_c906(struct polyval_elem *acc, const u64 *tables,
+-				  const u8 *data, size_t nblocks);
++
++/* Reduction of the byte shifted out of the low end: b * 0x1c2 over GF(2). */
++static const u16 ghash_c906_rtab[256] = {
++	0x0000, 0x01c2, 0x0384, 0x0246, 0x0708, 0x06ca, 0x048c, 0x054e,
++	0x0e10, 0x0fd2, 0x0d94, 0x0c56, 0x0918, 0x08da, 0x0a9c, 0x0b5e,
++	0x1c20, 0x1de2, 0x1fa4, 0x1e66, 0x1b28, 0x1aea, 0x18ac, 0x196e,
++	0x1230, 0x13f2, 0x11b4, 0x1076, 0x1538, 0x14fa, 0x16bc, 0x177e,
++	0x3840, 0x3982, 0x3bc4, 0x3a06, 0x3f48, 0x3e8a, 0x3ccc, 0x3d0e,
++	0x3650, 0x3792, 0x35d4, 0x3416, 0x3158, 0x309a, 0x32dc, 0x331e,
++	0x2460, 0x25a2, 0x27e4, 0x2626, 0x2368, 0x22aa, 0x20ec, 0x212e,
++	0x2a70, 0x2bb2, 0x29f4, 0x2836, 0x2d78, 0x2cba, 0x2efc, 0x2f3e,
++	0x7080, 0x7142, 0x7304, 0x72c6, 0x7788, 0x764a, 0x740c, 0x75ce,
++	0x7e90, 0x7f52, 0x7d14, 0x7cd6, 0x7998, 0x785a, 0x7a1c, 0x7bde,
++	0x6ca0, 0x6d62, 0x6f24, 0x6ee6, 0x6ba8, 0x6a6a, 0x682c, 0x69ee,
++	0x62b0, 0x6372, 0x6134, 0x60f6, 0x65b8, 0x647a, 0x663c, 0x67fe,
++	0x48c0, 0x4902, 0x4b44, 0x4a86, 0x4fc8, 0x4e0a, 0x4c4c, 0x4d8e,
++	0x46d0, 0x4712, 0x4554, 0x4496, 0x41d8, 0x401a, 0x425c, 0x439e,
++	0x54e0, 0x5522, 0x5764, 0x56a6, 0x53e8, 0x522a, 0x506c, 0x51ae,
++	0x5af0, 0x5b32, 0x5974, 0x58b6, 0x5df8, 0x5c3a, 0x5e7c, 0x5fbe,
++	0xe100, 0xe0c2, 0xe284, 0xe346, 0xe608, 0xe7ca, 0xe58c, 0xe44e,
++	0xef10, 0xeed2, 0xec94, 0xed56, 0xe818, 0xe9da, 0xeb9c, 0xea5e,
++	0xfd20, 0xfce2, 0xfea4, 0xff66, 0xfa28, 0xfbea, 0xf9ac, 0xf86e,
++	0xf330, 0xf2f2, 0xf0b4, 0xf176, 0xf438, 0xf5fa, 0xf7bc, 0xf67e,
++	0xd940, 0xd882, 0xdac4, 0xdb06, 0xde48, 0xdf8a, 0xddcc, 0xdc0e,
++	0xd750, 0xd692, 0xd4d4, 0xd516, 0xd058, 0xd19a, 0xd3dc, 0xd21e,
++	0xc560, 0xc4a2, 0xc6e4, 0xc726, 0xc268, 0xc3aa, 0xc1ec, 0xc02e,
++	0xcb70, 0xcab2, 0xc8f4, 0xc936, 0xcc78, 0xcdba, 0xcffc, 0xce3e,
++	0x9180, 0x9042, 0x9204, 0x93c6, 0x9688, 0x974a, 0x950c, 0x94ce,
++	0x9f90, 0x9e52, 0x9c14, 0x9dd6, 0x9898, 0x995a, 0x9b1c, 0x9ade,
++	0x8da0, 0x8c62, 0x8e24, 0x8fe6, 0x8aa8, 0x8b6a, 0x892c, 0x88ee,
++	0x83b0, 0x8272, 0x8034, 0x81f6, 0x84b8, 0x857a, 0x873c, 0x86fe,
++	0xa9c0, 0xa802, 0xaa44, 0xab86, 0xaec8, 0xaf0a, 0xad4c, 0xac8e,
++	0xa7d0, 0xa612, 0xa454, 0xa596, 0xa0d8, 0xa11a, 0xa35c, 0xa29e,
++	0xb5e0, 0xb422, 0xb664, 0xb7a6, 0xb2e8, 0xb32a, 0xb16c, 0xb0ae,
++	0xbbf0, 0xba32, 0xb874, 0xb9b6, 0xbcf8, 0xbd3a, 0xbf7c, 0xbebe,
++};
++
++#define GHASH_C906_STEP(zl, zh, tl, th, b)				\
++do {									\
++	u64 r = (u64)ghash_c906_rtab[(zl) & 0xff] << 48;		\
++	(zl) = (zl) >> 8 | (zh) << 56;					\
++	(zh) = (zh) >> 8 ^ r;						\
++	(zl) ^= (tl)[b];						\
++	(zh) ^= (th)[b];						\
++} while (0)
++
++static void ghash_blocks_c906(struct polyval_elem *acc, const u64 *tables,
++			      const u8 *data, size_t nblocks)
++{
++	const u64 *tl = tables, *th = tables + 256;
++	u64 lo = le64_to_cpu(acc->lo), hi = le64_to_cpu(acc->hi);
++
++	BUILD_BUG_ON(GHASH_C906_TABLES != 1);
++
++	while (nblocks--) {
++		u64 x1 = lo ^ get_unaligned_be64(data + 8);
++		u64 x0 = hi ^ get_unaligned_be64(data);
++		u64 zl = tl[x1 & 0xff], zh = th[x1 & 0xff];
++
++		GHASH_C906_STEP(zl, zh, tl, th, x1 >> 8 & 0xff);
++		GHASH_C906_STEP(zl, zh, tl, th, x1 >> 16 & 0xff);
++		GHASH_C906_STEP(zl, zh, tl, th, x1 >> 24 & 0xff);
++		GHASH_C906_STEP(zl, zh, tl, th, x1 >> 32 & 0xff);
++		GHASH_C906_STEP(zl, zh, tl, th, x1 >> 40 & 0xff);
++		GHASH_C906_STEP(zl, zh, tl, th, x1 >> 48 & 0xff);
++		GHASH_C906_STEP(zl, zh, tl, th, x1 >> 56);
++		GHASH_C906_STEP(zl, zh, tl, th, x0 & 0xff);
++		GHASH_C906_STEP(zl, zh, tl, th, x0 >> 8 & 0xff);
++		GHASH_C906_STEP(zl, zh, tl, th, x0 >> 16 & 0xff);
++		GHASH_C906_STEP(zl, zh, tl, th, x0 >> 24 & 0xff);
++		GHASH_C906_STEP(zl, zh, tl, th, x0 >> 32 & 0xff);
++		GHASH_C906_STEP(zl, zh, tl, th, x0 >> 40 & 0xff);
++		GHASH_C906_STEP(zl, zh, tl, th, x0 >> 48 & 0xff);
++		GHASH_C906_STEP(zl, zh, tl, th, x0 >> 56);
++
++		lo = zl;
++		hi = zh;
++		data += GHASH_BLOCK_SIZE;
++	}
++	acc->lo = cpu_to_le64(lo);
++	acc->hi = cpu_to_le64(hi);
++}
+ 
+ /* Divide by x in the bit order of GHASH: H * x in the field. */
+ static __always_inline void ghash_c906_mulx(u64 *hi, u64 *lo)
+diff --git a/lib/crypto/riscv/ghash-riscv64-c906.S b/lib/crypto/riscv/ghash-riscv64-c906.S
+deleted file mode 100644
+index 416ff167d..000000000
+--- a/lib/crypto/riscv/ghash-riscv64-c906.S
++++ /dev/null
+@@ -1,493 +0,0 @@
+-/* SPDX-License-Identifier: GPL-2.0-only OR BSD-3-Clause */
+-/*
+- * Generated by firmware/cpu/go-crypto-c906/gen_ghash_table.py
+- * (NanoKVM OS). Do not edit.
+- *
+- * GHASH for the T-Head C906 with 8-bit tables (Shoup's method), 1 table(s)
+- * of 4 KiB per key. Table q is u64 lo[256] then u64 hi[256]; entry b is
+- * b * H * x^(128 q / 1). A block is 1 interleaved Horner chain(s) of
+- * 8-bit steps. Not constant-time: lookups depend on the key and the data.
+- *
+- * void ghash_blocks_c906(struct polyval_elem *acc, const u64 *tables,
+- *               const u8 *data, size_t nblocks);
+- *
+- * Uses XTheadBb (th.rev, th.extu) and XTheadMemIdx (th.lrd).
+- */
+-
+-#include <linux/linkage.h>
+-
+-	.text
+-	.option push
+-	.option arch, +xtheadbb, +xtheadmemidx
+-SYM_FUNC_START(ghash_blocks_c906)
+-	beqz	a3, 9f
+-	addi	sp, sp, -16
+-	sd	s1, 0(sp)
+-	addi	s1, a1, 2047
+-	addi	s1, s1, 1
+-	ld	t3, 0(a0)
+-	ld	t2, 8(a0)
+-	la	t4, .Lghash_blocks_c906_rtab
+-	slli	a3, a3, 4
+-	add	a3, a2, a3
+-	.p2align 2
+-1:
+-	ld	t5, 0(a2)
+-	ld	t6, 8(a2)
+-	addi	a2, a2, 16
+-	th.rev	t5, t5
+-	th.rev	t6, t6
+-	xor	t0, t2, t5
+-	xor	t1, t3, t6
+-	th.extu	a4, t1, 7, 0
+-	th.lrd	t3, a1, a4, 3
+-	th.lrd	t2, s1, a4, 3
+-	th.extu	a4, t1, 15, 8
+-	andi	t5, t3, 255
+-	srli	t3, t3, 8
+-	th.lrd	t5, t4, t5, 3
+-	slli	t6, t2, 56
+-	srli	t2, t2, 8
+-	or	t3, t3, t6
+-	xor	t2, t2, t5
+-	th.lrd	t5, a1, a4, 3
+-	th.lrd	t6, s1, a4, 3
+-	xor	t3, t3, t5
+-	xor	t2, t2, t6
+-	th.extu	a4, t1, 23, 16
+-	andi	t5, t3, 255
+-	srli	t3, t3, 8
+-	th.lrd	t5, t4, t5, 3
+-	slli	t6, t2, 56
+-	srli	t2, t2, 8
+-	or	t3, t3, t6
+-	xor	t2, t2, t5
+-	th.lrd	t5, a1, a4, 3
+-	th.lrd	t6, s1, a4, 3
+-	xor	t3, t3, t5
+-	xor	t2, t2, t6
+-	th.extu	a4, t1, 31, 24
+-	andi	t5, t3, 255
+-	srli	t3, t3, 8
+-	th.lrd	t5, t4, t5, 3
+-	slli	t6, t2, 56
+-	srli	t2, t2, 8
+-	or	t3, t3, t6
+-	xor	t2, t2, t5
+-	th.lrd	t5, a1, a4, 3
+-	th.lrd	t6, s1, a4, 3
+-	xor	t3, t3, t5
+-	xor	t2, t2, t6
+-	th.extu	a4, t1, 39, 32
+-	andi	t5, t3, 255
+-	srli	t3, t3, 8
+-	th.lrd	t5, t4, t5, 3
+-	slli	t6, t2, 56
+-	srli	t2, t2, 8
+-	or	t3, t3, t6
+-	xor	t2, t2, t5
+-	th.lrd	t5, a1, a4, 3
+-	th.lrd	t6, s1, a4, 3
+-	xor	t3, t3, t5
+-	xor	t2, t2, t6
+-	th.extu	a4, t1, 47, 40
+-	andi	t5, t3, 255
+-	srli	t3, t3, 8
+-	th.lrd	t5, t4, t5, 3
+-	slli	t6, t2, 56
+-	srli	t2, t2, 8
+-	or	t3, t3, t6
+-	xor	t2, t2, t5
+-	th.lrd	t5, a1, a4, 3
+-	th.lrd	t6, s1, a4, 3
+-	xor	t3, t3, t5
+-	xor	t2, t2, t6
+-	th.extu	a4, t1, 55, 48
+-	andi	t5, t3, 255
+-	srli	t3, t3, 8
+-	th.lrd	t5, t4, t5, 3
+-	slli	t6, t2, 56
+-	srli	t2, t2, 8
+-	or	t3, t3, t6
+-	xor	t2, t2, t5
+-	th.lrd	t5, a1, a4, 3
+-	th.lrd	t6, s1, a4, 3
+-	xor	t3, t3, t5
+-	xor	t2, t2, t6
+-	th.extu	a4, t1, 63, 56
+-	andi	t5, t3, 255
+-	srli	t3, t3, 8
+-	th.lrd	t5, t4, t5, 3
+-	slli	t6, t2, 56
+-	srli	t2, t2, 8
+-	or	t3, t3, t6
+-	xor	t2, t2, t5
+-	th.lrd	t5, a1, a4, 3
+-	th.lrd	t6, s1, a4, 3
+-	xor	t3, t3, t5
+-	xor	t2, t2, t6
+-	th.extu	a4, t0, 7, 0
+-	andi	t5, t3, 255
+-	srli	t3, t3, 8
+-	th.lrd	t5, t4, t5, 3
+-	slli	t6, t2, 56
+-	srli	t2, t2, 8
+-	or	t3, t3, t6
+-	xor	t2, t2, t5
+-	th.lrd	t5, a1, a4, 3
+-	th.lrd	t6, s1, a4, 3
+-	xor	t3, t3, t5
+-	xor	t2, t2, t6
+-	th.extu	a4, t0, 15, 8
+-	andi	t5, t3, 255
+-	srli	t3, t3, 8
+-	th.lrd	t5, t4, t5, 3
+-	slli	t6, t2, 56
+-	srli	t2, t2, 8
+-	or	t3, t3, t6
+-	xor	t2, t2, t5
+-	th.lrd	t5, a1, a4, 3
+-	th.lrd	t6, s1, a4, 3
+-	xor	t3, t3, t5
+-	xor	t2, t2, t6
+-	th.extu	a4, t0, 23, 16
+-	andi	t5, t3, 255
+-	srli	t3, t3, 8
+-	th.lrd	t5, t4, t5, 3
+-	slli	t6, t2, 56
+-	srli	t2, t2, 8
+-	or	t3, t3, t6
+-	xor	t2, t2, t5
+-	th.lrd	t5, a1, a4, 3
+-	th.lrd	t6, s1, a4, 3
+-	xor	t3, t3, t5
+-	xor	t2, t2, t6
+-	th.extu	a4, t0, 31, 24
+-	andi	t5, t3, 255
+-	srli	t3, t3, 8
+-	th.lrd	t5, t4, t5, 3
+-	slli	t6, t2, 56
+-	srli	t2, t2, 8
+-	or	t3, t3, t6
+-	xor	t2, t2, t5
+-	th.lrd	t5, a1, a4, 3
+-	th.lrd	t6, s1, a4, 3
+-	xor	t3, t3, t5
+-	xor	t2, t2, t6
+-	th.extu	a4, t0, 39, 32
+-	andi	t5, t3, 255
+-	srli	t3, t3, 8
+-	th.lrd	t5, t4, t5, 3
+-	slli	t6, t2, 56
+-	srli	t2, t2, 8
+-	or	t3, t3, t6
+-	xor	t2, t2, t5
+-	th.lrd	t5, a1, a4, 3
+-	th.lrd	t6, s1, a4, 3
+-	xor	t3, t3, t5
+-	xor	t2, t2, t6
+-	th.extu	a4, t0, 47, 40
+-	andi	t5, t3, 255
+-	srli	t3, t3, 8
+-	th.lrd	t5, t4, t5, 3
+-	slli	t6, t2, 56
+-	srli	t2, t2, 8
+-	or	t3, t3, t6
+-	xor	t2, t2, t5
+-	th.lrd	t5, a1, a4, 3
+-	th.lrd	t6, s1, a4, 3
+-	xor	t3, t3, t5
+-	xor	t2, t2, t6
+-	th.extu	a4, t0, 55, 48
+-	andi	t5, t3, 255
+-	srli	t3, t3, 8
+-	th.lrd	t5, t4, t5, 3
+-	slli	t6, t2, 56
+-	srli	t2, t2, 8
+-	or	t3, t3, t6
+-	xor	t2, t2, t5
+-	th.lrd	t5, a1, a4, 3
+-	th.lrd	t6, s1, a4, 3
+-	xor	t3, t3, t5
+-	xor	t2, t2, t6
+-	th.extu	a4, t0, 63, 56
+-	andi	t5, t3, 255
+-	srli	t3, t3, 8
+-	th.lrd	t5, t4, t5, 3
+-	slli	t6, t2, 56
+-	srli	t2, t2, 8
+-	or	t3, t3, t6
+-	xor	t2, t2, t5
+-	th.lrd	t5, a1, a4, 3
+-	th.lrd	t6, s1, a4, 3
+-	xor	t3, t3, t5
+-	xor	t2, t2, t6
+-	bne	a2, a3, 1b
+-	sd	t3, 0(a0)
+-	sd	t2, 8(a0)
+-	ld	s1, 0(sp)
+-	addi	sp, sp, 16
+-9:
+-	ret
+-SYM_FUNC_END(ghash_blocks_c906)
+-	.option pop
+-
+-	.section .rodata
+-	.p2align 6
+-.Lghash_blocks_c906_rtab:
+-	.dword	0x0000000000000000
+-	.dword	0x01c2000000000000
+-	.dword	0x0384000000000000
+-	.dword	0x0246000000000000
+-	.dword	0x0708000000000000
+-	.dword	0x06ca000000000000
+-	.dword	0x048c000000000000
+-	.dword	0x054e000000000000
+-	.dword	0x0e10000000000000
+-	.dword	0x0fd2000000000000
+-	.dword	0x0d94000000000000
+-	.dword	0x0c56000000000000
+-	.dword	0x0918000000000000
+-	.dword	0x08da000000000000
+-	.dword	0x0a9c000000000000
+-	.dword	0x0b5e000000000000
+-	.dword	0x1c20000000000000
+-	.dword	0x1de2000000000000
+-	.dword	0x1fa4000000000000
+-	.dword	0x1e66000000000000
+-	.dword	0x1b28000000000000
+-	.dword	0x1aea000000000000
+-	.dword	0x18ac000000000000
+-	.dword	0x196e000000000000
+-	.dword	0x1230000000000000
+-	.dword	0x13f2000000000000
+-	.dword	0x11b4000000000000
+-	.dword	0x1076000000000000
+-	.dword	0x1538000000000000
+-	.dword	0x14fa000000000000
+-	.dword	0x16bc000000000000
+-	.dword	0x177e000000000000
+-	.dword	0x3840000000000000
+-	.dword	0x3982000000000000
+-	.dword	0x3bc4000000000000
+-	.dword	0x3a06000000000000
+-	.dword	0x3f48000000000000
+-	.dword	0x3e8a000000000000
+-	.dword	0x3ccc000000000000
+-	.dword	0x3d0e000000000000
+-	.dword	0x3650000000000000
+-	.dword	0x3792000000000000
+-	.dword	0x35d4000000000000
+-	.dword	0x3416000000000000
+-	.dword	0x3158000000000000
+-	.dword	0x309a000000000000
+-	.dword	0x32dc000000000000
+-	.dword	0x331e000000000000
+-	.dword	0x2460000000000000
+-	.dword	0x25a2000000000000
+-	.dword	0x27e4000000000000
+-	.dword	0x2626000000000000
+-	.dword	0x2368000000000000
+-	.dword	0x22aa000000000000
+-	.dword	0x20ec000000000000
+-	.dword	0x212e000000000000
+-	.dword	0x2a70000000000000
+-	.dword	0x2bb2000000000000
+-	.dword	0x29f4000000000000
+-	.dword	0x2836000000000000
+-	.dword	0x2d78000000000000
+-	.dword	0x2cba000000000000
+-	.dword	0x2efc000000000000
+-	.dword	0x2f3e000000000000
+-	.dword	0x7080000000000000
+-	.dword	0x7142000000000000
+-	.dword	0x7304000000000000
+-	.dword	0x72c6000000000000
+-	.dword	0x7788000000000000
+-	.dword	0x764a000000000000
+-	.dword	0x740c000000000000
+-	.dword	0x75ce000000000000
+-	.dword	0x7e90000000000000
+-	.dword	0x7f52000000000000
+-	.dword	0x7d14000000000000
+-	.dword	0x7cd6000000000000
+-	.dword	0x7998000000000000
+-	.dword	0x785a000000000000
+-	.dword	0x7a1c000000000000
+-	.dword	0x7bde000000000000
+-	.dword	0x6ca0000000000000
+-	.dword	0x6d62000000000000
+-	.dword	0x6f24000000000000
+-	.dword	0x6ee6000000000000
+-	.dword	0x6ba8000000000000
+-	.dword	0x6a6a000000000000
+-	.dword	0x682c000000000000
+-	.dword	0x69ee000000000000
+-	.dword	0x62b0000000000000
+-	.dword	0x6372000000000000
+-	.dword	0x6134000000000000
+-	.dword	0x60f6000000000000
+-	.dword	0x65b8000000000000
+-	.dword	0x647a000000000000
+-	.dword	0x663c000000000000
+-	.dword	0x67fe000000000000
+-	.dword	0x48c0000000000000
+-	.dword	0x4902000000000000
+-	.dword	0x4b44000000000000
+-	.dword	0x4a86000000000000
+-	.dword	0x4fc8000000000000
+-	.dword	0x4e0a000000000000
+-	.dword	0x4c4c000000000000
+-	.dword	0x4d8e000000000000
+-	.dword	0x46d0000000000000
+-	.dword	0x4712000000000000
+-	.dword	0x4554000000000000
+-	.dword	0x4496000000000000
+-	.dword	0x41d8000000000000
+-	.dword	0x401a000000000000
+-	.dword	0x425c000000000000
+-	.dword	0x439e000000000000
+-	.dword	0x54e0000000000000
+-	.dword	0x5522000000000000
+-	.dword	0x5764000000000000
+-	.dword	0x56a6000000000000
+-	.dword	0x53e8000000000000
+-	.dword	0x522a000000000000
+-	.dword	0x506c000000000000
+-	.dword	0x51ae000000000000
+-	.dword	0x5af0000000000000
+-	.dword	0x5b32000000000000
+-	.dword	0x5974000000000000
+-	.dword	0x58b6000000000000
+-	.dword	0x5df8000000000000
+-	.dword	0x5c3a000000000000
+-	.dword	0x5e7c000000000000
+-	.dword	0x5fbe000000000000
+-	.dword	0xe100000000000000
+-	.dword	0xe0c2000000000000
+-	.dword	0xe284000000000000
+-	.dword	0xe346000000000000
+-	.dword	0xe608000000000000
+-	.dword	0xe7ca000000000000
+-	.dword	0xe58c000000000000
+-	.dword	0xe44e000000000000
+-	.dword	0xef10000000000000
+-	.dword	0xeed2000000000000
+-	.dword	0xec94000000000000
+-	.dword	0xed56000000000000
+-	.dword	0xe818000000000000
+-	.dword	0xe9da000000000000
+-	.dword	0xeb9c000000000000
+-	.dword	0xea5e000000000000
+-	.dword	0xfd20000000000000
+-	.dword	0xfce2000000000000
+-	.dword	0xfea4000000000000
+-	.dword	0xff66000000000000
+-	.dword	0xfa28000000000000
+-	.dword	0xfbea000000000000
+-	.dword	0xf9ac000000000000
+-	.dword	0xf86e000000000000
+-	.dword	0xf330000000000000
+-	.dword	0xf2f2000000000000
+-	.dword	0xf0b4000000000000
+-	.dword	0xf176000000000000
+-	.dword	0xf438000000000000
+-	.dword	0xf5fa000000000000
+-	.dword	0xf7bc000000000000
+-	.dword	0xf67e000000000000
+-	.dword	0xd940000000000000
+-	.dword	0xd882000000000000
+-	.dword	0xdac4000000000000
+-	.dword	0xdb06000000000000
+-	.dword	0xde48000000000000
+-	.dword	0xdf8a000000000000
+-	.dword	0xddcc000000000000
+-	.dword	0xdc0e000000000000
+-	.dword	0xd750000000000000
+-	.dword	0xd692000000000000
+-	.dword	0xd4d4000000000000
+-	.dword	0xd516000000000000
+-	.dword	0xd058000000000000
+-	.dword	0xd19a000000000000
+-	.dword	0xd3dc000000000000
+-	.dword	0xd21e000000000000
+-	.dword	0xc560000000000000
+-	.dword	0xc4a2000000000000
+-	.dword	0xc6e4000000000000
+-	.dword	0xc726000000000000
+-	.dword	0xc268000000000000
+-	.dword	0xc3aa000000000000
+-	.dword	0xc1ec000000000000
+-	.dword	0xc02e000000000000
+-	.dword	0xcb70000000000000
+-	.dword	0xcab2000000000000
+-	.dword	0xc8f4000000000000
+-	.dword	0xc936000000000000
+-	.dword	0xcc78000000000000
+-	.dword	0xcdba000000000000
+-	.dword	0xcffc000000000000
+-	.dword	0xce3e000000000000
+-	.dword	0x9180000000000000
+-	.dword	0x9042000000000000
+-	.dword	0x9204000000000000
+-	.dword	0x93c6000000000000
+-	.dword	0x9688000000000000
+-	.dword	0x974a000000000000
+-	.dword	0x950c000000000000
+-	.dword	0x94ce000000000000
+-	.dword	0x9f90000000000000
+-	.dword	0x9e52000000000000
+-	.dword	0x9c14000000000000
+-	.dword	0x9dd6000000000000
+-	.dword	0x9898000000000000
+-	.dword	0x995a000000000000
+-	.dword	0x9b1c000000000000
+-	.dword	0x9ade000000000000
+-	.dword	0x8da0000000000000
+-	.dword	0x8c62000000000000
+-	.dword	0x8e24000000000000
+-	.dword	0x8fe6000000000000
+-	.dword	0x8aa8000000000000
+-	.dword	0x8b6a000000000000
+-	.dword	0x892c000000000000
+-	.dword	0x88ee000000000000
+-	.dword	0x83b0000000000000
+-	.dword	0x8272000000000000
+-	.dword	0x8034000000000000
+-	.dword	0x81f6000000000000
+-	.dword	0x84b8000000000000
+-	.dword	0x857a000000000000
+-	.dword	0x873c000000000000
+-	.dword	0x86fe000000000000
+-	.dword	0xa9c0000000000000
+-	.dword	0xa802000000000000
+-	.dword	0xaa44000000000000
+-	.dword	0xab86000000000000
+-	.dword	0xaec8000000000000
+-	.dword	0xaf0a000000000000
+-	.dword	0xad4c000000000000
+-	.dword	0xac8e000000000000
+-	.dword	0xa7d0000000000000
+-	.dword	0xa612000000000000
+-	.dword	0xa454000000000000
+-	.dword	0xa596000000000000
+-	.dword	0xa0d8000000000000
+-	.dword	0xa11a000000000000
+-	.dword	0xa35c000000000000
+-	.dword	0xa29e000000000000
+-	.dword	0xb5e0000000000000
+-	.dword	0xb422000000000000
+-	.dword	0xb664000000000000
+-	.dword	0xb7a6000000000000
+-	.dword	0xb2e8000000000000
+-	.dword	0xb32a000000000000
+-	.dword	0xb16c000000000000
+-	.dword	0xb0ae000000000000
+-	.dword	0xbbf0000000000000
+-	.dword	0xba32000000000000
+-	.dword	0xb874000000000000
+-	.dword	0xb9b6000000000000
+-	.dword	0xbcf8000000000000
+-	.dword	0xbd3a000000000000
+-	.dword	0xbf7c000000000000
+-	.dword	0xbebe000000000000

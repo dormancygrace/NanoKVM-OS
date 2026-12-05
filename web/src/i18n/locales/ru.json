@@ -1218,7 +1218,7 @@
       "configCopied": "Конфигурация скопирована",
       "copyIncludesToken": "В скопированной конфигурации будет полный токен.",
       "setupInstructions": {
-        "codex": "Добавьте этот раздел в ~/.codex/config.toml и перезапустите Codex.",
+        "codex": "Добавьте этот раздел в конец ~/.codex/config.toml. Если раздел [mcp_servers.nanokvm] уже есть, замените его. Откройте новый чат Codex и проверьте /mcp.",
         "claudeDesktop": "Откройте Settings → Desktop app → Extensions → Edit config. Добавьте сервер и перезапустите Claude Desktop. При необходимости установите Node.js с npx.",
         "openCode": "Добавьте этот сервер в mcp.servers файла opencode.json и перезапустите OpenCode.",
         "openCodeV1": "Добавьте этот сервер в mcp файла opencode.json и перезапустите OpenCode.",

@@ -61,7 +61,7 @@ std::vector<std::string> with(std::vector<std::string> head, const std::vector<s
 enum class InstallMode { extension, provision, repair };
 
 // For base services, only new dependencies and explicitly requested repairs are allowed.
-std::string install_community(InstallMode mode, std::vector<std::string> fix, const std::vector<std::string> &names, bool &changes)
+std::string install_community(InstallMode mode, std::vector<std::string> fix, std::vector<std::string> names, bool &changes)
 {
 	changes = false;
 	if (fix.size() + names.size() == 0) return "no APK package to install";
@@ -75,7 +75,19 @@ std::string install_community(InstallMode mode, std::vector<std::string> fix, co
 		// A partial installation may still be registered with APK (e.g. a missing init script).
 		auto present = osupdate::installed(names, error);
 		if (!present) return error;
-		fix = std::move(*present);
+		int err = 0;
+		auto world = osupdate::files::read(osupdate::world_path, err);
+		if (!world) return osupdate::files::read_error(osupdate::world_path, err);
+		std::vector<std::string> add;
+		for (const auto &name : names) {
+			if (world_selected(*world, "!" + name)) return "APK world excludes " + name;
+			// apk add with a bare name replaces an existing version or repository pin.
+			bool selected = world_selected(*world, name);
+			if (!selected) add.push_back(name);
+			if (selected || std::find(present->begin(), present->end(), name) != present->end())
+				fix.push_back(name);
+		}
+		names = std::move(add);
 	}
 	std::vector<std::string> alpine;
 	if (auto e = osupdate::enable_community_locked(alpine); !e.empty()) return "cannot enable the Alpine community repository: " + e;

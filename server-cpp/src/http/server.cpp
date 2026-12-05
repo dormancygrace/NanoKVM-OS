@@ -200,8 +200,7 @@ Watched *watched_of(lws *wsi)
 // The open requests by id, for complete(): a pending request is answered while its connection exists.
 std::map<std::uint64_t, std::pair<lws *, Session *>> open_requests;
 
-// How long a request without a body may wait for an answer given later. The longest such handler is the developer
-// archive: its collector may run 90 s, then the snapshot and the packing follow.
+// Default for a deferred answer to a request without a body, including developer archive collection and packing.
 constexpr int pending_answer_secs = 180;
 std::uint64_t next_id = 1;
 
@@ -463,18 +462,29 @@ std::string redirect_host(const std::string &request_host, int https_port)
 	return v6 ? "[" + host + "]" : host;
 }
 
-void handle(lws *wsi, Session &s, const VhostData &vd)
+int handle(lws *wsi, Session &s, const VhostData &vd, int default_timeout_secs = 0)
 {
-	if (!s.routed) {
-		if (plain_http_handler && plain_http_handler(s.request, s.response)) return;
+	if (s.routed) {
+		vd.router->dispatch(s.request, s.response);
+		if (!s.response.pending) vd.router->finished(s.request, s.response);
+	} else if (!plain_http_handler || !plain_http_handler(s.request, s.response)) {
 		std::string uri = s.request.path;
 		if (!s.request.query.empty()) uri += "?" + s.request.query;
 		s.response.redirect(307, "https://" + redirect_host(s.request.header("host"), vd.https_port) + uri);
-		return;
 	}
-	vd.router->dispatch(s.request, s.response);
-	if (!s.response.pending) vd.router->finished(s.request, s.response);
-	(void)wsi;
+	if (!s.response.pending) return respond(wsi, s);
+
+	int seconds = s.response.pending_timeout_secs ? s.response.pending_timeout_secs : default_timeout_secs;
+	if (seconds > 0) {
+		// lws sets its content timer after the callback. Replace it only while the answer is outstanding.
+		// Keeping a timer on the HTTP/2 stream also keeps its parent connection from going idle.
+		loop::post([id = s.request.id, seconds] {
+			auto it = open_requests.find(id);
+			if (it != open_requests.end() && it->second.second->response.pending)
+				lws_set_timeout(it->second.first, PENDING_TIMEOUT_HTTP_CONTENT, seconds);
+		});
+	}
+	return 0;
 }
 
 int callback(lws *wsi, enum lws_callback_reasons reason, void *user, void *in, size_t len)
@@ -568,20 +578,7 @@ int callback(lws *wsi, enum lws_callback_reasons reason, void *user, void *in, s
 				return 0;
 			}
 		}
-		handle(wsi, s, *vd);
-		if (s.response.pending) {
-			// libwebsockets arms its content timer (timeout_secs) on the request once this callback returns, and
-			// closes a request that is still unanswered then. A request without a body gets a longer one here,
-			// after the callback. It is not cleared: an HTTP/2 connection counts as busy only while one of its
-			// streams has a timer, and would otherwise be closed as idle while the answer is being prepared.
-			loop::post([id = s.request.id] {
-				auto it = open_requests.find(id);
-				if (it != open_requests.end() && it->second.second->response.pending)
-					lws_set_timeout(it->second.first, PENDING_TIMEOUT_HTTP_CONTENT, pending_answer_secs);
-			});
-			return 0;
-		}
-		return respond(wsi, s);
+		return handle(wsi, s, *vd, pending_answer_secs);
 	}
 	case LWS_CALLBACK_EVENT_WAIT_CANCELLED:
 		loop::drain();
@@ -678,9 +675,7 @@ int callback(lws *wsi, enum lws_callback_reasons reason, void *user, void *in, s
 			s.request.body.clear();
 			s.request.body.shrink_to_fit();
 			s.request.body_over_limit = true;
-			handle(wsi, s, *vd);
-			if (s.response.pending) return 0;
-			return respond(wsi, s);
+			return handle(wsi, s, *vd);
 		}
 		return 0;
 	case LWS_CALLBACK_HTTP_BODY_COMPLETION: {
@@ -694,9 +689,7 @@ int callback(lws *wsi, enum lws_callback_reasons reason, void *user, void *in, s
 			pss->session->sink->end(pss->session->request);
 			return 0;
 		}
-		handle(wsi, *pss->session, *vd);
-		if (pss->session->response.pending) return 0;
-		return respond(wsi, *pss->session);
+		return handle(wsi, *pss->session, *vd);
 	}
 	case LWS_CALLBACK_HTTP_WRITEABLE:
 		if (!pss || !pss->session) return 0;

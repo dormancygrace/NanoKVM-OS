@@ -55,7 +55,11 @@ public static class Tone {
   }
 }
 "@
-[Tone]::Play('AC Interface', $Seconds)
+$played = [Tone]::Play('NanoKVM Audio', $Seconds)
+if ($played.StartsWith('no output device named like ')) {
+    $played = [Tone]::Play('AC Interface', $Seconds)
+}
+$played
 '''
 
 

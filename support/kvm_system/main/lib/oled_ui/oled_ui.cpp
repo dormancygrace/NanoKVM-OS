@@ -107,10 +107,12 @@ void format_narrow_line(char *output, size_t size, char prefix, const char *addr
 
 bool ip_window_rendered = false;
 
-// Centred; the window lasts ten minutes at most. The narrow panel is the PCIe
-// board's: a line in the 4-pixel font per interface, the Wi-Fi one with a
-// module. The wide panel's boards (Cube, Lite) have no Wi-Fi: the Ethernet
-// address alone, in the 8x16 font (fifteen characters, 120 pixels at most).
+// Centred; the window lasts ten minutes at most. An address is only there
+// while its interface has a link (kvm_observe_oled_ip_window), so only the
+// reachable ones are shown. The wide panel's boards (Cube, Lite) have no
+// Wi-Fi: the Ethernet address in the 8x16 font (fifteen characters, 120
+// pixels at most). The PCIe panel: a line in the 4-pixel font per address,
+// Ethernet over Wi-Fi.
 void oled_ip_window_status(bool force)
 {
     char eth_addr[16] = {};
@@ -121,16 +123,13 @@ void oled_ip_window_status(bool force)
     static char shown[2][24] = {};
     const bool narrow = kvm_hw_ver == 2;
     char lines[2][24] = {};
-    unsigned count = 1;
-    const char *eth = eth_addr[0] ? eth_addr : "--";
+    unsigned count = 0;
     if (narrow) {
-        format_narrow_line(lines[0], sizeof(lines[0]), 'E', eth);
-        if (wifi_module) {
-            format_narrow_line(lines[1], sizeof(lines[1]), 'W', wifi_addr[0] ? wifi_addr : "--");
-            count = 2;
-        }
+        if (eth_addr[0]) format_narrow_line(lines[count++], sizeof(lines[0]), 'E', eth_addr);
+        if (wifi_module && wifi_addr[0]) format_narrow_line(lines[count++], sizeof(lines[0]), 'W', wifi_addr);
+        if (count == 0) snprintf(lines[count++], sizeof(lines[0]), "--");
     } else {
-        snprintf(lines[0], sizeof(lines[0]), "%s", eth);
+        snprintf(lines[count++], sizeof(lines[0]), "%s", eth_addr[0] ? eth_addr : "--");
     }
     if (!force && !strcmp(lines[0], shown[0]) && !strcmp(lines[1], shown[1])) return;
 

@@ -76,6 +76,11 @@ export function getStatus<S extends ServiceStatus>(name: ServiceName) {
   return http.request<S>({ method: 'get', url: url(name, 'status'), timeout: 15000 });
 }
 
+// The server gives the complete APK operation a 30-minute deadline.
+export function installService<S>(name: ServiceName | 'openvpn') {
+  return http.post<S>(`/api/extensions/${name}/install`, undefined, { timeout: 31 * 60 * 1000 });
+}
+
 export function setEnabled<S extends ServiceStatus>(name: ServiceName, enabled: boolean) {
   return http.request<S>({
     method: 'put',

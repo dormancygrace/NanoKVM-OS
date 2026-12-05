@@ -6,7 +6,7 @@ import '../../download-progress.css';
 
 type ExtensionInstallResultProps = {
   title: ReactNode;
-  description: ReactNode;
+  description?: ReactNode;
   actionLabel: ReactNode;
   loading?: boolean;
   onInstall: () => void;

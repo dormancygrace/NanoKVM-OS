@@ -33,8 +33,17 @@ void add_routes(http::Router &router)
 		add(method, path, [fn](const In &) { return fn(); });
 	};
 
+	auto install_service = [&](const std::string &name, std::function<Reply()> install) {
+		router.add("POST", "/api/extensions/" + name + "/install", auth::guarded([install](http::Request &req, http::Response &res) {
+			// APK may run for 30 minutes. Allow time to collect and return the resulting service status.
+			res.pending_timeout_secs = 31 * 60;
+			answer_later(req, res, install);
+		}, admin));
+	};
+
 	simple("GET", "/vpn/versions", vpn::versions);
 	simple("GET", "/openvpn/status", openvpn::get_status);
+	install_service("openvpn", openvpn::install);
 	add("POST", "/openvpn/import", [](const In &in) { return openvpn::import(in.data.content_type, in.data.body); });
 	add("POST", "/openvpn/profile", [](const In &in) { return openvpn::change(in.data.body); });
 	simple("GET", "/wireguard/status", wireguard::get_status);
@@ -44,6 +53,7 @@ void add_routes(http::Router &router)
 	// Settings > Services: LLDP, SNMP and UPS, each off until it is switched on.
 	for (std::string name : {"lldp", "snmp", "ups"}) {
 		add("GET", "/" + name + "/status", [name](const In &in) { return netsvc::status(name, in.light); });
+		install_service(name, [name] { return netsvc::install(name); });
 		add("PUT", "/" + name + "/enabled", [name](const In &in) { return netsvc::set_enabled(name, in.data); });
 		add("PUT", "/" + name + "/settings", [name](const In &in) { return netsvc::settings(name, in.data); });
 		add("POST", "/" + name + "/reset", [name](const In &) { return netsvc::reset(name); });

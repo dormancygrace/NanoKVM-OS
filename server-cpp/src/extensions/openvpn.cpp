@@ -5,6 +5,7 @@
 #include "common/text.hpp"
 #include "extensions/gopath.hpp"
 #include "network/util.hpp"
+#include "osupdate/apkpkg.hpp"
 #include "osupdate/godecode.hpp"
 
 #include <cerrno>
@@ -728,6 +729,15 @@ Live live_status(Service &s, const std::string &id)
 }
 
 } // namespace
+
+Reply install()
+{
+	if (!look_path("openvpn")) {
+		if (auto e = apkpkg::install_base_service("openvpn"); !e.empty()) return fail(-1, e);
+		if (!look_path("openvpn")) return fail(-1, "OpenVPN executable is missing after installation");
+	}
+	return get_status();
+}
 
 Reply get_status()
 {

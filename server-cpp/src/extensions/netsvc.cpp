@@ -2,6 +2,7 @@
 
 #include "common/log.hpp"
 #include "extensions/gopath.hpp"
+#include "osupdate/apkpkg.hpp"
 #include "osupdate/godecode.hpp"
 
 #include <algorithm>
@@ -166,7 +167,7 @@ struct Unit {
 	std::function<std::string()> fresh;
 	std::mutex mutex;
 
-	bool installed() const { return stat_ok(binary); }
+	bool installed() const { return stat_ok(binary) && stat_ok("/etc/init.d/" + service); }
 	bool enabled() const { return lstat_ok(std::string(runlevel) + "/" + service); }
 
 	bool alive() const
@@ -806,6 +807,16 @@ bool snmp_source(const std::string &text, std::string &out)
 	// IPNet.String: the IPv4 network with the mask's last four bytes.
 	out = network::ip_string(ip) + "/" + std::to_string(addr->is4() ? n : n - 96);
 	return true;
+}
+
+Reply install(const std::string &service)
+{
+	const Unit &u = find(service)->unit();
+	if (!u.installed()) {
+		if (auto e = apkpkg::install_base_service(service); !e.empty()) return fail(-1, e);
+		if (!u.installed()) return fail(-1, u.name + " executable or OpenRC script is missing after installation");
+	}
+	return status(service, false);
 }
 
 Reply status(const std::string &service, bool light)

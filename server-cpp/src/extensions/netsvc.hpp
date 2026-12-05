@@ -14,7 +14,8 @@
 
 namespace nkos::extensions::netsvc {
 
-// The routes of one service: GET status (?light=1 for the dashboard), PUT enabled, PUT settings, POST reset.
+// The routes of one service: GET status (?light=1 for the dashboard), POST install, PUT enabled, PUT settings, POST reset.
+Reply install(const std::string &service);
 Reply status(const std::string &service, bool light);
 Reply set_enabled(const std::string &service, const network::RequestData &request);
 Reply settings(const std::string &service, const network::RequestData &request);

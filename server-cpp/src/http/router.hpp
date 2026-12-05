@@ -94,6 +94,7 @@ struct Response {
 	std::string file_encoding; // Content-Encoding of that file (precompressed asset)
 	bool done = false;         // the response is complete; later middlewares and routes are skipped
 	bool pending = false;      // the handler answers later with complete(); the request stays open
+	int pending_timeout_secs = 0;  // optional deadline for a deferred answer, after the request body is read
 	std::shared_ptr<Stream> stream;  // a streamed body (see Stream) instead of body
 
 	void set_header(std::string_view name, std::string_view value);

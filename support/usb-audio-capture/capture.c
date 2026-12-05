@@ -8,6 +8,7 @@
 #include <math.h>
 #include <poll.h>
 #include <sound/asound.h>
+#include <sound/tlv.h>
 #include <time.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,39 +28,104 @@ static int write_all(const void *buffer, size_t size) {
     return 0;
 }
 
-// The gadget's "Capture Rate" control reads 0 while the host's playback is off, and the kernel
-// notifies its changes: the helper waits for the host in poll() instead of failing and being
-// started again every two seconds.
-struct host_rate { int fd; struct snd_ctl_elem_id id; };
+enum { UNITY_GAIN = 1 << 15 };
 
-static int host_rate_open(struct host_rate *h, unsigned int card) {
+struct host_audio {
+    int fd;
+    struct snd_ctl_elem_id rate;
+    struct snd_ctl_elem_id volume;
+    struct snd_ctl_elem_id capture_switch;
+    double min_db;
+    double db_per_step;
+    long volume_step;
+    int gain;
+};
+
+static int host_volume_open(struct host_audio *h) {
+    struct snd_ctl_elem_info info = {.id = h->volume};
+    // The ALSA volume value is a step index. Its TLV gives the endpoints in 1/100 dB.
+    struct {
+        unsigned int numid, length, type, size;
+        int min_db, max_db;
+    } range = {.numid = h->volume.numid, .length = 4 * sizeof(int)};
+    if (ioctl(h->fd, SNDRV_CTL_IOCTL_ELEM_INFO, &info) < 0 ||
+        ioctl(h->fd, SNDRV_CTL_IOCTL_TLV_READ, &range) < 0)
+        return -1;
+    if (info.value.integer.max <= 0 || range.type != SNDRV_CTL_TLVT_DB_MINMAX ||
+        range.size != 2 * sizeof(int) || range.min_db >= range.max_db || range.max_db > 0) {
+        errno = EINVAL;
+        return -1;
+    }
+
+    h->min_db = range.min_db / 100.0;
+    h->db_per_step = (range.max_db - range.min_db) / (100.0 * info.value.integer.max);
+    return 0;
+}
+
+static int host_audio_open(struct host_audio *h, unsigned int card) {
     char path[32];
     snprintf(path, sizeof(path), "/dev/snd/controlC%u", card);
     h->fd = open(path, O_RDONLY | O_CLOEXEC);
     if (h->fd < 0) return -1;
+
     struct snd_ctl_elem_id ids[64];
     struct snd_ctl_elem_list list = {.space = 64, .pids = ids};
     if (ioctl(h->fd, SNDRV_CTL_IOCTL_ELEM_LIST, &list) < 0) return -1;
     for (unsigned int i = 0; i < list.used; i++) {
-        if (strcmp((const char *)ids[i].name, "Capture Rate")) continue;
-        h->id = ids[i];
-        int subscribe = 1;
-        return ioctl(h->fd, SNDRV_CTL_IOCTL_SUBSCRIBE_EVENTS, &subscribe);
+        const char *name = (const char *)ids[i].name;
+        if (!strcmp(name, "Capture Rate")) h->rate = ids[i];
+        else if (!strcmp(name, "PCM Capture Volume")) h->volume = ids[i];
+        else if (!strcmp(name, "PCM Capture Switch")) h->capture_switch = ids[i];
     }
-    errno = ENOENT;
-    return -1;
+    int has_volume = h->volume.numid != 0;
+    int has_switch = h->capture_switch.numid != 0;
+    if (!h->rate.numid || has_volume != has_switch) {
+        errno = ENOENT;
+        return -1;
+    }
+
+    int subscribe = 1;
+    if (ioctl(h->fd, SNDRV_CTL_IOCTL_SUBSCRIBE_EVENTS, &subscribe) < 0) return -1;
+    // An already-enumerated gadget may retain fixed volume during an app upgrade.
+    return has_volume ? host_volume_open(h) : 0;
 }
 
-static long host_rate_read(struct host_rate *h) {
-    struct snd_ctl_elem_value value = {.id = h->id};
-    if (ioctl(h->fd, SNDRV_CTL_IOCTL_ELEM_READ, &value) < 0) return -1;
+static long host_control_read(int fd, const struct snd_ctl_elem_id *id) {
+    struct snd_ctl_elem_value value = {.id = *id};
+    if (ioctl(fd, SNDRV_CTL_IOCTL_ELEM_READ, &value) < 0) return -1;
     return value.value.integer.value[0];
 }
 
+static int host_apply_volume(struct host_audio *h, short *samples, size_t count) {
+    if (!h->volume.numid) return 0;
+
+    long enabled = host_control_read(h->fd, &h->capture_switch);
+    if (enabled < 0) return -1;
+    if (!enabled) {
+        memset(samples, 0, count * sizeof(*samples));
+        return 0;
+    }
+
+    long step = host_control_read(h->fd, &h->volume);
+    if (step < 0) return -1;
+    if (step != h->volume_step) {
+        double db = h->min_db + step * h->db_per_step;
+        h->gain = (int)lround(UNITY_GAIN * pow(10.0, db / 20.0));
+        h->volume_step = step;
+    }
+    if (h->gain != UNITY_GAIN) {
+        for (size_t i = 0; i < count; i++)
+            samples[i] = (short)(samples[i] * h->gain / UNITY_GAIN);
+    }
+    return 0;
+}
+
 // Subscribed before the first read, so a change between the read and poll() is not lost.
-static int host_rate_wait(struct host_rate *h) {
+// Capture Rate reads 0 while the host's playback is off. Wait for the kernel's notification
+// rather than letting the server restart the helper every two seconds.
+static int host_rate_wait(struct host_audio *h) {
     for (;;) {
-        long rate = host_rate_read(h);
+        long rate = host_control_read(h->fd, &h->rate);
         if (rate < 0) return -1;
         if (rate > 0) return 0;
         struct pollfd p = {.fd = h->fd, .events = POLLIN};
@@ -82,7 +148,7 @@ int main(int argc, char **argv) {
     long long encode_ns = 0;
     unsigned long card = 0;
     struct pcm *pcm = NULL;
-    struct host_rate host = {.fd = -1};
+    struct host_audio host = {.fd = -1, .volume_step = -1};
     struct pcm_config config = {
         .channels = 2, .rate = 48000, .period_size = 960,
         .period_count = 4, .format = PCM_FORMAT_S16_LE,
@@ -91,8 +157,8 @@ int main(int argc, char **argv) {
         char *end;
         card = strtoul(argv[1], &end, 10);
         if (*end || end == argv[1] || card > 255) return 2;
-        if (host_rate_open(&host, (unsigned int)card) < 0) {
-            fprintf(stderr, "USB audio: Capture Rate control: %s\n", strerror(errno));
+        if (host_audio_open(&host, (unsigned int)card) < 0) {
+            fprintf(stderr, "USB audio: ALSA controls: %s\n", strerror(errno));
             if (host.fd >= 0) close(host.fd);
             return 1;
         }
@@ -129,7 +195,7 @@ int main(int argc, char **argv) {
             }
             if (!pcm) {
                 if (host_rate_wait(&host) < 0) {
-                    fprintf(stderr, "USB audio: Capture Rate control: %s\n", strerror(errno));
+                    fprintf(stderr, "USB audio: ALSA controls: %s\n", strerror(errno));
                     goto done;
                 }
                 pcm = pcm_open((unsigned int)card, 0, PCM_IN, &config);
@@ -143,7 +209,7 @@ int main(int argc, char **argv) {
             if (frames <= 0) {
                 // Only a host that stopped playing is waited for again; any other error ends the
                 // helper as before.
-                if (host_rate_read(&host) != 0) {
+                if (host_control_read(host.fd, &host.rate) != 0) {
                     fprintf(stderr, "USB audio: %s\n", pcm_get_error(pcm));
                     goto done;
                 }
@@ -153,6 +219,10 @@ int main(int argc, char **argv) {
                 continue;
             }
             filled += (size_t)frames;
+        }
+        if (pcm && host_apply_volume(&host, buffer, sizeof(buffer) / sizeof(*buffer)) < 0) {
+            fprintf(stderr, "USB audio: volume control: %s\n", strerror(errno));
+            goto done;
         }
         struct timespec before, after;
         if (benchmark) clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &before);

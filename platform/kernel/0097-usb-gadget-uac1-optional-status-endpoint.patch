@@ -1,0 +1,74 @@
+Subject: usb: gadget: uac1: allow host controls without a status endpoint
+
+The NanoKVM speaker takes volume and mute requests on EP0. Let configfs
+omit the optional AudioControl interrupt IN endpoint so these requests
+also work in compositions that already use every dedicated IN FIFO.
+Keep status notifications enabled by default for existing gadgets.
+
+--- a/drivers/usb/gadget/function/f_uac1.c
++++ b/drivers/usb/gadget/function/f_uac1.c
+@@ -1165,7 +1165,7 @@
+ 			f_audio_desc[i++] = USBDHDR(in_feature_unit_desc);
+ 	}
+ 
+-	if (FUOUT_EN(opts) || FUIN_EN(opts))
++	if (ac_interface_desc.bNumEndpoints)
+ 		f_audio_desc[i++] = USBDHDR(&ac_int_ep_desc);
+ 
+ 	if (EPOUT_EN(opts)) {
+@@ -1421,8 +1421,9 @@
+ 
+ 	ac_interface_desc.bNumEndpoints = 0;
+ 
+-	/* allocate AC interrupt endpoint */
+-	if (FUOUT_EN(audio_opts) || FUIN_EN(audio_opts)) {
++	/* The optional status endpoint reports device-originated changes. */
++	uac1->int_ep = NULL;
++	if (audio_opts->int_ep_present && (FUOUT_EN(audio_opts) || FUIN_EN(audio_opts))) {
+ 		ep = usb_ep_autoconfig(cdev->gadget, &ac_int_ep_desc);
+ 		if (!ep)
+ 			goto err_free_fu;
+@@ -1489,8 +1490,7 @@
+ 	}
+ 	audio->params.req_number = audio_opts->req_number;
+ 	audio->params.fb_max = FBACK_FAST_MAX;
+-	if (FUOUT_EN(audio_opts) || FUIN_EN(audio_opts))
+-		audio->notify = audio_notify;
++	audio->notify = uac1->int_ep ? audio_notify : NULL;
+ 
+ 	status = g_audio_setup(audio, "UAC1_PCM", "UAC1_Gadget");
+ 	if (status)
+@@ -1689,6 +1689,7 @@
+ UAC1_RATE_ATTRIBUTE(p_srate);
+ UAC1_ATTRIBUTE(u32, p_ssize);
+ UAC1_ATTRIBUTE(u32, req_number);
++UAC1_ATTRIBUTE(bool, int_ep_present);
+ 
+ UAC1_ATTRIBUTE(bool, p_mute_present);
+ UAC1_ATTRIBUTE(bool, p_volume_present);
+@@ -1722,6 +1723,7 @@
+ 	&f_uac1_opts_attr_p_srate,
+ 	&f_uac1_opts_attr_p_ssize,
+ 	&f_uac1_opts_attr_req_number,
++	&f_uac1_opts_attr_int_ep_present,
+ 
+ 	&f_uac1_opts_attr_p_mute_present,
+ 	&f_uac1_opts_attr_p_volume_present,
+@@ -1798,6 +1800,7 @@
+ 	opts->c_volume_res = UAC1_DEF_RES_DB;
+ 
+ 	opts->req_number = UAC1_DEF_REQ_NUM;
++	opts->int_ep_present = true;
+ 
+ 	scnprintf(opts->function_name, sizeof(opts->function_name), "AC Interface");
+ 
+--- a/drivers/usb/gadget/function/u_uac1.h
++++ b/drivers/usb/gadget/function/u_uac1.h
+@@ -49,6 +49,7 @@
+ 	s16				c_volume_max;
+ 	s16				c_volume_res;
+ 
++	bool			int_ep_present;
+ 	int				req_number;
+ 	unsigned			bound:1;
+ 

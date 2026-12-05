@@ -307,7 +307,7 @@ not included below.
 | Mass storage | 1 | 1 | Bulk-only transport |
 | CDC ACM serial | 2 | 1 | Bulk data plus notification IN endpoint |
 | USB printer | 2 | 2 | Two IPP-over-USB interfaces sharing one browser receiver |
-| USB audio (UAC1) | 0 | 1 | Adaptive speaker, no feature-unit interrupt endpoint |
+| USB audio (UAC1) | 0 | 1 | Adaptive speaker, host volume and mute on endpoint zero |
 
 The normal HID + network + disk composition consumes `6 IN / 5 OUT` and is
 already at the configured IN-FIFO limit. HID + disk + serial also consumes

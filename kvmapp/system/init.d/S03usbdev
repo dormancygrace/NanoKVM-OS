@@ -422,6 +422,7 @@ start_usb_dev(){
     # Link last to preserve existing interface numbering.
     if [ -e $conf/usb.audio ]; then
         mkdir -p functions/uac1.audio0 || return 1
+        printf "%s" "NanoKVM Audio" > functions/uac1.audio0/function_name || return 1
         echo 0 > functions/uac1.audio0/p_chmask || return 1
         echo 3 > functions/uac1.audio0/c_chmask || return 1
         echo 48000 > functions/uac1.audio0/c_srate || return 1

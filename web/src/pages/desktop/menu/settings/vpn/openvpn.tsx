@@ -3,12 +3,14 @@ import { Alert, Button, Input, message, Modal, Popconfirm, Switch } from 'antd';
 import { FileUpIcon, KeyRoundIcon, Trash2Icon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import { installService } from '@/api/extensions/netsvc.ts';
 import { http } from '@/lib/http.ts';
-import { showRequestError } from '@/lib/show-request-error.ts';
+import { requestErrorText } from '@/lib/request-error.ts';
 import { pollWhileVisible } from '@/lib/visible-poll.ts';
 import { confirmAction } from '@/components/ui/confirm.ts';
 import { Panel, SettingsSection, StatusBadge } from '@/components/ui/settings.tsx';
 
+import { ExtensionInstallResult } from './extension-install-result.tsx';
 import { profileTone } from './profile-tone.ts';
 import { VPNVersion } from './version';
 
@@ -31,6 +33,7 @@ export function OpenVPN({ setIsLocked }: { setIsLocked: (locked: boolean) => voi
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [available, setAvailable] = useState<boolean>();
   const [loadFailed, setLoadFailed] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<Profile>();
   const [username, setUsername] = useState('');
@@ -65,18 +68,22 @@ export function OpenVPN({ setIsLocked }: { setIsLocked: (locked: boolean) => voi
       stopPolling();
     };
   }, [refresh]);
-  async function run(action: () => Promise<{ code: number; msg: string }>) {
+  async function run(
+    action: () => Promise<{ code: number; msg: string }>,
+    errorKey = 'vpn.requestFailed'
+  ) {
     if (operation.current) return false;
     operation.current = true;
     setBusy(true);
+    setError(null);
     setIsLocked(true);
     let ok = false;
     try {
       const rsp = await action();
       ok = rsp.code === 0;
-      if (!ok) showRequestError(rsp, 'vpn.requestFailed');
+      if (!ok && mounted.current) setError(requestErrorText(rsp, t(errorKey)));
     } catch (err) {
-      showRequestError(err, 'vpn.requestFailed');
+      if (mounted.current) setError(requestErrorText(err, t(errorKey)));
     } finally {
       await refresh().catch(() => {
         if (mounted.current) setLoadFailed(true);
@@ -141,6 +148,7 @@ export function OpenVPN({ setIsLocked }: { setIsLocked: (locked: boolean) => voi
   }
   return (
     <div className="space-y-6">
+      {error && <Alert type="error" showIcon message={error} />}
       {loadFailed && <Alert type="error" showIcon message={t('vpn.loadFailed')} />}
       <SettingsSection>
         {available === true && (
@@ -149,10 +157,15 @@ export function OpenVPN({ setIsLocked }: { setIsLocked: (locked: boolean) => voi
             <p className="text-fg-muted mt-0 text-sm">{t('vpn.openvpnDescription')}</p>
           </>
         )}
-        {/* OpenVPN is installed with the system, on an updated device shortly
-            after the server starts; one removed on the Software page stays removed. */}
         {available === false && (
-          <Alert type="warning" showIcon message={t('vpn.openvpnNotInstalled')} />
+          <ExtensionInstallResult
+            title={t('vpn.openvpnNotInstalled')}
+            actionLabel={t('settings.software.install')}
+            loading={busy}
+            onInstall={() =>
+              void run(() => installService('openvpn'), 'settings.netServices.actionFailed')
+            }
+          />
         )}
         {available === true && (
           <>

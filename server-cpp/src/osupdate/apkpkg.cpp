@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <map>
 #include <thread>
 
 namespace nkos::apkpkg {
@@ -17,7 +18,14 @@ namespace nkos::apkpkg {
 namespace {
 
 constexpr const char *base_marker = "/etc/kvm/base-packages";
-const std::vector<std::string> base_packages{"lldpd", "lldpd-openrc", "net-snmp", "net-snmp-openrc", "nut", "nut-openrc", "openvpn"};
+const std::map<std::string, std::vector<std::string>> base_services{
+    {"lldp", {"lldpd", "lldpd-openrc"}}, {"snmp", {"net-snmp", "net-snmp-openrc"}},
+    {"ups", {"nut", "nut-openrc"}}, {"openvpn", {"openvpn"}}};
+const auto base_packages = [] {
+	std::vector<std::string> packages;
+	for (const auto &[service, names] : base_services) packages.insert(packages.end(), names.begin(), names.end());
+	return packages;
+}();
 
 bool valid(const std::string &name) { return osupdate::valid_package_name(name); }
 
@@ -29,11 +37,13 @@ std::string tail(const std::string &output)
 
 struct Apk {
 	apkrun::Clock::time_point deadline;
+	std::vector<std::string> repositories{};
 	// CombinedOutput of /sbin/apk args: ok, and the output.
 	bool operator()(std::vector<std::string> args, std::string &output) const
 	{
 		apkrun::Cmd cmd;
 		cmd.path = "/sbin/apk";
+		args.insert(args.begin(), repositories.begin(), repositories.end());
 		cmd.args = std::move(args);
 		cmd.deadline = deadline;
 		auto r = apkrun::combined_output(cmd);
@@ -48,9 +58,10 @@ std::vector<std::string> with(std::vector<std::string> head, const std::vector<s
 	return head;
 }
 
-// installCommunity: the fix packages reinstalled first (apk fix); with alone, a transaction that would change an
-// installed package is refused (changes is then set).
-std::string install_community(bool alone, const std::vector<std::string> &fix, const std::vector<std::string> &names, bool &changes)
+enum class InstallMode { extension, provision, repair };
+
+// For base services, only new dependencies and explicitly requested repairs are allowed.
+std::string install_community(InstallMode mode, std::vector<std::string> fix, const std::vector<std::string> &names, bool &changes)
 {
 	changes = false;
 	if (fix.size() + names.size() == 0) return "no APK package to install";
@@ -60,13 +71,28 @@ std::string install_community(bool alone, const std::vector<std::string> &fix, c
 	std::string error;
 	auto lock = osupdate::lock(error);
 	if (!lock) return error;
-	if (auto e = osupdate::enable_community_locked(); !e.empty()) return "cannot enable the Alpine community repository: " + e;
+	if (mode == InstallMode::repair) {
+		// A partial installation may still be registered with APK (e.g. a missing init script).
+		auto present = osupdate::installed(names, error);
+		if (!present) return error;
+		fix = std::move(*present);
+	}
+	std::vector<std::string> alpine;
+	if (auto e = osupdate::enable_community_locked(alpine); !e.empty()) return "cannot enable the Alpine community repository: " + e;
 	Apk apk{apkrun::Clock::now() + std::chrono::minutes(30)};
 	std::string output;
-	if (!apk({"update"}, output)) return "apk update failed: " + tail(output);
+	// A not-yet-published NanoKVM feed must not block Alpine's base services. If
+	// the full refresh fails, use the same signed Alpine indexes for the refresh,
+	// simulation and commit. APK still has to satisfy the entire installed world.
+	if (!apk({"update"}, output)) {
+		if (mode == InstallMode::extension) return "apk update failed: " + tail(output);
+		apk.repositories.push_back("--repositories-file=/dev/null");
+		for (const auto &url : alpine) apk.repositories.push_back("--repository=" + url);
+		if (!apk({"update"}, output)) return "apk update failed: " + tail(output);
+	}
 	for (const auto &[applet, list] : {std::pair<std::string, std::vector<std::string>>{"fix", fix}, {"add", names}}) {
 		if (list.empty()) continue;
-		if (alone) {
+		if (mode != InstallMode::extension) {
 			if (!apk(with({applet, "--simulate", "--"}, list), output)) return "apk " + applet + " failed: " + tail(output);
 			auto changed = osupdate::installed_changes(output, fix);
 			if (!changed.empty()) {
@@ -116,7 +142,15 @@ std::string run(const std::string &action, const std::string &name)
 std::string install_community(const std::vector<std::string> &names)
 {
 	bool changes = false;
-	return install_community(false, {}, names, changes);
+	return install_community(InstallMode::extension, {}, names, changes);
+}
+
+std::string install_base_service(const std::string &service)
+{
+	auto it = base_services.find(service);
+	if (it == base_services.end()) return "unknown base service";
+	bool changes = false;
+	return install_community(InstallMode::repair, {}, it->second, changes);
 }
 
 std::string install_only(const std::vector<std::string> &names)
@@ -262,7 +296,7 @@ std::string install_base(bool &changes)
 	std::string error;
 	if (!base_work(fix, add, error)) return error;
 	if (fix.size() + add.size() > 0) {
-		if (auto e = install_community(true, fix, add, changes); !e.empty()) return e;
+		if (auto e = install_community(InstallMode::provision, fix, add, changes); !e.empty()) return e;
 		if (!base_work(fix, add, error)) return error;
 		if (fix.size() + add.size() > 0) {
 			std::vector<std::string> all = fix;

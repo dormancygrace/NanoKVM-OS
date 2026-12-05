@@ -4,8 +4,11 @@ import { useTranslation } from 'react-i18next';
 
 import * as api from '@/api/extensions/netsvc.ts';
 import type { ApiResponse } from '@/lib/http.ts';
+import { requestErrorText } from '@/lib/request-error.ts';
 import { pollWhileVisible } from '@/lib/visible-poll.ts';
 import { SettingRow, SettingsSection, StatusBadge } from '@/components/ui/settings.tsx';
+
+import { ExtensionInstallResult } from '../vpn/extension-install-result.tsx';
 
 export type ServiceActions = {
   // Saves the settings; false when the device refused them.
@@ -21,7 +24,7 @@ type ServicePageProps<S extends api.ServiceStatus> = {
   children: (status: S, actions: ServiceActions) => ReactNode;
 };
 
-type Busy = '' | 'switch' | 'save' | 'reset';
+type Busy = '' | 'install' | 'switch' | 'save' | 'reset';
 
 // One service of Settings > Services: a switch, off until it is switched on,
 // and the settings of the service while it is on.
@@ -29,7 +32,7 @@ export function ServicePage<S extends api.ServiceStatus>({ name, children }: Ser
   const { t } = useTranslation();
   const [status, setStatus] = useState<S>();
   const [busy, setBusy] = useState<Busy>('');
-  const [failed, setFailed] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   // The poll leaves the page alone while a change is being applied.
   const busyNow = useRef(false);
   const mounted = useRef(true);
@@ -57,14 +60,18 @@ export function ServicePage<S extends api.ServiceStatus>({ name, children }: Ser
     if (busyNow.current) return false;
     busyNow.current = true;
     setBusy(kind);
-    setFailed(false);
+    setError(null);
     try {
       const rsp = await call();
-      if (rsp.code !== 0) throw new Error(rsp.msg);
+      if (rsp.code !== 0) {
+        if (mounted.current)
+          setError(requestErrorText(rsp, t('settings.netServices.actionFailed')));
+        return false;
+      }
       if (mounted.current) setStatus(rsp.data);
       return true;
-    } catch {
-      if (mounted.current) setFailed(true);
+    } catch (err) {
+      if (mounted.current) setError(requestErrorText(err, t('settings.netServices.actionFailed')));
       return false;
     } finally {
       busyNow.current = false;
@@ -77,16 +84,18 @@ export function ServicePage<S extends api.ServiceStatus>({ name, children }: Ser
   const title = t(`settings.netServices.${name}.title`);
   const about = t(`settings.netServices.${name}.about`);
 
-  // The packages are installed with the system. A device updated from a
-  // release without them gets them from the server shortly after it starts,
-  // and a package removed on the Software page stays removed.
   if (!status.installed) {
     return (
-      <Alert
-        type="warning"
-        showIcon
-        message={t('settings.netServices.notInstalled', { name: title })}
-      />
+      <>
+        <ExtensionInstallResult
+          title={t('settings.netServices.notInstalled', { name: title })}
+          description={about}
+          actionLabel={t('settings.software.install')}
+          loading={busy === 'install'}
+          onInstall={() => void run('install', () => api.installService<S>(name))}
+        />
+        {error && <Alert type="error" showIcon message={error} />}
+      </>
     );
   }
 
@@ -94,7 +103,7 @@ export function ServicePage<S extends api.ServiceStatus>({ name, children }: Ser
   return (
     <div className="space-y-6">
       <div className="text-fg-muted text-sm">{about}</div>
-      {failed && <Alert type="error" showIcon message={t('settings.netServices.actionFailed')} />}
+      {error && <Alert type="error" showIcon message={error} />}
       <SettingsSection>
         <SettingRow
           label={t('settings.netServices.enabled')}

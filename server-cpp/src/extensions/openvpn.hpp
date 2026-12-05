@@ -29,6 +29,7 @@ bool dco_link_json(const std::string &data);
 std::chrono::seconds restart_delay(int n);
 
 // The routes (under the service's lock).
+Reply install();
 Reply get_status();
 // POST /openvpn/import: multipart "files" (.ovpn profiles and the files they reference).
 Reply import(const std::string &content_type, const std::string &body);

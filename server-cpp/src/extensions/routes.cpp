@@ -35,6 +35,7 @@ void add_routes(http::Router &router)
 
 	simple("GET", "/vpn/versions", vpn::versions);
 	simple("GET", "/openvpn/status", openvpn::get_status);
+	simple("POST", "/openvpn/install", openvpn::install);
 	add("POST", "/openvpn/import", [](const In &in) { return openvpn::import(in.data.content_type, in.data.body); });
 	add("POST", "/openvpn/profile", [](const In &in) { return openvpn::change(in.data.body); });
 	simple("GET", "/wireguard/status", wireguard::get_status);
@@ -44,6 +45,7 @@ void add_routes(http::Router &router)
 	// Settings > Services: LLDP, SNMP and UPS, each off until it is switched on.
 	for (std::string name : {"lldp", "snmp", "ups"}) {
 		add("GET", "/" + name + "/status", [name](const In &in) { return netsvc::status(name, in.light); });
+		add("POST", "/" + name + "/install", [name](const In &) { return netsvc::install(name); });
 		add("PUT", "/" + name + "/enabled", [name](const In &in) { return netsvc::set_enabled(name, in.data); });
 		add("PUT", "/" + name + "/settings", [name](const In &in) { return netsvc::settings(name, in.data); });
 		add("POST", "/" + name + "/reset", [name](const In &) { return netsvc::reset(name); });

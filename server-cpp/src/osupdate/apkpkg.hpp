@@ -18,6 +18,9 @@ std::string run(const std::string &action, const std::string &name);
 // that lost the line) and refreshing the indexes.
 std::string install_community(const std::vector<std::string> &names);
 
+// Install one built-in service and its OpenRC package without changing other installed packages.
+std::string install_base_service(const std::string &service);
+
 // InstallOnly: packages of the NanoKVM repositories, refused when apk would do anything but install them.
 std::string install_only(const std::vector<std::string> &names);
 

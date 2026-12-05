@@ -160,10 +160,9 @@ int channel_line(const std::string &data, const std::string &lists, std::string 
 // ---- Community repository ----
 
 std::string community_url(const std::string &repositories);
-bool has_community(const std::string &repositories, const std::string &url);
 std::string with_community(const std::string &repositories, const std::string &url);
-// EnableCommunityLocked: the caller holds lock().
-Error enable_community_locked();
+// The caller holds lock(). Returns the configured Alpine main and community mirrors.
+Error enable_community_locked(std::vector<std::string> &alpine);
 
 // ---- Software page ----
 

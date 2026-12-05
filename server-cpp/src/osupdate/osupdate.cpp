@@ -1126,14 +1126,14 @@ std::string community_url(const std::string &repositories)
 	return "";
 }
 
-bool has_community(const std::string &repositories, const std::string &url)
+static std::string listed_community(const std::string &repositories, const std::string &url)
 {
 	std::string trimmed = trim_suffix(url, "/community");
 	auto slash = trimmed.rfind('/');
 	std::string branch = url.substr(slash == std::string::npos ? 0 : slash);
 	for (const auto &line : active_repository_lines(repositories))
-		if (!has_prefix(line, "@") && has_suffix(trim_right_slash(line), branch)) return true;
-	return false;
+		if (!has_prefix(line, "@") && has_suffix(trim_right_slash(line), branch)) return trim_right_slash(line);
+	return "";
 }
 
 std::string with_community(const std::string &repositories, const std::string &url)
@@ -1152,7 +1152,7 @@ std::string with_community(const std::string &repositories, const std::string &u
 	return gostr::join(out, "\n");
 }
 
-Error enable_community_locked()
+Error enable_community_locked(std::vector<std::string> &alpine)
 {
 	Error e;
 	auto db_lock = lock_community_db(e);
@@ -1162,10 +1162,9 @@ Error enable_community_locked()
 	if (!data) return files::read_error(repositories_path, err);
 	std::string url = community_url(*data);
 	if (url.empty()) return "no Alpine main repository is listed; the community repository cannot be derived";
-	data = files::read(repositories_path, err);
-	if (!data) return files::read_error(repositories_path, err);
-	if (has_community(*data, url)) return "";
-	return write_repositories(with_community(*data, url));
+	auto community = listed_community(*data, url);
+	alpine = {trim_suffix(url, "/community") + "/main", community.empty() ? url : community};
+	return community.empty() ? write_repositories(with_community(*data, url)) : "";
 }
 
 // ---- Rollback recovery (rollback_recovery.go) ----

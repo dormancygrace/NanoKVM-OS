@@ -376,7 +376,7 @@ struct Peer : http::WsHandler, std::enable_shared_from_this<Peer> {
 		if (!chosen) chosen = fallback;
 		if (!chosen) return false;
 		for (int pt : description.payloadTypes())
-			if (pt != *chosen) description.removeFormat(std::to_string(pt));
+			if (pt != *chosen) description.removeRtpMap(pt);
 		if (codec == Codec::h264) {
 			auto *map = description.rtpMap(*chosen);
 			map->fmtps.clear();

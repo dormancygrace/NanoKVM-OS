@@ -289,6 +289,7 @@ struct {
 	Clock::duration read_time{};
 	Clock::time_point refused_until{};
 	bool blocked_logged = false;
+	int read_error_logged = 0;  // the failing read result already logged (0: none since the last good read)
 	Tiles tiles = Tiles::unknown;
 } s;
 // The video gate, held while the stream runs.
@@ -425,8 +426,16 @@ void on_read(std::uint64_t generation, bool tiled_read, Clock::time_point starte
 	capture_status::update("mjpeg", status);
 	if (j.result == blocked_result) log_blocked();
 	else if (j.result >= 0) s.blocked_logged = false;
-	if (j.result < 0 && j.result != blocked_result && !(tiled_read && j.result == tiles_unsupported))
-		log::error("failed to read {}kvm image: {}", tiled_read ? "tiled " : "", j.result);
+	// A failing read repeats at the frame rate while it lasts (no input signal): logged once per run of the same
+	// result, again after a good read.
+	if (j.result >= 0) {
+		if (s.read_error_logged) log::info("kvm image read again after error {}", s.read_error_logged);
+		s.read_error_logged = 0;
+	} else if (j.result != blocked_result && !(tiled_read && j.result == tiles_unsupported) &&
+	           j.result != s.read_error_logged) {
+		s.read_error_logged = j.result;
+		log::error("failed to read {}kvm image: {} (not logged again until it changes)", tiled_read ? "tiled " : "", j.result);
+	}
 
 	Picture p{j.storage, j.offset, j.size};
 	if (!tiled_read) {

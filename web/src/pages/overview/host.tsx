@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Switch } from 'antd';
 import clsx from 'clsx';
 import { useAtomValue } from 'jotai';
-import { ScrollTextIcon } from 'lucide-react';
+import { ScrollTextIcon, WebcamIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 
@@ -10,6 +10,7 @@ import { changeCapture } from '@/lib/capture-control.ts';
 import { subscribeLiveStatus } from '@/lib/live-status.ts';
 import { atxEnabledAtom, atxLocalChange } from '@/jotai/atx.ts';
 import { captureBusyAtom, captureReadyAtom, isHdmiEnabledAtom } from '@/jotai/screen.ts';
+import { useCameraPresent } from '@/hooks/useCameraPresent.ts';
 import { useVirtualDisk } from '@/hooks/useVirtualDisk.ts';
 import { Robot } from '@/components/icons/robot.tsx';
 import { Panel } from '@/components/ui/settings.tsx';
@@ -119,6 +120,7 @@ export const HostActions = ({ admin, locked }: { admin: boolean; locked: boolean
   const { t } = useTranslation();
   const atx = useAtomValue(atxEnabledAtom) === true;
   const disk = useVirtualDisk() === true;
+  const camera = useCameraPresent();
   const way = wayOf(locked);
   // A popover opens along the outer edge of its tile (the grid has two columns), so on a phone it keeps the page's
   // margin instead of running to the screen edge. The disk tile shows only with the virtual disk.
@@ -138,6 +140,17 @@ export const HostActions = ({ admin, locked }: { admin: boolean; locked: boolean
         >
           <Robot size={18} />
           <span className="truncate">{t('picoclaw.title')}</span>
+        </Link>
+      )}
+      {camera && (
+        <Link
+          to={settingsPath('camera')}
+          state={cameFrom('/overview')}
+          {...way.props}
+          className={clsx('flex items-center gap-3 text-sm no-underline', tile, way.className)}
+        >
+          <WebcamIcon size={18} />
+          <span className="truncate">{t('camera.title')}</span>
         </Link>
       )}
       {admin && (

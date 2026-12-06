@@ -1,0 +1,83 @@
+import { http } from '@/lib/http.ts';
+import { getBaseUrl } from '@/lib/service.ts';
+
+// A USB camera on the port in the host role (server-cpp/src/video/camera.cpp).
+
+export type CameraSummary = {
+  present: boolean;
+  name: string;
+  audio: boolean;
+  streaming: boolean;
+  error: string;
+};
+
+// h264: the camera's own stream over WebRTC; mjpeg: pictures over HTTP.
+export type CameraCodec = 'h264' | 'mjpeg';
+export type CameraFormat = { width: number; height: number; fps: number; codec: CameraCodec };
+export type CameraSize = { width: number; height: number; fps: number[] };
+
+export type CameraControl = {
+  id: number;
+  name: string;
+  type: 'integer' | 'boolean' | 'menu' | 'button';
+  min: number;
+  max: number;
+  step: number;
+  defaultValue: number;
+  value: number;
+  inactive: boolean;
+  readOnly: boolean;
+  menu: { value: number; name: string }[];
+};
+
+export type MicControl = {
+  numid: number;
+  name: string;
+  type: 'integer' | 'boolean';
+  min: number;
+  max: number;
+  step: number;
+  value: number;
+};
+
+export type CameraDetails = {
+  name: string;
+  codecs: { codec: CameraCodec; formats: CameraSize[] }[];
+  formats: CameraSize[];
+  format: CameraFormat;
+  controls: CameraControl[];
+  mic: MicControl[];
+  error: string;
+};
+
+export function getCamera() {
+  return http.get<CameraSummary>('/api/camera');
+}
+
+export function getCameraDetails() {
+  return http.get<CameraDetails>('/api/camera/details');
+}
+
+export function setCameraFormat(format: CameraFormat) {
+  return http.request<CameraDetails>({ method: 'put', url: '/api/camera/format', data: format });
+}
+
+export function setCameraControl(id: number, value: number) {
+  return http.request<CameraDetails>({
+    method: 'put',
+    url: '/api/camera/control',
+    data: { id, value }
+  });
+}
+
+export function setMicControl(numid: number, value: number) {
+  return http.request<CameraDetails>({
+    method: 'put',
+    url: '/api/camera/mic',
+    data: { numid, value }
+  });
+}
+
+export const cameraStreamUrl = () => `${getBaseUrl('http')}/api/camera/mjpeg`;
+export const cameraAudioUrl = () => `${getBaseUrl('ws')}/api/camera/audio`;
+export const cameraVideoUrl = () => `${getBaseUrl('ws')}/api/camera/video`;

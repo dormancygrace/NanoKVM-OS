@@ -1,4 +1,4 @@
-// USB host speaker capture -> 20 ms length-prefixed Opus packets on stdout.
+// USB host speaker capture (or, with --mic, a USB microphone) -> 20 ms length-prefixed Opus packets on stdout.
 // The encoder runs on the SoC's small core (/dev/nanokvm-opus, nanokvm_c906l).
 #include <tinyalsa/asoundlib.h>
 #include "nanokvm_opus.h"
@@ -138,8 +138,111 @@ static int host_rate_wait(struct host_audio *h) {
     }
 }
 
+// --mic CARD: a USB microphone (a camera's) in the host role. Its channels and rate are what the device offers:
+// two channels are kept as they are, one is heard in both; another rate is resampled (linear) to the encoder's
+// 48 kHz. Its volume is the device's own ALSA control, set by the server. Any read error ends the helper.
+enum { MIC_FRAMES = 4096 };
+
+struct mic {
+    struct pcm *pcm;
+    unsigned int channels, rate;
+    short in[(MIC_FRAMES + 1) * 2];  // stereo frames read and not yet used up
+    unsigned int have;
+    unsigned long long pos;          // read position in in[], 16.16 frames
+    short raw[MIC_FRAMES * 2];
+};
+
+static struct pcm *mic_try(unsigned int card, unsigned int channels, unsigned int rate) {
+    struct pcm_config config = {
+        .channels = channels, .rate = rate, .period_size = rate / 50,
+        .period_count = 4, .format = PCM_FORMAT_S16_LE,
+    };
+    struct pcm *pcm = pcm_open(card, 0, PCM_IN, &config);
+    if (pcm && pcm_is_ready(pcm)) return pcm;
+    if (pcm) pcm_close(pcm);
+    return NULL;
+}
+
+static int mic_open(struct mic *m, unsigned int card) {
+    struct pcm_params *params = pcm_params_get(card, 0, PCM_IN);
+    if (!params) {
+        fprintf(stderr, "USB microphone: no capture device on card %u\n", card);
+        return -1;
+    }
+    unsigned int cmin = pcm_params_get_min(params, PCM_PARAM_CHANNELS);
+    unsigned int cmax = pcm_params_get_max(params, PCM_PARAM_CHANNELS);
+    unsigned int rmin = pcm_params_get_min(params, PCM_PARAM_RATE);
+    unsigned int rmax = pcm_params_get_max(params, PCM_PARAM_RATE);
+    pcm_params_free(params);
+    unsigned int channels = cmin <= 2 && cmax >= 2 ? 2 : cmin;
+    if (channels < 1 || channels > 2 || rmin < 8000 || rmax > 192000 || rmin > rmax) {
+        fprintf(stderr, "USB microphone: unsupported device (%u-%u channels, %u-%u Hz)\n", cmin, cmax, rmin, rmax);
+        return -1;
+    }
+    // USB rates are discrete: 48 kHz inside the range may still be missing, then the highest, then the lowest.
+    unsigned int rates[3] = {48000, rmax, rmin};
+    for (int i = 0; i < 3; i++) {
+        if (rates[i] < rmin || rates[i] > rmax) continue;
+        m->pcm = mic_try(card, channels, rates[i]);
+        if (m->pcm) {
+            m->channels = channels;
+            m->rate = rates[i];
+            fprintf(stderr, "USB microphone: %u channels at %u Hz\n", channels, rates[i]);
+            return 0;
+        }
+    }
+    fprintf(stderr, "USB microphone: cannot open card %u\n", card);
+    return -1;
+}
+
+// Appends up to one period of frames to in[] as stereo.
+static int mic_read(struct mic *m) {
+    unsigned int want = m->rate / 50;
+    if (want > MIC_FRAMES - m->have) want = MIC_FRAMES - m->have;
+    for (;;) {
+        int frames = pcm_readi(m->pcm, m->raw, want);
+        if (frames == -EPIPE && pcm_prepare(m->pcm) == 0) continue;
+        if (frames <= 0) {
+            fprintf(stderr, "USB microphone: %s\n", pcm_get_error(m->pcm));
+            return -1;
+        }
+        short *out = m->in + m->have * 2;
+        for (int i = 0; i < frames; i++) {
+            out[i * 2] = m->raw[i * m->channels];
+            out[i * 2 + 1] = m->raw[i * m->channels + m->channels - 1];
+        }
+        m->have += (unsigned int)frames;
+        return 0;
+    }
+}
+
+// 960 stereo frames at 48 kHz.
+static int mic_fill(struct mic *m, short *out) {
+    unsigned long long step = ((unsigned long long)m->rate << 16) / 48000;
+    for (unsigned int i = 0; i < 960; i++) {
+        for (;;) {
+            unsigned int at = (unsigned int)(m->pos >> 16);
+            if (at + 1 < m->have) break;
+            unsigned int drop = at < m->have ? at : m->have;
+            memmove(m->in, m->in + drop * 2, (m->have - drop) * 2 * sizeof(short));
+            m->have -= drop;
+            m->pos -= (unsigned long long)drop << 16;
+            if (mic_read(m) < 0) return -1;
+        }
+        unsigned int at = (unsigned int)(m->pos >> 16);
+        int frac = (int)(m->pos & 0xffff);
+        for (int c = 0; c < 2; c++) {
+            int a = m->in[at * 2 + c], b = m->in[(at + 1) * 2 + c];
+            out[i * 2 + c] = (short)(a + (((b - a) * frac) >> 16));
+        }
+        m->pos += step;
+    }
+    return 0;
+}
+
 int main(int argc, char **argv) {
-    if (argc != 2) return 2;
+    int mic_mode = argc == 3 && strcmp(argv[1], "--mic") == 0;
+    if (argc != 2 && !mic_mode) return 2;
     pid_t parent = getppid();
     if (parent == 1 || prctl(PR_SET_PDEATHSIG, SIGTERM) < 0 || getppid() != parent) return 1;
     int from_stdin = strcmp(argv[1], "--encode-stdin") == 0;
@@ -153,7 +256,13 @@ int main(int argc, char **argv) {
         .channels = 2, .rate = 48000, .period_size = 960,
         .period_count = 4, .format = PCM_FORMAT_S16_LE,
     };
-    if (!from_stdin && !benchmark) {
+    static struct mic mic;
+    if (mic_mode) {
+        char *end;
+        card = strtoul(argv[2], &end, 10);
+        if (*end || end == argv[2] || card > 255) return 2;
+        if (mic_open(&mic, (unsigned int)card) < 0) return 1;
+    } else if (!from_stdin && !benchmark) {
         char *end;
         card = strtoul(argv[1], &end, 10);
         if (*end || end == argv[1] || card > 255) return 2;
@@ -184,6 +293,10 @@ int main(int argc, char **argv) {
                 buffer[i*2] = (short)(6000*sin(2*3.141592653589793*440*phase));
                 buffer[i*2+1] = (short)(6000*sin(2*3.141592653589793*880*phase));
             }
+            filled = 960;
+        }
+        if (mic_mode) {
+            if (mic_fill(&mic, buffer) < 0) goto done;
             filled = 960;
         }
         while (filled < 960) {
@@ -242,6 +355,7 @@ int main(int argc, char **argv) {
 done:
     if (encoder >= 0) close(encoder);
     if (pcm) pcm_close(pcm);
+    if (mic.pcm) pcm_close(mic.pcm);
     if (host.fd >= 0) close(host.fd);
     return status;
 }

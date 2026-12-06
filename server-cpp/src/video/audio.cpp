@@ -7,6 +7,7 @@
 #include "common/process.hpp"
 #include "http/server.hpp"
 #include "http/websocket.hpp"
+#include "video/camera.hpp"
 #include "video/rtc_common.hpp"
 
 #include <glaze/glaze.hpp>
@@ -36,8 +37,18 @@ const char *const helper = "/kvmapp/system/bin/usb-audio-capture";
 
 int sessions = 0;
 
-// The shared capture: the helper process, its output on the loop, the listeners.
+std::optional<std::string> capture_card();
+
+// Whether the input can be heard, and its ALSA card.
+bool available(Input input) { return input == Input::gadget ? enabled() : camera::audio_card().has_value(); }
+std::optional<std::string> card_of(Input input)
+{
+	return input == Input::gadget ? capture_card() : camera::audio_card();
+}
+
+// A shared capture: the helper process, its output on the loop, the listeners.
 struct Hub {
+	const Input input;
 	std::set<Listener *> listeners;
 	pid_t pid = -1;
 	http::FdWatch watch = 0;
@@ -55,7 +66,8 @@ struct Hub {
 	void helper_gone(const std::string &why);
 	void end_run();
 };
-Hub hub;
+Hub gadget_hub{Input::gadget}, camera_hub{Input::camera};
+Hub &hub_of(Input input) { return input == Input::gadget ? gadget_hub : camera_hub; }
 
 std::optional<std::string> capture_card()
 {
@@ -94,8 +106,8 @@ void Hub::start_run()
 void Hub::attempt()
 {
 	if (!running || paused) return;
-	if (!enabled()) return end_run();
-	auto card = capture_card();
+	if (!available(input)) return end_run();
+	auto card = card_of(input);
 	std::string why = "USB audio capture card is unavailable";
 	if (card) {
 		int out[2];
@@ -110,7 +122,8 @@ void Hub::attempt()
 				sigemptyset(&none);
 				::sigprocmask(SIG_SETMASK, &none, nullptr);
 				process::cloexec_inherited();
-				::execl(helper, helper, card->c_str(), static_cast<char *>(nullptr));
+				if (input == Input::camera) ::execl(helper, helper, "--mic", card->c_str(), static_cast<char *>(nullptr));
+				else ::execl(helper, helper, card->c_str(), static_cast<char *>(nullptr));
 				::_exit(127);
 			}
 			::close(out[1]);
@@ -184,15 +197,15 @@ void Hub::helper_gone(const std::string &why)
 		pid = -1;
 		exiting = true;
 		::kill(p, SIGKILL);
-		loop::blocking([p] {
+		loop::blocking([p, from = input] {
 			int status = 0;
 			while (::waitpid(p, &status, 0) < 0 && errno == EINTR) {
 			}
-			loop::post([] { hub.exiting = false; });
+			loop::post([from] { hub_of(from).exiting = false; });
 		});
 	}
 	if (!running || paused) return;
-	if (!enabled()) return end_run();
+	if (!available(input)) return end_run();
 	log::warn("USB audio capture interrupted, retrying in {}ms: {}", backoff.count(), why);
 	std::uint64_t g = ++generation;
 	auto delay = backoff;
@@ -222,6 +235,7 @@ struct Signal {
 constexpr glz::opts lenient{.error_on_unknown_keys = false};
 
 struct Standalone : http::WsHandler, std::enable_shared_from_this<Standalone> {
+	Input input = Input::gadget;
 	http::WebSocket *ws = nullptr;
 	std::string bind_address;
 	std::shared_ptr<rtc::PeerConnection> pc;
@@ -293,10 +307,10 @@ struct Standalone : http::WsHandler, std::enable_shared_from_this<Standalone> {
 	void tick(std::uint64_t t)
 	{
 		if (done || t != timer) return;
-		if (!enabled() || failed) return finish();
+		if (!available(input) || failed) return finish();
 		if (!listener && connected) {
 			std::string error;
-			listener = listen(error);
+			listener = listen(error, input);
 			if (!listener) {
 				write("error", gojson::quote(error));
 				return finish();
@@ -389,7 +403,8 @@ void Standalone::rtc_offer(const std::string &raw)
 			auto pt = rtc_common::find_payload(reciprocated, "opus", {});
 			if (!pt) return finish();
 			std::uint32_t ssrc = rtc_common::random_u32();
-			rtc_common::trim_to(reciprocated, *pt, std::string(opus_fmtp), ssrc, "audio", "nanokvm-usb-audio");
+			rtc_common::trim_to(reciprocated, *pt, std::string(opus_fmtp), ssrc, "audio",
+			                    input == Input::camera ? "nanokvm-camera-audio" : "nanokvm-usb-audio");
 			track = pc->addTrack(reciprocated);
 			rtp = std::make_shared<rtc::RtpPacketizationConfig>(ssrc, "audio", static_cast<std::uint8_t>(*pt), sample_rate);
 			auto packetizer = std::make_shared<rtc::OpusRtpPacketizer>(rtp);
@@ -424,7 +439,12 @@ void Standalone::rtc_candidate(const std::string &raw)
 
 } // namespace
 
-Listener::~Listener() { hub.listeners.erase(this); if (hub.listeners.empty() && hub.running) hub.end_run(); }
+Listener::~Listener()
+{
+	Hub &hub = hub_of(input);
+	hub.listeners.erase(this);
+	if (hub.listeners.empty() && hub.running) hub.end_run();
+}
 
 bool enabled()
 {
@@ -432,12 +452,13 @@ bool enabled()
 	return ::lstat("/sys/kernel/config/usb_gadget/g0/configs/c.1/uac1.audio0", &st) == 0 && S_ISLNK(st.st_mode);
 }
 
-std::unique_ptr<Listener> listen(std::string &error)
+std::unique_ptr<Listener> listen(std::string &error, Input input)
 {
-	if (!enabled()) {
-		error = "USB audio is disabled";
+	if (!available(input)) {
+		error = input == Input::gadget ? "USB audio is disabled" : "the camera has no microphone";
 		return nullptr;
 	}
+	Hub &hub = hub_of(input);
 	if (hub.listeners.size() >= max_listeners) {
 		error = "too many audio listeners";
 		return nullptr;
@@ -452,7 +473,7 @@ std::unique_ptr<Listener> listen(std::string &error)
 		error = "USB audio capture stopped";
 		return nullptr;
 	}
-	auto l = std::make_unique<Listener>();
+	auto l = std::make_unique<Listener>(input);
 	hub.listeners.insert(l.get());
 	if (!hub.running) hub.start_run();
 	return l;
@@ -479,11 +500,13 @@ std::chrono::nanoseconds pause_gap(std::chrono::nanoseconds elapsed, std::uint64
 
 void stop()
 {
-	if (hub.running || hub.pid > 0) hub.end_run();
+	for (Hub *hub : {&gadget_hub, &camera_hub})
+		if (hub->running || hub->pid > 0) hub->end_run();
 }
 
 void pause()
 {
+	Hub &hub = gadget_hub;
 	hub.paused = true;
 	hub.generation++;  // a pending retry does not start a helper
 	if (hub.watch || hub.pid > 0) hub.helper_gone("paused for a USB rebind");
@@ -491,6 +514,7 @@ void pause()
 
 void resume()
 {
+	Hub &hub = gadget_hub;
 	if (!hub.paused) return;
 	hub.paused = false;
 	if (!hub.running) return;
@@ -512,6 +536,21 @@ void add_routes(http::Router &router)
 			return nullptr;
 		}
 		auto s = std::make_shared<Standalone>();
+		s->bind_address = rtc_common::local_address(req);
+		return s;
+	}));
+
+	router.ws("/api/camera/audio", auth::guarded_ws([](http::Request &req, http::Response &res) -> std::shared_ptr<http::WsHandler> {
+		if (!available(Input::camera)) {
+			res.text(409, "the camera has no microphone");
+			return nullptr;
+		}
+		if (!acquire_session()) {
+			res.text(503, "too many audio sessions");
+			return nullptr;
+		}
+		auto s = std::make_shared<Standalone>();
+		s->input = Input::camera;
 		s->bind_address = rtc_common::local_address(req);
 		return s;
 	}));

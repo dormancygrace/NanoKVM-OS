@@ -13,6 +13,7 @@
 #include "usb/requests.hpp"
 #include "usb/usbinternet.hpp"
 #include "video/audio.hpp"
+#include "video/camera.hpp"
 
 #include <cerrno>
 #include <climits>
@@ -38,13 +39,14 @@ std::string live_json(const Composition &s)
 	return response_json(s, role_flags(flags_dir), port_power(), chip_serial_number());
 }
 
-// audio.Stop: ALSA is let go before the gadget changes (the audio hub lives on the loop thread).
+// audio.Stop: ALSA and a USB camera are let go before the gadget or the role changes (both live on the loop thread).
 std::string stop_audio()
 {
 	std::promise<void> done;
 	auto f = done.get_future();
 	loop::post([&done] {
 		video::audio::stop();
+		video::camera::stop();
 		done.set_value();
 	});
 	f.wait();

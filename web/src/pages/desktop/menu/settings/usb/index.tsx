@@ -288,7 +288,7 @@ export const Usb = ({ part, withMode = true }: { part: UsbPart; withMode?: boole
         </span>
       </Panel>
       {usbDevices.map((name) => {
-        if (name === 'printer' && !status?.costs.printer) return null;
+        if ((name === 'printer' || name === 'webcam') && !status?.costs[name]) return null;
         const blocked = Boolean(draft && status && !canToggleDevice(draft, name, status));
         return (
           <SettingRow

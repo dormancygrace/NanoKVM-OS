@@ -17,7 +17,7 @@ page and **Apply mode**:
 
 | Mode | The port | What shows below the switch |
 | --- | --- | --- |
-| Gadget | A device for the computer: keyboard, mouse, disk, network, serial, audio, printer | The composition |
+| Gadget | A device for the computer: keyboard, mouse, disk, network, serial, audio, printer, webcam | The composition |
 | Host | A host: devices attach to the NanoKVM | The attached devices |
 | Disabled | Unused | Nothing; the composition is kept |
 
@@ -76,16 +76,17 @@ adds audio and still counts as RustDesk's own change. The identity is not
 part of this: it stays what it is.
 
 The expandable manual section controls keyboard, relative mouse, absolute
-pointer, network, storage, ACM, audio and printer individually, and the **HID-only
-compatibility profile (USB 1.1)** switch: older descriptors for firmware and
-hosts that reject the composite device, without network, storage, audio or printer
+pointer, network, storage, ACM, audio, printer and webcam individually, and the
+**HID-only compatibility profile (USB 1.1)** switch: older descriptors for
+firmware and hosts that reject the composite device, without network, storage,
+audio, printer or webcam
 (turning one of those on leaves the profile again). Budget usage follows the
 draft. Only additions that exceed either limit are disabled; already-selected
 functions can always be removed. Over-budget drafts cannot be applied.
 
 For UEFI setup menus that do not recognize the keyboard, disable USB network,
-serial console and audio while using those menus. HID with optional storage
-uses per-interface device classes; enabling any of those three functions
+serial console, audio and webcam while using those menus. HID with optional
+storage uses per-interface device classes; enabling any of those functions
 requires the composite IAD class, which some firmware does not recognize.
 
 USB network and serial are **not mutually exclusive**. For example, keyboard +
@@ -127,6 +128,28 @@ PWG Raster and Apple Raster jobs become multipage PDFs,
 and JPEG images are embedded in a PDF. The maximum input and output size is 16 MiB per document. The IPP job
 completes once the tab has received the PDF and requested the download. Browser
 settings control the final save location.
+
+### Use the browser's camera on the computer
+
+Enable **Webcam** in **Settings > USB > Mode** and apply the gadget composition.
+The computer sees a USB camera named **NanoKVM Webcam** (USB Video Class,
+MJPEG, 1280x720 and 640x480 at 30 or 15 frames per second) with no driver to
+install. It uses one isochronous IN endpoint: the default KVM preset plus the
+webcam uses 5 IN / 4 OUT.
+
+In the remote desktop, an administrator turns on **Webcam > Send this
+browser's camera** and picks the camera; both choices are kept in the browser.
+The browser opens the camera only while an application on the computer uses
+it, at the size and rate the application chose, and closes it again when the
+application stops. Until frames arrive, and whenever the browser stops sending,
+the computer gets a plain grey picture, so applications never see the camera
+disappear. One browser sends at a time: turning the webcam on in another
+browser takes it over.
+
+The browser compresses the frames; NanoKVM forwards them without decoding.
+Browsers allow the camera only on HTTPS pages. Chromium-based browsers keep
+the full frame rate while the tab is in the background or the window is
+covered; other browsers may send fewer frames then.
 
 ### USB identity
 
@@ -219,7 +242,8 @@ the folder picker only reports paths containing files. Each request mounts
 and unmounts the image, about 0.1 s per small file.
 
 The admin-only `PUT /api/vm/device/virtual` requires all seven explicit boolean
-fields, `mode` (`normal` or `hid-only`) and the `revision` returned by GET; an
+fields, `mode` (`normal` or `hid-only`) and the `revision` returned by GET;
+optional `printer` and `webcam` booleans (omitted keeps them as they are); an
 optional `userDisk` boolean turns the user disk on or off (omitted keeps it; on
 needs the virtual disk and an existing image); an optional `identity` object (`vendorId`, `productId`, `manufacturer`,
 `product`, `serialNumber`; an empty field is the factory value, the chip UID
@@ -233,7 +257,7 @@ composition without any function turns USB off)
 before changing flags. Revision comparison and application hold both HID locks.
 The legacy POST toggle endpoint remains available for older clients.
 
-Application snapshots the ten boot flags, the USB and storage identity files, the user
+Application snapshots the eleven boot flags, the USB and storage identity files, the user
 disk marker and the installed profile, performs one stop/start, checks the
 bound controller, the selected configfs links, the third LUN and the identity
 the gadget presents, and restores the previous files and composition on
@@ -308,6 +332,7 @@ not included below.
 | CDC ACM serial | 2 | 1 | Bulk data plus notification IN endpoint |
 | USB printer | 2 | 2 | Two IPP-over-USB interfaces sharing one browser receiver |
 | USB audio (UAC1) | 0 | 1 | Adaptive speaker, host volume and mute on endpoint zero |
+| Webcam (UVC) | 1 | 0 | Isochronous MJPEG stream, one 1024-byte packet every 250 µs (4 MB/s); no interrupt endpoint, controls on endpoint zero |
 
 The normal HID + network + disk composition consumes `6 IN / 5 OUT` and is
 already at the configured IN-FIFO limit. HID + disk + serial also consumes

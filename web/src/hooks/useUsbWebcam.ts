@@ -1,0 +1,275 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+import { usbCompositionChangedEvent } from '@/api/virtual-device.ts';
+import { refreshLiveStatus, subscribeLiveStatus } from '@/lib/live-status.ts';
+import { getBaseUrl } from '@/lib/service.ts';
+
+import type { EncoderIn, EncoderOut } from './webcam-encoder.worker.ts';
+import EncoderWorker from './webcam-encoder.worker.ts?worker&inline';
+
+// The webcam for the computer: this browser's camera, sent as JPEG frames to
+// the UVC function of the USB gadget (server-cpp/src/usb/webcam.hpp). The
+// camera runs only while the computer streams, at the size and rate it chose.
+
+const preferenceKey = 'nanokvm.usb-webcam';
+const quality = 0.8;
+
+export type WebcamState =
+  | { kind: 'off' }
+  | { kind: 'connecting' }
+  | { kind: 'idle' }
+  | { kind: 'streaming'; width: number; height: number; fps: number };
+
+export type WebcamError = 'insecure' | 'denied' | 'camera' | 'connection' | 'taken';
+
+function readPreference(): { enabled: boolean; deviceId: string } {
+  try {
+    const value = JSON.parse(localStorage.getItem(preferenceKey) ?? '{}');
+    return {
+      enabled: value.enabled === true,
+      deviceId: typeof value.deviceId === 'string' ? value.deviceId : ''
+    };
+  } catch {
+    return { enabled: false, deviceId: '' };
+  }
+}
+
+type Session = {
+  socket: WebSocket;
+  // Encodes the frames (webcam-encoder.worker.ts); the page only hands over pictures.
+  encoder: Worker;
+  stream?: MediaStream;
+  reader?: ReadableStreamDefaultReader<VideoFrame>;
+  video?: HTMLVideoElement;
+  timer?: number;
+  // Bumped by every on/off so a camera that opens late is closed again.
+  generation: number;
+};
+
+// Chromium and Safari hand out the camera's frames as they come; elsewhere a
+// hidden video element is sampled at the frame rate.
+type TrackProcessor = new (init: { track: MediaStreamTrack }) => {
+  readable: ReadableStream<VideoFrame>;
+};
+const trackProcessor = (globalThis as { MediaStreamTrackProcessor?: TrackProcessor })
+  .MediaStreamTrackProcessor;
+
+function post(s: Session, message: EncoderIn, transfer: Transferable[] = []) {
+  s.encoder.postMessage(message, transfer);
+}
+
+export const useUsbWebcam = () => {
+  const [available, setAvailable] = useState(false);
+  const [wanted, setWanted] = useState(() => readPreference().enabled);
+  const [deviceId, setDeviceId] = useState(() => readPreference().deviceId);
+  const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
+  const [state, setState] = useState<WebcamState>({ kind: 'off' });
+  const [error, setError] = useState<WebcamError | ''>('');
+  const session = useRef<Session | undefined>(undefined);
+  const deviceRef = useRef(deviceId);
+  deviceRef.current = deviceId;
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(preferenceKey, JSON.stringify({ enabled: wanted, deviceId }));
+    } catch {
+      /* Storage may be unavailable. */
+    }
+  }, [wanted, deviceId]);
+
+  useEffect(() => {
+    const refresh = () => void refreshLiveStatus({ force: true });
+    const unsubscribe = subscribeLiveStatus((live) => {
+      if (!live) return;
+      setAvailable(Boolean(live.usb?.webcam));
+    });
+    window.addEventListener(usbCompositionChangedEvent, refresh);
+    return () => {
+      unsubscribe();
+      window.removeEventListener(usbCompositionChangedEvent, refresh);
+    };
+  }, []);
+
+  const listDevices = useCallback(async () => {
+    if (!navigator.mediaDevices?.enumerateDevices) return;
+    const all = await navigator.mediaDevices.enumerateDevices();
+    setDevices(all.filter((d) => d.kind === 'videoinput' && d.deviceId));
+  }, []);
+
+  useEffect(() => {
+    void listDevices();
+    navigator.mediaDevices?.addEventListener?.('devicechange', listDevices);
+    return () => navigator.mediaDevices?.removeEventListener?.('devicechange', listDevices);
+  }, [listDevices]);
+
+  const stopCamera = useCallback((s: Session) => {
+    s.generation++;
+    window.clearInterval(s.timer);
+    s.timer = undefined;
+    void s.reader?.cancel().catch(() => {});
+    s.reader = undefined;
+    s.stream?.getTracks().forEach((track) => track.stop());
+    s.stream = undefined;
+    if (s.video) s.video.srcObject = null;
+    s.video = undefined;
+    post(s, { type: 'stop' });
+  }, []);
+
+  const startCamera = useCallback(
+    async (s: Session, width: number, height: number, fps: number) => {
+      stopCamera(s);
+      const generation = s.generation;
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: {
+            ...(deviceRef.current ? { deviceId: { exact: deviceRef.current } } : {}),
+            width: { ideal: width },
+            height: { ideal: height },
+            frameRate: { ideal: fps }
+          }
+        });
+      } catch (e) {
+        if (generation !== s.generation) return;
+        setError((e as DOMException)?.name === 'NotAllowedError' ? 'denied' : 'camera');
+        return;
+      }
+      if (generation !== s.generation || session.current !== s) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      // Labels appear once the camera is allowed.
+      void listDevices();
+      s.stream = stream;
+      setError('');
+      const intervalMs = Math.max(1000 / fps, 10);
+      post(s, { type: 'start', width, height, intervalMs, quality });
+      const track = stream.getVideoTracks()[0];
+      if (trackProcessor && track) {
+        const reader = new trackProcessor({ track }).readable.getReader();
+        s.reader = reader;
+        for (;;) {
+          let next: ReadableStreamReadResult<VideoFrame>;
+          try {
+            next = await reader.read();
+          } catch {
+            return;
+          }
+          if (next.done) return;
+          if (generation !== s.generation) {
+            next.value.close();
+            return;
+          }
+          post(s, { type: 'picture', picture: next.value }, [next.value]);
+        }
+      }
+      const video = document.createElement('video');
+      video.muted = true;
+      video.playsInline = true;
+      video.srcObject = stream;
+      s.video = video;
+      try {
+        await video.play();
+      } catch {
+        /* A muted inline video plays without a gesture; frames are sampled either way. */
+      }
+      if (generation !== s.generation) return;
+      s.timer = window.setInterval(() => {
+        if (video.videoWidth === 0) return;
+        void createImageBitmap(video).then(
+          (picture) => {
+            if (generation !== s.generation) picture.close();
+            else post(s, { type: 'picture', picture }, [picture]);
+          },
+          () => {}
+        );
+      }, intervalMs);
+    },
+    [listDevices, stopCamera]
+  );
+
+  useEffect(() => {
+    if (!available || !wanted) {
+      setState({ kind: 'off' });
+      return;
+    }
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+      setError('insecure');
+      setState({ kind: 'off' });
+      return;
+    }
+    let active = true;
+    let retry: number | undefined;
+    const connect = () => {
+      setState({ kind: 'connecting' });
+      const socket = new WebSocket(getBaseUrl('ws') + '/api/vm/usb/webcam');
+      socket.binaryType = 'arraybuffer';
+      const s: Session = { socket, encoder: new EncoderWorker(), generation: 0 };
+      session.current = s;
+      s.encoder.onmessage = ({ data }: MessageEvent<EncoderOut>) => {
+        if (socket.readyState === WebSocket.OPEN) socket.send(data.data);
+      };
+      socket.onmessage = ({ data }: MessageEvent<string | ArrayBuffer>) => {
+        if (typeof data !== 'string') return;
+        if (data === 'ack') {
+          post(s, { type: 'ack' });
+          return;
+        }
+        if (data === 'off') {
+          stopCamera(s);
+          setState({ kind: 'idle' });
+          return;
+        }
+        const on = /^on (\d+) (\d+) (\d+)$/.exec(data);
+        if (!on) return;
+        const width = +on[1];
+        const height = +on[2];
+        const fps = Math.round(10_000_000 / Math.max(+on[3], 1));
+        setState({ kind: 'streaming', width, height, fps });
+        void startCamera(s, width, height, fps);
+      };
+      socket.onclose = (event) => {
+        stopCamera(s);
+        s.encoder.terminate();
+        if (session.current === s) session.current = undefined;
+        if (!active) return;
+        if (event.code === 4001) {
+          // Another browser has the camera now.
+          setError('taken');
+          setWanted(false);
+          return;
+        }
+        setError('connection');
+        setState({ kind: 'connecting' });
+        retry = window.setTimeout(connect, 4000);
+      };
+    };
+    setError('');
+    connect();
+    return () => {
+      active = false;
+      window.clearTimeout(retry);
+      const s = session.current;
+      session.current = undefined;
+      if (s) {
+        stopCamera(s);
+        s.encoder.terminate();
+        s.socket.onmessage = null;
+        s.socket.onclose = null;
+        s.socket.close();
+      }
+    };
+  }, [available, wanted, startCamera, stopCamera]);
+
+  // A different camera while streaming: reopen at the same size and rate.
+  useEffect(() => {
+    const s = session.current;
+    if (s?.stream && state.kind === 'streaming')
+      void startCamera(s, state.width, state.height, state.fps);
+    // Only a change of camera restarts it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deviceId]);
+
+  return { available, wanted, setWanted, deviceId, setDeviceId, devices, state, error };
+};

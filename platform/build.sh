@@ -20,7 +20,7 @@
 #   native     SOPHGO media libraries, libkvm_mmf and libkvm
 #   tpu        TPU runtime and the programs that run models on it
 #   system     kvm_system board service
-#   tools      devmem, nanokvm_update_edid, EDID profiles, board probe, USB audio,
+#   tools      devmem, nanokvm_update_edid, EDID profiles, board probe, webcam, USB audio,
 #              exfatprogs, lolcat, OpenSSL and zlib-ng (also for the server)
 #   server     NanoKVM-Server (server-cpp) and its helpers
 #   web        web UI
@@ -115,7 +115,7 @@ esac
 # Keep builds inside OUTPUT from finding an enclosing Git checkout.
 export GIT_CEILING_DIRECTORIES=$out
 
-release=7.3.8-nanokvm-os-r1
+release=7.3.8-nanokvm-os-r2
 [ "$kernel_profile" = release ] || release=$release-debug
 # Fixed build times keep identical inputs reproducible. The kernel timestamp
 # is the upstream Linux 7.3.8 release date (00:00 UTC).
@@ -819,7 +819,7 @@ web() {
 }
 
 # Board tools: BusyBox devmem, nanokvm_update_edid and the EDID profiles,
-# nkos-board-probe, usb-audio-capture, lolcat and zlib-ng.
+# nkos-board-probe, nkos-uvc, usb-audio-capture, lolcat and zlib-ng.
 tools() {
     local t=$out/tools e py=$host/python3
     rm -rf "$t" "${img:?}/tools"
@@ -873,6 +873,8 @@ tools() {
     python3 "$repo/scripts/nanokvm_cpu_profile.py" userspace --record "$t/cpu-profile.json" --compiler "${cross}gcc"
     "${cross}gcc" "${cpu_flags[@]}" -static -Wall -Wextra -Werror "$repo/firmware/boards/nkos-board-probe.c" -o "$t/nkos-board-probe"
     "${cross}strip" -o "$img/tools/nkos-board-probe" "$t/nkos-board-probe"
+    "${cross}gcc" "${cpu_flags[@]}" -static -Wall -Wextra -Werror "$repo/firmware/services/nkos-uvc.c" -o "$t/nkos-uvc"
+    "${cross}strip" -o "$img/tools/nkos-uvc" "$t/nkos-uvc"
 
     # mkfs.exfat links the device's libblkid, available as a shared library.
     local b exf

@@ -6,7 +6,8 @@ export const usbDevices = [
   'disk',
   'serial',
   'audio',
-  'printer'
+  'printer',
+  'webcam'
 ] as const;
 export type UsbDevice = (typeof usbDevices)[number];
 export type UsbComposition = Record<UsbDevice, boolean> & {
@@ -118,7 +119,14 @@ export function identityProblem(identity: UsbIdentity): 'id' | 'string' | 'seria
 }
 
 const hid = { keyboard: true, relative: true, absolute: true };
-const none = { network: false, disk: false, serial: false, audio: false, printer: false };
+const none = {
+  network: false,
+  disk: false,
+  serial: false,
+  audio: false,
+  printer: false,
+  webcam: false
+};
 /*
  * Starting points, in the order shown. The first one is what a fresh install
  * runs (three HID functions and the virtual disk without media), so a new
@@ -163,7 +171,8 @@ export const usbPresets: { id: string; composition: UsbComposition }[] = [
 ];
 
 // The HID-only compatibility profile (USB 1.1 descriptors) has no network,
-// disk or audio; it is a property of a composition, not a preset.
+// disk, audio, printer or webcam; it is a property of a composition, not a
+// preset.
 export function setCompatibilityProfile(
   composition: UsbComposition,
   enabled: boolean
@@ -175,7 +184,8 @@ export function setCompatibilityProfile(
     network: false,
     disk: false,
     audio: false,
-    printer: false
+    printer: false,
+    webcam: false
   };
 }
 
@@ -226,7 +236,12 @@ export function toggleDevice(composition: UsbComposition, name: UsbDevice): UsbC
   const enabled = !composition[name];
   // Network/storage additions select the normal profile without a separate mode switch.
   const mode =
-    enabled && (name === 'network' || name === 'disk' || name === 'audio' || name === 'printer')
+    enabled &&
+    (name === 'network' ||
+      name === 'disk' ||
+      name === 'audio' ||
+      name === 'printer' ||
+      name === 'webcam')
       ? 'normal'
       : composition.mode;
   return { ...composition, mode, [name]: enabled };
@@ -246,6 +261,7 @@ export function normalizeUsbStatus(status: UsbStatus): UsbStatus {
   return {
     ...status,
     printer: status.printer ?? false,
+    webcam: status.webcam ?? false,
     audio: status.audio ?? false,
     keyboard: status.keyboard ?? status.hid,
     relative: status.relative ?? status.hid,

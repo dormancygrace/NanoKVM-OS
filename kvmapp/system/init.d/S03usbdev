@@ -46,6 +46,8 @@ set_hid_wakeup(){
 reset_usb_config_links(){
     _gadget=$1
     [ -d "$_gadget" ] || return 0
+    # Unbinding waits until the webcam's video node is closed.
+    if [ -d /run/nkos-uvc ]; then /usr/libexec/nanokvm/usb-uvc stop || return 1; fi
     # Linux returns ENODEV if an already-unbound gadget is unbound again.
     if [ -n "$(cat "$_gadget/UDC")" ]; then
         echo '' > "$_gadget/UDC" || return 1
@@ -81,6 +83,53 @@ storage_inquiry() {
     _storage_vendor=$(storage_value vendor 8 NanoKVM)
     _storage_product=$(storage_value "$1" 16 "$2")
     printf '%-8s%-16s0520\n' "$_storage_vendor" "$_storage_product"
+}
+
+# One MJPEG frame size at 30 and 15 frames per second. The kernel refuses
+# changes to a frame once its format is linked, so a kept frame stays as made.
+uvc_frame() {
+    _fr=$1/streaming/mjpeg/m/$2
+    [ ! -d "$_fr" ] || return 0
+    mkdir -p "$_fr" || return 1
+    echo "$3" > "$_fr/wWidth" || return 1
+    echo "$4" > "$_fr/wHeight" || return 1
+    echo $(( $3 * $4 )) > "$_fr/dwMaxVideoFrameBufferSize" || return 1
+    echo $(( $3 * $4 * 15 )) > "$_fr/dwMinBitRate" || return 1
+    echo $(( $3 * $4 * 16 * 30 )) > "$_fr/dwMaxBitRate" || return 1
+    printf '333333\n666666\n' > "$_fr/dwFrameInterval" || return 1
+    echo 333333 > "$_fr/dwDefaultFrameInterval" || return 1
+}
+
+# The webcam function: no camera controls and no interrupt endpoint, MJPEG
+# 1280x720 and 640x480, 1024-byte isochronous packets every 250 us (4 MB/s).
+setup_uvc() {
+    _f=$1
+    mkdir -p "$_f" || return 1
+    printf '%s' "NanoKVM Webcam" > "$_f/function_name" || return 1
+    echo 0 > "$_f/control/enable_interrupt_ep" || return 1
+    echo 1024 > "$_f/streaming_maxpacket" || return 1
+    echo 0 > "$_f/streaming_maxburst" || return 1
+    # One 1024-byte packet every 250 us (4 MB/s). f_uvc spreads a frame over
+    # one packet slot per request and keeps up to that many requests plus 32
+    # queued; the DWC2 isochronous descriptor ring has 256 entries and drops
+    # what does not fit. 1/30 s at 250 us is 134 requests; nkos-uvc sets that
+    # interval for every rate it offers.
+    echo 2 > "$_f/streaming_interval" || return 1
+    # The kernel's defaults announce auto-exposure and brightness, which
+    # nkos-uvc does not implement.
+    printf '0\n0\n0\n' > "$_f/control/terminal/camera/default/bmControls" || return 1
+    printf '0\n0\n' > "$_f/control/processing/default/bmControls" || return 1
+    mkdir -p "$_f/control/header/h" || return 1
+    for _c in fs ss; do
+        [ -L "$_f/control/class/$_c/h" ] || ln -s "$_f/control/header/h" "$_f/control/class/$_c/h" || return 1
+    done
+    uvc_frame "$_f" 720p 1280 720 || return 1
+    uvc_frame "$_f" 480p 640 480 || return 1
+    mkdir -p "$_f/streaming/header/h" || return 1
+    [ -L "$_f/streaming/header/h/m" ] || ln -s "$_f/streaming/mjpeg/m" "$_f/streaming/header/h/m" || return 1
+    for _c in fs hs ss; do
+        [ -L "$_f/streaming/class/$_c/h" ] || ln -s "$_f/streaming/header/h" "$_f/streaming/class/$_c/h" || return 1
+    done
 }
 
 start_usb_dev(){
@@ -124,7 +173,8 @@ start_usb_dev(){
         [ ! -e "$conf/usb.rndis0" ] &&
         [ ! -e "$conf/usb.disk0" ] &&
         [ ! -e "$conf/usb.printer" ] &&
-        [ ! -e "$conf/usb.audio" ]; then
+        [ ! -e "$conf/usb.audio" ] &&
+        [ ! -e "$conf/usb.webcam" ]; then
         mkdir -p /sys/kernel/config/usb_gadget/g0/configs/c.1 \
             /sys/kernel/config/usb_gadget/g0/functions/hid.GS0 \
             /sys/kernel/config/usb_gadget/g0/functions/hid.GS1 \
@@ -182,12 +232,13 @@ start_usb_dev(){
         echo 0x1009 > idProduct
     fi
 
-    # NCM, CDC ACM and our UAC1 function have Interface Association Descriptors.
-    # HID and storage alone use interface classes; claiming IAD for them keeps
-    # some UEFI implementations from matching the boot keyboard as console input.
-    # Rewrite all three fields: g0 survives live composition changes.
+    # NCM, CDC ACM, our UAC1 function and UVC have Interface Association
+    # Descriptors. HID and storage alone use interface classes; claiming IAD
+    # for them keeps some UEFI implementations from matching the boot keyboard
+    # as console input. Rewrite all three fields: g0 survives live composition
+    # changes.
     if [ -e "$conf/usb.ncm" ] || [ -e "$conf/usb.rndis0" ] ||
-       [ -e "$conf/usb.acm" ] || [ -e "$conf/usb.audio" ]; then
+       [ -e "$conf/usb.acm" ] || [ -e "$conf/usb.audio" ] || [ -e "$conf/usb.webcam" ]; then
         echo 0xEF > bDeviceClass
         echo 0x02 > bDeviceSubClass
         echo 0x01 > bDeviceProtocol
@@ -451,6 +502,14 @@ start_usb_dev(){
         for i in 0 1; do ln -s "functions/ffs.ipp$i" configs/c.1/ || return 1; done
     fi
 
+    # The webcam for the computer: the browser's camera as a UVC camera with
+    # MJPEG frames, one isochronous IN endpoint. Linked last to keep the
+    # other interface numbers; usb-uvc starts nkos-uvc after the bind.
+    if [ -e "$conf/usb.webcam" ]; then
+        setup_uvc functions/uvc.0 || return 1
+        ln -s functions/uvc.0 configs/c.1/ || return 1
+    fi
+
     # An empty composition means USB disconnected, not an empty enumerated device.
     _has_function=0
     for _link in configs/c.1/*; do
@@ -461,9 +520,11 @@ start_usb_dev(){
         return 0
     fi
     ls /sys/class/udc/ | cat > UDC
+    if [ -L configs/c.1/uvc.0 ]; then /usr/libexec/nanokvm/usb-uvc start || return 1; fi
 }
 
 stop_usb_dev(){
+    if [ -d /run/nkos-uvc ]; then /usr/libexec/nanokvm/usb-uvc stop || return 1; fi
     if [ -n "$(cat /sys/kernel/config/usb_gadget/g0/UDC)" ]; then
         echo '' > /sys/kernel/config/usb_gadget/g0/UDC || return 1
     fi
@@ -488,9 +549,13 @@ restart_usb_dev(){
         stop_usb_dev
         return $?
     fi
+    if [ -d /run/nkos-uvc ]; then /usr/libexec/nanokvm/usb-uvc stop || return 1; fi
     echo > /sys/kernel/config/usb_gadget/g0/UDC
     sleep 1
     ls /sys/class/udc/ | cat > /sys/kernel/config/usb_gadget/g0/UDC
+    if [ -L /sys/kernel/config/usb_gadget/g0/configs/c.1/uvc.0 ]; then
+        /usr/libexec/nanokvm/usb-uvc start || return 1
+    fi
     echo "USB Restart OK!"
 }
 

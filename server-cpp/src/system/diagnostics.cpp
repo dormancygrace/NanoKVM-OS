@@ -403,7 +403,8 @@ void usb_status(Snapshot &s)
 	std::pair<const char *, bool> devices[] = {{"keyboard", c.keyboard}, {"relative mouse", c.relative},
 	                                           {"absolute mouse", c.absolute}, {"network", c.network},
 	                                           {"disk", c.disk},          {"serial", c.serial},
-	                                           {"audio", c.audio}, {"printer", c.printer}};
+	                                           {"audio", c.audio}, {"printer", c.printer},
+	                                           {"webcam", c.webcam}};
 	for (auto [name, on] : devices)
 		if (on) s.usb_selected.emplace_back(name);
 	if (s.usb_role != "gadget" || usb::empty(c)) {
@@ -572,7 +573,7 @@ Out report(const Snapshot &s)
 		"nanokvm-storage", "nanokvm-modules", "nanokvm-board", "nanokvm-network", "nanokvm-app", "nanokvm-usb",
 		"nanokvm-ssh",     "chronyd",         "dnsmasq",       "tailscaled",      "netbird",     "zerotier-one",  "openvpn client"};
 	static const std::set<std::string_view> usb_names = {"keyboard", "relative mouse", "absolute mouse", "network",
-	                                                     "disk",     "serial",         "audio", "printer"};
+	                                                     "disk",     "serial",         "audio", "printer", "webcam"};
 	Out versions = Out::object();
 	versions.set("Application", Out::str(safe_scalar(s.application)));
 	versions.set("Image", Out::str(safe_scalar(s.image)));

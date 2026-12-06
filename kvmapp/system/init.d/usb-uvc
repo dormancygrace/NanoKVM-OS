@@ -1,0 +1,40 @@
+#!/bin/sh
+# The webcam for the computer (UVC function uvc.0): nkos-uvc owns the
+# function's video node. The kernel keeps the whole composite device off the
+# bus until a program holds that node, and unbinding the gadget waits until
+# the node is closed. S03usbdev starts this after it binds the gadget and
+# stops it before it unbinds.
+set -eu
+run=/run/nkos-uvc
+service=/usr/libexec/nanokvm/nkos-uvc
+
+alive() {
+    [ -f "$run/pid" ] || return 1
+    read -r pid < "$run/pid"
+    case "$pid" in ''|*[!0-9]*) return 1 ;; esac
+    [ "$(readlink "/proc/$pid/exe")" = "$service" ] || [ "$(readlink "/proc/$pid/exe")" = "$service (deleted)" ]
+}
+
+stop() {
+    if alive; then
+        kill "$pid"
+        tries=0
+        while alive; do
+            [ "$tries" -lt 60 ] || return 1
+            sleep 0.05
+            tries=$((tries + 1))
+        done
+    fi
+    rm -f "$run/pid"
+    rmdir "$run" 2>/dev/null || :
+}
+
+case "${1:-}" in
+    stop) stop ;;
+    start)
+        if alive; then exit 0; fi
+        mkdir -p "$run"
+        "$service" </dev/null >/dev/null 2>&1 &
+        echo "$!" > "$run/pid" ;;
+    *) exit 2 ;;
+esac

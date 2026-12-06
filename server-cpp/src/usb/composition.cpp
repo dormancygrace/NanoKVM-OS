@@ -290,7 +290,8 @@ void add_routes(http::Router &router)
 	router.add("POST", "/api/vm/device/virtual", auth::guarded([](http::Request &req, http::Response &res) {
 		std::string device;
 		if (!bind_device(req.body, device)) return api::err(res, -1, "invalid argument");
-		if (device != "network" && device != "disk" && device != "serial" && device != "audio" && device != "printer")
+		if (device != "network" && device != "disk" && device != "serial" && device != "audio" && device != "printer" &&
+		    device != "webcam")
 			return api::err(res, -2, "invalid arguments");
 		http::defer(req, res, [device](http::Response &out) {
 			std::lock_guard lock(storage::gadget_mutex());
@@ -327,6 +328,7 @@ void add_routes(http::Router &router)
 			Composition current = live();
 			// An older client sends no identity: it keeps the one in place.
 			candidate.printer = r.printer.value_or(current.printer && candidate.mode != "hid-only");
+			candidate.webcam = r.webcam.value_or(current.webcam && candidate.mode != "hid-only");
 			if (auto e = validate(candidate); !e.empty()) return api::err(out, -4, e);
 			if (!r.identity) candidate.identity = current.identity;
 			if (!r.storage_identity) candidate.storage_identity = current.storage_identity;

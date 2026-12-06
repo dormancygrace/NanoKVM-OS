@@ -48,6 +48,24 @@
     "reset": "Reset to default",
     "failed": "The camera did not answer. Try again."
   },
+  "webcam": {
+    "title": "Webcam",
+    "send": "Send this browser's camera",
+    "camera": "Camera",
+    "defaultCamera": "Default camera",
+    "cameraNumber": "Camera {{number}}",
+    "streaming": "The computer is using the camera: {{width}}x{{height}}, {{fps}} fps",
+    "idle": "Ready. The camera turns on when an application on the computer opens it.",
+    "connecting": "Connecting to the webcam",
+    "hint": "The computer sees a USB camera named NanoKVM Webcam. It shows grey while this browser sends nothing.",
+    "errors": {
+      "insecure": "Browsers allow the camera only on HTTPS pages. Open the NanoKVM over HTTPS.",
+      "denied": "The browser blocked the camera. Allow it for this site and turn the webcam on again.",
+      "camera": "The camera could not be opened. Choose another camera or close the application using it.",
+      "connection": "Webcam connection lost. Reconnecting.",
+      "taken": "Another browser is sending its camera now."
+    }
+  },
   "inputConnection": {
     "idle": "Control channel idle",
     "connecting": "Connecting to control channel",
@@ -1926,6 +1944,10 @@
         "printer": {
           "title": "USB printer",
           "description": "Receive documents from the connected computer over IPP-over-USB."
+        },
+        "webcam": {
+          "title": "Webcam",
+          "description": "Present this browser's camera to the connected computer as a USB camera (MJPEG, up to 1280x720)"
         }
       },
       "storageIdentity": {

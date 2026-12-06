@@ -1,0 +1,19 @@
+Subject: Skip the incomplete-response warning for marked SSE streams
+
+The async close path releases mux_stream_immortal before checking the
+final HTTP/2 state. The HTTP SSE flag still identifies these responses
+when the server aborts the stream. Keep the diagnostic for ordinary HTTP.
+
+diff --git a/lib/sansio/h2/http2.c b/lib/sansio/h2/http2.c
+--- a/lib/sansio/h2/http2.c
++++ b/lib/sansio/h2/http2.c
+@@ -178,7 +178,8 @@
+ 	 */
+ 	if (s == LWS_H2_STATE_CLOSED &&
+ 	    wsi->http.sent_response_headers && !wsi->h2.send_END_STREAM &&
+-	    !wsi->mux_stream_immortal && lwsi_role_server(wsi) &&
++	    !wsi->http_carries_sse && !wsi->mux_stream_immortal &&
++	    lwsi_role_server(wsi) &&
+ #if defined(LWS_ROLE_WS)
+ 	    !lwsi_role_ws(wsi) &&
+ #endif

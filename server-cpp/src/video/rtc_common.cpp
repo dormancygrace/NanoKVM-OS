@@ -103,7 +103,7 @@ void trim_to(rtc::Description::Media &media, int pt, const std::optional<std::st
              const std::string &cname, const std::string &stream)
 {
 	for (int other : media.payloadTypes())
-		if (other != pt) media.removeFormat(std::to_string(other));
+		if (other != pt) media.removeRtpMap(other);
 	if (fmtp) {
 		if (auto *map = media.rtpMap(pt)) {
 			map->fmtps.clear();

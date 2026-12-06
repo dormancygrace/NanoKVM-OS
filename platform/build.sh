@@ -311,6 +311,8 @@ toolchain() {
     diff <(grep '^CONFIG_' "$repo/firmware/buildroot/board/busybox-initramfs.config") \
         <(grep '^CONFIG_' "$bo"/build/busybox-*/.config) ||
         { echo "BusyBox configuration differs from board/busybox-initramfs.config" >&2; return 1; }
+    # CI drops Buildroot's build directory before initramfs packaging.
+    sed 's|.*/||' "$bo"/build/busybox-*/busybox.links > "$bo/busybox.applets"
     python3 "$repo/scripts/nanokvm_cpu_profile.py" userspace --record "$bo/cpu-profile.json" --compiler "${cross}gcc"
     # License texts and manifest of the target packages (the initramfs
     # userland and C library), collected while the build directories exist.
@@ -611,9 +613,9 @@ initramfs() {
     done
     # Every BusyBox link, and every applet /init calls as "busybox NAME", is an
     # applet of this BusyBox.
-    for applet in $(awk '$1 == "slink" && $3 == "busybox" { sub("^/", "", $2); print $2 }' "$i/initramfs.list") \
-        $(grep -o 'busybox [a-z_]*' "$here/boot/init" | cut -d' ' -f2 | sort -u); do
-        grep -q "/$applet\$" "$bo"/build/busybox-*/busybox.links ||
+    for applet in $(awk '$1 == "slink" && $3 == "busybox" { print substr($2, 2) }' "$i/initramfs.list") \
+        $(grep -oE 'busybox [[:alnum:]_.-]+' "$here/boot/init" | cut -d' ' -f2 | sort -u); do
+        grep -Fxq -- "$applet" "$bo/busybox.applets" ||
             { echo "initramfs BusyBox has no applet $applet" >&2; return 1; }
     done
     "$kbuild/usr/gen_init_cpio" -t 0 "$i/initramfs.list" > "$i/initramfs.cpio"

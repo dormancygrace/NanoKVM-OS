@@ -31,6 +31,8 @@ BR2_PACKAGE_BUSYBOX=y
 # The initramfs userland is two static programs: this BusyBox and fsck.f2fs.
 BR2_PACKAGE_BUSYBOX_CONFIG="$(BR2_EXTERNAL_NANOKVM_PATH)/board/busybox-initramfs.config"
 BR2_PACKAGE_F2FS_TOOLS=y
+# mkfs.exfat links the shared libblkid in the target sysroot.
+BR2_PACKAGE_UTIL_LINUX_LIBBLKID=y
 BR2_PACKAGE_HOST_DTC=y
 BR2_PACKAGE_HOST_KMOD=y
 BR2_PACKAGE_HOST_PATCHELF=y

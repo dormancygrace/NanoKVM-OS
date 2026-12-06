@@ -101,7 +101,7 @@ BUILDROOT_FEATURES = {
     'HOST_UBOOT_TOOLS_FIT_SUPPORT',
 }
 BUILDROOT_RECIPES = {
-    'BUSYBOX': 'busybox', 'F2FS_TOOLS': 'f2fs-tools',
+    'BUSYBOX': 'busybox', 'F2FS_TOOLS': 'f2fs-tools', 'UTIL_LINUX_LIBBLKID': 'util-linux',
     'HOST_LZ4': 'lz4', 'HOST_DTC': 'dtc', 'HOST_KMOD': 'kmod', 'HOST_PATCHELF': 'patchelf',
     'HOST_PYTHON3': 'python3', 'HOST_UBOOT_TOOLS': 'uboot-tools', 'HOST_ZSTD': 'zstd',
     'HOST_CMAKE': 'cmake', 'HOST_DOSFSTOOLS': 'dosfstools', 'HOST_MTOOLS': 'mtools',

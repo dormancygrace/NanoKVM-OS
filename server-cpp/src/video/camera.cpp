@@ -205,6 +205,11 @@ enum class H264Profile { none, constrained_baseline, baseline, main, extended, h
 struct ProfileLevel {
 	H264Profile profile = H264Profile::none;
 	unsigned level = 0;  // level_idc times two, so that level 1b (between 1 and 1.1) has a place: 21
+
+	bool accepts(ProfileLevel stream) const
+	{
+		return profile != H264Profile::none && profile == stream.profile && level >= stream.level;
+	}
 };
 
 ProfileLevel profile_level(std::string_view hex)
@@ -542,7 +547,7 @@ struct Viewer : http::WsHandler, std::enable_shared_from_this<Viewer> {
 	std::shared_ptr<rtc::PeerConnection> pc;
 	std::shared_ptr<rtc::Track> track;
 	bool offered = false, answered = false, enrolled = false, done = false;
-	H264Profile profile = H264Profile::none;  // the sub-profile answered
+	ProfileLevel negotiated;  // the profile and level sent in the SDP answer
 	bool key_wanted = true;
 	std::int64_t first_us = -1;
 	std::uint32_t base = rtc_common::random_u32(), last_ts = 0;
@@ -593,7 +598,8 @@ struct Viewer : http::WsHandler, std::enable_shared_from_this<Viewer> {
 	void frame(const unsigned char *data, std::size_t size, std::int64_t us, bool key, bool has_sps, bool has_pps)
 	{
 		if (done || !track) return;
-		if (!engine.profile.empty() && profile_level(engine.profile).profile != profile) return finish();
+		if (engine.profile.empty()) return;  // a reopened capture has yet to provide its SPS
+		if (!negotiated.accepts(profile_level(engine.profile))) return finish();
 		std::string with_sets;
 		if (key_wanted) {
 			if (!key) return;
@@ -689,8 +695,7 @@ struct Viewer : http::WsHandler, std::enable_shared_from_this<Viewer> {
 	{
 		if (done || answered) return;
 		answered = true;
-		auto camera = profile_level(engine.profile);
-		profile = camera.profile;
+		negotiated = profile_level(engine.profile);
 		bool asymmetry = false;
 		int best = 0;
 		try {
@@ -701,11 +706,11 @@ struct Viewer : http::WsHandler, std::enable_shared_from_this<Viewer> {
 				if (!media || (*media)->type() != "video") continue;
 				auto reciprocated = (*media)->reciprocate();
 				auto pt = rtc_common::find_payload(reciprocated, "H264", [&](const std::string &fmtp) {
-					if (profile == H264Profile::none || fmtp.find("packetization-mode=1") == std::string::npos) return 0;
+					if (fmtp.find("packetization-mode=1") == std::string::npos) return 0;
 					auto at = fmtp.find("profile-level-id=");
 					if (at == std::string::npos) return 0;
 					auto offered = profile_level(std::string_view(fmtp).substr(at + 17));
-					if (offered.profile != profile || offered.level < camera.level) return 0;
+					if (!offered.accepts(negotiated)) return 0;
 					int rank = 1 + static_cast<int>(offered.level);
 					// The best ranked payload is the one answered; its asymmetry flag goes with it.
 					if (rank > best) {
@@ -951,6 +956,7 @@ void opened(const std::shared_ptr<Capture> &c, std::uint64_t generation)
 	}
 	engine.error.clear();
 	engine.have_sequence = false;
+	for (auto &v : viewers) v->key_wanted = true;  // the first frame of the new capture must be independently decodable
 	engine.capture = std::move(*c);
 	log::info("USB camera capture {}x{} at {} fps, {}", engine.capture->format.width, engine.capture->format.height,
 	          engine.capture->format.fps, engine.capture->format.codec);

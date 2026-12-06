@@ -51,6 +51,9 @@ struct Disabled {
 	bool keyboard = false, relative = false, absolute = false;
 };
 
+// As a USB host, and with USB off, the gadget is unbound: there are no device files and no input reaches the computer.
+bool no_gadget() { return exists(std::string(flags_dir) + "/usb.host") || exists(std::string(flags_dir) + "/usb.off"); }
+
 Disabled disabled_functions()
 {
 	bool all = exists(std::string(flags_dir) + "/disable_hid");
@@ -348,10 +351,12 @@ private:
 		relative_.disabled = d.relative;
 		absolute_.disabled = d.absolute;
 		absolute_.report_id = absolute_has_report_ids() ? pointer_report_id : 0;
+		// Without a gadget a missing device file is expected: nothing is opened ahead (a report still tries and fails).
+		bool gadget = !no_gadget();
 		for (auto *dev : devices()) {
 			dev->close();
 			std::string error;
-			if (!dev->disabled && !dev->ensure_open(error)) log::error("open {} failed: {}", dev->path(), error);
+			if (gadget && !dev->disabled && !dev->ensure_open(error)) log::error("open {} failed: {}", dev->path(), error);
 		}
 		if (!mouse_) {
 			keyboard_open = keyboard_.fd >= 0;
@@ -930,8 +935,7 @@ std::vector<std::uint8_t> normalize_mouse_report(std::vector<std::uint8_t> repor
 Functions input_functions()
 {
 	Disabled d = disabled_functions();
-	// As a USB host, and with USB off, the gadget is unbound: no input reaches the computer.
-	if (exists(std::string(flags_dir) + "/usb.host") || exists(std::string(flags_dir) + "/usb.off")) d = {true, true, true};
+	if (no_gadget()) d = {true, true, true};
 	return {!d.keyboard, !d.relative, !d.absolute};
 }
 

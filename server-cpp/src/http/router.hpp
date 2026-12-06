@@ -73,6 +73,10 @@ struct Stream {
 	// the response is then not sent and the connection is dropped instead.
 	void abort();
 	bool closed() const { return closed_; }
+	// A stream without an end (an MJPEG picture stream): it stops only by abort() or the client going away, and its
+	// producer drops a stalled client itself. The server then takes it out of libwebsockets' timeouts and does not
+	// report it as an unfinished response. Set before the response starts.
+	bool endless = false;
 	// Bytes written so far (progress of a slow client).
 	std::uint64_t written() const { return written_; }
 	std::function<void()> on_close;

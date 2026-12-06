@@ -340,6 +340,7 @@ int main(int argc, char **argv)
 		video::audio::stop();
 	});
 	rustdesk::stop();
+	video::webrtc::cleanup();
 	system::atx::stop();
 	input::jiggler::stop();
 	input::hid::stop();

@@ -304,8 +304,15 @@ toolchain() {
     # dosfstools write the SD image.
     BR2_DL_DIR=$dl/buildroot "${make[@]}" toolchain host-dtc host-kmod host-patchelf \
         host-python3 host-uboot-tools host-lz4 host-zstd host-cmake host-f2fs-tools host-mtools \
-        host-dosfstools busybox e2fsprogs f2fs-tools
+        host-dosfstools busybox f2fs-tools
     [ "$("${cross}gcc" -dumpfullversion)" = 16.2.0 ]
+    # The BusyBox configuration is complete: oldconfig and Buildroot's fixups
+    # must leave it as committed, or an applet came or went unnoticed.
+    diff <(grep '^CONFIG_' "$repo/firmware/buildroot/board/busybox-initramfs.config") \
+        <(grep '^CONFIG_' "$bo"/build/busybox-*/.config) ||
+        { echo "BusyBox configuration differs from board/busybox-initramfs.config" >&2; return 1; }
+    # CI drops Buildroot's build directory before initramfs packaging.
+    sed 's|.*/||' "$bo"/build/busybox-*/busybox.links > "$bo/busybox.applets"
     python3 "$repo/scripts/nanokvm_cpu_profile.py" userspace --record "$bo/cpu-profile.json" --compiler "${cross}gcc"
     # License texts and manifest of the target packages (the initramfs
     # userland and C library), collected while the build directories exist.
@@ -580,9 +587,9 @@ initramfs() {
     local i=$out/initramfs
     rm -rf "$i"
     mkdir -p "$i" "$img"
-    # Buildroot strips and removes build-directory RPATHs only in a full
-    # build; do the same for the copies that go into the initramfs.
-    local type name src rest file lib
+    # Buildroot strips only in a full build; strip the copies that go into
+    # the initramfs.
+    local type name src rest file applet
     sed -e "s|@TARGET@|$bo/target|g" -e "s|@BOOT@|$here/boot|g" "$here/boot/initramfs.list" |
     while read -r type name src rest; do
         case $type in ''|'#'*) continue ;; esac
@@ -590,19 +597,26 @@ initramfs() {
             mkdir -p "$i/root${name%/*}"
             cp "$src" "$i/root$name"
             if "${cross}readelf" -h "$i/root$name" > /dev/null 2>&1; then
-                "$host/patchelf" --remove-rpath "$i/root$name"
                 "${cross}strip" --remove-section=.comment --remove-section=.note "$i/root$name"
             fi
             src=$i/root$name
         fi
         echo "$type $name $src $rest"
     done > "$i/initramfs.list"
-    # Every shared library that the programs need must be in the list.
+    # The initramfs has no /lib: every program must be static.
     for file in $(awk '$1 == "file" { print $3 }' "$i/initramfs.list"); do
         "${cross}readelf" -h "$file" > /dev/null 2>&1 || continue
-        for lib in $("${cross}readelf" -d "$file" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p'); do
-            grep -q "^file /lib/$lib " "$i/initramfs.list" || { echo "initramfs lacks /lib/$lib for $file" >&2; exit 1; }
-        done
+        if "${cross}readelf" -l "$file" | grep -q 'INTERP' || "${cross}readelf" -d "$file" | grep -q '(NEEDED)'; then
+            echo "initramfs program $file is not static" >&2
+            return 1
+        fi
+    done
+    # Every BusyBox link, and every applet /init calls as "busybox NAME", is an
+    # applet of this BusyBox.
+    for applet in $(awk '$1 == "slink" && $3 == "busybox" { print substr($2, 2) }' "$i/initramfs.list") \
+        $(grep -oE 'busybox [[:alnum:]_.-]+' "$here/boot/init" | cut -d' ' -f2 | sort -u); do
+        grep -Fxq -- "$applet" "$bo/busybox.applets" ||
+            { echo "initramfs BusyBox has no applet $applet" >&2; return 1; }
     done
     "$kbuild/usr/gen_init_cpio" -t 0 "$i/initramfs.list" > "$i/initramfs.cpio"
     # lz4 legacy format, the one Linux unpacks: it unpacks in half the time of

@@ -235,7 +235,7 @@ Identical hashes show that a build reproduces, not that it works on hardware. Bo
 
 The image contains GPL-licensed code:
 - Linux and its modules, U-Boot, the FSBL (BL2);
-- BusyBox, e2fsprogs, util-linux and f2fs-tools in the initramfs, and the BusyBox `devmem` applet;
+- BusyBox and f2fs-tools in the initramfs, and the BusyBox `devmem` applet;
 - the NanoKVM application (GPL-3.0);
 - Alpine packages.
 

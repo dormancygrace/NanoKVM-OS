@@ -297,7 +297,7 @@ start_usb_dev(){
         echo 0x1009 > idProduct
     fi
 
-    # NCM, CDC ACM, our UAC1 function and UVC have Interface Association
+    # NCM, CDC ACM, our UAC1 functions and UVC have Interface Association
     # Descriptors. HID and storage alone use interface classes; claiming IAD
     # for them keeps some UEFI implementations from matching the boot keyboard
     # as console input. Rewrite all three fields: g0 survives live composition
@@ -534,32 +534,44 @@ start_usb_dev(){
             # See: https://github.com/sipeed/NanoKVM/issues/633
     fi
 
-    # UAC1 host speaker -> local ALSA capture with host volume and mute.
-    # Link last to preserve existing interface numbering.
-    if [ -e $conf/usb.audio ]; then
-        mkdir -p functions/uac1.audio0 || return 1
-        printf "%s" "NanoKVM Audio" > functions/uac1.audio0/function_name || return 1
-        echo 0 > functions/uac1.audio0/p_chmask || return 1
-        echo 3 > functions/uac1.audio0/c_chmask || return 1
-        echo 48000 > functions/uac1.audio0/c_srate || return 1
-        echo 8 > functions/uac1.audio0/req_number || return 1
-        echo 2 > functions/uac1.audio0/c_ssize || return 1
+    # One UAC1 function, "NanoKVM Audio": the computer's speaker (usb.audio,
+    # stereo to the local ALSA capture with host volume and mute) and the
+    # webcam's microphone (usb.webcam, 48 kHz mono from the browser through the
+    # local ALSA playback, no controls), like the microphone of a USB camera.
+    # Linked here with the speaker; with only the microphone, after the webcam,
+    # so that turning the webcam on and off keeps the other interface numbers.
+    if [ -e "$conf/usb.audio" ] || [ -e "$conf/usb.webcam" ]; then
+        _uac=functions/uac1.audio0
+        mkdir -p $_uac || return 1
+        printf "%s" "NanoKVM Audio" > $_uac/function_name || return 1
+        _c=0 _p=0
+        if [ -e "$conf/usb.audio" ]; then _c=3; fi
+        if [ -e "$conf/usb.webcam" ]; then _p=1; fi
+        echo $_c > $_uac/c_chmask || return 1
+        echo $_p > $_uac/p_chmask || return 1
+        echo 48000 > $_uac/c_srate || return 1
+        echo 2 > $_uac/c_ssize || return 1
+        echo 48000 > $_uac/p_srate || return 1
+        echo 2 > $_uac/p_ssize || return 1
+        echo 8 > $_uac/req_number || return 1
+        # Windows names the recording device after the input terminal.
+        printf "%s" "Microphone" > $_uac/p_it_name || return 1
         # Older running kernels need an extra IN endpoint for any Feature Unit.
         # Keep fixed volume there until the new kernel boots.
         _host_controls=0
-        if [ -e functions/uac1.audio0/int_ep_present ]; then
-            echo 0 > functions/uac1.audio0/int_ep_present || return 1
-            _host_controls=1
+        if [ -e $_uac/int_ep_present ]; then
+            echo 0 > $_uac/int_ep_present || return 1
+            [ $_c = 0 ] || _host_controls=1
         fi
-        echo "$_host_controls" > functions/uac1.audio0/c_mute_present || return 1
-        echo "$_host_controls" > functions/uac1.audio0/c_volume_present || return 1
+        echo "$_host_controls" > $_uac/c_mute_present || return 1
+        echo "$_host_controls" > $_uac/c_volume_present || return 1
         # UAC1 volume units are 1/256 dB. Allow attenuation from -60 to 0 dB.
-        echo -15360 > functions/uac1.audio0/c_volume_min || return 1
-        echo 0 > functions/uac1.audio0/c_volume_max || return 1
-        echo 256 > functions/uac1.audio0/c_volume_res || return 1
-        echo 0 > functions/uac1.audio0/p_mute_present || return 1
-        echo 0 > functions/uac1.audio0/p_volume_present || return 1
-        ln -s functions/uac1.audio0 configs/c.1/ || return 1
+        echo -15360 > $_uac/c_volume_min || return 1
+        echo 0 > $_uac/c_volume_max || return 1
+        echo 256 > $_uac/c_volume_res || return 1
+        echo 0 > $_uac/p_mute_present || return 1
+        echo 0 > $_uac/p_volume_present || return 1
+        if [ -e "$conf/usb.audio" ]; then ln -s $_uac configs/c.1/ || return 1; fi
     fi
 
     if [ -e "$conf/usb.printer" ]; then
@@ -568,11 +580,13 @@ start_usb_dev(){
     fi
 
     # The webcam for the computer: the browser's camera as a UVC camera with
-    # MJPEG frames, one isochronous IN endpoint. Linked last to keep the
-    # other interface numbers; usb-uvc starts nkos-uvc after the bind.
+    # MJPEG, H.264 and YUY2 frames, one isochronous IN endpoint, and its
+    # microphone in NanoKVM Audio (above). Linked last to keep the other
+    # interface numbers; usb-uvc starts nkos-uvc after the bind.
     if [ -e "$conf/usb.webcam" ]; then
         setup_uvc functions/uvc.0 || return 1
         ln -s functions/uvc.0 configs/c.1/ || return 1
+        if [ ! -e "$conf/usb.audio" ]; then ln -s functions/uac1.audio0 configs/c.1/ || return 1; fi
     fi
 
     # An empty composition means USB disconnected, not an empty enumerated device.

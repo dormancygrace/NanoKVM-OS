@@ -132,10 +132,14 @@ settings control the final save location.
 ### Use the browser's camera on the computer
 
 Enable **Webcam** in **Settings > USB > Mode** and apply the gadget composition.
-The computer sees a USB camera named **NanoKVM Camera** (USB Video Class) with
-no driver to install. It uses one isochronous IN endpoint: the default KVM
-preset plus the webcam uses 5 IN / 4 OUT. The camera offers the three formats
-common USB cameras offer, so applications that ask for one of them find it:
+The computer sees a USB camera named **NanoKVM Camera** (USB Video Class) and
+a microphone (USB Audio Class 1, 48 kHz, mono, 16-bit) with no driver to
+install. The microphone is part of the **NanoKVM Audio** function, which also
+holds the speaker when **Audio** is on, so the computer shows one audio device
+with both directions. The webcam uses two isochronous IN endpoints, one for
+the picture and one for the sound: the default KVM preset plus the webcam uses
+6 IN / 4 OUT. The camera offers the three formats common USB cameras offer, so
+applications that ask for one of them find it:
 
 | Format | Sizes | Frame rates |
 |--------|-------|-------------|
@@ -153,18 +157,28 @@ first for a device: a computer that saw the webcam under an earlier name keeps
 showing that name until the device is removed in Device Manager.
 
 In the remote desktop, an administrator turns on **Webcam > Send this
-browser's camera** and picks the camera; both choices are kept in the browser.
-The browser opens the camera only while an application on the computer uses
-it, at the size and rate the application chose, and closes it again when the
-application stops. Until frames arrive, and whenever the browser stops sending,
-the computer gets a plain grey picture, so applications never see the camera
-disappear. One browser sends at a time: turning the webcam on in another
-browser takes it over.
+browser's camera and microphone** and picks the camera and the microphone;
+the choices are kept in the browser. Turning the switch on asks the browser
+for both permissions at once. The browser opens the camera only while an
+application on the computer uses it, at the size and rate the application
+chose, and the microphone only while an application records; each closes
+again when its application stops. Until frames and samples arrive, and
+whenever the browser stops sending, the computer gets a plain grey picture
+and silence, so applications never see the devices disappear. One browser
+sends at a time: turning the webcam on in another browser takes it over.
 
 The browser compresses the frames; NanoKVM forwards them without decoding.
 Browsers allow the camera only on HTTPS pages. Chromium-based browsers keep
 the full frame rate while the tab is in the background or the window is
 covered; other browsers may send fewer frames then.
+
+The browser sends the microphone as uncompressed samples (768 kbit/s) with its
+echo cancellation, noise suppression and level control on, so the computer's
+own sound played in the same tab does not come back through the microphone.
+NanoKVM keeps about 40 ms in a buffer to ride out network jitter and follows
+the computer's clock by dropping or repeating single samples. Recording
+applications on the computer may apply their own voice processing: a steady
+test tone can be removed as noise, speech is not.
 
 ### USB identity
 
@@ -347,7 +361,7 @@ not included below.
 | CDC ACM serial | 2 | 1 | Bulk data plus notification IN endpoint |
 | USB printer | 2 | 2 | Two IPP-over-USB interfaces sharing one browser receiver |
 | USB audio (UAC1) | 0 | 1 | Adaptive speaker, host volume and mute on endpoint zero |
-| Webcam (UVC) | 1 | 0 | Isochronous MJPEG, H.264 or YUY2 stream, one 1024-byte packet every 250 µs (4 MB/s); no interrupt endpoint, controls on endpoint zero |
+| Webcam (UVC + UAC1 microphone) | 2 | 0 | Isochronous MJPEG, H.264 or YUY2 stream, one 1024-byte packet every 250 µs (4 MB/s), no interrupt endpoint, controls on endpoint zero; adaptive isochronous 48 kHz mono microphone in the audio function, no controls |
 
 The normal HID + network + disk composition consumes `6 IN / 5 OUT` and is
 already at the configured IN-FIFO limit. HID + disk + serial also consumes

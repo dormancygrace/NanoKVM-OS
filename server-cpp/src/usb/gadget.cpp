@@ -33,8 +33,8 @@ struct Cost {
 // Sorted by name, as Go writes the map.
 const std::vector<std::pair<std::string, Cost>> costs = {
 	{"absolute", {1, 1}}, {"audio", {0, 1}}, {"disk", {1, 1}}, {"hid", {3, 3}},
-	{"keyboard", {1, 1}}, {"network", {2, 1}}, {"printer", {2, 2}}, {"relative", {1, 1}}, {"serial", {2, 1}},
-	{"webcam", {1, 0}},
+	{"keyboard", {1, 1}}, {"network", {2, 1}}, {"printer", {2, 2}}, {"relative", {1, 1}},
+	{"serial", {2, 1}}, {"webcam", {2, 0}},
 };
 Cost cost(const std::string &name)
 {
@@ -745,10 +745,18 @@ std::string verify_composition_at(const std::string &root, const Composition &s)
 	if (bound == empty(s)) return "USB controller binding does not match the composition";
 	auto linked = [&](const char *name) { return is_symlink(root + "/configs/c.1/" + name); };
 	if (linked("hid.GS0") != s.keyboard || linked("hid.GS1") != s.relative || linked("hid.GS2") != s.absolute ||
-	    linked("mass_storage.disk0") != s.disk || linked("acm.GS0") != s.serial || linked("uac1.audio0") != s.audio ||
+	    linked("mass_storage.disk0") != s.disk || linked("acm.GS0") != s.serial || linked("uac1.audio0") != (s.audio || s.webcam) ||
 	    linked("ffs.ipp0") != s.printer || linked("ffs.ipp1") != s.printer || linked("uvc.0") != s.webcam ||
 	    (linked("rndis.usb0") || linked("ncm.usb0")) != s.network)
 		return "USB functions do not match the requested composition";
+	// One UAC1 function: the speaker (capture on the gadget) with audio, the webcam's microphone (playback) with webcam.
+	if (s.audio || s.webcam) {
+		std::string c, p;
+		if (auto e = read_file(root + "/functions/uac1.audio0/c_chmask", c); !e.empty()) return e;
+		if (auto e = read_file(root + "/functions/uac1.audio0/p_chmask", p); !e.empty()) return e;
+		if (gotext::trim_space(c) != (s.audio ? "3" : "0") || gotext::trim_space(p) != (s.webcam ? "1" : "0"))
+			return "USB audio channels do not match the requested composition";
+	}
 	if (s.disk) {
 		if (auto e = verify_storage_identity_at(root, s.storage_identity); !e.empty()) return e;
 		// The user disk is the third LUN of the storage function.

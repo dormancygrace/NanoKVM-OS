@@ -25,6 +25,7 @@ import { useMenuVisibility } from '@/hooks/useMenuVisibility.ts';
 import { useResponsiveDevice } from '@/hooks/useResponsiveDevice.ts';
 import { useUsbAudio } from '@/hooks/useUsbAudio.ts';
 import { useUsbInput } from '@/hooks/useUsbInput.ts';
+import { useUsbMicrophone } from '@/hooks/useUsbMicrophone.ts';
 import { useUsbWebcam } from '@/hooks/useUsbWebcam.ts';
 import { MobileMenuItemProvider } from '@/components/menu-item.tsx';
 import { ThemeToggle } from '@/components/theme-toggle.tsx';
@@ -83,6 +84,7 @@ export const Menu = () => {
   const { account } = useAuth();
   const isAdmin = account.role === 'admin';
   const webcam = useUsbWebcam(isAdmin);
+  const microphone = useUsbMicrophone(isAdmin, webcam.wanted);
   const agentStatus = useAtomValue(agentRuntimeStatusAtom);
   const setAgentStatus = useSetAtom(agentRuntimeStatusAtom);
   const setAgentOpen = useSetAtom(agentChatOpenAtom);
@@ -211,7 +213,9 @@ export const Menu = () => {
       ],
       [
         ...(audio.available ? [<AudioMenu key="audio" audio={audio} />] : []),
-        ...(isAdmin && webcam.available ? [<WebcamMenu key="webcam" webcam={webcam} />] : [])
+        ...(isAdmin && webcam.available
+          ? [<WebcamMenu key="webcam" webcam={webcam} microphone={microphone} />]
+          : [])
       ],
       [
         ...(usbInput.available ? [<Control key="control" />, <HostOsControl key="host-os" />] : []),

@@ -92,8 +92,10 @@ std::optional<std::string> capture_card()
 		while (!id.empty() && (id.back() == ' ' || id.back() == '\n' || id.back() == '\t')) id.pop_back();
 		if (id != "UAC1Gadget") continue;
 		std::string number = name.substr(4);
+		// The speaker captures; a card with the webcam's microphone alone only plays.
+		struct stat st{};
 		if (!number.empty() && number.size() <= 3 && number.find_first_not_of("0123456789") == std::string::npos &&
-		    std::stoi(number) < 256) {
+		    std::stoi(number) < 256 && ::stat(("/sys/class/sound/pcmC" + number + "D0c").c_str(), &st) == 0) {
 			found = number;
 			break;
 		}

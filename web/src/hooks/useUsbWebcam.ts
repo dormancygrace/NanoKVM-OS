@@ -284,5 +284,15 @@ export const useUsbWebcam = (admin: boolean) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [deviceId]);
 
-  return { available, wanted, setWanted, deviceId, setDeviceId, devices, state, error };
+  return {
+    available,
+    wanted,
+    setWanted,
+    deviceId,
+    setDeviceId,
+    devices,
+    listDevices,
+    state,
+    error
+  };
 };

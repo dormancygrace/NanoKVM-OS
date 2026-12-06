@@ -1,5 +1,6 @@
 // USB host speaker capture (or, with --mic, a USB microphone) -> 20 ms length-prefixed Opus packets on stdout.
 // The encoder runs on the SoC's small core (/dev/nanokvm-opus, nanokvm_c906l).
+// With --play, the other way: PCM from the browser to the gadget's microphone (see play()).
 #include <tinyalsa/asoundlib.h>
 #include "nanokvm_opus.h"
 #include <errno.h>
@@ -246,7 +247,149 @@ static int mic_fill(struct mic *m, short *out) {
     return 0;
 }
 
+// --play CARD: the gadget's microphone (the UAC1 function whose playback the computer records). The server sends
+// 48 kHz mono S16LE on stdin and reads "on" / "off" lines on stdout: whether the computer records. While it does,
+// the PCM stays open and is fed one 10 ms period whenever ALSA has room: the received samples through a jitter
+// buffer, silence when there are none (u_audio would otherwise repeat its last packet). The browser's clock and
+// the computer's differ slightly, so one sample is dropped or repeated per period while the buffer is off its
+// target; an empty buffer waits for the target again.
+enum { PLAY_PERIOD = 480, PLAY_RING = 48000, PLAY_TARGET = 1920, PLAY_BAND = 480 };
+
+struct player {
+    short ring[PLAY_RING];
+    size_t head, fill;
+    int primed;
+};
+
+static void play_push(struct player *p, const short *samples, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        if (p->fill == PLAY_RING) { p->head = (p->head + 1) % PLAY_RING; p->fill--; }
+        p->ring[(p->head + p->fill) % PLAY_RING] = samples[i];
+        p->fill++;
+    }
+}
+
+static short play_pop(struct player *p) {
+    short s = p->ring[p->head];
+    p->head = (p->head + 1) % PLAY_RING;
+    p->fill--;
+    return s;
+}
+
+static void play_period(struct player *p, short *out) {
+    if (!p->primed && p->fill >= PLAY_TARGET) p->primed = 1;
+    if (!p->primed || p->fill < PLAY_PERIOD) {
+        memset(out, 0, PLAY_PERIOD * sizeof(*out));
+        p->primed = 0;
+        return;
+    }
+    unsigned int n = PLAY_PERIOD;
+    if (p->fill > PLAY_TARGET + PLAY_BAND) play_pop(p);              // drop one
+    else if (p->fill < PLAY_TARGET - PLAY_BAND) n = PLAY_PERIOD - 1; // repeat one
+    for (unsigned int i = 0; i < n; i++) out[i] = play_pop(p);
+    if (n < PLAY_PERIOD) out[n] = out[n - 1];
+}
+
+static int play(unsigned int card) {
+    struct host_audio h = {.fd = -1};
+    char path[32];
+    snprintf(path, sizeof(path), "/dev/snd/controlC%u", card);
+    h.fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (h.fd < 0) { fprintf(stderr, "USB microphone: %s: %s\n", path, strerror(errno)); return 1; }
+    struct snd_ctl_elem_id ids[64];
+    struct snd_ctl_elem_list list = {.space = 64, .pids = ids};
+    int subscribe = 1;
+    if (ioctl(h.fd, SNDRV_CTL_IOCTL_ELEM_LIST, &list) < 0) list.used = 0;
+    for (unsigned int i = 0; i < list.used; i++)
+        if (!strcmp((const char *)ids[i].name, "Playback Rate")) h.rate = ids[i];
+    if (!h.rate.numid || ioctl(h.fd, SNDRV_CTL_IOCTL_SUBSCRIBE_EVENTS, &subscribe) < 0) {
+        fprintf(stderr, "USB microphone: ALSA controls: %s\n", h.rate.numid ? strerror(errno) : "no Playback Rate");
+        close(h.fd);
+        return 1;
+    }
+    struct pcm_config config = {
+        .channels = 1, .rate = 48000, .period_size = PLAY_PERIOD,
+        .period_count = 4, .format = PCM_FORMAT_S16_LE,
+    };
+    static struct player p;
+    struct pcm *pcm = NULL;
+    int on = -1, status = 1;
+    unsigned char carry[2];
+    size_t carried = 0;
+    for (;;) {
+        long rate = host_control_read(h.fd, &h.rate);
+        if (rate < 0) { fprintf(stderr, "USB microphone: ALSA controls: %s\n", strerror(errno)); goto done; }
+        if ((rate > 0) != on) {
+            on = rate > 0;
+            if (pcm) { pcm_close(pcm); pcm = NULL; }
+            p.head = p.fill = 0;
+            p.primed = 0;
+            if (on) {
+                pcm = pcm_open(card, 0, PCM_OUT | PCM_NORESTART, &config);
+                if (!pcm || !pcm_is_ready(pcm)) {
+                    fprintf(stderr, "USB microphone: %s\n", pcm ? pcm_get_error(pcm) : "open failed");
+                    goto done;
+                }
+            }
+            if (write_all(on ? "on\n" : "off\n", on ? 3 : 4)) goto done;
+        }
+        struct pollfd fds[3] = {
+            {.fd = STDIN_FILENO, .events = POLLIN}, {.fd = h.fd, .events = POLLIN},
+            {.fd = pcm ? pcm_get_file_descriptor(pcm) : -1, .events = POLLOUT},
+        };
+        if (poll(fds, 3, -1) < 0) {
+            if (errno == EINTR) continue;
+            goto done;
+        }
+        if (fds[1].revents & POLLIN) {
+            struct snd_ctl_event events[8];
+            if (read(h.fd, events, sizeof(events)) < 0 && errno != EINTR) goto done;
+        }
+        if (fds[0].revents & (POLLIN | POLLHUP | POLLERR)) {
+            unsigned char buf[8192];
+            memcpy(buf, carry, carried);
+            ssize_t n = read(STDIN_FILENO, buf + carried, sizeof(buf) - carried);
+            if (n == 0) { status = 0; goto done; }
+            if (n < 0 && errno != EINTR && errno != EAGAIN) goto done;
+            if (n > 0) {
+                size_t bytes = carried + (size_t)n;
+                carried = bytes & 1;
+                if (carried) carry[0] = buf[bytes - 1];
+                short samples[sizeof(buf) / 2];
+                memcpy(samples, buf, bytes & ~(size_t)1);
+                if (on) play_push(&p, samples, bytes / 2);
+            }
+        }
+        if (pcm && (fds[2].revents & (POLLOUT | POLLERR))) {
+            short out[PLAY_PERIOD];
+            play_period(&p, out);
+            int r = pcm_writei(pcm, out, PLAY_PERIOD);
+            // PCM_NORESTART: an underrun comes back here, the stream is prepared and refilled from silence.
+            if (r == -EPIPE) { pcm_prepare(pcm); continue; }
+            if (r < 0) {
+                // The computer stopped recording between the rate read and the write: the next pass sees it.
+                if (host_control_read(h.fd, &h.rate) == 0) continue;
+                fprintf(stderr, "USB microphone: %s\n", pcm_get_error(pcm));
+                goto done;
+            }
+        }
+    }
+done:
+    if (pcm) pcm_close(pcm);
+    close(h.fd);
+    return status;
+}
+
 int main(int argc, char **argv) {
+    if (argc == 3 && strcmp(argv[1], "--play") == 0) {
+        pid_t parent = getppid();
+        if (parent == 1 || prctl(PR_SET_PDEATHSIG, SIGTERM) < 0 || getppid() != parent) return 1;
+        signal(SIGPIPE, SIG_IGN);
+        char *end;
+        unsigned long card = strtoul(argv[2], &end, 10);
+        if (*end || end == argv[2] || card > 255) return 2;
+        return play((unsigned int)card);
+    }
     int mic_mode = argc == 4 && strcmp(argv[1], "--mic") == 0;
     if (argc != 2 && !mic_mode) return 2;
     pid_t parent = getppid();

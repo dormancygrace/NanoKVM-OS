@@ -47,6 +47,7 @@
 #include "system/terminal.hpp"
 #include "usb/composition.hpp"
 #include "usb/printer.hpp"
+#include "usb/microphone.hpp"
 #include "usb/webcam.hpp"
 #include "usb/remote_access.hpp"
 #include "storage/storage.hpp"
@@ -233,6 +234,7 @@ int main(int argc, char **argv)
 	usb::add_routes(router);
 	usb::printer::add_routes(router);
 	usb::webcam::add_routes(router);
+	usb::microphone::add_routes(router);
 	usb::add_host_sensors_routes(router);
 	storage::add_routes(router);
 	system::add_info_routes(router);

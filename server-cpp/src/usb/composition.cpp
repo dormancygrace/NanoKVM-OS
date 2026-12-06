@@ -12,6 +12,7 @@
 #include "usb/remote_access.hpp"
 #include "usb/requests.hpp"
 #include "usb/usbinternet.hpp"
+#include "usb/microphone.hpp"
 #include "video/audio.hpp"
 #include "video/camera.hpp"
 
@@ -49,13 +50,15 @@ struct CameraHold {
 	~CameraHold() { release(); }
 };
 
-// audio.Stop: ALSA is let go before the gadget changes (the audio hub lives on the loop thread).
+// audio.Stop: ALSA is let go before the gadget changes (the audio hub and the microphone bridge live on the loop
+// thread).
 std::string stop_audio()
 {
 	std::promise<void> done;
 	auto f = done.get_future();
 	loop::post([&done] {
 		video::audio::stop();
+		usb::microphone::stop();
 		done.set_value();
 	});
 	f.wait();

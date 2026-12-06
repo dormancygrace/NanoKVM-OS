@@ -50,21 +50,36 @@
   },
   "webcam": {
     "title": "Webcam",
-    "send": "Send this browser's camera",
+    "send": "Send this browser's camera and microphone",
     "camera": "Camera",
     "defaultCamera": "Default camera",
     "cameraNumber": "Camera {{number}}",
     "streaming": "The computer is using the camera: {{format}} {{width}}x{{height}}, {{fps}} fps",
     "idle": "Ready. The camera turns on when an application on the computer opens it.",
     "connecting": "Connecting to the webcam",
-    "hint": "The computer sees a USB camera named NanoKVM Camera. It shows grey while this browser sends nothing.",
+    "hint": "The computer sees a USB camera named NanoKVM Camera and a microphone in NanoKVM Audio. They give grey and silence while this browser sends nothing.",
     "errors": {
       "insecure": "Browsers allow the camera only on HTTPS pages. Open the NanoKVM over HTTPS.",
-      "denied": "The browser blocked the camera. Allow it for this site and turn the webcam on again.",
+      "denied": "The browser blocked the camera. Allow it for this site and turn the switch on again.",
       "camera": "The camera could not be opened. Choose another camera or close the application using it.",
       "connection": "Webcam connection lost. Reconnecting.",
       "taken": "Another browser is sending its camera now.",
       "h264": "This browser cannot encode H.264, so the computer sees grey. Choose MJPEG or YUY2 in the application."
+    }
+  },
+  "microphone": {
+    "microphone": "Microphone",
+    "defaultMicrophone": "Default microphone",
+    "microphoneNumber": "Microphone {{number}}",
+    "streaming": "The computer is recording from the microphone",
+    "idle": "Ready. The microphone turns on when an application on the computer records.",
+    "connecting": "Connecting to the microphone",
+    "errors": {
+      "insecure": "Browsers allow the microphone only on HTTPS pages. Open the NanoKVM over HTTPS.",
+      "denied": "The browser blocked the microphone. Allow it for this site and turn the switch on again.",
+      "microphone": "The microphone could not be opened. Choose another microphone.",
+      "connection": "Microphone connection lost. Reconnecting.",
+      "taken": "Another browser is sending its microphone now."
     }
   },
   "inputConnection": {
@@ -1948,7 +1963,7 @@
         },
         "webcam": {
           "title": "Webcam",
-          "description": "Present this browser's camera to the connected computer as a USB camera (MJPEG, up to 1280x720)"
+          "description": "Present this browser's camera and microphone to the connected computer as a USB camera (MJPEG, H.264 or YUY2, up to 1920x1080) and a microphone (48 kHz mono)"
         }
       },
       "storageIdentity": {

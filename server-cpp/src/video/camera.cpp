@@ -442,14 +442,9 @@ struct Client {
 	Clock::time_point stalled_since{};
 
 	bool gone() const { return !stream || stream->closed(); }
-	bool idle() const
-	{
-		return stream->queue_.empty() ||
-		       (stream->queue_.size() == 1 && stream->front_sent_ == 0 && stream->queue_.back() == part_header);
-	}
 	bool stalled(Clock::time_point now)
 	{
-		if (gone() || idle()) {
+		if (gone() || stream->queue_.empty()) {
 			stalled_since = {};
 			return false;
 		}
@@ -459,7 +454,7 @@ struct Client {
 			stalled_since = now;
 			return false;
 		}
-		return now - stalled_since > write_timeout;
+		return now - stalled_since >= write_timeout;
 	}
 	// The newest picture replaces one still waiting, so a slow connection cannot pile them up.
 	void offer(const std::string &jpeg)
@@ -472,6 +467,21 @@ struct Client {
 };
 
 std::vector<std::shared_ptr<Client>> clients;
+bool write_check_pending = false;
+
+// An endless response has no HTTP write watchdog. Check queued bytes even when the camera sends no more pictures.
+void schedule_write_check()
+{
+	if (write_check_pending || clients.empty() || loop::stopping()) return;
+	write_check_pending = true;
+	loop::after(1s, [] {
+		write_check_pending = false;
+		auto now = Clock::now();
+		for (const auto &client : clients)
+			if (client->stalled(now)) client->stream->abort();
+		schedule_write_check();
+	});
+}
 
 struct Viewer;
 // The WebRTC viewers that are connected and take the H.264 stream, and those that have offered and are not yet
@@ -915,13 +925,8 @@ void readable()
 		if (xioctl(c.fd, VIDIOC_QBUF, &b) < 0) return fail(std::string("VIDIOC_QBUF: ") + std::strerror(errno));
 	}
 	if (latest.empty()) return;
-	auto now = Clock::now();
-	auto copy = clients;
-	for (auto &client : copy) {
-		if (client->gone()) continue;
-		if (client->stalled(now)) client->stream->abort();
-		else client->offer(latest);
-	}
+	for (const auto &client : clients)
+		if (!client->gone()) client->offer(latest);
 }
 
 void opened(const std::shared_ptr<Capture> &c, std::uint64_t generation)
@@ -1247,6 +1252,7 @@ void add_routes(http::Router &router)
 		if (engine.capture && engine.capture->format.codec != "mjpeg") return api::err(res, -4, "the camera sends H.264");
 		auto client = std::make_shared<Client>();
 		client->stream = std::make_shared<http::Stream>();
+		client->stream->endless = true;
 		res.content_type = "multipart/x-mixed-replace; boundary=frame";
 		res.set_header("Cache-Control", "no-cache");
 		res.set_header("Pragma", "no-cache");
@@ -1260,6 +1266,7 @@ void add_routes(http::Router &router)
 			remove_client(raw);
 		};
 		clients.push_back(client);
+		schedule_write_check();
 		start();
 	}, {{}, false, true}));
 

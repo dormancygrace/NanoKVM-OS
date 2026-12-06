@@ -521,7 +521,7 @@ source_archive() {
         else cp "$dl/${url##*/}" "$stage/$name/upstream/"; fi
     done
     # GPL userland of the initramfs, as downloaded and checked by Buildroot.
-    for pkg in busybox e2fsprogs util-linux f2fs-tools; do
+    for pkg in busybox f2fs-tools; do
         cp -r "$dl/buildroot/$pkg" "$stage/$name/upstream/buildroot-packages/"
     done
     cp -r "$img/licenses" "$stage/$name/licenses"

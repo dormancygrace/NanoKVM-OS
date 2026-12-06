@@ -686,7 +686,12 @@ void stop()
 		auto keep = p->shared_from_this();
 		p->close_all(true);
 	}
-	// libdatachannel's threads (ICE, DTLS, SCTP, its pool) end before the process does.
+}
+
+void cleanup()
+{
+	// libdatachannel's threads (ICE, DTLS, SCTP, its pool) end before the process does. It waits for every
+	// PeerConnection, the other users' too, so it runs after they have all closed theirs.
 	if (rtc::Cleanup().wait_for(std::chrono::seconds(3)) != std::future_status::ready)
 		log::warn("webrtc: cleanup did not finish in 3 s");
 }

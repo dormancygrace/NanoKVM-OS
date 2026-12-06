@@ -415,6 +415,11 @@ int respond(lws *wsi, Session &s)
 			return -1;
 		for (const auto &[name, value] : r.headers)
 			if (!append_header(wsi, &p, end, name, value)) return -1;
+		// An endless stream is what libwebsockets calls SSE: no timeouts, and no "headers sent but no END_STREAM"
+		// warning when it is aborted or the page goes. Marked before the headers go out: they arm the response
+		// watchdog otherwise, and the mark does not disarm it (each write then renews it with an error line). Its
+		// request headers were read by the handler already.
+		if (r.stream->endless) lws_http_mark_sse(wsi);
 		if (lws_finalize_write_http_header(wsi, start, &p, end)) return -1;
 		r.stream->wsi_ = wsi;
 		r.stream->headers_sent_ = true;

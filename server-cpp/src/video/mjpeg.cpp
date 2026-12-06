@@ -572,6 +572,7 @@ void add_routes(http::Router &router)
 		if (blocked()) return refuse(res);
 		auto client = std::make_shared<Client>();
 		client->stream = std::make_shared<http::Stream>();
+		client->stream->endless = true;
 		res.content_type = "multipart/x-mixed-replace; boundary=frame";
 		res.set_header("Cache-Control", "no-cache");
 		res.set_header("Pragma", "no-cache");

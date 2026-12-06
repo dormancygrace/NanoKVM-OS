@@ -12,8 +12,12 @@ namespace nkos::video::webrtc {
 
 void add_routes(http::Router &router);
 
-// Closes every connection (PeerConnections closed, writers joined) and cleans libdatachannel up. Once, on the loop
-// thread, when the server stops: before the capture is released.
+// Closes every connection of this transport (PeerConnections closed, writers joined). Once, on the loop thread, when
+// the server stops: before the capture is released.
 void stop();
+
+// Cleans libdatachannel up once every user of it has closed its connections (this transport, the audio and camera
+// connections, the RustDesk bridge): last, when the server stops.
+void cleanup();
 
 } // namespace nkos::video::webrtc

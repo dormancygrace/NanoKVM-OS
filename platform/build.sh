@@ -115,7 +115,7 @@ esac
 # Keep builds inside OUTPUT from finding an enclosing Git checkout.
 export GIT_CEILING_DIRECTORIES=$out
 
-release=7.3.7-nanokvm-os-r3
+release=7.3.7-nanokvm-os-r4
 [ "$kernel_profile" = release ] || release=$release-debug
 # Fixed build times keep identical inputs reproducible. The kernel timestamp
 # is the upstream Linux 7.3.7 release date (00:00 UTC).

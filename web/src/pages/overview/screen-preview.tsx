@@ -31,7 +31,11 @@ export const ScreenPreview = () => {
   const [stale, setStale] = useState(false);
 
   useEffect(() => {
-    if (!ready || !enabled) return;
+    if (!ready || !enabled) {
+      setPreview(undefined);
+      setStale(false);
+      return;
+    }
     let active = true;
     let retry: number | undefined;
     // Only a visible page asks: a picture wakes the capture. The poll below

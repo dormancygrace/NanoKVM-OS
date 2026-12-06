@@ -69,11 +69,13 @@
  * spread over interval / service interval requests, and that many plus 32 are
  * queued at once. The DWC2 isochronous descriptor ring has 256 entries and
  * drops what does not fit. 1/30 s at 250 us is 134 + 32 requests, so this one
- * interval is set for every frame and rate: at a slower committed rate the
+ * interval is used for H.264 and YUYV: at a slower committed rate the
  * frame goes out sooner and filler packets follow, and a frame larger than
  * 134 packets takes more of them.
  */
 #define REQUEST_INTERVAL 333333
+/* MJPEG can use full packets and finish before the next camera picture. */
+#define JPEG_REQUEST_INTERVAL 50000
 
 enum kind { MJPEG, H264, YUYV };
 static const char *const kind_name[] = { "mjpeg", "h264", "yuyv" };
@@ -114,6 +116,8 @@ static int buf_free[NBUFS];
 static uint8_t *latest;
 static size_t latest_len;
 static int64_t latest_ns;
+static int64_t jpeg_due, jpeg_alarm, queued_picture_ns;
+static int queued_fresh;
 static uint8_t *grey;
 static size_t grey_len;
 
@@ -686,7 +690,7 @@ static int set_format(void)
 		return -1;
 	}
 	struct v4l2_streamparm sp = { .type = V4L2_BUF_TYPE_VIDEO_OUTPUT };
-	sp.parm.output.timeperframe.numerator = REQUEST_INTERVAL;
+	sp.parm.output.timeperframe.numerator = F->kind == MJPEG ? JPEG_REQUEST_INTERVAL : REQUEST_INTERVAL;
 	sp.parm.output.timeperframe.denominator = 10000000;
 	if (ioctl(vfd, VIDIOC_S_PARM, &sp) < 0) {
 		logmsg("S_PARM: %s", strerror(errno));
@@ -817,7 +821,7 @@ static void free_buffers(void)
 	ioctl(vfd, VIDIOC_REQBUFS, &rb);
 }
 
-static void queue_buffer(int i)
+static int queue_buffer(int i)
 {
 	const uint8_t *src = grey;
 	size_t len = grey_len;
@@ -828,12 +832,18 @@ static void queue_buffer(int i)
 	memcpy(bufs[i], src, len);
 	struct v4l2_buffer b = { .index = (unsigned)i, .type = V4L2_BUF_TYPE_VIDEO_OUTPUT, .memory = V4L2_MEMORY_MMAP };
 	b.bytesused = (unsigned)len;
+	if (cur_kind == MJPEG) {
+		int64_t ns = now_ns();
+		b.timestamp.tv_sec = ns / 1000000000LL;
+		b.timestamp.tv_usec = ns % 1000000000LL / 1000;
+	}
 	b.field = V4L2_FIELD_NONE;
 	if (ioctl(vfd, VIDIOC_QBUF, &b) < 0) {
 		logmsg("QBUF: %s", strerror(errno));
-		return;
+		return -1;
 	}
 	buf_free[i] = 0;
+	return 0;
 }
 
 static void stream_off(void)
@@ -886,7 +896,7 @@ static void stream_on(void)
 	}
 	streaming = 1;
 	latest_len = 0;
-	for (int i = 0; i < NBUFS; i++)
+	for (int i = 0; i < (cur_kind == MJPEG ? 1 : NBUFS); i++)
 		queue_buffer(i);
 	int type = V4L2_BUF_TYPE_VIDEO_OUTPUT;
 	if (ioctl(vfd, VIDIOC_STREAMON, &type) < 0) {
@@ -895,11 +905,17 @@ static void stream_on(void)
 		stream_off();
 		return;
 	}
-	struct itimerspec its;
-	its.it_interval.tv_sec = cur_interval / 10000000u;
-	its.it_interval.tv_nsec = (long)(cur_interval % 10000000u) * 100;
-	its.it_value = its.it_interval;
-	timerfd_settime(tfd, 0, &its, NULL);
+	if (cur_kind == MJPEG) {
+		jpeg_due = now_ns() + (int64_t)cur_interval * 100;
+		jpeg_alarm = queued_picture_ns = 0;
+		queued_fresh = 0;
+	} else {
+		struct itimerspec its;
+		its.it_interval.tv_sec = cur_interval / 10000000u;
+		its.it_interval.tv_nsec = (long)(cur_interval % 10000000u) * 100;
+		its.it_value = its.it_interval;
+		timerfd_settime(tfd, 0, &its, NULL);
+	}
 	logmsg("stream on %s %ux%u, %u us per frame", kind_name[cur_kind], cur_w, cur_h, cur_interval / 10);
 	client_state();
 }
@@ -918,7 +934,8 @@ static void dequeue_all(void)
 static void tick(void)
 {
 	uint64_t n;
-	if (read(tfd, &n, sizeof(n)) < 0 || !streaming)
+	jpeg_alarm = 0;
+	if (read(tfd, &n, sizeof(n)) < 0 || !streaming || cur_kind == MJPEG)
 		return;
 	dequeue_all();
 	for (int i = 0; i < NBUFS; i++)
@@ -926,6 +943,41 @@ static void tick(void)
 			queue_buffer(i);
 			break;
 		}
+}
+
+/* A new browser JPEG wakes poll itself. Allow a little arrival jitter around
+ * each frame boundary. If the camera stalls, keep delivering its last frame
+ * and then the grey placeholder at the host's negotiated rate. */
+static void service_mjpeg(void)
+{
+	int slot = -1, queued = 0;
+	for (int i = 0; i < NBUFS; ++i) {
+		if (buf_free[i])
+			slot = i;
+		else
+			queued++;
+	}
+	if (queued >= 2)
+		return; /* DQBUF wakes us when a slot becomes available. */
+
+	int64_t now = now_ns();
+	int64_t interval = (int64_t)cur_interval * 100;
+	int64_t grace = interval / 8 < 4000000 ? interval / 8 : 4000000;
+	int fresh = latest_len && latest_ns != queued_picture_ns;
+	int64_t when = jpeg_due + (fresh ? -grace : queued_fresh ? grace : 0);
+	if (now >= when) {
+		if (queue_buffer(slot) == 0) {
+			queued_fresh = fresh;
+			queued_picture_ns = latest_ns;
+		}
+		jpeg_due = (jpeg_due > now - grace ? jpeg_due : now - grace) + interval;
+		when = jpeg_due + (queued_fresh ? grace : 0);
+	}
+	if (jpeg_alarm != when) {
+		struct itimerspec its = { .it_value = { when / 1000000000LL, when % 1000000000LL } };
+		timerfd_settime(tfd, TFD_TIMER_ABSTIME, &its, NULL);
+		jpeg_alarm = when;
+	}
 }
 
 /* ---- video node ---------------------------------------------------------------- */
@@ -1175,6 +1227,8 @@ static int run(void)
 			client_accept();
 		if (cfd >= 0 && (p[3].revents & (POLLIN | POLLHUP | POLLERR)))
 			client_read();
+		if (streaming && cur_kind == MJPEG)
+			service_mjpeg();
 	}
 }
 

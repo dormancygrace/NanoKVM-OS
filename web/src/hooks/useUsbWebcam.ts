@@ -226,6 +226,11 @@ export const useUsbWebcam = (admin: boolean) => {
       };
       socket.onmessage = ({ data }: MessageEvent<string | ArrayBuffer>) => {
         if (typeof data !== 'string') return;
+        const windowSize = /^window ([1-4])$/.exec(data);
+        if (windowSize) {
+          post(s, { type: 'window', frames: Number(windowSize[1]) });
+          return;
+        }
         if (data === 'ack') {
           post(s, { type: 'ack' });
           return;

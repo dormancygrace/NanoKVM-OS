@@ -167,7 +167,11 @@ whenever the browser stops sending, the computer gets a plain grey picture
 and silence, so applications never see the devices disappear. One browser
 sends at a time: turning the webcam on in another browser takes it over.
 
-The browser compresses the frames; NanoKVM forwards them without decoding.
+The browser compresses each frame and NanoKVM forwards it over USB. For MJPEG
+the browser adjusts JPEG quality to the available bandwidth at the requested
+frame rate. At 1920×1080 and 30 fps its USB budget is about 107 kB per picture.
+It can send up to four frames awaiting acknowledgement. If the link fills,
+the encoder works from the newest camera picture when a slot opens.
 Browsers allow the camera only on HTTPS pages. Chromium-based browsers keep
 the full frame rate while the tab is in the background or the window is
 covered; other browsers may send fewer frames then.

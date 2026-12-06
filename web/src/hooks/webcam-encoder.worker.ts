@@ -18,18 +18,25 @@ export type EncoderIn =
     }
   | { type: 'stop' }
   | { type: 'picture'; picture: VideoFrame | ImageBitmap }
-  | { type: 'ack' };
+  | { type: 'ack' }
+  | { type: 'window'; frames: number };
 
-export type EncoderOut = { type: 'frame'; data: ArrayBuffer } | { type: 'unsupported' };
+export type EncoderOut = { type: 'frame'; data: ArrayBuffer | Blob } | { type: 'unsupported' };
 
 let format: WebcamFormat = 'mjpeg';
 let canvas: OffscreenCanvas | null = null;
 let context: OffscreenCanvasRenderingContext2D | null = null;
 let quality = 0.8;
 let timer: ReturnType<typeof setInterval> | undefined;
+let jpegTimer: ReturnType<typeof setTimeout> | undefined;
+let busy = false;
+let blockedSince = 0;
+let networkShare = 1;
+let jpegQuality = quality;
+let nextJpeg = 0;
 let latest: VideoFrame | ImageBitmap | null = null;
-let fresh = false;
-let acked = true;
+let inFlight = 0;
+let windowFrames = 1;
 let encoder: VideoEncoder | null = null;
 let timestamp = 0;
 let intervalUs = 33333;
@@ -41,6 +48,8 @@ function release(picture: VideoFrame | ImageBitmap | null) {
 }
 
 function send(data: ArrayBuffer) {
+  busy = false;
+  inFlight++;
   const out: EncoderOut = { type: 'frame', data };
   self.postMessage(out, { transfer: [data] });
 }
@@ -53,6 +62,17 @@ function cover(sw: number, sh: number, w: number, h: number): [number, number, n
   }
   const ch = (sw * h) / w;
   return [0, (sh - ch) / 2, sw, ch];
+}
+
+function drawPicture(ctx: OffscreenCanvasRenderingContext2D, picture: VideoFrame | ImageBitmap) {
+  const w = 'displayWidth' in picture ? picture.displayWidth : picture.width;
+  const h = 'displayHeight' in picture ? picture.displayHeight : picture.height;
+  const { width, height } = ctx.canvas;
+  try {
+    ctx.drawImage(picture, ...cover(w, h, width, height), 0, 0, width, height);
+  } finally {
+    picture.close();
+  }
 }
 
 // The NAL units of an Annex B access unit, as [type, start, end] with the start code.
@@ -132,7 +152,7 @@ async function startH264(width: number, height: number, fps: number) {
         send(unit.buffer as ArrayBuffer);
       },
       error: () => {
-        if (encoder === created) acked = true;
+        if (encoder === created) busy = false;
       }
     });
     created.configure(config);
@@ -142,25 +162,71 @@ async function startH264(width: number, height: number, fps: number) {
   return null;
 }
 
-async function tick() {
-  if (!acked || !fresh || !latest || !canvas || !context) return;
+// Overlap encoding with frames already on the wire. With no credit, retain
+// only the newest camera picture. A slow link never accumulates encoded JPEGs.
+async function pumpJpeg() {
+  if (format !== 'mjpeg' || !canvas || !context || busy || !latest) return;
+  const now = performance.now();
+  const interval = intervalUs / 1000;
+  if (inFlight >= windowFrames) {
+    if (!blockedSince) blockedSince = now;
+    return;
+  }
+  if (jpegTimer !== undefined) return;
+  if (blockedSince && now - blockedSince > interval / 2) {
+    networkShare = Math.max(0.25, networkShare * 0.85);
+  }
+  blockedSince = 0;
+  const wait = nextJpeg - now;
+  if (wait > 1) {
+    jpegTimer = setTimeout(() => {
+      jpegTimer = undefined;
+      void pumpJpeg();
+    }, wait);
+    return;
+  }
+  nextJpeg = Math.max(nextJpeg + interval, now + interval / 2);
+  const encoding = canvas;
+  const ctx = context;
+  const picture = latest;
+  latest = null;
+  busy = true;
+  try {
+    drawPicture(ctx, picture);
+    const blob = await encoding.convertToBlob({ type: 'image/jpeg', quality: jpegQuality });
+    if (encoding !== canvas) return;
+    // 1024 bytes per 250 us. Leave room for payload headers and jitter.
+    const budget = 3200 * interval * networkShare;
+    const ratio = budget / blob.size;
+    if (ratio < 1) {
+      const previous = jpegQuality;
+      jpegQuality = Math.max(0.02, jpegQuality * Math.max(0.2, ratio));
+      if (blob.size > budget * 1.2 && jpegQuality < previous) return;
+    } else if (ratio > 1.2) {
+      jpegQuality = Math.min(quality, jpegQuality + 0.01);
+    }
+    inFlight++;
+    self.postMessage({ type: 'frame', data: blob } satisfies EncoderOut);
+    networkShare = Math.min(1, networkShare + 0.002);
+  } catch {
+    // A camera may stop or release its backing surface during a mode change.
+  } finally {
+    if (encoding === canvas) {
+      busy = false;
+      void pumpJpeg();
+    }
+  }
+}
+
+function encodeOtherFormat() {
+  if (busy || inFlight || !latest || !canvas || !context) return;
   if (format === 'h264' && (!encoder || encoder.state !== 'configured')) return;
   const picture = latest;
-  const sw = 'displayWidth' in picture ? picture.displayWidth : picture.width;
-  const sh = 'displayHeight' in picture ? picture.displayHeight : picture.height;
-  if (!sw || !sh) return;
-  acked = false;
-  fresh = false;
-  context.drawImage(
-    picture,
-    ...cover(sw, sh, canvas.width, canvas.height),
-    0,
-    0,
-    canvas.width,
-    canvas.height
-  );
+  latest = null;
+  busy = true;
   const encoding = canvas;
   try {
+    drawPicture(context, picture);
     if (format === 'h264' && encoder) {
       const frame = new VideoFrame(encoding, { timestamp });
       timestamp += intervalUs;
@@ -173,18 +239,19 @@ async function tick() {
       send(toYuyv(image.data, encoding.width, encoding.height));
       return;
     }
-    const blob = await encoding.convertToBlob({ type: 'image/jpeg', quality });
-    if (encoding !== canvas) return;
-    const data = await blob.arrayBuffer();
-    if (encoding !== canvas) return;
-    send(data);
   } catch {
-    if (encoding === canvas) acked = true;
+    if (encoding === canvas) busy = false;
   }
 }
 
 function stop() {
   clearInterval(timer);
+  clearTimeout(jpegTimer);
+  jpegTimer = undefined;
+  blockedSince = 0;
+  networkShare = 1;
+  busy = false;
+  nextJpeg = 0;
   timer = undefined;
   canvas = null;
   context = null;
@@ -193,8 +260,6 @@ function stop() {
   parameterSets = null;
   release(latest);
   latest = null;
-  fresh = false;
-  acked = true;
 }
 
 self.onmessage = (event: MessageEvent<EncoderIn>) => {
@@ -206,6 +271,7 @@ self.onmessage = (event: MessageEvent<EncoderIn>) => {
       canvas = new OffscreenCanvas(message.width, message.height);
       context = canvas.getContext('2d', { alpha: false, willReadFrequently: format === 'yuyv' });
       quality = message.quality;
+      jpegQuality = quality;
       intervalUs = Math.round(message.intervalMs * 1000);
       timestamp = 0;
       const started = canvas;
@@ -216,7 +282,7 @@ self.onmessage = (event: MessageEvent<EncoderIn>) => {
           else created?.close();
         });
       }
-      timer = setInterval(() => void tick(), message.intervalMs);
+      if (format !== 'mjpeg') timer = setInterval(encodeOtherFormat, message.intervalMs);
       break;
     }
     case 'stop':
@@ -229,10 +295,15 @@ self.onmessage = (event: MessageEvent<EncoderIn>) => {
       }
       release(latest);
       latest = message.picture;
-      fresh = true;
+      void pumpJpeg();
+      break;
+    case 'window':
+      windowFrames = message.frames;
+      void pumpJpeg();
       break;
     case 'ack':
-      acked = true;
+      inFlight = Math.max(0, inFlight - 1);
+      void pumpJpeg();
       break;
   }
 };

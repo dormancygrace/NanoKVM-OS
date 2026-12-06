@@ -108,6 +108,17 @@
 		 * The paths' own runs keep their cache sets; the shared block before them is two lines
 		 * later than they are (open() -12 %), hence the gap of one way less two lines.
 		 */
+		/* Linux 7.3.8: reuse the padding at whole I-cache-way displacements.
+		 * Moving pskb_trim_rcsum_slow also gives __netif_receive_skb_core room to grow.
+		 */
+		. = MAX(., __hot_list + 0x4a00);
+		KEEP(*(.text.pskb_trim_rcsum_slow))
+		. = MAX(., __hot_list + 0x5300);
+		KEEP(*(.text.__tlb_remove_folio_pages))
+		. = MAX(., __hot_list + 0x71c0);
+		KEEP(*(.text.next_uptodate_folio))
+		. = MAX(., __hot_list + 0x7a80);
+		KEEP(*(.text.ip_protocol_deliver_rcu))
 		. = MAX(., __hot_list + 0x8340);
 		KEEP(*(.text.prandom_u32_state))
 		. = MAX(., __hot_list + 0x8400);
@@ -405,8 +416,6 @@
 		KEEP(*(.text.pte_mkwrite))
 		. = MAX(., __hot_list + 0x1d140);
 		KEEP(*(.text.folio_remove_rmap_ptes))
-		. = MAX(., __hot_list + 0x1d300);
-		KEEP(*(.text.__tlb_remove_folio_pages))
 		. = MAX(., __hot_list + 0x1d3c0);
 		KEEP(*(.text.__page_cache_release.part.0))
 		. = MAX(., __hot_list + 0x1d740);
@@ -415,8 +424,6 @@
 		KEEP(*(.text.mt_find))
 		. = MAX(., __hot_list + 0x1de40);
 		KEEP(*(.text.mas_next_slot))
-		. = MAX(., __hot_list + 0x1e900);
-		KEEP(*(.text.mas_state_walk.constprop.0.isra.0))
 		. = MAX(., __hot_list + 0x1eb80);
 		KEEP(*(.text.flush_icache_pte))
 		. = MAX(., __hot_list + 0x1ec00);
@@ -431,8 +438,6 @@
 		KEEP(*(.text.ndesc_set_addr))
 		. = MAX(., __hot_list + 0x1f000);
 		KEEP(*(.text.ktime_get_update_offsets_now))
-		. = MAX(., __hot_list + 0x1f1c0);
-		KEEP(*(.text.next_uptodate_folio))
 		. = MAX(., __hot_list + 0x1f3c0);
 		KEEP(*(.text.set_pte_range))
 		. = MAX(., __hot_list + 0x1f580);
@@ -607,8 +612,6 @@
 		KEEP(*(.text.__build_skb_around))
 		. = MAX(., __hot_list + 0x279c0);
 		KEEP(*(.text.stmmac_get_rx_hwtstamp))
-		. = MAX(., __hot_list + 0x27a80);
-		KEEP(*(.text.ip_protocol_deliver_rcu))
 		. = MAX(., __hot_list + 0x27b80);
 		KEEP(*(.text.raw_local_deliver))
 		. = MAX(., __hot_list + 0x27e40);
@@ -619,8 +622,6 @@
 		KEEP(*(.text.napi_pp_put_page))
 		. = MAX(., __hot_list + 0x282c0);
 		KEEP(*(.text.__netif_receive_skb_core.constprop.0))
-		. = MAX(., __hot_list + 0x28a00);
-		KEEP(*(.text.pskb_trim_rcsum_slow))
 		. = MAX(., __hot_list + 0x28b00);
 		KEEP(*(.text.skb_condense))
 		. = MAX(., __hot_list + 0x28b80);

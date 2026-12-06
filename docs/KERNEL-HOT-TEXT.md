@@ -322,3 +322,17 @@ moved ones get new cache sets. Rebuild, and compare the paths of the moved funct
 with the previous kernel on the device before committing. A pinned name the kernel no
 longer has (GCC names some functions after an optimization, such as `.isra.0`) also
 stops the build: give the entry the function's new name, or remove it.
+
+## Linux 7.3.8
+
+Four functions grew past the following pin. Moving all four to the slot at the end
+would require 0x4a1c bytes in a 0x4000-byte I-cache way. The padding before
+`prandom_u32_state` has room at the original cache-set indices of
+`__tlb_remove_folio_pages`, `next_uptodate_folio`, `ip_protocol_deliver_rcu`
+and `pskb_trim_rcsum_slow`. Moving the last of these leaves space for
+`__netif_receive_skb_core.constprop.0` to grow in place.
+
+GCC inlines `mas_state_walk` in this build, so its former standalone entry is
+removed. Of the remaining 387 pinned entries, 383 keep their offsets and four
+move by whole 16 KiB ways. The linked release kernel retains all 387 starting
+cache sets.

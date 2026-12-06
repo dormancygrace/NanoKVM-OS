@@ -7,6 +7,7 @@
 #include <signal.h>
 #include <math.h>
 #include <poll.h>
+#include <stdint.h>
 #include <sound/asound.h>
 #include <sound/tlv.h>
 #include <time.h>
@@ -237,7 +238,8 @@ static int mic_fill(struct mic *m, short *out) {
         int frac = (int)(m->pos & 0xffff);
         for (int c = 0; c < 2; c++) {
             int a = m->in[at * 2 + c], b = m->in[(at + 1) * 2 + c];
-            out[i * 2 + c] = (short)(a + (((b - a) * frac) >> 16));
+            // In 64 bits: a full-scale difference (65535) times frac (up to 65535) overflows int.
+            out[i * 2 + c] = (short)(a + (int)(((int64_t)(b - a) * frac) >> 16));
         }
         m->pos += step;
     }

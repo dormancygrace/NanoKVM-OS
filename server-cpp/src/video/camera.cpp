@@ -172,9 +172,10 @@ std::vector<std::string> offered(int fd)
 	return out;
 }
 
-// The usual frame rates a stepwise or continuous interval range has (uvcvideo reports a UVC continuous-interval
-// descriptor as stepwise): a rate whose interval is in [min, max] and, stepwise, whose nearest grid point
-// min + k * step is that rate once rounded (UVC intervals are whole 100 ns: 1/30 s is 333333).
+// The frame rates a stepwise or continuous interval range offers (uvcvideo reports a UVC continuous-interval
+// descriptor as stepwise): the usual rates and the range's own ends (its fastest and slowest rate), each kept when
+// its interval is in [min, max] and, stepwise, the nearest grid point min + k * step is that rate once rounded (UVC
+// intervals are whole 100 ns: 1/30 s is 333333). Rates from 1 to 240 fps.
 std::vector<std::uint32_t> stepwise_rates(const v4l2_frmivalenum &fi)
 {
 	const auto &w = fi.stepwise;
@@ -182,16 +183,58 @@ std::vector<std::uint32_t> stepwise_rates(const v4l2_frmivalenum &fi)
 	if (!w.min.numerator || !w.min.denominator || !w.max.numerator || !w.max.denominator) return out;
 	double min = double(w.min.numerator) / w.min.denominator, max = double(w.max.numerator) / w.max.denominator;
 	double step = w.step.denominator ? double(w.step.numerator) / w.step.denominator : 0;
-	for (std::uint32_t fps : {60u, 50u, 30u, 25u, 24u, 20u, 15u, 10u, 5u}) {
+	std::vector<long> candidates{std::lround(1.0 / min), std::lround(1.0 / max), 120, 90, 60, 50, 30, 25, 24, 20, 15, 10, 5};
+	for (long fps : candidates) {
+		if (fps < 1 || fps > 240) continue;
+		if (std::find(out.begin(), out.end(), static_cast<std::uint32_t>(fps)) != out.end()) continue;
 		double t = 1.0 / fps;
 		if (t < min * (1 - 1e-4) || t > max * (1 + 1e-4)) continue;
 		if (fi.type == V4L2_FRMIVAL_TYPE_STEPWISE && step > 0) {
 			double grid = std::min(min + std::round((t - min) / step) * step, max);
-			if (std::lround(1.0 / grid) != long(fps)) continue;
+			if (std::lround(1.0 / grid) != fps) continue;
 		}
-		out.push_back(fps);
+		out.push_back(static_cast<std::uint32_t>(fps));
 	}
 	return out;
+}
+
+// The H.264 sub-profile a profile-level-id names (RFC 6184, 8.1, Table 5: profile_idc and the constraint bits of
+// profile-iop); none for a profile outside the table.
+enum class H264Profile { none, constrained_baseline, baseline, main, extended, high, constrained_high };
+
+struct ProfileLevel {
+	H264Profile profile = H264Profile::none;
+	unsigned level = 0;  // level_idc
+};
+
+ProfileLevel profile_level(std::string_view hex)
+{
+	if (hex.size() < 6) return {};
+	unsigned v = 0;
+	for (int i = 0; i < 6; i++) {
+		char c = static_cast<char>(std::tolower(static_cast<unsigned char>(hex[i])));
+		int d = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+		if (d < 0) return {};
+		v = v << 4 | unsigned(d);
+	}
+	unsigned idc = v >> 16, iop = v >> 8 & 0xff;
+	// A pattern of profile-iop, most significant bit first: 1 and 0 must match, x is either.
+	auto is = [&](unsigned want, const char *pattern) {
+		if (idc != want) return false;
+		for (int b = 0; b < 8; b++) {
+			bool bit = iop >> (7 - b) & 1;
+			if ((pattern[b] == '1' && !bit) || (pattern[b] == '0' && bit)) return false;
+		}
+		return true;
+	};
+	H264Profile p = H264Profile::none;
+	if (is(0x42, "x1xx0000") || is(0x4d, "1xxx0000") || is(0x58, "11xx0000")) p = H264Profile::constrained_baseline;
+	else if (is(0x42, "x0xx0000") || is(0x58, "10xx0000")) p = H264Profile::baseline;
+	else if (is(0x4d, "0x0x0000")) p = H264Profile::main;
+	else if (is(0x58, "00xx0000")) p = H264Profile::extended;
+	else if (is(0x64, "00000000")) p = H264Profile::high;
+	else if (is(0x64, "00001100")) p = H264Profile::constrained_high;
+	return {p, v & 0xff};
 }
 
 // The picture sizes of a pixel format (UVC sizes are discrete), largest first.
@@ -496,7 +539,7 @@ struct Viewer : http::WsHandler, std::enable_shared_from_this<Viewer> {
 	std::shared_ptr<rtc::PeerConnection> pc;
 	std::shared_ptr<rtc::Track> track;
 	bool offered = false, answered = false, enrolled = false, done = false;
-	std::string profile_idc;  // of the answer, two hex digits
+	H264Profile profile = H264Profile::none;  // the sub-profile answered
 	bool key_wanted = true;
 	std::int64_t first_us = -1;
 	std::uint32_t base = rtc_common::random_u32(), last_ts = 0;
@@ -542,16 +585,17 @@ struct Viewer : http::WsHandler, std::enable_shared_from_this<Viewer> {
 	}
 
 	// One access unit; us is the capture time (UVC), the RTP time follows it at 90 kHz and always moves on. The first
-	// key frame goes with the capture's SPS and PPS when it does not carry its own.
-	void frame(const unsigned char *data, std::size_t size, std::int64_t us, bool key, bool has_sps)
+	// key frame goes with the capture's latest SPS and PPS, in that order, unless it carries both itself (scan() has
+	// already taken this unit's own sets into the cache, so a repeated set is the same one).
+	void frame(const unsigned char *data, std::size_t size, std::int64_t us, bool key, bool has_sps, bool has_pps)
 	{
 		if (done || !track) return;
-		if (!engine.profile.empty() && engine.profile.compare(0, 2, profile_idc) != 0) return finish();
+		if (!engine.profile.empty() && profile_level(engine.profile).profile != profile) return finish();
 		std::string with_sets;
 		if (key_wanted) {
 			if (!key) return;
 			key_wanted = false;
-			if (!has_sps && !engine.sps.empty() && !engine.pps.empty()) {
+			if (!(has_sps && has_pps) && !engine.sps.empty() && !engine.pps.empty()) {
 				with_sets = engine.sps + engine.pps;
 				with_sets.append(reinterpret_cast<const char *>(data), size);
 				data = reinterpret_cast<const unsigned char *>(with_sets.data());
@@ -632,13 +676,15 @@ struct Viewer : http::WsHandler, std::enable_shared_from_this<Viewer> {
 		else start();
 	}
 
-	// An offered H.264 payload with packetization mode 1 and the camera's profile_idc, answered with the camera's
-	// profile-level-id (level-asymmetry-allowed: the camera's level may be above the page's).
+	// An offered H.264 payload with packetization mode 1 and the camera's sub-profile (RFC 6184 Table 5), the highest
+	// offered level first, answered with the camera's profile-level-id. The offered level is not a limit here:
+	// browsers offer level 3.1 for every profile (Chrome: 42001f, 42e01f, 4d001f, 64001f) and decode the camera's
+	// higher level (5.1 at 2560x1440) all the same; refusing on it would refuse every camera above 1280x720.
 	void answer()
 	{
 		if (done || answered) return;
 		answered = true;
-		profile_idc = engine.profile.substr(0, 2);
+		profile = profile_level(engine.profile).profile;
 		try {
 			auto remote = pc->remoteDescription();
 			for (int i = 0; remote && i < remote->mediaCount(); i++) {
@@ -647,15 +693,14 @@ struct Viewer : http::WsHandler, std::enable_shared_from_this<Viewer> {
 				if (!media || (*media)->type() != "video") continue;
 				auto reciprocated = (*media)->reciprocate();
 				auto pt = rtc_common::find_payload(reciprocated, "H264", [this](const std::string &fmtp) {
-					if (fmtp.find("packetization-mode=1") == std::string::npos) return 0;
+					if (profile == H264Profile::none || fmtp.find("packetization-mode=1") == std::string::npos) return 0;
 					auto at = fmtp.find("profile-level-id=");
-					if (at == std::string::npos || at + 19 > fmtp.size()) return 0;
-					for (int k = 0; k < 2; k++)
-						if (std::tolower(static_cast<unsigned char>(fmtp[at + 17 + k])) != profile_idc[k]) return 0;
-					return 1;
+					if (at == std::string::npos) return 0;
+					auto offered = profile_level(std::string_view(fmtp).substr(at + 17));
+					return offered.profile == profile ? 1 + static_cast<int>(offered.level) : 0;
 				});
 				if (!pt) {
-					log::warn("USB camera: the page offers no H.264 of the camera's profile {}", engine.profile);
+					log::warn("USB camera: the page offers no H.264 of the camera's sub-profile ({})", engine.profile);
 					return finish();
 				}
 				std::optional<std::string> fmtp = "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=" + engine.profile;
@@ -774,7 +819,7 @@ void answer_waiting()
 // without them; the first of a capture, or one of another profile, answers the waiting viewers) and whether the
 // slice is an IDR. The parameter sets come before the slices, so the scan ends at the first slice.
 struct Unit {
-	bool key = false, sps = false;
+	bool key = false, sps = false, pps = false;
 };
 
 std::size_t next_start(const unsigned char *p, std::size_t n, std::size_t from)
@@ -800,9 +845,11 @@ Unit scan(const unsigned char *p, std::size_t n)
 			engine.sps = std::move(nal);
 			char id[7];
 			std::snprintf(id, sizeof id, "%02x%02x%02x", p[h + 1], p[h + 2], p[h + 3]);
-			if (engine.profile.compare(0, 2, id, 2) != 0) loop::post(answer_waiting);
+			if (engine.profile.empty() || profile_level(engine.profile).profile != profile_level(id).profile)
+				loop::post(answer_waiting);
 			engine.profile = id;
 		} else if (type == 8) {
+			u.pps = true;
 			engine.pps = std::move(nal);
 		}
 		i = end;
@@ -838,7 +885,7 @@ void readable()
 				Unit u = scan(p, b.bytesused);
 				std::int64_t us = std::int64_t(b.timestamp.tv_sec) * 1000000 + b.timestamp.tv_usec;
 				auto copy = viewers;
-				for (auto &v : copy) v->frame(p, b.bytesused, us, u.key, u.sps);
+				for (auto &v : copy) v->frame(p, b.bytesused, us, u.key, u.sps, u.pps);
 			}
 		} else if (good && p[0] == 0xff && p[1] == 0xd8) {
 			latest.assign(reinterpret_cast<const char *>(p), b.bytesused);

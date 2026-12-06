@@ -1247,6 +1247,7 @@ void add_routes(http::Router &router)
 		if (engine.capture && engine.capture->format.codec != "mjpeg") return api::err(res, -4, "the camera sends H.264");
 		auto client = std::make_shared<Client>();
 		client->stream = std::make_shared<http::Stream>();
+		client->stream->endless = true;
 		res.content_type = "multipart/x-mixed-replace; boundary=frame";
 		res.set_header("Cache-Control", "no-cache");
 		res.set_header("Pragma", "no-cache");

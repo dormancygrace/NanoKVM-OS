@@ -4,37 +4,37 @@
 # bus until a program holds that node, and unbinding the gadget waits until
 # the node is closed. S03usbdev starts this after it binds the gadget and
 # stops it before it unbinds.
+#
+# The processes are found by name, not by a pid file: a worker whose parent
+# was killed keeps the node open and must still be stopped.
 set -eu
 run=/run/nkos-uvc
 service=/usr/libexec/nanokvm/nkos-uvc
 
-alive() {
-    [ -f "$run/pid" ] || return 1
-    read -r pid < "$run/pid"
-    case "$pid" in ''|*[!0-9]*) return 1 ;; esac
-    [ "$(readlink "/proc/$pid/exe")" = "$service" ] || [ "$(readlink "/proc/$pid/exe")" = "$service (deleted)" ]
+running() {
+    pidof nkos-uvc || :
 }
 
 stop() {
-    if alive; then
-        kill "$pid"
+    pids=$(running)
+    if [ -n "$pids" ]; then
+        # shellcheck disable=SC2086
+        kill $pids 2>/dev/null || :
         tries=0
-        while alive; do
+        while [ -n "$(running)" ]; do
             [ "$tries" -lt 60 ] || return 1
             sleep 0.05
             tries=$((tries + 1))
         done
     fi
-    rm -f "$run/pid"
     rmdir "$run" 2>/dev/null || :
 }
 
 case "${1:-}" in
     stop) stop ;;
     start)
-        if alive; then exit 0; fi
+        if [ -n "$(running)" ]; then exit 0; fi
         mkdir -p "$run"
-        "$service" </dev/null >/dev/null 2>&1 &
-        echo "$!" > "$run/pid" ;;
+        "$service" </dev/null >/dev/null 2>&1 & ;;
     *) exit 2 ;;
 esac

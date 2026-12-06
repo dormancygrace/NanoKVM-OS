@@ -58,9 +58,19 @@ function post(s: Session, message: EncoderIn, transfer: Transferable[] = []) {
   s.encoder.postMessage(message, transfer);
 }
 
-export const useUsbWebcam = () => {
-  const [available, setAvailable] = useState(false);
-  const [wanted, setWanted] = useState(() => readPreference().enabled);
+// Only administrators may send a camera (the server refuses others).
+export const useUsbWebcam = (admin: boolean) => {
+  const [composed, setComposed] = useState(false);
+  const available = admin && composed;
+  const [preferred, setPreferred] = useState(() => readPreference().enabled);
+  // Another browser took the camera: this tab stops sending until switched on
+  // again, and the stored preference, shared by the tabs, stays as it is.
+  const [taken, setTaken] = useState(false);
+  const wanted = preferred && !taken;
+  const setWanted = useCallback((on: boolean) => {
+    setTaken(false);
+    setPreferred(on);
+  }, []);
   const [deviceId, setDeviceId] = useState(() => readPreference().deviceId);
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [state, setState] = useState<WebcamState>({ kind: 'off' });
@@ -71,17 +81,17 @@ export const useUsbWebcam = () => {
 
   useEffect(() => {
     try {
-      localStorage.setItem(preferenceKey, JSON.stringify({ enabled: wanted, deviceId }));
+      localStorage.setItem(preferenceKey, JSON.stringify({ enabled: preferred, deviceId }));
     } catch {
       /* Storage may be unavailable. */
     }
-  }, [wanted, deviceId]);
+  }, [preferred, deviceId]);
 
   useEffect(() => {
     const refresh = () => void refreshLiveStatus({ force: true });
     const unsubscribe = subscribeLiveStatus((live) => {
       if (!live) return;
-      setAvailable(Boolean(live.usb?.webcam));
+      setComposed(Boolean(live.usb?.webcam));
     });
     window.addEventListener(usbCompositionChangedEvent, refresh);
     return () => {
@@ -237,7 +247,7 @@ export const useUsbWebcam = () => {
         if (event.code === 4001) {
           // Another browser has the camera now.
           setError('taken');
-          setWanted(false);
+          setTaken(true);
           return;
         }
         setError('connection');

@@ -132,7 +132,7 @@ settings control the final save location.
 ### Use the browser's camera on the computer
 
 Enable **Webcam** in **Settings > USB > Mode** and apply the gadget composition.
-The computer sees a USB camera named **NanoKVM Webcam** (USB Video Class,
+The computer sees a USB camera named **NanoKVM Camera** (USB Video Class,
 MJPEG, 1280x720 and 640x480 at 30 or 15 frames per second) with no driver to
 install. It uses one isochronous IN endpoint: the default KVM preset plus the
 webcam uses 5 IN / 4 OUT.

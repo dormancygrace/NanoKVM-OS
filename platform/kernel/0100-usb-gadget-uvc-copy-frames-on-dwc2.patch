@@ -7,8 +7,19 @@ request as a scatter list: the payload header, then one or more pieces of
 the frame. The DWC2 isochronous descriptor path sends a single buffer per
 request; it warns when a request has more than one entry and sends from
 the first one only. Use the vmalloc buffers and the copying encoder for the
-UVC function.
+UVC function; vb2-dma-sg is then unused and no longer selected.
 
+diff --git a/drivers/usb/gadget/Kconfig b/drivers/usb/gadget/Kconfig
+--- a/drivers/usb/gadget/Kconfig
++++ b/drivers/usb/gadget/Kconfig
+@@ -470,7 +470,6 @@
+ 	depends on USB_CONFIGFS
+ 	depends on VIDEO_DEV
+ 	depends on VIDEO_DEV
+-	select VIDEOBUF2_DMA_SG
+ 	select VIDEOBUF2_VMALLOC
+ 	select USB_F_UVC
+ 	help
 diff --git a/drivers/usb/gadget/function/uvc_queue.c b/drivers/usb/gadget/function/uvc_queue.c
 --- a/drivers/usb/gadget/function/uvc_queue.c
 +++ b/drivers/usb/gadget/function/uvc_queue.c

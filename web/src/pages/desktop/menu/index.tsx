@@ -78,11 +78,11 @@ type MenuVariant = 'desktop' | 'bottom' | 'side';
 export const Menu = () => {
   const audio = useUsbAudio();
   const usbInput = useUsbInput();
-  const webcam = useUsbWebcam();
   const { t } = useTranslation();
   const nodeRef = useRef<HTMLDivElement | null>(null);
   const { account } = useAuth();
   const isAdmin = account.role === 'admin';
+  const webcam = useUsbWebcam(isAdmin);
   const agentStatus = useAtomValue(agentRuntimeStatusAtom);
   const setAgentStatus = useSetAtom(agentRuntimeStatusAtom);
   const setAgentOpen = useSetAtom(agentChatOpenAtom);

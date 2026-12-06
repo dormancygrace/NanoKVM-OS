@@ -105,7 +105,7 @@ uvc_frame() {
 setup_uvc() {
     _f=$1
     mkdir -p "$_f" || return 1
-    printf '%s' "NanoKVM Webcam" > "$_f/function_name" || return 1
+    printf '%s' "NanoKVM Camera" > "$_f/function_name" || return 1
     echo 0 > "$_f/control/enable_interrupt_ep" || return 1
     echo 1024 > "$_f/streaming_maxpacket" || return 1
     echo 0 > "$_f/streaming_maxburst" || return 1

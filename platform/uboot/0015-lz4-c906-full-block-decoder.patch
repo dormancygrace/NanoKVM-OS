@@ -9,9 +9,18 @@ exactly the remaining input. Partial decodes keep the generic decoder.
 
 ---
 diff --git a/lib/lz4.c b/lib/lz4.c
-index f06aca4..433cab2 100644
+index f06aca4..566092e 100644
 --- a/lib/lz4.c
 +++ b/lib/lz4.c
+@@ -1,7 +1,7 @@
+ // SPDX-License-Identifier: GPL 2.0+ OR BSD-2-Clause
+ /*
+  * LZ4 - Fast LZ compression algorithm
+- * Copyright (C) 2011 - 2016, Yann Collet.
++ * Copyright (C) 2011-2023, Yann Collet.
+  * BSD 2 - Clause License (http://www.opensource.org/licenses/bsd - license.php)
+  * Redistribution and use in source and binary forms, with or without
+  * modification, are permitted provided that the following conditions are
 @@ -533,13 +533,323 @@ _output_error:
  	return (int) (-(((const char *)ip) - src)) - 1;
  }

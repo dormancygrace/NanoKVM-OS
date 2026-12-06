@@ -9,7 +9,7 @@
 #   fetch-web  download and verify only the Node and pnpm archives
 #   fetch-firmware  download and verify only the board firmware inputs
 #   toolchain  Buildroot 2026.11: cross toolchain, host tools, initramfs userland
-#   kernel     Linux 7.3.7 with kernel/*.patch and kernel/config
+#   kernel     Linux 7.3.8 with kernel/*.patch and kernel/config
 #              (NANOKVM_KERNEL_PROFILE=debug adds kernel/config-debug.fragment)
 #   modules    out-of-tree modules; stage /lib/modules like nanokvm-kmod
 #   uboot      U-Boot 2026.10 with uboot/*.patch and uboot/defconfig
@@ -49,7 +49,7 @@
 # with a throwaway key made in OUTPUT/keys/build; the image trusts only the
 # published keys, and scripts/sign-release.sh then signs the repository with
 # the release key, outside the build. NANOKVM_KERNEL_PROFILE=debug builds
-# the kernel and its modules with kernel/config-debug.fragment (release 7.3.7-nanokvm-os-rN-debug)
+# the kernel and its modules with kernel/config-debug.fragment (release 7.3.8-nanokvm-os-rN-debug)
 # and, with -d only, packages and an image that add platform/debug-packages.
 # With NANOKVM_PREVIOUS (the URL or directory of the
 # published repository's riscv64/ with packages.json) a package whose content
@@ -115,11 +115,11 @@ esac
 # Keep builds inside OUTPUT from finding an enclosing Git checkout.
 export GIT_CEILING_DIRECTORIES=$out
 
-release=7.3.7-nanokvm-os-r3
+release=7.3.8-nanokvm-os-r0
 [ "$kernel_profile" = release ] || release=$release-debug
 # Fixed build times keep identical inputs reproducible. The kernel timestamp
-# is the upstream Linux 7.3.7 release date (00:00 UTC).
-kernel_timestamp='Mon Nov 30 00:00:00 UTC 2026'
+# is the upstream Linux 7.3.8 release date (00:00 UTC).
+kernel_timestamp='Sun Dec 06 00:00:00 UTC 2026'
 uboot_epoch=1788737047
 rtl8733bs_epoch=1788607804
 # The kernel's CPU flags, asked for where the kernel and its modules are built.
@@ -328,8 +328,8 @@ kernel_make() {
 kernel_source() {
     rm -rf "$out/kernel"
     mkdir -p "$out/kernel" "$kbuild"
-    tar -xf "$dl/linux-7.3.7.tar.xz" -C "$out/kernel"
-    mv "$out/kernel/linux-7.3.7" "$ksrc"
+    tar -xf "$dl/linux-7.3.8.tar.xz" -C "$out/kernel"
+    mv "$out/kernel/linux-7.3.8" "$ksrc"
     # The order of the hot kernel functions, included by vmlinux.lds.S (patch
     # 0088, docs/KERNEL-HOT-TEXT.md).
     cp "$here/kernel/hot-text.lds" "$ksrc/arch/riscv/kernel/vmlinux-hot.lds.h"

@@ -1,6 +1,6 @@
 #
 # Automatically generated file; DO NOT EDIT.
-# Linux/riscv 7.3.7 Kernel Configuration
+# Linux/riscv 7.3.8 Kernel Configuration
 #
 CONFIG_CC_VERSION_TEXT="riscv64-buildroot-linux-musl-gcc.br_real (Buildroot 2026.08.1) 16.2.0"
 CONFIG_CC_IS_GCC=y
@@ -38,7 +38,7 @@ CONFIG_BROKEN_ON_SMP=y
 CONFIG_INIT_ENV_ARG_LIMIT=32
 # CONFIG_COMPILE_TEST is not set
 # CONFIG_WERROR is not set
-CONFIG_LOCALVERSION="-nanokvm-os-r3"
+CONFIG_LOCALVERSION="-nanokvm-os-r0"
 # CONFIG_LOCALVERSION_AUTO is not set
 CONFIG_BUILD_SALT=""
 CONFIG_HAVE_KERNEL_GZIP=y

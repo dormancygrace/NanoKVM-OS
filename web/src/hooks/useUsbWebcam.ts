@@ -202,6 +202,8 @@ export const useUsbWebcam = (admin: boolean) => {
   useEffect(() => {
     if (!available || !wanted) {
       setState({ kind: 'off' });
+      // Switched off: an old message goes; taken over by another browser: it stays.
+      if (!preferred) setError('');
       return;
     }
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
@@ -215,6 +217,7 @@ export const useUsbWebcam = (admin: boolean) => {
       setState({ kind: 'connecting' });
       const socket = new WebSocket(getBaseUrl('ws') + '/api/vm/usb/webcam');
       socket.binaryType = 'arraybuffer';
+      socket.onopen = () => setError('');
       const s: Session = { socket, encoder: new EncoderWorker(), generation: 0 };
       session.current = s;
       s.encoder.onmessage = ({ data }: MessageEvent<EncoderOut>) => {
@@ -274,7 +277,7 @@ export const useUsbWebcam = (admin: boolean) => {
         s.socket.close();
       }
     };
-  }, [available, wanted, startCamera, stopCamera]);
+  }, [available, wanted, preferred, startCamera, stopCamera]);
 
   // A different camera while streaming: reopen at the same size and rate.
   useEffect(() => {

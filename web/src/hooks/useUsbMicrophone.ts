@@ -189,6 +189,8 @@ export const useUsbMicrophone = (admin: boolean, switchedOn: boolean) => {
   useEffect(() => {
     if (!available || !wanted) {
       setState('off');
+      // Switched off: an old message goes; taken over by another browser: it stays.
+      if (!switchedOn) setError('');
       return;
     }
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
@@ -202,6 +204,7 @@ export const useUsbMicrophone = (admin: boolean, switchedOn: boolean) => {
       setState('connecting');
       const socket = new WebSocket(getBaseUrl('ws') + '/api/vm/usb/microphone');
       socket.binaryType = 'arraybuffer';
+      socket.onopen = () => setError('');
       const s: Session = { socket, generation: 0 };
       session.current = s;
       socket.onmessage = ({ data }: MessageEvent<string | ArrayBuffer>) => {
@@ -242,7 +245,7 @@ export const useUsbMicrophone = (admin: boolean, switchedOn: boolean) => {
         s.socket.close();
       }
     };
-  }, [available, wanted, startMicrophone, stopMicrophone]);
+  }, [available, wanted, switchedOn, startMicrophone, stopMicrophone]);
 
   // A different microphone while the computer records: reopen it.
   useEffect(() => {

@@ -10,7 +10,7 @@
 #   blob id, so the content is verified however it is transported.
 
 buildroot https://buildroot.org/downloads/buildroot-2026.11.tar.xz 55ca95e9c864403ebd87e346110a68d8c079644e9922cd886872674e4797d616
-linux      https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.7.tar.xz  c4cbb90c12f90d59e49320b9ab0b5e7b7de0c15dd56ede5bc0c81ba16b30e59d
+linux      https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.8.tar.xz  92e118f37ec9971bb20f91144cc5907fac4af7899f60109681ce2462e0e22eec
 u-boot     https://github.com/u-boot/u-boot/archive/refs/tags/v2026.10.tar.gz  f943a88389c8fd70a6b0d061a88267465e143c7ca6ea2b75837ab20f5b60c739
 
 osdrv      https://github.com/sophgo/osdrv.git               1b3a49649d18488ecf54fb4fcb6c27599e433fdc  .=2e17c3f6cec2205e0089e6341326333c12fdf1f2

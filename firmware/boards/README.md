@@ -88,9 +88,11 @@ wiring. Common DTS retains the proven modern wiring and leaves the PCIe HDD
 input mux to the PCIe variant. The mux alone does not free that pad:
 PWR_SEQ1 stays with the RTC power sequencer until U-Boot writes 0x11 to
 RTCSYS_IO 0x05027078 (`platform/uboot/0008`, as Sipeed's board init does), so
-the HDD input needs a bootloader with that patch. Alpha disables SDIO and
-uses its separate OLED and ATX assignment. Base/Lite retains common video/network support but exposes
-no ATX GPIO through the server.
+the HDD input needs a bootloader with that patch. Only the PCIe board carries
+an SDIO Wi-Fi card: Alpha, Cube Full and Base/Lite disable SDIO and its power
+sequence, so the kernel does not probe an empty slot. Alpha uses its separate
+OLED and ATX assignment. Base/Lite retains common video/network support but
+exposes no ATX GPIO through the server.
 
 Sources:
 - [Sipeed hardware initialization](https://github.com/sipeed/NanoKVM/blob/main/kvmapp/system/init.d/S15kvmhwd)

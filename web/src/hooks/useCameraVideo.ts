@@ -6,7 +6,11 @@ import { cameraVideoUrl } from '@/api/camera.ts';
 // page offers to receive one video track, the server answers with the
 // camera's stream as it is. While on, a lost connection is tried again after
 // a pause; key changes (a new format) start a new connection.
-export const useCameraVideo = (video: RefObject<HTMLVideoElement | null>, on: boolean, key: string) => {
+export const useCameraVideo = (
+  video: RefObject<HTMLVideoElement | null>,
+  on: boolean,
+  key: string
+) => {
   const [playing, setPlaying] = useState(false);
   const [attempt, setAttempt] = useState(0);
 

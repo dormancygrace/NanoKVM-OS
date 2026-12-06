@@ -90,6 +90,8 @@ export const Camera = () => {
     };
   }, []);
 
+  // Read again when the format changes elsewhere (another page or
+  // administrator): the codec decides how the picture comes.
   useEffect(() => {
     if (!present) {
       setDetails(null);
@@ -102,7 +104,7 @@ export const Camera = () => {
     return () => {
       live = false;
     };
-  }, [present, summary?.name]);
+  }, [present, summary?.name, summary?.formatRevision]);
 
   const apply = useCallback(
     async (request: () => Promise<{ code: number; msg: string; data: CameraDetails }>) => {
@@ -178,7 +180,11 @@ export const Camera = () => {
         {panel && details && (
           <div className="border-line bg-panel max-h-[40vh] shrink-0 space-y-5 overflow-y-auto rounded-lg border p-4 text-sm lg:max-h-none lg:w-80">
             {details.error && <div className="text-amber-400">{details.error}</div>}
-            <MicSettings mic={details.mic} disabled={locked} onChange={(numid, value) => void apply(() => setMicControl(numid, value))} />
+            <MicSettings
+              mic={details.mic}
+              disabled={locked}
+              onChange={(numid, value) => void apply(() => setMicControl(numid, value))}
+            />
             <Section title={t('camera.controls')}>
               {details.controls
                 // A menu with one entry is no choice, and may be a way out
@@ -288,7 +294,12 @@ const CameraPicture = ({
           controls={false}
         />
       ) : (
-        <img ref={image} alt={t('camera.title')} className="absolute inset-0 size-full object-contain" style={flip} />
+        <img
+          ref={image}
+          alt={t('camera.title')}
+          className="absolute inset-0 size-full object-contain"
+          style={flip}
+        />
       )}
       {(h264 ? !playing : waiting) && (
         <div className="absolute inset-0 flex items-center justify-center text-sm text-neutral-400">
@@ -337,20 +348,38 @@ const ViewPad = ({
     if (v !== c.value) onChange(c.id, v);
   };
   const moved = [pan, tilt, zoom].some((c) => c && c.value !== c.defaultValue);
-  const reset = () => [pan, tilt, zoom].forEach((c) => c && c.value !== c.defaultValue && onChange(c.id, c.defaultValue));
-  const key = 'flex size-7 cursor-pointer items-center justify-center rounded border-0 bg-transparent p-0 text-neutral-100 hover:bg-white/15 disabled:cursor-default disabled:opacity-30';
+  const reset = () =>
+    [pan, tilt, zoom].forEach(
+      (c) => c && c.value !== c.defaultValue && onChange(c.id, c.defaultValue)
+    );
+  const key =
+    'flex size-7 cursor-pointer items-center justify-center rounded border-0 bg-transparent p-0 text-neutral-100 hover:bg-white/15 disabled:cursor-default disabled:opacity-30';
   const panDir = mirrored ? -1 : 1;
   return (
     <div className="absolute right-3 bottom-3 flex items-end gap-2 opacity-60 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
       {zoom && (
         <div className="flex flex-col items-center rounded-lg bg-black/60 p-1">
-          <button type="button" className={key} disabled={disabled || zoom.value >= zoom.max} title={t('camera.zoomIn')} aria-label={t('camera.zoomIn')} onClick={() => step(zoom, 1)}>
+          <button
+            type="button"
+            className={key}
+            disabled={disabled || zoom.value >= zoom.max}
+            title={t('camera.zoomIn')}
+            aria-label={t('camera.zoomIn')}
+            onClick={() => step(zoom, 1)}
+          >
             <PlusIcon size={16} />
           </button>
           <span className="py-0.5 text-[11px] text-neutral-300 tabular-nums">
             {(zoom.value / (zoom.min || 1)).toFixed(1)}×
           </span>
-          <button type="button" className={key} disabled={disabled || zoom.value <= zoom.min} title={t('camera.zoomOut')} aria-label={t('camera.zoomOut')} onClick={() => step(zoom, -1)}>
+          <button
+            type="button"
+            className={key}
+            disabled={disabled || zoom.value <= zoom.min}
+            title={t('camera.zoomOut')}
+            aria-label={t('camera.zoomOut')}
+            onClick={() => step(zoom, -1)}
+          >
             <MinusIcon size={16} />
           </button>
         </div>
@@ -358,21 +387,56 @@ const ViewPad = ({
       {(pan || tilt) && (
         <div className="grid grid-cols-3 rounded-lg bg-black/60 p-1">
           <span />
-          <button type="button" className={key} disabled={disabled || !tilt} title={t('camera.up')} aria-label={t('camera.up')} onClick={() => tilt && step(tilt, 1)}>
+          <button
+            type="button"
+            className={key}
+            disabled={disabled || !tilt}
+            title={t('camera.up')}
+            aria-label={t('camera.up')}
+            onClick={() => tilt && step(tilt, 1)}
+          >
             <ChevronUpIcon size={16} />
           </button>
           <span />
-          <button type="button" className={key} disabled={disabled || !pan} title={t('camera.left')} aria-label={t('camera.left')} onClick={() => pan && step(pan, -panDir)}>
+          <button
+            type="button"
+            className={key}
+            disabled={disabled || !pan}
+            title={t('camera.left')}
+            aria-label={t('camera.left')}
+            onClick={() => pan && step(pan, -panDir)}
+          >
             <ChevronLeftIcon size={16} />
           </button>
-          <button type="button" className={key} disabled={disabled || !moved} title={t('camera.resetView')} aria-label={t('camera.resetView')} onClick={reset}>
+          <button
+            type="button"
+            className={key}
+            disabled={disabled || !moved}
+            title={t('camera.resetView')}
+            aria-label={t('camera.resetView')}
+            onClick={reset}
+          >
             <RotateCcwIcon size={13} />
           </button>
-          <button type="button" className={key} disabled={disabled || !pan} title={t('camera.right')} aria-label={t('camera.right')} onClick={() => pan && step(pan, panDir)}>
+          <button
+            type="button"
+            className={key}
+            disabled={disabled || !pan}
+            title={t('camera.right')}
+            aria-label={t('camera.right')}
+            onClick={() => pan && step(pan, panDir)}
+          >
             <ChevronRightIcon size={16} />
           </button>
           <span />
-          <button type="button" className={key} disabled={disabled || !tilt} title={t('camera.down')} aria-label={t('camera.down')} onClick={() => tilt && step(tilt, -1)}>
+          <button
+            type="button"
+            className={key}
+            disabled={disabled || !tilt}
+            title={t('camera.down')}
+            aria-label={t('camera.down')}
+            onClick={() => tilt && step(tilt, -1)}
+          >
             <ChevronDownIcon size={16} />
           </button>
           <span />
@@ -388,11 +452,25 @@ const Listen = () => {
   const { listening, playing, error, volume, setVolume, start, stop } = useCameraAudio();
   return (
     <div className="flex items-center gap-2">
-      <Switch size="small" checked={listening} onChange={(on) => (on ? start() : stop())} aria-label={t('camera.listen')} />
+      <Switch
+        size="small"
+        checked={listening}
+        onChange={(on) => (on ? start() : stop())}
+        aria-label={t('camera.listen')}
+      />
       <span>{t('camera.listen')}</span>
       <Volume2Icon size={14} className="text-fg-muted ml-1 shrink-0" aria-hidden />
-      <Slider className="w-24" min={0} max={100} value={volume} onChange={setVolume} aria-label={t('camera.volume')} />
-      {listening && !playing && !error && <span className="text-fg-muted text-xs">{t('camera.connecting')}</span>}
+      <Slider
+        className="w-24"
+        min={0}
+        max={100}
+        value={volume}
+        onChange={setVolume}
+        aria-label={t('camera.volume')}
+      />
+      {listening && !playing && !error && (
+        <span className="text-fg-muted text-xs">{t('camera.connecting')}</span>
+      )}
       {error && (
         <span role="alert" className="text-xs text-amber-400">
           {t('camera.audioFailed')}
@@ -429,7 +507,12 @@ const MicSettings = ({
       {muted.map((c) => (
         <label key={c.numid} className="flex items-center justify-between gap-3">
           <span className="text-amber-400">{t('camera.micMuted')}</span>
-          <Switch size="small" checked={false} disabled={disabled} onChange={() => onChange(c.numid, 1)} />
+          <Switch
+            size="small"
+            checked={false}
+            disabled={disabled}
+            onChange={() => onChange(c.numid, 1)}
+          />
         </label>
       ))}
       {levels.map((c) => (
@@ -473,7 +556,10 @@ const FormatPicker = ({
           title={t('camera.codec')}
           disabled={disabled}
           value={format.codec}
-          options={codecs.map((c) => ({ value: c.codec, label: c.codec === 'h264' ? 'H.264' : 'MJPEG' }))}
+          options={codecs.map((c) => ({
+            value: c.codec,
+            label: c.codec === 'h264' ? 'H.264' : 'MJPEG'
+          }))}
           onChange={(codec: CameraCodec) => {
             const sizes = codecs.find((c) => c.codec === codec)?.formats ?? [];
             if (sizes.length > 0) onChange(nearest(sizes, format.width, format.height, codec));
@@ -503,7 +589,10 @@ const FormatPicker = ({
           aria-label={t('camera.fps')}
           disabled={disabled}
           value={format.fps}
-          options={size.fps.map((fps) => ({ value: fps, label: t('camera.fpsValue', { value: fps }) }))}
+          options={size.fps.map((fps) => ({
+            value: fps,
+            label: t('camera.fpsValue', { value: fps })
+          }))}
           onChange={(fps: number) => onChange({ ...format, fps })}
         />
       ) : (
@@ -550,7 +639,12 @@ const ControlRow = ({
     return (
       <label className="flex items-center justify-between gap-3">
         <span className={off ? 'opacity-50' : ''}>{control.name}</span>
-        <Switch size="small" checked={value !== 0} disabled={off} onChange={(on) => onChange(on ? 1 : 0)} />
+        <Switch
+          size="small"
+          checked={value !== 0}
+          disabled={off}
+          onChange={(on) => onChange(on ? 1 : 0)}
+        />
       </label>
     );
   if (control.type === 'menu')

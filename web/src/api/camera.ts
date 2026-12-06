@@ -8,6 +8,8 @@ export type CameraSummary = {
   name: string;
   audio: boolean;
   streaming: boolean;
+  // counts format changes: a page reads the format again when it moves
+  formatRevision: number;
   error: string;
 };
 

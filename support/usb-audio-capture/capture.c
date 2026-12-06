@@ -138,7 +138,7 @@ static int host_rate_wait(struct host_audio *h) {
     }
 }
 
-// --mic CARD: a USB microphone (a camera's) in the host role. Its channels and rate are what the device offers:
+// --mic CARD DEVICE: a USB microphone (a camera's) in the host role. Its channels and rate are what the device offers:
 // two channels are kept as they are, one is heard in both; another rate is resampled (linear) to the encoder's
 // 48 kHz. Its volume is the device's own ALSA control, set by the server. Any read error ends the helper.
 enum { MIC_FRAMES = 4096 };
@@ -152,21 +152,23 @@ struct mic {
     short raw[MIC_FRAMES * 2];
 };
 
-static struct pcm *mic_try(unsigned int card, unsigned int channels, unsigned int rate) {
+static struct pcm *mic_try(unsigned int card, unsigned int device, unsigned int channels, unsigned int rate) {
     struct pcm_config config = {
         .channels = channels, .rate = rate, .period_size = rate / 50,
         .period_count = 4, .format = PCM_FORMAT_S16_LE,
     };
-    struct pcm *pcm = pcm_open(card, 0, PCM_IN, &config);
+    struct pcm *pcm = pcm_open(card, device, PCM_IN, &config);
     if (pcm && pcm_is_ready(pcm)) return pcm;
     if (pcm) pcm_close(pcm);
     return NULL;
 }
 
-static int mic_open(struct mic *m, unsigned int card) {
-    struct pcm_params *params = pcm_params_get(card, 0, PCM_IN);
+// The device's channel and rate ranges are met with what this helper takes (one or two channels, 8-192 kHz):
+// two channels before one, and as USB rates are discrete, 48 kHz, the common rates below it, then the ends.
+static int mic_open(struct mic *m, unsigned int card, unsigned int device) {
+    struct pcm_params *params = pcm_params_get(card, device, PCM_IN);
     if (!params) {
-        fprintf(stderr, "USB microphone: no capture device on card %u\n", card);
+        fprintf(stderr, "USB microphone: no capture device %u on card %u\n", device, card);
         return -1;
     }
     unsigned int cmin = pcm_params_get_min(params, PCM_PARAM_CHANNELS);
@@ -174,24 +176,26 @@ static int mic_open(struct mic *m, unsigned int card) {
     unsigned int rmin = pcm_params_get_min(params, PCM_PARAM_RATE);
     unsigned int rmax = pcm_params_get_max(params, PCM_PARAM_RATE);
     pcm_params_free(params);
-    unsigned int channels = cmin <= 2 && cmax >= 2 ? 2 : cmin;
-    if (channels < 1 || channels > 2 || rmin < 8000 || rmax > 192000 || rmin > rmax) {
+    unsigned int lo = rmin > 8000 ? rmin : 8000, hi = rmax < 192000 ? rmax : 192000;
+    if (cmin > 2 || cmax < 1 || lo > hi) {
         fprintf(stderr, "USB microphone: unsupported device (%u-%u channels, %u-%u Hz)\n", cmin, cmax, rmin, rmax);
         return -1;
     }
-    // USB rates are discrete: 48 kHz inside the range may still be missing, then the highest, then the lowest.
-    unsigned int rates[3] = {48000, rmax, rmin};
-    for (int i = 0; i < 3; i++) {
-        if (rates[i] < rmin || rates[i] > rmax) continue;
-        m->pcm = mic_try(card, channels, rates[i]);
-        if (m->pcm) {
-            m->channels = channels;
-            m->rate = rates[i];
-            fprintf(stderr, "USB microphone: %u channels at %u Hz\n", channels, rates[i]);
-            return 0;
+    unsigned int rates[] = {48000, 44100, 32000, 24000, 16000, 96000, hi, lo};
+    for (unsigned int channels = 2; channels >= 1; channels--) {
+        if (channels < cmin || channels > cmax) continue;
+        for (unsigned int i = 0; i < sizeof rates / sizeof rates[0]; i++) {
+            if (rates[i] < lo || rates[i] > hi) continue;
+            m->pcm = mic_try(card, device, channels, rates[i]);
+            if (m->pcm) {
+                m->channels = channels;
+                m->rate = rates[i];
+                fprintf(stderr, "USB microphone: %u channels at %u Hz\n", channels, rates[i]);
+                return 0;
+            }
         }
     }
-    fprintf(stderr, "USB microphone: cannot open card %u\n", card);
+    fprintf(stderr, "USB microphone: cannot open device %u on card %u\n", device, card);
     return -1;
 }
 
@@ -241,7 +245,7 @@ static int mic_fill(struct mic *m, short *out) {
 }
 
 int main(int argc, char **argv) {
-    int mic_mode = argc == 3 && strcmp(argv[1], "--mic") == 0;
+    int mic_mode = argc == 4 && strcmp(argv[1], "--mic") == 0;
     if (argc != 2 && !mic_mode) return 2;
     pid_t parent = getppid();
     if (parent == 1 || prctl(PR_SET_PDEATHSIG, SIGTERM) < 0 || getppid() != parent) return 1;
@@ -261,7 +265,9 @@ int main(int argc, char **argv) {
         char *end;
         card = strtoul(argv[2], &end, 10);
         if (*end || end == argv[2] || card > 255) return 2;
-        if (mic_open(&mic, (unsigned int)card) < 0) return 1;
+        unsigned long device = strtoul(argv[3], &end, 10);
+        if (*end || end == argv[3] || device > 31) return 2;
+        if (mic_open(&mic, (unsigned int)card, (unsigned int)device) < 0) return 1;
     } else if (!from_stdin && !benchmark) {
         char *end;
         card = strtoul(argv[1], &end, 10);

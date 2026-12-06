@@ -22,6 +22,7 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <vector>
 
 namespace nkos::video::audio {
 
@@ -39,11 +40,19 @@ int sessions = 0;
 
 std::optional<std::string> capture_card();
 
-// Whether the input can be heard, and its ALSA card.
-bool available(Input input) { return input == Input::gadget ? enabled() : camera::audio_card().has_value(); }
-std::optional<std::string> card_of(Input input)
+// Whether the input can be heard, and the helper's arguments for it: the gadget's ALSA card, or --mic with the
+// camera's card and capture device.
+bool available(Input input) { return input == Input::gadget ? enabled() : camera::microphone().has_value(); }
+std::optional<std::vector<std::string>> helper_args(Input input)
 {
-	return input == Input::gadget ? capture_card() : camera::audio_card();
+	if (input == Input::gadget) {
+		auto card = capture_card();
+		if (!card) return std::nullopt;
+		return std::vector<std::string>{*card};
+	}
+	auto mic = camera::microphone();
+	if (!mic) return std::nullopt;
+	return std::vector<std::string>{"--mic", mic->card, mic->device};
 }
 
 // A shared capture: the helper process, its output on the loop, the listeners.
@@ -107,9 +116,12 @@ void Hub::attempt()
 {
 	if (!running || paused) return;
 	if (!available(input)) return end_run();
-	auto card = card_of(input);
+	auto args = helper_args(input);
 	std::string why = "USB audio capture card is unavailable";
-	if (card) {
+	if (args) {
+		std::vector<char *> argv{const_cast<char *>(helper)};
+		for (auto &a : *args) argv.push_back(a.data());
+		argv.push_back(nullptr);
 		int out[2];
 		if (::pipe2(out, O_CLOEXEC) == 0) {
 			pid_t child = ::fork();
@@ -122,8 +134,7 @@ void Hub::attempt()
 				sigemptyset(&none);
 				::sigprocmask(SIG_SETMASK, &none, nullptr);
 				process::cloexec_inherited();
-				if (input == Input::camera) ::execl(helper, helper, "--mic", card->c_str(), static_cast<char *>(nullptr));
-				else ::execl(helper, helper, card->c_str(), static_cast<char *>(nullptr));
+				::execv(helper, argv.data());
 				::_exit(127);
 			}
 			::close(out[1]);
@@ -234,7 +245,17 @@ struct Signal {
 };
 constexpr glz::opts lenient{.error_on_unknown_keys = false};
 
+// The session slot taken at the upgrade, given back with the handler: also when the HTTP layer drops an upgrade
+// without opening it.
+struct SessionSlot {
+	SessionSlot() = default;
+	SessionSlot(const SessionSlot &) = delete;
+	SessionSlot &operator=(const SessionSlot &) = delete;
+	~SessionSlot() { release_session(); }
+};
+
 struct Standalone : http::WsHandler, std::enable_shared_from_this<Standalone> {
+	SessionSlot slot;
 	Input input = Input::gadget;
 	http::WebSocket *ws = nullptr;
 	std::string bind_address;
@@ -260,7 +281,6 @@ struct Standalone : http::WsHandler, std::enable_shared_from_this<Standalone> {
 		if (done) return;
 		done = true;
 		listener.reset();
-		release_session();
 		if (pc) {
 			auto c = std::move(pc);
 			loop::blocking([c] {

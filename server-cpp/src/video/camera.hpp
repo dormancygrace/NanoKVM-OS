@@ -6,16 +6,24 @@
 
 #include "http/router.hpp"
 
+#include <functional>
 #include <optional>
 #include <string>
 
 namespace nkos::video::camera {
 
-// The ALSA card number of the attached camera's microphone, if it has one (sysfs only).
-std::optional<std::string> audio_card();
+// The attached camera's microphone, if it has one: its ALSA card and capture PCM device numbers (sysfs only).
+struct Microphone {
+	std::string card, device;
+};
+std::optional<Microphone> microphone();
 
-// Ends the capture and its viewers (a USB role change, shutdown).
+// Ends the capture and its viewers (shutdown).
 void stop();
+
+// Holds the camera closed for a USB gadget or role change: returns once no capture is open, opening or closing,
+// and none opens until the returned function is called. Not on the loop thread.
+std::function<void()> hold();
 
 // GET /api/camera, /api/camera/details, /api/camera/mjpeg; PUT /api/camera/format, /control, /mic.
 void add_routes(http::Router &router);

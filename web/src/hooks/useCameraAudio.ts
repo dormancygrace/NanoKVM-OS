@@ -3,7 +3,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { cameraAudioUrl } from '@/api/camera.ts';
 import { stereoOffer } from '@/lib/audio-sdp.ts';
 
-type Connection = { socket: WebSocket; peer?: RTCPeerConnection; audio: HTMLAudioElement; timer?: number };
+type Connection = {
+  socket: WebSocket;
+  peer?: RTCPeerConnection;
+  audio: HTMLAudioElement;
+  timer?: number;
+};
 
 // The camera's microphone over WebRTC (GET /api/camera/audio): the page offers
 // to receive one Opus track, the server answers. Plays while listening is on.

@@ -7,9 +7,8 @@ selecting before key setup so short signatures submit no DMA. Use request-owned
 transforms to avoid concurrent verification/signing key races. Extract kernel
 pages into a bounded scatterlist rather than passing temporary local mappings
 to async callbacks; preserve the original iterators. Keep a software provider
-available. Propagate signature errors and withhold unauthenticated compound
-response buffers, otherwise a later wire-status mapping can mask the error.
-Distinguish bad signatures from server ACL errors. Load the CMAC template
+available. Distinguish signature verification failures from server ACL errors.
+Linux 7.3.8 marks the malformed MID and discards the compound response buffers. Load the CMAC template
 with CIFS so the first signature does not autoload it under srv_mutex.
 
 --- a/fs/smb/client/Kconfig
@@ -236,38 +235,14 @@ with CIFS so the first signature does not autoload it under srv_mutex.
  	} else
  		return 0;
  }
-@@ -712,9 +757,12 @@
- 		int rc;
- 
- 		rc = smb2_verify_signature(&rqst, server);
--		if (rc)
-+		if (rc) {
+@@ -716,7 +761,8 @@
  			cifs_server_dbg(VFS, "SMB signature verification returned error = %d\n",
- 				 rc);
+ 					rc);
+ 			mid->mid_state = MID_RESPONSE_MALFORMED;
+-			return rc;
 +			/* Distinguish authentication from a server ACL error. */
 +			return -EBADMSG;
-+		}
- 	}
- 
- 	return map_smb2_to_linux_error(mid->resp_buf, log_error);
---- a/fs/smb/client/transport.c
-+++ b/fs/smb/client/transport.c
-@@ -1082,6 +1082,17 @@
- 
- 		rc = server->ops->check_receive(mid[i], server,
- 						flags & CIFS_LOG_ERROR);
-+		if (rc == -EBADMSG) {
-+			/*
-+			 * A compound caller may map each response's wire status
-+			 * again. Never give it unauthenticated response buffers,
-+			 * whose success status would hide this verification error.
-+			 * Close any earlier, verified CREATE during MID cleanup.
-+			 */
-+			cifs_mark_compound_mids_cancelled(mid, i);
-+			num_processed = 0;
-+			goto out;
-+		}
- 		num_processed = i + 1;
+ 		}
  	}
  
 --- /dev/null

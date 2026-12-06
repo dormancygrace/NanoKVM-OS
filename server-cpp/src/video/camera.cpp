@@ -204,7 +204,7 @@ enum class H264Profile { none, constrained_baseline, baseline, main, extended, h
 
 struct ProfileLevel {
 	H264Profile profile = H264Profile::none;
-	unsigned level = 0;  // level_idc
+	unsigned level = 0;  // level_idc times two, so that level 1b (between 1 and 1.1) has a place: 21
 };
 
 ProfileLevel profile_level(std::string_view hex)
@@ -234,7 +234,10 @@ ProfileLevel profile_level(std::string_view hex)
 	else if (is(0x58, "00xx0000")) p = H264Profile::extended;
 	else if (is(0x64, "00000000")) p = H264Profile::high;
 	else if (is(0x64, "00001100")) p = H264Profile::constrained_high;
-	return {p, v & 0xff};
+	// Level 1b: level_idc 11 with constraint_set3 in the Baseline, Main and Extended profiles, level_idc 9 in others.
+	unsigned level = v & 0xff;
+	bool one_b = level == 9 || (level == 11 && (iop & 0x10) && (idc == 0x42 || idc == 0x4d || idc == 0x58));
+	return {p, one_b ? 21 : level * 2};
 }
 
 // The picture sizes of a pixel format (UVC sizes are discrete), largest first.
@@ -676,15 +679,20 @@ struct Viewer : http::WsHandler, std::enable_shared_from_this<Viewer> {
 		else start();
 	}
 
-	// An offered H.264 payload with packetization mode 1 and the camera's sub-profile (RFC 6184 Table 5), the highest
-	// offered level first, answered with the camera's profile-level-id. The offered level is not a limit here:
-	// browsers offer level 3.1 for every profile (Chrome: 42001f, 42e01f, 4d001f, 64001f) and decode the camera's
-	// higher level (5.1 at 2560x1440) all the same; refusing on it would refuse every camera above 1280x720.
+	// An offered H.264 payload with packetization mode 1, the camera's sub-profile (RFC 6184 Table 5) and a level of
+	// at least the camera's: the offer states what the page can receive, and the camera's stream is passed on as it
+	// is. Browsers offer level 3.1 for every profile; the page raises a payload's level to what its decoder reports
+	// for the chosen format (useCameraVideo.ts). The answer carries the camera's profile-level-id, so at most the
+	// offered level, and the chosen payload's own level-asymmetry-allowed. A page without such a payload is sent
+	// "refused" with the camera's profile-level-id.
 	void answer()
 	{
 		if (done || answered) return;
 		answered = true;
-		profile = profile_level(engine.profile).profile;
+		auto camera = profile_level(engine.profile);
+		profile = camera.profile;
+		bool asymmetry = false;
+		int best = 0;
 		try {
 			auto remote = pc->remoteDescription();
 			for (int i = 0; remote && i < remote->mediaCount(); i++) {
@@ -692,18 +700,27 @@ struct Viewer : http::WsHandler, std::enable_shared_from_this<Viewer> {
 				auto *media = std::get_if<rtc::Description::Media *>(&entry);
 				if (!media || (*media)->type() != "video") continue;
 				auto reciprocated = (*media)->reciprocate();
-				auto pt = rtc_common::find_payload(reciprocated, "H264", [this](const std::string &fmtp) {
+				auto pt = rtc_common::find_payload(reciprocated, "H264", [&](const std::string &fmtp) {
 					if (profile == H264Profile::none || fmtp.find("packetization-mode=1") == std::string::npos) return 0;
 					auto at = fmtp.find("profile-level-id=");
 					if (at == std::string::npos) return 0;
 					auto offered = profile_level(std::string_view(fmtp).substr(at + 17));
-					return offered.profile == profile ? 1 + static_cast<int>(offered.level) : 0;
+					if (offered.profile != profile || offered.level < camera.level) return 0;
+					int rank = 1 + static_cast<int>(offered.level);
+					// The best ranked payload is the one answered; its asymmetry flag goes with it.
+					if (rank > best) {
+						best = rank;
+						asymmetry = fmtp.find("level-asymmetry-allowed=1") != std::string::npos;
+					}
+					return rank;
 				});
 				if (!pt) {
-					log::warn("USB camera: the page offers no H.264 of the camera's sub-profile ({})", engine.profile);
+					log::warn("USB camera: the page offers no H.264 of the camera's sub-profile and level ({})", engine.profile);
+					write("refused", "\"" + engine.profile + "\"");
 					return finish();
 				}
-				std::optional<std::string> fmtp = "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=" + engine.profile;
+				std::optional<std::string> fmtp = std::string(asymmetry ? "level-asymmetry-allowed=1;" : "") +
+				                                  "packetization-mode=1;profile-level-id=" + engine.profile;
 				std::uint32_t ssrc = rtc_common::random_u32();
 				rtc_common::trim_to(reciprocated, *pt, fmtp, ssrc, "video", "nanokvm-camera");
 				track = pc->addTrack(reciprocated);

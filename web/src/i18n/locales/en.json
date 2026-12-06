@@ -22,6 +22,7 @@
     "none": "No camera attached",
     "noneHint": "Connect a USB camera to the USB port in host mode (Settings > USB).",
     "waiting": "Waiting for the camera",
+    "refused": "This browser cannot play the camera's H.264 stream in this format. Choose a smaller size or MJPEG.",
     "fullscreen": "Full screen",
     "mirror": "Mirror",
     "listen": "Listen",

@@ -254,7 +254,7 @@ const CameraPicture = ({
   const [waiting, setWaiting] = useState(true);
   const formatKey = format ? `${format.width}x${format.height}@${format.fps}/${format.codec}` : '';
   const h264 = format?.codec === 'h264';
-  const playing = useCameraVideo(video, h264, formatKey);
+  const { playing, refused } = useCameraVideo(video, format, formatKey);
   const flip = mirrored ? { transform: 'scaleX(-1)' } : undefined;
 
   useEffect(() => {
@@ -302,8 +302,8 @@ const CameraPicture = ({
         />
       )}
       {(h264 ? !playing : waiting) && (
-        <div className="absolute inset-0 flex items-center justify-center text-sm text-neutral-400">
-          {t('camera.waiting')}
+        <div className="absolute inset-0 flex items-center justify-center p-4 text-center text-sm text-neutral-400">
+          {h264 && refused ? t('camera.refused') : t('camera.waiting')}
         </div>
       )}
       <button

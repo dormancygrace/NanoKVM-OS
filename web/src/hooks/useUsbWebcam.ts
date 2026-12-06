@@ -4,7 +4,7 @@ import { usbCompositionChangedEvent } from '@/api/virtual-device.ts';
 import { refreshLiveStatus, subscribeLiveStatus } from '@/lib/live-status.ts';
 import { getBaseUrl } from '@/lib/service.ts';
 
-import type { EncoderIn, EncoderOut } from './webcam-encoder.worker.ts';
+import type { EncoderIn, EncoderOut, WebcamFormat } from './webcam-encoder.worker.ts';
 import EncoderWorker from './webcam-encoder.worker.ts?worker&inline';
 
 // The webcam for the computer: this browser's camera, sent as JPEG frames to
@@ -15,12 +15,12 @@ const preferenceKey = 'nanokvm.usb-webcam';
 const quality = 0.8;
 
 export type WebcamState =
-  | { kind: 'off' }
-  | { kind: 'connecting' }
-  | { kind: 'idle' }
-  | { kind: 'streaming'; width: number; height: number; fps: number };
+  { kind: 'off' } | { kind: 'connecting' } | { kind: 'idle' } | ({ kind: 'streaming' } & Stream);
 
-export type WebcamError = 'insecure' | 'denied' | 'camera' | 'connection' | 'taken';
+// What the computer streams: format, size and frame rate.
+type Stream = { format: WebcamFormat; width: number; height: number; fps: number };
+
+export type WebcamError = 'insecure' | 'denied' | 'camera' | 'connection' | 'taken' | 'h264';
 
 function readPreference(): { enabled: boolean; deviceId: string } {
   try {
@@ -126,7 +126,7 @@ export const useUsbWebcam = (admin: boolean) => {
   }, []);
 
   const startCamera = useCallback(
-    async (s: Session, width: number, height: number, fps: number) => {
+    async (s: Session, { format, width, height, fps }: Stream) => {
       stopCamera(s);
       const generation = s.generation;
       let stream: MediaStream;
@@ -154,7 +154,7 @@ export const useUsbWebcam = (admin: boolean) => {
       s.stream = stream;
       setError('');
       const intervalMs = Math.max(1000 / fps, 10);
-      post(s, { type: 'start', width, height, intervalMs, quality });
+      post(s, { type: 'start', format, width, height, intervalMs, quality });
       const track = stream.getVideoTracks()[0];
       if (trackProcessor && track) {
         const reader = new trackProcessor({ track }).readable.getReader();
@@ -218,7 +218,8 @@ export const useUsbWebcam = (admin: boolean) => {
       const s: Session = { socket, encoder: new EncoderWorker(), generation: 0 };
       session.current = s;
       s.encoder.onmessage = ({ data }: MessageEvent<EncoderOut>) => {
-        if (socket.readyState === WebSocket.OPEN) socket.send(data.data);
+        if (data.type === 'unsupported') setError('h264');
+        else if (socket.readyState === WebSocket.OPEN) socket.send(data.data);
       };
       socket.onmessage = ({ data }: MessageEvent<string | ArrayBuffer>) => {
         if (typeof data !== 'string') return;
@@ -231,13 +232,16 @@ export const useUsbWebcam = (admin: boolean) => {
           setState({ kind: 'idle' });
           return;
         }
-        const on = /^on (\d+) (\d+) (\d+)$/.exec(data);
+        const on = /^on (mjpeg|h264|yuyv) (\d+) (\d+) (\d+)$/.exec(data);
         if (!on) return;
-        const width = +on[1];
-        const height = +on[2];
-        const fps = Math.round(10_000_000 / Math.max(+on[3], 1));
-        setState({ kind: 'streaming', width, height, fps });
-        void startCamera(s, width, height, fps);
+        const stream: Stream = {
+          format: on[1] as WebcamFormat,
+          width: +on[2],
+          height: +on[3],
+          fps: Math.round(10_000_000 / Math.max(+on[4], 1))
+        };
+        setState({ kind: 'streaming', ...stream });
+        void startCamera(s, stream);
       };
       socket.onclose = (event) => {
         stopCamera(s);
@@ -275,8 +279,7 @@ export const useUsbWebcam = (admin: boolean) => {
   // A different camera while streaming: reopen at the same size and rate.
   useEffect(() => {
     const s = session.current;
-    if (s?.stream && state.kind === 'streaming')
-      void startCamera(s, state.width, state.height, state.fps);
+    if (s?.stream && state.kind === 'streaming') void startCamera(s, state);
     // Only a change of camera restarts it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [deviceId]);

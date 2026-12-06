@@ -10,18 +10,24 @@
  * process restarts it if it ever dies.
  *
  * It answers the computer's video-streaming requests (probe/commit over the
- * MJPEG frames S03usbdev configured), queues frames at the committed rate
- * while the computer streams, and takes JPEG frames from the application over
- * a Unix socket. The application learns from the same socket when the
- * computer starts and stops streaming and at which size and rate, so the
- * browser's camera runs only while the computer uses it. Without fresh frames
- * of the right size the computer gets a mid-grey picture.
+ * formats and frames S03usbdev configured: MJPEG, H.264 and YUYV), queues
+ * frames at the committed rate while the computer streams, and takes frames
+ * from the application over a Unix socket. The application learns from the
+ * same socket when the computer starts and stops streaming and in which
+ * format, size and rate, so the browser's camera runs only while the computer
+ * uses it. Without fresh frames of the right format and size the computer
+ * gets a mid-grey picture.
  *
  * Socket protocol (/run/nkos-uvc.sock, stream, one client at a time):
- *   client -> nkos-uvc: frames, each a little-endian u32 length and a baseline
- *                       JPEG of exactly the streamed size;
- *   nkos-uvc -> client: lines "on WIDTH HEIGHT INTERVAL_100NS" and "off",
- *                       the current state first.
+ *   client -> nkos-uvc: frames, each a little-endian u32 length and then
+ *                       mjpeg: a baseline JPEG,
+ *                       h264:  an Annex B access unit with SPS, PPS and an
+ *                              IDR picture (every frame stands alone: the
+ *                              newest is sent, and repeated while none follows),
+ *                       yuyv:  width * height * 2 bytes of YUYV 4:2:2,
+ *                       always of exactly the streamed size;
+ *   nkos-uvc -> client: lines "on FORMAT WIDTH HEIGHT INTERVAL_100NS" and
+ *                       "off", the current state first.
  */
 #define _GNU_SOURCE
 #include <dirent.h>
@@ -53,19 +59,41 @@
 #define SOCK_PATH "/run/nkos-uvc.sock"
 #define FUNC_DIR "/sys/kernel/config/usb_gadget/g0/functions/uvc.0"
 #define NBUFS 4
-#define MAX_FRAMES 8
-#define MAX_INTERVALS 4
-#define MAX_JPEG (4u << 20)
+#define MAX_FORMATS 4
+#define MAX_FRAMES 16 /* per format */
+#define MAX_INTERVALS 8
+#define MAX_FRAME (4u << 20)
 #define STALE_NS 2000000000LL /* a browser frame older than this gives way to grey */
+/*
+ * f_uvc sizes its requests from the interval VIDIOC_S_PARM sets: a frame is
+ * spread over interval / service interval requests, and that many plus 32 are
+ * queued at once. The DWC2 isochronous descriptor ring has 256 entries and
+ * drops what does not fit. 1/30 s at 250 us is 134 + 32 requests, so this one
+ * interval is set for every frame and rate: at a slower committed rate the
+ * frame goes out sooner and filler packets follow, and a frame larger than
+ * 134 packets takes more of them.
+ */
+#define REQUEST_INTERVAL 333333
+
+enum kind { MJPEG, H264, YUYV };
+static const char *const kind_name[] = { "mjpeg", "h264", "yuyv" };
 
 struct frame {
 	unsigned width, height;
+	uint32_t size; /* the kernel's buffer for one frame */
 	unsigned nint;
 	uint32_t interval[MAX_INTERVALS]; /* 100 ns units, as the descriptors list them */
 };
 
-static struct frame frames[MAX_FRAMES];
-static unsigned nframes;
+struct format {
+	enum kind kind;
+	uint32_t fcc;
+	unsigned nframes;
+	struct frame frames[MAX_FRAMES];
+};
+
+static struct format formats[MAX_FORMATS];
+static unsigned nformats;
 static uint32_t max_payload;
 
 static int vfd = -1, lfd = -1, cfd = -1, tfd = -1;
@@ -75,6 +103,7 @@ static uint8_t error_code;  /* VC request error code control */
 static unsigned ctrl_len; /* 26 bytes for UVC 1.0, 34 from UVC 1.1 (bcdUVC) */
 
 static int streaming;
+static enum kind cur_kind;
 static unsigned cur_w, cur_h;
 static uint32_t cur_interval;
 static size_t buf_size;
@@ -221,6 +250,309 @@ static int jpeg_ok(const uint8_t *p, size_t n, unsigned w, unsigned h)
 	return 0;
 }
 
+/* ---- H.264 ------------------------------------------------------------------- */
+
+struct bits {
+	uint8_t *p; /* RBSP being written */
+	size_t n;   /* whole bytes */
+	unsigned acc, have;
+};
+
+static void put(struct bits *b, uint32_t v, unsigned n)
+{
+	while (n--) {
+		b->acc = b->acc << 1 | ((v >> n) & 1);
+		if (++b->have == 8) {
+			b->p[b->n++] = (uint8_t)b->acc;
+			b->acc = b->have = 0;
+		}
+	}
+}
+
+static void put_ue(struct bits *b, uint32_t v)
+{
+	unsigned len = 0;
+	for (uint32_t x = v + 1; x; x >>= 1)
+		len++;
+	put(b, 0, len - 1);
+	put(b, v + 1, len);
+}
+
+static void put_trailing(struct bits *b)
+{
+	put(b, 1, 1);
+	while (b->have)
+		put(b, 0, 1);
+}
+
+/* A NAL unit: start code, header, the RBSP with emulation prevention. */
+static size_t put_nal(uint8_t *o, uint8_t header, const uint8_t *rbsp, size_t n)
+{
+	size_t k = 0;
+	unsigned zeros = 0;
+	o[k++] = 0, o[k++] = 0, o[k++] = 0, o[k++] = 1, o[k++] = header;
+	for (size_t i = 0; i < n; i++) {
+		if (zeros >= 2 && rbsp[i] <= 3) {
+			o[k++] = 3;
+			zeros = 0;
+		}
+		o[k++] = rbsp[i];
+		zeros = rbsp[i] ? 0 : zeros + 1;
+	}
+	return k;
+}
+
+/*
+ * Grey for H.264: SPS, PPS and one IDR slice, Baseline profile, CAVLC. Every
+ * macroblock is I_16x16 with DC prediction and no residual, so with no
+ * neighbours, or grey ones, it predicts 128 in luma and chroma. That makes
+ * each macroblock the same 8 bits: mb_type 3 "00100", chroma prediction DC
+ * "1", mb_qp_delta 0 "1", and the luma DC block with no coefficients "1".
+ * Sizes that are not multiples of 16 are cropped. `scratch` holds the RBSP.
+ */
+static size_t make_grey_h264(uint8_t *o, uint8_t *scratch, unsigned w, unsigned h)
+{
+	unsigned mw = (w + 15) / 16, mh = (h + 15) / 16;
+	size_t n = 0;
+	struct bits b = { .p = scratch };
+
+	put(&b, 66, 8);   /* profile_idc: Baseline */
+	put(&b, 0xc0, 8); /* constraint_set0 and 1: Constrained Baseline */
+	put(&b, 40, 8);   /* level_idc 4.0: 8192 macroblocks, 1920x1080 at 30 */
+	put_ue(&b, 0);    /* seq_parameter_set_id */
+	put_ue(&b, 0);    /* log2_max_frame_num_minus4 */
+	put_ue(&b, 2);    /* pic_order_cnt_type */
+	put_ue(&b, 1);    /* max_num_ref_frames */
+	put(&b, 0, 1);    /* gaps_in_frame_num_value_allowed_flag */
+	put_ue(&b, mw - 1);
+	put_ue(&b, mh - 1);
+	put(&b, 1, 1); /* frame_mbs_only_flag */
+	put(&b, 1, 1); /* direct_8x8_inference_flag */
+	int crop = mw * 16 != w || mh * 16 != h;
+	put(&b, (uint32_t)crop, 1);
+	if (crop) { /* in units of 2 samples for 4:2:0 */
+		put_ue(&b, 0);
+		put_ue(&b, (mw * 16 - w) / 2);
+		put_ue(&b, 0);
+		put_ue(&b, (mh * 16 - h) / 2);
+	}
+	put(&b, 0, 1); /* vui_parameters_present_flag */
+	put_trailing(&b);
+	n += put_nal(o + n, 0x67, b.p, b.n);
+
+	b = (struct bits){ .p = scratch };
+	put_ue(&b, 0); /* pic_parameter_set_id */
+	put_ue(&b, 0); /* seq_parameter_set_id */
+	put(&b, 0, 1); /* entropy_coding_mode_flag: CAVLC */
+	put(&b, 0, 1); /* bottom_field_pic_order_in_frame_present_flag */
+	put_ue(&b, 0); /* num_slice_groups_minus1 */
+	put_ue(&b, 0); /* num_ref_idx_l0_default_active_minus1 */
+	put_ue(&b, 0); /* num_ref_idx_l1_default_active_minus1 */
+	put(&b, 0, 3); /* weighted_pred_flag, weighted_bipred_idc */
+	put_ue(&b, 0); /* pic_init_qp_minus26 (se 0) */
+	put_ue(&b, 0); /* pic_init_qs_minus26 (se 0) */
+	put_ue(&b, 0); /* chroma_qp_index_offset (se 0) */
+	put(&b, 0, 3); /* deblocking_filter_control_present, constrained_intra_pred, redundant_pic_cnt_present */
+	put_trailing(&b);
+	n += put_nal(o + n, 0x68, b.p, b.n);
+
+	b = (struct bits){ .p = scratch };
+	put_ue(&b, 0); /* first_mb_in_slice */
+	put_ue(&b, 7); /* slice_type: I, all slices */
+	put_ue(&b, 0); /* pic_parameter_set_id */
+	put(&b, 0, 4); /* frame_num */
+	put_ue(&b, 0); /* idr_pic_id */
+	put(&b, 0, 2); /* no_output_of_prior_pics_flag, long_term_reference_flag */
+	put_ue(&b, 0); /* slice_qp_delta (se 0) */
+	for (size_t i = 0; i < (size_t)mw * mh; i++)
+		put(&b, 0x27, 8);
+	put_trailing(&b);
+	n += put_nal(o + n, 0x65, b.p, b.n);
+	return n;
+}
+
+struct reader {
+	const uint8_t *p;
+	size_t n, pos; /* in bits */
+	int bad;
+};
+
+static uint32_t get(struct reader *r, unsigned n)
+{
+	uint32_t v = 0;
+	while (n--) {
+		if (r->pos >= r->n) {
+			r->bad = 1;
+			return 0;
+		}
+		v = v << 1 | ((r->p[r->pos / 8] >> (7 - r->pos % 8)) & 1);
+		r->pos++;
+	}
+	return v;
+}
+
+static uint32_t get_ue(struct reader *r)
+{
+	unsigned zeros = 0;
+	while (!get(r, 1)) {
+		if (r->bad || ++zeros > 31) {
+			r->bad = 1;
+			return 0;
+		}
+	}
+	return ((1u << zeros) - 1) + get(r, zeros);
+}
+
+static int32_t get_se(struct reader *r)
+{
+	uint32_t k = get_ue(r);
+	return k & 1 ? (int32_t)((k + 1) / 2) : -(int32_t)(k / 2);
+}
+
+/* The picture size an SPS (RBSP after the NAL header) describes; 0 if none. */
+static int sps_size(const uint8_t *rbsp, size_t n, unsigned *w, unsigned *h)
+{
+	struct reader r = { .p = rbsp, .n = n * 8 };
+	unsigned profile = get(&r, 8);
+	get(&r, 16); /* constraint flags, level_idc */
+	get_ue(&r);  /* seq_parameter_set_id */
+	unsigned chroma = 1, separate = 0;
+	if (profile == 100 || profile == 110 || profile == 122 || profile == 244 || profile == 44 || profile == 83 ||
+	    profile == 86 || profile == 118 || profile == 128 || profile == 138 || profile == 139 || profile == 134 ||
+	    profile == 135) {
+		chroma = get_ue(&r);
+		if (chroma == 3)
+			separate = get(&r, 1);
+		get_ue(&r); /* bit_depth_luma_minus8 */
+		get_ue(&r); /* bit_depth_chroma_minus8 */
+		get(&r, 1); /* qpprime_y_zero_transform_bypass_flag */
+		if (get(&r, 1)) { /* seq_scaling_matrix_present_flag */
+			for (unsigned i = 0; i < (chroma != 3 ? 8u : 12u); i++) {
+				if (!get(&r, 1))
+					continue;
+				int last = 8, next = 8;
+				for (unsigned j = 0; j < (i < 6 ? 16u : 64u) && next; j++) {
+					next = (last + get_se(&r) + 256) % 256;
+					last = next ? next : last;
+				}
+			}
+		}
+	}
+	get_ue(&r); /* log2_max_frame_num_minus4 */
+	uint32_t poc = get_ue(&r);
+	if (poc == 0) {
+		get_ue(&r);
+	} else if (poc == 1) {
+		get(&r, 1);
+		get_se(&r);
+		get_se(&r);
+		uint32_t cycle = get_ue(&r);
+		for (uint32_t i = 0; i < cycle && !r.bad; i++)
+			get_se(&r);
+	}
+	get_ue(&r); /* max_num_ref_frames */
+	get(&r, 1); /* gaps_in_frame_num_value_allowed_flag */
+	uint32_t mw = get_ue(&r) + 1, mh = get_ue(&r) + 1;
+	unsigned frame_mbs_only = get(&r, 1);
+	if (!frame_mbs_only)
+		get(&r, 1); /* mb_adaptive_frame_field_flag */
+	get(&r, 1); /* direct_8x8_inference_flag */
+	uint32_t cl = 0, cr = 0, ct = 0, cb = 0;
+	if (get(&r, 1)) {
+		cl = get_ue(&r);
+		cr = get_ue(&r);
+		ct = get_ue(&r);
+		cb = get_ue(&r);
+	}
+	if (r.bad || mw > 512 || mh > 512)
+		return 0;
+	unsigned array_type = separate ? 0 : chroma;
+	unsigned ux = array_type == 1 || array_type == 2 ? 2 : 1;
+	unsigned uy = (array_type == 1 ? 2 : 1) * (2 - frame_mbs_only);
+	uint64_t fw = (uint64_t)mw * 16, fh = (uint64_t)mh * 16 * (2 - frame_mbs_only);
+	if ((uint64_t)ux * (cl + cr) >= fw || (uint64_t)uy * (ct + cb) >= fh)
+		return 0;
+	*w = (unsigned)(fw - (uint64_t)ux * (cl + cr));
+	*h = (unsigned)(fh - (uint64_t)uy * (ct + cb));
+	return 1;
+}
+
+/* An Annex B access unit of exactly w x h with an SPS and an IDR picture. */
+static int h264_ok(const uint8_t *p, size_t n, unsigned w, unsigned h)
+{
+	int sps = 0, idr = 0;
+	size_t i = 0;
+	if (n < 4 || p[0] || p[1] || !(p[2] == 1 || (p[2] == 0 && p[3] == 1)))
+		return 0;
+	while (i + 3 < n) {
+		/* the next start code */
+		if (!(p[i] == 0 && p[i + 1] == 0 && p[i + 2] == 1)) {
+			i++;
+			continue;
+		}
+		size_t s = i + 3, e = s;
+		while (e + 2 < n && !(p[e] == 0 && p[e + 1] == 0 && (p[e + 2] == 1 || p[e + 2] == 0)))
+			e++;
+		if (e + 2 >= n)
+			e = n;
+		if (s < e) {
+			unsigned type = p[s] & 0x1f;
+			if (type == 5)
+				idr = 1;
+			if (type == 7 && !sps) {
+				uint8_t rbsp[256];
+				size_t k = 0;
+				unsigned zeros = 0;
+				for (size_t j = s + 1; j < e && k < sizeof(rbsp); j++) {
+					if (zeros >= 2 && p[j] == 3) {
+						zeros = 0;
+						continue;
+					}
+					rbsp[k++] = p[j];
+					zeros = p[j] ? 0 : zeros + 1;
+				}
+				unsigned sw, sh;
+				if (!sps_size(rbsp, k, &sw, &sh) || sw != w || sh != h)
+					return 0;
+				sps = 1;
+			}
+		}
+		i = e;
+	}
+	return sps && idr;
+}
+
+/* ---- per format -------------------------------------------------------------- */
+
+static int frame_ok(const uint8_t *p, size_t n)
+{
+	switch (cur_kind) {
+	case MJPEG:
+		return jpeg_ok(p, n, cur_w, cur_h);
+	case H264:
+		return h264_ok(p, n, cur_w, cur_h);
+	case YUYV:
+		return n == (size_t)cur_w * cur_h * 2;
+	}
+	return 0;
+}
+
+static uint8_t *scratch;
+
+static size_t make_placeholder(uint8_t *o)
+{
+	switch (cur_kind) {
+	case MJPEG:
+		return make_grey(o, cur_w, cur_h);
+	case H264:
+		return make_grey_h264(o, scratch, cur_w, cur_h);
+	case YUYV: /* Y, U, Y, V all 128 */
+		memset(o, 0x80, (size_t)cur_w * cur_h * 2);
+		return (size_t)cur_w * cur_h * 2;
+	}
+	return 0;
+}
+
 /* ---- client --------------------------------------------------------------- */
 
 static void client_send(const char *line)
@@ -238,7 +570,7 @@ static void client_state(void)
 {
 	char b[64];
 	if (streaming)
-		snprintf(b, sizeof(b), "on %u %u %u\n", cur_w, cur_h, cur_interval);
+		snprintf(b, sizeof(b), "on %s %u %u %u\n", kind_name[cur_kind], cur_w, cur_h, cur_interval);
 	else
 		snprintf(b, sizeof(b), "off\n");
 	client_send(b);
@@ -258,7 +590,7 @@ static void client_read(void)
 			if (rx_hdr_have < 4)
 				continue;
 			rx_need = (size_t)rx_hdr[0] | (size_t)rx_hdr[1] << 8 | (size_t)rx_hdr[2] << 16 | (size_t)rx_hdr[3] << 24;
-			if (rx_need == 0 || rx_need > MAX_JPEG) {
+			if (rx_need == 0 || rx_need > MAX_FRAME) {
 				logmsg("client frame of %zu bytes, closing", rx_need);
 				goto drop;
 			}
@@ -274,8 +606,9 @@ static void client_read(void)
 			continue;
 		rx_hdr_have = 0;
 		/* Dropped, never truncated: a frame that does not fit or does not
-		 * match the streamed size would break the computer's decoder. */
-		if (streaming && rx_need <= buf_size && jpeg_ok(rx, rx_need, cur_w, cur_h)) {
+		 * match the streamed format and size would break the computer's
+		 * decoder. */
+		if (streaming && rx_need <= buf_size && frame_ok(rx, rx_need)) {
 			uint8_t *t = latest;
 			latest = rx;
 			rx = t;
@@ -304,67 +637,62 @@ static void client_accept(void)
 
 /* ---- streaming control ----------------------------------------------------- */
 
-static void fill_ctrl(struct uvc_streaming_control *c, unsigned fi, unsigned ii)
+/* fmt and fi count from 0, the descriptors' indexes from 1. */
+static void fill_ctrl(struct uvc_streaming_control *c, unsigned fmt, unsigned fi, unsigned ii)
 {
+	const struct frame *f = &formats[fmt].frames[fi];
 	memset(c, 0, sizeof(*c));
 	c->bmHint = 1;
-	c->bFormatIndex = 1;
+	c->bFormatIndex = (uint8_t)(fmt + 1);
 	c->bFrameIndex = (uint8_t)(fi + 1);
-	c->dwFrameInterval = frames[fi].interval[ii];
-	c->dwMaxVideoFrameSize = frames[fi].width * frames[fi].height;
+	c->dwFrameInterval = f->interval[ii];
+	c->dwMaxVideoFrameSize = f->size;
 	c->dwMaxPayloadTransferSize = max_payload;
 	c->bmFramingInfo = 3;
 	c->bPreferedVersion = 1;
 	c->bMaxVersion = 1;
 }
 
-/* The nearest supported frame and interval to what the computer asked for. */
+/* The format the computer asked for, its nearest frame and interval. */
 static void clamp_ctrl(struct uvc_streaming_control *dst, const struct uvc_streaming_control *req)
 {
-	unsigned fi = req->bFrameIndex >= 1 && req->bFrameIndex <= nframes ? req->bFrameIndex - 1u : 0;
+	unsigned fmt = req->bFormatIndex >= 1 && req->bFormatIndex <= nformats ? req->bFormatIndex - 1u : 0;
+	const struct format *F = &formats[fmt];
+	unsigned fi = req->bFrameIndex >= 1 && req->bFrameIndex <= F->nframes ? req->bFrameIndex - 1u : 0;
 	unsigned ii = 0;
 	uint32_t best = UINT32_MAX;
-	for (unsigned i = 0; i < frames[fi].nint; i++) {
-		uint32_t d = frames[fi].interval[i] > req->dwFrameInterval ? frames[fi].interval[i] - req->dwFrameInterval
-									    : req->dwFrameInterval - frames[fi].interval[i];
+	for (unsigned i = 0; i < F->frames[fi].nint; i++) {
+		uint32_t v = F->frames[fi].interval[i];
+		uint32_t d = v > req->dwFrameInterval ? v - req->dwFrameInterval : req->dwFrameInterval - v;
 		if (d < best) {
 			best = d;
 			ii = i;
 		}
 	}
-	fill_ctrl(dst, fi, ii);
+	fill_ctrl(dst, fmt, fi, ii);
 }
 
 static int set_format(void)
 {
 	struct v4l2_format f = { .type = V4L2_BUF_TYPE_VIDEO_OUTPUT };
-	unsigned fi = commit.bFrameIndex - 1u;
-	f.fmt.pix.width = frames[fi].width;
-	f.fmt.pix.height = frames[fi].height;
-	f.fmt.pix.pixelformat = V4L2_PIX_FMT_MJPEG;
+	const struct format *F = &formats[commit.bFormatIndex - 1u];
+	const struct frame *fr = &F->frames[commit.bFrameIndex - 1u];
+	f.fmt.pix.width = fr->width;
+	f.fmt.pix.height = fr->height;
+	f.fmt.pix.pixelformat = F->fcc;
 	f.fmt.pix.field = V4L2_FIELD_NONE;
 	if (ioctl(vfd, VIDIOC_S_FMT, &f) < 0) {
-		logmsg("S_FMT %ux%u: %s", frames[fi].width, frames[fi].height, strerror(errno));
+		logmsg("S_FMT %s %ux%u: %s", kind_name[F->kind], fr->width, fr->height, strerror(errno));
 		return -1;
 	}
-	/*
-	 * f_uvc sizes its requests from this interval: a frame is spread over
-	 * interval / service interval requests, and that many plus 32 are queued
-	 * at once. The shortest interval of the frame keeps the count under the
-	 * DWC2 isochronous descriptor ring (S03usbdev); at a slower committed
-	 * rate the frame goes out sooner and filler packets follow.
-	 */
-	uint32_t shortest = frames[fi].interval[0];
-	for (unsigned i = 1; i < frames[fi].nint; i++)
-		if (frames[fi].interval[i] < shortest)
-			shortest = frames[fi].interval[i];
 	struct v4l2_streamparm sp = { .type = V4L2_BUF_TYPE_VIDEO_OUTPUT };
-	sp.parm.output.timeperframe.numerator = shortest;
+	sp.parm.output.timeperframe.numerator = REQUEST_INTERVAL;
 	sp.parm.output.timeperframe.denominator = 10000000;
 	if (ioctl(vfd, VIDIOC_S_PARM, &sp) < 0) {
-		logmsg("S_PARM %u: %s", shortest, strerror(errno));
+		logmsg("S_PARM: %s", strerror(errno));
 		return -1;
 	}
+	cur_kind = F->kind;
 	cur_w = f.fmt.pix.width;
 	cur_h = f.fmt.pix.height;
 	buf_size = f.fmt.pix.sizeimage;
@@ -427,14 +755,15 @@ static void handle_setup(const struct usb_ctrlrequest *req)
 	case UVC_GET_MIN:
 	case UVC_GET_DEF: {
 		struct uvc_streaming_control d;
-		fill_ctrl(&d, 0, 0);
+		fill_ctrl(&d, c->bFormatIndex - 1u, 0, 0);
 		memcpy(r.data, &d, ctrl_len);
 		r.length = (int)ctrl_len;
 		break;
 	}
 	case UVC_GET_MAX: {
 		struct uvc_streaming_control d;
-		fill_ctrl(&d, nframes - 1, frames[nframes - 1].nint - 1);
+		const struct format *F = &formats[c->bFormatIndex - 1u];
+		fill_ctrl(&d, c->bFormatIndex - 1u, F->nframes - 1, F->frames[F->nframes - 1].nint - 1);
 		memcpy(r.data, &d, ctrl_len);
 		r.length = (int)ctrl_len;
 		break;
@@ -526,12 +855,11 @@ static void stream_on(void)
 {
 	if (streaming)
 		stream_off();
-	if (!commit.bFrameIndex) {
-		fill_ctrl(&commit, 0, 0);
-	}
+	if (!commit.bFrameIndex)
+		fill_ctrl(&commit, 0, 0, 0);
 	if (set_format() < 0)
 		return;
-	grey_len = make_grey(grey, cur_w, cur_h);
+	grey_len = make_placeholder(grey);
 	if (grey_len > buf_size) {
 		logmsg("buffer of %zu bytes is too small", buf_size);
 		return;
@@ -572,7 +900,7 @@ static void stream_on(void)
 	its.it_interval.tv_nsec = (long)(cur_interval % 10000000u) * 100;
 	its.it_value = its.it_interval;
 	timerfd_settime(tfd, 0, &its, NULL);
-	logmsg("stream on %ux%u, %u us per frame", cur_w, cur_h, cur_interval / 10);
+	logmsg("stream on %s %ux%u, %u us per frame", kind_name[cur_kind], cur_w, cur_h, cur_interval / 10);
 	client_state();
 }
 
@@ -633,29 +961,80 @@ static int find_node(void)
 	return fd;
 }
 
-static int load_frames(void)
+/* The formats in descriptor order (bFormatIndex 1, 2, ...), their frames
+ * in bFrameIndex order and the kernel's buffer size for each. */
+static int load_formats(void)
 {
-	nframes = 0;
-	for (unsigned i = 0; i < MAX_FRAMES; i++) {
-		struct v4l2_frmsizeenum fs = { .index = i, .pixel_format = V4L2_PIX_FMT_MJPEG };
-		if (ioctl(vfd, VIDIOC_ENUM_FRAMESIZES, &fs) < 0)
+	nformats = 0;
+	for (unsigned k = 0;; k++) {
+		struct v4l2_fmtdesc fd = { .index = k, .type = V4L2_BUF_TYPE_VIDEO_OUTPUT };
+		if (ioctl(vfd, VIDIOC_ENUM_FMT, &fd) < 0)
 			break;
-		struct frame *f = &frames[nframes];
-		f->width = fs.discrete.width;
-		f->height = fs.discrete.height;
-		f->nint = 0;
-		for (unsigned j = 0; j < MAX_INTERVALS; j++) {
-			struct v4l2_frmivalenum fi = { .index = j, .pixel_format = V4L2_PIX_FMT_MJPEG,
-						       .width = f->width, .height = f->height };
-			if (ioctl(vfd, VIDIOC_ENUM_FRAMEINTERVALS, &fi) < 0)
-				break;
-			/* discrete.numerator/denominator seconds -> 100 ns */
-			f->interval[f->nint++] = (uint32_t)((uint64_t)fi.discrete.numerator * 10000000u / fi.discrete.denominator);
+		if (k >= MAX_FORMATS) {
+			logmsg("more than %u formats", MAX_FORMATS);
+			return -1;
 		}
-		if (f->nint)
-			nframes++;
+		struct format *F = &formats[k];
+		F->fcc = fd.pixelformat;
+		if (fd.pixelformat == V4L2_PIX_FMT_MJPEG)
+			F->kind = MJPEG;
+		else if (fd.pixelformat == V4L2_PIX_FMT_H264)
+			F->kind = H264;
+		else if (fd.pixelformat == V4L2_PIX_FMT_YUYV)
+			F->kind = YUYV;
+		else {
+			logmsg("format %u: unknown pixel format %08x", k + 1, fd.pixelformat);
+			return -1;
+		}
+		F->nframes = 0;
+		for (unsigned i = 0;; i++) {
+			struct v4l2_frmsizeenum fs = { .index = i, .pixel_format = F->fcc };
+			if (ioctl(vfd, VIDIOC_ENUM_FRAMESIZES, &fs) < 0)
+				break;
+			if (i >= MAX_FRAMES) {
+				logmsg("%s: more than %u frames", kind_name[F->kind], MAX_FRAMES);
+				return -1;
+			}
+			struct frame *f = &F->frames[i];
+			f->width = fs.discrete.width;
+			f->height = fs.discrete.height;
+			struct v4l2_format t = { .type = V4L2_BUF_TYPE_VIDEO_OUTPUT };
+			t.fmt.pix.width = f->width;
+			t.fmt.pix.height = f->height;
+			t.fmt.pix.pixelformat = F->fcc;
+			if (ioctl(vfd, VIDIOC_TRY_FMT, &t) < 0 || !t.fmt.pix.sizeimage || t.fmt.pix.sizeimage > MAX_FRAME) {
+				logmsg("%s %ux%u: no buffer size", kind_name[F->kind], f->width, f->height);
+				return -1;
+			}
+			f->size = t.fmt.pix.sizeimage;
+			f->nint = 0;
+			for (unsigned j = 0;; j++) {
+				struct v4l2_frmivalenum fi = { .index = j, .pixel_format = F->fcc,
+							       .width = f->width, .height = f->height };
+				if (ioctl(vfd, VIDIOC_ENUM_FRAMEINTERVALS, &fi) < 0)
+					break;
+				if (j >= MAX_INTERVALS) {
+					logmsg("%s %ux%u: more than %u intervals", kind_name[F->kind], f->width, f->height,
+					       MAX_INTERVALS);
+					return -1;
+				}
+				/* discrete.numerator/denominator seconds -> 100 ns */
+				f->interval[f->nint++] =
+					(uint32_t)((uint64_t)fi.discrete.numerator * 10000000u / fi.discrete.denominator);
+			}
+			if (!f->nint) {
+				logmsg("%s %ux%u: no frame intervals", kind_name[F->kind], f->width, f->height);
+				return -1;
+			}
+			F->nframes++;
+		}
+		if (!F->nframes) {
+			logmsg("%s: no frames", kind_name[F->kind]);
+			return -1;
+		}
+		nformats++;
 	}
-	return nframes ? 0 : -1;
+	return nformats ? 0 : -1;
 }
 
 static int attach(void)
@@ -663,8 +1042,8 @@ static int attach(void)
 	vfd = find_node();
 	if (vfd < 0)
 		return -1;
-	if (load_frames() < 0) {
-		logmsg("no MJPEG frames on the video node");
+	if (load_formats() < 0) {
+		logmsg("no usable formats on the video node");
 		close(vfd);
 		vfd = -1;
 		return -1;
@@ -682,9 +1061,13 @@ static int attach(void)
 			return -1;
 		}
 	}
-	fill_ctrl(&probe, 0, 0);
-	fill_ctrl(&commit, 0, 0);
-	logmsg("attached, %u frame sizes, %u-byte payloads", nframes, max_payload);
+	fill_ctrl(&probe, 0, 0, 0);
+	fill_ctrl(&commit, 0, 0, 0);
+	char list[128] = "";
+	for (unsigned k = 0; k < nformats; k++)
+		snprintf(list + strlen(list), sizeof(list) - strlen(list), "%s%s %u", k ? ", " : "",
+			 kind_name[formats[k].kind], formats[k].nframes);
+	logmsg("attached, frames: %s; %u-byte payloads", list, max_payload);
 	return 0;
 }
 
@@ -727,12 +1110,14 @@ static void handle_events(void)
 static int run(void)
 {
 	signal(SIGPIPE, SIG_IGN);
-	latest = malloc(MAX_JPEG);
-	rx = malloc(MAX_JPEG);
-	grey = malloc(MAX_JPEG);
+	/* Untouched pages cost nothing: a frame uses what its size needs. */
+	latest = malloc(MAX_FRAME);
+	rx = malloc(MAX_FRAME);
+	grey = malloc(MAX_FRAME);
+	scratch = malloc(MAX_FRAME);
 	tfd = timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC);
 	lfd = socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
-	if (!latest || !rx || !grey || tfd < 0 || lfd < 0)
+	if (!latest || !rx || !grey || !scratch || tfd < 0 || lfd < 0)
 		return 1;
 	struct sockaddr_un a = { .sun_family = AF_UNIX };
 	strcpy(a.sun_path, SOCK_PATH);

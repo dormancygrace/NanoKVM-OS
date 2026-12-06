@@ -54,7 +54,7 @@
     "camera": "Camera",
     "defaultCamera": "Default camera",
     "cameraNumber": "Camera {{number}}",
-    "streaming": "The computer is using the camera: {{width}}x{{height}}, {{fps}} fps",
+    "streaming": "The computer is using the camera: {{format}} {{width}}x{{height}}, {{fps}} fps",
     "idle": "Ready. The camera turns on when an application on the computer opens it.",
     "connecting": "Connecting to the webcam",
     "hint": "The computer sees a USB camera named NanoKVM Camera. It shows grey while this browser sends nothing.",
@@ -63,7 +63,8 @@
       "denied": "The browser blocked the camera. Allow it for this site and turn the webcam on again.",
       "camera": "The camera could not be opened. Choose another camera or close the application using it.",
       "connection": "Webcam connection lost. Reconnecting.",
-      "taken": "Another browser is sending its camera now."
+      "taken": "Another browser is sending its camera now.",
+      "h264": "This browser cannot encode H.264, so the computer sees grey. Choose MJPEG or YUY2 in the application."
     }
   },
   "inputConnection": {

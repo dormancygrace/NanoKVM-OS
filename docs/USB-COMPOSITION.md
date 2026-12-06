@@ -132,10 +132,25 @@ settings control the final save location.
 ### Use the browser's camera on the computer
 
 Enable **Webcam** in **Settings > USB > Mode** and apply the gadget composition.
-The computer sees a USB camera named **NanoKVM Camera** (USB Video Class,
-MJPEG, 1280x720 and 640x480 at 30 or 15 frames per second) with no driver to
-install. It uses one isochronous IN endpoint: the default KVM preset plus the
-webcam uses 5 IN / 4 OUT.
+The computer sees a USB camera named **NanoKVM Camera** (USB Video Class) with
+no driver to install. It uses one isochronous IN endpoint: the default KVM
+preset plus the webcam uses 5 IN / 4 OUT. The camera offers the three formats
+common USB cameras offer, so applications that ask for one of them find it:
+
+| Format | Sizes | Frame rates |
+|--------|-------|-------------|
+| MJPEG (default) | 1920x1080, 1280x720, 960x540, 800x600, 640x480, 640x360, 424x240, 320x240, 320x180, 160x120 | 30, 25, 20, 15, 10, 5 |
+| H.264 | the same sizes | 30, 25, 20, 15, 10, 5 |
+| YUY2 (uncompressed) | 1280x720 at 1; 640x480 and 640x360 at 5; 424x240 at 5 to 15; 320x240 at 5 to 20; 320x180 and 160x120 at 5 to 30 | as listed |
+
+The USB link carries 4 MB/s, so uncompressed sizes stop where a frame no longer
+fits at that rate. The browser scales and crops its camera picture to the size
+the application asked for. H.264 frames are all key frames, each with its
+sequence and picture parameter sets, so an application can start decoding at
+any frame; a browser that cannot encode H.264 shows a message and the
+computer gets the grey picture instead. Windows keeps the camera name it saw
+first for a device: a computer that saw the webcam under an earlier name keeps
+showing that name until the device is removed in Device Manager.
 
 In the remote desktop, an administrator turns on **Webcam > Send this
 browser's camera** and picks the camera; both choices are kept in the browser.
@@ -332,7 +347,7 @@ not included below.
 | CDC ACM serial | 2 | 1 | Bulk data plus notification IN endpoint |
 | USB printer | 2 | 2 | Two IPP-over-USB interfaces sharing one browser receiver |
 | USB audio (UAC1) | 0 | 1 | Adaptive speaker, host volume and mute on endpoint zero |
-| Webcam (UVC) | 1 | 0 | Isochronous MJPEG stream, one 1024-byte packet every 250 µs (4 MB/s); no interrupt endpoint, controls on endpoint zero |
+| Webcam (UVC) | 1 | 0 | Isochronous MJPEG, H.264 or YUY2 stream, one 1024-byte packet every 250 µs (4 MB/s); no interrupt endpoint, controls on endpoint zero |
 
 The normal HID + network + disk composition consumes `6 IN / 5 OUT` and is
 already at the configured IN-FIFO limit. HID + disk + serial also consumes

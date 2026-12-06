@@ -15,7 +15,8 @@ namespace nkos::usb::webcam {
 namespace {
 
 constexpr const char *socket_path = "/run/nkos-uvc.sock";
-// A 1280x720 JPEG from a browser is well under this; nkos-uvc takes up to 4 MiB.
+// The largest frame a browser sends is uncompressed YUY2 1280x720 (1.84 MB); JPEG and H.264 frames are far
+// smaller. nkos-uvc takes up to 4 MiB.
 constexpr std::size_t max_frame = 2u << 20;
 
 struct Bridge;

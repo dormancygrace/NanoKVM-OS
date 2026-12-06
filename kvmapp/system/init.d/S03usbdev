@@ -85,23 +85,46 @@ storage_inquiry() {
     printf '%-8s%-16s0520\n' "$_storage_vendor" "$_storage_product"
 }
 
-# One MJPEG frame size at 30 and 15 frames per second. The kernel refuses
-# changes to a frame once its format is linked, so a kept frame stays as made.
+# Frame intervals in 100 ns units, shortest first: 30, 25, 20, 15, 10 and 5
+# frames per second.
+uvc_rates='333333 400000 500000 666666 1000000 2000000'
+
+# One frame size of a format (mjpeg/m, uncompressed/u, framebased/f): width,
+# height, then the intervals. The kernel refuses changes to a frame once its
+# format is linked, so a kept frame stays as made.
 uvc_frame() {
-    _fr=$1/streaming/mjpeg/m/$2
+    _fr=$1/streaming/$2/$3
     [ ! -d "$_fr" ] || return 0
+    _w=$4 _h=$5
+    shift 5
+    # Bits per pixel: 16 uncompressed; for a compressed picture about 1, and
+    # its buffer holds 1 byte per pixel (frame-based frames have no buffer
+    # attribute: the kernel keeps 460800 bytes).
+    case $_fr in
+        */uncompressed/*) _min=16 _max=16 _buf=16 ;;
+        *) _min=1 _max=16 _buf=8 ;;
+    esac
+    _fast=$1
+    for _slow; do :; done
     mkdir -p "$_fr" || return 1
-    echo "$3" > "$_fr/wWidth" || return 1
-    echo "$4" > "$_fr/wHeight" || return 1
-    echo $(( $3 * $4 )) > "$_fr/dwMaxVideoFrameBufferSize" || return 1
-    echo $(( $3 * $4 * 15 )) > "$_fr/dwMinBitRate" || return 1
-    echo $(( $3 * $4 * 16 * 30 )) > "$_fr/dwMaxBitRate" || return 1
-    printf '333333\n666666\n' > "$_fr/dwFrameInterval" || return 1
-    echo 333333 > "$_fr/dwDefaultFrameInterval" || return 1
+    echo "$_w" > "$_fr/wWidth" || return 1
+    echo "$_h" > "$_fr/wHeight" || return 1
+    if [ -e "$_fr/dwMaxVideoFrameBufferSize" ]; then
+        echo $(( _w * _h * _buf / 8 )) > "$_fr/dwMaxVideoFrameBufferSize" || return 1
+    fi
+    echo $(( _w * _h * _min * 10000000 / _slow )) > "$_fr/dwMinBitRate" || return 1
+    echo $(( _w * _h * _max * 10000000 / _fast )) > "$_fr/dwMaxBitRate" || return 1
+    printf '%s\n' "$@" > "$_fr/dwFrameInterval" || return 1
+    echo "$_fast" > "$_fr/dwDefaultFrameInterval" || return 1
 }
 
-# The webcam function: no camera controls and no interrupt endpoint, MJPEG
-# 1280x720 and 640x480, 1024-byte isochronous packets every 250 us (4 MB/s).
+# The webcam function: no camera controls and no interrupt endpoint,
+# 1024-byte isochronous packets every 250 us (4 MB/s). Three formats, as
+# cameras have them: MJPEG first (the default), H.264 and uncompressed YUYV.
+# MJPEG and H.264 come in the usual sizes from 1920x1080 down at 30 to 5
+# frames per second; a frame larger than the link carries in a frame time
+# slows the rate, the picture stays whole. YUYV has the sizes and rates whose
+# frames fit the link: 640x480 at 5 frames per second, 320x180 at 30.
 setup_uvc() {
     _f=$1
     mkdir -p "$_f" || return 1
@@ -123,10 +146,52 @@ setup_uvc() {
     for _c in fs ss; do
         [ -L "$_f/control/class/$_c/h" ] || ln -s "$_f/control/header/h" "$_f/control/class/$_c/h" || return 1
     done
-    uvc_frame "$_f" 720p 1280 720 || return 1
-    uvc_frame "$_f" 480p 640 480 || return 1
+    mkdir -p "$_f/streaming/mjpeg/m" "$_f/streaming/framebased/f" "$_f/streaming/uncompressed/u" || return 1
+    # Format, name, width, height, intervals ("all": uvc_rates). A YUYV frame
+    # must cross the link within its frame time.
+    while read -r _fmt _n _w _h _iv; do
+        [ "$_iv" != all ] || _iv=$uvc_rates
+        # shellcheck disable=SC2086
+        uvc_frame "$_f" "$_fmt" "$_n" "$_w" "$_h" $_iv || return 1
+    done <<EOF
+mjpeg/m 1080p 1920 1080 all
+mjpeg/m 720p 1280 720 all
+mjpeg/m 540p 960 540 all
+mjpeg/m svga 800 600 all
+mjpeg/m vga 640 480 all
+mjpeg/m 360p 640 360 all
+mjpeg/m 240p 424 240 all
+mjpeg/m qvga 320 240 all
+mjpeg/m 180p 320 180 all
+mjpeg/m qqvga 160 120 all
+framebased/f 1080p 1920 1080 all
+framebased/f 720p 1280 720 all
+framebased/f 540p 960 540 all
+framebased/f svga 800 600 all
+framebased/f vga 640 480 all
+framebased/f 360p 640 360 all
+framebased/f 240p 424 240 all
+framebased/f qvga 320 240 all
+framebased/f 180p 320 180 all
+framebased/f qqvga 160 120 all
+uncompressed/u 720p 1280 720 10000000
+uncompressed/u vga 640 480 2000000
+uncompressed/u 360p 640 360 2000000
+uncompressed/u 240p 424 240 666666 1000000 2000000
+uncompressed/u qvga 320 240 500000 666666 1000000 2000000
+uncompressed/u 180p 320 180 all
+uncompressed/u qqvga 160 120 all
+EOF
+    # Offered first: 1280x720 compressed, 640x480 uncompressed (a linked
+    # format refuses changes).
+    for _fmt in mjpeg/m framebased/f uncompressed/u; do
+        [ -L "$_f/streaming/header/h/${_fmt#*/}" ] || echo 2 > "$_f/streaming/$_fmt/bDefaultFrameIndex" || return 1
+    done
     mkdir -p "$_f/streaming/header/h" || return 1
-    [ -L "$_f/streaming/header/h/m" ] || ln -s "$_f/streaming/mjpeg/m" "$_f/streaming/header/h/m" || return 1
+    # Linked in this order, the formats get the indexes 1, 2 and 3.
+    for _fmt in mjpeg/m framebased/f uncompressed/u; do
+        [ -L "$_f/streaming/header/h/${_fmt#*/}" ] || ln -s "$_f/streaming/$_fmt" "$_f/streaming/header/h/${_fmt#*/}" || return 1
+    done
     for _c in fs hs ss; do
         [ -L "$_f/streaming/class/$_c/h" ] || ln -s "$_f/streaming/header/h" "$_f/streaming/class/$_c/h" || return 1
     done

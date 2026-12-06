@@ -3,7 +3,11 @@ import { WebcamIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import type { useUsbWebcam } from '@/hooks/useUsbWebcam.ts';
+import type { WebcamFormat } from '@/hooks/webcam-encoder.worker.ts';
 import { MenuItem } from '@/components/menu-item.tsx';
+
+// As applications on the computer name the formats.
+const formatNames: Record<WebcamFormat, string> = { mjpeg: 'MJPEG', h264: 'H.264', yuyv: 'YUY2' };
 
 export const WebcamMenu = ({ webcam }: { webcam: ReturnType<typeof useUsbWebcam> }) => {
   const { t } = useTranslation();
@@ -38,6 +42,7 @@ export const WebcamMenu = ({ webcam }: { webcam: ReturnType<typeof useUsbWebcam>
             <div role="status" className="mt-2 text-xs text-neutral-400">
               {streaming
                 ? t('webcam.streaming', {
+                    format: formatNames[state.format],
                     width: state.width,
                     height: state.height,
                     fps: state.fps

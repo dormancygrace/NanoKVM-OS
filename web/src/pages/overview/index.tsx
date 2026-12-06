@@ -18,12 +18,10 @@ import { adoptLiveCapture } from '@/lib/capture-control.ts';
 import { subscribeLiveStatus } from '@/lib/live-status.ts';
 import { atxEnabledAtom, atxLocalChange } from '@/jotai/atx.ts';
 import { brandingAtom, brandingFavicon } from '@/jotai/branding';
-import { captureReadyAtom, isHdmiEnabledAtom } from '@/jotai/screen.ts';
 import { settingsRequestAtom, webTitleAtom } from '@/jotai/settings.ts';
 import { useMediaQuery } from '@/hooks/useMediaQuery.ts';
 import { Head } from '@/components/head.tsx';
 import { ThemeToggle } from '@/components/theme-toggle.tsx';
-import { Panel } from '@/components/ui/settings.tsx';
 import { Power } from '@/pages/desktop/menu/power';
 import { Settings, type SettingsFrame } from '@/pages/desktop/menu/settings';
 import { Dashboard } from '@/pages/desktop/menu/settings/dashboard';
@@ -34,7 +32,7 @@ import {
   settingsGroupOf
 } from '@/pages/desktop/menu/settings/tabs.ts';
 
-import { CaptureSwitch, HostActions, HostCard, HostState } from './host.tsx';
+import { HostActions, HostCard, HostState } from './host.tsx';
 import { cameFrom, cameFromOf, settingsGroupPath, settingsPath, wayOf } from './paths.ts';
 import { ScreenPreview } from './screen-preview.tsx';
 import { SearchField, SearchResults, SettingsHome } from './settings-home.tsx';
@@ -59,21 +57,15 @@ const Overview = ({
   open: (tab: string) => void;
 }) => {
   const { t } = useTranslation();
-  // With the capture switched off there is no screen to show: its panel is
-  // left out, like the other panels of what is not in use.
-  const captureReady = useAtomValue(captureReadyAtom);
-  const captureEnabled = useAtomValue(isHdmiEnabledAtom);
-  const captureOff = captureReady && !captureEnabled;
 
   return (
     <div className="flex max-w-[1400px] flex-col gap-4">
       {(wide || view === 'overview') && (
         <div className="flex flex-wrap items-start gap-4">
-          {!captureOff && (
-            <div className="w-full md:w-[380px] md:shrink-0">
-              <ScreenPreview />
-            </div>
-          )}
+          {/* Also with the capture off: the panel holds its switch. */}
+          <div className="w-full md:w-[380px] md:shrink-0">
+            <ScreenPreview />
+          </div>
           {/* Also with the capture off: the console says so, and someone who
               may not switch it on still gets there. */}
           {!wide && (
@@ -84,11 +76,6 @@ const Overview = ({
             </Link>
           )}
           {!wide && <HostActions admin={admin} locked={locked} />}
-          {!wide && admin && (
-            <Panel className="w-full py-2!">
-              <CaptureSwitch className="min-h-9 justify-between" />
-            </Panel>
-          )}
           <HostCard className="w-full md:w-[380px]" />
         </div>
       )}
@@ -234,7 +221,6 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
               {title}
             </h1>
             <HostState />
-            {admin && <CaptureSwitch />}
             {atx && (
               <Power
                 label

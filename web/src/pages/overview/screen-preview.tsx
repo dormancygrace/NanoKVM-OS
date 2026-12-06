@@ -2,15 +2,16 @@ import { useEffect, useState } from 'react';
 import { useAuth } from '@/contexts/auth.ts';
 import { Button } from 'antd';
 import { useAtomValue } from 'jotai';
-import { MonitorIcon, VideoIcon, VideoOffIcon } from 'lucide-react';
+import { MonitorIcon, VideoOffIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 
 import { getScreenPreview, type ScreenPreview as Preview } from '@/api/vm.ts';
-import { changeCapture } from '@/lib/capture-control.ts';
 import { pollWhileVisible } from '@/lib/visible-poll.ts';
-import { captureBusyAtom, captureReadyAtom, isHdmiEnabledAtom } from '@/jotai/screen.ts';
+import { captureReadyAtom, isHdmiEnabledAtom } from '@/jotai/screen.ts';
 import { Panel } from '@/components/ui/settings.tsx';
+
+import { CaptureSwitch } from './host.tsx';
 
 // The device takes a new picture at most this often; asking sooner returns
 // the same one.
@@ -25,9 +26,7 @@ export const ScreenPreview = () => {
   const { account } = useAuth();
   const enabled = useAtomValue(isHdmiEnabledAtom);
   const ready = useAtomValue(captureReadyAtom);
-  const busy = useAtomValue(captureBusyAtom);
   const [preview, setPreview] = useState<Preview>();
-  const [error, setError] = useState(false);
   // the last request for a picture failed: the one shown may be out of date
   const [stale, setStale] = useState(false);
 
@@ -97,14 +96,17 @@ export const ScreenPreview = () => {
     <Panel className="flex flex-col gap-3">
       <div className="flex items-center justify-between gap-2">
         <span className="text-fg text-sm font-medium">{tr('title')}</span>
-        {/* A narrow window has a button of its own under the panel. */}
-        {!off && (
-          <Link to="/screen" className="hidden md:block">
-            <Button type="primary" size="small" icon={<MonitorIcon size={14} />}>
-              {tr('open')}
-            </Button>
-          </Link>
-        )}
+        <span className="flex items-center gap-3">
+          {account.role === 'admin' && <CaptureSwitch />}
+          {/* A narrow window has a button of its own under the panel. */}
+          {!off && (
+            <Link to="/screen" className="hidden md:block">
+              <Button type="primary" size="small" icon={<MonitorIcon size={14} />}>
+                {tr('open')}
+              </Button>
+            </Link>
+          )}
+        </span>
       </div>
       <Link
         to="/screen"
@@ -129,23 +131,6 @@ export const ScreenPreview = () => {
           </span>
         )}
       </Link>
-      {off && account.role === 'admin' && (
-        <Button
-          loading={busy}
-          icon={<VideoIcon size={15} />}
-          onClick={() => {
-            setError(false);
-            void changeCapture(true).catch(() => setError(true));
-          }}
-        >
-          {t('capture.start')}
-        </Button>
-      )}
-      {error && (
-        <span role="alert" className="text-danger text-sm">
-          {t('capture.failed')}
-        </span>
-      )}
       {picture && stale && (
         <span role="status" className="text-fg-muted text-xs">
           {tr('stale')}

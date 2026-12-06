@@ -1,0 +1,1373 @@
+#include "video/camera.hpp"
+
+#include "api/request.hpp"
+#include "api/response.hpp"
+#include "auth/session.hpp"
+#include "common/gojson.hpp"
+#include "common/log.hpp"
+#include "common/loop.hpp"
+#include "http/server.hpp"
+#include "http/websocket.hpp"
+#include "video/rtc_common.hpp"
+
+#include <glaze/glaze.hpp>
+#include <rtc/rtc.hpp>
+
+#include <algorithm>
+#include <atomic>
+#include <cerrno>
+#include <chrono>
+#include <cctype>
+#include <climits>
+#include <cmath>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <dirent.h>
+#include <fcntl.h>
+#include <fstream>
+#include <functional>
+#include <future>
+#include <linux/videodev2.h>
+#include <memory>
+#include <mutex>
+#include <sound/asound.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
+#include <unistd.h>
+#include <vector>
+
+namespace nkos::video::camera {
+
+namespace {
+
+using namespace std::chrono_literals;
+using Clock = std::chrono::steady_clock;
+
+constexpr auto write_timeout = 5s;
+constexpr unsigned buffer_count = 4;
+// An RTP packet of at most 1216 bytes, as the HDMI stream (webrtc.cpp): with SRTP, UDP and IPv6 within 1280.
+constexpr std::size_t rtp_mtu = 1216, rtp_header = 12;
+constexpr int max_viewers = 4;
+constexpr const char *format_file = "/etc/kvm/camera_format";
+
+const std::string part_header = "--frame\r\nContent-Type: image/jpeg\r\n\r\n";
+// Chromium commits the preceding image when the next part headers arrive: they follow every picture at once.
+const std::string next_part = "\r\n" + part_header;
+
+int xioctl(int fd, unsigned long request, void *arg)
+{
+	int r;
+	do r = ::ioctl(fd, request, arg);
+	while (r < 0 && errno == EINTR);
+	return r;
+}
+
+std::string read_line(const std::string &path)
+{
+	std::ifstream f(path);
+	std::string s;
+	std::getline(f, s);
+	while (!s.empty() && (s.back() == ' ' || s.back() == '\n' || s.back() == '\t')) s.pop_back();
+	return s;
+}
+
+std::string real_path(const std::string &path)
+{
+	char buf[PATH_MAX];
+	return ::realpath(path.c_str(), buf) ? std::string(buf) : std::string();
+}
+
+std::string parent_of(const std::string &path)
+{
+	auto at = path.rfind('/');
+	return at == std::string::npos || at == 0 ? std::string() : path.substr(0, at);
+}
+
+// The numbers N of the entries named prefix + N in a sysfs class directory, in order.
+std::vector<int> numbered(const char *dir, const std::string &prefix)
+{
+	std::vector<int> out;
+	DIR *d = ::opendir(dir);
+	if (!d) return out;
+	while (dirent *e = ::readdir(d)) {
+		std::string name = e->d_name;
+		if (name.rfind(prefix, 0) != 0) continue;
+		std::string n = name.substr(prefix.size());
+		if (n.empty() || n.size() > 3 || n.find_first_not_of("0123456789") != std::string::npos) continue;
+		out.push_back(std::atoi(n.c_str()));
+	}
+	::closedir(d);
+	std::sort(out.begin(), out.end());
+	return out;
+}
+
+// The attached camera: the first uvcvideo capture node (index 0: the other node of a UVC camera carries metadata),
+// and the ALSA card of the same USB device with its first capture PCM, if it has a microphone.
+struct Device {
+	std::string node, name, usb;
+	std::optional<Microphone> mic;
+};
+
+std::optional<Device> find_device()
+{
+	for (int n : numbered("/sys/class/video4linux", "video")) {
+		std::string base = "/sys/class/video4linux/video" + std::to_string(n);
+		std::string driver = real_path(base + "/device/driver");
+		if (driver.substr(driver.rfind('/') + 1) != "uvcvideo" || read_line(base + "/index") != "0") continue;
+		Device d{"/dev/video" + std::to_string(n), read_line(base + "/name"), parent_of(real_path(base + "/device")), {}};
+		if (d.usb.empty()) continue;
+		// The USB product string: the V4L2 name is "product: product" cut at 31 bytes.
+		if (std::string product = read_line(d.usb + "/product"); !product.empty()) d.name = product;
+		for (int c : numbered("/sys/class/sound", "card")) {
+			std::string card = "/sys/class/sound/card" + std::to_string(c);
+			if (parent_of(real_path(card + "/device")) != d.usb) continue;
+			for (int p = 0; p < 32 && !d.mic; p++) {
+				std::string pcm = "/sys/class/sound/pcmC" + std::to_string(c) + "D" + std::to_string(p) + "c";
+				if (::access(pcm.c_str(), F_OK) == 0) d.mic = Microphone{std::to_string(c), std::to_string(p)};
+			}
+			if (d.mic) break;
+		}
+		return d;
+	}
+	return std::nullopt;
+}
+
+// --- formats ---
+
+// The codecs the page can play, in the order a camera's is chosen when none was: the camera's own H.264 goes to the
+// page over WebRTC as it is (no decoding or encoding here), MJPEG as pictures over HTTP.
+struct Codec {
+	const char *name;
+	std::uint32_t pixel_format;
+};
+constexpr Codec codecs[] = {{"h264", V4L2_PIX_FMT_H264}, {"mjpeg", V4L2_PIX_FMT_MJPEG}};
+
+std::uint32_t pixel_format_of(const std::string &codec)
+{
+	for (const auto &c : codecs)
+		if (codec == c.name) return c.pixel_format;
+	return 0;
+}
+
+struct Format {
+	std::uint32_t width = 0, height = 0, fps = 0;
+	std::string codec;
+};
+struct Size {
+	std::uint32_t width = 0, height = 0;
+	std::vector<std::uint32_t> fps;  // highest first
+};
+
+// The codecs of codecs[] the camera sends, in that order.
+std::vector<std::string> offered(int fd)
+{
+	std::vector<std::uint32_t> have;
+	v4l2_fmtdesc f{};
+	f.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+	for (f.index = 0; xioctl(fd, VIDIOC_ENUM_FMT, &f) == 0; f.index++) have.push_back(f.pixelformat);
+	std::vector<std::string> out;
+	for (const auto &c : codecs)
+		if (std::find(have.begin(), have.end(), c.pixel_format) != have.end()) out.push_back(c.name);
+	return out;
+}
+
+// The frame rates a stepwise or continuous interval range offers (uvcvideo reports a UVC continuous-interval
+// descriptor as stepwise): the usual rates and the range's own ends (its fastest and slowest rate), each kept when
+// its interval is in [min, max] and, stepwise, the nearest grid point min + k * step is that rate once rounded (UVC
+// intervals are whole 100 ns: 1/30 s is 333333). Rates from 1 to 240 fps.
+std::vector<std::uint32_t> stepwise_rates(const v4l2_frmivalenum &fi)
+{
+	const auto &w = fi.stepwise;
+	std::vector<std::uint32_t> out;
+	if (!w.min.numerator || !w.min.denominator || !w.max.numerator || !w.max.denominator) return out;
+	double min = double(w.min.numerator) / w.min.denominator, max = double(w.max.numerator) / w.max.denominator;
+	double step = w.step.denominator ? double(w.step.numerator) / w.step.denominator : 0;
+	std::vector<long> candidates{std::lround(1.0 / min), std::lround(1.0 / max), 120, 90, 60, 50, 30, 25, 24, 20, 15, 10, 5};
+	for (long fps : candidates) {
+		if (fps < 1 || fps > 240) continue;
+		if (std::find(out.begin(), out.end(), static_cast<std::uint32_t>(fps)) != out.end()) continue;
+		double t = 1.0 / fps;
+		if (t < min * (1 - 1e-4) || t > max * (1 + 1e-4)) continue;
+		if (fi.type == V4L2_FRMIVAL_TYPE_STEPWISE && step > 0) {
+			double grid = std::min(min + std::round((t - min) / step) * step, max);
+			if (std::lround(1.0 / grid) != fps) continue;
+		}
+		out.push_back(static_cast<std::uint32_t>(fps));
+	}
+	return out;
+}
+
+// The H.264 sub-profile a profile-level-id names (RFC 6184, 8.1, Table 5: profile_idc and the constraint bits of
+// profile-iop); none for a profile outside the table.
+enum class H264Profile { none, constrained_baseline, baseline, main, extended, high, constrained_high };
+
+struct ProfileLevel {
+	H264Profile profile = H264Profile::none;
+	unsigned level = 0;  // level_idc times two, so that level 1b (between 1 and 1.1) has a place: 21
+
+	bool accepts(ProfileLevel stream) const
+	{
+		return profile != H264Profile::none && profile == stream.profile && level >= stream.level;
+	}
+};
+
+ProfileLevel profile_level(std::string_view hex)
+{
+	if (hex.size() < 6) return {};
+	unsigned v = 0;
+	for (int i = 0; i < 6; i++) {
+		char c = static_cast<char>(std::tolower(static_cast<unsigned char>(hex[i])));
+		int d = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+		if (d < 0) return {};
+		v = v << 4 | unsigned(d);
+	}
+	unsigned idc = v >> 16, iop = v >> 8 & 0xff;
+	// A pattern of profile-iop, most significant bit first: 1 and 0 must match, x is either.
+	auto is = [&](unsigned want, const char *pattern) {
+		if (idc != want) return false;
+		for (int b = 0; b < 8; b++) {
+			bool bit = iop >> (7 - b) & 1;
+			if ((pattern[b] == '1' && !bit) || (pattern[b] == '0' && bit)) return false;
+		}
+		return true;
+	};
+	H264Profile p = H264Profile::none;
+	if (is(0x42, "x1xx0000") || is(0x4d, "1xxx0000") || is(0x58, "11xx0000")) p = H264Profile::constrained_baseline;
+	else if (is(0x42, "x0xx0000") || is(0x58, "10xx0000")) p = H264Profile::baseline;
+	else if (is(0x4d, "0x0x0000")) p = H264Profile::main;
+	else if (is(0x58, "00xx0000")) p = H264Profile::extended;
+	else if (is(0x64, "00000000")) p = H264Profile::high;
+	else if (is(0x64, "00001100")) p = H264Profile::constrained_high;
+	// Level 1b: level_idc 11 with constraint_set3 in the Baseline, Main and Extended profiles, level_idc 9 in others.
+	unsigned level = v & 0xff;
+	bool one_b = level == 9 || (level == 11 && (iop & 0x10) && (idc == 0x42 || idc == 0x4d || idc == 0x58));
+	return {p, one_b ? 21 : level * 2};
+}
+
+// The picture sizes of a pixel format (UVC sizes are discrete), largest first.
+std::vector<Size> sizes_of(int fd, std::uint32_t pixel_format)
+{
+	std::vector<Size> sizes;
+	v4l2_frmsizeenum fs{};
+	fs.pixel_format = pixel_format;
+	for (fs.index = 0; xioctl(fd, VIDIOC_ENUM_FRAMESIZES, &fs) == 0; fs.index++) {
+		if (fs.type != V4L2_FRMSIZE_TYPE_DISCRETE) break;
+		Size s{fs.discrete.width, fs.discrete.height, {}};
+		v4l2_frmivalenum fi{};
+		fi.pixel_format = pixel_format;
+		fi.width = s.width;
+		fi.height = s.height;
+		for (fi.index = 0; xioctl(fd, VIDIOC_ENUM_FRAMEINTERVALS, &fi) == 0; fi.index++) {
+			if (fi.type != V4L2_FRMIVAL_TYPE_DISCRETE) {
+				for (auto fps : stepwise_rates(fi)) s.fps.push_back(fps);
+				break;
+			}
+			if (!fi.discrete.numerator) continue;
+			std::uint32_t fps = (fi.discrete.denominator + fi.discrete.numerator / 2) / fi.discrete.numerator;
+			if (fps && std::find(s.fps.begin(), s.fps.end(), fps) == s.fps.end()) s.fps.push_back(fps);
+		}
+		std::sort(s.fps.rbegin(), s.fps.rend());
+		if (!s.fps.empty()) sizes.push_back(std::move(s));
+	}
+	std::sort(sizes.begin(), sizes.end(), [](const Size &a, const Size &b) {
+		return std::uint64_t(a.width) * a.height > std::uint64_t(b.width) * b.height;
+	});
+	return sizes;
+}
+
+std::uint32_t pick_fps(const Size &s, std::uint32_t want)
+{
+	for (auto f : s.fps)
+		if (f <= want) return f;
+	return s.fps.back();
+}
+
+// What a camera is asked for: the wanted codec if it sends it (else the first of codecs[] it sends), the wanted size
+// if it has it at that codec (at the wanted rate or the next lower one), else its largest, at up to 30 fps. The
+// sizes are that codec's. Nothing when the camera sends none of codecs[].
+struct Choice {
+	Format format;
+	std::vector<std::string> codecs;
+	std::vector<Size> sizes;
+};
+
+std::optional<Choice> choose(int fd, const Format &want)
+{
+	Choice c;
+	c.codecs = offered(fd);
+	if (c.codecs.empty()) return std::nullopt;
+	std::string codec = std::find(c.codecs.begin(), c.codecs.end(), want.codec) != c.codecs.end() ? want.codec : c.codecs.front();
+	c.sizes = sizes_of(fd, pixel_format_of(codec));
+	if (c.sizes.empty()) return std::nullopt;
+	c.format = {c.sizes.front().width, c.sizes.front().height, pick_fps(c.sizes.front(), 30), codec};
+	for (const auto &s : c.sizes)
+		if (s.width == want.width && s.height == want.height) {
+			c.format = {s.width, s.height, pick_fps(s, want.fps ? want.fps : 30), codec};
+			break;
+		}
+	return c;
+}
+
+// The chosen format, kept in /etc/kvm/camera_format ("W H FPS CODEC", each part optional from the right); the
+// camera gets the nearest it has. Any thread.
+std::mutex wanted_mutex;
+std::optional<Format> wanted_cache;
+
+Format wanted()
+{
+	std::lock_guard lock(wanted_mutex);
+	if (!wanted_cache) {
+		Format f;
+		std::ifstream in(format_file);
+		if (!(in >> f.width >> f.height >> f.fps) || f.width > 8192 || f.height > 8192 || f.fps > 240) f = {};
+		else if (!(in >> f.codec) || !pixel_format_of(f.codec)) f.codec.clear();
+		wanted_cache = f;
+	}
+	return *wanted_cache;
+}
+
+bool save_wanted(const Format &f)
+{
+	std::lock_guard lock(wanted_mutex);
+	std::string tmp = std::string(format_file) + ".tmp";
+	{
+		std::ofstream out(tmp, std::ios::trunc);
+		out << f.width << ' ' << f.height << ' ' << f.fps << ' ' << f.codec << '\n';
+		if (!out.flush()) return false;
+	}
+	if (::rename(tmp.c_str(), format_file) != 0) return false;
+	wanted_cache = f;
+	return true;
+}
+
+// --- capture (opened and closed on a pool thread: the ioctls are USB control transfers) ---
+
+struct Buffer {
+	void *data = MAP_FAILED;
+	std::size_t length = 0;
+};
+struct Capture {
+	int fd = -1;
+	std::vector<Buffer> buffers;
+	Format format;
+	std::string error;
+};
+
+void close_capture(Capture &c)
+{
+	if (c.fd >= 0) {
+		int type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+		xioctl(c.fd, VIDIOC_STREAMOFF, &type);
+	}
+	for (auto &b : c.buffers)
+		if (b.data != MAP_FAILED) ::munmap(b.data, b.length);
+	c.buffers.clear();
+	if (c.fd >= 0) ::close(c.fd);
+	c.fd = -1;
+}
+
+Capture open_capture(const std::string &node, Format want)
+{
+	Capture c;
+	auto fail = [&c](std::string why) {
+		c.error = why + (errno ? std::string(": ") + std::strerror(errno) : std::string());
+		close_capture(c);
+		return std::move(c);
+	};
+	errno = 0;
+	c.fd = ::open(node.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
+	if (c.fd < 0) return fail("cannot open " + node);
+	auto choice = choose(c.fd, want);
+	if (!choice) {
+		errno = 0;
+		return fail("the camera sends neither H.264 nor MJPEG");
+	}
+	Format f = choice->format;
+	std::uint32_t pixel_format = pixel_format_of(f.codec);
+	v4l2_format fmt{};
+	fmt.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+	fmt.fmt.pix.width = f.width;
+	fmt.fmt.pix.height = f.height;
+	fmt.fmt.pix.pixelformat = pixel_format;
+	fmt.fmt.pix.field = V4L2_FIELD_ANY;
+	if (xioctl(c.fd, VIDIOC_S_FMT, &fmt) < 0) return fail("VIDIOC_S_FMT");
+	if (fmt.fmt.pix.pixelformat != pixel_format) {
+		errno = 0;
+		return fail("the camera refused " + f.codec);
+	}
+	f.width = fmt.fmt.pix.width;
+	f.height = fmt.fmt.pix.height;
+	v4l2_streamparm parm{};
+	parm.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+	parm.parm.capture.timeperframe = {1, f.fps};
+	if (xioctl(c.fd, VIDIOC_S_PARM, &parm) == 0 && parm.parm.capture.timeperframe.numerator)
+		f.fps = (parm.parm.capture.timeperframe.denominator + parm.parm.capture.timeperframe.numerator / 2) /
+		        parm.parm.capture.timeperframe.numerator;
+	c.format = f;
+	v4l2_requestbuffers rb{};
+	rb.count = buffer_count;
+	rb.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+	rb.memory = V4L2_MEMORY_MMAP;
+	if (xioctl(c.fd, VIDIOC_REQBUFS, &rb) < 0) return fail("VIDIOC_REQBUFS");
+	if (rb.count < 2) {
+		errno = 0;
+		return fail("too few capture buffers");
+	}
+	for (unsigned i = 0; i < rb.count; i++) {
+		v4l2_buffer b{};
+		b.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+		b.memory = V4L2_MEMORY_MMAP;
+		b.index = i;
+		if (xioctl(c.fd, VIDIOC_QUERYBUF, &b) < 0) return fail("VIDIOC_QUERYBUF");
+		Buffer buf;
+		buf.length = b.length;
+		buf.data = ::mmap(nullptr, b.length, PROT_READ | PROT_WRITE, MAP_SHARED, c.fd, b.m.offset);
+		c.buffers.push_back(buf);
+		if (buf.data == MAP_FAILED) return fail("mmap");
+		if (xioctl(c.fd, VIDIOC_QBUF, &b) < 0) return fail("VIDIOC_QBUF");
+	}
+	int type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+	if (xioctl(c.fd, VIDIOC_STREAMON, &type) < 0) return fail("VIDIOC_STREAMON");
+	return c;
+}
+
+// --- viewers ---
+
+// A page showing MJPEG pictures (GET /api/camera/mjpeg).
+struct Client {
+	std::shared_ptr<http::Stream> stream;
+	// A write that does not progress for write_timeout drops the viewer.
+	std::uint64_t progress = 0;
+	Clock::time_point stalled_since{};
+
+	bool gone() const { return !stream || stream->closed(); }
+	bool idle() const
+	{
+		return stream->queue_.empty() ||
+		       (stream->queue_.size() == 1 && stream->front_sent_ == 0 && stream->queue_.back() == part_header);
+	}
+	bool stalled(Clock::time_point now)
+	{
+		if (gone() || idle()) {
+			stalled_since = {};
+			return false;
+		}
+		std::uint64_t p = stream->written();
+		if (stalled_since == Clock::time_point{} || p != progress) {
+			progress = p;
+			stalled_since = now;
+			return false;
+		}
+		return now - stalled_since > write_timeout;
+	}
+	// The newest picture replaces one still waiting, so a slow connection cannot pile them up.
+	void offer(const std::string &jpeg)
+	{
+		std::string part = jpeg + next_part;
+		bool back_unsent = stream->queue_.size() > 1 || (!stream->queue_.empty() && stream->front_sent_ == 0);
+		if (back_unsent && stream->queue_.back() != part_header) stream->queue_.back() = std::move(part);
+		else stream->write(std::move(part));
+	}
+};
+
+std::vector<std::shared_ptr<Client>> clients;
+
+struct Viewer;
+// The WebRTC viewers that are connected and take the H.264 stream, and those that have offered and are not yet
+// connected (their answer waits for the capture's profile).
+std::vector<std::shared_ptr<Viewer>> viewers, waiting;
+int viewer_sessions = 0;
+
+bool watched() { return !clients.empty() || !viewers.empty() || !waiting.empty(); }
+
+// The running capture (loop thread). The watch owns a duplicate of the descriptor: the capture's own is closed
+// after STREAMOFF and munmap on a pool thread, and a new capture opens only after that. profile is the H.264
+// profile-level-id of the running capture's SPS (answers wait for it); sps and pps its last parameter sets with their
+// start codes (a viewer that starts at an IDR without them gets them first); sequence the last buffer's (a gap is a
+// lost one). held: USB changes in progress, during which no capture opens; idle: what waits for no capture at all.
+struct {
+	std::optional<Capture> capture;
+	http::FdWatch watch = 0;
+	bool opening = false, closing = false;
+	std::uint64_t generation = 0;
+	std::string error;
+	std::string profile, sps, pps;
+	std::uint32_t sequence = 0;
+	bool have_sequence = false;
+	int held = 0;
+	std::vector<std::function<void()>> idle;
+} engine;
+
+// Runs what waits for the camera to be closed, once nothing is open, opening or closing.
+void settle()
+{
+	if (engine.capture || engine.opening || engine.closing) return;
+	auto waiting = std::move(engine.idle);
+	engine.idle.clear();
+	for (auto &f : waiting) f();
+}
+
+void start();
+void halt();
+
+struct Signal {
+	std::string event;
+	glz::raw_json data;
+};
+struct Description {
+	std::string type;
+	std::string sdp;
+};
+struct CandidateInit {
+	std::string candidate;
+	std::optional<std::string> sdpMid;
+};
+constexpr glz::opts lenient{.error_on_unknown_keys = false};
+
+// A page playing the camera's H.264 over WebRTC (GET /api/camera/video): the page offers to receive one video track
+// and the server answers once the capture's SPS has shown its profile, with an offered payload of that profile. Once
+// connected the viewer takes the camera's access units as they come, from the next key frame on (the camera sends
+// one every GOP and on every start; it cannot be asked for one), and again after a lost buffer. A stream of another
+// profile (a format change) ends it; the page connects again. Loop thread.
+struct Viewer : http::WsHandler, std::enable_shared_from_this<Viewer> {
+	// The slot taken at the upgrade, given back with the handler: also when the HTTP layer drops an upgrade without
+	// opening it.
+	struct Slot {
+		Slot() = default;
+		Slot(const Slot &) = delete;
+		Slot &operator=(const Slot &) = delete;
+		~Slot()
+		{
+			if (viewer_sessions > 0) viewer_sessions--;
+		}
+	} slot;
+	http::WebSocket *ws = nullptr;
+	std::string bind_address;
+	std::shared_ptr<rtc::PeerConnection> pc;
+	std::shared_ptr<rtc::Track> track;
+	bool offered = false, answered = false, enrolled = false, done = false;
+	ProfileLevel negotiated;  // the profile and level sent in the SDP answer
+	bool key_wanted = true;
+	std::int64_t first_us = -1;
+	std::uint32_t base = rtc_common::random_u32(), last_ts = 0;
+	bool sent = false;
+
+	void write(const std::string &event, const std::string &raw)
+	{
+		if (ws && !ws->closing()) ws->send(http::make_message("{\"data\":" + raw + ",\"event\":\"" + event + "\"}", false));
+	}
+
+	void enroll()
+	{
+		if (enrolled || done || !track) return;
+		enrolled = true;
+		std::erase_if(waiting, [this](const auto &v) { return v.get() == this; });
+		viewers.push_back(shared_from_this());
+		start();
+	}
+
+	void finish()
+	{
+		if (done) return;
+		done = true;
+		if (offered || enrolled) {
+			enrolled = false;
+			std::erase_if(viewers, [this](const auto &v) { return v.get() == this; });
+			std::erase_if(waiting, [this](const auto &v) { return v.get() == this; });
+			// Posted: the end may come while readable() hands a mapped buffer to the viewers.
+			loop::post([] {
+				if (!watched()) halt();
+			});
+		}
+		if (pc) {
+			auto c = std::move(pc);
+			loop::blocking([c] {
+				try {
+					c->close();
+				} catch (...) {
+				}
+			});
+		}
+		if (ws && !ws->closing()) ws->close(1000, "");
+	}
+
+	// One access unit; us is the capture time (UVC), the RTP time follows it at 90 kHz and always moves on. The first
+	// key frame goes with the capture's latest SPS and PPS, in that order, unless it carries both itself (scan() has
+	// already taken this unit's own sets into the cache, so a repeated set is the same one).
+	void frame(const unsigned char *data, std::size_t size, std::int64_t us, bool key, bool has_sps, bool has_pps)
+	{
+		if (done || !track) return;
+		if (engine.profile.empty()) return;  // a reopened capture has yet to provide its SPS
+		if (!negotiated.accepts(profile_level(engine.profile))) return finish();
+		std::string with_sets;
+		if (key_wanted) {
+			if (!key) return;
+			key_wanted = false;
+			if (!(has_sps && has_pps) && !engine.sps.empty() && !engine.pps.empty()) {
+				with_sets = engine.sps + engine.pps;
+				with_sets.append(reinterpret_cast<const char *>(data), size);
+				data = reinterpret_cast<const unsigned char *>(with_sets.data());
+				size = with_sets.size();
+			}
+		}
+		if (first_us < 0) first_us = us;
+		auto ts = base + static_cast<std::uint32_t>((us - first_us) * 9 / 100);
+		if (sent && static_cast<std::int32_t>(ts - last_ts) <= 0) ts = last_ts + 1;
+		try {
+			track->sendFrame(reinterpret_cast<const rtc::byte *>(data), size, rtc::FrameInfo(ts));
+		} catch (const std::exception &) {
+			return finish();
+		}
+		last_ts = ts;
+		sent = true;
+	}
+
+	void opened(http::WebSocket &socket) override
+	{
+		ws = &socket;
+		ws->max_message = 64 << 10;
+		auto [servers, json] = rtc_common::ice_servers();
+		try {
+			pc = std::make_shared<rtc::PeerConnection>(rtc_common::configuration(servers, bind_address, 0));
+		} catch (const std::exception &) {
+			return finish();
+		}
+		std::weak_ptr<Viewer> weak = shared_from_this();
+		pc->onLocalCandidate([weak](rtc::Candidate c) {
+			std::string json = rtc_common::candidate_json(c);
+			loop::post([weak, json] {
+				if (auto v = weak.lock(); v && !v->done) v->write("candidate", json);
+			});
+		});
+		pc->onStateChange([weak](rtc::PeerConnection::State state) {
+			loop::post([weak, state] {
+				auto v = weak.lock();
+				if (!v || v->done) return;
+				if (state == rtc::PeerConnection::State::Connected) v->enroll();
+				else if (state == rtc::PeerConnection::State::Failed || state == rtc::PeerConnection::State::Closed) v->finish();
+			});
+		});
+		write("ice-servers", json);
+		// A connection that has not come up in 30 s is given up.
+		loop::after(30s, [weak] {
+			if (auto v = weak.lock(); v && !v->enrolled) v->finish();
+		});
+	}
+
+	void received(http::WebSocket &, std::string_view text, bool) override
+	{
+		if (done) return;
+		Signal m;
+		if (glz::read<lenient>(m, std::string(text))) return finish();
+		if (m.event == "offer" && !offered) {
+			offered = true;
+			offer(m.data.str);
+		} else if (m.event == "candidate" && offered) {
+			candidate(m.data.str);
+		} else {
+			finish();
+		}
+	}
+
+	// The offer is kept; the answer waits for the capture's profile (it starts the capture if none runs).
+	void offer(const std::string &raw)
+	{
+		Description d;
+		if (glz::read<lenient>(d, raw) || d.type != "offer") return finish();
+		try {
+			pc->setRemoteDescription(rtc::Description(d.sdp, d.type));
+		} catch (const std::exception &) {
+			return finish();
+		}
+		waiting.push_back(shared_from_this());
+		if (engine.capture && !engine.profile.empty()) answer();
+		else start();
+	}
+
+	// An offered H.264 payload with packetization mode 1, the camera's sub-profile (RFC 6184 Table 5) and a level of
+	// at least the camera's: the offer states what the page can receive, and the camera's stream is passed on as it
+	// is. Browsers offer level 3.1 for every profile; the page raises a payload's level to what its decoder reports
+	// for the chosen format (useCameraVideo.ts). The answer carries the camera's profile-level-id, so at most the
+	// offered level, and the chosen payload's own level-asymmetry-allowed. A page without such a payload is sent
+	// "refused" with the camera's profile-level-id.
+	void answer()
+	{
+		if (done || answered) return;
+		answered = true;
+		negotiated = profile_level(engine.profile);
+		bool asymmetry = false;
+		int best = 0;
+		try {
+			auto remote = pc->remoteDescription();
+			for (int i = 0; remote && i < remote->mediaCount(); i++) {
+				auto entry = remote->media(i);
+				auto *media = std::get_if<rtc::Description::Media *>(&entry);
+				if (!media || (*media)->type() != "video") continue;
+				auto reciprocated = (*media)->reciprocate();
+				auto pt = rtc_common::find_payload(reciprocated, "H264", [&](const std::string &fmtp) {
+					if (fmtp.find("packetization-mode=1") == std::string::npos) return 0;
+					auto at = fmtp.find("profile-level-id=");
+					if (at == std::string::npos) return 0;
+					auto offered = profile_level(std::string_view(fmtp).substr(at + 17));
+					if (!offered.accepts(negotiated)) return 0;
+					int rank = 1 + static_cast<int>(offered.level);
+					// The best ranked payload is the one answered; its asymmetry flag goes with it.
+					if (rank > best) {
+						best = rank;
+						asymmetry = fmtp.find("level-asymmetry-allowed=1") != std::string::npos;
+					}
+					return rank;
+				});
+				if (!pt) {
+					log::warn("USB camera: the page offers no H.264 of the camera's sub-profile and level ({})", engine.profile);
+					write("refused", "\"" + engine.profile + "\"");
+					return finish();
+				}
+				std::optional<std::string> fmtp = std::string(asymmetry ? "level-asymmetry-allowed=1;" : "") +
+				                                  "packetization-mode=1;profile-level-id=" + engine.profile;
+				std::uint32_t ssrc = rtc_common::random_u32();
+				rtc_common::trim_to(reciprocated, *pt, fmtp, ssrc, "video", "nanokvm-camera");
+				track = pc->addTrack(reciprocated);
+				auto rtp = std::make_shared<rtc::RtpPacketizationConfig>(ssrc, "video", static_cast<std::uint8_t>(*pt), 90000);
+				auto packetizer = std::make_shared<rtc::H264RtpPacketizer>(rtc::NalUnit::Separator::StartSequence, rtp,
+				                                                           rtp_mtu - rtp_header);
+				packetizer->addToChain(std::make_shared<rtc::RtcpSrReporter>(rtp));
+				packetizer->addToChain(std::make_shared<rtc::RtcpNackResponder>());
+				track->setMediaHandler(packetizer);
+				break;
+			}
+			if (!track) return finish();
+			std::weak_ptr<Viewer> weak = shared_from_this();
+			pc->onLocalDescription([weak](rtc::Description description) {
+				std::string json = rtc_common::description_json(description.typeString(), std::string(description));
+				loop::post([weak, json] {
+					if (auto v = weak.lock(); v && !v->done) v->write("answer", json);
+				});
+			});
+			pc->setLocalDescription(rtc::Description::Type::Answer);
+		} catch (const std::exception &) {
+			finish();
+		}
+	}
+
+	void candidate(const std::string &raw)
+	{
+		CandidateInit c;
+		if (glz::read<lenient>(c, raw)) return finish();
+		try {
+			pc->addRemoteCandidate(rtc::Candidate(c.candidate, c.sdpMid.value_or("0")));
+		} catch (const std::exception &) {
+			finish();
+		}
+	}
+
+	void closed(http::WebSocket &) override
+	{
+		ws = nullptr;
+		finish();
+	}
+};
+
+void release(Capture c)
+{
+	engine.closing = true;
+	loop::blocking([c]() mutable {
+		close_capture(c);
+		loop::post([] {
+			engine.closing = false;
+			settle();
+			start();
+		});
+	});
+}
+
+// The watch holds a duplicate of the capture's descriptor and lws closes it later; the device stays busy for the next
+// open until it does, so the capture is closed after that.
+void halt()
+{
+	engine.generation++;
+	// The next capture (another format, another device) shows its own profile and parameter sets.
+	engine.profile.clear();
+	engine.sps.clear();
+	engine.pps.clear();
+	auto w = std::exchange(engine.watch, 0);
+	if (!engine.capture) {
+		if (w) http::unwatch_fd(w);
+		return;
+	}
+	auto c = std::make_shared<Capture>(std::move(*engine.capture));
+	engine.capture.reset();
+	if (!w) return release(std::move(*c));
+	engine.closing = true;
+	http::unwatch_fd(w, [c] { release(std::move(*c)); });
+}
+
+void drop_clients()
+{
+	auto copy = clients;
+	for (auto &c : copy)
+		if (!c->gone()) c->stream->abort();
+}
+
+void drop_viewers()
+{
+	auto copy = viewers;
+	copy.insert(copy.end(), waiting.begin(), waiting.end());
+	for (auto &v : copy) v->finish();
+}
+
+void drop_all()
+{
+	drop_clients();
+	drop_viewers();
+}
+
+void fail(const std::string &why)
+{
+	log::warn("USB camera capture stopped: {}", why);
+	engine.error = why;
+	halt();
+	drop_all();
+}
+
+void answer_waiting()
+{
+	auto copy = waiting;
+	for (auto &v : copy) v->answer();
+}
+
+// What an H.264 buffer holds before its first slice: an SPS (kept with the PPS for viewers that start at an IDR
+// without them; the first of a capture, or one of another profile, answers the waiting viewers) and whether the
+// slice is an IDR. The parameter sets come before the slices, so the scan ends at the first slice.
+struct Unit {
+	bool key = false, sps = false, pps = false;
+};
+
+std::size_t next_start(const unsigned char *p, std::size_t n, std::size_t from)
+{
+	for (std::size_t i = from; i + 2 < n; i++)
+		if (p[i] == 0 && p[i + 1] == 0 && p[i + 2] == 1) return i;
+	return n;
+}
+
+Unit scan(const unsigned char *p, std::size_t n)
+{
+	Unit u;
+	for (std::size_t i = next_start(p, n, 0); i + 3 < n;) {
+		std::size_t h = i + 3, end = next_start(p, n, h);
+		int type = p[h] & 31;
+		if (type == 5) u.key = true;
+		if (type == 1 || type == 5) break;
+		std::size_t last = end;
+		while (last > h && p[last - 1] == 0) last--;
+		std::string nal = std::string("\0\0\0\1", 4) + std::string(reinterpret_cast<const char *>(p + h), last - h);
+		if (type == 7 && last - h > 3) {
+			u.sps = true;
+			engine.sps = std::move(nal);
+			char id[7];
+			std::snprintf(id, sizeof id, "%02x%02x%02x", p[h + 1], p[h + 2], p[h + 3]);
+			if (engine.profile.empty() || profile_level(engine.profile).profile != profile_level(id).profile)
+				loop::post(answer_waiting);
+			engine.profile = id;
+		} else if (type == 8) {
+			u.pps = true;
+			engine.pps = std::move(nal);
+		}
+		i = end;
+	}
+	return u;
+}
+
+void readable()
+{
+	if (!engine.capture) return;
+	Capture &c = *engine.capture;
+	bool h264 = c.format.codec == "h264";
+	std::string latest;
+	for (;;) {
+		v4l2_buffer b{};
+		b.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+		b.memory = V4L2_MEMORY_MMAP;
+		if (xioctl(c.fd, VIDIOC_DQBUF, &b) < 0) {
+			if (errno == EAGAIN) break;
+			return fail(std::string("VIDIOC_DQBUF: ") + std::strerror(errno));
+		}
+		bool good = !(b.flags & V4L2_BUF_FLAG_ERROR) && b.index < c.buffers.size() && b.bytesused > 4 &&
+		            b.bytesused <= c.buffers[b.index].length;
+		auto *p = good ? static_cast<const unsigned char *>(c.buffers[b.index].data) : nullptr;
+		if (h264) {
+			// Every access unit, in order, straight from the buffer; after a lost one, from the next key frame.
+			bool lost = engine.have_sequence && b.sequence != engine.sequence + 1;
+			engine.sequence = b.sequence;
+			engine.have_sequence = true;
+			if (!good || lost) {
+				for (auto &v : viewers) v->key_wanted = true;
+			} else {
+				Unit u = scan(p, b.bytesused);
+				std::int64_t us = std::int64_t(b.timestamp.tv_sec) * 1000000 + b.timestamp.tv_usec;
+				auto copy = viewers;
+				for (auto &v : copy) v->frame(p, b.bytesused, us, u.key, u.sps, u.pps);
+			}
+		} else if (good && p[0] == 0xff && p[1] == 0xd8) {
+			latest.assign(reinterpret_cast<const char *>(p), b.bytesused);
+		}
+		if (xioctl(c.fd, VIDIOC_QBUF, &b) < 0) return fail(std::string("VIDIOC_QBUF: ") + std::strerror(errno));
+	}
+	if (latest.empty()) return;
+	auto now = Clock::now();
+	auto copy = clients;
+	for (auto &client : copy) {
+		if (client->gone()) continue;
+		if (client->stalled(now)) client->stream->abort();
+		else client->offer(latest);
+	}
+}
+
+void opened(const std::shared_ptr<Capture> &c, std::uint64_t generation)
+{
+	engine.opening = false;
+	if (!c->error.empty()) {
+		log::warn("USB camera: {}", c->error);
+		engine.error = c->error;
+		drop_all();
+		return settle();
+	}
+	if (generation != engine.generation || !watched()) {
+		release(std::move(*c));
+		return;
+	}
+	int watched_fd = ::fcntl(c->fd, F_DUPFD_CLOEXEC, 0);
+	if (watched_fd >= 0) {
+		engine.watch = http::watch_fd(watched_fd, http::FdCallbacks{
+			[] { readable(); },
+			{},
+			[] {
+				engine.watch = 0;
+				fail("the camera went away");
+			},
+		});
+		if (!engine.watch) ::close(watched_fd);
+	}
+	if (!engine.watch) {
+		release(std::move(*c));
+		engine.error = "cannot watch the camera";
+		return drop_all();
+	}
+	engine.error.clear();
+	engine.have_sequence = false;
+	for (auto &v : viewers) v->key_wanted = true;  // the first frame of the new capture must be independently decodable
+	engine.capture = std::move(*c);
+	log::info("USB camera capture {}x{} at {} fps, {}", engine.capture->format.width, engine.capture->format.height,
+	          engine.capture->format.fps, engine.capture->format.codec);
+	// The pages of the other codec reconnect with this one (they read it from the details).
+	if (engine.capture->format.codec == "h264") drop_clients();
+	else drop_viewers();
+}
+
+// A capture for the viewers, unless one runs, opens or is still closing (its end starts the next), or a USB change
+// holds the camera (its end starts it).
+void start()
+{
+	if (engine.held || !watched() || engine.capture || engine.opening || engine.closing) return;
+	auto device = find_device();
+	if (!device) {
+		engine.error = "no camera";
+		return drop_all();
+	}
+	engine.opening = true;
+	std::uint64_t g = ++engine.generation;
+	loop::blocking([node = device->node, want = wanted(), g] {
+		auto c = std::make_shared<Capture>(open_capture(node, want));
+		loop::post([c, g] { opened(c, g); });
+	});
+}
+
+void remove_client(Client *raw)
+{
+	std::erase_if(clients, [raw](const auto &c) { return c.get() == raw; });
+	if (!watched()) halt();
+}
+
+// --- controls ---
+
+struct MenuEntry {
+	std::int64_t value = 0;
+	std::string name;
+};
+struct Control {
+	std::uint32_t id = 0;
+	std::string name;
+	std::string type;  // integer, boolean, menu, button
+	std::int64_t min = 0, max = 0, step = 0, defaultValue = 0, value = 0;
+	bool inactive = false, readOnly = false;
+	std::vector<MenuEntry> menu;
+};
+
+std::vector<Control> controls_of(int fd)
+{
+	std::vector<Control> out;
+	v4l2_queryctrl q{};
+	for (q.id = V4L2_CTRL_FLAG_NEXT_CTRL; xioctl(fd, VIDIOC_QUERYCTRL, &q) == 0; q.id |= V4L2_CTRL_FLAG_NEXT_CTRL) {
+		if (q.flags & V4L2_CTRL_FLAG_DISABLED) continue;
+		Control c;
+		switch (q.type) {
+		case V4L2_CTRL_TYPE_INTEGER: c.type = "integer"; break;
+		case V4L2_CTRL_TYPE_BOOLEAN: c.type = "boolean"; break;
+		case V4L2_CTRL_TYPE_MENU:
+		case V4L2_CTRL_TYPE_INTEGER_MENU: c.type = "menu"; break;
+		case V4L2_CTRL_TYPE_BUTTON: c.type = "button"; break;
+		default: continue;
+		}
+		c.id = q.id;
+		c.name = reinterpret_cast<const char *>(q.name);
+		c.min = q.minimum;
+		c.max = q.maximum;
+		c.step = q.step;
+		c.defaultValue = q.default_value;
+		c.inactive = q.flags & V4L2_CTRL_FLAG_INACTIVE;
+		c.readOnly = q.flags & V4L2_CTRL_FLAG_READ_ONLY;
+		if (q.type != V4L2_CTRL_TYPE_BUTTON && !(q.flags & V4L2_CTRL_FLAG_WRITE_ONLY)) {
+			v4l2_control v{};
+			v.id = q.id;
+			if (xioctl(fd, VIDIOC_G_CTRL, &v) == 0) c.value = v.value;
+		}
+		if (c.type == "menu") {
+			for (std::int64_t i = q.minimum; i <= q.maximum && i - q.minimum < 64; i++) {
+				v4l2_querymenu m{};
+				m.id = q.id;
+				m.index = static_cast<std::uint32_t>(i);
+				if (xioctl(fd, VIDIOC_QUERYMENU, &m) < 0) continue;
+				c.menu.push_back({i, q.type == V4L2_CTRL_TYPE_INTEGER_MENU ? std::to_string(m.value)
+				                                                           : std::string(reinterpret_cast<const char *>(m.name))});
+			}
+		}
+		out.push_back(std::move(c));
+	}
+	return out;
+}
+
+// --- the microphone's ALSA capture controls (volume and switch) ---
+
+struct MicControl {
+	std::uint32_t numid = 0;
+	std::string name;
+	std::string type;  // integer, boolean
+	std::int64_t min = 0, max = 0, step = 0, value = 0;
+};
+
+std::vector<MicControl> mic_controls(const std::string &card)
+{
+	std::vector<MicControl> out;
+	int fd = ::open(("/dev/snd/controlC" + card).c_str(), O_RDONLY | O_CLOEXEC);
+	if (fd < 0) return out;
+	snd_ctl_elem_list list{};
+	if (xioctl(fd, SNDRV_CTL_IOCTL_ELEM_LIST, &list) == 0 && list.count) {
+		std::vector<snd_ctl_elem_id> ids(std::min(list.count, 256u));
+		list.space = static_cast<unsigned>(ids.size());
+		list.pids = ids.data();
+		if (xioctl(fd, SNDRV_CTL_IOCTL_ELEM_LIST, &list) == 0) {
+			for (unsigned i = 0; i < list.used; i++) {
+				std::string name = reinterpret_cast<const char *>(ids[i].name);
+				if (ids[i].iface != SNDRV_CTL_ELEM_IFACE_MIXER || name.find("Capture") == std::string::npos) continue;
+				snd_ctl_elem_info info{};
+				info.id = ids[i];
+				if (xioctl(fd, SNDRV_CTL_IOCTL_ELEM_INFO, &info) < 0) continue;
+				MicControl m;
+				m.numid = ids[i].numid;
+				m.name = name;
+				if (info.type == SNDRV_CTL_ELEM_TYPE_INTEGER) {
+					m.type = "integer";
+					m.min = info.value.integer.min;
+					m.max = info.value.integer.max;
+					m.step = info.value.integer.step ? info.value.integer.step : 1;
+				} else if (info.type == SNDRV_CTL_ELEM_TYPE_BOOLEAN) {
+					m.type = "boolean";
+					m.max = 1;
+					m.step = 1;
+				} else {
+					continue;
+				}
+				snd_ctl_elem_value v{};
+				v.id = ids[i];
+				if (xioctl(fd, SNDRV_CTL_IOCTL_ELEM_READ, &v) == 0) m.value = v.value.integer.value[0];
+				out.push_back(std::move(m));
+			}
+		}
+	}
+	::close(fd);
+	return out;
+}
+
+// Every channel of the control to one value.
+std::string set_mic_control(const std::string &card, std::uint32_t numid, long value)
+{
+	int fd = ::open(("/dev/snd/controlC" + card).c_str(), O_RDWR | O_CLOEXEC);
+	if (fd < 0) return std::strerror(errno);
+	snd_ctl_elem_info info{};
+	info.id.numid = numid;
+	std::string error;
+	if (xioctl(fd, SNDRV_CTL_IOCTL_ELEM_INFO, &info) < 0) {
+		error = std::strerror(errno);
+	} else if (info.id.iface != SNDRV_CTL_ELEM_IFACE_MIXER ||
+	           std::string(reinterpret_cast<const char *>(info.id.name)).find("Capture") == std::string::npos ||
+	           (info.type != SNDRV_CTL_ELEM_TYPE_INTEGER && info.type != SNDRV_CTL_ELEM_TYPE_BOOLEAN)) {
+		error = "not a capture control";
+	} else {
+		if (info.type == SNDRV_CTL_ELEM_TYPE_BOOLEAN) value = value ? 1 : 0;
+		else value = std::clamp<long>(value, info.value.integer.min, info.value.integer.max);
+		snd_ctl_elem_value v{};
+		v.id = info.id;
+		for (unsigned i = 0; i < info.count && i < 128; i++) v.value.integer.value[i] = value;
+		if (xioctl(fd, SNDRV_CTL_IOCTL_ELEM_WRITE, &v) < 0) error = std::strerror(errno);
+	}
+	::close(fd);
+	return error;
+}
+
+// --- answers ---
+
+// formatRevision: counts format changes, so that open pages read the format again.
+struct Summary {
+	bool present = false;
+	std::string name;
+	bool audio = false;
+	bool streaming = false;
+	std::uint64_t formatRevision = 0;
+	std::string error;
+};
+std::atomic<std::uint64_t> format_revision{0};
+
+struct CodecFormats {
+	std::string codec;
+	std::vector<Size> formats;
+};
+
+// formats: the sizes of the chosen format's codec; codecs: every codec the page can play with its sizes.
+struct Details {
+	std::string name;
+	std::vector<CodecFormats> codecs;
+	std::vector<Size> formats;
+	Format format;
+	std::vector<Control> controls;
+	std::vector<MicControl> mic;
+	std::string error;
+};
+
+// The camera's formats and controls, read from a descriptor of its own (a running capture keeps streaming). Pool
+// thread.
+std::optional<Details> details()
+{
+	auto device = find_device();
+	if (!device) return std::nullopt;
+	Details d;
+	d.name = device->name;
+	int fd = ::open(device->node.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
+	if (fd < 0) {
+		d.error = std::string("cannot open the camera: ") + std::strerror(errno);
+	} else {
+		if (auto choice = choose(fd, wanted())) {
+			d.format = choice->format;
+			d.formats = choice->sizes;
+			for (const auto &codec : choice->codecs) d.codecs.push_back({codec, sizes_of(fd, pixel_format_of(codec))});
+		} else {
+			d.error = "the camera sends neither H.264 nor MJPEG";
+		}
+		d.controls = controls_of(fd);
+		::close(fd);
+	}
+	if (device->mic) d.mic = mic_controls(device->mic->card);
+	return d;
+}
+
+void send_details(http::Response &out)
+{
+	auto d = details();
+	if (!d) return api::err(out, -2, "no camera");
+	api::ok(out, *d);
+}
+
+} // namespace
+
+std::optional<Microphone> microphone()
+{
+	auto d = find_device();
+	return d ? d->mic : std::nullopt;
+}
+
+void stop()
+{
+	halt();
+	drop_all();
+}
+
+std::function<void()> hold()
+{
+	std::promise<void> idle;
+	auto settled = idle.get_future();
+	loop::post([&idle] {
+		engine.held++;
+		halt();
+		drop_all();
+		engine.idle.push_back([&idle] { idle.set_value(); });
+		settle();
+	});
+	settled.wait();
+	return [] {
+		loop::post([] {
+			if (engine.held > 0 && --engine.held == 0) start();
+		});
+	};
+}
+
+void add_routes(http::Router &router)
+{
+	const auth::Guard admin{{"admin"}};
+
+	router.add("GET", "/api/camera", auth::guarded([](http::Request &, http::Response &res) {
+		Summary s;
+		if (auto d = find_device()) {
+			s.present = true;
+			s.name = d->name;
+			s.audio = d->mic.has_value();
+			s.formatRevision = format_revision.load();
+			s.streaming = engine.capture.has_value();
+			s.error = engine.error;
+		}
+		api::ok(res, s);
+	}));
+
+	router.add("GET", "/api/camera/details", auth::guarded([](http::Request &req, http::Response &res) {
+		http::defer(req, res, send_details);
+	}));
+
+	router.add("GET", "/api/camera/mjpeg", auth::guarded([](http::Request &req, http::Response &res) {
+		if (!find_device()) return api::err(res, -2, "no camera");
+		// A capture of the other codec keeps running for its viewers; one that starts for this page drops them.
+		if (engine.capture && engine.capture->format.codec != "mjpeg") return api::err(res, -4, "the camera sends H.264");
+		auto client = std::make_shared<Client>();
+		client->stream = std::make_shared<http::Stream>();
+		res.content_type = "multipart/x-mixed-replace; boundary=frame";
+		res.set_header("Cache-Control", "no-cache");
+		res.set_header("Pragma", "no-cache");
+		res.stream = client->stream;
+		res.done = true;
+		client->stream->write(part_header);
+		// The stream ends with its session: sign-out, a revoked or changed account, the token's expiry, idle sign-out.
+		auto session = auth::join_session(req, [stream = client->stream] { stream->abort(); });
+		client->stream->on_close = [raw = client.get(), session] {
+			auth::leave_session(session);
+			remove_client(raw);
+		};
+		clients.push_back(client);
+		start();
+	}, {{}, false, true}));
+
+	// The camera's H.264 over WebRTC (signalling as /api/camera/audio).
+	router.ws("/api/camera/video", auth::guarded_ws([](http::Request &req, http::Response &res) -> std::shared_ptr<http::WsHandler> {
+		if (!find_device()) {
+			res.text(409, "no camera");
+			return nullptr;
+		}
+		if (engine.capture && engine.capture->format.codec != "h264") {
+			res.text(409, "the camera sends MJPEG");
+			return nullptr;
+		}
+		if (viewer_sessions >= max_viewers) {
+			res.text(503, "too many camera viewers");
+			return nullptr;
+		}
+		viewer_sessions++;
+		auto v = std::make_shared<Viewer>();
+		v->bind_address = rtc_common::local_address(req);
+		return v;
+	}));
+
+	// {"width", "height", "fps", "codec"}: kept, and the running capture restarts with it.
+	router.add("PUT", "/api/camera/format", auth::guarded([](http::Request &req, http::Response &res) {
+		auto p = api::Params::bind(req);
+		bool ok = true;
+		std::optional<long long> w, h, fps;
+		std::optional<std::string> codec;
+		if (p) {
+			w = p->integer("width", ok);
+			if (ok) h = p->integer("height", ok);
+			if (ok) fps = p->integer("fps", ok);
+			if (ok) codec = p->string("codec", ok);
+		}
+		if (!p || !ok || !w || !h || !fps || !codec || *w <= 0 || *h <= 0 || *fps <= 0 || *w > 8192 || *h > 8192 ||
+		    *fps > 240 || !pixel_format_of(*codec))
+			return api::err(res, -1, "invalid format");
+		Format f{static_cast<std::uint32_t>(*w), static_cast<std::uint32_t>(*h), static_cast<std::uint32_t>(*fps), *codec};
+		http::defer(req, res, [f](http::Response &out) {
+			auto d = details();
+			if (!d) return api::err(out, -2, "no camera");
+			auto of = std::find_if(d->codecs.begin(), d->codecs.end(), [&f](const CodecFormats &c) { return c.codec == f.codec; });
+			bool listed = of != d->codecs.end() && std::any_of(of->formats.begin(), of->formats.end(), [&f](const Size &s) {
+				return s.width == f.width && s.height == f.height &&
+				       std::find(s.fps.begin(), s.fps.end(), f.fps) != s.fps.end();
+			});
+			if (!listed) return api::err(out, -1, "the camera has no such format");
+			if (!save_wanted(f)) return api::err(out, -3, "cannot save the camera format");
+			format_revision++;
+			loop::post([] {
+				if (engine.capture || engine.opening) {
+					halt();
+					start();
+				}
+			});
+			d->format = f;
+			d->formats = of->formats;
+			api::ok(out, *d);
+		});
+	}, admin));
+
+	// {"id", "value"}: a camera control; the answer has every control again (one may switch others on or off).
+	router.add("PUT", "/api/camera/control", auth::guarded([](http::Request &req, http::Response &res) {
+		auto p = api::Params::bind(req);
+		bool ok = true;
+		std::optional<long long> id, value;
+		if (p) {
+			id = p->integer("id", ok);
+			if (ok) value = p->integer("value", ok);
+		}
+		if (!p || !ok || !id || !value || *id <= 0 || *id > UINT32_MAX || *value < INT32_MIN || *value > INT32_MAX)
+			return api::err(res, -1, "invalid control");
+		http::defer(req, res, [id = static_cast<std::uint32_t>(*id), value = static_cast<std::int32_t>(*value)](http::Response &out) {
+			auto device = find_device();
+			if (!device) return api::err(out, -2, "no camera");
+			int fd = ::open(device->node.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
+			if (fd < 0) return api::err(out, -3, "cannot open the camera");
+			v4l2_control c{};
+			c.id = id;
+			c.value = value;
+			int r = xioctl(fd, VIDIOC_S_CTRL, &c);
+			std::string why = r < 0 ? std::strerror(errno) : std::string();
+			::close(fd);
+			if (r < 0) return api::err(out, -3, "the camera refused the control: " + why);
+			send_details(out);
+		});
+	}, admin));
+
+	// {"numid", "value"}: a capture control of the camera's microphone (every channel).
+	router.add("PUT", "/api/camera/mic", auth::guarded([](http::Request &req, http::Response &res) {
+		auto p = api::Params::bind(req);
+		bool ok = true;
+		std::optional<long long> numid, value;
+		if (p) {
+			numid = p->integer("numid", ok);
+			if (ok) value = p->integer("value", ok);
+		}
+		if (!p || !ok || !numid || !value || *numid <= 0 || *numid > UINT32_MAX || *value < INT32_MIN || *value > INT32_MAX)
+			return api::err(res, -1, "invalid microphone control");
+		http::defer(req, res, [numid = static_cast<std::uint32_t>(*numid), value = static_cast<long>(*value)](http::Response &out) {
+			auto mic = microphone();
+			if (!mic) return api::err(out, -2, "no camera microphone");
+			if (auto e = set_mic_control(mic->card, numid, value); !e.empty())
+				return api::err(out, -3, "the microphone refused the control: " + e);
+			send_details(out);
+		});
+	}, admin));
+}
+
+} // namespace nkos::video::camera

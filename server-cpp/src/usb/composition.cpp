@@ -13,6 +13,7 @@
 #include "usb/requests.hpp"
 #include "usb/usbinternet.hpp"
 #include "video/audio.hpp"
+#include "video/camera.hpp"
 
 #include <cerrno>
 #include <climits>
@@ -37,6 +38,16 @@ std::string live_json(const Composition &s)
 {
 	return response_json(s, role_flags(flags_dir), port_power(), chip_serial_number());
 }
+
+// A USB camera (host role only) stays closed for a whole role change: the hold waits for an open or close in
+// progress.
+struct CameraHold {
+	std::function<void()> release = video::camera::hold();
+	CameraHold() = default;
+	CameraHold(const CameraHold &) = delete;
+	CameraHold &operator=(const CameraHold &) = delete;
+	~CameraHold() { release(); }
+};
 
 // audio.Stop: ALSA is let go before the gadget changes (the audio hub lives on the loop thread).
 std::string stop_audio()
@@ -186,6 +197,7 @@ ApplyResult apply_live(const Composition &current, const Composition &candidate)
 // setLiveUSBRole; the caller holds storage::gadget_mutex().
 std::string set_live_role(const std::string &role)
 {
+	CameraHold camera;
 	RoleStore store{flags_dir, run_script,
 	                [](const std::string &r) { return verify_role_at(usb_role_switch_glob, gadget_root, r, live()); },
 	                stop_audio};

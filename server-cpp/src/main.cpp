@@ -61,6 +61,7 @@
 #include "video/screen_watch.hpp"
 #include "video/watermark.hpp"
 #include "video/audio.hpp"
+#include "video/camera.hpp"
 #include "video/webrtc.hpp"
 
 #include "common/loop.hpp"
@@ -244,6 +245,7 @@ int main(int argc, char **argv)
 	video::watermark::add_routes(router);
 	video::webrtc::add_routes(router);
 	video::audio::add_routes(router);
+	video::camera::add_routes(router);
 	system::add_memory_routes(router);
 	system::diagnostics::add_routes(router);
 	system::add_dashboard_routes(router);
@@ -338,6 +340,7 @@ int main(int argc, char **argv)
 		video::rtsp::stop();
 		video::webrtc::stop();
 		video::audio::stop();
+		video::camera::stop();
 	});
 	rustdesk::stop();
 	video::webrtc::cleanup();

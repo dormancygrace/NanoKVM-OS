@@ -249,7 +249,11 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
               )}
             </div>
           )}
-          {page && <div className="mx-auto w-full max-w-[600px]">{frame.content}</div>}
+          {page && (
+            <div className={clsx('mx-auto w-full', tab !== 'camera' && 'max-w-[600px]')}>
+              {frame.content}
+            </div>
+          )}
         </main>
       </div>
       {!wide && (

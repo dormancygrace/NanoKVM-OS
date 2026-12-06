@@ -110,6 +110,8 @@ export const builtinMenu = [
   { id: 'system-events', order: 75, icon: 'scan-text', title: { key: 'settings.events.title' } },
   // Opened from the sidebar, which shows it only when /data exists.
   { id: 'files', order: 75, icon: 'folder', hidden: true, title: { key: 'settings.files.menu' } },
+  // Opened from the sidebar, which shows it only while a USB camera is attached.
+  { id: 'camera', order: 76, icon: 'camera', hidden: true, title: { key: 'camera.title' } },
   {
     id: 'system-diagnostics',
     order: 80,

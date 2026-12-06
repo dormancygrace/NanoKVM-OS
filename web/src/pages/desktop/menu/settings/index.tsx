@@ -48,6 +48,7 @@ import {
   UsbIcon,
   UserRoundIcon,
   VideoIcon,
+  WebcamIcon,
   WifiIcon,
   WrenchIcon
 } from 'lucide-react';
@@ -151,6 +152,7 @@ const Events = lazyPage(() =>
   import('./system/events').then((module) => ({ default: module.Events }))
 );
 const Files = lazyPage(() => import('./files').then((module) => ({ default: module.Files })));
+const Camera = lazyPage(() => import('./camera').then((module) => ({ default: module.Camera })));
 const Diagnostics = lazyPage(() =>
   import('./system/diagnostics').then((module) => ({ default: module.Diagnostics }))
 );
@@ -210,6 +212,7 @@ const menuIcons: Record<string, ReactNode> = {
   ethernet: <EthernetPortIcon size={16} />,
   fingerprint: <FingerprintIcon size={16} />,
   folder: <FolderOpenIcon size={16} />,
+  camera: <WebcamIcon size={16} />,
   info: <InfoIcon size={16} />,
   layers: <LayersIcon size={16} />,
   lock: <LockIcon size={16} />,
@@ -456,6 +459,7 @@ export const Settings = ({
     video: null,
     'video-general': <VideoSettings setIsLocked={setIsLocked} />,
     appearance: <Appearance />,
+    camera: <Camera />,
     account: isAdmin ? undefined : <Account />,
     about: <About />,
     ...adminPages

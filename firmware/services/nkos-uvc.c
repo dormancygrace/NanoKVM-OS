@@ -57,6 +57,7 @@
 #include <linux/videodev2.h>
 
 #define SOCK_PATH "/run/nkos-uvc.sock"
+#define READY_PATH "/run/nkos-uvc/ready"
 #define FUNC_DIR "/sys/kernel/config/usb_gadget/g0/functions/uvc.0"
 #define NBUFS 4
 #define MAX_FORMATS 4
@@ -1089,6 +1090,19 @@ static int load_formats(void)
 	return nformats ? 0 : -1;
 }
 
+/* Only an attached worker holds the write lock. The kernel drops it even if
+ * the worker crashes, so a stale file cannot acknowledge the next startup. */
+static int is_ready(void)
+{
+	int fd = open(READY_PATH, O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return 0;
+	struct flock lock = { .l_type = F_RDLCK, .l_whence = SEEK_SET };
+	int ready = fcntl(fd, F_GETLK, &lock) == 0 && lock.l_type == F_WRLCK;
+	close(fd);
+	return ready;
+}
+
 static int attach(void)
 {
 	vfd = find_node();
@@ -1178,6 +1192,11 @@ static int run(void)
 		logmsg("%s: %s", SOCK_PATH, strerror(errno));
 		return 1;
 	}
+	int ready_fd = open(READY_PATH, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+	if (ready_fd < 0) {
+		logmsg("%s: %s", READY_PATH, strerror(errno));
+		return 1;
+	}
 	int absent = 0;
 	for (;;) {
 		if (vfd < 0) {
@@ -1192,6 +1211,10 @@ static int run(void)
 				}
 				usleep(100000);
 				continue;
+			}
+			if (lockf(ready_fd, F_TLOCK, 0) < 0) {
+				logmsg("mark UVC ready: %s", strerror(errno));
+				return 1;
 			}
 			absent = 0;
 		}
@@ -1211,6 +1234,8 @@ static int run(void)
 		/* An unregistered node polls as ERR|HUP|PRI; the queue alone
 		 * reports ERR after a disconnect, with the events to explain it. */
 		if (p[0].revents & (POLLHUP | POLLNVAL)) {
+			if (lockf(ready_fd, F_ULOCK, 0) < 0)
+				return 1;
 			logmsg("video node gone");
 			detach();
 			continue;
@@ -1243,8 +1268,13 @@ static void on_term(int sig)
 		kill(worker, SIGTERM);
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
+	if (argc == 2 && !strcmp(argv[1], "--ready"))
+		return is_ready() ? 0 : 1;
+	if (argc != 1)
+		return 2;
+
 	/* A dead nkos-uvc takes every USB function off the bus: the parent only
 	 * restarts the worker. SIGTERM to the parent stops both; the parent also
 	 * leaves when the worker leaves on its own. */

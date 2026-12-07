@@ -31,6 +31,16 @@ set_usb_role() {
     [ "$1" != host ] || [ -n "$_switched" ]
 }
 
+bind_udc() {
+    for _udc in /sys/class/udc/*; do
+        [ -e "$_udc" ] || break
+        printf '%s\n' "${_udc##*/}" > "$1"
+        return $?
+    done
+    echo "No USB device controller available" >&2
+    return 1
+}
+
 set_hid_wakeup(){
     # The extension is optional on upstream kernels; never create configfs files.
     [ -w "$1/wakeup_on_write" ] || return 0
@@ -596,7 +606,7 @@ start_usb_dev(){
         echo "USB functions disabled"
         return 0
     fi
-    ls /sys/class/udc/ | cat > UDC
+    bind_udc UDC || return 1
     if [ -L configs/c.1/uvc.0 ]; then /usr/libexec/nanokvm/usb-uvc start || return 1; fi
 }
 
@@ -627,9 +637,9 @@ restart_usb_dev(){
         return $?
     fi
     if [ -d /run/nkos-uvc ]; then /usr/libexec/nanokvm/usb-uvc stop || return 1; fi
-    echo > /sys/kernel/config/usb_gadget/g0/UDC
+    echo > /sys/kernel/config/usb_gadget/g0/UDC || return 1
     sleep 1
-    ls /sys/class/udc/ | cat > /sys/kernel/config/usb_gadget/g0/UDC
+    bind_udc /sys/kernel/config/usb_gadget/g0/UDC || return 1
     if [ -L /sys/kernel/config/usb_gadget/g0/configs/c.1/uvc.0 ]; then
         /usr/libexec/nanokvm/usb-uvc start || return 1
     fi
@@ -647,7 +657,7 @@ case "$1" in
     stop_usb_dev
   ;;
   stop_start)
-    stop_usb_dev
+    stop_usb_dev || exit 1
     start_usb_dev
   ;;
    restart_phy)

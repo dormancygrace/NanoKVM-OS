@@ -27,14 +27,35 @@ stop() {
             tries=$((tries + 1))
         done
     fi
+    rm -f "$run/ready"
     rmdir "$run" 2>/dev/null || :
 }
+
+# Serialize starts and stops, including cleanup after a failed start. The
+# supervised daemon must not inherit this lock.
+exec 9>>/run/nkos-uvc.lock
+flock -x 9
 
 case "${1:-}" in
     stop) stop ;;
     start)
-        if [ -n "$(running)" ]; then exit 0; fi
         mkdir -p "$run"
-        "$service" </dev/null >/dev/null 2>&1 & ;;
+        starting_pid=
+        if [ -z "$(running)" ]; then
+            "$service" 9>&- </dev/null >/dev/null 2>&1 &
+            starting_pid=$!
+        fi
+        # Opening the local socket precedes V4L2 setup. Only the worker
+        # subscribed to UVC events can acknowledge a usable composition.
+        tries=0
+        until "$service" --ready; do
+            if [ "$tries" -ge 100 ] || { [ -n "$starting_pid" ] && ! kill -0 "$starting_pid" 2>/dev/null; }; then
+                echo "USB webcam did not attach" >&2
+                stop
+                exit 1
+            fi
+            sleep 0.05
+            tries=$((tries + 1))
+        done ;;
     *) exit 2 ;;
 esac

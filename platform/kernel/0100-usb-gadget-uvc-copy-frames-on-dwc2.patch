@@ -1,0 +1,56 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] usb: gadget: uvc: copy frames into the requests on DWC2
+
+With descriptor DMA (0042) DWC2 sets gadget->sg_supported, and f_uvc then
+allocates its video buffers with vb2-dma-sg and builds each isochronous
+request as a scatter list: the payload header, then one or more pieces of
+the frame. The DWC2 isochronous descriptor path sends a single buffer per
+request; it warns when a request has more than one entry and sends from
+the first one only. Use the vmalloc buffers and the copying encoder for the
+UVC function; vb2-dma-sg is then unused and no longer selected.
+
+diff --git a/drivers/usb/gadget/Kconfig b/drivers/usb/gadget/Kconfig
+--- a/drivers/usb/gadget/Kconfig
++++ b/drivers/usb/gadget/Kconfig
+@@ -470,7 +470,6 @@
+ 	depends on USB_CONFIGFS
+ 	depends on VIDEO_DEV
+ 	depends on VIDEO_DEV
+-	select VIDEOBUF2_DMA_SG
+ 	select VIDEOBUF2_VMALLOC
+ 	select USB_F_UVC
+ 	help
+diff --git a/drivers/usb/gadget/function/uvc_queue.c b/drivers/usb/gadget/function/uvc_queue.c
+--- a/drivers/usb/gadget/function/uvc_queue.c
++++ b/drivers/usb/gadget/function/uvc_queue.c
+@@ -134,8 +134,6 @@
+ int uvcg_queue_init(struct uvc_video_queue *queue, struct device *dev, enum v4l2_buf_type type,
+ 		    struct mutex *lock)
+ {
+-	struct uvc_video *video = container_of(queue, struct uvc_video, queue);
+-	struct usb_composite_dev *cdev = video->uvc->func.config->cdev;
+ 	int ret;
+ 
+ 	queue->queue.type = type;
+@@ -144,12 +142,15 @@
+ 	queue->queue.buf_struct_size = sizeof(struct uvc_buffer);
+ 	queue->queue.ops = &uvc_queue_qops;
+ 	queue->queue.lock = lock;
+-	if (cdev->gadget->sg_supported) {
+-		queue->queue.mem_ops = &vb2_dma_sg_memops;
+-		queue->use_sg = 1;
+-	} else {
+-		queue->queue.mem_ops = &vb2_vmalloc_memops;
+-	}
++	/*
++	 * DWC2 reports sg_supported with descriptor DMA, but its isochronous
++	 * path sends one buffer per request: dwc2_gadget_fill_isoc_desc() takes
++	 * the first entry of a scatter list and warns about the rest. The
++	 * scatter-gather encoder builds every request from the payload header
++	 * and pieces of the frame, so the host would get the header followed by
++	 * unrelated memory. Frames are copied into the requests instead.
++	 */
++	queue->queue.mem_ops = &vb2_vmalloc_memops;
+ 
+ 	queue->queue.timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_COPY
+ 				     | V4L2_BUF_FLAG_TSTAMP_SRC_EOF;

@@ -4,7 +4,7 @@
 // usb-composition.go, usb-role.go, usb_identity.go and internal/storageidentity, and the status of USB internet
 // sharing (usbinternet.Runtime.ReadStatus). S03usbdev reads the flags in /etc/kvm/usb at every start: which
 // functions the computer sees (keyboard, relative and absolute mouse, network, virtual disk, serial console,
-// speaker), the port's role (gadget, host, off), the identity the computer sees and the virtual disks' SCSI names.
+// speaker, printer, webcam with its microphone), the port's role (gadget, host, off), the identity the computer sees and the virtual disks' SCSI names.
 //
 // Everything here takes the directories it reads and the commands it runs as arguments (Go's injection points), so
 // that the same code runs on the device and against fixture trees. Errors are Go's texts; "" is success.
@@ -73,7 +73,7 @@ struct Composition {
 	     audio = false;
 	Identity identity;
 	StorageIdentity storage_identity;
-	bool user_disk = false, printer = false;
+	bool user_disk = false, printer = false, webcam = false;
 	bool operator==(const Composition &) const = default;
 };
 

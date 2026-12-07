@@ -31,6 +31,16 @@ set_usb_role() {
     [ "$1" != host ] || [ -n "$_switched" ]
 }
 
+bind_udc() {
+    for _udc in /sys/class/udc/*; do
+        [ -e "$_udc" ] || break
+        printf '%s\n' "${_udc##*/}" > "$1"
+        return $?
+    done
+    echo "No USB device controller available" >&2
+    return 1
+}
+
 set_hid_wakeup(){
     # The extension is optional on upstream kernels; never create configfs files.
     [ -w "$1/wakeup_on_write" ] || return 0
@@ -46,6 +56,8 @@ set_hid_wakeup(){
 reset_usb_config_links(){
     _gadget=$1
     [ -d "$_gadget" ] || return 0
+    # Unbinding waits until the webcam's video node is closed.
+    if [ -d /run/nkos-uvc ]; then /usr/libexec/nanokvm/usb-uvc stop || return 1; fi
     # Linux returns ENODEV if an already-unbound gadget is unbound again.
     if [ -n "$(cat "$_gadget/UDC")" ]; then
         echo '' > "$_gadget/UDC" || return 1
@@ -81,6 +93,116 @@ storage_inquiry() {
     _storage_vendor=$(storage_value vendor 8 NanoKVM)
     _storage_product=$(storage_value "$1" 16 "$2")
     printf '%-8s%-16s0520\n' "$_storage_vendor" "$_storage_product"
+}
+
+# Frame intervals in 100 ns units, shortest first: 30, 25, 20, 15, 10 and 5
+# frames per second.
+uvc_rates='333333 400000 500000 666666 1000000 2000000'
+
+# One frame size of a format (mjpeg/m, uncompressed/u, framebased/f): width,
+# height, then the intervals. The kernel refuses changes to a frame once its
+# format is linked, so a kept frame stays as made.
+uvc_frame() {
+    _fr=$1/streaming/$2/$3
+    [ ! -d "$_fr" ] || return 0
+    _w=$4 _h=$5
+    shift 5
+    # Bits per pixel: 16 uncompressed; for a compressed picture about 1, and
+    # its buffer holds 1 byte per pixel (frame-based frames have no buffer
+    # attribute: the kernel keeps 460800 bytes).
+    case $_fr in
+        */uncompressed/*) _min=16 _max=16 _buf=16 ;;
+        *) _min=1 _max=16 _buf=8 ;;
+    esac
+    _fast=$1
+    for _slow; do :; done
+    mkdir -p "$_fr" || return 1
+    echo "$_w" > "$_fr/wWidth" || return 1
+    echo "$_h" > "$_fr/wHeight" || return 1
+    if [ -e "$_fr/dwMaxVideoFrameBufferSize" ]; then
+        echo $(( _w * _h * _buf / 8 )) > "$_fr/dwMaxVideoFrameBufferSize" || return 1
+    fi
+    echo $(( _w * _h * _min * 10000000 / _slow )) > "$_fr/dwMinBitRate" || return 1
+    echo $(( _w * _h * _max * 10000000 / _fast )) > "$_fr/dwMaxBitRate" || return 1
+    printf '%s\n' "$@" > "$_fr/dwFrameInterval" || return 1
+    echo "$_fast" > "$_fr/dwDefaultFrameInterval" || return 1
+}
+
+# The webcam function: no camera controls and no interrupt endpoint,
+# 1024-byte isochronous packets every 250 us (4 MB/s). Three formats, as
+# cameras have them: MJPEG first (the default), H.264 and uncompressed YUYV.
+# MJPEG and H.264 come in the usual sizes from 1920x1080 down at 30 to 5
+# frames per second; a frame larger than the link carries in a frame time
+# slows the rate, the picture stays whole. YUYV has the sizes and rates whose
+# frames fit the link: 640x480 at 5 frames per second, 320x180 at 30.
+setup_uvc() {
+    _f=$1
+    mkdir -p "$_f" || return 1
+    printf '%s' "NanoKVM Camera" > "$_f/function_name" || return 1
+    echo 0 > "$_f/control/enable_interrupt_ep" || return 1
+    echo 1024 > "$_f/streaming_maxpacket" || return 1
+    echo 0 > "$_f/streaming_maxburst" || return 1
+    # One 1024-byte packet every 250 us (4 MB/s). nkos-uvc sizes the
+    # f_uvc request queue for 5 ms of MJPEG or 1/30 s of H.264 and YUYV
+    # so it fits the 256-entry DWC2 ring at every advertised frame rate.
+    echo 2 > "$_f/streaming_interval" || return 1
+    # The kernel's defaults announce auto-exposure and brightness, which
+    # nkos-uvc does not implement.
+    printf '0\n0\n0\n' > "$_f/control/terminal/camera/default/bmControls" || return 1
+    printf '0\n0\n' > "$_f/control/processing/default/bmControls" || return 1
+    mkdir -p "$_f/control/header/h" || return 1
+    for _c in fs ss; do
+        [ -L "$_f/control/class/$_c/h" ] || ln -s "$_f/control/header/h" "$_f/control/class/$_c/h" || return 1
+    done
+    mkdir -p "$_f/streaming/mjpeg/m" "$_f/streaming/framebased/f" "$_f/streaming/uncompressed/u" || return 1
+    # Format, name, width, height, intervals ("all": uvc_rates). A YUYV frame
+    # must cross the link within its frame time.
+    while read -r _fmt _n _w _h _iv; do
+        [ "$_iv" != all ] || _iv=$uvc_rates
+        # shellcheck disable=SC2086
+        uvc_frame "$_f" "$_fmt" "$_n" "$_w" "$_h" $_iv || return 1
+    done <<EOF
+mjpeg/m 1080p 1920 1080 all
+mjpeg/m 720p 1280 720 all
+mjpeg/m 540p 960 540 all
+mjpeg/m svga 800 600 all
+mjpeg/m vga 640 480 all
+mjpeg/m 360p 640 360 all
+mjpeg/m 240p 424 240 all
+mjpeg/m qvga 320 240 all
+mjpeg/m 180p 320 180 all
+mjpeg/m qqvga 160 120 all
+framebased/f 1080p 1920 1080 all
+framebased/f 720p 1280 720 all
+framebased/f 540p 960 540 all
+framebased/f svga 800 600 all
+framebased/f vga 640 480 all
+framebased/f 360p 640 360 all
+framebased/f 240p 424 240 all
+framebased/f qvga 320 240 all
+framebased/f 180p 320 180 all
+framebased/f qqvga 160 120 all
+uncompressed/u 720p 1280 720 10000000
+uncompressed/u vga 640 480 2000000
+uncompressed/u 360p 640 360 2000000
+uncompressed/u 240p 424 240 666666 1000000 2000000
+uncompressed/u qvga 320 240 500000 666666 1000000 2000000
+uncompressed/u 180p 320 180 all
+uncompressed/u qqvga 160 120 all
+EOF
+    # Offered first: 1280x720 compressed, 640x480 uncompressed (a linked
+    # format refuses changes).
+    for _fmt in mjpeg/m framebased/f uncompressed/u; do
+        [ -L "$_f/streaming/header/h/${_fmt#*/}" ] || echo 2 > "$_f/streaming/$_fmt/bDefaultFrameIndex" || return 1
+    done
+    mkdir -p "$_f/streaming/header/h" || return 1
+    # Linked in this order, the formats get the indexes 1, 2 and 3.
+    for _fmt in mjpeg/m framebased/f uncompressed/u; do
+        [ -L "$_f/streaming/header/h/${_fmt#*/}" ] || ln -s "$_f/streaming/$_fmt" "$_f/streaming/header/h/${_fmt#*/}" || return 1
+    done
+    for _c in fs hs ss; do
+        [ -L "$_f/streaming/class/$_c/h" ] || ln -s "$_f/streaming/header/h" "$_f/streaming/class/$_c/h" || return 1
+    done
 }
 
 start_usb_dev(){
@@ -124,7 +246,8 @@ start_usb_dev(){
         [ ! -e "$conf/usb.rndis0" ] &&
         [ ! -e "$conf/usb.disk0" ] &&
         [ ! -e "$conf/usb.printer" ] &&
-        [ ! -e "$conf/usb.audio" ]; then
+        [ ! -e "$conf/usb.audio" ] &&
+        [ ! -e "$conf/usb.webcam" ]; then
         mkdir -p /sys/kernel/config/usb_gadget/g0/configs/c.1 \
             /sys/kernel/config/usb_gadget/g0/functions/hid.GS0 \
             /sys/kernel/config/usb_gadget/g0/functions/hid.GS1 \
@@ -182,12 +305,13 @@ start_usb_dev(){
         echo 0x1009 > idProduct
     fi
 
-    # NCM, CDC ACM and our UAC1 function have Interface Association Descriptors.
-    # HID and storage alone use interface classes; claiming IAD for them keeps
-    # some UEFI implementations from matching the boot keyboard as console input.
-    # Rewrite all three fields: g0 survives live composition changes.
+    # NCM, CDC ACM, our UAC1 functions and UVC have Interface Association
+    # Descriptors. HID and storage alone use interface classes; claiming IAD
+    # for them keeps some UEFI implementations from matching the boot keyboard
+    # as console input. Rewrite all three fields: g0 survives live composition
+    # changes.
     if [ -e "$conf/usb.ncm" ] || [ -e "$conf/usb.rndis0" ] ||
-       [ -e "$conf/usb.acm" ] || [ -e "$conf/usb.audio" ]; then
+       [ -e "$conf/usb.acm" ] || [ -e "$conf/usb.audio" ] || [ -e "$conf/usb.webcam" ]; then
         echo 0xEF > bDeviceClass
         echo 0x02 > bDeviceSubClass
         echo 0x01 > bDeviceProtocol
@@ -418,37 +542,59 @@ start_usb_dev(){
             # See: https://github.com/sipeed/NanoKVM/issues/633
     fi
 
-    # UAC1 host speaker -> local ALSA capture with host volume and mute.
-    # Link last to preserve existing interface numbering.
-    if [ -e $conf/usb.audio ]; then
-        mkdir -p functions/uac1.audio0 || return 1
-        printf "%s" "NanoKVM Audio" > functions/uac1.audio0/function_name || return 1
-        echo 0 > functions/uac1.audio0/p_chmask || return 1
-        echo 3 > functions/uac1.audio0/c_chmask || return 1
-        echo 48000 > functions/uac1.audio0/c_srate || return 1
-        echo 8 > functions/uac1.audio0/req_number || return 1
-        echo 2 > functions/uac1.audio0/c_ssize || return 1
+    # One UAC1 function, "NanoKVM Audio": the computer's speaker (usb.audio,
+    # stereo to the local ALSA capture with host volume and mute) and the
+    # webcam's microphone (usb.webcam, 48 kHz mono from the browser through the
+    # local ALSA playback, no controls), like the microphone of a USB camera.
+    # Linked here with the speaker; with only the microphone, after the webcam,
+    # so that turning the webcam on and off keeps the other interface numbers.
+    if [ -e "$conf/usb.audio" ] || [ -e "$conf/usb.webcam" ]; then
+        _uac=functions/uac1.audio0
+        mkdir -p $_uac || return 1
+        printf "%s" "NanoKVM Audio" > $_uac/function_name || return 1
+        _c=0 _p=0
+        if [ -e "$conf/usb.audio" ]; then _c=3; fi
+        if [ -e "$conf/usb.webcam" ]; then _p=1; fi
+        echo $_c > $_uac/c_chmask || return 1
+        echo $_p > $_uac/p_chmask || return 1
+        echo 48000 > $_uac/c_srate || return 1
+        echo 2 > $_uac/c_ssize || return 1
+        echo 48000 > $_uac/p_srate || return 1
+        echo 2 > $_uac/p_ssize || return 1
+        echo 8 > $_uac/req_number || return 1
+        # Windows names the recording device after the input terminal.
+        printf "%s" "Microphone" > $_uac/p_it_name || return 1
         # Older running kernels need an extra IN endpoint for any Feature Unit.
         # Keep fixed volume there until the new kernel boots.
         _host_controls=0
-        if [ -e functions/uac1.audio0/int_ep_present ]; then
-            echo 0 > functions/uac1.audio0/int_ep_present || return 1
-            _host_controls=1
+        if [ -e $_uac/int_ep_present ]; then
+            echo 0 > $_uac/int_ep_present || return 1
+            [ $_c = 0 ] || _host_controls=1
         fi
-        echo "$_host_controls" > functions/uac1.audio0/c_mute_present || return 1
-        echo "$_host_controls" > functions/uac1.audio0/c_volume_present || return 1
+        echo "$_host_controls" > $_uac/c_mute_present || return 1
+        echo "$_host_controls" > $_uac/c_volume_present || return 1
         # UAC1 volume units are 1/256 dB. Allow attenuation from -60 to 0 dB.
-        echo -15360 > functions/uac1.audio0/c_volume_min || return 1
-        echo 0 > functions/uac1.audio0/c_volume_max || return 1
-        echo 256 > functions/uac1.audio0/c_volume_res || return 1
-        echo 0 > functions/uac1.audio0/p_mute_present || return 1
-        echo 0 > functions/uac1.audio0/p_volume_present || return 1
-        ln -s functions/uac1.audio0 configs/c.1/ || return 1
+        echo -15360 > $_uac/c_volume_min || return 1
+        echo 0 > $_uac/c_volume_max || return 1
+        echo 256 > $_uac/c_volume_res || return 1
+        echo 0 > $_uac/p_mute_present || return 1
+        echo 0 > $_uac/p_volume_present || return 1
+        if [ -e "$conf/usb.audio" ]; then ln -s $_uac configs/c.1/ || return 1; fi
     fi
 
     if [ -e "$conf/usb.printer" ]; then
         /usr/libexec/nanokvm/usb-ipp start || return 1
         for i in 0 1; do ln -s "functions/ffs.ipp$i" configs/c.1/ || return 1; done
+    fi
+
+    # The webcam for the computer: the browser's camera as a UVC camera with
+    # MJPEG, H.264 and YUY2 frames, one isochronous IN endpoint, and its
+    # microphone in NanoKVM Audio (above). Linked last to keep the other
+    # interface numbers; usb-uvc starts nkos-uvc after the bind.
+    if [ -e "$conf/usb.webcam" ]; then
+        setup_uvc functions/uvc.0 || return 1
+        ln -s functions/uvc.0 configs/c.1/ || return 1
+        if [ ! -e "$conf/usb.audio" ]; then ln -s functions/uac1.audio0 configs/c.1/ || return 1; fi
     fi
 
     # An empty composition means USB disconnected, not an empty enumerated device.
@@ -460,10 +606,12 @@ start_usb_dev(){
         echo "USB functions disabled"
         return 0
     fi
-    ls /sys/class/udc/ | cat > UDC
+    bind_udc UDC || return 1
+    if [ -L configs/c.1/uvc.0 ]; then /usr/libexec/nanokvm/usb-uvc start || return 1; fi
 }
 
 stop_usb_dev(){
+    if [ -d /run/nkos-uvc ]; then /usr/libexec/nanokvm/usb-uvc stop || return 1; fi
     if [ -n "$(cat /sys/kernel/config/usb_gadget/g0/UDC)" ]; then
         echo '' > /sys/kernel/config/usb_gadget/g0/UDC || return 1
     fi
@@ -488,9 +636,13 @@ restart_usb_dev(){
         stop_usb_dev
         return $?
     fi
-    echo > /sys/kernel/config/usb_gadget/g0/UDC
+    if [ -d /run/nkos-uvc ]; then /usr/libexec/nanokvm/usb-uvc stop || return 1; fi
+    echo > /sys/kernel/config/usb_gadget/g0/UDC || return 1
     sleep 1
-    ls /sys/class/udc/ | cat > /sys/kernel/config/usb_gadget/g0/UDC
+    bind_udc /sys/kernel/config/usb_gadget/g0/UDC || return 1
+    if [ -L /sys/kernel/config/usb_gadget/g0/configs/c.1/uvc.0 ]; then
+        /usr/libexec/nanokvm/usb-uvc start || return 1
+    fi
     echo "USB Restart OK!"
 }
 
@@ -505,7 +657,7 @@ case "$1" in
     stop_usb_dev
   ;;
   stop_start)
-    stop_usb_dev
+    stop_usb_dev || exit 1
     start_usb_dev
   ;;
    restart_phy)

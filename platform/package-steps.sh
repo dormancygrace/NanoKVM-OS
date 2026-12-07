@@ -431,7 +431,7 @@ rootfs() {
     for path in usr/sbin/nkos-usb-internet etc/init.d/nanokvm-usb-internet usr/sbin/iw usr/sbin/nanokvm_update_edid etc/init.d/nanokvm-policy \
                 usr/libexec/nanokvm/legacy/S50sshd usr/libexec/nanokvm/legacy/S38memory \
                 usr/libexec/nanokvm/legacy/S34mssclamp kvmapp/system/bin/usb-audio-capture \
-                usr/sbin/nkos-board-probe usr/sbin/nkos-board-select \
+                usr/sbin/nkos-board-probe usr/sbin/nkos-board-select usr/libexec/nanokvm/nkos-uvc \
                 usr/bin/nanokvm-rustdesk etc/init.d/nanokvm-rustdesk; do
         [ -x "$r/$path" ] || { echo "rootfs: missing $path" >&2; exit 1; }
     done

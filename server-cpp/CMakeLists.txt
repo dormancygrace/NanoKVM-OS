@@ -275,6 +275,8 @@ add_executable(NanoKVM-Server
   src/system/ssh_keys.cpp
   src/usb/printer.cpp
   src/usb/print_receiver.cpp
+  src/usb/webcam.cpp
+  src/usb/microphone.cpp
   src/usb/composition.cpp
   src/usb/gadget.cpp
   src/usb/gotext.cpp

@@ -25,6 +25,8 @@ import { useMenuVisibility } from '@/hooks/useMenuVisibility.ts';
 import { useResponsiveDevice } from '@/hooks/useResponsiveDevice.ts';
 import { useUsbAudio } from '@/hooks/useUsbAudio.ts';
 import { useUsbInput } from '@/hooks/useUsbInput.ts';
+import { useUsbMicrophone } from '@/hooks/useUsbMicrophone.ts';
+import { useUsbWebcam } from '@/hooks/useUsbWebcam.ts';
 import { MobileMenuItemProvider } from '@/components/menu-item.tsx';
 import { ThemeToggle } from '@/components/theme-toggle.tsx';
 
@@ -44,6 +46,7 @@ import { Recorder } from './recorder';
 import { Screen } from './screen';
 import { Screenshot } from './screenshot';
 import { Settings } from './settings';
+import { WebcamMenu } from './webcam';
 import { Wol } from './wol';
 
 // Admin-only items come from one lazily loaded chunk (see admin-items.ts).
@@ -80,6 +83,8 @@ export const Menu = () => {
   const nodeRef = useRef<HTMLDivElement | null>(null);
   const { account } = useAuth();
   const isAdmin = account.role === 'admin';
+  const webcam = useUsbWebcam(isAdmin);
+  const microphone = useUsbMicrophone(isAdmin, webcam.wanted);
   const agentStatus = useAtomValue(agentRuntimeStatusAtom);
   const setAgentStatus = useSetAtom(agentRuntimeStatusAtom);
   const setAgentOpen = useSetAtom(agentChatOpenAtom);
@@ -206,7 +211,12 @@ export const Menu = () => {
         ...(isAdmin ? [lazyItem('screen-text', <ScreenText />, null)] : []),
         ...(isEnabled('recorder') ? [<Recorder key="recorder" />] : [])
       ],
-      audio.available ? [<AudioMenu key="audio" audio={audio} />] : [],
+      [
+        ...(audio.available ? [<AudioMenu key="audio" audio={audio} />] : []),
+        ...(isAdmin && webcam.available
+          ? [<WebcamMenu key="webcam" webcam={webcam} microphone={microphone} />]
+          : [])
+      ],
       [
         ...(usbInput.available ? [<Control key="control" />, <HostOsControl key="host-os" />] : []),
         ...(captureEnabled && usbInput.keyboard && isEnabled('keyboard')

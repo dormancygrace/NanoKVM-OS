@@ -17,7 +17,7 @@ page and **Apply mode**:
 
 | Mode | The port | What shows below the switch |
 | --- | --- | --- |
-| Gadget | A device for the computer: keyboard, mouse, disk, network, serial, audio, printer | The composition |
+| Gadget | A device for the computer: keyboard, mouse, disk, network, serial, audio, printer, webcam | The composition |
 | Host | A host: devices attach to the NanoKVM | The attached devices |
 | Disabled | Unused | Nothing; the composition is kept |
 
@@ -76,16 +76,17 @@ adds audio and still counts as RustDesk's own change. The identity is not
 part of this: it stays what it is.
 
 The expandable manual section controls keyboard, relative mouse, absolute
-pointer, network, storage, ACM, audio and printer individually, and the **HID-only
-compatibility profile (USB 1.1)** switch: older descriptors for firmware and
-hosts that reject the composite device, without network, storage, audio or printer
+pointer, network, storage, ACM, audio, printer and webcam individually, and the
+**HID-only compatibility profile (USB 1.1)** switch: older descriptors for
+firmware and hosts that reject the composite device, without network, storage,
+audio, printer or webcam
 (turning one of those on leaves the profile again). Budget usage follows the
 draft. Only additions that exceed either limit are disabled; already-selected
 functions can always be removed. Over-budget drafts cannot be applied.
 
 For UEFI setup menus that do not recognize the keyboard, disable USB network,
-serial console and audio while using those menus. HID with optional storage
-uses per-interface device classes; enabling any of those three functions
+serial console, audio and webcam while using those menus. HID with optional
+storage uses per-interface device classes; enabling any of those functions
 requires the composite IAD class, which some firmware does not recognize.
 
 USB network and serial are **not mutually exclusive**. For example, keyboard +
@@ -127,6 +128,61 @@ PWG Raster and Apple Raster jobs become multipage PDFs,
 and JPEG images are embedded in a PDF. The maximum input and output size is 16 MiB per document. The IPP job
 completes once the tab has received the PDF and requested the download. Browser
 settings control the final save location.
+
+### Use the browser's camera on the computer
+
+Enable **Webcam** in **Settings > USB > Mode** and apply the gadget composition.
+The computer sees a USB camera named **NanoKVM Camera** (USB Video Class) and
+a microphone (USB Audio Class 1, 48 kHz, mono, 16-bit) with no driver to
+install. The microphone is part of the **NanoKVM Audio** function, which also
+holds the speaker when **Audio** is on, so the computer shows one audio device
+with both directions. The webcam uses two isochronous IN endpoints, one for
+the picture and one for the sound: the default KVM preset plus the webcam uses
+6 IN / 4 OUT. The camera offers the three formats common USB cameras offer, so
+applications that ask for one of them find it:
+
+| Format | Sizes | Frame rates |
+|--------|-------|-------------|
+| MJPEG (default) | 1920x1080, 1280x720, 960x540, 800x600, 640x480, 640x360, 424x240, 320x240, 320x180, 160x120 | 30, 25, 20, 15, 10, 5 |
+| H.264 | the same sizes | 30, 25, 20, 15, 10, 5 |
+| YUY2 (uncompressed) | 1280x720 at 1; 640x480 and 640x360 at 5; 424x240 at 5 to 15; 320x240 at 5 to 20; 320x180 and 160x120 at 5 to 30 | as listed |
+
+The USB link carries 4 MB/s, so uncompressed sizes stop where a frame no longer
+fits at that rate. The browser scales and crops its camera picture to the size
+the application asked for. H.264 frames are all key frames, each with its
+sequence and picture parameter sets, so an application can start decoding at
+any frame; a browser that cannot encode H.264 shows a message and the
+computer gets the grey picture instead. Windows keeps the camera name it saw
+first for a device: a computer that saw the webcam under an earlier name keeps
+showing that name until the device is removed in Device Manager.
+
+In the remote desktop, an administrator turns on **Webcam > Send this
+browser's camera and microphone** and picks the camera and the microphone;
+the choices are kept in the browser. Turning the switch on asks the browser
+for both permissions at once. The browser opens the camera only while an
+application on the computer uses it, at the size and rate the application
+chose, and the microphone only while an application records; each closes
+again when its application stops. Until frames and samples arrive, and
+whenever the browser stops sending, the computer gets a plain grey picture
+and silence, so applications never see the devices disappear. One browser
+sends at a time: turning the webcam on in another browser takes it over.
+
+The browser compresses each frame and NanoKVM forwards it over USB. For MJPEG
+the browser adjusts JPEG quality to the available bandwidth at the requested
+frame rate. At 1920×1080 and 30 fps its USB budget is about 107 kB per picture.
+It can send up to four frames awaiting acknowledgement. If the link fills,
+the encoder works from the newest camera picture when a slot opens.
+Browsers allow the camera only on HTTPS pages. Chromium-based browsers keep
+the full frame rate while the tab is in the background or the window is
+covered; other browsers may send fewer frames then.
+
+The browser sends the microphone as uncompressed samples (768 kbit/s) with its
+echo cancellation, noise suppression and level control on, so the computer's
+own sound played in the same tab does not come back through the microphone.
+NanoKVM keeps about 40 ms in a buffer to ride out network jitter and follows
+the computer's clock by dropping or repeating single samples. Recording
+applications on the computer may apply their own voice processing: a steady
+test tone can be removed as noise, speech is not.
 
 ### USB identity
 
@@ -219,7 +275,8 @@ the folder picker only reports paths containing files. Each request mounts
 and unmounts the image, about 0.1 s per small file.
 
 The admin-only `PUT /api/vm/device/virtual` requires all seven explicit boolean
-fields, `mode` (`normal` or `hid-only`) and the `revision` returned by GET; an
+fields, `mode` (`normal` or `hid-only`) and the `revision` returned by GET;
+optional `printer` and `webcam` booleans (omitted keeps them as they are); an
 optional `userDisk` boolean turns the user disk on or off (omitted keeps it; on
 needs the virtual disk and an existing image); an optional `identity` object (`vendorId`, `productId`, `manufacturer`,
 `product`, `serialNumber`; an empty field is the factory value, the chip UID
@@ -233,7 +290,7 @@ composition without any function turns USB off)
 before changing flags. Revision comparison and application hold both HID locks.
 The legacy POST toggle endpoint remains available for older clients.
 
-Application snapshots the ten boot flags, the USB and storage identity files, the user
+Application snapshots the eleven boot flags, the USB and storage identity files, the user
 disk marker and the installed profile, performs one stop/start, checks the
 bound controller, the selected configfs links, the third LUN and the identity
 the gadget presents, and restores the previous files and composition on
@@ -308,6 +365,7 @@ not included below.
 | CDC ACM serial | 2 | 1 | Bulk data plus notification IN endpoint |
 | USB printer | 2 | 2 | Two IPP-over-USB interfaces sharing one browser receiver |
 | USB audio (UAC1) | 0 | 1 | Adaptive speaker, host volume and mute on endpoint zero |
+| Webcam (UVC + UAC1 microphone) | 2 | 0 | Isochronous MJPEG, H.264 or YUY2 stream, one 1024-byte packet every 250 µs (4 MB/s), no interrupt endpoint, controls on endpoint zero; adaptive isochronous 48 kHz mono microphone in the audio function, no controls |
 
 The normal HID + network + disk composition consumes `6 IN / 5 OUT` and is
 already at the configured IN-FIFO limit. HID + disk + serial also consumes

@@ -57,7 +57,7 @@
     "streaming": "The computer is using the camera: {{format}} {{width}}x{{height}}, {{fps}} fps",
     "idle": "Ready. The camera turns on when an application on the computer opens it.",
     "connecting": "Connecting to the webcam",
-    "hint": "The computer sees a USB camera named NanoKVM Camera and a microphone named NanoKVM Microphone. They give grey and silence while this browser sends nothing.",
+    "hint": "The computer sees a USB camera named NanoKVM Camera and a NanoKVM microphone. They give grey and silence while this browser sends nothing.",
     "errors": {
       "insecure": "Browsers allow the camera only on HTTPS pages. Open the NanoKVM over HTTPS.",
       "denied": "The browser blocked the camera. Allow it for this site and turn the switch on again.",

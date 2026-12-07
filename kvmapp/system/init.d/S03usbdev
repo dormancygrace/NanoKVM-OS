@@ -547,7 +547,7 @@ start_usb_dev(){
             # See: https://github.com/sipeed/NanoKVM/issues/633
     fi
 
-    # One UAC1 function, "NanoKVM Audio": the computer's speaker (usb.audio,
+    # One UAC1 function, "NanoKVM": the computer's speaker (usb.audio,
     # stereo to the local ALSA capture with host volume and mute) and the
     # webcam's microphone (usb.webcam, 48 kHz mono from the browser through the
     # local ALSA playback, no controls), like the microphone of a USB camera.
@@ -556,7 +556,7 @@ start_usb_dev(){
     if [ -e "$conf/usb.audio" ] || [ -e "$conf/usb.webcam" ]; then
         _uac=functions/uac1.audio0
         mkdir -p $_uac || return 1
-        printf "%s" "NanoKVM Audio" > $_uac/function_name || return 1
+        printf "%s" "NanoKVM" > $_uac/function_name || return 1
         _c=0 _p=0
         if [ -e "$conf/usb.audio" ]; then _c=3; fi
         if [ -e "$conf/usb.webcam" ]; then _p=1; fi
@@ -567,8 +567,13 @@ start_usb_dev(){
         echo 48000 > $_uac/p_srate || return 1
         echo 2 > $_uac/p_ssize || return 1
         echo 8 > $_uac/req_number || return 1
-        # Name recording separately from the speaker within the shared UAC1 function.
-        printf "%s" "NanoKVM Microphone" > $_uac/p_it_name || return 1
+        # Windows shows "Speakers (function)" and "input terminal (function)":
+        # "Speakers (NanoKVM)" and "Microphone (NanoKVM)". A system that names
+        # a stream after its interface gets the name of the USB streaming
+        # terminal of that stream (kernel patch 0096).
+        printf "%s" "NanoKVM Audio" > $_uac/c_it_name || return 1
+        printf "%s" "Speakers" > $_uac/c_ot_name || return 1
+        printf "%s" "Microphone" > $_uac/p_it_name || return 1
         printf "%s" "NanoKVM Microphone" > $_uac/p_ot_name || return 1
         # Older running kernels need an extra IN endpoint for any Feature Unit.
         # Keep fixed volume there until the new kernel boots.
@@ -595,7 +600,7 @@ start_usb_dev(){
 
     # The webcam for the computer: the browser's camera as a UVC camera with
     # MJPEG and H.264 frames, one isochronous IN endpoint, and its
-    # microphone in NanoKVM Audio (above). Linked last to keep the other
+    # microphone in the audio function (above). Linked last to keep the other
     # interface numbers; usb-uvc starts nkos-uvc after the bind.
     if [ -e "$conf/usb.webcam" ]; then
         setup_uvc functions/uvc.0 || return 1

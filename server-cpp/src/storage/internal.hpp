@@ -56,12 +56,13 @@ struct ImageDrivePaths {
 };
 ImageDrivePaths image_drive(int drive);
 bool remote_drive_available(int drive);
+Error usb_storage_presented(bool &presented);
 struct ImageDriveStatus {
 	std::string file;
 	bool available = false, cdrom = false, remote_available = false;
 };
 Error image_drive_status(int drive, ImageDriveStatus &status);
-Error mounted_images_status(int drive, std::string &json);
+Error mounted_images_status(std::optional<int> drive, std::string &json);
 std::optional<int> request_drive(const http::Request &req);
 
 // The medium swap pause of mountLocalImage.

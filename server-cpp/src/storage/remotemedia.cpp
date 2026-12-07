@@ -232,14 +232,15 @@ std::unique_ptr<NbdDevice> NbdDevice::open(std::uint64_t size, ReadBlock read, E
 		return nullptr;
 	}
 	auto dpaths = image_drive(drive);
-	if (!remote_drive_available(drive)) {
-		error = Error::of("Reboot NanoKVM to enable remote media in this drive");
-		return nullptr;
-	}
+
 	if ((error = validate_image(size))) return nullptr;
 	{
 		static std::mutex module_mu;
 		std::lock_guard lock(module_mu);
+		if (!remote_drive_available(drive)) {
+			error = Error::of("Reboot NanoKVM to enable remote media in this drive");
+			return nullptr;
+		}
 		if (!go::exists(dpaths.nbd)) {
 			auto r = process::run({"modprobe", "nbd", "nbds_max=" + std::to_string(image_drive_count), "max_part=0"}, {.timeout = std::chrono::seconds(5)});
 			if (!r.ok()) {

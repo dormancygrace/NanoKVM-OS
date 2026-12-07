@@ -697,7 +697,7 @@
     "loading": "読み込み中",
     "empty": "イメージファイルがありません",
     "drive": "ドライブ {{number}}",
-    "drivesUnavailable": "USB 構成を再適用して、利用できないドライブを有効にしてください。",
+    "drivesUnavailable": "システムコンポーネントを更新し、NanoKVM を再起動してこれらのドライブを有効にしてください。",
     "mountMode": "マウントモード",
     "massStorage": "マスストレージ",
     "cdrom": "CD/DVD",

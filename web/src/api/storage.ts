@@ -9,6 +9,7 @@ export function getImages() {
 }
 
 export type MountedImages = {
+  presented?: boolean;
   file: string;
   driveCount: number;
   drives: string[];
@@ -22,8 +23,8 @@ type MountedImagesResponse = Partial<MountedImages> & { file: string };
 
 // Older servers ignore the drive query. Only a complete advertised contract
 // permits extra drives; the legacy response always describes Drive 1 alone.
-export async function getMountedImage(drive = 0) {
-  const rsp = await http.get<MountedImagesResponse>(driveUrl('/api/storage/image/mounted', drive));
+async function readMountedImages(url: string) {
+  const rsp = await http.get<MountedImagesResponse>(url);
   const data = rsp.data;
   const arrayOf = (value: unknown, kind: string): boolean =>
     Array.isArray(value) && value.length === 4 && value.every((item) => typeof item === kind);
@@ -49,6 +50,44 @@ export async function getMountedImage(drive = 0) {
   return { ...rsp, data: normalized };
 }
 
+// The requested-drive read preserves that drive's errors; the aggregate read
+// keeps a bad peer visible without preventing use of healthy drives.
+export const getMountedImage = (drive = 0) =>
+  readMountedImages(driveUrl('/api/storage/image/mounted', drive));
+export const getMountedImages = () => readMountedImages('/api/storage/image/mounted?all=1');
+
+export function createImageDriveRefresher(
+  publish: (status: MountedImages) => void,
+  failed: (error: unknown) => void
+) {
+  let active: Promise<void> | undefined;
+  let generation = 0;
+  async function drain() {
+    try {
+      for (;;) {
+        const started = generation;
+        try {
+          const rsp = await getMountedImages();
+          if (started !== generation) continue;
+          if (rsp.code !== 0) throw rsp;
+          publish(rsp.data);
+        } catch (error) {
+          if (started !== generation) continue;
+          failed(error);
+        }
+        if (started === generation) return;
+      }
+    } finally {
+      active = undefined;
+    }
+  }
+  return () => {
+    generation++;
+    active ??= drain();
+    return active;
+  };
+}
+
 export async function requireImageDrive(
   drive: number,
   options: { remote?: boolean; connect?: boolean } = {}
@@ -57,12 +96,14 @@ export async function requireImageDrive(
   if (drive === 0 && !options.remote) return;
   // Check again before each mutation, including the browser WebSocket. This
   // also protects a page left open while its server is downgraded or replaced.
-  const rsp = await getMountedImage();
+  const rsp = await getMountedImage(drive);
   if (rsp.code !== 0) throw rsp;
   if (drive >= rsp.data.driveCount)
     throw new Error('This server does not support the selected drive');
+  if (options.connect && rsp.data.presented === false)
+    throw new Error('Enable USB storage before mounting an image');
   if (options.connect && !rsp.data.available[drive])
-    throw new Error('This drive is unavailable; apply the USB composition again');
+    throw new Error('Update NanoKVM system components and reboot to enable this drive');
   if (options.remote && !rsp.data.remoteAvailable[drive])
     throw new Error('Reboot NanoKVM to enable remote media in this drive');
 }

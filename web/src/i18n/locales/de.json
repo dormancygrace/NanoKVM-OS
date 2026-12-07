@@ -697,7 +697,7 @@
     "loading": "Lädt...",
     "empty": "Nichts gefunden",
     "drive": "Laufwerk {{number}}",
-    "drivesUnavailable": "Wenden Sie die USB-Konfiguration erneut an, um die nicht verfügbaren Laufwerke zu aktivieren.",
+    "drivesUnavailable": "Aktualisieren Sie die Systemkomponenten und starten Sie NanoKVM neu, um diese Laufwerke zu aktivieren.",
     "mountMode": "Mount-Modus",
     "massStorage": "Massenspeicher",
     "cdrom": "CD/DVD",

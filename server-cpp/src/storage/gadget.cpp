@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <charconv>
 #include <climits>
 #include <cstdlib>
 #include <dirent.h>
@@ -274,9 +275,30 @@ ImageDrivePaths image_drive(int drive)
 
 bool remote_drive_available(int drive)
 {
-	// A live upgrade may retain the old server's nbds_max=1 module. It cannot
-	// be resized without unloading it; never disturb an existing nbd0 session.
-	return !go::exists(nbd_module) || go::exists(image_drive(drive).nbd);
+	// The parameter is installed before nbd_init registers its devices. Missing
+	// nodes during that window do not describe a legacy single-device module.
+	std::string data;
+	if (go::read_file(nbd_module + "/parameters/nbds_max", data)) return true;
+	data = go::trim_space(data);
+	int count = 0;
+	auto [end, ec] = std::from_chars(data.data(), data.data() + data.size(), count);
+	if (ec != std::errc() || end != data.data() + data.size() || count < 0) return true;
+	return drive < count;
+}
+
+Error usb_storage_presented(bool &presented)
+{
+	presented = false;
+	struct stat st{};
+	if (::lstat(usb_storage_link.c_str(), &st) != 0) {
+		if (errno == ENOENT) return {};
+		return Error::path("lstat", usb_storage_link, errno);
+	}
+	if (!S_ISLNK(st.st_mode)) return Error::of("USB storage function is not linked");
+	std::string udc;
+	if (auto e = go::read_file(usb_gadget_udc, udc)) return e;
+	presented = !go::trim_space(udc).empty();
+	return {};
 }
 
 Error image_drive_status(int drive, ImageDriveStatus &status)

@@ -713,12 +713,19 @@ std::string CompositionStore::apply(const Composition &current, const Compositio
 	return {};
 }
 
-std::string verify_storage_identity_at(const std::string &root, const StorageIdentity &identity)
+std::string verify_storage_identity_at(const std::string &root, const StorageIdentity &identity, StorageLayout layout)
 {
 	const char *kinds[] = {"disk", "setup", "user"};
 	for (int n = 0; n < 6; n++) {
 		std::string kind = n < 3 ? kinds[n] : "disk";
 		std::string lun = root + "/functions/mass_storage.disk0/lun." + std::to_string(n);
+		if (layout == StorageLayout::existing && n > 0) {
+			struct stat st{};
+			if (::stat(lun.c_str(), &st) != 0) {
+				if (errno == ENOENT) continue;
+				return path_error("stat", lun, errno);
+			}
+		}
 		std::string data;
 		if (n == 0 || n >= 3) {
 			if (auto e = read_file(lun + "/cdrom", data); !e.empty()) return e;
@@ -735,7 +742,7 @@ std::string verify_storage_identity_at(const std::string &root, const StorageIde
 	return {};
 }
 
-std::string verify_composition_at(const std::string &root, const Composition &s)
+std::string verify_composition_at(const std::string &root, const Composition &s, StorageLayout layout)
 {
 	std::string udc;
 	if (auto e = read_file(root + "/UDC", udc); !e.empty()) return e;
@@ -756,10 +763,14 @@ std::string verify_composition_at(const std::string &root, const Composition &s)
 			return "USB audio channels do not match the requested composition";
 	}
 	if (s.disk) {
-		if (auto e = verify_storage_identity_at(root, s.storage_identity); !e.empty()) return e;
+		if (auto e = verify_storage_identity_at(root, s.storage_identity, layout); !e.empty()) return e;
 		// Its removable drive remains present while off, without a backing image.
 		std::string user;
-		if (auto e = read_file(root + "/functions/mass_storage.disk0/lun.2/file", user); !e.empty()) return e;
+		std::string user_lun = root + "/functions/mass_storage.disk0/lun.2/file";
+		const char *op = nullptr;
+		if (int err = fs::read_file(user_lun, user, &op)) {
+			if (layout != StorageLayout::existing || s.user_disk || err != ENOENT) return path_error(op, user_lun, err);
+		}
 		if (gotext::trim_space(user) != (s.user_disk ? std::string(user_disk_image) : ""))
 			return "the user disk medium does not match the requested composition";
 	}

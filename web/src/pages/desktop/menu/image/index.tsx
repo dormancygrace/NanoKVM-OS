@@ -39,22 +39,21 @@ export const Image = ({ tooltipPlacement = 'bottom', label = false, className }:
   const [knownEnabled, setKnownEnabled] = useState(false);
   const [status, setStatus] = useState<api.MountedImages | null>(null);
   const [visited, setVisited] = useState([true, false, false, false]);
-  const mountedReadInFlight = useRef(false);
-  const refreshMounted = useCallback(() => {
-    if (mountedReadInFlight.current) return;
-    mountedReadInFlight.current = true;
-    api
-      .getMountedImage()
-      .then((rsp) => {
-        if (rsp.code !== 0) return showRequestError(rsp);
-        setStatus(rsp.data);
-        setDrive((current) => (current < rsp.data.driveCount ? current : 0));
-      })
-      .catch(showRequestError)
-      .finally(() => {
-        mountedReadInFlight.current = false;
+  const [refreshMounted] = useState(() =>
+    api.createImageDriveRefresher((data) => {
+      setStatus(data);
+      setDrive((current) => {
+        if (current < data.driveCount && data.available[current]) return current;
+        const available = data.available.indexOf(true);
+        return available >= 0 ? available : Math.min(current, data.driveCount - 1);
       });
-  }, []);
+    }, showRequestError)
+  );
+  useEffect(() => {
+    setVisited((previous) =>
+      previous[drive] ? previous : previous.map((value, slot) => value || slot === drive)
+    );
+  }, [drive]);
   useEffect(() => {
     if (diskEnabled !== null) setKnownEnabled(diskEnabled);
     if (diskEnabled === true) refreshMounted();
@@ -160,9 +159,10 @@ export const Image = ({ tooltipPlacement = 'bottom', label = false, className }:
         <Divider style={{ margin: '24px 0' }} />
 
         <div className="flex flex-col gap-6">
-          {status?.available.some((available) => !available) && (
-            <Alert type="info" showIcon title={t('image.drivesUnavailable')} />
-          )}
+          {status?.presented !== false &&
+            status?.available.some((available, slot) => !available && !status.errors[slot]) && (
+              <Alert type="info" showIcon title={t('image.drivesUnavailable')} />
+            )}
           {status?.errors.some(Boolean) && (
             <Alert type="error" showIcon title={status.errors.filter(Boolean).join('; ')} />
           )}

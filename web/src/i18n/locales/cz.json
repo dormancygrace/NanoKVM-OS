@@ -272,7 +272,7 @@
     "loading": "Načítání…",
     "empty": "Nic nenalezeno",
     "drive": "Jednotka {{number}}",
-    "drivesUnavailable": "Znovu použijte konfiguraci USB pro zpřístupnění nedostupných jednotek.",
+    "drivesUnavailable": "Aktualizujte systémové součásti a restartujte NanoKVM pro zpřístupnění těchto jednotek.",
     "mountMode": "Režim připojení",
     "mountFailed": "Připojení se nezdařilo",
     "mountDesc": "V některých systémech je třeba před připojením obrazu vysunout virtuální disk ze vzdáleného hostitele.",

@@ -249,7 +249,7 @@ std::string enable_remote_access_usb(bool with_audio)
 	std::lock_guard lock(storage::gadget_mutex());
 	Composition current = live();
 	return enable_remote_access(remote_access_marker_path, current, with_audio, [&current](const Composition &candidate) {
-		if (current == candidate) return verify_composition_at(gadget_root, candidate);
+		if (current == candidate) return verify_composition_at(gadget_root, candidate, StorageLayout::existing);
 		return apply_live(current, candidate).error;
 	});
 }
@@ -261,7 +261,7 @@ std::string ensure_remote_access_usb(bool with_audio)
 	Composition current = live();
 	Composition candidate = remote_access_defaults(current, with_audio);
 	if (auto e = validate(candidate); !e.empty()) return e;
-	if (current == candidate) return verify_composition_at(gadget_root, candidate);
+	if (current == candidate) return verify_composition_at(gadget_root, candidate, StorageLayout::existing);
 	return follow_remote_access_marker(remote_access_marker_path, current, candidate,
 	                                   [&current](const Composition &next) { return apply_live(current, next).error; });
 }

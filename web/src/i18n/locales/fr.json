@@ -697,7 +697,7 @@
     "loading": "Chargement",
     "empty": "Vide",
     "drive": "Lecteur {{number}}",
-    "drivesUnavailable": "Appliquez à nouveau la configuration USB pour activer les lecteurs indisponibles.",
+    "drivesUnavailable": "Mettez à jour les composants système, puis redémarrez NanoKVM pour activer ces lecteurs.",
     "mountMode": "Mode de montage",
     "massStorage": "Stockage de masse",
     "cdrom": "CD/DVD",

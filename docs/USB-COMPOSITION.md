@@ -80,16 +80,31 @@ Storage endpoints accept an optional zero-based `?drive=0..3`, including
 endpoints, remote status/disconnect, and the netboot endpoints. Omitting it
 keeps the existing first-drive behavior. The mounted-image response also has
 a `drives` array of four backing paths, `driveCount: 4`, per-drive `available`,
-`cdroms`, `remoteAvailable`, and `errors` arrays. Missing peer LUNs during a
-live upgrade do not prevent reading Drive 1. Reapply the USB composition to
-provision the additional drives. Unexpected I/O errors remain in `errors`;
-an error reading the requested drive still fails that request.
+`cdroms`, `remoteAvailable`, and `errors` arrays, plus `presented` for the
+active gadget binding. Unlinked storage or an unbound gadget returns empty,
+unavailable slots even if its backing files remain in configfs. Missing peer
+LUNs during a live upgrade do not prevent reading Drive 1. Update the system
+components (including the base package), then reboot to provision the new
+layout; Apply is disabled for an unchanged composition. An already-working
+RustDesk profile remains usable without rebuilding or ejecting its media.
+Newly applied profiles still require all six LUNs.
+
+A selected-drive request (`?drive=0..3`) fails on a genuine read error in that
+drive. The aggregate request (`?all=1`) returns healthy peers and reports each
+read error in `errors`; it does not select Drive 1 as an authorization gate.
+Extra-drive operations probe their own slot, so an error in Drive 1 does not
+prevent ejecting or disconnecting a healthy Drive 2. Status invalidations
+queue a trailing read and discard superseded results; a local mount/eject
+remains busy until that latest refresh finishes.
 
 The web package requires `nanokvm-web-api=4`. A page connected to an older
 server exposes only Drive 1 and checks the advertised contract again before
 an extra-drive mutation or browser WebSocket connection. If the old server
 loaded NBD with only one device during this boot, the other remote sources
-stay disabled until a reboot; existing `nbd0` media is not interrupted.
+stay disabled until a reboot; existing `nbd0` media is not interrupted. The
+configured `nbds_max` count distinguishes that old module from one whose
+four devices are still being registered; first attachments serialize module
+initialization before opening their devices.
 SMB mount negotiation is serialized across helper processes, restoring the
 kernel-wide cipher offer before releasing its lock, including after a helper
 is killed. Established SMB sessions read in parallel.

@@ -92,16 +92,18 @@ void cdrom_answer(http::Response &out, int drive = 0)
 	api::send(out, 0, "success", "{\"cdrom\":" + value + "}");
 }
 
-Error mounted_images_status(int drive, std::string &json)
+Error mounted_images_status(std::optional<int> drive, std::string &json)
 {
-	if (drive < 0 || drive >= image_drive_count) return Error::of("invalid drive");
+	if (drive && (*drive < 0 || *drive >= image_drive_count)) return Error::of("invalid drive");
 	std::lock_guard h(gadget_mutex());
 	std::array<ImageDriveStatus, image_drive_count> status;
 	std::array<std::string, image_drive_count> errors;
-	for (int i = 0; i < image_drive_count; i++) {
+	bool presented = false;
+	if (auto e = usb_storage_presented(presented)) return e;
+	for (int i = 0; presented && i < image_drive_count; i++) {
 		if (auto e = image_drive_status(i, status[i])) {
 			if (e.sys != ENOENT) errors[i] = e.text;
-			if (i == drive && e.sys != ENOENT) return e;
+			if (drive && i == *drive && e.sys != ENOENT) return e;
 		}
 	}
 	// Preserve the legacy requested-drive result even before an upgraded
@@ -115,7 +117,7 @@ Error mounted_images_status(int drive, std::string &json)
 		remote += comma + (status[i].remote_available ? "true" : "false");
 		failures += comma + gojson::quote(errors[i]);
 	}
-	json = "{\"file\":" + gojson::quote(status[drive].file) +
+	json = "{\"presented\":" + std::string(presented ? "true" : "false") + ",\"file\":" + gojson::quote(status[drive.value_or(0)].file) +
 	          ",\"driveCount\":" + std::to_string(image_drive_count) + ",\"drives\":" + files +
 	          "],\"available\":" + available + "],\"cdroms\":" + cdroms + "],\"remoteAvailable\":" + remote +
 	          "],\"errors\":" + failures + "]}";
@@ -137,7 +139,10 @@ void add_routes(http::Router &router)
 	router.add("GET", "/api/storage/image/mounted", auth::guarded([](http::Request &req, http::Response &res) {
 		auto drive = request_drive(req);
 		if (!drive) return api::err(res, -1, "invalid drive");
-		http::defer(req, res, [drive = *drive](http::Response &out) {
+		std::string all = req.query_value("all");
+		if (!all.empty() && all != "1") return api::err(res, -1, "invalid status scope");
+		std::optional<int> selected = all == "1" ? std::nullopt : drive;
+		http::defer(req, res, [drive = selected](http::Response &out) {
 			std::string data;
 			if (auto e = mounted_images_status(drive, data)) return api::err(out, -2, e.text);
 			api::send(out, 0, "success", data);

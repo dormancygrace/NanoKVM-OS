@@ -14,7 +14,7 @@ type Props = {
   isOpen: boolean;
   onMounted: (drive: number, mounted: boolean) => void;
   status: api.MountedImages | null;
-  onRefresh: () => void;
+  onRefresh: () => Promise<void>;
 };
 
 // Keep every panel mounted: a browser ISO's WebSocket must outlive a drive switch.

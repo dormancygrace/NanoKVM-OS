@@ -697,7 +697,7 @@
     "loading": "Cargando...",
     "empty": "No se ha encontrado nada",
     "drive": "Unidad {{number}}",
-    "drivesUnavailable": "Vuelva a aplicar la configuración USB para activar las unidades no disponibles.",
+    "drivesUnavailable": "Actualice los componentes del sistema y reinicie NanoKVM para activar estas unidades.",
     "mountMode": "Modo de montaje",
     "massStorage": "Almacenamiento masivo",
     "cdrom": "CD/DVD",

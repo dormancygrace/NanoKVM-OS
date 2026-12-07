@@ -911,7 +911,7 @@
     "loading": "Loading…",
     "empty": "Nothing found",
     "drive": "Drive {{number}}",
-    "drivesUnavailable": "Apply the USB composition again to enable the unavailable drives.",
+    "drivesUnavailable": "Update the system components, then restart NanoKVM to enable these drives.",
     "mountMode": "Mount mode",
     "massStorage": "Mass storage",
     "cdrom": "CD/DVD",

@@ -30,7 +30,7 @@ type ImagesProps = {
   disabled?: boolean;
   cdrom: boolean;
   mountedImages: string[];
-  onRefresh: () => void;
+  onRefresh: () => Promise<void>;
 };
 
 export const Images = ({
@@ -112,7 +112,7 @@ export const Images = ({
 
     api
       .mountImage(filename, cdrom, force, drive)
-      .then((rsp) => {
+      .then(async (rsp) => {
         if (rsp.code !== 0) {
           if (rsp.code === -4 && isMounted && !force) {
             setForceEjectImage(image);
@@ -122,7 +122,7 @@ export const Images = ({
           return;
         }
 
-        onRefresh();
+        await onRefresh();
       })
       .catch(() => openNotification(isMounted))
       .finally(() => {

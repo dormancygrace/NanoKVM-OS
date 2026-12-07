@@ -909,6 +909,7 @@
     "title": "Images",
     "loading": "Loading…",
     "empty": "Nothing found",
+    "drive": "Drive {{number}}",
     "mountMode": "Mount mode",
     "massStorage": "Mass storage",
     "cdrom": "CD/DVD",

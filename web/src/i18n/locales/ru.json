@@ -846,6 +846,7 @@
     "title": "Образы",
     "loading": "Загрузка…",
     "empty": "Пусто",
+    "drive": "Привод {{number}}",
     "mountMode": "Режим монтирования",
     "massStorage": "USB-накопитель",
     "cdrom": "CD/DVD",

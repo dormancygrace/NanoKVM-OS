@@ -695,6 +695,7 @@
     "title": "Imágenes",
     "loading": "Cargando...",
     "empty": "No se ha encontrado nada",
+    "drive": "Unidad {{number}}",
     "mountMode": "Modo de montaje",
     "massStorage": "Almacenamiento masivo",
     "cdrom": "CD/DVD",

@@ -716,18 +716,18 @@ std::string CompositionStore::apply(const Composition &current, const Compositio
 std::string verify_storage_identity_at(const std::string &root, const StorageIdentity &identity)
 {
 	const char *kinds[] = {"disk", "setup", "user"};
-	for (int n = 0; n < 3; n++) {
-		std::string kind = kinds[n];
+	for (int n = 0; n < 6; n++) {
+		std::string kind = n < 3 ? kinds[n] : "disk";
 		std::string lun = root + "/functions/mass_storage.disk0/lun." + std::to_string(n);
 		struct stat st{};
-		if (n > 0 && ::stat(lun.c_str(), &st) != 0 && errno == ENOENT) continue;
+		if ((n == 1 || n == 2) && ::stat(lun.c_str(), &st) != 0 && errno == ENOENT) continue;
 		std::string data;
-		if (n == 0) {
+		if (n == 0 || n >= 3) {
 			if (auto e = read_file(lun + "/cdrom", data); !e.empty()) return e;
 			if (gotext::trim_space(data) == "1") {
 				kind = "cdrom";
 				if (auto e = read_file(lun + "/file", data); !e.empty()) return e;
-				if (gotext::trim_space(data) == remote_media_device) kind = "remote";
+				if (gotext::trim_space(data) == (n == 0 ? remote_media_device : "/dev/nbd" + std::to_string(n - 2))) kind = "remote";
 			}
 		}
 		if (auto e = read_file(lun + "/inquiry_string", data); !e.empty()) return e;

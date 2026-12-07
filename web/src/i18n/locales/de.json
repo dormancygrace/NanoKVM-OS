@@ -695,6 +695,7 @@
     "title": "Bilder",
     "loading": "Lädt...",
     "empty": "Nichts gefunden",
+    "drive": "Laufwerk {{number}}",
     "mountMode": "Mount-Modus",
     "massStorage": "Massenspeicher",
     "cdrom": "CD/DVD",

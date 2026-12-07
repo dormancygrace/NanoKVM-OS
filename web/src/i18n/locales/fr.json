@@ -695,6 +695,7 @@
     "title": "Images",
     "loading": "Chargement",
     "empty": "Vide",
+    "drive": "Lecteur {{number}}",
     "mountMode": "Mode de montage",
     "massStorage": "Stockage de masse",
     "cdrom": "CD/DVD",

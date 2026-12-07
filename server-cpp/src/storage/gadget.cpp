@@ -261,8 +261,20 @@ std::string inquiry(const std::string &kind)
 	return pad(vendor, 8) + pad(product, 16) + "0520";
 }
 
-Error require_active_usb_storage()
+ImageDrivePaths image_drive(int drive)
 {
+	if (drive == 0) return {mount_device, cdrom_flag, ro_flag, inquiry_string, forced_eject_device,
+	                       nbd_device, nbd_pid, nbd_max_sectors};
+	std::string lun = go::dir(go::dir(mount_device)) + "/lun." + std::to_string(drive + 2);
+	std::string nbd = "nbd" + std::to_string(drive);
+	return {lun + "/file", lun + "/cdrom", lun + "/ro", lun + "/inquiry_string", lun + "/forced_eject",
+	        go::dir(nbd_device) + "/" + nbd, go::dir(go::dir(nbd_pid)) + "/" + nbd + "/pid",
+	        go::dir(go::dir(go::dir(nbd_max_sectors))) + "/" + nbd + "/queue/max_sectors_kb"};
+}
+
+Error require_active_usb_storage(int drive)
+{
+	if (drive < 0 || drive >= image_drive_count) return Error::of("invalid drive");
 	std::string udc;
 	if (auto e = go::read_file(usb_gadget_udc, udc)) return Error::of("read USB controller binding: " + e.text);
 	if (go::trim_space(udc).empty()) return Error::of("USB gadget is not bound");
@@ -270,17 +282,19 @@ Error require_active_usb_storage()
 	if (::lstat(usb_storage_link.c_str(), &st) != 0)
 		return Error::of("read USB storage link: " + go::path_error("lstat", usb_storage_link, errno));
 	if (!S_ISLNK(st.st_mode)) return Error::of("USB storage function is not linked");
-	for (const auto *path : {&mount_device, &forced_eject_device, &ro_flag, &cdrom_flag, &inquiry_string})
+	auto d = image_drive(drive);
+	for (const auto *path : {&d.file, &d.forced_eject, &d.ro, &d.cdrom, &d.inquiry})
 		if (::stat(path->c_str(), &st) != 0)
 			return Error::of("read USB storage attribute " + go::base(*path) + ": " + go::path_error("stat", *path, errno));
 	return {};
 }
 
-Error eject_local_image(bool force)
+Error eject_local_image(bool force, int drive)
 {
-	auto e = go::write_file(mount_device, "\n", 0666);
+	auto d = image_drive(drive);
+	auto e = go::write_file(d.file, "\n", 0666);
 	if (!e || !force) return e;
-	if (auto f = go::write_file(forced_eject_device, "1\n", 0666))
+	if (auto f = go::write_file(d.forced_eject, "1\n", 0666))
 		return Error::of("normal eject failed: " + e.text + "; forced eject failed: " + f.text);
 	return {};
 }
@@ -292,14 +306,15 @@ void DriveRestore::operator()() const
 			log::error("put the drive's {} back: {}", go::base(paths[i]), e.text);
 }
 
-Error set_drive(bool cdrom, const std::string &name, bool &changed, DriveRestore &restore)
+Error set_drive(bool cdrom, const std::string &name, bool &changed, DriveRestore &restore, int drive)
 {
+	auto d = image_drive(drive);
 	std::string flag = cdrom ? "1" : "0";
 	DriveRestore r;
-	r.paths = {ro_flag, cdrom_flag, inquiry_string};
+	r.paths = {d.ro, d.cdrom, d.inquiry};
 	// Only the drive's type needs a new enumeration: the computer chooses its disk or optical driver when it scans
 	// the device. The name is read again with every INQUIRY; a new one alone is shown after the next enumeration.
-	std::string before = go::trim_space(read_or_empty(cdrom_flag));
+	std::string before = go::trim_space(read_or_empty(d.cdrom));
 	for (const auto &path : r.paths) r.old.push_back(trim_right_newlines(read_or_empty(path)));
 	const std::string values[] = {flag, flag, name};
 	for (std::size_t i = 0; i < 3; i++)
@@ -309,7 +324,7 @@ Error set_drive(bool cdrom, const std::string &name, bool &changed, DriveRestore
 			changed = false;
 			return Error::of(go::base(r.paths[i]) + ": " + e.text);
 		}
-	changed = go::trim_space(read_or_empty(cdrom_flag)) != before;
+	changed = go::trim_space(read_or_empty(d.cdrom)) != before;
 	restore = std::move(r);
 	return {};
 }
@@ -383,7 +398,7 @@ Error reconnect_usb()
 	return err;
 }
 
-bool dvd_supported() { return go::exists(go::dir(mount_device) + "/dvd"); }
+bool dvd_supported(int drive) { return go::exists(go::dir(image_drive(drive).file) + "/dvd"); }
 
 Error validate_image(std::uint64_t size)
 {
@@ -401,20 +416,24 @@ Error validate_optical(std::uint64_t size, bool dvd)
 	return {};
 }
 
-MountError mount_local_image(const std::string &file, bool cdrom, bool force)
+MountError mount_local_image(const std::string &file, bool cdrom, bool force, int drive)
 {
+	if (drive < 0 || drive >= image_drive_count) return {-1, "invalid drive"};
+	auto d = image_drive(drive);
 	std::unique_lock h(gadget_mutex());
-	if (auto e = require_active_usb_storage()) {
+	if (auto e = require_active_usb_storage(drive)) {
 		log::warn("USB storage is unavailable: {}", e.text);
 		return {-3, "Enable USB storage before mounting an image"};
 	}
 	if (!file.empty() && cdrom) {
 		struct stat st{};
 		if (::stat(file.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) return {-2, "Cannot read the selected optical image"};
-		if (auto e = validate_optical(static_cast<std::uint64_t>(st.st_size), dvd_supported())) return {-2, e.text};
+		if (auto e = validate_optical(static_cast<std::uint64_t>(st.st_size), dvd_supported(drive))) return {-2, e.text};
 	}
-	bool replaced = !go::trim_space(read_or_empty(mount_device)).empty();
-	if (auto e = eject_local_image(force)) {
+	if (!file.empty() && !file.starts_with(netboot_dir + "/"))
+		if (auto e = image_unused(file, drive)) return {-2, e.text, true};
+	bool replaced = !go::trim_space(read_or_empty(d.file)).empty();
+	if (auto e = eject_local_image(force, drive)) {
 		log::error("unmount file failed: {}", e.text);
 		return {-4, "unmount image failed"};
 	}
@@ -423,7 +442,7 @@ MountError mount_local_image(const std::string &file, bool cdrom, bool force)
 	std::string kind = cdrom ? "cdrom" : "disk";
 	bool changed = false;
 	DriveRestore restore;
-	if (auto e = set_drive(cdrom, inquiry(kind), changed, restore)) {
+	if (auto e = set_drive(cdrom, inquiry(kind), changed, restore, drive)) {
 		log::error("set the drive to {} failed: {}", kind, e.text);
 		return {-2, "set drive mode failed"};
 	}
@@ -432,13 +451,13 @@ MountError mount_local_image(const std::string &file, bool cdrom, bool force)
 		h.unlock();
 		std::this_thread::sleep_for(medium_swap_pause);
 		h.lock();
-		if (auto e = require_active_usb_storage()) {
+		if (auto e = require_active_usb_storage(drive)) {
 			log::warn("USB storage went away during the medium change: {}", e.text);
 			return {-3, "Enable USB storage before mounting an image"};
 		}
 	}
 	// The kernel refuses some files image_file accepts (an empty one).
-	if (auto e = go::write_file(mount_device, file, 0666)) {
+	if (auto e = go::write_file(d.file, file, 0666)) {
 		log::error("mount file {} failed: {}", file, e.text);
 		restore();
 		return {-2, "mount image failed"};
@@ -446,7 +465,7 @@ MountError mount_local_image(const std::string &file, bool cdrom, bool force)
 	if (!changed) return {};
 	if (auto e = reconnect_usb()) {
 		log::error("reconnect USB failed: {}", e.text);
-		if (!eject_local_image(true)) restore();
+		if (!eject_local_image(true, drive)) restore();
 		return {-2, "reconnect USB failed"};
 	}
 	return {};
@@ -523,14 +542,14 @@ Error list_images(std::vector<std::string> &images, std::map<std::string, std::i
 	return walk(image_directory, images, sizes);
 }
 
-Error mounted_image(std::string &image)
+Error mounted_image(std::string &image, int drive)
 {
 	image.clear();
 	std::string mode;
 	if (hid_mode(mode)) return Error::of("get HID mode failed");
 	if (mode == "hid-only") return {};
 	std::string content;
-	if (go::read_file(mount_device, content)) return Error::of("read failed");
+	if (go::read_file(image_drive(drive).file, content)) return Error::of("read failed");
 	image = go::trim_space(content);
 	// The eMMC partition of older images counts as no image.
 	if (image == "/dev/mmcblk0p3") image.clear();
@@ -572,7 +591,7 @@ void sync_image_dir(const std::string &path)
 
 } // namespace
 
-Error image_unused(const std::string &path)
+Error image_unused(const std::string &path, int except_drive)
 {
 	std::string function = go::dir(go::dir(mount_device));
 	DIR *d = ::opendir(function.c_str());
@@ -589,11 +608,13 @@ Error image_unused(const std::string &path)
 		std::sort(luns.begin(), luns.end());
 	}
 	for (const auto &lun : luns) {
+		if (except_drive >= 0 && lun == go::base(go::dir(image_drive(except_drive).file))) continue;
 		std::string data;
 		if (auto e = go::read_file(function + "/" + lun + "/file", data)) return Error::of("read USB medium: " + e.text);
 		if (auto e = different_image(path, go::trim_space(data))) return e;
 	}
 	for (const char *marker : {"usb.disk0", "usb.userdisk"}) {
+		if (except_drive == 0 && std::string_view(marker) == "usb.disk0") continue;
 		std::string data;
 		if (auto e = go::read_file(usb_flags_dir + "/" + marker, data); e && e.sys != ENOENT)
 			return Error::of("read USB configuration: " + e.text);

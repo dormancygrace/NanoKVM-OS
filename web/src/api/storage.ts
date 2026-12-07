@@ -1,29 +1,33 @@
 import { http } from '@/lib/http.ts';
 import { getBaseUrl } from '@/lib/service.ts';
 
+const driveUrl = (path: string, drive: number) => `${path}?drive=${drive}`;
+
 // get image list
 export function getImages() {
   return http.get<{ files: string[]; sizes?: Record<string, number> }>('/api/storage/image');
 }
 
 // get mounted image
-export function getMountedImage() {
-  return http.get<{ file: string }>('/api/storage/image/mounted');
+export function getMountedImage(drive = 0) {
+  return http.get<{ file: string; drives: string[] }>(
+    driveUrl('/api/storage/image/mounted', drive)
+  );
 }
 
 // mount/unmount image
-export function mountImage(file?: string, cdrom?: boolean, force = false) {
+export function mountImage(file?: string, cdrom?: boolean, force = false, drive = 0) {
   const data = {
     file: file ? file : '',
     cdrom: cdrom,
     force
   };
-  return http.post('/api/storage/image/mount', data);
+  return http.post(driveUrl('/api/storage/image/mount', drive), data);
 }
 
 // get CD-ROM flag
-export function getCdRom() {
-  return http.get<{ cdrom: number }>('/api/storage/cdrom');
+export function getCdRom(drive = 0) {
+  return http.get<{ cdrom: number }>(driveUrl('/api/storage/cdrom', drive));
 }
 
 export function deleteImage(file: string) {
@@ -62,23 +66,23 @@ export type NetbootStatus = {
 };
 // Downloads of the iPXE images (about 13 MB) can take minutes on Wi-Fi.
 const netbootTimeout = 11 * 60 * 1000;
-export function getNetboot() {
-  return http.get<NetbootStatus>('/api/storage/netboot');
+export function getNetboot(drive = 0) {
+  return http.get<NetbootStatus>(driveUrl('/api/storage/netboot', drive));
 }
-export function updateNetboot() {
-  return http.post<NetbootStatus>('/api/storage/netboot/update', undefined, {
+export function updateNetboot(drive = 0) {
+  return http.post<NetbootStatus>(driveUrl('/api/storage/netboot/update', drive), undefined, {
     timeout: netbootTimeout
   });
 }
-export function enableNetboot(secureBoot: boolean) {
+export function enableNetboot(secureBoot: boolean, drive = 0) {
   return http.post<NetbootStatus>(
-    '/api/storage/netboot/enable',
+    driveUrl('/api/storage/netboot/enable', drive),
     { secureBoot },
     { timeout: netbootTimeout }
   );
 }
-export function disableNetboot() {
-  return http.post<NetbootStatus>('/api/storage/netboot/disable');
+export function disableNetboot(drive = 0) {
+  return http.post<NetbootStatus>(driveUrl('/api/storage/netboot/disable', drive));
 }
 
 export type RemoteMediaStatus = {
@@ -90,23 +94,29 @@ export type RemoteMediaStatus = {
   readBytes?: number;
   error?: string;
 };
-export function connectHTTPImage(options: { url: string; username: string; password: string }) {
-  return http.post('/api/storage/remote/http', options, { sensitive: true });
+export function connectHTTPImage(
+  options: { url: string; username: string; password: string },
+  drive = 0
+) {
+  return http.post(driveUrl('/api/storage/remote/http', drive), options, { sensitive: true });
 }
-export function connectSMBImage(options: {
-  url: string;
-  username: string;
-  password: string;
-  domain: string;
-}) {
-  return http.post('/api/storage/remote/smb', options, { sensitive: true });
+export function connectSMBImage(
+  options: {
+    url: string;
+    username: string;
+    password: string;
+    domain: string;
+  },
+  drive = 0
+) {
+  return http.post(driveUrl('/api/storage/remote/smb', drive), options, { sensitive: true });
 }
 
-export function getRemoteMedia() {
-  return http.get<RemoteMediaStatus>('/api/storage/remote');
+export function getRemoteMedia(drive = 0) {
+  return http.get<RemoteMediaStatus>(driveUrl('/api/storage/remote', drive));
 }
-export function disconnectRemoteMedia() {
-  return http.post('/api/storage/remote/disconnect');
+export function disconnectRemoteMedia(drive = 0) {
+  return http.post(driveUrl('/api/storage/remote/disconnect', drive));
 }
 
 // Paths are relative to the dedicated FAT32 user disk, never the SD data root.

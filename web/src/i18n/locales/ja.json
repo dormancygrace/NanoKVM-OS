@@ -695,6 +695,7 @@
     "title": "イメージ",
     "loading": "読み込み中",
     "empty": "イメージファイルがありません",
+    "drive": "ドライブ {{number}}",
     "mountMode": "マウントモード",
     "massStorage": "マスストレージ",
     "cdrom": "CD/DVD",

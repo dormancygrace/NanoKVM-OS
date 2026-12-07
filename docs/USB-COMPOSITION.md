@@ -50,6 +50,38 @@ The mode is two flags next to the composition's in `/etc/kvm/usb`:
 `usb.host` (host) and `usb.off` (disabled); neither is the gadget mode.
 `S03usbdev` reads them at boot and at every change.
 
+## Multiple image drives
+
+The Images menu offers four independent image drives. Select **Drive 1–4**,
+then choose an image from the card, a file in the browser, an HTTP(S)/SMB
+address, or network boot. For example, keep the installer in one drive and
+a driver ISO in another. Each drive has its own mount, eject and remote
+connection. Switching drives or closing the menu keeps browser ISOs connected;
+closing their browser page disconnects them.
+
+All four drives share one USB mass-storage function and its endpoints. Image
+slots 1–4 use LUNs 0, 3, 4 and 5; LUNs 1 and 2 remain the helper and user
+disks. Additional image drives start as empty CD/DVD drives. Mounting or
+ejecting an ISO in a CD/DVD drive does not reconnect USB. Changing a drive
+between disk and CD/DVD mode reconnects the whole gadget, so every drive and
+other USB function briefly disconnects. Mounts are runtime state and end at
+a device reboot; changing the USB composition preserves existing image LUNs.
+
+Each remote source owns `/dev/nbd0` through `/dev/nbd3` for its matching image
+slot. A failed source or an eject releases that slot alone. Network boot uses
+a shared menu server and USB internet sharing; they stay active until the last
+network-boot drive is disabled. Its release downloads are shared, and updating
+them updates all active network-boot drives.
+
+Storage endpoints accept an optional zero-based `?drive=0..3`, including
+`image/mounted`, `image/mount`, `cdrom`, the remote HTTP/SMB and WebSocket
+endpoints, remote status/disconnect, and the netboot endpoints. Omitting it
+keeps the existing first-drive behavior. The mounted-image response also has
+a `drives` array of four backing paths. Deletion and replacement check all
+LUNs; a local image cannot be mounted into another drive while it is in use.
+The existing MCP and Redfish virtual-media interfaces address Drive 1.
+
+
 ## Presets and manual selection
 
 | Preset | Functions | IN / OUT | Gives up |

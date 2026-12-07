@@ -7,10 +7,15 @@ import { requestErrorText } from '@/lib/request-error.ts';
 import { getBaseUrl } from '@/lib/service.ts';
 import { pollWhileVisible } from '@/lib/visible-poll.ts';
 
-type Props = { isOpen: boolean; source: 'browser' | 'url'; onConnected: (value: boolean) => void };
+type Props = {
+  drive: number;
+  isOpen: boolean;
+  source: 'browser' | 'url';
+  onConnected: (value: boolean) => void;
+};
 type Status = api.RemoteMediaStatus;
 
-export const RemoteImage = ({ isOpen, source, onConnected }: Props) => {
+export const RemoteImage = ({ drive, isOpen, source, onConnected }: Props) => {
   const { t } = useTranslation();
   const [file, setFile] = useState<File | null>(null);
   const [status, setStatus] = useState<Status>({ connected: false });
@@ -36,7 +41,7 @@ export const RemoteImage = ({ isOpen, source, onConnected }: Props) => {
     let disposed = false;
     const refresh = () =>
       api
-        .getRemoteMedia()
+        .getRemoteMedia(drive)
         .then((rsp) => {
           if (disposed || rsp.code !== 0) return;
           setStatus(rsp.data);
@@ -49,7 +54,7 @@ export const RemoteImage = ({ isOpen, source, onConnected }: Props) => {
       disposed = true;
       stopPolling();
     };
-  }, [isOpen, status.connected, connecting]);
+  }, [drive, isOpen, status.connected, connecting]);
   useEffect(() => {
     if (!connecting && !status.connected) return;
     const warn = (e: BeforeUnloadEvent) => {
@@ -67,7 +72,7 @@ export const RemoteImage = ({ isOpen, source, onConnected }: Props) => {
     setError('');
     setConnecting(true);
     const selected = file;
-    const ws = new WebSocket(`${getBaseUrl('ws')}/api/storage/remote/connect`);
+    const ws = new WebSocket(`${getBaseUrl('ws')}/api/storage/remote/connect?drive=${drive}`);
     socket.current = ws;
     let pending = false;
     let receivedError = false;
@@ -140,8 +145,8 @@ export const RemoteImage = ({ isOpen, source, onConnected }: Props) => {
     try {
       const options = { url: url.trim(), username, password };
       const rsp = isSMB
-        ? await api.connectSMBImage({ ...options, domain })
-        : await api.connectHTTPImage(options);
+        ? await api.connectSMBImage({ ...options, domain }, drive)
+        : await api.connectHTTPImage(options, drive);
       if (rsp.code !== 0) throw rsp;
       setStatus({ connected: true, source: isSMB ? 'smb' : 'http', mounted: false });
       callback.current(true);
@@ -158,7 +163,7 @@ export const RemoteImage = ({ isOpen, source, onConnected }: Props) => {
   async function disconnect() {
     setError('');
     try {
-      const rsp = await api.disconnectRemoteMedia();
+      const rsp = await api.disconnectRemoteMedia(drive);
       if (rsp.code !== 0) throw rsp;
       socket.current?.close();
     } catch (error) {

@@ -205,7 +205,8 @@ a microphone named **NanoKVM Microphone** (USB Audio Class 1, 48 kHz, mono,
 16-bit) with no driver to install. It shares the **NanoKVM Audio** function
 with the speaker when **Audio** is on. Recording terminals and the idle and
 active recording interfaces use the microphone name; playback keeps the
-**NanoKVM Audio** name. The new interface strings need an updated kernel and
+**NanoKVM Audio** name. The camera's control and streaming interfaces carry
+the camera name. The new interface strings need an updated kernel and
 a reboot; host systems may retain names cached from an earlier connection.
 
 The webcam uses two isochronous IN endpoints, one for the picture and one

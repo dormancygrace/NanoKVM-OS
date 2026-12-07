@@ -1,0 +1,26 @@
+Subject: usb: gadget: uvc: name the interfaces after the function
+
+The function name reached only the interface association. The
+VideoControl interface had no string and both VideoStreaming settings
+said "Video Streaming". Give the control interface the function name,
+and make it the default of the streaming settings, which configfs can
+still replace through vs0_desc and vs1_desc.
+
+--- a/drivers/usb/gadget/function/f_uvc.c
++++ b/drivers/usb/gadget/function/f_uvc.c
+@@ -791,6 +791,7 @@
+ 	 * any more appropriate strings through configfs.
+ 	 */
+ 	uvc_en_us_strings[UVC_STRING_CONTROL_IDX].s = opts->function_name;
++	uvc_en_us_strings[UVC_STRING_STREAMING_IDX].s = opts->function_name;
+ 	us = usb_gstrings_attach(cdev, uvc_function_strings,
+ 				 ARRAY_SIZE(uvc_en_us_strings));
+ 	if (IS_ERR(us)) {
+@@ -800,6 +801,7 @@
+ 
+ 	uvc_iad.iFunction = opts->iad_index ? cdev->usb_strings[opts->iad_index].id :
+ 			    us[UVC_STRING_CONTROL_IDX].id;
++	uvc_control_intf.iInterface = us[UVC_STRING_CONTROL_IDX].id;
+ 	uvc_streaming_intf_alt0.iInterface = opts->vs0_index ?
+ 					     cdev->usb_strings[opts->vs0_index].id :
+ 					     us[UVC_STRING_STREAMING_IDX].id;

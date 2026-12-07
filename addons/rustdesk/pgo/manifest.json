@@ -3,47 +3,47 @@
   "kind": "llvm",
   "profile": "nanokvm-rustdesk.proftext.xz",
   "recorded": {
-    "source": "01bae7faf258106b1e76611fea45f06b5e791bcd",
+    "source": "d7244125a3b6cc92f4e663065232830791312461",
     "source_dirty": false,
     "build": {
-      "/var/tmp/nkos-pgo-stage/rd/daemon": "41fc4101fc88dbac935cb6e1f173a17358624f1982227666cb56b20229d06fd4",
-      "/var/tmp/nkos-pgo-stage/rd/rdload": "84d460cdccea565ead1dbff579dd8aa9acae4b3aed541b91829844bb488dda29"
+      "/var/tmp/nkos-pgo-stage/rd/daemon": "05c05803db86926b8bffe76290ab773b8807c2ece942eae7890642cea0e97b65",
+      "/var/tmp/nkos-pgo-stage/rd/rdload": "d0f24685b932350c94dcf78c31bc975477409c28c156c692b98e29e0b7c6a31a"
     },
     "scenarios": {
       "direct-audio-input": {
         "weight": 30,
-        "seconds": 33.0,
-        "counts": 5329308,
-        "scale": 2.457131
+        "seconds": 32.9,
+        "counts": 5311031,
+        "scale": 2.468701
       },
       "relay": {
         "weight": 10,
-        "seconds": 32.7,
-        "counts": 2296963,
-        "scale": 1.900307
+        "seconds": 32.8,
+        "counts": 2314923,
+        "scale": 1.887946
       },
       "relay-audio-input": {
         "weight": 30,
         "seconds": 47.7,
-        "counts": 10290000,
-        "scale": 1.272576
+        "counts": 10258083,
+        "scale": 1.278148
       },
       "webrtc": {
         "weight": 10,
         "seconds": 22.7,
-        "counts": 1451362,
-        "scale": 3.007476
+        "counts": 1476559,
+        "scale": 2.959888
       },
       "webrtc-audio-input": {
         "weight": 20,
-        "seconds": 47.8,
-        "counts": 8729872,
+        "seconds": 47.7,
+        "counts": 8740898,
         "scale": 1.0
       }
     },
     "not_recorded": [],
     "functions": 3912,
-    "functions_ran": 1113,
-    "sha256": "a6931f4d61e6d31af0ca0c6eb567c72b94f24c2fefe260167d311b3c4d8a638d"
+    "functions_ran": 1115,
+    "sha256": "9c39518f1ca768094a5d65bac9330eb6eb03d27b4b1392a78e72811f3a7ee4ab"
   }
 }

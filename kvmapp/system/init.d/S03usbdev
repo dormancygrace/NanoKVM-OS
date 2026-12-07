@@ -143,7 +143,7 @@ setup_uvc() {
     echo 1024 > "$_f/streaming_maxpacket" || return 1
     echo 0 > "$_f/streaming_maxburst" || return 1
     # One 1024-byte packet every 250 us (4 MB/s). nkos-uvc sizes the
-    # f_uvc request queue for 5 ms of MJPEG or 1/30 s of H.264 and YUYV
+    # f_uvc request queue for 5 ms of MJPEG and H.264 or 1/30 s of YUYV
     # so it fits the 256-entry DWC2 ring at every advertised frame rate.
     echo 2 > "$_f/streaming_interval" || return 1
     # The kernel's defaults announce auto-exposure and brightness, which

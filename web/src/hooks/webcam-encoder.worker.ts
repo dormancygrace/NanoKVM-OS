@@ -20,7 +20,8 @@ export type EncoderIn =
   | { type: 'stop' }
   | { type: 'picture'; picture: VideoFrame | ImageBitmap }
   | { type: 'ack' }
-  | { type: 'window'; frames: number };
+  | { type: 'window'; frames: number }
+  | { type: 'key' };
 
 export type EncoderOut =
   | { type: 'frame'; generation: number; data: ArrayBuffer | Blob }
@@ -44,8 +45,20 @@ let windowFrames = 1;
 let encoder: VideoEncoder | null = null;
 let timestamp = 0;
 let intervalUs = 33333;
-// SPS and PPS of the last access unit that had them, for one that has not.
+// SPS and PPS of the last key frame that had them, for one that has not.
 let parameterSets: Uint8Array | null = null;
+// H.264 frames between key frames depend on the frames before them. The USB
+// service takes them once it has asked for a key frame ("key"); an older one
+// never asks and gets key frames only. It asks again when a frame was lost,
+// and a key frame goes out every two seconds anyway: a frame the computer
+// lost on its side is not reported.
+const keyEveryMs = 2000;
+let dependentFrames = false;
+let wantKey = true;
+let lastKey = 0;
+// When the next H.264 frame is due. A camera picture is encoded as it comes
+// rather than at the next tick of a timer that drifts against the camera.
+let nextH264 = 0;
 
 function release(picture: VideoFrame | ImageBitmap | null) {
   picture?.close();
@@ -56,6 +69,7 @@ function send(data: ArrayBuffer) {
   inFlight++;
   const out: EncoderOut = { type: 'frame', generation, data };
   self.postMessage(out, { transfer: [data] });
+  if (format === 'h264') encodeOtherFormat();
 }
 
 // The part of the picture with the frame's aspect ratio, centred.
@@ -94,7 +108,7 @@ function nalUnits(b: Uint8Array): [number, number, number][] {
   });
 }
 
-// Every frame stands alone for the computer: an IDR picture with its SPS and PPS.
+// A key frame stands alone for the computer: an IDR picture with its SPS and PPS.
 function withParameterSets(unit: Uint8Array): Uint8Array {
   const nals = nalUnits(unit);
   const sets = nals.filter(([type]) => type === 7 || type === 8);
@@ -141,9 +155,12 @@ async function startH264(surface: OffscreenCanvas, fps: number) {
     return;
   }
   const { width, height } = surface;
-  // All-intra: a frame never needs the one before it. Within the 4 MB/s of
-  // the link at the frame rate, at most 24 Mbit/s.
-  const bitrate = Math.min(24_000_000, Math.round(width * height * fps * 0.5));
+  // Key frames only: half a bit per pixel, within the 4 MB/s of the link at
+  // most 24 Mbit/s. With dependent frames a quarter of that is as good, and a
+  // key frame stays well under the 460800 bytes the USB function takes.
+  const bitrate = dependentFrames
+    ? Math.min(8_000_000, Math.max(200_000, Math.round(width * height * fps * 0.125)))
+    : Math.min(24_000_000, Math.round(width * height * fps * 0.5));
   const base = {
     width,
     height,
@@ -164,7 +181,7 @@ async function startH264(surface: OffscreenCanvas, fps: number) {
           if (encoder !== created) return;
           const data = new Uint8Array(chunk.byteLength);
           chunk.copyTo(data);
-          const unit = withParameterSets(data);
+          const unit = chunk.type === 'key' ? withParameterSets(data) : data;
           send(unit.buffer as ArrayBuffer);
         },
         error: () => {
@@ -240,8 +257,19 @@ async function pumpJpeg() {
 }
 
 function encodeOtherFormat() {
-  if (busy || inFlight || !latest || !canvas || !context) return;
-  if (format === 'h264' && (!encoder || encoder.state !== 'configured')) return;
+  // Dependent frames arrive in order and none is replaced on the way, so
+  // several may be on the wire, as with MJPEG: waiting for each one's
+  // acknowledgement costs frames when the network takes longer than a frame.
+  const limit = format === 'h264' && dependentFrames ? windowFrames : 1;
+  if (busy || inFlight >= limit || !latest || !canvas || !context) return;
+  if (format === 'h264') {
+    if (!encoder || encoder.state !== 'configured') return;
+    // A camera faster than the computer's rate gives every other picture.
+    const now = performance.now();
+    const interval = intervalUs / 1000;
+    if (now < nextH264 - interval / 4) return;
+    nextH264 = Math.max(nextH264 + interval, now + interval / 2);
+  }
   const picture = latest;
   latest = null;
   busy = true;
@@ -257,8 +285,14 @@ function encodeOtherFormat() {
     if (format === 'h264' && encoder) {
       const frame = new VideoFrame(encoding, { timestamp });
       timestamp += intervalUs;
+      const now = performance.now();
+      const keyFrame = !dependentFrames || wantKey || now - lastKey >= keyEveryMs;
+      if (keyFrame) {
+        wantKey = false;
+        lastKey = now;
+      }
       try {
-        encoder.encode(frame, { keyFrame: true });
+        encoder.encode(frame, { keyFrame });
       } finally {
         frame.close();
       }
@@ -289,6 +323,8 @@ function stop() {
   if (encoder && encoder.state !== 'closed') encoder.close();
   encoder = null;
   parameterSets = null;
+  wantKey = true;
+  nextH264 = 0;
   release(latest);
   latest = null;
 }
@@ -321,6 +357,7 @@ self.onmessage = (event: MessageEvent<EncoderIn>) => {
       release(latest);
       latest = message.picture;
       void pumpJpeg();
+      if (format === 'h264') encodeOtherFormat();
       break;
     case 'window':
       windowFrames = message.frames;
@@ -329,6 +366,11 @@ self.onmessage = (event: MessageEvent<EncoderIn>) => {
     case 'ack':
       inFlight = Math.max(0, inFlight - 1);
       void pumpJpeg();
+      if (format === 'h264') encodeOtherFormat();
+      break;
+    case 'key':
+      dependentFrames = true;
+      wantKey = true;
       break;
   }
 };

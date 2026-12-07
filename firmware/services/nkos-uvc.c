@@ -11,23 +11,28 @@
  *
  * It answers the computer's video-streaming requests (probe/commit over the
  * formats and frames S03usbdev configured: MJPEG, H.264 and YUYV), queues
- * frames at the committed rate while the computer streams, and takes frames
- * from the application over a Unix socket. The application learns from the
- * same socket when the computer starts and stops streaming and in which
- * format, size and rate, so the browser's camera runs only while the computer
- * uses it. Without fresh frames of the right format and size the computer
- * gets a mid-grey picture.
+ * frames while the computer streams (MJPEG and YUYV at the committed rate,
+ * H.264 as they come), and takes frames from the application over a Unix
+ * socket. The application learns from the same socket when the computer
+ * starts and stops streaming and in which format, size and rate, so the
+ * browser's camera runs only while the computer uses it. Without fresh frames
+ * of the right format and size the computer gets a mid-grey picture.
  *
  * Socket protocol (/run/nkos-uvc.sock, stream, one client at a time):
  *   client -> nkos-uvc: frames, each a little-endian u32 length and then
  *                       mjpeg: a baseline JPEG,
- *                       h264:  an Annex B access unit with SPS, PPS and an
- *                              IDR picture (every frame stands alone: the
- *                              newest is sent, and repeated while none follows),
+ *                       h264:  an Annex B access unit, either a key frame
+ *                              (SPS, PPS and an IDR picture) or a frame that
+ *                              depends on the frames before it. Each goes to
+ *                              the computer once, in the order received; while
+ *                              the USB queue is full nothing more is read,
  *                       yuyv:  width * height * 2 bytes of YUYV 4:2:2,
  *                       always of exactly the streamed size;
  *   nkos-uvc -> client: lines "on FORMAT WIDTH HEIGHT INTERVAL_100NS" and
- *                       "off", the current state first.
+ *                       "off", the current state first, and "key": the next
+ *                       H.264 frame must be a key frame (after "on", after a
+ *                       frame that was dropped or lost on USB, and after grey).
+ *                       Until it comes, dependent frames are dropped.
  */
 #define _GNU_SOURCE
 #include <dirent.h>
@@ -70,13 +75,19 @@
  * spread over interval / service interval requests, and that many plus 32 are
  * queued at once. The DWC2 isochronous descriptor ring has 256 entries and
  * drops what does not fit. 1/30 s at 250 us is 134 + 32 requests, so this one
- * interval is used for H.264 and YUYV: at a slower committed rate the
- * frame goes out sooner and filler packets follow, and a frame larger than
- * 134 packets takes more of them.
+ * interval is used for YUYV: at a slower committed rate the frame goes out
+ * sooner and filler packets follow, and a frame larger than 134 packets takes
+ * more of them.
  */
 #define REQUEST_INTERVAL 333333
-/* MJPEG can use full packets and finish before the next camera picture. */
-#define JPEG_REQUEST_INTERVAL 50000
+/*
+ * MJPEG and H.264 use full packets and finish before the next camera picture.
+ * At 1/30 s every H.264 frame, however small, would take 33.5 ms on the bus,
+ * longer than a frame lasts at 30 frames per second.
+ */
+#define FAST_REQUEST_INTERVAL 50000
+/* A lost key-frame request is repeated while dependent frames keep coming. */
+#define KEY_RETRY_NS 500000000LL
 
 enum kind { MJPEG, H264, YUYV };
 static const char *const kind_name[] = { "mjpeg", "h264", "yuyv" };
@@ -127,6 +138,14 @@ static uint8_t *rx;
 static size_t rx_have, rx_need;
 static uint8_t rx_hdr[4];
 static size_t rx_hdr_have;
+
+/* H.264 goes out once and in order: a frame may depend on the one before. */
+static int rx_ready;         /* the whole frame in rx waits for a free buffer */
+static int need_key;         /* the chain is broken: only a key frame is taken */
+static int h264_live;        /* the client's pictures go out, not grey */
+static int64_t h264_ns;      /* when the last one was queued */
+static int64_t key_asked_ns; /* when "key" was last sent */
+static unsigned h264_frames, h264_keys, h264_lost, h264_asked;
 
 static void logmsg(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 static void logmsg(const char *fmt, ...)
@@ -482,13 +501,19 @@ static int sps_size(const uint8_t *rbsp, size_t n, unsigned *w, unsigned *h)
 	return 1;
 }
 
-/* An Annex B access unit of exactly w x h with an SPS and an IDR picture. */
-static int h264_ok(const uint8_t *p, size_t n, unsigned w, unsigned h)
+/*
+ * An Annex B access unit of exactly w x h: a key frame (an SPS and an IDR
+ * picture) or one that depends on earlier frames (slices of a non-IDR
+ * picture; its SPS, if it repeats one, is checked the same way).
+ */
+enum { H264_BAD, H264_KEY, H264_DELTA };
+
+static int h264_kind(const uint8_t *p, size_t n, unsigned w, unsigned h)
 {
-	int sps = 0, idr = 0;
+	int sps = 0, idr = 0, slice = 0;
 	size_t i = 0;
 	if (n < 4 || p[0] || p[1] || !(p[2] == 1 || (p[2] == 0 && p[3] == 1)))
-		return 0;
+		return H264_BAD;
 	while (i + 3 < n) {
 		/* the next start code */
 		if (!(p[i] == 0 && p[i + 1] == 0 && p[i + 2] == 1)) {
@@ -504,6 +529,10 @@ static int h264_ok(const uint8_t *p, size_t n, unsigned w, unsigned h)
 			unsigned type = p[s] & 0x1f;
 			if (type == 5)
 				idr = 1;
+			if (type == 1)
+				slice = 1;
+			if (type >= 2 && type <= 4)
+				return H264_BAD; /* data partitioning: no decoder here takes it */
 			if (type == 7 && !sps) {
 				uint8_t rbsp[256];
 				size_t k = 0;
@@ -518,13 +547,15 @@ static int h264_ok(const uint8_t *p, size_t n, unsigned w, unsigned h)
 				}
 				unsigned sw, sh;
 				if (!sps_size(rbsp, k, &sw, &sh) || sw != w || sh != h)
-					return 0;
+					return H264_BAD;
 				sps = 1;
 			}
 		}
 		i = e;
 	}
-	return sps && idr;
+	if (idr)
+		return sps && !slice ? H264_KEY : H264_BAD;
+	return slice ? H264_DELTA : H264_BAD;
 }
 
 /* ---- per format -------------------------------------------------------------- */
@@ -535,7 +566,7 @@ static int frame_ok(const uint8_t *p, size_t n)
 	case MJPEG:
 		return jpeg_ok(p, n, cur_w, cur_h);
 	case H264:
-		return h264_ok(p, n, cur_w, cur_h);
+		return h264_kind(p, n, cur_w, cur_h) != H264_BAD;
 	case YUYV:
 		return n == (size_t)cur_w * cur_h * 2;
 	}
@@ -581,8 +612,60 @@ static void client_state(void)
 	client_send(b);
 }
 
+static int queue_data(int i, const uint8_t *src, size_t len);
+
+/* The chain is broken here: a frame still waiting belongs to the old one. */
+static void ask_key(void)
+{
+	need_key = 1;
+	rx_ready = 0;
+	key_asked_ns = now_ns();
+	h264_asked++;
+	client_send("key\n");
+}
+
+/* Hand the waiting H.264 frame to the kernel once it has a free buffer. */
+static void h264_pump(void)
+{
+	if (!rx_ready)
+		return;
+	for (int i = 0; i < NBUFS; i++) {
+		if (!buf_free[i])
+			continue;
+		rx_ready = 0;
+		if (queue_data(i, rx, rx_need) < 0) {
+			ask_key();
+			return;
+		}
+		h264_live = 1;
+		h264_ns = now_ns();
+		h264_frames++;
+		return;
+	}
+}
+
+/* A whole H.264 frame is in rx. One that cannot go out breaks the chain. */
+static void h264_frame(void)
+{
+	int kind = rx_need <= buf_size ? h264_kind(rx, rx_need, cur_w, cur_h) : H264_BAD;
+	if (kind != H264_KEY && (need_key || kind == H264_BAD)) {
+		/* Frames encoded before the request arrived are still on the way. */
+		if (!need_key || now_ns() - key_asked_ns > KEY_RETRY_NS)
+			ask_key();
+		return;
+	}
+	if (kind == H264_KEY)
+		h264_keys++;
+	need_key = 0;
+	rx_ready = 1;
+	h264_pump();
+}
+
 static void client_read(void)
 {
+	/* The frame in rx goes out first; a client that left meanwhile is dropped. */
+	if (rx_ready)
+		goto drop;
 	for (;;) {
 		ssize_t r;
 		if (rx_hdr_have < 4) {
@@ -613,7 +696,13 @@ static void client_read(void)
 		/* Dropped, never truncated: a frame that does not fit or does not
 		 * match the streamed format and size would break the computer's
 		 * decoder. */
-		if (streaming && rx_need <= buf_size && frame_ok(rx, rx_need)) {
+		if (streaming && cur_kind == H264) {
+			h264_frame();
+			if (cfd < 0)
+				return;
+			if (rx_ready)
+				return; /* reading goes on when the frame is queued */
+		} else if (streaming && rx_need <= buf_size && frame_ok(rx, rx_need)) {
 			uint8_t *t = latest;
 			latest = rx;
 			rx = t;
@@ -625,6 +714,8 @@ drop:
 	close(cfd);
 	cfd = -1;
 	rx_hdr_have = 0;
+	rx_ready = 0;
+	need_key = 1;
 }
 
 static void client_accept(void)
@@ -637,7 +728,11 @@ static void client_accept(void)
 	cfd = c;
 	rx_hdr_have = 0;
 	latest_len = 0;
+	rx_ready = 0;
+	need_key = 1; /* a new client starts with a key frame */
 	client_state();
+	if (streaming && cur_kind == H264)
+		ask_key();
 }
 
 /* ---- streaming control ----------------------------------------------------- */
@@ -691,7 +786,7 @@ static int set_format(void)
 		return -1;
 	}
 	struct v4l2_streamparm sp = { .type = V4L2_BUF_TYPE_VIDEO_OUTPUT };
-	sp.parm.output.timeperframe.numerator = F->kind == MJPEG ? JPEG_REQUEST_INTERVAL : REQUEST_INTERVAL;
+	sp.parm.output.timeperframe.numerator = F->kind == YUYV ? REQUEST_INTERVAL : FAST_REQUEST_INTERVAL;
 	sp.parm.output.timeperframe.denominator = 10000000;
 	if (ioctl(vfd, VIDIOC_S_PARM, &sp) < 0) {
 		logmsg("S_PARM: %s", strerror(errno));
@@ -822,18 +917,12 @@ static void free_buffers(void)
 	ioctl(vfd, VIDIOC_REQBUFS, &rb);
 }
 
-static int queue_buffer(int i)
+static int queue_data(int i, const uint8_t *src, size_t len)
 {
-	const uint8_t *src = grey;
-	size_t len = grey_len;
-	if (latest_len && now_ns() - latest_ns < STALE_NS) {
-		src = latest;
-		len = latest_len;
-	}
 	memcpy(bufs[i], src, len);
 	struct v4l2_buffer b = { .index = (unsigned)i, .type = V4L2_BUF_TYPE_VIDEO_OUTPUT, .memory = V4L2_MEMORY_MMAP };
 	b.bytesused = (unsigned)len;
-	if (cur_kind == MJPEG) {
+	if (cur_kind != YUYV) {
 		int64_t ns = now_ns();
 		b.timestamp.tv_sec = ns / 1000000000LL;
 		b.timestamp.tv_usec = ns % 1000000000LL / 1000;
@@ -847,6 +936,14 @@ static int queue_buffer(int i)
 	return 0;
 }
 
+/* The newest MJPEG or YUYV frame, or grey; for H.264 always grey. */
+static int queue_buffer(int i)
+{
+	if (latest_len && now_ns() - latest_ns < STALE_NS)
+		return queue_data(i, latest, latest_len);
+	return queue_data(i, grey, grey_len);
+}
+
 static void stream_off(void)
 {
 	if (!streaming)
@@ -858,7 +955,12 @@ static void stream_off(void)
 	timerfd_settime(tfd, 0, &its, NULL);
 	streaming = 0;
 	latest_len = 0;
-	logmsg("stream off");
+	rx_ready = 0;
+	if (cur_kind == H264)
+		logmsg("stream off: %u H.264 frames, %u key; %u lost on USB, %u key requests", h264_frames, h264_keys,
+		       h264_lost, h264_asked);
+	else
+		logmsg("stream off");
 	client_state();
 }
 
@@ -897,7 +999,10 @@ static void stream_on(void)
 	}
 	streaming = 1;
 	latest_len = 0;
-	for (int i = 0; i < (cur_kind == MJPEG ? 1 : NBUFS); i++)
+	rx_ready = h264_live = 0;
+	need_key = 1;
+	h264_frames = h264_keys = h264_lost = h264_asked = 0;
+	for (int i = 0; i < (cur_kind == YUYV ? NBUFS : 1); i++)
 		queue_buffer(i);
 	int type = V4L2_BUF_TYPE_VIDEO_OUTPUT;
 	if (ioctl(vfd, VIDIOC_STREAMON, &type) < 0) {
@@ -919,6 +1024,8 @@ static void stream_on(void)
 	}
 	logmsg("stream on %s %ux%u, %u us per frame", kind_name[cur_kind], cur_w, cur_h, cur_interval / 10);
 	client_state();
+	if (cur_kind == H264)
+		ask_key();
 }
 
 static void dequeue_all(void)
@@ -926,10 +1033,18 @@ static void dequeue_all(void)
 	for (;;) {
 		struct v4l2_buffer b = { .type = V4L2_BUF_TYPE_VIDEO_OUTPUT, .memory = V4L2_MEMORY_MMAP };
 		if (ioctl(vfd, VIDIOC_DQBUF, &b) < 0)
-			return;
+			break;
 		if (b.index < NBUFS)
 			buf_free[b.index] = 1;
+		/* A missed isochronous transfer: the kernel marks the frame bad
+		 * and the computer drops it, and with it what depends on it. */
+		if ((b.flags & V4L2_BUF_FLAG_ERROR) && streaming && cur_kind == H264) {
+			h264_lost++;
+			if (!need_key)
+				ask_key();
+		}
 	}
+	h264_pump();
 }
 
 static void tick(void)
@@ -939,6 +1054,16 @@ static void tick(void)
 	if (read(tfd, &n, sizeof(n)) < 0 || !streaming || cur_kind == MJPEG)
 		return;
 	dequeue_all();
+	if (cur_kind == H264) {
+		if (h264_live && now_ns() - h264_ns < STALE_NS)
+			return;
+		/* No pictures from the client: grey at the committed rate, and
+		 * its next picture must be a key frame. */
+		if (h264_live) {
+			h264_live = 0;
+			ask_key();
+		}
+	}
 	for (int i = 0; i < NBUFS; i++)
 		if (buf_free[i]) {
 			queue_buffer(i);
@@ -1222,7 +1347,7 @@ static int run(void)
 			{ .fd = vfd, .events = POLLPRI | POLLOUT },
 			{ .fd = tfd, .events = POLLIN },
 			{ .fd = lfd, .events = POLLIN },
-			{ .fd = cfd, .events = POLLIN },
+			{ .fd = cfd, .events = rx_ready ? 0 : POLLIN },
 		};
 		if (!streaming)
 			p[0].events = POLLPRI;

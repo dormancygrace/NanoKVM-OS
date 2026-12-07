@@ -217,12 +217,15 @@ applications that ask for one of them find it:
 
 The USB link carries 4 MB/s, so uncompressed sizes stop where a frame no longer
 fits at that rate. The browser scales and crops its camera picture to the size
-the application asked for. H.264 frames are all key frames, each with its
-sequence and picture parameter sets, so an application can start decoding at
-any frame; a browser that cannot encode H.264 shows a message and the
-computer gets the grey picture instead. Windows keeps the camera name it saw
-first for a device: a computer that saw the webcam under an earlier name keeps
-showing that name until the device is removed in Device Manager.
+the application asked for. An H.264 stream starts with a key frame that
+carries its sequence and picture parameter sets; the frames after it depend on
+the ones before, as in any camera's H.264. Another key frame follows every two
+seconds, and at once when NanoKVM drops a frame or the USB controller reports
+one lost, so a damaged picture heals within two seconds. A browser that cannot
+encode H.264 shows a message and the computer gets the grey picture instead.
+Windows keeps the camera name it saw first for a device: a computer that saw
+the webcam under an earlier name keeps showing that name until the device is
+removed in Device Manager.
 
 In the remote desktop, an administrator turns on **Webcam > Send this
 browser's camera and microphone** and picks the camera and the microphone;
@@ -240,6 +243,9 @@ the browser adjusts JPEG quality to the available bandwidth at the requested
 frame rate. At 1920×1080 and 30 fps its USB budget is about 107 kB per picture.
 It can send up to four frames awaiting acknowledgement. If the link fills,
 the encoder works from the newest camera picture when a slot opens.
+H.264 is encoded at an eighth of a bit per pixel, at most 8 Mbit/s, and every
+frame is forwarded once, in order; while USB is busy the browser waits and
+then encodes the newest camera picture.
 Browsers allow the camera only on HTTPS pages. Chromium-based browsers keep
 the full frame rate while the tab is in the background or the window is
 covered; other browsers may send fewer frames then.

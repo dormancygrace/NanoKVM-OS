@@ -248,6 +248,10 @@ export const useUsbWebcam = (admin: boolean) => {
           post(s, { type: 'ack' });
           return;
         }
+        if (data === 'key') {
+          post(s, { type: 'key' });
+          return;
+        }
         if (data === 'off') {
           s.requested = undefined;
           stopCamera(s);

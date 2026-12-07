@@ -206,7 +206,7 @@ before relying on the add-on.
 ## Versions and upstream reference
 
 The add-on has its own Cargo/APK version. `upstream.json` records the audited
-RustDesk 1.5.3 protocol reference and exact source commits; it is embedded in
+RustDesk 1.5.4 protocol reference and exact source commits; it is embedded in
 the daemon and installed alongside it so the UI follows the installed package.
 This is a partial protocol endpoint, not a full RustDesk fork.
 The protocol additions of 1.5.1 are optional. Trusted-device v2 credentials,

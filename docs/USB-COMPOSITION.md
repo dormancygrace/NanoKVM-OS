@@ -206,17 +206,21 @@ install. The microphone is part of the **NanoKVM Audio** function, which also
 holds the speaker when **Audio** is on, so the computer shows one audio device
 with both directions. The webcam uses two isochronous IN endpoints, one for
 the picture and one for the sound: the default KVM preset plus the webcam uses
-6 IN / 4 OUT. The camera offers the three formats common USB cameras offer, so
-applications that ask for one of them find it:
+6 IN / 4 OUT. The camera offers two compressed formats:
 
 | Format | Sizes | Frame rates |
 |--------|-------|-------------|
 | MJPEG (default) | 1920x1080, 1280x720, 960x540, 800x600, 640x480, 640x360, 424x240, 320x240, 320x180, 160x120 | 30, 25, 20, 15, 10, 5 |
 | H.264 | the same sizes | 30, 25, 20, 15, 10, 5 |
-| YUY2 (uncompressed) | 1280x720 at 1; 640x480 and 640x360 at 5; 424x240 at 5 to 15; 320x240 at 5 to 20; 320x180 and 160x120 at 5 to 30 | as listed |
 
-The USB link carries 4 MB/s, so uncompressed sizes stop where a frame no longer
-fits at that rate. The browser scales and crops its camera picture to the size
+The USB link carries 4 MB/s. Both formats remain compressed from the browser
+through the network and USB: NanoKVM forwards each frame without decoding or
+re-encoding it. The application on the computer chooses MJPEG or H.264; YUY2
+is not advertised. Host software must accept one of these formats or decode
+the compressed stream on the computer. On an existing gadget, applying the
+composition again removes its old YUY2 descriptor.
+
+The browser scales and crops its camera picture to the size
 the application asked for. An H.264 stream starts with a key frame that
 carries its sequence and picture parameter sets; the frames after it depend on
 the ones before, as in any camera's H.264. Another key frame follows every two
@@ -439,7 +443,7 @@ not included below.
 | CDC ACM serial | 2 | 1 | Bulk data plus notification IN endpoint |
 | USB printer | 2 | 2 | Two IPP-over-USB interfaces sharing one browser receiver |
 | USB audio (UAC1) | 0 | 1 | Adaptive speaker, host volume and mute on endpoint zero |
-| Webcam (UVC + UAC1 microphone) | 2 | 0 | Isochronous MJPEG, H.264 or YUY2 stream, one 1024-byte packet every 250 µs (4 MB/s), no interrupt endpoint, controls on endpoint zero; adaptive isochronous 48 kHz mono microphone in the audio function, no controls |
+| Webcam (UVC + UAC1 microphone) | 2 | 0 | Isochronous MJPEG or H.264 stream, one 1024-byte packet every 250 µs (4 MB/s), no interrupt endpoint, controls on endpoint zero; adaptive isochronous 48 kHz mono microphone in the audio function, no controls |
 
 The normal HID + network + disk composition consumes `6 IN / 5 OUT` and is
 already at the configured IN-FIFO limit. HID + disk + serial also consumes

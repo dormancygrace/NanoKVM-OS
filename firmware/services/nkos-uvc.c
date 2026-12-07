@@ -10,13 +10,13 @@
  * process restarts it if it ever dies.
  *
  * It answers the computer's video-streaming requests (probe/commit over the
- * formats and frames S03usbdev configured: MJPEG, H.264 and YUYV), queues
- * frames while the computer streams (MJPEG and YUYV at the committed rate,
- * H.264 as they come), and takes frames from the application over a Unix
- * socket. The application learns from the same socket when the computer
- * starts and stops streaming and in which format, size and rate, so the
- * browser's camera runs only while the computer uses it. Without fresh frames
- * of the right format and size the computer gets a mid-grey picture.
+ * formats and frames S03usbdev configured: MJPEG and H.264), queues frames
+ * while the computer streams (MJPEG at the committed rate, H.264 as they
+ * come), and takes frames from the application over a Unix socket. The
+ * application learns from the same socket when the computer starts and stops
+ * streaming and in which format, size and rate, so the browser's camera runs
+ * only while the computer uses it. Without fresh frames of the right format
+ * and size the computer gets a mid-grey picture.
  *
  * Socket protocol (/run/nkos-uvc.sock, stream, one client at a time):
  *   client -> nkos-uvc: frames, each a little-endian u32 length and then
@@ -26,7 +26,6 @@
  *                              depends on the frames before it. Each goes to
  *                              the computer once, in the order received; while
  *                              the USB queue is full nothing more is read,
- *                       yuyv:  width * height * 2 bytes of YUYV 4:2:2,
  *                       always of exactly the streamed size;
  *   nkos-uvc -> client: lines "on FORMAT WIDTH HEIGHT INTERVAL_100NS" and
  *                       "off", the current state first, and "key": the next
@@ -65,7 +64,7 @@
 #define READY_PATH "/run/nkos-uvc/ready"
 #define FUNC_DIR "/sys/kernel/config/usb_gadget/g0/functions/uvc.0"
 #define NBUFS 4
-#define MAX_FORMATS 4
+#define MAX_FORMATS 2
 #define MAX_FRAMES 16 /* per format */
 #define MAX_INTERVALS 8
 #define MAX_FRAME (4u << 20)
@@ -74,23 +73,18 @@
  * f_uvc sizes its requests from the interval VIDIOC_S_PARM sets: a frame is
  * spread over interval / service interval requests, and that many plus 32 are
  * queued at once. The DWC2 isochronous descriptor ring has 256 entries and
- * drops what does not fit. 1/30 s at 250 us is 134 + 32 requests, so this one
- * interval is used for YUYV: at a slower committed rate the frame goes out
- * sooner and filler packets follow, and a frame larger than 134 packets takes
- * more of them.
+ * drops what does not fit. 5 ms at 250 us is 20 + 32 requests, whatever rate
+ * the computer committed: frames go out in full packets and finish before the
+ * next camera picture, and a larger frame takes more requests. At 1/30 s
+ * every frame, however small, would take 33.5 ms on the bus, longer than a
+ * frame lasts at 30 frames per second.
  */
-#define REQUEST_INTERVAL 333333
-/*
- * MJPEG and H.264 use full packets and finish before the next camera picture.
- * At 1/30 s every H.264 frame, however small, would take 33.5 ms on the bus,
- * longer than a frame lasts at 30 frames per second.
- */
-#define FAST_REQUEST_INTERVAL 50000
+#define REQUEST_INTERVAL 50000
 /* A lost key-frame request is repeated while dependent frames keep coming. */
 #define KEY_RETRY_NS 500000000LL
 
-enum kind { MJPEG, H264, YUYV };
-static const char *const kind_name[] = { "mjpeg", "h264", "yuyv" };
+enum kind { MJPEG, H264 };
+static const char *const kind_name[] = { "mjpeg", "h264" };
 
 struct frame {
 	unsigned width, height;
@@ -456,7 +450,7 @@ static int sps_size(const uint8_t *rbsp, size_t n, unsigned *w, unsigned *h)
 					continue;
 				int last = 8, next = 8;
 				for (unsigned j = 0; j < (i < 6 ? 16u : 64u) && next; j++) {
-					next = (last + get_se(&r) + 256) % 256;
+					next = (int)(((int64_t)last + get_se(&r) + 256) % 256);
 					last = next ? next : last;
 				}
 			}
@@ -494,10 +488,10 @@ static int sps_size(const uint8_t *rbsp, size_t n, unsigned *w, unsigned *h)
 	unsigned ux = array_type == 1 || array_type == 2 ? 2 : 1;
 	unsigned uy = (array_type == 1 ? 2 : 1) * (2 - frame_mbs_only);
 	uint64_t fw = (uint64_t)mw * 16, fh = (uint64_t)mh * 16 * (2 - frame_mbs_only);
-	if ((uint64_t)ux * (cl + cr) >= fw || (uint64_t)uy * (ct + cb) >= fh)
+	if ((uint64_t)ux * ((uint64_t)cl + cr) >= fw || (uint64_t)uy * ((uint64_t)ct + cb) >= fh)
 		return 0;
-	*w = (unsigned)(fw - (uint64_t)ux * (cl + cr));
-	*h = (unsigned)(fh - (uint64_t)uy * (ct + cb));
+	*w = (unsigned)(fw - (uint64_t)ux * ((uint64_t)cl + cr));
+	*h = (unsigned)(fh - (uint64_t)uy * ((uint64_t)ct + cb));
 	return 1;
 }
 
@@ -567,8 +561,6 @@ static int frame_ok(const uint8_t *p, size_t n)
 		return jpeg_ok(p, n, cur_w, cur_h);
 	case H264:
 		return h264_kind(p, n, cur_w, cur_h) != H264_BAD;
-	case YUYV:
-		return n == (size_t)cur_w * cur_h * 2;
 	}
 	return 0;
 }
@@ -582,9 +574,6 @@ static size_t make_placeholder(uint8_t *o)
 		return make_grey(o, cur_w, cur_h);
 	case H264:
 		return make_grey_h264(o, scratch, cur_w, cur_h);
-	case YUYV: /* Y, U, Y, V all 128 */
-		memset(o, 0x80, (size_t)cur_w * cur_h * 2);
-		return (size_t)cur_w * cur_h * 2;
 	}
 	return 0;
 }
@@ -786,7 +775,7 @@ static int set_format(void)
 		return -1;
 	}
 	struct v4l2_streamparm sp = { .type = V4L2_BUF_TYPE_VIDEO_OUTPUT };
-	sp.parm.output.timeperframe.numerator = F->kind == YUYV ? REQUEST_INTERVAL : FAST_REQUEST_INTERVAL;
+	sp.parm.output.timeperframe.numerator = REQUEST_INTERVAL;
 	sp.parm.output.timeperframe.denominator = 10000000;
 	if (ioctl(vfd, VIDIOC_S_PARM, &sp) < 0) {
 		logmsg("S_PARM: %s", strerror(errno));
@@ -922,11 +911,9 @@ static int queue_data(int i, const uint8_t *src, size_t len)
 	memcpy(bufs[i], src, len);
 	struct v4l2_buffer b = { .index = (unsigned)i, .type = V4L2_BUF_TYPE_VIDEO_OUTPUT, .memory = V4L2_MEMORY_MMAP };
 	b.bytesused = (unsigned)len;
-	if (cur_kind != YUYV) {
-		int64_t ns = now_ns();
-		b.timestamp.tv_sec = ns / 1000000000LL;
-		b.timestamp.tv_usec = ns % 1000000000LL / 1000;
-	}
+	int64_t ns = now_ns();
+	b.timestamp.tv_sec = ns / 1000000000LL;
+	b.timestamp.tv_usec = ns % 1000000000LL / 1000;
 	b.field = V4L2_FIELD_NONE;
 	if (ioctl(vfd, VIDIOC_QBUF, &b) < 0) {
 		logmsg("QBUF: %s", strerror(errno));
@@ -936,7 +923,7 @@ static int queue_data(int i, const uint8_t *src, size_t len)
 	return 0;
 }
 
-/* The newest MJPEG or YUYV frame, or grey; for H.264 always grey. */
+/* The newest MJPEG frame, or grey; for H.264 always grey. */
 static int queue_buffer(int i)
 {
 	if (latest_len && now_ns() - latest_ns < STALE_NS)
@@ -1002,8 +989,7 @@ static void stream_on(void)
 	rx_ready = h264_live = 0;
 	need_key = 1;
 	h264_frames = h264_keys = h264_lost = h264_asked = 0;
-	for (int i = 0; i < (cur_kind == YUYV ? NBUFS : 1); i++)
-		queue_buffer(i);
+	queue_buffer(0);
 	int type = V4L2_BUF_TYPE_VIDEO_OUTPUT;
 	if (ioctl(vfd, VIDIOC_STREAMON, &type) < 0) {
 		logmsg("STREAMON: %s", strerror(errno));
@@ -1051,18 +1037,16 @@ static void tick(void)
 {
 	uint64_t n;
 	jpeg_alarm = 0;
-	if (read(tfd, &n, sizeof(n)) < 0 || !streaming || cur_kind == MJPEG)
+	if (read(tfd, &n, sizeof(n)) < 0 || !streaming || cur_kind != H264)
 		return;
 	dequeue_all();
-	if (cur_kind == H264) {
-		if (h264_live && now_ns() - h264_ns < STALE_NS)
-			return;
-		/* No pictures from the client: grey at the committed rate, and
-		 * its next picture must be a key frame. */
-		if (h264_live) {
-			h264_live = 0;
-			ask_key();
-		}
+	if (h264_live && now_ns() - h264_ns < STALE_NS)
+		return;
+	/* No pictures from the client: grey at the committed rate, and its
+	 * next picture must be a key frame. */
+	if (h264_live) {
+		h264_live = 0;
+		ask_key();
 	}
 	for (int i = 0; i < NBUFS; i++)
 		if (buf_free[i]) {
@@ -1158,8 +1142,6 @@ static int load_formats(void)
 			F->kind = MJPEG;
 		else if (fd.pixelformat == V4L2_PIX_FMT_H264)
 			F->kind = H264;
-		else if (fd.pixelformat == V4L2_PIX_FMT_YUYV)
-			F->kind = YUYV;
 		else {
 			logmsg("format %u: unknown pixel format %08x", k + 1, fd.pixelformat);
 			return -1;

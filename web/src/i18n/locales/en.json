@@ -64,7 +64,7 @@
       "camera": "The camera could not be opened. Choose another camera or close the application using it.",
       "connection": "Webcam connection lost. Reconnecting.",
       "taken": "Another browser is sending its camera now.",
-      "h264": "This browser cannot encode H.264, so the computer sees grey. Choose MJPEG or YUY2 in the application."
+      "h264": "This browser cannot encode H.264, so the computer sees grey. Choose MJPEG in the application."
     }
   },
   "microphone": {
@@ -1966,7 +1966,7 @@
         },
         "webcam": {
           "title": "Webcam",
-          "description": "Present this browser's camera and microphone to the connected computer as a USB camera (MJPEG, H.264 or YUY2, up to 1920x1080) and a microphone (48 kHz mono)"
+          "description": "Present this browser's camera and microphone to the connected computer as a USB camera (MJPEG or H.264, up to 1920x1080) and a microphone (48 kHz mono)"
         }
       },
       "storageIdentity": {

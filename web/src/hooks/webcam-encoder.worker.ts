@@ -1,11 +1,11 @@
 // The encoder of the webcam for the computer (useUsbWebcam). It keeps the
 // newest camera picture the page hands over and encodes one at the rate the
 // computer chose, as soon as the previous frame is through, in the format the
-// computer chose: MJPEG, H.264 or YUYV. A worker, because a page encodes
+// computer chose: MJPEG or H.264. A worker, because a page encodes
 // canvases only when it gets to render, about once a second while its window
 // is covered or another tab is in front.
 
-export type WebcamFormat = 'mjpeg' | 'h264' | 'yuyv';
+export type WebcamFormat = 'mjpeg' | 'h264';
 
 export type EncoderIn =
   | {
@@ -69,7 +69,7 @@ function send(data: ArrayBuffer) {
   inFlight++;
   const out: EncoderOut = { type: 'frame', generation, data };
   self.postMessage(out, { transfer: [data] });
-  if (format === 'h264') encodeOtherFormat();
+  if (format === 'h264') encodeH264();
 }
 
 // The part of the picture with the frame's aspect ratio, centred.
@@ -121,27 +121,6 @@ function withParameterSets(unit: Uint8Array): Uint8Array {
   out.set(parameterSets);
   out.set(unit, parameterSets.length);
   return out;
-}
-
-// BT.601 limited range, the colours of a USB camera; one U and V per pixel pair.
-function toYuyv(rgba: Uint8ClampedArray, w: number, h: number): ArrayBuffer {
-  const out = new Uint8Array(w * h * 2);
-  for (let i = 0, o = 0; i < w * h * 4; i += 8, o += 4) {
-    const r0 = rgba[i],
-      g0 = rgba[i + 1],
-      b0 = rgba[i + 2];
-    const r1 = rgba[i + 4],
-      g1 = rgba[i + 5],
-      b1 = rgba[i + 6];
-    const r = r0 + r1,
-      g = g0 + g1,
-      b = b0 + b1;
-    out[o] = ((66 * r0 + 129 * g0 + 25 * b0 + 128) >> 8) + 16;
-    out[o + 1] = ((-38 * r - 74 * g + 112 * b + 256) >> 9) + 128;
-    out[o + 2] = ((66 * r1 + 129 * g1 + 25 * b1 + 128) >> 8) + 16;
-    out[o + 3] = ((112 * r - 94 * g - 18 * b + 256) >> 9) + 128;
-  }
-  return out.buffer;
 }
 
 function failH264() {
@@ -256,20 +235,18 @@ async function pumpJpeg() {
   }
 }
 
-function encodeOtherFormat() {
+function encodeH264() {
   // Dependent frames arrive in order and none is replaced on the way, so
   // several may be on the wire, as with MJPEG: waiting for each one's
   // acknowledgement costs frames when the network takes longer than a frame.
-  const limit = format === 'h264' && dependentFrames ? windowFrames : 1;
+  const limit = dependentFrames ? windowFrames : 1;
   if (busy || inFlight >= limit || !latest || !canvas || !context) return;
-  if (format === 'h264') {
-    if (!encoder || encoder.state !== 'configured') return;
-    // A camera faster than the computer's rate gives every other picture.
-    const now = performance.now();
-    const interval = intervalUs / 1000;
-    if (now < nextH264 - interval / 4) return;
-    nextH264 = Math.max(nextH264 + interval, now + interval / 2);
-  }
+  if (!encoder || encoder.state !== 'configured') return;
+  // A camera faster than the computer's rate gives every other picture.
+  const now = performance.now();
+  const interval = intervalUs / 1000;
+  if (now < nextH264 - interval / 4) return;
+  nextH264 = Math.max(nextH264 + interval, now + interval / 2);
   const picture = latest;
   latest = null;
   busy = true;
@@ -282,30 +259,20 @@ function encodeOtherFormat() {
     return;
   }
   try {
-    if (format === 'h264' && encoder) {
-      const frame = new VideoFrame(encoding, { timestamp });
-      timestamp += intervalUs;
-      const now = performance.now();
-      const keyFrame = !dependentFrames || wantKey || now - lastKey >= keyEveryMs;
-      if (keyFrame) {
-        wantKey = false;
-        lastKey = now;
-      }
-      try {
-        encoder.encode(frame, { keyFrame });
-      } finally {
-        frame.close();
-      }
-      return;
+    const frame = new VideoFrame(encoding, { timestamp });
+    timestamp += intervalUs;
+    const keyFrame = !dependentFrames || wantKey || now - lastKey >= keyEveryMs;
+    if (keyFrame) {
+      wantKey = false;
+      lastKey = now;
     }
-    if (format === 'yuyv') {
-      const image = context.getImageData(0, 0, encoding.width, encoding.height);
-      send(toYuyv(image.data, encoding.width, encoding.height));
-      return;
+    try {
+      encoder.encode(frame, { keyFrame });
+    } finally {
+      frame.close();
     }
   } catch {
-    if (format === 'h264') failH264();
-    else busy = false;
+    failH264();
   }
 }
 
@@ -337,13 +304,15 @@ self.onmessage = (event: MessageEvent<EncoderIn>) => {
       generation = message.generation;
       format = message.format;
       canvas = new OffscreenCanvas(message.width, message.height);
-      context = canvas.getContext('2d', { alpha: false, willReadFrequently: format === 'yuyv' });
+      context = canvas.getContext('2d', { alpha: false });
       quality = message.quality;
       jpegQuality = quality;
       intervalUs = Math.round(message.intervalMs * 1000);
       timestamp = 0;
-      if (format !== 'mjpeg') timer = setInterval(encodeOtherFormat, message.intervalMs);
-      if (format === 'h264') void startH264(canvas, Math.round(1000 / message.intervalMs));
+      if (format === 'h264') {
+        timer = setInterval(encodeH264, message.intervalMs);
+        void startH264(canvas, Math.round(1000 / message.intervalMs));
+      }
       break;
     }
     case 'stop':
@@ -357,7 +326,7 @@ self.onmessage = (event: MessageEvent<EncoderIn>) => {
       release(latest);
       latest = message.picture;
       void pumpJpeg();
-      if (format === 'h264') encodeOtherFormat();
+      if (format === 'h264') encodeH264();
       break;
     case 'window':
       windowFrames = message.frames;
@@ -366,7 +335,7 @@ self.onmessage = (event: MessageEvent<EncoderIn>) => {
     case 'ack':
       inFlight = Math.max(0, inFlight - 1);
       void pumpJpeg();
-      if (format === 'h264') encodeOtherFormat();
+      if (format === 'h264') encodeH264();
       break;
     case 'key':
       dependentFrames = true;

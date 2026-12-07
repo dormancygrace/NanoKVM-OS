@@ -38,6 +38,7 @@ type Session = {
   socket: WebSocket;
   // Encodes the frames (webcam-encoder.worker.ts); the page only hands over pictures.
   encoder: Worker;
+  requested?: Stream;
   stream?: MediaStream;
   reader?: ReadableStreamDefaultReader<VideoFrame>;
   video?: HTMLVideoElement;
@@ -77,7 +78,6 @@ export const useUsbWebcam = (admin: boolean) => {
   const [error, setError] = useState<WebcamError | ''>('');
   const session = useRef<Session | undefined>(undefined);
   const deviceRef = useRef(deviceId);
-  deviceRef.current = deviceId;
 
   useEffect(() => {
     try {
@@ -129,6 +129,7 @@ export const useUsbWebcam = (admin: boolean) => {
     async (s: Session, { format, width, height, fps }: Stream) => {
       stopCamera(s);
       const generation = s.generation;
+      setError('');
       let stream: MediaStream;
       try {
         stream = await navigator.mediaDevices.getUserMedia({
@@ -154,25 +155,29 @@ export const useUsbWebcam = (admin: boolean) => {
       s.stream = stream;
       setError('');
       const intervalMs = Math.max(1000 / fps, 10);
-      post(s, { type: 'start', format, width, height, intervalMs, quality });
+      post(s, { type: 'start', generation, format, width, height, intervalMs, quality });
       const track = stream.getVideoTracks()[0];
       if (trackProcessor && track) {
-        const reader = new trackProcessor({ track }).readable.getReader();
-        s.reader = reader;
-        for (;;) {
-          let next: ReadableStreamReadResult<VideoFrame>;
-          try {
-            next = await reader.read();
-          } catch {
-            return;
+        try {
+          const reader = new trackProcessor({ track }).readable.getReader();
+          s.reader = reader;
+          for (;;) {
+            const next = await reader.read();
+            if (next.done) break;
+            if (generation !== s.generation) {
+              next.value.close();
+              return;
+            }
+            post(s, { type: 'picture', picture: next.value }, [next.value]);
           }
-          if (next.done) return;
-          if (generation !== s.generation) {
-            next.value.close();
-            return;
-          }
-          post(s, { type: 'picture', picture: next.value }, [next.value]);
+        } catch {
+          // A reader can fail to open, or its camera can disappear while reading.
         }
+        if (generation === s.generation) {
+          stopCamera(s);
+          setError('camera');
+        }
+        return;
       }
       const video = document.createElement('video');
       video.muted = true;
@@ -221,8 +226,16 @@ export const useUsbWebcam = (admin: boolean) => {
       const s: Session = { socket, encoder: new EncoderWorker(), generation: 0 };
       session.current = s;
       s.encoder.onmessage = ({ data }: MessageEvent<EncoderOut>) => {
-        if (data.type === 'unsupported') setError('h264');
-        else if (socket.readyState === WebSocket.OPEN) socket.send(data.data);
+        if (session.current !== s) return;
+        if (data.generation !== s.generation) {
+          // A discarded frame will never receive a credit from the server.
+          if (data.type === 'frame') post(s, { type: 'ack' });
+          return;
+        }
+        if (data.type === 'unsupported') {
+          stopCamera(s);
+          setError('h264');
+        } else if (socket.readyState === WebSocket.OPEN) socket.send(data.data);
       };
       socket.onmessage = ({ data }: MessageEvent<string | ArrayBuffer>) => {
         if (typeof data !== 'string') return;
@@ -236,7 +249,9 @@ export const useUsbWebcam = (admin: boolean) => {
           return;
         }
         if (data === 'off') {
+          s.requested = undefined;
           stopCamera(s);
+          setError('');
           setState({ kind: 'idle' });
           return;
         }
@@ -248,6 +263,7 @@ export const useUsbWebcam = (admin: boolean) => {
           height: +on[3],
           fps: Math.round(10_000_000 / Math.max(+on[4], 1))
         };
+        s.requested = stream;
         setState({ kind: 'streaming', ...stream });
         void startCamera(s, stream);
       };
@@ -284,20 +300,20 @@ export const useUsbWebcam = (admin: boolean) => {
     };
   }, [available, wanted, preferred, startCamera, stopCamera]);
 
-  // A different camera while streaming: reopen at the same size and rate.
-  useEffect(() => {
+  const selectDevice = (id: string) => {
+    if (deviceRef.current === id) return;
+    deviceRef.current = id;
+    setDeviceId(id);
     const s = session.current;
-    if (s?.stream && state.kind === 'streaming') void startCamera(s, state);
-    // Only a change of camera restarts it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [deviceId]);
+    if (s?.requested) void startCamera(s, s.requested);
+  };
 
   return {
     available,
     wanted,
     setWanted,
     deviceId,
-    setDeviceId,
+    setDeviceId: selectDevice,
     devices,
     listDevices,
     state,

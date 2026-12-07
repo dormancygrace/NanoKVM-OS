@@ -10,6 +10,7 @@ export type WebcamFormat = 'mjpeg' | 'h264' | 'yuyv';
 export type EncoderIn =
   | {
       type: 'start';
+      generation: number;
       format: WebcamFormat;
       width: number;
       height: number;
@@ -21,8 +22,11 @@ export type EncoderIn =
   | { type: 'ack' }
   | { type: 'window'; frames: number };
 
-export type EncoderOut = { type: 'frame'; data: ArrayBuffer | Blob } | { type: 'unsupported' };
+export type EncoderOut =
+  | { type: 'frame'; generation: number; data: ArrayBuffer | Blob }
+  | { type: 'unsupported'; generation: number };
 
+let generation = 0;
 let format: WebcamFormat = 'mjpeg';
 let canvas: OffscreenCanvas | null = null;
 let context: OffscreenCanvasRenderingContext2D | null = null;
@@ -50,7 +54,7 @@ function release(picture: VideoFrame | ImageBitmap | null) {
 function send(data: ArrayBuffer) {
   busy = false;
   inFlight++;
-  const out: EncoderOut = { type: 'frame', data };
+  const out: EncoderOut = { type: 'frame', generation, data };
   self.postMessage(out, { transfer: [data] });
 }
 
@@ -126,7 +130,17 @@ function toYuyv(rgba: Uint8ClampedArray, w: number, h: number): ArrayBuffer {
   return out.buffer;
 }
 
-async function startH264(width: number, height: number, fps: number) {
+function failH264() {
+  stop();
+  self.postMessage({ type: 'unsupported', generation } satisfies EncoderOut);
+}
+
+async function startH264(surface: OffscreenCanvas, fps: number) {
+  if (typeof VideoEncoder === 'undefined') {
+    failH264();
+    return;
+  }
+  const { width, height } = surface;
   // All-intra: a frame never needs the one before it. Within the 4 MB/s of
   // the link at the frame rate, at most 24 Mbit/s.
   const bitrate = Math.min(24_000_000, Math.round(width * height * fps * 0.5));
@@ -141,25 +155,32 @@ async function startH264(width: number, height: number, fps: number) {
   // Constrained Baseline, Main, High; level 4.0 covers 1920x1080 at 30.
   for (const codec of ['avc1.42E028', 'avc1.4D0028', 'avc1.640028']) {
     const config: VideoEncoderConfig = { ...base, codec };
-    const support = await VideoEncoder.isConfigSupported(config).catch(() => null);
-    if (!support?.supported) continue;
-    const created = new VideoEncoder({
-      output: (chunk) => {
-        if (encoder !== created) return;
-        const data = new Uint8Array(chunk.byteLength);
-        chunk.copyTo(data);
-        const unit = withParameterSets(data);
-        send(unit.buffer as ArrayBuffer);
-      },
-      error: () => {
-        if (encoder === created) busy = false;
-      }
-    });
-    created.configure(config);
-    return created;
+    try {
+      const { supported } = await VideoEncoder.isConfigSupported(config);
+      if (surface !== canvas) return;
+      if (!supported) continue;
+      const created = new VideoEncoder({
+        output: (chunk) => {
+          if (encoder !== created) return;
+          const data = new Uint8Array(chunk.byteLength);
+          chunk.copyTo(data);
+          const unit = withParameterSets(data);
+          send(unit.buffer as ArrayBuffer);
+        },
+        error: () => {
+          if (encoder === created) failH264();
+        }
+      });
+      encoder = created;
+      created.configure(config);
+      return;
+    } catch {
+      if (surface !== canvas) return;
+      if (encoder && encoder.state !== 'closed') encoder.close();
+      encoder = null;
+    }
   }
-  self.postMessage({ type: 'unsupported' } satisfies EncoderOut);
-  return null;
+  failH264();
 }
 
 // Overlap encoding with frames already on the wire. With no credit, retain
@@ -206,7 +227,7 @@ async function pumpJpeg() {
       jpegQuality = Math.min(quality, jpegQuality + 0.01);
     }
     inFlight++;
-    self.postMessage({ type: 'frame', data: blob } satisfies EncoderOut);
+    self.postMessage({ type: 'frame', generation, data: blob } satisfies EncoderOut);
     networkShare = Math.min(1, networkShare + 0.002);
   } catch {
     // A camera may stop or release its backing surface during a mode change.
@@ -227,11 +248,20 @@ function encodeOtherFormat() {
   const encoding = canvas;
   try {
     drawPicture(context, picture);
+  } catch {
+    // A picture from a camera that is going away can have a closed backing surface.
+    busy = false;
+    return;
+  }
+  try {
     if (format === 'h264' && encoder) {
       const frame = new VideoFrame(encoding, { timestamp });
       timestamp += intervalUs;
-      encoder.encode(frame, { keyFrame: true });
-      frame.close();
+      try {
+        encoder.encode(frame, { keyFrame: true });
+      } finally {
+        frame.close();
+      }
       return;
     }
     if (format === 'yuyv') {
@@ -240,7 +270,8 @@ function encodeOtherFormat() {
       return;
     }
   } catch {
-    if (encoding === canvas) busy = false;
+    if (format === 'h264') failH264();
+    else busy = false;
   }
 }
 
@@ -267,6 +298,7 @@ self.onmessage = (event: MessageEvent<EncoderIn>) => {
   switch (message.type) {
     case 'start': {
       stop();
+      generation = message.generation;
       format = message.format;
       canvas = new OffscreenCanvas(message.width, message.height);
       context = canvas.getContext('2d', { alpha: false, willReadFrequently: format === 'yuyv' });
@@ -274,15 +306,8 @@ self.onmessage = (event: MessageEvent<EncoderIn>) => {
       jpegQuality = quality;
       intervalUs = Math.round(message.intervalMs * 1000);
       timestamp = 0;
-      const started = canvas;
-      if (format === 'h264') {
-        const fps = Math.round(1000 / message.intervalMs);
-        void startH264(message.width, message.height, fps).then((created) => {
-          if (canvas === started) encoder = created;
-          else created?.close();
-        });
-      }
       if (format !== 'mjpeg') timer = setInterval(encodeOtherFormat, message.intervalMs);
+      if (format === 'h264') void startH264(canvas, Math.round(1000 / message.intervalMs));
       break;
     }
     case 'stop':

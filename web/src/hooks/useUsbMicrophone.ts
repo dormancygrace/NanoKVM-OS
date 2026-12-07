@@ -53,6 +53,7 @@ function readDevice(): string {
 
 type Session = {
   socket: WebSocket;
+  requested: boolean;
   stream?: MediaStream;
   context?: AudioContext;
   // Bumped by every on/off so a microphone that opens late is closed again.
@@ -77,7 +78,6 @@ export const useUsbMicrophone = (admin: boolean, switchedOn: boolean) => {
   const [error, setError] = useState<MicrophoneError | ''>('');
   const session = useRef<Session | undefined>(undefined);
   const deviceRef = useRef(deviceId);
-  deviceRef.current = deviceId;
 
   useEffect(() => {
     try {
@@ -124,6 +124,7 @@ export const useUsbMicrophone = (admin: boolean, switchedOn: boolean) => {
     async (s: Session) => {
       stopMicrophone(s);
       const generation = s.generation;
+      setError('');
       let stream: MediaStream;
       try {
         stream = await navigator.mediaDevices.getUserMedia({
@@ -149,10 +150,10 @@ export const useUsbMicrophone = (admin: boolean, switchedOn: boolean) => {
       }
       // Labels appear once the microphone is allowed.
       void listDevices();
-      const context = new AudioContext({ sampleRate: rate });
       s.stream = stream;
-      s.context = context;
       try {
+        const context = new AudioContext({ sampleRate: rate });
+        s.context = context;
         const url = URL.createObjectURL(new Blob([worklet], { type: 'text/javascript' }));
         try {
           await context.audioWorklet.addModule(url);
@@ -174,14 +175,14 @@ export const useUsbMicrophone = (admin: boolean, switchedOn: boolean) => {
         };
         context.createMediaStreamSource(stream).connect(node);
         // A context created without a user gesture may start suspended.
-        await context.resume().catch(() => {});
+        await context.resume();
       } catch {
         if (generation !== s.generation) return;
         stopMicrophone(s);
         setError('microphone');
         return;
       }
-      setError('');
+      if (generation === s.generation) setError('');
     },
     [listDevices, stopMicrophone]
   );
@@ -205,13 +206,16 @@ export const useUsbMicrophone = (admin: boolean, switchedOn: boolean) => {
       const socket = new WebSocket(getBaseUrl('ws') + '/api/vm/usb/microphone');
       socket.binaryType = 'arraybuffer';
       socket.onopen = () => setError('');
-      const s: Session = { socket, generation: 0 };
+      const s: Session = { socket, requested: false, generation: 0 };
       session.current = s;
       socket.onmessage = ({ data }: MessageEvent<string | ArrayBuffer>) => {
         if (data === 'off') {
+          s.requested = false;
           stopMicrophone(s);
+          setError('');
           setState('idle');
         } else if (data === 'on') {
+          s.requested = true;
           setState('streaming');
           void startMicrophone(s);
         }
@@ -247,13 +251,22 @@ export const useUsbMicrophone = (admin: boolean, switchedOn: boolean) => {
     };
   }, [available, wanted, switchedOn, startMicrophone, stopMicrophone]);
 
-  // A different microphone while the computer records: reopen it.
-  useEffect(() => {
+  const selectDevice = (id: string) => {
+    if (deviceRef.current === id) return;
+    deviceRef.current = id;
+    setDeviceId(id);
     const s = session.current;
-    if (s?.stream && state === 'streaming') void startMicrophone(s);
-    // Only a change of microphone restarts it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [deviceId]);
+    if (s?.requested) void startMicrophone(s);
+  };
 
-  return { available, wanted, deviceId, setDeviceId, devices, listDevices, state, error };
+  return {
+    available,
+    wanted,
+    deviceId,
+    setDeviceId: selectDevice,
+    devices,
+    listDevices,
+    state,
+    error
+  };
 };

@@ -1,12 +1,13 @@
-Subject: usb: gadget: uac1: use the function name for playback
+Subject: usb: gadget: uac1: use configured playback and capture names
 
-macOS takes the playback device name from AudioStreaming's iInterface,
-including the alternate setting used while idle. Use the same configured
-name in both playback alternate settings and in AudioControl.
+macOS takes the playback name from AudioStreaming's iInterface, including
+its idle alternate setting. Keep playback named after the audio function.
+Give both capture alternate settings the configured input terminal name,
+so recording and playback have distinct strings within one UAC1 function.
 
 --- a/drivers/usb/gadget/function/f_uac1.c
 +++ b/drivers/usb/gadget/function/f_uac1.c
-@@ -1255,8 +1255,8 @@ static int f_audio_bind(struct usb_configuration *c, struct usb_function *f)
+@@ -1266,15 +1266,15 @@
  	strings_uac1[STR_USB_OUT_IT_CH_NAMES].s = audio_opts->c_it_ch_name;
  	strings_uac1[STR_IO_OUT_OT].s = audio_opts->c_ot_name;
  	strings_uac1[STR_FU_OUT].s = audio_opts->c_fu_vol_name;
@@ -17,3 +18,12 @@ name in both playback alternate settings and in AudioControl.
  
  	strings_uac1[STR_IO_IN_IT].s = audio_opts->p_it_name;
  	strings_uac1[STR_IO_IN_IT_CH_NAMES].s = audio_opts->p_it_ch_name;
+ 	strings_uac1[STR_USB_IN_OT].s = audio_opts->p_ot_name;
+ 	strings_uac1[STR_FU_IN].s = audio_opts->p_fu_vol_name;
+-	strings_uac1[STR_AS_IN_IF_ALT0].s = "Capture Inactive";
+-	strings_uac1[STR_AS_IN_IF_ALT1].s = "Capture Active";
++	strings_uac1[STR_AS_IN_IF_ALT0].s = audio_opts->p_it_name;
++	strings_uac1[STR_AS_IN_IF_ALT1].s = audio_opts->p_it_name;
+ 
+ 	us = usb_gstrings_attach(cdev, uac1_strings, ARRAY_SIZE(strings_uac1));
+ 	if (IS_ERR(us))

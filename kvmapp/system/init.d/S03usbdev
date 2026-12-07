@@ -567,8 +567,9 @@ start_usb_dev(){
         echo 48000 > $_uac/p_srate || return 1
         echo 2 > $_uac/p_ssize || return 1
         echo 8 > $_uac/req_number || return 1
-        # Windows names the recording device after the input terminal.
-        printf "%s" "Microphone" > $_uac/p_it_name || return 1
+        # Name recording separately from the speaker within the shared UAC1 function.
+        printf "%s" "NanoKVM Microphone" > $_uac/p_it_name || return 1
+        printf "%s" "NanoKVM Microphone" > $_uac/p_ot_name || return 1
         # Older running kernels need an extra IN endpoint for any Feature Unit.
         # Keep fixed volume there until the new kernel boots.
         _host_controls=0

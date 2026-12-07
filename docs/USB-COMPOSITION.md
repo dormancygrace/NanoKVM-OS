@@ -201,11 +201,15 @@ settings control the final save location.
 
 Enable **Webcam** in **Settings > USB > Mode** and apply the gadget composition.
 The computer sees a USB camera named **NanoKVM Camera** (USB Video Class) and
-a microphone (USB Audio Class 1, 48 kHz, mono, 16-bit) with no driver to
-install. The microphone is part of the **NanoKVM Audio** function, which also
-holds the speaker when **Audio** is on, so the computer shows one audio device
-with both directions. The webcam uses two isochronous IN endpoints, one for
-the picture and one for the sound: the default KVM preset plus the webcam uses
+a microphone named **NanoKVM Microphone** (USB Audio Class 1, 48 kHz, mono,
+16-bit) with no driver to install. It shares the **NanoKVM Audio** function
+with the speaker when **Audio** is on. Recording terminals and the idle and
+active recording interfaces use the microphone name; playback keeps the
+**NanoKVM Audio** name. The new interface strings need an updated kernel and
+a reboot; host systems may retain names cached from an earlier connection.
+
+The webcam uses two isochronous IN endpoints, one for the picture and one
+for the sound: the default KVM preset plus the webcam uses
 6 IN / 4 OUT. The camera offers two compressed formats:
 
 | Format | Sizes | Frame rates |

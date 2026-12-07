@@ -1980,10 +1980,10 @@ static int kvmv_read_img_locked(uint16_t _width, uint16_t _height, uint8_t _type
                     disable_mjpeg_422("native VPSS frame unavailable or invalid");
                     continue; // Reconfigure to NV21 before attempting its copied path.
                 }
-                img = cam->read();
+                img = cam->read(kind, output.width, output.height);
             }
         } else {
-            img = cam->read();
+            img = cam->read(kind, output.width, output.height);
         }
         if (native_vi_ch >= 0 && native_format == nanokvm::nv16_format()) mjpeg_422_frame_failures = 0;
 

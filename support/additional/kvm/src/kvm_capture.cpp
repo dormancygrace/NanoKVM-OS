@@ -246,41 +246,43 @@ int Capture::vflip(int enable) {
     }
     return 0;
 }
-Nv21Frame *Capture::read() {
-    if (cleanup_error_ != 0 || get_channel() < 0 || get_format() != nv21_format()) return nullptr;
+Nv21Frame *Capture::read(CaptureOutput kind, int width, int height) {
+    // A video read can select its channel while the JPEG reader waits for a frame.
+    if (cleanup_error_ != 0 || pixel_format(kind) != nv21_format() || !matches_output(kind, width, height)) return nullptr;
+    const int channel = outputs_[kind != CaptureOutput::Video].channel;
     mmf_nv21_view_t view{};
-    if (mmf_vi_frame_pop_nv21(channel_, &view) != 0) return nullptr;
-    const size_t rows = static_cast<size_t>(height_) * 3 / 2;
-    if (!view.data || view.width < static_cast<unsigned>(width_)
-        || view.height != static_cast<unsigned>(height_)
-        || view.y_stride < static_cast<unsigned>(width_) || view.vu_stride < static_cast<unsigned>(width_)
-        || static_cast<uint64_t>(view.y_stride) * height_ > view.vu_offset
-        || static_cast<uint64_t>(view.vu_offset) + static_cast<uint64_t>(view.vu_stride) * (height_ / 2) > view.length) {
-        mmf_vi_frame_release(channel_);
+    if (mmf_vi_frame_pop_nv21(channel, &view) != 0) return nullptr;
+    const size_t rows = static_cast<size_t>(height) * 3 / 2;
+    if (!view.data || view.width < static_cast<unsigned>(width)
+        || view.height != static_cast<unsigned>(height)
+        || view.y_stride < static_cast<unsigned>(width) || view.vu_stride < static_cast<unsigned>(width)
+        || static_cast<uint64_t>(view.y_stride) * height > view.vu_offset
+        || static_cast<uint64_t>(view.vu_offset) + static_cast<uint64_t>(view.vu_stride) * (height / 2) > view.length) {
+        mmf_vi_frame_release(channel);
         return nullptr;
     }
-    const size_t packed_size = static_cast<size_t>(width_) * rows;
-    if (view.width == static_cast<unsigned>(width_) && view.y_stride == view.width
+    const size_t packed_size = static_cast<size_t>(width) * rows;
+    if (view.width == static_cast<unsigned>(width) && view.y_stride == view.width
         && view.vu_stride == view.width && view.vu_offset == view.width * view.height) {
         auto *frame = new (std::nothrow) Nv21Frame(view.data, packed_size,
-                                                width_, height_, channel_);
-        if (!frame) mmf_vi_frame_release(channel_);
-        else mmf_vi_frame_free(channel_); // Make the lease available to VENC.
+                                                width, height, channel);
+        if (!frame) mmf_vi_frame_release(channel);
+        else mmf_vi_frame_free(channel); // Make the lease available to VENC.
         return frame;
     }
     // VB rows may have padding independently of active image width. Pack
     // visible pixels for the copied fallback, including every chroma row.
     auto *copy = static_cast<uint8_t *>(malloc(packed_size));
     if (copy) {
-        for (int row = 0; row < height_; ++row)
-            memcpy(copy + static_cast<size_t>(row) * width_, view.data + static_cast<size_t>(row) * view.y_stride, width_);
-        for (int row = 0; row < height_ / 2; ++row)
-            memcpy(copy + static_cast<size_t>(height_ + row) * width_,
-                   view.data + view.vu_offset + static_cast<size_t>(row) * view.vu_stride, width_);
+        for (int row = 0; row < height; ++row)
+            memcpy(copy + static_cast<size_t>(row) * width, view.data + static_cast<size_t>(row) * view.y_stride, width);
+        for (int row = 0; row < height / 2; ++row)
+            memcpy(copy + static_cast<size_t>(height + row) * width,
+                   view.data + view.vu_offset + static_cast<size_t>(row) * view.vu_stride, width);
     }
-    mmf_vi_frame_release(channel_);
+    mmf_vi_frame_release(channel);
     if (!copy) return nullptr;
-    auto *frame = new (std::nothrow) Nv21Frame(copy, packed_size, width_, height_, -1);
+    auto *frame = new (std::nothrow) Nv21Frame(copy, packed_size, width, height, -1);
     if (!frame) free(copy);
     return frame;
 }

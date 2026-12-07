@@ -69,7 +69,7 @@ public:
     int hmirror(int enable);
     int vflip(int enable);
     int get_channel() const;
-    Nv21Frame *read();
+    Nv21Frame *read(CaptureOutput kind, int width, int height);
 private:
     struct Output { int channel = -1, width = 0, height = 0; CaptureOutput kind = CaptureOutput::Video; };
     Output outputs_[2]{}; // Video and colour-corrected JPEG share one MMF owner.

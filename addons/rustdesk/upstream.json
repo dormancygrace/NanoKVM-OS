@@ -1,8 +1,8 @@
 {
-  "rustdesk_version": "1.5.3",
+  "rustdesk_version": "1.5.4",
   "basis": "protocol-reference",
-  "rustdesk_commit": "95cca3f661f635b3cc85c04935fe8d96d8f432ef",
-  "hbb_common_commit": "fae47e024dd83cef6aaecde0aa7d11731df11649",
+  "rustdesk_commit": "244a2dc3e66453747902824b618f5a73dfd17d80",
+  "hbb_common_commit": "4aa4ed26519b15ede45ca3fa5b955c687b4cd3ae",
   "kx_version": 1,
   "transports": [
     "encrypted-direct-tcp",

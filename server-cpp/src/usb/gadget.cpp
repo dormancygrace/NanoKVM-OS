@@ -719,8 +719,6 @@ std::string verify_storage_identity_at(const std::string &root, const StorageIde
 	for (int n = 0; n < 6; n++) {
 		std::string kind = n < 3 ? kinds[n] : "disk";
 		std::string lun = root + "/functions/mass_storage.disk0/lun." + std::to_string(n);
-		struct stat st{};
-		if ((n == 1 || n == 2) && ::stat(lun.c_str(), &st) != 0 && errno == ENOENT) continue;
 		std::string data;
 		if (n == 0 || n >= 3) {
 			if (auto e = read_file(lun + "/cdrom", data); !e.empty()) return e;
@@ -759,10 +757,11 @@ std::string verify_composition_at(const std::string &root, const Composition &s)
 	}
 	if (s.disk) {
 		if (auto e = verify_storage_identity_at(root, s.storage_identity); !e.empty()) return e;
-		// The user disk is the third LUN of the storage function.
-		struct stat st{};
-		bool lun = ::stat((root + "/functions/mass_storage.disk0/lun.2").c_str(), &st) == 0;
-		if (lun != s.user_disk) return "the user disk LUN does not match the requested composition";
+		// Its removable drive remains present while off, without a backing image.
+		std::string user;
+		if (auto e = read_file(root + "/functions/mass_storage.disk0/lun.2/file", user); !e.empty()) return e;
+		if (gotext::trim_space(user) != (s.user_disk ? std::string(user_disk_image) : ""))
+			return "the user disk medium does not match the requested composition";
 	}
 	if (bound) {
 		Identity presented;

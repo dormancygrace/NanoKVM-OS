@@ -232,6 +232,10 @@ std::unique_ptr<NbdDevice> NbdDevice::open(std::uint64_t size, ReadBlock read, E
 		return nullptr;
 	}
 	auto dpaths = image_drive(drive);
+	if (!remote_drive_available(drive)) {
+		error = Error::of("Reboot NanoKVM to enable remote media in this drive");
+		return nullptr;
+	}
 	if ((error = validate_image(size))) return nullptr;
 	{
 		static std::mutex module_mu;

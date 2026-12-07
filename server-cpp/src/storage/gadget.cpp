@@ -272,6 +272,28 @@ ImageDrivePaths image_drive(int drive)
 	        go::dir(go::dir(go::dir(nbd_max_sectors))) + "/" + nbd + "/queue/max_sectors_kb"};
 }
 
+bool remote_drive_available(int drive)
+{
+	// A live upgrade may retain the old server's nbds_max=1 module. It cannot
+	// be resized without unloading it; never disturb an existing nbd0 session.
+	return !go::exists(nbd_module) || go::exists(image_drive(drive).nbd);
+}
+
+Error image_drive_status(int drive, ImageDriveStatus &status)
+{
+	status = {};
+	auto d = image_drive(drive);
+	std::string file, cdrom;
+	if (auto e = go::read_file(d.file, file)) return e;
+	if (auto e = go::read_file(d.cdrom, cdrom)) return e;
+	status.file = go::trim_space(file);
+	if (status.file == "/dev/mmcblk0p3") status.file.clear();
+	status.available = true;
+	status.cdrom = go::trim_space(cdrom) == "1";
+	status.remote_available = remote_drive_available(drive);
+	return {};
+}
+
 Error require_active_usb_storage(int drive)
 {
 	if (drive < 0 || drive >= image_drive_count) return Error::of("invalid drive");
@@ -549,7 +571,7 @@ Error mounted_image(std::string &image, int drive)
 	if (hid_mode(mode)) return Error::of("get HID mode failed");
 	if (mode == "hid-only") return {};
 	std::string content;
-	if (go::read_file(image_drive(drive).file, content)) return Error::of("read failed");
+	if (auto e = go::read_file(image_drive(drive).file, content)) return e;
 	image = go::trim_space(content);
 	// The eMMC partition of older images counts as no image.
 	if (image == "/dev/mmcblk0p3") image.clear();

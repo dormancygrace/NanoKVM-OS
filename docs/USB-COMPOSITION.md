@@ -61,7 +61,9 @@ closing their browser page disconnects them.
 
 All four drives share one USB mass-storage function and its endpoints. Image
 slots 1–4 use LUNs 0, 3, 4 and 5; LUNs 1 and 2 remain the helper and user
-disks. Additional image drives start as empty CD/DVD drives. Mounting or
+disks. Their removable LUNs remain present with no medium when disabled,
+so Linux can scan a contiguous range through LUN 5. Additional image drives
+start as empty CD/DVD drives. Mounting or
 ejecting an ISO in a CD/DVD drive does not reconnect USB. Changing a drive
 between disk and CD/DVD mode reconnects the whole gadget, so every drive and
 other USB function briefly disconnects. Mounts are runtime state and end at
@@ -77,10 +79,29 @@ Storage endpoints accept an optional zero-based `?drive=0..3`, including
 `image/mounted`, `image/mount`, `cdrom`, the remote HTTP/SMB and WebSocket
 endpoints, remote status/disconnect, and the netboot endpoints. Omitting it
 keeps the existing first-drive behavior. The mounted-image response also has
-a `drives` array of four backing paths. Deletion and replacement check all
+a `drives` array of four backing paths, `driveCount: 4`, per-drive `available`,
+`cdroms`, `remoteAvailable`, and `errors` arrays. Missing peer LUNs during a
+live upgrade do not prevent reading Drive 1. Reapply the USB composition to
+provision the additional drives. Unexpected I/O errors remain in `errors`;
+an error reading the requested drive still fails that request.
+
+The web package requires `nanokvm-web-api=4`. A page connected to an older
+server exposes only Drive 1 and checks the advertised contract again before
+an extra-drive mutation or browser WebSocket connection. If the old server
+loaded NBD with only one device during this boot, the other remote sources
+stay disabled until a reboot; existing `nbd0` media is not interrupted.
+SMB mount negotiation is serialized across helper processes, restoring the
+kernel-wide cipher offer before releasing its lock, including after a helper
+is killed. Established SMB sessions read in parallel.
+
+The toolbar reads one aggregate snapshot while closed. A drive panel is
+created on its first visit and retained across drive/menu changes and
+transient unknown USB status, including after a failed composition apply.
+A confirmed switch of USB storage off ends the sessions.
+
+Deletion and replacement check all
 LUNs; a local image cannot be mounted into another drive while it is in use.
 The existing MCP and Redfish virtual-media interfaces address Drive 1.
-
 
 ## Presets and manual selection
 

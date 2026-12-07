@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Divider, Modal, Segmented } from 'antd';
+import { Alert, Divider, Modal, Segmented } from 'antd';
 import clsx from 'clsx';
 import { useSetAtom } from 'jotai';
 import { DiscIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import * as api from '@/api/storage.ts';
+import { usbCompositionChangedEvent } from '@/api/virtual-device.ts';
 import { releasePointerMenuFocus } from '@/lib/menu-focus.ts';
+import { showRequestError } from '@/lib/show-request-error.ts';
 import { submenuOpenCountAtom } from '@/jotai/settings.ts';
 import { useVirtualDisk } from '@/hooks/useVirtualDisk.ts';
 import { MenuTooltip } from '@/components/menu-tooltip.tsx';
@@ -33,8 +36,41 @@ export const Image = ({ tooltipPlacement = 'bottom', label = false, className }:
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isTooltipOpen, setIsTooltipOpen] = useState(false);
   const [drive, setDrive] = useState(0);
+  const [knownEnabled, setKnownEnabled] = useState(false);
+  const [status, setStatus] = useState<api.MountedImages | null>(null);
+  const [visited, setVisited] = useState([true, false, false, false]);
+  const mountedReadInFlight = useRef(false);
+  const refreshMounted = useCallback(() => {
+    if (mountedReadInFlight.current) return;
+    mountedReadInFlight.current = true;
+    api
+      .getMountedImage()
+      .then((rsp) => {
+        if (rsp.code !== 0) return showRequestError(rsp);
+        setStatus(rsp.data);
+        setDrive((current) => (current < rsp.data.driveCount ? current : 0));
+      })
+      .catch(showRequestError)
+      .finally(() => {
+        mountedReadInFlight.current = false;
+      });
+  }, []);
+  useEffect(() => {
+    if (diskEnabled !== null) setKnownEnabled(diskEnabled);
+    if (diskEnabled === true) refreshMounted();
+  }, [diskEnabled, refreshMounted]);
+  useEffect(() => {
+    window.addEventListener('nanokvm:image-updated', refreshMounted);
+    // Capability refreshes keep all session owners mounted. Disable the trigger
+    // until live USB status confirms the result, including a failed Apply.
+    window.addEventListener(usbCompositionChangedEvent, refreshMounted);
+    return () => {
+      window.removeEventListener('nanokvm:image-updated', refreshMounted);
+      window.removeEventListener(usbCompositionChangedEvent, refreshMounted);
+    };
+  }, [refreshMounted]);
   const [mountedDrives, setMountedDrives] = useState([false, false, false, false]);
-  const isMounted = mountedDrives.some(Boolean);
+  const isMounted = mountedDrives.some(Boolean) || !!status?.drives.some(Boolean);
   const onMounted = useCallback((slot: number, mounted: boolean) => {
     setMountedDrives((previous) => {
       if (previous[slot] === mounted) return previous;
@@ -66,9 +102,10 @@ export const Image = ({ tooltipPlacement = 'bottom', label = false, className }:
   function openModal() {
     if (disabled) return;
     dismissMobileMenu();
+    refreshMounted();
     toggleModal(true);
   }
-  if (disabled) return null;
+  if (diskEnabled === false || (diskEnabled === null && !knownEnabled)) return null;
 
   return (
     <>
@@ -114,12 +151,7 @@ export const Image = ({ tooltipPlacement = 'bottom', label = false, className }:
         </div>
       </MenuTooltip>
 
-      <Modal
-        forceRender
-        open={isModalOpen && !disabled}
-        footer={null}
-        onCancel={() => toggleModal(false)}
-      >
+      <Modal open={isModalOpen && !disabled} footer={null} onCancel={() => toggleModal(false)}>
         <div className="flex items-center space-x-1">
           <span className="text-xl font-bold">{t('image.title')}</span>
           <Tips />
@@ -128,29 +160,44 @@ export const Image = ({ tooltipPlacement = 'bottom', label = false, className }:
         <Divider style={{ margin: '24px 0' }} />
 
         <div className="flex flex-col gap-6">
+          {status?.available.some((available) => !available) && (
+            <Alert type="info" showIcon title={t('image.drivesUnavailable')} />
+          )}
+          {status?.errors.some(Boolean) && (
+            <Alert type="error" showIcon title={status.errors.filter(Boolean).join('; ')} />
+          )}
           <div className="overflow-x-auto">
             <Segmented
               value={drive}
-              onChange={setDrive}
-              options={mountedDrives.map((mounted, slot) => ({
+              onChange={(slot) => {
+                setDrive(slot);
+                setVisited((previous) => previous.map((value, i) => value || i === slot));
+              }}
+              options={(status?.drives ?? ['']).map((file, slot) => ({
                 value: slot,
+                disabled: status?.available[slot] === false,
                 label: (
-                  <span className={mounted ? 'text-blue-500' : undefined}>
+                  <span className={file || mountedDrives[slot] ? 'text-blue-500' : undefined}>
                     {t('image.drive', { number: slot + 1 })}
                   </span>
                 )
               }))}
             />
           </div>
-          {mountedDrives.map((_, slot) => (
-            <div key={slot} style={{ display: drive === slot ? undefined : 'none' }}>
-              <ImageDrive
-                drive={slot}
-                isOpen={isModalOpen && drive === slot}
-                onMounted={onMounted}
-              />
-            </div>
-          ))}
+          {visited.map(
+            (opened, slot) =>
+              opened && (
+                <div key={slot} style={{ display: drive === slot ? undefined : 'none' }}>
+                  <ImageDrive
+                    drive={slot}
+                    isOpen={isModalOpen && drive === slot}
+                    onMounted={onMounted}
+                    status={status}
+                    onRefresh={refreshMounted}
+                  />
+                </div>
+              )
+          )}
         </div>
       </Modal>
     </>

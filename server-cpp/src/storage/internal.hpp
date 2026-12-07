@@ -44,6 +44,7 @@ inline std::string inquiry_string = "/sys/kernel/config/usb_gadget/g0/functions/
 inline std::string ro_flag = "/sys/kernel/config/usb_gadget/g0/functions/mass_storage.disk0/lun.0/ro";
 inline std::string usb_flags_dir = "/etc/kvm/usb";
 inline std::string usb_network_link = "/sys/kernel/config/usb_gadget/g0/configs/c.1/ncm.usb0";
+inline std::string nbd_module = "/sys/module/nbd";
 inline std::string nbd_device = "/dev/nbd0";
 inline std::string nbd_pid = "/sys/block/nbd0/pid";
 inline std::string nbd_max_sectors = "/sys/block/nbd0/queue/max_sectors_kb";
@@ -54,6 +55,13 @@ struct ImageDrivePaths {
 	std::string file, cdrom, ro, inquiry, forced_eject, nbd, pid, max_sectors;
 };
 ImageDrivePaths image_drive(int drive);
+bool remote_drive_available(int drive);
+struct ImageDriveStatus {
+	std::string file;
+	bool available = false, cdrom = false, remote_available = false;
+};
+Error image_drive_status(int drive, ImageDriveStatus &status);
+Error mounted_images_status(int drive, std::string &json);
 std::optional<int> request_drive(const http::Request &req);
 
 // The medium swap pause of mountLocalImage.

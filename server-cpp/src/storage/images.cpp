@@ -92,6 +92,36 @@ void cdrom_answer(http::Response &out, int drive = 0)
 	api::send(out, 0, "success", "{\"cdrom\":" + value + "}");
 }
 
+Error mounted_images_status(int drive, std::string &json)
+{
+	if (drive < 0 || drive >= image_drive_count) return Error::of("invalid drive");
+	std::lock_guard h(gadget_mutex());
+	std::array<ImageDriveStatus, image_drive_count> status;
+	std::array<std::string, image_drive_count> errors;
+	for (int i = 0; i < image_drive_count; i++) {
+		if (auto e = image_drive_status(i, status[i])) {
+			if (e.sys != ENOENT) errors[i] = e.text;
+			if (i == drive && e.sys != ENOENT) return e;
+		}
+	}
+	// Preserve the legacy requested-drive result even before an upgraded
+	// init script has provisioned its peers. Non-ENOENT peer errors stay visible.
+	std::string files = "[", available = "[", cdroms = "[", remote = "[", failures = "[";
+	for (int i = 0; i < image_drive_count; i++) {
+		std::string comma = i ? "," : "";
+		files += comma + gojson::quote(status[i].file);
+		available += comma + (status[i].available ? "true" : "false");
+		cdroms += comma + (status[i].cdrom ? "1" : "0");
+		remote += comma + (status[i].remote_available ? "true" : "false");
+		failures += comma + gojson::quote(errors[i]);
+	}
+	json = "{\"file\":" + gojson::quote(status[drive].file) +
+	          ",\"driveCount\":" + std::to_string(image_drive_count) + ",\"drives\":" + files +
+	          "],\"available\":" + available + "],\"cdroms\":" + cdroms + "],\"remoteAvailable\":" + remote +
+	          "],\"errors\":" + failures + "]}";
+	return {};
+}
+
 void add_routes(http::Router &router)
 {
 	auth::Guard admin{{"admin"}};
@@ -108,16 +138,9 @@ void add_routes(http::Router &router)
 		auto drive = request_drive(req);
 		if (!drive) return api::err(res, -1, "invalid drive");
 		http::defer(req, res, [drive = *drive](http::Response &out) {
-			std::lock_guard h(gadget_mutex());
-			std::string image;
-			if (auto e = mounted_image(image, drive)) return api::err(out, -2, e.text);
-			std::string drives = "[";
-			for (int i = 0; i < image_drive_count; i++) {
-				std::string file;
-				if (auto e = mounted_image(file, i)) return api::err(out, -2, e.text);
-				drives += (i ? "," : "") + gojson::quote(file);
-			}
-			api::send(out, 0, "success", "{\"file\":" + gojson::quote(image) + ",\"drives\":" + drives + "]}");
+			std::string data;
+			if (auto e = mounted_images_status(drive, data)) return api::err(out, -2, e.text);
+			api::send(out, 0, "success", data);
 		});
 	}, admin));
 	router.add("POST", "/api/storage/image/mount", auth::guarded([](http::Request &req, http::Response &res) {

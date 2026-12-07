@@ -36,9 +36,6 @@ export const Netboot = ({ drive, isOpen, onEnabled }: Props) => {
   );
 
   useEffect(() => {
-    refresh();
-  }, [refresh]);
-  useEffect(() => {
     if (!isOpen) return;
     refresh();
     return pollWhileVisible(refresh, 3000);

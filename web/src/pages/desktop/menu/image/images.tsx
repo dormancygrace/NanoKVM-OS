@@ -29,10 +29,18 @@ type ImagesProps = {
   isOpen: boolean;
   disabled?: boolean;
   cdrom: boolean;
-  setIsMounted: (isMounted: boolean) => void;
+  mountedImages: string[];
+  onRefresh: () => void;
 };
 
-export const Images = ({ drive, isOpen, cdrom, setIsMounted, disabled }: ImagesProps) => {
+export const Images = ({
+  drive,
+  isOpen,
+  cdrom,
+  mountedImages,
+  onRefresh,
+  disabled
+}: ImagesProps) => {
   const { t } = useTranslation();
   const [notify, contextHolder] = notification.useNotification();
 
@@ -40,29 +48,11 @@ export const Images = ({ drive, isOpen, cdrom, setIsMounted, disabled }: ImagesP
   const [images, setImages] = useState<string[]>([]);
   const [sizes, setSizes] = useState<Record<string, number>>({});
   const [mountingImage, setMountingImage] = useState('');
-  const [mountedImage, setMountedImage] = useState('');
-  const [mountedImages, setMountedImages] = useState<string[]>([]);
+  const mountedImage = mountedImages[drive] ?? '';
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedImage, setSelectedImage] = useState('');
   const [deletingImage, setDeletingImage] = useState('');
   const [forceEjectImage, setForceEjectImage] = useState('');
-
-  // get mounted image
-  const getMountedImage = useCallback(() => {
-    api
-      .getMountedImage(drive)
-      .then((rsp) => {
-        if (rsp.code !== 0) return;
-
-        const file = rsp.data?.file;
-        setMountedImage(file);
-        setMountedImages(rsp.data.drives);
-        setIsMounted(!!file);
-      })
-      .catch(() => {
-        /* The image list read below reports the failure. */
-      });
-  }, [drive, setIsMounted]);
 
   const imageReadInFlight = useRef(false);
   // get image list
@@ -71,7 +61,6 @@ export const Images = ({ drive, isOpen, cdrom, setIsMounted, disabled }: ImagesP
     imageReadInFlight.current = true;
     setIsLoading(true);
 
-    getMountedImage();
     api
       .getImages()
       .then((rsp) => {
@@ -93,7 +82,7 @@ export const Images = ({ drive, isOpen, cdrom, setIsMounted, disabled }: ImagesP
         imageReadInFlight.current = false;
         setIsLoading(false);
       });
-  }, [getMountedImage]);
+  }, []);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -133,9 +122,7 @@ export const Images = ({ drive, isOpen, cdrom, setIsMounted, disabled }: ImagesP
           return;
         }
 
-        setMountedImage(filename);
-        setIsMounted(!!filename);
-        getMountedImage();
+        onRefresh();
       })
       .catch(() => openNotification(isMounted))
       .finally(() => {

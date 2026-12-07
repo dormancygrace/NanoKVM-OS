@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Divider, Segmented, Select } from 'antd';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Alert, Divider, Segmented, Select } from 'antd';
 import { DiscIcon, HardDriveIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
@@ -13,12 +13,17 @@ type Props = {
   drive: number;
   isOpen: boolean;
   onMounted: (drive: number, mounted: boolean) => void;
+  status: api.MountedImages | null;
+  onRefresh: () => void;
 };
 
 // Keep every panel mounted: a browser ISO's WebSocket must outlive a drive switch.
-export const ImageDrive = ({ drive, isOpen, onMounted }: Props) => {
+export const ImageDrive = ({ drive, isOpen, onMounted, status, onRefresh }: Props) => {
   const { t } = useTranslation();
-  const [isMounted, setIsMounted] = useState(false);
+  const mountedImages = status?.drives ?? [''];
+  const isMounted = !!mountedImages[drive];
+  const remoteAvailable = status?.remoteAvailable[drive] !== false;
+  const available = status?.available[drive] !== false;
   const [source, setSource] = useState('device');
   const [remoteConnected, setRemoteConnected] = useState(false);
   const [netbootEnabled, setNetbootEnabled] = useState(false);
@@ -29,21 +34,47 @@ export const ImageDrive = ({ drive, isOpen, onMounted }: Props) => {
   }, [drive, isMounted, remoteConnected, netbootEnabled, onMounted]);
 
   useEffect(() => {
+    if (!isOpen || !isMounted) return;
+    const cdrom = status?.cdroms[drive];
+    if (cdrom !== undefined) {
+      setMode(cdrom === 1 ? 'cd-rom' : 'mass-storage');
+      return;
+    }
+    // Only a legacy single-drive server needs a separate mode read, on open.
     let disposed = false;
-    Promise.all([api.getMountedImage(drive), api.getCdRom(drive)])
-      .then(([mounted, cdrom]) => {
-        if (disposed || mounted.code !== 0) return;
-        const active = !!mounted.data?.file;
-        setIsMounted(active);
-        if (active && cdrom.code === 0) {
-          setMode(cdrom.data?.cdrom === 1 ? 'cd-rom' : 'mass-storage');
-        }
+    api
+      .getCdRom(drive)
+      .then((rsp) => {
+        if (!disposed && rsp.code === 0) setMode(rsp.data.cdrom === 1 ? 'cd-rom' : 'mass-storage');
       })
       .catch(() => {});
     return () => {
       disposed = true;
     };
-  }, [drive, isOpen, remoteConnected, netbootEnabled]);
+  }, [drive, isOpen, isMounted, status]);
+
+  const remoteState = useRef(false);
+  const netbootState = useRef(false);
+  const onConnected = useCallback(
+    (connected: boolean) => {
+      setRemoteConnected(connected);
+      if (remoteState.current !== connected) {
+        remoteState.current = connected;
+        onRefresh();
+      }
+    },
+    [onRefresh]
+  );
+  const onEnabled = useCallback(
+    (enabled: boolean) => {
+      setNetbootEnabled(enabled);
+      if (netbootState.current !== enabled) {
+        netbootState.current = enabled;
+        onRefresh();
+      }
+    },
+    [onRefresh]
+  );
 
   const modes = [
     {
@@ -74,11 +105,12 @@ export const ImageDrive = ({ drive, isOpen, onMounted }: Props) => {
         onChange={setSource}
         options={[
           { value: 'device', label: t('image.remote.device') },
-          { value: 'browser', label: t('image.remote.browser') },
-          { value: 'url', label: t('image.remote.url') },
+          { value: 'browser', label: t('image.remote.browser'), disabled: !remoteAvailable },
+          { value: 'url', label: t('image.remote.url'), disabled: !remoteAvailable },
           { value: 'network', label: t('image.netboot.tab') }
         ]}
       />
+      {!remoteAvailable && <Alert type="info" showIcon title={t('image.remote.rebootRequired')} />}
       <div
         className="flex flex-wrap items-center justify-between gap-2"
         style={{ display: source === 'device' ? undefined : 'none' }}
@@ -97,11 +129,12 @@ export const ImageDrive = ({ drive, isOpen, onMounted }: Props) => {
           drive={drive}
           isOpen={isOpen}
           source={source === 'url' ? 'url' : 'browser'}
-          onConnected={setRemoteConnected}
+          onConnected={onConnected}
+          available={available && remoteAvailable}
         />
       </div>
       <div style={{ display: source === 'network' ? undefined : 'none' }}>
-        <Netboot drive={drive} isOpen={isOpen} onEnabled={setNetbootEnabled} />
+        <Netboot drive={drive} isOpen={isOpen} onEnabled={onEnabled} />
       </div>
       {netbootEnabled && source !== 'network' && (
         <span className="text-sm text-neutral-400">{t('image.netboot.inUse')}</span>
@@ -110,10 +143,11 @@ export const ImageDrive = ({ drive, isOpen, onMounted }: Props) => {
         <Divider style={{ margin: '0 0 24px' }} />
         <Images
           drive={drive}
-          disabled={remoteConnected || netbootEnabled}
+          disabled={!available || remoteConnected || netbootEnabled}
           isOpen={isOpen}
           cdrom={mode === 'cd-rom'}
-          setIsMounted={setIsMounted}
+          mountedImages={mountedImages}
+          onRefresh={onRefresh}
         />
       </div>
     </div>

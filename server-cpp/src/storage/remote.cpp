@@ -76,6 +76,7 @@ Error reserve_remote(const std::shared_ptr<RemoteSession> &r)
 	std::lock_guard lock(s.mu);
 	if (s.drives[r->drive].remote) return Error::of("Remote media is already connected", "in-use");
 	if (s.drives[r->drive].netboot) return Error::of("Turn off network boot before connecting an ISO", "in-use");
+	if (!remote_drive_available(r->drive)) return Error::of("Reboot NanoKVM to enable remote media in this drive");
 	std::lock_guard h(gadget_mutex());
 	if (require_active_usb_storage(r->drive)) return Error::of("Enable USB storage before connecting an ISO");
 	std::string current;

@@ -8,15 +8,68 @@ export function getImages() {
   return http.get<{ files: string[]; sizes?: Record<string, number> }>('/api/storage/image');
 }
 
-// get mounted image
-export function getMountedImage(drive = 0) {
-  return http.get<{ file: string; drives: string[] }>(
-    driveUrl('/api/storage/image/mounted', drive)
-  );
+export type MountedImages = {
+  file: string;
+  driveCount: number;
+  drives: string[];
+  available: boolean[];
+  cdroms: (number | undefined)[];
+  remoteAvailable: boolean[];
+  errors: string[];
+};
+
+type MountedImagesResponse = Partial<MountedImages> & { file: string };
+
+// Older servers ignore the drive query. Only a complete advertised contract
+// permits extra drives; the legacy response always describes Drive 1 alone.
+export async function getMountedImage(drive = 0) {
+  const rsp = await http.get<MountedImagesResponse>(driveUrl('/api/storage/image/mounted', drive));
+  const data = rsp.data;
+  const arrayOf = (value: unknown, kind: string): boolean =>
+    Array.isArray(value) && value.length === 4 && value.every((item) => typeof item === kind);
+  const multiple =
+    data?.driveCount === 4 &&
+    arrayOf(data.drives, 'string') &&
+    arrayOf(data.available, 'boolean') &&
+    arrayOf(data.cdroms, 'number') &&
+    arrayOf(data.remoteAvailable, 'boolean') &&
+    arrayOf(data.errors, 'string');
+  const file = typeof data?.file === 'string' ? data.file : '';
+  const normalized: MountedImages = multiple
+    ? (data as MountedImages)
+    : {
+        file,
+        driveCount: 1,
+        drives: [file],
+        available: [true],
+        cdroms: [undefined],
+        remoteAvailable: [true],
+        errors: ['']
+      };
+  return { ...rsp, data: normalized };
+}
+
+export async function requireImageDrive(
+  drive: number,
+  options: { remote?: boolean; connect?: boolean } = {}
+) {
+  if (!Number.isInteger(drive) || drive < 0 || drive > 3) throw new Error('Invalid drive');
+  if (drive === 0 && !options.remote) return;
+  // Check again before each mutation, including the browser WebSocket. This
+  // also protects a page left open while its server is downgraded or replaced.
+  const rsp = await getMountedImage();
+  if (rsp.code !== 0) throw rsp;
+  if (drive >= rsp.data.driveCount)
+    throw new Error('This server does not support the selected drive');
+  if (options.connect && !rsp.data.available[drive])
+    throw new Error('This drive is unavailable; apply the USB composition again');
+  if (options.remote && !rsp.data.remoteAvailable[drive])
+    throw new Error('Reboot NanoKVM to enable remote media in this drive');
 }
 
 // mount/unmount image
-export function mountImage(file?: string, cdrom?: boolean, force = false, drive = 0) {
+export async function mountImage(file?: string, cdrom?: boolean, force = false, drive = 0) {
+  await requireImageDrive(drive, { connect: !!file });
   const data = {
     file: file ? file : '',
     cdrom: cdrom,
@@ -69,19 +122,22 @@ const netbootTimeout = 11 * 60 * 1000;
 export function getNetboot(drive = 0) {
   return http.get<NetbootStatus>(driveUrl('/api/storage/netboot', drive));
 }
-export function updateNetboot(drive = 0) {
+export async function updateNetboot(drive = 0) {
+  await requireImageDrive(drive);
   return http.post<NetbootStatus>(driveUrl('/api/storage/netboot/update', drive), undefined, {
     timeout: netbootTimeout
   });
 }
-export function enableNetboot(secureBoot: boolean, drive = 0) {
+export async function enableNetboot(secureBoot: boolean, drive = 0) {
+  await requireImageDrive(drive, { connect: true });
   return http.post<NetbootStatus>(
     driveUrl('/api/storage/netboot/enable', drive),
     { secureBoot },
     { timeout: netbootTimeout }
   );
 }
-export function disableNetboot(drive = 0) {
+export async function disableNetboot(drive = 0) {
+  await requireImageDrive(drive);
   return http.post<NetbootStatus>(driveUrl('/api/storage/netboot/disable', drive));
 }
 
@@ -94,13 +150,14 @@ export type RemoteMediaStatus = {
   readBytes?: number;
   error?: string;
 };
-export function connectHTTPImage(
+export async function connectHTTPImage(
   options: { url: string; username: string; password: string },
   drive = 0
 ) {
+  await requireImageDrive(drive, { remote: true, connect: true });
   return http.post(driveUrl('/api/storage/remote/http', drive), options, { sensitive: true });
 }
-export function connectSMBImage(
+export async function connectSMBImage(
   options: {
     url: string;
     username: string;
@@ -109,13 +166,15 @@ export function connectSMBImage(
   },
   drive = 0
 ) {
+  await requireImageDrive(drive, { remote: true, connect: true });
   return http.post(driveUrl('/api/storage/remote/smb', drive), options, { sensitive: true });
 }
 
 export function getRemoteMedia(drive = 0) {
   return http.get<RemoteMediaStatus>(driveUrl('/api/storage/remote', drive));
 }
-export function disconnectRemoteMedia(drive = 0) {
+export async function disconnectRemoteMedia(drive = 0) {
+  await requireImageDrive(drive);
   return http.post(driveUrl('/api/storage/remote/disconnect', drive));
 }
 

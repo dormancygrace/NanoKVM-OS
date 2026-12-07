@@ -355,9 +355,10 @@ its filename and SHA-256 together in `scripts/index-apk-repo.py`.
 A compatibility package preserves the old name for explicit installs and older
 rollback clients.
 
-The browser package requires `nanokvm-web-api=2`, provided by the server
-(2: the browser sends passwords as typed, marked `passwordEncoding: "plain"`,
-not as CryptoJS ciphertext).
+The browser package requires `nanokvm-web-api=4`, provided by the server
+(4: independent image drives and their capability/availability metadata).
+Passwords continue to be sent as typed, marked `passwordEncoding: "plain"`,
+as introduced by contract version 2; CryptoJS ciphertext is not accepted.
 Increment this contract version when the browser/server API becomes incompatible,
 and update both recipes together. Compatible fixes may increment either package's
 `pkgrel` independently. Do not pin their revisions to each other.

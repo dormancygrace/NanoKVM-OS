@@ -445,9 +445,8 @@ start_usb_dev(){
             mkdir -p functions/mass_storage.disk0
             # With USB serial, a second read-only LUN carries the headless
             # Linux console helper (NanoKVM-Serial-Console-Setup-Linux.sh), so the computer can set up a
-            # login on the serial port without any network. The LUN goes
-            # away with serial, so the drives match the composition. A LUN
-            # can be added or removed only while the function is not linked
+            # login on the serial port without any network. Without the helper
+            # its removable drive stays empty. LUNs can be added only while the function is not linked
             # into the configuration (the kernel answers "Resource busy"
             # otherwise), so this comes before the link.
             _helper=/kvmapp/system/share/serial-console/nanokvm-serial-console.img
@@ -464,14 +463,10 @@ start_usb_dev(){
                         serial|network) _helper_wanted=1 ;;
                     esac
             fi
-            if [ "$_helper_wanted" = 1 ] && [ -f "$_helper" ]
-            then
-                    mkdir -p functions/mass_storage.disk0/lun.1
-            elif [ -d functions/mass_storage.disk0/lun.1 ]
-            then
-                    echo '' > functions/mass_storage.disk0/lun.1/file
-                    rmdir functions/mass_storage.disk0/lun.1
-            fi
+            if [ "$_helper_wanted" != 1 ] || [ ! -f "$_helper" ]; then _helper=; fi
+            # Keep the intervening removable drives present even without media:
+            # Linux stops its sequential scan at the first absent LUN.
+            mkdir -p functions/mass_storage.disk0/lun.1 || return 1
             # The user disk: a writable FAT32 image on the data partition
             # (BIOS updates, profiles), a third LUN while $conf/usb.userdisk
             # names an existing image. Same rule: added or removed only
@@ -487,14 +482,7 @@ start_usb_dev(){
                             _userdisk=
                     fi
             fi
-            if [ -n "$_userdisk" ]
-            then
-                    mkdir -p functions/mass_storage.disk0/lun.2
-            elif [ -d functions/mass_storage.disk0/lun.2 ]
-            then
-                    echo '' > functions/mass_storage.disk0/lun.2/file
-                    rmdir functions/mass_storage.disk0/lun.2
-            fi
+            mkdir -p functions/mass_storage.disk0/lun.2 || return 1
             # Four independent image drives. LUNs 1 and 2 belong to the
             # helper and writable user disks. Create image LUNs before linking;
             # empty CD/DVD drives accept an ISO without reconnecting USB.
@@ -527,7 +515,7 @@ start_usb_dev(){
                     echo 0 > functions/mass_storage.disk0/lun.2/ro
                     echo 0 > functions/mass_storage.disk0/lun.2/cdrom
                     storage_inquiry user "User Disk" > functions/mass_storage.disk0/lun.2/inquiry_string || return 1
-                    echo "$_userdisk" > functions/mass_storage.disk0/lun.2/file
+                    echo "$_userdisk" > functions/mass_storage.disk0/lun.2/file || return 1
             fi
             if [ -d functions/mass_storage.disk0/lun.1 ]
             then
@@ -536,7 +524,7 @@ start_usb_dev(){
                     echo 1 > functions/mass_storage.disk0/lun.1/ro
                     echo 0 > functions/mass_storage.disk0/lun.1/cdrom
                     storage_inquiry setup "Setup Disk" > functions/mass_storage.disk0/lun.1/inquiry_string || return 1
-                    echo "$_helper" > functions/mass_storage.disk0/lun.1/file
+                    echo "$_helper" > functions/mass_storage.disk0/lun.1/file || return 1
             fi
             echo 1 > functions/mass_storage.disk0/lun.0/removable
             if [ -e $conf/usb.disk0.ro ]

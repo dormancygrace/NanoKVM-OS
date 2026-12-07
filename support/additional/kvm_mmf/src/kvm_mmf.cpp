@@ -183,33 +183,16 @@ static uint64_t venc_now_us(void)
 	return (uint64_t)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
 }
 
-/*
- * Video straight from the capture buffer. The VI writes the HDMI receiver's
- * packed UYVY 4:2:2 frame to DDR, and VPSS only converts it to NV21 for the
- * encoder. The H.265 core reads packed 4:2:2 itself (cvi_vc_driver with
- * nk_packed_src), so a video channel at the input size can take its frames
- * from the VI and skip VPSS: 6 ms less per 1080p frame, 25 ms at 2160p.
- * H.264 takes only 4:2:0: it gets the VI frame when the VI itself writes NV21
- * (4:2:0 capture below). Set while an encoder of the codec that the capture
- * mode serves exists; "0" in /etc/kvm/hevc_vi_direct turns it off. Callers
- * still see NV21: a packed frame is UYVY only inside VIDEO_FRAME_INFO_S, and
- * CPU mappings of VI frames are refused.
- */
+// Video can lease the native-size VI frame directly. JPEG needs the
+// full-range BT.601 conversion and uses a separately owned VPSS output.
+static bool vi_jpeg_output[MMF_VI_MAX_CHN];
 static bool vi_direct[MMF_VI_MAX_CHN];        // channel acquires from the VI
 static bool vi_frame_from_vi[MMF_VI_MAX_CHN]; // current lease is a VI frame
 static int vi_direct_venc = -1;               // the encoder that set it
 
-/*
- * 4:2:0 capture for H.264 (osdrv patch 0013). The CSI bridge has a 4:2:2 to
- * 4:2:0 DMA writer; cv181x_vi.ko enables it for the receiver when its
- * parameter nk_yuv420 is Y as the VI starts. The VI frame is then genuine
- * NV21, so H.264 at the input size takes it directly (1080p30: 8.3 instead of
- * 14.6 ms from the end of a captured frame to the encoded frame, 414 instead
- * of 668 MB/s of DDR traffic), the VPSS group reads NV21 and MJPEG gets 4:2:0
- * chroma. The VI cannot change the mode while it runs: the wanted mode follows
- * the video encoder (_mmf_vi_yuv420_rule), and libkvm restarts the capture
- * when it differs from the running one (mmf_vi_yuv420_pending).
- */
+// The CSI bridge writes either packed UYVY or NV21 (osdrv patch 0013).
+// A change to nk_yuv420 takes effect when VI starts. libkvm selects the
+// format from the active readers before acquiring their next frame.
 static const char vi_yuv420_param[] = "/sys/module/cv181x_vi/parameters/nk_yuv420";
 static bool vi_yuv420_wanted;  // mode for the next capture start
 static bool vi_yuv420_running; // mode of the running capture
@@ -257,7 +240,6 @@ static int _mmf_release_jpeg_lease(void)
 	vi_jpeg_ch = -1;
 	return CVI_SUCCESS;
 }
-static bool vpss_rate_thins;   // the last known stream rate is below the input rate
 // A lower rate for one output only (0: none), such as MJPEG's own output
 // next to a video stream. It never counts as thinning the video stream.
 static int vpss_chn_max_fps[MMF_VI_MAX_CHN];
@@ -505,11 +487,10 @@ static bool _mmf_vi_yuv420_supported(void)
 	return true;
 }
 
-// The codec that takes VI frames in the running mode: H.264 (2) in 4:2:0
-// capture, H.265 (1) otherwise.
-static int _mmf_vi_direct_type(void)
+// Both video encoders accept NV21. Only HEVC accepts the packed VI layout.
+static bool _mmf_vi_direct_codec(int type)
 {
-	return vi_yuv420_running ? 2 : 1;
+    return type == 1 || (type == 2 && vi_yuv420_running);
 }
 
 static bool _vi_direct_supported(void)
@@ -524,47 +505,13 @@ static bool _vi_direct_supported(void)
 	return ok;
 }
 
-/*
- * The mode rule, the only place that decides it. 4:2:0 capture while an
- * H.264 encoder takes the whole input at the input rate from an NV21 output
- * without mirror or flip and the setting allows direct capture. Evaluated when a video encoder is created and
- * once a second while one exists (setting, rate), never for a JPEG or CPU
- * reader: with no video encoder the mode stays. Applied at the next capture
- * start (_mmf_vi_yuv420_start), which also checks the new input width.
- */
-static bool _mmf_vi_yuv420_rule(const mmf_venc_cfg_t *cfg)
-{
-	if (cfg->type != 2 || vi_yuv420_broken || vpss_rate_thins) return false;
-	const SIZE_S vi = priv.vi_size;
-	if ((int)vi.u32Width != cfg->w || (int)vi.u32Height != cfg->h) return false;
-	bool output = false;
-	for (int ch = 0; ch < MMF_VI_MAX_CHN && !output; ++ch) {
-		VPSS_CHN_ATTR_S attr;
-		output = priv.vi_chn_is_inited[ch] && CVI_VPSS_GetChnAttr(0, ch, &attr) == CVI_SUCCESS
-			&& attr.enPixelFormat == PIXEL_FORMAT_NV21 && !attr.bMirror && !attr.bFlip
-			&& attr.u32Width == vi.u32Width && attr.u32Height == vi.u32Height;
-	}
-	return output && _vi_direct_setting_on() && _mmf_vi_yuv420_supported();
-}
-
-static void _mmf_vi_yuv420_follow(const mmf_venc_cfg_t *cfg)
-{
-	const bool want = _mmf_vi_yuv420_rule(cfg);
-	if (want != vi_yuv420_wanted) {
-		fprintf(stderr, "[kvm_mmf] VI capture mode for codec %d at %dx%d: %s\n",
-			cfg->type, cfg->w, cfg->h, want ? "4:2:0" : "4:2:2");
-		fflush(stderr);
-	}
-	vi_yuv420_wanted = want;
-}
-
-// The first start has no encoder to follow: the server states the mode its
-// own first stream will want (mmf_vi_yuv420_want_first), so that stream's
-// first client does not restart the capture. Later starts follow the encoder.
-void mmf_vi_yuv420_want_first(int want)
+void mmf_vi_yuv420_request(int want)
 {
 	vi_yuv420_wanted = want != 0;
 }
+
+// Keep the existing entry point for older native clients.
+void mmf_vi_yuv420_want_first(int want) { mmf_vi_yuv420_request(want); }
 
 // At every capture start, before the VI starts streaming: write the wanted
 // mode to the driver and read back what the VI will do.
@@ -573,10 +520,10 @@ static void _mmf_vi_yuv420_start(SIZE_S size)
 	vi_yuv420_running = false;
 	vi_yuv420_refused = false;
 	if (!_mmf_vi_yuv420_supported()) {
-		vi_yuv420_wanted = false;
+		vi_yuv420_broken = true;
 		return;
 	}
-	const bool on = vi_yuv420_wanted && !vi_yuv420_broken && _vi_direct_setting_on();
+	const bool on = vi_yuv420_wanted && !vi_yuv420_broken;
 	FILE *f = fopen(vi_yuv420_param, "w");
 	bool written = f && fputs(on ? "Y" : "N", f) >= 0;
 	if (f && fclose(f) != 0) written = false;
@@ -640,13 +587,12 @@ static int _mmf_release_vi_frame(int ch)
  if (!priv.vi_frame_valid[ch]) return CVI_SUCCESS;
  // A region JPEG channel still holding this frame keeps it until the channel
  // is destroyed, as a video encoder does below. The ownership indicator is
- // atomic: a video release also observes the separate NV16 JPEG output,
+ // atomic: a video release also observes the separate JPEG output,
  // whose encoder runs outside vi_mutex under jpg_hold_mutex.
  if (_mmf_jpg_region_holds(ch)) return CVI_ERR_VENC_BUSY;
- // NV16 is exclusively JPEG-owned. Its reader may release outside vi_mutex
- // under jpg_hold_mutex; video encoder state belongs to vi_mutex, so do not
- // inspect it here. NV21/packed leases retain the encoder ownership guard.
- if (priv.vi_frame[ch].stVFrame.enPixelFormat != PIXEL_FORMAT_NV16) {
+ // JPEG releases its dedicated output under jpg_hold_mutex, outside the
+ // capture lock. Only video outputs can be owned by a video encoder.
+ if (!vi_jpeg_output[ch]) {
   for (int encoder = 0; encoder < MMF_VENC_MAX_CHN; ++encoder) {
    if (priv.venc[encoder].is_running && priv.venc_input_vi_ch[encoder] == ch)
     return CVI_ERR_VENC_BUSY;
@@ -668,24 +614,14 @@ static int _mmf_release_vi_frame(int ch)
    ? "CVI_VI_ReleaseChnFrame" : "CVI_VPSS_ReleaseChnFrame", ch, released);
   return released;
  }
- const bool reclaim_pool = frame->stVFrame.enPixelFormat != PIXEL_FORMAT_NV16;
  memset(frame, 0, sizeof(*frame));
  vi_frame_from_vi[ch] = false;
  priv.vi_frame_valid[ch] = false;
  priv.vi_frame_mapped[ch] = false;
  priv.vi_frame_deferred[ch] = false;
- // NV16 JPEG releases may run outside vi_mutex; its pool stays with its owner.
- if (reclaim_pool) _mmf_reclaim_disabled_pool(ch);
+ // The dedicated JPEG output releases under jpg_hold_mutex. Pool changes use vi_mutex.
+ if (!vi_jpeg_output[ch]) _mmf_reclaim_disabled_pool(ch);
  return CVI_SUCCESS;
-}
-
-// A lower stream rate is VPSS frame-rate control on the output
-// (mmf_vpss_set_rate); the VI delivers every frame, so such an output stays
-// on VPSS.
-static bool _vpss_thins(const VPSS_CHN_ATTR_S *attr)
-{
-	return attr->stFrameRate.s32DstFrameRate > 0
-		&& attr->stFrameRate.s32DstFrameRate < attr->stFrameRate.s32SrcFrameRate;
 }
 
 // Binding is shared by every VPSS output, including MJPEG and CPU readers.
@@ -749,7 +685,6 @@ static int _mmf_vi_direct_set(int ch, bool on)
 		if (!priv.vi_chn_is_inited[ch] || priv.vi_chn_stopping[ch] || priv.vi_chn_disabled[ch]
 			|| CVI_VPSS_GetChnAttr(0, ch, &attr) != CVI_SUCCESS
 			|| attr.enPixelFormat != PIXEL_FORMAT_NV21 || attr.bMirror || attr.bFlip
-			|| _vpss_thins(&attr)
 			|| attr.u32Width != vi.stSize.u32Width || attr.u32Height != vi.stSize.u32Height)
 			return CVI_FAILURE;
 		const int result = _mmf_vpss_set_chn_enabled(ch, false);
@@ -763,15 +698,14 @@ static int _mmf_vi_direct_set(int ch, bool on)
 	}
 	vi_direct[ch] = on;
 	fprintf(stderr, "[kvm_mmf] %s VI-direct capture %s on output %d (%ux%u)\n",
-		vi_yuv420_running ? "H.264" : "H.265", on ? "enabled" : "disabled", ch,
+		vi_yuv420_running ? "NV21" : "UYVY", on ? "enabled" : "disabled", ch,
 		vi.stSize.u32Width, vi.stSize.u32Height);
 	fflush(stderr);
 	return CVI_SUCCESS;
 }
 
-// The last time a JPEG or CPU reader used an output. Above 1920 pixels MJPEG
-// and video share one output, and those readers need its NV21 frames; the
-// output stays on VPSS until they have been gone for 2 s.
+// A CPU reader using the video output needs VPSS. Allow two quiet seconds
+// before switching that output back to VI.
 static uint64_t vi_shared_reader_us[MMF_VI_MAX_CHN];
 
 static int _mmf_vi_direct_yield(int ch)
@@ -797,10 +731,10 @@ static bool _mmf_jpeg_reader_yields(void)
 
 static void _mmf_vi_direct_for_venc(int venc, const mmf_venc_cfg_t *cfg)
 {
-	if (cfg->type != _mmf_vi_direct_type() || !_vi_direct_supported()) return;
+	if (!_mmf_vi_direct_codec(cfg->type) || !_vi_direct_supported()) return;
 	const uint64_t now = venc_now_us();
 	for (int ch = 0; ch < MMF_VI_MAX_CHN; ++ch) {
-		if (!priv.vi_chn_is_inited[ch]) continue;
+		if (!priv.vi_chn_is_inited[ch] || vi_jpeg_output[ch]) continue;
 		if (vi_shared_reader_us[ch] && now - vi_shared_reader_us[ch] < 2000000) continue;
 		VPSS_CHN_ATTR_S attr;
 		if (CVI_VPSS_GetChnAttr(0, ch, &attr) != CVI_SUCCESS
@@ -824,8 +758,7 @@ static void _mmf_vi_direct_off_all(void)
 
 // Follow a changed setting at most once a second. An encoder keeps the input
 // format of its first frame, so its next frame fails and the caller creates
-// a new encoder, which starts with the other path (one key frame). The
-// capture mode follows the video encoder too (setting, stream rate).
+// a new encoder, which starts with the other path (one key frame).
 static void _mmf_vi_direct_recheck(uint64_t now = venc_now_us())
 {
 	static uint64_t last_us;
@@ -834,25 +767,14 @@ static void _mmf_vi_direct_recheck(uint64_t now = venc_now_us())
 	_wm_sync();	// outputs resized meanwhile
 	// A late VPSS job may have kept a disabled pool busy on its first reclaim.
 	for (int ch = 0; ch < MMF_VI_MAX_CHN; ++ch) _mmf_reclaim_disabled_pool(ch);
-	for (int ch = 0; ch < MMF_VENC_MAX_CHN; ++ch) {
-		if (priv.venc[ch].is_inited && (priv.venc[ch].type == 1 || priv.venc[ch].type == 2)) {
-			_mmf_vi_yuv420_follow(&priv.venc[ch].cfg);
-			break;
-		}
-	}
 	bool want = _vi_direct_supported();
-	for (int ch = 0; want && ch < MMF_VI_MAX_CHN; ++ch) {
-		VPSS_CHN_ATTR_S attr;
-		if (vi_direct[ch] && CVI_VPSS_GetChnAttr(0, ch, &attr) == CVI_SUCCESS && _vpss_thins(&attr))
-			want = false; // a lower stream rate was set meanwhile
-	}
 	if (!want && vi_direct_venc >= 0) {
 		_mmf_vi_direct_off_all();
 		return;
 	}
 	if (!want || vi_direct_venc >= 0) return;
 	for (int ch = 0; ch < MMF_VENC_MAX_CHN; ++ch) {
-		if (priv.venc[ch].is_inited && priv.venc[ch].type == _mmf_vi_direct_type()) {
+		if (priv.venc[ch].is_inited && _mmf_vi_direct_codec(priv.venc[ch].type)) {
 			_mmf_vi_direct_for_venc(ch, &priv.venc[ch].cfg);
 			return;
 		}
@@ -871,9 +793,8 @@ int mmf_video_path(void)
 	if (wm_on) return MMF_VIDEO_PATH_WATERMARK;
 	if (!_vi_direct_setting_on()) return MMF_VIDEO_PATH_SETTING;
 	if ((int)priv.vi_size.u32Width != cfg->w || (int)priv.vi_size.u32Height != cfg->h) return MMF_VIDEO_PATH_SIZE;
-	if (vpss_rate_thins) return MMF_VIDEO_PATH_RATE;
 	// H.264 needs the 4:2:0 capture, which starts with the next capture start.
-	if (cfg->type != _mmf_vi_direct_type()) return cfg->type == 2 && !_mmf_vi_yuv420_supported()
+	if (!_mmf_vi_direct_codec(cfg->type)) return cfg->type == 2 && !_mmf_vi_yuv420_supported()
 		? MMF_VIDEO_PATH_UNSUPPORTED : MMF_VIDEO_PATH_OTHER;
 	if (!_vi_direct_supported()) return MMF_VIDEO_PATH_UNSUPPORTED;
 	const uint64_t now = venc_now_us();
@@ -1113,7 +1034,7 @@ static int _mmf_release_picture_pool(void)
 
 // A disabled output has no VPSS producer. Return its private pool after the
 // last old VPSS lease, without touching the common pool used by VI/VENC.
-// Called on the capture lock; NV16 JPEG's independent release does not enter.
+// Called under the capture lock. Dedicated JPEG releases do not enter.
 static int _mmf_reclaim_disabled_pool(int ch)
 {
     if (!priv.vi_chn_is_inited[ch] || priv.vi_chn_stopping[ch]
@@ -1546,10 +1467,8 @@ static CVI_S32 _mmf_vpss_chn_init(VPSS_GRP VpssGrp, VPSS_CHN VpssChn, int width,
 	CVI_FLOAT corp_scale_h = (CVI_FLOAT)stGrpAttr.u32MaxH / height;
 	chn_attr.u32Width                    = width;
 	chn_attr.u32Height                   = height;
-	// Only JPEG takes NV16, and JPEG decoders read full-range BT.601
-	// (LINEAR); the video encoders keep the receiver's limited BT.709
-	// (mmf_vi_chn_set_jfif switches NV21 while only MJPEG reads it).
-	chn_attr.enVideoFormat               = format == PIXEL_FORMAT_NV16 || !_mmf_vpss_true_rgb
+	// JPEG decoders expect full-range BT.601 for either sampling format.
+	chn_attr.enVideoFormat               = vi_jpeg_output[VpssChn] || format == PIXEL_FORMAT_NV16 || !_mmf_vpss_true_rgb
 		? VIDEO_FORMAT_LINEAR : VIDEO_FORMAT_LINEAR_BT709;
 	chn_attr.enPixelFormat               = format;
 	chn_attr.stFrameRate.s32SrcFrameRate = fps;
@@ -1821,10 +1740,21 @@ _need_deinit_vpss_chn:
  return CVI_FAILURE;
 }
 
-int mmf_add_vi_channel_configured(int ch, int width, int height, int format, int buffers, int queue_depth) {
+static int add_capture_output(int ch, int width, int height, int format, int buffers, int queue_depth, bool jpeg) {
+    if (ch < 0 || ch >= MMF_VI_MAX_CHN || priv.vi_chn_is_inited[ch]) return CVI_FAILURE;
+    vi_jpeg_output[ch] = jpeg;
     const int result = _mmf_add_vi_channel(ch, width, height, format, buffers, queue_depth);
     if (!result) { priv.vi_buffers[ch] = buffers; priv.vi_queue_depth[ch] = queue_depth; }
     return result;
+}
+
+int mmf_add_vi_channel_configured(int ch, int width, int height, int format, int buffers, int depth) {
+    // Existing clients use this entry point for their dedicated NV16 JPEG output.
+    return add_capture_output(ch, width, height, format, buffers, depth, format == PIXEL_FORMAT_NV16);
+}
+
+int mmf_add_jpeg_channel_configured(int ch, int width, int height, int format, int buffers, int depth) {
+    return add_capture_output(ch, width, height, format, buffers, depth, true);
 }
 
 int mmf_del_vi_channel(int ch) {
@@ -1886,13 +1816,13 @@ int mmf_reset_vi_channel(int ch, int width, int height, int format)
     const int buffers = priv.vi_buffers[ch], depth = priv.vi_queue_depth[ch];
 	const int result = mmf_del_vi_channel(ch);
 	if (result != CVI_SUCCESS) return result;
-	return mmf_add_vi_channel_configured(ch, width, height, format, buffers, depth);
+	return add_capture_output(ch, width, height, format, buffers, depth, vi_jpeg_output[ch]);
 }
 
 int mmf_vi_frame_pop_nv21(int ch, mmf_nv21_view_t *view)
 {
     if (!view || ch < 0 || ch >= MMF_VI_MAX_CHN || !priv.vi_chn_is_inited[ch] || priv.vi_chn_stopping[ch]) return -1;
-    if (_mmf_vi_direct_yield(ch) != CVI_SUCCESS) return -1; // CPU readers need NV21
+    if (!vi_jpeg_output[ch] && _mmf_vi_direct_yield(ch) != CVI_SUCCESS) return -1; // CPU readers need NV21
     int len = 0, width = 0, height = 0, format = 0;
     if (_mmf_acquire_vi_frame(ch, &len, &width, &height, &format) != 0) return -1;
     const VIDEO_FRAME_S *frame = &priv.vi_frame[ch].stVFrame;
@@ -2321,7 +2251,7 @@ int mmf_enc_jpg_push_vi_with_quality(int ch, int vi_ch, int quality)
     if (priv.enc_jpg_running) return CVI_FAILURE;
 	// A JPEG reader on a packed VI-direct output: hand it back to VPSS. A
 	// packed frame fails below; the next one is a VPSS frame again.
-	if (!jpeg_lease && _mmf_jpeg_reader_yields() && _mmf_vi_direct_yield(vi_ch) != CVI_SUCCESS)
+	if (!jpeg_lease && !vi_jpeg_output[vi_ch] && _mmf_jpeg_reader_yields() && _mmf_vi_direct_yield(vi_ch) != CVI_SUCCESS)
 		return -1;
 
 	VIDEO_FRAME_INFO_S *frame = jpeg_lease ? &vi_jpeg_frame : &priv.vi_frame[vi_ch];
@@ -3130,7 +3060,6 @@ int mmf_add_venc_channel_v2(int ch, mmf_venc_cfg_t *cfg) {
 		cfg->intput_fps, cfg->output_fps);
 	fflush(stderr);
 	// A different capture mode is applied by the caller's capture restart.
-	_mmf_vi_yuv420_follow(cfg);
 	_mmf_vi_direct_for_venc(ch, cfg);
 
 	return 0;
@@ -3352,8 +3281,8 @@ int mmf_venc_push_vi(int ch, int vi_ch) {
 
 	venc_info_t *info = (venc_info_t *)&priv.venc[ch];
     if (!info->is_inited || info->is_running) return CVI_FAILURE;
-	const int direct_type = _mmf_vi_direct_type();
-	if (vi_direct[vi_ch] && !vi_frame_from_vi[vi_ch] && info->type == direct_type) {
+	const bool direct_codec = _mmf_vi_direct_codec(info->type);
+	if (vi_direct[vi_ch] && !vi_frame_from_vi[vi_ch] && direct_codec) {
 		// The VPSS frame leased before VI-direct started. The encoder keeps the
 		// input format of its first frame, so give it the VI frame instead.
 		const int released = _mmf_release_vi_frame(vi_ch);
@@ -3361,7 +3290,7 @@ int mmf_venc_push_vi(int ch, int vi_ch) {
 		int len = 0, w = 0, h = 0, format = 0;
 		if (_mmf_acquire_vi_frame(vi_ch, &len, &w, &h, &format, 200) != 0) return -1;
 		priv.vi_frame_deferred[vi_ch] = true;
-	} else if (vi_frame_from_vi[vi_ch] && (!vi_direct[vi_ch] || info->type != direct_type)) {
+	} else if (vi_frame_from_vi[vi_ch] && (!vi_direct[vi_ch] || !direct_codec)) {
 		// The reverse: a VI frame leased before VI-direct ended, or for an
 		// encoder of the other codec. Take the VPSS frame instead.
 		const int released = _mmf_release_vi_frame(vi_ch);
@@ -3517,9 +3446,6 @@ int mmf_vpss_set_rate(int src_fps, int dst_fps) {
 	// The VI measurement reads a 50 Hz input as 50 or 51; never thin a stream
 	// that already matches the input.
 	const int tolerance = src_fps / 20 > 2 ? src_fps / 20 : 2;
-	// The capture mode rule uses the last known verdict: right after a
-	// capture start the VI has not measured the input rate yet.
-	if (src_fps > 0 && dst_fps > 0) vpss_rate_thins = dst_fps < src_fps - tolerance;
 	// Group frame-rate control is not applied to a started group; the
 	// channel control is, and skips the conversion of dropped frames.
 	int result = 0;

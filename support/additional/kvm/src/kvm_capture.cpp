@@ -13,7 +13,8 @@
 namespace nanokvm {
 int nv21_format() { return PIXEL_FORMAT_NV21; }
 int nv16_format() { return PIXEL_FORMAT_NV16; }
-int Capture::get_format() const { return format_ < 0 ? nv21_format() : format_; }
+int pixel_format(CaptureOutput kind) { return kind == CaptureOutput::Jpeg422 ? nv16_format() : nv21_format(); }
+int Capture::get_format() const { return pixel_format(selected_); }
 void sleep_ms(unsigned milliseconds) {
     timespec remaining{static_cast<time_t>(milliseconds / 1000),
                        static_cast<long>(milliseconds % 1000) * 1000000L};
@@ -59,7 +60,6 @@ static bool valid_size(int width, int height) {
 int Capture::get_channel() const {
     return channel_ >= 0 && mmf_vi_chn_is_open(channel_) ? channel_ : -1;
 }
-int Capture::output_index(int format) const { return format == nv16_format() ? 1 : 0; }
 int Capture::set_enabled(bool enable) {
     int result = 0;
     for (const auto &output : outputs_) {
@@ -69,19 +69,20 @@ int Capture::set_enabled(bool enable) {
     }
     return result;
 }
-bool Capture::has_format(int format) const {
-    const auto &output = outputs_[output_index(format)];
+bool Capture::has_output(bool jpeg) const {
+    const auto &output = outputs_[jpeg];
     return output.channel >= 0 && mmf_vi_chn_is_open(output.channel);
 }
-int Capture::format_width(int format) const {
-    return has_format(format) ? outputs_[output_index(format)].width : 0;
+int Capture::output_width(bool jpeg) const {
+    return has_output(jpeg) ? outputs_[jpeg].width : 0;
 }
-bool Capture::matches_output(int format, int width, int height) const {
-    const auto &output = outputs_[output_index(format)];
-    return has_format(format) && output.width == width && output.height == height;
+bool Capture::matches_output(CaptureOutput kind, int width, int height) const {
+    const bool jpeg = kind != CaptureOutput::Video;
+    const auto &output = outputs_[jpeg];
+    return has_output(jpeg) && output.kind == kind && output.width == width && output.height == height;
 }
-int Capture::close_format(int format) {
-    auto &output = outputs_[output_index(format)];
+int Capture::close_output(bool jpeg) {
+    auto &output = outputs_[jpeg];
     if (output.channel < 0) return 0;
     const int result = mmf_del_vi_channel(output.channel);
     if (result) { cleanup_error_ = result; return result; }
@@ -126,16 +127,17 @@ static unsigned video_pool_mib() {
     return (unsigned)mib;
 }
 
-int Capture::open_output(int index, int width, int height) {
+int Capture::open_output(CaptureOutput kind, int width, int height) {
+    const int index = kind != CaptureOutput::Video;
     // Only physical channel 1 produces real pixels beyond 1920 on this SoC.
     // Rehome a narrow peer if it occupies the wide-capable scaler.
     if (width > 1920 && mmf_vi_chn_is_open(1)) {
         const int peer = 1 - index;
         auto previous = outputs_[peer];
         if (previous.channel != 1 || previous.width > 1920) return -1;
-        const int closed = close_format(peer ? nv16_format() : nv21_format());
+        const int closed = close_output(peer);
         if (closed) return closed;
-        const int moved = open_output(peer, previous.width, previous.height);
+        const int moved = open_output(previous.kind, previous.width, previous.height);
         if (moved) return moved;
     }
     const int ch = width > 1920 ? 1 : mmf_get_vi_unused_channel();
@@ -148,13 +150,14 @@ int Capture::open_output(int index, int width, int height) {
     const bool fast = (long)width * height * capture_rate_limit(width, height) > fast_pixel_rate;
     const bool room = width * height <= 1920 * 1088 || video_pool_mib() >= 96;
     const int buffers = fast && room ? 3 : 2;
-    if (mmf_add_vi_channel_configured(ch, width, height, index ? nv16_format() : nv21_format(), buffers, 1)) return -1;
-    outputs_[index] = {ch, width, height};
+    const auto open = index ? mmf_add_jpeg_channel_configured : mmf_add_vi_channel_configured;
+    if (open(ch, width, height, pixel_format(kind), buffers, 1)) return -1;
+    outputs_[index] = {ch, width, height, kind};
     return 0;
 }
 int Capture::open_channel() {
-    const int index = output_index(get_format());
-    const int result = open_output(index, width_, height_);
+    const int index = selected_ != CaptureOutput::Video;
+    const int result = open_output(selected_, width_, height_);
     channel_ = result ? -1 : outputs_[index].channel;
     return result;
 }
@@ -193,26 +196,24 @@ int Capture::restart(int width, int height) {
     }
     return 0;
 }
-int Capture::set_resolution(int width, int height, int format) {
+int Capture::set_resolution(int width, int height, CaptureOutput selected) {
     if (!valid_size(width, height)) return -1;
-    const int selected = format < 0 ? get_format() : format;
-    if (selected != nv21_format() && selected != nv16_format()) return -1;
     if (!initialized_ || cleanup_error_ != 0) {
         // Complete failed teardown before changing the producer's format.
         const int stopped = shutdown();
         if (stopped != 0) return stopped;
-        format_ = selected;
+        selected_ = selected;
         return restart(width, height);
     }
-    const int index = output_index(selected);
+    const int index = selected != CaptureOutput::Video;
     auto &output = outputs_[index];
-    if (output.channel >= 0 && (output.width != width || output.height != height)) {
-        const int result = close_format(selected);
+    if (output.channel >= 0 && (output.kind != selected || output.width != width || output.height != height)) {
+        const int result = close_output(index);
         if (result) return result;
     }
     width_ = width;
     height_ = height;
-    format_ = selected;
+    selected_ = selected;
     if (output.channel < 0 && open_channel() != 0) return -1;
     channel_ = output.channel;
     return 0;
@@ -226,7 +227,7 @@ int Capture::hmirror(int enable) {
         if (output.channel < 0) continue;
         mmf_set_vi_hmirror(output.channel, mirror_);
         const int result = mmf_reset_vi_channel(output.channel, output.width, output.height,
-                                               &output == &outputs_[1] ? nv16_format() : nv21_format());
+                                               pixel_format(output.kind));
         if (result) { cleanup_error_ = result; return result; }
     }
     return 0;
@@ -240,7 +241,7 @@ int Capture::vflip(int enable) {
         if (output.channel < 0) continue;
         mmf_set_vi_vflip(output.channel, flip_);
         const int result = mmf_reset_vi_channel(output.channel, output.width, output.height,
-                                               &output == &outputs_[1] ? nv16_format() : nv21_format());
+                                               pixel_format(output.kind));
         if (result) { cleanup_error_ = result; return result; }
     }
     return 0;

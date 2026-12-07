@@ -85,8 +85,8 @@ void release_mjpeg_tiles();
 // Frame detection: frames between change checks, 0 off (set_frame_detact; the stream pauses for it).
 void set_frame_detect(std::uint8_t frames);
 
-// The MJPEG chroma the VPSS produces (420 or 422) and why it is not the saved one ("" when it is): h264Capture,
-// hardware, resolution, video, frameDetection; "recovery" while the video is off.
+// The MJPEG chroma the VPSS produces (420 or 422) and why it is not the saved one ("" when it is): videoCapture,
+// hardware, resolution, frameDetection; "recovery" while the video is off.
 std::pair<int, std::string> mjpeg_chroma_status();
 
 } // namespace nkos::video::vision

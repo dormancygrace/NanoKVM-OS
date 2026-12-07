@@ -568,13 +568,10 @@ start_usb_dev(){
         echo 2 > $_uac/p_ssize || return 1
         echo 8 > $_uac/req_number || return 1
         # Windows shows "Speakers (function)" and "input terminal (function)":
-        # "Speakers (NanoKVM)" and "Microphone (NanoKVM)". A system that names
-        # a stream after its interface gets the name of the USB streaming
-        # terminal of that stream (kernel patch 0096).
-        printf "%s" "NanoKVM Audio" > $_uac/c_it_name || return 1
+        # "Speakers (NanoKVM)" and "Microphone (NanoKVM)". The streaming
+        # interfaces carry the function name too (kernel patch 0096).
         printf "%s" "Speakers" > $_uac/c_ot_name || return 1
         printf "%s" "Microphone" > $_uac/p_it_name || return 1
-        printf "%s" "NanoKVM Microphone" > $_uac/p_ot_name || return 1
         # Older running kernels need an extra IN endpoint for any Feature Unit.
         # Keep fixed volume there until the new kernel boots.
         _host_controls=0

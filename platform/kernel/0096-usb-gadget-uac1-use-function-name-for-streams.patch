@@ -1,12 +1,10 @@
-Subject: usb: gadget: uac1: name the streaming interfaces after their terminals
+Subject: usb: gadget: uac1: use the function name for the streaming interfaces
 
 Both settings of an AudioStreaming interface had fixed names: "Playback
 Inactive" / "Playback Active" and "Capture Inactive" / "Capture Active".
 macOS takes a device name from AudioStreaming's iInterface, including the
-setting used while idle. Give each interface the configured name of its USB
-streaming terminal: c_it_name for playback and p_ot_name for capture. The
-function name and the names of the speaker and microphone terminals, which
-Windows shows, stay independent of them.
+setting used while idle. Use the configured function name in all four, as
+AudioControl does.
 
 --- a/drivers/usb/gadget/function/f_uac1.c
 +++ b/drivers/usb/gadget/function/f_uac1.c
@@ -16,8 +14,8 @@ Windows shows, stay independent of them.
  	strings_uac1[STR_FU_OUT].s = audio_opts->c_fu_vol_name;
 -	strings_uac1[STR_AS_OUT_IF_ALT0].s = "Playback Inactive";
 -	strings_uac1[STR_AS_OUT_IF_ALT1].s = "Playback Active";
-+	strings_uac1[STR_AS_OUT_IF_ALT0].s = audio_opts->c_it_name;
-+	strings_uac1[STR_AS_OUT_IF_ALT1].s = audio_opts->c_it_name;
++	strings_uac1[STR_AS_OUT_IF_ALT0].s = audio_opts->function_name;
++	strings_uac1[STR_AS_OUT_IF_ALT1].s = audio_opts->function_name;
  
  	strings_uac1[STR_IO_IN_IT].s = audio_opts->p_it_name;
  	strings_uac1[STR_IO_IN_IT_CH_NAMES].s = audio_opts->p_it_ch_name;
@@ -25,8 +23,8 @@ Windows shows, stay independent of them.
  	strings_uac1[STR_FU_IN].s = audio_opts->p_fu_vol_name;
 -	strings_uac1[STR_AS_IN_IF_ALT0].s = "Capture Inactive";
 -	strings_uac1[STR_AS_IN_IF_ALT1].s = "Capture Active";
-+	strings_uac1[STR_AS_IN_IF_ALT0].s = audio_opts->p_ot_name;
-+	strings_uac1[STR_AS_IN_IF_ALT1].s = audio_opts->p_ot_name;
++	strings_uac1[STR_AS_IN_IF_ALT0].s = audio_opts->function_name;
++	strings_uac1[STR_AS_IN_IF_ALT1].s = audio_opts->function_name;
  
  	us = usb_gstrings_attach(cdev, uac1_strings, ARRAY_SIZE(strings_uac1));
  	if (IS_ERR(us))

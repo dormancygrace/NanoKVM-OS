@@ -204,11 +204,10 @@ The computer sees a USB camera named **NanoKVM Camera** (USB Video Class) and
 a microphone (USB Audio Class 1, 48 kHz, mono, 16-bit) with no driver to
 install. The microphone shares one audio function, **NanoKVM**, with the
 speaker when **Audio** is on. Windows lists them as **Microphone (NanoKVM)**
-and **Speakers (NanoKVM)**. The two audio streams carry their own names for
-systems that show those: **NanoKVM Microphone** for recording and
-**NanoKVM Audio** for playback. The camera's control and streaming interfaces
-carry the camera name. The interface names need an updated kernel and a
-reboot; a computer may keep names it cached from an earlier connection.
+and **Speakers (NanoKVM)**. Every audio interface carries the function name,
+and the camera's control and streaming interfaces carry the camera name. The
+interface names need an updated kernel and a reboot; a computer may keep
+names it cached from an earlier connection.
 
 The webcam uses two isochronous IN endpoints, one for the picture and one
 for the sound: the default KVM preset plus the webcam uses

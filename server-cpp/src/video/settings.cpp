@@ -177,7 +177,7 @@ std::string screen_json()
 	bool encoder_active = active_codec().has_value();
 	int video_path = encoder_active && read_video_value("/run/nanokvm/now_fps") != 0 ? read_video_value("/run/nanokvm/video_path") : 0;
 	int hevc_direct = read_line("/etc/kvm/hevc_vi_direct") == "0" ? 0 : 1;
-	bool hevc_supported = read_line("/sys/module/cvi_vc_driver/parameters/nk_packed_src") == "1";
+	bool hevc_supported = file_exists("/sys/module/cv181x_vi/parameters/nk_yuv420") || read_line("/sys/module/cvi_vc_driver/parameters/nk_packed_src") == "1";
 	bool frame_detect = read_line("/etc/kvm/frame_detect") == "1";
 	return std::format(
 		R"({{"bitRate":{},"bitRateCap":{},"effectiveFps":{},"fps":{},"frameDetect":{},"height":{},"hevcDirect":{},"hevcDirectSupported":{},"inputHeight":{},"inputWidth":{},"measuredFps":{},"measuredKbps":{},"mjpegChroma":{},"mjpegChromaActive":{},"mjpegChromaFallback":{},"mjpegMeasuredFps":{},"mjpegOutputHeight":{},"mjpegOutputWidth":{},"monitor":{},"monitorHighRefreshSupported":{},"monitorPowerCyclePending":{},"monitorRequiresPowerCycle":{},"monitorSupported":{},"outputHeight":{},"outputWidth":{},"portrait":{},"portraitMaxSupported":{},"portraitResolution":{},"portraitSupported":{},"qhdSupported":{},"quality":{},"uhdSupported":{},"viDirectH264Supported":{},"videoOutputHeight":{},"videoOutputWidth":{},"videoPath":{},"width":{}}})",

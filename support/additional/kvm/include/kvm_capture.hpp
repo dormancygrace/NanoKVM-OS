@@ -4,6 +4,8 @@
 #include <cstdint>
 
 namespace nanokvm {
+enum class CaptureOutput { Video, Jpeg420, Jpeg422 };
+int pixel_format(CaptureOutput output);
 int nv21_format();
 int nv16_format();
 void sleep_ms(unsigned milliseconds);
@@ -50,13 +52,15 @@ public:
     Capture(const Capture &) = delete;
     Capture &operator=(const Capture &) = delete;
     int restart(int width, int height);
-    int set_resolution(int width, int height, int format = -1);
+    int set_resolution(int width, int height, CaptureOutput output);
+    CaptureOutput selected() const { return selected_; }
     int get_format() const;
-    bool has_format(int format) const;
-    int format_width(int format) const;
-    bool matches_output(int format, int width, int height) const;
-    int close_format(int format);
-    // keep_jpeg: leave MJPEG's own output (NV16) alone, its reader is active.
+    bool has_output(bool jpeg) const;
+    bool jpeg_422_open() const { return has_output(true) && outputs_[1].kind == CaptureOutput::Jpeg422; }
+    int output_width(bool jpeg) const;
+    bool matches_output(CaptureOutput kind, int width, int height) const;
+    int close_output(bool jpeg);
+    // keep_jpeg: leave MJPEG's own output alone, its reader is active.
     int discard_other_pending(bool keep_jpeg = false);
     // Disabled outputs keep their channels, pools and leases.
     int set_enabled(bool enable);
@@ -65,16 +69,15 @@ public:
     int hmirror(int enable);
     int vflip(int enable);
     int get_channel() const;
-    Nv21Frame *read();
+    Nv21Frame *read(CaptureOutput kind, int width, int height);
 private:
-    struct Output { int channel = -1, width = 0, height = 0; };
-    Output outputs_[2]{}; // NV21 and NV16 share one MMF owner.
-    int output_index(int format) const;
+    struct Output { int channel = -1, width = 0, height = 0; CaptureOutput kind = CaptureOutput::Video; };
+    Output outputs_[2]{}; // Video and colour-corrected JPEG share one MMF owner.
     int open_channel();
-    int open_output(int index, int width, int height);
+    int open_output(CaptureOutput kind, int width, int height);
     int width_, height_;
     int channel_ = -1;
-    int format_ = -1; // Default NV21; NV16 is native MJPEG only.
+    CaptureOutput selected_ = CaptureOutput::Video;
     int cleanup_error_ = 0;
     bool initialized_ = false, mirror_ = false, flip_ = false;
 };

@@ -76,7 +76,7 @@ int set_mjpeg_chroma(uint8_t enable_422);
 // 8 is retired (was a diagnostic copy switch).
 #define MJPEG_CHROMA_FALLBACK_ERROR 16
 #define MJPEG_CHROMA_LIMIT_WIDTH 32
-// 4:2:0 capture for H.264 straight from capture: MJPEG is 4:2:0 meanwhile.
+// An active video session selects 4:2:0 MJPEG sampling.
 #define MJPEG_CHROMA_CAPTURE_420 64
 uint8_t get_mjpeg_chroma_status(void);
 // JPEG callback runs before ReleaseStream/VI release; it must copy synchronously.
@@ -119,6 +119,7 @@ int kvmv_set_capture_fps(uint8_t fps);
 /* Capture mode of the first capture start (1: 4:2:0), which has no encoder
    to follow. Called by the server before kvmv_init. */
 int kvmv_set_first_capture_yuv420(uint8_t want);
+void kvmv_set_video_session_active(int active);
 /* The watermark of every stream (mmf_watermark_set); count 0 removes it.
  * Returns the regions shown, or a negative errno. */
 int kvmv_set_watermark(const uint32_t *argb, const int *geometry, int count, int ref_width, int margin);

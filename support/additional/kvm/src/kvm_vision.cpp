@@ -1024,7 +1024,7 @@ static unsigned mjpeg_422_frame_failures = 0;
 static unsigned mjpeg_422_video_failures = 0; // video encoder failures in a row
 static int mjpeg_chroma_choice = -1; // 4:2:2 until explicitly selected.
 static uint64_t mjpeg_last_video_ms = 0, mjpeg_last_jpeg_ms = 0;
-static unsigned mjpeg_last_video_width = 0, mjpeg_last_jpeg_width = 0;
+static unsigned mjpeg_last_video_width = 0;
 static bool mjpeg_resolution_limited = false;
 // Keep MJPEG's own VPSS output ahead of the server's 30 fps reader at every
 // video resolution, reducing waits that pause the Go video capture worker.
@@ -1040,9 +1040,16 @@ static bool mjpeg_422_requested()
 {
     return mjpeg_chroma_choice != 0;
 }
+static std::atomic<bool> video_session_active{false};
+
+void kvmv_set_video_session_active(int active)
+{
+    video_session_active.store(active != 0, std::memory_order_relaxed);
+}
+
 static bool mjpeg_video_reader_active(uint64_t now_ms)
 {
-    return nanokvm::reader_active(mjpeg_last_video_ms, now_ms);
+    return video_session_active.load(std::memory_order_relaxed) || nanokvm::reader_active(mjpeg_last_video_ms, now_ms);
 }
 static bool mjpeg_jpeg_reader_active(uint64_t now_ms)
 {
@@ -1056,32 +1063,27 @@ static void disable_mjpeg_422(const char *reason)
     }
 }
 static nanokvm::StreamSize mjpeg_parallel_size(nanokvm::StreamSize size, uint8_t codec,
-                                              bool frame_detect, uint64_t now_ms)
+                                              uint64_t now_ms)
 {
     if (codec != VENC_MJPEG) return size;
-    mjpeg_resolution_limited = mjpeg_422_requested() && !mjpeg_422_disabled
-        && !frame_detect && size.width > 1920
+    mjpeg_resolution_limited = size.width > 1920
         && mjpeg_last_video_width > 1920 && mjpeg_video_reader_active(now_ms);
     return mjpeg_resolution_limited ? nanokvm::limit_stream_width(size, 1920) : size;
 }
 
-static int mjpeg_capture_format(uint8_t codec, bool frame_detect, uint64_t now_ms, unsigned width)
+using nanokvm::CaptureOutput;
+static CaptureOutput capture_output(uint8_t codec, bool frame_detect, uint64_t now_ms, unsigned width)
 {
     if (codec == VENC_H264 || codec == VENC_H265) {
         mjpeg_last_video_ms = now_ms;
         mjpeg_last_video_width = width;
     } else if (codec == VENC_MJPEG) {
         mjpeg_last_jpeg_ms = now_ms;
-        mjpeg_last_jpeg_width = width;
     }
-    // In 4:2:0 capture (H.264 straight from capture) MJPEG keeps its own
-    // output too: full-range BT.601 for JPEG decoders, the VPSS converting
-    // the capture's 4:2:0 (its chroma resolution stays 4:2:0).
-    if (!mjpeg_422_requested() || mjpeg_422_disabled || codec != VENC_MJPEG
-        || frame_detect
-        || (width > 1920 && mjpeg_last_video_width > 1920 && mjpeg_video_reader_active(now_ms)))
-        return nanokvm::nv21_format();
-    return nanokvm::nv16_format();
+    if (codec != VENC_MJPEG) return CaptureOutput::Video;
+    if (!mjpeg_422_requested() || mjpeg_422_disabled || frame_detect || mjpeg_video_reader_active(now_ms))
+        return CaptureOutput::Jpeg420;
+    return CaptureOutput::Jpeg422;
 }
 int set_mjpeg_chroma(uint8_t enable_422)
 {
@@ -1098,15 +1100,15 @@ uint8_t get_mjpeg_chroma_status()
 {
     pthread_mutex_lock(&vi_mutex);
     uint8_t state = 0;
+    const uint64_t now = mjpeg_monotonic_ms();
+    const bool video = mjpeg_video_reader_active(now);
     const bool capture_420 = mmf_vi_yuv420_active() != 0;
-    if (cam->has_format(nanokvm::nv16_format()) && mjpeg_422_requested() && !capture_420
+    if (cam->jpeg_422_open() && mjpeg_422_requested() && !capture_420
         && !mjpeg_422_disabled && kvmv_cfg.frame_detact == 0) state |= MJPEG_CHROMA_ACTIVE_422;
-    if (capture_420) state |= MJPEG_CHROMA_CAPTURE_420;
+    if (video) state |= MJPEG_CHROMA_CAPTURE_420;
     if (mjpeg_422_disabled) state |= MJPEG_CHROMA_FALLBACK_ERROR;
-    if (mjpeg_resolution_limited && mjpeg_video_reader_active(mjpeg_monotonic_ms()))
+    if (mjpeg_resolution_limited && video && mjpeg_jpeg_reader_active(now))
         state |= MJPEG_CHROMA_LIMIT_WIDTH;
-    if (mjpeg_last_jpeg_width > 1920 && mjpeg_last_video_width > 1920
-        && mjpeg_video_reader_active(mjpeg_monotonic_ms())) state |= MJPEG_CHROMA_SHARED_VIDEO;
     if (kvmv_cfg.frame_detact != 0) state |= MJPEG_CHROMA_FRAME_DETECT;
     pthread_mutex_unlock(&vi_mutex);
     return state;
@@ -1235,13 +1237,9 @@ static int8_t frame_to_tiles(int vi_ch, int width, int height, int quality)
     return IMG_MJPEG_TILES;
 }
 
-// Called with vi_mutex held. On MJPEG's own output (outside_lock) the frame
-// is the JPEG reader's alone: vi_mutex is released after the submit, so the
-// video stream reads on while the JPEG encodes, and the function returns
-// with vi_mutex released. mmf_jpg_hold keeps the encoder and the frame from
-// a teardown meanwhile. Otherwise vi_mutex stays held throughout.
-static int8_t frame_to_jpeg(int vi_ch, int width, int height, kvmv_data_t* dump_to, uint16_t quality,
-                            bool outside_lock)
+// Called with vi_mutex held. The dedicated JPEG lease stays protected by
+// the MMF JPEG hold while video reads continue. Returns with vi_mutex released.
+static int8_t frame_to_jpeg(int vi_ch, int width, int height, kvmv_data_t* dump_to, uint16_t quality)
 {
     mmf_jpg_hold();
     // A frame the change map does not take (packed straight from capture,
@@ -1252,7 +1250,7 @@ static int8_t frame_to_jpeg(int vi_ch, int width, int height, kvmv_data_t* dump_
     else if (tile_request) {
         // The change map and the tiles do not touch the capture: on MJPEG's
         // own output the video stream reads on meanwhile.
-        if (outside_lock) pthread_mutex_unlock(&vi_mutex);
+        pthread_mutex_unlock(&vi_mutex);
         const int8_t result = frame_to_tiles(vi_ch, width, height, quality);
         mmf_vi_frame_release(vi_ch);
         mmf_jpg_unhold();
@@ -1260,7 +1258,7 @@ static int8_t frame_to_jpeg(int vi_ch, int width, int height, kvmv_data_t* dump_
     }
     int8_t result = IMG_MJPEG_TYPE;
     int ret = mmf_enc_jpg_push_vi_with_quality(0, vi_ch, quality);
-    if (outside_lock) pthread_mutex_unlock(&vi_mutex);
+    pthread_mutex_unlock(&vi_mutex);
     uint8_t *data = NULL;
     int data_size = 0;
     if (ret != 0) {
@@ -1439,7 +1437,7 @@ int kvmv_set_capture_fps(uint8_t fps)
 
 int kvmv_set_first_capture_yuv420(uint8_t want)
 {
-    mmf_vi_yuv420_want_first(want);
+    mmf_vi_yuv420_request(want);
     return 0;
 }
 
@@ -1537,9 +1535,9 @@ static bool video_encoder_matches(const nanokvm::GeometrySnapshot &src, int widt
  */
 static void submit_next_video_frame(int vi_ch, int width, int height)
 {
-	// MJPEG on its own output (NV16) beside a video output straight from
+	// MJPEG on its own output beside a video output straight from
 	// capture holds no buffer of the video output.
-	const bool jpeg_apart = mmf_vi_chn_direct(vi_ch) && cam->has_format(nanokvm::nv16_format());
+	const bool jpeg_apart = mmf_vi_chn_direct(vi_ch) && cam->has_output(true);
 	const int fps = kvm_venc.kvm_venc_cfg.output_fps;
 	if (!nanokvm::presubmit_next_video_frame((long)width * height * fps, nanokvm::fast_pixel_rate, fps,
 			mjpeg_jpeg_reader_active(mjpeg_monotonic_ms()), jpeg_apart)) return;
@@ -1576,17 +1574,6 @@ int8_t frame_to_video(const nanokvm::GeometrySnapshot &src, uint8_t *data, int w
 		}
 		// Teardown drained the pre-submitted frame and released its VI lease.
 		if (submitted) return IMG_RETRY_CAPTURE;
-	}
-
-	// The capture mode follows the video encoder (4:2:0 for H.264 straight
-	// from capture, see kvm_mmf). The VI takes it only when it starts, so a
-	// change restarts the capture; the caller then reads again.
-	if (mmf_vi_yuv420_pending()) {
-		if (vi_ch >= 0 && !submitted) mmf_vi_frame_release(vi_ch);
-		debug("[kvmv]capture restart for the %s capture mode\n",
-			mmf_vi_yuv420_active() ? "4:2:2" : "4:2:0");
-		restart_capture_locked();
-		return IMG_RETRY_CAPTURE;
 	}
 
  if (requested_keyframe.exchange(false, std::memory_order_relaxed)) {
@@ -1792,7 +1779,7 @@ static int kvmv_read_img_locked(uint16_t _width, uint16_t _height, uint8_t _type
         }
         const uint64_t capture_now = mjpeg_monotonic_ms();
         const auto requested_output = nanokvm::stream_size(geometry.width, geometry.height, _width, _height);
-        const auto output = mjpeg_parallel_size(requested_output, _type, kvmv_cfg.frame_detact != 0, capture_now);
+        const auto output = mjpeg_parallel_size(requested_output, _type, capture_now);
         // H.264 encodes up to 2560x1440 (1080x1920 in portrait): above that
         // the encoder corrupts the picture or rejects it. Refuse before any
         // channel is set up; larger pictures need H.265.
@@ -1804,29 +1791,32 @@ static int kvmv_read_img_locked(uint16_t _width, uint16_t _height, uint8_t _type
             pthread_mutex_unlock(&vi_mutex);
             return IMG_VENC_ERROR;
         }
-        const int capture_format = mjpeg_capture_format(_type, kvmv_cfg.frame_detact != 0,
-                                                         capture_now, output.width);
+        const auto kind = capture_output(_type, kvmv_cfg.frame_detact != 0, capture_now, output.width);
+        const bool jpeg = kind != CaptureOutput::Video;
+        const int capture_format = nanokvm::pixel_format(kind);
+        mmf_vi_yuv420_request(kind != CaptureOutput::Jpeg422);
+        if (mmf_vi_yuv420_pending()) {
+            if (restart_capture_locked()) continue;
+            pthread_mutex_unlock(&vi_mutex);
+            return IMG_VENC_ERROR;
+        }
         int retired = 0;
-        if (capture_format == nanokvm::nv16_format() && !mjpeg_video_reader_active(capture_now)) {
+        if (jpeg && !mjpeg_video_reader_active(capture_now)) {
             // Release the provisional or expired NV21 output before a wide JPEG.
             retired = kvm_venc.enc_video_init ? mmf_del_venc_channel(kvm_venc.mmf_venc_chn) : 0;
-            if (!retired) { kvm_venc.enc_video_init = 0; retired = cam->close_format(nanokvm::nv21_format()); }
+            if (!retired) { kvm_venc.enc_video_init = 0; retired = cam->close_output(false); }
         }
         const bool jpeg_active = mjpeg_jpeg_reader_active(capture_now);
-        const bool remove_nv16 = !mjpeg_422_requested() || mjpeg_422_disabled
-            || kvmv_cfg.frame_detact != 0
-            || (_type == VENC_MJPEG && capture_format == nanokvm::nv21_format())
-            || ((_type == VENC_H264 || _type == VENC_H265)
-                && (!jpeg_active || (output.width > 1920 && cam->format_width(nanokvm::nv16_format()) > 1920)));
-        if (!retired && remove_nv16 && cam->has_format(nanokvm::nv16_format())) {
+        if (!retired && !jpeg && cam->has_output(true) &&
+                (!jpeg_active || (output.width > 1920 && cam->output_width(true) > 1920))) {
             retired = mmf_enc_jpg_deinit(0);
-            if (!retired) retired = cam->close_format(nanokvm::nv16_format());
+            if (!retired) retired = cam->close_output(true);
         }
         if (retired) {
             pthread_mutex_unlock(&vi_mutex);
             return IMG_VENC_ERROR;
         }
-        if (!cam->matches_output(capture_format, output.width, output.height)) {
+        if (!cam->matches_output(kind, output.width, output.height)) {
             // Allocate producer surfaces before encoder reference pools. This
             // avoids fragmentation on a live resolution/format change.
             retired = mmf_enc_jpg_deinit(0);
@@ -1838,7 +1828,7 @@ static int kvmv_read_img_locked(uint16_t _width, uint16_t _height, uint8_t _type
             }
         }
         if (cam->get_channel() < 0 || kvmv_cfg.vpss_width != output.width ||
-                kvmv_cfg.vpss_height != output.height || cam->get_format() != capture_format) {
+                kvmv_cfg.vpss_height != output.height || cam->selected() != kind) {
             // The VPSS output the JPEG channel will use is configured under the lease.
             nanokvm::JpegAdmission resize_step = admit_capture_step(_type, geometry);
             if (resize_step.verdict == nanokvm::JpegVerdict::Blocked) {
@@ -1849,7 +1839,7 @@ static int kvmv_read_img_locked(uint16_t _width, uint16_t _height, uint8_t _type
                 geometry_stale = true;
                 continue;
             }
-            if (cam->set_resolution(output.width, output.height, capture_format) != 0) {
+            if (cam->set_resolution(output.width, output.height, kind) != 0) {
                 if (capture_format == nanokvm::nv16_format()) {
                     disable_mjpeg_422("VPSS configuration failed");
                     continue; // Preserve a working video output and retry JPEG as NV21.
@@ -1899,27 +1889,12 @@ static int kvmv_read_img_locked(uint16_t _width, uint16_t _height, uint8_t _type
             pthread_mutex_unlock(&vi_mutex);
             return IMG_VENC_ERROR;
         }
-        // The video encoders read limited-range BT.709, JPEG decoders full-range
-        // BT.601: NV21 is JFIF while only MJPEG reads it, BT.709 as soon as a
-        // video read arrives and until video has been quiet for the reader window.
-        // The driver drops the queued frames; skip the one in flight.
-        if (capture_format == nanokvm::nv21_format()) {
-            const bool jfif = _type == VENC_MJPEG && !mjpeg_video_reader_active(capture_now);
-            const int colour = mmf_vi_chn_set_jfif(cam->get_channel(), jfif);
-            if (colour < 0) {
-                pthread_mutex_unlock(&vi_mutex);
-                return IMG_VENC_ERROR;
-            }
-            if (colour > 0 && kvmv_cfg.fresh_frame_count == 0)
-                kvmv_cfg.fresh_frame_count = 1;
-        }
         // MJPEG's own output next to a video stream: a little above the rate
         // the server reads it at, so the VPSS converts few frames that are
         // dropped. The read waits for its frame outside vi_mutex. Any other
         // output runs at the capture rate.
-        const bool own_jpeg = _type == VENC_MJPEG && capture_format == nanokvm::nv16_format();
         if (cam->get_channel() >= 0 && mmf_vpss_set_chn_max_rate(cam->get_channel(),
-                !own_jpeg || !mjpeg_video_reader_active(capture_now) ? 0
+                !jpeg || !mjpeg_video_reader_active(capture_now) ? 0
                 : mjpeg_next_to_video_fps) != 0) {
             pthread_mutex_unlock(&vi_mutex);
             return IMG_VENC_ERROR;
@@ -1938,7 +1913,7 @@ static int kvmv_read_img_locked(uint16_t _width, uint16_t _height, uint8_t _type
         // MJPEG on its own output leaves a video frame pre-submitted on the
         // video output alone; the next video read collects it. Retiring the
         // video encoder there on every JPEG read recreated it each time.
-        const bool jpeg_beside_pending = _type == VENC_MJPEG && capture_format == nanokvm::nv16_format()
+        const bool jpeg_beside_pending = jpeg
             && pending_vi >= 0 && pending_vi != cam->get_channel();
         if (pending_vi >= 0 && !jpeg_beside_pending) {
             // The encoder check compares the codec; the last read may have been
@@ -1968,7 +1943,7 @@ static int kvmv_read_img_locked(uint16_t _width, uint16_t _height, uint8_t _type
                 (_type == VENC_MJPEG && kvmv_cfg.frame_detact == 0)) {
             native_vi_ch = cam->get_channel();
             int native_result;
-            if (_type == VENC_MJPEG && capture_format == nanokvm::nv16_format()) {
+            if (jpeg) {
                 // MJPEG's own output: wait for its frame outside vi_mutex, so
                 // the video stream reads on meanwhile. A teardown waits for
                 // the JPEG hold; one between the hold and vi_mutex again
@@ -1982,15 +1957,11 @@ static int kvmv_read_img_locked(uint16_t _width, uint16_t _height, uint8_t _type
                 mmf_jpg_unhold();
                 vi_lock_jpeg();
                 if (native_result == 0 ? !mmf_vi_frame_leased(native_vi_ch)
-                        : !cam->has_format(nanokvm::nv16_format())) {
+                        : !cam->matches_output(kind, output.width, output.height)) {
                     native_vi_ch = -1;
                     geometry_stale = true;
                     continue;
                 }
-            } else if (_type == VENC_MJPEG) {
-                // MJPEG leases its own frame where H.264 reads 4:2:0 capture directly.
-                native_result = mmf_vi_frame_pop_jpeg(native_vi_ch, &native_len, &native_width,
-                        &native_height, &native_format);
             } else {
                 native_result = mmf_vi_frame_pop_native(native_vi_ch, &native_len, &native_width,
                         &native_height, &native_format);
@@ -2009,10 +1980,10 @@ static int kvmv_read_img_locked(uint16_t _width, uint16_t _height, uint8_t _type
                     disable_mjpeg_422("native VPSS frame unavailable or invalid");
                     continue; // Reconfigure to NV21 before attempting its copied path.
                 }
-                img = cam->read();
+                img = cam->read(kind, output.width, output.height);
             }
         } else {
-            img = cam->read();
+            img = cam->read(kind, output.width, output.height);
         }
         if (native_vi_ch >= 0 && native_format == nanokvm::nv16_format()) mjpeg_422_frame_failures = 0;
 
@@ -2092,16 +2063,13 @@ static int kvmv_read_img_locked(uint16_t _width, uint16_t _height, uint8_t _type
         if(kvmv_cfg.venc_type == VENC_MJPEG){
             kvmv_data_t frame;
             if (native_vi_ch >= 0) {
-                const bool own_output = native_format == nanokvm::nv16_format();
                 int ret = frame_to_jpeg(native_vi_ch, native_width, native_height, &frame,
-                    maxmin_data(99, 20, (int)_qlty), own_output);
+                    maxmin_data(99, 20, (int)_qlty));
                 // On its own output frame_to_jpeg returned with vi_mutex
                 // released; only a failure needs it again.
-                if (own_output && ret == IMG_VENC_ERROR && !tile_request) {
+                if (native_format == nanokvm::nv16_format() && ret == IMG_VENC_ERROR && !tile_request) {
                     vi_lock_jpeg();
                     disable_mjpeg_422("native JPEG encoding failed");
-                    pthread_mutex_unlock(&vi_mutex);
-                } else if (!own_output) {
                     pthread_mutex_unlock(&vi_mutex);
                 }
                 return ret;
@@ -2139,12 +2107,12 @@ static int kvmv_read_img_locked(uint16_t _width, uint16_t _height, uint8_t _type
                 // the other path fails and the next read creates a new one
                 // (kvm_mmf, _mmf_vi_direct_recheck). Only failures in a row
                 // point at the separate outputs.
-                if (cam->has_format(nanokvm::nv16_format()) && !mjpeg_422_disabled
+                if (cam->jpeg_422_open() && !mjpeg_422_disabled
                         && ++mjpeg_422_video_failures >= 3) {
                     disable_mjpeg_422("video encoder failed with separate outputs");
                     // Retry through the existing NV21 output on the next read.
                     // Never close a producer until its JPEG lease is retired.
-                    if (mmf_enc_jpg_deinit(0) == 0) cam->close_format(nanokvm::nv16_format());
+                    if (mmf_enc_jpg_deinit(0) == 0) cam->close_output(true);
                 }
                 pthread_mutex_unlock(&vi_mutex);
                 return ret;

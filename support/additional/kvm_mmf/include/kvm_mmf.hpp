@@ -85,6 +85,7 @@ int mmf_vi_chn_set_enabled(int ch, int enable);
 // Read under the capture lock; true while a disabled output still owns a pool.
 int mmf_vi_has_pending_pool(void);
 int mmf_add_vi_channel_configured(int ch, int width, int height, int format, int buffers, int queue_depth);
+int mmf_add_jpeg_channel_configured(int ch, int width, int height, int format, int buffers, int queue_depth);
 #ifdef __cplusplus
 }
 #endif
@@ -168,13 +169,10 @@ int mmf_read_bgr_planar(int width, int height, uint8_t *out, size_t size, int ti
 // output next to a video stream; applied with the rate of the others.
 int mmf_vpss_set_chn_max_rate(int ch, int max_fps);
 int mmf_vi_chn_set_jfif(int ch, int jfif);
-// 4:2:0 capture (cv181x_vi nk_yuv420, osdrv patch 0013): the VI writes NV21
-// and H.264 at the input size reads it directly. active: the running capture
-// is 4:2:0; pending: the video encoder wants the other mode, applied by the
-// next capture start (restart).
+// VI writes NV21 for video or 4:2:0 JPEG, packed UYVY for 4:2:2 JPEG.
+// A changed request takes effect when libkvm restarts the capture.
 int mmf_vi_yuv420_active(void);
-// The mode of the next capture start (nonzero: 4:2:0), for the first start,
-// which has no encoder to follow; the server sets it before that start.
+void mmf_vi_yuv420_request(int want);
 void mmf_vi_yuv420_want_first(int want);
 // Whether a VI output is read straight from capture (its VPSS channel off).
 int mmf_vi_chn_direct(int ch);

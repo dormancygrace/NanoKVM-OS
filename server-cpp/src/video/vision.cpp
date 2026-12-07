@@ -98,30 +98,11 @@ nk_capture_params native(const CaptureParams &p)
 	return nk_capture_params{p.width, p.height, p.bitrate, p.codec, p.fps};
 }
 
-// The device's own stream will want 4:2:0 capture by the native mode rule (_mmf_vi_yuv420_rule): H.264 at the
-// input size and rate. Native capture applies the rest of the rule at every start; a wrong guess costs one capture
-// restart when the first stream starts.
-bool first_capture_yuv420()
-{
-	if (read_trimmed("/kvmapp/kvm/transport") == "mjpeg") return false;  // StreamTransport
-	auto selected = selected_codec();
-	if (!selected || *selected != Codec::h264) return false;
-	const Screen &s = screen();
-	int input_fps = read_video_value("/run/nanokvm/input_fps");
-	if (input_fps <= 0) input_fps = 60;
-	auto thins = [](int input, int stream) { return stream < input - std::max(input / 20, 2); };
-	auto [width, height] = capture_input_size();
-	if (width <= 0 || height <= 0) return s.height == 0 && !thins(input_fps, s.fps);
-	int stream_fps = std::min({s.fps, capture_rate_limit(width, height), capture_rate_limit(s.width, s.height)});
-	return h264_allowed_for(width, height, s.height) && !stream_scaled(width, height, s.height) &&
-	       !thins(input_fps, stream_fps);
-}
-
 } // namespace
 
 bool init()
 {
-	kvmv_set_first_capture_yuv420(first_capture_yuv420() ? 1 : 0);
+	kvmv_set_first_capture_yuv420(read_trimmed("/kvmapp/kvm/transport") != "mjpeg" || screen().mjpeg_chroma != 422);
 	kvmv_init(0);
 	initialized = true;
 	if (::set_mjpeg_chroma(screen().mjpeg_chroma == 422 ? 1 : 0) != 0) log::error("failed to select saved MJPEG chroma");
@@ -166,6 +147,7 @@ bool start(const CaptureParams &params, std::function<void(Frame)> on_frame)
 	current = params;
 	running = true;
 	auto p = native(params);
+	kvmv_set_video_session_active(1);
 	nk_capture_start(worker, &p);
 	store(&shared->consumer_waiting, 1);
 	if (slot_ready()) on_ready();
@@ -185,6 +167,7 @@ void stop()
 	if (!running) return;
 	running = false;
 	nk_capture_stop(worker);
+	kvmv_set_video_session_active(0);
 	while (slot_ready()) take();
 	store(&shared->consumer_waiting, 0);
 	deliver = nullptr;
@@ -405,11 +388,10 @@ std::pair<int, std::string> mjpeg_chroma_status()
 	if (!initialized) return {420, "recovery"};
 	std::uint8_t state = get_mjpeg_chroma_status();
 	int active = state & MJPEG_CHROMA_ACTIVE_422 ? 422 : 420;
-	if (state & MJPEG_CHROMA_CAPTURE_420) return {active, "h264Capture"};
 	if (state & MJPEG_CHROMA_FALLBACK_ERROR) return {active, "hardware"};
-	if ((state & MJPEG_CHROMA_LIMIT_WIDTH) && active == 422) return {active, "resolution"};
-	if (state & MJPEG_CHROMA_SHARED_VIDEO) return {active, "video"};
+	if (state & MJPEG_CHROMA_LIMIT_WIDTH) return {active, "resolution"};
 	if (state & MJPEG_CHROMA_FRAME_DETECT) return {active, "frameDetection"};
+	if (state & MJPEG_CHROMA_CAPTURE_420) return {active, "videoCapture"};
 	return {active, ""};
 }
 

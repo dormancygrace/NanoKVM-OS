@@ -76,7 +76,7 @@ int set_mjpeg_chroma(uint8_t enable_422);
 // 8 is retired (was a diagnostic copy switch).
 #define MJPEG_CHROMA_FALLBACK_ERROR 16
 #define MJPEG_CHROMA_LIMIT_WIDTH 32
-// An active video session uses 4:2:0 capture and MJPEG sampling.
+// An active video session selects 4:2:0 MJPEG sampling.
 #define MJPEG_CHROMA_CAPTURE_420 64
 uint8_t get_mjpeg_chroma_status(void);
 // JPEG callback runs before ReleaseStream/VI release; it must copy synchronously.

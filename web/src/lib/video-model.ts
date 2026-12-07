@@ -158,8 +158,7 @@ function streamType(draft: Pick<VideoDraft, 'transport' | 'codec'>) {
   return draft.transport === 'mjpeg' ? 0 : draft.codec === 'h265' ? 2 : 1;
 }
 
-// The codecs that can read the capture buffer directly on this device: H.265
-// with the codec driver's packed input, H.264 with the VI 4:2:0 capture.
+// Both codecs can read NV21 capture directly. H.265 can also use packed input.
 export type DirectCapture = { h264: boolean; h265: boolean };
 
 // Whether the "straight from capture" switch applies to the draft's stream.

@@ -297,7 +297,7 @@
       "unsupported": "los controladores de captura no admiten la ruta directa",
       "other": "cambio u otra causa"
     },
-    "viDirectH264Hint": "H.264 al tamaño y la frecuencia de la entrada lee la imagen capturada directamente: la captura pasa a muestreo de color 4:2:0 (a 1080p unos 6 ms menos de latencia y menos tráfico de memoria), y MJPEG también usa 4:2:0 mientras tanto. La captura se reinicia brevemente cuando cambia este modo. Desactívelo para codificar a través del procesador de vídeo como antes.",
+    "viDirectH264Hint": "A la resolución de entrada, H.264 puede leer directamente del búfer de captura, incluso a una frecuencia de fotogramas menor. Desactiva esta opción para codificar con el procesador de vídeo. Mientras haya un flujo de vídeo activo, MJPEG usa 4:2:0 en ambos casos.",
     "mjpegChromaFallback_resolution": "Mientras el vídeo usa la salida ancha, MJPEG utiliza 4:2:0 con un ancho máximo de 1920 píxeles.",
     "mjpegChromaFallback_video": "Solo una salida de captura admite anchos superiores a 1920 píxeles. MJPEG usa 4:2:0 mientras ambos flujos son más anchos; 4:2:2 se restablece cuando termina el flujo de vídeo o se reduce alguno de los flujos.",
     "mjpegChromaFallback_frameDetection": "Desactiva la detección de fotogramas para usar 4:2:2.",

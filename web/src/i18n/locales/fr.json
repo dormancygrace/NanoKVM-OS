@@ -297,7 +297,7 @@
       "unsupported": "les pilotes de capture ne prennent pas en charge le chemin direct",
       "other": "changement en cours ou autre cause"
     },
-    "viDirectH264Hint": "H.264 à la taille et à la fréquence de l'entrée lit lui-même l'image capturée : la capture passe en sous-échantillonnage couleur 4:2:0 (en 1080p environ 6 ms de latence en moins et moins d'accès mémoire), et MJPEG utilise aussi le 4:2:0 pendant ce temps. La capture redémarre brièvement lorsque ce mode change. Désactivez pour encoder via le processeur vidéo comme avant.",
+    "viDirectH264Hint": "À la résolution d’entrée, H.264 peut lire directement le tampon de capture, même à une cadence inférieure. Désactivez cette option pour encoder via le processeur vidéo. Tant qu’un flux vidéo est actif, MJPEG utilise le 4:2:0 quel que soit ce réglage.",
     "mjpegChromaFallback_resolution": "Lorsque la vidéo utilise la sortie large, MJPEG utilise le 4:2:0 avec une largeur maximale de 1920 pixels.",
     "mjpegChromaFallback_video": "Une seule sortie de capture prend en charge des largeurs supérieures à 1920 pixels. MJPEG utilise le 4:2:0 tant que les deux flux sont plus larges ; le 4:2:2 reprend à la fin du flux vidéo ou lorsque l'un des flux est réduit.",
     "mjpegChromaFallback_frameDetection": "Désactivez la détection de trame pour utiliser le 4:2:2.",

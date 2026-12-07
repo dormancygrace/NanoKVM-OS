@@ -1105,7 +1105,7 @@ uint8_t get_mjpeg_chroma_status()
     const bool capture_420 = mmf_vi_yuv420_active() != 0;
     if (cam->jpeg_422_open() && mjpeg_422_requested() && !capture_420
         && !mjpeg_422_disabled && kvmv_cfg.frame_detact == 0) state |= MJPEG_CHROMA_ACTIVE_422;
-    if (capture_420 && video) state |= MJPEG_CHROMA_CAPTURE_420;
+    if (video) state |= MJPEG_CHROMA_CAPTURE_420;
     if (mjpeg_422_disabled) state |= MJPEG_CHROMA_FALLBACK_ERROR;
     if (mjpeg_resolution_limited && video && mjpeg_jpeg_reader_active(now))
         state |= MJPEG_CHROMA_LIMIT_WIDTH;

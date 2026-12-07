@@ -2660,7 +2660,7 @@
       "unsupported": "ovladače zachytávání nepodporují přímou cestu",
       "other": "přepínání nebo jiný důvod"
     },
-    "viDirectH264Hint": "H.264 při velikosti a obnovovací frekvenci vstupu čte zachycený snímek samotný: zachytávání přepne na vzorkování barev 4:2:0 (při 1080p o přibližně 6ms nižší prodleva a nižší provoz v operační paměti), a MJPEG mezitím používá také 4:2:0. Při změně tohoto režimu se zachytávání nakrátko restartuje. Pokud chcete enkódovat pomocí videoprocesoru (jako dříve), vypněte.",
+    "viDirectH264Hint": "Při vstupním rozlišení může H.264 číst snímky přímo z vyrovnávací paměti i při nižší snímkové frekvenci. Vypnutím této volby se ke kódování použije videoprocesor. Dokud je video aktivní, MJPEG používá 4:2:0 bez ohledu na tuto volbu.",
     "mjpegChromaFallback_videoCapture": "Je aktivní stream H.264 nebo H.265. MJPEG používá 4:2:0, dokud nezůstanou pouze diváci MJPEG.",
     "aspect": "Poměr stran",
     "identity": {

@@ -557,8 +557,7 @@ private:
 } // namespace
 
 struct NetbootSession {
-	std::string image;
-	bool secure_boot = false;
+	std::array<std::string, image_drive_count> images;
 	std::mutex tag_mu;
 	std::string netbootxyz;
 	std::string address;
@@ -621,7 +620,7 @@ void follow(std::shared_ptr<NetbootSession> n)
 	}).detach();
 }
 
-std::string status_json(Error *load_error = nullptr)
+std::string status_json(int drive, Error *load_error = nullptr)
 {
 	NetbootState st;
 	Error err = load_netboot_state(st);
@@ -631,9 +630,9 @@ std::string status_json(Error *load_error = nullptr)
 	bool enabled = false, secure = st.secure_boot;
 	std::string menu;
 	std::int64_t fetches = 0, last = 0;
-	if (auto n = s.netboot) {
+	if (auto n = s.netboot; n && s.drives[drive].netboot) {
 		enabled = true;
-		secure = n->secure_boot;
+		secure = s.drives[drive].secure_boot;
 		menu = "http://" + go::join_host_port(n->address, std::to_string(netboot_port)) + "/boot.ipxe";
 		fetches = n->fetches;
 		last = n->last_fetch;
@@ -646,8 +645,8 @@ std::string status_json(Error *load_error = nullptr)
 	out += ",\"menuFetches\":" + std::to_string(fetches);
 	if (last != 0) out += ",\"lastFetch\":" + std::to_string(last);
 	out += ",\"usbNetwork\":" + std::string(b(usb_network_active())) + ",\"virtualDisk\":" +
-	       b(!require_active_usb_storage()) + ",\"usbInternet\":" + usb_internet_status_json() + ",\"browserMedia\":" +
-	       b(s.remote != nullptr) + "}";
+	       b(!require_active_usb_storage(drive)) + ",\"usbInternet\":" + usb_internet_status_json() + ",\"browserMedia\":" +
+	       b(s.drives[drive].remote != nullptr) + "}";
 	return out;
 }
 
@@ -855,57 +854,57 @@ void remove_old_ipxe(const std::string &keep)
 
 // Also works with the storage function unlinked or the gadget unbound; ejecting does not rebind the gadget, which
 // would interrupt the computer's USB network.
-Error eject_netboot_image()
+Error eject_netboot_image(int drive)
 {
 	std::lock_guard h(gadget_mutex());
 	std::string current;
-	if (auto e = go::read_file(mount_device, current)) return e.sys == ENOENT ? Error{} : e;
+	if (auto e = go::read_file(image_drive(drive).file, current)) return e.sys == ENOENT ? Error{} : e;
 	if (!go::trim_space(current).starts_with(netboot_dir + "/")) return {};
-	return eject_local_image(true);
+	return eject_local_image(true, drive);
 }
 
-int disable_netboot(Error &err)
+int disable_netboot(int drive, Error &err)
 {
 	NetbootState st;
 	if ((err = load_netboot_state(st))) return -2;
 	Service &s = service();
 	{
-		// The session and the cleanup markers stay until the cleanup works: a failed disable can be repeated, also
-		// after a restart.
 		std::lock_guard lock(s.mu);
-		err = eject_netboot_image();
+		if ((err = eject_netboot_image(drive))) return -2;
+		// The shared menu and internet sharing stay until the last netboot drive is disabled.
+		bool other = false;
+		for (int i = 0; i < image_drive_count; i++)
+			if (i != drive && s.drives[i].netboot) other = true;
+		if (other) {
+			s.drives[drive].netboot = false;
+			if (s.netboot) s.netboot->images[drive].clear();
+			return 0;
+		}
 	}
-	if (err) return -2;
+	// Keep the session and cleanup markers until cleanup succeeds, so disable can be retried.
 	if ((err = undo_netboot(st))) return -2;
 	std::lock_guard lock(s.mu);
-	if (auto n = s.netboot) {
-		n->close();
-		s.netboot = nullptr;
-	}
+	s.drives[drive].netboot = false;
+	if (auto n = s.netboot) { n->close(); s.netboot = nullptr; }
 	return 0;
 }
 
-int enable_netboot(bool secure_boot, const Canceled &canceled, Error &err)
+int enable_netboot(int drive, bool secure_boot, const Canceled &canceled, Error &err)
 {
 	Service &s = service();
-	bool busy, on;
+	bool on;
 	{
 		std::lock_guard lock(s.mu);
-		busy = s.remote != nullptr;
-		on = s.netboot != nullptr;
-	}
-	if (busy) {
-		err = Error::of("Disconnect remote media before turning on network boot");
-		return -5;
+		on = s.drives[drive].netboot;
+		if (s.drives[drive].remote) {
+			err = Error::of("Disconnect remote media in this drive before turning on network boot");
+			return -5;
+		}
 	}
 	if (on)
-		if (int code = disable_netboot(err)) return code;
-	if (!usb_network_active()) {
-		err = Error::of("Turn on USB network in the USB composition first");
-		return -6;
-	}
-	if (require_active_usb_storage()) {
-		err = Error::of("Turn on the virtual disk in the USB composition first");
+		if (int code = disable_netboot(drive, err)) return code;
+	if (!usb_network_active() || require_active_usb_storage(drive)) {
+		err = Error::of("Turn on USB network and the virtual disk in the USB composition first");
 		return -6;
 	}
 	if (!go::exists(usb_internet_tool)) {
@@ -923,55 +922,56 @@ int enable_netboot(bool secure_boot, const Canceled &canceled, Error &err)
 		st = next;
 		remove_old_ipxe(st.ipxe);
 	}
-	std::string name = image_for(secure_boot), image = ipxe_image_path(st.ipxe, name);
-	std::string digest;
+	std::string name = image_for(secure_boot), image = ipxe_image_path(st.ipxe, name), digest;
 	if (st.ipxe_files)
 		if (auto it = st.ipxe_files->find(name); it != st.ipxe_files->end()) digest = it->second;
 	if ((err = verify_file(image, digest))) return -2;
-	if (!usb_internet_enabled()) {
-		st.sharing_by_netboot = true;
-		if ((err = save_netboot_state(st))) return -2;
-		if ((err = set_sharing(true))) {
-			(void)undo_netboot(st);
-			return -2;
-		}
-	}
+	std::shared_ptr<NetbootSession> n;
+	{ std::lock_guard lock(s.mu); n = s.netboot; }
+	bool first = !n;
 	auto fail = [&](int code, Error e) {
-		if (auto undo = undo_netboot(st)) e = Error::of(e.text + "; undo: " + undo.text);
+		if (first)
+			if (auto undo = undo_netboot(st)) e = Error::of(e.text + "; undo: " + undo.text);
 		err = e;
 		return code;
 	};
-	if (auto e = set_netboot_port(netboot_port)) return fail(-2, e);
-	if (auto e = apply_usb_network()) return fail(-2, e);
-	std::string address = usb_internet_address();
-	if (address.empty()) return fail(-6, Error::of("USB network has no address; check the USB network status"));
-	auto n = std::make_shared<NetbootSession>();
-	n->image = image;
-	n->secure_boot = secure_boot;
-	n->set_tag(st.netbootxyz);
+	if (first) {
+		if (!usb_internet_enabled()) {
+			st.sharing_by_netboot = true;
+			if ((err = save_netboot_state(st))) return -2;
+			if (auto e = set_sharing(true)) return fail(-2, e);
+		}
+		if (auto e = set_netboot_port(netboot_port)) return fail(-2, e);
+		if (auto e = apply_usb_network()) return fail(-2, e);
+		std::string address = usb_internet_address();
+		if (address.empty()) return fail(-6, Error::of("USB network has no address; check the USB network status"));
+		n = std::make_shared<NetbootSession>();
+		n->set_tag(st.netbootxyz);
+		if (auto e = n->listen(address)) return fail(-2, e);
+	}
 	{
 		std::unique_lock lock(s.mu);
-		if (s.remote) {
+		if (s.drives[drive].remote) {
 			lock.unlock();
-			return fail(-5, Error::of("Disconnect remote media before turning on network boot"));
+			if (first) n->close();
+			return fail(-5, Error::of("Disconnect remote media in this drive before turning on network boot"));
 		}
-		if (auto e = n->listen(address)) {
+		// Netboot images are read-only and may be shared by multiple drives.
+		if (MountError m = mount_local_image(image, true, false, drive)) {
+			Error joined = join({Error::of(m.msg), eject_netboot_image(drive)});
 			lock.unlock();
-			return fail(-2, e);
-		}
-		if (MountError m = mount_local_image(image, true, false)) {
-			// The mount can fail after writing the LUN (while rebinding USB): no partial mount stays behind.
-			Error joined = join({Error::of(m.msg), eject_netboot_image()});
-			lock.unlock();
-			n->close();
+			if (first) n->close();
 			return fail(-2, joined);
 		}
+		n->images[drive] = image;
+		s.drives[drive].netboot = true;
+		s.drives[drive].secure_boot = secure_boot;
 		s.netboot = n;
 	}
-	follow(n);
+	if (first) follow(n);
 	st.secure_boot = secure_boot;
 	if (auto e = save_netboot_state(st)) log::warn("network boot: {}", e.text);
-	log::info("network boot on: {}, netboot.xyz {}, menu on {}", go::base(image), st.netbootxyz, address);
+	log::info("network boot on drive {}: {}, netboot.xyz {}", drive + 1, go::base(image), st.netbootxyz);
 	return 0;
 }
 
@@ -1003,7 +1003,7 @@ void cleanup_netboot()
 	Error err;
 	{
 		std::lock_guard lock(s.mu);
-		err = eject_netboot_image();
+		for (int drive = 0; drive < image_drive_count && !err; drive++) err = eject_netboot_image(drive);
 	}
 	if (err) {
 		log::warn("network boot: eject the iPXE image: {}", err.text);
@@ -1017,15 +1017,19 @@ void add_netboot_routes(http::Router &router)
 {
 	auth::Guard admin{{"admin"}};
 	router.add("GET", "/api/storage/netboot", auth::guarded([](http::Request &req, http::Response &res) {
-		http::defer(req, res, [](http::Response &out) {
+		auto drive = request_drive(req);
+		if (!drive) return api::err(res, -1, "invalid drive");
+		http::defer(req, res, [drive = *drive](http::Response &out) {
 			Error err;
-			std::string status = status_json(&err);
+			std::string status = status_json(drive, &err);
 			if (err) log::warn("network boot: {}", err.text);
 			api::send(out, 0, "success", status);
 		});
 	}, admin));
 	router.add("POST", "/api/storage/netboot/update", auth::guarded([](http::Request &req, http::Response &res) {
-		answer_later(req, res, [](http::Response &out, const Canceled &canceled) {
+		auto drive = request_drive(req);
+		if (!drive) return api::err(res, -1, "invalid drive");
+		answer_later(req, res, [drive = *drive](http::Response &out, const Canceled &canceled) {
 			Service &s = service();
 			std::lock_guard op(s.netboot_op);
 			NetbootState st, next;
@@ -1039,43 +1043,50 @@ void add_netboot_routes(http::Router &router)
 				std::lock_guard lock(s.mu);
 				if (auto n = s.netboot) {
 					n->set_tag(next.netbootxyz);
-					if (std::string image = ipxe_image_path(next.ipxe, image_for(n->secure_boot)); image != n->image) {
-						MountError m = mount_local_image(image, true, false);
-						if (!m) n->image = image;
+					for (int i = 0; i < image_drive_count; i++) {
+						if (!s.drives[i].netboot) continue;
+						std::string image = ipxe_image_path(next.ipxe, image_for(s.drives[i].secure_boot));
+						if (image == n->images[i]) continue;
+						MountError m = mount_local_image(image, true, false, i);
+						if (!m) n->images[i] = image;
 						else failed = m.msg;
 					}
 				}
 			}
 			if (!failed.empty()) return api::err(out, -4, "Updated, but the new iPXE image could not be mounted: " + failed);
 			remove_old_ipxe(next.ipxe);
-			api::send(out, 0, "success", status_json());
+			api::send(out, 0, "success", status_json(drive));
 		});
 	}, admin));
 	router.add("POST", "/api/storage/netboot/enable", auth::guarded([](http::Request &req, http::Response &res) {
+		auto drive = request_drive(req);
+		if (!drive) return api::err(res, -1, "invalid drive");
 		auto params = api::Params::bind(req);
 		bool ok = true;
 		std::optional<bool> secure;
 		if (params) secure = params->boolean(json_content_type(req.header("content-type")) ? "secureBoot" : "SecureBoot", ok);
 		if (!params || !ok) return api::err(res, -1, "invalid arguments");
-		answer_later(req, res, [secure = secure.value_or(false)](http::Response &out, const Canceled &canceled) {
+		answer_later(req, res, [secure = secure.value_or(false), drive = *drive](http::Response &out, const Canceled &canceled) {
 			std::lock_guard op(service().netboot_op);
 			Error err;
-			if (int code = enable_netboot(secure, canceled, err)) {
+			if (int code = enable_netboot(drive, secure, canceled, err)) {
 				log::error("network boot: {}", err.text);
 				return api::err(out, code, err.text);
 			}
-			api::send(out, 0, "success", status_json());
+			api::send(out, 0, "success", status_json(drive));
 		});
 	}, admin));
 	router.add("POST", "/api/storage/netboot/disable", auth::guarded([](http::Request &req, http::Response &res) {
-		answer_later(req, res, [](http::Response &out, const Canceled &) {
+		auto drive = request_drive(req);
+		if (!drive) return api::err(res, -1, "invalid drive");
+		answer_later(req, res, [drive = *drive](http::Response &out, const Canceled &) {
 			std::lock_guard op(service().netboot_op);
 			Error err;
-			if (int code = disable_netboot(err)) {
+			if (int code = disable_netboot(drive, err)) {
 				log::error("network boot: {}", err.text);
 				return api::err(out, code, err.text);
 			}
-			api::send(out, 0, "success", status_json());
+			api::send(out, 0, "success", status_json(drive));
 		});
 	}, admin));
 }

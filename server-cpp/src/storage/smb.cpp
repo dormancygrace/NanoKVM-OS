@@ -24,6 +24,7 @@
 #include <netdb.h>
 #include <netinet/in.h>
 #include <poll.h>
+#include <sys/file.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/socket.h>
@@ -41,6 +42,22 @@ constexpr const char *smb_helper_arg = "--nanokvm-smb-reader";
 enum : std::uint32_t { smb_ok, smb_unavailable, smb_mount_failed, smb_open_failed, smb_changed, smb_read_failed };
 const char *cifs_ccm_only = "/sys/module/cifs/parameters/ccm_only";
 const char *cifs_ccm_refused = "/sys/module/cifs/parameters/ccm_refused";
+const char *smb_mount_lock = "/run/nanokvm-smb-mount.lock";
+
+int lock_smb_mount(const Context &opening)
+{
+	int fd = ::open(smb_mount_lock, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0600);
+	if (fd < 0) return -1;
+	struct stat st{};
+	if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) { ::close(fd); return -1; }
+	while (!opening.done()) {
+		if (::flock(fd, LOCK_EX | LOCK_NB) == 0) return fd;
+		if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) break;
+		std::this_thread::sleep_for(std::chrono::milliseconds(25));
+	}
+	::close(fd);
+	return -1;
+}
 
 Error smb_status_error(std::uint32_t status)
 {
@@ -270,6 +287,7 @@ int serve_smb_helper(int peer, char *shared, std::size_t shared_size)
 	if (parsed) return 1;
 	int file = -1;
 	std::uint32_t status = mount_smb_file(o, file);
+	::close(5);  // inherited mount lock: established reads do not hold it
 	std::fill(o.password.begin(), o.password.end(), '\0');
 	std::uint64_t size = 0;
 	struct stat st{};
@@ -480,10 +498,10 @@ private:
 	std::thread thread_;
 };
 
-// One reader at a time: a timed-out kernel call may take time to end after SIGKILL.
+// Bound outstanding readers, including a timed-out kernel call still ending after SIGKILL.
 std::mutex reader_slot_mu;
 std::condition_variable reader_slot_cv;
-bool reader_slot_busy = false;
+int reader_slots = 0;
 
 class SmbSource : public Source {
 public:
@@ -492,6 +510,7 @@ public:
 		close();
 		window.reset();
 		if (waiter.joinable()) waiter.join();
+		finish_negotiation();
 		if (shared) ::munmap(shared, 2 * max_read);
 		if (conn >= 0) ::close(conn);
 	}
@@ -535,6 +554,21 @@ public:
 		});
 	}
 
+	// The parent owns the same open-file description as helper descriptor 5.
+	// Restore the kernel-wide offer before unlocking, also after a killed helper.
+	void finish_negotiation()
+	{
+		std::call_once(negotiation_finished, [this] {
+			if (negotiation < 0) return;
+			if (auto e = go::write_file(cifs_ccm_only, "Y", 0); e && e.sys != ENOENT)
+				log::warn("restore SMB cipher offer: {}", e.text);
+			::close(negotiation);
+			negotiation = -1;
+		});
+	}
+
+	int negotiation = -1;
+	std::once_flag negotiation_finished;
 	std::mutex exit_mu;
 	bool exited = false;
 	std::shared_ptr<Context> lifetime;
@@ -569,12 +603,12 @@ std::unique_ptr<Source> open_smb(const std::shared_ptr<Context> &ctx, const SmbO
 	auto opening = Context::make(ctx, SteadyClock::now() + smb_timeout);
 	{
 		std::unique_lock lock(reader_slot_mu);
-		bool free = reader_slot_cv.wait_until(lock, opening->deadline(), [&] { return !reader_slot_busy || opening->canceled(); });
-		if (!free || reader_slot_busy) {
+		bool free = reader_slot_cv.wait_until(lock, opening->deadline(), [&] { return reader_slots < image_drive_count || opening->canceled(); });
+		if (!free || reader_slots >= image_drive_count || opening->canceled()) {
 			error = smb_error(*opening, "The previous SMB reader is still shutting down; try again");
 			return nullptr;
 		}
-		reader_slot_busy = true;
+		reader_slots++;
 	}
 	bool started = false;
 	struct Slot {
@@ -583,7 +617,7 @@ std::unique_ptr<Source> open_smb(const std::shared_ptr<Context> &ctx, const SmbO
 		{
 			if (started) return;
 			std::lock_guard lock(reader_slot_mu);
-			reader_slot_busy = false;
+			reader_slots--;
 			reader_slot_cv.notify_all();
 		}
 	} slot{started};
@@ -622,6 +656,17 @@ std::unique_ptr<Source> open_smb(const std::shared_ptr<Context> &ctx, const SmbO
 		return nullptr;
 	}
 	exe[n] = '\0';
+	// Coordinate the kernel-wide CCM negotiation across processes, not the
+	// lifetime of the mounted share. Other drives keep reading concurrently.
+	s->negotiation = lock_smb_mount(*opening);
+	if (s->negotiation < 0) {
+		::close(fds[1]);
+		::close(memory);
+		error = smb_error(*opening, "Could not coordinate the SMB mount before its deadline");
+		return nullptr;
+	}
+	// Recover an offer left by a previous server killed during its retry.
+	(void)go::write_file(cifs_ccm_only, "Y", 0);
 	int null = ::open("/dev/null", O_RDWR | O_CLOEXEC);
 	pid_t parent = ::getpid();
 	pid_t pid = ::fork();
@@ -629,7 +674,9 @@ std::unique_ptr<Source> open_smb(const std::shared_ptr<Context> &ctx, const SmbO
 		process::cloexec_inherited();
 		// The descriptors land on 3 and 4 whatever their numbers now (dup2 leaves the new ones open on exec).
 		int peer = ::fcntl(fds[1], F_DUPFD_CLOEXEC, 10), mem = ::fcntl(memory, F_DUPFD_CLOEXEC, 10);
-		if (peer < 0 || mem < 0 || ::dup2(peer, 3) < 0 || ::dup2(mem, 4) < 0) ::_exit(127);
+		int negotiation = ::fcntl(s->negotiation, F_DUPFD_CLOEXEC, 10);
+		if (peer < 0 || mem < 0 || negotiation < 0 || ::dup2(peer, 3) < 0 || ::dup2(mem, 4) < 0 ||
+		    ::dup2(negotiation, 5) < 0) ::_exit(127);
 		if (null >= 0) {
 			::dup2(null, 0);
 			::dup2(null, 1);
@@ -663,9 +710,10 @@ std::unique_ptr<Source> open_smb(const std::shared_ptr<Context> &ctx, const SmbO
 		int status = 0;
 		while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {
 		}
+		raw->finish_negotiation();
 		{
 			std::lock_guard lock(reader_slot_mu);
-			reader_slot_busy = false;
+			reader_slots--;
 			reader_slot_cv.notify_all();
 		}
 		raw->done.fire();
@@ -717,6 +765,7 @@ std::unique_ptr<Source> open_smb(const std::shared_ptr<Context> &ctx, const SmbO
 	s->relay->stop_listening();
 	s->lifetime = Context::make(ctx);
 	s->name = go::base(name);
+	s->finish_negotiation();
 	s->size = size;
 	(void)s->lifetime->on_cancel([raw] { raw->close_reader(); });
 	auto lifetime = s->lifetime;

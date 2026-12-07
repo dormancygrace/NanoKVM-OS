@@ -25,13 +25,22 @@ function imageSize(bytes: number) {
 }
 
 type ImagesProps = {
+  drive: number;
   isOpen: boolean;
   disabled?: boolean;
   cdrom: boolean;
-  setIsMounted: (isMounted: boolean) => void;
+  mountedImages: string[];
+  onRefresh: () => Promise<void>;
 };
 
-export const Images = ({ isOpen, cdrom, setIsMounted, disabled }: ImagesProps) => {
+export const Images = ({
+  drive,
+  isOpen,
+  cdrom,
+  mountedImages,
+  onRefresh,
+  disabled
+}: ImagesProps) => {
   const { t } = useTranslation();
   const [notify, contextHolder] = notification.useNotification();
 
@@ -39,27 +48,11 @@ export const Images = ({ isOpen, cdrom, setIsMounted, disabled }: ImagesProps) =
   const [images, setImages] = useState<string[]>([]);
   const [sizes, setSizes] = useState<Record<string, number>>({});
   const [mountingImage, setMountingImage] = useState('');
-  const [mountedImage, setMountedImage] = useState('');
+  const mountedImage = mountedImages[drive] ?? '';
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedImage, setSelectedImage] = useState('');
   const [deletingImage, setDeletingImage] = useState('');
   const [forceEjectImage, setForceEjectImage] = useState('');
-
-  // get mounted image
-  const getMountedImage = useCallback(() => {
-    api
-      .getMountedImage()
-      .then((rsp) => {
-        if (rsp.code !== 0) return;
-
-        const file = rsp.data?.file;
-        setMountedImage(file);
-        setIsMounted(!!file);
-      })
-      .catch(() => {
-        /* The image list read below reports the failure. */
-      });
-  }, [setIsMounted]);
 
   const imageReadInFlight = useRef(false);
   // get image list
@@ -68,7 +61,6 @@ export const Images = ({ isOpen, cdrom, setIsMounted, disabled }: ImagesProps) =
     imageReadInFlight.current = true;
     setIsLoading(true);
 
-    getMountedImage();
     api
       .getImages()
       .then((rsp) => {
@@ -90,7 +82,7 @@ export const Images = ({ isOpen, cdrom, setIsMounted, disabled }: ImagesProps) =
         imageReadInFlight.current = false;
         setIsLoading(false);
       });
-  }, [getMountedImage]);
+  }, []);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -109,7 +101,8 @@ export const Images = ({ isOpen, cdrom, setIsMounted, disabled }: ImagesProps) =
 
   // mount/unmount image
   function mountImage(image: string, force = false) {
-    if (mountingImage || disabled) return;
+    if (mountingImage || disabled || mountedImages.some((file, i) => i !== drive && file === image))
+      return;
     setMountingImage(image);
 
     client.close();
@@ -118,8 +111,8 @@ export const Images = ({ isOpen, cdrom, setIsMounted, disabled }: ImagesProps) =
     const filename = isMounted ? '' : image;
 
     api
-      .mountImage(filename, cdrom, force)
-      .then((rsp) => {
+      .mountImage(filename, cdrom, force, drive)
+      .then(async (rsp) => {
         if (rsp.code !== 0) {
           if (rsp.code === -4 && isMounted && !force) {
             setForceEjectImage(image);
@@ -129,8 +122,7 @@ export const Images = ({ isOpen, cdrom, setIsMounted, disabled }: ImagesProps) =
           return;
         }
 
-        setMountedImage(filename);
-        setIsMounted(!!filename);
+        await onRefresh();
       })
       .catch(() => openNotification(isMounted))
       .finally(() => {
@@ -146,7 +138,7 @@ export const Images = ({ isOpen, cdrom, setIsMounted, disabled }: ImagesProps) =
     const isMounted = mountedImage === image;
     const isDeleting = deletingImage !== '';
 
-    if (isMounted || isDeleting) {
+    if (isMounted || mountedImages.includes(image) || isDeleting) {
       return;
     }
 
@@ -220,7 +212,8 @@ export const Images = ({ isOpen, cdrom, setIsMounted, disabled }: ImagesProps) =
             className={clsx(
               'group flex cursor-pointer items-center space-x-1 rounded px-1 py-2 select-none hover:bg-neutral-700/70',
               mountedImage === image && 'text-blue-500',
-              disabled && 'cursor-not-allowed opacity-50'
+              (disabled || mountedImages.some((file, i) => i !== drive && file === image)) &&
+                'cursor-not-allowed opacity-50'
             )}
             onClick={() => mountImage(image)}
           >
@@ -233,6 +226,11 @@ export const Images = ({ isOpen, cdrom, setIsMounted, disabled }: ImagesProps) =
             </div>
 
             <div className="flex-1 truncate">{image.replace(/^.*[\\/]/, '')}</div>
+            {mountedImages.includes(image) && (
+              <span className="shrink-0 text-xs text-blue-500">
+                {t('image.drive', { number: mountedImages.indexOf(image) + 1 })}
+              </span>
+            )}
             {sizes[image] !== undefined && (
               <div className="shrink-0 pl-2 text-xs text-neutral-500 tabular-nums">
                 {imageSize(sizes[image])}
@@ -250,7 +248,7 @@ export const Images = ({ isOpen, cdrom, setIsMounted, disabled }: ImagesProps) =
             <div
               className={clsx(
                 'flex h-[24px] w-[24px] items-center justify-center rounded hover:bg-neutral-500/50',
-                mountedImage === image
+                mountedImages.includes(image)
                   ? 'cursor-not-allowed text-neutral-500'
                   : 'text-neutral-300 hover:text-red-500'
               )}

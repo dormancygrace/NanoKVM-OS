@@ -52,7 +52,7 @@ A BMC reads a board's sensors itself; the NanoKVM gets them from the Computer se
 
 Off by default, with a switch of its own under Advanced: the BMC account can then start the host from an image it names, and the NanoKVM fetches the address it is given.
 
-The NanoKVM has one virtual drive, the one of the web page's Images menu. Redfish shows it as `Systems/1/VirtualMedia/1` and, for older clients, as `Managers/1/VirtualMedia/1` (the same drive).
+Redfish controls Drive 1 of the web page's Images menu; the other image drives remain independent. Redfish shows it as `Systems/1/VirtualMedia/1` and, for older clients, as `Managers/1/VirtualMedia/1` (the same drive).
 
 | `Image` of `InsertMedia` | The computer gets | Notes |
 | --- | --- | --- |

@@ -8,8 +8,10 @@
 
 namespace nkos::http {
 struct Stream;
+struct Request;
 }
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -23,6 +25,7 @@ struct Stream;
 #include <string>
 #include <thread>
 #include <vector>
+
 
 namespace nkos::storage {
 
@@ -41,9 +44,26 @@ inline std::string inquiry_string = "/sys/kernel/config/usb_gadget/g0/functions/
 inline std::string ro_flag = "/sys/kernel/config/usb_gadget/g0/functions/mass_storage.disk0/lun.0/ro";
 inline std::string usb_flags_dir = "/etc/kvm/usb";
 inline std::string usb_network_link = "/sys/kernel/config/usb_gadget/g0/configs/c.1/ncm.usb0";
+inline std::string nbd_module = "/sys/module/nbd";
 inline std::string nbd_device = "/dev/nbd0";
 inline std::string nbd_pid = "/sys/block/nbd0/pid";
 inline std::string nbd_max_sectors = "/sys/block/nbd0/queue/max_sectors_kb";
+
+// Four image slots; LUNs 1 and 2 remain reserved for the helper and user disks.
+inline constexpr int image_drive_count = 4;
+struct ImageDrivePaths {
+	std::string file, cdrom, ro, inquiry, forced_eject, nbd, pid, max_sectors;
+};
+ImageDrivePaths image_drive(int drive);
+bool remote_drive_available(int drive);
+Error usb_storage_presented(bool &presented);
+struct ImageDriveStatus {
+	std::string file;
+	bool available = false, cdrom = false, remote_available = false;
+};
+Error image_drive_status(int drive, ImageDriveStatus &status);
+Error mounted_images_status(std::optional<int> drive, std::string &json);
+std::optional<int> request_drive(const http::Request &req);
 
 // The medium swap pause of mountLocalImage.
 inline std::chrono::milliseconds medium_swap_pause{2500};
@@ -109,17 +129,17 @@ Error hid_mode(std::string &mode);
 // storageidentity.Read(usb_flags_dir).Inquiry(kind).
 std::string inquiry(const std::string &kind);
 // Callers hold the gadget lock.
-Error require_active_usb_storage();
-Error eject_local_image(bool force);
+Error require_active_usb_storage(int drive = 0);
+Error eject_local_image(bool force, int drive = 0);
 // setDrive: the drive made a CD (read-only) or a disk with name; changed tells whether the computer must
 // reconnect. restore puts the old values back.
 struct DriveRestore {
 	std::vector<std::string> paths, old;
 	void operator()() const;
 };
-Error set_drive(bool cdrom, const std::string &name, bool &changed, DriveRestore &restore);
+Error set_drive(bool cdrom, const std::string &name, bool &changed, DriveRestore &restore, int drive = 0);
 Error reconnect_usb();
-bool dvd_supported();
+bool dvd_supported(int drive = 0);
 
 struct MountError {
 	int code = 0;
@@ -128,12 +148,12 @@ struct MountError {
 	explicit operator bool() const { return code != 0; }
 };
 // mountLocalImage: callers hold the service lock; it takes the gadget lock.
-MountError mount_local_image(const std::string &file, bool cdrom, bool force);
+MountError mount_local_image(const std::string &file, bool cdrom, bool force, int drive = 0);
 
 Error image_file(const std::string &name, std::string &path);
 Error list_images(std::vector<std::string> &images, std::map<std::string, std::int64_t> &sizes);
-Error mounted_image(std::string &image);
-Error image_unused(const std::string &path);
+Error mounted_image(std::string &image, int drive = 0);
+Error image_unused(const std::string &path, int except_drive = -1);
 Error check_image_unused(const std::string &path);
 // The rename of a finished transfer; canceled is asked under the gadget lock (the commit point).
 Error install_image(const std::function<bool()> &canceled, const std::string &temp, const std::string &dest);
@@ -219,10 +239,10 @@ Error parse_smb_options(const SmbOptions &o, std::string &address, std::string &
 std::unique_ptr<Source> open_http(const std::shared_ptr<Context> &ctx, const HttpOptions &o, Error &error);
 std::unique_ptr<Source> open_smb(const std::shared_ptr<Context> &ctx, const SmbOptions &o, Error &error);
 
-// The kernel attachment of /dev/nbd0 (remotemedia.Device).
+// Each image drive owns its matching /dev/nbdN attachment.
 class NbdDevice {
 public:
-	static std::unique_ptr<NbdDevice> open(std::uint64_t size, ReadBlock read, Error &error);
+	static std::unique_ptr<NbdDevice> open(std::uint64_t size, ReadBlock read, Error &error, int drive = 0);
 	~NbdDevice();
 	void close();
 	Event stopped;
@@ -373,10 +393,14 @@ int netboot_port_file();
 // --- Service state (service/storage/service.go) ---
 struct RemoteSession;
 struct NetbootSession;
-struct Service {
-	std::mutex mu;
+struct ImageDriveState {
 	std::shared_ptr<RemoteSession> remote;
 	std::string remote_kind, remote_error;
+	bool netboot = false, secure_boot = false;
+};
+struct Service {
+	std::mutex mu;
+	std::array<ImageDriveState, image_drive_count> drives;
 	std::shared_ptr<NetbootSession> netboot;
 	std::mutex netboot_op;
 };

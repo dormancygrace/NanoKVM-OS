@@ -23,20 +23,28 @@ void add_download_routes(http::Router &router);
 void cleanup_remote();
 void cleanup_netboot();
 
+std::optional<int> request_drive(const http::Request &req)
+{
+	std::string value = req.query_value("drive");
+	if (value.empty()) return 0;
+	if (value.size() != 1 || value[0] < '0' || value[0] >= '0' + image_drive_count) return std::nullopt;
+	return value[0] - '0';
+}
+
 namespace {
 
 std::string web_actor(const http::Request &req) { return req.auth ? req.auth->username + " (web)" : std::string(); }
 
 // mountImageLocked: callers hold the service lock.
-MountError mount_image_locked(const std::string &name, bool cdrom, bool force, std::string &file)
+MountError mount_image_locked(const std::string &name, bool cdrom, bool force, std::string &file, int drive = 0)
 {
 	Service &s = service();
-	if (s.remote) return {-2, "Disconnect remote media before mounting another image", true};
-	if (s.netboot) return {-2, "Turn off network boot before mounting another image", true};
+	if (s.drives[drive].remote) return {-2, "Disconnect remote media before mounting another image", true};
+	if (s.drives[drive].netboot) return {-2, "Turn off network boot before mounting another image", true};
 	if (force && !name.empty()) return {-1, "force is only valid when ejecting an image"};
 	file.clear();
 	if (!name.empty() && image_file(name, file)) return {-2, "invalid image"};
-	return mount_local_image(file, cdrom, force);
+	return mount_local_image(file, cdrom, force, drive);
 }
 
 std::string images_json(const std::vector<std::string> &images, const std::map<std::string, std::int64_t> &sizes)
@@ -63,10 +71,10 @@ std::string images_json_for_check(const std::vector<std::string> &images, const 
 	return images_json(images, sizes);
 }
 
-void cdrom_answer(http::Response &out)
+void cdrom_answer(http::Response &out, int drive = 0)
 {
 	std::string content;
-	if (go::read_file(cdrom_flag, content)) return api::err(out, -1, "read failed");
+	if (go::read_file(image_drive(drive).cdrom, content)) return api::err(out, -1, "read failed");
 	std::erase(content, '\n');
 	// strconv.ParseInt(s, 10, 64): an optional sign, decimal digits, no overflow.
 	std::string_view digits = content;
@@ -84,6 +92,38 @@ void cdrom_answer(http::Response &out)
 	api::send(out, 0, "success", "{\"cdrom\":" + value + "}");
 }
 
+Error mounted_images_status(std::optional<int> drive, std::string &json)
+{
+	if (drive && (*drive < 0 || *drive >= image_drive_count)) return Error::of("invalid drive");
+	std::lock_guard h(gadget_mutex());
+	std::array<ImageDriveStatus, image_drive_count> status;
+	std::array<std::string, image_drive_count> errors;
+	bool presented = false;
+	if (auto e = usb_storage_presented(presented)) return e;
+	for (int i = 0; presented && i < image_drive_count; i++) {
+		if (auto e = image_drive_status(i, status[i])) {
+			if (e.sys != ENOENT) errors[i] = e.text;
+			if (drive && i == *drive && e.sys != ENOENT) return e;
+		}
+	}
+	// Preserve the legacy requested-drive result even before an upgraded
+	// init script has provisioned its peers. Non-ENOENT peer errors stay visible.
+	std::string files = "[", available = "[", cdroms = "[", remote = "[", failures = "[";
+	for (int i = 0; i < image_drive_count; i++) {
+		std::string comma = i ? "," : "";
+		files += comma + gojson::quote(status[i].file);
+		available += comma + (status[i].available ? "true" : "false");
+		cdroms += comma + (status[i].cdrom ? "1" : "0");
+		remote += comma + (status[i].remote_available ? "true" : "false");
+		failures += comma + gojson::quote(errors[i]);
+	}
+	json = "{\"presented\":" + std::string(presented ? "true" : "false") + ",\"file\":" + gojson::quote(status[drive.value_or(0)].file) +
+	          ",\"driveCount\":" + std::to_string(image_drive_count) + ",\"drives\":" + files +
+	          "],\"available\":" + available + "],\"cdroms\":" + cdroms + "],\"remoteAvailable\":" + remote +
+	          "],\"errors\":" + failures + "]}";
+	return {};
+}
+
 void add_routes(http::Router &router)
 {
 	auth::Guard admin{{"admin"}};
@@ -97,13 +137,20 @@ void add_routes(http::Router &router)
 		});
 	}, admin));
 	router.add("GET", "/api/storage/image/mounted", auth::guarded([](http::Request &req, http::Response &res) {
-		http::defer(req, res, [](http::Response &out) {
-			std::string image;
-			if (auto e = mounted_image(image)) return api::err(out, -2, e.text);
-			api::send(out, 0, "success", "{\"file\":" + gojson::quote(image) + "}");
+		auto drive = request_drive(req);
+		if (!drive) return api::err(res, -1, "invalid drive");
+		std::string all = req.query_value("all");
+		if (!all.empty() && all != "1") return api::err(res, -1, "invalid status scope");
+		std::optional<int> selected = all == "1" ? std::nullopt : drive;
+		http::defer(req, res, [drive = selected](http::Response &out) {
+			std::string data;
+			if (auto e = mounted_images_status(drive, data)) return api::err(out, -2, e.text);
+			api::send(out, 0, "success", data);
 		});
 	}, admin));
 	router.add("POST", "/api/storage/image/mount", auth::guarded([](http::Request &req, http::Response &res) {
+		auto drive = request_drive(req);
+		if (!drive) return api::err(res, -1, "invalid drive");
 		auto params = api::Params::bind(req);
 		bool ok = true, ok2 = true, ok3 = true;
 		std::optional<std::string> name;
@@ -116,12 +163,12 @@ void add_routes(http::Router &router)
 		if (!params || !ok || !ok2 || !ok3) return api::err(res, -1, "invalid arguments");
 		std::string actor = web_actor(req);
 		http::defer(req, res, [name = name.value_or(""), cdrom = cdrom.value_or(false), force = force.value_or(false),
-		                       actor](http::Response &out) {
+		                       actor, drive = *drive](http::Response &out) {
 			std::string file;
 			MountError e;
 			{
 				std::lock_guard lock(service().mu);
-				e = mount_image_locked(name, cdrom, force, file);
+				e = mount_image_locked(name, cdrom, force, file, drive);
 			}
 			if (e.conflict) return out.json(409, "{\"code\":" + std::to_string(e.code) + ",\"msg\":" + api::quote(e.msg) + "}");
 			if (e) return api::err(out, e.code, e.msg);
@@ -131,7 +178,9 @@ void add_routes(http::Router &router)
 		});
 	}, admin));
 	router.add("GET", "/api/storage/cdrom", auth::guarded([](http::Request &req, http::Response &res) {
-		http::defer(req, res, cdrom_answer);
+		auto drive = request_drive(req);
+		if (!drive) return api::err(res, -1, "invalid drive");
+		http::defer(req, res, [drive = *drive](http::Response &out) { cdrom_answer(out, drive); });
 	}, admin));
 	router.add("POST", "/api/storage/image/delete", auth::guarded([](http::Request &req, http::Response &res) {
 		auto params = api::Params::bind(req);

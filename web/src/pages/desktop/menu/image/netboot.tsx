@@ -5,11 +5,11 @@ import { useTranslation } from 'react-i18next';
 import * as api from '@/api/storage.ts';
 import { pollWhileVisible } from '@/lib/visible-poll.ts';
 
-type Props = { isOpen: boolean; onEnabled: (value: boolean) => void };
+type Props = { drive: number; isOpen: boolean; onEnabled: (value: boolean) => void };
 
 // Network boot: the official iPXE image on the virtual CD drive loads the
 // netboot.xyz menus of one release over the NanoKVM's internet connection.
-export const Netboot = ({ isOpen, onEnabled }: Props) => {
+export const Netboot = ({ drive, isOpen, onEnabled }: Props) => {
   const { t } = useTranslation();
   const [status, setStatus] = useState<api.NetbootStatus | null>(null);
   const [secureBoot, setSecureBoot] = useState(true);
@@ -22,7 +22,7 @@ export const Netboot = ({ isOpen, onEnabled }: Props) => {
   const refresh = useCallback(
     () =>
       api
-        .getNetboot()
+        .getNetboot(drive)
         .then((rsp) => {
           if (rsp.code !== 0) return;
           const data = rsp.data;
@@ -32,12 +32,9 @@ export const Netboot = ({ isOpen, onEnabled }: Props) => {
           callback.current(data.enabled);
         })
         .catch(() => {}),
-    []
+    [drive]
   );
 
-  useEffect(() => {
-    refresh();
-  }, [refresh]);
   useEffect(() => {
     if (!isOpen) return;
     refresh();
@@ -50,10 +47,10 @@ export const Netboot = ({ isOpen, onEnabled }: Props) => {
     try {
       const rsp =
         kind === 'update'
-          ? await api.updateNetboot()
+          ? await api.updateNetboot(drive)
           : kind === 'enable'
-            ? await api.enableNetboot(secureBoot)
-            : await api.disableNetboot();
+            ? await api.enableNetboot(secureBoot, drive)
+            : await api.disableNetboot(drive);
       if (rsp.code !== 0) {
         setError(rsp.msg || t('image.netboot.failed'));
       } else if (rsp.data) {

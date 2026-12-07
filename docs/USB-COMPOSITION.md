@@ -50,6 +50,74 @@ The mode is two flags next to the composition's in `/etc/kvm/usb`:
 `usb.host` (host) and `usb.off` (disabled); neither is the gadget mode.
 `S03usbdev` reads them at boot and at every change.
 
+## Multiple image drives
+
+The Images menu offers four independent image drives. Select **Drive 1–4**,
+then choose an image from the card, a file in the browser, an HTTP(S)/SMB
+address, or network boot. For example, keep the installer in one drive and
+a driver ISO in another. Each drive has its own mount, eject and remote
+connection. Switching drives or closing the menu keeps browser ISOs connected;
+closing their browser page disconnects them.
+
+All four drives share one USB mass-storage function and its endpoints. Image
+slots 1–4 use LUNs 0, 3, 4 and 5; LUNs 1 and 2 remain the helper and user
+disks. Their removable LUNs remain present with no medium when disabled,
+so Linux can scan a contiguous range through LUN 5. Additional image drives
+start as empty CD/DVD drives. Mounting or
+ejecting an ISO in a CD/DVD drive does not reconnect USB. Changing a drive
+between disk and CD/DVD mode reconnects the whole gadget, so every drive and
+other USB function briefly disconnects. Mounts are runtime state and end at
+a device reboot; changing the USB composition preserves existing image LUNs.
+
+Each remote source owns `/dev/nbd0` through `/dev/nbd3` for its matching image
+slot. A failed source or an eject releases that slot alone. Network boot uses
+a shared menu server and USB internet sharing; they stay active until the last
+network-boot drive is disabled. Its release downloads are shared, and updating
+them updates all active network-boot drives.
+
+Storage endpoints accept an optional zero-based `?drive=0..3`, including
+`image/mounted`, `image/mount`, `cdrom`, the remote HTTP/SMB and WebSocket
+endpoints, remote status/disconnect, and the netboot endpoints. Omitting it
+keeps the existing first-drive behavior. The mounted-image response also has
+a `drives` array of four backing paths, `driveCount: 4`, per-drive `available`,
+`cdroms`, `remoteAvailable`, and `errors` arrays, plus `presented` for the
+active gadget binding. Unlinked storage or an unbound gadget returns empty,
+unavailable slots even if its backing files remain in configfs. Missing peer
+LUNs during a live upgrade do not prevent reading Drive 1. Update the system
+components (including the base package), then reboot to provision the new
+layout; Apply is disabled for an unchanged composition. An already-working
+RustDesk profile remains usable without rebuilding or ejecting its media.
+Newly applied profiles still require all six LUNs.
+
+A selected-drive request (`?drive=0..3`) fails on a genuine read error in that
+drive. The aggregate request (`?all=1`) returns healthy peers and reports each
+read error in `errors`; it does not select Drive 1 as an authorization gate.
+Extra-drive operations probe their own slot, so an error in Drive 1 does not
+prevent ejecting or disconnecting a healthy Drive 2. Status invalidations
+queue a trailing read and discard superseded results; a local mount/eject
+remains busy until that latest refresh finishes.
+
+The web package requires `nanokvm-web-api=4`. A page connected to an older
+server exposes only Drive 1 and checks the advertised contract again before
+an extra-drive mutation or browser WebSocket connection. If the old server
+loaded NBD with only one device during this boot, the other remote sources
+stay disabled until a reboot; existing `nbd0` media is not interrupted. The
+configured `nbds_max` count distinguishes that old module from one whose
+four devices are still being registered; first attachments serialize module
+initialization before opening their devices.
+SMB mount negotiation is serialized across helper processes, restoring the
+kernel-wide cipher offer before releasing its lock, including after a helper
+is killed. Established SMB sessions read in parallel.
+
+The toolbar reads one aggregate snapshot while closed. A drive panel is
+created on its first visit and retained across drive/menu changes and
+transient unknown USB status, including after a failed composition apply.
+A confirmed switch of USB storage off ends the sessions.
+
+Deletion and replacement check all
+LUNs; a local image cannot be mounted into another drive while it is in use.
+The existing MCP and Redfish virtual-media interfaces address Drive 1.
+
 ## Presets and manual selection
 
 | Preset | Functions | IN / OUT | Gives up |

@@ -98,7 +98,7 @@ Configure the USB gadget through presets (KVM, with USB network, with the serial
 | Function | What it provides |
 | --- | --- |
 | **Keyboard and pointers** | Browser control, with normal and HID compatibility profiles |
-| **Virtual media** | SD-backed images or direct read-only ISO mounting from your computer, HTTP(S) or SMB2/3 without copying the ISO to the card; CD/DVD images up to 31.625 GiB. Images download to the card from a URL or by BitTorrent (magnet link or .torrent file). [Source requirements and lifetime](docs/STORAGE-TRANSFER-SAFETY.md#https-mounted-iso-reads) |
+| **Virtual media** | Four independent image drives, each with SD-backed images or direct read-only ISO mounting from your computer, HTTP(S) or SMB2/3 without copying the ISO to the card; CD/DVD images up to 31.625 GiB. Images download to the card from a URL or by BitTorrent (magnet link or .torrent file). [Source requirements and lifetime](docs/STORAGE-TRANSFER-SAFETY.md#https-mounted-iso-reads) |
 | **Network boot** | Boot the managed computer from the [netboot.xyz](docs/NETBOOT.md) menus over USB network, with the official iPXE images (UEFI Secure Boot signed one included) |
 | **User disk** | A writable FAT32 USB drive backed by an image on the SD card, for BIOS update files, profiles and logs; selectable sizes from 64 MiB to 4 GiB; browse folders, upload/download files, upload whole folders (also by drag and drop) and manage contents while detached from the computer |
 | **USB network** | A USB NCM network to the managed computer, for Internet sharing, network boot and computer sensors; the computer cannot open the NanoKVM's web interface or SSH over it unless [allowed](docs/USB-COMPOSITION.md#what-the-computer-reaches-over-the-usb-network) |

@@ -111,8 +111,11 @@ struct CompositionStore {
 	std::function<std::string(const Composition &)> verify;
 	std::string apply(const Composition &current, const Composition &candidate) const;
 };
-std::string verify_composition_at(const std::string &root, const Composition &s);
-std::string verify_storage_identity_at(const std::string &root, const StorageIdentity &identity);
+enum class StorageLayout { existing, complete };
+std::string verify_composition_at(const std::string &root, const Composition &s,
+                                  StorageLayout layout = StorageLayout::complete);
+std::string verify_storage_identity_at(const std::string &root, const StorageIdentity &identity,
+                                       StorageLayout layout = StorageLayout::complete);
 
 // --- role (usb-role.go) ---
 

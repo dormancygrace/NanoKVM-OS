@@ -217,27 +217,41 @@ std::string exec_error(const process::Result &r, const std::string &name)
 	return go::exit_text(r.exit_code, r.signal);
 }
 
-bool nbd_connected()
+bool nbd_connected(const std::string &pid_path)
 {
 	std::string pid;
-	return !go::read_file(nbd_pid, pid) && !go::trim_space(pid).empty();
+	return !go::read_file(pid_path, pid) && !go::trim_space(pid).empty();
 }
 
 } // namespace
 
-std::unique_ptr<NbdDevice> NbdDevice::open(std::uint64_t size, ReadBlock read, Error &error)
+std::unique_ptr<NbdDevice> NbdDevice::open(std::uint64_t size, ReadBlock read, Error &error, int drive)
 {
+	if (drive < 0 || drive >= image_drive_count) {
+		error = Error::of("invalid drive");
+		return nullptr;
+	}
+	auto dpaths = image_drive(drive);
+
 	if ((error = validate_image(size))) return nullptr;
-	if (!go::exists(nbd_device)) {
-		auto r = process::run({"modprobe", "nbd", "nbds_max=1", "max_part=0"}, {.timeout = std::chrono::seconds(5)});
-		if (!r.ok()) {
-			error = Error::of("NBD support unavailable: " + exec_error(r, "modprobe"));
+	{
+		static std::mutex module_mu;
+		std::lock_guard lock(module_mu);
+		if (!remote_drive_available(drive)) {
+			error = Error::of("Reboot NanoKVM to enable remote media in this drive");
 			return nullptr;
 		}
+		if (!go::exists(dpaths.nbd)) {
+			auto r = process::run({"modprobe", "nbd", "nbds_max=" + std::to_string(image_drive_count), "max_part=0"}, {.timeout = std::chrono::seconds(5)});
+			if (!r.ok()) {
+				error = Error::of("NBD support unavailable: " + exec_error(r, "modprobe"));
+				return nullptr;
+			}
+		}
 	}
-	int file = ::open(nbd_device.c_str(), O_RDWR | O_CLOEXEC);
+	int file = ::open(dpaths.nbd.c_str(), O_RDWR | O_CLOEXEC);
 	if (file < 0) {
-		error = Error::path("open", nbd_device, errno);
+		error = Error::path("open", dpaths.nbd, errno);
 		return nullptr;
 	}
 	if (::flock(file, LOCK_EX | LOCK_NB) != 0) {
@@ -245,7 +259,7 @@ std::unique_ptr<NbdDevice> NbdDevice::open(std::uint64_t size, ReadBlock read, E
 		error = Error::of("remote media device is busy");
 		return nullptr;
 	}
-	if (nbd_connected()) {
+	if (nbd_connected(dpaths.pid)) {
 		::close(file);
 		error = Error::of("NBD device is already connected");
 		return nullptr;
@@ -292,8 +306,8 @@ std::unique_ptr<NbdDevice> NbdDevice::open(std::uint64_t size, ReadBlock read, E
 			error = Error::of("NBD stopped before attachment: " + (e ? go::errno_text(e) : std::string("<nil>")));
 			return nullptr;
 		}
-		if (nbd_connected()) {
-			if (auto e = go::write_file(nbd_max_sectors, "1024", 0600)) {
+		if (nbd_connected(dpaths.pid)) {
+			if (auto e = go::write_file(dpaths.max_sectors, "1024", 0600)) {
 				d->close();
 				error = Error::of("bound NBD request size: " + e.text);
 				return nullptr;

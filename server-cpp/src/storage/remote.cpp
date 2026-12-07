@@ -26,6 +26,7 @@
 namespace nkos::storage {
 
 struct RemoteSession {
+	int drive = 0;
 	std::string kind, name = "remote.iso", location, actor;
 	std::uint64_t size = 0;
 	bool mounted = false;  // under service().mu
@@ -70,20 +71,22 @@ std::string trimmed_file(const std::string &path)
 
 Error reserve_remote(const std::shared_ptr<RemoteSession> &r)
 {
+	auto d = image_drive(r->drive);
 	Service &s = service();
 	std::lock_guard lock(s.mu);
-	if (s.remote) return Error::of("Remote media is already connected", "in-use");
-	if (s.netboot) return Error::of("Turn off network boot before connecting an ISO", "in-use");
+	if (s.drives[r->drive].remote) return Error::of("Remote media is already connected", "in-use");
+	if (s.drives[r->drive].netboot) return Error::of("Turn off network boot before connecting an ISO", "in-use");
+	if (!remote_drive_available(r->drive)) return Error::of("Reboot NanoKVM to enable remote media in this drive");
 	std::lock_guard h(gadget_mutex());
-	if (require_active_usb_storage()) return Error::of("Enable USB storage before connecting an ISO");
+	if (require_active_usb_storage(r->drive)) return Error::of("Enable USB storage before connecting an ISO");
 	std::string current;
-	if (go::read_file(mount_device, current)) return Error::of("Cannot read USB storage state");
+	if (go::read_file(d.file, current)) return Error::of("Cannot read USB storage state");
 	current = go::trim_space(current);
-	if (current == nbd_device) return Error::of("Remote media is already connected", "in-use");
+	if (current == d.nbd) return Error::of("Remote media is already connected", "in-use");
 	if (!current.empty() && !r->replaces_card) return Error::of("Unmount the current image first", "in-use");
-	s.remote = r;
-	s.remote_error.clear();
-	s.remote_kind = r->kind;
+	s.drives[r->drive].remote = r;
+	s.drives[r->drive].remote_error.clear();
+	s.drives[r->drive].remote_kind = r->kind;
 	return {};
 }
 
@@ -93,9 +96,9 @@ void release_remote(const std::shared_ptr<RemoteSession> &r, const Error &err)
 	{
 		Service &s = service();
 		std::lock_guard lock(s.mu);
-		if (s.remote == r) {
-			s.remote = nullptr;
-			if (err && err.tag != "canceled" && err.text != err_remote_ejected) s.remote_error = err.text;
+		if (s.drives[r->drive].remote == r) {
+			s.drives[r->drive].remote = nullptr;
+			if (err && err.tag != "canceled" && err.text != err_remote_ejected) s.drives[r->drive].remote_error = err.text;
 		}
 	}
 	r->released.fire();
@@ -107,6 +110,7 @@ Error canceled_error() { return Error::of("context canceled", "canceled"); }
 // a blocked network read cannot hold up the USB teardown.
 Error serve_remote(const std::shared_ptr<RemoteSession> &r, Source &source, const std::function<Error()> &mounted)
 {
+	auto d = image_drive(r->drive);
 	std::unique_ptr<NbdDevice> device;
 	std::mutex wake_mu;
 	std::condition_variable wake;
@@ -120,7 +124,7 @@ Error serve_remote(const std::shared_ptr<RemoteSession> &r, Source &source, cons
 
 	auto body = [&]() -> Error {
 		if (r->closed.fired()) return canceled_error();
-		if (auto e = validate_optical(r->size, dvd_supported())) return e;
+		if (auto e = validate_optical(r->size, dvd_supported(r->drive))) return e;
 		Error open_error;
 		bool browser = r->kind == "browser";
 		device = NbdDevice::open(r->size, [&, browser](std::uint64_t offset, std::uint32_t length, std::span<const char> &data) {
@@ -134,7 +138,7 @@ Error serve_remote(const std::shared_ptr<RemoteSession> &r, Source &source, cons
 				r->read_bytes += data.size();
 			}
 			return e;
-		}, open_error);
+		}, open_error, r->drive);
 		if (!device) return open_error;
 		stopped_sub = device->stopped.subscribe(notify);
 		if (r->closed.fired()) return canceled_error();
@@ -144,17 +148,17 @@ Error serve_remote(const std::shared_ptr<RemoteSession> &r, Source &source, cons
 			std::unique_lock lock(s.mu);
 			std::unique_lock h(gadget_mutex());
 			if (r->closed.fired()) return canceled_error();
-			err = require_active_usb_storage();
+			err = require_active_usb_storage(r->drive);
 			bool replaced = false;
 			if (!err) {
 				std::string current;
-				if (go::read_file(mount_device, current)) err = Error::of("USB medium changed while connecting");
-				else if (current = go::trim_space(current); current == nbd_device || (!current.empty() && !r->replaces_card))
+				if (go::read_file(d.file, current)) err = Error::of("USB medium changed while connecting");
+				else if (current = go::trim_space(current); current == d.nbd || (!current.empty() && !r->replaces_card))
 					err = Error::of("USB medium changed while connecting");
 				else if (!current.empty()) {
 					// An image from the card is replaced, as one card image replaces another; never by force: the
 					// computer may be using it.
-					if (eject_local_image(false))
+					if (eject_local_image(false, r->drive))
 						err = Error::of("The computer is using the mounted image; eject it there or here first", "in-use");
 					else {
 						replaced = true;
@@ -164,7 +168,7 @@ Error serve_remote(const std::shared_ptr<RemoteSession> &r, Source &source, cons
 			}
 			bool changed = false;
 			DriveRestore restore;
-			if (!err) err = set_drive(true, inquiry("remote"), changed, restore);
+			if (!err) err = set_drive(true, inquiry("remote"), changed, restore, r->drive);
 			if (!err && replaced && !changed) {
 				// The computer must see the drive empty between two media of the same drive (mount_local_image).
 				h.unlock();
@@ -173,20 +177,20 @@ Error serve_remote(const std::shared_ptr<RemoteSession> &r, Source &source, cons
 				lock.lock();
 				h.lock();
 				if (r->closed.fired()) err = canceled_error();
-				else err = require_active_usb_storage();
+				else err = require_active_usb_storage(r->drive);
 				if (!err) {
 					std::string current;
-					if (go::read_file(mount_device, current) || !go::trim_space(current).empty())
+					if (go::read_file(d.file, current) || !go::trim_space(current).empty())
 						err = Error::of("USB medium changed while connecting");
 				}
 				if (err) restore();
 			}
-			if (!err && (err = go::write_file(mount_device, nbd_device, 0600))) restore();
+			if (!err && (err = go::write_file(d.file, d.nbd, 0600))) restore();
 			if (!err && changed) {
 				// A failed reconnection leaves the medium in: the cleanup ejects it, and the drive is put back
 				// once it is empty.
 				if ((err = reconnect_usb())) {
-					if (!go::write_file(mount_device, "\n", 0600) || !go::write_file(forced_eject_device, "1", 0600)) restore();
+					if (!go::write_file(d.file, "\n", 0600) || !go::write_file(d.forced_eject, "1", 0600)) restore();
 				}
 			}
 			if (!err) r->mounted = true;
@@ -204,9 +208,9 @@ Error serve_remote(const std::shared_ptr<RemoteSession> &r, Source &source, cons
 			}
 			std::lock_guard h(gadget_mutex());
 			std::string data;
-			Error read_err = go::read_file(mount_device, data);
-			Error active = require_active_usb_storage();
-			if (read_err || active || go::trim_space(data) != nbd_device) return Error::of(err_remote_ejected);
+			Error read_err = go::read_file(d.file, data);
+			Error active = require_active_usb_storage(r->drive);
+			if (read_err || active || go::trim_space(data) != d.nbd) return Error::of(err_remote_ejected);
 		}
 	};
 	Error result = body();
@@ -224,8 +228,8 @@ Error serve_remote(const std::shared_ptr<RemoteSession> &r, Source &source, cons
 		Service &s = service();
 		std::lock_guard lock(s.mu);
 		std::lock_guard h(gadget_mutex());
-		if (trimmed_file(mount_device) == nbd_device)
-			if (go::write_file(mount_device, "\n", 0600)) (void)go::write_file(forced_eject_device, "1", 0600);
+		if (trimmed_file(d.file) == d.nbd)
+			if (go::write_file(d.file, "\n", 0600)) (void)go::write_file(d.forced_eject, "1", 0600);
 		if (r->mounted) record_medium(r->actor, "");
 		r->mounted = false;
 	}
@@ -236,9 +240,10 @@ using Opener = std::function<std::unique_ptr<Source>(const std::shared_ptr<Conte
 
 // Reserves the drive and connects a URL source in a thread of its own; the session's ready gets the outcome.
 std::shared_ptr<RemoteSession> start_remote(const std::string &kind, const std::string &location, const std::string &actor,
-                                            Opener open, Error &error, bool replaces_card = false)
+                                            Opener open, Error &error, bool replaces_card = false, int drive = 0)
 {
 	auto r = std::make_shared<RemoteSession>();
+	r->drive = drive;
 	r->replaces_card = replaces_card;
 	r->kind = kind;
 	r->location = location;
@@ -689,7 +694,7 @@ struct BrowserHandler : http::WsHandler, std::enable_shared_from_this<BrowserHan
 		           !go::equal_fold(go::ext(h.name), ".iso");
 		if (bad) return fail("Select an ISO file");
 		if (auto e = validate_image(h.size)) return fail(e.text);
-		if (auto e = validate_optical(h.size, dvd_supported())) return fail(e.text);
+		if (auto e = validate_optical(h.size, dvd_supported(session->drive))) return fail(e.text);
 		session->name = go::base(h.name);
 		session->size = h.size;
 		// Keep a reader active while the computer is idle, so a disconnect or a revoked session tears the block
@@ -752,10 +757,12 @@ bool bind_url_options(const http::Request &req, UrlOptionsJson &o)
 
 void connect_remote_url(http::Request &req, http::Response &res, const std::string &kind, Opener open)
 {
+	auto drive = request_drive(req);
+	if (!drive) return api::err(res, -1, "invalid drive");
 	std::string actor = web_actor(req);
-	http::defer(req, res, [kind, actor, open = std::move(open)](http::Response &out) {
+	http::defer(req, res, [kind, actor, drive = *drive, open = std::move(open)](http::Response &out) {
 		Error err;
-		if (!start_remote(kind, "", actor, open, err, true)) {
+		if (!start_remote(kind, "", actor, open, err, true, drive)) {
 			out.json(409, "{\"code\":-2,\"msg\":" + api::quote(err.text) + "}");
 			return;
 		}
@@ -776,50 +783,57 @@ bool nbd_owner_running(const std::string &pid)
 
 void cleanup_remote()
 {
-	// The same lock as NbdDevice::open, held while configfs is examined: the PID alone races with a new attachment.
-	int fd = ::open(nbd_device.c_str(), O_RDONLY | O_CLOEXEC);
-	if (fd < 0) return;
-	if (::flock(fd, LOCK_EX | LOCK_NB) != 0) {
-		::close(fd);
-		return;
-	}
-	{
-		std::lock_guard h(gadget_mutex());
-		std::string pid;
-		Error e = go::read_file(nbd_pid, pid);
-		if ((!e || e.sys == ENOENT) && !nbd_owner_running(go::trim_space(pid))) {
-			if (trimmed_file(mount_device) == nbd_device)
-				if (go::write_file(mount_device, "\n", 0600)) (void)go::write_file(forced_eject_device, "1", 0600);
+	for (int drive = 0; drive < image_drive_count; drive++) {
+		auto d = image_drive(drive);
+		// The same lock as NbdDevice::open, held while configfs is examined: the PID alone races with a new attachment.
+		int fd = ::open(d.nbd.c_str(), O_RDONLY | O_CLOEXEC);
+		if (fd < 0) continue;
+		if (::flock(fd, LOCK_EX | LOCK_NB) != 0) {
+			::close(fd);
+			continue;
 		}
+		{
+			std::lock_guard h(gadget_mutex());
+			std::string pid;
+			Error e = go::read_file(d.pid, pid);
+			if ((!e || e.sys == ENOENT) && !nbd_owner_running(go::trim_space(pid))) {
+				if (trimmed_file(d.file) == d.nbd)
+					if (go::write_file(d.file, "\n", 0600)) (void)go::write_file(d.forced_eject, "1", 0600);
+			}
+		}
+		::close(fd);
 	}
-	::close(fd);
 }
 
 void add_remote_routes(http::Router &router)
 {
 	auth::Guard admin{{"admin"}};
 	router.add("GET", "/api/storage/remote", auth::guarded([](http::Request &req, http::Response &res) {
-		http::defer(req, res, [](http::Response &out) {
+		auto drive = request_drive(req);
+		if (!drive) return api::err(res, -1, "invalid drive");
+		http::defer(req, res, [drive = *drive](http::Response &out) {
 			Service &s = service();
 			std::lock_guard lock(s.mu);
 			std::string data;
-			if (auto r = s.remote) {
+			if (auto r = s.drives[drive].remote) {
 				data = "{\"connected\":true,\"mounted\":" + std::string(r->mounted ? "true" : "false") +
 				       ",\"name\":" + gojson::quote(r->name) + ",\"readBytes\":" + std::to_string(r->read_bytes.load()) +
 				       ",\"size\":" + std::to_string(r->size) + ",\"source\":" + gojson::quote(r->kind) + "}";
 			} else {
-				data = "{\"connected\":false,\"error\":" + gojson::quote(s.remote_error) + ",\"source\":" +
-				       gojson::quote(s.remote_kind) + "}";
+				data = "{\"connected\":false,\"error\":" + gojson::quote(s.drives[drive].remote_error) + ",\"source\":" +
+				       gojson::quote(s.drives[drive].remote_kind) + "}";
 			}
 			api::send(out, 0, "success", data);
 		});
 	}, admin));
 	router.add("POST", "/api/storage/remote/disconnect", auth::guarded([](http::Request &req, http::Response &res) {
-		http::defer(req, res, [](http::Response &out) {
+		auto drive = request_drive(req);
+		if (!drive) return api::err(res, -1, "invalid drive");
+		http::defer(req, res, [drive = *drive](http::Response &out) {
 			std::shared_ptr<RemoteSession> r;
 			{
 				std::lock_guard lock(service().mu);
-				r = service().remote;
+				r = service().drives[drive].remote;
 			}
 			if (r) r->close();
 			api::ok(out);
@@ -839,9 +853,15 @@ void add_remote_routes(http::Router &router)
 		if (auto e = validate_smb_options(o)) return api::err(res, -1, e.text);
 		connect_remote_url(req, res, "smb", [o](const std::shared_ptr<Context> &ctx, Error &e) { return open_smb(ctx, o, e); });
 	}, admin));
-	router.ws("/api/storage/remote/connect", auth::guarded_ws([](http::Request &req, http::Response &) -> std::shared_ptr<http::WsHandler> {
+	router.ws("/api/storage/remote/connect", auth::guarded_ws([](http::Request &req, http::Response &res) -> std::shared_ptr<http::WsHandler> {
+		auto drive = request_drive(req);
+		if (!drive) {
+			api::err(res, -1, "invalid drive");
+			return nullptr;
+		}
 		auto h = std::make_shared<BrowserHandler>();
 		h->session = std::make_shared<RemoteSession>();
+		h->session->drive = *drive;
 		h->session->replaces_card = true;
 		h->session->kind = "browser";
 		h->session->actor = web_actor(req);
@@ -859,8 +879,8 @@ std::optional<Medium> medium(std::string &error)
 	Medium remote;
 	{
 		std::lock_guard lock(s.mu);
-		r = s.remote;
-		netboot = s.netboot != nullptr;
+		r = s.drives[0].remote;
+		netboot = s.drives[0].netboot;
 		if (r) remote = {r->mounted, r->kind, r->location.empty() ? r->name : r->location, true};
 	}
 	if (r) return remote;
@@ -922,8 +942,8 @@ std::string eject_medium()
 	bool netboot;
 	{
 		std::lock_guard lock(s.mu);
-		r = s.remote;
-		netboot = s.netboot != nullptr;
+		r = s.drives[0].remote;
+		netboot = s.drives[0].netboot;
 	}
 	if (r) {
 		r->close();
@@ -933,8 +953,8 @@ std::string eject_medium()
 	}
 	if (netboot) return "Turn off network boot first";
 	std::lock_guard lock(s.mu);
-	if (s.remote) return "Disconnect remote media before mounting another image";
-	if (s.netboot) return "Turn off network boot before mounting another image";
+	if (s.drives[0].remote) return "Disconnect remote media before mounting another image";
+	if (s.drives[0].netboot) return "Turn off network boot before mounting another image";
 	return mount_local_image("", false, true).msg;
 }
 

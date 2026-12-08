@@ -55,6 +55,8 @@ let parameterSets: Uint8Array | null = null;
 const keyEveryMs = 2000;
 let dependentFrames = false;
 let wantKey = true;
+// After a local drop, queued delta chunks may still reference the missing frame.
+let awaitingOutputKey = true;
 let lastKey = 0;
 // When the next H.264 frame is due. A camera picture is encoded as it comes
 // rather than at the next tick of a timer that drifts against the camera.
@@ -86,9 +88,15 @@ function sendH264(chunk: EncodedVideoChunk) {
   // The chunk of a frame no longer waited for can find the window full. It is
   // not sent, and the frames after it depend on it: the next one is a key frame.
   if (inFlight >= h264Window()) {
+    awaitingOutputKey = true;
     wantKey = true;
     return;
   }
+  if (awaitingOutputKey && chunk.type !== 'key') {
+    wantKey = true;
+    return;
+  }
+  awaitingOutputKey = false;
   const bytes = new Uint8Array(chunk.byteLength);
   chunk.copyTo(bytes);
   const data = (chunk.type === 'key' ? withParameterSets(bytes) : bytes).buffer as ArrayBuffer;
@@ -161,6 +169,7 @@ async function startH264(surface: OffscreenCanvas, fps: number) {
   parameterSets = null;
   submitted = [];
   wantKey = true;
+  awaitingOutputKey = true;
   if (typeof VideoEncoder === 'undefined') {
     failH264();
     return;
@@ -265,7 +274,7 @@ async function pumpJpeg() {
 
 function encodeH264() {
   if (!latest || !canvas || !context) return;
-  if (!encoder || encoder.state !== 'configured') return;
+  if (!encoder || encoder.state !== 'configured' || encoder.encodeQueueSize >= maxSubmitted) return;
   const now = performance.now();
   const interval = intervalUs / 1000;
   // A frame in the encoder counts against the window like one on the wire,

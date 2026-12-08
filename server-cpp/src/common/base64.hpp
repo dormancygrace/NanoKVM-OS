@@ -103,8 +103,8 @@ inline void encode_to(char *out, std::string_view data)
 	const auto *in = reinterpret_cast<const unsigned char *>(data.data());
 	std::size_t n = data.size(), i = 0;
 #if defined(__riscv_xtheadvector)
-	// One full e8,m2 group on the C906 is 32 input triples.
-	if (n >= 96) {
+	// On the C906 the vector loop wins from 16 input triples.
+	if (n >= 48) {
 		const std::size_t groups = n / 3;
 		detail::encode_groups(out, in, groups);
 		in += 3 * groups;

@@ -29,21 +29,25 @@ NAME = 'kmods'
 KIND = 'gcc'
 WEIGHTING = 'time'
 PARTS = {'aic8800': ('platform/modules/aic8800/profile/manifest.json', 'aic8800.gcda.tar.xz'),
-         'ovpn': ('platform/modules/ovpn/profile/manifest.json', 'ovpn.gcda.tar.xz')}
+         'ovpn': ('platform/modules/ovpn/profile/manifest.json', 'ovpn.gcda.tar.xz'),
+         'uvc': ('platform/modules/uvc/profile/manifest.json', 'uvc.gcda.tar.xz')}
 MANIFEST = PARTS['aic8800'][0]
 COUNTERS = '/var/tmp/nkos-pgo-kmods'
 SERVICE = 'nanokvm-app'
 KMODS = f'{device.STAGE}/kmods'
-PROGRAMS = {f'{KMODS}/{n}': n for n in ('aic8800_bsp.ko', 'aic8800_fdrv.ko', 'ovpn.ko')}
+PROGRAMS = {f'{KMODS}/{n}': n for n in ('aic8800_bsp.ko', 'aic8800_fdrv.ko', 'ovpn.ko', 'usb_f_uvc.ko')}
 PROCESSES = ['NanoKVM-Server']
 # measure: the whole system's busy time, and the driver's threads (aicwf_bustx_thread, aicwf_busrx_thread), the SDIO
 # interrupt thread and the softirq threads (the network stack under the driver and ovpn) on their own.
+# The webcam: the UVC function's threads (UVCG, its work queue) and nkos-uvc.
 MEASURED = ['system', 'kthread:aicwf_bustx', 'kthread:aicwf_busrx', 'kthread:irq/20-mmc1', 'kthread:ksoftirqd',
-            'NanoKVM-Server']
+            'kthread:UVCG', 'kthread:kworker/*-uvcgadget', 'nkos-uvc', 'NanoKVM-Server']
 # The modules and their /proc directories, by part.
-MODULES = {'aic8800': ('aic8800_bsp', 'aic8800_fdrv'), 'ovpn': ('ovpn',)}
+MODULES = {'aic8800': ('aic8800_bsp', 'aic8800_fdrv'), 'ovpn': ('ovpn',), 'uvc': ('usb_f_uvc',)}
 STATE = server.STATE
 RELOAD = Path(__file__).resolve().parent.parent / 'kmod' / 'wifi-reload.sh'
+UVC_RELOAD = Path(__file__).resolve().parent.parent / 'kmod' / 'uvc-reload.sh'
+USB_FLAGS = '/etc/kvm/usb'
 WORK = libs.WORK
 
 
@@ -79,6 +83,17 @@ def wifi_reload(c, what):
     raise RuntimeError(f'Wi-Fi reload to {what}: no verdict in 240 s')
 
 
+def webcam_host(c):
+    return 'webcam' in getattr(c.host, 'can', ())
+
+
+def uvc_reload(c, what):
+    """usb_f_uvc from what (a module, or 'installed'), USB composed again (pgo/kmod/uvc-reload.sh)."""
+    out = c.device.run(f'sh {KMODS}/uvc-reload.sh {what} 2>&1; true', timeout=180)
+    if 'uvc: ok' not in out:
+        raise RuntimeError(f'usb_f_uvc {what}: {out.strip()[-400:]}')
+
+
 def loaded(c, module):
     return bool(c.device.run(f'[ -d /sys/module/{module} ] && echo y || true').strip())
 
@@ -95,8 +110,16 @@ def begin(comp, c):
     dev.run(f'for m in $(modinfo -F depends ovpn | tr , " "); do modprobe $m || exit 1; done; insmod {KMODS}/ovpn.ko')
     c.kmods_wifi = True
     wifi_reload(c, KMODS)
+    # The webcam function, when the USB host reads the camera: USB composed again with it, on the given module.
+    if webcam_host(c):
+        dev.put(UVC_RELOAD, f'{KMODS}/uvc-reload.sh')
+        dev.run(f': > {USB_FLAGS}/usb.webcam')
+        c.kmods_uvc = True
+        uvc_reload(c, f'{KMODS}/usb_f_uvc.ko')
     # Recording (pgo.py record has --run; measure loads the optimized modules, which have no counters).
-    for mods in MODULES.values() if getattr(c.args, 'run', None) else ():
+    for part, mods in MODULES.items() if getattr(c.args, 'run', None) else ():
+        if part == 'uvc' and not webcam_host(c):
+            continue
         for m in mods:
             if not dev.run(f'[ -e /proc/nkgcov-{m}/reset ] && echo y || true').strip():
                 raise RuntimeError(f'/proc/nkgcov-{m}: not there; is --build the instrumented build?')
@@ -118,11 +141,16 @@ def end(comp, c):
         dev.run('rmmod ovpn', check=False)
     if getattr(c, 'kmods_ovpn_was', False):
         dev.run('modprobe ovpn', check=False)
+    if getattr(c, 'kmods_uvc', False):
+        try:
+            uvc_reload(c, 'installed')
+        except RuntimeError as e:
+            failed = e
     if getattr(c, 'kmods_wifi', False):
         try:
             wifi_reload(c, 'installed')
         except RuntimeError as e:
-            failed = e
+            failed = failed or e
     dev.run(f'rm -rf {WORK}', check=False)
     if failed:
         raise failed
@@ -139,6 +167,8 @@ def after(comp, c):
     """The counters of each module, read from /proc (its files have no size: they are copied whole with cat)."""
     cmd = []
     for part, mods in MODULES.items():
+        if part == 'uvc' and not webcam_host(c):
+            continue
         cmd.append(f'mkdir -p {COUNTERS}/{part}')
         for m in mods:
             cmd.append(f'for f in /proc/nkgcov-{m}/*.gcda; do case $f in *nkgcov.gcda|*"*"*) continue;; esac; '
@@ -163,6 +193,22 @@ def ssh_transfer(c):
     return {'megabytes': 2 * mb, 'up MB/s': round(mb / up, 2), 'down MB/s': round(mb / down, 2)}
 
 
+def webcam(size, fps=30, secs=60):
+    def run(c):
+        """The computer reads the NanoKVM's webcam (MJPEG) like a video call does. Its picture is the browser's camera:
+        the browser tab of the recording has the webcam on (Webcam menu, a real camera) before the run; frames from it
+        come over the Wi-Fi (receive) and go out over USB (usb_f_uvc)."""
+        r = c.host.read_camera(size, fps, secs)
+        mean = r['bytes'] / max(r['frames'], 1)
+        # The rate is what the browser gets through the network (about 17 to 21 frames/s at 720p over the Wi-Fi of
+        # a PCIe NanoKVM); a camera that nobody feeds sends a grey picture of a few kB.
+        if r['frames'] < fps * secs / 3 or mean < 16 << 10:
+            raise RuntimeError(f'webcam {size}: {r["frames"]} frames, {mean / 1024:.1f} kB each: is the browser '
+                               'tab sending its camera (Webcam menu)?')
+        return {'frames': r['frames'], 'megabytes': round(r['bytes'] / 2**20, 1), 'kB per frame': round(mean / 1024, 1)}
+    return run
+
+
 def idle(c):
     """60 s connected and idle: the server runs, nobody watches."""
     time.sleep(60)
@@ -183,6 +229,8 @@ SCENARIOS = [
     Scenario('ssh-transfer', 15, set(), ssh_transfer, 'SSH: 64 MB to the device and 64 MB back'),
     Scenario('openvpn-dco', 25, {'vpn-peer'}, openvpn_dco, 'OpenVPN DCO (ovpn): 24 MB each way'),
     Scenario('idle', 10, set(), idle, 'idle connection, 60 s'),
+    Scenario('webcam-720p', 8, {'webcam'}, webcam('1280x720'), 'USB webcam: the computer reads 1280x720 MJPEG, 60 s'),
+    Scenario('webcam-1080p', 4, {'webcam'}, webcam('1920x1080'), 'USB webcam: the computer reads 1920x1080 MJPEG, 60 s'),
 ]
 server_names = {'direct-h265', 'webrtc-h264', 'mjpeg'}
 

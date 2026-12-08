@@ -15,7 +15,10 @@ pointer and plays into the sound card. Two kinds:
 Input goes to the host: the ssh host's console is switched to a terminal that discards what is typed.
 """
 
+import os
+import re
 import shlex
+import shutil
 import subprocess
 import time
 
@@ -149,12 +152,36 @@ class SshHost:
 
 
 class WindowsHost:
-    """The Windows computer under this WSL: plays a tone into the NanoKVM's sound card."""
+    """The Windows computer under this WSL: plays a tone into the NanoKVM's sound card and, with ffmpeg (NKOS_PGO_FFMPEG:
+    the Windows ffmpeg.exe as a WSL path, or ffmpeg.exe on PATH), reads the NanoKVM's USB webcam over DirectShow."""
     name = 'windows'
-    can = frozenset({'audio'})
+
+    def __init__(self):
+        self.ffmpeg = os.environ.get('NKOS_PGO_FFMPEG') or shutil.which('ffmpeg.exe')
+        self.can = frozenset({'audio'} | ({'webcam'} if self.ffmpeg else set()))
 
     def describe(self):
-        return 'this Windows computer (audio)'
+        return 'this Windows computer (audio' + (', webcam' if self.ffmpeg else '') + ')'
+
+    def read_camera(self, size, fps, secs, codec='mjpeg', name='NanoKVM Camera'):
+        """Opens the camera like an application does and reads it for secs: {'frames', 'bytes'} (the stream is copied
+        to a file in the Windows temporary directory, measured and removed)."""
+        temp = subprocess.run(['powershell.exe', '-NoProfile', '-Command', '$env:TEMP'], capture_output=True,
+                              text=True, check=True).stdout.strip()
+        out = temp + '\\nkos-pgo-camera.bin'
+        unix = subprocess.run(['wslpath', out], capture_output=True, text=True, check=True).stdout.strip()
+        try:
+            r = subprocess.run([self.ffmpeg, '-hide_banner', '-f', 'dshow', '-video_size', size, '-framerate', str(fps),
+                                '-vcodec', codec, '-rtbufsize', '64M', '-i', f'video={name}', '-t', str(secs),
+                                '-c', 'copy', '-f', 'mjpeg' if codec == 'mjpeg' else 'h264', '-y', out],
+                               capture_output=True, text=True, timeout=secs + 60)
+            frames = re.findall(r'frame=\s*(\d+)', r.stderr.replace('\r', '\n'))
+            size_bytes = os.path.getsize(unix) if os.path.exists(unix) else 0
+        finally:
+            subprocess.run(['rm', '-f', unix])
+        if not frames:
+            raise RuntimeError(f'{name}: ffmpeg read nothing: ' + r.stderr.strip()[-300:])
+        return {'frames': int(frames[-1]), 'bytes': size_bytes}
 
     def play_audio(self, secs):
         script = subprocess.run(['powershell.exe', '-NoProfile', '-Command', '$env:TEMP'], capture_output=True,

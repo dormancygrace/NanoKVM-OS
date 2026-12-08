@@ -1,6 +1,6 @@
 #!/bin/bash
-# pgo/build-kmods.sh MODE OUTPUT: the Wi-Fi driver (aic8800_bsp, aic8800_fdrv) and OpenVPN's data channel offload
-# (ovpn) built as the platform build builds them, for pgo.py record and measure kmods (pgo/README.md).
+# pgo/build-kmods.sh MODE OUTPUT: the Wi-Fi driver (aic8800_bsp, aic8800_fdrv), OpenVPN's data channel offload (ovpn)
+# and the USB webcam function (usb_f_uvc) built as the platform build builds them, for pgo.py record and measure kmods (pgo/README.md).
 #   MODE  generate: instrumented (-fprofile-arcs; each module publishes its counters under /proc/nkgcov-MODULE,
 #         pgo/kmod/nkgcov.c: the kernel needs no CONFIG_GCOV_KERNEL); use: with the committed profiles (or
 #         AIC8800_PROFILE, OVPN_PROFILE); none: without.
@@ -10,7 +10,7 @@
 #   TOOLCHAIN  buildroot-output/host of a platform build
 #   DOWNLOADS  the download cache (aic8800.tar; default ~/build/nanokvm-os/cache/downloads)
 #   JOBS       parallel jobs
-# OUTPUT gets aic8800_bsp.ko, aic8800_fdrv.ko and ovpn.ko (stripped of debug information, as installed), the build
+# OUTPUT gets aic8800_bsp.ko, aic8800_fdrv.ko, ovpn.ko and usb_f_uvc.ko (stripped of debug information, as installed), the build
 # log and, with profiles, profile-fit.json for each part.
 set -euo pipefail
 mode=$1 out=$2
@@ -36,6 +36,8 @@ cp -rL "$scratch/src/SDIO/driver_fw/driver/aic8800/." "$src/wifi/"
 rm -rf "$scratch"
 for p in "$repo"/platform/modules/aic8800/*.patch; do patch -s -p1 --fuzz=0 -d "$src/wifi" < "$p"; done
 cp -r "$ksrc/drivers/net/ovpn" "$src/ovpn"
+. "$repo/pgo/kmod/uvc-source.sh"
+uvc_source "$ksrc" "$src/uvc"
 
 # The profile flags, as platform/build.sh gives them (pgo/kmod/pgo-flags.sh).
 . "$repo/pgo/kmod/pgo-flags.sh"
@@ -50,8 +52,10 @@ build() {  # DIR ARGS...
 {
     build "$src/wifi" CONFIG_PLATFORM_UBUNTU=n CONFIG_SDIO_BT=y CONFIG_AIC8800_BTLPM_SUPPORT=n CONFIG_USE_FW_REQUEST=y
     build "$src/ovpn" CONFIG_OVPN=m
+    build "$src/uvc" CONFIG_USB_F_UVC=m
 } > "$out/make.log" 2>&1 || { grep -E "error|Error" "$out/make.log" | head -20 >&2; exit 1; }
-for ko in "$src/wifi/aic8800_bsp/aic8800_bsp.ko" "$src/wifi/aic8800_fdrv/aic8800_fdrv.ko" "$src/ovpn/ovpn.ko"; do
+for ko in "$src/wifi/aic8800_bsp/aic8800_bsp.ko" "$src/wifi/aic8800_fdrv/aic8800_fdrv.ko" "$src/ovpn/ovpn.ko" \
+          "$src/uvc/usb_f_uvc.ko"; do
     "${cross}strip" --strip-debug -o "$out/${ko##*/}" "$ko"
 done
 if [ "$mode" = use ]; then
@@ -59,6 +63,7 @@ if [ "$mode" = use ]; then
         case $part in
         aic8800) rel=platform/modules/aic8800/profile/aic8800.gcda.tar.xz profile=${AIC8800_PROFILE:-} ;;
         ovpn) rel=platform/modules/ovpn/profile/ovpn.gcda.tar.xz profile=${OVPN_PROFILE:-} ;;
+        uvc) rel=platform/modules/uvc/profile/uvc.gcda.tar.xz profile=${UVC_PROFILE:-} ;;
         esac
         python3 "$repo/pgo/profile_fit.py" "$part" "${profile:-$repo/$rel}" "$rel" "$out/make.log" > "$out/profile-fit-$part.json"
     done

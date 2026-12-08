@@ -11,7 +11,7 @@ the same weighting, the same record of how a profile was made, and the same chec
 | `rustdesk` | LLVM (text) | `addons/rustdesk/pgo/nanokvm-rustdesk.proftext.xz` | `addons/rustdesk/pgo/manifest.json` | the RustDesk add-on's daemon |
 | `zeroclaw` | LLVM (text) | `firmware/alpine/packages/nanokvm-zeroclaw/zeroclaw.proftext.xz` | `.../nanokvm-zeroclaw/manifest.json` | the ZeroClaw add-on |
 | `libs` | GCC (`.gcda`), one profile per library | `platform/musl/profile/musl.gcda.tar.xz`, `firmware/crypto/openssl-c906/profile/openssl.gcda.tar.xz`, `platform/zlib-ng/profile/zlib.gcda.tar.xz` | `manifest.json` next to each | musl (every dynamically linked program), OpenSSL (libcrypto, libssl), zlib-ng |
-| `kmods` | GCC (`.gcda`), one profile per part | `platform/modules/aic8800/profile/aic8800.gcda.tar.xz`, `platform/modules/ovpn/profile/ovpn.gcda.tar.xz` | `manifest.json` next to each | kernel modules: the Wi-Fi driver (aic8800_bsp, aic8800_fdrv), OpenVPN's data channel offload (ovpn) |
+| `kmods` | GCC (`.gcda`), one profile per part | `platform/modules/aic8800/profile/aic8800.gcda.tar.xz`, `platform/modules/ovpn/profile/ovpn.gcda.tar.xz`, `platform/modules/uvc/profile/uvc.gcda.tar.xz` | `manifest.json` next to each | kernel modules: the Wi-Fi driver (aic8800_bsp, aic8800_fdrv), OpenVPN's data channel offload (ovpn), the USB webcam function (usb_f_uvc) |
 | `zerotier` | GCC (`.gcda`) | `firmware/alpine/packages/nanokvm-zerotier/profile/zerotier.gcda.tar.xz` | `manifest.json` next to it | the ZeroTier add-on's agent (zerotier-one) |
 
 `pgo.py show COMPONENT` lists a component's scenarios, their weights and what each needs.
@@ -233,20 +233,22 @@ layout (`hot-sections.ld`) still applies.
 
 ## Kernel modules (`kmods`)
 
-The Wi-Fi driver (aic8800_bsp, aic8800_fdrv) and OpenVPN's data channel offload (ovpn) are built by
+The Wi-Fi driver (aic8800_bsp, aic8800_fdrv), OpenVPN's data channel offload (ovpn) and the USB webcam function
+(usb_f_uvc) are built by
 `platform/build.sh` (`modules`) with their committed profiles; the flags come from `pgo/kmod/pgo-flags.sh`, which
-`pgo/build-kmods.sh` uses too, so the recorded and the shipped modules are compiled alike. ovpn is built there
-from the kernel's sources as an external module (the kernel keeps `CONFIG_OVPN=m`, which exports what it needs; the
-kernel's own `ovpn.ko` is left out of the image). A part without a profile builds byte for byte as before.
+`pgo/build-kmods.sh` uses too, so the recorded and the shipped modules are compiled alike. ovpn and usb_f_uvc
+are built there from the kernel's sources as external modules (the kernel keeps `CONFIG_OVPN=m` and
+`CONFIG_USB_F_UVC=m`, which export what they need; the kernel's own `ovpn.ko` and `usb_f_uvc.ko` are left out of the
+image; `pgo/kmod/uvc-source.sh` copies usb_f_uvc's sources and writes its Makefile). A part without a profile builds byte for byte as before.
 `profile-fit.json` of each part is in `modules/profile-fit/PART/`.
 
-Other modules were looked at and left without a profile: the hardware crypto, UVC, the small core's firmware and
+Other modules were looked at and left without a profile: the hardware crypto, the small core's firmware and
 the capture drivers spend their time waiting on hardware or in code the profile would not change
 (measured on a PCIe NanoKVM: aic8800's threads are ~6 % of the CPU during a Direct stream and ~40 % during an
 OpenVPN DCO transfer; ovpn's own code and the softirq under it ~20 %).
 
 **How they are recorded.** The kernel has no `CONFIG_GCOV_KERNEL`, and it does not need it:
-`pgo/build-kmods.sh generate DIR` builds the three modules with `-fprofile-arcs -fprofile-info-section`, and
+`pgo/build-kmods.sh generate DIR` builds the four modules with `-fprofile-arcs -fprofile-info-section`, and
 `pgo/kmod/nkgcov.c`, linked into each, finds its objects' `gcov_info` in the `.gcov_info` section
 (`nkgcov_begin.c` and `nkgcov_end.c` frame it) and serves each as a `.gcda` file in GCC's format under
 `/proc/nkgcov-MODULE/` (read with `cat`: the files have no size); writing to `/proc/nkgcov-MODULE/reset` zeroes
@@ -260,6 +262,12 @@ with the driver): Wi-Fi stopped, the driver unloaded, the instrumented one loade
 again. `end` loads the installed modules (ovpn again only if it was loaded before); a reboot does too. A device
 reached only over Wi-Fi is fine: test the swap once with `wifi-reload.sh installed` first. No OpenVPN may run.
 
+usb_f_uvc is swapped (only with `--usb-host windows` and a camera reader there, see below) by
+`pgo/kmod/uvc-reload.sh`: USB stopped, the webcam function `uvc.0` taken apart in configfs (`S03usbdev` keeps it
+when the webcam is off, and it holds the module), the module replaced, USB composed again from the flags with
+`usb.webcam` set. `end` loads the installed module the same way. The device needs a webcam-capable system
+(server, web, `S03usbdev`, `nkos-uvc`).
+
 The scenarios, weighted by time, are what goes through the Wi-Fi of a device reached over it:
 
 - `direct-h265` 30, `webrtc-h264` 15, `mjpeg` 5: the server's video scenarios (a browser tab, as for the server):
@@ -267,18 +275,26 @@ The scenarios, weighted by time, are what goes through the Wi-Fi of a device rea
 - `ssh-transfer` 15: 64 MB to the device and 64 MB back through its sshd: receive, then transmit;
 - `openvpn-dco` 25: `libs`' OpenVPN scenario with DCO (the installed libraries): ovpn encrypts with the kernel's
   AES-GCM, 24 MB each way, over the Wi-Fi (needs `--vpn-docker`, see `libs`);
-- `idle` 10: a minute connected with nobody watching (power save, beacons).
+- `idle` 10: a minute connected with nobody watching (power save, beacons);
+- `webcam-720p` 8, `webcam-1080p` 4: the USB webcam. The browser tab sends a real camera (the recording computer's
+  own camera, chosen in the tab's Webcam menu; something moving in front of it), and the USB host reads the
+  "NanoKVM Camera" device for 60 s with ffmpeg (DirectShow, MJPEG, copied, not decoded): `--usb-host windows`, the
+  Windows ffmpeg from `PATH` or `NKOS_PGO_FFMPEG`. Fails below a third of the frame rate or 16 kB per frame.
 
-ovpn's profile comes from `openvpn-dco` alone (the other scenarios never run it).
+ovpn's profile comes from `openvpn-dco` alone (the other scenarios never run it); usb_f_uvc's from the webcam
+scenarios and `webrtc-h264` (49 of its 252 functions ran).
 
 Measured on a PCIe NanoKVM over Wi-Fi (3 rounds, medians, the plain build first): the driver's receive thread
 −12 % per Direct frame (3.93 → 3.46 ticks per 100 frames), −6 % per MB over SSH, −2 % with OpenVPN DCO; its
 transmit thread −9 % per MB with DCO; the whole system's busy time −1.3 % (Direct), −0.5 % (DCO), unchanged over
-SSH (within the spread). aic8800_fdrv 959 → 808 KB, aic8800_bsp 224 → 197 KB, ovpn 115 → 107 KB.
+SSH (within the spread). aic8800_fdrv 959 → 808 KB, aic8800_bsp 224 → 197 KB, ovpn 115 → 107 KB. usb_f_uvc, `webcam-720p` (3 rounds,
+per 100 frames): the gadget's video pump thread (`UVCG`) −9 % (123 → 112 ticks), its workqueue −5 %, the whole
+system within the spread; usb_f_uvc 159 → 142 KB.
 
 `measure kmods` loads each build's modules in turn (Wi-Fi swapped for each) and samples, besides the server, the
 whole system's busy time (`system`: user, system, irq and softirq time of `/proc/stat`) and kernel threads by name
-(`kthread:PREFIX`: the driver's `aicwf_bustx`/`aicwf_busrx` threads, the SDIO interrupt thread, `ksoftirqd`).
+(`kthread:PATTERN`, a shell pattern: the driver's `aicwf_bustx`/`aicwf_busrx` threads, the SDIO interrupt thread,
+`ksoftirqd`, the webcam's `UVCG` and `kworker/*-uvcgadget`), and `nkos-uvc`.
 
 ```bash
 # 1. The instrumented modules (KERNEL: the kernel directory of the platform build the device runs, with src/ and
@@ -294,6 +310,7 @@ GCOV_TOOL=~/build/main/buildroot-output/host/bin/riscv64-buildroot-linux-musl-gc
 KERNEL=... TOOLCHAIN=... pgo/build-kmods.sh use ~/build/kmods-use && KERNEL=... TOOLCHAIN=... pgo/build-kmods.sh none ~/build/kmods-none
 pgo/pgo.py measure kmods --ssh ... --address ... --build ~/build/kmods-none --build ~/build/kmods-use \
     --only direct-h265,ssh-transfer,openvpn-dco --vpn-docker docker --rounds 3
+# The webcam scenarios: add --usb-host windows (the NanoKVM's USB on a Windows computer with ffmpeg) to 2 and 4.
 ```
 
 ## The ZeroTier add-on (`zerotier`)

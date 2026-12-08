@@ -426,6 +426,7 @@ kmod_profile_fit() {
         case $part in
         aic8800) profile=$repo/platform/modules/aic8800/profile/aic8800.gcda.tar.xz log=$m/wifi.log ;;
         ovpn) profile=$repo/platform/modules/ovpn/profile/ovpn.gcda.tar.xz log=$m/ovpn.log ;;
+        uvc) profile=$repo/platform/modules/uvc/profile/uvc.gcda.tar.xz log=$m/uvc.log ;;
         esac
         mkdir -p "$m/profile-fit/$part"
         python3 "$repo/pgo/profile_fit.py" "$part" "$profile" "${profile#"$repo"/}" "$log" \
@@ -451,7 +452,10 @@ modules() {
     # OpenVPN's data channel offload, built here (not in the kernel tree) to take its execution profile; the kernel
     # keeps CONFIG_OVPN=m, which exports the symbols it uses, and its own ovpn.ko is left out of the image.
     cp -r "$ksrc/drivers/net/ovpn" "$src/ovpn"
-    # The Wi-Fi driver and ovpn with their recorded execution profiles (pgo/README.md, component kmods).
+    # The USB webcam function too (pgo/kmod/uvc-source.sh); the kernel's usb_f_uvc.ko is left out likewise.
+    . "$repo/pgo/kmod/uvc-source.sh"
+    uvc_source "$ksrc" "$src/uvc"
+    # The Wi-Fi driver, ovpn and usb_f_uvc with their recorded execution profiles (pgo/README.md, component kmods).
     . "$repo/pgo/kmod/pgo-flags.sh"
     kmod_pgo use "$src" "$m/profile" "$repo"
 
@@ -471,6 +475,7 @@ modules() {
     build "$src/wifi" CONFIG_PLATFORM_UBUNTU=n CONFIG_SDIO_BT=y CONFIG_AIC8800_BTLPM_SUPPORT=n CONFIG_USE_FW_REQUEST=y \
         > "$m/wifi.log" 2>&1 || { cat "$m/wifi.log" >&2; exit 1; }
     build "$src/ovpn" CONFIG_OVPN=m > "$m/ovpn.log" 2>&1 || { cat "$m/ovpn.log" >&2; exit 1; }
+    build "$src/uvc" CONFIG_USB_F_UVC=m > "$m/uvc.log" 2>&1 || { cat "$m/uvc.log" >&2; exit 1; }
     kmod_profile_fit
     build "$src/c906l" "C906L_FW=$src/c906l/c906l.bin"
     build "$src/aes"
@@ -488,13 +493,14 @@ modules() {
     mkdir -p "$img/lib"
     cp -a "$out/component-support/kernel/modules/lib/." "$img/lib/"
     rm -r "$img/lib/modules/$release/kernel/drivers/net/ovpn"
+    rm "$img/lib/modules/$release/kernel/drivers/usb/gadget/function/usb_f_uvc.ko"
     mkdir -p "$img/lib/modules/$release/extra"
     while IFS= read -r -d '' module; do
         target=$img/lib/modules/$release/extra/${module##*/}
         [ ! -e "$target" ] || { echo "Duplicate module name: $target" >&2; exit 1; }
         cp "$module" "$target"
         "${cross}strip" --strip-debug "$target"
-    done < <(find "$src/osdrv/interdrv" "$src/wifi" "$src/ovpn" "$src/c906l" "$src/aes" "$src/aximon" "$m/rtl8733bs" -name '*.ko' -print0)
+    done < <(find "$src/osdrv/interdrv" "$src/wifi" "$src/ovpn" "$src/uvc" "$src/c906l" "$src/aes" "$src/aximon" "$m/rtl8733bs" -name '*.ko' -print0)
     # Name every module in sorted order; a directory scan would make the
     # order of the modules.* indexes depend on the file system.
     local mods=$img/lib/modules/$release list

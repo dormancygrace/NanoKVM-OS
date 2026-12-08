@@ -14,13 +14,15 @@ independent chains of each instruction:
   repeated writes to one FP destination cost one extra cycle;
   integer to FP 5, FP to integer 2; AMO 7; frm read 4, write 6.
 
-Data-dependent latencies use the middle of the measured range. Costs follow
-the same numbers (int_div 13/21: dividing by a constant stays a multiply).
+Data-dependent latencies use the middle of the measured range. Integer
+division costs 13/21 (dividing by a constant stays a multiply). The FP
+add/multiply expression costs retain the 4/5-cycle repeated-destination
+estimate; scheduling distinguishes this case from a fresh destination.
 XTheadVector reservations use measured result dependencies and independent
 issue intervals by LMUL, including vector-index gather and compress.
 
-Measured with Linux 7.3 on a NanoKVM: against stock -mtune=thead-c906, the
-kernel is within noise on system call microbenchmarks.
+On the SG2002 a scalar double multiply/FMA loop took 5.3% and 1.6% less
+CPU time with the scalar scheduling update in two opposite link orders.
 ---
 --- a/gcc/config/riscv/riscv-opts.h
 +++ b/gcc/config/riscv/riscv-opts.h
@@ -74,7 +76,7 @@ kernel is within noise on system call microbenchmarks.
    1,            /* issue_rate */
    3,            /* branch_cost */
    5,            /* memory_cost */
-@@ -11834,18 +11834,151 @@
+@@ -11834,18 +11834,155 @@
    return false;
  }
  
@@ -142,8 +144,7 @@ kernel is within noise on system call microbenchmarks.
  {
 -  /* Only do adjustments for the generic out-of-order scheduling model.  */
 +  enum attr_c906_vop op = get_attr_c906_vop (producer);
-+  if (interval > 4 || op != get_attr_c906_vop (consumer)
-+      || get_attr_mode (producer) != get_attr_mode (consumer))
++  if (interval > 4 || op != get_attr_c906_vop (consumer))
 +    return cost;
 +  rtx out = single_set (producer);
 +  rtx in = single_set (consumer);
@@ -153,8 +154,8 @@ kernel is within noise on system call microbenchmarks.
 +  if (get_attr_type (producer) == TYPE_VGATHER
 +      && get_attr_type (consumer) == TYPE_VGATHER && dep_type == REG_DEP_TRUE)
 +    {
-+      /* Both annotated gather patterns have the predicated UNSPEC_VRGATHER
-+	 form.  For scalar gather, select the producer's lane.  */
++      /* An LMUL=1 integer gather can supply indices for a floating-point
++	 gather with the same element width.  */
 +      if (op == C906_VOP_GATHER && interval == 4)
 +	{
 +	  rtx args = XEXP (SET_SRC (in), 1);
@@ -162,7 +163,11 @@ kernel is within noise on system call microbenchmarks.
 +	      && !reg_overlap_mentioned_p (SET_DEST (out), XVECEXP (args, 0, 0)))
 +	    return 4;
 +	}
++      /* At e64,m1 a data-dependent scalar gather chain measured 3 cycles
++	 for lane 0 and 4 for lane 1 (both issued every 2 cycles).  Use
++	 the latter estimate for a register index of unknown value.  */
 +      else if (op == C906_VOP_LOGIC && interval == 2
++	       && get_attr_mode (producer) == get_attr_mode (consumer)
 +	       && get_attr_sew (producer) == 64)
 +	{
 +	  rtx args = XEXP (SET_SRC (out), 1);
@@ -171,7 +176,8 @@ kernel is within noise on system call microbenchmarks.
 +	}
 +    }
 +
-+  if (REGNO (SET_DEST (out)) != REGNO (SET_DEST (in)))
++  if (get_attr_mode (producer) != get_attr_mode (consumer)
++      || REGNO (SET_DEST (out)) != REGNO (SET_DEST (in)))
 +    return cost;
 +  int sew = get_attr_sew (producer);
 +  bool longer = ((op == C906_VOP_IMUL && sew == 32)
@@ -242,16 +248,15 @@ kernel is within noise on system call microbenchmarks.
  extern bool riscv_epilogue_uses (unsigned int);
  extern bool riscv_can_use_return_insn (void);
  extern rtx riscv_function_value (const_tree, const_tree, enum machine_mode);
--extern bool riscv_store_data_bypass_p (rtx_insn *, rtx_insn *);
 +extern bool riscv_c906_vector_logic_p (rtx_insn *);
-+int riscv_c906_vector_interval (rtx_insn *);
-+bool riscv_store_data_bypass_p (rtx_insn *, rtx_insn *);
++extern int riscv_c906_vector_interval (rtx_insn *);
+ extern bool riscv_store_data_bypass_p (rtx_insn *, rtx_insn *);
  extern rtx riscv_gen_gpr_save_insn (struct riscv_frame_info *);
  extern bool riscv_gpr_save_operation_p (rtx);
  extern void riscv_reinit (void);
 --- a/gcc/config/riscv/vector.md
 +++ b/gcc/config/riscv/vector.md
-@@ -8466,6 +8466,7 @@
+@@ -8459,6 +8459,7 @@
    "TARGET_VECTOR"
    "vrgather.vv\t%0,%3,%4%p1"
    [(set_attr "type" "vgather")
@@ -259,7 +264,7 @@ kernel is within noise on system call microbenchmarks.
     (set_attr "mode" "<MODE>")])
  
  (define_insn "@pred_gather<mode>_scalar"
-@@ -8486,6 +8487,7 @@
+@@ -8479,6 +8480,7 @@
    "TARGET_VECTOR"
    "vrgather.v%o4\t%0,%3,%4%p1"
    [(set_attr "type" "vgather")

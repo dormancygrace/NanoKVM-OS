@@ -436,16 +436,52 @@ decapsulated to the same secret; SHA-3/SHAKE digests unchanged. The patch moves 
 16-byte digests changed by -24 % (SHA-1) to +37 % (SHA-256), SHA3-256 by -14 %; ChaCha20-Poly1305 and AES-GCM
 records and digests from 1 KiB on are unchanged.
 
-For ML-KEM-512 and ML-KEM-768, `0021-ml-kem-768-pack-v.patch` fuses compression and encoding of the ciphertext polynomial `v`.
-Each pair of reduced coefficients produces one byte, written with `th.vsb.v`. For ML-KEM-768 on NanoKVM PCIe, median CPU time per
-full `EVP_PKEY_encapsulate` call with normal randomness fell from 246.1 to 233.7 µs (36 alternating pairs of
-240 calls). With both paths in one test library to control code placement, the median of the per-pair reductions was 3.6% across
-40 public keys. Both paths matched all 143 positive OpenSSL 3.5.10 encapsulation vectors byte for byte.
+### Ciphertext encoding and noise sampling
 
-For the ML-KEM-512 and ML-KEM-768 ciphertext vector `u`, `0022-ml-kem-768-pack-u.patch` packs four 10-bit values into five
-bytes and combines decoding with decompression on the return path. On NanoKVM PCIe, for ML-KEM-768 with the `v` optimization
-already present in both builds, median CPU time fell from 233.3 to 206.4 µs for full EVP encapsulation and from
-321.3 to 279.8 µs for decapsulation. Both improved in all 36 alternating pairs with distinct test keys.
+ML-KEM-512 and ML-KEM-768 share the 4-bit `v` and 10-bit `u` encodings. Patch 0021 compresses each pair of
+`v` coefficients and stores the resulting byte with `th.vsb.v`. Patch 0022 packs four 10-bit coefficients into
+five bytes and combines unpacking with decompression. For ML-KEM-1024, patch 0024 encodes eight coefficients
+at a time using the 11-bit `u` and 5-bit `v` formats. Byte accesses also work on unaligned ciphertexts.
+
+Patches 0023, 0025 and 0026 add noise to `u` during packing, sample the eta-2 and eta-3 noise distributions
+from PRF bytes with vector arithmetic, and recover message bits directly from the encoded `v` and the NTT mask.
+The new kernels occupy spare space in the existing 64 KiB linker block.
+
+On NanoKVM PCIe, the following median thread CPU times compare the main-branch OpenSSL 3.5.10 build with
+patches 0021–0026. Each of 20 pairs used alternating build order, fresh processes and warmed EVP contexts.
+Each timed batch ran 128 key generations (including freeing the key), 192 full encapsulations with normal
+randomness or 192 decapsulations. Both builds used the same input key within each encapsulation or
+decapsulation pair. Times are in µs per operation. Percentages are medians of the per-pair time reductions.
+
+| Parameter set | Key generation, main → patched | Encapsulation, main → patched | Decapsulation, main → patched |
+|---|---:|---:|---:|
+| ML-KEM-512 | 630.1 → 618.1 (1.9%) | 203.3 → 154.5 (23.7%) | 260.0 → 186.3 (28.4%) |
+| ML-KEM-768 | 766.4 → 757.0 (1.3%) | 246.2 → 185.0 (25.0%) | 334.7 → 241.0 (27.9%) |
+| ML-KEM-1024 | 1015.0 → 1001.1 (1.5%) | 307.4 → 244.8 (20.6%) | 428.1 → 328.9 (23.1%) |
+
+Encapsulation and decapsulation improved in all 20 pairs for each size. In the earlier isolated 768 test
+of patch 0021, both paths shared a library layout. Medians were 243.5 and 235.1 µs across 40 public keys.
+The median of the 40 paired reductions was 3.6%.
+
+The PCIe produced byte-identical ciphertexts and shared secrets for all 386 positive upstream encapsulation
+vectors. All 11 upstream ML-KEM EVP data files passed (1,816 tests, zero skipped). Direct kernel comparisons
+covered all 3,329 reduced coefficient values at each position for all four encoding widths, all 11,082,241
+reduced pairs for the byte store, and the 4-bit and 5-bit message decisions against integer division.
+
+For the same two builds, 16 alternating pairs measured 1,400-byte TLS records with 5-byte AAD, and digests
+of 16-byte inputs, for at least 150 ms of process CPU per measurement. The table shows median paired changes
+in CPU time. Positive values mean slower.
+
+| Record cipher | Seal | Open |
+|---|---:|---:|
+| AES-128-GCM | −0.1% | −0.7% |
+| AES-256-GCM | +0.4% | −1.2% |
+| ChaCha20-Poly1305 | +2.5% | −0.7% |
+
+ChaCha20-Poly1305 seal medians were 24.21 and 24.83 µs. The paired digest changes were +0.5% for MD5,
++0.6% for SHA-1, +1.1% for SHA-256, +0.5% for SHA-512 and +0.2% for SHA3-256.
+AES-GCM was more variable in the shorter 40 ms runs interleaved with the ML-KEM workload. Across those
+20 pairs, AES-GCM record times increased by 3.7–5.5%, and ChaCha20-Poly1305 seal time increased by 1.4%.
 
 ## Argon2
 

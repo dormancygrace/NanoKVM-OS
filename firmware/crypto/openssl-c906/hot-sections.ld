@@ -1,12 +1,23 @@
 .text : {
-  /* big numbers: the Montgomery multiplications of 0017 and 0018 and their caller, in a block of 64 KiB of their
-     own (they take 33). Everything else then stands where it stood before those patches, 64 KiB later: no call
+  /* big numbers: the Montgomery multiplications of 0017 and 0018 and their caller, in the first 33 KiB of a
+     64 KiB block. Everything else then stands where it stood before those patches, 64 KiB later: no call
      between other functions changes its length and the low 16 bits of every address stay, so each function keeps
      its lines of the instruction cache (16 KiB a way). Measured: 36 and 48 KiB moved small digests by up to
      15 % either way; see README.md. */
   *libcrypto-shlib-riscv64-c906-mont.o(.text)
   *libcrypto-shlib-riscv64-mont.o(.text)
   *(.text.bn_mul_mont_fixed_top)
+  /* ML-KEM ciphertext and noise kernels share the unused end of this block. */
+  *(.text.ossl_ml_kem_sample2_c906)
+  *(.text.ossl_ml_kem_sample3_c906)
+  *(.text.ossl_ml_kem_recover5_c906)
+  *(.text.ossl_ml_kem_recover4_c906)
+  *(.text.ossl_ml_kem_pack_u10_c906)
+  *(.text.ossl_ml_kem_decode_u10_c906)
+  *(.text.ossl_ml_kem_pack_v4_c906)
+  *(.text.ossl_ml_kem_pack_u11_c906)
+  *(.text.ossl_ml_kem_decode_u11_c906)
+  *(.text.ossl_ml_kem_pack_v5_c906)
   /* only where those functions are (libcrypto): libssl, the modules and the tool get no gap */
   . = . ? 0x10000 : 0;
   /* shared */

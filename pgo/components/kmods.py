@@ -78,8 +78,12 @@ def wifi_reload(c, what):
                         time.sleep(3)
                 raise RuntimeError('the browser tab does not reach the device after the Wi-Fi reload')
             return
+        if 'reload: rollback failed' in log:
+            raise RuntimeError(f'Wi-Fi reload to {what} failed and the installed driver could not be brought back: '
+                               f'{log[-400:]}')
         if 'reload: reverted' in log:
-            raise RuntimeError(f'the Wi-Fi driver {what} did not connect; the installed one is back: {log[-400:]}')
+            raise RuntimeError(f'the Wi-Fi driver {what} was not loaded or did not connect; the installed one is '
+                               f'back: {log[-400:]}')
     raise RuntimeError(f'Wi-Fi reload to {what}: no verdict in 240 s')
 
 
@@ -99,22 +103,30 @@ def loaded(c, module):
 
 
 def begin(comp, c):
+    """The instrumented (record) or optimized (measure) modules loaded in place of the installed ones. Each change is
+    noted in c.kmods as it is made, so end() undoes exactly those, also after a setup that failed half-way."""
     dev = c.device
+    c.kmods = {}
     if dev.run('pidof openvpn || true').strip():
         raise RuntimeError('OpenVPN runs on the device: ovpn cannot be replaced')
     dev.put(RELOAD, f'{KMODS}/wifi-reload.sh')
-    c.kmods_ovpn_was = loaded(c, 'ovpn')
-    if c.kmods_ovpn_was:
+    if loaded(c, 'ovpn'):
         dev.run('rmmod ovpn')
-    # ovpn's dependencies from the installed module's, then the instrumented one.
-    dev.run(f'for m in $(modinfo -F depends ovpn | tr , " "); do modprobe $m || exit 1; done; insmod {KMODS}/ovpn.ko')
-    c.kmods_wifi = True
+        c.kmods['ovpn removed'] = True
+    # ovpn's dependencies from the installed module's, then the given one.
+    dev.run('for m in $(modinfo -F depends ovpn | tr , " "); do modprobe $m || exit 1; done')
+    c.kmods['ovpn loaded'] = True  # (also when insmod fails part-way: end() checks)
+    dev.run(f'insmod {KMODS}/ovpn.ko')
+    c.kmods['wifi'] = True
     wifi_reload(c, KMODS)
     # The webcam function, when the USB host reads the camera: USB composed again with it, on the given module.
     if webcam_host(c):
         dev.put(UVC_RELOAD, f'{KMODS}/uvc-reload.sh')
-        dev.run(f': > {USB_FLAGS}/usb.webcam')
-        c.kmods_uvc = True
+        if not dev.run(f'[ -e {USB_FLAGS}/usb.webcam ] && echo y || true').strip():
+            dev.run(f': > {USB_FLAGS}/usb.webcam')
+            c.kmods['webcam flag'] = True
+        c.kmods['uvc module was loaded'] = loaded(c, 'usb_f_uvc')
+        c.kmods['uvc'] = True
         uvc_reload(c, f'{KMODS}/usb_f_uvc.ko')
     # Recording (pgo.py record has --run; measure loads the optimized modules, which have no counters).
     for part, mods in MODULES.items() if getattr(c.args, 'run', None) else ():
@@ -133,27 +145,36 @@ def begin(comp, c):
 
 
 def end(comp, c):
-    """The installed modules back (ovpn loaded again only if it was)."""
+    """Undoes what begin() did (c.kmods), each step even when one before failed; then raises the first failure."""
     dev = c.device
-    failed = None
-    libs.end(comp, c)
-    if loaded(c, 'ovpn'):
-        dev.run('rmmod ovpn', check=False)
-    if getattr(c, 'kmods_ovpn_was', False):
-        dev.run('modprobe ovpn', check=False)
-    if getattr(c, 'kmods_uvc', False):
+    done = getattr(c, 'kmods', {})
+    failed = []
+
+    def step(f):
         try:
-            uvc_reload(c, 'installed')
-        except RuntimeError as e:
-            failed = e
-    if getattr(c, 'kmods_wifi', False):
-        try:
-            wifi_reload(c, 'installed')
-        except RuntimeError as e:
-            failed = failed or e
-    dev.run(f'rm -rf {WORK}', check=False)
+            f()
+        except (RuntimeError, subprocess.TimeoutExpired) as e:
+            failed.append(e)
+
+    step(lambda: libs.end(comp, c))
+    if done.get('ovpn loaded'):
+        step(lambda: loaded(c, 'ovpn') and dev.run('rmmod ovpn'))
+    if done.get('ovpn removed'):
+        step(lambda: dev.run('modprobe ovpn'))
+    # The webcam flag as it was before USB is composed again with the installed module.
+    if done.get('webcam flag'):
+        step(lambda: dev.run(f'rm -f {USB_FLAGS}/usb.webcam'))
+    if done.get('uvc'):
+        step(lambda: uvc_reload(c, 'installed'))
+        # (uvc-reload.sh loads the installed module; without the webcam nothing holds it)
+        if not done.get('uvc module was loaded'):
+            step(lambda: dev.run('[ -e /etc/kvm/usb/usb.webcam ] || rmmod usb_f_uvc 2>/dev/null; true'))
+    if done.get('wifi'):
+        step(lambda: wifi_reload(c, 'installed'))
+    step(lambda: dev.run(f'rm -rf {WORK}'))
+    c.kmods = {}
     if failed:
-        raise failed
+        raise failed[0]
 
 
 def before(comp, c):

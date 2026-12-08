@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tarfile
 
-from nanokvm_cpu_profile import flags, record
+from nanokvm_cpu_profile import flags, profile_use, record
 
 ROOT = Path(__file__).resolve().parents[1]
 PROFILE = ROOT / 'firmware/crypto/openssl-c906/profile/openssl.gcda.tar.xz'
@@ -90,15 +90,11 @@ def build(archive, output, cross, jobs, pgo='use', pgo_profile=None):
         cflags += pgo_flags
         ldflags_pgo = pgo_flags
     elif pgo == 'use':
-        unpacked = output / 'profile'
-        unpacked.mkdir()
-        with tarfile.open(pgo_profile or PROFILE) as tar:
-            tar.extractall(unpacked, filter='data')
         # Code the profile never ran is optimized for size. The functions keep their own sections (.text.NAME):
         # hot-sections.ld still lays them out. The inlining the profile leads to makes GCC see a write before buf
         # in a_int.c's twos_complement (c2i_ibuf never calls it with an empty buffer): a false positive.
-        cflags += ['-fprofile-use', '-fno-profile-values', '-fprofile-dir=' + str(unpacked),
-                   '-fprofile-prefix-path=' + str(source), '-fprofile-correction', '-fno-reorder-functions',
+        cflags += profile_use(pgo_profile or PROFILE, output / 'profile', source) + [
+                   '-fno-profile-values', '-fprofile-correction', '-fno-reorder-functions',
                    '-Wmissing-profile', '-Wno-error=missing-profile', '-Wno-error=coverage-mismatch',
                    '-Wno-error=stringop-overflow']
     record(output / 'cpu-profile.json', compiler, 'openssl', cflags)

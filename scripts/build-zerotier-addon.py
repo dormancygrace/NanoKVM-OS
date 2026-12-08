@@ -23,7 +23,7 @@ import tarfile
 import tempfile
 import urllib.request
 
-from nanokvm_cpu_profile import flags, record
+from nanokvm_cpu_profile import flags, profile_use, record
 
 ROOT = Path(__file__).resolve().parents[1]
 PKG = ROOT / 'firmware/alpine/packages/nanokvm-zerotier'
@@ -225,13 +225,10 @@ def main():
         cflags += pgo_flags
         ldflags += pgo_flags
     elif args.pgo == 'use':
-        unpacked = root / 'profile'
-        unpacked.mkdir()
-        with tarfile.open(args.pgo_profile or PROFILE) as tar:
-            tar.extractall(unpacked, filter='data')
-        cflags += ['-fprofile-use', '-fno-profile-values', f'-fprofile-dir={unpacked}',
-                   f'-fprofile-prefix-path={tree}', '-fprofile-correction', '-Wmissing-profile',
-                   '-Wno-error=missing-profile', '-Wno-error=coverage-mismatch']
+        # (Relative paths only: the flags go into cpu-profile.json, and ROOT is a random directory.)
+        cflags += profile_use(args.pgo_profile or PROFILE, root / 'profile', tree) + [
+            '-fno-profile-values', '-fprofile-correction', '-Wmissing-profile', '-Wno-error=missing-profile',
+            '-Wno-error=coverage-mismatch']
     env = {k: v for k, v in os.environ.items() if k not in ('CFLAGS', 'CXXFLAGS', 'LDFLAGS', 'DEFS')}
     make = ['make', f'-j{args.jobs}', f'CC={cc}', f'CXX={cxx}', f'STRIP={strip}',
             'CFLAGS=' + ' '.join(cflags), 'CXXFLAGS=' + ' '.join(cflags), 'LDFLAGS=' + ' '.join(ldflags),

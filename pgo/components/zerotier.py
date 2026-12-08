@@ -38,7 +38,6 @@ PROCESSES = ['zerotier-one']
 MEASURED = ['zerotier-one']
 STATE = []
 PEER_IMAGE = 'nkos-pgo-ztpeer:1'
-PEER = 'nkos-pgo-zt'
 NET = '10.198.0'          # the device .2, the peer .3
 # Physical packets of at most 1280 bytes (ZeroTier fragments larger frames itself): larger UDP packets between the
 # device and a container behind WSL's NAT are lost (as for the OpenVPN peer of libs).
@@ -50,7 +49,7 @@ def docker(c):
 
 
 def peer(c, cmd, check=True, timeout=120):
-    r = subprocess.run(docker(c) + ['exec', PEER, 'sh', '-c', cmd], capture_output=True, text=True, timeout=timeout)
+    r = subprocess.run(docker(c) + ['exec', c.zt_container, 'sh', '-c', cmd], capture_output=True, text=True, timeout=timeout)
     if check and r.returncode:
         raise RuntimeError(f'peer: {cmd[:80]}: {r.stderr.strip()[-300:]}')
     return r.stdout
@@ -108,10 +107,11 @@ def begin(comp, c):
     dev = c.device
     if dev.run('pidof zerotier-one || netstat -lnu 2>/dev/null | grep -q ":9993 " && echo busy || true').strip():
         raise RuntimeError('ZeroTier already runs on the device (port 9993)')
-    subprocess.run(docker(c) + ['rm', '-f', PEER], capture_output=True)
-    subprocess.run(docker(c) + ['run', '-d', '--name', PEER, '--cap-add', 'NET_ADMIN', '--device', '/dev/net/tun',
-                                PEER_IMAGE, 'sh', '-c', f"mkdir -p /z && echo '{LOCAL_CONF}' > /z/local.conf && "
-                                'exec zerotier-one -U /z'], check=True, capture_output=True)
+    # Its own container, by the ID docker run gives (not a fixed name: another recording may share the daemon).
+    c.zt_container = subprocess.run(
+        docker(c) + ['run', '-d', '--cap-add', 'NET_ADMIN', '--device', '/dev/net/tun', PEER_IMAGE, 'sh', '-c',
+                     f"mkdir -p /z && echo '{LOCAL_CONF}' > /z/local.conf && exec zerotier-one -U /z"],
+        check=True, capture_output=True, text=True).stdout.strip()
     for _ in range(30):
         if peer(c, 'test -s /z/authtoken.secret && echo y || true', check=False).strip():
             break
@@ -137,7 +137,9 @@ def begin(comp, c):
 
 def end(comp, c):
     stop(c, 5)
-    subprocess.run(docker(c) + ['rm', '-f', PEER], capture_output=True)
+    if getattr(c, 'zt_container', None):
+        subprocess.run(docker(c) + ['rm', '-f', c.zt_container], capture_output=True)
+        c.zt_container = None
     c.device.run(f'rm -rf {COUNTERS} {HOME}', check=False)
 
 
@@ -156,7 +158,7 @@ def after(comp, c):
 def transfer(c):
     """24 MB from the device to the peer, then 24 MB back, through the network (TCP)."""
     mb = 24
-    rx = subprocess.Popen(docker(c) + ['exec', PEER, 'sh', '-c', 'nc -l -p 5001 | wc -c'],
+    rx = subprocess.Popen(docker(c) + ['exec', c.zt_container, 'sh', '-c', 'nc -l -p 5001 | wc -c'],
                           stdout=subprocess.PIPE, text=True)
     time.sleep(1)
     c.device.run(f'head -c {mb << 20} /dev/urandom | timeout 300 nc {NET}.3 5001', timeout=330)

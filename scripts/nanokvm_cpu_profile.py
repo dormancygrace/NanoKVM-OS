@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import shlex
 import subprocess
+import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PROFILE_FILE = ROOT / 'platform/cpu-profile.json'
@@ -84,6 +85,27 @@ def validate_flags(actual, kind='userspace'):
         raise ValueError(f'{kind}: LTO is outside the GCC production profile')
     if forbidden.intersection(actual):
         raise ValueError(f'{kind}: contradictory compiler options')
+
+
+def profile_use(archive, unpacked, source):
+    """Unpack an execution profile archive (pgo/README.md) into UNPACKED; return the -fprofile-use flags.
+
+    The archive names each counter file by its object's path in the source tree. The flags carry no absolute path:
+    OpenSSL embeds its compiler flags in libcrypto, and cpu-profile.json records them, so both must come out the same
+    from any build directory. Without -fprofile-prefix-path GCC looks for a counter file under the object's absolute
+    path ('/' as '#'), so each file is renamed to that name here and found through a directory relative to SOURCE,
+    where the compiler runs. -fprofile-use turns loop vectorization back on (-fno-tree-vectorize does not count for
+    it); compiler vectorization stays off.
+    """
+    unpacked = Path(unpacked)
+    unpacked.mkdir()
+    with tarfile.open(archive) as tar:
+        tar.extractall(unpacked, filter='data')
+    prefix = str(Path(source).resolve()).replace('/', '#') + '#'
+    for counters in list(unpacked.iterdir()):
+        counters.rename(unpacked / (prefix + counters.name))
+    return ['-fprofile-use', '-fprofile-dir=' + os.path.relpath(unpacked.resolve(), Path(source).resolve()),
+            '-fno-tree-loop-vectorize']
 
 
 def record(output, compiler, kind='userspace', effective_flags=None):

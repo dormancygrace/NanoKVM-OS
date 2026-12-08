@@ -29,7 +29,7 @@ mkdir -p "$out/src/musl"
 tar -xzf "$DOWNLOADS/$archive" -C "$out/src/musl" --strip-components=1
 apply "$out/src/musl" "$repo/platform/musl"
 echo "$archive" | sed -E 's/^musl-([0-9.]+)\.tar\.gz$/\1/' > "$out/src/musl/VERSION"
-CROSS="$cross" JOBS="$JOBS" PGO="$mode" ${MUSL_PROFILE:+PGO_PROFILE="$MUSL_PROFILE"} \
+CROSS="$cross" JOBS="$JOBS" PGO="$mode" PGO_PROFILE="${MUSL_PROFILE:-}" \
     bash "$repo/scripts/build-musl.sh" "$out/src/musl" "$out/musl"
 
 # OpenSSL
@@ -46,7 +46,7 @@ cp -rL "$scratch/." "$out/src/zlib-ng/"
 rm -rf "$scratch"
 apply "$out/src/zlib-ng" "$repo/platform/zlib-ng"
 CROSS="$cross" CMAKE="$TOOLCHAIN/bin/cmake" CPU_FLAGS="$(python3 "$repo/scripts/nanokvm_cpu_profile.py" userspace)" \
-    JOBS="$JOBS" PGO="$mode" ${ZLIB_PROFILE:+PGO_PROFILE="$ZLIB_PROFILE"} \
+    JOBS="$JOBS" PGO="$mode" PGO_PROFILE="${ZLIB_PROFILE:-}" \
     bash "$repo/scripts/build-zlib-ng.sh" "$out/src/zlib-ng" "$out/zlib"
 
 cp "$out/musl/ld-musl-riscv64.so.1" "$out/openssl/runtime/usr/lib/libcrypto.so.3" \

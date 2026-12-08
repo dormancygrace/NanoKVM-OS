@@ -47,7 +47,6 @@ PROCESSES = ['NanoKVM-Server', 'nkos-torrent']
 MEASURED = PROCESSES + ['openvpn', 'ssh', 'curl', 'openssl', 'apk']
 STATE = server.STATE
 VPN_IMAGE = 'nkos-pgo-vpnpeer:1'
-VPN_CONTAINER = 'nkos-pgo-vpn'
 VPN_NET = ('10.199.0.1', '10.199.0.2')   # the device, the peer
 
 
@@ -130,8 +129,10 @@ def begin(comp, c):
 def end(comp, c):
     for name in ('sshd', 's_server', 'openvpn'):
         stop_bg(c, name, 5)
-    if getattr(c.args, 'vpn_docker', None):
-        subprocess.run(shlex.split(c.args.vpn_docker) + ['rm', '-f', VPN_CONTAINER], capture_output=True)
+    # Only the container this run started (another recording may share the Docker daemon).
+    if getattr(c, 'vpn_container', None):
+        subprocess.run(shlex.split(c.args.vpn_docker) + ['rm', '-f', c.vpn_container], capture_output=True)
+        c.vpn_container = None
     if getattr(c, 'libs_assets', None):
         shutil.rmtree(c.libs_assets, ignore_errors=True)
 
@@ -252,13 +253,14 @@ def openvpn(dco, use_libs=True):
         bg(c, 'openvpn', f'openvpn {common} --lport 1194 --float --tls-server --dh none --ca ca.crt '
                          f'--cert vpnserver.crt --key vpnserver.key --tls-crypt tc.key --remote-cert-tls client '
                          f'--ifconfig {VPN_NET[0]} {VPN_NET[1]}' + ('' if dco else ' --disable-dco'), libs=use_libs)
-        subprocess.run(docker + ['rm', '-f', VPN_CONTAINER], capture_output=True)
-        subprocess.run(docker + ['run', '-d', '--name', VPN_CONTAINER, '--cap-add', 'NET_ADMIN', '--device',
+        # Its own container, by the ID docker run gives (not a fixed name: another recording may share the daemon).
+        started = subprocess.run(docker + ['run', '-d', '--cap-add', 'NET_ADMIN', '--device',
                                  '/dev/net/tun', '-v', f'{d}:/v:ro', VPN_IMAGE, 'openvpn', *common.split(),
                                  '--remote', c.args.address, '1194', '--nobind', '--tls-client', '--ca', '/v/ca.crt',
                                  '--cert', '/v/vpnclient.crt', '--key', '/v/vpnclient.key', '--tls-crypt', '/v/tc.key',
                                  '--remote-cert-tls', 'server', '--ifconfig', VPN_NET[1], VPN_NET[0]],
-                       check=True, capture_output=True)
+                       check=True, capture_output=True, text=True)
+        c.vpn_container = started.stdout.strip()
         try:
             wait_log(c, 'openvpn', 'Initialization Sequence Completed', 60)
             up = time.monotonic()
@@ -269,9 +271,9 @@ def openvpn(dco, use_libs=True):
             mb = 24
             # Device to peer, then peer to device (nc closes at the end of its input; the receiver counts).
             def peer(cmd, **kw):
-                return subprocess.run(docker + ['exec', VPN_CONTAINER, 'sh', '-c', cmd], capture_output=True,
+                return subprocess.run(docker + ['exec', c.vpn_container, 'sh', '-c', cmd], capture_output=True,
                                       text=True, **kw)
-            rx = subprocess.Popen(docker + ['exec', VPN_CONTAINER, 'sh', '-c', 'nc -l -p 5001 | wc -c'],
+            rx = subprocess.Popen(docker + ['exec', c.vpn_container, 'sh', '-c', 'nc -l -p 5001 | wc -c'],
                                   stdout=subprocess.PIPE, text=True)
             time.sleep(1)
             dev.run(f'head -c {mb << 20} /dev/urandom | timeout 300 nc {VPN_NET[1]} 5001', timeout=330)
@@ -290,7 +292,8 @@ def openvpn(dco, use_libs=True):
             time.sleep(max(0, 25 - (time.monotonic() - up)))
             renegs = int(dev.run(f'grep -c "Control Channel: TLS" {WORK}/openvpn.log; true').strip() or 0)
         finally:
-            subprocess.run(docker + ['rm', '-f', VPN_CONTAINER], capture_output=True)
+            subprocess.run(docker + ['rm', '-f', c.vpn_container], capture_output=True)
+            c.vpn_container = None
             stop_bg(c, 'openvpn', 15)
             if dco and not had:
                 dev.run('modprobe -r ovpn 2>/dev/null; true')

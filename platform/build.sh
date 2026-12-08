@@ -422,11 +422,12 @@ osdrv_source() {
 kmod_profile_fit() {
     local part profile log
     for part in $KMOD_PGO_PARTS; do
+        # The archive kmod_pgo used: an override (AIC8800_PROFILE, OVPN_PROFILE, UVC_PROFILE) or the committed one.
         # Literal paths: scripts/build-components.py checks each repository input of this file.
         case $part in
-        aic8800) profile=$repo/platform/modules/aic8800/profile/aic8800.gcda.tar.xz log=$m/wifi.log ;;
-        ovpn) profile=$repo/platform/modules/ovpn/profile/ovpn.gcda.tar.xz log=$m/ovpn.log ;;
-        uvc) profile=$repo/platform/modules/uvc/profile/uvc.gcda.tar.xz log=$m/uvc.log ;;
+        aic8800) profile=${AIC8800_PROFILE:-$repo/platform/modules/aic8800/profile/aic8800.gcda.tar.xz} log=$m/wifi.log ;;
+        ovpn) profile=${OVPN_PROFILE:-$repo/platform/modules/ovpn/profile/ovpn.gcda.tar.xz} log=$m/ovpn.log ;;
+        uvc) profile=${UVC_PROFILE:-$repo/platform/modules/uvc/profile/uvc.gcda.tar.xz} log=$m/uvc.log ;;
         esac
         mkdir -p "$m/profile-fit/$part"
         python3 "$repo/pgo/profile_fit.py" "$part" "$profile" "${profile#"$repo"/}" "$log" \

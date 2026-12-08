@@ -3,15 +3,15 @@
 # and the USB webcam function (usb_f_uvc) built as the platform build builds them, for pgo.py record and measure kmods (pgo/README.md).
 #   MODE  generate: instrumented (-fprofile-arcs; each module publishes its counters under /proc/nkgcov-MODULE,
 #         pgo/kmod/nkgcov.c: the kernel needs no CONFIG_GCOV_KERNEL); use: with the committed profiles (or
-#         AIC8800_PROFILE, OVPN_PROFILE); none: without.
+#         AIC8800_PROFILE, OVPN_PROFILE, UVC_PROFILE); none: without.
 # The environment:
 #   KERNEL     the kernel directory of a platform build (src: the patched sources, build: the configured and built
 #              tree); the modules load only into the kernel built there
 #   TOOLCHAIN  buildroot-output/host of a platform build
 #   DOWNLOADS  the download cache (aic8800.tar; default ~/build/nanokvm-os/cache/downloads)
 #   JOBS       parallel jobs
-# OUTPUT gets aic8800_bsp.ko, aic8800_fdrv.ko, ovpn.ko and usb_f_uvc.ko (stripped of debug information, as installed), the build
-# log and, with profiles, profile-fit.json for each part.
+# OUTPUT gets aic8800_bsp.ko, aic8800_fdrv.ko, ovpn.ko and usb_f_uvc.ko (stripped of debug information, as installed), each
+# part's build log (aic8800.log, ovpn.log, uvc.log) and, with profiles, profile-fit.json for each part.
 set -euo pipefail
 mode=$1 out=$2
 repo=$(cd "$(dirname "$0")/.." && pwd)
@@ -49,11 +49,11 @@ build() {  # DIR ARGS...
     (cd "$dir" && PWD=$dir make -C "$ksrc" O="$kbuild" ARCH=riscv CROSS_COMPILE="$cross" CC="${cross}gcc" \
         "KCFLAGS=$isa $maps" M="$dir" "$@" -j"$JOBS" modules)
 }
-{
-    build "$src/wifi" CONFIG_PLATFORM_UBUNTU=n CONFIG_SDIO_BT=y CONFIG_AIC8800_BTLPM_SUPPORT=n CONFIG_USE_FW_REQUEST=y
-    build "$src/ovpn" CONFIG_OVPN=m
-    build "$src/uvc" CONFIG_USB_F_UVC=m
-} > "$out/make.log" 2>&1 || { grep -E "error|Error" "$out/make.log" | head -20 >&2; exit 1; }
+# One log per part: each profile's fit report counts the warnings of its own modules only.
+build "$src/wifi" CONFIG_PLATFORM_UBUNTU=n CONFIG_SDIO_BT=y CONFIG_AIC8800_BTLPM_SUPPORT=n CONFIG_USE_FW_REQUEST=y \
+    > "$out/aic8800.log" 2>&1 || { grep -E "error|Error" "$out/aic8800.log" | head -20 >&2; exit 1; }
+build "$src/ovpn" CONFIG_OVPN=m > "$out/ovpn.log" 2>&1 || { grep -E "error|Error" "$out/ovpn.log" | head -20 >&2; exit 1; }
+build "$src/uvc" CONFIG_USB_F_UVC=m > "$out/uvc.log" 2>&1 || { grep -E "error|Error" "$out/uvc.log" | head -20 >&2; exit 1; }
 for ko in "$src/wifi/aic8800_bsp/aic8800_bsp.ko" "$src/wifi/aic8800_fdrv/aic8800_fdrv.ko" "$src/ovpn/ovpn.ko" \
           "$src/uvc/usb_f_uvc.ko"; do
     "${cross}strip" --strip-debug -o "$out/${ko##*/}" "$ko"
@@ -65,7 +65,8 @@ if [ "$mode" = use ]; then
         ovpn) rel=platform/modules/ovpn/profile/ovpn.gcda.tar.xz profile=${OVPN_PROFILE:-} ;;
         uvc) rel=platform/modules/uvc/profile/uvc.gcda.tar.xz profile=${UVC_PROFILE:-} ;;
         esac
-        python3 "$repo/pgo/profile_fit.py" "$part" "${profile:-$repo/$rel}" "$rel" "$out/make.log" > "$out/profile-fit-$part.json"
+        python3 "$repo/pgo/profile_fit.py" "$part" "${profile:-$repo/$rel}" "${profile:-$rel}" "$out/$part.log" \
+            > "$out/profile-fit-$part.json"
     done
 fi
 ls -l "$out"/*.ko

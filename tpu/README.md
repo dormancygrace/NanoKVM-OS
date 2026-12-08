@@ -135,22 +135,22 @@ Measured on a NanoKVM, whole 1080p screen, with a viewer watching the video:
 On photos of real screens (a GitHub page, a BIOS setup, a kernel panic)
 `latin` with the second reading leaves 1.6–2.1 % of characters wrong.
 
-### OCR row sampling
+### OCR row sampling and class selection
 
-Keep the two narrowing shifts in `sample_row()` for the variable-width OCR
-input. The C906 can also shift the rounded 32-bit interpolation result by
-16 and store each low byte directly with `th.vsb.v`. Both paths produced
-the same bytes. The sampler processes the word's actual width before
-padding to the model width, which matters for this choice.
+The recognizer writes each interpolated color plane directly into its UINT8
+input tensor. After rounding and shifting the 32-bit values, `th.vsb.v`
+stores the low byte of each lane. Rows start one model width apart even
+when the text occupies only part of the row. For a 319-pixel crop in a
+320-pixel tensor this reduced preprocessing CPU time by 2.2% on NanoKVM
+PCIe. An earlier test with a 319-byte row stride had shown a 2.1% slowdown.
 
-On NanoKVM PCIe (SG2002, GCC 16.2), the direct store reduced CPU time at
-all seven model widths from 160 to 640 pixels. At 319 pixels it took 2.12%
-longer, while at 320 it took 1.15% less time. A separate sweep covered
-145–160 and 305–320 pixels with 20 paired runs per width. The direct store
-won at 17 of 32 widths, with a median time reduction of 0.08% across the
-640 pairs. These timings cover CPU preparation of 48 rows in three color
-planes. An end-to-end OCR speedup on representative screens would justify
-revisiting the store.
+For FP32 class probabilities the decoder reduces blocks of 64 vectors,
+then searches the winning block for the first occurrence of the maximum.
+On outputs from the released Latin, Cyrillic and Chinese models this
+reduced class-selection CPU time by 19–51% across models and program
+widths. For a 640×144 test screen with six boxes, median recognition time
+with both changes was 183 ms for Chinese (previously 189 ms) and 112 ms
+for Latin in both builds.
 
 ## Screen classifier
 

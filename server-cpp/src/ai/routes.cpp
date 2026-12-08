@@ -208,12 +208,12 @@ struct ReadLease : capture::Lease, agent::Platform::ReadLease {
 	}
 };
 
-int read_mjpeg(std::uint16_t width, std::uint16_t height, std::uint16_t quality, std::string &jpeg)
+int read_screenshot(std::uint16_t width, std::uint16_t height, std::uint16_t quality, std::string &jpeg)
 {
 	auto done = std::make_shared<std::promise<std::pair<int, std::string>>>();
 	auto future = done->get_future();
 	loop::post([=] {
-		video::vision::read_mjpeg(width, height, quality, [done](video::vision::Jpeg j) {
+		video::vision::read_screenshot(width, height, quality, [done](video::vision::Jpeg j) {
 			std::string data;
 			if (j.storage && j.size) data.assign(reinterpret_cast<const char *>(j.storage->data() + j.offset), j.size);
 			done->set_value({j.result, std::move(data)});
@@ -299,7 +299,7 @@ mcp::Devices &mcp_devices()
 		x.hid = &gadget();
 		x.capture = [](int quality, std::optional<int> timeout, std::string &error) {
 			capture::Source src;
-			src.read = read_mjpeg;
+			src.read = read_screenshot;
 			src.screen = [](std::uint16_t &w, std::uint16_t &h) {
 				std::uint16_t q;
 				stream_size(w, h, q);
@@ -572,7 +572,7 @@ void setup_platform()
 {
 	auto &p = agent::platform();
 	p.hid = &gadget();
-	p.read_mjpeg = read_mjpeg;
+	p.read_mjpeg = read_screenshot;
 	p.screen = stream_size;
 	p.read_lease = [](const control::Cancel &cancel, std::optional<std::chrono::steady_clock::time_point> until) -> std::unique_ptr<agent::Platform::ReadLease> {
 		return ReadLease::acquire(&cancel, until);

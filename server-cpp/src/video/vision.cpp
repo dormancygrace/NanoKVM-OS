@@ -278,14 +278,25 @@ int jpeg_sink_total(std::uintptr_t context, const std::uint8_t *data, std::uint3
 
 } // namespace
 
-void read_mjpeg(std::uint16_t width, std::uint16_t height, std::uint16_t quality, std::function<void(Jpeg)> done)
+static void read_full_jpeg(decltype(&kvmv_read_mjpeg_sink) read, std::uint16_t width, std::uint16_t height,
+                           std::uint16_t quality, std::function<void(Jpeg)> done)
 {
 	read_jpeg([=](std::uintptr_t ctx, std::uint32_t *total) {
 		jpeg_total = 0;
-		int r = kvmv_read_mjpeg_sink(width, height, quality, jpeg_sink_total, ctx);
+		int r = read(width, height, quality, jpeg_sink_total, ctx);
 		*total = jpeg_total;
 		return r;
 	}, std::move(done));
+}
+
+void read_mjpeg(std::uint16_t width, std::uint16_t height, std::uint16_t quality, std::function<void(Jpeg)> done)
+{
+	read_full_jpeg(kvmv_read_mjpeg_sink, width, height, quality, std::move(done));
+}
+
+void read_screenshot(std::uint16_t width, std::uint16_t height, std::uint16_t quality, std::function<void(Jpeg)> done)
+{
+	read_full_jpeg(kvmv_read_screenshot_sink, width, height, quality, std::move(done));
 }
 
 void read_mjpeg_tiles(std::uint16_t width, std::uint16_t height, std::uint16_t quality, bool key,

@@ -82,6 +82,9 @@ uint8_t get_mjpeg_chroma_status(void);
 // JPEG callback runs before ReleaseStream/VI release; it must copy synchronously.
 int kvmv_read_mjpeg_sink(uint16_t width, uint16_t height, uint16_t quality,
     kvmv_video_sink sink, uintptr_t context);
+// A full JPEG even when stream frame detection is suppressing unchanged frames.
+int kvmv_read_screenshot_sink(uint16_t width, uint16_t height, uint16_t quality,
+    kvmv_video_sink sink, uintptr_t context);
 /*
  * Tiled MJPEG: the parts of the picture that changed since the previous read
  * of this reader (IVE change map), as one message to sink, result 6. A read

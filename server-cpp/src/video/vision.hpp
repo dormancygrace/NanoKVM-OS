@@ -52,7 +52,7 @@ void set_capture_parked(bool parked, std::function<void(bool ok)> done = {});
 bool capture_reclaim_pending();
 bool hdmi_signal_active();
 
-// One JPEG read (kvmv_read_mjpeg_sink, kvmv_read_mjpeg_tiles_sink): the bytes start at offset, after
+// One JPEG read: the bytes start at offset, after
 // frame_headroom bytes free for framing; result as kvm_vision.h (0 a JPEG, 5 unchanged, 6 a tile message, < 0 none).
 struct Jpeg {
 	std::shared_ptr<std::vector<unsigned char>> storage;
@@ -62,6 +62,8 @@ struct Jpeg {
 // Reads run on the device thread, in order with the operations above (beside a running H.26x stream, as in the
 // library); done runs on the loop thread. Buffers come from a small pool and return to it when let go.
 void read_mjpeg(std::uint16_t width, std::uint16_t height, std::uint16_t quality, std::function<void(Jpeg)> done);
+// A full JPEG even if Frame Detect is suppressing unchanged frames in the stream.
+void read_screenshot(std::uint16_t width, std::uint16_t height, std::uint16_t quality, std::function<void(Jpeg)> done);
 void read_mjpeg_tiles(std::uint16_t width, std::uint16_t height, std::uint16_t quality, bool key,
                       std::uint16_t max_tiles, std::function<void(Jpeg)> done);
 // The whole screen scaled by VPSS to width x height (even, no larger than the input) as B, G and R planes, from a

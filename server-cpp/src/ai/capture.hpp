@@ -20,7 +20,7 @@ struct Lease {
 };
 
 struct Source {
-	// ReadMjpeg: kvm_vision's result (0 a JPEG, 5 unchanged, < 0 none) and the bytes.
+	// Read one full JPEG, including an unchanged screen; return the kvm_vision result and bytes.
 	std::function<int(std::uint16_t width, std::uint16_t height, std::uint16_t quality, std::string &jpeg)> read;
 	// The stream size (CheckScreen, GetScreen).
 	std::function<void(std::uint16_t &width, std::uint16_t &height)> screen;

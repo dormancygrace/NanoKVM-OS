@@ -488,11 +488,12 @@ std::optional<Error> capture_screenshot(const control::Cancel &cancel, const Scr
 			return make_error(code_screenshot_no_signal, "no HDMI signal or frame unavailable");
 		}
 		std::string jpeg;
-		result = platform().read_mjpeg ? platform().read_mjpeg(width, height, quality, jpeg) : -1;
+		result = platform().read_screenshot ? platform().read_screenshot(width, height, quality, jpeg) : -1;
 		// Cancelled while the read waited (the prompt was stopped): its picture is not used.
 		if (cancel.cancelled()) return canceled();
 		if (result == -8) return make_error(code_screenshot_failed, "MJPEG is unavailable while the HDMI input is 3840x2160: use H.264 or H.265");
-		// No picture yet: unchanged (5), the sink or the capture busy (-3, -4, -5), or none acquired (-1). The last
+		// A one-shot read bypasses Frame Detect. Treat an empty-frame status (5) as retryable too.
+		// The sink or capture can be busy (-3, -4, -5), or no frame acquired yet (-1). The last
 		// is what the first read gets after the capture was parked for want of viewers (after a server start, or
 		// some time after the last viewer or read): the capture comes back with this read and has a frame within
 		// a few hundred milliseconds. Tried again until the deadline, as the MCP server's screenshot does.

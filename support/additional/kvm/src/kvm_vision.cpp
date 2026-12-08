@@ -1678,7 +1678,7 @@ static nanokvm::JpegAdmission admit_capture_step(uint8_t type, const nanokvm::Ge
  * kvmv_read_mjpeg_sink). _qlty is the MJPEG quality (20-99) or the H.264/H.265
  * bitrate (500-20000 Kbit/s). Return codes are listed in kvm_vision.h.
  */
-static int kvmv_read_img_locked(uint16_t _width, uint16_t _height, uint8_t _type, uint16_t _qlty);
+static int kvmv_read_img_locked(uint16_t _width, uint16_t _height, uint8_t _type, uint16_t _qlty, bool screenshot);
 
 // JPEG readers (the MJPEG stream, screenshots, MCP) take turns: one encodes
 // outside vi_mutex (frame_to_jpeg), and another must not take its output's
@@ -1701,19 +1701,19 @@ static void vi_lock_jpeg(void)
     pthread_mutex_unlock(&vi_gate);
 }
 
-static int kvmv_read_img(uint16_t _width, uint16_t _height, uint8_t _type, uint16_t _qlty)
+static int kvmv_read_img(uint16_t _width, uint16_t _height, uint8_t _type, uint16_t _qlty, bool screenshot = false)
 {
-    if (_type != VENC_MJPEG) return kvmv_read_img_locked(_width, _height, _type, _qlty);
+    if (_type != VENC_MJPEG) return kvmv_read_img_locked(_width, _height, _type, _qlty, screenshot);
     struct timespec ts;
     clock_gettime(CLOCK_REALTIME, &ts);
     ts.tv_sec += 1;
     if (pthread_mutex_timedlock(&jpeg_reader_mutex, &ts) != 0) return -5;
-    const int result = kvmv_read_img_locked(_width, _height, _type, _qlty);
+    const int result = kvmv_read_img_locked(_width, _height, _type, _qlty, screenshot);
     pthread_mutex_unlock(&jpeg_reader_mutex);
     return result;
 }
 
-static int kvmv_read_img_locked(uint16_t _width, uint16_t _height, uint8_t _type, uint16_t _qlty)
+static int kvmv_read_img_locked(uint16_t _width, uint16_t _height, uint8_t _type, uint16_t _qlty, bool screenshot)
 {
     if (video_sink == nullptr) return IMG_VENC_ERROR;
     static uint8_t frame_undetact_count = 0;
@@ -2002,8 +2002,8 @@ static int kvmv_read_img_locked(uint16_t _width, uint16_t _height, uint8_t _type
                 continue;
             }
 
-            // frame detect
-            if(_type == VENC_MJPEG && kvmv_cfg.frame_detact != 0){
+            // Screenshots share the stream's capture format but leave its change detector alone.
+            if (_type == VENC_MJPEG && !screenshot && kvmv_cfg.frame_detact != 0) {
                 if(kvmv_cfg.stream_stop == 0){
                     frame_undetact_count++;
                 } else {
@@ -2156,16 +2156,28 @@ int kvmv_read_video_sink_v2(uint16_t width, uint16_t height, uint8_t codec,
     return result;
 }
 
-int kvmv_read_mjpeg_sink(uint16_t width, uint16_t height, uint16_t quality,
-    kvmv_video_sink sink, uintptr_t context)
+static int read_full_jpeg_sink(uint16_t width, uint16_t height, uint16_t quality,
+    kvmv_video_sink sink, uintptr_t context, bool screenshot)
 {
     if (sink == nullptr || video_sink != nullptr) return IMG_VENC_ERROR;
     video_sink = sink;
     video_sink_context = context;
-    int result = kvmv_read_img(width, height, VENC_MJPEG, quality);
+    int result = kvmv_read_img(width, height, VENC_MJPEG, quality, screenshot);
     video_sink = nullptr;
     video_sink_context = 0;
     return result;
+}
+
+int kvmv_read_mjpeg_sink(uint16_t width, uint16_t height, uint16_t quality,
+    kvmv_video_sink sink, uintptr_t context)
+{
+    return read_full_jpeg_sink(width, height, quality, sink, context, false);
+}
+
+int kvmv_read_screenshot_sink(uint16_t width, uint16_t height, uint16_t quality,
+    kvmv_video_sink sink, uintptr_t context)
+{
+    return read_full_jpeg_sink(width, height, quality, sink, context, true);
 }
 
 int kvmv_read_mjpeg_tiles_sink(uint16_t width, uint16_t height, uint16_t quality,

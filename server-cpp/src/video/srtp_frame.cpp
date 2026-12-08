@@ -179,7 +179,7 @@ public:
 				for (; k < completed; ++k)
 					finish(items[first + k], chain[k].state);
 				// A packet the engine did not take goes back to plaintext: the partial block's key stream again.
-				for (std::size_t k = completed; k < n; k++) tail(items[first + k]);
+				for (std::size_t pending = completed; pending < n; ++pending) tail(items[first + pending]);
 				done = first + completed;
 				if (completed < n) break;
 			}

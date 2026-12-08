@@ -442,6 +442,11 @@ full `EVP_PKEY_encapsulate` call with normal randomness fell from 246.1 to 233.7
 240 calls). With both paths in one test library to control code placement, the paired reduction was 3.6% across
 40 public keys. Both paths matched all 143 positive OpenSSL 3.5.10 encapsulation vectors byte for byte.
 
+For the ML-KEM-768 ciphertext vector `u`, `0022-ml-kem-768-pack-u.patch` packs four 10-bit values into five
+bytes and combines decoding with decompression on the return path. On NanoKVM PCIe, with the `v` optimization
+already present in both builds, median CPU time fell from 233.3 to 206.4 µs for full EVP encapsulation and from
+321.3 to 279.8 µs for decapsulation. Both improved in all 36 alternating pairs with distinct test keys.
+
 ## Argon2
 
 NanoKVM-Server hashes passwords with OpenSSL's `ARGON2ID` KDF (19 MiB, 2 passes, 1 lane). Its compression function,

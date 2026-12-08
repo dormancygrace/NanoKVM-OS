@@ -420,14 +420,16 @@ osdrv_source() {
 
 # profile-fit.json of each profiled module part, from its build log (pgo.py fit reads them).
 kmod_profile_fit() {
-    local part rel log
+    local part profile log
     for part in $KMOD_PGO_PARTS; do
+        # Literal paths: scripts/build-components.py checks each repository input of this file.
         case $part in
-        aic8800) rel=platform/modules/aic8800/profile/aic8800.gcda.tar.xz log=$m/wifi.log ;;
-        ovpn) rel=platform/modules/ovpn/profile/ovpn.gcda.tar.xz log=$m/ovpn.log ;;
+        aic8800) profile=$repo/platform/modules/aic8800/profile/aic8800.gcda.tar.xz log=$m/wifi.log ;;
+        ovpn) profile=$repo/platform/modules/ovpn/profile/ovpn.gcda.tar.xz log=$m/ovpn.log ;;
         esac
         mkdir -p "$m/profile-fit/$part"
-        python3 "$repo/pgo/profile_fit.py" "$part" "$repo/$rel" "$rel" "$log" > "$m/profile-fit/$part/profile-fit.json"
+        python3 "$repo/pgo/profile_fit.py" "$part" "$profile" "${profile#"$repo"/}" "$log" \
+            > "$m/profile-fit/$part/profile-fit.json"
     done
 }
 

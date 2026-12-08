@@ -59,17 +59,43 @@ let lastKey = 0;
 // When the next H.264 frame is due. A camera picture is encoded as it comes
 // rather than at the next tick of a timer that drifts against the camera.
 let nextH264 = 0;
+// Frames given to the H.264 encoder whose chunk has not come out: the frame's
+// timestamp and when it went in. In realtime mode an encoder may drop a frame
+// and report nothing, so a chunk is waited for only so long.
+let submitted: { timestamp: number; at: number }[] = [];
+const forgetAfterMs = 1000;
+const maxSubmitted = 4;
+// Counts the set-ups of the H.264 encoder: one that a later set-up overtakes
+// while it waits for the browser gives way.
+let setup = 0;
 
 function release(picture: VideoFrame | ImageBitmap | null) {
   picture?.close();
 }
 
-function send(data: ArrayBuffer) {
-  busy = false;
+// Dependent frames arrive in order and none is replaced on the way, so
+// several may be on the wire, as with MJPEG: waiting for each one's
+// acknowledgement costs frames when the network takes longer than a frame.
+function h264Window() {
+  return dependentFrames ? windowFrames : 1;
+}
+
+function sendH264(chunk: EncodedVideoChunk) {
+  // Chunks come out in order: a frame before this one that gave none was dropped.
+  submitted = submitted.filter((frame) => frame.timestamp > chunk.timestamp);
+  // The chunk of a frame no longer waited for can find the window full. It is
+  // not sent, and the frames after it depend on it: the next one is a key frame.
+  if (inFlight >= h264Window()) {
+    wantKey = true;
+    return;
+  }
+  const bytes = new Uint8Array(chunk.byteLength);
+  chunk.copyTo(bytes);
+  const data = (chunk.type === 'key' ? withParameterSets(bytes) : bytes).buffer as ArrayBuffer;
   inFlight++;
   const out: EncoderOut = { type: 'frame', generation, data };
   self.postMessage(out, { transfer: [data] });
-  if (format === 'h264') encodeH264();
+  encodeH264();
 }
 
 // The part of the picture with the frame's aspect ratio, centred.
@@ -129,6 +155,12 @@ function failH264() {
 }
 
 async function startH264(surface: OffscreenCanvas, fps: number) {
+  const mine = ++setup;
+  if (encoder && encoder.state !== 'closed') encoder.close();
+  encoder = null;
+  parameterSets = null;
+  submitted = [];
+  wantKey = true;
   if (typeof VideoEncoder === 'undefined') {
     failH264();
     return;
@@ -153,15 +185,11 @@ async function startH264(surface: OffscreenCanvas, fps: number) {
     const config: VideoEncoderConfig = { ...base, codec };
     try {
       const { supported } = await VideoEncoder.isConfigSupported(config);
-      if (surface !== canvas) return;
+      if (surface !== canvas || mine !== setup) return;
       if (!supported) continue;
       const created = new VideoEncoder({
         output: (chunk) => {
-          if (encoder !== created) return;
-          const data = new Uint8Array(chunk.byteLength);
-          chunk.copyTo(data);
-          const unit = chunk.type === 'key' ? withParameterSets(data) : data;
-          send(unit.buffer as ArrayBuffer);
+          if (encoder === created) sendH264(chunk);
         },
         error: () => {
           if (encoder === created) failH264();
@@ -171,7 +199,7 @@ async function startH264(surface: OffscreenCanvas, fps: number) {
       created.configure(config);
       return;
     } catch {
-      if (surface !== canvas) return;
+      if (surface !== canvas || mine !== setup) return;
       if (encoder && encoder.state !== 'closed') encoder.close();
       encoder = null;
     }
@@ -236,30 +264,31 @@ async function pumpJpeg() {
 }
 
 function encodeH264() {
-  // Dependent frames arrive in order and none is replaced on the way, so
-  // several may be on the wire, as with MJPEG: waiting for each one's
-  // acknowledgement costs frames when the network takes longer than a frame.
-  const limit = dependentFrames ? windowFrames : 1;
-  if (busy || inFlight >= limit || !latest || !canvas || !context) return;
+  if (!latest || !canvas || !context) return;
   if (!encoder || encoder.state !== 'configured') return;
-  // A camera faster than the computer's rate gives every other picture.
   const now = performance.now();
   const interval = intervalUs / 1000;
+  // A frame in the encoder counts against the window like one on the wire,
+  // for two frame times: an encoder that keeps it longer has dropped it, or
+  // is slow, and sendH264 then holds the window. The timer comes back here.
+  submitted = submitted.filter((frame) => now - frame.at < forgetAfterMs);
+  const awaited = submitted.filter((frame) => now - frame.at < Math.max(100, 2 * interval)).length;
+  if (inFlight + awaited >= h264Window() || submitted.length >= maxSubmitted) return;
+  // A camera faster than the computer's rate gives every other picture.
   if (now < nextH264 - interval / 4) return;
   nextH264 = Math.max(nextH264 + interval, now + interval / 2);
   const picture = latest;
   latest = null;
-  busy = true;
   const encoding = canvas;
   try {
     drawPicture(context, picture);
   } catch {
     // A picture from a camera that is going away can have a closed backing surface.
-    busy = false;
     return;
   }
   try {
     const frame = new VideoFrame(encoding, { timestamp });
+    submitted.push({ timestamp, at: now });
     timestamp += intervalUs;
     const keyFrame = !dependentFrames || wantKey || now - lastKey >= keyEveryMs;
     if (keyFrame) {
@@ -289,6 +318,8 @@ function stop() {
   context = null;
   if (encoder && encoder.state !== 'closed') encoder.close();
   encoder = null;
+  setup++;
+  submitted = [];
   parameterSets = null;
   wantKey = true;
   nextH264 = 0;
@@ -338,8 +369,14 @@ self.onmessage = (event: MessageEvent<EncoderIn>) => {
       if (format === 'h264') encodeH264();
       break;
     case 'key':
-      dependentFrames = true;
       wantKey = true;
+      if (!dependentFrames) {
+        // The first request says that the USB service takes dependent frames.
+        // Their bitrate is another: set the encoder up again, also when a
+        // set-up is waiting for the browser right now.
+        dependentFrames = true;
+        if (format === 'h264' && canvas) void startH264(canvas, Math.round(1_000_000 / intervalUs));
+      }
       break;
   }
 };

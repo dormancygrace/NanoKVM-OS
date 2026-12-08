@@ -644,6 +644,14 @@ restart_usb_dev(){
         stop_usb_dev
         return $?
     fi
+    # A webcam function kept from the version that offered YUY2 still has that
+    # format, and nkos-uvc refuses a third one: build the composition again,
+    # which removes it (setup_uvc).
+    if [ -L /sys/kernel/config/usb_gadget/g0/configs/c.1/uvc.0 ] &&
+        [ -L /sys/kernel/config/usb_gadget/g0/functions/uvc.0/streaming/header/h/u ]; then
+        start_usb_dev
+        return $?
+    fi
     if [ -d /run/nkos-uvc ]; then /usr/libexec/nanokvm/usb-uvc stop || return 1; fi
     echo > /sys/kernel/config/usb_gadget/g0/UDC || return 1
     sleep 1

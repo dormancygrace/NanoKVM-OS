@@ -222,8 +222,13 @@ The USB link carries 4 MB/s. Both formats remain compressed from the browser
 through the network and USB: NanoKVM forwards each frame without decoding or
 re-encoding it. The application on the computer chooses MJPEG or H.264; YUY2
 is not advertised. Host software must accept one of these formats or decode
-the compressed stream on the computer. On an existing gadget, applying the
-composition again removes its old YUY2 descriptor.
+the compressed stream on the computer.
+
+A device updated without a reboot keeps the camera it had, with its YUY2
+descriptor, until USB is reconnected. **Reset HID** in the mouse menu, a
+reboot, or a change of the USB composition reconnects USB and builds the camera
+with the two formats; the settings page cannot apply an unchanged composition.
+`S03usbdev restart` does the same when it finds the old descriptor.
 
 The browser scales and crops its camera picture to the size
 the application asked for. An H.264 stream starts with a key frame that

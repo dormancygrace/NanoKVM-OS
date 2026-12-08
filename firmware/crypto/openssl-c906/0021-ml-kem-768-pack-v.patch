@@ -4,8 +4,8 @@ diff --git a/crypto/ml_kem/ml_kem.c b/crypto/ml_kem/ml_kem.c
 @@ -21,6 +21,7 @@
  
  #if defined(ML_KEM_C906)
- /* NanoKVM OS: the transforms and products on the C906 vector unit (ml_kem_c906.c), bit-identical. */
-+void ossl_ml_kem_pack_v768_c906(uint8_t *out, const uint16_t c[256]);
+ /* NanoKVM OS: C906 polynomial arithmetic and byte encoding (ml_kem_c906.c). */
++void ossl_ml_kem_pack_v4_c906(uint8_t *out, const uint16_t c[256]);
  void ossl_ml_kem_ntt_c906(uint16_t c[256], const uint16_t roots[128]);
  void ossl_ml_kem_inverse_ntt_c906(uint16_t c[256], const uint16_t roots[128],
      uint16_t inverse_degree);
@@ -16,8 +16,8 @@ diff --git a/crypto/ml_kem/ml_kem.c b/crypto/ml_kem/ml_kem.c
 -    scalar_compress(&v, dv);
 -    scalar_encode(out + vinfo->u_vector_bytes, &v, dv);
 +#if defined(ML_KEM_C906)
-+    if (vinfo->evp_type == EVP_PKEY_ML_KEM_768)
-+        ossl_ml_kem_pack_v768_c906(out + vinfo->u_vector_bytes, v.c);
++    if (dv == 4)
++        ossl_ml_kem_pack_v4_c906(out + vinfo->u_vector_bytes, v.c);
 +    else
 +#endif
 +    {
@@ -34,7 +34,7 @@ diff --git a/crypto/ml_kem/ml_kem_c906.c b/crypto/ml_kem/ml_kem_c906.c
  #define C906_Q 3329u
  #define C906_BARRETT (5039u << 8)
  
-+void ossl_ml_kem_pack_v768_c906(uint8_t *out, const uint16_t c[256]);
++void ossl_ml_kem_pack_v4_c906(uint8_t *out, const uint16_t c[256]);
  void ossl_ml_kem_ntt_c906(uint16_t c[DEGREE], const uint16_t roots[128]);
  void ossl_ml_kem_inverse_ntt_c906(uint16_t c[DEGREE], const uint16_t roots[128], uint16_t inverse_degree);
  void ossl_ml_kem_mult_c906(uint16_t out[DEGREE], const uint16_t lhs[DEGREE], const uint16_t rhs[DEGREE],
@@ -51,7 +51,7 @@ diff --git a/crypto/ml_kem/ml_kem_c906.c b/crypto/ml_kem/ml_kem_c906.c
 +    return __riscv_vmulhu_vx_u16m4(__riscv_vadd_vx_u16m4(x, 104, vl), 315, vl);
 +}
 +
-+void ossl_ml_kem_pack_v768_c906(uint8_t *out, const uint16_t c[256])
++void ossl_ml_kem_pack_v4_c906(uint8_t *out, const uint16_t c[256])
 +{
 +    for (size_t i = 0; i < DEGREE / 2;) {
 +        size_t vl = __riscv_vsetvl_e16m4(DEGREE / 2 - i);

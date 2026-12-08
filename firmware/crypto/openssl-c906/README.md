@@ -418,7 +418,7 @@ of 8 or more coefficients run along the block; in the last two layers, and in th
 loaded as segments, so each block's even and odd halves land in separate registers next to a vector of its roots.
 No branch or address depends on the data.
 
-`ml_kem_c906.c` is RVV intrinsics, which GCC compiles to XTheadVector: the OpenSSL CPU profile includes
+`ml_kem_c906.c` uses RVV intrinsics and explicit XTheadVector byte loads and stores. The OpenSSL CPU profile includes
 `xtheadvector` for it, while compiler vectorization and vector string operations stay off, so no other compiled C
 function of OpenSSL contains vector instructions (checked on the built libraries).
 
@@ -436,14 +436,14 @@ decapsulated to the same secret; SHA-3/SHAKE digests unchanged. The patch moves 
 16-byte digests changed by -24 % (SHA-1) to +37 % (SHA-256), SHA3-256 by -14 %; ChaCha20-Poly1305 and AES-GCM
 records and digests from 1 KiB on are unchanged.
 
-For ML-KEM-768, `0021-ml-kem-768-pack-v.patch` fuses compression and encoding of the ciphertext polynomial `v`.
-Each pair of reduced coefficients produces one byte, written with `th.vsb.v`. On NanoKVM PCIe, median CPU time per
+For ML-KEM-512 and ML-KEM-768, `0021-ml-kem-768-pack-v.patch` fuses compression and encoding of the ciphertext polynomial `v`.
+Each pair of reduced coefficients produces one byte, written with `th.vsb.v`. For ML-KEM-768 on NanoKVM PCIe, median CPU time per
 full `EVP_PKEY_encapsulate` call with normal randomness fell from 246.1 to 233.7 µs (36 alternating pairs of
-240 calls). With both paths in one test library to control code placement, the paired reduction was 3.6% across
+240 calls). With both paths in one test library to control code placement, the median of the per-pair reductions was 3.6% across
 40 public keys. Both paths matched all 143 positive OpenSSL 3.5.10 encapsulation vectors byte for byte.
 
-For the ML-KEM-768 ciphertext vector `u`, `0022-ml-kem-768-pack-u.patch` packs four 10-bit values into five
-bytes and combines decoding with decompression on the return path. On NanoKVM PCIe, with the `v` optimization
+For the ML-KEM-512 and ML-KEM-768 ciphertext vector `u`, `0022-ml-kem-768-pack-u.patch` packs four 10-bit values into five
+bytes and combines decoding with decompression on the return path. On NanoKVM PCIe, for ML-KEM-768 with the `v` optimization
 already present in both builds, median CPU time fell from 233.3 to 206.4 µs for full EVP encapsulation and from
 321.3 to 279.8 µs for decapsulation. Both improved in all 36 alternating pairs with distinct test keys.
 

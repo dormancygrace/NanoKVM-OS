@@ -4,10 +4,10 @@ diff --git a/crypto/ml_kem/ml_kem.c b/crypto/ml_kem/ml_kem.c
 @@ -21,6 +21,8 @@
  
  #if defined(ML_KEM_C906)
- /* NanoKVM OS: the transforms and products on the C906 vector unit (ml_kem_c906.c), bit-identical. */
+ /* NanoKVM OS: C906 polynomial arithmetic and byte encoding (ml_kem_c906.c). */
 +void ossl_ml_kem_pack_u10_c906(uint8_t *out, const uint16_t c[256]);
 +void ossl_ml_kem_decode_u10_c906(uint16_t c[256], const uint8_t *in);
- void ossl_ml_kem_pack_v768_c906(uint8_t *out, const uint16_t c[256]);
+ void ossl_ml_kem_pack_v4_c906(uint8_t *out, const uint16_t c[256]);
  void ossl_ml_kem_ntt_c906(uint16_t c[256], const uint16_t roots[128]);
  void ossl_ml_kem_inverse_ntt_c906(uint16_t c[256], const uint16_t roots[128],
 @@ -1254,6 +1256,15 @@
@@ -15,7 +15,7 @@ diff --git a/crypto/ml_kem/ml_kem.c b/crypto/ml_kem/ml_kem.c
  {
      int stride = bits * DEGREE / 8;
 +#if defined(ML_KEM_C906)
-+    if (rank == 3 && bits == 10) {
++    if (bits == 10) {
 +        for (int i = 0; i < rank; ++i) {
 +            ossl_ml_kem_decode_u10_c906(out[i].c, in + i * stride);
 +            scalar_ntt(&out[i]);
@@ -33,7 +33,7 @@ diff --git a/crypto/ml_kem/ml_kem.c b/crypto/ml_kem/ml_kem.c
 -    vector_compress(u, du, rank);
 -    vector_encode(out, u, du, rank);
 +#if defined(ML_KEM_C906)
-+    if (vinfo->evp_type == EVP_PKEY_ML_KEM_768) {
++    if (du == 10) {
 +        for (int i = 0; i < rank; ++i)
 +            ossl_ml_kem_pack_u10_c906(out + i * (DEGREE * 10 / 8), u[i].c);
 +    } else
@@ -54,7 +54,7 @@ diff --git a/crypto/ml_kem/ml_kem_c906.c b/crypto/ml_kem/ml_kem_c906.c
  
 +void ossl_ml_kem_pack_u10_c906(uint8_t *out, const uint16_t c[256]);
 +void ossl_ml_kem_decode_u10_c906(uint16_t c[256], const uint8_t *in);
- void ossl_ml_kem_pack_v768_c906(uint8_t *out, const uint16_t c[256]);
+ void ossl_ml_kem_pack_v4_c906(uint8_t *out, const uint16_t c[256]);
  void ossl_ml_kem_ntt_c906(uint16_t c[DEGREE], const uint16_t roots[128]);
  void ossl_ml_kem_inverse_ntt_c906(uint16_t c[DEGREE], const uint16_t roots[128], uint16_t inverse_degree);
 @@ -274,3 +276,59 @@

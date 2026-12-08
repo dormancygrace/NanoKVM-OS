@@ -7,7 +7,7 @@ import { getBaseUrl } from '@/lib/service.ts';
 import type { EncoderIn, EncoderOut, WebcamFormat } from './webcam-encoder.worker.ts';
 import EncoderWorker from './webcam-encoder.worker.ts?worker&inline';
 
-// The webcam for the computer: this browser's camera, sent as JPEG frames to
+// The webcam for the computer: this browser's camera, sent as JPEG or H.264 to
 // the UVC function of the USB gadget (server-cpp/src/usb/webcam.hpp). The
 // camera runs only while the computer streams, at the size and rate it chose.
 
@@ -248,6 +248,10 @@ export const useUsbWebcam = (admin: boolean) => {
           post(s, { type: 'ack' });
           return;
         }
+        if (data === 'key') {
+          post(s, { type: 'key' });
+          return;
+        }
         if (data === 'off') {
           s.requested = undefined;
           stopCamera(s);
@@ -255,7 +259,7 @@ export const useUsbWebcam = (admin: boolean) => {
           setState({ kind: 'idle' });
           return;
         }
-        const on = /^on (mjpeg|h264|yuyv) (\d+) (\d+) (\d+)$/.exec(data);
+        const on = /^on (mjpeg|h264) (\d+) (\d+) (\d+)$/.exec(data);
         if (!on) return;
         const stream: Stream = {
           format: on[1] as WebcamFormat,

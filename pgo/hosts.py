@@ -55,9 +55,10 @@ public static class Tone {
   }
 }
 "@
-$played = [Tone]::Play('NanoKVM Audio', $Seconds)
-if ($played.StartsWith('no output device named like ')) {
-    $played = [Tone]::Play('AC Interface', $Seconds)
+# "Speakers (NanoKVM)"; earlier firmware: "Speakers (NanoKVM Audio)", "Speakers (AC Interface)".
+foreach ($part in 'NanoKVM)', 'NanoKVM Audio', 'AC Interface') {
+    $played = [Tone]::Play($part, $Seconds)
+    if (-not $played.StartsWith('no output device named like ')) { break }
 }
 $played
 '''

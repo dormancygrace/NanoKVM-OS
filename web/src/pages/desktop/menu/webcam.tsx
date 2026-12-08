@@ -8,7 +8,7 @@ import type { WebcamFormat } from '@/hooks/webcam-encoder.worker.ts';
 import { MenuItem } from '@/components/menu-item.tsx';
 
 // As applications on the computer name the formats.
-const formatNames: Record<WebcamFormat, string> = { mjpeg: 'MJPEG', h264: 'H.264', yuyv: 'YUY2' };
+const formatNames: Record<WebcamFormat, string> = { mjpeg: 'MJPEG', h264: 'H.264' };
 
 // One switch for the camera and its microphone: the computer sees both as one
 // webcam, and the browser asks for both permissions at once.

@@ -99,7 +99,7 @@ storage_inquiry() {
 # frames per second.
 uvc_rates='333333 400000 500000 666666 1000000 2000000'
 
-# One frame size of a format (mjpeg/m, uncompressed/u, framebased/f): width,
+# One frame size of a compressed format (mjpeg/m, framebased/f): width,
 # height, then the intervals. The kernel refuses changes to a frame once its
 # format is linked, so a kept frame stays as made.
 uvc_frame() {
@@ -107,34 +107,28 @@ uvc_frame() {
     [ ! -d "$_fr" ] || return 0
     _w=$4 _h=$5
     shift 5
-    # Bits per pixel: 16 uncompressed; for a compressed picture about 1, and
-    # its buffer holds 1 byte per pixel (frame-based frames have no buffer
-    # attribute: the kernel keeps 460800 bytes).
-    case $_fr in
-        */uncompressed/*) _min=16 _max=16 _buf=16 ;;
-        *) _min=1 _max=16 _buf=8 ;;
-    esac
+    # The compressed buffer holds 1 byte per pixel (frame-based frames have
+    # no buffer attribute: the kernel keeps 460800 bytes).
     _fast=$1
     for _slow; do :; done
     mkdir -p "$_fr" || return 1
     echo "$_w" > "$_fr/wWidth" || return 1
     echo "$_h" > "$_fr/wHeight" || return 1
     if [ -e "$_fr/dwMaxVideoFrameBufferSize" ]; then
-        echo $(( _w * _h * _buf / 8 )) > "$_fr/dwMaxVideoFrameBufferSize" || return 1
+        echo $(( _w * _h )) > "$_fr/dwMaxVideoFrameBufferSize" || return 1
     fi
-    echo $(( _w * _h * _min * 10000000 / _slow )) > "$_fr/dwMinBitRate" || return 1
-    echo $(( _w * _h * _max * 10000000 / _fast )) > "$_fr/dwMaxBitRate" || return 1
+    echo $(( _w * _h * 10000000 / _slow )) > "$_fr/dwMinBitRate" || return 1
+    echo $(( _w * _h * 16 * 10000000 / _fast )) > "$_fr/dwMaxBitRate" || return 1
     printf '%s\n' "$@" > "$_fr/dwFrameInterval" || return 1
     echo "$_fast" > "$_fr/dwDefaultFrameInterval" || return 1
 }
 
 # The webcam function: no camera controls and no interrupt endpoint,
-# 1024-byte isochronous packets every 250 us (4 MB/s). Three formats, as
-# cameras have them: MJPEG first (the default), H.264 and uncompressed YUYV.
+# 1024-byte isochronous packets every 250 us (4 MB/s). Both formats are
+# compressed: MJPEG first (the default), then H.264.
 # MJPEG and H.264 come in the usual sizes from 1920x1080 down at 30 to 5
 # frames per second; a frame larger than the link carries in a frame time
-# slows the rate, the picture stays whole. YUYV has the sizes and rates whose
-# frames fit the link: 640x480 at 5 frames per second, 320x180 at 30.
+# slows the rate, the picture stays whole.
 setup_uvc() {
     _f=$1
     mkdir -p "$_f" || return 1
@@ -143,7 +137,7 @@ setup_uvc() {
     echo 1024 > "$_f/streaming_maxpacket" || return 1
     echo 0 > "$_f/streaming_maxburst" || return 1
     # One 1024-byte packet every 250 us (4 MB/s). nkos-uvc sizes the
-    # f_uvc request queue for 5 ms of MJPEG or 1/30 s of H.264 and YUYV
+    # f_uvc request queue for 5 ms of either format
     # so it fits the 256-entry DWC2 ring at every advertised frame rate.
     echo 2 > "$_f/streaming_interval" || return 1
     # The kernel's defaults announce auto-exposure and brightness, which
@@ -154,9 +148,18 @@ setup_uvc() {
     for _c in fs ss; do
         [ -L "$_f/control/class/$_c/h" ] || ln -s "$_f/control/header/h" "$_f/control/class/$_c/h" || return 1
     done
-    mkdir -p "$_f/streaming/mjpeg/m" "$_f/streaming/framebased/f" "$_f/streaming/uncompressed/u" || return 1
-    # Format, name, width, height, intervals ("all": uvc_rates). A YUYV frame
-    # must cross the link within its frame time.
+    # A kept function may still advertise YUY2 from the previous version.
+    # Class links hold descriptor copies, so release those before removing it.
+    if [ -L "$_f/streaming/header/h/u" ]; then
+        for _c in fs hs ss; do
+            if [ -L "$_f/streaming/class/$_c/h" ]; then
+                rm "$_f/streaming/class/$_c/h" || return 1
+            fi
+        done
+        rm "$_f/streaming/header/h/u" || return 1
+    fi
+    mkdir -p "$_f/streaming/mjpeg/m" "$_f/streaming/framebased/f" || return 1
+    # Format, name, width, height, intervals ("all": uvc_rates).
     while read -r _fmt _n _w _h _iv; do
         [ "$_iv" != all ] || _iv=$uvc_rates
         # shellcheck disable=SC2086
@@ -182,22 +185,14 @@ framebased/f 240p 424 240 all
 framebased/f qvga 320 240 all
 framebased/f 180p 320 180 all
 framebased/f qqvga 160 120 all
-uncompressed/u 720p 1280 720 10000000
-uncompressed/u vga 640 480 2000000
-uncompressed/u 360p 640 360 2000000
-uncompressed/u 240p 424 240 666666 1000000 2000000
-uncompressed/u qvga 320 240 500000 666666 1000000 2000000
-uncompressed/u 180p 320 180 all
-uncompressed/u qqvga 160 120 all
 EOF
-    # Offered first: 1280x720 compressed, 640x480 uncompressed (a linked
-    # format refuses changes).
-    for _fmt in mjpeg/m framebased/f uncompressed/u; do
+    # Offered first: 1280x720 (a linked format refuses changes).
+    for _fmt in mjpeg/m framebased/f; do
         [ -L "$_f/streaming/header/h/${_fmt#*/}" ] || echo 2 > "$_f/streaming/$_fmt/bDefaultFrameIndex" || return 1
     done
     mkdir -p "$_f/streaming/header/h" || return 1
-    # Linked in this order, the formats get the indexes 1, 2 and 3.
-    for _fmt in mjpeg/m framebased/f uncompressed/u; do
+    # Linked in this order, the formats get the indexes 1 and 2.
+    for _fmt in mjpeg/m framebased/f; do
         [ -L "$_f/streaming/header/h/${_fmt#*/}" ] || ln -s "$_f/streaming/$_fmt" "$_f/streaming/header/h/${_fmt#*/}" || return 1
     done
     for _c in fs hs ss; do
@@ -552,7 +547,7 @@ start_usb_dev(){
             # See: https://github.com/sipeed/NanoKVM/issues/633
     fi
 
-    # One UAC1 function, "NanoKVM Audio": the computer's speaker (usb.audio,
+    # One UAC1 function, "NanoKVM": the computer's speaker (usb.audio,
     # stereo to the local ALSA capture with host volume and mute) and the
     # webcam's microphone (usb.webcam, 48 kHz mono from the browser through the
     # local ALSA playback, no controls), like the microphone of a USB camera.
@@ -561,7 +556,7 @@ start_usb_dev(){
     if [ -e "$conf/usb.audio" ] || [ -e "$conf/usb.webcam" ]; then
         _uac=functions/uac1.audio0
         mkdir -p $_uac || return 1
-        printf "%s" "NanoKVM Audio" > $_uac/function_name || return 1
+        printf "%s" "NanoKVM" > $_uac/function_name || return 1
         _c=0 _p=0
         if [ -e "$conf/usb.audio" ]; then _c=3; fi
         if [ -e "$conf/usb.webcam" ]; then _p=1; fi
@@ -572,7 +567,10 @@ start_usb_dev(){
         echo 48000 > $_uac/p_srate || return 1
         echo 2 > $_uac/p_ssize || return 1
         echo 8 > $_uac/req_number || return 1
-        # Windows names the recording device after the input terminal.
+        # Windows shows "Speakers (function)" and "input terminal (function)":
+        # "Speakers (NanoKVM)" and "Microphone (NanoKVM)". The streaming
+        # interfaces carry the function name too (kernel patch 0096).
+        printf "%s" "Speakers" > $_uac/c_ot_name || return 1
         printf "%s" "Microphone" > $_uac/p_it_name || return 1
         # Older running kernels need an extra IN endpoint for any Feature Unit.
         # Keep fixed volume there until the new kernel boots.
@@ -598,8 +596,8 @@ start_usb_dev(){
     fi
 
     # The webcam for the computer: the browser's camera as a UVC camera with
-    # MJPEG, H.264 and YUY2 frames, one isochronous IN endpoint, and its
-    # microphone in NanoKVM Audio (above). Linked last to keep the other
+    # MJPEG and H.264 frames, one isochronous IN endpoint, and its
+    # microphone in the audio function (above). Linked last to keep the other
     # interface numbers; usb-uvc starts nkos-uvc after the bind.
     if [ -e "$conf/usb.webcam" ]; then
         setup_uvc functions/uvc.0 || return 1
@@ -644,6 +642,14 @@ restart_usb_dev(){
     done
     if [ "$_has_function" = 0 ]; then
         stop_usb_dev
+        return $?
+    fi
+    # A webcam function kept from the version that offered YUY2 still has that
+    # format, and nkos-uvc refuses a third one: build the composition again,
+    # which removes it (setup_uvc).
+    if [ -L /sys/kernel/config/usb_gadget/g0/configs/c.1/uvc.0 ] &&
+        [ -L /sys/kernel/config/usb_gadget/g0/functions/uvc.0/streaming/header/h/u ]; then
+        start_usb_dev
         return $?
     fi
     if [ -d /run/nkos-uvc ]; then /usr/libexec/nanokvm/usb-uvc stop || return 1; fi

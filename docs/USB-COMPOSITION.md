@@ -202,27 +202,44 @@ settings control the final save location.
 Enable **Webcam** in **Settings > USB > Mode** and apply the gadget composition.
 The computer sees a USB camera named **NanoKVM Camera** (USB Video Class) and
 a microphone (USB Audio Class 1, 48 kHz, mono, 16-bit) with no driver to
-install. The microphone is part of the **NanoKVM Audio** function, which also
-holds the speaker when **Audio** is on, so the computer shows one audio device
-with both directions. The webcam uses two isochronous IN endpoints, one for
-the picture and one for the sound: the default KVM preset plus the webcam uses
-6 IN / 4 OUT. The camera offers the three formats common USB cameras offer, so
-applications that ask for one of them find it:
+install. The microphone shares one audio function, **NanoKVM**, with the
+speaker when **Audio** is on. Windows lists them as **Microphone (NanoKVM)**
+and **Speakers (NanoKVM)**. Every audio interface carries the function name,
+and the camera's control and streaming interfaces carry the camera name. The
+interface names need an updated kernel and a reboot; a computer may keep
+names it cached from an earlier connection.
+
+The webcam uses two isochronous IN endpoints, one for the picture and one
+for the sound: the default KVM preset plus the webcam uses
+6 IN / 4 OUT. The camera offers two compressed formats:
 
 | Format | Sizes | Frame rates |
 |--------|-------|-------------|
 | MJPEG (default) | 1920x1080, 1280x720, 960x540, 800x600, 640x480, 640x360, 424x240, 320x240, 320x180, 160x120 | 30, 25, 20, 15, 10, 5 |
 | H.264 | the same sizes | 30, 25, 20, 15, 10, 5 |
-| YUY2 (uncompressed) | 1280x720 at 1; 640x480 and 640x360 at 5; 424x240 at 5 to 15; 320x240 at 5 to 20; 320x180 and 160x120 at 5 to 30 | as listed |
 
-The USB link carries 4 MB/s, so uncompressed sizes stop where a frame no longer
-fits at that rate. The browser scales and crops its camera picture to the size
-the application asked for. H.264 frames are all key frames, each with its
-sequence and picture parameter sets, so an application can start decoding at
-any frame; a browser that cannot encode H.264 shows a message and the
-computer gets the grey picture instead. Windows keeps the camera name it saw
-first for a device: a computer that saw the webcam under an earlier name keeps
-showing that name until the device is removed in Device Manager.
+The USB link carries 4 MB/s. Both formats remain compressed from the browser
+through the network and USB: NanoKVM forwards each frame without decoding or
+re-encoding it. The application on the computer chooses MJPEG or H.264; YUY2
+is not advertised. Host software must accept one of these formats or decode
+the compressed stream on the computer.
+
+A device updated without a reboot keeps the camera it had, with its YUY2
+descriptor, until USB is reconnected. **Reset HID** in the mouse menu, a
+reboot, or a change of the USB composition reconnects USB and builds the camera
+with the two formats; the settings page cannot apply an unchanged composition.
+`S03usbdev restart` does the same when it finds the old descriptor.
+
+The browser scales and crops its camera picture to the size
+the application asked for. An H.264 stream starts with a key frame that
+carries its sequence and picture parameter sets; the frames after it depend on
+the ones before, as in any camera's H.264. Another key frame follows every two
+seconds, and at once when NanoKVM drops a frame or the USB controller reports
+one lost, so a damaged picture heals within two seconds. A browser that cannot
+encode H.264 shows a message and the computer gets the grey picture instead.
+Windows keeps the camera name it saw first for a device: a computer that saw
+the webcam under an earlier name keeps showing that name until the device is
+removed in Device Manager.
 
 In the remote desktop, an administrator turns on **Webcam > Send this
 browser's camera and microphone** and picks the camera and the microphone;
@@ -240,6 +257,9 @@ the browser adjusts JPEG quality to the available bandwidth at the requested
 frame rate. At 1920×1080 and 30 fps its USB budget is about 107 kB per picture.
 It can send up to four frames awaiting acknowledgement. If the link fills,
 the encoder works from the newest camera picture when a slot opens.
+H.264 is encoded at an eighth of a bit per pixel, at most 8 Mbit/s, and every
+frame is forwarded once, in order; while USB is busy the browser waits and
+then encodes the newest camera picture.
 Browsers allow the camera only on HTTPS pages. Chromium-based browsers keep
 the full frame rate while the tab is in the background or the window is
 covered; other browsers may send fewer frames then.
@@ -433,7 +453,7 @@ not included below.
 | CDC ACM serial | 2 | 1 | Bulk data plus notification IN endpoint |
 | USB printer | 2 | 2 | Two IPP-over-USB interfaces sharing one browser receiver |
 | USB audio (UAC1) | 0 | 1 | Adaptive speaker, host volume and mute on endpoint zero |
-| Webcam (UVC + UAC1 microphone) | 2 | 0 | Isochronous MJPEG, H.264 or YUY2 stream, one 1024-byte packet every 250 µs (4 MB/s), no interrupt endpoint, controls on endpoint zero; adaptive isochronous 48 kHz mono microphone in the audio function, no controls |
+| Webcam (UVC + UAC1 microphone) | 2 | 0 | Isochronous MJPEG or H.264 stream, one 1024-byte packet every 250 µs (4 MB/s), no interrupt endpoint, controls on endpoint zero; adaptive isochronous 48 kHz mono microphone in the audio function, no controls |
 
 The normal HID + network + disk composition consumes `6 IN / 5 OUT` and is
 already at the configured IN-FIFO limit. HID + disk + serial also consumes

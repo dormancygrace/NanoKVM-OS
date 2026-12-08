@@ -1,7 +1,7 @@
 #pragma once
 
 // The webcam's microphone for the computer: the browser's microphone, presented to the computer as the playback
-// side of the gadget's UAC1 function ("NanoKVM Audio", present with the webcam). While a browser is connected,
+// side of the gadget's UAC1 function ("NanoKVM", present with the webcam). While a browser is connected,
 // usb-audio-capture --play owns the card's playback PCM; this bridges the browser to it.
 //
 // WS /api/vm/usb/microphone, admin. Text from the server: "on" when the computer starts recording, "off" when it

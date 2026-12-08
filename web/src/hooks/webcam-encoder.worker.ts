@@ -1,11 +1,11 @@
 // The encoder of the webcam for the computer (useUsbWebcam). It keeps the
 // newest camera picture the page hands over and encodes one at the rate the
 // computer chose, as soon as the previous frame is through, in the format the
-// computer chose: MJPEG, H.264 or YUYV. A worker, because a page encodes
+// computer chose: MJPEG or H.264. A worker, because a page encodes
 // canvases only when it gets to render, about once a second while its window
 // is covered or another tab is in front.
 
-export type WebcamFormat = 'mjpeg' | 'h264' | 'yuyv';
+export type WebcamFormat = 'mjpeg' | 'h264';
 
 export type EncoderIn =
   | {
@@ -20,7 +20,8 @@ export type EncoderIn =
   | { type: 'stop' }
   | { type: 'picture'; picture: VideoFrame | ImageBitmap }
   | { type: 'ack' }
-  | { type: 'window'; frames: number };
+  | { type: 'window'; frames: number }
+  | { type: 'key' };
 
 export type EncoderOut =
   | { type: 'frame'; generation: number; data: ArrayBuffer | Blob }
@@ -44,18 +45,65 @@ let windowFrames = 1;
 let encoder: VideoEncoder | null = null;
 let timestamp = 0;
 let intervalUs = 33333;
-// SPS and PPS of the last access unit that had them, for one that has not.
+// SPS and PPS of the last key frame that had them, for one that has not.
 let parameterSets: Uint8Array | null = null;
+// H.264 frames between key frames depend on the frames before them. The USB
+// service takes them once it has asked for a key frame ("key"); an older one
+// never asks and gets key frames only. It asks again when a frame was lost,
+// and a key frame goes out every two seconds anyway: a frame the computer
+// lost on its side is not reported.
+const keyEveryMs = 2000;
+let dependentFrames = false;
+let wantKey = true;
+// After a local drop, queued delta chunks may still reference the missing frame.
+let awaitingOutputKey = true;
+let lastKey = 0;
+// When the next H.264 frame is due. A camera picture is encoded as it comes
+// rather than at the next tick of a timer that drifts against the camera.
+let nextH264 = 0;
+// Frames given to the H.264 encoder whose chunk has not come out: the frame's
+// timestamp and when it went in. In realtime mode an encoder may drop a frame
+// and report nothing, so a chunk is waited for only so long.
+let submitted: { timestamp: number; at: number }[] = [];
+const forgetAfterMs = 1000;
+const maxSubmitted = 4;
+// Counts the set-ups of the H.264 encoder: one that a later set-up overtakes
+// while it waits for the browser gives way.
+let setup = 0;
 
 function release(picture: VideoFrame | ImageBitmap | null) {
   picture?.close();
 }
 
-function send(data: ArrayBuffer) {
-  busy = false;
+// Dependent frames arrive in order and none is replaced on the way, so
+// several may be on the wire, as with MJPEG: waiting for each one's
+// acknowledgement costs frames when the network takes longer than a frame.
+function h264Window() {
+  return dependentFrames ? windowFrames : 1;
+}
+
+function sendH264(chunk: EncodedVideoChunk) {
+  // Chunks come out in order: a frame before this one that gave none was dropped.
+  submitted = submitted.filter((frame) => frame.timestamp > chunk.timestamp);
+  // The chunk of a frame no longer waited for can find the window full. It is
+  // not sent, and the frames after it depend on it: the next one is a key frame.
+  if (inFlight >= h264Window()) {
+    awaitingOutputKey = true;
+    wantKey = true;
+    return;
+  }
+  if (awaitingOutputKey && chunk.type !== 'key') {
+    wantKey = true;
+    return;
+  }
+  awaitingOutputKey = false;
+  const bytes = new Uint8Array(chunk.byteLength);
+  chunk.copyTo(bytes);
+  const data = (chunk.type === 'key' ? withParameterSets(bytes) : bytes).buffer as ArrayBuffer;
   inFlight++;
   const out: EncoderOut = { type: 'frame', generation, data };
   self.postMessage(out, { transfer: [data] });
+  encodeH264();
 }
 
 // The part of the picture with the frame's aspect ratio, centred.
@@ -94,7 +142,7 @@ function nalUnits(b: Uint8Array): [number, number, number][] {
   });
 }
 
-// Every frame stands alone for the computer: an IDR picture with its SPS and PPS.
+// A key frame stands alone for the computer: an IDR picture with its SPS and PPS.
 function withParameterSets(unit: Uint8Array): Uint8Array {
   const nals = nalUnits(unit);
   const sets = nals.filter(([type]) => type === 7 || type === 8);
@@ -109,41 +157,30 @@ function withParameterSets(unit: Uint8Array): Uint8Array {
   return out;
 }
 
-// BT.601 limited range, the colours of a USB camera; one U and V per pixel pair.
-function toYuyv(rgba: Uint8ClampedArray, w: number, h: number): ArrayBuffer {
-  const out = new Uint8Array(w * h * 2);
-  for (let i = 0, o = 0; i < w * h * 4; i += 8, o += 4) {
-    const r0 = rgba[i],
-      g0 = rgba[i + 1],
-      b0 = rgba[i + 2];
-    const r1 = rgba[i + 4],
-      g1 = rgba[i + 5],
-      b1 = rgba[i + 6];
-    const r = r0 + r1,
-      g = g0 + g1,
-      b = b0 + b1;
-    out[o] = ((66 * r0 + 129 * g0 + 25 * b0 + 128) >> 8) + 16;
-    out[o + 1] = ((-38 * r - 74 * g + 112 * b + 256) >> 9) + 128;
-    out[o + 2] = ((66 * r1 + 129 * g1 + 25 * b1 + 128) >> 8) + 16;
-    out[o + 3] = ((112 * r - 94 * g - 18 * b + 256) >> 9) + 128;
-  }
-  return out.buffer;
-}
-
 function failH264() {
   stop();
   self.postMessage({ type: 'unsupported', generation } satisfies EncoderOut);
 }
 
 async function startH264(surface: OffscreenCanvas, fps: number) {
+  const mine = ++setup;
+  if (encoder && encoder.state !== 'closed') encoder.close();
+  encoder = null;
+  parameterSets = null;
+  submitted = [];
+  wantKey = true;
+  awaitingOutputKey = true;
   if (typeof VideoEncoder === 'undefined') {
     failH264();
     return;
   }
   const { width, height } = surface;
-  // All-intra: a frame never needs the one before it. Within the 4 MB/s of
-  // the link at the frame rate, at most 24 Mbit/s.
-  const bitrate = Math.min(24_000_000, Math.round(width * height * fps * 0.5));
+  // Key frames only: half a bit per pixel, within the 4 MB/s of the link at
+  // most 24 Mbit/s. With dependent frames a quarter of that is as good, and a
+  // key frame stays well under the 460800 bytes the USB function takes.
+  const bitrate = dependentFrames
+    ? Math.min(8_000_000, Math.max(200_000, Math.round(width * height * fps * 0.125)))
+    : Math.min(24_000_000, Math.round(width * height * fps * 0.5));
   const base = {
     width,
     height,
@@ -157,15 +194,11 @@ async function startH264(surface: OffscreenCanvas, fps: number) {
     const config: VideoEncoderConfig = { ...base, codec };
     try {
       const { supported } = await VideoEncoder.isConfigSupported(config);
-      if (surface !== canvas) return;
+      if (surface !== canvas || mine !== setup) return;
       if (!supported) continue;
       const created = new VideoEncoder({
         output: (chunk) => {
-          if (encoder !== created) return;
-          const data = new Uint8Array(chunk.byteLength);
-          chunk.copyTo(data);
-          const unit = withParameterSets(data);
-          send(unit.buffer as ArrayBuffer);
+          if (encoder === created) sendH264(chunk);
         },
         error: () => {
           if (encoder === created) failH264();
@@ -175,7 +208,7 @@ async function startH264(surface: OffscreenCanvas, fps: number) {
       created.configure(config);
       return;
     } catch {
-      if (surface !== canvas) return;
+      if (surface !== canvas || mine !== setup) return;
       if (encoder && encoder.state !== 'closed') encoder.close();
       encoder = null;
     }
@@ -239,39 +272,45 @@ async function pumpJpeg() {
   }
 }
 
-function encodeOtherFormat() {
-  if (busy || inFlight || !latest || !canvas || !context) return;
-  if (format === 'h264' && (!encoder || encoder.state !== 'configured')) return;
+function encodeH264() {
+  if (!latest || !canvas || !context) return;
+  if (!encoder || encoder.state !== 'configured' || encoder.encodeQueueSize >= maxSubmitted) return;
+  const now = performance.now();
+  const interval = intervalUs / 1000;
+  // A frame in the encoder counts against the window like one on the wire,
+  // for two frame times: an encoder that keeps it longer has dropped it, or
+  // is slow, and sendH264 then holds the window. The timer comes back here.
+  submitted = submitted.filter((frame) => now - frame.at < forgetAfterMs);
+  const awaited = submitted.filter((frame) => now - frame.at < Math.max(100, 2 * interval)).length;
+  if (inFlight + awaited >= h264Window() || submitted.length >= maxSubmitted) return;
+  // A camera faster than the computer's rate gives every other picture.
+  if (now < nextH264 - interval / 4) return;
+  nextH264 = Math.max(nextH264 + interval, now + interval / 2);
   const picture = latest;
   latest = null;
-  busy = true;
   const encoding = canvas;
   try {
     drawPicture(context, picture);
   } catch {
     // A picture from a camera that is going away can have a closed backing surface.
-    busy = false;
     return;
   }
   try {
-    if (format === 'h264' && encoder) {
-      const frame = new VideoFrame(encoding, { timestamp });
-      timestamp += intervalUs;
-      try {
-        encoder.encode(frame, { keyFrame: true });
-      } finally {
-        frame.close();
-      }
-      return;
+    const frame = new VideoFrame(encoding, { timestamp });
+    submitted.push({ timestamp, at: now });
+    timestamp += intervalUs;
+    const keyFrame = !dependentFrames || wantKey || now - lastKey >= keyEveryMs;
+    if (keyFrame) {
+      wantKey = false;
+      lastKey = now;
     }
-    if (format === 'yuyv') {
-      const image = context.getImageData(0, 0, encoding.width, encoding.height);
-      send(toYuyv(image.data, encoding.width, encoding.height));
-      return;
+    try {
+      encoder.encode(frame, { keyFrame });
+    } finally {
+      frame.close();
     }
   } catch {
-    if (format === 'h264') failH264();
-    else busy = false;
+    failH264();
   }
 }
 
@@ -288,7 +327,11 @@ function stop() {
   context = null;
   if (encoder && encoder.state !== 'closed') encoder.close();
   encoder = null;
+  setup++;
+  submitted = [];
   parameterSets = null;
+  wantKey = true;
+  nextH264 = 0;
   release(latest);
   latest = null;
 }
@@ -301,13 +344,15 @@ self.onmessage = (event: MessageEvent<EncoderIn>) => {
       generation = message.generation;
       format = message.format;
       canvas = new OffscreenCanvas(message.width, message.height);
-      context = canvas.getContext('2d', { alpha: false, willReadFrequently: format === 'yuyv' });
+      context = canvas.getContext('2d', { alpha: false });
       quality = message.quality;
       jpegQuality = quality;
       intervalUs = Math.round(message.intervalMs * 1000);
       timestamp = 0;
-      if (format !== 'mjpeg') timer = setInterval(encodeOtherFormat, message.intervalMs);
-      if (format === 'h264') void startH264(canvas, Math.round(1000 / message.intervalMs));
+      if (format === 'h264') {
+        timer = setInterval(encodeH264, message.intervalMs);
+        void startH264(canvas, Math.round(1000 / message.intervalMs));
+      }
       break;
     }
     case 'stop':
@@ -321,6 +366,7 @@ self.onmessage = (event: MessageEvent<EncoderIn>) => {
       release(latest);
       latest = message.picture;
       void pumpJpeg();
+      if (format === 'h264') encodeH264();
       break;
     case 'window':
       windowFrames = message.frames;
@@ -329,6 +375,17 @@ self.onmessage = (event: MessageEvent<EncoderIn>) => {
     case 'ack':
       inFlight = Math.max(0, inFlight - 1);
       void pumpJpeg();
+      if (format === 'h264') encodeH264();
+      break;
+    case 'key':
+      wantKey = true;
+      if (!dependentFrames) {
+        // The first request says that the USB service takes dependent frames.
+        // Their bitrate is another: set the encoder up again, also when a
+        // set-up is waiting for the browser right now.
+        dependentFrames = true;
+        if (format === 'h264' && canvas) void startH264(canvas, Math.round(1_000_000 / intervalUs));
+      }
       break;
   }
 };

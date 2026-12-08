@@ -18,8 +18,7 @@ namespace nkos::usb::webcam {
 namespace {
 
 constexpr const char *socket_path = "/run/nkos-uvc.sock";
-// The largest frame a browser sends is uncompressed YUY2 1280x720 (1.84 MB); JPEG and H.264 frames are far
-// smaller. nkos-uvc takes up to 4 MiB.
+// Network frames are JPEG or H.264. nkos-uvc takes up to 4 MiB.
 constexpr std::size_t frame_window = 4;
 constexpr std::size_t max_frame = 2u << 20;
 
@@ -75,7 +74,7 @@ struct Bridge final : http::WsHandler {
 		if (lines.size() > 1024) ws->close(1011, "Invalid webcam state");
 	}
 
-	// Normal case: the local socket accepts the header and JPEG directly from
+	// Normal case: the local socket accepts the header and compressed frame directly from
 	// the WebSocket receive buffer. Retain only bytes that could not be sent.
 	void received(http::WebSocket &socket, std::string_view data, bool binary) override
 	{

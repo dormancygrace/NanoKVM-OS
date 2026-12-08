@@ -123,6 +123,41 @@ export const Camera = () => {
     [t]
   );
 
+  // The pad runs ahead of the camera, whose answer takes 0.2-0.4 s on the C200:
+  // a press moves the shown value at once, and the newest value of each control
+  // goes out when the request before it returns, so quick presses add up
+  // instead of being lost while the page waited.
+  const wanted = useRef(new Map<number, number>());
+  const sending = useRef(false);
+  const [ahead, setAhead] = useState<Record<number, number>>({});
+  const sendView = useCallback(async () => {
+    if (sending.current) return;
+    sending.current = true;
+    setFailure('');
+    for (
+      let next = wanted.current.entries().next();
+      !next.done;
+      next = wanted.current.entries().next()
+    ) {
+      const [id, value] = next.value;
+      wanted.current.delete(id);
+      try {
+        const rsp = await setCameraControl(id, value);
+        if (rsp.code === 0) setDetails(rsp.data);
+        else setFailure(rsp.msg);
+      } catch {
+        setFailure(t('camera.failed'));
+      }
+    }
+    sending.current = false;
+    setAhead({});
+  }, [t]);
+  const setView = (id: number, value: number) => {
+    wanted.current.set(id, value);
+    setAhead((a) => ({ ...a, [id]: value }));
+    void sendView();
+  };
+
   if (!summary) return null;
   if (!present)
     return (
@@ -134,6 +169,10 @@ export const Camera = () => {
 
   const locked = !isAdmin || busy;
   const control = (id: number) => details?.controls.find((c) => c.id === id && !c.inactive);
+  const view = (id: number) => {
+    const c = control(id);
+    return c && ahead[id] !== undefined ? { ...c, value: ahead[id] } : c;
+  };
   const setControl = (id: number, value: number) => void apply(() => setCameraControl(id, value));
 
   return (
@@ -169,12 +208,12 @@ export const Camera = () => {
       <div className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row">
         <CameraPicture format={details?.format} mirrored={mirrored}>
           <ViewPad
-            pan={control(PAN)}
-            tilt={control(TILT)}
-            zoom={control(ZOOM)}
+            pan={view(PAN)}
+            tilt={view(TILT)}
+            zoom={view(ZOOM)}
             mirrored={mirrored}
             disabled={locked}
-            onChange={setControl}
+            onChange={setView}
           />
         </CameraPicture>
         {panel && details && (

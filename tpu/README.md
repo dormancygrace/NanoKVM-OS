@@ -152,6 +152,13 @@ won at 17 of 32 widths, with a median time reduction of 0.08% across the
 planes. An end-to-end OCR speedup on representative screens would justify
 revisiting the store.
 
+### OCR class selection
+
+For FP32 class probabilities the decoder reduces blocks of 64 vectors,
+then searches the winning block for the first occurrence of the maximum.
+On outputs from the released Latin, Cyrillic and Chinese models this
+reduced class-selection CPU time by 19–51% across models and program widths.
+
 ## Screen classifier
 
 `models/screen/`, ours (GPL-3.0-or-later): a small CNN (0.4 M weights, input

@@ -425,37 +425,33 @@ std::vector<Box> split_wide(const Picture &pic, const Box &box, int max_w) {
     return pieces;
 }
 
-// The first largest of n values: its index, and the value in best. Each
-// vector lane keeps its largest value and where it was; only whole vectors
-// are loaded (RVV 0.7.1 clears the elements past vl, which would lose the
-// lanes' values), the rest is scanned one by one. Ties go to the lowest index.
+// Return the first class with the highest probability and its value.
 int argmax(const float *p, int n, float &best) {
-    int at = 0, i = 0;
+    const int vl = static_cast<int>(__riscv_vsetvlmax_e32m4());
+    const int full = n - n % vl;
     best = p[0];
-    const size_t vl = __riscv_vsetvlmax_e32m4();
-    if (n >= static_cast<int>(vl)) {
-        vfloat32m4_t top = __riscv_vle32_v_f32m4(p, vl);
-        vuint32m4_t where = __riscv_vid_v_u32m4(vl);
-        vuint32m4_t index = where;
-        for (i = static_cast<int>(vl); i + static_cast<int>(vl) <= n; i += static_cast<int>(vl)) {
-            index = __riscv_vadd_vx_u32m4(index, static_cast<uint32_t>(vl), vl);
-            const vfloat32m4_t v = __riscv_vle32_v_f32m4(p + i, vl);
-            const vbool8_t larger = __riscv_vmflt_vv_f32m4_b8(top, v, vl);
-            top = __riscv_vmerge_vvm_f32m4(top, v, larger, vl);
-            where = __riscv_vmerge_vvm_u32m4(where, index, larger, vl);
-        }
-        const vfloat32m1_t m = __riscv_vfredmax_vs_f32m4_f32m1(top, __riscv_vfmv_v_f_f32m1(p[0], 1), vl);
-        best = __riscv_vfmv_f_s_f32m1_f32(m);
-        // Not a masked reduction: GCC may put its result in v0, the mask register, which RVV 1.0 allows and
-        // RVV 0.7.1 does not (an illegal instruction on the C906). The other lanes get the largest index instead.
-        const vbool8_t not_best = __riscv_vmfne_vf_f32m4_b8(top, best, vl);
-        const vuint32m1_t first = __riscv_vredminu_vs_u32m4_u32m1(
-            __riscv_vmerge_vxm_u32m4(where, UINT32_MAX, not_best, vl), __riscv_vmv_v_x_u32m1(UINT32_MAX, 1), vl);
-        at = static_cast<int>(__riscv_vmv_x_s_u32m1_u32(first));
+    int first = 0, end = 1, i = 0;
+    // Reduce 64 vectors at a time. Only the winning block needs an index scan.
+    while (i < full) {
+        const int next = std::min(full - i, 64 * vl) + i;
+        vfloat32m4_t top = __riscv_vle32_v_f32m4(p + i, vl);
+        for (int j = i + vl; j < next; j += vl)
+            top = __riscv_vfmax_vv_f32m4(top, __riscv_vle32_v_f32m4(p + j, vl), vl);
+        const vfloat32m1_t m = __riscv_vfredmax_vs_f32m4_f32m1(top, __riscv_vfmv_v_f_f32m1(best, 1), vl);
+        const float value = __riscv_vfmv_f_s_f32m1_f32(m);
+        if (value > best) { best = value; first = i; end = next; }
+        i = next;
     }
     for (; i < n; ++i)
-        if (p[i] > best) { best = p[i]; at = i; }
-    return at;
+        if (p[i] > best) { best = p[i]; first = i; end = i + 1; }
+    if (end - first == 1) return first;
+    // Strict comparisons above keep the earliest block on a tie.
+    for (int j = first; j < end; j += vl) {
+        const vfloat32m4_t v = __riscv_vle32_v_f32m4(p + j, vl);
+        const long lane = __riscv_vfirst_m_b8(__riscv_vmfeq_vf_f32m4_b8(v, best, vl), vl);
+        if (lane >= 0) return j + static_cast<int>(lane);
+    }
+    __builtin_unreachable(); // The winning block contains best.
 }
 
 // Bilinear sampling of one line into a recognizer input, in fixed point (8

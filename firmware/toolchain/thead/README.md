@@ -27,6 +27,33 @@ core accepted the vector configuration and executed the control operations
 `vtype.vill` and cleared `vl`. XuanTie explicitly excludes the divided
 element extension (Zvediv) from XTheadVector. [XuanTie specification](https://github.com/XUANTIE-RV/thead-extension-spec/blob/master/xtheadvector.adoc)
 
+## Comparisons and lane compression
+
+The MangoPi MQ Pro benchmarks for the Allwinner D1 also report missing dot
+products and an illegal instruction for an overlapping `vmsgt.vx`. On NanoKVM
+PCIe, `th.vmsgt.vx v8,v8,a3` executed at LMUL=1 and raised `SIGILL` at
+LMUL=2, 4 and 8. With a separate destination (`v16`), all 16 combinations
+of SEW=8/16/32/64 and LMUL=1/2/4/8 produced the expected mask population.
+XTheadVector requires disjoint comparison destination and source groups when
+LMUL exceeds one. [MangoPi benchmarks](https://camel-cdr.github.io/rvv-bench-results/mangopi_mq_pro/index.html)
+and [XTheadVector register constraints](https://github.com/XUANTIE-RV/thead-extension-spec/blob/master/xtheadvector.adoc)
+
+For `th.vcompress.vm`, increasing LMUL costs more per input byte on the SG2002.
+An e8 loop selected alternating byte lanes at full VL. It issued 32 identical
+instructions per branch, with operands in registers. The table gives median
+thread CPU time over 11 runs of 96,000 instructions each. The PCIe CPU reported
+1 GHz before and after the run.
+
+| LMUL | Input bytes per instruction | ns per instruction |
+|---:|---:|---:|
+| 1 | 16 | 4.02 |
+| 2 | 32 | 10.02 |
+| 4 | 64 | 36.29 |
+| 8 | 128 | 137.06 |
+
+These timings describe lane selection in registers. End-to-end codecs also pay
+for mask construction, loads, stores and tail handling.
+
 ## Compiler limits
 
 GCC 16.2 supports explicit XTheadVector assembly/intrinsics but disables its

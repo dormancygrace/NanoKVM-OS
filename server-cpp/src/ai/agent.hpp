@@ -53,8 +53,8 @@ struct Link {
 // The platform: devices as the service uses them (the server's in routes.cpp).
 struct Platform {
 	HidSink *hid = nullptr;
-	// One JPEG read: result as kvm_vision.h (0 a picture, 5 unchanged, < 0 none).
-	std::function<int(std::uint16_t width, std::uint16_t height, std::uint16_t quality, std::string &jpeg)> read_mjpeg;
+	// One full JPEG of the current screen, even when the stream skips unchanged frames.
+	std::function<int(std::uint16_t width, std::uint16_t height, std::uint16_t quality, std::string &jpeg)> read_screenshot;
 	// The stream settings: width, height and quality.
 	std::function<void(std::uint16_t &width, std::uint16_t &height, std::uint16_t &quality)> screen;
 	// A capture lease for a read; claim_fresh says whether the next picture must be dropped. Getting it can take

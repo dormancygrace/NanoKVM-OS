@@ -572,7 +572,7 @@ void setup_platform()
 {
 	auto &p = agent::platform();
 	p.hid = &gadget();
-	p.read_mjpeg = read_screenshot;
+	p.read_screenshot = read_screenshot;
 	p.screen = stream_size;
 	p.read_lease = [](const control::Cancel &cancel, std::optional<std::chrono::steady_clock::time_point> until) -> std::unique_ptr<agent::Platform::ReadLease> {
 		return ReadLease::acquire(&cancel, until);

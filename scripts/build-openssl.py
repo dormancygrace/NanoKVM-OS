@@ -8,11 +8,13 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tarfile
 
 from nanokvm_cpu_profile import flags, record
 
 ROOT = Path(__file__).resolve().parents[1]
+PROFILE = ROOT / 'firmware/crypto/openssl-c906/profile/openssl.gcda.tar.xz'
 # Not built: the FIPS provider (the runtime package never carried fips.so), kTLS (the kernel has no CONFIG_TLS) and
 # the AF_ALG, CryptoAPI and VIA PadLock engines (the kernel has no AF_ALG; the other two are empty on RISC-V). The
 # ENGINE API, loader_attic and the legacy provider stay: Alpine programs link the API, and the legacy provider has MD4,
@@ -32,7 +34,7 @@ def source_pin():
     return url, digest
 
 
-def build(archive, output, cross, jobs):
+def build(archive, output, cross, jobs, pgo='use', pgo_profile=None):
     url, digest = source_pin()
     if hashlib.sha256(archive.read_bytes()).hexdigest() != digest:
         raise ValueError('OpenSSL source checksum mismatch')
@@ -76,6 +78,29 @@ def build(archive, output, cross, jobs):
     # depending on unrelated layout changes; 0.5M once grouped).
     cflags.append('-ffunction-sections')
     order = ROOT / 'firmware/crypto/openssl-c906/hot-sections.ld'
+    ldflags_pgo = []
+    # The execution profile (pgo/README.md, component libs): recorded with the instrumented build (generate), used
+    # by default when the repository has one.
+    if pgo == 'use' and not (pgo_profile or PROFILE).is_file():
+        pgo = 'none'
+    if pgo == 'generate':
+        # Edge counters (no value profiles), written by each process at exit under /var/tmp/nkos-pgo/openssl.
+        pgo_flags = ['-fprofile-generate', '-fno-profile-values', '-fprofile-update=atomic',
+                     '-fprofile-dir=/var/tmp/nkos-pgo/openssl', '-fprofile-prefix-path=' + str(source)]
+        cflags += pgo_flags
+        ldflags_pgo = pgo_flags
+    elif pgo == 'use':
+        unpacked = output / 'profile'
+        unpacked.mkdir()
+        with tarfile.open(pgo_profile or PROFILE) as tar:
+            tar.extractall(unpacked, filter='data')
+        # Code the profile never ran is optimized for size. The functions keep their own sections (.text.NAME):
+        # hot-sections.ld still lays them out. The inlining the profile leads to makes GCC see a write before buf
+        # in a_int.c's twos_complement (c2i_ibuf never calls it with an empty buffer): a false positive.
+        cflags += ['-fprofile-use', '-fno-profile-values', '-fprofile-dir=' + str(unpacked),
+                   '-fprofile-prefix-path=' + str(source), '-fprofile-correction', '-fno-reorder-functions',
+                   '-Wmissing-profile', '-Wno-error=missing-profile', '-Wno-error=coverage-mismatch',
+                   '-Wno-error=stringop-overflow']
     record(output / 'cpu-profile.json', compiler, 'openssl', cflags)
     env = dict(os.environ)
     for key in ('CC', 'CXX', 'CPP', 'AR', 'RANLIB', 'CROSS_COMPILE', 'CFLAGS',
@@ -83,7 +108,7 @@ def build(archive, output, cross, jobs):
         env.pop(key, None)
     env.update(PATH=str(compiler.parent) + os.pathsep + env.get('PATH', ''),
                CC='gcc', AR='ar', RANLIB='ranlib', CFLAGS=' '.join(cflags),
-               LDFLAGS='-Wl,--as-needed,-O1,--sort-common,-z,relro,-z,now,--section-ordering-file=' + str(order),
+               LDFLAGS=' '.join(ldflags_pgo + ['-Wl,--as-needed,-O1,--sort-common,-z,relro,-z,now,--section-ordering-file=' + str(order)]),
                # Upstream release date; unrelated commits must not change libcrypto.
                SOURCE_DATE_EPOCH='1790640000')
     prefix = Path(cross).name
@@ -98,6 +123,12 @@ def build(archive, output, cross, jobs):
             subprocess.run(cmd, cwd=source, env=env, stdout=stream,
                            stderr=subprocess.STDOUT, check=True)
     check_hot_layout(order, [source / 'libcrypto.so.3', source / 'libssl.so.3'], str(cross) + 'nm')
+    if pgo == 'use':
+        sys.path.insert(0, str(ROOT / 'pgo'))
+        import profile_fit
+        used = pgo_profile or PROFILE
+        shown = str(used.relative_to(ROOT)) if used == PROFILE else str(used)
+        (output / 'profile-fit.json').write_text(json.dumps(profile_fit.fit('openssl', used, shown, [log])) + '\n')
     install = output / 'install'
     runtime = output / 'runtime'
     # Development and static artifacts are not part of this runtime package.
@@ -163,8 +194,13 @@ def main():
     p.add_argument('--output', required=True, type=Path)
     p.add_argument('--cross-prefix', required=True)
     p.add_argument('--jobs', type=int, default=4)
+    p.add_argument('--pgo', choices=('generate', 'use', 'none'), default='use',
+                   help='the execution profile: use the recorded one (default, when there is one), generate (the '
+                   'instrumented build that records one) or none')
+    p.add_argument('--pgo-profile', type=Path, help='a profile archive instead of the recorded one')
     a = p.parse_args()
-    print(build(a.archive.resolve(), a.output.resolve(), a.cross_prefix, a.jobs))
+    print(build(a.archive.resolve(), a.output.resolve(), a.cross_prefix, a.jobs, a.pgo,
+                a.pgo_profile.resolve() if a.pgo_profile else None))
 
 
 if __name__ == '__main__':

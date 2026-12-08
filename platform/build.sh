@@ -939,28 +939,15 @@ tools() {
         --output "$t/openssl" --cross-prefix "$cross" --jobs "$jobs"
     cp -a "$t/openssl/runtime" "$img/tools/openssl"
 
-    # zlib-ng as libz.so.1 for apk, curl and ssh (nanokvm-zlib replaces
-    # Alpine's zlib). Its chunked copies use misaligned words, which the C906
-    # handles in hardware; -mtune=thead-c906 already allows them, and
-    # -mno-strict-align states it for this library. The C906 has neither
-    # RVV 1.0 nor Zbc. Without XTheadVector, which GCC would use for
-    # inline copies, so that the many processes loading this library keep no
-    # vector state. platform/zlib-ng/*.patch: the hash table slides four entries
-    # at a time. CRC-32 uses slicing-by-8 for short inputs and for the tail
-    # of the small Chorba variant (platform/README.md).
-    # Without the runtime CPU dispatch: on the C906 every function is the
-    # generic one, called directly.
+    # zlib-ng as libz.so.1 for apk, curl and ssh (nanokvm-zlib replaces Alpine's zlib), with its recorded execution
+    # profile (scripts/build-zlib-ng.sh). platform/zlib-ng/*.patch: the hash table slides four entries at a time.
+    # CRC-32 uses slicing-by-8 for short inputs and for the tail of the small Chorba variant (platform/README.md).
     unpack_git zlib-ng . "$t/zlib-ng"
     apply_patches "$t/zlib-ng" "$here/zlib-ng"
-    NANOKVM_WERROR=0 "$host/cmake" -S "$t/zlib-ng" -B "$t/zlib-ng/build" -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=riscv64 \
-        -DCMAKE_C_COMPILER="${cross}gcc" -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS_RELEASE=-DNDEBUG \
-        -DCMAKE_C_FLAGS="${cpu_flags[*]/_xtheadvector/} -mno-strict-align -ffile-prefix-map=$t/zlib-ng=zlib-ng" \
-        -DZLIB_COMPAT=ON -DWITH_RVV=OFF -DWITH_RISCV_ZBC=OFF -DWITH_RUNTIME_CPU_DETECTION=OFF \
-        -DWITH_GTEST=OFF -DBUILD_TESTING=OFF
-    "$host/cmake" --build "$t/zlib-ng/build" -j "$jobs"
+    CROSS="$cross" CMAKE="$host/cmake" CPU_FLAGS="${cpu_flags[*]}" JOBS="$jobs" \
+        bash "$repo/scripts/build-zlib-ng.sh" "$t/zlib-ng" "$t/zlib-ng-out"
     mkdir -p "$img/tools/zlib-ng"
-    "${cross}strip" --strip-unneeded --remove-section=.comment --remove-section=.note \
-        -o "$img/tools/zlib-ng/libz.so.1.3.2.zlib-ng" "$t/zlib-ng/build/libz.so.1.3.2.zlib-ng"
+    cp "$t/zlib-ng-out/libz.so.1.3.2.zlib-ng" "$img/tools/zlib-ng/"
     # nanokvm-zlib provides zlib 1.3.2 and so:libz.so.1: it must export every
     # symbol, with its version node, that Alpine's libz.so.1.3.2 exports.
     "${cross}readelf" --dyn-syms -W "$img/tools/zlib-ng/libz.so.1.3.2.zlib-ng" |
@@ -971,23 +958,19 @@ tools() {
     cp "$t/zlib-ng/LICENSE.md" "$img/tools/zlib-ng/"
 
     # musl, the C library and dynamic linker of every dynamically linked program (nanokvm-musl replaces Alpine's
-    # musl): Alpine's runtime patches through 1.2.6-r7 (0001-0009) plus the C906 memory routines (0010).
-    # Use the rv64gc baseline and musl's own optimization profile.
+    # musl): Alpine's runtime patches through 1.2.6-r7 (0001-0009) plus the C906 memory routines (0010), with its
+    # recorded execution profile (scripts/build-musl.sh).
     local musl_archive musl_version
     musl_archive=$(lock musl | awk '{ print $2 }')
     musl_version=$(echo "${musl_archive##*/}" | sed -E 's/^musl-([0-9.]+)\.tar\.gz$/\1/')
-    rm -rf "$t/musl"
+    rm -rf "$t/musl" "$t/musl-out"
     mkdir -p "$t/musl"
     tar -xzf "$dl/${musl_archive##*/}" -C "$t/musl" --strip-components=1
     apply_patches "$t/musl" "$here/musl"
     echo "$musl_version" > "$t/musl/VERSION"
-    (cd "$t/musl" && CROSS_COMPILE="$cross" CC="${cross}gcc" \
-        CFLAGS="-march=rv64gc -mabi=lp64d -ffile-prefix-map=$t/musl=musl" \
-        LDFLAGS="-Wl,-soname,libc.musl-riscv64.so.1" NANOKVM_WERROR=0 ./configure --host=riscv64-linux-musl --prefix=/usr > /dev/null &&
-        make -j "$jobs" lib/libc.so > /dev/null)
+    CROSS="$cross" JOBS="$jobs" bash "$repo/scripts/build-musl.sh" "$t/musl" "$t/musl-out"
     mkdir -p "$img/tools/musl"
-    "${cross}strip" --strip-unneeded --remove-section=.comment --remove-section=.note \
-        -o "$img/tools/musl/ld-musl-riscv64.so.1" "$t/musl/lib/libc.so"
+    cp "$t/musl-out/ld-musl-riscv64.so.1" "$img/tools/musl/"
     # nanokvm-musl provides so:libc.musl-riscv64.so.1: it must define every dynamic symbol of Alpine's musl
     # (refresh the list, named after the release, with the pin).
     "${cross}readelf" --dyn-syms -W "$img/tools/musl/ld-musl-riscv64.so.1" |

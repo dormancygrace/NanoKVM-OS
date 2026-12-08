@@ -117,11 +117,13 @@ def factors(weights, totals):
     return {name: share / least for name, share in shares.items()}
 
 
-def merge_gcc(scenarios, weights, output):
-    """Merges the .gcda directories {name: dir} with weights {name: w} into the directory output."""
+def merge_gcc(scenarios, weights, output, seconds=None):
+    """Merges the .gcda directories {name: dir} with weights {name: w} into the directory output. seconds
+    ({name: s}): each scenario's counters per second of it instead of per its total (a library many programs use:
+    pgo/README.md, "Weights")."""
     gcov_tool = tool('gcc', 'gcov-tool')
     totals = {name: gcc_stats(d)['total'] for name, d in scenarios.items()}
-    scale = factors(weights, totals)
+    scale = factors(weights, seconds or totals)
     output = Path(output)
     if output.exists():
         shutil.rmtree(output)

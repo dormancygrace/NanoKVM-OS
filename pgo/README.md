@@ -10,6 +10,7 @@ the same weighting, the same record of how a profile was made, and the same chec
 | `server` | GCC (`.gcda`) | `server-cpp/profile/server.gcda.tar.xz` | `server-cpp/profile/manifest.json` | NanoKVM-Server, nkos-torrent (and libtransmission) |
 | `rustdesk` | LLVM (text) | `addons/rustdesk/pgo/nanokvm-rustdesk.proftext.xz` | `addons/rustdesk/pgo/manifest.json` | the RustDesk add-on's daemon |
 | `zeroclaw` | LLVM (text) | `firmware/alpine/packages/nanokvm-zeroclaw/zeroclaw.proftext.xz` | `.../nanokvm-zeroclaw/manifest.json` | the ZeroClaw add-on |
+| `libs` | GCC (`.gcda`), one profile per library | `platform/musl/profile/musl.gcda.tar.xz`, `firmware/crypto/openssl-c906/profile/openssl.gcda.tar.xz`, `platform/zlib-ng/profile/zlib.gcda.tar.xz` | `manifest.json` next to each | musl (every dynamically linked program), OpenSSL (libcrypto, libssl), zlib-ng |
 
 `pgo.py show COMPONENT` lists a component's scenarios, their weights and what each needs.
 
@@ -57,6 +58,11 @@ The weights in `components/*.py` are a judgement of normal use, written down onc
 
 A path that matters but gets a small weight is still optimized for speed where it ran: what the weight decides
 is how hot it is next to the rest.
+
+A library many programs share (`libs`) is weighted by time instead (`WEIGHTING = 'time'`): each scenario's
+counters per second it ran, times its weight. Brought to the same total, a scenario that barely touched OpenSSL
+(an MJPEG stream) would count as much as one that encrypted all the time (an SSH transfer); per second, each adds
+what the library really did in it.
 
 ## What a recording needs
 
@@ -160,3 +166,66 @@ they write counters, the files its scenarios change (`STATE`), and its scenarios
 with the component's service restarted; a component may replace that (`begin`, `before`, `after`, `end`, as
 `rustdesk` does). A scenario is a function that does the thing, checks that it happened and returns what it saw;
 the steps a browser tab can take are in `browser.js`, the USB host's in `hosts.py`.
+
+## The system libraries (`libs`)
+
+musl, OpenSSL and zlib-ng are built by `platform/build.sh` (`scripts/build-musl.sh`, `scripts/build-openssl.py`,
+`scripts/build-zlib-ng.sh`) with their committed profiles; each build writes `profile-fit.json`. Without a profile
+(or with `PGO=none`, `--pgo none`) each builds as before, byte for byte.
+
+**How they are recorded.** `pgo/build-libs.sh generate DIR` builds the three instrumented (counters under
+`/var/tmp/nkos-pgo/{musl,openssl,zlib}`, edge counters only: musl has no TLS block for value profiles; musl's
+startup code and `__tls_get_addr` stay uninstrumented). They never replace the device's libraries:
+`pgo/libs/with-libs` runs a program in a mount namespace of its own with them bound over the installed ones, the
+server's wrapper (bound over `/kvmapp/server/NanoKVM-Server`) runs the server that way, and with it everything
+the server starts. The scenarios:
+
+- the server's, with its weights, together 80 %: OpenSSL for HTTPS, WebSocket and WebRTC (DTLS, SRTP), musl for
+  everything; `torrent` needs `--seeder` (made by the server's instrumented build);
+- `openvpn-dco` and `openvpn-userspace`: OpenVPN in TLS mode (RSA-2048, tls-crypt, renegotiation every 20 s) with
+  a peer in a container on the recording computer; with DCO the data channel is in the kernel (`ovpn`) and OpenSSL
+  does the control channel, without it OpenSSL encrypts the data (AES-256-GCM); 24 MB each way;
+- `ssh`: ssh to a second sshd on 127.0.0.1:2222 (with the installed libraries: its sandboxed pre-authentication
+  process is killed by seccomp when instrumented code writes counters), 32 MB each way per cipher clients pick (ChaCha20-Poly1305,
+  AES-128/256-GCM, AES-128-CTR) and 16 MB of the device's files with compression (zlib deflate and inflate);
+- `tls`: curl against `openssl s_server`: RSA and ECDSA certificates, TLS 1.3 with each cipher and TLS 1.2, 32 MB
+  each and 40 short connections (handshakes);
+- `apk`: indexes and packages over HTTPS, signatures and checksums verified, contents unpacked (zlib inflate);
+- `sha`: SHA-256, SHA-1, SHA-512 and SHA-384 over 32 MB (image checks, torrent pieces, apk).
+
+The system scenarios stop the server while they run. Keys and certificates are made for each run and removed with
+it. Each process writes its counters when it exits normally: daemons are ended with SIGTERM, which they handle; a
+process that ends with `_exit` writes none. A child that forks and exits without exec writes its parent's counts again; the
+daemons here fork only to exec.
+
+zlib-ng is used on the device by apk, curl, ssh/sshd and the server (the developer archive, ACME); OpenVPN 2.7
+compresses with LZ4/LZO, not zlib.
+
+**What a recording needs** besides the device: for the OpenVPN scenarios, Docker on the recording computer with
+the peer image (`--vpn-docker`, the command that runs docker, e.g. `"wsl.exe -u root -e docker"` under WSL):
+
+```bash
+printf 'FROM alpine:3.24\nRUN apk add --no-cache openvpn\n' | docker build -t nkos-pgo-vpnpeer:1 -
+```
+
+The device must reach nothing for it: the peer connects to the device's UDP port 1194 (WSL's NAT passes only that
+direction). `apk` needs the device online (`--with internet`).
+
+```bash
+# 1. The instrumented libraries (TOOLCHAIN: buildroot-output/host of a platform build).
+TOOLCHAIN=~/build/main/buildroot-output/host pgo/build-libs.sh generate ~/build/libs-gen
+# 2. All scenarios (the server's need a browser tab, as for the server; --only/--skip and parts work the same).
+pgo/pgo.py record libs --ssh "ssh root@192.168.1.20" --address 192.168.1.20 --build ~/build/libs-gen \
+    --run ~/build/libs-run --vpn-docker "docker" --with internet [server options: --usb-host, --image-*, --seeder]
+# 3. One profile and manifest per library (scenarios that never ran a library are left out of its profile).
+GCOV_TOOL=~/build/main/buildroot-output/host/bin/riscv64-buildroot-linux-musl-gcov-tool \
+    pgo/pgo.py merge libs --run ~/build/libs-run
+# 4. The optimized libraries and the comparison (the profiles of step 3 are in the tree now).
+TOOLCHAIN=... pgo/build-libs.sh use ~/build/libs-use && TOOLCHAIN=... pgo/build-libs.sh none ~/build/libs-none
+pgo/pgo.py measure libs --ssh ... --address ... --build ~/build/libs-none --build ~/build/libs-use \
+    --only direct-h265,webrtc-h264,mjpeg,ssh,tls,openvpn-userspace --vpn-docker docker --rounds 3
+```
+
+OpenSSL's optimized build keeps each function in its own section (`-fno-reorder-functions`), so the hot-function
+layout (`hot-sections.ld`) still applies.
+

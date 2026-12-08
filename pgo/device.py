@@ -133,7 +133,11 @@ class Device:
             return
         quoted = ' '.join(shlex.quote(p) for p in self.saved_paths)
         data = self.saved_archive.read_bytes() if self.saved_archive else None
-        self.run(f'set -e; for p in {quoted}; do rm -rf "$p"; done' + ('; tar -xf - -C /' if data else ''), data=data)
+        # A mount point (a tmpfs directory) cannot be removed: its contents are. Either way the archive is unpacked
+        # after every path was cleared, so a failure leaves nothing half-restored unnoticed.
+        self.run(f'e=0; for p in {quoted}; do if mountpoint -q "$p" 2>/dev/null; then '
+                 f'find "$p" -mindepth 1 -maxdepth 1 -exec rm -rf {{}} + || e=1; else rm -rf "$p" || e=1; fi; done; '
+                 + ('tar -xf - -C / || e=1; ' if data else '') + 'exit $e', data=data)
         # Restored: the copy is no longer needed.
         shutil.rmtree(self.saved)
         self.saved = None

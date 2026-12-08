@@ -499,9 +499,8 @@ void sample_row(const Sampling &s, const uint8_t *plane, uint8_t *row) {
         const vint32m4_t bottom = __riscv_vmacc_vv_i32m4(__riscv_vsll_vx_i32m4(d, 8, vl), __riscv_vsub_vv_i32m4(e, d, vl), ax, vl);
         vint32m4_t v = __riscv_vmacc_vv_i32m4(__riscv_vsll_vx_i32m4(top, 8, vl), __riscv_vsub_vv_i32m4(bottom, top, vl), ay, vl);
         v = __riscv_vadd_vx_i32m4(v, 1 << 15, vl);
-        // Store the low byte of each e32 lane into the packed tensor row.
-        v = __riscv_vsra_vx_i32m4(v, 16, vl);
-        __riscv_th_vsb_v_i32m4(reinterpret_cast<int32_t *>(row + x), v, vl);
+        const vuint16m2_t v16 = __riscv_vnsrl_wx_u16m2(__riscv_vreinterpret_v_i32m4_u32m4(v), 16, vl);
+        __riscv_vse8_v_u8m1(row + x, __riscv_vnsrl_wx_u8m1(v16, 0, vl), vl);
         x += static_cast<int>(vl);
     }
 }

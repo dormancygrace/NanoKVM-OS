@@ -24,6 +24,7 @@ on:
       - platform/modules/hwcrypto/hwcrypto.h
       - firmware/cpu/go-crypto-c906/gen_ghash_table.py
       - scripts/build-zerotier-addon.py
+      - pgo/profile_fit.py
       - scripts/nanokvm_cpu_profile.py
       - platform/cpu-profile.json
       - scripts/addon_packages.py
@@ -68,7 +69,8 @@ jobs:
             git ls-files -s firmware/alpine/packages/nanokvm-zerotier scripts/build-zerotier-addon.py \
               scripts/nanokvm_cpu_profile.py scripts/addon_packages.py scripts/pages_store.py \
               scripts/next-addon-revision.py platform/modules/hwcrypto/hwcrypto.h \
-              firmware/cpu/go-crypto-c906/gen_ghash_table.py .github/workflows/zerotier.yml .github/actions/prepare-build
+              firmware/cpu/go-crypto-c906/gen_ghash_table.py pgo/profile_fit.py .github/workflows/zerotier.yml \
+              .github/actions/prepare-build
           )
           git worktree add -q --detach "$RUNNER_TEMP/base" "$BASE"
           fingerprint "$GITHUB_WORKSPACE" head > "$RUNNER_TEMP/head.inputs"

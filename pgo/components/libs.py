@@ -228,7 +228,7 @@ def ssh(c):
     return {'megabytes': sum(2 * sizes[r[0]] for r in runs) >> 20, 'transfers': len(runs)}
 
 
-def openvpn(dco):
+def openvpn(dco, use_libs=True):
     def run(c):
         """OpenVPN in TLS mode between the device and a peer in a container on this computer (--vpn-docker): the
         device waits, the peer connects (WSL's NAT lets only that direction through). RSA-2048 certificates,
@@ -251,7 +251,7 @@ def openvpn(dco):
                   f'--reneg-sec 20 --tun-mtu 1300 --verb 3')
         bg(c, 'openvpn', f'openvpn {common} --lport 1194 --float --tls-server --dh none --ca ca.crt '
                          f'--cert vpnserver.crt --key vpnserver.key --tls-crypt tc.key --remote-cert-tls client '
-                         f'--ifconfig {VPN_NET[0]} {VPN_NET[1]}' + ('' if dco else ' --disable-dco'))
+                         f'--ifconfig {VPN_NET[0]} {VPN_NET[1]}' + ('' if dco else ' --disable-dco'), libs=use_libs)
         subprocess.run(docker + ['rm', '-f', VPN_CONTAINER], capture_output=True)
         subprocess.run(docker + ['run', '-d', '--name', VPN_CONTAINER, '--cap-add', 'NET_ADMIN', '--device',
                                  '/dev/net/tun', '-v', f'{d}:/v:ro', VPN_IMAGE, 'openvpn', *common.split(),

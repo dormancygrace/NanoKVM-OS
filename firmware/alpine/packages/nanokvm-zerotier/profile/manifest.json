@@ -1,0 +1,37 @@
+{
+  "component": "zerotier",
+  "kind": "gcc",
+  "profile": "zerotier.gcda.tar.xz",
+  "weighting": "time",
+  "recorded": {
+    "source": "23abac357fa029b9904881e0376cb8b0c939efaa",
+    "source_dirty": true,
+    "build": {
+      "/var/tmp/nkos-pgo-stage/zt/zerotier-one": "1b62e98763c80c07090e4f38b9f3ab03fc6d8b89a4bb081c02d3d702c1eca41c"
+    },
+    "scenarios": {
+      "idle": {
+        "weight": 30,
+        "seconds": 90.0,
+        "counts": 623389069,
+        "scale": 1.025
+      },
+      "small": {
+        "weight": 20,
+        "seconds": 61.5,
+        "counts": 35426190,
+        "scale": 1.0
+      },
+      "transfer": {
+        "weight": 50,
+        "seconds": 26.5,
+        "counts": 47925323,
+        "scale": 5.801887
+      }
+    },
+    "not_recorded": [],
+    "functions": 4746,
+    "functions_ran": 1842,
+    "sha256": "2507693381d67275863167bf15b6f6caf7644d360748a31b22dcaba7a8e20cfc"
+  }
+}

@@ -5,7 +5,7 @@ import importlib
 from dataclasses import dataclass, field
 from typing import Callable
 
-NAMES = ('server', 'rustdesk', 'zeroclaw', 'libs')
+NAMES = ('server', 'rustdesk', 'zeroclaw', 'libs', 'kmods', 'zerotier')
 
 
 @dataclass

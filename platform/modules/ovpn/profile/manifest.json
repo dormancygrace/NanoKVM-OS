@@ -1,0 +1,33 @@
+{
+  "component": "kmods/ovpn",
+  "kind": "gcc",
+  "profile": "ovpn.gcda.tar.xz",
+  "weighting": "time",
+  "recorded": {
+    "source": "23abac357fa029b9904881e0376cb8b0c939efaa",
+    "source_dirty": true,
+    "build": {
+      "/var/tmp/nkos-pgo-stage/kmods/aic8800_bsp.ko": "5eaba4c1f6a558a35f11232b916d85c0e4792630fce2ecbaacac4ff3be91b4c1",
+      "/var/tmp/nkos-pgo-stage/kmods/aic8800_fdrv.ko": "475e5662691736fb1cdff86fec96c2c6f1a1cbf7f9130a348626cf00fd6cae60",
+      "/var/tmp/nkos-pgo-stage/kmods/ovpn.ko": "e4a3039c7dca43be7b5fd76c5b97add5c21893a1187f32a60b59321e045a78b3"
+    },
+    "scenarios": {
+      "openvpn-dco": {
+        "weight": 25,
+        "seconds": 34.2,
+        "counts": 5530581,
+        "scale": 1.0
+      }
+    },
+    "not_recorded": [
+      "direct-h265",
+      "webrtc-h264",
+      "mjpeg",
+      "ssh-transfer",
+      "idle"
+    ],
+    "functions": 204,
+    "functions_ran": 118,
+    "sha256": "143b16df9e844886d93c064b937a674dec988ee365a2503fd63e9e8302163915"
+  }
+}

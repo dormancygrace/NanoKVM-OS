@@ -418,6 +418,19 @@ osdrv_source() {
     apply_patches "$dest" "$here/modules/osdrv"
 }
 
+# profile-fit.json of each profiled module part, from its build log (pgo.py fit reads them).
+kmod_profile_fit() {
+    local part rel log
+    for part in $KMOD_PGO_PARTS; do
+        case $part in
+        aic8800) rel=platform/modules/aic8800/profile/aic8800.gcda.tar.xz log=$m/wifi.log ;;
+        ovpn) rel=platform/modules/ovpn/profile/ovpn.gcda.tar.xz log=$m/ovpn.log ;;
+        esac
+        mkdir -p "$m/profile-fit/$part"
+        python3 "$repo/pgo/profile_fit.py" "$part" "$repo/$rel" "$rel" "$log" > "$m/profile-fit/$part/profile-fit.json"
+    done
+}
+
 modules() {
     local m=$out/modules src name module symbols=() maps target
     rm -rf "$m" "${img:?}/lib"
@@ -433,6 +446,12 @@ modules() {
     unpack_git sipeed-sdk osdrv/extdrv/wireless/rtl8733bs "$m/rtl8733bs"
     apply_patches "$src/wifi" "$here/modules/aic8800"
     apply_patches "$m/rtl8733bs" "$here/modules/rtl8733bs"
+    # OpenVPN's data channel offload, built here (not in the kernel tree) to take its execution profile; the kernel
+    # keeps CONFIG_OVPN=m, which exports the symbols it uses, and its own ovpn.ko is left out of the image.
+    cp -r "$ksrc/drivers/net/ovpn" "$src/ovpn"
+    # The Wi-Fi driver and ovpn with their recorded execution profiles (pgo/README.md, component kmods).
+    . "$repo/pgo/kmod/pgo-flags.sh"
+    kmod_pgo use "$src" "$m/profile" "$repo"
 
     # __FILE__ is kept in stripped modules; map paths as the v2.0 build did.
     maps="-ffile-prefix-map=$ksrc=./linux -ffile-prefix-map=$kbuild=./linux-build -ffile-prefix-map=$src=./modules -ffile-prefix-map=$bo=./toolchain"
@@ -447,7 +466,10 @@ modules() {
         build "$module" CVIARCH=CV181X CVIARCH_L=cv181x "KBUILD_EXTRA_SYMBOLS=${symbols[*]}"
         symbols+=("$module/Module.symvers")
     done
-    build "$src/wifi" CONFIG_PLATFORM_UBUNTU=n CONFIG_SDIO_BT=y CONFIG_AIC8800_BTLPM_SUPPORT=n CONFIG_USE_FW_REQUEST=y
+    build "$src/wifi" CONFIG_PLATFORM_UBUNTU=n CONFIG_SDIO_BT=y CONFIG_AIC8800_BTLPM_SUPPORT=n CONFIG_USE_FW_REQUEST=y \
+        > "$m/wifi.log" 2>&1 || { cat "$m/wifi.log" >&2; exit 1; }
+    build "$src/ovpn" CONFIG_OVPN=m > "$m/ovpn.log" 2>&1 || { cat "$m/ovpn.log" >&2; exit 1; }
+    kmod_profile_fit
     build "$src/c906l" "C906L_FW=$src/c906l/c906l.bin"
     build "$src/aes"
     build "$src/aximon"
@@ -463,13 +485,14 @@ modules() {
     # Out-of-tree modules can be rebuilt from modules_prepare + Module.symvers.
     mkdir -p "$img/lib"
     cp -a "$out/component-support/kernel/modules/lib/." "$img/lib/"
+    rm -r "$img/lib/modules/$release/kernel/drivers/net/ovpn"
     mkdir -p "$img/lib/modules/$release/extra"
     while IFS= read -r -d '' module; do
         target=$img/lib/modules/$release/extra/${module##*/}
         [ ! -e "$target" ] || { echo "Duplicate module name: $target" >&2; exit 1; }
         cp "$module" "$target"
         "${cross}strip" --strip-debug "$target"
-    done < <(find "$src/osdrv/interdrv" "$src/wifi" "$src/c906l" "$src/aes" "$src/aximon" "$m/rtl8733bs" -name '*.ko' -print0)
+    done < <(find "$src/osdrv/interdrv" "$src/wifi" "$src/ovpn" "$src/c906l" "$src/aes" "$src/aximon" "$m/rtl8733bs" -name '*.ko' -print0)
     # Name every module in sorted order; a directory scan would make the
     # order of the modules.* indexes depend on the file system.
     local mods=$img/lib/modules/$release list

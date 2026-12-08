@@ -30,6 +30,8 @@ PKG = ROOT / 'firmware/alpine/packages/nanokvm-zerotier'
 NAME = 'nanokvm-zerotier'
 HWCRYPTO_HEADER = Path('platform/modules/hwcrypto/hwcrypto.h')
 GHASH_GENERATOR = Path('firmware/cpu/go-crypto-c906/gen_ghash_table.py')
+# The recorded execution profile (pgo/README.md, component zerotier).
+PROFILE = PKG / 'profile/zerotier.gcda.tar.xz'
 
 # Code under ext/ that the agent may compile in or include, with its license
 # file and SPDX identifier. An ext/ directory that a build uses and that is
@@ -117,8 +119,9 @@ def used_ext(tree):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--cc', type=Path, required=True, help='riscv64 musl GCC (its g++ and strip are used too)')
-    parser.add_argument('--apk', type=Path, required=True,
-                        help='host apk-tools 3 with mkpkg, run as root or under fakeroot (dynamically linked)')
+    parser.add_argument('--apk', type=Path,
+                        help='host apk-tools 3 with mkpkg, run as root or under fakeroot (dynamically linked); '
+                        'not needed with --pgo generate')
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--archive', type=Path, help='the upstream archive, instead of downloading it')
     parser.add_argument('--package-revision', type=int, help='package revision; defaults to the recipe')
@@ -126,7 +129,21 @@ def main():
     parser.add_argument('--selftest', type=Path,
                         help="also build ZeroTier's selftest program (make selftest) and write it here, for the checks")
     parser.add_argument('-j', '--jobs', type=int, default=os.cpu_count() or 1)
+    parser.add_argument('--pgo', choices=('generate', 'use', 'none'), default='use',
+                        help='use (default): with the recorded execution profile when the repository has one; '
+                        'generate: only the instrumented agent, OUTPUT/zerotier-one, for pgo.py record zerotier '
+                        '(no package); none: without a profile')
+    parser.add_argument('--pgo-profile', type=Path, help='a profile archive instead of the recorded one')
+    parser.add_argument('--agent-only', action='store_true',
+                        help='only the agent, OUTPUT/zerotier-one (and profile-fit.json), no package: for pgo.py '
+                        'measure zerotier')
     args = parser.parse_args()
+    if args.pgo == 'generate':
+        args.agent_only = True
+    if not args.agent_only and not args.apk:
+        parser.error('--apk is needed to make the package')
+    if args.pgo == 'use' and not (args.pgo_profile or PROFILE).is_file():
+        args.pgo = 'none'
     if args.source_url and not args.source_url.startswith('https://'):
         parser.error('--source-url must be an HTTPS URL')
     if args.package_revision is not None and args.package_revision < 0:
@@ -134,10 +151,10 @@ def main():
 
     text, version, revision, ztver, archive_name, sums, depends = recipe()
     digest = sums[archive_name]
-    apk = args.apk.resolve()
+    apk = args.apk.resolve() if args.apk else None
     # Before the build: under fakeroot, a static apk-tools would record the
     # build account as the owner of every file.
-    if os.environ.get('FAKEROOTKEY') and static_elf(apk):
+    if apk and os.environ.get('FAKEROOTKEY') and static_elf(apk):
         parser.error(f'{apk} is statically linked, so fakeroot cannot give it root:root files; '
                      'run apk as root (the workflow runs it in a container) or use a dynamically linked apk-tools')
     if args.package_revision is not None:
@@ -155,7 +172,7 @@ def main():
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     apkfile = output / f'{NAME}-{package_version}.apk'
-    if apkfile.exists():
+    if not args.agent_only and apkfile.exists():
         raise SystemExit(f'refusing to overwrite artifact: {apkfile}')
 
     work = ROOT / 'work/zerotier-dist'
@@ -198,6 +215,23 @@ def main():
     # Use the same scalar C906 compiler profile as OpenSSL.
     cflags = flags('openssl') + ['-g0', '-fstack-protector-strong', '-MD']
     ldflags = ['-pie', '-Wl,-z,relro,-z,now', '-Wl,-z,noexecstack', '-Wl,--as-needed']
+    # The execution profile: edge counters only, written by the agent at its exit (SIGTERM: it ends normally) under
+    # /var/tmp/nkos-pgo/zerotier, each object's named by its path in the source tree.
+    if args.pgo == 'generate':
+        # (The counters change what GCC's flow warnings see: Bond.cpp's role "may be used uninitialized".)
+        pgo_flags = ['-fprofile-generate', '-fno-profile-values', '-fprofile-update=atomic',
+                     '-fprofile-dir=/var/tmp/nkos-pgo/zerotier', f'-fprofile-prefix-path={tree}',
+                     '-Wno-error=maybe-uninitialized']
+        cflags += pgo_flags
+        ldflags += pgo_flags
+    elif args.pgo == 'use':
+        unpacked = root / 'profile'
+        unpacked.mkdir()
+        with tarfile.open(args.pgo_profile or PROFILE) as tar:
+            tar.extractall(unpacked, filter='data')
+        cflags += ['-fprofile-use', '-fno-profile-values', f'-fprofile-dir={unpacked}',
+                   f'-fprofile-prefix-path={tree}', '-fprofile-correction', '-Wmissing-profile',
+                   '-Wno-error=missing-profile', '-Wno-error=coverage-mismatch']
     env = {k: v for k, v in os.environ.items() if k not in ('CFLAGS', 'CXXFLAGS', 'LDFLAGS', 'DEFS')}
     make = ['make', f'-j{args.jobs}', f'CC={cc}', f'CXX={cxx}', f'STRIP={strip}',
             'CFLAGS=' + ' '.join(cflags), 'CXXFLAGS=' + ' '.join(cflags), 'LDFLAGS=' + ' '.join(ldflags),
@@ -209,6 +243,18 @@ def main():
             subprocess.run(make + ['selftest'], cwd=tree, env=env, check=True, stdout=log, stderr=subprocess.STDOUT)
     binary = tree / 'zerotier-one'
     subprocess.run([strip, '--strip-unneeded', str(binary)], check=True)
+    if args.pgo == 'use':
+        sys.path.insert(0, str(ROOT / 'pgo'))
+        import profile_fit
+        used = args.pgo_profile or PROFILE
+        shown = str(used.relative_to(ROOT)) if used == PROFILE else str(used)
+        (output / 'profile-fit.json').write_text(
+            json.dumps(profile_fit.fit('zerotier', used, shown, [work / 'build.log'])) + '\n')
+    if args.agent_only:
+        shutil.copyfile(binary, output / 'zerotier-one')
+        (output / 'zerotier-one').chmod(0o755)
+        print(output / 'zerotier-one')
+        return
     if args.selftest:
         selftest = args.selftest.resolve()
         selftest.parent.mkdir(parents=True, exist_ok=True)

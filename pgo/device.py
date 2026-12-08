@@ -30,6 +30,17 @@ while [ ! -e samples.stop ] && [ -e sampler.sh ]; do
   t=$(cut -d' ' -f1 /proc/uptime)
   for n in $names; do
     tk=0; rs=0; an=0; fi=0
+    case $n in
+    # The whole system: busy time (user, nice, system, irq, softirq) of all CPUs, no memory.
+    system) set -- $(head -1 /proc/stat); echo "$t $n $(($2 + $3 + $4 + $7 + $8)) 0 0 0"; continue ;;
+    # Kernel threads (pidof does not find them) whose name starts with what follows "kthread:".
+    kthread:*)
+      for s in /proc/[0-9]*/stat; do
+        read -r c < "${s%stat}comm" 2>/dev/null || continue
+        case $c in "${n#kthread:}"*) set -- $(cut -d' ' -f14,15 "$s" 2>/dev/null) 0 0; tk=$((tk + $1 + $2)) ;; esac
+      done
+      echo "$t $n $tk 0 0 0"; continue ;;
+    esac
     for p in $(pidof "$n"); do
       set -- $(cut -d' ' -f14,15 /proc/$p/stat 2>/dev/null) 0 0
       tk=$((tk + $1 + $2))

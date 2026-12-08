@@ -27,7 +27,7 @@ SDK_INDEPENDENT = {"web", "firmware"}
 COMPONENTS = {
     'kernel': (['platform/kernel', 'scripts/kernel-hot-text/check.py', 'scripts/kernel-hot-text/hotlist.py'], ['linux'], [],
                ['images/Image', 'component-support/kernel']),
-    'modules': (['platform/modules', 'scripts/build-c906l-firmware.py'],
+    'modules': (['platform/modules', 'scripts/build-c906l-firmware.py', 'pgo/kmod', 'pgo/profile_fit.py'],
                 ['osdrv', 'aic8800', 'sipeed-sdk', 'opus'], ['kernel'],
                 ['images/lib']),
     'uboot': (['platform/uboot'], ['u-boot'], [], ['images/u-boot.bin', 'uboot/src/Licenses']),

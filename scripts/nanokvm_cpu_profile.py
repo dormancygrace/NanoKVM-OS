@@ -10,7 +10,9 @@ import json
 import os
 from pathlib import Path
 import shlex
+import shutil
 import subprocess
+import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PROFILE_FILE = ROOT / 'platform/cpu-profile.json'
@@ -84,6 +86,28 @@ def validate_flags(actual, kind='userspace'):
         raise ValueError(f'{kind}: LTO is outside the GCC production profile')
     if forbidden.intersection(actual):
         raise ValueError(f'{kind}: contradictory compiler options')
+
+
+def profile_use(archive, source):
+    """Place each counter beside its object so GCC finds it from any build root."""
+    root = Path(source).resolve()
+    with tarfile.open(archive) as tar:
+        for member in tar:
+            if member.isdir() and member.name == '.':
+                continue
+            name = member.name.removeprefix('./')
+            parts = name.split('#')
+            if (not member.isfile() or not name.endswith('.gcda') or '/' in name
+                    or any(part in ('', '.', '..') for part in parts)):
+                raise ValueError(f'Invalid profile member: {member.name}')
+            target = root.joinpath(*parts)
+            if not target.parent.resolve().is_relative_to(root):
+                raise ValueError(f'Profile member outside the source tree: {member.name}')
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with tar.extractfile(member) as counters, target.open('xb') as output:
+                shutil.copyfileobj(counters, output)
+    # GCC enables loop vectorization with -fprofile-use, even after -fno-tree-vectorize.
+    return ['-fprofile-use', '-fno-tree-loop-vectorize']
 
 
 def record(output, compiler, kind='userspace', effective_flags=None):

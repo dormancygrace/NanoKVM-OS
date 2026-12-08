@@ -1,0 +1,70 @@
+{
+  "component": "kmods/aic8800",
+  "kind": "gcc",
+  "profile": "aic8800.gcda.tar.xz",
+  "weighting": "time",
+  "recorded": {
+    "source": "d736e3cf1cc3ef659193fe39a4c45f2b120effb3",
+    "source_dirty": true,
+    "build": {
+      "/var/tmp/nkos-pgo-stage/kmods/aic8800_bsp.ko": "dfe6fee93e19286b50786651248d6190dff33ab43f1e48414fa7e8b9095228be",
+      "/var/tmp/nkos-pgo-stage/kmods/aic8800_fdrv.ko": "a3e38cf5444ea445cf57c863a1c22fad20bc67b28ef2f5452a206ef338792dac",
+      "/var/tmp/nkos-pgo-stage/kmods/ovpn.ko": "ba6745f18313b886967010aef2f12083bb9daabf1d7cd2c4d52c3c6d8a203967",
+      "/var/tmp/nkos-pgo-stage/kmods/usb_f_uvc.ko": "3656228e726c8353543a56ffa49671cbac9b4322ce7064c3858d3229600d2451"
+    },
+    "scenarios": {
+      "direct-h265": {
+        "weight": 30,
+        "seconds": 60.1,
+        "counts": 24563486,
+        "scale": 7.637271
+      },
+      "idle": {
+        "weight": 10,
+        "seconds": 60.0,
+        "counts": 14493913,
+        "scale": 2.55
+      },
+      "mjpeg": {
+        "weight": 5,
+        "seconds": 45.0,
+        "counts": 27174874,
+        "scale": 1.7
+      },
+      "openvpn-dco": {
+        "weight": 25,
+        "seconds": 35.9,
+        "counts": 14585116,
+        "scale": 10.654596
+      },
+      "ssh-transfer": {
+        "weight": 15,
+        "seconds": 42.6,
+        "counts": 20387191,
+        "scale": 5.387324
+      },
+      "webcam-1080p": {
+        "weight": 4,
+        "seconds": 61.2,
+        "counts": 9100064,
+        "scale": 1.0
+      },
+      "webcam-720p": {
+        "weight": 8,
+        "seconds": 61.3,
+        "counts": 8670633,
+        "scale": 1.996737
+      },
+      "webrtc-h264": {
+        "weight": 15,
+        "seconds": 60.2,
+        "counts": 33158122,
+        "scale": 3.812292
+      }
+    },
+    "not_recorded": [],
+    "functions": 778,
+    "functions_ran": 89,
+    "sha256": "ab0764044c1c19cd50d490c3557acec0150b2de539d6758bb67c798f08742fcd"
+  }
+}

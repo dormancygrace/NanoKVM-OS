@@ -1,0 +1,4 @@
+#!/bin/sh
+# Bound over /kvmapp/server/NanoKVM-Server while the libraries are recorded or measured: the installed server, and
+# everything it starts, with the libraries of the run (with-libs).
+exec /var/tmp/nkos-pgo-stage/libs/with-libs --unmount /kvmapp/server/NanoKVM-Server /kvmapp/server/NanoKVM-Server "$@"

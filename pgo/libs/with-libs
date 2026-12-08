@@ -1,0 +1,18 @@
+#!/bin/sh
+# with-libs [--unmount PATH] COMMAND [ARG...]: COMMAND with the libraries next to this file (musl, OpenSSL, zlib-ng)
+# bound over the installed ones, in a mount namespace of its own: nothing outside it sees them (pgo/README.md,
+# component libs). --unmount: first unmount PATH in that namespace (the server's wrapper, bound over the server).
+if [ "$NKOS_PGO_WITH_LIBS" != in ]; then
+    NKOS_PGO_WITH_LIBS=in exec unshare -m --propagation private "$0" "$@"
+fi
+unset NKOS_PGO_WITH_LIBS
+here=${0%/*}
+if [ "$1" = --unmount ]; then
+    umount "$2" || exit 1
+    shift 2
+fi
+for p in ld-musl-riscv64.so.1:/lib/ld-musl-riscv64.so.1 libcrypto.so.3:/usr/lib/libcrypto.so.3 \
+         libssl.so.3:/usr/lib/libssl.so.3 libz.so.1.3.2.zlib-ng:/usr/lib/libz.so.1.3.2.zlib-ng; do
+    mount --bind "$here/${p%%:*}" "${p#*:}" || exit 1
+done
+exec "$@"

@@ -15,9 +15,13 @@ pointer and plays into the sound card. Two kinds:
 Input goes to the host: the ssh host's console is switched to a terminal that discards what is typed.
 """
 
+import os
+import re
 import shlex
+import shutil
 import subprocess
 import time
+import uuid
 
 TONE_PS1 = r'''
 param([int]$Seconds = 10)
@@ -149,24 +153,56 @@ class SshHost:
 
 
 class WindowsHost:
-    """The Windows computer under this WSL: plays a tone into the NanoKVM's sound card."""
+    """The Windows computer under this WSL: plays a tone into the NanoKVM's sound card and, with ffmpeg (NKOS_PGO_FFMPEG:
+    the Windows ffmpeg.exe as a WSL path, or ffmpeg.exe on PATH), reads the NanoKVM's USB webcam over DirectShow."""
     name = 'windows'
-    can = frozenset({'audio'})
+
+    def __init__(self):
+        self.ffmpeg = os.environ.get('NKOS_PGO_FFMPEG') or shutil.which('ffmpeg.exe')
+        self.can = frozenset({'audio'} | ({'webcam'} if self.ffmpeg else set()))
 
     def describe(self):
-        return 'this Windows computer (audio)'
+        return 'this Windows computer (audio' + (', webcam' if self.ffmpeg else '') + ')'
+
+    @staticmethod
+    def _temp_file(what, suffix):
+        """A new file name of this call's own in the Windows temporary directory: (WSL path, Windows path)."""
+        temp = subprocess.run(['powershell.exe', '-NoProfile', '-Command', '$env:TEMP'], capture_output=True,
+                              text=True, check=True).stdout.strip()
+        windows = f'{temp}\\nkos-pgo-{what}-{uuid.uuid4().hex}{suffix}'
+        return subprocess.run(['wslpath', windows], capture_output=True, text=True, check=True).stdout.strip(), windows
+
+    def read_camera(self, size, fps, secs, codec='mjpeg', name='NanoKVM Camera'):
+        """Opens the camera like an application does and reads it for secs: {'frames', 'bytes'} (the stream is copied
+        to a file of this call's own in the Windows temporary directory, measured and removed). An ffmpeg that fails
+        fails the reading, whatever frame counts it printed."""
+        unix, out = self._temp_file('camera', '.bin')
+        try:
+            # -n: never write over a file (the name is this call's own).
+            r = subprocess.run([self.ffmpeg, '-hide_banner', '-f', 'dshow', '-video_size', size, '-framerate', str(fps),
+                                '-vcodec', codec, '-rtbufsize', '64M', '-i', f'video={name}', '-t', str(secs),
+                                '-c', 'copy', '-f', 'mjpeg' if codec == 'mjpeg' else 'h264', '-n', out],
+                               capture_output=True, text=True, timeout=secs + 60)
+            frames = re.findall(r'frame=\s*(\d+)', r.stderr.replace('\r', '\n'))
+            size_bytes = os.path.getsize(unix) if os.path.exists(unix) else 0
+        finally:
+            if os.path.exists(unix):
+                os.remove(unix)
+        if r.returncode != 0:
+            raise RuntimeError(f'{name}: ffmpeg failed ({r.returncode}): ' + r.stderr.strip()[-300:])
+        if not frames:
+            raise RuntimeError(f'{name}: ffmpeg read nothing: ' + r.stderr.strip()[-300:])
+        return {'frames': int(frames[-1]), 'bytes': size_bytes}
 
     def play_audio(self, secs):
-        script = subprocess.run(['powershell.exe', '-NoProfile', '-Command', '$env:TEMP'], capture_output=True,
-                                text=True, check=True).stdout.strip() + '\\nkos-pgo-tone.ps1'
-        unix = subprocess.run(['wslpath', script], capture_output=True, text=True, check=True).stdout.strip()
-        with open(unix, 'w') as f:
+        unix, script = self._temp_file('tone', '.ps1')
+        with open(unix, 'x') as f:
             f.write(TONE_PS1)
         try:
             out = subprocess.run(['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script,
                                   '-Seconds', str(int(secs))], capture_output=True, text=True, timeout=secs + 120)
         finally:
-            subprocess.run(['rm', '-f', unix])
+            os.remove(unix)
         if 'played' not in out.stdout:
             raise RuntimeError('windows audio: ' + (out.stdout + out.stderr).strip()[-300:])
 

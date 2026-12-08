@@ -10,6 +10,9 @@ the same weighting, the same record of how a profile was made, and the same chec
 | `server` | GCC (`.gcda`) | `server-cpp/profile/server.gcda.tar.xz` | `server-cpp/profile/manifest.json` | NanoKVM-Server, nkos-torrent (and libtransmission) |
 | `rustdesk` | LLVM (text) | `addons/rustdesk/pgo/nanokvm-rustdesk.proftext.xz` | `addons/rustdesk/pgo/manifest.json` | the RustDesk add-on's daemon |
 | `zeroclaw` | LLVM (text) | `firmware/alpine/packages/nanokvm-zeroclaw/zeroclaw.proftext.xz` | `.../nanokvm-zeroclaw/manifest.json` | the ZeroClaw add-on |
+| `libs` | GCC (`.gcda`), one profile per library | `platform/musl/profile/musl.gcda.tar.xz`, `firmware/crypto/openssl-c906/profile/openssl.gcda.tar.xz`, `platform/zlib-ng/profile/zlib.gcda.tar.xz` | `manifest.json` next to each | musl (every dynamically linked program), OpenSSL (libcrypto, libssl), zlib-ng |
+| `kmods` | GCC (`.gcda`), one profile per part | `platform/modules/aic8800/profile/aic8800.gcda.tar.xz`, `platform/modules/ovpn/profile/ovpn.gcda.tar.xz`, `platform/modules/uvc/profile/uvc.gcda.tar.xz` | `manifest.json` next to each | kernel modules: the Wi-Fi driver (aic8800_bsp, aic8800_fdrv), OpenVPN's data channel offload (ovpn), the USB webcam function (usb_f_uvc) |
+| `zerotier` | GCC (`.gcda`) | `firmware/alpine/packages/nanokvm-zerotier/profile/zerotier.gcda.tar.xz` | `manifest.json` next to it | the ZeroTier add-on's agent (zerotier-one) |
 
 `pgo.py show COMPONENT` lists a component's scenarios, their weights and what each needs.
 
@@ -57,6 +60,11 @@ The weights in `components/*.py` are a judgement of normal use, written down onc
 
 A path that matters but gets a small weight is still optimized for speed where it ran: what the weight decides
 is how hot it is next to the rest.
+
+A library many programs share (`libs`) is weighted by time instead (`WEIGHTING = 'time'`): each scenario's
+counters per second it ran, times its weight. Brought to the same total, a scenario that barely touched OpenSSL
+(an MJPEG stream) would count as much as one that encrypted all the time (an SSH transfer); per second, each adds
+what the library really did in it.
 
 ## What a recording needs
 
@@ -160,3 +168,197 @@ they write counters, the files its scenarios change (`STATE`), and its scenarios
 with the component's service restarted; a component may replace that (`begin`, `before`, `after`, `end`, as
 `rustdesk` does). A scenario is a function that does the thing, checks that it happened and returns what it saw;
 the steps a browser tab can take are in `browser.js`, the USB host's in `hosts.py`.
+
+## The system libraries (`libs`)
+
+musl, OpenSSL and zlib-ng are built by `platform/build.sh` (`scripts/build-musl.sh`, `scripts/build-openssl.py`,
+`scripts/build-zlib-ng.sh`) with their committed profiles; each build writes `profile-fit.json`. Without a profile
+(or with `PGO=none`, `--pgo none`) each builds as before, byte for byte.
+
+**How they are recorded.** `pgo/build-libs.sh generate DIR` builds the three instrumented (counters under
+`/var/tmp/nkos-pgo/{musl,openssl,zlib}`, edge counters only: musl has no TLS block for value profiles; musl's
+startup code and `__tls_get_addr` stay uninstrumented). They never replace the device's libraries:
+`pgo/libs/with-libs` runs a program in a mount namespace of its own with them bound over the installed ones, the
+server's wrapper (bound over `/kvmapp/server/NanoKVM-Server`) runs the server that way, and with it everything
+the server starts. The scenarios:
+
+- the server's, with its weights, together 80 %: OpenSSL for HTTPS, WebSocket and WebRTC (DTLS, SRTP), musl for
+  everything; `torrent` needs `--seeder` (made by the server's instrumented build);
+- `openvpn-dco` and `openvpn-userspace`: OpenVPN in TLS mode (RSA-2048, tls-crypt, renegotiation every 20 s) with
+  a peer in a container on the recording computer; with DCO the data channel is in the kernel (`ovpn`) and OpenSSL
+  does the control channel, without it OpenSSL encrypts the data (AES-256-GCM); 24 MB each way;
+- `ssh`: ssh to a second sshd on 127.0.0.1:2222 (with the installed libraries: its sandboxed pre-authentication
+  process is killed by seccomp when instrumented code writes counters), 32 MB each way per cipher clients pick (ChaCha20-Poly1305,
+  AES-128/256-GCM, AES-128-CTR) and 16 MB of the device's files with compression (zlib deflate and inflate);
+- `tls`: curl against `openssl s_server`: RSA and ECDSA certificates, TLS 1.3 with each cipher and TLS 1.2, 32 MB
+  each and 40 short connections (handshakes);
+- `apk`: indexes and packages over HTTPS, signatures and checksums verified, contents unpacked (zlib inflate);
+- `sha`: SHA-256, SHA-1, SHA-512 and SHA-384 over 32 MB (image checks, torrent pieces, apk).
+
+The system scenarios stop the server while they run. Keys and certificates are made for each run and removed with
+it. Each process writes its counters when it exits normally: daemons are ended with SIGTERM, which they handle; a
+process that ends with `_exit` writes none. A child that forks and exits without exec writes its parent's counts again; the
+daemons here fork only to exec.
+
+zlib-ng is used on the device by apk, curl, ssh/sshd and the server (the developer archive, ACME); OpenVPN 2.7
+compresses with LZ4/LZO, not zlib.
+
+**What a recording needs** besides the device: for the OpenVPN scenarios, Docker on the recording computer with
+the peer image (`--vpn-docker`, the command that runs docker, e.g. `"wsl.exe -u root -e docker"` under WSL):
+
+```bash
+printf 'FROM alpine:3.24\nRUN apk add --no-cache openvpn\n' | docker build -t nkos-pgo-vpnpeer:1 -
+```
+
+The device must reach nothing for it: the peer connects to the device's UDP port 1194 (WSL's NAT passes only that
+direction). `apk` needs the device online (`--with internet`).
+
+```bash
+# 1. The instrumented libraries (TOOLCHAIN: buildroot-output/host of a platform build).
+TOOLCHAIN=~/build/main/buildroot-output/host pgo/build-libs.sh generate ~/build/libs-gen
+# 2. All scenarios (the server's need a browser tab, as for the server; --only/--skip and parts work the same).
+pgo/pgo.py record libs --ssh "ssh root@192.168.1.20" --address 192.168.1.20 --build ~/build/libs-gen \
+    --run ~/build/libs-run --vpn-docker "docker" --with internet [server options: --usb-host, --image-*, --seeder]
+# 3. One profile and manifest per library (scenarios that never ran a library are left out of its profile).
+GCOV_TOOL=~/build/main/buildroot-output/host/bin/riscv64-buildroot-linux-musl-gcov-tool \
+    pgo/pgo.py merge libs --run ~/build/libs-run
+# 4. The optimized libraries and the comparison (the profiles of step 3 are in the tree now).
+TOOLCHAIN=... pgo/build-libs.sh use ~/build/libs-use && TOOLCHAIN=... pgo/build-libs.sh none ~/build/libs-none
+pgo/pgo.py measure libs --ssh ... --address ... --build ~/build/libs-none --build ~/build/libs-use \
+    --only direct-h265,webrtc-h264,mjpeg,ssh,tls,openvpn-userspace --vpn-docker docker --rounds 3
+```
+
+OpenSSL's optimized build keeps each function in its own section (`-fno-reorder-functions`), so the hot-function
+layout (`hot-sections.ld`) still applies.
+
+## Kernel modules (`kmods`)
+
+The Wi-Fi driver (aic8800_bsp, aic8800_fdrv), OpenVPN's data channel offload (ovpn) and the USB webcam function
+(usb_f_uvc) are built by
+`platform/build.sh` (`modules`) with their committed profiles; the flags come from `pgo/kmod/pgo-flags.sh`, which
+`pgo/build-kmods.sh` uses too, so the recorded and the shipped modules are compiled alike. ovpn and usb_f_uvc
+are built there from the kernel's sources as external modules (the kernel keeps `CONFIG_OVPN=m` and
+`CONFIG_USB_F_UVC=m`, which export what they need; the kernel's own `ovpn.ko` and `usb_f_uvc.ko` are left out of the
+image; `pgo/kmod/uvc-source.sh` copies usb_f_uvc's sources and writes its Makefile). A part without a profile builds byte for byte as before.
+`profile-fit.json` of each part is in `modules/profile-fit/PART/`.
+
+Other modules were looked at and left without a profile: the hardware crypto, the small core's firmware and
+the capture drivers spend their time waiting on hardware or in code the profile would not change
+(measured on a PCIe NanoKVM: aic8800's threads are ~6 % of the CPU during a Direct stream and ~40 % during an
+OpenVPN DCO transfer; ovpn's own code and the softirq under it ~20 %).
+
+**How they are recorded.** The kernel has no `CONFIG_GCOV_KERNEL`, and it does not need it:
+`pgo/build-kmods.sh generate DIR` builds the four modules with `-fprofile-arcs -fprofile-info-section`, and
+`pgo/kmod/nkgcov.c`, linked into each, finds its objects' `gcov_info` in the `.gcov_info` section
+(`nkgcov_begin.c` and `nkgcov_end.c` frame it) and serves each as a `.gcda` file in GCC's format under
+`/proc/nkgcov-MODULE/` (read with `cat`: the files have no size); writing to `/proc/nkgcov-MODULE/reset` zeroes
+the counters. `nkgcov.h` wraps the module's `module_init` and `module_exit` to register and remove them. Counters
+are updated atomically where the target can (`-fprofile-update=prefer-atomic`).
+
+The installed modules are never replaced. `begin` loads the instrumented ovpn (after its dependencies) and swaps
+the Wi-Fi driver with `pgo/kmod/wifi-reload.sh`, run detached on the device (the recorder's connection goes down
+with the driver): Wi-Fi stopped, the driver unloaded, the instrumented one loaded with the options of
+`/etc/modprobe.d`, Wi-Fi started; without an answer from the gateway within 60 s it loads the installed driver
+again. `end` loads the installed modules (ovpn again only if it was loaded before); a reboot does too. A device
+reached only over Wi-Fi is fine: test the swap once with `wifi-reload.sh installed` first. No OpenVPN may run.
+
+usb_f_uvc is swapped (only with `--usb-host windows` and a camera reader there, see below) by
+`pgo/kmod/uvc-reload.sh`: USB stopped, the webcam function `uvc.0` taken apart in configfs (`S03usbdev` keeps it
+when the webcam is off, and it holds the module), the module replaced, USB composed again from the flags with
+`usb.webcam` set. `end` loads the installed module the same way. The device needs a webcam-capable system
+(server, web, `S03usbdev`, `nkos-uvc`).
+
+The scenarios, weighted by time, are what goes through the Wi-Fi of a device reached over it:
+
+- `direct-h265` 30, `webrtc-h264` 15, `mjpeg` 5: the server's video scenarios (a browser tab, as for the server):
+  the driver transmits;
+- `ssh-transfer` 15: 64 MB to the device and 64 MB back through its sshd: receive, then transmit;
+- `openvpn-dco` 25: `libs`' OpenVPN scenario with DCO (the installed libraries): ovpn encrypts with the kernel's
+  AES-GCM, 24 MB each way, over the Wi-Fi (needs `--vpn-docker`, see `libs`);
+- `idle` 10: a minute connected with nobody watching (power save, beacons);
+- `webcam-720p` 8, `webcam-1080p` 4: the USB webcam. The browser tab sends a real camera (the recording computer's
+  own camera, chosen in the tab's Webcam menu; something moving in front of it), and the USB host reads the
+  "NanoKVM Camera" device for 60 s with ffmpeg (DirectShow, MJPEG, copied, not decoded): `--usb-host windows`, the
+  Windows ffmpeg from `PATH` or `NKOS_PGO_FFMPEG`. Fails below a third of the frame rate or 16 kB per frame.
+
+ovpn's profile comes from `openvpn-dco` alone (the other scenarios never run it); usb_f_uvc's from the webcam
+scenarios and `webrtc-h264` (49 of its 252 functions ran).
+
+Measured on a PCIe NanoKVM over Wi-Fi (3 rounds, medians, the plain build first): the driver's receive thread
+−12 % per Direct frame (3.93 → 3.46 ticks per 100 frames), −6 % per MB over SSH, −2 % with OpenVPN DCO; its
+transmit thread −9 % per MB with DCO; the whole system's busy time −1.3 % (Direct), −0.5 % (DCO), unchanged over
+SSH (within the spread). aic8800_fdrv 959 → 808 KB, aic8800_bsp 224 → 197 KB, ovpn 115 → 107 KB. usb_f_uvc, `webcam-720p` (3 rounds,
+per 100 frames): the gadget's video pump thread (`UVCG`) −9 % (123 → 112 ticks), its workqueue −5 %, the whole
+system within the spread; usb_f_uvc 159 → 142 KB.
+
+`measure kmods` loads each build's modules in turn (Wi-Fi swapped for each) and samples, besides the server, the
+whole system's busy time (`system`: user, system, irq and softirq time of `/proc/stat`) and kernel threads by name
+(`kthread:PATTERN`, a shell pattern: the driver's `aicwf_bustx`/`aicwf_busrx` threads, the SDIO interrupt thread,
+`ksoftirqd`, the webcam's `UVCG` and `kworker/*-uvcgadget`), and `nkos-uvc`.
+
+```bash
+# 1. The instrumented modules (KERNEL: the kernel directory of the platform build the device runs, with src/ and
+#    build/; the modules load only into that kernel).
+KERNEL=~/build/main/kernel TOOLCHAIN=~/build/main/buildroot-output/host pgo/build-kmods.sh generate ~/build/kmods-gen
+# 2. The scenarios (a browser tab for the video scenarios; --address is also the OpenVPN peer's remote).
+pgo/pgo.py record kmods --ssh "ssh root@192.168.1.20" --address 192.168.1.20 --build ~/build/kmods-gen \
+    --run ~/build/kmods-run --vpn-docker "docker"
+# 3. A profile and manifest per part.
+GCOV_TOOL=~/build/main/buildroot-output/host/bin/riscv64-buildroot-linux-musl-gcov-tool \
+    pgo/pgo.py merge kmods --run ~/build/kmods-run
+# 4. The optimized modules and the comparison.
+KERNEL=... TOOLCHAIN=... pgo/build-kmods.sh use ~/build/kmods-use && KERNEL=... TOOLCHAIN=... pgo/build-kmods.sh none ~/build/kmods-none
+pgo/pgo.py measure kmods --ssh ... --address ... --build ~/build/kmods-none --build ~/build/kmods-use \
+    --only direct-h265,ssh-transfer,openvpn-dco --vpn-docker docker --rounds 3
+# The webcam scenarios: add --usb-host windows (the NanoKVM's USB on a Windows computer with ffmpeg) to 2 and 4.
+```
+
+## The ZeroTier add-on (`zerotier`)
+
+`scripts/build-zerotier-addon.py` builds the agent with the committed profile (`--pgo use`, the default) and writes
+`profile-fit.json`; `--pgo none` builds without it, as before. `--agent-only` writes only `OUTPUT/zerotier-one`
+(no package, no `--apk` needed), for comparisons.
+
+**How it is recorded.** `--pgo generate` builds the instrumented agent (counters under
+`/var/tmp/nkos-pgo/zerotier`, edge counters only). Nothing is installed: the recorder puts it in its staging area
+and runs it there as root with a home directory of its own, for each scenario, and ends it with SIGTERM (the agent
+exits normally and writes its counters). The add-on must not be running on the device.
+
+The other member is a container on the recording computer (`--zt-docker`), ZeroTier built from the same pinned
+release with its network controller (`ZT_NONFREE=1`: a local test peer, never distributed):
+
+```bash
+# The release archive the add-on build downloads (work/zerotier-dist/zerotier-one-1.16.2.tar.gz) next to:
+printf 'FROM alpine:3.24\nRUN apk add --no-cache build-base linux-headers libstdc++\nCOPY zerotier-one-1.16.2.tar.gz /src.tgz\nRUN cd / && tar -xzf src.tgz && cd ZeroTierOne-1.16.2 && make -j16 one ZT_NONFREE=1 ZT_SSO_SUPPORTED=0 && cp zerotier-one /usr/sbin/ && cd / && rm -rf ZeroTierOne-1.16.2 src.tgz\n' > Dockerfile
+docker build -t nkos-pgo-ztpeer:1 .
+```
+
+`begin` starts the peer, which creates a private network (10.198.0.0/24) on its controller and joins it; the device
+joins and the peer authorizes it. The two find each other through ZeroTier's roots (the device needs the
+internet), then talk directly: the device announces its LAN address and the peer reaches it. Both send physical
+packets of at most 1280 bytes (`local.conf`, `physical` `mtu`): larger UDP packets between the device and a
+container behind WSL's NAT are lost, and ZeroTier fragments larger frames itself. Every scenario starts the agent
+afresh and waits for the direct path. The scenarios, weighted by time:
+
+- `transfer` 50: 24 MB each way through the network (TCP);
+- `small` 20: 3000 pings of 64 bytes each way, 10 ms apart (the per-packet path);
+- `idle` 30: 90 s connected and idle (keepalives, path checks).
+
+Measured on a PCIe NanoKVM (3 rounds, medians): −3.2 % CPU per MB transferred (24.12 → 23.35 ticks), −2.0 % for
+small packets, RSS 9.0 → 8.2 MB; the agent 1.74 → 1.21 MB.
+
+```bash
+# 1. The instrumented agent (--cc: the platform build's cross compiler).
+scripts/build-zerotier-addon.py --cc ~/build/main/buildroot-output/host/bin/riscv64-buildroot-linux-musl-gcc \
+    --pgo generate --output ~/build/zt-gen
+# 2. The scenarios; 3. the profile and manifest.
+pgo/pgo.py record zerotier --ssh "ssh root@192.168.1.20" --address 192.168.1.20 --build ~/build/zt-gen \
+    --run ~/build/zt-run --zt-docker docker
+GCOV_TOOL=~/build/main/buildroot-output/host/bin/riscv64-buildroot-linux-musl-gcov-tool \
+    pgo/pgo.py merge zerotier --run ~/build/zt-run
+# 4. The optimized and the plain agent, and the comparison.
+scripts/build-zerotier-addon.py --cc ... --agent-only --output ~/build/zt-use
+scripts/build-zerotier-addon.py --cc ... --agent-only --pgo none --output ~/build/zt-none
+pgo/pgo.py measure zerotier --ssh ... --address ... --build ~/build/zt-none --build ~/build/zt-use \
+    --only transfer,small --zt-docker docker --rounds 3
+```

@@ -1,0 +1,125 @@
+{
+  "component": "libs/openssl",
+  "kind": "gcc",
+  "profile": "openssl.gcda.tar.xz",
+  "weighting": "time",
+  "recorded": {
+    "source": "ebf036c7d4d87e0b71a5a6b0267b6af1789da1f2",
+    "source_dirty": true,
+    "build": {
+      "/var/tmp/nkos-pgo-stage/libs/ld-musl-riscv64.so.1": "6517e435b2ba7cd05193c53a3987eb9e6592702bf46c632aec7623ae7ba52af1",
+      "/var/tmp/nkos-pgo-stage/libs/libcrypto.so.3": "eef2fdcdb3b5fa397f293002b39ace019a8dcec4f3e0a874d574df910d8e35e5",
+      "/var/tmp/nkos-pgo-stage/libs/libssl.so.3": "5d291228700405ee8db4525a88060fbffcdebee15de1811b68c17093bfa19e15",
+      "/var/tmp/nkos-pgo-stage/libs/libz.so.1.3.2.zlib-ng": "7640fc1573c1d1e60d3ed7cbcec390f9f846e68bd3a66f6e32a95bf0e8fa11f6",
+      "/var/tmp/nkos-pgo-stage/libs/with-libs": "d70ff3387a86f1e46b7f82cb3ec6db2264f9c68c766f7d4bcd10280622472679",
+      "/kvmapp/server/NanoKVM-Server": "820da57777bd94fc496312c1965ef6a17fb4a0a9dd1879eeacb8b62a4d0eb3f9"
+    },
+    "scenarios": {
+      "apk": {
+        "weight": 3,
+        "seconds": 27.6,
+        "counts": 17317898,
+        "scale": 5.556726
+      },
+      "direct-h264": {
+        "weight": 6.737,
+        "seconds": 60.1,
+        "counts": 9430149,
+        "scale": 5.730449
+      },
+      "direct-h265": {
+        "weight": 15.158,
+        "seconds": 60.2,
+        "counts": 9528902,
+        "scale": 12.872093
+      },
+      "direct-webrtc": {
+        "weight": 3.368,
+        "seconds": 60.1,
+        "counts": 55247985,
+        "scale": 2.865225
+      },
+      "mcp": {
+        "weight": 1.684,
+        "seconds": 4.6,
+        "counts": 3391793,
+        "scale": 18.717391
+      },
+      "mjpeg": {
+        "weight": 3.368,
+        "seconds": 45.0,
+        "counts": 18508413,
+        "scale": 3.826667
+      },
+      "openvpn-dco": {
+        "weight": 4,
+        "seconds": 36.1,
+        "counts": 2377074,
+        "scale": 5.664474
+      },
+      "openvpn-userspace": {
+        "weight": 3,
+        "seconds": 48.4,
+        "counts": 29099749,
+        "scale": 3.168711
+      },
+      "rtsp": {
+        "weight": 1.684,
+        "seconds": 86.1,
+        "counts": 3467927,
+        "scale": 1.0
+      },
+      "sha": {
+        "weight": 3,
+        "seconds": 18.4,
+        "counts": 4934739,
+        "scale": 8.335088
+      },
+      "ssh": {
+        "weight": 4,
+        "seconds": 73.1,
+        "counts": 10728017,
+        "scale": 2.797367
+      },
+      "tiles": {
+        "weight": 1.684,
+        "seconds": 30.0,
+        "counts": 11333618,
+        "scale": 2.87
+      },
+      "tls": {
+        "weight": 3,
+        "seconds": 141.3,
+        "counts": 94021919,
+        "scale": 1.08539
+      },
+      "webrtc-h264": {
+        "weight": 11.789,
+        "seconds": 60.1,
+        "counts": 62530677,
+        "scale": 10.028286
+      },
+      "webrtc-h265": {
+        "weight": 5.053,
+        "seconds": 60.1,
+        "counts": 62828677,
+        "scale": 4.297837
+      }
+    },
+    "not_recorded": [
+      "input",
+      "paste",
+      "media-card",
+      "media-https",
+      "media-browser",
+      "audio",
+      "agent",
+      "screen-text",
+      "web",
+      "torrent"
+    ],
+    "functions": 16689,
+    "functions_ran": 4329,
+    "sha256": "e8c76bd8bc7d588bae9063fd52b5821c49b6941cb9f8eebb2601b28f031ab554"
+  }
+}

@@ -30,6 +30,19 @@ while [ ! -e samples.stop ] && [ -e sampler.sh ]; do
   t=$(cut -d' ' -f1 /proc/uptime)
   for n in $names; do
     tk=0; rs=0; an=0; fi=0
+    case $n in
+    # The whole system: busy time (user, nice, system, irq, softirq) of all CPUs, no memory.
+    system) set -- $(head -1 /proc/stat); echo "$t $n $(($2 + $3 + $4 + $7 + $8)) 0 0 0"; continue ;;
+    # Kernel threads (pidof does not find them) whose name starts with what follows "kthread:" (a shell pattern:
+    # kthread:kworker/*-uvcgadget).
+    kthread:*)
+      for s in /proc/[0-9]*/stat; do
+        read -r c < "${s%stat}comm" 2>/dev/null || continue
+        # shellcheck disable=SC2254 # the pattern is meant to match
+        case $c in ${n#kthread:}*) set -- $(cut -d' ' -f14,15 "$s" 2>/dev/null) 0 0; tk=$((tk + $1 + $2)) ;; esac
+      done
+      echo "$t $n $tk 0 0 0"; continue ;;
+    esac
     for p in $(pidof "$n"); do
       set -- $(cut -d' ' -f14,15 /proc/$p/stat 2>/dev/null) 0 0
       tk=$((tk + $1 + $2))
@@ -133,7 +146,11 @@ class Device:
             return
         quoted = ' '.join(shlex.quote(p) for p in self.saved_paths)
         data = self.saved_archive.read_bytes() if self.saved_archive else None
-        self.run(f'set -e; for p in {quoted}; do rm -rf "$p"; done' + ('; tar -xf - -C /' if data else ''), data=data)
+        # A mount point (a tmpfs directory) cannot be removed: its contents are. Either way the archive is unpacked
+        # after every path was cleared, so a failure leaves nothing half-restored unnoticed.
+        self.run(f'e=0; for p in {quoted}; do if mountpoint -q "$p" 2>/dev/null; then '
+                 f'find "$p" -mindepth 1 -maxdepth 1 -exec rm -rf {{}} + || e=1; else rm -rf "$p" || e=1; fi; done; '
+                 + ('tar -xf - -C / || e=1; ' if data else '') + 'exit $e', data=data)
         # Restored: the copy is no longer needed.
         shutil.rmtree(self.saved)
         self.saved = None

@@ -255,7 +255,7 @@ jobs:
           fi
           # How well the execution profiles fit this build (pgo/README.md); nothing when the server came from the
           # component cache.
-          python3 pgo/pgo.py fit "$OUT/server" >> "$report" || true
+          python3 pgo/pgo.py fit "$OUT/server" "$OUT/modules" >> "$report" || true
           # Markdown code, not a command substitution.
           # shellcheck disable=SC2016
           printf 'Hashes: `outputs-sha256` artifact of [this run](%s).\n' "$RUN_URL" >> "$report"

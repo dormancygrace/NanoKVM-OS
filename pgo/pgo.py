@@ -98,6 +98,12 @@ def connect(args):
     return dev, br
 
 
+def browser(comp, todo):
+    """Whether the scenarios need a browser tab: the component's BROWSER, or a function of the scenarios."""
+    b = getattr(comp, 'BROWSER', True)
+    return b(todo) if callable(b) else b
+
+
 def programs(comp, build):
     found = {}
     for target, names in comp.PROGRAMS.items():
@@ -206,7 +212,7 @@ def record(args):
                     source_dirty=bool(git('status', '--porcelain', '--untracked-files=no')))
         meta_path.write_text(json.dumps(meta, indent=2) + '\n')
 
-    dev, br = connect(args) if getattr(comp, 'BROWSER', True) else (device.Device(shlex.split(args.ssh)), None)
+    dev, br = connect(args) if browser(comp, todo) else (device.Device(shlex.split(args.ssh)), None)
     ctx = Context(args, dev, br, host, audio_host)
     dev.lock()
     begun = None
@@ -217,6 +223,7 @@ def record(args):
         hook(comp, 'begin')(comp, ctx)
         for s in todo:
             print(f'== {s.name}: {s.describe}', flush=True)
+            ctx.scenario = s
             hook(comp, 'before')(comp, ctx)
             t0 = time.monotonic()
             try:
@@ -283,11 +290,17 @@ def recover_old(run_dir, scenarios):
             print(f'recovered {target} from an interrupted recording', flush=True)
 
 
-def scenario_profiles(comp, run_dir, tmp):
-    """{scenario: its counters in the form merge takes} of a run (LLVM: .profraw files to one text profile)."""
+def scenario_profiles(comp, run_dir, tmp, part=None):
+    """{scenario: its counters in the form merge takes} of a run (LLVM: .profraw files to one text profile). part:
+    the counters of one part only (a subdirectory), and only the scenarios that ran it."""
     found = {}
     for s in comp.SCENARIOS:
         counters = run_dir / 'scenarios' / s.name / 'counters'
+        if part:
+            counters = counters / part
+            # A program that loaded the library but never called it writes counters that are all zero.
+            if not counters.is_dir() or not profiles.gcc_stats(counters)['total']:
+                continue
         if not counters.is_dir():
             continue
         if comp.KIND == 'gcc':
@@ -303,24 +316,42 @@ def scenario_profiles(comp, run_dir, tmp):
     return found
 
 
+def parts(comp):
+    """{part: (manifest, profile file name)}: one profile per part of a component with PARTS (its counters in a
+    subdirectory of that name), else the component's one (part None)."""
+    return getattr(comp, 'PARTS', None) or {None: (comp.MANIFEST, comp.PROFILE)}
+
+
 def merge(args):
-    """The run's scenarios into the profile and its manifest. Everything is checked and both files are made first:
-    the previous profile and manifest stay as they were unless the new pair is complete."""
+    """The run's scenarios into the profile and its manifest (each part's). Everything is checked and both files are
+    made first: the previous profile and manifest stay as they were unless the new pair is complete."""
     comp = components.load(args.component)
     run_dir = Path(args.run)
     meta = json.loads((run_dir / 'run.json').read_text())
     recover_old(run_dir, comp.SCENARIOS)
+    for part, (manifest, profile) in parts(comp).items():
+        merge_part(comp, run_dir, meta, part, manifest, profile, args.to and Path(args.to) / (part or ''))
+
+
+def merge_part(comp, run_dir, meta, part, manifest, profile, to):
     weights = {s.name: s.weight for s in comp.SCENARIOS}
-    manifest_path = ROOT / comp.MANIFEST
+    manifest_path = ROOT / manifest
     old_manifest = manifest_path.read_text() if manifest_path.exists() else None
-    if args.to:
+    if to:
         # A trial: the profile and a copy of the manifest elsewhere, the component's own left as they are.
-        Path(args.to).mkdir(parents=True, exist_ok=True)
-        manifest_path = Path(args.to) / 'manifest.json'
-    target = manifest_path.parent / comp.PROFILE
+        Path(to).mkdir(parents=True, exist_ok=True)
+        manifest_path = Path(to) / 'manifest.json'
+    target = manifest_path.parent / profile
+    # Time (WEIGHTING = 'time'): each scenario's counters over the seconds it ran, times its weight, for libraries
+    # that serve many programs: a scenario that hardly used the library adds little, as on the device. Otherwise
+    # each scenario's counters are first brought to the same total (one program, busy throughout).
+    by_time = getattr(comp, 'WEIGHTING', 'total') == 'time'
     with tempfile.TemporaryDirectory(dir=manifest_path.parent) as tmp:
-        found = scenario_profiles(comp, run_dir, tmp)
+        found = scenario_profiles(comp, run_dir, tmp, part)
         if not found:
+            if part:
+                print(f'{part}: no scenario ran it; its profile is left as it was')
+                return
             raise SystemExit(f'{run_dir}: no scenario was recorded')
         missing = [s.name for s in comp.SCENARIOS if s.name not in found]
         # Each recorded scenario: its result (it passed its own checks) and a weight that counts.
@@ -333,10 +364,11 @@ def merge(args):
             if weights[n] <= 0:
                 raise SystemExit(f'scenario {n} has weight {weights[n]}')
         used = {n: weights[n] for n in found}
-        staged = Path(tmp) / comp.PROFILE
+        staged = Path(tmp) / profile
         if comp.KIND == 'gcc':
             merged = Path(tmp) / 'merged'
-            totals, scale = profiles.merge_gcc(found, used, merged)
+            totals, scale = profiles.merge_gcc(found, used, merged,
+                                               {n: results[n]['seconds'] for n in found} if by_time else None)
             stats = profiles.gcc_stats(merged)
             # As the build unpacks it: ./NAME.gcda, sorted, no owner or time (the same counters, the same file).
             with tarfile.open(Path(tmp) / 'p.tar', 'w', format=tarfile.GNU_FORMAT) as t:
@@ -356,14 +388,15 @@ def merge(args):
             raise SystemExit(f'scenarios without counts: {", ".join(empty)}')
         manifest = json.loads(old_manifest) if old_manifest else {}
         manifest.update({
-            'component': comp.NAME,
+            'component': comp.NAME + (f'/{part}' if part else ''),
             'kind': comp.KIND,
-            'profile': comp.PROFILE,
+            'profile': profile,
+            'weighting': 'time' if by_time else 'total',
             'recorded': {
                 'source': meta['source'],
                 'source_dirty': meta.get('source_dirty'),
                 'build': meta['programs'],
-                'scenarios': {n: {'weight': used[n], 'seconds': results[n]['seconds'], 'counts': totals[n],
+                'scenarios': {n: {'weight': round(used[n], 3), 'seconds': results[n]['seconds'], 'counts': totals[n],
                                   'scale': round(scale[n], 6)} for n in sorted(found)},
                 'not_recorded': missing,
                 'functions': stats['functions'],
@@ -435,7 +468,7 @@ def measure(args):
     for name, why in left.items():
         print(f'skipped {name}: {why}')
     builds = [programs(comp, b) for b in args.build]
-    dev, br = connect(args) if getattr(comp, 'BROWSER', True) else (device.Device(shlex.split(args.ssh)), None)
+    dev, br = connect(args) if browser(comp, todo) else (device.Device(shlex.split(args.ssh)), None)
     ctx = Context(args, dev, br, host, audio_host)
     watched = getattr(comp, 'MEASURED', comp.PROCESSES)
     rows = []
@@ -453,6 +486,7 @@ def measure(args):
                 begun = ctx
                 hook(comp, 'begin')(comp, ctx)
                 for s in todo:
+                    ctx.scenario = s
                     hook(comp, 'before')(comp, ctx)
                     dev.sampler_start(watched)
                     t0 = time.monotonic()
@@ -526,16 +560,18 @@ def fit(args):
 
 def show(args):
     comp = components.load(args.component)
-    print(f'{comp.NAME} ({comp.KIND}): {comp.MANIFEST}')
+    print(f'{comp.NAME} ({comp.KIND}): ' + ', '.join(m for m, _ in parts(comp).values()))
     total = sum(s.weight for s in comp.SCENARIOS)
     for s in comp.SCENARIOS:
         needs = f' [needs {", ".join(sorted(s.needs))}]' if s.needs else ''
         print(f'  {s.name:16} {s.weight / total:6.1%}  {s.describe}{needs}')
-    m = ROOT / comp.MANIFEST
-    if m.exists():
-        rec = json.loads(m.read_text()).get('recorded') or {}
-        print(f"last recorded on {rec.get('source', '?')[:12]}: {len(rec.get('scenarios', {}))} scenarios, "
-              f"not recorded: {', '.join(rec.get('not_recorded', [])) or 'none'}")
+    for part, (manifest, _) in parts(comp).items():
+        m = ROOT / manifest
+        if m.exists():
+            rec = json.loads(m.read_text()).get('recorded') or {}
+            print(f"{part + ': ' if part else ''}last recorded on {rec.get('source', '?')[:12]}: "
+                  f"{len(rec.get('scenarios', {}))} scenarios, "
+                  f"not recorded: {', '.join(rec.get('not_recorded', [])) or 'none'}")
 
 
 def main():

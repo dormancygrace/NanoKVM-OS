@@ -123,6 +123,46 @@ export const Camera = () => {
     [t]
   );
 
+  // The pad runs ahead of the camera, whose answer takes 0.2-0.4 s on the C200:
+  // a press moves the shown value at once, and the newest value of each control
+  // goes out when the request before it returns, so quick presses add up
+  // instead of being lost while the page waited.
+  const wanted = useRef(new Map<number, number>());
+  const sending = useRef(false);
+  const [ahead, setAhead] = useState<Record<number, number>>({});
+  useEffect(() => {
+    setAhead({});
+    return () => {
+      // A later camera or login starts with its own queue. A pending response
+      // from this one must not update the new camera or send its next command.
+      wanted.current.clear();
+      wanted.current = new Map();
+      sending.current = false;
+    };
+  }, [present, summary?.name, isAdmin]);
+
+  const sendView = useCallback(async () => {
+    if (sending.current) return;
+    const queue = wanted.current;
+    sending.current = true;
+    setFailure('');
+    for (let next = queue.entries().next(); !next.done; next = queue.entries().next()) {
+      const [id, value] = next.value;
+      queue.delete(id);
+      const rsp = await setCameraControl(id, value).catch(() => null);
+      if (wanted.current !== queue) return;
+      if (rsp?.code === 0) setDetails(rsp.data);
+      else setFailure(rsp?.msg || t('camera.failed'));
+    }
+    sending.current = false;
+    setAhead({});
+  }, [t]);
+  const setView = (id: number, value: number) => {
+    wanted.current.set(id, value);
+    setAhead((a) => ({ ...a, [id]: value }));
+    void sendView();
+  };
+
   if (!summary) return null;
   if (!present)
     return (
@@ -133,7 +173,12 @@ export const Camera = () => {
     );
 
   const locked = !isAdmin || busy;
+  const settingsLocked = locked || Object.keys(ahead).length > 0;
   const control = (id: number) => details?.controls.find((c) => c.id === id && !c.inactive);
+  const view = (id: number) => {
+    const c = control(id);
+    return c && ahead[id] !== undefined ? { ...c, value: ahead[id] } : c;
+  };
   const setControl = (id: number, value: number) => void apply(() => setCameraControl(id, value));
 
   return (
@@ -145,7 +190,7 @@ export const Camera = () => {
         {details && (
           <FormatPicker
             details={details}
-            disabled={locked}
+            disabled={settingsLocked}
             onChange={(format) => void apply(() => setCameraFormat(format))}
           />
         )}
@@ -169,12 +214,12 @@ export const Camera = () => {
       <div className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row">
         <CameraPicture format={details?.format} mirrored={mirrored}>
           <ViewPad
-            pan={control(PAN)}
-            tilt={control(TILT)}
-            zoom={control(ZOOM)}
+            pan={view(PAN)}
+            tilt={view(TILT)}
+            zoom={view(ZOOM)}
             mirrored={mirrored}
             disabled={locked}
-            onChange={setControl}
+            onChange={setView}
           />
         </CameraPicture>
         {panel && details && (
@@ -182,7 +227,7 @@ export const Camera = () => {
             {details.error && <div className="text-amber-400">{details.error}</div>}
             <MicSettings
               mic={details.mic}
-              disabled={locked}
+              disabled={settingsLocked}
               onChange={(numid, value) => void apply(() => setMicControl(numid, value))}
             />
             <Section title={t('camera.controls')}>
@@ -195,7 +240,7 @@ export const Camera = () => {
                   <ControlRow
                     key={c.id}
                     control={c}
-                    disabled={locked}
+                    disabled={settingsLocked}
                     onChange={(value) => setControl(c.id, value)}
                   />
                 ))}

@@ -1,0 +1,68 @@
+diff --git a/crypto/ml_kem/ml_kem.c b/crypto/ml_kem/ml_kem.c
+--- a/crypto/ml_kem/ml_kem.c
++++ b/crypto/ml_kem/ml_kem.c
+@@ -21,6 +21,7 @@
+ 
+ #if defined(ML_KEM_C906)
+ /* NanoKVM OS: C906 polynomial arithmetic and byte encoding (ml_kem_c906.c). */
++void ossl_ml_kem_pack_v4_c906(uint8_t *out, const uint16_t c[256]);
+ void ossl_ml_kem_ntt_c906(uint16_t c[256], const uint16_t roots[128]);
+ void ossl_ml_kem_inverse_ntt_c906(uint16_t c[256], const uint16_t roots[128],
+     uint16_t inverse_degree);
+@@ -1568,8 +1569,15 @@
+ 
+     /* Combine message with |v| */
+     scalar_decode_decompress_add(&v, message);
+-    scalar_compress(&v, dv);
+-    scalar_encode(out + vinfo->u_vector_bytes, &v, dv);
++#if defined(ML_KEM_C906)
++    if (dv == 4)
++        ossl_ml_kem_pack_v4_c906(out + vinfo->u_vector_bytes, v.c);
++    else
++#endif
++    {
++        scalar_compress(&v, dv);
++        scalar_encode(out + vinfo->u_vector_bytes, &v, dv);
++    }
+     ret = 1;
+ 
+ end:
+diff --git a/crypto/ml_kem/ml_kem_c906.c b/crypto/ml_kem/ml_kem_c906.c
+--- a/crypto/ml_kem/ml_kem_c906.c
++++ b/crypto/ml_kem/ml_kem_c906.c
+@@ -22,6 +22,7 @@
+ #define C906_Q 3329u
+ #define C906_BARRETT (5039u << 8)
+ 
++void ossl_ml_kem_pack_v4_c906(uint8_t *out, const uint16_t c[256]);
+ void ossl_ml_kem_ntt_c906(uint16_t c[DEGREE], const uint16_t roots[128]);
+ void ossl_ml_kem_inverse_ntt_c906(uint16_t c[DEGREE], const uint16_t roots[128], uint16_t inverse_degree);
+ void ossl_ml_kem_mult_c906(uint16_t out[DEGREE], const uint16_t lhs[DEGREE], const uint16_t rhs[DEGREE],
+@@ -249,3 +250,27 @@
+         i += vl;
+     }
+ }
++
++/* Compress_4 rounds 16*x/3329. For reduced x its k-th transition is
++ * 208*k - 103 (1 <= k <= 16). The high half of (x + 104)*315 has the
++ * same transitions: 208*315 = 65536 - 16 and 16*k < 315 here. */
++static inline vuint16m4_t compress4(vuint16m4_t x, size_t vl)
++{
++    return __riscv_vmulhu_vx_u16m4(__riscv_vadd_vx_u16m4(x, 104, vl), 315, vl);
++}
++
++void ossl_ml_kem_pack_v4_c906(uint8_t *out, const uint16_t c[256])
++{
++    for (size_t i = 0; i < DEGREE / 2;) {
++        size_t vl = __riscv_vsetvl_e16m4(DEGREE / 2 - i);
++        vuint16m4x2_t pairs = __riscv_vlseg2e16_v_u16m4x2(c + 2 * i, vl);
++        vuint16m4_t lo = compress4(__riscv_vget_v_u16m4x2_u16m4(pairs, 0), vl);
++        vuint16m4_t hi = compress4(__riscv_vget_v_u16m4x2_u16m4(pairs, 1), vl);
++
++        /* Compression wraps at 16. The byte store discards bit 8 of hi << 4. */
++        lo = __riscv_vand_vx_u16m4(lo, 15, vl);
++        hi = __riscv_vsll_vx_u16m4(hi, 4, vl);
++        __riscv_th_vsb_v_u16m4((void *)(out + i), __riscv_vor_vv_u16m4(lo, hi, vl), vl);
++        i += vl;
++    }
++}

@@ -418,11 +418,11 @@ of 8 or more coefficients run along the block; in the last two layers, and in th
 loaded as segments, so each block's even and odd halves land in separate registers next to a vector of its roots.
 No branch or address depends on the data.
 
-`ml_kem_c906.c` is RVV intrinsics, which GCC compiles to XTheadVector: the OpenSSL CPU profile includes
+`ml_kem_c906.c` uses RVV intrinsics and explicit XTheadVector byte loads and stores. The OpenSSL CPU profile includes
 `xtheadvector` for it, while compiler vectorization and vector string operations stay off, so no other compiled C
 function of OpenSSL contains vector instructions (checked on the built libraries).
 
-On the device (`openssl speed`, microseconds for keygen / encapsulation / decapsulation):
+Historical OpenSSL 3.5.9 results on the device with patch 0014 (µs per operation from `openssl speed`):
 
 | | ML-KEM-512 | ML-KEM-768 | ML-KEM-1024 |
 |---|---|---|---|
@@ -435,6 +435,64 @@ and products (with the edge cases 0 and q-1); ML-KEM-512/768/1024 keys of each b
 decapsulated to the same secret; SHA-3/SHAKE digests unchanged. The patch moves unordered code (see Function order):
 16-byte digests changed by -24 % (SHA-1) to +37 % (SHA-256), SHA3-256 by -14 %; ChaCha20-Poly1305 and AES-GCM
 records and digests from 1 KiB on are unchanged.
+
+### Ciphertext encoding and noise sampling
+
+ML-KEM-512 and ML-KEM-768 share the 4-bit `v` and 10-bit `u` encodings. Patch 0021 compresses each pair of
+`v` coefficients and stores the resulting byte with `th.vsb.v`. Patch 0022 packs four 10-bit coefficients into
+five bytes and combines unpacking with decompression. For ML-KEM-1024, patch 0024 encodes eight coefficients
+at a time using the 11-bit `u` and 5-bit `v` formats. Byte accesses also work on unaligned ciphertexts.
+
+Patches 0023, 0025 and 0026 add noise to `u` during packing, sample the eta-2 and eta-3 noise distributions
+from PRF bytes with vector arithmetic, and recover message bits directly from the encoded `v` and the NTT mask.
+The ten new kernels and the key allocator occupy spare space in the 64 KiB Montgomery linker block.
+The linker preserves the space vacated by the old ML-KEM code. Of 12,539 shared text symbol names in the
+two release libraries, the only 12 that changed address belong to ML-KEM. The libssl text is byte-identical.
+
+On NanoKVM PCIe, two byte-identical copies of main (A and B) and the patched OpenSSL 3.5.10 build (C)
+ran in all six orders, three times each. Each batch used a fresh process. The table gives median thread
+CPU time in µs for A and C, and the median paired time reduction. Each batch timed 192 full encapsulations
+with the normal RNG or 192 decapsulations using initialized EVP contexts and the same input key across
+the triplet. C beat both copies of main in all 18 triplets for encapsulation and decapsulation at each size.
+
+| Parameter set | Key generation, main → patched | Encapsulation, main → patched | Decapsulation, main → patched |
+|---|---:|---:|---:|
+| ML-KEM-512 | 633.1 → 620.8 (2.0%) | 203.7 → 154.4 (23.9%) | 259.8 → 182.5 (29.7%) |
+| ML-KEM-768 | 767.1 → 758.3 (1.4%) | 246.9 → 182.1 (26.6%) | 334.5 → 236.9 (29.1%) |
+| ML-KEM-1024 | 1017.8 → 1003.1 (1.4%) | 308.0 → 239.4 (22.1%) | 427.8 → 325.7 (23.9%) |
+
+The keygen harness created and initialized one EVP context outside timing, warmed it with 12 keys, then
+generated and freed 128 fresh keys. Batch length affected standalone timings. For comparison with the older
+0014 table, the same PCIe and libraries also ran `openssl speed -elapsed -seconds 2 ML-KEM-512 ML-KEM-768 ML-KEM-1024`.
+Its keygen times were 333 / 485 / 689 µs on main and 324 / 474 / 675 µs with these patches.
+The CLI also reuses a context and frees each key. Compare main and patched within the same benchmark.
+
+In the isolated 768 test of patch 0021, both paths shared a library layout. Medians were 243.5 and
+235.1 µs across 40 public keys. The median paired reduction was 3.6%.
+
+The PCIe produced byte-identical ciphertexts and shared secrets for all 386 positive upstream encapsulation
+vectors. All 11 upstream ML-KEM EVP data files passed (1,816 tests, zero skipped). Direct kernel comparisons
+covered all 3,329 reduced coefficient values at each position for all four encoding widths, all 11,082,241
+reduced pairs for the byte store, and the 4-bit and 5-bit message decisions against integer division.
+
+The same triplets measured 1,400-byte records with 5-byte AAD for 40 ms of process CPU after ML-KEM
+and for 150 ms in reverse build order in isolation. Positive paired changes mean slower.
+Before preserving the linker layout, isolated ChaCha20-Poly1305 seal regressed 2.7% against A
+and 1.8% against B. With the final layout, both A and C took 24.21 µs.
+
+| TLS record operation | 40 ms, B vs A | 40 ms, C vs A | 150 ms, B vs A | 150 ms, C vs A |
+|---|---:|---:|---:|---:|
+| AES-128-GCM seal | +5.4% | +2.7% | +2.8% | +2.9% |
+| AES-128-GCM open | +3.5% | +1.2% | −2.2% | +1.9% |
+| AES-256-GCM seal | +5.5% | +3.1% | +2.4% | +2.1% |
+| AES-256-GCM open | +2.7% | −1.0% | −1.4% | +3.1% |
+| ChaCha20-Poly1305 seal | +0.1% | +0.2% | −0.2% | 0.0% |
+| ChaCha20-Poly1305 open | +0.2% | +1.0% | −0.1% | +0.3% |
+
+For AES-GCM, the median absolute A/B difference by operation ranged from 7.0–11.2% in the short
+run and 3.5–6.8% in isolation. The earlier 3.7–5.5% short-run penalty was within that variation.
+The isolated 16-byte digest changes against A ranged from −0.8% to +0.2% across MD5, SHA-1,
+SHA-256, SHA-512 and SHA3-256.
 
 ## Argon2
 

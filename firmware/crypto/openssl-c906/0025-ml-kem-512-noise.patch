@@ -1,0 +1,90 @@
+diff --git a/crypto/ml_kem/ml_kem.c b/crypto/ml_kem/ml_kem.c
+--- a/crypto/ml_kem/ml_kem.c
++++ b/crypto/ml_kem/ml_kem.c
+@@ -24,6 +24,7 @@
+ void ossl_ml_kem_pack_u11_c906(uint8_t *out, const uint16_t c[256], const uint16_t noise[256]);
+ void ossl_ml_kem_decode_u11_c906(uint16_t c[256], const uint8_t *in);
+ void ossl_ml_kem_pack_v5_c906(uint8_t *out, const uint16_t c[256]);
++void ossl_ml_kem_sample3_c906(uint16_t *out, const uint8_t *prf_bytes);
+ void ossl_ml_kem_sample2_c906(uint16_t *out, const uint8_t *prf_bytes);
+ void ossl_ml_kem_recover4_c906(uint8_t *msg, const uint8_t *packed, const uint16_t *mask);
+ void ossl_ml_kem_pack_u10_c906(uint8_t *out, const uint16_t c[256], const uint16_t noise[256]);
+@@ -1435,16 +1436,22 @@
+ static __owur int cbd_3(scalar *out, uint8_t in[ML_KEM_RANDOM_BYTES + 1],
+     EVP_MD_CTX *mdctx, const ML_KEM_KEY *key)
+ {
++    uint8_t randbuf[6 * DEGREE / 8];
++#if !defined(ML_KEM_C906)
+     uint16_t *curr = out->c, *end = curr + DEGREE;
+-    uint8_t randbuf[6 * DEGREE / 8], *r = randbuf; /* 64 * eta slots */
++    uint8_t *r = randbuf;
+     uint8_t b1, b2, b3;
+     uint16_t value, mask;
++#endif
+ 
+     if (!prf(randbuf, sizeof(randbuf), in, mdctx, key)) {
+         OPENSSL_cleanse((void *)randbuf, sizeof(randbuf));
+         return 0;
+     }
+ 
++#if defined(ML_KEM_C906)
++    ossl_ml_kem_sample3_c906(out->c, randbuf);
++#else
+     do {
+         b1 = *r++;
+         b2 = *r++;
+@@ -1477,6 +1484,7 @@
+         mask = constish_time_non_zero(value >> 15);
+         *curr++ = value + (kPrime & mask);
+     } while (curr < end);
++#endif
+ 
+     OPENSSL_cleanse((void *)randbuf, sizeof(randbuf));
+     return 1;
+diff --git a/crypto/ml_kem/ml_kem_c906.c b/crypto/ml_kem/ml_kem_c906.c
+--- a/crypto/ml_kem/ml_kem_c906.c
++++ b/crypto/ml_kem/ml_kem_c906.c
+@@ -25,6 +25,7 @@
+ void ossl_ml_kem_pack_u11_c906(uint8_t *out, const uint16_t c[256], const uint16_t noise[256]);
+ void ossl_ml_kem_decode_u11_c906(uint16_t c[256], const uint8_t *in);
+ void ossl_ml_kem_pack_v5_c906(uint8_t *out, const uint16_t c[256]);
++void ossl_ml_kem_sample3_c906(uint16_t *out, const uint8_t *prf_bytes);
+ void ossl_ml_kem_sample2_c906(uint16_t *out, const uint8_t *prf_bytes);
+ void ossl_ml_kem_recover4_c906(uint8_t *msg, const uint8_t *packed, const uint16_t *mask);
+ void ossl_ml_kem_pack_u10_c906(uint8_t *out, const uint16_t c[256], const uint16_t noise[256]);
+@@ -444,3 +445,35 @@
+     for (unsigned i = 0; i < DEGREE; i += 8, out += 5)
+         store_octet(out, compress4x5(c + i), compress4x5(c + i + 4), 5);
+ }
++
++/* Each set of six PRF bits supplies two population counts in [0,3].
++ * Keep all four differences in one word, biased by three to prevent borrow. */
++static inline vuint16m2_t sample_lane(vuint32m4_t differences, unsigned shift, size_t vl)
++{
++    vuint16m2_t x = __riscv_vnsrl_wx_u16m2(differences, shift, vl);
++    x = __riscv_vand_vx_u16m2(x, 7, vl);
++    return once_m2(__riscv_vadd_vx_u16m2(x, C906_Q - 3, vl), vl);
++}
++
++void ossl_ml_kem_sample3_c906(uint16_t *out, const uint8_t *prf_bytes)
++{
++    for (unsigned i = 0; i < DEGREE / 4;) {
++        size_t vl = __riscv_vsetvl_e8m1(DEGREE / 4 - i);
++        vuint8m1x3_t bytes = __riscv_vlseg3e8_v_u8m1x3(prf_bytes + 3 * i, vl);
++        vuint16m2_t b0 = __riscv_vwaddu_vx_u16m2(__riscv_vget_v_u8m1x3_u8m1(bytes, 0), 0, vl);
++        vuint16m2_t b1 = __riscv_vwaddu_vx_u16m2(__riscv_vget_v_u8m1x3_u8m1(bytes, 1), 0, vl);
++        vuint16m2_t b2 = __riscv_vwaddu_vx_u16m2(__riscv_vget_v_u8m1x3_u8m1(bytes, 2), 0, vl);
++        vuint32m4_t x = __riscv_vwaddu_vx_u32m4(__riscv_vor_vv_u16m2(b0, __riscv_vsll_vx_u16m2(b1, 8, vl), vl), 0, vl);
++        x = __riscv_vor_vv_u32m4(x, __riscv_vsll_vx_u32m4(__riscv_vwaddu_vx_u32m4(b2, 0, vl), 16, vl), vl);
++        const uint32_t plane = 0x249249u, lanes = 0x1c71c7u;
++        vuint32m4_t counts = __riscv_vand_vx_u32m4(x, plane, vl);
++        counts = __riscv_vadd_vv_u32m4(counts, __riscv_vand_vx_u32m4(__riscv_vsrl_vx_u32m4(x, 1, vl), plane, vl), vl);
++        counts = __riscv_vadd_vv_u32m4(counts, __riscv_vand_vx_u32m4(__riscv_vsrl_vx_u32m4(x, 2, vl), plane, vl), vl);
++        vuint32m4_t biased = __riscv_vadd_vx_u32m4(__riscv_vand_vx_u32m4(counts, lanes, vl), 0xc30c3u, vl);
++        biased = __riscv_vsub_vv_u32m4(biased, __riscv_vand_vx_u32m4(__riscv_vsrl_vx_u32m4(counts, 3, vl), lanes, vl), vl);
++        vuint16m2x4_t samples = __riscv_vcreate_v_u16m2x4(sample_lane(biased, 0, vl), sample_lane(biased, 6, vl),
++                                                         sample_lane(biased, 12, vl), sample_lane(biased, 18, vl));
++        __riscv_vsseg4e16_v_u16m2x4(out + 4 * i, samples, vl);
++        i += vl;
++    }
++}

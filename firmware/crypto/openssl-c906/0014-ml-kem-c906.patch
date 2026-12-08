@@ -25,7 +25,7 @@ diff --git a/crypto/ml_kem/ml_kem.c b/crypto/ml_kem/ml_kem.c
  #endif
  
 +#if defined(ML_KEM_C906)
-+/* NanoKVM OS: the transforms and products on the C906 vector unit (ml_kem_c906.c), bit-identical. */
++/* NanoKVM OS: C906 polynomial arithmetic and byte encoding (ml_kem_c906.c). */
 +void ossl_ml_kem_ntt_c906(uint16_t c[256], const uint16_t roots[128]);
 +void ossl_ml_kem_inverse_ntt_c906(uint16_t c[256], const uint16_t roots[128],
 +    uint16_t inverse_degree);
@@ -114,8 +114,8 @@ new file mode 100644
 @@ -0,0 +1,251 @@
 +/* SPDX-License-Identifier: Apache-2.0 */
 +/*
-+ * NanoKVM OS: ML-KEM's number theoretic transforms and base-case products on the C906 vector unit (XTheadVector,
-+ * VLEN 128) for ml_kem.c, in RVV intrinsics, which GCC compiles to XTheadVector.
++ * NanoKVM OS: ML-KEM polynomial arithmetic and ciphertext encoding for the C906. The 5/11-bit codecs and
++ * message recovery use scalar integer operations. Vector kernels use XTheadVector (VLEN 128).
 + *
 + * The same arithmetic as the scalar code, so the results are the same bits: coefficients stay reduced (0 to q-1)
 + * after every step. Products of two reduced values are formed in 32-bit lanes (widening multiply) and reduced with
@@ -126,7 +126,7 @@ new file mode 100644
 + * Layers with blocks of 8 or more coefficients run along the block, 16 at a time. In the last two layers a block
 + * has 4 or 2 coefficients and a root of its own, so the blocks are loaded as segments of 16-bit fields (field k
 + * holds coefficient k of each block): the even and odd halves are separate registers and the roots one vector,
-+ * 8 or 16 blocks per instruction. All accesses are 16-bit, as the coefficients are aligned.
++ * 8 or 16 blocks per instruction. The transforms access aligned 16-bit coefficients.
 + */
 +#include <riscv_vector.h>
 +#include <stddef.h>

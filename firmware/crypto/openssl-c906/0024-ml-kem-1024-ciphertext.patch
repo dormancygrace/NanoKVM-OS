@@ -1,0 +1,170 @@
+diff --git a/crypto/ml_kem/ml_kem.c b/crypto/ml_kem/ml_kem.c
+--- a/crypto/ml_kem/ml_kem.c
++++ b/crypto/ml_kem/ml_kem.c
+@@ -21,6 +21,9 @@
+ 
+ #if defined(ML_KEM_C906)
+ /* NanoKVM OS: C906 polynomial arithmetic and byte encoding (ml_kem_c906.c). */
++void ossl_ml_kem_pack_u11_c906(uint8_t *out, const uint16_t c[256], const uint16_t noise[256]);
++void ossl_ml_kem_decode_u11_c906(uint16_t c[256], const uint8_t *in);
++void ossl_ml_kem_pack_v5_c906(uint8_t *out, const uint16_t c[256]);
+ void ossl_ml_kem_sample2_c906(uint16_t *out, const uint8_t *prf_bytes);
+ void ossl_ml_kem_recover4_c906(uint8_t *msg, const uint8_t *packed, const uint16_t *mask);
+ void ossl_ml_kem_pack_u10_c906(uint8_t *out, const uint16_t c[256], const uint16_t noise[256]);
+@@ -1259,20 +1262,21 @@
+ {
+     int stride = bits * DEGREE / 8;
+ #if defined(ML_KEM_C906)
+-    if (bits == 10) {
+-        for (int i = 0; i < rank; ++i) {
+-            ossl_ml_kem_decode_u10_c906(out[i].c, in + i * stride);
+-            scalar_ntt(&out[i]);
+-        }
+-        return;
+-    }
+-#endif
+-
++    /* FIPS 203 uses du=10 for ML-KEM-512/768 and du=11 for ML-KEM-1024. */
++    for (int i = 0; i < rank; ++i, in += stride) {
++        if (bits == 10)
++            ossl_ml_kem_decode_u10_c906(out[i].c, in);
++        else
++            ossl_ml_kem_decode_u11_c906(out[i].c, in);
++        scalar_ntt(&out[i]);
++    }
++#else
+     for (; rank-- > 0; in += stride, ++out) {
+         scalar_decode(out, in, bits);
+         scalar_decompress(out, bits);
+         scalar_ntt(out);
+     }
++#endif
+ }
+ 
+ /* vector_decode(), specialised to bits == 12. */
+@@ -1577,16 +1581,17 @@
+     if (!gencbd_vector(e1, cbd_2, &counter, r, rank, mdctx, key))
+         goto end;
+ #if defined(ML_KEM_C906)
+-    if (du == 10) {
+-        for (int i = 0; i < rank; ++i)
++    for (int i = 0; i < rank; ++i) {
++        if (du == 10)
+             ossl_ml_kem_pack_u10_c906(out + i * (DEGREE * 10 / 8), u[i].c, e1[i].c);
+-    } else
++        else
++            ossl_ml_kem_pack_u11_c906(out + i * (DEGREE * 11 / 8), u[i].c, e1[i].c);
++    }
++#else
++    vector_add(u, e1, rank);
++    vector_compress(u, du, rank);
++    vector_encode(out, u, du, rank);
+ #endif
+-    {
+-        vector_add(u, e1, rank);
+-        vector_compress(u, du, rank);
+-        vector_encode(out, u, du, rank);
+-    }
+ 
+     /* All done with |e1|, now free to reuse tmp[0] for FIPS 203 |e2| */
+     memcpy(input, r, ML_KEM_RANDOM_BYTES);
+@@ -1601,11 +1606,11 @@
+     if (dv == 4)
+         ossl_ml_kem_pack_v4_c906(out + vinfo->u_vector_bytes, v.c);
+     else
++        ossl_ml_kem_pack_v5_c906(out + vinfo->u_vector_bytes, v.c);
++#else
++    scalar_compress(&v, dv);
++    scalar_encode(out + vinfo->u_vector_bytes, &v, dv);
+ #endif
+-    {
+-        scalar_compress(&v, dv);
+-        scalar_encode(out + vinfo->u_vector_bytes, &v, dv);
+-    }
+     ret = 1;
+ 
+ end:
+diff --git a/crypto/ml_kem/ml_kem_c906.c b/crypto/ml_kem/ml_kem_c906.c
+--- a/crypto/ml_kem/ml_kem_c906.c
++++ b/crypto/ml_kem/ml_kem_c906.c
+@@ -22,6 +22,9 @@
+ #define C906_Q 3329u
+ #define C906_BARRETT (5039u << 8)
+ 
++void ossl_ml_kem_pack_u11_c906(uint8_t *out, const uint16_t c[256], const uint16_t noise[256]);
++void ossl_ml_kem_decode_u11_c906(uint16_t c[256], const uint8_t *in);
++void ossl_ml_kem_pack_v5_c906(uint8_t *out, const uint16_t c[256]);
+ void ossl_ml_kem_sample2_c906(uint16_t *out, const uint8_t *prf_bytes);
+ void ossl_ml_kem_recover4_c906(uint8_t *msg, const uint8_t *packed, const uint16_t *mask);
+ void ossl_ml_kem_pack_u10_c906(uint8_t *out, const uint16_t c[256], const uint16_t noise[256]);
+@@ -374,3 +377,70 @@
+         msg[i / 8] = (uint8_t)byte;
+     }
+ }
++
++/* Eight coefficients occupy exactly bits bytes. Split the stream into two
++ * four-coefficient words, joined at the middle byte (four bits per word).
++ * Only the public encoding width determines the shifts and addresses. */
++static inline void store_octet(uint8_t *out, uint64_t lo, uint64_t hi, unsigned bits)
++{
++    unsigned half = bits / 2;
++    for (unsigned i = 0; i < half; ++i)
++        out[i] = (uint8_t)(lo >> (8 * i));
++    out[half] = (uint8_t)((lo >> (8 * half)) | (hi << 4));
++    for (unsigned i = 0; i < half; ++i)
++        out[half + 1 + i] = (uint8_t)(hi >> (4 + 8 * i));
++}
++
++static inline uint64_t compress4x11(const uint16_t *c, const uint16_t *noise)
++{
++    uint64_t word = 0;
++    for (unsigned j = 0; j < 4; ++j) {
++        uint32_t x = (uint32_t)c[j] + noise[j];
++        x -= C906_Q & (0u - (uint32_t)(x >= C906_Q));
++        /* Round 2048*x/q for reduced x, then discard the wrap bit. */
++        uint32_t value = ((161271u * x + 131008u) >> 18) & 2047u;
++        word |= (uint64_t)value << (11 * j);
++    }
++    return word;
++}
++
++void ossl_ml_kem_pack_u11_c906(uint8_t *out, const uint16_t c[256], const uint16_t noise[256])
++{
++    for (unsigned i = 0; i < DEGREE; i += 8, out += 11)
++        store_octet(out, compress4x11(c + i, noise + i),
++                    compress4x11(c + i + 4, noise + i + 4), 11);
++}
++
++void ossl_ml_kem_decode_u11_c906(uint16_t c[256], const uint8_t *in)
++{
++    for (unsigned i = 0; i < DEGREE; i += 8, in += 11) {
++        uint64_t lo = (uint64_t)(in[5] & 15) << 40;
++        uint64_t hi = in[5] >> 4;
++        for (unsigned j = 0; j < 5; ++j) {
++            lo |= (uint64_t)in[j] << (8 * j);
++            hi |= (uint64_t)in[6 + j] << (4 + 8 * j);
++        }
++        for (unsigned j = 0; j < 4; ++j) {
++            c[i + j] = ((lo & 2047u) * C906_Q + 1024u) >> 11;
++            c[i + j + 4] = ((hi & 2047u) * C906_Q + 1024u) >> 11;
++            lo >>= 11;
++            hi >>= 11;
++        }
++    }
++}
++
++static inline uint64_t compress4x5(const uint16_t *c)
++{
++    uint64_t word = 0;
++    for (unsigned j = 0; j < 4; ++j) {
++        uint32_t value = ((315u * c[j] + 16384u) >> 15) & 31u;
++        word |= (uint64_t)value << (5 * j);
++    }
++    return word;
++}
++
++void ossl_ml_kem_pack_v5_c906(uint8_t *out, const uint16_t c[256])
++{
++    for (unsigned i = 0; i < DEGREE; i += 8, out += 5)
++        store_octet(out, compress4x5(c + i), compress4x5(c + i + 4), 5);
++}

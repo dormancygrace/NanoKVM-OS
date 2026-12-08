@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import shlex
+import shutil
 import subprocess
 import tarfile
 
@@ -87,25 +88,26 @@ def validate_flags(actual, kind='userspace'):
         raise ValueError(f'{kind}: contradictory compiler options')
 
 
-def profile_use(archive, unpacked, source):
-    """Unpack an execution profile archive (pgo/README.md) into UNPACKED; return the -fprofile-use flags.
-
-    The archive names each counter file by its object's path in the source tree. The flags carry no absolute path:
-    OpenSSL embeds its compiler flags in libcrypto, and cpu-profile.json records them, so both must come out the same
-    from any build directory. Without -fprofile-prefix-path GCC looks for a counter file under the object's absolute
-    path ('/' as '#'), so each file is renamed to that name here and found through a directory relative to SOURCE,
-    where the compiler runs. -fprofile-use turns loop vectorization back on (-fno-tree-vectorize does not count for
-    it); compiler vectorization stays off.
-    """
-    unpacked = Path(unpacked)
-    unpacked.mkdir()
+def profile_use(archive, source):
+    """Place each counter beside its object so GCC finds it from any build root."""
+    root = Path(source).resolve()
     with tarfile.open(archive) as tar:
-        tar.extractall(unpacked, filter='data')
-    prefix = str(Path(source).resolve()).replace('/', '#') + '#'
-    for counters in list(unpacked.iterdir()):
-        counters.rename(unpacked / (prefix + counters.name))
-    return ['-fprofile-use', '-fprofile-dir=' + os.path.relpath(unpacked.resolve(), Path(source).resolve()),
-            '-fno-tree-loop-vectorize']
+        for member in tar:
+            if member.isdir() and member.name == '.':
+                continue
+            name = member.name.removeprefix('./')
+            parts = name.split('#')
+            if (not member.isfile() or not name.endswith('.gcda') or '/' in name
+                    or any(part in ('', '.', '..') for part in parts)):
+                raise ValueError(f'Invalid profile member: {member.name}')
+            target = root.joinpath(*parts)
+            if not target.parent.resolve().is_relative_to(root):
+                raise ValueError(f'Profile member outside the source tree: {member.name}')
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with tar.extractfile(member) as counters, target.open('xb') as output:
+                shutil.copyfileobj(counters, output)
+    # GCC enables loop vectorization with -fprofile-use, even after -fno-tree-vectorize.
+    return ['-fprofile-use', '-fno-tree-loop-vectorize']
 
 
 def record(output, compiler, kind='userspace', effective_flags=None):

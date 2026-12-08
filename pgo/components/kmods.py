@@ -153,7 +153,7 @@ def end(comp, c):
     def step(f):
         try:
             f()
-        except (RuntimeError, subprocess.TimeoutExpired) as e:
+        except (RuntimeError, OSError, subprocess.SubprocessError) as e:
             failed.append(e)
 
     step(lambda: libs.end(comp, c))
@@ -168,7 +168,7 @@ def end(comp, c):
         step(lambda: uvc_reload(c, 'installed'))
         # (uvc-reload.sh loads the installed module; without the webcam nothing holds it)
         if not done.get('uvc module was loaded'):
-            step(lambda: dev.run('[ -e /etc/kvm/usb/usb.webcam ] || rmmod usb_f_uvc 2>/dev/null; true'))
+            step(lambda: dev.run('[ -e /etc/kvm/usb/usb.webcam ] || [ ! -d /sys/module/usb_f_uvc ] || rmmod usb_f_uvc'))
     if done.get('wifi'):
         step(lambda: wifi_reload(c, 'installed'))
     step(lambda: dev.run(f'rm -rf {WORK}'))

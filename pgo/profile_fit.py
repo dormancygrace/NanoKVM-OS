@@ -17,7 +17,7 @@ from pathlib import Path
 
 def fit(component, profile, shown, logs):
     text = ''.join(Path(p).read_text(errors='replace') for p in logs if Path(p).is_file())
-    dropped = len(re.findall(r'does not match its profile data|profile data may be corrupted', text))
+    dropped = len(re.findall(r'does not match its profile data|profile data may be corrupted|profile for function .*? not found in profile data', text))
     moved = len(re.findall(r'source locations for function .* have changed', text))
     missing = len(re.findall(r'profile count data file not found', text))
     digest = hashlib.sha256(Path(profile).read_bytes()).hexdigest()

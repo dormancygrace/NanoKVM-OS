@@ -225,8 +225,7 @@ def main():
         cflags += pgo_flags
         ldflags += pgo_flags
     elif args.pgo == 'use':
-        # (Relative paths only: the flags go into cpu-profile.json, and ROOT is a random directory.)
-        cflags += profile_use(args.pgo_profile or PROFILE, root / 'profile', tree) + [
+        cflags += profile_use(args.pgo_profile or PROFILE, tree) + [
             '-fno-profile-values', '-fprofile-correction', '-Wmissing-profile', '-Wno-error=missing-profile',
             '-Wno-error=coverage-mismatch']
     env = {k: v for k, v in os.environ.items() if k not in ('CFLAGS', 'CXXFLAGS', 'LDFLAGS', 'DEFS')}

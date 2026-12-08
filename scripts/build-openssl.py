@@ -93,7 +93,7 @@ def build(archive, output, cross, jobs, pgo='use', pgo_profile=None):
         # Code the profile never ran is optimized for size. The functions keep their own sections (.text.NAME):
         # hot-sections.ld still lays them out. The inlining the profile leads to makes GCC see a write before buf
         # in a_int.c's twos_complement (c2i_ibuf never calls it with an empty buffer): a false positive.
-        cflags += profile_use(pgo_profile or PROFILE, output / 'profile', source) + [
+        cflags += profile_use(pgo_profile or PROFILE, source) + [
                    '-fno-profile-values', '-fprofile-correction', '-fno-reorder-functions',
                    '-Wmissing-profile', '-Wno-error=missing-profile', '-Wno-error=coverage-mismatch',
                    '-Wno-error=stringop-overflow']

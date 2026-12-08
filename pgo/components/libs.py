@@ -21,6 +21,7 @@ import shutil
 import subprocess
 import tempfile
 import time
+from contextlib import ExitStack
 from pathlib import Path
 
 import device
@@ -126,15 +127,19 @@ def begin(comp, c):
             f'tar -cf - /usr/share /etc /usr/lib 2>/dev/null | head -c 16777216 > text.bin', timeout=300)
 
 
-def end(comp, c):
-    for name in ('sshd', 's_server', 'openvpn'):
-        stop_bg(c, name, 5)
-    # Only the container this run started (another recording may share the Docker daemon).
+def remove_vpn_peer(c):
     if getattr(c, 'vpn_container', None):
-        subprocess.run(shlex.split(c.args.vpn_docker) + ['rm', '-f', c.vpn_container], capture_output=True)
+        subprocess.run(shlex.split(c.args.vpn_docker) + ['rm', '-f', c.vpn_container], check=True)
         c.vpn_container = None
-    if getattr(c, 'libs_assets', None):
-        shutil.rmtree(c.libs_assets, ignore_errors=True)
+
+
+def end(comp, c):
+    with ExitStack() as cleanup:
+        if getattr(c, 'libs_assets', None):
+            cleanup.callback(shutil.rmtree, c.libs_assets, ignore_errors=True)
+        cleanup.callback(remove_vpn_peer, c)
+        for name in ('openvpn', 's_server', 'sshd'):
+            cleanup.callback(stop_bg, c, name, 5)
 
 
 SYSTEM = set()  # the scenarios that do not use the server (it is stopped during them)
@@ -246,22 +251,26 @@ def openvpn(dco, use_libs=True):
             c.device.put(d / 'tc.key', f'{WORK}/tc.key', '0600')
         dev = c.device
         had = dev.run('grep -q "^ovpn " /proc/modules && echo y || true').strip()
-        if dco:
-            dev.run('modprobe ovpn')
-        common = (f'--dev nkospgo0 --dev-type tun --proto udp --data-ciphers AES-256-GCM:AES-128-GCM:CHACHA20-POLY1305 '
-                  f'--reneg-sec 20 --tun-mtu 1300 --verb 3')
-        bg(c, 'openvpn', f'openvpn {common} --lport 1194 --float --tls-server --dh none --ca ca.crt '
-                         f'--cert vpnserver.crt --key vpnserver.key --tls-crypt tc.key --remote-cert-tls client '
-                         f'--ifconfig {VPN_NET[0]} {VPN_NET[1]}' + ('' if dco else ' --disable-dco'), libs=use_libs)
-        # Its own container, by the ID docker run gives (not a fixed name: another recording may share the daemon).
-        started = subprocess.run(docker + ['run', '-d', '--cap-add', 'NET_ADMIN', '--device',
-                                 '/dev/net/tun', '-v', f'{d}:/v:ro', VPN_IMAGE, 'openvpn', *common.split(),
-                                 '--remote', c.args.address, '1194', '--nobind', '--tls-client', '--ca', '/v/ca.crt',
-                                 '--cert', '/v/vpnclient.crt', '--key', '/v/vpnclient.key', '--tls-crypt', '/v/tc.key',
-                                 '--remote-cert-tls', 'server', '--ifconfig', VPN_NET[1], VPN_NET[0]],
-                       check=True, capture_output=True, text=True)
-        c.vpn_container = started.stdout.strip()
-        try:
+        with ExitStack() as cleanup:
+            if dco:
+                dev.run('modprobe ovpn')
+                if not had:
+                    cleanup.callback(dev.run, 'modprobe -r ovpn')
+            cleanup.callback(stop_bg, c, 'openvpn', 15)
+            common = (f'--dev nkospgo0 --dev-type tun --proto udp --data-ciphers AES-256-GCM:AES-128-GCM:CHACHA20-POLY1305 '
+                      f'--reneg-sec 20 --tun-mtu 1300 --verb 3')
+            bg(c, 'openvpn', f'openvpn {common} --lport 1194 --float --tls-server --dh none --ca ca.crt '
+                             f'--cert vpnserver.crt --key vpnserver.key --tls-crypt tc.key --remote-cert-tls client '
+                             f'--ifconfig {VPN_NET[0]} {VPN_NET[1]}' + ('' if dco else ' --disable-dco'), libs=use_libs)
+            # Its own container, by the ID docker run gives (not a fixed name: another recording may share the daemon).
+            started = subprocess.run(docker + ['run', '-d', '--cap-add', 'NET_ADMIN', '--device',
+                                     '/dev/net/tun', '-v', f'{d}:/v:ro', VPN_IMAGE, 'openvpn', *common.split(),
+                                     '--remote', c.args.address, '1194', '--nobind', '--tls-client', '--ca', '/v/ca.crt',
+                                     '--cert', '/v/vpnclient.crt', '--key', '/v/vpnclient.key', '--tls-crypt', '/v/tc.key',
+                                     '--remote-cert-tls', 'server', '--ifconfig', VPN_NET[1], VPN_NET[0]],
+                           check=True, capture_output=True, text=True)
+            c.vpn_container = started.stdout.strip()
+            cleanup.callback(remove_vpn_peer, c)
             wait_log(c, 'openvpn', 'Initialization Sequence Completed', 60)
             up = time.monotonic()
             kind = dev.run('ip -d link show nkospgo0').split('\n')[1:3]
@@ -291,12 +300,6 @@ def openvpn(dco, use_libs=True):
             # At least one renegotiation (20 s) while the tunnel is up.
             time.sleep(max(0, 25 - (time.monotonic() - up)))
             renegs = int(dev.run(f'grep -c "Control Channel: TLS" {WORK}/openvpn.log; true').strip() or 0)
-        finally:
-            subprocess.run(docker + ['rm', '-f', c.vpn_container], capture_output=True)
-            c.vpn_container = None
-            stop_bg(c, 'openvpn', 15)
-            if dco and not had:
-                dev.run('modprobe -r ovpn 2>/dev/null; true')
         if sent != mb << 20 or got != mb << 20:
             raise RuntimeError(f'through the tunnel: {sent} and {got} bytes of {mb << 20}')
         return {'megabytes': 2 * mb, 'dco': dco, 'handshakes': renegs}

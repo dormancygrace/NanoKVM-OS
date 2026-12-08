@@ -15,6 +15,7 @@ The load: bulk transfers each way through the network (Salsa20/Poly1305 or AES-G
 small packets (per-packet cost), and an idle connection (keepalives, path upkeep). Weighted by time.
 """
 
+from contextlib import ExitStack
 import json
 import re
 import shlex
@@ -135,12 +136,17 @@ def begin(comp, c):
     stop(c)
 
 
-def end(comp, c):
-    stop(c, 5)
+def remove_peer(c):
     if getattr(c, 'zt_container', None):
-        subprocess.run(docker(c) + ['rm', '-f', c.zt_container], capture_output=True)
+        subprocess.run(docker(c) + ['rm', '-f', c.zt_container], check=True)
         c.zt_container = None
-    c.device.run(f'rm -rf {COUNTERS} {HOME}', check=False)
+
+
+def end(comp, c):
+    with ExitStack() as cleanup:
+        cleanup.callback(c.device.run, f'rm -rf {COUNTERS} {HOME}', check=False)
+        cleanup.callback(remove_peer, c)
+        stop(c, 5)
 
 
 def before(comp, c):

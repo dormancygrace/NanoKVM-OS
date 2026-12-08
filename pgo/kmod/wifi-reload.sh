@@ -24,7 +24,7 @@ unload() {  # MODULE: gone afterwards, or fail
 }
 
 swap() {  # DIR|installed
-    $wifi stop
+    $wifi stop || { echo "reload: Wi-Fi stop failed"; return 1; }
     unload aic8800_btsdio && unload aic8800_fdrv && unload aic8800_bsp || return 1
     if [ "$1" = installed ]; then
         modprobe aic8800_fdrv || { echo "reload: modprobe aic8800_fdrv failed"; return 1; }
@@ -36,7 +36,9 @@ swap() {  # DIR|installed
     [ -d /sys/module/aic8800_bsp ] && [ -d /sys/module/aic8800_fdrv ] || { echo "reload: driver not loaded"; return 1; }
     $wifi start || { echo "reload: Wi-Fi start failed"; return 1; }
     if [ -n "$bt" ]; then
-        modprobe aic8800_btsdio || echo "reload: aic8800_btsdio not loaded again"
+        modprobe aic8800_btsdio && [ -d /sys/module/aic8800_btsdio ] || {
+            echo "reload: aic8800_btsdio not loaded again"; return 1;
+        }
     fi
 }
 
@@ -57,7 +59,7 @@ if swap "$dir" && up; then
 fi
 [ "$dir" = installed ] || echo "reload: loading the installed modules"
 if swap installed && up; then
-    [ "$dir" = installed ] && { echo "reload: rollback failed"; exit 2; }
+    [ "$dir" = installed ] && { echo "reload: ok"; exit 0; }
     echo "reload: reverted"
     exit 1
 fi

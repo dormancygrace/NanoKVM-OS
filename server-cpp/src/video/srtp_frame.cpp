@@ -6,6 +6,11 @@
 #include <openssl/sha.h>
 #include <rtc/rtc.hpp>
 
+#if defined(__riscv_xtheadvector)
+#include <bit>
+#include <riscv_vector.h>
+#endif
+
 #include <atomic>
 #include <cerrno>
 #include <cstring>
@@ -166,12 +171,13 @@ public:
 				} else if (!device_failed.exchange(true)) {
 					log::warn("SRTP AES-CTR: hardware disabled ({}); using software", std::strerror(errno));
 				}
-				for (std::size_t k = 0; k < completed; k++) {
-					Item &it = items[first + k];
-					unsigned char digest[20];
-					for (int b = 0; b < 20; b++) digest[b] = chain[k].state[b];
-					finish(it, digest);
-				}
+				std::size_t k = 0;
+#if defined(__riscv_xtheadvector)
+				for (; k + 4 <= completed; k += 4)
+					finish_four(items.data() + first + k, chain + k, outer_);
+#endif
+				for (; k < completed; ++k)
+					finish(items[first + k], chain[k].state);
 				// A packet the engine did not take goes back to plaintext: the partial block's key stream again.
 				for (std::size_t k = completed; k < n; k++) tail(items[first + k]);
 				done = first + completed;
@@ -264,11 +270,84 @@ private:
 	void finish(Item &it, const unsigned char *inner)
 	{
 		SHA_CTX ctx = outer_;
-		SHA1_Update(&ctx, inner, 20);
-		unsigned char tag[20];
-		SHA1_Final(tag, &ctx);
-		std::memcpy(it.data + it.size, tag, tag_length);
+		alignas(8) unsigned char block[64] = {};
+		std::memcpy(block, inner, 20);
+		block[20] = 0x80;
+		// Big-endian bit length of the outer pad and inner digest, (64 + 20) * 8.
+		block[62] = 0x02;
+		block[63] = 0xa0;
+		SHA1_Transform(&ctx, block);
+		std::byte *tag = it.data + it.size;
+		put32(tag, ctx.h0);
+		put32(tag + 4, ctx.h1);
+		tag[8] = std::byte(ctx.h2 >> 24);
+		tag[9] = std::byte(ctx.h2 >> 16);
 	}
+
+#if defined(__riscv_xtheadvector)
+	// HMAC-SHA1-80 on four packets. The keyed outer state has consumed 64 bytes.
+	// The last block contains the 20-byte inner digest, padding and the 672-bit length.
+	[[gnu::noinline]] static void finish_four(Item *items, const ChainPacket *chain, const SHA_CTX &outer)
+	{
+		using V = vuint32m1_t;
+		constexpr std::size_t lanes = 4;
+		alignas(16) std::uint32_t words[16][lanes] = {};
+		for (unsigned lane = 0; lane < lanes; ++lane) {
+			for (unsigned j = 0; j < 5; ++j) {
+				std::uint32_t value;
+				std::memcpy(&value, chain[lane].state + 4 * j, sizeof value);
+				words[j][lane] = std::byteswap(value);
+			}
+			words[5][lane] = 0x80000000u;
+			words[15][lane] = (64 + 20) * 8;
+		}
+
+		auto broadcast = [](std::uint32_t x) { return __riscv_vmv_v_x_u32m1(x, lanes); };
+		auto rotate = [](V x, unsigned bits) {
+			return __riscv_vor_vv_u32m1(__riscv_vsll_vx_u32m1(x, bits, lanes), __riscv_vsrl_vx_u32m1(x, 32 - bits, lanes), lanes);
+		};
+		auto load = [&](unsigned j) { return __riscv_vle32_v_u32m1(words[j & 15], lanes); };
+		auto xor2 = [](V x, V y) { return __riscv_vxor_vv_u32m1(x, y, lanes); };
+		auto and2 = [](V x, V y) { return __riscv_vand_vv_u32m1(x, y, lanes); };
+		auto or2 = [](V x, V y) { return __riscv_vor_vv_u32m1(x, y, lanes); };
+		auto add = [](V x, V y) { return __riscv_vadd_vv_u32m1(x, y, lanes); };
+		V a = broadcast(outer.h0), b = broadcast(outer.h1), c = broadcast(outer.h2);
+		V d = broadcast(outer.h3), e = broadcast(outer.h4);
+		constexpr std::uint32_t constants[] = {0x5a827999, 0x6ed9eba1, 0x8f1bbcdc, 0xca62c1d6};
+		// One turn of the message schedule per iteration keeps its indices constant.
+		for (unsigned base = 0; base < 80; base += 16) {
+#pragma GCC unroll 16
+			for (unsigned i = 0; i < 16; ++i) {
+				const unsigned round = base + i;
+				V w = load(round);
+				if (round >= 16) {
+					w = rotate(xor2(xor2(load(round - 3), load(round - 8)), xor2(load(round - 14), w)), 1);
+					__riscv_vse32_v_u32m1(words[round & 15], w, lanes);
+				}
+				V f;
+				if (round < 20) f = xor2(d, and2(b, xor2(c, d)));
+				else if (round >= 40 && round < 60) f = or2(and2(b, c), and2(or2(b, c), d));
+				else f = xor2(xor2(b, c), d);
+				const V next = add(add(e, rotate(a, 5)), add(f, __riscv_vadd_vx_u32m1(w, constants[round / 20], lanes)));
+				e = d;
+				d = c;
+				c = rotate(b, 30);
+				b = a;
+				a = next;
+			}
+		}
+		__riscv_vse32_v_u32m1(words[0], __riscv_vadd_vx_u32m1(a, outer.h0, lanes), lanes);
+		__riscv_vse32_v_u32m1(words[1], __riscv_vadd_vx_u32m1(b, outer.h1, lanes), lanes);
+		__riscv_vse32_v_u32m1(words[2], __riscv_vadd_vx_u32m1(c, outer.h2, lanes), lanes);
+		for (unsigned lane = 0; lane < lanes; ++lane) {
+			std::byte *tag = items[lane].data + items[lane].size;
+			put32(tag, words[0][lane]);
+			put32(tag + 4, words[1][lane]);
+			tag[8] = std::byte(words[2][lane] >> 24);
+			tag[9] = std::byte(words[2][lane] >> 16);
+		}
+	}
+#endif
 
 	void software(Item &it)
 	{

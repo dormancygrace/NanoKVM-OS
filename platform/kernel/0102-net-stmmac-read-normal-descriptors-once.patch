@@ -1,0 +1,292 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] net: stmmac: read each normal descriptor once
+
+The descriptor rings are DMA-coherent memory. A platform without coherent
+DMA maps that memory uncached (on the SG2002 pgprot_dmacoherent is an
+uncached mapping), so every read of a ring word is a bus access, while a
+write is buffered. The normal-descriptor paths read the same words several
+times per frame:
+
+- receive: RDES0 in ndesc_get_rx_status(), again in
+  ndesc_get_rx_frame_len(), and once more for the read-modify-write in
+  ndesc_set_rx_owner(): 3 reads per frame;
+- transmit, for a frame of two descriptors: TDES1 read back in
+  ndesc_prepare_tx_desc(), norm_set_tx_desc_len_on_ring() and
+  ndesc_set_tx_ic(), TDES0 for the OWN bit, then TDES0 and TDES1 in
+  ndesc_get_tx_status(), TDES1 in ndesc_release_tx_desc() and
+  ndesc_end_tx_desc_on_ring(): about 14 reads per frame.
+
+Receive: stmmac_rx() copies RDES0 once and hands the copy to the status
+and length helpers. ndesc_set_rx_owner() stores the OWN bit alone: the DMA
+rewrites all of RDES0 when it closes the descriptor.
+
+Transmit: a queue of normal descriptors in ring mode gets a working copy
+of its ring in ordinary memory. stmmac_xmit() prepares the descriptors of
+a frame in the copy and writes them to the ring in one pass, last
+descriptor first, TDES0 of the first descriptor after dma_wmb().
+stmmac_tx_clean() reads TDES0 from the ring, takes the rest from the copy,
+releases the descriptor in the copy and writes the result back. XDP and
+XSK frames are still written to the ring directly; their descriptors are
+copied whole when they are reclaimed. Ring reads per frame of two
+descriptors: 2.
+
+Enhanced and extended descriptors, chain mode, GMAC4 and XGMAC are
+unchanged.
+
+On the C906 at 1 GHz with a 100 Mbit/s link, 100 MiB TCP transfers at line
+rate, driver time per MiB by 1 kHz PC sampling, median of 10 runs:
+receive 3.39 -> 3.13 ms, send 4.60 -> 3.91 ms (peer on the same subnet);
+receive 3.58 -> 3.16 ms, send 4.00 -> 3.34 ms (routed peer).
+
+Signed-off-by: Gleb Pesin <dormancygrace@gmail.com>
+---
+diff --git a/drivers/net/ethernet/stmicro/stmmac/norm_desc.c b/drivers/net/ethernet/stmicro/stmmac/norm_desc.c
+--- a/drivers/net/ethernet/stmicro/stmmac/norm_desc.c
++++ b/drivers/net/ethernet/stmicro/stmmac/norm_desc.c
+@@ -143,7 +143,10 @@
+ 
+ static void ndesc_set_rx_owner(struct dma_desc *p, int disable_rx_ic)
+ {
+-	p->des0 |= cpu_to_le32(RDES0_OWN);
++	/* The DMA rewrites all of RDES0 when it closes the descriptor, so the
++	 * old status need not be read back to keep it.
++	 */
++	p->des0 = cpu_to_le32(RDES0_OWN);
+ }
+ 
+ static void ndesc_release_tx_desc(struct dma_desc *p, u8 descriptor_mode)
+diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac.h b/drivers/net/ethernet/stmicro/stmmac/stmmac.h
+--- a/drivers/net/ethernet/stmicro/stmmac/stmmac.h
++++ b/drivers/net/ethernet/stmicro/stmmac/stmmac.h
+@@ -69,6 +69,14 @@
+ 	struct dma_extended_desc *dma_etx ____cacheline_aligned_in_smp;
+ 	struct dma_edesc *dma_entx;
+ 	struct dma_desc *dma_tx;
++	/* Working copy of dma_tx in ordinary memory (normal descriptors in
++	 * ring mode). The ring itself is DMA-coherent memory, which a
++	 * non-coherent platform maps uncached: every read of it is a bus
++	 * access. The transmit path builds and releases descriptors in the
++	 * copy and only writes the result to the ring; of the ring it reads
++	 * des0, once per descriptor, when the frame is reclaimed.
++	 */
++	struct dma_desc *dma_tx_shadow;
+ 	union {
+ 		struct sk_buff **tx_skbuff;
+ 		struct xdp_frame **xdpf;
+diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
+--- a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
++++ b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
+@@ -386,6 +386,43 @@
+ 		return &tx_q->dma_tx[index];
+ }
+ 
++/* The descriptor the transmit path works on: the copy in ordinary memory
++ * when the queue has one (see struct stmmac_tx_queue), else the ring.
++ */
++static struct dma_desc *stmmac_tx_desc_work(struct stmmac_priv *priv,
++					    struct stmmac_tx_queue *tx_q,
++					    unsigned int index)
++{
++	if (tx_q->dma_tx_shadow)
++		return &tx_q->dma_tx_shadow[index];
++
++	return stmmac_get_tx_desc(priv, tx_q, index);
++}
++
++/* Write the descriptors of one frame from the working copy to the ring.
++ * The first descriptor goes last: its OWN bit hands the frame to the DMA.
++ */
++static void stmmac_tx_shadow_publish(struct stmmac_tx_queue *tx_q,
++				     unsigned int first, unsigned int last,
++				     unsigned int size)
++{
++	unsigned int entry = last;
++
++	for (;;) {
++		const struct dma_desc *s = &tx_q->dma_tx_shadow[entry];
++		struct dma_desc *p = &tx_q->dma_tx[entry];
++
++		p->des2 = s->des2;
++		p->des1 = s->des1;
++		if (entry == first)
++			dma_wmb();
++		p->des0 = s->des0;
++		if (entry == first)
++			break;
++		entry = entry ? entry - 1 : size - 1;
++	}
++}
++
+ static void stmmac_set_queue_tx_tail_ptr(struct stmmac_priv *priv,
+ 					 struct stmmac_tx_queue *tx_q,
+ 					 unsigned int chan, unsigned int index)
+@@ -1636,6 +1673,10 @@
+ 		p = stmmac_get_tx_desc(priv, tx_q, i);
+ 		stmmac_init_tx_desc(priv, p, priv->descriptor_mode, last);
+ 	}
++
++	if (tx_q->dma_tx_shadow)
++		memcpy(tx_q->dma_tx_shadow, tx_q->dma_tx,
++		       dma_conf->dma_tx_size * sizeof(*tx_q->dma_tx));
+ }
+ 
+ /**
+@@ -2247,6 +2288,8 @@
+ 
+ 	dma_free_coherent(priv->device, size, addr, tx_q->dma_tx_phy);
+ 
++	kfree(tx_q->dma_tx_shadow);
++	tx_q->dma_tx_shadow = NULL;
+ 	kfree(tx_q->tx_skbuff_dma);
+ 	kfree(tx_q->tx_skbuff);
+ }
+@@ -2407,6 +2450,15 @@
+ 	else
+ 		tx_q->dma_tx = addr;
+ 
++	if (tx_q->dma_tx && priv->hw->desc == &ndesc_ops &&
++	    priv->descriptor_mode == STMMAC_RING_MODE) {
++		/* Keep the DMA ring usable when the optional copy cannot
++		 * be allocated. The transmit paths already handle NULL. */
++		tx_q->dma_tx_shadow = kcalloc(dma_conf->dma_tx_size,
++					      sizeof(*tx_q->dma_tx_shadow),
++					      GFP_KERNEL);
++	}
++
+ 	return 0;
+ }
+ 
+@@ -2875,7 +2927,7 @@
+ 	while ((entry != tx_q->cur_tx) && count < priv->dma_conf.dma_tx_size) {
+ 		struct xdp_frame *xdpf;
+ 		struct sk_buff *skb;
+-		struct dma_desc *p;
++		struct dma_desc *p, *sp;
+ 		int status;
+ 
+ 		if (tx_q->tx_skbuff_dma[entry].buf_type == STMMAC_TXBUF_T_XDP_TX ||
+@@ -2891,7 +2943,17 @@
+ 		}
+ 
+ 		p = stmmac_get_tx_desc(priv, tx_q, entry);
+-		status = stmmac_tx_status(priv,	&priv->xstats, p, priv->ioaddr);
++		sp = p;
++		if (tx_q->dma_tx_shadow) {
++			sp = &tx_q->dma_tx_shadow[entry];
++			/* XDP and XSK frames were written to the ring itself. */
++			if (unlikely(tx_q->tx_skbuff_dma[entry].buf_type !=
++				     STMMAC_TXBUF_T_SKB))
++				*sp = *p;
++			else
++				sp->des0 = p->des0;
++		}
++		status = stmmac_tx_status(priv,	&priv->xstats, sp, priv->ioaddr);
+ 		/* Check if the descriptor is owned by the DMA */
+ 		if (unlikely(status & tx_dma_own))
+ 			break;
+@@ -2980,7 +3042,11 @@
+ 			}
+ 		}
+ 
+-		stmmac_release_tx_desc(priv, p, priv->descriptor_mode);
++		stmmac_release_tx_desc(priv, sp, priv->descriptor_mode);
++		if (sp != p) {
++			p->des1 = sp->des1;
++			p->des0 = sp->des0;
++		}
+ 
+ 		entry = STMMAC_NEXT_ENTRY(entry, priv->dma_conf.dma_tx_size);
+ 	}
+@@ -4843,7 +4909,7 @@
+ 	unsigned int nopaged_len = skb_headlen(skb);
+ 	u32 queue = skb_get_queue_mapping(skb);
+ 	int nfrags = skb_shinfo(skb)->nr_frags;
+-	unsigned int first_entry, tx_packets;
++	unsigned int first_entry, last_entry, tx_packets;
+ 	struct stmmac_txq_stats *txq_stats;
+ 	struct dma_desc *desc, *first_desc;
+ 	struct stmmac_tx_queue *tx_q;
+@@ -4892,7 +4958,7 @@
+ 	first_entry = entry;
+ 	WARN_ON(tx_q->tx_skbuff[first_entry]);
+ 
+-	desc = stmmac_get_tx_desc(priv, tx_q, entry);
++	desc = stmmac_tx_desc_work(priv, tx_q, entry);
+ 	first_desc = desc;
+ 
+ 	if (has_vlan)
+@@ -4961,7 +5027,7 @@
+ 		entry = STMMAC_NEXT_ENTRY(entry, priv->dma_conf.dma_tx_size);
+ 		WARN_ON(tx_q->tx_skbuff[entry]);
+ 
+-		desc = stmmac_get_tx_desc(priv, tx_q, entry);
++		desc = stmmac_tx_desc_work(priv, tx_q, entry);
+ 
+ 		dma_addr = skb_frag_dma_map(priv->device, frag, 0, frag_size,
+ 					    DMA_TO_DEVICE);
+@@ -5006,11 +5072,13 @@
+ 		set_ic = false;
+ 
+ 	if (set_ic) {
+-		desc = stmmac_get_tx_desc(priv, tx_q, entry);
++		desc = stmmac_tx_desc_work(priv, tx_q, entry);
+ 		tx_q->tx_count_frames = 0;
+ 		stmmac_set_tx_ic(priv, desc);
+ 	}
+ 
++	last_entry = entry;
++
+ 	/* We've used all descriptors we need for this skb, however,
+ 	 * advance cur_tx so that it references a fresh descriptor.
+ 	 * ndo_start_xmit will fill this descriptor the next time it's
+@@ -5046,6 +5114,9 @@
+ 	 * for this skb are populated.
+ 	 */
+ 	stmmac_set_tx_owner(priv, first_desc);
++	if (tx_q->dma_tx_shadow)
++		stmmac_tx_shadow_publish(tx_q, first_entry, last_entry,
++					 priv->dma_conf.dma_tx_size);
+ 
+ 	netdev_tx_sent_queue(netdev_get_tx_queue(dev, queue), skb->len);
+ 
+@@ -5832,7 +5903,8 @@
+ 		unsigned int buf1_len = 0, buf2_len = 0;
+ 		enum pkt_hash_types hash_type;
+ 		struct stmmac_rx_buffer *buf;
+-		struct dma_desc *np, *p;
++		struct dma_desc *np, *p, *sp;
++		struct dma_desc rx_copy;
+ 		int entry, status;
+ 		u32 hash;
+ 
+@@ -5852,8 +5924,17 @@
+ 
+ 		p = stmmac_get_rx_desc(priv, rx_q, entry);
+ 
++		/* A normal descriptor reports status and length in des0:
++		 * read that word of the ring once (see dma_tx_shadow).
++		 */
++		sp = p;
++		if (priv->hw->desc == &ndesc_ops) {
++			rx_copy.des0 = p->des0;
++			sp = &rx_copy;
++		}
++
+ 		/* read the status of the incoming frame */
+-		status = stmmac_rx_status(priv, &priv->xstats, p);
++		status = stmmac_rx_status(priv, &priv->xstats, sp);
+ 		/* check if managed by the DMA otherwise go ahead */
+ 		if (unlikely(status & dma_own))
+ 			break;
+@@ -5902,9 +5983,9 @@
+ 
+ 		/* Buffer is good. Go on. */
+ 
+-		buf1_len = stmmac_rx_buf1_len(priv, p, status, len);
++		buf1_len = stmmac_rx_buf1_len(priv, sp, status, len);
+ 		len += buf1_len;
+-		buf2_len = stmmac_rx_buf2_len(priv, p, status, len);
++		buf2_len = stmmac_rx_buf2_len(priv, sp, status, len);
+ 		len += buf2_len;
+ 
+ 		/* Drop the packet if it is split over buf1 and buf2 on a

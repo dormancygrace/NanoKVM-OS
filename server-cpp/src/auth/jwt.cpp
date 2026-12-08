@@ -9,9 +9,11 @@
 #include <openssl/params.h>
 #include <openssl/rand.h>
 
+#include <array>
 #include <cmath>
 #include <ctime>
 #include <memory>
+#include <stdexcept>
 
 namespace nkos::auth {
 
@@ -33,6 +35,14 @@ struct Claims {
 };
 
 constexpr glz::opts read_opts{.error_on_unknown_keys = false};
+
+constexpr char url_alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+constexpr auto url_values = [] {
+	std::array<unsigned char, 256> table;
+	table.fill(0xff);
+	for (unsigned i = 0; i < 64; ++i) table[static_cast<unsigned char>(url_alphabet[i])] = static_cast<unsigned char>(i);
+	return table;
+}();
 
 std::optional<std::string> hmac(std::string_view data)
 {
@@ -75,45 +85,59 @@ std::string json_string(std::string_view s)
 
 std::string base64url(const unsigned char *data, size_t len)
 {
-	static const char alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 	std::string out;
-	for (size_t i = 0; i < len; i += 3) {
-		unsigned v = data[i] << 16 | (i + 1 < len ? data[i + 1] << 8 : 0) | (i + 2 < len ? data[i + 2] : 0);
-		out += alphabet[v >> 18 & 63];
-		out += alphabet[v >> 12 & 63];
-		if (i + 1 < len) out += alphabet[v >> 6 & 63];
-		if (i + 2 < len) out += alphabet[v & 63];
-	}
+	const size_t rest = len % 3;
+	const size_t tail = rest ? rest + 1 : 0;
+	if (len / 3 > (out.max_size() - tail) / 4) throw std::length_error("base64url input too large");
+	out.resize_and_overwrite(len / 3 * 4 + tail, [&](char *dest, size_t size) {
+		char *p = dest;
+		size_t i = 0;
+		for (; len - i >= 3; i += 3) {
+			const unsigned x = (data[i] << 16) | (data[i + 1] << 8) | data[i + 2];
+			*p++ = url_alphabet[x >> 18];
+			*p++ = url_alphabet[(x >> 12) & 63];
+			*p++ = url_alphabet[(x >> 6) & 63];
+			*p++ = url_alphabet[x & 63];
+		}
+		if (rest) {
+			const unsigned x = (data[i] << 8) | (rest == 2 ? data[i + 1] : 0);
+			*p++ = url_alphabet[x >> 10];
+			*p++ = url_alphabet[(x >> 4) & 63];
+			if (rest == 2) *p = url_alphabet[(x << 2) & 63];
+		}
+		return size;
+	});
 	return out;
 }
 
 std::optional<std::string> base64url_decode(std::string_view s)
 {
-	auto value = [](char c) -> int {
-		if (c >= 'A' && c <= 'Z') return c - 'A';
-		if (c >= 'a' && c <= 'z') return c - 'a' + 26;
-		if (c >= '0' && c <= '9') return c - '0' + 52;
-		if (c == '-') return 62;
-		if (c == '_') return 63;
-		return -1;
-	};
-	// RawURLEncoding: no padding; a length of 1 modulo 4 is never valid.
-	if (s.size() % 4 == 1) return std::nullopt;
+	const size_t rest = s.size() % 4;
+	if (rest == 1) return std::nullopt;
+	const auto *in = reinterpret_cast<const unsigned char *>(s.data());
 	std::string out;
-	unsigned acc = 0;
-	int bits = 0;
-	for (char c : s) {
-		int v = value(c);
-		if (v < 0) return std::nullopt;
-		acc = acc << 6 | static_cast<unsigned>(v);
-		bits += 6;
-		if (bits >= 8) {
-			bits -= 8;
-			out += static_cast<char>(acc >> bits & 0xff);
+	bool valid = false;
+	out.resize_and_overwrite(s.size() / 4 * 3 + (rest ? rest - 1 : 0), [&](char *dest, size_t size) -> size_t {
+		char *p = dest;
+		size_t i = 0;
+		for (; s.size() - i >= 4; i += 4) {
+			unsigned a = url_values[in[i]], b = url_values[in[i + 1]], c = url_values[in[i + 2]], d = url_values[in[i + 3]];
+			if ((a | b | c | d) >= 64) return 0;
+			*p++ = static_cast<char>((a << 2) | (b >> 4));
+			*p++ = static_cast<char>((b << 4) | (c >> 2));
+			*p++ = static_cast<char>((c << 6) | d);
 		}
-	}
-	// Trailing bits must be zero (Go's decoder is strict).
-	if (bits > 0 && (acc & ((1u << bits) - 1)) != 0) return std::nullopt;
+		if (rest) {
+			unsigned a = url_values[in[i]], b = url_values[in[i + 1]], c = rest == 3 ? url_values[in[i + 2]] : 0;
+			// An unpadded final group must leave zero unused bits.
+			if ((a | b | c) >= 64 || (rest == 2 ? (b & 15) : (c & 3))) return 0;
+			*p++ = static_cast<char>((a << 2) | (b >> 4));
+			if (rest == 3) *p = static_cast<char>((b << 4) | (c >> 2));
+		}
+		valid = true;
+		return size;
+	});
+	if (!valid) return std::nullopt;
 	return out;
 }
 

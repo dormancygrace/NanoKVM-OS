@@ -130,24 +130,29 @@ export const Camera = () => {
   const wanted = useRef(new Map<number, number>());
   const sending = useRef(false);
   const [ahead, setAhead] = useState<Record<number, number>>({});
+  useEffect(() => {
+    setAhead({});
+    return () => {
+      // A later camera or login starts with its own queue. A pending response
+      // from this one must not update the new camera or send its next command.
+      wanted.current.clear();
+      wanted.current = new Map();
+      sending.current = false;
+    };
+  }, [present, summary?.name, isAdmin]);
+
   const sendView = useCallback(async () => {
     if (sending.current) return;
+    const queue = wanted.current;
     sending.current = true;
     setFailure('');
-    for (
-      let next = wanted.current.entries().next();
-      !next.done;
-      next = wanted.current.entries().next()
-    ) {
+    for (let next = queue.entries().next(); !next.done; next = queue.entries().next()) {
       const [id, value] = next.value;
-      wanted.current.delete(id);
-      try {
-        const rsp = await setCameraControl(id, value);
-        if (rsp.code === 0) setDetails(rsp.data);
-        else setFailure(rsp.msg);
-      } catch {
-        setFailure(t('camera.failed'));
-      }
+      queue.delete(id);
+      const rsp = await setCameraControl(id, value).catch(() => null);
+      if (wanted.current !== queue) return;
+      if (rsp?.code === 0) setDetails(rsp.data);
+      else setFailure(rsp?.msg || t('camera.failed'));
     }
     sending.current = false;
     setAhead({});
@@ -168,6 +173,7 @@ export const Camera = () => {
     );
 
   const locked = !isAdmin || busy;
+  const settingsLocked = locked || Object.keys(ahead).length > 0;
   const control = (id: number) => details?.controls.find((c) => c.id === id && !c.inactive);
   const view = (id: number) => {
     const c = control(id);
@@ -184,7 +190,7 @@ export const Camera = () => {
         {details && (
           <FormatPicker
             details={details}
-            disabled={locked}
+            disabled={settingsLocked}
             onChange={(format) => void apply(() => setCameraFormat(format))}
           />
         )}
@@ -221,7 +227,7 @@ export const Camera = () => {
             {details.error && <div className="text-amber-400">{details.error}</div>}
             <MicSettings
               mic={details.mic}
-              disabled={locked}
+              disabled={settingsLocked}
               onChange={(numid, value) => void apply(() => setMicControl(numid, value))}
             />
             <Section title={t('camera.controls')}>
@@ -234,7 +240,7 @@ export const Camera = () => {
                   <ControlRow
                     key={c.id}
                     control={c}
-                    disabled={locked}
+                    disabled={settingsLocked}
                     onChange={(value) => setControl(c.id, value)}
                   />
                 ))}

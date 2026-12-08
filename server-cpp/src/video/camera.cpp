@@ -367,6 +367,9 @@ void close_capture(Capture &c)
 	c.fd = -1;
 }
 
+// A control write from the camera page must not interleave with reading and restoring the same control.
+std::mutex view_control_mutex;
+
 // Some cameras frame the picture their own way at every stream start (the Anker C200 zooms in, often to about 1.8x)
 // while the camera itself still reports the controls' values (zoom 100). Writing the values again after STREAMON makes
 // the picture follow them, as it does after any press of the page's zoom or pan keys.
@@ -375,6 +378,7 @@ void reapply_view(int fd)
 	for (std::uint32_t id : {V4L2_CID_ZOOM_ABSOLUTE, V4L2_CID_PAN_ABSOLUTE, V4L2_CID_TILT_ABSOLUTE}) {
 		v4l2_control c{};
 		c.id = id;
+		std::lock_guard lock(view_control_mutex);
 		if (xioctl(fd, VIDIOC_G_CTRL, &c) < 0) continue;  // the camera has no such control
 		if (xioctl(fd, VIDIOC_S_CTRL, &c) < 0)
 			log::warn("USB camera: control {:#x} could not be written again: {}", id, std::strerror(errno));
@@ -1363,10 +1367,13 @@ void add_routes(http::Router &router)
 			v4l2_control c{};
 			c.id = id;
 			c.value = value;
-			int r = xioctl(fd, VIDIOC_S_CTRL, &c);
-			std::string why = r < 0 ? std::strerror(errno) : std::string();
+			int error;
+			{
+				std::lock_guard lock(view_control_mutex);
+				error = xioctl(fd, VIDIOC_S_CTRL, &c) < 0 ? errno : 0;
+			}
 			::close(fd);
-			if (r < 0) return api::err(out, -3, "the camera refused the control: " + why);
+			if (error) return api::err(out, -3, std::string("the camera refused the control: ") + std::strerror(error));
 			send_details(out);
 		});
 	}, admin));

@@ -4,10 +4,14 @@
 // is not of the alphabet, a missing or misplaced '=', and data after the padding.
 //
 // Written for the large values that still travel as base64 (a screenshot in an MCP answer, a picture in a webhook):
-// the output is sized once, two characters come from one table entry, eight characters are stored as one aligned
-// word, and decoding reads the text as it is, without a cleaned copy. append() encodes straight into a string that
+// the output is sized once, the C906 encodes large inputs in vectors, the scalar loop writes eight characters per
+// aligned word, and decoding reads the text as it is, without a cleaned copy. append() encodes straight into a string that
 // is being built: on the device the memory for a result costs more than the encoding, so the result is best
 // written where it is needed.
+
+#if defined(__riscv_xtheadvector)
+#include <riscv_vector.h>
+#endif
 
 #include <array>
 #include <bit>
@@ -61,17 +65,53 @@ inline char *store(char *out, std::uint64_t w)
 	std::memcpy(__builtin_assume_aligned(out, alignof(std::uint64_t)), &w, sizeof w);
 	return out + sizeof w;
 }
+#if defined(__riscv_xtheadvector)
+// Read three interleaved byte streams and write four ASCII streams. Both accesses
+// operate on bytes, including when a JSON prefix leaves the destination unaligned.
+inline void encode_groups(char *out, const unsigned char *in, std::size_t groups)
+{
+	const auto *ascii = reinterpret_cast<const unsigned char *>(alphabet);
+	while (groups != 0) {
+		std::size_t vl = __riscv_vsetvl_e8m2(groups);
+		auto input = __riscv_vlseg3e8_v_u8m2x3(in, vl);
+		auto a = __riscv_vget_v_u8m2x3_u8m2(input, 0);
+		auto b = __riscv_vget_v_u8m2x3_u8m2(input, 1);
+		auto c = __riscv_vget_v_u8m2x3_u8m2(input, 2);
+		auto first = __riscv_vsrl_vx_u8m2(a, 2, vl);
+		auto second = __riscv_vor_vv_u8m2(__riscv_vsll_vx_u8m2(__riscv_vand_vx_u8m2(a, 3, vl), 4, vl),
+		                                  __riscv_vsrl_vx_u8m2(b, 4, vl), vl);
+		auto third = __riscv_vor_vv_u8m2(__riscv_vsll_vx_u8m2(__riscv_vand_vx_u8m2(b, 15, vl), 2, vl),
+		                                 __riscv_vsrl_vx_u8m2(c, 6, vl), vl);
+		auto fourth = __riscv_vand_vx_u8m2(c, 63, vl);
+		auto lookup = [&](vuint8m2_t index) { return __riscv_th_vlxbu_v_u8m2(ascii, index, vl); };
+		auto encoded = __riscv_vcreate_v_u8m2x4(lookup(first), lookup(second), lookup(third), lookup(fourth));
+		__riscv_vsseg4e8_v_u8m2x4(reinterpret_cast<unsigned char *>(out), encoded, vl);
+		in += 3 * vl;
+		out += 4 * vl;
+		groups -= vl;
+	}
+}
+#endif
 } // namespace detail
 
 inline std::size_t encoded_size(std::size_t n) { return (n + 2) / 3 * 4; }
 
 // Writes the encoding of data at out (encoded_size(data.size()) characters). The characters are made eight at a
-// time and stored as whole aligned words wherever out points: storing them a byte or two at a time is what this
-// costs on a processor without fast unaligned stores.
+// time in the scalar loop. The vector loop accepts any output alignment.
 inline void encode_to(char *out, std::string_view data)
 {
 	const auto *in = reinterpret_cast<const unsigned char *>(data.data());
 	std::size_t n = data.size(), i = 0;
+#if defined(__riscv_xtheadvector)
+	// One full e8,m2 group on the C906 is 32 input triples.
+	if (n >= 96) {
+		const std::size_t groups = n / 3;
+		detail::encode_groups(out, in, groups);
+		in += 3 * groups;
+		out += 4 * groups;
+		n %= 3;
+	}
+#endif
 	// The bytes to the next word boundary: characters are held back by that many, so that every store is aligned.
 	std::size_t lead = static_cast<std::size_t>(-reinterpret_cast<std::uintptr_t>(out)) & 7;
 	if (n >= 12) {

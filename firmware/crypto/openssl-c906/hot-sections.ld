@@ -7,7 +7,10 @@
   *libcrypto-shlib-riscv64-c906-mont.o(.text)
   *libcrypto-shlib-riscv64-mont.o(.text)
   *(.text.bn_mul_mont_fixed_top)
-  /* ML-KEM ciphertext and noise kernels share the unused end of this block. */
+  /* The ML-KEM kernels and key allocator share the unused end of this block.
+     Below, libcrypto-only gaps restore the original post-relaxation addresses
+     of non-ML-KEM functions. The final 132 bytes of cold text come from 0026. */
+  *(.text.ossl_ml_kem_key_new)
   *(.text.ossl_ml_kem_sample2_c906)
   *(.text.ossl_ml_kem_sample3_c906)
   *(.text.ossl_ml_kem_recover5_c906)
@@ -294,6 +297,7 @@
   *(.text.asn1_i2d_ex_primitive)
   *(.text.ossl_asn1_get_const_field_ptr)
   *(.text.cbd_2)
+  . += DEFINED(ossl_ml_kem_genkey) ? 92 : 0;
   *(.text.bn_from_montgomery_word)
   /* bn_mul_mont_fixed_top stood here: 140 bytes with the C multiplication, and 4 of alignment. It is in the first
      block now; 144 empty bytes from riscv64-c906-mont.S keep what follows in place. */
@@ -314,6 +318,7 @@
   *(.text.OPENSSL_sk_num)
   *(.text.BN_get_flags)
   *(.text.scalar_encode)
+  . += DEFINED(ossl_ml_kem_genkey) ? 88 : 0;
   *(.text.ossl_asn1_item_embed_free)
   *(.text.ossl_ml_kem_inverse_ntt_c906)
   *(.text.should_add_extension)
@@ -390,6 +395,7 @@
   *(.text.ssl_cert_is_disabled)
   *(.text.ssl_md)
   *(.text.scalar_decode)
+  . += DEFINED(ossl_ml_kem_genkey) ? 156 : 0;
   *(.text.BN_is_zero)
   *(.text.OPENSSL_sk_pop_free)
   *(.text.asn1_item_embed_d2i)
@@ -460,6 +466,7 @@
   *(.text.UTF8_getc)
   *(.text.OSSL_PARAM_construct_utf8_string)
   *(.text.encrypt_cpa)
+  . += DEFINED(ossl_ml_kem_genkey) ? 376 : 0;
   *(.text.OBJ_bsearch_)
   *(.text.OBJ_bsearch_ex_)
   *(.text.BIO_free_all)
@@ -557,9 +564,11 @@
   *(.text.ml_kem_gen)
   *(.text.ml_kem_get_params)
   *(.text.ossl_ml_kem_genkey)
+  . += DEFINED(ossl_ml_kem_genkey) ? 4 : 0;
   *(.text.ossl_ml_kem_get_vinfo)
   *(.text.ossl_ml_kem_key_free)
-  *(.text.ossl_ml_kem_key_new)
+  /* Former key allocator slot. */
+  . += DEFINED(ossl_ml_kem_genkey) ? 336 : 0;
   *(.text.ossl_ml_kem_key_reset)
   *(.text.ossl_prov_ml_kem_new)
   *(.text.shake_128_newctx)
@@ -589,6 +598,7 @@
   *(.text.EVP_PKEY_decapsulate)
   *(.text.ml_kem_decapsulate)
   *(.text.decap)
+  . += DEFINED(ossl_ml_kem_genkey) ? 340 : 0;
   *(.text.ossl_ml_kem_decap)
   *(.text.evp_mac_free)
   *(.text.evp_mac_up_ref)

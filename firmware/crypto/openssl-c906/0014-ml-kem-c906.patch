@@ -114,8 +114,8 @@ new file mode 100644
 @@ -0,0 +1,251 @@
 +/* SPDX-License-Identifier: Apache-2.0 */
 +/*
-+ * NanoKVM OS: ML-KEM polynomial arithmetic and ciphertext encoding on the C906 vector unit (XTheadVector,
-+ * VLEN 128) for ml_kem.c, using RVV and XTheadVector intrinsics.
++ * NanoKVM OS: ML-KEM polynomial arithmetic and ciphertext encoding for the C906. The 5/11-bit codecs and
++ * message recovery use scalar integer operations. Vector kernels use XTheadVector (VLEN 128).
 + *
 + * The same arithmetic as the scalar code, so the results are the same bits: coefficients stay reduced (0 to q-1)
 + * after every step. Products of two reduced values are formed in 32-bit lanes (widening multiply) and reduced with

@@ -9,7 +9,7 @@ diff --git a/crypto/ml_kem/ml_kem.c b/crypto/ml_kem/ml_kem.c
  void ossl_ml_kem_sample2_c906(uint16_t *out, const uint8_t *prf_bytes);
  void ossl_ml_kem_recover4_c906(uint8_t *msg, const uint8_t *packed, const uint16_t *mask);
  void ossl_ml_kem_pack_u10_c906(uint8_t *out, const uint16_t c[256], const uint16_t noise[256]);
-@@ -1437,16 +1438,22 @@
+@@ -1435,16 +1436,22 @@
  static __owur int cbd_3(scalar *out, uint8_t in[ML_KEM_RANDOM_BYTES + 1],
      EVP_MD_CTX *mdctx, const ML_KEM_KEY *key)
  {
@@ -33,7 +33,7 @@ diff --git a/crypto/ml_kem/ml_kem.c b/crypto/ml_kem/ml_kem.c
      do {
          b1 = *r++;
          b2 = *r++;
-@@ -1479,6 +1486,7 @@
+@@ -1477,6 +1484,7 @@
          mask = constish_time_non_zero(value >> 15);
          *curr++ = value + (kPrime & mask);
      } while (curr < end);

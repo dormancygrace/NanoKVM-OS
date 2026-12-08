@@ -11,40 +11,79 @@ diff --git a/crypto/ml_kem/ml_kem.c b/crypto/ml_kem/ml_kem.c
  void ossl_ml_kem_sample2_c906(uint16_t *out, const uint8_t *prf_bytes);
  void ossl_ml_kem_recover4_c906(uint8_t *msg, const uint8_t *packed, const uint16_t *mask);
  void ossl_ml_kem_pack_u10_c906(uint8_t *out, const uint16_t c[256], const uint16_t noise[256]);
-@@ -1259,9 +1262,12 @@
+@@ -1259,20 +1262,21 @@
  {
      int stride = bits * DEGREE / 8;
  #if defined(ML_KEM_C906)
 -    if (bits == 10) {
-+    if (bits == 10 || bits == 11) {
-         for (int i = 0; i < rank; ++i) {
+-        for (int i = 0; i < rank; ++i) {
 -            ossl_ml_kem_decode_u10_c906(out[i].c, in + i * stride);
-+            if (bits == 10)
-+                ossl_ml_kem_decode_u10_c906(out[i].c, in + i * stride);
-+            else
-+                ossl_ml_kem_decode_u11_c906(out[i].c, in + i * stride);
-             scalar_ntt(&out[i]);
-         }
-         return;
-@@ -1580,6 +1586,9 @@
-     if (du == 10) {
-         for (int i = 0; i < rank; ++i)
-             ossl_ml_kem_pack_u10_c906(out + i * (DEGREE * 10 / 8), u[i].c, e1[i].c);
-+    } else if (du == 11) {
-+        for (int i = 0; i < rank; ++i)
-+            ossl_ml_kem_pack_u11_c906(out + i * (DEGREE * 11 / 8), u[i].c, e1[i].c);
-     } else
- #endif
-     {
-@@ -1600,6 +1609,8 @@
+-            scalar_ntt(&out[i]);
+-        }
+-        return;
+-    }
+-#endif
+-
++    /* FIPS 203 uses du=10 for ML-KEM-512/768 and du=11 for ML-KEM-1024. */
++    for (int i = 0; i < rank; ++i, in += stride) {
++        if (bits == 10)
++            ossl_ml_kem_decode_u10_c906(out[i].c, in);
++        else
++            ossl_ml_kem_decode_u11_c906(out[i].c, in);
++        scalar_ntt(&out[i]);
++    }
++#else
+     for (; rank-- > 0; in += stride, ++out) {
+         scalar_decode(out, in, bits);
+         scalar_decompress(out, bits);
+         scalar_ntt(out);
+     }
++#endif
+ }
+ 
+ /* vector_decode(), specialised to bits == 12. */
+@@ -1577,16 +1581,17 @@
+     if (!gencbd_vector(e1, cbd_2, &counter, r, rank, mdctx, key))
+         goto end;
  #if defined(ML_KEM_C906)
+-    if (du == 10) {
+-        for (int i = 0; i < rank; ++i)
++    for (int i = 0; i < rank; ++i) {
++        if (du == 10)
+             ossl_ml_kem_pack_u10_c906(out + i * (DEGREE * 10 / 8), u[i].c, e1[i].c);
+-    } else
++        else
++            ossl_ml_kem_pack_u11_c906(out + i * (DEGREE * 11 / 8), u[i].c, e1[i].c);
++    }
++#else
++    vector_add(u, e1, rank);
++    vector_compress(u, du, rank);
++    vector_encode(out, u, du, rank);
+ #endif
+-    {
+-        vector_add(u, e1, rank);
+-        vector_compress(u, du, rank);
+-        vector_encode(out, u, du, rank);
+-    }
+ 
+     /* All done with |e1|, now free to reuse tmp[0] for FIPS 203 |e2| */
+     memcpy(input, r, ML_KEM_RANDOM_BYTES);
+@@ -1601,11 +1606,11 @@
      if (dv == 4)
          ossl_ml_kem_pack_v4_c906(out + vinfo->u_vector_bytes, v.c);
-+    else if (dv == 5)
-+        ossl_ml_kem_pack_v5_c906(out + vinfo->u_vector_bytes, v.c);
      else
++        ossl_ml_kem_pack_v5_c906(out + vinfo->u_vector_bytes, v.c);
++#else
++    scalar_compress(&v, dv);
++    scalar_encode(out + vinfo->u_vector_bytes, &v, dv);
  #endif
-     {
+-    {
+-        scalar_compress(&v, dv);
+-        scalar_encode(out + vinfo->u_vector_bytes, &v, dv);
+-    }
+     ret = 1;
+ 
+ end:
 diff --git a/crypto/ml_kem/ml_kem_c906.c b/crypto/ml_kem/ml_kem_c906.c
 --- a/crypto/ml_kem/ml_kem_c906.c
 +++ b/crypto/ml_kem/ml_kem_c906.c

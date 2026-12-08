@@ -9,15 +9,45 @@ diff --git a/crypto/ml_kem/ml_kem.c b/crypto/ml_kem/ml_kem.c
  void ossl_ml_kem_sample2_c906(uint16_t *out, const uint8_t *prf_bytes);
  void ossl_ml_kem_recover4_c906(uint8_t *msg, const uint8_t *packed, const uint16_t *mask);
  void ossl_ml_kem_pack_u10_c906(uint8_t *out, const uint16_t c[256], const uint16_t noise[256]);
-@@ -1652,6 +1653,8 @@
+@@ -1635,7 +1636,7 @@
+     const uint8_t *ctext, scalar *u, const ML_KEM_KEY *key)
+ {
+     const ML_KEM_VINFO *vinfo = key->vinfo;
+-    scalar v, mask;
++    scalar mask;
+     int rank = vinfo->rank;
+     int du = vinfo->du;
+     int dv = vinfo->dv;
+@@ -1644,18 +1645,19 @@
+     inner_product(&mask, key->s, u, rank);
+     scalar_inverse_ntt(&mask);
  #if defined(ML_KEM_C906)
-     if (dv == 4) {
+-    if (dv == 4) {
++    if (dv == 4)
          ossl_ml_kem_recover4_c906(out, ctext + vinfo->u_vector_bytes, mask.c);
-+    } else if (dv == 5) {
+-    } else
++    else
 +        ossl_ml_kem_recover5_c906(out, ctext + vinfo->u_vector_bytes, mask.c);
-     } else
++#else
++    scalar v;
++    scalar_decode(&v, ctext + vinfo->u_vector_bytes, dv);
++    scalar_decompress(&v, dv);
++    scalar_sub(&v, &mask);
++    scalar_compress(&v, 1);
++    scalar_encode_1(out, &v);
++    OPENSSL_cleanse((void *)&v, sizeof(v));
  #endif
-     {
+-    {
+-        scalar_decode(&v, ctext + vinfo->u_vector_bytes, dv);
+-        scalar_decompress(&v, dv);
+-        scalar_sub(&v, &mask);
+-        scalar_compress(&v, 1);
+-        scalar_encode_1(out, &v);
+-        OPENSSL_cleanse((void *)&v, sizeof(v));
+-    }
+     OPENSSL_cleanse((void *)&mask, sizeof(mask));
+ }
+ 
 diff --git a/crypto/ml_kem/ml_kem_c906.c b/crypto/ml_kem/ml_kem_c906.c
 --- a/crypto/ml_kem/ml_kem_c906.c
 +++ b/crypto/ml_kem/ml_kem_c906.c
@@ -29,7 +59,7 @@ diff --git a/crypto/ml_kem/ml_kem_c906.c b/crypto/ml_kem/ml_kem_c906.c
  void ossl_ml_kem_sample2_c906(uint16_t *out, const uint8_t *prf_bytes);
  void ossl_ml_kem_recover4_c906(uint8_t *msg, const uint8_t *packed, const uint16_t *mask);
  void ossl_ml_kem_pack_u10_c906(uint8_t *out, const uint16_t c[256], const uint16_t noise[256]);
-@@ -477,3 +478,20 @@
+@@ -477,3 +478,26 @@
          i += vl;
      }
  }
@@ -50,3 +80,9 @@ diff --git a/crypto/ml_kem/ml_kem_c906.c b/crypto/ml_kem/ml_kem_c906.c
 +        msg[i / 8] = (uint8_t)byte;
 +    }
 +}
++
++/* With hot-sections.ld, keep the following non-ML-KEM text at its original
++ * address after relaxation. Recheck this gap when updating the toolchain. */
++__asm__(".pushsection .text.nkos_mlkem_slot,\"ax\",@progbits\n"
++        ".zero 132\n"
++        ".popsection");

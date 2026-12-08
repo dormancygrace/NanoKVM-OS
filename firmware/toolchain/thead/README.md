@@ -38,6 +38,12 @@ XTheadVector requires disjoint comparison destination and source groups when
 LMUL exceeds one. [MangoPi benchmarks](https://camel-cdr.github.io/rvv-bench-results/mangopi_mq_pro/index.html)
 and [XTheadVector register constraints](https://github.com/XUANTIE-RV/thead-extension-spec/blob/master/xtheadvector.adoc)
 
+The D1 benchmark leaves the e64 columns empty. On SG2002, the e64 comparisons
+above executed. The NanoKVM vector Poly1305 also uses e64,m2 shifts and adds
+to propagate carries after widening 32-bit products. Its 640-byte crossover
+was measured on the SG2002. [D1 Poly1305 benchmark](https://camel-cdr.github.io/rvv-bench-results/mangopi_mq_pro/poly1305.html)
+and [NanoKVM Poly1305 measurements](../../crypto/openssl-c906/README.md#vector-poly1305)
+
 For `th.vcompress.vm`, increasing LMUL costs more per input byte on the SG2002.
 An e8 loop selected alternating byte lanes at full VL. It issued 32 identical
 instructions per branch, with operands in registers. The table gives median

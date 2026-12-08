@@ -1,8 +1,8 @@
 Unmask the payload of WebSocket frames from clients on the C906 (NanoKVM OS)
 
 The bulk path XORed the payload one byte at a time, about 250 MB/s on the
-SG2002. On RISC-V with XTheadVector it now uses 64-bit words below 32 bytes
-and XTheadVector byte loads, XOR and stores above, 128 bytes per group:
+SG2002. On RISC-V with XTheadVector it now uses 64-bit words for 8 through 24 bytes
+and XTheadVector byte loads, XOR and stores from 25 bytes, 128 bytes per group:
 13 ns instead of 37 for 8 bytes, 375 ns instead of 5.7 us for 1400 bytes.
 Other targets keep the loop.
 
@@ -16,7 +16,7 @@ Other targets keep the loop.
 +/*
 + * NanoKVM OS: the payload of a masked WebSocket frame, unmasked in place on the C906. mask[0..3] is the key already
 + * rotated to the payload's first byte. Below 8 bytes bytewise; then 64-bit words (misaligned scalar access is fast on
-+ * this core, a platform contract); from 32 bytes XTheadVector byte loads, XOR and stores, up to 128 bytes per
++ * this core, a platform contract); from 25 bytes XTheadVector byte loads, XOR and stores, up to 128 bytes per
 + * instruction group. Every group but the last is 128 bytes, so the key's phase stays the same; the last one takes the
 + * rest, whatever its length.
 + */
@@ -34,7 +34,7 @@ Other targets keep the loop.
 +	}
 +	memcpy(&m32, mask, 4);
 +	m64 = m32 | (uint64_t)m32 << 32;
-+	if (n >= 32) {
++	if (n >= 25) {
 +		vuint8m8_t k = __riscv_vreinterpret_v_u64m8_u8m8(
 +			__riscv_vmv_v_x_u64m8(m64, __riscv_vsetvlmax_e64m8()));
 +

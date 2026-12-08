@@ -146,11 +146,11 @@ diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/eth
  
 +	if (tx_q->dma_tx && priv->hw->desc == &ndesc_ops &&
 +	    priv->descriptor_mode == STMMAC_RING_MODE) {
++		/* Keep the DMA ring usable when the optional copy cannot
++		 * be allocated. The transmit paths already handle NULL. */
 +		tx_q->dma_tx_shadow = kcalloc(dma_conf->dma_tx_size,
 +					      sizeof(*tx_q->dma_tx_shadow),
 +					      GFP_KERNEL);
-+		if (!tx_q->dma_tx_shadow)
-+			return -ENOMEM;
 +	}
 +
  	return 0;

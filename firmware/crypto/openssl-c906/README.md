@@ -436,6 +436,12 @@ decapsulated to the same secret; SHA-3/SHAKE digests unchanged. The patch moves 
 16-byte digests changed by -24 % (SHA-1) to +37 % (SHA-256), SHA3-256 by -14 %; ChaCha20-Poly1305 and AES-GCM
 records and digests from 1 KiB on are unchanged.
 
+For ML-KEM-768, `0021-ml-kem-768-pack-v.patch` fuses compression and encoding of the ciphertext polynomial `v`.
+Each pair of reduced coefficients produces one byte, written with `th.vsb.v`. On NanoKVM PCIe, median CPU time per
+full `EVP_PKEY_encapsulate` call with normal randomness fell from 246.1 to 233.7 µs (36 alternating pairs of
+240 calls). With both paths in one test library to control code placement, the paired reduction was 3.6% across
+40 public keys. Both paths matched all 143 positive OpenSSL 3.5.10 encapsulation vectors byte for byte.
+
 ## Argon2
 
 NanoKVM-Server hashes passwords with OpenSSL's `ARGON2ID` KDF (19 MiB, 2 passes, 1 lane). Its compression function,

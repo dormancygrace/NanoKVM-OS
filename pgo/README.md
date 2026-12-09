@@ -159,7 +159,11 @@ Record again when:
 - a library the component links is updated (`platform/sources.lock`, `Cargo.lock`), the compiler changes, or the
   optimization level changes (a profile serves only the level it was recorded at: GCC drops the counts of every
   function whose early inlining differs);
-- a feature adds code a user runs often (add its scenario first).
+- a feature adds code a user runs often (add its scenario first);
+- kernel modules (`kmods`): the kernel release changes (`platform/build.sh`, `release=`). The modules are compiled
+  against the kernel's headers, and a changed kernel inlines its helpers differently: the r2 recording lost 39 of
+  89 functions in the Wi-Fi driver, 47 of 118 in ovpn and 12 of 49 in usb_f_uvc against r4. They are recorded
+  on a device that boots the release the build uses.
 
 ## Adding a component or a scenario
 
@@ -260,7 +264,8 @@ the Wi-Fi driver with `pgo/kmod/wifi-reload.sh`, run detached on the device (the
 with the driver): Wi-Fi stopped, the driver unloaded, the instrumented one loaded with the options of
 `/etc/modprobe.d`, Wi-Fi started; without an answer from the gateway within 60 s it loads the installed driver
 again. `end` loads the installed modules (ovpn again only if it was loaded before); a reboot does too. A device
-reached only over Wi-Fi is fine: test the swap once with `wifi-reload.sh installed` first. No OpenVPN may run.
+reached only over Wi-Fi is fine: test the swap once with `wifi-reload.sh installed` first. No OpenVPN may run. A
+device without the Wi-Fi driver loaded (a NanoKVM on Ethernet) records ovpn and usb_f_uvc only.
 
 usb_f_uvc is swapped (only with `--usb-host windows` and a camera reader there, see below) by
 `pgo/kmod/uvc-reload.sh`: USB stopped, the webcam function `uvc.0` taken apart in configfs (`S03usbdev` keeps it
@@ -282,7 +287,8 @@ The scenarios, weighted by time, are what goes through the Wi-Fi of a device rea
   Windows ffmpeg from `PATH` or `NKOS_PGO_FFMPEG`. Fails below a third of the frame rate or 16 kB per frame.
 
 ovpn's profile comes from `openvpn-dco` alone (the other scenarios never run it); usb_f_uvc's from the webcam
-scenarios and `webrtc-h264` (49 of its 252 functions ran).
+scenarios (50 of its 252 functions ran). The current Wi-Fi profile was recorded without the video scenarios: the
+PCIe NanoKVM had no HDMI source; its manifest lists them as not recorded.
 
 Measured on a PCIe NanoKVM over Wi-Fi (3 rounds, medians, the plain build first): the driver's receive thread
 −12 % per Direct frame (3.93 → 3.46 ticks per 100 frames), −6 % per MB over SSH, −2 % with OpenVPN DCO; its

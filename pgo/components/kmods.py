@@ -91,6 +91,19 @@ def webcam_host(c):
     return 'webcam' in getattr(c.host, 'can', ())
 
 
+def has_wifi(c):
+    """Whether the device runs the Wi-Fi driver: a NanoKVM without Wi-Fi (a Cube on Ethernet) records the other parts
+    only, its Wi-Fi driver left out (begin notes it in c.kmods)."""
+    if 'has wifi' not in c.kmods:
+        c.kmods['has wifi'] = loaded(c, 'aic8800_fdrv')
+    return c.kmods['has wifi']
+
+
+def recorded_parts(c):
+    """The parts whose counters this device records."""
+    return [p for p in MODULES if not (p == 'uvc' and not webcam_host(c)) and not (p == 'aic8800' and not has_wifi(c))]
+
+
 def uvc_reload(c, what):
     """usb_f_uvc from what (a module, or 'installed'), USB composed again (pgo/kmod/uvc-reload.sh)."""
     out = c.device.run(f'sh {KMODS}/uvc-reload.sh {what} 2>&1; true', timeout=180)
@@ -117,8 +130,9 @@ def begin(comp, c):
     dev.run('for m in $(modinfo -F depends ovpn | tr , " "); do modprobe $m || exit 1; done')
     c.kmods['ovpn loaded'] = True  # (also when insmod fails part-way: end() checks)
     dev.run(f'insmod {KMODS}/ovpn.ko')
-    c.kmods['wifi'] = True
-    wifi_reload(c, KMODS)
+    if has_wifi(c):
+        c.kmods['wifi'] = True
+        wifi_reload(c, KMODS)
     # The webcam function, when the USB host reads the camera: USB composed again with it, on the given module.
     if webcam_host(c):
         dev.put(UVC_RELOAD, f'{KMODS}/uvc-reload.sh')
@@ -129,10 +143,8 @@ def begin(comp, c):
         c.kmods['uvc'] = True
         uvc_reload(c, f'{KMODS}/usb_f_uvc.ko')
     # Recording (pgo.py record has --run; measure loads the optimized modules, which have no counters).
-    for part, mods in MODULES.items() if getattr(c.args, 'run', None) else ():
-        if part == 'uvc' and not webcam_host(c):
-            continue
-        for m in mods:
+    for part in recorded_parts(c) if getattr(c.args, 'run', None) else ():
+        for m in MODULES[part]:
             if not dev.run(f'[ -e /proc/nkgcov-{m}/reset ] && echo y || true').strip():
                 raise RuntimeError(f'/proc/nkgcov-{m}: not there; is --build the instrumented build?')
     # OpenVPN's keys and certificates, as the libs component makes them.
@@ -187,11 +199,9 @@ def before(comp, c):
 def after(comp, c):
     """The counters of each module, read from /proc (its files have no size: they are copied whole with cat)."""
     cmd = []
-    for part, mods in MODULES.items():
-        if part == 'uvc' and not webcam_host(c):
-            continue
+    for part in recorded_parts(c):
         cmd.append(f'mkdir -p {COUNTERS}/{part}')
-        for m in mods:
+        for m in MODULES[part]:
             cmd.append(f'for f in /proc/nkgcov-{m}/*.gcda; do case $f in *nkgcov.gcda|*"*"*) continue;; esac; '
                        f'cat "$f" > {COUNTERS}/{part}/"${{f##*/}}" || exit 1; done')
     c.device.run(' && '.join(cmd))

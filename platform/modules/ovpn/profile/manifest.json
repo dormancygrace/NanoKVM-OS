@@ -4,19 +4,19 @@
   "profile": "ovpn.gcda.tar.xz",
   "weighting": "time",
   "recorded": {
-    "source": "d736e3cf1cc3ef659193fe39a4c45f2b120effb3",
-    "source_dirty": true,
+    "source": "4050e410f5ef39635b33dd2925d059c363ae41a5",
+    "source_dirty": false,
     "build": {
-      "/var/tmp/nkos-pgo-stage/kmods/aic8800_bsp.ko": "dfe6fee93e19286b50786651248d6190dff33ab43f1e48414fa7e8b9095228be",
-      "/var/tmp/nkos-pgo-stage/kmods/aic8800_fdrv.ko": "a3e38cf5444ea445cf57c863a1c22fad20bc67b28ef2f5452a206ef338792dac",
-      "/var/tmp/nkos-pgo-stage/kmods/ovpn.ko": "ba6745f18313b886967010aef2f12083bb9daabf1d7cd2c4d52c3c6d8a203967",
-      "/var/tmp/nkos-pgo-stage/kmods/usb_f_uvc.ko": "3656228e726c8353543a56ffa49671cbac9b4322ce7064c3858d3229600d2451"
+      "/var/tmp/nkos-pgo-stage/kmods/aic8800_bsp.ko": "c3967150f876d01256eb7da6b8c3c8ff897d2fc1dd3b7d48151eff5d06e55861",
+      "/var/tmp/nkos-pgo-stage/kmods/aic8800_fdrv.ko": "e9d8d00bd4c4d23a2dbfc68a8ed4f81feb8281e8ebdd1c09d702f279d0b1cbe0",
+      "/var/tmp/nkos-pgo-stage/kmods/ovpn.ko": "2c7828032e158a29e56eaeeb8eea861cc62147b5a277dd0ac85f35b7a5af4bf5",
+      "/var/tmp/nkos-pgo-stage/kmods/usb_f_uvc.ko": "e47dd97424d465823ce443a13bc21858218c24c976421ae10e54c3050491f6fd"
     },
     "scenarios": {
       "openvpn-dco": {
         "weight": 25,
-        "seconds": 35.9,
-        "counts": 5625516,
+        "seconds": 33.3,
+        "counts": 5531187,
         "scale": 1.0
       }
     },
@@ -31,6 +31,6 @@
     ],
     "functions": 204,
     "functions_ran": 118,
-    "sha256": "ec2917df3d83589367823256d9044bfae093af760417f3ef3ac14f944b43db16"
+    "sha256": "63617ac95ab07845e75550b1cbb8bff0cfb6d539325f31e301975c28680811da"
   }
 }

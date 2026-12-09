@@ -374,18 +374,22 @@ mcp::Devices &mcp_devices()
 			});
 			// A stopped call starts no camera (a request that has not reached the loop thread sees left) and takes
 			// its request off the camera: no picture is taken for it.
+			// So does one whose time is up, at that time, whatever the loop thread is doing: a picture that comes
+			// after it is not returned.
 			auto stopped = [&] {
-				if (!(cancelled && cancelled()) && !loop::stopping()) return false;
+				bool late = std::chrono::steady_clock::now() >= deadline;
+				if (!late && !(cancelled && cancelled()) && !loop::stopping()) return false;
 				left->store(true);
 				loop::post([id] {
 					if (*id) video::camera::cancel_snapshot(*id);
 				});
-				error = "cancelled";
+				error = late ? "no picture from the camera in time" : "cancelled";
 				return true;
 			};
-			while (future.wait_for(std::chrono::milliseconds(100)) != std::future_status::ready)
+			while (future.wait_until(std::min(deadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(100))) !=
+			       std::future_status::ready)
 				if (stopped()) return false;
-			// The picture and the stop may come together: a stopped call gets no picture.
+			// The picture and the stop, or the end of the time, may come together: such a call gets no picture.
 			if (stopped()) return false;
 			auto [picture, why] = future.get();
 			if (!why.empty()) {

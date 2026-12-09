@@ -825,6 +825,7 @@ struct Viewer : http::WsHandler, std::enable_shared_from_this<Viewer> {
 			enrolled = false;
 			std::erase_if(viewers, [this](const auto &v) { return v.get() == this; });
 			std::erase_if(waiting, [this](const auto &v) { return v.get() == this; });
+			note_demand();
 			// Posted: the end may come while readable() hands a mapped buffer to the viewers.
 			loop::post([] {
 				if (!watched()) halt();
@@ -1107,10 +1108,8 @@ void end_sink(Sink *sink)
 	auto before = sinks.size();
 	std::erase_if(sinks, [sink](const SinkEntry &e) { return e.sink == sink; });
 	if (sinks.size() == before) return;
+	linger();
 	sink->ended();
-	loop::after(3s, [] {
-		if (!watched()) halt();
-	});
 }
 
 void drop_sinks()
@@ -1542,6 +1541,7 @@ void start()
 void remove_client(Client *raw)
 {
 	std::erase_if(clients, [raw](const auto &c) { return c.get() == raw; });
+	note_demand();
 	if (!watched()) halt();
 }
 
@@ -1819,9 +1819,7 @@ void remove_sink(Sink *sink)
 	auto before = sinks.size();
 	std::erase_if(sinks, [sink](const SinkEntry &e) { return e.sink == sink; });
 	if (sinks.size() == before) return;
-	loop::after(3s, [] {
-		if (!watched()) halt();
-	});
+	linger();
 }
 
 void request_key() { ask_key(); }

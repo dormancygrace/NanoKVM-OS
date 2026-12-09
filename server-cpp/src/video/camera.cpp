@@ -605,9 +605,29 @@ struct Shot {
 	std::uint64_t id;
 	int quality;
 	std::function<void(Picture, std::string)> done;
+	// Its caller: set once it has left, and the end of its time. Read by the thread that opens the camera.
+	std::shared_ptr<const std::atomic<bool>> given_up;
+	std::chrono::steady_clock::time_point deadline;
 };
 std::vector<Shot> shots;
 std::uint64_t shot_count = 0;
+
+// Who waits for a capture that is about to open, for the thread that opens it: the viewers (as the loop thread last
+// saw them) and each single picture with its caller's own state, which that caller changes at once, without the loop
+// thread. The camera is opened only if one of them still waits.
+struct OpenDemand {
+	std::mutex mutex;
+	bool viewers = false;
+	std::vector<std::pair<std::shared_ptr<const std::atomic<bool>>, std::chrono::steady_clock::time_point>> shots;
+
+	bool wanted()
+	{
+		std::lock_guard lock(mutex);
+		if (viewers) return true;
+		auto now = std::chrono::steady_clock::now();
+		return std::ranges::any_of(shots, [now](const auto &s) { return !(s.first && s.first->load()) && now < s.second; });
+	}
+};
 
 bool watched() { return !clients.empty() || !viewers.empty() || !waiting.empty() || !sinks.empty() || !shots.empty(); }
 
@@ -636,9 +656,8 @@ struct {
 	std::string told_sets;  // the SPS and PPS the readers were last told of (feed_sinks)
 	std::uint32_t sequence = 0;
 	bool have_sequence = false;
-	// The capture that is waiting to open is still wanted; cleared when its last viewer or picture request leaves, so
-	// that the camera is not started for nobody.
-	std::shared_ptr<std::atomic<bool>> open_wanted;
+	// Who waits for the capture that is waiting to open (note_demand), so that the camera is not started for nobody.
+	std::shared_ptr<OpenDemand> demand;
 	int held = 0;
 	std::vector<std::function<void()>> idle;
 } engine;
@@ -656,9 +675,19 @@ void start();
 void halt();
 
 // The capture stops a little after its last reader, so that one that comes back at once finds it running.
+// Loop thread: the viewers and single pictures of now, for the capture that is waiting to open.
+void note_demand()
+{
+	if (!engine.opening || !engine.demand) return;
+	std::lock_guard lock(engine.demand->mutex);
+	engine.demand->viewers = !clients.empty() || !viewers.empty() || !waiting.empty() || !sinks.empty();
+	engine.demand->shots.clear();
+	for (const auto &s : shots) engine.demand->shots.emplace_back(s.given_up, s.deadline);
+}
+
 void linger()
 {
-	if (engine.opening && engine.open_wanted && !watched()) engine.open_wanted->store(false);
+	note_demand();
 	loop::after(3s, [] {
 		if (!watched()) halt();
 	});
@@ -1481,8 +1510,8 @@ void opened(const std::shared_ptr<Capture> &c, std::uint64_t generation)
 // holds the camera (its end starts it).
 void start()
 {
-	// A capture waiting to open is wanted again by whoever asks now.
-	if (engine.opening && engine.open_wanted && watched()) engine.open_wanted->store(true);
+	// A capture waiting to open is wanted by whoever asks now, too.
+	note_demand();
 	if (engine.held || !watched() || engine.capture || engine.opening || engine.closing || engine.chain_closing) return;
 	auto device = find_device();
 	if (!device) {
@@ -1498,10 +1527,13 @@ void start()
 	}
 	engine.opening = true;
 	std::uint64_t g = ++engine.generation;
-	engine.open_wanted = std::make_shared<std::atomic<bool>>(true);
-	loop::blocking([node = device->node, want = wanted(), g, chain, wanted = engine.open_wanted] {
+	engine.demand = std::make_shared<OpenDemand>();
+	note_demand();
+	loop::blocking([node = device->node, want = wanted(), g, chain, demand = engine.demand] {
 		auto c = std::make_shared<Capture>();
-		if (wanted->load()) *c = open_capture(node, want, chain);
+		// Asked right before the device is opened: a picture's caller that has left or run out of time since does not
+		// count, whether or not the loop thread has taken its request off yet.
+		if (demand->wanted()) *c = open_capture(node, want, chain);
 		else c->skipped = true;
 		loop::post([c, g] { opened(c, g); });
 	});
@@ -1820,7 +1852,7 @@ std::uint64_t snapshot(int quality, std::chrono::steady_clock::time_point deadli
 		return 0;
 	}
 	std::uint64_t id = ++shot_count;
-	shots.push_back({id, std::clamp(quality, 20, 99), std::move(done)});
+	shots.push_back({id, std::clamp(quality, 20, 99), std::move(done), std::move(given_up), deadline});
 	loop::after(left, [id, late_message] {
 		auto it = std::ranges::find_if(shots, [id](const Shot &s) { return s.id == id; });
 		if (it == shots.end()) return;

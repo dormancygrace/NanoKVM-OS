@@ -278,8 +278,9 @@ static int cam_pch;  // VPSS output channel
 static bool cam_mirror;
 // Blocks of a set watermark all on the camera's output.
 static std::atomic<bool> cam_wm_ok;
-// The watermark changed while the camera was open: its stream is refused
-// until it is opened again (the regions were off in between).
+// The watermark changed, or a block of it was missing, while the camera was
+// open: its stream is refused until it is opened again (pictures without the
+// regions may wait in the chain).
 static std::atomic<bool> cam_wm_stale;
 
 static std::mutex wm_lock;
@@ -419,8 +420,16 @@ static int _wm_sync(void)
 		if (ch == MMF_VI_MAX_CHN) continue;  // single pictures: _wm_attach_picture
 		const bool is_cam = ch == MMF_CAM_WM_SLOT;
 		VPSS_CHN_ATTR_S attr;
-		const bool want = wm_on && (is_cam ? cam_open : priv.vpss_chn_enabled[ch])
+		const bool enabled = wm_on && (is_cam ? cam_open : priv.vpss_chn_enabled[ch]);
+		const bool want = enabled
 			&& CVI_VPSS_GetChnAttr(is_cam ? MMF_CAM_GRP : 0, is_cam ? cam_pch : ch, &attr) == CVI_SUCCESS;
+		// The camera's output is on but its size cannot be read: its blocks
+		// cannot be checked, so all of them count as missing. Those on it stay.
+		if (is_cam && enabled && !want) {
+			missing += (int)wm_blocks.size();
+			cam_missing += (int)wm_blocks.size();
+			continue;
+		}
 		if (wm_out[ch].attempts && (!want || wm_out[ch].chn_w != attr.u32Width || wm_out[ch].chn_h != attr.u32Height))
 			_wm_detach_locked(ch);
 		if (!want) continue;
@@ -448,6 +457,9 @@ static int _wm_sync(void)
 	}
 	wm_missing = missing;
 	cam_wm_ok = !cam_missing;
+	// Pictures the open chain made while a block was missing are in its
+	// stages unmarked: they go with the chain (mmf_camera_pop refuses them).
+	if (cam_missing && cam_open) cam_wm_stale = true;
 	return missing ? -EIO : shown;
 }
 
@@ -4048,21 +4060,32 @@ int mmf_camera_pop(mmf_stream_t *out, uint64_t *pts_us, int timeout_ms)
 	// GetStream waits for the frame itself; a shorter wait of its own could
 	// abandon a frame the encoder still holds.
 	const CVI_S32 e = CVI_VENC_GetStream(MMF_CAM_VENC_CHN, &cam.stream, timeout_ms);
+	// The encoder answers BUSY when no frame came within the timeout; any
+	// other error is the channel's.
+	if (e == CVI_ERR_VENC_BUSY) return -EAGAIN;
 	if (e != CVI_SUCCESS) {
-		static int logged;
-		if (logged++ < 5) {
-			fprintf(stderr, "[kvm_mmf] camera chain: VENC_GetStream %#x\n", e);
-			fflush(stderr);
-		}
-		return -EAGAIN;
+		fprintf(stderr, "[kvm_mmf] camera chain: VENC_GetStream failed with %#x\n", e);
+		fflush(stderr);
+		return -EIO;
 	}
 	cam.acquired = true;
 	// No picture leaves without a set watermark: a missing block, or one
 	// changed since the chain opened, refuses the stream.
-	if (cam_wm_stale || (wm_on && !cam_wm_ok) || cam.stream.u32PackCount > 8) {
-		const bool too_many = cam.stream.u32PackCount > 8;
+	if (cam_wm_stale || (wm_on && !cam_wm_ok)) {
 		mmf_camera_free();
-		return too_many ? -EIO : -EPERM;
+		return -EPERM;
+	}
+	bool valid = cam.stream.pstPack && cam.stream.u32PackCount <= 8;
+	for (CVI_U32 i = 0; valid && i < cam.stream.u32PackCount; ++i) {
+		const VENC_PACK_S &p = cam.stream.pstPack[i];
+		valid = p.pu8Addr && p.u32Offset <= p.u32Len;
+	}
+	if (!valid) {
+		fprintf(stderr, "[kvm_mmf] camera chain: the encoder returned an invalid stream (%u packs)\n",
+			cam.stream.u32PackCount);
+		fflush(stderr);
+		mmf_camera_free();
+		return -EIO;
 	}
 	out->count = (int)cam.stream.u32PackCount;
 	for (CVI_U32 i = 0; i < cam.stream.u32PackCount; ++i) {

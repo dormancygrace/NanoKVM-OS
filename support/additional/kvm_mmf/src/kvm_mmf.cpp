@@ -3802,6 +3802,15 @@ static bool _cam_jpeg_420(const uint8_t *d, uint32_t n, uint32_t *w, uint32_t *h
 	return false;
 }
 
+// True when the picture ends with its end marker (zero padding after it allowed). A picture cut short on its way from
+// the camera (USB packets lost while the system is busy) has none: the JPEG decoder would wait for the rest of it until
+// its timeout, a pause of the camera picture.
+static bool _cam_jpeg_complete(const uint8_t *d, uint32_t n)
+{
+	while (n > 4 && d[n - 1] == 0) n--;
+	return n >= 4 && d[n - 2] == 0xFF && d[n - 1] == 0xD9;
+}
+
 static void _cam_teardown(void)
 {
 	if (cam.acquired) {
@@ -4011,6 +4020,7 @@ int mmf_camera_push(const uint8_t *jpeg, uint32_t size, uint64_t pts_us, int tim
 	uint32_t w, h;
 	// The decoder's buffers are made for the first picture's size and sampling.
 	if (!_cam_jpeg_420(jpeg, size, &w, &h) || w != cam.in_w || h != cam.in_h) return -EINVAL;
+	if (!_cam_jpeg_complete(jpeg, size)) return -EINVAL;
 	VDEC_STREAM_S st = {};
 	st.pu8Addr = (CVI_U8 *)jpeg;
 	st.u32Len = size;

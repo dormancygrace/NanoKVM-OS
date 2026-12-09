@@ -1,0 +1,32 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] interdrv: cvi_vc_drv: vdec: give back the frame buffer of a JPEG that failed
+
+For a JPEG picture, CVI_VDEC_SendStream takes a frame buffer from the
+channel's pool (get_avail_fb) before decoding into it. When the decoder
+lock was busy, or the decode failed or timed out, it returned without
+giving the buffer back. The pool of a JPEG channel holds a few buffers:
+after as many failed pictures every later SendStream found none, and
+the channel decoded nothing more until it was destroyed.
+
+The buffer now goes back to the pool on those three paths.
+
+---
+--- a/interdrv/cvi_vc_drv/module/src/cvi_vdec.c
++++ b/interdrv/cvi_vc_drv/module/src/cvi_vdec.c
+@@ -1175,6 +1175,7 @@
+ 			}
+ 			s32Ret = checkTimeOutAndBusy(s32Ret, __LINE__);
+ 			if (s32Ret != 0) {
++				vb_release_block(pChnHandle->vbBLK[fb_idx]);
+ 				return s32Ret;
+ 			}
+ 			s32Ret =
+@@ -1182,6 +1183,8 @@
+ 						s32TimeOutMs, &u64DecHwTime);
+ 			cviVdec_Mutex_Unlock(&jpdLock);
+ 			if (s32Ret != CVI_SUCCESS) {
++				// get_avail_fb took the block for this picture.
++				vb_release_block(pChnHandle->vbBLK[fb_idx]);
+ 				if (s32Ret == CVI_ERR_VDEC_BUSY) {
+ 					pChnHandle->stStatus
+ 						.u32LeftStreamBytes -=

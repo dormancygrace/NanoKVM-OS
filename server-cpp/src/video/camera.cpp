@@ -1045,6 +1045,7 @@ int chain_kbps(const Chain &ch)
 void push_pictures(Chain *ch)
 {
 	int refused = 0;
+	int failed = 0;
 	for (;;) {
 		std::string jpeg;
 		std::int64_t us;
@@ -1071,9 +1072,15 @@ void push_pictures(Chain *ch)
 			ch->wake.notify_all();
 			continue;
 		}
-		// -EINVAL (an incomplete picture) and -EAGAIN (the decoder is still full) drop the picture.
-		if (kvmv_camera_push(p, size, static_cast<std::uint64_t>(us)) == -EIO)
+		// -EINVAL (an incomplete picture) and -EAGAIN (the decoder is still full) drop the picture. So does -EIO once: a
+		// picture that lost bytes inside it fails to decode, and the decoder takes the next one; it is dead when three
+		// in a row fail.
+		int r = kvmv_camera_push(p, size, static_cast<std::uint64_t>(us));
+		if (r != -EIO) {
+			failed = 0;
+		} else if (++failed == 3) {
 			return chain_ended(ch->generation, "the hardware decoder failed");
+		}
 	}
 }
 

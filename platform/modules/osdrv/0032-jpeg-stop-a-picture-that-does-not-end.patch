@@ -1,0 +1,117 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] interdrv: cvi_vc_drv: jpeg: stop a picture that does not end
+
+A JPEG with bytes missing inside its entropy data (a USB camera frame that
+lost packets while the system was busy) makes the decoder wait for more
+data without raising an interrupt. After the 2 s wait the driver called
+JPU_HWReset(), but jdi_hw_reset() ends in jpu_reset(), which does nothing
+on this chip. The core stayed in the unfinished picture: the same frame
+was sent again up to three times, each waiting another 2 s, and the next
+encoded picture stopped with the bitstream controller busy. On the
+encoder side the timeout path also returned without releasing the JPEG
+lock, so every later JPEG user blocked for good.
+
+JPU_HWReset() now clears the picture status, reinitialises the core
+(PIC_START init, with a bounded wait) and clears the pending instance. A decoder timeout drops the frame; an
+encoder timeout leaves through the error path that releases the lock.
+
+---
+--- a/interdrv/cvi_vc_drv/jpeg/cvi_jpg_interface/src/cvi_jpg_dec_internal.c
++++ b/interdrv/cvi_vc_drv/jpeg/cvi_jpg_interface/src/cvi_jpg_dec_internal.c
+@@ -524,18 +524,11 @@
+ 	while (1) {
+ 		int_reason = JPU_WaitInterrupt(JPU_INTERRUPT_TIMEOUT_MS);
+ 		if (-1 == int_reason) {
+-			ret = JPU_HWReset();
+-			if (ret < 0) {
+-				pr_err("Error : jpu reset failed\n");
+-				return JPG_RET_HWRESET_FAILURE;
+-			}
+-#ifdef CVIDEBUG_V
+-			else {
+-				pr_err("info : jpu dec interruption timeout happened and is reset automatically\n");
+-			}
+-#endif
+-			SetJpgPendingInst(pJpgInst);
+-			return JPG_RET_HWRESET_SUCCESS;
++			// The picture does not end: stop it and drop the frame
++			// (sending the same frame again would wait as long).
++			if (JPU_HWReset() != JPG_RET_SUCCESS)
++				pr_err("jpu: the core did not reinitialise\n");
++			return JPG_RET_FAILURE;
+ 		}
+ 
+ 		// Must catch PIC_DONE interrupt before catching EMPTY interrupt
+--- a/interdrv/cvi_vc_drv/jpeg/cvi_jpg_interface/src/cvi_jpg_enc_internal.c
++++ b/interdrv/cvi_vc_drv/jpeg/cvi_jpg_interface/src/cvi_jpg_enc_internal.c
+@@ -1253,19 +1253,13 @@
+ 	while (1) {
+ 		int_reason = JPU_WaitInterrupt(JPU_INTERRUPT_TIMEOUT_MS);
+ 		if (-1 == int_reason) {
+-			ret = JPU_HWReset();
+-			if (ret < 0) {
+-				JLOG(ERR, "Error : jpu reset failed\n");
+-				return JPG_RET_HWRESET_FAILURE;
+-			}
+-#ifdef CVIDEBUG_V
+-			else {
+-				JLOG(ERR, "info : jpu enc interruption timeout happened and is reset automatically\n");
+-			}
+-#endif
+-			SetJpgPendingInst(pJpgInst);
+-
+-			return JPG_RET_HWRESET_SUCCESS;
++			// Stop the picture and leave through the error path, which
++			// releases the JPEG lock taken when the picture was sent
++			// (returning here kept it, and every later JPEG user hung).
++			if (JPU_HWReset() != JPG_RET_SUCCESS)
++				pr_err("jpu: the core did not reinitialise\n");
++			*pRet = JPG_RET_FAILURE;
++			return JPG_RET_GOTO;
+ 		}
+ 
+ 		// Must catch PIC_DONE interrupt before catching EMPTY interrupt
+--- a/interdrv/cvi_vc_drv/jpeg/jpuapi/jpuapi.c
++++ b/interdrv/cvi_vc_drv/jpeg/jpuapi/jpuapi.c
+@@ -1,3 +1,4 @@
++#include <linux/delay.h>
+ #include <linux/string.h>
+ 
+ #include "jpuapifunc.h"
+@@ -153,13 +154,33 @@
+ 	return JPG_RET_SUCCESS;
+ }
+ 
++/*
++ * Called when a picture did not end in time. The decoder waits silently for
++ * bytes a damaged JPEG does not have (a camera frame with bytes lost on the
++ * way), and jdi_hw_reset() resets nothing on this chip: the core stayed in that
++ * picture and the next picture of either kind, started on top of it, did not
++ * end either. Reinitialise the core and forget the picture instead.
++ */
+ JpgRet JPU_HWReset(void)
+ {
++	Uint32 status;
++	int i;
++
+ 	JpgEncForgetTables();
+-	if (jdi_hw_reset() < 0)
+-		return JPG_RET_FAILURE;
++	JpgSetClockGate(1);
++	status = JpuReadReg(MJPEG_PIC_STATUS_REG);
++	if (status)
++		JpuWriteReg(MJPEG_PIC_STATUS_REG, status);
++	JpuWriteReg(MJPEG_PIC_START_REG, 1 << JPG_START_INIT);
++	for (i = 0; i < 1000; i++) {
++		if (!(JpuReadReg(MJPEG_PIC_START_REG) & (1 << JPG_START_INIT)))
++			break;
++		udelay(10);
++	}
++	ClearJpgPendingInst();
++	JpgSetClockGate(0);
+ 
+-	return JPG_RET_SUCCESS;
++	return i < 1000 ? JPG_RET_SUCCESS : JPG_RET_FAILURE;
+ }
+ 
+ JpgRet JPU_DecOpen(JpgDecHandle *pHandle, JpgDecOpenParam *pop)

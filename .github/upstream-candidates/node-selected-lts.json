@@ -3,13 +3,15 @@
   "current": "26.14.0",
   "candidate": "26.15.0",
   "candidate_key": "26.15.0",
-  "status": "pending-review",
+  "status": "qualified",
   "upstream": "https://nodejs.org/dist/index.json",
   "source_path": "platform/sources.lock",
   "strategy": "archive-pin",
   "evidence": {
     "archive": "https://nodejs.org/dist/v26.15.0/node-v26.15.0-linux-x64.tar.xz",
-    "sha256": "8cca2e7a67e8e7d21ba7929638b18c5ad1c77a3229c1105b687dd1522b7c3fc6"
+    "sha256": "8cca2e7a67e8e7d21ba7929638b18c5ad1c77a3229c1105b687dd1522b7c3fc6",
+    "review": "Verified the Linux x64 archive against the official SHA-256. Both production web builds used pnpm 12.8.1 and the frozen lockfile. Node 26.15.0 produced the same 366 files byte for byte as Node 26.14.0. All 111 Brotli and 111 gzip files decompressed to the original assets with independent host decoders. Type checking, formatting, lint and all 38 web tests passed.",
+    "release_notes": "https://github.com/nodejs/node/releases/tag/v26.15.0"
   },
   "pin_files_updated": [
     "platform/sources.lock"

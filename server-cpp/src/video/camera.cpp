@@ -9,6 +9,7 @@
 #include "http/server.hpp"
 #include "http/websocket.hpp"
 #include "video/rtc_common.hpp"
+#include "video/screen.hpp"
 #include "video/watermark.hpp"
 
 #include <kvm_vision.h>
@@ -922,6 +923,7 @@ void halt()
 	engine.sps.clear();
 	engine.pps.clear();
 	auto w = std::exchange(engine.watch, 0);
+	set_camera_pixel_rate(0);
 	if (!engine.capture) {
 		if (w) http::unwatch_fd(w);
 		return;
@@ -1198,6 +1200,9 @@ void opened(const std::shared_ptr<Capture> &c, std::uint64_t generation)
 		ch->width = f.width;
 		ch->height = f.height;
 		ch->fps = std::clamp<std::uint32_t>(f.fps, 1, 60);
+		// The HDMI capture slows down before the chain encodes its first picture.
+		set_camera_pixel_rate(std::uint64_t(ch->width) * ch->height * ch->fps);
+		capture_screen();
 		ch->generation = generation;
 		ch->pusher = std::thread(push_pictures, ch.get());
 		ch->reader = std::thread(read_units, ch.get());

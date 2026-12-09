@@ -1521,6 +1521,10 @@ static bool video_encoder_matches(const nanokvm::GeometrySnapshot &src, int widt
 		video_output_fps(src, width, height, fps) == kvm_venc.kvm_venc_cfg.output_fps;
 }
 
+// The camera chain is open (kvmv_camera_open until kvmv_camera_close).
+// Guarded by vi_mutex.
+static bool camera_chain_open;
+
 /*
  * After the stream of frame N is out, submit the newest queued frame right
  * away so the hardware encodes it while frame N is copied and delivered; the
@@ -1535,6 +1539,10 @@ static bool video_encoder_matches(const nanokvm::GeometrySnapshot &src, int widt
  */
 static void submit_next_video_frame(int vi_ch, int width, int height)
 {
+	// An H.264/H.265 frame holds the VPU core from its submission until it is
+	// taken: one submitted ahead would stop the camera's encoder between reads,
+	// for good once the reads stop.
+	if (camera_chain_open) return;
 	// MJPEG on its own output beside a video output straight from
 	// capture holds no buffer of the video output.
 	const bool jpeg_apart = mmf_vi_chn_direct(vi_ch) && cam->has_output(true);
@@ -2491,7 +2499,14 @@ int kvmv_camera_open(const uint8_t *jpeg, uint32_t size, uint16_t width, uint16_
     uint16_t kbps, uint8_t fps, uint8_t mirror)
 {
     pthread_mutex_lock(&vi_mutex);
+    // No video frame is submitted ahead from here on; one that is now gives
+    // its channel up with it (a new channel starts with an IDR).
+    camera_chain_open = true;
+    if (kvm_venc.enc_video_init && mmf_venc_pending_vi(kvm_venc.mmf_venc_chn) >= 0
+            && mmf_del_venc_channel(kvm_venc.mmf_venc_chn) == 0)
+        kvm_venc.enc_video_init = 0;
     const int result = mmf_camera_open(jpeg, size, width, height, kbps, fps, mirror != 0);
+    if (result != 0) camera_chain_open = false;
     pthread_mutex_unlock(&vi_mutex);
     return result;
 }
@@ -2536,6 +2551,7 @@ int kvmv_camera_close(void)
 {
     pthread_mutex_lock(&vi_mutex);
     const int result = mmf_camera_close();
+    camera_chain_open = false;
     pthread_mutex_unlock(&vi_mutex);
     return result;
 }

@@ -38,10 +38,13 @@ struct Sink {
 	virtual void ended() = 0;
 };
 // Whether a reader gets H.264 now. unavailable: why not (no camera; an MJPEG capture runs with the watermark off).
-// Else, with node set, no capture runs that answers: h264_refused asks the camera. Loop thread.
+// Else, with node set, no capture runs that answers: h264_refused asks the camera. key names what the stream is made
+// from (the camera, the watermark chain or not, the chosen format): a session description holds for one key. Loop
+// thread.
 struct H264Check {
 	std::string unavailable, node;
 	bool chain = false;
+	std::string key;
 };
 H264Check h264_check();
 // Why the capture that would open at node (chain: through the watermark chain) gives no H.264; empty when it does. The

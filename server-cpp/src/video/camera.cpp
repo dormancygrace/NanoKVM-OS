@@ -1160,7 +1160,9 @@ void feed_sinks(const unsigned char *p, std::size_t n, std::int64_t us, const Un
 			continue;
 		}
 		if (e.key_wanted) {
-			if (!u.key) continue;
+			// From a key frame of a capture that has shown both its sets: until then the reader's own stay, to be
+			// compared with them.
+			if (!u.key || engine.sps.empty() || engine.pps.empty()) continue;
 			e.sps = engine.sps;
 			e.pps = engine.pps;
 			e.key_wanted = false;
@@ -1702,11 +1704,14 @@ const char *const set_to_mjpeg = "the camera is set to MJPEG; choose H.264 or tu
 H264Check h264_check()
 {
 	auto device = find_device();
-	if (!device) return {"no camera", {}, false};
+	if (!device) return {"no camera", {}, false, {}};
 	bool chain = watermark::active();
 	// A running capture answers, unless the watermark was turned on or off since (it restarts for the reader).
-	if (engine.capture && engine.capture->chain == chain) return {sends_h264(*engine.capture) ? "" : set_to_mjpeg, {}, false};
-	return {{}, device->node, chain};
+	Format want = wanted();
+	std::string key = std::format("{}|{}|{}|{}x{}@{} {}", device->usb, device->name, chain, want.width, want.height, want.fps, want.codec);
+	if (engine.capture && engine.capture->chain == chain)
+		return {sends_h264(*engine.capture) ? "" : set_to_mjpeg, {}, false, std::move(key)};
+	return {{}, device->node, chain, std::move(key)};
 }
 
 std::string h264_refused(const std::string &node, bool chain)

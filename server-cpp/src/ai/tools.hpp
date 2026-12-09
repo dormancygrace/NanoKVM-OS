@@ -25,7 +25,7 @@ const char *who_name(Who who);
 
 // What a tool does, for the page's grouping: look at the computer, send keyboard and mouse input, act on its power,
 // change its virtual disk, use its text console, change or use the NanoKVM itself.
-enum class Group { view, input, power, media, console, device };
+enum class Group { view, input, power, media, console, device, camera };
 const char *group_name(Group group);
 
 // A choice for a tool.

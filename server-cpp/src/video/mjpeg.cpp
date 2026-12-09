@@ -82,7 +82,8 @@ void put_le32(unsigned char *p, std::uint32_t v)
 	for (int i = 0; i < 4; i++) p[i] = static_cast<unsigned char>(v >> (8 * i));
 }
 
-// The picture size from a JPEG's start-of-frame segment.
+} // namespace
+
 bool jpeg_size(const unsigned char *jpeg, std::size_t size, int &width, int &height)
 {
 	if (size < 4 || jpeg[0] != 0xff || jpeg[1] != 0xd8) return false;
@@ -104,6 +105,8 @@ bool jpeg_size(const unsigned char *jpeg, std::size_t size, int &width, int &hei
 	}
 	return false;
 }
+
+namespace {
 
 // A whole-picture tile message of a JPEG: its header written into the headroom before the picture when there is
 // room (no copy), otherwise into a copy.

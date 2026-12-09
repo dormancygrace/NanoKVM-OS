@@ -2542,6 +2542,28 @@ int kvmv_camera_read(kvmv_video_sink sink, uintptr_t context, uint16_t timeout_m
     return key ? IMG_H264_TYPE_IF : IMG_H264_TYPE_PF;
 }
 
+int kvmv_camera_snapshot(kvmv_video_sink sink, uintptr_t context, uint8_t quality, uint16_t timeout_ms)
+{
+    if (!sink) return IMG_VENC_ERROR;
+    mmf_stream_t stream = {};
+    const int made = mmf_camera_jpeg(&stream, quality, timeout_ms);
+    if (made == -EAGAIN) return IMG_NOT_EXIST;
+    if (made == -EPERM) return KVMV_CAMERA_NO_WATERMARK;
+    if (made != 0) return IMG_VENC_ERROR;
+    uint32_t total = 0;
+    for (int i = 0; i < stream.count; ++i) total += (uint32_t)stream.data_size[i];
+    uint32_t offset = 0;
+    for (int i = 0; i < stream.count; ++i) {
+        if (sink(context, stream.data[i], (uint32_t)stream.data_size[i], offset, total) != 0) {
+            mmf_camera_jpeg_free();
+            return IMG_BUFFER_FULL;
+        }
+        offset += (uint32_t)stream.data_size[i];
+    }
+    mmf_camera_jpeg_free();
+    return 0;
+}
+
 int kvmv_camera_idr(void)
 {
     return mmf_camera_request_idr();

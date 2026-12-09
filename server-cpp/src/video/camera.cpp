@@ -1,5 +1,7 @@
 #include "video/camera.hpp"
 
+#include "video/mjpeg.hpp"
+
 #include "api/request.hpp"
 #include "api/response.hpp"
 #include "auth/session.hpp"
@@ -57,6 +59,8 @@ constexpr unsigned buffer_count = 4;
 constexpr std::size_t rtp_mtu = 1216, rtp_header = 12;
 constexpr int max_viewers = 4;
 constexpr const char *format_file = "/etc/kvm/camera_format";
+// A capture opened for a single picture gives none for this long: the camera's exposure settles first.
+constexpr auto shot_settle = 1s;
 
 const std::string part_header = "--frame\r\nContent-Type: image/jpeg\r\n\r\n";
 // Chromium commits the preceding image when the next part headers arrive: they follow every picture at once.
@@ -385,6 +389,8 @@ struct Chain {
 	std::int64_t next_us = 0;
 	bool open = false;  // the pusher opened the chain (under mutex)
 	std::atomic<bool> stopping{false};
+	// A JPEG asked of the chain at this quality (0: none), taken by the reader between reads.
+	std::atomic<int> shot_quality{0};
 	std::thread pusher, reader;
 
 	void offer(std::string jpeg, std::int64_t us)
@@ -411,6 +417,7 @@ struct Capture {
 	Format format;
 	std::string error;
 	bool chain = false;
+	bool skipped = false;  // not opened: nothing waited for it any more when its turn came
 	std::shared_ptr<Chain> pipe;
 };
 
@@ -488,10 +495,13 @@ Capture open_capture(const std::string &node, Format want, bool chain)
 	if (rate_set)
 		f.fps = (parm.parm.capture.timeperframe.denominator + parm.parm.capture.timeperframe.numerator / 2) /
 		        parm.parm.capture.timeperframe.numerator;
-	// The chain's encoder and the pixel budget it shares with the HDMI capture are set for this rate.
-	if (chain && (!rate_set || f.fps < 1 || f.fps > chain_max_fps)) {
+	// The chain's encoder and the pixel budget it shares with the HDMI capture are set for this rate. Slower than one
+	// picture a second is refused, by the interval itself (two seconds a picture would round to 1 fps): the waits
+	// for the chain's pictures are sized for 1 fps and up.
+	if (chain && (!rate_set || parm.parm.capture.timeperframe.numerator > parm.parm.capture.timeperframe.denominator ||
+	              f.fps < 1 || f.fps > chain_max_fps)) {
 		errno = 0;
-		return fail("with the watermark on, the camera must run at up to " + std::to_string(chain_max_fps) + " fps");
+		return fail("with the watermark on, the camera must run at 1 to " + std::to_string(chain_max_fps) + " fps");
 	}
 	c.format = f;
 	v4l2_requestbuffers rb{};
@@ -590,7 +600,36 @@ struct SinkEntry {
 };
 std::vector<SinkEntry> sinks;
 
-bool watched() { return !clients.empty() || !viewers.empty() || !waiting.empty() || !sinks.empty(); }
+// The single pictures asked for (snapshot) and not yet answered.
+struct Shot {
+	std::uint64_t id;
+	int quality;
+	std::function<void(Picture, std::string)> done;
+	// Its caller: set once it has left, and the end of its time. Read by the thread that opens the camera.
+	std::shared_ptr<const std::atomic<bool>> given_up;
+	std::chrono::steady_clock::time_point deadline;
+};
+std::vector<Shot> shots;
+std::uint64_t shot_count = 0;
+
+// Who waits for a capture that is about to open, for the thread that opens it: the viewers (as the loop thread last
+// saw them) and each single picture with its caller's own state, which that caller changes at once, without the loop
+// thread. The camera is opened only if one of them still waits.
+struct OpenDemand {
+	std::mutex mutex;
+	bool viewers = false;
+	std::vector<std::pair<std::shared_ptr<const std::atomic<bool>>, std::chrono::steady_clock::time_point>> shots;
+
+	bool wanted()
+	{
+		std::lock_guard lock(mutex);
+		if (viewers) return true;
+		auto now = std::chrono::steady_clock::now();
+		return std::ranges::any_of(shots, [now](const auto &s) { return !(s.first && s.first->load()) && now < s.second; });
+	}
+};
+
+bool watched() { return !clients.empty() || !viewers.empty() || !waiting.empty() || !sinks.empty() || !shots.empty(); }
 
 // The running capture (loop thread). The watch owns a duplicate of the descriptor: the capture's own is closed
 // after STREAMOFF and munmap on a pool thread, and a new capture opens only after that. profile is the H.264
@@ -606,10 +645,18 @@ struct {
 	std::uint64_t generation = 0;
 	Clock::time_point key_asked{};
 	bool key_later = false;
+	Clock::time_point opened_at{};  // when the running capture opened
+	// A JPEG is asked of the running chain: for these waiting pictures (they asked for its quality), under this count
+	// of watermark changes.
+	bool shot_asked = false;
+	std::vector<std::uint64_t> shot_batch;
+	std::uint64_t shot_changes = 0;
 	std::string error;
 	std::string profile, sps, pps;
 	std::uint32_t sequence = 0;
 	bool have_sequence = false;
+	// Who waits for the capture that is waiting to open (note_demand), so that the camera is not started for nobody.
+	std::shared_ptr<OpenDemand> demand;
 	int held = 0;
 	std::vector<std::function<void()>> idle;
 } engine;
@@ -625,6 +672,72 @@ void settle()
 
 void start();
 void halt();
+
+// The capture stops a little after its last reader, so that one that comes back at once finds it running.
+// Loop thread: the viewers and single pictures of now, for the capture that is waiting to open.
+void note_demand()
+{
+	if (!engine.opening || !engine.demand) return;
+	std::lock_guard lock(engine.demand->mutex);
+	engine.demand->viewers = !clients.empty() || !viewers.empty() || !waiting.empty() || !sinks.empty();
+	engine.demand->shots.clear();
+	for (const auto &s : shots) engine.demand->shots.emplace_back(s.given_up, s.deadline);
+}
+
+void linger()
+{
+	note_demand();
+	loop::after(3s, [] {
+		if (!watched()) halt();
+	});
+}
+
+// Answers the waiting single pictures, all or only those of the batch a JPEG was made for: with the picture, or with
+// why there is none.
+void resolve_shots(const Picture &picture, const std::string &error, const std::vector<std::uint64_t> *batch = nullptr)
+{
+	std::vector<Shot> answered;
+	std::erase_if(shots, [&](Shot &s) {
+		if (batch && std::find(batch->begin(), batch->end(), s.id) == batch->end()) return false;
+		answered.push_back(std::move(s));
+		return true;
+	});
+	if (answered.empty()) return;
+	for (auto &s : answered) s.done(picture, error);
+	linger();
+}
+
+// True when the picture ends with its end marker (zero padding after it allowed): one cut short on its way from the
+// camera has none.
+bool jpeg_complete(std::string_view d)
+{
+	while (d.size() > 4 && d.back() == 0) d.remove_suffix(1);
+	return d.size() >= 4 && static_cast<unsigned char>(d[d.size() - 2]) == 0xff && static_cast<unsigned char>(d.back()) == 0xd9;
+}
+
+// A picture with its size from its frame header; nothing for a JPEG without one.
+std::optional<Picture> picture_of(std::string jpeg, bool mirrored)
+{
+	Picture p;
+	if (!mjpeg::jpeg_size(reinterpret_cast<const unsigned char *>(jpeg.data()), jpeg.size(), p.width, p.height))
+		return std::nullopt;
+	p.jpeg = std::move(jpeg);
+	p.mirrored = mirrored;
+	return p;
+}
+
+const char *const shot_needs_mjpeg =
+	"the camera sends H.264, which gives no single pictures: choose MJPEG on the camera page, or turn on the watermark";
+
+// Why no single picture can be asked for now: no camera, or the camera's own H.264 runs with the watermark off. With no
+// capture running the camera decides when it opens (opened): the saved codec is only what it is asked for first.
+std::string snapshot_unavailable()
+{
+	if (!find_device()) return "no camera";
+	if (!watermark::active() && engine.capture && !engine.capture->chain && engine.capture->format.codec == "h264")
+		return shot_needs_mjpeg;
+	return {};
+}
 
 // A viewer that waits for a key frame gets one at once from the watermark chain (the camera's own H.264 cannot be
 // asked for one); at most every half second. A request within that half second is answered at its end: the key frame
@@ -711,6 +824,7 @@ struct Viewer : http::WsHandler, std::enable_shared_from_this<Viewer> {
 			enrolled = false;
 			std::erase_if(viewers, [this](const auto &v) { return v.get() == this; });
 			std::erase_if(waiting, [this](const auto &v) { return v.get() == this; });
+			note_demand();
 			// Posted: the end may come while readable() hands a mapped buffer to the viewers.
 			loop::post([] {
 				if (!watched()) halt();
@@ -950,6 +1064,8 @@ void release_chain(std::shared_ptr<Chain> ch)
 void halt()
 {
 	engine.generation++;
+	engine.shot_asked = false;
+	engine.shot_batch.clear();
 	// The next capture (another format, another device) shows its own profile and parameter sets.
 	engine.profile.clear();
 	engine.sps.clear();
@@ -990,10 +1106,8 @@ void end_sink(Sink *sink)
 	auto before = sinks.size();
 	std::erase_if(sinks, [sink](const SinkEntry &e) { return e.sink == sink; });
 	if (sinks.size() == before) return;
+	linger();
 	sink->ended();
-	loop::after(3s, [] {
-		if (!watched()) halt();
-	});
 }
 
 void drop_sinks()
@@ -1008,6 +1122,7 @@ void drop_all()
 	drop_clients();
 	drop_viewers();
 	drop_sinks();
+	resolve_shots({}, engine.error.empty() ? "the camera capture stopped" : engine.error);
 }
 
 
@@ -1185,6 +1300,37 @@ int append_unit(std::uintptr_t context, const std::uint8_t *data, std::uint32_t 
 
 void deliver_unit(std::uint64_t generation, const std::string &unit, std::int64_t us);
 
+// The chain's JPEG for the pictures it was asked for (loop thread); those that came later, or asked for another
+// quality, get the next one. One of an earlier capture is dropped: the next capture answers them. So is one made
+// before a change of the watermark that the chain has yet to open again for. With none within the reader's wait
+// (IMG_NOT_EXIST), or one refused for the watermark, the pictures keep waiting and are asked for again, each until its
+// own timeout. An encoder error answers at once.
+void shot_taken(std::uint64_t generation, int r, std::string jpeg)
+{
+	if (generation != engine.generation) return;
+	engine.shot_asked = false;
+	auto batch = std::move(engine.shot_batch);
+	engine.shot_batch.clear();
+	if (r == IMG_NOT_EXIST || r == KVMV_CAMERA_NO_WATERMARK) return;
+	if (watermark::changes() != engine.shot_changes || !mode_holds()) return;
+	if (r == 0)
+		if (auto p = picture_of(std::move(jpeg), true)) return resolve_shots(*p, {}, &batch);
+	resolve_shots({}, "the hardware JPEG encoder gave no picture (" + std::to_string(r) + ")", &batch);
+}
+
+// On the reader thread, between reads: the chain's calls come from its two threads only.
+void take_shot(Chain *ch, int quality)
+{
+	std::string jpeg;
+	// The JPEG encoder is bound for the wait only, and gets the chain's next picture: the wait covers the time to it at
+	// the camera's rate (1.7 s at 1 fps), so that a slow camera's picture is not missed time after time. The H.264
+	// unit of that picture is read right after.
+	auto wait = std::clamp<std::uint32_t>(1500 / ch->fps + 200, 500, 2500);
+	int r = kvmv_camera_snapshot(append_unit, reinterpret_cast<std::uintptr_t>(&jpeg), static_cast<std::uint8_t>(quality),
+	                             static_cast<std::uint16_t>(wait));
+	loop::post([g = ch->generation, r, jpeg = std::move(jpeg)]() mutable { shot_taken(g, r, std::move(jpeg)); });
+}
+
 void read_units(Chain *ch)
 {
 	{
@@ -1193,6 +1339,7 @@ void read_units(Chain *ch)
 		if (ch->stopping) return;
 	}
 	while (!ch->stopping) {
+		if (int q = ch->shot_quality.exchange(0)) take_shot(ch, q);
 		std::string unit;
 		std::uint64_t pts = 0;
 		// IMG_NOT_EXIST: no unit within the 100 ms, the wait is the encoder's. Any other error ends the chain.
@@ -1218,6 +1365,9 @@ void deliver_unit(std::uint64_t generation, const std::string &unit, std::int64_
 
 void readable()
 {
+	// A change of the watermark is applied on another thread (the count is odd meanwhile): what is read from here on
+	// answers a waiting picture only if none began or ended since.
+	std::uint64_t watermark_changes = watermark::changes();
 	if (!engine.capture || !mode_holds()) return;
 	Capture &c = *engine.capture;
 	bool h264 = c.format.codec == "h264";
@@ -1256,10 +1406,28 @@ void readable()
 		if (xioctl(c.fd, VIDIOC_QBUF, &b) < 0) return fail(std::string("VIDIOC_QBUF: ") + std::strerror(errno));
 	}
 	if (latest.empty()) return;
+	bool settled = Clock::now() - engine.opened_at >= shot_settle;
 	if (c.chain) {
-		if (c.pipe) c.pipe->offer(std::move(latest), latest_us);
+		if (!c.pipe) return;
+		// A picture waits for the chain's JPEG: the camera's own picture has no watermark.
+		if (!shots.empty() && settled && !engine.shot_asked && watermark_changes % 2 == 0 &&
+		    watermark::changes() == watermark_changes) {
+			// For the oldest waiting picture and those of its quality; the others get the next JPEG.
+			engine.shot_asked = true;
+			engine.shot_batch.clear();
+			for (const auto &s : shots)
+				if (s.quality == shots.front().quality) engine.shot_batch.push_back(s.id);
+			engine.shot_changes = watermark_changes;
+			c.pipe->shot_quality = shots.front().quality;
+		}
+		c.pipe->offer(std::move(latest), latest_us);
 		return;
 	}
+	// The camera's own picture has no watermark: it answers only while none is on and none is being put on. Else the
+	// pictures keep waiting (the capture restarts through the chain).
+	if (!shots.empty() && settled && jpeg_complete(latest) && watermark_changes % 2 == 0 &&
+	    watermark::changes() == watermark_changes && !watermark::active())
+		if (auto p = picture_of(latest, false)) resolve_shots(*p, {});
 	for (const auto &client : clients)
 		if (!client->gone()) client->offer(latest);
 }
@@ -1267,6 +1435,11 @@ void readable()
 void opened(const std::shared_ptr<Capture> &c, std::uint64_t generation)
 {
 	engine.opening = false;
+	// Nothing waited for it when it was to open: the camera was left alone. Whoever came since gets a new capture.
+	if (c->skipped) {
+		if (watched()) return start();
+		return settle();
+	}
 	if (!c->error.empty()) {
 		log::warn("USB camera: {}", c->error);
 		engine.error = c->error;
@@ -1299,6 +1472,7 @@ void opened(const std::shared_ptr<Capture> &c, std::uint64_t generation)
 	for (auto &v : viewers) v->key_wanted = true;  // the first frame of the new capture must be independently decodable
 	for (auto &e : sinks) e.key_wanted = true;
 	engine.capture = std::move(*c);
+	engine.opened_at = Clock::now();
 	const Format &f = engine.capture->format;
 	if (engine.capture->chain) {
 		auto ch = std::make_shared<Chain>();
@@ -1318,6 +1492,7 @@ void opened(const std::shared_ptr<Capture> &c, std::uint64_t generation)
 	// The pages of the other codec reconnect with this one (they read it from the details).
 	if (sends_h264(*engine.capture)) {
 		drop_clients();
+		if (!engine.capture->chain) resolve_shots({}, shot_needs_mjpeg);
 	} else {
 		drop_viewers();
 		drop_sinks();
@@ -1328,6 +1503,8 @@ void opened(const std::shared_ptr<Capture> &c, std::uint64_t generation)
 // holds the camera (its end starts it).
 void start()
 {
+	// A capture waiting to open is wanted by whoever asks now, too.
+	note_demand();
 	if (engine.held || !watched() || engine.capture || engine.opening || engine.closing || engine.chain_closing) return;
 	auto device = find_device();
 	if (!device) {
@@ -1343,8 +1520,14 @@ void start()
 	}
 	engine.opening = true;
 	std::uint64_t g = ++engine.generation;
-	loop::blocking([node = device->node, want = wanted(), g, chain] {
-		auto c = std::make_shared<Capture>(open_capture(node, want, chain));
+	engine.demand = std::make_shared<OpenDemand>();
+	note_demand();
+	loop::blocking([node = device->node, want = wanted(), g, chain, demand = engine.demand] {
+		auto c = std::make_shared<Capture>();
+		// Asked right before the device is opened: a picture's caller that has left or run out of time since does not
+		// count, whether or not the loop thread has taken its request off yet.
+		if (demand->wanted()) *c = open_capture(node, want, chain);
+		else c->skipped = true;
 		loop::post([c, g] { opened(c, g); });
 	});
 }
@@ -1352,6 +1535,7 @@ void start()
 void remove_client(Client *raw)
 {
 	std::erase_if(clients, [raw](const auto &c) { return c.get() == raw; });
+	note_demand();
 	if (!watched()) halt();
 }
 
@@ -1629,9 +1813,7 @@ void remove_sink(Sink *sink)
 	auto before = sinks.size();
 	std::erase_if(sinks, [sink](const SinkEntry &e) { return e.sink == sink; });
 	if (sinks.size() == before) return;
-	loop::after(3s, [] {
-		if (!watched()) halt();
-	});
+	linger();
 }
 
 void request_key() { ask_key(); }
@@ -1644,6 +1826,49 @@ void resume_sink(Sink *sink)
 	if (engine.capture && sends_h264(*engine.capture) && !engine.sps.empty() && !engine.pps.empty())
 		sink->parameter_sets(std::make_shared<const std::string>(engine.sps + engine.pps));
 	ask_key();
+}
+
+std::uint64_t snapshot(int quality, std::chrono::steady_clock::time_point deadline,
+                       std::shared_ptr<const std::atomic<bool>> given_up, std::function<void(Picture, std::string)> done)
+{
+	// The caller left, or its time ran out, while the request waited for this thread: no camera is started for it.
+	if (given_up && given_up->load()) return 0;
+	auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
+	const char *late_message = "no picture from the camera in time";
+	if (left <= 0ms) {
+		done({}, late_message);
+		return 0;
+	}
+	if (auto why = snapshot_unavailable(); !why.empty()) {
+		done({}, why);
+		return 0;
+	}
+	std::uint64_t id = ++shot_count;
+	shots.push_back({id, std::clamp(quality, 20, 99), std::move(done), std::move(given_up), deadline});
+	loop::after(left, [id, late_message] {
+		auto it = std::ranges::find_if(shots, [id](const Shot &s) { return s.id == id; });
+		if (it == shots.end()) return;
+		auto late = std::move(*it);
+		shots.erase(it);
+		late.done({}, !engine.error.empty() ? engine.error : late_message);
+		linger();
+	});
+	start();
+	return id;
+}
+
+void cancel_snapshot(std::uint64_t id)
+{
+	if (!std::erase_if(shots, [id](const Shot &s) { return s.id == id; })) return;
+	// A JPEG asked of the chain for it alone and not yet started is not made.
+	bool wanted = std::ranges::any_of(shots, [](const Shot &s) {
+		return std::find(engine.shot_batch.begin(), engine.shot_batch.end(), s.id) != engine.shot_batch.end();
+	});
+	if (engine.shot_asked && !wanted && engine.capture && engine.capture->pipe && engine.capture->pipe->shot_quality.exchange(0)) {
+		engine.shot_asked = false;
+		engine.shot_batch.clear();
+	}
+	linger();
 }
 
 std::function<void()> hold()

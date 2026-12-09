@@ -269,6 +269,7 @@ bool device_has(const std::string &name, const Devices &devices)
 	if (name == "capture") return static_cast<bool>(devices.set_capture);
 	if (name == "serial_console") return devices.serial && devices.serial_available && devices.serial_available();
 	if (name == "notify_user") return static_cast<bool>(devices.notify);
+	if (name == "camera_snapshot") return static_cast<bool>(devices.camera_snapshot);
 	return true;
 }
 
@@ -1439,6 +1440,37 @@ ToolResult screenshot(Call &c)
 	return r;
 }
 
+// One picture of the USB camera, returned as a screenshot's is: the image content with its size.
+ToolResult camera_snapshot(Call &c)
+{
+	Begun b;
+	std::string error;
+	if (!begin(c.caller, control::OperationKind::read_only, b, error)) return go_error(error);
+	auto output = [](const Devices::CameraPicture &p, bool ok, const std::string &message) {
+		Value out = Value::object();
+		out.set("ok", Value::boolean(ok));
+		out.set("message", Value::string(message));
+		out.set("width", Value::number(p.width));
+		out.set("height", Value::number(p.height));
+		out.set("size", Value::number(static_cast<double>(p.jpeg.size())));
+		out.set("mirrored", Value::boolean(p.mirrored));
+		return out;
+	};
+	int quality = static_cast<int>(std::clamp<long long>(arg_opt_int(c.args, "quality").value_or(80), 20, 99));
+	int timeout = static_cast<int>(std::clamp<long long>(arg_opt_int(c.args, "timeoutMs").value_or(10000), 3000, 30000));
+	Devices::CameraPicture p;
+	if (!c.devices.camera_snapshot(quality, timeout, p, error, [&] { return b.op->cancelled(); }) || p.jpeg.empty()) {
+		if (b.op->cancelled()) return go_error(b.op->cause());
+		if (error.empty()) error = "the camera gave no picture";
+		auto r = with_output(output({}, false, error));
+		r.tool_error = error;
+		return r;
+	}
+	auto r = with_output(output(p, true, ""));
+	r.jpeg = std::move(p.jpeg);
+	return r;
+}
+
 Value host_state_output(const HostState &h)
 {
 	Value power = Value::object();
@@ -1811,6 +1843,7 @@ ToolResult run_tool(const std::string &name, Devices &devices, const Value &args
 	if (name == "virtual_media") return virtual_media(c);
 	if (name == "wake_on_lan") return wake_on_lan(c);
 	if (name == "screen_state") return screen_state(c);
+	if (name == "camera_snapshot") return camera_snapshot(c);
 	if (name == "wait_for_screen") return wait_for_screen(c);
 	if (name == "host_sensors") return host_sensors(c);
 	if (name == "capture") return capture(c);

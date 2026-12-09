@@ -14,6 +14,14 @@ NanoKVM requires `Authorization: Bearer <key>` on every request. Each client sen
 
 Keep the key private. It can grant access to the screen, keyboard and mouse, as well as the optional host-control tools. Keep filled-in examples out of version control. The NanoKVM MCP key is separate from the API key that a model provider such as Z.ai issues to the client.
 
+## USB camera picture
+
+`camera_snapshot` takes one JPEG with a USB camera plugged into the NanoKVM. The camera shows the room around the computer, so MCP clients do not get this tool until an administrator allows it in **AI → Tools → USB camera**. The ZeroClaw agent asks in the chat before each picture unless the tool is set otherwise there.
+
+- With the [watermark](VIDEO.md#watermark) on, the picture is the one the camera page shows: watermarked, mirrored, at the size the camera is set to (at most 1920 × 1080), encoded at `quality` (20–99, default 80).
+- With the watermark off, it is the camera's own MJPEG picture, and `quality` does not apply. A camera that sends its own H.264 gives no single pictures; choose MJPEG on the camera page or turn the watermark on.
+- A camera that is not capturing starts for the picture and gives it after about a second, once its exposure has settled; it stops a few seconds later unless something else watches it. `timeoutMs` (3000–30000, default 10000) limits the wait.
+
 ## Reusable client configuration examples
 
 Replace the example URL with the NanoKVM endpoint and supply your device token as directed for each client.

@@ -171,6 +171,11 @@ int kvmv_camera_open(const uint8_t *jpeg, uint32_t size, uint16_t width, uint16_
 int kvmv_camera_push(const uint8_t *jpeg, uint32_t size, uint64_t pts_us);
 int kvmv_camera_read(kvmv_video_sink sink, uintptr_t context, uint16_t timeout_ms, uint64_t *pts_us);
 int kvmv_camera_idr(void);
+/* One JPEG of the chain's picture, as the H.264 stream shows it (watermark
+   included), at quality 20..99, passed to sink like a read: 0, -1 none within
+   timeout_ms, -2 encoder error, -3 the sink refused it,
+   KVMV_CAMERA_NO_WATERMARK. On the read thread, between reads. */
+int kvmv_camera_snapshot(kvmv_video_sink sink, uintptr_t context, uint8_t quality, uint16_t timeout_ms);
 int kvmv_camera_close(void);
 
 #ifdef __cplusplus

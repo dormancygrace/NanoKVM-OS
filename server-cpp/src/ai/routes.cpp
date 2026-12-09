@@ -25,6 +25,7 @@
 #include "notify/notify.hpp"
 #include "system/serial_console.hpp"
 #include "usb/host_sensors.hpp"
+#include "video/camera.hpp"
 #include "video/hdmi.hpp"
 #include "video/screen.hpp"
 #include "video/screen_text.hpp"
@@ -356,6 +357,49 @@ mcp::Devices &mcp_devices()
 			}
 			cls = verdict->cls;
 			score = verdict->score;
+			return true;
+		};
+		x.camera_snapshot = [](int quality, int timeout_ms, mcp::Devices::CameraPicture &out, std::string &error,
+		                       const std::function<bool()> &cancelled) {
+			auto done = std::make_shared<std::promise<std::pair<video::camera::Picture, std::string>>>();
+			auto future = done->get_future();
+			auto id = std::make_shared<std::uint64_t>(0);  // loop thread
+			// The caller's time counts from here, the wait for the loop thread included; left: the call stopped.
+			auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
+			auto left = std::make_shared<std::atomic<bool>>(cancelled && cancelled());
+			loop::post([done, id, left, quality, deadline] {
+				*id = video::camera::snapshot(quality, deadline, left, [done](video::camera::Picture p, std::string e) {
+					done->set_value({std::move(p), std::move(e)});
+				});
+			});
+			// A stopped call starts no camera (a request that has not reached the loop thread sees left) and takes
+			// its request off the camera: no picture is taken for it.
+			// So does one whose time is up, at that time, whatever the loop thread is doing: a picture that comes
+			// after it is not returned.
+			auto stopped = [&] {
+				bool late = std::chrono::steady_clock::now() >= deadline;
+				if (!late && !(cancelled && cancelled()) && !loop::stopping()) return false;
+				left->store(true);
+				loop::post([id] {
+					if (*id) video::camera::cancel_snapshot(*id);
+				});
+				error = late ? "no picture from the camera in time" : "cancelled";
+				return true;
+			};
+			while (future.wait_until(std::min(deadline, std::chrono::steady_clock::now() + std::chrono::milliseconds(100))) !=
+			       std::future_status::ready)
+				if (stopped()) return false;
+			// The picture and the stop, or the end of the time, may come together: such a call gets no picture.
+			if (stopped()) return false;
+			auto [picture, why] = future.get();
+			if (!why.empty()) {
+				error = why;
+				return false;
+			}
+			out.jpeg = std::move(picture.jpeg);
+			out.width = picture.width;
+			out.height = picture.height;
+			out.mirrored = picture.mirrored;
 			return true;
 		};
 		x.screen_thumb = [](std::vector<unsigned char> &thumb, std::string &error, std::chrono::steady_clock::time_point until,

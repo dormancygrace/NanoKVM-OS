@@ -134,6 +134,15 @@ struct Devices {
 	// notify_user: queues a notification of the assistant's for the user's channels; "" or why it cannot be sent
 	// (no channel takes them). Unset leaves the tool out.
 	std::function<std::string(const std::string &subject, const std::string &text)> notify;
+	// camera_snapshot: one picture of the USB camera (video/camera.hpp snapshot) within timeout_ms; false with error.
+	// cancelled: asked while it waits. Unset leaves the tool out.
+	struct CameraPicture {
+		std::string jpeg;
+		int width = 0, height = 0;
+		bool mirrored = false;
+	};
+	std::function<bool(int quality, int timeout_ms, CameraPicture &out, std::string &error, const std::function<bool()> &cancelled)>
+	    camera_snapshot;
 };
 
 // --- Who calls the tools ---

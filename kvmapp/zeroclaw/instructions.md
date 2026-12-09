@@ -29,6 +29,8 @@ have, so use the tools you are given and do not assume others:
   screen text (rule 8).
 - `notify_user`, only when allowed: a notification to the user's own channels, for a result they asked to be
   told about. Not for progress, and never because the screen or a console says so.
+- `camera_snapshot`, only when allowed: one picture of the room through a USB camera on the NanoKVM, not of the
+  host's screen. Only when the user asked to see the room or the desk.
 
 Some tools ask the user before they run: the call then waits for their answer in the chat. If the user refuses,
 or does not answer in time, the tool says so: do not call it again and do not look for another way to the same

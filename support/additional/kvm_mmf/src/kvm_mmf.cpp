@@ -33,6 +33,7 @@
 #include <linux/vpss_uapi.h>
 #include "cvi_ive.h"
 #include "cvi_region.h"
+#include "cvi_vdec.h"
 #include "sample_comm.h"
 #include "kvm_mmf.hpp"
 #include "internal/frame_buffer.hpp"
@@ -259,6 +260,29 @@ struct wm_block {
 	std::vector<uint32_t> argb;
 	int w, h, x_permille, y_permille;
 };
+/*
+ * The camera chain (mmf_camera_*): VDEC JPEG -> VPSS group MMF_CAM_GRP on the
+ * second VPSS device -> VENC MMF_CAM_VENC_CHN, bound in the driver. IDs clear
+ * of the capture's (VPSS group 0, VENC 0..MMF_VENC_MAX_CHN-1). Its output
+ * carries the watermark in slot MMF_CAM_WM_SLOT of wm_out.
+ */
+#define MMF_CAM_GRP 8
+#define MMF_CAM_VPSS_DEV 0
+#define MMF_CAM_VDEC_CHN 0
+#define MMF_CAM_VENC_CHN 8
+#define MMF_CAM_WM_SLOT (MMF_VI_MAX_CHN + 1)
+static bool cam_open;
+static int cam_pch;  // VPSS output channel
+// VPSS mirrors its output after drawing the regions: a mirrored camera gets
+// its blocks mirrored in place and in pixels, so they come out as set.
+static bool cam_mirror;
+// Blocks of a set watermark all on the camera's output.
+static std::atomic<bool> cam_wm_ok;
+// The watermark changed, or a block of it was missing, while the camera was
+// open: its stream is refused until it is opened again (pictures without the
+// regions may wait in the chain).
+static std::atomic<bool> cam_wm_stale;
+
 static std::mutex wm_lock;
 static std::atomic<bool> wm_on;
 static std::vector<wm_block> wm_blocks;
@@ -270,7 +294,7 @@ static struct {
 	uint32_t chn_w, chn_h;
 	bool attached[MMF_WATERMARK_BLOCKS];
 	int attempts;
-} wm_out[MMF_VI_MAX_CHN + 1]; // the last is the channel of single pictures
+} wm_out[MMF_VI_MAX_CHN + 2]; // then the channel of single pictures and the camera
 static const int wm_attempts = 3;
 // Blocks missing on enabled outputs after the last sync.
 static std::atomic<int> wm_missing;
@@ -278,6 +302,13 @@ static std::atomic<int> wm_missing;
 static RGN_HANDLE _wm_handle(int ch, int block)
 {
 	return 16 + ch * MMF_WATERMARK_BLOCKS + block;
+}
+
+// The VPSS output of a slot of wm_out.
+static MMF_CHN_S _wm_chn(int slot)
+{
+	if (slot == MMF_CAM_WM_SLOT) return { CVI_ID_VPSS, MMF_CAM_GRP, cam_pch };
+	return { CVI_ID_VPSS, 0, slot };
 }
 
 // A block scaled to sw x sh: bilinear on premultiplied colour, so transparent
@@ -314,7 +345,7 @@ static std::vector<uint32_t> _wm_scale(const wm_block &b, int sw, int sh)
 
 static void _wm_detach_locked(int ch)
 {
-	MMF_CHN_S chn = { CVI_ID_VPSS, 0, ch };
+	MMF_CHN_S chn = _wm_chn(ch);
 	for (int i = 0; i < MMF_WATERMARK_BLOCKS; ++i) {
 		if (!wm_out[ch].attached[i]) continue;
 		CVI_RGN_DetachFromChn(_wm_handle(ch, i), &chn);
@@ -333,7 +364,8 @@ static int _wm_attach_block_locked(int ch, int i, uint32_t cw, uint32_t ch_h)
 	const int sh = std::min<int>(ch_h, std::max(2, (int)(b.h * s + 0.5f))) & ~1;
 	const int m = (int)(wm_margin * s + 0.5f);
 	const int room_x = std::max(0, (int)cw - sw - 2 * m), room_y = std::max(0, (int)ch_h - sh - 2 * m);
-	int x = m + (int)((int64_t)room_x * b.x_permille / 1000);
+	const bool flip = ch == MMF_CAM_WM_SLOT && cam_mirror;
+	int x = m + (int)((int64_t)room_x * (flip ? 1000 - b.x_permille : b.x_permille) / 1000);
 	int y = m + (int)((int64_t)room_y * b.y_permille / 1000);
 	x = std::max(0, std::min(x, (int)cw - sw)) & ~1;
 	y = std::max(0, std::min(y, (int)ch_h - sh)) & ~1;
@@ -347,7 +379,7 @@ static int _wm_attach_block_locked(int ch, int i, uint32_t cw, uint32_t ch_h)
 	const RGN_HANDLE handle = _wm_handle(ch, i);
 	int result = CVI_RGN_Create(handle, &region);
 	if (result != CVI_SUCCESS) return result;
-	MMF_CHN_S chn = { CVI_ID_VPSS, 0, ch };
+	MMF_CHN_S chn = _wm_chn(ch);
 	RGN_CHN_ATTR_S at = {};
 	at.bShow = CVI_TRUE;
 	at.enType = OVERLAY_RGN;
@@ -360,6 +392,9 @@ static int _wm_attach_block_locked(int ch, int i, uint32_t cw, uint32_t ch_h)
 	}
 	if (result == CVI_SUCCESS) {
 		std::vector<uint32_t> pixels = _wm_scale(b, sw, sh);
+		if (flip)
+			for (int row = 0; row < sh; ++row)
+				std::reverse(pixels.begin() + (size_t)row * sw, pixels.begin() + (size_t)(row + 1) * sw);
 		BITMAP_S bitmap = { PIXEL_FORMAT_ARGB_8888, (CVI_U32)sw, (CVI_U32)sh, pixels.data() };
 		result = CVI_RGN_SetBitMap(handle, &bitmap);
 		if (result != CVI_SUCCESS) CVI_RGN_DetachFromChn(handle, &chn);
@@ -380,10 +415,21 @@ static int _wm_attach_block_locked(int ch, int i, uint32_t cw, uint32_t ch_h)
 static int _wm_sync(void)
 {
 	std::lock_guard<std::mutex> guard(wm_lock);
-	int shown = 0, missing = 0;
-	for (int ch = 0; ch < MMF_VI_MAX_CHN; ++ch) {
+	int shown = 0, missing = 0, cam_missing = 0;
+	for (int ch = 0; ch <= MMF_CAM_WM_SLOT; ++ch) {
+		if (ch == MMF_VI_MAX_CHN) continue;  // single pictures: _wm_attach_picture
+		const bool is_cam = ch == MMF_CAM_WM_SLOT;
 		VPSS_CHN_ATTR_S attr;
-		const bool want = wm_on && priv.vpss_chn_enabled[ch] && CVI_VPSS_GetChnAttr(0, ch, &attr) == CVI_SUCCESS;
+		const bool enabled = wm_on && (is_cam ? cam_open : priv.vpss_chn_enabled[ch]);
+		const bool want = enabled
+			&& CVI_VPSS_GetChnAttr(is_cam ? MMF_CAM_GRP : 0, is_cam ? cam_pch : ch, &attr) == CVI_SUCCESS;
+		// The camera's output is on but its size cannot be read: its blocks
+		// cannot be checked, so all of them count as missing. Those on it stay.
+		if (is_cam && enabled && !want) {
+			missing += (int)wm_blocks.size();
+			cam_missing += (int)wm_blocks.size();
+			continue;
+		}
 		if (wm_out[ch].attempts && (!want || wm_out[ch].chn_w != attr.u32Width || wm_out[ch].chn_h != attr.u32Height))
 			_wm_detach_locked(ch);
 		if (!want) continue;
@@ -406,9 +452,14 @@ static int _wm_sync(void)
 		for (int i = 0; i < (int)wm_blocks.size(); ++i) {
 			shown += wm_out[ch].attached[i];
 			missing += !wm_out[ch].attached[i];
+			if (is_cam) cam_missing += !wm_out[ch].attached[i];
 		}
 	}
 	wm_missing = missing;
+	cam_wm_ok = !cam_missing;
+	// Pictures the open chain made while a block was missing are in its
+	// stages unmarked: they go with the chain (mmf_camera_pop refuses them).
+	if (cam_missing && cam_open) cam_wm_stale = true;
 	return missing ? -EIO : shown;
 }
 
@@ -464,6 +515,10 @@ int mmf_watermark_set(const uint32_t *argb, const int *geometry, int count, int 
 		}
 		// New blocks go to every output again.
 		for (int ch = 0; ch < MMF_VI_MAX_CHN; ++ch) _wm_detach_locked(ch);
+		if (cam_open) {
+			cam_wm_stale = true;
+			_wm_detach_locked(MMF_CAM_WM_SLOT);
+		}
 	}
 	return _wm_sync();
 }
@@ -1121,14 +1176,36 @@ static CVI_S32 _mmf_free_frame(VIDEO_FRAME_INFO_S *frame)
     return nanokvm::media::release(frame);
 }
 
-static void _mmf_sys_exit(void)
+/*
+ * SYS and VB serve two users: the HDMI capture (VI, its VPSS group and
+ * encoders) and the camera chain (mmf_camera_*). The VB configuration is
+ * always the capture's (one common pool sized for the VI), whoever starts
+ * first, so a capture that starts while the camera holds SYS finds its pool.
+ * SYS exits when neither uses it.
+ */
+static bool sys_up;
+
+static void _mmf_vi_exit(void)
 {
-	nanokvm_vi_reset_buffering();
 	if (g_stViConfig.s32WorkingViNum != 0) {
 		SAMPLE_COMM_VI_DestroyIsp(&g_stViConfig);
 		SAMPLE_COMM_VI_DestroyVi(&g_stViConfig);
+		g_stViConfig.s32WorkingViNum = 0;
 	}
+}
+
+static void _mmf_sys_down(void)
+{
+	if (cam_open) return;
+	nanokvm_vi_reset_buffering();
 	SAMPLE_COMM_SYS_Exit();
+	sys_up = false;
+}
+
+static void _mmf_sys_exit(void)
+{
+	_mmf_vi_exit();
+	_mmf_sys_down();
 }
 
 static CVI_S32 _mmf_sys_init(SIZE_S stSize)
@@ -1158,6 +1235,21 @@ static CVI_S32 _mmf_sys_init(SIZE_S stSize)
 		SAMPLE_PRT("system init failed with %#x\n", s32Ret);
 		goto error;
 	}
+	{
+		// Two VPSS devices, both fed from memory: the capture's groups run on
+		// device 1 (three scalers), the camera chain on device 0 (one scaler,
+		// up to 1920 wide). On one device the camera group stops being
+		// scheduled next to a 1440p60 capture and never recovers.
+		VPSS_MODE_S mode = {};
+		mode.enMode = VPSS_MODE_DUAL;
+		mode.aenInput[0] = VPSS_INPUT_MEM;
+		mode.aenInput[1] = VPSS_INPUT_MEM;
+		s32Ret = CVI_SYS_SetVPSSModeEx(&mode);
+		if (s32Ret != CVI_SUCCESS) {
+			SAMPLE_PRT("VPSS dual mode failed with %#x\n", s32Ret);
+			goto error;
+		}
+	}
 
 	return s32Ret;
 error:
@@ -1186,13 +1278,55 @@ static CVI_S32 _mmf_vpss_deinit_new(VPSS_GRP VpssGrp)
 	return s32Ret;
 }
 
+// The capture's input size from the board's sensor configuration: the size
+// the VB pool of the VI is made for.
+static CVI_S32 _mmf_ini_size(SAMPLE_INI_CFG_S *ini, SIZE_S *size)
+{
+	PIC_SIZE_E pic;
+	CVI_S32 s32Ret = SAMPLE_COMM_VI_ParseIni(ini);
+	if (s32Ret != CVI_SUCCESS) {
+		SAMPLE_PRT("SAMPLE_COMM_VI_ParseIni failed with %#x\n", s32Ret);
+		return s32Ret;
+	}
+	s32Ret = SAMPLE_COMM_VI_GetSizeBySensor(ini->enSnsType[0], &pic);
+	if (s32Ret != CVI_SUCCESS) {
+		SAMPLE_PRT("SAMPLE_COMM_VI_GetSizeBySensor failed with %#x "
+			"(parsed sensor=%d, expected LT6911=%d)\n", s32Ret,
+			(int)ini->enSnsType[0], (int)LONTIUM_LT6911_2M_60FPS_8BIT);
+		return s32Ret;
+	}
+	s32Ret = SAMPLE_COMM_SYS_GetPicSize(pic, size);
+	if (s32Ret != CVI_SUCCESS)
+		SAMPLE_PRT("SAMPLE_COMM_SYS_GetPicSize failed with %#x\n", s32Ret);
+	return s32Ret;
+}
+
+static void _mmf_vb_reset_stale(void);
+
+// SYS and VB for the first of their users; nothing when they are up.
+static CVI_S32 _mmf_sys_up(SIZE_S size)
+{
+	if (sys_up) return CVI_SUCCESS;
+	/*
+	 * SYS/VB state left by a previous process. SAMPLE_COMM_SYS_Init repeats
+	 * these two exits; the explicit call is kept as the documented reset.
+	 * VENC and VPSS need no sweep here: a new process has no VENC device
+	 * open, so the vendor calls would not reach the driver, and VPSS group 0
+	 * is recreated by _mmf_vpss_init_new.
+	 */
+	SAMPLE_COMM_SYS_Exit();
+	_mmf_vb_reset_stale();
+	// Use the SYS/VB lifecycle APIs; debug dumps do not prove buffer ownership.
+	const CVI_S32 s32Ret = _mmf_sys_init(size);
+	sys_up = s32Ret == CVI_SUCCESS;
+	return s32Ret;
+}
+
 static CVI_S32 _mmf_init(void)
 {
 	MMF_VERSION_S stVersion;
 	SAMPLE_INI_CFG_S	   stIniCfg;
 	SAMPLE_VI_CONFIG_S stViConfig;
-
-	PIC_SIZE_E enPicSize;
 	SIZE_S stSize;
 	CVI_S32 s32Ret = CVI_SUCCESS;
 
@@ -1200,18 +1334,13 @@ static CVI_S32 _mmf_init(void)
 	CVI_SYS_GetVersion(&stVersion);
 	SAMPLE_PRT("maix multi-media version:%s\n", stVersion.version);
 
-	s32Ret = SAMPLE_COMM_VI_ParseIni(&stIniCfg);
-	if (s32Ret != CVI_SUCCESS) {
-		SAMPLE_PRT("SAMPLE_COMM_VI_ParseIni failed with %#x\n", s32Ret);
+	s32Ret = _mmf_ini_size(&stIniCfg, &stSize);
+	if (s32Ret != CVI_SUCCESS)
 		return s32Ret;
-	}
 
 	//Set sensor number
 	CVI_VI_SetDevNum(stIniCfg.devNum);
 
-	/************************************************
-	 * step1:  Config VI
-	 ************************************************/
 	s32Ret = SAMPLE_COMM_VI_IniToViCfg(&stIniCfg, &stViConfig);
 	if (s32Ret != CVI_SUCCESS)
 		return s32Ret;
@@ -1219,27 +1348,9 @@ static CVI_S32 _mmf_init(void)
 	memcpy(&g_stViConfig, &stViConfig, sizeof(SAMPLE_VI_CONFIG_S));
 
 	/************************************************
-	 * step2:  Get input size
-	 ************************************************/
-	s32Ret = SAMPLE_COMM_VI_GetSizeBySensor(stIniCfg.enSnsType[0], &enPicSize);
-	if (s32Ret != CVI_SUCCESS) {
-		SAMPLE_PRT("SAMPLE_COMM_VI_GetSizeBySensor failed with %#x "
-			"(parsed sensor=%d, expected LT6911=%d)\n", s32Ret,
-			(int)stIniCfg.enSnsType[0], (int)LONTIUM_LT6911_2M_60FPS_8BIT);
-		return s32Ret;
-	}
-
-	s32Ret = SAMPLE_COMM_SYS_GetPicSize(enPicSize, &stSize);
-	if (s32Ret != CVI_SUCCESS) {
-		SAMPLE_PRT("SAMPLE_COMM_SYS_GetPicSize failed with %#x\n", s32Ret);
-		return s32Ret;
-	}
-
-	/************************************************
 	 * step3:  Init modules
 	 ************************************************/
-	// Use the SYS/VB lifecycle APIs; debug dumps do not prove buffer ownership.
-	s32Ret = _mmf_sys_init(stSize);
+	s32Ret = _mmf_sys_up(stSize);
 	if (s32Ret != CVI_SUCCESS) {
 		SAMPLE_PRT("sys init failed. s32Ret: 0x%x !\n", s32Ret);
 		goto _need_exit_sys_and_deinit_vi;
@@ -1347,16 +1458,6 @@ int mmf_init(void)
 		priv.mmf_used_cnt ++;
         return 0;
     }
-
-	/*
-	 * SYS/VB state left by a previous process. SAMPLE_COMM_SYS_Init repeats
-	 * these two exits; the explicit call is kept as the documented reset.
-	 * VENC and VPSS need no sweep here: a new process has no VENC device
-	 * open, so the vendor calls would not reach the driver, and VPSS group 0
-	 * is recreated by _mmf_vpss_init_new.
-	 */
-	SAMPLE_COMM_SYS_Exit();
-	_mmf_vb_reset_stale();
 
     if (_mmf_init() != CVI_SUCCESS) {
         printf("maix multi-media init failed\n");
@@ -1550,7 +1651,7 @@ static CVI_S32 _mmf_vpss_init_new(VPSS_GRP VpssGrp, CVI_U32 width, CVI_U32 heigh
 	stVpssGrpAttr.enPixelFormat                  = format;
 	stVpssGrpAttr.u32MaxW                        = width;
 	stVpssGrpAttr.u32MaxH                        = height;
-	stVpssGrpAttr.u8VpssDev                      = 0;
+	stVpssGrpAttr.u8VpssDev                      = 1;
 
 	s32Ret = CVI_VPSS_CreateGrp(VpssGrp, &stVpssGrpAttr);
 	if (s32Ret != CVI_SUCCESS) {
@@ -3666,4 +3767,348 @@ int mmf_venc_free(int ch) {
 		priv.venc_input_vi_ch[ch] = -1;
 	}
 	return s32Ret;
+}
+
+/*
+ * The camera chain: MJPEG pictures of a USB camera decoded by the JPEG unit
+ * (VDEC), scaled, mirrored and watermarked by VPSS group MMF_CAM_GRP on the
+ * second VPSS device, encoded to H.264 by VENC MMF_CAM_VENC_CHN. The three
+ * stages are bound in the driver; the caller pushes JPEG pictures and pops
+ * access units. Pools are the chain's own: three decoded pictures, three
+ * outputs.
+ *
+ * Teardown is in the order the chain was proven in on the board: unbind,
+ * encoder, regions, VPSS, decoder, pools; nothing waits in between.
+ */
+static struct {
+	bool vdec, vdec_pool, vpss, vpss_pool, venc, bound_in, bound_out;
+	VB_POOL dec_pool = VB_INVALID_POOLID, out_pool = VB_INVALID_POOLID;
+	uint32_t in_w, in_h;
+	VENC_STREAM_S stream;
+	// The driver writes every pack of a frame here: an H.264 frame of one
+	// slice has at most four (SPS, PPS, SEI, picture).
+	VENC_PACK_S packs[16];
+	bool acquired;
+} cam;
+
+// The size of a baseline JPEG with 2x2 luma and 1x1 chroma sampling (4:2:0),
+// the one sampling the chain runs; false for any other picture.
+static bool _cam_jpeg_420(const uint8_t *d, uint32_t n, uint32_t *w, uint32_t *h)
+{
+	if (!d || n < 4 || d[0] != 0xFF || d[1] != 0xD8) return false;
+	uint32_t i = 2;
+	while (i + 4 <= n && d[i] == 0xFF) {
+		const uint8_t m = d[i + 1];
+		const uint32_t len = (uint32_t)d[i + 2] << 8 | d[i + 3];
+		if (m == 0xC0 || m == 0xC1) {
+			if (len < 17 || i + 2 + len > n) return false;
+			const uint8_t *s = d + i + 4;
+			if (s[5] != 3 || s[7] != 0x22 || s[10] != 0x11 || s[13] != 0x11) return false;
+			*h = (uint32_t)s[1] << 8 | s[2];
+			*w = (uint32_t)s[3] << 8 | s[4];
+			return true;
+		}
+		if (m == 0xDA) return false;
+		i += 2 + len;
+	}
+	return false;
+}
+
+// True when the picture ends with its end marker (zero padding after it allowed). A picture cut short on its way from
+// the camera (USB packets lost while the system is busy) has none: the JPEG decoder would wait for the rest of it until
+// its timeout, a pause of the camera picture.
+static bool _cam_jpeg_complete(const uint8_t *d, uint32_t n)
+{
+	while (n > 4 && d[n - 1] == 0) n--;
+	return n >= 4 && d[n - 2] == 0xFF && d[n - 1] == 0xD9;
+}
+
+static void _cam_teardown(void)
+{
+	if (cam.acquired) {
+		CVI_VENC_ReleaseStream(MMF_CAM_VENC_CHN, &cam.stream);
+		cam.acquired = false;
+	}
+	if (cam.bound_out) {
+		MMF_CHN_S a = { CVI_ID_VPSS, MMF_CAM_GRP, cam_pch }, b = { CVI_ID_VENC, 0, MMF_CAM_VENC_CHN };
+		CVI_SYS_UnBind(&a, &b);
+	}
+	if (cam.bound_in) {
+		MMF_CHN_S a = { CVI_ID_VDEC, 0, MMF_CAM_VDEC_CHN }, b = { CVI_ID_VPSS, MMF_CAM_GRP, 0 };
+		CVI_SYS_UnBind(&a, &b);
+	}
+	if (cam.venc) {
+		CVI_VENC_StopRecvFrame(MMF_CAM_VENC_CHN);
+		CVI_VENC_ResetChn(MMF_CAM_VENC_CHN);
+		CVI_VENC_DestroyChn(MMF_CAM_VENC_CHN);
+	}
+	_wm_detach(MMF_CAM_WM_SLOT);
+	if (cam.vpss) {
+		CVI_VPSS_DisableChn(MMF_CAM_GRP, cam_pch);
+		if (cam.vpss_pool) CVI_VPSS_DetachVbPool(MMF_CAM_GRP, cam_pch);
+		CVI_VPSS_StopGrp(MMF_CAM_GRP);
+		CVI_VPSS_DestroyGrp(MMF_CAM_GRP);
+	}
+	if (cam.vdec) {
+		CVI_VDEC_StopRecvStream(MMF_CAM_VDEC_CHN);
+		CVI_VDEC_ResetChn(MMF_CAM_VDEC_CHN);
+		if (cam.vdec_pool) CVI_VDEC_DetachVbPool(MMF_CAM_VDEC_CHN);
+		CVI_VDEC_DestroyChn(MMF_CAM_VDEC_CHN);
+	}
+	if (cam.out_pool != VB_INVALID_POOLID) CVI_VB_DestroyPool(cam.out_pool);
+	if (cam.dec_pool != VB_INVALID_POOLID) CVI_VB_DestroyPool(cam.dec_pool);
+	cam.vdec = cam.vdec_pool = cam.vpss = cam.vpss_pool = cam.venc = cam.bound_in = cam.bound_out = false;
+	cam.dec_pool = cam.out_pool = VB_INVALID_POOLID;
+}
+
+static int _cam_failed(const char *stage, CVI_S32 error)
+{
+	fprintf(stderr, "[kvm_mmf] camera chain: %s failed with %#x\n", stage, error);
+	fflush(stderr);
+	_cam_teardown();
+	cam_open = false;
+	if (!priv.mmf_used_cnt) _mmf_sys_down();
+	return -EIO;
+}
+
+int mmf_camera_open(const uint8_t *jpeg, uint32_t size, int out_w, int out_h, int kbps, int fps, bool mirror)
+{
+	if (cam_open) return -EBUSY;
+	uint32_t w, h;
+	if (!_cam_jpeg_420(jpeg, size, &w, &h)) return -EINVAL;
+	if (w < 64 || h < 64 || w > 2560 || h > 1440 || ((w | h) & 1)) return -EINVAL;
+	if (out_w < 64 || out_h < 64 || out_w > 1920 || out_h > 1080 || ((out_w | out_h) & 1)) return -EINVAL;
+	if (fps < 1 || fps > 60 || kbps < 100 || kbps > 20000) return -EINVAL;
+
+	if (!sys_up) {
+		SAMPLE_INI_CFG_S ini;
+		SIZE_S vi;
+		CVI_S32 e = _mmf_ini_size(&ini, &vi);
+		if (e == CVI_SUCCESS) e = _mmf_sys_up(vi);
+		if (e != CVI_SUCCESS) {
+			fprintf(stderr, "[kvm_mmf] camera chain: media system init failed with %#x\n", e);
+			fflush(stderr);
+			return -EIO;
+		}
+	}
+	// The chain holds SYS from here until mmf_camera_close.
+	cam_open = true;
+	cam_wm_stale = false;
+	// Outputs wider than 1920 come out black on channel 0.
+	cam_pch = 0;
+	cam_mirror = mirror;
+	cam.in_w = w;
+	cam.in_h = h;
+	CVI_S32 e;
+
+	VDEC_MOD_PARAM_S mp = {};
+	mp.enVdecVBSource = VB_SOURCE_USER;
+	mp.stVideoModParam.u32MaxPicWidth = 2560;
+	mp.stVideoModParam.u32MaxPicHeight = 1440;
+	mp.stVideoModParam.u32MaxSliceNum = 200;
+	mp.stPictureModParam.u32MaxPicWidth = 8192;
+	mp.stPictureModParam.u32MaxPicHeight = 8192;
+	if ((e = CVI_VDEC_SetModParam(&mp)) != CVI_SUCCESS) return _cam_failed("VDEC_SetModParam", e);
+	VB_POOL_CONFIG_S pc = {};
+	pc.u32BlkSize = VDEC_GetPicBufferSize(PT_JPEG, w, h, PIXEL_FORMAT_YUV_PLANAR_420, DATA_BITWIDTH_8,
+		COMPRESS_MODE_NONE);
+	pc.u32BlkCnt = 3;
+	pc.enRemapMode = VB_REMAP_MODE_NONE;
+	snprintf(pc.acName, sizeof pc.acName, "cam-dec");
+	cam.dec_pool = CVI_VB_CreatePool(&pc);
+	if (cam.dec_pool == VB_INVALID_POOLID) return _cam_failed("decoder pool", CVI_FAILURE);
+	VDEC_CHN_ATTR_S da = {};
+	da.enType = PT_JPEG;
+	da.enMode = VIDEO_MODE_FRAME;
+	da.u32PicWidth = w;
+	da.u32PicHeight = h;
+	da.u32StreamBufSize = 4u << 20;
+	da.u32FrameBufCnt = pc.u32BlkCnt;
+	da.u32FrameBufSize = pc.u32BlkSize;
+	if ((e = CVI_VDEC_CreateChn(MMF_CAM_VDEC_CHN, &da)) != CVI_SUCCESS) return _cam_failed("VDEC_CreateChn", e);
+	cam.vdec = true;
+	VDEC_CHN_POOL_S pools = {};
+	pools.hPicVbPool = cam.dec_pool;
+	pools.hTmvVbPool = VB_INVALID_POOLID;
+	if ((e = CVI_VDEC_AttachVbPool(MMF_CAM_VDEC_CHN, &pools)) != CVI_SUCCESS)
+		return _cam_failed("VDEC_AttachVbPool", e);
+	cam.vdec_pool = true;
+	VDEC_CHN_PARAM_S dp;
+	if ((e = CVI_VDEC_GetChnParam(MMF_CAM_VDEC_CHN, &dp)) != CVI_SUCCESS) return _cam_failed("VDEC_GetChnParam", e);
+	dp.enPixelFormat = PIXEL_FORMAT_YUV_PLANAR_420;
+	dp.u32DisplayFrameNum = 0;
+	if ((e = CVI_VDEC_SetChnParam(MMF_CAM_VDEC_CHN, &dp)) != CVI_SUCCESS) return _cam_failed("VDEC_SetChnParam", e);
+	if ((e = CVI_VDEC_StartRecvStream(MMF_CAM_VDEC_CHN)) != CVI_SUCCESS)
+		return _cam_failed("VDEC_StartRecvStream", e);
+
+	VPSS_GRP_ATTR_S ga = {};
+	ga.u32MaxW = w;
+	ga.u32MaxH = h;
+	ga.enPixelFormat = PIXEL_FORMAT_YUV_PLANAR_420;
+	ga.stFrameRate.s32SrcFrameRate = -1;
+	ga.stFrameRate.s32DstFrameRate = -1;
+	ga.u8VpssDev = MMF_CAM_VPSS_DEV;
+	if ((e = CVI_VPSS_CreateGrp(MMF_CAM_GRP, &ga)) != CVI_SUCCESS) return _cam_failed("VPSS_CreateGrp", e);
+	cam.vpss = true;
+	VPSS_CHN_ATTR_S ca = {};
+	ca.u32Width = out_w;
+	ca.u32Height = out_h;
+	ca.enVideoFormat = VIDEO_FORMAT_LINEAR;
+	ca.enPixelFormat = PIXEL_FORMAT_NV12;
+	ca.stFrameRate.s32SrcFrameRate = -1;
+	ca.stFrameRate.s32DstFrameRate = -1;
+	ca.u32Depth = 0;
+	ca.bMirror = mirror ? CVI_TRUE : CVI_FALSE;
+	ca.stAspectRatio.enMode = ASPECT_RATIO_NONE;
+	ca.stAspectRatio.bEnableBgColor = CVI_TRUE;
+	ca.stAspectRatio.u32BgColor = 0;
+	if ((e = CVI_VPSS_SetChnAttr(MMF_CAM_GRP, cam_pch, &ca)) != CVI_SUCCESS) return _cam_failed("VPSS_SetChnAttr", e);
+	pc = {};
+	pc.u32BlkSize = COMMON_GetPicBufferSize(out_w, out_h, PIXEL_FORMAT_NV12, DATA_BITWIDTH_8, COMPRESS_MODE_NONE,
+		DEFAULT_ALIGN);
+	pc.u32BlkCnt = 3;
+	pc.enRemapMode = VB_REMAP_MODE_NONE;
+	snprintf(pc.acName, sizeof pc.acName, "cam-vpss");
+	cam.out_pool = CVI_VB_CreatePool(&pc);
+	if (cam.out_pool == VB_INVALID_POOLID) return _cam_failed("VPSS pool", CVI_FAILURE);
+	if ((e = CVI_VPSS_AttachVbPool(MMF_CAM_GRP, cam_pch, cam.out_pool)) != CVI_SUCCESS)
+		return _cam_failed("VPSS_AttachVbPool", e);
+	cam.vpss_pool = true;
+	if ((e = CVI_VPSS_EnableChn(MMF_CAM_GRP, cam_pch)) != CVI_SUCCESS) return _cam_failed("VPSS_EnableChn", e);
+	if ((e = CVI_VPSS_StartGrp(MMF_CAM_GRP)) != CVI_SUCCESS) return _cam_failed("VPSS_StartGrp", e);
+	// A set watermark is on the output before the first picture.
+	if (wm_on) {
+		_wm_sync();
+		if (!cam_wm_ok) return _cam_failed("watermark", CVI_FAILURE);
+	}
+
+	mmf_venc_cfg_t cfg = {};
+	cfg.type = 2;
+	cfg.w = out_w;
+	cfg.h = out_h;
+	cfg.intput_fps = fps;
+	cfg.output_fps = fps;
+	cfg.bitrate = kbps;
+	VENC_CHN_ATTR_S va = {};
+	va.stVencAttr.enType = PT_H264;
+	va.stVencAttr.u32MaxPicWidth = out_w;
+	va.stVencAttr.u32MaxPicHeight = out_h;
+	va.stVencAttr.u32PicWidth = out_w;
+	va.stVencAttr.u32PicHeight = out_h;
+	va.stVencAttr.u32BufSize = venc_stream_buffer(&cfg);
+	va.stVencAttr.bByFrame = CVI_TRUE;
+	va.stGopAttr.enGopMode = VENC_GOPMODE_NORMALP;
+	va.stGopAttr.stNormalP.s32IPQpDelta = venc_tuning.ip_qp_delta;
+	_set_h26x_rc_attr(&va, &cfg);
+	if ((e = CVI_VENC_CreateChn(MMF_CAM_VENC_CHN, &va)) != CVI_SUCCESS) return _cam_failed("VENC_CreateChn", e);
+	cam.venc = true;
+	VENC_RC_PARAM_S rc;
+	if ((e = CVI_VENC_GetRcParam(MMF_CAM_VENC_CHN, &rc)) != CVI_SUCCESS) return _cam_failed("VENC_GetRcParam", e);
+	rc.s32FirstFrameStartQp = 40;
+	rc.s32InitialDelay = 100;
+	_set_h26x_cbr_limits(&rc, &cfg);
+	if ((e = CVI_VENC_SetRcParam(MMF_CAM_VENC_CHN, &rc)) != CVI_SUCCESS) return _cam_failed("VENC_SetRcParam", e);
+	VENC_RECV_PIC_PARAM_S recv = {};
+	recv.s32RecvPicNum = -1;
+	if ((e = CVI_VENC_StartRecvFrame(MMF_CAM_VENC_CHN, &recv)) != CVI_SUCCESS)
+		return _cam_failed("VENC_StartRecvFrame", e);
+
+	MMF_CHN_S vd = { CVI_ID_VDEC, 0, MMF_CAM_VDEC_CHN }, vp_in = { CVI_ID_VPSS, MMF_CAM_GRP, 0 };
+	MMF_CHN_S vp_out = { CVI_ID_VPSS, MMF_CAM_GRP, cam_pch }, ve = { CVI_ID_VENC, 0, MMF_CAM_VENC_CHN };
+	if ((e = CVI_SYS_Bind(&vd, &vp_in)) != CVI_SUCCESS) return _cam_failed("bind VDEC to VPSS", e);
+	cam.bound_in = true;
+	if ((e = CVI_SYS_Bind(&vp_out, &ve)) != CVI_SUCCESS) return _cam_failed("bind VPSS to VENC", e);
+	cam.bound_out = true;
+	// The encoder looks for a bound source when it starts receiving.
+	CVI_VENC_StopRecvFrame(MMF_CAM_VENC_CHN);
+	if ((e = CVI_VENC_StartRecvFrame(MMF_CAM_VENC_CHN, &recv)) != CVI_SUCCESS)
+		return _cam_failed("VENC restart after bind", e);
+	return 0;
+}
+
+int mmf_camera_push(const uint8_t *jpeg, uint32_t size, uint64_t pts_us, int timeout_ms)
+{
+	if (!cam_open) return -ENODEV;
+	uint32_t w, h;
+	// The decoder's buffers are made for the first picture's size and sampling.
+	if (!_cam_jpeg_420(jpeg, size, &w, &h) || w != cam.in_w || h != cam.in_h) return -EINVAL;
+	if (!_cam_jpeg_complete(jpeg, size)) return -EINVAL;
+	VDEC_STREAM_S st = {};
+	st.pu8Addr = (CVI_U8 *)jpeg;
+	st.u32Len = size;
+	st.u64PTS = pts_us;
+	st.bEndOfFrame = CVI_TRUE;
+	st.bDisplay = CVI_TRUE;
+	const CVI_S32 e = CVI_VDEC_SendStream(MMF_CAM_VDEC_CHN, &st, timeout_ms);
+	if (e == CVI_SUCCESS) return 0;
+	return e == CVI_ERR_VDEC_BUF_FULL ? -EAGAIN : -EIO;
+}
+
+void mmf_camera_free(void)
+{
+	if (!cam.acquired) return;
+	CVI_VENC_ReleaseStream(MMF_CAM_VENC_CHN, &cam.stream);
+	cam.acquired = false;
+}
+
+int mmf_camera_pop(mmf_stream_t *out, uint64_t *pts_us, int timeout_ms)
+{
+	if (!cam_open) return -ENODEV;
+	if (cam.acquired) return -EBUSY;
+	cam.stream = {};
+	cam.stream.pstPack = cam.packs;
+	// GetStream waits for the frame itself; a shorter wait of its own could
+	// abandon a frame the encoder still holds.
+	const CVI_S32 e = CVI_VENC_GetStream(MMF_CAM_VENC_CHN, &cam.stream, timeout_ms);
+	// The encoder answers BUSY when no frame came within the timeout; any
+	// other error is the channel's.
+	if (e == CVI_ERR_VENC_BUSY) return -EAGAIN;
+	if (e != CVI_SUCCESS) {
+		fprintf(stderr, "[kvm_mmf] camera chain: VENC_GetStream failed with %#x\n", e);
+		fflush(stderr);
+		return -EIO;
+	}
+	cam.acquired = true;
+	// No picture leaves without a set watermark: a missing block, or one
+	// changed since the chain opened, refuses the stream.
+	if (cam_wm_stale || (wm_on && !cam_wm_ok)) {
+		mmf_camera_free();
+		return -EPERM;
+	}
+	bool valid = cam.stream.pstPack && cam.stream.u32PackCount <= 8;
+	for (CVI_U32 i = 0; valid && i < cam.stream.u32PackCount; ++i) {
+		const VENC_PACK_S &p = cam.stream.pstPack[i];
+		valid = p.pu8Addr && p.u32Offset <= p.u32Len;
+	}
+	if (!valid) {
+		fprintf(stderr, "[kvm_mmf] camera chain: the encoder returned an invalid stream (%u packs)\n",
+			cam.stream.u32PackCount);
+		fflush(stderr);
+		mmf_camera_free();
+		return -EIO;
+	}
+	out->count = (int)cam.stream.u32PackCount;
+	for (CVI_U32 i = 0; i < cam.stream.u32PackCount; ++i) {
+		const VENC_PACK_S &p = cam.stream.pstPack[i];
+		out->data[i] = p.pu8Addr + p.u32Offset;
+		out->data_size[i] = (int)(p.u32Len - p.u32Offset);
+	}
+	if (pts_us) *pts_us = cam.stream.u32PackCount ? cam.stream.pstPack[0].u64PTS : 0;
+	return 0;
+}
+
+int mmf_camera_request_idr(void)
+{
+	if (!cam_open) return -ENODEV;
+	return CVI_VENC_RequestIDR(MMF_CAM_VENC_CHN, CVI_TRUE) == CVI_SUCCESS ? 0 : -EIO;
+}
+
+int mmf_camera_close(void)
+{
+	if (!cam_open) return 0;
+	_cam_teardown();
+	cam_open = false;
+	cam_wm_stale = false;
+	if (!priv.mmf_used_cnt) _mmf_sys_down();
+	return 0;
 }

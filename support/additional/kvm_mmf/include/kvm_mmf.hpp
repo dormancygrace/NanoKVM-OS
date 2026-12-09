@@ -181,4 +181,27 @@ int mmf_vi_yuv420_pending(void);
 int mmf_venc_pending_vi(int ch);
 int mmf_venc_request_idr(int ch);
 
+/* The camera chain: JPEG pictures (baseline, 4:2:0, at most 2560x1440) of a
+ * USB camera decoded by the JPEG unit, scaled to out_w x out_h, mirrored when
+ * asked and watermarked (mmf_watermark_set) by VPSS, encoded to H.264 CBR at
+ * kbps and fps; one chain at a time. It holds the media system while open,
+ * so the HDMI capture may start and stop meanwhile.
+ * open: 0; -EINVAL for a picture or parameters the chain does not take,
+ * -EBUSY when open, -EIO when a stage failed (also a watermark block that
+ * could not be put on). Serialized by the caller with the capture lifecycle.
+ * push/pop/request_idr run between open and close only, push on one thread
+ * and pop/free on one other; the caller stops both before close.
+ * push: 0; -EINVAL for a picture of another size or sampling, -EAGAIN when
+ * the decoder's input is full after timeout_ms, -EIO.
+ * pop: one access unit in stream until mmf_camera_free (pts_us of its
+ * picture); -EAGAIN when none came within timeout_ms, -EPERM when the
+ * watermark is not on it (a block is missing, or the watermark changed since
+ * open: open the chain again), -EIO. */
+int mmf_camera_open(const uint8_t *jpeg, uint32_t size, int out_w, int out_h, int kbps, int fps, bool mirror);
+int mmf_camera_push(const uint8_t *jpeg, uint32_t size, uint64_t pts_us, int timeout_ms);
+int mmf_camera_pop(mmf_stream_t *stream, uint64_t *pts_us, int timeout_ms);
+void mmf_camera_free(void);
+int mmf_camera_request_idr(void);
+int mmf_camera_close(void);
+
 #endif // __KVM_MMF_HPP__

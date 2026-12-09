@@ -185,12 +185,22 @@ int capture_rate_limit(int width, int height)
 
 namespace {
 std::map<const void *, int> viewer_rates;
+std::uint64_t camera_pixel_rate;
+
+// What the codec block encodes in a second, HDMI and the camera's watermark chain together. Past it the block
+// stops: the H.264 core stays busy in a picture, the JPEG decoder and the H.265 core stop answering.
+constexpr std::uint64_t codec_pixel_budget = 250'000'000;
 }
 
 void set_viewer_rate(const void *viewer, int fps)
 {
 	if (fps == 0) viewer_rates.erase(viewer);
 	else viewer_rates[viewer] = validate_fps(fps);
+}
+
+void set_camera_pixel_rate(std::uint64_t pixels_per_second)
+{
+	camera_pixel_rate = pixels_per_second;
 }
 
 Screen capture_screen()
@@ -204,6 +214,14 @@ Screen capture_screen()
 	int limit = std::min(capture_rate_limit(source_timing.width, source_timing.height),
 	                     capture_rate_limit(next.width, next.height));
 	for (auto &[viewer, fps] : viewer_rates) limit = std::min(limit, fps);
+	if (camera_pixel_rate) {
+		std::uint64_t input = source_timing.width > 0 && source_timing.height > 0
+		                          ? std::uint64_t(source_timing.width) * std::uint64_t(source_timing.height)
+		                          : 0;
+		std::uint64_t area = std::max<std::uint64_t>({input, std::uint64_t(next.width) * next.height, 1});
+		auto left = codec_pixel_budget > camera_pixel_rate ? codec_pixel_budget - camera_pixel_rate : 0;
+		limit = std::min<int>(limit, static_cast<int>(std::clamp<std::uint64_t>(left / area, 10, 120)));
+	}
 	if (next.fps > limit) next.fps = limit;
 	if (applied_capture_fps != next.fps) {
 		applied_capture_fps = next.fps;

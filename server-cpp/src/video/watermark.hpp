@@ -11,9 +11,11 @@ namespace nkos::video::watermark {
 
 // Gives the saved watermark to the native library. At start (after kvmv_init, before any stream), synchronously.
 void apply_at_start();
-// The saved watermark is not the one the native library has (giving it failed): pictures made for people that must
-// carry it are withheld. Any thread.
+// The saved watermark is not the one the native library has (giving it failed, or none was given yet): pictures made
+// for people that must carry it are withheld. Any thread.
 bool unapplied();
+// The saved watermark is on and has blocks (whether or not the native library has it). Any thread.
+bool active();
 // Counts watermark changes (with the capture switches, the preview's picture is stale after one).
 std::uint64_t changes();
 

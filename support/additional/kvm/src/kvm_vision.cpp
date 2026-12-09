@@ -1521,6 +1521,10 @@ static bool video_encoder_matches(const nanokvm::GeometrySnapshot &src, int widt
 		video_output_fps(src, width, height, fps) == kvm_venc.kvm_venc_cfg.output_fps;
 }
 
+// The camera chain is open (kvmv_camera_open until kvmv_camera_close).
+// Guarded by vi_mutex.
+static bool camera_chain_open;
+
 /*
  * After the stream of frame N is out, submit the newest queued frame right
  * away so the hardware encodes it while frame N is copied and delivered; the
@@ -1535,6 +1539,10 @@ static bool video_encoder_matches(const nanokvm::GeometrySnapshot &src, int widt
  */
 static void submit_next_video_frame(int vi_ch, int width, int height)
 {
+	// An H.264/H.265 frame holds the VPU core from its submission until it is
+	// taken: one submitted ahead would stop the camera's encoder between reads,
+	// for good once the reads stop.
+	if (camera_chain_open) return;
 	// MJPEG on its own output beside a video output straight from
 	// capture holds no buffer of the video output.
 	const bool jpeg_apart = mmf_vi_chn_direct(vi_ch) && cam->has_output(true);
@@ -2483,4 +2491,67 @@ uint8_t kvmv_hdmi_signal_active()
     uint8_t enabled = __atomic_load_n(&hdmi_capture_enabled, __ATOMIC_ACQUIRE);
     uint8_t active = __atomic_load_n(&hdmi_signal_active, __ATOMIC_ACQUIRE);
     return enabled != 0 && active != 0 ? 1 : 0;
+}
+
+// The camera chain holds the media system the capture also uses: open and
+// close under vi_mutex like the capture's own start and stop.
+int kvmv_camera_open(const uint8_t *jpeg, uint32_t size, uint16_t width, uint16_t height,
+    uint16_t kbps, uint8_t fps, uint8_t mirror)
+{
+    pthread_mutex_lock(&vi_mutex);
+    // No video frame is submitted ahead from here on; one that is now gives
+    // its channel up with it (a new channel starts with an IDR).
+    camera_chain_open = true;
+    if (kvm_venc.enc_video_init && mmf_venc_pending_vi(kvm_venc.mmf_venc_chn) >= 0
+            && mmf_del_venc_channel(kvm_venc.mmf_venc_chn) == 0)
+        kvm_venc.enc_video_init = 0;
+    const int result = mmf_camera_open(jpeg, size, width, height, kbps, fps, mirror != 0);
+    if (result != 0) camera_chain_open = false;
+    pthread_mutex_unlock(&vi_mutex);
+    return result;
+}
+
+int kvmv_camera_push(const uint8_t *jpeg, uint32_t size, uint64_t pts_us)
+{
+    return mmf_camera_push(jpeg, size, pts_us, 1000);
+}
+
+int kvmv_camera_read(kvmv_video_sink sink, uintptr_t context, uint16_t timeout_ms, uint64_t *pts_us)
+{
+    if (!sink) return IMG_VENC_ERROR;
+    mmf_stream_t stream = {};
+    const int popped = mmf_camera_pop(&stream, pts_us, timeout_ms);
+    if (popped == -EAGAIN) return IMG_NOT_EXIST;
+    if (popped == -EPERM) return KVMV_CAMERA_NO_WATERMARK;
+    if (popped != 0) return IMG_VENC_ERROR;
+    uint32_t total = 0;
+    bool key = false;
+    for (int i = 0; i < stream.count; ++i) {
+        total += (uint32_t)stream.data_size[i];
+        key = key || annexb_picture_type(stream.data[i], stream.data_size[i], VENC_H264) == 1;
+    }
+    uint32_t offset = 0;
+    for (int i = 0; i < stream.count; ++i) {
+        if (sink(context, stream.data[i], (uint32_t)stream.data_size[i], offset, total) != 0) {
+            mmf_camera_free();
+            return IMG_BUFFER_FULL;
+        }
+        offset += (uint32_t)stream.data_size[i];
+    }
+    mmf_camera_free();
+    return key ? IMG_H264_TYPE_IF : IMG_H264_TYPE_PF;
+}
+
+int kvmv_camera_idr(void)
+{
+    return mmf_camera_request_idr();
+}
+
+int kvmv_camera_close(void)
+{
+    pthread_mutex_lock(&vi_mutex);
+    const int result = mmf_camera_close();
+    camera_chain_open = false;
+    pthread_mutex_unlock(&vi_mutex);
+    return result;
 }

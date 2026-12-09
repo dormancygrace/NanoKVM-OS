@@ -11,9 +11,11 @@ export type CameraSummary = {
   // counts format changes: a page reads the format again when it moves
   formatRevision: number;
   error: string;
+  // the picture comes through the watermark chain: H.264, mirrored by the device
+  watermark: boolean;
 };
 
-// h264: the camera's own stream over WebRTC; mjpeg: pictures over HTTP.
+// h264: the camera's own stream (or the watermark chain's) over WebRTC; mjpeg: pictures over HTTP.
 export type CameraCodec = 'h264' | 'mjpeg';
 export type CameraFormat = { width: number; height: number; fps: number; codec: CameraCodec };
 export type CameraSize = { width: number; height: number; fps: number[] };
@@ -50,6 +52,7 @@ export type CameraDetails = {
   controls: CameraControl[];
   mic: MicControl[];
   error: string;
+  watermark: boolean;
 };
 
 export function getCamera() {

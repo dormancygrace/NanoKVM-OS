@@ -633,6 +633,7 @@ struct {
 	std::uint64_t shot_changes = 0;
 	std::string error;
 	std::string profile, sps, pps;
+	std::string told_sets;  // the SPS and PPS the readers were last told of (feed_sinks)
 	std::uint32_t sequence = 0;
 	bool have_sequence = false;
 	// The capture that is waiting to open is still wanted; cleared when its last viewer or picture request leaves, so
@@ -1040,6 +1041,7 @@ void halt()
 	engine.profile.clear();
 	engine.sps.clear();
 	engine.pps.clear();
+	engine.told_sets.clear();
 	auto w = std::exchange(engine.watch, 0);
 	set_camera_pixel_rate(0);
 	if (!engine.capture) {
@@ -1157,6 +1159,12 @@ Unit scan(const unsigned char *p, std::size_t n)
 // An access unit to the readers, as to the page's viewers.
 void feed_sinks(const unsigned char *p, std::size_t n, std::int64_t us, const Unit &u)
 {
+	// A complete pair of parameter sets the readers have not been told of: each gets it now, whatever it waits for.
+	if ((u.sps || u.pps) && !engine.sps.empty() && !engine.pps.empty() && engine.sps + engine.pps != engine.told_sets) {
+		engine.told_sets = engine.sps + engine.pps;
+		auto sets = std::make_shared<const std::string>(engine.told_sets);
+		for (auto &e : sinks) e.sink->parameter_sets(sets);
+	}
 	std::shared_ptr<const std::string> plain, with_sets;
 	std::vector<Sink *> stale;
 	for (auto &e : sinks) {

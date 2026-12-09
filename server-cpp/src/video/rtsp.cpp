@@ -12,6 +12,7 @@
 #include "video/hdmi.hpp"
 #include "video/source.hpp"
 
+#include <Base64.hh>
 #include <BasicUsageEnvironment.hh>
 #include <H264VideoRTPSink.hh>
 #include <H264VideoStreamDiscreteFramer.hh>
@@ -251,17 +252,13 @@ public:
 		scheduler_ = nullptr;
 		queue_.clear();
 	}
-	// The newest source that reads takes the pictures. live555 makes a second one for a session description
-	// (DESCRIBE) while the first streams: when it goes, the pictures go back to the one before, from a key frame. A
-	// source that is made and not read (a second description asked while the first is still being made) takes none.
+	// The newest source that reads takes the pictures, from a key frame. live555 makes a second one for a session
+	// description (DESCRIBE) while the first streams: when it goes, the pictures go back to the one before. A source
+	// that is made and not read (set up and not yet played; made for a description that needs no pictures) takes none.
 	void set_source(FrameSource *source)
 	{
 		std::lock_guard lock(mutex_);
 		sources_.push_back(source);
-		if (source_) return;
-		source_ = source;
-		queue_.clear();
-		restart();
 	}
 	// RTSP thread: the source asks for a picture.
 	void reading(FrameSource *source)
@@ -473,14 +470,18 @@ Feed feed;
 // client plays. Its clients do not take part in the device stream's adaptive bit rate.
 class CameraFeed : public camera::Sink, public VideoQueue {
 public:
-	// Loop thread.
+	// Loop thread: kept for the session descriptions, which are made from them whichever source takes the pictures
+	// (the pictures carry them too, before the key frame a source starts at).
 	void parameter_sets(std::shared_ptr<const std::string> sets) override
 	{
-		// For the session description: live555 reads the parameter sets from the source before a client plays.
 		std::lock_guard lock(mutex_);
-		if (!scheduler_ || !source_) return;
-		queue_.push_back({sets, reinterpret_cast<const unsigned char *>(sets->data()), sets->size(), SteadyClock::now()});
-		scheduler_->triggerEvent(event_, this);
+		sets_ = std::move(sets);
+	}
+	// RTSP thread: the running capture's SPS and PPS (Annex B), once it has shown them.
+	std::shared_ptr<const std::string> sets()
+	{
+		std::lock_guard lock(mutex_);
+		return sets_;
 	}
 	// us: when the camera took the picture, on the monotonic clock (V4L2 buffer and encoder times), which steady_clock
 	// reads: the clients get the pictures' own spacing, not that of their arrival here.
@@ -512,6 +513,7 @@ public:
 	void ended() override
 	{
 		joined_ = false;
+		forget_sets();
 		if (end_clients) end_clients();
 	}
 
@@ -519,6 +521,7 @@ public:
 	{
 		users_++;
 		if (joined_) return camera::request_key();
+		forget_sets();
 		if (auto error = camera::add_sink(this)) {
 			// A client that waits for pictures that do not come is closed, as when the stream ends.
 			log::info("rtsp: no camera video for the clients: {}", *error);
@@ -532,6 +535,7 @@ public:
 		if (users_ == 0 || --users_ > 0) return;
 		if (joined_) camera::remove_sink(this);
 		joined_ = false;
+		forget_sets();
 	}
 	bool active() const { return users_ > 0; }
 
@@ -542,8 +546,8 @@ public:
 
 protected:
 	void restart() override { want_key_ = true; }
-	// Another source takes the pictures: it gets the running capture's parameter sets first (a camera's own H.264
-	// may send them at its start only, and a session description is made from them), then a key frame.
+	// Another source takes the pictures: it starts at a key frame with the capture's parameter sets before it (a
+	// camera's own H.264 may send them at its start only).
 	void ask_key() override
 	{
 		loop::post([this] {
@@ -552,13 +556,50 @@ protected:
 	}
 
 private:
+	void forget_sets()
+	{
+		std::lock_guard lock(mutex_);
+		sets_.reset();
+	}
+
 	bool want_key_ = true;
+	std::shared_ptr<const std::string> sets_;  // under mutex_
 	// Loop thread.
 	int users_ = 0;
 	bool joined_ = false;
 };
 
 CameraFeed camera_feed;
+
+// The fmtp line of an H.264 track from its SPS and PPS (Annex B, one after the other), as live555's RTP sink writes
+// it; empty when they are not both there.
+std::string h264_fmtp(const std::string &sets, unsigned payload_type)
+{
+	std::string_view nal[2];
+	std::size_t found = 0;
+	for (std::size_t i = 0; i + 3 <= sets.size() && found < 2;) {
+		if (sets[i] != 0 || sets[i + 1] != 0 || sets[i + 2] != 1) {
+			i++;
+			continue;
+		}
+		std::size_t begin = i + 3, end = sets.find(std::string_view("\0\0\1", 3), begin);
+		if (end == std::string::npos) end = sets.size();
+		std::size_t next = end;
+		while (end > begin && sets[end - 1] == 0) end--;
+		nal[found++] = std::string_view(sets).substr(begin, end - begin);
+		i = next;
+	}
+	if (found < 2 || nal[0].size() < 4 || (nal[0][0] & 0x1f) != 7 || nal[1].empty() || (nal[1][0] & 0x1f) != 8) return {};
+	auto base64 = [](std::string_view v) {
+		char *encoded = base64Encode(v.data(), static_cast<unsigned>(v.size()));
+		std::string out = encoded;
+		delete[] encoded;
+		return out;
+	};
+	return std::format("a=fmtp:{} packetization-mode=1;profile-level-id={:02X}{:02X}{:02X};sprop-parameter-sets={},{}\r\n", payload_type,
+	                   static_cast<unsigned char>(nal[0][1]), static_cast<unsigned char>(nal[0][2]),
+	                   static_cast<unsigned char>(nal[0][3]), base64(nal[0]), base64(nal[1]));
+}
 
 // The access units of the device stream as NAL units, one per delivery, for live555's discrete framers.
 class FrameSource : public FramedSource {
@@ -898,8 +939,10 @@ protected:
 		sink->setPacketSizes(rtp_packet_bytes, rtp_packet_bytes);
 		return sink;
 	}
-	// The parameter sets (sprop-*) of the SDP: play the stream into the sink until its framer has seen them, as
-	// live555's file subsessions do, for at most sdp_wait_ms.
+	// The parameter sets (sprop-*) of the SDP, waited for at most sdp_wait_ms. The device stream is played into the
+	// sink until its framer has seen them, as live555's file subsessions do. The camera's are the ones its capture
+	// has shown (the source made for the description joins the camera and reads nothing): they come whichever source
+	// takes the pictures meanwhile.
 	char const *getAuxSDPLine(RTPSink *sink, FramedSource *source) override
 	{
 		if (aux_) return aux_;
@@ -907,7 +950,7 @@ protected:
 			dummy_ = sink;
 			waited_ = 0;
 			done_ = 0;
-			sink->startPlaying(*source, after_playing, this);
+			if (!camera_) sink->startPlaying(*source, after_playing, this);
 			check(this);
 		}
 		envir().taskScheduler().doEventLoop(&done_);
@@ -925,7 +968,10 @@ private:
 	{
 		auto *s = static_cast<Subsession *>(self);
 		s->check_task_ = nullptr;
-		char const *line = s->dummy_ ? s->dummy_->auxSDPLine() : nullptr;
+		std::string camera_line;
+		if (auto sets = s->camera_ && s->dummy_ ? camera_feed.sets() : nullptr)
+			camera_line = h264_fmtp(*sets, s->dummy_->rtpPayloadType());
+		char const *line = !s->dummy_ ? nullptr : s->camera_ ? (camera_line.empty() ? nullptr : camera_line.c_str()) : s->dummy_->auxSDPLine();
 		if (line || s->waited_ >= sdp_wait_ms) {
 			s->aux_ = strDup(line ? line : "");
 			s->without_sets_ = !line;

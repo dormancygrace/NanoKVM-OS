@@ -1579,7 +1579,10 @@ void add_routes(http::Router &router)
 				       std::find(s.fps.begin(), s.fps.end(), f.fps) != s.fps.end();
 			});
 			if (!listed) return api::err(out, -1, "the camera has no such format");
-			if (!save_wanted(f)) return api::err(out, -3, "cannot save the camera format");
+			// The chain's H.264 is no codec of the camera: the one chosen for it stays for the watermark's end.
+			Format saved = f;
+			if (d->watermark) saved.codec = wanted().codec;
+			if (!save_wanted(saved)) return api::err(out, -3, "cannot save the camera format");
 			format_revision++;
 			loop::post([] {
 				if (engine.capture || engine.opening) {

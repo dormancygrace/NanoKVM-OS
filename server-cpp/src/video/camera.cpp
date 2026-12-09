@@ -1259,7 +1259,7 @@ void shot_taken(std::uint64_t generation, int r, std::string jpeg)
 void take_shot(Chain *ch, int quality)
 {
 	std::string jpeg;
-	int r = kvmv_camera_snapshot(append_unit, reinterpret_cast<std::uintptr_t>(&jpeg), static_cast<std::uint8_t>(quality), 2000);
+	int r = kvmv_camera_snapshot(append_unit, reinterpret_cast<std::uintptr_t>(&jpeg), static_cast<std::uint8_t>(quality), 500);
 	loop::post([g = ch->generation, r, jpeg = std::move(jpeg)]() mutable { shot_taken(g, r, std::move(jpeg)); });
 }
 

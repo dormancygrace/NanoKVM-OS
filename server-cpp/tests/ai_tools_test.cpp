@@ -91,7 +91,9 @@ int main(int argc, char **argv)
 		CHECK(p.agent_choice(t) == Choice::ask && p.allows(Who::agent, t) && p.allows(Who::mcp, t), t);
 	CHECK(p.agent_choice("screenshot") == Choice::allow && p.agent_choice("shell") == Choice::deny);
 	CHECK(!p.allows(Who::agent, "shell") && !p.allows(Who::mcp, "shell"));
-	CHECK(tools::catalogue().size() == 20);
+	// The camera shows the room: an MCP client has no picture of it unless the administrator allows it.
+	CHECK(p.agent_choice("camera_snapshot") == Choice::ask && !p.allows(Who::mcp, "camera_snapshot"));
+	CHECK(tools::catalogue().size() == 21);
 
 	// A change is one client's, is saved, and "default" forgets it. A name or a value that is not known changes
 	// nothing.

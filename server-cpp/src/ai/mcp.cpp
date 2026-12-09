@@ -1457,7 +1457,7 @@ ToolResult camera_snapshot(Call &c)
 		return out;
 	};
 	int quality = static_cast<int>(std::clamp<long long>(arg_opt_int(c.args, "quality").value_or(80), 20, 99));
-	int timeout = static_cast<int>(std::clamp<long long>(arg_opt_int(c.args, "timeoutMs").value_or(10000), 1000, 30000));
+	int timeout = static_cast<int>(std::clamp<long long>(arg_opt_int(c.args, "timeoutMs").value_or(10000), 3000, 30000));
 	Devices::CameraPicture p;
 	if (!c.devices.camera_snapshot(quality, timeout, p, error, [&] { return b.op->cancelled(); }) || p.jpeg.empty()) {
 		if (b.op->cancelled()) return go_error(b.op->cause());

@@ -27,8 +27,8 @@ void stop();
 // or the watermark chain's (never the camera's picture without the watermark while one is on). Loop thread.
 struct Sink {
 	virtual ~Sink() = default;
-	// The running capture's SPS and PPS (Annex B), when the reader joins a capture that has shown them and when it
-	// resumes (resume_sink).
+	// The running capture's SPS and PPS (Annex B): when the reader joins a capture that has shown them, when it
+	// resumes (resume_sink), and when the capture shows a pair, its first or another.
 	virtual void parameter_sets(std::shared_ptr<const std::string> sets) = 0;
 	// An access unit (Annex B) and its capture time, from a key frame on; that first one carries the SPS and PPS. After a
 	// lost unit or a capture restart the next one is a key frame again.

@@ -37,6 +37,8 @@ export function summarizeToolCall(call: GatewayToolCall, t: TFunction): string {
     }
     case 'notify_user':
       return t('picoclaw.tool.notify');
+    case 'camera_snapshot':
+      return t('picoclaw.tool.cameraSnapshot');
     case 'type_text':
       return typeof input.text === 'string' && input.text
         ? t('picoclaw.tool.type', { text: code(input.text) })

@@ -6,6 +6,7 @@
 
 #include "http/router.hpp"
 
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -44,6 +45,17 @@ void remove_sink(Sink *sink);
 // A key frame for a reader that waits for one: at once from the watermark chain; the camera's own H.264 cannot be
 // asked for one and sends one every GOP.
 void request_key();
+
+// One picture of the camera, as its viewers see it: the camera's own JPEG, or with the watermark on a JPEG of the
+// chain's picture (mirrored, watermarked) at quality 20..99. Opens the capture if none runs (waiting about a second
+// for the exposure) and stops it a little after. done gets the picture, or why there is none: no camera, the camera
+// set to H.264 with the watermark off, no picture within timeout. Loop thread.
+struct Picture {
+	std::string jpeg;
+	int width = 0, height = 0;
+	bool mirrored = false;
+};
+void snapshot(int quality, std::chrono::milliseconds timeout, std::function<void(Picture, std::string)> done);
 
 // Holds the camera closed for a USB gadget or role change: returns once no capture is open, opening or closing,
 // and none opens until the returned function is called. Not on the loop thread.

@@ -202,6 +202,12 @@ int mmf_camera_push(const uint8_t *jpeg, uint32_t size, uint64_t pts_us, int tim
 int mmf_camera_pop(mmf_stream_t *stream, uint64_t *pts_us, int timeout_ms);
 void mmf_camera_free(void);
 int mmf_camera_request_idr(void);
+/* One JPEG of the chain's output (its size, mirrored and watermarked as the
+ * H.264 stream) at quality 20..99, in stream until mmf_camera_jpeg_free; on
+ * the pop thread, between pops. 0; -EAGAIN when no picture came within
+ * timeout_ms, -EPERM when the watermark is not on it, -EBUSY, -EIO. */
+int mmf_camera_jpeg(mmf_stream_t *stream, int quality, int timeout_ms);
+void mmf_camera_jpeg_free(void);
 int mmf_camera_close(void);
 
 #endif // __KVM_MMF_HPP__

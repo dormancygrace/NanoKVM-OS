@@ -15,7 +15,7 @@ import {
 import { getMCPConfig } from '@/api/mcp.ts';
 import { Panel, SettingsSection } from '@/components/ui/settings.tsx';
 
-const groups: AIToolGroup[] = ['view', 'input', 'power', 'media', 'console', 'device'];
+const groups: AIToolGroup[] = ['view', 'input', 'power', 'media', 'console', 'device', 'camera'];
 const clients: AIToolClient[] = ['agent', 'mcp'];
 const agentChoices: AIToolAgentChoice[] = ['allow', 'ask', 'deny'];
 // For the tools of a group this page does not know.

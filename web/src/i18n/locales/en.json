@@ -2810,6 +2810,10 @@
           "device": {
             "title": "NanoKVM",
             "description": "Change or use the NanoKVM itself, not the computer."
+          },
+          "camera": {
+            "title": "USB camera",
+            "description": "See the room through the USB camera attached to the NanoKVM. Off for MCP clients until you allow it."
           }
         },
         "names": {
@@ -2832,7 +2836,8 @@
           "host_sensors": "Host sensors",
           "capture": "Screen capture",
           "serial_console": "Serial console",
-          "notify_user": "Notify the user"
+          "notify_user": "Notify the user",
+          "camera_snapshot": "Camera picture"
         },
         "details": {
           "screenshot": "A picture of the screen.",
@@ -2854,7 +2859,8 @@
           "host_sensors": "Temperatures, fans and loads from the sensors agent on the computer.",
           "capture": "Switches the capture of the screen on or off. Off ends the video for everyone watching.",
           "serial_console": "Types into the computer's text console over the USB serial port and reads the answer. With a logged-in console this runs commands on the computer.",
-          "notify_user": "Sends you a notification through your channels (Settings > Notifications), for example when a long task ends."
+          "notify_user": "Sends you a notification through your channels (Settings > Notifications), for example when a long task ends.",
+          "camera_snapshot": "Takes one picture with the USB camera, with the watermark when it is on. Not with the camera set to H.264 and the watermark off."
         }
       },
       "picoclaw": {
@@ -3356,7 +3362,8 @@
       "capture": "Using the screen capture: {{action}}",
       "serialSend": "Typing in the console",
       "serialRead": "Reading the console",
-      "notify": "Sending you a notification"
+      "notify": "Sending you a notification",
+      "cameraSnapshot": "Taking a picture with the camera"
     },
     "control": {
       "picoclaw": "Device control: ZeroClaw",

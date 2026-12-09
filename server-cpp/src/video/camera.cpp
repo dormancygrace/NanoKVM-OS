@@ -30,6 +30,7 @@
 #include <cstring>
 #include <dirent.h>
 #include <fcntl.h>
+#include <format>
 #include <fstream>
 #include <functional>
 #include <future>
@@ -56,6 +57,8 @@ constexpr unsigned buffer_count = 4;
 constexpr std::size_t rtp_mtu = 1216, rtp_header = 12;
 constexpr int max_viewers = 4;
 constexpr const char *format_file = "/etc/kvm/camera_format";
+// A capture opened for a single picture gives none for this long: the camera's exposure settles first.
+constexpr auto shot_settle = 1s;
 
 const std::string part_header = "--frame\r\nContent-Type: image/jpeg\r\n\r\n";
 // Chromium commits the preceding image when the next part headers arrive: they follow every picture at once.
@@ -377,6 +380,8 @@ struct Chain {
 	std::int64_t next_us = 0;
 	bool open = false;  // the pusher opened the chain (under mutex)
 	std::atomic<bool> stopping{false};
+	// A JPEG asked of the chain at this quality (0: none), taken by the reader between reads.
+	std::atomic<int> shot_quality{0};
 	std::thread pusher, reader;
 
 	void offer(std::string jpeg, std::int64_t us)
@@ -576,7 +581,16 @@ struct SinkEntry {
 };
 std::vector<SinkEntry> sinks;
 
-bool watched() { return !clients.empty() || !viewers.empty() || !waiting.empty() || !sinks.empty(); }
+// The single pictures asked for (snapshot) and not yet answered.
+struct Shot {
+	std::uint64_t id;
+	int quality;
+	std::function<void(Picture, std::string)> done;
+};
+std::vector<Shot> shots;
+std::uint64_t shot_count = 0;
+
+bool watched() { return !clients.empty() || !viewers.empty() || !waiting.empty() || !sinks.empty() || !shots.empty(); }
 
 // The running capture (loop thread). The watch owns a duplicate of the descriptor: the capture's own is closed
 // after STREAMOFF and munmap on a pool thread, and a new capture opens only after that. profile is the H.264
@@ -592,6 +606,8 @@ struct {
 	std::uint64_t generation = 0;
 	Clock::time_point key_asked{};
 	bool key_later = false;
+	Clock::time_point opened_at{};  // when the running capture opened
+	bool shot_asked = false;        // a JPEG is asked of the running chain
 	std::string error;
 	std::string profile, sps, pps;
 	std::uint32_t sequence = 0;
@@ -611,6 +627,69 @@ void settle()
 
 void start();
 void halt();
+
+// The capture stops a little after its last reader, so that one that comes back at once finds it running.
+void linger()
+{
+	loop::after(3s, [] {
+		if (!watched()) halt();
+	});
+}
+
+// Answers every waiting single picture: with the picture, or with why there is none.
+void resolve_shots(const Picture &picture, const std::string &error)
+{
+	if (shots.empty()) return;
+	auto answered = std::move(shots);
+	shots.clear();
+	for (auto &s : answered) s.done(picture, error);
+	linger();
+}
+
+// The highest quality the waiting pictures ask for.
+int shot_quality()
+{
+	int q = 0;
+	for (const auto &s : shots) q = std::max(q, s.quality);
+	return q;
+}
+
+// True when the picture ends with its end marker (zero padding after it allowed): one cut short on its way from the
+// camera has none.
+bool jpeg_complete(std::string_view d)
+{
+	while (d.size() > 4 && d.back() == 0) d.remove_suffix(1);
+	return d.size() >= 4 && static_cast<unsigned char>(d[d.size() - 2]) == 0xff && static_cast<unsigned char>(d.back()) == 0xd9;
+}
+
+// A picture and its size from its frame header (SOF0 to SOF2).
+Picture picture_of(std::string jpeg, bool mirrored)
+{
+	Picture p;
+	auto *d = reinterpret_cast<const unsigned char *>(jpeg.data());
+	std::size_t n = jpeg.size(), i = 2;
+	while (i + 9 <= n && d[i] == 0xff) {
+		unsigned m = d[i + 1], len = unsigned(d[i + 2]) << 8 | d[i + 3];
+		if (m >= 0xc0 && m <= 0xc2) {
+			p.height = int(d[i + 5]) << 8 | d[i + 6];
+			p.width = int(d[i + 7]) << 8 | d[i + 8];
+			break;
+		}
+		if (m == 0xda) break;
+		i += 2 + len;
+	}
+	p.jpeg = std::move(jpeg);
+	p.mirrored = mirrored;
+	return p;
+}
+
+std::string snapshot_unavailable()
+{
+	if (!find_device()) return "no camera";
+	if (watermark::active() || wanted().codec != "h264") return {};
+	return "the camera is set to send H.264, which gives no single pictures: choose MJPEG on the camera page, or turn on "
+	       "the watermark";
+}
 
 // A viewer that waits for a key frame gets one at once from the watermark chain (the camera's own H.264 cannot be
 // asked for one); at most every half second. A request within that half second is answered at its end: the key frame
@@ -936,6 +1015,7 @@ void release_chain(std::shared_ptr<Chain> ch)
 void halt()
 {
 	engine.generation++;
+	engine.shot_asked = false;
 	// The next capture (another format, another device) shows its own profile and parameter sets.
 	engine.profile.clear();
 	engine.sps.clear();
@@ -994,6 +1074,7 @@ void drop_all()
 	drop_clients();
 	drop_viewers();
 	drop_sinks();
+	resolve_shots({}, engine.error.empty() ? "the camera capture stopped" : engine.error);
 }
 
 
@@ -1163,6 +1244,25 @@ int append_unit(std::uintptr_t context, const std::uint8_t *data, std::uint32_t 
 
 void deliver_unit(std::uint64_t generation, const std::string &unit, std::int64_t us);
 
+// The chain's JPEG for the waiting pictures (loop thread). One of an earlier capture is dropped: the next capture
+// answers them. One refused for the watermark is asked again once the chain has opened again.
+void shot_taken(std::uint64_t generation, int r, std::string jpeg)
+{
+	if (generation != engine.generation) return;
+	engine.shot_asked = false;
+	if (r == 0 && !jpeg.empty()) return resolve_shots(picture_of(std::move(jpeg), true), {});
+	if (r == KVMV_CAMERA_NO_WATERMARK) return;
+	resolve_shots({}, "the hardware JPEG encoder gave no picture (" + std::to_string(r) + ")");
+}
+
+// On the reader thread, between reads: the chain's calls come from its two threads only.
+void take_shot(Chain *ch, int quality)
+{
+	std::string jpeg;
+	int r = kvmv_camera_snapshot(append_unit, reinterpret_cast<std::uintptr_t>(&jpeg), static_cast<std::uint8_t>(quality), 2000);
+	loop::post([g = ch->generation, r, jpeg = std::move(jpeg)]() mutable { shot_taken(g, r, std::move(jpeg)); });
+}
+
 void read_units(Chain *ch)
 {
 	{
@@ -1171,6 +1271,7 @@ void read_units(Chain *ch)
 		if (ch->stopping) return;
 	}
 	while (!ch->stopping) {
+		if (int q = ch->shot_quality.exchange(0)) take_shot(ch, q);
 		std::string unit;
 		std::uint64_t pts = 0;
 		int r = kvmv_camera_read(append_unit, reinterpret_cast<std::uintptr_t>(&unit), 100, &pts);
@@ -1233,10 +1334,18 @@ void readable()
 		if (xioctl(c.fd, VIDIOC_QBUF, &b) < 0) return fail(std::string("VIDIOC_QBUF: ") + std::strerror(errno));
 	}
 	if (latest.empty()) return;
+	bool settled = Clock::now() - engine.opened_at >= shot_settle;
 	if (c.chain) {
-		if (c.pipe) c.pipe->offer(std::move(latest), latest_us);
+		if (!c.pipe) return;
+		// A picture waits for the chain's JPEG: the camera's own picture has no watermark.
+		if (!shots.empty() && settled && !engine.shot_asked) {
+			engine.shot_asked = true;
+			c.pipe->shot_quality = shot_quality();
+		}
+		c.pipe->offer(std::move(latest), latest_us);
 		return;
 	}
+	if (!shots.empty() && settled && jpeg_complete(latest)) resolve_shots(picture_of(latest, false), {});
 	for (const auto &client : clients)
 		if (!client->gone()) client->offer(latest);
 }
@@ -1276,6 +1385,7 @@ void opened(const std::shared_ptr<Capture> &c, std::uint64_t generation)
 	for (auto &v : viewers) v->key_wanted = true;  // the first frame of the new capture must be independently decodable
 	for (auto &e : sinks) e.key_wanted = true;
 	engine.capture = std::move(*c);
+	engine.opened_at = Clock::now();
 	const Format &f = engine.capture->format;
 	if (engine.capture->chain) {
 		auto ch = std::make_shared<Chain>();
@@ -1295,6 +1405,7 @@ void opened(const std::shared_ptr<Capture> &c, std::uint64_t generation)
 	// The pages of the other codec reconnect with this one (they read it from the details).
 	if (sends_h264(*engine.capture)) {
 		drop_clients();
+		if (!engine.capture->chain) resolve_shots({}, snapshot_unavailable());
 	} else {
 		drop_viewers();
 		drop_sinks();
@@ -1584,6 +1695,23 @@ void remove_sink(Sink *sink)
 }
 
 void request_key() { ask_key(); }
+
+void snapshot(int quality, std::chrono::milliseconds timeout, std::function<void(Picture, std::string)> done)
+{
+	if (auto why = snapshot_unavailable(); !why.empty()) return done({}, why);
+	std::uint64_t id = ++shot_count;
+	shots.push_back({id, std::clamp(quality, 20, 99), std::move(done)});
+	loop::after(timeout, [id, timeout] {
+		auto it = std::ranges::find_if(shots, [id](const Shot &s) { return s.id == id; });
+		if (it == shots.end()) return;
+		auto late = std::move(*it);
+		shots.erase(it);
+		auto seconds = std::chrono::duration_cast<std::chrono::milliseconds>(timeout).count() / 1000.0;
+		late.done({}, !engine.error.empty() ? engine.error : "no picture from the camera within " + std::format("{:g}", seconds) + " s");
+		linger();
+	});
+	start();
+}
 
 std::function<void()> hold()
 {

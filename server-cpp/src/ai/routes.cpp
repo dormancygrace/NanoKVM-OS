@@ -25,6 +25,7 @@
 #include "notify/notify.hpp"
 #include "system/serial_console.hpp"
 #include "usb/host_sensors.hpp"
+#include "video/camera.hpp"
 #include "video/hdmi.hpp"
 #include "video/screen.hpp"
 #include "video/screen_text.hpp"
@@ -356,6 +357,33 @@ mcp::Devices &mcp_devices()
 			}
 			cls = verdict->cls;
 			score = verdict->score;
+			return true;
+		};
+		x.camera_snapshot = [](int quality, int timeout_ms, mcp::Devices::CameraPicture &out, std::string &error,
+		                       const std::function<bool()> &cancelled) {
+			auto done = std::make_shared<std::promise<std::pair<video::camera::Picture, std::string>>>();
+			auto future = done->get_future();
+			loop::post([done, quality, timeout_ms] {
+				video::camera::snapshot(quality, std::chrono::milliseconds(timeout_ms), [done](video::camera::Picture p, std::string e) {
+					done->set_value({std::move(p), std::move(e)});
+				});
+			});
+			// (a picture that comes after the call stopped waiting goes nowhere; the camera's own timeout ends the wait
+			// for it)
+			while (future.wait_for(std::chrono::milliseconds(100)) != std::future_status::ready)
+				if ((cancelled && cancelled()) || loop::stopping()) {
+					error = "cancelled";
+					return false;
+				}
+			auto [picture, why] = future.get();
+			if (!why.empty()) {
+				error = why;
+				return false;
+			}
+			out.jpeg = std::move(picture.jpeg);
+			out.width = picture.width;
+			out.height = picture.height;
+			out.mirrored = picture.mirrored;
 			return true;
 		};
 		x.screen_thumb = [](std::vector<unsigned char> &thumb, std::string &error, std::chrono::steady_clock::time_point until,

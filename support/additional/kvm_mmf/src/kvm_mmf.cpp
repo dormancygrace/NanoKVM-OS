@@ -270,6 +270,7 @@ struct wm_block {
 #define MMF_CAM_VPSS_DEV 0
 #define MMF_CAM_VDEC_CHN 0
 #define MMF_CAM_VENC_CHN 8
+#define MMF_CAM_JPG_CHN 9
 #define MMF_CAM_WM_SLOT (MMF_VI_MAX_CHN + 1)
 static bool cam_open;
 static int cam_pch;  // VPSS output channel
@@ -3811,8 +3812,41 @@ static bool _cam_jpeg_complete(const uint8_t *d, uint32_t n)
 	return n >= 4 && d[n - 2] == 0xFF && d[n - 1] == 0xD9;
 }
 
+/*
+ * One JPEG of the chain's output, with the watermark VPSS drew on it: a JPEG
+ * encoder bound to the VPSS output beside the H.264 one for one picture, then
+ * taken off again. VPSS hands each output picture to every bound receiver,
+ * so the H.264 stream goes on meanwhile; the encoder adds no buffer of its
+ * own to the chain's pools.
+ */
+static struct {
+	bool made, bound, acquired;
+	VENC_STREAM_S stream;
+	VENC_PACK_S packs[8];
+} cam_jpg;
+
+static void _cam_jpg_end(void)
+{
+	if (cam_jpg.acquired) {
+		CVI_VENC_ReleaseStream(MMF_CAM_JPG_CHN, &cam_jpg.stream);
+		cam_jpg.acquired = false;
+	}
+	if (cam_jpg.bound) {
+		MMF_CHN_S a = { CVI_ID_VPSS, MMF_CAM_GRP, cam_pch }, b = { CVI_ID_VENC, 0, MMF_CAM_JPG_CHN };
+		CVI_SYS_UnBind(&a, &b);
+		cam_jpg.bound = false;
+	}
+	if (cam_jpg.made) {
+		CVI_VENC_StopRecvFrame(MMF_CAM_JPG_CHN);
+		CVI_VENC_ResetChn(MMF_CAM_JPG_CHN);
+		CVI_VENC_DestroyChn(MMF_CAM_JPG_CHN);
+		cam_jpg.made = false;
+	}
+}
+
 static void _cam_teardown(void)
 {
+	_cam_jpg_end();
 	if (cam.acquired) {
 		CVI_VENC_ReleaseStream(MMF_CAM_VENC_CHN, &cam.stream);
 		cam.acquired = false;
@@ -4078,6 +4112,83 @@ int mmf_camera_request_idr(void)
 {
 	if (!cam_open) return -ENODEV;
 	return CVI_VENC_RequestIDR(MMF_CAM_VENC_CHN, CVI_TRUE) == CVI_SUCCESS ? 0 : -EIO;
+}
+
+int mmf_camera_jpeg(mmf_stream_t *out, int quality, int timeout_ms)
+{
+	if (!cam_open) return -ENODEV;
+	if (cam_jpg.made) return -EBUSY;
+	if (cam_wm_stale || (wm_on && !cam_wm_ok)) return -EPERM;
+	VPSS_CHN_ATTR_S ca;
+	if (CVI_VPSS_GetChnAttr(MMF_CAM_GRP, cam_pch, &ca) != CVI_SUCCESS) return -EIO;
+	VENC_CHN_ATTR_S va = {};
+	va.stVencAttr.enType = PT_JPEG;
+	va.stVencAttr.u32BufSize = jpeg_stream_buffer((int)ca.u32Width, (int)ca.u32Height);
+	va.stVencAttr.u32MaxPicWidth = ca.u32Width;
+	va.stVencAttr.u32MaxPicHeight = ca.u32Height;
+	va.stVencAttr.u32PicWidth = ca.u32Width;
+	va.stVencAttr.u32PicHeight = ca.u32Height;
+	va.stVencAttr.bByFrame = CVI_TRUE;
+	va.stRcAttr.enRcMode = VENC_RC_MODE_MJPEGFIXQP;
+	CVI_S32 e = CVI_VENC_CreateChn(MMF_CAM_JPG_CHN, &va);
+	if (e != CVI_SUCCESS) {
+		fprintf(stderr, "[kvm_mmf] camera picture: VENC_CreateChn failed with %#x\n", e);
+		fflush(stderr);
+		return -EIO;
+	}
+	cam_jpg.made = true;
+	VENC_JPEG_PARAM_S jp = {};
+	if (CVI_VENC_GetJpegParam(MMF_CAM_JPG_CHN, &jp) != CVI_SUCCESS) {
+		_cam_jpg_end();
+		return -EIO;
+	}
+	jp.u32Qfactor = _mmf_jpg_qfactor(MIN(MAX(quality, 20), 99));
+	if (CVI_VENC_SetJpegParam(MMF_CAM_JPG_CHN, &jp) != CVI_SUCCESS) {
+		_cam_jpg_end();
+		return -EIO;
+	}
+	// Bound before it starts receiving: the encoder looks for a bound source then.
+	MMF_CHN_S vp_out = { CVI_ID_VPSS, MMF_CAM_GRP, cam_pch }, ve = { CVI_ID_VENC, 0, MMF_CAM_JPG_CHN };
+	if ((e = CVI_SYS_Bind(&vp_out, &ve)) != CVI_SUCCESS) {
+		fprintf(stderr, "[kvm_mmf] camera picture: bind VPSS to VENC failed with %#x\n", e);
+		fflush(stderr);
+		_cam_jpg_end();
+		return -EIO;
+	}
+	cam_jpg.bound = true;
+	VENC_RECV_PIC_PARAM_S recv = {};
+	recv.s32RecvPicNum = 1;
+	if (CVI_VENC_StartRecvFrame(MMF_CAM_JPG_CHN, &recv) != CVI_SUCCESS) {
+		_cam_jpg_end();
+		return -EIO;
+	}
+	cam_jpg.stream = {};
+	cam_jpg.stream.pstPack = cam_jpg.packs;
+	if ((e = CVI_VENC_GetStream(MMF_CAM_JPG_CHN, &cam_jpg.stream, timeout_ms)) != CVI_SUCCESS) {
+		fprintf(stderr, "[kvm_mmf] camera picture: VENC_GetStream %#x\n", e);
+		fflush(stderr);
+		_cam_jpg_end();
+		return -EAGAIN;
+	}
+	cam_jpg.acquired = true;
+	// As for the H.264 stream: no picture leaves without the watermark that is set.
+	if (cam_wm_stale || (wm_on && !cam_wm_ok) || cam_jpg.stream.u32PackCount > 8) {
+		const bool too_many = cam_jpg.stream.u32PackCount > 8;
+		_cam_jpg_end();
+		return too_many ? -EIO : -EPERM;
+	}
+	out->count = (int)cam_jpg.stream.u32PackCount;
+	for (CVI_U32 i = 0; i < cam_jpg.stream.u32PackCount; ++i) {
+		const VENC_PACK_S &p = cam_jpg.stream.pstPack[i];
+		out->data[i] = p.pu8Addr + p.u32Offset;
+		out->data_size[i] = (int)(p.u32Len - p.u32Offset);
+	}
+	return 0;
+}
+
+void mmf_camera_jpeg_free(void)
+{
+	_cam_jpg_end();
 }
 
 int mmf_camera_close(void)

@@ -86,6 +86,7 @@ const char *group_name(Group group)
 	case Group::media: return "media";
 	case Group::console: return "console";
 	case Group::device: return "device";
+	case Group::camera: return "camera";
 	}
 	return "";
 }
@@ -105,6 +106,8 @@ const std::vector<Info> &catalogue()
 	    {"wake_on_lan", Group::power, ask, true, true},     {"virtual_media", Group::media, ask, true, true},
 	    {"serial_console", Group::console, ask, true, true},
 	    {"capture", Group::device, ask, true, true},        {"notify_user", Group::device, ask, true, false},
+	    // The camera shows the room, not the computer: off for MCP clients until the administrator allows it.
+	    {"camera_snapshot", Group::camera, ask, false, false},
 	};
 	return all;
 }

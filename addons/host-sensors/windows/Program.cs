@@ -316,14 +316,21 @@ them the report is marked as limited.";
             return "other";
         }
 
+        // Refresh before reading the name and children. Keep the library's order for numbering.
+        private static IEnumerable<IHardware> ReadParts(IHardware hardware)
+        {
+            hardware.Update();
+            yield return hardware;
+            foreach (IHardware sub in hardware.SubHardware)
+                foreach (IHardware part in ReadParts(sub)) yield return part;
+        }
+
         // Without the PawnIO driver, or without the rights to open it, the
         // library reads no processor or board register and reports zeros and
         // defaults for them (0 W, 0 degrees, 1.55 V): of those parts only the
         // load, which Windows itself counts, is real. driver: it can be used.
-        private static void Collect(IHardware hardware, List<string> sensors, bool driver, Dictionary<string, int> parts)
+        private static void Collect(IHardware hardware, List<string> sensors, bool driver, string hw)
         {
-            hardware.Update();
-            string hw = Json(PartName(hardware.HardwareType.ToString(), hardware.Name, parts));
             string type = HardwareClass(hardware.HardwareType);
             bool loadOnly = !driver && (type == "cpu" || type == "motherboard");
             foreach (ISensor sensor in hardware.Sensors)
@@ -339,26 +346,41 @@ them the report is marked as limited.";
                 sensors.Add("{\"hw\":" + hw + ",\"type\":\"" + type + "\",\"name\":" + name + ",\"kind\":\"" + kind +
                             "\",\"value\":" + value.ToString("0.####", CultureInfo.InvariantCulture) + "}");
             }
-            foreach (IHardware sub in hardware.SubHardware) Collect(sub, sensors, driver, parts);
         }
 
         // Two parts of one name (two drives of a model, two cards of a kind)
         // are told apart: the second is "NAME #2", in the library's order.
-        // parts counts the names of one report by the library's hardware type.
+        // Reserve the original report labels first so a real "NAME #2" keeps its saved readings.
         private static string PartName(string type, string name, Dictionary<string, int> parts)
         {
-            string key = type + "\n" + name;
-            int count;
-            parts.TryGetValue(key, out count);
-            parts[key] = ++count;
-            return count == 1 ? name : name + " #" + count.ToString(CultureInfo.InvariantCulture);
+            string label = Json(name);
+            string key = type + "\n" + label;
+            int count = parts[key];
+            if (count == 0)
+            {
+                parts[key] = 1;
+                return label;
+            }
+
+            string numbered;
+            do
+            {
+                string suffix = " #" + (++count).ToString(CultureInfo.InvariantCulture);
+                numbered = Json(name, suffix);
+            } while (parts.ContainsKey(type + "\n" + numbered));
+            parts[key] = count;
+            parts[type + "\n" + numbered] = 1;
+            return numbered;
         }
 
         private static string Report(Computer computer, int interval, bool limited, bool driver)
         {
             var sensors = new List<string>();
             var parts = new Dictionary<string, int>();
-            foreach (IHardware hardware in computer.Hardware) Collect(hardware, sensors, driver, parts);
+            var hardware = computer.Hardware.SelectMany(ReadParts).ToList();
+            foreach (IHardware part in hardware) parts[part.HardwareType + "\n" + Json(part.Name)] = 0;
+            foreach (IHardware part in hardware)
+                Collect(part, sensors, driver, PartName(part.HardwareType.ToString(), part.Name, parts));
             var sb = new StringBuilder(64 * sensors.Count + 256);
             sb.Append("{\"v\":1,\"host\":").Append(Json(Environment.MachineName))
               .Append(",\"os\":").Append(Json(OsName()))
@@ -395,20 +417,20 @@ them the report is marked as limited.";
 
         // Json writes a text as a JSON string the NanoKVM accepts: printable
         // characters only, at most MaxText of them.
-        private static string Json(string text)
+        private static string Json(string text, string suffix = "")
         {
             var sb = new StringBuilder("\"");
             int count = 0;
             foreach (char c in (text ?? "").Trim())
             {
-                if (count >= MaxText) break;
+                if (count >= MaxText - suffix.Length) break;
                 if (char.IsControl(c) || char.IsSurrogate(c) || c == (char)0x2028 || c == (char)0x2029) continue;
                 if (c == '"' || c == '\\') sb.Append('\\').Append(c);
                 else if (c < 0x7f) sb.Append(c);
                 else sb.Append("\\u").Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
                 count++;
             }
-            return sb.Append('"').ToString();
+            return sb.Append(suffix).Append('"').ToString();
         }
 
         // ---- the transports ---------------------------------------------

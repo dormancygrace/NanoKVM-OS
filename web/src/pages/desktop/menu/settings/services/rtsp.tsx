@@ -23,7 +23,7 @@ export const RtspPage = () => {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [shown, setShown] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState('');
 
   const read = useCallback(() => {
     getRtsp()
@@ -60,14 +60,34 @@ export const RtspPage = () => {
 
   // An IPv6 literal comes with its brackets.
   const host = window.location.hostname;
-  const link = (password: string) =>
-    `rtsp://${settings.username}:${password}@${host}:${settings.port}${settings.path}`;
-  const copy = () => {
-    void writeClipboardText(link(settings.password)).then(() => {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
+  const link = (password: string, path: string) =>
+    `rtsp://${settings.username}:${password}@${host}:${settings.port}${path}`;
+  const copy = (path: string) => {
+    void writeClipboardText(link(settings.password, path)).then(() => {
+      setCopied(path);
+      window.setTimeout(() => setCopied(''), 1500);
     });
   };
+  const address = (path: string, label: string) => (
+    <div className="flex items-center gap-1">
+      <Input
+        readOnly
+        aria-label={label}
+        value={link(shown ? settings.password : '••••••••', path)}
+        className="font-mono"
+      />
+      <IconButton
+        label={t(shown ? 'hide' : 'show')}
+        icon={shown ? <EyeOffIcon size={16} /> : <EyeIcon size={16} />}
+        onClick={() => setShown(!shown)}
+      />
+      <IconButton
+        label={t(copied === path ? 'copied' : 'copy')}
+        icon={<CopyIcon size={16} />}
+        onClick={() => copy(path)}
+      />
+    </div>
+  );
   const portChanged = port !== null && port !== settings.port;
 
   return (
@@ -120,25 +140,11 @@ export const RtspPage = () => {
           }
         >
           <Panel className="space-y-3">
-            <div className="flex items-center gap-1">
-              <Input
-                readOnly
-                aria-label={t('link')}
-                value={link(shown ? settings.password : '••••••••')}
-                className="font-mono"
-              />
-              <IconButton
-                label={t(shown ? 'hide' : 'show')}
-                icon={shown ? <EyeOffIcon size={16} /> : <EyeIcon size={16} />}
-                onClick={() => setShown(!shown)}
-              />
-              <IconButton
-                label={t(copied ? 'copied' : 'copy')}
-                icon={<CopyIcon size={16} />}
-                onClick={copy}
-              />
-            </div>
+            {address(settings.path, t('link'))}
             <p className="text-fg-muted m-0 text-xs">{t('linkHint')}</p>
+            <div className="text-fg-strong pt-1 text-sm font-medium">{t('cameraLink')}</div>
+            {address(settings.cameraPath, t('cameraLink'))}
+            <p className="text-fg-muted m-0 text-xs">{t('cameraLinkHint')}</p>
             <Popconfirm
               title={t('newPasswordConfirm')}
               okText={t('newPassword')}

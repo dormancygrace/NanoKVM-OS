@@ -8,9 +8,11 @@
 #include "config/config.hpp"
 #include "system/failsafe.hpp"
 #include "video/audio.hpp"
+#include "video/camera.hpp"
 #include "video/hdmi.hpp"
 #include "video/source.hpp"
 
+#include <Base64.hh>
 #include <BasicUsageEnvironment.hh>
 #include <H264VideoRTPSink.hh>
 #include <H264VideoStreamDiscreteFramer.hh>
@@ -30,6 +32,7 @@
 #include <unistd.h>
 #include <sys/time.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <cctype>
@@ -58,6 +61,7 @@ using namespace std::chrono_literals;
 
 const std::string settings_file = "/etc/kvm/rtsp.json";
 constexpr const char *stream_name = "stream";
+constexpr const char *camera_name = "camera";
 constexpr const char *username = "stream";
 constexpr const char *realm = "NanoKVM";
 constexpr int default_port = 8554;
@@ -200,20 +204,128 @@ std::string address_of(const sockaddr_storage &a)
 	return buf;
 }
 
+// The other end of a connection, with its port; empty when the descriptor is no connected socket.
+std::string peer_of(int socket)
+{
+	sockaddr_storage a{};
+	socklen_t size = sizeof a;
+	if (getpeername(socket, reinterpret_cast<sockaddr *>(&a), &size) != 0) return {};
+	unsigned port = 0;
+	if (a.ss_family == AF_INET) port = ntohs(reinterpret_cast<const sockaddr_in &>(a).sin_port);
+	else if (a.ss_family == AF_INET6) port = ntohs(reinterpret_cast<const sockaddr_in6 &>(a).sin6_port);
+	return std::format("{}:{}", address_of(a), port);
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // The device stream, handed from the loop thread to the RTSP thread
 
 class FrameSource;
 
-// One subscription to the device stream for every RTSP client (live555 shares one source among them). Frames are
-// queued on the loop thread and taken on the RTSP thread.
-class Feed : public Subscriber {
-public:
-	struct Queued {
-		Frame frame;
-		SteadyClock::time_point at;  // when it reached the loop thread
-	};
+// An access unit queued for the RTSP thread: its bytes (Annex B), what keeps them, and when it reached the loop thread.
+struct Picture {
+	std::shared_ptr<const void> keep;
+	const unsigned char *data = nullptr;
+	std::size_t size = 0;
+	SteadyClock::time_point at;
+};
 
+// The pictures of one stream for its clients (live555 shares one source among them): queued on the loop thread and
+// taken on the RTSP thread.
+class VideoQueue {
+public:
+	virtual ~VideoQueue() = default;
+
+	// Loop thread: a source started or stopped on the RTSP thread.
+	virtual void use() = 0;
+	virtual void release() = 0;
+
+	// RTSP thread.
+	void attach(TaskScheduler *scheduler, EventTriggerId event)
+	{
+		std::lock_guard lock(mutex_);
+		scheduler_ = scheduler;
+		event_ = event;
+	}
+	void detach()
+	{
+		std::lock_guard lock(mutex_);
+		scheduler_ = nullptr;
+		queue_.clear();
+	}
+	// The newest source that reads takes the pictures, from a key frame. live555 makes a second one for a session
+	// description (DESCRIBE) while the first streams: when it goes, the pictures go back to the one before. A source
+	// that is made and not read (set up and not yet played; made for a description that needs no pictures) takes none.
+	void set_source(FrameSource *source)
+	{
+		std::lock_guard lock(mutex_);
+		sources_.push_back(source);
+	}
+	// RTSP thread: the source asks for a picture.
+	void reading(FrameSource *source)
+	{
+		{
+			std::lock_guard lock(mutex_);
+			if (std::find(readers_.begin(), readers_.end(), source) == readers_.end()) readers_.push_back(source);
+			if (source_ == source) return;
+			auto at = [this](FrameSource *s) { return std::find(sources_.begin(), sources_.end(), s); };
+			if (source_ && at(source) < at(source_)) return;
+			source_ = source;
+			queue_.clear();
+			restart();
+		}
+		ask_key();
+	}
+	void clear_source(FrameSource *source)
+	{
+		{
+			std::lock_guard lock(mutex_);
+			std::erase(sources_, source);
+			std::erase(readers_, source);
+			if (source_ != source) return;
+			// Back to the newest source that has read. One that never did (made for a description that another
+			// source's reading answers) gets none: it takes them when it reads.
+			source_ = nullptr;
+			for (auto it = sources_.rbegin(); it != sources_.rend() && !source_; ++it)
+				if (std::find(readers_.begin(), readers_.end(), *it) != readers_.end()) source_ = *it;
+			if (!source_) return;
+			queue_.clear();
+			restart();
+		}
+		ask_key();
+	}
+	FrameSource *source()
+	{
+		std::lock_guard lock(mutex_);
+		return source_;
+	}
+	// For the source that takes the pictures only: another one waits until they are its again.
+	std::optional<Picture> take(FrameSource *source)
+	{
+		std::lock_guard lock(mutex_);
+		if (source != source_ || queue_.empty()) return std::nullopt;
+		Picture f = std::move(queue_.front());
+		queue_.pop_front();
+		return f;
+	}
+
+protected:
+	// Under mutex_: a new source starts at a key frame.
+	virtual void restart() {}
+	// RTSP thread: a source that takes the pictures again waits for a key frame.
+	virtual void ask_key() = 0;
+
+	std::mutex mutex_;
+	TaskScheduler *scheduler_ = nullptr;
+	EventTriggerId event_ = 0;
+	FrameSource *source_ = nullptr;
+	std::vector<FrameSource *> sources_;  // in the order they were made
+	std::vector<FrameSource *> readers_;  // those of them that have asked for a picture
+	std::deque<Picture> queue_;
+};
+
+// One subscription to the device stream for every RTSP client of /stream.
+class Feed : public Subscriber, public VideoQueue {
+public:
 	// Its clients' lag counts toward the adaptive bit rate (source.hpp): they are one viewer.
 	bool reports_lag() const override { return true; }
 
@@ -253,7 +365,7 @@ public:
 			} else {
 				want_key_ = false;
 				lagging_ = false;
-				queue_.push_back({frame, SteadyClock::now()});
+				queue_.push_back({frame.storage, frame.data(), frame.size, SteadyClock::now()});
 				if (queue_.size() > backlog_lag_frames || least_backlog.load() > backlog_lag_bytes) report_lag(this);
 				scheduler_->triggerEvent(event_, this);
 			}
@@ -274,14 +386,14 @@ public:
 	}
 
 	// Loop thread: a source started or stopped on the RTSP thread.
-	void use()
+	void use() override
 	{
 		// A new source waits for an IDR, which the encoder sends only when asked.
 		users_++;
 		if (!subscribed_) join();
 		else request_keyframe();
 	}
-	void release()
+	void release() override
 	{
 		if (users_ == 0 || --users_ > 0) return;
 		if (subscribed_) unsubscribe(this);
@@ -290,52 +402,20 @@ public:
 	}
 	bool active() const { return users_ > 0; }
 
-	// RTSP thread.
-	void attach(TaskScheduler *scheduler, EventTriggerId event)
-	{
-		std::lock_guard lock(mutex_);
-		scheduler_ = scheduler;
-		event_ = event;
-	}
-	void detach()
-	{
-		std::lock_guard lock(mutex_);
-		scheduler_ = nullptr;
-		queue_.clear();
-	}
-	void set_source(FrameSource *source)
-	{
-		std::lock_guard lock(mutex_);
-		source_ = source;
-		queue_.clear();
-		want_key_ = true;
-		lagging_ = false;
-	}
-	void clear_source(FrameSource *source)
-	{
-		std::lock_guard lock(mutex_);
-		if (source_ == source) source_ = nullptr;
-	}
-	FrameSource *source()
-	{
-		std::lock_guard lock(mutex_);
-		return source_;
-	}
-	std::optional<Queued> take()
-	{
-		std::lock_guard lock(mutex_);
-		if (queue_.empty()) return std::nullopt;
-		Queued f = std::move(queue_.front());
-		queue_.pop_front();
-		return f;
-	}
-
 	// Loop thread: since the server started, pictures the encoder lost and queue overflows; either makes the
 	// clients wait for a key frame.
 	unsigned lost_frames = 0, overflows = 0;
 
 	// Set on the loop thread while the server runs: restarts it, which closes every client connection.
 	std::function<void()> restart_clients;
+
+protected:
+	void restart() override
+	{
+		want_key_ = true;
+		lagging_ = false;
+	}
+	void ask_key() override { loop::post([] { request_keyframe(); }); }
 
 private:
 	// Without video (capture off, no device stream) the clients wait: it is tried again every 2 s while they do.
@@ -377,11 +457,6 @@ private:
 		return false;
 	}
 
-	std::mutex mutex_;
-	TaskScheduler *scheduler_ = nullptr;
-	EventTriggerId event_ = 0;
-	FrameSource *source_ = nullptr;
-	std::deque<Queued> queue_;
 	bool want_key_ = true;
 	bool lagging_ = false;  // dropped pictures (a full queue) until an IDR resumes the clients
 	// Loop thread.
@@ -391,19 +466,157 @@ private:
 
 Feed feed;
 
+// The USB camera's H.264 for every RTSP client of /camera: one reader of the camera (camera.hpp), joined while a
+// client plays. Its clients do not take part in the device stream's adaptive bit rate.
+class CameraFeed : public camera::Sink, public VideoQueue {
+public:
+	// Loop thread: kept for the session descriptions, which are made from them whichever source takes the pictures
+	// (the pictures carry them too, before the key frame a source starts at).
+	void parameter_sets(std::shared_ptr<const std::string> sets) override
+	{
+		std::lock_guard lock(mutex_);
+		sets_ = std::move(sets);
+	}
+	// RTSP thread: the running capture's SPS and PPS (Annex B), once it has shown them.
+	std::shared_ptr<const std::string> sets()
+	{
+		std::lock_guard lock(mutex_);
+		return sets_;
+	}
+	// us: when the camera took the picture, on the monotonic clock (V4L2 buffer and encoder times), which steady_clock
+	// reads: the clients get the pictures' own spacing, not that of their arrival here.
+	void unit(std::shared_ptr<const std::string> unit, std::int64_t us, bool key) override
+	{
+		SteadyClock::time_point at{std::chrono::microseconds(us)};
+		bool overflow = false;
+		{
+			std::lock_guard lock(mutex_);
+			if (!scheduler_ || !source_) return;
+			if (want_key_ && !key) return;
+			if (queue_.size() >= max_queued_frames) {
+				queue_.clear();
+				want_key_ = true;
+				overflow = true;
+			} else {
+				want_key_ = false;
+				queue_.push_back({unit, reinterpret_cast<const unsigned char *>(unit->data()), unit->size(), at});
+				scheduler_->triggerEvent(event_, this);
+			}
+		}
+		if (overflow) {
+			overflows++;
+			log::info("rtsp: camera clients fell behind; they resume at the next key frame");
+			camera::request_key();
+		}
+	}
+	// The camera's stream took other parameter sets or stopped: the clients' session description no longer holds.
+	void ended() override
+	{
+		joined_ = false;
+		forget_sets();
+		if (end_clients) end_clients();
+	}
+
+	void use() override
+	{
+		users_++;
+		if (joined_) return camera::request_key();
+		forget_sets();
+		if (auto error = camera::add_sink(this)) {
+			// A client that waits for pictures that do not come is closed, as when the stream ends.
+			log::info("rtsp: no camera video for the clients: {}", *error);
+			if (end_clients) end_clients();
+			return;
+		}
+		joined_ = true;
+	}
+	void release() override
+	{
+		if (users_ == 0 || --users_ > 0) return;
+		if (joined_) camera::remove_sink(this);
+		joined_ = false;
+		forget_sets();
+	}
+	bool active() const { return users_ > 0; }
+
+	// Loop thread: queue overflows since the server started.
+	unsigned overflows = 0;
+	// Set on the loop thread while the server runs: closes the camera clients.
+	std::function<void()> end_clients;
+
+protected:
+	void restart() override { want_key_ = true; }
+	// Another source takes the pictures: it starts at a key frame with the capture's parameter sets before it (a
+	// camera's own H.264 may send them at its start only).
+	void ask_key() override
+	{
+		loop::post([this] {
+			if (joined_) camera::resume_sink(this);
+		});
+	}
+
+private:
+	void forget_sets()
+	{
+		std::lock_guard lock(mutex_);
+		sets_.reset();
+	}
+
+	bool want_key_ = true;
+	std::shared_ptr<const std::string> sets_;  // under mutex_
+	// Loop thread.
+	int users_ = 0;
+	bool joined_ = false;
+};
+
+CameraFeed camera_feed;
+
+// The fmtp line of an H.264 track from its SPS and PPS (Annex B, one after the other), as live555's RTP sink writes
+// it; empty when they are not both there.
+std::string h264_fmtp(const std::string &sets, unsigned payload_type)
+{
+	std::string_view nal[2];
+	std::size_t found = 0;
+	for (std::size_t i = 0; i + 3 <= sets.size() && found < 2;) {
+		if (sets[i] != 0 || sets[i + 1] != 0 || sets[i + 2] != 1) {
+			i++;
+			continue;
+		}
+		std::size_t begin = i + 3, end = sets.find(std::string_view("\0\0\1", 3), begin);
+		if (end == std::string::npos) end = sets.size();
+		std::size_t next = end;
+		while (end > begin && sets[end - 1] == 0) end--;
+		nal[found++] = std::string_view(sets).substr(begin, end - begin);
+		i = next;
+	}
+	if (found < 2 || nal[0].size() < 4 || (nal[0][0] & 0x1f) != 7 || nal[1].empty() || (nal[1][0] & 0x1f) != 8) return {};
+	auto base64 = [](std::string_view v) {
+		char *encoded = base64Encode(v.data(), static_cast<unsigned>(v.size()));
+		std::string out = encoded;
+		delete[] encoded;
+		return out;
+	};
+	return std::format("a=fmtp:{} packetization-mode=1;profile-level-id={:02X}{:02X}{:02X};sprop-parameter-sets={},{}\r\n", payload_type,
+	                   static_cast<unsigned char>(nal[0][1]), static_cast<unsigned char>(nal[0][2]),
+	                   static_cast<unsigned char>(nal[0][3]), base64(nal[0]), base64(nal[1]));
+}
+
 // The access units of the device stream as NAL units, one per delivery, for live555's discrete framers.
 class FrameSource : public FramedSource {
 public:
-	static FrameSource *createNew(UsageEnvironment &env) { return new FrameSource(env); }
+	static FrameSource *createNew(UsageEnvironment &env, VideoQueue &queue, Codec codec)
+	{
+		return new FrameSource(env, queue, codec);
+	}
 
 	// RTSP thread: a frame is queued.
 	void deliver()
 	{
 		if (!isCurrentlyAwaitingData()) return;
 		if (next_ >= nals_.size()) {
-			auto f = feed.take();
+			auto f = queue_.take(this);
 			if (!f) return;
-			split(f->frame);
+			split(*f);
 			time_ = wall_time(f->at);
 			if (nals_.empty()) return;
 		}
@@ -426,26 +639,30 @@ public:
 	}
 
 protected:
-	explicit FrameSource(UsageEnvironment &env) : FramedSource(env)
+	FrameSource(UsageEnvironment &env, VideoQueue &queue, Codec codec) : FramedSource(env), queue_(queue), codec_(codec)
 	{
-		feed.set_source(this);
-		loop::post([] { feed.use(); });
+		queue_.set_source(this);
+		loop::post([q = &queue_] { q->use(); });
 	}
 	~FrameSource() override
 	{
-		feed.clear_source(this);
-		loop::post([] { feed.release(); });
+		queue_.clear_source(this);
+		loop::post([q = &queue_] { q->release(); });
 	}
-	void doGetNextFrame() override { deliver(); }
+	void doGetNextFrame() override
+	{
+		queue_.reading(this);
+		deliver();
+	}
 
 private:
 	// The NAL units of an Annex B access unit, without start codes and access unit delimiters.
-	void split(const Frame &f)
+	void split(const Picture &f)
 	{
 		nals_.clear();
 		next_ = 0;
-		storage_ = f.storage;
-		const unsigned char *p = f.data(), *end = p + f.size;
+		storage_ = f.keep;
+		const unsigned char *p = f.data, *end = p + f.size;
 		auto start_code = [&](const unsigned char *q) {
 			return q + 3 <= end && q[0] == 0 && q[1] == 0 && q[2] == 1;
 		};
@@ -471,11 +688,9 @@ private:
 		return codec_ == Codec::h264 ? (nal[0] & 0x1f) == 9 : ((nal[0] >> 1) & 0x3f) == 35;
 	}
 
-public:
-	Codec codec_ = default_codec;
-
-private:
-	std::shared_ptr<std::vector<unsigned char>> storage_;
+	VideoQueue &queue_;
+	Codec codec_;
+	std::shared_ptr<const void> storage_;
 	std::vector<std::pair<const unsigned char *, unsigned>> nals_;
 	std::size_t next_ = 0;
 	timeval time_{};
@@ -484,6 +699,11 @@ private:
 void frame_queued(void *)
 {
 	if (auto *source = feed.source()) source->deliver();
+}
+
+void camera_queued(void *)
+{
+	if (auto *source = camera_feed.source()) source->deliver();
 }
 
 class AudioSource;
@@ -629,36 +849,87 @@ void audio_queued(void *)
 // ---------------------------------------------------------------------------------------------------------------
 // live555 objects (RTSP thread)
 
-// A client started the video track over its TCP connection on this channel (defined with the server below).
-void video_started(int socket, unsigned char channel);
+// A client started a video track over its TCP connection on this channel (defined with the server below): that of
+// /stream or of /camera.
+enum class Track { video, camera };
+void track_started(int socket, unsigned char channel, Track track);
+// A client set up (SETUP) a track of /stream over its connection, and the track's end (TEARDOWN, the end of the
+// client's session): track is the subsession.
+void stream_set_up(unsigned session, const void *track, int socket);
+void stream_torn_down(unsigned session, const void *track);
+
+// The arguments of OnDemandServerMediaSubsession::getStreamParameters.
+#define STREAM_PARAMETERS \
+	unsigned id, sockaddr_storage const &address, Port const &rtp, Port const &rtcp, int socket, unsigned char rtp_channel, \
+		unsigned char rtcp_channel, TLSState *tls, sockaddr_storage &destination, u_int8_t &ttl, Boolean &multicast, \
+		Port &server_rtp, Port &server_rtcp, void *&token
+#define STREAM_ARGUMENTS \
+	id, address, rtp, rtcp, socket, rtp_channel, rtcp_channel, tls, destination, ttl, multicast, server_rtp, server_rtcp, token
+
+// The connection and channel live555 plays a client's track on, at startStream.
+void note_track(HashTable *destinations, unsigned id, void *token, Track track)
+{
+	auto *key = reinterpret_cast<char const *>(static_cast<std::uintptr_t>(id));
+	auto *dest = static_cast<Destinations const *>(destinations->Lookup(key));
+	if (token && dest && dest->isTCP) track_started(dest->tcpSocketNum, dest->rtpChannelId, track);
+}
 
 class Subsession : public OnDemandServerMediaSubsession {
 public:
-	static Subsession *createNew(UsageEnvironment &env, Codec codec) { return new Subsession(env, codec); }
+	// camera: the USB camera's H.264 (/camera), else the device stream.
+	static Subsession *createNew(UsageEnvironment &env, Codec codec, bool camera = false)
+	{
+		return new Subsession(env, codec, camera);
+	}
 	Codec codec() const { return codec_; }
 
 protected:
-	Subsession(UsageEnvironment &env, Codec codec) : OnDemandServerMediaSubsession(env, True), codec_(codec) {}
+	Subsession(UsageEnvironment &env, Codec codec, bool camera)
+		: OnDemandServerMediaSubsession(env, True), codec_(codec), camera_(camera)
+	{
+	}
 	~Subsession() override { delete[] aux_; }
 
 	FramedSource *createNewStreamSource(unsigned, unsigned &bitrate) override
 	{
 		bitrate = 20000;  // kbit/s: the highest the settings offer
-		auto *source = FrameSource::createNew(envir());
-		source->codec_ = codec_;
+		VideoQueue &queue = camera_ ? static_cast<VideoQueue &>(camera_feed) : feed;
+		auto *source = FrameSource::createNew(envir(), queue, codec_);
 		if (codec_ == Codec::h264) return H264VideoStreamDiscreteFramer::createNew(envir(), source);
 		return H265VideoStreamDiscreteFramer::createNew(envir(), source);
+	}
+	// A description made without the parameter sets (none came within sdp_wait_ms) answers the request it was made
+	// for, which reads it twice, and is made again for the next one, also while clients play.
+	char const *sdpLines(int family) override
+	{
+		if (without_sets_ && !dummy_ && SteadyClock::now() - described_ > 1s) {
+			delete[] fSDPLines;
+			fSDPLines = nullptr;
+			delete[] aux_;
+			aux_ = nullptr;
+			without_sets_ = false;
+		}
+		return OnDemandServerMediaSubsession::sdpLines(family);
+	}
+	void getStreamParameters(STREAM_PARAMETERS) override
+	{
+		OnDemandServerMediaSubsession::getStreamParameters(STREAM_ARGUMENTS);
+		if (!camera_ && socket >= 0) stream_set_up(id, this, socket);
+	}
+	void deleteStream(unsigned id, void *&token) override
+	{
+		if (!camera_) stream_torn_down(id, this);
+		OnDemandServerMediaSubsession::deleteStream(id, token);
 	}
 	// A client joining a stream that already runs starts at an IDR too.
 	void startStream(unsigned id, void *token, TaskFunc *rr, void *rr_data, unsigned short &seq, unsigned &ts,
 	                 ServerRequestAlternativeByteHandler *alt, void *alt_data) override
 	{
 		// SETUP also runs for tracks the client never plays. Count the video once live555 attaches its RTP channel.
-		auto *key = reinterpret_cast<char const *>(static_cast<std::uintptr_t>(id));
-		auto *dest = static_cast<Destinations const *>(fDestinationsHashTable->Lookup(key));
-		if (token && dest && dest->isTCP) video_started(dest->tcpSocketNum, dest->rtpChannelId);
+		note_track(fDestinationsHashTable, id, token, camera_ ? Track::camera : Track::video);
 		OnDemandServerMediaSubsession::startStream(id, token, rr, rr_data, seq, ts, alt, alt_data);
-		loop::post([] { request_keyframe(); });
+		if (camera_) loop::post([] { camera::request_key(); });
+		else loop::post([] { request_keyframe(); });
 	}
 	RTPSink *createNewRTPSink(Groupsock *gs, unsigned char payload_type, FramedSource *) override
 	{
@@ -668,8 +939,10 @@ protected:
 		sink->setPacketSizes(rtp_packet_bytes, rtp_packet_bytes);
 		return sink;
 	}
-	// The parameter sets (sprop-*) of the SDP: play the stream into the sink until its framer has seen them, as
-	// live555's file subsessions do, for at most sdp_wait_ms.
+	// The parameter sets (sprop-*) of the SDP, waited for at most sdp_wait_ms. The device stream is played into the
+	// sink until its framer has seen them, as live555's file subsessions do. The camera's are the ones its capture
+	// has shown (the source made for the description joins the camera and reads nothing): they come whichever source
+	// takes the pictures meanwhile.
 	char const *getAuxSDPLine(RTPSink *sink, FramedSource *source) override
 	{
 		if (aux_) return aux_;
@@ -677,7 +950,7 @@ protected:
 			dummy_ = sink;
 			waited_ = 0;
 			done_ = 0;
-			sink->startPlaying(*source, after_playing, this);
+			if (!camera_) sink->startPlaying(*source, after_playing, this);
 			check(this);
 		}
 		envir().taskScheduler().doEventLoop(&done_);
@@ -695,9 +968,14 @@ private:
 	{
 		auto *s = static_cast<Subsession *>(self);
 		s->check_task_ = nullptr;
-		char const *line = s->dummy_ ? s->dummy_->auxSDPLine() : nullptr;
+		std::string camera_line;
+		if (auto sets = s->camera_ && s->dummy_ ? camera_feed.sets() : nullptr)
+			camera_line = h264_fmtp(*sets, s->dummy_->rtpPayloadType());
+		char const *line = !s->dummy_ ? nullptr : s->camera_ ? (camera_line.empty() ? nullptr : camera_line.c_str()) : s->dummy_->auxSDPLine();
 		if (line || s->waited_ >= sdp_wait_ms) {
 			s->aux_ = strDup(line ? line : "");
+			s->without_sets_ = !line;
+			s->described_ = SteadyClock::now();
 			s->dummy_ = nullptr;
 			s->done_ = ~0;
 			return;
@@ -707,6 +985,9 @@ private:
 	}
 
 	Codec codec_;
+	bool camera_;
+	bool without_sets_ = false;
+	SteadyClock::time_point described_{};
 	char *aux_ = nullptr;
 	RTPSink *dummy_ = nullptr;
 	EventLoopWatchVariable done_{0};
@@ -727,6 +1008,16 @@ protected:
 	{
 		bitrate = 192;
 		return AudioSource::createNew(envir());
+	}
+	void getStreamParameters(STREAM_PARAMETERS) override
+	{
+		OnDemandServerMediaSubsession::getStreamParameters(STREAM_ARGUMENTS);
+		if (socket >= 0) stream_set_up(id, this, socket);
+	}
+	void deleteStream(unsigned id, void *&token) override
+	{
+		stream_torn_down(id, this);
+		OnDemandServerMediaSubsession::deleteStream(id, token);
 	}
 	RTPSink *createNewRTPSink(Groupsock *gs, unsigned char payload_type, FramedSource *) override
 	{
@@ -768,6 +1059,7 @@ public:
 	void lookupServerMediaSession(char const *name, lookupServerMediaSessionCompletionFunc *done, void *data,
 	                              Boolean first) override
 	{
+		if (std::string_view(name) == camera_name) return lookup_camera(done, data, first);
 		if (std::string_view(name) != stream_name) return (*done)(data, nullptr);
 		if (first) {
 			struct Want {
@@ -818,6 +1110,23 @@ protected:
 	}
 
 public:
+	// RTSP thread: the camera's stream changed or stopped: its clients are closed and its session goes, so that the
+	// next DESCRIBE describes the new stream.
+	void drop_camera()
+	{
+		// Deleting the session ends the client sessions of /camera, and theirs only. A client would then wait on its
+		// connection for good: a connection that carries nothing else is shut down, and the client connects again. One
+		// with a track of /stream, set up or playing, stays open for it.
+		for (auto &[socket, client] : camera_channels_) {
+			bool shared = std::ranges::any_of(stream_setups_, [socket = socket](const auto &s) { return s.second == socket; });
+			if (!shared && !client.peer.empty() && peer_of(socket) == client.peer) ::shutdown(socket, SHUT_RDWR);
+		}
+		camera_channels_.clear();
+		if (!camera_session_) return;
+		deleteServerMediaSession(camera_session_);
+		camera_session_ = nullptr;
+	}
+
 	// RTSP thread: the output queue of a client, after a packet or a drain (live555 patch 0002). It counts only while
 	// the client has a video track: audio and control alone do not take the video late.
 	void backlog(int socket, unsigned bytes)
@@ -826,11 +1135,27 @@ public:
 		backlogs_[socket] = bytes;
 		update_least();
 	}
-	// RTSP thread: a client started the video track on this channel.
-	void video_started(int socket, unsigned char channel) { video_channels_[socket].insert(channel); }
+	// RTSP thread: a client started a track on this channel. A camera client's backlog is not the device stream's lag.
+	void track_started(int socket, unsigned char channel, Track track)
+	{
+		if (track == Track::camera) {
+			auto &client = camera_channels_[socket];
+			if (client.channels.empty()) client.peer = peer_of(socket);
+			client.channels.insert(channel);
+			camera_played_ = true;
+			return;
+		}
+		video_channels_[socket].insert(channel);
+	}
+	// RTSP thread: a track of /stream from its SETUP to its end.
+	void stream_set_up(unsigned session, const void *track, int socket) { stream_setups_[{session, track}] = socket; }
+	void stream_torn_down(unsigned session, const void *track) { stream_setups_.erase({session, track}); }
 	// RTSP thread: a track stopped streaming over the socket (TEARDOWN, or the end of the connection).
 	void stream_removed(int socket, unsigned char channel)
 	{
+		if (auto c = camera_channels_.find(socket);
+		    c != camera_channels_.end() && c->second.channels.erase(channel) && c->second.channels.empty())
+			camera_channels_.erase(c);
 		auto it = video_channels_.find(socket);
 		if (it == video_channels_.end() || !it->second.erase(channel) || !it->second.empty()) return;
 		video_channels_.erase(it);
@@ -840,6 +1165,8 @@ public:
 	// RTSP thread: the client's connection closed, or it was disconnected.
 	void closed(int socket)
 	{
+		camera_channels_.erase(socket);
+		std::erase_if(stream_setups_, [socket](const auto &s) { return s.second == socket; });
 		video_channels_.erase(socket);
 		backlogs_.erase(socket);
 		update_least();
@@ -869,6 +1196,50 @@ protected:
 	}
 
 private:
+	// /camera: refused while the camera gives no H.264 (no camera, MJPEG chosen with the watermark off). While no
+	// client plays it the session is made again, so that its description has the parameter sets of the stream that
+	// runs now.
+	void lookup_camera(lookupServerMediaSessionCompletionFunc *done, void *data, Boolean first)
+	{
+		if (first) {
+			struct State {
+				bool active = false;
+				camera::H264Check check;
+			};
+			auto state = on_loop<State>([]() -> State {
+				if (camera_feed.active()) return {true, {}};
+				return {false, camera::h264_check()};
+			});
+			if (!state) return (*done)(data, nullptr);
+			std::string unavailable = state->check.unavailable;
+			// No capture runs: the camera says what it would send (this thread may wait for it).
+			if (unavailable.empty() && !state->check.node.empty())
+				unavailable = camera::h264_refused(state->check.node, state->check.chain);
+			if (!unavailable.empty()) {
+				log::info("rtsp: no camera stream: {}", unavailable);
+				drop_camera();
+				return (*done)(data, nullptr);
+			}
+			// A session that a client described a moment ago is kept for its SETUP (which looks up first too): its
+			// description is cached, and a client that joins later needs no second source to make one. It holds for
+			// the camera, watermark and format it was made with: after a change of those it is made again.
+			if (!state->active && camera_session_ &&
+			    (camera_played_ || state->check.key != camera_key_ || SteadyClock::now() - camera_made_ > 10s)) {
+				removeServerMediaSession(camera_session_);
+				camera_session_ = nullptr;
+			}
+			if (!camera_session_) camera_key_ = state->check.key;
+		}
+		if (!camera_session_) {
+			camera_session_ = ServerMediaSession::createNew(envir(), camera_name, "NanoKVM", "NanoKVM USB camera");
+			camera_session_->addSubsession(Subsession::createNew(envir(), Codec::h264, true));
+			addServerMediaSession(camera_session_);
+			camera_played_ = false;
+			camera_made_ = SteadyClock::now();
+		}
+		(*done)(data, camera_session_);
+	}
+
 	void replace(Codec codec, bool audio)
 	{
 		if (session_) {
@@ -885,9 +1256,21 @@ private:
 
 	ServerMediaSession *session_ = nullptr;
 	Subsession *subsession_ = nullptr;
+	ServerMediaSession *camera_session_ = nullptr;
+	std::string camera_key_;  // camera::H264Check::key of the camera session
 	bool audio_ = false;
 	std::map<int, unsigned> backlogs_;  // output queues of the clients receiving the video
 	std::map<int, std::set<unsigned char>> video_channels_;  // video channels of each client's connection
+	// The connection of every track of /stream that a client session holds (its number, the subsession).
+	std::map<std::pair<unsigned, const void *>, int> stream_setups_;
+	// The same for /camera, with the client's address: the connection is shut down only while the number is still its.
+	struct CameraClient {
+		std::set<unsigned char> channels;
+		std::string peer;
+	};
+	std::map<int, CameraClient> camera_channels_;
+	bool camera_played_ = false;  // a client played the camera session
+	SteadyClock::time_point camera_made_{};
 
 	void update_least()
 	{
@@ -903,9 +1286,19 @@ private:
 // The server of the RTSP thread, for live555's backlog hook (a plain function). RTSP thread.
 Server *active_server = nullptr;
 
-void video_started(int socket, unsigned char channel)
+void track_started(int socket, unsigned char channel, Track track)
 {
-	if (active_server) active_server->video_started(socket, channel);
+	if (active_server) active_server->track_started(socket, channel, track);
+}
+
+void stream_set_up(unsigned session, const void *track, int socket)
+{
+	if (active_server) active_server->stream_set_up(session, track, socket);
+}
+
+void stream_torn_down(unsigned session, const void *track)
+{
+	if (active_server) active_server->stream_torn_down(session, track);
 }
 
 class Runner {
@@ -964,9 +1357,11 @@ private:
 		};
 		command_event_ = scheduler->createEventTrigger(run_commands);
 		frame_event_ = scheduler->createEventTrigger(frame_queued);
+		camera_event_ = scheduler->createEventTrigger(camera_queued);
 		audio_event_ = scheduler->createEventTrigger(audio_queued);
 		scheduler_ = scheduler;
 		feed.attach(scheduler, frame_event_);
+		camera_feed.attach(scheduler, camera_event_);
 		audio_feed.attach(scheduler, audio_event_);
 		if (!warning_.empty()) log::error("rtsp: {}", warning_);
 		log::info("rtsp: listening on port {}", s.port);
@@ -975,6 +1370,7 @@ private:
 		scheduler->doEventLoop(&watch_);
 
 		feed.detach();
+		camera_feed.detach();
 		audio_feed.detach();
 		RTPInterfaceBacklogHook = nullptr;
 		RTPInterfaceClosedHook = nullptr;
@@ -995,6 +1391,7 @@ private:
 		log::info("rtsp: stopped");
 	}
 
+public:
 	// Runs fn on the RTSP thread. Loop thread.
 	void command(std::function<void()> fn)
 	{
@@ -1003,6 +1400,8 @@ private:
 		commands_.push_back(std::move(fn));
 		scheduler_->triggerEvent(command_event_, this);
 	}
+
+private:
 	static void run_commands(void *self)
 	{
 		auto *r = static_cast<Runner *>(self);
@@ -1020,7 +1419,7 @@ private:
 	Server *server_ = nullptr;
 	std::mutex mutex_;
 	TaskScheduler *scheduler_ = nullptr;
-	EventTriggerId command_event_ = 0, frame_event_ = 0, audio_event_ = 0;
+	EventTriggerId command_event_ = 0, frame_event_ = 0, camera_event_ = 0, audio_event_ = 0;
 	std::deque<std::function<void()>> commands_;
 };
 
@@ -1057,6 +1456,11 @@ void launch(const Settings &s, std::string error = {})
 			stop_with(error);
 		});
 	};
+	camera_feed.end_clients = [] {
+		if (runner) runner->command([] {
+			if (active_server) active_server->drop_camera();
+		});
+	};
 }
 
 void start_next()
@@ -1070,6 +1474,7 @@ void start_next()
 void apply(const Settings &s, std::string error)
 {
 	feed.restart_clients = nullptr;
+	camera_feed.end_clients = nullptr;
 	next_start = [s, error = std::move(error)] { launch(s, error); };
 	if (auto old = std::move(runner)) {
 		stops++;
@@ -1096,10 +1501,10 @@ void stop_with(const std::string &error)
 
 std::string settings_json(const Settings &s)
 {
-	return std::format(R"({{"enabled":{},"port":{},"path":"/{}","username":"{}","password":{},"running":{},"error":{},"streaming":{},"lostFrames":{},"overflows":{}}})",
-	                   s.enabled, s.port, stream_name, username, api::quote(s.password),
+	return std::format(R"({{"enabled":{},"port":{},"path":"/{}","cameraPath":"/{}","username":"{}","password":{},"running":{},"error":{},"streaming":{},"lostFrames":{},"overflows":{}}})",
+	                   s.enabled, s.port, stream_name, camera_name, username, api::quote(s.password),
 	                   runner != nullptr || (s.enabled && next_start != nullptr),
-	                   api::quote(last_error), feed.active(), feed.lost_frames, feed.overflows);
+	                   api::quote(last_error), feed.active() || camera_feed.active(), feed.lost_frames, feed.overflows);
 }
 
 struct SettingsBody {
@@ -1120,6 +1525,7 @@ void start()
 void stop()
 {
 	feed.restart_clients = nullptr;
+	camera_feed.end_clients = nullptr;
 	next_start = nullptr;
 	if (runner) {
 		runner->stop();

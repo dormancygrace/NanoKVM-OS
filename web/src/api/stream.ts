@@ -33,6 +33,8 @@ export type RtspSettings = {
   enabled: boolean;
   port: number;
   path: string;
+  // The USB camera's H.264 (with the watermark when it is on).
+  cameraPath: string;
   username: string;
   password: string;
   running: boolean;

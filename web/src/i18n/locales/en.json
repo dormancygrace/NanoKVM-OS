@@ -3174,14 +3174,16 @@
     },
     "netServices": {
       "rtsp": {
-        "description": "The video for OBS, VLC and other programs that open a stream by its address. It is the picture of the remote console, at its codec and resolution.",
+        "description": "The video for OBS, VLC and other programs that open a stream by its address: the picture of the remote console, at its codec and resolution, and the USB camera's.",
         "enable": "RTSP stream",
-        "enableHint": "Anyone who has the address with the password can watch. RTSP is not encrypted: use it in a trusted network or through a VPN.",
+        "enableHint": "Anyone who has the address with the password can watch, the console and the USB camera alike. RTSP is not encrypted: use it in a trusted network or through a VPN.",
         "port": "Port",
         "portHint": "TCP. The usual RTSP port is 554; the default here is 8554.",
         "save": "Save",
         "link": "Address",
         "linkHint": "In OBS: Sources, Media Source, clear \"Local File\" and paste the address as the input. Every program connects over TCP.",
+        "cameraLink": "USB camera",
+        "cameraLinkHint": "The USB camera's H.264, with the watermark when it is on. With the watermark off the camera must be set to H.264, and a program that connects starts at the camera's next key frame.",
         "show": "Show password",
         "hide": "Hide password",
         "copy": "Copy address",

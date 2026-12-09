@@ -30,6 +30,7 @@
 #include <cstring>
 #include <dirent.h>
 #include <fcntl.h>
+#include <format>
 #include <fstream>
 #include <functional>
 #include <future>
@@ -580,8 +581,16 @@ struct Viewer;
 // connected (their answer waits for the capture's profile).
 std::vector<std::shared_ptr<Viewer>> viewers, waiting;
 int viewer_sessions = 0;
+// The readers of the H.264 stream other than the page (RTSP): whether each waits for a key frame, and the SPS and PPS
+// it was given or started with (its session description holds for those only).
+struct SinkEntry {
+	Sink *sink;
+	bool key_wanted = true;
+	std::string sps, pps;
+};
+std::vector<SinkEntry> sinks;
 
-bool watched() { return !clients.empty() || !viewers.empty() || !waiting.empty(); }
+bool watched() { return !clients.empty() || !viewers.empty() || !waiting.empty() || !sinks.empty(); }
 
 // The running capture (loop thread). The watch owns a duplicate of the descriptor: the capture's own is closed
 // after STREAMOFF and munmap on a pool thread, and a new capture opens only after that. profile is the H.264
@@ -589,13 +598,14 @@ bool watched() { return !clients.empty() || !viewers.empty() || !waiting.empty()
 // start codes (a viewer that starts at an IDR without them gets them first); sequence the last buffer's (a gap is a
 // lost one). held: USB changes in progress, during which no capture opens; idle: what waits for no capture at all.
 // chain_closing: a watermark chain is being stopped (a new one cannot open before); key_asked: the last key frame asked
-// of the chain.
+// of the chain; key_later: one more is asked once half a second has passed since.
 struct {
 	std::optional<Capture> capture;
 	http::FdWatch watch = 0;
 	bool opening = false, closing = false, chain_closing = false;
 	std::uint64_t generation = 0;
 	Clock::time_point key_asked{};
+	bool key_later = false;
 	std::string error;
 	std::string profile, sps, pps;
 	std::uint32_t sequence = 0;
@@ -617,12 +627,21 @@ void start();
 void halt();
 
 // A viewer that waits for a key frame gets one at once from the watermark chain (the camera's own H.264 cannot be
-// asked for one); at most every half second.
+// asked for one); at most every half second. A request within that half second is answered at its end: the key frame
+// asked before may have gone out before the reader that asks now was there.
 void ask_key()
 {
 	if (!engine.capture || !engine.capture->pipe) return;
 	auto now = Clock::now();
-	if (now - engine.key_asked < 500ms) return;
+	if (auto since = now - engine.key_asked; since < 500ms) {
+		if (engine.key_later) return;
+		engine.key_later = true;
+		loop::after(std::chrono::duration_cast<std::chrono::milliseconds>(500ms - since) + 1ms, [] {
+			engine.key_later = false;
+			ask_key();
+		});
+		return;
+	}
 	engine.key_asked = now;
 	kvmv_camera_idr();
 }
@@ -963,11 +982,34 @@ void drop_viewers()
 	for (auto &v : copy) v->finish();
 }
 
+// The readers are told after they are removed; the capture stops with the last of them a little later, so that a
+// reader that comes back at once (live555 closes the source it read the parameter sets from, then opens the one it
+// streams from) finds it running.
+void end_sink(Sink *sink)
+{
+	auto before = sinks.size();
+	std::erase_if(sinks, [sink](const SinkEntry &e) { return e.sink == sink; });
+	if (sinks.size() == before) return;
+	sink->ended();
+	loop::after(3s, [] {
+		if (!watched()) halt();
+	});
+}
+
+void drop_sinks()
+{
+	std::vector<Sink *> copy;
+	for (auto &e : sinks) copy.push_back(e.sink);
+	for (auto *s : copy) end_sink(s);
+}
+
 void drop_all()
 {
 	drop_clients();
 	drop_viewers();
+	drop_sinks();
 }
+
 
 void fail(const std::string &why)
 {
@@ -1023,6 +1065,44 @@ Unit scan(const unsigned char *p, std::size_t n)
 		i = end;
 	}
 	return u;
+}
+
+// An access unit to the readers, as to the page's viewers.
+void feed_sinks(const unsigned char *p, std::size_t n, std::int64_t us, const Unit &u)
+{
+	std::shared_ptr<const std::string> plain, with_sets;
+	std::vector<Sink *> stale;
+	for (auto &e : sinks) {
+		// Other parameter sets than the reader's, at any unit: its description is of another stream. (A restarted
+		// capture has none until it sends them.)
+		if ((!e.sps.empty() && !engine.sps.empty() && e.sps != engine.sps) ||
+		    (!e.pps.empty() && !engine.pps.empty() && e.pps != engine.pps)) {
+			stale.push_back(e.sink);
+			continue;
+		}
+		// A DESCRIBE can return as soon as both sets arrive, before the first IDR.
+		if (e.sps.empty() && !engine.sps.empty() && !engine.pps.empty()) {
+			e.sps = engine.sps;
+			e.pps = engine.pps;
+			e.sink->parameter_sets(std::make_shared<const std::string>(e.sps + e.pps));
+		}
+		if (e.key_wanted) {
+			if (!u.key || engine.sps.empty() || engine.pps.empty()) continue;
+			e.key_wanted = false;
+			if (!(u.sps && u.pps) && !engine.sps.empty() && !engine.pps.empty()) {
+				if (!with_sets) {
+					auto s = std::make_shared<std::string>(engine.sps + engine.pps);
+					s->append(reinterpret_cast<const char *>(p), n);
+					with_sets = std::move(s);
+				}
+				e.sink->unit(with_sets, us, true);
+				continue;
+			}
+		}
+		if (!plain) plain = std::make_shared<const std::string>(reinterpret_cast<const char *>(p), n);
+		e.sink->unit(plain, us, u.key);
+	}
+	for (auto *s : stale) end_sink(s);
 }
 
 // The running capture is the one the watermark asks for: through the chain while one is on (and the native library
@@ -1133,6 +1213,7 @@ void deliver_unit(std::uint64_t generation, const std::string &unit, std::int64_
 	Unit u = scan(p, unit.size());
 	auto copy = viewers;
 	for (auto &v : copy) v->frame(p, unit.size(), us, u.key, u.sps, u.pps);
+	feed_sinks(p, unit.size(), us, u);
 }
 
 void readable()
@@ -1160,11 +1241,13 @@ void readable()
 			engine.have_sequence = true;
 			if (!good || lost) {
 				for (auto &v : viewers) v->key_wanted = true;
+				for (auto &e : sinks) e.key_wanted = true;
 			} else {
 				Unit u = scan(p, b.bytesused);
 				std::int64_t us = std::int64_t(b.timestamp.tv_sec) * 1000000 + b.timestamp.tv_usec;
 				auto copy = viewers;
 				for (auto &v : copy) v->frame(p, b.bytesused, us, u.key, u.sps, u.pps);
+				feed_sinks(p, b.bytesused, us, u);
 			}
 		} else if (good && p[0] == 0xff && p[1] == 0xd8) {
 			latest.assign(reinterpret_cast<const char *>(p), b.bytesused);
@@ -1214,6 +1297,7 @@ void opened(const std::shared_ptr<Capture> &c, std::uint64_t generation)
 	engine.error.clear();
 	engine.have_sequence = false;
 	for (auto &v : viewers) v->key_wanted = true;  // the first frame of the new capture must be independently decodable
+	for (auto &e : sinks) e.key_wanted = true;
 	engine.capture = std::move(*c);
 	const Format &f = engine.capture->format;
 	if (engine.capture->chain) {
@@ -1232,8 +1316,12 @@ void opened(const std::shared_ptr<Capture> &c, std::uint64_t generation)
 	log::info("USB camera capture {}x{} at {} fps, {}{}", f.width, f.height, f.fps, f.codec,
 	          engine.capture->chain ? " through the watermark chain" : "");
 	// The pages of the other codec reconnect with this one (they read it from the details).
-	if (sends_h264(*engine.capture)) drop_clients();
-	else drop_viewers();
+	if (sends_h264(*engine.capture)) {
+		drop_clients();
+	} else {
+		drop_viewers();
+		drop_sinks();
+	}
 }
 
 // A capture for the viewers, unless one runs, opens or is still closing (its end starts the next), or a USB change
@@ -1487,6 +1575,75 @@ void stop()
 {
 	halt();
 	drop_all();
+}
+
+namespace {
+const char *const set_to_mjpeg = "the camera is set to MJPEG; choose H.264 or turn on the watermark";
+}
+
+H264Check h264_check()
+{
+	auto device = find_device();
+	if (!device) return {"no camera", {}, false, {}};
+	bool chain = watermark::active();
+	// A running capture answers, unless the watermark was turned on or off since (it restarts for the reader).
+	Format want = wanted();
+	std::string key = std::format("{}|{}|{}|{}x{}@{} {}", device->usb, device->name, chain, want.width, want.height, want.fps, want.codec);
+	if (engine.capture && engine.capture->chain == chain)
+		return {sends_h264(*engine.capture) ? "" : set_to_mjpeg, {}, false, std::move(key)};
+	return {{}, device->node, chain, std::move(key)};
+}
+
+std::string h264_refused(const std::string &node, bool chain)
+{
+	int fd = ::open(node.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
+	if (fd < 0) return std::string("cannot open the camera: ") + std::strerror(errno);
+	auto choice = choose(fd, wanted(), chain);
+	auto codecs = offered(fd);
+	bool h264 = std::find(codecs.begin(), codecs.end(), "h264") != codecs.end();
+	::close(fd);
+	if (chain) return choice ? "" : "with the watermark on, the camera must send MJPEG at up to 1920x1080";
+	if (!choice) return "the camera sends neither H.264 nor MJPEG";
+	if (choice->format.codec == "h264") return {};
+	return h264 ? set_to_mjpeg : "the camera sends no H.264; turn on the watermark";
+}
+
+std::optional<std::string> add_sink(Sink *sink)
+{
+	// A capture that opens with another codec than H.264 ends the reader (opened).
+	if (auto check = h264_check(); !check.unavailable.empty()) return check.unavailable;
+	if (std::ranges::any_of(sinks, [sink](const SinkEntry &e) { return e.sink == sink; })) return std::nullopt;
+	sinks.push_back({sink});
+	if (engine.capture && sends_h264(*engine.capture) && !engine.sps.empty() && !engine.pps.empty()) {
+		sinks.back().sps = engine.sps;
+		sinks.back().pps = engine.pps;
+		sink->parameter_sets(std::make_shared<const std::string>(engine.sps + engine.pps));
+	}
+	start();
+	ask_key();
+	return std::nullopt;
+}
+
+void remove_sink(Sink *sink)
+{
+	auto before = sinks.size();
+	std::erase_if(sinks, [sink](const SinkEntry &e) { return e.sink == sink; });
+	if (sinks.size() == before) return;
+	loop::after(3s, [] {
+		if (!watched()) halt();
+	});
+}
+
+void request_key() { ask_key(); }
+
+void resume_sink(Sink *sink)
+{
+	auto e = std::ranges::find_if(sinks, [sink](const SinkEntry &s) { return s.sink == sink; });
+	if (e == sinks.end()) return;
+	e->key_wanted = true;
+	if (engine.capture && sends_h264(*engine.capture) && !engine.sps.empty() && !engine.pps.empty())
+		sink->parameter_sets(std::make_shared<const std::string>(engine.sps + engine.pps));
+	ask_key();
 }
 
 std::function<void()> hold()

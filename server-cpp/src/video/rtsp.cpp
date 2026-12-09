@@ -202,6 +202,18 @@ std::string address_of(const sockaddr_storage &a)
 	return buf;
 }
 
+// The other end of a connection, with its port; empty when the descriptor is no connected socket.
+std::string peer_of(int socket)
+{
+	sockaddr_storage a{};
+	socklen_t size = sizeof a;
+	if (getpeername(socket, reinterpret_cast<sockaddr *>(&a), &size) != 0) return {};
+	unsigned port = 0;
+	if (a.ss_family == AF_INET) port = ntohs(reinterpret_cast<const sockaddr_in &>(a).sin_port);
+	else if (a.ss_family == AF_INET6) port = ntohs(reinterpret_cast<const sockaddr_in6 &>(a).sin6_port);
+	return std::format("{}:{}", address_of(a), port);
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // The device stream, handed from the loop thread to the RTSP thread
 
@@ -238,17 +250,28 @@ public:
 		scheduler_ = nullptr;
 		queue_.clear();
 	}
+	// The newest source takes the pictures. live555 makes a second one for a session description (DESCRIBE) while
+	// the first streams: when it goes, the pictures go back to the one before, from a key frame.
 	void set_source(FrameSource *source)
 	{
 		std::lock_guard lock(mutex_);
+		sources_.push_back(source);
 		source_ = source;
 		queue_.clear();
 		restart();
 	}
 	void clear_source(FrameSource *source)
 	{
-		std::lock_guard lock(mutex_);
-		if (source_ == source) source_ = nullptr;
+		{
+			std::lock_guard lock(mutex_);
+			std::erase(sources_, source);
+			if (source_ != source) return;
+			source_ = sources_.empty() ? nullptr : sources_.back();
+			if (!source_) return;
+			queue_.clear();
+			restart();
+		}
+		ask_key();
 	}
 	FrameSource *source()
 	{
@@ -267,11 +290,14 @@ public:
 protected:
 	// Under mutex_: a new source starts at a key frame.
 	virtual void restart() {}
+	// RTSP thread: a source that takes the pictures again waits for a key frame.
+	virtual void ask_key() = 0;
 
 	std::mutex mutex_;
 	TaskScheduler *scheduler_ = nullptr;
 	EventTriggerId event_ = 0;
 	FrameSource *source_ = nullptr;
+	std::vector<FrameSource *> sources_;
 	std::deque<Picture> queue_;
 };
 
@@ -367,6 +393,7 @@ protected:
 		want_key_ = true;
 		lagging_ = false;
 	}
+	void ask_key() override { loop::post([] { request_keyframe(); }); }
 
 private:
 	// Without video (capture off, no device stream) the clients wait: it is tried again every 2 s while they do.
@@ -430,8 +457,11 @@ public:
 		queue_.push_back({sets, reinterpret_cast<const unsigned char *>(sets->data()), sets->size(), SteadyClock::now()});
 		scheduler_->triggerEvent(event_, this);
 	}
-	void unit(std::shared_ptr<const std::string> unit, std::int64_t, bool key) override
+	// us: when the camera took the picture, on the monotonic clock (V4L2 buffer and encoder times), which steady_clock
+	// reads: the clients get the pictures' own spacing, not that of their arrival here.
+	void unit(std::shared_ptr<const std::string> unit, std::int64_t us, bool key) override
 	{
+		SteadyClock::time_point at{std::chrono::microseconds(us)};
 		bool overflow = false;
 		{
 			std::lock_guard lock(mutex_);
@@ -443,7 +473,7 @@ public:
 				overflow = true;
 			} else {
 				want_key_ = false;
-				queue_.push_back({unit, reinterpret_cast<const unsigned char *>(unit->data()), unit->size(), SteadyClock::now()});
+				queue_.push_back({unit, reinterpret_cast<const unsigned char *>(unit->data()), unit->size(), at});
 				scheduler_->triggerEvent(event_, this);
 			}
 		}
@@ -465,7 +495,9 @@ public:
 		users_++;
 		if (joined_) return camera::request_key();
 		if (auto error = camera::add_sink(this)) {
+			// A client that waits for pictures that do not come is closed, as when the stream ends.
 			log::info("rtsp: no camera video for the clients: {}", *error);
+			if (end_clients) end_clients();
 			return;
 		}
 		joined_ = true;
@@ -485,6 +517,7 @@ public:
 
 protected:
 	void restart() override { want_key_ = true; }
+	void ask_key() override { loop::post([] { camera::request_key(); }); }
 
 private:
 	bool want_key_ = true;
@@ -945,7 +978,8 @@ public:
 	{
 		// Without its session a client would wait on its connection for good: the connection is shut down, and the
 		// client connects again.
-		for (auto &[socket, channels] : camera_channels_) ::shutdown(socket, SHUT_RDWR);
+		for (auto &[socket, client] : camera_channels_)
+			if (!client.peer.empty() && peer_of(socket) == client.peer) ::shutdown(socket, SHUT_RDWR);
 		camera_channels_.clear();
 		if (!camera_session_) return;
 		deleteServerMediaSession(camera_session_);
@@ -964,13 +998,20 @@ public:
 	// stream's lag.
 	void video_started(int socket, unsigned char channel, bool camera)
 	{
-		if (camera) camera_channels_[socket].insert(channel);
-		else video_channels_[socket].insert(channel);
+		if (camera) {
+			auto &client = camera_channels_[socket];
+			if (client.channels.empty()) client.peer = peer_of(socket);
+			client.channels.insert(channel);
+			camera_played_ = true;
+		} else {
+			video_channels_[socket].insert(channel);
+		}
 	}
 	// RTSP thread: a track stopped streaming over the socket (TEARDOWN, or the end of the connection).
 	void stream_removed(int socket, unsigned char channel)
 	{
-		if (auto c = camera_channels_.find(socket); c != camera_channels_.end() && c->second.erase(channel) && c->second.empty())
+		if (auto c = camera_channels_.find(socket);
+		    c != camera_channels_.end() && c->second.channels.erase(channel) && c->second.channels.empty())
 			camera_channels_.erase(c);
 		auto it = video_channels_.find(socket);
 		if (it == video_channels_.end() || !it->second.erase(channel) || !it->second.empty()) return;
@@ -1025,12 +1066,15 @@ private:
 				if (camera_feed.active()) return {true, {}};
 				return {false, camera::h264_unavailable()};
 			});
-			if (!state || !state->unavailable.empty()) {
-				if (state) log::info("rtsp: no camera stream: {}", state->unavailable);
-				if (!state || !state->active) drop_camera();
+			if (!state) return (*done)(data, nullptr);
+			if (!state->unavailable.empty()) {
+				log::info("rtsp: no camera stream: {}", state->unavailable);
+				if (!state->active) drop_camera();
 				return (*done)(data, nullptr);
 			}
-			if (!state->active && camera_session_) {
+			// A session that a client described a moment ago is kept for its SETUP (which looks up first too): its
+			// description is cached, and a client that joins later needs no second source to make one.
+			if (!state->active && camera_session_ && (camera_played_ || SteadyClock::now() - camera_made_ > 10s)) {
 				removeServerMediaSession(camera_session_);
 				camera_session_ = nullptr;
 			}
@@ -1039,6 +1083,8 @@ private:
 			camera_session_ = ServerMediaSession::createNew(envir(), camera_name, "NanoKVM", "NanoKVM USB camera");
 			camera_session_->addSubsession(Subsession::createNew(envir(), Codec::h264, true));
 			addServerMediaSession(camera_session_);
+			camera_played_ = false;
+			camera_made_ = SteadyClock::now();
 		}
 		(*done)(data, camera_session_);
 	}
@@ -1063,7 +1109,14 @@ private:
 	bool audio_ = false;
 	std::map<int, unsigned> backlogs_;  // output queues of the clients receiving the video
 	std::map<int, std::set<unsigned char>> video_channels_;  // video channels of each client's connection
-	std::map<int, std::set<unsigned char>> camera_channels_;  // the same for /camera
+	// The same for /camera, with the client's address: the connection is shut down only while the number is still its.
+	struct CameraClient {
+		std::set<unsigned char> channels;
+		std::string peer;
+	};
+	std::map<int, CameraClient> camera_channels_;
+	bool camera_played_ = false;  // a client played the camera session
+	SteadyClock::time_point camera_made_{};
 
 	void update_least()
 	{

@@ -6,7 +6,9 @@
 
 #include "http/router.hpp"
 
+#include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 
@@ -20,6 +22,28 @@ std::optional<Microphone> microphone();
 
 // Ends the capture and its viewers (shutdown).
 void stop();
+
+// A reader of the camera's H.264 other than the page (RTSP): the access units the page's viewers get, the camera's own
+// or the watermark chain's (never the camera's picture without the watermark while one is on). Loop thread.
+struct Sink {
+	virtual ~Sink() = default;
+	// The running capture's SPS and PPS (Annex B), once when the reader joins a capture that has shown them.
+	virtual void parameter_sets(std::shared_ptr<const std::string> sets) = 0;
+	// An access unit (Annex B) and its capture time, from a key frame on; that first one carries the SPS and PPS. After a
+	// lost unit or a capture restart the next one is a key frame again.
+	virtual void unit(std::shared_ptr<const std::string> unit, std::int64_t us, bool key) = 0;
+	// The reader is no longer fed: the stream took other parameter sets (another size or profile) or the capture
+	// stopped for good (no camera, MJPEG chosen, a failure). It may be added again.
+	virtual void ended() = 0;
+};
+// Why a reader gets no H.264 now (no camera; MJPEG chosen with the watermark off); empty when it does.
+std::string h264_unavailable();
+// Adds a reader and starts the capture if none runs; the reason when it gets no H.264.
+std::optional<std::string> add_sink(Sink *sink);
+void remove_sink(Sink *sink);
+// A key frame for a reader that waits for one: at once from the watermark chain; the camera's own H.264 cannot be
+// asked for one and sends one every GOP.
+void request_key();
 
 // Holds the camera closed for a USB gadget or role change: returns once no capture is open, opening or closing,
 // and none opens until the returned function is called. Not on the loop thread.

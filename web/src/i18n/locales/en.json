@@ -3182,6 +3182,8 @@
         "save": "Save",
         "link": "Address",
         "linkHint": "In OBS: Sources, Media Source, clear \"Local File\" and paste the address as the input. Every program connects over TCP.",
+        "cameraLink": "USB camera",
+        "cameraLinkHint": "The USB camera's H.264, with the watermark when it is on. With the watermark off the camera must be set to H.264, and a program that connects starts at the camera's next key frame.",
         "show": "Show password",
         "hide": "Hide password",
         "copy": "Copy address",

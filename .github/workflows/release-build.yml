@@ -253,9 +253,9 @@ jobs:
                 --markdown --title 'Build outputs' --base "$label" > "$report"
             fi
           fi
-          # How well the execution profiles fit this build (pgo/README.md); nothing when the server came from the
-          # component cache.
-          python3 pgo/pgo.py fit "$OUT/server" "$OUT/modules" >> "$report" || true
+          # How well the execution profiles fit this build (pgo/README.md): the server, the kernel modules and the
+          # tools step's musl, OpenSSL and zlib-ng; nothing for a component that came from the component cache.
+          python3 pgo/pgo.py fit "$OUT/server" "$OUT/modules" "$OUT/tools" >> "$report" || true
           # Markdown code, not a command substitution.
           # shellcheck disable=SC2016
           printf 'Hashes: `outputs-sha256` artifact of [this run](%s).\n' "$RUN_URL" >> "$report"

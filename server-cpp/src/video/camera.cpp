@@ -1284,7 +1284,12 @@ void shot_taken(std::uint64_t generation, int r, std::string jpeg)
 void take_shot(Chain *ch, int quality)
 {
 	std::string jpeg;
-	int r = kvmv_camera_snapshot(append_unit, reinterpret_cast<std::uintptr_t>(&jpeg), static_cast<std::uint8_t>(quality), 500);
+	// The JPEG encoder is bound for the wait only, and gets the chain's next picture: the wait covers the time to it at
+	// the camera's rate (1.7 s at 1 fps), so that a slow camera's picture is not missed time after time. The H.264
+	// unit of that picture is read right after.
+	auto wait = std::clamp<std::uint32_t>(1500 / ch->fps + 200, 500, 2500);
+	int r = kvmv_camera_snapshot(append_unit, reinterpret_cast<std::uintptr_t>(&jpeg), static_cast<std::uint8_t>(quality),
+	                             static_cast<std::uint16_t>(wait));
 	loop::post([g = ch->generation, r, jpeg = std::move(jpeg)]() mutable { shot_taken(g, r, std::move(jpeg)); });
 }
 
@@ -1322,6 +1327,9 @@ void deliver_unit(std::uint64_t generation, const std::string &unit, std::int64_
 
 void readable()
 {
+	// A change of the watermark is applied on another thread (the count is odd meanwhile): what is read from here on
+	// answers a waiting picture only if none began or ended since.
+	std::uint64_t watermark_changes = watermark::changes();
 	if (!engine.capture || !mode_holds()) return;
 	Capture &c = *engine.capture;
 	bool h264 = c.format.codec == "h264";
@@ -1364,19 +1372,23 @@ void readable()
 	if (c.chain) {
 		if (!c.pipe) return;
 		// A picture waits for the chain's JPEG: the camera's own picture has no watermark.
-		if (!shots.empty() && settled && !engine.shot_asked) {
+		if (!shots.empty() && settled && !engine.shot_asked && watermark_changes % 2 == 0 &&
+		    watermark::changes() == watermark_changes) {
 			// For the oldest waiting picture and those of its quality; the others get the next JPEG.
 			engine.shot_asked = true;
 			engine.shot_batch.clear();
 			for (const auto &s : shots)
 				if (s.quality == shots.front().quality) engine.shot_batch.push_back(s.id);
-			engine.shot_changes = watermark::changes();
+			engine.shot_changes = watermark_changes;
 			c.pipe->shot_quality = shots.front().quality;
 		}
 		c.pipe->offer(std::move(latest), latest_us);
 		return;
 	}
-	if (!shots.empty() && settled && jpeg_complete(latest))
+	// The camera's own picture has no watermark: it answers only while none is on and none is being put on. Else the
+	// pictures keep waiting (the capture restarts through the chain).
+	if (!shots.empty() && settled && jpeg_complete(latest) && watermark_changes % 2 == 0 &&
+	    watermark::changes() == watermark_changes && !watermark::active())
 		if (auto p = picture_of(latest, false)) resolve_shots(*p, {});
 	for (const auto &client : clients)
 		if (!client->gone()) client->offer(latest);
@@ -1756,21 +1768,29 @@ void remove_sink(Sink *sink)
 
 void request_key() { ask_key(); }
 
-std::uint64_t snapshot(int quality, std::chrono::milliseconds timeout, std::function<void(Picture, std::string)> done)
+std::uint64_t snapshot(int quality, std::chrono::steady_clock::time_point deadline,
+                       std::shared_ptr<const std::atomic<bool>> given_up, std::function<void(Picture, std::string)> done)
 {
+	// The caller left, or its time ran out, while the request waited for this thread: no camera is started for it.
+	if (given_up && given_up->load()) return 0;
+	auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
+	const char *late_message = "no picture from the camera in time";
+	if (left <= 0ms) {
+		done({}, late_message);
+		return 0;
+	}
 	if (auto why = snapshot_unavailable(); !why.empty()) {
 		done({}, why);
 		return 0;
 	}
 	std::uint64_t id = ++shot_count;
 	shots.push_back({id, std::clamp(quality, 20, 99), std::move(done)});
-	loop::after(timeout, [id, timeout] {
+	loop::after(left, [id, late_message] {
 		auto it = std::ranges::find_if(shots, [id](const Shot &s) { return s.id == id; });
 		if (it == shots.end()) return;
 		auto late = std::move(*it);
 		shots.erase(it);
-		auto seconds = std::chrono::duration_cast<std::chrono::milliseconds>(timeout).count() / 1000.0;
-		late.done({}, !engine.error.empty() ? engine.error : "no picture from the camera within " + std::format("{:g}", seconds) + " s");
+		late.done({}, !engine.error.empty() ? engine.error : late_message);
 		linger();
 	});
 	start();

@@ -364,15 +364,19 @@ mcp::Devices &mcp_devices()
 			auto done = std::make_shared<std::promise<std::pair<video::camera::Picture, std::string>>>();
 			auto future = done->get_future();
 			auto id = std::make_shared<std::uint64_t>(0);  // loop thread
-			loop::post([done, id, quality, timeout_ms] {
-				*id = video::camera::snapshot(quality, std::chrono::milliseconds(timeout_ms), [done](video::camera::Picture p, std::string e) {
+			// The caller's time counts from here, the wait for the loop thread included; left: the call stopped.
+			auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
+			auto left = std::make_shared<std::atomic<bool>>(cancelled && cancelled());
+			loop::post([done, id, left, quality, deadline] {
+				*id = video::camera::snapshot(quality, deadline, left, [done](video::camera::Picture p, std::string e) {
 					done->set_value({std::move(p), std::move(e)});
 				});
 			});
-			// A stopped call takes its request off the camera: an idle camera is not started for it, and no picture
-			// is taken for it.
+			// A stopped call starts no camera (a request that has not reached the loop thread sees left) and takes
+			// its request off the camera: no picture is taken for it.
 			auto stopped = [&] {
 				if (!(cancelled && cancelled()) && !loop::stopping()) return false;
+				left->store(true);
 				loop::post([id] {
 					if (*id) video::camera::cancel_snapshot(*id);
 				});

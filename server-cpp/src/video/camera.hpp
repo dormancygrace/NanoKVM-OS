@@ -6,6 +6,7 @@
 
 #include "http/router.hpp"
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <functional>
@@ -61,15 +62,17 @@ void request_key();
 // One picture of the camera, as its viewers see it: the camera's own JPEG, or with the watermark on a JPEG of the
 // chain's picture (mirrored, watermarked) at quality 20..99. Opens the capture if none runs (waiting about a second
 // for the exposure) and stops it a little after. done gets the picture, or why there is none: no camera, the camera
-// sending its own H.264 with the watermark off, no picture within timeout. Returns the request's number for
-// cancel_snapshot, 0 when done was already called. A cancelled request never calls done, and a camera that was started
-// for it alone stops without taking a picture. Loop thread.
+// sending its own H.264 with the watermark off, no picture by deadline. given_up: set by a caller that left; a
+// request that reaches this thread after that, or after deadline, starts no camera (done is not called for one that
+// left). Returns the request's number for cancel_snapshot, 0 when there is nothing to cancel. A cancelled request
+// never calls done, and a camera that was started for it alone stops without taking a picture. Loop thread.
 struct Picture {
 	std::string jpeg;
 	int width = 0, height = 0;
 	bool mirrored = false;
 };
-std::uint64_t snapshot(int quality, std::chrono::milliseconds timeout, std::function<void(Picture, std::string)> done);
+std::uint64_t snapshot(int quality, std::chrono::steady_clock::time_point deadline,
+                       std::shared_ptr<const std::atomic<bool>> given_up, std::function<void(Picture, std::string)> done);
 void cancel_snapshot(std::uint64_t id);
 
 // Holds the camera closed for a USB gadget or role change: returns once no capture is open, opening or closing,

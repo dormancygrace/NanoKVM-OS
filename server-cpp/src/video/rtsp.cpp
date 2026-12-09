@@ -268,6 +268,7 @@ public:
 	{
 		{
 			std::lock_guard lock(mutex_);
+			if (std::find(readers_.begin(), readers_.end(), source) == readers_.end()) readers_.push_back(source);
 			if (source_ == source) return;
 			auto at = [this](FrameSource *s) { return std::find(sources_.begin(), sources_.end(), s); };
 			if (source_ && at(source) < at(source_)) return;
@@ -282,8 +283,13 @@ public:
 		{
 			std::lock_guard lock(mutex_);
 			std::erase(sources_, source);
+			std::erase(readers_, source);
 			if (source_ != source) return;
-			source_ = sources_.empty() ? nullptr : sources_.back();
+			// Back to the newest source that has read. One that never did (made for a description that another
+			// source's reading answers) gets none: it takes them when it reads.
+			source_ = nullptr;
+			for (auto it = sources_.rbegin(); it != sources_.rend() && !source_; ++it)
+				if (std::find(readers_.begin(), readers_.end(), *it) != readers_.end()) source_ = *it;
 			if (!source_) return;
 			queue_.clear();
 			restart();
@@ -315,7 +321,8 @@ protected:
 	TaskScheduler *scheduler_ = nullptr;
 	EventTriggerId event_ = 0;
 	FrameSource *source_ = nullptr;
-	std::vector<FrameSource *> sources_;
+	std::vector<FrameSource *> sources_;  // in the order they were made
+	std::vector<FrameSource *> readers_;  // those of them that have asked for a picture
 	std::deque<Picture> queue_;
 };
 
@@ -535,7 +542,14 @@ public:
 
 protected:
 	void restart() override { want_key_ = true; }
-	void ask_key() override { loop::post([] { camera::request_key(); }); }
+	// Another source takes the pictures: it gets the running capture's parameter sets first (a camera's own H.264
+	// may send them at its start only, and a session description is made from them), then a key frame.
+	void ask_key() override
+	{
+		loop::post([this] {
+			if (joined_) camera::resume_sink(this);
+		});
+	}
 
 private:
 	bool want_key_ = true;

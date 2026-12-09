@@ -417,6 +417,7 @@ struct Capture {
 	Format format;
 	std::string error;
 	bool chain = false;
+	bool skipped = false;  // not opened: nothing waited for it any more when its turn came
 	std::shared_ptr<Chain> pipe;
 };
 
@@ -494,10 +495,13 @@ Capture open_capture(const std::string &node, Format want, bool chain)
 	if (rate_set)
 		f.fps = (parm.parm.capture.timeperframe.denominator + parm.parm.capture.timeperframe.numerator / 2) /
 		        parm.parm.capture.timeperframe.numerator;
-	// The chain's encoder and the pixel budget it shares with the HDMI capture are set for this rate.
-	if (chain && (!rate_set || f.fps < 1 || f.fps > chain_max_fps)) {
+	// The chain's encoder and the pixel budget it shares with the HDMI capture are set for this rate. Slower than one
+	// picture a second is refused, by the interval itself (two seconds a picture would round to 1 fps): the waits
+	// for the chain's pictures are sized for 1 fps and up.
+	if (chain && (!rate_set || parm.parm.capture.timeperframe.numerator > parm.parm.capture.timeperframe.denominator ||
+	              f.fps < 1 || f.fps > chain_max_fps)) {
 		errno = 0;
-		return fail("with the watermark on, the camera must run at up to " + std::to_string(chain_max_fps) + " fps");
+		return fail("with the watermark on, the camera must run at 1 to " + std::to_string(chain_max_fps) + " fps");
 	}
 	c.format = f;
 	v4l2_requestbuffers rb{};
@@ -631,6 +635,9 @@ struct {
 	std::string profile, sps, pps;
 	std::uint32_t sequence = 0;
 	bool have_sequence = false;
+	// The capture that is waiting to open is still wanted; cleared when its last viewer or picture request leaves, so
+	// that the camera is not started for nobody.
+	std::shared_ptr<std::atomic<bool>> open_wanted;
 	int held = 0;
 	std::vector<std::function<void()>> idle;
 } engine;
@@ -650,6 +657,7 @@ void halt();
 // The capture stops a little after its last reader, so that one that comes back at once finds it running.
 void linger()
 {
+	if (engine.opening && engine.open_wanted && !watched()) engine.open_wanted->store(false);
 	loop::after(3s, [] {
 		if (!watched()) halt();
 	});
@@ -1397,6 +1405,11 @@ void readable()
 void opened(const std::shared_ptr<Capture> &c, std::uint64_t generation)
 {
 	engine.opening = false;
+	// Nothing waited for it when it was to open: the camera was left alone. Whoever came since gets a new capture.
+	if (c->skipped) {
+		if (watched()) return start();
+		return settle();
+	}
 	if (!c->error.empty()) {
 		log::warn("USB camera: {}", c->error);
 		engine.error = c->error;
@@ -1460,6 +1473,8 @@ void opened(const std::shared_ptr<Capture> &c, std::uint64_t generation)
 // holds the camera (its end starts it).
 void start()
 {
+	// A capture waiting to open is wanted again by whoever asks now.
+	if (engine.opening && engine.open_wanted && watched()) engine.open_wanted->store(true);
 	if (engine.held || !watched() || engine.capture || engine.opening || engine.closing || engine.chain_closing) return;
 	auto device = find_device();
 	if (!device) {
@@ -1475,8 +1490,11 @@ void start()
 	}
 	engine.opening = true;
 	std::uint64_t g = ++engine.generation;
-	loop::blocking([node = device->node, want = wanted(), g, chain] {
-		auto c = std::make_shared<Capture>(open_capture(node, want, chain));
+	engine.open_wanted = std::make_shared<std::atomic<bool>>(true);
+	loop::blocking([node = device->node, want = wanted(), g, chain, wanted = engine.open_wanted] {
+		auto c = std::make_shared<Capture>();
+		if (wanted->load()) *c = open_capture(node, want, chain);
+		else c->skipped = true;
 		loop::post([c, g] { opened(c, g); });
 	});
 }
@@ -1767,6 +1785,16 @@ void remove_sink(Sink *sink)
 }
 
 void request_key() { ask_key(); }
+
+void resume_sink(Sink *sink)
+{
+	auto e = std::ranges::find_if(sinks, [sink](const SinkEntry &s) { return s.sink == sink; });
+	if (e == sinks.end()) return;
+	e->key_wanted = true;
+	if (engine.capture && sends_h264(*engine.capture) && !engine.sps.empty() && !engine.pps.empty())
+		sink->parameter_sets(std::make_shared<const std::string>(engine.sps + engine.pps));
+	ask_key();
+}
 
 std::uint64_t snapshot(int quality, std::chrono::steady_clock::time_point deadline,
                        std::shared_ptr<const std::atomic<bool>> given_up, std::function<void(Picture, std::string)> done)

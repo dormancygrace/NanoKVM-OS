@@ -9,7 +9,7 @@
 # On the NanoKVM's helper disk this file is NanoKVM-Sensors-Setup-Linux.sh.
 # POSIX sh (dash, busybox ash); no other program than the usual tools of a
 # Linux system (stty, dd, ip, and curl or wget for the USB network).
-VERSION=1.0.0
+VERSION=1.0.1
 
 SYS=${NANOKVM_SENSORS_SYS:-/sys}
 PROC=${NANOKVM_SENSORS_PROC:-/proc}

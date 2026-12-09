@@ -21,7 +21,7 @@
     <AssemblyTitle>NanoKVM computer sensors: agent and setup</AssemblyTitle>
     <Description>Sends this computer's sensors to the NanoKVM plugged into it</Description>
     <!-- The add-on's version: scripts/build-addon.py passes the recipe's. -->
-    <Version>1.0.0</Version>
+    <Version>1.0.1</Version>
     <Deterministic>true</Deterministic>
     <DebugType>none</DebugType>
     <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>

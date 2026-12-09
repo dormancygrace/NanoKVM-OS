@@ -41,6 +41,10 @@ const char *const rgn_device = "/dev/cvi-rgn";
 
 std::mutex mutex;  // the file and the native watermark
 std::atomic<bool> unapplied_flag{false};
+// apply() has run (a start without video runs none).
+std::atomic<bool> applied{false};
+// The saved watermark has blocks and is on; known once the file was read for it.
+std::atomic<bool> active_flag{false}, active_known{false};
 std::atomic<std::uint64_t> change_count{0};
 
 struct Block {
@@ -204,7 +208,10 @@ std::optional<std::string> apply()
 	std::lock_guard lock(mutex);
 	// Until this succeeds the library may have another watermark than the saved one, or none.
 	unapplied_flag = true;
+	applied = true;
 	auto [s, pictures] = load_locked();
+	active_flag = s.enabled && !s.blocks.empty();
+	active_known = true;
 	if (!s.enabled || s.blocks.empty()) {
 		kvmv_set_watermark(nullptr, nullptr, 0, 0, 0);
 		unapplied_flag = false;
@@ -272,7 +279,20 @@ void apply_at_start()
 	if (auto e = apply()) log::error("watermark not applied: {}", *e);
 }
 
-bool unapplied() { return unapplied_flag; }
+bool unapplied() { return unapplied_flag || (!applied && active()); }
+bool active()
+{
+	// Before the first apply the file says.
+	if (!active_known) {
+		std::lock_guard lock(mutex);
+		if (!active_known) {
+			auto [s, _] = load_locked();
+			active_flag = s.enabled && !s.blocks.empty();
+			active_known = true;
+		}
+	}
+	return active_flag;
+}
 std::uint64_t changes() { return change_count; }
 
 void add_routes(http::Router &router)

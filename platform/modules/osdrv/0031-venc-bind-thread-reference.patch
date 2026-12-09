@@ -1,0 +1,37 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] interdrv: cvi_vc_drv: hold the VENC bind thread until it is stopped
+
+A VENC channel bound to a source (VPSS) gets a kernel thread that takes
+the source's frames. Stopping the channel clears bChnEnable, wakes the
+thread and calls kthread_stop on it. The thread checks bChnEnable and
+returns by itself, so it can exit and be released before kthread_stop
+takes its reference: kthread_stop then works on a freed task, and every
+stop of a bound channel warned in __put_task_struct_rcu_cb.
+
+The channel now holds a reference to the thread from its creation and
+drops it after kthread_stop, which waits for a thread that has already
+returned without touching freed memory. (kthread_stop_put does the same
+but is not exported by the trimmed kernel.)
+---
+--- a/interdrv/cvi_vc_drv/module/src/cvi_venc.c
++++ b/interdrv/cvi_vc_drv/module/src/cvi_venc.c
+@@ -3127,6 +3127,10 @@
+ 				pVbCtx->thread = NULL;
+ 				return CVI_FAILURE;
+ 			}
++			/* Both handlers return by themselves once the channel is
++			 * disabled or unbound, which can be before kthread_stop
++			 * reaches them: keep the task until it is stopped. */
++			get_task_struct(pVbCtx->thread);
+ 			if (sched_setattr_nocheck(pVbCtx->thread, &param))				pr_warn("NanoKVM codec: failed to set worker RT priority\n");
+ 			SEMA_POST(&pChnVars->sem_send);
+ 		}
+@@ -3164,7 +3168,8 @@
+ 		SEMA_POST(&pChnVars->sem_release);
+ 		pChnHandle->bChnEnable = CVI_FALSE;
+ 		SEMA_POST(&pVbCtx->vb_jobs.sem);
+ 		kthread_stop(pVbCtx->thread);
++		put_task_struct(pVbCtx->thread);
+ 		pVbCtx->thread = NULL;
+ 		pVbCtx->currBindMode = CVI_FALSE;
+ 		SEMA_POST(&pChnVars->sem_send);

@@ -104,7 +104,7 @@ export const Camera = () => {
     return () => {
       live = false;
     };
-  }, [present, summary?.name, summary?.formatRevision]);
+  }, [present, summary?.name, summary?.formatRevision, summary?.watermark]);
 
   const apply = useCallback(
     async (request: () => Promise<{ code: number; msg: string; data: CameraDetails }>) => {
@@ -174,6 +174,9 @@ export const Camera = () => {
 
   const locked = !isAdmin || busy;
   const settingsLocked = locked || Object.keys(ahead).length > 0;
+  // With the watermark on, the device mirrors the picture (the watermark stays
+  // readable): no flip here, and nothing to turn.
+  const deviceMirrored = details?.watermark === true;
   const control = (id: number) => details?.controls.find((c) => c.id === id && !c.inactive);
   const view = (id: number) => {
     const c = control(id);
@@ -195,13 +198,15 @@ export const Camera = () => {
           />
         )}
         {summary.audio && <Listen />}
-        <ToolButton
-          label={t('camera.mirror')}
-          pressed={mirrored}
-          onClick={() => setMirrored(!mirrored)}
-        >
-          <FlipHorizontal2Icon size={16} />
-        </ToolButton>
+        {!deviceMirrored && (
+          <ToolButton
+            label={t('camera.mirror')}
+            pressed={mirrored}
+            onClick={() => setMirrored(!mirrored)}
+          >
+            <FlipHorizontal2Icon size={16} />
+          </ToolButton>
+        )}
         <ToolButton label={t('camera.settings')} pressed={panel} onClick={() => setPanel(!panel)}>
           <SlidersHorizontalIcon size={16} />
         </ToolButton>
@@ -212,12 +217,12 @@ export const Camera = () => {
         </div>
       )}
       <div className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row">
-        <CameraPicture format={details?.format} mirrored={mirrored}>
+        <CameraPicture format={details?.format} mirrored={mirrored && !deviceMirrored}>
           <ViewPad
             pan={view(PAN)}
             tilt={view(TILT)}
             zoom={view(ZOOM)}
-            mirrored={mirrored}
+            mirrored={mirrored || deviceMirrored}
             disabled={locked}
             onChange={setView}
           />

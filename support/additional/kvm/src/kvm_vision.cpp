@@ -2484,3 +2484,58 @@ uint8_t kvmv_hdmi_signal_active()
     uint8_t active = __atomic_load_n(&hdmi_signal_active, __ATOMIC_ACQUIRE);
     return enabled != 0 && active != 0 ? 1 : 0;
 }
+
+// The camera chain holds the media system the capture also uses: open and
+// close under vi_mutex like the capture's own start and stop.
+int kvmv_camera_open(const uint8_t *jpeg, uint32_t size, uint16_t width, uint16_t height,
+    uint16_t kbps, uint8_t fps, uint8_t mirror)
+{
+    pthread_mutex_lock(&vi_mutex);
+    const int result = mmf_camera_open(jpeg, size, width, height, kbps, fps, mirror != 0);
+    pthread_mutex_unlock(&vi_mutex);
+    return result;
+}
+
+int kvmv_camera_push(const uint8_t *jpeg, uint32_t size, uint64_t pts_us)
+{
+    return mmf_camera_push(jpeg, size, pts_us, 1000);
+}
+
+int kvmv_camera_read(kvmv_video_sink sink, uintptr_t context, uint16_t timeout_ms, uint64_t *pts_us)
+{
+    if (!sink) return IMG_VENC_ERROR;
+    mmf_stream_t stream = {};
+    const int popped = mmf_camera_pop(&stream, pts_us, timeout_ms);
+    if (popped == -EAGAIN) return IMG_NOT_EXIST;
+    if (popped == -EPERM) return KVMV_CAMERA_NO_WATERMARK;
+    if (popped != 0) return IMG_VENC_ERROR;
+    uint32_t total = 0;
+    bool key = false;
+    for (int i = 0; i < stream.count; ++i) {
+        total += (uint32_t)stream.data_size[i];
+        key = key || annexb_picture_type(stream.data[i], stream.data_size[i], VENC_H264) == 1;
+    }
+    uint32_t offset = 0;
+    for (int i = 0; i < stream.count; ++i) {
+        if (sink(context, stream.data[i], (uint32_t)stream.data_size[i], offset, total) != 0) {
+            mmf_camera_free();
+            return IMG_BUFFER_FULL;
+        }
+        offset += (uint32_t)stream.data_size[i];
+    }
+    mmf_camera_free();
+    return key ? IMG_H264_TYPE_IF : IMG_H264_TYPE_PF;
+}
+
+int kvmv_camera_idr(void)
+{
+    return mmf_camera_request_idr();
+}
+
+int kvmv_camera_close(void)
+{
+    pthread_mutex_lock(&vi_mutex);
+    const int result = mmf_camera_close();
+    pthread_mutex_unlock(&vi_mutex);
+    return result;
+}

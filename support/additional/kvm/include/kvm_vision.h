@@ -154,6 +154,25 @@ int kvmv_read_bgr_planar(uint16_t width, uint16_t height, uint8_t *out, uint32_t
    the JPEG stream read, and their encoders, are not touched. */
 int kvmv_read_bgr_scaled(uint16_t width, uint16_t height, uint8_t *out, uint32_t size);
 
+/* A USB camera's MJPEG pictures to H.264 through the hardware: decoded,
+   scaled to width x height, mirrored when asked and watermarked (the
+   watermark of kvmv_set_watermark), encoded at kbps and fps. The first
+   picture sets the input size; pictures must be baseline 4:2:0 JPEG at most
+   2560x1440. open: 0, -EINVAL for a picture or parameters the chain does not
+   take, -EBUSY, -EIO. push: 0, -EINVAL (another size or sampling), -EAGAIN
+   (the decoder is full), -EIO. read passes one access unit to sink like the
+   video readers: 3 key frame, 4 delta frame, -1 none within timeout_ms, -2
+   encoder error, -3 the sink refused it, KVMV_CAMERA_NO_WATERMARK when the
+   watermark is not on it (open the chain again). push and read run on two
+   threads between open and close; stop them before close. */
+#define KVMV_CAMERA_NO_WATERMARK -9
+int kvmv_camera_open(const uint8_t *jpeg, uint32_t size, uint16_t width, uint16_t height,
+    uint16_t kbps, uint8_t fps, uint8_t mirror);
+int kvmv_camera_push(const uint8_t *jpeg, uint32_t size, uint64_t pts_us);
+int kvmv_camera_read(kvmv_video_sink sink, uintptr_t context, uint16_t timeout_ms, uint64_t *pts_us);
+int kvmv_camera_idr(void);
+int kvmv_camera_close(void);
+
 #ifdef __cplusplus
 }
 #endif

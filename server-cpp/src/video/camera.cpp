@@ -9,6 +9,9 @@
 #include "http/server.hpp"
 #include "http/websocket.hpp"
 #include "video/rtc_common.hpp"
+#include "video/watermark.hpp"
+
+#include <kvm_vision.h>
 
 #include <glaze/glaze.hpp>
 #include <rtc/rtc.hpp>
@@ -19,6 +22,7 @@
 #include <chrono>
 #include <cctype>
 #include <climits>
+#include <condition_variable>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -34,6 +38,7 @@
 #include <sound/asound.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <thread>
 #include <unistd.h>
 #include <vector>
 
@@ -283,22 +288,35 @@ std::uint32_t pick_fps(const Size &s, std::uint32_t want)
 	return s.fps.back();
 }
 
+// A picture size the watermark chain takes: the hardware decodes the camera's picture and encodes it at the same size,
+// through a VPSS device whose one scaler is at most 1920 wide (kvmv_camera_open).
+bool chain_fits(const Size &s)
+{
+	return s.width >= 64 && s.height >= 64 && s.width <= 1920 && s.height <= 1080 && !(s.width & 1) && !(s.height & 1);
+}
+
 // What a camera is asked for: the wanted codec if it sends it (else the first of codecs[] it sends), the wanted size
 // if it has it at that codec (at the wanted rate or the next lower one), else its largest, at up to 30 fps. The
-// sizes are that codec's. Nothing when the camera sends none of codecs[].
+// sizes are that codec's. Nothing when the camera sends none of codecs[]. For the watermark chain (chain): MJPEG
+// only, at the sizes it takes; nothing without them.
 struct Choice {
 	Format format;
 	std::vector<std::string> codecs;
 	std::vector<Size> sizes;
 };
 
-std::optional<Choice> choose(int fd, const Format &want)
+std::optional<Choice> choose(int fd, const Format &want, bool chain)
 {
 	Choice c;
 	c.codecs = offered(fd);
+	if (chain) {
+		if (std::find(c.codecs.begin(), c.codecs.end(), "mjpeg") == c.codecs.end()) return std::nullopt;
+		c.codecs = {"mjpeg"};
+	}
 	if (c.codecs.empty()) return std::nullopt;
 	std::string codec = std::find(c.codecs.begin(), c.codecs.end(), want.codec) != c.codecs.end() ? want.codec : c.codecs.front();
 	c.sizes = sizes_of(fd, pixel_format_of(codec));
+	if (chain) std::erase_if(c.sizes, [](const Size &s) { return !chain_fits(s); });
 	if (c.sizes.empty()) return std::nullopt;
 	c.format = {c.sizes.front().width, c.sizes.front().height, pick_fps(c.sizes.front(), 30), codec};
 	for (const auto &s : c.sizes)
@@ -341,18 +359,54 @@ bool save_wanted(const Format &f)
 	return true;
 }
 
+// --- the watermark chain ---
+
+// With the watermark on, the camera's MJPEG pictures go through the hardware (kvmv_camera_*: decoded, mirrored as the
+// page shows the camera by default, watermarked, encoded to H.264) and the viewers get that H.264; nothing of the
+// camera's own leaves. Two threads of its own, as a push can wait a second for the decoder: the pusher opens the chain
+// with the first picture it takes and then feeds it the newest picture (an older one waiting is dropped), the reader
+// takes the encoded access units and posts them to the loop with the capture's generation. Stopped and closed on a
+// pool thread.
+struct Chain {
+	std::uint32_t width = 0, height = 0, fps = 0;
+	std::uint64_t generation = 0;
+	std::mutex mutex;
+	std::condition_variable wake;
+	std::string next;  // the newest picture not yet pushed
+	std::int64_t next_us = 0;
+	bool open = false;  // the pusher opened the chain (under mutex)
+	std::atomic<bool> stopping{false};
+	std::thread pusher, reader;
+
+	void offer(std::string jpeg, std::int64_t us)
+	{
+		{
+			std::lock_guard lock(mutex);
+			next = std::move(jpeg);
+			next_us = us;
+		}
+		wake.notify_one();
+	}
+};
+
 // --- capture (opened and closed on a pool thread: the ioctls are USB control transfers) ---
 
 struct Buffer {
 	void *data = MAP_FAILED;
 	std::size_t length = 0;
 };
+// chain: the capture is for the watermark chain (MJPEG, run through pipe once it runs).
 struct Capture {
 	int fd = -1;
 	std::vector<Buffer> buffers;
 	Format format;
 	std::string error;
+	bool chain = false;
+	std::shared_ptr<Chain> pipe;
 };
+
+// What the viewers of a capture get: H.264 over WebRTC (the camera's own or the chain's), or MJPEG pictures.
+bool sends_h264(const Capture &c) { return c.chain || c.format.codec == "h264"; }
 
 void close_capture(Capture &c)
 {
@@ -385,9 +439,10 @@ void reapply_view(int fd)
 	}
 }
 
-Capture open_capture(const std::string &node, Format want)
+Capture open_capture(const std::string &node, Format want, bool chain)
 {
 	Capture c;
+	c.chain = chain;
 	auto fail = [&c](std::string why) {
 		c.error = why + (errno ? std::string(": ") + std::strerror(errno) : std::string());
 		close_capture(c);
@@ -396,10 +451,11 @@ Capture open_capture(const std::string &node, Format want)
 	errno = 0;
 	c.fd = ::open(node.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
 	if (c.fd < 0) return fail("cannot open " + node);
-	auto choice = choose(c.fd, want);
+	auto choice = choose(c.fd, want, chain);
 	if (!choice) {
 		errno = 0;
-		return fail("the camera sends neither H.264 nor MJPEG");
+		return fail(chain ? "with the watermark on, the camera must send MJPEG at up to 1920x1080"
+		                  : "the camera sends neither H.264 nor MJPEG");
 	}
 	Format f = choice->format;
 	std::uint32_t pixel_format = pixel_format_of(f.codec);
@@ -502,6 +558,9 @@ void schedule_write_check()
 	});
 }
 
+// Counts format changes, so that open pages read the format again.
+std::atomic<std::uint64_t> format_revision{0};
+
 struct Viewer;
 // The WebRTC viewers that are connected and take the H.264 stream, and those that have offered and are not yet
 // connected (their answer waits for the capture's profile).
@@ -515,11 +574,14 @@ bool watched() { return !clients.empty() || !viewers.empty() || !waiting.empty()
 // profile-level-id of the running capture's SPS (answers wait for it); sps and pps its last parameter sets with their
 // start codes (a viewer that starts at an IDR without them gets them first); sequence the last buffer's (a gap is a
 // lost one). held: USB changes in progress, during which no capture opens; idle: what waits for no capture at all.
+// chain_closing: a watermark chain is being stopped (a new one cannot open before); key_asked: the last key frame asked
+// of the chain.
 struct {
 	std::optional<Capture> capture;
 	http::FdWatch watch = 0;
-	bool opening = false, closing = false;
+	bool opening = false, closing = false, chain_closing = false;
 	std::uint64_t generation = 0;
+	Clock::time_point key_asked{};
 	std::string error;
 	std::string profile, sps, pps;
 	std::uint32_t sequence = 0;
@@ -531,7 +593,7 @@ struct {
 // Runs what waits for the camera to be closed, once nothing is open, opening or closing.
 void settle()
 {
-	if (engine.capture || engine.opening || engine.closing) return;
+	if (engine.capture || engine.opening || engine.closing || engine.chain_closing) return;
 	auto waiting = std::move(engine.idle);
 	engine.idle.clear();
 	for (auto &f : waiting) f();
@@ -539,6 +601,17 @@ void settle()
 
 void start();
 void halt();
+
+// A viewer that waits for a key frame gets one at once from the watermark chain (the camera's own H.264 cannot be
+// asked for one); at most every half second.
+void ask_key()
+{
+	if (!engine.capture || !engine.capture->pipe) return;
+	auto now = Clock::now();
+	if (now - engine.key_asked < 500ms) return;
+	engine.key_asked = now;
+	kvmv_camera_idr();
+}
 
 struct Signal {
 	std::string event;
@@ -594,6 +667,7 @@ struct Viewer : http::WsHandler, std::enable_shared_from_this<Viewer> {
 		std::erase_if(waiting, [this](const auto &v) { return v.get() == this; });
 		viewers.push_back(shared_from_this());
 		start();
+		ask_key();
 	}
 
 	void finish()
@@ -811,6 +885,33 @@ void release(Capture c)
 	});
 }
 
+// The chain closes on a pool thread, apart from the camera's descriptor (it needs none of it); a new chain opens only
+// after that.
+void stop_chain(Chain &ch)
+{
+	{
+		std::lock_guard lock(ch.mutex);
+		ch.stopping = true;
+	}
+	ch.wake.notify_all();
+	if (ch.pusher.joinable()) ch.pusher.join();
+	if (ch.reader.joinable()) ch.reader.join();
+	if (ch.open) kvmv_camera_close();
+}
+
+void release_chain(std::shared_ptr<Chain> ch)
+{
+	engine.chain_closing = true;
+	loop::blocking([ch] {
+		stop_chain(*ch);
+		loop::post([] {
+			engine.chain_closing = false;
+			settle();
+			start();
+		});
+	});
+}
+
 // The watch holds a duplicate of the capture's descriptor and lws closes it later; the device stays busy for the next
 // open until it does, so the capture is closed after that.
 void halt()
@@ -825,6 +926,7 @@ void halt()
 		if (w) http::unwatch_fd(w);
 		return;
 	}
+	if (auto pipe = std::exchange(engine.capture->pipe, nullptr)) release_chain(std::move(pipe));
 	auto c = std::make_shared<Capture>(std::move(*engine.capture));
 	engine.capture.reset();
 	if (!w) return release(std::move(*c));
@@ -908,12 +1010,115 @@ Unit scan(const unsigned char *p, std::size_t n)
 	return u;
 }
 
+// The running capture is the one the watermark asks for: through the chain while one is on (and the native library
+// has it), the camera's own while none is. Otherwise it restarts and the pages read the format again. Loop thread.
+bool mode_holds()
+{
+	bool chain = watermark::active();
+	if (engine.capture && engine.capture->chain == chain && !(chain && watermark::unapplied())) return true;
+	format_revision++;
+	halt();
+	start();
+	return false;
+}
+
+// For a chain's thread: ends its capture, if it still runs, with why (empty: opens it again).
+void chain_ended(std::uint64_t generation, std::string why)
+{
+	loop::post([generation, why = std::move(why)] {
+		if (generation != engine.generation || !engine.capture) return;
+		if (!why.empty()) return fail(why);
+		halt();
+		start();
+	});
+}
+
+int chain_kbps(const Chain &ch)
+{
+	// About 0.07 bit a pixel: 4.4 Mbit/s at 1920x1080 30 fps, 1.9 at 1280x720.
+	auto kbps = std::uint64_t(ch.width) * ch.height * ch.fps * 7 / 100000;
+	return static_cast<int>(std::clamp<std::uint64_t>(kbps, 500, 8000));
+}
+
+void push_pictures(Chain *ch)
+{
+	int refused = 0;
+	for (;;) {
+		std::string jpeg;
+		std::int64_t us;
+		{
+			std::unique_lock lock(ch->mutex);
+			ch->wake.wait(lock, [ch] { return ch->stopping || !ch->next.empty(); });
+			if (ch->stopping) return;
+			jpeg.swap(ch->next);
+			us = ch->next_us;
+		}
+		auto *p = reinterpret_cast<const std::uint8_t *>(jpeg.data());
+		auto size = static_cast<std::uint32_t>(jpeg.size());
+		if (!ch->open) {
+			int r = kvmv_camera_open(p, size, static_cast<std::uint16_t>(ch->width), static_cast<std::uint16_t>(ch->height),
+			                         static_cast<std::uint16_t>(chain_kbps(*ch)), static_cast<std::uint8_t>(ch->fps), 1);
+			// A picture the camera sent incomplete is refused too; one of the next ten must do.
+			if (r == -EINVAL && ++refused < 10) continue;
+			if (r == -EINVAL) return chain_ended(ch->generation, "the hardware does not decode the camera's MJPEG (baseline 4:2:0 only)");
+			if (r != 0) return chain_ended(ch->generation, "cannot start the watermark chain (" + std::to_string(r) + ")");
+			{
+				std::lock_guard lock(ch->mutex);
+				ch->open = true;
+			}
+			ch->wake.notify_all();
+			continue;
+		}
+		// -EINVAL (an incomplete picture) and -EAGAIN (the decoder is still full) drop the picture.
+		if (kvmv_camera_push(p, size, static_cast<std::uint64_t>(us)) == -EIO)
+			return chain_ended(ch->generation, "the hardware decoder failed");
+	}
+}
+
+int append_unit(std::uintptr_t context, const std::uint8_t *data, std::uint32_t size, std::uint32_t, std::uint32_t)
+{
+	reinterpret_cast<std::string *>(context)->append(reinterpret_cast<const char *>(data), size);
+	return 0;
+}
+
+void deliver_unit(std::uint64_t generation, const std::string &unit, std::int64_t us);
+
+void read_units(Chain *ch)
+{
+	{
+		std::unique_lock lock(ch->mutex);
+		ch->wake.wait(lock, [ch] { return ch->stopping || ch->open; });
+		if (ch->stopping) return;
+	}
+	while (!ch->stopping) {
+		std::string unit;
+		std::uint64_t pts = 0;
+		int r = kvmv_camera_read(append_unit, reinterpret_cast<std::uintptr_t>(&unit), 100, &pts);
+		if (r == IMG_NOT_EXIST) continue;
+		// The watermark changed since the chain opened: a new chain puts the new one on.
+		if (r == KVMV_CAMERA_NO_WATERMARK) return chain_ended(ch->generation, {});
+		if (r != IMG_H264_TYPE_IF && r != IMG_H264_TYPE_PF) return chain_ended(ch->generation, "the hardware encoder failed");
+		loop::post([g = ch->generation, unit = std::move(unit), us = static_cast<std::int64_t>(pts)] { deliver_unit(g, unit, us); });
+	}
+}
+
+// An access unit of the chain to the viewers, as the camera's own H.264 (the encoder sends no lost units).
+void deliver_unit(std::uint64_t generation, const std::string &unit, std::int64_t us)
+{
+	if (generation != engine.generation || !engine.capture || !engine.capture->pipe || !mode_holds()) return;
+	auto *p = reinterpret_cast<const unsigned char *>(unit.data());
+	Unit u = scan(p, unit.size());
+	auto copy = viewers;
+	for (auto &v : copy) v->frame(p, unit.size(), us, u.key, u.sps, u.pps);
+}
+
 void readable()
 {
-	if (!engine.capture) return;
+	if (!engine.capture || !mode_holds()) return;
 	Capture &c = *engine.capture;
 	bool h264 = c.format.codec == "h264";
 	std::string latest;
+	std::int64_t latest_us = 0;
 	for (;;) {
 		v4l2_buffer b{};
 		b.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
@@ -940,10 +1145,15 @@ void readable()
 			}
 		} else if (good && p[0] == 0xff && p[1] == 0xd8) {
 			latest.assign(reinterpret_cast<const char *>(p), b.bytesused);
+			latest_us = std::int64_t(b.timestamp.tv_sec) * 1000000 + b.timestamp.tv_usec;
 		}
 		if (xioctl(c.fd, VIDIOC_QBUF, &b) < 0) return fail(std::string("VIDIOC_QBUF: ") + std::strerror(errno));
 	}
 	if (latest.empty()) return;
+	if (c.chain) {
+		if (c.pipe) c.pipe->offer(std::move(latest), latest_us);
+		return;
+	}
 	for (const auto &client : clients)
 		if (!client->gone()) client->offer(latest);
 }
@@ -982,10 +1192,21 @@ void opened(const std::shared_ptr<Capture> &c, std::uint64_t generation)
 	engine.have_sequence = false;
 	for (auto &v : viewers) v->key_wanted = true;  // the first frame of the new capture must be independently decodable
 	engine.capture = std::move(*c);
-	log::info("USB camera capture {}x{} at {} fps, {}", engine.capture->format.width, engine.capture->format.height,
-	          engine.capture->format.fps, engine.capture->format.codec);
+	const Format &f = engine.capture->format;
+	if (engine.capture->chain) {
+		auto ch = std::make_shared<Chain>();
+		ch->width = f.width;
+		ch->height = f.height;
+		ch->fps = std::clamp<std::uint32_t>(f.fps, 1, 60);
+		ch->generation = generation;
+		ch->pusher = std::thread(push_pictures, ch.get());
+		ch->reader = std::thread(read_units, ch.get());
+		engine.capture->pipe = std::move(ch);
+	}
+	log::info("USB camera capture {}x{} at {} fps, {}{}", f.width, f.height, f.fps, f.codec,
+	          engine.capture->chain ? " through the watermark chain" : "");
 	// The pages of the other codec reconnect with this one (they read it from the details).
-	if (engine.capture->format.codec == "h264") drop_clients();
+	if (sends_h264(*engine.capture)) drop_clients();
 	else drop_viewers();
 }
 
@@ -993,16 +1214,23 @@ void opened(const std::shared_ptr<Capture> &c, std::uint64_t generation)
 // holds the camera (its end starts it).
 void start()
 {
-	if (engine.held || !watched() || engine.capture || engine.opening || engine.closing) return;
+	if (engine.held || !watched() || engine.capture || engine.opening || engine.closing || engine.chain_closing) return;
 	auto device = find_device();
 	if (!device) {
 		engine.error = "no camera";
 		return drop_all();
 	}
+	// With the watermark on, the camera's pictures leave only through the chain, and only once the native library has
+	// the watermark.
+	bool chain = watermark::active();
+	if (chain && watermark::unapplied()) {
+		engine.error = "the watermark is not applied";
+		return drop_all();
+	}
 	engine.opening = true;
 	std::uint64_t g = ++engine.generation;
-	loop::blocking([node = device->node, want = wanted(), g] {
-		auto c = std::make_shared<Capture>(open_capture(node, want));
+	loop::blocking([node = device->node, want = wanted(), g, chain] {
+		auto c = std::make_shared<Capture>(open_capture(node, want, chain));
 		loop::post([c, g] { opened(c, g); });
 	});
 }
@@ -1151,7 +1379,8 @@ std::string set_mic_control(const std::string &card, std::uint32_t numid, long v
 
 // --- answers ---
 
-// formatRevision: counts format changes, so that open pages read the format again.
+// formatRevision: counts format changes, so that open pages read the format again. watermark: the camera's picture
+// comes through the watermark chain (H.264, mirrored by the server).
 struct Summary {
 	bool present = false;
 	std::string name;
@@ -1159,15 +1388,16 @@ struct Summary {
 	bool streaming = false;
 	std::uint64_t formatRevision = 0;
 	std::string error;
+	bool watermark = false;
 };
-std::atomic<std::uint64_t> format_revision{0};
 
 struct CodecFormats {
 	std::string codec;
 	std::vector<Size> formats;
 };
 
-// formats: the sizes of the chosen format's codec; codecs: every codec the page can play with its sizes.
+// formats: the sizes of the chosen format's codec; codecs: every codec the page can play with its sizes. With the
+// watermark on (watermark), H.264 at the camera's MJPEG sizes the chain takes.
 struct Details {
 	std::string name;
 	std::vector<CodecFormats> codecs;
@@ -1176,6 +1406,7 @@ struct Details {
 	std::vector<Control> controls;
 	std::vector<MicControl> mic;
 	std::string error;
+	bool watermark = false;
 };
 
 // The camera's formats and controls, read from a descriptor of its own (a running capture keeps streaming). Pool
@@ -1190,12 +1421,19 @@ std::optional<Details> details()
 	if (fd < 0) {
 		d.error = std::string("cannot open the camera: ") + std::strerror(errno);
 	} else {
-		if (auto choice = choose(fd, wanted())) {
+		d.watermark = watermark::active();
+		if (auto choice = choose(fd, wanted(), d.watermark)) {
 			d.format = choice->format;
 			d.formats = choice->sizes;
-			for (const auto &codec : choice->codecs) d.codecs.push_back({codec, sizes_of(fd, pixel_format_of(codec))});
+			if (d.watermark) {
+				d.format.codec = "h264";
+				d.codecs.push_back({"h264", choice->sizes});
+			} else {
+				for (const auto &codec : choice->codecs) d.codecs.push_back({codec, sizes_of(fd, pixel_format_of(codec))});
+			}
 		} else {
-			d.error = "the camera sends neither H.264 nor MJPEG";
+			d.error = d.watermark ? "with the watermark on, the camera must send MJPEG at up to 1920x1080"
+			                      : "the camera sends neither H.264 nor MJPEG";
 		}
 		d.controls = controls_of(fd);
 		::close(fd);
@@ -1257,6 +1495,7 @@ void add_routes(http::Router &router)
 			s.formatRevision = format_revision.load();
 			s.streaming = engine.capture.has_value();
 			s.error = engine.error;
+			s.watermark = watermark::active();
 		}
 		api::ok(res, s);
 	}));
@@ -1268,7 +1507,8 @@ void add_routes(http::Router &router)
 	router.add("GET", "/api/camera/mjpeg", auth::guarded([](http::Request &req, http::Response &res) {
 		if (!find_device()) return api::err(res, -2, "no camera");
 		// A capture of the other codec keeps running for its viewers; one that starts for this page drops them.
-		if (engine.capture && engine.capture->format.codec != "mjpeg") return api::err(res, -4, "the camera sends H.264");
+		if (watermark::active() || (engine.capture && sends_h264(*engine.capture)))
+			return api::err(res, -4, "the camera sends H.264");
 		auto client = std::make_shared<Client>();
 		client->stream = std::make_shared<http::Stream>();
 		client->stream->endless = true;
@@ -1295,7 +1535,7 @@ void add_routes(http::Router &router)
 			res.text(409, "no camera");
 			return nullptr;
 		}
-		if (engine.capture && engine.capture->format.codec != "h264") {
+		if (!watermark::active() && engine.capture && !sends_h264(*engine.capture)) {
 			res.text(409, "the camera sends MJPEG");
 			return nullptr;
 		}

@@ -1,17 +1,15 @@
 {
   "component": "Node (selected LTS)",
-  "current": "26.13.1",
-  "candidate": "26.14.0",
-  "candidate_key": "26.14.0",
-  "status": "qualified",
+  "current": "26.14.0",
+  "candidate": "26.15.0",
+  "candidate_key": "26.15.0",
+  "status": "pending-review",
   "upstream": "https://nodejs.org/dist/index.json",
   "source_path": "platform/sources.lock",
   "strategy": "archive-pin",
   "evidence": {
-    "archive": "https://nodejs.org/dist/v26.14.0/node-v26.14.0-linux-x64.tar.xz",
-    "sha256": "9d71dc178e15eb59247e7acfc863b1ad501d0c8feffbec81ff775d43cfb0e8f1",
-    "review": "Reviewed the Node 26.14.0 LTS release notes and verified the Linux x64 archive against the official SHA256. The production web build, type checking, formatting, lint and all 38 tests passed using Node 26.14.0 and pnpm 12.8.1. All 104 Brotli files and 104 gzip files decompressed byte-for-byte to their original assets with independent host decoders.",
-    "release_notes": "https://nodejs.org/en/blog/release/v26.14.0"
+    "archive": "https://nodejs.org/dist/v26.15.0/node-v26.15.0-linux-x64.tar.xz",
+    "sha256": "8cca2e7a67e8e7d21ba7929638b18c5ad1c77a3229c1105b687dd1522b7c3fc6"
   },
   "pin_files_updated": [
     "platform/sources.lock"

@@ -64,7 +64,7 @@ exfatprogs https://github.com/exfatprogs/exfatprogs/releases/download/1.4.5/exfa
 lolcat     https://github.com/jaseg/lolcat/archive/refs/tags/v1.5.tar.gz  2af79bed90e0bda52ae500d16e7e7022037fad10c487c317e7f0ff17ec4b14f5
 busybox    https://busybox.net/downloads/busybox-1.38.0.tar.bz2                34f9ea6ff8636f2c9241153b9114eefa9e65674a45318ae1ef95bb5f31c53bb2
 regdb      https://cdn.kernel.org/pub/software/network/wireless-regdb/wireless-regdb-2026.09.03.tar.xz  b22e0901227b820cd1c280abe681a15b773a5103a5e10dc442e94ebb34cbf58d
-node https://nodejs.org/dist/v26.14.0/node-v26.14.0-linux-x64.tar.xz 9d71dc178e15eb59247e7acfc863b1ad501d0c8feffbec81ff775d43cfb0e8f1
+node https://nodejs.org/dist/v26.15.0/node-v26.15.0-linux-x64.tar.xz 8cca2e7a67e8e7d21ba7929638b18c5ad1c77a3229c1105b687dd1522b7c3fc6
 pnpm       https://registry.npmjs.org/@pnpm/exe.linux-x64/-/exe.linux-x64-12.8.1.tgz  8178a5581db169d9913fd6f918933b141cd6a760aab75a3c1f25e36a3ff1b5d8
 
 # Alpine packages and the root file system.

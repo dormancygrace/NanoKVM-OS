@@ -32,12 +32,21 @@ struct Sink {
 	// An access unit (Annex B) and its capture time, from a key frame on; that first one carries the SPS and PPS. After a
 	// lost unit or a capture restart the next one is a key frame again.
 	virtual void unit(std::shared_ptr<const std::string> unit, std::int64_t us, bool key) = 0;
-	// The reader is no longer fed: the stream took other parameter sets (another size or profile) or the capture
+	// The reader is no longer fed: the stream took another SPS or PPS (another size or profile) or the capture
 	// stopped for good (no camera, MJPEG chosen, a failure). It may be added again.
 	virtual void ended() = 0;
 };
-// Why a reader gets no H.264 now (no camera; MJPEG chosen with the watermark off); empty when it does.
-std::string h264_unavailable();
+// Whether a reader gets H.264 now. unavailable: why not (no camera; an MJPEG capture runs with the watermark off).
+// Else, with node set, no capture runs that answers: h264_refused asks the camera. Loop thread.
+struct H264Check {
+	std::string unavailable, node;
+	bool chain = false;
+};
+H264Check h264_check();
+// Why the capture that would open at node (chain: through the watermark chain) gives no H.264; empty when it does. The
+// choice is the capture's own: the saved codec if the camera sends it, else its first. Opens the camera: not on the
+// loop thread.
+std::string h264_refused(const std::string &node, bool chain);
 // Adds a reader and starts the capture if none runs; the reason when it gets no H.264.
 std::optional<std::string> add_sink(Sink *sink);
 void remove_sink(Sink *sink);

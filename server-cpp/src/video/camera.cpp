@@ -567,12 +567,12 @@ struct Viewer;
 // connected (their answer waits for the capture's profile).
 std::vector<std::shared_ptr<Viewer>> viewers, waiting;
 int viewer_sessions = 0;
-// The readers of the H.264 stream other than the page (RTSP): whether each waits for a key frame, and the SPS it
-// started with (its session description holds for that one only).
+// The readers of the H.264 stream other than the page (RTSP): whether each waits for a key frame, and the SPS and PPS
+// it was given or started with (its session description holds for those only).
 struct SinkEntry {
 	Sink *sink;
 	bool key_wanted = true;
-	std::string sps;
+	std::string sps, pps;
 };
 std::vector<SinkEntry> sinks;
 
@@ -1059,13 +1059,17 @@ void feed_sinks(const unsigned char *p, std::size_t n, std::int64_t us, const Un
 	std::shared_ptr<const std::string> plain, with_sets;
 	std::vector<Sink *> stale;
 	for (auto &e : sinks) {
+		// Other parameter sets than the reader's, at any unit: its description is of another stream. (A restarted
+		// capture has none until it sends them.)
+		if ((!e.sps.empty() && !engine.sps.empty() && e.sps != engine.sps) ||
+		    (!e.pps.empty() && !engine.pps.empty() && e.pps != engine.pps)) {
+			stale.push_back(e.sink);
+			continue;
+		}
 		if (e.key_wanted) {
 			if (!u.key) continue;
-			if (!e.sps.empty() && e.sps != engine.sps) {
-				stale.push_back(e.sink);
-				continue;
-			}
 			e.sps = engine.sps;
+			e.pps = engine.pps;
 			e.key_wanted = false;
 			if (!(u.sps && u.pps) && !engine.sps.empty() && !engine.pps.empty()) {
 				if (!with_sets) {
@@ -1554,20 +1558,45 @@ void stop()
 	drop_all();
 }
 
-std::string h264_unavailable()
+namespace {
+const char *const set_to_mjpeg = "the camera is set to MJPEG; choose H.264 or turn on the watermark";
+}
+
+H264Check h264_check()
 {
-	if (!find_device()) return "no camera";
-	if (watermark::active() || wanted().codec == "h264") return {};
-	return "the camera is set to MJPEG; choose H.264 or turn on the watermark";
+	auto device = find_device();
+	if (!device) return {"no camera", {}, false};
+	bool chain = watermark::active();
+	// A running capture answers, unless the watermark was turned on or off since (it restarts for the reader).
+	if (engine.capture && engine.capture->chain == chain) return {sends_h264(*engine.capture) ? "" : set_to_mjpeg, {}, false};
+	return {{}, device->node, chain};
+}
+
+std::string h264_refused(const std::string &node, bool chain)
+{
+	int fd = ::open(node.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
+	if (fd < 0) return std::string("cannot open the camera: ") + std::strerror(errno);
+	auto choice = choose(fd, wanted(), chain);
+	auto codecs = offered(fd);
+	bool h264 = std::find(codecs.begin(), codecs.end(), "h264") != codecs.end();
+	::close(fd);
+	if (chain) return choice ? "" : "with the watermark on, the camera must send MJPEG at up to 1920x1080";
+	if (!choice) return "the camera sends neither H.264 nor MJPEG";
+	if (choice->format.codec == "h264") return {};
+	return h264 ? set_to_mjpeg : "the camera sends no H.264; turn on the watermark";
 }
 
 std::optional<std::string> add_sink(Sink *sink)
 {
-	if (auto why = h264_unavailable(); !why.empty()) return why;
+	// A capture that opens with another codec than H.264 ends the reader (opened).
+	if (auto check = h264_check(); !check.unavailable.empty()) return check.unavailable;
 	if (std::ranges::any_of(sinks, [sink](const SinkEntry &e) { return e.sink == sink; })) return std::nullopt;
 	sinks.push_back({sink});
-	if (engine.capture && sends_h264(*engine.capture) && !engine.sps.empty() && !engine.pps.empty())
+	if (engine.capture && sends_h264(*engine.capture) && !engine.sps.empty() && !engine.pps.empty()) {
+		sinks.back().sps = engine.sps;
+		sinks.back().pps = engine.pps;
 		sink->parameter_sets(std::make_shared<const std::string>(engine.sps + engine.pps));
+	}
 	start();
 	ask_key();
 	return std::nullopt;

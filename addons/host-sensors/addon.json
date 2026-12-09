@@ -1,6 +1,6 @@
 {
   "name": "nanokvm-host-sensors",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "license": "GPL-3.0-only AND MPL-2.0 AND LGPL-2.1-only AND GPL-2.0-or-later",
   "description": "NanoKVM computer sensors add-on: the agents (Windows, Linux) that send the managed computer's temperatures, voltages and fan speeds",
   "url": "https://github.com/dormancygrace/NanoKVM-OS/blob/main/docs/HOST-SENSORS.md",

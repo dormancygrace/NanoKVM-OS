@@ -320,10 +320,11 @@ them the report is marked as limited.";
         // library reads no processor or board register and reports zeros and
         // defaults for them (0 W, 0 degrees, 1.55 V): of those parts only the
         // load, which Windows itself counts, is real. driver: it can be used.
-        private static void Collect(IHardware hardware, List<string> sensors, bool driver)
+        private static void Collect(IHardware hardware, List<string> sensors, bool driver, Dictionary<string, int> parts)
         {
             hardware.Update();
-            string hw = Json(hardware.Name), type = HardwareClass(hardware.HardwareType);
+            string hw = Json(PartName(hardware.HardwareType.ToString(), hardware.Name, parts));
+            string type = HardwareClass(hardware.HardwareType);
             bool loadOnly = !driver && (type == "cpu" || type == "motherboard");
             foreach (ISensor sensor in hardware.Sensors)
             {
@@ -338,13 +339,26 @@ them the report is marked as limited.";
                 sensors.Add("{\"hw\":" + hw + ",\"type\":\"" + type + "\",\"name\":" + name + ",\"kind\":\"" + kind +
                             "\",\"value\":" + value.ToString("0.####", CultureInfo.InvariantCulture) + "}");
             }
-            foreach (IHardware sub in hardware.SubHardware) Collect(sub, sensors, driver);
+            foreach (IHardware sub in hardware.SubHardware) Collect(sub, sensors, driver, parts);
+        }
+
+        // Two parts of one name (two drives of a model, two cards of a kind)
+        // are told apart: the second is "NAME #2", in the library's order.
+        // parts counts the names of one report by the library's hardware type.
+        private static string PartName(string type, string name, Dictionary<string, int> parts)
+        {
+            string key = type + "\n" + name;
+            int count;
+            parts.TryGetValue(key, out count);
+            parts[key] = ++count;
+            return count == 1 ? name : name + " #" + count.ToString(CultureInfo.InvariantCulture);
         }
 
         private static string Report(Computer computer, int interval, bool limited, bool driver)
         {
             var sensors = new List<string>();
-            foreach (IHardware hardware in computer.Hardware) Collect(hardware, sensors, driver);
+            var parts = new Dictionary<string, int>();
+            foreach (IHardware hardware in computer.Hardware) Collect(hardware, sensors, driver, parts);
             var sb = new StringBuilder(64 * sensors.Count + 256);
             sb.Append("{\"v\":1,\"host\":").Append(Json(Environment.MachineName))
               .Append(",\"os\":").Append(Json(OsName()))

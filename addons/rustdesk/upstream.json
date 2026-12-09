@@ -1,7 +1,7 @@
 {
-  "rustdesk_version": "1.5.4",
+  "rustdesk_version": "1.5.5",
   "basis": "protocol-reference",
-  "rustdesk_commit": "244a2dc3e66453747902824b618f5a73dfd17d80",
+  "rustdesk_commit": "c8fcee54fa301850cbe22190e0c2dc38ba4f67bf",
   "hbb_common_commit": "4aa4ed26519b15ede45ca3fa5b955c687b4cd3ae",
   "kx_version": 1,
   "transports": [

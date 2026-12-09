@@ -5,14 +5,14 @@ The original media/control transport was replaced; RustDesk protocol, cryptograp
 Corresponding source: this addons/rustdesk directory and Cargo.lock; build instructions in README.md.
 Do not distribute a binary without its corresponding source and dependency sources required by AGPL.
 
-Protocol reference audited against RustDesk 1.5.4 (244a2dc3e66453747902824b618f5a73dfd17d80),
+Protocol reference audited against RustDesk 1.5.5 (c8fcee54fa301850cbe22190e0c2dc38ba4f67bf),
 hbb_common 4aa4ed26519b15ede45ca3fa5b955c687b4cd3ae, the submodule pinned by that release.
 Relative to 1.5.0, message.proto adds optional trusted-device v2 and OS-login
 fields; rendezvous.proto adds the USB permission bit. Existing field numbers,
 KX, signed rendezvous and WebRTC framing are unchanged. The partial endpoint
 does not advertise trusted-device v2, handle OS-login messages or implement
 remote-USB control; it continues to authenticate using the password challenge.
-The original 1.5.0 KX wire fixtures round-trip unchanged through the 1.5.4 schema.
+The original 1.5.0 KX wire fixtures round-trip unchanged through the 1.5.5 schema.
 This is a partial protocol endpoint derived via OneKVM, not a complete RustDesk client fork.
 RustDesk 1.5.0 KX v1, signed rendezvous parameters, DTLS identity binding,
 WebRTC data-channel framing and temporary-password rotation are adapted from

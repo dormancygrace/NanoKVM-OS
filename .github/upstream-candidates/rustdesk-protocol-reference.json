@@ -3,7 +3,7 @@
   "current": "1.5.4",
   "candidate": "1.5.5",
   "candidate_key": "1.5.5:c8fcee54fa301850cbe22190e0c2dc38ba4f67bf:4aa4ed26519b15ede45ca3fa5b955c687b4cd3ae",
-  "status": "pending-review",
+  "status": "accepted",
   "upstream": "https://github.com/rustdesk/rustdesk/releases/tag/1.5.5",
   "source_path": "addons/rustdesk/upstream.json",
   "strategy": "review",
@@ -12,7 +12,10 @@
       "rustdesk_version": "1.5.5",
       "rustdesk_commit": "c8fcee54fa301850cbe22190e0c2dc38ba4f67bf",
       "hbb_common_commit": "4aa4ed26519b15ede45ca3fa5b955c687b4cd3ae"
-    }
+    },
+    "protocol_review": "The session and rendezvous schemas match 1.5.4. Both original PublicKey fixtures round-trip byte-for-byte with the 1.5.5 schema. The new timeout for manual rejection of a pending session does not apply to NanoKVM's password-based admission."
   },
-  "pin_files_updated": []
+  "pin_files_updated": [
+    "addons/rustdesk/upstream.json"
+  ]
 }

@@ -58,13 +58,16 @@ void request_key();
 // One picture of the camera, as its viewers see it: the camera's own JPEG, or with the watermark on a JPEG of the
 // chain's picture (mirrored, watermarked) at quality 20..99. Opens the capture if none runs (waiting about a second
 // for the exposure) and stops it a little after. done gets the picture, or why there is none: no camera, the camera
-// set to H.264 with the watermark off, no picture within timeout. Loop thread.
+// sending its own H.264 with the watermark off, no picture within timeout. Returns the request's number for
+// cancel_snapshot, 0 when done was already called. A cancelled request never calls done, and a camera that was started
+// for it alone stops without taking a picture. Loop thread.
 struct Picture {
 	std::string jpeg;
 	int width = 0, height = 0;
 	bool mirrored = false;
 };
-void snapshot(int quality, std::chrono::milliseconds timeout, std::function<void(Picture, std::string)> done);
+std::uint64_t snapshot(int quality, std::chrono::milliseconds timeout, std::function<void(Picture, std::string)> done);
+void cancel_snapshot(std::uint64_t id);
 
 // Holds the camera closed for a USB gadget or role change: returns once no capture is open, opening or closing,
 // and none opens until the returned function is called. Not on the loop thread.

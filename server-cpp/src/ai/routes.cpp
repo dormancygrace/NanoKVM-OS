@@ -363,18 +363,26 @@ mcp::Devices &mcp_devices()
 		                       const std::function<bool()> &cancelled) {
 			auto done = std::make_shared<std::promise<std::pair<video::camera::Picture, std::string>>>();
 			auto future = done->get_future();
-			loop::post([done, quality, timeout_ms] {
-				video::camera::snapshot(quality, std::chrono::milliseconds(timeout_ms), [done](video::camera::Picture p, std::string e) {
+			auto id = std::make_shared<std::uint64_t>(0);  // loop thread
+			loop::post([done, id, quality, timeout_ms] {
+				*id = video::camera::snapshot(quality, std::chrono::milliseconds(timeout_ms), [done](video::camera::Picture p, std::string e) {
 					done->set_value({std::move(p), std::move(e)});
 				});
 			});
-			// (a picture that comes after the call stopped waiting goes nowhere; the camera's own timeout ends the wait
-			// for it)
+			// A stopped call takes its request off the camera: an idle camera is not started for it, and no picture
+			// is taken for it.
+			auto stopped = [&] {
+				if (!(cancelled && cancelled()) && !loop::stopping()) return false;
+				loop::post([id] {
+					if (*id) video::camera::cancel_snapshot(*id);
+				});
+				error = "cancelled";
+				return true;
+			};
 			while (future.wait_for(std::chrono::milliseconds(100)) != std::future_status::ready)
-				if ((cancelled && cancelled()) || loop::stopping()) {
-					error = "cancelled";
-					return false;
-				}
+				if (stopped()) return false;
+			// The picture and the stop may come together: a stopped call gets no picture.
+			if (stopped()) return false;
 			auto [picture, why] = future.get();
 			if (!why.empty()) {
 				error = why;

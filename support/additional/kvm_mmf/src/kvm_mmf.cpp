@@ -4187,18 +4187,33 @@ int mmf_camera_jpeg(mmf_stream_t *out, int quality, int timeout_ms)
 	}
 	cam_jpg.stream = {};
 	cam_jpg.stream.pstPack = cam_jpg.packs;
+	// As mmf_camera_pop: BUSY is no picture within the timeout, any other
+	// error is the channel's.
 	if ((e = CVI_VENC_GetStream(MMF_CAM_JPG_CHN, &cam_jpg.stream, timeout_ms)) != CVI_SUCCESS) {
-		fprintf(stderr, "[kvm_mmf] camera picture: VENC_GetStream %#x\n", e);
-		fflush(stderr);
+		if (e != CVI_ERR_VENC_BUSY) {
+			fprintf(stderr, "[kvm_mmf] camera picture: VENC_GetStream failed with %#x\n", e);
+			fflush(stderr);
+		}
 		_cam_jpg_end();
-		return -EAGAIN;
+		return e == CVI_ERR_VENC_BUSY ? -EAGAIN : -EIO;
 	}
 	cam_jpg.acquired = true;
 	// As for the H.264 stream: no picture leaves without the watermark that is set.
-	if (cam_wm_stale || (wm_on && !cam_wm_ok) || cam_jpg.stream.u32PackCount > 8) {
-		const bool too_many = cam_jpg.stream.u32PackCount > 8;
+	if (cam_wm_stale || (wm_on && !cam_wm_ok)) {
 		_cam_jpg_end();
-		return too_many ? -EIO : -EPERM;
+		return -EPERM;
+	}
+	bool valid = cam_jpg.stream.pstPack && cam_jpg.stream.u32PackCount >= 1 && cam_jpg.stream.u32PackCount <= 8;
+	for (CVI_U32 i = 0; valid && i < cam_jpg.stream.u32PackCount; ++i) {
+		const VENC_PACK_S &p = cam_jpg.stream.pstPack[i];
+		valid = p.pu8Addr && p.u32Offset <= p.u32Len;
+	}
+	if (!valid) {
+		fprintf(stderr, "[kvm_mmf] camera picture: the encoder returned an invalid stream (%u packs)\n",
+			cam_jpg.stream.u32PackCount);
+		fflush(stderr);
+		_cam_jpg_end();
+		return -EIO;
 	}
 	out->count = (int)cam_jpg.stream.u32PackCount;
 	for (CVI_U32 i = 0; i < cam_jpg.stream.u32PackCount; ++i) {

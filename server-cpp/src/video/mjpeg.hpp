@@ -9,10 +9,16 @@
 
 #include "http/router.hpp"
 
+#include <cstddef>
+
 namespace nkos::video::mjpeg {
 
 // GET /api/stream/mjpeg, GET /api/stream/mjpeg/tiles (WebSocket), POST /api/stream/mjpeg/detect (admin),
 // POST /api/stream/mjpeg/detect/stop.
 void add_routes(http::Router &router);
+
+// The picture size from a JPEG's start-of-frame segment (fill bytes between its markers allowed); false without one
+// or with a size of zero.
+bool jpeg_size(const unsigned char *jpeg, std::size_t size, int &width, int &height);
 
 } // namespace nkos::video::mjpeg

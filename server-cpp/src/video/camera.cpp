@@ -292,6 +292,10 @@ std::uint32_t pick_fps(const Size &s, std::uint32_t want)
 	return s.fps.back();
 }
 
+// The highest rate the watermark chain takes (kvmv_camera_open). Every picture the camera sends goes to the decoder, so
+// the camera is never set to more.
+constexpr std::uint32_t chain_max_fps = 60;
+
 // A picture size the watermark chain takes: the hardware decodes the camera's picture and encodes it at the same size,
 // through a VPSS device whose one scaler is at most 1920 wide (kvmv_camera_open).
 bool chain_fits(const Size &s)
@@ -320,7 +324,10 @@ std::optional<Choice> choose(int fd, const Format &want, bool chain)
 	if (c.codecs.empty()) return std::nullopt;
 	std::string codec = std::find(c.codecs.begin(), c.codecs.end(), want.codec) != c.codecs.end() ? want.codec : c.codecs.front();
 	c.sizes = sizes_of(fd, pixel_format_of(codec));
-	if (chain) std::erase_if(c.sizes, [](const Size &s) { return !chain_fits(s); });
+	if (chain) {
+		for (auto &s : c.sizes) std::erase_if(s.fps, [](std::uint32_t fps) { return fps > chain_max_fps; });
+		std::erase_if(c.sizes, [](const Size &s) { return !chain_fits(s) || s.fps.empty(); });
+	}
 	if (c.sizes.empty()) return std::nullopt;
 	c.format = {c.sizes.front().width, c.sizes.front().height, pick_fps(c.sizes.front(), 30), codec};
 	for (const auto &s : c.sizes)
@@ -481,9 +488,15 @@ Capture open_capture(const std::string &node, Format want, bool chain)
 	v4l2_streamparm parm{};
 	parm.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
 	parm.parm.capture.timeperframe = {1, f.fps};
-	if (xioctl(c.fd, VIDIOC_S_PARM, &parm) == 0 && parm.parm.capture.timeperframe.numerator)
+	bool rate_set = xioctl(c.fd, VIDIOC_S_PARM, &parm) == 0 && parm.parm.capture.timeperframe.numerator;
+	if (rate_set)
 		f.fps = (parm.parm.capture.timeperframe.denominator + parm.parm.capture.timeperframe.numerator / 2) /
 		        parm.parm.capture.timeperframe.numerator;
+	// The chain's encoder and the pixel budget it shares with the HDMI capture are set for this rate.
+	if (chain && (!rate_set || f.fps < 1 || f.fps > chain_max_fps)) {
+		errno = 0;
+		return fail("with the watermark on, the camera must run at up to " + std::to_string(chain_max_fps) + " fps");
+	}
 	c.format = f;
 	v4l2_requestbuffers rb{};
 	rb.count = buffer_count;
@@ -572,12 +585,12 @@ struct Viewer;
 // connected (their answer waits for the capture's profile).
 std::vector<std::shared_ptr<Viewer>> viewers, waiting;
 int viewer_sessions = 0;
-// The readers of the H.264 stream other than the page (RTSP): whether each waits for a key frame, and the SPS it
-// started with (its session description holds for that one only).
+// The readers of the H.264 stream other than the page (RTSP): whether each waits for a key frame, and the SPS and PPS
+// it was given or started with (its session description holds for those only).
 struct SinkEntry {
 	Sink *sink;
 	bool key_wanted = true;
-	std::string sps;
+	std::string sps, pps;
 };
 std::vector<SinkEntry> sinks;
 
@@ -1140,13 +1153,17 @@ void feed_sinks(const unsigned char *p, std::size_t n, std::int64_t us, const Un
 	std::shared_ptr<const std::string> plain, with_sets;
 	std::vector<Sink *> stale;
 	for (auto &e : sinks) {
+		// Other parameter sets than the reader's, at any unit: its description is of another stream. (A restarted
+		// capture has none until it sends them.)
+		if ((!e.sps.empty() && !engine.sps.empty() && e.sps != engine.sps) ||
+		    (!e.pps.empty() && !engine.pps.empty() && e.pps != engine.pps)) {
+			stale.push_back(e.sink);
+			continue;
+		}
 		if (e.key_wanted) {
 			if (!u.key) continue;
-			if (!e.sps.empty() && e.sps != engine.sps) {
-				stale.push_back(e.sink);
-				continue;
-			}
 			e.sps = engine.sps;
+			e.pps = engine.pps;
 			e.key_wanted = false;
 			if (!(u.sps && u.pps) && !engine.sps.empty() && !engine.pps.empty()) {
 				if (!with_sets) {
@@ -1274,6 +1291,7 @@ void read_units(Chain *ch)
 		if (int q = ch->shot_quality.exchange(0)) take_shot(ch, q);
 		std::string unit;
 		std::uint64_t pts = 0;
+		// IMG_NOT_EXIST: no unit within the 100 ms, the wait is the encoder's. Any other error ends the chain.
 		int r = kvmv_camera_read(append_unit, reinterpret_cast<std::uintptr_t>(&unit), 100, &pts);
 		if (r == IMG_NOT_EXIST) continue;
 		// The watermark changed since the chain opened: a new chain puts the new one on.
@@ -1391,7 +1409,7 @@ void opened(const std::shared_ptr<Capture> &c, std::uint64_t generation)
 		auto ch = std::make_shared<Chain>();
 		ch->width = f.width;
 		ch->height = f.height;
-		ch->fps = std::clamp<std::uint32_t>(f.fps, 1, 60);
+		ch->fps = f.fps;  // 1..chain_max_fps (open_capture)
 		// The HDMI capture slows down before the chain encodes its first picture.
 		set_camera_pixel_rate(std::uint64_t(ch->width) * ch->height * ch->fps);
 		capture_screen();
@@ -1665,20 +1683,45 @@ void stop()
 	drop_all();
 }
 
-std::string h264_unavailable()
+namespace {
+const char *const set_to_mjpeg = "the camera is set to MJPEG; choose H.264 or turn on the watermark";
+}
+
+H264Check h264_check()
 {
-	if (!find_device()) return "no camera";
-	if (watermark::active() || wanted().codec == "h264") return {};
-	return "the camera is set to MJPEG; choose H.264 or turn on the watermark";
+	auto device = find_device();
+	if (!device) return {"no camera", {}, false};
+	bool chain = watermark::active();
+	// A running capture answers, unless the watermark was turned on or off since (it restarts for the reader).
+	if (engine.capture && engine.capture->chain == chain) return {sends_h264(*engine.capture) ? "" : set_to_mjpeg, {}, false};
+	return {{}, device->node, chain};
+}
+
+std::string h264_refused(const std::string &node, bool chain)
+{
+	int fd = ::open(node.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
+	if (fd < 0) return std::string("cannot open the camera: ") + std::strerror(errno);
+	auto choice = choose(fd, wanted(), chain);
+	auto codecs = offered(fd);
+	bool h264 = std::find(codecs.begin(), codecs.end(), "h264") != codecs.end();
+	::close(fd);
+	if (chain) return choice ? "" : "with the watermark on, the camera must send MJPEG at up to 1920x1080";
+	if (!choice) return "the camera sends neither H.264 nor MJPEG";
+	if (choice->format.codec == "h264") return {};
+	return h264 ? set_to_mjpeg : "the camera sends no H.264; turn on the watermark";
 }
 
 std::optional<std::string> add_sink(Sink *sink)
 {
-	if (auto why = h264_unavailable(); !why.empty()) return why;
+	// A capture that opens with another codec than H.264 ends the reader (opened).
+	if (auto check = h264_check(); !check.unavailable.empty()) return check.unavailable;
 	if (std::ranges::any_of(sinks, [sink](const SinkEntry &e) { return e.sink == sink; })) return std::nullopt;
 	sinks.push_back({sink});
-	if (engine.capture && sends_h264(*engine.capture) && !engine.sps.empty() && !engine.pps.empty())
+	if (engine.capture && sends_h264(*engine.capture) && !engine.sps.empty() && !engine.pps.empty()) {
+		sinks.back().sps = engine.sps;
+		sinks.back().pps = engine.pps;
 		sink->parameter_sets(std::make_shared<const std::string>(engine.sps + engine.pps));
+	}
 	start();
 	ask_key();
 	return std::nullopt;

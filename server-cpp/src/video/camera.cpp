@@ -1634,6 +1634,16 @@ void remove_sink(Sink *sink)
 
 void request_key() { ask_key(); }
 
+void resume_sink(Sink *sink)
+{
+	auto e = std::ranges::find_if(sinks, [sink](const SinkEntry &s) { return s.sink == sink; });
+	if (e == sinks.end()) return;
+	e->key_wanted = true;
+	if (engine.capture && sends_h264(*engine.capture) && !engine.sps.empty() && !engine.pps.empty())
+		sink->parameter_sets(std::make_shared<const std::string>(engine.sps + engine.pps));
+	ask_key();
+}
+
 std::function<void()> hold()
 {
 	std::promise<void> idle;

@@ -289,6 +289,10 @@ std::uint32_t pick_fps(const Size &s, std::uint32_t want)
 	return s.fps.back();
 }
 
+// The highest rate the watermark chain takes (kvmv_camera_open). Every picture the camera sends goes to the decoder, so
+// the camera is never set to more.
+constexpr std::uint32_t chain_max_fps = 60;
+
 // A picture size the watermark chain takes: the hardware decodes the camera's picture and encodes it at the same size,
 // through a VPSS device whose one scaler is at most 1920 wide (kvmv_camera_open).
 bool chain_fits(const Size &s)
@@ -317,7 +321,10 @@ std::optional<Choice> choose(int fd, const Format &want, bool chain)
 	if (c.codecs.empty()) return std::nullopt;
 	std::string codec = std::find(c.codecs.begin(), c.codecs.end(), want.codec) != c.codecs.end() ? want.codec : c.codecs.front();
 	c.sizes = sizes_of(fd, pixel_format_of(codec));
-	if (chain) std::erase_if(c.sizes, [](const Size &s) { return !chain_fits(s); });
+	if (chain) {
+		for (auto &s : c.sizes) std::erase_if(s.fps, [](std::uint32_t fps) { return fps > chain_max_fps; });
+		std::erase_if(c.sizes, [](const Size &s) { return !chain_fits(s) || s.fps.empty(); });
+	}
 	if (c.sizes.empty()) return std::nullopt;
 	c.format = {c.sizes.front().width, c.sizes.front().height, pick_fps(c.sizes.front(), 30), codec};
 	for (const auto &s : c.sizes)
@@ -476,9 +483,15 @@ Capture open_capture(const std::string &node, Format want, bool chain)
 	v4l2_streamparm parm{};
 	parm.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
 	parm.parm.capture.timeperframe = {1, f.fps};
-	if (xioctl(c.fd, VIDIOC_S_PARM, &parm) == 0 && parm.parm.capture.timeperframe.numerator)
+	bool rate_set = xioctl(c.fd, VIDIOC_S_PARM, &parm) == 0 && parm.parm.capture.timeperframe.numerator;
+	if (rate_set)
 		f.fps = (parm.parm.capture.timeperframe.denominator + parm.parm.capture.timeperframe.numerator / 2) /
 		        parm.parm.capture.timeperframe.numerator;
+	// The chain's encoder and the pixel budget it shares with the HDMI capture are set for this rate.
+	if (chain && (!rate_set || f.fps < 1 || f.fps > chain_max_fps)) {
+		errno = 0;
+		return fail("with the watermark on, the camera must run at up to " + std::to_string(chain_max_fps) + " fps");
+	}
 	c.format = f;
 	v4l2_requestbuffers rb{};
 	rb.count = buffer_count;
@@ -1177,6 +1190,7 @@ void read_units(Chain *ch)
 	while (!ch->stopping) {
 		std::string unit;
 		std::uint64_t pts = 0;
+		// IMG_NOT_EXIST: no unit within the 100 ms, the wait is the encoder's. Any other error ends the chain.
 		int r = kvmv_camera_read(append_unit, reinterpret_cast<std::uintptr_t>(&unit), 100, &pts);
 		if (r == IMG_NOT_EXIST) continue;
 		// The watermark changed since the chain opened: a new chain puts the new one on.
@@ -1285,7 +1299,7 @@ void opened(const std::shared_ptr<Capture> &c, std::uint64_t generation)
 		auto ch = std::make_shared<Chain>();
 		ch->width = f.width;
 		ch->height = f.height;
-		ch->fps = std::clamp<std::uint32_t>(f.fps, 1, 60);
+		ch->fps = f.fps;  // 1..chain_max_fps (open_capture)
 		// The HDMI capture slows down before the chain encodes its first picture.
 		set_camera_pixel_rate(std::uint64_t(ch->width) * ch->height * ch->fps);
 		capture_screen();

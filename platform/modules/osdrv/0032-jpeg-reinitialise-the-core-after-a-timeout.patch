@@ -1,5 +1,5 @@
 From: Gleb Pesin <dormancygrace@gmail.com>
-Subject: [PATCH] interdrv: cvi_vc_drv: jpeg: stop a picture that does not end
+Subject: [PATCH] interdrv: cvi_vc_drv: jpeg: reinitialise the core after a picture timeout
 
 A JPEG with bytes missing inside its entropy data (a USB camera frame that
 lost packets while the system was busy) makes the decoder wait for more

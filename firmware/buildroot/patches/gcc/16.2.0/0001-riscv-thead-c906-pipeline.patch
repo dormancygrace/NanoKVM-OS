@@ -10,17 +10,19 @@ independent chains of each instruction:
   data is read late;
 - mul 3 (<= 32-bit operands) to 6 (64-bit) to the next mul, one more to the
   ALU; div/rem about 5 + quotient bits / 2 (4 to 37), not pipelined;
-- fadd/fmul 4 (SF) / 5 (DF), fmadd 4; fdiv/fsqrt 19 / 34, not pipelined;
+- fadd/fmul 3 (HF/SF) / 4 (DF), fmadd 4 (HF/SF) / 5 (DF); fdiv/fsqrt 19 / 34, not pipelined;
+  repeated writes to one FP destination cost one extra cycle;
   integer to FP 5, FP to integer 2; AMO 7; frm read 4, write 6.
 
-Data-dependent latencies use the middle of the measured range. Costs follow
-the same numbers (int_div 13/21: dividing by a constant stays a multiply).
-Instruction types the C906 does not have (vector) get one catch-all
-reservation, because riscv_sched_variable_issue asserts that every insn has
-one.
+Data-dependent latencies use the middle of the measured range. Integer
+division costs 13/21 (dividing by a constant stays a multiply). The FP
+add/multiply expression costs retain the 4/5-cycle repeated-destination
+estimate; scheduling distinguishes this case from a fresh destination.
+XTheadVector reservations use measured result dependencies and independent
+issue intervals by LMUL, including vector-index gather and compress.
 
-Measured with Linux 7.3 on a NanoKVM: against stock -mtune=thead-c906, the
-kernel is within noise on system call microbenchmarks.
+On the SG2002 a scalar double multiply/FMA loop took 5.3% and 1.6% less
+CPU time with the scalar scheduling update in two opposite link orders.
 ---
 --- a/gcc/config/riscv/riscv-opts.h
 +++ b/gcc/config/riscv/riscv-opts.h
@@ -74,9 +76,205 @@ kernel is within noise on system call microbenchmarks.
    1,            /* issue_rate */
    3,            /* branch_cost */
    5,            /* memory_cost */
+@@ -11834,18 +11834,155 @@
+   return false;
+ }
+ 
+-/* Adjust the cost/latency of instructions for scheduling.
+-   For now this is just used to change the latency of vector instructions
+-   according to their LMUL.  We assume that an insn with LMUL == 8 requires
+-   eight times more execution cycles than the same insn with LMUL == 1.
+-   As this may cause very high latencies which lead to scheduling artifacts
+-   we currently only perform the adjustment when -madjust-lmul-cost is given.
+-   */
++/* Logical and arithmetic vector instructions share GCC type vialu, but
++   the SG2002 can overlap a logical operation with an addition.  */
++bool
++riscv_c906_vector_logic_p (rtx_insn *insn)
++{
++  rtx set = single_set (insn);
++  if (!set)
++    return false;
++  rtx op = SET_SRC (set);
++  if (GET_CODE (op) == IF_THEN_ELSE)
++    op = XEXP (op, 1);
++  return GET_CODE (op) == AND || GET_CODE (op) == IOR || GET_CODE (op) == XOR;
++}
++
++/* Independent issue interval, in cycles, measured with rotating vector
++   destinations.  Zero selects the existing generic reservation.  */
++int
++riscv_c906_vector_interval (rtx_insn *insn)
++{
++  /* Scheduling long vector operations before IRA can extend live ranges
++     beyond the four available LMUL=8 groups and introduce spills.  */
++  if (!reload_completed || !TARGET_XTHEADVECTOR
++      || riscv_microarchitecture != thead_c906)
++    return 0;
++  enum attr_c906_vop op = get_attr_c906_vop (insn);
++  if (op == C906_VOP_OTHER)
++    return 0;
++  int enc = get_attr_vlmul (insn);
++  if (enc < riscv_vector::LMUL_1 || enc > riscv_vector::LMUL_8)
++    return 0;
++  int m = 1 << enc;
++  switch (op)
++    {
++    case C906_VOP_GATHER:
++      return 4 * m * m;
++    case C906_VOP_COMPRESS:
++      return m == 1 ? 3 : m * (2 * m + 1);
++    case C906_VOP_IMUL:
++      if (get_attr_sew (insn) == 64)
++        return 8 * m;
++      break;
++    default:
++      break;
++    }
++  return 2 * m;
++}
++
++/* The LMUL=1 gather forwards its index and data along different paths.
++   Other short vector pipelines can stall on a repeated destination.  */
+ static int
+-riscv_sched_adjust_cost (rtx_insn *, int, rtx_insn *insn, int cost,
+-			 unsigned int)
++thead_c906_vector_adjust_cost (rtx_insn *consumer, int dep_type,
++			       rtx_insn *producer, int cost, int interval)
+ {
+-  /* Only do adjustments for the generic out-of-order scheduling model.  */
++  enum attr_c906_vop op = get_attr_c906_vop (producer);
++  if (interval > 4 || op != get_attr_c906_vop (consumer))
++    return cost;
++  rtx out = single_set (producer);
++  rtx in = single_set (consumer);
++  if (!out || !in || !REG_P (SET_DEST (out)) || !REG_P (SET_DEST (in)))
++    return cost;
++
++  if (get_attr_type (producer) == TYPE_VGATHER
++      && get_attr_type (consumer) == TYPE_VGATHER && dep_type == REG_DEP_TRUE)
++    {
++      /* An LMUL=1 integer gather can supply indices for a floating-point
++	 gather with the same element width.  */
++      if (op == C906_VOP_GATHER && interval == 4)
++	{
++	  rtx args = XEXP (SET_SRC (in), 1);
++	  if (rtx_equal_p (SET_DEST (out), XVECEXP (args, 0, 1))
++	      && !reg_overlap_mentioned_p (SET_DEST (out), XVECEXP (args, 0, 0)))
++	    return 4;
++	}
++      /* At e64,m1 a data-dependent scalar gather chain measured 3 cycles
++	 for lane 0 and 4 for lane 1 (both issued every 2 cycles).  Use
++	 the latter estimate for a register index of unknown value.  */
++      else if (op == C906_VOP_LOGIC && interval == 2
++	       && get_attr_mode (producer) == get_attr_mode (consumer)
++	       && get_attr_sew (producer) == 64)
++	{
++	  rtx args = XEXP (SET_SRC (out), 1);
++	  if (XVECEXP (args, 0, 1) != const0_rtx)
++	    return MAX (cost, 4);
++	}
++    }
++
++  if (get_attr_mode (producer) != get_attr_mode (consumer)
++      || REGNO (SET_DEST (out)) != REGNO (SET_DEST (in)))
++    return cost;
++  int sew = get_attr_sew (producer);
++  bool longer = ((op == C906_VOP_IMUL && sew == 32)
++		 || ((op == C906_VOP_FPADD || op == C906_VOP_FPMUL)
++		     && sew == 64));
++  return MAX (cost, longer ? 5 : 4);
++}
++
++/* Account for operand-dependent latencies on the C906.  */
++static int
++thead_c906_adjust_cost (rtx_insn *consumer, int dep_type, rtx_insn *producer,
++			int cost)
++{
++  if ((dep_type != REG_DEP_TRUE && dep_type != REG_DEP_OUTPUT)
++      || recog_memoized (producer) < 0)
++    return cost;
++
++  int interval = riscv_c906_vector_interval (producer);
++  if (interval)
++    return thead_c906_vector_adjust_cost (consumer, dep_type, producer,
++					  cost, interval);
++
++  enum attr_type from = get_attr_type (producer);
++  enum attr_type to = get_attr_type (consumer);
++
++  /* A floating-point load forwards to an FP add in two cycles.  */
++  if (from == TYPE_FPLOAD && to == TYPE_FADD && dep_type == REG_DEP_TRUE)
++    return 2;
++
++  bool load_use = (from == TYPE_LOAD && dep_type == REG_DEP_TRUE
++		   && (to == TYPE_ARITH || to == TYPE_LOGICAL
++		       || to == TYPE_SHIFT));
++  bool fp_write = (from == to
++		   && (from == TYPE_FADD || from == TYPE_FMUL
++		       || from == TYPE_FMADD)
++		   && get_attr_mode (producer) == get_attr_mode (consumer));
++  if (!load_use && !fp_write)
++    return cost;
++
++  rtx out = single_set (producer);
++  rtx in = single_set (consumer);
++  if (!out || !in || !REG_P (SET_DEST (out)) || !REG_P (SET_DEST (in))
++      || REGNO (SET_DEST (out)) != REGNO (SET_DEST (in)))
++    return cost;
++
++  /* Rewriting the same register takes an extra cycle.  For FP this
++     also holds for consecutive writes with independent inputs.  */
++  if (load_use && (GET_CODE (PATTERN (producer)) != SET
++		   || !reg_overlap_mentioned_p (SET_DEST (out), SET_SRC (in))))
++    return cost;
++  return insn_default_latency (producer) + 1;
++}
++
++/* Adjust C906 operand latencies and generic out-of-order vector costs.  */
++static int
++riscv_sched_adjust_cost (rtx_insn *consumer, int dep_type, rtx_insn *insn,
++			 int cost, unsigned int)
++{
++  if (riscv_microarchitecture == thead_c906)
++    return thead_c906_adjust_cost (consumer, dep_type, insn, cost);
++
+   if (!TARGET_VECTOR || riscv_microarchitecture != generic_ooo)
+     return cost;
+ 
+--- a/gcc/config/riscv/riscv-protos.h
++++ b/gcc/config/riscv/riscv-protos.h
+@@ -164,7 +164,9 @@
+ extern bool riscv_epilogue_uses (unsigned int);
+ extern bool riscv_can_use_return_insn (void);
+ extern rtx riscv_function_value (const_tree, const_tree, enum machine_mode);
++extern bool riscv_c906_vector_logic_p (rtx_insn *);
++extern int riscv_c906_vector_interval (rtx_insn *);
+ extern bool riscv_store_data_bypass_p (rtx_insn *, rtx_insn *);
+ extern rtx riscv_gen_gpr_save_insn (struct riscv_frame_info *);
+ extern bool riscv_gpr_save_operation_p (rtx);
+ extern void riscv_reinit (void);
+--- a/gcc/config/riscv/vector.md
++++ b/gcc/config/riscv/vector.md
+@@ -8459,6 +8459,7 @@
+   "TARGET_VECTOR"
+   "vrgather.vv\t%0,%3,%4%p1"
+   [(set_attr "type" "vgather")
++   (set_attr "c906_vop" "gather")
+    (set_attr "mode" "<MODE>")])
+ 
+ (define_insn "@pred_gather<mode>_scalar"
+@@ -8479,6 +8480,7 @@
+   "TARGET_VECTOR"
+   "vrgather.v%o4\t%0,%3,%4%p1"
+   [(set_attr "type" "vgather")
++   (set_attr "c906_vop" "logic")
+    (set_attr "mode" "<MODE>")])
+ 
+ ;; vrgatherei16
 --- /dev/null
 +++ b/gcc/config/riscv/thead-c906.md
-@@ -0,0 +1,181 @@
+@@ -0,0 +1,339 @@
 +;; Scheduling description for the T-Head C906.
 +;; Copyright (C) 2026 Free Software Foundation, Inc.
 +;;
@@ -100,7 +298,7 @@ kernel is within noise on system call microbenchmarks.
 +;; ALU 1; load 2 (fld 3), and an ALU result reaches a load address in 2;
 +;; store data is read late; mul 3 (<= 32-bit operands) .. 6 (64-bit) to
 +;; the next mul, one more to the ALU; div/rem 4..37 (about 5 + quotient
-+;; bits / 2), not pipelined; fadd/fmul 4 (SF) / 5 (DF), fmadd 4;
++;; bits / 2), not pipelined; fadd/fmul 3 (HF/SF) / 4 (DF), fmadd 4 (HF/SF) / 5 (DF);
 +;; fdiv/fsqrt 19 (SF) / 34 (DF), not pipelined; integer to FP 5, FP to
 +;; integer 2; fsgnj and FP conversions 4; AMO 7; frm read 4, write 6.
 +
@@ -172,21 +370,28 @@ kernel is within noise on system call microbenchmarks.
 +	    (eq_attr "mode" "DI")))
 +  "c906_issue+c906_idiv,c906_idiv*20")
 +
-+(define_insn_reservation "c906_fadd_sf" 4
++(define_insn_reservation "c906_fadd_sf" 3
 +  (and (eq_attr "tune" "thead_c906")
 +       (and (eq_attr "type" "fadd,fmul")
 +	    (eq_attr "mode" "!DF")))
 +  "c906_issue")
 +
-+(define_insn_reservation "c906_fadd_df" 5
++(define_insn_reservation "c906_fadd_df" 4
 +  (and (eq_attr "tune" "thead_c906")
 +       (and (eq_attr "type" "fadd,fmul")
 +	    (eq_attr "mode" "DF")))
 +  "c906_issue")
 +
-+(define_insn_reservation "c906_fmadd" 4
++(define_insn_reservation "c906_fmadd_sf" 4
 +  (and (eq_attr "tune" "thead_c906")
-+       (eq_attr "type" "fmadd"))
++       (and (eq_attr "type" "fmadd")
++	    (eq_attr "mode" "!DF")))
++  "c906_issue")
++
++(define_insn_reservation "c906_fmadd_df" 5
++  (and (eq_attr "tune" "thead_c906")
++       (and (eq_attr "type" "fmadd")
++	    (eq_attr "mode" "DF")))
 +  "c906_issue")
 +
 +(define_insn_reservation "c906_fmove" 4
@@ -237,9 +442,160 @@ kernel is within noise on system call microbenchmarks.
 +(define_bypass 3 "c906_imul_si" "c906_imul_si,c906_imul_di")
 +(define_bypass 4 "c906_imul_di" "c906_imul_si,c906_imul_di")
 +
-+;; Vector and other types: not used by the C906 kernel or userspace.
++;; Vector pipeline timing on the SG2002.  Only the first cycle uses
++;; scalar issue.  Separate automata avoid a product of unrelated states.
++(define_automaton "c906_va")
++(define_automaton "c906_vl")
++(define_automaton "c906_vm")
++(define_cpu_unit "c906_va" "c906_va")
++(define_cpu_unit "c906_vl" "c906_vl")
++(define_cpu_unit "c906_vm" "c906_vm")
++
++;; The vector-index and scalar-index gather patterns override this attribute.
++(define_attr "c906_vop" "other,alu,logic,imul,fpadd,fpmul,gather,compress"
++  (cond [(and (eq_attr "type" "vialu")
++              (match_test "riscv_c906_vector_logic_p (insn)")) (const_string "logic")
++         (eq_attr "type" "vialu,viminmax") (const_string "alu")
++         (eq_attr "type" "vshift") (const_string "logic")
++         (eq_attr "type" "vimul") (const_string "imul")
++         (eq_attr "type" "vfalu") (const_string "fpadd")
++         (eq_attr "type" "vfmul") (const_string "fpmul")
++         (eq_attr "type" "vcompress") (const_string "compress")]
++        (const_string "other")))
++
++(define_attr "c906_vinterval" ""
++  (symbol_ref "riscv_c906_vector_interval (insn)"))
++
++(define_insn_reservation "c906_va_long_2" 4
++  (and (eq_attr "c906_vinterval" "2")
++       (and (eq_attr "c906_vop" "alu,fpadd")
++            (and (eq_attr "c906_vop" "fpadd") (eq_attr "sew" "64"))))
++  "c906_issue+c906_va,c906_va")
++
++(define_insn_reservation "c906_va_2" 3
++  (and (eq_attr "c906_vinterval" "2")
++       (and (eq_attr "c906_vop" "alu,fpadd")
++            (not (and (eq_attr "c906_vop" "fpadd") (eq_attr "sew" "64")))))
++  "c906_issue+c906_va,c906_va")
++
++(define_insn_reservation "c906_va_4" 4
++  (and (eq_attr "c906_vinterval" "4")
++       (eq_attr "c906_vop" "alu,fpadd"))
++  "c906_issue+c906_va,c906_va*3")
++
++(define_insn_reservation "c906_va_8" 8
++  (and (eq_attr "c906_vinterval" "8")
++       (eq_attr "c906_vop" "alu,fpadd"))
++  "c906_issue+c906_va,c906_va*7")
++
++(define_insn_reservation "c906_va_16" 16
++  (and (eq_attr "c906_vinterval" "16")
++       (eq_attr "c906_vop" "alu,fpadd"))
++  "c906_issue+c906_va,c906_va*15")
++
++(define_insn_reservation "c906_vl_2" 3
++  (and (eq_attr "c906_vinterval" "2")
++       (eq_attr "c906_vop" "logic"))
++  "c906_issue+c906_vl,c906_vl")
++
++(define_insn_reservation "c906_vl_4" 4
++  (and (eq_attr "c906_vinterval" "4")
++       (eq_attr "c906_vop" "logic"))
++  "c906_issue+c906_vl,c906_vl*3")
++
++(define_insn_reservation "c906_vl_8" 8
++  (and (eq_attr "c906_vinterval" "8")
++       (eq_attr "c906_vop" "logic"))
++  "c906_issue+c906_vl,c906_vl*7")
++
++(define_insn_reservation "c906_vl_16" 16
++  (and (eq_attr "c906_vinterval" "16")
++       (eq_attr "c906_vop" "logic"))
++  "c906_issue+c906_vl,c906_vl*15")
++
++(define_insn_reservation "c906_vm_long_2" 4
++  (and (eq_attr "c906_vinterval" "2")
++       (and (eq_attr "c906_vop" "imul,fpmul")
++            (ior (and (eq_attr "c906_vop" "imul") (eq_attr "sew" "32"))
++                 (and (eq_attr "c906_vop" "fpmul") (eq_attr "sew" "64")))))
++  "c906_issue+c906_vm,c906_vm")
++
++(define_insn_reservation "c906_vm_2" 3
++  (and (eq_attr "c906_vinterval" "2")
++       (and (eq_attr "c906_vop" "imul,fpmul")
++            (not (ior (and (eq_attr "c906_vop" "imul") (eq_attr "sew" "32"))
++                 (and (eq_attr "c906_vop" "fpmul") (eq_attr "sew" "64"))))))
++  "c906_issue+c906_vm,c906_vm")
++
++(define_insn_reservation "c906_vm_4" 4
++  (and (eq_attr "c906_vinterval" "4")
++       (eq_attr "c906_vop" "imul,fpmul"))
++  "c906_issue+c906_vm,c906_vm*3")
++
++(define_insn_reservation "c906_vm_8" 8
++  (and (eq_attr "c906_vinterval" "8")
++       (eq_attr "c906_vop" "imul,fpmul"))
++  "c906_issue+c906_vm,c906_vm*7")
++
++(define_insn_reservation "c906_vm_16" 16
++  (and (eq_attr "c906_vinterval" "16")
++       (eq_attr "c906_vop" "imul,fpmul"))
++  "c906_issue+c906_vm,c906_vm*15")
++
++(define_insn_reservation "c906_vm_32" 32
++  (and (eq_attr "c906_vinterval" "32")
++       (eq_attr "c906_vop" "imul,fpmul"))
++  "c906_issue+c906_vm,c906_vm*31")
++
++(define_insn_reservation "c906_vm_64" 64
++  (and (eq_attr "c906_vinterval" "64")
++       (eq_attr "c906_vop" "imul,fpmul"))
++  "c906_issue+c906_vm,c906_vm*63")
++
++(define_insn_reservation "c906_gather_4" 5
++  (and (eq_attr "c906_vinterval" "4")
++       (eq_attr "c906_vop" "gather"))
++  "c906_issue+c906_vl,c906_vl*3")
++
++(define_insn_reservation "c906_gather_16" 16
++  (and (eq_attr "c906_vinterval" "16")
++       (eq_attr "c906_vop" "gather"))
++  "c906_issue+c906_vl,c906_vl*15")
++
++(define_insn_reservation "c906_gather_64" 64
++  (and (eq_attr "c906_vinterval" "64")
++       (eq_attr "c906_vop" "gather"))
++  "c906_issue+c906_vl,c906_vl*63")
++
++(define_insn_reservation "c906_gather_256" 256
++  (and (eq_attr "c906_vinterval" "256")
++       (eq_attr "c906_vop" "gather"))
++  "c906_issue+c906_vl,c906_vl*255")
++
++(define_insn_reservation "c906_compress_3" 4
++  (and (eq_attr "c906_vinterval" "3")
++       (eq_attr "c906_vop" "compress"))
++  "c906_issue+c906_vl,c906_vl*2")
++
++(define_insn_reservation "c906_compress_10" 10
++  (and (eq_attr "c906_vinterval" "10")
++       (eq_attr "c906_vop" "compress"))
++  "c906_issue+c906_vl,c906_vl*9")
++
++(define_insn_reservation "c906_compress_36" 36
++  (and (eq_attr "c906_vinterval" "36")
++       (eq_attr "c906_vop" "compress"))
++  "c906_issue+c906_vl,c906_vl*35")
++
++(define_insn_reservation "c906_compress_136" 136
++  (and (eq_attr "c906_vinterval" "136")
++       (eq_attr "c906_vop" "compress"))
++  "c906_issue+c906_vl,c906_vl*135")
++
++;; Catch-all for vector and miscellaneous instruction types.
 +(define_insn_reservation "c906_other" 4
-+  (and (eq_attr "tune" "thead_c906")
++  (and (eq_attr "c906_vinterval" "0")
++       (eq_attr "tune" "thead_c906")
 +       (eq_attr "type" "rdvlenb,rdvl,wrvxrm,vsetvl,vsetvl_pre,vlde,vste,vldm,vstm,\
 +			vlds,vsts,vldux,vldox,vstux,vstox,vldff,vldr,vstr,vlsegde,\
 +			vssegte,vlsegds,vssegts,vlsegdux,vlsegdox,vssegtux,vssegtox,\

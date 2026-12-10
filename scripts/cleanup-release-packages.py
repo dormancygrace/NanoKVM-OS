@@ -59,7 +59,7 @@ def main():
         required = {}
         for r in releases:
             if (not r['draft'] and (m := store.a.VERSION.fullmatch(r['tag_name'])) and m[1] in ('4', '5') and
-                    any(x['name'] == f"NanoKVM-OS-{r['tag_name']}-source.tar.xz" for x in r['assets'])):
+                    any(x['name'] in {store.source_name(r['tag_name']), store.a.public_checksum_name(r['tag_name'])} for x in r['assets'])):
                 key = store.identity('os', r['tag_name'])
                 if key not in s.snapshots:
                     # Pruned releases still have source archives. Use their own

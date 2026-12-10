@@ -12,7 +12,7 @@ installation uses the full SD image below.
 
 ## Fresh SD card
 
-1. Download the `NanoKVM-OS-*.img.zip` and `SHA256SUMS.<tag>` for the same release
+1. Download the SD image ZIP (`SD-NanoKVM-OS-*.img.zip` in new releases) and `SHA256SUMS.<tag>` for the same release
    from the [image download page](https://dormancygrace.github.io/NanoKVM-OS/).
    Older releases use `SHA256SUMS`. The page links the newest full image because
    newer application releases may contain package updates only.

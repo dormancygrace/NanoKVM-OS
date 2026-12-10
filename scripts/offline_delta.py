@@ -53,11 +53,18 @@ def supported_bases(releases, target, minimum=None):
     raise ValueError(f'{target}: minimum {minimum!r} must be an earlier published Stable release (5.x or newer)')
 
 
+def public_checksums(release):
+    name = a.public_checksum_name(release['tag_name'])
+    if not any(asset['name'] == name for asset in release['assets']):
+        name = 'SHA256SUMS'
+    return a.checksums(a.asset(release, name).decode())
+
+
 def signed_states(release, filename, work):
     asset = next(x for x in release['assets'] if x['name'] == filename)
     if not 0 < asset['size'] <= MAX_BUNDLE:
         raise ValueError('Invalid published offline bundle size')
-    sums = a.checksums(a.asset(release, 'SHA256SUMS').decode())
+    sums = public_checksums(release)
     data = a.checked(release, filename, sums, size=asset['size'])
     with tarfile.open(fileobj=io.BytesIO(data), mode='r:') as archive:
         files = {}
@@ -131,7 +138,7 @@ def bootstrap(release):
     asset = next((item for item in release['assets'] if item['name'] == filename), None)
     if not asset or not 0 < asset['size'] <= MAX_BUNDLE:
         raise ValueError(f'{release["tag_name"]} has no usable migration archive for the initial offline base')
-    sums = a.checksums(a.asset(release, 'SHA256SUMS').decode())
+    sums = public_checksums(release)
     raw = a.checked(release, filename, sums, size=asset['size'])
     with tarfile.open(fileobj=io.BytesIO(raw), mode='r|gz') as outer:
         for item in outer:

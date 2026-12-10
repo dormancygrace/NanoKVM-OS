@@ -246,7 +246,7 @@ removed.
 
 ## Package publication and retention
 
-Public stable releases with offline-update support include the signed offline bundle, corresponding source, checksums,
+Public stable releases with offline-update support include the signed offline bundle, checksums,
 and, when built, the SD image and stock migration archive. APKs, indexes and
 the downloads of packages released on their own live on GitHub Pages. Their
 version tags reserve package revisions without creating GitHub Releases. The

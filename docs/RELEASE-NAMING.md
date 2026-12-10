@@ -8,16 +8,14 @@ uses it for the filename and original-installation metadata.
 |---|---|---|
 | OS release / Git tag | `v4.0.0` | `v4.0.0-beta.2` |
 | GitHub release title | `NanoKVM OS v4.0.0` | `NanoKVM OS v4.0.0-beta.2` |
-| Full SD image | `NanoKVM-OS-v4.0.0.img.zip` | `NanoKVM-OS-v4.0.0-beta.2.img.zip` |
+| Full SD image | `SD-NanoKVM-OS-v5.2.0.img.zip` | `SD-NanoKVM-OS-v5.2.0-beta.2.img.zip` |
 | APK upstream version | `4.0.0` | `4.0.0_beta2` |
-| Corresponding source | `NanoKVM-OS-v4.0.0-source.tar.xz` | `NanoKVM-OS-v4.0.0-beta.2-source.tar.xz` |
 | GitHub release checksums | `SHA256SUMS.v4.0.0` | `SHA256SUMS.v4.0.0-beta.2` |
 | Stock migration package | `nanokvm_4.0.0.tar.gz` | `nanokvm_4.0.0.tar.gz` (for `v4.0.0-beta.2`) |
 
 The ZIP contains the same stem with `.img`. The checksum filename includes the
-full tag so you can keep several release manifests in one directory. GitHub
-releases also include an identical `SHA256SUMS` for older stock installers.
-Older releases may only provide `SHA256SUMS`.
+full tag so you can keep several release manifests in one directory. Historical releases may include an identical
+`SHA256SUMS` or provide only that filename.
 
 Public stable releases with offline-update support include `NanoKVM-OS-<tag>-offline.tar`.
 It carries changed NanoKVM components and required dependencies for the signed
@@ -38,18 +36,17 @@ Releases that include an SD image also include the
 [stock migration package](STOCK-INSTALL.md). Its numeric `nanokvm_X.Y.Z.tar.gz`
 filename is required by the Sipeed offline updater; do not rename it. The
 archive records the complete target version internally, including a beta
-suffix. It is a public download alongside the image and corresponding source;
+suffix. It is a public download alongside the SD image;
 APK packages and indexes remain in technical package storage.
 A local debug image adds `-debug` before `.img.zip`; this is a build-profile
 qualifier, not an independent release version.
 
-A patch such as `v4.0.1` may publish only packages and corresponding source.
+A patch such as `v4.0.1` may publish only packages.
 Select **packages_only** in the Release workflow for an OTA patch without a
-GitHub Release, SD image or stock installer. The signed package snapshot and
-corresponding source are published through Pages; a Git tag reserves the version.
+GitHub Release, SD image or stock installer. The signed package snapshot is published through Pages; a Git tag reserves the version.
 Pages keeps three stable snapshots and one beta snapshot, including these patches.
 Devices discover them through the same signed APK indexes, and beta↔stable
-switching uses the same package feeds. Source and checksums are available under
+switching uses the same package feeds. The source commit and checksums are available under
 updates/vX.Y.Z/ on Pages. Subsequent version selection includes Pages updates
 and reserved tags.
 

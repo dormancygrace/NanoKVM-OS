@@ -29,7 +29,7 @@ Every upstream input is pinned in `sources.lock` and checked when it is download
 | `images/firmware/` (AIC8800 Wi-Fi, regulatory database, video codec) | `nanokvm-firmware` |
 | `release/apk/` | the signed APK repository of the OS packages: `recipes/riscv64/` with the packages, `APKINDEX.tar.gz` and `Packages.adb`, and the public keys |
 | `release/alpine-rootfs.tar.gz`, `release/installed-packages.txt`, `release/installed-licenses.txt` | the root file system, its package versions and their declared licenses |
-| `release/image/NanoKVM-OS-<version>.img.zip`, `SHA256SUMS` | the SD card image |
+| `release/image/SD-NanoKVM-OS-<version>.img.zip`, `SHA256SUMS` | the SD card image |
 | `release/NanoKVM-OS-<tag>-offline.tar` | a signed Stable-channel offline delta with a signed minimum installed OS version |
 | `release/stock-installer/nanokvm_X.Y.Z.tar.gz`, `SHA256SUMS` | stock Sipeed migration package (`stock-installer` step; included with SD image releases) |
 
@@ -49,8 +49,8 @@ releases also keep the newer public stable OS release marked Latest on GitHub.
 
 `firmware/alpine/release.env` supplies `NANOKVM_VERSION`, shared by the OS and
 new SD images, and `NANOKVM_APK_VERSION`, its APK-comparable representation.
-For example, release `v3.7.0-beta.2` produces `NanoKVM-OS-v3.7.0-beta.2.img.zip`
-and APK version `3.7.0_beta2`. The release workflow can select the next version
+For example, a beta SD image is named `SD-NanoKVM-OS-v5.3.0-beta.2.img.zip`
+with APK version `5.3.0_beta2`. The release workflow can select the next version
 without editing this baseline. Publishing a package-only release does not
 require an image or advance a separate image counter.
 
@@ -128,7 +128,7 @@ and interrupt, so it is not for measuring release behaviour.
 
 Its packages and SD image need the test keys (`-d`): nothing built with the
 debug kernel can reach a published repository. The image, named
-`NanoKVM-OS-VERSION-debug.img.zip`, adds the tools of `debug-packages` from
+`SD-NanoKVM-OS-VERSION-debug.img.zip`, adds the tools of `debug-packages` from
 Alpine main and community. A kernel from the published repository replaces
 the debug kernel on `apk upgrade`.
 
@@ -244,7 +244,7 @@ The image contains GPL-licensed code:
 - the Buildroot downloads of the initramfs packages;
 - this repository at the release commit, the source commit and `SHA256SUMS`.
 
-The other inputs of `sources.lock` are not redistributed; see [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md). Attach the archive to the GitHub release next to the image. The v2.0-b7 archive (`NanoKVM-OS-v2.0-b7-platform-source.tar.xz`) covers the kernel, modules and boot images only; it also contains util-linux 2.41.5 and `B7-INITRAMFS.txt`, because that initramfs was assembled before this build existed.
+The other inputs of `sources.lock` are not redistributed; see [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md). The release workflow does not run this optional source export. The v2.0-b7 archive (`NanoKVM-OS-v2.0-b7-platform-source.tar.xz`) covers the kernel, modules and boot images only; it also contains util-linux 2.41.5 and `B7-INITRAMFS.txt`, because that initramfs was assembled before this build existed.
 
 `images/fip.bin` is built from source: BL2 from `fsbl/` of the Sipeed SDK at the `sipeed-sdk` commit in `sources.lock` plus `fsbl/*.patch`, with that tree's chip configuration and DDR parameter block, pinned upstream OpenSBI 1.9 as MONITOR and U-Boot as LOADER_2ND (`scripts/nanokvm-fip.py`). The FSBL's upstream, [sophgo/fsbl](https://github.com/sophgo/fsbl), is licensed under GPL-2.0; the Sipeed SDK paths in the source archive contain its source. OpenSBI source is separately pinned and included by the source step. See [the OpenSBI port and recovery procedure](opensbi/README.md).
 
@@ -413,7 +413,7 @@ main writes shared snapshots; pull requests can read them. Keys, signed assets,
 root file systems and the Node SDK are outside this cache. The compiler cache
 continues to speed components that do require rebuilding.
 
-Packages, their release metadata and signatures, corresponding source, and the
+Packages, their release metadata and signatures, and the
 root-file-system/image installation checks still run for every release.
 The ordinary platform/build.sh step commands remain available for a full build.
 Before cache lookup, input coverage is checked against Bash-parsed step/helper

@@ -359,7 +359,7 @@ class Store:
         # Forget private snapshots carried over from the old catalog. Their
         # original release artifacts remain available for a later publication.
         eligible = [r for r in public.values() if self.snapshots.get('os/' + r['tag_name'], {}).get('packages_only') or any(
-            x['name'] == f"NanoKVM-OS-{r['tag_name']}-source.tar.xz" for x in r['assets'])]
+            x['name'] in {source_name(r['tag_name']), a.public_checksum_name(r['tag_name'])} for x in r['assets'])]
         for feed in OS_FEEDS:
             candidates = feed_releases(eligible, feed)
             if candidates and 'os/' + candidates[0]['tag_name'] not in self.snapshots:
@@ -433,15 +433,15 @@ class Store:
             tag = item['tag']
             directory = output / 'updates' / tag
             directory.mkdir(parents=True)
-            source = item['files'][source_name(tag)]
-            source_url = BASE + '/' + source['path']
+            source = item['files'].get(source_name(tag))
+            source_link = f'<a href="{escape(BASE + "/" + source["path"])}">Corresponding source</a> · ' if source else ''
             (directory / 'SHA256SUMS').write_text(''.join(
                 f"{f['sha256']}  {name}\n" for name, f in sorted(item['files'].items())))
             (directory / 'index.html').write_text(
                 '<!doctype html><meta charset="utf-8">'
                 f'<title>NanoKVM OS {escape(tag)}</title><h1>NanoKVM OS {escape(tag)}</h1>'
                 '<p>Package update. Install through Settings → System → Updates.</p>'
-                f'<p><a href="{escape(source_url)}">Corresponding source</a> · '
+                f'<p>{source_link}'
                 '<a href="SHA256SUMS">SHA-256 checksums</a> · '
                 f'<a href="https://github.com/{a.REPOSITORY}/tree/{item["commit"]}">Source commit</a></p>\n')
         # An APK a feed serves byte for byte is stored once, as that feed
@@ -502,8 +502,6 @@ def packages_release(item):
     identity(item['kind'], item['tag'])
     commit_sha(item['commit'])
     datetime.strptime(item['published_at'], '%Y-%m-%dT%H:%M:%SZ')
-    if 'files' in item and source_name(item['tag']) not in item['files']:
-        raise ValueError('Package-only update requires corresponding source')
     return {'tag_name': item['tag'], 'draft': False,
             'prerelease': bool(a.VERSION.fullmatch(item['tag'])[4]),
             'published_at': item['published_at'], 'assets': []}
@@ -583,13 +581,13 @@ def already_staged(tag, commit, packages_only=False):
         page += 1
 
 
-def stage(directory, kind, tag, commit, source=None):
+def stage(directory, kind, tag, commit, packages_only=False):
     """Add transport metadata only after the production build has passed checks."""
     identity(kind, tag)
     commit_sha(commit)
-    if source is not None and (kind != 'os' or Path(source).name != source_name(tag)):
-        raise ValueError('Invalid corresponding-source archive')
-    if kind == 'os' and os.environ.get('GITHUB_ACTIONS') == 'true' and already_staged(tag, commit, source is not None):
+    if packages_only and kind != 'os':
+        raise ValueError('Package-only mode requires an OS snapshot')
+    if kind == 'os' and os.environ.get('GITHUB_ACTIONS') == 'true' and already_staged(tag, commit, packages_only):
         print(f'{tag}: reusing the original staged packages')
         with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
             output.write('upload=false\n')
@@ -597,13 +595,6 @@ def stage(directory, kind, tag, commit, source=None):
     directory = Path(directory)
     if (directory / 'snapshot.json').exists():
         raise ValueError('Candidate already staged')
-    if source is not None:
-        source = Path(source)
-        if source.is_symlink() or not source.is_file():
-            raise ValueError('Corresponding source must be a regular file')
-        shutil.copyfile(source, directory / source.name)
-        with source.open('rb') as archive, (directory / 'SHA256SUMS').open('a') as sums:
-            sums.write(hashlib.file_digest(archive, 'sha256').hexdigest() + '  ' + source.name + '\n')
     for p in directory.iterdir():
         filename(p.name)
         if not p.is_file() or p.is_symlink():
@@ -615,7 +606,7 @@ def stage(directory, kind, tag, commit, source=None):
         if hashlib.sha256((directory / name).read_bytes()).hexdigest() != sha:
             raise ValueError(f'Candidate checksum mismatch: {name}')
     meta = {'kind': kind, 'tag': tag, 'commit': commit}
-    if source is not None:
+    if packages_only:
         meta.update(packages_only=True, published_at=datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'))
     (directory / 'snapshot.json').write_text(json.dumps(meta) + '\n')
     if os.environ.get('GITHUB_OUTPUT'):
@@ -631,11 +622,11 @@ def main():
     parser.add_argument('--stage', type=Path)
     parser.add_argument('--kind', choices=['os', 'addon'])
     parser.add_argument('--tag')
-    parser.add_argument('--source', type=Path, help='publish an OS package-only update with corresponding source')
+    parser.add_argument('--packages-only', action='store_true', help='publish an OS update only in Pages')
     parser.add_argument('--commit', default=os.environ.get('GITHUB_SHA'))
     args = parser.parse_args()
     if args.stage:
-        stage(args.stage, args.kind, args.tag, args.commit, args.source)
+        stage(args.stage, args.kind, args.tag, args.commit, args.packages_only)
         return
     if not args.output:
         parser.error('--output required')

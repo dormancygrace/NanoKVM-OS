@@ -110,7 +110,7 @@ mbr=bytearray(512);mbr[510:]=b'\x55\xaa'
 for index,kind,start,sectors in [(0,0x0c,BOOT_START,BOOT_SECTORS),(1,0x83,ROOT_START,ROOT_SECTORS)]:
     offset=446+16*index
     struct.pack_into('<B3sB3sII',mbr,offset,0,b'\xfe\xff\xff',kind,b'\xfe\xff\xff',start,sectors)
-image=out/('NanoKVM-OS-'+image_name_version+'.img')
+image=out/('SD-NanoKVM-OS-'+image_name_version+'.img')
 with image.open('xb') as dst:
     dst.write(mbr)
     for start, source in [(BOOT_START,bootimage),(ROOT_START,rootimage)]:

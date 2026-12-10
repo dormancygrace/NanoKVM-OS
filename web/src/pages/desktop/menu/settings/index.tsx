@@ -59,7 +59,7 @@ import { getWiFi } from '@/api/network.ts';
 import { getVirtualDevice } from '@/api/virtual-device.ts';
 import { getBluetoothState } from '@/api/vm.ts';
 import { releasePointerMenuFocus } from '@/lib/menu-focus.ts';
-import { retryableLazy } from '@/lib/retryable-lazy.ts';
+import { retryableLazy, retryOrReload } from '@/lib/retryable-lazy.ts';
 import { agentChatOpenAtom } from '@/jotai/agent.ts';
 import { keyboardLockAtom } from '@/jotai/keyboard.ts';
 import { settingsRequestAtom, submenuOpenCountAtom } from '@/jotai/settings.ts';
@@ -671,17 +671,16 @@ export const Settings = ({
           description={
             <div className="space-y-3">
               <p>{t('error.settingsRecovery')}</p>
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  onClick={() => {
+              <Button
+                onClick={() =>
+                  void retryOrReload(() => {
                     retryPages.forEach((retry) => retry());
                     resetErrorBoundary();
-                  }}
-                >
-                  {t('error.retry')}
-                </Button>
-                <Button onClick={() => window.location.reload()}>{t('error.refresh')}</Button>
-              </div>
+                  })
+                }
+              >
+                {t('error.retry')}
+              </Button>
             </div>
           }
         />

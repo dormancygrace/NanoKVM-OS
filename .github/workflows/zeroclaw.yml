@@ -22,6 +22,7 @@ on:
       - platform/build.sh
       - firmware/alpine/packages/nanokvm-zeroclaw/**
       - scripts/build-zeroclaw-addon.py
+      - scripts/rust_profile_rename.py
       # The Rust toolchain, code generation and release profile it shares with RustDesk.
       - addons/rustdesk/rust-toolchain.toml
       - addons/rustdesk/.cargo/config.toml
@@ -69,7 +70,7 @@ jobs:
             platform/build.sh -o "$RUNNER_TEMP/out-$2" toolchain-id
             # RustDesk's release profile, not its package version.
             python3 -c 'import json, tomllib; print(json.dumps(tomllib.load(open("addons/rustdesk/Cargo.toml", "rb"))["profile"]["release"], sort_keys=True))'
-            git ls-files -s firmware/alpine/packages/nanokvm-zeroclaw scripts/build-zeroclaw-addon.py \
+            git ls-files -s firmware/alpine/packages/nanokvm-zeroclaw scripts/build-zeroclaw-addon.py scripts/rust_profile_rename.py \
               addons/rustdesk/rust-toolchain.toml addons/rustdesk/.cargo/config.toml \
               scripts/nanokvm_cpu_profile.py scripts/addon_packages.py scripts/pages_store.py \
               scripts/next-addon-revision.py .github/workflows/zeroclaw.yml .github/actions/prepare-build

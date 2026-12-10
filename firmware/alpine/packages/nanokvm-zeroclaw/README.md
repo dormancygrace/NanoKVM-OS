@@ -13,9 +13,16 @@ for speed, code that never ran for size. Against opt-level 2 alone, an agent ses
 a text turn) needs about 14 MB less memory at its peak and 12 % less user CPU, and the program is about 4 MB
 smaller.
 
-The counters name a function by its mangled symbol, which carries the hash of its crate and its version. A
-function changed after the recording, or a crate of another version, has no counts and is compiled as without a
-profile; the build does not fail. Record again after an update of ZeroClaw or of the Rust toolchain.
+The counters name a function by its mangled symbol, which carries the hash of its crate's version and of the
+versions of the crates it depends on: an update of one crate renames the functions of every crate above it. The
+build counts the functions LLVM finds no counters for (Cargo builds registry crates with `--cap-lints allow`,
+which silences those warnings: a wrapper around rustc caps them at warn instead). When there are some, it renames
+the profile's records of the same functions under their old names (`scripts/rust_profile_rename.py`, as for
+RustDesk: `addons/rustdesk/pgo/README.md`), writes the renamed profile to `work/zeroclaw-dist/zeroclaw.renamed.proftext.xz`
+and builds again with it; commit that file here to build once. `source.json` in the package (`execution_profile`)
+says what was renamed and what still has no counts. A function changed after the recording has no counts either
+and is compiled as without a profile; with more than a tenth of the profile's functions without counts or changed,
+the build fails. Record again after an update of ZeroClaw itself or of the Rust toolchain.
 
 ## The recorded sessions
 

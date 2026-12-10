@@ -150,8 +150,9 @@ reason. A part with its own processes gets its own level (`platform/cpu-profile.
 A profile names functions by a checksum of their control flow. A function whose control flow changed since the
 recording has no counts and is compiled as if it never ran; one whose lines only moved keeps its counts; a source
 file the recording never ran has no profile at all. The server's build counts all three into
-`profile-fit.json` (the release build's comment shows them); the RustDesk build fails when more than a tenth of
-the profile's functions lost their counts, and the ZeroClaw build warns when a crate's version changed.
+`profile-fit.json` (the release build's comment shows them); the RustDesk and ZeroClaw builds rename the records of
+functions whose crate hashes changed with a crate update (`scripts/rust_profile_rename.py`) and fail when more
+than a tenth of the profile's functions still have no counts.
 
 Record again when:
 

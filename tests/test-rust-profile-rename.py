@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""scripts/rust_profile_rename.py on symbols of the RustDesk daemon (serde_json 1.0.154 -> 1.0.157).
+"""scripts/rust_profile_rename.py on symbols of the RustDesk daemon (serde_json 1.0.154 -> 1.0.157) and of ZeroClaw.
 
 Needs GNU c++filt (binutils).
 """
@@ -73,4 +73,42 @@ back, _ = r.rename(new, [(OLD_LOCAL.split(";")[0], OLD_LOCAL.split(";")[1], "102
                    ({("curve25519_dalek", "sLTaHCAmyzo_"), ("curve25519_dalek", "s2CuMeq33GJJ_"), ("core", "seq9rG7H8hae_")},
                     {OLD_LOCAL.split(";")[0], OLD_UNIT}))
 assert back == text, back
+
+# ZeroClaw: one generic function instantiated for two crates named zeroclaw (its library and its program, whose
+# hashes stay) after serde_json's hash changed. Demangled without hashes they are one function; the hash change,
+# learned from a function matched one to one, written into each record's symbol tells them apart.
+DROP = "_RINvNtCseq9rG7H8hae_4core3ptr9drop_glueNtNtCs{}_10serde_json5value5ValueECs{}_8zeroclaw"
+PARSE = "_RNvNtCs{}_10serde_json5value11parse_index"
+OLD_J, NEW_J, LIB, BIN = "F3Fbvbsn0xf", "3FFbvbsn0xf", "fBJ7judvU0P", "h83yR0BbQKh"
+text2 = "# IR level Instrumentation Flag\n:ir\n" + "\n\n".join([
+    record(PARSE.format(OLD_J), 1, [2]),
+    record(DROP.format(OLD_J, LIB), 3, [4]),
+    record(DROP.format(OLD_J, BIN), 3, [6]),
+]) + "\n"
+new2, stats = r.rename(text2, [("serde_json.0-cgu.0", PARSE.format(NEW_J), "1"),
+                               ("zeroclaw.1-cgu.0", DROP.format(NEW_J, BIN), "3"),
+                               ("zeroclaw.2-cgu.0", DROP.format(NEW_J, LIB), "3")])
+assert stats == {"renamed": 3, "ambiguous": 0, "call_targets_renamed": 0}, stats
+assert new2 == text2.replace(OLD_J, NEW_J), new2
+# Without the one-to-one match there is no hash change to write: both stay.
+_, stats = r.rename(text2, [("zeroclaw.1-cgu.0", DROP.format(NEW_J, BIN), "3"),
+                            ("zeroclaw.2-cgu.0", DROP.format(NEW_J, LIB), "3")])
+assert stats == {"renamed": 0, "ambiguous": 2, "call_targets_renamed": 0}, stats
+
+# Two new codegen units of winnow with a local copy of one function, and one record that is not live (the other
+# copy's unit is in the build): both claim it, neither unit is its own, so it stays, whatever the order.
+W_OLD, W_LIVE, W_A, W_B = (f"winnow.{h}-cgu.0" for h in ("aaaa", "bbbb", "cccc", "dddd"))
+text3 = "# IR level Instrumentation Flag\n:ir\n" + "\n\n".join([
+    record(f"{W_OLD};{KIND}", 5, [41539]),
+    record(f"{W_LIVE};{KIND}", 5, [0]),
+]) + "\n"
+missing3 = [(W_A, KIND, "5"), (W_B, KIND, "5")]
+live3 = ({("core", "seq9rG7H8hae_")}, {W_LIVE, W_A, W_B})
+for order in (missing3, missing3[::-1]):
+    new3, stats = r.rename(text3, order, live3)
+    assert new3 == text3 and stats == {"renamed": 0, "ambiguous": 2, "call_targets_renamed": 0}, (stats, new3)
+# Missing functions found in a colored log (CARGO_TERM_COLOR=always) as in a plain one.
+colored = ("\x1b[0m\x1b[1m\x1b[33mwarning\x1b[0m\x1b[0m\x1b[1m: " + f"{NEW_UNIT}: no profile data available for function "
+           f"{NEW_LOCAL} Hash = 1029578616327214664 up to 0 count discarded\x1b[0m\n")
+assert r.missing_functions(colored) == [missing[0]], r.missing_functions(colored)
 print("rust_profile_rename: ok")

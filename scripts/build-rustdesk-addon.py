@@ -148,7 +148,8 @@ exec "$@"
 # target-specific variable replaces them too, so it repeats them in full.
 env={k:v for k,v in os.environ.items() if k not in ("RUSTFLAGS","CARGO_ENCODED_RUSTFLAGS")}
 env.update(CARGO_TARGET_DIR=str(target_dir),CARGO_TARGET_RISCV64GC_UNKNOWN_LINUX_MUSL_LINKER=str(args.linker.absolute()))
-cargo_command=["cargo","build","--locked","--release","--target",target]
+# No colors: the log is parsed (CARGO_TERM_COLOR may say always).
+cargo_command=["cargo","build","--color","never","--locked","--release","--target",target]
 cargo_log=build/"cargo-build.log"
 
 def cargo_build(flags,log_path):

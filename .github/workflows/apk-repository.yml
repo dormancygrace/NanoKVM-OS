@@ -90,8 +90,6 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
-          cache: pnpm
-          cache-dependency-path: docs-site/pnpm-lock.yaml
       - name: Build the documentation site
         working-directory: docs-site
         run: |

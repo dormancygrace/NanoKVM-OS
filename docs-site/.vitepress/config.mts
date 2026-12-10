@@ -1,6 +1,6 @@
 // The documentation site: the Markdown files of docs/ as they are on GitHub, published under the
 // project's Pages address next to the APK repository (/NanoKVM-OS/docs/).
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -47,7 +47,7 @@ function githubLinks(md: MarkdownIt) {
         const [file, anchor] = href.split('#');
         const target = path.posix.normalize(path.posix.join('docs', page, file));
         if (target.startsWith('docs/') && file.endsWith('.md')) continue;
-        const kind = target.endsWith('/') || !path.posix.extname(target) ? 'tree' : 'blob';
+        const kind = statSync(path.join(root, target)).isDirectory() ? 'tree' : 'blob';
         token.attrSet('href', `${repo}/${kind}/main/${target}${anchor ? '#' + anchor : ''}`);
       }
   });
@@ -71,7 +71,20 @@ export default defineConfig({
       alias: [{ find: /^vue($|\/)/, replacement: vue + '$1' }]
     }
   },
-  markdown: { config: githubLinks, languageAlias: { udev: 'ini' } },
+  markdown: {
+    config: githubLinks,
+    // Heading anchors as GitHub makes them, so the same #links work in both places: punctuation
+    // is dropped (fip.bin -> fipbin), not turned into a dash.
+    anchor: {
+      slugify: (text: string) =>
+        text
+          .trim()
+          .toLowerCase()
+          .replace(/[^\p{L}\p{N}\s_-]/gu, '')
+          .replace(/\s/g, '-')
+    },
+    languageAlias: { udev: 'ini' }
+  },
   themeConfig: {
     logo,
     nav: [

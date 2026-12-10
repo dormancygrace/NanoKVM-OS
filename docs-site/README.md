@@ -10,7 +10,9 @@ configuration.
   once it is in the index. `docs/README.md` is the start page.
 - **Links**: links between pages stay on the site. Links to files outside
   `docs/`, or to files in it that are not pages (MCP configurations, licence
-  texts), open the file on GitHub. A link to a missing page fails the build.
+  texts), open the file on GitHub. A link to a missing page or file fails
+  the build. Heading anchors are made as GitHub makes them, so a
+  `PAGE.md#section` link works in both places.
 - **Edit this page**: every page ends with a link that opens its file in the
   GitHub editor. Without write access, GitHub makes a fork and offers a pull
   request with the change.

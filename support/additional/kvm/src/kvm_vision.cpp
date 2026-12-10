@@ -2320,6 +2320,19 @@ static void load_hdmi_board()
     }
 }
 
+/* An E0EE window left open by a failed close stalls the LT6911D MCU, and
+ * Cube and Lite have no reset GPIO to release it. Only the detector retries
+ * the close, and it stops polling once capture stops or maintenance pauses
+ * receiver access, so neither is granted while the close is owed. Caller
+ * holds receiver admission and device ownership. On failure the detector
+ * keeps retrying, and the request can be repeated. */
+static int release_owed_receiver_window()
+{
+    if (hdmi_receiver.release_d_window()) return 0;
+    errno = EIO;
+    return -1;
+}
+
 // Called with the server's capture worker paused. Maintenance never changes
 // the MMF lifetime: preserve a running pipeline, or leave a stopped one empty.
 // The EDID utility may pulse reset itself, so restore its entry state on exit.
@@ -2343,6 +2356,7 @@ int kvmv_edid_maintenance(uint8_t pause)
     if (pause) {
         // Failed admission leaves capture intent unchanged; the caller must
         // not resume a maintenance session that never started.
+        if (release_owed_receiver_window() != 0) return -1;
         if (pcie && set_owned_hdmi_reset(true) != 0) return -1;
         previous_capture = __atomic_load_n(&hdmi_capture_enabled, __ATOMIC_ACQUIRE);
         control.pause();
@@ -2373,8 +2387,13 @@ static int control_hdmi_receiver(uint8_t _en)
     // Cube/Lite have no reset GPIO, but still pause the detector and release
     // the capture pipeline through the same logical enable/disable path.
     if(kvmv_cfg.hw_version != 'p'){
-        if (_en == 0) control.pause();
-        else control.resume();
+        if (_en == 0) {
+            if (hdmi_receiver.d_window_owed()) {
+                nanokvm::ReceiverFileLock ownership(NANOKVM_RECEIVER_CONTROL_TIMEOUT_MS);
+                if (!ownership || release_owed_receiver_window() != 0) return -1;
+            }
+            control.pause();
+        } else control.resume();
         set_hdmi_capture_enabled(_en != 0);
         return 0;
     }

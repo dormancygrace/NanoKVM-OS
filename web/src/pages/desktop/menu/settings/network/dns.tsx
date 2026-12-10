@@ -25,6 +25,7 @@ type DNSInfo = {
 };
 
 const maxServers = 6;
+const defaultManualServers = ['1.1.1.1', '8.8.8.8'];
 
 function formatInterface(info: DNSInfo) {
   if (!info.interface) return '';
@@ -199,9 +200,10 @@ export const DNS = () => {
       setMode(fetchedMode);
       setOriginalMode(fetchedMode);
 
-      const fetchedServers = data.servers?.filter(Boolean) || [];
+      const savedServers = data.servers?.filter(Boolean) || [];
+      const fetchedServers = savedServers.length > 0 ? savedServers : defaultManualServers;
       setServers(fetchedServers);
-      setOriginalServers(fetchedServers);
+      setOriginalServers(savedServers);
       setDHCP(data.dhcp || []);
       setInfo(data.info || {});
       setLoadError(null);
@@ -282,7 +284,8 @@ export const DNS = () => {
   const isExceedMax = mode === 'manual' && normalizedServers.length > maxServers;
   const hasChanges =
     mode !== originalMode ||
-    normalizedServers.join(',') !== normalizeServers(originalServers).join(',');
+    (mode === 'manual' &&
+      normalizedServers.join(',') !== normalizeServers(originalServers).join(','));
 
   const statusText = error || message || (hasChanges ? t('settings.network.dns.unsaved') : '');
   const statusColor = error ? 'text-danger' : message ? 'text-success' : 'text-warning';

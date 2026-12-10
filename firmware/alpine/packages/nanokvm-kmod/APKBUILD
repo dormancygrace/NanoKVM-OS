@@ -1,6 +1,6 @@
 pkgname=nanokvm-kmod
 pkgver=${PKGVER:-0.1.0}
-pkgrel=4
+pkgrel=5
 pkgdesc="NanoKVM kernel modules"
 url="https://github.com/sipeed/NanoKVM"
 arch="riscv64"

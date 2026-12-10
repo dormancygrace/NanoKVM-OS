@@ -2268,6 +2268,25 @@ int kvmv_mjpeg_tiles_release(void)
     return closed;
 }
 
+// A failed close stalls the LT6911D MCU. Stop and EDID maintenance must
+// release it before pausing the detector. Caller holds admission and device ownership.
+static int release_owed_receiver_window()
+{
+    if (hdmi_receiver.release_d_window()) return 0;
+    errno = EIO;
+    return -1;
+}
+
+// Caller owns receiver admission. Stop and teardown need the device lock
+// only when the detector left a window open.
+static int lock_and_release_owed_receiver_window()
+{
+    if (!hdmi_receiver.d_window_owed()) return 0;
+    nanokvm::ReceiverFileLock ownership(NANOKVM_RECEIVER_CONTROL_TIMEOUT_MS);
+    if (!ownership) return -1;
+    return release_owed_receiver_window();
+}
+
 void kvmv_deinit()
 {
     __atomic_store_n(&kvmv_cfg.try_exit_thread, 1, __ATOMIC_RELEASE);
@@ -2276,6 +2295,13 @@ void kvmv_deinit()
         vi_detection_thread_started = 0;
     }
 
+    // The detector has joined, so it can no longer retry a failed close.
+    if (hdmi_receiver.d_window_owed()) {
+        auto control = receiver_access.control();
+        if (!control || lock_and_release_owed_receiver_window() != 0)
+            std::fprintf(stderr, "[hdmi] failed to close LT6911D window on shutdown: %s\n",
+                std::strerror(control ? errno : ETIMEDOUT));
+    }
     set_hdmi_capture_enabled(0);
     /*
      * kvmv owns the whole MMF process lifetime. JPEG takes an additional MMF
@@ -2318,19 +2344,6 @@ static void load_hdmi_board()
             }
         }
     }
-}
-
-/* An E0EE window left open by a failed close stalls the LT6911D MCU, and
- * Cube and Lite have no reset GPIO to release it. Only the detector retries
- * the close, and it stops polling once capture stops or maintenance pauses
- * receiver access, so neither is granted while the close is owed. Caller
- * holds receiver admission and device ownership. On failure the detector
- * keeps retrying, and the request can be repeated. */
-static int release_owed_receiver_window()
-{
-    if (hdmi_receiver.release_d_window()) return 0;
-    errno = EIO;
-    return -1;
 }
 
 // Called with the server's capture worker paused. Maintenance never changes
@@ -2388,10 +2401,7 @@ static int control_hdmi_receiver(uint8_t _en)
     // the capture pipeline through the same logical enable/disable path.
     if(kvmv_cfg.hw_version != 'p'){
         if (_en == 0) {
-            if (hdmi_receiver.d_window_owed()) {
-                nanokvm::ReceiverFileLock ownership(NANOKVM_RECEIVER_CONTROL_TIMEOUT_MS);
-                if (!ownership || release_owed_receiver_window() != 0) return -1;
-            }
+            if (lock_and_release_owed_receiver_window() != 0) return -1;
             control.pause();
         } else control.resume();
         set_hdmi_capture_enabled(_en != 0);

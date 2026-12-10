@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 #include <cerrno>
 #include <chrono>
 #include <cstdint>
@@ -114,7 +115,9 @@ template<class Transport> class HdmiReceiver {
     ReceiverIdentity exclusive_d_identity_;
     int error_ = 0;
     // An E0EE window whose close failed: the D MCU stays stalled until it closes.
-    bool d_window_owed_ = false;
+    // The detector checks this before taking receiver admission. Register I/O
+    // and changes to the flag remain serialized under admission and device ownership.
+    std::atomic<bool> d_window_owed_{false};
     static constexpr int address = 0x2b;
     bool failed() { error_ = errno ? errno : EIO; return false; }
     bool write8(uint8_t page, uint8_t reg, uint8_t value) {
@@ -373,14 +376,17 @@ public:
         return result;
     }
     // LT6911D: an E0EE window still open after a failed close.
-    bool d_window_owed() const { return d_window_owed_; }
+    bool d_window_owed() const { return d_window_owed_.load(std::memory_order_relaxed); }
     // Close an owed E0EE window, retried; never opens one.
     bool release_d_window() {
         combined_ = false;
         error_ = 0;
-        if (!d_window_owed_) return true;
+        if (!d_window_owed()) return true;
         for (int attempt = 0; attempt < 3; ++attempt)
-            if (write8(0xe0, 0xee, 0)) { d_window_owed_ = false; return true; }
+            if (write8(0xe0, 0xee, 0)) {
+                d_window_owed_.store(false, std::memory_order_relaxed);
+                return true;
+            }
         return false;
     }
     /* LT6911D: 1 if a source is connected to the HDMI input, 0 if not, -1
@@ -396,7 +402,7 @@ public:
         if (sample(ReceiverKind::D).state != ReceiverState::NoSignal) return -1;
         error_ = 0;
         uint8_t status = 0;
-        d_window_owed_ = true; // even a failed enable may have reached the chip
+        d_window_owed_.store(true, std::memory_order_relaxed); // even a failed enable may have reached the chip
         const bool ok = write8(0xe0, 0xee, 1) && read(0xe5, 0xe0, &status, 1);
         if (!release_d_window() || !ok) return -1;
         const uint8_t bits = status & 0x0c;

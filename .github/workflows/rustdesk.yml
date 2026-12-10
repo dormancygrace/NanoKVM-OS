@@ -21,6 +21,8 @@ on:
       - scripts/pages_store.py
       - scripts/build-rustdesk-addon.py
       - scripts/next-addon-revision.py
+      - scripts/rust_profile_rename.py
+      - tests/test-rust-profile-rename.py
 
 permissions:
   contents: read
@@ -121,6 +123,11 @@ jobs:
           EOF
           chmod 0755 "$RUNNER_TEMP/apk"
           echo "HOST_OWNER=$(id -u):$(id -g)" >> "$GITHUB_ENV"
+
+      # The builder renames the profile's records after a crate update
+      # (scripts/rust_profile_rename.py, addons/rustdesk/pgo/README.md).
+      - name: Profile renaming test
+        run: python3 tests/test-rust-profile-rename.py
 
       - name: Build
         env:

@@ -25,11 +25,28 @@ smaller program, and a profile recorded only from video sessions gave smaller ga
 The measured program was about 250 KB larger than at opt-level 3 without a profile, and its peak memory was
 about 270 KB higher.
 
-The counters name a function by its mangled symbol, which carries the hash of its crate's version and build
-settings. A function changed after the recording has no counts and is compiled without a profile; the builder
-reports how many there are and fails when they are more than a tenth of the profile, as they are after an
-update of the Rust toolchain, of a crate or of the release profile. Record the profile again then, and after
-larger changes of the session code.
+The counters name a function by its mangled symbol, which carries the hash of its crate's version and of the
+hashes of all the crates it depends on; a local function also carries its codegen unit, named with the same hash.
+A new version of one crate therefore renames the functions of every crate above it, the daemon's own among them:
+serde_json 1.0.154 to 1.0.157 left 1561 of the 3912 functions without counts, although only a few dozen of them
+changed. The builder reports each function it finds no counts for (`-pgo-warn-missing-function`; a wrapper lets
+the registry crates' warnings through, which Cargo's `--cap-lints allow` silences) and renames the record of the
+same function, if the profile has one, after this build (`scripts/rust_profile_rename.py`): same demangled path
+apart from the crate hashes, same crates, same codegen-unit crate and same control-flow hash, one record for one
+function. A record that still names a function of this build keeps its name: its crate hashes all occur in this
+build's rlibs, and a local function's codegen unit too (the other version of a crate used in two versions, say;
+a standard-library function's local copy keeps its symbol but moves to the renamed crate's unit). The targets of
+indirect calls in the value profiles are renamed with the same map. The daemon is then built again with the
+renamed profile, which the builder leaves as `work/rustdesk-dist/nanokvm-rustdesk.renamed.proftext.xz`: committed
+in place of the profile, the next builds need one pass. The source archive carries the profile the daemon was
+built with, and `build-profile.json` names it, and the one it came from, by SHA-256. For serde_json 1.0.157,
+1549 records and 37 indirect-call targets were renamed, and 12 functions, changed serde_json code, stayed without
+counts; renaming back on serde_json 1.0.154 gave the recorded profile byte for byte.
+
+A function whose code changed has no counts and is compiled without a profile. When more than a tenth of the
+profile has none after the renaming, as after an update of the Rust toolchain (a new compiler can lower the same code to
+a different control flow) or of the release profile, the build fails: record the profile again then, and after larger
+changes of the session code.
 
 ## What the recorded sessions do
 

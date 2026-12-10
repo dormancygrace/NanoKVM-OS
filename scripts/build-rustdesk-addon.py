@@ -15,10 +15,14 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import atexit
 import tomllib
+
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+import rust_profile_rename  # noqa: E402
 
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--linker",type=Path,required=True,help="riscv64 musl GCC")
@@ -94,13 +98,16 @@ build_flags=rust_flags+["-C",f"link-arg=-L{unwind_dir}"]
 # Profile-guided optimization: the code the recorded sessions ran is laid out
 # and optimized for speed, the rest for size (pgo/README.md). The profile names
 # functions by their mangled symbols, which carry the hash of each crate's
-# version and build settings: a profile of another compiler, crate version or
-# Cargo profile gives no counts, without an error. LLVM reports each function
-# it finds no counts for, and each whose counts it discards because its control
-# flow changed; together more than a tenth of the profile fails the build.
-# The indexed profile lies in this build's own temporary directory: the flags
-# change with every build, so Cargo compiles everything again and the count
-# is always complete.
+# version and of all its dependencies: a new version of one crate renames the
+# functions of every crate above it, and a profile of another compiler or
+# Cargo profile gives no counts at all, without an error. LLVM reports each
+# function it finds no counts for, and each whose counts it discards because
+# its control flow changed. When functions lack counts, the records of the
+# same functions under their old names are renamed (scripts/rust_profile_rename.py)
+# and the daemon is built again with them; what then still lacks counts, more
+# than a tenth of the profile, fails the build.
+# Cargo runs rustc for registry crates with --cap-lints allow, which silences
+# every warning of theirs, LLVM's too: a wrapper caps their lints at warn.
 pgo_text=args.pgo_profile.resolve() if args.pgo_profile else source/"pgo/nanokvm-rustdesk.proftext.xz"
 pgo_record=None
 if args.pgo=="generate":
@@ -108,29 +115,85 @@ if args.pgo=="generate":
     target_dir=root/"work"/"rust-target-pgo-generate"
 else:
     host=re.search(r"^host: (\S+)$",subprocess.check_output(["rustc","-vV"],cwd=source,text=True),re.M).group(1)
-    profdata=rust_sysroot/"lib/rustlib"/host/"bin/llvm-profdata"
+    llvm_bin=rust_sysroot/"lib/rustlib"/host/"bin"
+    profdata=llvm_bin/"llvm-profdata"
     if not profdata.exists():
         raise SystemExit(f"{profdata} is missing: rustup installs it with rust-toolchain.toml's llvm-tools component")
+    if not rust_profile_rename.available():
+        raise SystemExit("c++filt (GNU binutils) is missing: it demangles the profile's Rust symbols")
     pgo_dir=staging_root/"pgo"
     pgo_dir.mkdir()
-    with lzma.open(pgo_text) as packed:
+    with lzma.open(pgo_text,"rt") as packed:
         text=packed.read()
-    (pgo_dir/"nanokvm-rustdesk.proftext").write_bytes(text)
-    subprocess.run([str(profdata),"merge","-o",str(pgo_dir/"nanokvm-rustdesk.profdata"),str(pgo_dir/"nanokvm-rustdesk.proftext")],check=True)
-    build_flags+=["-C",f"profile-use={pgo_dir/'nanokvm-rustdesk.profdata'}","-C","llvm-args=-pgo-warn-missing-function"]
-    pgo_record={"profile":str(args.pgo_profile) if args.pgo_profile else "pgo/nanokvm-rustdesk.proftext.xz","sha256":hashlib.sha256(pgo_text.read_bytes()).hexdigest(),
-                "functions":text.count(b"\n# Func Hash:\n")}
+    # The profile the daemon is built with; after a renaming, the renamed one. It is
+    # the source archive's pgo/nanokvm-rustdesk.proftext.xz (input: what it came from).
+    used_profile=pgo_text.read_bytes()
+    pgo_record={"profile":"pgo/nanokvm-rustdesk.proftext.xz","sha256":hashlib.sha256(used_profile).hexdigest(),
+                "input":{"profile":str(args.pgo_profile) if args.pgo_profile else "pgo/nanokvm-rustdesk.proftext.xz","sha256":hashlib.sha256(used_profile).hexdigest()},
+                "functions":text.count("\n# Func Hash:\n")}
+    wrapper=staging_root/"rustc-cap-lints-warn"
+    wrapper.write_text("""#!/bin/sh
+# cargo's --cap-lints allow silences LLVM's profile warnings: warn instead
+prev=
+for a; do
+    shift
+    [ "$prev" = --cap-lints ] && [ "$a" = allow ] && a=warn
+    set -- "$@" "$a"
+    prev=$a
+done
+exec "$@"
+""")
+    wrapper.chmod(0o755)
 # No RUSTFLAGS: it would override the flags of .cargo/config.toml. The
 # target-specific variable replaces them too, so it repeats them in full.
 env={k:v for k,v in os.environ.items() if k not in ("RUSTFLAGS","CARGO_ENCODED_RUSTFLAGS")}
-env.update(CARGO_TARGET_DIR=str(target_dir),CARGO_TARGET_RISCV64GC_UNKNOWN_LINUX_MUSL_LINKER=str(args.linker.absolute()),
-           CARGO_TARGET_RISCV64GC_UNKNOWN_LINUX_MUSL_RUSTFLAGS=" ".join(build_flags))
+env.update(CARGO_TARGET_DIR=str(target_dir),CARGO_TARGET_RISCV64GC_UNKNOWN_LINUX_MUSL_LINKER=str(args.linker.absolute()))
+cargo_command=["cargo","build","--locked","--release","--target",target]
 cargo_log=build/"cargo-build.log"
-with cargo_log.open("w") as log:
-    built=subprocess.run(["cargo","build","--locked","--release","--target",target],cwd=source,env=env,stdout=log,stderr=subprocess.STDOUT)
-if built.returncode!=0:
-    print(cargo_log.read_text()[-20000:])
-    raise SystemExit(f"cargo build failed; log: {cargo_log}")
+
+def cargo_build(flags,log_path):
+    env["CARGO_TARGET_RISCV64GC_UNKNOWN_LINUX_MUSL_RUSTFLAGS"]=" ".join(flags)
+    with log_path.open("w") as log:
+        built=subprocess.run(cargo_command,cwd=source,env=env,stdout=log,stderr=subprocess.STDOUT)
+    if built.returncode!=0:
+        print(log_path.read_text()[-20000:])
+        raise SystemExit(f"cargo build failed; log: {log_path}")
+    return log_path.read_text()
+
+def cargo_build_with_profile(profile_text,name,log_path):
+    (pgo_dir/f"{name}.proftext").write_text(profile_text)
+    subprocess.run([str(profdata),"merge","-o",str(pgo_dir/f"{name}.profdata"),str(pgo_dir/f"{name}.proftext")],check=True)
+    return cargo_build(build_flags+["-C",f"profile-use={pgo_dir/(name+'.profdata')}","-C","llvm-args=-pgo-warn-missing-function"],log_path)
+
+def built_rlibs():
+    """The rlibs of the build just made (Cargo lists them again without building), and the standard library's."""
+    listed=subprocess.run(cargo_command+["--message-format=json"],cwd=source,env=env,capture_output=True,text=True,check=True).stdout
+    rlibs=[f for line in listed.splitlines() if line.startswith("{")
+           for f in json.loads(line).get("filenames") or [] if f.endswith(".rlib")]
+    return rlibs+[str(f) for f in (rust_sysroot/"lib/rustlib"/target/"lib").glob("*.rlib")]
+
+if args.pgo=="generate":
+    cargo_build(build_flags,cargo_log)
+else:
+    env["RUSTC_WRAPPER"]=str(wrapper)
+    log_text=cargo_build_with_profile(text,"nanokvm-rustdesk",cargo_log)
+    missing=rust_profile_rename.missing_functions(log_text)
+    pgo_record["functions_without_counts_before_renaming"]=len(missing)
+    if missing:
+        renamed_text,stats=rust_profile_rename.rename(text,missing,rust_profile_rename.build_ids(built_rlibs(),llvm_bin))
+        pgo_record["records_renamed"]=stats["renamed"]
+        pgo_record["call_targets_renamed"]=stats["call_targets_renamed"]
+        print(f"execution profile: {len(missing)} functions of this build without counts; {stats['renamed']} records renamed for them "
+              f"({stats['call_targets_renamed']} indirect-call targets), {stats['ambiguous']} left out with more than one match")
+        if stats["renamed"]:
+            renamed=build/"nanokvm-rustdesk.renamed.proftext.xz"
+            used_profile=lzma.compress(renamed_text.encode(),preset=9)
+            renamed.write_bytes(used_profile)
+            pgo_record["sha256"]=hashlib.sha256(used_profile).hexdigest()
+            print(f"renamed profile: {renamed} (commit it as pgo/nanokvm-rustdesk.proftext.xz to build once)")
+            shutil.copyfile(cargo_log,build/"cargo-build-before-renaming.log")
+            log_text=cargo_build_with_profile(renamed_text,"nanokvm-rustdesk-renamed",cargo_log)
+    (stage/"pgo/nanokvm-rustdesk.proftext.xz").write_bytes(used_profile)
 binary=target_dir/target/"release"/"nanokvm-rustdesk"
 if args.pgo=="generate":
     instrumented=output/"nanokvm-rustdesk-pgo-generate"
@@ -138,7 +201,6 @@ if args.pgo=="generate":
     instrumented.chmod(0o755)
     print(instrumented)
     raise SystemExit(0)
-log_text=cargo_log.read_text()
 pgo_record["functions_without_counts"]=log_text.count("no profile data available for function")
 pgo_record["functions_changed"]=log_text.count("function control flow change detected")
 print(f"execution profile: {pgo_record['functions']} functions, {pgo_record['functions_without_counts']} of this build without counts, {pgo_record['functions_changed']} changed since the recording")
@@ -172,6 +234,7 @@ embedded_recipe=stage/"packaging/APKBUILD"
 embedded_recipe.write_text(recipe)
 embedded_recipe.rename(stage/"packaging/APKBUILD.in")
 shutil.copyfile(Path(__file__),stage/"packaging/build-rustdesk-addon.py")
+shutil.copyfile(Path(rust_profile_rename.__file__),stage/"packaging/rust_profile_rename.py")
 (stage/"packaging/BUILD.md").write_text("""# Packaging this source
 
 The source root builds and tests with cargo --locked --offline using the
@@ -182,6 +245,9 @@ directory into its recipe directory. APKBUILD.in here records the recipe shape,
 not a production download checksum (an archive cannot contain its own digest). The standalone builder here is
 preserved as a record of the NanoKVM firmware repository's packaging script;
 it expects that repository's addons/rustdesk and firmware/alpine layout.
+pgo/nanokvm-rustdesk.proftext.xz is the execution profile the binary was built
+with; after a crate update the builder renames its records first
+(rust_profile_rename.py here), and build-profile.json names both profiles.
 The APK contains binary, lifecycle hooks, license, upstream metadata and a
 source URL record. It does not contain this archive or vendored crates.
 """)

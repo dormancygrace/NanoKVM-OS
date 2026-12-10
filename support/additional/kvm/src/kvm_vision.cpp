@@ -303,6 +303,8 @@ static void set_hdmi_capture_enabled(uint8_t enabled)
     pthread_mutex_lock(&hdmi_signal_mutex);
     __atomic_store_n(&hdmi_capture_enabled, enabled != 0 ? 1 : 0, __ATOMIC_RELEASE);
     __atomic_store_n(&hdmi_signal_active, 0, __ATOMIC_RELEASE);
+    // A reading from before a pause or resume is not current.
+    hdmi_source_connected.store(-1, std::memory_order_relaxed);
     write_hdmi_signal_file(0);
     pthread_mutex_unlock(&hdmi_signal_mutex);
 }
@@ -776,13 +778,22 @@ static bool poll_hdmi_receiver(bool allow_auto_mode, bool initial = false,
  * cable moved without a signal raises no receiver edge, so this is polled.
  * With a signal it is not read. Only LT6911D has the register, and only on
  * Cube and Lite: the PCIe board leaves the connector +5V pin unwired, and
- * what E5E0 senses is known only from the Cube. */
+ * what E5E0 senses is known only from the Cube. Runs after the signal edges
+ * of the pass are serviced. */
 static void poll_hdmi_source(uint64_t now, bool supported)
 {
     static uint64_t last_read_ms = 0;
     static bool due = true;
     if (!supported) return;
-    if (kvmv_hdmi_signal_active()) {
+    // A window left open stalls the receiver: close it first, also with a signal.
+    if (hdmi_receiver.d_window_owed()) {
+        auto access = receiver_access.read();
+        if (!access) return;
+        const bool closed = hdmi_receiver.release_d_window();
+        access.release_device();
+        if (!closed) return;
+    }
+    if (!__atomic_load_n(&hdmi_capture_enabled, __ATOMIC_ACQUIRE) || kvmv_hdmi_signal_active()) {
         hdmi_source_connected.store(-1, std::memory_order_relaxed);
         due = true;
         return;
@@ -877,7 +888,6 @@ void* vi_subsystem_detection(void *)
             previous_gpio_active = events.active();
             previous_gpio_error = events.error();
         }
-        poll_hdmi_source(now, source_detect);
         uint8_t get_new_hdmi_mode = get_hdmi_mode();
         uint8_t try_res;
         uint8_t err_code;
@@ -1017,6 +1027,7 @@ void* vi_subsystem_detection(void *)
             debug("Non-existent hdmi state = %d\n", kvmv_cfg.hdmi_mode);
             break;
         }
+        poll_hdmi_source(vi_state_shared::monotonic_ms(), source_detect);
 
 		const uint32_t poll_interval_ms =
 			(kvmv_cfg.hdmi_mode == 0 || kvmv_cfg.vi_detect_state == 2)
@@ -2528,7 +2539,7 @@ uint8_t kvmv_hdmi_signal_active()
 
 int8_t kvmv_hdmi_source_connected()
 {
-    if (kvmv_hdmi_signal_active()) return -1;
+    if (!__atomic_load_n(&hdmi_capture_enabled, __ATOMIC_ACQUIRE) || kvmv_hdmi_signal_active()) return -1;
     return hdmi_source_connected.load(std::memory_order_relaxed);
 }
 

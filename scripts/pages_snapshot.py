@@ -140,9 +140,8 @@ def restore_archive(site, archive, manifest_name, files):
     return docs
 
 
-def restore(site, built_docs):
+def restore(site, built_docs, run, attempt):
     site.mkdir()  # Start with a fresh tree so removed files cannot linger.
-    run, attempt = deployed_run()
     name, files = deployed_manifest(run, attempt)
     endpoint = f'actions/runs/{run}'
     artifacts = api(endpoint + '/artifacts?name=github-pages')['artifacts']
@@ -169,13 +168,23 @@ def restore(site, built_docs):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=('restore', 'record'))
-    parser.add_argument('site', type=Path)
+    commands = parser.add_subparsers(dest='command', required=True)
+    for command in ('restore', 'record'):
+        commands.add_parser(command).add_argument('site', type=Path)
+    commands.add_parser('check-baseline').add_argument('baseline', help='Pages run:attempt used for assembly')
     args = parser.parse_args()
     if args.command == 'restore':
-        changed = restore(args.site, Path('built-docs'))
+        run, attempt = deployed_run()
+        changed = restore(args.site, Path('built-docs'), run, attempt)
         if 'GITHUB_OUTPUT' in os.environ:
             with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
                 print('changed=' + str(changed).lower(), file=output)
+                print(f'baseline={run}:{attempt}', file=output)
+    elif args.command == 'check-baseline':
+        run, attempt = deployed_run()
+        current = f'{run}:{attempt}'
+        if current != args.baseline:
+            raise SystemExit(f'Pages deployment changed from {args.baseline} to {current}. '
+                             'Start a new Publish documentation run to rebuild from the live site.')
     else:
         record(args.site, int(os.environ['GITHUB_RUN_ID']), int(os.environ['GITHUB_RUN_ATTEMPT']))

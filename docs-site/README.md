@@ -63,7 +63,9 @@ the release signing key. A missing package or a digest mismatch stops deployment
 The workflow restores the deployed `github-pages` artifact from Actions (kept
 for seven days) and verifies package files against the published manifest.
 If the documentation matches too, it skips deployment. Re-running just the
-deployment job can reuse an earlier attempt’s manifest from the same run.
+deployment job reuses the assembled artifact only while the same Pages deployment
+is live. If another publication has succeeded, start a new **Publish documentation**
+run to assemble against the current site.
 After artifact expiry, the workflow can still restore files from Pages and
 verify their hashes. For an older site without a manifest or retained artifact,
 run **APK repository** once on `main` to seed the manifest.

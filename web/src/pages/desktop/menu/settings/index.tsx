@@ -66,6 +66,7 @@ import { settingsRequestAtom, submenuOpenCountAtom } from '@/jotai/settings.ts';
 import { updateNoticeAtom } from '@/jotai/updates.ts';
 import { useResponsiveDevice } from '@/hooks/useResponsiveDevice.ts';
 import { RustDeskIcon } from '@/components/icons/rustdesk';
+import { LazyRetryButton } from '@/components/lazy-error';
 import { MenuTooltip } from '@/components/menu-tooltip.tsx';
 import { MobileMenuItemContext } from '@/components/mobile-menu-context.ts';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -671,17 +672,12 @@ export const Settings = ({
           description={
             <div className="space-y-3">
               <p>{t('error.settingsRecovery')}</p>
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  onClick={() => {
-                    retryPages.forEach((retry) => retry());
-                    resetErrorBoundary();
-                  }}
-                >
-                  {t('error.retry')}
-                </Button>
-                <Button onClick={() => window.location.reload()}>{t('error.refresh')}</Button>
-              </div>
+              <LazyRetryButton
+                onRetry={() => {
+                  retryPages.forEach((retry) => retry());
+                  resetErrorBoundary();
+                }}
+              />
             </div>
           }
         />

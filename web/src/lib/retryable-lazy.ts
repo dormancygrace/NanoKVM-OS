@@ -43,3 +43,24 @@ export function retryableLazy<T extends ComponentType<any>>(load: () => Promise<
     }
   };
 }
+
+// The entry script names the build. An update removes the old chunks, so a
+// page opened before it can only recover by loading the current interface.
+export async function interfaceUpdated() {
+  const entry = document.querySelector<HTMLScriptElement>('script[type="module"][src]')?.src;
+  if (!entry) return false;
+  try {
+    const response = await fetch(import.meta.env.BASE_URL, {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(3000)
+    });
+    if (!response.ok) return false;
+    const served = new DOMParser()
+      .parseFromString(await response.text(), 'text/html')
+      .querySelector('script[type="module"][src]')
+      ?.getAttribute('src');
+    return !!served && new URL(served, response.url).href !== entry;
+  } catch {
+    return false;
+  }
+}

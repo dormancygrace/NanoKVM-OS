@@ -40,11 +40,11 @@
     ws.onclose = e => { s.close = e.code; };
     until(secs, () => { ws.close(); res(s); });
   });
-  const mjpeg = async secs => {
+  const mjpeg = async (secs, path = '/api/stream/mjpeg') => {
     const ac = new AbortController(); const s = {bytes: 0};
     until(secs, () => ac.abort());
     try {
-      const r = await fetch('/api/stream/mjpeg', {signal: ac.signal}); s.status = r.status;
+      const r = await fetch(path, {signal: ac.signal}); s.status = r.status;
       const rd = r.body.getReader();
       for (;;) { const {done, value} = await rd.read(); if (done) break; s.bytes += value.length; }
     } catch (e) { s.end = e.name; }
@@ -224,6 +224,8 @@
     direct: ({codec, secs}) => direct(codec, secs),
     webrtc: ({codec, secs, audio}) => webrtc(codec, secs, !!audio),
     mjpeg: ({secs}) => mjpeg(secs),
+    // The USB camera's pictures, as the Camera page shows them (GET /api/camera/mjpeg).
+    camera_mjpeg: ({secs}) => mjpeg(secs, '/api/camera/mjpeg'),
     tiles: ({secs}) => tiles(secs),
     audio: ({secs}) => audio(secs),
     // Several of the above at once: {parallel: [{step, ...args}, ...]}.

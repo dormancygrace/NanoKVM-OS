@@ -25,22 +25,37 @@ LOCK = '/run/nkos-pgo.lock'
 # stacks, RssFile the program's code and the files it maps.
 SAMPLER = r'''interval=$1; shift
 names="$*"
+g=0
 # It ends at samples.stop, or when its directory is gone (the staging area removed).
 while [ ! -e samples.stop ] && [ -e sampler.sh ]; do
   t=$(cut -d' ' -f1 /proc/uptime)
+  g=$((g + 1)); k=0
   for n in $names; do
-    tk=0; rs=0; an=0; fi=0
+    tk=0; rs=0; an=0; fi=0; k=$((k + 1))
     case $n in
     # The whole system: busy time (user, nice, system, irq, softirq) of all CPUs, no memory.
     system) set -- $(head -1 /proc/stat); echo "$t $n $(($2 + $3 + $4 + $7 + $8)) 0 0 0"; continue ;;
+    # Of it, the time in interrupts and in softirqs (the network stack under the Ethernet and Wi-Fi drivers).
+    irq) set -- $(head -1 /proc/stat); echo "$t $n $7 0 0 0"; continue ;;
+    softirq) set -- $(head -1 /proc/stat); echo "$t $n $8 0 0 0"; continue ;;
     # Kernel threads (pidof does not find them) whose name starts with what follows "kthread:" (a shell pattern:
-    # kthread:kworker/*-uvcgadget).
+    # kthread:kworker/*-uvcgadget). A worker of a shared pool names its current or last work: its ticks count from
+    # one sample to the next only when it had the name at both (its earlier ticks were other work), summed from
+    # the first sample on.
     kthread:*)
       for s in /proc/[0-9]*/stat; do
         read -r c < "${s%stat}comm" 2>/dev/null || continue
         # shellcheck disable=SC2254 # the pattern is meant to match
-        case $c in ${n#kthread:}*) set -- $(cut -d' ' -f14,15 "$s" 2>/dev/null) 0 0; tk=$((tk + $1 + $2)) ;; esac
+        case $c in ${n#kthread:}*)
+          set -- $(cut -d' ' -f14,15 "$s" 2>/dev/null) 0 0
+          p=${s#/proc/}; p=${p%/stat}; now=$(($1 + $2))
+          eval "was=\${w_${k}_$p:-}"
+          # shellcheck disable=SC2154 # was: set by the eval above
+          [ "${was%:*}" = $((g - 1)) ] && eval "a_$k=\$((\${a_$k:-0} + now - ${was#*:}))"
+          eval "w_${k}_$p=$g:$now" ;;
+        esac
       done
+      eval "tk=\${a_$k:-0}"
       echo "$t $n $tk 0 0 0"; continue ;;
     esac
     for p in $(pidof "$n"); do

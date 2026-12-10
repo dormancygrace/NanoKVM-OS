@@ -18,3 +18,21 @@ endif
 obj-m += usb_f_uvc.o
 EOF
 }
+
+# The USB camera driver (uvcvideo: a camera on the NanoKVM's USB in host mode) the same way, from
+# drivers/media/usb/uvc. The kernel keeps CONFIG_USB_VIDEO_CLASS=m; its own uvcvideo.ko is left out of the image.
+#   uvcvideo_source KERNEL_SOURCE DIR
+uvcvideo_source() {
+    local from=$1/drivers/media/usb/uvc
+    mkdir -p "$2"
+    cp "$from"/*.[ch] "$2/" || return 1
+    # The kernel's Makefile rules for it (drivers/media/usb/uvc/Makefile; CONFIG_MEDIA_CONTROLLER=y adds uvc_entity.o).
+    cat > "$2/Makefile" <<'MK'
+uvcvideo-y := uvc_driver.o uvc_queue.o uvc_v4l2.o uvc_video.o uvc_ctrl.o uvc_status.o uvc_isight.o uvc_debugfs.o \
+	uvc_metadata.o
+ifeq ($(CONFIG_MEDIA_CONTROLLER),y)
+uvcvideo-y += uvc_entity.o
+endif
+obj-m += uvcvideo.o
+MK
+}

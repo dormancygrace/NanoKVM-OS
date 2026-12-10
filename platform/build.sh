@@ -422,12 +422,15 @@ osdrv_source() {
 kmod_profile_fit() {
     local part profile log
     for part in $KMOD_PGO_PARTS; do
-        # The archive kmod_pgo used: an override (AIC8800_PROFILE, OVPN_PROFILE, UVC_PROFILE) or the committed one.
+        # The archive kmod_pgo used: an override (AIC8800_PROFILE, OVPN_PROFILE, UVC_PROFILE, UVCVIDEO_PROFILE) or the
+        # committed one.
         # Literal paths: scripts/build-components.py checks each repository input of this file.
         case $part in
         aic8800) profile=${AIC8800_PROFILE:-$repo/platform/modules/aic8800/profile/aic8800.gcda.tar.xz} log=$m/wifi.log ;;
         ovpn) profile=${OVPN_PROFILE:-$repo/platform/modules/ovpn/profile/ovpn.gcda.tar.xz} log=$m/ovpn.log ;;
         uvc) profile=${UVC_PROFILE:-$repo/platform/modules/uvc/profile/uvc.gcda.tar.xz} log=$m/uvc.log ;;
+        uvcvideo) profile=${UVCVIDEO_PROFILE:-$repo/platform/modules/uvcvideo/profile/uvcvideo.gcda.tar.xz}
+            log=$m/uvcvideo.log ;;
         esac
         mkdir -p "$m/profile-fit/$part"
         python3 "$repo/pgo/profile_fit.py" "$part" "$profile" "${profile#"$repo"/}" "$log" \
@@ -453,18 +456,23 @@ modules() {
     # OpenVPN's data channel offload, built here (not in the kernel tree) to take its execution profile; the kernel
     # keeps CONFIG_OVPN=m, which exports the symbols it uses, and its own ovpn.ko is left out of the image.
     cp -r "$ksrc/drivers/net/ovpn" "$src/ovpn"
-    # The USB webcam function too (pgo/kmod/uvc-source.sh); the kernel's usb_f_uvc.ko is left out likewise.
+    # The USB webcam function and the USB camera driver too (pgo/kmod/uvc-source.sh); the kernel's usb_f_uvc.ko and
+    # uvcvideo.ko are left out likewise.
     . "$repo/pgo/kmod/uvc-source.sh"
     uvc_source "$ksrc" "$src/uvc"
-    # The Wi-Fi driver, ovpn and usb_f_uvc with their recorded execution profiles (pgo/README.md, component kmods).
+    uvcvideo_source "$ksrc" "$src/uvcvideo"
+    # The Wi-Fi driver, ovpn, usb_f_uvc and uvcvideo with their recorded execution profiles (pgo/README.md, component kmods).
     . "$repo/pgo/kmod/pgo-flags.sh"
     kmod_pgo use "$src" "$m/profile" "$repo"
+    kmod_stable_names "$ksrc" "$kbuild" "$src"
 
     # __FILE__ is kept in stripped modules; map paths as the v2.0 build did.
     maps="-ffile-prefix-map=$ksrc=./linux -ffile-prefix-map=$kbuild=./linux-build -ffile-prefix-map=$src=./modules -ffile-prefix-map=$bo=./toolchain"
     build() {
-        local dir=$1; shift
-        (cd "$dir" && PWD=$dir make -C "$ksrc" O="$kbuild" ARCH=riscv CROSS_COMPILE="$cross" CC="${cross}gcc" \
+        local dir=$1 cc=${cross}gcc; shift
+        # The profiled parts name the kernel's headers through links (pgo/kmod/stable-cc.sh).
+        [ ! -L "$dir/.nk-ksrc" ] || cc="$KMOD_CC_WRAPPER $cc"
+        (cd "$dir" && PWD=$dir make -C "$ksrc" O="$kbuild" ARCH=riscv CROSS_COMPILE="$cross" CC="$cc" \
             "KCFLAGS=$(kernel_isa) $maps" M="$dir" "$@" -j"$jobs" modules)
     }
     # Not snsr_i2c: the HDMI receivers are driven from user space over /dev/i2c.
@@ -477,6 +485,7 @@ modules() {
         > "$m/wifi.log" 2>&1 || { cat "$m/wifi.log" >&2; exit 1; }
     build "$src/ovpn" CONFIG_OVPN=m > "$m/ovpn.log" 2>&1 || { cat "$m/ovpn.log" >&2; exit 1; }
     build "$src/uvc" CONFIG_USB_F_UVC=m > "$m/uvc.log" 2>&1 || { cat "$m/uvc.log" >&2; exit 1; }
+    build "$src/uvcvideo" CONFIG_USB_VIDEO_CLASS=m > "$m/uvcvideo.log" 2>&1 || { cat "$m/uvcvideo.log" >&2; exit 1; }
     kmod_profile_fit
     build "$src/c906l" "C906L_FW=$src/c906l/c906l.bin"
     build "$src/aes"
@@ -495,13 +504,14 @@ modules() {
     cp -a "$out/component-support/kernel/modules/lib/." "$img/lib/"
     rm -r "$img/lib/modules/$release/kernel/drivers/net/ovpn"
     rm "$img/lib/modules/$release/kernel/drivers/usb/gadget/function/usb_f_uvc.ko"
+    rm "$img/lib/modules/$release/kernel/drivers/media/usb/uvc/uvcvideo.ko"
     mkdir -p "$img/lib/modules/$release/extra"
     while IFS= read -r -d '' module; do
         target=$img/lib/modules/$release/extra/${module##*/}
         [ ! -e "$target" ] || { echo "Duplicate module name: $target" >&2; exit 1; }
         cp "$module" "$target"
         "${cross}strip" --strip-debug "$target"
-    done < <(find "$src/osdrv/interdrv" "$src/wifi" "$src/ovpn" "$src/uvc" "$src/c906l" "$src/aes" "$src/aximon" "$m/rtl8733bs" -name '*.ko' -print0)
+    done < <(find "$src/osdrv/interdrv" "$src/wifi" "$src/ovpn" "$src/uvc" "$src/uvcvideo" "$src/c906l" "$src/aes" "$src/aximon" "$m/rtl8733bs" -name '*.ko' -print0)
     # Name every module in sorted order; a directory scan would make the
     # order of the modules.* indexes depend on the file system.
     local mods=$img/lib/modules/$release list

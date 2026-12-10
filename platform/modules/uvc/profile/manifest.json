@@ -4,43 +4,43 @@
   "profile": "uvc.gcda.tar.xz",
   "weighting": "time",
   "recorded": {
-    "source": "d736e3cf1cc3ef659193fe39a4c45f2b120effb3",
-    "source_dirty": true,
+    "source": "4050e410f5ef39635b33dd2925d059c363ae41a5",
+    "source_dirty": false,
     "build": {
-      "/var/tmp/nkos-pgo-stage/kmods/aic8800_bsp.ko": "dfe6fee93e19286b50786651248d6190dff33ab43f1e48414fa7e8b9095228be",
-      "/var/tmp/nkos-pgo-stage/kmods/aic8800_fdrv.ko": "a3e38cf5444ea445cf57c863a1c22fad20bc67b28ef2f5452a206ef338792dac",
-      "/var/tmp/nkos-pgo-stage/kmods/ovpn.ko": "ba6745f18313b886967010aef2f12083bb9daabf1d7cd2c4d52c3c6d8a203967",
-      "/var/tmp/nkos-pgo-stage/kmods/usb_f_uvc.ko": "3656228e726c8353543a56ffa49671cbac9b4322ce7064c3858d3229600d2451"
+      "/var/tmp/nkos-pgo-stage/kmods/aic8800_bsp.ko": "c3967150f876d01256eb7da6b8c3c8ff897d2fc1dd3b7d48151eff5d06e55861",
+      "/var/tmp/nkos-pgo-stage/kmods/aic8800_fdrv.ko": "e9d8d00bd4c4d23a2dbfc68a8ed4f81feb8281e8ebdd1c09d702f279d0b1cbe0",
+      "/var/tmp/nkos-pgo-stage/kmods/ovpn.ko": "2c7828032e158a29e56eaeeb8eea861cc62147b5a277dd0ac85f35b7a5af4bf5",
+      "/var/tmp/nkos-pgo-stage/kmods/usb_f_uvc.ko": "e47dd97424d465823ce443a13bc21858218c24c976421ae10e54c3050491f6fd"
     },
     "scenarios": {
       "webcam-1080p": {
         "weight": 4,
         "seconds": 61.2,
-        "counts": 13912416,
+        "counts": 15116947,
         "scale": 1.0
       },
       "webcam-720p": {
         "weight": 8,
-        "seconds": 61.3,
-        "counts": 13970896,
-        "scale": 1.996737
-      },
-      "webrtc-h264": {
-        "weight": 15,
-        "seconds": 60.2,
-        "counts": 20,
-        "scale": 3.812292
+        "seconds": 61.4,
+        "counts": 15153631,
+        "scale": 1.993485
       }
     },
     "not_recorded": [
       "direct-h265",
+      "webrtc-h264",
       "mjpeg",
       "ssh-transfer",
       "openvpn-dco",
       "idle"
     ],
     "functions": 252,
-    "functions_ran": 49,
-    "sha256": "b46e2e522fc82ec44bdd9268683ce87930e7cfd99b56264936cacac9a21688cc"
+    "functions_ran": 50,
+    "sha256": "bacec2cc1311f587ec249a1b83faab1cbbc8029268fe3cfdf5955898217eec9a",
+    "migrated": {
+      "from_sha256": "4a38e12c3582f70cc2eb2458e0f03fc5e65e16c4aa3c2e4bbc6bef6dcd2eafda",
+      "functions": 12,
+      "for": "kernel headers named through links (pgo/kmod/stable-cc.sh; pgo/kmod/migrate-gcda.py)"
+    }
   }
 }

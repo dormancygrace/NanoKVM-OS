@@ -88,7 +88,7 @@ def split(directory, version):
     installer_name = 'nanokvm_' + version.removeprefix('v').split('-', 1)[0] + '.tar.gz'
     installers = [f.name for f in public if STOCK_INSTALLER.fullmatch(f.name)]
     if installers and installers != [installer_name]:
-        raise ValueError('Stock installer version differs from the release source')
+        raise ValueError('Stock installer version differs from the release')
     for file in public:
         image = image_versions(file.name)
         if image and image[1] != version:
@@ -99,6 +99,8 @@ def split(directory, version):
     for name, group in [('public', public), ('packages', packages)]:
         target = directory / name
         target.mkdir()
+        if not group:
+            continue
         for file in group:
             file.rename(target / file.name)
         sums = ''.join(f'{digest(file)}  {file.name}\n' for file in sorted(target.iterdir()))

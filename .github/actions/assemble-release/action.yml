@@ -71,4 +71,7 @@ runs:
         fi
         python3 scripts/release_assets.py "$a" "$NANOKVM_VERSION"
         ls -la "$a/public" "$a/packages"
-        cat "$a/public/SHA256SUMS.$NANOKVM_VERSION" "$a/packages/SHA256SUMS"
+        cat "$a/packages/SHA256SUMS"
+        if [ -f "$a/public/SHA256SUMS.$NANOKVM_VERSION" ]; then
+          cat "$a/public/SHA256SUMS.$NANOKVM_VERSION"
+        fi

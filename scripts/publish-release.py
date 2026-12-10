@@ -26,6 +26,8 @@ def releases(repository):
 def validate(directory, version):
     files = {p.name: p for p in directory.iterdir()}
     manifests = {public_checksum_name(version), 'SHA256SUMS'} & files.keys()
+    if not files.keys() - manifests:
+        raise ValueError(f'{version} has no public downloads; include an SD image or stock migration package')
     if not manifests:
         raise ValueError('Missing checksum manifest')
     contents = set()

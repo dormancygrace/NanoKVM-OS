@@ -173,7 +173,10 @@ the steps a browser tab can take are in `browser.js`, the USB host's in `hosts.p
 
 musl, OpenSSL and zlib-ng are built by `platform/build.sh` (`scripts/build-musl.sh`, `scripts/build-openssl.py`,
 `scripts/build-zlib-ng.sh`) with their committed profiles; each build writes `profile-fit.json`. Without a profile
-(or with `PGO=none`, `--pgo none`) each builds as before, byte for byte.
+(or with `PGO=none`, `--pgo none`) each builds as before, byte for byte. GCC identifies a static function in a
+profile by a hash of its source file's path as the compiler was given it: musl's and OpenSSL's makefiles give
+relative paths, and zlib-ng's CMake build goes through `server-cpp/relpath-cc.sh`, which makes its absolute ones
+relative, so a profile fits wherever the tree lies.
 
 **How they are recorded.** `pgo/build-libs.sh generate DIR` builds the three instrumented (counters under
 `/var/tmp/nkos-pgo/{musl,openssl,zlib}`, edge counters only: musl has no TLS block for value profiles; musl's

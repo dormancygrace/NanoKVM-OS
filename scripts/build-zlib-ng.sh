@@ -16,6 +16,12 @@
 # neither RVV 1.0 nor Zbc. Without XTheadVector, which GCC would use for inline copies, so that the many processes
 # loading this library keep no vector state. Without the runtime CPU dispatch: on the C906 every function is the
 # generic one, called directly.
+#
+# CMake names every source file by its absolute path, and GCC identifies a static function in the profile by a hash
+# of its source file's path: built in another directory than the recording's instrumented library, every static
+# function (compress_block, send_tree, the chunk copies...) found no counts and was compiled as never run. The
+# compiler launcher server-cpp/relpath-cc.sh writes the paths below TREE relative to the build directory, so a
+# profile fits wherever the tree lies.
 set -euo pipefail
 tree=$(realpath "$1") out=$2
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -40,7 +46,8 @@ none) ;;
 esac
 cpu=${CPU_FLAGS//_xtheadvector/}
 NANOKVM_WERROR=0 "$CMAKE" -S "$tree" -B "$tree/build" -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=riscv64 \
-    -DCMAKE_C_COMPILER="${CROSS}gcc" -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS_RELEASE=-DNDEBUG \
+    -DCMAKE_C_COMPILER="${CROSS}gcc" -DCMAKE_C_COMPILER_LAUNCHER="$here/server-cpp/relpath-cc.sh;$tree" \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS_RELEASE=-DNDEBUG \
     -DCMAKE_C_FLAGS="$cpu -mno-strict-align -ffile-prefix-map=$tree=zlib-ng${pgo:+ $pgo}" \
     ${ldpgo:+-DCMAKE_SHARED_LINKER_FLAGS="$ldpgo"} \
     -DZLIB_COMPAT=ON -DWITH_RVV=OFF -DWITH_RISCV_ZBC=OFF -DWITH_RUNTIME_CPU_DETECTION=OFF \

@@ -129,6 +129,10 @@ int kvmv_set_watermark(const uint32_t *argb, const int *geometry, int count, int
 /* Watermark blocks missing on enabled outputs (mmf_watermark_missing). */
 int kvmv_watermark_missing(void);
 uint8_t kvmv_hdmi_signal_active(void);
+/* Without a signal: 1 if a source is connected to the HDMI input (also a
+   switched-off one), 0 if not, -1 unknown (a signal, capture off, not read
+   yet, or a receiver other than LT6911D). */
+int8_t kvmv_hdmi_source_connected(void);
 /* Parks (1) or resumes (0) the VPSS outputs while nobody reads frames. A
    read resumes them by itself. */
 int kvmv_set_capture_parked(uint8_t parked);

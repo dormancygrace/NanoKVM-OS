@@ -9,6 +9,8 @@ export type CaptureStatus = {
   severity: 'error' | 'warning' | '';
   updatedAt: string;
   hdmiSignal?: boolean;
+  // Without a signal: false when no source is connected to the HDMI input (LT6911D only).
+  hdmiSource?: boolean;
   // With -6: an input refused for the video memory of this boot, on a device
   // that has not restarted since the update to the shared video memory.
   inputWidth?: number;
@@ -40,6 +42,7 @@ export function parseCaptureStatusMessage(message: { data: unknown }): CaptureSt
       severity: status.severity === 'warning' ? 'warning' : status.ok ? '' : 'error',
       updatedAt: typeof status.updatedAt === 'string' ? status.updatedAt : '',
       hdmiSignal: typeof status.hdmiSignal === 'boolean' ? status.hdmiSignal : undefined,
+      hdmiSource: typeof status.hdmiSource === 'boolean' ? status.hdmiSource : undefined,
       ...rejectedInput(status)
     };
   } catch (error) {
@@ -92,9 +95,10 @@ export function getCaptureStatusMessageKey(status: CaptureStatus) {
     case -2:
       return 'screen.captureStatus.videoError';
     case CAPTURE_NO_IMAGE:
-      return isHdmiSignalLost(status)
-        ? 'screen.captureStatus.noHdmi'
-        : 'screen.captureStatus.unavailable';
+      if (!isHdmiSignalLost(status)) return 'screen.captureStatus.unavailable';
+      return status.hdmiSource === false
+        ? 'screen.captureStatus.noHdmiSource'
+        : 'screen.captureStatus.noHdmi';
     default:
       return result < 0 ? 'screen.captureStatus.unavailable' : '';
   }

@@ -127,6 +127,8 @@ uint8_t last_vi_state_code = 0;
 uint32_t last_vi_state_refresh_ms = 0;
 uint8_t hdmi_capture_enabled = 0;
 uint8_t hdmi_signal_active = 0;
+// A source on the HDMI input while there is no signal: 1 yes, 0 no, -1 unread.
+static std::atomic<int8_t> hdmi_source_connected{-1};
 
 static void high_rate_log_request(uint16_t width, uint16_t height, uint8_t requested_fps,
     uint8_t effective_fps)
@@ -770,6 +772,31 @@ static bool poll_hdmi_receiver(bool allow_auto_mode, bool initial = false,
     return false;
 }
 
+/* Without a signal, check once a second whether a source is connected. A
+ * cable moved without a signal raises no receiver edge, so this is polled.
+ * With a signal it is not read. Only LT6911D has the register. */
+static void poll_hdmi_source(uint64_t now, nanokvm::ReceiverKind kind)
+{
+    static uint64_t last_read_ms = 0;
+    static bool due = true;
+    if (kind != nanokvm::ReceiverKind::D) return;
+    if (kvmv_hdmi_signal_active()) {
+        hdmi_source_connected.store(-1, std::memory_order_relaxed);
+        due = true;
+        return;
+    }
+    if (!due && now - last_read_ms < 1000) return;
+    auto access = receiver_access.read();
+    if (!access) return; // busy, paused or settling: the next pass retries
+    const int connected = hdmi_receiver.source_connected(kind);
+    access.release_device();
+    last_read_ms = now;
+    due = false;
+    const int previous = hdmi_source_connected.exchange(int8_t(connected), std::memory_order_relaxed);
+    if (connected != previous && connected >= 0)
+        std::fprintf(stderr, "[hdmi] source %s\n", connected ? "connected" : "not connected");
+}
+
 // ==============================================================
 
 void get_hdmi_version()
@@ -845,6 +872,7 @@ void* vi_subsystem_detection(void *)
             previous_gpio_active = events.active();
             previous_gpio_error = events.error();
         }
+        poll_hdmi_source(now, receiver_kind);
         uint8_t get_new_hdmi_mode = get_hdmi_mode();
         uint8_t try_res;
         uint8_t err_code;
@@ -2491,6 +2519,12 @@ uint8_t kvmv_hdmi_signal_active()
     uint8_t enabled = __atomic_load_n(&hdmi_capture_enabled, __ATOMIC_ACQUIRE);
     uint8_t active = __atomic_load_n(&hdmi_signal_active, __ATOMIC_ACQUIRE);
     return enabled != 0 && active != 0 ? 1 : 0;
+}
+
+int8_t kvmv_hdmi_source_connected()
+{
+    if (kvmv_hdmi_signal_active()) return -1;
+    return hdmi_source_connected.load(std::memory_order_relaxed);
 }
 
 // The camera chain holds the media system the capture also uses: open and

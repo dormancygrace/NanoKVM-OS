@@ -370,6 +370,23 @@ public:
         result.identity_checked = true;
         return result;
     }
+    /* LT6911D: 1 if a source is connected to the HDMI input, 0 if not, -1
+     * unread. The firmware does not publish it. E5E0 bits 2 and 3 follow the
+     * cable live, also without a signal; neighbouring status registers keep
+     * the state of the last signal event. E5E0 sits behind the E0EE window,
+     * which stalls the MCU for the read, so callers read it only without a
+     * signal. Only LT6911D is supported. */
+    int source_connected(ReceiverKind kind) {
+        if (kind != ReceiverKind::D) return -1;
+        combined_ = false;
+        error_ = 0;
+        uint8_t status = 0;
+        const bool ok = write8(0xe0, 0xee, 1) && read(0xe5, 0xe0, &status, 1);
+        // Always release the window, also after a failed enable or read.
+        if (!write8(0xe0, 0xee, 0) || !ok) return -1;
+        const uint8_t bits = status & 0x0c;
+        return bits == 0x0c ? 1 : bits == 0 ? 0 : -1;
+    }
     ReceiverSnapshot snapshot(ReceiverKind kind) {
         combined_ = kind == ReceiverKind::UXC;
         error_ = 0;

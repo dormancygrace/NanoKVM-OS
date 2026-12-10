@@ -394,6 +394,13 @@ bool capture_reclaim_pending() { return initialized && kvmv_capture_reclaim_pend
 
 bool hdmi_signal_active() { return initialized && kvmv_hdmi_signal_active() != 0; }
 
+std::optional<bool> hdmi_source_connected()
+{
+	const int connected = initialized ? kvmv_hdmi_source_connected() : -1;
+	if (connected < 0) return std::nullopt;
+	return connected != 0;
+}
+
 std::pair<int, std::string> mjpeg_chroma_status()
 {
 	if (!initialized) return {420, "recovery"};

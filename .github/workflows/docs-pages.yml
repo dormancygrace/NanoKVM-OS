@@ -16,6 +16,10 @@ on:
       - .github/workflows/docs-pages.yml
       - .github/actions/build-docs/action.yml
       - scripts/pages_snapshot.py
+      - scripts/pages_store.py
+      - scripts/assemble-apk-repo.py
+      - scripts/release_assets.py
+      - scripts/addon_packages.py
   workflow_dispatch:
 
 permissions:
@@ -40,6 +44,8 @@ jobs:
 
   assemble:
     needs: docs
+    outputs:
+      changed: ${{ steps.restore.outputs.changed }}
     runs-on: ubuntu-26.04
     permissions:
       contents: read
@@ -49,23 +55,26 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Restore the deployed files outside docs/
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/pages_snapshot.py restore site
       - uses: actions/download-artifact@v8
         with:
           name: docs-site
-          path: site/docs
+          path: built-docs
+      - name: Restore the deployed files outside docs/
+        id: restore
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/pages_snapshot.py restore site
+      - run: mv built-docs site/docs
       - run: python3 scripts/pages_snapshot.py record site
       - run: python3 scripts/pages_store.py --check-pages site --signed
       - uses: actions/upload-pages-artifact@v5
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && steps.restore.outputs.changed == 'true'
         with:
           path: site
+          retention-days: 7
 
   deploy:
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && needs.assemble.outputs.changed == 'true'
     needs: assemble
     runs-on: ubuntu-26.04
     permissions:

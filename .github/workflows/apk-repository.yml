@@ -263,6 +263,7 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site
+          retention-days: 7
 
   deploy:
     name: Deploy

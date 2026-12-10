@@ -96,38 +96,70 @@ def restore_files(site, files):
             raise ValueError('Package snapshot exceeds the Pages site limit')
 
 
-def bootstrap(site, run, attempt):
-    # Deployments before this workflow have no file manifest. Use only the
-    # artifact from the deployed run; never substitute another successful build.
-    if api(f'actions/runs/{run}')['run_attempt'] != attempt:
-        raise ValueError('Previous run was retried. Seed the snapshot with the APK repository workflow.')
-    with tempfile.TemporaryDirectory() as tmp:
-        subprocess.run(['gh', 'run', 'download', str(run), '--name', 'github-pages', '--dir', tmp], check=True)
-        with tarfile.open(Path(tmp) / 'artifact.tar', 'r:') as archive:
-            for member in archive:
-                name = member.name.removeprefix('./')
-                if member.isdir() or name.startswith('docs/'):
-                    continue
-                if not member.isfile():
-                    raise ValueError(f'Unexpected Pages archive member: {name}')
-                with output_file(site, name).open('xb') as dst:
-                    shutil.copyfileobj(archive.extractfile(member), dst)
+def deployed_manifest(run, attempt):
+    # Re-running just deploy reuses the artifact from the earlier assemble job.
+    for number in range(attempt, 0, -1):
+        name = snapshot_name(run, number)
+        try:
+            with urlopen(BASE + '/' + name, timeout=60) as response:
+                return name, json.load(response)
+        except HTTPError as error:
+            if error.code != 404:
+                raise
+    return None, None
 
 
-def restore(site):
+def restore_archive(site, archive, manifest_name, files):
+    restored = {}
+    docs = {}
+    embedded = None
+    for member in archive:
+        name = member.name.removeprefix('./')
+        if member.isdir():
+            continue
+        if not member.isfile():
+            raise ValueError(f'Unexpected Pages archive member: {name}')
+        if name.startswith('docs/'):
+            if name == manifest_name:
+                embedded = json.load(archive.extractfile(member))
+            else:
+                docs[name] = hashlib.file_digest(archive.extractfile(member), 'sha256').hexdigest()
+            continue
+        path = output_file(site, name)
+        with path.open('xb') as dst:
+            shutil.copyfileobj(archive.extractfile(member), dst)
+        if files is not None:
+            restored[name] = checksum(path)
+    if files is not None and (restored != files or embedded != files):
+        raise ValueError('Deployed artifact contents differ from the public package manifest')
+    return docs
+
+
+def restore(site, built_docs):
     site.mkdir()  # Start with a fresh tree so removed files cannot linger.
     run, attempt = deployed_run()
-    url = BASE + '/' + snapshot_name(run, attempt)
-    try:
-        with urlopen(url, timeout=60) as response:
-            files = json.load(response)
-    except HTTPError as error:
-        if error.code != 404:
-            raise
-        print(f'No snapshot manifest at {url}; restoring the deployed Pages artifact.', flush=True)
-        bootstrap(site, run, attempt)
-    else:
+    name, files = deployed_manifest(run, attempt)
+    endpoint = f'actions/runs/{run}'
+    artifacts = api(endpoint + '/artifacts?name=github-pages')['artifacts']
+    available = any(a['name'] == 'github-pages' and not a['expired'] for a in artifacts)
+    # A later, unsuccessful rerun may have uploaded a replacement artifact.
+    if available and api(endpoint)['run_attempt'] == attempt:
+        print(f'Restoring github-pages from Actions run {run}', flush=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(['gh', 'run', 'download', str(run), '--name', 'github-pages', '--dir', tmp], check=True)
+            with tarfile.open(Path(tmp) / 'artifact.tar', 'r:') as archive:
+                old_docs = restore_archive(site, archive, name, files)
+        # Always seed a manifest on the first deployment from a legacy site.
+        if name is not None:
+            new_docs = {'docs/' + p.relative_to(built_docs).as_posix(): checksum(p)
+                        for p in built_docs.rglob('*') if p.is_file()}
+            return new_docs != old_docs
+    elif files is not None:
+        print('Deployed artifact unavailable; restoring verified files from Pages', flush=True)
         restore_files(site, files)
+    else:
+        raise ValueError('No usable deployed artifact or manifest. Run APK repository on main to seed the snapshot.')
+    return True
 
 
 if __name__ == '__main__':
@@ -136,6 +168,9 @@ if __name__ == '__main__':
     parser.add_argument('site', type=Path)
     args = parser.parse_args()
     if args.command == 'restore':
-        restore(args.site)
+        changed = restore(args.site, Path('built-docs'))
+        if 'GITHUB_OUTPUT' in os.environ:
+            with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+                print('changed=' + str(changed).lower(), file=output)
     else:
         record(args.site, int(os.environ['GITHUB_RUN_ID']), int(os.environ['GITHUB_RUN_ATTEMPT']))

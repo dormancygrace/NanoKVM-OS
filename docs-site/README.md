@@ -60,7 +60,10 @@ workflow looks up the last successful Pages deployment, restores those files
 byte for byte, and replaces `docs/`. It does not ingest pending packages or use
 the release signing key. A missing package or a digest mismatch stops deployment.
 
-For the first update from a site that predates the manifest, the workflow uses
-the `github-pages` artifact of the deployed run. If that historical artifact has
-already expired, run **APK repository** once on `main` to seed the manifest.
-Subsequent documentation builds can restore from Pages after artifacts expire.
+The workflow restores the deployed `github-pages` artifact from Actions (kept
+for seven days) and verifies package files against the published manifest.
+If the documentation matches too, it skips deployment. Re-running just the
+deployment job can reuse an earlier attempt’s manifest from the same run.
+After artifact expiry, the workflow can still restore files from Pages and
+verify their hashes. For an older site without a manifest or retained artifact,
+run **APK repository** once on `main` to seed the manifest.

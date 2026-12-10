@@ -29,6 +29,7 @@ import tomllib
 import urllib.request
 
 from nanokvm_cpu_profile import flags, record
+import rust_profile_rename
 
 ROOT = Path(__file__).resolve().parents[1]
 PKG = ROOT / 'firmware/alpine/packages/nanokvm-zeroclaw'
@@ -88,29 +89,6 @@ def static_elf(path):
 def owners(dump):
     """The user and group names of every ACL in an `apk adbdump`."""
     return re.findall(r'^\s+(?:user|group): (.*)$', dump, re.M)
-
-
-def profile_coverage(proftext, messages):
-    """The share of the crates the profile names whose code this build compiled.
-
-    A v0-mangled Rust symbol names its crate as Cs<disambiguator>_<length><name>; the disambiguator hashes the
-    crate's version, source and Cargo profile, so a crate built another way has other names and no counts. The
-    crates of this build are its rlibs (cargo's compiler-artifact messages); their symbols carry the same
-    tokens."""
-    text = proftext.encode()
-    wanted = {text[m.start():m.end() + int(m[1])] for m in re.finditer(rb'Cs[0-9A-Za-z]+_([0-9]+)', text)}
-    if not wanted:
-        return 0.0
-    found = set()
-    for line in messages.read_text().splitlines():
-        message = json.loads(line)
-        if message.get('reason') != 'compiler-artifact':
-            continue
-        for name in message.get('filenames', []):
-            if name.endswith('.rlib'):
-                data = Path(name).read_bytes()
-                found |= {token for token in wanted - found if token in data}
-    return len(found) / len(wanted)
 
 
 def report_cargo_failure(log, messages):
@@ -222,24 +200,55 @@ def main():
     # sessions is optimized for speed, the rest for size. Against opt-level 2
     # alone an agent session needs about 14 MB less memory at its peak and
     # 12 % less user CPU; the program is 4 MB smaller.
+    # The counters name a function by its v0 symbol, which hashes its crate's
+    # version and those of the crates it depends on: after an update of one
+    # crate, the functions of the build without counts that the profile has
+    # under their old names get them renamed (scripts/rust_profile_rename.py),
+    # and the build runs again with the renamed profile. Cargo builds registry
+    # crates with --cap-lints allow, which silences LLVM's warnings of those
+    # functions too: a wrapper caps their lints at warn.
+    pgo_input = args.pgo_profile.resolve() if args.pgo_profile else PKG / 'zeroclaw.proftext.xz'
     if args.pgo == 'generate':
-        pgo_flags = ['-C', f'profile-generate={PGO_DIR}']
         target_dir = ROOT / 'work/zeroclaw-target-pgo-generate'
     else:
         host = re.search(r'^host: (\S+)$', subprocess.check_output(['rustc', '-vV'], env=env, text=True), re.M).group(1)
-        profdata = sysroot / 'lib/rustlib' / host / 'bin/llvm-profdata'
+        llvm_bin = sysroot / 'lib/rustlib' / host / 'bin'
+        profdata = llvm_bin / 'llvm-profdata'
         if not profdata.exists():
             raise SystemExit(f'{profdata} is missing: rustup component add llvm-tools --toolchain {channel}')
-        text = root / 'zeroclaw.proftext'
-        with lzma.open(args.pgo_profile.resolve() if args.pgo_profile else PKG / 'zeroclaw.proftext.xz') as packed:
-            text.write_bytes(packed.read())
-        subprocess.run([str(profdata), 'merge', '-o', str(root / 'zeroclaw.profdata'), str(text)], check=True)
-        pgo_flags = ['-C', f'profile-use={root / "zeroclaw.profdata"}']
+        if not rust_profile_rename.available():
+            raise SystemExit("c++filt (GNU binutils) is missing: it demangles the profile's Rust symbols")
+        with lzma.open(pgo_input, 'rt') as packed:
+            text = packed.read()
+        used_profile = pgo_input.read_bytes()
+        pgo_record = {'profile': str(pgo_input.relative_to(ROOT)) if pgo_input.is_relative_to(ROOT) else str(pgo_input),
+                      'input_sha256': hashlib.sha256(used_profile).hexdigest(),
+                      'sha256': hashlib.sha256(used_profile).hexdigest(),
+                      'functions': text.count('\n# Func Hash:\n')}
+        wrapper = root / 'rustc-cap-lints-warn'
+        wrapper.write_text('#!/bin/sh\n'
+                           "# cargo's --cap-lints allow silences LLVM's profile warnings: warn instead\n"
+                           'prev=\n'
+                           'for a; do\n'
+                           '    shift\n'
+                           '    [ "$prev" = --cap-lints ] && [ "$a" = allow ] && a=warn\n'
+                           '    set -- "$@" "$a"\n'
+                           '    prev=$a\n'
+                           'done\n'
+                           'exec "$@"\n')
+        wrapper.chmod(0o755)
+        env['RUSTC_WRAPPER'] = str(wrapper)
         target_dir = ROOT / 'work/zeroclaw-target'
+
+    def pgo_flags(name, profile_text=None):
+        if args.pgo == 'generate':
+            return ['-C', f'profile-generate={PGO_DIR}']
+        (root / f'{name}.proftext').write_text(profile_text)
+        subprocess.run([str(profdata), 'merge', '-o', str(root / f'{name}.profdata'), str(root / f'{name}.proftext')],
+                       check=True)
+        return ['-C', f'profile-use={root / (name + ".profdata")}', '-C', 'llvm-args=-pgo-warn-missing-function']
+
     env.update({
-        # The target variable replaces .cargo/config.toml's flags for the
-        # target; ZeroClaw's has none for it, and none for the host.
-        'CARGO_TARGET_' + target_env.upper() + '_RUSTFLAGS': ' '.join(rust_flags + ['-C', f'link-arg=-L{unwind}'] + pgo_flags),
         'CARGO_TARGET_' + target_env.upper() + '_LINKER': str(linker),
         'CC_' + target_env: str(linker), 'AR_' + target_env: ar,
         'CFLAGS_' + target_env: ' '.join(cflags),
@@ -250,31 +259,75 @@ def main():
     })
     for key, value in rustdesk_profile.items():
         env['CARGO_PROFILE_RELEASE_' + key.upper().replace('-', '_')] = str(value).lower() if isinstance(value, bool) else str(value)
-    with (work / 'build.log').open('w') as log, (root / 'cargo-messages.json').open('w') as messages:
+    log_path = work / 'build.log'
+    messages_path = root / 'cargo-messages.json'
+    with log_path.open('w') as log:
         # Every platform's crates: the offline build also needs the host's (build scripts, proc macros).
         fetched = subprocess.run(['cargo', 'fetch', '--locked'], cwd=tree, env=env,
-                               stdout=log, stderr=subprocess.STDOUT)
-        built = None
-        if fetched.returncode == 0:
+                                 stdout=log, stderr=subprocess.STDOUT)
+    if fetched.returncode != 0:
+        report_cargo_failure(log_path, messages_path)
+        sys.exit(1)
+
+    def cargo_build(flags):
+        """The build with these PGO flags; Cargo's log (the compiler's warnings rendered in it)."""
+        # The target variable replaces .cargo/config.toml's flags for the
+        # target; ZeroClaw's has none for it, and none for the host.
+        env['CARGO_TARGET_' + target_env.upper() + '_RUSTFLAGS'] = ' '.join(
+            rust_flags + ['-C', f'link-arg=-L{unwind}'] + flags)
+        with log_path.open('w') as log, messages_path.open('w') as messages:
             built = subprocess.run(['cargo', 'build', '--locked', '--offline', '--release', '--target', TARGET,
                                     '--no-default-features', '--features', features, '--bin', 'zeroclaw',
                                     '--message-format=json-render-diagnostics'],
                                    cwd=tree, env=env, stdout=messages, stderr=log)
-    if fetched.returncode != 0 or built.returncode != 0:
-        report_cargo_failure(work / 'build.log', root / 'cargo-messages.json')
-        sys.exit(1)
+        if built.returncode != 0:
+            report_cargo_failure(log_path, messages_path)
+            sys.exit(1)
+        return log_path.read_text(errors='replace')
+
+    def built_rlibs():
+        """The rlibs of the build just made (cargo's compiler-artifact messages) and the standard library's."""
+        rlibs = [name for line in messages_path.read_text().splitlines() if line.startswith('{')
+                 for name in json.loads(line).get('filenames') or [] if name.endswith('.rlib')]
+        return rlibs + [str(f) for f in (sysroot / 'lib/rustlib' / TARGET / 'lib').glob('*.rlib')]
+
+    if args.pgo == 'generate':
+        cargo_build(pgo_flags('zeroclaw'))
+    else:
+        log_text = cargo_build(pgo_flags('zeroclaw', text))
+        missing = rust_profile_rename.missing_functions(log_text)
+        pgo_record['functions_without_counts_before_renaming'] = len(missing)
+        if missing:
+            renamed_text, stats = rust_profile_rename.rename(text, missing,
+                                                             rust_profile_rename.build_ids(built_rlibs(), llvm_bin))
+            pgo_record['records_renamed'] = stats['renamed']
+            pgo_record['call_targets_renamed'] = stats['call_targets_renamed']
+            print(f'PGO: {len(missing)} functions of this build without counts; {stats["renamed"]} records renamed '
+                  f'for them ({stats["call_targets_renamed"]} indirect-call targets), {stats["ambiguous"]} left out '
+                  'with more than one match')
+            if stats['renamed']:
+                used_profile = lzma.compress(renamed_text.encode(), preset=9)
+                renamed = work / 'zeroclaw.renamed.proftext.xz'
+                renamed.write_bytes(used_profile)
+                pgo_record['sha256'] = hashlib.sha256(used_profile).hexdigest()
+                print(f'renamed profile: {renamed} (commit it as {PKG.relative_to(ROOT)}/zeroclaw.proftext.xz '
+                      'to build once)')
+                shutil.copyfile(log_path, work / 'build-before-renaming.log')
+                log_text = cargo_build(pgo_flags('zeroclaw-renamed', renamed_text))
+        pgo_record['functions_without_counts'] = len(rust_profile_rename.missing_functions(log_text))
+        pgo_record['functions_changed'] = log_text.count('function control flow change detected')
+        print(f'PGO: {pgo_record["functions"]} functions in the profile, {pgo_record["functions_without_counts"]} '
+              f'of this build without counts, {pgo_record["functions_changed"]} changed since the recording')
+        # A function whose control flow changed since the recording loses its counters too.
+        if pgo_record['functions_without_counts'] + pgo_record['functions_changed'] > pgo_record['functions'] // 10:
+            raise SystemExit(f'{pgo_input} does not fit this build (compiler, crates or ZeroClaw changed): record it '
+                             f'again (firmware/alpine/packages/nanokvm-zeroclaw/README.md); log: {log_path}')
     binary = target_dir / TARGET / 'release/zeroclaw'
     if args.pgo == 'generate':
         shutil.copyfile(binary, output / 'zeroclaw-pgo-generate')
         (output / 'zeroclaw-pgo-generate').chmod(0o755)
         print(output / 'zeroclaw-pgo-generate')
         return
-    coverage = profile_coverage(text.read_text(), root / 'cargo-messages.json')
-    print(f'PGO: {coverage:.0%} of the crates the profile names are in this build')
-    if coverage < 0.9:
-        # A function of a crate that differs has no counts: compiled as without the profile.
-        print(f'::warning::The ZeroClaw PGO profile matches {coverage:.0%} of its crates; record it again '
-              '(firmware/alpine/packages/nanokvm-zeroclaw/README.md)')
     image = binary.read_bytes()
     # musl 1.2.6 rounds the new thread's stack down to 16 bytes before __clone
     # stores fn and arg (addons/rustdesk/.cargo/config.toml); refuse an older musl.
@@ -306,9 +359,9 @@ def main():
         'build': f'cargo build --locked --release --no-default-features --features {features} --bin zeroclaw',
         'cargo_profile': profile,
         'rustflags': rust_flags,
-        # The profile this build read: a candidate (--pgo-profile) or the committed one.
-        'pgo_profile_sha256': hashlib.sha256((args.pgo_profile.resolve() if args.pgo_profile else PKG / 'zeroclaw.proftext.xz').read_bytes()).hexdigest(),
-        'pgo_crate_coverage': round(coverage, 3),
+        # The profile this build read (a candidate, --pgo-profile, or the committed one), and after a renaming
+        # the renamed one it was built with (sha256).
+        'execution_profile': pgo_record,
         'rustc': subprocess.check_output(['rustc', '-vV'], env=env, text=True),
         'libc': "the linker's musl (link-self-contained=no); __clone stack alignment checked",
         'packaging': args.source_url or 'local build', 'package_version': package_version,

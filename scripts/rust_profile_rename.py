@@ -12,7 +12,12 @@ codegen unit and the hash of its control flow ('-pgo-warn-missing-function').
 A record of the profile is given such a function's name when both are the same
 function apart from the crate hashes: the same demangled path with the hashes
 left out, the same crates, the same codegen-unit crate and the same control
-flow hash. Only one-to-one matches are renamed. A function whose code changed
+flow hash. Only one-to-one matches are renamed; where several records match
+several functions (the same generic function instantiated for two crates of one
+name, or identifiers told apart by a disambiguator that demangling leaves out),
+the crate hash changes the one-to-one matches show are written into each
+record's symbol, and a record is renamed only for the function whose symbol it
+then is. A function whose code changed
 keeps no counters, as before. A record that still has a function of this build
 (all its crate hashes occur in the build, and a local one's codegen unit too:
 the other version of a crate used in two versions, say) keeps its name. The
@@ -90,6 +95,33 @@ def _demangle(symbols):
     return [HASH.sub("", line) for line in lines]
 
 
+def _hash_changes(pairs):
+    """(crate name, old hash) -> new hash, from (old symbol, new symbol) pairs of the same function; a hash seen
+    changed to two hashes is left out."""
+    seen = {}
+    for old, new in pairs:
+        a, b = _pairs(old), _pairs(new)
+        if len(a) == len(b):
+            for (name, x), (other, y) in zip(a, b):
+                if name == other and x != y:
+                    seen.setdefault((name, x), set()).add(y)
+    return {k: v.pop() for k, v in seen.items() if len(v) == 1}
+
+
+def _rewrite(symbol, changes):
+    """The symbol with each crate hash of changes replaced; only by one as long (back references in a v0 symbol
+    are offsets into it)."""
+    out, pos = [], 0
+    for m in CRATE.finditer(symbol):
+        n = int(m.group(2))
+        ident = symbol[m.end():m.end() + n]
+        new = changes.get((ident, m.group(1) or ""))
+        if m.group(1) and new and len(new) == len(m.group(1)):
+            out += [symbol[pos:m.start(1)], new]
+            pos = m.end(1)
+    return "".join(out) + symbol[pos:]
+
+
 def _live(unit, symbol, live):
     ids, units = live
     return set(_pairs(symbol)) <= ids and (not unit or unit in units)
@@ -132,12 +164,31 @@ def rename(text, missing, live=None):
         elif key("", symbol, flow) in old:
             wanted.setdefault(key("", symbol, flow), []).append(symbol)
     names = {}
+    for k, new_names in wanted.items():
+        if len(new_names) == 1 and len(old[k]) == 1:
+            names[blocks[old[k][0]].split("\n", 1)[0]] = new_names[0]
+    # Several records for several functions: matched by their symbols with the crate hashes changed as above.
+    changes = _hash_changes((old_name.rpartition(";")[2], new_name.rpartition(";")[2])
+                            for old_name, new_name in names.items())
+    where = {i: (unit, symbol) for i, unit, symbol, _ in records}
     ambiguous = 0
     for k, new_names in wanted.items():
-        if len(new_names) != 1 or len(old[k]) != 1:
-            ambiguous += len(new_names)
+        if len(new_names) == 1 and len(old[k]) == 1:
             continue
-        names[blocks[old[k][0]].split("\n", 1)[0]] = new_names[0]
+        by_symbol = {}
+        for i in old[k]:
+            by_symbol.setdefault(_rewrite(where[i][1], changes), []).append(i)
+        taken = set()
+        for new_name in new_names:
+            unit, _, symbol = new_name.rpartition(";")
+            found = by_symbol.get(symbol, [])
+            if len(found) > 1:
+                found = [i for i in found if where[i][0] == unit]
+            if len(found) == 1 and found[0] not in taken:
+                taken.add(found[0])
+                names[blocks[found[0]].split("\n", 1)[0]] = new_name
+            else:
+                ambiguous += 1
     targets = 0
     for i, block in enumerate(blocks):
         b = block.split("\n")

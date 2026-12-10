@@ -131,7 +131,7 @@ int kvmv_watermark_missing(void);
 uint8_t kvmv_hdmi_signal_active(void);
 /* Without a signal: 1 if a source is connected to the HDMI input (also a
    switched-off one), 0 if not, -1 unknown (a signal, capture off, not read
-   yet, or a receiver other than LT6911D). */
+   yet, or not an LT6911D on a Cube or Lite). */
 int8_t kvmv_hdmi_source_connected(void);
 /* Parks (1) or resumes (0) the VPSS outputs while nobody reads frames. A
    read resumes them by itself. */

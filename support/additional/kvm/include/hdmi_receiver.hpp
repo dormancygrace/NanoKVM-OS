@@ -376,8 +376,7 @@ public:
      * the state of the last signal event. E5E0 sits behind the E0EE window,
      * which stalls the MCU for the read, so callers read it only without a
      * signal. Only LT6911D is supported. */
-    int source_connected(ReceiverKind kind) {
-        if (kind != ReceiverKind::D) return -1;
+    int source_connected() {
         combined_ = false;
         error_ = 0;
         uint8_t status = 0;

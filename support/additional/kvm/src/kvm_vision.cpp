@@ -774,12 +774,14 @@ static bool poll_hdmi_receiver(bool allow_auto_mode, bool initial = false,
 
 /* Without a signal, check once a second whether a source is connected. A
  * cable moved without a signal raises no receiver edge, so this is polled.
- * With a signal it is not read. Only LT6911D has the register. */
-static void poll_hdmi_source(uint64_t now, nanokvm::ReceiverKind kind)
+ * With a signal it is not read. Only LT6911D has the register, and only on
+ * Cube and Lite: the PCIe board leaves the connector +5V pin unwired, and
+ * what E5E0 senses is known only from the Cube. */
+static void poll_hdmi_source(uint64_t now, bool supported)
 {
     static uint64_t last_read_ms = 0;
     static bool due = true;
-    if (kind != nanokvm::ReceiverKind::D) return;
+    if (!supported) return;
     if (kvmv_hdmi_signal_active()) {
         hdmi_source_connected.store(-1, std::memory_order_relaxed);
         due = true;
@@ -788,7 +790,7 @@ static void poll_hdmi_source(uint64_t now, nanokvm::ReceiverKind kind)
     if (!due && now - last_read_ms < 1000) return;
     auto access = receiver_access.read();
     if (!access) return; // busy, paused or settling: the next pass retries
-    const int connected = hdmi_receiver.source_connected(kind);
+    const int connected = hdmi_receiver.source_connected();
     access.release_device();
     last_read_ms = now;
     due = false;
@@ -842,6 +844,9 @@ void* vi_subsystem_detection(void *)
     kvmv_cfg.thread_is_running = 1;
     get_hdmi_version();
     const auto receiver_kind = nanokvm::receiver_kind(kvmv_cfg.hdmi_version);
+    char board[2] = {};
+    const bool source_detect = receiver_kind == nanokvm::ReceiverKind::D &&
+        nanokvm::read_small_file("/etc/kvm/hw", board, sizeof(board)) > 0 && board[0] != 'p';
     nanokvm::HdmiEvents<> events;
     bool gpio_announced = false, previous_gpio_active = false;
     int previous_gpio_error = 0;
@@ -872,7 +877,7 @@ void* vi_subsystem_detection(void *)
             previous_gpio_active = events.active();
             previous_gpio_error = events.error();
         }
-        poll_hdmi_source(now, receiver_kind);
+        poll_hdmi_source(now, source_detect);
         uint8_t get_new_hdmi_mode = get_hdmi_mode();
         uint8_t try_res;
         uint8_t err_code;

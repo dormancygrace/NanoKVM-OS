@@ -1767,9 +1767,9 @@
           "high": "High speed"
         },
         "power": {
-          "none": "This board does not power the USB port: use a hub with its own power supply, or a device that has one.",
-          "board": "The port is powered from the board’s 5V supply, without a current limit or protection.",
-          "shared": "The only USB-C port of this board is also its power input. As a host, power the board through the 5V pins of its header; the port then powers the device from the same supply, without a current limit or protection."
+          "none": "This board does not supply 5 V to the USB port. Even a self-powered USB device or hub needs 5 V on VBUS to connect. Use a USB power injector that passes data and supplies 5 V only on the device side.",
+          "board": "On units with the 5 V link, the USB port shares the board’s supply without a separate current limit or protection. The board cannot detect whether the link is fitted. If the port lacks 5 V, use a USB power injector that passes data and powers only the device side.",
+          "shared": "The only USB-C port is also the board’s power input. In host mode, power the board through the 5 V header pins. With the 5 V link fitted, the port shares that supply without a separate current limit or protection. If the link is absent, use a USB power injector that passes data and powers only the device side."
         }
       },
       "compositionMenu": "Composition",

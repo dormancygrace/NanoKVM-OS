@@ -276,7 +276,8 @@ def main():
         env['CARGO_TARGET_' + target_env.upper() + '_RUSTFLAGS'] = ' '.join(
             rust_flags + ['-C', f'link-arg=-L{unwind}'] + flags)
         with log_path.open('w') as log, messages_path.open('w') as messages:
-            built = subprocess.run(['cargo', 'build', '--locked', '--offline', '--release', '--target', TARGET,
+            # No colors: the log is parsed (CARGO_TERM_COLOR may say always).
+            built = subprocess.run(['cargo', 'build', '--color', 'never', '--locked', '--offline', '--release', '--target', TARGET,
                                     '--no-default-features', '--features', features, '--bin', 'zeroclaw',
                                     '--message-format=json-render-diagnostics'],
                                    cwd=tree, env=env, stdout=messages, stderr=log)

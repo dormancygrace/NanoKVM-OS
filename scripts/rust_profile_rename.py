@@ -17,7 +17,10 @@ several functions (the same generic function instantiated for two crates of one
 name, or identifiers told apart by a disambiguator that demangling leaves out),
 the crate hash changes the one-to-one matches show are written into each
 record's symbol, and a record is renamed only for the function whose symbol it
-then is. A function whose code changed
+then is, when it is that function's only such record and the function its only
+claimant (several codegen units of one crate claiming one local record decide by
+the unit's name, or leave it). The result does not depend on the order of the
+missing functions. A function whose code changed
 keeps no counters, as before. A record that still has a function of this build
 (all its crate hashes occur in the build, and a local one's codegen unit too:
 the other version of a crate used in two versions, say) keeps its name. The
@@ -38,11 +41,13 @@ from pathlib import Path
 MISSING = re.compile(r"^warning: (\S+?): no profile data available for function (\S+) Hash = (\d+)", re.M)
 CRATE = re.compile(r"C(s[0-9A-Za-z]*_)?(\d+)")
 HASH = re.compile(r"\[[0-9a-f]{1,16}\]")
+# Terminal colors (CARGO_TERM_COLOR=always, --color always) around "warning:" and the message.
+ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
 
 def missing_functions(log_text):
     """(codegen unit, symbol, control flow hash) of each function the build found no counters for."""
-    return sorted(set(MISSING.findall(log_text)))
+    return sorted(set(MISSING.findall(ANSI.sub("", log_text))))
 
 
 def _pairs(symbol):
@@ -160,9 +165,14 @@ def rename(text, missing, live=None):
     for unit, symbol, flow in missing:
         local = key(unit.split(".", 1)[0], symbol, flow)
         if local in old:
-            wanted.setdefault(local, []).append(f"{unit};{symbol}")
+            new_name, k = f"{unit};{symbol}", local
         elif key("", symbol, flow) in old:
-            wanted.setdefault(key("", symbol, flow), []).append(symbol)
+            new_name, k = symbol, key("", symbol, flow)
+        else:
+            continue
+        # (A global symbol missing in several codegen units is one name.)
+        if new_name not in wanted.setdefault(k, []):
+            wanted[k].append(new_name)
     names = {}
     for k, new_names in wanted.items():
         if len(new_names) == 1 and len(old[k]) == 1:
@@ -175,17 +185,25 @@ def rename(text, missing, live=None):
     for k, new_names in wanted.items():
         if len(new_names) == 1 and len(old[k]) == 1:
             continue
-        by_symbol = {}
-        for i in old[k]:
-            by_symbol.setdefault(_rewrite(where[i][1], changes), []).append(i)
-        taken = set()
+        rewritten = {i: _rewrite(where[i][1], changes) for i in old[k]}
+        # Both ways: the records each function could take, and the functions that claim each record.
+        candidates = {}
         for new_name in new_names:
             unit, _, symbol = new_name.rpartition(";")
-            found = by_symbol.get(symbol, [])
+            found = [i for i in old[k] if rewritten[i] == symbol]
             if len(found) > 1:
                 found = [i for i in found if where[i][0] == unit]
-            if len(found) == 1 and found[0] not in taken:
-                taken.add(found[0])
+            candidates[new_name] = found
+        claimants = {}
+        for new_name, found in candidates.items():
+            for i in found:
+                claimants.setdefault(i, []).append(new_name)
+        for i, claim in claimants.items():
+            if len(claim) > 1:
+                claimants[i] = [n for n in claim if n.rpartition(";")[0] == where[i][0]]
+        for new_name in new_names:
+            found = candidates[new_name]
+            if len(found) == 1 and claimants[found[0]] == [new_name]:
                 names[blocks[found[0]].split("\n", 1)[0]] = new_name
             else:
                 ambiguous += 1

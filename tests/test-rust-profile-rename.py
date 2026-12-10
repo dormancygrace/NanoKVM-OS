@@ -94,4 +94,21 @@ assert new2 == text2.replace(OLD_J, NEW_J), new2
 _, stats = r.rename(text2, [("zeroclaw.1-cgu.0", DROP.format(NEW_J, BIN), "3"),
                             ("zeroclaw.2-cgu.0", DROP.format(NEW_J, LIB), "3")])
 assert stats == {"renamed": 0, "ambiguous": 2, "call_targets_renamed": 0}, stats
+
+# Two new codegen units of winnow with a local copy of one function, and one record that is not live (the other
+# copy's unit is in the build): both claim it, neither unit is its own, so it stays, whatever the order.
+W_OLD, W_LIVE, W_A, W_B = (f"winnow.{h}-cgu.0" for h in ("aaaa", "bbbb", "cccc", "dddd"))
+text3 = "# IR level Instrumentation Flag\n:ir\n" + "\n\n".join([
+    record(f"{W_OLD};{KIND}", 5, [41539]),
+    record(f"{W_LIVE};{KIND}", 5, [0]),
+]) + "\n"
+missing3 = [(W_A, KIND, "5"), (W_B, KIND, "5")]
+live3 = ({("core", "seq9rG7H8hae_")}, {W_LIVE, W_A, W_B})
+for order in (missing3, missing3[::-1]):
+    new3, stats = r.rename(text3, order, live3)
+    assert new3 == text3 and stats == {"renamed": 0, "ambiguous": 2, "call_targets_renamed": 0}, (stats, new3)
+# Missing functions found in a colored log (CARGO_TERM_COLOR=always) as in a plain one.
+colored = ("\x1b[0m\x1b[1m\x1b[33mwarning\x1b[0m\x1b[0m\x1b[1m: " + f"{NEW_UNIT}: no profile data available for function "
+           f"{NEW_LOCAL} Hash = 1029578616327214664 up to 0 count discarded\x1b[0m\n")
+assert r.missing_functions(colored) == [missing[0]], r.missing_functions(colored)
 print("rust_profile_rename: ok")

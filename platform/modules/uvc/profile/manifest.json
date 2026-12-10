@@ -36,6 +36,11 @@
     ],
     "functions": 252,
     "functions_ran": 50,
-    "sha256": "4a38e12c3582f70cc2eb2458e0f03fc5e65e16c4aa3c2e4bbc6bef6dcd2eafda"
+    "sha256": "bacec2cc1311f587ec249a1b83faab1cbbc8029268fe3cfdf5955898217eec9a",
+    "migrated": {
+      "from_sha256": "4a38e12c3582f70cc2eb2458e0f03fc5e65e16c4aa3c2e4bbc6bef6dcd2eafda",
+      "functions": 12,
+      "for": "kernel headers named through links (pgo/kmod/stable-cc.sh; pgo/kmod/migrate-gcda.py)"
+    }
   }
 }

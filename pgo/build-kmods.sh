@@ -44,11 +44,13 @@ uvcvideo_source "$ksrc" "$src/uvcvideo"
 # The profile flags, as platform/build.sh gives them (pgo/kmod/pgo-flags.sh).
 . "$repo/pgo/kmod/pgo-flags.sh"
 kmod_pgo "$mode" "$src" "$out/profile" "$repo"
+kmod_stable_names "$ksrc" "$kbuild" "$src"
 isa=$(python3 "$repo/scripts/nanokvm_cpu_profile.py" kernel)
 maps="-ffile-prefix-map=$ksrc=./linux -ffile-prefix-map=$kbuild=./linux-build -ffile-prefix-map=$src=./modules"
 build() {  # DIR ARGS...
-    local dir=$1; shift
-    (cd "$dir" && PWD=$dir make -C "$ksrc" O="$kbuild" ARCH=riscv CROSS_COMPILE="$cross" CC="${cross}gcc" \
+    local dir=$1 cc=${cross}gcc; shift
+    [ ! -L "$dir/.nk-ksrc" ] || cc="$KMOD_CC_WRAPPER $cc"
+    (cd "$dir" && PWD=$dir make -C "$ksrc" O="$kbuild" ARCH=riscv CROSS_COMPILE="$cross" CC="$cc" \
         "KCFLAGS=$isa $maps" M="$dir" "$@" -j"$JOBS" modules)
 }
 # One log per part: each profile's fit report counts the warnings of its own modules only.

@@ -12,6 +12,21 @@
 #         its counters under /proc/nkgcov-MODULE (pgo/kmod/nkgcov.c). none: nothing.
 # Sets KMOD_PGO_PARTS to the parts that got flags (of aic8800 ovpn uvc uvcvideo).
 
+# kmod_stable_names KSRC KBUILD SRC: the links pgo/kmod/stable-cc.sh writes the kernel's paths through, in the
+# directory each profiled part is built in. Sets KMOD_CC_WRAPPER, to put before the compiler (CC) of those builds.
+# Without them a profile fits only where the trees lay when it was recorded.
+kmod_stable_names() {
+    local ksrc=$1 kbuild=$2 src=$3 dir
+    for dir in wifi ovpn uvc uvcvideo; do
+        [ -d "$src/$dir" ] || continue
+        # Kbuild names the trees by their real paths.
+        ln -sfn "$(realpath "$ksrc")" "$src/$dir/.nk-ksrc"
+        ln -sfn "$(realpath "$kbuild")" "$src/$dir/.nk-kbuild"
+    done
+    # shellcheck disable=SC2034 # used by the builds that source this file
+    KMOD_CC_WRAPPER=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/stable-cc.sh
+}
+
 _kmod_pgo_module() {  # MODE REPO DIR MODULE INIT_OBJECT FLAGS [OBJECT NOT TO PROFILE]
     # Only the module's own objects (not aic8800_btsdio, built in aic8800_fdrv's directory).
     printf '\nccflags-y += %s\n' "$6" >> "$3/Makefile"

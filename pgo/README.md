@@ -263,6 +263,15 @@ OpenVPN DCO transfer; ovpn's own code and the softirq under it ~20 %).
 the counters. `nkgcov.h` wraps the module's `module_init` and `module_exit` to register and remove them. Counters
 are updated atomically where the target can (`-fprofile-update=prefer-atomic`).
 
+**Where the trees lie.** GCC identifies a static function in a profile, an inline function of a kernel header
+among them, by a hash of the name of its file, and Kbuild names the kernel's headers by absolute paths. Both builds
+(`pgo/build-kmods.sh` and `platform/build.sh`) therefore compile the profiled parts through `pgo/kmod/stable-cc.sh`,
+which writes the kernel's source and build trees as the links `.nk-ksrc` and `.nk-kbuild` in each module directory:
+a profile fits wherever the trees lie. The profiles recorded before that (their manifests' `migrated`) were moved to
+these names by `pgo/kmod/migrate-gcda.py`, which matches each function in the notes (`.gcno`) of an instrumented
+build made as the recorded one was and gives it the identifier of the function of the same name and control flow in
+one made now; the counters are unchanged.
+
 The installed modules are never replaced. `begin` loads the instrumented ovpn (after its dependencies) and swaps
 the Wi-Fi driver with `pgo/kmod/wifi-reload.sh`, run detached on the device (the recorder's connection goes down
 with the driver): Wi-Fi stopped, the driver unloaded, the instrumented one loaded with the options of
@@ -313,8 +322,12 @@ transmit thread −9 % per MB with DCO; the whole system's busy time −1.3 % (D
 SSH (within the spread). aic8800_fdrv 959 → 808 KB, aic8800_bsp 224 → 197 KB, ovpn 115 → 107 KB. usb_f_uvc, `webcam-720p` (3 rounds,
 per 100 frames): the gadget's video pump thread (`UVCG`) −9 % (123 → 112 ticks), its workqueue −5 %, the whole
 system within the spread; usb_f_uvc 159 → 142 KB. uvcvideo on the Cube over Ethernet (3 rounds, medians, per 60 s):
-the driver's work queue −4 % with MJPEG 1080p (369 → 354 ticks; the core is saturated, the server's TLS takes most
-of it) and −2 % with the camera's H.264 over RTSP (96 → 94); uvcvideo 197 → 186 KB.
+uvcvideo 197 → 186 KB. Its kernel workers (`kworker/*uvcvideo`) took −4 % with MJPEG 1080p (369 → 354 ticks; the
+core is saturated, the server's TLS takes most of it) and −2 % with the camera's H.264 over RTSP (96 → 94); these
+are sampled worker totals, not the driver's own work: uvcvideo's work runs on a shared pool whose worker names its
+current or last work, and the sampler then counted a worker's whole lifetime when it took the name. The webcam's
+workqueue figure above was sampled the same way. The sampler now counts a worker's ticks only between two samples
+where it had the name at both.
 
 `measure kmods` loads each build's modules in turn (Wi-Fi swapped for each) and samples, besides the server, the
 whole system's busy time (`system`: user, system, irq and softirq time of `/proc/stat`) and kernel threads by name

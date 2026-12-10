@@ -464,12 +464,15 @@ modules() {
     # The Wi-Fi driver, ovpn, usb_f_uvc and uvcvideo with their recorded execution profiles (pgo/README.md, component kmods).
     . "$repo/pgo/kmod/pgo-flags.sh"
     kmod_pgo use "$src" "$m/profile" "$repo"
+    kmod_stable_names "$ksrc" "$kbuild" "$src"
 
     # __FILE__ is kept in stripped modules; map paths as the v2.0 build did.
     maps="-ffile-prefix-map=$ksrc=./linux -ffile-prefix-map=$kbuild=./linux-build -ffile-prefix-map=$src=./modules -ffile-prefix-map=$bo=./toolchain"
     build() {
-        local dir=$1; shift
-        (cd "$dir" && PWD=$dir make -C "$ksrc" O="$kbuild" ARCH=riscv CROSS_COMPILE="$cross" CC="${cross}gcc" \
+        local dir=$1 cc=${cross}gcc; shift
+        # The profiled parts name the kernel's headers through links (pgo/kmod/stable-cc.sh).
+        [ ! -L "$dir/.nk-ksrc" ] || cc="$KMOD_CC_WRAPPER $cc"
+        (cd "$dir" && PWD=$dir make -C "$ksrc" O="$kbuild" ARCH=riscv CROSS_COMPILE="$cross" CC="$cc" \
             "KCFLAGS=$(kernel_isa) $maps" M="$dir" "$@" -j"$jobs" modules)
     }
     # Not snsr_i2c: the HDMI receivers are driven from user space over /dev/i2c.

@@ -173,6 +173,9 @@ def begin(comp, c):
         dev.put(UVCVIDEO_RELOAD, f'{KMODS}/uvcvideo-reload.sh')
         c.kmods['uvcvideo'] = True
         uvcvideo_reload(c, f'{KMODS}/uvcvideo.ko')
+    # measure stops the server before each build; the reloads above start it only when they run.
+    dev.service(SERVICE, 'start')
+    dev.wait_http()
     # Recording (pgo.py record has --run; measure loads the optimized modules, which have no counters).
     for part in recorded_parts(c) if getattr(c.args, 'run', None) else ():
         for m in MODULES[part]:
@@ -332,23 +335,34 @@ def camera_h264(c, secs=60):
     if (fmt or {}).get('code', 0) != 0:
         raise RuntimeError(f'camera format {want}: {fmt}')
     b.run('api', method='POST', path='/api/stream/rtsp', body={'enabled': True})
-    time.sleep(3)
-    password = c.device.run("sed -n 's/.*\"password\": *\"\\([^\"]*\\)\".*/\\1/p' /etc/kvm/rtsp.json").strip()
-    port = c.device.run("sed -n 's/.*\"port\": *\\([0-9]*\\).*/\\1/p' /etc/kvm/rtsp.json").strip() or '8554'
-    p = subprocess.Popen(['ffmpeg', '-nostdin', '-loglevel', 'error', '-progress', 'pipe:1', '-rtsp_transport', 'tcp',
-                          '-i', f'rtsp://stream:{password}@{c.args.address}:{port}/camera', '-t', str(secs), '-c', 'copy',
-                          '-f', 'null', '-'], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    password = ''
     try:
-        out, err = p.communicate(timeout=secs + 30)
-    except subprocess.TimeoutExpired:
-        p.kill()
-        out, err = p.communicate()
-    b.run('api', method='POST', path='/api/stream/rtsp', body={'enabled': False})
+        time.sleep(3)
+        password = c.device.run("sed -n 's/.*\"password\": *\"\\([^\"]*\\)\".*/\\1/p' /etc/kvm/rtsp.json").strip()
+        port = c.device.run("sed -n 's/.*\"port\": *\\([0-9]*\\).*/\\1/p' /etc/kvm/rtsp.json").strip() or '8554'
+        p = subprocess.Popen(['ffmpeg', '-nostdin', '-loglevel', 'error', '-progress', 'pipe:1', '-rtsp_transport', 'tcp',
+                              '-i', f'rtsp://stream:{password}@{c.args.address}:{port}/camera', '-t', str(secs), '-c',
+                              'copy', '-f', 'null', '-'], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        timed_out = False
+        try:
+            out, err = p.communicate(timeout=secs + 30)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            p.kill()
+            out, err = p.communicate()
+    finally:
+        b.run('api', method='POST', path='/api/stream/rtsp', body={'enabled': False})
     frames = [int(x) for x in re.findall(r'^frame=(\d+)', out, re.M)]
     got = frames[-1] if frames else 0
-    if got < secs * 10:
-        raise RuntimeError(f'RTSP /camera: {got} frames in {secs} s: {err.replace(password, "***")[-300:]}')
-    return {'format': f"{want['width']}x{want['height']}@{want['fps']}", 'frames': got}
+    # The media read, not the time spent: a stream that ends early or stalls has less.
+    times = [int(x) for x in re.findall(r'^out_time_us=(\d+)', out, re.M)]
+    media = times[-1] / 1e6 if times else 0.0
+    why = ('timed out' if timed_out else f'ffmpeg exited {p.returncode}' if p.returncode
+           else f'{media:.1f} s of media' if media < secs - 1 else f'{got} frames' if got < secs * 10 else '')
+    if why:
+        tail = err.replace(password, '***')[-300:] if password else err[-300:]
+        raise RuntimeError(f'RTSP /camera, {secs} s: {why} ({got} frames, {media:.1f} s of media): {tail}')
+    return {'format': f"{want['width']}x{want['height']}@{want['fps']}", 'frames': got, 'seconds': round(media, 1)}
 
 
 _server = {s.name: s for s in server.SCENARIOS}

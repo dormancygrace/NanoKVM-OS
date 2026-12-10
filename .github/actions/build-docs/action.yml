@@ -1,0 +1,21 @@
+name: Build documentation
+description: Build the static VitePress site and upload it for the Pages jobs
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      with:
+        version: 12
+    - uses: actions/setup-node@v7
+      with:
+        node-version-file: .nvmrc
+    - shell: bash
+      working-directory: docs-site
+      run: |
+        pnpm install --frozen-lockfile
+        DOCS_OUT="$RUNNER_TEMP/docs" pnpm build
+    - uses: actions/upload-artifact@v7
+      with:
+        name: docs-site
+        path: ${{ runner.temp }}/docs
+        retention-days: 1

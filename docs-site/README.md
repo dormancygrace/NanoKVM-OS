@@ -47,6 +47,25 @@ update from are on it. In the **APK repository** workflow:
   documentation, without running anything from it. It checks the final tree
   again (`--signed`) before handing it to Pages.
 
-The site is published with every Pages deployment: after each release, each
-add-on release, and a manual run of that workflow on `main`. A change to
-`docs/` merged in between appears with the next deployment.
+After a change to `docs/`, `docs-site/`, the logo, or the Node version lands on
+`main`, **Publish documentation** rebuilds just the documentation. It can also
+be run manually from `main`. The package and documentation workflows share
+one deployment queue. Each builds the documentation from the current main
+branch once it has the queue, so a delayed run can pick up newer edits.
+
+GitHub Pages replaces the whole site on deployment. Each deployment therefore
+records the SHA-256 of every published file outside `docs/` in a manifest under
+`docs/`. Its URL identifies the Actions run and attempt. The documentation
+workflow looks up the last successful Pages deployment, restores those files
+byte for byte, and replaces `docs/`. It does not ingest pending packages or use
+the release signing key. A missing package or a digest mismatch stops deployment.
+
+The workflow restores the deployed `github-pages` artifact from Actions (kept
+for seven days) and verifies package files against the published manifest.
+If the documentation matches too, it skips deployment. Re-running just the
+deployment job reuses the assembled artifact only while the same Pages deployment
+is live. If another publication has succeeded, start a new **Publish documentation**
+run to assemble against the current site.
+After artifact expiry, the workflow can still restore files from Pages and
+verify their hashes. For an older site without a manifest or retained artifact,
+run **APK repository** once on `main` to seed the manifest.

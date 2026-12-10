@@ -19,6 +19,8 @@ on:
     paths:
       - .github/workflows/apk-repository.yml
       - scripts/pages_store.py
+      - scripts/pages_snapshot.py
+      - .github/actions/build-docs/action.yml
       - scripts/assemble-apk-repo.py
       - scripts/release_assets.py
       - scripts/addon_packages.py
@@ -34,6 +36,7 @@ permissions:
 # One deployment at a time; a newer release waits instead of being cancelled.
 concurrency:
   group: apk-repository-${{ github.event_name == 'pull_request' && github.ref || (github.event_name == 'release' || github.event_name == 'workflow_run') && github.run_id || 'pages' }}
+  queue: ${{ github.event_name == 'pull_request' && 'single' || 'max' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -173,22 +176,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: 12
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-      - name: Build
-        working-directory: docs-site
-        run: |
-          pnpm install --frozen-lockfile
-          DOCS_OUT="$RUNNER_TEMP/docs" pnpm build
-      - uses: actions/upload-artifact@v7
-        with:
-          name: docs-site
-          path: ${{ runner.temp }}/docs
-          retention-days: 1
+          ref: ${{ github.event_name == 'pull_request' && github.sha || 'main' }}
+      - uses: ./.github/actions/build-docs
 
   # The tree Pages would receive: the candidate with the documentation in a
   # fresh docs/, nothing run from either. Sign repeats this on the signed tree.
@@ -269,10 +258,12 @@ jobs:
         with:
           name: docs-site
           path: site/docs
+      - run: python3 scripts/pages_snapshot.py record site
       - run: python3 scripts/pages_store.py --check-pages site --signed
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site
+          retention-days: 7
 
   deploy:
     name: Deploy

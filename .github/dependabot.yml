@@ -35,6 +35,9 @@ updates:
     ignore:
       - dependency-name: '@types/node'
         update-types: ['version-update:semver-major']
+      # antd 6.7.3 requires ~2.1.2; a second cssinjs instance splits the style context.
+      - dependency-name: '@ant-design/cssinjs'
+        versions: ['2.2.0']
     groups:
       web-compatible:
         patterns: ['*']

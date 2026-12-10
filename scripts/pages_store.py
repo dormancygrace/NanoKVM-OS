@@ -466,13 +466,52 @@ class Store:
         catalog.parent.mkdir(parents=True, exist_ok=True)
         catalog.write_text(json.dumps({'schema': 1, 'snapshots': self.snapshots,
                                        'served': self.served, 'artifacts': sorted(self.seen)}, sort_keys=True) + '\n')
-        total = sum(p.stat().st_size for p in output.rglob('*') if p.is_file())
+        # The complete tree, documentation included, is checked by --check-pages;
+        # this refuses an oversized store before the rest of the run.
+        total = site_size(output)
         if total > LIMIT:
             raise ValueError(f'Pages site {total} bytes exceeds {LIMIT}; deployment refused')
-        if total > LIMIT * 7 // 10:
-            # Sources are never pruned: act before the limit blocks every update.
-            print(f'::warning::Pages site {total:,} bytes is over 70% of the {LIMIT:,} byte limit')
-        print(f'Pages: {len(self.snapshots)} snapshots, {total:,} bytes')
+        print(f'Pages: {len(self.snapshots)} snapshots, {total:,} bytes without the documentation')
+
+
+def site_size(site):
+    return sum(p.stat().st_size for p in Path(site).rglob('*') if p.is_file())
+
+
+def repositories(site):
+    """The APK repositories of a Pages tree: the directories the sign job signs."""
+    site = Path(site)
+    return sorted({*site.glob('alpine/v*/riscv64'), *site.glob('*/alpine/v*/riscv64'),
+                   site / f'{a.ADDON_DIR}/v{ADDON_ALPINE}/riscv64'})
+
+
+def check_pages(site, signed):
+    """The tree Pages receives: package store, repositories and documentation, within LIMIT.
+
+    Before signing, every repository has its pending index; after, its signed
+    index and no pending one.
+    """
+    site = Path(site)
+    missing = [p for p in ('index.html', CATALOG, 'docs/index.html') if not (site / p).is_file()]
+    for repo in repositories(site):
+        if not (repo / ('Packages.adb' if signed else 'Packages.pending.adb')).is_file():
+            missing.append(repo.relative_to(site).as_posix() + '/Packages' + ('' if signed else '.pending') + '.adb')
+        if signed and (repo / 'Packages.pending.adb').exists():
+            raise ValueError(f'Unsigned index left in {repo.relative_to(site)}')
+    if not any(site.glob('alpine/v*/riscv64')):
+        missing.append('alpine/v*/riscv64')
+    if missing:
+        raise ValueError('Pages tree lacks ' + ', '.join(missing))
+    for p in (site / 'docs').rglob('*'):
+        if p.is_symlink() or not (p.is_file() or p.is_dir()):
+            raise ValueError(f'Documentation entry is not a regular file or directory: {p.relative_to(site)}')
+    total = site_size(site)
+    if total > LIMIT:
+        raise ValueError(f'Pages site {total} bytes exceeds {LIMIT}; deployment refused')
+    if total > LIMIT * 7 // 10:
+        # Sources are never pruned: act before the limit blocks every update.
+        print(f'::warning::Pages site {total:,} bytes is over 70% of the {LIMIT:,} byte limit')
+    print(f'Pages tree: {total:,} bytes, documentation {site_size(site / "docs"):,}')
 
 
 def read_catalog():
@@ -624,7 +663,12 @@ def main():
     parser.add_argument('--tag')
     parser.add_argument('--packages-only', action='store_true', help='publish an OS update only in Pages')
     parser.add_argument('--commit', default=os.environ.get('GITHUB_SHA'))
+    parser.add_argument('--check-pages', type=Path, metavar='SITE', help='check the complete tree Pages receives')
+    parser.add_argument('--signed', action='store_true', help='with --check-pages: the indexes are signed')
     args = parser.parse_args()
+    if args.check_pages:
+        check_pages(args.check_pages, args.signed)
+        return
     if args.stage:
         stage(args.stage, args.kind, args.tag, args.commit, args.packages_only)
         return

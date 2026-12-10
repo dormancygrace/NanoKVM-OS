@@ -35,8 +35,18 @@ CI builds the site for every change to `docs/` or `docs-site/`
 ## Publication
 
 The project has one GitHub Pages site, and the APK repositories that devices
-update from are on it. The **APK repository** workflow builds the documentation
-into `site/docs/` next to them, and the site is published with every Pages
-deployment: after each release, each add-on release, and a manual run of that
-workflow on `main`. A change to `docs/` merged in between appears with the next
-deployment.
+update from are on it. In the **APK repository** workflow:
+
+- **Build the documentation site** runs pnpm and VitePress on a runner of its
+  own, with read-only repository access, and passes on only the static files.
+- **Check the Pages tree** puts them into a fresh `docs/` of the package
+  candidate and checks the result with `pages_store.py --check-pages`: the
+  package store, every repository index, `docs/index.html`, nothing but files
+  and folders under `docs/`, and the Pages size limit on the whole tree.
+- **Sign repository index** signs the indexes first and only then adds the
+  documentation, without running anything from it. It checks the final tree
+  again (`--signed`) before handing it to Pages.
+
+The site is published with every Pages deployment: after each release, each
+add-on release, and a manual run of that workflow on `main`. A change to
+`docs/` merged in between appears with the next deployment.

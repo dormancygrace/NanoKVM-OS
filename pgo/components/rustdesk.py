@@ -83,8 +83,7 @@ class Hung(RuntimeError):
 
 def session(seconds, *load):
     """One daemon and one load session. The daemon writes its counters when it exits on SIGTERM; one that does not
-    exit (it can hang retrying the ID server once the load is gone) is killed, leaves no counters, and the session
-    is run once more."""
+    exit within 30 s is killed, leaves no counters, and the session is run once more."""
     def once(c):
         d = c.device
         args = ' '.join(shlex.quote(a) for a in load)

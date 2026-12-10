@@ -1,0 +1,50 @@
+{
+  "component": "kmods/uvcvideo",
+  "kind": "gcc",
+  "profile": "uvcvideo.gcda.tar.xz",
+  "weighting": "time",
+  "recorded": {
+    "source": "606965c3c5f05cbba8d8d06d4fb17b327952f8f4",
+    "source_dirty": true,
+    "build": {
+      "/var/tmp/nkos-pgo-stage/kmods/aic8800_bsp.ko": "c2c5c07607ee972201c83cd77fcbfd2bb9ec565d4d16092232a1df9fd368eb28",
+      "/var/tmp/nkos-pgo-stage/kmods/aic8800_fdrv.ko": "5745ef4945ad328c97b30bb50d268bc8313bd3f9363fa5f64bdde3fad3fdd12e",
+      "/var/tmp/nkos-pgo-stage/kmods/ovpn.ko": "e1d7b61103e9db15bf6151af8ab222e4ba12008a3ac1b7503b834fa9920dd309",
+      "/var/tmp/nkos-pgo-stage/kmods/usb_f_uvc.ko": "ef4657027f4dde03bd7c2f91320e69398f91910e92b23ab3bfb337c04e292071",
+      "/var/tmp/nkos-pgo-stage/kmods/uvcvideo.ko": "01969d6da5921fd5ced0226d6829ac4eff098038787f028376fc6f7cee5451bc"
+    },
+    "scenarios": {
+      "camera-1080p": {
+        "weight": 6,
+        "seconds": 60.2,
+        "counts": 8740847,
+        "scale": 1.107973
+      },
+      "camera-720p": {
+        "weight": 6,
+        "seconds": 60.0,
+        "counts": 5101946,
+        "scale": 1.111667
+      },
+      "camera-h264": {
+        "weight": 6,
+        "seconds": 66.7,
+        "counts": 3455607,
+        "scale": 1.0
+      }
+    },
+    "not_recorded": [
+      "direct-h265",
+      "webrtc-h264",
+      "mjpeg",
+      "ssh-transfer",
+      "openvpn-dco",
+      "idle",
+      "webcam-720p",
+      "webcam-1080p"
+    ],
+    "functions": 248,
+    "functions_ran": 111,
+    "sha256": "8d2ee718c7fa497ec95d1baacd3c4b81020c4034be9c8f3aa80c14b34b0bc3ff"
+  }
+}

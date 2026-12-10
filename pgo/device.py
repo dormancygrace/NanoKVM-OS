@@ -33,6 +33,9 @@ while [ ! -e samples.stop ] && [ -e sampler.sh ]; do
     case $n in
     # The whole system: busy time (user, nice, system, irq, softirq) of all CPUs, no memory.
     system) set -- $(head -1 /proc/stat); echo "$t $n $(($2 + $3 + $4 + $7 + $8)) 0 0 0"; continue ;;
+    # Of it, the time in interrupts and in softirqs (the network stack under the Ethernet and Wi-Fi drivers).
+    irq) set -- $(head -1 /proc/stat); echo "$t $n $7 0 0 0"; continue ;;
+    softirq) set -- $(head -1 /proc/stat); echo "$t $n $8 0 0 0"; continue ;;
     # Kernel threads (pidof does not find them) whose name starts with what follows "kthread:" (a shell pattern:
     # kthread:kworker/*-uvcgadget).
     kthread:*)

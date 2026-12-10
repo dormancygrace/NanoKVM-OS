@@ -1,17 +1,18 @@
 #!/bin/bash
-# pgo/build-kmods.sh MODE OUTPUT: the Wi-Fi driver (aic8800_bsp, aic8800_fdrv), OpenVPN's data channel offload (ovpn)
-# and the USB webcam function (usb_f_uvc) built as the platform build builds them, for pgo.py record and measure kmods (pgo/README.md).
+# pgo/build-kmods.sh MODE OUTPUT: the Wi-Fi driver (aic8800_bsp, aic8800_fdrv), OpenVPN's data channel offload (ovpn),
+# the USB webcam function (usb_f_uvc) and the USB camera driver (uvcvideo) built as the platform build builds them, for
+# pgo.py record and measure kmods (pgo/README.md).
 #   MODE  generate: instrumented (-fprofile-arcs; each module publishes its counters under /proc/nkgcov-MODULE,
 #         pgo/kmod/nkgcov.c: the kernel needs no CONFIG_GCOV_KERNEL); use: with the committed profiles (or
-#         AIC8800_PROFILE, OVPN_PROFILE, UVC_PROFILE); none: without.
+#         AIC8800_PROFILE, OVPN_PROFILE, UVC_PROFILE, UVCVIDEO_PROFILE); none: without.
 # The environment:
 #   KERNEL     the kernel directory of a platform build (src: the patched sources, build: the configured and built
 #              tree); the modules load only into the kernel built there
 #   TOOLCHAIN  buildroot-output/host of a platform build
 #   DOWNLOADS  the download cache (aic8800.tar; default ~/build/nanokvm-os/cache/downloads)
 #   JOBS       parallel jobs
-# OUTPUT gets aic8800_bsp.ko, aic8800_fdrv.ko, ovpn.ko and usb_f_uvc.ko (stripped of debug information, as installed), each
-# part's build log (aic8800.log, ovpn.log, uvc.log) and, with profiles, profile-fit.json for each part.
+# OUTPUT gets aic8800_bsp.ko, aic8800_fdrv.ko, ovpn.ko, usb_f_uvc.ko and uvcvideo.ko (stripped of debug information, as
+# installed), each part's build log (aic8800.log, ovpn.log, uvc.log, uvcvideo.log) and, with profiles, profile-fit.json for each part.
 set -euo pipefail
 mode=$1 out=$2
 repo=$(cd "$(dirname "$0")/.." && pwd)
@@ -38,6 +39,7 @@ for p in "$repo"/platform/modules/aic8800/*.patch; do patch -s -p1 --fuzz=0 -d "
 cp -r "$ksrc/drivers/net/ovpn" "$src/ovpn"
 . "$repo/pgo/kmod/uvc-source.sh"
 uvc_source "$ksrc" "$src/uvc"
+uvcvideo_source "$ksrc" "$src/uvcvideo"
 
 # The profile flags, as platform/build.sh gives them (pgo/kmod/pgo-flags.sh).
 . "$repo/pgo/kmod/pgo-flags.sh"
@@ -54,8 +56,10 @@ build "$src/wifi" CONFIG_PLATFORM_UBUNTU=n CONFIG_SDIO_BT=y CONFIG_AIC8800_BTLPM
     > "$out/aic8800.log" 2>&1 || { grep -E "error|Error" "$out/aic8800.log" | head -20 >&2; exit 1; }
 build "$src/ovpn" CONFIG_OVPN=m > "$out/ovpn.log" 2>&1 || { grep -E "error|Error" "$out/ovpn.log" | head -20 >&2; exit 1; }
 build "$src/uvc" CONFIG_USB_F_UVC=m > "$out/uvc.log" 2>&1 || { grep -E "error|Error" "$out/uvc.log" | head -20 >&2; exit 1; }
+build "$src/uvcvideo" CONFIG_USB_VIDEO_CLASS=m > "$out/uvcvideo.log" 2>&1 ||
+    { grep -E "error|Error" "$out/uvcvideo.log" | head -20 >&2; exit 1; }
 for ko in "$src/wifi/aic8800_bsp/aic8800_bsp.ko" "$src/wifi/aic8800_fdrv/aic8800_fdrv.ko" "$src/ovpn/ovpn.ko" \
-          "$src/uvc/usb_f_uvc.ko"; do
+          "$src/uvc/usb_f_uvc.ko" "$src/uvcvideo/uvcvideo.ko"; do
     "${cross}strip" --strip-debug -o "$out/${ko##*/}" "$ko"
 done
 if [ "$mode" = use ]; then
@@ -64,6 +68,7 @@ if [ "$mode" = use ]; then
         aic8800) rel=platform/modules/aic8800/profile/aic8800.gcda.tar.xz profile=${AIC8800_PROFILE:-} ;;
         ovpn) rel=platform/modules/ovpn/profile/ovpn.gcda.tar.xz profile=${OVPN_PROFILE:-} ;;
         uvc) rel=platform/modules/uvc/profile/uvc.gcda.tar.xz profile=${UVC_PROFILE:-} ;;
+        uvcvideo) rel=platform/modules/uvcvideo/profile/uvcvideo.gcda.tar.xz profile=${UVCVIDEO_PROFILE:-} ;;
         esac
         python3 "$repo/pgo/profile_fit.py" "$part" "${profile:-$repo/$rel}" "${profile:-$rel}" "$out/$part.log" \
             > "$out/profile-fit-$part.json"

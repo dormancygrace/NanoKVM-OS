@@ -1,4 +1,5 @@
 export const CAPTURE_STATUS_EVENT = 'capture-status';
+export const CAPTURE_NO_IMAGE = -1;
 
 export type CaptureStatus = {
   ok: boolean;
@@ -7,6 +8,7 @@ export type CaptureStatus = {
   mode: string;
   severity: 'error' | 'warning' | '';
   updatedAt: string;
+  hdmiSignal?: boolean;
   // With -6: an input refused for the video memory of this boot, on a device
   // that has not restarted since the update to the shared video memory.
   inputWidth?: number;
@@ -37,6 +39,7 @@ export function parseCaptureStatusMessage(message: { data: unknown }): CaptureSt
       mode: typeof status.mode === 'string' ? status.mode : '',
       severity: status.severity === 'warning' ? 'warning' : status.ok ? '' : 'error',
       updatedAt: typeof status.updatedAt === 'string' ? status.updatedAt : '',
+      hdmiSignal: typeof status.hdmiSignal === 'boolean' ? status.hdmiSignal : undefined,
       ...rejectedInput(status)
     };
   } catch (error) {
@@ -67,7 +70,12 @@ export function getVideoMemoryNeed(status: CaptureStatus | null) {
   return { size: `${status.inputWidth} × ${status.inputHeight}` };
 }
 
-export function getCaptureStatusMessageKey(result: number) {
+export function isHdmiSignalLost(status: CaptureStatus) {
+  return status.result === CAPTURE_NO_IMAGE && status.hdmiSignal === false;
+}
+
+export function getCaptureStatusMessageKey(status: CaptureStatus) {
+  const { result } = status;
   switch (result) {
     case -8:
       return 'screen.captureStatus.mjpeg4k';
@@ -83,8 +91,10 @@ export function getCaptureStatusMessageKey(result: number) {
       return 'screen.captureStatus.updateFailed';
     case -2:
       return 'screen.captureStatus.videoError';
-    case -1:
-      return 'screen.captureStatus.noHdmi';
+    case CAPTURE_NO_IMAGE:
+      return isHdmiSignalLost(status)
+        ? 'screen.captureStatus.noHdmi'
+        : 'screen.captureStatus.unavailable';
     default:
       return result < 0 ? 'screen.captureStatus.unavailable' : '';
   }

@@ -4,42 +4,62 @@ import { client } from '@/lib/websocket.ts';
 
 import {
   CAPTURE_STATUS_EVENT,
-  CaptureStatus,
+  isHdmiSignalLost,
   parseCaptureStatusMessage,
-  shouldAcceptCaptureStatus
+  shouldAcceptCaptureStatus,
+  type CaptureStatus
 } from './model';
 import { createCaptureStatusGate } from './status-gate';
 
 export function useCaptureStatus(activeVideoMode: string) {
-  const [captureStatus, setCaptureStatus] = useState<CaptureStatus | null>(null);
-  const latestStatusRef = useRef<CaptureStatus | null>(null);
+  const [display, setDisplay] = useState({
+    captureStatus: null as CaptureStatus | null,
+    hideVideo: false
+  });
+  // The server sends a mode's status only when it changes, so keep the latest
+  // of every mode: after a switch the new mode starts from its current status.
+  const latestByModeRef = useRef(new Map<string, CaptureStatus>());
+  const acceptActiveRef = useRef<((status: CaptureStatus) => void) | null>(null);
+
+  useEffect(
+    () =>
+      client.on(CAPTURE_STATUS_EVENT, (message) => {
+        const status = parseCaptureStatusMessage(message);
+        const latest = status ? (latestByModeRef.current.get(status.mode) ?? null) : null;
+        if (!status || !shouldAcceptCaptureStatus(latest, status)) {
+          return;
+        }
+
+        latestByModeRef.current.set(status.mode, status);
+        acceptActiveRef.current?.(status);
+      }),
+    []
+  );
 
   useEffect(() => {
-    latestStatusRef.current = null;
-    setCaptureStatus(null);
+    setDisplay({ captureStatus: null, hideVideo: false });
 
     if (!activeVideoMode) {
       return;
     }
 
-    const gate = createCaptureStatusGate(setCaptureStatus);
-    const unsubscribe = client.on(CAPTURE_STATUS_EVENT, (message) => {
-      const status = parseCaptureStatusMessage(message);
-      if (!status || status.mode !== activeVideoMode) {
-        return;
-      }
-      if (!shouldAcceptCaptureStatus(latestStatusRef.current, status)) {
-        return;
-      }
-
-      latestStatusRef.current = status;
-      gate.accept(status);
+    const gate = createCaptureStatusGate((captureStatus) => {
+      setDisplay(({ hideVideo }) => ({
+        captureStatus,
+        // Recovery can report intermediate errors before a successful capture.
+        hideVideo: captureStatus !== null && (hideVideo || isHdmiSignalLost(captureStatus))
+      }));
     });
+    acceptActiveRef.current = (status) => {
+      if (status.mode === activeVideoMode) gate.accept(status);
+    };
+    const current = latestByModeRef.current.get(activeVideoMode);
+    if (current) gate.accept(current);
     return () => {
-      unsubscribe();
+      acceptActiveRef.current = null;
       gate.dispose();
     };
   }, [activeVideoMode]);
 
-  return captureStatus;
+  return display;
 }

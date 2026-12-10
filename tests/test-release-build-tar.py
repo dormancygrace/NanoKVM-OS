@@ -86,7 +86,7 @@ class UnpackTests(unittest.TestCase):
             'release/apk', 'release/apk/recipes', 'release/apk/recipes/riscv64',
             'release/apk/recipes/riscv64/nanokvm-3.5.0-r0.apk',
             'release/image/NanoKVM-OS.img.zip', 'release/image/build-manifest.json',
-            *FILES, SOURCE,
+            *FILES,
         })
         self.assertEqual((self.out / 'release/apk/recipes/riscv64/nanokvm-3.5.0-r0.apk').read_bytes(), b'apk')
         self.assertEqual((self.out / 'release/image/NanoKVM-OS.img.zip').stat().st_mode & 0o777, 0o755)

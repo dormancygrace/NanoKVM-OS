@@ -167,6 +167,10 @@ curl --fail --location --proto '=https' --proto-redir '=https' \
 python3 /tmp/nanokvm-install.py --version "$TAG" --check
 ```
 
+If a saved script reports HTTP 404 while fetching `SHA256SUMS`, download the
+script from the target release tag as shown above and repeat the check. New
+releases use `SHA256SUMS.<tag>`.
+
 After the compatibility check succeeds:
 
 ```sh

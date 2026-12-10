@@ -10,7 +10,7 @@ name: Release
 # environment, so the signing keys are used only after a maintainer approves
 # the run. It signs the packages that changed and both indexes, then
 # stages them as temporary Actions artifacts for Pages. Public OS releases
-# contain the offline update, corresponding source and checksums. SD image releases also include
+# contain the offline update and checksums. SD image releases also include
 # the stock Sipeed migration package.
 # A patch release is published at once, which publishes its packages (apk-repository.yml); a minor release and a pushed tag
 # stay drafts for their notes.
@@ -247,13 +247,13 @@ jobs:
           out: ${{ env.OUT }}
           mode: save
 
-      - name: Hashes and corresponding source
+      - name: Component hashes
         if: steps.version.outputs.skip != 'true'
         env:
           NANOKVM_PATCH_GIT: '0'
           NANOKVM_VERSION: ${{ steps.version.outputs.version }}
           NANOKVM_APK_VERSION: ${{ steps.version.outputs.apk_version }}
-        run: platform/build.sh -o "$OUT" hashes source
+        run: platform/build.sh -o "$OUT" hashes
 
       # The packages, root file system and SD image (always built, as a check
       # that the packages install), signed with a throwaway key: this job runs
@@ -294,7 +294,7 @@ jobs:
           # by subordinate IDs, and the other image files are build intermediates.
           (cd "$OUT" && tar -cf "$RUNNER_TEMP/release-build.tar" release/apk \
             release/image/*.img.zip release/image/build-manifest.json \
-            release/installed-packages.txt release/installed-licenses.txt "NanoKVM-OS-$NANOKVM_VERSION-source.tar.xz" "${extra[@]}")
+            release/installed-packages.txt release/installed-licenses.txt "${extra[@]}")
 
       - uses: actions/upload-artifact@v7
         if: steps.version.outputs.skip != 'true'
@@ -365,7 +365,7 @@ jobs:
           PACKAGES_ONLY: ${{ inputs.packages_only }}
         run: |
           args=()
-          [ "$PACKAGES_ONLY" != true ] || args+=(--source "$OUT/assets/public/NanoKVM-OS-$NANOKVM_VERSION-source.tar.xz")
+          [ "$PACKAGES_ONLY" != true ] || args+=(--packages-only)
           python3 scripts/pages_store.py --stage "$OUT/assets/packages" --kind os --tag "$NANOKVM_VERSION" "${args[@]}"
 
       # Prepare the complete public draft before freezing its matching package

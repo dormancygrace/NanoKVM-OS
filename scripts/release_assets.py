@@ -40,7 +40,7 @@ def newer_public_os(releases, tag, include_beta=False):
 def image_versions(name):
     """Return (image label, OS version) for current and historical SD assets."""
     version = r'v[0-9][A-Za-z0-9.-]*'
-    if match := re.fullmatch(r'NanoKVM-OS-(' + version + r')\.img\.zip', name):
+    if match := re.fullmatch(r'(?:SD-)?NanoKVM-OS-(' + version + r')\.img\.zip', name):
         return match[1], match[1]
     if match := re.fullmatch(r'NanoKVM-OS-Image-(' + version + r')-apps-(' + version + r')\.img\.zip', name):
         return match[1], match[2]
@@ -66,9 +66,11 @@ def digest(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
-def split(directory):
+def split(directory, version):
     """Move the flat build assets into two independently checksummed sets."""
     directory = Path(directory)
+    if not OS_TAG.fullmatch(version):
+        raise ValueError(f"Invalid release version: {version}")
     files = list(directory.iterdir())
     names = {f.name for f in files}
     if not REQUIRED <= names:
@@ -77,38 +79,39 @@ def split(directory):
     for file in files:
         if file.is_symlink() or not file.is_file():
             raise ValueError(f'Not a regular release file: {file}')
-        if re.fullmatch(r'NanoKVM-OS-.+-source\.tar\.xz', file.name) or image_versions(
-                file.name) or STOCK_INSTALLER.fullmatch(file.name) or OFFLINE_BUNDLE.fullmatch(file.name):
+        if image_versions(file.name) or STOCK_INSTALLER.fullmatch(file.name) or OFFLINE_BUNDLE.fullmatch(file.name):
             public.append(file)
         elif file.name in TECHNICAL or file.name.endswith('.apk'):
             packages.append(file)
         else:
             raise ValueError(f'Unclassified release asset: {file.name}')
-    if sum(f.name.endswith('-source.tar.xz') for f in public) != 1:
-        raise ValueError('Expected exactly one corresponding-source archive')
-    source = next(f for f in public if f.name.endswith('-source.tar.xz'))
-    version = source.name.removeprefix('NanoKVM-OS-').removesuffix('-source.tar.xz')
     installer_name = 'nanokvm_' + version.removeprefix('v').split('-', 1)[0] + '.tar.gz'
     installers = [f.name for f in public if STOCK_INSTALLER.fullmatch(f.name)]
     if installers and installers != [installer_name]:
-        raise ValueError('Stock installer version differs from the release source')
+        raise ValueError('Stock installer version differs from the release')
     for file in public:
+        image = image_versions(file.name)
+        if image and image[1] != version:
+            raise ValueError('SD image version differs from the release')
         offline = OFFLINE_BUNDLE.fullmatch(file.name)
         if offline and (offline[1] != version or '-beta' in version):
             raise ValueError('Offline bundle requires a matching stable OS release')
     for name, group in [('public', public), ('packages', packages)]:
         target = directory / name
         target.mkdir()
+        if not group:
+            continue
         for file in group:
             file.rename(target / file.name)
         sums = ''.join(f'{digest(file)}  {file.name}\n' for file in sorted(target.iterdir()))
-        (target / 'SHA256SUMS').write_text(sums)
-        if name == 'public':
-            (target / public_checksum_name(version)).write_text(sums)
+        manifest = public_checksum_name(version) if name == 'public' else 'SHA256SUMS'
+        (target / manifest).write_text(sums)
 
 
 if __name__ == '__main__':
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', type=Path)
-    split(parser.parse_args().directory)
+    parser.add_argument('version')
+    args = parser.parse_args()
+    split(args.directory, args.version)

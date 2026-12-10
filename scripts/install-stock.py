@@ -157,7 +157,12 @@ def main():
     work = Path(tempfile.mkdtemp(prefix='nanokvm-stock-', dir=cache))
     detached = False
     try:
-        sums = fetch(BASE + tag + '/SHA256SUMS', 1024**2).decode('ascii')
+        try:
+            sums = fetch(BASE + tag + '/SHA256SUMS.' + tag, 1024**2).decode('ascii')
+        except urllib.error.HTTPError as error:
+            if error.code != 404:
+                raise
+            sums = fetch(BASE + tag + '/SHA256SUMS', 1024**2).decode('ascii')
         expected = expected_hash(sums, filename)
         archive = work / filename
         print('Downloading ' + filename, flush=True)

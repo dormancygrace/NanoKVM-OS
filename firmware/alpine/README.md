@@ -303,9 +303,9 @@ to the key.
 
 | Publication | Destination | Files |
 | --- | --- | --- |
-| OS release | GitHub Releases | Corresponding-source archive and `SHA256SUMS.<tag>`, plus the SD image and stock migration archive when requested |
+| OS release | GitHub Releases | `SHA256SUMS.<tag>`, plus the SD image and stock migration archive when requested |
 | OS packages | GitHub Pages channel feeds and package catalog | Signed APK indexes, APK files, release manifests and installed package/license lists |
-| Pages-only patch | Git tag and GitHub Pages | OS package update and corresponding source and checksums linked from `updates/<tag>/` |
+| Pages-only patch | Git tag and GitHub Pages | OS package update and source commit and checksums linked from `updates/<tag>/` |
 | Independent add-on | Shared Pages add-on repository | Signed APKs and add-on index |
 
 Checking **image** includes both the SD image and the stock migration archive.
@@ -325,7 +325,7 @@ original bytes and verify the draft's checksums. A different build cannot
 silently replace the package set for that release.
 
 For a **packages_only** patch, the publisher reserves a Git tag at the build
-commit and includes the corresponding source in the signed-package candidate.
+commit and stages the signed-package candidate.
 Pages activates the tagged update without creating a GitHub Release. Add-ons
 publish independently through their production workflows.
 

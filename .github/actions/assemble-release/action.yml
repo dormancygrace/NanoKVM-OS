@@ -2,8 +2,8 @@ name: Assemble a release
 description: >
   The APK repository of a release build (the release-build artifact, built
   with platform/build.sh -u) signed with the release key, and the release
-  assets with their SHA256SUMS in OUTPUT/assets/public and
-  OUTPUT/assets/packages. Public assets also include SHA256SUMS.<tag>.
+  assets in OUTPUT/assets/public (SHA256SUMS.<tag>) and
+  OUTPUT/assets/packages (SHA256SUMS).
   Only changed packages are uploaded; the others stay
   in the release that first carried them.
 inputs:
@@ -28,7 +28,7 @@ runs:
         name: release-build
         path: ${{ runner.temp }}
 
-    # The release outputs of the build job and the source archive only,
+    # The release outputs of the build job only,
     # checked before anything is written: that job ran third-party build code.
     # Then the repository gets the release signature (scripts/sign-release.sh).
     # Nothing here runs a build tool or anything restored from a cache.
@@ -63,13 +63,15 @@ runs:
         cp "$repo/APKINDEX.tar.gz" "$repo/Packages.adb" "$repo/packages.json" "$a/"
         [ "$IMAGE" != true ] || cp "$OUT"/release/image/*.img.zip "$OUT/release/image/build-manifest.json" "$a/"
         cp "$OUT/release/installed-packages.txt" "$OUT/release/installed-licenses.txt" "$a/"
-        cp "$OUT"/NanoKVM-OS-*-source.tar.xz "$a/"
         if [ -d "$OUT/release/stock-installer" ]; then
           cp "$OUT"/release/stock-installer/nanokvm_*.tar.gz "$a/"
         fi
         if [ "$OFFLINE" = true ] && [ ! -f "$OUT/offline-no-baseline" ]; then
           cp "$OUT/release/NanoKVM-OS-$NANOKVM_VERSION-offline.tar" "$a/"
         fi
-        python3 scripts/release_assets.py "$a"
+        python3 scripts/release_assets.py "$a" "$NANOKVM_VERSION"
         ls -la "$a/public" "$a/packages"
-        cat "$a/public/SHA256SUMS" "$a/packages/SHA256SUMS"
+        cat "$a/packages/SHA256SUMS"
+        if [ -f "$a/public/SHA256SUMS.$NANOKVM_VERSION" ]; then
+          cat "$a/public/SHA256SUMS.$NANOKVM_VERSION"
+        fi

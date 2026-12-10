@@ -25,16 +25,20 @@ def releases(repository):
 
 def validate(directory, version):
     files = {p.name: p for p in directory.iterdir()}
-    legacy = files['SHA256SUMS']
-    if not legacy.is_file() or legacy.is_symlink():
-        raise ValueError(f'Invalid asset: {legacy}')
-    manifest = legacy.read_bytes()
-    manifests = {legacy.name}
-    versioned = files.get(public_checksum_name(version))
-    if versioned is not None:
-        if not versioned.is_file() or versioned.is_symlink() or versioned.read_bytes() != manifest:
-            raise ValueError(f'Invalid checksum copy: {versioned}')
-        manifests.add(versioned.name)
+    manifests = {public_checksum_name(version), 'SHA256SUMS'} & files.keys()
+    if not files.keys() - manifests:
+        raise ValueError(f'{version} has no public downloads; include an SD image or stock migration package')
+    if not manifests:
+        raise ValueError('Missing checksum manifest')
+    contents = set()
+    for name in manifests:
+        path = files[name]
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f'Invalid asset: {path}')
+        contents.add(path.read_bytes())
+    if len(contents) != 1:
+        raise ValueError('Checksum manifests disagree')
+    manifest = contents.pop()
     sums = {name: sha for sha, name in
             (line.split(None, 1) for line in manifest.decode().splitlines())}
     if set(sums) != files.keys() - manifests:
@@ -63,9 +67,9 @@ def stage(tag, current, directory, sha, title, flags):
 
 
 def validate_public_names(version, names, *, require_versioned=False):
-    required = {'SHA256SUMS', f'NanoKVM-OS-{version}-source.tar.xz'}
+    required = {'SHA256SUMS', f'NanoKVM-OS-{version}-source.tar.xz'} & set(names)
     versioned = public_checksum_name(version)
-    if require_versioned or versioned in names:
+    if require_versioned or versioned in names or 'SHA256SUMS' not in names:
         required.add(versioned)
     images = [n for n in names if (versions := image_versions(n)) and versions[1] == version]
     installer = {'nanokvm_' + version.removeprefix('v').split('-', 1)[0] + '.tar.gz'} & set(names)

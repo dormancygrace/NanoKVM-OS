@@ -249,9 +249,8 @@ the recovery installer.
 The exact BusyBox source archive for the new devmem executable is available at
 the checksum-pinned URL in `platform/sources.lock`; use
 `scripts/build-busybox-devmem.sh` to reproduce it. `platform/build.sh source`
-includes that archive in the release corresponding-source bundle. Publish the
-matching source bundle alongside the image and packages; the upstream URL alone
-is not the release source bundle. The historical
+includes that archive when preparing a release-specific source export.
+See the [written source offer](../../../platform/README.md#written-offer) for request instructions. The historical
 `firmware/sources/busybox-1.36.1.tar.bz2` is retained for the devmem executable
 shipped with v2.0-b4 and is not an input to new builds.
 

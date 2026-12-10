@@ -120,17 +120,22 @@ def restore_archive(site, archive, manifest_name, files):
         if not member.isfile():
             raise ValueError(f'Unexpected Pages archive member: {name}')
         if name.startswith('docs/'):
-            if name == manifest_name:
+            if re.fullmatch(r'docs/package-files-[0-9]+-[0-9]+\.json', name):
+                if embedded is not None or (manifest_name is not None and name != manifest_name):
+                    raise ValueError(f'Unexpected embedded Pages manifest: {name}')
                 embedded = json.load(archive.extractfile(member))
+                if not isinstance(embedded, dict):
+                    raise ValueError(f'Invalid embedded Pages manifest: {name}')
             else:
                 docs[name] = hashlib.file_digest(archive.extractfile(member), 'sha256').hexdigest()
             continue
         path = output_file(site, name)
         with path.open('xb') as dst:
             shutil.copyfileobj(archive.extractfile(member), dst)
-        if files is not None:
-            restored[name] = checksum(path)
-    if files is not None and (restored != files or embedded != files):
+        restored[name] = checksum(path)
+    if embedded is not None and restored != embedded:
+        raise ValueError('Deployed artifact contents differ from the embedded package manifest')
+    if files is not None and embedded != files:
         raise ValueError('Deployed artifact contents differ from the public package manifest')
     return docs
 

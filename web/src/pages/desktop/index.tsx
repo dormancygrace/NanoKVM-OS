@@ -224,7 +224,7 @@ export const Desktop = () => {
     return true;
   }, []);
   const [agentSidebarWidth, setAgentSidebarWidth] = useState(420);
-  const captureStatus = useCaptureStatus(activeVideoMode);
+  const { captureStatus, hideVideo } = useCaptureStatus(activeVideoMode);
   const [recovery, setRecovery] = useState({ active: false, retrying: false });
   const captureEnabled = useAtomValue(isHdmiEnabledAtom) && !recovery.active;
   useEffect(() => {
@@ -492,6 +492,13 @@ export const Desktop = () => {
                       showIcon
                       closable
                       message={t('screen.mjpegFallback')}
+                    />
+                  )}
+                  {/* Cover the retained frame while the connected player waits for HDMI. */}
+                  {captureEnabled && hideVideo && (
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 z-10 bg-black"
                     />
                   )}
                   {captureEnabled ? (

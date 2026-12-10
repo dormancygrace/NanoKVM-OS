@@ -1,4 +1,5 @@
 export const CAPTURE_STATUS_EVENT = 'capture-status';
+export const CAPTURE_NO_HDMI = -1;
 
 export type CaptureStatus = {
   ok: boolean;
@@ -83,7 +84,7 @@ export function getCaptureStatusMessageKey(result: number) {
       return 'screen.captureStatus.updateFailed';
     case -2:
       return 'screen.captureStatus.videoError';
-    case -1:
+    case CAPTURE_NO_HDMI:
       return 'screen.captureStatus.noHdmi';
     default:
       return result < 0 ? 'screen.captureStatus.unavailable' : '';

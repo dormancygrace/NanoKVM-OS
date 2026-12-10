@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
 #include <string>
 #include <utility>
@@ -51,6 +52,8 @@ void set_capture_parked(bool parked, std::function<void(bool ok)> done = {});
 // Disabled outputs still own pools awaiting reclamation.
 bool capture_reclaim_pending();
 bool hdmi_signal_active();
+// Without a signal: whether a source is connected to the HDMI input, also a switched-off one; empty if unknown.
+std::optional<bool> hdmi_source_connected();
 
 // One JPEG read: the bytes start at offset, after
 // frame_headroom bytes free for framing; result as kvm_vision.h (0 a JPEG, 5 unchanged, 6 a tile message, < 0 none).

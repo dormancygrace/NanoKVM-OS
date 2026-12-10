@@ -688,6 +688,7 @@
       "updateFailed": "Screen cannot update right now",
       "videoError": "Video display error",
       "noHdmi": "No HDMI signal detected",
+      "noHdmiSource": "HDMI cable not connected",
       "mjpeg4k": "MJPEG is unavailable while the HDMI input is 3840 × 2160. Use H.264 or H.265 in Settings → Video",
       "unavailable": "Screen cannot be displayed right now",
       "needsVideoMemory": "The HDMI input {{size}} needs more video memory. Restart the device to use the updated system.",

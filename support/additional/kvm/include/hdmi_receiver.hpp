@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 #include <cerrno>
 #include <chrono>
 #include <cstdint>
@@ -113,6 +114,10 @@ template<class Transport> class HdmiReceiver {
     uint64_t exclusive_d_generation_ = 0;
     ReceiverIdentity exclusive_d_identity_;
     int error_ = 0;
+    // An E0EE window whose close failed: the D MCU stays stalled until it closes.
+    // The detector checks this before taking receiver admission. Register I/O
+    // and changes to the flag remain serialized under admission and device ownership.
+    std::atomic<bool> d_window_owed_{false};
     static constexpr int address = 0x2b;
     bool failed() { error_ = errno ? errno : EIO; return false; }
     bool write8(uint8_t page, uint8_t reg, uint8_t value) {
@@ -369,6 +374,39 @@ public:
         result.chip_id = id.chip_id;
         result.identity_checked = true;
         return result;
+    }
+    // LT6911D: an E0EE window still open after a failed close.
+    bool d_window_owed() const { return d_window_owed_.load(std::memory_order_relaxed); }
+    // Close an owed E0EE window, retried; never opens one.
+    bool release_d_window() {
+        combined_ = false;
+        error_ = 0;
+        if (!d_window_owed()) return true;
+        for (int attempt = 0; attempt < 3; ++attempt)
+            if (write8(0xe0, 0xee, 0)) {
+                d_window_owed_.store(false, std::memory_order_relaxed);
+                return true;
+            }
+        return false;
+    }
+    /* LT6911D: 1 if a source is connected to the HDMI input, 0 if not, -1
+     * unread. The firmware does not publish it. E5E0 bits 2 and 3 follow the
+     * cable live, also without a signal; neighbouring status registers keep
+     * the state of the last signal event. E5E0 sits behind the E0EE window,
+     * which stalls the MCU for the read, so the window opens only when the
+     * page E0 telemetry, read first and without stalling, reports no signal.
+     * Only LT6911D is supported. */
+    int source_connected() {
+        if (!release_d_window()) return -1;
+        // The caller's signal state can be stale: a source may be starting.
+        if (sample(ReceiverKind::D).state != ReceiverState::NoSignal) return -1;
+        error_ = 0;
+        uint8_t status = 0;
+        d_window_owed_.store(true, std::memory_order_relaxed); // even a failed enable may have reached the chip
+        const bool ok = write8(0xe0, 0xee, 1) && read(0xe5, 0xe0, &status, 1);
+        if (!release_d_window() || !ok) return -1;
+        const uint8_t bits = status & 0x0c;
+        return bits == 0x0c ? 1 : bits == 0 ? 0 : -1;
     }
     ReceiverSnapshot snapshot(ReceiverKind kind) {
         combined_ = kind == ReceiverKind::UXC;

@@ -127,6 +127,8 @@ uint8_t last_vi_state_code = 0;
 uint32_t last_vi_state_refresh_ms = 0;
 uint8_t hdmi_capture_enabled = 0;
 uint8_t hdmi_signal_active = 0;
+// A source on the HDMI input while there is no signal: 1 yes, 0 no, -1 unread.
+static std::atomic<int8_t> hdmi_source_connected{-1};
 
 static void high_rate_log_request(uint16_t width, uint16_t height, uint8_t requested_fps,
     uint8_t effective_fps)
@@ -301,6 +303,8 @@ static void set_hdmi_capture_enabled(uint8_t enabled)
     pthread_mutex_lock(&hdmi_signal_mutex);
     __atomic_store_n(&hdmi_capture_enabled, enabled != 0 ? 1 : 0, __ATOMIC_RELEASE);
     __atomic_store_n(&hdmi_signal_active, 0, __ATOMIC_RELEASE);
+    // A reading from before a pause or resume is not current.
+    hdmi_source_connected.store(-1, std::memory_order_relaxed);
     write_hdmi_signal_file(0);
     pthread_mutex_unlock(&hdmi_signal_mutex);
 }
@@ -770,6 +774,42 @@ static bool poll_hdmi_receiver(bool allow_auto_mode, bool initial = false,
     return false;
 }
 
+/* Without a signal, check once a second whether a source is connected. A
+ * cable moved without a signal raises no receiver edge, so this is polled.
+ * With a signal it is not read. Only LT6911D has the register, and only on
+ * Cube and Lite: the PCIe board leaves the connector +5V pin unwired, and
+ * what E5E0 senses is known only from the Cube. Runs after the signal edges
+ * of the pass are serviced. */
+static void poll_hdmi_source(uint64_t now, bool supported)
+{
+    static uint64_t last_read_ms = 0;
+    static bool due = true;
+    if (!supported) return;
+    // A window left open stalls the receiver: close it first, also with a signal.
+    if (hdmi_receiver.d_window_owed()) {
+        auto access = receiver_access.read();
+        if (!access) return;
+        const bool closed = hdmi_receiver.release_d_window();
+        access.release_device();
+        if (!closed) return;
+    }
+    if (!__atomic_load_n(&hdmi_capture_enabled, __ATOMIC_ACQUIRE) || kvmv_hdmi_signal_active()) {
+        hdmi_source_connected.store(-1, std::memory_order_relaxed);
+        due = true;
+        return;
+    }
+    if (!due && now - last_read_ms < 1000) return;
+    auto access = receiver_access.read();
+    if (!access) return; // busy, paused or settling: the next pass retries
+    const int connected = hdmi_receiver.source_connected();
+    access.release_device();
+    last_read_ms = now;
+    due = false;
+    const int previous = hdmi_source_connected.exchange(int8_t(connected), std::memory_order_relaxed);
+    if (connected != previous && connected >= 0)
+        std::fprintf(stderr, "[hdmi] source %s\n", connected ? "connected" : "not connected");
+}
+
 // ==============================================================
 
 void get_hdmi_version()
@@ -815,6 +855,9 @@ void* vi_subsystem_detection(void *)
     kvmv_cfg.thread_is_running = 1;
     get_hdmi_version();
     const auto receiver_kind = nanokvm::receiver_kind(kvmv_cfg.hdmi_version);
+    char board[2] = {};
+    const bool source_detect = receiver_kind == nanokvm::ReceiverKind::D &&
+        nanokvm::read_small_file("/etc/kvm/hw", board, sizeof(board)) > 0 && board[0] != 'p';
     nanokvm::HdmiEvents<> events;
     bool gpio_announced = false, previous_gpio_active = false;
     int previous_gpio_error = 0;
@@ -984,6 +1027,7 @@ void* vi_subsystem_detection(void *)
             debug("Non-existent hdmi state = %d\n", kvmv_cfg.hdmi_mode);
             break;
         }
+        poll_hdmi_source(vi_state_shared::monotonic_ms(), source_detect);
 
 		const uint32_t poll_interval_ms =
 			(kvmv_cfg.hdmi_mode == 0 || kvmv_cfg.vi_detect_state == 2)
@@ -2224,6 +2268,25 @@ int kvmv_mjpeg_tiles_release(void)
     return closed;
 }
 
+// A failed close stalls the LT6911D MCU. Stop and EDID maintenance must
+// release it before pausing the detector. Caller holds admission and device ownership.
+static int release_owed_receiver_window()
+{
+    if (hdmi_receiver.release_d_window()) return 0;
+    errno = EIO;
+    return -1;
+}
+
+// Caller owns receiver admission. Stop and teardown need the device lock
+// only when the detector left a window open.
+static int lock_and_release_owed_receiver_window()
+{
+    if (!hdmi_receiver.d_window_owed()) return 0;
+    nanokvm::ReceiverFileLock ownership(NANOKVM_RECEIVER_CONTROL_TIMEOUT_MS);
+    if (!ownership) return -1;
+    return release_owed_receiver_window();
+}
+
 void kvmv_deinit()
 {
     __atomic_store_n(&kvmv_cfg.try_exit_thread, 1, __ATOMIC_RELEASE);
@@ -2232,6 +2295,13 @@ void kvmv_deinit()
         vi_detection_thread_started = 0;
     }
 
+    // The detector has joined, so it can no longer retry a failed close.
+    if (hdmi_receiver.d_window_owed()) {
+        auto control = receiver_access.control();
+        if (!control || lock_and_release_owed_receiver_window() != 0)
+            std::fprintf(stderr, "[hdmi] failed to close LT6911D window on shutdown: %s\n",
+                std::strerror(control ? errno : ETIMEDOUT));
+    }
     set_hdmi_capture_enabled(0);
     /*
      * kvmv owns the whole MMF process lifetime. JPEG takes an additional MMF
@@ -2299,6 +2369,7 @@ int kvmv_edid_maintenance(uint8_t pause)
     if (pause) {
         // Failed admission leaves capture intent unchanged; the caller must
         // not resume a maintenance session that never started.
+        if (release_owed_receiver_window() != 0) return -1;
         if (pcie && set_owned_hdmi_reset(true) != 0) return -1;
         previous_capture = __atomic_load_n(&hdmi_capture_enabled, __ATOMIC_ACQUIRE);
         control.pause();
@@ -2329,8 +2400,10 @@ static int control_hdmi_receiver(uint8_t _en)
     // Cube/Lite have no reset GPIO, but still pause the detector and release
     // the capture pipeline through the same logical enable/disable path.
     if(kvmv_cfg.hw_version != 'p'){
-        if (_en == 0) control.pause();
-        else control.resume();
+        if (_en == 0) {
+            if (lock_and_release_owed_receiver_window() != 0) return -1;
+            control.pause();
+        } else control.resume();
         set_hdmi_capture_enabled(_en != 0);
         return 0;
     }
@@ -2491,6 +2564,12 @@ uint8_t kvmv_hdmi_signal_active()
     uint8_t enabled = __atomic_load_n(&hdmi_capture_enabled, __ATOMIC_ACQUIRE);
     uint8_t active = __atomic_load_n(&hdmi_signal_active, __ATOMIC_ACQUIRE);
     return enabled != 0 && active != 0 ? 1 : 0;
+}
+
+int8_t kvmv_hdmi_source_connected()
+{
+    if (!__atomic_load_n(&hdmi_capture_enabled, __ATOMIC_ACQUIRE) || kvmv_hdmi_signal_active()) return -1;
+    return hdmi_source_connected.load(std::memory_order_relaxed);
 }
 
 // The camera chain holds the media system the capture also uses: open and

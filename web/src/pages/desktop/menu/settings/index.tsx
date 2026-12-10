@@ -59,13 +59,14 @@ import { getWiFi } from '@/api/network.ts';
 import { getVirtualDevice } from '@/api/virtual-device.ts';
 import { getBluetoothState } from '@/api/vm.ts';
 import { releasePointerMenuFocus } from '@/lib/menu-focus.ts';
-import { retryableLazy, retryOrReload } from '@/lib/retryable-lazy.ts';
+import { retryableLazy } from '@/lib/retryable-lazy.ts';
 import { agentChatOpenAtom } from '@/jotai/agent.ts';
 import { keyboardLockAtom } from '@/jotai/keyboard.ts';
 import { settingsRequestAtom, submenuOpenCountAtom } from '@/jotai/settings.ts';
 import { updateNoticeAtom } from '@/jotai/updates.ts';
 import { useResponsiveDevice } from '@/hooks/useResponsiveDevice.ts';
 import { RustDeskIcon } from '@/components/icons/rustdesk';
+import { LazyRetryButton } from '@/components/lazy-error';
 import { MenuTooltip } from '@/components/menu-tooltip.tsx';
 import { MobileMenuItemContext } from '@/components/mobile-menu-context.ts';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -671,16 +672,12 @@ export const Settings = ({
           description={
             <div className="space-y-3">
               <p>{t('error.settingsRecovery')}</p>
-              <Button
-                onClick={() =>
-                  void retryOrReload(() => {
-                    retryPages.forEach((retry) => retry());
-                    resetErrorBoundary();
-                  })
-                }
-              >
-                {t('error.retry')}
-              </Button>
+              <LazyRetryButton
+                onRetry={() => {
+                  retryPages.forEach((retry) => retry());
+                  resetErrorBoundary();
+                }}
+              />
             </div>
           }
         />

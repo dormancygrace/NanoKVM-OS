@@ -46,28 +46,21 @@ export function retryableLazy<T extends ComponentType<any>>(load: () => Promise<
 
 // The entry script names the build. An update removes the old chunks, so a
 // page opened before it can only recover by loading the current interface.
-async function interfaceUpdated() {
+export async function interfaceUpdated() {
   const entry = document.querySelector<HTMLScriptElement>('script[type="module"][src]')?.src;
   if (!entry) return false;
   try {
-    const response = await fetch(import.meta.env.BASE_URL, { cache: 'no-store' });
+    const response = await fetch(import.meta.env.BASE_URL, {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(3000)
+    });
     if (!response.ok) return false;
     const served = new DOMParser()
       .parseFromString(await response.text(), 'text/html')
       .querySelector('script[type="module"][src]')
       ?.getAttribute('src');
-    return !!served && new URL(served, document.baseURI).href !== entry;
+    return !!served && new URL(served, response.url).href !== entry;
   } catch {
     return false;
   }
-}
-
-// Retry in place, keeping the session, unless the device now serves another
-// interface: then reload it.
-export async function retryOrReload(retry: () => void) {
-  if (await interfaceUpdated()) {
-    window.location.reload();
-    return;
-  }
-  retry();
 }

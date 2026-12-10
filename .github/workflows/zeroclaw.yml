@@ -231,7 +231,8 @@ jobs:
 
   publish:
     name: Stage for Pages
-    if: github.event_name == 'workflow_dispatch' && inputs.dry_run != true
+    # The PR-only change detector is skipped on dispatch, including for a successful build.
+    if: ${{ !cancelled() && needs.build.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.dry_run != true }}
     needs: build
     runs-on: ubuntu-26.04
     permissions:

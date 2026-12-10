@@ -397,7 +397,13 @@ one in place. The number of image drives stays as it is: GET reports it as
 `imageDrives`, and the admin-only `PUT /api/vm/device/virtual/image-drives`
 with `{"count": 1..4, "expected": <imageDrives from GET>}` changes it with one
 stop/start. It needs the virtual disk, refuses a stale `expected` and a drive
-it would remove that holds an image, and answers with the new status. IDs are `0x0001`–`0xffff`, names 1–126 printable ASCII
+it would remove that holds an image, and answers with the new status.
+The optional `expectedVisible` field records how many
+image drives were visible at confirmation. If that layout changed during a
+USB reconnect, the server returns the same stale-state error before applying
+the request.
+
+IDs are `0x0001`–`0xffff`, names 1–126 printable ASCII
 characters, a serial number 1–126 letters, digits, dots, dashes or
 underscores. GET reports the identity with the set `serialNumber` (empty for
 the chip UID), the `chipSerialNumber` and whether it is the factory one.

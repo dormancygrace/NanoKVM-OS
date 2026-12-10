@@ -487,13 +487,17 @@ start_usb_dev(){
             # a drive above the count that still holds a medium stays, with
             # the drives below it, since Linux stops its scan at the first
             # absent LUN.
-            _drives=$(head -n 1 $conf/usb.image_drives 2>/dev/null)
+            _drives=1
+            if [ -e "$conf/usb.image_drives" ]; then
+                    _drives=$(head -n 1 "$conf/usb.image_drives") || return 1
+            fi
             case "$_drives" in 2|3|4) ;; *) _drives=1 ;; esac
             for _number in 3 4 5
             do
                     _lun=functions/mass_storage.disk0/lun.$_number
-                    if [ "$_number" -gt $((_drives + 1)) ] && [ -d "$_lun" ] && [ -n "$(cat "$_lun/file")" ]; then
-                            _drives=$((_number - 1))
+                    if [ "$_number" -gt $((_drives + 1)) ] && [ -d "$_lun" ]; then
+                            _medium=$(cat "$_lun/file") || return 1
+                            if [ -n "$_medium" ]; then _drives=$((_number - 1)); fi
                     fi
             done
             for _number in 3 4 5

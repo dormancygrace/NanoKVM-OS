@@ -46,7 +46,11 @@ export const Image = ({ tooltipPlacement = 'bottom', label = false, className }:
   const [mountedDrives, setMountedDrives] = useState([false, false, false, false]);
   // The configured count, for administrators of a server that has one.
   const [imageDrives, setImageDriveCount] = useState<number | null>(null);
-  const [driveChange, setDriveChange] = useState<number | null>(null);
+  const [driveChange, setDriveChange] = useState<{
+    from: number;
+    count: number;
+    expected: number;
+  } | null>(null);
   const [changingDrives, setChangingDrives] = useState(false);
   // The disk stays on while the count changes: the menu stays open until the
   // live status, which the change makes unknown for a moment, is read again.
@@ -134,32 +138,41 @@ export const Image = ({ tooltipPlacement = 'bottom', label = false, className }:
   const shownDrives = (status?.drives ?? ['']).flatMap((_, slot) =>
     slot === 0 || status?.available[slot] ? [slot] : []
   );
-  // What + and Remove start from: the count, or more drives shown.
-  const driveTotal = imageDrives === null ? null : Math.max(imageDrives, shownDrives.length);
-  const canAddDrive =
-    driveTotal !== null && driveTotal < 4 && status?.presented !== false && !changingDrives;
+  // Add and remove act on the last visible slot, even after a configuration change.
+  const driveTotal =
+    imageDrives !== null && status?.presented ? shownDrives[shownDrives.length - 1] + 1 : null;
+  const canAddDrive = driveTotal !== null && driveTotal < 4 && !changingDrives;
   const canRemoveDrive =
     driveTotal !== null &&
     driveTotal > 1 &&
     drive === driveTotal - 1 &&
-    status?.presented !== false &&
     !status?.drives[drive] &&
     !mountedDrives[drive] &&
     !changingDrives;
 
+  function confirmDriveCount(count: number) {
+    if (driveTotal !== null && imageDrives !== null)
+      setDriveChange({ from: driveTotal, count, expected: imageDrives });
+  }
+
   async function changeDrives() {
-    if (driveChange === null || imageDrives === null || driveTotal === null) return;
+    if (!driveChange) return;
+    const { from, count, expected } = driveChange;
     setChangingDrives(true);
     changingRef.current = true;
     try {
-      const rsp = await setImageDrives(driveChange, imageDrives);
+      const rsp = await setImageDrives(count, expected, from);
       if (rsp.code !== 0) {
         changingRef.current = false;
+        if (rsp.code === -5) {
+          loadDriveCount();
+          refreshMounted();
+        }
         showRequestError(rsp);
         return;
       }
-      setImageDriveCount(rsp.data?.imageDrives ?? driveChange);
-      setDrive(driveChange > driveTotal ? driveChange - 1 : Math.min(drive, driveChange - 1));
+      setImageDriveCount(rsp.data?.imageDrives ?? count);
+      setDrive((selected) => (count > from ? count - 1 : Math.min(selected, count - 1)));
     } catch (error) {
       changingRef.current = false;
       showRequestError(error);
@@ -252,7 +265,7 @@ export const Image = ({ tooltipPlacement = 'bottom', label = false, className }:
                 aria-label={t('image.addDrive')}
                 title={t('image.addDrive')}
                 icon={<PlusIcon size={16} />}
-                onClick={() => setDriveChange(driveTotal + 1)}
+                onClick={() => confirmDriveCount(driveTotal + 1)}
               />
             )}
             {canRemoveDrive && (
@@ -260,7 +273,7 @@ export const Image = ({ tooltipPlacement = 'bottom', label = false, className }:
                 type="text"
                 danger
                 className="ml-auto"
-                onClick={() => setDriveChange(driveTotal - 1)}
+                onClick={() => confirmDriveCount(driveTotal - 1)}
               >
                 {t('image.removeDrive', { number: drive + 1 })}
               </Button>
@@ -285,8 +298,8 @@ export const Image = ({ tooltipPlacement = 'bottom', label = false, className }:
 
       <Modal
         title={
-          driveChange !== null && driveTotal !== null && driveChange < driveTotal
-            ? t('image.removeDriveTitle', { number: driveTotal })
+          driveChange !== null && driveChange.count < driveChange.from
+            ? t('image.removeDriveTitle', { number: driveChange.from })
             : t('image.addDriveTitle')
         }
         open={driveChange !== null}
@@ -297,7 +310,7 @@ export const Image = ({ tooltipPlacement = 'bottom', label = false, className }:
         onCancel={() => setDriveChange(null)}
       >
         <p>{t('image.driveReconnect')}</p>
-        {driveChange !== null && driveTotal !== null && driveChange > driveTotal && (
+        {driveChange !== null && driveChange.count > driveChange.from && (
           <p>{t('image.addDriveHint')}</p>
         )}
       </Modal>

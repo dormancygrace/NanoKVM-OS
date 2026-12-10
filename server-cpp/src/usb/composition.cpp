@@ -357,8 +357,9 @@ void add_routes(http::Router &router)
 	// Image drives: one more, or one fewer from the end. A dropped drive must be empty; the gadget reconnects.
 	router.add("PUT", "/api/vm/device/virtual/image-drives", auth::guarded([](http::Request &req, http::Response &res) {
 		int count = 0, expected = 0;
-		if (!bind_image_drives(req.body, count, expected)) return api::err(res, -1, "invalid number of image drives");
-		http::defer(req, res, [count, expected](http::Response &out) {
+		std::optional<int> expected_visible;
+		if (!bind_image_drives(req.body, count, expected, expected_visible)) return api::err(res, -1, "invalid number of image drives");
+		http::defer(req, res, [count, expected, expected_visible](http::Response &out) {
 			std::lock_guard lock(storage::gadget_mutex());
 			Composition current = live();
 			if (current.image_drives != expected)
@@ -367,11 +368,14 @@ void add_routes(http::Router &router)
 			// Drives above the count go, also ones the gadget keeps from before: a drive that held an image
 			// when USB last started, or all four after an update from a version without the count.
 			int present = storage::image_drives_present();
+			if (present < 0) return api::err(out, -3, "could not read the image drives");
+			if (expected_visible && present != *expected_visible)
+				return api::err(out, -5, "image drives changed; refresh and try again");
 			for (int drive = count; drive < present; drive++)
 				if (auto e = storage::image_drive_busy(drive); !e.empty()) return api::err(out, -6, e);
 			Composition candidate = current;
 			candidate.image_drives = count;
-			if (auto a = apply_live(current, candidate, present > count); a.failure != Failure::none) {
+			if (auto a = apply_live(current, candidate, present != count); a.failure != Failure::none) {
 				log::error("change image drives: {}", a.error);
 				if (a.failure == Failure::not_gadget) return api::err(out, -7, a.error);
 				return api::err(out, -3, "failed to change image drives");

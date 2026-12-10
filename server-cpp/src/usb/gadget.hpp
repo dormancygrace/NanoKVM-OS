@@ -112,7 +112,7 @@ struct CompositionStore {
 	std::function<std::string(const std::string &mode)> install;
 	std::function<std::string(const std::string &action)> run;
 	std::function<std::string(const Composition &)> verify;
-	// rebuild: stop and start USB also when the composition stays, to drop image drives above the count.
+	// rebuild: stop and start USB also when the composition stays, to reconcile the live image drives with the requested count.
 	std::string apply(const Composition &current, const Composition &candidate, bool rebuild = false) const;
 };
 enum class StorageLayout { existing, complete };

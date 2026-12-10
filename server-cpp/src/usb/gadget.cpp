@@ -439,7 +439,8 @@ Composition read_composition(const std::string &dir, const std::string &gadget)
 	s.storage_identity = read_storage_identity(dir);
 	s.user_disk = disk && gotext::trim_space(read(join(dir, "usb.userdisk")).value_or("")) == user_disk_image;
 	// Absent or not a count: one drive, as S03usbdev reads it.
-	std::string drives = gotext::trim_space(read(join(dir, "usb.image_drives")).value_or(""));
+	std::string drives = read(join(dir, "usb.image_drives")).value_or("");
+	drives = drives.substr(0, drives.find('\n'));
 	if (drives.size() == 1 && drives[0] >= '2' && drives[0] < '1' + image_drive_limit) s.image_drives = drives[0] - '0';
 	return s;
 }
@@ -724,15 +725,22 @@ std::string verify_storage_identity_at(const std::string &root, const StorageIde
                                        StorageLayout layout)
 {
 	const char *kinds[] = {"disk", "setup", "user"};
-	for (int n = 0; n < 3 + image_drive_limit - 1; n++) {
+	bool retained_medium = false;
+	for (int n = image_drive_limit + 1; n >= 0; --n) {
 		std::string kind = n < 3 ? kinds[n] : "disk";
 		std::string lun = root + "/functions/mass_storage.disk0/lun." + std::to_string(n);
 		// LUN n >= 3 is drive n - 1. A drive above the count stays while it holds a medium (S03usbdev).
 		if ((layout == StorageLayout::existing && n > 0) || n > image_drives + 1) {
 			struct stat st{};
 			if (::stat(lun.c_str(), &st) != 0) {
-				if (errno == ENOENT) continue;
+				if (errno == ENOENT && (layout == StorageLayout::existing || !retained_medium)) continue;
 				return path_error("stat", lun, errno);
+			}
+			if (layout == StorageLayout::complete && !retained_medium) {
+				std::string file;
+				if (auto e = read_file(lun + "/file", file); !e.empty()) return e;
+				if (gotext::trim_space(file).empty()) return std::format("unexpected empty image LUN {}", n);
+				retained_medium = true; // All lower LUNs must exist for this medium to be visible.
 			}
 		}
 		std::string data;

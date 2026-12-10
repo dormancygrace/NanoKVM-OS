@@ -65,7 +65,7 @@ std::string user_disk_image_path();
 // caller holds gadget_mutex().
 std::string image_drive_busy(int drive);
 // The image drives the gadget has now: Drive 1 and every drive up to the last LUN present. Caller holds
-// gadget_mutex().
+// gadget_mutex(). Returns -1 if the layout cannot be read.
 int image_drives_present();
 bool user_disk_exists();
 

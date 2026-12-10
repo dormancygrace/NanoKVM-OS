@@ -727,9 +727,9 @@ Service &service()
 
 std::string image_drive_busy(int drive)
 {
-	ImageDriveStatus status;
-	if (auto e = image_drive_status(drive, status)) return e.sys == ENOENT ? "" : e.text;
-	if (status.file.empty()) return "";
+	std::string file;
+	if (auto e = go::read_file(image_drive(drive).file, file)) return e.sys == ENOENT ? "" : e.text;
+	if (go::trim_space(file).empty()) return "";
 	return std::format("Drive {} holds an image: eject it first", drive + 1);
 }
 
@@ -739,6 +739,7 @@ int image_drives_present()
 	for (int drive = 1; drive < image_drive_count; drive++) {
 		struct stat st{};
 		if (::stat(go::dir(image_drive(drive).file).c_str(), &st) == 0) count = drive + 1;
+		else if (errno != ENOENT) return -1;
 	}
 	return count;
 }

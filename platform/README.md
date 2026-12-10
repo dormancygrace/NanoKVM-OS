@@ -252,9 +252,7 @@ Alpine publishes the build recipes ([aports](https://gitlab.alpinelinux.org/alpi
 
 ### Written offer
 
-*Draft: the maintainer has not approved this wording yet.*
-
-For three years after we last distribute a NanoKVM OS v2 release, we will give anyone, on request, a complete machine-readable copy of the corresponding source of the GPL-licensed components in that release, for no more than the cost of physically performing the distribution. To request it, open an issue in this repository and name the release.
+For each NanoKVM OS release, anyone may request a complete machine-readable copy of the corresponding source for the GPL-licensed components distributed in its image or OS packages, including the matching patches and build scripts. This offer remains valid for at least three years after the last distribution of that version. Open a [source request](https://github.com/dormancygrace/NanoKVM-OS/issues/new) and identify the release tag or package version. Electronic delivery is free. For physical delivery, the charge is limited to the cost of providing the copy.
 
 ## Compiler cache
 

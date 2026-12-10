@@ -160,10 +160,64 @@ jobs:
           include-hidden-files: true
           retention-days: 1
 
+  # The documentation site (docs-site/), under /docs/ of the Pages site. Its
+  # toolchain runs here, apart from the package tree and the signer; only the
+  # static files leave this job.
+  docs:
+    name: Build the documentation site
+    if: github.event_name != 'release' && github.event_name != 'workflow_run'
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - name: Build
+        working-directory: docs-site
+        run: |
+          pnpm install --frozen-lockfile
+          DOCS_OUT="$RUNNER_TEMP/docs" pnpm build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: docs-site
+          path: ${{ runner.temp }}/docs
+          retention-days: 1
+
+  # The tree Pages would receive: the candidate with the documentation in a
+  # fresh docs/, nothing run from either. Sign repeats this on the signed tree.
+  pages:
+    name: Check the Pages tree
+    if: github.event_name != 'release' && github.event_name != 'workflow_run'
+    needs: [assemble, docs]
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: apk-repository-candidate
+          path: site
+      - run: test ! -e site/docs
+      - uses: actions/download-artifact@v8
+        with:
+          name: docs-site
+          path: site/docs
+      - run: python3 scripts/pages_store.py --check-pages site
+
   sign:
     name: Sign repository index
     if: github.event_name != 'pull_request' && github.event_name != 'release' && github.event_name != 'workflow_run'
-    needs: assemble
+    needs: [assemble, docs, pages]
     runs-on: ubuntu-26.04
     environment: release
     steps:
@@ -210,6 +264,12 @@ jobs:
       - name: Remove signing keys
         if: always()
         run: rm -rf "$RUNNER_TEMP/index-keys"
+      - run: test ! -e site/docs
+      - uses: actions/download-artifact@v8
+        with:
+          name: docs-site
+          path: site/docs
+      - run: python3 scripts/pages_store.py --check-pages site --signed
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site

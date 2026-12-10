@@ -33,6 +33,7 @@ jobs:
       signing: ${{ steps.areas.outputs.signing }}
       safe_update: ${{ steps.areas.outputs.safe_update }}
       server: ${{ steps.areas.outputs.server }}
+      docs: ${{ steps.areas.outputs.docs }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -60,6 +61,7 @@ jobs:
             echo "signing=$(changed '^firmware/alpine/(packages/(?!nanokvm-(?:rustdesk|zeroclaw|zerotier)/)|release[.]env$)|^scripts/(build-alpine-packages|check-ec-key|build-offline-repository)[.]sh$|^scripts/(package-versions|offline_delta)[.]py$|^platform/sources[.]lock$|^tests/test-(ecdsa-packages|offline-delta)[.]py$')"
             echo "safe_update=$(changed '^firmware/alpine/safe-update/')"
             echo "server=$(changed '^server-cpp/|^platform/sources[.]lock$')"
+            echo "docs=$(changed '^docs/|^docs-site/|^web/public/nanokvm-os-connection[.]svg$|^\.nvmrc$')"
           } | tee -a "$GITHUB_OUTPUT"
 
   test-budget:
@@ -124,6 +126,26 @@ jobs:
         run: pnpm lint
       - name: Test
         run: node --import tsx --test tests/*.test.mjs
+
+  # The documentation site (docs-site/): every page of docs/ must build, its links included.
+  docs:
+    name: Documentation site
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: docs-site
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
 
   scripts:
     name: Init scripts and tooling

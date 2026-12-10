@@ -11,7 +11,7 @@ NanoKVM OS uses two complementary update checks: Dependabot creates dependency P
 `.github/dependabot.yml` checks these manifests daily at 06:00 UTC:
 
 - All repository GitHub Actions.
-- `web/package.json` and `web/pnpm-lock.yaml`, including direct development dependencies. Security alerts also cover transitive packages.
+- `web/package.json` and `web/pnpm-lock.yaml`, including direct development dependencies, and the documentation site (`docs-site/`, VitePress). Security alerts also cover transitive packages.
 - RustDesk and its PGO load generator (both Cargo manifests and lockfiles), plus the pinned Rust toolchain.
 - The Windows host sensor agent's NuGet references, including LibreHardwareMonitorLib and the .NET Framework reference assemblies.
 - The Python requirements for TPU conversion and training. Both use the same TPU-MLIR and NumPy constraints. The independent watcher reports the newest stable PyYAML and the newest NumPy within the shared ABI constraint. TPU-MLIR releases go through calibration review.
@@ -31,7 +31,7 @@ The frontend and script CI suites remain mandatory. RustDesk has a host `cargo t
 `Upstream dependency watch` runs daily at 05:23 UTC and supports manual dispatch. It reads pins from repository files without executing downloaded package code. It reports:
 
 - **Every entry in `platform/sources.lock`**: Linux, Buildroot, U-Boot, OpenSBI, Sophgo SDK/drivers/media/sensors, AIC8800, json-c, miniz, inih, tinyalsa, zlib-ng, Opus, BusyBox devmem source, wireless-regdb, the server's libraries (libwebsockets, glaze, rapidyaml, libdatachannel with libjuice, libsrtp, usrsctp and plog, libjpeg-turbo, libspng, live555, curl, Transmission), Node, pnpm and Alpine minirootfs.
-- **All direct frontend dependencies**, including dev dependencies and npm aliases, against registry `latest`, independently of cooldown or whether Dependabot can produce a lockfile update. Indirect frontend packages remain owned by Dependabot/security alerts. Unrecognized version ranges fail visibly instead of being skipped.
+- **All direct npm dependencies** (the web interface and the documentation site), including dev dependencies and npm aliases, against registry `latest`, independently of cooldown or whether Dependabot can produce a lockfile update. Indirect frontend packages remain owned by Dependabot/security alerts. Unrecognized version ranges fail visibly instead of being skipped.
 - **Buildroot stable releases only**, including stable point releases. Selected recipes (binutils, musl, initramfs BusyBox, filesystem and host tools) follow that Buildroot release; master snapshots, release candidates and per-recipe development changes are not reported or proposed separately. GCC stable releases retain their independent check.
 - **All stock Alpine dependencies named in local APKBUILD `depends`/`makedepends`**, plus optional VPN packages and the core BusyBox and APK tools. Stable main/community availability is checked, for the optional VPN packages too. Installed device versions are not inspected.
 - **RustDesk stable protocol reference**, paired with the hbb_common submodule commit from that release (never hbb_common/main).
@@ -90,7 +90,7 @@ The scheduled workflow starts on `main` at 05:23 UTC. The report and proposal jo
 
 Pin-update PRs hash downloaded archive bytes over HTTPS without extracting or executing them; this does not claim upstream signature verification. Git inputs resolve full commits and selected object IDs. If preparation cannot complete, the bot creates a review-only notification carrying the error, with no partial pin changes, and the job reports failure. Failed upstream discovery remains an error rather than “up to date”; other components continue to be processed.
 
-Every proposal includes a small .github/upstream-candidates/<component>.json record and is a draft. **Review-only PRs do not change an active dependency.** Their record preserves the candidate, links and integration work; merging it acknowledges the notification, not completion of an upgrade. Active pins must be updated and validated separately before calling the dependency upgraded.
+Every proposal includes a small `.github/upstream-candidates/<component>.json` record and is a draft. **Review-only PRs do not change an active dependency.** Their record preserves the candidate, links and integration work; merging it acknowledges the notification, not completion of an upgrade. Active pins must be updated and validated separately before calling the dependency upgraded.
 
 Candidate branches use `deps/upstream-<component>-<digest>`. Linux uses `deps/upstream-linux-<version>`. The bots recognise a candidate by the branch name after its prefix. A rerun preserves open PRs and manual edits; closed proposals are not recreated. Changed candidates may create new PRs. Merged candidate records also suppress repeated notifications. Neither publisher rewrites existing proposal branches, enables auto-merge, installs software, nor changes recorded output hashes.
 

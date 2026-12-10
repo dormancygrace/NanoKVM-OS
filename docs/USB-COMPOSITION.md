@@ -66,18 +66,28 @@ The mode is two flags next to the composition's in `/etc/kvm/usb`:
 
 ## Multiple image drives
 
-The Images menu offers four independent image drives. Select **Drive 1–4**,
-then choose an image from the card, a file in the browser, an HTTP(S)/SMB
-address, or network boot. For example, keep the installer in one drive and
+The Images menu offers up to four independent image drives. The computer sees
+one by default; an administrator adds the next with **+** in the menu and
+removes the last one, while it holds no image, with **Remove Drive N**. Both
+reconnect the whole gadget for a moment, so the keyboard, mouse, USB network
+and mounted images disconnect briefly: add the drives an installation needs
+before it starts. Select **Drive 1–4**, then choose an image from the card, a
+file in the browser, an HTTP(S)/SMB address, or network boot. For example, keep the installer in one drive and
 a driver ISO in another. Each drive has its own mount, eject and remote
 connection. Switching drives or closing the menu keeps browser ISOs connected;
 closing their browser page disconnects them.
 
-All four drives share one USB mass-storage function and its endpoints. Image
+All drives share one USB mass-storage function and its endpoints. Image
 slots 1–4 use LUNs 0, 3, 4 and 5; LUNs 1 and 2 remain the helper and user
-disks. Their removable LUNs remain present with no medium when disabled,
-so Linux can scan a contiguous range through LUN 5. Additional image drives
-start as empty CD/DVD drives. Mounting or
+disks. Their removable LUNs remain present with no medium when disabled.
+The number of image drives is `usb.image_drives` (2–4; absent means one)
+next to the composition flags in `/etc/kvm/usb`; `S03usbdev` creates the
+LUNs up to it and removes empty ones above it before it links the function,
+because a LUN cannot be added to or removed from a linked function. Linux
+stops its scan at the first absent LUN, so drives go from the end only: a
+drive above the count that still holds a medium stays, with the drives below
+it, until it is ejected and USB restarts. Additional image drives start as
+empty CD/DVD drives. Mounting or
 ejecting an ISO in a CD/DVD drive does not reconnect USB. Changing a drive
 between disk and CD/DVD mode reconnects the whole gadget, so every drive and
 other USB function briefly disconnects. Mounts are runtime state and end at
@@ -101,7 +111,7 @@ LUNs during a live upgrade do not prevent reading Drive 1. Update the system
 components (including the base package), then reboot to provision the new
 layout; Apply is disabled for an unchanged composition. An already-working
 RustDesk profile remains usable without rebuilding or ejecting its media.
-Newly applied profiles still require all six LUNs.
+Newly applied profiles require the LUNs of the configured image drives.
 
 A selected-drive request (`?drive=0..3`) fails on a genuine read error in that
 drive. The aggregate request (`?all=1`) returns healthy peers and reports each
@@ -383,7 +393,11 @@ optional `userDisk` boolean turns the user disk on or off (omitted keeps it; on
 needs the virtual disk and an existing image); an optional `identity` object (`vendorId`, `productId`, `manufacturer`,
 `product`, `serialNumber`; an empty field is the factory value, the chip UID
 for the serial number) sets the identity, and a request without it keeps the
-one in place. IDs are `0x0001`–`0xffff`, names 1–126 printable ASCII
+one in place. The number of image drives stays as it is: GET reports it as
+`imageDrives`, and the admin-only `PUT /api/vm/device/virtual/image-drives`
+with `{"count": 1..4, "expected": <imageDrives from GET>}` changes it with one
+stop/start. It needs the virtual disk, refuses a stale `expected` and a drive
+it would remove that holds an image, and answers with the new status. IDs are `0x0001`–`0xffff`, names 1–126 printable ASCII
 characters, a serial number 1–126 letters, digits, dots, dashes or
 underscores. GET reports the identity with the set `serialNumber` (empty for
 the chip UID), the `chipSerialNumber` and whether it is the factory one.
@@ -392,7 +406,7 @@ composition without any function turns USB off)
 before changing flags. Revision comparison and application hold both HID locks.
 The legacy POST toggle endpoint remains available for older clients.
 
-Application snapshots the eleven boot flags, the USB and storage identity files, the user
+Application snapshots the eleven boot flags, the number of image drives, the USB and storage identity files, the user
 disk marker and the installed profile, performs one stop/start, checks the
 bound controller, the selected configfs links, the third LUN and the identity
 the gadget presents, and restores the previous files and composition on

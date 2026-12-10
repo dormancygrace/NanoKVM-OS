@@ -61,6 +61,12 @@ std::string eject_medium();
 // and the reason when the disk is busy.
 std::optional<std::function<void()>> lock_user_disk_for_composition(std::string &error);
 std::string user_disk_image_path();
+// Why the image drive (zero-based) cannot be removed: it holds a medium. Empty when it may go or has no LUN. The
+// caller holds gadget_mutex().
+std::string image_drive_busy(int drive);
+// The image drives the gadget has now: Drive 1 and every drive up to the last LUN present. Caller holds
+// gadget_mutex().
+int image_drives_present();
 bool user_disk_exists();
 
 } // namespace nkos::storage

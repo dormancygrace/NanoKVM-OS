@@ -18,6 +18,7 @@
 #include <cstdlib>
 #include <dirent.h>
 #include <fcntl.h>
+#include <format>
 #include <functional>
 #include <future>
 #include <sys/stat.h>
@@ -333,6 +334,15 @@ Error require_active_usb_storage(int drive)
 	return {};
 }
 
+std::string drive_not_added(int drive)
+{
+	if (drive <= 0 || drive >= image_drive_count) return "";
+	struct stat st{};
+	if (::lstat(usb_storage_link.c_str(), &st) != 0 || !S_ISLNK(st.st_mode)) return "";
+	if (::stat(go::dir(image_drive(drive).file).c_str(), &st) == 0 || errno != ENOENT) return "";
+	return std::format("Add Drive {} in the Images menu first", drive + 1);
+}
+
 Error eject_local_image(bool force, int drive)
 {
 	auto d = image_drive(drive);
@@ -467,6 +477,7 @@ MountError mount_local_image(const std::string &file, bool cdrom, bool force, in
 	std::unique_lock h(gadget_mutex());
 	if (auto e = require_active_usb_storage(drive)) {
 		log::warn("USB storage is unavailable: {}", e.text);
+		if (auto missing = drive_not_added(drive); !missing.empty()) return {-3, missing};
 		return {-3, "Enable USB storage before mounting an image"};
 	}
 	if (!file.empty() && cdrom) {
@@ -712,6 +723,24 @@ Service &service()
 {
 	static Service s;
 	return s;
+}
+
+std::string image_drive_busy(int drive)
+{
+	ImageDriveStatus status;
+	if (auto e = image_drive_status(drive, status)) return e.sys == ENOENT ? "" : e.text;
+	if (status.file.empty()) return "";
+	return std::format("Drive {} holds an image: eject it first", drive + 1);
+}
+
+int image_drives_present()
+{
+	int count = 1;
+	for (int drive = 1; drive < image_drive_count; drive++) {
+		struct stat st{};
+		if (::stat(go::dir(image_drive(drive).file).c_str(), &st) == 0) count = drive + 1;
+	}
+	return count;
 }
 
 } // namespace nkos::storage

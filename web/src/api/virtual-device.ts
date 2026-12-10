@@ -49,6 +49,18 @@ export async function setUsbComposition(composition: UsbComposition, revision: s
   return response;
 }
 
+// One image drive more, or the last one fewer: the gadget reconnects. expected
+// is the count the page shows; the answer is the new status.
+export async function setImageDrives(count: number, expected: number) {
+  const response = await http.request<UsbStatus>({
+    method: 'put',
+    url: '/api/vm/device/virtual/image-drives',
+    data: { count, expected }
+  });
+  if (response.code === 0) window.dispatchEvent(new Event(usbCompositionChangedEvent));
+  return response;
+}
+
 // What the USB port is: gadget, host or off. The answer is the new status.
 export async function setUsbRole(role: UsbRole) {
   const response = await http.request<UsbStatus>({

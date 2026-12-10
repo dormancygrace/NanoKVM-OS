@@ -697,7 +697,6 @@
     "loading": "Cargando...",
     "empty": "No se ha encontrado nada",
     "drive": "Unidad {{number}}",
-    "drivesUnavailable": "Actualice los componentes del sistema y reinicie NanoKVM para activar estas unidades.",
     "mountMode": "Modo de montaje",
     "massStorage": "Almacenamiento masivo",
     "cdrom": "CD/DVD",

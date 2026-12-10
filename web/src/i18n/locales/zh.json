@@ -697,7 +697,6 @@
     "loading": "加载中",
     "empty": "无镜像文件",
     "drive": "驱动器 {{number}}",
-    "drivesUnavailable": "更新系统组件，然后重启 NanoKVM 以启用这些驱动器。",
     "mountMode": "挂载模式",
     "massStorage": "大容量存储",
     "cdrom": "CD/DVD",

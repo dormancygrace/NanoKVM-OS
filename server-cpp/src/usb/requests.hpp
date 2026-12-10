@@ -29,6 +29,9 @@ bool bind_role(std::string_view body, std::string &role);
 // {"enabled", "expectedEnabled"}, both required.
 bool bind_flag(std::string_view body, bool &enabled, bool &expected);
 
+// {"count", "expected"}: image drives wanted and the count the client saw, both 1 to image_drive_limit.
+bool bind_image_drives(std::string_view body, int &count, int &expected);
+
 // {"mode": text}.
 bool bind_mode(std::string_view body, std::string &mode);
 

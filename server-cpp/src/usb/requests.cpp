@@ -27,6 +27,9 @@ struct FlagJson {
 struct ModeJson {
 	std::string mode;
 };
+struct ImageDrivesJson {
+	std::optional<int> count, expected;
+};
 
 } // namespace
 
@@ -61,6 +64,14 @@ bool bind_role(std::string_view body, std::string &role)
 	bool ok = json::read(in, body);
 	role = ok ? in.role : "";
 	return role == "gadget" || role == "host" || role == "off";
+}
+
+bool bind_image_drives(std::string_view body, int &count, int &expected)
+{
+	ImageDrivesJson in;
+	if (!json::read(in, body) || !in.count || !in.expected) return false;
+	count = *in.count, expected = *in.expected;
+	return count >= 1 && count <= image_drive_limit && expected >= 1 && expected <= image_drive_limit;
 }
 
 bool bind_flag(std::string_view body, bool &enabled, bool &expected)

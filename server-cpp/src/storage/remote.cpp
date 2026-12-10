@@ -78,7 +78,10 @@ Error reserve_remote(const std::shared_ptr<RemoteSession> &r)
 	if (s.drives[r->drive].netboot) return Error::of("Turn off network boot before connecting an ISO", "in-use");
 	if (!remote_drive_available(r->drive)) return Error::of("Reboot NanoKVM to enable remote media in this drive");
 	std::lock_guard h(gadget_mutex());
-	if (require_active_usb_storage(r->drive)) return Error::of("Enable USB storage before connecting an ISO");
+	if (require_active_usb_storage(r->drive)) {
+		if (auto missing = drive_not_added(r->drive); !missing.empty()) return Error::of(missing);
+		return Error::of("Enable USB storage before connecting an ISO");
+	}
 	std::string current;
 	if (go::read_file(d.file, current)) return Error::of("Cannot read USB storage state");
 	current = go::trim_space(current);

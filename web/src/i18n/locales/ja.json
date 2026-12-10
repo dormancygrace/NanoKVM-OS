@@ -697,7 +697,6 @@
     "loading": "読み込み中",
     "empty": "イメージファイルがありません",
     "drive": "ドライブ {{number}}",
-    "drivesUnavailable": "システムコンポーネントを更新し、NanoKVM を再起動してこれらのドライブを有効にしてください。",
     "mountMode": "マウントモード",
     "massStorage": "マスストレージ",
     "cdrom": "CD/DVD",

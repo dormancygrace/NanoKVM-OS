@@ -33,11 +33,15 @@ changed. The builder reports each function it finds no counts for (`-pgo-warn-mi
 the registry crates' warnings through, which Cargo's `--cap-lints allow` silences) and renames the record of the
 same function, if the profile has one, after this build (`scripts/rust_profile_rename.py`): same demangled path
 apart from the crate hashes, same crates, same codegen-unit crate and same control-flow hash, one record for one
-function. A record whose crate hashes all occur in this build still has its function's name (the other version
-of a crate used in two versions, say) and keeps it. The daemon is then built again with the renamed profile, which
-the builder leaves as `work/rustdesk-dist/nanokvm-rustdesk.renamed.proftext.xz`: committed in place of the
-profile, the next builds need one pass. For serde_json 1.0.157, 1527 records were renamed and 34 functions, the
-changed ones, stayed without counts; renaming back on serde_json 1.0.154 gave the recorded profile byte for byte.
+function. A record that still names a function of this build keeps its name: its crate hashes all occur in this
+build's rlibs, and a local function's codegen unit too (the other version of a crate used in two versions, say;
+a standard-library function's local copy keeps its symbol but moves to the renamed crate's unit). The targets of
+indirect calls in the value profiles are renamed with the same map. The daemon is then built again with the
+renamed profile, which the builder leaves as `work/rustdesk-dist/nanokvm-rustdesk.renamed.proftext.xz`: committed
+in place of the profile, the next builds need one pass. The source archive carries the profile the daemon was
+built with, and `build-profile.json` names it, and the one it came from, by SHA-256. For serde_json 1.0.157,
+1549 records and 37 indirect-call targets were renamed, and 12 functions, changed serde_json code, stayed without
+counts; renaming back on serde_json 1.0.154 gave the recorded profile byte for byte.
 
 A function whose code changed has no counts and is compiled without a profile. When more than a tenth of the
 profile has none after the renaming, as after an update of the Rust toolchain (a new compiler can lower the same code to

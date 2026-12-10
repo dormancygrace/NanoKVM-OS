@@ -13,7 +13,11 @@ A record of the profile is given such a function's name when both are the same
 function apart from the crate hashes: the same demangled path with the hashes
 left out, the same crates, the same codegen-unit crate and the same control
 flow hash. Only one-to-one matches are renamed. A function whose code changed
-keeps no counters, as before.
+keeps no counters, as before. A record that still has a function of this build
+(all its crate hashes occur in the build, and a local one's codegen unit too:
+the other version of a crate used in two versions, say) keeps its name. The
+targets of indirect calls in the value profiles of all records are renamed with
+the same map.
 
 As a program: rename PROFILE (.proftext or .proftext.xz) after the warnings in
 CARGO_LOG and write OUTPUT.
@@ -52,16 +56,29 @@ def _crates(symbol):
     return tuple(sorted(name for name, _ in _pairs(symbol)))
 
 
-def crate_ids(rlibs, llvm_nm):
-    """(crate name, crate hash) of every crate the symbols of these rlibs spell out."""
-    ids = set()
+UNIT = re.compile(r"\.([A-Za-z0-9_]+\.[0-9a-f]+-cgu\.\d+)\.rcgu\.o$")
+
+
+def _tool(command):
+    """The output of an LLVM tool; a file it cannot read stops the renaming."""
+    run = subprocess.run([str(c) for c in command], capture_output=True, text=True)
+    if run.returncode != 0:
+        raise SystemExit(f"{' '.join(map(str, command))} failed ({run.returncode}): {run.stderr.strip()}")
+    return run.stdout
+
+
+def build_ids(rlibs, llvm_bin):
+    """What this build has: the (crate name, crate hash) pairs its rlibs' symbols spell out, and its codegen units."""
+    ids, units = set(), set()
     for rlib in rlibs:
-        out = subprocess.run([str(llvm_nm), "--defined-only", "--format=just-symbols", str(rlib)],
-                             capture_output=True, text=True).stdout
-        for symbol in out.split():
+        for symbol in _tool([llvm_bin / "llvm-nm", "--defined-only", "--format=just-symbols", rlib]).split():
             if symbol.startswith("_R"):
                 ids.update(_pairs(symbol))
-    return ids
+        for member in _tool([llvm_bin / "llvm-ar", "t", rlib]).split():
+            m = UNIT.search(member)
+            if m:
+                units.add(m.group(1))
+    return ids, units
 
 
 def _demangle(symbols):
@@ -73,18 +90,17 @@ def _demangle(symbols):
     return [HASH.sub("", line) for line in lines]
 
 
-def _split(name):
-    """(codegen-unit crate or '', symbol) of a profile name; a local function is 'unit;symbol'."""
-    unit, sep, symbol = name.rpartition(";")
-    return (unit.split(".", 1)[0] if sep else ""), symbol
+def _live(unit, symbol, live):
+    ids, units = live
+    return set(_pairs(symbol)) <= ids and (not unit or unit in units)
 
 
 def rename(text, missing, live=None):
-    """The profile text with records renamed for the missing functions, and {'renamed', 'ambiguous'}.
+    """The profile text with records renamed for the missing functions, and
+    {'renamed', 'ambiguous', 'call_targets_renamed'}.
 
-    live: the (crate name, crate hash) pairs of this build (crate_ids()). A record whose
-    crates are all among them still has its function's name (another version of the
-    crate, say) and is not renamed.
+    live: (crate pairs, codegen units) of this build (build_ids()). A record that has a
+    function of this build under its name keeps it.
     """
     lines = text.split("\n")
     n = 0
@@ -95,8 +111,8 @@ def rename(text, missing, live=None):
     for i, block in enumerate(blocks):
         b = block.split("\n")
         if len(b) > 2 and b[1] == "# Func Hash:":
-            unit_crate, symbol = _split(b[0])
-            records.append((i, unit_crate, symbol, b[2]))
+            unit, _, symbol = b[0].rpartition(";")
+            records.append((i, unit, symbol, b[2]))
     symbols = sorted({r[2] for r in records} | {m[1] for m in missing})
     demangled = dict(zip(symbols, _demangle(symbols))) if symbols else {}
 
@@ -104,10 +120,10 @@ def rename(text, missing, live=None):
         return unit_crate, demangled[symbol], _crates(symbol), flow
 
     old = {}
-    for i, unit_crate, symbol, flow in records:
-        if live is not None and set(_pairs(symbol)) <= live:
+    for i, unit, symbol, flow in records:
+        if live is not None and _live(unit, symbol, live):
             continue
-        old.setdefault(key(unit_crate, symbol, flow), []).append(i)
+        old.setdefault(key(unit.split(".", 1)[0], symbol, flow), []).append(i)
     wanted = {}
     for unit, symbol, flow in missing:
         local = key(unit.split(".", 1)[0], symbol, flow)
@@ -115,16 +131,31 @@ def rename(text, missing, live=None):
             wanted.setdefault(local, []).append(f"{unit};{symbol}")
         elif key("", symbol, flow) in old:
             wanted.setdefault(key("", symbol, flow), []).append(symbol)
-    renamed = ambiguous = 0
-    for k, names in wanted.items():
-        if len(names) != 1 or len(old[k]) != 1:
-            ambiguous += len(names)
+    names = {}
+    ambiguous = 0
+    for k, new_names in wanted.items():
+        if len(new_names) != 1 or len(old[k]) != 1:
+            ambiguous += len(new_names)
             continue
-        b = blocks[old[k][0]].split("\n")
-        b[0] = names[0]
-        blocks[old[k][0]] = "\n".join(b)
-        renamed += 1
-    return "\n".join(header + ["\n\n".join(blocks)]), {"renamed": renamed, "ambiguous": ambiguous}
+        names[blocks[old[k][0]].split("\n", 1)[0]] = new_names[0]
+    targets = 0
+    for i, block in enumerate(blocks):
+        b = block.split("\n")
+        if b[0] in names:
+            b[0] = names[b[0]]
+        # Value profiles: '# ValueKind = IPVK_IndirectCallTarget:' sites list 'callee:count'.
+        calls = False
+        for j in range(1, len(b)):
+            if b[j].startswith("# ValueKind ="):
+                calls = b[j] == "# ValueKind = IPVK_IndirectCallTarget:"
+            elif calls and not b[j].startswith("#"):
+                callee, sep, count = b[j].rpartition(":")
+                if sep and callee in names:
+                    b[j] = f"{names[callee]}:{count}"
+                    targets += 1
+        blocks[i] = "\n".join(b)
+    return "\n".join(header + ["\n\n".join(blocks)]), {"renamed": len(names), "ambiguous": ambiguous,
+                                                       "call_targets_renamed": targets}
 
 
 def available():
@@ -143,7 +174,8 @@ def main():
     new, stats = rename(text, missing_functions(a.cargo_log.read_text()))
     with (lzma.open(a.output, "wt", preset=9) if a.output.suffix == ".xz" else open(a.output, "w")) as f:
         f.write(new)
-    print(f"{stats['renamed']} records renamed, {stats['ambiguous']} functions with more than one match left out", file=sys.stderr)
+    print(f"{stats['renamed']} records renamed, {stats['call_targets_renamed']} indirect-call targets renamed, "
+          f"{stats['ambiguous']} functions with more than one match left out", file=sys.stderr)
 
 
 if __name__ == "__main__":

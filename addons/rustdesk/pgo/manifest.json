@@ -44,10 +44,11 @@
     "not_recorded": [],
     "functions": 3912,
     "functions_ran": 1110,
-    "sha256": "903e72f42e82cbe40260125276776e1be65c8f6cc62787bb7fb357c238df9d9b",
+    "sha256": "ec556761896c717708cf0c7823a1424e608b1226dc3c82ae03f9ab34c3f8adbd",
     "renamed": {
       "from_sha256": "fa40604ea22445b7ec311fe711d485b772e5263e0e7900e3ebcfeca7ad5c4db0",
-      "records": 1527,
+      "records": 1549,
+      "call_targets": 37,
       "for": "serde_json 1.0.157 and ctutils 0.4.9 (scripts/rust_profile_rename.py)"
     }
   },

@@ -125,7 +125,11 @@ else:
     pgo_dir.mkdir()
     with lzma.open(pgo_text,"rt") as packed:
         text=packed.read()
-    pgo_record={"profile":str(args.pgo_profile) if args.pgo_profile else "pgo/nanokvm-rustdesk.proftext.xz","sha256":hashlib.sha256(pgo_text.read_bytes()).hexdigest(),
+    # The profile the daemon is built with; after a renaming, the renamed one. It is
+    # the source archive's pgo/nanokvm-rustdesk.proftext.xz (input: what it came from).
+    used_profile=pgo_text.read_bytes()
+    pgo_record={"profile":"pgo/nanokvm-rustdesk.proftext.xz","sha256":hashlib.sha256(used_profile).hexdigest(),
+                "input":{"profile":str(args.pgo_profile) if args.pgo_profile else "pgo/nanokvm-rustdesk.proftext.xz","sha256":hashlib.sha256(used_profile).hexdigest()},
                 "functions":text.count("\n# Func Hash:\n")}
     wrapper=staging_root/"rustc-cap-lints-warn"
     wrapper.write_text("""#!/bin/sh
@@ -176,16 +180,20 @@ else:
     missing=rust_profile_rename.missing_functions(log_text)
     pgo_record["functions_without_counts_before_renaming"]=len(missing)
     if missing:
-        renamed_text,stats=rust_profile_rename.rename(text,missing,rust_profile_rename.crate_ids(built_rlibs(),llvm_bin/"llvm-nm"))
+        renamed_text,stats=rust_profile_rename.rename(text,missing,rust_profile_rename.build_ids(built_rlibs(),llvm_bin))
         pgo_record["records_renamed"]=stats["renamed"]
-        print(f"execution profile: {len(missing)} functions of this build without counts; {stats['renamed']} records renamed for them, {stats['ambiguous']} left out with more than one match")
+        pgo_record["call_targets_renamed"]=stats["call_targets_renamed"]
+        print(f"execution profile: {len(missing)} functions of this build without counts; {stats['renamed']} records renamed for them "
+              f"({stats['call_targets_renamed']} indirect-call targets), {stats['ambiguous']} left out with more than one match")
         if stats["renamed"]:
             renamed=build/"nanokvm-rustdesk.renamed.proftext.xz"
-            with lzma.open(renamed,"wt",preset=9) as packed:
-                packed.write(renamed_text)
+            used_profile=lzma.compress(renamed_text.encode(),preset=9)
+            renamed.write_bytes(used_profile)
+            pgo_record["sha256"]=hashlib.sha256(used_profile).hexdigest()
             print(f"renamed profile: {renamed} (commit it as pgo/nanokvm-rustdesk.proftext.xz to build once)")
             shutil.copyfile(cargo_log,build/"cargo-build-before-renaming.log")
             log_text=cargo_build_with_profile(renamed_text,"nanokvm-rustdesk-renamed",cargo_log)
+    (stage/"pgo/nanokvm-rustdesk.proftext.xz").write_bytes(used_profile)
 binary=target_dir/target/"release"/"nanokvm-rustdesk"
 if args.pgo=="generate":
     instrumented=output/"nanokvm-rustdesk-pgo-generate"
@@ -226,6 +234,7 @@ embedded_recipe=stage/"packaging/APKBUILD"
 embedded_recipe.write_text(recipe)
 embedded_recipe.rename(stage/"packaging/APKBUILD.in")
 shutil.copyfile(Path(__file__),stage/"packaging/build-rustdesk-addon.py")
+shutil.copyfile(Path(rust_profile_rename.__file__),stage/"packaging/rust_profile_rename.py")
 (stage/"packaging/BUILD.md").write_text("""# Packaging this source
 
 The source root builds and tests with cargo --locked --offline using the
@@ -236,6 +245,9 @@ directory into its recipe directory. APKBUILD.in here records the recipe shape,
 not a production download checksum (an archive cannot contain its own digest). The standalone builder here is
 preserved as a record of the NanoKVM firmware repository's packaging script;
 it expects that repository's addons/rustdesk and firmware/alpine layout.
+pgo/nanokvm-rustdesk.proftext.xz is the execution profile the binary was built
+with; after a crate update the builder renames its records first
+(rust_profile_rename.py here), and build-profile.json names both profiles.
 The APK contains binary, lifecycle hooks, license, upstream metadata and a
 source URL record. It does not contain this archive or vendored crates.
 """)

@@ -49,6 +49,18 @@ export async function setUsbComposition(composition: UsbComposition, revision: s
   return response;
 }
 
+// Changing the drives reconnects USB. Check both the saved count and the visible layout
+// that the user confirmed. The response contains the new status.
+export async function setImageDrives(count: number, expected: number, expectedVisible: number) {
+  const response = await http.request<UsbStatus>({
+    method: 'put',
+    url: '/api/vm/device/virtual/image-drives',
+    data: { count, expected, expectedVisible }
+  });
+  if (response.code === 0) window.dispatchEvent(new Event(usbCompositionChangedEvent));
+  return response;
+}
+
 // What the USB port is: gadget, host or off. The answer is the new status.
 export async function setUsbRole(role: UsbRole) {
   const response = await http.request<UsbStatus>({

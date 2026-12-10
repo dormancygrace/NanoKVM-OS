@@ -160,9 +160,9 @@ struct ApplyResult {
 };
 
 // applyLiveUSBComposition; the caller holds storage::gadget_mutex().
-ApplyResult apply_live(const Composition &current, const Composition &candidate)
+ApplyResult apply_live(const Composition &current, const Composition &candidate, bool rebuild = false)
 {
-	if (current == candidate) return {};
+	if (current == candidate && !rebuild) return {};
 	// In the host role, and switched off, there is no gadget to rebuild: the role is changed first.
 	if (role_flags(flags_dir) != "gadget") return {Failure::not_gadget, not_gadget};
 	// Attaching or detaching the user disk excludes creating or deleting the image for the whole apply.
@@ -187,7 +187,7 @@ ApplyResult apply_live(const Composition &current, const Composition &candidate)
 	CompositionStore store{flags_dir, usb_dev_script, install_mode_script, run_script,
 	                       [](const Composition &s) { return verify_composition_at(gadget_root, s); }};
 	auto reopen = input::hid::hold_closed();
-	std::string error = store.apply(current, candidate);
+	std::string error = store.apply(current, candidate, rebuild);
 	// S03usbdev only binds the gadget: a USB network that comes or goes needs its address, DHCP and input filter
 	// now. The composition stands either way; the USB network's status reports a failure.
 	if (error.empty() && current.network != candidate.network)
@@ -335,6 +335,7 @@ void add_routes(http::Router &router)
 			if (auto e = validate(candidate); !e.empty()) return api::err(out, -4, e);
 			if (!r.identity) candidate.identity = current.identity;
 			if (!r.storage_identity) candidate.storage_identity = current.storage_identity;
+			candidate.image_drives = current.image_drives;
 			// The same for the user disk; it needs the disk function and an image.
 			candidate.user_disk = r.user_disk ? *r.user_disk : current.user_disk;
 			if (candidate.user_disk && !candidate.disk) candidate.user_disk = false;
@@ -348,6 +349,36 @@ void add_routes(http::Router &router)
 				case Failure::not_gadget: return api::err(out, -7, a.error);
 				default: return api::err(out, -3, "failed to apply USB composition");
 				}
+			}
+			api::send(out, 0, "success", state_json());
+		});
+	}, admin));
+
+	// Image drives: one more, or one fewer from the end. A dropped drive must be empty; the gadget reconnects.
+	router.add("PUT", "/api/vm/device/virtual/image-drives", auth::guarded([](http::Request &req, http::Response &res) {
+		int count = 0, expected = 0;
+		std::optional<int> expected_visible;
+		if (!bind_image_drives(req.body, count, expected, expected_visible)) return api::err(res, -1, "invalid number of image drives");
+		http::defer(req, res, [count, expected, expected_visible](http::Response &out) {
+			std::lock_guard lock(storage::gadget_mutex());
+			Composition current = live();
+			if (current.image_drives != expected)
+				return api::err(out, -5, "image drives changed; refresh and try again");
+			if (!current.disk) return api::err(out, -4, "turn on the virtual disk first");
+			// Drives above the count go, also ones the gadget keeps from before: a drive that held an image
+			// when USB last started, or all four after an update from a version without the count.
+			int present = storage::image_drives_present();
+			if (present < 0) return api::err(out, -3, "could not read the image drives");
+			if (expected_visible && present != *expected_visible)
+				return api::err(out, -5, "image drives changed; refresh and try again");
+			for (int drive = count; drive < present; drive++)
+				if (auto e = storage::image_drive_busy(drive); !e.empty()) return api::err(out, -6, e);
+			Composition candidate = current;
+			candidate.image_drives = count;
+			if (auto a = apply_live(current, candidate, present != count); a.failure != Failure::none) {
+				log::error("change image drives: {}", a.error);
+				if (a.failure == Failure::not_gadget) return api::err(out, -7, a.error);
+				return api::err(out, -3, "failed to change image drives");
 			}
 			api::send(out, 0, "success", state_json());
 		});

@@ -103,7 +103,7 @@ export async function requireImageDrive(
   if (options.connect && rsp.data.presented === false)
     throw new Error('Enable USB storage before mounting an image');
   if (options.connect && !rsp.data.available[drive])
-    throw new Error('Update NanoKVM system components and reboot to enable this drive');
+    throw new Error(`Add Drive ${drive + 1} in the Images menu first`);
   if (options.remote && !rsp.data.remoteAvailable[drive])
     throw new Error('Reboot NanoKVM to enable remote media in this drive');
 }

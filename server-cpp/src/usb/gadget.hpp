@@ -74,8 +74,11 @@ struct Composition {
 	Identity identity;
 	StorageIdentity storage_identity;
 	bool user_disk = false, printer = false, webcam = false;
+	// Image drives the computer sees (LUN 0, then LUNs 3 to 5), kept while the disk function is off.
+	int image_drives = 1;
 	bool operator==(const Composition &) const = default;
 };
+inline constexpr int image_drive_limit = 4;
 
 // hid.getMode for a gadget directory: "normal" or "hid-only", or the error (logged as Go does).
 std::string gadget_mode_at(const std::string &gadget, std::string &error);
@@ -109,12 +112,13 @@ struct CompositionStore {
 	std::function<std::string(const std::string &mode)> install;
 	std::function<std::string(const std::string &action)> run;
 	std::function<std::string(const Composition &)> verify;
-	std::string apply(const Composition &current, const Composition &candidate) const;
+	// rebuild: stop and start USB also when the composition stays, to reconcile the live image drives with the requested count.
+	std::string apply(const Composition &current, const Composition &candidate, bool rebuild = false) const;
 };
 enum class StorageLayout { existing, complete };
 std::string verify_composition_at(const std::string &root, const Composition &s,
                                   StorageLayout layout = StorageLayout::complete);
-std::string verify_storage_identity_at(const std::string &root, const StorageIdentity &identity,
+std::string verify_storage_identity_at(const std::string &root, const StorageIdentity &identity, int image_drives,
                                        StorageLayout layout = StorageLayout::complete);
 
 // --- role (usb-role.go) ---

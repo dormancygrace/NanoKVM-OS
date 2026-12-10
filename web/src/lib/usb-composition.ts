@@ -47,6 +47,8 @@ export type UsbStatus = UsbComposition & {
   role?: UsbRole;
   // what the port supplies to a device attached in the host role
   portPower?: UsbPortPower;
+  // image drives the computer sees; absent from servers with a fixed four
+  imageDrives?: number;
   revision?: string;
   budget: { inUsed: number; outUsed: number; inLimit: number; outLimit: number };
   costs: Record<UsbDevice, EndpointCost>;

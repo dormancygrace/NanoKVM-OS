@@ -130,6 +130,9 @@ Error hid_mode(std::string &mode);
 std::string inquiry(const std::string &kind);
 // Callers hold the gadget lock.
 Error require_active_usb_storage(int drive = 0);
+// "Add Drive N ..." when the storage function is linked without the drive's LUN (fewer image drives); otherwise
+// empty. Callers hold the gadget lock.
+std::string drive_not_added(int drive);
 Error eject_local_image(bool force, int drive = 0);
 // setDrive: the drive made a CD (read-only) or a disk with name; changed tells whether the computer must
 // reconnect. restore puts the old values back.

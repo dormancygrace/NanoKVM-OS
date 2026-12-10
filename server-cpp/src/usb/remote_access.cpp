@@ -114,6 +114,7 @@ Composition remote_access_profile(const Composition &s, bool with_audio)
 	p.audio = with_audio;
 	p.identity = s.identity;
 	p.storage_identity = s.storage_identity;
+	p.image_drives = s.image_drives;
 	p.user_disk = s.disk && s.user_disk;
 	return p;
 }
@@ -161,6 +162,7 @@ std::string restore_remote_access(const std::string &path, const Composition &cu
 	if (flags_of(current) == marker.applied) {
 		Composition before = with_identity(marker.before, current.identity);
 		before.storage_identity = current.storage_identity;
+		before.image_drives = current.image_drives;
 		if (auto e = validate(before); !e.empty()) return e;
 		// Kept on failure: turning RustDesk on and off again retries.
 		if (auto e = apply(before); !e.empty()) return e;

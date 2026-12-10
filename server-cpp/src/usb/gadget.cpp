@@ -438,6 +438,10 @@ Composition read_composition(const std::string &dir, const std::string &gadget)
 	s.identity = read_identity(dir);
 	s.storage_identity = read_storage_identity(dir);
 	s.user_disk = disk && gotext::trim_space(read(join(dir, "usb.userdisk")).value_or("")) == user_disk_image;
+	// Absent or not a count: one drive, as S03usbdev reads it.
+	std::string drives = read(join(dir, "usb.image_drives")).value_or("");
+	drives = drives.substr(0, drives.find('\n'));
+	if (drives.size() == 1 && drives[0] >= '2' && drives[0] < '1' + image_drive_limit) s.image_drives = drives[0] - '0';
 	return s;
 }
 
@@ -469,6 +473,7 @@ std::string validate(const Composition &s)
 	auto [in, out] = endpoint_usage(s);
 	if (in > in_endpoint_limit || out > out_endpoint_limit) return "USB endpoint budget exceeded";
 	if (s.user_disk && !s.disk) return "the user disk needs the virtual disk";
+	if (s.image_drives < 1 || s.image_drives > image_drive_limit) return "invalid number of image drives";
 	if (auto e = validate(s.storage_identity); !e.empty()) return e;
 	return validate(s.identity);
 }
@@ -519,6 +524,7 @@ std::string revision(const Composition &s)
 	text += std::format(":{{{} {} {} {}}}", quote(st.vendor), quote(st.image), quote(st.setup), quote(st.user));
 	if (s.printer) text += ":printer";
 	if (s.webcam) text += ":webcam";
+	if (s.image_drives > 1) text += std::format(":drives{}", s.image_drives);
 	unsigned char sum[32];
 	EVP_Digest(text.data(), text.size(), sum, nullptr, EVP_sha256(), nullptr);
 	std::string hex;
@@ -555,8 +561,8 @@ std::string response_json(Composition s, const std::string &role, const std::str
 	                 json_string(id.vendor_id), json_string(id.product_id), json_string(id.manufacturer),
 	                 json_string(id.product), json_string(id.serial_number), json_string(chip_serial),
 	                 b(is_default(s.identity)));
-	j += std::format(R"("userDisk":{},"role":{},"portPower":{}}})", b(s.user_disk), json_string(role),
-	                 json_string(port_power));
+	j += std::format(R"("userDisk":{},"imageDrives":{},"role":{},"portPower":{}}})", b(s.user_disk), s.image_drives,
+	                 json_string(role), json_string(port_power));
 	return j;
 }
 
@@ -566,7 +572,7 @@ const std::vector<std::string> composition_files = [] {
 	std::vector<std::string> v = {"usb.rndis0", "usb.ncm", "usb.disk0", "usb.acm", "usb.audio", "usb.printer", "usb.webcam", "disable_hid",
 	                              "usb.disable_keyboard", "usb.disable_relative", "usb.disable_absolute",
 	                              "usb.vid", "usb.pid", "usb.manufacturer", "usb.product", "usb.serialnumber",
-	                              "usb.userdisk"};
+	                              "usb.userdisk", "usb.image_drives"};
 	v.insert(v.end(), storage_identity_files.begin(), storage_identity_files.end());
 	return v;
 }();
@@ -634,15 +640,17 @@ std::map<std::string, std::optional<std::string>> content_files(const Compositio
 	for (auto &[k, v] : file_values(s.storage_identity)) files[k] = v;
 	files["usb.userdisk"] = std::nullopt;
 	if (s.user_disk) files["usb.userdisk"] = std::string(user_disk_image);
+	files["usb.image_drives"] = std::nullopt;
+	if (s.image_drives > 1) files["usb.image_drives"] = std::to_string(s.image_drives);
 	return files;
 }
 
 } // namespace
 
-std::string CompositionStore::apply(const Composition &current, const Composition &candidate) const
+std::string CompositionStore::apply(const Composition &current, const Composition &candidate, bool rebuild) const
 {
 	if (auto e = validate(candidate); !e.empty()) return e;
-	if (current == candidate) return {};
+	if (current == candidate && !rebuild) return {};
 	// The flags directory comes with the root file system; a root without it gets one here.
 	if (auto e = mkdir_all(boot_dir); !e.empty()) return e;
 	// The legacy script may be a compatibility symlink: snapshot and restore the actual file.
@@ -713,17 +721,26 @@ std::string CompositionStore::apply(const Composition &current, const Compositio
 	return {};
 }
 
-std::string verify_storage_identity_at(const std::string &root, const StorageIdentity &identity, StorageLayout layout)
+std::string verify_storage_identity_at(const std::string &root, const StorageIdentity &identity, int image_drives,
+                                       StorageLayout layout)
 {
 	const char *kinds[] = {"disk", "setup", "user"};
-	for (int n = 0; n < 6; n++) {
+	bool retained_medium = false;
+	for (int n = image_drive_limit + 1; n >= 0; --n) {
 		std::string kind = n < 3 ? kinds[n] : "disk";
 		std::string lun = root + "/functions/mass_storage.disk0/lun." + std::to_string(n);
-		if (layout == StorageLayout::existing && n > 0) {
+		// LUN n >= 3 is drive n - 1. A drive above the count stays while it holds a medium (S03usbdev).
+		if ((layout == StorageLayout::existing && n > 0) || n > image_drives + 1) {
 			struct stat st{};
 			if (::stat(lun.c_str(), &st) != 0) {
-				if (errno == ENOENT) continue;
+				if (errno == ENOENT && (layout == StorageLayout::existing || !retained_medium)) continue;
 				return path_error("stat", lun, errno);
+			}
+			if (layout == StorageLayout::complete && !retained_medium) {
+				std::string file;
+				if (auto e = read_file(lun + "/file", file); !e.empty()) return e;
+				if (gotext::trim_space(file).empty()) return std::format("unexpected empty image LUN {}", n);
+				retained_medium = true; // All lower LUNs must exist for this medium to be visible.
 			}
 		}
 		std::string data;
@@ -763,7 +780,7 @@ std::string verify_composition_at(const std::string &root, const Composition &s,
 			return "USB audio channels do not match the requested composition";
 	}
 	if (s.disk) {
-		if (auto e = verify_storage_identity_at(root, s.storage_identity, layout); !e.empty()) return e;
+		if (auto e = verify_storage_identity_at(root, s.storage_identity, s.image_drives, layout); !e.empty()) return e;
 		// Its removable drive remains present while off, without a backing image.
 		std::string user;
 		std::string user_lun = root + "/functions/mass_storage.disk0/lun.2/file";

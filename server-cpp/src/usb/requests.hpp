@@ -29,6 +29,9 @@ bool bind_role(std::string_view body, std::string &role);
 // {"enabled", "expectedEnabled"}, both required.
 bool bind_flag(std::string_view body, bool &enabled, bool &expected);
 
+// Desired and expected configured counts, plus the optional number of visible drives when confirmed.
+bool bind_image_drives(std::string_view body, int &count, int &expected, std::optional<int> &expected_visible);
+
 // {"mode": text}.
 bool bind_mode(std::string_view body, std::string &mode);
 

@@ -1767,9 +1767,9 @@
           "high": "High speed"
         },
         "power": {
-          "none": "This board does not power the USB port: use a hub with its own power supply, or a device that has one.",
-          "board": "The port is powered from the board’s 5V supply, without a current limit or protection.",
-          "shared": "The only USB-C port of this board is also its power input. As a host, power the board through the 5V pins of its header; the port then powers the device from the same supply, without a current limit or protection."
+          "none": "This board does not supply 5V to the USB port, and a device, even one with its own power supply, connects only with 5V on the port: add it with a USB power injector, or use a powered hub that also feeds 5V to its upstream port.",
+          "board": "On units with the 5V link, the port carries the board’s 5V, without a current limit or protection. Units without it give the port no 5V, and the board cannot tell them apart: if a device is not listed, add 5V with a USB power injector.",
+          "shared": "The only USB-C port of this board is also its power input. As a host, power the board through the 5V pins of its header; on units with the 5V link, the port then carries the same 5V, without a current limit or protection. Units without it give the port no 5V: a device then needs 5V from a USB power injector."
         }
       },
       "compositionMenu": "Composition",

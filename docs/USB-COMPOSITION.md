@@ -33,13 +33,26 @@ ID, port, speed, declared current) and says what the port supplies, which
 depends on the board:
 
 - **NanoKVM PCIe**: nothing. Every power input of the board is behind an
-  ideal diode, so a bus-powered device does not start. Use a hub with its own
-  power supply, or a device that has one.
+  ideal diode.
 - **NanoKVM Cube**: the board's 5 V supply, when the Cube is powered through
-  its power-only port. There is no current limit and no protection on it.
+  its power-only port and has the 5 V link described below. There is no
+  current limit and no protection on it.
 - **NanoKVM Lite**: its one USB-C port is also its power input. As a host,
-  power the board through the 5 V pins of its header; the port then powers
-  the device from the same supply, without a current limit or protection.
+  power the board through the 5 V pins of its header; with the 5 V link the
+  port then carries the same 5 V, without a current limit or protection.
+
+On the Cube and Lite, the port gets the board's 5 V through a 0 Ω resistor,
+R65 on the LicheeRV Nano core board. Some units do not have that link:
+[Sipeed's FAQ](https://wiki.sipeed.com/hardware/en/kvm/NanoKVM/faq.html)
+describes removing it on early Full units against 5 V feeding back into the
+computer. The board cannot sense the port's 5 V, so the page cannot tell
+these units apart.
+
+A device connects only when the port has 5 V, a device with its own power
+supply included: USB lets a device announce itself only while it sees 5 V
+from the host. Without 5 V on the port, add it with a USB power injector. A
+powered hub helps only if it also feeds 5 V to its upstream port, because
+the hub itself waits for 5 V from the host as well.
 
 The kernel carries the USB host core without class drivers: a device shows
 in the list, and a program that talks to it through usbfs (Network UPS

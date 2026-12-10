@@ -1,6 +1,6 @@
 pkgname=nanokvm-exfatprogs1
 pkgver=${PKGVER:-0.1.0}
-pkgrel=0
+pkgrel=1
 pkgdesc="exFAT tools (exfatprogs), built for the C906"
 url="https://github.com/exfatprogs/exfatprogs"
 arch="riscv64"

@@ -1,6 +1,6 @@
 pkgname=nanokvm-musl
 pkgver=${PKGVER:?missing pinned musl version}
-pkgrel=2
+pkgrel=3
 pkgdesc="musl C library with memcpy, memmove, memset and memcmp for the C906"
 url="https://musl.libc.org/"
 arch="riscv64"

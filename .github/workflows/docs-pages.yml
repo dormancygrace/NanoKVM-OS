@@ -1,0 +1,79 @@
+name: Publish documentation
+on:
+  push:
+    branches: [main]
+    paths:
+      - docs/**
+      - docs-site/**
+      - .nvmrc
+      - web/public/nanokvm-os-connection.svg
+      - .github/actions/build-docs/action.yml
+      - .github/workflows/docs-pages.yml
+      - scripts/pages_snapshot.py
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/docs-pages.yml
+      - .github/actions/build-docs/action.yml
+      - scripts/pages_snapshot.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Hold the package publisher's lock from checkout through deployment. Never
+# displace a queued package publication when several documentation edits land.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('docs-pages-check-{0}', github.run_id) || 'apk-repository-pages' }}
+  queue: max
+
+jobs:
+  docs:
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.sha || 'main' }}
+          persist-credentials: false
+      - uses: ./.github/actions/build-docs
+
+  assemble:
+    needs: docs
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      actions: read
+      deployments: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Restore the deployed files outside docs/
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/pages_snapshot.py restore site
+      - uses: actions/download-artifact@v8
+        with:
+          name: docs-site
+          path: site/docs
+      - run: python3 scripts/pages_snapshot.py record site
+      - run: python3 scripts/pages_store.py --check-pages site --signed
+      - uses: actions/upload-pages-artifact@v5
+        if: github.event_name != 'pull_request'
+        with:
+          path: site
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: assemble
+    runs-on: ubuntu-26.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - id: publish
+        uses: actions/deploy-pages@v5

@@ -20,7 +20,7 @@ export function CaptureStatusOverlay({ status }: { status: CaptureStatus | null 
   const need = getVideoMemoryNeed(status);
   const text = need
     ? t('screen.captureStatus.needsVideoMemory', { size: need.size })
-    : t(getCaptureStatusMessageKey(status.result));
+    : t(getCaptureStatusMessageKey(status));
   const isWarning = status.severity === 'warning';
 
   const toneClass = isWarning

@@ -1,6 +1,7 @@
 #include "video/capture_status.hpp"
 
 #include "common/time.hpp"
+#include "video/vision.hpp"
 
 #include <glaze/glaze.hpp>
 
@@ -24,6 +25,7 @@ struct Status {
 	std::optional<int> inputWidth;
 	std::optional<int> inputHeight;
 	std::optional<bool> videoMemory;
+	std::optional<bool> hdmiSignal;
 };
 
 std::map<std::string, Status> latest_by_mode;
@@ -56,7 +58,8 @@ bool same(const Status &a, const Status &b)
 {
 	if (a.ok && b.ok) return true;
 	return a.ok == b.ok && a.result == b.result && a.mode == b.mode && a.inputWidth.value_or(0) == b.inputWidth.value_or(0) &&
-	       a.inputHeight.value_or(0) == b.inputHeight.value_or(0) && a.videoMemory.value_or(false) == b.videoMemory.value_or(false);
+	       a.inputHeight.value_or(0) == b.inputHeight.value_or(0) && a.videoMemory.value_or(false) == b.videoMemory.value_or(false) &&
+	       a.hdmiSignal == b.hdmiSignal;
 }
 
 std::string json(const Status &s)
@@ -72,6 +75,8 @@ void update(const std::string &mode, int result)
 {
 	auto [message, severity] = message_of(result);
 	Status next{result >= 0, result, message, mode, severity, rfc3339nano(WallClock::now())};
+	// A missed frame can also occur with an active input, for example while switching encoders.
+	if (result == -1) next.hdmiSignal = vision::hdmi_signal_active();
 	if (result == -6) {
 		auto [w, h] = rejected_input();
 		if (w > 0) {

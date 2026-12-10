@@ -1,4 +1,4 @@
-import type { CaptureStatus } from './model';
+import { CAPTURE_NO_IMAGE, isHdmiSignalLost, type CaptureStatus } from './model';
 
 // A single failed encode is not a persistent display failure. Keep the last
 // picture while it recovers, but show an outage even if no further status arrives.
@@ -23,7 +23,12 @@ export function createCaptureStatusGate(
         clear();
         visible = false;
         publish(null);
-      } else if ((status.result === -2 || status.result === -3) && !visible) {
+      } else if (
+        !visible &&
+        (status.result === -2 ||
+          status.result === -3 ||
+          (status.result === CAPTURE_NO_IMAGE && !isHdmiSignalLost(status)))
+      ) {
         pending = status;
         if (timer === undefined) {
           timer = schedule(() => {

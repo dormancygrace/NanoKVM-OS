@@ -3,11 +3,11 @@ import { useEffect, useRef, useState } from 'react';
 import { client } from '@/lib/websocket.ts';
 
 import {
-  CAPTURE_NO_HDMI,
   CAPTURE_STATUS_EVENT,
-  CaptureStatus,
+  isHdmiSignalLost,
   parseCaptureStatusMessage,
-  shouldAcceptCaptureStatus
+  shouldAcceptCaptureStatus,
+  type CaptureStatus
 } from './model';
 import { createCaptureStatusGate } from './status-gate';
 
@@ -30,7 +30,7 @@ export function useCaptureStatus(activeVideoMode: string) {
       setDisplay(({ hideVideo }) => ({
         captureStatus,
         // Recovery can report intermediate errors before a successful capture.
-        hideVideo: captureStatus !== null && (hideVideo || captureStatus.result === CAPTURE_NO_HDMI)
+        hideVideo: captureStatus !== null && (hideVideo || isHdmiSignalLost(captureStatus))
       }));
     });
     const unsubscribe = client.on(CAPTURE_STATUS_EVENT, (message) => {

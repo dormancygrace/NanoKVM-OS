@@ -82,6 +82,23 @@ jobs:
           [ "$PR" != true ] || args+=(--no-ingest)
           python3 scripts/pages_store.py --output site "${args[@]}"
 
+      # The documentation site goes under /docs/, beside the repositories; no
+      # device reads it. It is published with the next Pages deployment.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          cache-dependency-path: docs-site/pnpm-lock.yaml
+      - name: Build the documentation site
+        working-directory: docs-site
+        run: |
+          test ! -e ../site/docs
+          pnpm install --frozen-lockfile
+          DOCS_OUT="$GITHUB_WORKSPACE/site/docs" pnpm build
+
       # As a device sees it: published keys verify current or historical indexes,
       # core packages carry trusted signatures; add-ons are authenticated
       # through the signed add-on index, and apk reads/fetches them as a device

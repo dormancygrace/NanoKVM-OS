@@ -48,11 +48,12 @@ describes removing it on early Full units against 5 V feeding back into the
 computer. The board cannot sense the port's 5 V, so the page cannot tell
 these units apart.
 
-A device connects only when the port has 5 V, a device with its own power
-supply included: USB lets a device announce itself only while it sees 5 V
-from the host. Without 5 V on the port, add it with a USB power injector. A
-powered hub helps only if it also feeds 5 V to its upstream port, because
-the hub itself waits for 5 V from the host as well.
+USB 2.0 devices, including self-powered hubs, must see 5 V on upstream
+VBUS before they can signal attachment. If the port lacks 5 V, use a USB
+power injector that passes the data lines through, isolates upstream VBUS
+from its supply, and provides 5 V on the peripheral side. A compliant hub
+never supplies power through its upstream port.
+See the [USB-IF back-voltage test](https://usb.org/sites/default/files/USB-IFTestProc1_3.pdf#page=113).
 
 The kernel carries the USB host core without class drivers: a device shows
 in the list, and a program that talks to it through usbfs (Network UPS

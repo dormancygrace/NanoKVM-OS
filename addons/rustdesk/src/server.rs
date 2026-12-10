@@ -20,6 +20,7 @@ use sha2::{Digest, Sha256};
 use tokio::{
     io::{AsyncRead, AsyncWrite, BufReader},
     net::{TcpListener, TcpStream, UnixStream},
+    signal::unix::{signal, SignalKind},
     sync::{mpsc, watch, OwnedSemaphorePermit, Semaphore},
     task::JoinSet,
     time,
@@ -384,6 +385,12 @@ pub async fn run(config: Config, rustdesk_identity: RustDeskIdentity) -> io::Res
         );
     }
 
+    // The signal streams live for the whole loop: a notification that arrives
+    // while another branch wins a select! round stays in the stream. A stream
+    // created anew in every round loses it, and the daemon then ignores
+    // SIGTERM (tokio has replaced the default action).
+    let mut terminate = signal(SignalKind::terminate())?;
+    let mut interrupt = signal(SignalKind::interrupt())?;
     let _status_guard = crate::status::Guard;
     let mut status_tick = time::interval(Duration::from_secs(2));
     // The status file only feeds the web UI. A failed write must not stop the
@@ -408,10 +415,8 @@ pub async fn run(config: Config, rustdesk_identity: RustDeskIdentity) -> io::Res
                     }
                 }
             }
-            signal = shutdown_signal() => {
-                signal?;
-                break;
-            }
+            _ = terminate.recv() => break,
+            _ = interrupt.recv() => break,
             accepted = listener.accept() => {
                 let (stream, peer) = accepted?;
                 let Some(pending_permit) = limits.try_pending() else {
@@ -1693,20 +1698,6 @@ async fn identity_handshake<S: AsyncRead + AsyncWrite + Unpin>(
         false,
     )
     .map(Some)
-}
-
-#[cfg(unix)]
-async fn shutdown_signal() -> io::Result<()> {
-    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
-    tokio::select! {
-        result = tokio::signal::ctrl_c() => result,
-        _ = terminate.recv() => Ok(()),
-    }
-}
-
-#[cfg(not(unix))]
-async fn shutdown_signal() -> io::Result<()> {
-    tokio::signal::ctrl_c().await
 }
 
 #[cfg(test)]

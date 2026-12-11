@@ -2,6 +2,7 @@ import { ReactNode } from 'react';
 import { Modal } from 'antd';
 
 import { confirmFlow } from '@/lib/confirm-flow.ts';
+import { keepConfirmationLocal } from '@/lib/local-focus.ts';
 
 type ConfirmOptions = {
   title: ReactNode;
@@ -77,6 +78,7 @@ export const confirmAction = ({
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     onCancel: (_close: () => void) => dismiss()
   });
+  keepConfirmationLocal(flow.result);
   return flow.result;
 };
 

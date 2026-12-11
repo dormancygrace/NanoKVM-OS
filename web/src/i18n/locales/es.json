@@ -170,6 +170,12 @@
       "poweredOn": "Encendido",
       "poweredOff": "Apagado",
       "unknown": "Desconocido"
+    },
+    "scenarios": {
+      "streamTitle": "Cámara y transmisión",
+      "rtspOff": "RTSP está desactivado: otros programas no reciben la transmisión.",
+      "moreTitle": "También puede configurar",
+      "moreHide": "Ocultar estas sugerencias"
     }
   },
   "dashboard": {

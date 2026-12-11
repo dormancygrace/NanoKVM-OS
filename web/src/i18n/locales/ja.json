@@ -170,6 +170,12 @@
       "poweredOn": "電源オン",
       "poweredOff": "電源オフ",
       "unknown": "不明"
+    },
+    "scenarios": {
+      "streamTitle": "カメラとストリーム",
+      "rtspOff": "RTSP はオフです。他のプログラムにストリームは配信されません。",
+      "moreTitle": "ほかに設定できる機能",
+      "moreHide": "これらの提案を非表示"
     }
   },
   "dashboard": {

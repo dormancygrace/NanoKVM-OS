@@ -170,6 +170,12 @@
       "poweredOn": "Eingeschaltet",
       "poweredOff": "Ausgeschaltet",
       "unknown": "Unbekannt"
+    },
+    "scenarios": {
+      "streamTitle": "Kamera und Stream",
+      "rtspOff": "RTSP ist aus: Andere Programme erhalten den Stream nicht.",
+      "moreTitle": "Außerdem einrichtbar",
+      "moreHide": "Diese Vorschläge ausblenden"
     }
   },
   "dashboard": {

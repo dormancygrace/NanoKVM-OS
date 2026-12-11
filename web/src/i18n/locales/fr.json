@@ -170,6 +170,12 @@
       "poweredOn": "Allumé",
       "poweredOff": "Éteint",
       "unknown": "Inconnu"
+    },
+    "scenarios": {
+      "streamTitle": "Caméra et flux",
+      "rtspOff": "RTSP est désactivé : les autres programmes ne reçoivent pas le flux.",
+      "moreTitle": "Vous pouvez aussi configurer",
+      "moreHide": "Masquer ces suggestions"
     }
   },
   "dashboard": {

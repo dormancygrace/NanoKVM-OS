@@ -178,8 +178,9 @@ This trials a boot image and userspace together, using the existing U-Boot. The 
 
 **Gaps:**
 - **A kernel that dies before `/init` runs** boots the same image again after the panic reset, a loop that
-  needs a card reader to fix (delete `boot.sd`). The bootloader now boots a one-shot `boot.once`, deleted
-  before it starts, and falls back to `boot.sd` (docs/BOOT.md); the tool does not use it yet.
+  needs a card reader to fix (delete `boot.sd`). The bootloader now boots a one-shot `boot.once` when an
+  empty `boot.arm` requests it, deletes `boot.arm` before the image starts, and falls back to `boot.sd`
+  (docs/BOOT.md); the tool does not use it yet.
 - **Arming keeps `boot.sd.sha256` at the old image.** If the trial image ever boots without demoting
   itself, `activate-kernel` therefore won't take it for a good image and copy it over `boot.prev`.
 - **A kernel-package upgrade inside the trial** runs `activate-kernel`, which writes `boot.sd`. The tool moves

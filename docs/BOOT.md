@@ -10,10 +10,10 @@
    Git hash and a build time instead.
 3. **OpenSBI** (M-mode, see `platform/opensbi/README.md`). It boots without
    a banner (`FW_OPTIONS=0x1`); Linux logs the SBI version.
-4. **U-Boot** (S-mode). It reads `uEnv.txt`. If the boot partition holds a
-   `boot.once`, it loads that image, deletes the file and boots the image
-   (see One-shot image); otherwise, or if any of these steps fails, it loads
-   `boot.sd`, checks its hashes and boots it. If `boot.sd` cannot be read or
+4. **U-Boot** (S-mode). It reads `uEnv.txt`. If the boot partition holds an
+   empty `boot.arm`, it deletes that file and boots `boot.once` (see One-shot
+   image); otherwise, or if any of these steps fails, it loads `boot.sd`,
+   checks its hashes and boots it. If `boot.sd` cannot be read or
    fails its hash check, it tries `boot.prev`, the image the last kernel
    update replaced; if that fails too, it resets the board, so the ROM's UART
    window comes back every few seconds (see Recovery).
@@ -54,16 +54,27 @@ application does not turn into a reboot loop.
 
 ## One-shot image
 
-`boot.once` is a boot image for one boot, for trying a kernel: U-Boot loads
-it into memory, deletes the file from the card, and starts the image only
-when the deletion succeeded. Whatever ends that boot (a panic before
-`/init`, a reset, a power cycle), the next one starts `boot.sd`, which the
-trial never touched. An image that fails its hash check is not started, and
-the file is already gone. When the file cannot be deleted (a write error),
-the image is not started either and `boot.sd` boots; the file then stays on
-the card. Nothing in NanoKVM OS writes `boot.once` yet. A kernel that hangs
-before `/init` without panicking still needs a power cycle: the bootloader
-does not arm the watchdog.
+`boot.once` is a boot image for one boot, for trying a kernel. It is armed
+by a second file, an empty `boot.arm`. When U-Boot finds an empty
+`boot.arm`, it deletes it, and only when the deletion succeeded does it load
+and start `boot.once`. Whatever ends that boot (a panic before `/init`, a
+reset, a power cycle), the next one starts `boot.sd`, which the trial never
+touched. An image that fails its hash check is not started, and the request
+is already used up. When `boot.arm` cannot be deleted (a write error),
+`boot.once` is not started and `boot.sd` boots.
+
+U-Boot never deletes `boot.once` itself. Its FAT driver frees a file's
+clusters before it removes the directory entry, so a power cut in between
+would leave an entry that points at free clusters. An empty file has no
+clusters: deleting `boot.arm` is one write of its directory entry, and a
+power cut leaves the request either still armed or used up. A `boot.arm`
+that is not empty is ignored for the same reason.
+
+Whoever arms a trial writes `boot.once` completely, then creates
+`boot.arm`, and removes `boot.once` from Linux afterwards; without
+`boot.arm` a leftover `boot.once` is never booted. Nothing in NanoKVM OS
+writes these files yet. A kernel that hangs before `/init` without panicking
+still needs a power cycle: the bootloader does not arm the watchdog.
 
 ## What the ROM does
 

@@ -1,4 +1,4 @@
-import { Button, message, Popconfirm } from 'antd';
+import { Button, Popconfirm } from 'antd';
 import { LogOutIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
@@ -26,7 +26,7 @@ export const Logout = () => {
         notifyAuthExpired();
         navigate('/auth/login');
       })
-      .catch(() => message.error(t('settings.account.logoutFailed')));
+      .catch((error) => showRequestError(error, 'settings.account.logoutFailed'));
   }
 
   return (

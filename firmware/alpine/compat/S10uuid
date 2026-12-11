@@ -34,11 +34,11 @@ valid_mac() {
 
 # Factory records use the first four bytes in each eight-byte eFuse slot,
 # with the tail and big-endian CRC in the final slot (CRC-16/CCITT-FALSE).
-crc16() {
-    local crc=65535 octet bit
+crc16() (
+    crc=65535
     for octet in "$@"; do
         crc=$((crc ^ (0x$octet << 8)))
-        for bit in 1 2 3 4 5 6 7 8; do
+        for _bit in 1 2 3 4 5 6 7 8; do
             if [ $((crc & 0x8000)) -ne 0 ]; then
                 crc=$(((crc << 1) ^ 0x1021))
             else
@@ -48,10 +48,11 @@ crc16() {
         done
     done
     printf '%s\n' "$crc"
-}
+)
 
-factory_mac() {
-    local role="$1" bytes mac stored payload= old_crc
+factory_mac() (
+    role=$1
+    payload=''
     [ -f "$NANOKVM_ID_ETC/kvm/factory-macs" ] || return 1
     bytes=$(hexdump -v -s 64 -n 36 -e '1/1 "%02x "' "$NANOKVM_ID_EFUSE" 2>/dev/null) || return 1
     set -- $bytes
@@ -83,7 +84,7 @@ factory_mac() {
     mac="$1:$2:$3:$4:$5:$6"
     valid_mac "$mac" || return 1
     printf '%s\n' "$mac"
-}
+)
 
 case "${1:-}" in
     factory-mac) factory_mac "${2:-}"; exit $? ;;

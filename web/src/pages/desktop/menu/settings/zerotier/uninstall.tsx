@@ -21,7 +21,7 @@ export const Uninstall = ({ onSuccess }: UninstallProps) => {
       cancelText={t('settings.zerotier.cancelBtn')}
       failedText={t('settings.zerotier.error.uninstallFailed')}
       uninstall={api.uninstall}
-      onSuccess={onSuccess}
+      refresh={onSuccess}
     />
   );
 };

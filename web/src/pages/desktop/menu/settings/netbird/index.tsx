@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert } from 'antd';
-import { LoaderCircleIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import * as api from '@/api/extensions/netbird.ts';
+import { Spinner } from '@/components/ui/spinner.tsx';
 
 import { Device } from './device.tsx';
 import { ErrorHelp } from './error-help.tsx';
@@ -73,7 +73,7 @@ export const Netbird = ({ setIsLocked }: NetbirdProps) => {
 
       {isLoading && !status ? (
         <div className="text-fg-muted flex w-full items-center justify-center gap-2">
-          <LoaderCircleIcon className="animate-spin" size={16} />
+          <Spinner />
           <span>{t('settings.netbird.loading')}</span>
         </div>
       ) : (
@@ -98,7 +98,7 @@ export const Netbird = ({ setIsLocked }: NetbirdProps) => {
 
           {isLoading && status && (
             <div className="text-fg-muted flex items-center gap-2 text-sm">
-              <LoaderCircleIcon className="animate-spin" size={16} />
+              <Spinner />
               <span>{t('settings.netbird.loading')}</span>
             </div>
           )}

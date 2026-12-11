@@ -1,5 +1,4 @@
 import { useState, useSyncExternalStore } from 'react';
-import { AppleOutlined, LinuxOutlined, WindowsOutlined } from '@ant-design/icons';
 import { Radio } from 'antd';
 import { useAtomValue, useSetAtom } from 'jotai';
 import { useTranslation } from 'react-i18next';
@@ -10,12 +9,13 @@ import { takeLegacyMacLayout } from '@/lib/localstorage.ts';
 import { showRequestError } from '@/lib/show-request-error.ts';
 import { client } from '@/lib/websocket.ts';
 import { hostOsAtom, keyboardLockAtom, type HostOs } from '@/jotai/keyboard.ts';
+import { AppleIcon, LinuxIcon, WindowsIcon } from '@/components/icons/host-os.tsx';
 import { MenuItem } from '@/components/menu-item.tsx';
 
 const systems = {
-  win: { name: 'Windows', Icon: WindowsOutlined },
-  linux: { name: 'Linux', Icon: LinuxOutlined },
-  mac: { name: 'macOS', Icon: AppleOutlined }
+  win: { name: 'Windows', Icon: WindowsIcon },
+  linux: { name: 'Linux', Icon: LinuxIcon },
+  mac: { name: 'macOS', Icon: AppleIcon }
 };
 const options: HostOs[] = ['win', 'linux', 'mac'];
 
@@ -50,7 +50,7 @@ export function HostOsControl() {
   return (
     <MenuItem
       title={label + ' · ' + name}
-      icon={<Icon className="text-lg" />}
+      icon={<Icon size={18} />}
       onOpenChange={(open) => {
         setKeyboardLock({ source: 'host-os', locked: open });
         if (open) setLegacyMacHint(takeLegacyMacLayout());
@@ -71,7 +71,7 @@ export function HostOsControl() {
               const option = systems[value];
               return (
                 <Radio key={value} value={value}>
-                  <option.Icon className="mr-2" aria-hidden="true" />
+                  <option.Icon size="1em" className="mr-2 inline-block align-[-0.125em]" />
                   {option.name}
                 </Radio>
               );

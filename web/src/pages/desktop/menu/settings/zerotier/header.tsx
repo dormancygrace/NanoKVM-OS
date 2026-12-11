@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { Alert, Popconfirm, Popover } from 'antd';
-import { CircleStopIcon, EllipsisIcon, LoaderCircleIcon, RotateCwIcon } from 'lucide-react';
+import { CircleStopIcon, EllipsisIcon, RotateCwIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import * as api from '@/api/extensions/zerotier.ts';
 import { IconButton } from '@/components/ui/settings.tsx';
+import { Spinner } from '@/components/ui/spinner.tsx';
 
 import { Uninstall } from './uninstall.tsx';
 
@@ -45,7 +46,7 @@ export const Header = ({ state, onSuccess }: HeaderProps) => {
       });
   }
 
-  const spinner = <LoaderCircleIcon className="animate-spin" size={16} />;
+  const spinner = <Spinner />;
 
   return (
     <>

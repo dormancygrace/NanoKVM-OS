@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Button, message, Popconfirm, Select } from 'antd';
+import { Alert, Button, Popconfirm, Select } from 'antd';
 import { useSetAtom } from 'jotai';
 import { useTranslation } from 'react-i18next';
 
 import type { Components, UpdateNotice } from '@/api/updates.ts';
 import { http } from '@/lib/http';
+import { showRequestError } from '@/lib/show-request-error.ts';
 import { pollWhileVisible } from '@/lib/visible-poll.ts';
 import { updateNoticeAtom } from '@/jotai/updates.ts';
 import { SettingRow } from '@/components/ui/settings.tsx';
@@ -75,10 +76,10 @@ export const Updates = () => {
     setBusy(true);
     try {
       const rsp = await http.post(`/api/os/update/${name}`, data);
-      if (rsp.code !== 0) message.error(rsp.msg);
+      if (rsp.code !== 0) showRequestError(rsp);
       await refresh();
-    } catch {
-      message.error(t('settings.updates.requestFailed'));
+    } catch (error) {
+      showRequestError(error, 'settings.updates.requestFailed');
     } finally {
       setBusy(false);
     }

@@ -16,6 +16,7 @@ import {
   providerFields,
   providerMatches
 } from '@/lib/acme.ts';
+import { showRequestError } from '@/lib/show-request-error.ts';
 import { confirmAction } from '@/components/ui/confirm.ts';
 import { SettingRow, StatusBadge } from '@/components/ui/settings.tsx';
 
@@ -135,10 +136,10 @@ export const Acme = ({
         if (okKey) message.success(t(okKey));
         onChange();
       } else {
-        message.error(rsp.msg || t('settings.network.acme.failed'));
+        showRequestError(rsp, 'settings.network.acme.failed');
       }
-    } catch {
-      message.error(t('settings.network.acme.failed'));
+    } catch (error) {
+      showRequestError(error, 'settings.network.acme.failed');
     } finally {
       setBusy(false);
     }
@@ -174,10 +175,10 @@ export const Acme = ({
           )
         );
       } else {
-        message.error(rsp.msg || t('settings.network.acme.failed'));
+        showRequestError(rsp, 'settings.network.acme.failed');
       }
-    } catch {
-      message.error(t('settings.network.acme.failed'));
+    } catch (error) {
+      showRequestError(error, 'settings.network.acme.failed');
     } finally {
       setChecking(false);
     }

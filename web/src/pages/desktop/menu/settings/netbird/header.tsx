@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { Popconfirm, Popover } from 'antd';
-import { CircleStopIcon, EllipsisIcon, LoaderCircleIcon, RotateCwIcon } from 'lucide-react';
+import { CircleStopIcon, EllipsisIcon, RotateCwIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import * as api from '@/api/extensions/netbird.ts';
 import { IconButton } from '@/components/ui/settings.tsx';
+import { Spinner } from '@/components/ui/spinner.tsx';
 
 import { ErrorHelp } from './error-help.tsx';
 import type { State } from './types.ts';
@@ -70,13 +71,7 @@ export const Header = ({ state, onSuccess }: HeaderProps) => {
             <IconButton
               label={t('settings.netbird.restartAction')}
               className="text-success hover:text-success/80"
-              icon={
-                loading === 'restarting' ? (
-                  <LoaderCircleIcon className="animate-spin" size={16} />
-                ) : (
-                  <RotateCwIcon size={16} />
-                )
-              }
+              icon={loading === 'restarting' ? <Spinner /> : <RotateCwIcon size={16} />}
             />
           </Popconfirm>
           <Popconfirm
@@ -91,13 +86,7 @@ export const Header = ({ state, onSuccess }: HeaderProps) => {
             <IconButton
               label={t('settings.netbird.stopAction')}
               className="text-danger hover:text-danger/80"
-              icon={
-                loading === 'stopping' ? (
-                  <LoaderCircleIcon className="animate-spin" size={16} />
-                ) : (
-                  <CircleStopIcon size={16} />
-                )
-              }
+              icon={loading === 'stopping' ? <Spinner /> : <CircleStopIcon size={16} />}
             />
           </Popconfirm>
           <Popover

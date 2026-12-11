@@ -28,6 +28,7 @@ import { useTranslation } from 'react-i18next';
 
 import * as api from '@/api/hid.ts';
 import { getAppliedCapabilities, subscribeCapabilities } from '@/lib/hid-capabilities.ts';
+import { showRequestError } from '@/lib/show-request-error.ts';
 import { hostOsAtom, keyboardLockAtom } from '@/jotai/keyboard.ts';
 import { usbInputAtom } from '@/jotai/usb-input.ts';
 import { confirmAction } from '@/components/ui/confirm.ts';
@@ -108,10 +109,10 @@ export const MediaKeys = () => {
       if (rsp.code === inputOwnerRequiredCode) {
         void message.error(t('keyboard.sequences.notController'));
       } else if (rsp.code !== 0) {
-        void message.error(rsp.msg || t('keyboard.mediaKeys.failed'));
+        showRequestError(rsp, 'keyboard.mediaKeys.failed');
       }
-    } catch {
-      void message.error(t('keyboard.mediaKeys.failed'));
+    } catch (error) {
+      showRequestError(error, 'keyboard.mediaKeys.failed');
     }
     setBusy('');
   }

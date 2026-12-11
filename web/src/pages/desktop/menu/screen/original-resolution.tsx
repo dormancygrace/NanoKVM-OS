@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import {
   Button,
   InputNumber,
@@ -12,7 +11,7 @@ import {
   Typography
 } from 'antd';
 import { useAtom, useSetAtom } from 'jotai';
-import { ScanSearchIcon } from 'lucide-react';
+import { PlusIcon, ScanSearchIcon, Trash2Icon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -253,7 +252,7 @@ export const OriginalResolution = () => {
                       type="text"
                       danger
                       size="small"
-                      icon={<DeleteOutlined />}
+                      icon={<Trash2Icon size={14} />}
                       onMouseDown={(event) => {
                         event.preventDefault();
                         event.stopPropagation();
@@ -294,7 +293,7 @@ export const OriginalResolution = () => {
                         type="text"
                         danger
                         size="small"
-                        icon={<DeleteOutlined />}
+                        icon={<Trash2Icon size={14} />}
                         onMouseDown={(event) => {
                           event.preventDefault();
                           event.stopPropagation();
@@ -314,7 +313,7 @@ export const OriginalResolution = () => {
                 onChange={applyOriginalResolution}
               />
               <Tooltip title={t('screen.controlRegion.addResolution')}>
-                <Button icon={<PlusOutlined />} onClick={() => setIsAddOpen(true)} />
+                <Button icon={<PlusIcon size={16} />} onClick={() => setIsAddOpen(true)} />
               </Tooltip>
             </Space.Compact>
           </>

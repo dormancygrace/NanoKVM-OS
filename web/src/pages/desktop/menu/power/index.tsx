@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Divider, type PopoverProps } from 'antd';
 import clsx from 'clsx';
 import { useAtomValue } from 'jotai';
-import { HardDriveIcon, LoaderCircleIcon, PowerIcon } from 'lucide-react';
+import { HardDriveIcon, PowerIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { subscribeLEDStatus } from '@/lib/led-status.ts';
@@ -10,6 +10,7 @@ import { hostLedStatusVisibleAtom } from '@/jotai/settings.ts';
 import { MenuItem } from '@/components/menu-item.tsx';
 import { MenuTooltip } from '@/components/menu-tooltip.tsx';
 import { MenuTitle } from '@/components/ui/menu.tsx';
+import { Spinner } from '@/components/ui/spinner.tsx';
 
 import { PowerLong } from './power-long.tsx';
 import { PowerShort } from './power-short.tsx';
@@ -55,11 +56,7 @@ export const Power = ({
           : 'hover:text-fg-strong text-fg'
       )}
     >
-      {isLoading ? (
-        <LoaderCircleIcon className="animate-spin" size={18} />
-      ) : (
-        <PowerIcon size={18} />
-      )}
+      {isLoading ? <Spinner size={18} /> : <PowerIcon size={18} />}
     </div>
   );
 

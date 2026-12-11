@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Button, Collapse, message, Modal, Select, Switch } from 'antd';
+import { Alert, Button, Collapse, message, Select, Switch } from 'antd';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -24,6 +24,7 @@ import {
   type VideoCapabilities,
   type VideoDraft
 } from '@/lib/video-model';
+import { confirmAction } from '@/components/ui/confirm.ts';
 
 import { Reset } from '../../screen/reset';
 import { applyVideoDraft, setDeviceTransport } from './apply';
@@ -97,16 +98,7 @@ export const VideoForm = ({
       return;
     applying.current = true;
     const ask = (title: string, content: string, okText: string, cancelText?: string) =>
-      new Promise<boolean>((resolve) =>
-        Modal.confirm({
-          title,
-          content,
-          okText,
-          cancelText,
-          onOk: () => resolve(true),
-          onCancel: () => resolve(false)
-        })
-      );
+      confirmAction({ title, content, okText, cancelText });
     const powerCycle = admin && nextChanges.monitorRewrite && caps.monitor.requiresPowerCycle;
     if (powerCycle) {
       const confirmed = await ask(

@@ -116,7 +116,11 @@ const TemplatePanel = ({
           icon={<EyeIcon size={16} />}
           onClick={() => setPreviewOpen((open) => !open)}
         />
-        <Popconfirm title={t('removeTemplateConfirm')} onConfirm={onRemove}>
+        <Popconfirm
+          title={t('removeTemplateConfirm')}
+          okButtonProps={{ danger: true }}
+          onConfirm={onRemove}
+        >
           <IconButton label={t('removeTemplate')} icon={<Trash2Icon size={16} />} />
         </Popconfirm>
       </div>

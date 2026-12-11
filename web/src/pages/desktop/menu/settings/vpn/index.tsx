@@ -210,6 +210,7 @@ export function WireGuard({ setIsLocked }: { setIsLocked: (locked: boolean) => v
                         />
                         <Popconfirm
                           title={t('vpn.deleteConfirm')}
+                          okButtonProps={{ danger: true }}
                           onConfirm={() => change(p, 'delete')}
                           disabled={busy}
                         >

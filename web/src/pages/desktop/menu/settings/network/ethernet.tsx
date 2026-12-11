@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Button, Checkbox, Input, InputNumber, Modal, Segmented, Switch } from 'antd';
+import { Alert, Button, Checkbox, Input, InputNumber, Segmented, Switch } from 'antd';
 import { CheckIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
@@ -11,6 +11,7 @@ import {
   type NetworkTrialResult
 } from '@/lib/network-trial.ts';
 import { showRequestError } from '@/lib/show-request-error.ts';
+import { confirmAction } from '@/components/ui/confirm.ts';
 import { Panel, SettingRow, SettingsSection, StatusBadge } from '@/components/ui/settings.tsx';
 
 import { IPv6 } from './ipv6.tsx';
@@ -174,12 +175,12 @@ export const Ethernet = () => {
 
   // Without the trial nothing comes back if the settings lose the device.
   function forceSave() {
-    Modal.confirm({
+    void confirmAction({
       title: t('settings.network.ethernet.forceTitle'),
       content: t('settings.network.ethernet.forceContent'),
       okText: t('settings.network.ethernet.forceSave'),
-      okButtonProps: { danger: true },
-      onOk: () => save(true)
+      danger: true,
+      onConfirm: () => save(true)
     });
   }
 

@@ -231,10 +231,13 @@ const DesktopSubmenu = ({
           ref={contentRef}
           onBlur={closeWhenFocusLeaves}
           onKeyDown={(event) => {
+            // The left arrow closes the submenu unless a control inside uses
+            // it itself: a text field, or a slider that has just moved.
             const typing =
               event.target instanceof HTMLInputElement ||
               event.target instanceof HTMLTextAreaElement;
-            if (event.key === 'Escape' || (event.key === 'ArrowLeft' && !typing)) {
+            const leftArrow = event.key === 'ArrowLeft' && !typing && !event.defaultPrevented;
+            if (event.key === 'Escape' || leftArrow) {
               event.preventDefault();
               event.stopPropagation();
               close(true);

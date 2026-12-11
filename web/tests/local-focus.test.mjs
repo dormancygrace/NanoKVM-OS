@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { watchLocalFocus } from '../src/lib/local-focus.ts';
+import { handledByLocalControl, watchLocalFocus } from '../src/lib/local-focus.ts';
 
 // A document reduced to what the watcher uses.
 class FakeDocument extends EventTarget {
@@ -84,4 +84,11 @@ test('nothing is watched after dispose', () => {
   doc.press();
   doc.focus(button);
   assert.equal(focus.active(), false);
+});
+
+test('a key a slider has used is not forwarded; an unused one is', () => {
+  const slider = { closest: (selector) => (selector.includes('[role="slider"]') ? slider : null) };
+  assert.equal(handledByLocalControl({ defaultPrevented: true, target: slider }), true);
+  assert.equal(handledByLocalControl({ defaultPrevented: false, target: slider }), false);
+  assert.equal(handledByLocalControl({ defaultPrevented: true, target: video }), false);
 });

@@ -280,7 +280,7 @@ export const VirtualKeyboard = () => {
           <button
             type="button"
             aria-label={t('settings.close')}
-            className="nanokvm-button-base text-fg-muted hover:text-fg-strong flex size-8 cursor-pointer items-center justify-center rounded hover:bg-neutral-700"
+            className="nanokvm-button-base text-fg-muted hover:text-fg-strong hover:bg-tint/10 flex size-8 cursor-pointer items-center justify-center rounded"
             onClick={closeKeyboard}
           >
             <XIcon size={18} />

@@ -43,9 +43,7 @@ export const WebcamMenu = ({
   return (
     <MenuItem
       title={t('webcam.title')}
-      icon={
-        <WebcamIcon size={22} className={streaming || recording ? 'text-emerald-400' : undefined} />
-      }
+      icon={<WebcamIcon size={22} className={streaming || recording ? 'text-active' : undefined} />}
       content={
         <div className="w-64">
           <div className="flex items-center justify-between gap-4">
@@ -85,7 +83,7 @@ export const WebcamMenu = ({
             </>
           )}
           {wanted && (
-            <div role="status" className="mt-2 text-xs text-neutral-400">
+            <div role="status" className="text-fg-muted mt-2 text-xs">
               <div>
                 {streaming
                   ? t('webcam.streaming', {
@@ -110,12 +108,12 @@ export const WebcamMenu = ({
             </div>
           )}
           {(error || microphone.error) && (
-            <div role="alert" className="mt-1 text-xs text-amber-400">
+            <div role="alert" className="text-warning mt-1 text-xs">
               {error && <div>{t(`webcam.errors.${error}`)}</div>}
               {microphone.error && <div>{t(`microphone.errors.${microphone.error}`)}</div>}
             </div>
           )}
-          <div className="mt-2 text-xs text-neutral-500">{t('webcam.hint')}</div>
+          <div className="text-fg-muted mt-2 text-xs">{t('webcam.hint')}</div>
         </div>
       }
     />

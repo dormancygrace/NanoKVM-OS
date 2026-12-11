@@ -37,7 +37,7 @@ export const Reset = () => {
         <MenuRow
           icon={
             <RefreshCwIcon
-              className={clsx({ 'animate-spin text-blue-500': isResetting })}
+              className={clsx({ 'text-accent animate-spin': isResetting })}
               size={18}
             />
           }

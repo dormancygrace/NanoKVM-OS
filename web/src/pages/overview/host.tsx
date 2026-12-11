@@ -110,8 +110,7 @@ export const HostCard = ({ className }: { className?: string }) => {
   );
 };
 
-const tile =
-  'border-line bg-surface text-fg min-h-13 rounded-xl border px-3.5 hover:bg-neutral-700/50';
+const tile = 'border-line bg-surface text-fg min-h-13 rounded-xl border px-3.5 hover:bg-tint/10';
 
 // What is done to the host without its screen, as buttons with their names:
 // where there is no navigation beside the page to hold them. Each is there

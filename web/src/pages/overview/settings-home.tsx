@@ -64,7 +64,7 @@ const PageList = ({
           type="button"
           disabled={locked}
           className={clsx(
-            'text-fg flex w-full cursor-pointer items-center gap-3 border-0 bg-transparent px-3 text-left text-sm hover:bg-neutral-700/50 disabled:cursor-not-allowed disabled:opacity-50',
+            'text-fg hover:bg-tint/10 flex w-full cursor-pointer items-center gap-3 border-0 bg-transparent px-3 text-left text-sm disabled:cursor-not-allowed disabled:opacity-50',
             card ? 'min-h-12 first:rounded-t-xl last:rounded-b-xl' : 'min-h-9 rounded-lg'
           )}
           onClick={() => onOpen(row.id)}
@@ -130,7 +130,7 @@ export const SettingsHome = ({ frame, group }: { frame: SettingsFrame; group?: s
             key={entry.id}
             type="button"
             disabled={frame.locked}
-            className="border-line bg-surface text-fg flex min-h-16 cursor-pointer items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left hover:bg-neutral-700/50 disabled:cursor-not-allowed disabled:opacity-50"
+            className="border-line bg-surface text-fg hover:bg-tint/10 flex min-h-16 cursor-pointer items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left disabled:cursor-not-allowed disabled:opacity-50"
             onClick={() =>
               entry.isGroup ? navigate(settingsGroupPath(entry.id)) : frame.open(entry.id)
             }

@@ -112,7 +112,7 @@ export const LeaderKey = () => {
           {/* title */}
           <div className="flex flex-col space-y-1">
             <span className="text-lg"> {t('keyboard.leaderKey.title')}</span>
-            <span className="text-xs text-neutral-500">{t('keyboard.leaderKey.desc')}</span>
+            <span className="text-fg-muted text-xs">{t('keyboard.leaderKey.desc')}</span>
           </div>
 
           {/* Document */}
@@ -124,7 +124,7 @@ export const LeaderKey = () => {
               <span>{t('keyboard.leaderKey.howToUse')}</span>
               <div
                 className={clsx(
-                  'transition-300 size-[18px] text-neutral-500 transition',
+                  'transition-300 text-fg-muted size-[18px] transition',
                   isDocCollapsed ? 'rotate-0' : 'rotate-90'
                 )}
               >
@@ -138,10 +138,10 @@ export const LeaderKey = () => {
                   <li>
                     <div className="flex flex-col space-y-2 pr-1">
                       <span className="">{t(`keyboard.leaderKey.${key}.title`)}</span>
-                      <span className="text-sm text-neutral-400">
+                      <span className="text-fg-muted text-sm">
                         {t(`keyboard.leaderKey.${key}.desc1`)}
                       </span>
-                      <span className="text-sm text-neutral-400">
+                      <span className="text-fg-muted text-sm">
                         {t(`keyboard.leaderKey.${key}.desc2`)}
                       </span>
                     </div>
@@ -160,12 +160,12 @@ export const LeaderKey = () => {
           {/* Keyboard recorder */}
           {isLeaderKeyEnable && (
             <div className="flex flex-col space-y-5 rounded-lg bg-neutral-800 px-5 py-5">
-              <span className="text-sm text-neutral-400">{t('keyboard.leaderKey.tip')}</span>
+              <span className="text-fg-muted text-sm">{t('keyboard.leaderKey.tip')}</span>
               <Input
                 value={tempLeaderKey}
                 className="flex-1"
                 placeholder={t('keyboard.leaderKey.placeholder')}
-                prefix={<KeyboardIcon size={16} className="text-neutral-500" />}
+                prefix={<KeyboardIcon size={16} className="text-fg-muted" />}
                 onFocus={() => setIsFocused(true)}
                 onBlur={() => setIsFocused(false)}
               />
@@ -177,8 +177,8 @@ export const LeaderKey = () => {
                     className={clsx(
                       'flex w-28 cursor-pointer items-center justify-center space-x-1 rounded py-1 shadow-lg shadow-neutral-800 outline',
                       key.value === tempLeaderKey
-                        ? 'text-neutral-300 outline-blue-500'
-                        : 'text-neutral-500 outline-neutral-700 hover:shadow-xl hover:outline-neutral-600'
+                        ? 'text-fg outline-accent'
+                        : 'text-fg-muted outline-neutral-700 hover:shadow-xl hover:outline-neutral-600'
                     )}
                     onClick={() => setTempLeaderKey((k) => (k === key.value ? '' : key.value))}
                   >

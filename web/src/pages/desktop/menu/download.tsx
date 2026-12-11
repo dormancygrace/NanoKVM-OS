@@ -50,7 +50,7 @@ function choiceTree(choices: TorrentChoice[]): TreeDataNode[] {
           key,
           title: (
             <span className="flex min-w-0 items-start gap-1.5">
-              <FolderIcon size={14} className="shrink-0 text-amber-400" />
+              <FolderIcon size={14} className="text-warning shrink-0" />
               <span className="min-w-0 break-all" title={parts[i]}>
                 {parts[i]}
               </span>
@@ -66,11 +66,11 @@ function choiceTree(choices: TorrentChoice[]): TreeDataNode[] {
       isLeaf: true,
       title: (
         <span className="flex min-w-0 items-start gap-1.5">
-          <FileIcon size={14} className="shrink-0 text-neutral-400" />
+          <FileIcon size={14} className="text-fg-muted shrink-0" />
           <span className="min-w-0 flex-1 break-all" title={c.path}>
             {parts[parts.length - 1]}
           </span>
-          <span className="shrink-0 text-neutral-400 tabular-nums">{transferBytes(c.size)}</span>
+          <span className="text-fg-muted shrink-0 tabular-nums">{transferBytes(c.size)}</span>
         </span>
       )
     });
@@ -570,7 +570,7 @@ export const DownloadImage = ({
       <Divider style={{ margin: '10px 0 10px 0' }} />
 
       {diskEnabled !== true && (
-        <div className="mb-2 flex flex-wrap items-center gap-2 text-amber-400">
+        <div className="text-warning mb-2 flex flex-wrap items-center gap-2">
           <span>
             {t(
               diskCheckFailed
@@ -593,7 +593,7 @@ export const DownloadImage = ({
       {diskEnabled === true && (
         <fieldset disabled={checkingFile} className="m-0 min-w-0 space-y-2 border-0 p-0">
           <div>
-            <div className="mb-1 text-neutral-500">{t('download.input')}</div>
+            <div className="text-fg-muted mb-1">{t('download.input')}</div>
             <div className="flex items-center gap-1">
               <Input
                 ref={inputRef}
@@ -621,7 +621,7 @@ export const DownloadImage = ({
             </div>
           </div>
           <div>
-            <div className="mb-1 text-neutral-500">{t('download.sha256')}</div>
+            <div className="text-fg-muted mb-1">{t('download.sha256')}</div>
             <Input
               value={sha256sum}
               onChange={handleSha256Change}
@@ -631,15 +631,15 @@ export const DownloadImage = ({
             />
           </div>
           <div>
-            <div className="mb-1 text-neutral-500">{t('download.inputfile')}</div>
+            <div className="text-fg-muted mb-1">{t('download.inputfile')}</div>
             <div className="flex items-center gap-1">
               <div
                 className={clsx(
                   'flex h-10 min-w-0 flex-1 flex-col items-center justify-center rounded-xl border-2 border-solid transition',
-                  isDragging ? 'border-blue-500 bg-neutral-500' : 'border-neutral-600',
+                  isDragging ? 'border-accent bg-neutral-500' : 'border-line',
                   status === 'in_progress'
                     ? 'cursor-not-allowed bg-neutral-700 opacity-50'
-                    : 'cursor-pointer hover:bg-neutral-500'
+                    : 'hover:bg-tint/15 cursor-pointer'
                 )}
                 onDrop={(e) => {
                   if (checkingFile || status === 'in_progress') return; // deaktiviert
@@ -670,7 +670,7 @@ export const DownloadImage = ({
                   document.getElementById('file-upload')?.click();
                 }}
               >
-                <span className="w-full truncate px-2 text-center text-sm text-neutral-100">
+                <span className="text-fg w-full truncate px-2 text-center text-sm">
                   {selectedFile ? selectedFile.name : t('download.uploadbox')}
                 </span>
 
@@ -698,7 +698,7 @@ export const DownloadImage = ({
       )}
       {transferring && (
         <div className="mt-4 space-y-2">
-          <div className="flex items-center justify-between gap-4 text-sm text-neutral-300">
+          <div className="text-fg flex items-center justify-between gap-4 text-sm">
             <span>
               {t(
                 torrentPhaseLabel ??
@@ -736,7 +736,7 @@ export const DownloadImage = ({
                   style={progressStyle}
                 />
               </div>
-              <div className="flex items-center justify-between gap-4 text-xs text-neutral-400 tabular-nums">
+              <div className="text-fg-muted flex items-center justify-between gap-4 text-xs tabular-nums">
                 <span>
                   {progress.bytes === null ? '—' : transferBytes(progress.bytes)}
                   {progress.total ? ` / ${transferBytes(progress.total)}` : ''}
@@ -746,19 +746,19 @@ export const DownloadImage = ({
             </>
           )}
           {peers && choices.length === 0 && (
-            <div className="text-xs text-neutral-400 tabular-nums">
+            <div className="text-fg-muted text-xs tabular-nums">
               {t('download.torrentPeers', { connected: peers.connected, sending: peers.sending })}
               {peers.seeds >= 0 && ` · ${t('download.torrentSeeds', { count: peers.seeds })}`}
             </div>
           )}
           {filename && (
-            <div className="truncate text-xs text-neutral-500" title={filename}>
+            <div className="text-fg-muted truncate text-xs" title={filename}>
               {filename}
             </div>
           )}
           {choices.length > 0 && (
             <div className="space-y-2 pt-1">
-              <div className="text-sm text-neutral-300">{t('download.torrentChoose')}</div>
+              <div className="text-fg text-sm">{t('download.torrentChoose')}</div>
               <Tree
                 checkable
                 blockNode
@@ -779,7 +779,7 @@ export const DownloadImage = ({
                 className="torrent-choices max-h-60 overflow-y-auto bg-transparent text-xs"
               />
               {choiceError && (
-                <div role="alert" className="text-sm wrap-break-word text-red-400">
+                <div role="alert" className="text-danger text-sm wrap-break-word">
                   {choiceError}
                 </div>
               )}
@@ -804,8 +804,8 @@ export const DownloadImage = ({
           className={clsx(
             'max-w-[360px] pt-2 text-sm wrap-break-word',
             status === 'failed' || status === 'checksum_failed' || transferring
-              ? 'text-red-400'
-              : 'text-neutral-300'
+              ? 'text-danger'
+              : 'text-fg'
           )}
         >
           {log}

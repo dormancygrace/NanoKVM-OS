@@ -31,7 +31,7 @@ export const ResetHid = () => {
   return (
     <MenuRow
       icon={
-        <RefreshCwIcon className={clsx({ 'animate-spin text-blue-500': isResetting })} size={18} />
+        <RefreshCwIcon className={clsx({ 'text-accent animate-spin': isResetting })} size={18} />
       }
       onClick={resetHid}
     >

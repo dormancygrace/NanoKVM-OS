@@ -225,7 +225,7 @@ export const FileBrowser = ({
     <section
       className={
         'text-fg border-line flex min-w-0 flex-col gap-3 rounded-sm border-t pt-4' +
-        (dragging ? ' outline-2 outline-offset-4 outline-blue-500 outline-dashed' : '')
+        (dragging ? ' outline-accent outline-2 outline-offset-4 outline-dashed' : '')
       }
       {...dropProps}
     >

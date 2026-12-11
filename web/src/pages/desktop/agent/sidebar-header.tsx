@@ -68,7 +68,7 @@ export const SidebarHeader = ({
           {
             key: 'open-page',
             label: <span className="text-xs">{t('picoclaw.page.open')}</span>,
-            icon: <PanelTopIcon size={14} className="text-neutral-400" />,
+            icon: <PanelTopIcon size={14} className="text-fg-muted" />,
             onClick: () => onOpenPage(),
             disabled: moveDisabled
           }
@@ -77,7 +77,7 @@ export const SidebarHeader = ({
     {
       key: 'model-config',
       label: <span className="text-xs">{t('picoclaw.model.menuLabel')}</span>,
-      icon: <SlidersHorizontalIcon size={14} className="text-neutral-400" />,
+      icon: <SlidersHorizontalIcon size={14} className="text-fg-muted" />,
       onClick: () => onOpenModelConfig?.(),
       disabled: areActionsDisabled || isUninstallingRuntime || !isInstalled
     },
@@ -105,15 +105,13 @@ export const SidebarHeader = ({
             onClick={onClose}
             aria-label={t(standalone ? 'settings.back' : 'menu.collapse')}
             title={t(standalone ? 'settings.back' : 'menu.collapse')}
-            className="hover:!bg-tint/[0.08] flex! items-center! justify-center! !text-neutral-400 hover:!text-neutral-200"
+            className="hover:!bg-tint/[0.08] !text-fg-muted hover:!text-fg flex! items-center! justify-center!"
             icon={
               standalone ? <ArrowLeftIcon size={18} /> : <LayoutSidebarRightCollapse size={18} />
             }
           />
           {standalone && (
-            <span className="truncate text-[13px] font-medium text-neutral-200">
-              {t('picoclaw.title')}
-            </span>
+            <span className="text-fg truncate text-[13px] font-medium">{t('picoclaw.title')}</span>
           )}
         </div>
 
@@ -127,7 +125,7 @@ export const SidebarHeader = ({
               disabled={moveDisabled}
               aria-label={t('picoclaw.page.openScreen')}
               title={t('picoclaw.page.openScreen')}
-              className="hover:!bg-tint/[0.08] flex! items-center! justify-center! !text-neutral-400 hover:!text-neutral-200"
+              className="hover:!bg-tint/[0.08] !text-fg-muted hover:!text-fg flex! items-center! justify-center!"
               icon={<MonitorIcon size={14} />}
             />
           )}
@@ -144,8 +142,8 @@ export const SidebarHeader = ({
                   className={[
                     'flex! items-center! justify-center!',
                     isHistoryOpen
-                      ? '!bg-tint/[0.08] !text-neutral-200'
-                      : 'hover:!bg-tint/[0.08] !text-neutral-400 hover:!text-neutral-200'
+                      ? '!bg-tint/[0.08] !text-fg'
+                      : 'hover:!bg-tint/[0.08] !text-fg-muted hover:!text-fg'
                   ].join(' ')}
                   icon={<HistoryIcon size={14} />}
                 />
@@ -167,7 +165,7 @@ export const SidebarHeader = ({
                   icon={!isUninstallingRuntime ? <EllipsisIcon size={16} /> : undefined}
                   type="text"
                   size="small"
-                  className="hover:!bg-tint/[0.08] flex! items-center! justify-center! !text-neutral-400 hover:!text-neutral-200"
+                  className="hover:!bg-tint/[0.08] !text-fg-muted hover:!text-fg flex! items-center! justify-center!"
                 />
               </Dropdown>
             </>
@@ -186,7 +184,7 @@ export const SidebarHeader = ({
         width={400}
         centered
       >
-        <p className="text-sm text-neutral-400">{t('picoclaw.uninstall.confirmContent')}</p>
+        <p className="text-fg-muted text-sm">{t('picoclaw.uninstall.confirmContent')}</p>
       </Modal>
     </>
   );

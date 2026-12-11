@@ -24,9 +24,9 @@ type GuideItem = {
 const TouchpadArea = ({ children }: { children: JSX.Element }) => {
   const { t } = useTranslation();
   return (
-    <div className="relative h-[96px] overflow-hidden rounded border border-neutral-700 bg-neutral-950">
-      <div className="absolute inset-3 rounded border border-dashed border-neutral-700/80" />
-      <div className="absolute top-2 left-3 text-[10px] tracking-wide text-neutral-500 uppercase">
+    <div className="border-line relative h-[96px] overflow-hidden rounded border bg-neutral-950">
+      <div className="border-line absolute inset-3 rounded border border-dashed" />
+      <div className="text-fg-muted absolute top-2 left-3 text-[10px] tracking-wide uppercase">
         {t('mouse.touchpadGuide.screen')}
       </div>
       {children}
@@ -69,7 +69,7 @@ const DragDiagram = () => (
       <div className="absolute top-[50px] left-[34px] h-0.5 w-[68px] bg-blue-500" />
       <div className="absolute top-[44px] left-[92px] h-3 w-3 rotate-45 border-t-2 border-r-2 border-blue-500" />
       <div className="absolute top-[42px] left-[28px] h-5 w-5 rounded-full bg-blue-500" />
-      <div className="absolute top-[38px] left-[88px] rounded bg-neutral-800 px-1.5 py-0.5 text-[10px] text-blue-200">
+      <div className="text-info absolute top-[38px] left-[88px] rounded bg-neutral-800 px-1.5 py-0.5 text-[10px]">
         L
       </div>
     </>
@@ -122,27 +122,24 @@ export const TouchpadGuide = () => {
         footer={false}
         onCancel={() => setIsModalOpen(false)}
       >
-        <div className="space-y-4 pt-2 text-neutral-200">
-          <div className="rounded border border-neutral-800 bg-neutral-950/70 px-4 py-3 text-sm text-neutral-300">
+        <div className="text-fg space-y-4 pt-2">
+          <div className="border-line text-fg rounded border bg-neutral-950/70 px-4 py-3 text-sm">
             <div className="flex items-start gap-2">
-              <CircleDotIcon className="mt-0.5 shrink-0 text-sky-400" size={16} />
+              <CircleDotIcon className="text-info mt-0.5 shrink-0" size={16} />
               <span>{t('mouse.touchpadGuide.scope')}</span>
             </div>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             {items.map((item) => (
-              <div
-                key={item.key}
-                className="rounded border border-neutral-800 bg-neutral-900/80 p-3"
-              >
-                <div className="mb-2 flex items-center gap-2 text-neutral-100">
-                  <div className="flex h-7 w-7 items-center justify-center rounded bg-neutral-800 text-sky-300">
+              <div key={item.key} className="border-line rounded border bg-neutral-900/80 p-3">
+                <div className="text-fg mb-2 flex items-center gap-2">
+                  <div className="text-info flex h-7 w-7 items-center justify-center rounded bg-neutral-800">
                     {item.icon}
                   </div>
                   <div className="text-sm font-medium">{item.title}</div>
                 </div>
                 {item.diagram}
-                <p className="mt-2 mb-0 text-sm leading-5 text-neutral-400">{item.desc}</p>
+                <p className="text-fg-muted mt-2 mb-0 text-sm leading-5">{item.desc}</p>
               </div>
             ))}
           </div>

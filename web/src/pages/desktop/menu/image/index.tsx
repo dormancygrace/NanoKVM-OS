@@ -202,12 +202,12 @@ export const Image = ({ tooltipPlacement = 'bottom', label = false, className }:
               ? 'flex items-center gap-3 text-sm'
               : 'flex h-[30px] w-[30px] items-center justify-center rounded',
             disabled
-              ? 'cursor-not-allowed text-neutral-600 opacity-45'
+              ? 'text-fg-muted cursor-not-allowed opacity-45'
               : label
-                ? ['cursor-pointer hover:bg-neutral-700/50', isMounted && 'text-blue-500']
+                ? ['hover:bg-tint/10 cursor-pointer', isMounted && 'text-accent']
                 : [
-                    'cursor-pointer hover:bg-neutral-700',
-                    isMounted ? 'text-blue-500' : 'hover:text-fg-strong text-neutral-300'
+                    'hover:bg-tint/10 cursor-pointer',
+                    isMounted ? 'text-accent' : 'hover:text-fg-strong text-fg'
                   ],
             className
           )}
@@ -251,7 +251,7 @@ export const Image = ({ tooltipPlacement = 'bottom', label = false, className }:
                 label: (
                   <span
                     className={
-                      status?.drives[slot] || mountedDrives[slot] ? 'text-blue-500' : undefined
+                      status?.drives[slot] || mountedDrives[slot] ? 'text-accent' : undefined
                     }
                   >
                     {t('image.drive', { number: slot + 1 })}

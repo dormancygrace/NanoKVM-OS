@@ -67,9 +67,7 @@ export const SerialPort = () => {
 
       <Modal open={isModalOpen} title={t('terminal.serial')} footer={null} onCancel={closeModal}>
         <div className="mt-10 flex items-center space-x-[20px]">
-          <div className="flex w-[80px] justify-end text-neutral-400">
-            {t('terminal.serialPort')}
-          </div>
+          <div className="text-fg-muted flex w-[80px] justify-end">{t('terminal.serialPort')}</div>
           <Radio.Group
             aria-label={t('terminal.serialPort')}
             size="large"
@@ -86,7 +84,7 @@ export const SerialPort = () => {
         </div>
 
         <div className="mt-7 flex items-center space-x-[20px]">
-          <div className="flex w-[80px] justify-end text-neutral-400">{t('terminal.baudrate')}</div>
+          <div className="text-fg-muted flex w-[80px] justify-end">{t('terminal.baudrate')}</div>
           <InputNumber
             controls={false}
             min={1}
@@ -96,7 +94,7 @@ export const SerialPort = () => {
         </div>
 
         <div className="mt-7 flex items-center space-x-[20px]">
-          <div className="flex w-[80px] justify-end text-neutral-400">{t('terminal.parity')}</div>
+          <div className="text-fg-muted flex w-[80px] justify-end">{t('terminal.parity')}</div>
           <div className="w-1/2">
             <Select
               defaultValue="none"
@@ -112,9 +110,7 @@ export const SerialPort = () => {
         </div>
 
         <div className="mt-7 flex items-center space-x-[20px]">
-          <div className="flex w-[80px] justify-end text-neutral-400">
-            {t('terminal.flowControl')}
-          </div>
+          <div className="text-fg-muted flex w-[80px] justify-end">{t('terminal.flowControl')}</div>
           <div className="w-1/2">
             <Select
               defaultValue="none"
@@ -130,7 +126,7 @@ export const SerialPort = () => {
         </div>
 
         <div className="mt-7 flex items-center space-x-[20px]">
-          <div className="flex w-[80px] justify-end text-neutral-400">{t('terminal.dataBits')}</div>
+          <div className="text-fg-muted flex w-[80px] justify-end">{t('terminal.dataBits')}</div>
           <div className="w-1/2">
             <Select
               defaultValue={8}
@@ -147,7 +143,7 @@ export const SerialPort = () => {
         </div>
 
         <div className="mt-7 flex items-center space-x-[20px]">
-          <div className="flex w-[80px] justify-end text-neutral-400">{t('terminal.stopBits')}</div>
+          <div className="text-fg-muted flex w-[80px] justify-end">{t('terminal.stopBits')}</div>
           <div className="w-1/2">
             <Select
               defaultValue={1}

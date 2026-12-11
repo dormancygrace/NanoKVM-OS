@@ -22,7 +22,7 @@ export const Control = () => {
       <Button
         type="text"
         aria-label={label}
-        className={enabled ? undefined : '!bg-amber-500/20 !text-amber-300'}
+        className={enabled ? undefined : '!bg-warning/20 !text-warning'}
         onClick={() => client.requestControl(!enabled)}
         icon={enabled ? <UnlockKeyholeIcon size={18} /> : <LockKeyholeIcon size={18} />}
       />
@@ -43,7 +43,7 @@ export const ControlNotice = () => {
   return (
     <div className="fixed top-3 left-1/2 z-900 -translate-x-1/2" role="status">
       <Button
-        className="!border-amber-500/50 !bg-neutral-900/95 !text-amber-200 shadow-lg"
+        className="!border-warning/50 !text-warning !bg-neutral-900/95 shadow-lg"
         icon={<LockKeyholeIcon size={16} />}
         onClick={() => client.requestControl(true)}
       >

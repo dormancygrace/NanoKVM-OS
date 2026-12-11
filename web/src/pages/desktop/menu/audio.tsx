@@ -27,7 +27,7 @@ export const AudioMenu = ({ audio }: { audio: ReturnType<typeof useUsbAudio> }) 
       title={t('audio.title')}
       icon={
         playing && volume > 0 ? (
-          <Volume2Icon size={22} className="text-emerald-400" />
+          <Volume2Icon size={22} className="text-active" />
         ) : (
           <VolumeXIcon size={22} />
         )
@@ -64,12 +64,12 @@ export const AudioMenu = ({ audio }: { audio: ReturnType<typeof useUsbAudio> }) 
             }}
           />
           {playing && (
-            <div role="status" className="text-xs text-neutral-400">
+            <div role="status" className="text-fg-muted text-xs">
               {t(receiving ? 'audio.receiving' : 'audio.waiting')}
             </div>
           )}
           {error && (
-            <div role="alert" className="text-xs text-amber-400">
+            <div role="alert" className="text-warning text-xs">
               {t(`audio.errors.${error}`, { defaultValue: t('audio.failed') })}
             </div>
           )}

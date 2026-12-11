@@ -48,7 +48,7 @@ export const ToolConfirm = () => {
           className="border-tint/[0.12] bg-tint/[0.05] space-y-2 rounded-xl border px-3 py-2.5"
         >
           <div className="flex items-start gap-2">
-            <ShieldQuestionIcon className="mt-0.5 shrink-0 text-amber-500" size={16} />
+            <ShieldQuestionIcon className="text-warning mt-0.5 shrink-0" size={16} />
             <div className="min-w-0 space-y-0.5">
               <div className="text-fg text-sm">{t('picoclaw.confirm.title')}</div>
               <div className="text-fg-muted text-xs break-words">

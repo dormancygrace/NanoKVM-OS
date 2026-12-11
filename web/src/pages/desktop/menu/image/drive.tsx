@@ -137,7 +137,7 @@ export const ImageDrive = ({ drive, isOpen, onMounted, status, onRefresh }: Prop
         <Netboot drive={drive} isOpen={isOpen} onEnabled={onEnabled} />
       </div>
       {netbootEnabled && source !== 'network' && (
-        <span className="text-sm text-neutral-400">{t('image.netboot.inUse')}</span>
+        <span className="text-fg-muted text-sm">{t('image.netboot.inUse')}</span>
       )}
       <div style={{ display: source === 'device' ? undefined : 'none' }}>
         <Divider style={{ margin: '0 0 24px' }} />

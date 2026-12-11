@@ -128,7 +128,7 @@ export const UpdateCard = ({
         <table className="w-full border-collapse text-sm">
           <tbody>
             {upgrades.map((upgrade) => (
-              <tr key={upgrade.name} className="border-t border-neutral-700/60 first:border-t-0">
+              <tr key={upgrade.name} className="border-line border-t first:border-t-0">
                 <td className="py-1.5 pr-3">
                   <div>{componentLabel(t, upgrade.name)}</div>
                   <div className="text-fg-muted text-xs">{upgrade.name}</div>

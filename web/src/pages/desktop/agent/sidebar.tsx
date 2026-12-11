@@ -119,12 +119,12 @@ export const Sidebar = ({
     isGatewayConnected;
   const controlIconClass =
     controlView.severity === 'success'
-      ? 'text-emerald-400'
+      ? 'text-active'
       : controlView.severity === 'warning'
-        ? 'text-amber-400'
+        ? 'text-warning'
         : controlView.severity === 'info'
-          ? 'text-sky-400'
-          : 'text-neutral-400';
+          ? 'text-info'
+          : 'text-fg-muted';
 
   const handleToggleControl = async () => {
     if (isRuntimeMutationPending || isSavingModelConfig || isUninstallingRuntime) {
@@ -178,7 +178,7 @@ export const Sidebar = ({
     runtimeStatus && shouldShowControlStatusBar ? (
       <div className="border-tint/[0.06] flex shrink-0 items-center justify-between gap-3 border-b px-3 py-2.5">
         <div className="min-w-0 text-xs">
-          <div className="flex min-w-0 items-center gap-2 text-neutral-300">
+          <div className="text-fg flex min-w-0 items-center gap-2">
             {controlView.isTransitioning ? (
               <Loader2Icon size={14} className={`shrink-0 animate-spin ${controlIconClass}`} />
             ) : controlView.canDeviceWrite ? (
@@ -188,7 +188,7 @@ export const Sidebar = ({
             )}
             <span className="truncate font-medium">{controlView.label}</span>
           </div>
-          <div className="mt-0.5 line-clamp-2 max-w-[240px] leading-4 text-neutral-500 [[data-agent-page]_&]:max-w-none">
+          <div className="text-fg-muted mt-0.5 line-clamp-2 max-w-[240px] leading-4 [[data-agent-page]_&]:max-w-none">
             {controlView.description}
           </div>
         </div>
@@ -258,8 +258,8 @@ export const Sidebar = ({
         {sidebarMode === 'loading' ? (
           <div className="flex flex-1 flex-col items-center pt-10">
             <div className="flex flex-col items-center gap-3">
-              <Loader2Icon className="animate-spin text-neutral-500" size={22} />
-              <span className="text-xs text-neutral-500">{connectionLabel}</span>
+              <Loader2Icon className="text-fg-muted animate-spin" size={22} />
+              <span className="text-fg-muted text-xs">{connectionLabel}</span>
             </div>
           </div>
         ) : sidebarMode === 'install' ? (
@@ -300,12 +300,12 @@ export const Sidebar = ({
               <div className="flex flex-1 flex-col items-center px-6 pt-10 pb-6 text-center">
                 <div className="flex flex-col items-center gap-4">
                   <div className="border-tint/[0.08] bg-tint/[0.04] mb-5 flex h-12 w-12 items-center justify-center rounded-2xl border">
-                    <WifiOffIcon className="text-amber-400" size={22} />
+                    <WifiOffIcon className="text-warning" size={22} />
                   </div>
                   <div>
-                    <h3 className="mb-1 text-sm font-medium text-neutral-200">{connectionLabel}</h3>
+                    <h3 className="text-fg mb-1 text-sm font-medium">{connectionLabel}</h3>
                     {runtimeError && (
-                      <p className="mt-2 max-w-[280px] text-xs leading-5 wrap-break-word text-red-400">
+                      <p className="text-danger mt-2 max-w-[280px] text-xs leading-5 wrap-break-word">
                         {runtimeError}
                       </p>
                     )}
@@ -316,11 +316,11 @@ export const Sidebar = ({
               <div className="flex flex-1 flex-col items-center px-6 pt-10 pb-6 text-center">
                 <div className="flex flex-col items-center gap-4">
                   <div className="border-tint/[0.08] bg-tint/[0.04] mb-5 flex h-12 w-12 items-center justify-center rounded-2xl border">
-                    <ShieldOffIcon className="text-amber-400" size={22} />
+                    <ShieldOffIcon className="text-warning" size={22} />
                   </div>
                   <div>
-                    <h3 className="mb-1 text-sm font-medium text-neutral-200">{connectionLabel}</h3>
-                    <p className="max-w-[280px] text-xs leading-5 text-neutral-500">
+                    <h3 className="text-fg mb-1 text-sm font-medium">{connectionLabel}</h3>
+                    <p className="text-fg-muted max-w-[280px] text-xs leading-5">
                       {controlView.mode === 'mcp'
                         ? t('picoclaw.connection.runtime.readyBlockedByMCP', {
                             defaultValue:
@@ -339,14 +339,14 @@ export const Sidebar = ({
                 <div className="flex flex-col items-center gap-4">
                   <div className="border-tint/[0.08] bg-tint/[0.04] mb-5 flex h-12 w-12 items-center justify-center rounded-2xl border">
                     {isGatewayConnecting ? (
-                      <Loader2Icon className="animate-spin text-sky-400" size={22} />
+                      <Loader2Icon className="text-info animate-spin" size={22} />
                     ) : (
-                      <WifiOffIcon className="text-amber-400" size={22} />
+                      <WifiOffIcon className="text-warning" size={22} />
                     )}
                   </div>
                   <div>
-                    <h3 className="mb-1 text-sm font-medium text-neutral-200">{connectionLabel}</h3>
-                    <p className="text-xs text-neutral-500">
+                    <h3 className="text-fg mb-1 text-sm font-medium">{connectionLabel}</h3>
+                    <p className="text-fg-muted text-xs">
                       {t('picoclaw.connection.transport.reconnectDescription')}
                     </p>
                   </div>

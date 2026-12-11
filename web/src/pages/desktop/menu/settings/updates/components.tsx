@@ -34,7 +34,7 @@ export const ComponentList = ({ components }: { components?: Components }) => {
       <table className="w-full border-collapse text-sm">
         <tbody>
           {components?.packages.map((component) => (
-            <tr key={component.name} className="border-t border-neutral-700/60 first:border-t-0">
+            <tr key={component.name} className="border-line border-t first:border-t-0">
               <td className="py-1.5 pr-3">
                 <div>{componentLabel(t, component.name)}</div>
                 <div className="text-fg-muted text-xs">{component.name}</div>
@@ -49,11 +49,11 @@ export const ComponentList = ({ components }: { components?: Components }) => {
               </td>
             </tr>
           ))}
-          <tr className="border-t border-neutral-700/60">
+          <tr className="border-line border-t">
             <td className="py-1.5 pr-3">{tr('alpine')}</td>
             <td className="py-1.5 text-right tabular-nums">{components?.alpine || '—'}</td>
           </tr>
-          <tr className="border-t border-neutral-700/60">
+          <tr className="border-line border-t">
             <td className="py-1.5 pr-3">{tr('kernel')}</td>
             <td className="py-1.5 text-right tabular-nums">
               {components?.kernel || '—'}

@@ -36,7 +36,7 @@ export const Tips = () => {
       label: t('image.tips.tfCard'),
       children: (
         <>
-          <p className="pl-5 text-sm text-neutral-400">{t('image.tips.tf1')}</p>
+          <p className="text-fg-muted pl-5 text-sm">{t('image.tips.tf1')}</p>
           <ul className="list-decimal">
             <li>{t('image.tips.tf2')}</li>
             <li>{t('image.tips.tf3')}</li>
@@ -51,7 +51,7 @@ export const Tips = () => {
   return (
     <>
       <div
-        className="flex cursor-pointer items-center space-x-1 text-neutral-500 hover:text-blue-500"
+        className="text-fg-muted hover:text-info flex cursor-pointer items-center space-x-1"
         onClick={() => setIsModalOpen(true)}
       >
         <CircleHelpIcon size={16} />

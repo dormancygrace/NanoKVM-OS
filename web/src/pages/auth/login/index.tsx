@@ -132,7 +132,7 @@ export const Login = (): ReactElement => {
                 placeholder={t('auth.totp.placeholder')}
               />
             </Form.Item>
-            <div className="pb-1 text-red-500">{msg}</div>
+            <div className="text-danger pb-1">{msg}</div>
             <Form.Item>
               <Button type="primary" htmlType="submit" className="w-full" loading={isLoading}>
                 {t('auth.totp.verify')}
@@ -184,7 +184,7 @@ export const Login = (): ReactElement => {
               />
             </Form.Item>
 
-            <div className="pb-1 text-red-500">{msg}</div>
+            <div className="text-danger pb-1">{msg}</div>
 
             <Form.Item>
               <Button type="primary" htmlType="submit" className="w-full" loading={isLoading}>

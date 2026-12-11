@@ -32,7 +32,7 @@ export function LedIndicator({
   return (
     <MenuTooltip title={description}>
       <div
-        className="flex h-[8px] items-center gap-1 px-1 text-[8px] leading-[8px] font-medium text-neutral-400"
+        className="text-fg-muted flex h-[8px] items-center gap-1 px-1 text-[8px] leading-[8px] font-medium"
         aria-label={description}
         role="img"
       >
@@ -44,13 +44,11 @@ export function LedIndicator({
               ? state === 'on'
                 ? onClassName
                 : 'bg-neutral-600'
-              : 'border border-dashed border-neutral-500 text-neutral-300'
+              : 'text-fg border border-dashed border-neutral-500'
           )}
         >
           {known ? (
-            <span
-              className={clsx('sm:hidden', state === 'on' ? onSymbolClassName : 'text-neutral-100')}
-            >
+            <span className={clsx('sm:hidden', state === 'on' ? onSymbolClassName : 'text-fg')}>
               {symbol}
             </span>
           ) : state === 'disabled' ? (

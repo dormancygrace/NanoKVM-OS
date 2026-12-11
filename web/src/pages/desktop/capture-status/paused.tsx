@@ -15,12 +15,12 @@ export function CapturePaused() {
   const busy = useAtomValue(captureBusyAtom);
   const [error, setError] = useState(false);
   return (
-    <div className="theme-dark absolute inset-0 flex items-center justify-center bg-black px-6 text-neutral-300">
+    <div className="theme-dark text-fg absolute inset-0 flex items-center justify-center bg-black px-6">
       <div className="flex max-w-sm flex-col items-center gap-5 text-center">
-        <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-neutral-800 bg-neutral-900/70 text-neutral-400">
+        <div className="border-line text-fg-muted flex h-16 w-16 items-center justify-center rounded-2xl border bg-neutral-900/70">
           <VideoOffIcon size={28} strokeWidth={1.5} aria-hidden="true" />
         </div>
-        <span role="status" className="text-lg font-medium tracking-tight text-neutral-200">
+        <span role="status" className="text-fg text-lg font-medium tracking-tight">
           {t(ready ? 'capture.off' : 'capture.checking')}
         </span>
         {ready && account.role === 'admin' && (
@@ -39,7 +39,7 @@ export function CapturePaused() {
           </Button>
         )}
         {error && (
-          <span role="alert" className="text-red-400">
+          <span role="alert" className="text-danger">
             {t('capture.failed')}
           </span>
         )}

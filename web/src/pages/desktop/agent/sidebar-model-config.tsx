@@ -62,12 +62,10 @@ export const SidebarModelConfig = ({
   return (
     <div className="flex flex-1 flex-col overflow-y-auto px-5 pt-10 pb-8">
       {/* Title */}
-      <div className="mb-1 text-sm font-semibold text-neutral-100">
-        {t('picoclaw.model.requiredTitle')}
-      </div>
-      <div className="mb-5 text-xs leading-5 text-neutral-500">
+      <div className="text-fg mb-1 text-sm font-semibold">{t('picoclaw.model.requiredTitle')}</div>
+      <div className="text-fg-muted mb-5 text-xs leading-5">
         {t('picoclaw.model.requiredDescription')}
-        {modelName && <span className="ml-1 text-neutral-400">{modelName}</span>}
+        {modelName && <span className="text-fg-muted ml-1">{modelName}</span>}
       </div>
 
       {/* Documentation Link */}
@@ -79,42 +77,40 @@ export const SidebarModelConfig = ({
       >
         <div className="flex items-center gap-3">
           <div className="border-tint/[0.08] bg-tint/[0.04] flex h-8 w-8 items-center justify-center rounded-md border">
-            <BookOpenIcon className="text-sky-400" size={14} />
+            <BookOpenIcon className="text-info" size={14} />
           </div>
           <div>
-            <div className="text-xs font-medium text-neutral-300">
+            <div className="text-fg text-xs font-medium">
               {t('picoclaw.model.docsTitle', 'Configuration Guide')}
             </div>
-            <div className="mt-0.5 text-xs text-neutral-400">
+            <div className="text-fg-muted mt-0.5 text-xs">
               {t('picoclaw.model.docsDesc', 'Supported models and protocols')}
             </div>
           </div>
         </div>
         <ExternalLinkIcon
           size={14}
-          className="text-neutral-500 transition-colors group-hover:text-neutral-300"
+          className="text-fg-muted group-hover:text-fg transition-colors"
         />
       </a>
 
       {/* Fields */}
       <div className="space-y-4">
         <div>
-          <label className="mb-1.5 block text-xs text-neutral-500">
+          <label className="text-fg-muted mb-1.5 block text-xs">
             {t('picoclaw.model.modelIdentifier')}
           </label>
           <Input
-            prefix={<CpuIcon size={13} className="text-neutral-500" />}
+            prefix={<CpuIcon size={13} className="text-fg-muted" />}
             placeholder={t('picoclaw.model.modelIdentifierPlaceholder')}
             value={modelIdentifier}
             onChange={(e) => onModelIdentifierChange(e.target.value)}
           />
         </div>
         <div>
-          <label className="mb-1.5 block text-xs text-neutral-500">
-            {t('picoclaw.model.apiKey')}
-          </label>
+          <label className="text-fg-muted mb-1.5 block text-xs">{t('picoclaw.model.apiKey')}</label>
           <Input.Password
-            prefix={<KeyRoundIcon size={13} className="text-neutral-500" />}
+            prefix={<KeyRoundIcon size={13} className="text-fg-muted" />}
             placeholder={t(
               keySet
                 ? 'picoclaw.model.apiKeyKeepPlaceholder'
@@ -127,11 +123,11 @@ export const SidebarModelConfig = ({
           />
         </div>
         <div>
-          <label className="mb-1.5 block text-xs text-neutral-500">
+          <label className="text-fg-muted mb-1.5 block text-xs">
             {t('picoclaw.model.apiBase')}
           </label>
           <Input
-            prefix={<LinkIcon size={13} className="text-neutral-500" />}
+            prefix={<LinkIcon size={13} className="text-fg-muted" />}
             placeholder={t('picoclaw.model.apiBasePlaceholder')}
             value={apiBase}
             onChange={(e) => onApiBaseChange(e.target.value)}

@@ -91,7 +91,7 @@ export const Message = ({ message }: MessageProps) => {
   const { t } = useTranslation();
 
   if (message.kind === 'status') {
-    return <div className="py-1 text-center text-xs text-neutral-500">{message.text}</div>;
+    return <div className="text-fg-muted py-1 text-center text-xs">{message.text}</div>;
   }
 
   if (message.kind === 'error') {
@@ -99,8 +99,8 @@ export const Message = ({ message }: MessageProps) => {
       return null;
     }
     return (
-      <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-200">
-        <MarkdownContent content={message.text} className="wrap-break-word text-red-200/90" />
+      <div className="border-danger/30 bg-danger/10 text-danger rounded-lg border px-3 py-2 text-sm">
+        <MarkdownContent content={message.text} className="text-danger wrap-break-word" />
       </div>
     );
   }
@@ -116,8 +116,8 @@ export const Message = ({ message }: MessageProps) => {
     }
 
     return (
-      <div className="border-tint/8 bg-tint/[0.03] rounded-xl border px-3 py-2 text-xs text-neutral-300">
-        <div className="mb-1 flex items-center gap-2 text-[11px] tracking-wide text-neutral-500 uppercase">
+      <div className="border-tint/8 bg-tint/[0.03] text-fg rounded-xl border px-3 py-2 text-xs">
+        <div className="text-fg-muted mb-1 flex items-center gap-2 text-[11px] tracking-wide uppercase">
           <SparklesIcon size={14} />
           <span>{t('picoclaw.message.toolAction')}</span>
         </div>
@@ -133,8 +133,8 @@ export const Message = ({ message }: MessageProps) => {
     }
 
     return (
-      <div className="rounded-lg border border-sky-400/20 bg-sky-400/10 px-3 py-2 text-sm text-sky-50">
-        <div className="mb-2 flex items-center gap-2 text-xs tracking-wide text-sky-200 uppercase">
+      <div className="border-info/20 bg-info/10 text-fg rounded-lg border px-3 py-2 text-sm">
+        <div className="text-info mb-2 flex items-center gap-2 text-xs tracking-wide uppercase">
           <ImageIcon size={14} />
           <span>{t('picoclaw.message.observation')}</span>
         </div>
@@ -160,7 +160,7 @@ export const Message = ({ message }: MessageProps) => {
     }
 
     return (
-      <div className="border-tint/5 bg-tint/[0.02] rounded-xl border px-3 py-2 text-xs text-neutral-400">
+      <div className="border-tint/5 bg-tint/[0.02] text-fg-muted rounded-xl border px-3 py-2 text-xs">
         <MarkdownContent content={thoughtText} className="wrap-break-word" />
       </div>
     );
@@ -178,7 +178,7 @@ export const Message = ({ message }: MessageProps) => {
       <div
         className={clsx(
           'max-w-[85%] rounded-2xl px-3 py-2 text-sm shadow-sm',
-          isUser ? 'bg-sky-500 text-white' : 'bg-neutral-800 text-neutral-100'
+          isUser ? 'bg-sky-500 text-white' : 'text-fg bg-neutral-800'
         )}
       >
         <MarkdownContent content={messageText} className="wrap-break-word" />

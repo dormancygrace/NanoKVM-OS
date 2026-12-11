@@ -14,7 +14,7 @@ export const OverviewLink = () => {
         to="/overview"
         aria-label={label}
         data-toolbar-control
-        className="hover:text-fg-strong flex h-[30px] w-[30px] items-center justify-center rounded text-neutral-300 hover:bg-neutral-700/80"
+        className="hover:text-fg-strong text-fg hover:bg-tint/10 flex h-[30px] w-[30px] items-center justify-center rounded"
       >
         <LayoutDashboardIcon size={18} />
       </Link>

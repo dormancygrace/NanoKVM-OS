@@ -1,18 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button, Modal } from 'antd';
 import { useSetAtom } from 'jotai';
-import {
-  Loader2Icon,
-  RefreshCwIcon,
-  ShieldCheckIcon,
-  ShieldOffIcon,
-  WifiOffIcon
-} from 'lucide-react';
+import { RefreshCwIcon, ShieldCheckIcon, ShieldOffIcon, WifiOffIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
 
 import { closeGateway } from '@/api/agent-gateway.ts';
 import { agentChatOpenAtom } from '@/jotai/agent.ts';
+import { Spinner } from '@/components/ui/spinner.tsx';
 
 import { handoffOf, handoffState, type Handoff } from './handoff.ts';
 import { MessageInput } from './message-input.tsx';
@@ -180,7 +175,7 @@ export const Sidebar = ({
         <div className="min-w-0 text-xs">
           <div className="text-fg flex min-w-0 items-center gap-2">
             {controlView.isTransitioning ? (
-              <Loader2Icon size={14} className={`shrink-0 animate-spin ${controlIconClass}`} />
+              <Spinner size={14} className={`shrink-0 ${controlIconClass}`} />
             ) : controlView.canDeviceWrite ? (
               <ShieldCheckIcon size={14} className={`shrink-0 ${controlIconClass}`} />
             ) : (
@@ -258,7 +253,7 @@ export const Sidebar = ({
         {sidebarMode === 'loading' ? (
           <div className="flex flex-1 flex-col items-center pt-10">
             <div className="flex flex-col items-center gap-3">
-              <Loader2Icon className="text-fg-muted animate-spin" size={22} />
+              <Spinner className="text-fg-muted" size={22} />
               <span className="text-fg-muted text-xs">{connectionLabel}</span>
             </div>
           </div>
@@ -339,7 +334,7 @@ export const Sidebar = ({
                 <div className="flex flex-col items-center gap-4">
                   <div className="border-tint/[0.08] bg-tint/[0.04] mb-5 flex h-12 w-12 items-center justify-center rounded-2xl border">
                     {isGatewayConnecting ? (
-                      <Loader2Icon className="text-info animate-spin" size={22} />
+                      <Spinner className="text-info" size={22} />
                     ) : (
                       <WifiOffIcon className="text-warning" size={22} />
                     )}

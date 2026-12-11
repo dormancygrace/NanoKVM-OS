@@ -4,6 +4,7 @@ import { useAtomValue } from 'jotai';
 import { useTranslation } from 'react-i18next';
 
 import { updateScreen } from '@/api/vm';
+import { showRequestError } from '@/lib/show-request-error.ts';
 import { monitorTarget, nominalRate } from '@/lib/video-model';
 import { isHdmiEnabledAtom } from '@/jotai/screen';
 import { confirmAction } from '@/components/ui/confirm.ts';
@@ -67,7 +68,7 @@ export const VideoSettings = ({ setIsLocked }: { setIsLocked: (locked: boolean) 
                   onConfirm: async () => {
                     const rsp = await updateScreen('monitor_power_cycle_ack', 1, true);
                     if (rsp.code !== 0) {
-                      message.error(rsp.msg || t('videoSettings.failed'));
+                      showRequestError(rsp, 'videoSettings.failed');
                       throw new Error(rsp.msg);
                     }
                     await refresh();

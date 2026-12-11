@@ -1,6 +1,8 @@
 import { Button } from 'antd';
-import { DownloadIcon, Loader2Icon } from 'lucide-react';
+import { DownloadIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+
+import { Spinner } from '@/components/ui/spinner.tsx';
 
 // The nanokvm-zeroclaw add-on from the NanoKVM repository: one APK transaction, no progress to show.
 type SidebarInstallProps = {
@@ -29,7 +31,7 @@ export const SidebarInstall = ({ disabled, isInstalling, onInstall }: SidebarIns
 
         {isInstalling && (
           <div className="text-fg-muted mt-6 flex items-center justify-center gap-2 text-xs">
-            <Loader2Icon className="text-info animate-spin" size={14} />
+            <Spinner className="text-info" size={14} />
             {t('picoclaw.install.installing')}
           </div>
         )}

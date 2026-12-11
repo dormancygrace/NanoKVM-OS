@@ -4,7 +4,6 @@ import clsx from 'clsx';
 import {
   ArrowBigDownDashIcon,
   ArrowBigUpDashIcon,
-  LoaderCircleIcon,
   PackageIcon,
   PackageSearchIcon,
   Trash2Icon
@@ -14,6 +13,7 @@ import { useTranslation } from 'react-i18next';
 import * as api from '@/api/storage.ts';
 import { showRequestError } from '@/lib/show-request-error.ts';
 import { client } from '@/lib/websocket.ts';
+import { Spinner } from '@/components/ui/spinner.tsx';
 
 const imageUpdatedEvent = 'nanokvm:image-updated';
 
@@ -187,7 +187,7 @@ export const Images = ({
   if (isLoading) {
     return (
       <div className="text-fg-muted flex items-center justify-center space-x-2 py-5">
-        <LoaderCircleIcon className="animate-spin" size={18} />
+        <Spinner size={18} />
         <span className="text-sm">{t('image.loading')}</span>
       </div>
     );
@@ -218,11 +218,7 @@ export const Images = ({
             onClick={() => mountImage(image)}
           >
             <div className="flex h-[24px] w-[24px] items-center justify-center">
-              {mountingImage === image ? (
-                <LoaderCircleIcon className="animate-spin" size={18} />
-              ) : (
-                <PackageIcon size={18} />
-              )}
+              {mountingImage === image ? <Spinner size={18} /> : <PackageIcon size={18} />}
             </div>
 
             <div className="flex-1 truncate">{image.replace(/^.*[\\/]/, '')}</div>
@@ -255,7 +251,7 @@ export const Images = ({
               onClick={(e) => showDeleteModal(e, image)}
             >
               {deletingImage === image ? (
-                <LoaderCircleIcon className="text-danger animate-spin" size={16} />
+                <Spinner className="text-danger" />
               ) : (
                 <Trash2Icon size={16} />
               )}

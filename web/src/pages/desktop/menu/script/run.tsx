@@ -1,9 +1,9 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { LoadingOutlined } from '@ant-design/icons';
-import { Button, Card, Modal, Spin } from 'antd';
+import { Button, Card, Modal } from 'antd';
 import { useTranslation } from 'react-i18next';
 
 import * as api from '@/api/script';
+import { Spinner } from '@/components/ui/spinner.tsx';
 
 import { offerPython } from './python.ts';
 
@@ -65,7 +65,7 @@ export const Run = ({ script, setIsRunning }: RunProps) => {
     >
       {state === 'running' ? (
         <div className="flex h-[300px] items-center justify-center">
-          <Spin indicator={<LoadingOutlined spin />} size="large" />
+          <Spinner size={32} className="text-accent" />
         </div>
       ) : (
         <Card className="h-[600px] overflow-auto font-mono whitespace-pre-line">{log}</Card>

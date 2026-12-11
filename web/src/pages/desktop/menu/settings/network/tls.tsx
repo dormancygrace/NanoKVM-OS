@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 
 import * as acmeApi from '@/api/extensions/acme.ts';
 import * as api from '@/api/vm.ts';
+import { showRequestError } from '@/lib/show-request-error.ts';
 import {
   certificateNames,
   certificateState,
@@ -69,7 +70,7 @@ export const Tls = () => {
     try {
       const rsp = await api.setTLS(enable);
       if (rsp.code !== 0) {
-        message.error(rsp.msg || t('settings.network.tls.failed'));
+        showRequestError(rsp, 'settings.network.tls.failed');
         setIsLoading(false);
         return;
       }
@@ -244,7 +245,7 @@ const Certificate = ({
         onChange(rsp.data as TlsStatus);
         message.success(t('settings.network.tls.certificate.uploaded'));
       } else {
-        message.error(rsp.msg || t('settings.network.tls.certificate.failed'));
+        showRequestError(rsp, 'settings.network.tls.certificate.failed');
       }
     } catch {
       message.error(t('settings.network.tls.certificate.failed'));
@@ -268,7 +269,7 @@ const Certificate = ({
         onChange(rsp.data as TlsStatus);
         message.success(t('settings.network.tls.certificate.removed'));
       } else {
-        message.error(rsp.msg || t('settings.network.tls.certificate.failed'));
+        showRequestError(rsp, 'settings.network.tls.certificate.failed');
       }
     } catch {
       message.error(t('settings.network.tls.certificate.failed'));
@@ -292,7 +293,7 @@ const Certificate = ({
       const rsp = await acmeApi.remove();
       setAcmeKey((key) => key + 1);
       if (rsp.code === 0) message.success(t('settings.network.acme.removed'));
-      else message.error(rsp.msg || t('settings.network.acme.failed'));
+      else showRequestError(rsp, 'settings.network.acme.failed');
       await refresh();
     } catch {
       message.error(t('settings.network.acme.failed'));
@@ -309,7 +310,7 @@ const Certificate = ({
         onChange(rsp.data as TlsStatus);
         message.success(t('settings.network.tls.certificate.reloaded'));
       } else {
-        message.error(rsp.msg || t('settings.network.tls.certificate.failed'));
+        showRequestError(rsp, 'settings.network.tls.certificate.failed');
       }
     } catch {
       message.error(t('settings.network.tls.certificate.failed'));

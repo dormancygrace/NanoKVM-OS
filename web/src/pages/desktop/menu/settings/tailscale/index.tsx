@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert } from 'antd';
-import { LoaderCircleIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import * as api from '@/api/extensions/tailscale.ts';
+import { Spinner } from '@/components/ui/spinner.tsx';
 
 import { Device } from './device.tsx';
 import { Header } from './header.tsx';
@@ -69,7 +69,7 @@ export const Tailscale = ({ setIsLocked }: TailscaleProps) => {
 
       {isLoading ? (
         <div className="text-fg-muted flex w-full items-center justify-center gap-2">
-          <LoaderCircleIcon className="animate-spin" size={16} />
+          <Spinner />
           <span>{t('settings.tailscale.loading')}</span>
         </div>
       ) : (

@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom';
 
 import * as api from '@/api/auth.ts';
 import { notifyAuthExpired } from '@/lib/auth-events.ts';
+import { showRequestError } from '@/lib/show-request-error.ts';
 import { SettingRow } from '@/components/ui/settings.tsx';
 
 export const Logout = () => {
@@ -18,7 +19,7 @@ export const Logout = () => {
         // If the server could not revoke the session it stays valid; say so
         // instead of pretending the user has logged out.
         if (rsp.code !== 0) {
-          message.error(rsp.msg || t('settings.account.logoutFailed'));
+          showRequestError(rsp, 'settings.account.logoutFailed');
           return;
         }
 

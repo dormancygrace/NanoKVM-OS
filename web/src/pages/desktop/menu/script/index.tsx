@@ -1,8 +1,7 @@
 import { ChangeEvent, useRef, useState } from 'react';
-import { UploadOutlined } from '@ant-design/icons';
 import { Button, Divider, Popconfirm, Switch } from 'antd';
 import clsx from 'clsx';
-import { ChevronRightIcon, FileJsonIcon, PowerIcon } from 'lucide-react';
+import { ChevronRightIcon, FileJsonIcon, PowerIcon, UploadIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import * as api from '@/api/script.ts';
@@ -177,7 +176,7 @@ export const Script = () => {
               ghost
               type="primary"
               size="small"
-              icon={<UploadOutlined />}
+              icon={<UploadIcon size={14} />}
               loading={isUploading}
               onClick={selectFile}
             >

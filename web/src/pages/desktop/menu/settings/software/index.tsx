@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 
 import { formatDeviceTime } from '@/lib/date-time.ts';
 import { http } from '@/lib/http';
+import { showRequestError } from '@/lib/show-request-error.ts';
 import { pollWhileVisible } from '@/lib/visible-poll.ts';
 import { timePreferencesAtom } from '@/hooks/useDeviceTime.ts';
 import { Panel } from '@/components/ui/settings.tsx';
@@ -241,7 +242,7 @@ export const Software = () => {
         name
       });
       if (rsp.code === 0) setRemoval({ name, preview: rsp.data.preview });
-      else message.error(rsp.msg);
+      else showRequestError(rsp);
     } catch {
       message.error(t('settings.software.requestFailed'));
     }

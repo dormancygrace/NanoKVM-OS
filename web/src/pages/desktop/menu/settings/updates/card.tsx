@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import { setUpdateNoticeEnabled, type Components, type UpdateNotice } from '@/api/updates.ts';
 import { formatDeviceTime } from '@/lib/date-time.ts';
+import { showRequestError } from '@/lib/show-request-error.ts';
 import { componentLabel, parseUpgrades } from '@/lib/update-components.ts';
 import { formatVersion } from '@/lib/version';
 import { timePreferencesAtom } from '@/hooks/useDeviceTime.ts';
@@ -76,7 +77,7 @@ export const UpdateCard = ({
     setSwitching(true);
     try {
       const rsp = await setUpdateNoticeEnabled(enabled);
-      if (rsp.code !== 0) message.error(rsp.msg);
+      if (rsp.code !== 0) showRequestError(rsp);
       await onChange();
     } catch {
       message.error(tr('requestFailed'));

@@ -1234,6 +1234,15 @@
       "webTitle": "Título web",
       "webTitleDesc": "Personaliza el título de la página web",
       "menuBar": {
+        "preset": {
+          "title": "Botones de la barra",
+          "full": "Todos",
+          "minimal": "Control",
+          "view": "Visualización",
+          "fullDesc": "Todos los botones están en la barra.",
+          "minimalDesc": "La pantalla, la entrada, la imagen de disco y la alimentación están en la barra. El botón Más (…) muestra el resto.",
+          "viewDesc": "La pantalla, la captura, la grabación y el sonido están en la barra. El botón Más (…) muestra el resto. El botón del candado cede el teclado y el ratón."
+        },
         "mode": "Modo de visualización",
         "modeDesc": "Ocultar automáticamente: la barra aparece cuando el ratón llega al borde superior.",
         "modeAuto": "Ocultar automáticamente",
@@ -2954,7 +2963,9 @@
   },
   "menu": {
     "collapse": "Colapsar menú",
-    "expand": "Expandir menú"
+    "expand": "Expandir menú",
+    "more": "Más botones",
+    "less": "Menos botones"
   },
   "sshKeys": {
     "title": "Claves públicas SSH",

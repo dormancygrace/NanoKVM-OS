@@ -539,6 +539,15 @@
       "webTitle": "Název webu",
       "webTitleDesc": "Přizpůsobit si titulek webové stránky",
       "menuBar": {
+        "preset": {
+          "title": "Tlačítka na liště",
+          "full": "Všechna",
+          "minimal": "Ovládání",
+          "view": "Sledování",
+          "fullDesc": "Na liště jsou všechna tlačítka.",
+          "minimalDesc": "Na liště je obrazovka, vstup, obraz disku a napájení. Ostatní zobrazí tlačítko Další (…).",
+          "viewDesc": "Na liště je obrazovka, snímek, nahrávání a zvuk. Ostatní zobrazí tlačítko Další (…). Klávesnici a myš uvolní tlačítko se zámkem."
+        },
         "mode": "Režim zobrazení",
         "modeDesc": "Automaticky skrýt: lišta se objeví, když myš dojede k hornímu okraji.",
         "modeAuto": "Automaticky skrývat",
@@ -2547,7 +2556,9 @@
   },
   "menu": {
     "collapse": "Sbalit nabídku",
-    "expand": "Rozbalit nabídku"
+    "expand": "Rozbalit nabídku",
+    "more": "Další tlačítka",
+    "less": "Méně tlačítek"
   },
   "videoSettings": {
     "powerCycleCancel": "Zrušit",

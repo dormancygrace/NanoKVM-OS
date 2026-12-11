@@ -1234,6 +1234,15 @@
       "webTitle": "网页标题",
       "webTitleDesc": "自定义网站页面标题",
       "menuBar": {
+        "preset": {
+          "title": "工具栏按钮",
+          "full": "全部",
+          "minimal": "控制",
+          "view": "观看",
+          "fullDesc": "所有按钮都在工具栏上。",
+          "minimalDesc": "工具栏上保留屏幕、输入、磁盘镜像和电源。其余按钮通过“更多”(…) 显示。",
+          "viewDesc": "工具栏上保留屏幕、截图、录制和声音。其余按钮通过“更多”(…) 显示。锁形按钮用于交出键盘和鼠标。"
+        },
         "mode": "显示方式",
         "modeDesc": "自动隐藏：鼠标移到顶部边缘时显示菜单栏。",
         "modeAuto": "自动隐藏",
@@ -2952,7 +2961,9 @@
   },
   "menu": {
     "collapse": "收起",
-    "expand": "展开"
+    "expand": "展开",
+    "more": "更多按钮",
+    "less": "收起按钮"
   },
   "sshKeys": {
     "title": "SSH 公钥",

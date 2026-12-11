@@ -1,3 +1,4 @@
+import { isMenuPreset, type MenuPreset } from './menu-presets.ts';
 import type { DirectPlayback } from './video-model.ts';
 
 const LANGUAGE_KEY = 'nano-kvm-language';
@@ -11,6 +12,7 @@ const MOUSE_SCROLL_INTERVAL_KEY = 'nano-kvm-mouse-scroll-interval';
 const KEYBOARD_LANGUAGE_KEY = 'nano-kvm-keyboard-language';
 const MENU_DISABLED_ITEMS_KEY = 'nano-kvm-menu-disabled-items';
 const MENU_AUTO_HIDE_KEY = 'nano-kvm-menu-auto-hide';
+const MENU_PRESET_KEY = 'nano-kvm-menu-preset';
 const THEME_KEY = 'nano-kvm-theme';
 const KEYBOARD_LED_STATUS_VISIBLE_KEY = 'nano-kvm-keyboard-led-status-visible';
 const HOST_LED_STATUS_VISIBLE_KEY = 'nano-kvm-host-led-status-visible';
@@ -124,6 +126,15 @@ export function getMenuDisabledItems(): string[] {
   } catch {
     return [];
   }
+}
+
+export function getMenuPreset(): MenuPreset {
+  const value = localStorage.getItem(MENU_PRESET_KEY);
+  return isMenuPreset(value) ? value : 'full';
+}
+
+export function setMenuPreset(preset: MenuPreset) {
+  localStorage.setItem(MENU_PRESET_KEY, preset);
 }
 
 export function getMenuDisplayMode(): string {

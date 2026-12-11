@@ -1,11 +1,16 @@
 import { atom } from 'jotai';
 
+import { getMenuPreset } from '@/lib/localstorage.ts';
+import type { MenuPreset } from '@/lib/menu-presets.ts';
 import type { Theme } from '@/lib/theme-tokens.ts';
 import { storedThemeSetting, systemTheme, watchSystemTheme } from '@/lib/theme.ts';
 import type { ThemeSetting } from '@/lib/theme.ts';
 
 // menu bar disabled items
 export const menuDisabledItemsAtom = atom<string[]>([]);
+
+// which buttons are on the bar at once, chosen in this browser
+export const menuPresetAtom = atom<MenuPreset>(getMenuPreset());
 
 // track how many submenus are currently open
 export const submenuOpenCountAtom = atom(0);

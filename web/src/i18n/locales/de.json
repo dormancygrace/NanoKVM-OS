@@ -1234,6 +1234,15 @@
       "webTitle": "Web Titel",
       "webTitleDesc": "Passen Sie den Web-Seite Titel an",
       "menuBar": {
+        "preset": {
+          "title": "Schaltflächen in der Leiste",
+          "full": "Alle",
+          "minimal": "Steuerung",
+          "view": "Ansicht",
+          "fullDesc": "Alle Schaltflächen sind in der Leiste.",
+          "minimalDesc": "Bildschirm, Eingabe, Datenträger-Image und Stromversorgung sind in der Leiste. Die Schaltfläche „Mehr“ (…) zeigt den Rest.",
+          "viewDesc": "Bildschirm, Screenshot, Aufnahme und Ton sind in der Leiste. Die Schaltfläche „Mehr“ (…) zeigt den Rest. Die Schloss-Schaltfläche gibt Tastatur und Maus ab."
+        },
         "mode": "Anzeigemodus",
         "modeDesc": "Automatisch ausblenden: Die Leiste erscheint, wenn die Maus den oberen Rand erreicht.",
         "modeAuto": "Automatisch ausblenden",
@@ -2953,7 +2962,9 @@
   },
   "menu": {
     "collapse": "Menu einblenden",
-    "expand": "Menu verbergen"
+    "expand": "Menu verbergen",
+    "more": "Weitere Schaltflächen",
+    "less": "Weniger Schaltflächen"
   },
   "sshKeys": {
     "title": "Öffentliche SSH-Schlüssel",

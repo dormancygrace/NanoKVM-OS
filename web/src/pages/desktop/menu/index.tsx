@@ -288,9 +288,16 @@ export const Menu = () => {
         : [];
 
     // The preset keeps some buttons on the bar; the More button shows the
-    // rest. Those stay mounted while they are not shown: a recording, a
-    // browser ISO or an open dialog belongs to its button.
-    const joined = (prefix: string, primary: boolean) => {
+    // rest. A recording, a browser ISO or an open dialog belongs to its
+    // button, so no button is unmounted by any of this: every one is a keyed
+    // slot of the one list, whatever the preset, and a preset or the More
+    // button only moves the slot along the list and shows or hides it.
+    const slot = (entry: Entry, shown: boolean) => (
+      <div key={`slot-${entry.key}`} className={shown ? 'flex shrink-0 items-center' : 'hidden'}>
+        {entry.node}
+      </div>
+    );
+    const joined = (prefix: string, primary: boolean, shown: boolean) => {
       const nodes: ReactNode[] = [];
       groups
         .map((group) =>
@@ -298,14 +305,14 @@ export const Menu = () => {
         )
         .filter((group) => group.length > 0)
         .forEach((group, index) => {
-          if (index > 0 && !group.every((entry) => entry.quiet))
+          if (shown && index > 0 && !group.every((entry) => entry.quiet))
             nodes.push(renderDivider(variant, `${prefix}-${index}`));
-          nodes.push(...group.map((entry) => entry.node));
+          nodes.push(...group.map((entry) => slot(entry, shown)));
         });
       return nodes;
     };
-    const primary = joined('divider-group', true);
-    const more = joined('divider-more', false);
+    const primary = joined('divider-group', true, true);
+    const more = joined('divider-more', false, moreOpen);
     items.push(...primary);
     if (more.length > 0) {
       const label = t(moreOpen ? 'menu.less' : 'menu.more');
@@ -326,15 +333,7 @@ export const Menu = () => {
             />
           </span>
         </MenuTooltip>,
-        <div
-          key="more"
-          className={clsx(
-            moreOpen ? 'flex items-center *:shrink-0' : 'hidden',
-            variant === 'side' && 'flex-col'
-          )}
-        >
-          {more}
-        </div>
+        ...more
       );
     }
     if (tail.length > 0) {

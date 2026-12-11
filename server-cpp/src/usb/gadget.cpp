@@ -32,8 +32,8 @@ struct Cost {
 };
 // Sorted by name, as Go writes the map.
 const std::vector<std::pair<std::string, Cost>> costs = {
-	{"absolute", {1, 1}}, {"audio", {0, 1}}, {"disk", {1, 1}}, {"hid", {3, 3}},
-	{"keyboard", {1, 1}}, {"network", {2, 1}}, {"printer", {2, 2}}, {"relative", {1, 1}},
+	{"absolute", {1, 0}}, {"audio", {0, 1}}, {"disk", {1, 1}}, {"hid", {3, 1}},
+	{"keyboard", {1, 1}}, {"network", {2, 1}}, {"printer", {2, 2}}, {"relative", {1, 0}},
 	{"serial", {2, 1}}, {"webcam", {2, 0}},
 };
 Cost cost(const std::string &name)

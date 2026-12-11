@@ -146,12 +146,15 @@ The existing MCP and Redfish virtual-media interfaces address Drive 1.
 
 | Preset | Functions | IN / OUT | Gives up |
 | --- | --- | --- | --- |
-| KVM (a new device starts here) | Three HID functions, storage | 4 / 4 | no network adapter on the computer |
-| KVM + network | Three HID functions, network, storage | 6 / 5 | the serial console |
-| KVM + serial console | Three HID functions, ACM, storage (with the helper disk) | 6 / 5 | the USB network |
+| KVM (a new device starts here) | Three HID functions, storage | 4 / 2 | no network adapter on the computer |
+| KVM + network | Three HID functions, network, storage | 6 / 3 | the serial console |
+| KVM + serial console | Three HID functions, ACM, storage (with the helper disk) | 6 / 3 | the USB network |
 | Headless server | ACM, storage (with the helper disk) | 3 / 2 | keyboard and mouse: the console and the helper disk with its script, so the server needs no network |
-| RustDesk | Three HID functions, storage, audio | 4 / 5 | what turning RustDesk on switches to; a second speaker on the computer |
-| Keyboard and mouse only | Three HID functions | 3 / 3 | everything else |
+| RustDesk | Three HID functions, storage, audio | 4 / 3 | what turning RustDesk on switches to; a second speaker on the computer |
+| Keyboard and mouse only | Three HID functions | 3 / 1 | everything else |
+
+The keyboard keeps an interrupt OUT endpoint for lock LED reports. The relative
+and absolute pointers use only IN endpoints.
 
 The budget is 6 IN / 7 OUT, so everything at once (HID + network + storage +
 ACM, 8 IN) does not fit: every preset gives something up, and its description

@@ -33,6 +33,15 @@ device booted from). A damaged `boot.sd` therefore never replaces a good
 keeps the previous kernel, whose modules the update may have removed: booted
 from it, the system starts, but without the drivers that need them.
 
+An update on trial (`firmware/alpine/safe-update`) runs on a root mounted
+with F2FS `checkpoint=disable`, which a reboot rolls back; `/boot` is not
+part of that. While `/run/nanokvm/defer-kernel-activation` exists on such a
+root, `nanokvm-activate-kernel` still checks the board profile, the kernel
+release and its modules, but writes nothing to `/boot`: it records the
+release in `/run/nanokvm/kernel-activation-deferred` and succeeds. The trial
+runs it again once the update is confirmed. On a root with checkpointing
+enabled the flag has no effect.
+
 ## Start without video
 
 The application (`nanokvm-app`), USB HID (`nanokvm-usb`) and the runtime

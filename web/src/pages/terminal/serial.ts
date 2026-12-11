@@ -57,7 +57,10 @@ export function attachSerial(
     if (disposed) return;
     if (fresh === null) return retry();
     if (!fresh && !(await requestRecheck())) {
-      if (!disposed) onEnter = reconnect;
+      if (!disposed) {
+        notice(text.disconnected);
+        onEnter = reconnect;
+      }
       return;
     }
     if (!disposed) connect();
@@ -81,6 +84,7 @@ export function attachSerial(
     socket = ws;
     ws.binaryType = 'arraybuffer';
     ws.onopen = () => {
+      if (socket !== ws) return;
       // Older servers do not send an attach message.
       ready = !resume;
       if (ready && wakeHost) send('\r');
@@ -157,6 +161,7 @@ export function attachSerial(
       window.clearTimeout(retryTimer);
       heartbeat?.dispose();
       socket?.close();
+      socket = null;
       observer.disconnect();
       window.removeEventListener('resize', resize);
       input.dispose();

@@ -12,7 +12,8 @@ export type Branding = {
   customButtonColor?: boolean;
   bannerStyle?: 'default' | 'rainbow';
   // What opens after the sign-in. Unknown until the device has answered.
-  startPage?: 'overview' | 'screen';
+  // auto: the remote console with the capture on, the overview without it.
+  startPage?: 'overview' | 'screen' | 'auto';
 };
 const DEFAULT_BUTTON_COLOR = '#45E9A0';
 export const brandingAtom = atom<Branding>({

@@ -104,6 +104,8 @@ Over the remote screen the settings stay the dialog they were.
 **Settings > Appearance > Start page** chooses what opens after the sign-in,
 for everyone who opens the device:
 
+- **Auto**: the remote console while the capture is on, the overview while it
+  is off. The choice is made each time the device is opened.
 - **Overview**: the page above.
 - **Remote console**: the video at once, with the menu bar over it.
 

@@ -109,7 +109,8 @@ struct ImageMetadata {
 	std::string start_page;
 };
 
-bool valid_start_page(const std::string &p) { return p == "overview" || p == "screen"; }
+// auto: the page decides when it opens, the screen with the capture on and the overview without it.
+bool valid_start_page(const std::string &p) { return p == "overview" || p == "screen" || p == "auto"; }
 
 std::string start_page(const Config &c)
 {
@@ -276,7 +277,7 @@ void add_branding_routes(http::Router &router)
 	router.add("POST", "/api/branding/start-page", auth::guarded([](http::Request &req, http::Response &res) {
 		PageReq r;
 		if (req.body.size() > 1024 || glz::read<glz::opts{.error_on_unknown_keys = false}>(r, req.body) || !valid_start_page(r.page))
-			return api::err(res, -1, "Choose the overview or the screen");
+			return api::err(res, -1, "Choose the overview, the screen or auto");
 		Config c = read_config();
 		c.startPage = r.page;
 		if (!save_config(c)) return api::err(res, -1, "Could not save the start page");

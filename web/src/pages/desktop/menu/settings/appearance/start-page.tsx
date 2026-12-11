@@ -32,11 +32,15 @@ export const StartPage = () => {
   }
 
   return (
-    <SettingRow label={tr('title')} description={tr('description')}>
+    <SettingRow
+      label={tr('title')}
+      description={tr(branding.startPage === 'auto' ? 'autoDescription' : 'description')}
+    >
       <Segmented<Page>
         disabled={busy}
         value={branding.startPage ?? 'screen'}
         options={[
+          { value: 'auto', label: tr('auto') },
           { value: 'overview', label: tr('overview') },
           { value: 'screen', label: tr('screen') }
         ]}

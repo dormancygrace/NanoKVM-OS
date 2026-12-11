@@ -4,6 +4,7 @@ import { useAtom } from 'jotai';
 import { Navigate } from 'react-router-dom';
 
 import { http } from '@/lib/http';
+import type { LiveStatus } from '@/lib/live-poll.ts';
 import type { Branding } from '@/jotai/branding';
 import { brandingAtom } from '@/jotai/branding';
 
@@ -18,10 +19,15 @@ const Loading = () => (
 // What opens after the sign-in is a setting of the device. The remote screen
 // is not mounted before the answer: it would start a video session only to
 // drop it. A device that does not answer opens the screen, as it always did.
+// Set to choose by itself, it opens the overview while the capture is off:
+// there is no screen to show then.
 export const Home = () => {
   const [branding, setBranding] = useAtom(brandingAtom);
   const [failed, setFailed] = useState(false);
   const known = branding.startPage !== undefined;
+  const auto = branding.startPage === 'auto';
+  // with the start page left to the device: whether its capture is on
+  const [capture, setCapture] = useState<boolean>();
 
   useEffect(() => {
     if (known) return;
@@ -39,8 +45,23 @@ export const Home = () => {
     };
   }, [known, setBranding]);
 
+  useEffect(() => {
+    if (!auto) return;
+    let active = true;
+    http
+      .get<LiveStatus>('/api/vm/live-status')
+      // an answer that does not say opens the screen
+      .then((rsp) => active && setCapture(rsp.code !== 0 || rsp.data.hdmi?.enabled !== false))
+      .catch(() => active && setCapture(true));
+    return () => {
+      active = false;
+    };
+  }, [auto]);
+
   if (!known && !failed) return <Loading />;
-  if (branding.startPage === 'overview') return <Navigate to="/overview" replace />;
+  if (auto && capture === undefined) return <Loading />;
+  if (branding.startPage === 'overview' || (auto && capture === false))
+    return <Navigate to="/overview" replace />;
   return (
     <Suspense fallback={<Loading />}>
       <Desktop />

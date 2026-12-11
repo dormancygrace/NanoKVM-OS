@@ -1491,6 +1491,8 @@
       "webTitle": "Web title",
       "webTitleDesc": "Customize the web page title",
       "startPage": {
+        "auto": "Auto",
+        "autoDescription": "Auto: the remote console while the capture is on, the overview while it is off.",
         "title": "Start page",
         "description": "What opens after the sign-in: the overview of the device, or the remote console at once.",
         "overview": "Overview",

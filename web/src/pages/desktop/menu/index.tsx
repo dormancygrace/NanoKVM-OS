@@ -3,12 +3,13 @@ import { useAuth } from '@/contexts/auth.ts';
 import { Button, Divider } from 'antd';
 import clsx from 'clsx';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
-import { ChevronDownIcon, GripVerticalIcon } from 'lucide-react';
+import { ChevronDownIcon, EllipsisIcon, GripVerticalIcon } from 'lucide-react';
 import Draggable, { DraggableData, DraggableEvent } from 'react-draggable';
 import { useTranslation } from 'react-i18next';
 
 import { getRuntimeStatus } from '@/api/agent.ts';
 import { subscribeLiveStatus } from '@/lib/live-status.ts';
+import { isPrimaryMenuItem } from '@/lib/menu-presets.ts';
 import { pollWhileVisible } from '@/lib/visible-poll.ts';
 import { agentChatOpenAtom, agentRuntimeStatusAtom } from '@/jotai/agent.ts';
 import { atxEnabledAtom, atxLocalChange } from '@/jotai/atx.ts';
@@ -18,7 +19,8 @@ import {
   hostLedStatusVisibleAtom,
   keyboardLedStatusVisibleAtom,
   menuCloseSignalAtom,
-  menuDisabledItemsAtom
+  menuDisabledItemsAtom,
+  menuPresetAtom
 } from '@/jotai/settings.ts';
 import { useMenuBounds } from '@/hooks/useMenuBounds.ts';
 import { useMenuVisibility } from '@/hooks/useMenuVisibility.ts';
@@ -28,6 +30,7 @@ import { useUsbInput } from '@/hooks/useUsbInput.ts';
 import { useUsbMicrophone } from '@/hooks/useUsbMicrophone.ts';
 import { useUsbWebcam } from '@/hooks/useUsbWebcam.ts';
 import { MobileMenuItemProvider } from '@/components/menu-item.tsx';
+import { MenuTooltip } from '@/components/menu-tooltip.tsx';
 import { ThemeToggle } from '@/components/theme-toggle.tsx';
 
 import { Control } from '../control.tsx';
@@ -118,6 +121,9 @@ export const Menu = () => {
   const isKeyboardOpen = useAtomValue(isKeyboardOpenAtom);
 
   const menuDisabledItems = useAtomValue(menuDisabledItemsAtom);
+  const menuPreset = useAtomValue(menuPresetAtom);
+  // the buttons the preset keeps off the bar are shown
+  const [moreOpen, setMoreOpen] = useState(false);
   // The power button needs ATX power control on (System > Device). The shared
   // live status follows a change made in another tab or by another admin, and
   // a request that failed is simply answered by the next one.
@@ -204,68 +210,137 @@ export const Menu = () => {
     const tooltipPlacement = variant === 'bottom' ? 'top' : variant === 'side' ? 'left' : 'bottom';
 
     // Only join non-empty groups, including when appearance settings hide tools.
-    const groups: ReactNode[][] = [
+    // quiet: the item may show nothing (no placeholder either), so it takes
+    // no divider of its own.
+    type Entry = { key: string; node: ReactNode; quiet?: boolean };
+    const item = (key: string, node: ReactNode): Entry => ({ key, node });
+    const lazy = (key: string, node: ReactNode, placeholder?: ReactNode): Entry => ({
+      key,
+      node: lazyItem(key, node, placeholder),
+      quiet: placeholder === null
+    });
+    const groups: Entry[][] = [
       [
-        <Screen key="screen" />,
-        <Screenshot key="screenshot" />,
-        ...(isAdmin ? [lazyItem('screen-text', <ScreenText />, null)] : []),
-        ...(isEnabled('recorder') ? [<Recorder key="recorder" />] : [])
+        item('screen', <Screen key="screen" />),
+        item('screenshot', <Screenshot key="screenshot" />),
+        ...(isAdmin ? [lazy('screen-text', <ScreenText />, null)] : []),
+        ...(isEnabled('recorder') ? [item('recorder', <Recorder key="recorder" />)] : [])
       ],
       [
-        ...(audio.available ? [<AudioMenu key="audio" audio={audio} />] : []),
+        ...(audio.available ? [item('audio', <AudioMenu key="audio" audio={audio} />)] : []),
         ...(isAdmin && webcam.available
-          ? [<WebcamMenu key="webcam" webcam={webcam} microphone={microphone} />]
+          ? [item('webcam', <WebcamMenu key="webcam" webcam={webcam} microphone={microphone} />)]
           : [])
       ],
       [
-        ...(usbInput.available ? [<Control key="control" />, <HostOsControl key="host-os" />] : []),
+        ...(usbInput.available
+          ? [
+              item('control', <Control key="control" />),
+              item('host-os', <HostOsControl key="host-os" />)
+            ]
+          : []),
         ...(captureEnabled && usbInput.keyboard && isEnabled('keyboard')
-          ? [<Keyboard key="keyboard" quickAccess={responsiveDevice.isTouchLikeDevice} />]
+          ? [
+              item(
+                'keyboard',
+                <Keyboard key="keyboard" quickAccess={responsiveDevice.isTouchLikeDevice} />
+              )
+            ]
           : []),
         ...(captureEnabled && usbInput.keyboard && isEnabled('ctrl-alt-del')
-          ? [<CtrlAltDel key="ctrl-alt-del" />]
+          ? [item('ctrl-alt-del', <CtrlAltDel key="ctrl-alt-del" />)]
           : []),
         ...(captureEnabled && (usbInput.absolute || usbInput.relative) && isEnabled('mouse')
-          ? [<Mouse key="mouse" />]
+          ? [item('mouse', <Mouse key="mouse" />)]
           : [])
       ],
       isAdmin
         ? [
-            lazyItem('usb', <UsbMenu />),
+            lazy('usb', <UsbMenu />),
             ...(isEnabled('image')
-              ? [lazyItem('image', <Image tooltipPlacement={tooltipPlacement} />, null)]
+              ? [lazy('image', <Image tooltipPlacement={tooltipPlacement} />, null)]
               : [])
           ]
         : [],
       isAdmin
         ? [
-            ...(isEnabled('terminal') ? [lazyItem('terminal', <Terminal />)] : []),
-            ...(isEnabled('script') ? [lazyItem('script', <Script />)] : []),
+            ...(isEnabled('terminal') ? [lazy('terminal', <Terminal />)] : []),
+            ...(isEnabled('script') ? [lazy('script', <Script />)] : []),
             ...(agentStatus?.installed === true && isEnabled('picoclaw')
-              ? [lazyItem('picoclaw', <Agent tooltipPlacement={tooltipPlacement} />)]
+              ? [lazy('picoclaw', <Agent tooltipPlacement={tooltipPlacement} />)]
               : [])
           ]
         : [],
       [
-        ...(isEnabled('wol') ? [<Wol key="wol" />] : []),
+        ...(isEnabled('wol') ? [item('wol', <Wol key="wol" />)] : []),
         ...(atxEnabled && isEnabled('power')
-          ? [<Power key="power" vertical={variant === 'side'} />]
+          ? [item('power', <Power key="power" vertical={variant === 'side'} />)]
           : [])
-      ],
+      ]
+    ];
+    // A phone's bar ends with what the desktop bar has beside its items.
+    const tail: ReactNode[] =
       variant !== 'desktop'
         ? [
             ...(isEnabled('theme') ? [<ThemeToggle key="theme" bar />] : []),
             <Settings key="settings" tooltipPlacement={tooltipPlacement} />
           ]
-        : []
-    ];
+        : [];
 
-    groups
-      .filter((group) => group.length > 0)
-      .forEach((group, index) => {
-        if (index > 0) items.push(renderDivider(variant, `divider-group-${index}`));
-        items.push(...group);
-      });
+    // The preset keeps some buttons on the bar; the More button shows the
+    // rest. Those stay mounted while they are not shown: a recording, a
+    // browser ISO or an open dialog belongs to its button.
+    const joined = (prefix: string, primary: boolean) => {
+      const nodes: ReactNode[] = [];
+      groups
+        .map((group) =>
+          group.filter((entry) => isPrimaryMenuItem(menuPreset, entry.key) === primary)
+        )
+        .filter((group) => group.length > 0)
+        .forEach((group, index) => {
+          if (index > 0 && !group.every((entry) => entry.quiet))
+            nodes.push(renderDivider(variant, `${prefix}-${index}`));
+          nodes.push(...group.map((entry) => entry.node));
+        });
+      return nodes;
+    };
+    const primary = joined('divider-group', true);
+    const more = joined('divider-more', false);
+    items.push(...primary);
+    if (more.length > 0) {
+      const label = t(moreOpen ? 'menu.less' : 'menu.more');
+      if (primary.length > 0) items.push(renderDivider(variant, 'divider-more-button'));
+      items.push(
+        <MenuTooltip key="more-button" title={label} placement={tooltipPlacement}>
+          <span className="flex shrink-0">
+            <Button
+              type="text"
+              aria-label={label}
+              aria-expanded={moreOpen}
+              className={clsx(
+                'flex! h-[30px]! w-[30px]! min-w-[30px]! items-center! justify-center! !p-0 [&_.ant-btn-icon]:flex! [&_.ant-btn-icon]:items-center! [&_svg]:block',
+                moreOpen ? '!text-info' : 'hover:!text-fg-strong !text-neutral-300'
+              )}
+              onClick={() => setMoreOpen((open) => !open)}
+              icon={<EllipsisIcon size={19} strokeWidth={1.7} />}
+            />
+          </span>
+        </MenuTooltip>,
+        <div
+          key="more"
+          className={clsx(
+            moreOpen ? 'flex items-center *:shrink-0' : 'hidden',
+            variant === 'side' && 'flex-col'
+          )}
+        >
+          {more}
+        </div>
+      );
+    }
+    if (tail.length > 0) {
+      if (items.length > 0) items.push(renderDivider(variant, 'divider-tail'));
+      items.push(...tail);
+    }
     // Pointer preferences must still initialize when its toolbar button is hidden.
     if (captureEnabled && (!isEnabled('mouse') || !(usbInput.absolute || usbInput.relative)))
       items.push(<Mouse key="mouse" hidden />);

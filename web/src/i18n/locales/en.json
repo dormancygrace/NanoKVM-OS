@@ -1505,6 +1505,15 @@
       "toLight": "Light theme",
       "toDark": "Dark theme",
       "menuBar": {
+        "preset": {
+          "title": "Buttons on the bar",
+          "full": "All",
+          "minimal": "Control",
+          "view": "Viewing",
+          "fullDesc": "Every button is on the bar.",
+          "minimalDesc": "The screen, the input, the disk image and the power are on the bar. The More button (…) shows the rest.",
+          "viewDesc": "The screen, the screenshot, the recording and the sound are on the bar. The More button (…) shows the rest. The lock button gives the keyboard and the mouse up."
+        },
         "mode": "Display mode",
         "modeDesc": "Auto hide: the bar appears when the mouse reaches the top edge.",
         "modeAuto": "Auto hide",
@@ -3489,7 +3498,9 @@
   },
   "menu": {
     "collapse": "Collapse menu",
-    "expand": "Expand menu"
+    "expand": "Expand menu",
+    "more": "More buttons",
+    "less": "Fewer buttons"
   },
   "sshKeys": {
     "title": "SSH public keys",

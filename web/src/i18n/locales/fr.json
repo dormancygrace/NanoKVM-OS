@@ -1228,6 +1228,15 @@
       "webTitle": "Titre Web",
       "webTitleDesc": "Personnaliser le titre de la page Web",
       "menuBar": {
+        "preset": {
+          "title": "Boutons de la barre",
+          "full": "Tous",
+          "minimal": "Contrôle",
+          "view": "Visualisation",
+          "fullDesc": "Tous les boutons sont dans la barre.",
+          "minimalDesc": "L'écran, la saisie, l'image disque et l'alimentation sont dans la barre. Le bouton Plus (…) affiche le reste.",
+          "viewDesc": "L'écran, la capture, l'enregistrement et le son sont dans la barre. Le bouton Plus (…) affiche le reste. Le bouton au cadenas cède le clavier et la souris."
+        },
         "mode": "Mode d'affichage",
         "modeDesc": "Masquage auto : la barre apparaît quand la souris atteint le bord supérieur.",
         "modeAuto": "Masquer automatiquement",
@@ -2948,7 +2957,9 @@
   },
   "menu": {
     "collapse": "Réduire le menu",
-    "expand": "Développer le menu"
+    "expand": "Développer le menu",
+    "more": "Plus de boutons",
+    "less": "Moins de boutons"
   },
   "sshKeys": {
     "title": "Clés publiques SSH",

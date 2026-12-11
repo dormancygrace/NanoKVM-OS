@@ -10,6 +10,7 @@ import { KeyboardLedStatusSetting } from './keyboard-led-status.tsx';
 import { Language } from './language.tsx';
 import { MenuIcons } from './menu-icons.tsx';
 import { MenuMode } from './menu-mode.tsx';
+import { MenuPresetSetting } from './menu-preset.tsx';
 import { StartPage } from './start-page.tsx';
 import { Theme } from './theme.tsx';
 import { WebTitle } from './web-title.tsx';
@@ -29,6 +30,7 @@ export const Appearance = () => {
         <Language />
         <Theme />
         <MenuMode />
+        <MenuPresetSetting />
         <KeyboardLedStatusSetting />
         <HostLedStatusSetting />
         <MenuIcons />

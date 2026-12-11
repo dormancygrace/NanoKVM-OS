@@ -20,6 +20,7 @@ import { atxEnabledAtom, atxLocalChange } from '@/jotai/atx.ts';
 import { brandingAtom, brandingFavicon } from '@/jotai/branding';
 import { settingsRequestAtom, webTitleAtom } from '@/jotai/settings.ts';
 import { useMediaQuery } from '@/hooks/useMediaQuery.ts';
+import { useScenarios, type Scenarios } from '@/hooks/useScenarios.ts';
 import { Head } from '@/components/head.tsx';
 import { ThemeToggle } from '@/components/theme-toggle.tsx';
 import { Power } from '@/pages/desktop/menu/power';
@@ -34,6 +35,7 @@ import {
 
 import { HostActions, HostCard, HostState } from './host.tsx';
 import { cameFrom, cameFromOf, settingsGroupPath, settingsPath, wayOf } from './paths.ts';
+import { ScenarioCards, Suggestions } from './scenarios.tsx';
 import { ScreenPreview } from './screen-preview.tsx';
 import { SearchField, SearchResults, SettingsHome } from './settings-home.tsx';
 import { Sidebar } from './sidebar.tsx';
@@ -48,12 +50,14 @@ const Overview = ({
   view,
   admin,
   locked,
+  scenarios,
   open
 }: {
   wide: boolean;
   view: View;
   admin: boolean;
   locked: boolean;
+  scenarios: Scenarios;
   open: (tab: string) => void;
 }) => {
   const { t } = useTranslation();
@@ -77,9 +81,14 @@ const Overview = ({
           )}
           {!wide && <HostActions admin={admin} locked={locked} />}
           <HostCard className="w-full md:w-[380px]" />
+          <ScenarioCards scenarios={scenarios} locked={locked} className="w-full md:w-[380px]" />
         </div>
       )}
-      {(wide || view === 'status') && <Dashboard navigate={open} caption={false} />}
+      {admin && (wide || view === 'overview') && (
+        <Suggestions scenarios={scenarios} locked={locked} />
+      )}
+      {/* The UPS has its card above; a narrow window has it on the other tab. */}
+      {(wide || view === 'status') && <Dashboard navigate={open} caption={false} ups={false} />}
     </div>
   );
 };
@@ -100,6 +109,7 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
   const webTitle = useAtomValue(webTitleAtom);
   const atx = useAtomValue(atxEnabledAtom) === true;
   const [query, setQuery] = useState('');
+  const scenarios = useScenarios(admin);
   const scroll = useRef<HTMLElement>(null);
 
   const view: View = pathname.startsWith('/settings')
@@ -194,6 +204,7 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
           active={active}
           overview={view !== 'settings'}
           admin={admin}
+          scenarios={scenarios}
           query={query}
           onQuery={setQuery}
           onOpen={openFound}
@@ -232,7 +243,14 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
         )}
         <main ref={scroll} className="min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
           {view !== 'settings' && (
-            <Overview wide={wide} view={view} admin={admin} locked={locked} open={frame.open} />
+            <Overview
+              wide={wide}
+              view={view}
+              admin={admin}
+              locked={locked}
+              scenarios={scenarios}
+              open={frame.open}
+            />
           )}
           {view === 'settings' && !page && (
             <div className="flex flex-col gap-4">

@@ -2716,6 +2716,12 @@
       "poweredOn": "Zapnutý",
       "poweredOff": "Vypnutý",
       "unknown": "Neznámý"
+    },
+    "scenarios": {
+      "streamTitle": "Kamera a stream",
+      "rtspOff": "RTSP je vypnuté: ostatní programy stream nedostávají.",
+      "moreTitle": "Dále lze nastavit",
+      "moreHide": "Skrýt tyto návrhy"
     }
   },
   "dashboard": {

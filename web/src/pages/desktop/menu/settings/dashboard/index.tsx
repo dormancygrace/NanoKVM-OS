@@ -157,13 +157,16 @@ async function read<T>(url: string): Promise<T> {
 }
 
 // caption: the line saying that the values are live. The overview, whose
-// whole page they are, leaves it out.
+// whole page they are, leaves it out. ups: the panel of the UPS; the overview
+// shows the UPS as a card of its own.
 export const Dashboard = ({
   navigate,
-  caption = true
+  caption = true,
+  ups = true
 }: {
   navigate: (tab: string) => void;
   caption?: boolean;
+  ups?: boolean;
 }) => {
   const { t, i18n } = useTranslation();
   const { account } = useAuth();
@@ -757,7 +760,8 @@ export const Dashboard = ({
             'vpn'
           )}
         {/* The UPS, once its driver reads one. */}
-        {upsValues &&
+        {ups &&
+          upsValues &&
           section(
             t('settings.netServices.ups.title'),
             <dl className="text-sm">

@@ -2,6 +2,8 @@ import { useEffect, useState, type ReactNode } from 'react';
 import clsx from 'clsx';
 import { useAtomValue } from 'jotai';
 import {
+  BatteryChargingIcon,
+  CastIcon,
   ChevronRightIcon,
   FolderOpenIcon,
   LayoutDashboardIcon,
@@ -16,6 +18,7 @@ import { filesAvailable } from '@/api/files.ts';
 import { brandingAtom, brandingFavicon } from '@/jotai/branding';
 import { webTitleAtom } from '@/jotai/settings.ts';
 import { useCameraPresent } from '@/hooks/useCameraPresent.ts';
+import type { Scenarios } from '@/hooks/useScenarios.ts';
 import { Robot } from '@/components/icons/robot.tsx';
 import { DownloadImage } from '@/pages/desktop/menu/download.tsx';
 import { Image } from '@/pages/desktop/menu/image';
@@ -38,6 +41,7 @@ export const Sidebar = ({
   active,
   overview,
   admin,
+  scenarios,
   query,
   onQuery,
   onOpen
@@ -46,6 +50,8 @@ export const Sidebar = ({
   active?: string;
   overview: boolean;
   admin: boolean;
+  // what is in use besides the remote console: an entry each
+  scenarios: Scenarios;
   query: string;
   onQuery: (query: string) => void;
   // opens a page found by the search
@@ -120,6 +126,20 @@ export const Sidebar = ({
                 <WebcamIcon size={18} />,
                 t('camera.title'),
                 active === 'camera'
+              )}
+            {scenarios.ups?.enabled &&
+              link(
+                settingsPath('services-ups'),
+                <BatteryChargingIcon size={18} />,
+                t('settings.netServices.ups.title'),
+                active === 'services-ups'
+              )}
+            {scenarios.rtsp?.enabled &&
+              link(
+                settingsPath('services-rtsp'),
+                <CastIcon size={18} />,
+                'RTSP',
+                active === 'services-rtsp'
               )}
             {admin && <Terminal label className={clsx(row, 'text-fg')} placement="rightTop" />}
             <Image label className={clsx(row, 'text-fg')} />

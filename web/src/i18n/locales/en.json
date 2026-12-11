@@ -250,6 +250,12 @@
       "noSignal": "No video signal",
       "unavailable": "No picture right now",
       "stale": "The picture could not be renewed and may be out of date."
+    },
+    "scenarios": {
+      "streamTitle": "Camera and stream",
+      "rtspOff": "RTSP is off: other programs are not given the stream.",
+      "moreTitle": "You can also set up",
+      "moreHide": "Hide these suggestions"
     }
   },
   "dashboard": {

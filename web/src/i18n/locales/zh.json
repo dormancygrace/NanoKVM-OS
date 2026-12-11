@@ -534,6 +534,12 @@
       "needsVideoMemory": "HDMI 输入 {{size}} 需要更多视频内存。请重启设备以使用更新后的系统。",
       "restart": "重启设备",
       "restartConfirm": "立即重启设备？视频和远程输入将中断约一分钟。"
+    },
+    "scenarios": {
+      "streamTitle": "摄像头与视频流",
+      "rtspOff": "RTSP 已关闭：其他程序无法获取视频流。",
+      "moreTitle": "还可以设置",
+      "moreHide": "隐藏这些建议"
     }
   },
   "keyboard": {

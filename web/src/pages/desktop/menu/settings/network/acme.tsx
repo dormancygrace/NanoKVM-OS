@@ -138,8 +138,8 @@ export const Acme = ({
       } else {
         showRequestError(rsp, 'settings.network.acme.failed');
       }
-    } catch {
-      message.error(t('settings.network.acme.failed'));
+    } catch (error) {
+      showRequestError(error, 'settings.network.acme.failed');
     } finally {
       setBusy(false);
     }
@@ -177,8 +177,8 @@ export const Acme = ({
       } else {
         showRequestError(rsp, 'settings.network.acme.failed');
       }
-    } catch {
-      message.error(t('settings.network.acme.failed'));
+    } catch (error) {
+      showRequestError(error, 'settings.network.acme.failed');
     } finally {
       setChecking(false);
     }

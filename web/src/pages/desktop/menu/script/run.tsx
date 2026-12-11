@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { Button, Card, Modal } from 'antd';
+import { Button, Card, Modal, Spin } from 'antd';
 import { useTranslation } from 'react-i18next';
 
 import * as api from '@/api/script';
@@ -65,7 +65,7 @@ export const Run = ({ script, setIsRunning }: RunProps) => {
     >
       {state === 'running' ? (
         <div className="flex h-[300px] items-center justify-center">
-          <Spinner size={32} className="text-accent" />
+          <Spin indicator={<Spinner size={32} className="text-accent" />} />
         </div>
       ) : (
         <Card className="h-[600px] overflow-auto font-mono whitespace-pre-line">{log}</Card>

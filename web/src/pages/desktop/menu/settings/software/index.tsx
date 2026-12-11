@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Button, Input, message, Modal, Popconfirm, Spin, Tabs } from 'antd';
+import { Alert, Button, Input, Modal, Popconfirm, Spin, Tabs } from 'antd';
 import { useAtomValue } from 'jotai';
 import { RefreshCwIcon, SearchIcon, Trash2Icon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -243,8 +243,8 @@ export const Software = () => {
       });
       if (rsp.code === 0) setRemoval({ name, preview: rsp.data.preview });
       else showRequestError(rsp);
-    } catch {
-      message.error(t('settings.software.requestFailed'));
+    } catch (error) {
+      showRequestError(error, 'settings.software.requestFailed');
     }
   };
 

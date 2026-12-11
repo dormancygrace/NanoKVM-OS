@@ -79,8 +79,8 @@ export const UpdateCard = ({
       const rsp = await setUpdateNoticeEnabled(enabled);
       if (rsp.code !== 0) showRequestError(rsp);
       await onChange();
-    } catch {
-      message.error(tr('requestFailed'));
+    } catch (error) {
+      showRequestError(error, 'settings.updates.requestFailed');
     } finally {
       setSwitching(false);
     }

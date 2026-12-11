@@ -111,8 +111,8 @@ export const MediaKeys = () => {
       } else if (rsp.code !== 0) {
         showRequestError(rsp, 'keyboard.mediaKeys.failed');
       }
-    } catch {
-      void message.error(t('keyboard.mediaKeys.failed'));
+    } catch (error) {
+      showRequestError(error, 'keyboard.mediaKeys.failed');
     }
     setBusy('');
   }

@@ -1,5 +1,5 @@
 import * as storage from './localstorage.ts';
-import type { Theme } from './theme-tokens.ts';
+import { refreshThemeTokens, type Theme } from './theme-tokens.ts';
 
 // What is chosen in this browser: one of the themes, or the one the device
 // asks for.
@@ -33,6 +33,8 @@ export function storedTheme(): Theme {
 
 // On the root element, not inside the application: antd renders dialogs,
 // menus and messages next to it in <body>.
+// The tokens antd takes from the style sheet are sampled again right after.
 export function applyTheme(theme: Theme) {
   document.documentElement.dataset.theme = theme;
+  refreshThemeTokens();
 }

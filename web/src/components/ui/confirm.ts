@@ -39,15 +39,29 @@ export const confirmAction = ({
   safeDefault,
   onConfirm
 }: ConfirmOptions) => {
-  // Type and focus of Cancel; disabled while the action runs.
+  // Type and focus of Cancel; shown disabled while the action runs.
   const cancelButtonProps = safeDefault ? ({ type: 'primary' } as const) : undefined;
   const flow = confirmFlow(onConfirm, (locked) =>
-    modal.update({
-      cancelButtonProps: { ...cancelButtonProps, disabled: locked },
-      // Escape; a confirmation has no close button and ignores its mask.
-      keyboard: !locked
-    })
+    modal.update({ cancelButtonProps: { ...cancelButtonProps, disabled: locked } })
   );
+  // Every way out asks the flow first, at the moment of the click or key:
+  // what the dialog shows as disabled is drawn a moment later, and Ant
+  // Design closes a static dialog on Escape whatever its onCancel says. So
+  // its own Escape is off and the key is handled here; a confirmation has no
+  // close button and ignores its mask.
+  const dismiss = () => {
+    if (!flow.cancel()) return;
+    modal.destroy();
+  };
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    dismiss();
+  };
+  document.addEventListener('keydown', onKeyDown, true);
+  void flow.result.then(() => document.removeEventListener('keydown', onKeyDown, true));
+
   const modal = Modal.confirm({
     title,
     content,
@@ -56,10 +70,11 @@ export const confirmAction = ({
     okButtonProps: { danger, type: safeDefault ? 'default' : 'primary' },
     cancelButtonProps,
     focusable: { autoFocusButton: safeDefault ? 'cancel' : 'ok' },
+    keyboard: false,
     onOk: () => flow.ok(),
-    onCancel: () => {
-      flow.cancel();
-    }
+    // Taking the close function keeps Ant Design from closing by itself.
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    onCancel: (_close: () => void) => dismiss()
   });
   return flow.result;
 };

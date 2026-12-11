@@ -54,6 +54,10 @@ test('a control focused by a click does not take the keys', () => {
   assert.equal(focus.active(), false);
   doc.press(); // still for the host
   assert.equal(focus.active(), false);
+  // Inside a modal dialog the focus is local even after a click.
+  const send = { closest: (selector) => (selector.includes('aria-modal') ? send : null) };
+  doc.focus(send);
+  assert.equal(focus.active(), true);
   focus.dispose();
 });
 
@@ -91,13 +95,4 @@ test('a key a slider has used is not forwarded; an unused one is', () => {
   assert.equal(handledByLocalControl({ defaultPrevented: true, target: slider }), true);
   assert.equal(handledByLocalControl({ defaultPrevented: false, target: slider }), false);
   assert.equal(handledByLocalControl({ defaultPrevented: true, target: video }), false);
-});
-
-test('a dialog opened with a click keeps its keys while the focus is in it', () => {
-  const doc = new FakeDocument();
-  const focus = watchLocalFocus(doc);
-  const send = { closest: (selector) => (selector.includes('aria-modal') ? send : null) };
-  doc.point(); // the click that opens the confirmation
-  doc.focus(send);
-  assert.equal(focus.active(), true);
 });

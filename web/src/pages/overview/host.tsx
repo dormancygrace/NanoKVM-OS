@@ -10,7 +10,6 @@ import { changeCapture } from '@/lib/capture-control.ts';
 import { subscribeLiveStatus } from '@/lib/live-status.ts';
 import { atxEnabledAtom, atxLocalChange } from '@/jotai/atx.ts';
 import { captureBusyAtom, captureReadyAtom, isHdmiEnabledAtom } from '@/jotai/screen.ts';
-import { useCameraPresent } from '@/hooks/useCameraPresent.ts';
 import { useVirtualDisk } from '@/hooks/useVirtualDisk.ts';
 import { Robot } from '@/components/icons/robot.tsx';
 import { Panel } from '@/components/ui/settings.tsx';
@@ -116,11 +115,18 @@ const tile =
 // What is done to the host without its screen, as buttons with their names:
 // where there is no navigation beside the page to hold them. Each is there
 // with what it needs (ATX power control, the virtual disk, an administrator).
-export const HostActions = ({ admin, locked }: { admin: boolean; locked: boolean }) => {
+export const HostActions = ({
+  admin,
+  locked,
+  camera
+}: {
+  admin: boolean;
+  locked: boolean;
+  camera: boolean;
+}) => {
   const { t } = useTranslation();
   const atx = useAtomValue(atxEnabledAtom) === true;
   const disk = useVirtualDisk() === true;
-  const camera = useCameraPresent();
   const way = wayOf(locked);
   // A popover opens along the outer edge of its tile (the grid has two columns), so on a phone it keeps the page's
   // margin instead of running to the screen edge. The disk tile shows only with the virtual disk.

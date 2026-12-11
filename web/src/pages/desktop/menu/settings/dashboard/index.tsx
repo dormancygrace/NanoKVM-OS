@@ -157,13 +157,18 @@ async function read<T>(url: string): Promise<T> {
 }
 
 // caption: the line saying that the values are live. The overview, whose
-// whole page they are, leaves it out.
+// whole page they are, leaves it out. ups: the panel of the UPS; the overview
+// shows the UPS as a card of its own.
 export const Dashboard = ({
   navigate,
-  caption = true
+  caption = true,
+  ups = true,
+  overviewUps
 }: {
   navigate: (tab: string) => void;
   caption?: boolean;
+  ups?: boolean;
+  overviewUps?: UpsStatus;
 }) => {
   const { t, i18n } = useTranslation();
   const { account } = useAuth();
@@ -243,7 +248,6 @@ export const Dashboard = ({
             ['netbird', '/api/extensions/netbird/status'],
             ['zerotier', '/api/extensions/zerotier/status'],
             ['wireguard', '/api/extensions/wireguard/status'],
-            ['ups', '/api/extensions/ups/status?light=1'],
             ['lldp', '/api/extensions/lldp/status?light=1'],
             ['snmp', '/api/extensions/snmp/status?light=1'],
             [
@@ -251,6 +255,7 @@ export const Dashboard = ({
               `/api/vm/journal?limit=${recentEvents}&lang=${encodeURIComponent(i18n.language)}`
             ]
           );
+        if (admin && ups) paths.push(['ups', '/api/extensions/ups/status?light=1']);
         const results = await Promise.allSettled(
           paths.map(async ([key, url]) => [key, await read(url)] as const)
         );
@@ -271,7 +276,7 @@ export const Dashboard = ({
       disposed = true;
       window.clearTimeout(timer);
     };
-  }, [admin, i18n.language]);
+  }, [admin, i18n.language, ups]);
 
   // The other NanoKVMs on the network. Asking takes the device a second or
   // two of waiting for answers, so it has its own, slower turn.
@@ -317,7 +322,9 @@ export const Dashboard = ({
     extra.ups?.running && Object.keys(extra.ups.values).length > 0 ? extra.ups.values : undefined;
   const upsFlags = upsValues?.['ups.status']?.split(' ') ?? [];
   const upsState = upsStates.find(([flag]) => upsFlags.includes(flag));
-  const enabledServices = netServices.filter((name) => extra[name]?.enabled);
+  const serviceStatus = (name: (typeof netServices)[number]) =>
+    name === 'ups' && !ups ? overviewUps : extra[name];
+  const enabledServices = netServices.filter((name) => serviceStatus(name)?.enabled);
   // The VPNs that are installed; OpenVPN, installed with the system, once it
   // has a profile.
   const listedVPNs = vpnProviders.filter((provider) => {
@@ -757,7 +764,8 @@ export const Dashboard = ({
             'vpn'
           )}
         {/* The UPS, once its driver reads one. */}
-        {upsValues &&
+        {ups &&
+          upsValues &&
           section(
             t('settings.netServices.ups.title'),
             <dl className="text-sm">
@@ -790,7 +798,7 @@ export const Dashboard = ({
             t('settings.services.title'),
             <div className="space-y-2 text-sm">
               {enabledServices.map((name) => {
-                const status = extra[name]!;
+                const status = serviceStatus(name)!;
                 const neighbor = name === 'lldp' ? extra.lldp?.neighbors[0] : undefined;
                 return (
                   <div key={name}>

@@ -56,9 +56,18 @@ one.
 - **The panels of Settings > Dashboard**: processor, memory, storage, the
   device, video, network interfaces, VPN and the rest. They update while the
   page is open.
-- **UPS** (an administrator's), once the UPS service reads a UPS: whether it
-  runs on mains or on battery, the charge, the runtime, the load and the
-  model.
+- **UPS** (an administrator's), with the UPS service switched on: a card
+  beside the remote console with whether the UPS runs on mains or on battery,
+  the charge, the runtime, the load and the model. The navigation has a
+  **UPS** entry that opens Services > UPS.
+- **Camera and stream** (the RTSP part an administrator's), with the RTSP
+  stream switched on or a USB camera attached: whether a program is watching,
+  the two RTSP addresses with a button that copies each, and a way to the
+  camera's page. The navigation has an **RTSP** entry that opens
+  Services > RTSP.
+- **You can also set up** (an administrator's): UPS, the RTSP stream and ATX
+  power control, those that are switched off, each leading to its page. The
+  cross hides the line in this browser.
 - **Services** (an administrator's): LLDP, SNMP and UPS, those that are
   switched on, each with whether it runs and a way to its page; under LLDP the
   first neighbour that announced itself and its port.

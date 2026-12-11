@@ -2,6 +2,8 @@ import { useEffect, useState, type ReactNode } from 'react';
 import clsx from 'clsx';
 import { useAtomValue } from 'jotai';
 import {
+  BatteryChargingIcon,
+  CastIcon,
   ChevronRightIcon,
   FolderOpenIcon,
   LayoutDashboardIcon,
@@ -15,7 +17,7 @@ import { Link } from 'react-router-dom';
 import { filesAvailable } from '@/api/files.ts';
 import { brandingAtom, brandingFavicon } from '@/jotai/branding';
 import { webTitleAtom } from '@/jotai/settings.ts';
-import { useCameraPresent } from '@/hooks/useCameraPresent.ts';
+import type { Scenarios } from '@/hooks/useScenarios.ts';
 import { Robot } from '@/components/icons/robot.tsx';
 import { DownloadImage } from '@/pages/desktop/menu/download.tsx';
 import { Image } from '@/pages/desktop/menu/image';
@@ -38,6 +40,7 @@ export const Sidebar = ({
   active,
   overview,
   admin,
+  scenarios,
   query,
   onQuery,
   onOpen
@@ -46,6 +49,8 @@ export const Sidebar = ({
   active?: string;
   overview: boolean;
   admin: boolean;
+  // what is in use besides the remote console: an entry each
+  scenarios: Scenarios;
   query: string;
   onQuery: (query: string) => void;
   // opens a page found by the search
@@ -58,7 +63,6 @@ export const Sidebar = ({
   const way = wayOf(locked);
   // The files of /data: shown only where the device has it.
   const [dataFiles, setDataFiles] = useState(false);
-  const camera = useCameraPresent();
 
   useEffect(() => {
     if (!admin) return;
@@ -114,12 +118,26 @@ export const Sidebar = ({
             {link('/overview', <LayoutDashboardIcon size={18} />, t('overview.title'), overview)}
             {link('/screen', <MonitorIcon size={18} />, t('overview.screen.title'), false)}
             {admin && link('/agent', <Robot size={18} />, t('picoclaw.title'), false)}
-            {camera &&
+            {scenarios.camera &&
               link(
                 settingsPath('camera'),
                 <WebcamIcon size={18} />,
                 t('camera.title'),
                 active === 'camera'
+              )}
+            {(scenarios.ups?.enabled || scenarios.ups?.running) &&
+              link(
+                settingsPath('services-ups'),
+                <BatteryChargingIcon size={18} />,
+                t('settings.netServices.ups.title'),
+                active === 'services-ups'
+              )}
+            {scenarios.rtsp?.enabled &&
+              link(
+                settingsPath('services-rtsp'),
+                <CastIcon size={18} />,
+                'RTSP',
+                active === 'services-rtsp'
               )}
             {admin && <Terminal label className={clsx(row, 'text-fg')} placement="rightTop" />}
             <Image label className={clsx(row, 'text-fg')} />

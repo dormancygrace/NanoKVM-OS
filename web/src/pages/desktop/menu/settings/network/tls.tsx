@@ -80,7 +80,7 @@ export const Tls = () => {
       // meanwhile). Only a definite HTTP refusal means it was not applied.
       if (!restartInterruptedRequest(err)) {
         console.log(err);
-        message.error(t('settings.network.tls.failed'));
+        showRequestError(err, 'settings.network.tls.failed');
         setIsLoading(false);
         return;
       }
@@ -247,8 +247,8 @@ const Certificate = ({
       } else {
         showRequestError(rsp, 'settings.network.tls.certificate.failed');
       }
-    } catch {
-      message.error(t('settings.network.tls.certificate.failed'));
+    } catch (error) {
+      showRequestError(error, 'settings.network.tls.certificate.failed');
     } finally {
       setBusy(false);
     }
@@ -271,8 +271,8 @@ const Certificate = ({
       } else {
         showRequestError(rsp, 'settings.network.tls.certificate.failed');
       }
-    } catch {
-      message.error(t('settings.network.tls.certificate.failed'));
+    } catch (error) {
+      showRequestError(error, 'settings.network.tls.certificate.failed');
     } finally {
       setBusy(false);
     }
@@ -295,8 +295,8 @@ const Certificate = ({
       if (rsp.code === 0) message.success(t('settings.network.acme.removed'));
       else showRequestError(rsp, 'settings.network.acme.failed');
       await refresh();
-    } catch {
-      message.error(t('settings.network.acme.failed'));
+    } catch (error) {
+      showRequestError(error, 'settings.network.acme.failed');
     } finally {
       setBusy(false);
     }
@@ -312,8 +312,8 @@ const Certificate = ({
       } else {
         showRequestError(rsp, 'settings.network.tls.certificate.failed');
       }
-    } catch {
-      message.error(t('settings.network.tls.certificate.failed'));
+    } catch (error) {
+      showRequestError(error, 'settings.network.tls.certificate.failed');
     } finally {
       setBusy(false);
     }

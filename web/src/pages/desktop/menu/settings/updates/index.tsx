@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Button, message, Popconfirm, Select } from 'antd';
+import { Alert, Button, Popconfirm, Select } from 'antd';
 import { useSetAtom } from 'jotai';
 import { useTranslation } from 'react-i18next';
 
@@ -78,8 +78,8 @@ export const Updates = () => {
       const rsp = await http.post(`/api/os/update/${name}`, data);
       if (rsp.code !== 0) showRequestError(rsp);
       await refresh();
-    } catch {
-      message.error(t('settings.updates.requestFailed'));
+    } catch (error) {
+      showRequestError(error, 'settings.updates.requestFailed');
     } finally {
       setBusy(false);
     }

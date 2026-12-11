@@ -68,7 +68,9 @@ type MenuOptionProps = ButtonProps & {
   icon?: ReactNode;
 };
 
-// One of several options: the chosen one has a check mark before it.
+// One of several options: the chosen one has a check mark before it. The
+// options are buttons reached with Tab, not items of an ARIA menu, so the
+// choice is told with aria-pressed.
 export const MenuOption = ({
   checked,
   icon,
@@ -79,8 +81,7 @@ export const MenuOption = ({
 }: MenuOptionProps) => (
   <button
     type="button"
-    role="menuitemradio"
-    aria-checked={checked}
+    aria-pressed={checked}
     className={clsx(menuRowClass, 'pr-5 pl-2', className)}
     onClick={pointerRelease(onClick)}
     {...props}

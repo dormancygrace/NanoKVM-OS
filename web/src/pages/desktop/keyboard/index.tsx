@@ -7,6 +7,7 @@ import { getOperatingSystem } from '@/lib/browser.ts';
 import { getAppliedCapabilities, subscribeCapabilities } from '@/lib/hid-capabilities.ts';
 import { KeyboardReport } from '@/lib/keyboard.ts';
 import { isModifier, isUnsendableKey, setKeyboardMaxUsage } from '@/lib/keymap';
+import { watchLocalFocus } from '@/lib/local-focus.ts';
 import { client, MessageEvent } from '@/lib/websocket.ts';
 import { agentTakeoverStateAtom } from '@/jotai/agent.ts';
 import { isKeyboardEnableAtom } from '@/jotai/keyboard.ts';
@@ -74,6 +75,19 @@ export const Keyboard = () => {
     sendReport(keyboardRef.current.reset());
   }, [agentTakeoverState.active]);
 
+  // A control of this interface reached with the keyboard keeps its keys
+  // (lib/local-focus.ts). Watched for as long as the console is open: the
+  // focus may be reached while the remote keyboard is locked by a menu.
+  const localFocus = useRef<ReturnType<typeof watchLocalFocus> | null>(null);
+  useEffect(() => {
+    const watch = watchLocalFocus(document);
+    localFocus.current = watch;
+    return () => {
+      localFocus.current = null;
+      watch.dispose();
+    };
+  }, []);
+
   useEffect(() => {
     document.addEventListener('keydown', handleKeyDown);
     document.addEventListener('keyup', handleKeyUp);
@@ -85,6 +99,7 @@ export const Keyboard = () => {
     function handleKeyDown(event: KeyboardEvent) {
       if (!isKeyboardEnabled) return;
       if (isComposing.current || event.isComposing) return;
+      if (localFocus.current?.active()) return;
 
       event.preventDefault();
       event.stopPropagation();
@@ -126,6 +141,8 @@ export const Keyboard = () => {
       // IME must not swallow the release of a key sent before composition.
       // Ignore composition-only keys while retaining leader and AltGr handling.
       if ((isComposing.current || event.isComposing) && !pressedKeys.current.has(code)) return;
+      // A key that went to the host is released there, wherever the focus is now.
+      if (localFocus.current?.active() && !pressedKeys.current.has(code)) return;
 
       event.preventDefault();
       event.stopPropagation();

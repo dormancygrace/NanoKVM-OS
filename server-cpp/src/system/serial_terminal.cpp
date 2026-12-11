@@ -73,7 +73,7 @@ termios raw_termios(const termios &base, const Settings &s)
 	t.c_iflag &= ~(IGNBRK | BRKINT | PARMRK | ISTRIP | INLCR | IGNCR | ICRNL | IXON | IXOFF | IXANY);
 	t.c_oflag &= ~OPOST;
 	t.c_lflag &= ~(ECHO | ECHONL | ICANON | ISIG | IEXTEN);
-	t.c_cflag &= ~(CSIZE | PARENB | PARODD | CSTOPB | CRTSCTS | CBAUD);
+	t.c_cflag &= ~(CSIZE | PARENB | PARODD | CSTOPB | CRTSCTS);
 	t.c_cflag |= CREAD | CLOCAL;
 	switch (s.data_bits) {
 	case 5: t.c_cflag |= CS5; break;
@@ -88,7 +88,6 @@ termios raw_termios(const termios &base, const Settings &s)
 	if (s.flow == "soft") t.c_iflag |= IXON | IXOFF;
 	auto it = bauds.find(s.baud);
 	speed_t speed = it == bauds.end() ? B9600 : it->second;
-	t.c_cflag |= speed;
 	cfsetispeed(&t, speed);
 	cfsetospeed(&t, speed);
 	t.c_cc[VMIN] = 0;
@@ -116,6 +115,7 @@ int open_serial(const Settings &s, OpenError &why)
 	termios base{};
 	if (::tcgetattr(fd, &base) != 0) {
 		log::error("serial terminal {}: not a serial device: {}", s.device, std::strerror(errno));
+		::ioctl(fd, TIOCNXCL);
 		::close(fd);
 		why = OpenError::other;
 		return -1;
@@ -123,6 +123,7 @@ int open_serial(const Settings &s, OpenError &why)
 	termios t = raw_termios(base, s);
 	if (::tcsetattr(fd, TCSANOW, &t) != 0) {
 		log::error("serial terminal {}: line settings: {}", s.device, std::strerror(errno));
+		::ioctl(fd, TIOCNXCL);
 		::close(fd);
 		why = OpenError::other;
 		return -1;
@@ -179,7 +180,10 @@ struct Serial : std::enable_shared_from_this<Serial> {
 
 	void attach(http::WebSocket &socket)
 	{
-		if (ws) ws->close(replaced_page, "serial terminal reattached");
+		if (ws) {
+			ws->close(replaced_page, "serial terminal reattached");
+			input.clear();
+		}
 		ws = &socket;
 		++attachment;
 		ws->send(http::make_message("{\"heartbeat\":true,\"session\":\"" + id + "\"}", false));
@@ -225,6 +229,8 @@ struct Serial : std::enable_shared_from_this<Serial> {
 		if (ended) return;
 		ended = true;
 		if (watch) {
+			// Another descriptor can keep a tty alive after this watch closes.
+			::ioctl(fd, TIOCNXCL);
 			http::unwatch_fd(watch, std::move(release));
 			watch = 0;
 		} else if (release) {
@@ -273,6 +279,7 @@ struct Serial : std::enable_shared_from_this<Serial> {
 			},
 		});
 		if (!watch) {
+			::ioctl(fd, TIOCNXCL);
 			::close(fd);
 			fd = -1;
 			return finish("The serial port could not be opened.");

@@ -170,6 +170,12 @@
       "poweredOn": "Allumé",
       "poweredOff": "Éteint",
       "unknown": "Inconnu"
+    },
+    "scenarios": {
+      "streamTitle": "Caméra et flux",
+      "rtspOff": "RTSP est désactivé : les autres programmes ne reçoivent pas le flux.",
+      "moreTitle": "Vous pouvez aussi configurer",
+      "moreHide": "Masquer ces suggestions"
     }
   },
   "dashboard": {
@@ -534,12 +540,6 @@
       "needsVideoMemory": "L'entrée HDMI {{size}} nécessite plus de mémoire vidéo. Redémarrez l'appareil pour utiliser le système mis à jour.",
       "restart": "Redémarrer l'appareil",
       "restartConfirm": "Redémarrer l'appareil maintenant ? La vidéo et la saisie à distance s'arrêtent pendant environ une minute."
-    },
-    "scenarios": {
-      "streamTitle": "Caméra et flux",
-      "rtspOff": "RTSP est désactivé : les autres programmes ne reçoivent pas le flux.",
-      "moreTitle": "Vous pouvez aussi configurer",
-      "moreHide": "Masquer ces suggestions"
     }
   },
   "keyboard": {

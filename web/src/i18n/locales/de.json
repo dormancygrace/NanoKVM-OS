@@ -170,6 +170,12 @@
       "poweredOn": "Eingeschaltet",
       "poweredOff": "Ausgeschaltet",
       "unknown": "Unbekannt"
+    },
+    "scenarios": {
+      "streamTitle": "Kamera und Stream",
+      "rtspOff": "RTSP ist aus: Andere Programme erhalten den Stream nicht.",
+      "moreTitle": "Außerdem einrichtbar",
+      "moreHide": "Diese Vorschläge ausblenden"
     }
   },
   "dashboard": {
@@ -534,12 +540,6 @@
       "needsVideoMemory": "Der HDMI-Eingang {{size}} benötigt mehr Videospeicher. Starten Sie das Gerät neu, um das aktualisierte System zu verwenden.",
       "restart": "Gerät neu starten",
       "restartConfirm": "Gerät jetzt neu starten? Video und Remote-Eingabe sind etwa eine Minute lang unterbrochen."
-    },
-    "scenarios": {
-      "streamTitle": "Kamera und Stream",
-      "rtspOff": "RTSP ist aus: Andere Programme erhalten den Stream nicht.",
-      "moreTitle": "Außerdem einrichtbar",
-      "moreHide": "Diese Vorschläge ausblenden"
     }
   },
   "keyboard": {

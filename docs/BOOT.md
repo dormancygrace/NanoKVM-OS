@@ -10,8 +10,10 @@
    Git hash and a build time instead.
 3. **OpenSBI** (M-mode, see `platform/opensbi/README.md`). It boots without
    a banner (`FW_OPTIONS=0x1`); Linux logs the SBI version.
-4. **U-Boot** (S-mode). It reads `uEnv.txt`, loads `boot.sd` from the boot
-   partition, checks its hashes and boots it. If `boot.sd` cannot be read or
+4. **U-Boot** (S-mode). It reads `uEnv.txt`. If the boot partition holds a
+   `boot.once`, it loads that image, deletes the file and boots the image
+   (see One-shot image); otherwise, or if any of these steps fails, it loads
+   `boot.sd`, checks its hashes and boots it. If `boot.sd` cannot be read or
    fails its hash check, it tries `boot.prev`, the image the last kernel
    update replaced; if that fails too, it resets the board, so the ROM's UART
    window comes back every few seconds (see Recovery).
@@ -32,6 +34,19 @@ device booted from). A damaged `boot.sd` therefore never replaces a good
 `boot.prev`. A transaction that leaves the image unchanged writes nothing. `boot.prev`
 keeps the previous kernel, whose modules the update may have removed: booted
 from it, the system starts, but without the drivers that need them.
+
+## One-shot image
+
+`boot.once` is a boot image for one boot, for trying a kernel: U-Boot loads
+it into memory, deletes the file from the card, and starts the image only
+when the deletion succeeded. Whatever ends that boot (a panic before
+`/init`, a reset, a power cycle), the next one starts `boot.sd`, which the
+trial never touched. An image that fails its hash check is not started, and
+the file is already gone. When the file cannot be deleted (a write error),
+the image is not started either and `boot.sd` boots; the file then stays on
+the card. Nothing in NanoKVM OS writes `boot.once` yet. A kernel that hangs
+before `/init` without panicking still needs a power cycle: the bootloader
+does not arm the watchdog.
 
 ## Start without video
 

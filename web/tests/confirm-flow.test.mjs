@@ -34,3 +34,12 @@ test('reject, then cancel: the dialog is unlocked and the answer is false', asyn
   assert.equal(flow.cancel(), true);
   assert.equal(await flow.result, false);
 });
+
+test('reject, then a retry that succeeds confirms', async () => {
+  let attempt = 0;
+  const run = async () => assert.notEqual(++attempt, 1, 'refused');
+  const flow = confirmFlow(run, () => {});
+  await assert.rejects(flow.ok(), /refused/);
+  await flow.ok();
+  assert.equal(await flow.result, true);
+});

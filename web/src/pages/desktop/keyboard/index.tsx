@@ -7,7 +7,7 @@ import { getOperatingSystem } from '@/lib/browser.ts';
 import { getAppliedCapabilities, subscribeCapabilities } from '@/lib/hid-capabilities.ts';
 import { KeyboardReport } from '@/lib/keyboard.ts';
 import { isModifier, isUnsendableKey, setKeyboardMaxUsage } from '@/lib/keymap';
-import { watchLocalFocus } from '@/lib/local-focus.ts';
+import { handledByLocalControl, watchLocalFocus } from '@/lib/local-focus.ts';
 import { client, MessageEvent } from '@/lib/websocket.ts';
 import { agentTakeoverStateAtom } from '@/jotai/agent.ts';
 import { isKeyboardEnableAtom } from '@/jotai/keyboard.ts';
@@ -99,7 +99,7 @@ export const Keyboard = () => {
     function handleKeyDown(event: KeyboardEvent) {
       if (!isKeyboardEnabled) return;
       if (isComposing.current || event.isComposing) return;
-      if (localFocus.current?.active()) return;
+      if (localFocus.current?.active() || handledByLocalControl(event)) return;
 
       event.preventDefault();
       event.stopPropagation();

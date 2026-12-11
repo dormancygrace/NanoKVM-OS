@@ -1,9 +1,16 @@
-import { PropsWithChildren, ReactNode, useEffect, useLayoutEffect, useMemo } from 'react';
+import {
+  PropsWithChildren,
+  ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useSyncExternalStore
+} from 'react';
 import { StyleProvider } from '@ant-design/cssinjs';
 import { theme as antdTheme, ConfigProvider } from 'antd';
 import { useAtomValue } from 'jotai';
 
-import { readThemeTokens } from '@/lib/theme-tokens';
+import { antdTokenOverrides, appliedThemeTokens, subscribeThemeTokens } from '@/lib/theme-tokens';
 import { applyTheme } from '@/lib/theme.ts';
 import { brandingAtom, brandingButtonColor, buttonTextColor, colorOnLight } from '@/jotai/branding';
 import { themeAtom } from '@/jotai/settings.ts';
@@ -13,24 +20,17 @@ export const AppTheme = ({ children }: PropsWithChildren) => {
   const theme = useAtomValue(themeAtom);
   const buttonColor = brandingButtonColor(branding);
   const colorPrimary = theme === 'light' ? colorOnLight(buttonColor) : buttonColor;
+  // The style sheet's tokens, sampled when the theme was applied to the root
+  // element: at start (main.tsx) and in the layout effect below, so the page
+  // and antd change together, before the browser paints.
+  const tokens = useSyncExternalStore(subscribeThemeTokens, appliedThemeTokens);
   const themeConfig = useMemo(() => {
-    // The tokens are read from the style sheet, which follows the attribute
-    // on the root element: set it before reading, not only in the effect
-    // below (setting it twice changes nothing).
-    applyTheme(theme);
-    const tokens = readThemeTokens();
     return {
       algorithm: theme === 'light' ? antdTheme.defaultAlgorithm : antdTheme.darkAlgorithm,
       token: {
         fontFamily: 'var(--font-sans)',
         colorPrimary,
-        colorSuccess: tokens.success,
-        colorWarning: tokens.warning,
-        colorError: tokens.danger,
-        colorInfo: tokens.info,
-        colorTextDescription: tokens.fgMuted,
-        borderRadius: tokens.radiusControl,
-        borderRadiusLG: tokens.radiusPanel
+        ...antdTokenOverrides(tokens)
       },
       components: {
         Button: {
@@ -42,7 +42,7 @@ export const AppTheme = ({ children }: PropsWithChildren) => {
         }
       }
     };
-  }, [colorPrimary, theme]);
+  }, [colorPrimary, theme, tokens]);
 
   // The Tailwind colours follow the attribute on the root element.
   useLayoutEffect(() => applyTheme(theme), [theme]);

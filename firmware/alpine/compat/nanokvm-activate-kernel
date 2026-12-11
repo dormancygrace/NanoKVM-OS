@@ -23,6 +23,19 @@ find "/lib/modules/$release" -type f -name '*.ko*' | while IFS= read -r module; 
 done
 # Generate the target module index even while the previous kernel is running.
 depmod "$release"
+# A package update on trial runs on a root mounted with checkpoint=disable: a
+# reboot drops the whole transaction. /boot is outside it, so a rollback
+# would leave the new boot image over the old root. With
+# /run/nanokvm/defer-kernel-activation the checks above still run and
+# nothing under /boot is touched; the trial runs this script again when the
+# update is confirmed. Outside such a root the flag is ignored: a reboot
+# would keep the new modules under the old boot image.
+if [ -e /run/nanokvm/defer-kernel-activation ] &&
+    awk '$2 == "/" && $3 == "f2fs" && ("," $4 ",") ~ /,checkpoint=disable[:,]/ { found = 1 } END { exit !found }' /proc/mounts; then
+    printf '%s\n' "$release" > /run/nanokvm/kernel-activation-deferred
+    echo "NanoKVM kernel $release checked for $profile; activation deferred until the update is confirmed."
+    exit 0
+fi
 mounted=0
 mkdir -p /boot
 if ! mountpoint -q /boot; then
@@ -115,5 +128,5 @@ sync /boot
 mkdir -p /run
 printf '%s\n' 'Kernel updated; reboot to use the installed kernel.' > /run/reboot-required
 printf '%s\n' nanokvm-kernel >> /run/reboot-required.pkgs
-rm -f /var/lib/nanokvm/firmware-activation-required
+rm -f /var/lib/nanokvm/firmware-activation-required /run/nanokvm/kernel-activation-deferred
 echo "NanoKVM kernel $release activated for $profile; reboot required."

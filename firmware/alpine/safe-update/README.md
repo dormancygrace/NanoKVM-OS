@@ -183,7 +183,8 @@ This trials a boot image and userspace together, using the existing U-Boot. The 
 - **Arming keeps `boot.sd.sha256` at the old image.** If the trial image ever boots without demoting
   itself, `activate-kernel` therefore won't take it for a good image and copy it over `boot.prev`.
 - **A kernel-package upgrade inside the trial** runs `activate-kernel`, which writes `boot.sd`. The tool moves
-  that file aside until confirm, but NanoKVM OS should offer a way to skip activation during a trial.
+  that file aside until confirm. `activate-kernel` now leaves `/boot` alone while
+  `/run/nanokvm/defer-kernel-activation` exists during a trial (docs/BOOT.md); the tool does not use it yet.
 - **The new kernel payload isn't fetched yet.** The trial image is built from the installed kernel payload
   (`NKOS_SU_PAYLOAD` overrides it). A real kernel update needs the image built from the *new* kernel package,
   with its modules pre-staged, and that part is not written.

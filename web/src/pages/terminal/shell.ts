@@ -6,6 +6,7 @@ import { notifyAuthExpired } from '@/lib/auth-events.ts';
 import { requestRecheck } from '@/lib/recheck.ts';
 import { getBaseUrl } from '@/lib/service.ts';
 
+import { startHeartbeat } from './heartbeat.ts';
 import { readShellSession, storeShellSession } from './launch.ts';
 
 export type ShellText = {
@@ -41,6 +42,7 @@ export function attachShell(
   text: ShellText
 ) {
   let ws: WebSocket | null = null;
+  let heartbeat: ReturnType<typeof startHeartbeat> | undefined;
   let disposed = false;
   let retries = 0;
   let retryTimer = 0;
@@ -115,16 +117,28 @@ export function attachShell(
       if (disposed) socket.close();
     };
     socket.onmessage = (event: MessageEvent<ArrayBuffer | string>) => {
+      if (ws !== socket) return;
       if (typeof event.data === 'string') {
         // The first message names the shell; the replay of its recent output
         // follows, so the screen starts over.
         const hello = JSON.parse(event.data) as {
           session?: string;
+          heartbeat?: boolean;
+          pong?: boolean;
           offset?: number;
           replay?: number;
           pending?: number;
         };
+        if (hello.pong) heartbeat?.pong();
         if (hello.session) {
+          if (hello.heartbeat) {
+            heartbeat?.dispose();
+            heartbeat = startHeartbeat(socket, () => {
+              if (ws !== socket) return;
+              socket.close();
+              disconnected();
+            });
+          }
           storeShellSession(hello.session);
           retries = 0;
           terminal.reset();
@@ -157,10 +171,12 @@ export function attachShell(
       write(output, data.subarray(0, answered), true);
       write(output, data.subarray(answered), false);
     };
-    socket.onclose = (event) => {
+    const disconnected = (code?: number) => {
       if (disposed || ws !== socket) return;
+      heartbeat?.dispose();
+      heartbeat = undefined;
       ws = null;
-      switch (event.code) {
+      switch (code) {
         case sessionRevoked:
           notifyAuthExpired();
           return;
@@ -172,13 +188,7 @@ export function attachShell(
         case shellEnded:
         case shellNotFound:
           storeShellSession('');
-          notice(
-            event.code === shellClosed
-              ? text.closed
-              : event.code === shellEnded
-                ? text.ended
-                : text.gone
-          );
+          notice(code === shellClosed ? text.closed : code === shellEnded ? text.ended : text.gone);
           onEnter = () => void reconnect();
           return;
         case shellLimit:
@@ -190,6 +200,7 @@ export function attachShell(
       if (retries === 0) notice(text.reconnecting);
       retry();
     };
+    socket.onclose = (event) => disconnected(event.code);
   };
 
   const retry = () => {
@@ -290,6 +301,7 @@ export function attachShell(
       disposed = true;
       window.clearTimeout(retryTimer);
       window.clearTimeout(ackTimer);
+      heartbeat?.dispose();
       observer.disconnect();
       window.removeEventListener('resize', resize, false);
       input.dispose();

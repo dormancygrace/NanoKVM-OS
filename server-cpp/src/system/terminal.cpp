@@ -504,8 +504,8 @@ void hello(Page &page, Shell &s)
 	// The end of the replay that no page processed: its terminal queries are still unanswered, whether it was
 	// output while detached or reached a page that went away before its terminal got to it.
 	std::uint64_t pending = std::min<std::uint64_t>(s.produced - s.processed, replay.size());
-	// Keys as the Go server's map (sorted).
-	std::string json = "{\"offset\":" + std::to_string(offset) + ",\"pending\":" + std::to_string(pending) +
+	// Signal support for the browser heartbeat in the attach message.
+	std::string json = "{\"heartbeat\":true,\"offset\":" + std::to_string(offset) + ",\"pending\":" + std::to_string(pending) +
 	                   ",\"replay\":" + std::to_string(replay.size()) + ",\"session\":\"" + s.id + "\"}";
 	page.ws->send(http::make_message(json, false));
 	if (!replay.empty()) page.ws->send(http::make_message(replay));
@@ -556,10 +556,11 @@ struct PageMessage {
 	std::uint16_t rows = 0, cols = 0;
 	std::optional<std::string> data;
 	std::optional<std::uint64_t> ack;
+	bool ping = false;
 };
 constexpr glz::opts lenient{.error_on_unknown_keys = false};
 
-void Page::received(http::WebSocket &, std::string_view data, bool binary)
+void Page::received(http::WebSocket &socket, std::string_view data, bool binary)
 {
 	if (!shell || shell->page != this || shell->state != State::running) return;
 	Shell &s = *shell;
@@ -568,6 +569,7 @@ void Page::received(http::WebSocket &, std::string_view data, bool binary)
 	if (!binary || (!data.empty() && data[0] == 0x1b)) return queue_input(s, data);
 	PageMessage message;
 	if (glz::read<lenient>(message, std::string(data))) return;
+	if (message.ping) return socket.send(http::make_message(R"({"pong":true})", false));
 	// Answers reach the shell together with the end of the output they answer: those of a page already replaced
 	// were dropped above, and the next page's hello counts what was recorded here.
 	if (message.ack) {
@@ -751,7 +753,7 @@ void add_routes(http::Router &router)
 				res.text(400, error);
 				return nullptr;
 			}
-			return serial_terminal::make_page(std::move(*settings));
+			return serial_terminal::make_page(std::move(*settings), req.query_value("serialSession"));
 		}
 		auto page = std::make_shared<Page>();
 		page->session = req.query_value("session");

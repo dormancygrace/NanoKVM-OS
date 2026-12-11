@@ -1,5 +1,4 @@
 import { useEffect, useEffectEvent, useState } from 'react';
-import { AttachAddon } from '@xterm/addon-attach';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { Terminal as XtermTerminal } from '@xterm/xterm';
@@ -8,12 +7,11 @@ import { useTranslation } from 'react-i18next';
 import '@xterm/xterm/css/xterm.css';
 
 import { getRecheck } from '@/api/auth.ts';
-import { notifyAuthExpired } from '@/lib/auth-events.ts';
 import { requestRecheck } from '@/lib/recheck.ts';
-import { getBaseUrl } from '@/lib/service.ts';
 import { Head } from '@/components/head.tsx';
 
 import { readSerialSession } from './launch.ts';
+import { attachSerial } from './serial.ts';
 import { attachShell, type ShellText } from './shell.ts';
 import { buildSerialQuery } from './validater.ts';
 
@@ -55,7 +53,11 @@ const TerminalSession = () => {
   const invalidParameters = useEffectEvent(() =>
     t('terminal.invalidParameters', { defaultValue: 'Invalid serial parameters.' })
   );
-  const disconnected = useEffectEvent(() => t('terminal.disconnected'));
+  const serialText = useEffectEvent(() => ({
+    disconnected: t('terminal.disconnected'),
+    reconnecting: t('inputConnection.reconnecting'),
+    takenOver: t('terminal.takenOver')
+  }));
   const shellText = useEffectEvent((): ShellText => ({
     reconnecting: t('terminal.reconnecting'),
     takenOver: t('terminal.takenOver'),
@@ -92,7 +94,6 @@ const TerminalSession = () => {
         terminal.dispose();
       };
     }
-    // A serial terminal: a direct bridge to the port that ends with the page.
     const serialQuery = buildSerialQuery({
       port: searchParams.get('port'),
       baud: searchParams.get('baud'),
@@ -105,86 +106,18 @@ const TerminalSession = () => {
       terminal.writeln(invalidParameters());
       return () => terminal.dispose();
     }
-    const url = `${getBaseUrl('ws')}/api/vm/terminal?${serialQuery}`;
-    const ws = new WebSocket(url);
-    let disposed = false;
-    let resizeNonce = '';
-    const resizeProtocol = terminal.parser.registerOscHandler(777, (data) => {
-      const match = /^nkos-resize;1;([a-f0-9]{32})$/.exec(data);
-      if (!match) return false;
-      resizeNonce = match[1];
-      sendSize();
-      return true;
-    });
-
-    ws.addEventListener('close', (event) => {
-      if (event.code === 4401) {
-        notifyAuthExpired();
-        return;
-      }
-      if (disposed) return;
-      // Any other close ends the session: say so and offer a reconnect. A
-      // reload keeps the serial parameters, which live in sessionStorage.
-      terminal.writeln(`\r\n\x1b[31m${disconnected()}\x1b[0m`);
-      terminal.onKey(({ domEvent }) => {
-        if (domEvent.key === 'Enter') window.location.reload();
-      });
-    });
-
-    ws.onopen = () => {
-      if (disposed) {
-        ws.close();
-        return;
-      }
-      const attachAddon = new AttachAddon(ws);
-      terminal.loadAddon(attachAddon);
-
-      sendSize();
-      // Wake the USB host's login prompt once per connection.
-      if (searchParams.get('port') === '/dev/ttyGS0') ws.send('\r');
-    };
-
-    const sendSize = () => {
-      if (disposed || ws.readyState !== WebSocket.OPEN) return;
-      const windowSize = { rows: terminal.rows, cols: terminal.cols };
-      const blob = new Blob([JSON.stringify(windowSize)], { type: 'application/json' });
-      ws.send(blob);
-      if (resizeNonce) {
-        ws.send(`\x1b]777;nkos-size;1;${resizeNonce};${terminal.rows};${terminal.cols}\x07`);
-      }
-    };
-
-    const resizeScreen = () => {
-      fitAddon.fit();
-      sendSize();
-    };
-    refit = resizeScreen;
-
-    const cleanupConnection = () => {
-      disposed = true;
-      // The server owns and terminates the direct serial process on close.
-      if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
-        ws.close();
-      }
-    };
-
-    const handleBeforeUnload = () => {
-      cleanupConnection();
-    };
-
-    const observer = new ResizeObserver(resizeScreen);
-    observer.observe(terminalEle);
-    window.addEventListener('resize', resizeScreen, false);
-    window.addEventListener('beforeunload', handleBeforeUnload);
-
+    const serial = attachSerial(
+      terminal,
+      fitAddon,
+      terminalEle,
+      serialQuery,
+      searchParams.get('port') === '/dev/ttyGS0',
+      serialText()
+    );
+    refit = serial.resize;
     return () => {
-      cleanupConnection();
-      observer.disconnect();
-      resizeProtocol.dispose();
+      serial.dispose();
       terminal.dispose();
-
-      window.removeEventListener('resize', resizeScreen, false);
-      window.removeEventListener('beforeunload', handleBeforeUnload);
     };
   }, []);
 

@@ -1,6 +1,8 @@
 import { ReactNode } from 'react';
 import { Modal } from 'antd';
 
+import { confirmFlow } from '@/lib/confirm-flow.ts';
+
 type ConfirmOptions = {
   title: ReactNode;
   content?: ReactNode;
@@ -12,7 +14,8 @@ type ConfirmOptions = {
   // they are: for actions people reach by mistake, such as signing out.
   safeDefault?: boolean;
   // Runs while the dialog is still open: the confirm button shows that it
-  // works, and the dialog stays if this rejects.
+  // works, the dialog cannot be dismissed meanwhile, and it stays if this
+  // rejects (lib/confirm-flow.ts).
   onConfirm?: () => Promise<void> | void;
 };
 
@@ -35,20 +38,28 @@ export const confirmAction = ({
   danger,
   safeDefault,
   onConfirm
-}: ConfirmOptions) =>
-  new Promise<boolean>((resolve) => {
-    Modal.confirm({
-      title,
-      content,
-      okText,
-      cancelText,
-      okButtonProps: { danger, type: safeDefault ? 'default' : 'primary' },
-      cancelButtonProps: safeDefault ? { type: 'primary' } : undefined,
-      focusable: { autoFocusButton: safeDefault ? 'cancel' : 'ok' },
-      onOk: async () => {
-        await onConfirm?.();
-        resolve(true);
-      },
-      onCancel: () => resolve(false)
-    });
+}: ConfirmOptions) => {
+  // Type and focus of Cancel; disabled while the action runs.
+  const cancelButtonProps = safeDefault ? ({ type: 'primary' } as const) : undefined;
+  const flow = confirmFlow(onConfirm, (locked) =>
+    modal.update({
+      cancelButtonProps: { ...cancelButtonProps, disabled: locked },
+      // Escape; a confirmation has no close button and ignores its mask.
+      keyboard: !locked
+    })
+  );
+  const modal = Modal.confirm({
+    title,
+    content,
+    okText,
+    cancelText,
+    okButtonProps: { danger, type: safeDefault ? 'default' : 'primary' },
+    cancelButtonProps,
+    focusable: { autoFocusButton: safeDefault ? 'cancel' : 'ok' },
+    onOk: () => flow.ok(),
+    onCancel: () => {
+      flow.cancel();
+    }
   });
+  return flow.result;
+};

@@ -9,9 +9,11 @@ import {
   useState,
   type HTMLAttributes,
   type ReactElement,
+  type FocusEvent as ReactFocusEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
-  type ReactNode
+  type ReactNode,
+  type Ref
 } from 'react';
 import { Popover, type PopoverProps } from 'antd';
 import clsx from 'clsx';
@@ -153,6 +155,109 @@ const MobileMenuPanel = ({
   );
 };
 
+// What the keyboard can reach inside a submenu.
+const FOCUSABLE =
+  'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+
+// A submenu beside its row on a desktop. The pointer opens it by hovering
+// (or as popoverProps says). The keyboard opens it with Enter, Space or the
+// right arrow on the row and lands on its first control; Tab moves between
+// the controls; Escape or the left arrow closes it and returns to the row.
+const DesktopSubmenu = ({
+  content,
+  children,
+  popoverProps,
+  onBeforeLeave
+}: Pick<MenuSubmenuProps, 'content' | 'children' | 'popoverProps' | 'onBeforeLeave'>) => {
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const triggerRef = useRef<HTMLElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const controlled = popoverProps?.open !== undefined;
+  const onOpenChange = popoverProps?.onOpenChange;
+
+  // The submenu's layer is drawn a moment after it opens.
+  useEffect(() => {
+    if (!keyboardOpen) return;
+    let frame = 0;
+    let tries = 0;
+    const focusFirst = () => {
+      const first = contentRef.current?.querySelector<HTMLElement>(FOCUSABLE);
+      if (first) first.focus();
+      else if (++tries < 30) frame = requestAnimationFrame(focusFirst);
+    };
+    frame = requestAnimationFrame(focusFirst);
+    return () => cancelAnimationFrame(frame);
+  }, [keyboardOpen]);
+
+  const close = (returnFocus: boolean) => {
+    if (onBeforeLeave?.() === false) return;
+    setKeyboardOpen(false);
+    onOpenChange?.(false);
+    if (returnFocus) triggerRef.current?.focus();
+  };
+  // Opened from the keyboard, it stays until the focus leaves it and its row.
+  const closeWhenFocusLeaves = (event: ReactFocusEvent<HTMLElement>) => {
+    if (!keyboardOpen) return;
+    const next = event.relatedTarget;
+    if (next instanceof Node) {
+      if (contentRef.current?.contains(next) || triggerRef.current?.contains(next)) return;
+    }
+    close(false);
+  };
+
+  const trigger = cloneElement(children as ReactElement<TriggerProps>, {
+    ref: triggerRef,
+    'aria-haspopup': 'dialog',
+    'aria-expanded': controlled ? popoverProps?.open : keyboardOpen,
+    onKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => {
+      children.props.onKeyDown?.(event);
+      if (event.defaultPrevented) return;
+      if (event.key === 'Enter' || event.key === ' ' || event.key === 'ArrowRight') {
+        event.preventDefault();
+        setKeyboardOpen(true);
+        onOpenChange?.(true);
+      }
+    },
+    onBlur: (event: ReactFocusEvent<HTMLElement>) => {
+      children.props.onBlur?.(event);
+      closeWhenFocusLeaves(event);
+    }
+  });
+
+  return (
+    <Popover
+      content={
+        <div
+          ref={contentRef}
+          onBlur={closeWhenFocusLeaves}
+          onKeyDown={(event) => {
+            const typing =
+              event.target instanceof HTMLInputElement ||
+              event.target instanceof HTMLTextAreaElement;
+            if (event.key === 'Escape' || (event.key === 'ArrowLeft' && !typing)) {
+              event.preventDefault();
+              event.stopPropagation();
+              close(true);
+            }
+          }}
+        >
+          {content}
+        </div>
+      }
+      {...popoverProps}
+      open={controlled ? popoverProps?.open : keyboardOpen ? true : undefined}
+      onOpenChange={(next) => {
+        if (!next) setKeyboardOpen(false);
+        onOpenChange?.(next);
+      }}
+    >
+      {trigger}
+    </Popover>
+  );
+};
+
+type TriggerProps = HTMLAttributes<HTMLElement> & { ref?: Ref<HTMLElement> };
+
 type MenuSubmenuProps = {
   title: string;
   content: ReactNode;
@@ -189,9 +294,9 @@ export const MenuSubmenu = ({
   }, [dismiss, id, navigation, title]);
   if (!navigation)
     return (
-      <Popover content={content} {...popoverProps}>
+      <DesktopSubmenu content={content} popoverProps={popoverProps} onBeforeLeave={onBeforeLeave}>
         {children}
-      </Popover>
+      </DesktopSubmenu>
     );
   const active = navigation.activePath[navigation.activePath.length - 1]?.id === id;
   const inPath = navigation.activePath.some((entry) => entry.id === id);

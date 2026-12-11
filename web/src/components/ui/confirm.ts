@@ -54,6 +54,7 @@ export const confirmAction = ({
     modal.destroy();
   };
   const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === 'Tab') keepFocusInside(event);
     if (event.key !== 'Escape') return;
     event.preventDefault();
     event.stopPropagation();
@@ -78,3 +79,19 @@ export const confirmAction = ({
   });
   return flow.result;
 };
+
+// Tab stays among the buttons of the confirmation on top: past the last one
+// the focus would leave the dialog, and with the remote keyboard captured
+// the next keys would go to the host with the dialog still open.
+function keepFocusInside(event: KeyboardEvent) {
+  const dialogs = document.querySelectorAll('.ant-modal-confirm');
+  const dialog = dialogs[dialogs.length - 1];
+  const buttons = [...(dialog?.querySelectorAll<HTMLElement>('button:not(:disabled)') ?? [])];
+  if (buttons.length === 0) return;
+  const at = buttons.indexOf(document.activeElement as HTMLElement);
+  const edge = event.shiftKey ? at <= 0 : at === -1 || at === buttons.length - 1;
+  if (!edge) return;
+  event.preventDefault();
+  event.stopPropagation();
+  buttons[event.shiftKey ? buttons.length - 1 : 0].focus();
+}

@@ -534,12 +534,6 @@
       "needsVideoMemory": "La entrada HDMI {{size}} necesita más memoria de vídeo. Reinicia el dispositivo para usar el sistema actualizado.",
       "restart": "Reiniciar dispositivo",
       "restartConfirm": "¿Reiniciar el dispositivo ahora? El vídeo y la entrada remota se detendrán durante aproximadamente un minuto."
-    },
-    "scenarios": {
-      "streamTitle": "Cámara y transmisión",
-      "rtspOff": "RTSP está desactivado: otros programas no reciben la transmisión.",
-      "moreTitle": "También puede configurar",
-      "moreHide": "Ocultar estas sugerencias"
     }
   },
   "keyboard": {

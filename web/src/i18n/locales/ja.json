@@ -534,12 +534,6 @@
       "needsVideoMemory": "HDMI 入力 {{size}} にはより多くのビデオメモリが必要です。更新されたシステムを使用するには、デバイスを再起動してください。",
       "restart": "デバイスを再起動",
       "restartConfirm": "今すぐデバイスを再起動しますか？映像とリモート入力は約 1 分間停止します。"
-    },
-    "scenarios": {
-      "streamTitle": "カメラとストリーム",
-      "rtspOff": "RTSP はオフです。他のプログラムにストリームは配信されません。",
-      "moreTitle": "ほかに設定できる機能",
-      "moreHide": "これらの提案を非表示"
     }
   },
   "keyboard": {

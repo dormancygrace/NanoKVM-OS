@@ -20,7 +20,7 @@ export const Uninstall = ({ onSuccess }: UninstallProps) => {
       cancelText={t('settings.tailscale.cancelBtn')}
       failedText={t('error.requestFailed')}
       uninstall={api.uninstall}
-      onSuccess={onSuccess}
+      refresh={onSuccess}
     />
   );
 };

@@ -56,8 +56,8 @@ application does not turn into a reboot loop.
 
 `boot.once` is a boot image for one boot, for trying a kernel. It is armed
 by a second file, an empty `boot.arm`. When U-Boot finds an empty
-`boot.arm`, it deletes it, and only when the deletion succeeded does it load
-and start `boot.once`. Whatever ends that boot (a panic before `/init`, a
+`boot.arm`, it deletes it (`fatrmempty`, patch 0016), and only when the
+deletion succeeded does it load and start `boot.once`. Whatever ends that boot (a panic before `/init`, a
 reset, a power cycle), the next one starts `boot.sd`, which the trial never
 touched. An image that fails its hash check is not started, and the request
 is already used up. When `boot.arm` cannot be deleted (a write error),
@@ -67,8 +67,11 @@ U-Boot never deletes `boot.once` itself. Its FAT driver frees a file's
 clusters before it removes the directory entry, so a power cut in between
 would leave an entry that points at free clusters. An empty file has no
 clusters: deleting `boot.arm` is one write of its directory entry, and a
-power cut leaves the request either still armed or used up. A `boot.arm`
-that is not empty is ignored for the same reason.
+power cut leaves the request either still armed or used up. For the same
+reason `fatrmempty` deletes only a regular file of zero length whose start
+cluster is zero. Anything else called `boot.arm` (a file with content, a
+directory, an entry that still owns a cluster) stays as it is, nothing is
+written, and `boot.sd` boots.
 
 Whoever arms a trial writes `boot.once` completely, then creates
 `boot.arm`, and removes `boot.once` from Linux afterwards; without

@@ -1,0 +1,128 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] fat: fatrmempty deletes only an empty file
+
+The boot command consumes the one-shot request boot.arm by deleting it,
+and that deletion has to be a single write. fat_unlink() frees the
+cluster chain before it removes the directory entry, so a power cut
+between the two leaves an entry that points at free clusters. A regular
+file of zero length owns no cluster: only its directory entry is
+written.
+
+fatsize cannot tell such a file from anything else: it reports size
+zero for a directory too, and fatrm then removes an empty directory
+together with its cluster.
+
+fatrmempty deletes an entry only when it is a regular file, its size is
+zero and its start cluster is zero. Any other entry is refused before
+anything is written. A missing file fails without a message, so a boot
+without a request stays silent.
+
+---
+--- a/cmd/fat.c
++++ b/cmd/fat.c
+@@ -120,6 +120,32 @@ U_BOOT_CMD(
+ 	"    - delete a file from 'dev' on 'interface'"
+ );
+ 
++static int do_fat_rmempty(struct cmd_tbl *cmdtp, int flag, int argc,
++			  char *const argv[])
++{
++	int ret;
++
++	if (argc != 4)
++		return CMD_RET_USAGE;
++
++	if (fs_set_blk_dev(argv[1], argv[2], FS_TYPE_FAT))
++		return 1;
++
++	ret = fat_unlink_empty(argv[3]);
++	fs_close();
++
++	return ret ? 1 : 0;
++}
++
++U_BOOT_CMD(
++	fatrmempty,	4,	1,	do_fat_rmempty,
++	"delete an empty file",
++	"<interface> [<dev[:part]>] <filename>\n"
++	"    - delete 'filename' from 'dev' on 'interface' if it is a regular\n"
++	"      file of zero length that owns no cluster; fail silently if it\n"
++	"      does not exist, and refuse any other entry"
++);
++
+ static int do_fat_mkdir(struct cmd_tbl *cmdtp, int flag, int argc,
+ 			char *const argv[])
+ {
+--- a/fs/fat/fat_write.c
++++ b/fs/fat/fat_write.c
+@@ -1721,9 +1721,19 @@ static int delete_dentry_long(fat_itr *itr)
+ 	return delete_dentry_link(itr);
+ }
+ 
+-int fat_unlink(const char *filename)
++/**
++ * fat_do_unlink() - delete a file or an empty directory
++ *
++ * @filename:	path of the entry
++ * @empty_file:	delete only a regular file of zero length that owns no
++ *		cluster: its deletion is one write of the directory entry and
++ *		leaves both FAT copies alone. Any other entry is refused and
++ *		nothing is written. A missing entry is not reported.
++ * Return:	0 for success
++ */
++static int fat_do_unlink(const char *filename, bool empty_file)
+ {
+ 	fsdata fsdata = { .fatbuf = NULL, };
+ 	fat_itr *itr = NULL;
+ 	int n_entries, ret;
+ 	char *filename_copy, *dirname, *basename;
+@@ -1757,11 +1767,21 @@ int fat_unlink(const char *filename)
+ 	}
+ 
+ 	if (!find_directory_entry(itr, basename)) {
+-		log_err("%s: doesn't exist (%d)\n", basename, -ENOENT);
++		if (!empty_file)
++			log_err("%s: doesn't exist (%d)\n", basename, -ENOENT);
+ 		ret = -ENOENT;
+ 		goto exit;
+ 	}
+ 
++	/* starthi is checked on FAT16 too: Linux writes zero there. */
++	if (empty_file &&
++	    ((itr->dent->attr & (ATTR_DIR | ATTR_VOLUME)) ||
++	     itr->dent->size || itr->dent->start || itr->dent->starthi)) {
++		log_err("%s: not an empty file\n", basename);
++		ret = -EINVAL;
++		goto exit;
++	}
++
+ 	if (fat_itr_isdir(itr)) {
+ 		n_entries = fat_dir_entries(itr);
+ 		if (n_entries < 0) {
+@@ -1786,6 +1806,16 @@ exit:
+ 	return ret;
+ }
+ 
++int fat_unlink(const char *filename)
++{
++	return fat_do_unlink(filename, false);
++}
++
++int fat_unlink_empty(const char *filename)
++{
++	return fat_do_unlink(filename, true);
++}
++
+ int fat_mkdir(const char *dirname)
+ {
+ 	dir_entry *retdent;
+--- a/include/fat.h
++++ b/include/fat.h
+@@ -231,6 +231,7 @@ int fat_opendir(const char *filename, struct fs_dir_stream **dirsp);
+ int fat_readdir(struct fs_dir_stream *dirs, struct fs_dirent **dentp);
+ void fat_closedir(struct fs_dir_stream *dirs);
+ int fat_unlink(const char *filename);
++int fat_unlink_empty(const char *filename);
+ int fat_rename(const char *old_path, const char *new_path);
+ int fat_mkdir(const char *dirname);
+ void fat_close(void);

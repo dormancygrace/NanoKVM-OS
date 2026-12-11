@@ -164,6 +164,7 @@ export const ScheduledTasks = () => {
                       </Tooltip>
                       <Popconfirm
                         title={t('settings.schedule.deleteConfirm', { name: task.name })}
+                        okButtonProps={{ danger: true }}
                         okText={t('settings.schedule.delete')}
                         cancelText={t('settings.schedule.cancel')}
                         onConfirm={() => void act(task.id, () => api.deleteTask(task.id))}

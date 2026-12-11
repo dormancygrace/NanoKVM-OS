@@ -237,6 +237,7 @@ export function OpenVPN({ setIsLocked }: { setIsLocked: (locked: boolean) => voi
                         )}
                         <Popconfirm
                           title={t('vpn.deleteConfirm')}
+                          okButtonProps={{ danger: true }}
                           onConfirm={() => change(p, 'delete')}
                           disabled={busy}
                         >

@@ -449,7 +449,11 @@ const ChannelPanel = ({
           loading={testing}
           onClick={() => void test()}
         />
-        <Popconfirm title={t('removeConfirm')} onConfirm={onRemove}>
+        <Popconfirm
+          title={t('removeConfirm')}
+          okButtonProps={{ danger: true }}
+          onConfirm={onRemove}
+        >
           <IconButton label={t('remove')} icon={<Trash2Icon size={16} />} />
         </Popconfirm>
         <Switch

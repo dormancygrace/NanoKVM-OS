@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { Alert, Button, message, Modal } from 'antd';
+import { Alert, Button, message } from 'antd';
 import { useAtomValue } from 'jotai';
 import { useTranslation } from 'react-i18next';
 
 import { updateScreen } from '@/api/vm';
 import { monitorTarget, nominalRate } from '@/lib/video-model';
 import { isHdmiEnabledAtom } from '@/jotai/screen';
+import { confirmAction } from '@/components/ui/confirm.ts';
 import { Panel, StatusBadge } from '@/components/ui/settings.tsx';
 
 import { Hdmi } from '../device/hdmi';
@@ -60,10 +61,10 @@ export const VideoSettings = ({ setIsLocked }: { setIsLocked: (locked: boolean) 
             <Button
               disabled={!admin}
               onClick={() =>
-                Modal.confirm({
+                void confirmAction({
                   title: t('videoSettings.powerCycleAck'),
                   content: t('videoSettings.powerCycleAckConfirm'),
-                  onOk: async () => {
+                  onConfirm: async () => {
                     const rsp = await updateScreen('monitor_power_cycle_ack', 1, true);
                     if (rsp.code !== 0) {
                       message.error(rsp.msg || t('videoSettings.failed'));

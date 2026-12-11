@@ -250,6 +250,7 @@ export const Users = () => {
                     )}
                     <Popconfirm
                       title={t('settings.account.users.deleteConfirm')}
+                      okButtonProps={{ danger: true }}
                       okText={t('settings.account.okBtn')}
                       cancelText={t('settings.account.cancelBtn')}
                       disabled={isProtected}

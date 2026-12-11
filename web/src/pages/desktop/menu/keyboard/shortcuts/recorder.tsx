@@ -242,12 +242,14 @@ export const Recorder = ({
                     ))}
                   </div>
 
-                  <div
-                    className="flex size-[20px] cursor-pointer items-center justify-center rounded-sm text-neutral-500 hover:text-red-500"
+                  <button
+                    type="button"
+                    className="nanokvm-button-base flex size-[20px] cursor-pointer items-center justify-center rounded-sm text-neutral-500 hover:text-red-500"
+                    aria-label={`${t('script.delete')} ${shortcut.keys.map((key) => key.label).join(' + ')}`}
                     onClick={() => delShortcut(shortcut)}
                   >
                     <Trash2Icon size={16} />
-                  </div>
+                  </button>
                 </div>
               ))}
             </ScrollArea>

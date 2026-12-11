@@ -328,9 +328,12 @@ const CameraPicture = ({
   }, [attempt, formatKey, h264]);
 
   return (
+    // The picture stands on black whatever the page's theme: what is drawn
+    // over it (the fullscreen button, the pan and zoom keys) keeps the dark
+    // theme's colours.
     <div
       ref={box}
-      className="group relative min-h-0 min-w-0 flex-1 overflow-hidden rounded-lg bg-black"
+      className="theme-dark group relative min-h-0 min-w-0 flex-1 overflow-hidden rounded-lg bg-black"
     >
       {h264 ? (
         <video

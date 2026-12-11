@@ -38,9 +38,10 @@ with F2FS `checkpoint=disable`, which a reboot rolls back; `/boot` is not
 part of that. While `/run/nanokvm/defer-kernel-activation` exists on such a
 root, `nanokvm-activate-kernel` still checks the board profile, the kernel
 release and its modules, but writes nothing to `/boot`: it records the
-release in `/run/nanokvm/kernel-activation-deferred` and succeeds. The trial
-runs it again once the update is confirmed. On a root with checkpointing
-enabled the flag has no effect.
+release in `/run/nanokvm/kernel-activation-deferred` and succeeds. A caller
+that sets the flag must run activation again after confirming the update and
+re-enabling checkpoints. The flag then has no effect, and successful activation
+clears the deferred record. `nkos-safe-update` does not set the flag yet.
 
 ## Start without video
 

@@ -113,6 +113,8 @@ Over the remote screen the settings stay the dialog they were.
 **Settings > Appearance > Start page** chooses what opens after the sign-in,
 for everyone who opens the device:
 
+- **Auto**: the remote console while the capture is on, the overview while it
+  is off. The choice is made each time the device is opened.
 - **Overview**: the page above.
 - **Remote console**: the video at once, with the menu bar over it.
 
@@ -131,6 +133,6 @@ there), `/#/screen` and `/#/settings/<page>`.
 
 | Request | Who | Result |
 | --- | --- | --- |
-| `GET /api/branding` | anyone | includes `startPage`: `overview` or `screen` |
+| `GET /api/branding` | anyone | includes `startPage`: `auto`, `overview` or `screen` |
 | `POST /api/branding/start-page` `{"page": "overview"}` | administrator | saves the start page |
 | `GET /api/vm/screen/preview` | signed in | `state` (`ok`, `disabled`, `no-signal`, `unavailable`) and, with `ok`, a JPEG of at most 640 × 360 as base64 in `jpeg`. A request whose `Accept` header ranks `image/jpeg` above `application/json` (`Accept: image/jpeg`, or `image/jpeg, application/json;q=0.9`) gets the JPEG itself for `ok` (`Content-Type: image/jpeg`); the other states are the same JSON. Quality values are honoured: no preference between the two, or `image/jpeg;q=0`, gets JSON |

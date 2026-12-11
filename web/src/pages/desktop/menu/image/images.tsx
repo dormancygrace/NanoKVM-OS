@@ -210,7 +210,7 @@ export const Images = ({
           <div
             key={image}
             className={clsx(
-              'group hover:bg-tint/10 flex cursor-pointer items-center space-x-1 rounded px-1 py-2 select-none',
+              'group hover:bg-tint/10 rounded-control flex cursor-pointer items-center space-x-1 px-1 py-2 select-none',
               mountedImage === image && 'text-accent',
               (disabled || mountedImages.some((file, i) => i !== drive && file === image)) &&
                 'cursor-not-allowed opacity-50'
@@ -237,7 +237,7 @@ export const Images = ({
               </div>
             )}
 
-            <div className="flex h-[24px] w-[24px] items-center justify-center rounded">
+            <div className="rounded-control flex h-[24px] w-[24px] items-center justify-center">
               {mountedImage === image ? (
                 <ArrowBigDownDashIcon size={22} className="text-danger hidden group-hover:block" />
               ) : (
@@ -247,7 +247,7 @@ export const Images = ({
 
             <div
               className={clsx(
-                'hover:bg-tint/15 flex h-[24px] w-[24px] items-center justify-center rounded',
+                'hover:bg-tint/15 rounded-control flex h-[24px] w-[24px] items-center justify-center',
                 mountedImages.includes(image)
                   ? 'text-fg-muted cursor-not-allowed'
                   : 'text-fg hover:text-danger'

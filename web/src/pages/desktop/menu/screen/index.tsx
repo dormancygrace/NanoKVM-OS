@@ -42,7 +42,7 @@ export const Screen = () => {
       <div className="border-line my-1 border-t" />
       <Button
         type="text"
-        className="text-fg hover:bg-tint/10 flex! h-9 items-center gap-2 rounded px-3 text-sm"
+        className="text-fg hover:bg-tint/10 rounded-control flex! h-9 items-center gap-2 px-3 text-sm"
         onClick={() => {
           // Collapsing the mobile rail unmounts Settings and discards its open dialog.
           // Close only the popover while the settings request is being handled.

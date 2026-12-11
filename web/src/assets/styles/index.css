@@ -4,7 +4,7 @@
 @import './light.css';
 
 /* Semantic colours of the dark theme; light.css has the light ones, and
- * lib/theme-tokens.ts holds those antd needs: text-fg, text-fg-muted,
+ * lib/theme-tokens.ts reads those antd needs from here: text-fg, text-fg-muted,
  * text-fg-strong (white: a pointed-at control), border-line, bg-surface,
  * bg-surface-raised, text-success / warning / danger / info, tint (a wash of
  * white over the background: bg-tint/5, border-tint/10), shade (a well cut
@@ -17,6 +17,12 @@
   --font-sans:
     'Inter Variable', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
     'Segoe UI Symbol', 'Noto Color Emoji';
+  /* Corners: a control (a button, an input, a row of a menu), a panel or a
+   * dialog, and what floats over the page (a menu, the console bar). antd
+   * gets the first two (components/app-theme.tsx). */
+  --radius-control: 6px;
+  --radius-panel: 8px;
+  --radius-overlay: 12px;
   --color-fg: #e5e5e5;
   --color-fg-muted: #a3a3a3;
   --color-fg-strong: #fff;
@@ -118,7 +124,7 @@ body {
 /* The menus of the bar: one card, as the panels of the pages around it. */
 .nanokvm-menu-popover .ant-popover-container {
   border: 1px solid var(--color-line);
-  border-radius: 12px;
+  border-radius: var(--radius-overlay);
   background: var(--color-neutral-900);
   box-shadow: 0 12px 32px rgb(0 0 0 / 0.45);
 }

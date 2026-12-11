@@ -9,7 +9,7 @@
  *   reads well there is hard to read here. A colour family that is not listed here
  *   keeps its dark-theme look: add it when it is first used.
  * - The semantic colours of index.css get light values (lib/theme-tokens.ts
- *   holds the same ones for antd).
+ *   reads them from here for antd).
  * - white and black stay what they are: text on a coloured button, the video
  *   and what is drawn over it. Interface code uses fg-strong, tint and shade.
  *

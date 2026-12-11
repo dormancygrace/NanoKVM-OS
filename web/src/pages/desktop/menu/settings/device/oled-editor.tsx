@@ -696,7 +696,7 @@ export const OledEditor = ({ open, onClose, displayOff }: Props) => {
                         element.scrollIntoView({ block: 'nearest' });
                     }}
                     className={clsx(
-                      'flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-sm',
+                      'rounded-control flex cursor-pointer items-center gap-2 px-2 py-1 text-sm',
                       index === selected ? 'bg-surface-raised text-fg' : 'text-fg-muted',
                       // Not drawn in the state previewed (another page, say).
                       !holds(entry, values) && 'opacity-50'

@@ -214,7 +214,7 @@ export const Previews = ({ language, template }: PreviewsProps) => {
     <div className="space-y-3">
       <p className="text-fg-muted m-0 text-xs">{t('previewNote')}</p>
       {result.previews?.map((p) => (
-        <div key={p.key} className="border-border rounded border border-solid px-3 py-2">
+        <div key={p.key} className="border-border rounded-control border border-solid px-3 py-2">
           <div className="text-fg-muted text-xs">{t(messageLabelKey(p.key))}</div>
           <div className="text-fg text-sm font-medium">{p.title}</div>
           <div className="text-fg m-0 text-sm whitespace-pre-wrap">{p.text}</div>

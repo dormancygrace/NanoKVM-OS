@@ -18,7 +18,7 @@ export const Expand = ({ toggleMenu }: ExpandProps) => {
 
       <div
         data-toolbar-control
-        className="hover:text-fg-strong text-fg-muted flex size-[26px] cursor-pointer items-center justify-center rounded hover:bg-neutral-800/60"
+        className="hover:text-fg-strong text-fg-muted rounded-control flex size-[26px] cursor-pointer items-center justify-center hover:bg-neutral-800/60"
         onClick={() => toggleMenu(true)}
       >
         <ChevronRightIcon size={18} />

@@ -40,7 +40,7 @@ export const Keyboard = ({ quickAccess = false }: { quickAccess?: boolean }) => 
           type="button"
           aria-label={t('keyboard.virtual')}
           aria-pressed={isKeyboardOpen}
-          className="nanokvm-button-base hover:text-fg-strong text-fg hover:bg-tint/10 aria-pressed:bg-tint/10 aria-pressed:text-active flex size-10 shrink-0 items-center justify-center rounded"
+          className="nanokvm-button-base hover:text-fg-strong text-fg hover:bg-tint/10 aria-pressed:bg-tint/10 aria-pressed:text-active rounded-control flex size-10 shrink-0 items-center justify-center"
           onClick={(event) => {
             releasePointerMenuFocus(event);
             setKeyboardOpen((open) => !open);

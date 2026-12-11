@@ -274,7 +274,7 @@ const ToolButton = ({
     aria-label={label}
     aria-pressed={pressed}
     className={clsx(
-      'flex size-8 cursor-pointer items-center justify-center rounded border-0 p-0',
+      'rounded-control flex size-8 cursor-pointer items-center justify-center border-0 p-0',
       pressed ? 'bg-active/15 text-active' : 'text-fg-muted hover:text-fg bg-transparent'
     )}
     onClick={onClick}
@@ -360,7 +360,7 @@ const CameraPicture = ({
         type="button"
         aria-label={t('camera.fullscreen')}
         title={t('camera.fullscreen')}
-        className="text-fg absolute top-2 right-2 flex size-8 cursor-pointer items-center justify-center rounded border-0 bg-black/60 p-0 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
+        className="text-fg rounded-control absolute top-2 right-2 flex size-8 cursor-pointer items-center justify-center border-0 bg-black/60 p-0 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
         onClick={() => void box.current?.requestFullscreen?.().catch(() => undefined)}
       >
         <MaximizeIcon size={16} />
@@ -403,7 +403,7 @@ const ViewPad = ({
       (c) => c && c.value !== c.defaultValue && onChange(c.id, c.defaultValue)
     );
   const key =
-    'flex size-7 cursor-pointer items-center justify-center rounded border-0 bg-transparent p-0 text-fg hover:bg-white/15 disabled:cursor-default disabled:opacity-30';
+    'flex size-7 cursor-pointer items-center justify-center rounded-control border-0 bg-transparent p-0 text-fg hover:bg-white/15 disabled:cursor-default disabled:opacity-30';
   const panDir = mirrored ? -1 : 1;
   return (
     <div className="absolute right-3 bottom-3 flex items-end gap-2 opacity-60 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
@@ -672,7 +672,7 @@ const ControlRow = ({
         disabled={off}
         title={t('camera.reset')}
         aria-label={t('camera.reset')}
-        className="text-fg-muted hover:text-fg flex size-5 cursor-pointer items-center justify-center rounded border-0 bg-transparent p-0 disabled:cursor-default disabled:opacity-40"
+        className="text-fg-muted hover:text-fg rounded-control flex size-5 cursor-pointer items-center justify-center border-0 bg-transparent p-0 disabled:cursor-default disabled:opacity-40"
         onClick={() => onChange(control.defaultValue)}
       >
         <RotateCcwIcon size={12} />

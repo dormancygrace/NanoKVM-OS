@@ -175,7 +175,7 @@ export const LeaderKey = () => {
                   <div
                     key={key.value}
                     className={clsx(
-                      'flex w-28 cursor-pointer items-center justify-center space-x-1 rounded py-1 shadow-lg shadow-neutral-800 outline',
+                      'rounded-control flex w-28 cursor-pointer items-center justify-center space-x-1 py-1 shadow-lg shadow-neutral-800 outline',
                       key.value === tempLeaderKey
                         ? 'text-fg outline-accent'
                         : 'text-fg-muted outline-neutral-700 hover:shadow-xl hover:outline-neutral-600'

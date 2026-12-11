@@ -194,7 +194,7 @@ export const Script = () => {
         <div
           key={script}
           className={clsx(
-            'my-1 cursor-pointer rounded',
+            'rounded-control my-1 cursor-pointer',
             script === currentScript ? 'bg-tint/10' : 'hover:bg-tint/10'
           )}
         >

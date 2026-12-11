@@ -45,7 +45,7 @@ export const Shortcut = ({ shortcut }: ShortcutProps) => {
 
   return (
     <div
-      className="hover:bg-tint/10 box-border flex min-h-[32px] w-full cursor-pointer flex-wrap items-center gap-1 rounded px-3 py-1"
+      className="hover:bg-tint/10 rounded-control box-border flex min-h-[32px] w-full cursor-pointer flex-wrap items-center gap-1 px-3 py-1"
       onClick={handleClick}
     >
       {shortcut.keys.map((key, index) => (

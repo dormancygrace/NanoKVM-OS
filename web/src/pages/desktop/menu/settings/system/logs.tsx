@@ -297,7 +297,7 @@ export const Logs = () => {
           ) : (
             <>
               {activeRow > 0 ? view.lines.slice(0, activeRow).join('\n') + '\n' : ''}
-              <mark ref={activeLine} className="bg-warning/25 text-fg rounded">
+              <mark ref={activeLine} className="bg-warning/25 text-fg rounded-control">
                 {view.lines[activeRow]}
               </mark>
               {activeRow < view.lines.length - 1

@@ -48,7 +48,7 @@ export const Recorder = ({ recordMode, recordedKeys }: RecorderProps) => {
             {recordedKeys.map((key) => (
               <span
                 key={key}
-                className="flex items-center justify-center rounded border-b-2 border-white/20 bg-white/10 px-2 py-0.5 font-mono text-sm font-medium text-white shadow-sm"
+                className="rounded-control flex items-center justify-center border-b-2 border-white/20 bg-white/10 px-2 py-0.5 font-mono text-sm font-medium text-white shadow-sm"
               >
                 {key}
               </span>

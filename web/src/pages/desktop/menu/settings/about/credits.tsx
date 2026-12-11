@@ -119,7 +119,7 @@ export const Credits = () => {
                 href="https://github.com/p-bo"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-info mt-4 inline-block rounded font-medium underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2"
+                className="text-info rounded-control mt-4 inline-block font-medium underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2"
               >
                 Pavel Borecki
               </a>
@@ -141,7 +141,7 @@ export const Credits = () => {
                       href={person.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-info rounded underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2"
+                      className="text-info rounded-control underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2"
                     >
                       {person.name}
                     </a>
@@ -154,7 +154,7 @@ export const Credits = () => {
                   href="https://hosted.weblate.org/engage/nanokvm-os/"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-info rounded font-medium underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2"
+                  className="text-info rounded-control font-medium underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2"
                 >
                   Hosted Weblate
                 </a>
@@ -173,7 +173,7 @@ export const Credits = () => {
                         href={entry.url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="text-info rounded underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2"
+                        className="text-info rounded-control underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2"
                       >
                         {entry.name}
                       </a>

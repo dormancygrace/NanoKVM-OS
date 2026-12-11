@@ -3,7 +3,7 @@ import { StyleProvider } from '@ant-design/cssinjs';
 import { theme as antdTheme, ConfigProvider } from 'antd';
 import { useAtomValue } from 'jotai';
 
-import { themeTokens } from '@/lib/theme-tokens';
+import { readThemeTokens } from '@/lib/theme-tokens';
 import { applyTheme } from '@/lib/theme.ts';
 import { brandingAtom, brandingButtonColor, buttonTextColor, colorOnLight } from '@/jotai/branding';
 import { themeAtom } from '@/jotai/settings.ts';
@@ -14,7 +14,11 @@ export const AppTheme = ({ children }: PropsWithChildren) => {
   const buttonColor = brandingButtonColor(branding);
   const colorPrimary = theme === 'light' ? colorOnLight(buttonColor) : buttonColor;
   const themeConfig = useMemo(() => {
-    const tokens = themeTokens[theme];
+    // The tokens are read from the style sheet, which follows the attribute
+    // on the root element: set it before reading, not only in the effect
+    // below (setting it twice changes nothing).
+    applyTheme(theme);
+    const tokens = readThemeTokens();
     return {
       algorithm: theme === 'light' ? antdTheme.defaultAlgorithm : antdTheme.darkAlgorithm,
       token: {
@@ -24,7 +28,9 @@ export const AppTheme = ({ children }: PropsWithChildren) => {
         colorWarning: tokens.warning,
         colorError: tokens.danger,
         colorInfo: tokens.info,
-        colorTextDescription: tokens.fgMuted
+        colorTextDescription: tokens.fgMuted,
+        borderRadius: tokens.radiusControl,
+        borderRadiusLG: tokens.radiusPanel
       },
       components: {
         Button: {

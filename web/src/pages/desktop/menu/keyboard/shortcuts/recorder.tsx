@@ -232,7 +232,7 @@ export const Recorder = ({
               {shortcuts.map((shortcut) => (
                 <div
                   key={shortcut.id}
-                  className="hover:bg-tint/10 flex items-center justify-between rounded p-2"
+                  className="hover:bg-tint/10 rounded-control flex items-center justify-between p-2"
                 >
                   <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
                     {shortcut.keys.map((key, index) => (

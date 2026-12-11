@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { isModifier } from '@/lib/keymap.ts';
 import { keyboardLockAtom } from '@/jotai/keyboard.ts';
 import { Kbd, KbdGroup } from '@/components/ui/kbd.tsx';
+import { MenuRow } from '@/components/ui/menu.tsx';
 import { ScrollArea } from '@/components/ui/scroll-area.tsx';
 
 import { KeyInfo, Shortcut } from './types.ts';
@@ -187,12 +188,7 @@ export const Recorder = ({
 
   return (
     <>
-      <div
-        className="flex h-[30px] cursor-pointer items-center space-x-1 rounded px-3 text-neutral-300 hover:bg-neutral-700/60"
-        onClick={() => setIsModalOpen(true)}
-      >
-        <span>{t('keyboard.shortcut.custom')}</span>
-      </div>
+      <MenuRow onClick={() => setIsModalOpen(true)}>{t('keyboard.shortcut.custom')}</MenuRow>
 
       <Modal
         width={500}

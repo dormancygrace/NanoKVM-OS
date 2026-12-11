@@ -11,6 +11,8 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import { MenuRow } from '@/components/ui/menu.tsx';
+
 type GuideItem = {
   key: string;
   icon: JSX.Element;
@@ -110,13 +112,9 @@ export const TouchpadGuide = () => {
 
   return (
     <>
-      <div
-        className="flex h-[30px] cursor-pointer items-center space-x-2 rounded px-3 text-neutral-300 select-none hover:bg-neutral-700/70"
-        onClick={() => setIsModalOpen(true)}
-      >
-        <HelpCircleIcon size={18} />
-        <span>{t('mouse.touchpadGuide.title')}</span>
-      </div>
+      <MenuRow icon={<HelpCircleIcon size={18} />} onClick={() => setIsModalOpen(true)}>
+        {t('mouse.touchpadGuide.title')}
+      </MenuRow>
       <Modal
         open={isModalOpen}
         title={t('mouse.touchpadGuide.title')}

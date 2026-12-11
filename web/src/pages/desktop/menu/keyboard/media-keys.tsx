@@ -31,6 +31,7 @@ import { getAppliedCapabilities, subscribeCapabilities } from '@/lib/hid-capabil
 import { hostOsAtom, keyboardLockAtom } from '@/jotai/keyboard.ts';
 import { usbInputAtom } from '@/jotai/usb-input.ts';
 import { confirmAction } from '@/components/ui/confirm.ts';
+import { MenuRow } from '@/components/ui/menu.tsx';
 
 const inputOwnerRequiredCode = -4;
 
@@ -135,13 +136,9 @@ export const MediaKeys = () => {
 
   return (
     <>
-      <div
-        className="flex cursor-pointer items-center space-x-2 rounded py-1 pr-5 pl-2 select-none hover:bg-neutral-700/70"
-        onClick={() => setIsModalOpen(true)}
-      >
-        <MusicIcon size={18} />
-        <span>{t('keyboard.mediaKeys.title')}</span>
-      </div>
+      <MenuRow icon={<MusicIcon size={18} />} onClick={() => setIsModalOpen(true)}>
+        {t('keyboard.mediaKeys.title')}
+      </MenuRow>
 
       <Modal
         open={isModalOpen}

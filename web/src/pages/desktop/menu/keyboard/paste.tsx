@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next';
 import { paste } from '@/api/hid';
 import * as storage from '@/lib/localstorage.ts';
 import { keyboardLockAtom } from '@/jotai/keyboard.ts';
+import { MenuRow } from '@/components/ui/menu.tsx';
 
 type InputStatus = '' | 'error';
 
@@ -146,15 +147,9 @@ export const Paste = () => {
 
   return (
     <>
-      <div
-        className={clsx(
-          'flex cursor-pointer items-center space-x-2 rounded py-1 pr-5 pl-2 select-none hover:bg-neutral-700/70'
-        )}
-        onClick={() => setIsModalOpen(true)}
-      >
-        <ClipboardIcon size={18} />
-        <span>{t('keyboard.paste')}</span>
-      </div>
+      <MenuRow icon={<ClipboardIcon size={18} />} onClick={() => setIsModalOpen(true)}>
+        {t('keyboard.paste')}
+      </MenuRow>
 
       <Modal
         open={isModalOpen}

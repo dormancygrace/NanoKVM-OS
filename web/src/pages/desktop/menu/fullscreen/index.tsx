@@ -3,6 +3,7 @@ import { MaximizeIcon, MinimizeIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { MenuTooltip } from '@/components/menu-tooltip.tsx';
+import { MenuIconButton } from '@/components/ui/menu.tsx';
 
 export const Fullscreen = () => {
   const { t } = useTranslation();
@@ -39,13 +40,13 @@ export const Fullscreen = () => {
 
   return (
     <MenuTooltip title={t('fullscreen.toggle')}>
-      <div
-        data-toolbar-control
-        className="hover:text-fg-strong hidden h-[30px] w-[30px] cursor-pointer items-center justify-center rounded text-neutral-300 hover:bg-neutral-700/80 sm:flex"
+      <MenuIconButton
+        label={t('fullscreen.toggle')}
+        className="max-sm:hidden"
         onClick={handleFullscreen}
       >
         {isFullscreen ? <MinimizeIcon size={18} /> : <MaximizeIcon size={18} />}
-      </div>
+      </MenuIconButton>
     </MenuTooltip>
   );
 };

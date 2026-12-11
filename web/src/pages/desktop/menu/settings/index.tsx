@@ -69,6 +69,7 @@ import { RustDeskIcon } from '@/components/icons/rustdesk';
 import { LazyRetryButton } from '@/components/lazy-error';
 import { MenuTooltip } from '@/components/menu-tooltip.tsx';
 import { MobileMenuItemContext } from '@/components/mobile-menu-context.ts';
+import { menuIconButtonClass } from '@/components/ui/menu.tsx';
 import { ScrollArea } from '@/components/ui/scroll-area';
 
 import { HostSensorsPage } from './host-sensors/index.tsx';
@@ -894,13 +895,13 @@ export const Settings = ({
               openModal();
             }
           }}
-          className="flex h-[30px] w-[30px] cursor-pointer items-center justify-center rounded hover:bg-neutral-700/80"
+          className={menuIconButtonClass}
           onClick={(event) => {
             releasePointerMenuFocus(event);
             openModal();
           }}
         >
-          <div className="hover:text-fg-strong relative flex items-center justify-center text-neutral-300">
+          <div className="relative flex items-center justify-center">
             <SettingsIcon size={18} className="block" />
             {updatesAvailable && <UpdateDot />}
           </div>

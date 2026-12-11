@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 
 import * as api from '@/api/vm.ts';
 import { themeAtom } from '@/jotai/settings.ts';
+import { MenuRow } from '@/components/ui/menu.tsx';
 
 import { reportGpioResult } from './report';
 
@@ -44,11 +45,9 @@ export const PowerLong = ({ isLoading, setIsLoading }: PowerLongProps) => {
         onConfirm={power}
         color={dark ? '#404040' : undefined}
       >
-        <div className="flex cursor-pointer items-center space-x-2 rounded px-3 py-1.5 select-none hover:bg-neutral-700/70">
-          <CirclePowerIcon size={16} />
-          <span>{t('power.powerLong')}</span>
-          <div className="flex h-full items-start text-xs text-neutral-500">{`${duration}s`}</div>
-        </div>
+        <MenuRow icon={<CirclePowerIcon size={16} />}>
+          {t('power.powerLong')} <span className="text-fg-muted text-xs">{`${duration}s`}</span>
+        </MenuRow>
       </Popconfirm>
 
       <div className="px-3">

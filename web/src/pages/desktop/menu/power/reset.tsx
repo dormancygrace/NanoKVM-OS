@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import { setGpio } from '@/api/vm.ts';
 import { themeAtom } from '@/jotai/settings.ts';
+import { MenuRow } from '@/components/ui/menu.tsx';
 
 import { reportGpioResult } from './report';
 
@@ -38,10 +39,7 @@ export const Reset = ({ isLoading, setIsLoading }: ResetProps) => {
         onConfirm={reset}
         color={dark ? '#404040' : undefined}
       >
-        <div className="flex cursor-pointer items-center space-x-2 rounded px-3 py-1.5 select-none hover:bg-neutral-700/70">
-          <RotateCcwIcon size={16} />
-          <span>{t('power.reset')}</span>
-        </div>
+        <MenuRow icon={<RotateCcwIcon size={16} />}>{t('power.reset')}</MenuRow>
       </Popconfirm>
     </>
   );

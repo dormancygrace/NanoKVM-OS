@@ -9,6 +9,7 @@ import { subscribeLEDStatus } from '@/lib/led-status.ts';
 import { hostLedStatusVisibleAtom } from '@/jotai/settings.ts';
 import { MenuItem } from '@/components/menu-item.tsx';
 import { MenuTooltip } from '@/components/menu-tooltip.tsx';
+import { MenuTitle } from '@/components/ui/menu.tsx';
 
 import { PowerLong } from './power-long.tsx';
 import { PowerShort } from './power-short.tsx';
@@ -64,9 +65,7 @@ export const Power = ({
 
   const content = (
     <div className="min-w-[200px]">
-      <div className="flex items-center justify-between px-1">
-        <span className="text-base font-bold text-neutral-300">{t('power.title')}</span>
-      </div>
+      <MenuTitle>{t('power.title')}</MenuTitle>
 
       <Divider style={{ margin: '10px 0 15px 0' }} />
 

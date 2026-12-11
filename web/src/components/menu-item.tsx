@@ -23,6 +23,7 @@ import { useTranslation } from 'react-i18next';
 import { releasePointerMenuFocus } from '@/lib/menu-focus.ts';
 import { menuCloseSignalAtom, submenuOpenCountAtom } from '@/jotai/settings.ts';
 import { useMediaQuery } from '@/hooks/useMediaQuery.ts';
+import { menuIconButtonClass } from '@/components/ui/menu.tsx';
 
 import { MenuTooltip } from './menu-tooltip.tsx';
 import {
@@ -368,12 +369,12 @@ export const MenuItem = ({
         className={clsx(
           label
             ? 'flex items-center gap-3 text-sm'
-            : 'flex h-[30px] w-[30px] items-center justify-center rounded text-neutral-300',
+            : disabled
+              ? 'flex size-[30px] shrink-0 items-center justify-center rounded'
+              : menuIconButtonClass,
           disabled
-            ? 'cursor-not-allowed text-neutral-600 opacity-45'
-            : label
-              ? 'cursor-pointer hover:bg-neutral-700/50'
-              : 'hover:text-fg-strong cursor-pointer hover:bg-neutral-700/80',
+            ? 'text-fg-muted cursor-not-allowed opacity-45'
+            : label && 'hover:bg-tint/10 cursor-pointer',
           className
         )}
       >

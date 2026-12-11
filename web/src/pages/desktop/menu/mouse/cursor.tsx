@@ -1,4 +1,3 @@
-import clsx from 'clsx';
 import { useAtom } from 'jotai';
 import { EyeOffIcon, HandIcon, MousePointerIcon, PlusIcon, TextCursorIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -6,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import * as ls from '@/lib/localstorage.ts';
 import { mouseStyleAtom } from '@/jotai/mouse.ts';
 import { MenuSubmenu } from '@/components/menu-item.tsx';
+import { MenuOption, MenuRow } from '@/components/ui/menu.tsx';
 
 export const Cursor = () => {
   const { t } = useTranslation();
@@ -28,17 +28,14 @@ export const Cursor = () => {
   const content = (
     <>
       {mouseStyles.map((style) => (
-        <div
+        <MenuOption
           key={style.value}
-          className={clsx(
-            'flex cursor-pointer items-center space-x-1 rounded py-1.5 pr-6 pl-3 select-none hover:bg-neutral-700/70',
-            style.value === mouseStyle && 'text-green-500'
-          )}
+          checked={style.value === mouseStyle}
+          icon={style.icon}
           onClick={() => updateMouseStyle(style.value)}
         >
-          <div className="flex h-[14px] w-[20px] items-end">{style.icon}</div>
-          <span>{style.name}</span>
-        </div>
+          {style.name}
+        </MenuOption>
       ))}
     </>
   );
@@ -49,10 +46,7 @@ export const Cursor = () => {
       content={content}
       popoverProps={{ placement: 'rightTop', arrow: false, align: { offset: [14, 0] } }}
     >
-      <div className="flex h-[30px] cursor-pointer items-center space-x-2 rounded px-3 text-neutral-300 hover:bg-neutral-700/70">
-        <MousePointerIcon size={18} />
-        <span>{t('mouse.cursor')}</span>
-      </div>
+      <MenuRow icon={<MousePointerIcon size={18} />}>{t('mouse.cursor')}</MenuRow>
     </MenuSubmenu>
   );
 };

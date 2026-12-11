@@ -14,6 +14,7 @@ import { useTranslation } from 'react-i18next';
 
 import * as api from '@/api/hid.ts';
 import { keyboardLockAtom, leaderKeyAtom } from '@/jotai/keyboard.ts';
+import { MenuRow } from '@/components/ui/menu.tsx';
 
 export const LeaderKey = () => {
   const { t } = useTranslation();
@@ -102,13 +103,9 @@ export const LeaderKey = () => {
 
   return (
     <>
-      <div
-        className="flex cursor-pointer items-center space-x-2 rounded py-1 pr-5 pl-2 select-none hover:bg-neutral-700/70"
-        onClick={openModal}
-      >
-        <KeyIcon size={18} />
-        <span>{t('keyboard.leaderKey.title')}</span>
-      </div>
+      <MenuRow icon={<KeyIcon size={18} />} onClick={openModal}>
+        {t('keyboard.leaderKey.title')}
+      </MenuRow>
 
       <Modal width={510} keyboard={false} footer={null} open={isModalOpen} onCancel={closeModal}>
         <div className="my-3 flex flex-col space-y-3">

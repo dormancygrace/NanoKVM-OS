@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 import * as api from '@/api/script.ts';
 import { showRequestError } from '@/lib/show-request-error.ts';
 import { MenuItem } from '@/components/menu-item.tsx';
+import { MenuTitle } from '@/components/ui/menu.tsx';
 
 import { offerPython } from './python.ts';
 import { Run } from './run';
@@ -161,27 +162,32 @@ export const Script = () => {
 
   const content = (
     <div className="w-[300px] max-w-full min-w-0">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-base font-bold text-neutral-300">{t('script.title')}</span>
-
-        <input
-          ref={inputRef}
-          type="file"
-          accept=".sh,.py"
-          className="hidden"
-          onChange={uploadFile}
-        />
-        <Button
-          ghost
-          type="primary"
-          size="small"
-          icon={<UploadOutlined />}
-          loading={isUploading}
-          onClick={selectFile}
-        >
-          {t('script.upload')}
-        </Button>
-      </div>
+      <MenuTitle
+        className="px-0"
+        actions={
+          <>
+            <input
+              ref={inputRef}
+              type="file"
+              accept=".sh,.py"
+              className="hidden"
+              onChange={uploadFile}
+            />
+            <Button
+              ghost
+              type="primary"
+              size="small"
+              icon={<UploadOutlined />}
+              loading={isUploading}
+              onClick={selectFile}
+            >
+              {t('script.upload')}
+            </Button>
+          </>
+        }
+      >
+        {t('script.title')}
+      </MenuTitle>
       <Divider style={{ margin: '10px 0 15px 0' }} />
 
       {scripts.map((script) => (

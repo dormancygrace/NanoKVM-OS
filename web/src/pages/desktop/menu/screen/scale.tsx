@@ -1,11 +1,12 @@
 import { ReactElement, useEffect } from 'react';
 import { useAtom } from 'jotai';
-import { CheckIcon, PercentIcon, ScalingIcon } from 'lucide-react';
+import { PercentIcon, ScalingIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import * as storage from '@/lib/localstorage.ts';
 import { videoScaleAtom } from '@/jotai/screen.ts';
 import { MenuSubmenu } from '@/components/menu-item.tsx';
+import { MenuOption, MenuRow } from '@/components/ui/menu.tsx';
 
 const ScaleList = [
   { label: '200', value: 2 },
@@ -35,19 +36,16 @@ export const Scale = (): ReactElement => {
   const content = (
     <>
       {ScaleList.map((scale) => (
-        <div
+        <MenuOption
           key={scale.value}
-          className="flex h-[30px] cursor-pointer items-center rounded pr-5 pl-1 select-none hover:bg-neutral-700/70"
+          checked={scale.value === videoScale}
           onClick={() => update(scale.value)}
         >
-          <div className="flex h-[14px] w-[20px] items-end text-blue-500">
-            {scale.value === videoScale && <CheckIcon size={14} />}
-          </div>
-          <div className="flex items-center space-x-0.5">
+          <span className="flex items-center space-x-0.5">
             <span>{scale.label}</span>
             <PercentIcon size={12} />
-          </div>
-        </div>
+          </span>
+        </MenuOption>
       ))}
     </>
   );
@@ -58,16 +56,10 @@ export const Scale = (): ReactElement => {
       content={content}
       popoverProps={{ placement: 'rightTop', arrow: false, align: { offset: [13, 0] } }}
     >
-      <div className="flex min-h-[30px] cursor-pointer flex-wrap items-center gap-x-1 gap-y-0.5 rounded px-3 text-neutral-300 hover:bg-neutral-700/50">
-        <div className="flex h-[14px] w-[20px] items-end">
-          <ScalingIcon size={16} />
-        </div>
-        <span>{t('screen.scale')}</span>
-        {/* The current value, as in the video rows above. */}
-        <span className="ml-auto max-w-full pl-4 text-right wrap-break-word text-neutral-500">
-          {Math.round(videoScale * 100)}%
-        </span>
-      </div>
+      {/* The current value, as in the video rows above. */}
+      <MenuRow icon={<ScalingIcon size={16} />} detail={`${Math.round(videoScale * 100)}%`}>
+        {t('screen.scale')}
+      </MenuRow>
     </MenuSubmenu>
   );
 };

@@ -71,7 +71,7 @@ export const Netboot = ({ drive, isOpen, onEnabled }: Props) => {
 
   return (
     <div className="flex flex-col gap-4">
-      <p className="text-sm text-neutral-400">{t('image.netboot.hint')}</p>
+      <p className="text-fg-muted text-sm">{t('image.netboot.hint')}</p>
 
       <div className="flex flex-col gap-1">
         <span>
@@ -80,7 +80,7 @@ export const Netboot = ({ drive, isOpen, onEnabled }: Props) => {
             : t('image.netboot.notDownloaded')}
         </span>
         {status?.checkedAt && (
-          <span className="text-sm text-neutral-400">
+          <span className="text-fg-muted text-sm">
             {t('image.netboot.checked', { date: new Date(status.checkedAt).toLocaleString() })}
           </span>
         )}
@@ -99,7 +99,7 @@ export const Netboot = ({ drive, isOpen, onEnabled }: Props) => {
       <div className="flex items-start justify-between gap-4">
         <div className="flex flex-col gap-1">
           <span>{t('image.netboot.secureBoot')}</span>
-          <span className="text-sm text-neutral-400">{t('image.netboot.secureBootHint')}</span>
+          <span className="text-fg-muted text-sm">{t('image.netboot.secureBootHint')}</span>
         </div>
         <Switch
           checked={status?.enabled ? status.secureBoot : secureBoot}
@@ -121,7 +121,7 @@ export const Netboot = ({ drive, isOpen, onEnabled }: Props) => {
       {status?.enabled && (
         <div className="flex flex-col gap-1">
           <span>{t('image.netboot.on')}</span>
-          <span className="text-sm text-neutral-400">
+          <span className="text-fg-muted text-sm">
             {status.menuFetches > 0
               ? t('image.netboot.fetched', {
                   n: status.menuFetches,
@@ -142,7 +142,7 @@ export const Netboot = ({ drive, isOpen, onEnabled }: Props) => {
         </Button>
       ) : (
         <div className="flex flex-col gap-2">
-          <span className="text-sm text-neutral-400">{t('image.netboot.enableNote')}</span>
+          <span className="text-fg-muted text-sm">{t('image.netboot.enableNote')}</span>
           <Button
             type="primary"
             loading={busy === 'enable'}

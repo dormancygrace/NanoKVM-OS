@@ -117,21 +117,21 @@ const MobileMenuPanel = ({
     <MobileMenuNavigationContext.Provider value={navigation}>
       <div className="nanokvm-mobile-menu-panel">
         {activeEntry && (
-          <div className="flex h-8 min-w-0 items-center border-b border-neutral-700/80 px-1">
+          <div className="border-line flex h-8 min-w-0 items-center border-b px-1">
             <button
               type="button"
-              className="nanokvm-button-base hover:text-fg-strong flex size-[30px] shrink-0 items-center justify-center rounded text-neutral-300 hover:bg-neutral-700/80"
+              className="nanokvm-button-base hover:text-fg-strong text-fg hover:bg-tint/10 flex size-[30px] shrink-0 items-center justify-center rounded"
               onClick={pop}
               aria-label={t('settings.back')}
             >
               <ChevronLeftIcon size={18} />
             </button>
-            <span className="min-w-0 flex-1 truncate px-2 text-sm text-neutral-100">
+            <span className="text-fg min-w-0 flex-1 truncate px-2 text-sm">
               {activeEntry.title}
             </span>
             <button
               type="button"
-              className="nanokvm-button-base hover:text-fg-strong flex size-[30px] shrink-0 items-center justify-center rounded text-neutral-300 hover:bg-neutral-700/80"
+              className="nanokvm-button-base hover:text-fg-strong text-fg hover:bg-tint/10 flex size-[30px] shrink-0 items-center justify-center rounded"
               onClick={close}
               aria-label={t('settings.close')}
             >

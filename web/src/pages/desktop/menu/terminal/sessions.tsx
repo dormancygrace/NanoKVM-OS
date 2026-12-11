@@ -42,7 +42,7 @@ export const Sessions = ({ sessions, max, onChange }: SessionsProps) => {
   return (
     <>
       <Divider style={{ margin: '10px 0' }} />
-      <div className="px-2 pb-1 text-xs text-neutral-400">
+      <div className="text-fg-muted px-2 pb-1 text-xs">
         {t('terminal.sessions', { count: sessions.length, max })}
       </div>
       {sessions.map((session) => {
@@ -55,11 +55,11 @@ export const Sessions = ({ sessions, max, onChange }: SessionsProps) => {
         return (
           <div
             key={session.id}
-            className="flex items-center justify-between space-x-2 rounded px-2 py-1 hover:bg-neutral-700/70"
+            className="hover:bg-tint/10 flex items-center justify-between space-x-2 rounded px-2 py-1"
           >
             <div className="flex min-w-0 flex-col">
               <span className="truncate font-mono text-sm">{session.command || 'sh'}</span>
-              <span className="truncate text-xs text-neutral-400">
+              <span className="text-fg-muted truncate text-xs">
                 {session.username} ·{' '}
                 {relative.format(minutes(session.createdAt - Date.now()), 'minute')} · {state}
               </span>
@@ -68,7 +68,7 @@ export const Sessions = ({ sessions, max, onChange }: SessionsProps) => {
               {session.own && (
                 <button
                   type="button"
-                  className="flex h-6 w-6 items-center justify-center rounded border-0 bg-transparent text-inherit hover:bg-neutral-600"
+                  className="hover:bg-tint/15 flex h-6 w-6 items-center justify-center rounded border-0 bg-transparent text-inherit"
                   title={t('terminal.sessionOpen')}
                   aria-label={t('terminal.sessionOpen')}
                   onClick={() => openShellTerminal(session.id)}
@@ -85,7 +85,7 @@ export const Sessions = ({ sessions, max, onChange }: SessionsProps) => {
               >
                 <button
                   type="button"
-                  className="flex h-6 w-6 items-center justify-center rounded border-0 bg-transparent text-inherit hover:bg-neutral-600"
+                  className="hover:bg-tint/15 flex h-6 w-6 items-center justify-center rounded border-0 bg-transparent text-inherit"
                   title={t('terminal.sessionClose')}
                   aria-label={t('terminal.sessionClose')}
                 >

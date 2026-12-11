@@ -8,8 +8,9 @@
  * text-fg-strong (white: a pointed-at control), border-line, bg-surface,
  * bg-surface-raised, text-success / warning / danger / info, tint (a wash of
  * white over the background: bg-tint/5, border-tint/10), shade (a well cut
- * into it: bg-shade/30), bg-page (behind everything), bg-panel, and for icons
- * that show a state, active (on, running) and caution (trying again). */
+ * into it: bg-shade/30), bg-page (behind everything), bg-panel, text-accent
+ * (the brand colour: what is chosen), and for icons that show a state, active
+ * (on, running) and caution (trying again). */
 @theme static {
   /* Inter comes with the interface (Latin, Cyrillic, Greek, Vietnamese); the
    * scripts it lacks fall through to the fonts of the system. */
@@ -23,6 +24,9 @@
   --color-shade: #000;
   --color-page: #000;
   --color-panel: #0d0d0f;
+  /* The brand colour: chosen options, links of the bar. components/app-theme.tsx
+   * sets the one of the branding on the root element. */
+  --color-accent: #45e9a0;
   --color-active: #34d399;
   --color-caution: #f59e0b;
   --color-line: rgb(64 64 64 / 0.7);

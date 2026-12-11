@@ -86,7 +86,7 @@ export const MenuOption = ({
     onClick={pointerRelease(onClick)}
     {...props}
   >
-    <span className="flex size-4 shrink-0 items-center justify-center text-(--color-accent)">
+    <span className="text-accent flex size-4 shrink-0 items-center justify-center">
       {checked && <CheckIcon strokeWidth={3} size={16} aria-hidden />}
     </span>
     {icon}

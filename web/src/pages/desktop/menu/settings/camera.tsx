@@ -212,7 +212,7 @@ export const Camera = () => {
         </ToolButton>
       </div>
       {failure && (
-        <div role="alert" className="text-sm text-amber-400">
+        <div role="alert" className="text-warning text-sm">
           {failure}
         </div>
       )}
@@ -229,7 +229,7 @@ export const Camera = () => {
         </CameraPicture>
         {panel && details && (
           <div className="border-line bg-panel max-h-[40vh] shrink-0 space-y-5 overflow-y-auto rounded-lg border p-4 text-sm lg:max-h-none lg:w-80">
-            {details.error && <div className="text-amber-400">{details.error}</div>}
+            {details.error && <div className="text-warning">{details.error}</div>}
             <MicSettings
               mic={details.mic}
               disabled={settingsLocked}
@@ -275,7 +275,7 @@ const ToolButton = ({
     aria-pressed={pressed}
     className={clsx(
       'flex size-8 cursor-pointer items-center justify-center rounded border-0 p-0',
-      pressed ? 'bg-emerald-500/15 text-emerald-400' : 'text-fg-muted hover:text-fg bg-transparent'
+      pressed ? 'bg-active/15 text-active' : 'text-fg-muted hover:text-fg bg-transparent'
     )}
     onClick={onClick}
   >
@@ -328,9 +328,12 @@ const CameraPicture = ({
   }, [attempt, formatKey, h264]);
 
   return (
+    // The picture stands on black whatever the page's theme: what is drawn
+    // over it (the fullscreen button, the pan and zoom keys) keeps the dark
+    // theme's colours.
     <div
       ref={box}
-      className="group relative min-h-0 min-w-0 flex-1 overflow-hidden rounded-lg bg-black"
+      className="theme-dark group relative min-h-0 min-w-0 flex-1 overflow-hidden rounded-lg bg-black"
     >
       {h264 ? (
         <video
@@ -352,7 +355,7 @@ const CameraPicture = ({
         />
       )}
       {(h264 ? !playing : waiting) && (
-        <div className="absolute inset-0 flex items-center justify-center p-4 text-center text-sm text-neutral-400">
+        <div className="text-fg-muted absolute inset-0 flex items-center justify-center p-4 text-center text-sm">
           {h264 && refused ? t('camera.refused') : t('camera.waiting')}
         </div>
       )}
@@ -360,7 +363,7 @@ const CameraPicture = ({
         type="button"
         aria-label={t('camera.fullscreen')}
         title={t('camera.fullscreen')}
-        className="absolute top-2 right-2 flex size-8 cursor-pointer items-center justify-center rounded border-0 bg-black/60 p-0 text-neutral-200 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
+        className="text-fg absolute top-2 right-2 flex size-8 cursor-pointer items-center justify-center rounded border-0 bg-black/60 p-0 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
         onClick={() => void box.current?.requestFullscreen?.().catch(() => undefined)}
       >
         <MaximizeIcon size={16} />
@@ -403,7 +406,7 @@ const ViewPad = ({
       (c) => c && c.value !== c.defaultValue && onChange(c.id, c.defaultValue)
     );
   const key =
-    'flex size-7 cursor-pointer items-center justify-center rounded border-0 bg-transparent p-0 text-neutral-100 hover:bg-white/15 disabled:cursor-default disabled:opacity-30';
+    'flex size-7 cursor-pointer items-center justify-center rounded border-0 bg-transparent p-0 text-fg hover:bg-white/15 disabled:cursor-default disabled:opacity-30';
   const panDir = mirrored ? -1 : 1;
   return (
     <div className="absolute right-3 bottom-3 flex items-end gap-2 opacity-60 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
@@ -419,7 +422,7 @@ const ViewPad = ({
           >
             <PlusIcon size={16} />
           </button>
-          <span className="py-0.5 text-[11px] text-neutral-300 tabular-nums">
+          <span className="text-fg py-0.5 text-[11px] tabular-nums">
             {(zoom.value / (zoom.min || 1)).toFixed(1)}×
           </span>
           <button
@@ -522,7 +525,7 @@ const Listen = () => {
         <span className="text-fg-muted text-xs">{t('camera.connecting')}</span>
       )}
       {error && (
-        <span role="alert" className="text-xs text-amber-400">
+        <span role="alert" className="text-warning text-xs">
           {t('camera.audioFailed')}
         </span>
       )}
@@ -556,7 +559,7 @@ const MicSettings = ({
     <Section title={t('camera.microphone')}>
       {muted.map((c) => (
         <label key={c.numid} className="flex items-center justify-between gap-3">
-          <span className="text-amber-400">{t('camera.micMuted')}</span>
+          <span className="text-warning">{t('camera.micMuted')}</span>
           <Switch
             size="small"
             checked={false}

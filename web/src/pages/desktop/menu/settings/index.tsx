@@ -197,7 +197,7 @@ const WebRTCSettings = lazyPage(() =>
 const UpdateDot = () => (
   <span
     aria-hidden
-    className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-blue-500 ring-2 ring-neutral-800"
+    className="bg-info absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full ring-2 ring-neutral-800"
   />
 );
 
@@ -740,7 +740,7 @@ export const Settings = ({
       )}
     >
       {mobile && (
-        <div className="flex h-12 shrink-0 items-center gap-2 border-b border-neutral-700 bg-neutral-800 px-3 pr-12">
+        <div className="border-line flex h-12 shrink-0 items-center gap-2 border-b bg-neutral-800 px-3 pr-12">
           {detailOpen && (
             <Button
               type="text"
@@ -836,9 +836,9 @@ export const Settings = ({
             aria-current={currentTab === 'about' ? 'page' : undefined}
             className={clsx(
               styles.about,
-              'inline-flex items-center gap-2 rounded py-2 text-xs text-neutral-400 hover:text-neutral-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400',
+              'text-fg-muted hover:text-fg-strong inline-flex items-center gap-2 rounded py-2 text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400',
               mobile && 'min-h-11',
-              currentTab === 'about' && 'text-neutral-100'
+              currentTab === 'about' && 'text-fg'
             )}
             onClick={() => changeTab('about')}
           >

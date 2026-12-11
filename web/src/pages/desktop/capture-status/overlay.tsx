@@ -24,8 +24,8 @@ export function CaptureStatusOverlay({ status }: { status: CaptureStatus | null 
   const isWarning = status.severity === 'warning';
 
   const toneClass = isWarning
-    ? 'border-amber-500/50 bg-neutral-900/90 text-amber-400 shadow-amber-900/20'
-    : 'border-red-500/50 bg-neutral-900/90 text-red-400 shadow-red-900/20';
+    ? 'border-warning/50 bg-neutral-900/90 text-warning shadow-amber-900/20'
+    : 'border-danger/50 bg-neutral-900/90 text-danger shadow-red-900/20';
 
   const Icon = isWarning ? AlertTriangle : AlertCircle;
 

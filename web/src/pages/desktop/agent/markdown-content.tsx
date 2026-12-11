@@ -35,7 +35,7 @@ export const MarkdownContent = ({ content, className }: MarkdownContentProps) =>
           // Model and tool output can be steered by text on the host's
           // screen; an image would be fetched at once, with no click, and
           // carry whatever the URL holds. Show its description instead.
-          img: ({ alt }) => (alt ? <span className="text-neutral-400">[{alt}]</span> : null),
+          img: ({ alt }) => (alt ? <span className="text-fg-muted">[{alt}]</span> : null),
           p: ({ children }) => (
             <p className="my-2 leading-6 wrap-break-word whitespace-pre-wrap first:mt-0 last:mb-0">
               {children}
@@ -45,7 +45,7 @@ export const MarkdownContent = ({ content, className }: MarkdownContentProps) =>
             const target = externalHref(href);
             return target ? (
               <a
-                className="text-sky-300 underline decoration-sky-400/40 underline-offset-2 hover:text-sky-200"
+                className="text-info decoration-info/40 hover:text-info underline underline-offset-2"
                 href={target}
                 rel="noreferrer noopener"
                 target="_blank"
@@ -53,7 +53,7 @@ export const MarkdownContent = ({ content, className }: MarkdownContentProps) =>
                 {children}
               </a>
             ) : (
-              <span className="text-sky-300">{children}</span>
+              <span className="text-info">{children}</span>
             );
           },
           ul: ({ children }) => <ul className="my-2 list-disc pl-5">{children}</ul>,
@@ -67,7 +67,7 @@ export const MarkdownContent = ({ content, className }: MarkdownContentProps) =>
           ),
           h3: ({ children }) => <h3 className="mt-2 text-sm font-medium first:mt-0">{children}</h3>,
           blockquote: ({ children }) => (
-            <blockquote className="border-tint/15 my-2 border-l-2 pl-3 text-neutral-300">
+            <blockquote className="border-tint/15 text-fg my-2 border-l-2 pl-3">
               {children}
             </blockquote>
           ),
@@ -85,7 +85,7 @@ export const MarkdownContent = ({ content, className }: MarkdownContentProps) =>
               </code>
             ),
           pre: ({ children }) => (
-            <pre className="bg-shade/30 my-2 overflow-x-auto rounded-xl px-3 py-2 text-xs leading-6 text-neutral-100">
+            <pre className="bg-shade/30 text-fg my-2 overflow-x-auto rounded-xl px-3 py-2 text-xs leading-6">
               {children}
             </pre>
           ),

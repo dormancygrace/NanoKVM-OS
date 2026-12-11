@@ -51,8 +51,8 @@ export const Power = ({
       className={clsx(
         'h-[18px] w-[18px]',
         isPowerOn
-          ? 'text-green-500 drop-shadow-[0_0_4px_currentColor]'
-          : 'hover:text-fg-strong text-neutral-300'
+          ? 'text-success drop-shadow-[0_0_4px_currentColor]'
+          : 'hover:text-fg-strong text-fg'
       )}
     >
       {isLoading ? (
@@ -100,7 +100,7 @@ export const Power = ({
             className={clsx(
               'flex h-[30px] cursor-default items-center justify-center',
               vertical ? 'w-[30px]' : 'w-[24px]',
-              isHddActive ? 'text-red-400 drop-shadow-[0_0_4px_currentColor]' : 'text-neutral-600'
+              isHddActive ? 'text-danger drop-shadow-[0_0_4px_currentColor]' : 'text-neutral-600'
             )}
           >
             <HardDriveIcon size={17} />

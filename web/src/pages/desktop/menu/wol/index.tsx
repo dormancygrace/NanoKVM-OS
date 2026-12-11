@@ -216,7 +216,7 @@ export const Wol = () => {
           <div
             className={clsx(
               'max-w-[300px] text-sm wrap-break-word',
-              status === 'failed' ? 'text-red-500' : 'text-green-500'
+              status === 'failed' ? 'text-danger' : 'text-success'
             )}
           >
             {log}
@@ -253,7 +253,7 @@ export const Wol = () => {
                   <Button
                     type="text"
                     aria-label={item.isShow ? item.name : item.mac}
-                    className="!flex !h-8 !w-8 !min-w-8 !items-center !justify-center !p-0 text-neutral-400 hover:!bg-neutral-700/80"
+                    className="text-fg-muted hover:!bg-tint/10 !flex !h-8 !w-8 !min-w-8 !items-center !justify-center !p-0"
                     onClick={() => toggleShow(item.mac)}
                   >
                     {item.isShow ? <EyeClosed size={16} /> : <Eye size={16} />}
@@ -265,7 +265,7 @@ export const Wol = () => {
                       <Button
                         type="text"
                         aria-label={t('wol.save')}
-                        className="!flex !h-8 !w-8 !min-w-8 !items-center !justify-center !p-0 text-green-500 hover:!bg-neutral-700/80"
+                        className="text-success hover:!bg-tint/10 !flex !h-8 !w-8 !min-w-8 !items-center !justify-center !p-0"
                         onClick={(event) => {
                           const input =
                             event.currentTarget.parentElement?.parentElement?.querySelector(
@@ -279,7 +279,7 @@ export const Wol = () => {
                       <Button
                         type="text"
                         aria-label={t('wol.cancel')}
-                        className="!flex !h-8 !w-8 !min-w-8 !items-center !justify-center !p-0 text-neutral-400 hover:!bg-neutral-700/80"
+                        className="text-fg-muted hover:!bg-tint/10 !flex !h-8 !w-8 !min-w-8 !items-center !justify-center !p-0"
                         onClick={() => editMac(item.mac, item.isEdit)}
                       >
                         <XIcon size={17} />
@@ -289,7 +289,7 @@ export const Wol = () => {
                     <Button
                       type="text"
                       aria-label={t('wol.name')}
-                      className="!flex !h-8 !w-8 !min-w-8 !items-center !justify-center !p-0 text-neutral-400 hover:!bg-neutral-700"
+                      className="text-fg-muted hover:!bg-tint/10 !flex !h-8 !w-8 !min-w-8 !items-center !justify-center !p-0"
                       onClick={() => editMac(item.mac, item.isEdit)}
                     >
                       <Pencil size={16} />
@@ -298,7 +298,7 @@ export const Wol = () => {
                 <Button
                   type="text"
                   aria-label={t('wol.send')}
-                  className="!flex !h-8 !w-8 !min-w-8 !items-center !justify-center !p-0 text-green-500 hover:!bg-neutral-700/80"
+                  className="text-success hover:!bg-tint/10 !flex !h-8 !w-8 !min-w-8 !items-center !justify-center !p-0"
                   onClick={() => wake(item.mac)}
                 >
                   <SendIcon size={16} />
@@ -307,7 +307,7 @@ export const Wol = () => {
                   <Button
                     type="text"
                     aria-label={t('wol.remove')}
-                    className="!flex !h-8 !w-8 !min-w-8 !items-center !justify-center !p-0 text-red-500 hover:!bg-neutral-700"
+                    className="text-danger hover:!bg-tint/10 !flex !h-8 !w-8 !min-w-8 !items-center !justify-center !p-0"
                     onClick={() => deleteMac(item.mac)}
                   >
                     <Trash2Icon size={16} />

@@ -145,7 +145,7 @@ export const NetworkTrialHost = () => {
             <Spin size="small" />
             <span>{t('settings.network.trial.waiting', { seconds: remaining })}</span>
           </div>
-          <div className="text-xs text-neutral-500">{t('settings.network.trial.manual')}</div>
+          <div className="text-fg-muted text-xs">{t('settings.network.trial.manual')}</div>
           <ul className="space-y-1 text-xs">
             {/* A new tab: this one keeps looking, and a self-signed
                 certificate can be accepted there first. */}
@@ -162,7 +162,7 @@ export const NetworkTrialHost = () => {
             ))}
           </ul>
           {window.location.protocol === 'https:' && (
-            <div className="text-xs text-neutral-500">{t('settings.network.trial.https')}</div>
+            <div className="text-fg-muted text-xs">{t('settings.network.trial.https')}</div>
           )}
         </div>
       )}

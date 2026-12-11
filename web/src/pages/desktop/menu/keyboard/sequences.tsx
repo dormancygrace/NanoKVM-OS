@@ -175,7 +175,7 @@ export const Sequences = () => {
       >
         <div className="flex flex-col">
           <span className="text-xl">{t('keyboard.sequences.title')}</span>
-          <span className="text-sm text-neutral-600">{t('keyboard.sequences.tips')}</span>
+          <span className="text-fg-muted text-sm">{t('keyboard.sequences.tips')}</span>
         </div>
 
         <Divider style={{ margin: '14px 0' }} />
@@ -183,7 +183,7 @@ export const Sequences = () => {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-col">
             <span>Ctrl + Alt + Del</span>
-            <span className="text-xs text-neutral-500">{t('keyboard.sequences.ctrlAltDel')}</span>
+            <span className="text-fg-muted text-xs">{t('keyboard.sequences.ctrlAltDel')}</span>
           </div>
           <Button
             loading={busy === 'ctrl-alt-del'}
@@ -199,7 +199,7 @@ export const Sequences = () => {
         <div className="flex flex-col space-y-2">
           <div className="flex flex-col">
             <span>{t('keyboard.sequences.sysrq.title')}</span>
-            <span className="text-xs text-neutral-500">{t('keyboard.sequences.sysrq.desc')}</span>
+            <span className="text-fg-muted text-xs">{t('keyboard.sequences.sysrq.desc')}</span>
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <Select
@@ -224,10 +224,10 @@ export const Sequences = () => {
         <div className="flex flex-col space-y-2">
           <div className="flex flex-col">
             <span>{t('keyboard.sequences.reisub.title')}</span>
-            <span className="text-xs text-neutral-500">{t('keyboard.sequences.reisub.desc')}</span>
+            <span className="text-fg-muted text-xs">{t('keyboard.sequences.reisub.desc')}</span>
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            <span className="text-sm text-neutral-400">{t('keyboard.sequences.reisub.delay')}</span>
+            <span className="text-fg-muted text-sm">{t('keyboard.sequences.reisub.delay')}</span>
             <InputNumber
               min={1}
               max={30}
@@ -245,7 +245,7 @@ export const Sequences = () => {
           {reisubRunning && (
             <div className="flex flex-wrap items-center gap-3">
               <Progress percent={reisubPercent} size="small" showInfo={false} className="flex-1" />
-              <span className="text-xs text-neutral-400">
+              <span className="text-fg-muted text-xs">
                 {t('keyboard.sequences.reisub.running', {
                   seconds: Math.ceil((progress?.remainingMs ?? 0) / 1000)
                 })}

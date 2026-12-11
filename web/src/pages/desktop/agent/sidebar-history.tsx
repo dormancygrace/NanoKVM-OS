@@ -44,7 +44,7 @@ export const SidebarHistory = ({
   const content = useMemo(() => {
     if (isLoading) {
       return (
-        <div className="flex flex-1 items-center justify-center px-6 text-sm text-neutral-500">
+        <div className="text-fg-muted flex flex-1 items-center justify-center px-6 text-sm">
           {t('picoclaw.history.loading')}
         </div>
       );
@@ -53,9 +53,9 @@ export const SidebarHistory = ({
     if (sessions.length === 0) {
       return (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
-          <Clock3Icon size={18} className="text-neutral-600" />
-          <span className="text-sm text-neutral-400">{t('picoclaw.history.emptyTitle')}</span>
-          <span className="text-xs text-neutral-600">{t('picoclaw.history.emptyDescription')}</span>
+          <Clock3Icon size={18} className="text-fg-muted" />
+          <span className="text-fg-muted text-sm">{t('picoclaw.history.emptyTitle')}</span>
+          <span className="text-fg-muted text-xs">{t('picoclaw.history.emptyDescription')}</span>
         </div>
       );
     }
@@ -89,20 +89,18 @@ export const SidebarHistory = ({
                   'group box-border flex w-full items-start gap-3 rounded-2xl border px-3 py-3 text-left transition-colors',
                   isSwitching ? 'pointer-events-none opacity-60' : '',
                   isActive
-                    ? 'border-sky-400/30 bg-sky-400/10'
+                    ? 'border-info/30 bg-info/10'
                     : 'border-tint/[0.06] bg-tint/[0.03] hover:border-tint/[0.1] hover:bg-tint/[0.05]'
                 ].join(' ')}
               >
-                <div className="bg-tint/[0.05] mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-neutral-400">
+                <div className="bg-tint/[0.05] text-fg-muted mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl">
                   <MessageSquareTextIcon size={16} />
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
-                      <div className="truncate text-sm font-medium text-neutral-200">
-                        {session.title}
-                      </div>
-                      <div className="mt-1 line-clamp-2 text-xs leading-5 text-neutral-500">
+                      <div className="text-fg truncate text-sm font-medium">{session.title}</div>
+                      <div className="text-fg-muted mt-1 line-clamp-2 text-xs leading-5">
                         {session.preview}
                       </div>
                     </div>
@@ -115,7 +113,7 @@ export const SidebarHistory = ({
                       title={t('picoclaw.history.deleteConfirmTitle')}
                       icon={<Trash2Icon size={14} />}
                       className={[
-                        '!mt-0.5 hidden! items-center! justify-center! !text-neutral-500 hover:!bg-red-500/10 hover:!text-red-300',
+                        '!text-fg-muted hover:!bg-danger/10 hover:!text-danger !mt-0.5 hidden! items-center! justify-center!',
                         isActive ? '' : 'group-focus-within:inline-flex! group-hover:inline-flex!'
                       ].join(' ')}
                       onClick={(event) => {
@@ -125,7 +123,7 @@ export const SidebarHistory = ({
                       }}
                     />
                   </div>
-                  <div className="mt-2 flex items-center gap-3 text-[11px] text-neutral-600">
+                  <div className="text-fg-muted mt-2 flex items-center gap-3 text-[11px]">
                     <span>{formatSessionTime(session.updated)}</span>
                     <span>
                       {t('picoclaw.history.messageCount', { count: session.message_count })}
@@ -158,7 +156,7 @@ export const SidebarHistory = ({
         }}
         onCancel={() => setPendingDelete(null)}
       >
-        <p className="text-sm text-neutral-400">
+        <p className="text-fg-muted text-sm">
           {t('picoclaw.history.deleteConfirmContent', { title: pendingDelete?.title || '' })}
         </p>
       </Modal>

@@ -92,10 +92,10 @@ export const Wifi = () => {
         <div className="flex h-screen w-screen flex-col items-center justify-center">
           <Form style={{ minWidth: 300, maxWidth: 500 }} onFinish={onVerifyFinish}>
             <div className="flex flex-col space-y-1 pb-5">
-              <span className="text-center text-2xl font-semibold text-red-500">
+              <span className="text-danger text-center text-2xl font-semibold">
                 {t('wifi.ap.authTitle')}
               </span>
-              <span className="text-center text-neutral-400">{t('wifi.ap.authDescription')}</span>
+              <span className="text-fg-muted text-center">{t('wifi.ap.authDescription')}</span>
             </div>
 
             <Form.Item name="apPassword">
@@ -114,13 +114,13 @@ export const Wifi = () => {
 
           <div className="flex max-w-[500px] justify-center px-5 pt-3 md:px-10">
             {verifyState === 'failed' && (
-              <span className="text-sm text-red-500">{t('wifi.ap.authFailed')}</span>
+              <span className="text-danger text-sm">{t('wifi.ap.authFailed')}</span>
             )}
             {verifyState === 'locked' && (
-              <span className="text-sm text-red-500">{t('wifi.ap.locked')}</span>
+              <span className="text-danger text-sm">{t('wifi.ap.locked')}</span>
             )}
             {verifyState === 'denied' && (
-              <span className="text-sm text-red-500">{t('wifi.invalidMode')}</span>
+              <span className="text-danger text-sm">{t('wifi.invalidMode')}</span>
             )}
           </div>
         </div>
@@ -135,10 +135,8 @@ export const Wifi = () => {
       <div className="flex h-screen w-screen flex-col items-center justify-center">
         <Form style={{ minWidth: 300, maxWidth: 500 }} onFinish={connect}>
           <div className="flex flex-col space-y-1 pb-5">
-            <span className="text-center text-2xl font-semibold text-neutral-100">
-              {t('wifi.title')}
-            </span>
-            <span className="text-center text-neutral-400">{t('wifi.description')}</span>
+            <span className="text-fg text-center text-2xl font-semibold">{t('wifi.title')}</span>
+            <span className="text-fg-muted text-center">{t('wifi.description')}</span>
           </div>
 
           <Form.Item name="ssid">
@@ -165,20 +163,14 @@ export const Wifi = () => {
         </Form>
 
         <div className="flex max-w-[500px] justify-center px-5 pt-3 md:px-10">
-          {state === 'success' && (
-            <span className="text-sm text-green-500">{t('wifi.success')}</span>
-          )}
-          {state === 'pending' && (
-            <span className="text-sm text-neutral-300">{t('wifi.pending')}</span>
-          )}
+          {state === 'success' && <span className="text-success text-sm">{t('wifi.success')}</span>}
+          {state === 'pending' && <span className="text-fg text-sm">{t('wifi.pending')}</span>}
 
-          {state === 'failed' && <span className="text-sm text-red-500">{t('wifi.failed')} </span>}
-          {state === 'locked' && (
-            <span className="text-sm text-red-500">{t('wifi.ap.locked')}</span>
-          )}
+          {state === 'failed' && <span className="text-danger text-sm">{t('wifi.failed')} </span>}
+          {state === 'locked' && <span className="text-danger text-sm">{t('wifi.ap.locked')}</span>}
           {state === 'denied' && (
             <div className="flex flex-col items-center space-y-5">
-              <span className="text-sm text-red-500">{t('wifi.invalidMode')} </span>
+              <span className="text-danger text-sm">{t('wifi.invalidMode')} </span>
             </div>
           )}
         </div>

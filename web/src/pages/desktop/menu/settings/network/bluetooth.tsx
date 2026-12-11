@@ -51,9 +51,7 @@ export const Bluetooth = () => {
 
   if (!state) return null;
   if (!state.available) {
-    return (
-      <p className="text-sm text-neutral-400">{t('settings.network.bluetooth.unavailable')}</p>
-    );
+    return <p className="text-fg-muted text-sm">{t('settings.network.bluetooth.unavailable')}</p>;
   }
 
   return (

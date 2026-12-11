@@ -510,8 +510,7 @@ export const WatermarkPage = () => {
                   onPointerUp: () => (drag.current = null),
                   onPointerCancel: () => (drag.current = null)
                 };
-                const ring =
-                  index === selected ? 'outline-2 outline-offset-2 outline-blue-400' : '';
+                const ring = index === selected ? 'outline-2 outline-offset-2 outline-accent' : '';
                 return b.picture ? (
                   <img
                     key={b.block.id}
@@ -526,7 +525,7 @@ export const WatermarkPage = () => {
                   <div
                     key={b.block.id}
                     className={clsx(
-                      'absolute flex cursor-move items-center justify-center border border-dashed border-neutral-400 text-xs text-neutral-300',
+                      'text-fg absolute flex cursor-move items-center justify-center border border-dashed border-neutral-400 text-xs',
                       ring && `outline ${ring}`
                     )}
                     style={style}

@@ -186,7 +186,7 @@ export const Images = ({
   // loading
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center space-x-2 py-5 text-neutral-400">
+      <div className="text-fg-muted flex items-center justify-center space-x-2 py-5">
         <LoaderCircleIcon className="animate-spin" size={18} />
         <span className="text-sm">{t('image.loading')}</span>
       </div>
@@ -196,7 +196,7 @@ export const Images = ({
   // empty image
   if (images.length === 0) {
     return (
-      <div className="flex items-center justify-center space-x-2 py-5 text-neutral-500">
+      <div className="text-fg-muted flex items-center justify-center space-x-2 py-5">
         <PackageSearchIcon size={18} />
         <span className="text-sm">{t('image.empty')}</span>
       </div>
@@ -210,8 +210,8 @@ export const Images = ({
           <div
             key={image}
             className={clsx(
-              'group flex cursor-pointer items-center space-x-1 rounded px-1 py-2 select-none hover:bg-neutral-700/70',
-              mountedImage === image && 'text-blue-500',
+              'group hover:bg-tint/10 flex cursor-pointer items-center space-x-1 rounded px-1 py-2 select-none',
+              mountedImage === image && 'text-accent',
               (disabled || mountedImages.some((file, i) => i !== drive && file === image)) &&
                 'cursor-not-allowed opacity-50'
             )}
@@ -227,35 +227,35 @@ export const Images = ({
 
             <div className="flex-1 truncate">{image.replace(/^.*[\\/]/, '')}</div>
             {mountedImages.includes(image) && (
-              <span className="shrink-0 text-xs text-blue-500">
+              <span className="text-accent shrink-0 text-xs">
                 {t('image.drive', { number: mountedImages.indexOf(image) + 1 })}
               </span>
             )}
             {sizes[image] !== undefined && (
-              <div className="shrink-0 pl-2 text-xs text-neutral-500 tabular-nums">
+              <div className="text-fg-muted shrink-0 pl-2 text-xs tabular-nums">
                 {imageSize(sizes[image])}
               </div>
             )}
 
             <div className="flex h-[24px] w-[24px] items-center justify-center rounded">
               {mountedImage === image ? (
-                <ArrowBigDownDashIcon size={22} className="hidden text-red-500 group-hover:block" />
+                <ArrowBigDownDashIcon size={22} className="text-danger hidden group-hover:block" />
               ) : (
-                <ArrowBigUpDashIcon size={22} className="hidden text-blue-500 group-hover:block" />
+                <ArrowBigUpDashIcon size={22} className="text-accent hidden group-hover:block" />
               )}
             </div>
 
             <div
               className={clsx(
-                'flex h-[24px] w-[24px] items-center justify-center rounded hover:bg-neutral-500/50',
+                'hover:bg-tint/15 flex h-[24px] w-[24px] items-center justify-center rounded',
                 mountedImages.includes(image)
-                  ? 'cursor-not-allowed text-neutral-500'
-                  : 'text-neutral-300 hover:text-red-500'
+                  ? 'text-fg-muted cursor-not-allowed'
+                  : 'text-fg hover:text-danger'
               )}
               onClick={(e) => showDeleteModal(e, image)}
             >
               {deletingImage === image ? (
-                <LoaderCircleIcon className="animate-spin text-red-500" size={16} />
+                <LoaderCircleIcon className="text-danger animate-spin" size={16} />
               ) : (
                 <Trash2Icon size={16} />
               )}

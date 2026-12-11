@@ -199,8 +199,8 @@ export const Recorder = ({
         onCancel={closeModal}
       >
         <div>
-          <span className="text-neutral-500">{t('keyboard.shortcut.captureTips')}</span>
-          <a className="px-1 text-blue-500/80" onClick={toggleFullscreen}>
+          <span className="text-fg-muted">{t('keyboard.shortcut.captureTips')}</span>
+          <a className="text-info px-1" onClick={toggleFullscreen}>
             {t('keyboard.shortcut.enterFullScreen')}
           </a>
         </div>
@@ -209,7 +209,7 @@ export const Recorder = ({
           <Input
             ref={inputRef}
             placeholder={t('keyboard.shortcut.capture')}
-            prefix={<KeyboardIcon size={16} className="text-neutral-500" />}
+            prefix={<KeyboardIcon size={16} className="text-fg-muted" />}
             value={shortcutLabel}
             onFocus={() => setIsFocused(true)}
             onBlur={() => setIsFocused(false)}
@@ -232,7 +232,7 @@ export const Recorder = ({
               {shortcuts.map((shortcut) => (
                 <div
                   key={shortcut.id}
-                  className="flex items-center justify-between rounded p-2 hover:bg-neutral-700/50"
+                  className="hover:bg-tint/10 flex items-center justify-between rounded p-2"
                 >
                   <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
                     {shortcut.keys.map((key, index) => (
@@ -244,7 +244,7 @@ export const Recorder = ({
 
                   <button
                     type="button"
-                    className="nanokvm-button-base flex size-[20px] cursor-pointer items-center justify-center rounded-sm text-neutral-500 hover:text-red-500"
+                    className="nanokvm-button-base text-fg-muted hover:text-danger flex size-[20px] cursor-pointer items-center justify-center rounded-sm"
                     aria-label={`${t('script.delete')} ${shortcut.keys.map((key) => key.label).join(' + ')}`}
                     onClick={() => delShortcut(shortcut)}
                   >

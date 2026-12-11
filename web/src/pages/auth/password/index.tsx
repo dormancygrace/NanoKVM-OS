@@ -96,11 +96,9 @@ export const Password = () => {
         <ThemeToggle />
       </div>
       <div className="flex min-h-screen flex-col items-center justify-center space-y-5 px-4">
-        <h2 className="text-xl font-semibold text-neutral-100">{t('auth.changePassword')}</h2>
+        <h2 className="text-fg text-xl font-semibold">{t('auth.changePassword')}</h2>
         {forced && (
-          <p className="max-w-[450px] text-center text-neutral-300">
-            {t('auth.changePasswordDesc')}
-          </p>
+          <p className="text-fg max-w-[450px] text-center">{t('auth.changePasswordDesc')}</p>
         )}
 
         <Form style={{ minWidth: 'min(300px, 100%)', maxWidth: 500 }} onFinish={changePassword}>
@@ -152,7 +150,7 @@ export const Password = () => {
             />
           </Form.Item>
 
-          <span className="text-red-500">{msg}</span>
+          <span className="text-danger">{msg}</span>
           <Form.Item>
             <div className="flex w-full space-x-2">
               <Button type="primary" htmlType="submit" className="w-1/2">
@@ -173,7 +171,7 @@ export const Password = () => {
                 <li>{t('auth.tips.change2')}</li>
                 <li>{t('auth.tips.change3')}</li>
               </ul>
-              <div className="text-red-500">{t('auth.tips.change4')}</div>
+              <div className="text-danger">{t('auth.tips.change4')}</div>
             </div>
           </Card>
         )}

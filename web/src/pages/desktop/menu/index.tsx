@@ -439,7 +439,7 @@ export const Menu = () => {
               className={clsx(
                 'absolute z-10 !p-0 transition-all duration-300',
                 isTouchLandscapeMenu
-                  ? 'top-0 left-1/2 flex! !h-10 !w-16 !min-w-16 -translate-x-1/2 items-center! justify-center! !rounded-b !bg-neutral-800/80 text-neutral-300 shadow-lg shadow-black/30 backdrop-blur'
+                  ? 'text-fg top-0 left-1/2 flex! !h-10 !w-16 !min-w-16 -translate-x-1/2 items-center! justify-center! !rounded-b !bg-neutral-800/80 shadow-lg shadow-black/30 backdrop-blur'
                   : 'top-[-10px] left-0 h-[54px]! w-full! bg-transparent!',
                 isMenuHidden ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'
               )}
@@ -484,7 +484,7 @@ export const Menu = () => {
               )}
             >
               <strong className="shrink-0">
-                <div className="flex h-9 cursor-move items-center justify-center px-1 text-neutral-500 select-none">
+                <div className="text-fg-muted flex h-9 cursor-move items-center justify-center px-1 select-none">
                   <GripVerticalIcon size={18} />
                 </div>
               </strong>

@@ -31,18 +31,18 @@ export const Screen = () => {
   const content = (
     <div className="flex! w-max max-w-full min-w-0 flex-col gap-1">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3 py-2 text-sm">
-        <span className="flex items-center gap-2 text-neutral-400">
+        <span className="text-fg-muted flex items-center gap-2">
           <ClapperboardIcon size={18} />
           {t(mode === 'mjpeg' ? 'screen.video' : 'screen.codec')}
         </span>
-        <span className="font-medium whitespace-nowrap text-sky-300">{streamLabel}</span>
+        <span className="text-info font-medium whitespace-nowrap">{streamLabel}</span>
       </div>
       <QuickVideo open={open} />
       <Scale />
-      <div className="my-1 border-t border-neutral-700" />
+      <div className="border-line my-1 border-t" />
       <Button
         type="text"
-        className="flex! h-9 items-center gap-2 rounded px-3 text-sm text-neutral-300 hover:bg-neutral-700/70"
+        className="text-fg hover:bg-tint/10 flex! h-9 items-center gap-2 rounded px-3 text-sm"
         onClick={() => {
           // Collapsing the mobile rail unmounts Settings and discards its open dialog.
           // Close only the popover while the settings request is being handled.
@@ -71,7 +71,7 @@ export const Screen = () => {
             <span
               aria-hidden="true"
               style={sessions > 0 ? { backgroundColor: '#38bdf8' } : undefined}
-              className={`pointer-events-none absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full font-mono text-[11px] leading-none font-bold ring-2 ring-neutral-800 ${sessions > 99 ? 'text-[7px]!' : sessions > 9 ? 'text-[9px]!' : ''} ${sessions > 0 ? 'text-[#0a0a0a]' : 'bg-neutral-600 text-neutral-200'}`}
+              className={`pointer-events-none absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full font-mono text-[11px] leading-none font-bold ring-2 ring-neutral-800 ${sessions > 99 ? 'text-[7px]!' : sessions > 9 ? 'text-[9px]!' : ''} ${sessions > 0 ? 'text-[#0a0a0a]' : 'text-fg bg-neutral-600'}`}
             >
               {sessions > 99 ? '99+' : sessions}
             </span>

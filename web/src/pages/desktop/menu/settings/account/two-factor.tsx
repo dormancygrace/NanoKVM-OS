@@ -190,7 +190,7 @@ export const TwoFactor = () => {
             >
               <Input autoComplete="one-time-code" inputMode="numeric" maxLength={8} />
             </Form.Item>
-            {setupError && <div className="pb-2 text-red-500">{setupError}</div>}
+            {setupError && <div className="text-danger pb-2">{setupError}</div>}
             <Button type="primary" htmlType="submit" loading={busy} className="w-full">
               {t('settings.account.totp.enable')}
             </Button>
@@ -265,7 +265,7 @@ export const TwoFactor = () => {
           >
             <Input autoComplete="one-time-code" maxLength={16} />
           </Form.Item>
-          {checkError && <div className="pb-2 text-red-500">{checkError}</div>}
+          {checkError && <div className="text-danger pb-2">{checkError}</div>}
           <Button
             type="primary"
             danger={check === 'disable'}

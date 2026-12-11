@@ -149,7 +149,7 @@ export const MediaKeys = () => {
       >
         <div className="flex flex-col">
           <span className="text-xl">{t('keyboard.mediaKeys.title')}</span>
-          <span className="text-sm text-neutral-600">{t('keyboard.mediaKeys.tips')}</span>
+          <span className="text-fg-muted text-sm">{t('keyboard.mediaKeys.tips')}</span>
         </div>
 
         {available === false && (
@@ -199,7 +199,7 @@ export const MediaKeys = () => {
         <div className="flex flex-col space-y-3">
           <div className="flex flex-col">
             <span>{t('keyboard.mediaKeys.system')}</span>
-            <span className="text-xs text-neutral-500">{t('keyboard.mediaKeys.systemDesc')}</span>
+            <span className="text-fg-muted text-xs">{t('keyboard.mediaKeys.systemDesc')}</span>
           </div>
           <div className="flex items-center gap-2">
             {systemKeys.map((key) => button(key, available !== false))}

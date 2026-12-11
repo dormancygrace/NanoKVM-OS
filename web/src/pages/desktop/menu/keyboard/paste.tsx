@@ -160,7 +160,7 @@ export const Paste = () => {
       >
         <div className="flex flex-col">
           <span className="text-xl">{t('keyboard.paste')}</span>
-          <span className="text-sm text-neutral-600">{t('keyboard.tips')}</span>
+          <span className="text-fg-muted text-sm">{t('keyboard.tips')}</span>
         </div>
 
         <Divider style={{ margin: '14px 0' }} />
@@ -223,7 +223,7 @@ export const Paste = () => {
           onChange={onChange}
         />
 
-        {errMsg && <div className="pt-1 text-sm text-red-500">{errMsg}</div>}
+        {errMsg && <div className="text-danger pt-1 text-sm">{errMsg}</div>}
 
         <div className="flex justify-center py-5">
           <Button

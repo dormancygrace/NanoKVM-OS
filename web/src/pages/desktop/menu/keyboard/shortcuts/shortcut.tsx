@@ -47,7 +47,7 @@ export const Shortcut = ({ shortcut }: ShortcutProps) => {
   return (
     <button
       type="button"
-      className="nanokvm-button-base flex min-h-[32px] w-full cursor-pointer flex-wrap items-center gap-1 rounded px-3 py-1 hover:bg-neutral-700/30"
+      className="nanokvm-button-base hover:bg-tint/10 flex min-h-[32px] w-full cursor-pointer flex-wrap items-center gap-1 rounded px-3 py-1"
       onClick={(event) => {
         releasePointerMenuFocus(event);
         void handleClick();

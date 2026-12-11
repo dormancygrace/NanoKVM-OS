@@ -17,7 +17,7 @@ export const Tips = () => {
     <>
       <button
         type="button"
-        className="nanokvm-button-base cursor-pointer text-neutral-300 underline underline-offset-4"
+        className="nanokvm-button-base text-fg cursor-pointer underline underline-offset-4"
         onClick={() => {
           setOpened(true);
           setVisible(true);

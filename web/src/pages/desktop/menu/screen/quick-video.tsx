@@ -229,13 +229,13 @@ export const QuickVideo = ({ open }: { open: boolean }) => {
 
   return (
     <div className="flex flex-col">
-      <div className="flex items-center gap-2 px-3 pb-1 text-xs text-neutral-400">
+      <div className="text-fg-muted flex items-center gap-2 px-3 pb-1 text-xs">
         <span>{summary}</span>
         {/* Green straight from capture, amber through VPSS; the reason on hover. */}
         {!mjpeg && videoPath(status.videoPath) && (
           <span
             className={`ms-auto flex shrink-0 items-center gap-1 ${
-              videoPath(status.videoPath) === 'direct' ? 'text-emerald-400' : 'text-amber-400'
+              videoPath(status.videoPath) === 'direct' ? 'text-active' : 'text-warning'
             }`}
             title={videoPathText(t, status.videoPath)}
           >

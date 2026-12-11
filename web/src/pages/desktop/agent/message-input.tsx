@@ -104,7 +104,7 @@ export const MessageInput = ({
             void submit();
           }
         }}
-        className="border-tint/[0.08] bg-tint/[0.04] focus:border-tint/[0.15] focus:bg-tint/[0.06] box-border w-full resize-none rounded-2xl border px-4 py-3 pr-12 text-sm text-neutral-100 placeholder-neutral-600 transition-colors outline-none disabled:opacity-40"
+        className="border-tint/[0.08] bg-tint/[0.04] focus:border-tint/[0.15] focus:bg-tint/[0.06] text-fg box-border w-full resize-none rounded-2xl border px-4 py-3 pr-12 text-sm placeholder-neutral-600 transition-colors outline-none disabled:opacity-40"
       />
       <Button
         type="text"

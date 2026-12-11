@@ -188,7 +188,7 @@ export const RemoteImage = ({ drive, isOpen, source, onConnected, available }: P
 
   return (
     <div className="flex flex-col gap-4">
-      <p className="text-sm text-neutral-400">
+      <p className="text-fg-muted text-sm">
         {t(
           (status.connected ? status.source : source) === 'browser'
             ? 'image.remote.hint'
@@ -196,8 +196,8 @@ export const RemoteImage = ({ drive, isOpen, source, onConnected, available }: P
         )}
       </p>
       {!status.connected && !connecting && source === 'browser' && (
-        <label className="flex h-10 cursor-pointer items-center justify-center rounded-xl border-2 border-solid border-neutral-600 transition focus-within:outline-2 focus-within:outline-blue-400 hover:bg-neutral-500">
-          <span className="w-full truncate px-2 text-center text-sm text-neutral-100">
+        <label className="border-line focus-within:outline-accent hover:bg-tint/15 flex h-10 cursor-pointer items-center justify-center rounded-xl border-2 border-solid transition focus-within:outline-2">
+          <span className="text-fg w-full truncate px-2 text-center text-sm">
             {file ? file.name : t('image.remote.select')}
           </span>
           <input
@@ -229,7 +229,7 @@ export const RemoteImage = ({ drive, isOpen, source, onConnected, available }: P
               }}
             />
           </label>
-          <span className="text-sm text-neutral-400">
+          <span className="text-fg-muted text-sm">
             {t(isSMB ? 'image.remote.smbCredentialsHint' : 'image.remote.credentialsHint')}
           </span>
           <label className="flex flex-col gap-1">
@@ -266,11 +266,11 @@ export const RemoteImage = ({ drive, isOpen, source, onConnected, available }: P
       {(error || status.error) && <Alert type="error" showIcon message={error || status.error} />}
       {status.connected && (
         <div className="flex flex-col gap-1">
-          <span className="text-sm text-neutral-400">
+          <span className="text-fg-muted text-sm">
             {t(status.source === 'browser' ? 'image.remote.browser' : 'image.remote.url')}
           </span>
           <span className="break-all">{status.name}</span>
-          <span className="text-sm text-neutral-400">
+          <span className="text-fg-muted text-sm">
             {t(status.mounted ? 'image.remote.mounted' : 'image.remote.connecting')}
             {status.mounted &&
               ` · ${(status.readBytes ?? 0) < 1048576 ? `${Math.ceil((status.readBytes ?? 0) / 1024)} KiB` : `${((status.readBytes ?? 0) / 1048576).toFixed(1)} MiB`} ${t('image.remote.read')}`}

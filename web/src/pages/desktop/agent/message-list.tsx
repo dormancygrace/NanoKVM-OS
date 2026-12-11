@@ -72,9 +72,9 @@ export const MessageList = ({ messages, runState }: MessageListProps) => {
         {messages.length === 0 ? (
           <div className="flex h-full min-h-[200px] flex-col items-center justify-center gap-3">
             <div className="border-tint/[0.07] bg-tint/[0.04] flex h-10 w-10 items-center justify-center rounded-2xl border">
-              <BotIcon className="text-neutral-600" size={18} />
+              <BotIcon className="text-fg-muted" size={18} />
             </div>
-            <span className="text-xs text-neutral-600">{t('picoclaw.empty')}</span>
+            <span className="text-fg-muted text-xs">{t('picoclaw.empty')}</span>
             {isLoading && <MessageLoading text={t('picoclaw.processing')} />}
           </div>
         ) : (

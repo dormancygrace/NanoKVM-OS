@@ -120,7 +120,7 @@ const MobileMenuPanel = ({
           <div className="border-line flex h-8 min-w-0 items-center border-b px-1">
             <button
               type="button"
-              className="nanokvm-button-base hover:text-fg-strong text-fg hover:bg-tint/10 flex size-[30px] shrink-0 items-center justify-center rounded"
+              className="nanokvm-button-base hover:text-fg-strong text-fg hover:bg-tint/10 rounded-control flex size-[30px] shrink-0 items-center justify-center"
               onClick={pop}
               aria-label={t('settings.back')}
             >
@@ -131,7 +131,7 @@ const MobileMenuPanel = ({
             </span>
             <button
               type="button"
-              className="nanokvm-button-base hover:text-fg-strong text-fg hover:bg-tint/10 flex size-[30px] shrink-0 items-center justify-center rounded"
+              className="nanokvm-button-base hover:text-fg-strong text-fg hover:bg-tint/10 rounded-control flex size-[30px] shrink-0 items-center justify-center"
               onClick={close}
               aria-label={t('settings.close')}
             >
@@ -478,7 +478,7 @@ export const MenuItem = ({
           label
             ? 'flex items-center gap-3 text-sm'
             : disabled
-              ? 'flex size-[30px] shrink-0 items-center justify-center rounded'
+              ? 'rounded-control flex size-[30px] shrink-0 items-center justify-center'
               : menuIconButtonClass,
           disabled
             ? 'text-fg-muted cursor-not-allowed opacity-45'

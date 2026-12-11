@@ -200,7 +200,7 @@ export const Image = ({ tooltipPlacement = 'bottom', label = false, className }:
           className={clsx(
             label
               ? 'flex items-center gap-3 text-sm'
-              : 'flex h-[30px] w-[30px] items-center justify-center rounded',
+              : 'rounded-control flex h-[30px] w-[30px] items-center justify-center',
             disabled
               ? 'text-fg-muted cursor-not-allowed opacity-45'
               : label

@@ -260,7 +260,7 @@ export const VirtualKeyboard = () => {
       label={t('keyboard.virtual')}
       onClose={closeKeyboard}
       className={clsx(
-        'keyboardSheet fixed right-0 bottom-0 left-0 z-999 mx-auto overflow-hidden rounded outline-none',
+        'keyboardSheet rounded-control fixed right-0 bottom-0 left-0 z-999 mx-auto overflow-hidden outline-none',
         isBigScreen ? 'w-[820px]' : 'w-full max-w-[650px]'
       )}
     >
@@ -280,7 +280,7 @@ export const VirtualKeyboard = () => {
           <button
             type="button"
             aria-label={t('settings.close')}
-            className="nanokvm-button-base text-fg-muted hover:text-fg-strong hover:bg-tint/10 flex size-8 cursor-pointer items-center justify-center rounded"
+            className="nanokvm-button-base text-fg-muted hover:text-fg-strong hover:bg-tint/10 rounded-control flex size-8 cursor-pointer items-center justify-center"
             onClick={closeKeyboard}
           >
             <XIcon size={18} />

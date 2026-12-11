@@ -234,7 +234,7 @@ export const ScheduledTasks = () => {
         width={640}
         onCancel={() => setOutput(undefined)}
       >
-        <pre className="bg-surface-raised m-0 max-h-[60vh] overflow-auto rounded p-3 text-xs whitespace-pre-wrap">
+        <pre className="bg-surface-raised rounded-control m-0 max-h-[60vh] overflow-auto p-3 text-xs whitespace-pre-wrap">
           {output?.log || t('settings.schedule.noOutput')}
         </pre>
       </Modal>

@@ -37,7 +37,7 @@ function pointerRelease(onClick: ButtonProps['onClick']) {
 }
 
 const menuRowClass =
-  'nanokvm-button-base text-fg hover:bg-tint/10 flex min-h-[30px] w-full cursor-pointer items-center gap-2 rounded px-3 py-1 select-none disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent';
+  'nanokvm-button-base text-fg hover:bg-tint/10 flex min-h-[30px] w-full cursor-pointer items-center gap-2 rounded-control px-3 py-1 select-none disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent';
 
 type MenuRowProps = ButtonProps & {
   icon?: ReactNode;
@@ -96,7 +96,7 @@ export const MenuOption = ({
 
 // The look of a button of the bar. MenuItem draws its trigger with it too.
 export const menuIconButtonClass =
-  'text-fg hover:text-fg-strong hover:bg-tint/15 flex size-[30px] shrink-0 cursor-pointer items-center justify-center rounded select-none';
+  'text-fg hover:text-fg-strong hover:bg-tint/15 flex size-[30px] shrink-0 cursor-pointer items-center justify-center rounded-control select-none';
 
 type MenuIconButtonProps = ButtonProps & {
   // Accessible name; the tooltip around the button shows the same text.

@@ -74,7 +74,7 @@ export const MarkdownContent = ({ content, className }: MarkdownContentProps) =>
           code: ({ children, className: codeClassName, ...props }: any) =>
             !String(codeClassName || '').includes('language-') ? (
               <code
-                className="bg-shade/25 rounded px-1.5 py-0.5 font-mono text-[0.92em]"
+                className="bg-shade/25 rounded-control px-1.5 py-0.5 font-mono text-[0.92em]"
                 {...props}
               >
                 {children}

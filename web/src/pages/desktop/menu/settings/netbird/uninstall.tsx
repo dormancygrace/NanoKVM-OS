@@ -60,7 +60,7 @@ export const Uninstall = ({ onSuccess }: UninstallProps) => {
     <>
       <button
         type="button"
-        className="nanokvm-button-base text-fg hover:bg-surface-raised flex h-[30px] w-full cursor-pointer items-center space-x-1 rounded px-2 py-1"
+        className="nanokvm-button-base text-fg hover:bg-surface-raised rounded-control flex h-[30px] w-full cursor-pointer items-center space-x-1 px-2 py-1"
         onClick={() => {
           setPurge(false);
           setIsModalOpen(true);

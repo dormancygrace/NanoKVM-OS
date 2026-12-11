@@ -836,7 +836,7 @@ export const Settings = ({
             aria-current={currentTab === 'about' ? 'page' : undefined}
             className={clsx(
               styles.about,
-              'text-fg-muted hover:text-fg-strong inline-flex items-center gap-2 rounded py-2 text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400',
+              'text-fg-muted hover:text-fg-strong rounded-control inline-flex items-center gap-2 py-2 text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400',
               mobile && 'min-h-11',
               currentTab === 'about' && 'text-fg'
             )}

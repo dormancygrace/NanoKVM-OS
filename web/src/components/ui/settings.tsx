@@ -6,7 +6,7 @@ import { ChevronDownIcon, CircleHelpIcon } from 'lucide-react';
 // Building blocks for the settings pages. One page = SettingsPage; groups of
 // related settings = SettingsSection; one setting = SettingRow (label and
 // description on the left, the control on the right); bordered groups and
-// lists = Panel. Colours come from the semantic tokens (lib/theme-tokens.ts).
+// lists = Panel. Colours come from the semantic tokens (assets/styles/index.css).
 
 type SettingsSectionProps = {
   title?: ReactNode;
@@ -112,7 +112,7 @@ type PanelProps = {
 };
 
 export const Panel = ({ className, flush, children }: PanelProps) => (
-  <div className={clsx('border-line bg-surface rounded-lg border', !flush && 'p-4', className)}>
+  <div className={clsx('border-line bg-surface rounded-panel border', !flush && 'p-4', className)}>
     {children}
   </div>
 );

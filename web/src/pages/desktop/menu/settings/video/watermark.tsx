@@ -484,7 +484,7 @@ export const WatermarkPage = () => {
           <section className="space-y-2">
             <div
               ref={frame}
-              className="relative mx-auto w-full touch-none overflow-hidden rounded bg-neutral-700 select-none"
+              className="rounded-control relative mx-auto w-full touch-none overflow-hidden bg-neutral-700 select-none"
               style={{
                 aspectRatio: `${ratio}`,
                 maxWidth: `calc(70vh * ${ratio})`,

@@ -28,7 +28,7 @@ export function CapturePaused() {
             type="primary"
             size="large"
             loading={busy}
-            icon={<VideoIcon size={17} />}
+            icon={<VideoIcon size={18} />}
             className="!rounded-lg !px-5"
             onClick={() => {
               setError(false);

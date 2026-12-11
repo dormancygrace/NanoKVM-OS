@@ -469,7 +469,7 @@ const ViewPad = ({
             aria-label={t('camera.resetView')}
             onClick={reset}
           >
-            <RotateCcwIcon size={13} />
+            <RotateCcwIcon size={14} />
           </button>
           <button
             type="button"

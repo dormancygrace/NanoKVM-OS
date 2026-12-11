@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import { dialogWidth } from '@/components/ui/dialog.ts';
 import { MenuRow } from '@/components/ui/menu.tsx';
 
 type GuideItem = {
@@ -118,7 +119,7 @@ export const TouchpadGuide = () => {
       <Modal
         open={isModalOpen}
         title={t('mouse.touchpadGuide.title')}
-        width={680}
+        width={dialogWidth.wide}
         footer={false}
         onCancel={() => setIsModalOpen(false)}
       >

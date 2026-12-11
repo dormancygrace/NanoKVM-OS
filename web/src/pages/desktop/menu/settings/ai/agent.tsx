@@ -125,7 +125,7 @@ export const AgentSettingsPage = ({ onOpenChat }: { onOpenChat: () => void }) =>
               <Button
                 type="link"
                 size="small"
-                icon={<BookOpenIcon size={13} />}
+                icon={<BookOpenIcon size={14} />}
                 href="https://docs.zeroclaw.com/master/en/providers/catalog.html"
                 target="_blank"
                 rel="noreferrer"
@@ -136,7 +136,7 @@ export const AgentSettingsPage = ({ onOpenChat }: { onOpenChat: () => void }) =>
             <SettingRow label={t('picoclaw.model.modelIdentifier')} htmlFor="agent-model" stacked>
               <Input
                 id="agent-model"
-                prefix={<CpuIcon size={13} />}
+                prefix={<CpuIcon size={14} />}
                 placeholder={status?.model_name || t('picoclaw.model.modelIdentifierPlaceholder')}
                 value={model}
                 onChange={(e) => setModel(e.target.value)}
@@ -145,7 +145,7 @@ export const AgentSettingsPage = ({ onOpenChat }: { onOpenChat: () => void }) =>
             <SettingRow label={t('picoclaw.model.apiKey')} htmlFor="agent-key" stacked>
               <Input.Password
                 id="agent-key"
-                prefix={<KeyRoundIcon size={13} />}
+                prefix={<KeyRoundIcon size={14} />}
                 autoComplete="off"
                 placeholder={t(
                   keySet
@@ -161,7 +161,7 @@ export const AgentSettingsPage = ({ onOpenChat }: { onOpenChat: () => void }) =>
             <SettingRow label={t('picoclaw.model.apiBase')} htmlFor="agent-base" stacked>
               <Input
                 id="agent-base"
-                prefix={<LinkIcon size={13} />}
+                prefix={<LinkIcon size={14} />}
                 placeholder={t('picoclaw.model.apiBasePlaceholder')}
                 value={apiBase}
                 onChange={(e) => setApiBase(e.target.value)}

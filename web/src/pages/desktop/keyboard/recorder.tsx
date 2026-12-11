@@ -1,5 +1,7 @@
 import { useTranslation } from 'react-i18next';
 
+import { layer } from '@/lib/layers.ts';
+
 interface RecorderProps {
   recordMode: boolean;
   recordedKeys: string[];
@@ -13,7 +15,10 @@ export const Recorder = ({ recordMode, recordedKeys }: RecorderProps) => {
   }
 
   return (
-    <div className="animate-in fade-in slide-in-from-top-4 pointer-events-none fixed top-5 right-5 z-9999 flex min-w-[150px] flex-col gap-2 rounded-xl border border-white/10 bg-black/60 p-4 shadow-2xl backdrop-blur-md transition-all duration-200">
+    <div
+      style={{ zIndex: layer.keyRecorder }}
+      className="animate-in fade-in slide-in-from-top-4 pointer-events-none fixed top-5 right-5 flex min-w-[150px] flex-col gap-2 rounded-xl border border-white/10 bg-black/60 p-4 shadow-2xl backdrop-blur-md transition-all duration-200"
+    >
       {recordedKeys.length === 0 ? (
         <>
           <div className="flex items-center gap-2">

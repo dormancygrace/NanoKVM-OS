@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import { http } from '@/lib/http';
 import { Panel } from '@/components/ui/settings';
+import { PanelTitle } from '@/components/ui/settings.tsx';
 
 type Options = {
   action: 'restore' | 'reset';
@@ -237,7 +238,7 @@ export const Recovery = () => {
       ) : (
         <>
           <Panel>
-            <h3 className="mt-0 mb-2 font-semibold">{label('export')}</h3>
+            <PanelTitle className="mb-2">{label('export')}</PanelTitle>
             <p className="text-fg-muted mt-0 mb-3 text-sm">{label('encryption')}</p>
             <label className="flex flex-col gap-2">
               {label('backupPassword')}
@@ -263,7 +264,7 @@ export const Recovery = () => {
           </Panel>
 
           <Panel>
-            <h3 className="mt-0 mb-3 font-semibold">{label('restore')}</h3>
+            <PanelTitle className="mb-3">{label('restore')}</PanelTitle>
             {!available && <Alert className="mb-3" type="warning" title={label('updateBase')} />}
             <div className="flex flex-col gap-3">
               <div>
@@ -318,7 +319,7 @@ export const Recovery = () => {
           </Panel>
 
           <Panel>
-            <h3 className="mt-0 mb-3 font-semibold">{label('reset')}</h3>
+            <PanelTitle className="mb-3">{label('reset')}</PanelTitle>
             <div className="flex flex-col gap-3">
               <Checkbox checked={keepUsers} onChange={(e) => setKeepUsers(e.target.checked)}>
                 {label('keepUsers')}

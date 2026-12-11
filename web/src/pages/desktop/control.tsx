@@ -4,6 +4,7 @@ import { useAtomValue } from 'jotai';
 import { LockKeyholeIcon, UnlockKeyholeIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import { layer } from '@/lib/layers.ts';
 import { client } from '@/lib/websocket.ts';
 import { usbInputAtom } from '@/jotai/usb-input.ts';
 import { MenuTooltip } from '@/components/menu-tooltip.tsx';
@@ -41,7 +42,11 @@ export const ControlNotice = () => {
   const { t } = useTranslation();
   if (!input.available || enabled || connection !== 'connected') return null;
   return (
-    <div className="fixed top-3 left-1/2 z-900 -translate-x-1/2" role="status">
+    <div
+      className="fixed top-3 left-1/2 -translate-x-1/2"
+      style={{ zIndex: layer.controlNotice }}
+      role="status"
+    >
       <Button
         className="!border-warning/50 !text-warning !bg-neutral-900/95 shadow-lg"
         icon={<LockKeyholeIcon size={16} />}

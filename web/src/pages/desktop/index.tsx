@@ -9,6 +9,7 @@ import { getEncoderState } from '@/api/stream.ts';
 import { getInputRegion, getScreen, getVideoCapabilities, setControlRegionMode } from '@/api/vm.ts';
 import { adoptLiveCapture } from '@/lib/capture-control.ts';
 import { getEncoderCodec, initializeEncoderCodec } from '@/lib/encoder.ts';
+import { layer } from '@/lib/layers.ts';
 import { refreshLiveStatus, subscribeLiveStatus } from '@/lib/live-status.ts';
 import * as storage from '@/lib/localstorage.ts';
 import { client } from '@/lib/websocket.ts';
@@ -537,14 +538,15 @@ export const Desktop = () => {
       {!isBigScreen && isAgentChatOpen ? (
         <div
           ref={adoptAgent}
-          className="bg-panel fixed inset-x-0 top-14 bottom-0 z-980 overflow-hidden shadow-2xl"
-          style={
-            device.isMobilePortrait
+          className="bg-panel fixed inset-x-0 top-14 bottom-0 overflow-hidden shadow-2xl"
+          style={{
+            zIndex: layer.agentPanel,
+            ...(device.isMobilePortrait
               ? { top: 0, bottom: 'calc(56px + env(safe-area-inset-bottom))' }
               : device.isPhoneLandscape
                 ? { top: 0, right: 'calc(56px + env(safe-area-inset-right))' }
-                : undefined
-          }
+                : undefined)
+          }}
         />
       ) : null}
       {/* After both slots: their refs adopt the host before the sidebar's

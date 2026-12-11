@@ -9,12 +9,14 @@ export function KeyboardSheet({
   label,
   onClose,
   className,
+  zIndex,
   children
 }: {
   open: boolean;
   label: string;
   onClose: () => void;
   className: string;
+  zIndex: number;
   children: ReactNode;
 }) {
   const panel = useRef<HTMLElement>(null);
@@ -80,7 +82,7 @@ export function KeyboardSheet({
       aria-modal="false"
       aria-label={label}
       className={className}
-      style={{ transform: `translateY(${offset}px)` }}
+      style={{ zIndex, transform: `translateY(${offset}px)` }}
       onKeyDown={(event) => {
         if (event.key === 'Escape' && !event.defaultPrevented) {
           event.stopPropagation();

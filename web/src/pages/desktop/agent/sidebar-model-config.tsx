@@ -101,7 +101,7 @@ export const SidebarModelConfig = ({
             {t('picoclaw.model.modelIdentifier')}
           </label>
           <Input
-            prefix={<CpuIcon size={13} className="text-fg-muted" />}
+            prefix={<CpuIcon size={14} className="text-fg-muted" />}
             placeholder={t('picoclaw.model.modelIdentifierPlaceholder')}
             value={modelIdentifier}
             onChange={(e) => onModelIdentifierChange(e.target.value)}
@@ -110,7 +110,7 @@ export const SidebarModelConfig = ({
         <div>
           <label className="text-fg-muted mb-1.5 block text-xs">{t('picoclaw.model.apiKey')}</label>
           <Input.Password
-            prefix={<KeyRoundIcon size={13} className="text-fg-muted" />}
+            prefix={<KeyRoundIcon size={14} className="text-fg-muted" />}
             placeholder={t(
               keySet
                 ? 'picoclaw.model.apiKeyKeepPlaceholder'
@@ -127,7 +127,7 @@ export const SidebarModelConfig = ({
             {t('picoclaw.model.apiBase')}
           </label>
           <Input
-            prefix={<LinkIcon size={13} className="text-fg-muted" />}
+            prefix={<LinkIcon size={14} className="text-fg-muted" />}
             placeholder={t('picoclaw.model.apiBasePlaceholder')}
             value={apiBase}
             onChange={(e) => onApiBaseChange(e.target.value)}
@@ -143,7 +143,7 @@ export const SidebarModelConfig = ({
           </Button>
         )}
         <Button
-          icon={<SaveIcon size={13} />}
+          icon={<SaveIcon size={14} />}
           loading={isSaving}
           disabled={disabled}
           onClick={() => void onSave()}

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useAtomValue } from 'jotai';
 import { useTranslation } from 'react-i18next';
 
+import { layer } from '@/lib/layers.ts';
 import { agentOverlayAtom, agentTakeoverStateAtom } from '@/jotai/agent.ts';
 
 type ScreenRect = {
@@ -54,8 +55,9 @@ export const ActionOverlay = () => {
 
   return (
     <div
-      className="fixed z-950"
+      className="fixed"
       style={{
+        zIndex: layer.agentAction,
         left: rect.left + 12,
         top: rect.top + 12
       }}

@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 
 import { setInputRegionConfig } from '@/api/vm.ts';
 import { InputRegion } from '@/types';
+import { layer } from '@/lib/layers.ts';
 import { keyboardLockAtom } from '@/jotai/keyboard.ts';
 import {
   inputRegionAtom,
@@ -622,8 +623,8 @@ export const InputRegionOverlay = () => {
 
   return (
     <div
-      className="fixed inset-0 z-1100 touch-none select-none"
-      style={{ background: token.colorBgMask }}
+      className="fixed inset-0 touch-none select-none"
+      style={{ zIndex: layer.screenTool, background: token.colorBgMask }}
       onContextMenu={(event) => event.preventDefault()}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
@@ -680,9 +681,10 @@ export const InputRegionOverlay = () => {
       {cursorPoint && (
         <Card
           size="small"
-          className="pointer-events-none fixed z-1110"
+          className="pointer-events-none fixed"
           style={{
             ...magnifierStyle,
+            zIndex: layer.screenToolMark,
             width: 180,
             overflow: 'hidden',
             borderRadius: token.borderRadiusLG,
@@ -719,7 +721,8 @@ export const InputRegionOverlay = () => {
       >
         <div
           ref={promptRef}
-          className="fixed top-5 left-1/2 z-1120 max-w-[calc(100%-1rem)]"
+          className="fixed top-5 left-1/2 max-w-[calc(100%-1rem)]"
+          style={{ zIndex: layer.screenToolBar }}
           onPointerDown={(event) => event.stopPropagation()}
         >
           <Card

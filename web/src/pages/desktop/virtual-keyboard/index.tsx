@@ -14,6 +14,7 @@ import '@/assets/styles/keyboard.css';
 import { Select } from 'antd';
 
 import { getKeycode, getModifierBit } from '@/lib/keymap.ts';
+import { layer } from '@/lib/layers.ts';
 import * as storage from '@/lib/localstorage.ts';
 import { client, MessageEvent } from '@/lib/websocket.ts';
 import { hostOsAtom, isKeyboardOpenAtom } from '@/jotai/keyboard.ts';
@@ -259,8 +260,9 @@ export const VirtualKeyboard = () => {
       open={isKeyboardOpen}
       label={t('keyboard.virtual')}
       onClose={closeKeyboard}
+      zIndex={layer.virtualKeyboard}
       className={clsx(
-        'keyboardSheet rounded-control fixed right-0 bottom-0 left-0 z-999 mx-auto overflow-hidden outline-none',
+        'keyboardSheet rounded-control fixed right-0 bottom-0 left-0 mx-auto overflow-hidden outline-none',
         isBigScreen ? 'w-[820px]' : 'w-full max-w-[650px]'
       )}
     >

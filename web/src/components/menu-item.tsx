@@ -22,6 +22,7 @@ import { ChevronLeftIcon, XIcon } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
+import { layer } from '@/lib/layers.ts';
 import { releasePointerMenuFocus } from '@/lib/menu-focus.ts';
 import { menuCloseSignalAtom, submenuOpenCountAtom } from '@/jotai/settings.ts';
 import { useMediaQuery } from '@/hooks/useMediaQuery.ts';
@@ -35,8 +36,6 @@ import {
   type MobileMenuNavigationContextValue,
   type MobileMenuNavigationEntry
 } from './mobile-menu-context.ts';
-
-const desktopMenuPopoverZIndex = 999;
 
 export const MobileMenuItemProvider = ({
   children,
@@ -135,7 +134,7 @@ const MobileMenuPanel = ({
               onClick={close}
               aria-label={t('settings.close')}
             >
-              <XIcon size={17} />
+              <XIcon size={18} />
             </button>
           </div>
         )}
@@ -509,7 +508,7 @@ export const MenuItem = ({
       }
       arrow={false}
       trigger="click"
-      zIndex={placement ? 1100 : desktopMenuPopoverZIndex}
+      zIndex={placement ? layer.screenTool : layer.barMenu}
       placement={popoverPlacement}
       align={
         placement === 'bottom'

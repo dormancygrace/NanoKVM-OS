@@ -4,6 +4,8 @@ import clsx from 'clsx';
 import { ClapperboardIcon, HeartIcon, LanguagesIcon, PauseIcon, PlayIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import { dialogWidth } from '@/components/ui/dialog.ts';
+
 export const Credits = () => {
   const { t } = useTranslation();
   const tr = (key: string) => t(`settings.about.credits.${key}`);
@@ -80,7 +82,7 @@ export const Credits = () => {
       <Modal
         open={open}
         centered
-        width={620}
+        width={dialogWidth.large}
         title={tr('title')}
         destroyOnHidden
         onCancel={() => setOpen(false)}

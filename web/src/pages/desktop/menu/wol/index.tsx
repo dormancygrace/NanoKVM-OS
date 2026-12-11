@@ -274,7 +274,7 @@ export const Wol = () => {
                           if (input) void saveMacName(item.mac, input.value);
                         }}
                       >
-                        <CheckIcon size={17} />
+                        <CheckIcon size={18} />
                       </Button>
                       <Button
                         type="text"
@@ -282,7 +282,7 @@ export const Wol = () => {
                         className="text-fg-muted hover:!bg-tint/10 !flex !h-8 !w-8 !min-w-8 !items-center !justify-center !p-0"
                         onClick={() => editMac(item.mac, item.isEdit)}
                       >
-                        <XIcon size={17} />
+                        <XIcon size={18} />
                       </Button>
                     </>
                   ) : (

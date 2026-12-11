@@ -263,7 +263,6 @@ export const Images = ({
       <Modal
         title={t('image.attention')}
         open={isModalOpen}
-        width={520}
         footer={null}
         onCancel={() => setIsModalOpen(false)}
       >

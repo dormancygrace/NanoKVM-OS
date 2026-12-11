@@ -35,19 +35,6 @@ device booted from). A damaged `boot.sd` therefore never replaces a good
 keeps the previous kernel, whose modules the update may have removed: booted
 from it, the system starts, but without the drivers that need them.
 
-## One-shot image
-
-`boot.once` is a boot image for one boot, for trying a kernel: U-Boot loads
-it into memory, deletes the file from the card, and starts the image only
-when the deletion succeeded. Whatever ends that boot (a panic before
-`/init`, a reset, a power cycle), the next one starts `boot.sd`, which the
-trial never touched. An image that fails its hash check is not started, and
-the file is already gone. When the file cannot be deleted (a write error),
-the image is not started either and `boot.sd` boots; the file then stays on
-the card. Nothing in NanoKVM OS writes `boot.once` yet. A kernel that hangs
-before `/init` without panicking still needs a power cycle: the bootloader
-does not arm the watchdog.
-
 ## Start without video
 
 The application (`nanokvm-app`), USB HID (`nanokvm-usb`) and the runtime
@@ -64,6 +51,19 @@ per chip and kept (`/etc/kvm/hdmi_version`, with the chip UID in
 `S15kvmhwd re-detect` probes it anew. The hardware watchdog needs only
 the storage setup: its daemon feeds it on its own timer, so a failed
 application does not turn into a reboot loop.
+
+## One-shot image
+
+`boot.once` is a boot image for one boot, for trying a kernel: U-Boot loads
+it into memory, deletes the file from the card, and starts the image only
+when the deletion succeeded. Whatever ends that boot (a panic before
+`/init`, a reset, a power cycle), the next one starts `boot.sd`, which the
+trial never touched. An image that fails its hash check is not started, and
+the file is already gone. When the file cannot be deleted (a write error),
+the image is not started either and `boot.sd` boots; the file then stays on
+the card. Nothing in NanoKVM OS writes `boot.once` yet. A kernel that hangs
+before `/init` without panicking still needs a power cycle: the bootloader
+does not arm the watchdog.
 
 ## What the ROM does
 

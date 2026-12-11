@@ -39,7 +39,7 @@ export const SidebarInstall = ({ disabled, isInstalling, onInstall }: SidebarIns
         <div className="mt-6 flex justify-center">
           {!isInstalling && (
             <Button
-              icon={<DownloadIcon size={13} />}
+              icon={<DownloadIcon size={14} />}
               disabled={disabled}
               onClick={() => void onInstall()}
               type="primary"

@@ -8,6 +8,7 @@ import { formatDeviceMinute } from '@/lib/date-time.ts';
 import { showRequestError } from '@/lib/show-request-error.ts';
 import { pollWhileVisible } from '@/lib/visible-poll.ts';
 import { useDeviceTime } from '@/hooks/useDeviceTime.ts';
+import { dialogWidth } from '@/components/ui/dialog.ts';
 import { Fold, Panel, SettingsSection, StatusBadge } from '@/components/ui/settings.tsx';
 
 import { TaskEditor } from './editor.tsx';
@@ -232,7 +233,7 @@ export const ScheduledTasks = () => {
         open={!!output}
         title={output?.name}
         footer={null}
-        width={640}
+        width={dialogWidth.large}
         onCancel={() => setOutput(undefined)}
       >
         <pre className="bg-surface-raised rounded-control m-0 max-h-[60vh] overflow-auto p-3 text-xs whitespace-pre-wrap">

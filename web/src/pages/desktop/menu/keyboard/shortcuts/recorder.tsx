@@ -191,7 +191,6 @@ export const Recorder = ({
       <MenuRow onClick={() => setIsModalOpen(true)}>{t('keyboard.shortcut.custom')}</MenuRow>
 
       <Modal
-        width={500}
         title={t('keyboard.shortcut.title')}
         keyboard={false}
         footer={null}

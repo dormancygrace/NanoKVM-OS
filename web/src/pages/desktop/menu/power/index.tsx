@@ -100,7 +100,7 @@ export const Power = ({
               isHddActive ? 'text-danger drop-shadow-[0_0_4px_currentColor]' : 'text-neutral-600'
             )}
           >
-            <HardDriveIcon size={17} />
+            <HardDriveIcon size={18} />
           </div>
         </MenuTooltip>
       )}

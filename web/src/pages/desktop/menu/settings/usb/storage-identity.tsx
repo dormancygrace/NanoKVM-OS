@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import { defaultStorageIdentity, storageIdentityProblem } from '@/lib/usb-composition.ts';
 import type { StorageIdentity } from '@/lib/usb-composition.ts';
-import { Panel, SettingRow } from '@/components/ui/settings.tsx';
+import { Panel, PanelTitle, SettingRow } from '@/components/ui/settings.tsx';
 
 export const StorageIdentitySection = ({
   identity,
@@ -17,7 +17,7 @@ export const StorageIdentitySection = ({
   const { t } = useTranslation();
   return (
     <Panel className="space-y-4">
-      <h3 className="m-0 font-medium">{t('settings.usb.storageIdentity.title')}</h3>
+      <PanelTitle>{t('settings.usb.storageIdentity.title')}</PanelTitle>
       <p className="text-fg-muted text-sm">{t('settings.usb.storageIdentity.description')}</p>
       {(Object.keys(defaultStorageIdentity) as (keyof StorageIdentity)[]).map((name) => (
         <SettingRow

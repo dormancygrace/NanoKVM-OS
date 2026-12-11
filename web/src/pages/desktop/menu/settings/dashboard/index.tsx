@@ -31,7 +31,7 @@ import { OpenVPNIcon } from '@/components/icons/openvpn';
 import { Tailscale as TailscaleIcon } from '@/components/icons/tailscale';
 import { WireGuardIcon } from '@/components/icons/wireguard';
 import { Zerotier as ZerotierIcon } from '@/components/icons/zerotier';
-import { Panel, StatusBadge } from '@/components/ui/settings.tsx';
+import { Panel, PanelTitle, StatusBadge } from '@/components/ui/settings.tsx';
 
 import { summarizeVPN, vpnProviders } from '../vpn/providers.ts';
 
@@ -342,7 +342,7 @@ export const Dashboard = ({
   const section = (title: string, children: ReactNode, tab?: string) => (
     <Panel className="min-w-0">
       <div className="mb-3 flex items-center justify-between gap-2">
-        <h3 className="m-0 text-sm font-medium">{title}</h3>
+        <PanelTitle>{title}</PanelTitle>
         {tab && (
           <Button
             type="text"

@@ -25,6 +25,7 @@ import {
   type VideoDraft
 } from '@/lib/video-model';
 import { confirmAction } from '@/components/ui/confirm.ts';
+import { PanelTitle } from '@/components/ui/settings.tsx';
 
 import { Reset } from '../../screen/reset';
 import { applyVideoDraft, setDeviceTransport } from './apply';
@@ -240,7 +241,7 @@ export const VideoForm = ({
     <div className="space-y-6">
       <section className="space-y-3">
         <div>
-          <h3 className="m-0 text-sm font-medium">{t('videoSettings.image')}</h3>
+          <PanelTitle>{t('videoSettings.image')}</PanelTitle>
           <p className="text-fg-muted m-0 text-xs leading-relaxed">
             {t(admin ? 'videoSettings.imageHint' : 'videoSettings.userHint')}
           </p>
@@ -367,7 +368,7 @@ export const VideoForm = ({
 
       <section className="space-y-3">
         <div>
-          <h3 className="m-0 text-sm font-medium">{t('videoSettings.browserSection')}</h3>
+          <PanelTitle>{t('videoSettings.browserSection')}</PanelTitle>
           <p className="text-fg-muted m-0 text-xs leading-relaxed">
             {t('videoSettings.browserSectionHint')}
           </p>

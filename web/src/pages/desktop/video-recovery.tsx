@@ -4,6 +4,8 @@ import { Alert, Button, message, Modal } from 'antd';
 import { useTranslation } from 'react-i18next';
 
 import { http } from '@/lib/http.ts';
+import { layer } from '@/lib/layers.ts';
+import { dialogWidth } from '@/components/ui/dialog.ts';
 
 export function VideoRecovery({ retrying }: { retrying: boolean }) {
   const { account } = useAuth();
@@ -35,7 +37,8 @@ export function VideoRecovery({ retrying }: { retrying: boolean }) {
   return (
     <>
       <Alert
-        className="fixed top-16 left-1/2 z-990 w-[min(90%,600px)] -translate-x-1/2"
+        className="fixed top-16 left-1/2 w-[min(90%,600px)] -translate-x-1/2"
+        style={{ zIndex: layer.videoRecovery }}
         type="warning"
         showIcon
         message={t('screen.recoveryTitle')}
@@ -56,7 +59,7 @@ export function VideoRecovery({ retrying }: { retrying: boolean }) {
         title={t('screen.recoveryReports')}
         footer={null}
         onCancel={() => setReports(null)}
-        width={800}
+        width={dialogWidth.extraWide}
       >
         <pre className="max-h-[60vh] overflow-auto text-xs break-all whitespace-pre-wrap">
           {reports}

@@ -130,6 +130,16 @@ export const Fold = ({ title, children }: { title: ReactNode; children: ReactNod
   </Panel>
 );
 
+// The heading of a panel or of a group inside a page. className adds the
+// margin its place needs.
+export const PanelTitle = ({
+  className,
+  children
+}: {
+  className?: string;
+  children: ReactNode;
+}) => <h3 className={clsx('text-fg m-0 text-sm font-medium', className)}>{children}</h3>;
+
 type Tone = 'success' | 'warning' | 'danger' | 'info' | 'neutral';
 
 const toneClass: Record<Tone, string> = {

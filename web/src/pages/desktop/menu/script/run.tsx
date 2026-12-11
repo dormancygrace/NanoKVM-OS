@@ -3,6 +3,7 @@ import { Button, Card, Modal } from 'antd';
 import { useTranslation } from 'react-i18next';
 
 import * as api from '@/api/script';
+import { dialogWidth } from '@/components/ui/dialog.ts';
 import { Spinner } from '@/components/ui/spinner.tsx';
 
 import { offerPython } from './python.ts';
@@ -57,7 +58,7 @@ export const Run = ({ script, setIsRunning }: RunProps) => {
   return (
     <Modal
       title={script}
-      width={600}
+      width={dialogWidth.large}
       closable={false}
       footer={null}
       style={{ top: 60 }}

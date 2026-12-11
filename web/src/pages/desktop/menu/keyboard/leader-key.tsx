@@ -107,7 +107,7 @@ export const LeaderKey = () => {
         {t('keyboard.leaderKey.title')}
       </MenuRow>
 
-      <Modal width={510} keyboard={false} footer={null} open={isModalOpen} onCancel={closeModal}>
+      <Modal keyboard={false} footer={null} open={isModalOpen} onCancel={closeModal}>
         <div className="my-3 flex flex-col space-y-3">
           {/* title */}
           <div className="flex flex-col space-y-1">

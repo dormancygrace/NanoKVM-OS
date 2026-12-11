@@ -12,6 +12,7 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import { LayoutSidebarRightCollapse } from '@/components/icons/layout-sidebar-right-collapse.tsx';
+import { dialogWidth } from '@/components/ui/dialog.ts';
 
 type SidebarHeaderProps = {
   isCheckingRuntime: boolean;
@@ -181,7 +182,7 @@ export const SidebarHeader = ({
         okText={t('picoclaw.uninstall.confirmOk')}
         cancelText={t('picoclaw.uninstall.confirmCancel')}
         okButtonProps={{ danger: true }}
-        width={400}
+        width={dialogWidth.small}
         centered
       >
         <p className="text-fg-muted text-sm">{t('picoclaw.uninstall.confirmContent')}</p>

@@ -18,6 +18,7 @@ import { useTranslation } from 'react-i18next';
 
 import { getScreenText, getScreenTextSettings } from '@/api/vm.ts';
 import { writeClipboardText } from '@/lib/clipboard.ts';
+import { layer } from '@/lib/layers.ts';
 import {
   boxesInRegion,
   boxesToText,
@@ -29,6 +30,7 @@ import {
 } from '@/lib/screen-text.ts';
 import { keyboardLockAtom } from '@/jotai/keyboard.ts';
 import { resolutionAtom, screenTextOpenAtom } from '@/jotai/screen.ts';
+import { dialogWidth } from '@/components/ui/dialog.ts';
 
 import {
   getMediaSize,
@@ -292,7 +294,7 @@ export const ScreenTextOverlay = () => {
       <Modal
         open
         title={t('screenText.title')}
-        width={720}
+        width={dialogWidth.wide}
         onCancel={close}
         footer={
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -330,7 +332,7 @@ export const ScreenTextOverlay = () => {
                   size="small"
                   aria-label={t('screenText.copy')}
                   className="absolute! top-1.5 right-1.5"
-                  icon={copied ? <CheckIcon size={15} /> : <CopyIcon size={15} />}
+                  icon={copied ? <CheckIcon size={16} /> : <CopyIcon size={16} />}
                   onClick={() => void copy()}
                 />
               </Tooltip>
@@ -348,8 +350,12 @@ export const ScreenTextOverlay = () => {
 
   return (
     <div
-      className="fixed inset-0 z-1100 touch-none select-none"
-      style={{ background: token.colorBgMask, cursor: phase === 'select' ? 'crosshair' : 'wait' }}
+      className="fixed inset-0 touch-none select-none"
+      style={{
+        zIndex: layer.screenTool,
+        background: token.colorBgMask,
+        cursor: phase === 'select' ? 'crosshair' : 'wait'
+      }}
       onContextMenu={(event) => event.preventDefault()}
       onPointerDown={phase === 'select' ? onPointerDown : undefined}
       onPointerMove={phase === 'select' ? onPointerMove : undefined}
@@ -373,7 +379,8 @@ export const ScreenTextOverlay = () => {
         />
       )}
       <div
-        className="fixed top-5 left-1/2 z-1120 max-w-[calc(100%-1rem)] -translate-x-1/2"
+        className="fixed top-5 left-1/2 max-w-[calc(100%-1rem)] -translate-x-1/2"
+        style={{ zIndex: layer.screenToolBar }}
         onPointerDown={(event) => event.stopPropagation()}
       >
         <Card

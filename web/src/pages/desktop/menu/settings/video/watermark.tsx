@@ -19,7 +19,7 @@ import { useTranslation } from 'react-i18next';
 
 import { getScreen, getWatermark, setWatermark, type WatermarkState } from '@/api/vm';
 import { screenshotSourceAtom } from '@/jotai/screen.ts';
-import { Panel, StatusBadge } from '@/components/ui/settings.tsx';
+import { Panel, PanelTitle, StatusBadge } from '@/components/ui/settings.tsx';
 
 import {
   canvasPngBase64,
@@ -443,7 +443,7 @@ export const WatermarkPage = () => {
       <p className="text-fg-muted m-0 text-sm">{tr('description')}</p>
       <Panel className="space-y-4">
         <div className="flex items-center justify-between gap-3">
-          <h3 className="m-0 text-sm font-medium">{tr('title')}</h3>
+          <PanelTitle>{tr('title')}</PanelTitle>
           <StatusBadge tone={saved.enabled ? 'success' : 'neutral'}>
             {tr(saved.enabled ? 'statusOn' : 'statusOff')}
           </StatusBadge>

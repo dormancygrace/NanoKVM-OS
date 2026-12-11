@@ -9,7 +9,7 @@ import { formatDeviceTime } from '@/lib/date-time.ts';
 import { showRequestError } from '@/lib/show-request-error.ts';
 import { modeOf, type UsbRole } from '@/lib/usb-composition.ts';
 import { timePreferencesAtom } from '@/hooks/useDeviceTime.ts';
-import { Panel, StatusBadge } from '@/components/ui/settings.tsx';
+import { Panel, PanelTitle, StatusBadge } from '@/components/ui/settings.tsx';
 
 import { Logs } from './logs';
 
@@ -187,7 +187,7 @@ const DiagnosticsStatus = () => {
   );
   const card = (title: string, children: ReactNode) => (
     <Panel className="min-w-0">
-      <h3 className="m-0 mb-2 text-sm font-medium">{title}</h3>
+      <PanelTitle className="mb-2">{title}</PanelTitle>
       {children}
     </Panel>
   );

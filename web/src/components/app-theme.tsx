@@ -12,7 +12,13 @@ import { useAtomValue } from 'jotai';
 
 import { antdTokenOverrides, appliedThemeTokens, subscribeThemeTokens } from '@/lib/theme-tokens';
 import { applyTheme } from '@/lib/theme.ts';
-import { brandingAtom, brandingButtonColor, buttonTextColor, colorOnLight } from '@/jotai/branding';
+import {
+  brandingAtom,
+  brandingButtonColor,
+  buttonTextColor,
+  colorOnDark,
+  colorOnLight
+} from '@/jotai/branding';
 import { themeAtom } from '@/jotai/settings.ts';
 
 export const AppTheme = ({ children }: PropsWithChildren) => {
@@ -47,10 +53,12 @@ export const AppTheme = ({ children }: PropsWithChildren) => {
   // The Tailwind colours follow the attribute on the root element.
   useLayoutEffect(() => applyTheme(theme), [theme]);
 
-  // The accent for plain CSS: antd keeps its own in JavaScript.
+  // The accent for plain CSS, where it is text and marks on the theme's
+  // surfaces: legible on them whatever colour was chosen.
+  const accent = theme === 'light' ? colorPrimary : colorOnDark(buttonColor);
   useLayoutEffect(() => {
-    document.documentElement.style.setProperty('--color-accent', colorPrimary);
-  }, [colorPrimary]);
+    document.documentElement.style.setProperty('--color-accent', accent);
+  }, [accent]);
 
   // Ant Design mounts static dialogs and messages in separate React roots.
   useEffect(() => {

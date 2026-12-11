@@ -7,9 +7,18 @@
 // A control focused in any other way does not count: a click leaves the
 // focus on a button, and what is typed next is still meant for the host.
 
-// What takes keys of its own. Text fields are not here: the dialogs and
-// menus that have them lock the remote keyboard while they are open.
-const CONTROL = 'button, [role="button"], a[href], summary';
+// What takes keys of its own: buttons, links, and the widgets that are not
+// native elements (an Ant Design slider is a div with a role).
+const CONTROL =
+  'button, a[href], summary, input, select, textarea, [role="button"], [role="slider"], [role="switch"], [role="checkbox"], [role="radio"], [role="tab"], [role="combobox"], [role="option"], [role="menuitem"]';
+
+// A key that a control of this interface has already used (an arrow that
+// moved a slider) is not for the host either, however the control got the
+// focus.
+export function handledByLocalControl(event: Pick<KeyboardEvent, 'defaultPrevented' | 'target'>) {
+  const target = event.target as Partial<Element> | null;
+  return event.defaultPrevented && !!target?.closest?.(CONTROL);
+}
 
 type FocusDocument = Pick<Document, 'addEventListener' | 'removeEventListener'> & {
   readonly activeElement: Element | null;

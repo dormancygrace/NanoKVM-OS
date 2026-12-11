@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Button, Progress } from 'antd';
+import { Button, message, Progress } from 'antd';
 import clsx from 'clsx';
 import { useAtomValue } from 'jotai';
 import {
@@ -115,19 +115,19 @@ const UpsCard = ({
       className={className}
     >
       {!values ? (
-        <p className="text-fg-muted m-0 text-sm">{t('settings.netServices.ups.notRunningHint')}</p>
+        <p className="text-fg-muted m-0 text-sm">
+          {t(
+            ups.running
+              ? 'settings.netServices.ups.noValues'
+              : 'settings.netServices.ups.notRunningHint'
+          )}
+        </p>
       ) : (
         <>
           {Number.isFinite(charge) && values['battery.charge'] && (
             <div>
               <div className="flex items-baseline justify-between gap-3">
                 <span className="text-2xl font-medium tabular-nums">{charge} %</span>
-                {runtime > 0 && (
-                  <span className="text-fg-muted text-sm">
-                    {t('dashboard.ups.runtime')}:{' '}
-                    {t('dashboard.ups.minutes', { count: Math.round(runtime / 60) })}
-                  </span>
-                )}
               </div>
               <Progress
                 percent={Math.max(0, Math.min(100, charge))}
@@ -146,6 +146,11 @@ const UpsCard = ({
             </div>
           )}
           <dl className="m-0">
+            {runtime > 0 && (
+              <Line label={t('dashboard.ups.runtime')}>
+                {t('dashboard.ups.minutes', { count: Math.round(runtime / 60) })}
+              </Line>
+            )}
             {!state && values['ups.status'] && (
               <Line label={t('dashboard.ups.state')}>{values['ups.status']}</Line>
             )}
@@ -186,10 +191,12 @@ const StreamCard = ({
     if (!rtsp) return;
     // An IPv6 literal comes with its brackets.
     const address = `rtsp://${rtsp.username}:${rtsp.password}@${window.location.hostname}:${rtsp.port}${path}`;
-    void writeClipboardText(address).then(() => {
-      setCopied(path);
-      window.setTimeout(() => setCopied(''), 1500);
-    });
+    void writeClipboardText(address)
+      .then(() => {
+        setCopied(path);
+        window.setTimeout(() => setCopied(''), 1500);
+      })
+      .catch(() => void message.error(t('error.requestFailed')));
   };
   const address = (label: string, path: string) => (
     <div className="border-line flex items-center justify-between gap-3 border-t py-1 text-sm first:border-t-0">
@@ -227,7 +234,8 @@ const StreamCard = ({
           {address(tr('cameraLink'), rtsp.cameraPath)}
         </div>
       ) : (
-        rtsp && <p className="text-fg-muted m-0 text-sm">{t('overview.scenarios.rtspOff')}</p>
+        rtsp &&
+        !on && <p className="text-fg-muted m-0 text-sm">{t('overview.scenarios.rtspOff')}</p>
       )}
       {camera && (
         <Link to={settingsPath('camera')} state={cameFrom('/overview')} {...way.props}>
@@ -253,7 +261,9 @@ export const ScenarioCards = ({
   const { ups, rtsp, camera } = scenarios;
   return (
     <>
-      {ups?.enabled && <UpsCard ups={ups} locked={locked} className={className} />}
+      {(ups?.enabled || ups?.running) && (
+        <UpsCard ups={ups} locked={locked} className={className} />
+      )}
       {(rtsp?.enabled || camera) && (
         <StreamCard rtsp={rtsp} camera={camera} locked={locked} className={className} />
       )}
@@ -281,7 +291,8 @@ export const Suggestions = ({ scenarios, locked }: { scenarios: Scenarios; locke
 
   const items = [
     scenarios.ups &&
-      !scenarios.ups.enabled && {
+      !scenarios.ups.enabled &&
+      !scenarios.ups.running && {
         tab: 'services-ups',
         icon: <BatteryChargingIcon size={16} />,
         title: t('settings.netServices.ups.title')

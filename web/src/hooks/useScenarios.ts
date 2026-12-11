@@ -58,5 +58,5 @@ export const useScenarios = (admin: boolean): Scenarios => {
     };
   }, [admin]);
 
-  return { ups, rtsp, camera, known };
+  return admin ? { ups, rtsp, camera, known } : { camera, known: false };
 };

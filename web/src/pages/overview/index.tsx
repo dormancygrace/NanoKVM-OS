@@ -79,7 +79,7 @@ const Overview = ({
               </Button>
             </Link>
           )}
-          {!wide && <HostActions admin={admin} locked={locked} />}
+          {!wide && <HostActions admin={admin} locked={locked} camera={scenarios.camera} />}
           <HostCard className="w-full md:w-[380px]" />
           <ScenarioCards scenarios={scenarios} locked={locked} className="w-full md:w-[380px]" />
         </div>
@@ -88,7 +88,9 @@ const Overview = ({
         <Suggestions scenarios={scenarios} locked={locked} />
       )}
       {/* The UPS has its card above; a narrow window has it on the other tab. */}
-      {(wide || view === 'status') && <Dashboard navigate={open} caption={false} ups={false} />}
+      {(wide || view === 'status') && (
+        <Dashboard navigate={open} caption={false} ups={false} overviewUps={scenarios.ups} />
+      )}
     </div>
   );
 };

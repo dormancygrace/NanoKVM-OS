@@ -3,6 +3,7 @@
 
 #include "ai/agent_internal.hpp"
 
+#include "ai/capture.hpp"
 #include "ai/files.hpp"
 #include "api/request.hpp"
 #include "common/base64.hpp"
@@ -439,7 +440,7 @@ struct ScreenshotQuery {
 };
 
 struct Meta {
-	std::uint16_t source_width = 0, source_height = 0, capture_width = 0, capture_height = 0;
+	std::uint16_t capture_width = 0, capture_height = 0;
 };
 
 std::optional<Error> capture_screenshot(const control::Cancel &cancel, const ScreenshotQuery &q, std::chrono::milliseconds wait, std::string &data,
@@ -449,16 +450,23 @@ std::optional<Error> capture_screenshot(const control::Cancel &cancel, const Scr
 	if (platform().screen) platform().screen(sw, sh, quality);
 	std::uint16_t width = sw, height = sh;
 	if (q.format == "base64") {
-		fit_within(sw, sh, 960, 540, width, height);
+		if (!sw || !sh) {
+			width = 960;
+			height = 540;
+		} else {
+			fit_within(sw, sh, 960, 540, width, height);
+		}
 		if (quality == 0 || quality > 60) quality = 60;
 	}
 	if (q.width > 0 && q.height > 0) {
 		width = q.width;
 		height = q.height;
 	} else if (q.width > 0) {
-		fit_within(width, height, q.width, 0, width, height);
+		if (!width || !height) width = q.width;
+		else fit_within(width, height, q.width, 0, width, height);
 	} else if (q.height > 0) {
-		fit_within(width, height, 0, q.height, width, height);
+		if (!width || !height) height = q.height;
+		else fit_within(width, height, 0, q.height, width, height);
 	}
 	if (q.quality > 0) quality = q.quality;
 	// The call's time starts here, before the lease: getting it can take a second (the capture warming up) or
@@ -509,11 +517,12 @@ std::optional<Error> capture_screenshot(const control::Cancel &cancel, const Scr
 			result = 0;
 		}
 		if (!again) {
+			int actual_width = 0, actual_height = 0;
+			if (!capture::jpeg_size(jpeg, actual_width, actual_height) || actual_width <= 0 || actual_height <= 0)
+				return make_error(code_screenshot_failed, "captured data is not a valid JPEG");
 			data = std::move(jpeg);
-			meta.source_width = sw;
-			meta.source_height = sh;
-			meta.capture_width = width;
-			meta.capture_height = height;
+			meta.capture_width = static_cast<std::uint16_t>(actual_width);
+			meta.capture_height = static_cast<std::uint16_t>(actual_height);
 			return std::nullopt;
 		}
 		// The pause before the next read, cut to what is left; the top of the loop decides whether one starts.

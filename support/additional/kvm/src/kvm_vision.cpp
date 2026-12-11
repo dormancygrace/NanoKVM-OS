@@ -1830,7 +1830,9 @@ static int kvmv_read_img_locked(uint16_t _width, uint16_t _height, uint8_t _type
             return IMG_MJPEG_INPUT_BLOCKED;
         }
         const uint64_t capture_now = mjpeg_monotonic_ms();
-        const auto requested_output = nanokvm::stream_size(geometry.width, geometry.height, _width, _height);
+        const auto requested_output = screenshot
+            ? nanokvm::screenshot_size(geometry.width, geometry.height, _width, _height)
+            : nanokvm::stream_size(geometry.width, geometry.height, _width, _height);
         const auto output = mjpeg_parallel_size(requested_output, _type, capture_now);
         // H.264 encodes up to 2560x1440 (1080x1920 in portrait): above that
         // the encoder corrupts the picture or rejects it. Refuse before any

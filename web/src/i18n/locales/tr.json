@@ -470,7 +470,7 @@
         "dhcpDescription": "IP adresi ve ağ geçidi DHCP’den otomatik olarak alınır",
         "staticDescription": "Ayarlar hemen uygulanır ve yeniden başlatmadan sonra korunur",
         "ipAddress": "IP Adresi",
-        "addressPlaceholder": "192.168.10.32",
+        "addressPlaceholder": "192.168.10.32/24",
         "subnetMask": "Alt Ağ Maskesi",
         "subnetMaskPlaceholder": "255.255.255.0",
         "gateway": "Ağ Geçidi",

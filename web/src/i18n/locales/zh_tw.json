@@ -470,7 +470,7 @@
         "dhcpDescription": "IP 位址與閘道由 DHCP 自動取得",
         "staticDescription": "設定會立即套用，並在重新啟動後保留",
         "ipAddress": "IP 位址",
-        "addressPlaceholder": "192.168.10.32",
+        "addressPlaceholder": "192.168.10.32/24",
         "subnetMask": "子網路遮罩",
         "subnetMaskPlaceholder": "255.255.255.0",
         "gateway": "閘道",

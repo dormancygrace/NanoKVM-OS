@@ -470,7 +470,7 @@
         "dhcpDescription": "IP-адреса та шлюз автоматично отримуються через DHCP",
         "staticDescription": "Налаштування застосовуються негайно й зберігаються після перезавантаження",
         "ipAddress": "IP-адреса",
-        "addressPlaceholder": "192.168.10.32",
+        "addressPlaceholder": "192.168.10.32/24",
         "subnetMask": "Маска підмережі",
         "subnetMaskPlaceholder": "255.255.255.0",
         "gateway": "Шлюз",

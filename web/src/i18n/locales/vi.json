@@ -470,7 +470,7 @@
         "dhcpDescription": "Địa chỉ IP và cổng kết nối được tự động nhận từ DHCP",
         "staticDescription": "Các cài đặt được áp dụng ngay và được giữ lại sau khi khởi động lại",
         "ipAddress": "Địa chỉ IP",
-        "addressPlaceholder": "192.168.10.32",
+        "addressPlaceholder": "192.168.10.32/24",
         "subnetMask": "Mặt nạ mạng con",
         "subnetMaskPlaceholder": "255.255.255.0",
         "gateway": "Cổng kết nối",

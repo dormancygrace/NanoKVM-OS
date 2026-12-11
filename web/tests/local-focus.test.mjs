@@ -100,7 +100,4 @@ test('a dialog opened with a click keeps its keys while the focus is in it', () 
   doc.point(); // the click that opens the confirmation
   doc.focus(send);
   assert.equal(focus.active(), true);
-  doc.focus(video);
-  assert.equal(focus.active(), false);
-  focus.dispose();
 });

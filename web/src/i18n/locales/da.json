@@ -469,7 +469,7 @@
         "dhcpDescription": "Hent automatisk en IP-adresse via DHCP.",
         "staticDescription": "Konfigurer IP-adressen manuelt.",
         "ipAddress": "IP-adresse",
-        "addressPlaceholder": "192.168.10.32",
+        "addressPlaceholder": "192.168.10.32/24",
         "subnetMask": "Subnetmaske",
         "subnetMaskPlaceholder": "255.255.255.0",
         "gateway": "Gateway",

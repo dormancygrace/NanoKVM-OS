@@ -470,7 +470,7 @@
         "dhcpDescription": "Adres IP i brama są automatycznie pobierane z DHCP",
         "staticDescription": "Ustawienia są stosowane natychmiast i zachowywane po ponownym uruchomieniu",
         "ipAddress": "Adres IP",
-        "addressPlaceholder": "192.168.10.32",
+        "addressPlaceholder": "192.168.10.32/24",
         "subnetMask": "Maska podsieci",
         "subnetMaskPlaceholder": "255.255.255.0",
         "gateway": "Brama",

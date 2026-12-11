@@ -470,7 +470,7 @@
         "dhcpDescription": "Obteniu automàticament una adreça IP mitjançant DHCP.",
         "staticDescription": "Configureu manualment l'adreça IP.",
         "ipAddress": "Adreça IP",
-        "addressPlaceholder": "192.168.10.32",
+        "addressPlaceholder": "192.168.10.32/24",
         "subnetMask": "Màscara de subxarxa",
         "subnetMaskPlaceholder": "255.255.255.0",
         "gateway": "Passarel·la",

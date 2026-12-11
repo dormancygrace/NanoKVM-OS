@@ -470,7 +470,7 @@
         "dhcpDescription": "Dapatkan alamat IP secara otomatis melalui DHCP.",
         "staticDescription": "Konfigurasikan alamat IP secara manual.",
         "ipAddress": "Alamat IP",
-        "addressPlaceholder": "192.168.10.32",
+        "addressPlaceholder": "192.168.10.32/24",
         "subnetMask": "Masker subnet",
         "subnetMaskPlaceholder": "255.255.255.0",
         "gateway": "Gateway",

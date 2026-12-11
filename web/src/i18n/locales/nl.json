@@ -470,7 +470,7 @@
         "dhcpDescription": "IP-adres en gateway worden automatisch via DHCP verkregen",
         "staticDescription": "Instellingen worden onmiddellijk toegepast en blijven behouden na opnieuw opstarten",
         "ipAddress": "IP-adres",
-        "addressPlaceholder": "192.168.10.32",
+        "addressPlaceholder": "192.168.10.32/24",
         "subnetMask": "Subnetmasker",
         "subnetMaskPlaceholder": "255.255.255.0",
         "gateway": "Gateway",

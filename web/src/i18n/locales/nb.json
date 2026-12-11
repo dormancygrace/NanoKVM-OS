@@ -470,7 +470,7 @@
         "dhcpDescription": "IP-adresse og gateway hentes automatisk fra DHCP",
         "staticDescription": "Innstillingene brukes umiddelbart og beholdes etter omstart",
         "ipAddress": "IP-adresse",
-        "addressPlaceholder": "192.168.10.32",
+        "addressPlaceholder": "192.168.10.32/24",
         "subnetMask": "Nettverksmaske",
         "subnetMaskPlaceholder": "255.255.255.0",
         "gateway": "Gateway",

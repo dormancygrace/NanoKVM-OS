@@ -470,7 +470,7 @@
         "dhcpDescription": "Ottieni automaticamente un indirizzo IP tramite DHCP.",
         "staticDescription": "Configura manualmente l'indirizzo IP.",
         "ipAddress": "Indirizzo IP",
-        "addressPlaceholder": "192.168.10.32",
+        "addressPlaceholder": "192.168.10.32/24",
         "subnetMask": "Maschera di sottorete",
         "subnetMaskPlaceholder": "255.255.255.0",
         "gateway": "Gateway",

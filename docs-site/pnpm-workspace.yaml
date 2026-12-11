@@ -1,2 +1,6 @@
 allowBuilds:
   esbuild: true
+# VitePress 1.x asks for Vite 5, which has no patched release. Vite 6.4 is the
+# oldest line with the fixes; drop this override with VitePress 2.
+overrides:
+  vite: ^6.4.6

@@ -211,7 +211,8 @@ start_usb_dev(){
     fi
 
     # mouse
-    mkdir -p functions/hid.GS1
+    mkdir -p functions/hid.GS1 || return 1
+    echo 1 > functions/hid.GS1/no_out_endpoint || return 1
     echo 1 > functions/hid.GS1/subclass
     set_hid_wakeup functions/hid.GS1 || return 1
     echo 2 > functions/hid.GS1/protocol
@@ -222,7 +223,8 @@ start_usb_dev(){
     fi
 
     # touchpad
-    mkdir -p functions/hid.GS2
+    mkdir -p functions/hid.GS2 || return 1
+    echo 1 > functions/hid.GS2/no_out_endpoint || return 1
     echo 0 > functions/hid.GS2/subclass
     set_hid_wakeup functions/hid.GS2 || return 1
     echo 2 > functions/hid.GS2/protocol

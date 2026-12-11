@@ -15,7 +15,8 @@ inline StreamSize limit_stream_width(StreamSize size, uint16_t maximum) {
     return {uint16_t(maximum & ~1u),
             uint16_t((uint32_t(size.height) * (maximum & ~1u) / size.width) & ~1u)};
 }
-inline StreamSize stream_size(uint16_t iw, uint16_t ih, uint16_t mw, uint16_t mh) {
+inline StreamSize stream_size(uint16_t iw, uint16_t ih, uint16_t mw, uint16_t mh,
+                              bool portrait_preset = true) {
     uint32_t w = iw, h = ih;
     if (!w || !h) return {0, 0};
     if (((iw == 720 && ih == 1280) || (iw == 1080 && ih == 1920) ||
@@ -23,8 +24,8 @@ inline StreamSize stream_size(uint16_t iw, uint16_t ih, uint16_t mw, uint16_t mh
         // Stream presets are expressed in landscape coordinates. Keep the
         // qualified full portrait at FHD or larger; smaller presets fit it
         // without MMF silently widening/cropping an unaligned VPSS channel.
-        if (iw == 1088 && ih == 1920 && mw >= 1920 && mh >= 1080) return {iw, ih};
-        const uint32_t capw = mh, caph = mw;
+        if (portrait_preset && iw == 1088 && ih == 1920 && mw >= 1920 && mh >= 1080) return {iw, ih};
+        const uint32_t capw = portrait_preset ? mh : mw, caph = portrait_preset ? mw : mh;
         w = capw;
         if (w * ih > caph * iw) w = caph * iw / ih;
         // Standard profiles preserve their exact width; legacy profiles retain
@@ -41,6 +42,14 @@ inline StreamSize stream_size(uint16_t iw, uint16_t ih, uint16_t mw, uint16_t mh
     }
     // NV21 chroma requires even dimensions.
     return {uint16_t(w & ~1u), uint16_t(h & ~1u)};
+}
+// One-axis screenshot bounds are in image coordinates. The shared stream
+// presets below are in landscape coordinates for the known portrait modes.
+inline StreamSize screenshot_size(uint16_t iw, uint16_t ih, uint16_t mw, uint16_t mh) {
+    if ((!mw) == (!mh)) return stream_size(iw, ih, mw, mh);
+    if (!mw) mw = UINT16_MAX;
+    if (!mh) mh = UINT16_MAX;
+    return stream_size(iw, ih, mw, mh, false);
 }
 // The H.264 encoder (CODA980) writes corrupted blocks at 3840x2160; H.264 runs
 // up to 2560x1440, and 1080x1920 in portrait. The server uses the same limits

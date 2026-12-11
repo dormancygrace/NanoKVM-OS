@@ -1,7 +1,7 @@
 #pragma once
 
 // The serial terminal (GET /api/vm/terminal?port=...): the page's bytes go to a tty device and back, without a pty
-// or a program. The device is opened per page with exclusive access (flock against another server, TIOCEXCL
+// or a program. The device is held across brief page disconnects with exclusive access (flock against another server, TIOCEXCL
 // against other programs) and raw line settings; one holder per device within the server (claim_serial_port), as
 // the console probe also opens it. Loop thread only.
 
@@ -22,6 +22,7 @@ struct Settings {
 	std::string flow = "none";    // none, hard, soft
 	int data_bits = 8;
 	int stop_bits = 1;
+	bool operator==(const Settings &) const = default;
 };
 
 // The terminal's serial parameters from the query, or the error text for a 400. The gadget port (ttyGS) is a USB
@@ -29,7 +30,7 @@ struct Settings {
 // cannot swallow stream bytes.
 std::optional<Settings> settings_from_query(const http::Request &request, std::string &error);
 
-std::shared_ptr<http::WsHandler> make_page(Settings settings);
+std::shared_ptr<http::WsHandler> make_page(Settings settings, std::string resume_id);
 
 // Records the caller as the device's holder; nullopt while another holder (a page, the console probe) has it. The
 // returned function releases it, once the device is closed.

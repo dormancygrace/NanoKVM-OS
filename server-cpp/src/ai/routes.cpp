@@ -234,14 +234,7 @@ void stream_size(std::uint16_t &width, std::uint16_t &height, std::uint16_t &qua
 	width = s.width;
 	height = s.height;
 	quality = s.quality;
-	// 0x0: the stream keeps the input's size, which the agent's screenshot is fitted to (and reports).
-	if (width == 0 || height == 0) {
-		auto [w, h] = on_loop([] { return video::capture_input_size(); });
-		if (w > 0 && h > 0 && w <= 65535 && h <= 65535) {
-			width = static_cast<std::uint16_t>(w);
-			height = static_cast<std::uint16_t>(h);
-		}
-	}
+	// Keep 0x0 for native size. libkvm chooses it under the capture geometry lease.
 }
 
 // --- Screen text (kvmcapture.textReader) ---

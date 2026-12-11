@@ -369,7 +369,10 @@ start_usb_dev(){
     then
         mkdir -p functions/ncm.usb0
         [ -n "$usb_dev_mac" ]  && echo "$usb_dev_mac"  > functions/ncm.usb0/dev_addr
-        [ -n "$usb_host_mac" ] && echo "$usb_host_mac" > functions/ncm.usb0/host_addr
+        if _factory_host_mac=$(/usr/libexec/nanokvm/legacy/S10uuid factory-mac ncm); then
+            usb_host_mac=$_factory_host_mac
+        fi
+        [ -z "$usb_host_mac" ] || echo "$usb_host_mac" > functions/ncm.usb0/host_addr || return 1
         echo WINNCM > functions/ncm.usb0/os_desc/interface.ncm/compatible_id
         ln -s functions/ncm.usb0 configs/c.1/
     fi
@@ -396,7 +399,8 @@ start_usb_dev(){
     fi
 
     # mouse
-    mkdir -p functions/hid.GS1
+    mkdir -p functions/hid.GS1 || return 1
+    echo 1 > functions/hid.GS1/no_out_endpoint || return 1
     echo 1 > functions/hid.GS1/subclass
     set_hid_wakeup functions/hid.GS1 || return 1
     echo 2 > functions/hid.GS1/protocol
@@ -413,7 +417,8 @@ start_usb_dev(){
     # without report IDs. The HID-only profile (S03usbhid) keeps the pointer
     # without IDs and has no media keys. server-cpp/src/input/hid.cpp reads
     # this descriptor to learn which of the two it writes to.
-    mkdir -p functions/hid.GS2
+    mkdir -p functions/hid.GS2 || return 1
+    echo 1 > functions/hid.GS2/no_out_endpoint || return 1
     echo 0 > functions/hid.GS2/subclass
     set_hid_wakeup functions/hid.GS2 || return 1
     echo 2 > functions/hid.GS2/protocol

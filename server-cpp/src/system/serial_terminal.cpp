@@ -1,5 +1,6 @@
 #include "system/serial_terminal.hpp"
 
+#include "auth/session.hpp"
 #include "common/log.hpp"
 #include "common/loop.hpp"
 #include "http/server.hpp"
@@ -7,6 +8,8 @@
 #include <glaze/glaze.hpp>
 
 #include <algorithm>
+#include <array>
+#include <openssl/rand.h>
 #include <cctype>
 #include <cerrno>
 #include <cstdint>
@@ -30,6 +33,8 @@ constexpr std::size_t max_pending_output = 256 << 10;
 // Go queued 32 messages of at most 64 KiB.
 constexpr std::size_t max_pending_input = 2 << 20;
 constexpr std::size_t read_size = 4096;
+constexpr auto detach_period = std::chrono::minutes(1);
+constexpr int missing_session = 4404, replaced_page = 4409, ended_session = 4411;
 
 const char *disconnected_notice = "The serial device was disconnected.";
 
@@ -68,7 +73,7 @@ termios raw_termios(const termios &base, const Settings &s)
 	t.c_iflag &= ~(IGNBRK | BRKINT | PARMRK | ISTRIP | INLCR | IGNCR | ICRNL | IXON | IXOFF | IXANY);
 	t.c_oflag &= ~OPOST;
 	t.c_lflag &= ~(ECHO | ECHONL | ICANON | ISIG | IEXTEN);
-	t.c_cflag &= ~(CSIZE | PARENB | PARODD | CSTOPB | CRTSCTS | CBAUD);
+	t.c_cflag &= ~(CSIZE | PARENB | PARODD | CSTOPB | CRTSCTS);
 	t.c_cflag |= CREAD | CLOCAL;
 	switch (s.data_bits) {
 	case 5: t.c_cflag |= CS5; break;
@@ -83,7 +88,6 @@ termios raw_termios(const termios &base, const Settings &s)
 	if (s.flow == "soft") t.c_iflag |= IXON | IXOFF;
 	auto it = bauds.find(s.baud);
 	speed_t speed = it == bauds.end() ? B9600 : it->second;
-	t.c_cflag |= speed;
 	cfsetispeed(&t, speed);
 	cfsetospeed(&t, speed);
 	t.c_cc[VMIN] = 0;
@@ -111,6 +115,7 @@ int open_serial(const Settings &s, OpenError &why)
 	termios base{};
 	if (::tcgetattr(fd, &base) != 0) {
 		log::error("serial terminal {}: not a serial device: {}", s.device, std::strerror(errno));
+		::ioctl(fd, TIOCNXCL);
 		::close(fd);
 		why = OpenError::other;
 		return -1;
@@ -118,6 +123,7 @@ int open_serial(const Settings &s, OpenError &why)
 	termios t = raw_termios(base, s);
 	if (::tcsetattr(fd, TCSANOW, &t) != 0) {
 		log::error("serial terminal {}: line settings: {}", s.device, std::strerror(errno));
+		::ioctl(fd, TIOCNXCL);
 		::close(fd);
 		why = OpenError::other;
 		return -1;
@@ -129,13 +135,33 @@ int open_serial(const Settings &s, OpenError &why)
 bool gone(int err) { return err == EIO || err == ENXIO || err == ENODEV; }
 
 // A resize message (JSON) has no meaning for a serial line; the browser's OSC 777 size reply is ordinary input.
-struct WinSize {
+struct PageMessage {
 	std::uint16_t rows = 0, cols = 0;
+	bool ping = false;
 };
 constexpr glz::opts lenient{.error_on_unknown_keys = false};
 
-struct Page : http::WsHandler {
+struct Serial;
+std::map<std::string, std::shared_ptr<Serial>> sessions;
+
+std::string session_id()
+{
+	std::array<unsigned char, 16> bytes;
+	if (RAND_bytes(bytes.data(), bytes.size()) != 1) return {};
+	constexpr char hex[] = "0123456789abcdef";
+	std::string id;
+	for (auto byte : bytes) {
+		id += hex[byte >> 4];
+		id += hex[byte & 15];
+	}
+	return id;
+}
+
+struct Serial : std::enable_shared_from_this<Serial> {
 	Settings settings;
+	http::Auth owner;
+	std::string id;
+	std::uint64_t auth_id = 0, attachment = 0;
 	http::WebSocket *ws = nullptr;
 	int fd = -1;
 	http::FdWatch watch = 0;
@@ -143,7 +169,43 @@ struct Page : http::WsHandler {
 	std::string pending, input;
 	bool paused = false, ended = false;
 
-	explicit Page(Settings s) : settings(std::move(s)) {}
+	Serial(Settings s, const http::Auth &account, std::string session)
+	    : settings(std::move(s)), owner(account), id(std::move(session)) {}
+
+	bool owned_by(const http::Auth &account) const
+	{
+		return owner.has_token == account.has_token && owner.username == account.username &&
+		       owner.token_version == account.token_version && owner.session_key == account.session_key;
+	}
+
+	void attach(http::WebSocket &socket)
+	{
+		if (ws) {
+			ws->close(replaced_page, "serial terminal reattached");
+			input.clear();
+		}
+		ws = &socket;
+		++attachment;
+		ws->send(http::make_message("{\"heartbeat\":true,\"session\":\"" + id + "\"}", false));
+		if (!pending.empty()) ws->wake();
+	}
+
+	void detach(http::WebSocket &socket)
+	{
+		if (ws != &socket) return;
+		ws = nullptr;
+		if (ended) return;
+		if (socket.closing() && socket.close_code_ == auth::session_revoked_close_code) return end_device();
+		input.clear();
+		if (pending.size() > max_pending_output) pending.erase(0, pending.size() - max_pending_output);
+		if (paused) {
+			paused = false;
+			http::pause_fd(watch, false);
+		}
+		loop::after(detach_period, [weak = weak_from_this(), current = attachment] {
+			if (auto s = weak.lock(); s && !s->ws && s->attachment == current) s->end_device();
+		});
+	}
 
 	// Text after the device's output that reached the page: queued before the close.
 	void notice(const std::string &text)
@@ -157,7 +219,7 @@ struct Page : http::WsHandler {
 	void finish(const char *text = nullptr)
 	{
 		if (text) notice(text);
-		if (ws && !ws->closing()) ws->close(1000, "");
+		if (ws && !ws->closing()) ws->close(ended_session, "serial terminal ended");
 		end_device();
 	}
 
@@ -167,6 +229,8 @@ struct Page : http::WsHandler {
 		if (ended) return;
 		ended = true;
 		if (watch) {
+			// Another descriptor can keep a tty alive after this watch closes.
+			::ioctl(fd, TIOCNXCL);
 			http::unwatch_fd(watch, std::move(release));
 			watch = 0;
 		} else if (release) {
@@ -174,16 +238,18 @@ struct Page : http::WsHandler {
 			loop::post(std::move(release));
 		}
 		release = nullptr;
+		if (auth_id) auth::leave_session(auth_id);
+		sessions.erase(id);
 	}
 
-	void opened(http::WebSocket &socket) override
+	void open(http::WebSocket &socket)
 	{
 		ws = &socket;
 		auto claim = claim_serial_port(settings.device);
 		if (!claim) {
 			ended = true;
 			notice("The serial port is in use by another session (a terminal or the console test).");
-			ws->close(1000, "");
+			ws->close(ended_session, "serial terminal could not open");
 			return;
 		}
 		release = std::move(*claim);
@@ -195,25 +261,39 @@ struct Page : http::WsHandler {
 			case OpenError::missing: notice("The serial port is not available."); break;
 			default: notice("The serial port could not be opened."); break;
 			}
-			ws->close(1000, "");
+			ws->close(ended_session, "serial terminal could not open");
 			end_device();
 			return;
 		}
+		auto weak = weak_from_this();
 		watch = http::watch_fd(fd, http::FdCallbacks{
-			[this] { read_device(); },
-			[this] { write_device(); },
-			[this] {
-				// lws closed the device on a hangup.
-				watch = 0;
-				fd = -1;
-				finish(disconnected_notice);
+			[weak] { if (auto s = weak.lock()) s->read_device(); },
+			[weak] { if (auto s = weak.lock()) s->write_device(); },
+			[weak] {
+				if (auto s = weak.lock()) {
+					// lws closes the device after the hangup callback.
+					s->watch = 0;
+					s->fd = -1;
+					s->finish(disconnected_notice);
+				}
 			},
 		});
 		if (!watch) {
+			::ioctl(fd, TIOCNXCL);
 			::close(fd);
 			fd = -1;
-			finish("The serial port could not be opened.");
+			return finish("The serial port could not be opened.");
 		}
+		// Keep the device tied to its original sign-in while there is no WebSocket.
+		auth_id = auth::join_session(socket.request(), [weak] {
+			if (auto s = weak.lock()) {
+				if (s->ws) s->ws->close(auth::session_revoked_close_code, "session expired or revoked");
+				s->end_device();
+			}
+		});
+		sessions.emplace(id, shared_from_this());
+		ws = nullptr;
+		attach(socket);
 	}
 
 	void read_device()
@@ -222,6 +302,10 @@ struct Page : http::WsHandler {
 		ssize_t n = ::read(fd, buf, sizeof buf);
 		if (n > 0) {
 			pending.append(buf, static_cast<std::size_t>(n));
+			if (!ws) {
+				if (pending.size() > max_pending_output) pending.erase(0, pending.size() - max_pending_output);
+				return;
+			}
 			ws->wake();
 			if (pending.size() > max_pending_output && !paused) {
 				paused = true;
@@ -250,12 +334,15 @@ struct Page : http::WsHandler {
 		}
 	}
 
-	void received(http::WebSocket &, std::string_view data, bool binary) override
+	void received(http::WebSocket &socket, std::string_view data, bool binary)
 	{
-		if (ended) return;
-		if (binary) {
-			WinSize size;
-			if (!glz::read<lenient>(size, std::string(data))) return;
+		if (ended || ws != &socket) return;
+		if (binary && !data.empty() && data.front() == '{') {
+			PageMessage message;
+			if (!glz::read<lenient>(message, std::string(data))) {
+				if (message.ping) socket.send(http::make_message(R"({"pong":true})", false));
+				return;
+			}
 		}
 		if (input.size() + data.size() > max_pending_input) return finish();
 		bool idle = input.empty();
@@ -263,11 +350,9 @@ struct Page : http::WsHandler {
 		if (idle) write_device();
 	}
 
-	bool ready(http::WebSocket &) override { return !pending.empty(); }
-
-	std::optional<http::Message> next(http::WebSocket &) override
+	std::optional<http::Message> next(http::WebSocket &socket)
 	{
-		if (pending.empty()) return std::nullopt;
+		if (ws != &socket || pending.empty()) return std::nullopt;
 		auto m = http::make_message(pending);
 		pending.clear();
 		if (paused && watch) {
@@ -277,10 +362,50 @@ struct Page : http::WsHandler {
 		return m;
 	}
 
-	void closed(http::WebSocket &) override
+};
+
+struct Page : http::WsHandler {
+	Settings settings;
+	std::string resume_id;
+	std::shared_ptr<Serial> serial;
+
+	Page(Settings s, std::string id) : settings(std::move(s)), resume_id(std::move(id)) {}
+
+	void opened(http::WebSocket &socket) override
 	{
-		ws = nullptr;
-		end_device();
+		const auto &account = *socket.request().auth;
+		if (!resume_id.empty()) {
+			auto it = sessions.find(resume_id);
+			if (it == sessions.end() || !(it->second->settings == settings) || !it->second->owned_by(account))
+				return socket.close(missing_session, "serial terminal session unavailable");
+			serial = it->second;
+			serial->attach(socket);
+			return;
+		}
+		auto id = session_id();
+		if (id.empty() || sessions.contains(id)) return socket.close(1011, "cannot create serial session");
+		serial = std::make_shared<Serial>(std::move(settings), account, std::move(id));
+		serial->open(socket);
+	}
+
+	void received(http::WebSocket &socket, std::string_view data, bool binary) override
+	{
+		if (serial) serial->received(socket, data, binary);
+	}
+
+	bool ready(http::WebSocket &socket) override
+	{
+		return serial && serial->ws == &socket && !serial->pending.empty();
+	}
+
+	std::optional<http::Message> next(http::WebSocket &socket) override
+	{
+		return serial ? serial->next(socket) : std::nullopt;
+	}
+
+	void closed(http::WebSocket &socket) override
+	{
+		if (serial) serial->detach(socket);
 	}
 };
 
@@ -347,6 +472,9 @@ std::optional<Settings> settings_from_query(const http::Request &request, std::s
 	return s;
 }
 
-std::shared_ptr<http::WsHandler> make_page(Settings settings) { return std::make_shared<Page>(std::move(settings)); }
+std::shared_ptr<http::WsHandler> make_page(Settings settings, std::string resume_id)
+{
+	return std::make_shared<Page>(std::move(settings), std::move(resume_id));
+}
 
 } // namespace nkos::system::serial_terminal

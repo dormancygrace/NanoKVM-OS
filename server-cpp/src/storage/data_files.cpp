@@ -81,6 +81,13 @@ Failure errno_failure(const char *op, const std::string &name, int e)
 	return {reason, std::string(op) + " " + absolute(name) + ": " + go::errno_text(e)};
 }
 
+// The directory entry has already changed. Keep the operation's result and log a failed flush.
+void sync_directory(int fd, const std::string &name)
+{
+	if (::fsync(fd) != 0)
+		log::warn("data files: sync directory for {}: {}", absolute(name), go::errno_text(errno));
+}
+
 Failure error_failure(const char *op, const std::string &name, const Error &e)
 {
 	return e.sys ? errno_failure(op, name, e.sys) : Failure{"io", std::string(op) + " " + absolute(name) + ": " + e.text};
@@ -184,7 +191,7 @@ Failure open_parent(int root, const std::string &name, Parent &p)
 	auto slash = name.rfind('/');
 	std::string dir = slash == std::string::npos ? "." : name.substr(0, slash);
 	p.base = base_name(name);
-	if (auto e = beneath_open(root, dir, O_PATH | O_DIRECTORY, p.dir.fd)) return error_failure("open", dir, e);
+	if (auto e = beneath_open(root, dir, O_RDONLY | O_DIRECTORY, p.dir.fd)) return error_failure("open", dir, e);
 	return {};
 }
 
@@ -341,6 +348,8 @@ struct Target {
 		if (::syscall(SYS_renameat2, stage.fd, temp.c_str(), parent.dir.fd, parent.base.c_str(), RENAME_NOREPLACE) != 0)
 			return errno_failure("rename", name, errno);
 		published = true;
+		sync_directory(parent.dir.fd, name);
+		sync_directory(stage.fd, name);
 		return {};
 	}
 
@@ -533,8 +542,11 @@ Failure remove_entry(const std::string &name)
 	if (auto f = open_parent(root.fd, name, p)) return f;
 	struct stat st{};
 	if (::fstatat(p.dir.fd, p.base.c_str(), &st, AT_SYMLINK_NOFOLLOW) != 0) return errno_failure("lstat", name, errno);
-	if (S_ISDIR(st.st_mode))
-		return ::unlinkat(p.dir.fd, p.base.c_str(), AT_REMOVEDIR) == 0 ? Failure{} : errno_failure("remove", name, errno);
+	if (S_ISDIR(st.st_mode)) {
+		if (::unlinkat(p.dir.fd, p.base.c_str(), AT_REMOVEDIR) != 0) return errno_failure("remove", name, errno);
+		sync_directory(p.dir.fd, name);
+		return {};
+	}
 	// Through the parent's descriptor: the file on the card opened above.
 	if (auto e = remove_image("/proc/self/fd/" + std::to_string(p.dir.fd) + "/" + p.base)) {
 		if (e.tag == "in-use") return {"inUse", e.text};
@@ -550,7 +562,10 @@ Failure make_directory(const std::string &name, bool exists_ok)
 	if (auto f = open_checked(root, name)) return f;
 	Parent p;
 	if (auto f = open_parent(root.fd, name, p)) return f;
-	if (::mkdirat(p.dir.fd, p.base.c_str(), 0755) == 0) return {};
+	if (::mkdirat(p.dir.fd, p.base.c_str(), 0755) == 0) {
+		sync_directory(p.dir.fd, name);
+		return {};
+	}
 	int e = errno;
 	struct stat st{};
 	if (exists_ok && e == EEXIST && ::fstatat(p.dir.fd, p.base.c_str(), &st, AT_SYMLINK_NOFOLLOW) == 0 && S_ISDIR(st.st_mode))

@@ -16,7 +16,7 @@ type ExtensionUninstallProps = {
   // Shown when the request fails without a message of its own.
   failedText: string;
   uninstall: (purge: boolean) => Promise<{ code: number; msg?: string }>;
-  onSuccess: () => void;
+  refresh: () => void;
 };
 
 // The "Uninstall" row of a VPN extension's menu and the dialog it opens:
@@ -30,7 +30,7 @@ export const ExtensionUninstall = ({
   cancelText,
   failedText,
   uninstall,
-  onSuccess
+  refresh
 }: ExtensionUninstallProps) => {
   const [isLoading, setIsLoading] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -55,10 +55,7 @@ export const ExtensionUninstall = ({
         }
 
         setIsModalOpen(false);
-        // Only a confirmed success is safe to refresh. On a rejected request
-        // or a transport failure the server may have stopped or partly removed
-        // the extension; keep this dialog and its error visible for recovery.
-        onSuccess();
+        refresh();
       })
       .catch((err: { message?: string } | undefined) => {
         setErrMsg(err?.message || failedText);
@@ -100,7 +97,10 @@ export const ExtensionUninstall = ({
         // result to disappear into a closed dialog while that request is still
         // in flight; after it resolves, the user can see and act on its error.
         onCancel={() => {
-          if (!inFlight.current) setIsModalOpen(false);
+          if (inFlight.current) return;
+          setIsModalOpen(false);
+          // Removal may have succeeded before a later purge step failed.
+          if (errMsg) refresh();
         }}
         confirmLoading={isLoading}
         cancelButtonProps={{ disabled: isLoading }}

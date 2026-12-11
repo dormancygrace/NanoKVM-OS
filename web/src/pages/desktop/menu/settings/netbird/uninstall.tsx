@@ -21,7 +21,7 @@ export const Uninstall = ({ onSuccess }: UninstallProps) => {
       cancelText={t('settings.netbird.cancelBtn')}
       failedText={t('settings.netbird.error.uninstallFailed')}
       uninstall={api.uninstall}
-      onSuccess={onSuccess}
+      refresh={onSuccess}
     />
   );
 };

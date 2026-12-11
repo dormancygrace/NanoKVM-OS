@@ -369,7 +369,10 @@ start_usb_dev(){
     then
         mkdir -p functions/ncm.usb0
         [ -n "$usb_dev_mac" ]  && echo "$usb_dev_mac"  > functions/ncm.usb0/dev_addr
-        [ -n "$usb_host_mac" ] && echo "$usb_host_mac" > functions/ncm.usb0/host_addr
+        if _factory_host_mac=$(/usr/libexec/nanokvm/legacy/S10uuid factory-mac ncm); then
+            usb_host_mac=$_factory_host_mac
+        fi
+        [ -z "$usb_host_mac" ] || echo "$usb_host_mac" > functions/ncm.usb0/host_addr || return 1
         echo WINNCM > functions/ncm.usb0/os_desc/interface.ncm/compatible_id
         ln -s functions/ncm.usb0 configs/c.1/
     fi

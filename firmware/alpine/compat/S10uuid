@@ -6,6 +6,7 @@ set -eu
 : "${NANOKVM_ID_ETC:=/etc}"
 : "${NANOKVM_ID_UID:=/sys/class/cvi-base/base_uid}"
 : "${NANOKVM_ID_HOSTNAME:=hostname}"
+: "${NANOKVM_ID_EFUSE:=/sys/class/cvi-base/base_efuse_shadow}"
 : "${NANOKVM_ID_IP:=ip}"
 : "${NANOKVM_ID_MOUNTPOINT:=mountpoint}"
 
@@ -30,7 +31,62 @@ valid_mac() {
     '
 }
 
+
+# Factory records use the first four bytes in each eight-byte eFuse slot,
+# with the tail and big-endian CRC in the final slot (CRC-16/CCITT-FALSE).
+crc16() {
+    local crc=65535 octet bit
+    for octet in "$@"; do
+        crc=$((crc ^ (0x$octet << 8)))
+        for bit in 1 2 3 4 5 6 7 8; do
+            if [ $((crc & 0x8000)) -ne 0 ]; then
+                crc=$(((crc << 1) ^ 0x1021))
+            else
+                crc=$((crc << 1))
+            fi
+            crc=$((crc & 0xffff))
+        done
+    done
+    printf '%s\n' "$crc"
+}
+
+factory_mac() {
+    local role="$1" bytes mac stored payload= old_crc
+    [ -f "$NANOKVM_ID_ETC/kvm/factory-macs" ] || return 1
+    bytes=$(hexdump -v -s 64 -n 36 -e '1/1 "%02x "' "$NANOKVM_ID_EFUSE" 2>/dev/null) || return 1
+    set -- $bytes
+    [ "$#" -eq 36 ] || return 1
+    # The original factory format only assigned Ethernet. The remaining
+    # payload slots are zero for that format; a corrupt new record cannot
+    # silently become an Ethernet-only one.
+    old_crc=$((0x${11}${12}))
+    while [ "$#" -gt 4 ]; do
+        payload="$payload $1 $2 $3 $4"
+        shift 8
+    done
+    stored=$((0x$3$4))
+    set -- $payload "$1" "$2"
+    if [ "$(crc16 "$@")" -eq "$stored" ]; then
+        case "$role" in
+            eth0) ;;
+            ncm) shift 12 ;;
+            *) return 1 ;;
+        esac
+    else
+        [ "$role" = eth0 ] || return 1
+        case "${9}${10}${11}${12}${13}${14}${15}${16}${17}${18}:$stored" in
+            00000000000000000000:0) ;;
+            *) return 1 ;;
+        esac
+        [ "$(crc16 "$1" "$2" "$3" "$4" "$5" "$6")" -eq "$old_crc" ] || return 1
+    fi
+    mac="$1:$2:$3:$4:$5:$6"
+    valid_mac "$mac" || return 1
+    printf '%s\n' "$mac"
+}
+
 case "${1:-}" in
+    factory-mac) factory_mac "${2:-}"; exit $? ;;
     stop) exit 0 ;;
     start) ;;
     *) echo "Usage: $0 {start|stop}" >&2; exit 2 ;;
@@ -60,6 +116,8 @@ elif [ -s "$kept_mac" ]; then
     ethmac=$(read_value "$kept_mac")
     # The update could not read the interface: the default of that release.
     [ "$ethmac" != legacy-default ] || ethmac="48:da:35:6f:${suffix%??}:${suffix#??}"
+elif ethmac=$(factory_mac eth0); then
+    : # Fresh installs with a valid factory record use the assigned address.
 else
     # A locally administered address from 40 bits of the chip UID hash: with
     # the 16 bits used before, two devices on one network share an address

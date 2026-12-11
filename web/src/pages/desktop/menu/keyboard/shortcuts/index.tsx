@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import * as api from '@/api/hid.ts';
 import { showRequestError } from '@/lib/show-request-error.ts';
 import { MenuSubmenu } from '@/components/menu-item.tsx';
+import { MenuRow } from '@/components/ui/menu.tsx';
 import { ScrollArea } from '@/components/ui/scroll-area';
 
 import { Recorder } from './recorder.tsx';
@@ -168,10 +169,7 @@ export const Shortcuts = () => {
       }}
       onBeforeLeave={() => !isRecording}
     >
-      <div className="flex cursor-pointer items-center space-x-2 rounded py-1 pr-5 pl-2 select-none hover:bg-neutral-700/70">
-        <CommandIcon size={18} />
-        <span>{t('keyboard.shortcut.title')}</span>
-      </div>
+      <MenuRow icon={<CommandIcon size={18} />}>{t('keyboard.shortcut.title')}</MenuRow>
     </MenuSubmenu>
   );
 };

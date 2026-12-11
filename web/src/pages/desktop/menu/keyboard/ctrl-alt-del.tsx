@@ -6,6 +6,7 @@ import * as api from '@/api/hid.ts';
 import { CtrlAltDel as CtrlAltDelIcon } from '@/components/icons/ctrl-alt-del.tsx';
 import { MenuTooltip } from '@/components/menu-tooltip.tsx';
 import { confirmAction } from '@/components/ui/confirm.ts';
+import { MenuIconButton } from '@/components/ui/menu.tsx';
 
 const inputOwnerRequiredCode = -4;
 
@@ -41,23 +42,14 @@ export const CtrlAltDel = () => {
 
   return (
     <MenuTooltip title={t('keyboard.ctrlAltDel.send')}>
-      <div
-        role="button"
-        tabIndex={0}
-        aria-label={t('keyboard.ctrlAltDel.send')}
+      <MenuIconButton
+        label={t('keyboard.ctrlAltDel.send')}
         aria-busy={busy}
-        data-toolbar-control
-        className="hover:text-fg-strong flex h-[30px] w-[30px] cursor-pointer items-center justify-center rounded text-neutral-300 select-none hover:bg-neutral-700/80 aria-busy:opacity-50"
+        className="aria-busy:opacity-50"
         onClick={() => void send()}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' || event.key === ' ') {
-            event.preventDefault();
-            void send();
-          }
-        }}
       >
         <CtrlAltDelIcon size={18} />
-      </div>
+      </MenuIconButton>
     </MenuTooltip>
   );
 };

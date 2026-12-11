@@ -5,6 +5,7 @@ import { SquareTerminalIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { keyboardLockAtom } from '@/jotai/keyboard.ts';
+import { MenuRow } from '@/components/ui/menu.tsx';
 import { openSerialTerminal } from '@/pages/terminal/launch.ts';
 
 export const SerialPort = () => {
@@ -60,13 +61,9 @@ export const SerialPort = () => {
 
   return (
     <>
-      <div
-        className="flex h-[28px] cursor-pointer items-center space-x-1 rounded px-2 py-1 select-none hover:bg-neutral-700/70"
-        onClick={openModal}
-      >
-        <SquareTerminalIcon size={14} />
-        <span>{t('terminal.serial')}</span>
-      </div>
+      <MenuRow icon={<SquareTerminalIcon size={16} />} onClick={openModal}>
+        {t('terminal.serial')}
+      </MenuRow>
 
       <Modal open={isModalOpen} title={t('terminal.serial')} footer={null} onCancel={closeModal}>
         <div className="mt-10 flex items-center space-x-[20px]">

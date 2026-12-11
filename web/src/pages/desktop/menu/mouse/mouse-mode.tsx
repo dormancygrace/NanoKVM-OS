@@ -1,11 +1,12 @@
 import { useAtomValue, useSetAtom } from 'jotai';
-import { CheckIcon, SquareDashedMousePointerIcon } from 'lucide-react';
+import { SquareDashedMousePointerIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import * as ls from '@/lib/localstorage.ts';
 import { client } from '@/lib/websocket.ts';
 import { effectiveMouseModeAtom, mouseModeAtom } from '@/jotai/mouse.ts';
 import { MenuSubmenu } from '@/components/menu-item.tsx';
+import { MenuOption, MenuRow } from '@/components/ui/menu.tsx';
 
 export const MouseMode = () => {
   const { t } = useTranslation();
@@ -33,16 +34,13 @@ export const MouseMode = () => {
   const content = (
     <>
       {mouseModes.map((mode) => (
-        <div
+        <MenuOption
           key={mode.value}
-          className="flex cursor-pointer items-center space-x-1 rounded py-1.5 pr-5 pl-2 hover:bg-neutral-700/70"
+          checked={mode.value === mouseMode}
           onClick={() => updateMouseMode(mode.value)}
         >
-          <div className="flex h-[16px] w-[16px] items-end text-blue-500">
-            {mode.value === mouseMode && <CheckIcon strokeWidth={3} size={16} />}
-          </div>
-          <span>{mode.name}</span>
-        </div>
+          {mode.name}
+        </MenuOption>
       ))}
     </>
   );
@@ -53,10 +51,7 @@ export const MouseMode = () => {
       content={content}
       popoverProps={{ placement: 'rightTop', arrow: false, align: { offset: [14, 0] } }}
     >
-      <div className="flex h-[30px] cursor-pointer items-center space-x-2 rounded px-3 text-neutral-300 hover:bg-neutral-700/70">
-        <SquareDashedMousePointerIcon size={18} />
-        <span>{t('mouse.mode')}</span>
-      </div>
+      <MenuRow icon={<SquareDashedMousePointerIcon size={18} />}>{t('mouse.mode')}</MenuRow>
     </MenuSubmenu>
   );
 };

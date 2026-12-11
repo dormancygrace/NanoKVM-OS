@@ -1,6 +1,7 @@
 import { useState } from 'react';
 
 import { KeyboardReport } from '@/lib/keyboard.ts';
+import { releasePointerMenuFocus } from '@/lib/menu-focus.ts';
 import { client, MessageEvent } from '@/lib/websocket.ts';
 import { Kbd, KbdGroup } from '@/components/ui/kbd.tsx';
 
@@ -44,15 +45,19 @@ export const Shortcut = ({ shortcut }: ShortcutProps) => {
   }
 
   return (
-    <div
-      className="box-border flex min-h-[32px] w-full cursor-pointer flex-wrap items-center gap-1 rounded px-3 py-1 hover:bg-neutral-700/30"
-      onClick={handleClick}
+    <button
+      type="button"
+      className="nanokvm-button-base flex min-h-[32px] w-full cursor-pointer flex-wrap items-center gap-1 rounded px-3 py-1 hover:bg-neutral-700/30"
+      onClick={(event) => {
+        releasePointerMenuFocus(event);
+        void handleClick();
+      }}
     >
       {shortcut.keys.map((key, index) => (
         <KbdGroup key={index}>
           <Kbd>{key.label}</Kbd>
         </KbdGroup>
       ))}
-    </div>
+    </button>
   );
 };

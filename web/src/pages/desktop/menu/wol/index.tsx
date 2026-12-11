@@ -20,6 +20,7 @@ import { deleteWolMac, getWolInterfaces, getWolMacs, setWolMacName, wol } from '
 import { isHandledRequestError } from '@/lib/request-error.ts';
 import { keyboardLockAtom } from '@/jotai/keyboard.ts';
 import { MenuItem } from '@/components/menu-item.tsx';
+import { MenuTitle } from '@/components/ui/menu.tsx';
 
 interface MacItem {
   name: string;
@@ -184,9 +185,7 @@ export const Wol = () => {
 
   const content = (
     <div className="@container w-[360px] max-w-full min-w-0">
-      <div className="flex items-center justify-between px-1">
-        <span className="text-base font-bold text-neutral-300">{t('wol.title')}</span>
-      </div>
+      <MenuTitle>{t('wol.title')}</MenuTitle>
 
       <Divider style={{ margin: '10px 0 10px 0' }} />
 

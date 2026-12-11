@@ -4,6 +4,7 @@ import { RefreshCwIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import * as api from '@/api/vm.ts';
+import { MenuRow } from '@/components/ui/menu.tsx';
 
 export const Reset = () => {
   const { t } = useTranslation();
@@ -33,16 +34,17 @@ export const Reset = () => {
   return (
     <>
       {isPcie && (
-        <div
-          className="flex h-[30px] cursor-pointer items-center space-x-2 rounded px-3 text-neutral-300 hover:bg-neutral-700/70"
+        <MenuRow
+          icon={
+            <RefreshCwIcon
+              className={clsx({ 'animate-spin text-blue-500': isResetting })}
+              size={18}
+            />
+          }
           onClick={reset}
         >
-          <RefreshCwIcon
-            className={clsx({ 'animate-spin text-blue-500': isResetting })}
-            size={18}
-          />
-          <span className="text-sm select-none">{t('screen.resetHdmi')}</span>
-        </div>
+          {t('screen.resetHdmi')}
+        </MenuRow>
       )}
     </>
   );

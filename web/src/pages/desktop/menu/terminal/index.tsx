@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { getTerminalSessions, type TerminalSession } from '@/api/terminal.ts';
 import { getVirtualDevice, usbCompositionChangedEvent } from '@/api/virtual-device.ts';
 import { MenuItem } from '@/components/menu-item.tsx';
+import { MenuRow, MenuTitle } from '@/components/ui/menu.tsx';
 import { openSerialTerminal } from '@/pages/terminal/launch.ts';
 
 import { Nanokvm } from './nanokvm';
@@ -54,24 +55,20 @@ export const Terminal = ({
 
   const content = (
     <div className="min-w-[200px]">
-      <div className="flex items-center justify-between px-1">
-        <span className="text-base font-bold text-neutral-300">{t('terminal.title')}</span>
-      </div>
+      <MenuTitle>{t('terminal.title')}</MenuTitle>
 
       <Divider style={{ margin: '10px 0 15px 0' }} />
 
       <Nanokvm />
       {serialEnabled && (
-        <button
-          type="button"
-          className="flex h-[28px] items-center space-x-1 rounded border-0 bg-transparent px-2 py-1 text-inherit select-none hover:bg-neutral-700/70 hover:text-inherit"
+        <MenuRow
+          icon={<SquareTerminalIcon size={16} />}
           onClick={() =>
             openSerialTerminal(new URLSearchParams({ port: '/dev/ttyGS0' }).toString())
           }
         >
-          <SquareTerminalIcon size={14} />
-          <span>{t('terminal.usbSerial')}</span>
-        </button>
+          {t('terminal.usbSerial')}
+        </MenuRow>
       )}
       <SerialPort />
       <Sessions sessions={sessions} max={maxSessions} onChange={() => void refresh()} />

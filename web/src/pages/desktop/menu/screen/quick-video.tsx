@@ -1,6 +1,6 @@
 import { ReactNode, useState } from 'react';
 import { message } from 'antd';
-import { CheckIcon, FilmIcon, GaugeIcon, MonitorIcon, RadioTowerIcon } from 'lucide-react';
+import { FilmIcon, GaugeIcon, MonitorIcon, RadioTowerIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -19,6 +19,7 @@ import {
   type VideoDraft
 } from '@/lib/video-model';
 import { MenuSubmenu } from '@/components/menu-item.tsx';
+import { MenuOption, MenuRow } from '@/components/ui/menu.tsx';
 
 import { applyVideoDraft } from '../settings/video/apply';
 import {
@@ -52,35 +53,22 @@ const Row = ({
     content={
       <>
         {items.map((item) => (
-          <div
+          <MenuOption
             key={item.key}
-            role="menuitemradio"
-            aria-checked={item.checked}
-            aria-disabled={item.disabled}
-            className={`flex h-[30px] items-center rounded pr-5 pl-1 select-none ${
-              item.disabled
-                ? 'cursor-not-allowed opacity-40'
-                : 'cursor-pointer hover:bg-neutral-700/70'
-            }`}
-            onClick={() => !item.disabled && !item.checked && item.pick()}
+            checked={item.checked}
+            disabled={item.disabled}
+            onClick={() => !item.checked && item.pick()}
           >
-            <div className="flex h-[14px] w-[20px] items-end text-blue-500">
-              {item.checked && <CheckIcon size={14} />}
-            </div>
             <span className="whitespace-nowrap">{item.label}</span>
-          </div>
+          </MenuOption>
         ))}
       </>
     }
     popoverProps={{ placement: 'rightTop', arrow: false, align: { offset: [13, 0] } }}
   >
-    <div className="flex min-h-[30px] cursor-pointer flex-wrap items-center gap-x-1 gap-y-0.5 rounded px-3 text-neutral-300 hover:bg-neutral-700/50">
-      <div className="flex h-[14px] w-[20px] items-end">{icon}</div>
-      <span>{title}</span>
-      <span className="ml-auto max-w-full pl-4 text-right wrap-break-word text-neutral-500">
-        {value}
-      </span>
-    </div>
+    <MenuRow icon={icon} detail={value}>
+      {title}
+    </MenuRow>
   </MenuSubmenu>
 );
 

@@ -1,0 +1,64 @@
+// While the remote keyboard is captured, every key goes to the host. A
+// control of this interface that was reached with the keyboard is the
+// exception: its keys (Enter, Space, Tab, Escape, arrows) belong to it, or
+// nobody could operate it. Capture resumes when the focus leaves the control
+// or the pointer is used.
+//
+// A control focused in any other way does not count: a click leaves the
+// focus on a button, and what is typed next is still meant for the host.
+
+// What takes keys of its own: buttons, links, and the widgets that are not
+// native elements (an Ant Design slider is a div with a role).
+const CONTROL =
+  'button, a[href], summary, input, select, textarea, [role="button"], [role="slider"], [role="switch"], [role="checkbox"], [role="radio"], [role="tab"], [role="combobox"], [role="option"], [role="menuitem"]';
+
+// A key that a control of this interface has already used (an arrow that
+// moved a slider) is not for the host either, however the control got the
+// focus.
+export function handledByLocalControl(event: Pick<KeyboardEvent, 'defaultPrevented' | 'target'>) {
+  const target = event.target as Partial<Element> | null;
+  return event.defaultPrevented && !!target?.closest?.(CONTROL);
+}
+
+type FocusDocument = Pick<Document, 'addEventListener' | 'removeEventListener'> & {
+  readonly activeElement: Element | null;
+};
+
+export function watchLocalFocus(doc: FocusDocument) {
+  // What the person used last: a focus that follows a key press was reached
+  // with the keyboard (Tab, or a dialog that gives the focus back).
+  let keyboard = false;
+  let focused: Element | null = null;
+
+  const onKeyDown = () => {
+    keyboard = true;
+  };
+  const onPointerDown = () => {
+    keyboard = false;
+    focused = null;
+  };
+  const onFocusIn = () => {
+    const element = doc.activeElement;
+    focused = keyboard && element?.closest(CONTROL) ? element : null;
+  };
+  const onFocusOut = () => {
+    focused = null;
+  };
+
+  // Capture phase: before the handlers that decide where a key goes.
+  doc.addEventListener('keydown', onKeyDown, true);
+  doc.addEventListener('pointerdown', onPointerDown, true);
+  doc.addEventListener('focusin', onFocusIn, true);
+  doc.addEventListener('focusout', onFocusOut, true);
+
+  return {
+    // True while a control reached with the keyboard has the focus.
+    active: () => focused !== null && focused === doc.activeElement,
+    dispose: () => {
+      doc.removeEventListener('keydown', onKeyDown, true);
+      doc.removeEventListener('pointerdown', onPointerDown, true);
+      doc.removeEventListener('focusin', onFocusIn, true);
+      doc.removeEventListener('focusout', onFocusOut, true);
+    }
+  };
+}

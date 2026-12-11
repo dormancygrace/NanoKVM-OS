@@ -24,6 +24,8 @@ import { MenuItem } from '@/components/menu-item.tsx';
 
 import './download-progress.css';
 
+import { MenuTitle } from '@/components/ui/menu.tsx';
+
 const imageUpdatedEvent = 'nanokvm:image-updated';
 const isTorrentFile = (name: string) => /\.torrent$/i.test(name);
 const isImageOrTorrent = (name: string) => /\.(iso|img|torrent)$/i.test(name);
@@ -563,9 +565,7 @@ export const DownloadImage = ({
           : 'w-[min(360px,calc(100vw-4.5rem))]'
       )}
     >
-      <div className="flex items-center justify-between px-1">
-        <span className="text-base font-bold text-neutral-300">{t('download.title')}</span>
-      </div>
+      <MenuTitle>{t('download.title')}</MenuTitle>
 
       <Divider style={{ margin: '10px 0 10px 0' }} />
 

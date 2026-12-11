@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import * as api from '@/api/vm.ts';
 import { themeAtom } from '@/jotai/settings.ts';
+import { MenuRow } from '@/components/ui/menu.tsx';
 
 import { reportGpioResult } from './report';
 
@@ -39,10 +40,7 @@ export const PowerShort = ({ isLoading, setIsLoading }: PowerShortProps) => {
         onConfirm={power}
         color={dark ? '#404040' : undefined}
       >
-        <div className="flex cursor-pointer items-center space-x-2 rounded px-3 py-1.5 select-none hover:bg-neutral-700/70">
-          <PowerIcon size={16} />
-          <span>{t('power.powerShort')}</span>
-        </div>
+        <MenuRow icon={<PowerIcon size={16} />}>{t('power.powerShort')}</MenuRow>
       </Popconfirm>
     </>
   );

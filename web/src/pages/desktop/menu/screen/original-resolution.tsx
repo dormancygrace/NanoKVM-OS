@@ -5,7 +5,6 @@ import {
   InputNumber,
   message,
   Modal,
-  Popover,
   Segmented,
   Select,
   Space,
@@ -34,6 +33,8 @@ import {
   selectedOriginalResolutionAtom
 } from '@/jotai/screen.ts';
 import { menuCloseSignalAtom } from '@/jotai/settings.ts';
+import { MenuSubmenu } from '@/components/menu-item.tsx';
+import { MenuRow } from '@/components/ui/menu.tsx';
 
 const resolutionKey = ({ width, height }: ResolutionPreset) => `${width}x${height}`;
 
@@ -325,19 +326,19 @@ export const OriginalResolution = () => {
   return (
     <>
       {contextHolder}
-      <Popover
+      <MenuSubmenu
+        title={t('screen.controlRegion.title')}
         content={content}
-        placement="rightTop"
-        arrow={false}
-        align={{ offset: [14, 0] }}
-        open={isPopoverOpen}
-        onOpenChange={handleOpenChange}
+        popoverProps={{
+          placement: 'rightTop',
+          arrow: false,
+          align: { offset: [14, 0] },
+          open: isPopoverOpen,
+          onOpenChange: handleOpenChange
+        }}
       >
-        <div className="flex h-[30px] cursor-pointer items-center space-x-2 rounded px-3 text-neutral-300 hover:bg-neutral-700/70">
-          <ScanSearchIcon size={18} />
-          <span className="text-sm select-none">{t('screen.controlRegion.title')}</span>
-        </div>
-      </Popover>
+        <MenuRow icon={<ScanSearchIcon size={18} />}>{t('screen.controlRegion.title')}</MenuRow>
+      </MenuSubmenu>
       <Modal
         title={t('screen.controlRegion.addResolution')}
         open={isAddOpen}

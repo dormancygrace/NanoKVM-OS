@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import * as api from '@/api/hid.ts';
 import { keyboardLockAtom } from '@/jotai/keyboard.ts';
 import { confirmAction } from '@/components/ui/confirm.ts';
+import { MenuRow } from '@/components/ui/menu.tsx';
 
 // One-click key sequences the server presses with fixed timing: Ctrl+Alt+Del,
 // a Magic SysRq key, and REISUB. The server holds the keyboard for the whole
@@ -161,13 +162,9 @@ export const Sequences = () => {
 
   return (
     <>
-      <div
-        className="flex cursor-pointer items-center space-x-2 rounded py-1 pr-5 pl-2 select-none hover:bg-neutral-700/70"
-        onClick={() => setIsModalOpen(true)}
-      >
-        <ZapIcon size={18} />
-        <span>{t('keyboard.sequences.title')}</span>
-      </div>
+      <MenuRow icon={<ZapIcon size={18} />} onClick={() => setIsModalOpen(true)}>
+        {t('keyboard.sequences.title')}
+      </MenuRow>
 
       <Modal
         open={isModalOpen}

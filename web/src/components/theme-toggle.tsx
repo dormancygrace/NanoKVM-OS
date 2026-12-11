@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import * as storage from '@/lib/localstorage.ts';
 import { themeAtom, themeSettingAtom } from '@/jotai/settings.ts';
 import { MenuTooltip } from '@/components/menu-tooltip.tsx';
+import { menuIconButtonClass } from '@/components/ui/menu.tsx';
 
 // One click to the other theme. It chooses that theme for this browser, as
 // Settings > Appearance > Theme does: a browser that followed its device stops
@@ -29,7 +30,7 @@ export const ThemeToggle = ({ bar = false }: { bar?: boolean }) => {
         data-toolbar-control={bar || undefined}
         className={clsx(
           bar
-            ? 'nanokvm-button-base hover:text-fg-strong flex h-[30px] w-[30px] cursor-pointer items-center justify-center rounded text-neutral-300 hover:bg-neutral-700/80'
+            ? clsx('nanokvm-button-base', menuIconButtonClass)
             : 'nanokvm-button-base flex size-9 cursor-pointer items-center justify-center rounded-full shadow-lg shadow-black/25 transition-colors',
           bar
             ? undefined

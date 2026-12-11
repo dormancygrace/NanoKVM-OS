@@ -522,7 +522,7 @@ with a message. Pastes of any length arrive in order.
 When a terminal tab reloads or loses its connection, the server holds the
 port for up to a minute. The same tab and sign-in can reconnect to that
 session and receive up to 256 KiB of output buffered during the gap.
-Signing out or revoking access releases the port.
+Expiration or revocation of the sign-in releases the port.
 
 To expose a Linux login after the host kernel has enumerated the USB
 device, configure a getty for the resulting `ttyACM` device. Use a persistent

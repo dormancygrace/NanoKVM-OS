@@ -54,6 +54,11 @@ test('a control focused by a click does not take the keys', () => {
   assert.equal(focus.active(), false);
   doc.press(); // still for the host
   assert.equal(focus.active(), false);
+  // Inside a modal dialog the focus is local even after a click.
+  const send = { closest: (selector) => (selector.includes('aria-modal') ? send : null) };
+  doc.point();
+  doc.focus(send);
+  assert.equal(focus.active(), true);
   focus.dispose();
 });
 

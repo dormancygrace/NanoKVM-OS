@@ -6,6 +6,20 @@
 //
 // A control focused in any other way does not count: a click leaves the
 // focus on a button, and what is typed next is still meant for the host.
+//
+// A modal dialog is the other exception, however it was opened: while the
+// focus is inside one, the person is answering it (Tab between its buttons,
+// Enter, Escape), and nothing typed there is meant for the host.
+const MODAL = '[role="dialog"][aria-modal="true"], [role="alertdialog"]';
+
+// Clicking the backdrop of a confirmation can move focus to the page
+// without closing the dialog. Keep keys local until the user has answered.
+const confirmations = new Set<Promise<boolean>>();
+
+export function keepConfirmationLocal(result: Promise<boolean>) {
+  confirmations.add(result);
+  void result.then(() => confirmations.delete(result));
+}
 
 // What takes keys of its own: buttons, links, and the widgets that are not
 // native elements (an Ant Design slider is a div with a role).
@@ -52,8 +66,10 @@ export function watchLocalFocus(doc: FocusDocument) {
   doc.addEventListener('focusout', onFocusOut, true);
 
   return {
-    // True while a control reached with the keyboard has the focus.
-    active: () => focused !== null && focused === doc.activeElement,
+    active: () =>
+      confirmations.size > 0 ||
+      (focused !== null && focused === doc.activeElement) ||
+      !!doc.activeElement?.closest(MODAL),
     dispose: () => {
       doc.removeEventListener('keydown', onKeyDown, true);
       doc.removeEventListener('pointerdown', onPointerDown, true);

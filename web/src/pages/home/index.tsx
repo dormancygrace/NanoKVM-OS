@@ -24,8 +24,11 @@ const Loading = () => (
 export const Home = () => {
   const [branding, setBranding] = useAtom(brandingAtom);
   const [failed, setFailed] = useState(false);
-  const known = branding.startPage !== undefined;
-  const auto = branding.startPage === 'auto';
+  // Select a destination once per visit. Editing the preference in Settings
+  // must not unmount an active console or interrupt its recorder.
+  const [startPage, setStartPage] = useState(branding.startPage);
+  const known = startPage !== undefined;
+  const auto = startPage === 'auto';
   // with the start page left to the device: whether its capture is on
   const [capture, setCapture] = useState<boolean>();
 
@@ -36,8 +39,10 @@ export const Home = () => {
       .get<Branding>('/api/branding')
       .then((rsp) => {
         if (!active) return;
-        if (rsp.code === 0 && rsp.data.startPage) setBranding(rsp.data);
-        else setFailed(true);
+        if (rsp.code === 0 && rsp.data.startPage) {
+          setStartPage(rsp.data.startPage);
+          setBranding(rsp.data);
+        } else setFailed(true);
       })
       .catch(() => active && setFailed(true));
     return () => {
@@ -60,7 +65,7 @@ export const Home = () => {
 
   if (!known && !failed) return <Loading />;
   if (auto && capture === undefined) return <Loading />;
-  if (branding.startPage === 'overview' || (auto && capture === false))
+  if (startPage === 'overview' || (auto && capture === false))
     return <Navigate to="/overview" replace />;
   return (
     <Suspense fallback={<Loading />}>

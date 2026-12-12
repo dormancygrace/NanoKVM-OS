@@ -3,9 +3,8 @@ import { Tooltip } from 'antd';
 import clsx from 'clsx';
 import { useAtomValue } from 'jotai';
 import {
-  BatteryChargingIcon,
-  CastIcon,
   ChevronRightIcon,
+  DiscIcon,
   FolderOpenIcon,
   LayoutDashboardIcon,
   MonitorIcon,
@@ -22,9 +21,8 @@ import { filesAvailable } from '@/api/files.ts';
 import { brandingAtom, brandingFavicon } from '@/jotai/branding';
 import { webTitleAtom } from '@/jotai/settings.ts';
 import type { Scenarios } from '@/hooks/useScenarios.ts';
+import { useVirtualDisk } from '@/hooks/useVirtualDisk.ts';
 import { Robot } from '@/components/icons/robot.tsx';
-import { DownloadImage } from '@/pages/desktop/menu/download.tsx';
-import { Image } from '@/pages/desktop/menu/image';
 import type { SettingsFrame } from '@/pages/desktop/menu/settings';
 import { SessionActions } from '@/pages/desktop/menu/settings/session-actions.tsx';
 import styles from '@/pages/desktop/menu/settings/sidebar.module.css';
@@ -37,7 +35,11 @@ import { SearchField, SearchResults } from './settings-home.tsx';
 const row = 'box-border min-h-9 w-full rounded-lg px-3';
 
 // The navigation beside every page: the overview, the remote screen and what
-// is done to the host, then every page of the settings as one tree. active:
+// is done to the host, then every page of the settings as one tree. An entry
+// is there whenever the device can do it and the account may: one that is
+// not set up yet is dimmed and says so, and its page leads to the setting.
+// What only shows a state (a UPS, a stream) is a card of the overview and a
+// page of the settings, not an entry here. active:
 // the settings page that is open, if one is; view: the page that is open
 // otherwise. collapsed: a strip of icons, which leaves the page (the remote
 // screen above all) the width.
@@ -55,11 +57,11 @@ export const Sidebar = ({
 }: {
   frame: SettingsFrame;
   active?: string;
-  view: 'overview' | 'status' | 'settings' | 'screen' | 'agent';
+  view: 'overview' | 'status' | 'settings' | 'screen' | 'agent' | 'media';
   collapsed: boolean;
   onCollapse: () => void;
   admin: boolean;
-  // what is in use besides the remote console: an entry each
+  // what is there besides the remote console (a camera): an entry each
   scenarios: Scenarios;
   query: string;
   onQuery: (query: string) => void;
@@ -73,6 +75,7 @@ export const Sidebar = ({
   const way = wayOf(locked);
   // The files of /data: shown only where the device has it.
   const [dataFiles, setDataFiles] = useState(false);
+  const disk = useVirtualDisk();
 
   useEffect(() => {
     if (!admin) return;
@@ -85,7 +88,8 @@ export const Sidebar = ({
     };
   }, [admin]);
 
-  const link = (to: string, icon: ReactNode, title: string, current: boolean) => {
+  // note: why the entry is dimmed (it is not set up)
+  const link = (to: string, icon: ReactNode, title: string, current: boolean, note?: string) => {
     const item = (
       <Link
         key={to}
@@ -100,12 +104,15 @@ export const Sidebar = ({
           way.className
         )}
       >
-        {icon}
-        {!collapsed && <span className="truncate">{title}</span>}
+        <span className={clsx('flex shrink-0', note && 'opacity-50')}>{icon}</span>
+        {!collapsed && (
+          <span className={clsx('min-w-0 flex-1 truncate', note && 'opacity-50')}>{title}</span>
+        )}
+        {!collapsed && note && <span className="text-fg-muted shrink-0 text-xs">{note}</span>}
       </Link>
     );
     return collapsed ? (
-      <Tooltip key={to} title={title} placement="right">
+      <Tooltip key={to} title={note ? `${title}: ${note}` : title} placement="right">
         {item}
       </Tooltip>
     ) : (
@@ -170,7 +177,7 @@ export const Sidebar = ({
       <nav
         aria-label={t('overview.sections')}
         className={clsx(
-          'min-h-0 flex-1 [scrollbar-width:thin] space-y-0.5 overflow-y-auto pb-3',
+          'min-h-0 flex-1 space-y-0.5 overflow-y-auto pb-3',
           collapsed ? 'flex flex-col items-center' : 'px-2'
         )}
       >
@@ -198,23 +205,15 @@ export const Sidebar = ({
                 t('camera.title'),
                 active === 'camera'
               )}
-            {(scenarios.ups?.enabled || scenarios.ups?.running) &&
-              link(
-                settingsPath('services-ups'),
-                <BatteryChargingIcon size={18} />,
-                t('settings.netServices.ups.title'),
-                active === 'services-ups'
-              )}
-            {scenarios.rtsp?.enabled &&
-              link(
-                settingsPath('services-rtsp'),
-                <CastIcon size={18} />,
-                'RTSP',
-                active === 'services-rtsp'
-              )}
             {admin && <Terminal label={!collapsed} className={menu} placement="rightTop" />}
-            <Image label={!collapsed} className={menu} tooltipPlacement="right" />
-            {admin && <DownloadImage label={!collapsed} className={menu} placement="rightTop" />}
+            {admin &&
+              link(
+                '/media',
+                <DiscIcon size={18} />,
+                t('media.title'),
+                view === 'media',
+                disk === false ? t('media.notSetUp') : undefined
+              )}
             {admin &&
               dataFiles &&
               link(

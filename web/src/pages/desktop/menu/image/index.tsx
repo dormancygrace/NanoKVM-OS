@@ -27,9 +27,19 @@ type ImageProps = {
   // gives the button its size and shape.
   label?: boolean;
   className?: string;
+  // As a page of its own: the drives without the button and the dialog.
+  // onSetup: opens the USB settings, where the virtual disk is switched on.
+  inline?: boolean;
+  onSetup?: () => void;
 };
 
-export const Image = ({ tooltipPlacement = 'bottom', label = false, className }: ImageProps) => {
+export const Image = ({
+  tooltipPlacement = 'bottom',
+  label = false,
+  className,
+  inline = false,
+  onSetup
+}: ImageProps) => {
   const { t } = useTranslation();
   const setSubmenuOpenCount = useSetAtom(submenuOpenCountAtom);
   const dismissMobileMenu = useDismissMobileMenu();
@@ -82,6 +92,9 @@ export const Image = ({ tooltipPlacement = 'bottom', label = false, className }:
     if (diskEnabled !== null) setKnownEnabled(diskEnabled);
     if (diskEnabled === true) refreshMounted();
   }, [diskEnabled, refreshMounted]);
+  useEffect(() => {
+    if (inline) loadDriveCount();
+  }, [inline, loadDriveCount]);
   useEffect(() => {
     window.addEventListener('nanokvm:image-updated', refreshMounted);
     // Capability refreshes keep all session owners mounted. Disable the trigger
@@ -181,7 +194,133 @@ export const Image = ({ tooltipPlacement = 'bottom', label = false, className }:
       setDriveChange(null);
     }
   }
-  if (diskEnabled === false || (diskEnabled === null && !knownEnabled)) return null;
+  const off = diskEnabled === false || (diskEnabled === null && !knownEnabled);
+  if (off && !inline) return null;
+
+  const drives = (
+    <div className="flex flex-col gap-6">
+      {status?.errors.some(Boolean) && (
+        <Alert type="error" showIcon title={status.errors.filter(Boolean).join('; ')} />
+      )}
+      <div className="flex items-center gap-2 overflow-x-auto">
+        {/* One drive is named; a switch is for choosing between several. */}
+        {shownDrives.length === 1 && (
+          <span
+            className={clsx(
+              'text-sm font-medium',
+              status?.drives[shownDrives[0]] || mountedDrives[shownDrives[0]]
+                ? 'text-accent'
+                : 'text-fg'
+            )}
+          >
+            {t('image.drive', { number: shownDrives[0] + 1 })}
+          </span>
+        )}
+        {shownDrives.length > 1 && (
+          <Segmented
+            value={drive}
+            onChange={(slot) => {
+              setDrive(slot);
+              setVisited((previous) => previous.map((value, i) => value || i === slot));
+            }}
+            options={shownDrives.map((slot) => ({
+              value: slot,
+              label: (
+                <span
+                  className={
+                    status?.drives[slot] || mountedDrives[slot] ? 'text-accent' : undefined
+                  }
+                >
+                  {t('image.drive', { number: slot + 1 })}
+                </span>
+              )
+            }))}
+          />
+        )}
+        {canAddDrive && (
+          <Button
+            type="text"
+            aria-label={t('image.addDrive')}
+            title={t('image.addDrive')}
+            icon={<PlusIcon size={16} />}
+            onClick={() => confirmDriveCount(driveTotal + 1)}
+          />
+        )}
+        {canRemoveDrive && (
+          <Button
+            type="text"
+            danger
+            className="ml-auto"
+            onClick={() => confirmDriveCount(driveTotal - 1)}
+          >
+            {t('image.removeDrive', { number: drive + 1 })}
+          </Button>
+        )}
+      </div>
+      {visited.map(
+        (opened, slot) =>
+          opened && (
+            <div key={slot} style={{ display: drive === slot ? undefined : 'none' }}>
+              <ImageDrive
+                drive={slot}
+                isOpen={(inline || isModalOpen) && drive === slot}
+                onMounted={onMounted}
+                status={status}
+                onRefresh={refreshMounted}
+              />
+            </div>
+          )
+      )}
+    </div>
+  );
+  const driveCount = (
+    <Modal
+      title={
+        driveChange !== null && driveChange.count < driveChange.from
+          ? t('image.removeDriveTitle', { number: driveChange.from })
+          : t('image.addDriveTitle')
+      }
+      open={driveChange !== null}
+      okText={t('image.okBtn')}
+      cancelText={t('image.cancelBtn')}
+      confirmLoading={changingDrives}
+      onOk={() => void changeDrives()}
+      onCancel={() => setDriveChange(null)}
+    >
+      <p>{t('image.driveReconnect')}</p>
+      {driveChange !== null && driveChange.count > driveChange.from && (
+        <p>{t('image.addDriveHint')}</p>
+      )}
+    </Modal>
+  );
+
+  if (inline) {
+    // not known yet: nothing, instead of a notice that goes a moment later
+    if (diskEnabled === null && !knownEnabled) return null;
+    if (off) {
+      return (
+        <Alert
+          type="info"
+          showIcon
+          title={t('media.off')}
+          description={t('media.offHint')}
+          action={
+            onSetup && (
+              <Button size="small" onClick={onSetup}>
+                {t('media.setup')}
+              </Button>
+            )
+          }
+        />
+      );
+    }
+    return (
+      <>
+        {drives}
+        {driveCount}
+      </>
+    );
+  }
 
   return (
     <>
@@ -235,100 +374,10 @@ export const Image = ({ tooltipPlacement = 'bottom', label = false, className }:
 
         <Divider style={{ margin: '24px 0' }} />
 
-        <div className="flex flex-col gap-6">
-          {status?.errors.some(Boolean) && (
-            <Alert type="error" showIcon title={status.errors.filter(Boolean).join('; ')} />
-          )}
-          <div className="flex items-center gap-2 overflow-x-auto">
-            {/* One drive is named; a switch is for choosing between several. */}
-            {shownDrives.length === 1 && (
-              <span
-                className={clsx(
-                  'text-sm font-medium',
-                  status?.drives[shownDrives[0]] || mountedDrives[shownDrives[0]]
-                    ? 'text-accent'
-                    : 'text-fg'
-                )}
-              >
-                {t('image.drive', { number: shownDrives[0] + 1 })}
-              </span>
-            )}
-            {shownDrives.length > 1 && (
-              <Segmented
-                value={drive}
-                onChange={(slot) => {
-                  setDrive(slot);
-                  setVisited((previous) => previous.map((value, i) => value || i === slot));
-                }}
-                options={shownDrives.map((slot) => ({
-                  value: slot,
-                  label: (
-                    <span
-                      className={
-                        status?.drives[slot] || mountedDrives[slot] ? 'text-accent' : undefined
-                      }
-                    >
-                      {t('image.drive', { number: slot + 1 })}
-                    </span>
-                  )
-                }))}
-              />
-            )}
-            {canAddDrive && (
-              <Button
-                type="text"
-                aria-label={t('image.addDrive')}
-                title={t('image.addDrive')}
-                icon={<PlusIcon size={16} />}
-                onClick={() => confirmDriveCount(driveTotal + 1)}
-              />
-            )}
-            {canRemoveDrive && (
-              <Button
-                type="text"
-                danger
-                className="ml-auto"
-                onClick={() => confirmDriveCount(driveTotal - 1)}
-              >
-                {t('image.removeDrive', { number: drive + 1 })}
-              </Button>
-            )}
-          </div>
-          {visited.map(
-            (opened, slot) =>
-              opened && (
-                <div key={slot} style={{ display: drive === slot ? undefined : 'none' }}>
-                  <ImageDrive
-                    drive={slot}
-                    isOpen={isModalOpen && drive === slot}
-                    onMounted={onMounted}
-                    status={status}
-                    onRefresh={refreshMounted}
-                  />
-                </div>
-              )
-          )}
-        </div>
+        {drives}
       </Modal>
 
-      <Modal
-        title={
-          driveChange !== null && driveChange.count < driveChange.from
-            ? t('image.removeDriveTitle', { number: driveChange.from })
-            : t('image.addDriveTitle')
-        }
-        open={driveChange !== null}
-        okText={t('image.okBtn')}
-        cancelText={t('image.cancelBtn')}
-        confirmLoading={changingDrives}
-        onOk={() => void changeDrives()}
-        onCancel={() => setDriveChange(null)}
-      >
-        <p>{t('image.driveReconnect')}</p>
-        {driveChange !== null && driveChange.count > driveChange.from && (
-          <p>{t('image.addDriveHint')}</p>
-        )}
-      </Modal>
+      {driveCount}
     </>
   );
 };

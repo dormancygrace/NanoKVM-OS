@@ -18,12 +18,23 @@ other pages do.
 On a wide window it is at the left:
 
 - **Overview**, **Remote console** and the **assistant** (an administrator's);
-- **Terminal** (an administrator's), **Images** (with the virtual disk in the
-  USB composition) and **Event log**, a shortcut to System > Event log;
+- **Terminal**, **Virtual media** and **Event log**, a shortcut to System >
+  Event log (an administrator's);
 - every group and page of the settings as one tree;
 - above them a search field: it finds the settings pages by their name or the
   name of their group;
 - **Reboot** and **Sign out** at the bottom.
+
+An entry is there whenever the device can do it and the account may. One that
+is not set up yet is dimmed and marked "not set up", and its page leads to the
+setting: Virtual media without the virtual disk in the USB composition says so
+and opens the USB settings. A UPS and the RTSP stream are cards of the
+overview and pages of the settings, not entries of the navigation.
+
+**Virtual media** (`/#/media`) is one page with the drives the computer is
+given, the images they hold and the form that downloads or uploads an image.
+The bar of the remote console keeps them as its two menus, Images and Image
+downloader.
 
 The button beside the name of the device folds the navigation into a strip of
 icons, which leaves the page the width; the browser remembers it.
@@ -43,7 +54,7 @@ On a window narrower than 768 px, a phone, there are three tabs at the bottom
 instead:
 
 - **Host**: the picture of the screen and a button that opens it, **Power**,
-  **Images**, **Terminal** and **Event log** as buttons, the **Capture**
+  **Virtual media**, **Terminal** and **Event log** as buttons, the **Capture**
   switch and what the device knows about the computer;
 - **Status**: the panels of the device;
 - **Settings**: the search field and every group of the settings as a tile. A

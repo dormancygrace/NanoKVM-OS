@@ -88,14 +88,17 @@ async function torrentBase64(file: File) {
 }
 
 // label, className, placement: the button outside a toolbar (see MenuItem).
+// inline: the form itself, in a page that gives it a title and a width.
 export const DownloadImage = ({
   label = false,
   className,
-  placement
+  placement,
+  inline = false
 }: {
   label?: boolean;
   className?: string;
   placement?: PopoverProps['placement'];
+  inline?: boolean;
 } = {}) => {
   const { t } = useTranslation();
   const setKeyboardLock = useSetAtom(keyboardLockAtom);
@@ -560,14 +563,18 @@ export const DownloadImage = ({
       key={popoverKey}
       className={clsx(
         'min-w-0',
-        choices.length > 0
-          ? 'w-[min(560px,calc(100vw-4.5rem))]'
-          : 'w-[min(360px,calc(100vw-4.5rem))]'
+        !inline &&
+          (choices.length > 0
+            ? 'w-[min(560px,calc(100vw-4.5rem))]'
+            : 'w-[min(360px,calc(100vw-4.5rem))]')
       )}
     >
-      <MenuTitle>{t('download.title')}</MenuTitle>
-
-      <Divider style={{ margin: '10px 0 10px 0' }} />
+      {!inline && (
+        <>
+          <MenuTitle>{t('download.title')}</MenuTitle>
+          <Divider style={{ margin: '10px 0 10px 0' }} />
+        </>
+      )}
 
       {diskEnabled !== true && (
         <div className="text-warning mb-2 flex flex-wrap items-center gap-2">
@@ -802,7 +809,8 @@ export const DownloadImage = ({
             status === 'failed' || status === 'checksum_failed' || transferring ? 'alert' : 'status'
           }
           className={clsx(
-            'max-w-[360px] pt-2 text-sm wrap-break-word',
+            'pt-2 text-sm wrap-break-word',
+            !inline && 'max-w-[360px]',
             status === 'failed' || status === 'checksum_failed' || transferring
               ? 'text-danger'
               : 'text-fg'
@@ -813,6 +821,8 @@ export const DownloadImage = ({
       )}
     </div>
   );
+
+  if (inline) return content;
 
   return (
     <MenuItem

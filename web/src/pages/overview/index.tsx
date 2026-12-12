@@ -32,6 +32,8 @@ import { useScenarios, type Scenarios } from '@/hooks/useScenarios.ts';
 import { Head } from '@/components/head.tsx';
 import { ThemeToggle } from '@/components/theme-toggle.tsx';
 import { toggleFullscreen, useFullscreen } from '@/pages/desktop/menu/fullscreen/state.ts';
+import { BrowserImageGuard } from '@/pages/desktop/menu/image/browser-guard.tsx';
+import { useBrowserImages } from '@/pages/desktop/menu/image/browser-sessions.ts';
 import { Power } from '@/pages/desktop/menu/power';
 import { Settings, type SettingsFrame } from '@/pages/desktop/menu/settings';
 import { Dashboard } from '@/pages/desktop/menu/settings/dashboard';
@@ -43,6 +45,7 @@ import {
 } from '@/pages/desktop/menu/settings/tabs.ts';
 
 import { HostActions, HostCard, HostState } from './host.tsx';
+import { Media } from './media.tsx';
 import { cameFrom, cameFromOf, settingsGroupPath, settingsPath, wayOf } from './paths.ts';
 import { ScenarioCards, Suggestions } from './scenarios.tsx';
 import { ScreenPreview } from './screen-preview.tsx';
@@ -58,7 +61,7 @@ const AgentPage = lazy(() =>
   import('@/pages/agent').then((module) => ({ default: module.AgentPage }))
 );
 
-type View = 'overview' | 'status' | 'settings' | 'screen' | 'agent';
+type View = 'overview' | 'status' | 'settings' | 'screen' | 'agent' | 'media';
 
 const collapsedKey = 'nano-kvm-navigation-collapsed';
 const readCollapsed = () => {
@@ -158,7 +161,9 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
         ? 'screen'
         : pathname === '/agent'
           ? 'agent'
-          : 'overview';
+          : pathname === '/media'
+            ? 'media'
+            : 'overview';
   // a page that fills its frame and does not scroll
   const tool = view === 'screen' || view === 'agent';
   const fullscreen = useFullscreen();
@@ -217,7 +222,9 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
     : !page
       ? group
         ? () => navigate('/settings')
-        : undefined
+        : view === 'media' && !wide
+          ? () => navigate('/overview')
+          : undefined
       : frame.collection
         ? () => frame.open(frame.collection!)
         : wide
@@ -239,9 +246,11 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
         ? t('overview.screen.title')
         : view === 'agent'
           ? t('picoclaw.title')
-          : view === 'status' && !wide
-            ? t('overview.status')
-            : t('overview.title');
+          : view === 'media'
+            ? t('media.title')
+            : view === 'status' && !wide
+              ? t('overview.status')
+              : t('overview.title');
 
   const backButton = back && (
     <Button
@@ -259,8 +268,8 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
     { to: '/settings', view: 'settings', icon: SettingsIcon, title: t('settings.title') }
   ];
 
-  // The assistant is an administrator's.
-  if (view === 'agent' && !admin) return <Navigate to="/overview" replace />;
+  // The assistant and the drives are an administrator's.
+  if ((view === 'agent' || view === 'media') && !admin) return <Navigate to="/overview" replace />;
 
   const titleButton = (label: string, icon: typeof MonitorIcon, onClick: () => void) => {
     const Icon = icon;
@@ -356,6 +365,7 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
               open={frame.open}
             />
           )}
+          {view === 'media' && <Media onSetup={() => frame.open('usb-composition')} />}
           {view === 'settings' && !page && (
             <div className="flex flex-col gap-4">
               {!wide && <SearchField value={query} onChange={setQuery} />}
@@ -423,10 +433,17 @@ export const Console = () => {
   // link from elsewhere or by the browser's Back would end what it is doing
   // (an installation whose progress it follows) just the same.
   const [locked, setLocked] = useState(false);
-  const blocker = useBlocker(locked);
+  // A page that serves an image from this computer (From this computer, on
+  // the drives' page or over the remote screen) is asked about before a move
+  // takes it away; a move that keeps the page is let through.
+  const serving = useBrowserImages();
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      locked || (serving && currentLocation.pathname !== nextLocation.pathname)
+  );
   useEffect(() => {
-    if (blocker.state === 'blocked') blocker.reset();
-  }, [blocker]);
+    if (blocker.state === 'blocked' && locked) blocker.reset();
+  }, [blocker, locked]);
 
   // The capture and ATX states the pages show.
   useEffect(
@@ -469,16 +486,19 @@ export const Console = () => {
   const onUnavailable = useCallback(() => navigate('/settings', { replace: true }), [navigate]);
 
   return (
-    <Settings
-      page={{
-        tab,
-        onTab,
-        onClose,
-        onOpenChat,
-        onUnavailable,
-        onLock: setLocked,
-        render: (frame) => <Layout frame={frame} tab={tab} />
-      }}
-    />
+    <>
+      <BrowserImageGuard blocker={locked ? undefined : blocker} />
+      <Settings
+        page={{
+          tab,
+          onTab,
+          onClose,
+          onOpenChat,
+          onUnavailable,
+          onLock: setLocked,
+          render: (frame) => <Layout frame={frame} tab={tab} />
+        }}
+      />
+    </>
   );
 };

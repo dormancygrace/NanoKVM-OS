@@ -111,6 +111,13 @@ export const Sidebar = ({
   useEffect(() => {
     if (listed && ready && runState !== 'busy') void reload.current();
   }, [listed, ready, activeSessionId, runState]);
+  // The view of all the chats is for where there is no list: a window that
+  // was widened with it open has the list now, and nothing to close it with.
+  const closeHistory = useRef(handleCloseHistory);
+  closeHistory.current = handleCloseHistory;
+  useEffect(() => {
+    if (listed && isHistoryOpen) closeHistory.current();
+  }, [listed, isHistoryOpen]);
   const runtimeError = runtimeStatus?.last_error;
   const controlView = deriveAgentControlViewModel({
     aiControlStatus,

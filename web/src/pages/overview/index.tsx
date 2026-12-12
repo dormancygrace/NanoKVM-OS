@@ -43,6 +43,7 @@ import {
 } from '@/pages/desktop/menu/settings/tabs.ts';
 
 import { HostActions, HostCard, HostState } from './host.tsx';
+import { Media } from './media.tsx';
 import { cameFrom, cameFromOf, settingsGroupPath, settingsPath, wayOf } from './paths.ts';
 import { ScenarioCards, Suggestions } from './scenarios.tsx';
 import { ScreenPreview } from './screen-preview.tsx';
@@ -58,7 +59,7 @@ const AgentPage = lazy(() =>
   import('@/pages/agent').then((module) => ({ default: module.AgentPage }))
 );
 
-type View = 'overview' | 'status' | 'settings' | 'screen' | 'agent';
+type View = 'overview' | 'status' | 'settings' | 'screen' | 'agent' | 'media';
 
 const collapsedKey = 'nano-kvm-navigation-collapsed';
 const readCollapsed = () => {
@@ -161,7 +162,9 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
         ? 'screen'
         : pathname === '/agent'
           ? 'agent'
-          : 'overview';
+          : pathname === '/media'
+            ? 'media'
+            : 'overview';
   // a page that fills its frame and does not scroll
   const tool = view === 'screen' || view === 'agent';
   const fullscreen = useFullscreen();
@@ -220,7 +223,9 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
     : !page
       ? group
         ? () => navigate('/settings')
-        : undefined
+        : view === 'media' && !wide
+          ? () => navigate('/overview')
+          : undefined
       : frame.collection
         ? () => frame.open(frame.collection!)
         : wide
@@ -242,9 +247,11 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
         ? t('overview.screen.title')
         : view === 'agent'
           ? t('picoclaw.title')
-          : view === 'status' && !wide
-            ? t('overview.status')
-            : t('overview.title');
+          : view === 'media'
+            ? t('media.title')
+            : view === 'status' && !wide
+              ? t('overview.status')
+              : t('overview.title');
 
   const backButton = back && (
     <Button
@@ -262,8 +269,8 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
     { to: '/settings', view: 'settings', icon: SettingsIcon, title: t('settings.title') }
   ];
 
-  // The assistant is an administrator's.
-  if (view === 'agent' && !admin) return <Navigate to="/overview" replace />;
+  // The assistant and the drives are an administrator's.
+  if ((view === 'agent' || view === 'media') && !admin) return <Navigate to="/overview" replace />;
 
   const titleButton = (label: string, icon: typeof MonitorIcon, onClick: () => void) => {
     const Icon = icon;
@@ -359,6 +366,7 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
               open={frame.open}
             />
           )}
+          {view === 'media' && <Media onSetup={() => frame.open('usb-composition')} />}
           {view === 'settings' && !page && (
             <div className="flex flex-col gap-4">
               {!wide && <SearchField value={query} onChange={setQuery} />}

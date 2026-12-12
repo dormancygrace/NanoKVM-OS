@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Switch } from 'antd';
 import clsx from 'clsx';
 import { useAtomValue } from 'jotai';
-import { ScrollTextIcon, WebcamIcon } from 'lucide-react';
+import { DiscIcon, ScrollTextIcon, WebcamIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 
@@ -10,11 +10,8 @@ import { changeCapture } from '@/lib/capture-control.ts';
 import { subscribeLiveStatus } from '@/lib/live-status.ts';
 import { atxEnabledAtom, atxLocalChange } from '@/jotai/atx.ts';
 import { captureBusyAtom, captureReadyAtom, isHdmiEnabledAtom } from '@/jotai/screen.ts';
-import { useVirtualDisk } from '@/hooks/useVirtualDisk.ts';
 import { Robot } from '@/components/icons/robot.tsx';
 import { Panel } from '@/components/ui/settings.tsx';
-import { DownloadImage } from '@/pages/desktop/menu/download.tsx';
-import { Image } from '@/pages/desktop/menu/image';
 import { Power } from '@/pages/desktop/menu/power';
 import { Terminal } from '@/pages/desktop/menu/terminal';
 
@@ -113,7 +110,7 @@ const tile = 'border-line bg-surface text-fg min-h-13 rounded-xl border px-3.5 h
 
 // What is done to the host without its screen, as buttons with their names:
 // where there is no navigation beside the page to hold them. Each is there
-// with what it needs (ATX power control, the virtual disk, an administrator).
+// with what it needs (ATX power control, an administrator).
 export const HostActions = ({
   admin,
   locked,
@@ -125,18 +122,24 @@ export const HostActions = ({
 }) => {
   const { t } = useTranslation();
   const atx = useAtomValue(atxEnabledAtom) === true;
-  const disk = useVirtualDisk() === true;
   const way = wayOf(locked);
   // A popover opens along the outer edge of its tile (the grid has two columns), so on a phone it keeps the page's
-  // margin instead of running to the screen edge. The disk tile shows only with the virtual disk.
+  // margin instead of running to the screen edge.
   const side = (index: number) => (index % 2 === 0 ? 'bottomLeft' : 'bottomRight');
-  const download = (atx ? 1 : 0) + (disk ? 1 : 0);
   return (
     <div className="grid w-full grid-cols-2 gap-2">
       {atx && <Power label className={tile} placement="bottomLeft" />}
-      <Image label className={tile} />
-      {admin && <DownloadImage label className={tile} placement={side(download)} />}
-      {admin && <Terminal label className={tile} placement={side(download + 1)} />}
+      {admin && (
+        <Link
+          to="/media"
+          {...way.props}
+          className={clsx('flex items-center gap-3 text-sm no-underline', tile, way.className)}
+        >
+          <DiscIcon size={18} />
+          <span className="truncate">{t('media.title')}</span>
+        </Link>
+      )}
+      {admin && <Terminal label className={tile} placement={side(atx ? 2 : 1)} />}
       {admin && (
         <Link
           to="/agent"

@@ -39,6 +39,8 @@ export const router = createHashRouter([
           { path: 'status' },
           { path: 'settings/:tab?' },
           { path: 'screen' },
+          // the drives and their images, an administrator's
+          { path: 'media' },
           // the assistant's chat without the remote screen, an administrator's
           { path: 'agent' }
         ]

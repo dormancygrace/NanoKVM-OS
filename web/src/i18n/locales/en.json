@@ -3532,5 +3532,14 @@
     "confirm": "Confirm",
     "failed": "The password could not be confirmed.",
     "declined": "The terminal needs your password. Reload the page to try again."
+  },
+  "media": {
+    "title": "Virtual media",
+    "drives": "Drives",
+    "addHint": "A downloaded or uploaded image appears in the list of a drive above.",
+    "off": "The virtual disk is off",
+    "offHint": "The computer gets drives from this device once the virtual disk is switched on in the USB settings.",
+    "setup": "USB settings",
+    "notSetUp": "not set up"
   }
 }

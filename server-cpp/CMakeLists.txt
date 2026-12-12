@@ -193,6 +193,8 @@ add_executable(NanoKVM-Server
   src/http/upload.cpp
   src/http/router.cpp
   src/http/static_files.cpp
+  src/input/ch9329.cpp
+  src/input/ch9329_proto.cpp
   src/input/control.cpp
   src/input/hid.cpp
   src/input/jiggler.cpp

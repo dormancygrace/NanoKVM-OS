@@ -1,15 +1,12 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Switch } from 'antd';
 import clsx from 'clsx';
 import { useAtomValue } from 'jotai';
 import { DiscIcon, ScrollTextIcon, WebcamIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 
-import { changeCapture } from '@/lib/capture-control.ts';
 import { subscribeLiveStatus } from '@/lib/live-status.ts';
 import { atxEnabledAtom, atxLocalChange } from '@/jotai/atx.ts';
-import { captureBusyAtom, captureReadyAtom, isHdmiEnabledAtom } from '@/jotai/screen.ts';
 import { Robot } from '@/components/icons/robot.tsx';
 import { Panel } from '@/components/ui/settings.tsx';
 import { Power } from '@/pages/desktop/menu/power';
@@ -52,32 +49,6 @@ function HostPowerStatus({ header = false }: { header?: boolean }) {
 export const HostState = () => {
   const atx = useAtomValue(atxEnabledAtom);
   return atx ? <HostPowerStatus header /> : null;
-};
-
-// The capture switch with its name beside it.
-export const CaptureSwitch = ({ className }: { className?: string }) => {
-  const { t } = useTranslation();
-  const enabled = useAtomValue(isHdmiEnabledAtom);
-  const ready = useAtomValue(captureReadyAtom);
-  const busy = useAtomValue(captureBusyAtom);
-  const [error, setError] = useState(false);
-  return (
-    <label className={clsx('flex cursor-pointer items-center gap-2 text-sm', className)}>
-      <span className={error ? 'text-danger' : undefined}>
-        {t(error ? 'capture.failed' : 'dashboard.capture')}
-      </span>
-      <Switch
-        size="small"
-        checked={enabled}
-        loading={busy}
-        disabled={!ready}
-        onChange={(next) => {
-          setError(false);
-          void changeCapture(next).catch(() => setError(true));
-        }}
-      />
-    </label>
-  );
 };
 
 const Line = ({ label, children }: { label: string; children: ReactNode }) => (

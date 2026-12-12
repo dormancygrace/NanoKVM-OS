@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
+import { Button } from 'antd';
 import { useAtomValue } from 'jotai';
-import { HeartIcon } from 'lucide-react';
+import { HeartIcon, ScaleIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { getInfo } from '@/api/vm';
@@ -13,7 +14,7 @@ import { Panel } from '@/components/ui/settings.tsx';
 import { Community } from './community';
 import { Credits } from './credits';
 
-export const About = () => {
+export const About = ({ onOpenLicenses }: { onOpenLicenses: () => void }) => {
   const { t } = useTranslation();
   const theme = useAtomValue(themeAtom);
   const [version, setVersion] = useState('');
@@ -47,6 +48,9 @@ export const About = () => {
         </p>
         <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
           <Credits />
+          <Button icon={<ScaleIcon size={16} />} onClick={onOpenLicenses}>
+            {t('settings.about.licenses.title')}
+          </Button>
           <a
             href="https://github.com/dormancygrace/NanoKVM-OS"
             target="_blank"

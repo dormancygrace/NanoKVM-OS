@@ -148,7 +148,8 @@ enum {
 	MMF_VIDEO_PATH_WATERMARK,
 };
 int mmf_video_path(void);
-/* A watermark drawn by the VPSS into every output: count blocks (at most
+/* The capture's watermark, drawn by the VPSS into every output of the HDMI
+ * capture (the camera chain has its own, mmf_camera_watermark_set): count blocks (at most
  * MMF_WATERMARK_BLOCKS), their ARGB8888 pixels one after another in argb and
  * four ints each in geometry: width and height for a picture ref_width wide
  * (scaled to each output), and the place as a fraction in thousandths of the
@@ -160,6 +161,13 @@ int mmf_video_path(void);
 int mmf_watermark_set(const uint32_t *argb, const int *geometry, int count, int ref_width, int margin);
 /* Watermark blocks missing on enabled outputs after the last attempt. */
 int mmf_watermark_missing(void);
+/* The camera chain's watermark, as mmf_watermark_set, on the chain's output
+ * only: set by itself, it does not change the capture's path. Set while the
+ * chain is open, the chain's stream is refused (-EPERM) until it is opened
+ * again. Returns the regions shown on the open chain (0 while it is closed). */
+int mmf_camera_watermark_set(const uint32_t *argb, const int *geometry, int count, int ref_width, int margin);
+/* Blocks of it missing on the open chain's output after the last attempt. */
+int mmf_camera_watermark_missing(void);
 // One picture of the screen scaled to width x height (even, 16..1920) as
 // 8-bit B, G and R planes (width*height each), the TPU models' input layout,
 // from VPSS channel 2. 0, -2 without a running capture, -3 when no picture
@@ -183,7 +191,7 @@ int mmf_venc_request_idr(int ch);
 
 /* The camera chain: JPEG pictures (baseline, 4:2:0, at most 2560x1440) of a
  * USB camera decoded by the JPEG unit, scaled to out_w x out_h, mirrored when
- * asked and watermarked (mmf_watermark_set) by VPSS, encoded to H.264 CBR at
+ * asked and watermarked (mmf_camera_watermark_set) by VPSS, encoded to H.264 CBR at
  * kbps and fps; one chain at a time. It holds the media system while open,
  * so the HDMI capture may start and stop meanwhile.
  * open: 0; -EINVAL for a picture or parameters the chain does not take,

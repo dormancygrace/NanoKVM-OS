@@ -2208,7 +2208,6 @@
       "lanAccessHint": "El cliente RustDesk puede conectarse por la dirección IP del dispositivo, sin servidor de ID. Las conexiones por dirección no están cifradas: úselo solo en una red de confianza. Desactivado: solo por ID.",
       "transmitAudio": "Transmitir sonido",
       "audioHint": "Activa el audio USB automáticamente. Selecciona NanoKVM como salida de sonido en el equipo conectado.",
-      "audioMuted": "La transmisión de sonido a través de RustDesk está desactivada.",
       "clients": "Máximo de espectadores",
       "explain": "Conecta un cliente de RustDesk a este ID para ver el HDMI y controlar el teclado y el ratón USB.",
       "video": "El vídeo usa automáticamente el códec seleccionado en la configuración de vídeo del NanoKVM. H.265 requiere compatibilidad del cliente. Vuelve a conectar tras cambiar el códec del dispositivo. Tomar el control desde el navegador libera la entrada de RustDesk.",
@@ -2216,7 +2215,6 @@
       "saved": "Configuración guardada",
       "passwordUpdated": "Contraseña actualizada",
       "id": "ID de RustDesk",
-      "source": "Código fuente y licencia",
       "passwordRequired": "Introduce una contraseña de 8 a 64 bytes",
       "sameServer": "Configura el mismo servidor de ID personalizado y la misma clave pública en el cliente de RustDesk."
     },

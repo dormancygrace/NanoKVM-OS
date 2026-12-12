@@ -145,15 +145,33 @@ export const Image = ({
     toggleModal(true);
   }
 
-  // Tabs for the drives the computer sees; a drive above the count stays
+  // The drives the computer sees: a drive above the configured count stays
   // while it holds a medium, and an upgraded device keeps its four drives
   // until USB restarts. Drive 1 always has one.
-  const shownDrives = (status?.drives ?? ['']).flatMap((_, slot) =>
+  const presentDrives = (status?.drives ?? ['']).flatMap((_, slot) =>
     slot === 0 || status?.available[slot] ? [slot] : []
   );
-  // Add and remove act on the last visible slot, even after a configuration change.
+  const present = presentDrives[presentDrives.length - 1] + 1;
+  // Tabs are for the configured drives, and for one above them that holds a
+  // medium. Without the count (not an administrator, an older server): all
+  // the computer sees.
+  const shownDrives = presentDrives.filter(
+    (slot) =>
+      imageDrives === null || slot < imageDrives || !!status?.drives[slot] || mountedDrives[slot]
+  );
+  // Empty drives the computer still sees above the count: they go when USB
+  // restarts with the count, which is offered instead of add and remove.
+  const leftover =
+    imageDrives !== null && !!status?.presented && present > imageDrives ? present : null;
+  // Add and remove act on the last drive the computer sees.
   const driveTotal =
-    imageDrives !== null && status?.presented ? shownDrives[shownDrives.length - 1] + 1 : null;
+    imageDrives !== null && status?.presented && leftover === null ? present : null;
+  // The selected drive is one with a tab.
+  const shownKey = shownDrives.join();
+  useEffect(() => {
+    const shown = shownKey.split(',').map(Number);
+    setDrive((current) => (shown.includes(current) ? current : shown[0]));
+  }, [shownKey]);
   const canAddDrive = driveTotal !== null && driveTotal < 4 && !changingDrives;
   const canRemoveDrive =
     driveTotal !== null &&
@@ -237,6 +255,18 @@ export const Image = ({
             }))}
           />
         )}
+        {leftover !== null && !changingDrives && (
+          <Button
+            size="small"
+            className="ml-auto"
+            title={t('image.leftoverDrives', { count: leftover })}
+            onClick={() =>
+              setDriveChange({ from: leftover, count: imageDrives!, expected: imageDrives! })
+            }
+          >
+            {t('image.dropLeftoverDrives', { count: leftover - imageDrives! })}
+          </Button>
+        )}
         {canAddDrive && (
           <Button
             type="text"
@@ -276,9 +306,11 @@ export const Image = ({
   const driveCount = (
     <Modal
       title={
-        driveChange !== null && driveChange.count < driveChange.from
-          ? t('image.removeDriveTitle', { number: driveChange.from })
-          : t('image.addDriveTitle')
+        driveChange !== null && driveChange.count === driveChange.expected
+          ? t('image.dropLeftoverTitle')
+          : driveChange !== null && driveChange.count < driveChange.from
+            ? t('image.removeDriveTitle', { number: driveChange.from })
+            : t('image.addDriveTitle')
       }
       open={driveChange !== null}
       okText={t('image.okBtn')}
@@ -287,6 +319,9 @@ export const Image = ({
       onOk={() => void changeDrives()}
       onCancel={() => setDriveChange(null)}
     >
+      {driveChange !== null && driveChange.count === driveChange.expected && (
+        <p>{t('image.leftoverDrives', { count: driveChange.from })}</p>
+      )}
       <p>{t('image.driveReconnect')}</p>
       {driveChange !== null && driveChange.count > driveChange.from && (
         <p>{t('image.addDriveHint')}</p>

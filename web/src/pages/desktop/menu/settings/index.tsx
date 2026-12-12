@@ -604,13 +604,19 @@ export const Settings = ({
     }
 
     if (isSettingsGroup(tab)) {
-      // A group with a page of its own opens it, and folds only from there.
-      const own = settingsGroupPage(tab);
-      if (!own || currentTab === own) {
-        toggleGroup(tab);
+      // A group opens with a page: its own (the VPN list), or its first one.
+      // A group with its own page folds only from that page, the others
+      // whenever they are open.
+      const group = tab;
+      const own = settingsGroupPage(group);
+      const first =
+        own ?? tabs.find((item) => !item.hidden && settingsGroupOf(item.id) === group)?.id;
+      const folds = expandedGroups.has(group) && (!own || currentTab === own);
+      if (folds || !first) {
+        toggleGroup(group);
         return;
       }
-      tab = own;
+      tab = first;
     }
     // An unknown or no longer available tab falls back to the dashboard
     // instead of rendering an empty page.

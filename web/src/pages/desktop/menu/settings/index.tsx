@@ -472,7 +472,6 @@ export const Settings = ({
         'ai-agent': <AgentSettingsPage onOpenChat={openChat} />,
         'ai-mcp': <MCP />,
         'ai-tools': <AIToolsSettingsPage />,
-        software: null,
         'software-packages': <Software />
       }
     : {};

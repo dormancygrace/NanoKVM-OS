@@ -9,8 +9,7 @@ export const settingsGroups = [
   'vpn',
   'services',
   'system',
-  'ai',
-  'software'
+  'ai'
 ] as const;
 export type SettingsGroup = (typeof settingsGroups)[number];
 
@@ -61,6 +60,9 @@ const aliases: Record<string, string> = {
   'network-openvpn': 'vpn-openvpn',
   // HTTPS, its certificate and SSH moved to System > Security.
   security: 'system-security',
+  // Software was a group with one page: the packages are an entry of the
+  // navigation themselves (the page keeps its id).
+  software: 'software-packages',
   extensions: 'software-packages',
   // Links to the Add-ons page: its packages are part of the OS or installed
   // from the pages that use them.

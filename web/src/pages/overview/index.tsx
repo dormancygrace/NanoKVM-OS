@@ -1,12 +1,20 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/contexts/auth.ts';
-import { Button } from 'antd';
+import { Button, Spin, Tooltip } from 'antd';
 import clsx from 'clsx';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
-import { ArrowLeftIcon, LayoutDashboardIcon, MonitorIcon, SettingsIcon } from 'lucide-react';
+import {
+  ArrowLeftIcon,
+  ArrowUpRightIcon,
+  LayoutDashboardIcon,
+  MaximizeIcon,
+  MonitorIcon,
+  SettingsIcon
+} from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
   Link,
+  Navigate,
   useBlocker,
   useLocation,
   useMatch,
@@ -23,6 +31,7 @@ import { useMediaQuery } from '@/hooks/useMediaQuery.ts';
 import { useScenarios, type Scenarios } from '@/hooks/useScenarios.ts';
 import { Head } from '@/components/head.tsx';
 import { ThemeToggle } from '@/components/theme-toggle.tsx';
+import { toggleFullscreen, useFullscreen } from '@/pages/desktop/menu/fullscreen/state.ts';
 import { Power } from '@/pages/desktop/menu/power';
 import { Settings, type SettingsFrame } from '@/pages/desktop/menu/settings';
 import { Dashboard } from '@/pages/desktop/menu/settings/dashboard';
@@ -40,7 +49,31 @@ import { ScreenPreview } from './screen-preview.tsx';
 import { SearchField, SearchResults, SettingsHome } from './settings-home.tsx';
 import { Sidebar } from './sidebar.tsx';
 
-type View = 'overview' | 'status' | 'settings';
+// The remote screen and the assistant come with their own chunks: the pages
+// around them do not wait for the video player.
+const Desktop = lazy(() =>
+  import('@/pages/desktop').then((module) => ({ default: module.Desktop }))
+);
+const AgentPage = lazy(() =>
+  import('@/pages/agent').then((module) => ({ default: module.AgentPage }))
+);
+
+type View = 'overview' | 'status' | 'settings' | 'screen' | 'agent';
+
+const collapsedKey = 'nano-kvm-navigation-collapsed';
+const readCollapsed = () => {
+  try {
+    return localStorage.getItem(collapsedKey) === '1';
+  } catch {
+    return false;
+  }
+};
+
+const Loading = () => (
+  <div className="flex h-full items-center justify-center">
+    <Spin size="large" />
+  </div>
+);
 
 // The state of the device and of the host. Beside the navigation it is one
 // page. Where the navigation is at the bottom it is two: the host and what is
@@ -95,10 +128,16 @@ const Overview = ({
   );
 };
 
-// Every page but the remote screen: beside the navigation on a wide window,
-// between a title and three tabs on a narrow one. The settings hand over
-// their entries and the open page (frame); tab is the settings page in the
-// address.
+// Every page: beside the navigation on a wide window, between a title and
+// three tabs on a narrow one. The settings hand over their entries and the
+// open page (frame); tab is the settings page in the address.
+//
+// The remote screen and the assistant are pages among the others, in the
+// same place. They take the whole window where it has no navigation beside
+// the page (a narrow one), in a window of their own (?popout=1, opened by
+// the button in the title) and, the screen, in full screen. The elements
+// around the page come and go; the page itself stays mounted through it: a
+// video session is not started again for a change of its frame.
 const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
   const { t } = useTranslation();
   const { account } = useAuth();
@@ -118,7 +157,36 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
     ? 'settings'
     : pathname === '/status'
       ? 'status'
-      : 'overview';
+      : pathname === '/screen'
+        ? 'screen'
+        : pathname === '/agent'
+          ? 'agent'
+          : 'overview';
+  // a page that fills its frame and does not scroll
+  const tool = view === 'screen' || view === 'agent';
+  const fullscreen = useFullscreen();
+  const alone =
+    tool && (!wide || params.get('popout') === '1' || (view === 'screen' && fullscreen));
+  const [collapsed, setCollapsed] = useState(readCollapsed);
+  const toggleCollapsed = () => {
+    const next = !collapsed;
+    setCollapsed(next);
+    try {
+      localStorage.setItem(collapsedKey, next ? '1' : '0');
+    } catch {
+      /* collapsed until the page is opened again */
+    }
+  };
+  // The page in a window of its own; this one goes back to the overview, so
+  // that the device does not serve the same screen twice.
+  const popOut = () => {
+    const opened = window.open(
+      `${window.location.pathname}${window.location.search}#${pathname}?popout=1`,
+      `nanokvm${pathname.replace('/', '-')}`,
+      'popup,width=1280,height=800'
+    );
+    if (opened) navigate('/overview');
+  };
   const locked = frame.locked;
   const way = wayOf(locked);
   // a settings page is open
@@ -170,9 +238,13 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
         : group
           ? frame.title(group)
           : t('settings.title')
-      : view === 'status' && !wide
-        ? t('overview.status')
-        : t('overview.title');
+      : view === 'screen'
+        ? t('overview.screen.title')
+        : view === 'agent'
+          ? t('picoclaw.title')
+          : view === 'status' && !wide
+            ? t('overview.status')
+            : t('overview.title');
 
   const backButton = back && (
     <Button
@@ -190,6 +262,18 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
     { to: '/settings', view: 'settings', icon: SettingsIcon, title: t('settings.title') }
   ];
 
+  // The assistant is an administrator's.
+  if (view === 'agent' && !admin) return <Navigate to="/overview" replace />;
+
+  const titleButton = (label: string, icon: typeof MonitorIcon, onClick: () => void) => {
+    const Icon = icon;
+    return (
+      <Tooltip title={label}>
+        <Button type="text" aria-label={label} icon={<Icon size={18} />} onClick={onClick} />
+      </Tooltip>
+    );
+  };
+
   return (
     <div
       className={clsx(
@@ -198,13 +282,15 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
         wide ? 'flex-row' : 'flex-col'
       )}
     >
-      <Head title={view === 'settings' ? t('settings.title') : t('overview.title')} />
-      {wide ? (
+      {!tool && <Head title={view === 'settings' ? t('settings.title') : t('overview.title')} />}
+      {alone ? null : wide ? (
         <Sidebar
           key="navigation"
           frame={frame}
           active={active}
-          overview={view !== 'settings'}
+          view={view}
+          collapsed={collapsed}
+          onCollapse={toggleCollapsed}
           admin={admin}
           scenarios={scenarios}
           query={query}
@@ -227,14 +313,21 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
         </header>
       )}
       <div key="page" className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {wide && (
+        {wide && !alone && (
           <header className="border-line bg-panel flex h-14 shrink-0 items-center gap-4 border-b px-6">
             {backButton}
             <h1 className="text-fg-strong m-0 min-w-0 flex-1 truncate text-lg font-semibold">
               {title}
             </h1>
             <HostState />
-            {atx && (
+            {tool && (
+              <span className="flex items-center gap-1">
+                {view === 'screen' &&
+                  titleButton(t('fullscreen.toggle'), MaximizeIcon, toggleFullscreen)}
+                {titleButton(t('overview.popOut'), ArrowUpRightIcon, popOut)}
+              </span>
+            )}
+            {atx && view !== 'screen' && (
               <Power
                 label
                 placement="bottomRight"
@@ -243,8 +336,20 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
             )}
           </header>
         )}
-        <main ref={scroll} className="min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
-          {view !== 'settings' && (
+        <main
+          ref={scroll}
+          className={clsx(
+            'min-h-0 flex-1',
+            // a page that fills its frame
+            tool ? 'overflow-hidden' : 'overflow-y-auto p-4 md:p-6'
+          )}
+        >
+          {tool && (
+            <Suspense fallback={<Loading />}>
+              {view === 'screen' ? <Desktop /> : <AgentPage alone={alone} />}
+            </Suspense>
+          )}
+          {(view === 'overview' || view === 'status') && (
             <Overview
               wide={wide}
               view={view}
@@ -276,7 +381,7 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
           )}
         </main>
       </div>
-      {!wide && (
+      {!wide && !alone && (
         <nav
           aria-label={t('overview.navigation')}
           className="border-line bg-panel flex shrink-0 border-t pb-[env(safe-area-inset-bottom)]"
@@ -300,7 +405,7 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
       )}
       {/* Out of the way of the controls: the lower corner. A narrow window has
           none: the theme is in Settings > Appearance. */}
-      {wide && (
+      {wide && !tool && (
         <div className="fixed right-4 bottom-4 z-10">
           <ThemeToggle />
         </div>
@@ -309,9 +414,9 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
   );
 };
 
-// The pages of a device that is managed more than it is watched: the
-// overview and the settings, around one navigation. They take no part in the
-// video: no stream, no input.
+// The pages of the device around one navigation: the overview, the settings,
+// the remote screen and the assistant. Only the remote screen takes part in
+// the video.
 export const Console = () => {
   const navigate = useNavigate();
   const tab = useMatch('/settings/:tab')?.params.tab;
@@ -341,14 +446,15 @@ export const Console = () => {
   // A link to a settings page from anywhere (a panel, a notice) opens it as a
   // page here; over the remote screen the same request opens the dialog.
   // While the page is locked the request waits, as it does for the dialog.
+  const { pathname } = useLocation();
+  const onScreen = pathname === '/screen';
   useEffect(() => {
-    if (!request || locked) return;
+    if (!request || locked || onScreen) return;
     setRequest(null);
     navigate(settingsPath(resolveSettingsTab(request)));
-  }, [request, locked, setRequest, navigate]);
+  }, [request, locked, onScreen, setRequest, navigate]);
 
   // A page opened from the overview or the status remembers it, for Back.
-  const { pathname } = useLocation();
   const outside = pathname.startsWith('/settings') ? undefined : pathname;
   // An address that names a group with no page of its own (Services,
   // Software) is the list of its pages.

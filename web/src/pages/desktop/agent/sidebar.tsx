@@ -25,12 +25,16 @@ import { useSidebar } from './use-sidebar.ts';
 // closes (no props). On its own page (pages/agent) the page says where its two
 // ways out lead: onClose, and onOpenScreen to the remote screen, which is
 // given what the navigation there must carry for the conversation to go on.
+// page without onClose: the page is among the others, beside the navigation,
+// which is the way out and names it.
 export const Sidebar = ({
   onClose,
-  onOpenScreen
+  onOpenScreen,
+  page = onClose !== undefined
 }: {
   onClose?: () => void;
   onOpenScreen?: (carry?: Handoff) => void;
+  page?: boolean;
 } = {}) => {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -223,12 +227,12 @@ export const Sidebar = ({
         installed={runtimeStatus?.installed}
         actionDisabled={actionBusy}
         runtimeReady={runtimeStatus?.ready}
-        onClose={handleCloseSidebar}
-        standalone={onClose !== undefined}
+        onClose={page && !onClose ? undefined : handleCloseSidebar}
+        standalone={page}
         moveDisabled={runState === 'busy'}
         onOpenScreen={onOpenScreen && (() => move(onOpenScreen))}
         onOpenPage={
-          onClose
+          page
             ? undefined
             : () =>
                 move((carry) => {

@@ -11,17 +11,29 @@ use. It shows the state of the device, and the remote screen is one click away.
 
 ## The pages around it
 
-Every page but the remote screen has the same navigation.
+Every page has the same navigation, the remote console and the assistant
+included: on a wide window they open in the page's place beside it, as the
+other pages do.
 
 On a wide window it is at the left:
 
-- **Overview** and **Remote console**;
+- **Overview**, **Remote console** and the **assistant** (an administrator's);
 - **Terminal** (an administrator's), **Images** (with the virtual disk in the
   USB composition) and **Event log**, a shortcut to System > Event log;
 - every group and page of the settings as one tree;
 - above them a search field: it finds the settings pages by their name or the
   name of their group;
 - **Reboot** and **Sign out** at the bottom.
+
+The button beside the name of the device folds the navigation into a strip of
+icons, which leaves the page the width; the browser remembers it.
+
+The title line of the remote console has two buttons: **Full screen**, where
+the console takes the whole screen and the navigation goes, and **Open in a
+separate window**, which opens the console alone in a window of its own
+(`/#/screen?popout=1`) and takes this one back to the overview, so that the
+device does not serve the same screen twice. The assistant has the second
+button. On a narrow window both take the whole window, as before.
 
 The line above the page has its name, the state of the computer's power LED
 and the **Power** button (both with ATX power control), and the **Capture**
@@ -91,7 +103,8 @@ scaler channel of its own, set up for the one picture: the outputs the video
 reads and its encoder are not touched. A picture that could not be renewed
 (the device does not answer) is marked as possibly out of date.
 
-From the remote screen, the **Overview** button of the menu bar leads back.
+From the remote screen, the navigation or the **Overview** button of the menu
+bar leads back.
 
 ## Settings as pages
 

@@ -27,13 +27,18 @@ export function useMenuBounds(
     if (!nodeRef.current) return;
 
     const elementRect = nodeRef.current.getBoundingClientRect();
-    const width = (window.innerWidth - elementRect.width) / 2;
+    // The bar is placed in the frame of the remote screen: the window, or
+    // the page's place beside the navigation (pages/overview).
+    const frame = nodeRef.current.offsetParent?.getBoundingClientRect();
+    const frameWidth = frame?.width ?? window.innerWidth;
+    const frameHeight = frame?.height ?? window.innerHeight;
+    const width = (frameWidth - elementRect.width) / 2;
 
     setMenuBounds({
       left: -width,
       top: -10,
       right: width,
-      bottom: window.innerHeight - elementRect.height - 10
+      bottom: frameHeight - elementRect.height - 10
     });
   }, [nodeRef]);
 

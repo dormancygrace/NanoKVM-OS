@@ -421,7 +421,9 @@ export const Menu = () => {
       <div
         ref={nodeRef}
         className={clsx(
-          'pointer-events-none fixed top-[10px] left-1/2 z-1000 w-max max-w-[calc(100vw-16px)] transition-opacity duration-300',
+          // Placed in the frame of the remote screen (pages/desktop): the
+          // window, or the page's place beside the navigation.
+          'pointer-events-none absolute top-[10px] left-1/2 z-1000 w-max max-w-[calc(100%-16px)] transition-opacity duration-300',
           isInitialized ? 'opacity-100' : 'opacity-0'
         )}
       >

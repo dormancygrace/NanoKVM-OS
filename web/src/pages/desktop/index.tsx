@@ -442,7 +442,10 @@ export const Desktop = () => {
   }
 
   return (
-    <div className="box-border h-dvh w-full overflow-hidden bg-black" style={phoneBarRoom}>
+    <div
+      className="relative box-border h-full w-full overflow-hidden bg-black"
+      style={phoneBarRoom}
+    >
       <Head title={t('head.desktop')} />
       {notifierHolder}
       {admin && <BrowserPrinter />}

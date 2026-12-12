@@ -43,7 +43,7 @@ export const ControlNotice = () => {
   if (!input.available || enabled || connection !== 'connected') return null;
   return (
     <div
-      className="fixed top-3 left-1/2 -translate-x-1/2"
+      className="absolute top-3 left-1/2 -translate-x-1/2"
       style={{ zIndex: layer.controlNotice }}
       role="status"
     >

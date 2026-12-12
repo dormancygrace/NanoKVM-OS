@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Spin } from 'antd';
 import { useAtom } from 'jotai';
 import { Navigate } from 'react-router-dom';
@@ -8,24 +8,22 @@ import type { LiveStatus } from '@/lib/live-poll.ts';
 import type { Branding } from '@/jotai/branding';
 import { brandingAtom } from '@/jotai/branding';
 
-const Desktop = lazy(() => import('../desktop').then((module) => ({ default: module.Desktop })));
-
 const Loading = () => (
   <div className="flex h-screen items-center justify-center">
     <Spin size="large" />
   </div>
 );
 
-// What opens after the sign-in is a setting of the device. The remote screen
-// is not mounted before the answer: it would start a video session only to
-// drop it. A device that does not answer opens the screen, as it always did.
+// What opens after the sign-in is a setting of the device: this leads to the
+// overview or to the remote screen. The remote screen is not opened before
+// the answer: it would start a video session only to drop it. A device that
+// does not answer opens the screen, as it always did.
 // Set to choose by itself, it opens the overview while the capture is off:
 // there is no screen to show then.
 export const Home = () => {
   const [branding, setBranding] = useAtom(brandingAtom);
   const [failed, setFailed] = useState(false);
-  // Select a destination once per visit. Editing the preference in Settings
-  // must not unmount an active console or interrupt its recorder.
+  // Select a destination once per visit.
   const [startPage, setStartPage] = useState(branding.startPage);
   const known = startPage !== undefined;
   const auto = startPage === 'auto';
@@ -67,9 +65,5 @@ export const Home = () => {
   if (auto && capture === undefined) return <Loading />;
   if (startPage === 'overview' || (auto && capture === false))
     return <Navigate to="/overview" replace />;
-  return (
-    <Suspense fallback={<Loading />}>
-      <Desktop />
-    </Suspense>
-  );
+  return <Navigate to="/screen" replace />;
 };

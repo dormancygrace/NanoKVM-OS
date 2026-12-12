@@ -1047,7 +1047,11 @@
     "sessionCloseConfirm": "End this shell and the programs running in it?",
     "changePort": "Change port",
     "sessionsShort": "Sessions: {{count}}",
-    "choose": "Choose what to open"
+    "choose": "Choose what to open",
+    "passwordNeeded": "The terminal needs your password.",
+    "passwordRetry": "Try again",
+    "noSessions": "No shell is running.",
+    "sessionsNone": "Sessions"
   },
   "wol": {
     "title": "Wake-on-LAN",

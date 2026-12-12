@@ -979,7 +979,11 @@
     "sessionCloseConfirm": "Завершить эту оболочку и запущенные в ней программы?",
     "changePort": "Сменить порт",
     "sessionsShort": "Сеансы: {{count}}",
-    "choose": "Выберите, что открыть"
+    "choose": "Выберите, что открыть",
+    "passwordNeeded": "Терминалу нужен ваш пароль.",
+    "passwordRetry": "Повторить",
+    "noSessions": "Нет запущенных оболочек.",
+    "sessionsNone": "Сеансы"
   },
   "wol": {
     "title": "Wake-on-LAN",

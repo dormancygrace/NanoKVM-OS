@@ -33,6 +33,8 @@ export const Terminal = ({ alone = true }: { alone?: boolean }) => <TerminalPage
 const Confirmed = ({ children }: { children: ReactNode }) => {
   const { t } = useTranslation();
   const [state, setState] = useState<'checking' | 'ready' | 'declined'>('checking');
+  // asked again after a refusal
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -46,13 +48,21 @@ const Confirmed = ({ children }: { children: ReactNode }) => {
     return () => {
       active = false;
     };
-  }, []);
+  }, [attempt]);
 
   if (state === 'ready') return children;
   return (
     state === 'declined' && (
-      <div className="text-fg-muted flex h-full w-full items-center justify-center p-4 text-sm">
-        {t('recheck.declined')}
+      <div className="text-fg-muted flex h-full w-full flex-col items-center justify-center gap-3 p-4 text-sm">
+        {t('terminal.passwordNeeded')}
+        <Button
+          onClick={() => {
+            setState('checking');
+            setAttempt(attempt + 1);
+          }}
+        >
+          {t('terminal.passwordRetry')}
+        </Button>
       </div>
     )
   );
@@ -82,6 +92,13 @@ const TerminalPage = ({ alone }: { alone: boolean }) => {
   const [started, setStarted] = useState(
     () => serial !== '' || readShellSession() !== '' || params.get('popout') === '1'
   );
+  // The list of the running shells is read when the page opens and when it
+  // is opened; a shell this page starts is in it a moment later.
+  useEffect(() => {
+    if (!started) return;
+    const timer = window.setTimeout(() => void refresh(), 2000);
+    return () => window.clearTimeout(timer);
+  }, [started, serial, refresh]);
   const port = new URLSearchParams(serial).get('port');
   const tab = asking ? 'serial' : !port ? 'shell' : port === usbPort ? 'usb' : 'serial';
 
@@ -139,7 +156,7 @@ const TerminalPage = ({ alone }: { alone: boolean }) => {
             </Button>
           </>
         )}
-        {(started || asking) && sessions.length > 0 && (
+        {(started || asking) && (
           <Popover
             trigger="click"
             placement="bottomRight"
@@ -148,6 +165,9 @@ const TerminalPage = ({ alone }: { alone: boolean }) => {
             }}
             content={
               <div className="max-w-[min(360px,calc(100vw-3rem))] min-w-[240px]">
+                {sessions.length === 0 && (
+                  <div className="text-fg-muted px-2 py-1 text-sm">{t('terminal.noSessions')}</div>
+                )}
                 <Sessions
                   divider={false}
                   sessions={sessions}
@@ -158,7 +178,9 @@ const TerminalPage = ({ alone }: { alone: boolean }) => {
             }
           >
             <Button type="text" className="ml-auto" icon={<ListIcon size={16} />}>
-              {t('terminal.sessionsShort', { count: sessions.length })}
+              {sessions.length > 0
+                ? t('terminal.sessionsShort', { count: sessions.length })
+                : t('terminal.sessionsNone')}
             </Button>
           </Popover>
         )}
@@ -169,8 +191,9 @@ const TerminalPage = ({ alone }: { alone: boolean }) => {
             <SerialForm onSubmit={attach} />
           </div>
         ) : started ? (
-          <Confirmed>
-            <TerminalSession key={serial} query={serial} />
+          // (asked for each terminal: a refusal for one does not stand for the next)
+          <Confirmed key={serial}>
+            <TerminalSession query={serial} />
           </Confirmed>
         ) : (
           <div className="mx-auto flex max-w-[420px] flex-col gap-2 p-6">

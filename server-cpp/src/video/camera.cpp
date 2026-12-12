@@ -734,7 +734,7 @@ const char *const shot_needs_mjpeg =
 std::string snapshot_unavailable()
 {
 	if (!find_device()) return "no camera";
-	if (!watermark::active() && engine.capture && !engine.capture->chain && engine.capture->format.codec == "h264")
+	if (!watermark::camera_active() && engine.capture && !engine.capture->chain && engine.capture->format.codec == "h264")
 		return shot_needs_mjpeg;
 	return {};
 }
@@ -1224,8 +1224,8 @@ void feed_sinks(const unsigned char *p, std::size_t n, std::int64_t us, const Un
 // has it), the camera's own while none is. Otherwise it restarts and the pages read the format again. Loop thread.
 bool mode_holds()
 {
-	bool chain = watermark::active();
-	if (engine.capture && engine.capture->chain == chain && !(chain && watermark::unapplied())) return true;
+	bool chain = watermark::camera_active();
+	if (engine.capture && engine.capture->chain == chain && !(chain && watermark::camera_unapplied())) return true;
 	format_revision++;
 	halt();
 	start();
@@ -1312,7 +1312,7 @@ void shot_taken(std::uint64_t generation, int r, std::string jpeg)
 	auto batch = std::move(engine.shot_batch);
 	engine.shot_batch.clear();
 	if (r == IMG_NOT_EXIST || r == KVMV_CAMERA_NO_WATERMARK) return;
-	if (watermark::changes() != engine.shot_changes || !mode_holds()) return;
+	if (watermark::camera_changes() != engine.shot_changes || !mode_holds()) return;
 	if (r == 0)
 		if (auto p = picture_of(std::move(jpeg), true)) return resolve_shots(*p, {}, &batch);
 	resolve_shots({}, "the hardware JPEG encoder gave no picture (" + std::to_string(r) + ")", &batch);
@@ -1367,7 +1367,7 @@ void readable()
 {
 	// A change of the watermark is applied on another thread (the count is odd meanwhile): what is read from here on
 	// answers a waiting picture only if none began or ended since.
-	std::uint64_t watermark_changes = watermark::changes();
+	std::uint64_t watermark_changes = watermark::camera_changes();
 	if (!engine.capture || !mode_holds()) return;
 	Capture &c = *engine.capture;
 	bool h264 = c.format.codec == "h264";
@@ -1411,7 +1411,7 @@ void readable()
 		if (!c.pipe) return;
 		// A picture waits for the chain's JPEG: the camera's own picture has no watermark.
 		if (!shots.empty() && settled && !engine.shot_asked && watermark_changes % 2 == 0 &&
-		    watermark::changes() == watermark_changes) {
+		    watermark::camera_changes() == watermark_changes) {
 			// For the oldest waiting picture and those of its quality; the others get the next JPEG.
 			engine.shot_asked = true;
 			engine.shot_batch.clear();
@@ -1426,7 +1426,7 @@ void readable()
 	// The camera's own picture has no watermark: it answers only while none is on and none is being put on. Else the
 	// pictures keep waiting (the capture restarts through the chain).
 	if (!shots.empty() && settled && jpeg_complete(latest) && watermark_changes % 2 == 0 &&
-	    watermark::changes() == watermark_changes && !watermark::active())
+	    watermark::camera_changes() == watermark_changes && !watermark::camera_active())
 		if (auto p = picture_of(latest, false)) resolve_shots(*p, {});
 	for (const auto &client : clients)
 		if (!client->gone()) client->offer(latest);
@@ -1513,8 +1513,8 @@ void start()
 	}
 	// With the watermark on, the camera's pictures leave only through the chain, and only once the native library has
 	// the watermark.
-	bool chain = watermark::active();
-	if (chain && watermark::unapplied()) {
+	bool chain = watermark::camera_active();
+	if (chain && watermark::camera_unapplied()) {
 		engine.error = "the watermark is not applied";
 		return drop_all();
 	}
@@ -1719,7 +1719,7 @@ std::optional<Details> details()
 	if (fd < 0) {
 		d.error = std::string("cannot open the camera: ") + std::strerror(errno);
 	} else {
-		d.watermark = watermark::active();
+		d.watermark = watermark::camera_active();
 		if (auto choice = choose(fd, wanted(), d.watermark)) {
 			d.format = choice->format;
 			d.formats = choice->sizes;
@@ -1769,7 +1769,7 @@ H264Check h264_check()
 {
 	auto device = find_device();
 	if (!device) return {"no camera", {}, false, {}};
-	bool chain = watermark::active();
+	bool chain = watermark::camera_active();
 	// A running capture answers, unless the watermark was turned on or off since (it restarts for the reader).
 	Format want = wanted();
 	std::string key = std::format("{}|{}|{}|{}x{}@{} {}", device->usb, device->name, chain, want.width, want.height, want.fps, want.codec);
@@ -1903,7 +1903,7 @@ void add_routes(http::Router &router)
 			s.formatRevision = format_revision.load();
 			s.streaming = engine.capture.has_value();
 			s.error = engine.error;
-			s.watermark = watermark::active();
+			s.watermark = watermark::camera_active();
 		}
 		api::ok(res, s);
 	}));
@@ -1915,7 +1915,7 @@ void add_routes(http::Router &router)
 	router.add("GET", "/api/camera/mjpeg", auth::guarded([](http::Request &req, http::Response &res) {
 		if (!find_device()) return api::err(res, -2, "no camera");
 		// A capture of the other codec keeps running for its viewers; one that starts for this page drops them.
-		if (watermark::active() || (engine.capture && sends_h264(*engine.capture)))
+		if (watermark::camera_active() || (engine.capture && sends_h264(*engine.capture)))
 			return api::err(res, -4, "the camera sends H.264");
 		auto client = std::make_shared<Client>();
 		client->stream = std::make_shared<http::Stream>();
@@ -1943,7 +1943,7 @@ void add_routes(http::Router &router)
 			res.text(409, "no camera");
 			return nullptr;
 		}
-		if (!watermark::active() && engine.capture && !sends_h264(*engine.capture)) {
+		if (!watermark::camera_active() && engine.capture && !sends_h264(*engine.capture)) {
 			res.text(409, "the camera sends MJPEG");
 			return nullptr;
 		}

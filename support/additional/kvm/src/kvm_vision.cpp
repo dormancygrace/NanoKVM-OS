@@ -1500,6 +1500,20 @@ int kvmv_watermark_missing(void)
     return mmf_watermark_missing();
 }
 
+// Under vi_mutex as well: the chain opens and closes under it.
+int kvmv_set_camera_watermark(const uint32_t *argb, const int *geometry, int count, int ref_width, int margin)
+{
+    pthread_mutex_lock(&vi_mutex);
+    const int result = mmf_camera_watermark_set(argb, geometry, count, ref_width, margin);
+    pthread_mutex_unlock(&vi_mutex);
+    return result;
+}
+
+int kvmv_camera_watermark_missing(void)
+{
+    return mmf_camera_watermark_missing();
+}
+
 static void apply_capture_rate(void)
 {
     static uint64_t last_ms = 0;

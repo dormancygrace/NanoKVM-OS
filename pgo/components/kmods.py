@@ -50,7 +50,7 @@ MEASURED = ['system', 'irq', 'softirq', 'kthread:aicwf_bustx', 'kthread:aicwf_bu
             'NanoKVM-Server']
 # The modules and their /proc directories, by part.
 MODULES = {'aic8800': ('aic8800_bsp', 'aic8800_fdrv'), 'ovpn': ('ovpn',), 'uvc': ('usb_f_uvc',), 'uvcvideo': ('uvcvideo',)}
-STATE = server.STATE + ['/etc/kvm/camera_format', '/etc/kvm/watermark.json']
+STATE = server.STATE + ['/etc/kvm/camera_format', '/etc/kvm/camera_watermark.json']
 RELOAD = Path(__file__).resolve().parent.parent / 'kmod' / 'wifi-reload.sh'
 UVC_RELOAD = Path(__file__).resolve().parent.parent / 'kmod' / 'uvc-reload.sh'
 UVCVIDEO_RELOAD = Path(__file__).resolve().parent.parent / 'kmod' / 'uvcvideo-reload.sh'
@@ -289,11 +289,11 @@ def openvpn_dco(c):
 
 
 def camera_direct(c):
-    """The camera's own pictures to the viewers: the watermark off (it would send the camera through the hardware's
+    """The camera's own pictures to the viewers: the camera's watermark off (it would send the camera through the hardware's
     H.264 chain; the file is put back at the end, STATE)."""
-    w = (c.bridge.run('api', method='GET', path='/api/vm/video/watermark') or {}).get('data') or {}
+    w = (c.bridge.run('api', method='GET', path='/api/camera/watermark') or {}).get('data') or {}
     if w.get('enabled'):
-        r = c.bridge.run('api', method='POST', path='/api/vm/video/watermark',
+        r = c.bridge.run('api', method='POST', path='/api/camera/watermark',
                          body={'enabled': False, 'margin': w.get('margin', 24), 'design': w.get('design', ''),
                                'blocks': [{'x': b['x'], 'y': b['y']} for b in w.get('blocks', [])]})
         if (r or {}).get('code', 0) != 0:

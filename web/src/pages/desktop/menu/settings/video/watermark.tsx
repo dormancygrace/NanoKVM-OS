@@ -17,6 +17,7 @@ import { useAtomValue } from 'jotai';
 import { PlusIcon, Trash2Icon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import { getCameraWatermark, setCameraWatermark } from '@/api/camera.ts';
 import { getScreen, getWatermark, setWatermark, type WatermarkState } from '@/api/vm';
 import { screenshotSourceAtom } from '@/jotai/screen.ts';
 import { Panel, PanelTitle, StatusBadge } from '@/components/ui/settings.tsx';
@@ -109,20 +110,29 @@ type Rendered = { url: string; canvas: HTMLCanvasElement; scaled: boolean } | nu
  * the device draws into every stream, screenshot and recording. Each block is
  * rendered here at the reference scale and sent as a PNG only when its picture
  * changed or its index did; places and the margin are applied by the device.
+ *
+ * camera: the USB camera's watermark instead, which is set by itself and
+ * drawn into the camera's picture only; its value is the size of that picture.
  */
-export const WatermarkPage = () => {
+export const WatermarkPage = ({ camera }: { camera?: { width: number; height: number } }) => {
   const { t } = useTranslation();
+  const forCamera = camera !== undefined;
   const tr = (key: string, options: Record<string, unknown> = {}) =>
     t(`videoSettings.watermark.${key}`, options);
+  const readSaved = forCamera ? getCameraWatermark : getWatermark;
+  const writeSaved = forCamera ? setCameraWatermark : setWatermark;
   const [saved, setSaved] = useState<WatermarkState>();
   const [savedLogos, setSavedLogos] = useState<(HTMLImageElement | null)[]>([]);
   const [loadFailed, setLoadFailed] = useState(false);
   const [draft, setDraft] = useState<Draft>();
   const [selected, setSelected] = useState(0);
   // The size of the current stream (else the input): the preview's shape.
-  const [picture, setPicture] = useState(DEFAULT_PICTURE);
-  // The stream playing behind the settings, and a still of it (object URL).
-  const source = useAtomValue(screenshotSourceAtom);
+  const [screen, setScreen] = useState(DEFAULT_PICTURE);
+  const picture = camera && camera.width > 0 && camera.height > 0 ? camera : screen;
+  // The stream playing behind the settings, and a still of it (object URL):
+  // the computer's screen, which is no background for the camera's watermark.
+  const screenSource = useAtomValue(screenshotSourceAtom);
+  const source = forCamera ? null : screenSource;
   const [still, setStill] = useState<string>();
   const [busy, setBusy] = useState(false);
   const file = useRef<HTMLInputElement>(null);
@@ -143,7 +153,7 @@ export const WatermarkPage = () => {
   const load = useCallback(
     async (logos: (HTMLImageElement | null)[] = []) => {
       try {
-        const rsp = await getWatermark();
+        const rsp = await readSaved();
         if (rsp.code !== 0) throw new Error(rsp.msg);
         setLoadFailed(false);
         accept(rsp.data, logos);
@@ -151,7 +161,7 @@ export const WatermarkPage = () => {
         setLoadFailed(true);
       }
     },
-    [accept]
+    [accept, readSaved]
   );
 
   useEffect(() => {
@@ -159,6 +169,7 @@ export const WatermarkPage = () => {
   }, [load]);
 
   useEffect(() => {
+    if (forCamera) return;
     void getScreen()
       .then((rsp) => {
         if (rsp.code !== 0) return;
@@ -168,10 +179,10 @@ export const WatermarkPage = () => {
           [s.outputWidth, s.outputHeight],
           [s.inputWidth, s.inputHeight]
         ].find(([w, h]) => w > 0 && h > 0);
-        if (size) setPicture({ width: size[0], height: size[1] });
+        if (size) setScreen({ width: size[0], height: size[1] });
       })
       .catch(() => undefined);
-  }, []);
+  }, [forCamera]);
 
   // A still of the stream behind the settings, as the preview's background:
   // taken when the page opens with the watermark on, when it is turned on and
@@ -404,7 +415,7 @@ export const WatermarkPage = () => {
               })
             )
           };
-      const rsp = await setWatermark(body);
+      const rsp = await writeSaved(body);
       if (rsp.code === 0) {
         accept(rsp.data, logos);
         message.success(tr('applied'));
@@ -440,7 +451,9 @@ export const WatermarkPage = () => {
 
   return (
     <div className="space-y-6 pb-6">
-      <p className="text-fg-muted m-0 text-sm">{tr('description')}</p>
+      <p className="text-fg-muted m-0 text-sm">
+        {forCamera ? t('camera.watermark.description') : tr('description')}
+      </p>
       <Panel className="space-y-4">
         <div className="flex items-center justify-between gap-3">
           <PanelTitle>{tr('title')}</PanelTitle>
@@ -460,7 +473,7 @@ export const WatermarkPage = () => {
             disabled={busy}
             onChange={(enabled) => setDraft({ ...draft, enabled })}
           />,
-          tr('note')
+          forCamera ? t('camera.watermark.note') : tr('note')
         )}
         {draft.enabled &&
           row(

@@ -36,16 +36,27 @@ constexpr std::size_t max_bytes = 256 << 10, max_total_bytes = 360 << 10, max_fi
 constexpr std::size_t max_request = max_total_bytes / 3 * 4 + (64 << 10);
 constexpr int max_margin = 200;
 constexpr std::size_t max_design = 8192;
-const char *const file = "/etc/kvm/watermark.json";
 const char *const rgn_device = "/dev/cvi-rgn";
 
-std::mutex mutex;  // the file and the native watermark
-std::atomic<bool> unapplied_flag{false};
-// apply() has run (a start without video runs none).
-std::atomic<bool> applied{false};
-// The saved watermark has blocks and is on; known once the file was read for it.
-std::atomic<bool> active_flag{false}, active_known{false};
-std::atomic<std::uint64_t> change_count{0};
+std::mutex mutex;  // the files and the native watermarks
+
+// One of the two watermarks: the HDMI capture's and the USB camera's. Each has its file, its place in the native
+// library and its state.
+struct Target {
+	const char *file;
+	const char *name;  // in the log
+	int (*set)(const std::uint32_t *argb, const int *geometry, int count, int ref_width, int margin);
+	int (*missing)();
+	std::atomic<bool> unapplied{false};
+	// apply() has run (a start without video runs none).
+	std::atomic<bool> applied{false};
+	// The saved watermark has blocks and is on; known once the file was read for it.
+	std::atomic<bool> active{false}, active_known{false};
+	std::atomic<std::uint64_t> changes{0};
+};
+Target hdmi{"/etc/kvm/watermark.json", "watermark", kvmv_set_watermark, kvmv_watermark_missing};
+Target camera{"/etc/kvm/camera_watermark.json", "camera watermark", kvmv_set_camera_watermark,
+              kvmv_camera_watermark_missing};
 
 struct Block {
 	int x = 0;
@@ -77,10 +88,41 @@ std::optional<std::string> validate(const Settings &s)
 	return std::nullopt;
 }
 
+bool write_synced(const std::string &path, const std::string &data);
+
+bool exists(const char *path)
+{
+	struct stat st{};
+	return ::stat(path, &st) == 0 || errno != ENOENT;
+}
+
+// The camera had the HDMI capture's watermark until it got its own: a device that has no file for the camera's gets
+// one, a copy of the capture's as it is now (with_default: or of no watermark, when the capture has none either), so
+// the camera's picture stays as it was and a later change of either leaves the other alone. False when the file is
+// still missing. mutex is held.
+bool give_camera_its_file_locked(bool with_default)
+{
+	if (exists(camera.file)) return true;
+	std::string raw;
+	bool copied = false;
+	if (std::ifstream f(hdmi.file, std::ios::binary); f) {
+		raw.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+		copied = true;
+	} else {
+		if (!with_default) return false;
+		raw = "{\"enabled\":false,\"margin\":24,\"design\":\"\",\"blocks\":[],\"pictures\":[]}\n";
+	}
+	if (!write_synced(camera.file, raw)) return false;
+	log::info("the camera's watermark starts as {}", copied ? "a copy of the capture's" : "none");
+	return true;
+}
+
 // The saved settings and each block's picture (empty where missing). mutex is held.
-std::pair<Settings, std::vector<std::string>> load_locked()
+std::pair<Settings, std::vector<std::string>> load_locked(Target &target)
 {
 	Settings defaults;
+	// Without a file of its own (it could not be written either) the camera's is the capture's, as before.
+	const char *file = &target == &camera && !give_camera_its_file_locked(false) ? hdmi.file : target.file;
 	std::ifstream f(file, std::ios::binary);
 	if (!f) return {defaults, {}};
 	std::string raw((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
@@ -151,12 +193,15 @@ bool write_synced(const std::string &path, const std::string &data)
 
 // Saves the settings and pictures: pictures[i] empty keeps block i's saved picture, which must exist. Error text, or
 // nullopt. The file is replaced in one rename.
-std::optional<std::string> save(const Settings &s, std::vector<std::optional<std::string>> pictures)
+std::optional<std::string> save(Target &target, const Settings &s, std::vector<std::optional<std::string>> pictures)
 {
 	if (auto e = validate(s)) return e;
 	if (pictures.size() != s.blocks.size()) return std::string("one picture entry per block");
 	std::lock_guard lock(mutex);
-	auto [_, saved] = load_locked();
+	// A change of the capture's watermark is not one of the camera's.
+	if (&target == &hdmi && !give_camera_its_file_locked(true))
+		return std::format("cannot keep the camera's watermark: {}", std::strerror(errno));
+	auto [_, saved] = load_locked(target);
 	std::vector<std::string> complete(pictures.size());
 	long area = 0;
 	std::size_t total = 0;
@@ -186,7 +231,7 @@ std::optional<std::string> save(const Settings &s, std::vector<std::optional<std
 	for (std::size_t i = 0; i < complete.size(); i++) raw += (i ? ",\"" : "\"") + base64::encode(complete[i]) + "\"";
 	raw += "]}\n";
 	if (raw.size() > max_file) return std::format("the watermark must be at most {} KiB", max_file >> 10);
-	if (!write_synced(file, raw)) return std::string(std::strerror(errno));
+	if (!write_synced(target.file, raw)) return std::string(std::strerror(errno));
 	return std::nullopt;
 }
 
@@ -203,18 +248,18 @@ std::optional<std::string> load_region_driver()
 }
 
 // Gives the saved watermark to the native library. Error text, or nullopt.
-std::optional<std::string> apply()
+std::optional<std::string> apply(Target &target)
 {
 	std::lock_guard lock(mutex);
 	// Until this succeeds the library may have another watermark than the saved one, or none.
-	unapplied_flag = true;
-	applied = true;
-	auto [s, pictures] = load_locked();
-	active_flag = s.enabled && !s.blocks.empty();
-	active_known = true;
+	target.unapplied = true;
+	target.applied = true;
+	auto [s, pictures] = load_locked(target);
+	target.active = s.enabled && !s.blocks.empty();
+	target.active_known = true;
 	if (!s.enabled || s.blocks.empty()) {
-		kvmv_set_watermark(nullptr, nullptr, 0, 0, 0);
-		unapplied_flag = false;
+		target.set(nullptr, nullptr, 0, 0, 0);
+		target.unapplied = false;
 		return std::nullopt;
 	}
 	std::vector<std::uint32_t> argb;
@@ -223,7 +268,7 @@ std::optional<std::string> apply()
 		std::string error;
 		auto picture = decode_block(pictures[i], error);
 		if (!picture) {
-			kvmv_set_watermark(nullptr, nullptr, 0, 0, 0);
+			target.set(nullptr, nullptr, 0, 0, 0);
 			return std::format("block {}: {}", i + 1, error);
 		}
 		// Straight (not premultiplied) alpha, as Go's NRGBA, packed 0xAARRGGBB.
@@ -233,22 +278,23 @@ std::optional<std::string> apply()
 		geometry.insert(geometry.end(), {picture->width, picture->height, s.blocks[i].x, s.blocks[i].y});
 	}
 	if (auto e = load_region_driver()) return e;
-	int shown = kvmv_set_watermark(argb.data(), geometry.data(), static_cast<int>(geometry.size() / 4), ref_width, s.margin);
+	int shown = target.set(argb.data(), geometry.data(), static_cast<int>(geometry.size() / 4), ref_width, s.margin);
 	// -EIO: the library has it, and a block is missing on an output of a stream; a single picture puts the blocks
-	// on for itself and is refused when one fails, so it need not be withheld for that.
-	if (shown >= 0 || shown == -EIO) unapplied_flag = false;
+	// on for itself and is refused when one fails, so it need not be withheld for that. (The camera's chain refuses
+	// its pictures by itself while a block is missing on it.)
+	if (shown >= 0 || shown == -EIO) target.unapplied = false;
 	if (shown < 0) return std::format("the native library refused the watermark ({})", shown);
-	log::info("watermark on: {} blocks, margin {}", s.blocks.size(), s.margin);
+	log::info("{} on: {} blocks, margin {}", target.name, s.blocks.size(), s.margin);
 	return std::nullopt;
 }
 
-std::string response_json()
+std::string response_json(Target &target)
 {
 	Settings s;
 	std::vector<std::string> pictures;
 	{
 		std::lock_guard lock(mutex);
-		std::tie(s, pictures) = load_locked();
+		std::tie(s, pictures) = load_locked(target);
 	}
 	std::string blocks;
 	for (std::size_t i = 0; i < s.blocks.size(); i++)
@@ -257,8 +303,24 @@ std::string response_json()
 	return std::format("{{\"enabled\":{},\"margin\":{},\"design\":{},\"blocks\":[{}],\"refWidth\":{},\"maxWidth\":{},"
 	                   "\"maxHeight\":{},\"maxArea\":{},\"maxBlocks\":{},\"maxBytes\":{},\"missing\":{}}}",
 	                   s.enabled ? "true" : "false", s.margin, gojson::quote(s.design), blocks, ref_width, max_width,
-	                   max_height, max_area, max_blocks, max_bytes, kvmv_watermark_missing());
+	                   max_height, max_area, max_blocks, max_bytes, target.missing());
 }
+
+bool unapplied(Target &target);
+bool active(Target &target)
+{
+	// Before the first apply the file says.
+	if (!target.active_known) {
+		std::lock_guard lock(mutex);
+		if (!target.active_known) {
+			auto [s, _] = load_locked(target);
+			target.active = s.enabled && !s.blocks.empty();
+			target.active_known = true;
+		}
+	}
+	return target.active;
+}
+bool unapplied(Target &target) { return target.unapplied || (!target.applied && active(target)); }
 
 struct BlockReq {
 	int x = 0;
@@ -276,38 +338,32 @@ struct Req {
 
 void apply_at_start()
 {
-	if (auto e = apply()) log::error("watermark not applied: {}", *e);
+	for (Target *target : {&hdmi, &camera})
+		if (auto e = apply(*target)) log::error("{} not applied: {}", target->name, *e);
 }
 
-bool unapplied() { return unapplied_flag || (!applied && active()); }
-bool active()
-{
-	// Before the first apply the file says.
-	if (!active_known) {
-		std::lock_guard lock(mutex);
-		if (!active_known) {
-			auto [s, _] = load_locked();
-			active_flag = s.enabled && !s.blocks.empty();
-			active_known = true;
-		}
-	}
-	return active_flag;
-}
-std::uint64_t changes() { return change_count; }
+bool unapplied() { return unapplied(hdmi); }
+bool active() { return active(hdmi); }
+std::uint64_t changes() { return hdmi.changes; }
+bool camera_unapplied() { return unapplied(camera); }
+bool camera_active() { return active(camera); }
+std::uint64_t camera_changes() { return camera.changes; }
 
-void add_routes(http::Router &router)
+namespace {
+
+void add_routes(http::Router &router, const char *path, Target &target)
 {
 	auth::Guard admin{{"admin"}};
-	router.add("GET", "/api/vm/video/watermark", auth::guarded([](http::Request &req, http::Response &res) {
+	router.add("GET", path, auth::guarded([&target](http::Request &req, http::Response &res) {
 		// The native count is asked on the device thread, in order with the capture operations.
 		res.pending = true;
-		loop::device([id = req.id] {
+		loop::device([id = req.id, &target] {
 			http::Response out;
-			api::send(out, 0, "success", response_json());
+			api::send(out, 0, "success", response_json(target));
 			http::complete(id, std::move(out));
 		});
 	}, admin));
-	router.add("POST", "/api/vm/video/watermark", auth::guarded([](http::Request &req, http::Response &res) {
+	router.add("POST", path, auth::guarded([&target](http::Request &req, http::Response &res) {
 		if (!system::failsafe::require_video(res)) return;
 		if (req.body.size() > max_request) return api::err(res, -1, "invalid arguments");
 		Req r;
@@ -325,26 +381,34 @@ void add_routes(http::Router &router)
 			}
 		}
 		res.pending = true;
-		loop::device([id = req.id, s = std::move(s), pictures = std::move(pictures)]() mutable {
+		loop::device([id = req.id, &target, s = std::move(s), pictures = std::move(pictures)]() mutable {
 			http::Response out;
-			if (auto e = save(s, std::move(pictures))) {
+			if (auto e = save(target, s, std::move(pictures))) {
 				api::err(out, -2, *e);
 				return http::complete(id, std::move(out));
 			}
-			// The preview's picture with the old watermark is not shown again: neither the cached one nor one
-			// being taken while the new one goes on.
-			change_count++;
-			auto e = apply();
-			change_count++;
+			// A picture with the old watermark is not shown again (the preview's; the camera's single pictures):
+			// neither the cached one nor one being taken while the new one goes on.
+			target.changes++;
+			auto e = apply(target);
+			target.changes++;
 			if (e) {
-				log::error("watermark not applied: {}", *e);
+				log::error("{} not applied: {}", target.name, *e);
 				api::err(out, -3, "saved, but not applied: " + *e);
 			} else {
-				api::send(out, 0, "success", response_json());
+				api::send(out, 0, "success", response_json(target));
 			}
 			http::complete(id, std::move(out));
 		});
 	}, admin));
+}
+
+} // namespace
+
+void add_routes(http::Router &router)
+{
+	add_routes(router, "/api/vm/video/watermark", hdmi);
+	add_routes(router, "/api/camera/watermark", camera);
 }
 
 } // namespace nkos::video::watermark

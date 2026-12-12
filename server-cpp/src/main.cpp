@@ -202,7 +202,7 @@ int main(int argc, char **argv)
 		static const std::set<std::string> own{"/api/download/file", "/api/download/torrent", "/api/storage/user-disk/files/upload",
 		                                       "/api/branding/logo", "/api/branding/favicon",
 		                                       "/api/extensions/openvpn/import", "/api/extensions/wireguard/import",
-		                                       "/api/vm/script/upload", "/api/vm/video/watermark",
+		                                       "/api/vm/script/upload", "/api/vm/video/watermark", "/api/camera/watermark",
 		                                       "/api/agent/mcp"};
 		if (own.count(req.path) || req.path.rfind("/api/system/recovery/", 0) == 0) return 8u << 20;
 		return http::Router::default_body_limit;

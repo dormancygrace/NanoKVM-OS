@@ -46,7 +46,12 @@
     "microphone": "Microphone",
     "controls": "Picture",
     "reset": "Reset to default",
-    "failed": "The camera did not answer. Try again."
+    "failed": "The camera did not answer. Try again.",
+    "watermark": {
+      "title": "Watermark",
+      "description": "Blocks of text and pictures that the device draws into the camera's picture: on this page, over RTSP and in pictures taken for AI tools. It is the camera's own watermark, separate from the one in Settings > Video.",
+      "note": "While it is on, the camera's picture goes through the device's video hardware: the camera must send MJPEG at up to 1920 × 1080, viewers get H.264, and the device mirrors the picture. The video of the computer's screen is not affected."
+    }
   },
   "webcam": {
     "title": "Webcam",
@@ -492,7 +497,7 @@
     },
     "watermark": {
       "title": "Watermark",
-      "description": "Blocks of text and pictures that the device draws into every stream, screenshot and recording.",
+      "description": "Blocks of text and pictures that the device draws into every stream, screenshot and recording of the computer's screen. A USB camera has a watermark of its own, on the camera page.",
       "blocks": "Blocks",
       "blockName": "Block {{number}}",
       "addBlock": "Add a block",

@@ -123,11 +123,16 @@ int kvmv_set_capture_fps(uint8_t fps);
    to follow. Called by the server before kvmv_init. */
 int kvmv_set_first_capture_yuv420(uint8_t want);
 void kvmv_set_video_session_active(int active);
-/* The watermark of every stream (mmf_watermark_set); count 0 removes it.
- * Returns the regions shown, or a negative errno. */
+/* The watermark of every stream of the HDMI capture (mmf_watermark_set);
+ * count 0 removes it. Returns the regions shown, or a negative errno. */
 int kvmv_set_watermark(const uint32_t *argb, const int *geometry, int count, int ref_width, int margin);
 /* Watermark blocks missing on enabled outputs (mmf_watermark_missing). */
 int kvmv_watermark_missing(void);
+/* The same for the camera chain (kvmv_camera_*), which has a watermark of its
+ * own (mmf_camera_watermark_set): set while the chain is open, its reads give
+ * KVMV_CAMERA_NO_WATERMARK until it is opened again. */
+int kvmv_set_camera_watermark(const uint32_t *argb, const int *geometry, int count, int ref_width, int margin);
+int kvmv_camera_watermark_missing(void);
 uint8_t kvmv_hdmi_signal_active(void);
 /* Without a signal: 1 if a source is connected to the HDMI input (also a
    switched-off one), 0 if not, -1 unknown (a signal, capture off, not read
@@ -160,7 +165,7 @@ int kvmv_read_bgr_scaled(uint16_t width, uint16_t height, uint8_t *out, uint32_t
 
 /* A USB camera's MJPEG pictures to H.264 through the hardware: decoded,
    scaled to width x height, mirrored when asked and watermarked (the
-   watermark of kvmv_set_watermark), encoded at kbps and fps. The first
+   watermark of kvmv_set_camera_watermark), encoded at kbps and fps. The first
    picture sets the input size; pictures must be baseline 4:2:0 JPEG at most
    2560x1440. open: 0, -EINVAL for a picture or parameters the chain does not
    take, -EBUSY, -EIO. push: 0, -EINVAL (another size or sampling), -EAGAIN

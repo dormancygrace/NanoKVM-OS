@@ -212,6 +212,30 @@ int main(int argc, char **argv)
 	std::string why;
 
 	{
+		// The stored chats stay within their limits: the newest count of them, none unused for longer than age,
+		// no more than bytes together. The newest chat and a chat in use stay.
+		std::filesystem::remove_all(chats_dir);
+		auto stored = [](const std::string &id, std::chrono::hours ago) {
+			nkos::ai::agent::Chat c;
+			c.id = id;
+			c.created = c.updated = nkos::WallClock::now() - ago;
+			c.messages.push_back({"user", "hello"});
+			CHECK(save_chat(c).empty());
+		};
+		stored("chat-limit-0001", 1h), stored("chat-limit-0002", 2h), stored("chat-limit-0003", 3h), stored("chat-limit-0004", 100h);
+		using Ids = std::vector<std::string>;
+		auto none = [](const std::string &) { return false; };
+		chat_limits = {.count = 2, .age = 1000h, .bytes = 1 << 20, .reserve = 0};
+		CHECK(chats_over_limits(none) == (Ids{"chat-limit-0004", "chat-limit-0003"}));
+		CHECK(chats_over_limits([](const std::string &id) { return id == "chat-limit-0003"; }) == Ids{"chat-limit-0004"});
+		chat_limits = {.count = 50, .age = 48h, .bytes = 1 << 20, .reserve = 0};
+		CHECK(chats_over_limits(none) == Ids{"chat-limit-0004"});
+		chat_limits = {.count = 50, .age = 1000h, .bytes = 1, .reserve = 0};
+		CHECK(chats_over_limits(none) == (Ids{"chat-limit-0004", "chat-limit-0003", "chat-limit-0002"}));
+		chat_limits = {};
+		std::filesystem::remove_all(chats_dir);
+	}
+	{
 		// A tool call is admitted only for the running prompt; a cancel ends the run only after the call
 		// returned; the device the call wrote to is released once; the run's number admits nothing afterwards.
 		mode("cancel");

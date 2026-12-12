@@ -14,6 +14,7 @@
 #include <mutex>
 #include <set>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <thread>
 #include <unistd.h>
 
@@ -370,22 +371,24 @@ std::string save_chat(const Chat &c)
 	return save_chat_locked(c);
 }
 
-void chat_append(const std::string &id, const std::string &role, const std::string &content)
+bool chat_append(const std::string &id, const std::string &role, const std::string &content)
 {
-	if (json::trim_space(content).empty()) return;
+	if (json::trim_space(content).empty()) return false;
 	std::lock_guard lock(chats_mu);
-	if (deleted_chats.count(id)) return;
+	if (deleted_chats.count(id)) return false;
 	std::string error;
 	auto c = load_chat_locked(id, error);
 	if (!error.empty()) {
 		log::warn("agent chat {}: {}", id, error);
-		return;
+		return false;
 	}
+	bool created = !c;
 	if (!c) c = new_chat(id);
 	if (c->title.empty() && role == "user") c->title = title_of(content);
 	c->messages.push_back({role, content});
 	c->updated = WallClock::now();
 	if (auto e = save_chat_locked(*c); !e.empty()) log::warn("agent chat {}: {}", id, e);
+	return created;
 }
 
 void chat_set_acp_session(const std::string &id, const std::string &acp_session)
@@ -433,6 +436,75 @@ std::vector<ChatSummary> list_chats(std::string &error)
 	}
 	std::sort(out.begin(), out.end(), [](const ChatSummary &a, const ChatSummary &b) { return a.updated > b.updated; });
 	return out;
+}
+
+std::vector<std::string> chats_over_limits(const std::function<bool(const std::string &)> &in_use)
+{
+	struct Entry {
+		std::string id;
+		WallClock::time_point used{};
+		std::uint64_t bytes = 0;
+	};
+	std::vector<Entry> all;
+	DIR *d = ::opendir(chats_dir.c_str());
+	if (!d) return {};
+	std::vector<std::string> ids;
+	while (struct dirent *ent = ::readdir(d))
+		if (valid_chat_id(ent->d_name)) ids.push_back(ent->d_name);
+	::closedir(d);
+	for (const auto &id : ids) {
+		Entry entry{id};
+		{
+			std::lock_guard lock(chats_mu);
+			if (deleted_chats.count(id)) continue;
+			std::string e;
+			if (auto c = load_chat_locked(id, e)) entry.used = c->updated;
+		}
+		std::error_code ec;
+		// A directory without a readable chat (the agent's files only): as old as its last change.
+		if (entry.used == WallClock::time_point{}) {
+			struct stat st{};
+			if (::stat(chat_dir(id).c_str(), &st) == 0) entry.used = WallClock::from_time_t(st.st_mtime);
+		}
+		for (std::filesystem::recursive_directory_iterator it(chat_dir(id), std::filesystem::directory_options::skip_permission_denied, ec), end;
+		     !ec && it != end; it.increment(ec)) {
+			std::error_code file_error;
+			if (it->is_regular_file(file_error) && !file_error) {
+				auto size = it->file_size(file_error);
+				if (!file_error) entry.bytes += size;
+			}
+		}
+		all.push_back(std::move(entry));
+	}
+	std::sort(all.begin(), all.end(), [](const Entry &a, const Entry &b) { return a.used > b.used; });
+	std::vector<std::string> out;
+	auto now = WallClock::now();
+	std::size_t kept = 0;
+	std::uint64_t bytes = 0;
+	for (std::size_t i = 0; i < all.size(); i++) {
+		const Entry &entry = all[i];
+		bool over = kept >= chat_limits.count || now - entry.used > chat_limits.age || bytes + entry.bytes > chat_limits.bytes;
+		if (i > 0 && over && !in_use(entry.id)) {
+			out.push_back(entry.id);
+			continue;
+		}
+		kept++;
+		bytes += entry.bytes;
+	}
+	// The oldest first.
+	std::reverse(out.begin(), out.end());
+	return out;
+}
+
+std::string chat_space_error()
+{
+	struct statvfs space{};
+	std::error_code ec;
+	std::filesystem::create_directories(chats_dir, ec);
+	if (::statvfs(chats_dir.c_str(), &space) != 0) return {};
+	std::uint64_t free_bytes = static_cast<std::uint64_t>(space.f_bavail) * space.f_frsize;
+	if (free_bytes >= chat_limits.reserve) return {};
+	return "the device is short of storage space: delete old chats or other files before starting a new chat";
 }
 
 void mark_chat_deleted(const std::string &id)

@@ -662,8 +662,19 @@ void run_prompt(const std::shared_ptr<State> &s, std::unique_lock<std::mutex> &l
 	}
 	std::string chat = s->chat;
 	lock.unlock();
-	chat_append(chat, "user", text);
+	// The chats are kept on the root file system: a new one is not started without room for it, and when it is,
+	// the oldest ones beyond the limits make way.
+	std::string chat_error, space_error;
+	if (!load_chat(chat, chat_error) && chat_error.empty()) space_error = chat_space_error();
+	bool created = space_error.empty() && chat_append(chat, "user", text);
+	if (created) prune_chats();
 	lock.lock();
+	if (!space_error.empty()) {
+		log::warn("agent chat {}: {}", chat, space_error);
+		send_error(*s, "STORAGE_FULL", space_error);
+		send(*s, "typing.stop", Value::object());
+		return;
+	}
 	if (!s->alive) {
 		if (auto e = start_process(s, lock); !e.empty()) {
 			log::warn("agent chat {}: {}", chat, e);
@@ -942,6 +953,14 @@ void seal_agents()
 		sealed = true;
 	}
 	agents_cv.notify_all();
+}
+
+void prune_chats()
+{
+	for (const auto &id : chats_over_limits([](const std::string &chat) { return !agents_of(chat).empty(); })) {
+		log::info("agent chat {}: removed, beyond the limits of the stored chats", id);
+		if (auto e = remove_chat(id); !e.empty()) log::warn("agent chat {}: {}", id, e);
+	}
 }
 
 std::uint64_t run_ticket(const std::string &chat_id)

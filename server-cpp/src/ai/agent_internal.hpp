@@ -10,6 +10,8 @@
 #include "common/time.hpp"
 
 #include <chrono>
+#include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -95,7 +97,8 @@ struct Chat {
 std::optional<Chat> load_chat(const std::string &id, std::string &error);
 std::string save_chat(const Chat &c);
 // Appends a message (a new chat gets its title from the first user message) and saves.
-void chat_append(const std::string &id, const std::string &role, const std::string &content);
+// True when this made the chat (its first message).
+bool chat_append(const std::string &id, const std::string &role, const std::string &content);
 // The agent's session id of the chat (ZeroClaw's, for session/load).
 void chat_set_acp_session(const std::string &id, const std::string &acp_session);
 // What the chat list shows of a chat (its messages are not kept).
@@ -111,6 +114,23 @@ std::vector<ChatSummary> list_chats(std::string &error);
 std::string remove_chat(const std::string &id);
 bool chat_deleted(const std::string &id);
 void mark_chat_deleted(const std::string &id);
+// What the chats may take of the root file system, where they are kept: the newest count of them, none unused for
+// longer than age, and bytes for their directories together (the chat and what ZeroClaw keeps beside it).
+struct ChatLimits {
+	std::size_t count = 50;
+	std::chrono::hours age{30 * 24};
+	std::uint64_t bytes = 50ull << 20;
+	// Free space of the file system below which no new chat is started.
+	std::uint64_t reserve = 16ull << 20;
+};
+inline ChatLimits chat_limits;
+// The chats beyond the limits, the oldest last used first to go. The newest chat always stays, and so does one
+// that in_use names (a chat with a connection).
+std::vector<std::string> chats_over_limits(const std::function<bool(const std::string &)> &in_use);
+// "" when the file system of the chats has room for another one, or why not.
+std::string chat_space_error();
+// Removes the chats beyond the limits, never one that has an agent (agent_acp.cpp).
+void prune_chats();
 
 // --- Runs (agent_acp.cpp) and their input (agent.cpp) ---
 

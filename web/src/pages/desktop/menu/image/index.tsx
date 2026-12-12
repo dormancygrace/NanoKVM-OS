@@ -240,25 +240,40 @@ export const Image = ({ tooltipPlacement = 'bottom', label = false, className }:
             <Alert type="error" showIcon title={status.errors.filter(Boolean).join('; ')} />
           )}
           <div className="flex items-center gap-2 overflow-x-auto">
-            <Segmented
-              value={drive}
-              onChange={(slot) => {
-                setDrive(slot);
-                setVisited((previous) => previous.map((value, i) => value || i === slot));
-              }}
-              options={shownDrives.map((slot) => ({
-                value: slot,
-                label: (
-                  <span
-                    className={
-                      status?.drives[slot] || mountedDrives[slot] ? 'text-accent' : undefined
-                    }
-                  >
-                    {t('image.drive', { number: slot + 1 })}
-                  </span>
-                )
-              }))}
-            />
+            {/* One drive is named; a switch is for choosing between several. */}
+            {shownDrives.length === 1 && (
+              <span
+                className={clsx(
+                  'text-sm font-medium',
+                  status?.drives[shownDrives[0]] || mountedDrives[shownDrives[0]]
+                    ? 'text-accent'
+                    : 'text-fg'
+                )}
+              >
+                {t('image.drive', { number: shownDrives[0] + 1 })}
+              </span>
+            )}
+            {shownDrives.length > 1 && (
+              <Segmented
+                value={drive}
+                onChange={(slot) => {
+                  setDrive(slot);
+                  setVisited((previous) => previous.map((value, i) => value || i === slot));
+                }}
+                options={shownDrives.map((slot) => ({
+                  value: slot,
+                  label: (
+                    <span
+                      className={
+                        status?.drives[slot] || mountedDrives[slot] ? 'text-accent' : undefined
+                      }
+                    >
+                      {t('image.drive', { number: slot + 1 })}
+                    </span>
+                  )
+                }))}
+              />
+            )}
             {canAddDrive && (
               <Button
                 type="text"

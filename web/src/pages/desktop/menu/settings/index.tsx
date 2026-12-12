@@ -94,6 +94,9 @@ function lazyPage<T extends ComponentType<any>>(load: () => Promise<{ default: T
 
 // Keep the navigation light; only the selected settings page is fetched.
 const About = lazyPage(() => import('./about').then((module) => ({ default: module.About })));
+const Licenses = lazyPage(() =>
+  import('./about/licenses').then((module) => ({ default: module.Licenses }))
+);
 const Account = lazyPage(() => import('./account').then((module) => ({ default: module.Account })));
 const Appearance = lazyPage(() =>
   import('./appearance').then((module) => ({ default: module.Appearance }))
@@ -428,7 +431,9 @@ export const Settings = ({
         'vpn-zerotier': <Zerotier setIsLocked={setIsLocked} />,
         services: null,
         'services-bmc': <BmcSettingsPage />,
-        'services-rustdesk': <RustDeskControls />,
+        'services-rustdesk': (
+          <RustDeskControls onOpenLicenses={() => changeTab('about-licenses')} />
+        ),
         'services-rtsp': <RtspPage />,
         'services-host-sensors': <HostSensorsPage />,
         'services-notifications': <Notifications />,
@@ -439,7 +444,7 @@ export const Settings = ({
         system: null,
         'system-general': <System />,
         'system-users': <Account />,
-        'system-security': <Security onOpenWatermark={() => changeTab('video-watermark')} />,
+        'system-security': <Security />,
         'system-date-time': <DateTimeSettings />,
         'system-recovery': <Recovery />,
         'system-updates': <Updates />,
@@ -463,7 +468,8 @@ export const Settings = ({
     appearance: <Appearance />,
     camera: <Camera />,
     account: isAdmin ? undefined : <Account />,
-    about: <About />,
+    about: <About onOpenLicenses={() => changeTab('about-licenses')} />,
+    'about-licenses': <Licenses />,
     ...adminPages
   };
   const pageOf = (id: string): ReactNode | undefined => pages[id as BuiltinMenuId];

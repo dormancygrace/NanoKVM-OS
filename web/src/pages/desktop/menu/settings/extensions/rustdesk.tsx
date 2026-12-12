@@ -29,7 +29,7 @@ import { rustDeskStatusAtom } from '@/jotai/rustdesk';
 import { themeAtom } from '@/jotai/settings.ts';
 import { SettingsSection, StatusBadge } from '@/components/ui/settings.tsx';
 
-export const RustDeskControls = () => {
+export const RustDeskControls = ({ onOpenLicenses }: { onOpenLicenses: () => void }) => {
   const { t } = useTranslation('translation', { keyPrefix: 'settings.rustdesk' });
   const [status, setStatus] = useAtom(rustDeskStatusAtom);
   const dark = useAtomValue(themeAtom) === 'dark';
@@ -234,6 +234,18 @@ export const RustDeskControls = () => {
                 <Switch />
               </Form.Item>
             )}
+            {/* Under the switch, and only with something to add to its own
+                hint: the sound is already there, or it has to be set up. */}
+            {status.supports_audio &&
+              (status.supports_audio_settings
+                ? audioEnabled !== false && status.usb_audio_enabled
+                : true) && (
+                <Alert
+                  type="info"
+                  title={status.usb_audio_enabled ? t('audioEnabled') : t('audioDisabled')}
+                  className="mb-4"
+                />
+              )}
             {status.supports_pointer_settings && (
               <Form.Item
                 name="local_pointer"
@@ -254,21 +266,6 @@ export const RustDeskControls = () => {
             >
               <Switch />
             </Form.Item>
-            {status.supports_audio && (
-              <Alert
-                type="info"
-                title={
-                  status.supports_audio_settings && audioEnabled === false
-                    ? t('audioMuted')
-                    : status.usb_audio_enabled
-                      ? t('audioEnabled')
-                      : status.supports_audio_settings
-                        ? t('audioHint')
-                        : t('audioDisabled')
-                }
-                className="mb-4"
-              />
-            )}
             <Form.Item name="password_mode" label={t('passwordMode')}>
               <Select
                 options={[
@@ -366,11 +363,17 @@ export const RustDeskControls = () => {
           </Form>
         </ConfigProvider>
       )}
-      {status?.source_url && (
-        <a href={status.source_url} target="_blank" rel="noopener noreferrer">
-          {t('source')} · AGPL-3.0
-        </a>
-      )}
+      {/* The source of the version this device runs is on the licences page. */}
+      <p className="text-fg-muted m-0 text-xs">
+        {t('license')}{' '}
+        <button
+          type="button"
+          className="nanokvm-button-base text-info cursor-pointer underline"
+          onClick={onOpenLicenses}
+        >
+          {t('licenses')}
+        </button>
+      </p>
     </div>
   );
 };

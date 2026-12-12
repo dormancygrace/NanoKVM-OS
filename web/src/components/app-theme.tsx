@@ -21,6 +21,10 @@ import {
 } from '@/jotai/branding';
 import { themeAtom } from '@/jotai/settings.ts';
 
+// The page behind a dialog is dimmed, never blurred: a blur costs the
+// browser most where the video is.
+const overlay = { mask: { blur: false } };
+
 export const AppTheme = ({ children }: PropsWithChildren) => {
   const branding = useAtomValue(brandingAtom);
   const theme = useAtomValue(themeAtom);
@@ -65,11 +69,17 @@ export const AppTheme = ({ children }: PropsWithChildren) => {
     ConfigProvider.config({
       holderRender: (node: ReactNode) => (
         <StyleProvider layer>
-          <ConfigProvider theme={themeConfig}>{node}</ConfigProvider>
+          <ConfigProvider theme={themeConfig} modal={overlay} drawer={overlay}>
+            {node}
+          </ConfigProvider>
         </StyleProvider>
       )
     });
   }, [themeConfig]);
 
-  return <ConfigProvider theme={themeConfig}>{children}</ConfigProvider>;
+  return (
+    <ConfigProvider theme={themeConfig} modal={overlay} drawer={overlay}>
+      {children}
+    </ConfigProvider>
+  );
 };

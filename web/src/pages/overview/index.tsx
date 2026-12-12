@@ -41,14 +41,15 @@ import { SessionActions } from '@/pages/desktop/menu/settings/session-actions.ts
 import {
   isSettingsGroup,
   resolveSettingsTab,
-  settingsGroupOf
+  settingsGroupOf,
+  settingsGroupPage
 } from '@/pages/desktop/menu/settings/tabs.ts';
 
 import { HostActions, HostCard, HostState } from './host.tsx';
 import { Media } from './media.tsx';
 import { cameFrom, cameFromOf, settingsGroupPath, settingsPath, wayOf } from './paths.ts';
 import { ScenarioCards, Suggestions } from './scenarios.tsx';
-import { ScreenPreview } from './screen-preview.tsx';
+import { ScreenButton, ScreenPreview } from './screen-preview.tsx';
 import { SearchField, SearchResults, SettingsHome } from './settings-home.tsx';
 import { Sidebar } from './sidebar.tsx';
 
@@ -100,8 +101,6 @@ const Overview = ({
   scenarios: Scenarios;
   open: (tab: string) => void;
 }) => {
-  const { t } = useTranslation();
-
   return (
     <div className="flex max-w-[1400px] flex-col gap-4">
       {(wide || view === 'overview') && (
@@ -109,13 +108,7 @@ const Overview = ({
           <ScreenPreview className="w-full md:w-[380px] md:shrink-0" />
           {/* Also with the capture off: the console says so, and someone who
               may not switch it on still gets there. */}
-          {!wide && (
-            <Link to="/screen" className="w-full">
-              <Button type="primary" size="large" block icon={<MonitorIcon size={18} />}>
-                {t('overview.screen.openScreen')}
-              </Button>
-            </Link>
-          )}
+          {!wide && <ScreenButton />}
           {!wide && <HostActions admin={admin} locked={locked} camera={scenarios.camera} />}
           <HostCard className="w-full md:w-[380px]" />
           <ScenarioCards scenarios={scenarios} locked={locked} className="w-full md:w-[380px]" />
@@ -225,6 +218,8 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
   // the status returns there. Otherwise one step up: the list a collection
   // item came from, the pages of its group, the settings.
   const from = page && !wide ? cameFromOf(state) : undefined;
+  const parent = page ? settingsGroupOf(frame.current) : undefined;
+  const groupPage = parent && settingsGroupPage(parent);
   const back = from
     ? () => navigate(-1)
     : !page
@@ -238,13 +233,16 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
         : wide
           ? undefined
           : () => {
-              const parent = settingsGroupOf(frame.current);
-              navigate(parent ? settingsGroupPath(parent) : '/settings');
+              if (groupPage) {
+                navigate(frame.current === groupPage ? '/settings' : settingsPath(groupPage));
+              } else {
+                navigate(parent ? settingsGroupPath(parent) : '/settings');
+              }
             };
   const title =
     view === 'settings'
       ? page
-        ? wide
+        ? wide || frame.current === groupPage
           ? frame.pageTitle(frame.current)
           : frame.title(frame.current)
         : group
@@ -488,8 +486,7 @@ export const Console = () => {
 
   // A page opened from the overview or the status remembers it, for Back.
   const outside = pathname.startsWith('/settings') ? undefined : pathname;
-  // An address that names a group with no page of its own (Services,
-  // Software) is the list of its pages.
+  // An address that names a group without its own page opens the list of its pages.
   const namedGroup = tab !== undefined && isSettingsGroup(resolveSettingsTab(tab));
   useEffect(() => {
     if (namedGroup) navigate(settingsGroupPath(resolveSettingsTab(tab!)), { replace: true });

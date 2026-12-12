@@ -986,7 +986,10 @@
       "noUplink": "The NanoKVM has no internet connection to share; netboot.xyz will not load.",
       "inUse": "Network boot is on. Turn it off to mount another image.",
       "failed": "Network boot failed. Try again."
-    }
+    },
+    "leftoverDrives": "The computer still sees {{count}} drives from before: the extra ones are empty and go when USB restarts.",
+    "dropLeftoverDrives": "Remove {{count}} unused",
+    "dropLeftoverTitle": "Remove the unused drives?"
   },
   "script": {
     "title": "Scripts",

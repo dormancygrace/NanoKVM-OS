@@ -145,15 +145,38 @@ export const Image = ({
     toggleModal(true);
   }
 
-  // Tabs for the drives the computer sees; a drive above the count stays
+  // The drives the computer sees: a drive above the configured count stays
   // while it holds a medium, and an upgraded device keeps its four drives
   // until USB restarts. Drive 1 always has one.
-  const shownDrives = (status?.drives ?? ['']).flatMap((_, slot) =>
+  const presentDrives = (status?.drives ?? ['']).flatMap((_, slot) =>
     slot === 0 || status?.available[slot] ? [slot] : []
   );
-  // Add and remove act on the last visible slot, even after a configuration change.
-  const driveTotal =
-    imageDrives !== null && status?.presented ? shownDrives[shownDrives.length - 1] + 1 : null;
+  const present = presentDrives[presentDrives.length - 1] + 1;
+  // Tabs are for the configured drives, and for one above them that holds a
+  // medium. Without the count (not an administrator, an older server): all
+  // the computer sees.
+  const shownDrives = presentDrives.filter(
+    (slot) =>
+      imageDrives === null || slot < imageDrives || !!status?.drives[slot] || mountedDrives[slot]
+  );
+  // Empty drives the computer still sees above the count: they go when USB
+  // restarts with the count, which is offered instead of add and remove.
+  const hasExtra = imageDrives !== null && !!status?.presented && present > imageDrives;
+  // The server drops the whole tail or none of it. A mounted image there
+  // must be ejected first, and an unreadable drive is not known to be empty.
+  const canDropExtra =
+    hasExtra &&
+    !changingDrives &&
+    !shownDrives.some((slot) => slot >= imageDrives) &&
+    !status.errors.slice(imageDrives).some(Boolean);
+  // Add and remove act on the last drive the computer sees.
+  const driveTotal = imageDrives !== null && status?.presented && !hasExtra ? present : null;
+  // The selected drive is one with a tab.
+  const shownKey = shownDrives.join();
+  useEffect(() => {
+    const shown = shownKey.split(',').map(Number);
+    setDrive((current) => (shown.includes(current) ? current : shown[0]));
+  }, [shownKey]);
   const canAddDrive = driveTotal !== null && driveTotal < 4 && !changingDrives;
   const canRemoveDrive =
     driveTotal !== null &&
@@ -177,7 +200,7 @@ export const Image = ({
       const rsp = await setImageDrives(count, expected, from);
       if (rsp.code !== 0) {
         changingRef.current = false;
-        if (rsp.code === -5) {
+        if (rsp.code === -5 || rsp.code === -6) {
           loadDriveCount();
           refreshMounted();
         }
@@ -237,6 +260,18 @@ export const Image = ({
             }))}
           />
         )}
+        {canDropExtra && (
+          <Button
+            size="small"
+            className="ml-auto"
+            title={t('image.leftoverDrives', { count: present })}
+            onClick={() =>
+              setDriveChange({ from: present, count: imageDrives, expected: imageDrives })
+            }
+          >
+            {t('image.dropLeftoverDrives', { count: present - imageDrives })}
+          </Button>
+        )}
         {canAddDrive && (
           <Button
             type="text"
@@ -276,9 +311,11 @@ export const Image = ({
   const driveCount = (
     <Modal
       title={
-        driveChange !== null && driveChange.count < driveChange.from
-          ? t('image.removeDriveTitle', { number: driveChange.from })
-          : t('image.addDriveTitle')
+        driveChange !== null && driveChange.count === driveChange.expected
+          ? t('image.dropLeftoverTitle')
+          : driveChange !== null && driveChange.count < driveChange.from
+            ? t('image.removeDriveTitle', { number: driveChange.from })
+            : t('image.addDriveTitle')
       }
       open={driveChange !== null}
       okText={t('image.okBtn')}
@@ -287,6 +324,9 @@ export const Image = ({
       onOk={() => void changeDrives()}
       onCancel={() => setDriveChange(null)}
     >
+      {driveChange !== null && driveChange.count === driveChange.expected && (
+        <p>{t('image.leftoverDrives', { count: driveChange.from })}</p>
+      )}
       <p>{t('image.driveReconnect')}</p>
       {driveChange !== null && driveChange.count > driveChange.from && (
         <p>{t('image.addDriveHint')}</p>

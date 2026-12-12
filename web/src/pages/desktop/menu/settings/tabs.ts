@@ -9,14 +9,19 @@ export const settingsGroups = [
   'vpn',
   'services',
   'system',
-  'ai',
-  'software'
+  'ai'
 ] as const;
 export type SettingsGroup = (typeof settingsGroups)[number];
 
 // The group's own entry, which expands it instead of opening a page.
 export const isSettingsGroup = (id: string): id is SettingsGroup =>
   (settingsGroups as readonly string[]).includes(id);
+
+// A group whose own entry also opens a page: the list of what is in it.
+// That page has no entry of its own.
+const settingsGroupPages: Partial<Record<SettingsGroup, string>> = { vpn: 'vpn-overview' };
+export const settingsGroupPage = (group: string): string | undefined =>
+  isSettingsGroup(group) ? settingsGroupPages[group] : undefined;
 
 export const settingsGroupOf = (id: string): SettingsGroup | undefined =>
   settingsGroups.find((group) => id.startsWith(`${group}-`));
@@ -47,7 +52,7 @@ const aliases: Record<string, string> = {
   network: 'network-general',
   'date-time': 'system-date-time',
   tailscale: 'vpn-tailscale',
-  // VPN became a group: the list of its providers is its first page.
+  // VPN became a group: the list of its providers is the group's own page.
   vpn: 'vpn-overview',
   'network-tailscale': 'vpn-tailscale',
   'network-netbird': 'vpn-netbird',
@@ -55,6 +60,9 @@ const aliases: Record<string, string> = {
   'network-openvpn': 'vpn-openvpn',
   // HTTPS, its certificate and SSH moved to System > Security.
   security: 'system-security',
+  // Software was a group with one page: the packages are an entry of the
+  // navigation themselves (the page keeps its id).
+  software: 'software-packages',
   extensions: 'software-packages',
   // Links to the Add-ons page: its packages are part of the OS or installed
   // from the pages that use them.

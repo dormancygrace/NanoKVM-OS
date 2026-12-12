@@ -49,8 +49,9 @@ the password is not asked, before one is chosen. The bar of the remote console
 keeps its Terminal menu, which opens the terminal alone in a new tab
 (`/#/terminal?popout=1`).
 
-**VPN** is a group of the settings: **Overview** lists the providers with
-their state, and each provider is a page under it.
+**VPN** is a group of the settings: the **VPN** entry itself opens the list
+of the providers with their state, and each provider is a page under it,
+with its own mark.
 
 The **assistant**'s page has the chats as a list at the left of the
 conversation, each with its date, and a button for a new one; on a window too

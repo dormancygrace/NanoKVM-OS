@@ -1,10 +1,12 @@
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { Input } from 'antd';
 import clsx from 'clsx';
+import { useSetAtom } from 'jotai';
 import { ChevronRightIcon, SearchIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 
+import { keyboardLockAtom } from '@/jotai/keyboard.ts';
 import type { SettingsFrame, SettingsFrameEntry } from '@/pages/desktop/menu/settings';
 import { settingsParentOf } from '@/pages/desktop/menu/settings/tabs.ts';
 
@@ -20,10 +22,22 @@ export const SearchField = ({
   className?: string;
 }) => {
   const { t } = useTranslation();
+  // Beside the remote screen every key goes to the computer, a field that
+  // was clicked included (lib/local-focus.ts): while this one has the focus
+  // the keys are its own. The field can go with the focus in it (the
+  // navigation folds, the screen goes full screen).
+  const setKeyboardLock = useSetAtom(keyboardLockAtom);
+  const lock = (locked: boolean) => setKeyboardLock({ source: 'navigation-search', locked });
+  useEffect(
+    () => () => setKeyboardLock({ source: 'navigation-search', locked: false }),
+    [setKeyboardLock]
+  );
   return (
     <Input
       allowClear
       type="search"
+      onFocus={() => lock(true)}
+      onBlur={() => lock(false)}
       className={className}
       prefix={<SearchIcon size={15} className="text-fg-muted" />}
       placeholder={t('overview.search')}

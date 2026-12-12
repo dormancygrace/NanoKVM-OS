@@ -16,6 +16,7 @@
 #include <fstream>
 #include <mutex>
 #include <semaphore>
+#include <sys/resource.h>
 #include <thread>
 #include <unistd.h>
 
@@ -215,11 +216,11 @@ int main(int argc, char **argv)
 		// The stored chats stay within their limits: the newest count of them, none unused for longer than age,
 		// no more than bytes together. The newest chat and a chat in use stay.
 		std::filesystem::remove_all(chats_dir);
-		auto stored = [](const std::string &id, std::chrono::hours ago) {
+		auto stored = [](const std::string &id, std::chrono::hours ago, std::size_t size = 5) {
 			nkos::ai::agent::Chat c;
 			c.id = id;
 			c.created = c.updated = nkos::WallClock::now() - ago;
-			c.messages.push_back({"user", "hello"});
+			c.messages.push_back({"user", std::string(size, 'a')});
 			CHECK(save_chat(c).empty());
 		};
 		stored("chat-limit-0001", 1h), stored("chat-limit-0002", 2h), stored("chat-limit-0003", 3h), stored("chat-limit-0004", 100h);
@@ -227,11 +228,30 @@ int main(int argc, char **argv)
 		auto none = [](const std::string &) { return false; };
 		chat_limits = {.count = 2, .age = 1000h, .bytes = 1 << 20, .reserve = 0};
 		CHECK(chats_over_limits(none) == (Ids{"chat-limit-0004", "chat-limit-0003"}));
-		CHECK(chats_over_limits([](const std::string &id) { return id == "chat-limit-0003"; }) == Ids{"chat-limit-0004"});
+		// A chat in use stays and counts: the next oldest goes in its place.
+		CHECK(chats_over_limits([](const std::string &id) { return id == "chat-limit-0003"; }) == (Ids{"chat-limit-0004", "chat-limit-0002"}));
 		chat_limits = {.count = 50, .age = 48h, .bytes = 1 << 20, .reserve = 0};
 		CHECK(chats_over_limits(none) == Ids{"chat-limit-0004"});
 		chat_limits = {.count = 50, .age = 1000h, .bytes = 1, .reserve = 0};
 		CHECK(chats_over_limits(none) == (Ids{"chat-limit-0004", "chat-limit-0003", "chat-limit-0002"}));
+		// What is stored is added up first: a large chat that goes does not let older, smaller ones stay.
+		std::filesystem::remove_all(chats_dir);
+		stored("chat-limit-0001", 1h, 30 << 10), stored("chat-limit-0002", 2h, 25 << 10), stored("chat-limit-0003", 3h, 1 << 10);
+		chat_limits = {.count = 50, .age = 1000h, .bytes = 50 << 10, .reserve = 0};
+		CHECK(chats_over_limits(none) == (Ids{"chat-limit-0003", "chat-limit-0002"}));
+		// A new chat whose first save fails is no chat: nothing of it stays, and no older chat goes for it.
+		chat_limits = {.count = 3, .age = 1000h, .bytes = 1 << 20, .reserve = 0};
+		struct rlimit all{}, no_file{};
+		::signal(SIGXFSZ, SIG_IGN);
+		CHECK(::getrlimit(RLIMIT_FSIZE, &all) == 0);
+		no_file = {0, all.rlim_max};
+		CHECK(::setrlimit(RLIMIT_FSIZE, &no_file) == 0);
+		std::string failure;
+		CHECK(chat_append("chat-limit-0004", "user", "hello", &failure) == ChatAppend::failed && !failure.empty());
+		CHECK(::setrlimit(RLIMIT_FSIZE, &all) == 0);
+		CHECK(!std::filesystem::exists(chats_dir + "/chat-limit-0004") && chats_over_limits(none).empty());
+		CHECK(chat_append("chat-limit-0004", "user", "hello") == ChatAppend::created);
+		CHECK(chats_over_limits(none) == Ids{"chat-limit-0003"});
 		chat_limits = {};
 		std::filesystem::remove_all(chats_dir);
 	}

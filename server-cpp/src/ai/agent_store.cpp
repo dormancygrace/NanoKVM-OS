@@ -371,24 +371,32 @@ std::string save_chat(const Chat &c)
 	return save_chat_locked(c);
 }
 
-bool chat_append(const std::string &id, const std::string &role, const std::string &content)
+ChatAppend chat_append(const std::string &id, const std::string &role, const std::string &content, std::string *failure)
 {
-	if (json::trim_space(content).empty()) return false;
+	if (json::trim_space(content).empty()) return ChatAppend::skipped;
 	std::lock_guard lock(chats_mu);
-	if (deleted_chats.count(id)) return false;
+	if (deleted_chats.count(id)) return ChatAppend::skipped;
 	std::string error;
 	auto c = load_chat_locked(id, error);
 	if (!error.empty()) {
 		log::warn("agent chat {}: {}", id, error);
-		return false;
+		return ChatAppend::skipped;
 	}
 	bool created = !c;
 	if (!c) c = new_chat(id);
 	if (c->title.empty() && role == "user") c->title = title_of(content);
 	c->messages.push_back({role, content});
 	c->updated = WallClock::now();
-	if (auto e = save_chat_locked(*c); !e.empty()) log::warn("agent chat {}: {}", id, e);
-	return created;
+	if (auto e = save_chat_locked(*c); !e.empty()) {
+		log::warn("agent chat {}: {}", id, e);
+		if (!created) return ChatAppend::appended;
+		// Nothing of a chat that was never saved stays; a directory with the agent's files in it does.
+		std::error_code ec;
+		std::filesystem::remove(chat_dir(id), ec);
+		if (failure) *failure = e;
+		return ChatAppend::failed;
+	}
+	return created ? ChatAppend::created : ChatAppend::appended;
 }
 
 void chat_set_acp_session(const std::string &id, const std::string &acp_session)
@@ -444,6 +452,7 @@ std::vector<std::string> chats_over_limits(const std::function<bool(const std::s
 		std::string id;
 		WallClock::time_point used{};
 		std::uint64_t bytes = 0;
+		bool chat = false;
 	};
 	std::vector<Entry> all;
 	DIR *d = ::opendir(chats_dir.c_str());
@@ -458,11 +467,11 @@ std::vector<std::string> chats_over_limits(const std::function<bool(const std::s
 			std::lock_guard lock(chats_mu);
 			if (deleted_chats.count(id)) continue;
 			std::string e;
-			if (auto c = load_chat_locked(id, e)) entry.used = c->updated;
+			if (auto c = load_chat_locked(id, e)) entry.used = c->updated, entry.chat = true;
 		}
 		std::error_code ec;
 		// A directory without a readable chat (the agent's files only): as old as its last change.
-		if (entry.used == WallClock::time_point{}) {
+		if (!entry.chat) {
 			struct stat st{};
 			if (::stat(chat_dir(id).c_str(), &st) == 0) entry.used = WallClock::from_time_t(st.st_mtime);
 		}
@@ -476,23 +485,22 @@ std::vector<std::string> chats_over_limits(const std::function<bool(const std::s
 		}
 		all.push_back(std::move(entry));
 	}
-	std::sort(all.begin(), all.end(), [](const Entry &a, const Entry &b) { return a.used > b.used; });
+	if (all.empty()) return {};
+	std::sort(all.begin(), all.end(), [](const Entry &a, const Entry &b) { return a.used < b.used; });
+	std::size_t count = 0;
+	std::uint64_t bytes = 0;
+	for (const auto &entry : all) count += entry.chat, bytes += entry.bytes;
 	std::vector<std::string> out;
 	auto now = WallClock::now();
-	std::size_t kept = 0;
-	std::uint64_t bytes = 0;
-	for (std::size_t i = 0; i < all.size(); i++) {
+	// The last one is the newest: it stays.
+	for (std::size_t i = 0; i + 1 < all.size(); i++) {
 		const Entry &entry = all[i];
-		bool over = kept >= chat_limits.count || now - entry.used > chat_limits.age || bytes + entry.bytes > chat_limits.bytes;
-		if (i > 0 && over && !in_use(entry.id)) {
-			out.push_back(entry.id);
-			continue;
-		}
-		kept++;
-		bytes += entry.bytes;
+		bool over = count > chat_limits.count || bytes > chat_limits.bytes || now - entry.used > chat_limits.age;
+		if (!over || in_use(entry.id)) continue;
+		out.push_back(entry.id);
+		count -= entry.chat;
+		bytes -= entry.bytes;
 	}
-	// The oldest first.
-	std::reverse(out.begin(), out.end());
 	return out;
 }
 

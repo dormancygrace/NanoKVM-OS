@@ -97,8 +97,12 @@ struct Chat {
 std::optional<Chat> load_chat(const std::string &id, std::string &error);
 std::string save_chat(const Chat &c);
 // Appends a message (a new chat gets its title from the first user message) and saves.
-// True when this made the chat (its first message).
-bool chat_append(const std::string &id, const std::string &role, const std::string &content);
+// What became of the message: nothing to save or a chat that cannot be read (skipped), saved to a chat that was
+// there (appended), saved as the first message of a new chat (created), or a new chat that could not be saved
+// (failed; error says why, and nothing of the chat is left). A chat that was there and could not be saved stays
+// as it was: appended, with a warning in the log.
+enum class ChatAppend { skipped, appended, created, failed };
+ChatAppend chat_append(const std::string &id, const std::string &role, const std::string &content, std::string *error = nullptr);
 // The agent's session id of the chat (ZeroClaw's, for session/load).
 void chat_set_acp_session(const std::string &id, const std::string &acp_session);
 // What the chat list shows of a chat (its messages are not kept).
@@ -124,8 +128,10 @@ struct ChatLimits {
 	std::uint64_t reserve = 16ull << 20;
 };
 inline ChatLimits chat_limits;
-// The chats beyond the limits, the oldest last used first to go. The newest chat always stays, and so does one
-// that in_use names (a chat with a connection).
+// The chats to remove for the rest to be within the limits, the oldest last used first: what is stored is added
+// up, then the chats go from the oldest until the limits hold. The newest chat always stays, and so does one that
+// in_use names (a chat with a connection); what they take counts. A directory without a chat (one whose first
+// save failed, or the agent's files alone) is no chat of the count.
 std::vector<std::string> chats_over_limits(const std::function<bool(const std::string &)> &in_use);
 // "" when the file system of the chats has room for another one, or why not.
 std::string chat_space_error();

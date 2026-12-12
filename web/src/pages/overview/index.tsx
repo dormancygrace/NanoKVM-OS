@@ -66,10 +66,7 @@ const Overview = ({
     <div className="flex max-w-[1400px] flex-col gap-4">
       {(wide || view === 'overview') && (
         <div className="flex flex-wrap items-start gap-4">
-          {/* Also with the capture off: the panel holds its switch. */}
-          <div className="w-full md:w-[380px] md:shrink-0">
-            <ScreenPreview />
-          </div>
+          <ScreenPreview className="w-full md:w-[380px] md:shrink-0" />
           {/* Also with the capture off: the console says so, and someone who
               may not switch it on still gets there. */}
           {!wide && (

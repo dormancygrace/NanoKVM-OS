@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { useAuth } from '@/contexts/auth.ts';
 import { Button } from 'antd';
+import clsx from 'clsx';
 import { useAtomValue } from 'jotai';
-import { MonitorIcon, VideoOffIcon } from 'lucide-react';
+import { MonitorIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 
@@ -11,19 +11,18 @@ import { pollWhileVisible } from '@/lib/visible-poll.ts';
 import { captureReadyAtom, isHdmiEnabledAtom } from '@/jotai/screen.ts';
 import { Panel } from '@/components/ui/settings.tsx';
 
-import { CaptureSwitch } from './host.tsx';
-
 // The device takes a new picture at most this often; asking sooner returns
 // the same one.
 const interval = 5000;
 const soon = 1500;
 
 // The host screen as a small still picture. A click opens the remote screen
-// with its controls; the picture itself starts no video session.
-export const ScreenPreview = () => {
+// with its controls; the picture itself starts no video session. With the
+// capture off there is no screen to show, and no panel: the capture is
+// switched on the status page and in the video settings.
+export const ScreenPreview = ({ className }: { className?: string }) => {
   const { t } = useTranslation();
   const tr = (key: string) => t(`overview.screen.${key}`);
-  const { account } = useAuth();
   const enabled = useAtomValue(isHdmiEnabledAtom);
   const ready = useAtomValue(captureReadyAtom);
   const [preview, setPreview] = useState<Preview>();
@@ -84,43 +83,32 @@ export const ScreenPreview = () => {
     return () => URL.revokeObjectURL(url);
   }, [blob]);
 
-  const off = ready && !enabled;
-  const picture = !off && preview?.state === 'ok' && address;
+  const picture = preview?.state === 'ok' && address;
   const state = !ready
     ? t('capture.checking')
-    : off
-      ? t('capture.off')
-      : !preview
-        ? tr(stale ? 'unavailable' : 'loading')
-        : preview.state === 'ok'
-          ? ''
-          : tr(preview.state === 'no-signal' ? 'noSignal' : 'unavailable');
+    : !preview
+      ? tr(stale ? 'unavailable' : 'loading')
+      : preview.state === 'ok'
+        ? ''
+        : tr(preview.state === 'no-signal' ? 'noSignal' : 'unavailable');
+
+  if (ready && !enabled) return null;
 
   return (
-    <Panel className="flex flex-col gap-3">
+    <Panel className={clsx('flex flex-col gap-3', className)}>
       <div className="flex items-center justify-between gap-2">
         <span className="text-fg text-sm font-medium">{tr('title')}</span>
-        <span className="flex items-center gap-3">
-          {account.role === 'admin' && <CaptureSwitch />}
-          {/* A narrow window has a button of its own under the panel. */}
-          {!off && (
-            <Link to="/screen" className="hidden md:block">
-              <Button type="primary" size="small" icon={<MonitorIcon size={14} />}>
-                {tr('open')}
-              </Button>
-            </Link>
-          )}
-        </span>
+        {/* A narrow window has a button of its own under the panel. */}
+        <Link to="/screen" className="hidden md:block">
+          <Button type="primary" size="small" icon={<MonitorIcon size={14} />}>
+            {tr('open')}
+          </Button>
+        </Link>
       </div>
       <Link
         to="/screen"
         aria-label={tr('open')}
-        aria-disabled={off}
-        tabIndex={off ? -1 : undefined}
-        className={
-          'relative flex aspect-video items-center justify-center overflow-hidden rounded-md bg-black no-underline ' +
-          (off ? 'pointer-events-none' : 'group')
-        }
+        className="group relative flex aspect-video items-center justify-center overflow-hidden rounded-md bg-black no-underline"
       >
         {picture ? (
           <img
@@ -129,9 +117,8 @@ export const ScreenPreview = () => {
             className="h-full w-full object-contain transition-opacity group-hover:opacity-80"
           />
         ) : (
-          <span className="flex flex-col items-center gap-2 px-4 text-center text-sm text-white/70">
-            {off && <VideoOffIcon size={24} strokeWidth={1.5} aria-hidden="true" />}
-            <span role="status">{state}</span>
+          <span role="status" className="px-4 text-center text-sm text-white/70">
+            {state}
           </span>
         )}
       </Link>

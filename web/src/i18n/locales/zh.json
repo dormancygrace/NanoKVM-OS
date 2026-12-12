@@ -2208,7 +2208,6 @@
       "lanAccessHint": "RustDesk 客户端可以通过设备的 IP 地址连接，无需 ID 服务器。通过地址的连接不加密：仅在可信网络中使用。关闭：仅通过 ID 连接。",
       "transmitAudio": "传输声音",
       "audioHint": "自动启用 USB 音频。请在所连接的电脑上选择 NanoKVM 作为声音输出。",
-      "audioMuted": "已禁用通过 RustDesk 传输声音。",
       "clients": "最大观看者数",
       "explain": "使用 RustDesk 客户端连接此 ID，即可查看 HDMI 画面并控制 USB 键盘和鼠标。",
       "video": "视频会自动使用 NanoKVM 视频设置中所选的编解码器。H.265 需要客户端支持。更改设备编解码器后请重新连接。浏览器接管控制时会释放 RustDesk 的输入。",
@@ -2216,7 +2215,6 @@
       "saved": "设置已保存",
       "passwordUpdated": "密码已更新",
       "id": "RustDesk ID",
-      "source": "源代码与许可证",
       "passwordRequired": "请输入 8 到 64 字节的密码",
       "sameServer": "请在 RustDesk 客户端中配置相同的自定义 ID 服务器和公钥。"
     },

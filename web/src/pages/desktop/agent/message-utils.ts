@@ -21,6 +21,25 @@ export function createStatusMessage(text: string): AgentChatMessage {
   };
 }
 
+// A status line that takes the place of an earlier one (Connecting… once the
+// connection is there): the last line with that text becomes the new one.
+// Without such a line the new one is added.
+export function replaceStatusMessage(
+  messages: AgentChatMessage[],
+  previous: string,
+  text: string
+): AgentChatMessage[] {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i];
+    if (message.kind === 'status' && message.text === previous) {
+      const next = [...messages];
+      next[i] = createStatusMessage(text);
+      return next;
+    }
+  }
+  return [...messages, createStatusMessage(text)];
+}
+
 export function createErrorMessage(error: GatewayError): AgentChatMessage {
   return {
     id: generateUUIDv4(),

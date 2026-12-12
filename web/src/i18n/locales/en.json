@@ -261,7 +261,10 @@
       "rtspOff": "RTSP is off: other programs are not given the stream.",
       "moreTitle": "You can also set up",
       "moreHide": "Hide these suggestions"
-    }
+    },
+    "popOut": "Open in a separate window",
+    "collapse": "Collapse the navigation",
+    "expand": "Expand the navigation"
   },
   "dashboard": {
     "recentEvents": "Recent events",

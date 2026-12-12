@@ -100,18 +100,20 @@ export const SidebarHeader = ({
       <div className="flex h-12 shrink-0 items-center justify-between gap-3 pr-4 pl-2">
         {/* Left: Title */}
         <div className="flex min-w-0 items-center gap-1.5">
-          <Button
-            type="text"
-            size="small"
-            onClick={onClose}
-            aria-label={t(standalone ? 'settings.back' : 'menu.collapse')}
-            title={t(standalone ? 'settings.back' : 'menu.collapse')}
-            className="hover:!bg-tint/[0.08] !text-fg-muted hover:!text-fg flex! items-center! justify-center!"
-            icon={
-              standalone ? <ArrowLeftIcon size={18} /> : <LayoutSidebarRightCollapse size={18} />
-            }
-          />
-          {standalone && (
+          {onClose && (
+            <Button
+              type="text"
+              size="small"
+              onClick={onClose}
+              aria-label={t(standalone ? 'settings.back' : 'menu.collapse')}
+              title={t(standalone ? 'settings.back' : 'menu.collapse')}
+              className="hover:!bg-tint/[0.08] !text-fg-muted hover:!text-fg flex! items-center! justify-center!"
+              icon={
+                standalone ? <ArrowLeftIcon size={18} /> : <LayoutSidebarRightCollapse size={18} />
+              }
+            />
+          )}
+          {standalone && onClose && (
             <span className="text-fg truncate text-[13px] font-medium">{t('picoclaw.title')}</span>
           )}
         </div>

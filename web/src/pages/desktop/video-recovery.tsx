@@ -37,7 +37,7 @@ export function VideoRecovery({ retrying }: { retrying: boolean }) {
   return (
     <>
       <Alert
-        className="fixed top-16 left-1/2 w-[min(90%,600px)] -translate-x-1/2"
+        className="absolute top-16 left-1/2 w-[min(90%,600px)] -translate-x-1/2"
         style={{ zIndex: layer.videoRecovery }}
         type="warning"
         showIcon

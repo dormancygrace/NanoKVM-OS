@@ -28,20 +28,20 @@ export const router = createHashRouter([
         }
       },
       {
-        path: 'screen',
-        lazy: async () => {
-          const { Desktop } = await import('./pages/desktop');
-          return { Component: Desktop };
-        }
-      },
-      {
-        // One page around its navigation: moving between the overview and
-        // the settings keeps it.
+        // One page around its navigation: moving between the overview, the
+        // settings, the remote screen and the assistant keeps it.
         lazy: async () => {
           const { Console } = await import('./pages/overview');
           return { Component: Console };
         },
-        children: [{ path: 'overview' }, { path: 'status' }, { path: 'settings/:tab?' }]
+        children: [
+          { path: 'overview' },
+          { path: 'status' },
+          { path: 'settings/:tab?' },
+          { path: 'screen' },
+          // the assistant's chat without the remote screen, an administrator's
+          { path: 'agent' }
+        ]
       },
       {
         element: (
@@ -55,14 +55,6 @@ export const router = createHashRouter([
             lazy: async () => {
               const { Terminal } = await import('./pages/terminal');
               return { Component: Terminal };
-            }
-          },
-          {
-            // the assistant's chat without the remote screen
-            path: 'agent',
-            lazy: async () => {
-              const { AgentPage } = await import('./pages/agent');
-              return { Component: AgentPage };
             }
           }
         ]

@@ -1,7 +1,7 @@
 # Debug kernel profile (NANOKVM_KERNEL_PROFILE=debug): kernel/config with these
 # options on top. perf and its CPU counters, frame pointers for exact
 # backtraces (on RISC-V perf forces them), tracefs events and probes.
-CONFIG_LOCALVERSION="-nanokvm-os-r6-debug"
+CONFIG_LOCALVERSION="-nanokvm-os-r7-debug"
 CONFIG_PERF_EVENTS=y
 CONFIG_RISCV_PMU=y
 CONFIG_RISCV_PMU_LEGACY=y
@@ -48,8 +48,9 @@ CONFIG_SCHEDSTATS=y
 # DWARF for vmlinux on the build host (perf report, gdb, addr2line); the
 # installed modules are stripped.
 CONFIG_DEBUG_INFO_DWARF_TOOLCHAIN_DEFAULT=y
-# debugfs exposes clocks, GPIO, dma-buf and CMA state. Both profiles keep
-# 128 KiB of printk text for the crash history collected by pstore.
+# debugfs exposes clocks, GPIO, dma-buf and CMA state. Keep twice the release
+# printk text capacity for the additional debug messages.
+CONFIG_LOG_BUF_SHIFT=17
 CONFIG_DEBUG_FS=y
 CONFIG_DEBUG_FS_ALLOW_ALL=y
 # Permit simulated trip points only on a diagnostic image.

@@ -324,8 +324,7 @@
 		KEEP(*(.text.__fput))
 		. = MAX(., __hot_list + 0x15b40);
 		KEEP(*(.text.locks_remove_posix))
-		. = MAX(., __hot_list + 0x15c40);
-		KEEP(*(.text.dnotify_flush))
+		/* Leave the former dnotify_flush slot free to preserve the following offsets. */
 		. = MAX(., __hot_list + 0x15dc0);
 		KEEP(*(.text.file_close_fd))
 		. = MAX(., __hot_list + 0x15e80);

@@ -279,6 +279,10 @@ const TerminalSession = ({ query }: { query: string }) => {
     fitAddon.fit();
 
     const searchParams = new URLSearchParams(query);
+    // The id to resume with belongs to what the tab was attached to: for
+    // another port it is dropped before the socket opens, and a reload of
+    // the same one keeps it.
+    if (readSerialSession().toString() !== query) storeSerialSession(query);
     if (!searchParams.has('port')) {
       const shell = attachShell(terminal, fitAddon, terminalEle, shellText());
       refit = shell.resize;

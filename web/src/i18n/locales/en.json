@@ -46,7 +46,12 @@
     "microphone": "Microphone",
     "controls": "Picture",
     "reset": "Reset to default",
-    "failed": "The camera did not answer. Try again."
+    "failed": "The camera did not answer. Try again.",
+    "watermark": {
+      "title": "Watermark",
+      "description": "Blocks of text and pictures that the device draws into the camera's picture: on this page, over RTSP and in pictures taken for AI tools. It is the camera's own watermark, separate from the one in Settings > Video.",
+      "note": "While it is on, the camera's picture goes through the device's video hardware: the camera must send MJPEG at up to 1920 × 1080, viewers get H.264, and the device mirrors the picture. The video of the computer's screen is not affected."
+    }
   },
   "webcam": {
     "title": "Webcam",
@@ -495,7 +500,7 @@
     },
     "watermark": {
       "title": "Watermark",
-      "description": "Blocks of text and pictures that the device draws into every stream, screenshot and recording.",
+      "description": "Blocks of text and pictures that the device draws into every stream, screenshot and recording of the computer's screen. A USB camera has a watermark of its own, on the camera page.",
       "blocks": "Blocks",
       "blockName": "Block {{number}}",
       "addBlock": "Add a block",
@@ -915,7 +920,11 @@
       "password": "Password",
       "credentialsHint": "HTTP Basic authentication (optional)",
       "smbCredentialsHint": "SMB2/3 account (username required; domain optional)",
-      "domain": "Domain (optional)"
+      "domain": "Domain (optional)",
+      "leaveTitle": "Disconnect the image from this computer?",
+      "leaveContent": "The computer reads this image through the page you are leaving. Leaving it disconnects the image; an installation that runs from it will fail.",
+      "leaveOk": "Disconnect and leave",
+      "leaveCancel": "Stay"
     },
     "title": "Images",
     "loading": "Loading…",
@@ -1460,7 +1469,17 @@
       "hostnameEdit": "Edit hostname",
       "hostnameSave": "Save hostname",
       "hostnameCancel": "Cancel editing",
-      "hostnameUpdated": "Hostname updated. Reboot to apply."
+      "hostnameUpdated": "Hostname updated. Reboot to apply.",
+      "licenses": {
+        "title": "Open-source licenses",
+        "description": "NanoKVM OS is free software built on the work of many open-source projects. These are its main components, their licenses and where to get their source code.",
+        "system": "System",
+        "server": "Server",
+        "web": "Web interface",
+        "addons": "Add-ons",
+        "source": "Source code",
+        "full": "The complete notices, including the components of the system image:"
+      }
     },
     "appearance": {
       "branding": {
@@ -2605,7 +2624,6 @@
       "lanAccessHint": "The RustDesk client can connect by the device's IP address, without an ID server. Connections by address are not encrypted: use it in a trusted network only. Off: by ID only.",
       "transmitAudio": "Transmit sound",
       "audioHint": "Enables USB audio automatically. Select NanoKVM as the sound output on the connected computer.",
-      "audioMuted": "Sound transmission through RustDesk is disabled.",
       "clients": "Maximum viewers",
       "explain": "Connect a RustDesk client to this ID to view HDMI and control USB keyboard and mouse.",
       "video": "Video automatically uses the codec selected in NanoKVM video settings. H.265 requires client support. Reconnect after changing the device codec. Browser takeover releases RustDesk input.",
@@ -2613,9 +2631,10 @@
       "saved": "Settings saved",
       "passwordUpdated": "Password updated",
       "id": "RustDesk ID",
-      "source": "Source and license",
       "passwordRequired": "Enter a password of 8 to 64 bytes",
-      "sameServer": "Configure the same custom ID server and public key in the RustDesk client."
+      "sameServer": "Configure the same custom ID server and public key in the RustDesk client.",
+      "license": "License: AGPL-3.0. The source code of this version:",
+      "licenses": "Open-source licenses"
     },
     "account": {
       "title": "Users",
@@ -2691,9 +2710,7 @@
         "minutes": "{{n}} min",
         "hours": "{{n}} h",
         "failed": "Could not change the limit"
-      },
-      "watermark": "A watermark on every stream:",
-      "watermarkLink": "Video → Watermark"
+      }
     },
     "extensions": {
       "title": "Extensions"
@@ -3303,7 +3320,7 @@
     "title": "ZeroClaw assistant",
     "empty": "Open the panel and start a task to begin.",
     "inputPlaceholder": "Describe what you want the agent to do",
-    "newConversation": "New conversation",
+    "newConversation": "New chat",
     "processing": "Processing…",
     "agent": {
       "defaultTitle": "General assistant",
@@ -3319,8 +3336,8 @@
     "cancel": "Cancel",
     "status": {
       "connecting": "Connecting…",
-      "connected": "ZeroClaw session connected",
-      "disconnected": "ZeroClaw session closed",
+      "connected": "Connected",
+      "disconnected": "Disconnected",
       "stopped": "Stop request sent",
       "stopFailed": "The stop request could not be sent",
       "runtimeStarted": "ZeroClaw runtime started",
@@ -3472,13 +3489,13 @@
       "confirmCancel": "Cancel"
     },
     "history": {
-      "title": "History",
-      "loading": "Loading sessions…",
-      "emptyTitle": "No history yet",
-      "emptyDescription": "Previous ZeroClaw sessions will appear here.",
-      "loadFailed": "Failed to load session history",
-      "deleteFailed": "Failed to delete session",
-      "deleteConfirmTitle": "Delete session",
+      "title": "Chat history",
+      "loading": "Loading chats…",
+      "emptyTitle": "No chats yet",
+      "emptyDescription": "Previous ZeroClaw chats will appear here.",
+      "loadFailed": "Failed to load the chat history",
+      "deleteFailed": "Failed to delete the chat",
+      "deleteConfirmTitle": "Delete chat",
       "deleteConfirmContent": "Are you sure you want to delete \"{{title}}\"?",
       "deleteConfirmOk": "Delete",
       "deleteConfirmCancel": "Cancel",

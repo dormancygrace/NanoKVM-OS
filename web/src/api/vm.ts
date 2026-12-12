@@ -145,7 +145,8 @@ export function applyVideoSettings(settings: VideoSettingsBody, confirmPowerCycl
   return http.post<VideoCapabilities>('/api/vm/video', { ...settings, confirmPowerCycle });
 }
 
-// The watermark drawn into every stream: blocks, each a PNG placed at x, y
+// The watermark drawn into every stream of the HDMI video (the USB camera has
+// one of its own, api/camera.ts): blocks, each a PNG placed at x, y
 // in thousandths of the free room inside the margin (0 left or top, 500
 // centre, 1000 right or bottom). design is the editor's own record.
 export type WatermarkState = {
@@ -173,12 +174,14 @@ export function getWatermark() {
 
 // A block's image (base64 PNG) replaces its picture; without it the block
 // keeps the saved picture of the same index.
-export function setWatermark(settings: {
+export type WatermarkSettings = {
   enabled: boolean;
   margin: number;
   design: string;
   blocks: { x: number; y: number; image?: string }[];
-}) {
+};
+
+export function setWatermark(settings: WatermarkSettings) {
   return http.post<WatermarkState>('/api/vm/video/watermark', settings);
 }
 

@@ -307,8 +307,8 @@ The scenarios, weighted by time, are what goes through the Wi-Fi of a device rea
   Windows ffmpeg from `PATH` or `NKOS_PGO_FFMPEG`. Fails below a third of the frame rate or 16 kB per frame.
 - `camera-1080p` 6, `camera-720p` 6, `camera-h264` 6: a USB camera on the NanoKVM (`--with camera`): MJPEG at
   1920x1080 and 1280x720 to the browser tab as the Camera page shows it (`/api/camera/mjpeg`), and the camera's
-  own H.264 at its largest picture over RTSP (`/camera`) to ffmpeg here, 60 s each. The watermark is turned off for
-  them (it sends the camera through the hardware's H.264 chain); `/etc/kvm/watermark.json` and
+  own H.264 at its largest picture over RTSP (`/camera`) to ffmpeg here, 60 s each. The camera's watermark is turned
+  off for them (it sends the camera through the hardware's H.264 chain); `/etc/kvm/camera_watermark.json` and
   `/etc/kvm/camera_format` are put back at the end. They leave over the network: on a NanoKVM on Ethernet this is
   the driver's only load.
 

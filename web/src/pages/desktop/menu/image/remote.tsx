@@ -7,6 +7,8 @@ import { requestErrorText } from '@/lib/request-error.ts';
 import { getBaseUrl } from '@/lib/service.ts';
 import { pollWhileVisible } from '@/lib/visible-poll.ts';
 
+import { trackBrowserImage } from './browser-sessions.ts';
+
 type Props = {
   drive: number;
   available: boolean;
@@ -87,6 +89,7 @@ export const RemoteImage = ({ drive, isOpen, source, onConnected, available }: P
     if (!alive.current) return;
     const ws = new WebSocket(`${getBaseUrl('ws')}/api/storage/remote/connect?drive=${drive}`);
     socket.current = ws;
+    trackBrowserImage(ws);
     let pending = false;
     let receivedError = false;
     let mounted = false;

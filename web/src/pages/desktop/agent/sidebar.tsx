@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button, Modal } from 'antd';
 import { useSetAtom } from 'jotai';
-import { RefreshCwIcon, ShieldCheckIcon, ShieldOffIcon, WifiOffIcon } from 'lucide-react';
+import { PlusIcon, RefreshCwIcon, ShieldCheckIcon, ShieldOffIcon, WifiOffIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
 
 import { closeGateway } from '@/api/agent-gateway.ts';
 import { agentChatOpenAtom } from '@/jotai/agent.ts';
+import { useMediaQuery } from '@/hooks/useMediaQuery.ts';
 import { Spinner } from '@/components/ui/spinner.tsx';
 
 import { handoffOf, handoffState, type Handoff } from './handoff.ts';
@@ -22,18 +23,16 @@ import { useToolQuestions } from './tool-questions.ts';
 import { useSidebar } from './use-sidebar.ts';
 
 // The chat with the assistant. Beside the remote screen it is a panel that
-// closes (no props). On its own page (pages/agent) the page says where its two
-// ways out lead: onClose, and onOpenScreen to the remote screen, which is
-// given what the navigation there must carry for the conversation to go on.
+// closes (no props). On its own page (pages/agent) onClose is the way out.
 // page without onClose: the page is among the others, beside the navigation,
-// which is the way out and names it.
+// which is the way out and names it. A page wide enough has the chats as a
+// list at the left of the conversation; elsewhere they are a view of their
+// own behind the History button.
 export const Sidebar = ({
   onClose,
-  onOpenScreen,
   page = onClose !== undefined
 }: {
   onClose?: () => void;
-  onOpenScreen?: (carry?: Handoff) => void;
   page?: boolean;
 } = {}) => {
   const { t } = useTranslation();
@@ -64,6 +63,7 @@ export const Sidebar = ({
     handleModelIdentifierChange,
     handleNewConversation,
     handleOpenHistory,
+    loadHistorySessions,
     handleOpenModelConfig,
     handleReconnectGateway,
     handleSaveModelConfig,
@@ -100,6 +100,17 @@ export const Sidebar = ({
     handleReleaseControl
   } = useSidebar({ carried });
   useToolQuestions();
+  // The chats beside the conversation: read when the assistant is ready, when
+  // another chat is taken up and when a run ends (a new chat got its title,
+  // an old one its date).
+  const roomy = useMediaQuery('(min-width: 1100px)');
+  const listed = page && roomy;
+  const ready = runtimeStatus?.ready === true;
+  const reload = useRef(loadHistorySessions);
+  reload.current = loadHistorySessions;
+  useEffect(() => {
+    if (listed && ready && runState !== 'busy') void reload.current();
+  }, [listed, ready, activeSessionId, runState]);
   const runtimeError = runtimeStatus?.last_error;
   const controlView = deriveAgentControlViewModel({
     aiControlStatus,
@@ -230,7 +241,6 @@ export const Sidebar = ({
         onClose={page && !onClose ? undefined : handleCloseSidebar}
         standalone={page}
         moveDisabled={runState === 'busy'}
-        onOpenScreen={onOpenScreen && (() => move(onOpenScreen))}
         onOpenPage={
           page
             ? undefined
@@ -242,10 +252,8 @@ export const Sidebar = ({
                 })
         }
         isHistoryOpen={isHistoryOpen}
-        onOpenHistory={isHistoryOpen ? handleCloseHistory : handleOpenHistory}
+        onOpenHistory={listed ? undefined : isHistoryOpen ? handleCloseHistory : handleOpenHistory}
         onOpenModelConfig={handleOpenModelConfig}
-        isUninstallingRuntime={isUninstallingRuntime}
-        onUninstallRuntime={handleUninstallRuntime}
       />
 
       {/* Divider */}
@@ -253,134 +261,162 @@ export const Sidebar = ({
       {controlStatusBar}
 
       {/* Body */}
-      <div className="flex min-h-0 flex-1 flex-col">
-        {sidebarMode === 'loading' ? (
-          <div className="flex flex-1 flex-col items-center pt-10">
-            <div className="flex flex-col items-center gap-3">
-              <Spinner className="text-fg-muted" size={22} />
-              <span className="text-fg-muted text-xs">{connectionLabel}</span>
+      <div className="flex min-h-0 flex-1">
+        {listed && ready && (
+          <div className="border-tint/[0.06] flex w-64 shrink-0 flex-col border-r">
+            <div className="px-3 pt-3">
+              <Button
+                block
+                icon={<PlusIcon size={14} />}
+                disabled={isFreshConversation || actionBusy || !isGatewayConnected}
+                onClick={() => void handleNewConversation()}
+              >
+                {t('picoclaw.newConversation')}
+              </Button>
             </div>
+            <SidebarHistory
+              compact
+              sessions={historySessions}
+              activeSessionId={isFreshConversation ? undefined : activeSessionId}
+              isLoading={isLoadingHistory}
+              isDeleting={isDeletingSession}
+              isSwitching={isSwitchingSession || actionBusy}
+              onSelect={handleSelectHistorySession}
+              onDelete={handleDeleteHistorySession}
+            />
           </div>
-        ) : sidebarMode === 'install' ? (
-          <SidebarInstall
-            disabled={actionBusy}
-            isInstalling={isInstallingRuntime}
-            onInstall={handleInstallRuntime}
-          />
-        ) : sidebarMode === 'model' ? (
-          <SidebarModelConfig
-            apiBase={modelApiBase}
-            apiKey={modelApiKey}
-            disabled={actionBusy}
-            isSaving={isSavingModelConfig}
-            modelIdentifier={modelIdentifier}
-            modelName={runtimeStatus?.model_name}
-            keySet={modelKeySet}
-            onApiBaseChange={handleModelApiBaseChange}
-            onApiKeyChange={handleModelApiKeyChange}
-            onModelIdentifierChange={handleModelIdentifierChange}
-            onSave={handleSaveModelConfig}
-            onCancel={handleCancelModelConfig}
-            showCancel={isModelConfigOpen}
-          />
-        ) : sidebarMode === 'history' ? (
-          <SidebarHistory
-            sessions={historySessions}
-            activeSessionId={activeSessionId}
-            isLoading={isLoadingHistory}
-            isDeleting={isDeletingSession}
-            isSwitching={isSwitchingSession || actionBusy}
-            onSelect={handleSelectHistorySession}
-            onDelete={handleDeleteHistorySession}
-          />
-        ) : (
-          <>
-            {!runtimeStatus?.ready ? (
-              <div className="flex flex-1 flex-col items-center px-6 pt-10 pb-6 text-center">
-                <div className="flex flex-col items-center gap-4">
-                  <div className="border-tint/[0.08] bg-tint/[0.04] mb-5 flex h-12 w-12 items-center justify-center rounded-2xl border">
-                    <WifiOffIcon className="text-warning" size={22} />
-                  </div>
-                  <div>
-                    <h3 className="text-fg mb-1 text-sm font-medium">{connectionLabel}</h3>
-                    {runtimeError && (
-                      <p className="text-danger mt-2 max-w-[280px] text-xs leading-5 wrap-break-word">
-                        {runtimeError}
-                      </p>
-                    )}
-                  </div>
-                </div>
-              </div>
-            ) : !canUseGateway ? (
-              <div className="flex flex-1 flex-col items-center px-6 pt-10 pb-6 text-center">
-                <div className="flex flex-col items-center gap-4">
-                  <div className="border-tint/[0.08] bg-tint/[0.04] mb-5 flex h-12 w-12 items-center justify-center rounded-2xl border">
-                    <ShieldOffIcon className="text-warning" size={22} />
-                  </div>
-                  <div>
-                    <h3 className="text-fg mb-1 text-sm font-medium">{connectionLabel}</h3>
-                    <p className="text-fg-muted max-w-[280px] text-xs leading-5">
-                      {controlView.mode === 'mcp'
-                        ? t('picoclaw.connection.runtime.readyBlockedByMCP', {
-                            defaultValue:
-                              'The runtime is running, but external MCP currently controls device input.'
-                          })
-                        : t('picoclaw.connection.runtime.readyWithoutControl', {
-                            defaultValue:
-                              'The runtime is running. Grant ZeroClaw device control before reconnecting.'
-                          })}
-                    </p>
-                  </div>
-                </div>
-              </div>
-            ) : !isGatewayConnected ? (
-              <div className="flex flex-1 flex-col items-center px-6 pt-10 pb-6 text-center">
-                <div className="flex flex-col items-center gap-4">
-                  <div className="border-tint/[0.08] bg-tint/[0.04] mb-5 flex h-12 w-12 items-center justify-center rounded-2xl border">
-                    {isGatewayConnecting ? (
-                      <Spinner className="text-info" size={22} />
-                    ) : (
-                      <WifiOffIcon className="text-warning" size={22} />
-                    )}
-                  </div>
-                  <div>
-                    <h3 className="text-fg mb-1 text-sm font-medium">{connectionLabel}</h3>
-                    <p className="text-fg-muted text-xs">
-                      {t('picoclaw.connection.transport.reconnectDescription')}
-                    </p>
-                  </div>
-                  <Button
-                    type="primary"
-                    icon={<RefreshCwIcon size={14} />}
-                    loading={isGatewayConnecting}
-                    disabled={isGatewayConnecting || actionBusy}
-                    onClick={() => void handleReconnectGateway()}
-                  >
-                    {t('picoclaw.connection.transport.reconnect')}
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <>
-                <MessageList messages={messages} runState={runState} />
-                <ToolConfirm />
-                <div className="border-tint/[0.06] border-t px-3 pt-3 pb-3">
-                  <MessageInput
-                    transportState={transportState}
-                    disabled={actionBusy}
-                    onSend={handleSend}
-                    busy={runState === 'busy'}
-                    onStop={handleStop}
-                    onNewConversation={handleNewConversation}
-                    disableNewConversation={isFreshConversation || actionBusy}
-                  />
-                </div>
-              </>
-            )}
-          </>
         )}
-        {/* (the conversation shows the question above its input; any other view, at its foot) */}
-        {!showsConversation && <ToolConfirm />}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {sidebarMode === 'loading' ? (
+            <div className="flex flex-1 flex-col items-center pt-10">
+              <div className="flex flex-col items-center gap-3">
+                <Spinner className="text-fg-muted" size={22} />
+                <span className="text-fg-muted text-xs">{connectionLabel}</span>
+              </div>
+            </div>
+          ) : sidebarMode === 'install' ? (
+            <SidebarInstall
+              disabled={actionBusy}
+              isInstalling={isInstallingRuntime}
+              onInstall={handleInstallRuntime}
+            />
+          ) : sidebarMode === 'model' ? (
+            <SidebarModelConfig
+              apiBase={modelApiBase}
+              apiKey={modelApiKey}
+              disabled={actionBusy}
+              isSaving={isSavingModelConfig}
+              modelIdentifier={modelIdentifier}
+              modelName={runtimeStatus?.model_name}
+              keySet={modelKeySet}
+              onApiBaseChange={handleModelApiBaseChange}
+              onApiKeyChange={handleModelApiKeyChange}
+              onModelIdentifierChange={handleModelIdentifierChange}
+              onSave={handleSaveModelConfig}
+              onCancel={handleCancelModelConfig}
+              showCancel={isModelConfigOpen}
+              isUninstalling={isUninstallingRuntime}
+              onUninstall={runtimeStatus?.installed !== false ? handleUninstallRuntime : undefined}
+            />
+          ) : sidebarMode === 'history' ? (
+            <SidebarHistory
+              sessions={historySessions}
+              activeSessionId={activeSessionId}
+              isLoading={isLoadingHistory}
+              isDeleting={isDeletingSession}
+              isSwitching={isSwitchingSession || actionBusy}
+              onSelect={handleSelectHistorySession}
+              onDelete={handleDeleteHistorySession}
+            />
+          ) : (
+            <>
+              {!runtimeStatus?.ready ? (
+                <div className="flex flex-1 flex-col items-center px-6 pt-10 pb-6 text-center">
+                  <div className="flex flex-col items-center gap-4">
+                    <div className="border-tint/[0.08] bg-tint/[0.04] mb-5 flex h-12 w-12 items-center justify-center rounded-2xl border">
+                      <WifiOffIcon className="text-warning" size={22} />
+                    </div>
+                    <div>
+                      <h3 className="text-fg mb-1 text-sm font-medium">{connectionLabel}</h3>
+                      {runtimeError && (
+                        <p className="text-danger mt-2 max-w-[280px] text-xs leading-5 wrap-break-word">
+                          {runtimeError}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ) : !canUseGateway ? (
+                <div className="flex flex-1 flex-col items-center px-6 pt-10 pb-6 text-center">
+                  <div className="flex flex-col items-center gap-4">
+                    <div className="border-tint/[0.08] bg-tint/[0.04] mb-5 flex h-12 w-12 items-center justify-center rounded-2xl border">
+                      <ShieldOffIcon className="text-warning" size={22} />
+                    </div>
+                    <div>
+                      <h3 className="text-fg mb-1 text-sm font-medium">{connectionLabel}</h3>
+                      <p className="text-fg-muted max-w-[280px] text-xs leading-5">
+                        {controlView.mode === 'mcp'
+                          ? t('picoclaw.connection.runtime.readyBlockedByMCP', {
+                              defaultValue:
+                                'The runtime is running, but external MCP currently controls device input.'
+                            })
+                          : t('picoclaw.connection.runtime.readyWithoutControl', {
+                              defaultValue:
+                                'The runtime is running. Grant ZeroClaw device control before reconnecting.'
+                            })}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              ) : !isGatewayConnected ? (
+                <div className="flex flex-1 flex-col items-center px-6 pt-10 pb-6 text-center">
+                  <div className="flex flex-col items-center gap-4">
+                    <div className="border-tint/[0.08] bg-tint/[0.04] mb-5 flex h-12 w-12 items-center justify-center rounded-2xl border">
+                      {isGatewayConnecting ? (
+                        <Spinner className="text-info" size={22} />
+                      ) : (
+                        <WifiOffIcon className="text-warning" size={22} />
+                      )}
+                    </div>
+                    <div>
+                      <h3 className="text-fg mb-1 text-sm font-medium">{connectionLabel}</h3>
+                      <p className="text-fg-muted text-xs">
+                        {t('picoclaw.connection.transport.reconnectDescription')}
+                      </p>
+                    </div>
+                    <Button
+                      type="primary"
+                      icon={<RefreshCwIcon size={14} />}
+                      loading={isGatewayConnecting}
+                      disabled={isGatewayConnecting || actionBusy}
+                      onClick={() => void handleReconnectGateway()}
+                    >
+                      {t('picoclaw.connection.transport.reconnect')}
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <MessageList messages={messages} runState={runState} />
+                  <ToolConfirm />
+                  <div className="border-tint/[0.06] border-t px-3 pt-3 pb-3">
+                    <MessageInput
+                      transportState={transportState}
+                      disabled={actionBusy}
+                      onSend={handleSend}
+                      busy={runState === 'busy'}
+                      onStop={handleStop}
+                      onNewConversation={handleNewConversation}
+                      disableNewConversation={isFreshConversation || actionBusy}
+                    />
+                  </div>
+                </>
+              )}
+            </>
+          )}
+          {/* (the conversation shows the question above its input; any other view, at its foot) */}
+          {!showsConversation && <ToolConfirm />}
+        </div>
       </div>
     </aside>
   );

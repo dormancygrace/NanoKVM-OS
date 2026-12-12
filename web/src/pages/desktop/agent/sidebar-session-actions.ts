@@ -368,6 +368,7 @@ export function createAgentSidebarSessionActions(options: AgentSidebarSessionAct
     handleNewConversation,
     handleStop,
     handleOpenHistory,
+    loadHistorySessions,
     handleCloseHistory,
     handleSelectHistorySession,
     handleDeleteHistorySession

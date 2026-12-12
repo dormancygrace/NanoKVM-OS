@@ -1,5 +1,5 @@
-import { useEffect } from 'react';
-import { Button, Input } from 'antd';
+import { useEffect, useState } from 'react';
+import { Button, Input, Modal } from 'antd';
 import { useSetAtom } from 'jotai';
 import {
   BookOpenIcon,
@@ -7,12 +7,14 @@ import {
   ExternalLinkIcon,
   KeyRoundIcon,
   LinkIcon,
-  SaveIcon
+  SaveIcon,
+  TrashIcon
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { modelProviderAllowsEmptyApiKey } from '@/lib/agent-model.ts';
 import { keyboardLockAtom } from '@/jotai/keyboard.ts';
+import { dialogWidth } from '@/components/ui/dialog.ts';
 
 import { AGENT_MODEL_CONFIG_KEYBOARD_LOCK_SOURCE } from './keyboard-lock.ts';
 
@@ -31,6 +33,9 @@ type SidebarModelConfigProps = {
   onSave: () => void | Promise<void>;
   onCancel?: () => void;
   showCancel?: boolean;
+  // Removing the add-on is at the foot of its settings.
+  isUninstalling?: boolean;
+  onUninstall?: () => void | Promise<void>;
 };
 
 export const SidebarModelConfig = ({
@@ -46,9 +51,12 @@ export const SidebarModelConfig = ({
   onModelIdentifierChange,
   onSave,
   onCancel,
-  showCancel = false
+  showCancel = false,
+  isUninstalling = false,
+  onUninstall
 }: SidebarModelConfigProps) => {
   const { t } = useTranslation();
+  const [confirming, setConfirming] = useState(false);
   const setKeyboardLock = useSetAtom(keyboardLockAtom);
   const keyOptional = modelProviderAllowsEmptyApiKey(modelIdentifier);
 
@@ -152,6 +160,38 @@ export const SidebarModelConfig = ({
           {t(isSaving ? 'picoclaw.model.saving' : 'picoclaw.model.save')}
         </Button>
       </div>
+
+      {onUninstall && (
+        <div className="border-tint/[0.06] mt-8 border-t pt-4">
+          <Button
+            type="text"
+            danger
+            size="small"
+            icon={<TrashIcon size={14} />}
+            loading={isUninstalling}
+            disabled={disabled || isSaving}
+            onClick={() => setConfirming(true)}
+          >
+            {t('picoclaw.uninstall.confirmTitle')}
+          </Button>
+          <Modal
+            title={t('picoclaw.uninstall.confirmTitle')}
+            open={confirming}
+            onOk={() => {
+              setConfirming(false);
+              void onUninstall();
+            }}
+            onCancel={() => setConfirming(false)}
+            okText={t('picoclaw.uninstall.confirmOk')}
+            cancelText={t('picoclaw.uninstall.confirmCancel')}
+            okButtonProps={{ danger: true }}
+            width={dialogWidth.small}
+            centered
+          >
+            <p className="text-fg-muted text-sm">{t('picoclaw.uninstall.confirmContent')}</p>
+          </Modal>
+        </div>
+      )}
     </div>
   );
 };

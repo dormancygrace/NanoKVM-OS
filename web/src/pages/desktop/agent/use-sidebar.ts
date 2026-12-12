@@ -251,6 +251,7 @@ export const useSidebar = ({ carried = '' }: { carried?: string } = {}) => {
     handleNewConversation: sessionActions.handleNewConversation,
     handleReconnectGateway: sessionActions.handleReconnectGateway,
     handleOpenHistory: sessionActions.handleOpenHistory,
+    loadHistorySessions: sessionActions.loadHistorySessions,
     handleOpenModelConfig: () => {
       setIsHistoryOpen(false);
       setIsModelConfigOpen(true);

@@ -1,0 +1,40 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] riscv: report unsupported misaligned vector access on C906
+
+The C906 faults on a misaligned XTheadVector word load or store.
+SLOW promises that those instructions complete. Add a static choice
+for systems where they trap without emulation. Keep scalar access,
+the vendor extension bit and runtime probing independent.
+
+---
+diff --git a/arch/riscv/Kconfig b/arch/riscv/Kconfig
+--- a/arch/riscv/Kconfig
++++ b/arch/riscv/Kconfig
+@@ -1074,6 +1074,14 @@
+ 	  will dynamically determine the speed of vector unaligned accesses on
+ 	  the underlying system if they are supported.
+ 
++config RISCV_UNSUPPORTED_VECTOR_UNALIGNED_ACCESS
++	bool "Misaligned vector accesses fault"
++	depends on NONPORTABLE
++	help
++	  Report unsupported misaligned vector accesses through hwprobe.
++	  Choose this only if misaligned vector loads and stores trap and
++	  the platform does not emulate them.
++
+ config RISCV_SLOW_VECTOR_UNALIGNED_ACCESS
+ 	bool "Assume the system supports slow vector unaligned memory accesses"
+ 	depends on NONPORTABLE
+diff --git a/arch/riscv/kernel/sys_hwprobe.c b/arch/riscv/kernel/sys_hwprobe.c
+--- a/arch/riscv/kernel/sys_hwprobe.c
++++ b/arch/riscv/kernel/sys_hwprobe.c
+@@ -287,6 +287,9 @@
+ 	if (IS_ENABLED(CONFIG_RISCV_EFFICIENT_VECTOR_UNALIGNED_ACCESS))
+ 		return RISCV_HWPROBE_MISALIGNED_VECTOR_FAST;
+ 
++	if (IS_ENABLED(CONFIG_RISCV_UNSUPPORTED_VECTOR_UNALIGNED_ACCESS))
++		return RISCV_HWPROBE_MISALIGNED_VECTOR_UNSUPPORTED;
++
+ 	if (IS_ENABLED(CONFIG_RISCV_SLOW_VECTOR_UNALIGNED_ACCESS))
+ 		return RISCV_HWPROBE_MISALIGNED_VECTOR_SLOW;
+ 

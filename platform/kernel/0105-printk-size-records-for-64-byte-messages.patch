@@ -1,0 +1,19 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] printk: budget one descriptor per 64 bytes
+
+Keep 128 KiB of text. On RV64 this halves the metadata from
+4096 to 2048 records. Short messages can exhaust descriptors first.
+
+---
+diff --git a/kernel/printk/printk.c b/kernel/printk/printk.c
+--- a/kernel/printk/printk.c
++++ b/kernel/printk/printk.c
+@@ -511,7 +511,7 @@
+  * descriptors that will be available. Underestimating is better than
+  * overestimating (too many available descriptors is better than not enough).
+  */
+-#define PRB_AVGBITS 5	/* 32 character average length */
++#define PRB_AVGBITS 6	/* 64 character average length */
+ 
+ #if CONFIG_LOG_BUF_SHIFT <= PRB_AVGBITS
+ #error CONFIG_LOG_BUF_SHIFT value too small.

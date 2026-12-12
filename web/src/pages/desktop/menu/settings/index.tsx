@@ -65,7 +65,12 @@ import { keyboardLockAtom } from '@/jotai/keyboard.ts';
 import { settingsRequestAtom, submenuOpenCountAtom } from '@/jotai/settings.ts';
 import { updateNoticeAtom } from '@/jotai/updates.ts';
 import { useResponsiveDevice } from '@/hooks/useResponsiveDevice.ts';
+import { Netbird as NetbirdIcon } from '@/components/icons/netbird';
+import { OpenVPNIcon } from '@/components/icons/openvpn';
 import { RustDeskIcon } from '@/components/icons/rustdesk';
+import { Tailscale as TailscaleIcon } from '@/components/icons/tailscale';
+import { WireGuardIcon } from '@/components/icons/wireguard';
+import { Zerotier as ZerotierIcon } from '@/components/icons/zerotier';
 import { LazyRetryButton } from '@/components/lazy-error';
 import { MenuTooltip } from '@/components/menu-tooltip.tsx';
 import { MobileMenuItemContext } from '@/components/mobile-menu-context.ts';
@@ -81,6 +86,7 @@ import {
   resolveSettingsTab,
   settingsCollectionOf,
   settingsGroupOf,
+  settingsGroupPage,
   settingsParentOf,
   type SettingsGroup
 } from './tabs.ts';
@@ -242,7 +248,13 @@ const menuIcons: Record<string, ReactNode> = {
   user: <UserRoundIcon size={16} />,
   video: <VideoIcon size={16} />,
   vpn: <GlobeLockIcon size={16} />,
-  wifi: <WifiIcon size={16} />
+  wifi: <WifiIcon size={16} />,
+  // the marks of the VPN providers, as on the VPN overview
+  wireguard: <WireGuardIcon />,
+  openvpn: <OpenVPNIcon />,
+  tailscale: <TailscaleIcon />,
+  netbird: <NetbirdIcon />,
+  zerotier: <ZerotierIcon />
 };
 
 const menuTitles = new Map<string, SettingsMenuEntry['title']>(
@@ -300,8 +312,10 @@ export type SettingsFrameEntry = {
   icon: ReactNode;
   // the group whose entry expands to show this one
   group?: SettingsGroup;
-  // a group's own entry: it has no page
+  // a group's own entry: it expands the group
   isGroup: boolean;
+  // the page a group's own entry opens, where it has one
+  page?: string;
   // a collection item: opened from its list, not shown in the navigation
   hidden: boolean;
   // marked while updates are available
@@ -591,8 +605,13 @@ export const Settings = ({
     }
 
     if (isSettingsGroup(tab)) {
-      toggleGroup(tab);
-      return;
+      // A group with a page of its own opens it, and folds only from there.
+      const own = settingsGroupPage(tab);
+      if (!own || currentTab === own) {
+        toggleGroup(tab);
+        return;
+      }
+      tab = own;
     }
     // An unknown or no longer available tab falls back to the dashboard
     // instead of rendering an empty page.
@@ -661,6 +680,8 @@ export const Settings = ({
   // "Group / Page" for pages inside a group or a collection.
   function pageTitle(id: string) {
     const parent = settingsParentOf(id);
+    // a group's own page goes by the name of the group
+    if (parent && settingsGroupPage(parent) === id) return tabTitle(parent);
     return parent ? `${tabTitle(parent)} / ${tabTitle(id)}` : tabTitle(id);
   }
 
@@ -726,6 +747,7 @@ export const Settings = ({
         icon: tab.icon,
         group: settingsGroupOf(tab.id),
         isGroup: isSettingsGroup(tab.id),
+        page: settingsGroupPage(tab.id),
         hidden: !!tab.hidden,
         marked: updatesAvailable && (tab.id === 'system' || tab.id === 'system-updates')
       })),
@@ -796,7 +818,13 @@ export const Settings = ({
                   type="button"
                   disabled={isLocked}
                   aria-label={label}
-                  aria-current={currentTab === tab.id || collection === tab.id ? 'page' : undefined}
+                  aria-current={
+                    currentTab === tab.id ||
+                    collection === tab.id ||
+                    settingsGroupPage(tab.id) === currentTab
+                      ? 'page'
+                      : undefined
+                  }
                   data-child={child || undefined}
                   aria-expanded={expanded}
                   className={clsx(

@@ -354,7 +354,9 @@ export const Sidebar = ({
                       : undefined;
                     const current =
                       active !== undefined &&
-                      (active === entry.id || frame.collection === entry.id);
+                      (active === entry.id ||
+                        frame.collection === entry.id ||
+                        active === entry.page);
                     return (
                       <button
                         key={entry.id}

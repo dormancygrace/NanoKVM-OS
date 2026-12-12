@@ -18,6 +18,12 @@ export type SettingsGroup = (typeof settingsGroups)[number];
 export const isSettingsGroup = (id: string): id is SettingsGroup =>
   (settingsGroups as readonly string[]).includes(id);
 
+// A group whose own entry also opens a page: the list of what is in it.
+// That page has no entry of its own.
+const settingsGroupPages: Partial<Record<SettingsGroup, string>> = { vpn: 'vpn-overview' };
+export const settingsGroupPage = (group: string): string | undefined =>
+  isSettingsGroup(group) ? settingsGroupPages[group] : undefined;
+
 export const settingsGroupOf = (id: string): SettingsGroup | undefined =>
   settingsGroups.find((group) => id.startsWith(`${group}-`));
 
@@ -47,7 +53,7 @@ const aliases: Record<string, string> = {
   network: 'network-general',
   'date-time': 'system-date-time',
   tailscale: 'vpn-tailscale',
-  // VPN became a group: the list of its providers is its first page.
+  // VPN became a group: the list of its providers is the group's own page.
   vpn: 'vpn-overview',
   'network-tailscale': 'vpn-tailscale',
   'network-netbird': 'vpn-netbird',

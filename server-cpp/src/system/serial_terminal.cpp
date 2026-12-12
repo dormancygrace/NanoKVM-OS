@@ -1,5 +1,7 @@
 #include "system/serial_terminal.hpp"
 
+#include "system/serial_ports.hpp"
+
 #include "auth/session.hpp"
 #include "common/log.hpp"
 #include "common/loop.hpp"
@@ -46,7 +48,6 @@ const std::map<int, speed_t> bauds{
 	{2500000, B2500000}, {3000000, B3000000}, {3500000, B3500000}, {4000000, B4000000},
 };
 
-std::set<std::string> held_ports;
 
 std::string trim(std::string s)
 {
@@ -245,10 +246,11 @@ struct Serial : std::enable_shared_from_this<Serial> {
 	void open(http::WebSocket &socket)
 	{
 		ws = &socket;
-		auto claim = claim_serial_port(settings.device);
+		std::string conflict;
+		auto claim = claim_serial_port(settings.device, "the serial terminal", &conflict);
 		if (!claim) {
 			ended = true;
-			notice("The serial port is in use by another session (a terminal or the console test).");
+			notice("The serial port is not free: " + conflict + ".");
 			ws->close(ended_session, "serial terminal could not open");
 			return;
 		}
@@ -411,10 +413,15 @@ struct Page : http::WsHandler {
 
 } // namespace
 
-std::optional<std::function<void()>> claim_serial_port(const std::string &device)
+std::optional<std::function<void()>> claim_serial_port(const std::string &device, const std::string &owner, std::string *conflict)
 {
-	if (!held_ports.insert(device).second) return std::nullopt;
-	return std::function<void()>([device] { held_ports.erase(device); });
+	std::string error;
+	auto lease = std::make_shared<serial_ports::Lease>(serial_ports::acquire(device, owner, serial_ports::Hold::session, error));
+	if (!*lease) {
+		if (conflict) *conflict = error;
+		return std::nullopt;
+	}
+	return std::function<void()>([lease] { lease->release(); });
 }
 
 std::optional<Settings> settings_from_query(const http::Request &request, std::string &error)

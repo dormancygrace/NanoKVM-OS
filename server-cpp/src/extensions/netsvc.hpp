@@ -21,6 +21,10 @@ Reply set_enabled(const std::string &service, const network::RequestData &reques
 Reply settings(const std::string &service, const network::RequestData &request);
 Reply reset(const std::string &service);
 
+// At the server's start, before the functions that take serial ports: leases the serial port of an enabled UPS
+// driver in the registry of serial ports (system/serial_ports.hpp), as the settings do from then on.
+void claim_serial_ports();
+
 // Preflight for the OpenRC nut-upsd service, also used when enabling it from Settings.
 std::string check_saved_ups_selector();
 

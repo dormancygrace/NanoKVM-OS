@@ -39,7 +39,9 @@
 #include "system/live_status.hpp"
 #include "system/time_settings.hpp"
 #include "system/scripts.hpp"
+#include "extensions/netsvc.hpp"
 #include "system/serial_console.hpp"
+#include "system/serial_ports.hpp"
 #include "usb/host_sensors.hpp"
 #include "system/startpriority.hpp"
 #include "system/ssh_keys.hpp"
@@ -244,6 +246,7 @@ int main(int argc, char **argv)
 	system::terminal::add_routes(router);
 	system::scripts::add_routes(router);
 	system::serial_console::add_routes(router);
+	system::serial_ports::add_routes(router);
 	video::preview::add_routes(router);
 	video::screen_text::add_routes(router);
 	video::watermark::add_routes(router);
@@ -328,6 +331,8 @@ int main(int argc, char **argv)
 		// video memory of this boot, and it must be the saved one after an installation or a write by anything but
 		// this server. Programming can take a while (device thread).
 		if (!system::failsafe::video_disabled()) video::monitor::start(video::hdmi::disabled(), restart_after_monitor_fit);
+		// The serial port of the UPS driver first: the driver already runs when the server starts.
+		extensions::netsvc::claim_serial_ports();
 		input::hid::start();
 		ai::start();
 		input::jiggler::start();

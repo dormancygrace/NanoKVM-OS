@@ -4,6 +4,7 @@
 #include "extensions/gopath.hpp"
 #include "osupdate/apkpkg.hpp"
 #include "osupdate/godecode.hpp"
+#include "system/serial_ports.hpp"
 #include "usb/gadget.hpp"
 
 #include <strings.h>
@@ -739,6 +740,41 @@ std::string ups_state(bool light)
 	       (!light && usb_host ? ups_devices_json() : "[]") + ",\"values\":" + v + "}}";
 }
 
+// The serial port of the UPS driver in the server's registry of serial ports. The driver is a process of NUT, not of
+// this server: the lease is held here on its behalf for as long as the service is enabled with a serial port, so that
+// nothing else in the server is configured onto the driver's port, and the service is not enabled onto a port that
+// something else has. (The driver also locks the device itself; a lease is what makes the conflict known before the
+// driver fails to start.) Under the unit's mutex.
+system::serial_ports::Lease ups_lease;
+
+constexpr const char *ups_owner = "the UPS driver (NUT)";
+
+bool ups_serial_port(const UpsSettings &s) { return s.usb_device.empty() && s.port != nut_usb_port; }
+
+// Leases port for the driver ("" for none: a USB UPS, or the service off); the conflict text when another owner has
+// it, with the lease as it was.
+std::string ups_claim(const std::string &port)
+{
+	if (ups_lease && ups_lease.device() == port) return "";
+	if (port.empty()) {
+		ups_lease.release();
+		return "";
+	}
+	std::string error;
+	auto next = system::serial_ports::acquire(port, ups_owner, system::serial_ports::Hold::service, error);
+	if (!next) return error;
+	ups_lease = std::move(next);
+	return "";
+}
+
+// The lease the saved configuration asks for: the service enabled with a serial port.
+std::string ups_claim_saved()
+{
+	UpsSettings s;
+	bool serial = ups().installed() && ups().enabled() && read_ups(s) && ups_serial_port(s);
+	return ups_claim(serial ? s.port : "");
+}
+
 // --- the services -----------------------------------------------------------------------------------------------
 
 struct Entry {
@@ -971,12 +1007,19 @@ Reply set_enabled(const std::string &service, const network::RequestData &reques
 	Unit &u = e->unit();
 	std::lock_guard lock(u.mutex);
 	if (!u.installed()) return fail(-2, "the service is not installed");
-	if (on && service == "ups")
+	if (on && service == "ups") {
 		if (auto err = check_saved_ups_selector(); !err.empty()) return fail(-4, err);
+		// The driver's serial port must be free in the server before the driver is started on it.
+		UpsSettings saved;
+		if (read_ups(saved) && ups_serial_port(saved))
+			if (auto err = ups_claim(saved.port); !err.empty()) return fail(-4, err);
+	}
 	if (auto err = u.set_enabled(on); !err.empty()) {
 		log::error("switch {}: {}", u.name, err);
+		if (service == "ups") (void)ups_claim_saved();
 		return fail(-3, "could not switch the service");
 	}
+	if (service == "ups") (void)ups_claim_saved();
 	return ok(e->state(false));
 }
 
@@ -1022,7 +1065,20 @@ Reply settings(const std::string &service, const network::RequestData &request)
 	asked.usb_device = usb_device;
 	if (auto err = ups_validate(asked); !err.empty()) return fail(-4, err);
 	if (auto err = check_usb_selection(asked); !err.empty()) return fail(-4, err);
+	// A serial port another function of the server has is refused here, with who has it; the lease itself is taken
+	// under the unit's mutex below, before the driver's configuration is written.
+	if (ups_serial_port(asked) && e->unit().enabled())
+		if (auto holder = system::serial_ports::owner(port); !holder.empty() && holder != ups_owner)
+			return fail(-4, system::serial_ports::conflict(port));
 	return handle_settings(*e, [=] {
+		bool leased = e->unit().enabled();
+		if (leased)
+			if (auto err = ups_claim(ups_serial_port(asked) ? port : ""); !err.empty()) return err;
+		// A configuration that is not written leaves the lease of the saved one.
+		struct Restore {
+			bool armed;
+			~Restore() { if (armed) (void)ups_claim_saved(); }
+		} restore{leased};
 		UpsSettings next;
 		read_ups(next);
 		next.driver = driver;
@@ -1032,7 +1088,9 @@ Reply settings(const std::string &service, const network::RequestData &request)
 		if (next.password.empty() || new_password)
 			if (!secret(20, next.password)) return std::string("crypto/rand: no randomness");
 		ups_access();
-		return write_ups(next);
+		auto err = write_ups(next);
+		restore.armed = restore.armed && !err.empty();
+		return err;
 	});
 }
 
@@ -1044,9 +1102,18 @@ Reply reset(const std::string &service)
 	if (!u.installed()) return fail(-2, "the service is not installed");
 	if (auto err = u.apply(u.fresh); !err.empty()) {
 		log::error("reset {}: {}", u.name, err);
+		if (service == "ups") (void)ups_claim_saved();
 		return fail(-3, "could not replace the configuration");
 	}
+	if (service == "ups") (void)ups_claim_saved();
 	return ok(e->state(false));
+}
+
+void claim_serial_ports()
+{
+	Unit &u = ups();
+	std::lock_guard lock(u.mutex);
+	if (auto err = ups_claim_saved(); !err.empty()) log::warn("UPS serial port: {}", err);
 }
 
 } // namespace nkos::extensions::netsvc

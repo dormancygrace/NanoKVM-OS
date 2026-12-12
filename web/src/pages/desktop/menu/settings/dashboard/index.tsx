@@ -3,11 +3,11 @@ import { useAuth } from '@/contexts/auth';
 import { Alert, Button, Progress } from 'antd';
 import { useAtomValue } from 'jotai';
 import {
-  ArrowUpRightIcon,
   CpuIcon,
   EthernetPortIcon,
   HardDriveIcon,
   MemoryStickIcon,
+  SettingsIcon,
   TimerIcon,
   WifiIcon
 } from 'lucide-react';
@@ -355,8 +355,9 @@ export const Dashboard = ({
             type="text"
             size="small"
             aria-label={t('dashboard.open', { name: title })}
+            title={t('dashboard.open', { name: title })}
             onClick={() => navigate(tab)}
-            icon={<ArrowUpRightIcon size={16} />}
+            icon={<SettingsIcon size={16} />}
           />
         )}
       </div>
@@ -382,8 +383,9 @@ export const Dashboard = ({
             size="small"
             className="-my-1"
             aria-label={t('dashboard.open', { name: title })}
+            title={t('dashboard.open', { name: title })}
             onClick={() => navigate(tab)}
-            icon={<ArrowUpRightIcon size={16} />}
+            icon={<SettingsIcon size={16} />}
           />
         )}
       </div>

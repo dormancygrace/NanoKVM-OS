@@ -3,12 +3,12 @@ import { Button, message, Progress } from 'antd';
 import clsx from 'clsx';
 import { useAtomValue } from 'jotai';
 import {
-  ArrowUpRightIcon,
   BatteryChargingIcon,
   CastIcon,
   CopyIcon,
   PlusIcon,
   PowerIcon,
+  SettingsIcon,
   XIcon
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -62,13 +62,14 @@ const Card = ({
             to={settingsPath(settings)}
             state={cameFrom('/overview')}
             aria-label={t('dashboard.open', { name: title })}
+            title={t('dashboard.open', { name: title })}
             {...way.props}
             className={clsx(
               'text-fg-muted hover:text-fg -my-1 flex size-7 items-center justify-center rounded-md',
               way.className
             )}
           >
-            <ArrowUpRightIcon size={16} />
+            <SettingsIcon size={16} />
           </Link>
         )}
       </div>

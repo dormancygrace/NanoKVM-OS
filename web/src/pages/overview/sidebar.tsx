@@ -114,7 +114,7 @@ export const Sidebar = ({
     };
   }, [admin]);
 
-  // note: why the entry is dimmed (it is not set up)
+  // note: why the entry is dimmed (it is not set up); shown on hover
   const link = (
     to: string,
     icon: ReactNode,
@@ -130,6 +130,7 @@ export const Sidebar = ({
         to={to}
         aria-current={current ? 'page' : undefined}
         aria-label={collapsed ? title : undefined}
+        title={!collapsed && note ? `${title}: ${note}` : undefined}
         {...way.props}
         className={clsx(
           styles.item,
@@ -146,7 +147,6 @@ export const Sidebar = ({
         {!collapsed && (
           <span className={clsx('min-w-0 flex-1 truncate', note && 'opacity-50')}>{title}</span>
         )}
-        {!collapsed && note && <span className="text-fg-muted shrink-0 text-xs">{note}</span>}
       </Link>
     );
     return collapsed ? (

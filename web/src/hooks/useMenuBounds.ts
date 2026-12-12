@@ -47,9 +47,13 @@ export function useMenuBounds(
     if (!active) return;
     handleResize();
     window.addEventListener('resize', handleResize);
-    // Lazy items and the optional LED panels can change the menu width.
+    // Lazy items and the optional LED panels can change the menu width. The
+    // frame changes its size without the window doing so: the navigation
+    // beside it folds and unfolds.
     const observer = new ResizeObserver(handleResize);
     if (nodeRef.current) observer.observe(nodeRef.current);
+    const frame = nodeRef.current?.offsetParent;
+    if (frame) observer.observe(frame);
 
     return () => {
       window.removeEventListener('resize', handleResize);

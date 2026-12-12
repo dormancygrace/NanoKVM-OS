@@ -173,7 +173,21 @@ export const Menu = () => {
     }
   }, [menuCloseSignal, setIsMenuExpanded]);
 
+  // Where the bar was dragged to, kept within the frame: when the frame gets
+  // smaller (the navigation beside it unfolds), the bar comes back in with
+  // its grab handle.
+  const [dragged, setDragged] = useState({ x: 0, y: 0 });
+  const position = {
+    x: Math.min(Math.max(dragged.x, menuBounds.left), Math.max(menuBounds.left, menuBounds.right)),
+    y: Math.min(Math.max(dragged.y, menuBounds.top), Math.max(menuBounds.top, menuBounds.bottom))
+  };
+
+  function onDrag(_e: DraggableEvent, data: DraggableData) {
+    setDragged({ x: data.x, y: data.y });
+  }
+
   function onDragStop(_e: DraggableEvent, data: DraggableData) {
+    setDragged({ x: data.x, y: data.y });
     if (data.x === 0 && data.y === 0) return;
     handleMoved();
   }
@@ -414,8 +428,10 @@ export const Menu = () => {
     <Draggable
       nodeRef={nodeRef}
       bounds={menuBounds}
+      position={position}
       handle="strong"
       onStart={onMenuDragStart}
+      onDrag={onDrag}
       onStop={onDragStop}
     >
       <div

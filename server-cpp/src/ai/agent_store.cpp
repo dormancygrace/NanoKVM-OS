@@ -14,6 +14,7 @@
 #include <mutex>
 #include <set>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <thread>
 #include <unistd.h>
 
@@ -370,22 +371,32 @@ std::string save_chat(const Chat &c)
 	return save_chat_locked(c);
 }
 
-void chat_append(const std::string &id, const std::string &role, const std::string &content)
+ChatAppend chat_append(const std::string &id, const std::string &role, const std::string &content, std::string *failure)
 {
-	if (json::trim_space(content).empty()) return;
+	if (json::trim_space(content).empty()) return ChatAppend::skipped;
 	std::lock_guard lock(chats_mu);
-	if (deleted_chats.count(id)) return;
+	if (deleted_chats.count(id)) return ChatAppend::skipped;
 	std::string error;
 	auto c = load_chat_locked(id, error);
 	if (!error.empty()) {
 		log::warn("agent chat {}: {}", id, error);
-		return;
+		return ChatAppend::skipped;
 	}
+	bool created = !c;
 	if (!c) c = new_chat(id);
 	if (c->title.empty() && role == "user") c->title = title_of(content);
 	c->messages.push_back({role, content});
 	c->updated = WallClock::now();
-	if (auto e = save_chat_locked(*c); !e.empty()) log::warn("agent chat {}: {}", id, e);
+	if (auto e = save_chat_locked(*c); !e.empty()) {
+		log::warn("agent chat {}: {}", id, e);
+		if (!created) return ChatAppend::appended;
+		// Nothing of a chat that was never saved stays; a directory with the agent's files in it does.
+		std::error_code ec;
+		std::filesystem::remove(chat_dir(id), ec);
+		if (failure) *failure = e;
+		return ChatAppend::failed;
+	}
+	return created ? ChatAppend::created : ChatAppend::appended;
 }
 
 void chat_set_acp_session(const std::string &id, const std::string &acp_session)
@@ -433,6 +444,75 @@ std::vector<ChatSummary> list_chats(std::string &error)
 	}
 	std::sort(out.begin(), out.end(), [](const ChatSummary &a, const ChatSummary &b) { return a.updated > b.updated; });
 	return out;
+}
+
+std::vector<std::string> chats_over_limits(const std::function<bool(const std::string &)> &in_use)
+{
+	struct Entry {
+		std::string id;
+		WallClock::time_point used{};
+		std::uint64_t bytes = 0;
+		bool chat = false;
+	};
+	std::vector<Entry> all;
+	DIR *d = ::opendir(chats_dir.c_str());
+	if (!d) return {};
+	std::vector<std::string> ids;
+	while (struct dirent *ent = ::readdir(d))
+		if (valid_chat_id(ent->d_name)) ids.push_back(ent->d_name);
+	::closedir(d);
+	for (const auto &id : ids) {
+		Entry entry{id};
+		{
+			std::lock_guard lock(chats_mu);
+			if (deleted_chats.count(id)) continue;
+			std::string e;
+			if (auto c = load_chat_locked(id, e)) entry.used = c->updated, entry.chat = true;
+		}
+		std::error_code ec;
+		// A directory without a readable chat (the agent's files only): as old as its last change.
+		if (!entry.chat) {
+			struct stat st{};
+			if (::stat(chat_dir(id).c_str(), &st) == 0) entry.used = WallClock::from_time_t(st.st_mtime);
+		}
+		for (std::filesystem::recursive_directory_iterator it(chat_dir(id), std::filesystem::directory_options::skip_permission_denied, ec), end;
+		     !ec && it != end; it.increment(ec)) {
+			std::error_code file_error;
+			if (it->is_regular_file(file_error) && !file_error) {
+				auto size = it->file_size(file_error);
+				if (!file_error) entry.bytes += size;
+			}
+		}
+		all.push_back(std::move(entry));
+	}
+	if (all.empty()) return {};
+	std::sort(all.begin(), all.end(), [](const Entry &a, const Entry &b) { return a.used < b.used; });
+	std::size_t count = 0;
+	std::uint64_t bytes = 0;
+	for (const auto &entry : all) count += entry.chat, bytes += entry.bytes;
+	std::vector<std::string> out;
+	auto now = WallClock::now();
+	// The last one is the newest: it stays.
+	for (std::size_t i = 0; i + 1 < all.size(); i++) {
+		const Entry &entry = all[i];
+		bool over = count > chat_limits.count || bytes > chat_limits.bytes || now - entry.used > chat_limits.age;
+		if (!over || in_use(entry.id)) continue;
+		out.push_back(entry.id);
+		count -= entry.chat;
+		bytes -= entry.bytes;
+	}
+	return out;
+}
+
+std::string chat_space_error()
+{
+	struct statvfs space{};
+	std::error_code ec;
+	std::filesystem::create_directories(chats_dir, ec);
+	if (::statvfs(chats_dir.c_str(), &space) != 0) return {};
+	std::uint64_t free_bytes = static_cast<std::uint64_t>(space.f_bavail) * space.f_frsize;
+	if (free_bytes >= chat_limits.reserve) return {};
+	return "the device is short of storage space: delete old chats or other files before starting a new chat";
 }
 
 void mark_chat_deleted(const std::string &id)

@@ -1,3 +1,4 @@
+import type { WatermarkSettings, WatermarkState } from '@/api/vm.ts';
 import { http } from '@/lib/http.ts';
 import { getBaseUrl } from '@/lib/service.ts';
 
@@ -11,7 +12,8 @@ export type CameraSummary = {
   // counts format changes: a page reads the format again when it moves
   formatRevision: number;
   error: string;
-  // the picture comes through the watermark chain: H.264, mirrored by the device
+  // the camera's watermark is on: the picture comes through the watermark
+  // chain, H.264, mirrored by the device
   watermark: boolean;
 };
 
@@ -81,6 +83,16 @@ export function setMicControl(numid: number, value: number) {
     url: '/api/camera/mic',
     data: { numid, value }
   });
+}
+
+// The camera's own watermark (not the video's): the same shape and rules as
+// getWatermark and setWatermark.
+export function getCameraWatermark() {
+  return http.get<WatermarkState>('/api/camera/watermark');
+}
+
+export function setCameraWatermark(settings: WatermarkSettings) {
+  return http.post<WatermarkState>('/api/camera/watermark', settings);
 }
 
 export const cameraStreamUrl = () => `${getBaseUrl('http')}/api/camera/mjpeg`;

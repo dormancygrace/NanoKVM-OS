@@ -248,8 +248,12 @@ static int vpss_chn_max_fps[MMF_VI_MAX_CHN];
 /*
  * Watermark: up to MMF_WATERMARK_BLOCKS ARGB8888 pictures that the VPSS draws
  * into every enabled output (one RGN overlay region per block and output).
- * The region engine works on VPSS outputs only, so while a watermark is set no
- * output takes frames straight from capture (_vi_direct_setting_on). Each
+ * There are two of them: the capture's (wm_set[WM_CAPTURE], on every output
+ * of the HDMI capture and its single pictures) and the camera chain's
+ * (wm_set[WM_CAMERA], on the chain's output); each is set, on and off by
+ * itself. The region engine works on VPSS outputs only, so while the capture's
+ * watermark is set no output takes frames straight from capture
+ * (_vi_direct_setting_on); the camera's does not change the capture's path. Each
  * block is given for a reference picture width and scaled to each output, so
  * it covers the same share of every stream. Its place is a fraction of the
  * free room inside the margin (0 left or top, 1000 right or bottom), which
@@ -264,7 +268,7 @@ struct wm_block {
  * The camera chain (mmf_camera_*): VDEC JPEG -> VPSS group MMF_CAM_GRP on the
  * second VPSS device -> VENC MMF_CAM_VENC_CHN, bound in the driver. IDs clear
  * of the capture's (VPSS group 0, VENC 0..MMF_VENC_MAX_CHN-1). Its output
- * carries the watermark in slot MMF_CAM_WM_SLOT of wm_out.
+ * carries the camera's watermark in slot MMF_CAM_WM_SLOT of wm_out.
  */
 #define MMF_CAM_GRP 8
 #define MMF_CAM_VPSS_DEV 0
@@ -277,17 +281,22 @@ static int cam_pch;  // VPSS output channel
 // VPSS mirrors its output after drawing the regions: a mirrored camera gets
 // its blocks mirrored in place and in pixels, so they come out as set.
 static bool cam_mirror;
-// Blocks of a set watermark all on the camera's output.
+// Blocks of the camera's set watermark all on the camera's output.
 static std::atomic<bool> cam_wm_ok;
-// The watermark changed, or a block of it was missing, while the camera was
+// The camera's watermark changed, or a block of it was missing, while the camera was
 // open: its stream is refused until it is opened again (pictures without the
 // regions may wait in the chain).
 static std::atomic<bool> cam_wm_stale;
 
 static std::mutex wm_lock;
-static std::atomic<bool> wm_on;
-static std::vector<wm_block> wm_blocks;
-static int wm_ref_w, wm_margin;
+enum { WM_CAPTURE, WM_CAMERA, WM_SETS };
+static struct {
+	std::atomic<bool> on;
+	std::vector<wm_block> blocks;
+	int ref_w, margin;
+} wm_set[WM_SETS];
+// The capture's and the camera's watermark is set.
+static std::atomic<bool> &wm_on = wm_set[WM_CAPTURE].on, &cam_wm_on = wm_set[WM_CAMERA].on;
 // Per output: its size when the blocks went on, which are on, and how many
 // times the missing ones were tried for this size (a failed block is tried
 // again on the next syncs, up to wm_attempts).
@@ -297,8 +306,15 @@ static struct {
 	int attempts;
 } wm_out[MMF_VI_MAX_CHN + 2]; // then the channel of single pictures and the camera
 static const int wm_attempts = 3;
-// Blocks missing on enabled outputs after the last sync.
-static std::atomic<int> wm_missing;
+// Blocks missing on the capture's enabled outputs, and on the open camera
+// chain's, after the last sync.
+static std::atomic<int> wm_missing, cam_wm_missing;
+
+// The watermark a slot of wm_out carries.
+static int _wm_of(int slot)
+{
+	return slot == MMF_CAM_WM_SLOT ? WM_CAMERA : WM_CAPTURE;
+}
 
 static RGN_HANDLE _wm_handle(int ch, int block)
 {
@@ -359,11 +375,12 @@ static void _wm_detach_locked(int ch)
 // One block on an output of cw x ch_h, scaled and placed for that size.
 static int _wm_attach_block_locked(int ch, int i, uint32_t cw, uint32_t ch_h)
 {
-	const wm_block &b = wm_blocks[i];
-	const float s = (float)cw / wm_ref_w;
+	const auto &wm = wm_set[_wm_of(ch)];
+	const wm_block &b = wm.blocks[i];
+	const float s = (float)cw / wm.ref_w;
 	const int sw = std::min<int>(cw, std::max(2, (int)(b.w * s + 0.5f))) & ~1;
 	const int sh = std::min<int>(ch_h, std::max(2, (int)(b.h * s + 0.5f))) & ~1;
-	const int m = (int)(wm_margin * s + 0.5f);
+	const int m = (int)(wm.margin * s + 0.5f);
 	const int room_x = std::max(0, (int)cw - sw - 2 * m), room_y = std::max(0, (int)ch_h - sh - 2 * m);
 	const bool flip = ch == MMF_CAM_WM_SLOT && cam_mirror;
 	int x = m + (int)((int64_t)room_x * (flip ? 1000 - b.x_permille : b.x_permille) / 1000);
@@ -408,39 +425,41 @@ static int _wm_attach_block_locked(int ch, int i, uint32_t cw, uint32_t ch_h)
 	return CVI_SUCCESS;
 }
 
-// Every output as the watermark and the outputs' state say: the blocks on
+// Every output as its watermark and the outputs' state say: the blocks on
 // each enabled output at its current size, nowhere else. Called with the
-// capture lifecycle serialized (vi_mutex in libkvm). The regions shown, or
-// -EIO when a block is missing on an enabled output; a missing block is
+// capture lifecycle serialized (vi_mutex in libkvm). The regions shown on the
+// outputs of one watermark (the capture's; the camera's when camera), or
+// -EIO when a block is missing on an enabled one of them; a missing block is
 // tried again on the next syncs (once a second), wm_attempts times.
-static int _wm_sync(void)
+static int _wm_sync(bool camera = false)
 {
 	std::lock_guard<std::mutex> guard(wm_lock);
-	int shown = 0, missing = 0, cam_missing = 0;
+	int shown = 0, missing = 0, cam_shown = 0, cam_missing = 0;
 	for (int ch = 0; ch <= MMF_CAM_WM_SLOT; ++ch) {
 		if (ch == MMF_VI_MAX_CHN) continue;  // single pictures: _wm_attach_picture
 		const bool is_cam = ch == MMF_CAM_WM_SLOT;
+		const auto &wm = wm_set[_wm_of(ch)];
+		const int count = (int)wm.blocks.size();
 		VPSS_CHN_ATTR_S attr;
-		const bool enabled = wm_on && (is_cam ? cam_open : priv.vpss_chn_enabled[ch]);
+		const bool enabled = wm.on && (is_cam ? cam_open : priv.vpss_chn_enabled[ch]);
 		const bool want = enabled
 			&& CVI_VPSS_GetChnAttr(is_cam ? MMF_CAM_GRP : 0, is_cam ? cam_pch : ch, &attr) == CVI_SUCCESS;
 		// The camera's output is on but its size cannot be read: its blocks
 		// cannot be checked, so all of them count as missing. Those on it stay.
 		if (is_cam && enabled && !want) {
-			missing += (int)wm_blocks.size();
-			cam_missing += (int)wm_blocks.size();
+			cam_missing += count;
 			continue;
 		}
 		if (wm_out[ch].attempts && (!want || wm_out[ch].chn_w != attr.u32Width || wm_out[ch].chn_h != attr.u32Height))
 			_wm_detach_locked(ch);
 		if (!want) continue;
 		int absent = 0;
-		for (int i = 0; i < (int)wm_blocks.size(); ++i) absent += !wm_out[ch].attached[i];
+		for (int i = 0; i < count; ++i) absent += !wm_out[ch].attached[i];
 		if (absent && wm_out[ch].attempts < wm_attempts) {
 			++wm_out[ch].attempts;
 			wm_out[ch].chn_w = attr.u32Width;
 			wm_out[ch].chn_h = attr.u32Height;
-			for (int i = 0; i < (int)wm_blocks.size(); ++i) {
+			for (int i = 0; i < count; ++i) {
 				if (wm_out[ch].attached[i]) continue;
 				const int result = _wm_attach_block_locked(ch, i, attr.u32Width, attr.u32Height);
 				if (result != CVI_SUCCESS) {
@@ -450,28 +469,29 @@ static int _wm_sync(void)
 				}
 			}
 		}
-		for (int i = 0; i < (int)wm_blocks.size(); ++i) {
-			shown += wm_out[ch].attached[i];
-			missing += !wm_out[ch].attached[i];
-			if (is_cam) cam_missing += !wm_out[ch].attached[i];
+		for (int i = 0; i < count; ++i) {
+			(is_cam ? cam_shown : shown) += wm_out[ch].attached[i];
+			(is_cam ? cam_missing : missing) += !wm_out[ch].attached[i];
 		}
 	}
 	wm_missing = missing;
+	cam_wm_missing = cam_missing;
 	cam_wm_ok = !cam_missing;
 	// Pictures the open chain made while a block was missing are in its
 	// stages unmarked: they go with the chain (mmf_camera_pop refuses them).
 	if (cam_missing && cam_open) cam_wm_stale = true;
+	if (camera) return cam_missing ? -EIO : cam_shown;
 	return missing ? -EIO : shown;
 }
 
-// The blocks on the channel of a single picture of width x height, for the
-// one picture: false when one of them could not be put on. Without a
+// The capture's blocks on the channel of a single picture of width x height,
+// for the one picture: false when one of them could not be put on. Without a
 // watermark there is nothing to put on.
 static bool _wm_attach_picture(int ch, int width, int height)
 {
 	std::lock_guard<std::mutex> guard(wm_lock);
 	if (!wm_on) return true;
-	for (int i = 0; i < (int)wm_blocks.size(); ++i) {
+	for (int i = 0; i < (int)wm_set[WM_CAPTURE].blocks.size(); ++i) {
 		const int result = _wm_attach_block_locked(ch, i, width, height);
 		if (result == CVI_SUCCESS) continue;
 		printf("[mmf] watermark block %d on a picture: %#x\n", i, result);
@@ -486,42 +506,61 @@ int mmf_watermark_missing(void)
 	return wm_missing;
 }
 
+int mmf_camera_watermark_missing(void)
+{
+	return cam_wm_missing;
+}
+
 static void _wm_detach(int ch)
 {
 	std::lock_guard<std::mutex> guard(wm_lock);
 	_wm_detach_locked(ch);
 }
 
+// Sets watermark which (WM_CAPTURE, WM_CAMERA) and takes its blocks off its
+// outputs: the next sync puts the new ones on.
+static int _wm_set(int which, const uint32_t *argb, const int *geometry, int count, int ref_width, int margin)
+{
+	std::lock_guard<std::mutex> guard(wm_lock);
+	auto &wm = wm_set[which];
+	if (!argb || count <= 0) {
+		wm.on = false;
+		wm.blocks.clear();
+	} else {
+		if (count > MMF_WATERMARK_BLOCKS || ref_width < 2 || margin < 0) return -EINVAL;
+		std::vector<wm_block> blocks;
+		for (int i = 0; i < count; ++i) {
+			const int *g = geometry + 4 * i;
+			if (g[0] < 2 || g[1] < 2 || g[0] > ref_width || g[2] < 0 || g[2] > 1000 || g[3] < 0 || g[3] > 1000)
+				return -EINVAL;
+			blocks.push_back({ std::vector<uint32_t>(argb, argb + (size_t)g[0] * g[1]), g[0], g[1], g[2], g[3] });
+			argb += (size_t)g[0] * g[1];
+		}
+		wm.blocks = std::move(blocks);
+		wm.ref_w = ref_width;
+		wm.margin = margin;
+		wm.on = true;
+	}
+	// New blocks go to every output again.
+	if (which == WM_CAPTURE) {
+		for (int ch = 0; ch < MMF_VI_MAX_CHN; ++ch) _wm_detach_locked(ch);
+	} else if (cam_open) {
+		cam_wm_stale = true;
+		_wm_detach_locked(MMF_CAM_WM_SLOT);
+	}
+	return 0;
+}
+
 int mmf_watermark_set(const uint32_t *argb, const int *geometry, int count, int ref_width, int margin)
 {
-	{
-		std::lock_guard<std::mutex> guard(wm_lock);
-		if (!argb || count <= 0) {
-			wm_on = false;
-			wm_blocks.clear();
-		} else {
-			if (count > MMF_WATERMARK_BLOCKS || ref_width < 2 || margin < 0) return -EINVAL;
-			std::vector<wm_block> blocks;
-			for (int i = 0; i < count; ++i) {
-				const int *g = geometry + 4 * i;
-				if (g[0] < 2 || g[1] < 2 || g[0] > ref_width || g[2] < 0 || g[2] > 1000 || g[3] < 0 || g[3] > 1000)
-					return -EINVAL;
-				blocks.push_back({ std::vector<uint32_t>(argb, argb + (size_t)g[0] * g[1]), g[0], g[1], g[2], g[3] });
-				argb += (size_t)g[0] * g[1];
-			}
-			wm_blocks = std::move(blocks);
-			wm_ref_w = ref_width;
-			wm_margin = margin;
-			wm_on = true;
-		}
-		// New blocks go to every output again.
-		for (int ch = 0; ch < MMF_VI_MAX_CHN; ++ch) _wm_detach_locked(ch);
-		if (cam_open) {
-			cam_wm_stale = true;
-			_wm_detach_locked(MMF_CAM_WM_SLOT);
-		}
-	}
-	return _wm_sync();
+	const int result = _wm_set(WM_CAPTURE, argb, geometry, count, ref_width, margin);
+	return result < 0 ? result : _wm_sync();
+}
+
+int mmf_camera_watermark_set(const uint32_t *argb, const int *geometry, int count, int ref_width, int margin)
+{
+	const int result = _wm_set(WM_CAMERA, argb, geometry, count, ref_width, margin);
+	return result < 0 ? result : _wm_sync(true);
 }
 
 // The setting: absent or anything but "0" is on. A watermark needs the VPSS.
@@ -4010,8 +4049,8 @@ int mmf_camera_open(const uint8_t *jpeg, uint32_t size, int out_w, int out_h, in
 	cam.vpss_pool = true;
 	if ((e = CVI_VPSS_EnableChn(MMF_CAM_GRP, cam_pch)) != CVI_SUCCESS) return _cam_failed("VPSS_EnableChn", e);
 	if ((e = CVI_VPSS_StartGrp(MMF_CAM_GRP)) != CVI_SUCCESS) return _cam_failed("VPSS_StartGrp", e);
-	// A set watermark is on the output before the first picture.
-	if (wm_on) {
+	// The camera's set watermark is on the output before the first picture.
+	if (cam_wm_on) {
 		_wm_sync();
 		if (!cam_wm_ok) return _cam_failed("watermark", CVI_FAILURE);
 	}
@@ -4105,7 +4144,7 @@ int mmf_camera_pop(mmf_stream_t *out, uint64_t *pts_us, int timeout_ms)
 	cam.acquired = true;
 	// No picture leaves without a set watermark: a missing block, or one
 	// changed since the chain opened, refuses the stream.
-	if (cam_wm_stale || (wm_on && !cam_wm_ok)) {
+	if (cam_wm_stale || (cam_wm_on && !cam_wm_ok)) {
 		mmf_camera_free();
 		return -EPERM;
 	}
@@ -4141,7 +4180,7 @@ int mmf_camera_jpeg(mmf_stream_t *out, int quality, int timeout_ms)
 {
 	if (!cam_open) return -ENODEV;
 	if (cam_jpg.made) return -EBUSY;
-	if (cam_wm_stale || (wm_on && !cam_wm_ok)) return -EPERM;
+	if (cam_wm_stale || (cam_wm_on && !cam_wm_ok)) return -EPERM;
 	VPSS_CHN_ATTR_S ca;
 	if (CVI_VPSS_GetChnAttr(MMF_CAM_GRP, cam_pch, &ca) != CVI_SUCCESS) return -EIO;
 	VENC_CHN_ATTR_S va = {};
@@ -4199,7 +4238,7 @@ int mmf_camera_jpeg(mmf_stream_t *out, int quality, int timeout_ms)
 	}
 	cam_jpg.acquired = true;
 	// As for the H.264 stream: no picture leaves without the watermark that is set.
-	if (cam_wm_stale || (wm_on && !cam_wm_ok)) {
+	if (cam_wm_stale || (cam_wm_on && !cam_wm_ok)) {
 		_cam_jpg_end();
 		return -EPERM;
 	}

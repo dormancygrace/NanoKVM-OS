@@ -142,7 +142,13 @@ export const builtinMenu = [
 
   { id: 'appearance', order: 100, icon: 'palette', title: { key: 'settings.appearance.title' } },
   { id: 'account', order: 110, icon: 'user', title: { key: 'settings.account.title' } },
-  { id: 'about', order: 120, icon: 'info', title: { key: 'settings.about.title' } }
+  { id: 'about', order: 120, icon: 'info', title: { key: 'settings.about.title' } },
+  {
+    id: 'about-licenses',
+    order: 10,
+    hidden: true,
+    title: { key: 'settings.about.licenses.title' }
+  }
 ] as const satisfies readonly SettingsMenuEntry[];
 
 // The ids of the built-in pages: the page table in index.tsx is keyed by

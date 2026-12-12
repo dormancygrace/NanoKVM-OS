@@ -23,9 +23,9 @@ export const settingsGroupOf = (id: string): SettingsGroup | undefined =>
 
 // A collection is one navigation entry whose page lists its items; an item
 // page "<collection>-<item>" opens from that list and is not in the menu.
-// There is none now: the VPN providers are the pages of a group.
-const settingsCollections: readonly string[] = [];
-type SettingsCollection = string;
+// (The VPN providers were one; they are the pages of a group now.)
+const settingsCollections = ['about'] as const;
+type SettingsCollection = (typeof settingsCollections)[number];
 
 export const settingsCollectionOf = (id: string): SettingsCollection | undefined =>
   settingsCollections.find((collection) => id.startsWith(`${collection}-`));

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useAuth } from '@/contexts/auth.ts';
 import { Button, Select, Slider, Switch } from 'antd';
 import clsx from 'clsx';
@@ -13,6 +13,7 @@ import {
   PlusIcon,
   RotateCcwIcon,
   SlidersHorizontalIcon,
+  StampIcon,
   Volume2Icon
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -35,6 +36,12 @@ import {
 import { pollWhileVisible } from '@/lib/visible-poll.ts';
 import { useCameraAudio } from '@/hooks/useCameraAudio.ts';
 import { useCameraVideo } from '@/hooks/useCameraVideo.ts';
+
+// The watermark's editor, as Settings > Video > Watermark loads it: only
+// when it is opened.
+const WatermarkPage = lazy(() =>
+  import('./video/watermark.tsx').then((module) => ({ default: module.WatermarkPage }))
+);
 
 // V4L2 controls shown over the picture instead of in the settings panel.
 const PAN = 0x9a0908;
@@ -74,6 +81,8 @@ export const Camera = () => {
   // control, and flipping in the browser costs the device nothing.
   const [mirrored, setMirrored] = useStoredFlag(mirrorKey, true);
   const [panel, setPanel] = useStoredFlag(panelKey, false);
+  // The camera's watermark is edited in place of the picture.
+  const [watermark, setWatermark] = useState(false);
   const present = summary?.present === true;
 
   useEffect(() => {
@@ -198,7 +207,7 @@ export const Camera = () => {
           />
         )}
         {summary.audio && <Listen />}
-        {!deviceMirrored && (
+        {!watermark && !deviceMirrored && (
           <ToolButton
             label={t('camera.mirror')}
             pressed={mirrored}
@@ -207,17 +216,43 @@ export const Camera = () => {
             <FlipHorizontal2Icon size={16} />
           </ToolButton>
         )}
-        <ToolButton label={t('camera.settings')} pressed={panel} onClick={() => setPanel(!panel)}>
-          <SlidersHorizontalIcon size={16} />
-        </ToolButton>
+        {!watermark && (
+          <ToolButton label={t('camera.settings')} pressed={panel} onClick={() => setPanel(!panel)}>
+            <SlidersHorizontalIcon size={16} />
+          </ToolButton>
+        )}
+        {isAdmin && (
+          <ToolButton
+            label={t('camera.watermark.title')}
+            pressed={watermark}
+            onClick={() => setWatermark(!watermark)}
+          >
+            <StampIcon size={16} />
+          </ToolButton>
+        )}
       </div>
       {failure && (
         <div role="alert" className="text-warning text-sm">
           {failure}
         </div>
       )}
-      <div className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row">
-        <CameraPicture format={details?.format} mirrored={mirrored && !deviceMirrored}>
+      {watermark && (
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <Suspense fallback={null}>
+            <WatermarkPage
+              camera={{ width: details?.format.width ?? 0, height: details?.format.height ?? 0 }}
+            />
+          </Suspense>
+        </div>
+      )}
+      {/* Hidden, and without a format it plays nothing, while the watermark is edited. */}
+      <div
+        className={clsx('min-h-0 flex-1 flex-col gap-3 lg:flex-row', watermark ? 'hidden' : 'flex')}
+      >
+        <CameraPicture
+          format={watermark ? undefined : details?.format}
+          mirrored={mirrored && !deviceMirrored}
+        >
           <ViewPad
             pan={view(PAN)}
             tilt={view(TILT)}

@@ -4,7 +4,7 @@ const serialResumeKey = 'nanokvm.serial-resume';
 const shellSessionKey = 'nanokvm.shell-session';
 
 // The terminal alone, in a tab of its own.
-export const terminalAddress = '/#/terminal?popout=1';
+const terminalAddress = '/#/terminal?popout=1';
 
 function openTerminalTab(key: string, value: string) {
   const tab = window.open('about:blank', '_blank');

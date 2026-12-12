@@ -27,6 +27,7 @@ import {
   createStatusMessage,
   createToolCallMessage,
   HIDDEN_OVERLAY,
+  replaceStatusMessage,
   retainLatestObservationScreenshot
 } from './message-utils.ts';
 import { canConnectGateway, isAgentRuntimeInstalling } from './runtime-view.ts';
@@ -176,7 +177,13 @@ export function useAgentGatewayEvents({
           sessionId,
           reason: 'connected'
         });
-        setMessages((current) => [...current, createStatusMessage(t('picoclaw.status.connected'))]);
+        setMessages((current) =>
+          replaceStatusMessage(
+            current,
+            t('picoclaw.status.connecting'),
+            t('picoclaw.status.connected')
+          )
+        );
       }),
       agentGateway.on('transport_state', (state) => {
         setTransportState(state);

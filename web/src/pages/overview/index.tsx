@@ -32,6 +32,8 @@ import { useScenarios, type Scenarios } from '@/hooks/useScenarios.ts';
 import { Head } from '@/components/head.tsx';
 import { ThemeToggle } from '@/components/theme-toggle.tsx';
 import { toggleFullscreen, useFullscreen } from '@/pages/desktop/menu/fullscreen/state.ts';
+import { BrowserImageGuard } from '@/pages/desktop/menu/image/browser-guard.tsx';
+import { useBrowserImages } from '@/pages/desktop/menu/image/browser-sessions.ts';
 import { Power } from '@/pages/desktop/menu/power';
 import { Settings, type SettingsFrame } from '@/pages/desktop/menu/settings';
 import { Dashboard } from '@/pages/desktop/menu/settings/dashboard';
@@ -104,10 +106,7 @@ const Overview = ({
     <div className="flex max-w-[1400px] flex-col gap-4">
       {(wide || view === 'overview') && (
         <div className="flex flex-wrap items-start gap-4">
-          {/* Also with the capture off: the panel holds its switch. */}
-          <div className="w-full md:w-[380px] md:shrink-0">
-            <ScreenPreview />
-          </div>
+          <ScreenPreview className="w-full md:w-[380px] md:shrink-0" />
           {/* Also with the capture off: the console says so, and someone who
               may not switch it on still gets there. */}
           {!wide && (
@@ -452,10 +451,17 @@ export const Console = () => {
   // link from elsewhere or by the browser's Back would end what it is doing
   // (an installation whose progress it follows) just the same.
   const [locked, setLocked] = useState(false);
-  const blocker = useBlocker(locked);
+  // A page that serves an image from this computer (From this computer, on
+  // the drives' page or over the remote screen) is asked about before a move
+  // takes it away; a move that keeps the page is let through.
+  const serving = useBrowserImages();
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      locked || (serving && currentLocation.pathname !== nextLocation.pathname)
+  );
   useEffect(() => {
-    if (blocker.state === 'blocked') blocker.reset();
-  }, [blocker]);
+    if (blocker.state === 'blocked' && locked) blocker.reset();
+  }, [blocker, locked]);
 
   // The capture and ATX states the pages show.
   useEffect(
@@ -498,16 +504,19 @@ export const Console = () => {
   const onUnavailable = useCallback(() => navigate('/settings', { replace: true }), [navigate]);
 
   return (
-    <Settings
-      page={{
-        tab,
-        onTab,
-        onClose,
-        onOpenChat,
-        onUnavailable,
-        onLock: setLocked,
-        render: (frame) => <Layout frame={frame} tab={tab} />
-      }}
-    />
+    <>
+      <BrowserImageGuard blocker={locked ? undefined : blocker} />
+      <Settings
+        page={{
+          tab,
+          onTab,
+          onClose,
+          onOpenChat,
+          onUnavailable,
+          onLock: setLocked,
+          render: (frame) => <Layout frame={frame} tab={tab} />
+        }}
+      />
+    </>
   );
 };

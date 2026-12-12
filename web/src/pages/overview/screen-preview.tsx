@@ -130,3 +130,27 @@ export const ScreenPreview = ({ className }: { className?: string }) => {
     </Panel>
   );
 };
+
+// A narrow window's way to the remote console. With the capture off it is
+// no longer the main thing on the page and says why; it still leads there,
+// since the console says so too and someone who may not switch the capture
+// on still gets to it.
+export const ScreenButton = () => {
+  const { t } = useTranslation();
+  const enabled = useAtomValue(isHdmiEnabledAtom);
+  const ready = useAtomValue(captureReadyAtom);
+  const off = ready && !enabled;
+  return (
+    <Link to="/screen" className="w-full no-underline">
+      <Button
+        type={off ? 'default' : 'primary'}
+        size="large"
+        block
+        icon={<MonitorIcon size={18} />}
+      >
+        {t('overview.screen.openScreen')}
+      </Button>
+      {off && <div className="text-fg-muted mt-1 text-center text-xs">{t('capture.off')}</div>}
+    </Link>
+  );
+};

@@ -48,7 +48,7 @@ import { HostActions, HostCard, HostState } from './host.tsx';
 import { Media } from './media.tsx';
 import { cameFrom, cameFromOf, settingsGroupPath, settingsPath, wayOf } from './paths.ts';
 import { ScenarioCards, Suggestions } from './scenarios.tsx';
-import { ScreenPreview } from './screen-preview.tsx';
+import { ScreenButton, ScreenPreview } from './screen-preview.tsx';
 import { SearchField, SearchResults, SettingsHome } from './settings-home.tsx';
 import { Sidebar } from './sidebar.tsx';
 
@@ -100,8 +100,6 @@ const Overview = ({
   scenarios: Scenarios;
   open: (tab: string) => void;
 }) => {
-  const { t } = useTranslation();
-
   return (
     <div className="flex max-w-[1400px] flex-col gap-4">
       {(wide || view === 'overview') && (
@@ -109,13 +107,7 @@ const Overview = ({
           <ScreenPreview className="w-full md:w-[380px] md:shrink-0" />
           {/* Also with the capture off: the console says so, and someone who
               may not switch it on still gets there. */}
-          {!wide && (
-            <Link to="/screen" className="w-full">
-              <Button type="primary" size="large" block icon={<MonitorIcon size={18} />}>
-                {t('overview.screen.openScreen')}
-              </Button>
-            </Link>
-          )}
+          {!wide && <ScreenButton />}
           {!wide && <HostActions admin={admin} locked={locked} camera={scenarios.camera} />}
           <HostCard className="w-full md:w-[380px]" />
           <ScenarioCards scenarios={scenarios} locked={locked} className="w-full md:w-[380px]" />

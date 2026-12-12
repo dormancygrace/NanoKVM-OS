@@ -12,6 +12,7 @@ import {
   PanelLeftOpenIcon,
   ScrollTextIcon,
   SettingsIcon,
+  SquareTerminalIcon,
   WebcamIcon
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -27,7 +28,6 @@ import type { SettingsFrame } from '@/pages/desktop/menu/settings';
 import { SessionActions } from '@/pages/desktop/menu/settings/session-actions.tsx';
 import styles from '@/pages/desktop/menu/settings/sidebar.module.css';
 import type { SettingsGroup } from '@/pages/desktop/menu/settings/tabs.ts';
-import { Terminal } from '@/pages/desktop/menu/terminal';
 
 import { settingsPath, wayOf } from './paths.ts';
 import { SearchField, SearchResults } from './settings-home.tsx';
@@ -57,7 +57,7 @@ export const Sidebar = ({
 }: {
   frame: SettingsFrame;
   active?: string;
-  view: 'overview' | 'status' | 'settings' | 'screen' | 'agent' | 'media';
+  view: 'overview' | 'status' | 'settings' | 'screen' | 'agent' | 'media' | 'terminal';
   collapsed: boolean;
   onCollapse: () => void;
   admin: boolean;
@@ -119,8 +119,6 @@ export const Sidebar = ({
       item
     );
   };
-  // An item that opens a menu of its own, as a row or as an icon of the strip.
-  const menu = collapsed ? 'text-fg size-10 justify-center rounded-lg!' : clsx(row, 'text-fg');
   const collapse = (
     <Tooltip title={t(collapsed ? 'overview.expand' : 'overview.collapse')} placement="right">
       <button
@@ -205,7 +203,13 @@ export const Sidebar = ({
                 t('camera.title'),
                 active === 'camera'
               )}
-            {admin && <Terminal label={!collapsed} className={menu} placement="rightTop" />}
+            {admin &&
+              link(
+                '/terminal',
+                <SquareTerminalIcon size={18} />,
+                t('terminal.title'),
+                view === 'terminal'
+              )}
             {admin &&
               link(
                 '/media',

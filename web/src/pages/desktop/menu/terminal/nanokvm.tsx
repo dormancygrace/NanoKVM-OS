@@ -2,12 +2,13 @@ import { SquareTerminalIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { MenuRow } from '@/components/ui/menu.tsx';
+import { terminalAddress } from '@/pages/terminal/launch.ts';
 
 export const Nanokvm = () => {
   const { t } = useTranslation();
 
   function openTerminal() {
-    window.open('/#terminal', '_blank');
+    window.open(terminalAddress, '_blank');
   }
 
   return (

@@ -1,6 +1,6 @@
-import { createHashRouter, Outlet } from 'react-router-dom';
+import { createHashRouter } from 'react-router-dom';
 
-import { AdminRoute, ProtectedRoute } from '@/components/auth';
+import { ProtectedRoute } from '@/components/auth';
 import { LazyRoot } from '@/components/lazy-root';
 
 export const router = createHashRouter([
@@ -42,23 +42,9 @@ export const router = createHashRouter([
           // the drives and their images, an administrator's
           { path: 'media' },
           // the assistant's chat without the remote screen, an administrator's
-          { path: 'agent' }
-        ]
-      },
-      {
-        element: (
-          <AdminRoute>
-            <Outlet />
-          </AdminRoute>
-        ),
-        children: [
-          {
-            path: 'terminal',
-            lazy: async () => {
-              const { Terminal } = await import('./pages/terminal');
-              return { Component: Terminal };
-            }
-          }
+          { path: 'agent' },
+          // a shell of the device or a serial port, an administrator's
+          { path: 'terminal' }
         ]
       },
       {

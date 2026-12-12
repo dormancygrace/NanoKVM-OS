@@ -59,7 +59,11 @@ const AgentPage = lazy(() =>
   import('@/pages/agent').then((module) => ({ default: module.AgentPage }))
 );
 
-type View = 'overview' | 'status' | 'settings' | 'screen' | 'agent' | 'media';
+const Terminal = lazy(() =>
+  import('@/pages/terminal').then((module) => ({ default: module.Terminal }))
+);
+
+type View = 'overview' | 'status' | 'settings' | 'screen' | 'agent' | 'media' | 'terminal';
 
 const collapsedKey = 'nano-kvm-navigation-collapsed';
 const readCollapsed = () => {
@@ -164,12 +168,15 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
           ? 'agent'
           : pathname === '/media'
             ? 'media'
-            : 'overview';
+            : pathname === '/terminal'
+              ? 'terminal'
+              : 'overview';
   // a page that fills its frame and does not scroll
-  const tool = view === 'screen' || view === 'agent';
+  const tool = view === 'screen' || view === 'agent' || view === 'terminal';
+  // a page that takes the whole screen too
+  const fills = view === 'screen' || view === 'terminal';
   const fullscreen = useFullscreen();
-  const alone =
-    tool && (!wide || params.get('popout') === '1' || (view === 'screen' && fullscreen));
+  const alone = tool && (!wide || params.get('popout') === '1' || (fills && fullscreen));
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const toggleCollapsed = () => {
     const next = !collapsed;
@@ -249,9 +256,11 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
           ? t('picoclaw.title')
           : view === 'media'
             ? t('media.title')
-            : view === 'status' && !wide
-              ? t('overview.status')
-              : t('overview.title');
+            : view === 'terminal'
+              ? t('terminal.title')
+              : view === 'status' && !wide
+                ? t('overview.status')
+                : t('overview.title');
 
   const backButton = back && (
     <Button
@@ -269,8 +278,10 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
     { to: '/settings', view: 'settings', icon: SettingsIcon, title: t('settings.title') }
   ];
 
-  // The assistant and the drives are an administrator's.
-  if ((view === 'agent' || view === 'media') && !admin) return <Navigate to="/overview" replace />;
+  // The assistant, the drives and the terminal are an administrator's.
+  if ((view === 'agent' || view === 'media' || view === 'terminal') && !admin) {
+    return <Navigate to="/overview" replace />;
+  }
 
   const titleButton = (label: string, icon: typeof MonitorIcon, onClick: () => void) => {
     const Icon = icon;
@@ -329,8 +340,7 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
             <HostState />
             {tool && (
               <span className="flex items-center gap-1">
-                {view === 'screen' &&
-                  titleButton(t('fullscreen.toggle'), MaximizeIcon, toggleFullscreen)}
+                {fills && titleButton(t('fullscreen.toggle'), MaximizeIcon, toggleFullscreen)}
                 {titleButton(t('overview.popOut'), ArrowUpRightIcon, popOut)}
               </span>
             )}
@@ -353,7 +363,13 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
         >
           {tool && (
             <Suspense fallback={<Loading />}>
-              {view === 'screen' ? <Desktop /> : <AgentPage alone={alone} />}
+              {view === 'screen' ? (
+                <Desktop />
+              ) : view === 'terminal' ? (
+                <Terminal alone={alone} />
+              ) : (
+                <AgentPage alone={alone} />
+              )}
             </Suspense>
           )}
           {(view === 'overview' || view === 'status') && (

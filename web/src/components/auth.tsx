@@ -1,5 +1,5 @@
 import { ReactNode, useEffect, useState } from 'react';
-import { AuthContext, useAuth } from '@/contexts/auth.ts';
+import { AuthContext } from '@/contexts/auth.ts';
 import { Spin } from 'antd';
 import { Navigate, useLocation } from 'react-router-dom';
 
@@ -78,9 +78,4 @@ export const ProtectedRoute = ({ children }: { children: ReactNode }) => {
       {children}
     </AuthContext.Provider>
   );
-};
-
-export const AdminRoute = ({ children }: { children: ReactNode }) => {
-  const { account } = useAuth();
-  return account.role === 'admin' ? children : <Navigate to="/" replace />;
 };

@@ -177,7 +177,7 @@ export const Sidebar = ({
       <nav
         aria-label={t('overview.sections')}
         className={clsx(
-          'min-h-0 flex-1 [scrollbar-width:thin] space-y-0.5 overflow-y-auto pb-3',
+          'min-h-0 flex-1 space-y-0.5 overflow-y-auto pb-3',
           collapsed ? 'flex flex-col items-center' : 'px-2'
         )}
       >

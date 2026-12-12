@@ -1037,7 +1037,8 @@
     "sessionClose": "End",
     "sessionCloseConfirm": "End this shell and the programs running in it?",
     "changePort": "Change port",
-    "sessionsShort": "Sessions: {{count}}"
+    "sessionsShort": "Sessions: {{count}}",
+    "choose": "Choose what to open"
   },
   "wol": {
     "title": "Wake-on-LAN",

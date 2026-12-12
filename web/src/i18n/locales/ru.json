@@ -974,7 +974,8 @@
     "sessionClose": "Завершить",
     "sessionCloseConfirm": "Завершить эту оболочку и запущенные в ней программы?",
     "changePort": "Сменить порт",
-    "sessionsShort": "Сеансы: {{count}}"
+    "sessionsShort": "Сеансы: {{count}}",
+    "choose": "Выберите, что открыть"
   },
   "wol": {
     "title": "Wake-on-LAN",

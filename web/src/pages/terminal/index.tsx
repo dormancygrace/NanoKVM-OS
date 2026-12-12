@@ -1,9 +1,9 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { Terminal as XtermTerminal } from '@xterm/xterm';
 import { Button, Popover, Segmented } from 'antd';
-import { ArrowLeftIcon, ListIcon, MinimizeIcon } from 'lucide-react';
+import { ArrowLeftIcon, ListIcon, MinimizeIcon, SquareTerminalIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
@@ -17,17 +17,20 @@ import { SerialForm } from '@/pages/desktop/menu/terminal/serial-port.tsx';
 import { Sessions } from '@/pages/desktop/menu/terminal/sessions.tsx';
 import { useTerminals } from '@/pages/desktop/menu/terminal/state.ts';
 
-import { readSerialSession, storeSerialSession } from './launch.ts';
+import { readSerialSession, readShellSession, storeSerialSession } from './launch.ts';
 import { attachSerial } from './serial.ts';
 import { attachShell, type ShellText } from './shell.ts';
 import { buildSerialQuery } from './validater.ts';
 
 const usbPort = '/dev/ttyGS0';
 
+// alone: the page has the whole window, with nothing around it that leads
+// back.
+export const Terminal = ({ alone = true }: { alone?: boolean }) => <TerminalPage alone={alone} />;
+
 // A shell acts as root: the session confirms its password first (the server
-// refuses the socket otherwise), then the terminal opens. alone: the page
-// has the whole window, with nothing around it that leads back.
-export const Terminal = ({ alone = true }: { alone?: boolean }) => {
+// refuses the socket otherwise), then the terminal opens.
+const Confirmed = ({ children }: { children: ReactNode }) => {
   const { t } = useTranslation();
   const [state, setState] = useState<'checking' | 'ready' | 'declined'>('checking');
 
@@ -45,22 +48,21 @@ export const Terminal = ({ alone = true }: { alone?: boolean }) => {
     };
   }, []);
 
-  if (state === 'ready') return <TerminalPage alone={alone} />;
+  if (state === 'ready') return children;
   return (
-    <>
-      <Head title={t('head.terminal')} />
-      {state === 'declined' && (
-        <div className="text-fg-muted flex h-full w-full items-center justify-center p-4 text-sm">
-          {t('recheck.declined')}
-        </div>
-      )}
-    </>
+    state === 'declined' && (
+      <div className="text-fg-muted flex h-full w-full items-center justify-center p-4 text-sm">
+        {t('recheck.declined')}
+      </div>
+    )
   );
 };
 
-// The terminal under the choice of what it is attached to: the shell of the
-// NanoKVM, the USB serial console (where the USB composition has one) or a
-// serial port. The tab remembers the choice, so a reload returns to it. A
+// The page opens with the list of what a terminal can be attached to: the
+// shell of the NanoKVM, the USB serial console (where the USB composition
+// has one) or a serial port, and the shells that are running. Nothing is
+// started before one is chosen. With a terminal open the same choice is the
+// tabs above it. The tab remembers the choice, so a reload returns to it. A
 // shell outlives the change: coming back attaches to it again.
 const TerminalPage = ({ alone }: { alone: boolean }) => {
   const { t } = useTranslation();
@@ -75,6 +77,11 @@ const TerminalPage = ({ alone }: { alone: boolean }) => {
   });
   // the parameters of a serial port are being asked
   const [asking, setAsking] = useState(false);
+  // A terminal is open: one was chosen, this tab had one before a reload,
+  // or the page was opened for one (the menu of the remote screen).
+  const [started, setStarted] = useState(
+    () => serial !== '' || readShellSession() !== '' || params.get('popout') === '1'
+  );
   const port = new URLSearchParams(serial).get('port');
   const tab = asking ? 'serial' : !port ? 'shell' : port === usbPort ? 'usb' : 'serial';
 
@@ -82,6 +89,7 @@ const TerminalPage = ({ alone }: { alone: boolean }) => {
     storeSerialSession(query);
     setSerial(query);
     setAsking(false);
+    setStarted(true);
   }
   function choose(next: string) {
     if (next === 'shell') attach('');
@@ -118,7 +126,11 @@ const TerminalPage = ({ alone }: { alone: boolean }) => {
             />
           )
         )}
-        <Segmented value={tab} options={options} onChange={choose} />
+        {started || asking ? (
+          <Segmented value={tab} options={options} onChange={choose} />
+        ) : (
+          <span className="text-fg-muted px-1 text-sm">{t('terminal.choose')}</span>
+        )}
         {tab === 'serial' && !asking && (
           <>
             <code className="text-fg-muted text-sm">{port}</code>
@@ -127,7 +139,7 @@ const TerminalPage = ({ alone }: { alone: boolean }) => {
             </Button>
           </>
         )}
-        {sessions.length > 0 && (
+        {(started || asking) && sessions.length > 0 && (
           <Popover
             trigger="click"
             placement="bottomRight"
@@ -156,8 +168,29 @@ const TerminalPage = ({ alone }: { alone: boolean }) => {
           <div className="mx-auto max-w-[480px] p-6">
             <SerialForm onSubmit={attach} />
           </div>
+        ) : started ? (
+          <Confirmed>
+            <TerminalSession key={serial} query={serial} />
+          </Confirmed>
         ) : (
-          <TerminalSession key={serial} query={serial} />
+          <div className="mx-auto flex max-w-[420px] flex-col gap-2 p-6">
+            {[
+              { value: 'shell', label: t('terminal.nanokvm') },
+              ...(serialEnabled ? [{ value: 'usb', label: t('terminal.usbSerial') }] : []),
+              { value: 'serial', label: t('terminal.serial') }
+            ].map((item) => (
+              <button
+                key={item.value}
+                type="button"
+                className="border-line bg-surface text-fg hover:bg-tint/10 flex min-h-13 cursor-pointer items-center gap-3 rounded-xl border px-3.5 text-left text-sm"
+                onClick={() => choose(item.value)}
+              >
+                <SquareTerminalIcon size={18} />
+                {item.label}
+              </button>
+            ))}
+            <Sessions sessions={sessions} max={maxSessions} onChange={() => void refresh()} />
+          </div>
         )}
       </div>
     </div>

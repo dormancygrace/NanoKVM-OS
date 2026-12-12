@@ -36,9 +36,12 @@ given, the images they hold and the form that downloads or uploads an image.
 The bar of the remote console keeps them as its two menus, Images and Image
 downloader.
 
-**Terminal** (`/#/terminal`) is a page too. The tabs above it choose what it
-is attached to: the shell of the NanoKVM, the USB serial console (with one in
-the USB composition) or a serial port, whose parameters the page asks. The
+**Terminal** (`/#/terminal`) is a page too. It opens with the list of what a
+terminal can be attached to: the shell of the NanoKVM, the USB serial console
+(with one in the USB composition) or a serial port, whose parameters the page
+asks, and the shells that are running. Nothing is started, and the password
+is not asked, before one is chosen. With a terminal open the same choice is
+the tabs above it. The
 browser tab remembers the choice. A shell keeps running while another tab is
 chosen and is attached again on return; **Sessions** lists the running shells.
 The bar of the remote console keeps its Terminal menu, which opens the

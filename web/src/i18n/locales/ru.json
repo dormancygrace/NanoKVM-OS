@@ -976,7 +976,14 @@
     "recheckDeclined": "Для терминала нужен пароль. Нажмите Enter, чтобы попробовать снова.",
     "sessionOpen": "Открыть в новой вкладке",
     "sessionClose": "Завершить",
-    "sessionCloseConfirm": "Завершить эту оболочку и запущенные в ней программы?"
+    "sessionCloseConfirm": "Завершить эту оболочку и запущенные в ней программы?",
+    "changePort": "Сменить порт",
+    "sessionsShort": "Сеансы: {{count}}",
+    "choose": "Выберите, что открыть",
+    "passwordNeeded": "Терминалу нужен ваш пароль.",
+    "passwordRetry": "Повторить",
+    "noSessions": "Нет запущенных оболочек.",
+    "sessionsNone": "Сеансы"
   },
   "wol": {
     "title": "Wake-on-LAN",

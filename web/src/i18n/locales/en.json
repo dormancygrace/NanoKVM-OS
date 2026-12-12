@@ -1044,7 +1044,14 @@
     "recheckDeclined": "The terminal needs your password. Press Enter to try again.",
     "sessionOpen": "Open in a new tab",
     "sessionClose": "End",
-    "sessionCloseConfirm": "End this shell and the programs running in it?"
+    "sessionCloseConfirm": "End this shell and the programs running in it?",
+    "changePort": "Change port",
+    "sessionsShort": "Sessions: {{count}}",
+    "choose": "Choose what to open",
+    "passwordNeeded": "The terminal needs your password.",
+    "passwordRetry": "Try again",
+    "noSessions": "No shell is running.",
+    "sessionsNone": "Sessions"
   },
   "wol": {
     "title": "Wake-on-LAN",

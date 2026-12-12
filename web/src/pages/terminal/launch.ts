@@ -3,6 +3,9 @@ const serialResumeKey = 'nanokvm.serial-resume';
 // The shell this tab is attached to: a reload or a reconnect returns to it.
 const shellSessionKey = 'nanokvm.shell-session';
 
+// The terminal alone, in a tab of its own.
+const terminalAddress = '/#/terminal?popout=1';
+
 function openTerminalTab(key: string, value: string) {
   const tab = window.open('about:blank', '_blank');
   if (!tab) return;
@@ -13,7 +16,7 @@ function openTerminalTab(key: string, value: string) {
     tab.sessionStorage.removeItem(shellSessionKey);
     tab.sessionStorage.setItem(key, value);
     tab.opener = null;
-    tab.location.replace('/#terminal');
+    tab.location.replace(terminalAddress);
   } catch {
     tab.close();
   }
@@ -30,6 +33,14 @@ export function openShellTerminal(id: string) {
 
 export function readSerialSession(): URLSearchParams {
   return new URLSearchParams(window.sessionStorage.getItem(serialSessionKey) ?? '');
+}
+
+// What this tab's terminal is attached to: a serial port, or with '' the
+// shell.
+export function storeSerialSession(query: string) {
+  window.sessionStorage.removeItem(serialResumeKey);
+  if (query) window.sessionStorage.setItem(serialSessionKey, query);
+  else window.sessionStorage.removeItem(serialSessionKey);
 }
 
 export function readShellSession(): string {

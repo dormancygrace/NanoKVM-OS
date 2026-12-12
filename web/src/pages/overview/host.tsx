@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import clsx from 'clsx';
 import { useAtomValue } from 'jotai';
-import { DiscIcon, ScrollTextIcon, WebcamIcon } from 'lucide-react';
+import { DiscIcon, ScrollTextIcon, SquareTerminalIcon, WebcamIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 
@@ -10,7 +10,6 @@ import { atxEnabledAtom, atxLocalChange } from '@/jotai/atx.ts';
 import { Robot } from '@/components/icons/robot.tsx';
 import { Panel } from '@/components/ui/settings.tsx';
 import { Power } from '@/pages/desktop/menu/power';
-import { Terminal } from '@/pages/desktop/menu/terminal';
 
 import { cameFrom, settingsPath, wayOf } from './paths.ts';
 
@@ -94,9 +93,6 @@ export const HostActions = ({
   const { t } = useTranslation();
   const atx = useAtomValue(atxEnabledAtom) === true;
   const way = wayOf(locked);
-  // A popover opens along the outer edge of its tile (the grid has two columns), so on a phone it keeps the page's
-  // margin instead of running to the screen edge.
-  const side = (index: number) => (index % 2 === 0 ? 'bottomLeft' : 'bottomRight');
   return (
     <div className="grid w-full grid-cols-2 gap-2">
       {atx && <Power label className={tile} placement="bottomLeft" />}
@@ -110,7 +106,16 @@ export const HostActions = ({
           <span className="truncate">{t('media.title')}</span>
         </Link>
       )}
-      {admin && <Terminal label className={tile} placement={side(atx ? 2 : 1)} />}
+      {admin && (
+        <Link
+          to="/terminal"
+          {...way.props}
+          className={clsx('flex items-center gap-3 text-sm no-underline', tile, way.className)}
+        >
+          <SquareTerminalIcon size={18} />
+          <span className="truncate">{t('terminal.title')}</span>
+        </Link>
+      )}
       {admin && (
         <Link
           to="/agent"

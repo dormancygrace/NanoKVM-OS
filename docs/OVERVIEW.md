@@ -36,6 +36,17 @@ given, the images they hold and the form that downloads or uploads an image.
 The bar of the remote console keeps them as its two menus, Images and Image
 downloader.
 
+**Terminal** (`/#/terminal`) is a page too. It opens with the list of what a
+terminal can be attached to: the shell of the NanoKVM, the USB serial console
+(with one in the USB composition) or a serial port, whose parameters the page
+asks, and the shells that are running. Nothing is started, and the password
+is not asked, before one is chosen. With a terminal open the same choice is
+the tabs above it. The
+browser tab remembers the choice. A shell keeps running while another tab is
+chosen and is attached again on return; **Sessions** lists the running shells.
+The bar of the remote console keeps its Terminal menu, which opens the
+terminal alone in a new tab (`/#/terminal?popout=1`).
+
 The button beside the name of the device folds the navigation into a strip of
 icons, which leaves the page the width; the browser remembers it.
 
@@ -43,8 +54,8 @@ The title line of the remote console has two buttons: **Full screen**, where
 the console takes the whole screen and the navigation goes, and **Open in a
 separate window**, which opens the console alone in a window of its own
 (`/#/screen?popout=1`) and takes this one back to the overview, so that the
-device does not serve the same screen twice. The assistant has the second
-button. On a narrow window both take the whole window, as before.
+device does not serve the same screen twice. The terminal has both buttons,
+the assistant the second. On a narrow window both take the whole window, as before.
 
 The line above the page has its name, the state of the computer's power LED
 and the **Power** button (both with ATX power control), and the **Capture**

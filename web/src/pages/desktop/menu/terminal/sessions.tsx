@@ -9,6 +9,8 @@ type SessionsProps = {
   sessions: TerminalSession[];
   max: number;
   onChange: () => void;
+  // under other rows of a menu: a line above
+  divider?: boolean;
 };
 
 function browserName(userAgent: string) {
@@ -27,7 +29,7 @@ function browserName(userAgent: string) {
 // The running shells: what each one runs, who started it, and whether a page
 // is attached or how long it waits for one. Own shells can be opened again;
 // any can be ended.
-export const Sessions = ({ sessions, max, onChange }: SessionsProps) => {
+export const Sessions = ({ sessions, max, onChange, divider = true }: SessionsProps) => {
   const { t, i18n } = useTranslation();
   if (sessions.length === 0) return null;
 
@@ -41,7 +43,7 @@ export const Sessions = ({ sessions, max, onChange }: SessionsProps) => {
 
   return (
     <>
-      <Divider style={{ margin: '10px 0' }} />
+      {divider && <Divider style={{ margin: '10px 0' }} />}
       <div className="text-fg-muted px-2 pb-1 text-xs">
         {t('terminal.sessions', { count: sessions.length, max })}
       </div>

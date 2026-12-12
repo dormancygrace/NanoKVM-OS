@@ -1,25 +1,40 @@
-import { useEffect, useEffectEvent, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { Terminal as XtermTerminal } from '@xterm/xterm';
+import { Button, Popover, Segmented } from 'antd';
+import { ArrowLeftIcon, ListIcon, MinimizeIcon, SquareTerminalIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 
 import '@xterm/xterm/css/xterm.css';
 
 import { getRecheck } from '@/api/auth.ts';
 import { requestRecheck } from '@/lib/recheck.ts';
 import { Head } from '@/components/head.tsx';
+import { toggleFullscreen, useFullscreen } from '@/pages/desktop/menu/fullscreen/state.ts';
+import { SerialForm } from '@/pages/desktop/menu/terminal/serial-port.tsx';
+import { Sessions } from '@/pages/desktop/menu/terminal/sessions.tsx';
+import { useTerminals } from '@/pages/desktop/menu/terminal/state.ts';
 
-import { readSerialSession } from './launch.ts';
+import { readSerialSession, readShellSession, storeSerialSession } from './launch.ts';
 import { attachSerial } from './serial.ts';
 import { attachShell, type ShellText } from './shell.ts';
 import { buildSerialQuery } from './validater.ts';
 
+const usbPort = '/dev/ttyGS0';
+
+// alone: the page has the whole window, with nothing around it that leads
+// back.
+export const Terminal = ({ alone = true }: { alone?: boolean }) => <TerminalPage alone={alone} />;
+
 // A shell acts as root: the session confirms its password first (the server
 // refuses the socket otherwise), then the terminal opens.
-export const Terminal = () => {
+const Confirmed = ({ children }: { children: ReactNode }) => {
   const { t } = useTranslation();
   const [state, setState] = useState<'checking' | 'ready' | 'declined'>('checking');
+  // asked again after a refusal
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -33,23 +48,182 @@ export const Terminal = () => {
     return () => {
       active = false;
     };
-  }, []);
+  }, [attempt]);
 
-  if (state === 'ready') return <TerminalSession />;
+  if (state === 'ready') return children;
   return (
-    <>
-      <Head title={t('head.terminal')} />
-      {state === 'declined' && (
-        <div className="text-fg-muted flex h-full w-full items-center justify-center p-4 text-sm">
-          {t('recheck.declined')}
-        </div>
-      )}
-    </>
+    state === 'declined' && (
+      <div className="text-fg-muted flex h-full w-full flex-col items-center justify-center gap-3 p-4 text-sm">
+        {t('terminal.passwordNeeded')}
+        <Button
+          onClick={() => {
+            setState('checking');
+            setAttempt(attempt + 1);
+          }}
+        >
+          {t('terminal.passwordRetry')}
+        </Button>
+      </div>
+    )
   );
 };
 
-const TerminalSession = () => {
+// The page opens with the list of what a terminal can be attached to: the
+// shell of the NanoKVM, the USB serial console (where the USB composition
+// has one) or a serial port, and the shells that are running. Nothing is
+// started before one is chosen. With a terminal open the same choice is the
+// tabs above it. The tab remembers the choice, so a reload returns to it. A
+// shell outlives the change: coming back attaches to it again.
+const TerminalPage = ({ alone }: { alone: boolean }) => {
   const { t } = useTranslation();
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const fullscreen = useFullscreen();
+  const { serialEnabled, sessions, maxSessions, refresh } = useTerminals();
+  // the serial port in use, as a query; '' is the shell
+  const [serial, setSerial] = useState(() => {
+    const stored = readSerialSession();
+    return stored.has('port') ? stored.toString() : '';
+  });
+  // the parameters of a serial port are being asked
+  const [asking, setAsking] = useState(false);
+  // A terminal is open: one was chosen, this tab had one before a reload,
+  // or the page was opened for one (the menu of the remote screen).
+  const [started, setStarted] = useState(
+    () => serial !== '' || readShellSession() !== '' || params.get('popout') === '1'
+  );
+  // The list of the running shells is read when the page opens and when it
+  // is opened; a shell this page starts is in it a moment later.
+  useEffect(() => {
+    if (!started) return;
+    const timer = window.setTimeout(() => void refresh(), 2000);
+    return () => window.clearTimeout(timer);
+  }, [started, serial, refresh]);
+  const port = new URLSearchParams(serial).get('port');
+  const tab = asking ? 'serial' : !port ? 'shell' : port === usbPort ? 'usb' : 'serial';
+
+  function attach(query: string) {
+    storeSerialSession(query);
+    setSerial(query);
+    setAsking(false);
+    setStarted(true);
+  }
+  function choose(next: string) {
+    if (next === 'shell') attach('');
+    else if (next === 'usb') attach(new URLSearchParams({ port: usbPort }).toString());
+    else setAsking(true);
+  }
+
+  const options = [
+    { value: 'shell', label: 'NanoKVM' },
+    ...(serialEnabled || tab === 'usb' ? [{ value: 'usb', label: t('terminal.usbSerial') }] : []),
+    { value: 'serial', label: t('terminal.serialPort') }
+  ];
+
+  return (
+    <div className="flex h-full w-full flex-col">
+      <Head title={t('head.terminal')} />
+      <div className="border-line bg-panel flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-2">
+        {fullscreen ? (
+          <Button
+            type="text"
+            aria-label={t('fullscreen.toggle')}
+            title={t('fullscreen.toggle')}
+            icon={<MinimizeIcon size={18} />}
+            onClick={toggleFullscreen}
+          />
+        ) : (
+          alone &&
+          params.get('popout') !== '1' && (
+            <Button
+              type="text"
+              aria-label={t('settings.back')}
+              icon={<ArrowLeftIcon size={18} />}
+              onClick={() => navigate('/overview')}
+            />
+          )
+        )}
+        {started || asking ? (
+          <Segmented value={tab} options={options} onChange={choose} />
+        ) : (
+          <span className="text-fg-muted px-1 text-sm">{t('terminal.choose')}</span>
+        )}
+        {tab === 'serial' && !asking && (
+          <>
+            <code className="text-fg-muted text-sm">{port}</code>
+            <Button size="small" onClick={() => setAsking(true)}>
+              {t('terminal.changePort')}
+            </Button>
+          </>
+        )}
+        {(started || asking) && (
+          <Popover
+            trigger="click"
+            placement="bottomRight"
+            onOpenChange={(open) => {
+              if (open) void refresh();
+            }}
+            content={
+              <div className="max-w-[min(360px,calc(100vw-3rem))] min-w-[240px]">
+                {sessions.length === 0 && (
+                  <div className="text-fg-muted px-2 py-1 text-sm">{t('terminal.noSessions')}</div>
+                )}
+                <Sessions
+                  divider={false}
+                  sessions={sessions}
+                  max={maxSessions}
+                  onChange={() => void refresh()}
+                />
+              </div>
+            }
+          >
+            <Button type="text" className="ml-auto" icon={<ListIcon size={16} />}>
+              {sessions.length > 0
+                ? t('terminal.sessionsShort', { count: sessions.length })
+                : t('terminal.sessionsNone')}
+            </Button>
+          </Popover>
+        )}
+      </div>
+      <div className="min-h-0 flex-1">
+        {asking ? (
+          <div className="mx-auto max-w-[480px] p-6">
+            <SerialForm onSubmit={attach} />
+          </div>
+        ) : started ? (
+          // (asked for each terminal: a refusal for one does not stand for the next)
+          <Confirmed key={serial}>
+            <TerminalSession query={serial} />
+          </Confirmed>
+        ) : (
+          <div className="mx-auto flex max-w-[420px] flex-col gap-2 p-6">
+            {[
+              { value: 'shell', label: t('terminal.nanokvm') },
+              ...(serialEnabled ? [{ value: 'usb', label: t('terminal.usbSerial') }] : []),
+              { value: 'serial', label: t('terminal.serial') }
+            ].map((item) => (
+              <button
+                key={item.value}
+                type="button"
+                className="border-line bg-surface text-fg hover:bg-tint/10 flex min-h-13 cursor-pointer items-center gap-3 rounded-xl border px-3.5 text-left text-sm"
+                onClick={() => choose(item.value)}
+              >
+                <SquareTerminalIcon size={18} />
+                {item.label}
+              </button>
+            ))}
+            <Sessions sessions={sessions} max={maxSessions} onChange={() => void refresh()} />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+// query: the serial port and its parameters; '' attaches to the shell.
+const TerminalSession = ({ query }: { query: string }) => {
+  const { t } = useTranslation();
+  const element = useRef<HTMLDivElement>(null);
   const invalidParameters = useEffectEvent(() =>
     t('terminal.invalidParameters', { defaultValue: 'Invalid serial parameters.' })
   );
@@ -69,7 +243,7 @@ const TerminalSession = () => {
   }));
 
   useEffect(() => {
-    const terminalEle = document.getElementById('terminal');
+    const terminalEle = element.current;
     if (!terminalEle) return;
 
     const terminal = new XtermTerminal({
@@ -85,7 +259,7 @@ const TerminalSession = () => {
     drawWithWebgl(terminal, () => refit());
     fitAddon.fit();
 
-    const searchParams = readSerialSession();
+    const searchParams = new URLSearchParams(query);
     if (!searchParams.has('port')) {
       const shell = attachShell(terminal, fitAddon, terminalEle, shellText());
       refit = shell.resize;
@@ -111,7 +285,7 @@ const TerminalSession = () => {
       fitAddon,
       terminalEle,
       serialQuery,
-      searchParams.get('port') === '/dev/ttyGS0',
+      searchParams.get('port') === usbPort,
       serialText()
     );
     refit = serial.resize;
@@ -119,16 +293,12 @@ const TerminalSession = () => {
       serial.dispose();
       terminal.dispose();
     };
-  }, []);
+  }, [query]);
 
   return (
-    <>
-      <Head title={t('head.terminal')} />
-
-      <div className="h-full w-full overflow-hidden bg-black">
-        <div id="terminal" className="h-full p-2"></div>
-      </div>
-    </>
+    <div className="h-full w-full overflow-hidden bg-black">
+      <div ref={element} className="h-full p-2"></div>
+    </div>
   );
 };
 

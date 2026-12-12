@@ -26,7 +26,11 @@ const usbPort = '/dev/ttyGS0';
 
 // alone: the page has the whole window, with nothing around it that leads
 // back.
-export const Terminal = ({ alone = true }: { alone?: boolean }) => <TerminalPage alone={alone} />;
+// kind: what the address names (/terminal/shell, usb or serial); without one
+// the page lists them.
+export const Terminal = ({ alone = true, kind }: { alone?: boolean; kind?: string }) => (
+  <TerminalPage alone={alone} kind={kind} />
+);
 
 // A shell acts as root: the session confirms its password first (the server
 // refuses the socket otherwise), then the terminal opens.
@@ -64,37 +68,52 @@ const Confirmed = ({ children }: { children: ReactNode }) => {
 // started before one is chosen. With a terminal open the same choice is the
 // tabs above it. The tab remembers the choice, so a reload returns to it. A
 // shell outlives the change: coming back attaches to it again.
-const TerminalPage = ({ alone }: { alone: boolean }) => {
+const TerminalPage = ({ alone, kind }: { alone: boolean; kind?: string }) => {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const fullscreen = useFullscreen();
   const { serialEnabled, sessions, maxSessions, refresh } = useTerminals();
-  // the serial port in use, as a query; '' is the shell
-  const [serial, setSerial] = useState(() => {
-    const stored = readSerialSession();
-    return stored.has('port') ? stored.toString() : '';
+  // What this tab had before a reload, or was opened for by the menu of the
+  // remote screen: an address without a kind opens it.
+  const [stored] = useState(() => {
+    const port = readSerialSession().get('port');
+    if (port) return port === usbPort ? 'usb' : 'serial';
+    return readShellSession() !== '' || params.get('popout') === '1' ? 'shell' : undefined;
   });
-  // the parameters of a serial port are being asked
+  // the serial port and its parameters, as a query; '' until they are given
+  const [portQuery, setPortQuery] = useState(() => {
+    const session = readSerialSession();
+    const port = session.get('port');
+    return port && port !== usbPort ? session.toString() : '';
+  });
+  // the parameters of the serial port are being asked again
   const [asking, setAsking] = useState(false);
-  // A terminal is open: one was chosen, this tab had one before a reload,
-  // or the page was opened for one (the menu of the remote screen).
-  const [started, setStarted] = useState(
-    () => serial !== '' || readShellSession() !== '' || params.get('popout') === '1'
-  );
+  const tab = kind === 'shell' || kind === 'usb' || kind === 'serial' ? kind : stored;
+  const form = tab === 'serial' && (asking || !portQuery);
+  const started = tab !== undefined && !form;
+  const serial =
+    tab === 'usb'
+      ? new URLSearchParams({ port: usbPort }).toString()
+      : tab === 'serial'
+        ? portQuery
+        : '';
   const port = new URLSearchParams(serial).get('port');
-  const tab = asking ? 'serial' : !port ? 'shell' : port === usbPort ? 'usb' : 'serial';
 
-  function attach(query: string) {
-    storeSerialSession(query);
-    setSerial(query);
-    setAsking(false);
-    setStarted(true);
-  }
+  // The tab remembers what its terminal is attached to.
+  useEffect(() => {
+    if (started && readSerialSession().toString() !== serial) storeSerialSession(serial);
+  }, [started, serial]);
+
   function choose(next: string) {
-    if (next === 'shell') attach('');
-    else if (next === 'usb') attach(new URLSearchParams({ port: usbPort }).toString());
-    else setAsking(true);
+    if (next === 'serial' && tab === 'serial') setAsking(true);
+    else setAsking(false);
+    const search = params.get('popout') === '1' ? '?popout=1' : '';
+    navigate(`/terminal/${next}${search}`);
+  }
+  function attach(query: string) {
+    setPortQuery(query);
+    setAsking(false);
   }
 
   const options = [
@@ -126,12 +145,12 @@ const TerminalPage = ({ alone }: { alone: boolean }) => {
             />
           )
         )}
-        {started || asking ? (
+        {tab !== undefined ? (
           <Segmented value={tab} options={options} onChange={choose} />
         ) : (
           <span className="text-fg-muted px-1 text-sm">{t('terminal.choose')}</span>
         )}
-        {tab === 'serial' && !asking && (
+        {tab === 'serial' && !form && (
           <>
             <code className="text-fg-muted text-sm">{port}</code>
             <Button size="small" onClick={() => setAsking(true)}>
@@ -139,7 +158,7 @@ const TerminalPage = ({ alone }: { alone: boolean }) => {
             </Button>
           </>
         )}
-        {(started || asking) && sessions.length > 0 && (
+        {tab !== undefined && sessions.length > 0 && (
           <Popover
             trigger="click"
             placement="bottomRight"
@@ -164,7 +183,7 @@ const TerminalPage = ({ alone }: { alone: boolean }) => {
         )}
       </div>
       <div className="min-h-0 flex-1">
-        {asking ? (
+        {form ? (
           <div className="mx-auto max-w-[480px] p-6">
             <SerialForm onSubmit={attach} />
           </div>

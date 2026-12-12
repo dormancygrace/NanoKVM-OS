@@ -6,6 +6,7 @@ export const settingsGroups = [
   'video',
   'usb',
   'network',
+  'vpn',
   'services',
   'system',
   'ai',
@@ -21,10 +22,10 @@ export const settingsGroupOf = (id: string): SettingsGroup | undefined =>
   settingsGroups.find((group) => id.startsWith(`${group}-`));
 
 // A collection is one navigation entry whose page lists its items; an item
-// page "<collection>-<item>" opens from that list and is not in the menu, so
-// adding VPN providers does not grow the navigation.
-const settingsCollections = ['vpn'] as const;
-type SettingsCollection = (typeof settingsCollections)[number];
+// page "<collection>-<item>" opens from that list and is not in the menu.
+// There is none now: the VPN providers are the pages of a group.
+const settingsCollections: readonly string[] = [];
+type SettingsCollection = string;
 
 export const settingsCollectionOf = (id: string): SettingsCollection | undefined =>
   settingsCollections.find((collection) => id.startsWith(`${collection}-`));
@@ -46,6 +47,8 @@ const aliases: Record<string, string> = {
   network: 'network-general',
   'date-time': 'system-date-time',
   tailscale: 'vpn-tailscale',
+  // VPN became a group: the list of its providers is its first page.
+  vpn: 'vpn-overview',
   'network-tailscale': 'vpn-tailscale',
   'network-netbird': 'vpn-netbird',
   'network-wireguard': 'vpn-wireguard',

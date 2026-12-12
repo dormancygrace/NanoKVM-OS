@@ -146,7 +146,9 @@ export const SettingsHome = ({ frame, group }: { frame: SettingsFrame; group?: s
             disabled={frame.locked}
             className="border-line bg-surface text-fg hover:bg-tint/10 flex min-h-16 cursor-pointer items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left disabled:cursor-not-allowed disabled:opacity-50"
             onClick={() =>
-              entry.isGroup ? navigate(settingsGroupPath(entry.id)) : frame.open(entry.id)
+              entry.isGroup && !entry.page
+                ? navigate(settingsGroupPath(entry.id))
+                : frame.open(entry.page ?? entry.id)
             }
           >
             <span className="text-info flex size-9 shrink-0 items-center justify-center rounded-lg bg-neutral-700/50">

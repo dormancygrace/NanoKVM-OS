@@ -611,8 +611,11 @@ export const Settings = ({
       const own = settingsGroupPage(group);
       const first =
         own ?? tabs.find((item) => !item.hidden && settingsGroupOf(item.id) === group)?.id;
-      const folds = expandedGroups.has(group) && (!own || currentTab === own);
-      if (folds || !first) {
+      const selected = page && page.tab === undefined ? undefined : currentTab;
+      const folds = expandedGroups.has(group) && (!own || selected === own);
+      // Reopening the group on its current page does not change the URL,
+      // so the effect that expands the group on navigation will not run.
+      if (folds || !first || (page && selected === first)) {
         toggleGroup(group);
         return;
       }

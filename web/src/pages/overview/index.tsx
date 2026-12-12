@@ -41,7 +41,8 @@ import { SessionActions } from '@/pages/desktop/menu/settings/session-actions.ts
 import {
   isSettingsGroup,
   resolveSettingsTab,
-  settingsGroupOf
+  settingsGroupOf,
+  settingsGroupPage
 } from '@/pages/desktop/menu/settings/tabs.ts';
 
 import { HostActions, HostCard, HostState } from './host.tsx';
@@ -217,6 +218,8 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
   // the status returns there. Otherwise one step up: the list a collection
   // item came from, the pages of its group, the settings.
   const from = page && !wide ? cameFromOf(state) : undefined;
+  const parent = page ? settingsGroupOf(frame.current) : undefined;
+  const groupPage = parent && settingsGroupPage(parent);
   const back = from
     ? () => navigate(-1)
     : !page
@@ -230,13 +233,16 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
         : wide
           ? undefined
           : () => {
-              const parent = settingsGroupOf(frame.current);
-              navigate(parent ? settingsGroupPath(parent) : '/settings');
+              if (groupPage) {
+                navigate(frame.current === groupPage ? '/settings' : settingsPath(groupPage));
+              } else {
+                navigate(parent ? settingsGroupPath(parent) : '/settings');
+              }
             };
   const title =
     view === 'settings'
       ? page
-        ? wide
+        ? wide || frame.current === groupPage
           ? frame.pageTitle(frame.current)
           : frame.title(frame.current)
         : group
@@ -480,8 +486,7 @@ export const Console = () => {
 
   // A page opened from the overview or the status remembers it, for Back.
   const outside = pathname.startsWith('/settings') ? undefined : pathname;
-  // An address that names a group with no page of its own (Services,
-  // Software) is the list of its pages.
+  // An address that names a group without its own page opens the list of its pages.
   const namedGroup = tab !== undefined && isSettingsGroup(resolveSettingsTab(tab));
   useEffect(() => {
     if (namedGroup) navigate(settingsGroupPath(resolveSettingsTab(tab!)), { replace: true });

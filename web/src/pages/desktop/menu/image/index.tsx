@@ -161,11 +161,16 @@ export const Image = ({
   );
   // Empty drives the computer still sees above the count: they go when USB
   // restarts with the count, which is offered instead of add and remove.
-  const leftover =
-    imageDrives !== null && !!status?.presented && present > imageDrives ? present : null;
+  const hasExtra = imageDrives !== null && !!status?.presented && present > imageDrives;
+  // The server drops the whole tail or none of it. A mounted image there
+  // must be ejected first, and an unreadable drive is not known to be empty.
+  const canDropExtra =
+    hasExtra &&
+    !changingDrives &&
+    !shownDrives.some((slot) => slot >= imageDrives) &&
+    !status.errors.slice(imageDrives).some(Boolean);
   // Add and remove act on the last drive the computer sees.
-  const driveTotal =
-    imageDrives !== null && status?.presented && leftover === null ? present : null;
+  const driveTotal = imageDrives !== null && status?.presented && !hasExtra ? present : null;
   // The selected drive is one with a tab.
   const shownKey = shownDrives.join();
   useEffect(() => {
@@ -195,7 +200,7 @@ export const Image = ({
       const rsp = await setImageDrives(count, expected, from);
       if (rsp.code !== 0) {
         changingRef.current = false;
-        if (rsp.code === -5) {
+        if (rsp.code === -5 || rsp.code === -6) {
           loadDriveCount();
           refreshMounted();
         }
@@ -255,16 +260,16 @@ export const Image = ({
             }))}
           />
         )}
-        {leftover !== null && !changingDrives && (
+        {canDropExtra && (
           <Button
             size="small"
             className="ml-auto"
-            title={t('image.leftoverDrives', { count: leftover })}
+            title={t('image.leftoverDrives', { count: present })}
             onClick={() =>
-              setDriveChange({ from: leftover, count: imageDrives!, expected: imageDrives! })
+              setDriveChange({ from: present, count: imageDrives, expected: imageDrives })
             }
           >
-            {t('image.dropLeftoverDrives', { count: leftover - imageDrives! })}
+            {t('image.dropLeftoverDrives', { count: present - imageDrives })}
           </Button>
         )}
         {canAddDrive && (

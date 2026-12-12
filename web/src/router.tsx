@@ -44,7 +44,7 @@ export const router = createHashRouter([
           // the assistant's chat without the remote screen, an administrator's
           { path: 'agent' },
           // a shell of the device or a serial port, an administrator's
-          { path: 'terminal' }
+          { path: 'terminal/:kind?' }
         ]
       },
       {

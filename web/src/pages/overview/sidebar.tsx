@@ -3,6 +3,7 @@ import { Tooltip } from 'antd';
 import clsx from 'clsx';
 import { useAtomValue } from 'jotai';
 import {
+  CableIcon,
   ChevronRightIcon,
   DiscIcon,
   FolderOpenIcon,
@@ -13,12 +14,14 @@ import {
   ScrollTextIcon,
   SettingsIcon,
   SquareTerminalIcon,
+  UsbIcon,
   WebcamIcon
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 
 import { filesAvailable } from '@/api/files.ts';
+import { getVirtualDevice, usbCompositionChangedEvent } from '@/api/virtual-device.ts';
 import { brandingAtom, brandingFavicon } from '@/jotai/branding';
 import { webTitleAtom } from '@/jotai/settings.ts';
 import type { Scenarios } from '@/hooks/useScenarios.ts';
@@ -47,6 +50,7 @@ export const Sidebar = ({
   frame,
   active,
   view,
+  terminal,
   collapsed,
   onCollapse,
   admin,
@@ -58,6 +62,9 @@ export const Sidebar = ({
   frame: SettingsFrame;
   active?: string;
   view: 'overview' | 'status' | 'settings' | 'screen' | 'agent' | 'media' | 'terminal';
+  // what the open terminal is attached to (shell, usb, serial), if the
+  // address names it
+  terminal?: string;
   collapsed: boolean;
   onCollapse: () => void;
   admin: boolean;
@@ -76,6 +83,25 @@ export const Sidebar = ({
   // The files of /data: shown only where the device has it.
   const [dataFiles, setDataFiles] = useState(false);
   const disk = useVirtualDisk();
+  // Terminal opens as a group of the tree does: its three terminals under it.
+  // (open with a terminal on the page until it is folded by hand)
+  const [folded, setFolded] = useState<boolean>();
+  const terminals = folded === undefined ? view === 'terminal' : !folded;
+  const [usbSerial, setUsbSerial] = useState<boolean>();
+  useEffect(() => {
+    if (!admin) return;
+    let live = true;
+    const read = () =>
+      getVirtualDevice()
+        .then((rsp) => live && rsp.code === 0 && setUsbSerial(rsp.data?.serial === true))
+        .catch(() => undefined);
+    void read();
+    window.addEventListener(usbCompositionChangedEvent, read);
+    return () => {
+      live = false;
+      window.removeEventListener(usbCompositionChangedEvent, read);
+    };
+  }, [admin]);
 
   useEffect(() => {
     if (!admin) return;
@@ -89,7 +115,15 @@ export const Sidebar = ({
   }, [admin]);
 
   // note: why the entry is dimmed (it is not set up)
-  const link = (to: string, icon: ReactNode, title: string, current: boolean, note?: string) => {
+  const link = (
+    to: string,
+    icon: ReactNode,
+    title: string,
+    current: boolean,
+    note?: string,
+    // under an entry that opens, as the pages of a settings group are
+    child = false
+  ) => {
     const item = (
       <Link
         key={to}
@@ -100,7 +134,11 @@ export const Sidebar = ({
         className={clsx(
           styles.item,
           'text-fg flex items-center gap-3 text-sm no-underline',
-          collapsed ? 'size-10 justify-center rounded-lg' : row,
+          collapsed
+            ? 'size-10 justify-center rounded-lg'
+            : child
+              ? 'ml-5 box-border min-h-9 w-[calc(100%-1.25rem)] rounded-lg px-3'
+              : row,
           way.className
         )}
       >
@@ -204,12 +242,63 @@ export const Sidebar = ({
                 active === 'camera'
               )}
             {admin &&
-              link(
-                '/terminal',
-                <SquareTerminalIcon size={18} />,
-                t('terminal.title'),
-                view === 'terminal'
-              )}
+              (collapsed ? (
+                link(
+                  '/terminal',
+                  <SquareTerminalIcon size={18} />,
+                  t('terminal.title'),
+                  view === 'terminal'
+                )
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    aria-expanded={terminals}
+                    className={clsx(
+                      styles.item,
+                      'text-fg flex items-center gap-3 text-left text-sm',
+                      row
+                    )}
+                    onClick={() => setFolded(terminals)}
+                  >
+                    <SquareTerminalIcon size={18} className="shrink-0" />
+                    <span className="min-w-0 flex-1 truncate">{t('terminal.title')}</span>
+                    <ChevronRightIcon
+                      size={12}
+                      className={clsx('shrink-0 transition-transform', terminals && 'rotate-90')}
+                    />
+                  </button>
+                  {terminals && (
+                    <>
+                      {link(
+                        '/terminal/shell',
+                        <SquareTerminalIcon size={16} />,
+                        'NanoKVM',
+                        view === 'terminal' && terminal === 'shell',
+                        undefined,
+                        true
+                      )}
+                      {/* Without the serial function in the USB composition: to where it is set. */}
+                      {link(
+                        usbSerial === false ? settingsPath('usb-composition') : '/terminal/usb',
+                        <UsbIcon size={16} />,
+                        t('terminal.usbSerial'),
+                        view === 'terminal' && terminal === 'usb',
+                        usbSerial === false ? t('media.notSetUp') : undefined,
+                        true
+                      )}
+                      {link(
+                        '/terminal/serial',
+                        <CableIcon size={16} />,
+                        t('terminal.serialPort'),
+                        view === 'terminal' && terminal === 'serial',
+                        undefined,
+                        true
+                      )}
+                    </>
+                  )}
+                </>
+              ))}
             {admin &&
               link(
                 '/media',

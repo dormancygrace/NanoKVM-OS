@@ -167,13 +167,14 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
           ? 'agent'
           : pathname === '/media'
             ? 'media'
-            : pathname === '/terminal'
+            : pathname === '/terminal' || pathname.startsWith('/terminal/')
               ? 'terminal'
               : 'overview';
   // a page that fills its frame and does not scroll
   const tool = view === 'screen' || view === 'agent' || view === 'terminal';
   // a page that takes the whole screen too
   const fills = view === 'screen' || view === 'terminal';
+  const terminal = useMatch('/terminal/:kind')?.params.kind;
   const fullscreen = useFullscreen();
   const alone = tool && (!wide || params.get('popout') === '1' || (fills && fullscreen));
   const [collapsed, setCollapsed] = useState(readCollapsed);
@@ -306,6 +307,7 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
           frame={frame}
           active={active}
           view={view}
+          terminal={terminal}
           collapsed={collapsed}
           onCollapse={toggleCollapsed}
           admin={admin}
@@ -365,7 +367,7 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
               {view === 'screen' ? (
                 <Desktop />
               ) : view === 'terminal' ? (
-                <Terminal alone={alone} />
+                <Terminal alone={alone} kind={terminal} />
               ) : (
                 <AgentPage alone={alone} />
               )}

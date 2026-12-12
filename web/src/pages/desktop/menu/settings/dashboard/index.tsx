@@ -761,7 +761,7 @@ export const Dashboard = ({
                 );
               })}
             </div>,
-            'vpn'
+            'vpn-overview'
           )}
         {/* The UPS, once its driver reads one. */}
         {ups &&

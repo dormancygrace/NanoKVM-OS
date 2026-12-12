@@ -36,16 +36,27 @@ given, the images they hold and the form that downloads or uploads an image.
 The bar of the remote console keeps them as its two menus, Images and Image
 downloader.
 
-**Terminal** (`/#/terminal`) is a page too. It opens with the list of what a
-terminal can be attached to: the shell of the NanoKVM, the USB serial console
-(with one in the USB composition) or a serial port, whose parameters the page
-asks, and the shells that are running. Nothing is started, and the password
-is not asked, before one is chosen. With a terminal open the same choice is
-the tabs above it. The
-browser tab remembers the choice. A shell keeps running while another tab is
-chosen and is attached again on return; **Sessions** lists the running shells.
-The bar of the remote console keeps its Terminal menu, which opens the
-terminal alone in a new tab (`/#/terminal?popout=1`).
+**Terminal** opens in the navigation as a group of the settings does, with
+its three terminals under it: the shell of the NanoKVM (`/#/terminal/shell`),
+the USB serial console (`/#/terminal/usb`; without the serial function in the
+USB composition it is dimmed and leads to the USB settings) and a serial port
+(`/#/terminal/serial`), whose parameters the page asks. Each opens in the
+page's place at once. Above the terminal the same three are tabs, and
+**Sessions** lists the running shells. A shell keeps running while another
+terminal is open and is attached again on return. `/#/terminal` alone, where
+the tile of a phone leads, is the list of the three; nothing is started, and
+the password is not asked, before one is chosen. The bar of the remote console
+keeps its Terminal menu, which opens the terminal alone in a new tab
+(`/#/terminal?popout=1`).
+
+**VPN** is a group of the settings: **Overview** lists the providers with
+their state, and each provider is a page under it.
+
+The **assistant**'s page has the chats as a list at the left of the
+conversation, each with its date, and a button for a new one; on a window too
+narrow for the list, and in the panel beside the remote screen, the History
+button opens them. **Settings** opens the model's settings, with Uninstall at
+their foot.
 
 The button beside the name of the device folds the navigation into a strip of
 icons, which leaves the page the width; the browser remembers it.

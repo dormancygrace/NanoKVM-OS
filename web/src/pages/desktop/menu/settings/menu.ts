@@ -62,11 +62,13 @@ export const builtinMenu = [
   { id: 'network-webrtc', order: 50, icon: 'radio-tower', title: { text: 'WebRTC' } },
 
   { id: 'vpn', order: 50, icon: 'vpn', title: { key: 'settings.vpn.title' } },
-  { id: 'vpn-wireguard', order: 10, hidden: true, title: { text: 'WireGuard' } },
-  { id: 'vpn-openvpn', order: 20, hidden: true, title: { text: 'OpenVPN' } },
-  { id: 'vpn-tailscale', order: 30, hidden: true, title: { text: 'Tailscale' } },
-  { id: 'vpn-netbird', order: 40, hidden: true, title: { text: 'NetBird' } },
-  { id: 'vpn-zerotier', order: 50, hidden: true, title: { text: 'ZeroTier' } },
+  // every provider with its state, the installed ones first
+  { id: 'vpn-overview', order: 5, icon: 'dashboard', title: { key: 'overview.title' } },
+  { id: 'vpn-wireguard', order: 10, icon: 'vpn', title: { text: 'WireGuard' } },
+  { id: 'vpn-openvpn', order: 20, icon: 'vpn', title: { text: 'OpenVPN' } },
+  { id: 'vpn-tailscale', order: 30, icon: 'vpn', title: { text: 'Tailscale' } },
+  { id: 'vpn-netbird', order: 40, icon: 'vpn', title: { text: 'NetBird' } },
+  { id: 'vpn-zerotier', order: 50, icon: 'vpn', title: { text: 'ZeroTier' } },
 
   { id: 'services', order: 60, icon: 'server-cog', title: { key: 'settings.services.title' } },
   { id: 'services-bmc', order: 10, icon: 'server', title: { key: 'settings.bmc.title' } },

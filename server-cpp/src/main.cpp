@@ -19,6 +19,7 @@
 #include "http/server.hpp"
 #include "http/static_files.hpp"
 #include "input/hid.hpp"
+#include "input/hid_setup.hpp"
 #include "network/network.hpp"
 #include "input/keyboard_routes.hpp"
 #include "input/region.hpp"
@@ -223,6 +224,7 @@ int main(int argc, char **argv)
 	auth::add_routes(router);
 	video::add_routes(router);
 	input::ws::add_routes(router);
+	input::hid_setup::add_routes(router);
 	system::failsafe::add_routes(router);
 	system::atx::add_routes(router);
 	system::add_live_status_route(router);
@@ -334,6 +336,8 @@ int main(int argc, char **argv)
 		// The serial port of the UPS driver first: the driver already runs when the server starts.
 		extensions::netsvc::claim_serial_ports();
 		input::hid::start();
+		// The saved HID transport (the USB gadget unless a CH9329 is set), before anything sends input.
+		input::hid_setup::start();
 		ai::start();
 		input::jiggler::start();
 		system::atx::start();
@@ -356,6 +360,7 @@ int main(int argc, char **argv)
 	video::webrtc::cleanup();
 	system::atx::stop();
 	input::jiggler::stop();
+	input::hid_setup::stop();
 	input::hid::stop();
 	video::vision::deinit();
 	system::logs::flush();

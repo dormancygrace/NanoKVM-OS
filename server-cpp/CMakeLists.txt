@@ -197,6 +197,8 @@ add_executable(NanoKVM-Server
   src/input/ch9329_proto.cpp
   src/input/control.cpp
   src/input/hid.cpp
+  src/input/hid_setup.cpp
+  src/input/hid_setup_routes.cpp
   src/input/jiggler.cpp
   src/input/keyboard_routes.cpp
   src/input/media_keys.cpp

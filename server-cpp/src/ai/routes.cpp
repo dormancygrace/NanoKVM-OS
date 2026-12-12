@@ -118,6 +118,8 @@ struct GadgetHid : HidSink {
 		// Known not to have reached the computer: nothing of this report was sent (the error names the device and
 		// the step that timed out).
 		case hid::Outcome::not_read: return HidWrite::not_read;
+		// The HID transport has no such key, button or wheel: nothing was sent (the error says what is missing).
+		case hid::Outcome::unsupported: return HidWrite::off;
 		default: return HidWrite::failed;
 		}
 	}

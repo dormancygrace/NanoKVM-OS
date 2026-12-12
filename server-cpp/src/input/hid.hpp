@@ -1,6 +1,7 @@
 #pragma once
 
-// The USB HID gadget: keyboard /dev/hidg0, relative mouse /dev/hidg1, absolute mouse /dev/hidg2, as the Go server's
+// The HID writers, and their default transport, the USB HID gadget (another transport: set_backend, below, and
+// input/hid_backend.hpp). The gadget: keyboard /dev/hidg0, relative mouse /dev/hidg1, absolute mouse /dev/hidg2, as the Go server's
 // service/hid. In the normal USB profile the absolute mouse function also carries the media keys (Consumer Control)
 // and the system keys (Power, Sleep, Wake Up) under report IDs; its pointer reports get their ID here, so producers
 // write the same 7 bytes in both profiles.
@@ -15,6 +16,7 @@
 
 #include "common/time.hpp"
 #include "input/control.hpp"
+#include "input/hid_backend.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -36,8 +38,13 @@ inline std::string device_prefix = "/dev/hidg", flags_dir = "/etc/kvm/usb", gadg
 // report and sends nothing); refused (its reservation no longer held when its turn came: nothing was written);
 // dropped (it was queued behind a report of its lane whose write failed: nothing was written).
 // not_read: the write timed out waiting for the computer to take the report (or the report was dropped behind one
-// that did); nothing of it was sent.
-enum class Outcome : int { none, written, failed, off, refused, dropped, not_read };
+// that did); nothing of it was sent. The same for a transport that is not connected or refused the report: nothing
+// of it reached the computer (the failure's text says which).
+// unsupported: the transport cannot express the report (a key, a button or a wheel it does not have): nothing was
+// sent, and nothing else changed.
+// On a transport that acknowledges (an external controller), written means the controller took the report; that
+// the computer's operating system acted on it is not known on any transport.
+enum class Outcome : int { none, written, failed, off, refused, dropped, not_read, unsupported };
 
 // Why a report was not written, for a writer that reports it without changing how the report is handled (unlike
 // Report::outcome). Set on the writer thread before the report completes.
@@ -95,6 +102,36 @@ struct Functions {
 // a writer.
 std::string release_wait(Functions which, std::chrono::milliseconds timeout);
 
+// The global release, waited for: every device and the media and system keys, in order after the queued reports.
+// "" when all of it was written, else what was not (as release_wait). Not from the loop thread or a writer.
+std::string release_all_wait(std::chrono::milliseconds timeout);
+
+// --- the transport -----------------------------------------------------------------------------------------------
+
+// The transport that carries the reports: nullptr for the USB gadget (the default), else an external controller.
+// The change is made between two reports: both writers stop, what is queued is discarded (it was meant for the
+// other transport), and they go on with the new one. What is held down on the old transport's computer is the
+// caller's to release first (release_all_wait). Nothing falls back to another transport by itself: reports for a
+// transport that does not work fail. Blocking: not from the loop thread or a writer.
+void set_backend(std::shared_ptr<Backend> backend);
+std::shared_ptr<Backend> backend();
+// For the external transport: the computer's keyboard LEDs as it reads them (known false: it cannot tell now), and
+// that its state or capabilities changed. Any thread.
+void backend_leds(bool known, bool num_lock, bool caps_lock, bool scroll_lock);
+void backend_changed();
+
+// A barrier in both queues: every report queued before it is discarded when its turn comes (completed with false,
+// outcome dropped), whatever its reservation says. For reports that were meant for a state of the computer that is
+// gone. Any thread.
+void barrier();
+// A barrier, and the writers forget what they knew of the computer: what was owed to it, where its pointer was,
+// its LEDs. For a computer that was exchanged for another (a KVM switch) or reset. Any thread.
+void forget_target();
+// While blocked, no report is taken: each completes at once with false (outcome refused). Releases (release_all,
+// release_wait) are not reports and go on. For the time the computer is being switched. Any thread.
+void block_input(bool blocked);
+bool input_blocked();
+
 // Rereads the disabled functions (usb.disable_*, disable_hid) and reopens the devices.
 void open();
 
@@ -136,9 +173,17 @@ DescriptorInfo describe_report_descriptor(const std::vector<std::uint8_t> &descr
 // usage its array takes (0x65 in the HID-only profile, 0xE7 in the normal one; hosts drop larger codes), and the media
 // and system keys (the normal profile with the absolute mouse function).
 struct Capabilities {
+	// The transport: "gadget", or an external controller's name ("ch9329"). With an external controller everything
+	// below is what the controller carries, and nothing of it comes from the gadget's configuration.
+	std::string backend = "gadget";
 	bool keyboard = false;
 	int keyboard_max_usage = 0x65;
-	bool media = false;
+	bool media = false;   // the Consumer (media) keys
+	bool system = false;  // power, sleep, wake up
+	bool relative = false, absolute = false;
+	std::uint8_t buttons = 0;         // the mouse buttons a report can carry, as the bits of its first byte
+	bool wheel = false, pan = false;  // vertical and horizontal scrolling
+	bool leds = false;                // the computer's keyboard LEDs are read back
 	// The HID protocol of the boot keyboard: "boot" (the host selected it, as firmware such as a BIOS or UEFI setup
 	// usually does), "report" (the default, also before any host selected one; what operating systems usually use),
 	// or "" where the kernel cannot tell (GADGET_HID_READ_PROTOCOL, kernel patch 0094) or the keyboard is off. It
@@ -147,7 +192,8 @@ struct Capabilities {
 };
 Capabilities capabilities();
 // What every page needs to follow a change of the USB profile (the keyboard's largest usage, the media keys), as
-// the event hid-capabilities: {"keyboard","keyboardMaxUsage","mediaKeys"}. The protocol is left out: it changes with
+// the event hid-capabilities: {"keyboard","keyboardMaxUsage","mediaKeys","backend","relativeMouse","absoluteMouse",
+// "mouseButtons","wheel","horizontalWheel","systemKeys","keyboardLeds"}. The protocol is left out: it changes with
 // the host, and GET /api/hid/capabilities reads it.
 inline constexpr const char *capabilities_event = "hid-capabilities";
 std::string capabilities_json(const Capabilities &c);

@@ -71,10 +71,14 @@ Link::~Link() { stop(); }
 
 std::string Link::start()
 {
-	if (auto e = validate(settings_); !e.empty()) return e;
-	std::string error;
-	lease_ = system::serial_ports::acquire(settings_.device, owner_name, system::serial_ports::Hold::service, error);
-	if (!lease_) return error;
+	std::string error = validate(settings_);
+	if (error.empty()) lease_ = system::serial_ports::acquire(settings_.device, owner_name, system::serial_ports::Hold::service, error);
+	if (!lease_) {
+		// Not started: reports fail, and the status says why.
+		std::lock_guard lock(state_mutex_);
+		status_.last_error = error;
+		return error;
+	}
 	if (::pipe2(wake_, O_CLOEXEC | O_NONBLOCK) != 0) {
 		error = std::string("CH9329: ") + std::strerror(errno);
 		lease_.release();

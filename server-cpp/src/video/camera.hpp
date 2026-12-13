@@ -64,7 +64,7 @@ void request_key();
 void resume_sink(Sink *sink);
 
 // One picture of the camera, as its viewers see it: the camera's own JPEG, or with the watermark on a JPEG of the
-// chain's picture (mirrored, watermarked) at quality 20..99. Opens the capture if none runs (waiting about a second
+// chain's picture (watermarked) at quality 20..99. Opens the capture if none runs (waiting about a second
 // for the exposure) and stops it a little after. done gets the picture, or why there is none: no camera, the camera
 // sending its own H.264 with the watermark off, no picture by deadline. given_up: set by a caller that left; a
 // request that reaches this thread after that, or after deadline, starts no camera (done is not called for one that
@@ -73,7 +73,6 @@ void resume_sink(Sink *sink);
 struct Picture {
 	std::string jpeg;
 	int width = 0, height = 0;
-	bool mirrored = false;
 };
 std::uint64_t snapshot(int quality, std::chrono::steady_clock::time_point deadline,
                        std::shared_ptr<const std::atomic<bool>> given_up, std::function<void(Picture, std::string)> done);

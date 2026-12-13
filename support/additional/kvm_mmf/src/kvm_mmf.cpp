@@ -278,9 +278,6 @@ struct wm_block {
 #define MMF_CAM_WM_SLOT (MMF_VI_MAX_CHN + 1)
 static bool cam_open;
 static int cam_pch;  // VPSS output channel
-// VPSS mirrors its output after drawing the regions: a mirrored camera gets
-// its blocks mirrored in place and in pixels, so they come out as set.
-static bool cam_mirror;
 // Blocks of the camera's set watermark all on the camera's output.
 static std::atomic<bool> cam_wm_ok;
 // The camera's watermark changed, or a block of it was missing, while the camera was
@@ -382,8 +379,7 @@ static int _wm_attach_block_locked(int ch, int i, uint32_t cw, uint32_t ch_h)
 	const int sh = std::min<int>(ch_h, std::max(2, (int)(b.h * s + 0.5f))) & ~1;
 	const int m = (int)(wm.margin * s + 0.5f);
 	const int room_x = std::max(0, (int)cw - sw - 2 * m), room_y = std::max(0, (int)ch_h - sh - 2 * m);
-	const bool flip = ch == MMF_CAM_WM_SLOT && cam_mirror;
-	int x = m + (int)((int64_t)room_x * (flip ? 1000 - b.x_permille : b.x_permille) / 1000);
+	int x = m + (int)((int64_t)room_x * b.x_permille / 1000);
 	int y = m + (int)((int64_t)room_y * b.y_permille / 1000);
 	x = std::max(0, std::min(x, (int)cw - sw)) & ~1;
 	y = std::max(0, std::min(y, (int)ch_h - sh)) & ~1;
@@ -410,9 +406,6 @@ static int _wm_attach_block_locked(int ch, int i, uint32_t cw, uint32_t ch_h)
 	}
 	if (result == CVI_SUCCESS) {
 		std::vector<uint32_t> pixels = _wm_scale(b, sw, sh);
-		if (flip)
-			for (int row = 0; row < sh; ++row)
-				std::reverse(pixels.begin() + (size_t)row * sw, pixels.begin() + (size_t)(row + 1) * sw);
 		BITMAP_S bitmap = { PIXEL_FORMAT_ARGB_8888, (CVI_U32)sw, (CVI_U32)sh, pixels.data() };
 		result = CVI_RGN_SetBitMap(handle, &bitmap);
 		if (result != CVI_SUCCESS) CVI_RGN_DetachFromChn(handle, &chn);
@@ -3811,7 +3804,7 @@ int mmf_venc_free(int ch) {
 
 /*
  * The camera chain: MJPEG pictures of a USB camera decoded by the JPEG unit
- * (VDEC), scaled, mirrored and watermarked by VPSS group MMF_CAM_GRP on the
+ * (VDEC), scaled and watermarked by VPSS group MMF_CAM_GRP on the
  * second VPSS device, encoded to H.264 by VENC MMF_CAM_VENC_CHN. The three
  * stages are bound in the driver; the caller pushes JPEG pictures and pops
  * access units. Pools are the chain's own: three decoded pictures, three
@@ -3944,7 +3937,7 @@ static int _cam_failed(const char *stage, CVI_S32 error)
 	return -EIO;
 }
 
-int mmf_camera_open(const uint8_t *jpeg, uint32_t size, int out_w, int out_h, int kbps, int fps, bool mirror)
+int mmf_camera_open(const uint8_t *jpeg, uint32_t size, int out_w, int out_h, int kbps, int fps)
 {
 	if (cam_open) return -EBUSY;
 	uint32_t w, h;
@@ -3969,7 +3962,6 @@ int mmf_camera_open(const uint8_t *jpeg, uint32_t size, int out_w, int out_h, in
 	cam_wm_stale = false;
 	// Outputs wider than 1920 come out black on channel 0.
 	cam_pch = 0;
-	cam_mirror = mirror;
 	cam.in_w = w;
 	cam.in_h = h;
 	CVI_S32 e;
@@ -4031,7 +4023,7 @@ int mmf_camera_open(const uint8_t *jpeg, uint32_t size, int out_w, int out_h, in
 	ca.stFrameRate.s32SrcFrameRate = -1;
 	ca.stFrameRate.s32DstFrameRate = -1;
 	ca.u32Depth = 0;
-	ca.bMirror = mirror ? CVI_TRUE : CVI_FALSE;
+	ca.bMirror = CVI_FALSE;
 	ca.stAspectRatio.enMode = ASPECT_RATIO_NONE;
 	ca.stAspectRatio.bEnableBgColor = CVI_TRUE;
 	ca.stAspectRatio.u32BgColor = 0;

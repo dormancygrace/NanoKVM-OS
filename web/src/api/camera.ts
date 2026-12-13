@@ -13,7 +13,7 @@ export type CameraSummary = {
   formatRevision: number;
   error: string;
   // the camera's watermark is on: the picture comes through the watermark
-  // chain, H.264, mirrored by the device
+  // chain, H.264, as the camera sends it with the watermark on it
   watermark: boolean;
 };
 

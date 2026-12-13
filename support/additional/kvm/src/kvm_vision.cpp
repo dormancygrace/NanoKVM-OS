@@ -2591,7 +2591,7 @@ int8_t kvmv_hdmi_source_connected()
 // The camera chain holds the media system the capture also uses: open and
 // close under vi_mutex like the capture's own start and stop.
 int kvmv_camera_open(const uint8_t *jpeg, uint32_t size, uint16_t width, uint16_t height,
-    uint16_t kbps, uint8_t fps, uint8_t mirror)
+    uint16_t kbps, uint8_t fps)
 {
     pthread_mutex_lock(&vi_mutex);
     // No video frame is submitted ahead from here on; one that is now gives
@@ -2600,7 +2600,7 @@ int kvmv_camera_open(const uint8_t *jpeg, uint32_t size, uint16_t width, uint16_
     if (kvm_venc.enc_video_init && mmf_venc_pending_vi(kvm_venc.mmf_venc_chn) >= 0
             && mmf_del_venc_channel(kvm_venc.mmf_venc_chn) == 0)
         kvm_venc.enc_video_init = 0;
-    const int result = mmf_camera_open(jpeg, size, width, height, kbps, fps, mirror != 0);
+    const int result = mmf_camera_open(jpeg, size, width, height, kbps, fps);
     if (result != 0) camera_chain_open = false;
     pthread_mutex_unlock(&vi_mutex);
     return result;

@@ -356,8 +356,3 @@ The release check also verifies the byte offsets of `handle_exception`,
 `__hot_list` calls for inspecting the scheduler disassembly and its
 predecessors. Changing pins inside the list cannot move this earlier code.
 Update `ENTRY_OFFSETS` only after measuring the new placement on the board.
-
-With 8 KiB task stacks, GCC shortens `__schedule` by six bytes on the
-C906 release build. Patch `0108` aligns `schedule` to eight bytes so it
-still starts at 0x0358 in the cache way. The entry check covers both
-functions. Their addresses alone do not guarantee the same timings.

@@ -1,5 +1,5 @@
-// Ethernet IPv4 and VLAN, as the Go server's service/network ethernet.go and ethernet_vlan.go: /boot/eth.nodhcp
-// ("address/prefix gateway", S30eth's format), /boot/eth.disabled and /boot/eth.vlan.
+// Ethernet IPv4, VLAN and link mode, as the Go server's service/network ethernet.go and ethernet_vlan.go:
+// /boot/eth.nodhcp ("address/prefix gateway", S30eth's format), /boot/eth.disabled, /boot/eth.vlan and /boot/eth.link.
 
 #include "network/internal.hpp"
 
@@ -36,7 +36,9 @@ std::string ethernet_config_json(const EthernetConfig &c)
 	std::string out = std::string("{\"enabled\":") + b(c.enabled) + ",\"adminUp\":" + b(c.admin_up) + ",\"linkUp\":" + b(c.link_up) +
 	                  ",\"mode\":" + quote(c.mode) + ",\"interface\":" + quote(c.interface) + ",\"address\":" + quote(c.address) +
 	                  ",\"subnetMask\":" + quote(c.subnet_mask) + ",\"gateway\":" + quote(c.gateway) +
-	                  ",\"vlanEnabled\":" + b(c.vlan_enabled) + ",\"vlanId\":" + std::to_string(c.vlan_id);
+	                  ",\"vlanEnabled\":" + b(c.vlan_enabled) + ",\"vlanId\":" + std::to_string(c.vlan_id) +
+	                  ",\"linkMode\":" + quote(c.link_mode) + ",\"linkSpeed\":" + std::to_string(c.link_speed) +
+	                  ",\"linkDuplex\":" + quote(c.link_duplex);
 	if (!c.current_address.empty()) out += ",\"currentAddress\":" + quote(c.current_address);
 	return out + "}";
 }
@@ -202,6 +204,56 @@ Error write_ethernet_vlan(bool enabled, long long id)
 	return {};
 }
 
+bool valid_ethernet_link_mode(const std::string &mode)
+{
+	return mode == "auto" || mode == "100full" || mode == "100half" || mode == "10full" || mode == "10half";
+}
+
+// What S30eth applies: a file it does not take means autonegotiation, as no file does.
+std::string read_ethernet_link_mode()
+{
+	auto data = read_file(paths.ethernet_link);
+	if (!data) return "auto";
+	std::string mode = trim_space(*data);
+	return valid_ethernet_link_mode(mode) ? mode : "auto";
+}
+
+Error write_ethernet_link_mode(const std::string &mode)
+{
+	if (!valid_ethernet_link_mode(mode)) return make_error("invalid Ethernet link mode");
+	if (mode == "auto") {
+		auto err = remove(paths.ethernet_link);
+		if (err && !err.not_exist()) return wrap("failed to set Ethernet link autonegotiation", err);
+		return {};
+	}
+	if (auto err = mkdir_all(dir_name(paths.ethernet_link), 0755)) return wrap("failed to create Ethernet configuration directory", err);
+	std::string tmp = paths.ethernet_link + ".tmp";
+	if (auto err = write_file(tmp, mode + "\n", 0600)) return wrap("failed to write Ethernet link mode", err);
+	if (auto err = rename(tmp, paths.ethernet_link)) return wrap("failed to save Ethernet link mode", err);
+	return {};
+}
+
+std::vector<std::string> ethernet_trial_files()
+{
+	return {paths.ethernet_config, paths.ethernet_disabled, paths.ethernet_vlan, paths.ethernet_link};
+}
+
+namespace {
+
+// The running link's speed and duplex; the kernel reports -1 and unknown without a link.
+void read_ethernet_link(EthernetConfig &config)
+{
+	if (!config.link_up) return;
+	if (auto data = read_file(paths.ethernet_speed))
+		if (auto speed = network::atoi(trim_space(*data)); speed && *speed > 0) config.link_speed = *speed;
+	if (auto data = read_file(paths.ethernet_duplex)) {
+		std::string duplex = trim_space(*data);
+		if (duplex == "full" || duplex == "half") config.link_duplex = duplex;
+	}
+}
+
+} // namespace
+
 Error read_ethernet_config(EthernetConfig &config)
 {
 	bool enabled = false;
@@ -213,6 +265,8 @@ Error read_ethernet_config(EthernetConfig &config)
 	config.enabled = enabled;
 	config.admin_up = read_ethernet_admin_up();
 	config.link_up = read_ethernet_carrier();
+	read_ethernet_link(config);
+	config.link_mode = read_ethernet_link_mode();
 	config.mode = "dhcp";
 	config.interface = "eth0";
 	if (auto err = read_ethernet_vlan(config.vlan_enabled, config.vlan_id)) return err;
@@ -291,11 +345,13 @@ Error write_ethernet_config(const EthernetConfig &config)
 	return make_error("invalid ethernet mode");
 }
 
-Error write_ethernet(const EthernetConfig &config, bool vlan)
+Error write_ethernet(const EthernetConfig &config, bool vlan, bool link)
 {
 	if (auto err = write_ethernet_config(config)) return err;
 	if (vlan)
 		if (auto err = write_ethernet_vlan(config.vlan_enabled, config.vlan_id)) return err;
+	if (link)
+		if (auto err = write_ethernet_link_mode(config.link_mode)) return err;
 	return write_ethernet_enabled(config.enabled);
 }
 
@@ -306,9 +362,9 @@ Decoded<EthernetRequest> decode_set_ethernet(const RequestData &data)
 	EthernetRequest r;
 	bool enabled = false, vlan_enabled = false;
 	bool has_enabled = b.ok() && b.boolean("enabled", "Enabled", enabled);
-	std::string mode, address, mask, gateway;
+	std::string mode, address, mask, gateway, link_mode;
 	long long vlan_id = 0;
-	bool has_vlan = false;
+	bool has_vlan = false, has_link = false;
 	if (b.ok()) {
 		b.str("mode", "Mode", mode);
 		b.str("address", "Address", address);
@@ -316,6 +372,7 @@ Decoded<EthernetRequest> decode_set_ethernet(const RequestData &data)
 		b.str("gateway", "Gateway", gateway);
 		has_vlan = b.boolean("vlanEnabled", "VLANEnabled", vlan_enabled);
 		b.integer("vlanId", "VLANID", vlan_id);
+		has_link = b.str("linkMode", "LinkMode", link_mode);
 		b.boolean("force", "Force", r.force);
 	}
 	// ParseFormRequest: binding, then validate: enabled required, mode one of dhcp and static.
@@ -344,6 +401,14 @@ Decoded<EthernetRequest> decode_set_ethernet(const RequestData &data)
 			d.refusal = {-1, "VLAN ID must be between 1 and 4094"};
 			return d;
 		}
+	}
+	if (has_link) {
+		if (!valid_ethernet_link_mode(link_mode)) {
+			d.refusal = {-1, "invalid Ethernet link mode"};
+			return d;
+		}
+		r.link = true;
+		r.config.link_mode = link_mode;
 	}
 	d.value = r;
 	return d;

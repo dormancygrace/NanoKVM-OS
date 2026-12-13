@@ -9,6 +9,8 @@ RESERVE_INET="192.168.90.1/22"
 : "${NANOKVM_ETH_CARRIER:=/sys/class/net/eth0/carrier}"
 : "${NANOKVM_ETH_VLAN:=/boot/eth.vlan}"
 : "${NANOKVM_ETH_VLAN_STATE:=/run/nanokvm-eth-vlan}"
+: "${NANOKVM_ETH_LINK:=/boot/eth.link}"
+: "${NANOKVM_ETHTOOL:=ethtool}"
 : "${NANOKVM_WIFI_SCRIPT:=/etc/init.d/S30wifi}"
 : "${NANOKVM_IP:=ip}"
 : "${NANOKVM_IPV6_INIT:=/etc/init.d/S02ipv6}"
@@ -89,6 +91,44 @@ ethernet_interface() {
     fi
     printf '%s\n' "$eth_iface" > "$NANOKVM_ETH_VLAN_STATE"
     "$NANOKVM_IP" link set dev "$eth_iface" up
+}
+
+# A fixed speed and duplex for a switch or router that does not negotiate with
+# the device (/boot/eth.link: 100full, 100half, 10full or 10half), otherwise
+# autonegotiation. Set only when it differs from what runs: each change drops
+# the link for a moment. Called with eth0 up.
+apply_link_mode() {
+    case "$(sed -n '1{s/\r$//;p;}' "$NANOKVM_ETH_LINK" 2>/dev/null)" in
+        100full) speed=100 duplex=full ;;
+        100half) speed=100 duplex=half ;;
+        10full) speed=10 duplex=full ;;
+        10half) speed=10 duplex=half ;;
+        *) speed= ;;
+    esac
+    if ! now=$("$NANOKVM_ETHTOOL" eth0 2>/dev/null); then
+        echo "Could not read the Ethernet link mode" >&2
+        return 0
+    fi
+    if [ -z "$speed" ]; then
+        printf '%s\n' "$now" | grep -q 'Auto-negotiation: off' || return 0
+        set -- autoneg on
+    else
+        if printf '%s\n' "$now" | grep -q 'Auto-negotiation: off' &&
+            printf '%s\n' "$now" | grep -q "Speed: ${speed}Mb/s" &&
+            printf '%s\n' "$now" | grep -qi "Duplex: $duplex"; then
+            return 0
+        fi
+        set -- speed "$speed" duplex "$duplex" autoneg off
+    fi
+    if ! "$NANOKVM_ETHTOOL" -s eth0 "$@"; then
+        echo "Could not set the Ethernet link mode" >&2
+        return 0
+    fi
+    # The internal PHY keeps the link up when only the duplex changes, and the
+    # MAC then keeps the old duplex. Taking the interface down and up attaches
+    # the PHY again with the fixed mode and sets the MAC from it. Taken while
+    # the interface is down, a fixed mode is not applied (the PHY is detached).
+    [ -z "$speed" ] || { "$NANOKVM_IP" link set dev eth0 down && "$NANOKVM_IP" link set dev eth0 up; }
 }
 
 dhcp_running() {
@@ -204,6 +244,7 @@ start() {
     stop_dhcp
     remove_vlan
     "$NANOKVM_IP" link set dev eth0 up
+    apply_link_mode
     ethernet_interface || return 1
     # Software interrupt coalescing (docs/ETHERNET-RX-BATCHING.md): while
     # packets keep coming, NAPI polls on a 1 ms timer instead of taking an

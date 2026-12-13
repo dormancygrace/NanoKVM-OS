@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Button, Checkbox, Input, InputNumber, Segmented, Switch } from 'antd';
+import { Alert, Button, Checkbox, Input, InputNumber, Segmented, Select, Switch } from 'antd';
 import { CheckIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import * as api from '@/api/network.ts';
-import type { EthernetConfig, EthernetMode } from '@/api/network.ts';
+import type { EthernetConfig, EthernetLinkMode, EthernetMode } from '@/api/network.ts';
 import {
   networkTrialDone,
   startNetworkTrial,
@@ -40,6 +40,8 @@ function parseCIDR(value: string) {
 // The placeholder of the subnet mask, and what an empty field saves.
 const defaultSubnetMask = '255.255.255.0';
 
+const linkModes: EthernetLinkMode[] = ['auto', '100full', '100half', '10full', '10half'];
+
 export const Ethernet = () => {
   const { t } = useTranslation();
   const [config, setConfig] = useState<EthernetConfig>({
@@ -52,7 +54,10 @@ export const Ethernet = () => {
     subnetMask: defaultSubnetMask,
     gateway: '',
     vlanEnabled: false,
-    vlanId: 0
+    vlanId: 0,
+    linkMode: 'auto',
+    linkSpeed: 0,
+    linkDuplex: ''
   });
   const [original, setOriginal] = useState<EthernetConfig | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -94,8 +99,8 @@ export const Ethernet = () => {
       try {
         const rsp = await api.getEthernet();
         if (rsp.code !== 0) return;
-        const { adminUp, linkUp, currentAddress } = rsp.data;
-        const status = { adminUp, linkUp, currentAddress };
+        const { adminUp, linkUp, linkSpeed, linkDuplex, currentAddress } = rsp.data;
+        const status = { adminUp, linkUp, linkSpeed, linkDuplex, currentAddress };
         setConfig((current) => ({ ...current, ...status }));
         setOriginal((current) => current && { ...current, ...status });
       } catch {
@@ -121,7 +126,8 @@ export const Ethernet = () => {
     'subnetMask',
     'gateway',
     'vlanEnabled',
-    'vlanId'
+    'vlanId',
+    'linkMode'
   ] as const;
   // Without the current settings there is nothing to change: Save would
   // send the defaults (DHCP, no VLAN) and could cut the device off.
@@ -151,7 +157,8 @@ export const Ethernet = () => {
               : '',
           gateway: config.mode === 'static' ? config.gateway.trim() : '',
           vlanEnabled: config.vlanEnabled,
-          vlanId: config.vlanId
+          vlanId: config.vlanId,
+          linkMode: config.linkMode
         },
         force
       );
@@ -250,6 +257,36 @@ export const Ethernet = () => {
             showIcon
             message={t('settings.network.ethernet.disconnectWarning')}
           />
+        )}
+        <SettingRow
+          label={t('settings.network.ethernet.linkMode')}
+          description={
+            config.linkUp && config.linkSpeed > 0
+              ? t('settings.network.ethernet.linkNow', {
+                  speed: config.linkSpeed,
+                  duplex: t(
+                    config.linkDuplex === 'half'
+                      ? 'settings.network.ethernet.duplexHalf'
+                      : 'settings.network.ethernet.duplexFull'
+                  )
+                })
+              : t('settings.network.ethernet.linkModeDescription')
+          }
+        >
+          <Select
+            style={{ width: 200 }}
+            aria-label={t('settings.network.ethernet.linkMode')}
+            value={config.linkMode}
+            disabled={isLoading || isSaving}
+            onChange={(linkMode: EthernetLinkMode) => update({ linkMode })}
+            options={linkModes.map((mode) => ({
+              value: mode,
+              label: t(`settings.network.ethernet.linkModes.${mode}`)
+            }))}
+          />
+        </SettingRow>
+        {original && config.linkMode !== original.linkMode && config.linkMode !== 'auto' && (
+          <Alert type="warning" showIcon message={t('settings.network.ethernet.linkModeWarning')} />
         )}
       </SettingsSection>
 

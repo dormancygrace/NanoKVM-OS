@@ -1,0 +1,19 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] sched: retain schedule placement with 8 KiB stacks on C906
+
+With THREAD_SIZE_ORDER=1 the linked __schedule is six bytes shorter.
+Align the following schedule entry to eight bytes to keep its offset
+at 0x358 in the instruction cache way.
+
+diff --git a/kernel/sched/core.c b/kernel/sched/core.c
+--- a/kernel/sched/core.c
++++ b/kernel/sched/core.c
+@@ -7400,7 +7400,7 @@ static __always_inline void __schedule_loop(int sched_mode)
+ 	} while (need_resched());
+ }
+ 
+-asmlinkage __visible void __sched schedule(void)
++asmlinkage __visible void __sched __aligned(8) schedule(void)
+ {
+ 	struct task_struct *tsk = current;
+ 

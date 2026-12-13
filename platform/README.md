@@ -119,7 +119,12 @@ Numeric compiler versions, capability probes and kernel options remain pinned.
 A mismatch prints a unified diff and stops the build.
 
 The release kernel uses 8 KiB task and IRQ stacks. The debug profile keeps
-16 KiB for tracing and frame pointers.
+16 KiB for tracing and frame pointers. With the stack tracer enabled,
+tracefs `stack_max_size` and `stack_trace` report the deepest observed
+task stack use. Linux 7.3.8 skips separate interrupt stacks in
+`kernel/trace/trace_stack.c`. Measure IRQ stack use separately, including
+softirqs that run on it. A debug trace alone cannot establish the release
+stack margin.
 
 The debug kernel has a `-debug` release suffix and adds `kernel/config-debug.fragment`:
 perf and the CPU counters, frame pointers, function, syscall and block I/O

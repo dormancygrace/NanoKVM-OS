@@ -354,8 +354,12 @@ kernel_source() {
     [ -n "$cc_version" ] || { echo "empty kernel compiler identity" >&2; return 1; }
     "$ksrc/scripts/config" --file "$kbuild/.config" --set-str CC_VERSION_TEXT "$cc_version"
     cp "$kbuild/.config" "$out/kernel/expected.config"
-    # Kconfig takes the last assignment of an option.
-    [ "$kernel_profile" = release ] || cat "$here/kernel/config-debug.fragment" >> "$kbuild/.config"
+    # Resolve overrides before olddefconfig. Kconfig treats duplicate
+    # assignments as errors when KBUILD_EXTRA_WARN includes e.
+    if [ "$kernel_profile" = debug ]; then
+        "$ksrc/scripts/kconfig/merge_config.sh" -m -O "$kbuild" \
+            "$out/kernel/expected.config" "$here/kernel/config-debug.fragment"
+    fi
     # Host pahole, rustc and bindgen would be recorded in .config; ignore them.
     NANOKVM_WERROR=0 kernel_make olddefconfig
     if [ "$kernel_profile" = release ]; then

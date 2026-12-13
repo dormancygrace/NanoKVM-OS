@@ -115,6 +115,12 @@
 		KEEP(*(.text.pskb_trim_rcsum_slow))
 		. = MAX(., __hot_list + 0x5300);
 		KEEP(*(.text.__tlb_remove_folio_pages))
+		. = MAX(., __hot_list + 0x5540);
+		KEEP(*(.text.skb_release_data))
+		. = MAX(., __hot_list + 0x5f00);
+		KEEP(*(.text.pick_task_fair))
+		. = MAX(., __hot_list + 0x6c80);
+		KEEP(*(.text.__local_bh_enable_ip))
 		. = MAX(., __hot_list + 0x71c0);
 		KEEP(*(.text.next_uptodate_folio))
 		. = MAX(., __hot_list + 0x7a80);
@@ -159,8 +165,6 @@
 		KEEP(*(.text.finish_task_switch.isra.0))
 		. = MAX(., __hot_list + 0xa740);
 		KEEP(*(.text.__wake_up_common_lock))
-		. = MAX(., __hot_list + 0xa840);
-		KEEP(*(.text.pick_task_fair))
 		. = MAX(., __hot_list + 0xb200);
 		KEEP(*(.text.put_prev_task_fair))
 		. = MAX(., __hot_list + 0xb580);
@@ -467,12 +471,8 @@
 		KEEP(*(.text.clean_desc3))
 		. = MAX(., __hot_list + 0x200c0);
 		KEEP(*(.text.dma_map_phys))
-		. = MAX(., __hot_list + 0x20100);
-		KEEP(*(.text.skb_release_data))
 		. = MAX(., __hot_list + 0x20280);
 		KEEP(*(.text.skb_free_head))
-		. = MAX(., __hot_list + 0x20340);
-		KEEP(*(.text.__local_bh_enable_ip))
 		. = MAX(., __hot_list + 0x20400);
 		KEEP(*(.text.skb_release_head_state))
 		. = MAX(., __hot_list + 0x20500);

@@ -348,7 +348,7 @@ tools=scripts/kernel-hot-text
 "$tools/project.py" --debug "$DIAG" --kbuild "$RELEASE" --cross "$CROSS" \
     --out traces tcp.pc udp.pc pipe.pc
 "$tools/replay.py" --kbuild "$RELEASE" --cross "$CROSS" \
-    --list platform/kernel/hot-text.lds --after __tlb_remove_folio_pages \
+    --list platform/kernel/hot-text.lds --after skb_release_data \
     traces/tcp.pc.hex traces/udp.pc.hex traces/pipe.pc.hex \
     --variant traces/tcp.pc.one traces/udp.pc.one traces/pipe.pc.one > moves.csv
 ```
@@ -453,3 +453,10 @@ The release check also verifies the byte offsets of `handle_exception`,
 `__hot_list` calls for inspecting the scheduler disassembly and its
 predecessors. Changing pins inside the list cannot move this earlier code.
 Update `ENTRY_OFFSETS` only after measuring the new placement on the board.
+
+The r7 list uses three positions in the gap after `__tlb_remove_folio_pages`.
+Keep `skb_release_data`, `pick_task_fair` and `__local_bh_enable_ip` together
+when comparing against the previous layout. To check open/close during
+ZRAM page-out, measure the calling thread's CPU time alongside elapsed time.
+Reverse the order of open/close and stat across trials. A whole-core counter
+window includes work by the compression process when the caller is preempted.

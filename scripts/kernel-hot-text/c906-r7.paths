@@ -1,6 +1,6 @@
 # Common paths in the pinned r7 release. Offsets are hexadecimal, end exclusive.
 # ID = low 31 bits of the event. Repeated IDs concatenate ranges in file order.
-build-id 7f0b77ec5eaf10f4110c5e5fdc274144f01ada96
+build-id aef138af98266f910977d49db129c2756c39379f
 
 # User exception (ecall), user interrupt, kernel interrupt
 1 handle_exception 0 8

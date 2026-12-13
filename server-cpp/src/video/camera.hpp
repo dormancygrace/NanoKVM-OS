@@ -30,12 +30,12 @@ void stop();
 struct Sink {
 	virtual ~Sink() = default;
 	// The running capture's SPS and PPS (Annex B): when the reader joins a capture that has shown them, when it
-	// resumes (resume_sink), or as soon as a waiting reader gets its first complete pair.
+	// resumes (resume_sink), on a clock change, or when the first complete pair arrives.
 	virtual void parameter_sets(std::shared_ptr<const std::string> sets) = 0;
 	// An access unit (Annex B) and its capture time, from a key frame on; that first one carries the SPS and PPS. After a
 	// lost unit or a capture restart the next one is a key frame again.
 	virtual void unit(std::shared_ptr<const std::string> unit, std::int64_t us, bool key) = 0;
-	// The reader is no longer fed: the stream took another SPS or PPS (another size or profile) or the capture
+	// The reader is no longer fed: the stream took an incompatible SPS or a new PPS or the capture
 	// stopped for good (no camera, MJPEG chosen, a failure). It may be added again.
 	virtual void ended() = 0;
 };

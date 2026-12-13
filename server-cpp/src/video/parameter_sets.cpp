@@ -265,10 +265,9 @@ std::optional<Bytes> with_colour(const Bytes &rbsp, BitReader &r, const std::fun
 	return w.data;
 }
 
-std::optional<Bytes> h264_sps_with_colour(const unsigned char *nal, std::size_t size)
+// Stop immediately before vui_parameters_present_flag.
+bool skip_h264_sps(BitReader &r)
 {
-	Bytes rbsp = unescape(nal + 1, size - 1);
-	BitReader r{rbsp};
 	std::uint32_t profile = r.bits(8);
 	r.skip(16);  // constraint flags, level_idc
 	r.ue();      // seq_parameter_set_id
@@ -279,7 +278,7 @@ std::optional<Bytes> h264_sps_with_colour(const unsigned char *nal, std::size_t 
 		r.ue();                      // bit_depth_luma_minus8
 		r.ue();                      // bit_depth_chroma_minus8
 		r.skip(1);                   // qpprime_y_zero_transform_bypass_flag
-		if (r.bits(1) == 1) return std::nullopt;  // seq_scaling_matrix_present_flag: not parsed
+		if (r.bits(1) == 1) return false;  // seq_scaling_matrix_present_flag: not parsed
 		break;
 	default:
 		break;
@@ -305,6 +304,14 @@ std::optional<Bytes> h264_sps_with_colour(const unsigned char *nal, std::size_t 
 	if (r.bits(1) == 0) r.skip(1);  // frame_mbs_only_flag, mb_adaptive_frame_field_flag
 	r.skip(1);                      // direct_8x8_inference_flag
 	if (r.bits(1) == 1) r.ue(), r.ue(), r.ue(), r.ue();  // frame cropping
+	return !r.failed;
+}
+
+std::optional<Bytes> h264_sps_with_colour(const unsigned char *nal, std::size_t size)
+{
+	Bytes rbsp = unescape(nal + 1, size - 1);
+	BitReader r{rbsp};
+	if (!skip_h264_sps(r)) return std::nullopt;
 	auto out = with_colour(rbsp, r, [](BitWriter &w) {
 		for (int i = 0; i < 6; i++) w.put(0, 1);  // chroma loc, timing, nal/vcl hrd, pic_struct, restriction
 	});
@@ -409,6 +416,31 @@ std::optional<Bytes> hevc_sps_with_colour(const Bytes &nal)
 	return nal_out;
 }
 
+// Compare the unescaped bits on both sides of the two 32-bit VUI clock fields.
+// A new clock can change the number of emulation prevention bytes in the NAL.
+std::optional<Bytes> without_h264_clock(std::string_view sps)
+{
+	if (sps.size() < 6 || !sps.starts_with(std::string_view("\0\0\0\1", 4)) || (sps[4] & 0x9f) != h264_sps)
+		return std::nullopt;
+	auto rbsp = unescape(reinterpret_cast<const unsigned char *>(sps.data() + 5), sps.size() - 5);
+	BitReader r{rbsp};
+	if (!skip_h264_sps(r) || !r.bit()) return std::nullopt;
+	if (r.bit() && r.bits(8) == 255) r.skip(32);  // extended sample aspect ratio
+	if (r.bit()) r.skip(1);                       // overscan
+	if (r.bit()) {
+		r.skip(4);  // video format and full range
+		if (r.bit()) r.skip(24);  // colour description
+	}
+	if (r.bit()) r.ue(), r.ue();  // chroma location
+	if (!r.bit()) return std::nullopt;  // timing_info_present_flag
+	long at = r.pos;
+	if (!r.bits(32) || !r.bits(32) || r.failed || last_set_bit(rbsp) < r.pos + 5) return std::nullopt;
+	// Keep fixed_frame_rate_flag, HRD and every other bit exactly as received.
+	for (long i = at; i < r.pos; ++i)
+		rbsp[static_cast<std::size_t>(i / 8)] &= static_cast<unsigned char>(~(0x80u >> (i % 8)));
+	return rbsp;
+}
+
 bool is_hevc_slice(unsigned char header) { return (header >> 1 & 63) < hevc_vps; }
 
 bool is_h264_slice(unsigned char header)
@@ -418,6 +450,13 @@ bool is_h264_slice(unsigned char header)
 }
 
 } // namespace
+
+bool h264_clock_change(std::string_view before, std::string_view after)
+{
+	if (before.size() < 6 || after.size() < 6 || before[4] != after[4]) return false;
+	auto original = without_h264_clock(before);
+	return original && original == without_h264_clock(after);
+}
 
 void fix_parameter_sets(Codec codec, bool colour, Frame &frame)
 {

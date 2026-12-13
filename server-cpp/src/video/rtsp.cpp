@@ -883,6 +883,16 @@ public:
 	}
 	Codec codec() const { return codec_; }
 
+	// Check once at lookup: live555 reads the lines twice per DESCRIBE and
+	// may release the temporary source between those reads. A later lookup
+	// with no live sets must get a fresh pair, even if nobody sent PLAY.
+	void refresh_camera_sdp()
+	{
+		if (dummy_ || !described_sets_) return;
+		auto sets = camera_feed.sets();
+		if (!sets || *sets != *described_sets_) clear_description();
+	}
+
 protected:
 	Subsession(UsageEnvironment &env, Codec codec, bool camera)
 		: OnDemandServerMediaSubsession(env, True), codec_(codec), camera_(camera)
@@ -902,13 +912,7 @@ protected:
 	// for, which reads it twice, and is made again for the next one, also while clients play.
 	char const *sdpLines(int family) override
 	{
-		if (without_sets_ && !dummy_ && SteadyClock::now() - described_ > 1s) {
-			delete[] fSDPLines;
-			fSDPLines = nullptr;
-			delete[] aux_;
-			aux_ = nullptr;
-			without_sets_ = false;
-		}
+		if (without_sets_ && !dummy_ && SteadyClock::now() - described_ > 1s) clear_description();
 		return OnDemandServerMediaSubsession::sdpLines(family);
 	}
 	void getStreamParameters(STREAM_PARAMETERS) override
@@ -958,6 +962,16 @@ protected:
 	}
 
 private:
+	void clear_description()
+	{
+		described_sets_.reset();
+		delete[] fSDPLines;
+		fSDPLines = nullptr;
+		delete[] aux_;
+		aux_ = nullptr;
+		without_sets_ = false;
+	}
+
 	static void after_playing(void *self)
 	{
 		auto *s = static_cast<Subsession *>(self);
@@ -969,11 +983,12 @@ private:
 		auto *s = static_cast<Subsession *>(self);
 		s->check_task_ = nullptr;
 		std::string camera_line;
-		if (auto sets = s->camera_ && s->dummy_ ? camera_feed.sets() : nullptr)
-			camera_line = h264_fmtp(*sets, s->dummy_->rtpPayloadType());
+		auto sets = s->camera_ && s->dummy_ ? camera_feed.sets() : nullptr;
+		if (sets) camera_line = h264_fmtp(*sets, s->dummy_->rtpPayloadType());
 		char const *line = !s->dummy_ ? nullptr : s->camera_ ? (camera_line.empty() ? nullptr : camera_line.c_str()) : s->dummy_->auxSDPLine();
 		if (line || s->waited_ >= sdp_wait_ms) {
 			s->aux_ = strDup(line ? line : "");
+			if (line) s->described_sets_ = std::move(sets);
 			s->without_sets_ = !line;
 			s->described_ = SteadyClock::now();
 			s->dummy_ = nullptr;
@@ -986,6 +1001,7 @@ private:
 
 	Codec codec_;
 	bool camera_;
+	std::shared_ptr<const std::string> described_sets_;
 	bool without_sets_ = false;
 	SteadyClock::time_point described_{};
 	char *aux_ = nullptr;
@@ -1125,6 +1141,7 @@ public:
 		if (!camera_session_) return;
 		deleteServerMediaSession(camera_session_);
 		camera_session_ = nullptr;
+		camera_subsession_ = nullptr;
 	}
 
 	// RTSP thread: the output queue of a client, after a packet or a drain (live555 patch 0002). It counts only while
@@ -1227,15 +1244,19 @@ private:
 			    (camera_played_ || state->check.key != camera_key_ || SteadyClock::now() - camera_made_ > 10s)) {
 				removeServerMediaSession(camera_session_);
 				camera_session_ = nullptr;
+				camera_subsession_ = nullptr;
 			}
 			if (!camera_session_) camera_key_ = state->check.key;
 		}
 		if (!camera_session_) {
 			camera_session_ = ServerMediaSession::createNew(envir(), camera_name, "NanoKVM", "NanoKVM USB camera");
-			camera_session_->addSubsession(Subsession::createNew(envir(), Codec::h264, true));
+			camera_subsession_ = Subsession::createNew(envir(), Codec::h264, true);
+			camera_session_->addSubsession(camera_subsession_);
 			addServerMediaSession(camera_session_);
 			camera_played_ = false;
 			camera_made_ = SteadyClock::now();
+		} else if (first) {
+			camera_subsession_->refresh_camera_sdp();
 		}
 		(*done)(data, camera_session_);
 	}
@@ -1257,6 +1278,7 @@ private:
 	ServerMediaSession *session_ = nullptr;
 	Subsession *subsession_ = nullptr;
 	ServerMediaSession *camera_session_ = nullptr;
+	Subsession *camera_subsession_ = nullptr;
 	std::string camera_key_;  // camera::H264Check::key of the camera session
 	bool audio_ = false;
 	std::map<int, unsigned> backlogs_;  // output queues of the clients receiving the video

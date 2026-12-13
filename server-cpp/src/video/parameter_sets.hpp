@@ -18,8 +18,12 @@
 #include "video/encoder.hpp"
 #include "video/frame.hpp"
 
+#include <string_view>
+
 namespace nkos::video {
 
+// Two Annex B SPS units (four-byte start codes) differing only in H.264 VUI clock values.
+bool h264_clock_change(std::string_view before, std::string_view after);
 
 // Rewrites the parameter sets of an Annex B key frame in place: sets that shrink move the data start later; sets
 // that grow (the colour description adds bytes) copy the frame into a new buffer with the same headroom.

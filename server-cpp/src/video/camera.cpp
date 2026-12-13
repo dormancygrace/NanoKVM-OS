@@ -1188,6 +1188,7 @@ void feed_sinks(const unsigned char *p, std::size_t n, std::int64_t us, const Un
 {
 	std::shared_ptr<const std::string> plain, with_sets;
 	std::vector<Sink *> stale;
+	bool request_idr = false;
 	for (auto &e : sinks) {
 		// A camera may slow down in dim light. Keep the session for a clock-only
 		// SPS change and send the current pair in-band with the next IDR.
@@ -1199,6 +1200,7 @@ void feed_sinks(const unsigned char *p, std::size_t n, std::int64_t us, const Un
 		}
 		// A DESCRIBE can return as soon as both sets arrive, before the first IDR.
 		if ((e.sps.empty() || changed) && !engine.sps.empty() && !engine.pps.empty()) {
+			if (changed && !u.key) request_idr = true;
 			e.key_wanted = true;
 			e.sps = engine.sps;
 			e.pps = engine.pps;
@@ -1220,6 +1222,7 @@ void feed_sinks(const unsigned char *p, std::size_t n, std::int64_t us, const Un
 		if (!plain) plain = std::make_shared<const std::string>(reinterpret_cast<const char *>(p), n);
 		e.sink->unit(plain, us, u.key);
 	}
+	if (request_idr) ask_key();  // Once per change for all readers, where the encoder supports it.
 	for (auto *s : stale) end_sink(s);
 }
 

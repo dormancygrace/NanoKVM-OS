@@ -1,0 +1,13 @@
+{
+  "component": "ZeroClaw",
+  "current": "0.9.0",
+  "candidate": "0.9.1",
+  "candidate_key": "0.9.1",
+  "status": "pending-review",
+  "upstream": "https://github.com/zeroclaw-labs/zeroclaw/tags",
+  "source_path": "firmware/alpine/packages/nanokvm-zeroclaw/APKBUILD",
+  "strategy": "apkbuild-pin",
+  "evidence": {},
+  "preparation_error": "HTTP Error 404: Not Found",
+  "pin_files_updated": []
+}

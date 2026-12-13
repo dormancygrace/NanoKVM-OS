@@ -1,0 +1,41 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] riscv: copy complete words in scalar usercopy tails
+
+Copy complete words in the remainder of each 64-byte transfer and
+in copies shorter than a full stride. On a fault retry the current
+word byte by byte to report the exact residual. Leave the existing
+full-block fault replay unchanged.
+
+---
+diff --git a/arch/riscv/lib/uaccess.S b/arch/riscv/lib/uaccess.S
+--- a/arch/riscv/lib/uaccess.S
++++ b/arch/riscv/lib/uaccess.S
+@@ -80,7 +80,7 @@
+ #else
+ 	li	a3, 9*SZREG-1 /* size must >= (word_copy stride + SZREG-1) */
+ #endif
+-	bltu	a2, a3, .Lbyte_copy_tail
++	bltu	a2, a3, .Lcopy_tail
+ 
+ #if !defined(CONFIG_HAVE_EFFICIENT_UNALIGNED_ACCESS)
+ #if defined(CONFIG_RISCV_PROBE_UNALIGNED_ACCESS) && defined(CONFIG_JUMP_LABEL)
+@@ -120,6 +120,19 @@
+ 	bleu	a0, t0, 2b
+ 
+ 	addi	t0, t0, 8*SZREG /* revert to original value */
++.Lcopy_tail:
++#ifdef CONFIG_HAVE_EFFICIENT_UNALIGNED_ACCESS
++	/* Full strides leave a2 unchanged. Test the word bits of the tail. */
++	andi	a3, a2, 7*SZREG
++	beqz	a3, .Lbyte_copy_tail
++	addi	a3, t0, -SZREG
++.Ltail_word:
++	fixup REG_L a4, 0(a1), .Lbyte_copy_tail
++	fixup REG_S a4, 0(a0), .Lbyte_copy_tail
++	addi	a1, a1, SZREG
++	addi	a0, a0, SZREG
++	bleu	a0, a3, .Ltail_word
++#endif
+ 	j	.Lbyte_copy_tail
+ 
+ .Lword_fault:

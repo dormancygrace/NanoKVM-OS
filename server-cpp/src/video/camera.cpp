@@ -1,6 +1,7 @@
 #include "video/camera.hpp"
 
 #include "video/mjpeg.hpp"
+#include "video/parameter_sets.hpp"
 
 #include "api/request.hpp"
 #include "api/response.hpp"
@@ -1188,15 +1189,17 @@ void feed_sinks(const unsigned char *p, std::size_t n, std::int64_t us, const Un
 	std::shared_ptr<const std::string> plain, with_sets;
 	std::vector<Sink *> stale;
 	for (auto &e : sinks) {
-		// Other parameter sets than the reader's, at any unit: its description is of another stream. (A restarted
-		// capture has none until it sends them.)
-		if ((!e.sps.empty() && !engine.sps.empty() && e.sps != engine.sps) ||
-		    (!e.pps.empty() && !engine.pps.empty() && e.pps != engine.pps)) {
+		// A camera may slow down in dim light. Keep the session for a clock-only
+		// SPS change and send the current pair in-band with the next IDR.
+		bool changed = !e.sps.empty() && !engine.sps.empty() && e.sps != engine.sps;
+		if ((!e.pps.empty() && !engine.pps.empty() && e.pps != engine.pps) ||
+		    (changed && !h264_clock_change(e.sps, engine.sps))) {
 			stale.push_back(e.sink);
 			continue;
 		}
 		// A DESCRIBE can return as soon as both sets arrive, before the first IDR.
-		if (e.sps.empty() && !engine.sps.empty() && !engine.pps.empty()) {
+		if ((e.sps.empty() || changed) && !engine.sps.empty() && !engine.pps.empty()) {
+			e.key_wanted = true;
 			e.sps = engine.sps;
 			e.pps = engine.pps;
 			e.sink->parameter_sets(std::make_shared<const std::string>(e.sps + e.pps));

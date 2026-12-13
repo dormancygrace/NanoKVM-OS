@@ -902,7 +902,12 @@ protected:
 	// for, which reads it twice, and is made again for the next one, also while clients play.
 	char const *sdpLines(int family) override
 	{
-		if (without_sets_ && !dummy_ && SteadyClock::now() - described_ > 1s) {
+		// Existing viewers get clock updates in-band. A new DESCRIBE needs
+		// the latest SPS even while live555 reuses the playing source.
+		auto sets = described_sets_ ? camera_feed.sets() : nullptr;
+		bool changed = sets && *sets != *described_sets_;
+		if (!dummy_ && (changed || (without_sets_ && SteadyClock::now() - described_ > 1s))) {
+			described_sets_.reset();
 			delete[] fSDPLines;
 			fSDPLines = nullptr;
 			delete[] aux_;
@@ -969,11 +974,12 @@ private:
 		auto *s = static_cast<Subsession *>(self);
 		s->check_task_ = nullptr;
 		std::string camera_line;
-		if (auto sets = s->camera_ && s->dummy_ ? camera_feed.sets() : nullptr)
-			camera_line = h264_fmtp(*sets, s->dummy_->rtpPayloadType());
+		auto sets = s->camera_ && s->dummy_ ? camera_feed.sets() : nullptr;
+		if (sets) camera_line = h264_fmtp(*sets, s->dummy_->rtpPayloadType());
 		char const *line = !s->dummy_ ? nullptr : s->camera_ ? (camera_line.empty() ? nullptr : camera_line.c_str()) : s->dummy_->auxSDPLine();
 		if (line || s->waited_ >= sdp_wait_ms) {
 			s->aux_ = strDup(line ? line : "");
+			if (line) s->described_sets_ = std::move(sets);
 			s->without_sets_ = !line;
 			s->described_ = SteadyClock::now();
 			s->dummy_ = nullptr;
@@ -986,6 +992,7 @@ private:
 
 	Codec codec_;
 	bool camera_;
+	std::shared_ptr<const std::string> described_sets_;
 	bool without_sets_ = false;
 	SteadyClock::time_point described_{};
 	char *aux_ = nullptr;

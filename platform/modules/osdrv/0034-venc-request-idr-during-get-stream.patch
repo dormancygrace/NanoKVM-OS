@@ -1,0 +1,73 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] venc: allow RequestIDR while GetStream waits for a frame
+
+The camera reader can wait in GetStream while the server event loop
+requests a key frame. RequestIDR sets the flag under chnMutex and does
+not need the stream wait to finish.
+
+Adapt the idea from sophgo/osdrv e3622ff59a71 (908059). Keep both
+ioctls serialized against every other command, including channel
+creation, reset and destruction. Initialize both locks before cdev_add
+makes the channel accessible.
+
+---
+--- a/interdrv/cvi_vc_drv/cvi_vc_drv.c
++++ b/interdrv/cvi_vc_drv/cvi_vc_drv.c
+@@ -28,6 +28,7 @@
+ module_param(cviRcEn, bool, 0644);
+ 
+ static struct semaphore vencSemArry[VENC_MAX_CHN_NUM];
++static struct semaphore vencIdrSem[VENC_MAX_CHN_NUM];
+ #ifdef ENABLE_DEC
+ static struct semaphore vdecSemArry[VDEC_MAX_CHN_NUM];
+ #endif
+@@ -90,9 +91,17 @@
+ 	unsigned int minor = iminor(file_inode(filp));
+ 	CVI_S32 s32Ret = CVI_FAILURE;
+ 
+-	if (down_interruptible(&vencSemArry[minor])) {
++	/* Only RequestIDR and GetStream may overlap. Take the stream
++	 * lock first so a command queued behind GetStream cannot block
++	 * an IDR request. Both locks outlive the channel handle.
++	 */
++	const bool stream_lock = cmd != CVI_VC_VENC_REQUEST_IDR;
++	const bool idr_lock = cmd != CVI_VC_VENC_GET_STREAM;
++
++	if (stream_lock && down_interruptible(&vencSemArry[minor]))
+ 		return s32Ret;
+-	}
++	if (idr_lock && down_interruptible(&vencIdrSem[minor]))
++		goto out_stream;
+ 
+ 	switch (cmd) {
+ 	case CVI_VC_VENC_CREATE_CHN: {
+@@ -1031,7 +1040,11 @@
+ 	} break;
+ 	}
+ 
+-	up(&vencSemArry[minor]);
++	if (idr_lock)
++		up(&vencIdrSem[minor]);
++out_stream:
++	if (stream_lock)
++		up(&vencSemArry[minor]);
+ 	return s32Ret;
+ }
+ #ifdef ENABLE_DEC
+@@ -1381,6 +1394,8 @@
+ 			subDevice = MKDEV(vdev->s_venc_major, i);
+ 
+ 			/* initialize the device structure and register the device with the kernel */
++			sema_init(&vencSemArry[i], 1);
++			sema_init(&vencIdrSem[i], 1);
+ 			cdev_init(&vdev->p_venc_cdev[i], &cvi_vc_drv_venc_fops);
+ 			vdev->p_venc_cdev[i].owner = THIS_MODULE;
+ 
+@@ -1393,7 +1408,6 @@
+ 			sprintf(devName, "%s%d", CVI_VC_DRV_ENCODER_DEV_NAME, i);
+ 			device_create(vdev->cvi_vc_class, NULL, subDevice, NULL, "%s",
+ 					devName);
+-			sema_init(&vencSemArry[i], 1);
+ 		}
+ 	} else {
+ 		printk("Venc Chn is zero\n");

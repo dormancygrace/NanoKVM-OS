@@ -1,8 +1,9 @@
 From: Gleb Pesin <dormancygrace@gmail.com>
 Subject: [PATCH] printk: budget one descriptor per 64 bytes
 
-Keep 128 KiB of text. On RV64 this halves the metadata from
-4096 to 2048 records. Short messages can exhaust descriptors first.
+Budget one record per 64 bytes instead of 32. This halves the number
+of descriptors at any configured text buffer size. Short messages can
+exhaust the descriptors before the text buffer fills.
 
 ---
 diff --git a/kernel/printk/printk.c b/kernel/printk/printk.c

@@ -1,0 +1,36 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] riscv: fill the tail of long memset calls with one store
+
+The aligned loop has written at least one full word. A final store
+ending at the requested limit stays within the buffer, even if only
+one byte remains. Keep the short path and kexec purgatory unchanged.
+
+---
+diff --git a/arch/riscv/lib/memset.S b/arch/riscv/lib/memset.S
+--- a/arch/riscv/lib/memset.S
++++ b/arch/riscv/lib/memset.S
+@@ -98,6 +98,13 @@
+ 	addi t0, t0, 32*SZREG
+ 	bltu t0, a3, 3b
+ 	andi a2, a2, SZREG-1  /* Update count */
++#ifndef __PURGATORY__
++	beqz a2, 6f
++	/* End exactly at the limit, overlapping already filled bytes. */
++	add a3, t0, a2
++	sd a1, -8(a3)
++	ret
++#endif
+ 
+ 4:
+ 	/* Handle trailing misalignment */
+diff --git a/arch/riscv/purgatory/Makefile b/arch/riscv/purgatory/Makefile
+--- a/arch/riscv/purgatory/Makefile
++++ b/arch/riscv/purgatory/Makefile
+@@ -19,6 +19,7 @@
+ $(obj)/memcpy.o: $(srctree)/arch/riscv/lib/memcpy.S FORCE
+ 	$(call if_changed_rule,as_o_S)
+ 
++AFLAGS_memset.o += -D__PURGATORY__
+ $(obj)/memset.o: $(srctree)/arch/riscv/lib/memset.S FORCE
+ 	$(call if_changed_rule,as_o_S)
+ 

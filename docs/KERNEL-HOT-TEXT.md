@@ -323,6 +323,59 @@ with the previous kernel on the device before committing. A pinned name the kern
 longer has (GCC names some functions after an optimization, such as `.isra.0`) also
 stops the build: give the entry the function's new name, or remove it.
 
+## Refining a pinned list with ordered traces
+
+The profiles used by `generate.py` give the initial grouping. To choose a
+single move within a checked layout, preserve the order of instruction
+fetches. In one two-way set, repeating A B C A B C misses six times per
+period under LRU. A A B B C C misses three times with the same counts.
+
+Give `replay.py` one file per workload, one hexadecimal virtual address
+from the linked release `vmlinux` per line, in execution order. Undo any
+runtime slide first. Include repetitions, calls, returns and interleaved
+work in the order observed on the core. Use equal operation counts where
+possible. A histogram or a list of sampled hot PCs loses reuse distances.
+
+An alternative input is an ordered trace from a separate diagnostic build.
+For GCC `-fsanitize-coverage=trace-pc`, record the return address of each
+hook minus the running kernel's `_stext` as a little-endian u32. Exclude
+the recorder from instrumentation, start after warmup and reject buffer
+overflow. Keep the matching instrumented ELF. The release image needs no
+hooks. For example, with separate files for TCP, UDP and pipe:
+
+```sh
+tools=scripts/kernel-hot-text
+"$tools/project.py" --debug "$DIAG" --kbuild "$RELEASE" --cross "$CROSS" \
+    --out traces tcp.pc udp.pc pipe.pc
+"$tools/replay.py" --kbuild "$RELEASE" --cross "$CROSS" \
+    --list platform/kernel/hot-text.lds --after __tlb_remove_folio_pages \
+    traces/tcp.pc.hex traces/udp.pc.hex traces/pipe.pc.hex \
+    --variant traces/tcp.pc.one traces/udp.pc.one traces/pipe.pc.one > moves.csv
+```
+
+`project.py` matches unique function names, subtracts the hook calls and
+scales offsets to the release function size. It maps the first site to the
+entry. The `.one` projection uses one address per site. The `.hex` projection
+also follows sequential lines up to the next site or 128 bytes. Both are
+estimates. Compilers can change block order, and uninstrumented assembly,
+speculative fetches and intervening user code can all affect eviction.
+
+`replay.py` models 256 sets of two 64-byte lines with LRU replacement.
+It warms each set with one pass, then counts misses on the next. For each
+line-aligned function that fits in one way, it removes the original lines
+and merges their accesses into the candidate sets in time order. The
+destination is a free interval between consecutive pins. Check that the
+gap has no other use before moving code. The tool leaves the list intact.
+
+CSV deltas are misses over the whole trace relative to the existing list.
+Sort priority is the largest increase on any trace (zero if none), then
+the least favorable sum across workloads among the supplied projections.
+Negative deltas mean fewer misses. Long traces weigh more in the sum.
+Recompute after each move because the effects interact. Relink, check all
+pins and compare symbols. Measure cycles, I-cache misses and fetch stalls
+on uninstrumented kernels, including open/close and pipe under memory
+pressure. A zero delta on a partially traced path gives no timing guarantee.
+
 ## Linux 7.3.8
 
 Four functions grew past the following pin. Moving all four to the slot at the end

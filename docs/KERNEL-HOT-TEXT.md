@@ -326,7 +326,7 @@ stops the build: give the entry the function's new name, or remove it.
 ## Refining a pinned list with ordered traces
 
 The profiles used by `generate.py` give the initial grouping. To choose a
-single move within a checked layout, preserve the order of instruction
+move within a checked layout, preserve the order of instruction
 fetches. In one two-way set, repeating A B C A B C misses six times per
 period under LRU. A A B B C C misses three times with the same counts.
 
@@ -375,6 +375,50 @@ Recompute after each move because the effects interact. Relink, check all
 pins and compare symbols. Measure cycles, I-cache misses and fetch stalls
 on uninstrumented kernels, including open/close and pipe under memory
 pressure. A zero delta on a partially traced path gives no timing guarantee.
+
+### Assembly and kernel transitions
+
+A diagnostic recorder can interleave ordinary trace-pc offsets with
+little-endian u32 markers. Set bit 31 for a marker and put its ID in the
+remaining bits. Use a single ordered buffer for both event types. Record
+entry once the trap frame is saved, distinguish user and kernel origins,
+and record the return before restoring registers. Place separate markers
+on each side of a call so the callee's events stay between them. Record
+loop visits individually. Neither the recorder nor the marker sites are
+part of the release image.
+
+Pass `--paths scripts/kernel-hot-text/c906-r7.paths` to `project.py` for
+the corresponding r7 event IDs. The file starts with the release ELF build
+ID, then one range per line: decimal ID, unique symbol, hexadecimal byte
+offset and exclusive end offset. Multiple ranges for one ID run in file
+order. For example, the user ecall skips the kernel-only stack setup in
+`handle_exception`. Both projections preserve every line of the specified
+ranges. An unknown marker, mismatched build ID or out-of-bounds range
+stops projection. Recheck the ranges against disassembly when changing
+kernel builds. Keep the diagnostic hooks consistent with the ID table.
+
+The ranges describe ordinary paths. They omit variable parts of indirect
+store loops, exceptional fixups and some C helpers. The switch and return
+markers preserve ordering across tasks, but the model does not fill in
+instructions executed by userspace between calls.
+
+### Joint placement
+
+Add `--moves 3 --beam 8` to the replay command to search up to three moves.
+Each step retains the best placement for each distinct group of functions,
+then extends the eight highest-ranked groups. It rejects overlapping
+destinations and moves each function at most once. At each depth it
+replays the changed sets before scoring the next move. Two moves can evict
+one another's lines even if their destinations are disjoint. The search
+can miss an optimum if a useful intermediate placement was discarded.
+
+The CSV includes shorter layouts too. Read each row as a complete
+alternative to the original list. For equal weight across workloads, add
+`--relative`. It sums the changes in parts per million of each trace's
+baseline miss count (minimum denominator one), keeping the least favorable
+projection. The first sort key and the individual trace columns remain
+absolute miss deltas. Compare both rankings on hardware, especially when
+some workloads have few modeled misses.
 
 ## Linux 7.3.8
 

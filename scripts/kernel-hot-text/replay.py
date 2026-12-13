@@ -4,6 +4,7 @@ import argparse
 import csv
 import sys
 from collections import defaultdict
+from copy import copy
 from pathlib import Path
 
 from hotlist import FUNCTION, Kernel, pinned
@@ -47,6 +48,25 @@ class Trace:
             sys.exit(f'{path}: empty trace')
         self.cost = [misses(s) for s in self.sets]
 
+    def moved(self, start, length, target):
+        """Place a previously unmoved function. Keep the original tags as event IDs."""
+        child = copy(self)
+        child.sets = self.sets.copy()
+        child.cost = self.cost.copy()
+        affected = set()
+        for line in range(start, start + length):
+            if line not in self.lines:
+                continue
+            src, dst = line % SETS, (target + line - start) % SETS
+            if src == dst:
+                continue
+            child.sets[src] = [e for e in child.sets[src] if e[1] != line]
+            child.sets[dst] = sorted(child.sets[dst] + self.lines[line])
+            affected.update((src, dst))
+        for index in affected:
+            child.cost[index] = misses(child.sets[index])
+        return child
+
     def deltas(self, start, length, targets):
         """Remove the function first, then merge each line into its destination set.
 
@@ -70,6 +90,57 @@ class Trace:
         return result
 
 
+def extensions(traces, functions, gap, count, moves, previous, baseline):
+    used = {name for name, _ in moves}
+    occupied = [(target, target + functions[name][1]) for name, target in moves]
+    for name, (start, length) in functions.items():
+        if name in used:
+            continue
+        targets = [t for t in range(gap[0], gap[1] - length + 1)
+                   if all(t + length <= lo or t >= hi for lo, hi in occupied)]
+        if not targets:
+            continue
+        changes = [t.deltas(start, length, targets) for t in traces]
+        for target, change in zip(targets, zip(*changes)):
+            if not any(change):
+                continue
+            delta = tuple(a + b for a, b in zip(previous, change))
+            scores = delta
+            if baseline:
+                scores = [round(d * 1_000_000 / max(1, b)) for d, b in zip(delta, baseline)]
+            totals = [sum(scores[i:i + count]) for i in range(0, len(scores), count)]
+            layout = tuple(sorted((*moves, (name, target))))
+            yield max(0, max(delta)), max(totals), layout, delta
+
+
+def search(traces, functions, gap, count, depth, width, relative=False):
+    """Retain the best placement per function group, then extend the best groups."""
+    baseline = [sum(t.cost) for t in traces] if relative else None
+    beam = [((), (0,) * len(traces), traces)]
+    for level in range(depth):
+        best = {}
+        for moves, previous, state in beam:
+            for row in extensions(state, functions, gap, count, moves, previous, baseline):
+                if depth == 1:
+                    yield row
+                    continue
+                group = tuple(name for name, _ in row[2])
+                if group not in best or row < best[group]:
+                    best[group] = row
+        if not best:
+            break
+        ranked = sorted(best.values())
+        yield from ranked[:width]
+        if level + 1 == depth:
+            break
+        beam = []
+        for _, _, moves, delta in ranked[:width]:
+            state = traces
+            for name, target in moves:
+                state = [t.moved(*functions[name], target) for t in state]
+            beam.append((moves, delta, state))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--kbuild', type=Path, required=True)
@@ -79,7 +150,12 @@ def main():
     parser.add_argument('traces', type=Path, nargs='+', help='one release PC in hex per line, in execution order')
     parser.add_argument('--variant', type=Path, nargs='+', action='append', default=[],
                         help='alternate projection of the same traces, in the same order (repeatable)')
+    parser.add_argument('--moves', type=int, default=1, help='maximum number of functions placed together')
+    parser.add_argument('--beam', type=int, default=6, help='distinct function groups retained at each depth')
+    parser.add_argument('--relative', action='store_true', help='sum relative changes in parts per million')
     args = parser.parse_args()
+    if args.moves < 1 or args.beam < 1:
+        parser.error('moves and beam must be positive')
     count = len(args.traces)
     if any(len(group) != count for group in args.variant):
         parser.error('each variant needs the same number of traces as the baseline')
@@ -110,19 +186,16 @@ def main():
     if any(gap[0] <= line < gap[1] for trace in traces for line in trace.lines):
         sys.exit('trace contains executed code in the destination gap')
     print('Baseline misses:', *(sum(t.cost) for t in traces), file=sys.stderr)
-    rows = []
-    for name, (start, length) in functions.items():
-        targets = range(gap[0], gap[1] - length + 1)
-        if not targets:
-            continue
-        changes = [t.deltas(start, length, targets) for t in traces]
-        for target, delta in zip(targets, zip(*changes)):
-            if any(delta):
-                totals = [sum(delta[i:i + count]) for i in range(0, len(delta), count)]
-                rows.append((max(0, max(delta)), max(totals), name, hex(target * LINE - base), *delta))
+    rows = search(traces, functions, gap, count, args.moves, args.beam, args.relative)
     writer = csv.writer(sys.stdout)
-    writer.writerow(['worst_increase', 'worst_total_delta', 'function', 'offset', *paths])
-    writer.writerows(sorted(rows))
+    columns = ['function', 'offset']
+    for i in range(2, args.moves + 1):
+        columns.extend((f'function_{i}', f'offset_{i}'))
+    score = 'worst_total_ppm' if args.relative else 'worst_total_delta'
+    writer.writerow(['worst_increase', score, *columns, *paths])
+    for worst, total, layout, delta in sorted(rows):
+        pins = [field for name, target in layout for field in (name, hex(target * LINE - base))]
+        writer.writerow([worst, total, *pins, *[''] * (len(columns) - len(pins)), *delta])
 
 
 if __name__ == '__main__':

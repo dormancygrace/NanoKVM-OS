@@ -68,28 +68,71 @@ def projection(debug, release, cross):
     return mapping
 
 
+def marker_paths(path, release, cross):
+    """Expand a marker into ordered, half-open byte ranges in the release ELF."""
+    _, symbols_by_address = symbols(release, cross)
+    counts = Counter(name for _, _, name in symbols_by_address)
+    unique = {name: (a, size) for a, size, name in symbols_by_address if counts[name] == 1}
+    paths = defaultdict(list)
+    header = False
+    for i, line in enumerate(path.read_text().splitlines(), 1):
+        fields = line.partition('#')[0].split()
+        if not fields:
+            continue
+        if fields[0] == 'build-id':
+            notes = run(cross + 'readelf', '-n', str(release / 'vmlinux'))
+            ids = [line.split()[-1] for line in notes.splitlines() if 'Build ID:' in line]
+            if header or paths or len(fields) != 2 or ids != fields[1:]:
+                sys.exit(f'{path}:{i}: invalid or mismatched release build ID')
+            header = True
+            continue
+        try:
+            marker, name, first, end = fields
+            marker = int(marker)
+            first, end = int(first, 16), int(end, 16)
+        except ValueError:
+            sys.exit(f'{path}:{i}: expected decimal ID, symbol, hex start and hex end')
+        if name not in unique:
+            sys.exit(f'{path}:{i}: missing or ambiguous symbol {name}')
+        address, size = unique[name]
+        if not (0 <= marker < 2**31 and 0 <= first < end <= size):
+            sys.exit(f'{path}:{i}: invalid marker ID or range in {name}')
+        pc = address + first
+        block = paths[marker | 0x80000000]
+        block.append(pc)
+        block.extend(range((pc // LINE + 1) * LINE, address + end, LINE))
+    if not paths:
+        sys.exit(f'{path}: no marker ranges')
+    return paths
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--debug', type=Path, required=True, help='instrumented kernel build')
     parser.add_argument('--kbuild', type=Path, required=True, help='release kernel build')
     parser.add_argument('--cross', required=True)
+    parser.add_argument('--paths', type=Path, help='release ranges for high-bit assembly and transition markers')
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('files', type=Path, nargs='+', help='little-endian u32 return offsets from _stext')
     args = parser.parse_args()
     mapping = projection(args.debug, args.kbuild, args.cross)
+    paths = marker_paths(args.paths, args.kbuild, args.cross) if args.paths else {}
+    if paths.keys() & mapping.keys():
+        sys.exit('marker collides with a trace-pc offset')
     args.out.mkdir(parents=True, exist_ok=True)
     for path in args.files:
         data = path.read_bytes()
         if not data or len(data) % 4:
             sys.exit(f'{path}: empty or incomplete trace')
-        blocks = [mapping.get(pc) for pc, in struct.iter_unpack('<I', data)]
-        missing = blocks.count(None)
-        if missing:
-            sys.exit(f'{path}: {missing}/{len(blocks)} unknown or ambiguous return sites')
+        events = [pc for pc, in struct.iter_unpack('<I', data)]
+        for i, event in enumerate(events):
+            if event not in paths and event not in mapping:
+                sys.exit(f'{path}: unknown or ambiguous event {event:#x} at index {i}')
         for suffix, limit in ('.one', 1), ('.hex', None):
             with (args.out / (path.name + suffix)).open('x') as out:
-                for block in blocks:
-                    for pc in block[:limit]:
+                for event in events:
+                    block = paths[event] if event in paths else mapping[event][:limit]
+                    for pc in block:
                         print(f'{pc:x}', file=out)
 
 

@@ -261,7 +261,7 @@ export const Ethernet = () => {
         <SettingRow
           label={t('settings.network.ethernet.linkMode')}
           description={
-            config.linkUp && config.linkSpeed > 0
+            config.linkUp && config.linkSpeed > 0 && config.linkDuplex
               ? t('settings.network.ethernet.linkNow', {
                   speed: config.linkSpeed,
                   duplex: t(

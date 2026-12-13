@@ -98,7 +98,8 @@ ethernet_interface() {
 # autonegotiation. Set only when it differs from what runs: each change drops
 # the link for a moment. Called with eth0 up.
 apply_link_mode() {
-    case "$(sed -n '1{s/\r$//;p;}' "$NANOKVM_ETH_LINK" 2>/dev/null)" in
+    # Match the API: trim surrounding whitespace, reject extra values.
+    case "$(awk '{ sub(/^[[:space:]]+/, ""); sub(/[[:space:]]+$/, ""); if (NF) print }' "$NANOKVM_ETH_LINK" 2>/dev/null)" in
         100full) speed=100 duplex=full ;;
         100half) speed=100 duplex=half ;;
         10full) speed=10 duplex=full ;;
@@ -107,7 +108,7 @@ apply_link_mode() {
     esac
     if ! now=$("$NANOKVM_ETHTOOL" eth0 2>/dev/null); then
         echo "Could not read the Ethernet link mode" >&2
-        return 0
+        return 1
     fi
     if [ -z "$speed" ]; then
         printf '%s\n' "$now" | grep -q 'Auto-negotiation: off' || return 0
@@ -122,7 +123,7 @@ apply_link_mode() {
     fi
     if ! "$NANOKVM_ETHTOOL" -s eth0 "$@"; then
         echo "Could not set the Ethernet link mode" >&2
-        return 0
+        return 1
     fi
     # The internal PHY keeps the link up when only the duplex changes, and the
     # MAC then keeps the old duplex. Taking the interface down and up attaches
@@ -243,8 +244,10 @@ start() {
     stop_link_watch
     stop_dhcp
     remove_vlan
-    "$NANOKVM_IP" link set dev eth0 up
-    apply_link_mode
+    "$NANOKVM_IP" link set dev eth0 up || return 1
+    # Keep configuring IP on boot even if ethtool fails. A settings trial
+    # needs the failure on restart so it can restore the previous mode.
+    apply_link_mode || link_result=1
     ethernet_interface || return 1
     # Software interrupt coalescing (docs/ETHERNET-RX-BATCHING.md): while
     # packets keep coming, NAPI polls on a 1 ms timer instead of taking an
@@ -337,8 +340,10 @@ case "$1" in
     stop) stop ;;
     watch-link) watch_link "$2" ;;
     restart|reload)
-        $0 stop
-        $0 start
+        "$0" stop
+        link_result=0
+        start || exit 1
+        exit "$link_result"
         ;;
     *) exit 1 ;;
 esac

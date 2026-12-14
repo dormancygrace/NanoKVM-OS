@@ -2,11 +2,14 @@
 # udhcpc6 event script of nanokvm-dhcpv6: the leased address and its DNS
 # servers. busybox passes interface, ipv6 (the address), lease (seconds), dns
 # and search. Only this address is ever removed: SLAAC and link-local
-# addresses of the interface stay.
+# addresses of the interface stay, and so does its additional address from
+# S02ipv6 when a lease gives the same one.
 set -u
 : "${NANOKVM_DHCPV6_RUN:=/run}"
+: "${NANOKVM_IPV6_RUN:=$NANOKVM_DHCPV6_RUN}"
 interface=${interface:?Missing interface}
 record="$NANOKVM_DHCPV6_RUN/udhcpc6.$interface.addr"
+extra_record="$NANOKVM_IPV6_RUN/ipv6-extra.$interface"
 key="nkos.dhcpv6.$interface"
 # The DNS page decides whether DHCP may set the name servers (99-nanokvm-dns).
 MODE=/etc/kvm/network/dns.mode
@@ -16,6 +19,17 @@ BOOT=/boot/resolv.conf
 # domain names: anything else could add lines to resolv.conf.
 address_literal() { case "$1" in "" | *[!0-9A-Fa-f:.]*) return 1 ;; esac; }
 domain_name() { case "$1" in "" | -* | *[!A-Za-z0-9.-]*) return 1 ;; esac; }
+
+# Whether ADDR is the interface's additional address from S02ipv6. busybox
+# writes the lease uncompressed, so the kernel compares the two.
+additional() {
+    [ -f "$extra_record" ] || return 1
+    read -r extra < "$extra_record" || return 1
+    [ -n "$extra" ] || return 1
+    lease_on_link=$(ip -6 -o addr show dev "$interface" to "$1/128" | awk '{print $4}')
+    extra_on_link=$(ip -6 -o addr show dev "$interface" to "${extra%/*}/128" | awk '{print $4}')
+    [ -n "$lease_on_link" ] && [ "$lease_on_link" = "$extra_on_link" ]
+}
 
 drop() {
     if [ -f "$record" ]; then
@@ -51,9 +65,15 @@ case "${1:-}" in
         if [ -f "$record" ] && [ "$(cat "$record")" != "$address" ]; then
             ip -6 addr del "$(cat "$record")" dev "$interface" 2>/dev/null || true
         fi
-        lifetime=${lease:-forever}
-        ip -6 addr replace "$address" dev "$interface" valid_lft "$lifetime" preferred_lft "$lifetime" || exit 1
-        echo "$address" > "$record"
+        if additional "$ipv6"; then
+            # The address stays as S02ipv6 set it; nothing is recorded for
+            # deconfig to remove.
+            rm -f "$record"
+        else
+            lifetime=${lease:-forever}
+            ip -6 addr replace "$address" dev "$interface" valid_lft "$lifetime" preferred_lft "$lifetime" || exit 1
+            echo "$address" > "$record"
+        fi
         name_servers
         ;;
     deconfig|leasefail|nak)

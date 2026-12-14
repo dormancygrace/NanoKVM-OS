@@ -11,6 +11,8 @@ import { Panel, SettingRow, SettingsSection } from '@/components/ui/settings.tsx
 // A rough check before the server's: an IPv6 address with a prefix length.
 const looksLikePrefix = (value: string) => /^[0-9a-f:.]+\/\d{1,3}$/i.test(value.trim());
 const looksLikeAddress = (value: string) => /^[0-9a-f:.]+$/i.test(value.trim());
+// The additional address: /0 would put every destination on the link.
+const looksLikeExtra = (value: string) => looksLikePrefix(value) && !/\/0+$/.test(value.trim());
 
 /*
  * IPv6 of one interface (Ethernet or Wi-Fi), configured as IPv4 is:
@@ -90,7 +92,7 @@ export const IPv6 = ({ name }: { name: IPv6Interface['name'] }) => {
     shown.mode === 'static'
       ? !looksLikePrefix(shown.address) ||
         (!!shown.gateway.trim() && !looksLikeAddress(shown.gateway))
-      : !!shown.extra.trim() && !looksLikePrefix(shown.extra);
+      : !!shown.extra.trim() && !looksLikeExtra(shown.extra);
   const addresses = status?.addresses.filter((address) => address.interface === name) ?? [];
   const id = `ipv6-${name}`;
 

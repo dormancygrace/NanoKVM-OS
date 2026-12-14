@@ -66,14 +66,14 @@ Error write_fd(int fd, const std::string &data, const std::string &name)
 
 namespace {
 
-// An interface address with its prefix length, host bits kept: 2001:db8::10/64 stays itself, not 2001:db8::/64.
-std::optional<std::string> interface_prefix(const std::string &text)
+// An interface address with its prefix length. str() keeps the host bits: 2001:db8::10/64 stays itself, not 2001:db8::/64.
+std::optional<Prefix> interface_prefix(const std::string &text)
 {
 	auto prefix = parse_prefix(text);
 	if (!prefix || !prefix->addr.is6() || prefix->addr.is4in6() || !prefix->addr.zone.empty() || prefix->addr.unspecified() ||
 	    prefix->addr.multicast() || prefix->addr.loopback())
 		return std::nullopt;
-	return prefix->str();
+	return prefix;
 }
 
 } // namespace
@@ -84,7 +84,7 @@ Error IPv6Setting::normalized(IPv6Setting &out) const
 	if (!address.empty()) {
 		auto prefix = interface_prefix(address);
 		if (!prefix) return make_error("invalid IPv6 address");
-		out.address = *prefix;
+		out.address = prefix->str();
 	}
 	if (!gateway.empty()) {
 		auto gw = parse_addr(gateway);
@@ -94,8 +94,9 @@ Error IPv6Setting::normalized(IPv6Setting &out) const
 	}
 	if (!extra.empty()) {
 		auto prefix = interface_prefix(extra);
-		if (!prefix) return make_error("invalid additional IPv6 address");
-		out.extra = *prefix;
+		// /0 would make every destination on-link, ahead of the default route from router advertisements.
+		if (!prefix || prefix->bits == 0) return make_error("invalid additional IPv6 address");
+		out.extra = prefix->str();
 	}
 	if (mode == "static" && out.address.empty()) return make_error("static IPv6 needs an address");
 	return {};

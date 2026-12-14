@@ -2312,7 +2312,7 @@
         "extra": "Additional address",
         "extraPlaceholder": "Optional, address/prefix length",
         "extraDescription": "A fixed address kept beside the automatic ones, such as a unique local address (fd00::/8). No gateway.",
-        "extraInvalid": "Enter an IPv6 address with its prefix length.",
+        "extraInvalid": "Enter an IPv6 address with its prefix length (1-128).",
         "save": "Save",
         "cancel": "Cancel"
       },

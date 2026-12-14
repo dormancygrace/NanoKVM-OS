@@ -158,9 +158,13 @@ static_on() {
 }
 
 # The extra address beside the automatic ones, kept in /run as the static
-# one is. It does not outlive the interface going down: S30eth and S30wifi
-# apply the policy to the interface again when they bring it up.
+# one is: only an address recorded there was added here, and only that one is
+# ever taken off. It does not outlive the interface going down: S30eth and
+# S30wifi apply the policy to the interface again when they bring it up.
 extra_record() { echo "$NANOKVM_IPV6_RUN/ipv6-extra.$1"; }
+
+# Whether the interface has the address ADDR/LEN under any prefix length.
+on_link() { [ -n "$("$NANOKVM_IP" -6 -o addr show dev "$1" to "${2%/*}/128")" ]; }
 
 extra_off() {
     extra_file=$(extra_record "$1")
@@ -182,12 +186,24 @@ extra_on() {
     fi
     if [ -n "$old_extra" ] && [ "$old_extra" != "$extra" ]; then
         "$NANOKVM_IP" -6 addr del "$old_extra" dev "$1" 2>/dev/null || true
+        rm -f "$extra_file"
+        old_extra=''
     fi
     [ -n "$extra" ] || { rm -f "$extra_file"; return 0; }
-    # Recorded before it is added, so that applying the previous policy after
-    # a failure can take it off again.
+    # Added here before and still there: nothing to do.
+    if [ "$old_extra" = "$extra" ] && on_link "$1" "$extra"; then return 0; fi
+    # An address the interface has already (a DHCPv6 lease, SLAAC, set by
+    # hand) is not taken over: its lifetime stays, and it is never removed
+    # here.
+    if on_link "$1" "$extra"; then
+        rm -f "$extra_file"
+        echo "IPv6 address ${extra%/*} is already on $1" >&2
+        return 1
+    fi
+    # Recorded first, so that the DHCPv6 event script leaves a lease of the
+    # same address alone; dropped again when the address could not be added.
     printf '%s\n' "$extra" > "$extra_file"
-    "$NANOKVM_IP" -6 addr replace "$extra" dev "$1"
+    "$NANOKVM_IP" -6 addr add "$extra" dev "$1" || { rm -f "$extra_file"; return 1; }
 }
 
 apply_interface() {

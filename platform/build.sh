@@ -549,6 +549,7 @@ uboot() {
     local boot_tools=(CROSS_COMPILE="$cross")
     boot_flags=$(python3 "$repo/scripts/nanokvm_cpu_profile.py" bootloader)
     if [[ -n ${llvm_build:-} ]]; then
+        patch -d "$u/src" -p1 --fuzz=0 <"$D/uboot.patch"
         boot_tools=(CROSS_COMPILE= CLANG_FLAGS=--target=riscv64-linux-gnu LLVM=1 HOSTCC="$HOSTCC" HOSTCXX="$HOSTCXX"
                CC="clang --target=riscv64-linux-gnu" LD=ld.lld AR=llvm-ar AS="clang --target=riscv64-linux-gnu -c"
                NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump READELF=llvm-readelf)
@@ -565,6 +566,9 @@ uboot() {
                 "RISCV_MARCH=$boot_isa" "ABI=$boot_abi" "KCFLAGS=$boot_flags")
     NANOKVM_WERROR=0 SOURCE_DATE_EPOCH=$uboot_epoch "${make[@]}" olddefconfig
     SOURCE_DATE_EPOCH=$uboot_epoch "${make[@]}" -j"$jobs"
+    if [[ -n ${llvm_build:-} ]]; then
+        python3 "$D/check_uboot.py" "$u/build" "${cross}nm"
+    fi
     cp "$u/build/u-boot.bin" "$img/u-boot.bin"
     [[ -n ${llvm_build:-} ]] || python3 "$repo/scripts/nanokvm_cpu_profile.py" bootloader --record "$u/cpu-profile.json" --compiler "${cross}gcc"
 }

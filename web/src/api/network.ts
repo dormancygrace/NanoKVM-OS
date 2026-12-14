@@ -227,7 +227,8 @@ export type IPv6Status = {
     scope: 'global' | 'linkLocal' | 'private';
     mtu: number;
     // Where a global address of Ethernet or Wi-Fi came from.
-    source?: 'slaac' | 'dhcpv6' | 'static';
+    // duplicate: another host on the link has the address.
+    source?: 'slaac' | 'dhcpv6' | 'static' | 'duplicate';
   }[];
   // Missing on a server from before the per-interface setting.
   interfaces?: IPv6Interface[];

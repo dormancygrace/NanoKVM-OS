@@ -1,7 +1,7 @@
 // IPv6 per interface, as the Go server's service/network/ipv6.go: /etc/kvm/network/ipv6 ("eth0=static
-// eth0.address=2001:db8::10/64 eth0.gateway=2001:db8::1 wlan0=1 wlan0.extra=fd00::10/64"), applied by the embedded S02ipv6
-// script, which is also installed as /etc/init.d/S02ipv6 for the next boot. extra is a fixed address beside the automatic
-// ones (DHCPv6 mode only).
+// eth0.address=2001:db8::10/64 eth0.gateway=2001:db8::1 wlan0=1"), applied by the embedded S02ipv6 script, which is also
+// installed as /etc/init.d/S02ipv6 for the next boot. extra is a fixed address beside the automatic ones (DHCPv6 mode
+// only), saved in /etc/kvm/network/ipv6-extra ("wlan0=fd00::10/64"), which earlier releases do not read.
 
 #include "network/internal.hpp"
 #include "network/network.hpp"
@@ -132,8 +132,6 @@ std::optional<IPv6Policy> parse_ipv6_policy(const std::string &text)
 			setting.address = value;
 		} else if (attribute == "gateway") {
 			setting.gateway = value;
-		} else if (attribute == "extra") {
-			setting.extra = value;
 		} else {
 			return std::nullopt;
 		}
@@ -163,58 +161,162 @@ std::vector<std::string> ipv6_policy_words(const IPv6Policy &p)
 		words.push_back(name + "=" + value);
 		if (!setting.address.empty()) words.push_back(name + ".address=" + setting.address);
 		if (!setting.gateway.empty()) words.push_back(name + ".gateway=" + setting.gateway);
-		if (!setting.extra.empty()) words.push_back(name + ".extra=" + setting.extra);
 	}
 	return words;
 }
+
+namespace {
+
+// The additional addresses file: one "name=address/length" line per interface; empty without any.
+std::string ipv6_extra_text(const IPv6Policy &p)
+{
+	std::string text;
+	for (const auto &name : ipv6_interfaces)
+		if (auto it = p.find(name); it != p.end() && !it->second.extra.empty()) text += name + "=" + it->second.extra + "\n";
+	return text;
+}
+
+// A line that is not one is left out with a message: the main settings stay usable.
+void parse_ipv6_extra(const std::string &text, IPv6Policy &policy)
+{
+	for (const auto &line : split(text, "\n")) {
+		std::string field = trim_space(line);
+		if (field.empty()) continue;
+		auto eq = field.find('=');
+		std::string name = field.substr(0, eq);
+		IPv6Setting setting, normalized;
+		if (eq != std::string::npos) setting.extra = field.substr(eq + 1);
+		if (eq == std::string::npos || !managed(name) || setting.extra.empty() || setting.normalized(normalized)) {
+			log::warn("IPv6: ignored additional address line: {}", field);
+			continue;
+		}
+		policy[name].extra = normalized.extra;
+	}
+}
+
+// A file written whole or not at all; an empty text removes it.
+Error save_file(const std::string &path, const std::string &text)
+{
+	if (text.empty()) {
+		if (::unlink(path.c_str()) != 0 && errno != ENOENT) return path_error("remove", path, errno);
+		return {};
+	}
+	std::string dir = dir_name(path);
+	if (auto err = mkdir_all(dir, 0755)) return err;
+	std::string name;
+	int fd = create_temp(dir, "." + base_name(path) + "-", name);
+	if (fd < 0) return path_error("open", name, errno);
+	Error err = write_fd(fd, text, name);
+	if (!err && ::fsync(fd) != 0) err = path_error("sync", name, errno);
+	if (::close(fd) != 0 && !err) err = path_error("close", name, errno);
+	if (!err) err = rename(name, path);
+	if (err) ::unlink(name.c_str());
+	return err;
+}
+
+// The interface's address with this IP in /proc/net/if_inet6: its prefix length and flags.
+struct LiveIPv6 {
+	int bits = 0;
+	unsigned flags = 0;
+};
+constexpr unsigned ifa_dadfailed = 0x08, ifa_permanent = 0x80;
+
+std::optional<LiveIPv6> live_ipv6(const std::string &iface, const Addr &ip)
+{
+	auto data = read_file(paths.ipv6_if_inet6);
+	if (!data || !ip.is6()) return std::nullopt;
+	static const char digits[] = "0123456789abcdef";
+	std::string hex;
+	for (auto byte : ip.b) {
+		hex += digits[byte >> 4];
+		hex += digits[byte & 15];
+	}
+	for (const auto &line : split(*data, "\n")) {
+		auto f = fields(line);
+		if (f.size() < 6 || f[5] != iface || f[0] != hex) continue;
+		auto bits = parse_uint(f[2], 16, 8);
+		auto flags = parse_uint(f[4], 16, 32);
+		if (!bits || !flags) return std::nullopt;
+		return LiveIPv6{static_cast<int>(*bits), static_cast<unsigned>(*flags)};
+	}
+	return std::nullopt;
+}
+
+// The extra address S02ipv6 recorded for the interface while it is still there as the script added it (S02ipv6
+// owned): with that prefix length, permanent, not a duplicate.
+std::optional<Prefix> owned_extra(const std::string &iface)
+{
+	auto data = read_file(path_join(paths.ipv6_run_dir, "ipv6-extra." + iface));
+	if (!data) return std::nullopt;
+	auto f = fields(*data);
+	if (f.empty()) return std::nullopt;
+	auto prefix = parse_prefix(f[0]);
+	if (!prefix) return std::nullopt;
+	auto live = live_ipv6(iface, prefix->addr);
+	if (!live || live->bits != prefix->bits || !(live->flags & ifa_permanent) || (live->flags & ifa_dadfailed)) return std::nullopt;
+	return prefix;
+}
+
+} // namespace
 
 Error read_ipv6_policy(IPv6Policy &out)
 {
 	out.clear();
 	Error err;
 	auto data = read_file(paths.ipv6_config, &err);
-	if (err.not_exist()) return {};
-	if (err) return err;
-	auto policy = parse_ipv6_policy(*data);
-	if (!policy) return make_error("invalid IPv6 configuration");
-	out = *policy;
+	if (err && !err.not_exist()) return err;
+	if (data) {
+		auto policy = parse_ipv6_policy(*data);
+		if (!policy) return make_error("invalid IPv6 configuration");
+		out = *policy;
+	}
+	Error extra_err;
+	auto extra = read_file(paths.ipv6_extra_config, &extra_err);
+	if (extra) parse_ipv6_extra(*extra, out);
+	else if (!extra_err.not_exist()) return extra_err;
 	return {};
 }
 
-Error apply_ipv6(const IPv6Policy &p, bool strict, bool recover)
+Error apply_ipv6(const IPv6Policy &p, const std::vector<std::string> &strict, const std::string &handoff, bool recover)
 {
-	std::string name;
-	int fd = create_temp(paths.temp_dir, "nanokvm-ipv6-", name);
-	if (fd < 0) return path_error("open", name, errno);
-	Error err = write_fd(fd, join(ipv6_policy_words(p), "\n") + "\n", name);
-	if (::close(fd) != 0 && !err) err = path_error("close", name, errno);
+	std::string name, extra_name;
+	Error err;
+	for (auto [file, text] : {std::pair{&name, join(ipv6_policy_words(p), "\n") + "\n"}, std::pair{&extra_name, ipv6_extra_text(p)}}) {
+		int fd = create_temp(paths.temp_dir, "nanokvm-ipv6-", *file);
+		if (fd < 0) {
+			err = path_error("open", *file, errno);
+			file->clear();
+			break;
+		}
+		err = write_fd(fd, text, *file);
+		if (::close(fd) != 0 && !err) err = path_error("close", *file, errno);
+		if (err) break;
+	}
 	if (!err) {
 		RunOptions options;
-		options.timeout = std::chrono::seconds(5);
+		// Duplicate Address Detection of an additional address takes about a second.
+		options.timeout = std::chrono::seconds(15);
 		options.combined = true;
 		options.input = std::string(ipv6_boot_script_text);
 		options.env = {"NANOKVM_IPV6_SYSCTL=" + paths.ipv6_sysctl_root, "NANOKVM_IPV6_CONF=" + name,
-		               "NANOKVM_IPV6_STRICT=" + std::string(strict ? "1" : "0"),
-		               "NANOKVM_IPV6_RECOVER=" + std::string(recover ? "1" : "0")};
+		               "NANOKVM_IPV6_EXTRA_CONF=" + extra_name, "NANOKVM_IPV6_STRICT=" + join(strict, " "),
+		               "NANOKVM_IPV6_HANDOFF=" + handoff, "NANOKVM_IPV6_RECOVER=" + std::string(recover ? "1" : "0")};
 		auto r = run(unprotected("/bin/sh", {"-s", "--", "start"}), options);
 		if (!r.ok()) err = make_error("apply IPv6: " + r.error + ": " + trim_space(r.out));
 	}
-	::unlink(name.c_str());
+	if (!name.empty()) ::unlink(name.c_str());
+	if (!extra_name.empty()) ::unlink(extra_name.c_str());
 	return err;
 }
 
-Error write_ipv6_policy(const IPv6Policy &p)
+Error write_ipv6_policy(const IPv6Policy &p, const IPv6Policy &previous)
 {
-	std::string dir = dir_name(paths.ipv6_config);
-	if (auto err = mkdir_all(dir, 0755)) return err;
-	std::string name;
-	int fd = create_temp(dir, ".ipv6-", name);
-	if (fd < 0) return path_error("open", name, errno);
-	Error err = write_fd(fd, join(ipv6_policy_words(p), "\n") + "\n", name);
-	if (!err && ::fsync(fd) != 0) err = path_error("sync", name, errno);
-	if (::close(fd) != 0 && !err) err = path_error("close", name, errno);
-	if (!err) err = rename(name, paths.ipv6_config);
-	if (err) ::unlink(name.c_str());
+	if (auto err = save_file(paths.ipv6_extra_config, ipv6_extra_text(p))) return err;
+	Error err = save_file(paths.ipv6_config, join(ipv6_policy_words(p), "\n") + "\n");
+	if (err) {
+		if (auto back = save_file(paths.ipv6_extra_config, ipv6_extra_text(previous)))
+			log::error("IPv6: cannot restore {}: {}", paths.ipv6_extra_config, back.text);
+	}
 	return err;
 }
 
@@ -277,8 +379,11 @@ Error initialize_ipv6_policy()
 std::string ipv6_source(const std::string &iface, const Addr &ip)
 {
 	if (!managed(iface) || ip.link_local_unicast()) return "";
-	// Before the lease: a lease of the additional address leaves that address as it was set.
-	if (auto extra = recorded_ipv6("ipv6-extra." + iface); extra && *extra == ip) return "static";
+	// Another host on the link has it (Duplicate Address Detection): not usable.
+	if (auto live = live_ipv6(iface, ip); live && (live->flags & ifa_dadfailed)) return "duplicate";
+	// Before the lease: a lease of the additional address leaves that address as it was set. Only while it is there as
+	// it was added, not an address of the same IP added since.
+	if (auto extra = owned_extra(iface); extra && extra->addr == ip) return "static";
 	if (auto dhcp = recorded_ipv6("udhcpc6." + iface + ".addr"); dhcp && *dhcp == ip) return "dhcpv6";
 	if (auto fixed = recorded_ipv6("ipv6-static." + iface); fixed && *fixed == ip) return "static";
 	return "slaac";
@@ -418,21 +523,35 @@ std::pair<int, std::string> set_ipv6(const IPv6Request &req)
 	Refusal refusal{0, ""};
 	auto next = ipv6_next_policy(req, previous, refusal);
 	if (!next) return {refusal.code, refusal.msg};
-	// An additional address handed back to its DHCPv6 lease by this change may be taken back by the recovery from
-	// this change only (S02ipv6).
-	auto forget_handed = [] {
-		for (const auto &name : ipv6_interfaces) ::unlink(path_join(paths.ipv6_run_dir, "ipv6-extra." + name + ".handed").c_str());
-	};
-	forget_handed();
-	Error err = apply_ipv6(*next, true);
-	if (!err) err = write_ipv6_policy(*next);
+	// The interfaces the change is for: an additional address of theirs that cannot be set fails it. Another
+	// interface keeps what it has, also an additional address left out because another address has its IP.
+	std::vector<std::string> strict = req.interface.empty() ? ipv6_interfaces : std::vector<std::string>{req.interface};
+	// The recovery restores what was there: strictly, except an additional address that was left out before.
+	std::vector<std::string> recover_strict;
+	for (const auto &name : strict) {
+		IPv6Setting before;
+		if (auto it = previous.find(name); it != previous.end()) before = it->second;
+		auto owned = owned_extra(name);
+		if (before.mode != "dhcpv6" || before.extra.empty() || (owned && owned->str() == before.extra))
+			recover_strict.push_back(name);
+	}
+	// A directory of this change's own, where S02ipv6 notes an additional address it hands back to its DHCPv6 lease:
+	// the recovery from this change, and nothing else, may take that address back.
+	std::string handoff = path_join(paths.temp_dir, "nanokvm-ipv6-handoff-XXXXXX");
+	if (!::mkdtemp(handoff.data())) return {-2, "failed to apply IPv6 configuration"};
+	Error err = apply_ipv6(*next, strict, handoff);
+	if (!err) err = write_ipv6_policy(*next, previous);
 	if (err) {
-		bool recovered = !apply_ipv6(previous, true, true);
-		forget_handed();
-		if (!recovered) return {-2, "IPv6 update and recovery failed"};
+		log::warn("IPv6: {}", err.text);
+		Error back = apply_ipv6(previous, recover_strict, handoff, true);
+		remove_all(handoff);
+		if (back) {
+			log::error("IPv6: recovery: {}", back.text);
+			return {-2, "IPv6 update and recovery failed"};
+		}
 		return {-2, "failed to apply IPv6 configuration"};
 	}
-	forget_handed();
+	remove_all(handoff);
 	return {0, "success"};
 }
 

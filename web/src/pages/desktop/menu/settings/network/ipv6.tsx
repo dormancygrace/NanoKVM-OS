@@ -11,8 +11,12 @@ import { Panel, SettingRow, SettingsSection } from '@/components/ui/settings.tsx
 // A rough check before the server's: an IPv6 address with a prefix length.
 const looksLikePrefix = (value: string) => /^[0-9a-f:.]+\/\d{1,3}$/i.test(value.trim());
 const looksLikeAddress = (value: string) => /^[0-9a-f:.]+$/i.test(value.trim());
-// The additional address: /0 would put every destination on the link.
-const looksLikeExtra = (value: string) => looksLikePrefix(value) && !/\/0+$/.test(value.trim());
+// The additional address, with a prefix length of 1 to 128 written as the
+// server reads it (no leading zero): /0 would put every destination on the link.
+const looksLikeExtra = (value: string) => {
+  const match = /^[0-9a-f:.]+\/([1-9]\d{0,2})$/i.exec(value.trim());
+  return !!match && Number(match[1]) <= 128;
+};
 
 /*
  * IPv6 of one interface (Ethernet or Wi-Fi), configured as IPv4 is:
@@ -230,9 +234,11 @@ export const IPv6 = ({ name }: { name: IPv6Interface['name'] }) => {
                         ·{' '}
                         {address.source === 'static'
                           ? tr('static')
-                          : address.source === 'dhcpv6'
-                            ? 'DHCPv6'
-                            : 'SLAAC'}
+                          : address.source === 'duplicate'
+                            ? tr('duplicate')
+                            : address.source === 'dhcpv6'
+                              ? 'DHCPv6'
+                              : 'SLAAC'}
                       </span>
                     )}
                     {address.mtu > 0 && <span>· MTU {address.mtu}</span>}

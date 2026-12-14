@@ -11,6 +11,7 @@ interface=${interface:?Missing interface}
 record="$NANOKVM_DHCPV6_RUN/udhcpc6.$interface.addr"
 expires="$NANOKVM_DHCPV6_RUN/udhcpc6.$interface.expires"
 extra_record="$NANOKVM_IPV6_RUN/ipv6-extra.$interface"
+lock_file="$NANOKVM_IPV6_RUN/ipv6.$interface.lock"
 key="nkos.dhcpv6.$interface"
 # The DNS page decides whether DHCP may set the name servers (99-nanokvm-dns).
 MODE=/etc/kvm/network/dns.mode
@@ -56,8 +57,27 @@ drop_address() {
     rm -f "$record" "$expires"
 }
 
+# The lock S02ipv6 keeps over the interface's extra address and lease (see
+# there), waited for at most 10 seconds.
+lock() {
+    command exec 9> "$lock_file" || return 1
+    lock_tries=0
+    until flock -n 9; do
+        lock_tries=$((lock_tries + 1))
+        if [ "$lock_tries" -ge 100 ]; then
+            command exec 9>&-
+            return 1
+        fi
+        sleep 0.1
+    done
+}
+unlock() { command exec 9>&-; }
+
+# The lease is over: its address goes even if the lock could not be taken.
 drop() {
+    lock && locked=1 || locked=0
     drop_address
+    if [ "$locked" = 1 ]; then unlock; fi
     resolvconf -d "$key" -f 2>/dev/null || true
 }
 
@@ -84,7 +104,6 @@ case "${1:-}" in
     bound|renew)
         address_literal "${ipv6:-}" || exit 0
         address="$ipv6/128"
-        if [ -f "$record" ] && [ "$(cat "$record")" != "$address" ]; then drop_address; fi
         lifetime=${lease:-forever}
         # In seconds of uptime: a clock step (chrony) does not move it.
         case "$lifetime" in
@@ -92,11 +111,19 @@ case "${1:-}" in
             '' | *[!0-9]*) exit 1 ;;
             *) end=$(($(cut -d . -f 1 /proc/uptime) + lifetime)) ;;
         esac
+        # The lease's address and records change together, never between
+        # S02ipv6's look at the lease and its use of it.
+        lock || exit 1
+        if [ -f "$record" ] && [ "$(cat "$record")" != "$address" ]; then drop_address; fi
         if ! additional "$ipv6"; then
-            ip -6 addr replace "$address" dev "$interface" valid_lft "$lifetime" preferred_lft "$lifetime" || exit 1
+            if ! ip -6 addr replace "$address" dev "$interface" valid_lft "$lifetime" preferred_lft "$lifetime"; then
+                unlock
+                exit 1
+            fi
         fi
         echo "$address" > "$record"
         echo "$end" > "$expires"
+        unlock
         name_servers
         ;;
     deconfig|leasefail|nak)

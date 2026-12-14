@@ -16,6 +16,7 @@ pid="$NANOKVM_DHCPV6_RUN/udhcpc6.$iface.pid"
 record="$NANOKVM_DHCPV6_RUN/udhcpc6.$iface.addr"
 started="$NANOKVM_DHCPV6_RUN/udhcpc6.$iface.started"
 expires="$NANOKVM_DHCPV6_RUN/udhcpc6.$iface.expires"
+lock_file="${NANOKVM_IPV6_RUN:-$NANOKVM_DHCPV6_RUN}/ipv6.$iface.lock"
 
 # An IPv6 address (a prefix length is dropped) written out in full, lower
 # case, so that two spellings of one address compare equal: busybox writes
@@ -43,6 +44,22 @@ additional() {
     [ -n "$extra" ] && [ "$(ip6_full "$extra")" = "$(ip6_full "$1")" ]
 }
 
+# The lock S02ipv6 keeps over the interface's extra address and lease (see
+# there), waited for at most 10 seconds.
+lock() {
+    command exec 9> "$lock_file" || return 1
+    lock_tries=0
+    until flock -n 9; do
+        lock_tries=$((lock_tries + 1))
+        if [ "$lock_tries" -ge 100 ]; then
+            command exec 9>&-
+            return 1
+        fi
+        sleep 0.1
+    done
+}
+unlock() { command exec 9>&-; }
+
 running() {
     [ -f "$pid" ] && kill -0 "$(cat "$pid")" 2>/dev/null
 }
@@ -67,12 +84,16 @@ case "$action" in
         if running; then kill "$(cat "$pid")" 2>/dev/null || true; fi
         rm -f "$pid"
         # The event script records the address; remove it here instead of
-        # relying on the client to deconfigure when it is stopped.
+        # relying on the client to deconfigure when it is stopped. Taken after
+        # the client is told to stop, whose last event may hold it; the
+        # address goes even if it could not be taken.
+        lock && locked=1 || locked=0
         if [ -f "$record" ]; then
             leased=$(cat "$record")
             additional "$leased" || ip -6 addr del "$leased" dev "$iface" 2>/dev/null || true
         fi
         rm -f "$record" "$expires"
+        if [ "$locked" = 1 ]; then unlock; fi
         if resolvconf -d "nkos.dhcpv6.$iface" -f 2>/dev/null; then
             rm -f "$started"
         fi

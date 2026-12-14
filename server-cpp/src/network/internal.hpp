@@ -68,6 +68,9 @@ struct Paths {
 	std::string udhcpc_conf = "/etc/udhcpc/udhcpc.conf";
 	// ipv6.go
 	std::string ipv6_config = "/etc/kvm/network/ipv6";
+	// The additional addresses, apart so that earlier releases still read ipv6_config: "eth0=fd00::10/64" lines.
+	std::string ipv6_extra_config = "/etc/kvm/network/ipv6-extra";
+	std::string ipv6_if_inet6 = "/proc/net/if_inet6";
 	std::string ipv6_sysctl_root = "/proc/sys/net/ipv6/conf";
 	std::string ipv6_run_dir = "/run";
 	std::string ipv6_boot_script = "/etc/init.d/S02ipv6";
@@ -470,10 +473,14 @@ std::optional<IPv6Policy> parse_ipv6_policy(const std::string &text);
 bool ipv6_policy_any(const IPv6Policy &p);
 std::vector<std::string> ipv6_policy_words(const IPv6Policy &p);
 Error read_ipv6_policy(IPv6Policy &out);
-Error write_ipv6_policy(const IPv6Policy &p);
-// strict: a change asked for by the administrator, whose additional address must be set (the script fails otherwise);
-// recover: applying the previous policy after that change failed.
-Error apply_ipv6(const IPv6Policy &p, bool strict = false, bool recover = false);
+// Saves both files; when the second cannot be saved, the first is put back as in previous.
+Error write_ipv6_policy(const IPv6Policy &p, const IPv6Policy &previous);
+// strict: the interfaces a change asked for by the administrator is for, whose additional address must be set (the
+// script fails otherwise); handoff: a directory of that change's own, where the script notes an additional address it
+// handed back to its DHCPv6 lease; recover: applying the previous policy after that change failed, which may take
+// exactly that address back.
+Error apply_ipv6(const IPv6Policy &p, const std::vector<std::string> &strict = {}, const std::string &handoff = "",
+                 bool recover = false);
 // done, err
 std::pair<bool, Error> apply_ipv6_off();
 Error initialize_ipv6_policy();

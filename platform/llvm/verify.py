@@ -18,6 +18,10 @@ for path in sorted(payloads.rglob("*")):
     info = subprocess.check_output([readelf, "-h", "-d", path], text=True)
     if not re.search(r"Machine:\s+RISC-V", info) or "ELF64" not in info:
         raise SystemExit(f"Unexpected ELF machine in {path}")
+    if path.suffix == ".ko":
+        relocs = subprocess.check_output([readelf, "-Wr", path], text=True)
+        if "R_RISCV_ALIGN" in relocs:
+            raise SystemExit(f"Unsupported R_RISCV_ALIGN in {path}")
     needed = re.findall(r"NEEDED.*?\[(.*?)\]", info)
     if any(forbidden.match(name) for name in needed):
         raise SystemExit(f"Unexpected runtime dependency in {path}: {needed}")

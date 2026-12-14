@@ -1,6 +1,8 @@
 source "$(dirname "$0")/base"
 if ! test -e "$out/kernel/configured";then
  prepare_kernel_tree
+ # Clang IAS rejects the upstream -Wa,-mno-relax probe. Pass it to the driver.
+ echo "KBUILD_AFLAGS_MODULE += -mno-relax" >>"$ksrc/arch/riscv/Makefile"
  sed -i "s/ALIGN(. - 0x2780, 0x4000) + 0x2780/ALIGN(ABSOLUTE(.) - 0x780, 0x4000) + 0x780/" "$ksrc/arch/riscv/kernel/vmlinux-hot.lds.h"
  sed -i "s/-mno-strict-align -fno-tree-loop-distribute-patterns/-fno-builtin-memcpy -mllvm -disable-loop-idiom-memcpy/" "$ksrc/arch/riscv/lib/Makefile"
  echo stpcpy >>"$ksrc/nanokvm-ksyms-keep.txt"

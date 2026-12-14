@@ -1,0 +1,101 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en"><meta charset="utf-8"><title>SG2002 desktop</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+html,body{margin:0;height:100%;background:#0b0d10;color:#9aa4b2;font:12px system-ui,sans-serif;overflow:hidden}
+#c{position:absolute;inset:0;margin:auto;max-width:100%;max-height:100%;aspect-ratio:16/9;width:100%;outline:none;cursor:default;background:#000}
+#s{position:fixed;right:8px;bottom:4px;opacity:.55;pointer-events:none;font-variant-numeric:tabular-nums;text-shadow:0 1px 2px #000}
+</style>
+<canvas id="c" width="1920" height="1080" tabindex="0"></canvas><div id="s">connecting...</div>
+<script>
+'use strict';
+const cv = document.getElementById('c'), g = cv.getContext('2d'), st = document.getElementById('s');
+let dec, shown = 0, bytes = 0, last = performance.now(), info = {}, err = '', started = false;
+function mk() {
+  dec = new VideoDecoder({output: f => { g.drawImage(f, 0, 0, cv.width, cv.height); f.close(); shown++; }, error: e => { err = String(e); }});
+  dec.configure({codec: 'hev1.1.6.L150.B0', optimizeForLatency: true});
+  started = false;
+}
+function onmsg(u) {
+  const d = new DataView(u.buffer, u.byteOffset, u.byteLength), key = d.getUint32(4, true) & 1;
+  info = {n: d.getUint32(0, true), bg: d.getFloat32(8, true), venc: d.getFloat32(12, true), vpss: d.getFloat32(16, true), ui: d.getFloat32(20, true)};
+  bytes += u.byteLength;
+  if (dec.state === 'closed') mk();
+  if (!started && !key) return;
+  started = true;
+  dec.decode(new EncodedVideoChunk({type: key ? 'key' : 'delta', timestamp: info.n * 16667, data: u.subarray(24)}));
+}
+async function stream() {
+  for (;;) {
+    try {
+      mk();
+      const r = (await fetch('/stream', {cache: 'no-store'})).body.getReader();
+      let buf = new Uint8Array(0);
+      for (;;) {
+        const {value, done} = await r.read();
+        if (done) throw new Error('stream ended');
+        const nb = new Uint8Array(buf.length + value.length); nb.set(buf); nb.set(value, buf.length); buf = nb;
+        while (buf.length >= 4) {
+          const n = new DataView(buf.buffer, buf.byteOffset).getUint32(0, true);
+          if (buf.length < 4 + n) break;
+          onmsg(buf.slice(4, 4 + n)); buf = buf.subarray(4 + n);
+        }
+      }
+    } catch (e) { err = String(e); try { dec.close(); } catch (_) {} await new Promise(r => setTimeout(r, 1000)); }
+  }
+}
+// Input: lines of text, sent in batches.
+let q = [], sending = false;
+function push(l) { q.push(l); if (!sending) flush(); }
+async function flush() {
+  sending = true;
+  while (q.length) {
+    const body = q.join('\n'); q = [];
+    try { await fetch('/input', {method: 'POST', body, cache: 'no-store'}); } catch (e) { err = String(e); }
+  }
+  sending = false;
+}
+function pos(e) {
+  const r = cv.getBoundingClientRect();
+  return [Math.round((e.clientX - r.left) * cv.width / r.width), Math.round((e.clientY - r.top) * cv.height / r.height)];
+}
+let pendingMove = null;
+cv.addEventListener('mousemove', e => { const [x, y] = pos(e); if (!pendingMove) requestAnimationFrame(() => { if (pendingMove) push(pendingMove); pendingMove = null; }); pendingMove = `m ${x} ${y}`; });
+cv.addEventListener('mousedown', e => { kb.focus(); const [x, y] = pos(e); push(`d ${x} ${y} ${e.button}`); e.preventDefault(); });
+window.addEventListener('mouseup', e => { const [x, y] = pos(e); if (pendingMove) { push(pendingMove); pendingMove = null; } push(`u ${x} ${y} ${e.button}`); });
+cv.addEventListener('wheel', e => { const [x, y] = pos(e); push(`w ${x} ${y} ${Math.sign(e.deltaY)}`); e.preventDefault(); }, {passive: false});
+cv.addEventListener('contextmenu', e => e.preventDefault());
+// Keys go through a hidden textarea: keydown for keys, input for text that comes without a key (IME, insertText).
+const kb = document.createElement('textarea');
+kb.setAttribute('autocomplete', 'off'); kb.setAttribute('autocapitalize', 'off'); kb.spellcheck = false;
+kb.style.cssText = 'position:fixed;left:-1000px;top:0;width:10px;height:10px;opacity:0';
+document.body.appendChild(kb);
+// Text that arrives without a keydown of ours: insertText, dead keys, and IME results once composition ends.
+kb.addEventListener('input', e => { if (e.isComposing) return; if (kb.value) push(`p ${encodeURIComponent(kb.value)}`); kb.value = ''; });
+kb.addEventListener('compositionend', e => { const t = e.data || kb.value; if (t) push(`p ${encodeURIComponent(t)}`); kb.value = ''; });
+const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+kb.addEventListener('keydown', e => {
+  if (e.isComposing || e.key === 'Process' || e.key === 'Unidentified' || e.key === 'Dead') return;  // the input event carries the text
+  if (e.key === 'F5' || e.key === 'F12') return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') return;  // the paste event sends the text
+  let ctrl = e.ctrlKey, alt = e.altKey;
+  // AltGr (reported as Ctrl+Alt on Windows) and the Mac Option key type characters: send them as text.
+  const typed = e.key.length === 1 && (e.getModifierState('AltGraph') || (ctrl && alt) || (mac && alt && !ctrl && !e.metaKey));
+  if (typed) ctrl = alt = false;
+  const mods = (ctrl ? 1 : 0) | (alt ? 2 : 0) | (e.shiftKey ? 4 : 0) | (e.metaKey ? 8 : 0);
+  const text = e.key.length === 1 && !ctrl && !alt && !e.metaKey ? e.key : '';
+  // k MODS CODE KEY TEXT: CODE is the physical key, for Ctrl+letter in any layout.
+  push(`k ${mods} ${encodeURIComponent(e.code || '-')} ${encodeURIComponent(e.key)} ${encodeURIComponent(text)}`);
+  e.preventDefault();
+});
+kb.addEventListener('paste', e => { const t = e.clipboardData.getData('text'); if (t) push(`p ${encodeURIComponent(t)}`); e.preventDefault(); });
+if (!('VideoDecoder' in window)) st.textContent = 'WebCodecs is not available: open this page as https:// or http://localhost';
+else { stream(); kb.focus(); }
+setInterval(() => {
+  const t = performance.now(), dt = (t - last) / 1000;
+  st.textContent = `${(shown / dt).toFixed(0)} fps · ${(bytes * 8 / dt / 1e6).toFixed(1)} Mbit/s · TPU wallpaper ${info.bg?.toFixed(1)} ms · VPSS ${info.vpss?.toFixed(1)} ms · VENC ${info.venc?.toFixed(1)} ms · UI ${info.ui?.toFixed(1)} ms${err ? ' · ' + err : ''}`;
+  shown = 0; bytes = 0; last = t;
+}, 1000);
+</script>
+</html>

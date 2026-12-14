@@ -1,14 +1,19 @@
 --- a/Makefile
 +++ b/Makefile
-@@ -453,7 +453,7 @@
- CFLAGS		+=	-O0
- CPPFLAGS	+=	-DOPENSBI_DEBUG
- else
--CFLAGS		+=	-Os
-+CFLAGS		+=	-Oz
- endif
- 
- ifeq ($(UBSAN),y)
+@@ -523,5 +523,5 @@
+ compile_cc = $(CMD_PREFIX)mkdir -p `dirname $(1)`; \
+ 	     echo " CC        $(subst $(build_dir)/,,$(1))"; \
+-	     $(CC) $(CFLAGS) $(call dynamic_flags,$(1),$(2)) -c $(2) -o $(1)
++	     $(CC) $(CFLAGS) -flto=full $(call dynamic_flags,$(1),$(2)) -c $(2) -o $(1)
+ compile_as_dep = $(CMD_PREFIX)mkdir -p `dirname $(1)`; \
+ 	     echo " AS-DEP    $(subst $(build_dir)/,,$(1))"; \
+@@ -534,5 +534,5 @@
+ compile_elf = $(CMD_PREFIX)mkdir -p `dirname $(1)`; \
+ 	     echo " ELF       $(subst $(build_dir)/,,$(1))"; \
+-	     $(CC) $(CFLAGS) $(3) $(ELFFLAGS) -Wl,-T$(2) -o $(1)
++	     $(CC) $(CFLAGS) -flto=full -Wl,--lto-partitions=1 $(3) $(ELFFLAGS) -Wl,-T$(2) -o $(1)
+ compile_ar = $(CMD_PREFIX)mkdir -p `dirname $(1)`; \
+ 	     echo " AR        $(subst $(build_dir)/,,$(1))"; \
 --- a/lib/sbi/sbi_trap_ldst.c
 +++ b/lib/sbi/sbi_trap_ldst.c
 @@ -286,7 +286,7 @@

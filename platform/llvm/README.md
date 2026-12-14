@@ -57,6 +57,15 @@ cd "$NK_OUT/boardbuild/release/image"
 sha256sum -c SHA256SUMS
 ```
 
+## Boot firmware
+
+The C906 port builds OpenSBI with `-Os` and full LTO for C code. Assembly
+keeps its original flags. The manifest checks that the RX and RW regions
+still fit the 128 KiB and 64 KiB PMP allocations. Plain `-Os` with this
+Clang version needs a larger RX region. U-Boot uses `-O2` without LTO.
+The build checks that the appended device tree starts at `_end` and
+rejects RISC-V ALIGN relocations in kernel modules.
+
 ## What is checked
 
 * Verify platform source pins, bootstrap a musl sysroot with compiler-rt,

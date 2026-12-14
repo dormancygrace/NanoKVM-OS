@@ -685,13 +685,13 @@ void get_ethernet(const Call &call, http::Response &res)
 	});
 }
 
-void set_ethernet_forced(http::Response &out, const EthernetConfig &config, bool vlan)
+void set_ethernet_forced(http::Response &out, const EthernetConfig &config, bool vlan, bool link)
 {
-	std::vector<std::string> files{paths.ethernet_config, paths.ethernet_disabled, paths.ethernet_vlan};
+	std::vector<std::string> files = ethernet_trial_files();
 	auto err = without_trial([&]() -> Error {
 		FileSnapshot previous;
 		if (auto e = snapshot_files(files, previous)) return wrap("cannot record the current network settings", e);
-		Error e = write_ethernet(config, vlan);
+		Error e = write_ethernet(config, vlan, link);
 		if (!e) e = sync_files();
 		if (e) {
 			Error restore = restore_files(previous);
@@ -717,8 +717,8 @@ void set_ethernet_forced(http::Response &out, const EthernetConfig &config, bool
 		release_ethernet_apply();
 		release();
 	});
-	log::info("set ethernet config without trial: enabled={} mode={} address={} gateway={}", config.enabled, config.mode, config.address,
-	          config.gateway);
+	log::info("set ethernet config without trial: enabled={} mode={} address={} gateway={} link={}", config.enabled, config.mode,
+	          config.address, config.gateway, link ? config.link_mode : "unchanged");
 }
 
 void set_ethernet(const Call &call, http::Response &res)
@@ -729,15 +729,15 @@ void set_ethernet(const Call &call, http::Response &res)
 		// One Ethernet change at a time, until its interface restart is over: S30eth's stop and start share the DHCP
 		// and VLAN state.
 		if (!reserve_ethernet_apply()) return fail(out, -3, ethernet_applying_text);
-		if (r.force) return set_ethernet_forced(out, r.config, r.vlan);
+		if (r.force) return set_ethernet_forced(out, r.config, r.vlan, r.link);
 		// The change can cut the device off: it runs on trial.
 		Error err;
-		auto trial = begin_trial("ethernet", {paths.ethernet_config, paths.ethernet_disabled, paths.ethernet_vlan}, err);
+		auto trial = begin_trial("ethernet", ethernet_trial_files(), err);
 		if (!trial) {
 			release_ethernet_apply();
 			return fail(out, -3, err.text);
 		}
-		if (auto e = write_ethernet(r.config, r.vlan)) {
+		if (auto e = write_ethernet(r.config, r.vlan, r.link)) {
 			log::error("failed to write ethernet config: {}", e.text);
 			trial_abandon(trial);
 			release_ethernet_apply();
@@ -755,8 +755,8 @@ void set_ethernet(const Call &call, http::Response &res)
 			release_ethernet_apply();
 			release();
 		});
-		log::info("set ethernet config on trial: enabled={} mode={} address={} gateway={}", r.config.enabled, r.config.mode,
-		          r.config.address, r.config.gateway);
+		log::info("set ethernet config on trial: enabled={} mode={} address={} gateway={} link={}", r.config.enabled, r.config.mode,
+		          r.config.address, r.config.gateway, r.link ? r.config.link_mode : "unchanged");
 	});
 }
 

@@ -27,6 +27,7 @@
 
 - [Network changes on trial](NETWORK-TRIAL.md)
 - [Finding NanoKVMs on the network](DISCOVERY.md): the service every device announces, and the list of the others
+- [Ethernet link mode](ETHERNET-LINK.md): fixed speed and duplex for a switch that does not negotiate
 - [Ethernet interrupt coalescing](ETHERNET-RX-BATCHING.md)
 - [VPN profiles](VPN.md)
 - [Two-factor authentication](TWO-FACTOR.md)

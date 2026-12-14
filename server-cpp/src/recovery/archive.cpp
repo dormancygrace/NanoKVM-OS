@@ -42,7 +42,7 @@ const char *const settings_text = R"(
  etc/kvm/zeroclaw.json etc/kvm/pwd
  kvmapp/kvm/fps kvmapp/kvm/qlty kvmapp/kvm/res kvmapp/kvm/type
  kvmapp/kvm/transport kvmapp/kvm/mjpeg_chroma kvmapp/kvm/ap.pass
- boot/hostname.prefix boot/eth.mac boot/eth.disabled boot/eth.nodhcp boot/eth.vlan boot/hostname
+ boot/hostname.prefix boot/eth.mac boot/eth.disabled boot/eth.nodhcp boot/eth.vlan boot/eth.link boot/hostname
  boot/wifi.ssid boot/wifi.pass boot/wifi.disabled boot/resolv.conf
  boot/resolv.conf.manual.bak boot/sshd_config
  etc/kvm/cron/crontabs/root etc/kvm/cache/wol etc/hostname etc/hosts etc/timezone etc/localtime etc/chrony.conf etc/kvm/date-time.json
@@ -70,6 +70,9 @@ struct SettingsGroup {
 const std::vector<SettingsGroup> &groups()
 {
 	static const std::vector<SettingsGroup> list{
+		// A fixed Ethernet link mode; a backup from before it, or of a device on autonegotiation, leaves the device's
+		// as it is.
+		{"ethernet-link", {"boot/eth.link"}, {"boot/eth.link"}},
 		// The RTSP stream (on/off, port, password); a backup from before it leaves the device's as it is.
 		{"rtsp", {"etc/kvm/rtsp.json"}, {"etc/kvm/rtsp.json"}},
 		// The AI agent's model and key; a backup from before ZeroClaw leaves the device's as it is.

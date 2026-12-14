@@ -48,6 +48,10 @@ struct Paths {
 	std::string ethernet_carrier = "/sys/class/net/eth0/carrier";
 	std::string ethernet_flags = "/sys/class/net/eth0/flags";
 	std::string ethernet_vlan = "/boot/eth.vlan";
+	// The link mode: 100full, 100half, 10full or 10half; none for autonegotiation (S30eth sets it with ethtool).
+	std::string ethernet_link = "/boot/eth.link";
+	std::string ethernet_speed = "/sys/class/net/eth0/speed";
+	std::string ethernet_duplex = "/sys/class/net/eth0/duplex";
 	// dns.go
 	std::string dns_config_dir = "/etc/kvm/network";
 	std::string dns_mode_file = "/etc/kvm/network/dns.mode";
@@ -378,6 +382,11 @@ struct EthernetConfig {
 	std::string mode, interface, address, subnet_mask, gateway;
 	bool vlan_enabled = false;
 	long long vlan_id = 0;
+	// auto, or a fixed mode (100full, 100half, 10full, 10half).
+	std::string link_mode = "auto";
+	// The link as it runs: Mb/s and full or half; 0 and empty without a link.
+	long long link_speed = 0;
+	std::string link_duplex;
 	std::string current_address;
 };
 std::string ethernet_config_json(const EthernetConfig &c);
@@ -396,9 +405,14 @@ bool read_ethernet_carrier();
 bool read_ethernet_admin_up();
 Error read_ethernet_vlan(bool &enabled, long long &id);
 Error write_ethernet_vlan(bool enabled, long long id);
+bool valid_ethernet_link_mode(const std::string &mode);
+std::string read_ethernet_link_mode();
+Error write_ethernet_link_mode(const std::string &mode);
+// The files an Ethernet change writes, recorded for its trial.
+std::vector<std::string> ethernet_trial_files();
 Error write_ethernet_enabled(bool enabled);
 Error write_ethernet_config(const EthernetConfig &config);
-Error write_ethernet(const EthernetConfig &config, bool vlan);
+Error write_ethernet(const EthernetConfig &config, bool vlan, bool link);
 extern std::function<std::string(const std::string &)> ethernet_ipv4;
 extern std::function<Error()> restart_ethernet;
 
@@ -641,7 +655,7 @@ struct Decoded {
 
 struct EthernetRequest {
 	EthernetConfig config;
-	bool vlan = false;
+	bool vlan = false, link = false;
 	bool force = false;
 };
 Decoded<EthernetRequest> decode_set_ethernet(const RequestData &data);

@@ -26,7 +26,7 @@ The page that made the change looks for the device every two seconds. It asks `G
 
 ## How it is undone
 
-Before writing anything, the server records the previous contents of `/boot/eth.nodhcp`, `/boot/eth.disabled` and `/boot/eth.vlan` in `/boot/net-trial.json`, and syncs.
+Before writing anything, the server records the previous contents of `/boot/eth.nodhcp`, `/boot/eth.disabled`, `/boot/eth.vlan` and `/boot/eth.link` in `/boot/net-trial.json`, and syncs.
 
 The previous settings come back:
 - when the two minutes pass;
@@ -36,4 +36,4 @@ The previous settings come back:
 
 The record is written and synced before the rename, and removed only once the change is confirmed or the previous settings are back. A restore that fails keeps it for the next start. While one change waits for confirmation or is being undone, another network change is refused.
 
-On a restart the record only restores the three Ethernet files above. A record that cannot be read, or that names any other file, is moved to `net-trial.json.bad` and logged as an error. The unconfirmed change then stays in effect.
+On a restart the record only restores the four Ethernet files above. A record that cannot be read, or that names any other file, is moved to `net-trial.json.bad` and logged as an error. The unconfirmed change then stays in effect.

@@ -224,9 +224,9 @@ std::optional<TrialRecord> parse_trial_record(const std::string &data, std::stri
 
 bool trial_path_allowed(const std::string &path)
 {
-	if (path == paths.ethernet_config || path == paths.ethernet_disabled || path == paths.ethernet_vlan) return true;
-	auto files = wifi_ap_trial_files();
-	return std::find(files.begin(), files.end(), path) != files.end();
+	for (const auto &files : {ethernet_trial_files(), wifi_ap_trial_files()})
+		if (std::find(files.begin(), files.end(), path) != files.end()) return true;
+	return false;
 }
 
 Error snapshot_files(const std::vector<std::string> &list, FileSnapshot &out)

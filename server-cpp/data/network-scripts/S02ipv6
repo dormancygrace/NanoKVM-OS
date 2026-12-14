@@ -20,12 +20,19 @@
 #   S02ipv6 apply eth0=1 ...   apply the given setting (missing ones are off)
 #   S02ipv6 interface NAME     apply the saved configuration to one interface
 #   S02ipv6 down NAME          stop its client before an interface goes down
+#
+# The server sets NANOKVM_IPV6_STRICT=1 when it applies a change: an
+# additional address that cannot be set then fails the apply (and the server
+# applies the previous policy again, with NANOKVM_IPV6_RECOVER=1 as well).
+# Otherwise (boot, udev, S30eth/S30wifi) it is left out with a message, and
+# the rest of the policy is still applied.
 set -eu
 : "${NANOKVM_IPV6_CONF:=/etc/kvm/network/ipv6}"
 : "${NANOKVM_IPV6_SYSCTL:=/proc/sys/net/ipv6/conf}"
 : "${NANOKVM_IPV6_RUN:=/run}"
 : "${NANOKVM_DHCPV6:=/usr/libexec/nanokvm/dhcpv6}"
 : "${NANOKVM_IP:=ip}"
+: "${NANOKVM_IPV6_STRICT:=0}" "${NANOKVM_IPV6_RECOVER:=0}"
 
 parse() {
     eth0=0 wlan0=0 eth0_address='' eth0_gateway='' wlan0_address='' wlan0_gateway=''
@@ -206,12 +213,15 @@ lease_left() {
     echo "$lease_rest"
 }
 
-# The extra address last handed back to its lease: applying the policy with
-# it again (the server's rollback after a failed change) may take it back.
+# The extra address handed back to its lease by the change being applied, for
+# the server's recovery from that change only: a recovery run (RECOVER=1) may
+# take exactly that address back from the lease. Every other run starts by
+# forgetting it, and the server removes it once the change is done.
 handed_record() { echo "$NANOKVM_IPV6_RUN/ipv6-extra.$1.handed"; }
 
-# Takes the extra address ADDR/LEN off IFACE and hands it back to a lease of
-# it that is still valid; fails when the lease could not get it back.
+# Takes the extra address ADDR/LEN off IFACE, whose DHCPv6 client keeps
+# running, and hands it back to a lease of it that is still valid; fails when
+# the lease could not get it back.
 remove_extra() {
     "$NANOKVM_IP" -6 addr del "$2" dev "$1" 2>/dev/null || true
     rest=$(lease_left "$1" "$2") || return 0
@@ -219,15 +229,24 @@ remove_extra() {
     "$NANOKVM_IP" -6 addr replace "${2%/*}/128" dev "$1" valid_lft "$rest" preferred_lft "$rest"
 }
 
+# The extra address off, with IPv6 off or static: the DHCPv6 client stops
+# right after (its lease goes with it), or IPv6 is already disabled on the
+# interface. Nothing is handed back, and nothing can fail.
 extra_off() {
     extra_file=$(extra_record "$1")
     if [ -f "$extra_file" ]; then
         read -r old_extra < "$extra_file" || true
         rm -f "$extra_file"
-        if [ -n "${old_extra:-}" ]; then remove_extra "$1" "$old_extra" || return 1; fi
+        if [ -n "${old_extra:-}" ]; then
+            "$NANOKVM_IP" -6 addr del "$old_extra" dev "$1" 2>/dev/null || true
+        fi
     fi
+    rm -f "$(handed_record "$1")"
 }
 
+# The extra address of the policy, with the DHCPv6 client running. Fails,
+# changing nothing, when the address is already on the interface and was not
+# added here.
 extra_on() {
     extra=$(extra_of "$1")
     extra_file=$(extra_record "$1")
@@ -245,13 +264,15 @@ extra_on() {
     fi
     # Checked before anything changes, so that a refused change leaves the
     # previous address as it was. An address the interface has already (a
-    # DHCPv6 lease, SLAAC, set by hand) is not taken over, except the one
-    # handed back to its lease by the previous change.
+    # DHCPv6 lease, SLAAC, set by hand) is not taken over, except in the
+    # server's recovery: the very address the failed change handed back.
     take_lease=0
     if [ -n "$extra" ] && [ "$same_ip" = 0 ] && on_link "$1" "$extra"; then
         handed='' handed_file=$(handed_record "$1")
-        if [ -f "$handed_file" ]; then read -r handed < "$handed_file" || true; fi
-        if [ -n "$handed" ] && [ "$(ip6_full "$handed")" = "$(ip6_full "$extra")" ] && lease_left "$1" "$extra" > /dev/null; then
+        if [ "$NANOKVM_IPV6_RECOVER" = 1 ] && [ -f "$handed_file" ]; then
+            read -r handed < "$handed_file" || true
+        fi
+        if [ -n "$handed" ] && [ "$handed" = "$extra" ] && lease_left "$1" "$extra" > /dev/null; then
             take_lease=1
         else
             echo "IPv6 address ${extra%/*} is already on $1" >&2
@@ -272,8 +293,8 @@ extra_on() {
     # dropped; dropped again when the address could not be added.
     printf '%s\n' "$extra" > "$extra_file"
     if [ "$take_lease" = 1 ]; then
-        "$NANOKVM_IP" -6 addr del "${extra%/*}/128" dev "$1" 2>/dev/null || true
         rm -f "$(handed_record "$1")"
+        "$NANOKVM_IP" -6 addr del "${extra%/*}/128" dev "$1" 2>/dev/null || true
     fi
     if ! "$NANOKVM_IP" -6 addr add "$extra" dev "$1"; then
         rm -f "$extra_file"
@@ -295,12 +316,14 @@ apply_interface() {
                     # After autoconf: turning SLAAC back on restarts IPv6 on
                     # the interface, which takes its addresses off.
                     autoconf "$1" 1
-                    extra_on "$1"
+                    if ! extra_on "$1"; then
+                        [ "$NANOKVM_IPV6_STRICT" = 1 ] && return 1
+                        echo "IPv6: the additional address of $1 is left out" >&2
+                    fi
                     "$NANOKVM_DHCPV6" start "$1" || true
                     ;;
                 static)
-                    # Before the client stops, which takes a lease's address
-                    # off, and before static_on, which may set the same one.
+                    # Before static_on, which may set the same address.
                     extra_off "$1"
                     "$NANOKVM_DHCPV6" stop "$1" || true
                     autoconf "$1" 0
@@ -317,12 +340,18 @@ apply_interface() {
     esac
 }
 
+# A hand-back is for the recovery from the change that made it only.
+forget_handed() {
+    [ "$NANOKVM_IPV6_RECOVER" = 1 ] || rm -f "$NANOKVM_IPV6_RUN/ipv6-extra.eth0.handed" "$NANOKVM_IPV6_RUN/ipv6-extra.wlan0.handed"
+}
+
 case "${1:-start}" in
-    start|restart) saved ;;
-    apply) shift; parse "$@" ;;
+    start|restart) saved; forget_handed ;;
+    apply) shift; parse "$@"; forget_handed ;;
     interface)
         name=${2:?Missing interface}
         saved
+        forget_handed
         [ -d "$NANOKVM_IPV6_SYSCTL" ] || exit 0
         apply_interface "$name"
         exit 0

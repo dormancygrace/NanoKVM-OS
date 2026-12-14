@@ -471,7 +471,9 @@ bool ipv6_policy_any(const IPv6Policy &p);
 std::vector<std::string> ipv6_policy_words(const IPv6Policy &p);
 Error read_ipv6_policy(IPv6Policy &out);
 Error write_ipv6_policy(const IPv6Policy &p);
-Error apply_ipv6(const IPv6Policy &p);
+// strict: a change asked for by the administrator, whose additional address must be set (the script fails otherwise);
+// recover: applying the previous policy after that change failed.
+Error apply_ipv6(const IPv6Policy &p, bool strict = false, bool recover = false);
 // done, err
 std::pair<bool, Error> apply_ipv6_off();
 Error initialize_ipv6_policy();

@@ -181,7 +181,7 @@ Error read_ipv6_policy(IPv6Policy &out)
 	return {};
 }
 
-Error apply_ipv6(const IPv6Policy &p)
+Error apply_ipv6(const IPv6Policy &p, bool strict, bool recover)
 {
 	std::string name;
 	int fd = create_temp(paths.temp_dir, "nanokvm-ipv6-", name);
@@ -193,7 +193,9 @@ Error apply_ipv6(const IPv6Policy &p)
 		options.timeout = std::chrono::seconds(5);
 		options.combined = true;
 		options.input = std::string(ipv6_boot_script_text);
-		options.env = {"NANOKVM_IPV6_SYSCTL=" + paths.ipv6_sysctl_root, "NANOKVM_IPV6_CONF=" + name};
+		options.env = {"NANOKVM_IPV6_SYSCTL=" + paths.ipv6_sysctl_root, "NANOKVM_IPV6_CONF=" + name,
+		               "NANOKVM_IPV6_STRICT=" + std::string(strict ? "1" : "0"),
+		               "NANOKVM_IPV6_RECOVER=" + std::string(recover ? "1" : "0")};
 		auto r = run(unprotected("/bin/sh", {"-s", "--", "start"}), options);
 		if (!r.ok()) err = make_error("apply IPv6: " + r.error + ": " + trim_space(r.out));
 	}
@@ -416,12 +418,21 @@ std::pair<int, std::string> set_ipv6(const IPv6Request &req)
 	Refusal refusal{0, ""};
 	auto next = ipv6_next_policy(req, previous, refusal);
 	if (!next) return {refusal.code, refusal.msg};
-	Error err = apply_ipv6(*next);
+	// An additional address handed back to its DHCPv6 lease by this change may be taken back by the recovery from
+	// this change only (S02ipv6).
+	auto forget_handed = [] {
+		for (const auto &name : ipv6_interfaces) ::unlink(path_join(paths.ipv6_run_dir, "ipv6-extra." + name + ".handed").c_str());
+	};
+	forget_handed();
+	Error err = apply_ipv6(*next, true);
 	if (!err) err = write_ipv6_policy(*next);
 	if (err) {
-		if (apply_ipv6(previous)) return {-2, "IPv6 update and recovery failed"};
+		bool recovered = !apply_ipv6(previous, true, true);
+		forget_handed();
+		if (!recovered) return {-2, "IPv6 update and recovery failed"};
 		return {-2, "failed to apply IPv6 configuration"};
 	}
+	forget_handed();
 	return {0, "success"};
 }
 

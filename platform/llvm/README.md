@@ -1,0 +1,87 @@
+# LLVM development image for NanoKVM
+
+Run `bash platform/llvm/build` from a clean checkout on Linux x86-64. The
+builder takes a new output directory and produces an SD image with development
+keys. It never installs anything on a device. Keep the output separate from
+release builds and component caches. The normal release workflow is unchanged.
+
+## Inputs
+
+Use the platform Linux build prerequisites, CMake, Ninja, strace with seccomp
+support, QEMU user emulation (thead-c906), depmod, patchelf, unzip, the host
+libuuid shared library and the Alpine packaging prerequisites. Enable the same
+user namespace and binfmt support used by the platform image builder.
+
+The two archives in the LLVM release must match. Build the C906 tools from
+[nanokvm-llvm](https://github.com/dormancygrace/nanokvm-llvm/tree/c4be72a6fae2f57db80982ab2e26947f1af9f64e)
+at that revision. In the example, `LLVM_REPO` names that checkout and
+`WORK` is an absolute scratch directory outside the source tree. Use paths
+without spaces. Start from the NanoKVM OS repository.
+
+```bash
+export NK_DOWNLOADS="$WORK/cache/downloads"
+export NK_GIT_DOWNLOADS="$WORK/downloads"
+export LLVM_ROOT="$WORK/compiler/LLVM-23.1.7-Linux-X64"
+export C906_ROOT="$WORK/c906/tool"
+export NK_OUT="$WORK/llvm-image"
+
+bash "$LLVM_REPO/build/fetch" "$WORK/compiler"
+mkdir -p "$NK_DOWNLOADS"
+cp -n "$WORK/compiler/llvm-project-23.1.7.src.tar.xz" "$NK_DOWNLOADS/"
+bash "$LLVM_REPO/build/build" "$LLVM_ROOT" "$NK_DOWNLOADS/llvm-project-23.1.7.src.tar.xz" "$WORK/c906"
+bash "$LLVM_REPO/build/check" "$C906_ROOT"
+bash platform/build.sh -o "$WORK" fetch
+```
+
+Populate the archive cache before building. The existing platform download
+cache can be used directly. Required paths under `NK_DOWNLOADS` are
+
+```text
+llvm-project-23.1.7.src.tar.xz
+buildroot-2026.11.tar.xz
+busybox-1.38.0.tar.bz2
+musl-1.2.6.tar.gz
+opus-1.6.1.tar.gz
+buildroot/musl-compat-headers/queue.h
+buildroot/f2fs-tools/f2fs-tools-1.16.0.tar.gz
+buildroot/util-linux/util-linux-2.42.3.tar.xz
+```
+
+The builder extracts compatibility headers and package patches from Buildroot.
+No Buildroot compiler or target sysroot is required. Web and Alpine package
+managers still use their normal repositories and caches.
+
+```bash
+bash platform/llvm/build
+cd "$NK_OUT/boardbuild/release/image"
+sha256sum -c SHA256SUMS
+```
+
+## What is checked
+
+* Verify platform source pins, bootstrap a musl sysroot with compiler-rt,
+  libc++, libc++abi and libunwind, and use Clang, its assembler and LLD.
+* Compare the kernel configuration with the reviewed Clang delta, check
+  module dependencies, verify FIP and build all five FIT variants.
+* Trace build stages through payload assembly. Reject successful launches
+  of GCC, G++, generic compiler wrappers, GNU as and plain ld. Check the
+  RISC-V payload ELFs for unwanted shared compiler runtimes. Read
+  `tool-audit.txt`, `elf-audit.txt` and `toolchain.sha256` in `NK_OUT`.
+* Package with abuild in a separate user namespace. Verify the builder's
+  installed package list, the server loader dependencies under QEMU, image
+  hashes and ZIP integrity. The host, prebuilt firmware and third-party
+  Alpine packages are outside the compiler audit. Alpine NUT pulls in
+  libstdc++ and libgcc for UPS support.
+
+The first port tracks the stock r9 configuration. GCC profiles cannot be
+reused. This build has no kernel LTO or PGO. The Clang path uses scalar
+OCR sampling and argmax, the server's portable code paths and OpenSSL's
+standard ML-KEM implementation. Hardware qualification and new profiles are
+required before changing the release workflow.
+
+For namespace-owned output, run the following from the repository before
+discarding the build directory.
+
+```bash
+bash platform/build.sh -d -o "$NK_OUT/boardbuild" clean
+```

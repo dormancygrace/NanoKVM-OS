@@ -14,7 +14,8 @@ const looksLikeAddress = (value: string) => /^[0-9a-f:.]+$/i.test(value.trim());
 
 /*
  * IPv6 of one interface (Ethernet or Wi-Fi), configured as IPv4 is:
- * automatically (SLAAC from router advertisements and DHCPv6) or with a
+ * automatically (SLAAC from router advertisements and DHCPv6, optionally with
+ * one fixed address beside them, such as a unique local one) or with a
  * static address. Other interfaces, such as the USB network and VPNs, have
  * IPv6 when either of the two has it.
  */
@@ -24,8 +25,13 @@ export const IPv6 = ({ name }: { name: IPv6Interface['name'] }) => {
   const [status, setStatus] = useState<IPv6Status | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  // The static address being edited, until it is saved.
-  const [draft, setDraft] = useState<{ mode: IPv6Mode; address: string; gateway: string }>();
+  // The addresses being edited, until they are saved.
+  const [draft, setDraft] = useState<{
+    mode: IPv6Mode;
+    address: string;
+    gateway: string;
+    extra: string;
+  }>();
 
   const refresh = useCallback(async () => {
     try {
@@ -68,18 +74,23 @@ export const IPv6 = ({ name }: { name: IPv6Interface['name'] }) => {
   const saved = {
     mode: (iface?.mode || 'dhcpv6') as IPv6Mode,
     address: iface?.address ?? '',
-    gateway: iface?.gateway ?? ''
+    gateway: iface?.gateway ?? '',
+    extra: iface?.extra ?? ''
   };
+  // An older server keeps no extra address.
+  const extraSupported = iface?.extra !== undefined;
   const shown = draft ?? saved;
   const dirty =
     !!draft &&
     (draft.mode !== saved.mode ||
       draft.address.trim() !== saved.address ||
-      draft.gateway.trim() !== saved.gateway);
+      draft.gateway.trim() !== saved.gateway ||
+      draft.extra.trim() !== saved.extra);
   const invalid =
-    shown.mode === 'static' &&
-    (!looksLikePrefix(shown.address) ||
-      (!!shown.gateway.trim() && !looksLikeAddress(shown.gateway)));
+    shown.mode === 'static'
+      ? !looksLikePrefix(shown.address) ||
+        (!!shown.gateway.trim() && !looksLikeAddress(shown.gateway))
+      : !!shown.extra.trim() && !looksLikePrefix(shown.extra);
   const addresses = status?.addresses.filter((address) => address.interface === name) ?? [];
   const id = `ipv6-${name}`;
 
@@ -160,6 +171,39 @@ export const IPv6 = ({ name }: { name: IPv6Interface['name'] }) => {
                         address: shown.address.trim(),
                         gateway: shown.gateway.trim()
                       })
+                    }
+                  >
+                    {tr('save')}
+                  </Button>
+                  <Button disabled={saving} onClick={() => setDraft(undefined)}>
+                    {tr('cancel')}
+                  </Button>
+                </div>
+              )}
+            </Panel>
+          )}
+          {shown.mode === 'dhcpv6' && extraSupported && (
+            <Panel className="space-y-3">
+              <Input
+                disabled={saving}
+                value={shown.extra}
+                status={shown.extra && invalid ? 'error' : undefined}
+                placeholder={tr('extraPlaceholder')}
+                addonBefore={tr('extra')}
+                onChange={(event) => setDraft({ ...shown, extra: event.target.value })}
+              />
+              <div className="text-fg-muted text-xs">{tr('extraDescription')}</div>
+              {invalid && shown.extra && (
+                <div className="text-danger text-xs">{tr('extraInvalid')}</div>
+              )}
+              {dirty && (
+                <div className="flex gap-2">
+                  <Button
+                    type="primary"
+                    loading={saving}
+                    disabled={invalid}
+                    onClick={() =>
+                      void apply({ enabled: true, mode: 'dhcpv6', extra: shown.extra.trim() })
                     }
                   >
                     {tr('save')}

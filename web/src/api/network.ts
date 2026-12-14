@@ -211,6 +211,9 @@ export type IPv6Interface = {
   // The static address with its prefix length, and the optional gateway.
   address: string;
   gateway: string;
+  // DHCPv6 mode: one more fixed address with its prefix length, such as a
+  // unique local one, beside the automatic ones. Missing on an older server.
+  extra?: string;
   active: boolean;
   present: boolean;
 };
@@ -236,7 +239,13 @@ export function getIPv6() {
 
 export function setIPv6(
   iface: IPv6Interface['name'],
-  setting: { enabled: boolean; mode?: IPv6Mode; address?: string; gateway?: string }
+  setting: {
+    enabled: boolean;
+    mode?: IPv6Mode;
+    address?: string;
+    gateway?: string;
+    extra?: string;
+  }
 ) {
   return http.post<null>('/api/network/ipv6', { ...setting, interface: iface });
 }

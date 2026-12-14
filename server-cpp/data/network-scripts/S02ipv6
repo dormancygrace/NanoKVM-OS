@@ -7,11 +7,14 @@
 # As for IPv4, Ethernet or Wi-Fi with IPv6 is configured automatically (1:
 # SLAAC from router advertisements, which also give the default route, and
 # DHCPv6, whose client runs meanwhile) or statically (static: an address
-# with its prefix length and an optional gateway).
+# with its prefix length and an optional gateway). Configured automatically,
+# it can also have one fixed address of its own beside those (extra: an
+# address with its prefix length, such as a unique local one, no gateway).
 #
 # The configuration file holds lines such as "eth0=1", "wlan0=static",
-# "wlan0.address=2001:db8::10/64" and "wlan0.gateway=2001:db8::1"; an older
-# "1" or "0" means both interfaces. A missing file means IPv6 is off.
+# "wlan0.address=2001:db8::10/64", "wlan0.gateway=2001:db8::1" and
+# "eth0.extra=fd00::10/64"; an older "1" or "0" means both interfaces. A
+# missing file means IPv6 is off.
 #
 #   S02ipv6 [start]            apply the saved configuration
 #   S02ipv6 apply eth0=1 ...   apply the given setting (missing ones are off)
@@ -26,6 +29,7 @@ set -eu
 
 parse() {
     eth0=0 wlan0=0 eth0_address='' eth0_gateway='' wlan0_address='' wlan0_gateway=''
+    eth0_extra='' wlan0_extra=''
     for item in "$@"; do
         case "$item" in
             0|1) eth0=$item wlan0=$item ;;
@@ -35,6 +39,8 @@ parse() {
             eth0.gateway=*) eth0_gateway=${item#*=} ;;
             wlan0.address=*) wlan0_address=${item#*=} ;;
             wlan0.gateway=*) wlan0_gateway=${item#*=} ;;
+            eth0.extra=*) eth0_extra=${item#*=} ;;
+            wlan0.extra=*) wlan0_extra=${item#*=} ;;
             '') ;;
             *) echo "Invalid IPv6 configuration: $item" >&2; exit 1 ;;
         esac
@@ -51,7 +57,7 @@ saved() {
 }
 
 # The setting of a managed interface: 0, 1 or static; its static address
-# and gateway.
+# and gateway; its extra address.
 setting() {
     case "$1" in eth0) echo "$eth0" ;; wlan0) echo "$wlan0" ;; esac
 }
@@ -60,6 +66,9 @@ address_of() {
 }
 gateway_of() {
     case "$1" in eth0) echo "$eth0_gateway" ;; wlan0) echo "$wlan0_gateway" ;; esac
+}
+extra_of() {
+    case "$1" in eth0) echo "$eth0_extra" ;; wlan0) echo "$wlan0_extra" ;; esac
 }
 
 # disable_ipv6 value for an interface: its own setting, or "any" for others.
@@ -148,6 +157,39 @@ static_on() {
     printf '%s %s\n' "$address" "$gateway" > "$record_file"
 }
 
+# The extra address beside the automatic ones, kept in /run as the static
+# one is. It does not outlive the interface going down: S30eth and S30wifi
+# apply the policy to the interface again when they bring it up.
+extra_record() { echo "$NANOKVM_IPV6_RUN/ipv6-extra.$1"; }
+
+extra_off() {
+    extra_file=$(extra_record "$1")
+    if [ -f "$extra_file" ]; then
+        read -r old_extra < "$extra_file" || true
+        if [ -n "${old_extra:-}" ]; then
+            "$NANOKVM_IP" -6 addr del "$old_extra" dev "$1" 2>/dev/null || true
+        fi
+        rm -f "$extra_file"
+    fi
+}
+
+extra_on() {
+    extra=$(extra_of "$1")
+    extra_file=$(extra_record "$1")
+    old_extra=''
+    if [ -f "$extra_file" ]; then
+        read -r old_extra < "$extra_file" || true
+    fi
+    if [ -n "$old_extra" ] && [ "$old_extra" != "$extra" ]; then
+        "$NANOKVM_IP" -6 addr del "$old_extra" dev "$1" 2>/dev/null || true
+    fi
+    [ -n "$extra" ] || { rm -f "$extra_file"; return 0; }
+    # Recorded before it is added, so that applying the previous policy after
+    # a failure can take it off again.
+    printf '%s\n' "$extra" > "$extra_file"
+    "$NANOKVM_IP" -6 addr replace "$extra" dev "$1"
+}
+
 apply_interface() {
     set_value "$1" "$(wanted "$1")"
     case "$1" in
@@ -157,17 +199,23 @@ apply_interface() {
             case "$(setting "$1")" in
                 1)
                     static_off "$1"
+                    # After autoconf: turning SLAAC back on restarts IPv6 on
+                    # the interface, which takes its addresses off.
                     autoconf "$1" 1
+                    extra_on "$1"
                     "$NANOKVM_DHCPV6" start "$1" || true
                     ;;
                 static)
                     "$NANOKVM_DHCPV6" stop "$1" || true
                     autoconf "$1" 0
+                    # Before static_on, which may set the same address.
+                    extra_off "$1"
                     static_on "$1"
                     ;;
                 *)
                     "$NANOKVM_DHCPV6" stop "$1" || true
                     static_off "$1"
+                    extra_off "$1"
                     autoconf "$1" 1
                     ;;
             esac

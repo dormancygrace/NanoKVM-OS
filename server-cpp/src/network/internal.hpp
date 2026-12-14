@@ -460,7 +460,8 @@ Error ensure_dhcp_integration_error();
 // --- IPv6 (ipv6.go) -------------------------------------------------------------------------------------------------
 
 struct IPv6Setting {
-	std::string mode, address, gateway;
+	// address and gateway: the static configuration; extra: one more fixed address beside the automatic ones.
+	std::string mode, address, gateway, extra;
 	Error normalized(IPv6Setting &out) const;
 };
 using IPv6Policy = std::map<std::string, IPv6Setting>;
@@ -663,7 +664,7 @@ Decoded<std::pair<std::string, std::vector<std::string>>> decode_set_dns(const R
 struct IPv6Request {
 	bool enabled = false;
 	std::string interface, mode;
-	std::optional<std::string> address, gateway;
+	std::optional<std::string> address, gateway, extra;
 };
 Decoded<IPv6Request> decode_set_ipv6(const RequestData &data);
 Decoded<std::string> decode_set_gateway_preference(const RequestData &data);

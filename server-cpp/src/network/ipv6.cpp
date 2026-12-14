@@ -1,6 +1,7 @@
 // IPv6 per interface, as the Go server's service/network/ipv6.go: /etc/kvm/network/ipv6 ("eth0=static
-// eth0.address=2001:db8::10/64 eth0.gateway=2001:db8::1 wlan0=1"), applied by the embedded S02ipv6 script, which is
-// also installed as /etc/init.d/S02ipv6 for the next boot.
+// eth0.address=2001:db8::10/64 eth0.gateway=2001:db8::1 wlan0=1 wlan0.extra=fd00::10/64"), applied by the embedded S02ipv6
+// script, which is also installed as /etc/init.d/S02ipv6 for the next boot. extra is a fixed address beside the automatic
+// ones (DHCPv6 mode only).
 
 #include "network/internal.hpp"
 #include "network/network.hpp"
@@ -63,22 +64,38 @@ Error write_fd(int fd, const std::string &data, const std::string &name)
 
 } // namespace
 
+namespace {
+
+// An interface address with its prefix length, host bits kept: 2001:db8::10/64 stays itself, not 2001:db8::/64.
+std::optional<std::string> interface_prefix(const std::string &text)
+{
+	auto prefix = parse_prefix(text);
+	if (!prefix || !prefix->addr.is6() || prefix->addr.is4in6() || !prefix->addr.zone.empty() || prefix->addr.unspecified() ||
+	    prefix->addr.multicast() || prefix->addr.loopback())
+		return std::nullopt;
+	return prefix->str();
+}
+
+} // namespace
+
 Error IPv6Setting::normalized(IPv6Setting &out) const
 {
 	out = *this;
 	if (!address.empty()) {
-		auto prefix = parse_prefix(address);
-		if (!prefix || !prefix->addr.is6() || prefix->addr.is4in6() || !prefix->addr.zone.empty() || prefix->addr.unspecified() ||
-		    prefix->addr.multicast() || prefix->addr.loopback())
-			return make_error("invalid IPv6 address");
-		// Keeps the host bits: 2001:db8::10/64 stays itself, not 2001:db8::/64.
-		out.address = prefix->str();
+		auto prefix = interface_prefix(address);
+		if (!prefix) return make_error("invalid IPv6 address");
+		out.address = *prefix;
 	}
 	if (!gateway.empty()) {
 		auto gw = parse_addr(gateway);
 		if (!gw || !gw->is6() || gw->is4in6() || !gw->zone.empty() || gw->unspecified() || gw->multicast() || gw->loopback())
 			return make_error("invalid IPv6 gateway");
 		out.gateway = gw->str();
+	}
+	if (!extra.empty()) {
+		auto prefix = interface_prefix(extra);
+		if (!prefix) return make_error("invalid additional IPv6 address");
+		out.extra = *prefix;
 	}
 	if (mode == "static" && out.address.empty()) return make_error("static IPv6 needs an address");
 	return {};
@@ -114,6 +131,8 @@ std::optional<IPv6Policy> parse_ipv6_policy(const std::string &text)
 			setting.address = value;
 		} else if (attribute == "gateway") {
 			setting.gateway = value;
+		} else if (attribute == "extra") {
+			setting.extra = value;
 		} else {
 			return std::nullopt;
 		}
@@ -143,6 +162,7 @@ std::vector<std::string> ipv6_policy_words(const IPv6Policy &p)
 		words.push_back(name + "=" + value);
 		if (!setting.address.empty()) words.push_back(name + ".address=" + setting.address);
 		if (!setting.gateway.empty()) words.push_back(name + ".gateway=" + setting.gateway);
+		if (!setting.extra.empty()) words.push_back(name + ".extra=" + setting.extra);
 	}
 	return words;
 }
@@ -198,7 +218,8 @@ Error write_ipv6_policy(const IPv6Policy &p)
 std::pair<bool, Error> apply_ipv6_off()
 {
 	for (const auto &name : ipv6_interfaces) {
-		for (const auto &file : {"udhcpc6." + name + ".pid", "udhcpc6." + name + ".addr", "ipv6-static." + name}) {
+		for (const auto &file : {"udhcpc6." + name + ".pid", "udhcpc6." + name + ".addr", "ipv6-static." + name,
+		                              "ipv6-extra." + name}) {
 			// A stopped client can leave its address and DNS without a PID.
 			if (!lstat_path(path_join(paths.ipv6_run_dir, file)).not_exist()) return {false, {}};
 		}
@@ -255,6 +276,7 @@ std::string ipv6_source(const std::string &iface, const Addr &ip)
 	if (!managed(iface) || ip.link_local_unicast()) return "";
 	if (auto dhcp = recorded_ipv6("udhcpc6." + iface + ".addr"); dhcp && *dhcp == ip) return "dhcpv6";
 	if (auto fixed = recorded_ipv6("ipv6-static." + iface); fixed && *fixed == ip) return "static";
+	if (auto extra = recorded_ipv6("ipv6-extra." + iface); extra && *extra == ip) return "static";
 	return "slaac";
 }
 
@@ -280,7 +302,7 @@ Error ipv6_status_json(std::string &out)
 		if (auto it = policy.find(name); it != policy.end()) setting = it->second;
 		if (!ifaces.empty()) ifaces += ",";
 		ifaces += "{\"name\":" + quote(name) + ",\"enabled\":" + b(!setting.mode.empty()) + ",\"mode\":" + quote(setting.mode) +
-		          ",\"address\":" + quote(setting.address) + ",\"gateway\":" + quote(setting.gateway) +
+		          ",\"address\":" + quote(setting.address) + ",\"gateway\":" + quote(setting.gateway) + ",\"extra\":" + quote(setting.extra) +
 		          ",\"active\":" + b(state && trim_space(*state) == "0") + ",\"present\":" + b(state.has_value()) + "}";
 	}
 	Error e;
@@ -341,13 +363,15 @@ Decoded<IPv6Request> decode_set_ipv6(const RequestData &data)
 		if (b.str("address", "Address", value)) r.address = value;
 		value.clear();
 		if (b.str("gateway", "Gateway", value)) r.gateway = value;
+		value.clear();
+		if (b.str("extra", "Extra", value)) r.extra = value;
 	}
 	if (!b.ok() || !has_enabled) {
 		d.refusal = {-1, "invalid arguments"};
 		return d;
 	}
 	if ((!r.interface.empty() && !managed(r.interface)) || (!r.mode.empty() && r.mode != "dhcpv6" && r.mode != "static") ||
-	    (r.interface.empty() && (!r.mode.empty() || r.address || r.gateway))) {
+	    (r.interface.empty() && (!r.mode.empty() || r.address || r.gateway || r.extra))) {
 		d.refusal = {-1, "invalid arguments"};
 		return d;
 	}
@@ -365,6 +389,7 @@ std::optional<IPv6Policy> ipv6_next_policy(const IPv6Request &req, const IPv6Pol
 		if (req.interface.empty() || req.interface == name) {
 			if (req.address) setting.address = trim_space(*req.address);
 			if (req.gateway) setting.gateway = trim_space(*req.gateway);
+			if (req.extra) setting.extra = trim_space(*req.extra);
 			if (!req.enabled) setting.mode = "";
 			else if (!req.mode.empty()) setting.mode = req.mode;
 			else if (setting.mode.empty()) setting.mode = "dhcpv6";

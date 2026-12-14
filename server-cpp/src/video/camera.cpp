@@ -425,10 +425,17 @@ struct Capture {
 // What the viewers of a capture get: H.264 over WebRTC (the camera's own or the chain's), or MJPEG pictures.
 bool sends_h264(const Capture &c) { return c.chain || c.format.codec == "h264"; }
 
+// Serialize view changes with restoring controls and stopping capture. A queued
+// vendor write must check the streaming node when it runs on the pool thread.
+std::mutex view_control_mutex;
+std::string streaming_node;  // under view_control_mutex
+
 void close_capture(Capture &c)
 {
 	if (c.fd >= 0) {
 		int type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+		std::lock_guard lock(view_control_mutex);
+		streaming_node.clear();
 		xioctl(c.fd, VIDIOC_STREAMOFF, &type);
 	}
 	for (auto &b : c.buffers)
@@ -437,9 +444,6 @@ void close_capture(Capture &c)
 	if (c.fd >= 0) ::close(c.fd);
 	c.fd = -1;
 }
-
-// A control write from the camera page must not interleave with reading and restoring the same control.
-std::mutex view_control_mutex;
 
 // A camera can frame the picture its own way at every stream start while it reports zoom, pan and tilt at their
 // defaults: the Anker C200 applies the field of view kept in the camera (camera_vendor.cpp). That framing is the
@@ -535,6 +539,8 @@ Capture open_capture(const std::string &node, Format want, bool chain)
 	int type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
 	if (xioctl(c.fd, VIDIOC_STREAMON, &type) < 0) return fail("VIDIOC_STREAMON");
 	reapply_view(c.fd);
+	std::lock_guard lock(view_control_mutex);
+	streaming_node = node;
 	return c;
 }
 
@@ -2037,9 +2043,7 @@ void add_routes(http::Router &router)
 		}
 		if (!p || !ok || !id || !value || *id <= 0 || *id > UINT32_MAX || *value < INT32_MIN || *value > INT32_MAX)
 			return api::err(res, -1, "invalid control");
-		// Whether the camera streams now: some vendor settings are taken only then.
-		bool streaming = engine.capture.has_value() && !engine.closing;
-		http::defer(req, res, [id = static_cast<std::uint32_t>(*id), value = static_cast<std::int32_t>(*value), streaming](http::Response &out) {
+		http::defer(req, res, [id = static_cast<std::uint32_t>(*id), value = static_cast<std::int32_t>(*value)](http::Response &out) {
 			auto device = find_device();
 			if (!device) return api::err(out, -2, "no camera");
 			int fd = ::open(device->node.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
@@ -2054,7 +2058,7 @@ void add_routes(http::Router &router)
 				std::string why;
 				{
 					std::lock_guard lock(view_control_mutex);
-					why = vendor::set(fd, device->usb, id, value, streaming);
+					why = vendor::set(fd, device->usb, id, value, streaming_node == device->node);
 				}
 				::close(fd);
 				if (!why.empty()) return api::err(out, -3, why);

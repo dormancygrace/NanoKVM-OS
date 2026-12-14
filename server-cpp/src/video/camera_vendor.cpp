@@ -128,7 +128,7 @@ std::uint16_t length(Camera &c, int fd, std::uint8_t unit, std::uint8_t selector
 	if (auto it = c.lengths.find(key); it != c.lengths.end()) return it->second;
 	std::uint8_t le[2] = {};
 	std::uint16_t n = query(fd, unit, selector, UVC_GET_LEN, le, 2) ? 0 : static_cast<std::uint16_t>(le[0] | le[1] << 8);
-	c.lengths[key] = n;
+	if (n) c.lengths[key] = n;  // Retry a failed USB transfer on the next query.
 	return n;
 }
 

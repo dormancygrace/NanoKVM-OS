@@ -83,7 +83,7 @@ status=0
 for t in "$tests"/*_test.cpp; do
 	t=$(basename "$t" .cpp)
 	g++ "${flags[@]}" "$tests/$t.cpp" -o "$b/$t" -Wl,--gc-sections "$b/libserver.a" "$b/lws/lib/libwebsockets.a" \
-		-lssl -lcrypto -lcrypt
+		-lssl -lcrypto -lcrypt -lutil
 	"$b/$t" "$f" || status=1
 done
 exit $status

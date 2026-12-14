@@ -1,5 +1,6 @@
 #include "video/camera.hpp"
 
+#include "video/camera_vendor.hpp"
 #include "video/mjpeg.hpp"
 #include "video/parameter_sets.hpp"
 
@@ -424,10 +425,17 @@ struct Capture {
 // What the viewers of a capture get: H.264 over WebRTC (the camera's own or the chain's), or MJPEG pictures.
 bool sends_h264(const Capture &c) { return c.chain || c.format.codec == "h264"; }
 
+// Serialize view changes with restoring controls and stopping capture. A queued
+// vendor write must check the streaming node when it runs on the pool thread.
+std::mutex view_control_mutex;
+std::string streaming_node;  // under view_control_mutex
+
 void close_capture(Capture &c)
 {
 	if (c.fd >= 0) {
 		int type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+		std::lock_guard lock(view_control_mutex);
+		streaming_node.clear();
 		xioctl(c.fd, VIDIOC_STREAMOFF, &type);
 	}
 	for (auto &b : c.buffers)
@@ -437,11 +445,8 @@ void close_capture(Capture &c)
 	c.fd = -1;
 }
 
-// A control write from the camera page must not interleave with reading and restoring the same control.
-std::mutex view_control_mutex;
-
 // A camera can frame the picture its own way at every stream start while it reports zoom, pan and tilt at their
-// defaults: the Anker C200 applies the field of view chosen in AnkerWork and kept in the camera. That framing is the
+// defaults: the Anker C200 applies the field of view kept in the camera (camera_vendor.cpp). That framing is the
 // camera's setting and stays. A value away from its default was set on purpose (on the camera page or elsewhere) and
 // is written again after STREAMON, so the picture follows it, as it does after any press of the page's view keys.
 void reapply_view(int fd)
@@ -534,6 +539,8 @@ Capture open_capture(const std::string &node, Format want, bool chain)
 	int type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
 	if (xioctl(c.fd, VIDIOC_STREAMON, &type) < 0) return fail("VIDIOC_STREAMON");
 	reapply_view(c.fd);
+	std::lock_guard lock(view_control_mutex);
+	streaming_node = node;
 	return c;
 }
 
@@ -1718,7 +1725,7 @@ struct Details {
 
 // The camera's formats and controls, read from a descriptor of its own (a running capture keeps streaming). Pool
 // thread.
-std::optional<Details> details()
+std::optional<Details> details(bool vendor_known = false)
 {
 	auto device = find_device();
 	if (!device) return std::nullopt;
@@ -1743,15 +1750,32 @@ std::optional<Details> details()
 			                      : "the camera sends neither H.264 nor MJPEG";
 		}
 		d.controls = controls_of(fd);
+		// The maker's own settings, after the standard ones.
+		for (auto &v : vendor::controls(fd, device->usb, vendor_known)) {
+			Control c;
+			c.id = v.id;
+			c.name = std::move(v.name);
+			c.type = std::move(v.type);
+			c.defaultValue = v.defaultValue;
+			c.value = v.value;
+			if (c.type == "boolean") c.max = c.step = 1;
+			for (auto &m : v.menu) c.menu.push_back({m.value, std::move(m.name)});
+			if (!c.menu.empty()) {
+				c.min = c.menu.front().value;
+				c.max = c.menu.back().value;
+			}
+			d.controls.push_back(std::move(c));
+		}
 		::close(fd);
 	}
 	if (device->mic) d.mic = mic_controls(device->mic->card);
 	return d;
 }
 
-void send_details(http::Response &out)
+// vendor_known: the vendor controls as last read (a standard control was written, which does not change them).
+void send_details(http::Response &out, bool vendor_known = false)
 {
-	auto d = details();
+	auto d = details(vendor_known);
 	if (!d) return api::err(out, -2, "no camera");
 	api::ok(out, *d);
 }
@@ -1918,7 +1942,7 @@ void add_routes(http::Router &router)
 	}));
 
 	router.add("GET", "/api/camera/details", auth::guarded([](http::Request &req, http::Response &res) {
-		http::defer(req, res, send_details);
+		http::defer(req, res, [](http::Response &out) { send_details(out); });
 	}));
 
 	router.add("GET", "/api/camera/mjpeg", auth::guarded([](http::Request &req, http::Response &res) {
@@ -2024,6 +2048,22 @@ void add_routes(http::Router &router)
 			if (!device) return api::err(out, -2, "no camera");
 			int fd = ::open(device->node.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
 			if (fd < 0) return api::err(out, -3, "cannot open the camera");
+			// The query flags of V4L2 ids: VIDIOC_S_CTRL with V4L2_CTRL_FLAG_NEXT_CTRL set writes the control after the
+			// id instead (uvcvideo). The vendor controls use these bits.
+			if (!vendor::owns(id) && (id & (V4L2_CTRL_FLAG_NEXT_CTRL | V4L2_CTRL_FLAG_NEXT_COMPOUND))) {
+				::close(fd);
+				return api::err(out, -1, "invalid control");
+			}
+			if (vendor::owns(id)) {
+				std::string why;
+				{
+					std::lock_guard lock(view_control_mutex);
+					why = vendor::set(fd, device->usb, id, value, streaming_node == device->node);
+				}
+				::close(fd);
+				if (!why.empty()) return api::err(out, -3, why);
+				return send_details(out);
+			}
 			v4l2_control c{};
 			c.id = id;
 			c.value = value;
@@ -2034,7 +2074,7 @@ void add_routes(http::Router &router)
 			}
 			::close(fd);
 			if (error) return api::err(out, -3, std::string("the camera refused the control: ") + std::strerror(error));
-			send_details(out);
+			send_details(out, true);
 		});
 	}, admin));
 

@@ -320,6 +320,7 @@ add_executable(NanoKVM-Server
   src/video/webrtc.cpp
   src/video/audio.cpp
   src/video/camera.cpp
+  src/video/camera_vendor.cpp
   src/video/rtc_common.cpp
   src/video/srtp_frame.cpp
   src/video/dtls_seal.cpp

@@ -392,7 +392,6 @@ mcp::Devices &mcp_devices()
 			out.jpeg = std::move(picture.jpeg);
 			out.width = picture.width;
 			out.height = picture.height;
-			out.mirrored = picture.mirrored;
 			return true;
 		};
 		x.screen_thumb = [](std::vector<unsigned char> &thumb, std::string &error, std::chrono::steady_clock::time_point until,

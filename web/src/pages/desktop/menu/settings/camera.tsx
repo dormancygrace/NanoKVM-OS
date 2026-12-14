@@ -77,9 +77,9 @@ export const Camera = () => {
   const [details, setDetails] = useState<CameraDetails | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
-  // Mirrored unless turned off: the C200 and most UVC cameras have no flip
-  // control, and flipping in the browser costs the device nothing.
-  const [mirrored, setMirrored] = useStoredFlag(mirrorKey, true);
+  // The picture as the camera sends it unless turned: a camera's own flip
+  // (set in its maker's app, kept in the camera) is already in it.
+  const [mirrored, setMirrored] = useStoredFlag(mirrorKey, false);
   const [panel, setPanel] = useStoredFlag(panelKey, false);
   // The camera's watermark is edited in place of the picture.
   const [watermark, setWatermark] = useState(false);
@@ -183,9 +183,9 @@ export const Camera = () => {
 
   const locked = !isAdmin || busy;
   const settingsLocked = locked || Object.keys(ahead).length > 0;
-  // With the watermark on, the device mirrors the picture (the watermark stays
-  // readable): no flip here, and nothing to turn.
-  const deviceMirrored = details?.watermark === true;
+  // With the watermark on, the picture is the camera's as sent, the watermark
+  // in it: no flip here, which would turn the watermark too.
+  const watermarked = details?.watermark === true;
   const control = (id: number) => details?.controls.find((c) => c.id === id && !c.inactive);
   const view = (id: number) => {
     const c = control(id);
@@ -207,7 +207,7 @@ export const Camera = () => {
           />
         )}
         {summary.audio && <Listen />}
-        {!watermark && !deviceMirrored && (
+        {!watermark && !watermarked && (
           <ToolButton
             label={t('camera.mirror')}
             pressed={mirrored}
@@ -251,13 +251,13 @@ export const Camera = () => {
       >
         <CameraPicture
           format={watermark ? undefined : details?.format}
-          mirrored={mirrored && !deviceMirrored}
+          mirrored={mirrored && !watermarked}
         >
           <ViewPad
             pan={view(PAN)}
             tilt={view(TILT)}
             zoom={view(ZOOM)}
-            mirrored={mirrored || deviceMirrored}
+            mirrored={mirrored && !watermarked}
             disabled={locked}
             onChange={setView}
           />
@@ -272,10 +272,15 @@ export const Camera = () => {
             />
             <Section title={t('camera.controls')}>
               {details.controls
-                // A menu with one entry is no choice, and may be a way out
-                // with no way back: the C200 offers only manual exposure, its
-                // automatic one being its default.
-                .filter((c) => !onPicture.has(c.id) && (c.type !== 'menu' || c.menu.length > 1))
+                // A menu whose value it does not name, or with one entry, is a
+                // way out with no way back: the C200 offers only manual
+                // exposure while it runs on automatic.
+                .filter(
+                  (c) =>
+                    !onPicture.has(c.id) &&
+                    (c.type !== 'menu' ||
+                      (c.menu.length > 1 && c.menu.some((m) => m.value === c.value)))
+                )
                 .map((c) => (
                   <ControlRow
                     key={c.id}
@@ -747,11 +752,7 @@ const ControlRow = ({
           className="w-full"
           disabled={off}
           value={value}
-          // A camera can report a value its menu does not name: shown as a number.
-          options={[
-            ...control.menu.map((m) => ({ value: m.value, label: m.name })),
-            ...(control.menu.some((m) => m.value === value) ? [] : [{ value, label: `${value}` }])
-          ]}
+          options={control.menu.map((m) => ({ value: m.value, label: m.name }))}
           onChange={(v: number) => onChange(v)}
         />
       </div>

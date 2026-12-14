@@ -50,7 +50,7 @@
     "watermark": {
       "title": "Watermark",
       "description": "Blocks of text and pictures that the device draws into the camera's picture: on this page, over RTSP and in pictures taken for AI tools. It is the camera's own watermark, separate from the one in Settings > Video.",
-      "note": "While it is on, the camera's picture goes through the device's video hardware: the camera must send MJPEG at up to 1920 × 1080, viewers get H.264, and the device mirrors the picture. The video of the computer's screen is not affected."
+      "note": "While it is on, the camera's picture goes through the device's video hardware: the camera must send MJPEG at up to 1920 × 1080 and viewers get H.264. The video of the computer's screen is not affected."
     }
   },
   "webcam": {

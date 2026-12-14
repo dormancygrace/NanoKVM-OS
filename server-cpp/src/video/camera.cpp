@@ -375,12 +375,11 @@ bool save_wanted(const Format &f)
 
 // --- the watermark chain ---
 
-// With the watermark on, the camera's MJPEG pictures go through the hardware (kvmv_camera_*: decoded, mirrored as the
-// page shows the camera by default, watermarked, encoded to H.264) and the viewers get that H.264; nothing of the
-// camera's own leaves. Two threads of its own, as a push can wait a second for the decoder: the pusher opens the chain
-// with the first picture it takes and then feeds it the newest picture (an older one waiting is dropped), the reader
-// takes the encoded access units and posts them to the loop with the capture's generation. Stopped and closed on a
-// pool thread.
+// With the watermark on, the camera's MJPEG pictures go through the hardware (kvmv_camera_*: decoded, watermarked,
+// encoded to H.264) and the viewers get that H.264; nothing of the camera's own leaves. Two threads of its own, as a
+// push can wait a second for the decoder: the pusher opens the chain with the first picture it takes and then feeds it
+// the newest picture (an older one waiting is dropped), the reader takes the encoded access units and posts them to the
+// loop with the capture's generation. Stopped and closed on a pool thread.
 struct Chain {
 	std::uint32_t width = 0, height = 0, fps = 0;
 	std::uint64_t generation = 0;
@@ -441,16 +440,21 @@ void close_capture(Capture &c)
 // A control write from the camera page must not interleave with reading and restoring the same control.
 std::mutex view_control_mutex;
 
-// Some cameras frame the picture their own way at every stream start (the Anker C200 zooms in, often to about 1.8x)
-// while the camera itself still reports the controls' values (zoom 100). Writing the values again after STREAMON makes
-// the picture follow them, as it does after any press of the page's zoom or pan keys.
+// A camera can frame the picture its own way at every stream start while it reports zoom, pan and tilt at their
+// defaults: the Anker C200 applies the field of view chosen in AnkerWork and kept in the camera. That framing is the
+// camera's setting and stays. A value away from its default was set on purpose (on the camera page or elsewhere) and
+// is written again after STREAMON, so the picture follows it, as it does after any press of the page's view keys.
 void reapply_view(int fd)
 {
 	for (std::uint32_t id : {V4L2_CID_ZOOM_ABSOLUTE, V4L2_CID_PAN_ABSOLUTE, V4L2_CID_TILT_ABSOLUTE}) {
+		v4l2_queryctrl q{};
+		q.id = id;
 		v4l2_control c{};
 		c.id = id;
 		std::lock_guard lock(view_control_mutex);
-		if (xioctl(fd, VIDIOC_G_CTRL, &c) < 0) continue;  // the camera has no such control
+		// The camera has no such control, or it is at its default.
+		if (xioctl(fd, VIDIOC_QUERYCTRL, &q) < 0 || xioctl(fd, VIDIOC_G_CTRL, &c) < 0 || c.value == q.default_value)
+			continue;
 		if (xioctl(fd, VIDIOC_S_CTRL, &c) < 0)
 			log::warn("USB camera: control {:#x} could not be written again: {}", id, std::strerror(errno));
 	}
@@ -717,13 +721,12 @@ bool jpeg_complete(std::string_view d)
 }
 
 // A picture with its size from its frame header; nothing for a JPEG without one.
-std::optional<Picture> picture_of(std::string jpeg, bool mirrored)
+std::optional<Picture> picture_of(std::string jpeg)
 {
 	Picture p;
 	if (!mjpeg::jpeg_size(reinterpret_cast<const unsigned char *>(jpeg.data()), jpeg.size(), p.width, p.height))
 		return std::nullopt;
 	p.jpeg = std::move(jpeg);
-	p.mirrored = mirrored;
 	return p;
 }
 
@@ -1274,7 +1277,7 @@ void push_pictures(Chain *ch)
 		auto size = static_cast<std::uint32_t>(jpeg.size());
 		if (!ch->open) {
 			int r = kvmv_camera_open(p, size, static_cast<std::uint16_t>(ch->width), static_cast<std::uint16_t>(ch->height),
-			                         static_cast<std::uint16_t>(chain_kbps(*ch)), static_cast<std::uint8_t>(ch->fps), 1);
+			                         static_cast<std::uint16_t>(chain_kbps(*ch)), static_cast<std::uint8_t>(ch->fps));
 			// A picture the camera sent incomplete is refused too; one of the next ten must do.
 			if (r == -EINVAL && ++refused < 10) continue;
 			if (r == -EINVAL) return chain_ended(ch->generation, "the hardware does not decode the camera's MJPEG (baseline 4:2:0 only)");
@@ -1320,7 +1323,7 @@ void shot_taken(std::uint64_t generation, int r, std::string jpeg)
 	if (r == IMG_NOT_EXIST || r == KVMV_CAMERA_NO_WATERMARK) return;
 	if (watermark::camera_changes() != engine.shot_changes || !mode_holds()) return;
 	if (r == 0)
-		if (auto p = picture_of(std::move(jpeg), true)) return resolve_shots(*p, {}, &batch);
+		if (auto p = picture_of(std::move(jpeg))) return resolve_shots(*p, {}, &batch);
 	resolve_shots({}, "the hardware JPEG encoder gave no picture (" + std::to_string(r) + ")", &batch);
 }
 
@@ -1433,7 +1436,7 @@ void readable()
 	// pictures keep waiting (the capture restarts through the chain).
 	if (!shots.empty() && settled && jpeg_complete(latest) && watermark_changes % 2 == 0 &&
 	    watermark::camera_changes() == watermark_changes && !watermark::camera_active())
-		if (auto p = picture_of(latest, false)) resolve_shots(*p, {});
+		if (auto p = picture_of(latest)) resolve_shots(*p, {});
 	for (const auto &client : clients)
 		if (!client->gone()) client->offer(latest);
 }
@@ -1684,7 +1687,7 @@ std::string set_mic_control(const std::string &card, std::uint32_t numid, long v
 // --- answers ---
 
 // formatRevision: counts format changes, so that open pages read the format again. watermark: the camera's picture
-// comes through the watermark chain (H.264, mirrored by the server).
+// comes through the watermark chain (H.264, the watermark on it).
 struct Summary {
 	bool present = false;
 	std::string name;

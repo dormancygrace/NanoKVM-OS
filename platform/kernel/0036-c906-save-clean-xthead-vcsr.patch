@@ -1,7 +1,11 @@
 From: Gleb Pesin <dormancygrace@gmail.com>
 Subject: [PATCH] riscv: preserve C906 rounding and saturation with clean VS
 
-On SG2002 a task can change VXRM and VXSAT without dirtying VS.
+The old comment saying that T-Head does not implement these FCSR
+fields is incorrect for the SG2002 C906. Write vxrm=2 and vxsat=1,
+then read FCSR with frcsr. Bits 10:8 read back as 5. These writes
+can leave VS clean.
+
 After preemption the saved FCSR contains the new bits, but the saved
 vector CSR can still contain the previous values. Deferred restore then
 overwrites the correct FCSR bits with that stale copy.
@@ -9,6 +13,19 @@ overwrites the correct FCSR bits with that stale copy.
 Refresh just the two shared fields when saving a clean XTheadVector
 context. Leave deferred and disabled contexts alone. Use the same read
 helper as a full spill, with FS and the T-Head vector unit enabled.
+
+This also keeps the vector regset and signal frame up to date. Do
+not gate the shared save helper on FS being dirty. setup_sigcontext()
+saves the FP state first, so fstate_save() can already have marked
+FS clean by the time save_v_state() calls riscv_v_vstate_save().
+
+To reproduce on one CPU, let two tasks alternate using a shared flag.
+Run vsetvli, set vxrm=1 and vxsat=0, then spin until the other task
+has used the vector unit. Set vxrm=2 and vxsat=1 without touching
+the vector registers and repeat the handoff. Read both CSRs before
+making any system call. Without this fix the packed value reverts
+from 5 to 2. A syscall such as sched_yield() can hide the failure
+because the syscall entry path discards and dirties vector state.
 
 This complements 0035, which already switches XTheadVector before
 restoring the incoming FCSR. The upstream submission combines both.
@@ -23,8 +40,8 @@ diff --git a/arch/riscv/include/asm/vector.h b/arch/riscv/include/asm/vector.h
  }
  
 +/*
-+ * XTheadVector uses separate CSRs. The C906 requires FS for both.
-+ * A clean vector context can also reach here with the vector unit off.
++ * Pack VXRM in vcsr[2:1] and VXSAT in vcsr[0]. C906 requires FS
++ * for both reads. With clean VS the vector unit can also be off.
 + */
 +static __always_inline unsigned long __xthead_vcsr_read(void)
 +{

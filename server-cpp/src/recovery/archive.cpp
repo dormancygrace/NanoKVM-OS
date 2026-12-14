@@ -32,7 +32,7 @@ const char *const settings_text = R"(
  etc/kvm/monitor_resolution etc/kvm/monitor_portrait
  etc/kvm/monitor_portrait_resolution etc/kvm/monitor_edid_sha256 etc/kvm/monitor_identity
  etc/kvm/shortcuts.json etc/kvm/server.yaml etc/kvm/ssh_stop etc/kvm/mdns_disabled
- etc/kvm/hevc_vi_direct etc/kvm/watermark.json etc/kvm/camera_watermark.json etc/kvm/hdmi_disable etc/kvm/hdmi_idle_timeout etc/kvm/atx etc/kvm/screen-text-off
+ etc/kvm/hevc_vi_direct etc/kvm/watermark.json etc/kvm/camera_watermark.json etc/kvm/hdmi_disable etc/kvm/hdmi_idle_timeout etc/kvm/atx etc/kvm/atx-leds etc/kvm/screen-text-off
  etc/kvm/rtsp.json
  etc/kvm/mcp.json etc/kvm/ai-control.mode etc/kvm/ai-tools.json etc/kvm/autostart.list etc/kvm/host-sensors
  etc/kvm/wifi.ssid etc/kvm/wifi.pass etc/kvm/wifi.disabled etc/kvm/wifi.band_preference etc/kvm/wifi.country etc/kvm/wifi.vht etc/kvm/wifi.he
@@ -484,7 +484,7 @@ bool portable(const std::string &p)
 {
 	auto prefix = [&](const char *x) { return p.rfind(x, 0) == 0; };
 	// A clone keeps its own credentials, identity, network and hardware policy (ATX depends on the board).
-	if (users(p) || p == "etc/kvm/atx" || prefix("etc/ssh/") || prefix("boot/") || prefix("etc/kvm/wifi") || prefix("etc/kvm/network/") ||
+	if (users(p) || p == "etc/kvm/atx" || p == "etc/kvm/atx-leds" || prefix("etc/ssh/") || prefix("boot/") || prefix("etc/kvm/wifi") || prefix("etc/kvm/network/") ||
 	    prefix("etc/kvm/monitor_"))
 		return false;
 	for (const char *x : {"etc/kvm/wireguard/", "etc/kvm/openvpn/", "etc/kvm/tls/", "etc/kvm/acme/", "etc/nanokvm-rustdesk/",

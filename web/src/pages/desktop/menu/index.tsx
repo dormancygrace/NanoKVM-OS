@@ -8,11 +8,12 @@ import Draggable, { DraggableData, DraggableEvent } from 'react-draggable';
 import { useTranslation } from 'react-i18next';
 
 import { getRuntimeStatus } from '@/api/agent.ts';
+import { atxLedsFromStatus } from '@/lib/atx.ts';
 import { subscribeLiveStatus } from '@/lib/live-status.ts';
 import { isPrimaryMenuItem } from '@/lib/menu-presets.ts';
 import { pollWhileVisible } from '@/lib/visible-poll.ts';
 import { agentChatOpenAtom, agentRuntimeStatusAtom } from '@/jotai/agent.ts';
-import { atxEnabledAtom, atxLocalChange } from '@/jotai/atx.ts';
+import { atxEnabledAtom, atxLedsAtom, atxLocalChange } from '@/jotai/atx.ts';
 import { isKeyboardOpenAtom } from '@/jotai/keyboard.ts';
 import { isHdmiEnabledAtom } from '@/jotai/screen.ts';
 import {
@@ -124,18 +125,21 @@ export const Menu = () => {
   const menuPreset = useAtomValue(menuPresetAtom);
   // the buttons the preset keeps off the bar are shown
   const [moreOpen, setMoreOpen] = useState(false);
-  // The power button needs ATX power control on (System > Device). The shared
-  // live status follows a change made in another tab or by another admin, and
-  // a request that failed is simply answered by the next one.
+  // The power button needs the host's buttons on, the host's LED panel its
+  // LEDs (System > Device). The shared live status follows a change made in
+  // another tab or by another admin, and a request that failed is simply
+  // answered by the next one.
   const [atxEnabled, setAtxEnabled] = useAtom(atxEnabledAtom);
+  const [atxLeds, setAtxLeds] = useAtom(atxLedsAtom);
   useEffect(
     () =>
       subscribeLiveStatus((status, startedAt) => {
-        if (typeof status?.atx === 'boolean' && startedAt >= atxLocalChange.at) {
-          setAtxEnabled(status.atx);
-        }
+        if (!status || startedAt < atxLocalChange.at) return;
+        if (typeof status.atx === 'boolean') setAtxEnabled(status.atx);
+        const leds = atxLedsFromStatus(status);
+        if (typeof leds === 'boolean') setAtxLeds(leds);
       }),
-    [setAtxEnabled]
+    [setAtxEnabled, setAtxLeds]
   );
   const menuCloseSignal = useAtomValue(menuCloseSignalAtom);
   const isKeyboardLedStatusVisible = useAtomValue(keyboardLedStatusVisibleAtom);
@@ -162,8 +166,8 @@ export const Menu = () => {
   const isTouchLandscapeMenu =
     responsiveDevice.isTouchLikeDevice && responsiveDevice.isLandscapeViewport;
   const showKeyboardLedStatus = usbInput.keyboard && isKeyboardLedStatusVisible;
-  // The host's LEDs come from the ATX header, as the power button does.
-  const showHostLedStatus = atxEnabled && isHostLedStatusVisible;
+  // The host's LEDs come from the ATX header.
+  const showHostLedStatus = atxLeds && isHostLedStatusVisible;
   // The two panels sit on opposite sides of the menu, at the ends of the
   // phone's bottom bar too.
 

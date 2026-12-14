@@ -6,6 +6,7 @@ import { HardDriveIcon, PowerIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { subscribeLEDStatus } from '@/lib/led-status.ts';
+import { atxLedsAtom } from '@/jotai/atx.ts';
 import { hostLedStatusVisibleAtom } from '@/jotai/settings.ts';
 import { MenuItem } from '@/components/menu-item.tsx';
 import { MenuTooltip } from '@/components/menu-tooltip.tsx';
@@ -34,8 +35,9 @@ export const Power = ({
   const [isPowerOn, setIsPowerOn] = useState(false);
   const [isHddActive, setIsHddActive] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  // The indicator panel beside the menu shows the disk LED already (the
-  // panel and this button both need ATX power control).
+  // The disk LED beside the button, unless the indicator panel beside the
+  // menu shows it already; both need the host's LEDs on (System > Device).
+  const leds = useAtomValue(atxLedsAtom) === true;
   const hddInPanel = useAtomValue(hostLedStatusVisibleAtom);
 
   useEffect(
@@ -89,7 +91,7 @@ export const Power = ({
   return (
     <div className={clsx('flex shrink-0 items-center', vertical && 'flex-col')}>
       <MenuItem title={t('power.title')} icon={icon} content={content} />
-      {!hddInPanel && (
+      {leds && !hddInPanel && (
         <MenuTooltip title={t('power.hddLed')}>
           <div
             role="img"

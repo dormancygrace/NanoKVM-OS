@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 
 import { subscribeLiveStatus } from '@/lib/live-status.ts';
-import { atxEnabledAtom, atxLocalChange } from '@/jotai/atx.ts';
+import { atxEnabledAtom, atxLedsAtom, atxLocalChange } from '@/jotai/atx.ts';
 import { Robot } from '@/components/icons/robot.tsx';
 import { Panel } from '@/components/ui/settings.tsx';
 import { Power } from '@/pages/desktop/menu/power';
@@ -46,8 +46,8 @@ function HostPowerStatus({ header = false }: { header?: boolean }) {
 }
 
 export const HostState = () => {
-  const atx = useAtomValue(atxEnabledAtom);
-  return atx ? <HostPowerStatus header /> : null;
+  const leds = useAtomValue(atxLedsAtom);
+  return leds ? <HostPowerStatus header /> : null;
 };
 
 const Line = ({ label, children }: { label: string; children: ReactNode }) => (
@@ -57,12 +57,12 @@ const Line = ({ label, children }: { label: string; children: ReactNode }) => (
   </div>
 );
 
-// The power status of the host, with ATX power control. Without it there is
+// The power status of the host, from its LEDs over ATX. Without them there is
 // nothing to show, and no panel.
 export const HostCard = ({ className }: { className?: string }) => {
   const { t } = useTranslation();
-  const atx = useAtomValue(atxEnabledAtom);
-  if (!atx) return null;
+  const leds = useAtomValue(atxLedsAtom);
+  if (!leds) return null;
 
   return (
     <Panel className={clsx('flex flex-col gap-3', className)}>
@@ -80,7 +80,7 @@ const tile = 'border-line bg-surface text-fg min-h-13 rounded-xl border px-3.5 h
 
 // What is done to the host without its screen, as buttons with their names:
 // where there is no navigation beside the page to hold them. Each is there
-// with what it needs (ATX power control, an administrator).
+// with what it needs (the host's buttons over ATX, an administrator).
 export const HostActions = ({
   admin,
   locked,

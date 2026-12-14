@@ -1,11 +1,13 @@
 #pragma once
 
-// The ATX switch (System > Device), as the Go server's service/vm/atx.go: whether the board's lines for the host's
-// power and reset buttons and its power and HDD LEDs are used (/etc/kvm/atx: on/off; absent: the board's default,
-// written at the first start: on for PCIe, off for Cube and Lite, which need the KVM-B board). The LED monitor runs
-// while ATX is on.
+// The ATX switches (System > Device), as the Go server's service/vm/atx.go, in two parts:
+// - the host's power and reset buttons: whether the board's lines press them (/etc/kvm/atx: on/off; absent: the
+//   board's default, written at the first start: on for PCIe, off for Cube and Lite, which need the KVM-B board);
+// - the host's power and HDD LEDs: whether the board's lines are read (/etc/kvm/atx-leds: on/off; written at the first
+//   start from /etc/kvm/atx, which switched both before). The LED monitor runs while they are on.
 
 #include "http/router.hpp"
+#include "system/hardware.hpp"
 
 #include <chrono>
 #include <string>
@@ -16,8 +18,13 @@ bool available();
 // One press of a line (held for duration); "" or the error. The page's presses, the sensors watchdog and the BMC share
 // it, so presses never overlap.
 std::string pulse_line(const std::string &device, std::chrono::milliseconds duration);
+// The host's buttons are pressed through the board.
 bool enabled();
-// Writes the board's default at the first start; starts the LED monitor when ATX is on.
+// The host's LEDs are read through the board.
+bool leds_enabled();
+// The board's ATX lines that are in use: no button lines while the buttons are off, no LED lines while the LEDs are.
+Hardware lines();
+// Writes the board's defaults at the first start; starts the LED monitor when the LEDs are on.
 void start();
 void stop();
 

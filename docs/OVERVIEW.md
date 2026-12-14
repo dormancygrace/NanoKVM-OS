@@ -70,7 +70,8 @@ device does not serve the same screen twice. The terminal has both buttons,
 the assistant the second. On a narrow window both take the whole window, as before.
 
 The line above the page has its name, the state of the computer's power LED
-and the **Power** button (both with ATX power control), and the **Capture**
+(with the host's LEDs on in System > Device), the **Power** button (with the
+host's buttons on), and the **Capture**
 switch (an administrator's).
 
 On a window narrower than 768 px, a phone, there are three tabs at the bottom
@@ -96,7 +97,7 @@ one.
 - **Remote console**: a small still picture of what the computer shows, renewed
   every few seconds, with an **Open** button. A click on the picture or the
   button opens the remote screen with video and control.
-- **Host**: the power and disk LEDs of the computer (with ATX power control)
+- **Host**: the power and disk LEDs of the computer (with the host's LEDs on)
   and the image it is given (with the virtual disk). Without both there is no
   panel.
 - **The panels of Settings > Dashboard**: processor, memory, storage, the

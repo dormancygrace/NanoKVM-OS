@@ -340,7 +340,13 @@ extra_off() {
     [ -f "$extra_file" ] || return 0
     old_extra=''
     read -r old_extra < "$extra_file" || true
-    if [ -n "$old_extra" ]; then del_owned "$1" "$old_extra" || return 1; fi
+    if [ -n "$old_extra" ]; then
+        del_owned "$1" "$old_extra" || return 1
+        # Added here, and another host has it.
+        case "$(addr_line "$1" "$old_extra")" in
+            *dadfailed*) "$NANOKVM_IP" -6 addr del "$old_extra" dev "$1" 2>/dev/null || true ;;
+        esac
+    fi
     drop_record "$extra_file"
 }
 

@@ -523,9 +523,11 @@ std::pair<int, std::string> set_ipv6(const IPv6Request &req)
 	Refusal refusal{0, ""};
 	auto next = ipv6_next_policy(req, previous, refusal);
 	if (!next) return {refusal.code, refusal.msg};
-	// The interfaces the change is for: an additional address of theirs that cannot be set fails it. Another
-	// interface keeps what it has, also an additional address left out because another address has its IP.
-	std::vector<std::string> strict = req.interface.empty() ? ipv6_interfaces : std::vector<std::string>{req.interface};
+	// The interface the change is for: an additional address of its own that cannot be set fails it. Another
+	// interface keeps what it has, also an additional address left out because another address has its IP. A change
+	// of both (IPv6 on or off) cannot set additional addresses: theirs are applied as at boot.
+	std::vector<std::string> strict;
+	if (!req.interface.empty()) strict.push_back(req.interface);
 	// The recovery restores what was there: strictly, except an additional address that was left out before.
 	std::vector<std::string> recover_strict;
 	for (const auto &name : strict) {

@@ -1,0 +1,17 @@
+--- a/lib/cpu/riscv/cache.c
++++ b/lib/cpu/riscv/cache.c
+@@ -30,11 +30,12 @@
+ 
+ #define SYNC_S		".long 0x0190000b"
+ 
++/* The raw cache opcodes read a0. Keep the current line address live there. */
+ #define CACHE_OP_RANGE(OP, start, size) \
+ 	register unsigned long i asm("a0") = start & ~(L1_CACHE_BYTES - 1); \
+ 	for (; i < ALIGN(start + size, L1_CACHE_BYTES); i += L1_CACHE_BYTES) \
+-		__asm__ __volatile__(OP); \
+-	 __asm__ __volatile__(SYNC_S)
++		__asm__ __volatile__(OP : : "r"(i) : "memory"); \
++	__asm__ __volatile__(SYNC_S : : : "memory")
+ 
+ //void c900_cache_invalidate(phys_addr_t start, size_t size)
+ void inv_dcache_range(uintptr_t start, size_t size)

@@ -3,7 +3,9 @@ Subject: [PATCH] venc: allow RequestIDR while GetStream waits for a frame
 
 The camera reader can wait in GetStream while the server event loop
 requests a key frame. RequestIDR sets the flag under chnMutex and does
-not need the stream wait to finish.
+not need the stream wait to finish. NanoKVM leaves super-frame mode
+disabled. Its re-encode path would also write idr_request from
+GetStream without chnMutex and would need serialization.
 
 Adapt the idea from sophgo/osdrv e3622ff59a71 (908059). Keep both
 ioctls serialized against every other command, including channel
@@ -21,7 +23,7 @@ makes the channel accessible.
  #ifdef ENABLE_DEC
  static struct semaphore vdecSemArry[VDEC_MAX_CHN_NUM];
  #endif
-@@ -90,9 +91,17 @@
+@@ -90,9 +91,19 @@
  	unsigned int minor = iminor(file_inode(filp));
  	CVI_S32 s32Ret = CVI_FAILURE;
  
@@ -29,6 +31,8 @@ makes the channel accessible.
 +	/* Only RequestIDR and GetStream may overlap. Take the stream
 +	 * lock first so a command queued behind GetStream cannot block
 +	 * an IDR request. Both locks outlive the channel handle.
++	 * Keep super-frame mode off: cviReEncodeIDR would also set
++	 * idr_request from GetStream without chnMutex.
 +	 */
 +	const bool stream_lock = cmd != CVI_VC_VENC_REQUEST_IDR;
 +	const bool idr_lock = cmd != CVI_VC_VENC_GET_STREAM;
@@ -41,7 +45,7 @@ makes the channel accessible.
  
  	switch (cmd) {
  	case CVI_VC_VENC_CREATE_CHN: {
-@@ -1031,7 +1040,11 @@
+@@ -1031,7 +1042,11 @@
  	} break;
  	}
  
@@ -54,7 +58,7 @@ makes the channel accessible.
  	return s32Ret;
  }
  #ifdef ENABLE_DEC
-@@ -1381,6 +1394,8 @@
+@@ -1381,6 +1396,8 @@
  			subDevice = MKDEV(vdev->s_venc_major, i);
  
  			/* initialize the device structure and register the device with the kernel */
@@ -63,7 +67,7 @@ makes the channel accessible.
  			cdev_init(&vdev->p_venc_cdev[i], &cvi_vc_drv_venc_fops);
  			vdev->p_venc_cdev[i].owner = THIS_MODULE;
  
-@@ -1393,7 +1408,6 @@
+@@ -1393,7 +1410,6 @@
  			sprintf(devName, "%s%d", CVI_VC_DRV_ENCODER_DEV_NAME, i);
  			device_create(vdev->cvi_vc_class, NULL, subDevice, NULL, "%s",
  					devName);

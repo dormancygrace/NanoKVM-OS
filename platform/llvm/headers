@@ -1,0 +1,5 @@
+source "$(dirname "$0")/env"
+linux_tar=${NK_LINUX_ARCHIVE:-$dl/linux-7.3.8.tar.xz}
+echo "92e118f37ec9971bb20f91144cc5907fac4af7899f60109681ce2462e0e22eec  $linux_tar"|sha256sum -c
+tar xf "$linux_tar" -C "$B" linux-7.3.8/{Makefile,Kbuild,arch/{Kconfig,riscv},include,scripts,tools/include}
+make -C "$B/linux-7.3.8" -j2 ARCH=riscv LLVM=1 HOSTCC="$T/bin/clang" HOSTCXX="$T/bin/clang++" INSTALL_HDR_PATH="$R/usr" headers_install

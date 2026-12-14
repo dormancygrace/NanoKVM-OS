@@ -1,0 +1,22 @@
+--- a/Makefile
++++ b/Makefile
+@@ -453,7 +453,7 @@
+ CFLAGS		+=	-O0
+ CPPFLAGS	+=	-DOPENSBI_DEBUG
+ else
+-CFLAGS		+=	-Os
++CFLAGS		+=	-Oz
+ endif
+ 
+ ifeq ($(UBSAN),y)
+--- a/lib/sbi/sbi_trap_ldst.c
++++ b/lib/sbi/sbi_trap_ldst.c
+@@ -286,7 +286,7 @@
+ 	const struct sbi_trap_info *orig_trap = &tcntx->trap;
+ 	struct sbi_trap_regs *regs = &tcntx->regs;
+ 	ulong insn, insn_len, imm = 0, off = 0;
+-	union sbi_ldst_data val;
++	union sbi_ldst_data val = {0};
+ 	struct sbi_trap_info uptrap;
+ 	bool xform = false, fp = false, c_store = false, c_stsp = false;
+ 	int rc, len = 0, prev_xlen = 0;

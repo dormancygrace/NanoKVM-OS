@@ -1,0 +1,10 @@
+source "$(dirname "$0")/base"
+cd "$B"
+arc="$DL/buildroot/util-linux/util-linux-2.42.3.tar.xz"
+echo "66ac7c0e725278eb2b039e3104f2c91119341d941b41bac7a285c695f940bd57  $arc" | sha256sum -c -
+test -d util-linux-2.42.3 || tar xf "$arc"
+cd util-linux-2.42.3
+export CC=$B/bb-clang CXX=$B/cxx CC_FOR_BUILD=$B/bb-hostcc AR=llvm-ar LD=ld.lld NM=llvm-nm RANLIB=llvm-ranlib OBJDUMP=llvm-objdump STRIP=llvm-strip PKG_CONFIG_LIBDIR=$R/usr/lib/pkgconfig
+./configure --host="$A" --build=x86_64-linux-gnu --prefix=/usr --disable-all-programs --enable-libblkid --disable-nls --without-python --without-systemd --disable-static
+make -j8 libblkid.la
+make DESTDIR="$R" install-usrlib_execLTLIBRARIES || exit 1

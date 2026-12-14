@@ -332,7 +332,7 @@ kernel_make() {
         PAHOLE=nkos-no-pahole RUSTC=nkos-no-rustc BINDGEN=nkos-no-bindgen "$@"
 }
 
-kernel_source() {
+prepare_kernel_tree() {
     rm -rf "$out/kernel"
     mkdir -p "$out/kernel" "$kbuild"
     tar -xf "$dl/linux-7.3.8.tar.xz" -C "$out/kernel"
@@ -343,6 +343,10 @@ kernel_source() {
     # CONFIG_UNUSED_KSYMS_WHITELIST: exports the out-of-tree modules import.
     cp "$here/kernel/ksyms-keep.txt" "$ksrc/nanokvm-ksyms-keep.txt"
     apply_patches "$ksrc" "$here/kernel"
+}
+
+kernel_source() {
+    prepare_kernel_tree
     python3 "$repo/scripts/nanokvm_cpu_profile.py" kernel --record "$out/kernel/cpu-profile.json" --compiler "${cross}gcc"
     cp "$here/kernel/config" "$kbuild/.config"
     # This descriptive banner changes with Buildroot's patch releases even
@@ -440,6 +444,12 @@ kmod_profile_fit() {
 
 modules() {
     local m=$out/modules src name module symbols=() maps target
+    local kbuild_tools=(CROSS_COMPILE="$cross") module_cc=${cross}gcc depmod=$bo/host/sbin/depmod
+    if [[ -n ${llvm_build:-} ]]; then
+        kbuild_tools=(LLVM=1 LLVM_IAS=1 HOSTCC="$HOSTCC" HOSTCXX="$HOSTCXX")
+        module_cc=clang
+        depmod=depmod
+    fi
     rm -rf "$m" "${img:?}/lib"
     src=$m/sources
     osdrv_source
@@ -447,8 +457,12 @@ modules() {
     cp -r "$here/modules/hwcrypto" "$src/aes"
     cp -r "$here/modules/c906l" "$src/c906l"
     # The small core's program (the Opus encoder), embedded in nanokvm_c906l.
-    python3 "$repo/scripts/build-c906l-firmware.py" --cross "$cross" --opus-archive "$dl/opus-1.6.1.tar.gz" \
+    if [[ -n ${llvm_build:-} ]]; then
+        cp "$B/c906l.bin" "$src/c906l/c906l.bin"
+    else
+        python3 "$repo/scripts/build-c906l-firmware.py" --cross "$cross" --opus-archive "$dl/opus-1.6.1.tar.gz" \
         --jobs "$jobs" --output "$src/c906l/c906l.bin"
+    fi
     cp -r "$here/modules/cv181x-aximon" "$src/aximon"
     unpack_git sipeed-sdk osdrv/extdrv/wireless/rtl8733bs "$m/rtl8733bs"
     apply_patches "$src/wifi" "$here/modules/aic8800"
@@ -463,16 +477,20 @@ modules() {
     uvcvideo_source "$ksrc" "$src/uvcvideo"
     # The Wi-Fi driver, ovpn, usb_f_uvc and uvcvideo with their recorded execution profiles (pgo/README.md, component kmods).
     . "$repo/pgo/kmod/pgo-flags.sh"
-    kmod_pgo use "$src" "$m/profile" "$repo"
-    kmod_stable_names "$ksrc" "$kbuild" "$src"
+    if [[ -n ${llvm_build:-} ]]; then
+        patch -d "$m" -p1 --fuzz=0 <"$D/drivers.patch"
+    else
+        kmod_pgo use "$src" "$m/profile" "$repo"
+        kmod_stable_names "$ksrc" "$kbuild" "$src"
+    fi
 
     # __FILE__ is kept in stripped modules; map paths as the v2.0 build did.
     maps="-ffile-prefix-map=$ksrc=./linux -ffile-prefix-map=$kbuild=./linux-build -ffile-prefix-map=$src=./modules -ffile-prefix-map=$bo=./toolchain"
     build() {
-        local dir=$1 cc=${cross}gcc; shift
+        local dir=$1 cc=$module_cc; shift
         # The profiled parts name the kernel's headers through links (pgo/kmod/stable-cc.sh).
         [ ! -L "$dir/.nk-ksrc" ] || cc="$KMOD_CC_WRAPPER $cc"
-        (cd "$dir" && PWD=$dir make -C "$ksrc" O="$kbuild" ARCH=riscv CROSS_COMPILE="$cross" CC="$cc" \
+        (cd "$dir" && PWD=$dir make -C "$ksrc" O="$kbuild" ARCH=riscv "${kbuild_tools[@]}" CC="$cc" \
             "KCFLAGS=$(kernel_isa) $maps" M="$dir" "$@" -j"$jobs" modules)
     }
     # Not snsr_i2c: the HDMI receivers are driven from user space over /dev/i2c.
@@ -486,13 +504,13 @@ modules() {
     build "$src/ovpn" CONFIG_OVPN=m > "$m/ovpn.log" 2>&1 || { cat "$m/ovpn.log" >&2; exit 1; }
     build "$src/uvc" CONFIG_USB_F_UVC=m > "$m/uvc.log" 2>&1 || { cat "$m/uvc.log" >&2; exit 1; }
     build "$src/uvcvideo" CONFIG_USB_VIDEO_CLASS=m > "$m/uvcvideo.log" 2>&1 || { cat "$m/uvcvideo.log" >&2; exit 1; }
-    kmod_profile_fit
+    [[ -n ${llvm_build:-} ]] || kmod_profile_fit
     build "$src/c906l" "C906L_FW=$src/c906l/c906l.bin"
     build "$src/aes"
     build "$src/aximon"
     # Vendor diagnostics use __DATE__ and __TIME__.
     KBUILD_BUILD_USER=nanokvm KBUILD_BUILD_HOST=builder SOURCE_DATE_EPOCH=$rtl8733bs_epoch \
-        make -C "$ksrc" O="$kbuild" ARCH=riscv CROSS_COMPILE="$cross" M="$m/rtl8733bs" \
+        make -C "$ksrc" O="$kbuild" ARCH=riscv "${kbuild_tools[@]}" M="$m/rtl8733bs" \
         "KCFLAGS=$(kernel_isa) -ffile-prefix-map=$ksrc=./linux -ffile-prefix-map=$kbuild=./linux-build -ffile-prefix-map=$m/rtl8733bs=./rtl8733bs" \
         CONFIG_PLATFORM_I386_PC=n \
         'USER_EXTRA_CFLAGS=-DCONFIG_LITTLE_ENDIAN -DCONFIG_IOCTL_CFG80211 -DRTW_USE_CFG80211_STA_EVENT' \
@@ -516,7 +534,7 @@ modules() {
     # order of the modules.* indexes depend on the file system.
     local mods=$img/lib/modules/$release list
     mapfile -t list < <(cd "$mods" && find kernel extra -name '*.ko' | LC_ALL=C sort | sed "s|^|$mods/|")
-    "$bo/host/sbin/depmod" -b "$img" -e -F "$kbuild/System.map" "$release" "${list[@]}"
+    "$depmod" -b "$img" -e -F "$kbuild/System.map" "$release" "${list[@]}"
 }
 
 uboot() {
@@ -528,7 +546,14 @@ uboot() {
     apply_patches "$u/src" "$here/uboot"
     cp "$here/uboot/defconfig" "$u/build/.config"
     local boot_flags boot_isa boot_abi flag
+    local boot_tools=(CROSS_COMPILE="$cross")
     boot_flags=$(python3 "$repo/scripts/nanokvm_cpu_profile.py" bootloader)
+    if [[ -n ${llvm_build:-} ]]; then
+        boot_tools=(CROSS_COMPILE= CLANG_FLAGS=--target=riscv64-linux-gnu LLVM=1 HOSTCC="$HOSTCC" HOSTCXX="$HOSTCXX"
+               CC="clang --target=riscv64-linux-gnu" LD=ld.lld AR=llvm-ar AS="clang --target=riscv64-linux-gnu -c"
+               NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump READELF=llvm-readelf)
+        boot_flags=$(llvm_flags bootloader)
+    fi
     for flag in $boot_flags; do
         case "$flag" in
             -march=*) boot_isa=${flag#-march=} ;;
@@ -536,20 +561,25 @@ uboot() {
         esac
     done
     # Architecture Makefile flags follow KCFLAGS; set its inputs as well.
-    local make=(make -C "$u/src" O="$u/build" ARCH=riscv CROSS_COMPILE="$cross" LOCALVERSION=-nanokvm-os
+    local make=(make -C "$u/src" O="$u/build" ARCH=riscv "${boot_tools[@]}" LOCALVERSION=-nanokvm-os
                 "RISCV_MARCH=$boot_isa" "ABI=$boot_abi" "KCFLAGS=$boot_flags")
     NANOKVM_WERROR=0 SOURCE_DATE_EPOCH=$uboot_epoch "${make[@]}" olddefconfig
     SOURCE_DATE_EPOCH=$uboot_epoch "${make[@]}" -j"$jobs"
     cp "$u/build/u-boot.bin" "$img/u-boot.bin"
-    python3 "$repo/scripts/nanokvm_cpu_profile.py" bootloader --record "$u/cpu-profile.json" --compiler "${cross}gcc"
+    [[ -n ${llvm_build:-} ]] || python3 "$repo/scripts/nanokvm_cpu_profile.py" bootloader --record "$u/cpu-profile.json" --compiler "${cross}gcc"
 }
 
 opensbi() {
-    local o=$out/opensbi
+    local o=$out/opensbi boot_tools=(CROSS_COMPILE="$cross") compiler=${cross}gcc
     rm -rf "$o" "${img:?}/opensbi"
     mkdir -p "$o/build" "$img/opensbi"
     unpack_git opensbi . "$o/src"
     apply_patches "$o/src" "$here/opensbi"
+    if [[ -n ${llvm_build:-} ]]; then
+        compiler=$K/bin/clang
+        boot_tools=(LLVM=1 HOSTCC="$HOSTCC" CC="clang --target=riscv64-unknown-elf -fuse-ld=lld -Qunused-arguments")
+        patch -d "$o/src" -p1 --fuzz=0 <"$D/opensbi.patch"
+    fi
     cp "$here/opensbi/defconfig" "$o/src/platform/generic/configs/nanokvm_defconfig"
     "$host/dtc" -I dts -O dtb -o "$o/build/nanokvm.dtb" "$here/opensbi/nanokvm.dts"
     # Portable scalar instructions: C906's draft vector ISA is not RVV 1.0, so
@@ -560,7 +590,7 @@ opensbi() {
     # FW_OPTIONS=0x1: no boot banner. It printed about 2800 characters,
     # 0.24 s on the 115200 baud console; Linux logs the SBI version.
     SOURCE_DATE_EPOCH=1782907200 make -C "$o/src" O="$o/build" -j"$jobs" \
-        CROSS_COMPILE="$cross" \
+        "${boot_tools[@]}" \
         PLATFORM=generic PLATFORM_DEFCONFIG=nanokvm_defconfig \
         PLATFORM_RISCV_XLEN=64 PLATFORM_RISCV_ISA=rv64imac_zicsr_zifencei PLATFORM_RISCV_ABI=lp64 \
         FW_TEXT_START=0x80000000 FW_DYNAMIC=y FW_JUMP=n FW_PAYLOAD=n \
@@ -569,7 +599,7 @@ opensbi() {
     "$host/python3" "$repo/scripts/nanokvm-opensbi-manifest.py" \
         --elf "$o/build/platform/generic/firmware/fw_dynamic.elf" \
         --binary "$o/build/platform/generic/firmware/fw_dynamic.bin" \
-        --dtb "$o/build/nanokvm.dtb" --nm "${cross}nm" --compiler "${cross}gcc" \
+        --dtb "$o/build/nanokvm.dtb" --nm "${cross}nm" --compiler "$compiler" \
         --config "$o/build/platform/generic/kconfig/.config" --fdtget "$host/fdtget" \
         --output "$img/opensbi/build-manifest.json"
     cp "$o/build/platform/generic/firmware/fw_dynamic.bin" "$img/opensbi/"
@@ -577,19 +607,25 @@ opensbi() {
 }
 
 fip() {
-    local f=$out/fip
+    local f=$out/fip boot_tools=()
     rm -rf "$f"
     mkdir -p "$f/build"
     unpack_git sipeed-sdk fsbl "$f/fsbl"
     mkdir -p "$f/fsbl/build"
     cp "$here/fsbl/cvi_board_memmap.h" "$f/fsbl/build/"
     apply_patches "$f/fsbl" "$here/fsbl"
+    if [[ -n ${llvm_build:-} ]]; then
+        patch -d "$f/fsbl" -p1 --fuzz=0 <"$D/fsbl.patch"
+        boot_tools=(CC="clang --target=riscv64-unknown-elf -fuse-ld=lld -Qunused-arguments" LD=ld.lld
+               AS="clang --target=riscv64-unknown-elf -c" PP="clang --target=riscv64-unknown-elf -E"
+               CPP="clang --target=riscv64-unknown-elf -E" HOSTCC="$HOSTCC")
+    fi
     # The SDK's settings for sg2002_licheervnano_sd (build/scripts/fip_v2.mk).
     # The banner names this build instead of a Git hash and the build time:
     # "FSBL Jb2829:nanokvm-os:sipeed-sdk <commit>" (Jb2829 is cv181x, scrambled).
     CHIP_ARCH=CV181X ARCH=riscv BOOT_CPU=riscv DDR_CFG=ddr3_1866_x16 \
         FSBL_SECURE_BOOT_SUPPORT=n TPU_PERF_MODE=y \
-        make -C "$f/fsbl" -j"$jobs" V=0 O="$f/build" CROSS_COMPILE="$cross" \
+        make -C "$f/fsbl" -j"$jobs" V=0 O="$f/build" CROSS_COMPILE="$cross" "${boot_tools[@]}" \
         BUILD_STRING=nanokvm-os \
         BUILD_MESSAGE_TIMESTAMP="\"sipeed-sdk $(lock sipeed-sdk | awk '{ print substr($3, 1, 8) }')\"" \
         "$f/build/bl2.bin"
@@ -677,8 +713,13 @@ boot() {
     # lz4: U-Boot unpacks it in 0.41 s against 0.79 s for zstd -19; the larger
     # image costs 0.09 s to read with the SD clock of #252.
     "$host/lz4" -q -f -12 "$img/Image" "$b/Image.lz4"
+    local cpp=("${cross}cpp") mkimage=$host/mkimage
+    if [[ -n ${llvm_build:-} ]]; then
+        cpp=(clang --target=riscv64-linux-gnu -E)
+        mkimage=$out/uboot/build/tools/mkimage
+    fi
     for profile in "${boards[@]}"; do
-        "${cross}cpp" -P -nostdinc -undef -D__DTS__ -x assembler-with-cpp \
+        "${cpp[@]}" -P -nostdinc -undef -D__DTS__ -x assembler-with-cpp \
             -I"$ksrc/arch/riscv/boot/dts/sophgo" -I"$ksrc/include" -I"$ksrc/scripts/dtc/include-prefixes" \
             "$repo/firmware/boards/nanokvm-$profile.dts" > "$b/$profile.dts"
         "$host/dtc" -q -I dts -O dtb -o "$b/$profile.dtb" "$b/$profile.dts"
@@ -699,7 +740,7 @@ boot() {
         cp "$b/Image.lz4" "$img/initramfs.cpio.lz4" "$b/$profile/"
         cp "$dtb" "$b/$profile/board.dtb"
         cp "$here/boot/boot.its" "$b/$profile/boot.its"
-        (cd "$b/$profile" && SOURCE_DATE_EPOCH=0 "$host/mkimage" -f boot.its boot.sd > /dev/null)
+        (cd "$b/$profile" && SOURCE_DATE_EPOCH=0 "$mkimage" -f boot.its boot.sd > /dev/null)
         [ "$(stat -c %s "$b/$profile/boot.sd")" -lt $((16 * 1024 * 1024)) ]
         cp "$b/$profile/boot.sd" "$img/boot-fit/$profile.sd"
     done
@@ -753,19 +794,31 @@ tpu() {
     for p in cviruntime cvikernel cvibuilder flatbuffers; do unpack_git tpu-runtime "$p" "$src/$p"; done
     apply_patches "$src" "$repo/tpu/patches"
     # The tpu profile: -O3 (the CPU part of a recognition: about 12 % less CPU than -O2, docs/COMPONENT-BUILD-PROFILES.md).
-    local cpu_flags
-    read -r -a cpu_flags <<< "$(python3 "$repo/scripts/nanokvm_cpu_profile.py" tpu)"
-    # Link-time optimization across the runtime and each program: 8 to 9 % smaller, the same speed.
-    cpu_flags+=("-flto=$jobs")
+    local cpu_flags cc cxx ar ranlib sysroot runtime libc
+    if [[ -n ${llvm_build:-} ]]; then
+        patch -d "$src" -p1 --fuzz=0 <"$D/tpu.patch"
+        cc=$B/bb-clang cxx=$B/cxx ar=$T/bin/llvm-ar ranlib=$T/bin/llvm-ranlib sysroot=$R
+        cpu_flags=(-O3)
+        runtime=(-Wl,--exclude-libs,ALL)
+        libc='[libc.musl-riscv64.so.1]'
+    else
+        cc=${cross}gcc cxx=${cross}g++ ar=${cross}gcc-ar ranlib=${cross}gcc-ranlib
+        sysroot=$("$cc" -print-sysroot)
+        runtime=(-static-libstdc++ -static-libgcc)
+        libc='[libc.so]'
+        read -r -a cpu_flags <<< "$(python3 "$repo/scripts/nanokvm_cpu_profile.py" tpu)"
+        # Link-time optimization across the runtime and each program: 8 to 9 % smaller, the same speed.
+        cpu_flags+=("-flto=$jobs")
+    fi
     cat > "$build/toolchain.cmake" <<EOF
 set(CMAKE_SYSTEM_NAME Linux)
 set(CMAKE_SYSTEM_PROCESSOR riscv64)
-set(CMAKE_C_COMPILER ${cross}gcc)
-set(CMAKE_CXX_COMPILER ${cross}g++)
+set(CMAKE_C_COMPILER $cc)
+set(CMAKE_CXX_COMPILER $cxx)
 # The static libraries hold compiler bytecode, which only the plugin-aware archiver indexes.
-set(CMAKE_AR ${cross}gcc-ar)
-set(CMAKE_RANLIB ${cross}gcc-ranlib)
-set(CMAKE_SYSROOT $("${cross}gcc" -print-sysroot))
+set(CMAKE_AR $ar)
+set(CMAKE_RANLIB $ranlib)
+set(CMAKE_SYSROOT $sysroot)
 set(CMAKE_FIND_ROOT_PATH $inst)
 set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
 set(CMAKE_C_FLAGS "\${CMAKE_C_FLAGS} ${cpu_flags[*]} -ffile-prefix-map=$t=tpu" CACHE STRING "")
@@ -796,13 +849,13 @@ EOF
     # runtime finds its CPU functions in a table (model.cpp), so linking only
     # what is referenced keeps them.
     for helper in nanokvm-ocr nanokvm-screen; do
-        "${cross}g++" -std=gnu++17 -Wall -Wextra -pthread "${cpu_flags[@]}" -I"$inst/include" \
+        "$cxx" -std=gnu++17 -Wall -Wextra -pthread "${cpu_flags[@]}" -I"$inst/include" \
             -ffile-prefix-map="$repo"=. -ffile-prefix-map="$t"=tpu "$repo/tpu/helpers/$helper.cpp" \
             "$inst/lib/libcviruntime-static.a" "$inst/lib/libcvikernel-static.a" \
-            -static-libstdc++ -static-libgcc -o "$t/$helper"
+            "${runtime[@]}" -o "$t/$helper"
         "${cross}strip" --remove-section=.comment --remove-section=.note -o "$img/tpu/$helper" "$t/$helper"
         # Only the C library is loaded at run time.
-        [ "$("${cross}readelf" -d "$img/tpu/$helper" | awk '/NEEDED/ { print $NF }')" = "[libc.so]" ] || {
+        [ "$("${cross}readelf" -d "$img/tpu/$helper" | awk '/NEEDED/ { print $NF }')" = "$libc" ] || {
             echo "tpu: $helper needs more than the C library" >&2; exit 1; }
     done
     cp "$repo/tpu/NOTICE" "$img/tpu/"
@@ -822,7 +875,7 @@ system() {
 # sources.lock: libwebsockets, glaze, rapidyaml, libdatachannel with its
 # libjuice, libsrtp, usrsctp and plog, libjpeg-turbo, libspng, live555, Transmission and curl's
 # headers; OpenSSL and zlib-ng of the tools step, libkvm of the native step.
-server() {
+prepare_server() {
     local s=$out/server src=$out/server/src name file dep
     rm -rf "$s" "${img:?}/server"
     mkdir -p "$src" "$img/server"
@@ -840,6 +893,11 @@ server() {
         rm -rf "${src:?}/libdatachannel/deps/$dep"
         unpack_git "$dep" . "$src/libdatachannel/deps/$dep"
     done
+}
+
+server() {
+    local s=$out/server src=$out/server/src
+    prepare_server
     PATH="$host:$PATH" CROSS="$cross" CFLAGS="$(python3 "$repo/scripts/nanokvm_cpu_profile.py" server)" \
         TORRENT_CFLAGS="$(python3 "$repo/scripts/nanokvm_cpu_profile.py" torrent)" \
         WEBRTC_CFLAGS="$(python3 "$repo/scripts/nanokvm_cpu_profile.py" webrtc)" \
@@ -876,14 +934,20 @@ web() {
 
 # Board tools: BusyBox devmem, nanokvm_update_edid and the EDID profiles,
 # nkos-board-probe, nkos-uvc, usb-audio-capture, lolcat and zlib-ng.
-tools() {
-    local t=$out/tools e py=$host/python3
-    rm -rf "$t" "${img:?}/tools"
-    mkdir -p "$t" "$img/tools/edid" "$img/tools/usb-audio"
-    NANOKVM_BUILDROOT_OUTPUT=$bo BUSYBOX_SOURCE_ARCHIVE=$dl/busybox-1.38.0.tar.bz2 JOBS=$jobs \
-        sh "$repo/scripts/build-busybox-devmem.sh" "$t/devmem"
-    cp "$t/devmem/devmem" "$t/devmem/busybox-LICENSE" "$img/tools/"
-
+common_tools() {
+    local t=$out/tools e py=$host/python3 cpu_flags cc configure_host tool_path
+    if [[ -n ${llvm_build:-} ]]; then
+        cc=$B/bb-clang
+        cpu_flags=(-O2)
+        configure_host=(--host="$A" --build=x86_64-linux-gnu)
+        tool_path=$PATH
+    else
+        cc=${cross}gcc
+        read -r -a cpu_flags <<< "$(python3 "$repo/scripts/nanokvm_cpu_profile.py" userspace)"
+        python3 "$repo/scripts/nanokvm_cpu_profile.py" userspace --record "$t/cpu-profile.json" --compiler "$cc"
+        configure_host=(--host=riscv64-buildroot-linux-musl)
+        tool_path=$host:$PATH
+    fi
     # The headless-Linux console helper: the script, and the read-only FAT
     # disk that S03usbdev attaches next to the virtual drive with USB serial.
     mkdir -p "$img/tools/serial-console"
@@ -896,8 +960,8 @@ tools() {
     e=$t/edid
     cp -r "$repo/support/nanokvm_update_edid" "$e"
     # Resolve shared receiver headers from the original source directory.
-    make -C "$e" CC="${cross}gcc" RISCV_FLAGS= LDFLAGS=-ztext CPPFLAGS="-I$repo/support/nanokvm_update_edid" \
-        CFLAGS="$(python3 "$repo/scripts/nanokvm_cpu_profile.py" userspace) -D_LARGEFILE_SOURCE -D_LARGEFILE64_SOURCE -D_FILE_OFFSET_BITS=64 -g0 -Wall -Wextra -Werror"
+    make -C "$e" CC="$cc" RISCV_FLAGS= LDFLAGS=-Wl,-z,text CPPFLAGS="-I$repo/support/nanokvm_update_edid" \
+        CFLAGS="${cpu_flags[*]} -D_LARGEFILE_SOURCE -D_LARGEFILE64_SOURCE -D_FILE_OFFSET_BITS=64 -g0 -Wall -Wextra -Werror"
     "${cross}strip" --remove-section=.comment --remove-section=.note \
         -o "$img/tools/nanokvm_update_edid" "$e/nanokvm_update_edid"
     "$py" "$repo/scripts/build-qhd-edid.py" --input "$e/E21_NanoKVM.bin" --output "$e/NanoKVM-QHD30.bin"
@@ -924,12 +988,9 @@ tools() {
     find "$img/tools/edid" -name 'NanoKVM-*.bin' ! -name NanoKVM-stock.bin -print0 |
         xargs -0 "$py" "$repo/scripts/edid-rgb-range.py"
 
-    local cpu_flags
-    read -r -a cpu_flags <<< "$(python3 "$repo/scripts/nanokvm_cpu_profile.py" userspace)"
-    python3 "$repo/scripts/nanokvm_cpu_profile.py" userspace --record "$t/cpu-profile.json" --compiler "${cross}gcc"
-    "${cross}gcc" "${cpu_flags[@]}" -static -Wall -Wextra -Werror "$repo/firmware/boards/nkos-board-probe.c" -o "$t/nkos-board-probe"
+    "$cc" "${cpu_flags[@]}" -static -Wall -Wextra -Werror "$repo/firmware/boards/nkos-board-probe.c" -o "$t/nkos-board-probe"
     "${cross}strip" -o "$img/tools/nkos-board-probe" "$t/nkos-board-probe"
-    "${cross}gcc" "${cpu_flags[@]}" -static -Wall -Wextra -Werror "$repo/firmware/services/nkos-uvc.c" -o "$t/nkos-uvc"
+    "$cc" "${cpu_flags[@]}" -static -Wall -Wextra -Werror "$repo/firmware/services/nkos-uvc.c" -o "$t/nkos-uvc"
     "${cross}strip" -o "$img/tools/nkos-uvc" "$t/nkos-uvc"
 
     # mkfs.exfat links the device's libblkid, available as a shared library.
@@ -942,8 +1003,8 @@ tools() {
     # makes mkfs.exfat differ between hosts even after stripping.
     # The toolchain directory in PATH: libtool then finds the prefixed nm and
     # objdump instead of the build host's; file and mt have no cross version.
-    (cd "$exf" && export PATH="$host:$PATH" &&
-        NANOKVM_WERROR=0 ./configure --host=riscv64-buildroot-linux-musl FILECMD=file MANIFEST_TOOL=: --prefix=/usr CC="${cross}gcc" AR="${cross}ar" \
+    (cd "$exf" && export PATH="$tool_path" &&
+        NANOKVM_WERROR=0 ./configure "${configure_host[@]}" FILECMD=file MANIFEST_TOOL=: --prefix=/usr CC="$cc" AR="${cross}ar" \
             RANLIB="${cross}ranlib" STRIP="${cross}strip" PKG_CONFIG="$host/pkg-config" \
             BLKID_LIBS="-l:libblkid.so.1" CFLAGS="${cpu_flags[*]} -g0" > "$t/exfatprogs-configure.log" &&
         make -j"$jobs" > "$t/exfatprogs-make.log")
@@ -963,10 +1024,23 @@ tools() {
     mkdir -p "$t/lolcat" "$img/tools/lolcat"
     tar -xzf "$dl/${lol##*/}" -C "$t/lolcat" --strip-components=1
     apply_patches "$t/lolcat" "$here/lolcat"
-    "${cross}gcc" "${cpu_flags[@]}" -std=c11 -g0 -Wall -static "$t/lolcat/lolcat.c" -lm -o "$t/lolcat/lolcat"
+    "$cc" "${cpu_flags[@]}" -std=c11 -g0 -Wall -static "$t/lolcat/lolcat.c" -lm -o "$t/lolcat/lolcat"
     "${cross}strip" --remove-section=.comment --remove-section=.note \
         -o "$img/tools/lolcat/lolcat" "$t/lolcat/lolcat"
     cp "$t/lolcat/LICENSE" "$img/tools/lolcat/"
+}
+
+tools() {
+    local t=$out/tools e py=$host/python3
+    rm -rf "$t" "${img:?}/tools"
+    mkdir -p "$t" "$img/tools/edid" "$img/tools/usb-audio"
+    NANOKVM_BUILDROOT_OUTPUT=$bo BUSYBOX_SOURCE_ARCHIVE=$dl/busybox-1.38.0.tar.bz2 JOBS=$jobs \
+        sh "$repo/scripts/build-busybox-devmem.sh" "$t/devmem"
+    cp "$t/devmem/devmem" "$t/devmem/busybox-LICENSE" "$img/tools/"
+
+    common_tools
+    local cpu_flags
+    read -r -a cpu_flags <<< "$(python3 "$repo/scripts/nanokvm_cpu_profile.py" userspace)"
 
     unpack_git tinyalsa . "$t/tinyalsa"
     "$py" "$repo/scripts/build-usb-audio.py" --output "$t/usb-audio" --buildroot-output "$bo" \
@@ -1115,6 +1189,18 @@ esac
 
 sdk_id=
 for step in "${steps[@]}"; do
+    if [ -f "$out/.llvm-build" ]; then
+        case "$step" in
+            packages|rootfs|image|clean)
+                [ "$step" = clean ] || [ -n "$devkey" ] || { echo "LLVM images require -d" >&2; exit 2; }
+                host=/usr/bin
+                bo=$out/host-tools
+                source "$here/package-steps.sh"
+                package_step "$step"
+                continue ;;
+            *) echo "Use the LLVM builder for this output" >&2; exit 2 ;;
+        esac
+    fi
     case $step in
         toolchain|kernel|kernel-state|modules|uboot|opensbi|fip|initramfs|boot|native|tpu|system|server|tools|payloads|packages|image|stock-installer|source)
             sdk_id=${sdk_id:-$(toolchain_id)}

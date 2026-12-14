@@ -1,0 +1,17 @@
+source "$(dirname "$0")/base"
+if ! test -e "$out/kernel/configured";then
+ prepare_kernel_tree
+ sed -i "s/ALIGN(. - 0x2780, 0x4000) + 0x2780/ALIGN(ABSOLUTE(.) - 0x780, 0x4000) + 0x780/" "$ksrc/arch/riscv/kernel/vmlinux-hot.lds.h"
+ sed -i "s/-mno-strict-align -fno-tree-loop-distribute-patterns/-fno-builtin-memcpy -mllvm -disable-loop-idiom-memcpy/" "$ksrc/arch/riscv/lib/Makefile"
+ echo stpcpy >>"$ksrc/nanokvm-ksyms-keep.txt"
+ cp "$here/kernel/config" "$kbuild/.config"
+ kernel_make olddefconfig
+ grep '^CONFIG_CLANG_VERSION=230107' "$kbuild/.config"
+ patch --fuzz=0 -s -o "$out/kernel/expected.config" "$here/kernel/config" <"$D/clang-config.patch"
+ diff -u "$out/kernel/expected.config" "$kbuild/.config"
+ touch "$out/kernel/configured"
+fi
+kernel_make -j"$jobs" Image modules
+test "$(cat "$kbuild/include/config/kernel.release")" = "$release"
+cp "$kbuild/arch/riscv/boot/Image" "$img/"
+kernel_exports

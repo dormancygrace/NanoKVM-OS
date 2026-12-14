@@ -1,0 +1,22 @@
+source "$(dirname "$0")/base"
+s=$out/server;src=$s/src
+prepare_server
+cat >"$B/toolchain.cmake" <<CMAKE
+set(CMAKE_SYSTEM_NAME Linux)
+set(CMAKE_SYSTEM_PROCESSOR riscv64)
+set(CMAKE_C_COMPILER "$B/bb-clang")
+set(CMAKE_CXX_COMPILER "$B/cxx")
+set(CMAKE_AR "$T/bin/llvm-ar")
+set(CMAKE_RANLIB "$T/bin/llvm-ranlib")
+set(CMAKE_STRIP "$T/bin/llvm-strip")
+set(CMAKE_SYSROOT "$R")
+set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+set(CMAKE_C_FLAGS_RELEASE "-DNDEBUG" CACHE STRING "")
+set(CMAKE_CXX_FLAGS_RELEASE "-DNDEBUG" CACHE STRING "")
+CMAKE
+isa=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["userspace_isa"].removesuffix("_xtheadvector"))' "$here/cpu-profile.json")
+export CROSS="$cross" CFLAGS="-march=$isa -O2 -ffile-prefix-map=$B=." TORRENT_CFLAGS=-O3 WEBRTC_CFLAGS=-O3 JPEG_CFLAGS=-O3
+export OPENSSL="$B/openssl-3.5.10" ZLIB="$B/zlib-ng/build" NATIVE="$B/media/dl_lib" CMAKE=/usr/bin/cmake JOBS=8 NANOKVM_LLVM_SDK=$B
+test -e "$OPENSSL/libssl.so"
+export HOSTCC=$B/bb-hostcc
+bash "$repo/server-cpp/build.sh" "$src" "$s/out"

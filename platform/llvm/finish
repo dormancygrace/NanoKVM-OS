@@ -1,0 +1,18 @@
+source "$(dirname "$0")/env"
+out=$B/boardbuild
+export PATH=$T/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+python3 "$D/audit.py" "$B" "$@" | tee "$B/tool-audit.txt"
+python3 "$D/verify.py" "$out/payloads" "$T/bin/llvm-readelf" >"$B/elf-audit.txt"
+tail -1 "$B/elf-audit.txt"
+sha256sum "$K/bin/clang" "$K/bin/ld.lld" "$T/bin/llvm-ar" "$W/platform/sources.lock" >"$B/toolchain.sha256"
+unset NANOKVM_PREVIOUS
+bash "$W/platform/build.sh" -d -o "$out" packages rootfs image
+root=$out/release/image/root
+qemu-riscv64 -cpu thead-c906 -L "$root" "$root/lib/ld-musl-riscv64.so.1" \
+    --library-path "$root/lib:$root/usr/lib:$root/kvmapp/server/dl_lib" \
+    --list "$root/kvmapp/server/NanoKVM-Server" >"$B/server-libs.txt"
+if grep -Eq 'lib(gcc|stdc\+\+|atomic|c\+\+|unwind)' "$B/server-libs.txt"; then
+    echo "Unexpected compiler runtime loaded by server" >&2
+    exit 1
+fi
+(cd "$out/release/image" && sha256sum -c SHA256SUMS && unzip -tq SD-*.img.zip)

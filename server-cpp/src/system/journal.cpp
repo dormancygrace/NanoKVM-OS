@@ -76,7 +76,7 @@ std::optional<std::chrono::system_clock::time_point> parse_time(const std::strin
 		return std::nullopt;
 	}
 	time_t secs = timegm(&tm) - offset;
-	return std::chrono::system_clock::from_time_t(secs) + std::chrono::nanoseconds(nanos);
+	return std::chrono::system_clock::from_time_t(secs) + std::chrono::duration_cast<std::chrono::system_clock::duration>(std::chrono::nanoseconds(nanos));
 }
 
 std::string to_line(const Entry &e)

@@ -1,0 +1,18 @@
+source "$(dirname "$0")/env"
+cd "$B"
+rt=$B/res/lib/$A
+mkdir -p "$rt" "$R/usr/lib" "$R/lib"
+ln -snf "$C/lib/clang/23/include" "$B/res/include"
+for name in libclang_rt.builtins.a clang_rt.crtbegin.o clang_rt.crtend.o;do
+   file=$(find "$B/crt" -name "$name" -type f)
+   test -f "$file" || { echo "missing $name";exit 1; }
+   install -m644 "$file" "$rt/"
+done
+ln -snf "$rt/libclang_rt.builtins.a" "$R/usr/lib/libclang_rt.builtins.a"
+cd "$B/musl-1.2.6"
+make -j"$jobs" DESTDIR="$R" install-libs
+ln -sfn ../usr/lib/libc.so "$R/lib/ld-musl-riscv64.so.1"
+ln -sfn libc.so "$R/usr/lib/libc.musl-riscv64.so.1"
+llvm-readelf -d "$R/usr/lib/libc.so"
+llvm-nm -D --defined-only -j "$R/usr/lib/libc.so" |LC_ALL=C sort > "$B/musl.sym"
+diff -u "$W/firmware/alpine/packages/nanokvm-musl/musl-1.2.6.symbols" "$B/musl.sym"

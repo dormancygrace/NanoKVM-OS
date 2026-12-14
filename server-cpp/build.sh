@@ -35,6 +35,10 @@ ln -sfn "$(realpath "$here/../support/additional/kvm/include")" "$tree/kvm-inclu
 ln -sfn "$(realpath "$OPENSSL")" "$tree/openssl"
 ln -sfn "$(realpath "$ZLIB")" "$tree/zlib"
 ln -sfn "$(realpath "$NATIVE")" "$tree/native"
+if [[ -n ${NANOKVM_LLVM_SDK:-} ]]; then
+    [[ ${PGO:-none} == none ]] || { echo "GCC profiles cannot be used with LLVM" >&2; exit 2; }
+    PGO=none
+else
 # The compiler's own header directories (the C library, libstdc++, GCC's) lie where the toolchain is installed.
 # relpath-cc.sh names them instead through OUTPUT/tree/sdk: -nostdinc and these lists. The order is the one of a
 # toolchain used where it was built, GCC's own directory last (as GCC is configured for musl); a toolchain moved
@@ -54,12 +58,13 @@ done
 sysroot=$(realpath "$("${CROSS}gcc" -print-sysroot)")
 cross_tree=$tree/sdk/bin/$(basename "${CROSS}gcc" -gcc)
 launcher="$here/relpath-cc.sh;$out"
+CFLAGS="$CFLAGS -flto=$JOBS -fprofile-prefix-path=$out"
+fi
 src=$tree/src OPENSSL=$tree/openssl ZLIB=$tree/zlib NATIVE=$tree/native
 # Whole-program optimization, with the profile unless PGO says otherwise:
 #   unset     optimize with the recorded profile
 #   generate  the instrumented server that records one (profile/README.md)
 #   none      no profile
-CFLAGS="$CFLAGS -flto=$JOBS -fprofile-prefix-path=$out"
 case "${PGO:-use}" in
     use)
         rm -rf "$out/profile"; mkdir -p "$out/profile"
@@ -92,6 +97,9 @@ log() { printf '== server: %s\n' "$*"; }
 level() { printf '%s\n' $1 | grep -m1 '^-O' || true; }
 : "${NKOS_OPT_LDC:=$(level "${WEBRTC_CFLAGS:-}")}" "${NKOS_OPT_TURBO:=$(level "${JPEG_CFLAGS:-}")}"
 
+if [[ -n ${NANOKVM_LLVM_SDK:-} ]]; then
+    toolchain=$NANOKVM_LLVM_SDK/toolchain.cmake
+else
 toolchain=$deps/toolchain.cmake
 cat > "$toolchain" <<EOF
 set(CMAKE_SYSTEM_NAME Linux)
@@ -113,6 +121,7 @@ set(CMAKE_C_FLAGS_RELEASE "-DNDEBUG" CACHE STRING "")
 set(CMAKE_CXX_FLAGS_RELEASE "-DNDEBUG" CACHE STRING "")
 EOF
 # The patches of each library, in name order (libdatachannel's also patch its libjuice).
+fi
 patches() {
     local dir=$1 p
     for p in "$here/patches/$2"/*.patch; do
@@ -121,6 +130,7 @@ patches() {
     done
 }
 
+if [[ -n ${NANOKVM_LLVM_SDK:-} ]]; then patches "$src/glaze" glaze; fi
 log libwebsockets
 patches "$src/libwebsockets" libwebsockets
 PATH=$(dirname "$CMAKE"):$PATH bash "$here/build-libwebsockets.sh" "$src/libwebsockets" "$deps/lws" "$toolchain" "$OPENSSL" "$CFLAGS ${NKOS_OPT_LWS:-}"

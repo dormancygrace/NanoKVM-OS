@@ -1,0 +1,33 @@
+"""Check the packages built here separately from Alpine's installed dependencies."""
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+payloads = Path(sys.argv[1])
+readelf = sys.argv[2]
+forbidden = re.compile(r"lib(gcc|stdc\+\+|atomic|c\+\+|unwind)")
+seen = set()
+modules = 0
+for path in sorted(payloads.rglob("*")):
+    if path.is_symlink() or not path.is_file():
+        continue
+    with path.open("rb") as f:
+        if f.read(4) != b"\x7fELF":
+            continue
+    info = subprocess.check_output([readelf, "-h", "-d", path], text=True)
+    if not re.search(r"Machine:\s+RISC-V", info) or "ELF64" not in info:
+        raise SystemExit(f"Unexpected ELF machine in {path}")
+    needed = re.findall(r"NEEDED.*?\[(.*?)\]", info)
+    if any(forbidden.match(name) for name in needed):
+        raise SystemExit(f"Unexpected runtime dependency in {path}: {needed}")
+    seen.add(path.relative_to(payloads))
+    modules += path.suffix == ".ko"
+    print(path.relative_to(payloads), *needed)
+
+required = {"NanoKVM-Server", "kvm_system", "nanokvm-ocr", "nanokvm-screen",
+            "ovpn.ko", "usb_f_uvc.ko", "uvcvideo.ko", "libcrypto.so.3"}
+missing = required.difference(p.name for p in seen)
+if missing:
+    raise SystemExit(f"Missing executables or modules: {sorted(missing)}")
+print(f"Checked {len(seen)} RISC-V ELFs including {modules} kernel modules")

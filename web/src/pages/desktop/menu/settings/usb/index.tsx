@@ -31,9 +31,11 @@ import { confirmAction } from '@/components/ui/confirm.ts';
 import { Panel, SettingRow } from '@/components/ui/settings.tsx';
 
 import { MouseJiggler } from '../device/mouse-jiggler';
+import { HidBackend } from './hid-backend';
 import { UsbHostDevices } from './host-devices';
 import { UsbIdentitySection } from './identity';
 import { UsbInternet } from './internet';
+import { KvmSwitch } from './kvm-switch';
 import { UsbMode } from './mode';
 import { PrinterJobs } from './printer-jobs';
 import { SerialConsole } from './serial-console';
@@ -356,6 +358,8 @@ export const Usb = ({ part, withMode = true }: { part: UsbPart; withMode?: boole
           onCancel={() => setPicked(undefined)}
         />
       )}
+      {showMode && <HidBackend />}
+      {showMode && <KvmSwitch />}
       {notGadget && <Alert type="info" showIcon message={t('settings.usb.role.notGadget')} />}
       {withMode && part === 'composition' && status?.costs.printer && (
         <PrinterJobs enabled={role === 'gadget' && !!status.printer} />

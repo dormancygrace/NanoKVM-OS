@@ -137,6 +137,8 @@ struct GadgetHid : HidSink {
 		push(d, std::move(r));
 		if (future.get()) return true;
 		if (!failure->what.empty()) error = failure->what;
+		else if (hid::backend())
+			error = "write to the external HID transport failed";
 		else
 			error = d == HidDevice::keyboard   ? "write /dev/hidg0 failed"
 			        : d == HidDevice::relative ? "write /dev/hidg1 failed"

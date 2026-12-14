@@ -32,7 +32,7 @@ const char *const settings_text = R"(
  etc/kvm/monitor_resolution etc/kvm/monitor_portrait
  etc/kvm/monitor_portrait_resolution etc/kvm/monitor_edid_sha256 etc/kvm/monitor_identity
  etc/kvm/shortcuts.json etc/kvm/server.yaml etc/kvm/ssh_stop etc/kvm/mdns_disabled
- etc/kvm/hevc_vi_direct etc/kvm/watermark.json etc/kvm/camera_watermark.json etc/kvm/hdmi_disable etc/kvm/hdmi_idle_timeout etc/kvm/atx etc/kvm/screen-text-off
+ etc/kvm/hevc_vi_direct etc/kvm/watermark.json etc/kvm/camera_watermark.json etc/kvm/hdmi_disable etc/kvm/hdmi_idle_timeout etc/kvm/atx etc/kvm/atx-leds etc/kvm/screen-text-off
  etc/kvm/rtsp.json
  etc/kvm/mcp.json etc/kvm/ai-control.mode etc/kvm/ai-tools.json etc/kvm/autostart.list etc/kvm/host-sensors
  etc/kvm/wifi.ssid etc/kvm/wifi.pass etc/kvm/wifi.disabled etc/kvm/wifi.band_preference etc/kvm/wifi.country etc/kvm/wifi.vht etc/kvm/wifi.he
@@ -42,7 +42,7 @@ const char *const settings_text = R"(
  etc/kvm/zeroclaw.json etc/kvm/pwd
  kvmapp/kvm/fps kvmapp/kvm/qlty kvmapp/kvm/res kvmapp/kvm/type
  kvmapp/kvm/transport kvmapp/kvm/mjpeg_chroma kvmapp/kvm/ap.pass
- boot/hostname.prefix boot/eth.mac boot/eth.disabled boot/eth.nodhcp boot/eth.vlan boot/hostname
+ boot/hostname.prefix boot/eth.mac boot/eth.disabled boot/eth.nodhcp boot/eth.vlan boot/eth.link boot/hostname
  boot/wifi.ssid boot/wifi.pass boot/wifi.disabled boot/resolv.conf
  boot/resolv.conf.manual.bak boot/sshd_config
  etc/kvm/cron/crontabs/root etc/kvm/cache/wol etc/hostname etc/hosts etc/timezone etc/localtime etc/chrony.conf etc/kvm/date-time.json
@@ -70,6 +70,9 @@ struct SettingsGroup {
 const std::vector<SettingsGroup> &groups()
 {
 	static const std::vector<SettingsGroup> list{
+		// A fixed Ethernet link mode; a backup from before it, or of a device on autonegotiation, leaves the device's
+		// as it is.
+		{"ethernet-link", {"boot/eth.link"}, {"boot/eth.link"}},
 		// The RTSP stream (on/off, port, password); a backup from before it leaves the device's as it is.
 		{"rtsp", {"etc/kvm/rtsp.json"}, {"etc/kvm/rtsp.json"}},
 		// The AI agent's model and key; a backup from before ZeroClaw leaves the device's as it is.
@@ -481,7 +484,7 @@ bool portable(const std::string &p)
 {
 	auto prefix = [&](const char *x) { return p.rfind(x, 0) == 0; };
 	// A clone keeps its own credentials, identity, network and hardware policy (ATX depends on the board).
-	if (users(p) || p == "etc/kvm/atx" || prefix("etc/ssh/") || prefix("boot/") || prefix("etc/kvm/wifi") || prefix("etc/kvm/network/") ||
+	if (users(p) || p == "etc/kvm/atx" || p == "etc/kvm/atx-leds" || prefix("etc/ssh/") || prefix("boot/") || prefix("etc/kvm/wifi") || prefix("etc/kvm/network/") ||
 	    prefix("etc/kvm/monitor_"))
 		return false;
 	for (const char *x : {"etc/kvm/wireguard/", "etc/kvm/openvpn/", "etc/kvm/tls/", "etc/kvm/acme/", "etc/nanokvm-rustdesk/",

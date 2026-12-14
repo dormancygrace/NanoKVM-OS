@@ -170,13 +170,8 @@ namespace {
 std::string pulse(const std::string &device, std::chrono::milliseconds duration) { return system::atx::pulse_line(device, duration); }
 
 struct BoardAtx : Atx {
-	// The ATX lines while ATX is on (System > Device); none while it is off.
-	static system::Hardware lines()
-	{
-		system::Hardware h = system::hardware();
-		if (!system::atx::enabled()) h.gpio_power = h.gpio_reset = h.gpio_power_led = h.gpio_hdd_led = "";
-		return h;
-	}
+	// The ATX lines in use (System > Device): the buttons and the LEDs each have a switch.
+	static system::Hardware lines() { return system::atx::lines(); }
 	Error state(AtxState &out) override
 	{
 		auto h = lines();

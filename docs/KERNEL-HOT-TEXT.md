@@ -337,7 +337,7 @@ removed. Of the remaining 387 pinned entries, 383 keep their offsets and four
 move by whole 16 KiB ways. The linked release kernel retains all 387 starting
 cache sets.
 
-## Linux 7.3.8 r7
+## Linux 7.3.8 r10
 
 With DNOTIFY disabled, the list has 386 entries. Leave the space formerly
 used by `dnotify_flush` between `locks_remove_posix` and `file_close_fd`

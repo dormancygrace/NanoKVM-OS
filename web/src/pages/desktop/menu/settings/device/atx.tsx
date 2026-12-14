@@ -7,17 +7,19 @@ import * as api from '@/api/vm.ts';
 import { isMissingEndpoint } from '@/lib/atx.ts';
 import { refreshLiveStatus } from '@/lib/live-status.ts';
 import { showRequestError } from '@/lib/show-request-error.ts';
-import { atxEnabledAtom, atxLocalChange } from '@/jotai/atx.ts';
+import { atxEnabledAtom, atxLedsAtom, atxLocalChange } from '@/jotai/atx.ts';
 import { SettingRow } from '@/components/ui/settings.tsx';
 
 const KEY_FAILED = 'settings.device.atx.failed';
 
-// The host's power and reset buttons and its power LED: through the KVM-B
-// board on a Cube or Lite, on the card for PCIe. Off: no power button on the
-// toolbar, no LED monitor, and Redfish, IPMI and MCP see no buttons.
+// The host's ATX connection, through the KVM-B board on a Cube or Lite, on the
+// card for PCIe, in two parts. Buttons off: no power button on the toolbar,
+// and Redfish, IPMI, MCP and the watchdog cannot press. LEDs off: no LED
+// monitor, no host power status or power events.
 export const Atx = () => {
   const { t } = useTranslation();
   const setAtxEnabled = useSetAtom(atxEnabledAtom);
+  const setAtxLeds = useSetAtom(atxLedsAtom);
   const [state, setState] = useState<api.ATXState>();
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState(false);
@@ -42,18 +44,22 @@ export const Atx = () => {
     };
   }, []);
 
-  async function toggle(enabled: boolean) {
+  async function change(part: api.ATXChange) {
     if (!state || busy) return;
     setBusy(true);
     try {
-      const rsp = await api.setATX(enabled);
+      let rsp = await api.setATX(part);
       if (rsp.code !== 0) {
         showRequestError(rsp, KEY_FAILED);
-        return;
+        // A failed directory sync can leave the new value in place.
+        if (rsp.code !== -3) return;
+        rsp = await api.getATX();
+        if (rsp.code !== 0) return;
       }
-      setState({ ...state, enabled: rsp.data.enabled });
+      setState({ ...state, enabled: rsp.data.enabled, leds: rsp.data.leds });
       atxLocalChange.at = performance.now();
       setAtxEnabled(rsp.data.enabled);
+      setAtxLeds(rsp.data.leds);
       void refreshLiveStatus({ force: true });
     } catch (err) {
       showRequestError(err, KEY_FAILED);
@@ -64,15 +70,16 @@ export const Atx = () => {
 
   if (unsupported) return null;
 
+  const unavailable = state && !state.available;
   return (
     <div className="space-y-4">
       {loadError && <Alert type="error" showIcon message={t(KEY_FAILED)} />}
       <SettingRow
-        label={t('settings.device.atx.title')}
+        label={t('settings.device.atx.buttons.title')}
         description={
-          state && !state.available
+          unavailable
             ? t('settings.device.atx.unavailable')
-            : t('settings.device.atx.description')
+            : t('settings.device.atx.buttons.description')
         }
         htmlFor="device-atx"
       >
@@ -82,7 +89,25 @@ export const Atx = () => {
           checked={!!state?.enabled}
           loading={!state || busy}
           disabled={!state?.available || busy}
-          onChange={(enabled) => void toggle(enabled)}
+          onChange={(enabled) => void change({ enabled })}
+        />
+      </SettingRow>
+      <SettingRow
+        label={t('settings.device.atx.leds.title')}
+        description={
+          unavailable
+            ? t('settings.device.atx.unavailable')
+            : t('settings.device.atx.leds.description')
+        }
+        htmlFor="device-atx-leds"
+      >
+        <Switch
+          id="device-atx-leds"
+          aria-describedby="device-atx-leds-description"
+          checked={!!state?.leds}
+          loading={!state || busy}
+          disabled={!state?.available || busy}
+          onChange={(leds) => void change({ leds })}
         />
       </SettingRow>
     </div>

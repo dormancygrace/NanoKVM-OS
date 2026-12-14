@@ -370,7 +370,7 @@ bool power_led_disconnected()
 void power_led(bool &on, bool &known)
 {
 	on = known = false;
-	if (!system::atx::enabled() || power_led_disconnected()) return;
+	if (!system::atx::leds_enabled() || power_led_disconnected()) return;
 	auto leds = system::gpio::current_leds();
 	if (!leds) return;
 	on = leds->power;
@@ -512,11 +512,7 @@ std::pair<std::string, std::string> ask_host(const std::string &peer)
 // bmc.Power over the ATX lines (service/vm ATX.State and ATX.Press), pressing as the actor "watchdog".
 watchdog::Power live_power()
 {
-	auto lines = [] {
-		system::Hardware h = system::hardware();
-		if (!system::atx::enabled()) h.gpio_power = h.gpio_reset = h.gpio_power_led = h.gpio_hdd_led = "";
-		return h;
-	};
+	auto lines = [] { return system::atx::lines(); };
 	watchdog::Power p;
 	p.state = [lines](watchdog::ATXState &st) -> std::string {
 		auto h = lines();

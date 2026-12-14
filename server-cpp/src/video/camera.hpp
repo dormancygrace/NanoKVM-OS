@@ -30,12 +30,12 @@ void stop();
 struct Sink {
 	virtual ~Sink() = default;
 	// The running capture's SPS and PPS (Annex B): when the reader joins a capture that has shown them, when it
-	// resumes (resume_sink), or as soon as a waiting reader gets its first complete pair.
+	// resumes (resume_sink), on a clock change, or when the first complete pair arrives.
 	virtual void parameter_sets(std::shared_ptr<const std::string> sets) = 0;
 	// An access unit (Annex B) and its capture time, from a key frame on; that first one carries the SPS and PPS. After a
 	// lost unit or a capture restart the next one is a key frame again.
 	virtual void unit(std::shared_ptr<const std::string> unit, std::int64_t us, bool key) = 0;
-	// The reader is no longer fed: the stream took another SPS or PPS (another size or profile) or the capture
+	// The reader is no longer fed: the stream took an incompatible SPS or a new PPS or the capture
 	// stopped for good (no camera, MJPEG chosen, a failure). It may be added again.
 	virtual void ended() = 0;
 };
@@ -64,7 +64,7 @@ void request_key();
 void resume_sink(Sink *sink);
 
 // One picture of the camera, as its viewers see it: the camera's own JPEG, or with the watermark on a JPEG of the
-// chain's picture (mirrored, watermarked) at quality 20..99. Opens the capture if none runs (waiting about a second
+// chain's picture (watermarked) at quality 20..99. Opens the capture if none runs (waiting about a second
 // for the exposure) and stops it a little after. done gets the picture, or why there is none: no camera, the camera
 // sending its own H.264 with the watermark off, no picture by deadline. given_up: set by a caller that left; a
 // request that reaches this thread after that, or after deadline, starts no camera (done is not called for one that
@@ -73,7 +73,6 @@ void resume_sink(Sink *sink);
 struct Picture {
 	std::string jpeg;
 	int width = 0, height = 0;
-	bool mirrored = false;
 };
 std::uint64_t snapshot(int quality, std::chrono::steady_clock::time_point deadline,
                        std::shared_ptr<const std::atomic<bool>> given_up, std::function<void(Picture, std::string)> done);

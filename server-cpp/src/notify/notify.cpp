@@ -83,10 +83,10 @@ bool power_led_unconnected()
 	return unconnected;
 }
 
-// notifyPowerLED: the power LED, nullopt when it cannot be read or does not count (ATX off, LED not wired).
+// notifyPowerLED: the power LED, nullopt when it cannot be read or does not count (host LEDs off, LED not wired).
 std::optional<bool> power_led()
 {
-	if (!system::atx::enabled() || power_led_unconnected()) return std::nullopt;
+	if (!system::atx::leds_enabled() || power_led_unconnected()) return std::nullopt;
 	auto leds = system::gpio::current_leds();
 	if (!leds) return std::nullopt;
 	return leds->power;

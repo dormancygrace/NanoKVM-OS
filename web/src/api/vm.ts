@@ -17,9 +17,11 @@ export function getHardware() {
   return http.get<{ version: string; atx?: boolean }>('/api/vm/hardware');
 }
 
-// The ATX switch (System > Device).
+// The ATX switches (System > Device): enabled presses the host's buttons,
+// leds reads its LEDs.
 export type ATXState = {
   enabled: boolean;
+  leds: boolean;
   // The board has known ATX lines.
   available: boolean;
   // The board's default: on for PCIe, off for Cube and Lite.
@@ -31,8 +33,11 @@ export function getATX() {
   return http.get<ATXState>('/api/vm/atx');
 }
 
-export function setATX(enabled: boolean) {
-  return http.post<{ enabled: boolean }>('/api/vm/atx', { enabled });
+// One switch per request.
+export type ATXChange = { enabled: boolean; leds?: never } | { leds: boolean; enabled?: never };
+
+export function setATX(change: ATXChange) {
+  return http.post<{ enabled: boolean; leds: boolean }>('/api/vm/atx', change);
 }
 
 export function getDiagnostics() {

@@ -139,7 +139,6 @@ struct Devices {
 	struct CameraPicture {
 		std::string jpeg;
 		int width = 0, height = 0;
-		bool mirrored = false;
 	};
 	std::function<bool(int quality, int timeout_ms, CameraPicture &out, std::string &error, const std::function<bool()> &cancelled)>
 	    camera_snapshot;

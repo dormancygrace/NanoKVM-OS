@@ -50,7 +50,7 @@
     "watermark": {
       "title": "Watermark",
       "description": "Blocks of text and pictures that the device draws into the camera's picture: on this page, over RTSP and in pictures taken for AI tools. It is the camera's own watermark, separate from the one in Settings > Video.",
-      "note": "While it is on, the camera's picture goes through the device's video hardware: the camera must send MJPEG at up to 1920 × 1080, viewers get H.264, and the device mirrors the picture. The video of the computer's screen is not affected."
+      "note": "While it is on, the camera's picture goes through the device's video hardware: the camera must send MJPEG at up to 1920 × 1080 and viewers get H.264. The video of the computer's screen is not affected."
     }
   },
   "webcam": {
@@ -1748,7 +1748,14 @@
       "cancelBtn": "No",
       "atx": {
         "title": "ATX power control",
-        "description": "The host's power and reset buttons and power LED: the KVM-B board on a Cube or Lite, built into the PCIe card. Off: no power button on the toolbar, and Redfish, IPMI and MCP cannot press the buttons.",
+        "buttons": {
+          "title": "Host power and reset buttons",
+          "description": "Presses the computer's power and reset buttons through ATX: the KVM-B board on a Cube or Lite, built into the PCIe card. Off: no power button on the toolbar, and Redfish, IPMI, MCP and the host watchdog cannot press the buttons."
+        },
+        "leds": {
+          "title": "Host LEDs",
+          "description": "Reads the computer's power and disk LEDs through ATX. Off: no LED indicators and no power status of the host, and no events when it is switched on or off."
+        },
         "unavailable": "This board has no known ATX connection.",
         "failed": "Could not update the ATX setting"
       }
@@ -2316,6 +2323,19 @@
         "linkUpNoAddress": "Enabled · cable connected · no IPv4 address",
         "noCable": "Enabled · cable disconnected",
         "disconnectWarning": "Saving will immediately end connections using Ethernet. Make sure another management connection is available.",
+        "linkMode": "Link mode",
+        "linkModeDescription": "Speed and duplex of the cable link",
+        "linkModes": {
+          "auto": "Automatic",
+          "100full": "100 Mb/s, full duplex",
+          "100half": "100 Mb/s, half duplex",
+          "10full": "10 Mb/s, full duplex",
+          "10half": "10 Mb/s, half duplex"
+        },
+        "linkNow": "Now {{speed}} Mb/s, {{duplex}}",
+        "duplexFull": "full duplex",
+        "duplexHalf": "half duplex",
+        "linkModeWarning": "Use a fixed mode only for a switch or router that does not connect automatically, and set the same mode on its port: a port that negotiates while the device does not runs at half duplex, and a full-duplex link then loses packets.",
         "dhcp": "DHCP",
         "static": "Static",
         "ipv4": "IPv4 configuration",

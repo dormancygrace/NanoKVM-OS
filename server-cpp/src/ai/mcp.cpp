@@ -1453,7 +1453,6 @@ ToolResult camera_snapshot(Call &c)
 		out.set("width", Value::number(p.width));
 		out.set("height", Value::number(p.height));
 		out.set("size", Value::number(static_cast<double>(p.jpeg.size())));
-		out.set("mirrored", Value::boolean(p.mirrored));
 		return out;
 	};
 	int quality = static_cast<int>(std::clamp<long long>(arg_opt_int(c.args, "quality").value_or(80), 20, 99));

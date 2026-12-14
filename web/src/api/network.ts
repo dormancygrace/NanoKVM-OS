@@ -2,6 +2,8 @@ import { http } from '@/lib/http.ts';
 
 export type DNSMode = 'manual' | 'dhcp';
 export type EthernetMode = 'dhcp' | 'static';
+// Autonegotiation, or a fixed speed (Mb/s) and duplex.
+export type EthernetLinkMode = 'auto' | '100full' | '100half' | '10full' | '10half';
 
 export type EthernetConfig = {
   enabled: boolean;
@@ -14,6 +16,10 @@ export type EthernetConfig = {
   gateway: string;
   vlanEnabled: boolean;
   vlanId: number;
+  linkMode: EthernetLinkMode;
+  // The link as it runs: Mb/s and duplex; 0 and '' without a link.
+  linkSpeed: number;
+  linkDuplex: '' | 'full' | 'half';
   // IPv4 address (CIDR) now on eth0 or its VLAN; absent without one.
   currentAddress?: string;
 };
@@ -123,7 +129,10 @@ export function getEthernet() {
 // force: applied without the trial, so nothing is undone if the device is
 // lost; the response then carries no trial.
 export function setEthernet(
-  config: Omit<EthernetConfig, 'interface' | 'adminUp' | 'linkUp'>,
+  config: Omit<
+    EthernetConfig,
+    'interface' | 'adminUp' | 'linkUp' | 'linkSpeed' | 'linkDuplex' | 'currentAddress'
+  >,
   force = false
 ) {
   return http.post<{ trial?: NetworkTrial }>('/api/network/ethernet', { ...config, force });

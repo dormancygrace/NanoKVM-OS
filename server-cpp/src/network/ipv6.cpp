@@ -12,6 +12,7 @@
 #include <cerrno>
 #include <cstdlib>
 #include <fcntl.h>
+#include <sys/file.h>
 #include <unistd.h>
 
 namespace nkos::network {
@@ -186,7 +187,9 @@ void parse_ipv6_extra(const std::string &text, IPv6Policy &policy)
 		std::string name = field.substr(0, eq);
 		IPv6Setting setting, normalized;
 		if (eq != std::string::npos) setting.extra = field.substr(eq + 1);
-		if (eq == std::string::npos || !managed(name) || setting.extra.empty() || setting.normalized(normalized)) {
+		// Hexadecimal groups only, as S02ipv6 reads the file: both leave out the same lines.
+		if (eq == std::string::npos || !managed(name) || setting.extra.empty() ||
+		    setting.extra.find('.') != std::string::npos || setting.normalized(normalized)) {
 			log::warn("IPv6: ignored additional address line: {}", field);
 			continue;
 		}
@@ -257,6 +260,36 @@ std::optional<Prefix> owned_extra(const std::string &iface)
 	return prefix;
 }
 
+// The lock S02ipv6 takes over a run (ipv6.lock in the run directory), held here over a whole change. Not inherited
+// by the script: it is told instead (NANOKVM_IPV6_LOCKED).
+class PolicyLock {
+public:
+	PolicyLock()
+	{
+		fd_ = ::open(path_join(paths.ipv6_run_dir, "ipv6.lock").c_str(), O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
+		int rc = -1;
+		if (fd_ >= 0) {
+			do rc = ::flock(fd_, LOCK_EX);
+			while (rc != 0 && errno == EINTR);
+		}
+		if (rc == 0) return;
+		log::warn("IPv6: no policy lock: {}", errno_text(errno));
+		if (fd_ >= 0) ::close(fd_);
+		fd_ = -1;
+	}
+	~PolicyLock()
+	{
+		if (fd_ >= 0) ::close(fd_);
+	}
+	PolicyLock(const PolicyLock &) = delete;
+	PolicyLock &operator=(const PolicyLock &) = delete;
+	// Without it (the run directory cannot be written) the script takes the lock for each of its runs.
+	bool held() const { return fd_ >= 0; }
+
+private:
+	int fd_ = -1;
+};
+
 } // namespace
 
 Error read_ipv6_policy(IPv6Policy &out)
@@ -277,7 +310,7 @@ Error read_ipv6_policy(IPv6Policy &out)
 	return {};
 }
 
-Error apply_ipv6(const IPv6Policy &p, const std::vector<std::string> &strict, const std::string &handoff, bool recover)
+Error apply_ipv6(const IPv6Policy &p, const IPv6Apply &how)
 {
 	std::string name, extra_name;
 	Error err;
@@ -294,13 +327,16 @@ Error apply_ipv6(const IPv6Policy &p, const std::vector<std::string> &strict, co
 	}
 	if (!err) {
 		RunOptions options;
-		// Duplicate Address Detection of an additional address takes about a second.
-		options.timeout = std::chrono::seconds(15);
+		// The script waits up to 10 s for an interface's lock and up to 5 s for Duplicate Address Detection of an
+		// additional address (one to two seconds as a rule).
+		options.timeout = std::chrono::seconds(20);
 		options.combined = true;
 		options.input = std::string(ipv6_boot_script_text);
 		options.env = {"NANOKVM_IPV6_SYSCTL=" + paths.ipv6_sysctl_root, "NANOKVM_IPV6_CONF=" + name,
-		               "NANOKVM_IPV6_EXTRA_CONF=" + extra_name, "NANOKVM_IPV6_STRICT=" + join(strict, " "),
-		               "NANOKVM_IPV6_HANDOFF=" + handoff, "NANOKVM_IPV6_RECOVER=" + std::string(recover ? "1" : "0")};
+		               "NANOKVM_IPV6_EXTRA_CONF=" + extra_name, "NANOKVM_IPV6_STRICT=" + how.strict,
+		               "NANOKVM_IPV6_GIVEN=" + std::string(how.given ? "1" : "0"), "NANOKVM_IPV6_HANDOFF=" + how.handoff,
+		               "NANOKVM_IPV6_RECOVER=" + std::string(how.recover ? "1" : "0"),
+		               "NANOKVM_IPV6_LOCKED=" + std::string(how.locked ? "1" : "0")};
 		auto r = run(unprotected("/bin/sh", {"-s", "--", "start"}), options);
 		if (!r.ok()) err = make_error("apply IPv6: " + r.error + ": " + trim_space(r.out));
 	}
@@ -378,9 +414,10 @@ Error initialize_ipv6_policy()
 
 std::string ipv6_source(const std::string &iface, const Addr &ip)
 {
-	if (!managed(iface) || ip.link_local_unicast()) return "";
-	// Another host on the link has it (Duplicate Address Detection): not usable.
+	if (!managed(iface)) return "";
+	// Another host on the link has it (Duplicate Address Detection): not usable. A link-local address too.
 	if (auto live = live_ipv6(iface, ip); live && (live->flags & ifa_dadfailed)) return "duplicate";
+	if (ip.link_local_unicast()) return "";
 	// Before the lease: a lease of the additional address leaves that address as it was set. Only while it is there as
 	// it was added, not an address of the same IP added since.
 	if (auto extra = owned_extra(iface); extra && extra->addr == ip) return "static";
@@ -518,42 +555,50 @@ std::optional<IPv6Policy> ipv6_next_policy(const IPv6Request &req, const IPv6Pol
 std::pair<int, std::string> set_ipv6(const IPv6Request &req)
 {
 	std::lock_guard lock(ipv6_mutation);
+	// Held from reading the saved policy to the end of the save or the recovery: a run of S02ipv6 for an interface
+	// (udev, S30eth, S30wifi) waits and then reads what this change saved, never the policy from before it.
+	PolicyLock policy_lock;
 	IPv6Policy previous;
 	if (read_ipv6_policy(previous)) return {-1, "failed to read IPv6 configuration"};
 	Refusal refusal{0, ""};
 	auto next = ipv6_next_policy(req, previous, refusal);
 	if (!next) return {refusal.code, refusal.msg};
-	// The interface the change is for: an additional address of its own that cannot be set fails it. Another
-	// interface keeps what it has, also an additional address left out because another address has its IP. A change
-	// of both (IPv6 on or off) cannot set additional addresses: theirs are applied as at boot.
-	std::vector<std::string> strict;
-	if (!req.interface.empty()) strict.push_back(req.interface);
-	// The recovery restores what was there: strictly, except an additional address that was left out before.
-	std::vector<std::string> recover_strict;
-	for (const auto &name : strict) {
-		IPv6Setting before;
-		if (auto it = previous.find(name); it != previous.end()) before = it->second;
-		auto owned = owned_extra(name);
-		if (before.mode != "dhcpv6" || before.extra.empty() || (owned && owned->str() == before.extra))
-			recover_strict.push_back(name);
+	// The interface the change is for: a step on its additional address that fails (one that cannot be taken off,
+	// a record that cannot be written) fails the change. Another interface keeps what it has. An additional address
+	// that cannot be set, because the interface has its IP already or another host has it, fails the change only
+	// when the request gives that address. Any other request (the mode, IPv6 on or off, the static address) applies
+	// the saved one as at boot, so that an address another host has taken meanwhile cannot keep the interface from
+	// its automatic mode: it is left out and shows as a duplicate, where it can be changed or cleared.
+	IPv6Apply how;
+	how.strict = req.interface;
+	how.given = !req.interface.empty() && req.extra.has_value();
+	how.locked = policy_lock.held();
+	// The recovery restores what was there: an additional address that was on the interface before the change has
+	// to come back, one that was left out then is left out again.
+	bool had_extra = false;
+	if (auto it = previous.find(req.interface); it != previous.end() && !it->second.extra.empty()) {
+		auto owned = owned_extra(req.interface);
+		had_extra = owned && owned->str() == it->second.extra;
 	}
 	// A directory of this change's own, where S02ipv6 notes an additional address it hands back to its DHCPv6 lease:
 	// the recovery from this change, and nothing else, may take that address back.
-	std::string handoff = path_join(paths.temp_dir, "nanokvm-ipv6-handoff-XXXXXX");
-	if (!::mkdtemp(handoff.data())) return {-2, "failed to apply IPv6 configuration"};
-	Error err = apply_ipv6(*next, strict, handoff);
+	how.handoff = path_join(paths.temp_dir, "nanokvm-ipv6-handoff-XXXXXX");
+	if (!::mkdtemp(how.handoff.data())) return {-2, "failed to apply IPv6 configuration"};
+	Error err = apply_ipv6(*next, how);
 	if (!err) err = write_ipv6_policy(*next, previous);
 	if (err) {
 		log::warn("IPv6: {}", err.text);
-		Error back = apply_ipv6(previous, recover_strict, handoff, true);
-		remove_all(handoff);
+		how.given = had_extra;
+		how.recover = true;
+		Error back = apply_ipv6(previous, how);
+		remove_all(how.handoff);
 		if (back) {
 			log::error("IPv6: recovery: {}", back.text);
 			return {-2, "IPv6 update and recovery failed"};
 		}
 		return {-2, "failed to apply IPv6 configuration"};
 	}
-	remove_all(handoff);
+	remove_all(how.handoff);
 	return {0, "success"};
 }
 

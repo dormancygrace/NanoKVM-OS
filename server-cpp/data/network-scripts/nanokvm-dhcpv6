@@ -15,7 +15,6 @@ iface=${2:?Missing interface}
 pid="$NANOKVM_DHCPV6_RUN/udhcpc6.$iface.pid"
 record="$NANOKVM_DHCPV6_RUN/udhcpc6.$iface.addr"
 started="$NANOKVM_DHCPV6_RUN/udhcpc6.$iface.started"
-expires="$NANOKVM_DHCPV6_RUN/udhcpc6.$iface.expires"
 lock_file="${NANOKVM_IPV6_RUN:-$NANOKVM_DHCPV6_RUN}/ipv6.$iface.lock"
 
 # An IPv6 address (a prefix length is dropped) written out in full, lower
@@ -88,11 +87,13 @@ case "$action" in
         # the client is told to stop, whose last event may hold it; the
         # address goes even if it could not be taken.
         lock && locked=1 || locked=0
-        if [ -f "$record" ]; then
-            leased=$(cat "$record")
+        # The record: the address and the lease's end.
+        leased=''
+        if [ -f "$record" ]; then read -r leased _ < "$record" || true; fi
+        if [ -n "$leased" ]; then
             additional "$leased" || ip -6 addr del "$leased" dev "$iface" 2>/dev/null || true
         fi
-        rm -f "$record" "$expires"
+        rm -f "$record"
         if [ "$locked" = 1 ]; then unlock; fi
         if resolvconf -d "nkos.dhcpv6.$iface" -f 2>/dev/null; then
             rm -f "$started"

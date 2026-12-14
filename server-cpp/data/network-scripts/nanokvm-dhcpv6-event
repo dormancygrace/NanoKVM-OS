@@ -8,8 +8,9 @@ set -u
 : "${NANOKVM_DHCPV6_RUN:=/run}"
 : "${NANOKVM_IPV6_RUN:=$NANOKVM_DHCPV6_RUN}"
 interface=${interface:?Missing interface}
+# The lease: its address as /128 and its end, in seconds of uptime (a clock
+# step, as chrony makes, does not move it) or forever.
 record="$NANOKVM_DHCPV6_RUN/udhcpc6.$interface.addr"
-expires="$NANOKVM_DHCPV6_RUN/udhcpc6.$interface.expires"
 extra_record="$NANOKVM_IPV6_RUN/ipv6-extra.$interface"
 lock_file="$NANOKVM_IPV6_RUN/ipv6.$interface.lock"
 key="nkos.dhcpv6.$interface"
@@ -48,13 +49,19 @@ additional() {
     [ -n "$extra" ] && [ "$(ip6_full "$extra")" = "$(ip6_full "$1")" ]
 }
 
+# The address of the recorded lease, empty without one.
+recorded() {
+    old=''
+    if [ -f "$record" ]; then read -r old _ < "$record" || true; fi
+}
+
 # Takes the recorded lease off, but not an address that is the additional one.
 drop_address() {
-    if [ -f "$record" ]; then
-        old=$(cat "$record")
+    recorded
+    if [ -n "$old" ]; then
         additional "$old" || ip -6 addr del "$old" dev "$interface" 2>/dev/null || true
     fi
-    rm -f "$record" "$expires"
+    rm -f "$record"
 }
 
 # The lock S02ipv6 keeps over the interface's extra address and lease (see
@@ -105,24 +112,37 @@ case "${1:-}" in
         address_literal "${ipv6:-}" || exit 0
         address="$ipv6/128"
         lifetime=${lease:-forever}
-        # In seconds of uptime: a clock step (chrony) does not move it.
         case "$lifetime" in
             forever) end=forever ;;
             '' | *[!0-9]*) exit 1 ;;
             *) end=$(($(cut -d . -f 1 /proc/uptime) + lifetime)) ;;
         esac
-        # The lease's address and records change together, never between
+        # The lease's address and record change together, never between
         # S02ipv6's look at the lease and its use of it.
         lock || exit 1
-        if [ -f "$record" ] && [ "$(cat "$record")" != "$address" ]; then drop_address; fi
+        # The record is written whole before anything changes and put in
+        # place by a rename, which needs no space: with a full /run the
+        # event fails and leaves the lease as it was recorded.
+        if ! printf '%s %s\n' "$address" "$end" > "$record.new" 2>/dev/null ||
+            [ "$(cat "$record.new" 2>/dev/null)" != "$address $end" ]; then
+            rm -f "$record.new"
+            unlock
+            exit 1
+        fi
+        recorded
+        if [ -n "$old" ] && [ "$old" != "$address" ]; then drop_address; fi
         if ! additional "$ipv6"; then
             if ! ip -6 addr replace "$address" dev "$interface" valid_lft "$lifetime" preferred_lft "$lifetime"; then
+                rm -f "$record.new"
                 unlock
                 exit 1
             fi
         fi
-        echo "$address" > "$record"
-        echo "$end" > "$expires"
+        if ! mv -f "$record.new" "$record"; then
+            rm -f "$record.new"
+            unlock
+            exit 1
+        fi
         unlock
         name_servers
         ;;

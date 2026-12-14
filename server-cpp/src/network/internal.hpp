@@ -475,12 +475,22 @@ std::vector<std::string> ipv6_policy_words(const IPv6Policy &p);
 Error read_ipv6_policy(IPv6Policy &out);
 // Saves both files; when the second cannot be saved, the first is put back as in previous.
 Error write_ipv6_policy(const IPv6Policy &p, const IPv6Policy &previous);
-// strict: the interfaces a change asked for by the administrator is for, whose additional address must be set (the
-// script fails otherwise); handoff: a directory of that change's own, where the script notes an additional address it
-// handed back to its DHCPv6 lease; recover: applying the previous policy after that change failed, which may take
-// exactly that address back.
-Error apply_ipv6(const IPv6Policy &p, const std::vector<std::string> &strict = {}, const std::string &handoff = "",
-                 bool recover = false);
+// How S02ipv6 applies a policy for a change asked for by the administrator.
+struct IPv6Apply {
+	// The interface the change is for: a failed step on its additional address fails the script.
+	std::string strict;
+	// The change gives that address: one that cannot be set (its IP is on the interface already, or another host
+	// has it) fails the script too. Otherwise it is left out, as at boot.
+	bool given = false;
+	// A directory of that change's own, where the script notes an additional address it handed back to its DHCPv6
+	// lease.
+	std::string handoff;
+	// Applying the previous policy after the change failed: may take exactly that address back.
+	bool recover = false;
+	// The caller holds the lock of S02ipv6 runs.
+	bool locked = false;
+};
+Error apply_ipv6(const IPv6Policy &p, const IPv6Apply &how = {});
 // done, err
 std::pair<bool, Error> apply_ipv6_off();
 Error initialize_ipv6_policy();

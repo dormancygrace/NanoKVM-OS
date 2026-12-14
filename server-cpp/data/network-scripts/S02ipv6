@@ -22,11 +22,21 @@
 #   S02ipv6 interface NAME     apply the saved configuration to one interface
 #   S02ipv6 down NAME          stop its client before an interface goes down
 #
-# The server names in NANOKVM_IPV6_STRICT the interfaces a change is for: an
-# additional address of one of them that cannot be set fails the apply, and
-# the server applies the previous configuration again. Otherwise (boot, udev,
-# S30eth/S30wifi, an interface the change is not for) it is left out with a
-# message, and the rest of the configuration is still applied.
+# The server names in NANOKVM_IPV6_STRICT the interface a change is for: a
+# step on its additional address that fails (an address that cannot be taken
+# off, a record that cannot be written) fails the apply, and the server
+# applies the previous configuration again. When the change gives that
+# address (NANOKVM_IPV6_GIVEN=1), so does an address that cannot be set
+# because the interface has its IP already or another host has it. Otherwise
+# (boot, udev, S30eth/S30wifi, an interface the change is not for, a change
+# of the mode only) the address is left out with a message, and the rest of
+# the configuration is still applied.
+#
+# One lock (NANOKVM_IPV6_RUN/ipv6.lock) covers a run from reading the saved
+# configuration to the end of applying it, so that a run started by udev,
+# S30eth or S30wifi never applies a configuration the server has replaced
+# meanwhile. The server holds it itself over a change (apply, save and
+# recovery) and says so in NANOKVM_IPV6_LOCKED.
 set -eu
 : "${NANOKVM_IPV6_CONF:=/etc/kvm/network/ipv6}"
 : "${NANOKVM_IPV6_SYSCTL:=/proc/sys/net/ipv6/conf}"
@@ -34,7 +44,16 @@ set -eu
 : "${NANOKVM_DHCPV6:=/usr/libexec/nanokvm/dhcpv6}"
 : "${NANOKVM_IP:=ip}"
 : "${NANOKVM_IPV6_EXTRA_CONF:=/etc/kvm/network/ipv6-extra}"
-: "${NANOKVM_IPV6_STRICT:=}" "${NANOKVM_IPV6_HANDOFF:=}" "${NANOKVM_IPV6_RECOVER:=0}"
+: "${NANOKVM_IPV6_STRICT:=}" "${NANOKVM_IPV6_GIVEN:=0}" "${NANOKVM_IPV6_HANDOFF:=}" "${NANOKVM_IPV6_RECOVER:=0}"
+: "${NANOKVM_IPV6_LOCKED:=0}"
+
+if [ "$NANOKVM_IPV6_LOCKED" != 1 ]; then
+    # A run directory that cannot be written does not keep the configuration
+    # (IPv6 off, for one) from being applied.
+    command exec 8> "$NANOKVM_IPV6_RUN/ipv6.lock" && flock 8 || echo "IPv6: no lock for this run" >&2
+fi
+# Said of this run only, not of what it starts.
+unset NANOKVM_IPV6_LOCKED
 
 parse() {
     eth0=0 wlan0=0 eth0_address='' eth0_gateway='' wlan0_address='' wlan0_gateway=''
@@ -63,6 +82,21 @@ saved() {
     saved_extra
 }
 
+# Whether TEXT is an additional address as the server reads one: an IPv6
+# address of a host, in hexadecimal groups, with a prefix length of 1 to 128
+# and no leading zero (ip would read /064 as octal and a missing length as
+# /128; /0 makes every destination on-link). ip refuses any other bad address
+# when it is added.
+valid_extra() {
+    case "$1" in */*/*) return 1 ;; */*) ;; *) return 1 ;; esac
+    case "${1#*/}" in [1-9] | [1-9][0-9] | 1[01][0-9] | 12[0-8]) ;; *) return 1 ;; esac
+    case "${1%/*}" in '' | *[!0-9A-Fa-f:]*) return 1 ;; esac
+    # Multicast, unspecified, loopback and IPv4-mapped.
+    case "$(ip6_full "$1")" in
+        ff* | 0000:0000:0000:0000:0000:0000:0000:000[01] | 0000:0000:0000:0000:0000:ffff:*) return 1 ;;
+    esac
+}
+
 # The additional addresses. A line that is not one is left out with a
 # message: it must not keep the rest of IPv6 (or Wi-Fi, which applies it)
 # from starting.
@@ -71,11 +105,18 @@ saved_extra() {
     [ -f "$NANOKVM_IPV6_EXTRA_CONF" ] || return 0
     while read -r extra_line || [ -n "$extra_line" ]; do
         case "$extra_line" in
-            eth0=?*) eth0_extra=${extra_line#*=} ;;
-            wlan0=?*) wlan0_extra=${extra_line#*=} ;;
-            '') ;;
-            *) echo "IPv6: ignored additional address line: $extra_line" >&2 ;;
+            eth0=* | wlan0=*)
+                if valid_extra "${extra_line#*=}"; then
+                    case "$extra_line" in
+                        eth0=*) eth0_extra=${extra_line#*=} ;;
+                        *) wlan0_extra=${extra_line#*=} ;;
+                    esac
+                    continue
+                fi
+                ;;
+            '') continue ;;
         esac
+        echo "IPv6: ignored additional address line: $extra_line" >&2
     done < "$NANOKVM_IPV6_EXTRA_CONF"
 }
 
@@ -200,17 +241,18 @@ ip6_full() {
 # The extra address beside the automatic ones, kept in /run as the static
 # one is. A record says which address was added here; an address of the
 # interface is taken for that one only while it is still there as it was
-# added (owned), and only such an address is ever taken off. The record goes
-# when the interface goes down (S30eth and S30wifi apply the configuration to
-# the interface again when they bring it up).
+# added, and only such an address is ever taken off. The record goes when the
+# interface goes down (S30eth and S30wifi apply the configuration to the
+# interface again when they bring it up).
 #
 # The DHCPv6 client may lease the address that is the extra one. The event
 # script then leaves the address to this script and only keeps the lease
-# (udhcpc6.IFACE.addr and .expires); when the extra address goes, a lease
-# still valid gets its address back for the rest of its lifetime. An address
-# the interface has already (a lease, SLAAC, set by hand) is never taken over
-# by an extra address, except in the server's recovery from a failed change:
-# the address that change handed back to its lease.
+# (udhcpc6.IFACE.addr: the address and the lease's end); when the extra
+# address goes, a lease still valid gets its address back for the rest of its
+# lifetime. An address the interface has already (a lease, SLAAC, set by
+# hand) is never taken over by an extra address, except in the server's
+# recovery from a failed change: the address that change handed back to its
+# lease.
 extra_record() { echo "$NANOKVM_IPV6_RUN/ipv6-extra.$1"; }
 
 # One lock per interface over its extra address and DHCPv6 lease, shared with
@@ -232,20 +274,40 @@ lock() {
 }
 unlock() { command exec 9>&-; }
 
-# Whether NAME is one of the interfaces a server change is for.
-strict() { case " $NANOKVM_IPV6_STRICT " in *" $1 "*) return 0 ;; esac; return 1; }
+# Whether NAME is the interface a server change is for, and whether that
+# change gives its additional address.
+strict() { [ "$NANOKVM_IPV6_STRICT" = "$1" ]; }
+given() { strict "$1" && [ "$NANOKVM_IPV6_GIVEN" = 1 ]; }
 
-# The interface's address with ADDR's IP, under any prefix length, as one
-# line of ip -o (the IP is unique on an interface).
-addr_line() { "$NANOKVM_IP" -6 -o addr show dev "$1" to "${2%/*}/128" 2>/dev/null; }
-
-# Whether ADDR/LEN is on IFACE as it is added here: with that prefix length,
-# permanent (not "dynamic", as a lease or SLAAC is) and not a duplicate.
-owned() {
-    owned_line=$(addr_line "$1" "$2")
-    case "$owned_line" in '' | *' dynamic'* | *dadfailed*) return 1 ;; esac
-    owned_address=$(printf '%s\n' "$owned_line" | awk '{ print $4; exit }')
-    [ "${owned_address#*/}" = "${2#*/}" ]
+# What ADDR/LEN is on IFACE, in addr_state. The IP is unique on an interface,
+# under any prefix length.
+#   absent     the interface has no address with that IP
+#   ours       it is there as it is added here: with that prefix length and
+#              permanent (a lease and SLAAC are "dynamic")
+#   tentative  ours, Duplicate Address Detection still running
+#   duplicate  ours, and another host has it
+#   foreign    the IP is there otherwise
+# Fails when ip fails: nothing is known then, which is not "absent".
+state() {
+    if ! state_line=$("$NANOKVM_IP" -6 -o addr show dev "$1" to "${2%/*}/128" 2>/dev/null); then
+        echo "IPv6: cannot read the addresses of $1" >&2
+        return 1
+    fi
+    addr_state=foreign
+    case "$state_line" in
+        '') addr_state=absent ;;
+        *' dynamic'*) ;;
+        *)
+            state_address=$(printf '%s\n' "$state_line" | awk '{ print $4; exit }')
+            if [ "${state_address#*/}" = "${2#*/}" ]; then
+                case "$state_line" in
+                    *dadfailed*) addr_state=duplicate ;;
+                    *tentative*) addr_state=tentative ;;
+                    *) addr_state=ours ;;
+                esac
+            fi
+            ;;
+    esac
 }
 
 # A record is written whole to FILE.new before anything changes (a full /run
@@ -261,43 +323,53 @@ commit_record() { mv -f "$1.new" "$1"; }
 put_record() { prepare_record "$1" "$2" && commit_record "$1"; }
 drop_record() { rm -f "$1"; [ ! -e "$1" ]; }
 
-# Takes ADDR/LEN, added here, off IFACE; fails while it is still there.
-del_owned() {
-    owned "$1" "$2" || return 0
+# Takes ADDR/LEN, added here, off IFACE. Fails while it is still there or
+# cannot be looked up: its record then stays.
+remove() {
+    state "$1" "$2" || return 1
+    case "$addr_state" in absent | foreign) return 0 ;; esac
     "$NANOKVM_IP" -6 addr del "$2" dev "$1" 2>/dev/null || true
-    if owned "$1" "$2"; then
-        echo "IPv6: cannot remove ${2%/*} from $1" >&2
-        return 1
-    fi
+    state "$1" "$2" || return 1
+    case "$addr_state" in absent | foreign) return 0 ;; esac
+    echo "IPv6: cannot remove ${2%/*} from $1" >&2
+    return 1
 }
 
-# The remaining lifetime of a valid DHCPv6 lease of ADDR on IFACE (seconds or
-# forever); fails without one. The event script keeps its end in seconds of
-# uptime, which a clock step does not move.
-lease_left() {
+# The DHCPv6 lease of ADDR's IP on IFACE, from the event script's record
+# ("ADDR/128 END", END in seconds of uptime, which a clock step does not
+# move, or forever): lease_rest is its remaining lifetime, empty without a
+# valid lease of that IP. Fails when the record names the IP without an end
+# that can be read: whether to hand the IP back is not known then.
+lease() {
+    lease_rest=''
     lease_file="$NANOKVM_IPV6_RUN/udhcpc6.$1.addr"
-    [ -f "$lease_file" ] || return 1
-    read -r lease_addr < "$lease_file" || return 1
-    [ "$(ip6_full "$lease_addr")" = "$(ip6_full "$2")" ] || return 1
-    read -r lease_end < "$NANOKVM_IPV6_RUN/udhcpc6.$1.expires" || return 1
+    [ -s "$lease_file" ] || return 0
+    lease_addr='' lease_end=''
+    read -r lease_addr lease_end < "$lease_file" || true
+    [ "$(ip6_full "$lease_addr")" = "$(ip6_full "$2")" ] || return 0
     case "$lease_end" in
-        forever) echo forever; return 0 ;;
-        '' | *[!0-9]*) return 1 ;;
+        forever) lease_rest=forever ;;
+        '' | *[!0-9]*)
+            echo "IPv6: cannot read the DHCPv6 lease of $1" >&2
+            return 1
+            ;;
+        *)
+            lease_rest=$((lease_end - $(cut -d . -f 1 /proc/uptime)))
+            [ "$lease_rest" -gt 0 ] || lease_rest=''
+            ;;
     esac
-    lease_rest=$((lease_end - $(cut -d . -f 1 /proc/uptime)))
-    [ "$lease_rest" -gt 0 ] || return 1
-    echo "$lease_rest"
+    return 0
 }
 
-# Gives the IP of the extra address ADDR/LEN, just taken off IFACE, back to a
-# still valid lease of it; fails when the lease could not get it. The server
-# passes a directory of its own for one change (NANOKVM_IPV6_HANDOFF): the
-# address is noted there, so that its recovery from that change, and nothing
-# else, may take it back.
+# Gives the IP of the extra address ADDR/LEN, just taken off IFACE, back to
+# its lease for the REST of its lifetime (nothing without one); fails when
+# the lease could not get it. The server passes a directory of its own for
+# one change (NANOKVM_IPV6_HANDOFF): the address is noted there, so that its
+# recovery from that change, and nothing else, may take it back.
 hand_back() {
-    hand_rest=$(lease_left "$1" "$2") || return 0
+    [ -n "$3" ] || return 0
     if [ -n "$NANOKVM_IPV6_HANDOFF" ]; then put_record "$NANOKVM_IPV6_HANDOFF/$1" "$2" || return 1; fi
-    "$NANOKVM_IP" -6 addr replace "${2%/*}/128" dev "$1" valid_lft "$hand_rest" preferred_lft "$hand_rest"
+    "$NANOKVM_IP" -6 addr replace "${2%/*}/128" dev "$1" valid_lft "$3" preferred_lft "$3"
 }
 
 # Whether this run is the server's recovery from a change that handed
@@ -306,28 +378,37 @@ handed_back() {
     [ "$NANOKVM_IPV6_RECOVER" = 1 ] && [ -n "$NANOKVM_IPV6_HANDOFF" ] || return 1
     [ -f "$NANOKVM_IPV6_HANDOFF/$1" ] || return 1
     read -r handed < "$NANOKVM_IPV6_HANDOFF/$1" || return 1
-    [ "$handed" = "$2" ] && lease_left "$1" "$2" > /dev/null
+    [ "$handed" = "$2" ] && lease "$1" "$2" && [ -n "$lease_rest" ]
 }
 
-# For a change from the server, on a link with carrier, the result of
-# Duplicate Address Detection (about a second): fails when another host has
-# the address. Elsewhere the address stays tentative meanwhile, and a later
-# duplicate shows in the server's status.
-dad_ok() {
-    strict "$1" || return 0
-    "$NANOKVM_IP" -o link show dev "$1" 2>/dev/null | grep -q LOWER_UP || return 0
-    dad_tries=0
+# For a change that gives the address, on a link with carrier: waits until
+# Duplicate Address Detection of ADDR/LEN on IFACE is over (one to two
+# seconds), for an address just added and for one that was there. Fails when
+# another host has the address, when detection is not over after 5 seconds,
+# and when the address cannot be looked up. Elsewhere (boot, udev, a change
+# of the mode, the recovery) nothing waits: a duplicate found later shows in
+# the server's status.
+settled() {
+    given "$1" && [ "$NANOKVM_IPV6_RECOVER" != 1 ] || return 0
+    settled_link=$("$NANOKVM_IP" -o link show dev "$1" 2>/dev/null) || return 1
+    case "$settled_link" in *LOWER_UP*) ;; *) return 0 ;; esac
+    settled_tries=0
     while :; do
-        case "$(addr_line "$1" "$2")" in
-            *dadfailed*)
+        state "$1" "$2" || return 1
+        case "$addr_state" in
+            ours) return 0 ;;
+            tentative) ;;
+            duplicate)
                 echo "IPv6 address ${2%/*} is used by another host on $1" >&2
                 return 1
                 ;;
-            *tentative*) ;;
-            *) return 0 ;;
+            *) return 1 ;;
         esac
-        dad_tries=$((dad_tries + 1))
-        [ "$dad_tries" -lt 30 ] || return 0
+        settled_tries=$((settled_tries + 1))
+        if [ "$settled_tries" -ge 50 ]; then
+            echo "IPv6: duplicate address detection of ${2%/*} on $1 did not finish" >&2
+            return 1
+        fi
         sleep 0.1
     done
 }
@@ -340,100 +421,121 @@ extra_off() {
     [ -f "$extra_file" ] || return 0
     old_extra=''
     read -r old_extra < "$extra_file" || true
-    if [ -n "$old_extra" ]; then
-        del_owned "$1" "$old_extra" || return 1
-        # Added here, and another host has it.
-        case "$(addr_line "$1" "$old_extra")" in
-            *dadfailed*) "$NANOKVM_IP" -6 addr del "$old_extra" dev "$1" 2>/dev/null || true ;;
-        esac
-    fi
+    if [ -n "$old_extra" ]; then remove "$1" "$old_extra" || return 1; fi
     drop_record "$extra_file"
 }
 
 # The extra address of the configuration, with the DHCPv6 client running.
-# With the lock held. Fails when the address is on the interface already and
-# was not added here, and when a step fails: the record then still names
-# every address added here, so that applying the previous configuration
-# again can restore it. (Called in a condition, where set -e does not apply:
-# every step is checked.)
+# With the lock held. Returns 2 when the address is left out because the
+# interface has its IP already, not added here, and 1 when a step fails: the
+# record then still names every address added here, so that applying the
+# previous configuration again can restore it. (Called in a condition, where
+# set -e does not apply: every step is checked.)
 extra_on() {
     extra=$(extra_of "$1")
     extra_file=$(extra_record "$1")
     old_extra=''
     if [ -f "$extra_file" ]; then read -r old_extra < "$extra_file" || true; fi
     # A record of an address that is no longer there as it was added (the
-    # link went down, the address was replaced, another host has it) owns
-    # nothing: a duplicate is taken off, anything else is left alone.
-    if [ -n "$old_extra" ] && ! owned "$1" "$old_extra"; then
-        case "$(addr_line "$1" "$old_extra")" in
-            *dadfailed*) "$NANOKVM_IP" -6 addr del "$old_extra" dev "$1" 2>/dev/null || true ;;
+    # link went down, the address was replaced) owns nothing and goes, the
+    # address is left alone. One that another host has is taken off, and
+    # tried again below if the configuration still has it.
+    if [ -n "$old_extra" ]; then
+        state "$1" "$old_extra" || return 1
+        case "$addr_state" in
+            ours | tentative) ;;
+            *)
+                remove "$1" "$old_extra" || return 1
+                drop_record "$extra_file" || return 1
+                old_extra=''
+                ;;
         esac
-        drop_record "$extra_file" || return 1
-        old_extra=''
     fi
-    # Added here and still there (or none at all): nothing to do.
-    [ "$old_extra" != "$extra" ] || return 0
+    # Added here and still there (or none at all): nothing to change.
+    if [ "$old_extra" = "$extra" ]; then
+        [ -n "$extra" ] || return 0
+        settled "$1" "$extra" && return 0
+        # Another host has it: taken off, as one just added is.
+        if state "$1" "$extra" && [ "$addr_state" = duplicate ] && remove "$1" "$extra"; then
+            drop_record "$extra_file" || true
+        fi
+        return 1
+    fi
     # The same IP with another prefix length is replaced in place, not handed
     # to a lease in between.
     same_ip=0
     if [ -n "$extra" ] && [ -n "$old_extra" ] && [ "$(ip6_full "$old_extra")" = "$(ip6_full "$extra")" ]; then
         same_ip=1
     fi
-    # Checked before anything changes, so that a refused change leaves the
-    # previous address as it was. Where the change is not the server's, the
-    # previous address goes all the same: the configuration no longer has it.
+    # All checked before anything changes, so that a refused change leaves
+    # the previous address as it was: the lease the previous address goes
+    # back to, room for the record, and the new address not being there
+    # already. Where the change does not give the address, the previous one
+    # goes all the same: the configuration no longer has it.
+    hand_rest=''
+    if [ -n "$old_extra" ] && [ "$same_ip" = 0 ]; then
+        lease "$1" "$old_extra" || return 1
+        hand_rest=$lease_rest
+    fi
     if [ -n "$extra" ]; then prepare_record "$extra_file" "$extra" || return 1; fi
     take_lease=0 taken=0
-    if [ -n "$extra" ] && [ "$same_ip" = 0 ] && [ -n "$(addr_line "$1" "$extra")" ]; then
-        if handed_back "$1" "$extra"; then
-            take_lease=1
-        else
-            echo "IPv6 address ${extra%/*} is already on $1" >&2
-            rm -f "$extra_file.new"
-            strict "$1" && return 1
-            taken=1 extra=''
+    if [ -n "$extra" ] && [ "$same_ip" = 0 ]; then
+        state "$1" "$extra" || { rm -f "$extra_file.new"; return 1; }
+        if [ "$addr_state" != absent ]; then
+            if handed_back "$1" "$extra"; then
+                take_lease=1
+            else
+                echo "IPv6 address ${extra%/*} is already on $1" >&2
+                rm -f "$extra_file.new"
+                given "$1" && return 2
+                taken=1 extra=''
+            fi
         fi
     fi
     if [ -n "$old_extra" ]; then
-        del_owned "$1" "$old_extra" || { rm -f "$extra_file.new"; return 1; }
+        remove "$1" "$old_extra" || { rm -f "$extra_file.new"; return 1; }
         drop_record "$extra_file" || return 1
-        if [ "$same_ip" = 0 ]; then hand_back "$1" "$old_extra" || { rm -f "$extra_file.new"; return 1; }; fi
+        hand_back "$1" "$old_extra" "$hand_rest" || { rm -f "$extra_file.new"; return 1; }
     fi
-    [ "$taken" = 0 ] || return 1
+    [ "$taken" = 0 ] || return 2
     [ -n "$extra" ] || return 0
     # Recorded before it is added, so that the DHCPv6 event script leaves a
     # lease of the same address alone.
     commit_record "$extra_file" || return 1
     if [ "$take_lease" = 1 ]; then
         "$NANOKVM_IP" -6 addr del "${extra%/*}/128" dev "$1" 2>/dev/null || true
-        if [ -n "$(addr_line "$1" "$extra")" ]; then
+        if ! state "$1" "$extra" || [ "$addr_state" != absent ]; then
             drop_record "$extra_file" || true
             return 1
         fi
     fi
     if "$NANOKVM_IP" -6 addr add "$extra" dev "$1"; then
-        dad_ok "$1" "$extra" && return 0
-        # Another host has it: taken off again.
-        "$NANOKVM_IP" -6 addr del "$extra" dev "$1" 2>/dev/null || true
+        settled "$1" "$extra" && return 0
     fi
-    drop_record "$extra_file" || true
+    # Not added, or another host has it: taken off again. The record goes
+    # only with the address.
+    if remove "$1" "$extra"; then drop_record "$extra_file" || true; fi
     # A lease taken over gets its address back.
-    if [ "$take_lease" = 1 ]; then hand_back "$1" "$extra" || true; fi
+    if [ "$take_lease" = 1 ] && lease "$1" "$extra"; then hand_back "$1" "$extra" "$lease_rest" || true; fi
     return 1
 }
 
 # The extra address on or off as the setting says, with the lock held around
-# it. A failure fails the apply of an interface the server's change is for;
+# it. A failed step fails the apply of the interface the server's change is
+# for, an address that cannot be set only when that change gives it;
 # otherwise the address is left out with a message.
 extra_apply() {
     if lock "$1"; then
-        if "$2" "$1"; then extra_done=0; else extra_done=1; fi
+        "$2" "$1" && extra_done=0 || extra_done=$?
         unlock
     else
         extra_done=1
     fi
-    [ "$extra_done" = 0 ] && return 0
-    strict "$1" && return 1
+    case "$extra_done" in
+        0) return 0 ;;
+        2) given "$1" && return 1 ;;
+        *) strict "$1" && return 1 ;;
+    esac
     echo "IPv6: the additional address of $1 is left out" >&2
 }
 
@@ -450,12 +552,13 @@ apply_interface() {
                     # the interface, which takes its addresses off.
                     autoconf "$1" 1
                     extra_apply "$1" extra_on || return 1
-                    "$NANOKVM_DHCPV6" start "$1" || true
+                    # Without the lock of this run: the client stays.
+                    "$NANOKVM_DHCPV6" start "$1" 8>&- || true
                     ;;
                 static)
                     # Before static_on, which may set the same address.
                     extra_apply "$1" extra_off || return 1
-                    "$NANOKVM_DHCPV6" stop "$1" || true
+                    "$NANOKVM_DHCPV6" stop "$1" 8>&- || true
                     autoconf "$1" 0
                     static_on "$1"
                     ;;
@@ -463,7 +566,7 @@ apply_interface() {
                     # IPv6 is disabled on the interface already, which took
                     # its addresses off: only the record goes.
                     extra_apply "$1" extra_off || true
-                    "$NANOKVM_DHCPV6" stop "$1" || true
+                    "$NANOKVM_DHCPV6" stop "$1" 8>&- || true
                     static_off "$1"
                     autoconf "$1" 1
                     ;;
@@ -484,7 +587,7 @@ case "${1:-start}" in
         ;;
     down)
         case "${2:-}" in eth0|wlan0) ;; *) exit 2 ;; esac
-        "$NANOKVM_DHCPV6" stop "$2"
+        "$NANOKVM_DHCPV6" stop "$2" 8>&-
         # Going down takes the extra address off (keep_addr_on_down is 0 with
         # DHCPv6): its record goes too, so that an address the interface gets
         # before the configuration is applied again is not taken for it.

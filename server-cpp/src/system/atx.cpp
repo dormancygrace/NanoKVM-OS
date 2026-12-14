@@ -24,6 +24,7 @@
 #include <format>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <sys/stat.h>
 
 namespace nkos::system::atx {
@@ -31,14 +32,36 @@ namespace nkos::system::atx {
 namespace {
 
 constexpr const char *setting_file = "/etc/kvm/atx";
+constexpr const char *leds_file = "/etc/kvm/atx-leds";
 
 bool board_default() { return hardware().board == "pcie"; }
 
-bool write_setting(bool on) { return config::atomic_write(setting_file, on ? "on\n" : "off\n", 0644); }
+bool write_file(const char *path, bool on) { return config::atomic_write(path, on ? "on\n" : "off\n", 0644); }
+
+// "on", "off" or anything else (absent, unreadable).
+std::optional<bool> read_file(const char *path)
+{
+	std::ifstream in(path);
+	std::string text;
+	std::getline(in, text);
+	while (!text.empty() && (text.back() == ' ' || text.back() == '\r' || text.back() == '\t')) text.pop_back();
+	if (text == "on") return true;
+	if (text == "off") return false;
+	return std::nullopt;
+}
+
+bool missing(const char *path)
+{
+	struct stat st{};
+	return ::stat(path, &st) != 0 && errno == ENOENT;
+}
+
+// The OLED shows "ATX" while either part is used; the file's presence also ends its boot splash.
+void publish() { oled::publish_atx(enabled() || leds_enabled()); }
 
 void start_monitor()
 {
-	if (enabled()) gpio::start_led_monitor(hardware().gpio_power_led, hardware().gpio_hdd_led);
+	if (leds_enabled()) gpio::start_led_monitor(hardware().gpio_power_led, hardware().gpio_hdd_led);
 }
 
 // One press at a time; the line a press holds is let go at shutdown.
@@ -86,21 +109,32 @@ bool available() { return !hardware().gpio_power.empty(); }
 bool enabled()
 {
 	if (!available()) return false;
-	std::ifstream in(setting_file);
-	std::string text;
-	std::getline(in, text);
-	while (!text.empty() && (text.back() == ' ' || text.back() == '\r' || text.back() == '\t')) text.pop_back();
-	if (text == "on") return true;
-	if (text == "off") return false;
-	return board_default();
+	return read_file(setting_file).value_or(board_default());
+}
+
+bool leds_enabled()
+{
+	if (!available()) return false;
+	return read_file(leds_file).value_or(enabled());
+}
+
+Hardware lines()
+{
+	Hardware h = hardware();
+	if (!enabled()) h.gpio_power = h.gpio_reset = "";
+	if (!leds_enabled()) h.gpio_power_led = h.gpio_hdd_led = "";
+	return h;
 }
 
 void start()
 {
-	struct stat st{};
-	if (available() && ::stat(setting_file, &st) != 0 && errno == ENOENT && !write_setting(board_default()))
+	if (available() && missing(setting_file) && !write_file(setting_file, board_default()))
 		log::error("ATX setting: {}", std::strerror(errno));
-	oled::publish_atx(enabled());
+	// Until the two were separate settings, /etc/kvm/atx switched the LEDs too: they start as it is, and from then on
+	// follow their own file only.
+	if (available() && missing(leds_file) && !write_file(leds_file, enabled()))
+		log::error("ATX LED setting: {}", std::strerror(errno));
+	publish();
 	start_monitor();
 }
 
@@ -117,7 +151,7 @@ void stop()
 namespace {
 
 // One event stream of the LEDs: a snapshot now and at every change ("data: null" while they cannot be read), a
-// keepalive every 15 s; it ends when ATX is switched off.
+// keepalive every 15 s; it ends when the host's LEDs are switched off.
 struct LedEvents : std::enable_shared_from_this<LedEvents> {
 	std::shared_ptr<http::Stream> stream;
 	int subscription = 0;
@@ -166,7 +200,7 @@ struct LedEvents : std::enable_shared_from_this<LedEvents> {
 void add_routes(http::Router &router)
 {
 	router.add("GET", "/api/vm/gpio/events", auth::guarded([](http::Request &req, http::Response &res) {
-		if (!enabled()) {
+		if (!leds_enabled()) {
 			res.status = 204;
 			res.done = true;
 			return;
@@ -183,11 +217,11 @@ void add_routes(http::Router &router)
 	router.add("GET", "/api/vm/atx", auth::guarded([](http::Request &, http::Response &res) {
 		// gin.H: keys in order.
 		api::send(res, 0, "success",
-		          std::format(R"({{"available":{},"board":{},"default":{},"enabled":{}}})", available(),
-		                      api::quote(hardware().board), board_default(), enabled()));
+		          std::format(R"({{"available":{},"board":{},"default":{},"enabled":{},"leds":{}}})", available(),
+		                      api::quote(hardware().board), board_default(), enabled(), leds_enabled()));
 	}));
 	router.add("GET", "/api/vm/gpio", auth::guarded([](http::Request &, http::Response &res) {
-		if (!enabled()) return api::err(res, -1, "ATX power control is off (System > Device)");
+		if (!leds_enabled()) return api::err(res, -1, "the host's LEDs are off (System > Device)");
 		auto s = gpio::current_leds();
 		if (!s) return api::err(res, -2, "failed to read ATX LEDs: ATX LED monitor stopped");
 		api::send(res, 0, "success", std::format(R"({{"pwr":{},"hdd":{}}})", s->power, s->hdd));
@@ -206,10 +240,10 @@ void add_routes(http::Router &router)
 		if (!params || !ok || !type || type->empty() || duration_ms < 0)
 			return api::err(res, -1, "invalid arguments: Key: 'SetGpioReq.Type' Error:Field validation for 'Type' failed on the 'required' tag");
 		std::string device;
-		if (*type == "power") device = enabled() ? hardware().gpio_power : "";
-		else if (*type == "reset") device = enabled() ? hardware().gpio_reset : "";
+		if (*type == "power") device = lines().gpio_power;
+		else if (*type == "reset") device = lines().gpio_reset;
 		else return api::err(res, -2, "invalid power event: " + *type);
-		if (device.empty()) return api::err(res, -2, "ATX power control is off (System > Device)");
+		if (device.empty()) return api::err(res, -2, "the host's buttons are off (System > Device)");
 		if (duration_ms > 60000) return api::err(res, -1, "ATX duration must not exceed 60000 ms");
 		auto duration = std::chrono::milliseconds(duration_ms > 0 ? duration_ms : 800);
 		std::string actor = req.auth ? req.auth->username + " (web)" : "";
@@ -221,22 +255,29 @@ void add_routes(http::Router &router)
 			api::ok(out);
 		});
 	}));
+	// {"enabled": the host's buttons, "leds": its LEDs}: either or both.
 	router.add("POST", "/api/vm/atx", auth::guarded([](http::Request &req, http::Response &res) {
 		bool ok = true;
 		auto params = req.header("content-type").starts_with("application/json") ? api::Params::bind(req) : std::nullopt;
-		std::optional<bool> on;
-		if (params) on = params->boolean("enabled", ok);
-		if (!params || !ok || !on) return api::err(res, -1, "enabled is required");
-		if (*on && !available()) return api::err(res, -2, "this board has no known ATX lines");
-		if (!write_setting(*on)) {
+		std::optional<bool> buttons, leds;
+		if (params) {
+			buttons = params->boolean("enabled", ok);
+			leds = params->boolean("leds", ok);
+		}
+		if (!params || !ok || (!buttons && !leds)) return api::err(res, -1, "enabled or leds is required");
+		if (((buttons && *buttons) || (leds && *leds)) && !available()) return api::err(res, -2, "this board has no known ATX lines");
+		if ((buttons && !write_file(setting_file, *buttons)) || (leds && !write_file(leds_file, *leds))) {
 			log::error("ATX setting: {}", std::strerror(errno));
 			return api::err(res, -3, "the setting could not be saved");
 		}
-		oled::publish_atx(enabled());
-		if (*on) start_monitor();
-		else gpio::stop_led_monitor();
-		log::info("ATX power control {}", *on ? "on" : "off");
-		api::send(res, 0, "success", std::format(R"({{"enabled":{}}})", enabled()));
+		publish();
+		if (leds) {
+			if (*leds) start_monitor();
+			else gpio::stop_led_monitor();
+		}
+		if (buttons) log::info("ATX host buttons {}", *buttons ? "on" : "off");
+		if (leds) log::info("ATX host LEDs {}", *leds ? "on" : "off");
+		api::send(res, 0, "success", std::format(R"({{"enabled":{},"leds":{}}})", enabled(), leds_enabled()));
 	}, {{"admin"}}));
 }
 

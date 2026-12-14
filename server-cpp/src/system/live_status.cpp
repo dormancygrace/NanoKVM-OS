@@ -34,10 +34,10 @@ void add_live_status_route(http::Router &router)
 {
 	router.add("GET", "/api/vm/live-status", auth::guarded([](http::Request &req, http::Response &res) {
 		bool admin = req.auth && req.auth->role == "admin";
-		bool atx_on = atx::enabled();
+		bool atx_on = atx::enabled(), leds_on = atx::leds_enabled();
 		std::string gpio = "null";
 		const char *power_on = "null";
-		if (atx_on) {
+		if (leds_on) {
 			if (auto leds = gpio::current_leds()) {
 				gpio = std::format(R"({{"pwr":{},"hdd":{}}})", leds->power, leds->hdd);
 				// The raw pin also reads low on a disconnected header.
@@ -49,10 +49,10 @@ void add_live_status_route(http::Router &router)
 		std::string input_json = std::format(R"({{"absolute":{},"available":{},"keyboard":{},"relative":{}}})", f.absolute,
 		                                f.keyboard || f.relative || f.absolute, f.keyboard, f.relative);
 		std::string audio = std::format(R"({{"audio":{},"bitrate":192000,"complexity":3}})", audio_enabled());
-		std::string data = std::format(R"({{"recovery":{},"hdmi":{},"gpio":{},"input":{},"hostOs":{},"audio":{},"usb":{},"atx":{},"powerOn":{}}})",
+		std::string data = std::format(R"({{"recovery":{},"hdmi":{},"gpio":{},"input":{},"hostOs":{},"audio":{},"usb":{},"atx":{},"atxLeds":{},"powerOn":{}}})",
 		                               failsafe::status_json(), video::hdmi::state_json(), gpio, input_json,
 		                               api::quote(input::media::host_os_name(input::media::host_os())), audio,
-		                               admin ? usb::state_json() : "null", atx_on, power_on);
+		                               admin ? usb::state_json() : "null", atx_on, leds_on, power_on);
 		api::send(res, 0, "success", data);
 	}));
 }

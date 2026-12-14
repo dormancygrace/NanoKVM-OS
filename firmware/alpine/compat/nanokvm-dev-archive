@@ -164,7 +164,7 @@ for f in state width height fps now_fps res qlty type transport wifi_state; do
 	copy hardware/kvmapp-kvm "/kvmapp/kvm/$f"
 done
 copy hardware /etc/kvm/hw /etc/kvm/board-profile /etc/kvm/hdmi_version /etc/kvm/hdmi_mode \
-	/etc/kvm/video-memory-mode /etc/kvm/atx \
+	/etc/kvm/video-memory-mode /etc/kvm/atx /etc/kvm/atx-leds \
 	/etc/kvm/frame_detect /etc/kvm/encoder_codec /etc/kvm/monitor_resolution \
 	/etc/kvm/monitor_portrait /etc/kvm/monitor_portrait_resolution /etc/kvm/oled_exist /etc/kvm/oled_sleep /etc/kvm/oled_layout
 # Labelled: a bare 64-character hash line would be hidden as a possible key.

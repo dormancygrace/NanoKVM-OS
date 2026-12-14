@@ -1,15 +1,21 @@
 # ATX LED display
 
+System > Device has two ATX switches. **Host power and reset buttons** lets the
+NanoKVM press the computer's buttons; **Host LEDs** lets it read the computer's
+power and disk LEDs. Each works without the other, so the LEDs can be read while
+the buttons are not wired (`/etc/kvm/atx` and `/etc/kvm/atx-leds`, `on` or
+`off`; the LED switch starts as the single ATX switch was before).
+
 The desktop receives authenticated `GET /api/vm/gpio/events` server-sent events.
 Each `data:` message is a current `{ "pwr": boolean, "hdd": boolean }` snapshot,
 or `null` when GPIO cannot be read. A new connection receives a fresh snapshot;
 there is no historical event replay. Idle connections receive a comment every
-15 seconds. Session expiry/revocation, client departure and switching ATX off
-terminate the stream. With ATX already off the endpoint returns HTTP 204 and
-does not open GPIO lines.
+15 seconds. Session expiry/revocation, client departure and switching the
+host's LEDs off terminate the stream. With them already off the endpoint
+returns HTTP 204 and does not open GPIO lines.
 
 The overview reads `powerOn` from the shared `GET /api/vm/live-status` poll.
-A wired power LED gives `true` or `false`. With ATX off, no LED line or sample,
+A wired power LED gives `true` or `false`. With the host's LEDs off, no LED line or sample,
 or the BMC setting **Power LED connected to the host** switched off, the value
 is `null`. Viewers and administrators receive the same power status.
 

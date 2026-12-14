@@ -11,8 +11,12 @@ export type LiveStatus = {
   hostOs?: unknown;
   audio: { audio: boolean };
   usb: { disk?: boolean; mode?: string; webcam?: boolean } | null;
-  // ATX power control is on. A server from before this field omits it.
+  // The host's buttons are pressed through ATX. A server from before this
+  // field omits it.
   atx?: boolean;
+  // The host's LEDs are read through ATX. A server from before the two
+  // switches omits it: atx switched both there.
+  atxLeds?: boolean;
   // Unknown until a connected power LED can be read. Older servers omit it.
   powerOn?: boolean | null;
 };

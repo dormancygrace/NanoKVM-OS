@@ -17,7 +17,7 @@ import { Link } from 'react-router-dom';
 import type { UpsStatus } from '@/api/extensions/netsvc.ts';
 import type { RtspSettings } from '@/api/stream.ts';
 import { writeClipboardText } from '@/lib/clipboard.ts';
-import { atxEnabledAtom } from '@/jotai/atx.ts';
+import { atxEnabledAtom, atxLedsAtom } from '@/jotai/atx.ts';
 import type { Scenarios } from '@/hooks/useScenarios.ts';
 import { IconButton, Panel, StatusBadge } from '@/components/ui/settings.tsx';
 
@@ -286,6 +286,7 @@ const readHidden = () => {
 export const Suggestions = ({ scenarios, locked }: { scenarios: Scenarios; locked: boolean }) => {
   const { t } = useTranslation();
   const atx = useAtomValue(atxEnabledAtom);
+  const atxLeds = useAtomValue(atxLedsAtom);
   const [hidden, setHidden] = useState(readHidden);
   const way = wayOf(locked);
   if (hidden || !scenarios.known) return null;
@@ -304,11 +305,13 @@ export const Suggestions = ({ scenarios, locked }: { scenarios: Scenarios; locke
         icon: <CastIcon size={16} />,
         title: t('settings.netServices.rtsp.enable')
       },
-    atx === false && {
-      tab: 'system-general',
-      icon: <PowerIcon size={16} />,
-      title: t('settings.device.atx.title')
-    }
+    // ATX not used at all: neither the host's buttons nor its LEDs.
+    atx === false &&
+      atxLeds === false && {
+        tab: 'system-general',
+        icon: <PowerIcon size={16} />,
+        title: t('settings.device.atx.title')
+      }
   ].filter((item) => !!item);
   if (items.length === 0) return null;
 

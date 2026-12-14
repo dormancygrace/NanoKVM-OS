@@ -22,9 +22,10 @@ import {
   useSearchParams
 } from 'react-router-dom';
 
+import { atxLedsFromStatus } from '@/lib/atx.ts';
 import { adoptLiveCapture } from '@/lib/capture-control.ts';
 import { subscribeLiveStatus } from '@/lib/live-status.ts';
-import { atxEnabledAtom, atxLocalChange } from '@/jotai/atx.ts';
+import { atxEnabledAtom, atxLedsAtom, atxLocalChange } from '@/jotai/atx.ts';
 import { brandingAtom, brandingFavicon } from '@/jotai/branding';
 import { settingsRequestAtom, webTitleAtom } from '@/jotai/settings.ts';
 import { useMediaQuery } from '@/hooks/useMediaQuery.ts';
@@ -445,6 +446,7 @@ export const Console = () => {
   const tab = useMatch('/settings/:tab')?.params.tab;
   const [request, setRequest] = useAtom(settingsRequestAtom);
   const setAtxEnabled = useSetAtom(atxEnabledAtom);
+  const setAtxLeds = useSetAtom(atxLedsAtom);
   // A page at work locks the navigation of the settings. Leaving it by a
   // link from elsewhere or by the browser's Back would end what it is doing
   // (an installation whose progress it follows) just the same.
@@ -466,11 +468,12 @@ export const Console = () => {
     () =>
       subscribeLiveStatus((status, startedAt) => {
         adoptLiveCapture(status?.hdmi ?? null, startedAt);
-        if (typeof status?.atx === 'boolean' && startedAt >= atxLocalChange.at) {
-          setAtxEnabled(status.atx);
-        }
+        if (!status || startedAt < atxLocalChange.at) return;
+        if (typeof status.atx === 'boolean') setAtxEnabled(status.atx);
+        const leds = atxLedsFromStatus(status);
+        if (typeof leds === 'boolean') setAtxLeds(leds);
       }),
-    [setAtxEnabled]
+    [setAtxEnabled, setAtxLeds]
   );
 
   // A link to a settings page from anywhere (a panel, a notice) opens it as a

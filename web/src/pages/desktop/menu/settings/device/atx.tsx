@@ -48,10 +48,13 @@ export const Atx = () => {
     if (!state || busy) return;
     setBusy(true);
     try {
-      const rsp = await api.setATX(part);
+      let rsp = await api.setATX(part);
       if (rsp.code !== 0) {
         showRequestError(rsp, KEY_FAILED);
-        return;
+        // A failed directory sync can leave the new value in place.
+        if (rsp.code !== -3) return;
+        rsp = await api.getATX();
+        if (rsp.code !== 0) return;
       }
       setState({ ...state, enabled: rsp.data.enabled, leds: rsp.data.leds });
       atxLocalChange.at = performance.now();

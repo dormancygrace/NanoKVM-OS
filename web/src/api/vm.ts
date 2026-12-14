@@ -34,7 +34,7 @@ export function getATX() {
 }
 
 // One switch per request.
-export type ATXChange = { enabled: boolean } | { leds: boolean };
+export type ATXChange = { enabled: boolean; leds?: never } | { leds: boolean; enabled?: never };
 
 export function setATX(change: ATXChange) {
   return http.post<{ enabled: boolean; leds: boolean }>('/api/vm/atx', change);

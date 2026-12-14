@@ -56,6 +56,18 @@ bool missing(const char *path)
 	return ::stat(path, &st) != 0 && errno == ENOENT;
 }
 
+// Preserve the legacy LED value before changing the switch it falls back to.
+// A first boot with read-only storage can leave this migration unfinished.
+bool ensure_led_setting()
+{
+	if (!available()) return true;
+	if (missing(leds_file)) return write_file(leds_file, enabled());
+	if (read_file(leds_file).has_value()) return true;
+	// Do not overwrite an unreadable LED setting in a buttons request.
+	errno = EIO;
+	return false;
+}
+
 // The OLED shows "ATX" while either part is used; the file's presence also ends its boot splash.
 void publish() { oled::publish_atx(enabled() || leds_enabled()); }
 
@@ -132,7 +144,7 @@ void start()
 		log::error("ATX setting: {}", std::strerror(errno));
 	// Until the two were separate settings, /etc/kvm/atx switched the LEDs too: they start as it is, and from then on
 	// follow their own file only.
-	if (available() && missing(leds_file) && !write_file(leds_file, enabled()))
+	if (!ensure_led_setting())
 		log::error("ATX LED setting: {}", std::strerror(errno));
 	publish();
 	start_monitor();
@@ -268,7 +280,7 @@ void add_routes(http::Router &router)
 		if (!params || !ok || !buttons == !leds) return api::err(res, -1, "either enabled or leds is required");
 		bool on = buttons ? *buttons : *leds;
 		if (on && !available()) return api::err(res, -2, "this board has no known ATX lines");
-		bool saved = write_file(buttons ? setting_file : leds_file, on);
+		bool saved = (!buttons || ensure_led_setting()) && write_file(buttons ? setting_file : leds_file, on);
 		int saved_errno = errno;
 		// The file can hold the new value also when the save failed (after the rename), so the OLED and the LED
 		// monitor follow what is stored either way.

@@ -9,6 +9,7 @@ set -u
 : "${NANOKVM_IPV6_RUN:=$NANOKVM_DHCPV6_RUN}"
 interface=${interface:?Missing interface}
 record="$NANOKVM_DHCPV6_RUN/udhcpc6.$interface.addr"
+expires="$NANOKVM_DHCPV6_RUN/udhcpc6.$interface.expires"
 extra_record="$NANOKVM_IPV6_RUN/ipv6-extra.$interface"
 key="nkos.dhcpv6.$interface"
 # The DNS page decides whether DHCP may set the name servers (99-nanokvm-dns).
@@ -20,22 +21,43 @@ BOOT=/boot/resolv.conf
 address_literal() { case "$1" in "" | *[!0-9A-Fa-f:.]*) return 1 ;; esac; }
 domain_name() { case "$1" in "" | -* | *[!A-Za-z0-9.-]*) return 1 ;; esac; }
 
-# Whether ADDR is the interface's additional address from S02ipv6. busybox
-# writes the lease uncompressed, so the kernel compares the two.
+# An IPv6 address (a prefix length is dropped) written out in full, lower
+# case, so that two spellings of one address compare equal: busybox writes
+# DHCPv6 leases uncompressed, the server's settings are compressed.
+ip6_full() {
+    printf '%s\n' "${1%/*}" | awk '{
+        s = tolower($0); i = index(s, "::")
+        if (i) { head = substr(s, 1, i - 1); tail = substr(s, i + 2) } else { head = s; tail = "" }
+        nh = head == "" ? 0 : split(head, h, ":"); nt = tail == "" ? 0 : split(tail, t, ":")
+        out = ""
+        for (k = 1; k <= nh; k++) out = out pad(h[k]) ":"
+        for (k = 0; k < (i ? 8 - nh - nt : 0); k++) out = out "0000:"
+        for (k = 1; k <= nt; k++) out = out pad(t[k]) ":"
+        print substr(out, 1, length(out) - 1)
+    }
+    function pad(g) { while (length(g) < 4) g = "0" g; return g }'
+}
+
+# Whether ADDR is the interface's additional address from S02ipv6, present or
+# not: that address is S02ipv6's to set and to remove, a lease of it only
+# keeps its record (S02ipv6 gives the address back to the lease when it goes).
 additional() {
     [ -f "$extra_record" ] || return 1
     read -r extra < "$extra_record" || return 1
-    [ -n "$extra" ] || return 1
-    lease_on_link=$(ip -6 -o addr show dev "$interface" to "$1/128" | awk '{print $4}')
-    extra_on_link=$(ip -6 -o addr show dev "$interface" to "${extra%/*}/128" | awk '{print $4}')
-    [ -n "$lease_on_link" ] && [ "$lease_on_link" = "$extra_on_link" ]
+    [ -n "$extra" ] && [ "$(ip6_full "$extra")" = "$(ip6_full "$1")" ]
+}
+
+# Takes the recorded lease off, but not an address that is the additional one.
+drop_address() {
+    if [ -f "$record" ]; then
+        old=$(cat "$record")
+        additional "$old" || ip -6 addr del "$old" dev "$interface" 2>/dev/null || true
+    fi
+    rm -f "$record" "$expires"
 }
 
 drop() {
-    if [ -f "$record" ]; then
-        ip -6 addr del "$(cat "$record")" dev "$interface" 2>/dev/null || true
-        rm -f "$record"
-    fi
+    drop_address
     resolvconf -d "$key" -f 2>/dev/null || true
 }
 
@@ -62,18 +84,14 @@ case "${1:-}" in
     bound|renew)
         address_literal "${ipv6:-}" || exit 0
         address="$ipv6/128"
-        if [ -f "$record" ] && [ "$(cat "$record")" != "$address" ]; then
-            ip -6 addr del "$(cat "$record")" dev "$interface" 2>/dev/null || true
-        fi
-        if additional "$ipv6"; then
-            # The address stays as S02ipv6 set it; nothing is recorded for
-            # deconfig to remove.
-            rm -f "$record"
-        else
-            lifetime=${lease:-forever}
+        if [ -f "$record" ] && [ "$(cat "$record")" != "$address" ]; then drop_address; fi
+        lifetime=${lease:-forever}
+        case "$lifetime" in forever) end=forever ;; *[!0-9]*) exit 1 ;; *) end=$(($(date +%s) + lifetime)) ;; esac
+        if ! additional "$ipv6"; then
             ip -6 addr replace "$address" dev "$interface" valid_lft "$lifetime" preferred_lft "$lifetime" || exit 1
-            echo "$address" > "$record"
         fi
+        echo "$address" > "$record"
+        echo "$end" > "$expires"
         name_servers
         ;;
     deconfig|leasefail|nak)

@@ -15,6 +15,7 @@ iface=${2:?Missing interface}
 pid="$NANOKVM_DHCPV6_RUN/udhcpc6.$iface.pid"
 record="$NANOKVM_DHCPV6_RUN/udhcpc6.$iface.addr"
 started="$NANOKVM_DHCPV6_RUN/udhcpc6.$iface.started"
+expires="$NANOKVM_DHCPV6_RUN/udhcpc6.$iface.expires"
 
 running() {
     [ -f "$pid" ] && kill -0 "$(cat "$pid")" 2>/dev/null
@@ -43,7 +44,7 @@ case "$action" in
         # relying on the client to deconfigure when it is stopped.
         if [ -f "$record" ]; then
             ip -6 addr del "$(cat "$record")" dev "$iface" 2>/dev/null || true
-            rm -f "$record"
+            rm -f "$record" "$expires"
         fi
         if resolvconf -d "nkos.dhcpv6.$iface" -f 2>/dev/null; then
             rm -f "$started"

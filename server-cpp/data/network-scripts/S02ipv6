@@ -157,22 +157,67 @@ static_on() {
     printf '%s %s\n' "$address" "$gateway" > "$record_file"
 }
 
+# An IPv6 address (a prefix length is dropped) written out in full, lower
+# case, so that two spellings of one address compare equal: busybox writes
+# DHCPv6 leases uncompressed, the server's settings are compressed.
+ip6_full() {
+    printf '%s\n' "${1%/*}" | awk '{
+        s = tolower($0); i = index(s, "::")
+        if (i) { head = substr(s, 1, i - 1); tail = substr(s, i + 2) } else { head = s; tail = "" }
+        nh = head == "" ? 0 : split(head, h, ":"); nt = tail == "" ? 0 : split(tail, t, ":")
+        out = ""
+        for (k = 1; k <= nh; k++) out = out pad(h[k]) ":"
+        for (k = 0; k < (i ? 8 - nh - nt : 0); k++) out = out "0000:"
+        for (k = 1; k <= nt; k++) out = out pad(t[k]) ":"
+        print substr(out, 1, length(out) - 1)
+    }
+    function pad(g) { while (length(g) < 4) g = "0" g; return g }'
+}
+
 # The extra address beside the automatic ones, kept in /run as the static
 # one is: only an address recorded there was added here, and only that one is
 # ever taken off. It does not outlive the interface going down: S30eth and
 # S30wifi apply the policy to the interface again when they bring it up.
+#
+# The DHCPv6 client may lease the same address. The event script then leaves
+# the address to this script and only keeps the lease (udhcpc6.IFACE.addr and
+# .expires); when the extra address goes, a lease still valid gets its address
+# back for the rest of its lifetime.
 extra_record() { echo "$NANOKVM_IPV6_RUN/ipv6-extra.$1"; }
 
 # Whether the interface has the address ADDR/LEN under any prefix length.
 on_link() { [ -n "$("$NANOKVM_IP" -6 -o addr show dev "$1" to "${2%/*}/128")" ]; }
 
+# The remaining lifetime of a valid DHCPv6 lease of ADDR on IFACE (seconds or
+# forever); fails without one.
+lease_left() {
+    lease_file="$NANOKVM_IPV6_RUN/udhcpc6.$1.addr"
+    [ -f "$lease_file" ] || return 1
+    read -r lease_addr < "$lease_file" || return 1
+    [ "$(ip6_full "$lease_addr")" = "$(ip6_full "$2")" ] || return 1
+    read -r lease_end < "$NANOKVM_IPV6_RUN/udhcpc6.$1.expires" || return 1
+    case "$lease_end" in
+        forever) echo forever; return 0 ;;
+        '' | *[!0-9]*) return 1 ;;
+    esac
+    lease_rest=$((lease_end - $(date +%s)))
+    [ "$lease_rest" -gt 0 ] || return 1
+    echo "$lease_rest"
+}
+
+# Takes the extra address ADDR/LEN off IFACE, and hands it back to its lease.
+remove_extra() {
+    "$NANOKVM_IP" -6 addr del "$2" dev "$1" 2>/dev/null || true
+    if rest=$(lease_left "$1" "$2"); then
+        "$NANOKVM_IP" -6 addr replace "${2%/*}/128" dev "$1" valid_lft "$rest" preferred_lft "$rest" || true
+    fi
+}
+
 extra_off() {
     extra_file=$(extra_record "$1")
     if [ -f "$extra_file" ]; then
         read -r old_extra < "$extra_file" || true
-        if [ -n "${old_extra:-}" ]; then
-            "$NANOKVM_IP" -6 addr del "$old_extra" dev "$1" 2>/dev/null || true
-        fi
+        if [ -n "${old_extra:-}" ]; then remove_extra "$1" "$old_extra"; fi
         rm -f "$extra_file"
     fi
 }
@@ -185,7 +230,7 @@ extra_on() {
         read -r old_extra < "$extra_file" || true
     fi
     if [ -n "$old_extra" ] && [ "$old_extra" != "$extra" ]; then
-        "$NANOKVM_IP" -6 addr del "$old_extra" dev "$1" 2>/dev/null || true
+        remove_extra "$1" "$old_extra"
         rm -f "$extra_file"
         old_extra=''
     fi
@@ -201,7 +246,8 @@ extra_on() {
         return 1
     fi
     # Recorded first, so that the DHCPv6 event script leaves a lease of the
-    # same address alone; dropped again when the address could not be added.
+    # same address alone, also a stale one whose address the kernel already
+    # dropped; dropped again when the address could not be added.
     printf '%s\n' "$extra" > "$extra_file"
     "$NANOKVM_IP" -6 addr add "$extra" dev "$1" || { rm -f "$extra_file"; return 1; }
 }
@@ -222,16 +268,17 @@ apply_interface() {
                     "$NANOKVM_DHCPV6" start "$1" || true
                     ;;
                 static)
+                    # Before the client stops, which takes a lease's address
+                    # off, and before static_on, which may set the same one.
+                    extra_off "$1"
                     "$NANOKVM_DHCPV6" stop "$1" || true
                     autoconf "$1" 0
-                    # Before static_on, which may set the same address.
-                    extra_off "$1"
                     static_on "$1"
                     ;;
                 *)
+                    extra_off "$1"
                     "$NANOKVM_DHCPV6" stop "$1" || true
                     static_off "$1"
-                    extra_off "$1"
                     autoconf "$1" 1
                     ;;
             esac

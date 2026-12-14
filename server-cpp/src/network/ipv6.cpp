@@ -275,9 +275,10 @@ Error initialize_ipv6_policy()
 std::string ipv6_source(const std::string &iface, const Addr &ip)
 {
 	if (!managed(iface) || ip.link_local_unicast()) return "";
+	// Before the lease: a lease of the additional address leaves that address as it was set.
+	if (auto extra = recorded_ipv6("ipv6-extra." + iface); extra && *extra == ip) return "static";
 	if (auto dhcp = recorded_ipv6("udhcpc6." + iface + ".addr"); dhcp && *dhcp == ip) return "dhcpv6";
 	if (auto fixed = recorded_ipv6("ipv6-static." + iface); fixed && *fixed == ip) return "static";
-	if (auto extra = recorded_ipv6("ipv6-extra." + iface); extra && *extra == ip) return "static";
 	return "slaac";
 }
 

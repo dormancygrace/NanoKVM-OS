@@ -10,6 +10,7 @@
 #include "input/jiggler.hpp"
 #include "video/capture_status.hpp"
 
+#include <future>
 #include <glaze/glaze.hpp>
 #include <openssl/crypto.h>
 #include <openssl/rand.h>
@@ -340,6 +341,23 @@ void Client::closed(http::WebSocket &)
 bool subscribed = false;
 
 } // namespace
+
+void revoke_all_input()
+{
+	// The sessions belong to the loop thread; the caller (a switch of computers) waits for it, for a moment at most.
+	auto done = std::make_shared<std::promise<void>>();
+	auto finished = done->get_future();
+	loop::post([done] {
+		for (Client *c : clients) c->manual->revoke();
+		done->set_value();
+	});
+	finished.wait_for(2s);
+}
+
+void publish(const std::string &type, const std::string &data)
+{
+	loop::post([type, data] { broadcast(type, data); });
+}
 
 void add_routes(http::Router &router)
 {

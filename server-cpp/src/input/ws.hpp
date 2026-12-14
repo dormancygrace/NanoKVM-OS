@@ -25,6 +25,13 @@ bool allows_input_lease(const std::string &lease, bool require_owner = false);
 bool acquire_external_input(const std::string &lease, std::function<void()> release);
 void release_external_input(const std::string &lease);
 
+// Every browser tab's reservations are revoked (what it queued is dropped, what it held is no longer its): for a
+// switch of computers. Waits for the loop: not from the loop thread.
+void revoke_all_input();
+
+// An event for every tab ({"type": ..., "data": <json>}). Any thread.
+void publish(const std::string &type, const std::string &data);
+
 // The last manual input (for the mouse jiggler).
 std::chrono::steady_clock::time_point last_manual_input();
 

@@ -20,6 +20,7 @@
 #include "http/static_files.hpp"
 #include "input/hid.hpp"
 #include "input/hid_setup.hpp"
+#include "kvmswitch/kvmswitch.hpp"
 #include "network/network.hpp"
 #include "input/keyboard_routes.hpp"
 #include "input/region.hpp"
@@ -225,6 +226,7 @@ int main(int argc, char **argv)
 	video::add_routes(router);
 	input::ws::add_routes(router);
 	input::hid_setup::add_routes(router);
+	kvmswitch::add_routes(router);
 	system::failsafe::add_routes(router);
 	system::atx::add_routes(router);
 	system::add_live_status_route(router);
@@ -338,6 +340,9 @@ int main(int argc, char **argv)
 		input::hid::start();
 		// The saved HID transport (the USB gadget unless a CH9329 is set), before anything sends input.
 		input::hid_setup::start();
+		kvmswitch::hooks.revoke_input = [] { input::ws::revoke_all_input(); };
+		kvmswitch::hooks.status_changed = [](const std::string &json) { input::ws::publish("kvm-switch", json); };
+		kvmswitch::start();
 		ai::start();
 		input::jiggler::start();
 		system::atx::start();
@@ -360,6 +365,7 @@ int main(int argc, char **argv)
 	video::webrtc::cleanup();
 	system::atx::stop();
 	input::jiggler::stop();
+	kvmswitch::stop();
 	input::hid_setup::stop();
 	input::hid::stop();
 	video::vision::deinit();

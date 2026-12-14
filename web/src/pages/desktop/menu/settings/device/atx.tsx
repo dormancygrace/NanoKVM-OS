@@ -44,7 +44,7 @@ export const Atx = () => {
     };
   }, []);
 
-  async function change(part: { enabled?: boolean; leds?: boolean }) {
+  async function change(part: api.ATXChange) {
     if (!state || busy) return;
     setBusy(true);
     try {

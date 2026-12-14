@@ -255,7 +255,8 @@ void add_routes(http::Router &router)
 			api::ok(out);
 		});
 	}));
-	// {"enabled": the host's buttons, "leds": its LEDs}: either or both.
+	// {"enabled": the host's buttons} or {"leds": its LEDs}: one switch per request, so a failed save leaves no
+	// half-applied pair behind.
 	router.add("POST", "/api/vm/atx", auth::guarded([](http::Request &req, http::Response &res) {
 		bool ok = true;
 		auto params = req.header("content-type").starts_with("application/json") ? api::Params::bind(req) : std::nullopt;
@@ -264,19 +265,23 @@ void add_routes(http::Router &router)
 			buttons = params->boolean("enabled", ok);
 			leds = params->boolean("leds", ok);
 		}
-		if (!params || !ok || (!buttons && !leds)) return api::err(res, -1, "enabled or leds is required");
-		if (((buttons && *buttons) || (leds && *leds)) && !available()) return api::err(res, -2, "this board has no known ATX lines");
-		if ((buttons && !write_file(setting_file, *buttons)) || (leds && !write_file(leds_file, *leds))) {
-			log::error("ATX setting: {}", std::strerror(errno));
-			return api::err(res, -3, "the setting could not be saved");
-		}
+		if (!params || !ok || !buttons == !leds) return api::err(res, -1, "either enabled or leds is required");
+		bool on = buttons ? *buttons : *leds;
+		if (on && !available()) return api::err(res, -2, "this board has no known ATX lines");
+		bool saved = write_file(buttons ? setting_file : leds_file, on);
+		int saved_errno = errno;
+		// The file can hold the new value also when the save failed (after the rename), so the OLED and the LED
+		// monitor follow what is stored either way.
 		publish();
 		if (leds) {
-			if (*leds) start_monitor();
+			if (leds_enabled()) start_monitor();
 			else gpio::stop_led_monitor();
 		}
-		if (buttons) log::info("ATX host buttons {}", *buttons ? "on" : "off");
-		if (leds) log::info("ATX host LEDs {}", *leds ? "on" : "off");
+		if (!saved) {
+			log::error("ATX setting: {}", std::strerror(saved_errno));
+			return api::err(res, -3, "the setting could not be saved");
+		}
+		log::info("ATX host {} {}", buttons ? "buttons" : "LEDs", on ? "on" : "off");
 		api::send(res, 0, "success", std::format(R"({{"enabled":{},"leds":{}}})", enabled(), leds_enabled()));
 	}, {{"admin"}}));
 }

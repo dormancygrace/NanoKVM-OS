@@ -86,7 +86,12 @@ case "${1:-}" in
         address="$ipv6/128"
         if [ -f "$record" ] && [ "$(cat "$record")" != "$address" ]; then drop_address; fi
         lifetime=${lease:-forever}
-        case "$lifetime" in forever) end=forever ;; *[!0-9]*) exit 1 ;; *) end=$(($(date +%s) + lifetime)) ;; esac
+        # In seconds of uptime: a clock step (chrony) does not move it.
+        case "$lifetime" in
+            forever) end=forever ;;
+            '' | *[!0-9]*) exit 1 ;;
+            *) end=$(($(cut -d . -f 1 /proc/uptime) + lifetime)) ;;
+        esac
         if ! additional "$ipv6"; then
             ip -6 addr replace "$address" dev "$interface" valid_lft "$lifetime" preferred_lft "$lifetime" || exit 1
         fi

@@ -189,7 +189,8 @@ extra_record() { echo "$NANOKVM_IPV6_RUN/ipv6-extra.$1"; }
 on_link() { [ -n "$("$NANOKVM_IP" -6 -o addr show dev "$1" to "${2%/*}/128")" ]; }
 
 # The remaining lifetime of a valid DHCPv6 lease of ADDR on IFACE (seconds or
-# forever); fails without one.
+# forever); fails without one. The event script keeps its end in seconds of
+# uptime, which a clock step does not move.
 lease_left() {
     lease_file="$NANOKVM_IPV6_RUN/udhcpc6.$1.addr"
     [ -f "$lease_file" ] || return 1
@@ -200,25 +201,30 @@ lease_left() {
         forever) echo forever; return 0 ;;
         '' | *[!0-9]*) return 1 ;;
     esac
-    lease_rest=$((lease_end - $(date +%s)))
+    lease_rest=$((lease_end - $(cut -d . -f 1 /proc/uptime)))
     [ "$lease_rest" -gt 0 ] || return 1
     echo "$lease_rest"
 }
 
-# Takes the extra address ADDR/LEN off IFACE, and hands it back to its lease.
+# The extra address last handed back to its lease: applying the policy with
+# it again (the server's rollback after a failed change) may take it back.
+handed_record() { echo "$NANOKVM_IPV6_RUN/ipv6-extra.$1.handed"; }
+
+# Takes the extra address ADDR/LEN off IFACE and hands it back to a lease of
+# it that is still valid; fails when the lease could not get it back.
 remove_extra() {
     "$NANOKVM_IP" -6 addr del "$2" dev "$1" 2>/dev/null || true
-    if rest=$(lease_left "$1" "$2"); then
-        "$NANOKVM_IP" -6 addr replace "${2%/*}/128" dev "$1" valid_lft "$rest" preferred_lft "$rest" || true
-    fi
+    rest=$(lease_left "$1" "$2") || return 0
+    printf '%s\n' "$2" > "$(handed_record "$1")"
+    "$NANOKVM_IP" -6 addr replace "${2%/*}/128" dev "$1" valid_lft "$rest" preferred_lft "$rest"
 }
 
 extra_off() {
     extra_file=$(extra_record "$1")
     if [ -f "$extra_file" ]; then
         read -r old_extra < "$extra_file" || true
-        if [ -n "${old_extra:-}" ]; then remove_extra "$1" "$old_extra"; fi
         rm -f "$extra_file"
+        if [ -n "${old_extra:-}" ]; then remove_extra "$1" "$old_extra" || return 1; fi
     fi
 }
 
@@ -229,27 +235,52 @@ extra_on() {
     if [ -f "$extra_file" ]; then
         read -r old_extra < "$extra_file" || true
     fi
+    # Added here before and still there: nothing to do.
+    if [ -n "$extra" ] && [ "$old_extra" = "$extra" ] && on_link "$1" "$extra"; then return 0; fi
+    # The same IP with another prefix length: replaced in place, not handed
+    # to a lease in between.
+    same_ip=0
+    if [ -n "$extra" ] && [ -n "$old_extra" ] && [ "$(ip6_full "$old_extra")" = "$(ip6_full "$extra")" ]; then
+        same_ip=1
+    fi
+    # Checked before anything changes, so that a refused change leaves the
+    # previous address as it was. An address the interface has already (a
+    # DHCPv6 lease, SLAAC, set by hand) is not taken over, except the one
+    # handed back to its lease by the previous change.
+    take_lease=0
+    if [ -n "$extra" ] && [ "$same_ip" = 0 ] && on_link "$1" "$extra"; then
+        handed='' handed_file=$(handed_record "$1")
+        if [ -f "$handed_file" ]; then read -r handed < "$handed_file" || true; fi
+        if [ -n "$handed" ] && [ "$(ip6_full "$handed")" = "$(ip6_full "$extra")" ] && lease_left "$1" "$extra" > /dev/null; then
+            take_lease=1
+        else
+            echo "IPv6 address ${extra%/*} is already on $1" >&2
+            return 1
+        fi
+    fi
     if [ -n "$old_extra" ] && [ "$old_extra" != "$extra" ]; then
-        remove_extra "$1" "$old_extra"
         rm -f "$extra_file"
-        old_extra=''
+        if [ "$same_ip" = 1 ]; then
+            "$NANOKVM_IP" -6 addr del "$old_extra" dev "$1" 2>/dev/null || true
+        else
+            remove_extra "$1" "$old_extra" || return 1
+        fi
     fi
     [ -n "$extra" ] || { rm -f "$extra_file"; return 0; }
-    # Added here before and still there: nothing to do.
-    if [ "$old_extra" = "$extra" ] && on_link "$1" "$extra"; then return 0; fi
-    # An address the interface has already (a DHCPv6 lease, SLAAC, set by
-    # hand) is not taken over: its lifetime stays, and it is never removed
-    # here.
-    if on_link "$1" "$extra"; then
-        rm -f "$extra_file"
-        echo "IPv6 address ${extra%/*} is already on $1" >&2
-        return 1
-    fi
     # Recorded first, so that the DHCPv6 event script leaves a lease of the
     # same address alone, also a stale one whose address the kernel already
     # dropped; dropped again when the address could not be added.
     printf '%s\n' "$extra" > "$extra_file"
-    "$NANOKVM_IP" -6 addr add "$extra" dev "$1" || { rm -f "$extra_file"; return 1; }
+    if [ "$take_lease" = 1 ]; then
+        "$NANOKVM_IP" -6 addr del "${extra%/*}/128" dev "$1" 2>/dev/null || true
+        rm -f "$(handed_record "$1")"
+    fi
+    if ! "$NANOKVM_IP" -6 addr add "$extra" dev "$1"; then
+        rm -f "$extra_file"
+        # A lease taken over gets its address back.
+        if [ "$take_lease" = 1 ]; then remove_extra "$1" "$extra" || true; fi
+        return 1
+    fi
 }
 
 apply_interface() {

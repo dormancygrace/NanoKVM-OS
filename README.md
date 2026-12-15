@@ -30,11 +30,11 @@ NanoKVM OS is independent community firmware for the **NanoKVM Cube, Lite and PC
 | --- | --- |
 | 🎬&nbsp;[Video](https://dormancygrace.github.io/NanoKVM-OS/docs/VIDEO.html) | Stream H.264 or H.265 over Direct or WebRTC, use MJPEG or record a session. Compatible receivers support up to 4K, ultrawide and portrait modes. |
 | 🖱️&nbsp;[Control](https://dormancygrace.github.io/NanoKVM-OS/docs/OVERVIEW.html) | Use the browser keyboard and mouse, touch controls or the optional RustDesk add-on. |
-| 🔌&nbsp;[USB](https://dormancygrace.github.io/NanoKVM-OS/docs/USB-COMPOSITION.html) | Share [Internet access](https://dormancygrace.github.io/NanoKVM-OS/docs/USB-INTERNET-SHARING.html), play USB audio or open a [serial console](https://dormancygrace.github.io/NanoKVM-OS/docs/USB-SERIAL.html) over the same cable. |
+| 🔌&nbsp;[USB](https://dormancygrace.github.io/NanoKVM-OS/docs/USB-COMPOSITION.html) | In **Gadget mode**, share [Internet access](https://dormancygrace.github.io/NanoKVM-OS/docs/USB-INTERNET-SHARING.html), play USB audio or open a [serial console](https://dormancygrace.github.io/NanoKVM-OS/docs/USB-SERIAL.html) over the same cable. Switch to **Host mode** to connect a USB camera or UPS. |
 | 💿&nbsp;[Media](https://dormancygrace.github.io/NanoKVM-OS/docs/STORAGE-TRANSFER-SAFETY.html) | Mount an ISO from your computer, a URL or SMB. Download images via BitTorrent or [boot over the network](https://dormancygrace.github.io/NanoKVM-OS/docs/NETBOOT.html). |
 | 🌐&nbsp;[VPN](https://dormancygrace.github.io/NanoKVM-OS/docs/VPN.html) | Connect through WireGuard, OpenVPN, Tailscale, NetBird or ZeroTier. |
 | 🖥️&nbsp;[BMC](https://dormancygrace.github.io/NanoKVM-OS/docs/BMC.html) | Control power via Redfish or IPMI, check [host sensors](https://dormancygrace.github.io/NanoKVM-OS/docs/HOST-SENSORS.html) and set up [LLDP, SNMP or UPS monitoring](https://dormancygrace.github.io/NanoKVM-OS/docs/NETWORK-SERVICES.html). |
-| 🧠&nbsp;[AI](https://dormancygrace.github.io/NanoKVM-OS/docs/ACCELERATORS.html) | Use the TPU for text recognition and crash screen detection. |
+| 🧠&nbsp;[AI](https://dormancygrace.github.io/NanoKVM-OS/docs/ACCELERATORS.html) | Control the computer with the optional **ZeroClaw** assistant or connect your AI client to the full-featured [MCP server](https://dormancygrace.github.io/NanoKVM-OS/docs/MCP.html). The TPU handles text recognition and crash screen detection. |
 | 🐧&nbsp;[Alpine](https://dormancygrace.github.io/NanoKVM-OS/docs/SOFTWARE-PACKAGE-UPDATES.html) | Install APK packages, run OpenRC services and update components on a writable F2FS system. |
 
 <details>

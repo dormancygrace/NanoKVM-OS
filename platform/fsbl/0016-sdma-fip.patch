@@ -1,0 +1,100 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] bl2: use SDMA for all direct FIP reads
+
+With cache maintenance covering every line, use the same transfer
+for FAT sectors, SRAM parameters and DRAM payloads. Require whole
+cache lines so invalidation cannot discard unrelated writes.
+
+--- a/plat/cv181x/bl2/sd_fast.c
++++ b/plat/cv181x/bl2/sd_fast.c
+@@ -266,9 +266,9 @@
+ }
+ 
+ /* Program block count, size and argument, and send CMD17 or CMD18 (Auto CMD12) with data. */
+-static int sd_start_read(uint32_t lba, uint32_t count, uint32_t dma)
++static int sd_start_read(uint32_t lba, uint32_t count)
+ {
+-	uint32_t mode = dma | XFER_READ | (count > 1 ? XFER_BLKCNT_EN | XFER_MULTI | XFER_AUTO_CMD12 : 0);
++	uint32_t mode = XFER_DMA | XFER_READ | (count > 1 ? XFER_BLKCNT_EN | XFER_MULTI | XFER_AUTO_CMD12 : 0);
+ 
+ 	mmio_write_32(SDIO_BASE + SD_BLKCNT32, count);
+ 	mmio_write_32(SDIO_BASE + SD_BLKSIZE, SDMA_BOUNDARY_512K | 512);
+@@ -278,30 +278,9 @@
+ }
+ 
+ /*
+- * PIO, for BL2's SRAM: an SDMA transfer into SRAM reported completion
+- * before all its data was visible there (seen on the stand).
+- */
+-static int sd_read_pio(uint32_t lba, uint32_t count, uint32_t *p)
+-{
+-	uint32_t i, k;
+-
+-	if (sd_start_read(lba, count, 0) < 0)
+-		return -1;
+-	for (i = 0; i < count; i++) {
+-		if (sd_int_wait(INT_BUF_READ, 100) < 0)
+-			return -1;
+-		for (k = 0; k < 128; k++)
+-			*p++ = mmio_read_32(SDIO_BASE + SD_BUF);
+-	}
+-	return sd_int_wait(INT_XFER_COMPLETE, 100);
+-}
+-
+-/*
+  * Read count 512-byte blocks from block address lba (SDHC/SDXC) by SDMA:
+- * CMD17, or CMD18 with Auto CMD12. PIO tops out at about 8 MB/s on this
+- * controller (each 32-bit read of the buffer port takes ~0.5 us), the bus
+- * gives ~23 MB/s. The host is in version 4 mode (as the ROM left it): the
+- * SDMA address is in ADMA_SA, the block count in the 32-bit register at
++ * CMD17, or CMD18 with Auto CMD12. The host is in version 4 mode.
++ * The SDMA address is in ADMA_SA, the block count in the 32-bit register at
+  * 0x00, the 16-bit count stays 0 (as plat/cv181x/emmc/cv_emmc.c does).
+  * The registers the ROM loader relies on are restored.
+  */
+@@ -316,7 +295,7 @@
+ 	mmio_write_8(SDIO_BASE + SD_HOST_CTRL, mmio_read_8(SDIO_BASE + SD_HOST_CTRL) & ~HOST_CTRL_DMA_MASK); /* SDMA */
+ 	mmio_write_32(SDIO_BASE + SD_ADMA_SA_LOW, (uint32_t)addr);
+ 	mmio_write_32(SDIO_BASE + SD_ADMA_SA_HIGH, (uint32_t)(addr >> 32));
+-	if (sd_start_read(lba, count, XFER_DMA) < 0)
++	if (sd_start_read(lba, count) < 0)
+ 		goto out;
+ 	t0 = read_time_ms();
+ 	for (;;) {
+@@ -348,7 +327,8 @@
+ 	return ret;
+ }
+ 
+-/* SDMA into DRAM (OpenSBI, U-Boot), PIO for everything else; the ROM loader's registers are restored */
++/* SDMA buffers must own whole cache lines, including single-sector FAT reads. */
++#define SD_CACHE_LINE 64
+ static int sd_read(uint32_t lba, uint32_t count, void *dst)
+ {
+ 	uint32_t blk = mmio_read_32(SDIO_BASE + SD_BLKSIZE), cnt = mmio_read_32(SDIO_BASE + SD_BLKCNT32);
+@@ -356,14 +336,11 @@
+ 	uint8_t hc = mmio_read_8(SDIO_BASE + SD_HOST_CTRL);
+ 	int ret;
+ 
+-	if (!count || ((uintptr_t)dst & 7) || !(mmio_read_16(SDIO_BASE + SD_HOST_CTRL2) & HOST_VER4_ENABLE) ||
+-	    sd_idle() < 0)
++	if (!count || ((uintptr_t)dst & (SD_CACHE_LINE - 1)) ||
++	    !(mmio_read_16(SDIO_BASE + SD_HOST_CTRL2) & HOST_VER4_ENABLE) || sd_idle() < 0)
+ 		return -1;
+ 	mmio_write_32(SDIO_BASE + SD_INT_STAT, 0xffffffff);
+-	if (IN_RANGE((uintptr_t)dst, DRAM_BASE, DRAM_SIZE) && count >= 8)
+-		ret = sd_read_dma(lba, count, dst);
+-	else
+-		ret = sd_read_pio(lba, count, dst);
++	ret = sd_read_dma(lba, count, dst);
+ 	if (ret < 0) {
+ 		if (count > 1)
+ 			sd_abort_read();
+@@ -389,7 +366,7 @@
+ 
+ static int fip_ready(void)
+ {
+-	static uint8_t sec[512] __aligned(8);
++	static uint8_t sec[512] __aligned(SD_CACHE_LINE);
+ 	int r;
+ 
+ 	if (fip_state)

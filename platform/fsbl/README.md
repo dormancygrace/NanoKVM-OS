@@ -46,6 +46,7 @@ same commit. The SDK archive in `sources.lock` does not contain `build/`.
 | `0013-pll-before-ddr.patch` | The PLLs are set up before the parameter loads and DDR init |
 | `0014-small-c906-700mhz.patch` | The small C906 (C906L) at its nominal 700 MHz (TPLL / 2) instead of 594 MHz (DISPPLL / 2) |
 | `0015-cache-range-a0.patch` | Invalidate, clean and flush each cache line in the range, including the first and last |
+| `0016-sdma-fip.patch` | Use SDMA for all direct FIP reads, including FAT sectors and parameter blocks in SRAM |
 
 ## Size and console
 
@@ -107,14 +108,17 @@ PIO: each 32-bit read of the controller's buffer port takes ~0.5 us), and
 prints a line per load. With patch `0010`, BL2 looks up fip.bin by
 name in the FAT16 or FAT32 root directory of the first partition. It maps
 up to 16 runs of sectors and verifies that the first sector matches the
-PARAM1 the ROM loaded. BL2 reads each run with CMD17 or CMD18. It uses
-SDMA for DRAM reads of at least eight sectors and PIO for smaller reads
-and for SRAM. Before `0015`, an SDMA test into SRAM returned stale data
-after the controller reported completion. Incomplete cache maintenance
-could explain that observation. SDMA into SRAM needs a new hardware test
-before changing the PIO path. Each load is still CRC-checked.
+PARAM1 the ROM loaded. BL2 uses SDMA for every
+direct read into SRAM or DRAM, with CMD17 for a single sector and CMD18
+for longer runs. The FAT scratch sector and all other destinations own
+whole 64-byte cache lines. BL2 flushes the destination before the transfer
+and invalidates it again after completion. This requires the full range
+operations in `0015`. An unaligned destination fails the direct read and
+leaves the ROM retry path available. Each load keeps its CRC check.
 The PARAM1 comparison rejects unrelated data. The exact name distinguishes
 fip.bin from fip.prev.
+
+The following measurements predate `0016` and include PIO for SRAM.
 
 | Load | ROM loader | Direct |
 |---|---|---|

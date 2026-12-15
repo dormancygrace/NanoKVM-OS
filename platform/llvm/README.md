@@ -31,7 +31,7 @@ libuuid shared library and the Alpine packaging prerequisites. Enable the same
 user namespace and binfmt support used by the platform image builder.
 
 The two archives in the LLVM release must match. Build the C906 tools from
-[nanokvm-llvm](https://github.com/dormancygrace/nanokvm-llvm/tree/cbb20df23d1d1b10481c9a10cb91f044afaf03a8)
+[nanokvm-llvm](https://github.com/dormancygrace/nanokvm-llvm/tree/5cf5ebd23eea68e90a82f6f6bf997eaed2bb2bd0)
 at that revision. In the example, `LLVM_REPO` names that checkout and
 `WORK` is an absolute scratch directory outside the source tree. Use paths
 without spaces. Start from the NanoKVM OS repository.
@@ -78,17 +78,29 @@ sha256sum -c SHA256SUMS
 ## Kernel profile A
 
 The release builder uses Clang 23.1.7 at `-O2`, ThinLTO with LLD at
-`--lto-O2` and the checked-in IR profile for Linux 7.3.8 r10. The Clang
+`--lto-O2` and the checked-in IR profile for Linux 7.3.9 r1. The Clang
 config delta also disables `COMPAT_BRK`. The GCC SDK retains its original
 configuration and layout. The LLVM path skips GCC placement patches 0088,
 0089 and 0107 and leaves function alignment to the compiler.
 
-The training workload on NanoKVM PCIe combined WebRTC H.265 (46%),
-kernel microbenchmarks (20%), bidirectional Wi-Fi (18%), HTTPS (8%) and
-LZ4 zram (8%). Percentages are target shares of the counter sum. The
-training kernel used NanoKVM-OS `f8e4cd5d` and nanokvm-llvm `cbb20df2`
-with build ID `3cd525d429f8884d8f6e33ea1ef59e02f2047b61`. The kernel
-profile covers only the built-in objects selected by `kernel-pgo.patch`.
+The Linux 7.3.9 refresh of A used NanoKVM Cube with an active H.265
+viewer at 60 fps throughout. The target shares of the counter sum are
+46% video, 20% kernel microbenchmarks, 18% bidirectional Ethernet, 8%
+HTTPS and 8% LZ4 zram. Ethernet replaces the PCIe Wi-Fi segment of the
+previous training run. Training used the 7.3.9 sources before removal of
+the Realtek module and a ThinLTO kernel with build ID
+`2b6f92c45b19b849c4976f66ad328027b859bfff`. The profile covers only the
+built-in objects selected by `kernel-pgo.patch`.
+
+Collect separate before/after deltas from the instrumented kernel with
+`-fprofile-generate -fprofile-update=atomic -mllvm -disable-vp` and
+`-mllvm -enable-name-compression=false` instead of profile use. Retain
+ThinLTO and match the IR generation flags. Reject negative deltas, empty
+segments and dumps with a different build ID or counter layout. For
+each segment with count sum S and target percentage P, multiply the
+counters by round(30 × max(S/P) × P/S) before summing across segments.
+The maximum is taken over all five segments.
+
 Modules, boot firmware and the server do not consume it.
 
 `kernel-a.proftext.xz` contains LLVM's text representation in training
@@ -102,7 +114,7 @@ The indexed file is build-local. Inspect it after the Linux step with
 "$LLVM_ROOT/bin/llvm-profdata" show "$NK_OUT/boardbuild/kernel/build/kernel.profdata"
 ```
 
-Profile A has 21,124 indexed functions and 198,942 blocks. When changing
+Profile A has 21,137 indexed functions and 199,088 blocks. When changing
 the kernel or compiler, inspect the Linux build log for control-flow hash
 mismatches and discarded counts. Refresh the profile with matching IR
 instrumentation, preserve the file-local prefix convention and update the

@@ -11,7 +11,7 @@ import tempfile
 def main():
     source, output = map(Path, sys.argv[1:])
     archive = Path(__file__).with_name("kernel-a.proftext.xz").read_bytes()
-    if hashlib.sha256(archive).hexdigest() != "fe1a06088f924e5be1ff5f774725bb9fbc59f16cea2bf592168a68e7b375ce98":
+    if hashlib.sha256(archive).hexdigest() != "2f7c467e4753e9310077f17eda5ef8c497bb1d935a60ff4ded6ea85ca82cb64c":
         raise SystemExit("kernel profile A checksum mismatch")
     # LLVM IR names for local functions are <translation unit>;<function>.
     # Their source prefix changes between the training host and CI.

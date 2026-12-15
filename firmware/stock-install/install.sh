@@ -167,7 +167,7 @@ cp /boot/boot.sd "$stage/stock-boot.sd" || fail "cannot retain stock boot for pr
 # databases, executables, service configuration or arbitrary symlink targets.
 umask 077
 settings=$(mktemp -d /tmp/nanokvm-settings.XXXXXX)
-trap 'rm -f "$settings.paths"; rm -rf "$settings"; resume_screen; rmdir /run/nanokvm-stock-install.lock 2>/dev/null || true' EXIT
+trap 'rm -f "$settings.paths" "$settings.tailscale"; rm -rf "$settings"; resume_screen; rmdir /run/nanokvm-stock-install.lock 2>/dev/null || true' EXIT
 paths='etc/hostname etc/kvm/wifi.ssid etc/kvm/wifi.pass root/.ssh/authorized_keys
 boot/eth.nodhcp boot/wifi.nodhcp boot/wifi.ssid boot/wifi.pass boot/hostname boot/hostname.prefix boot/hostname.suffix
 boot/eth.mac boot/eth.disabled boot/resolv.conf boot/usb.dev boot/usb.disk0
@@ -202,8 +202,15 @@ if [ -e "$ts_state" ] || [ -L "$ts_state" ]; then
     cp -p "$ts_state" "$settings/var/lib/tailscale/"
     ts_backend=
     if pidof tailscaled >/dev/null 2>&1 && [ -x /usr/bin/tailscale ]; then
-        ts_backend=$(timeout 10 /usr/bin/tailscale status --json 2>/dev/null |
-            sed -n 's/^[[:space:]]*"BackendState":[[:space:]]*"\([A-Za-z]*\)".*/\1/p' | head -n 1) || ts_backend=
+        # Stock BusyBox has no timeout applet: a watchdog ends a CLI that hangs.
+        /usr/bin/tailscale status --json >"$settings.tailscale" 2>/dev/null &
+        ts_cli=$!
+        (sleep 10; kill "$ts_cli" 2>/dev/null) &
+        ts_watchdog=$!
+        wait "$ts_cli" || true
+        kill "$ts_watchdog" 2>/dev/null || true
+        ts_backend=$(sed -n 's/^[[:space:]]*"BackendState":[[:space:]]*"\([A-Za-z]*\)".*/\1/p' "$settings.tailscale" | head -n 1) || ts_backend=
+        rm -f "$settings.tailscale"
     fi
     if [ "$ts_backend" = Running ]; then
         mkdir -p "$settings/etc/kvm"

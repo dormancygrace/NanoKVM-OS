@@ -8,6 +8,9 @@ dl=$(realpath "${NK_GIT_DOWNLOADS:?Set NK_GIT_DOWNLOADS to the verified platform
 T=$(realpath "${LLVM_ROOT:?Set LLVM_ROOT to LLVM-23.1.7-Linux-X64}")
 K=$(realpath "${C906_ROOT:?Set C906_ROOT to the nanokvm-llvm tool directory}")
 C=$T
+read -r linux_url linux_sha < <(awk '$1 == "linux" {print $2, $3}' "$W/platform/sources.lock")
+linux_archive=${linux_url##*/}
+linux_tree=$B/${linux_archive%.tar.xz}
 S=$B/llvm-project-23.1.7.src
 R=$B/sysroot
 A=riscv64-unknown-linux-musl

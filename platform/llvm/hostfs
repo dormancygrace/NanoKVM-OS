@@ -1,0 +1,22 @@
+source "$(dirname "$0")/base"
+cd "$B";mkdir -p hostfs
+dest=$bo/host/sbin
+mkdir -p "$dest"
+cd hostfs
+mkdir -p include/uuid lib
+cp ../util-linux-*/libuuid/src/uuid.h include/uuid/
+ln -sf /usr/lib/x86_64-linux-gnu/libuuid.so.1 lib/libuuid.so
+if ! test -e f2fs-tools-1.16.0;then
+ tar xf "$DL/buildroot/f2fs-tools/f2fs-tools-1.16.0.tar.gz"
+ cd f2fs-tools-1.16.0
+ for f in "$B"/buildroot-2026.11/package/f2fs-tools/*.patch; do patch --fuzz=0 -p1 -s <"$f";done
+ autoreconf -fi
+else cd f2fs-tools-1.16.0;fi
+export CC="$B/bb-hostcc" AR=llvm-ar RANLIB=llvm-ranlib STRIP=llvm-strip LD=ld.lld NM=llvm-nm OBJDUMP=llvm-objdump
+export CFLAGS="-O2 -I$B/hostfs/include" LDFLAGS="-L$B/hostfs/lib"
+./configure --disable-shared --enable-static --without-blkid --without-lz4 --without-lzo2 --without-selinux
+make -j6 -C lib
+make -j6 -C mkfs
+make -j6 -C fsck
+install -m755 mkfs/mkfs.f2fs fsck/fsck.f2fs "$dest/"
+ln -sfn fsck.f2fs "$dest/sload.f2fs"

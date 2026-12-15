@@ -1,0 +1,12 @@
+source "$(dirname "$0")/env"
+cd "$B"
+mpi=$B/cvi-mpi
+mkdir -p "$mpi/lib/3rd"
+flags=$(cd "$B/src/scripts";python3 -B -c 'from nanokvm_llvm import target_flags; print(" ".join(target_flags()))')
+for module in sys vi vpss vo rgn gdc ive venc vdec misc isp/cv181x/isp; do
+ echo "== $module"
+ make -j1 -C "$mpi/modules/$module" PWD="$mpi/modules/$module" CHIP_ARCH=CV181X \
+  OSDRV_PATH="$B/osdrv" KERNEL_PATH="$B/linux-7.3.8" ISP_SRC_RELEASE=0 \
+  OPT_LEVEL="$flags -mcmodel=medany -ffile-prefix-map=$B=." \
+  CROSS_COMPILE="$T/bin/llvm-" CC="$B/bb-clang" LD=ld.lld AR=llvm-ar NM=llvm-nm STRIP=llvm-strip RANLIB=llvm-ranlib
+done

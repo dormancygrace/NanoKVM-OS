@@ -19,7 +19,7 @@ inline constexpr int max_entries = 500;
 
 struct Entry {
 	std::uint64_t seq = 0;
-	std::chrono::system_clock::time_point time{};
+	std::chrono::sys_time<std::chrono::nanoseconds> time{};
 	std::string kind, severity, message;
 	std::map<std::string, std::string> vars;
 	std::string details;

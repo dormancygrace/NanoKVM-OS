@@ -1453,7 +1453,7 @@ std::string last_error;  // why the server does not run, or listens on one addre
 int stops = 0;
 std::function<void()> next_start;
 
-void apply(const Settings &s, std::string error = {});
+void apply_settings(const Settings &s, std::string error = {});
 void stop_with(const std::string &error);
 
 // Starts a server for s; error is the reason shown when it does not run.
@@ -1474,7 +1474,7 @@ void launch(const Settings &s, std::string error = {})
 		loop::post([] {
 			if (!runner) return;
 			std::string error;
-			if (auto s = checked_settings(error)) return apply(*s);
+			if (auto s = checked_settings(error)) return apply_settings(*s);
 			stop_with(error);
 		});
 	};
@@ -1493,7 +1493,7 @@ void start_next()
 	fn();
 }
 
-void apply(const Settings &s, std::string error)
+void apply_settings(const Settings &s, std::string error)
 {
 	feed.restart_clients = nullptr;
 	camera_feed.end_clients = nullptr;
@@ -1518,7 +1518,7 @@ void stop_with(const std::string &error)
 	log::error("rtsp: {}", error);
 	Settings off = load_settings();
 	off.enabled = false;
-	apply(off, error);
+	apply_settings(off, error);
 }
 
 std::string settings_json(const Settings &s)
@@ -1540,7 +1540,7 @@ struct SettingsBody {
 void start()
 {
 	std::string error;
-	if (auto s = checked_settings(error)) return apply(*s);
+	if (auto s = checked_settings(error)) return apply_settings(*s);
 	stop_with(error);
 }
 
@@ -1580,7 +1580,7 @@ void add_routes(http::Router &router)
 			log::error("rtsp: cannot write {}", settings_file);
 			return api::err(res, -2, "the setting could not be saved");
 		}
-		apply(s);
+		apply_settings(s);
 		api::send(res, 0, "success", settings_json(s));
 	}, admin));
 }

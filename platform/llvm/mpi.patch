@@ -1,0 +1,564 @@
+--- a/include/linux/cvi_comm_vdec.h
++++ b/include/linux/cvi_comm_vdec.h
+@@ -64,51 +64,51 @@
+ #define CVI_VDEC_ERR(msg, ...)	\
+ 	do {	\
+ 		if (vdecDbg.currMask & CVI_VDEC_MASK_ERR) {\
+-			CVI_TRACE(CVI_DBG_ERR, CVI_ID_VDEC, "%s:%d:%s()[ERR]: "msg, \
++			CVI_TRACE(CVI_DBG_ERR, CVI_ID_VDEC, "%s:%d:%s()[ERR]: " msg, \
+ 			__FILENAME__, __LINE__, __func__, ##__VA_ARGS__); \
+-			printf("[ERR] %s = %d, "msg, __func__, __LINE__, ## __VA_ARGS__); \
++			printf("[ERR] %s = %d, " msg, __func__, __LINE__, ## __VA_ARGS__); \
+ 		}   \
+ 	} while (0)
+ #define CVI_VDEC_WARN(msg, ...)	\
+ 	do {	\
+ 		if (vdecDbg.currMask & CVI_VDEC_MASK_WARN) \
+-			CVI_TRACE(CVI_DBG_WARN, CVI_ID_VDEC, "%s:%d:%s()[WARN]: "msg, \
++			CVI_TRACE(CVI_DBG_WARN, CVI_ID_VDEC, "%s:%d:%s()[WARN]: " msg, \
+ 			__FILENAME__, __LINE__, __func__, ##__VA_ARGS__); \
+ 	} while (0)
+ #define CVI_VDEC_DISP(msg, ...)	\
+ 	do {	\
+ 		if (vdecDbg.currMask & CVI_VDEC_MASK_DISP) \
+-			CVI_TRACE(CVI_DBG_NOTICE, CVI_ID_VDEC, "%s:%d:%s()[DISP]: "msg, \
++			CVI_TRACE(CVI_DBG_NOTICE, CVI_ID_VDEC, "%s:%d:%s()[DISP]: " msg, \
+ 			__FILENAME__, __LINE__, __func__, ##__VA_ARGS__); \
+ 	} while (0)
+ #define CVI_VDEC_INFO(msg, ...)	\
+ 	do {	\
+ 		if (vdecDbg.currMask & CVI_VDEC_MASK_INFO) \
+-			CVI_TRACE(CVI_DBG_INFO, CVI_ID_VDEC, "%s:%d:%s()[INFO]: "msg, \
++			CVI_TRACE(CVI_DBG_INFO, CVI_ID_VDEC, "%s:%d:%s()[INFO]: " msg, \
+ 			__FILENAME__, __LINE__, __func__, ##__VA_ARGS__); \
+ 	} while (0)
+ #define CVI_VDEC_MEM(msg, ...)	\
+ 	do {	\
+ 		if (vdecDbg.currMask & CVI_VDEC_MASK_MEM) \
+-			CVI_TRACE(CVI_DBG_INFO, CVI_ID_VDEC, "%s:%d:%s()[MEM]: "msg, \
++			CVI_TRACE(CVI_DBG_INFO, CVI_ID_VDEC, "%s:%d:%s()[MEM]: " msg, \
+ 			__FILENAME__, __LINE__, __func__, ##__VA_ARGS__); \
+ 	} while (0)
+ #define CVI_VDEC_API(msg, ...)	\
+ 	do {	\
+ 		if (vdecDbg.currMask & CVI_VDEC_MASK_API) \
+-			CVI_TRACE(CVI_DBG_INFO, CVI_ID_VDEC, "%s:%d:%s()[API]: "msg, \
++			CVI_TRACE(CVI_DBG_INFO, CVI_ID_VDEC, "%s:%d:%s()[API]: " msg, \
+ 			__FILENAME__, __LINE__, __func__, ##__VA_ARGS__); \
+ 	} while (0)
+ #define CVI_VDEC_TRACE(msg, ...)	\
+ 	do {	\
+ 		if (vdecDbg.currMask & CVI_VDEC_MASK_TRACE) \
+-			CVI_TRACE(CVI_DBG_DEBUG, CVI_ID_VDEC, "%s:%d:%s()[TRACE]: "msg, \
++			CVI_TRACE(CVI_DBG_DEBUG, CVI_ID_VDEC, "%s:%d:%s()[TRACE]: " msg, \
+ 			__FILENAME__, __LINE__, __func__, ##__VA_ARGS__); \
+ 	} while (0)
+ #define CVI_VDEC_PERF(msg, ...)		\
+ 	do { \
+ 		if (vdecDbg.currMask & CVI_VDEC_MASK_PERF) \
+-		CVI_TRACE(CVI_DBG_NOTICE, CVI_ID_VDEC, "%s:%d:%s()[PERF]: "msg, \
++		CVI_TRACE(CVI_DBG_NOTICE, CVI_ID_VDEC, "%s:%d:%s()[PERF]: " msg, \
+ 		__FILENAME__, __LINE__, __func__, ##__VA_ARGS__); \
+ 	} while (0)
+ 
+@@ -123,42 +123,42 @@
+ #define CVI_VDEC_ERR(msg, ...)	\
+ 	do {	\
+ 		if (vdecDbg.currMask & CVI_VDEC_MASK_ERR) \
+-		pr_err("[ERR] %s = %d, "msg, __func__, __LINE__, ## __VA_ARGS__); \
++		pr_err("[ERR] %s = %d, " msg, __func__, __LINE__, ## __VA_ARGS__); \
+ 	} while (0)
+ #define CVI_VDEC_WARN(msg, ...)	\
+ 	do {	\
+ 		if (vdecDbg.currMask & CVI_VDEC_MASK_WARN) \
+-		pr_warn("[WARN] %s = %d, "msg, __func__, __LINE__, ## __VA_ARGS__); \
++		pr_warn("[WARN] %s = %d, " msg, __func__, __LINE__, ## __VA_ARGS__); \
+ 	} while (0)
+ #define CVI_VDEC_DISP(msg, ...)	\
+ 	do {	\
+ 		if (vdecDbg.currMask & CVI_VDEC_MASK_DISP) \
+-		pr_notice("[DISP] %s = %d, "msg, __func__, __LINE__, ## __VA_ARGS__); \
++		pr_notice("[DISP] %s = %d, " msg, __func__, __LINE__, ## __VA_ARGS__); \
+ 	} while (0)
+ #define CVI_VDEC_INFO(msg, ...)	\
+ 	do {	\
+ 		if (vdecDbg.currMask & CVI_VDEC_MASK_INFO) \
+-		pr_info("[INFO] %s = %d, "msg, __func__, __LINE__, ## __VA_ARGS__); \
++		pr_info("[INFO] %s = %d, " msg, __func__, __LINE__, ## __VA_ARGS__); \
+ 	} while (0)
+ #define CVI_VDEC_MEM(msg, ...)	\
+ 	do {	\
+ 		if (vdecDbg.currMask & CVI_VDEC_MASK_MEM) \
+-		pr_info("[MEM] %s = %d, "msg, __func__, __LINE__, ## __VA_ARGS__); \
++		pr_info("[MEM] %s = %d, " msg, __func__, __LINE__, ## __VA_ARGS__); \
+ 	} while (0)
+ #define CVI_VDEC_API(msg, ...)	\
+ 	do {	\
+ 		if (vdecDbg.currMask & CVI_VDEC_MASK_API) \
+-		pr_info("[API] %s = %d, "msg, __func__, __LINE__, ## __VA_ARGS__); \
++		pr_info("[API] %s = %d, " msg, __func__, __LINE__, ## __VA_ARGS__); \
+ 	} while (0)
+ #define CVI_VDEC_TRACE(msg, ...)	\
+ 	do {	\
+ 		if (vdecDbg.currMask & CVI_VDEC_MASK_TRACE) \
+-		pr_debug("[TRACE] %s = %d, "msg, __func__, __LINE__, ## __VA_ARGS__); \
++		pr_debug("[TRACE] %s = %d, " msg, __func__, __LINE__, ## __VA_ARGS__); \
+ 	} while (0)
+ #define CVI_VDEC_PERF(msg, ...)		\
+ 	do { \
+ 		if (vdecDbg.currMask & CVI_VDEC_MASK_PERF) \
+-		pr_notice("[PERF] %s = %d, "msg, __func__, __LINE__, ## __VA_ARGS__); \
++		pr_notice("[PERF] %s = %d, " msg, __func__, __LINE__, ## __VA_ARGS__); \
+ 	} while (0)
+ 
+ #define CVI_TRACE_VDEC(level, fmt, ...)                                           \
+@@ -168,12 +168,12 @@
+ #define CVI_VDEC_ERR(msg, ...)	\
+ 	do {	\
+ 		if (vdecDbg.currMask & CVI_VDEC_MASK_ERR) \
+-		pr_err("[ERR] %s = %d, "msg, __func__, __LINE__, ## __VA_ARGS__); \
++		pr_err("[ERR] %s = %d, " msg, __func__, __LINE__, ## __VA_ARGS__); \
+ 	} while (0)
+ #define CVI_VDEC_WARN(msg, ...)	\
+ 	do {	\
+ 		if (vdecDbg.currMask & CVI_VDEC_MASK_WARN) \
+-		pr_warn("[WARN] %s = %d, "msg, __func__, __LINE__, ## __VA_ARGS__); \
++		pr_warn("[WARN] %s = %d, " msg, __func__, __LINE__, ## __VA_ARGS__); \
+ 	} while (0)
+ #define CVI_VDEC_DISP(msg, ...)
+ #define CVI_VDEC_INFO(msg, ...)
+--- a/include/linux/cvi_comm_venc.h
++++ b/include/linux/cvi_comm_venc.h
+@@ -92,103 +92,103 @@
+ #define CVI_VENC_ERR(msg, ...)		\
+ 	do { \
+ 		if (vencDbg.currMask & CVI_VENC_MASK_ERR) \
+-		CVI_TRACE(CVI_DBG_ERR, CVI_ID_VENC, "%s:%d:%s()[ERR]: "msg, \
++		CVI_TRACE(CVI_DBG_ERR, CVI_ID_VENC, "%s:%d:%s()[ERR]: " msg, \
+ 		__FILENAME__, __LINE__, __func__, ##__VA_ARGS__); \
+-		printf("[ERR] %s = %d, "msg, __func__, __LINE__, ## __VA_ARGS__); \
++		printf("[ERR] %s = %d, " msg, __func__, __LINE__, ## __VA_ARGS__); \
+ 	} while (0)
+ #define CVI_VENC_WARN(msg, ...)		\
+ 	do { \
+ 		if (vencDbg.currMask & CVI_VENC_MASK_WARN) \
+-		CVI_TRACE(CVI_DBG_WARN, CVI_ID_VENC, "%s:%d:%s()[WARN]: "msg, \
++		CVI_TRACE(CVI_DBG_WARN, CVI_ID_VENC, "%s:%d:%s()[WARN]: " msg, \
+ 		__FILENAME__, __LINE__, __func__, ##__VA_ARGS__); \
+ 	} while (0)
+ 
+ #define CVI_VENC_BS(msg, ...)		\
+ 	do { \
+ 		if (vencDbg.currMask & CVI_VENC_MASK_BS) \
+-		CVI_TRACE(CVI_DBG_NOTICE, CVI_ID_VENC, "%s:%d:%s()[BS]: "msg, \
++		CVI_TRACE(CVI_DBG_NOTICE, CVI_ID_VENC, "%s:%d:%s()[BS]: " msg, \
+ 		__FILENAME__, __LINE__, __func__, ##__VA_ARGS__); \
+ 	} while (0)
+ #define CVI_VENC_SRC(msg, ...)		\
+ 	do { \
+ 		if (vencDbg.currMask & CVI_VENC_MASK_SRC) \
+-		CVI_TRACE(CVI_DBG_NOTICE, CVI_ID_VENC, "%s:%d:%s()[SRC]: "msg, \
++		CVI_TRACE(CVI_DBG_NOTICE, CVI_ID_VENC, "%s:%d:%s()[SRC]: " msg, \
+ 		__FILENAME__, __LINE__, __func__, ##__VA_ARGS__); \
+ 	} while (0)
+ #define CVI_VENC_PERF(msg, ...)		\
+ 	do { \
+ 		if (vencDbg.currMask & CVI_VENC_MASK_PERF) \
+-		CVI_TRACE(CVI_DBG_NOTICE, CVI_ID_VENC, "%s:%d:%s()[PERF]: chn = %d, "msg, \
++		CVI_TRACE(CVI_DBG_NOTICE, CVI_ID_VENC, "%s:%d:%s()[PERF]: chn = %d, " msg, \
+ 		__FILENAME__, __LINE__, __func__, pChnHandle->VeChn, ##__VA_ARGS__); \
+ 	} while (0)
+ #define CVI_VENC_CFG(msg, ...)	\
+ 	do { \
+ 		if (vencDbg.currMask & CVI_VENC_MASK_CFG) \
+-		CVI_TRACE(CVI_DBG_NOTICE, CVI_ID_VENC, "%s:%d:%s()[CFG]: "msg, \
++		CVI_TRACE(CVI_DBG_NOTICE, CVI_ID_VENC, "%s:%d:%s()[CFG]: " msg, \
+ 		__FILENAME__, __LINE__, __func__, ##__VA_ARGS__); \
+ 	} while (0)
+ #define CVI_VENC_FRC(msg, ...)	\
+ 	do { \
+ 		if (vencDbg.currMask & CVI_VENC_MASK_FRC) \
+-		CVI_TRACE(CVI_DBG_NOTICE, CVI_ID_VENC, "%s:%d:%s()[FRC]: "msg, \
++		CVI_TRACE(CVI_DBG_NOTICE, CVI_ID_VENC, "%s:%d:%s()[FRC]: " msg, \
+ 		__FILENAME__, __LINE__, __func__, ##__VA_ARGS__); \
+ 	} while (0)
+ #define CVI_VENC_BIND(msg, ...)	\
+ 	do { \
+ 		if (vencDbg.currMask & CVI_VENC_MASK_BIND) \
+-		CVI_TRACE(CVI_DBG_NOTICE, CVI_ID_VENC, "%s:%d:%s()[BIND]: "msg, \
++		CVI_TRACE(CVI_DBG_NOTICE, CVI_ID_VENC, "%s:%d:%s()[BIND]: " msg, \
+ 		__FILENAME__, __LINE__, __func__, ##__VA_ARGS__); \
+ 	} while (0)
+ 
+ #define CVI_VENC_INFO(msg, ...)		\
+ 	do { \
+ 		if (vencDbg.currMask & CVI_VENC_MASK_INFO) \
+-		CVI_TRACE(CVI_DBG_INFO, CVI_ID_VENC, "%s:%d:%s()[INFO]: "msg, \
++		CVI_TRACE(CVI_DBG_INFO, CVI_ID_VENC, "%s:%d:%s()[INFO]: " msg, \
+ 		__FILENAME__, __LINE__, __func__, ##__VA_ARGS__); \
+ 	} while (0)
+ #define CVI_VENC_FLOW(msg, ...)		\
+ 	do { \
+ 		if (vencDbg.currMask & CVI_VENC_MASK_FLOW) \
+-		CVI_TRACE(CVI_DBG_INFO, CVI_ID_VENC, "%s:%d:%s()[FLOW]: "msg, \
++		CVI_TRACE(CVI_DBG_INFO, CVI_ID_VENC, "%s:%d:%s()[FLOW]: " msg, \
+ 		__FILENAME__, __LINE__, __func__, ##__VA_ARGS__); \
+ 	} while (0)
+ #define CVI_VENC_API(msg, ...)		\
+ 	do { \
+ 		if (vencDbg.currMask & CVI_VENC_MASK_API) \
+-		CVI_TRACE(CVI_DBG_INFO, CVI_ID_VENC, "%s:%d:%s()[API]: "msg, \
++		CVI_TRACE(CVI_DBG_INFO, CVI_ID_VENC, "%s:%d:%s()[API]: " msg, \
+ 		__FILENAME__, __LINE__, __func__, ##__VA_ARGS__); \
+ 	} while (0)
+ 
+ #define CVI_VENC_DBG(msg, ...)		\
+ 	do { \
+ 		if (vencDbg.currMask & CVI_VENC_MASK_DBG) \
+-		CVI_TRACE(CVI_DBG_DEBUG, CVI_ID_VENC, "%s:%d:%s()[DBG]: "msg, \
++		CVI_TRACE(CVI_DBG_DEBUG, CVI_ID_VENC, "%s:%d:%s()[DBG]: " msg, \
+ 		__FILENAME__, __LINE__, __func__, ##__VA_ARGS__); \
+ 	} while (0)
+ #define CVI_VENC_SYNC(msg, ...)	\
+ 	do { \
+ 		if (vencDbg.currMask & CVI_VENC_MASK_SYNC) \
+-		CVI_TRACE(CVI_DBG_DEBUG, CVI_ID_VENC, "%s:%d:%s()[SYNC]: "msg, \
++		CVI_TRACE(CVI_DBG_DEBUG, CVI_ID_VENC, "%s:%d:%s()[SYNC]: " msg, \
+ 		__FILENAME__, __LINE__, __func__, ##__VA_ARGS__); \
+ 	} while (0)
+ #define CVI_VENC_TRACE(msg, ...)	\
+ 	do { \
+ 		if (vencDbg.currMask & CVI_VENC_MASK_TRACE) \
+-		CVI_TRACE(CVI_DBG_DEBUG, CVI_ID_VENC, "%s:%d:%s()[TRACE]: "msg, \
++		CVI_TRACE(CVI_DBG_DEBUG, CVI_ID_VENC, "%s:%d:%s()[TRACE]: " msg, \
+ 		__FILENAME__, __LINE__, __func__, ##__VA_ARGS__); \
+ 	} while (0)
+ 
+ #define CVI_VENC_DUMP_YUV(msg, ...)	\
+ 	do { \
+ 		if (vencDbg.currMask & CVI_VENC_MASK_DUMP_YUV) \
+-		CVI_TRACE(CVI_DBG_DEBUG, CVI_ID_VENC, "%s:%d:%s()[DYUV]: "msg, \
++		CVI_TRACE(CVI_DBG_DEBUG, CVI_ID_VENC, "%s:%d:%s()[DYUV]: " msg, \
+ 		__FILENAME__, __LINE__, __func__, ##__VA_ARGS__); \
+ 	} while (0)
+ 
+ #define CVI_VENC_DUMP_BS(msg, ...)	\
+ 	do { \
+ 		if (vencDbg.currMask & CVI_VENC_MASK_DUMP_BS) \
+-		CVI_TRACE(CVI_DBG_DEBUG, CVI_ID_VENC, "%s:%d:%s()[DBS]: "msg, \
++		CVI_TRACE(CVI_DBG_DEBUG, CVI_ID_VENC, "%s:%d:%s()[DBS]: " msg, \
+ 		__FILENAME__, __LINE__, __func__, ##__VA_ARGS__); \
+ 	} while (0)
+ 
+@@ -209,87 +209,87 @@
+ #define CVI_VENC_ERR(msg, ...)		\
+ 	do { \
+ 		if (vencDbg.currMask & CVI_VENC_MASK_ERR) \
+-		pr_err("[ERR] %s = %d, "msg, __func__, __LINE__, ## __VA_ARGS__); \
++		pr_err("[ERR] %s = %d, " msg, __func__, __LINE__, ## __VA_ARGS__); \
+ 	} while (0)
+ #define CVI_VENC_WARN(msg, ...)		\
+ 	do { \
+ 		if (vencDbg.currMask & CVI_VENC_MASK_WARN) \
+-		pr_warn("[WARN] %s = %d, "msg, __func__, __LINE__, ## __VA_ARGS__); \
++		pr_warn("[WARN] %s = %d, " msg, __func__, __LINE__, ## __VA_ARGS__); \
+ 	} while (0)
+ 
+ #define CVI_VENC_BS(msg, ...)		\
+ 	do { \
+ 		if (vencDbg.currMask & CVI_VENC_MASK_BS) \
+-		pr_notice("[BS] %s = %d, "msg, __func__, __LINE__, ## __VA_ARGS__); \
++		pr_notice("[BS] %s = %d, " msg, __func__, __LINE__, ## __VA_ARGS__); \
+ 	} while (0)
+ #define CVI_VENC_SRC(msg, ...)		\
+ 	do { \
+ 		if (vencDbg.currMask & CVI_VENC_MASK_SRC) \
+-		pr_notice("[SRC] %s = %d, "msg, __func__, __LINE__, ## __VA_ARGS__); \
++		pr_notice("[SRC] %s = %d, " msg, __func__, __LINE__, ## __VA_ARGS__); \
+ 	} while (0)
+ #define CVI_VENC_PERF(msg, ...)		\
+ 	do { \
+ 		if (vencDbg.currMask & CVI_VENC_MASK_PERF) \
+-		pr_notice("[PERF] %s = %d, "msg, __func__, __LINE__, ## __VA_ARGS__); \
++		pr_notice("[PERF] %s = %d, " msg, __func__, __LINE__, ## __VA_ARGS__); \
+ 	} while (0)
+ #define CVI_VENC_CFG(msg, ...)	\
+ 	do { \
+ 		if (vencDbg.currMask & CVI_VENC_MASK_CFG) \
+-		pr_notice("[CFG] %s = %d, "msg, __func__, __LINE__, ## __VA_ARGS__); \
++		pr_notice("[CFG] %s = %d, " msg, __func__, __LINE__, ## __VA_ARGS__); \
+ 	} while (0)
+ #define CVI_VENC_FRC(msg, ...)	\
+ 	do { \
+ 		if (vencDbg.currMask & CVI_VENC_MASK_FRC) \
+-		pr_notice("[FRC] %s = %d, "msg, __func__, __LINE__, ## __VA_ARGS__); \
++		pr_notice("[FRC] %s = %d, " msg, __func__, __LINE__, ## __VA_ARGS__); \
+ 	} while (0)
+ #define CVI_VENC_BIND(msg, ...)	\
+ 	do { \
+ 		if (vencDbg.currMask & CVI_VENC_MASK_BIND) \
+-		pr_notice("[BIND] %s = %d, "msg, __func__, __LINE__, ## __VA_ARGS__); \
++		pr_notice("[BIND] %s = %d, " msg, __func__, __LINE__, ## __VA_ARGS__); \
+ 	} while (0)
+ 
+ #define CVI_VENC_INFO(msg, ...)		\
+ 	do { \
+ 		if (vencDbg.currMask & CVI_VENC_MASK_INFO) \
+-		pr_info("[INFO] %s = %d, "msg, __func__, __LINE__, ## __VA_ARGS__); \
++		pr_info("[INFO] %s = %d, " msg, __func__, __LINE__, ## __VA_ARGS__); \
+ 	} while (0)
+ #define CVI_VENC_FLOW(msg, ...)		\
+ 	do { \
+ 		if (vencDbg.currMask & CVI_VENC_MASK_FLOW) \
+-		pr_info("[FLOW] %s = %d, "msg, __func__, __LINE__, ## __VA_ARGS__); \
++		pr_info("[FLOW] %s = %d, " msg, __func__, __LINE__, ## __VA_ARGS__); \
+ 	} while (0)
+ #define CVI_VENC_API(msg, ...)		\
+ 	do { \
+ 		if (vencDbg.currMask & CVI_VENC_MASK_API) \
+-		pr_info("[API] %s = %d, "msg, __func__, __LINE__, ## __VA_ARGS__); \
++		pr_info("[API] %s = %d, " msg, __func__, __LINE__, ## __VA_ARGS__); \
+ 	} while (0)
+ 
+ #define CVI_VENC_DBG(msg, ...)		\
+ 	do { \
+ 		if (vencDbg.currMask & CVI_VENC_MASK_DBG) \
+-		pr_debug("[DBG] %s = %d, "msg, __func__, __LINE__, ## __VA_ARGS__); \
++		pr_debug("[DBG] %s = %d, " msg, __func__, __LINE__, ## __VA_ARGS__); \
+ 	} while (0)
+ #define CVI_VENC_SYNC(msg, ...)	\
+ 	do { \
+ 		if (vencDbg.currMask & CVI_VENC_MASK_SYNC) \
+-		pr_debug("[SYNC] %s = %d, "msg, __func__, __LINE__, ## __VA_ARGS__); \
++		pr_debug("[SYNC] %s = %d, " msg, __func__, __LINE__, ## __VA_ARGS__); \
+ 	} while (0)
+ #define CVI_VENC_TRACE(msg, ...)	\
+ 	do { \
+ 		if (vencDbg.currMask & CVI_VENC_MASK_TRACE) \
+-		pr_debug("[TRACE] %s = %d, "msg, __func__, __LINE__, ## __VA_ARGS__); \
++		pr_debug("[TRACE] %s = %d, " msg, __func__, __LINE__, ## __VA_ARGS__); \
+ 	} while (0)
+ 
+ #define CVI_VENC_DUMP_YUV(msg, ...)	\
+ 	do { \
+ 		if (vencDbg.currMask & CVI_VENC_MASK_DUMP_YUV) \
+-		pr_debug("[YUV] %s = %d, "msg, __func__, __LINE__, ## __VA_ARGS__); \
++		pr_debug("[YUV] %s = %d, " msg, __func__, __LINE__, ## __VA_ARGS__); \
+ 	} while (0)
+ 
+ #define CVI_VENC_DUMP_BS(msg, ...)	\
+ 	do { \
+ 		if (vencDbg.currMask & CVI_VENC_MASK_DUMP_BS) \
+-		pr_debug("[BS] %s = %d, "msg, __func__, __LINE__, ## __VA_ARGS__); \
++		pr_debug("[BS] %s = %d, " msg, __func__, __LINE__, ## __VA_ARGS__); \
+ 	} while (0)
+ 
+ 
+@@ -309,12 +309,12 @@
+ #define CVI_VENC_ERR(msg, ...)		\
+ 	do { \
+ 		if (vencDbg.currMask & CVI_VENC_MASK_ERR) \
+-		pr_err("[ERR] %s = %d, "msg, __func__, __LINE__, ## __VA_ARGS__); \
++		pr_err("[ERR] %s = %d, " msg, __func__, __LINE__, ## __VA_ARGS__); \
+ 	} while (0)
+ #define CVI_VENC_WARN(msg, ...)		\
+ 	do { \
+ 		if (vencDbg.currMask & CVI_VENC_MASK_WARN) \
+-		pr_warn("[WARN] %s = %d, "msg, __func__, __LINE__, ## __VA_ARGS__); \
++		pr_warn("[WARN] %s = %d, " msg, __func__, __LINE__, ## __VA_ARGS__); \
+ 	} while (0)
+ 
+ #define CVI_VENC_BS(msg, ...)
+@@ -591,12 +591,12 @@
+ 
+ /* the advance information of the Jpege */
+ typedef struct _VENC_STREAM_ADVANCE_INFO_JPEG_S {
+-	// CVI_U32 u32Reserved;
++	CVI_U8 u8Reserved;
+ } VENC_STREAM_ADVANCE_INFO_JPEG_S;
+ 
+ /* the advance information of the Prores */
+ typedef struct _VENC_STREAM_ADVANCE_INFO_PRORES_S {
+-	// CVI_U32 u32Reserved;
++	CVI_U8 u8Reserved;
+ } VENC_STREAM_ADVANCE_INFO_PRORES_S;
+ 
+ /* the advance information of the h265e */
+--- a/modules/isp/cv181x/isp/inc/isp_defines.h
++++ b/modules/isp/cv181x/isp/inc/isp_defines.h
+@@ -138,7 +138,7 @@
+ #define CHECK_VALID_ARRAY_1D(_struct, _param, _idx1, _lower_bound, _upper_bound) \
+ {\
+ for (CVI_U32 _idx = 0 ; _idx < _idx1 ; _idx++) {\
+-	if ((_struct->_param[_idx] > _upper_bound) || ((_struct->_param[_idx]+1) < (_lower_bound+1))) {\
++	if ((+_struct->_param[_idx] > _upper_bound) || ((_struct->_param[_idx]+1) < (_lower_bound+1))) {\
+ 		ISP_VALUE_CHECK_ERR_LOG_A1(STRING(_struct->_param), _idx, _struct->_param[_idx]); \
+ 		ret = CVI_FAILURE_ILLEGAL_PARAM;\
+ 	} \
+--- a/modules/isp/cv181x/isp/src/cvi_isp.c
++++ b/modules/isp/cv181x/isp/src/cvi_isp.c
+@@ -105,7 +105,7 @@
+ 		return CVI_FAILURE;
+ 	}
+ 
+-	snprintf(fifo_path, path_length, env);
++	snprintf(fifo_path, path_length, "%s", env);
+ 	return CVI_SUCCESS;
+ }
+ 
+--- a/modules/rgn/src/cmpr_canvas.c
++++ b/modules/rgn/src/cmpr_canvas.c
+@@ -313,7 +313,7 @@
+ void draw_cmpr_finish(Cmpr_Canvas_Ctrl *ctrl)
+ {
+ 	CVI_U16 dummy = 0;
+-	RGBA dummy_c;
++	RGBA dummy_c = {0};
+ 
+ 	osd_cmpr_enc_const_pixel(dummy_c, &ctrl->last_color, &ctrl->rl_cnt, &ctrl->md,
+ 				 &ctrl->code, &dummy, true, OSDEC_MAX_RL,
+@@ -356,7 +356,6 @@
+ 			CVI_U8 *src_ptr = segment->color.buf;
+ 
+ 			if (!segment->is_cmpr) {
+-				obj_vec = obj_vec;
+ 				for (int pel_i = 0; pel_i < segment->width; pel_i += rep_cnt) {
+ 					CVI_U8 *cur_ptr = &src_ptr[pel_i * pixel_sz];
+ 
+--- a/modules/rgn/src/rgn_ioctl.c
++++ b/modules/rgn/src/rgn_ioctl.c
+@@ -17,23 +17,6 @@
+ 
+ #include <linux/rgn_uapi.h>
+ 
+-static inline CVI_S32 S_CTRL_PTR(int _fd, void *_cfg, int _ioctl, CVI_U32 _handle)
+-{
+-	struct rgn_ext_control ec1;
+-	int ret;
+-
+-	memset(&ec1, 0, sizeof(ec1));
+-	ec1.id = _ioctl;
+-	ec1.handle = _handle;
+-	ec1.ptr1 = (void *) _cfg;
+-
+-	ret = ioctl(_fd, RGN_IOC_S_CTRL, &ec1);
+-	if (ret < 0) {
+-		fprintf(stderr, "RGN_IOC_S_CTRL - %s NG, %s\n", __func__, strerror(errno));
+-		return ret;
+-	}
+-	return 0;
+-}
+ 
+ static inline CVI_S32 SDK_CTRL_GET_CFG(int _fd, void *_cfg1, void *_cfg2, int _ioctl, CVI_U32 _handle)
+ {
+--- a/modules/sys/Makefile
++++ b/modules/sys/Makefile
+@@ -34,7 +34,7 @@
+ EXTRA_CFLAGS += -D_FILE_OFFSET_BITS=64
+ endif
+ 
+-LDFLAGS = -shared -fPIC -Wl,--gc-sections -export-dynamic -L$(MW_LIB) -L$(MW_3RD_LIB)
++LDFLAGS = -shared -fPIC -Wl,--gc-sections -Wl,--export-dynamic -L$(MW_LIB) -L$(MW_3RD_LIB)
+ 
+ .PHONY : clean all
+ all : $(TARGET_A) $(TARGET_SO)
+--- a/modules/sys/include/sys_ioctl.h
++++ b/modules/sys/include/sys_ioctl.h
+@@ -13,7 +13,7 @@
+ int sys_set_sys_init(int fd);
+ int sys_get_vivpssmode(int fd, const VI_VPSS_MODE_S *cfg);
+ int sys_get_vpssmode(int fd, VPSS_MODE_E *val);
+-int sys_get_vpssmodeex(int fd, const VPSS_MODE_S *cfg);
++int sys_get_vpssmodeex(int fd, VPSS_MODE_S *cfg);
+ int sys_get_sys_init(int fd, CVI_U32 *val);
+ 
+ #ifdef __cplusplus
+--- a/modules/sys/src/cvi_sys.c
++++ b/modules/sys/src/cvi_sys.c
+@@ -880,16 +880,12 @@
+ CVI_S32 CVI_SYS_GetVPSSModeEx(VPSS_MODE_S *pstVPSSMode)
+ {
+ 	CVI_S32 fd = 0;
+-	VPSS_MODE_S vpss_mode;
++	MOD_CHECK_NULL_PTR(CVI_ID_SYS, pstVPSSMode);
+ 
+ 	if ((fd = get_sys_fd()) == -1)
+ 		return CVI_ERR_SYS_NOTREADY;
+ 
+-	sys_get_vpssmodeex(fd, &vpss_mode);
+-
+-	*pstVPSSMode = vpss_mode;
+-
+-	return CVI_SUCCESS;
++	return sys_get_vpssmodeex(fd, pstVPSSMode);
+ }
+ 
+ const CVI_CHAR *CVI_SYS_GetModName(MOD_ID_E id)
+--- a/modules/sys/src/cvi_tracer.c
++++ b/modules/sys/src/cvi_tracer.c
+@@ -18,10 +18,10 @@
+ #pragma GCC diagnostic ignored "-Wunused-parameter"
+ #endif
+ 
++#ifdef ENABLE_TRACE
+ static inline void init(void)
+ {
+ 
+-#ifdef ENABLE_TRACE
+ 	const char *traceFileName = "/sys/kernel/debug/tracing/trace_marker";
+ 
+ 	sTraceFD = open(traceFileName, O_WRONLY);
+@@ -29,8 +29,8 @@
+ 		printf("error opening trace file, errno(%d), %s\n", errno, strerror(errno));
+ 		// sEnabledTags remains zero indicating that no tracing can occur
+ 	}
+-#endif
+ }
++#endif
+ 
+ void CVI_SYS_TraceBegin(const char *name)
+ {
+--- a/modules/sys/src/gdc_mesh.c
++++ b/modules/sys/src/gdc_mesh.c
+@@ -1371,8 +1371,6 @@
+ 
+ 	if (value < 0)
+ 		rtn_value = (~tmp2cpl) + 1;
+-	else
+-		rtn_value = rtn_value;
+ 
+ 	rtn_value = rtn_value & 0xFFFFFF;
+ 
+--- a/modules/sys/src/sys_ioctl.c
++++ b/modules/sys/src/sys_ioctl.c
+@@ -113,7 +113,7 @@
+ 	SYS_G_CTRL_VALUE(fd, val, SYS_IOCTL_GET_VPSSMODE);
+ }
+ 
+-int sys_get_vpssmodeex(int fd, const VPSS_MODE_S *cfg)
++int sys_get_vpssmodeex(int fd, VPSS_MODE_S *cfg)
+ {
+ 	SYS_G_CTRL_PTR(fd, cfg, SYS_IOCTL_GET_VPSSMODE_EX);
+ }
+--- a/modules/venc/src/cvi_venc.c
++++ b/modules/venc/src/cvi_venc.c
+@@ -43,7 +43,7 @@
+ 
+ CVI_S32 s32VencFd[VENC_MAX_CHN_NUM] = {0};
+ /* Exported but no longer used: the pack bookkeeping is in stChnMap below. */
+-CVI_U8 *pStreamPackArray[VENC_MAX_CHN_NUM][8] = {NULL};
++CVI_U8 *pStreamPackArray[VENC_MAX_CHN_NUM][8] = {{NULL}};
+ 
+ /*
+  * Stream pack mappings.
+--- a/modules/vi/src/dump_register.c
++++ b/modules/vi/src/dump_register.c
+@@ -1679,7 +1679,7 @@
+ 			// SET_REGISTER_COMMON(0x4, 0, shdw_sel); // reg_shdw_read_sel
+ 			SET_REGISTER_COMMON(0x8, 0, enable); // reg_dpc_enable
+ 
+-			snprintf(name, sizeof(name), name_list[i]);
++			snprintf(name, sizeof(name), "%s", name_list[i]);
+ 			FPRINTF_TBL(data_dpc);
+ 
+ 			free(data_dpc);

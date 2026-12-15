@@ -1,0 +1,10 @@
+--- a/src/configuration.cpp
++++ b/src/configuration.cpp
+@@ -10,6 +10,7 @@
+ 
+ #include "impl/utils.hpp"
+ 
++#include <algorithm>
+ #include <cassert>
+ #include <regex>
+ 

@@ -1,0 +1,67 @@
+--- a/lib/tf_printf/tf_printf.c
++++ b/lib/tf_printf/tf_printf.c
+@@ -119,7 +119,7 @@
+ 		}
+ 	}
+ 
+-	level = level;
++	(void)level;
+ 
+ 	va_start(args, fmt);
+ 	while (*fmt) {
+--- a/lib/stdlib/strlen.c
++++ b/lib/stdlib/strlen.c
+@@ -34,8 +34,7 @@
+ #include <stddef.h>
+ 
+ size_t
+-strlen(str)
+-	const char *str;
++strlen(const char *str)
+ {
+ 	register const char *s;
+ 
+--- a/Makefile
++++ b/Makefile
+@@ -123,7 +123,7 @@
+ 	-Wmissing-include-dirs -Werror
+ 
+ TF_CFLAGS += -ggdb3 -gdwarf-2
+-ASFLAGS += -g -Wa,--gdwarf-2
++ASFLAGS += -g -gdwarf-4
+ 
+ # Include the CPU specific operations makefile
+ include lib/cpu/${BOOT_CPU}/cpu.mk
+--- a/lib/cpu/riscv/cpu.mk
++++ b/lib/cpu/riscv/cpu.mk
+@@ -21,7 +21,7 @@
+ 	-fno-delete-null-pointer-checks -fno-stack-protector -fno-pic -fno-pie
+ 
+ TF_LDFLAGS += \
+-	--fatal-warnings --no-warn-rwx-segments \
++	--fatal-warnings  \
+ 	--gc-sections \
+ 	${TF_LDFLAGS_aarch64}
+ 
+--- a/plat/cv181x/ddr/ddr_sys.c
++++ b/plat/cv181x/ddr/ddr_sys.c
+@@ -9416,7 +9416,7 @@
+ 		}
+ 		pre_zq240_cmp_out = get_bits_from_value(rddata, 24, 24);
+ 	}
+-	if ((i == 16)) {
++	if (i == 16) {
+ 		KC_MSG("Error !!! ZQ240 Calibration\n");
+ 	}
+ 	uartlog("zq240 done\n");
+--- a/plat/cv181x/bl2/bl2.ld.S
++++ b/plat/cv181x/bl2/bl2.ld.S
+@@ -40,7 +40,7 @@
+      * protector is enabled. Alternatively, the .data.stack_protector_canary
+      * section can be placed independently of the main .data section.
+      */
+-    .data . : {
++    .data ALIGN(16) : {
+         . = ALIGN(16);
+         __DATA_START__ = .;
+         *(.data*)

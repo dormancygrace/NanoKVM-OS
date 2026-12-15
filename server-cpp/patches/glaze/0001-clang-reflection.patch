@@ -1,0 +1,34 @@
+--- a/include/glaze/reflection/get_name.hpp
++++ b/include/glaze/reflection/get_name.hpp
+@@ -194,7 +194,19 @@
+    // Temporary fix: const qualify it despite. Caused issues with reflect begin/end indices
+    // See https://github.com/stephenberry/glaze/issues/1568
+    template <class T>
+-   extern const T external;
++   union field_storage
++   {
++      unsigned char unused = 0;
++      T value;
++      constexpr ~field_storage() {}
++   };
++
++   // Only the subobject address participates in reflection. No T is constructed.
++   template <class T>
++   inline constexpr field_storage<T> storage_for_name{};
++
++   template <class T>
++   inline constexpr const T& external = storage_for_name<T>.value;
+ 
+    // using const char* simplifies the compiler's output and should improve compile times
+    template <auto Ptr>
+--- a/include/glaze/reflection/to_tuple.hpp
++++ b/include/glaze/reflection/to_tuple.hpp
+@@ -74,7 +74,7 @@
+ #pragma clang diagnostic ignored "-Weverything"
+          template <class T>
+             requires(!std::same_as<T, const char*> && !std::same_as<T, std::nullptr_t>)
+-         [[maybe_unused]] constexpr operator T() const;
++         [[maybe_unused]] constexpr operator T() const { __builtin_unreachable(); }
+ #pragma clang diagnostic pop
+ #elif defined(_MSC_VER)
+          template <class T>

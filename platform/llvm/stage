@@ -1,0 +1,5 @@
+source "$(dirname "$0")/env"
+for step in "$@";do
+ echo "$(date -u +%T) $step"
+ strace --seccomp-bpf -f -qq -s 192 -e trace=execve,execveat -o "$B/$step.trace" bash "$D/$step" >"$B/$step.log" 2>&1 || { tail -20 "$B/$step.log";exit 1; }
+done

@@ -5,13 +5,11 @@ repo=$W;here=$W/platform;out=$B/boardbuild
 mkdir -p "$out/images"
 bo=$out/host-tools;host=/usr/bin;cross=$T/bin/llvm-
 img=$out/images;ksrc=$out/kernel/src;kbuild=$out/kernel/build
-release=7.3.8-nanokvm-os-r9
 kernel_profile=release
-kernel_timestamp='Sun Dec 06 00:00:00 UTC 2026'
-uboot_epoch=1788737047;rtl8733bs_epoch=1788607804
 export GIT_CEILING_DIRECTORIES=$out
 export HOSTCC="$T/bin/clang -fuse-ld=lld -Qunused-arguments" HOSTCXX="$T/bin/clang++ -fuse-ld=lld -Qunused-arguments"
-source <(bash "$here/build.sh" -o "$out" component-functions)
+NANOKVM_KERNEL_PROFILE=$kernel_profile bash "$here/build.sh" -o "$out" component-functions >"$out/components.sh"
+source "$out/components.sh"
 llvm_flags(){ python3 "$repo/scripts/nanokvm_cpu_profile.py" "$1"|sed 's/ -mno-fence-tso//;s/_xtheadint//;s/ -mno-strict-align//;s/-fno-tree-vectorize -fno-tree-slp-vectorize/-fno-vectorize -fno-slp-vectorize/'; }
 llvm_build=1
 kernel_isa(){ llvm_flags kernel; }

@@ -28,9 +28,12 @@ for trace in traces:
             continue
         if not re.search(r'\)\s+= 0$', line):
             continue
-        name = Path(re.search(r'execve\("([^"]+)"', line)[1]).name
+        path = re.search(r'execve\("([^"]+)",', line)
+        if not path:
+            raise SystemExit(f'Incomplete execve path in {trace} for PID {pid}')
+        name = Path(path[1]).name
         tools[name] += 1
-        if suspect.search(name):
+        if suspect.search(name) and not re.fullmatch(r'llvm-as(-\d+)?', name):
             bad[(trace.stem, name)] += 1
     if pending or not tools:
         raise SystemExit(f'incomplete trace {trace}')

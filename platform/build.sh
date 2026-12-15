@@ -1182,6 +1182,8 @@ check_output_kernel_profile() {
 # The component planner reads Bash's own parsed function bodies when checking
 # that its declared inputs cover every repository path used by a build step.
 if [ "${#steps[@]}" = 1 ] && [ "${steps[0]}" = component-functions ]; then
+    # The LLVM builder consumes the same image settings as the release build.
+    declare -p release kernel_timestamp uboot_epoch rtl8733bs_epoch boards
     declare -f
     exit 0
 fi

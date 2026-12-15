@@ -67,13 +67,3 @@
      shutil.copy2(tmp/'kvm_system',output/'kvm_system')
      shutil.copy2(tmp/'kvm_system.debug',output/'kvm_system.debug')
      shutil.copy2(tmp/'system.map',output/'system.map')
---- a/support/kvm_system/main/lib/oled_ctrl/oled_ctrl.cpp
-+++ b/support/kvm_system/main/lib/oled_ctrl/oled_ctrl.cpp
-@@ -2,6 +2,7 @@
- #include "kvm_platform.h"
- #include "oled_detect.h"
- 
-+#include <stdlib.h>
- #include <mutex>
- #include <string>
- #include <time.h>

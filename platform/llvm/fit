@@ -1,5 +1,4 @@
 source "$(dirname "$0")/base"
-boards=(detect alpha beta pcie lite)
 install -Dm755 "$B/busybox-1.38.0/busybox" "$bo/target/bin/busybox"
 install -Dm755 "$B/fsck.f2fs" "$bo/target/usr/sbin/fsck.f2fs"
 install -Dm644 "$B/applets" "$bo/busybox.applets"

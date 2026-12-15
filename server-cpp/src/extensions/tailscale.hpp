@@ -25,6 +25,14 @@ Reply start();
 Reply stop();
 Reply restart();
 
+// After a migration from stock firmware that carried a connected Tailscale node (the marker below): install and start it
+// again in the background, retrying until the network and the repository answer. The node's state came with the
+// migration, so it rejoins its tailnet as the same node. Stop and Uninstall end the retries.
+void restore_after_migration();
+
+// For checks: the marker the migration leaves.
+extern std::string restore_marker;
+
 // For checks: tailscaled's local API socket.
 extern std::string local_api_socket;
 

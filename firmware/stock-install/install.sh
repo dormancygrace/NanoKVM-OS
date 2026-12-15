@@ -190,6 +190,26 @@ for key in /etc/ssh/ssh_host_*; do
     mkdir -p "$settings/etc/ssh"
     cp -p "$key" "$settings/etc/ssh/"
 done
+# Tailscale: the node's state (its keys, login and preferences), so the device
+# rejoins its tailnet as the same node. NanoKVM OS has no Tailscale until it is
+# installed: when the node is connected now, the marker has the new system
+# install and start it on its first boot.
+ts_state=/var/lib/tailscale/tailscaled.state
+if [ -e "$ts_state" ] || [ -L "$ts_state" ]; then
+    [ -f "$ts_state" ] && [ ! -L "$ts_state" ] && [ "$(wc -c <"$ts_state")" -le 1048576 ] ||
+        fail "cannot carry over $ts_state; remove /var/lib/tailscale to migrate without Tailscale"
+    mkdir -p "$settings/var/lib/tailscale"
+    cp -p "$ts_state" "$settings/var/lib/tailscale/"
+    ts_backend=
+    if pidof tailscaled >/dev/null 2>&1 && [ -x /usr/bin/tailscale ]; then
+        ts_backend=$(timeout 10 /usr/bin/tailscale status --json 2>/dev/null |
+            sed -n 's/^[[:space:]]*"BackendState":[[:space:]]*"\([A-Za-z]*\)".*/\1/p' | head -n 1) || ts_backend=
+    fi
+    if [ "$ts_backend" = Running ]; then
+        mkdir -p "$settings/etc/kvm"
+        : >"$settings/etc/kvm/tailscale.restore"
+    fi
+fi
 umask 077
 awk -F: '$1=="root" {if (NF!=9 || ++n!=1) exit 1; print} END {if(n!=1) exit 1}' /etc/shadow >"$stage/root.shadow" || fail "cannot preserve root password"
 if [ -e /etc/kvm/ssh_stop ]; then echo off; else echo on; fi >"$stage/ssh-state"

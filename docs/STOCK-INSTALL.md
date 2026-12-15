@@ -49,6 +49,17 @@ choice is retained. Stock web users, application settings and installed tools
 are not migrated. The new web login is **admin / admin** and requires a password
 change; that change also updates the root password used by SSH.
 
+**Tailscale is carried over.** The node's state
+(`/var/lib/tailscale/tailscaled.state`: its keys, login and preferences) moves
+to the new system. If the node is connected to its tailnet when the migration
+starts, NanoKVM OS installs Tailscale from the Alpine repository on its first
+boot and starts it, retrying until the network and the repository answer. The
+device then rejoins its tailnet as the same node, with the same address and
+without a new login, as long as its node key has not expired. If the node is not
+connected, only the state moves: installing and starting Tailscale on its page
+later brings the same node back. Other files in `/var/lib/tailscale` are not
+copied.
+
 **Custom SSH server policy is not migrated.** Neither `/boot/sshd_config` nor
 changes to `/etc/ssh/sshd_config` are copied. SSH uses the new image's
 configuration, so a custom port or keys-only restriction must be reapplied.

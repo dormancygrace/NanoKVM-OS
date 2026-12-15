@@ -6,10 +6,13 @@
 #include "extensions/vpn.hpp"
 #include "osupdate/apkpkg.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <cerrno>
+#include <chrono>
 #include <condition_variable>
 #include <csignal>
+#include <cstring>
 #include <memory>
 #include <mutex>
 #include <poll.h>
@@ -23,6 +26,7 @@
 namespace nkos::extensions::tailscale {
 
 std::string local_api_socket = "/var/run/tailscale/tailscaled.sock";
+std::string restore_marker = "/etc/kvm/tailscale.restore";
 
 namespace {
 
@@ -405,6 +409,28 @@ struct Operation {
 
 const Reply busy_reply{-1, "another Tailscale operation is in progress", {}};
 
+// The user took Tailscale over (Stop, Uninstall): the migration's restore no longer applies.
+void drop_restore_marker()
+{
+	if (::unlink(restore_marker.c_str()) != 0 && errno != ENOENT)
+		log::warn("Tailscale: cannot remove {}: {}", restore_marker, std::strerror(errno));
+}
+
+// One attempt of restore_after_migration: "" when Tailscale runs and the marker is gone, or the marker is gone.
+std::string restore_once()
+{
+	Operation op;
+	if (!op.held) return "another Tailscale operation is in progress";
+	if (::access(restore_marker.c_str(), F_OK) != 0) return "";
+	// Also when the binaries are there: a restart during an earlier attempt can leave tailscale-openrc missing, and
+	// apk adds only what is not installed yet.
+	if (auto e = apkpkg::install_community({"tailscale", "tailscale-openrc"}); !e.empty()) return "installation failed: " + e;
+	if (auto e = cli_start(); !e.empty()) return "start failed: " + e;
+	drop_restore_marker();
+	log::info("Tailscale: installed and started again after the migration from stock firmware");
+	return "";
+}
+
 } // namespace
 
 Reply install()
@@ -426,6 +452,7 @@ Reply uninstall(const std::string &body)
 	// The node key, login and preferences, and the daemon's log.
 	const std::vector<std::string> state{"/var/lib/tailscale", "/var/log/tailscaled.log"};
 	if (!is_installed()) {
+		drop_restore_marker();
 		if (purge)
 			if (auto e = vpn::remove_state(state); !e.empty()) return fail(-1, "Tailscale login and settings could not be deleted: " + e);
 		return ok();
@@ -437,6 +464,7 @@ Reply uninstall(const std::string &body)
 			if (auto e = cli_logout(); !e.empty()) log::warn("Tailscale: sign-out before uninstall failed: {}", e);
 	}
 	if (auto e = cli_stop(); !e.empty()) return fail(-1, "Tailscale could not be stopped; package was kept: " + e);
+	drop_restore_marker();
 	if (auto e = apkpkg::run("remove", "tailscale-openrc"); !e.empty()) return fail(-1, "Tailscale OpenRC removal failed: " + e);
 	if (auto e = apkpkg::run("remove", "tailscale"); !e.empty()) return fail(-1, "Tailscale removal failed: " + e);
 	if (purge)
@@ -466,7 +494,23 @@ Reply stop()
 	Operation op;
 	if (!op.held) return busy_reply;
 	if (auto e = cli_stop(); !e.empty()) return fail(-1, "stop failed: " + e);
+	drop_restore_marker();
 	return ok();
+}
+
+void restore_after_migration()
+{
+	if (::access(restore_marker.c_str(), F_OK) != 0) return;
+	std::thread([] {
+		// The first boot has no network yet: retry after 1 minute, doubling up to 30.
+		for (std::chrono::seconds delay = std::chrono::minutes(1);;
+		     delay = std::min<std::chrono::seconds>(2 * delay, std::chrono::minutes(30))) {
+			auto e = restore_once();
+			if (e.empty()) return;
+			log::warn("Tailscale: restore after the migration from stock firmware, retrying in {} s: {}", delay.count(), e);
+			std::this_thread::sleep_for(delay);
+		}
+	}).detach();
 }
 
 Reply up()

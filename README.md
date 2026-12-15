@@ -151,6 +151,8 @@ I’ll update the total manually as new one-time contributions come in. The goal
 
 Follow the [build guide](https://dormancygrace.github.io/NanoKVM-OS/docs/BUILD.html) for prerequisites, local signing keys and image builds. To reproduce a release, check out its tag first.
 
+The [platform build](platform/README.md) uses **Buildroot 2026.11**, **U-Boot 2026.10**, **Linux 7.3.8** and **OpenSSL 3.5.10 LTS**.
+
 | Source directory | Contents |
 | --- | --- |
 | `server-cpp/`, `web/` | The C++ streaming and API server and the React/TypeScript interface |

@@ -53,7 +53,7 @@ history produces a review notification without rewriting pins. Branch-tip
 commits and prereleases do not qualify as release updates.
 
 **Quarterly checks** run at 05:41 UTC on January 1, April 1, July 1 and October 1.
-They cover tinyalsa commits, stable libsrtp and plog releases, and the usrsctp fork.
+They cover commits for multipart-parser-c, tinyalsa and the usrsctp fork, plus stable libsrtp and plog releases.
 Manual runs default to all sources. Use `--cadence daily` or `--cadence quarterly`
 to preview a group. The usrsctp fork and multipart-parser-c have no version
 tags. Their commit checks remain report-only.

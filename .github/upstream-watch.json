@@ -182,6 +182,7 @@
       "repo": "iafonov/multipart-parser-c",
       "branch": "master",
       "lock_entry": "multipart-parser-c",
+      "cadence": "quarterly",
       "report_only": "No tagged versions in the tracked repository"
     },
     {

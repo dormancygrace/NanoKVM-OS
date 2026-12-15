@@ -296,7 +296,7 @@ def render(results):
     def cell(value):
         return html.escape(str(value)).replace('|', '&#124;').replace('\n', ' ')
     lines = ['# Upstream dependency updates', '',
-             'Coverage audit for the selected cadence (tinyalsa, libsrtp, usrsctp and plog quarterly, other sources daily): Dependabot handles manifest PRs; this report independently checks direct npm versions, native pins, patched references and Alpine package availability. Latest releases are shown even during Dependabot cooldown.', '',
+             'Coverage audit for the selected cadence (multipart-parser-c, tinyalsa, libsrtp, usrsctp and plog quarterly, other sources daily): Dependabot handles manifest PRs; this report independently checks direct npm versions, native pins, patched references and Alpine package availability. Latest releases are shown even during Dependabot cooldown.', '',
              '| Component | Pinned | Upstream | Result | Pin file |',
              '|---|---|---|---|---|']
     for item in results:

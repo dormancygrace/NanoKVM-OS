@@ -3,6 +3,7 @@
 
 #include "api/response.hpp"
 #include "auth/session.hpp"
+#include "common/fs.hpp"
 #include "common/log.hpp"
 #include "common/loop.hpp"
 #include "config/config.hpp"
@@ -76,12 +77,12 @@ sensors::Nanos monotonic_now()
 	return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
+// ok: the file was read. The carrier of an interface that is down opens, and its read fails (EINVAL).
 std::string trimmed_file(const std::string &path, bool &ok)
 {
-	std::ifstream in(path, std::ios::binary);
-	ok = static_cast<bool>(in);
-	std::string data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-	return gotext::trim_space(data);
+	auto data = fs::read_file(path);
+	ok = data.has_value();
+	return gotext::trim_space(data.value_or(""));
 }
 
 // --- the USB network's own addresses (the agent posts from that network only) ---

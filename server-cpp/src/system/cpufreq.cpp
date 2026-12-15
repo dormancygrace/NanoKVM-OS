@@ -7,6 +7,7 @@
 #include "api/request.hpp"
 #include "api/response.hpp"
 #include "auth/session.hpp"
+#include "common/fs.hpp"
 #include "common/log.hpp"
 #include "common/loop.hpp"
 
@@ -15,7 +16,6 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <format>
-#include <fstream>
 #include <mutex>
 #include <optional>
 #include <sstream>
@@ -57,9 +57,9 @@ bool exists(const std::string &path)
 
 std::optional<std::string> read_trimmed(const std::string &path)
 {
-	std::ifstream in(path);
-	if (!in) return std::nullopt;
-	std::string v((std::istreambuf_iterator<char>(in)), {});
+	auto file = fs::read_file(path);
+	if (!file) return std::nullopt;
+	const std::string &v = *file;
 	auto a = v.find_first_not_of(" \t\r\n");
 	if (a == std::string::npos) return std::string();
 	return v.substr(a, v.find_last_not_of(" \t\r\n") - a + 1);

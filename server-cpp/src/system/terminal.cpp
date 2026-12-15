@@ -3,6 +3,7 @@
 #include "api/response.hpp"
 #include "auth/session.hpp"
 #include "auth/store.hpp"
+#include "common/fs.hpp"
 #include "common/log.hpp"
 #include "common/loop.hpp"
 #include "common/process.hpp"
@@ -192,8 +193,8 @@ std::string new_id()
 // The session id of a live (not zombie) process: -1 when it is gone or a zombie, -2 on an unexpected stat.
 int process_session(int pid)
 {
-	std::ifstream f("/proc/" + std::to_string(pid) + "/stat");
-	std::string stat((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+	// The read fails with ESRCH when the process ends after the open.
+	std::string stat = fs::read_file("/proc/" + std::to_string(pid) + "/stat").value_or("");
 	if (stat.empty()) return -1;
 	// pid (comm) state ppid pgrp session ...; comm may contain anything.
 	auto paren = stat.rfind(')');

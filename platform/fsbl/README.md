@@ -40,7 +40,7 @@ same commit. The SDK archive in `sources.lock` does not contain `build/`.
 | `0007-quiet-console.patch` | Console: the banner, `DDR BIST PASS` and failures only; step marks at INFO, compiled out |
 | `0008-drop-unused-paths.patch` | No overdrive PLL path; a FIP with a small-core image is refused |
 | `0009-clear-small-bss.patch` | The startup code clears `.sbss` too (GCC's small zero-initialized variables) |
-| `0010-read-fip-directly.patch` | BL2 reads fip.bin itself (FAT lookup, SDMA/PIO); three tries per load on an SD boot (see below) |
+| `0010-read-fip-directly.patch` | BL2 reads fip.bin itself (FAT lookup, SDMA for all reads after `0016`); three tries per load on an SD boot (see below) |
 | `0011-ddr-from-sophgo-fsbl-2026.11.06.patch` | The DDR setup of sophgo/fsbl 2026.11.06: more SIP DDR parts, shorter write-DQ leveling (see "DDR") |
 | `0012-ddr3-1866-periodic-zq-calibration.patch` | DDR3-1866: ZQ short calibration every 128 ms |
 | `0013-pll-before-ddr.patch` | The PLLs are set up before the parameter loads and DDR init |

@@ -1,0 +1,25 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] riscv: use the scalar usercopy loop for one full stride
+
+The extra SZREG - 1 bytes cover the alignment prefix. With efficient
+unaligned access the loop starts immediately, so eight words suffice.
+On SG2002 this moves 64 through 70 bytes out of the byte-only path.
+Keep the byte replay for faults in the word loop from patch 0071.
+
+---
+diff --git a/arch/riscv/lib/uaccess.S b/arch/riscv/lib/uaccess.S
+--- a/arch/riscv/lib/uaccess.S
++++ b/arch/riscv/lib/uaccess.S
+@@ -74,7 +74,12 @@
+ 	 * Use byte copy only if too small.
+ 	 * SZREG holds 4 for RV32 and 8 for RV64
+ 	 */
++#ifdef CONFIG_HAVE_EFFICIENT_UNALIGNED_ACCESS
++	/* The unaligned loop needs exactly one stride, with no alignment prefix. */
++	li	a3, 8*SZREG
++#else
+ 	li	a3, 9*SZREG-1 /* size must >= (word_copy stride + SZREG-1) */
++#endif
+ 	bltu	a2, a3, .Lbyte_copy_tail
+ 
+ #if !defined(CONFIG_HAVE_EFFICIENT_UNALIGNED_ACCESS)

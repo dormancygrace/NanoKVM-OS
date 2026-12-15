@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check that every pinned entry of platform/kernel/hot-text.lds starts at its offset in a built kernel.
+"""Check the release kernel exception entry, scheduler and pinned hot functions.
 
 A function that grows past the next pin pushes every function after it, and the measured cache placement of
 their paths is lost without any other sign (docs/KERNEL-HOT-TEXT.md). platform/build.sh runs this after
@@ -10,6 +10,12 @@ import sys
 from pathlib import Path
 
 from hotlist import FUNCTION, Kernel, pinned
+
+# These functions precede __hot_list. Changes to task_struct can move the
+# scheduler by a few bytes while all the list-relative offsets still match.
+# See docs/KERNEL-HOT-TEXT.md before updating these C906 I-cache positions.
+WAY_BYTES = 16 * 1024
+ENTRY_OFFSETS = {'handle_exception': 0x2000, '__schedule': 0x3bd8, 'schedule': 0x0358}
 
 
 def main():
@@ -37,7 +43,15 @@ def main():
         m = FUNCTION.search(line)
         if m and n + 1 < len(entries) and pin + k.size.get(m[1], 0) > entries[n + 1][0]:
             grown.append(f'{m[1]} by {pin + k.size[m[1]] - entries[n + 1][0]} bytes')
-    if not (moved or missing):
+    entry_errors = []
+    for name, offset in ENTRY_OFFSETS.items():
+        if name not in k.addr:
+            entry_errors.append(f'{name} missing')
+        elif k.addr[name] % WAY_BYTES != offset:
+            entry_errors.append(f'{name} at {k.addr[name] % WAY_BYTES:#x}, expected {offset:#x}')
+    if entry_errors:
+        print('C906 I-cache offsets before __hot_list: ' + ', '.join(entry_errors), file=sys.stderr)
+    if not (moved or missing or entry_errors):
         print(f'hot-text.lds: all {len(entries)} pinned entries at their offsets')
         return 0
     if moved:

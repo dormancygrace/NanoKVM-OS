@@ -346,3 +346,23 @@ set (three 16 KiB ways earlier) and leaves the following pins in place.
 The 482-byte input section for `set_pte_range` exceeds its 448-byte slot even
 though the relaxed symbol fits in 422 bytes. Place `folio_add_file_rmap_ptes` at `0x7580`
 instead of `0x1f580`, six whole ways earlier.
+
+## Linux 7.3.9 r1
+
+With DNOTIFY disabled, the list has 386 entries. Leave the space formerly
+used by `dnotify_flush` between `locks_remove_posix` and `file_close_fd`
+so the later functions keep their cache sets.
+
+The scheduler core precedes the pinned list. Check `io_schedule_timeout`,
+`__schedule` and `schedule` in the linked image when changing options that
+affect the bit fields in `task_struct`. For example, disabling COMPAT_BRK
+removes `brk_randomized`, which changes the instructions GCC emits for
+`in_iowait` in `io_schedule_timeout` on this build. The scheduler can then
+move even when every entry in the list passes the offset check. Compare
+both a pipe round trip and open/close with HDMI streaming and at idle.
+
+The release check also verifies the byte offsets of `handle_exception`,
+`__schedule` and `schedule` within a 16 KiB I-cache way. A failure before
+`__hot_list` calls for inspecting the scheduler disassembly and its
+predecessors. Changing pins inside the list cannot move this earlier code.
+Update `ENTRY_OFFSETS` only after measuring the new placement on the board.

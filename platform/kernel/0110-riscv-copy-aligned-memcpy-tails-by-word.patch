@@ -1,0 +1,49 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] riscv: copy aligned memcpy tails a register at a time
+
+After the unrolled loop both pointers are aligned. A length not divisible
+by four previously sent the entire remaining 1-127 bytes to the byte loop.
+Copy the whole registers first, then let the existing code handle at most
+seven bytes. Keep the direct return for multiples of 128. The small and
+misaligned entry paths used by early boot still enter at label 4.
+Leave the separate kexec purgatory copy unchanged. Growing the embedded
+object shifts kernel data and changes code outside memcpy.
+
+---
+diff --git a/arch/riscv/lib/memcpy.S b/arch/riscv/lib/memcpy.S
+--- a/arch/riscv/lib/memcpy.S
++++ b/arch/riscv/lib/memcpy.S
+@@ -80,6 +80,21 @@ SYM_FUNC_START(__memcpy_asm)
+ 	bltu a1, a3, 3b
+ 	andi a2, a2, (16*SZREG)-1  /* Update count */
++#ifndef __PURGATORY__
++	beqz a2, 6f
++
++	/* Both pointers are still aligned after the unrolled loop. */
++	andi a4, a2, -SZREG
++	beqz a4, 4f
++	add a3, a1, a4
++8:
++	REG_L a4, 0(a1)
++	addi a1, a1, SZREG
++	REG_S a4, 0(t6)
++	addi t6, t6, SZREG
++	bltu a1, a3, 8b
++	andi a2, a2, SZREG-1
++#endif
+ 
+ 4:
+ 	/* Handle trailing misalignment */
+ 	beqz a2, 6f
+diff --git a/arch/riscv/purgatory/Makefile b/arch/riscv/purgatory/Makefile
+--- a/arch/riscv/purgatory/Makefile
++++ b/arch/riscv/purgatory/Makefile
+@@ -14,6 +14,8 @@
+ $(obj)/ctype.o: $(srctree)/lib/ctype.c FORCE
+ 	$(call if_changed_rule,cc_o_c)
+ 
++# Keep the embedded purgatory image independent of the C906 tail loop.
++AFLAGS_memcpy.o += -D__PURGATORY__
+ $(obj)/memcpy.o: $(srctree)/arch/riscv/lib/memcpy.S FORCE
+ 	$(call if_changed_rule,as_o_S)
+ 

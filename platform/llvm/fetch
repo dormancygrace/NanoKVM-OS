@@ -3,7 +3,7 @@
 set -euo pipefail
 work=$(realpath -m "${1:?provide a work directory}")
 mkdir -p "$work"/{compiler,backend,downloads}
-backend=c4be72a6fae2f57db80982ab2e26947f1af9f64e
+backend=cbb20df23d1d1b10481c9a10cb91f044afaf03a8
 get() {
     local path=$work/$1
     mkdir -p "$(dirname "$path")"
@@ -15,7 +15,7 @@ get() {
     echo "$3  $path" | sha256sum -c -
 }
 get "backend-$backend.tar.gz" "https://codeload.github.com/dormancygrace/nanokvm-llvm/tar.gz/$backend" \
-    c27de4b8a37fef5967e448566db75b57b92efc933b4fe157177b0c349080338e
+    ae677a33698d94ee0ebcf1dbd6fbe8757da00843a05c4ff65d4637404e750d3c
 tar -xzf "$work/backend-$backend.tar.gz" --strip-components=1 -C "$work/backend"
 bash "$work/backend/build/fetch" "$work/compiler"
 src=llvm-project-23.1.7.src.tar.xz

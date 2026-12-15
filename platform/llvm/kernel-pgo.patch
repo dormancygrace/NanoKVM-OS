@@ -1,0 +1,27 @@
+--- a/Makefile
++++ b/Makefile
+@@ -1104,7 +1104,16 @@
+ export CC_FLAGS_RUST_INLINE_HELPERS
+ endif
+ 
++# Match the translation units in the NanoKVM IR profile. Leave the boot
++# code, vDSO and modules outside the instrumented set.
++KBUILD_CFLAGS_KERNEL += -ffunction-sections
++ifeq ($(KBUILD_EXTMOD),)
++export nk_pgo_paths := kernel/% mm/% fs/% block/% net/% crypto/% lib/% ipc/% security/% drivers/net/% drivers/usb/% drivers/mmc/% drivers/soc/% drivers/crypto/% sound/%
++export nk_pgo_flags := -fprofile-use=$(CURDIR)/kernel.profdata -mllvm -disable-vp
++endif
++
+ ifdef CONFIG_LTO_CLANG
++KBUILD_LDFLAGS += --lto-O2
+ ifdef CONFIG_LTO_CLANG_FULL
+ CC_FLAGS_LTO	:= -flto
+ else
+--- a/scripts/Makefile.lib
++++ b/scripts/Makefile.lib
+@@ -513,3 +513,5 @@
+ 	 echo ""; \
+ 	 echo "#endif"
+ endef
++
++_c_flags += $(if $(and $(part-of-builtin),$(filter $(nk_pgo_paths),$@)),$(nk_pgo_flags))

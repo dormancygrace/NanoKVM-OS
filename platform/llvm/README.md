@@ -31,7 +31,7 @@ libuuid shared library and the Alpine packaging prerequisites. Enable the same
 user namespace and binfmt support used by the platform image builder.
 
 The two archives in the LLVM release must match. Build the C906 tools from
-[nanokvm-llvm](https://github.com/dormancygrace/nanokvm-llvm/tree/c4be72a6fae2f57db80982ab2e26947f1af9f64e)
+[nanokvm-llvm](https://github.com/dormancygrace/nanokvm-llvm/tree/cbb20df23d1d1b10481c9a10cb91f044afaf03a8)
 at that revision. In the example, `LLVM_REPO` names that checkout and
 `WORK` is an absolute scratch directory outside the source tree. Use paths
 without spaces. Start from the NanoKVM OS repository.
@@ -75,6 +75,39 @@ cd "$NK_OUT/boardbuild/release/image"
 sha256sum -c SHA256SUMS
 ```
 
+## Kernel profile A
+
+The release builder uses Clang 23.1.7 at `-O2`, ThinLTO with LLD at
+`--lto-O2` and the checked-in IR profile for Linux 7.3.8 r10. The Clang
+config delta also disables `COMPAT_BRK`. The GCC SDK retains its original
+configuration and layout. The LLVM path skips GCC placement patches 0088,
+0089 and 0107 and leaves function alignment to the compiler.
+
+The training workload on NanoKVM PCIe combined WebRTC H.265 (46%),
+kernel microbenchmarks (20%), bidirectional Wi-Fi (18%), HTTPS (8%) and
+LZ4 zram (8%). Percentages are target shares of the counter sum. The
+training kernel used NanoKVM-OS `f8e4cd5d` and nanokvm-llvm `cbb20df2`
+with build ID `3cd525d429f8884d8f6e33ea1ef59e02f2047b61`. The kernel
+profile covers only the built-in objects selected by `kernel-pgo.patch`.
+Modules, boot firmware and the server do not consume it.
+
+`kernel-a.proftext.xz` contains LLVM's text representation in training
+record order. File-local names use `@KERNEL@/` for the source root.
+`kernel-profile.py` verifies the archive, substitutes the absolute kernel
+source directory and indexes the records with the pinned llvm-profdata.
+This keeps local functions matched when CI uses a different output path.
+The indexed file is build-local. Inspect it after the Linux step with
+
+```bash
+"$LLVM_ROOT/bin/llvm-profdata" show "$NK_OUT/boardbuild/kernel/build/kernel.profdata"
+```
+
+Profile A has 21,124 indexed functions and 198,942 blocks. When changing
+the kernel or compiler, inspect the Linux build log for control-flow hash
+mismatches and discarded counts. Refresh the profile with matching IR
+instrumentation, preserve the file-local prefix convention and update the
+archive digest in the converter together.
+
 ## Boot firmware
 
 The C906 port builds OpenSBI with `-Os` and full LTO for C code. Assembly
@@ -100,10 +133,8 @@ rejects RISC-V ALIGN relocations in kernel modules.
   Alpine packages are outside the compiler audit. Alpine NUT pulls in
   libstdc++ and libgcc for UPS support.
 
-The LLVM builder tracks the r10 configuration. GCC profiles cannot be
-reused. This build has no kernel LTO or PGO. The Clang path uses scalar
-OCR sampling and argmax, the server's portable code paths and OpenSSL's
-standard ML-KEM implementation. Kernel and server profiles must be trained separately for Clang.
+The Clang path uses scalar OCR sampling and argmax, the server's portable
+code paths and OpenSSL's standard ML-KEM implementation.
 
 For namespace-owned output, run the following from the repository before
 discarding the build directory.

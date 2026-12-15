@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, message, Select, Spin } from 'antd';
 import { useSetAtom } from 'jotai';
 import { useTranslation } from 'react-i18next';
@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { formatDeviceTime, type DateFormat, type DateTimeConfig } from '@/lib/date-time.ts';
 import { http } from '@/lib/http.ts';
 import { showRequestError } from '@/lib/show-request-error.ts';
+import { browserZone, matchesZone, zoneOptions, type ZoneOption } from '@/lib/time-zones.ts';
 import { pollWhileVisible } from '@/lib/visible-poll.ts';
 import { timePreferencesAtom } from '@/hooks/useDeviceTime.ts';
 import { Panel, SettingRow, SettingsSection, StatusBadge } from '@/components/ui/settings.tsx';
@@ -119,6 +120,18 @@ export function DateTimeSettings() {
       void message.success(t('dateTime.clockSet'));
   }
 
+  // Offsets of now: built again only when the list or the language changes.
+  const zonesKey = status?.zones.join('\n') ?? '';
+  const fixedLabel = t('dateTime.fixedOffset');
+  const zones = useMemo(
+    () => (zonesKey ? zoneOptions(zonesKey.split('\n'), fixedLabel) : []),
+    [zonesKey, fixedLabel]
+  );
+  const ownZone = useMemo(
+    () => (zonesKey ? browserZone(zonesKey.split('\n')) : undefined),
+    [zonesKey]
+  );
+
   if (!status) return loadError ? <Alert type="error" showIcon message={loadError} /> : <Spin />;
 
   return (
@@ -130,7 +143,10 @@ export function DateTimeSettings() {
           {formatDeviceTime(status.now + elapsed, status.config, i18n.language, true)}
         </div>
         <div className="text-fg-muted mt-2 flex flex-wrap items-center gap-2 text-xs">
-          <span>{status.config.timezone}</span>
+          <span>
+            {zones.find((zone) => zone.value === status.config.timezone)?.label ??
+              status.config.timezone}
+          </span>
           {/* Not yet, or no network: a state, not an error. */}
           <StatusBadge tone={status.synchronized ? 'success' : 'warning'}>
             {t(status.synchronized ? 'dateTime.synchronized' : 'dateTime.waiting')}
@@ -152,22 +168,30 @@ export function DateTimeSettings() {
       </Panel>
       <SettingsSection title={t('dateTime.device')}>
         <SettingRow label={t('dateTime.timezone')} htmlFor="date-time-timezone">
-          <Select
-            id="date-time-timezone"
-            aria-label={t('dateTime.timezone')}
-            style={{ width: 260, maxWidth: '100%' }}
-            popupMatchSelectWidth={false}
-            showSearch
-            optionFilterProp="label"
-            value={status.config.timezone}
-            loading={busy === 'timezone'}
-            disabled={!!busy}
-            options={status.zones.map((zone) => ({
-              value: zone,
-              label: zone.replace(/_/g, ' ')
-            }))}
-            onChange={(timezone) => void apply('timezone', { timezone })}
-          />
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {ownZone && ownZone !== status.config.timezone && (
+              <Button
+                disabled={!!busy}
+                title={ownZone.replace(/_/g, ' ')}
+                onClick={() => void apply('timezone', { timezone: ownZone })}
+              >
+                {t('dateTime.useBrowserZone')}
+              </Button>
+            )}
+            <Select<string, ZoneOption>
+              id="date-time-timezone"
+              aria-label={t('dateTime.timezone')}
+              style={{ width: 300, maxWidth: '100%' }}
+              popupMatchSelectWidth={false}
+              showSearch
+              filterOption={(input, option) => !!option && matchesZone(input, option)}
+              value={status.config.timezone}
+              loading={busy === 'timezone'}
+              disabled={!!busy}
+              options={zones}
+              onChange={(timezone) => void apply('timezone', { timezone })}
+            />
+          </div>
         </SettingRow>
         <SettingRow
           label={t('dateTime.servers')}

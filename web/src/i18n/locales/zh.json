@@ -35,6 +35,8 @@
     "title": "日期和时间",
     "deviceTime": "设备时间",
     "timezone": "时区",
+    "useBrowserZone": "使用此浏览器的时区",
+    "fixedOffset": "固定偏移，无夏令时",
     "format": "时间格式",
     "hour24": "24 小时制",
     "hour12": "12 小时制",

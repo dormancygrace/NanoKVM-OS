@@ -35,6 +35,8 @@
     "title": "日付と時刻",
     "deviceTime": "デバイスの時刻",
     "timezone": "タイムゾーン",
+    "useBrowserZone": "このブラウザーのタイムゾーン",
+    "fixedOffset": "固定オフセット（夏時間なし）",
     "format": "時刻形式",
     "hour24": "24 時間",
     "hour12": "12 時間",

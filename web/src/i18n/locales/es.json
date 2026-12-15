@@ -35,6 +35,8 @@
     "title": "Fecha y hora",
     "deviceTime": "Hora del dispositivo",
     "timezone": "Zona horaria",
+    "useBrowserZone": "Zona de este navegador",
+    "fixedOffset": "Desfase fijo, sin horario de verano",
     "format": "Formato de hora",
     "hour24": "24 horas",
     "hour12": "12 horas",

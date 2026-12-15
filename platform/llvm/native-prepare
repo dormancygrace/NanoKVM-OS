@@ -23,6 +23,7 @@ for name in cvi-mpi sensors inih json-c miniz osdrv; do
  sensors) patches=firmware/sensor/patches;;
  osdrv) patches=platform/modules/osdrv;;
  json-c) patches=platform/native/json-c;;
+ miniz) patches=platform/native/miniz;;
  *)continue;;
  esac
  for p in "src/$patches"/*.patch; do GIT_CEILING_DIRECTORIES="$B" git -C "$name" apply --whitespace=nowarn "$B/$p"; done

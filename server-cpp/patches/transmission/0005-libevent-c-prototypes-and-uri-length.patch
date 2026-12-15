@@ -1,0 +1,39 @@
+--- a/third-party/libevent/evthread.c
++++ b/third-party/libevent/evthread.c
+@@ -74,12 +74,12 @@
+ 	evthread_id_fn_ = id_fn;
+ }
+ 
+-struct evthread_lock_callbacks *evthread_get_lock_callbacks()
++struct evthread_lock_callbacks *evthread_get_lock_callbacks(void)
+ {
+ 	return evthread_lock_debugging_enabled_
+ 	    ? &original_lock_fns_ : &evthread_lock_fns_;
+ }
+-struct evthread_condition_callbacks *evthread_get_condition_callbacks()
++struct evthread_condition_callbacks *evthread_get_condition_callbacks(void)
+ {
+ 	return evthread_lock_debugging_enabled_
+ 	    ? &original_cond_fns_ : &evthread_cond_fns_;
+--- a/third-party/libevent/http.c
++++ b/third-party/libevent/http.c
+@@ -3131,7 +3131,7 @@
+ 			goto out;
+ 		}
+ 
+-		if (uri + slen < uri) {
++		if (slen > UINTPTR_MAX - (uintptr_t)uri) {
+ 			goto out;
+ 		}
+ 
+--- a/third-party/libevent/cmake/VersionViaGit.cmake
++++ b/third-party/libevent/cmake/VersionViaGit.cmake
+@@ -28,7 +28,7 @@
+ 
+ 	find_package(Git)
+ 
+-	if (GIT_FOUND)
++	if (GIT_FOUND AND EXISTS "${PROJECT_SOURCE_DIR}/.git")
+ 		execute_process(
+ 			COMMAND
+ 				${GIT_EXECUTABLE} describe --abbrev=0 --always

@@ -22,8 +22,11 @@ tar -xzf "$work/backend-$backend.tar.gz" --strip-components=1 -C "$work/backend"
 bash "$work/backend/build/fetch" "$work/compiler"
 src=llvm-project-23.1.7.src.tar.xz
 ln -sf "$work/compiler/$src" "$work/downloads/$src"
-bash "$work/backend/build/build" "$work/compiler/LLVM-23.1.7-Linux-X64" "$work/compiler/$src" "$work/c906"
-bash "$work/backend/build/check" "$work/c906/tool"
+(
+    bash "$work/backend/build/build" "$work/compiler/LLVM-23.1.7-Linux-X64" "$work/compiler/$src" "$work/c906"
+    bash "$work/backend/build/check" "$work/c906/tool"
+) 2>&1 | tee "$work/compiler.log"
+python3 platform/llvm/check-warnings.py "$work" compiler
 bash platform/build.sh -o "$work" fetch
 get downloads/buildroot/musl-compat-headers/queue.h \
     https://raw.githubusercontent.com/NetBSD/src/03be82a6b173b3c62116b7a186067fed3004dd44/sys/sys/queue.h \

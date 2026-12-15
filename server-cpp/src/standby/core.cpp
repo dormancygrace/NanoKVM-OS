@@ -24,10 +24,10 @@ namespace go = nkos::storage::go;
 namespace {
 
 const unsigned char page_html_bytes[] = {
-#embed "page.html"
+#include "standby_page_html.inc"
 };
 const unsigned char page_js_bytes[] = {
-#embed "page.js"
+#include "standby_page_js.inc"
 };
 
 std::int64_t wall_ns()

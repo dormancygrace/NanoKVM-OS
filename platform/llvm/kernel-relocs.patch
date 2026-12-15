@@ -1,0 +1,11 @@
+--- a/arch/riscv/Makefile.postlink
++++ b/arch/riscv/Makefile.postlink
+@@ -13,7 +13,7 @@
+ 
+ quiet_cmd_relocs_check = CHKREL  $@
+ cmd_relocs_check = 							\
+-	$(CONFIG_SHELL) $(srctree)/arch/riscv/tools/relocs_check.sh "$(OBJDUMP)" "$(NM)" "$@"
++	$(PYTHON3) $(srctree)/arch/riscv/tools/nanokvm-relocs.py "$@"
+ 
+ # `@true` prevents complaint when there is nothing to be done
+ 

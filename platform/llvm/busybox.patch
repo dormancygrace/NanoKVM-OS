@@ -1,0 +1,44 @@
+Use explicit unused parameters in docproc and build rotr64 only for SHA-512.
+
+--- a/scripts/basic/docproc.c
++++ b/scripts/basic/docproc.c
+@@ -87,7 +87,7 @@
+ 	fflush(stdout);
+ 	switch(pid=fork()) {
+ 		case -1:
+-			perror("vfork"+1);
++			perror("fork");
+ 			exit(1);
+ 		case  0:
+ 			rflen  = strlen(getenv("SRCTREE"));
+@@ -152,9 +152,9 @@
+  * Files are separated by tabs.
+  */
+ void adddep(char * file)		   { printf("\t%s", file); }
+-void adddep2(char * file, char * line)     { line = line; adddep(file); }
+-void noaction(char * line)		   { line = line; }
+-void noaction2(char * file, char * line)   { file = file; line = line; }
++void adddep2(char * file, char * line)     { (void)line; adddep(file); }
++void noaction(char * line)		   { (void)line; }
++void noaction2(char * file, char * line)   { (void)file; (void)line; }
+ 
+ /* Echo the line without further action */
+ void printline(char * line)               { printf("%s", line); }
+--- a/libbb/hash_md5_sha.c
++++ b/libbb/hash_md5_sha.c
+@@ -67,12 +67,14 @@
+ {
+ 	return (x >> n) | (x << (32 - n));
+ }
+-/* rotr64 in needed for sha512 only: */
++#if NEED_SHA512
+ //#define rotr64(x,n) (((x) >> (n)) | ((x) << (64 - (n))))
+ static ALWAYS_INLINE uint64_t rotr64(uint64_t x, unsigned n)
+ {
+ 	return (x >> n) | (x << (64 - n));
+ }
++
++#endif
+ 
+ /* rotl64 only used for sha3 currently */
+ static ALWAYS_INLINE uint64_t rotl64(uint64_t x, unsigned n)

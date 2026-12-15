@@ -40,6 +40,7 @@ WORK=$(mktemp -d "$OUTPUT/.busybox-devmem.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 tar -xjf "$SOURCE" -C "$WORK"
 SRC="$WORK/busybox-$VERSION"
+patch -s --fuzz=0 -p1 -d "$SRC" < "$ROOT/platform/llvm/busybox.patch"
 BUILD="$WORK/build"
 mkdir "$BUILD"
 busybox_make -C "$SRC" O="$BUILD" allnoconfig

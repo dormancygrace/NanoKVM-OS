@@ -19,3 +19,621 @@
  #include "cvi_rt_181x.h"
  
  std::unique_ptr<CviRTSoc> cvi_chip(new CviRT181x());
+--- a/cvikernel/CMakeLists.txt
++++ b/cvikernel/CMakeLists.txt
+@@ -3,5 +3,5 @@
+ project(cvikernel C CXX)
+ 
+-set(CMAKE_C_STANDARD 99)
++set(CMAKE_C_STANDARD 11)
+ set(CMAKE_CXX_STANDARD 11)
+ set(CMAKE_CXX_STANDARD_REQUIRED ON)
+--- a/cvikernel/src/cv181x/tdma.c
++++ b/cvikernel/src/cv181x/tdma.c
+@@ -445,5 +445,5 @@
+   }
+ 
+-  (void *)emit_tdma_cmdbuf(ctx, &reg);
++  (void)emit_tdma_cmdbuf(ctx, &reg);
+ }
+ 
+@@ -508,5 +508,5 @@
+   //trace_tdma_reg(&reg, __func__);
+ 
+-  (void *)emit_tdma_cmdbuf(ctx, &reg);
++  (void)emit_tdma_cmdbuf(ctx, &reg);
+ }
+ 
+@@ -631,5 +631,5 @@
+   }
+ 
+-  (void *)emit_tdma_cmdbuf(ctx, &reg);
++  (void)emit_tdma_cmdbuf(ctx, &reg);
+ }
+ /*
+@@ -682,5 +682,5 @@
+   }
+ 
+-  (void *)emit_tdma_cmdbuf(ctx, &reg);
++  (void)emit_tdma_cmdbuf(ctx, &reg);
+ }
+ 
+@@ -736,5 +736,5 @@
+   }
+ 
+-  (void *)emit_tdma_cmdbuf(ctx, &reg);
++  (void)emit_tdma_cmdbuf(ctx, &reg);
+ }
+ 
+@@ -784,5 +784,5 @@
+   }
+ 
+-  (void *)emit_tdma_cmdbuf(ctx, &reg);
++  (void)emit_tdma_cmdbuf(ctx, &reg);
+ }
+ 
+@@ -834,5 +834,5 @@
+   }
+ 
+-  (void *)emit_tdma_cmdbuf(ctx, &reg);
++  (void)emit_tdma_cmdbuf(ctx, &reg);
+ }
+ 
+@@ -882,5 +882,5 @@
+   }
+ 
+-  (void *)emit_tdma_cmdbuf(ctx, &reg);
++  (void)emit_tdma_cmdbuf(ctx, &reg);
+ }
+ 
+@@ -935,5 +935,5 @@
+   }
+ 
+-  (void *)emit_tdma_cmdbuf(ctx, &reg);
++  (void)emit_tdma_cmdbuf(ctx, &reg);
+ }
+ 
+@@ -1007,5 +1007,5 @@
+   }
+ 
+-  (void *)emit_tdma_cmdbuf(ctx, &reg);
++  (void)emit_tdma_cmdbuf(ctx, &reg);
+ }
+ 
+@@ -1046,5 +1046,5 @@
+   }
+ 
+-  (void *)emit_tdma_cmdbuf(ctx, &reg);
++  (void)emit_tdma_cmdbuf(ctx, &reg);
+ }
+ 
+@@ -1088,5 +1088,5 @@
+   }
+ 
+-  (void *)emit_tdma_cmdbuf(ctx, &reg);
++  (void)emit_tdma_cmdbuf(ctx, &reg);
+ }
+ 
+@@ -1153,5 +1153,5 @@
+   }
+ 
+-  (void *)emit_tdma_cmdbuf(ctx, &reg);
++  (void)emit_tdma_cmdbuf(ctx, &reg);
+ }
+ 
+@@ -1198,5 +1198,5 @@
+   }
+ 
+-  (void *)emit_tdma_cmdbuf(ctx, &reg);
++  (void)emit_tdma_cmdbuf(ctx, &reg);
+ }
+ 
+@@ -1229,5 +1229,5 @@
+   }
+ 
+-  (void *)emit_tdma_cmdbuf(ctx, &reg);
++  (void)emit_tdma_cmdbuf(ctx, &reg);
+ }
+ 
+@@ -1263,5 +1263,5 @@
+   }
+ 
+-  (void *)emit_tdma_cmdbuf(ctx, &reg);
++  (void)emit_tdma_cmdbuf(ctx, &reg);
+ }
+ 
+@@ -1418,5 +1418,5 @@
+   }
+ 
+-  (void *)emit_tdma_cmdbuf(ctx, &reg);
++  (void)emit_tdma_cmdbuf(ctx, &reg);
+ }
+ 
+@@ -1471,5 +1471,5 @@
+ 
+   //trace_tdma_reg(&reg, __func__);
+-  (void *)emit_tdma_cmdbuf(ctx, &reg);
++  (void)emit_tdma_cmdbuf(ctx, &reg);
+ }
+ 
+@@ -1520,5 +1520,5 @@
+   }
+ 
+-  (void *)emit_tdma_cmdbuf(ctx, &reg);
++  (void)emit_tdma_cmdbuf(ctx, &reg);
+ }
+ 
+@@ -1571,5 +1571,5 @@
+   }
+ 
+-  (void *)emit_tdma_cmdbuf(ctx, &reg);
++  (void)emit_tdma_cmdbuf(ctx, &reg);
+ }
+ 
+@@ -1634,5 +1634,5 @@
+   }
+ 
+-  (void *)emit_tdma_cmdbuf(ctx, &reg);
++  (void)emit_tdma_cmdbuf(ctx, &reg);
+ }
+ 
+@@ -1688,5 +1688,5 @@
+   // trace_tdma_reg(&reg, __FUNCTION__);
+ 
+-  (void *)emit_tdma_cmdbuf(ctx, &reg);
++  (void)emit_tdma_cmdbuf(ctx, &reg);
+ }
+ 
+@@ -1725,5 +1725,5 @@
+   }
+ 
+-  (void *)emit_tdma_cmdbuf(ctx, &reg);
++  (void)emit_tdma_cmdbuf(ctx, &reg);
+ }
+ 
+@@ -1762,5 +1762,5 @@
+   }
+ 
+-  (void *)emit_tdma_cmdbuf(ctx, &reg);
++  (void)emit_tdma_cmdbuf(ctx, &reg);
+ }
+ 
+@@ -1806,5 +1806,5 @@
+   }
+ 
+-  (void *)emit_tdma_cmdbuf(ctx, &reg);
++  (void)emit_tdma_cmdbuf(ctx, &reg);
+ }
+ 
+@@ -1854,5 +1854,5 @@
+   }
+ 
+-  (void *)emit_tdma_cmdbuf(ctx, &reg);
++  (void)emit_tdma_cmdbuf(ctx, &reg);
+ }
+ 
+@@ -1900,5 +1900,5 @@
+   }
+ 
+-  (void *)emit_tdma_cmdbuf(ctx, &reg);
++  (void)emit_tdma_cmdbuf(ctx, &reg);
+ }
+ 
+@@ -1954,5 +1954,5 @@
+   }
+ 
+-  (void *)emit_tdma_cmdbuf(ctx, &reg);
++  (void)emit_tdma_cmdbuf(ctx, &reg);
+ }
+ 
+@@ -1984,5 +1984,5 @@
+   }
+ 
+-  (void *)emit_tdma_cmdbuf(ctx, &reg);
++  (void)emit_tdma_cmdbuf(ctx, &reg);
+ }
+ 
+@@ -2019,5 +2019,5 @@
+   }
+ 
+-  (void *)emit_tdma_cmdbuf(ctx, &reg);
++  (void)emit_tdma_cmdbuf(ctx, &reg);
+ }
+ 
+@@ -2177,5 +2177,5 @@
+   reg.dst_h_stride = p-> dst->stride.h;
+ 
+-  (void *)emit_tdma_cmdbuf( ctx, &reg);
++  (void)emit_tdma_cmdbuf( ctx, &reg);
+ }
+ 
+@@ -2233,5 +2233,5 @@
+   }
+ 
+-  (void *)emit_tdma_cmdbuf(ctx, &reg);
++  (void)emit_tdma_cmdbuf(ctx, &reg);
+ }
+ 
+--- a/cvikernel/src/cv181x/tiu_add.c
++++ b/cvikernel/src/cv181x/tiu_add.c
+@@ -85,4 +85,4 @@
+   }
+ 
+-  (void *)emit_tiu_cmdbuf(ctx, &reg);
++  (void)emit_tiu_cmdbuf(ctx, &reg);
+ }
+--- a/cvikernel/src/cv181x/tiu_and.c
++++ b/cvikernel/src/cv181x/tiu_and.c
+@@ -44,5 +44,5 @@
+   }
+ 
+-  (void *)emit_tiu_cmdbuf(ctx, &reg);
++  (void)emit_tiu_cmdbuf(ctx, &reg);
+ }
+ 
+@@ -108,4 +108,4 @@
+   }
+ 
+-  (void *)emit_tiu_cmdbuf(ctx, &reg);
++  (void)emit_tiu_cmdbuf(ctx, &reg);
+ }
+--- a/cvikernel/src/cv181x/tiu_average_pooling.c
++++ b/cvikernel/src/cv181x/tiu_average_pooling.c
+@@ -91,4 +91,4 @@
+   }
+ 
+-  (void *)emit_tiu_cmdbuf(ctx, &reg);
++  (void)emit_tiu_cmdbuf(ctx, &reg);
+ }
+--- a/cvikernel/src/cv181x/tiu_convolution.c
++++ b/cvikernel/src/cv181x/tiu_convolution.c
+@@ -172,4 +172,4 @@
+   }
+ 
+-  (void *)emit_tiu_cmdbuf(ctx, &reg);
++  (void)emit_tiu_cmdbuf(ctx, &reg);
+ }
+--- a/cvikernel/src/cv181x/tiu_copy.c
++++ b/cvikernel/src/cv181x/tiu_copy.c
+@@ -44,4 +44,4 @@
+   }
+ 
+-  (void *)emit_tiu_cmdbuf(ctx, &reg);
++  (void)emit_tiu_cmdbuf(ctx, &reg);
+ }
+--- a/cvikernel/src/cv181x/tiu_depthwise_convolution.c
++++ b/cvikernel/src/cv181x/tiu_depthwise_convolution.c
+@@ -144,4 +144,4 @@
+   }
+ 
+-  (void *)emit_tiu_cmdbuf(ctx, &reg);
++  (void)emit_tiu_cmdbuf(ctx, &reg);
+ }
+--- a/cvikernel/src/cv181x/tiu_ge.c
++++ b/cvikernel/src/cv181x/tiu_ge.c
+@@ -58,5 +58,5 @@
+   }
+ 
+-  (void *)emit_tiu_cmdbuf(ctx, &reg);
++  (void)emit_tiu_cmdbuf(ctx, &reg);
+ }
+ #endif
+@@ -120,4 +120,4 @@
+   }
+ 
+-  (void *)emit_tiu_cmdbuf(ctx, &reg);
++  (void)emit_tiu_cmdbuf(ctx, &reg);
+ }
+--- a/cvikernel/src/cv181x/tiu_lookup_table.c
++++ b/cvikernel/src/cv181x/tiu_lookup_table.c
+@@ -115,4 +115,4 @@
+   //trace_tiu_reg(&reg, __FUNCTION__);
+ 
+-  (void *)emit_tiu_cmdbuf(ctx, &reg);
++  (void)emit_tiu_cmdbuf(ctx, &reg);
+ }
+--- a/cvikernel/src/cv181x/tiu_mac.c
++++ b/cvikernel/src/cv181x/tiu_mac.c
+@@ -70,4 +70,4 @@
+   }
+ 
+-  (void *)emit_tiu_cmdbuf(ctx, &reg);
++  (void)emit_tiu_cmdbuf(ctx, &reg);
+ }
+--- a/cvikernel/src/cv181x/tiu_matrix_multiplication.c
++++ b/cvikernel/src/cv181x/tiu_matrix_multiplication.c
+@@ -157,4 +157,4 @@
+   }
+ 
+-  (void *)emit_tiu_cmdbuf(ctx, &reg);
++  (void)emit_tiu_cmdbuf(ctx, &reg);
+ }
+--- a/cvikernel/src/cv181x/tiu_matrix_multiplication_qm.c
++++ b/cvikernel/src/cv181x/tiu_matrix_multiplication_qm.c
+@@ -158,4 +158,4 @@
+   }
+ 
+-  (void *)emit_tiu_cmdbuf(ctx, &reg);
++  (void)emit_tiu_cmdbuf(ctx, &reg);
+ }
+--- a/cvikernel/src/cv181x/tiu_max.c
++++ b/cvikernel/src/cv181x/tiu_max.c
+@@ -59,4 +59,4 @@
+   }
+ 
+-  (void *)emit_tiu_cmdbuf(ctx, &reg);
++  (void)emit_tiu_cmdbuf(ctx, &reg);
+ }
+--- a/cvikernel/src/cv181x/tiu_max_pooling.c
++++ b/cvikernel/src/cv181x/tiu_max_pooling.c
+@@ -71,4 +71,4 @@
+   }
+ 
+-  (void *)emit_tiu_cmdbuf(ctx, &reg);
++  (void)emit_tiu_cmdbuf(ctx, &reg);
+ }
+--- a/cvikernel/src/cv181x/tiu_min.c
++++ b/cvikernel/src/cv181x/tiu_min.c
+@@ -60,4 +60,4 @@
+   }
+ 
+-  (void *)emit_tiu_cmdbuf(ctx, &reg);
++  (void)emit_tiu_cmdbuf(ctx, &reg);
+ }
+--- a/cvikernel/src/cv181x/tiu_min_pooling.c
++++ b/cvikernel/src/cv181x/tiu_min_pooling.c
+@@ -137,4 +137,4 @@
+   }
+ 
+-  (void *)emit_tiu_cmdbuf(ctx, &reg);
++  (void)emit_tiu_cmdbuf(ctx, &reg);
+ }
+--- a/cvikernel/src/cv181x/tiu_mul.c
++++ b/cvikernel/src/cv181x/tiu_mul.c
+@@ -69,4 +69,4 @@
+   }
+ 
+-  (void *)emit_tiu_cmdbuf(ctx, &reg);
++  (void)emit_tiu_cmdbuf(ctx, &reg);
+ }
+--- a/cvikernel/src/cv181x/tiu_mul_qm.c
++++ b/cvikernel/src/cv181x/tiu_mul_qm.c
+@@ -68,4 +68,4 @@
+   }
+ 
+-  (void *)emit_tiu_cmdbuf(ctx, &reg);
++  (void)emit_tiu_cmdbuf(ctx, &reg);
+ }
+--- a/cvikernel/src/cv181x/tiu_or.c
++++ b/cvikernel/src/cv181x/tiu_or.c
+@@ -45,5 +45,5 @@
+   }
+ 
+-  (void *)emit_tiu_cmdbuf(ctx, &reg);
++  (void)emit_tiu_cmdbuf(ctx, &reg);
+ }
+ 
+@@ -109,4 +109,4 @@
+   }
+ 
+-  (void *)emit_tiu_cmdbuf(ctx, &reg);
++  (void)emit_tiu_cmdbuf(ctx, &reg);
+ }
+--- a/cvikernel/src/cv181x/tiu_pt_convolution.c
++++ b/cvikernel/src/cv181x/tiu_pt_convolution.c
+@@ -180,4 +180,4 @@
+   }
+ 
+-  (void *)emit_tiu_cmdbuf(ctx, &reg);
++  (void)emit_tiu_cmdbuf(ctx, &reg);
+ }
+--- a/cvikernel/src/cv181x/tiu_pt_depthwise_convolution.c
++++ b/cvikernel/src/cv181x/tiu_pt_depthwise_convolution.c
+@@ -155,4 +155,4 @@
+   }
+ 
+-  (void *)emit_tiu_cmdbuf(ctx, &reg);
++  (void)emit_tiu_cmdbuf(ctx, &reg);
+ }
+--- a/cvikernel/src/cv181x/tiu_shift.c
++++ b/cvikernel/src/cv181x/tiu_shift.c
+@@ -60,4 +60,4 @@
+   }
+ 
+-  (void *)emit_tiu_cmdbuf(ctx, &reg);
++  (void)emit_tiu_cmdbuf(ctx, &reg);
+ }
+--- a/cvikernel/src/cv181x/tiu_sub.c
++++ b/cvikernel/src/cv181x/tiu_sub.c
+@@ -70,4 +70,4 @@
+   }
+ 
+-  (void *)emit_tiu_cmdbuf(ctx, &reg);
++  (void)emit_tiu_cmdbuf(ctx, &reg);
+ }
+--- a/cvikernel/src/cv181x/tiu_xor.c
++++ b/cvikernel/src/cv181x/tiu_xor.c
+@@ -44,5 +44,5 @@
+   }
+ 
+-  (void *)emit_tiu_cmdbuf(ctx, &reg);
++  (void)emit_tiu_cmdbuf(ctx, &reg);
+ }
+ 
+@@ -108,4 +108,4 @@
+   }
+ 
+-  (void *)emit_tiu_cmdbuf(ctx, &reg);
++  (void)emit_tiu_cmdbuf(ctx, &reg);
+ }
+--- a/cviruntime/include/cviruntime.h
++++ b/cviruntime/include/cviruntime.h
+@@ -181,5 +181,5 @@
+  * @param [in] variant value related to parameter option
+  */
+-CVI_RC CVI_NN_SetConfig(CVI_MODEL_HANDLE model, CVI_CONFIG_OPTION option, ...);
++CVI_RC CVI_NN_SetConfig(CVI_MODEL_HANDLE model, int option, ...);
+ 
+ /*
+--- a/cviruntime/include/runtime/model.hpp
++++ b/cviruntime/include/runtime/model.hpp
+@@ -75,5 +75,4 @@
+   tensor_map_t weight_map;
+   dmabuf_map_t dmabuf_map;
+-  bool encrypt_model;
+   bool isprotect = false; //protect cmdbuf_mem and weight_mem 
+   int _count;
+--- a/cviruntime/src/common/cpu_function/frcn_detection.cpp
++++ b/cviruntime/src/common/cpu_function/frcn_detection.cpp
+@@ -142,9 +142,11 @@
+ 
+     int det_num = 0;
+-    detections dets[num];
++    std::vector<detections> dets;
++    dets.reserve(num);
+ 
+     for (int i = 0; i < num; ++i) {
+       for (int j = 1; j < class_num; ++j) {
+         if (batch_scores[i*class_num + j] > obj_threshold) {
++          dets.emplace_back();
+           dets[det_num].bbox.x1 = pred[i*class_num*4 + j*4 + 0];
+           dets[det_num].bbox.y1 = pred[i*class_num*4 + j*4 + 1];
+@@ -158,6 +160,6 @@
+     }
+ 
+-    nms(dets, det_num, nms_threshold);
+-    detections dets_nms[det_num];
++    if (det_num) nms(dets.data(), det_num, nms_threshold);
++    std::vector<detections> dets_nms(det_num);
+     int det_idx = 0;
+     for (int i = 0; i < det_num; i++) {
+--- a/cviruntime/src/common/cpu_function/yolo_detection.cpp
++++ b/cviruntime/src/common/cpu_function/yolo_detection.cpp
+@@ -43,5 +43,5 @@
+                              int num_of_class, int *max_cls, bool fast) {
+   //assert(num_of_class == 80);
+-  float x[num_of_class];
++  float *x = probs;
+   float max_x = -INFINITY;
+   float min_x = INFINITY;
+@@ -56,5 +56,5 @@
+   }
+ #define t (-100.0f)
+-  float exp_x[num_of_class];
++  float *exp_x = probs;
+   float sum = 0;
+   for (int i = 0; i < num_of_class; i++) {
+@@ -107,4 +107,5 @@
+ 
+   int idx = *det_idx;
++  std::vector<float> box_class_probs(num_of_class);
+   for (int i = 0; i < num_cell; i++) {
+     for (int j = 0; j < num_boxes_per_cell; j++) {
+@@ -114,8 +115,7 @@
+         continue;
+       }
+-      float box_class_probs[num_of_class];
+       int box_max_cls = -1;
+       float box_max_prob =
+-          _softmax(box_class_probs, &feature[GET_INDEX(i, j, CLS_INDEX, num_cell, num_of_class)],
++          _softmax(box_class_probs.data(), &feature[GET_INDEX(i, j, CLS_INDEX, num_cell, num_of_class)],
+                    num_cell, num_of_class, &box_max_cls, false);
+       float box_max_score = box_confidence * box_max_prob;
+--- a/cviruntime/src/common/kernel_function/kernelFunc.cpp
++++ b/cviruntime/src/common/kernel_function/kernelFunc.cpp
+@@ -40,6 +40,6 @@
+ 
+ CVI_RC CVI_NN_RunKernelFunc(CVI_KFUNC_HANDLE kfun, int32_t mem_num, ...) {
+-  assert(mem_num <= 6);
+-  uint64_t baseArray[mem_num + 2];
++  if (mem_num < 0 || mem_num > 6) return CVI_RC_FAILURE;
++  uint64_t baseArray[8] = {};
+ 
+   baseArray[0] = 0;
+--- a/cviruntime/src/common/runtime.cpp
++++ b/cviruntime/src/common/runtime.cpp
+@@ -203,5 +203,5 @@
+ }
+ 
+-CVI_RC CVI_NN_SetConfig(CVI_MODEL_HANDLE model, CVI_CONFIG_OPTION option, ...) {
++CVI_RC CVI_NN_SetConfig(CVI_MODEL_HANDLE model, int option, ...) {
+   va_list valist;
+   auto instance = (struct ModelInstance *)model;
+--- a/cviruntime/src/soc/181x/cvi181x_device_mem.h
++++ b/cviruntime/src/soc/181x/cvi181x_device_mem.h
+@@ -16,5 +16,5 @@
+   virtual void device_close(bmdev_t dev) override;
+   virtual int get_chip_ver(bmdev_t dev) override;
+-  virtual void mem_free_raw(bmctx_t ctx, bmmem_device_t mem);
++  virtual void mem_free_raw(bmctx_t ctx, bmmem_device_t mem) override;
+   virtual bmerr_t load_cmdbuf(bmctx_t ctx, uint8_t *cmdbuf, size_t sz,
+                        uint64_t neuron_gaddr, uint64_t weight_gaddr,
+@@ -28,7 +28,7 @@
+                                           uint64_t neuron_gaddr, uint64_t weight_gaddr,
+                                           uint32_t weight_len,
+-                                          bmmem_device_t *cmdbuf_mem);
+-  virtual bmerr_t unload_tee(bmctx_t ctx, uint64_t paddr, size_t size);
+-  virtual bmerr_t parse_pmubuf(bmmem_device_t cmdbuf_mem, uint8_t **buf_start, uint32_t *buf_len);
++                                          bmmem_device_t *cmdbuf_mem) override;
++  virtual bmerr_t unload_tee(bmctx_t ctx, uint64_t paddr, size_t size) override;
++  virtual bmerr_t parse_pmubuf(bmmem_device_t cmdbuf_mem, uint8_t **buf_start, uint32_t *buf_len) override;
+   virtual void cvikernel_create(bmctx_t ctx, void **p_bk_ctx) override;
+   virtual void cvikernel_submit(bmctx_t ctx) override;
+--- a/cviruntime/src/soc/181x/cvi_rt_181x.cpp
++++ b/cviruntime/src/soc/181x/cvi_rt_181x.cpp
+@@ -7,5 +7,5 @@
+     chip_name_    = "cv181x";
+     submit_magic_ = 0x18225678;
+-    cvi_device    = std::move(std::unique_ptr<CviDeviceMem>(new Cvi181xDeviceMem()));
++    cvi_device    = std::unique_ptr<CviDeviceMem>(new Cvi181xDeviceMem());
+ }
+ 
+--- a/cviruntime/src/soc/181x/cvi_rt_181x.h
++++ b/cviruntime/src/soc/181x/cvi_rt_181x.h
+@@ -16,4 +16,4 @@
+                        CVI_RT_MEM *cmdbuf_mem) override;
+   virtual CVI_RC RunCmdbufTee(CVI_RT_HANDLE rt_handle, CVI_RT_MEM cmdbuf_mem,
+-                              CVI_RT_ARRAYBASE *p_array_base);
++                              CVI_RT_ARRAYBASE *p_array_base) override;
+ };
+--- a/cviruntime/src/soc/common/bm_types.h
++++ b/cviruntime/src/soc/common/bm_types.h
+@@ -64,5 +64,5 @@
+   struct {
+     bmmem_type_t        type : 3;
+-    int                 is_prealloc: 1;
++    unsigned int        is_prealloc: 1;
+     unsigned long long  reserved : 60;
+   } u;
+--- a/cviruntime/src/soc/common/cvi_device_mem.cpp
++++ b/cviruntime/src/soc/common/cvi_device_mem.cpp
+@@ -17,5 +17,5 @@
+ uint16_t CviDeviceMem::root_submit_array[SUBMIT_QUEUE_MAX] = {0};
+ pthread_mutex_t CviDeviceMem::root_daemon_lock = PTHREAD_MUTEX_INITIALIZER;
+-tee_firewall_info CviDeviceMem::root_tee_firewall_info[TEE_FIREWALL_MAX] = {0};
++tee_firewall_info CviDeviceMem::root_tee_firewall_info[TEE_FIREWALL_MAX] = {};
+ 
+ CviDeviceMem::CviDeviceMem() {
+--- a/cviruntime/src/soc/common/cvi_rt_base.h
++++ b/cviruntime/src/soc/common/cvi_rt_base.h
+@@ -107,5 +107,5 @@
+   virtual CVI_RC RunCmdbufEx(
+       CVI_RT_HANDLE rt_handle, CVI_RT_MEM cmdbuf_mem,
+-      CVI_RT_ARRAYBASE *p_array_base);
++      CVI_RT_ARRAYBASE *p_array_base) override;
+   virtual CVI_RT_MEM MemAlloc(CVI_RT_HANDLE rt_handle, uint64_t size) override;
+   virtual CVI_RT_MEM MemPreAlloc(CVI_RT_MEM mem, uint64_t offset, uint64_t size) override;
+--- a/flatbuffers/src/idl_gen_rust.cpp
++++ b/flatbuffers/src/idl_gen_rust.cpp
+@@ -412,5 +412,4 @@
+     // does not include leaf object (typically a struct type).
+ 
+-    size_t i = 0;
+     std::stringstream stream;
+ 
+@@ -423,5 +422,4 @@
+       ++s;
+       ++d;
+-      ++i;
+     }
+ 

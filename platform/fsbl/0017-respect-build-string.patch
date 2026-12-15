@@ -1,0 +1,13 @@
+--- a/Makefile
++++ b/Makefile
+@@ -61,8 +61,10 @@
+ O ?= ${BUILD_BASE}/${CHIP_ARCH}
+ BUILD_PLAT	= ${O}
+ 
++ifndef BUILD_STRING
+ BUILD_STRING := g$(shell git rev-parse --short HEAD 2> /dev/null)
+ BUILD_STRING := ${BUILD_STRING}$(shell if git diff-index --name-only HEAD | grep -q "."; then echo -dirty; fi)
++endif
+ VERSION_STRING := ${CHIP_ARCH_ALT}:${BUILD_STRING}
+ 
+ ################################################################################

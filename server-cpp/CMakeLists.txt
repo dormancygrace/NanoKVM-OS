@@ -478,8 +478,17 @@ endif()
 # nkos-standby, the RAM helper of network standby (src/standby/helper.cpp). Fully static: the server's preparation
 # refuses a helper with a program interpreter, and it runs from the RAM root after the SD card is released. OpenSSL
 # for its HTTPS listener; nothing of the server's other libraries.
+# Embed the same raw bytes for both the server and the standalone helper.
+foreach(ext IN ITEMS html js)
+  set(page "${CMAKE_CURRENT_SOURCE_DIR}/src/standby/page.${ext}")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${page}")
+  file(READ "${page}" bytes HEX)
+  string(REGEX REPLACE "(..)" "0x\\1," bytes "${bytes}")
+  file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/generated/standby_page_${ext}.inc" CONTENT "${bytes}")
+endforeach()
+
 add_executable(nkos-standby src/standby/helper.cpp src/standby/core.cpp src/storage/go.cpp src/common/fs.cpp src/common/oserr.cpp src/common/path.cpp src/common/text.cpp)
-target_include_directories(nkos-standby PRIVATE src ${OPENSSL_ROOT}/include)
+target_include_directories(nkos-standby PRIVATE src ${CMAKE_BINARY_DIR}/generated ${OPENSSL_ROOT}/include)
 target_compile_options(nkos-standby PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
 target_link_options(nkos-standby PRIVATE -static)
 target_link_libraries(nkos-standby PRIVATE ${OPENSSL_ROOT}/libssl.a ${OPENSSL_ROOT}/libcrypto.a pthread)

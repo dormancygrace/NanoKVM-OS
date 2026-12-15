@@ -28,7 +28,6 @@ set(CMAKE_SKIP_BUILD_RPATH ON)
 set(LWS_ROOT "" CACHE PATH "libwebsockets install prefix")
 set(OPENSSL_ROOT "" CACHE PATH "OpenSSL build or install prefix")
 set(GLAZE_ROOT "" CACHE PATH "glaze source tree")
-set(MULTIPART_ROOT "" CACHE PATH "multipart-parser-c source directory")
 set(RYML_HEADER "" CACHE FILEPATH "rapidyaml single header")
 set(KVM_INCLUDE "" CACHE PATH "kvm_vision.h directory")
 set(KVM_LIB_DIR "" CACHE PATH "libkvm.so directory")
@@ -43,7 +42,7 @@ set(TRANSMISSION_SRC "" CACHE PATH "Transmission source tree (libtransmission/)"
 set(TRANSMISSION_ROOT "" CACHE PATH "libtransmission build (lib/*.a, include/)")
 set(TORRENT_OPT "-O3" CACHE STRING "the optimization level of nkos-torrent (platform/cpu-profile.json torrent_optimization)")
 
-foreach(v LWS_ROOT OPENSSL_ROOT GLAZE_ROOT RYML_HEADER MULTIPART_ROOT KVM_INCLUDE KVM_LIB_DIR TURBOJPEG_ROOT SPNG_SRC ZLIB_ROOT CURL_INCLUDE CURL_LIB LDC_ROOT LIVE555_SRC TRANSMISSION_SRC TRANSMISSION_ROOT)
+foreach(v LWS_ROOT OPENSSL_ROOT GLAZE_ROOT RYML_HEADER KVM_INCLUDE KVM_LIB_DIR TURBOJPEG_ROOT SPNG_SRC ZLIB_ROOT CURL_INCLUDE CURL_LIB LDC_ROOT LIVE555_SRC TRANSMISSION_SRC TRANSMISSION_ROOT)
   if(NOT ${v})
     message(FATAL_ERROR "${v} is not set")
   endif()
@@ -193,7 +192,6 @@ add_executable(NanoKVM-Server
   src/http/server.cpp
   src/http/multipart.cpp
   src/http/upload.cpp
-  ${MULTIPART_ROOT}/multipart_parser.c
   src/http/router.cpp
   src/http/static_files.cpp
   src/input/control.cpp
@@ -358,7 +356,6 @@ add_executable(NanoKVM-Server
 )
 
 target_include_directories(NanoKVM-Server PRIVATE
-  ${MULTIPART_ROOT}
   src
   ${CMAKE_BINARY_DIR}/generated
   ${CMAKE_BINARY_DIR}/third_party

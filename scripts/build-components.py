@@ -70,7 +70,7 @@ COMPONENTS = {
               ['kernel'], ['images/tools', 'component-support/tools']),
     'server': (['server-cpp'],
                ['cups', 'libwebsockets', 'glaze', 'rapidyaml', 'libdatachannel', 'libjuice', 'libsrtp', 'usrsctp',
-                'plog', 'libjpeg-turbo', 'libspng', 'live555', 'curl', 'multipart-parser-c', 'transmission'],
+                'plog', 'libjpeg-turbo', 'libspng', 'live555', 'curl', 'transmission'],
                ['native', 'tools'], ['images/server']),
     'web': (['web', '.nvmrc'], ['node', 'pnpm'], [], ['images/web']),
     'firmware': ([], ['aic8800', 'regdb', 'sipeed-sdk'], [], ['images/firmware']),

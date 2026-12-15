@@ -9,6 +9,7 @@
 
 #include "api/multipart.hpp"
 #include "common/log.hpp"
+#include "http/multipart.hpp"
 #include "storage/internal.hpp"
 #include "system/ssh_keys.hpp"
 #include "system/tls_x509.hpp"
@@ -172,6 +173,31 @@ void multipart_tests()
 	CHECK(parts && api::form_value(*parts, "note") == "hello" && !api::form_file(*parts, "note"));
 	CHECK(!api::multipart("text/plain; boundary=XyZ", body) && !api::multipart("multipart/form-data", body) &&
 	      !api::multipart("multipart/form-data; boundary=XyZ", body.substr(0, body.size() - 9)), "malformed bodies");
+
+	// Split every header, the binary file and both real and lookalike delimiters at every byte.
+	const std::string bytes = std::string("a\0b", 3) + "\r\n--XyZ-x\r\n--XyZ \t!\r\n--XyZ\rZ";
+	const auto upload = part(R"(name="file"; filename="test.iso")", bytes) + "--XyZ--\r\n";
+	for (std::size_t cut = 0; cut <= upload.size(); ++cut) {
+		std::string received;
+		int completed = 0;
+		auto stream = http::MultipartStream::make("multipart/form-data; boundary=\"XyZ\"", {
+		    [](const auto &name, const auto &file) { return name == "file" && file == "test.iso"; },
+		    [&](auto data) { received.append(data); return true; },
+		    [&](auto offset, auto length) {
+			    ++completed;
+			    return upload.substr(offset, length) == bytes;
+		    }});
+		std::string_view input = upload;
+		CHECK(stream && stream->feed(input.substr(0, cut)) && stream->feed(input.substr(cut)) && stream->finish());
+		CHECK(received == bytes && completed == 1);
+	}
+	const auto headers = [](std::string fields) {
+		return api::multipart("multipart/form-data; boundary=B", "--B\r\n" + fields + "\r\n\r\nbody\r\n--B--").has_value();
+	};
+	constexpr auto limit = 16384 - std::string_view("X:\r\n\r\n").size();
+	CHECK(headers("X:" + std::string(limit, 'a')));
+	CHECK(!headers("X:" + std::string(limit + 1, 'a')));
+	CHECK(!headers("Content-Disposition: form-data\r\nContent-Disposition: form-data"));
 }
 
 void name_tests()

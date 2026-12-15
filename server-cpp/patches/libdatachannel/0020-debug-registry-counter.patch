@@ -1,0 +1,51 @@
+--- a/deps/usrsctp/usrsctplib/netinet/sctp_usrreq.c
++++ b/deps/usrsctp/usrsctplib/netinet/sctp_usrreq.c
+@@ -8513,7 +8513,6 @@
+ 	return (error);
+ }
+ 
+-static int sctp_defered_wakeup_cnt = 0;
+ 
+ int
+ sctp_accept(struct socket *so, struct sockaddr **addr)
+@@ -8578,7 +8577,6 @@
+ 			inp->sctp_flags &= ~SCTP_PCB_FLAGS_WAKEINPUT;
+ 			SOCKBUF_LOCK(&inp->sctp_socket->so_rcv);
+ 			if (soreadable(inp->sctp_socket)) {
+-				sctp_defered_wakeup_cnt++;
+ #if defined(__Userspace__)
+ 				/*__Userspace__ calling sorwakup_locked because of SOCKBUF_LOCK above */
+ #endif
+--- a/deps/libjuice/src/conn_mux.c
++++ b/deps/libjuice/src/conn_mux.c
+@@ -54,7 +54,9 @@
+ 
+ static conn_registry_t **conn_mux_registries;
+ static int conn_mux_registries_size;
++#ifndef NDEBUG
+ static int conn_mux_registries_count;
++#endif
+ 
+ conn_registry_t *conn_mux_get_registry(udp_socket_config_t *config) {
+ 	for (int i = 0; i < conn_mux_registries_size; i++) {
+@@ -101,7 +103,9 @@
+ 	}
+ 
+ 	conn_mux_registries[i] = registry;
++#ifndef NDEBUG
+ 	++conn_mux_registries_count;
++#endif
+ 
+ 	registry_impl_t *impl = registry->impl;
+ 	impl->conn_mux_registries_index = i;
+@@ -294,8 +298,10 @@
+ 		registry_impl->conn_mux_registries_index = -1;
+ 	}
+ 
++#ifndef NDEBUG
+ 	assert(conn_mux_registries_count > 0);
+ 	--conn_mux_registries_count;
++#endif
+ 
+ 	mutex_destroy(&registry_impl->send_mutex);
+ 	closesocket(registry_impl->sock);

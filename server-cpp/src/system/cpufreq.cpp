@@ -257,9 +257,11 @@ void apply_saved_cpu_frequency()
 	if (first_start && s.target > 1000) {
 		if (exists(boot_pending)) {
 			log::error("previous start at {} MHz did not settle; starting at 1000 MHz and turning off overclock at boot", s.target);
-			bool ok = (::unlink(boot_flag) == 0 || errno == ENOENT) & persist_file(preference_file, 1000) &
-			          persist_file(boot_failed, s.target) & (::unlink(boot_pending) == 0 || errno == ENOENT);
-			if (!ok) log::error("record CPU frequency boot fallback failed");
+			const bool disabled = ::unlink(boot_flag) == 0 || errno == ENOENT;
+			const bool saved = persist_file(preference_file, 1000);
+			const bool recorded = persist_file(boot_failed, s.target);
+			const bool cleared = ::unlink(boot_pending) == 0 || errno == ENOENT;
+			if (!(disabled && saved && recorded && cleared)) log::error("record CPU frequency boot fallback failed");
 			s.target = 1000;
 		} else if (!persist_file(boot_pending, s.target)) {
 			log::error("mark overclocked start, staying at 1000 MHz");

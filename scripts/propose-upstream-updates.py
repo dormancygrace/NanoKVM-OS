@@ -128,7 +128,7 @@ def apkbuild_changes(source, result, root=ROOT):
     revisions = re.findall(r'^pkgrel=(.*)$', text, re.MULTILINE)
     if len(revisions) != 1 or not re.fullmatch(r'[0-9]+', revisions[0]):
         raise ValueError('Expected a single numeric pkgrel in ' + path)
-    entry = re.search(r'^source="(\S+)::(https://\S+)$', text, re.MULTILINE)
+    entry = re.search(r'^source="([^\s"]+)::(https://[^\s"]+)"?$', text, re.MULTILINE)
     if not entry:
         raise ValueError('Expected the upstream archive as the first source of ' + path)
     # Only simple, unquoted assignments are supported. Resolve references

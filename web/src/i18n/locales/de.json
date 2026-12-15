@@ -1100,7 +1100,7 @@
       "performance": "Leistung",
       "ssh": {
         "description": "SSH-Fernzugriff aktivieren",
-        "tip": "SSH wird erst aktiviert, nachdem Sie ein neues Passwort für das Linux-root-Konto festgelegt haben.",
+        "tip": "SSH meldet sich als root an. Beim Einschalten von SSH wird nur dann ein neues root-Passwort verlangt, wenn root noch das Standardpasswort hat; andernfalls behält root sein aktuelles Passwort.",
         "passwordTitle": "SSH-root-Passwort festlegen",
         "passwordDescription": "Legen Sie vor dem Aktivieren von SSH ein sicheres Passwort für das Linux-root-Konto fest. Es wird für die Anmeldung über SSH verwendet.",
         "password": "Neues root-Passwort",
@@ -2975,5 +2975,14 @@
     "invalid": "Nur gültige öffentliche OpenSSH-Schlüssel eingeben (bis zu 32 KiB); keine privaten Schlüssel, Zertifikate oder Schlüsseloptionen hochladen.",
     "failed": "SSH-Schlüssel konnten nicht importiert werden.",
     "result": "Hinzugefügt: {{added}}. Bereits vorhanden: {{skipped}}."
+  },
+  "recheck": {
+    "title": "Passwort bestätigen",
+    "description": "Diese Aktion läuft auf dem NanoKVM als root. Bestätigen Sie Ihr Passwort, um fortzufahren; einige Minuten lang wird es nicht erneut abgefragt.",
+    "password": "Passwort",
+    "code": "Code aus der Authenticator-App oder Wiederherstellungscode",
+    "confirm": "Bestätigen",
+    "failed": "Das Passwort konnte nicht bestätigt werden.",
+    "declined": "Das Terminal benötigt Ihr Passwort. Laden Sie die Seite neu, um es erneut zu versuchen."
   }
 }

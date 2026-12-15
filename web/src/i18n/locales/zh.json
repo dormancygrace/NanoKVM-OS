@@ -1100,7 +1100,7 @@
       "performance": "性能",
       "ssh": {
         "description": "启用 SSH 远程访问",
-        "tip": "只有在为 Linux root 账户设置新密码后才会启用 SSH。",
+        "tip": "SSH 以 root 身份登录。仅当 root 仍使用默认密码时，开启 SSH 才会要求设置新的 root 密码；否则 root 保留当前密码。",
         "passwordTitle": "设置 SSH root 密码",
         "passwordDescription": "启用 SSH 前，请为 Linux root 账户设置一个强密码。该密码用于通过 SSH 登录。",
         "password": "新 root 密码",
@@ -2974,5 +2974,14 @@
     "invalid": "请仅输入有效的 OpenSSH 公钥（最多 32 KiB）；不要上传私钥、证书或密钥选项。",
     "failed": "无法导入 SSH 密钥。",
     "result": "已添加：{{added}}。已存在：{{skipped}}。"
+  },
+  "recheck": {
+    "title": "确认密码",
+    "description": "此操作将在 NanoKVM 上以 root 身份执行。请确认密码以继续；几分钟内不会再次询问。",
+    "password": "密码",
+    "code": "身份验证器应用中的验证码或恢复码",
+    "confirm": "确认",
+    "failed": "无法确认密码。",
+    "declined": "终端需要您的密码。请刷新页面后重试。"
   }
 }

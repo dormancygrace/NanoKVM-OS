@@ -1369,7 +1369,7 @@
       "performance": "Performance",
       "ssh": {
         "description": "Enable SSH remote access",
-        "tip": "SSH is enabled only after you set a new password for the Linux root account.",
+        "tip": "SSH signs in as root. Turning SSH on asks for a new root password only while root still has the default one; otherwise root keeps its current password.",
         "passwordTitle": "Set SSH root password",
         "passwordDescription": "Set a strong password for the Linux root account before enabling SSH. It is used to sign in over SSH.",
         "password": "New root password",

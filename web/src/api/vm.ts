@@ -318,18 +318,16 @@ export function setHdmiIdleTimeout(minutes: number) {
   return http.post('/api/vm/hdmi/timeout', { minutes });
 }
 
-// get SSH state
+// get SSH state; passwordRequired: root still has a default password
 export function getSSHState() {
-  return http.get<{ enabled: boolean; rescue: boolean }>('/api/vm/ssh');
+  return http.get<{ enabled: boolean; rescue: boolean; passwordRequired: boolean }>('/api/vm/ssh');
 }
 
-// enable SSH
-export function enableSSH(password: string) {
-  return http.post(
-    '/api/vm/ssh/enable',
-    { password, passwordEncoding: 'plain' },
-    { sensitive: true }
-  );
+// enable SSH; without a password root keeps its own
+export function enableSSH(password = '') {
+  return http.post('/api/vm/ssh/enable', password ? { password, passwordEncoding: 'plain' } : {}, {
+    sensitive: true
+  });
 }
 
 // disable SSH

@@ -36,7 +36,7 @@ lasts five minutes for that session:
   scheduled tasks;
 - creating, changing and deleting accounts, setting their passwords and
   resetting their second factor;
-- turning SSH on (which sets root's password);
+- turning SSH on, including when root keeps its current password;
 - installing or removing a custom TLS certificate.
 
 The page asks for the password when one of these is refused, then repeats the
@@ -62,6 +62,10 @@ The secret, the last accepted step and SHA-256 hashes of the unused recovery cod
 | `POST /api/auth/totp/disable` | signed in | `password`, `otp` | |
 | `DELETE /api/auth/users/:username/totp` | administrators | | off for another account, not the device owner |
 | `GET /api/auth/users` | administrators | | `totpEnabled` per user |
+
+When `GET /api/vm/ssh` reports `passwordRequired: false`, send `{}` to
+`POST /api/vm/ssh/enable` to keep the current root password. When it reports
+`true`, supply a new root password. Both requests to enable SSH require recent confirmation.
 
 For all account requests and SSH setup, send passwords over HTTPS as they are entered. The server uses the supplied
 password verbatim, including percent escapes. Send `passwordEncoding` as `"plain"`. A request that sets a password

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Alert, Input, Modal } from 'antd';
 import { useTranslation } from 'react-i18next';
 
-import { getRecheck, recheck } from '@/api/auth.ts';
+import { getRecheck, recheck, TOTP_CLOCK_NOT_SET } from '@/api/auth.ts';
 import { RECHECK_EVENT, type RecheckRequest } from '@/lib/recheck.ts';
 
 /*
@@ -55,6 +55,12 @@ export const RecheckDialog = () => {
       const rsp = await recheck(password, otp);
       if (rsp.code === 0) {
         finish(true);
+      } else if (rsp.code === -3) {
+        setError(t('auth.invalidCurrentPassword'));
+      } else if (rsp.code === -2) {
+        setError(t('auth.totp.invalidCode'));
+      } else if (rsp.code === TOTP_CLOCK_NOT_SET) {
+        setError(t('auth.totp.clockNotSet'));
       } else {
         setError(rsp.msg || t('recheck.failed'));
       }
@@ -70,6 +76,7 @@ export const RecheckDialog = () => {
       open={open}
       title={t('recheck.title')}
       okText={t('recheck.confirm')}
+      cancelText={t('auth.cancel')}
       okButtonProps={{ disabled: !password || (totp && !otp), loading: busy }}
       onOk={() => void submit()}
       onCancel={() => finish(false)}

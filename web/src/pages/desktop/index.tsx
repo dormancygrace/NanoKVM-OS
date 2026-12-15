@@ -368,7 +368,7 @@ export const Desktop = () => {
   ]);
 
   useEffect(() => {
-    if (controlRegionMode !== 'manual' || !inputRegion) {
+    if (!canOperate || controlRegionMode !== 'manual' || !inputRegion) {
       return;
     }
 
@@ -429,6 +429,7 @@ export const Desktop = () => {
       target.removeEventListener('resize', validateMediaSize);
     };
   }, [
+    canOperate,
     controlRegionMode,
     inputRegion,
     resolution,
@@ -454,7 +455,7 @@ export const Desktop = () => {
       {admin && <BrowserPrinter />}
 
       <UpdateNotification />
-      <ControlNotice />
+      {canOperate && <ControlNotice />}
       {recovery.active && <VideoRecovery retrying={recovery.retrying} />}
 
       {encoderReady && videoMode && resolution && (

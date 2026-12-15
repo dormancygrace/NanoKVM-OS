@@ -120,6 +120,8 @@
 		KEEP(*(.text.generic_write_checks))
 		. = MAX(., __hot_list + 0x71c0);
 		KEEP(*(.text.next_uptodate_folio))
+		. = MAX(., __hot_list + 0x7580);
+		KEEP(*(.text.folio_add_file_rmap_ptes))
 		. = MAX(., __hot_list + 0x7a80);
 		KEEP(*(.text.ip_protocol_deliver_rcu))
 		. = MAX(., __hot_list + 0x8340);
@@ -441,8 +443,6 @@
 		KEEP(*(.text.ktime_get_update_offsets_now))
 		. = MAX(., __hot_list + 0x1f3c0);
 		KEEP(*(.text.set_pte_range))
-		. = MAX(., __hot_list + 0x1f580);
-		KEEP(*(.text.folio_add_file_rmap_ptes))
 		. = MAX(., __hot_list + 0x1f740);
 		KEEP(*(.text.resched_curr_lazy))
 		. = MAX(., __hot_list + 0x1f780);

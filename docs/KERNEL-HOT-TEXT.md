@@ -336,3 +336,13 @@ GCC inlines `mas_state_walk` in this build, so its former standalone entry is
 removed. Of the remaining 387 pinned entries, 383 keep their offsets and four
 move by whole 16 KiB ways. The linked release kernel retains all 387 starting
 cache sets.
+
+## Linux 7.3.9
+
+`generic_write_checks` needs 236 bytes in a 192-byte slot. Moving it from
+offset `0x125c0` to unused space at `0x65c0` preserves its starting cache
+set (three 16 KiB ways earlier) and leaves the following pins in place.
+
+The 482-byte input section for `set_pte_range` exceeds its 448-byte slot even
+though the relaxed symbol fits in 422 bytes. Place `folio_add_file_rmap_ptes` at `0x7580`
+instead of `0x1f580`, six whole ways earlier.

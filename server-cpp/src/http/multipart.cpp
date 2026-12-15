@@ -2,8 +2,6 @@
 
 #include "common/path.hpp"
 
-#include <multipart_parser.h>
-
 #include <algorithm>
 #include <cctype>
 #include <utility>
@@ -57,94 +55,162 @@ std::optional<std::string> parameter(std::string_view value, std::string_view ke
 } // namespace
 
 struct MultipartStream::State {
-	static constexpr std::size_t max_buffered_part_data = 64 << 10;
-	std::unique_ptr<multipart_parser, decltype(&multipart_parser_free)> parser{nullptr, multipart_parser_free};
+	enum class Phase { preamble, headers, body, done, failed };
+	Phase phase = Phase::preamble;
 	Callbacks callbacks;
-	std::string field, value, disposition, pending;
-	bool ended = false, failed = false, saw_value = false;
+	std::size_t offset = 0, part_start = 0, header_bytes = 0;
+	std::string marker, candidate = "\r\n";  // also match the opening delimiter at byte zero
+	std::string line, pending;
+	std::optional<std::string> disposition;
+	bool have_header = false, in_disposition = false;
 
-	static State &get(multipart_parser *p) { return *static_cast<State *>(multipart_parser_get_data(p)); }
-
-	bool header()
+	bool header_line(std::string_view text)
 	{
-		if (iequal(field, "Content-Disposition")) {
-			if (!disposition.empty()) return false;
-			disposition = std::move(value);
+		if (text.empty()) {
+			phase = Phase::body;
+			part_start = offset;
+			if (!callbacks.begin) return true;
+			std::string_view value;
+			if (disposition) value = *disposition;
+			std::string name;
+			std::optional<std::string> filename;
+			if (iequal(trim(value.substr(0, value.find(';'))), "form-data")) {
+				name = parameter(value, "name").value_or("");
+				filename = parameter(value, "filename");
+				if (filename) *filename = path::base(*filename);
+			}
+			return callbacks.begin(name, filename);
 		}
-		field.clear();
-		value.clear();
-		saw_value = false;
+		if (text.front() == ' ' || text.front() == '\t') {
+			if (in_disposition) disposition->append(text);
+			return have_header;
+		}
+
+		auto colon = text.find(':');
+		if (colon == 0 || colon == text.npos) return false;
+		auto field = text.substr(0, colon);
+		for (unsigned char c : field) {
+			constexpr std::string_view punctuation = "!#$%&'*+-.^_`|~";
+			if (!(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z') && !(c >= '0' && c <= '9') &&
+			    punctuation.find(static_cast<char>(c)) == punctuation.npos)
+				return false;
+		}
+		have_header = true;
+		if (iequal(field, "Content-Disposition")) {
+			if (disposition) return false;
+			in_disposition = true;
+			disposition = text.substr(colon + 1);
+		} else {
+			in_disposition = false;
+		}
 		return true;
 	}
 
-	// The C parser can report a piece at every carriage return. Coalesce its
-	// pieces before the image upload queues disk writes.
+	bool header_byte(char c)
+	{
+		if (++header_bytes > 16384) return false;
+		if (!line.empty() && line.back() == '\r') {
+			if (c != '\n') return false;
+			line.pop_back();
+			bool ok = header_line(line);
+			line.clear();
+			return ok;
+		}
+		if (c == '\n') return false;
+		line += c;
+		return true;
+	}
+
 	bool flush()
 	{
 		if (pending.empty()) return true;
-		bool ok = callbacks.data(pending);
+		if (!callbacks.data(pending)) return false;
 		pending.clear();
-		return ok;
+		return true;
 	}
 
-	bool data(std::string_view bytes)
+	// Coalesce false delimiters so even a file full of near matches cannot
+	// enqueue a disk write per fragment. Forward ordinary chunks directly.
+	bool emit(std::string_view bytes, bool last = false)
 	{
-		if (!callbacks.data || bytes.empty()) return true;
-		if (bytes.size() >= max_buffered_part_data) return flush() && callbacks.data(bytes);
-		if (pending.size() + bytes.size() > max_buffered_part_data && !flush()) return false;
+		if (phase != Phase::body || !callbacks.data || bytes.empty()) return true;
+		constexpr std::size_t limit = 64 << 10;
+		if (bytes.size() >= limit || (last && pending.empty())) return flush() && callbacks.data(bytes);
+		if (pending.size() + bytes.size() > limit && !flush()) return false;
 		pending.append(bytes);
 		return true;
 	}
 
-	static const multipart_parser_settings settings;
-};
+	bool delimiter(bool closing)
+	{
+		if (!flush()) return false;
+		if (phase == Phase::body && callbacks.end && !callbacks.end(part_start, offset - candidate.size() - part_start))
+			return false;
+		candidate.clear();
+		phase = closing ? Phase::done : Phase::headers;
+		header_bytes = 0;
+		have_header = in_disposition = false;
+		disposition.reset();
+		return true;
+	}
 
-const multipart_parser_settings MultipartStream::State::settings{
-    .on_header_field = [](multipart_parser *p, const char *data, std::size_t length) {
-	    auto &s = get(p);
-	    if (s.saw_value && !s.header()) return 1;
-	    s.field.append(data, length);
-	    return 0;
-    },
-    .on_header_value = [](multipart_parser *p, const char *data, std::size_t length) {
-	    auto &s = get(p);
-	    s.saw_value = true;
-	    s.value.append(data, length);
-	    return 0;
-    },
-    .on_part_data = [](multipart_parser *p, const char *data, std::size_t length) {
-	    return get(p).data(std::string_view(data, length)) ? 0 : 1;
-    },
-    .on_part_data_begin = [](multipart_parser *p) {
-	    get(p).disposition.clear();
-	    return 0;
-    },
-    .on_headers_complete = [](multipart_parser *p) {
-	    auto &s = get(p);
-	    if (!s.header()) return 1;
-	    if (!s.callbacks.begin) return 0;
-	    std::string_view disposition = s.disposition;
-	    std::string name;
-	    std::optional<std::string> filename;
-	    if (iequal(trim(disposition.substr(0, disposition.find(';'))), "form-data")) {
-		    name = parameter(disposition, "name").value_or("");
-		    filename = parameter(disposition, "filename");
-		    if (filename) *filename = path::base(*filename);
-	    }
-	    return s.callbacks.begin(name, filename) ? 0 : 1;
-    },
-    .on_part_data_end = [](multipart_parser *p) {
-	    auto &s = get(p);
-	    if (!s.flush()) return 1;
-	    if (!s.callbacks.end) return 0;
-	    std::size_t offset, length;
-	    multipart_parser_get_part_range(p, &offset, &length);
-	    return s.callbacks.end(offset, length) ? 0 : 1;
-    },
-    .on_body_end = [](multipart_parser *p) {
-	    get(p).ended = true;
-	    return 0;
-    },
+	// Keep only the possible delimiter across chunks. A mismatching byte can
+	// itself start a delimiter, so leave it in the input for the next scan.
+	bool extend(std::string_view &input)
+	{
+		while (!input.empty()) {
+			char c = input.front();
+			if (candidate.size() < marker.size()) {
+				if (c != marker[candidate.size()]) break;
+			} else if (candidate.size() > marker.size() && (candidate.back() == '\r' || candidate.back() == '-')) {
+				bool closing = candidate.back() == '-';
+				if (c != (closing ? '-' : '\n')) break;
+				input.remove_prefix(1);
+				++offset;
+				candidate += c;
+				return delimiter(closing);
+			} else if (c == ' ' || c == '\t') {
+				if (candidate.size() - marker.size() >= 256) return false;
+			} else if (c != '\r' && !(c == '-' && candidate.size() == marker.size())) {
+				break;
+			}
+			candidate += c;
+			input.remove_prefix(1);
+			++offset;
+		}
+		if (input.empty()) return true;
+		if (!emit(candidate)) return false;
+		candidate.clear();
+		return true;
+	}
+
+	bool consume(std::string_view input)
+	{
+		while (!input.empty() && phase != Phase::done) {
+			if (phase == Phase::headers) {
+				++offset;
+				if (!header_byte(input.front())) return false;
+				input.remove_prefix(1);
+			} else if (!candidate.empty()) {
+				if (!extend(input)) return false;
+			} else {
+				// Pass contiguous file data straight to the writer. Ordinary CRs
+				// in a binary image must not each queue a separate disk write.
+				auto pos = input.find('\r');
+				while (pos != input.npos && !marker.starts_with(input.substr(pos, marker.size())))
+					pos = input.find('\r', pos + 1);
+				auto bytes = input.substr(0, pos);
+				if (!emit(bytes, pos == input.npos)) return false;
+				offset += bytes.size();
+				if (pos == input.npos) return true;
+				auto n = std::min(input.size() - pos, marker.size());
+				candidate.assign(input.substr(pos, n));
+				offset += n;
+				input.remove_prefix(pos + n);
+			}
+		}
+		return true;
+	}
 };
 
 MultipartStream::MultipartStream(std::unique_ptr<State> state) : state_(std::move(state)) {}
@@ -160,23 +226,19 @@ std::optional<MultipartStream> MultipartStream::make(std::string_view type, Call
 	    std::any_of(boundary->begin(), boundary->end(), [](unsigned char c) { return c < ' ' || c > '~'; }))
 		return std::nullopt;
 	auto state = std::make_unique<State>();
-	boundary->insert(0, "--");
+	state->marker = "\r\n--" + *boundary;
 	state->callbacks = std::move(callbacks);
-	state->parser.reset(multipart_parser_init(boundary->c_str(), &State::settings));
-	if (!state->parser) return std::nullopt;
-	multipart_parser_set_data(state->parser.get(), state.get());
 	return MultipartStream(std::move(state));
 }
 
 bool MultipartStream::feed(std::string_view chunk)
 {
-	auto &s = *state_;
-	if (s.failed) return false;
-	if (s.ended) return true;
-	s.failed = multipart_parser_execute(s.parser.get(), chunk.data(), chunk.size()) != chunk.size() || !s.flush();
-	return !s.failed;
+	if (state_->phase == State::Phase::failed) return false;
+	if (state_->consume(chunk) && state_->flush()) return true;
+	state_->phase = State::Phase::failed;
+	return false;
 }
 
-bool MultipartStream::finish() const { return state_->ended && !state_->failed; }
+bool MultipartStream::finish() const { return state_->phase == State::Phase::done; }
 
 } // namespace nkos::http

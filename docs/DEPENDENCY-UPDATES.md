@@ -52,10 +52,11 @@ miniz `2948eeba` includes fixes after 3.1.2. An older release is reported as
 history produces a review notification without rewriting pins. Branch-tip
 commits and prereleases do not qualify as release updates.
 
-**Quarterly checks** run at 05:41 UTC on January 1, April 1, July 1 and October 1.
-They cover commits for multipart-parser-c and tinyalsa.
-Manual runs default to all sources. Use `--cadence daily` or `--cadence quarterly`
-to preview a group. The untagged multipart-parser-c source stays report-only.
+**tinyalsa cadence:** monitor commits on the upstream default branch quarterly, at 05:41 UTC on January 1, April 1, July 1 and October 1. Both reports and draft PR discovery skip tinyalsa in daily runs; the quarterly run checks only tinyalsa. Manual dispatch and CLI runs default to all sources; use --cadence daily or --cadence quarterly to select a group. Commits are tracked because upstream releases are infrequent.
+
+**ZeroClaw** is pinned in its add-on recipe (`firmware/alpine/packages/nanokvm-zeroclaw/APKBUILD`); the publisher proposes new upstream releases there, and its build profile is recorded again after an update (see the recipe's README).
+
+**Linux release policy:** the kernel.org feed is filtered to point releases `X.Y.Z` with `Z >= 1`. Initial series releases (both `X.Y` and `X.Y.0`) and release candidates are skipped. For example, `7.3` / `7.3.0` do not replace `7.2.11` as an update candidate, but `7.3.1` does. A series' first release can still be pinned by hand (a pin of `7.3` builds as `7.3.0`); the publisher then proposes `7.3.1` with the release name and kernel version moved together. This filter applies only to Linux; other components retain their own release policies. Kernel candidates also produce draft PRs through the separate kernel publisher described below, rather than native Dependabot.
 
 Errors fail the workflow and remain explicit in the report. The report job has no write permissions. GitHub tag listing is paginated; exceeding its bounded scan is an error rather than an incomplete claim of the latest version. Pinned-ahead results never trigger a downgrade.
 
@@ -73,7 +74,7 @@ Run `python3 scripts/propose-kernel-update.py` for a read-only preview; `--publi
 
 ## Native dependencies and integration notifications
 
-The scheduled workflow starts on `main` at 05:23 UTC. The report and proposal jobs use `main`. The quarterly group runs separately. The `pull_request` policies in `.github/upstream-watch.json` select the sources below.
+The scheduled workflow starts on `main` at 05:23 UTC. The report and proposal jobs use `main`. Tinyalsa uses the quarterly schedule described above. The `pull_request` policies in `.github/upstream-watch.json` select the sources below.
 
 | Sources | Draft PR behavior |
 |---|---|

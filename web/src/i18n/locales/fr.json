@@ -35,6 +35,8 @@
     "title": "Date et heure",
     "deviceTime": "Heure de l'appareil",
     "timezone": "Fuseau horaire",
+    "useBrowserZone": "Fuseau de ce navigateur",
+    "fixedOffset": "Décalage fixe, sans heure d'été",
     "format": "Format de l'heure",
     "hour24": "24 heures",
     "hour12": "12 heures",
@@ -1100,7 +1102,7 @@
       "performance": "Performances",
       "ssh": {
         "description": "Activer l'accès à distance SSH",
-        "tip": "SSH n'est activé qu'après la définition d'un nouveau mot de passe pour le compte root Linux.",
+        "tip": "SSH se connecte en tant que root. L'activation de SSH ne demande un nouveau mot de passe root que tant que root a encore le mot de passe par défaut ; sinon, root conserve son mot de passe actuel.",
         "passwordTitle": "Définir le mot de passe root SSH",
         "passwordDescription": "Définissez un mot de passe robuste pour le compte root Linux avant d'activer SSH. Il sert à se connecter via SSH.",
         "password": "Nouveau mot de passe root",
@@ -2976,5 +2978,14 @@
     "invalid": "Saisissez uniquement des clés publiques OpenSSH valides (32 Kio maximum) ; ne téléversez pas de clés privées, certificats ou options de clé.",
     "failed": "Impossible d’importer les clés SSH.",
     "result": "Ajoutées : {{added}}. Déjà présentes : {{skipped}}."
+  },
+  "recheck": {
+    "title": "Confirmez votre mot de passe",
+    "description": "Cette action s'exécute en tant que root sur le NanoKVM. Confirmez votre mot de passe pour continuer ; il ne sera plus demandé pendant quelques minutes.",
+    "password": "Mot de passe",
+    "code": "Code de l'application d'authentification ou code de récupération",
+    "confirm": "Confirmer",
+    "failed": "Le mot de passe n'a pas pu être confirmé.",
+    "declined": "Le terminal a besoin de votre mot de passe. Rechargez la page pour réessayer."
   }
 }

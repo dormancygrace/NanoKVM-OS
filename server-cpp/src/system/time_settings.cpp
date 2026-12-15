@@ -85,6 +85,12 @@ std::vector<std::string> zones()
 		auto f = fields(line);
 		if (f.size() >= 3 && !f[0].starts_with("#")) names.push_back(f[2]);
 	}
+	// Fixed offsets without daylight saving time, where tzdata has them. Etc/GMT0 is UTC, already listed.
+	for (int hours = -14; hours <= 12; ++hours) {
+		if (hours == 0) continue;
+		auto name = std::format("Etc/GMT{:+d}", hours);
+		if (::access(("/usr/share/zoneinfo/" + name).c_str(), R_OK) == 0) names.push_back(name);
+	}
 	std::sort(names.begin(), names.end());
 	names.erase(std::unique(names.begin(), names.end()), names.end());
 	return names;

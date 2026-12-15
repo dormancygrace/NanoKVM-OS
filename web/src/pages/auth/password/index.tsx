@@ -9,6 +9,7 @@ import * as api from '@/api/auth.ts';
 import { notifyAuthExpired } from '@/lib/auth-events.ts';
 import { Head } from '@/components/head.tsx';
 import { ThemeToggle } from '@/components/theme-toggle.tsx';
+import { UsernameHint } from '@/components/username-hint.tsx';
 
 // This code is specific to POST /api/auth/password. The backend uses it when
 // the authenticated user cannot verify their current password.
@@ -102,6 +103,7 @@ export const Password = () => {
         )}
 
         <Form style={{ minWidth: 'min(300px, 100%)', maxWidth: 500 }} onFinish={changePassword}>
+          <UsernameHint username={account.username} />
           {/* The factory password is known; a forced change does not ask for it. */}
           {!forced && (
             <Form.Item

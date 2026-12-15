@@ -175,17 +175,6 @@
       }
     },
     {
-      "name": "multipart-parser-c",
-      "path": "platform/sources.lock",
-      "pattern": "multipart-parser-c/archive/([0-9a-f]{40})\\.tar",
-      "kind": "github-commit",
-      "repo": "iafonov/multipart-parser-c",
-      "branch": "master",
-      "lock_entry": "multipart-parser-c",
-      "cadence": "quarterly",
-      "report_only": "No tagged versions in the tracked repository"
-    },
-    {
       "name": "libwebsockets",
       "path": "platform/sources.lock",
       "pattern": "libwebsockets/archive/refs/tags/v([0-9.]+)\\.tar",

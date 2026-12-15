@@ -503,7 +503,7 @@ export const Menu = () => {
                   isMenuHidden ? 'pointer-events-none opacity-0' : 'pointer-events-auto opacity-100'
                 )}
               >
-                <KeyboardLedStatus />
+                <KeyboardLedStatus size="roomy" />
               </div>
             )}
             <div
@@ -554,7 +554,7 @@ export const Menu = () => {
                   isMenuHidden ? 'pointer-events-none opacity-0' : 'pointer-events-auto opacity-100'
                 )}
               >
-                <HostLedStatus />
+                <HostLedStatus size="roomy" />
               </div>
             )}
           </div>

@@ -35,6 +35,8 @@
     "title": "Fecha y hora",
     "deviceTime": "Hora del dispositivo",
     "timezone": "Zona horaria",
+    "useBrowserZone": "Zona de este navegador",
+    "fixedOffset": "Desfase fijo, sin horario de verano",
     "format": "Formato de hora",
     "hour24": "24 horas",
     "hour12": "12 horas",
@@ -1100,7 +1102,7 @@
       "performance": "Rendimiento",
       "ssh": {
         "description": "Activar el acceso remoto por SSH",
-        "tip": "SSH solo se activa después de establecer una nueva contraseña para la cuenta root de Linux.",
+        "tip": "SSH inicia sesión como root. Al activar SSH solo se pide una nueva contraseña de root mientras root siga teniendo la predeterminada; si no, root conserva su contraseña actual.",
         "passwordTitle": "Establecer la contraseña root de SSH",
         "passwordDescription": "Establece una contraseña segura para la cuenta root de Linux antes de activar SSH. Se usa para iniciar sesión por SSH.",
         "password": "Nueva contraseña root",
@@ -2976,5 +2978,14 @@
     "invalid": "Introduce solo claves públicas OpenSSH válidas (hasta 32 KiB); no subas claves privadas, certificados ni opciones de clave.",
     "failed": "No se pudieron importar las claves SSH.",
     "result": "Añadidas: {{added}}. Ya existentes: {{skipped}}."
+  },
+  "recheck": {
+    "title": "Confirme su contraseña",
+    "description": "Esta acción se ejecuta como root en el NanoKVM. Confirme su contraseña para continuar; no se volverá a pedir durante unos minutos.",
+    "password": "Contraseña",
+    "code": "Código de la aplicación de autenticación o código de recuperación",
+    "confirm": "Confirmar",
+    "failed": "No se pudo confirmar la contraseña.",
+    "declined": "El terminal necesita su contraseña. Recargue la página para volver a intentarlo."
   }
 }

@@ -3,13 +3,13 @@ import { useTranslation } from 'react-i18next';
 
 import { subscribeLEDStatus } from '@/lib/led-status.ts';
 
-import { LedIndicator, LedPanel, type LedState } from '../led-indicator';
+import { LedIndicator, LedPanel, type LedPanelSize, type LedState } from '../led-indicator';
 
 type HostLeds = { pwr: boolean; hdd: boolean } | null;
 
 // The power and disk LEDs of the host's front panel, as the ATX header
 // reports them: green for power, a soft red for disk activity.
-export function HostLedStatus() {
+export function HostLedStatus({ size }: { size?: LedPanelSize }) {
   const { t } = useTranslation('translation', { keyPrefix: 'settings' });
   const [leds, setLeds] = useState<HostLeds>(null);
 
@@ -21,7 +21,7 @@ export function HostLedStatus() {
     t('keyboardLedStatus.indicatorLabel', { label, state: t(`keyboardLedStatus.${value}`) });
 
   return (
-    <LedPanel label={t('hostLedStatus.groupLabel')}>
+    <LedPanel label={t('hostLedStatus.groupLabel')} size={size}>
       <LedIndicator
         description={describe(t('hostLedStatus.powerLed'), state(leds?.pwr))}
         shortLabel={t('hostLedStatus.powerLedShort')}

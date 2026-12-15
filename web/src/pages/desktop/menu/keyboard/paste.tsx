@@ -23,7 +23,7 @@ export const Paste = () => {
   const [isReadingClipboard, setIsReadingClipboard] = useState(false);
   const [langue, setLangue] = useState(() => {
     const saved = storage.getPasteLayout();
-    return ['en', 'en-GB', 'de', 'fr', 'ru', 'es', 'ja'].includes(saved) ? saved : 'en';
+    return ['en', 'en-GB', 'de', 'fr', 'ru', 'es', 'it', 'ja'].includes(saved) ? saved : 'en';
   });
   const [speed, setSpeed] = useState(storage.getPasteSpeed);
   const [status, setStatus] = useState<InputStatus>('');
@@ -39,6 +39,7 @@ export const Paste = () => {
     { value: 'fr', label: t('keyboard.dropdownFrench') },
     { value: 'ru', label: t('keyboard.dropdownRussian') },
     { value: 'es', label: t('keyboard.dropdownSpanish') },
+    { value: 'it', label: t('keyboard.dropdownItalian') },
     { value: 'ja', label: t('keyboard.dropdownJapanese') }
   ];
 
@@ -106,6 +107,8 @@ export const Paste = () => {
     const isRussian = selectedLangue === 'ru';
     const isFrench = selectedLangue === 'fr';
     const isSpanish = selectedLangue === 'es';
+    const isGerman = selectedLangue === 'de';
+    const isItalian = selectedLangue === 'it';
     const isUK = selectedLangue === 'en-GB';
 
     for (const ch of value) {
@@ -129,15 +132,15 @@ export const Paste = () => {
       } else if (isUK) {
         if (code <= 0x7f || ch === '£' || ch === '¬' || ch === '€') continue;
         return false;
-      } else if (isFrench || isSpanish) {
-        // For French and Spanish, allow ASCII and Latin-1/Extended accented characters
-        // (é è ê ë á é í ó ú ñ Ñ ü Ü ¡ ¿ ° µ £ § ¨ etc.) and € (U+20AC)
+      } else if (isFrench || isSpanish || isGerman || isItalian) {
+        // ASCII, Latin-1/Extended accented characters (ä ö ü ß é è à ò ù ñ ¡ ¿ ° £ § etc.) and € (U+20AC).
+        // The server names any character the layout has no key for.
         if (code <= 0x7f) continue;
         if (code >= 0x00a0 && code <= 0x017e) continue;
         if (code === 0x20ac) continue;
         return false;
       } else {
-        // For English, German and Japanese, only allow ASCII
+        // For English and Japanese, only allow ASCII
         if (code <= 0x7f) continue;
         return false;
       }

@@ -25,6 +25,7 @@ import {
   keyboardArrowsOptions,
   keyboardControlPadOptions,
   keyboardOptions,
+  layoutForHost,
   modifierKeys,
   specialKeyMap
 } from './virtual-keys.ts';
@@ -34,6 +35,8 @@ const languages = [
   { value: 'en', label: 'English' },
   { value: 'fr', label: 'Français' },
   { value: 'de', label: 'Deutsch' },
+  { value: 'es', label: 'Español' },
+  { value: 'it', label: 'Italiano' },
   { value: 'ru', label: 'Русский' },
   { value: 'ko', label: '한국어' },
   { value: 'ja', label: '日本語' }
@@ -105,20 +108,12 @@ export const VirtualKeyboard = () => {
       ['de', 'qwertz'],
       ['fr', 'azerty'],
       ['ko', 'ko'],
-      ['ja', 'ja']
+      ['ja', 'ja'],
+      ['es', 'es'],
+      ['it', 'it']
     ]);
 
-    if (keyboardLanguage === 'en' && hostOs === 'mac') {
-      setKeyboardLayout('mac');
-      return;
-    }
-
-    if (layoutMap.has(keyboardLanguage)) {
-      setKeyboardLayout(layoutMap.get(keyboardLanguage)!);
-      return;
-    }
-
-    setKeyboardLayout('default');
+    setKeyboardLayout(layoutForHost(layoutMap.get(keyboardLanguage) ?? 'default', hostOs));
   }, [hostOs, keyboardLanguage]);
 
   // The host repeats held HID keys. Library timers can re-press a key after blur.
@@ -188,10 +183,9 @@ export const VirtualKeyboard = () => {
       return getKeycode(base);
     }
 
-    if (keyboardLanguage === 'ja' && key.endsWith('_ja')) {
-      const base = key.replace('_ja', '');
-      return getKeycode(base);
-    }
+    // The other layouts' keys are labels of their own key: KeyE_es is KeyE, IntlRo_ja is IntlRo.
+    const labelled = /^([A-Za-z0-9]+)_(ja|es|it)$/.exec(key);
+    if (labelled) return getKeycode(labelled[1]);
 
     const specialKey = specialKeyMap.get(key);
     if (specialKey) {

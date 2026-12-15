@@ -27,10 +27,12 @@ export const Ssh = () => {
     api
       .getSSHState()
       .then((rsp) => {
+        if (rsp.code !== 0) throw rsp;
         setIsEnabled(!!rsp.data?.enabled);
         setIsRescue(!!rsp.data?.rescue);
         setPasswordRequired(rsp.data?.passwordRequired !== false);
       })
+      .catch((err) => showRequestError(err, 'settings.system.ssh.failed'))
       .finally(() => setIsLoading(false));
   }, []);
 
@@ -57,8 +59,11 @@ export const Ssh = () => {
       const rsp = await api.enableSSH(values?.password);
       if (rsp.code !== 0) {
         showRequestError(rsp, 'settings.system.ssh.failed');
-        // The next attempt asks for a new password, should root have a default one again.
-        if (!values) setPasswordRequired(true);
+        // A service start error alone is no reason to replace the existing password.
+        if (!values) {
+          const state = await api.getSSHState();
+          if (state.code === 0) setPasswordRequired(state.data?.passwordRequired !== false);
+        }
         return;
       }
       setIsEnabled(true);

@@ -295,11 +295,9 @@ void add_device_settings_routes(http::Router &router)
 	router.add("POST", "/api/vm/ssh/enable", auth::guarded([](http::Request &req, http::Response &res) {
 		bool ok = true;
 		auto params = api::Params::bind(req);
-		std::optional<std::string> password, encoding;
-		if (params) {
-			password = params->string("password", ok);
-			encoding = params->string("passwordEncoding", ok);
-		}
+		if (!params) return api::err(res, -1, "invalid request");
+		auto password = params->string("password", ok);
+		auto encoding = params->string("passwordEncoding", ok);
 		if (!ok) return api::err(res, -1, "invalid request");
 		// No password keeps root's, unless it is still a default one.
 		if (!password || password->empty()) {

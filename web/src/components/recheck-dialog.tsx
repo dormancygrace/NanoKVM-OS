@@ -70,6 +70,7 @@ export const RecheckDialog = () => {
       open={open}
       title={t('recheck.title')}
       okText={t('recheck.confirm')}
+      cancelText={t('auth.cancel')}
       okButtonProps={{ disabled: !password || (totp && !otp), loading: busy }}
       onOk={() => void submit()}
       onCancel={() => finish(false)}

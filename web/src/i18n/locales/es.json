@@ -2974,5 +2974,14 @@
     "invalid": "Introduce solo claves públicas OpenSSH válidas (hasta 32 KiB); no subas claves privadas, certificados ni opciones de clave.",
     "failed": "No se pudieron importar las claves SSH.",
     "result": "Añadidas: {{added}}. Ya existentes: {{skipped}}."
+  },
+  "recheck": {
+    "title": "Confirme su contraseña",
+    "description": "Esta acción se ejecuta como root en el NanoKVM. Confirme su contraseña para continuar; no se volverá a pedir durante unos minutos.",
+    "password": "Contraseña",
+    "code": "Código de la aplicación de autenticación o código de recuperación",
+    "confirm": "Confirmar",
+    "failed": "No se pudo confirmar la contraseña.",
+    "declined": "El terminal necesita su contraseña. Recargue la página para volver a intentarlo."
   }
 }

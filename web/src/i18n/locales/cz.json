@@ -2974,5 +2974,14 @@
     "import": "Naimportovat klíče",
     "description": "Přidat klíče pro SSH přihlášení jako root. Existující klíče jsou zachovány.",
     "title": "SSH veřejné klíče"
+  },
+  "recheck": {
+    "title": "Potvrďte heslo",
+    "description": "Tato akce se na NanoKVM provádí jako root. Pokračujte potvrzením hesla; několik minut pak nebude znovu vyžadováno.",
+    "password": "Heslo",
+    "code": "Kód z ověřovací aplikace nebo záložní kód",
+    "confirm": "Potvrdit",
+    "failed": "Heslo se nepodařilo ověřit.",
+    "declined": "Terminál potřebuje vaše heslo. Načtěte stránku znovu a zkuste to znovu."
   }
 }

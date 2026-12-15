@@ -2972,5 +2972,14 @@
     "invalid": "请仅输入有效的 OpenSSH 公钥（最多 32 KiB）；不要上传私钥、证书或密钥选项。",
     "failed": "无法导入 SSH 密钥。",
     "result": "已添加：{{added}}。已存在：{{skipped}}。"
+  },
+  "recheck": {
+    "title": "确认密码",
+    "description": "此操作将在 NanoKVM 上以 root 身份执行。请确认密码以继续；几分钟内不会再次询问。",
+    "password": "密码",
+    "code": "身份验证器应用中的验证码或恢复码",
+    "confirm": "确认",
+    "failed": "无法确认密码。",
+    "declined": "终端需要您的密码。请刷新页面后重试。"
   }
 }

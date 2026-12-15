@@ -71,6 +71,11 @@ def validate_coverage(root, sources):
             if policy['mode'] != 'review' or not policy.get('baseline'):
                 raise ValueError('Floating channels need a review baseline: ' + source['name'])
     owners = [s['lock_entry'] for s in sources if 'lock_entry' in s]
+    for source in sources:
+        for name, repo in source.get('submodules', {}).items():
+            owners.append(name)
+            if lock.get(name, [])[1:2] != [f'https://github.com/{repo}.git']:
+                raise ValueError('Unexpected submodule repository: ' + name)
     missing += ['platform/sources.lock:' + n for n in sorted(pins - set(owners))]
     if len(owners) != len(set(owners)) or set(owners) - pins:
         raise ValueError('Duplicate or stale source-lock coverage')

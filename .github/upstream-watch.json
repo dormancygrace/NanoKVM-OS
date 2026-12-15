@@ -234,55 +234,12 @@
       "pull_request": {
         "id": "libdatachannel",
         "mode": "git-pin"
-      }
-    },
-    {
-      "name": "libjuice",
-      "path": "platform/sources.lock",
-      "pattern": "^libjuice\\s+\\S+\\s+([0-9a-f]{40})",
-      "kind": "github-release-commit",
-      "repo": "paullouisageneau/libjuice",
-      "lock_entry": "libjuice",
-      "pull_request": {
-        "id": "libjuice",
-        "mode": "git-pin"
-      }
-    },
-    {
-      "name": "libsrtp",
-      "path": "platform/sources.lock",
-      "pattern": "^libsrtp\\s+\\S+\\s+([0-9a-f]{40})",
-      "kind": "github-release-commit",
-      "repo": "cisco/libsrtp",
-      "lock_entry": "libsrtp",
-      "cadence": "quarterly",
-      "pull_request": {
-        "id": "libsrtp",
-        "mode": "git-pin"
-      }
-    },
-    {
-      "name": "usrsctp (libdatachannel fork)",
-      "path": "platform/sources.lock",
-      "pattern": "^usrsctp\\s+\\S+\\s+([0-9a-f]{40})",
-      "kind": "github-commit",
-      "repo": "paullouisageneau/usrsctp",
-      "branch": null,
-      "lock_entry": "usrsctp",
-      "cadence": "quarterly",
-      "report_only": "No tagged versions in the tracked repository"
-    },
-    {
-      "name": "plog",
-      "path": "platform/sources.lock",
-      "pattern": "^plog\\s+\\S+\\s+([0-9a-f]{40})",
-      "kind": "github-release-commit",
-      "repo": "SergiusTheBest/plog",
-      "lock_entry": "plog",
-      "cadence": "quarterly",
-      "pull_request": {
-        "id": "plog",
-        "mode": "git-pin"
+      },
+      "submodules": {
+        "libjuice": "paullouisageneau/libjuice",
+        "libsrtp": "cisco/libsrtp",
+        "usrsctp": "paullouisageneau/usrsctp",
+        "plog": "SergiusTheBest/plog"
       }
     },
     {

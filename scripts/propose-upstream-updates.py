@@ -99,6 +99,29 @@ def git_paths(repo, commit, paths):
     return output
 
 
+def pin_submodules(source, commit, lock):
+    """Resolve the release's gitlinks and verify each tree in its expected repository."""
+    evidence = {}
+    for name, repo in source['submodules'].items():
+        url = f'https://github.com/{repo}.git'
+        path = f'deps/{name}'
+        link = upstream.github(f"repos/{source['repo']}/contents/{path}?ref={commit}")
+        if (link.get('type') not in ('submodule', 'file') or link.get('path') != path
+                or link.get('submodule_git_url') != url):
+            raise ValueError('Unexpected release submodule: ' + path)
+        sha = link['sha']
+        tree = git_paths(repo, sha, ['.'])['.']
+        pattern = (r'^(' + re.escape(name) + r'[ \t]+' + re.escape(url)
+                   + r'[ \t]+)([0-9a-f]{40})([ \t]+\.=)[0-9a-f]{40}$')
+        matches = re.findall(pattern, lock, re.MULTILINE)
+        if len(matches) != 1:
+            raise ValueError('Expected one locked submodule: ' + name)
+        lock = re.sub(pattern, lambda m: m[1] + sha + m[3] + tree,
+                      lock, flags=re.MULTILINE)
+        evidence[name] = dict(previous=matches[0][1], commit=sha, tree=tree)
+    return lock, evidence
+
+
 def git_target(source, result):
     if source['kind'] == 'github-commit':
         return result['latest']
@@ -255,6 +278,8 @@ def pin_changes(source, result, root=ROOT):
         evidence = dict(archive=url, sha256=checksum)
     files[lock_path] = re.sub(r'^' + re.escape(name) + r'[ \t]+.+$', lambda _: replacement,
                               original, flags=re.MULTILINE)
+    if source.get('submodules'):
+        files[lock_path], evidence['submodules'] = pin_submodules(source, evidence['commit'], files[lock_path])
     if name == 'opensbi':
         files[lock_path] = re.sub(r'^# Official stable release .*$', '# OpenSBI candidate; qualification is tracked in the draft PR.',
                                   files[lock_path], flags=re.MULTILINE)
@@ -304,6 +329,11 @@ def proposal(source, result, root=ROOT):
 [Upstream release / comparison]({result['link']})
 
 """
+    if evidence.get('submodules'):
+        body += 'Submodule | Current | Release pin\n---|---|---\n'
+        for name, pin in evidence['submodules'].items():
+            body += f"{name} | `{pin['previous'][:12]}` | `{pin['commit'][:12]}`\n"
+        body += '\n'
     if record['pin_files_updated']:
         body += 'This draft updates source pins and records verified archive bytes or selected Git object IDs. Related local patches and build outputs still require qualification.\n\n'
     else:

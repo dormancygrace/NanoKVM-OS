@@ -53,10 +53,9 @@ history produces a review notification without rewriting pins. Branch-tip
 commits and prereleases do not qualify as release updates.
 
 **Quarterly checks** run at 05:41 UTC on January 1, April 1, July 1 and October 1.
-They cover commits for multipart-parser-c, tinyalsa and the usrsctp fork, plus stable libsrtp and plog releases.
+They cover commits for multipart-parser-c and tinyalsa.
 Manual runs default to all sources. Use `--cadence daily` or `--cadence quarterly`
-to preview a group. The usrsctp fork and multipart-parser-c have no version
-tags. Their commit checks remain report-only.
+to preview a group. The untagged multipart-parser-c source stays report-only.
 
 Errors fail the workflow and remain explicit in the report. The report job has no write permissions. GitHub tag listing is paginated; exceeding its bounded scan is an error rather than an incomplete claim of the latest version. Pinned-ahead results never trigger a downgrade.
 
@@ -83,7 +82,7 @@ The scheduled workflow starts on `main` at 05:23 UTC. The report and proposal jo
 | json-c, miniz, inih, Opus, Transmission, tinyalsa, wireless-regdb, BusyBox devmem | Update source commits or archive URLs and SHA-256, plus companion metadata and archive/extraction paths where applicable. |
 | Node.js, pnpm, Alpine minirootfs | Update archive pins; Node stays in the selected major and minirootfs in the selected Alpine branch. |
 | libwebsockets, glaze, rapidyaml, libjpeg-turbo, libspng, live555, CUPS | Update the source URL and SHA-256. Check the local patches, including the USB printer changes for CUPS. |
-| libdatachannel, libjuice, libsrtp, plog | Pin the exact commit and tree of the stable release compared by the watcher. Check WebRTC patches and compatibility across these libraries. Divergence produces a review notification. |
+| libdatachannel with libjuice, libsrtp, usrsctp and plog | One daily check and one draft per stable libdatachannel release. Resolve all four gitlinks at that release commit and verify their repositories and trees. A missing or unexpected submodule produces a review notification with no partial changes. Check the local WebRTC patches before merging. |
 | curl, musl | Request review of the build-time curl pin against Alpine’s runtime libcurl, or of musl against Alpine patches, ABI and toolchain requirements. |
 | OCR converter image, MCP specification, Windows sensor .NET LTS | Request review before changing the toolchain or protocol. |
 | PawnIO, acme.sh, iPXE, netboot.xyz, PyYAML, NumPy | Notify on changes from the recorded channel baseline. Keep floating inputs and the NumPy ABI constraint intact. |

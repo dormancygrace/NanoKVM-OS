@@ -378,9 +378,12 @@ set_source_files_properties(${SPNG_SRC}/spng.c PROPERTIES COMPILE_OPTIONS "-w;${
 
 target_compile_options(NanoKVM-Server PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
 target_compile_definitions(NanoKVM-Server PRIVATE RTC_STATIC)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+  set(nk_runtime_flags -static-libstdc++ -static-libgcc)
+endif()
 # The C++ runtime of our GCC is newer than the one Alpine installs: link it into the server, and keep its symbols
 # to the server, so that libkvm (C++ too) keeps the system's runtime. libkvm is found next to the server.
-target_link_options(NanoKVM-Server PRIVATE -static-libstdc++ -static-libgcc -Wl,--exclude-libs,ALL
+target_link_options(NanoKVM-Server PRIVATE ${nk_runtime_flags} -Wl,--exclude-libs,ALL
   "-Wl,-rpath,\$ORIGIN/dl_lib" -Wl,--enable-new-dtags -Wl,-rpath-link,${KVM_LIB_DIR}
   -Wl,--version-script,${CMAKE_CURRENT_SOURCE_DIR}/exports.map
   # libcurl's own dependencies (nghttp2, brotli, ...) are the image's; the build has only libcurl itself.
@@ -408,14 +411,14 @@ target_link_libraries(NanoKVM-Server PRIVATE
 add_executable(nkos-apply-updates tools/nkos-apply-updates.cpp)
 target_include_directories(nkos-apply-updates PRIVATE src ${GLAZE_ROOT}/include)
 target_compile_options(nkos-apply-updates PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
-target_link_options(nkos-apply-updates PRIVATE -static-libstdc++ -static-libgcc)
+target_link_options(nkos-apply-updates PRIVATE ${nk_runtime_flags})
 
 # nkos-usb-internet: USB internet sharing for S30usbnet and its watcher (no libkvm, no lws).
 add_executable(nkos-usb-internet tools/nkos-usb-internet.cpp src/usb/usbinternet.cpp
   src/usb/gotext.cpp src/config/yaml.cpp src/common/fs.cpp src/common/oserr.cpp src/common/process.cpp src/common/text.cpp)
 target_include_directories(nkos-usb-internet PRIVATE src ${CMAKE_BINARY_DIR}/third_party ${GLAZE_ROOT}/include)
 target_compile_options(nkos-usb-internet PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
-target_link_options(nkos-usb-internet PRIVATE -static-libstdc++ -static-libgcc)
+target_link_options(nkos-usb-internet PRIVATE ${nk_runtime_flags})
 
 # nkos-update: the detached package worker and early-boot settings recovery (server/cmd/nkos-update), on the
 # server's osupdate and recovery code.
@@ -442,7 +445,7 @@ add_executable(nkos-update
 )
 target_include_directories(nkos-update PRIVATE src ${GLAZE_ROOT}/include ${CMAKE_BINARY_DIR}/third_party ${OPENSSL_ROOT}/include)
 target_compile_options(nkos-update PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
-target_link_options(nkos-update PRIVATE -static-libstdc++ -static-libgcc)
+target_link_options(nkos-update PRIVATE ${nk_runtime_flags})
 target_link_libraries(nkos-update PRIVATE ${OPENSSL_ROOT}/libcrypto.so pthread)
 # nkos-torrent: one BitTorrent download of an image (src/storage/torrent.cpp runs it), on libtransmission and its
 # bundled libraries, our OpenSSL and the image's libcurl. A process of its own: low priority, and a torrent that
@@ -450,7 +453,7 @@ target_link_libraries(nkos-update PRIVATE ${OPENSSL_ROOT}/libcrypto.so pthread)
 add_executable(nkos-torrent tools/nkos-torrent.cpp)
 target_include_directories(nkos-torrent PRIVATE ${TRANSMISSION_ROOT}/include ${TRANSMISSION_SRC} ${OPENSSL_ROOT}/include)
 target_compile_options(nkos-torrent PRIVATE ${TORRENT_OPT} -Wall -Wextra -Wno-missing-field-initializers)
-target_link_options(nkos-torrent PRIVATE ${TORRENT_OPT} -static-libstdc++ -static-libgcc -Wl,--allow-shlib-undefined)
+target_link_options(nkos-torrent PRIVATE ${TORRENT_OPT} ${nk_runtime_flags} -Wl,--allow-shlib-undefined)
 file(GLOB TRANSMISSION_LIBS ${TRANSMISSION_ROOT}/lib/*.a)
 list(REMOVE_ITEM TRANSMISSION_LIBS ${TRANSMISSION_ROOT}/lib/libtransmission.a)
 target_link_libraries(nkos-torrent PRIVATE ${TRANSMISSION_ROOT}/lib/libtransmission.a
@@ -469,7 +472,7 @@ if(NKOS_PGO_SEED)
     ${TRANSMISSION_ROOT}.build/third-party/libevent.bld/pfx/include ${OPENSSL_ROOT}/include)
   target_compile_definitions(nkos-pgo-seed PRIVATE FMT_HEADER_ONLY)
   target_compile_options(nkos-pgo-seed PRIVATE -Os -w)
-  target_link_options(nkos-pgo-seed PRIVATE -Os -static-libstdc++ -static-libgcc -Wl,--allow-shlib-undefined)
+  target_link_options(nkos-pgo-seed PRIVATE -Os ${nk_runtime_flags} -Wl,--allow-shlib-undefined)
   target_link_libraries(nkos-pgo-seed PRIVATE ${TRANSMISSION_ROOT}/lib/libtransmission.a
     -Wl,--start-group ${TRANSMISSION_LIBS} -Wl,--end-group
     ${CURL_LIB} ${OPENSSL_ROOT}/libssl.so ${OPENSSL_ROOT}/libcrypto.so pthread)

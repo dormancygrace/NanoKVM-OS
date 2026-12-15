@@ -2,11 +2,17 @@
 # udhcpc6 event script of nanokvm-dhcpv6: the leased address and its DNS
 # servers. busybox passes interface, ipv6 (the address), lease (seconds), dns
 # and search. Only this address is ever removed: SLAAC and link-local
-# addresses of the interface stay.
+# addresses of the interface stay, and so does its additional address from
+# S02ipv6 when a lease gives the same one.
 set -u
 : "${NANOKVM_DHCPV6_RUN:=/run}"
+: "${NANOKVM_IPV6_RUN:=$NANOKVM_DHCPV6_RUN}"
 interface=${interface:?Missing interface}
+# The lease: its address as /128 and its end, in seconds of uptime (a clock
+# step, as chrony makes, does not move it) or forever.
 record="$NANOKVM_DHCPV6_RUN/udhcpc6.$interface.addr"
+extra_record="$NANOKVM_IPV6_RUN/ipv6-extra.$interface"
+lock_file="$NANOKVM_IPV6_RUN/ipv6.$interface.lock"
 key="nkos.dhcpv6.$interface"
 # The DNS page decides whether DHCP may set the name servers (99-nanokvm-dns).
 MODE=/etc/kvm/network/dns.mode
@@ -17,11 +23,68 @@ BOOT=/boot/resolv.conf
 address_literal() { case "$1" in "" | *[!0-9A-Fa-f:.]*) return 1 ;; esac; }
 domain_name() { case "$1" in "" | -* | *[!A-Za-z0-9.-]*) return 1 ;; esac; }
 
-drop() {
-    if [ -f "$record" ]; then
-        ip -6 addr del "$(cat "$record")" dev "$interface" 2>/dev/null || true
-        rm -f "$record"
+# An IPv6 address (a prefix length is dropped) written out in full, lower
+# case, so that two spellings of one address compare equal: busybox writes
+# DHCPv6 leases uncompressed, the server's settings are compressed.
+ip6_full() {
+    printf '%s\n' "${1%/*}" | awk '{
+        s = tolower($0); i = index(s, "::")
+        if (i) { head = substr(s, 1, i - 1); tail = substr(s, i + 2) } else { head = s; tail = "" }
+        nh = head == "" ? 0 : split(head, h, ":"); nt = tail == "" ? 0 : split(tail, t, ":")
+        out = ""
+        for (k = 1; k <= nh; k++) out = out pad(h[k]) ":"
+        for (k = 0; k < (i ? 8 - nh - nt : 0); k++) out = out "0000:"
+        for (k = 1; k <= nt; k++) out = out pad(t[k]) ":"
+        print substr(out, 1, length(out) - 1)
+    }
+    function pad(g) { while (length(g) < 4) g = "0" g; return g }'
+}
+
+# Whether ADDR is the interface's additional address from S02ipv6, present or
+# not: that address is S02ipv6's to set and to remove, a lease of it only
+# keeps its record (S02ipv6 gives the address back to the lease when it goes).
+additional() {
+    [ -f "$extra_record" ] || return 1
+    read -r extra < "$extra_record" || return 1
+    [ -n "$extra" ] && [ "$(ip6_full "$extra")" = "$(ip6_full "$1")" ]
+}
+
+# The address of the recorded lease, empty without one.
+recorded() {
+    old=''
+    if [ -f "$record" ]; then read -r old _ < "$record" || true; fi
+}
+
+# Takes the recorded lease off, but not an address that is the additional one.
+drop_address() {
+    recorded
+    if [ -n "$old" ]; then
+        additional "$old" || ip -6 addr del "$old" dev "$interface" 2>/dev/null || true
     fi
+    rm -f "$record"
+}
+
+# The lock S02ipv6 keeps over the interface's extra address and lease (see
+# there), waited for at most 10 seconds.
+lock() {
+    command exec 9> "$lock_file" || return 1
+    lock_tries=0
+    until flock -n 9; do
+        lock_tries=$((lock_tries + 1))
+        if [ "$lock_tries" -ge 100 ]; then
+            command exec 9>&-
+            return 1
+        fi
+        sleep 0.1
+    done
+}
+unlock() { command exec 9>&-; }
+
+# The lease is over: its address goes even if the lock could not be taken.
+drop() {
+    lock && locked=1 || locked=0
+    drop_address
+    if [ "$locked" = 1 ]; then unlock; fi
     resolvconf -d "$key" -f 2>/dev/null || true
 }
 
@@ -48,12 +111,39 @@ case "${1:-}" in
     bound|renew)
         address_literal "${ipv6:-}" || exit 0
         address="$ipv6/128"
-        if [ -f "$record" ] && [ "$(cat "$record")" != "$address" ]; then
-            ip -6 addr del "$(cat "$record")" dev "$interface" 2>/dev/null || true
-        fi
         lifetime=${lease:-forever}
-        ip -6 addr replace "$address" dev "$interface" valid_lft "$lifetime" preferred_lft "$lifetime" || exit 1
-        echo "$address" > "$record"
+        case "$lifetime" in
+            forever) end=forever ;;
+            '' | *[!0-9]*) exit 1 ;;
+            *) end=$(($(cut -d . -f 1 /proc/uptime) + lifetime)) ;;
+        esac
+        # The lease's address and record change together, never between
+        # S02ipv6's look at the lease and its use of it.
+        lock || exit 1
+        # The record is written whole before anything changes and put in
+        # place by a rename, which needs no space: with a full /run the
+        # event fails and leaves the lease as it was recorded.
+        if ! printf '%s %s\n' "$address" "$end" > "$record.new" 2>/dev/null ||
+            [ "$(cat "$record.new" 2>/dev/null)" != "$address $end" ]; then
+            rm -f "$record.new"
+            unlock
+            exit 1
+        fi
+        recorded
+        if [ -n "$old" ] && [ "$old" != "$address" ]; then drop_address; fi
+        if ! additional "$ipv6"; then
+            if ! ip -6 addr replace "$address" dev "$interface" valid_lft "$lifetime" preferred_lft "$lifetime"; then
+                rm -f "$record.new"
+                unlock
+                exit 1
+            fi
+        fi
+        if ! mv -f "$record.new" "$record"; then
+            rm -f "$record.new"
+            unlock
+            exit 1
+        fi
+        unlock
         name_servers
         ;;
     deconfig|leasefail|nak)

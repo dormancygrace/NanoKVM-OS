@@ -1,0 +1,21 @@
+source "$(dirname "$0")/env"
+cd "$B/musl-1.2.6"
+export CC="$C/bin/clang --target=$A --sysroot=$R -fuse-ld=lld -Qunused-arguments" AR="$T/bin/llvm-ar" RANLIB="$T/bin/llvm-ranlib"
+export CFLAGS="$LF -ffile-prefix-map=$B/musl-1.2.6=musl"
+export LDFLAGS="-fuse-ld=lld -Wl,-soname,libc.musl-riscv64.so.1"
+export LIBCC=$R/usr/lib/libclang_rt.builtins.a
+./configure --host="$A" --prefix=/usr --disable-wrapper
+make -j"$jobs" DESTDIR="$R" install-headers
+cd "$B"
+unset CC AR RANLIB CFLAGS LDFLAGS LIBCC
+cmake -G Ninja -DCMAKE_LINKER="$T/bin/ld.lld" -S "$S/compiler-rt/lib/builtins" -B "$B/crt" \
+ -DCMAKE_BUILD_TYPE=Release -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=riscv64 \
+ -DCMAKE_C_COMPILER="$C/bin/clang" -DCMAKE_CXX_COMPILER="$C/bin/clang++" -DCMAKE_ASM_COMPILER="$C/bin/clang" \
+ -DCMAKE_C_COMPILER_TARGET="$A" -DCMAKE_CXX_COMPILER_TARGET="$A" -DCMAKE_ASM_COMPILER_TARGET="$A" \
+ -DCMAKE_AR="$T/bin/llvm-ar" -DCMAKE_RANLIB="$T/bin/llvm-ranlib" -DCMAKE_NM="$T/bin/llvm-nm" \
+ -DCMAKE_C_FLAGS="$LF" -DCMAKE_CXX_FLAGS="$LF" -DCMAKE_ASM_FLAGS="$LF" \
+ -DCMAKE_SYSROOT="$R" -DCMAKE_INSTALL_PREFIX="$R/usr" -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
+ -DLLVM_CMAKE_DIR="$T/lib/cmake/llvm" -DLLVM_DIR="$T/lib/cmake/llvm" -DLLVM_ENABLE_PER_TARGET_RUNTIME_DIR=ON \
+ -DCOMPILER_RT_DEFAULT_TARGET_ONLY=ON -DCOMPILER_RT_BUILD_CRT=ON
+cmake --build "$B/crt"
+find "$B/crt" -type f \( -name 'libclang*' -o -name 'clang_rt*.o' \)

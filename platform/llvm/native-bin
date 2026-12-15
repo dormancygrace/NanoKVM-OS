@@ -1,0 +1,9 @@
+source "$(dirname "$0")/env"
+cd "$B"
+tar -C "$W" -cf - firmware/sources.json scripts/{build-hdmi-light,build-capture,build-mmf,build-mpi-bin,nanokvm_mmf_link}.py |tar -xf - -C src
+patch --fuzz=0 -s -p1 -d src <"$D/native.patch"
+export C906_ROOT=$K LLVM_ROOT=$T NANOKVM_LLVM_SDK=$B NANOKVM_CLANG_CC=$B/bb-clang NANOKVM_HOST_PATH=$PATH JOBS=$jobs
+export NANOKVM_MPI_SOURCE=$B/cvi-mpi NANOKVM_SENSOR_SOURCE=$B/sensors NANOKVM_INIH_SOURCE=$B/inih NANOKVM_OSDRV_SOURCE=$B/osdrv NANOKVM_KERNEL_SOURCE=$B/linux-7.3.8
+export NANOKVM_MPI_THIRDPARTY_OUTPUT=$B/binlibs NANOKVM_JSON_C_SOURCE=$B/json-c NANOKVM_MINIZ_SOURCE=$B/miniz NANOKVM_HDMI_LIGHT_OUTPUT=$B/media
+python3 -B src/scripts/build-mpi-bin.py
+python3 -B src/scripts/build-hdmi-light.py

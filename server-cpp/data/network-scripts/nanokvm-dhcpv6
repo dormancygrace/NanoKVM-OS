@@ -15,6 +15,49 @@ iface=${2:?Missing interface}
 pid="$NANOKVM_DHCPV6_RUN/udhcpc6.$iface.pid"
 record="$NANOKVM_DHCPV6_RUN/udhcpc6.$iface.addr"
 started="$NANOKVM_DHCPV6_RUN/udhcpc6.$iface.started"
+lock_file="${NANOKVM_IPV6_RUN:-$NANOKVM_DHCPV6_RUN}/ipv6.$iface.lock"
+
+# An IPv6 address (a prefix length is dropped) written out in full, lower
+# case, so that two spellings of one address compare equal: busybox writes
+# DHCPv6 leases uncompressed, the server's settings are compressed.
+ip6_full() {
+    printf '%s\n' "${1%/*}" | awk '{
+        s = tolower($0); i = index(s, "::")
+        if (i) { head = substr(s, 1, i - 1); tail = substr(s, i + 2) } else { head = s; tail = "" }
+        nh = head == "" ? 0 : split(head, h, ":"); nt = tail == "" ? 0 : split(tail, t, ":")
+        out = ""
+        for (k = 1; k <= nh; k++) out = out pad(h[k]) ":"
+        for (k = 0; k < (i ? 8 - nh - nt : 0); k++) out = out "0000:"
+        for (k = 1; k <= nt; k++) out = out pad(t[k]) ":"
+        print substr(out, 1, length(out) - 1)
+    }
+    function pad(g) { while (length(g) < 4) g = "0" g; return g }'
+}
+
+# The interface's additional address from S02ipv6 is S02ipv6's to remove,
+# also when a lease of the same address is recorded.
+additional() {
+    extra_record="${NANOKVM_IPV6_RUN:-$NANOKVM_DHCPV6_RUN}/ipv6-extra.$iface"
+    [ -f "$extra_record" ] || return 1
+    read -r extra < "$extra_record" || return 1
+    [ -n "$extra" ] && [ "$(ip6_full "$extra")" = "$(ip6_full "$1")" ]
+}
+
+# The lock S02ipv6 keeps over the interface's extra address and lease (see
+# there), waited for at most 10 seconds.
+lock() {
+    command exec 9> "$lock_file" || return 1
+    lock_tries=0
+    until flock -n 9; do
+        lock_tries=$((lock_tries + 1))
+        if [ "$lock_tries" -ge 100 ]; then
+            command exec 9>&-
+            return 1
+        fi
+        sleep 0.1
+    done
+}
+unlock() { command exec 9>&-; }
 
 running() {
     [ -f "$pid" ] && kill -0 "$(cat "$pid")" 2>/dev/null
@@ -40,11 +83,18 @@ case "$action" in
         if running; then kill "$(cat "$pid")" 2>/dev/null || true; fi
         rm -f "$pid"
         # The event script records the address; remove it here instead of
-        # relying on the client to deconfigure when it is stopped.
-        if [ -f "$record" ]; then
-            ip -6 addr del "$(cat "$record")" dev "$iface" 2>/dev/null || true
-            rm -f "$record"
+        # relying on the client to deconfigure when it is stopped. Taken after
+        # the client is told to stop, whose last event may hold it; the
+        # address goes even if it could not be taken.
+        lock && locked=1 || locked=0
+        # The record: the address and the lease's end.
+        leased=''
+        if [ -f "$record" ]; then read -r leased _ < "$record" || true; fi
+        if [ -n "$leased" ]; then
+            additional "$leased" || ip -6 addr del "$leased" dev "$iface" 2>/dev/null || true
         fi
+        rm -f "$record"
+        if [ "$locked" = 1 ]; then unlock; fi
         if resolvconf -d "nkos.dhcpv6.$iface" -f 2>/dev/null; then
             rm -f "$started"
         fi

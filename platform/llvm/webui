@@ -1,0 +1,3 @@
+source "$(dirname "$0")/base"
+firmware
+web

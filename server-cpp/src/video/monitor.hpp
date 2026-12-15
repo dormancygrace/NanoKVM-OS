@@ -28,6 +28,7 @@ bool high_refresh_supported();  // the full profile set (above 1080p60, QHD, UHD
 bool requires_power_cycle();    // a new EDID takes effect only after a power cycle (Cube, Lite)
 bool power_cycle_pending();
 bool refresh_follows_stream();
+bool refresh_write_needed(int fps);
 
 inline constexpr std::uint16_t portrait_hd = edid::portrait_hd, portrait_default = edid::portrait_default,
                                portrait_max = edid::portrait_max;

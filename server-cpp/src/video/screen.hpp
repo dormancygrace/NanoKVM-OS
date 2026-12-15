@@ -13,7 +13,7 @@ namespace nkos::video {
 
 struct Screen {
 	std::uint16_t width = 0, height = 0;  // the stream limit; 0x0 is the input size
-	int fps = 90;
+	int fps = 60;
 	std::uint16_t quality = 80;           // MJPEG quality 1..100
 	std::uint16_t bitrate = 20000;        // H.26x kbit/s
 	std::uint16_t mjpeg_chroma = 422;

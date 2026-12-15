@@ -12,7 +12,7 @@ namespace nkos {
 
 using WallClock = std::chrono::system_clock;
 
-inline std::string rfc3339nano(WallClock::time_point t, bool utc = false)
+inline std::string rfc3339nano(std::chrono::sys_time<std::chrono::nanoseconds> t, bool utc = false)
 {
 	if (t == WallClock::time_point{}) return "0001-01-01T00:00:00Z";
 	auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(t.time_since_epoch()).count();

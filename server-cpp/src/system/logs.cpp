@@ -170,12 +170,16 @@ struct Cached {
 
 class Archive;
 
-struct {
+struct Collector {
+	Collector();
+	~Collector();
 	std::mutex mutex;
 	std::map<std::string, Cached> cache;
 	std::deque<Clock::time_point> misses;
 	std::unique_ptr<Archive> archive;
-} collector;
+};
+
+extern Collector collector;
 
 struct Read {
 	std::optional<std::string> data;
@@ -611,6 +615,10 @@ public:
 		return s;
 	}
 };
+
+Collector::Collector() = default;
+Collector::~Collector() = default;
+Collector collector;
 
 std::optional<Snapshot> archive_read(const std::string &slot, const std::string &source)
 {

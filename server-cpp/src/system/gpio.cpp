@@ -3,6 +3,7 @@
 #include "common/log.hpp"
 #include "common/loop.hpp"
 
+#include <algorithm>
 #include <linux/gpio.h>
 
 #include <atomic>

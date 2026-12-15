@@ -1,0 +1,11 @@
+source "$(dirname "$0")/base"
+# Verify the shared cache without downloading or replacing files in it.
+while read -r name url pin specs; do
+    case $name in ''|'#'*) continue ;; esac
+    if [[ $url == *.git ]]; then
+        check_git_archive "$name"
+    else
+        echo "$pin  $dl/${url##*/}" | sha256sum -c --quiet
+    fi
+    echo "$name verified"
+done <"$here/sources.lock"

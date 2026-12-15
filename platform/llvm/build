@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Build a local LLVM image from the pinned inputs. Release signing is intentionally separate.
+source "$(dirname "$0")/env"
+[[ $B != *" "* && $B != "$W" && ! -e $B ]] || { echo 'Use a new output directory without spaces' >&2; exit 2; }
+[[ $("$T/bin/llvm-config" --version) = 23.1.7 ]]
+"$K/bin/clang" --version | grep 'clang version 23.1.7'
+"$K/bin/ld.lld" --version | grep 'LLD 23.1.7'
+mkdir -p "$B"/{tmp,boardbuild}
+ln -s "$dl" "$B/boardbuild/downloads"
+touch "$B/boardbuild/.llvm-build"
+steps=(inputs prepare headers bootstrap libc runtimes compat busybox f2fs linux
+       bootloaders fit little system native-prepare mpi native-bin modules
+       tls zlib blkid hostfs webui utils extras tpu server ipp assemble)
+bash "$D/stage" "${steps[@]}"
+bash "$D/finish" "${steps[@]}"

@@ -1,0 +1,11 @@
+source "$(dirname "$0")/base"
+cd "$B"
+if ! test -d zlib-ng;then
+ unpack_git zlib-ng . "$B/zlib-ng"
+ apply_patches "$B/zlib-ng" "$here/zlib-ng"
+fi
+cmake -S zlib-ng -B zlib-ng/build -G Ninja -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=riscv64 -DCMAKE_C_COMPILER="$B/bb-clang" -DCMAKE_AR="$T/bin/llvm-ar" -DCMAKE_RANLIB="$T/bin/llvm-ranlib" -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS_RELEASE="-O2 -DNDEBUG" -DZLIB_COMPAT=ON -DWITH_RVV=OFF -DWITH_RISCV_ZBC=OFF -DWITH_RUNTIME_CPU_DETECTION=OFF -DWITH_GTEST=OFF -DBUILD_TESTING=OFF
+cmake --build zlib-ng/build -j8
+llvm-readelf --dyn-syms -W zlib-ng/build/libz.so |awk '$7 != "UND" && $5 != "LOCAL" && $8 ~ /@/ {print $8}'|sed 's/@@/@/'|sort -u >zsymbols
+comm -23 "$repo/firmware/alpine/packages/nanokvm-zlib/zlib-1.3.2.symbols" zsymbols >zmissing
+test ! -s zmissing

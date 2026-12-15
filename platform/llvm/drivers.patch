@@ -1,0 +1,236 @@
+--- a/rtl8733bs/core/rtw_debug.c
++++ b/rtl8733bs/core/rtw_debug.c
+@@ -7175,7 +7175,7 @@
+ 	char tmp[16];
+ 	u8	mac_addr[NUM_STA][ETH_ALEN];
+ 	u8 bc_addr[ETH_ALEN] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
+-	u32 key_type;
++	u32 key_type = ~0U;
+ 	u8 index;
+ 
+ 
+--- a/rtl8733bs/core/rtw_mlme_ext.c
++++ b/rtl8733bs/core/rtw_mlme_ext.c
+@@ -15482,7 +15482,7 @@
+ 
+ #ifdef CONFIG_SCAN_BACKOP
+ 	case SCAN_BACKING_OP: {
+-		u8 back_ch, back_bw, back_ch_offset;
++		u8 back_ch = pmlmeext->cur_channel, back_bw = pmlmeext->cur_bwmode, back_ch_offset = pmlmeext->cur_ch_offset;
+ 		u8 need_ch_setting_union = _TRUE;
+ 
+ #ifdef CONFIG_MCC_MODE
+--- a/rtl8733bs/hal/hal_dm.c
++++ b/rtl8733bs/hal/hal_dm.c
+@@ -639,7 +639,7 @@
+ 		return;
+ 	}
+ 
+-	if ((pregpriv->wifi_spec == 1)) { /* || (pmlmeinfo->HT_enable == 0)) */
++	if (pregpriv->wifi_spec == 1) { /* || (pmlmeinfo->HT_enable == 0)) */
+ 		precvpriv->is_any_non_be_pkts = _FALSE;
+ 		return;
+ 	}
+--- a/rtl8733bs/hal/hal_halmac.c
++++ b/rtl8733bs/hal/hal_halmac.c
+@@ -3123,7 +3123,7 @@
+ 	case HALMAC_RET_NO_DLFW:
+ 		RTW_WARN("%s: halmac_send_general_info() fail because fw not dl!\n",
+ 			 __FUNCTION__);
+-		/* fall through */
++		fallthrough;
+ 	default:
+ 		return -1;
+ 	}
+--- a/rtl8733bs/hal/hal_mp.c
++++ b/rtl8733bs/hal/hal_mp.c
+@@ -180,7 +180,7 @@
+ 	} else if (IS_HARDWARE_TYPE_8723D(Adapter)) {
+ 		/* 2.4G CCK TX DFIR */
+ 		/* 2016.01.20 Suggest from RS BB mingzhi*/
+-		if ((u1Channel == 14)) {
++		if (u1Channel == 14) {
+ 			phy_set_bb_reg(Adapter, rCCK0_TxFilter2, bMaskDWord, 0x0000B81C);
+ 			phy_set_bb_reg(Adapter, rCCK0_DebugPort, bMaskDWord, 0x00000000);
+ 			phy_set_bb_reg(Adapter, 0xAAC, bMaskDWord, 0x00003667);
+--- a/rtl8733bs/include/rtw_mlme_ext.h
++++ b/rtl8733bs/include/rtw_mlme_ext.h
+@@ -274,7 +274,7 @@
+ #if defined(CONFIG_ATMEL_RC_PATCH)
+ 	#define RTW_SCAN_NUM_OF_CH 2
+ 	#define RTW_BACK_OP_CH_MS 200
+-#elseif defined(CONFIG_CUSTOMER_EZVIZ_CHIME2)
++#elif defined(CONFIG_CUSTOMER_EZVIZ_CHIME2)
+ 	#define RTW_SCAN_NUM_OF_CH 1
+ 	#define RTW_BACK_OP_CH_MS 200
+ #else
+--- a/rtl8733bs/os_dep/linux/ioctl_mp.c
++++ b/rtl8733bs/os_dep/linux/ioctl_mp.c
+@@ -3261,7 +3261,7 @@
+ 		/* tmp[0],[1],[2] */
+ 		/* txdata,00e04c871200........... */
+ 		if (strcmp(tmp[0], "txdata") == 0) {
+-			if ((tmp[1] == NULL)) {
++			if (tmp[1] == NULL) {
+ 				err = -EINVAL;
+ 				goto exit;
+ 			}
+--- a/sources/osdrv/interdrv/cvi_vc_drv/jpeg/jdi/linux/jdi.c
++++ b/sources/osdrv/interdrv/cvi_vc_drv/jpeg/jdi/linux/jdi.c
+@@ -406,7 +406,7 @@
+ 	return 0;
+ }
+ 
+-jpu_instance_pool_t *jdi_get_instance_pool()
++jpu_instance_pool_t *jdi_get_instance_pool(void)
+ {
+ 	jpudrv_buffer_t jdb = { 0 };
+ 	jdi_info_t *jdi = &s_jdi_info[0];
+--- a/sources/osdrv/interdrv/cvi_vc_drv/vcodec/cvi/cvi_enc_internal.c
++++ b/sources/osdrv/interdrv/cvi_vc_drv/vcodec/cvi/cvi_enc_internal.c
+@@ -1212,7 +1212,7 @@
+ 	EncInfo *pEncInfo = &pCodecInst->CodecInfo->encInfo;
+ 	EncOpenParam *pOpenParam = &pEncInfo->openParam;
+ 	AddrRemap *par = &pEncInfo->addrRemap;
+-	PageEntry *pEntry;
++	PageEntry *pEntry = NULL;
+ 
+ 	int comp, i, val, addr;
+ 	int fb;
+--- a/sources/osdrv/interdrv/cvi_vc_drv/vcodec/sample/helper/misc/cnm_video_helper.c
++++ b/sources/osdrv/interdrv/cvi_vc_drv/vcodec/sample/helper/misc/cnm_video_helper.c
+@@ -1293,7 +1293,7 @@
+ 		Uint8 *dstAddrCr;
+ 		Uint8 *ptrCb, *ptrCr;
+ 		Int32 cbcr_per_2pix = 1;
+-		Uint32 *pTempLeft32, *pTempRight32;
++		Uint32 *pTempLeft32 = NULL, *pTempRight32 = NULL;
+ 
+ 		dstAddrCb = pDst + dstWidth * dstHeight;
+ 		dstAddrCr = dstAddrCb + dstChromaWidth * dstChromaHeight;
+--- a/sources/osdrv/interdrv/cvi_vc_drv/vcodec/vpuapi/product.c
++++ b/sources/osdrv/interdrv/cvi_vc_drv/vcodec/vpuapi/product.c
+@@ -507,6 +507,7 @@
+ 				CVI_VC_ERR("wtlMode\n");
+ 				return RETCODE_INVALID_PARAM;
+ 			}
++			break;
+ 		default:
+ 			break;
+ 		}
+--- a/sources/osdrv/interdrv/sys/common/sys.c
++++ b/sources/osdrv/interdrv/sys/common/sys.c
+@@ -288,7 +288,7 @@
+ 	return 0;
+ }
+ 
+-CVI_S32 sys_init()
++CVI_S32 sys_init(void)
+ {
+ 	sys_ctx_init();
+ #ifdef DRV_TEST
+@@ -297,7 +297,7 @@
+ 	return 0;
+ }
+ 
+-CVI_S32 sys_exit()
++CVI_S32 sys_exit(void)
+ {
+ #ifdef DRV_TEST
+ 	sys_test_proc_deinit();
+--- a/sources/osdrv/interdrv/vi/chip/cv181x/vi.c
++++ b/sources/osdrv/interdrv/vi/chip/cv181x/vi.c
+@@ -3709,7 +3709,7 @@
+ 	}
+ 
+ 	*raw_num = b->raw_num;
+-	*chn_num = (b->is_yuv_frm) ? b->chn_num : b->raw_num;
++	*chn_num = (b->is_yuv_frm) ? b->chn_num : (enum cvi_isp_chn_num)b->raw_num;
+ 
+ 	vdev->ctx.img_width = ctx->isp_pipe_cfg[b->raw_num].post_img_w;
+ 	vdev->ctx.img_height = ctx->isp_pipe_cfg[b->raw_num].post_img_h;
+@@ -4821,7 +4821,7 @@
+ 		}
+ 		vdev->vi_th[th_id].w_thread = kthread_create(vdev->vi_th[th_id].th_handler,
+ 								(void *)vdev,
+-								vdev->vi_th[th_id].th_name);
++								"%s", vdev->vi_th[th_id].th_name);
+ 		if (IS_ERR(vdev->vi_th[th_id].w_thread)) {
+ 			pr_err("Unable to start %s.\n", vdev->vi_th[th_id].th_name);
+ 			rc = PTR_ERR(vdev->vi_th[th_id].w_thread);
+--- a/sources/osdrv/interdrv/vi/common/vi_common.h
++++ b/sources/osdrv/interdrv/vi/common/vi_common.h
+@@ -19,16 +19,16 @@
+ //#define _reg_write(addr, data) writel(data, (void __iomem *)addr)
+ #ifdef PORTING_TEST
+ #define _reg_write(addr, data) \
+-	{ \
++	({ \
+ 		writel(data, (void __iomem *)addr); \
+ 		if (vi_dump_reg) \
+ 			pr_info("MWriteS32 %#x %#x\n", (u32)(addr), (u32)(data)); \
+-	}
++	})
+ #else
+ #define _reg_write(addr, data) \
+-	{ \
++	({ \
+ 		writel(data, (void __iomem *)addr); \
+-	}
++	})
+ #endif
+ 
+ #define VI_64_ALIGN(x) (((x) + 0x3F) & ~0x3F)   // for 64byte alignment
+--- a/sources/osdrv/interdrv/vpss/common/vpss.c
++++ b/sources/osdrv/interdrv/vpss/common/vpss.c
+@@ -5175,7 +5175,7 @@
+ 
+ 		snprintf(thread_name, 31, "cvitask_vpss_%d", u8VpssDev);
+ 		handler_ctx[u8VpssDev].thread = kthread_run(vpss_event_handler,
+-			&handler_ctx[u8VpssDev], thread_name);
++			&handler_ctx[u8VpssDev], "%s", thread_name);
+ 		if (IS_ERR(handler_ctx[u8VpssDev].thread)) {
+ 			pr_err("failed to create vpss kthread, u8VpssDev=%d\n", u8VpssDev);
+ 			handler_ctx[u8VpssDev].thread = NULL;
+--- a/sources/wifi/aic8800_fdrv/aicwf_rx_prealloc.c
++++ b/sources/wifi/aic8800_fdrv/aicwf_rx_prealloc.c
+@@ -50,7 +50,7 @@
+     spin_unlock_irqrestore(lock, flags);
+ }
+ 
+-int aicwf_prealloc_init()
++int aicwf_prealloc_init(void)
+ {
+     struct rx_buff *rxbuff;
+     int i = 0;
+@@ -80,7 +80,7 @@
+     return 0;
+ }
+ 
+-void aicwf_prealloc_exit()
++void aicwf_prealloc_exit(void)
+ {
+     struct rx_buff *rxbuff;
+     struct rx_buff *pos;
+--- a/sources/wifi/aic8800_fdrv/rwnx_main.c
++++ b/sources/wifi/aic8800_fdrv/rwnx_main.c
+@@ -3698,7 +3698,7 @@
+  */
+ static int rwnx_cfg80211_set_monitor_channel(struct wiphy *wiphy,
+ #if LINUX_VERSION_CODE >= KERNEL_VERSION (6, 13, 0)
+-											 struct net_device *,
++											 struct net_device *monitor_dev,
+ #endif
+ 											 struct cfg80211_chan_def *chandef)
+ {
+--- a/sources/wifi/aic8800_fdrv/rwnx_msg_tx.c
++++ b/sources/wifi/aic8800_fdrv/rwnx_msg_tx.c
+@@ -1137,7 +1137,7 @@
+ 	
+ 	RWNX_DBG(RWNX_FN_ENTRY_STR);
+ 	
+-	if((rwnx_hw->sdiodev->chipid == PRODUCT_ID_AIC8800D80X2))
++	if (rwnx_hw->sdiodev->chipid == PRODUCT_ID_AIC8800D80X2)
+ 	{
+ 		struct mm_set_rf_calib_req_v2 *rf_calib_req;
+ 		struct mm_set_rf_calib_cfm_v2 cfm2;

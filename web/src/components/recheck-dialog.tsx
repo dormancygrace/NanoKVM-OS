@@ -74,6 +74,10 @@ export const RecheckDialog = () => {
   return (
     <Modal
       open={open}
+      // Above every page dialog: a request from a dialog nested in Settings
+      // (z-index 1000 plus 100 a level) waits for this one. Below antd's
+      // message (2010), so a toast meanwhile stays readable.
+      zIndex={1900}
       title={t('recheck.title')}
       okText={t('recheck.confirm')}
       cancelText={t('auth.cancel')}

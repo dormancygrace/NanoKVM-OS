@@ -33,11 +33,28 @@ class Diagnostics(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, 'Missing server'):
             check(self.root, ['server'])
 
+    def test_slow_download_is_specific_to_webui(self):
+        notice = ('[WARN] Tarball download average speed 38 KiB/s (size 49 KiB) '
+                  'is below 50 KiB/s: https://registry.npmjs.org/json5/-/json5-2.2.3.tgz (GET)\n')
+        web = self.root / 'webui.log'
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            web.write_text(notice)
+            check(self.root, ['webui'])
+            self.log.write_text(notice)
+            with self.assertRaises(SystemExit):
+                check(self.root, ['server'])
+            web.write_text(notice + '[WARN] lockfile mismatch\n')
+            with self.assertRaises(SystemExit):
+                check(self.root, ['webui'])
+
     def test_nested_diagnostic(self):
         for message in ('Warning: missing parameter', '\033[32mwarning:\033[0m old profile',
                         'CMake Deprecation Warning at build.cmake', 'fatal: missing tree',
                         'llvm-objdump: error: not a dynamic object', '2 warnings generated.',
                         'WARNING: bad relocations', 'Warning (address_cells): bad size',
+                        'make[2]: [Makefile:812: install-data-hook] Error 1 (ignored)',
+                        'tools/x.py:5: DeprecationWarning: deprecated API',
+                        '<stdin>:12: SyntaxWarning: invalid escape sequence',
                         '[WARN] lockfile', 'not a recognized feature', '[-Wunused-value]'):
             with self.subTest(message=message):
                 self.log.write_text('building\n' + message + '\n')

@@ -4,6 +4,8 @@ if ! test -e "$out/kernel/configured";then
  # Clang IAS rejects the upstream -Wa,-mno-relax probe. Pass it to the driver.
  echo "KBUILD_AFLAGS_MODULE += -mno-relax" >>"$ksrc/arch/riscv/Makefile"
  git -C "$ksrc" apply "$D/kernel-pgo.patch"
+ git -C "$ksrc" apply "$D/kernel-relocs.patch"
+ install -m644 "$D/check-relocations.py" "$ksrc/arch/riscv/tools/nanokvm-relocs.py"
  sed -i "s/-mno-strict-align -fno-tree-loop-distribute-patterns/-fno-builtin-memcpy -mllvm -disable-loop-idiom-memcpy/" "$ksrc/arch/riscv/lib/Makefile"
  grep -Fq -- 'CFLAGS_memcpy_misaligned.o += -fno-builtin-memcpy -mllvm -disable-loop-idiom-memcpy' "$ksrc/arch/riscv/lib/Makefile"
  echo stpcpy >>"$ksrc/nanokvm-ksyms-keep.txt"

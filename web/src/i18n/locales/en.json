@@ -2309,6 +2309,11 @@
         "gateway": "Gateway",
         "gatewayPlaceholder": "Optional",
         "invalid": "Enter an IPv6 address with its prefix length; the gateway must be an IPv6 address.",
+        "extra": "Additional address",
+        "extraPlaceholder": "Optional, address/prefix length",
+        "extraDescription": "A fixed address kept beside the automatic ones, such as a unique local address (fd00::/8). No gateway.",
+        "extraInvalid": "Enter an IPv6 address with its prefix length (1-128).",
+        "duplicate": "In use by another device",
         "save": "Save",
         "cancel": "Cancel"
       },

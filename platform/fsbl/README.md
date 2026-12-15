@@ -45,7 +45,7 @@ same commit. The SDK archive in `sources.lock` does not contain `build/`.
 | `0012-ddr3-1866-periodic-zq-calibration.patch` | DDR3-1866: ZQ short calibration every 128 ms |
 | `0013-pll-before-ddr.patch` | The PLLs are set up before the parameter loads and DDR init |
 | `0014-small-c906-700mhz.patch` | The small C906 (C906L) at its nominal 700 MHz (TPLL / 2) instead of 594 MHz (DISPPLL / 2) |
-| `0015-cache-range-a0.patch` | Declare the C906 cache instructions’ fixed `a0` input and memory effects for every cache line |
+| `0015-cache-range-a0.patch` | Invalidate, clean and flush each cache line in the range, including the first and last |
 
 ## Size and console
 
@@ -104,14 +104,17 @@ leaves the SD bus alone.
 
 The ROM loader reads at about 9 MB/s whatever the bus (it appears to use
 PIO: each 32-bit read of the controller's buffer port takes ~0.5 us), and
-prints a line per load. Patch `0010` makes BL2 find fip.bin itself, by
-name in the root directory of the first partition (FAT16 or FAT32, as the
-ROM does), as up to 16 runs of sectors, and check that its first sector
-is the PARAM1 the ROM booted with; then each load is one CMD18 per run:
-SDMA into DRAM, PIO into SRAM (an SDMA transfer into SRAM reports
-completion before its data have all arrived). Each load is still
-CRC-checked. The PARAM1 compare catches a lookup that lands on anything but
-a FIP; the exact-name match is what selects fip.bin over fip.prev.
+prints a line per load. With patch `0010`, BL2 looks up fip.bin by
+name in the FAT16 or FAT32 root directory of the first partition. It maps
+up to 16 runs of sectors and verifies that the first sector matches the
+PARAM1 the ROM loaded. BL2 reads each run with CMD17 or CMD18. It uses
+SDMA for DRAM reads of at least eight sectors and PIO for smaller reads
+and for SRAM. Before `0015`, an SDMA test into SRAM returned stale data
+after the controller reported completion. Incomplete cache maintenance
+could explain that observation. SDMA into SRAM needs a new hardware test
+before changing the PIO path. Each load is still CRC-checked.
+The PARAM1 comparison rejects unrelated data. The exact name distinguishes
+fip.bin from fip.prev.
 
 | Load | ROM loader | Direct |
 |---|---|---|

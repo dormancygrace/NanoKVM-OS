@@ -3,6 +3,8 @@
 set -euo pipefail
 work=$(realpath -m "${1:?provide a work directory}")
 mkdir -p "$work"/{compiler,backend,downloads}
+# Profile A was trained with this pre-merge build of nanokvm-llvm PR 51.
+# Qualify the later packed XTheadVector passes against the profile before updating.
 backend=5cf5ebd23eea68e90a82f6f6bf997eaed2bb2bd0
 get() {
     local path=$work/$1

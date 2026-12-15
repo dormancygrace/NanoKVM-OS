@@ -223,7 +223,7 @@ apply_patches() {
     local tree=$1 patch
     for patch in "$2"/*.patch; do
         # The LLVM release kernel uses the layout from its ThinLTO profile.
-        if [[ -n ${llvm_build:-} && $2 == "$here/kernel" ]]; then
+        if [[ -n ${llvm_build:-} && $tree == "$ksrc" ]]; then
             case ${patch##*/} in
                 0088-*|0089-*|0107-*) continue ;;
             esac

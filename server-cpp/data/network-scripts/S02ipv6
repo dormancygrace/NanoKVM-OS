@@ -371,9 +371,18 @@ lease() {
 hand_back() {
     [ -n "$3" ] || return 0
     state "$1" "$2" || return 1
-    [ "$addr_state" = absent ] || return 0
-    if [ -n "$NANOKVM_IPV6_HANDOFF" ]; then put_record "$NANOKVM_IPV6_HANDOFF/$1" "$2" || return 1; fi
-    "$NANOKVM_IP" -6 addr replace "${2%/*}/128" dev "$1" valid_lft "$3" preferred_lft "$3"
+    if [ "$addr_state" = absent ]; then
+        if [ -n "$NANOKVM_IPV6_HANDOFF" ]; then put_record "$NANOKVM_IPV6_HANDOFF/$1" "$2" || return 1; fi
+        # A writer outside our lock can still win after the lookup. Never
+        # replace its address or let recovery take it for our hand-back.
+        if "$NANOKVM_IP" -6 addr add "${2%/*}/128" dev "$1" valid_lft "$3" preferred_lft "$3"; then return 0; fi
+        if [ -n "$NANOKVM_IPV6_HANDOFF" ]; then drop_record "$NANOKVM_IPV6_HANDOFF/$1" || return 1; fi
+        state "$1" "$2" || return 1
+        [ "$addr_state" != absent ] || return 1
+    fi
+    # The lease never installed this IP. Its stop and deconfig handlers
+    # must not delete a /128 installed by the other writer.
+    drop_record "$NANOKVM_IPV6_RUN/udhcpc6.$1.addr"
 }
 
 # Whether this run is the server's recovery from a change that handed

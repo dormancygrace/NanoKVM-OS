@@ -8,6 +8,7 @@
 #include <glaze/glaze.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <format>
 #include <string>
 #include <vector>
@@ -31,7 +32,7 @@ std::pair<std::string, std::string> describe(const std::string &language, const 
 	event.message = e.message;
 	event.vars = e.vars;
 	event.details = e.details;
-	event.time = e.time;
+	event.time = std::chrono::floor<nkos::notify::Clock::duration>(e.time);
 	auto r = nkos::notify::render(event, lang, nullptr);
 	return {r.title, r.body};
 }

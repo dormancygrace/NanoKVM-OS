@@ -1,8 +1,7 @@
 #!/bin/sh
 # Load the Wi-Fi driver for the SDIO card on this board; fail at once without
 # a supported card (S30wifi then does not wait for wlan0). udev does not load
-# these drivers (modprobe.d/nanokvm-wifi.conf). The IDs follow the AIC8800
-# (aicbsp_sdio_ids.h) and 8733bs drivers.
+# these drivers (modprobe.d/nanokvm-wifi.conf). IDs follow aicbsp_sdio_ids.h.
 set -eu
 [ "${1:-}" = start ] || exit 0
 SDIO_DEVICES_DIR=${NANOKVM_SDIO_DEVICES_DIR:-/sys/bus/sdio/devices}
@@ -52,8 +51,6 @@ for alias in "$SDIO_DEVICES_DIR"/*/modalias; do
         sdio:c*vC8A1d908[1-6]*|sdio:c*vC8A1d2082*)
             rm -f "$STANDARDS_CONF"
             exec "$MODPROBE" aic8800_fdrv ;;
-        sdio:c*v024CdB733*|sdio:c*v024CdB73A*)
-            exec "$MODPROBE" 8733bs ;;
     esac
 done
 echo 'NanoKVM OS: supported SDIO Wi-Fi device not present' >&2

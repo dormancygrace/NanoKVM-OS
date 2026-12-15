@@ -5,12 +5,13 @@
 
 #include "common/log.hpp"
 
+#include <aic_sdio.hpp>
+
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <cstddef>
 #include <cstring>
-#include <glob.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/time.h>
@@ -132,23 +133,7 @@ bool RadioControl::present() const { return exists(net); }
 
 bool wifi_hardware_present() { return wifi_control.hardware(); }
 
-std::string RadioControl::chip_alias() const
-{
-	if (sdio.empty()) return "";
-	glob_t g{};
-	std::string pattern = path_join(path_join(sdio, "*"), "modalias");
-	std::string out;
-	if (::glob(pattern.c_str(), 0, nullptr, &g) == 0) {
-		for (std::size_t i = 0; i < g.gl_pathc; i++) {
-			if (auto alias = read_file(g.gl_pathv[i])) {
-				out = trim_space(*alias);
-				break;
-			}
-		}
-	}
-	::globfree(&g);
-	return out;
-}
+std::string RadioControl::chip_alias() const { return nanokvm::aic_sdio_alias(sdio); }
 
 bool RadioControl::hardware() const { return present() || !chip_alias().empty(); }
 

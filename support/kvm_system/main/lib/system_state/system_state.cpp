@@ -2,10 +2,10 @@
 #include "config.h"
 #include "system_state.h"
 #include "vi_state_shared.hpp"
+#include "aic_sdio.hpp"
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <glob.h>
 #include <time.h>
 #include <sys/wait.h>
 #include <sys/socket.h>
@@ -320,17 +320,10 @@ int chack_net_state(ip_addr_t use_ip_type)
 	return WIFEXITED(status) && WEXITSTATUS(status) == 0 ? 1 : 0;
 }
 
-// wlan0, or with Wi-Fi off the chip on the SDIO bus: its driver loads only
-// while Wi-Fi is on (nanokvm-network), and provisioning loads it through
-// S30wifi ap. The boards have no other SDIO function.
 int kvm_wifi_exist()
 {
 	if (get_nic_state("wlan0") != NIC_STATE_NO_EXIST) return 1;
-	glob_t functions;
-	const int result = glob("/sys/bus/sdio/devices/*/modalias", 0, NULL, &functions);
-	const int found = result == 0 && functions.gl_pathc > 0;
-	if (result == 0) globfree(&functions);
-	return found;
+	return !nanokvm::aic_sdio_alias("/sys/bus/sdio/devices").empty();
 }
 
 void kvm_update_usb_state()

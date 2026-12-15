@@ -28,7 +28,7 @@ COMPONENTS = {
     'kernel': (['platform/kernel', 'scripts/kernel-hot-text/check.py', 'scripts/kernel-hot-text/hotlist.py'], ['linux'], [],
                ['images/Image', 'component-support/kernel']),
     'modules': (['platform/modules', 'scripts/build-c906l-firmware.py', 'pgo/kmod', 'pgo/profile_fit.py'],
-                ['osdrv', 'aic8800', 'sipeed-sdk', 'opus'], ['kernel'],
+                ['osdrv', 'aic8800', 'opus'], ['kernel'],
                 ['images/lib']),
     'uboot': (['platform/uboot'], ['u-boot'], [], ['images/u-boot.bin', 'uboot/src/Licenses']),
     'opensbi': (['platform/opensbi', 'scripts/nanokvm-opensbi-manifest.py'], ['opensbi'], [],

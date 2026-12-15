@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="450" height="10" preserveAspectRatio="none" viewBox="0 0 200 4">
   <title>NanoKVM Pro Desk development unit</title>
   <rect width="200" height="4" rx="2" fill="#808994" fill-opacity=".32"/>
-  <!-- One unit per US dollar. Update the amount in README.md at the same time. -->
-  <rect width="0" height="4" rx="2" fill="#20b884"/>
+  <!-- One unit per US dollar. Updated by scripts/update-pro-desk.py. -->
+  <rect id="funded" width="50" height="4" rx="2" fill="#20b884"/>
 </svg>

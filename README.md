@@ -120,13 +120,13 @@ If NanoKVM OS makes your hardware more useful, consider [sponsoring Gleb Pesin o
 
 I’d like to explore bringing NanoKVM OS to the Pro. A Pro Desk on my workbench would let me test HDMI capture, USB and boot recovery on the AX630C. Small contributions add up, so no one needs to fund a whole device.
 
-**NanoKVM Pro Desk · Wi-Fi + PoE** — $0 of $200
+**NanoKVM Pro Desk · Wi-Fi + PoE** — $50 of $200
 
 ![NanoKVM Pro Desk funding progress](.github/assets/pro-desk.svg)
 
 [Make a one-time contribution](https://github.com/sponsors/dormancygrace?frequency=one-time) · [Share your Pro hardware details or volunteer to test](https://github.com/dormancygrace/NanoKVM-OS/discussions/1336)
 
-I’ll update the total manually as new one-time contributions come in. The goal includes shipping to Israel and possible import charges. A port and a release date depend on what I learn from testing.
+The total counts one-time GitHub Sponsors contributions since this fundraiser opened on December 15, 2026. The goal includes shipping to Israel and possible import charges. A port and a release date depend on what I learn from testing.
 
 ### 💚 Thank you to our sponsors
 

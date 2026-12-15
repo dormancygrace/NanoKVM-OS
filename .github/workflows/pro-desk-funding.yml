@@ -1,0 +1,40 @@
+name: Pro Desk funding progress
+
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pro-desk-funding
+  cancel-in-progress: false
+
+jobs:
+  update:
+    if: github.repository == 'dormancygrace/NanoKVM-OS' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - name: Count one-time contributions since the fundraiser opened
+        env:
+          GH_TOKEN: ${{ secrets.SPONSORS_READ_TOKEN }}
+        run: |
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::warning::Set SPONSORS_READ_TOKEN with read:user access to enable automatic updates."
+            exit 0
+          fi
+          python3 scripts/update-pro-desk.py
+      - name: Publish changed progress
+        run: |
+          git add -- README.md .github/assets/pro-desk.svg
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name 'Gleb Pesin'
+          git config user.email 'dormancygrace@gmail.com'
+          git commit -m 'docs: update NanoKVM Pro Desk funding progress'
+          git push origin HEAD:main

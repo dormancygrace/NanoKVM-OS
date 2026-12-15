@@ -7,6 +7,7 @@ import { showRequestError } from '@/lib/show-request-error.ts';
 import { SettingRow } from '@/components/ui/settings.tsx';
 import { UsernameHint } from '@/components/username-hint.tsx';
 
+import { BannerStyleSetting } from './ssh-banner.tsx';
 import { SshKeys } from './ssh-keys.tsx';
 
 type PasswordForm = { password: string; confirmation: string };
@@ -112,6 +113,7 @@ export const Ssh = () => {
         />
       )}
       <SshKeys />
+      {isEnabled && <BannerStyleSetting />}
       <Modal
         open={passwordOpen}
         title={t('settings.system.ssh.passwordTitle')}

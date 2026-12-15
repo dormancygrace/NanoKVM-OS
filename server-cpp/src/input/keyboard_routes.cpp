@@ -66,6 +66,7 @@ const std::map<std::string, Layout> &layouts()
 			{"de", make(&us_map, &de_map, &de_dead_key_follow, &de_unsupported)},
 			{"fr", make(&us_map, &fr_map, &fr_dead_key_follow, &fr_unsupported)},
 			{"es", make(&us_map, &es_map, &es_dead_key_follow, &es_unsupported)},
+			{"it", make(&us_map, &it_map, nullptr, &it_unsupported)},
 			{"ru", make(nullptr, &ru_map, nullptr, nullptr)},
 			{"ja", make(&us_map, &ja_map, nullptr, nullptr)},
 		};
@@ -315,7 +316,7 @@ std::string to_json(const T &v)
 
 const std::vector<std::string> &layout_names()
 {
-	static const std::vector<std::string> names = {"en", "en-GB", "de", "fr", "es", "ru", "ja"};
+	static const std::vector<std::string> names = {"en", "en-GB", "de", "fr", "es", "it", "ru", "ja"};
 	return names;
 }
 

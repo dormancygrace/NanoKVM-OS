@@ -363,11 +363,15 @@ lease() {
 
 # Gives the IP of the extra address ADDR/LEN, just taken off IFACE, back to
 # its lease for the REST of its lifetime (nothing without one); fails when
-# the lease could not get it. The server passes a directory of its own for
-# one change (NANOKVM_IPV6_HANDOFF): the address is noted there, so that its
+# the lease could not get it. An IP the interface has again, set meanwhile
+# from outside these scripts, is left as it is: replacing it would turn that
+# address into the lease's. The server passes a directory of its own for one
+# change (NANOKVM_IPV6_HANDOFF): the address is noted there, so that its
 # recovery from that change, and nothing else, may take it back.
 hand_back() {
     [ -n "$3" ] || return 0
+    state "$1" "$2" || return 1
+    [ "$addr_state" = absent ] || return 0
     if [ -n "$NANOKVM_IPV6_HANDOFF" ]; then put_record "$NANOKVM_IPV6_HANDOFF/$1" "$2" || return 1; fi
     "$NANOKVM_IP" -6 addr replace "${2%/*}/128" dev "$1" valid_lft "$3" preferred_lft "$3"
 }
@@ -511,10 +515,13 @@ extra_on() {
     fi
     if "$NANOKVM_IP" -6 addr add "$extra" dev "$1"; then
         settled "$1" "$extra" && return 0
+        # Added here and not usable (another host has it): taken off again.
+        # The record goes only with the address.
+        remove "$1" "$extra" || return 1
     fi
-    # Not added, or another host has it: taken off again. The record goes
-    # only with the address.
-    if remove "$1" "$extra"; then drop_record "$extra_file" || true; fi
+    # Not added: nothing on the interface is ours, also not the same address
+    # put there meanwhile by someone else, which is why the add failed.
+    drop_record "$extra_file" || return 1
     # A lease taken over gets its address back.
     if [ "$take_lease" = 1 ] && lease "$1" "$extra"; then hand_back "$1" "$extra" "$lease_rest" || true; fi
     return 1

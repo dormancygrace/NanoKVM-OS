@@ -12,6 +12,7 @@
 #include "common/process.hpp"
 #include "config/config.hpp"
 
+#include <crypt.h>
 #include <cerrno>
 #include <format>
 #include <fstream>
@@ -35,6 +36,7 @@ constexpr const char *mdns_runlevel = "/etc/runlevels/default/nanokvm-mdns";
 constexpr const char *ssh_script = "/etc/init.d/S50sshd";
 constexpr const char *ssh_stop_flag = "/etc/kvm/ssh_stop";
 constexpr const char *ssh_rescue_marker = "/run/nanokvm/ssh-rescue";
+constexpr const char *etc_shadow = "/etc/shadow";
 // Daemons the server starts run at the normal OOM adjustment and nice value (oomscore.ResetPrefix).
 constexpr const char *reset_prefix = "echo 0 >/proc/self/oom_score_adj; renice 0 \"$$\" >/dev/null; ";
 
@@ -194,6 +196,38 @@ void reconcile_mdns()
 
 bool ssh_enabled() { return !exists(ssh_stop_flag); }
 
+// Whether SSH needs a new root password before it starts. A new image gives root the password "root"
+// (nanokvm-base.post-install), as stock firmware does, and a migrated card keeps stock's; the device owner's
+// password replaces it (auth change_user_password). Anything but a hash of another password needs a new one: no
+// entry, an empty or locked one, a hash of "root", or a hash crypt cannot check. Runs on the worker: crypt is slow.
+bool root_password_required()
+{
+	auto shadow = read(etc_shadow);
+	if (!shadow) return true;
+	std::istringstream lines(*shadow);
+	for (std::string line; std::getline(lines, line);) {
+		if (!line.starts_with("root:")) continue;
+		auto end = line.find(':', 5);
+		std::string hash = line.substr(5, end == std::string::npos ? std::string::npos : end - 5);
+		if (hash.empty() || hash.front() != '$') return true;
+		crypt_data data{};
+		const char *result = crypt_r("root", hash.c_str(), &data);
+		return !result || result[0] != '$' || hash == result;
+	}
+	return true;
+}
+
+// Turns SSH on for good and answers. Runs on the worker.
+void start_ssh(http::Response &out)
+{
+	if (!process::run({"sh", "-c", std::string(reset_prefix) + ssh_script + " permanent_on"}).ok()) {
+		log::error("failed to run SSH script");
+		return api::err(out, -1, "operation failed");
+	}
+	::unlink(ssh_rescue_marker);
+	api::ok(out);
+}
+
 } // namespace
 
 void start_device_settings()
@@ -249,10 +283,14 @@ void add_device_settings_routes(http::Router &router)
 	router.add("POST", "/api/vm/mdns/enable", auth::guarded([](http::Request &req, http::Response &res) { set_mdns(req, res, true); }, admin));
 	router.add("POST", "/api/vm/mdns/disable", auth::guarded([](http::Request &req, http::Response &res) { set_mdns(req, res, false); }, admin));
 
-	router.add("GET", "/api/vm/ssh", auth::guarded([](http::Request &, http::Response &res) {
-		bool enabled = ssh_enabled();
-		bool rescue = !enabled && exists(ssh_rescue_marker);
-		api::send(res, 0, "success", std::format(R"({{"enabled":{},"rescue":{}}})", enabled, rescue));
+	router.add("GET", "/api/vm/ssh", auth::guarded([](http::Request &req, http::Response &res) {
+		http::defer(req, res, [](http::Response &out) {
+			bool enabled = ssh_enabled();
+			bool rescue = !enabled && exists(ssh_rescue_marker);
+			api::send(out, 0, "success",
+			          std::format(R"({{"enabled":{},"rescue":{},"passwordRequired":{}}})", enabled, rescue,
+			                      root_password_required()));
+		});
 	}, admin));
 	router.add("POST", "/api/vm/ssh/enable", auth::guarded([](http::Request &req, http::Response &res) {
 		bool ok = true;
@@ -262,7 +300,15 @@ void add_device_settings_routes(http::Router &router)
 			password = params->string("password", ok);
 			encoding = params->string("passwordEncoding", ok);
 		}
-		if (!params || !ok || !password || password->empty()) return api::err(res, -1, "a new root password is required");
+		if (!ok) return api::err(res, -1, "invalid request");
+		// No password keeps root's, unless it is still a default one.
+		if (!password || password->empty()) {
+			http::defer(req, res, [](http::Response &out) {
+				if (root_password_required()) return api::err(out, -1, "a new root password is required");
+				start_ssh(out);
+			});
+			return;
+		}
 		auto plain = auth::decode_new_password(*password, encoding.value_or(""));
 		std::string lowered = plain ? trim(*plain) : "";
 		for (auto &c : lowered) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -275,12 +321,7 @@ void add_device_settings_routes(http::Router &router)
 				log::error("failed to change root password before enabling SSH");
 				return api::err(out, -1, "could not set root password");
 			}
-			if (!process::run({"sh", "-c", std::string(reset_prefix) + ssh_script + " permanent_on"}).ok()) {
-				log::error("failed to run SSH script");
-				return api::err(out, -1, "operation failed");
-			}
-			::unlink(ssh_rescue_marker);
-			api::ok(out);
+			start_ssh(out);
 		});
 	}, admin_recent));
 	router.add("POST", "/api/vm/ssh/disable", auth::guarded([](http::Request &req, http::Response &res) {

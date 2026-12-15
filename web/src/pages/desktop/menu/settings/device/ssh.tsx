@@ -16,6 +16,8 @@ export const Ssh = () => {
   const [isEnabled, setIsEnabled] = useState(false);
   // SSH runs for repair although it is off: the server did not start at boot.
   const [isRescue, setIsRescue] = useState(false);
+  // Root still has a default password: turning SSH on sets a new one first.
+  const [passwordRequired, setPasswordRequired] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
 
@@ -26,6 +28,7 @@ export const Ssh = () => {
       .then((rsp) => {
         setIsEnabled(!!rsp.data?.enabled);
         setIsRescue(!!rsp.data?.rescue);
+        setPasswordRequired(rsp.data?.passwordRequired !== false);
       })
       .finally(() => setIsLoading(false));
   }, []);
@@ -43,20 +46,23 @@ export const Ssh = () => {
     }
   }
 
-  async function enable(values: PasswordForm) {
-    if (values.password.trim().toLowerCase() === 'root') {
+  async function enable(values?: PasswordForm) {
+    if (values?.password.trim().toLowerCase() === 'root') {
       form.setFields([{ name: 'password', errors: [t('settings.system.ssh.rootForbidden')] }]);
       return;
     }
     setIsLoading(true);
     try {
-      const rsp = await api.enableSSH(values.password);
+      const rsp = await api.enableSSH(values?.password);
       if (rsp.code !== 0) {
         showRequestError(rsp, 'settings.system.ssh.failed');
+        // The next attempt asks for a new password, should root have a default one again.
+        if (!values) setPasswordRequired(true);
         return;
       }
       setIsEnabled(true);
       setIsRescue(false);
+      setPasswordRequired(false);
       setPasswordOpen(false);
       form.resetFields();
     } catch (err) {
@@ -79,7 +85,11 @@ export const Ssh = () => {
           aria-describedby="system-ssh-description"
           checked={isEnabled}
           loading={isLoading}
-          onChange={(next) => (next ? setPasswordOpen(true) : void disable())}
+          onChange={(next) => {
+            if (!next) void disable();
+            else if (passwordRequired) setPasswordOpen(true);
+            else void enable();
+          }}
         />
       </SettingRow>
       {isRescue && (

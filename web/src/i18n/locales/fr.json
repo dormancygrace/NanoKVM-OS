@@ -1099,7 +1099,7 @@
       "performance": "Performances",
       "ssh": {
         "description": "Activer l'accès à distance SSH",
-        "tip": "SSH n'est activé qu'après la définition d'un nouveau mot de passe pour le compte root Linux.",
+        "tip": "SSH se connecte en tant que root. L'activation de SSH ne demande un nouveau mot de passe root que tant que root a encore le mot de passe par défaut ; sinon, root conserve son mot de passe actuel.",
         "passwordTitle": "Définir le mot de passe root SSH",
         "passwordDescription": "Définissez un mot de passe robuste pour le compte root Linux avant d'activer SSH. Il sert à se connecter via SSH.",
         "password": "Nouveau mot de passe root",

@@ -1099,7 +1099,7 @@
       "performance": "パフォーマンス",
       "ssh": {
         "description": "SSH リモートアクセスを有効にする",
-        "tip": "SSH は、Linux の root アカウントに新しいパスワードを設定した後にのみ有効になります。",
+        "tip": "SSH は root としてサインインします。SSH をオンにするときに新しい root パスワードを求めるのは、root がまだ既定のパスワードの場合だけです。それ以外の場合は現在のパスワードがそのまま使われます。",
         "passwordTitle": "SSH の root パスワードを設定",
         "passwordDescription": "SSH を有効にする前に、Linux の root アカウントに強力なパスワードを設定してください。このパスワードは SSH でのログインに使用されます。",
         "password": "新しい root パスワード",

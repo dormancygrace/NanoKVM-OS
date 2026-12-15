@@ -1099,7 +1099,7 @@
       "performance": "Rendimiento",
       "ssh": {
         "description": "Activar el acceso remoto por SSH",
-        "tip": "SSH solo se activa después de establecer una nueva contraseña para la cuenta root de Linux.",
+        "tip": "SSH inicia sesión como root. Al activar SSH solo se pide una nueva contraseña de root mientras root siga teniendo la predeterminada; si no, root conserva su contraseña actual.",
         "passwordTitle": "Establecer la contraseña root de SSH",
         "passwordDescription": "Establece una contraseña segura para la cuenta root de Linux antes de activar SSH. Se usa para iniciar sesión por SSH.",
         "password": "Nueva contraseña root",

@@ -1388,7 +1388,7 @@
         "description": "Povolit vzdálený přístup přes SSH",
         "passwordTitle": "Nastavit heslo správce (root) pro SSH",
         "rootForbidden": "Heslo nemůže být „root“.",
-        "tip": "SSH bude povoleno teprve až nastavíte nové heslo pro účet root (v Linuxu).",
+        "tip": "SSH se přihlašuje jako root. Zapnutí SSH vyžaduje nové heslo pro root jen tehdy, když má root stále výchozí heslo; jinak si root ponechá své současné heslo.",
         "passwordDescription": "Než budete zapínat SSH, nastavte odolné heslo pro linuxový účet root. Ten je používán pro přihlašování se přes SSH.",
         "enable": "Nastavit heslo a povolit SSH",
         "failed": "Nebylo možné nastavit heslo pro root nebo povolit SSH.",

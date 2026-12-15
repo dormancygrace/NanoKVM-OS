@@ -5,7 +5,8 @@ export type ZoneOption = {
   value: string;
   label: string;
   // Minutes east of UTC at the moment the list was built.
-  offset: number;
+  offset: number | null;
+  disabled: boolean;
   // Lower-case text a typed name is looked up in.
   search: string;
   // A fixed offset without daylight saving time (Etc/GMT-6).
@@ -58,8 +59,10 @@ export function formatOffset(minutes: number): string {
 // The browser's zone in the device's list. Browsers may report an older
 // name of a zone (Asia/Calcutta); the list has the current one.
 const renamed: Record<string, string> = {
+  'Africa/Asmera': 'Africa/Asmara',
   'America/Buenos_Aires': 'America/Argentina/Buenos_Aires',
   'America/Catamarca': 'America/Argentina/Catamarca',
+  'America/Coral_Harbour': 'America/Atikokan',
   'America/Cordoba': 'America/Argentina/Cordoba',
   'America/Godthab': 'America/Nuuk',
   'America/Indianapolis': 'America/Indiana/Indianapolis',
@@ -87,7 +90,8 @@ export function browserZone(zones: readonly string[]): string | undefined {
     return undefined;
   }
   if (!zone) return undefined;
-  const name = renamed[zone] ?? zone;
+  if (zones.includes(zone)) return zone;
+  const name = renamed[zone];
   return zones.includes(name) ? name : undefined;
 }
 
@@ -100,20 +104,24 @@ export function zoneOptions(
     const fixed = fixedZone.exec(zone);
     const offset = fixed
       ? (fixed[1] === '-' ? 1 : -1) * Number(fixed[2]) * 60
-      : (zoneOffset(zone, at) ?? 0);
+      : zoneOffset(zone, at);
     const name = fixed ? fixedLabel : zone.replace(/_/g, ' ');
     return {
       value: zone,
-      label: `(${formatOffset(offset)}) ${name}`,
+      // Newer device tzdata can contain zones this browser cannot display.
+      label: offset === null ? name : `(${formatOffset(offset)}) ${name}`,
+      disabled: offset === null,
       offset,
       search: `${name} ${zone}`.toLowerCase(),
       fixed: !!fixed
     };
   });
-  // By offset; at one offset the fixed entry first, then by name.
+  // Fixed offsets lead each group. Keep unsupported names at the end.
   options.sort(
     (a, b) =>
-      a.offset - b.offset || Number(b.fixed) - Number(a.fixed) || a.search.localeCompare(b.search)
+      (a.offset ?? Infinity) - (b.offset ?? Infinity) ||
+      Number(b.fixed) - Number(a.fixed) ||
+      a.search.localeCompare(b.search)
   );
   return options;
 }
@@ -127,7 +135,9 @@ export function matchesZone(query: string, option: ZoneOption): boolean {
   if (!q) return true;
   const m = offsetQuery.exec(q);
   if (m) {
-    const minutes = (m[1] === '+' ? 1 : -1) * (Number(m[2]) * 60 + Number(m[3] ?? 0));
+    const mm = Number(m[3] ?? 0);
+    if (mm >= 60) return false;
+    const minutes = (m[1] === '+' ? 1 : -1) * (Number(m[2]) * 60 + mm);
     return option.offset === minutes;
   }
   return option.search.includes(q) || option.label.toLowerCase().includes(q);

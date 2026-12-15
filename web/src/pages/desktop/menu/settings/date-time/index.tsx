@@ -27,6 +27,7 @@ export function DateTimeSettings() {
   const [busy, setBusy] = useState<Operation>();
   const [loadError, setLoadError] = useState('');
   const [elapsed, setElapsed] = useState(0);
+  const [zoneMinute, setZoneMinute] = useState(() => Math.floor(Date.now() / 60000));
   const received = useRef(0);
   const mounted = useRef(false);
   const operation = useRef(false);
@@ -70,7 +71,10 @@ export function DateTimeSettings() {
     };
     void refresh();
     const stopPolling = pollWhileVisible(() => void refresh(), 30000);
-    const tick = window.setInterval(() => setElapsed(performance.now() - received.current), 1000);
+    const tick = window.setInterval(() => {
+      setElapsed(performance.now() - received.current);
+      setZoneMinute(Math.floor(Date.now() / 60000));
+    }, 1000);
     return () => {
       mounted.current = false;
       invalidateReads();
@@ -120,17 +124,15 @@ export function DateTimeSettings() {
       void message.success(t('dateTime.clockSet'));
   }
 
-  // Offsets of now: built again only when the list or the language changes.
+  // Follow DST changes while the panel stays open without rebuilding the list every second.
   const zonesKey = status?.zones.join('\n') ?? '';
   const fixedLabel = t('dateTime.fixedOffset');
-  const zones = useMemo(
-    () => (zonesKey ? zoneOptions(zonesKey.split('\n'), fixedLabel) : []),
-    [zonesKey, fixedLabel]
-  );
-  const ownZone = useMemo(
-    () => (zonesKey ? browserZone(zonesKey.split('\n')) : undefined),
-    [zonesKey]
-  );
+  const { zones, ownZone } = useMemo(() => {
+    const names = zonesKey ? zonesKey.split('\n') : [];
+    const zones = zoneOptions(names, fixedLabel, new Date(zoneMinute * 60000));
+    const supported = zones.filter((zone) => !zone.disabled).map((zone) => zone.value);
+    return { zones, ownZone: browserZone(supported) };
+  }, [zonesKey, fixedLabel, zoneMinute]);
 
   if (!status) return loadError ? <Alert type="error" showIcon message={loadError} /> : <Spin />;
 
@@ -167,8 +169,22 @@ export function DateTimeSettings() {
         )}
       </Panel>
       <SettingsSection title={t('dateTime.device')}>
-        <SettingRow label={t('dateTime.timezone')} htmlFor="date-time-timezone">
-          <div className="flex flex-wrap items-center justify-end gap-2">
+        <SettingRow label={t('dateTime.timezone')} htmlFor="date-time-timezone" stacked>
+          <div className="flex flex-wrap items-center gap-2">
+            <Select<string, ZoneOption>
+              id="date-time-timezone"
+              aria-label={t('dateTime.timezone')}
+              style={{ width: 300, maxWidth: '100%' }}
+              popupMatchSelectWidth={false}
+              showSearch={{
+                filterOption: (input, option) => !!option && matchesZone(input, option)
+              }}
+              value={status.config.timezone}
+              loading={busy === 'timezone'}
+              disabled={!!busy}
+              options={zones}
+              onChange={(timezone) => void apply('timezone', { timezone })}
+            />
             {ownZone && ownZone !== status.config.timezone && (
               <Button
                 disabled={!!busy}
@@ -178,19 +194,6 @@ export function DateTimeSettings() {
                 {t('dateTime.useBrowserZone')}
               </Button>
             )}
-            <Select<string, ZoneOption>
-              id="date-time-timezone"
-              aria-label={t('dateTime.timezone')}
-              style={{ width: 300, maxWidth: '100%' }}
-              popupMatchSelectWidth={false}
-              showSearch
-              filterOption={(input, option) => !!option && matchesZone(input, option)}
-              value={status.config.timezone}
-              loading={busy === 'timezone'}
-              disabled={!!busy}
-              options={zones}
-              onChange={(timezone) => void apply('timezone', { timezone })}
-            />
           </div>
         </SettingRow>
         <SettingRow

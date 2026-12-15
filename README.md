@@ -133,6 +133,7 @@ The total counts one-time GitHub Sponsors contributions since this fundraiser op
 - **[Pavel Borecki](https://github.com/p-bo)** funded a Sipeed NanoKVM Cube.
 - **[johnwicked2023](https://github.com/johnwicked2023)** donated an XH-HK4401 and a CH9329.
 - **[Lady Galadriel](https://github.com/Lady-Galadriel)** generously supported NanoKVM OS development.
+- **[WiesiDeluxe](https://github.com/WiesiDeluxe)** generously contributed to the NanoKVM Pro Desk fundraiser, helping bring NanoKVM OS to new hardware.
 
 <a id="help-test"></a>
 

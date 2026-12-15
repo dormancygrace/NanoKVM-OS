@@ -54,11 +54,6 @@ const server: Component[] = [
     license: 'GPL-2.0 / GPL-3.0',
     source: 'https://github.com/transmission/transmission'
   },
-  {
-    name: 'multipart-parser-c',
-    license: 'MIT',
-    source: 'https://github.com/iafonov/multipart-parser-c'
-  },
   { name: 'libopus', license: 'BSD-3-Clause', source: 'https://opus-codec.org/' }
 ];
 

@@ -177,7 +177,6 @@ PATH=$(dirname "$CMAKE"):$PATH bash "$here/build-transmission.sh" "$src/transmis
 log "live555 (built with the server)"
 chmod -R u+w "$src/live555"
 patches "$src/live555" live555
-patches "$src/multipart-parser-c" multipart-parser-c
 
 log NanoKVM-Server
 # CMake names the object of a source outside its trees by the source's full path. Reached through OUTPUT/build,
@@ -185,13 +184,12 @@ log NanoKVM-Server
 mkdir -p "$out/build/ext"
 ln -sfn ../../tree/src/live555 "$out/build/ext/live555"
 ln -sfn ../../tree/src/libspng/spng "$out/build/ext/spng"
-ln -sfn ../../tree/src/multipart-parser-c "$out/build/ext/multipart-parser-c"
 NANOKVM_WERROR=0 "$CMAKE" -S "$tree/server-cpp" -B "$out/build" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$toolchain" -DCMAKE_BUILD_TYPE=Release \
     "-DCMAKE_C_FLAGS=$CFLAGS" "-DCMAKE_CXX_FLAGS=$CFLAGS" \
     -DLWS_ROOT="$deps/lws" -DOPENSSL_ROOT="$OPENSSL" -DGLAZE_ROOT="$src/glaze" -DRYML_HEADER="$src/rapidyaml.hpp" \
     -DKVM_INCLUDE="$tree/kvm-include" -DKVM_LIB_DIR="$NATIVE" -DTURBOJPEG_ROOT="$deps/turbo" \
     -DSPNG_SRC="$out/build/ext/spng" -DZLIB_ROOT="$ZLIB" -DCURL_INCLUDE="$src/curl/include" -DCURL_LIB="$curl_lib" \
-    -DMULTIPART_ROOT="$out/build/ext/multipart-parser-c" -DLDC_ROOT="$deps/ldc" -DLIVE555_SRC="$out/build/ext/live555" \
+    -DLDC_ROOT="$deps/ldc" -DLIVE555_SRC="$out/build/ext/live555" \
     -DTRANSMISSION_SRC="$src/transmission" -DTRANSMISSION_ROOT="$deps/transmission" -DTORRENT_OPT="$torrent_opt" -DLIVE555_OPT="${NKOS_OPT_LIVE555:-}" -DSPNG_OPT="${NKOS_OPT_SPNG:-}" ${pgo_seed:-} > "$out/server.cmake.log" 2>&1 || { tail -30 "$out/server.cmake.log" >&2; exit 1; }
 ninja -C "$out/build" -j "$JOBS" > "$out/server.log" 2>&1 || { grep -E "error|FAILED" "$out/server.log" | head -30 >&2; exit 1; }
 for exe in "$out"/build/NanoKVM-Server "$out"/build/nkos-*; do

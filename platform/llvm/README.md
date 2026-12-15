@@ -31,7 +31,7 @@ libuuid shared library and the Alpine packaging prerequisites. Enable the same
 user namespace and binfmt support used by the platform image builder.
 
 The two archives in the LLVM release must match. Build the C906 tools from
-[nanokvm-llvm](https://github.com/dormancygrace/nanokvm-llvm/tree/c4be72a6fae2f57db80982ab2e26947f1af9f64e)
+[nanokvm-llvm](https://github.com/dormancygrace/nanokvm-llvm/tree/5cf5ebd23eea68e90a82f6f6bf997eaed2bb2bd0)
 at that revision. In the example, `LLVM_REPO` names that checkout and
 `WORK` is an absolute scratch directory outside the source tree. Use paths
 without spaces. Start from the NanoKVM OS repository.
@@ -75,6 +75,60 @@ cd "$NK_OUT/boardbuild/release/image"
 sha256sum -c SHA256SUMS
 ```
 
+## Kernel profile A
+
+The release builder uses Clang 23.1.7 at `-O2`, ThinLTO with LLD at
+`--lto-O2` and the checked-in IR profile for Linux 7.3.9 r1. The Clang
+config delta also disables `COMPAT_BRK`. The GCC SDK retains its original
+configuration and layout. The LLVM path skips GCC placement patches 0088,
+0089 and 0107 and leaves function alignment to the compiler.
+
+The compiler pin `5cf5ebd2` matches the toolchain used to collect A.
+It predates the packed XTheadVector changes in nanokvm-llvm PRs 44–50
+included in the final PR 51 merge. Check the profile against the new IR
+and requalify vector code generation before changing the pin.
+
+The GCC and LLVM builds in this series share the unreleased r1 revision.
+Keep each kernel with its own modules. If an intermediate kernel ships,
+advance the kernel and module revision together before deploying this one.
+
+The Linux 7.3.9 refresh of A used NanoKVM Cube with an active H.265
+viewer at 60 fps throughout. The target shares of the counter sum are
+46% video, 20% kernel microbenchmarks, 18% bidirectional Ethernet, 8%
+HTTPS and 8% LZ4 zram. Ethernet replaces the PCIe Wi-Fi segment of the
+previous training run. Training used the 7.3.9 sources before removal of
+the Realtek module and a ThinLTO kernel with build ID
+`2b6f92c45b19b849c4976f66ad328027b859bfff`. The profile covers only the
+built-in objects selected by `kernel-pgo.patch`.
+
+Collect separate before/after deltas from the instrumented kernel with
+`-fprofile-generate -fprofile-update=atomic -mllvm -disable-vp` and
+`-mllvm -enable-name-compression=false` instead of profile use. Retain
+ThinLTO and match the IR generation flags. Reject negative deltas, empty
+segments and dumps with a different build ID or counter layout. For
+each segment with count sum S and target percentage P, multiply the
+counters by round(30 × max(S/P) × P/S) before summing across segments.
+The maximum is taken over all five segments.
+
+Modules, boot firmware and the server do not consume it.
+
+`kernel-a.proftext.xz` contains LLVM's text representation in training
+record order. File-local names use `@KERNEL@/` for the source root.
+`kernel-profile.py` verifies the archive, substitutes the absolute kernel
+source directory and indexes the records with the pinned llvm-profdata.
+This keeps local functions matched when CI uses a different output path.
+The indexed file is build-local. Inspect it after the Linux step with
+
+```bash
+"$LLVM_ROOT/bin/llvm-profdata" show "$NK_OUT/boardbuild/kernel/build/kernel.profdata"
+```
+
+Profile A has 21,137 indexed functions and 199,088 blocks. When changing
+the kernel or compiler, inspect the Linux build log for control-flow hash
+mismatches and discarded counts. Refresh the profile with matching IR
+instrumentation, preserve the file-local prefix convention and update the
+archive digest in the converter together.
+
 ## Boot firmware
 
 The C906 port builds OpenSBI with `-Os` and full LTO for C code. Assembly
@@ -100,10 +154,8 @@ rejects RISC-V ALIGN relocations in kernel modules.
   Alpine packages are outside the compiler audit. Alpine NUT pulls in
   libstdc++ and libgcc for UPS support.
 
-The LLVM builder tracks the Linux 7.3.9 r1 configuration. GCC profiles cannot be
-reused. This build has no kernel LTO or PGO. The Clang path uses scalar
-OCR sampling and argmax, the server's portable code paths and OpenSSL's
-standard ML-KEM implementation. Kernel and server profiles must be trained separately for Clang.
+The Clang path uses scalar OCR sampling and argmax, the server's portable
+code paths and OpenSSL's standard ML-KEM implementation.
 
 For namespace-owned output, run the following from the repository before
 discarding the build directory.

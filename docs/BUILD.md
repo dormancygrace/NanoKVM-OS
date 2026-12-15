@@ -28,6 +28,10 @@ See [DEPENDENCY-UPDATES.md](DEPENDENCY-UPDATES.md) for automatic dependency PRs,
 
 ## NanoKVM CPU build policy
 
+The [LLVM release builder](../platform/llvm/README.md#kernel-profile-a)
+uses Clang at `-O2` with ThinLTO and IR profile A for the kernel. The
+following GCC flags and audit instructions apply to the local SDK.
+
 `platform/cpu-profile.json` defines the CPU policy for our own C/C++ components.
 `scripts/nanokvm_cpu_profile.py` supplies the flags to the native library, board
 service, USB audio, server and platform builders. Source-owned userspace uses

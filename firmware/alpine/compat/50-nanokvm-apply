@@ -2,5 +2,16 @@
 # Run once per complete APK transaction, including ordinary Alpine packages.
 set -eu
 [ -f /run/openrc/softlevel ] || exit 0
+# OpenRC rebuilds its service dependency cache only when /etc/init.d looks
+# newer than the cache. After the clock steps back (a first boot starts at the
+# clock floor and chrony then corrects it), a service installed now looks older
+# than the cache, so the next boot would not start it. Rebuild after every
+# transaction and keep the cache, which a boot after a power loss reads back.
+if rc-update -u >/dev/null 2>&1; then
+    cp -p /run/openrc/deptree /run/openrc/depconfig /var/cache/rc/ ||
+        echo "* NanoKVM: could not keep the OpenRC dependency cache" >&2
+else
+    echo "* NanoKVM: could not rebuild the OpenRC dependency cache" >&2
+fi
 [ -x /usr/sbin/nkos-apply-updates ] || exit 0
 exec /usr/sbin/nkos-apply-updates "$@"

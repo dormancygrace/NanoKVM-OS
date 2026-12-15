@@ -190,6 +190,8 @@ std::optional<Failure> validate(const Setting &s, const VideoSettingsReq *batch,
 		if (!edid::resolution_map.count(static_cast<std::uint16_t>(s.value))) return Failure{-1, "unsupported stream limit"};
 	} else if (s.type == "fps") {
 		if (s.value < 10 || s.value > 120) return Failure{-1, "FPS must be between 10 and 120"};
+		if (!s.confirm && monitor::requires_power_cycle() && monitor::refresh_write_needed(s.value))
+			return Failure{-5, power_cycle_message};
 	} else if (s.type == "type") {
 		if (s.value < 0 || s.value > 2) return Failure{-1, "stream type must be MJPEG, H.264, or H.265"};
 		auto target = batch_monitor_input(batch);

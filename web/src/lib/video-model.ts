@@ -127,6 +127,8 @@ export type VideoDraft = {
   portrait: number; // 0 is landscape, otherwise the portrait profile height
   height: number; // stream limit, 0 is the input size
   fps: number;
+  // Explicitly apply a saved stream rate to a legacy, independent EDID.
+  syncRefresh?: boolean;
   transport: Transport;
   codec: Codec;
   bitRate: number; // kbit/s, H.264/H.265
@@ -505,16 +507,28 @@ export function resolutionOf(draft: VideoDraft, caps: VideoCapabilities) {
   return resolutionChoices(caps).find((c) => c.key === key);
 }
 
-// The draft with a resolution applied, at its fastest rate: the receiver's
-// limit for that size, which the user may lower. A portrait profile only plays
-// some transports and codecs, and H.264 only pictures up to 2560x1440; the
-// draft keeps its own where they fit, else switches to H.265.
+// Prefer standard HDMI timings for HD and Full HD. Leave other profiles alone.
+export function initialRate(choice: ResolutionChoice, fallback: number) {
+  if (
+    (choice.key === resolutionKey('m', 720) || choice.key === resolutionKey('m', 1080)) &&
+    choice.rates.includes(60)
+  )
+    return 60;
+  return choice.rates[0] ?? fallback;
+}
+
+// Keep the current transport and codec where they fit the new resolution.
 export function withResolution(
   draft: VideoDraft,
   choice: ResolutionChoice,
   caps: VideoCapabilities
 ): VideoDraft {
-  const next = { ...draft, fps: choice.rates[0] ?? draft.fps, portrait: choice.portrait };
+  const next = {
+    ...draft,
+    fps: initialRate(choice, draft.fps),
+    portrait: choice.portrait,
+    syncRefresh: undefined
+  };
   if (caps.monitor.programmable && !choice.portrait) next.monitor = choice.monitor;
   const profile = choice.portrait ? portraitProfile(caps, choice.portrait) : undefined;
   if (profile) {
@@ -557,14 +571,20 @@ export function draftChanges(
   caps: VideoCapabilities
 ): DraftChange {
   const keys = (Object.keys(draft) as (keyof VideoDraft)[]).filter((k) => draft[k] !== saved[k]);
-  const before = monitorTarget(saved, caps);
+  // Older Cube/Lite firmware could leave 90 Hz programmed at 60 fps.
+  // Never reconcile that difference on an unrelated edit.
+  const beforeHz = caps.monitor.requiresPowerCycle
+    ? caps.monitor.refreshHz
+    : monitorTarget(saved, caps).refresh;
   const after = monitorTarget(draft, caps);
   const monitorRewrite =
     caps.monitor.programmable &&
     (draft.monitor !== saved.monitor ||
       draft.portrait !== saved.portrait ||
       draft.identity !== saved.identity ||
-      (caps.monitor.followsStreamRate && before.refresh !== after.refresh));
+      (caps.monitor.followsStreamRate &&
+        (draft.fps !== saved.fps || !!draft.syncRefresh) &&
+        (!beforeHz || beforeHz !== after.refresh)));
   const reconnect =
     draft.transport !== saved.transport ||
     (draft.transport !== 'mjpeg' && draft.codec !== saved.codec) ||
@@ -589,7 +609,7 @@ export function settingsRequest(saved: VideoDraft, draft: VideoDraft) {
   if (draft.hevcDirect !== null && draft.hevcDirect !== saved.hevcDirect)
     body.hevcDirect = draft.hevcDirect ? 1 : 0;
   if (draft.height !== saved.height) body.height = draft.height;
-  if (draft.fps !== saved.fps) body.fps = draft.fps;
+  if (draft.fps !== saved.fps || draft.syncRefresh) body.fps = draft.fps;
   // A portrait profile change rewrites the EDID itself; send the switch only
   // when portrait turns on or off, so the EDID is written once.
   if (draft.portrait && draft.portrait !== saved.portrait) body.portraitResolution = draft.portrait;

@@ -105,6 +105,14 @@ need_data=$(( $(du -sk "$bundle" | awk '{print $1}') + ($(wc -c </boot/boot.sd) 
 [ ! -e /boot/dbg.sd ] || fail "remove the existing debug boot override first"
 stage=/data/.nanokvm-stock-install
 [ ! -e "$stage" ] || fail "$stage already exists; inspect its status before starting another migration"
+# Refuse an unsupported state before detaching the USB disk or creating
+# the staging directory, which would prevent a retry. Recheck at copy time.
+ts_state=/var/lib/tailscale/tailscaled.state
+check_tailscale_state() {
+    [ -f "$ts_state" ] && [ ! -L "$ts_state" ] && [ "$(wc -c <"$ts_state")" -le 1048576 ] ||
+        fail "cannot carry over $ts_state; move it aside to migrate without Tailscale"
+}
+if [ -e "$ts_state" ] || [ -L "$ts_state" ]; then check_tailscale_state; fi
 echo "Ready: build a 64 MiB boot and $(( $3 / 2048 )) MiB root inside old partition 2."
 echo "ALL FILES ON PARTITION 3 (/data) WILL BE ERASED: the new system recreates it after the root. Copy them off first."
 echo "The stock OS and installed applications will be replaced. Network and SSH access settings are retained."
@@ -167,7 +175,7 @@ cp /boot/boot.sd "$stage/stock-boot.sd" || fail "cannot retain stock boot for pr
 # databases, executables, service configuration or arbitrary symlink targets.
 umask 077
 settings=$(mktemp -d /tmp/nanokvm-settings.XXXXXX)
-trap 'rm -f "$settings.paths"; rm -rf "$settings"; resume_screen; rmdir /run/nanokvm-stock-install.lock 2>/dev/null || true' EXIT
+trap 'rm -f "$settings.paths" "$settings.tailscale"; rm -rf "$settings"; resume_screen; rmdir /run/nanokvm-stock-install.lock 2>/dev/null || true' EXIT
 paths='etc/hostname etc/kvm/wifi.ssid etc/kvm/wifi.pass root/.ssh/authorized_keys
 boot/eth.nodhcp boot/wifi.nodhcp boot/wifi.ssid boot/wifi.pass boot/hostname boot/hostname.prefix boot/hostname.suffix
 boot/eth.mac boot/eth.disabled boot/resolv.conf boot/usb.dev boot/usb.disk0
@@ -190,6 +198,31 @@ for key in /etc/ssh/ssh_host_*; do
     mkdir -p "$settings/etc/ssh"
     cp -p "$key" "$settings/etc/ssh/"
 done
+# Tailscale: the node's state (its keys, login and preferences), so the device
+# rejoins its tailnet as the same node. NanoKVM OS has no Tailscale until it is
+# installed: when the node is connected now, the marker has the new system
+# install and start it on its first boot.
+if [ -e "$ts_state" ] || [ -L "$ts_state" ]; then
+    check_tailscale_state
+    mkdir -p "$settings/var/lib/tailscale"
+    cp -p "$ts_state" "$settings/var/lib/tailscale/"
+    ts_backend=
+    if pidof tailscaled >/dev/null 2>&1 && [ -x /usr/bin/tailscale ]; then
+        # Stock BusyBox has no timeout applet: a watchdog ends a CLI that hangs.
+        /usr/bin/tailscale status --json >"$settings.tailscale" 2>/dev/null &
+        ts_cli=$!
+        (sleep 10; kill "$ts_cli" 2>/dev/null) &
+        ts_watchdog=$!
+        wait "$ts_cli" || true
+        kill "$ts_watchdog" 2>/dev/null || true
+        ts_backend=$(sed -n 's/^[[:space:]]*"BackendState":[[:space:]]*"\([A-Za-z]*\)".*/\1/p' "$settings.tailscale" | head -n 1) || ts_backend=
+        rm -f "$settings.tailscale"
+    fi
+    if [ "$ts_backend" = Running ]; then
+        mkdir -p "$settings/etc/kvm"
+        : >"$settings/etc/kvm/tailscale.restore"
+    fi
+fi
 umask 077
 awk -F: '$1=="root" {if (NF!=9 || ++n!=1) exit 1; print} END {if(n!=1) exit 1}' /etc/shadow >"$stage/root.shadow" || fail "cannot preserve root password"
 if [ -e /etc/kvm/ssh_stop ]; then echo off; else echo on; fi >"$stage/ssh-state"

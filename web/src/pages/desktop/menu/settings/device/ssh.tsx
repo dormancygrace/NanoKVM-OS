@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import * as api from '@/api/vm.ts';
 import { showRequestError } from '@/lib/show-request-error.ts';
 import { SettingRow } from '@/components/ui/settings.tsx';
+import { UsernameHint } from '@/components/username-hint.tsx';
 
 import { SshKeys } from './ssh-keys.tsx';
 
@@ -120,6 +121,7 @@ export const Ssh = () => {
       >
         <p className="text-fg-muted mb-5 text-sm">{t('settings.system.ssh.passwordDescription')}</p>
         <Form form={form} layout="vertical" onFinish={enable}>
+          <UsernameHint username="root" />
           <Form.Item
             name="password"
             label={t('settings.system.ssh.password')}

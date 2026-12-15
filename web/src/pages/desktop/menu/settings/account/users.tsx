@@ -7,6 +7,7 @@ import * as api from '@/api/auth.ts';
 import { User, UserRole } from '@/api/auth.ts';
 import { notifyAuthExpired } from '@/lib/auth-events.ts';
 import { Panel, SettingsSection } from '@/components/ui/settings.tsx';
+import { UsernameHint } from '@/components/username-hint.tsx';
 
 type CreateValues = {
   username: string;
@@ -347,6 +348,7 @@ export const Users = () => {
         onCancel={() => setPasswordUser(null)}
       >
         <Form<PasswordValues> form={passwordForm} layout="vertical" onFinish={resetPassword}>
+          <UsernameHint username={passwordUser ?? ''} />
           <Form.Item
             name="password"
             label={t('auth.placeholderPassword')}

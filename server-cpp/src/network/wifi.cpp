@@ -160,7 +160,7 @@ std::string RadioControl::model() const
 	std::string id = upper_ascii(alias ? *alias : chip_alias());
 	static const std::pair<const char *, const char *> models[] = {
 		{"V5449D0145", "AIC8801"}, {"V544AD0146", "AIC8801"}, {"VC8A1D0082", "AIC8800D80"},
-		{"VC8A1DC08D", "AIC8800D80"}, {"V024CDB73A", "RTL8733BS"}, {"V024CDB733", "RTL8733BS"}};
+		{"VC8A1DC08D", "AIC8800D80"}};
 	for (auto [key, name] : models)
 		if (contains(id, key)) return name;
 	if (auto driver = eval_symlinks(path_join(net, "device/driver"))) return base_name(*driver);

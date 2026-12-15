@@ -86,10 +86,12 @@ video_settings() {
         if [ ! -e /kvmapp/kvm/type ] && [ ! -e /kvmapp/kvm/res ] && [ ! -e /kvmapp/kvm/qlty ] &&
            [ ! -e /etc/kvm/monitor_rgb_range_checked ] && [ ! -e /etc/kvm/monitor_edid_sha256 ] &&
            [ ! -e /etc/kvm/monitor_resolution ] && [ ! -e /etc/kvm/monitor_edid_deferred ]; then
-            initial_board= initial_chip=
+            initial_board='' initial_chip=''
             [ ! -r /etc/kvm/hw ] || read -r initial_board < /etc/kvm/hw || true
             [ ! -r /etc/kvm/hdmi_version ] || read -r initial_chip < /etc/kvm/hdmi_version || true
             case "$initial_board/$initial_chip" in
+                # The server may identify the receiver after the board probe failed.
+                alpha/|beta/|/*) printf '1\n' > /etc/kvm/monitor_edid_initial ;;
                 alpha/ux|beta/ux) printf '1\n' > /etc/kvm/monitor_edid_deferred ;;
             esac
         fi

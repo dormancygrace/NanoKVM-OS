@@ -47,8 +47,9 @@ constexpr const char *system_version_file = "/kvmapp/version";
 constexpr const char *identity_profile_file = "/run/nanokvm-monitor-edid.bin";
 constexpr const char *update_tool = "/usr/sbin/nanokvm_update_edid";
 constexpr const char *write_skipped = "Requested EDID already installed; flash write skipped";
-// A monitor update saved for the boot after a video memory switch (or by the retired portrait migration): the first
-// start programs it.
+// First install before the board or receiver was identified. Only a Cube/Lite UXC needs this write.
+constexpr const char *initial_file = "/etc/kvm/monitor_edid_initial";
+// A profile queued for first start by setup, a video memory switch or the retired portrait migration.
 constexpr const char *deferred_file = "/etc/kvm/monitor_edid_deferred";
 // Set once a start found the receiver holding the recorded profile, or could not read it: later starts of the same
 // boot do not reset the receiver again.
@@ -637,6 +638,16 @@ std::string program_on_first_start(bool read_at_start, int &fps, std::string &pa
 {
 	path.clear();
 	if (!profile_supported()) return "";
+	if (exists(initial_file)) {
+		// Keep the request across failed writes. A later explicit selection takes precedence.
+		if (requires_power_cycle() && receiver_chip() == "ux" && !exists(hash_file) && !exists(resolution_file) &&
+		    !exists(deferred_file)) {
+			if (std::rename(initial_file, deferred_file) != 0)
+				return std::format("queueing initial monitor profile: {}", oserr::errno_text(errno));
+		} else if (std::remove(initial_file) != 0 && errno != ENOENT) {
+			return std::format("clearing initial monitor request: {}", oserr::errno_text(errno));
+		}
+	}
 	bool deferred = false, rgb_range = false;
 	if (auto data = read(deferred_file)) {
 		if (trim(*data) != "1") return "invalid deferred monitor request";

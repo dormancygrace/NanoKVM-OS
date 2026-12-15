@@ -115,6 +115,9 @@
 		KEEP(*(.text.pskb_trim_rcsum_slow))
 		. = MAX(., __hot_list + 0x5300);
 		KEEP(*(.text.__tlb_remove_folio_pages))
+		/* Linux 7.3.9 needs 236 bytes here. Keep the original cache set. */
+		. = MAX(., __hot_list + 0x65c0);
+		KEEP(*(.text.generic_write_checks))
 		. = MAX(., __hot_list + 0x71c0);
 		KEEP(*(.text.next_uptodate_folio))
 		. = MAX(., __hot_list + 0x7a80);
@@ -246,8 +249,6 @@
 		. = MAX(., __hot_list + 0x12480);
 		KEEP(*(.text.__riscv_sys_pwritev2))
 		KEEP(*(.text.down_write))
-		. = MAX(., __hot_list + 0x125c0);
-		KEEP(*(.text.generic_write_checks))
 		. = MAX(., __hot_list + 0x12680);
 		KEEP(*(.text.generic_perform_write))
 		. = MAX(., __hot_list + 0x12880);

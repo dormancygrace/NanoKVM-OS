@@ -13,6 +13,8 @@
 
 [🚀 Install](#install) · [✨ Features](#features) · [📦 Releases](https://github.com/dormancygrace/NanoKVM-OS/releases) · [🔌 Hardware](#compatibility) · [🔄 Update](#updates) · [💻 Build](#build) · [🧪 Help test](#help-test) · [💡 Ideas & votes](https://github.com/dormancygrace/NanoKVM-OS/issues/406) · [🐛 Issues](https://github.com/dormancygrace/NanoKVM-OS/issues)
 
+[💚 Help fund a NanoKVM Pro Desk](#-community-funded-hardware)
+
 </div>
 
 ---
@@ -285,7 +287,21 @@ Testing, bug reports, translations and code contributions are just as valuable; 
 
 ### 💚 Community-funded hardware
 
-**Thank you, [Pavel Borecki](https://github.com/p-bo), for generously funding a Sipeed NanoKVM Cube!**
+I’d like to explore bringing NanoKVM OS to the Pro. A Pro Desk on my workbench would let me test HDMI capture, USB and boot recovery on the AX630C. Small contributions add up, so no one needs to fund a whole device.
+
+**NanoKVM Pro Desk · Wi-Fi + PoE** — $0 of $200
+
+![NanoKVM Pro Desk funding progress](.github/assets/pro-desk.svg)
+
+[Make a one-time contribution](https://github.com/sponsors/dormancygrace?frequency=one-time) · [Share your Pro hardware details or volunteer to test](https://github.com/dormancygrace/NanoKVM-OS/discussions/1336)
+
+I’ll update the total manually as new one-time contributions come in. The goal includes shipping to Israel and possible import charges. A port and a release date depend on what I learn from testing.
+
+### 💚 Thank you to our sponsors
+
+- **[Pavel Borecki](https://github.com/p-bo)** funded a Sipeed NanoKVM Cube.
+- **[johnwicked2023](https://github.com/johnwicked2023)** donated an XH-HK4401 and a CH9329.
+- **[Lady Galadriel](https://github.com/Lady-Galadriel)** generously supported NanoKVM OS development.
 
 ## ❤️ Credits and licenses
 

@@ -80,8 +80,13 @@ The scheduled workflow starts on `main` at 05:23 UTC. The report and proposal jo
 |---|---|
 | U-Boot, OpenSBI, Buildroot, zlib-ng | Update source pins; local patches/configuration and output hashes still require validation. |
 | AIC8800, Sophgo osdrv/cvi_mpi/sensors, Sipeed SDK | Update the commit and the exact selected Git tree/blob IDs. **AIC8800 tracks radxa-pkg/aic8800.** Commits with unchanged selected paths do not create a PR. |
-| json-c, miniz, inih, Opus, tinyalsa, wireless-regdb, BusyBox devmem | Update source commits or archive URLs and SHA-256, plus companion metadata and archive/extraction paths where applicable. |
+| json-c, miniz, inih, Opus, Transmission, tinyalsa, wireless-regdb, BusyBox devmem | Update source commits or archive URLs and SHA-256, plus companion metadata and archive/extraction paths where applicable. |
 | Node.js, pnpm, Alpine minirootfs | Update archive pins; Node stays in the selected major and minirootfs in the selected Alpine branch. |
+| libwebsockets, glaze, rapidyaml, libjpeg-turbo, libspng, live555, CUPS | Update the source URL and SHA-256. Check the local patches, including the USB printer changes for CUPS. |
+| libdatachannel with libjuice, libsrtp, usrsctp and plog | One daily check and one draft per stable libdatachannel release. Resolve all four gitlinks at that release commit and verify their repositories and trees. A missing or unexpected submodule produces a review notification with no partial changes. Check the local WebRTC patches before merging. |
+| curl, musl | Request review of the build-time curl pin against Alpine’s runtime libcurl, or of musl against Alpine patches, ABI and toolchain requirements. |
+| OCR converter image, MCP specification, Windows sensor .NET LTS | Request review before changing the toolchain or protocol. |
+| PawnIO, acme.sh, iPXE, netboot.xyz, PyYAML, NumPy | Notify on changes from the recorded channel baseline. Keep floating inputs and the NumPy ABI constraint intact. |
 | GCC, Alpine branch migrations | Open an integration notification: version guards, local patches and system migrations need deliberate work. |
 | RustDesk + hbb_common | One integration notification per stable RustDesk release, recording its exact commit and bundled hbb_common gitlink. No prereleases or standalone hbb_common branch updates; active protocol pins change only after review and testing. |
 | Sophgo kernel reference | Open an integration notification for the new reference. |
@@ -113,7 +118,8 @@ There are two separate build inputs: Buildroot's BusyBox for the early-boot init
 1. Every tracked npm, Cargo, Rust toolchain, pip, NuGet and Docker manifest, and every local composite action, has a matching Dependabot directory on the default branch. A new Go module also requires an explicit monitoring decision.
 2. Every platform source-lock entry has exactly one monitor owner.
 3. Every explicitly selected Buildroot package has a monitored recipe or a declared feature relationship.
-4. Source-pin expressions resolve unambiguously; frontend dependency syntax is understood.
+4. Each monitored source has a PR policy or an explicit report-only reason. Linux has its own publisher.
+5. Source-pin expressions resolve unambiguously; frontend dependency syntax is understood.
 
 The same contracts run in CI (`Init scripts and tooling`) on every pull request and push to main. Adding a new input without its monitor fails CI. New Ruby/PHP/Maven manifest families also fail visibly until coverage is implemented.
 

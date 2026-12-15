@@ -226,7 +226,7 @@ def check(source, root=ROOT):
                 raise ValueError('Expected a published stable release')
             head = github('repos/' + source['repo'] + '/commits/' + urllib.parse.quote(release['tag_name'], safe=''))['sha']
             data = github('repos/' + source['repo'] + '/compare/' + current + '...' + head)
-            result.update(latest=release['tag_name'] + ' (' + head[:12] + ')', link=release['html_url'],
+            result.update(upstream_commit=head, latest=release['tag_name'] + ' (' + head[:12] + ')', link=release['html_url'],
                           status={'ahead': 'update available', 'identical': 'current',
                                   'behind': 'pinned ahead', 'diverged': 'review branch divergence'}[data['status']])
         elif kind == 'alpine-rootfs':
@@ -336,6 +336,8 @@ def main():
     if args.inventory:
         for source in sources:
             print(source['name'], current_pin(ROOT, source), source['path'])
+            for name in source.get('submodules', {}):
+                print(name, 'via', source['name'], source['path'])
         return
     sources = select_sources(sources, args.cadence)
     with ThreadPoolExecutor(max_workers=4) as workers:

@@ -2872,6 +2872,8 @@
     "deviceTime": "Čas v zařízení",
     "servers": "NTP servery",
     "timezone": "Časové pásmo",
+    "useBrowserZone": "Pásmo tohoto prohlížeče",
+    "fixedOffset": "Pevný posun, bez letního času",
     "format": "Formát času",
     "title": "Datum a čas",
     "hour24": "24 hodinový",

@@ -105,6 +105,8 @@
     "title": "Date & time",
     "deviceTime": "Device time",
     "timezone": "Time zone",
+    "useBrowserZone": "Use this browser's zone",
+    "fixedOffset": "Fixed offset, no DST",
     "format": "Time format",
     "hour24": "24 hours",
     "hour12": "12 hours",

@@ -352,7 +352,7 @@ export const keyboardOptions = {
     BracketRight_es: '*<br/>+ ]',
     Semicolon_es: 'Ñ',
     Quote_es: '¨<br/>´ {',
-    Backslash_es: 'Ç<br/>}',
+    Backslash_es: 'Ç<br/>ç }',
     IntlBackslash_es: '&#62;<br/>&#60;',
     Comma_es: ';<br/>,',
     Period_es: ':<br/>.',
@@ -453,7 +453,7 @@ export const keyboardOptions = {
 // A Mac host gets every layout with the Mac bottom row (Control, Option, Command): <layout>_mac, and mac for the
 // US layout. A Mac JIS keyboard has 英数 and かな beside the space bar instead of 無変換, 変換 and かな.
 const macBottomRows: Record<string, string> = {
-  qwertz: '{controlleft_qwertz} {altleft} {metaleft} {space} {metaright} {altright_qwertz}',
+  qwertz: '{controlleft_qwertz} {altleft} {metaleft} {space} {metaright} {altright}',
   ja: '{controlleft} {altleft} {metaleft} Lang2_ja {space} Lang1_ja {metaright} {altright}'
 };
 const macBottomRow = '{controlleft} {altleft} {metaleft} {space} {metaright} {altright}';

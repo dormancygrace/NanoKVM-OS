@@ -86,7 +86,7 @@ export const VirtualKeyboard = () => {
   useEffect(() => {
     releaseHeld.current();
     setActiveModifierKeys([]);
-  }, [hostOs, isKeyboardOpen]);
+  }, [hostOs, isKeyboardOpen, keyboardLanguage]);
 
   function closeKeyboard() {
     releaseHeld.current();
@@ -183,6 +183,12 @@ export const VirtualKeyboard = () => {
       return getKeycode(base);
     }
 
+    // Russian labels name the physical key without the Key prefix for letters.
+    if (key.startsWith('Rus')) {
+      const base = key.slice(3);
+      return getKeycode(base.length === 1 ? `Key${base}` : base);
+    }
+
     // The other layouts' keys are labels of their own key: KeyE_es is KeyE, IntlRo_ja is IntlRo.
     const labelled = /^([A-Za-z0-9]+)_(ja|es|it)$/.exec(key);
     if (labelled) return getKeycode(labelled[1]);
@@ -208,10 +214,8 @@ export const VirtualKeyboard = () => {
     activeModifierKeys.forEach((modifierKey) => {
       const key = specialKeyMap.get(modifierKey)!;
 
-      modifier |= getModifierBit(key)!;
-      const code = getKeycode(key)!;
-
-      send(modifier, code);
+      modifier |= getModifierBit(key);
+      send(modifier, 0);
     });
 
     return modifier;
@@ -266,7 +270,7 @@ export const VirtualKeyboard = () => {
           <Select
             size="small"
             style={{ minWidth: 90 }}
-            defaultValue={keyboardLanguage}
+            value={keyboardLanguage}
             options={languages}
             onChange={selectLanguage}
           />

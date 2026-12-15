@@ -34,7 +34,9 @@ class UnpackTests(unittest.TestCase):
                          r'(.*?)(?=^      - |\Z)', workflow, re.M | re.S)[1]
         run = textwrap.dedent(step.split('        run: |\n', 1)[1])
         build_command, packing = run.split('\n', 1)
-        self.assertTrue(build_command.startswith('platform/build.sh '))
+        self.assertEqual(build_command, 'platform/build.sh -o "$OUT" -u packages rootfs image')
+        verify_command, packing = packing.split('\n', 1)
+        self.assertEqual(verify_command, 'bash platform/llvm/finish')
         # The optional builder is also expensive; exercise its handoff with a
         # prepared output just as the ordinary image builder above.
         command = '  platform/build.sh -o "$OUT" stock-installer'

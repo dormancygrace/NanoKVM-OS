@@ -1,11 +1,29 @@
-# LLVM development image for NanoKVM
+# LLVM images for NanoKVM
 
 Run `bash platform/llvm/build` from a clean checkout on Linux x86-64. The
 builder takes a new output directory and produces an SD image with development
 keys. It never installs anything on a device. Keep the output separate from
-release builds and component caches. The normal release workflow is unchanged.
+release builds and component caches. The release and output comparison workflows use the same compiler and
+payload builder. For a fresh directory, set WORK and run the following.
 
-## Inputs
+```bash
+export WORK=/absolute/path/to/new-work
+bash platform/llvm/fetch "$WORK"
+export LLVM_ROOT="$WORK/compiler/LLVM-23.1.7-Linux-X64"
+export C906_ROOT="$WORK/c906/tool"
+export NK_DOWNLOADS="$WORK/downloads" NK_GIT_DOWNLOADS="$WORK/downloads"
+export NK_OUT="$WORK/os"
+bash platform/llvm/build
+```
+
+CI uses `bash platform/llvm/build --payloads` to stop after the audit and
+image component hashes. The release job packages those payloads with
+`platform/build.sh -o "$NK_OUT/boardbuild" -u packages rootfs image` and
+runs `bash platform/llvm/finish`. Only the protected signing job signs for
+publication. The stock installer uses the same sysroot and LLVM utilities.
+Each workflow builds all components, without importing GCC cache entries.
+
+## Inputs and manual bootstrap
 
 Use the platform Linux build prerequisites, CMake, Ninja, strace with seccomp
 support, QEMU user emulation (thead-c906), depmod, patchelf, unzip, the host
@@ -85,8 +103,7 @@ rejects RISC-V ALIGN relocations in kernel modules.
 The first port tracks the stock r9 configuration. GCC profiles cannot be
 reused. This build has no kernel LTO or PGO. The Clang path uses scalar
 OCR sampling and argmax, the server's portable code paths and OpenSSL's
-standard ML-KEM implementation. Hardware qualification and new profiles are
-required before changing the release workflow.
+standard ML-KEM implementation. Kernel and server profiles must be trained separately for Clang.
 
 For namespace-owned output, run the following from the repository before
 discarding the build directory.

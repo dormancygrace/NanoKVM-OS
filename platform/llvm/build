@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
-# Build a local LLVM image from the pinned inputs. Release signing is intentionally separate.
+# Build audited payloads for CI or a local development image.
 source "$(dirname "$0")/env"
+case "$#:${1:-}" in
+    0:|1:--payloads) ;;
+    *) echo "Usage: bash platform/llvm/build [--payloads]" >&2; exit 2 ;;
+esac
 [[ $B != *" "* && $B != "$W" && ! -e $B ]] || { echo 'Use a new output directory without spaces' >&2; exit 2; }
 [[ $("$T/bin/llvm-config" --version) = 23.1.7 ]]
 "$K/bin/clang" --version | grep 'clang version 23.1.7'
@@ -12,4 +16,9 @@ steps=(inputs prepare headers bootstrap libc runtimes compat busybox f2fs linux
        bootloaders fit little system native-prepare mpi native-bin modules
        tls zlib blkid hostfs webui utils extras tpu server ipp assemble)
 bash "$D/stage" "${steps[@]}"
-bash "$D/finish" "${steps[@]}"
+bash "$D/audit" "${steps[@]}"
+if [[ $# == 0 ]]; then
+    unset NANOKVM_PREVIOUS
+    bash "$W/platform/build.sh" -d -o "$B/boardbuild" packages rootfs image
+    bash "$D/finish"
+fi

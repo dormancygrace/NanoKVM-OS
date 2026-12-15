@@ -272,7 +272,11 @@
       "kind": "github-tags",
       "repo": "transmission/transmission",
       "upstream_pattern": "^([0-9]+\\.[0-9]+\\.[0-9]+)$",
-      "lock_entry": "transmission"
+      "lock_entry": "transmission",
+      "pull_request": {
+        "id": "transmission",
+        "mode": "archive-pin"
+      }
     },
     {
       "name": "OpenPrinting CUPS",

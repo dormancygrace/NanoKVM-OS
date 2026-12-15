@@ -87,6 +87,8 @@ export const Menu = () => {
   const nodeRef = useRef<HTMLDivElement | null>(null);
   const { account } = useAuth();
   const isAdmin = account.role === 'admin';
+  // A viewer watches: no keyboard, mouse, power or Wake-on-LAN (the server refuses them too).
+  const canOperate = account.role !== 'viewer';
   const webcam = useUsbWebcam(isAdmin);
   const microphone = useUsbMicrophone(isAdmin, webcam.wanted);
   const agentStatus = useAtomValue(agentRuntimeStatusAtom);
@@ -251,13 +253,13 @@ export const Menu = () => {
           : [])
       ],
       [
-        ...(usbInput.available
+        ...(canOperate && usbInput.available
           ? [
               item('control', <Control key="control" />),
               item('host-os', <HostOsControl key="host-os" />)
             ]
           : []),
-        ...(captureEnabled && usbInput.keyboard && isEnabled('keyboard')
+        ...(canOperate && captureEnabled && usbInput.keyboard && isEnabled('keyboard')
           ? [
               item(
                 'keyboard',
@@ -265,10 +267,13 @@ export const Menu = () => {
               )
             ]
           : []),
-        ...(captureEnabled && usbInput.keyboard && isEnabled('ctrl-alt-del')
+        ...(canOperate && captureEnabled && usbInput.keyboard && isEnabled('ctrl-alt-del')
           ? [item('ctrl-alt-del', <CtrlAltDel key="ctrl-alt-del" />)]
           : []),
-        ...(captureEnabled && (usbInput.absolute || usbInput.relative) && isEnabled('mouse')
+        ...(canOperate &&
+        captureEnabled &&
+        (usbInput.absolute || usbInput.relative) &&
+        isEnabled('mouse')
           ? [item('mouse', <Mouse key="mouse" />)]
           : [])
       ],
@@ -290,8 +295,8 @@ export const Menu = () => {
           ]
         : [],
       [
-        ...(isEnabled('wol') ? [item('wol', <Wol key="wol" />)] : []),
-        ...(atxEnabled && isEnabled('power')
+        ...(canOperate && isEnabled('wol') ? [item('wol', <Wol key="wol" />)] : []),
+        ...(canOperate && atxEnabled && isEnabled('power')
           ? [item('power', <Power key="power" vertical={variant === 'side'} />)]
           : [])
       ]
@@ -359,7 +364,11 @@ export const Menu = () => {
       items.push(...tail);
     }
     // Pointer preferences must still initialize when its toolbar button is hidden.
-    if (captureEnabled && (!isEnabled('mouse') || !(usbInput.absolute || usbInput.relative)))
+    if (
+      canOperate &&
+      captureEnabled &&
+      (!isEnabled('mouse') || !(usbInput.absolute || usbInput.relative))
+    )
       items.push(<Mouse key="mouse" hidden />);
     return items;
   }

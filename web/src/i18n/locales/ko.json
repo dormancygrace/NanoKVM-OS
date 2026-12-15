@@ -608,7 +608,8 @@
       "role": "역할",
       "roles": {
         "admin": "관리자",
-        "user": "사용자"
+        "user": "사용자",
+        "viewer": "뷰어"
       },
       "users": {
         "title": "사용자",

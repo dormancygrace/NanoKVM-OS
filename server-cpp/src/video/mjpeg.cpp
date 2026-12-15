@@ -599,7 +599,7 @@ void add_routes(http::Router &router)
 			remove_client(raw);
 		};
 		add_client(client);
-	}, {{}, false, true}));
+	}, {{}, false, true, true}));
 
 	router.ws("/api/stream/mjpeg/tiles",
 	          auth::guarded_ws([](http::Request &, http::Response &res) -> std::shared_ptr<http::WsHandler> {
@@ -611,7 +611,7 @@ void add_routes(http::Router &router)
 		          auto client = std::make_shared<Client>();
 		          client->tiled = true;
 		          return client;
-	          }));
+	          }, auth::viewer_guard()));
 
 	router.add("POST", "/api/stream/mjpeg/detect", auth::guarded([](http::Request &req, http::Response &res) {
 		bool ok = true;

@@ -140,6 +140,8 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
   const { t } = useTranslation();
   const { account } = useAuth();
   const admin = account.role === 'admin';
+  // A viewer watches: no power button (the server refuses it too).
+  const canOperate = account.role !== 'viewer';
   const navigate = useNavigate();
   const { pathname, search, state } = useLocation();
   const [params] = useSearchParams();
@@ -344,7 +346,7 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
                 {titleButton(t('overview.popOut'), ArrowUpRightIcon, popOut)}
               </span>
             )}
-            {atx && view !== 'screen' && (
+            {atx && canOperate && view !== 'screen' && (
               <Power
                 label
                 placement="bottomRight"

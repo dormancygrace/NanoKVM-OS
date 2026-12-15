@@ -608,7 +608,8 @@
       "role": "Vai trò",
       "roles": {
         "admin": "Quản trị viên",
-        "user": "Người dùng"
+        "user": "Người dùng",
+        "viewer": "Người xem"
       },
       "users": {
         "title": "Người dùng",

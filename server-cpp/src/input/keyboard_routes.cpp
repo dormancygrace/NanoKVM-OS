@@ -539,7 +539,7 @@ void add_keyboard_routes(http::Router &router)
 		api::send(res, 0, "success",
 		          std::format(R"({{"keyboard":{},"keyboardMaxUsage":{},"mediaKeys":{},"keyboardProtocol":{}}})", c.keyboard,
 		                      c.keyboard_max_usage, c.media, api::quote(c.keyboard_protocol)));
-	}));
+	}, auth::viewer_guard()));
 
 	router.add("POST", "/api/hid/host-os", auth::guarded([](http::Request &req, http::Response &res) {
 		if (!owner_lease(req, res, true)) return;
@@ -598,7 +598,7 @@ void add_keyboard_routes(http::Router &router)
 		api::send(res, 0, "success",
 		          std::format(R"({{"keyboardEnabled":{},"numLock":{},"capsLock":{},"scrollLock":{},"known":{},"updatedAt":{}}})",
 		                      s.keyboard_enabled, s.num_lock, s.caps_lock, s.scroll_lock, s.known, api::quote(updated)));
-	}));
+	}, auth::viewer_guard()));
 
 	router.add("GET", "/api/hid/shortcuts", auth::guarded([](http::Request &, http::Response &res) {
 		api::send(res, 0, "success", to_json(load_shortcuts()));

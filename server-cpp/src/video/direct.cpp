@@ -535,7 +535,7 @@ void add_routes(http::Router &router)
 		          if (!flow.empty() && flow.find_first_not_of("0123456789") == std::string::npos && flow.size() < 4)
 			          client->flow = std::stoi(flow);
 		          return client;
-	          }));
+	          }, auth::viewer_guard()));
 }
 
 } // namespace nkos::video::direct

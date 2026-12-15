@@ -608,7 +608,8 @@
       "role": "Rol",
       "roles": {
         "admin": "Yönetici",
-        "user": "Kullanıcı"
+        "user": "Kullanıcı",
+        "viewer": "İzleyici"
       },
       "users": {
         "title": "Kullanıcılar",

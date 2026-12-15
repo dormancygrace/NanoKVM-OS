@@ -788,8 +788,8 @@ void add_routes(http::Router &r)
 {
 	r.add("POST", "/api/auth/login", login);
 	r.add("POST", "/api/auth/login/totp", login_totp);
-	r.add("POST", "/api/auth/totp/setup", guarded(totp_setup));
-	r.add("POST", "/api/auth/totp/enable", guarded(totp_enable));
+	r.add("POST", "/api/auth/totp/setup", guarded(totp_setup, viewer_guard()));
+	r.add("POST", "/api/auth/totp/enable", guarded(totp_enable, viewer_guard()));
 	r.add("POST", "/api/auth/totp/disable", guarded([](Request &req, Response &res) {
 		check_credentials(req, res, true, true, [](const std::shared_ptr<Call> &call, const std::string &username) {
 			bool was = false;
@@ -799,7 +799,7 @@ void add_routes(http::Router &r)
 			api::ok(call->response);
 			finish(call);
 		});
-	}));
+	}, viewer_guard()));
 	r.add("POST", "/api/auth/totp/recovery-codes", guarded([](Request &req, Response &res) {
 		res.set_header("Cache-Control", "no-store");
 		check_credentials(req, res, true, true, [](const std::shared_ptr<Call> &call, const std::string &username) {
@@ -811,8 +811,8 @@ void add_routes(http::Router &r)
 			api::ok(call->response, RecoveryCodesRsp{codes});
 			finish(call);
 		});
-	}));
-	r.add("GET", "/api/auth/recheck", guarded(recheck_state));
+	}, viewer_guard()));
+	r.add("GET", "/api/auth/recheck", guarded(recheck_state, viewer_guard()));
 	r.add("POST", "/api/auth/recheck", guarded([](Request &req, Response &res) {
 		std::string session_key = req.auth ? req.auth->session_key : "";
 		bool has_token = req.auth && req.auth->has_token;
@@ -821,13 +821,13 @@ void add_routes(http::Router &r)
 			api::ok(call->response);
 			finish(call);
 		});
-	}));
-	r.add("GET", "/api/auth/password", guarded(password_updated));
-	r.add("GET", "/api/auth/account", guarded(account));
-	r.add("POST", "/api/auth/password", guarded(change_password));
-	r.add("POST", "/api/auth/logout", guarded(logout));
-	r.add("GET", "/api/auth/idle", guarded([](Request &req, Response &res) { api::ok(res, idle_answer(req, false)); }));
-	r.add("POST", "/api/auth/activity", guarded([](Request &req, Response &res) { api::ok(res, idle_answer(req, true)); }));
+	}, viewer_guard()));
+	r.add("GET", "/api/auth/password", guarded(password_updated, viewer_guard()));
+	r.add("GET", "/api/auth/account", guarded(account, viewer_guard()));
+	r.add("POST", "/api/auth/password", guarded(change_password, viewer_guard()));
+	r.add("POST", "/api/auth/logout", guarded(logout, viewer_guard()));
+	r.add("GET", "/api/auth/idle", guarded([](Request &req, Response &res) { api::ok(res, idle_answer(req, false)); }, viewer_guard()));
+	r.add("POST", "/api/auth/activity", guarded([](Request &req, Response &res) { api::ok(res, idle_answer(req, true)); }, viewer_guard()));
 
 	Guard admin{{"admin"}};
 	Guard admin_recent{{"admin"}, true};

@@ -67,7 +67,7 @@ void set_encoder_state(http::Request &req, http::Response &res)
 
 void add_routes(http::Router &router)
 {
-	router.add("GET", "/api/stream/state", auth::guarded(get_encoder_state));
+	router.add("GET", "/api/stream/state", auth::guarded(get_encoder_state, auth::viewer_guard()));
 	router.add("POST", "/api/stream/state", auth::guarded(set_encoder_state));
 	direct::add_routes(router);
 	mjpeg::add_routes(router);

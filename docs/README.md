@@ -30,6 +30,7 @@
 - [Ethernet link mode](ETHERNET-LINK.md): fixed speed and duplex for a switch that does not negotiate
 - [Ethernet interrupt coalescing](ETHERNET-RX-BATCHING.md)
 - [VPN profiles](VPN.md)
+- [Accounts and roles](ACCOUNTS.md): administrator, user and viewer
 - [Two-factor authentication](TWO-FACTOR.md)
 - [Sign-out after inactivity](IDLE-SIGNOUT.md)
 - [SSH public keys](SSH-KEYS.md)

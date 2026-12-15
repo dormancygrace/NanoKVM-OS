@@ -608,7 +608,8 @@
       "role": "角色",
       "roles": {
         "admin": "管理員",
-        "user": "使用者"
+        "user": "使用者",
+        "viewer": "觀察者"
       },
       "users": {
         "title": "使用者",

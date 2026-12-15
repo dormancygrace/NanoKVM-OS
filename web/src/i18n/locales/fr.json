@@ -2223,7 +2223,8 @@
       "role": "Rôle",
       "roles": {
         "admin": "Administrateur",
-        "user": "Utilisateur"
+        "user": "Utilisateur",
+        "viewer": "Observateur"
       },
       "password": "Mot de passe",
       "updateBtn": "Mettre à jour",

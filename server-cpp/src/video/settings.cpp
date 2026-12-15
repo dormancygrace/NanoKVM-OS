@@ -208,10 +208,10 @@ void add_settings_routes(http::Router &router)
 {
 	router.add("GET", "/api/vm/video/capabilities", auth::guarded([](http::Request &, http::Response &res) {
 		api::send(res, 0, "success", capabilities());
-	}));
+	}, auth::viewer_guard()));
 	router.add("GET", "/api/vm/screen", auth::guarded([](http::Request &, http::Response &res) {
 		api::send(res, 0, "success", screen_json());
-	}));
+	}, auth::viewer_guard()));
 	add_setter_routes(router);
 }
 

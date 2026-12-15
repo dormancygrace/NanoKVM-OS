@@ -4,7 +4,7 @@ import { Alert, Button, Form, Input, message, Modal, Popconfirm, Select, Switch 
 import { useTranslation } from 'react-i18next';
 
 import * as api from '@/api/auth.ts';
-import { User, UserRole } from '@/api/auth.ts';
+import { parseRole, User, UserRole } from '@/api/auth.ts';
 import { notifyAuthExpired } from '@/lib/auth-events.ts';
 import { Panel, SettingsSection } from '@/components/ui/settings.tsx';
 
@@ -24,6 +24,11 @@ type UsernameValues = {
 
 export const Users = () => {
   const { t } = useTranslation();
+  const roleOptions: { value: UserRole; label: string }[] = [
+    { value: 'admin', label: t('settings.account.roles.admin') },
+    { value: 'user', label: t('settings.account.roles.user') },
+    { value: 'viewer', label: t('settings.account.roles.viewer') }
+  ];
   const { account } = useAuth();
   const [messageApi, contextHolder] = message.useMessage();
   const [createForm] = Form.useForm<CreateValues>();
@@ -49,7 +54,7 @@ export const Users = () => {
       setUsers(
         (Array.isArray(data) ? data : []).map((user: User) => ({
           username: user.username,
-          role: user.role === 'admin' ? 'admin' : 'user',
+          role: parseRole(user.role),
           enabled: user.enabled !== false,
           systemAccount: user.systemAccount === true,
           totpEnabled: user.totpEnabled === true
@@ -202,10 +207,7 @@ export const Users = () => {
                       className="w-28"
                       value={user.role}
                       disabled={isLoading || isProtected}
-                      options={[
-                        { value: 'admin', label: t('settings.account.roles.admin') },
-                        { value: 'user', label: t('settings.account.roles.user') }
-                      ]}
+                      options={roleOptions}
                       onChange={(role) => updateUser(user, { role })}
                     />
                     <Switch
@@ -326,12 +328,7 @@ export const Users = () => {
             <Input.Password autoComplete="new-password" />
           </Form.Item>
           <Form.Item name="role" label={t('settings.account.role')}>
-            <Select
-              options={[
-                { value: 'admin', label: t('settings.account.roles.admin') },
-                { value: 'user', label: t('settings.account.roles.user') }
-              ]}
-            />
+            <Select options={roleOptions} />
           </Form.Item>
           <Button type="primary" htmlType="submit" loading={isLoading} className="w-full">
             {t('settings.account.users.create')}

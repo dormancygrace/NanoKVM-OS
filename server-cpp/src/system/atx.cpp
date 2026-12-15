@@ -225,13 +225,13 @@ void add_routes(http::Router &router)
 		res.stream = events->stream;
 		res.done = true;
 		events->start(req);
-	}, {{}, false, true}));
+	}, {{}, false, true, true}));
 	router.add("GET", "/api/vm/atx", auth::guarded([](http::Request &, http::Response &res) {
 		// gin.H: keys in order.
 		api::send(res, 0, "success",
 		          std::format(R"({{"available":{},"board":{},"default":{},"enabled":{},"leds":{}}})", available(),
 		                      api::quote(hardware().board), board_default(), enabled(), leds_enabled()));
-	}));
+	}, auth::viewer_guard()));
 	router.add("GET", "/api/vm/gpio", auth::guarded([](http::Request &, http::Response &res) {
 		if (!leds_enabled()) return api::err(res, -1, "the host's LEDs are off (System > Device)");
 		auto s = gpio::current_leds();

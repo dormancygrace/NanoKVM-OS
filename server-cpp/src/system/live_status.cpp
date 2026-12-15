@@ -54,7 +54,7 @@ void add_live_status_route(http::Router &router)
 		                               api::quote(input::media::host_os_name(input::media::host_os())), audio,
 		                               admin ? usb::state_json() : "null", atx_on, leds_on, power_on);
 		api::send(res, 0, "success", data);
-	}));
+	}, auth::viewer_guard()));
 }
 
 } // namespace nkos::system

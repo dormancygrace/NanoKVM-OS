@@ -558,6 +558,7 @@
     "dropdownFrench": "Francés",
     "dropdownRussian": "ruso",
     "dropdownSpanish": "Español",
+    "dropdownItalian": "Italiano",
     "dropdownJapanese": "Japonés (JIS)",
     "sequences": {
       "title": "Secuencias de teclas",
@@ -2223,7 +2224,8 @@
       "role": "Rol",
       "roles": {
         "admin": "Administrador",
-        "user": "Usuario"
+        "user": "Usuario",
+        "viewer": "Observador"
       },
       "password": "Contraseña",
       "updateBtn": "Actualizar",

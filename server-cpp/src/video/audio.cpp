@@ -560,7 +560,7 @@ void add_routes(http::Router &router)
 		auto s = std::make_shared<Standalone>();
 		s->bind_address = rtc_common::local_address(req);
 		return s;
-	}));
+	}, auth::viewer_guard()));
 
 	router.ws("/api/camera/audio", auth::guarded_ws([](http::Request &req, http::Response &res) -> std::shared_ptr<http::WsHandler> {
 		if (!available(Input::camera)) {

@@ -111,6 +111,7 @@ void start()
 	openvpn::start();
 	wireguard::start();
 	acme::start();
+	tailscale::restore_after_migration();
 }
 
 } // namespace nkos::extensions

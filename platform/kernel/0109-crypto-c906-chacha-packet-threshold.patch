@@ -1,0 +1,22 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] crypto: riscv - prefer scalar ChaCha through four blocks on C906
+
+For packet encryption and decryption on the SG2002, keep 193-256 byte
+calls on the scalar path. The complete RFC7539 and in-place scatterlist
+paths benefit from this cutoff. An isolated ChaCha stream can be faster
+with the original 193-byte cutoff. Leave the handling of remainders after
+a vector group and the Poly1305 threshold unchanged.
+
+---
+diff --git a/lib/crypto/riscv/chacha.h b/lib/crypto/riscv/chacha.h
+--- a/lib/crypto/riscv/chacha.h
++++ b/lib/crypto/riscv/chacha.h
+@@ -65,7 +65,7 @@
+  * generic block takes 1.2 us, the first group 3.8 to 5.0 us, each further
+  * group 3.1 us.
+  */
+-#define CHACHA_XTHEADVECTOR_MIN_BYTES	(3 * CHACHA_BLOCK_SIZE + 1)
++#define CHACHA_XTHEADVECTOR_MIN_BYTES	(4 * CHACHA_BLOCK_SIZE + 1)
+ 
+ asmlinkage void chacha_xtheadvector(struct chacha_state *state, const u8 *in,
+ 				    u8 *out, size_t ngroups, int nrounds);

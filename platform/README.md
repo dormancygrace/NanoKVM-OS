@@ -15,8 +15,8 @@ Every upstream input is pinned in `sources.lock` and checked when it is download
 
 | Output | Shipped in |
 |---|---|
-| `images/Image` (Linux `7.3.8-nanokvm-os-r9`) | every `boot.sd` |
-| `images/lib/modules/7.3.8-nanokvm-os-r9/` (87 in-tree and 18 out-of-tree modules, `modules.*`) | `nanokvm-kmod` |
+| `images/Image` (Linux `7.3.8-nanokvm-os-r10`) | every `boot.sd` |
+| `images/lib/modules/7.3.8-nanokvm-os-r10/` (84 modules under `kernel/` and 21 under `extra/`, `modules.*`) | `nanokvm-kmod` |
 | `images/boot/*.sd`, `*.sha256`, `kernel.release` (one per board, `NAME.dtb`, each with the 144 MiB CMA video region) | `nanokvm-kernel`, `/usr/lib/nanokvm/boot` |
 | `images/dtb/*.dtb`, `images/initramfs.cpio.lz4` | inside the `boot.sd` images |
 | `images/licenses/initramfs/` (Buildroot `legal-info`: `manifest.csv` and the license texts of the initramfs userland and C library) | `nanokvm-kernel`, `/usr/share/licenses/nanokvm-kernel/initramfs` |
@@ -123,9 +123,16 @@ the complete resulting configuration is still compared with the expected file.
 Numeric compiler versions, capability probes and kernel options remain pinned.
 A mismatch prints a unified diff and stops the build.
 
+Release and debug kernels both use 16 KiB task and IRQ stacks. With
+the stack tracer enabled in a debug build, tracefs `stack_max_size` and
+`stack_trace` report the deepest observed task stack use. Linux 7.3.8
+skips separate interrupt stacks in `kernel/trace/trace_stack.c`. Measure
+IRQ stack use separately, including softirqs that run on it.
+
 The debug kernel has a `-debug` release suffix and adds `kernel/config-debug.fragment`:
 perf and the CPU counters, frame pointers, function, syscall and block I/O
-tracing, kprobes, SysRq, hung-task and lockup detectors, dynamic debug,
+tracing, kprobes, SysRq, stack usage tracking, thermal emulation,
+hung-task and lockup detectors, dynamic debug,
 `/proc/config.gz` and per-task accounting, every kernel export (the release
 kernel exports only what its modules import), plus DWARF for `vmlinux` on the
 build host (its installed modules are stripped). It costs time on every call
@@ -218,7 +225,16 @@ gh run download RUN-ID -n outputs-sha256 -D ci
 scripts/compare-outputs.py --check ci/SHA256SUMS build/platform/images/SHA256SUMS
 ```
 
-The local SDK uses GCC 16.2 / Binutils 2.47 and the component profiles in `cpu-profile.json`: kernel and modules use `-O3` without LTO and with `-mno-strict-align` (the C906 handles misaligned access in hardware), OpenSSL and the TPU runtime use `-O3`, and scalar `-O2` is the userspace default. The server uses `-O2` with LTO and its recorded execution profile. The initramfs BusyBox selects `-Oz`.
+The local SDK uses GCC 16.2 / Binutils 2.47 and the component profiles in `cpu-profile.json`: kernel and modules use `-O3` without LTO and with `-mno-strict-align` (the C906 handles misaligned scalar accesses to normal RAM in hardware), OpenSSL and the TPU runtime use `-O3`, and scalar `-O2` is the userspace default. The server uses `-O2` with LTO and its recorded execution profile. The initramfs BusyBox selects `-Oz`.
+
+On the SG2002, `riscv_hwprobe` reports fast misaligned scalar access and unsupported misaligned vector access. XTheadVector loads and stores require natural alignment for each element. Use byte elements for arbitrary packet or image addresses. The T-Head extension remains available through the vendor extension key.
+
+The kernel uses the ISA extension list supplied by all five board DTBs.
+Mount FAT volumes as `vfat` and use inotify for file notifications. The
+release omits the legacy `msdos` mount type, dnotify, UTS and IPC
+namespaces, `memfd_secret` and `process_vm_readv/writev`. System V IPC
+remains available. The release printk buffer holds 64 KiB of text and
+up to 1024 records. The debug profile doubles both limits.
 
 Kernel, device trees and modules change with the reviewed C906 vector-context, video-clock and memory-profile updates. The AIC8800 driver includes the cfg80211 compatibility patch. U-Boot, the initramfs, FIT images, native media libraries, system service and native tools are built from the pinned inputs. The closed SOPHGO ISP/3A objects are not used: the HDMI receiver's YUV bypasses the ISP's image processing. Go uses its own compiler; the profile applies to its C/C++ interoperability code.
 

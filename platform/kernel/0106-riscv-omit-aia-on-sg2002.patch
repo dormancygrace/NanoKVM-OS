@@ -1,0 +1,37 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] riscv: omit AIA controllers on the PLIC-only SG2002
+
+The NanoKVM kernel targets the SG2002 alone. Its external interrupt
+controller is a PLIC. Keep the upstream selection for portable builds.
+
+---
+diff --git a/arch/riscv/Kconfig b/arch/riscv/Kconfig
+--- a/arch/riscv/Kconfig
++++ b/arch/riscv/Kconfig
+@@ -219,8 +219,8 @@
+ 	select PCI_MSI if PCI
+ 	select RELOCATABLE if !MMU && !PHYS_RAM_BASE_FIXED
+ 	select RISCV_ALTERNATIVE
+-	select RISCV_APLIC
+-	select RISCV_IMSIC
++	select RISCV_APLIC if !RISCV_PLIC_ONLY
++	select RISCV_IMSIC if !RISCV_PLIC_ONLY
+ 	select RISCV_INTC
+ 	select RISCV_TIMER if RISCV_SBI
+ 	select SIFIVE_PLIC
+diff --git a/arch/riscv/Kconfig b/arch/riscv/Kconfig
+--- a/arch/riscv/Kconfig
++++ b/arch/riscv/Kconfig
+@@ -1102,6 +1102,12 @@
+ 
+ source "kernel/Kconfig.hz"
+ 
++config RISCV_PLIC_ONLY
++	bool "Omit APLIC and IMSIC on PLIC-only systems"
++	depends on NONPORTABLE && ARCH_SOPHGO
++	help
++	  Select only for systems without RISC-V AIA interrupt controllers.
++
+ config RISCV_SBI_V01
+ 	bool "SBI v0.1 support"
+ 	depends on RISCV_SBI

@@ -100,7 +100,7 @@ rejects RISC-V ALIGN relocations in kernel modules.
   Alpine packages are outside the compiler audit. Alpine NUT pulls in
   libstdc++ and libgcc for UPS support.
 
-The first port tracks the stock r9 configuration. GCC profiles cannot be
+The LLVM builder tracks the r10 configuration. GCC profiles cannot be
 reused. This build has no kernel LTO or PGO. The Clang path uses scalar
 OCR sampling and argmax, the server's portable code paths and OpenSSL's
 standard ML-KEM implementation. Kernel and server profiles must be trained separately for Clang.

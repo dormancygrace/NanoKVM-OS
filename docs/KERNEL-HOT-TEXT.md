@@ -336,3 +336,23 @@ GCC inlines `mas_state_walk` in this build, so its former standalone entry is
 removed. Of the remaining 387 pinned entries, 383 keep their offsets and four
 move by whole 16 KiB ways. The linked release kernel retains all 387 starting
 cache sets.
+
+## Linux 7.3.8 r10
+
+With DNOTIFY disabled, the list has 386 entries. Leave the space formerly
+used by `dnotify_flush` between `locks_remove_posix` and `file_close_fd`
+so the later functions keep their cache sets.
+
+The scheduler core precedes the pinned list. Check `io_schedule_timeout`,
+`__schedule` and `schedule` in the linked image when changing options that
+affect the bit fields in `task_struct`. For example, disabling COMPAT_BRK
+removes `brk_randomized`, which changes the instructions GCC emits for
+`in_iowait` in `io_schedule_timeout` on this build. The scheduler can then
+move even when every entry in the list passes the offset check. Compare
+both a pipe round trip and open/close with HDMI streaming and at idle.
+
+The release check also verifies the byte offsets of `handle_exception`,
+`__schedule` and `schedule` within a 16 KiB I-cache way. A failure before
+`__hot_list` calls for inspecting the scheduler disassembly and its
+predecessors. Changing pins inside the list cannot move this earlier code.
+Update `ENTRY_OFFSETS` only after measuring the new placement on the board.

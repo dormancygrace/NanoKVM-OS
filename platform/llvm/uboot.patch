@@ -11,24 +11,3 @@
 +
  	.dynsym : {
  		__dyn_sym_start = .;
---- a/arch/riscv/lib/thead_cmo.c
-+++ b/arch/riscv/lib/thead_cmo.c
-@@ -32,14 +32,14 @@
- {
- 	register unsigned long i asm("a0") = start & ~(CONFIG_SYS_CACHELINE_SIZE - 1);
- 	for (; i < end; i += CONFIG_SYS_CACHELINE_SIZE)
--		__asm__ __volatile__(DCACHE_IPA_A0);
--	__asm__ __volatile__(SYNC_S);
-+		__asm__ __volatile__(DCACHE_IPA_A0 : : "r"(i) : "memory");
-+	__asm__ __volatile__(SYNC_S : : : "memory");
- }
- 
- void flush_dcache_range(unsigned long start, unsigned long end)
- {
- 	register unsigned long i asm("a0") = start & ~(CONFIG_SYS_CACHELINE_SIZE - 1);
- 	for (; i < end; i += CONFIG_SYS_CACHELINE_SIZE)
--		__asm__ __volatile__(DCACHE_CPA_A0);
--	__asm__ __volatile__(SYNC_S);
-+		__asm__ __volatile__(DCACHE_CPA_A0 : : "r"(i) : "memory");
-+	__asm__ __volatile__(SYNC_S : : : "memory");
- }

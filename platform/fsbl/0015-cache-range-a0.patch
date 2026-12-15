@@ -1,3 +1,16 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] riscv: bind the cache line address to a0 in BL2
+
+The C906 cache instructions encode a0 in the raw opcode. A local register
+variable alone does not tell the compiler that the instruction reads it.
+GCC 16.2 at -Os advanced a5 and kept operating on the first line. Clang
+23.1.7 advanced a0 before the operation, skipping the first line and
+touching the line past the range.
+
+Pass the register variable as an input to each cache operation. Describe
+the memory effects of the operations and the final sync.s to the compiler.
+
+---
 --- a/lib/cpu/riscv/cache.c
 +++ b/lib/cpu/riscv/cache.c
 @@ -30,11 +30,12 @@

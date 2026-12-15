@@ -6,6 +6,7 @@
 
 #include "api/response.hpp"
 #include "auth/session.hpp"
+#include "common/fs.hpp"
 #include "common/loop.hpp"
 #include "system/hardware.hpp"
 #include "system/memory.hpp"
@@ -69,11 +70,12 @@ struct Status {
 	std::vector<Interface> interfaces;
 };
 
+// A file the kernel generates, trimmed; "" when it cannot be opened or read. The kernel refuses some reads of a file
+// that opens: the carrier of an interface that is down is EINVAL. A stream of libstdc++ throws on that, and an
+// exception nothing catches ends the server, so these files are read with fs::read_file.
 std::string read(const std::string &path)
 {
-	std::ifstream in(path);
-	if (!in) return "";
-	std::string v((std::istreambuf_iterator<char>(in)), {});
+	std::string v = fs::read_file(path).value_or("");
 	auto a = v.find_first_not_of(" \t\r\n");
 	if (a == std::string::npos) return "";
 	return v.substr(a, v.find_last_not_of(" \t\r\n") - a + 1);

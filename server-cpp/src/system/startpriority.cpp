@@ -1,5 +1,6 @@
 #include "system/startpriority.hpp"
 
+#include "common/fs.hpp"
 #include "common/log.hpp"
 #include "common/loop.hpp"
 
@@ -32,8 +33,8 @@ std::chrono::steady_clock::time_point deadline;
 // A thread's nice value (field 19 of its stat line); 0 when it is gone.
 int nice_of(int tid)
 {
-	std::ifstream f("/proc/self/task/" + std::to_string(tid) + "/stat");
-	std::string line((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+	// The read fails with ESRCH when the thread ends after the open.
+	std::string line = fs::read_file("/proc/self/task/" + std::to_string(tid) + "/stat").value_or("");
 	auto paren = line.rfind(')');
 	if (paren == std::string::npos) return 0;
 	std::istringstream in(line.substr(paren + 1));

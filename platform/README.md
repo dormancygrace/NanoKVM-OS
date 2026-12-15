@@ -11,7 +11,7 @@ The Buildroot SDK remains available for local GCC comparisons.
 - the board tools, the EDID profiles and the firmware files;
 - the `nanokvm-*` APK packages, the Alpine 3.25 root file system and the SD card image.
 
-Every upstream input is pinned in `sources.lock` and checked when it is downloaded. Two builds of the same tree give identical outputs, and CI lists the outputs that each change alters (see [Verification](#verification)). The full image and the `nanokvm-bootloader` package install the built `fip.bin` (see [opensbi/README.md](opensbi/README.md)).
+The platform archives in `sources.lock` are checked when downloaded. The LLVM bootstrap verifies its own pins. CI lists the outputs that each change alters (see [Verification](#verification)). The full image and the `nanokvm-bootloader` package install the built `fip.bin` (see [opensbi/README.md](opensbi/README.md)).
 
 | Output | Shipped in |
 |---|---|
@@ -214,15 +214,20 @@ A changed kernel also needs a new release name: update `CONFIG_LOCALVERSION` in 
 
 ## Verification
 
-`build.sh hashes` writes `images/SHA256SUMS`, the hash of every output. Two builds of the same tree give the same hashes.
+`build.sh hashes` writes `images/SHA256SUMS`, the hash of every output.
 
-The Release build workflow compares component input fingerprints before restoring a cache. Pull requests build the affected components and any missing prerequisites. Their `outputs-sha256` artifact and comparison with main cover the affected components. Main follows the same selection and saves reusable components. When every component is verified, it publishes a complete reference manifest. A cold or stale cache can instead yield an `affected-outputs-sha256` manifest for that push. Add-on-only changes skip the firmware build on both paths. Manual runs and changes to the build workflow itself check the full set. An output that changes although none of its inputs did means the build is not reproducible: treat it as a bug. `opensbi/build-manifest.json` records the hash of `build.sh`, so it changes with every edit of `build.sh`.
+The Release build workflow compiles the full LLVM payload set and uploads
+`outputs-sha256` for comparison with the latest successful main build in
+the base branch history. Use the same source, compiler and absolute build
+paths for comparisons. For example, libc++ diagnostic strings can include
+the build directory. A compiler change also changes the reference hashes.
+The OpenSBI manifest includes the hash of `build.sh`.
 
 To check that a local build reproduces a full main build, download that run's hashes and compare:
 
 ```sh
 gh run download RUN-ID -n outputs-sha256 -D ci
-scripts/compare-outputs.py --check ci/SHA256SUMS build/platform/images/SHA256SUMS
+scripts/compare-outputs.py --check ci/SHA256SUMS "$NK_OUT/boardbuild/images/SHA256SUMS"
 ```
 
 The local SDK uses GCC 16.2 / Binutils 2.47 and the component profiles in `cpu-profile.json`: kernel and modules use `-O3` without LTO and with `-mno-strict-align` (the C906 handles misaligned scalar accesses to normal RAM in hardware), OpenSSL and the TPU runtime use `-O3`, and scalar `-O2` is the userspace default. The server uses `-O2` with LTO and its recorded execution profile. The initramfs BusyBox selects `-Oz`.
@@ -427,8 +432,7 @@ preserves compiled components.
 The first build without a snapshot compiles everything. Subsequent builds restore
 finished outputs and small immutable kernel ABI exports. Pinned kernel sources
 and working headers are recreated only when a consumer must be rebuilt; Linux
-is not recompiled for that preparation. Only
-main writes shared snapshots; pull requests can read them. Keys, signed assets,
+is not recompiled for that preparation. Keys, signed assets,
 root file systems and the Node SDK are outside this cache. The compiler cache
 continues to speed components that do require rebuilding.
 
@@ -448,8 +452,4 @@ Unknown restored image files are pruned and newly undeclared outputs are rejecte
 Component logs list BUILD and REUSE decisions; --verify checks that every
 selected component can be reused without compiling it.
 On a partial snapshot hit, `--plan` checks the input and output hashes and
-lists components that may need rebuilding. When only the web UI needs work,
-the output-hash job fetches the pinned Node and pnpm tools with `fetch-web`.
-It restores the pnpm store separately, keyed by both tool pins and
-`web/pnpm-lock.yaml`. A successful main build with a rebuilt web UI can save
-the populated store for subsequent builds.
+lists components that may need rebuilding.

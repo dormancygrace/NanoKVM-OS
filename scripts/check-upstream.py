@@ -226,7 +226,7 @@ def check(source, root=ROOT):
                 raise ValueError('Expected a published stable release')
             head = github('repos/' + source['repo'] + '/commits/' + urllib.parse.quote(release['tag_name'], safe=''))['sha']
             data = github('repos/' + source['repo'] + '/compare/' + current + '...' + head)
-            result.update(latest=release['tag_name'] + ' (' + head[:12] + ')', link=release['html_url'],
+            result.update(upstream_commit=head, latest=release['tag_name'] + ' (' + head[:12] + ')', link=release['html_url'],
                           status={'ahead': 'update available', 'identical': 'current',
                                   'behind': 'pinned ahead', 'diverged': 'review branch divergence'}[data['status']])
         elif kind == 'alpine-rootfs':
@@ -296,7 +296,7 @@ def render(results):
     def cell(value):
         return html.escape(str(value)).replace('|', '&#124;').replace('\n', ' ')
     lines = ['# Upstream dependency updates', '',
-             'Coverage audit for the selected cadence (tinyalsa: quarterly; other sources: daily): Dependabot handles manifest PRs; this report independently checks direct npm versions, native pins, patched references and Alpine package availability. Latest releases are shown even during Dependabot cooldown.', '',
+             'Coverage audit for the selected cadence (tinyalsa, libsrtp, usrsctp and plog quarterly, other sources daily): Dependabot handles manifest PRs; this report independently checks direct npm versions, native pins, patched references and Alpine package availability. Latest releases are shown even during Dependabot cooldown.', '',
              '| Component | Pinned | Upstream | Result | Pin file |',
              '|---|---|---|---|---|']
     for item in results:

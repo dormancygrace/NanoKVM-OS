@@ -52,11 +52,11 @@ miniz `2948eeba` includes fixes after 3.1.2. An older release is reported as
 history produces a review notification without rewriting pins. Branch-tip
 commits and prereleases do not qualify as release updates.
 
-**tinyalsa cadence:** monitor commits on the upstream default branch quarterly, at 05:41 UTC on January 1, April 1, July 1 and October 1. Both reports and draft PR discovery skip tinyalsa in daily runs; the quarterly run checks only tinyalsa. Manual dispatch and CLI runs default to all sources; use --cadence daily or --cadence quarterly to select a group. Commits are tracked because upstream releases are infrequent.
-
-**ZeroClaw** is pinned in its add-on recipe (`firmware/alpine/packages/nanokvm-zeroclaw/APKBUILD`); the publisher proposes new upstream releases there, and its build profile is recorded again after an update (see the recipe's README).
-
-**Linux release policy:** the kernel.org feed is filtered to point releases `X.Y.Z` with `Z >= 1`. Initial series releases (both `X.Y` and `X.Y.0`) and release candidates are skipped. For example, `7.3` / `7.3.0` do not replace `7.2.11` as an update candidate, but `7.3.1` does. A series' first release can still be pinned by hand (a pin of `7.3` builds as `7.3.0`); the publisher then proposes `7.3.1` with the release name and kernel version moved together. This filter applies only to Linux; other components retain their own release policies. Kernel candidates also produce draft PRs through the separate kernel publisher described below, rather than native Dependabot.
+**Quarterly checks** run at 05:41 UTC on January 1, April 1, July 1 and October 1.
+They cover tinyalsa commits, stable libsrtp and plog releases, and the usrsctp fork.
+Manual runs default to all sources. Use `--cadence daily` or `--cadence quarterly`
+to preview a group. The usrsctp fork and multipart-parser-c have no version
+tags. Their commit checks remain report-only.
 
 Errors fail the workflow and remain explicit in the report. The report job has no write permissions. GitHub tag listing is paginated; exceeding its bounded scan is an error rather than an incomplete claim of the latest version. Pinned-ahead results never trigger a downgrade.
 
@@ -74,7 +74,7 @@ Run `python3 scripts/propose-kernel-update.py` for a read-only preview; `--publi
 
 ## Native dependencies and integration notifications
 
-The scheduled workflow starts on `main` at 05:23 UTC. The report and proposal jobs use `main`. Tinyalsa uses the quarterly schedule described above. The `pull_request` policies in `.github/upstream-watch.json` select the sources below.
+The scheduled workflow starts on `main` at 05:23 UTC. The report and proposal jobs use `main`. The quarterly group runs separately. The `pull_request` policies in `.github/upstream-watch.json` select the sources below.
 
 | Sources | Draft PR behavior |
 |---|---|
@@ -82,6 +82,11 @@ The scheduled workflow starts on `main` at 05:23 UTC. The report and proposal jo
 | AIC8800, Sophgo osdrv/cvi_mpi/sensors, Sipeed SDK | Update the commit and the exact selected Git tree/blob IDs. **AIC8800 tracks radxa-pkg/aic8800.** Commits with unchanged selected paths do not create a PR. |
 | json-c, miniz, inih, Opus, Transmission, tinyalsa, wireless-regdb, BusyBox devmem | Update source commits or archive URLs and SHA-256, plus companion metadata and archive/extraction paths where applicable. |
 | Node.js, pnpm, Alpine minirootfs | Update archive pins; Node stays in the selected major and minirootfs in the selected Alpine branch. |
+| libwebsockets, glaze, rapidyaml, libjpeg-turbo, libspng, live555, CUPS | Update the source URL and SHA-256. Check the local patches, including the USB printer changes for CUPS. |
+| libdatachannel, libjuice, libsrtp, plog | Pin the exact commit and tree of the stable release compared by the watcher. Check WebRTC patches and compatibility across these libraries. Divergence produces a review notification. |
+| curl, musl | Request review of the build-time curl pin against Alpine’s runtime libcurl, or of musl against Alpine patches, ABI and toolchain requirements. |
+| OCR converter image, MCP specification, Windows sensor .NET LTS | Request review before changing the toolchain or protocol. |
+| PawnIO, acme.sh, iPXE, netboot.xyz, PyYAML, NumPy | Notify on changes from the recorded channel baseline. Keep floating inputs and the NumPy ABI constraint intact. |
 | GCC, Alpine branch migrations | Open an integration notification: version guards, local patches and system migrations need deliberate work. |
 | RustDesk + hbb_common | One integration notification per stable RustDesk release, recording its exact commit and bundled hbb_common gitlink. No prereleases or standalone hbb_common branch updates; active protocol pins change only after review and testing. |
 | Sophgo kernel reference | Open an integration notification for the new reference. |
@@ -113,7 +118,8 @@ There are two separate build inputs: Buildroot's BusyBox for the early-boot init
 1. Every tracked npm, Cargo, Rust toolchain, pip, NuGet and Docker manifest, and every local composite action, has a matching Dependabot directory on the default branch. A new Go module also requires an explicit monitoring decision.
 2. Every platform source-lock entry has exactly one monitor owner.
 3. Every explicitly selected Buildroot package has a monitored recipe or a declared feature relationship.
-4. Source-pin expressions resolve unambiguously; frontend dependency syntax is understood.
+4. Each monitored source has a PR policy or an explicit report-only reason. Linux has its own publisher.
+5. Source-pin expressions resolve unambiguously; frontend dependency syntax is understood.
 
 The same contracts run in CI (`Init scripts and tooling`) on every pull request and push to main. Adding a new input without its monitor fails CI. New Ruby/PHP/Maven manifest families also fail visibly until coverage is implemented.
 

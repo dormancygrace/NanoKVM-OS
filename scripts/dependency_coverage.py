@@ -61,6 +61,15 @@ def validate_coverage(root, sources):
     lock = {line.split()[0]: line.split() for line in (root / 'platform/sources.lock').read_text().splitlines()
             if line.strip() and not line.startswith('#')}
     pins = set(lock)
+    for source in sources:
+        if source.get('lock_entry') == 'linux':
+            continue  # Separate kernel publisher.
+        policy = source.get('pull_request')
+        if bool(policy) == bool(source.get('report_only')):
+            raise ValueError('Choose a PR policy or explain report-only monitoring: ' + source['name'])
+        if policy and source['kind'] in ('github-channel', 'pypi-channel'):
+            if policy['mode'] != 'review' or not policy.get('baseline'):
+                raise ValueError('Floating channels need a review baseline: ' + source['name'])
     owners = [s['lock_entry'] for s in sources if 'lock_entry' in s]
     missing += ['platform/sources.lock:' + n for n in sorted(pins - set(owners))]
     if len(owners) != len(set(owners)) or set(owners) - pins:

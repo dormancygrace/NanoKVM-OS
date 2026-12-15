@@ -103,7 +103,7 @@ def git_target(source, result):
     if source['kind'] == 'github-commit':
         return result['latest']
     if source['kind'] == 'github-release-commit':
-        ref = result['latest'].split(' (', 1)[0]
+        return result['upstream_commit']
     else:
         tags = upstream.github_tags(source['repo'])
         matches = [tag['name'] for tag in tags
@@ -324,6 +324,14 @@ No automatic merge or device installation is enabled. For GITHUB_TOKEN-created P
                 body=body, files=files, preparation_error=error)
 
 
+def channel_changed(source, result):
+    # Floating inputs have no local version pin. Suppress the initial snapshot,
+    # then use the normal per-version PR history for subsequent releases.
+    return (source['kind'] in ('github-channel', 'pypi-channel')
+            and result['status'] == 'repository-managed'
+            and result['latest'] != source['pull_request']['baseline'])
+
+
 def collect(root=ROOT, cadence='all'):
     sources = upstream.select_sources(policies(root), cadence)
     with ThreadPoolExecutor(max_workers=4) as workers:
@@ -347,7 +355,7 @@ def main():
         try:
             if status == 'error':
                 raise ValueError(result.get('detail', 'Upstream check failed'))
-            if status in CHANGED or (source.get('kind') == 'github-channel' and status == 'repository-managed'):
+            if status in CHANGED or channel_changed(source, result):
                 key = result.get('candidate_key', result['latest'])
                 branch = branch_for(source['pull_request']['id'], key)
                 existing = publisher.proposed(branch, pulls)

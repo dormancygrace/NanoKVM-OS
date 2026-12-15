@@ -181,7 +181,8 @@
       "kind": "github-commit",
       "repo": "iafonov/multipart-parser-c",
       "branch": "master",
-      "lock_entry": "multipart-parser-c"
+      "lock_entry": "multipart-parser-c",
+      "report_only": "No tagged versions in the tracked repository"
     },
     {
       "name": "libwebsockets",
@@ -190,7 +191,11 @@
       "kind": "github-tags",
       "repo": "warmcat/libwebsockets",
       "upstream_pattern": "^v([0-9]+\\.[0-9]+\\.[0-9]+)$",
-      "lock_entry": "libwebsockets"
+      "lock_entry": "libwebsockets",
+      "pull_request": {
+        "id": "libwebsockets",
+        "mode": "archive-pin"
+      }
     },
     {
       "name": "glaze",
@@ -199,7 +204,11 @@
       "kind": "github-tags",
       "repo": "stephenberry/glaze",
       "upstream_pattern": "^v([0-9]+\\.[0-9]+\\.[0-9]+)$",
-      "lock_entry": "glaze"
+      "lock_entry": "glaze",
+      "pull_request": {
+        "id": "glaze",
+        "mode": "archive-pin"
+      }
     },
     {
       "name": "rapidyaml",
@@ -208,7 +217,11 @@
       "kind": "github-tags",
       "repo": "biojppm/rapidyaml",
       "upstream_pattern": "^v([0-9]+\\.[0-9]+\\.[0-9]+)$",
-      "lock_entry": "rapidyaml"
+      "lock_entry": "rapidyaml",
+      "pull_request": {
+        "id": "rapidyaml",
+        "mode": "archive-pin"
+      }
     },
     {
       "name": "libdatachannel",
@@ -216,7 +229,11 @@
       "pattern": "^libdatachannel\\s+\\S+\\s+([0-9a-f]{40})",
       "kind": "github-release-commit",
       "repo": "paullouisageneau/libdatachannel",
-      "lock_entry": "libdatachannel"
+      "lock_entry": "libdatachannel",
+      "pull_request": {
+        "id": "libdatachannel",
+        "mode": "git-pin"
+      }
     },
     {
       "name": "libjuice",
@@ -224,17 +241,24 @@
       "pattern": "^libjuice\\s+\\S+\\s+([0-9a-f]{40})",
       "kind": "github-release-commit",
       "repo": "paullouisageneau/libjuice",
-      "lock_entry": "libjuice"
+      "lock_entry": "libjuice",
+      "pull_request": {
+        "id": "libjuice",
+        "mode": "git-pin"
+      }
     },
     {
       "name": "libsrtp",
       "path": "platform/sources.lock",
       "pattern": "^libsrtp\\s+\\S+\\s+([0-9a-f]{40})",
-      "kind": "github-commit",
+      "kind": "github-release-commit",
       "repo": "cisco/libsrtp",
-      "branch": null,
       "lock_entry": "libsrtp",
-      "cadence": "quarterly"
+      "cadence": "quarterly",
+      "pull_request": {
+        "id": "libsrtp",
+        "mode": "git-pin"
+      }
     },
     {
       "name": "usrsctp (libdatachannel fork)",
@@ -244,17 +268,21 @@
       "repo": "paullouisageneau/usrsctp",
       "branch": null,
       "lock_entry": "usrsctp",
-      "cadence": "quarterly"
+      "cadence": "quarterly",
+      "report_only": "No tagged versions in the tracked repository"
     },
     {
       "name": "plog",
       "path": "platform/sources.lock",
       "pattern": "^plog\\s+\\S+\\s+([0-9a-f]{40})",
-      "kind": "github-commit",
+      "kind": "github-release-commit",
       "repo": "SergiusTheBest/plog",
-      "branch": null,
       "lock_entry": "plog",
-      "cadence": "quarterly"
+      "cadence": "quarterly",
+      "pull_request": {
+        "id": "plog",
+        "mode": "git-pin"
+      }
     },
     {
       "name": "libjpeg-turbo",
@@ -263,7 +291,11 @@
       "kind": "github-tags",
       "repo": "libjpeg-turbo/libjpeg-turbo",
       "upstream_pattern": "^([0-9]+\\.[0-9]+\\.[0-9]+)$",
-      "lock_entry": "libjpeg-turbo"
+      "lock_entry": "libjpeg-turbo",
+      "pull_request": {
+        "id": "libjpeg-turbo",
+        "mode": "archive-pin"
+      }
     },
     {
       "name": "Transmission",
@@ -285,7 +317,11 @@
       "kind": "github-tags",
       "repo": "OpenPrinting/cups",
       "upstream_pattern": "^v([0-9]+\\.[0-9]+\\.[0-9]+)$",
-      "lock_entry": "cups"
+      "lock_entry": "cups",
+      "pull_request": {
+        "id": "cups",
+        "mode": "archive-pin"
+      }
     },
     {
       "name": "libspng",
@@ -294,7 +330,11 @@
       "kind": "github-tags",
       "repo": "randy408/libspng",
       "upstream_pattern": "^v([0-9]+\\.[0-9]+\\.[0-9]+)$",
-      "lock_entry": "libspng"
+      "lock_entry": "libspng",
+      "pull_request": {
+        "id": "libspng",
+        "mode": "archive-pin"
+      }
     },
     {
       "name": "live555",
@@ -303,7 +343,11 @@
       "kind": "index",
       "url": "https://download.videolan.org/pub/contrib/live555/",
       "upstream_pattern": "live\\.([0-9]{4}\\.[0-9]{2}\\.[0-9]{2})\\.tar\\.gz",
-      "lock_entry": "live555"
+      "lock_entry": "live555",
+      "pull_request": {
+        "id": "live555",
+        "mode": "archive-pin"
+      }
     },
     {
       "name": "curl",
@@ -312,7 +356,11 @@
       "kind": "index",
       "url": "https://curl.se/download/",
       "upstream_pattern": "curl-([0-9]+\\.[0-9]+\\.[0-9]+)\\.tar\\.xz",
-      "lock_entry": "curl"
+      "lock_entry": "curl",
+      "pull_request": {
+        "id": "curl",
+        "mode": "review"
+      }
     },
     {
       "name": "musl",
@@ -321,7 +369,11 @@
       "kind": "github-tags",
       "upstream_pattern": "^v([0-9]+\\.[0-9]+\\.[0-9]+)$",
       "lock_entry": "musl",
-      "repo": "ifduyue/musl"
+      "repo": "ifduyue/musl",
+      "pull_request": {
+        "id": "musl",
+        "mode": "review"
+      }
     },
     {
       "name": "ZeroTier One",
@@ -577,7 +629,11 @@
       "pattern": "^sophgo/tpuc_dev:v([0-9.]+)$",
       "kind": "docker-tags",
       "repo": "sophgo/tpuc_dev",
-      "upstream_pattern": "^v([0-9]+\\.[0-9]+(?:\\.[0-9]+)?)$"
+      "upstream_pattern": "^v([0-9]+\\.[0-9]+(?:\\.[0-9]+)?)$",
+      "pull_request": {
+        "id": "ocr-converter-image",
+        "mode": "review"
+      }
     },
     {
       "name": "MCP protocol",
@@ -586,7 +642,11 @@
       "kind": "github-tags",
       "repo": "modelcontextprotocol/modelcontextprotocol",
       "separator": "-",
-      "upstream_pattern": "^([0-9]{4}-[0-9]{2}-[0-9]{2})$"
+      "upstream_pattern": "^([0-9]{4}-[0-9]{2}-[0-9]{2})$",
+      "pull_request": {
+        "id": "mcp-protocol",
+        "mode": "review"
+      }
     },
     {
       "name": "PawnIO installer",
@@ -595,13 +655,23 @@
       "kind": "github-channel",
       "assets": [
         "PawnIO_setup.exe"
-      ]
+      ],
+      "pull_request": {
+        "id": "pawnio",
+        "mode": "review",
+        "baseline": "2.2.0"
+      }
     },
     {
       "name": "acme.sh",
       "path": "server-cpp/src/extensions/acme.cpp",
       "pattern": "https://api.github.com/repos/([^\"]+)/releases/latest",
-      "kind": "github-channel"
+      "kind": "github-channel",
+      "pull_request": {
+        "id": "acme-sh",
+        "mode": "review",
+        "baseline": "3.1.8"
+      }
     },
     {
       "name": "iPXE",
@@ -611,32 +681,56 @@
       "assets": [
         "ipxe.iso",
         "ipxe-x86_64-sb.iso"
-      ]
+      ],
+      "pull_request": {
+        "id": "ipxe",
+        "mode": "review",
+        "baseline": "v2.0.0"
+      }
     },
     {
       "name": "netboot.xyz",
       "path": "server-cpp/src/storage/netboot.cpp",
       "pattern": "latest_github_release\\(\"(netbootxyz/[^\"]+)\"",
-      "kind": "github-channel"
+      "kind": "github-channel",
+      "pull_request": {
+        "id": "netboot-xyz",
+        "mode": "review",
+        "baseline": "3.0.3"
+      }
     },
     {
       "name": "Windows sensor build: .NET LTS channel",
       "path": ".github/workflows/addon.yml",
       "pattern": "dotnet-install\\.sh\" --channel ([0-9.]+)",
       "kind": "dotnet-lts",
-      "url": "https://builds.dotnet.microsoft.com/dotnet/release-metadata/releases-index.json"
+      "url": "https://builds.dotnet.microsoft.com/dotnet/release-metadata/releases-index.json",
+      "pull_request": {
+        "id": "sensor-dotnet-lts",
+        "mode": "review"
+      }
     },
     {
       "name": "OCR converter: PyYAML",
       "kind": "pypi-channel",
       "path": "tpu/models/requirements.txt",
-      "pattern": "^(PyYAML)$"
+      "pattern": "^(PyYAML)$",
+      "pull_request": {
+        "id": "pyyaml",
+        "mode": "review",
+        "baseline": "6.0.4"
+      }
     },
     {
       "name": "Model tools: NumPy",
       "kind": "pypi-channel",
       "path": "tpu/models/requirements-tools.txt",
-      "pattern": "^(numpy<[0-9]+)$"
+      "pattern": "^(numpy<[0-9]+)$",
+      "pull_request": {
+        "id": "numpy",
+        "mode": "review",
+        "baseline": "1.26.4"
+      }
     }
   ]
 }

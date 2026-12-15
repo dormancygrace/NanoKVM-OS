@@ -605,7 +605,7 @@ bool fit_to_video_memory(int fps, std::string &error)
 std::string retire_windows_pointer()
 {
 	if (!unreadable(retired_pointer_marker)) return "";
-	if (profile_supported() && refresh_follows_stream()) {
+	if (profile_supported() && refresh_follows_stream() && !requires_power_cycle()) {
 		std::string path;
 		if (auto recorded = read(hash_file)) {
 			std::string hash = trim(*recorded);
@@ -852,24 +852,17 @@ std::optional<std::string> fits_video_pool(const State &s, const VideoPool &p)
 	return std::nullopt;
 }
 
+bool refresh_write_needed(int fps)
+{
+	return refresh_follows_stream() && !programmed(saved_profile_path(fps), selected_resolution());
+}
+
 void apply(Settings update, int fps, std::function<void(std::string)> done)
 {
 	bool explicit_change = update.resolution || update.portrait || update.portrait_resolution || update.set_identity;
-	if (!explicit_change) {
-		// Only the refresh can need a write: none when the monitor does not follow the stream rate or the profile
-		// for this rate is the one programmed.
-		bool due = update.sync_refresh && refresh_follows_stream() && profile_supported();
-		if (due) {
-			auto hw = hardware();
-			std::uint16_t height = selected_resolution();
-			auto path = portrait_enabled() ? edid::portrait_profile_path_at(hw, edid_dir, portrait_resolution(), fps, regular)
-			                               : edid::profile_path_at(hw, edid_dir, height, fps, regular);
-			due = !programmed(path, height);
-		}
-		if (!due) {
-			loop::post([done = std::move(done)] { done(""); });
-			return;
-		}
+	if (!explicit_change && !(update.sync_refresh && refresh_write_needed(fps))) {
+		loop::post([done = std::move(done)] { done(""); });
+		return;
 	}
 	vision::run_paused([update = std::move(update), fps, done = std::move(done)] {
 		std::string error = apply_locked(update, fps);

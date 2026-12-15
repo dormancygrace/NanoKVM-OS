@@ -52,7 +52,7 @@ On a Cube or Lite that needs a power cycle and has no recorded profile hash, Vid
 
 ### 16:10, 21:9 and 8:9
 
-An LT6911UXC or LT6911D also offers 1920×1200 and 2560×1600 (16:10), 2560×1080 and 3440×1440 (21:9), and 1280×1440 and 2560×2880 (8:9: half of a QHD screen, for a remote screen that fits beside other windows without scaling, and two QHD screens one above the other); a Cube or Lite with an LT6911UXC needs a power cycle after the write and uses the fastest rate of the size. On Cube / Lite, an LT6911C offers the two sizes near 1920×1080 at rates within its 148.5 MHz pixel clock: 1920×1200 at 50 and 30 Hz and 2560×1080 at 30 Hz (`slowWiderMonitorRates`). These LT6911C sizes are experimental.
+An LT6911UXC or LT6911D also offers 1920×1200 and 2560×1600 (16:10), 2560×1080 and 3440×1440 (21:9), and 1280×1440 and 2560×2880 (8:9: half of a QHD screen, for a remote screen that fits beside other windows without scaling, and two QHD screens one above the other); a Cube or Lite with an LT6911UXC needs a power cycle after the write. On Cube / Lite, an LT6911C offers the two sizes near 1920×1080 at rates within its 148.5 MHz pixel clock: 1920×1200 at 50 and 30 Hz and 2560×1080 at 30 Hz (`slowWiderMonitorRates`). These LT6911C sizes are experimental.
 
 **Settings → Video → Aspect ratio** picks the ratio, then **Resolution** the size. The default is 16:9, and the quick video menu lists the sizes of the current ratio. Each profile uses CVT reduced blanking with the 800×600 fallback, plus only those stock established and standard timings smaller than the profile in both directions, because a GPU otherwise outputs a mode as wide or as tall instead of the preferred one (`scripts/build-wide-monitor-edids.py`). A saved 16:10, 21:9 or 8:9 profile that the receiver does not take reads as Auto in both screen APIs.
 
@@ -88,7 +88,9 @@ When video settings are applied, the monitor uses the slowest refresh rate of it
 
 A 30 fps stream therefore makes the computer render and send 30 frames per second instead of 90. Changing the frame rate through the single-setting API also resynchronizes the EDID, when a different timing results.
 
-On Cube/Lite boards that need a power cycle after every EDID write, the monitor does not follow the stream rate: it keeps the fastest rate of the chosen resolution (LT6911UXC) or the single 60 Hz profile (LT6911C), and the stream rate only limits the encoder.
+Fresh installations start at 60 fps. Selecting 1280×720 or 1920×1080 in either video menu also starts at 60 Hz. Higher rates remain available in Settings. Upgrading preserves saved rates, including older Cube/Lite configurations where the stream and monitor rates differ. Select the desired frame rate again to synchronize them.
+
+On Cube/Lite with LT6911UXC, a timing change requires confirmation (`confirmPowerCycle` in either API) and a physical power cycle after writing the EDID. Rebooting in software is insufficient. LT6911C keeps its fixed 60 Hz HD and Full HD profiles.
 
 When the input is faster than the stream (an unchanged monitor, or a source that ignores the preferred mode), the VPSS drops the surplus input frames before converting them.
 
@@ -96,12 +98,12 @@ Capture follows the actual HDMI dimensions when the BIOS, bootloader or operatin
 
 ### Automatic
 
-**Automatic** is 1920×1080 at up to 90 Hz wherever the EDID can be written live (the stock receiver profile elsewhere); 2560×1440 and 3840×2160 are explicit choices. It has two parts:
+**Automatic** is 1920×1080 at up to 90 Hz on LT6911UXC and LT6911D; 2560×1440 and 3840×2160 are explicit choices. It has two parts:
 
-- *The static profile* is `NanoKVM-monitor-auto.bin`, installed as `NanoKVM-final-video-profiles.bin` and identical to `NanoKVM-monitor-1080-90.bin`: 1920×1080 at 90 Hz (CVT reduced blanking) plus the lower modes. Where the EDID can be written live, an install programs it, and the server uses it when a rate profile file is missing.
+- *The static profile* is `NanoKVM-monitor-auto.bin`, installed as `NanoKVM-final-video-profiles.bin` and identical to `NanoKVM-monitor-1080-90.bin`: 1920×1080 at 90 Hz (CVT reduced blanking) plus the lower modes. The server uses it only when a rate profile file is missing.
 - *The runtime selection* applies when video settings are applied with a frame rate, or when the monitor setting changes. Automatic then uses the same files as an explicit 1920×1080 setting, `NanoKVM-monitor-1080-<hz>.bin` with the slowest rate not below the stream rate: 90 Hz for 76 fps and up (including 100 and 120), 75 Hz for 61–75, 60 Hz for 31–60 and 30 Hz up to 30. At 60 fps the computer is offered 1080p60 alone.
 
-A computer that cannot drive the offered timing (a 60 Hz-only source at the default 90 fps) falls to a lower resolution such as 720p, because nothing else at 1080 is listed. Lower the stream frame rate so that Automatic selects a slower profile (60 fps gives 1080p60), or choose a slower explicit profile. Neither profile carries a 1080p60 fallback, because a GPU driver that ignores the preferred timing would then output 60 Hz instead of 90 Hz. Automatic follows no feedback from the source.
+A computer that cannot drive the offered timing (a 60 Hz-only source at a selected 90 fps) falls to a lower resolution such as 720p, because nothing else at 1080 is listed. Lower the stream frame rate so that Automatic selects a slower profile (60 fps gives 1080p60), or choose a slower explicit profile. Neither profile carries a 1080p60 fallback, because a GPU driver that ignores the preferred timing would then output 60 Hz instead of 90 Hz. Automatic follows no feedback from the source.
 
 ## Stream resolution
 

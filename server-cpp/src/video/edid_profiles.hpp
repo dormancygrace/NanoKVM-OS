@@ -32,7 +32,7 @@ struct Hardware {
 	// A new EDID takes effect only after a power cycle (Cube, Lite; an LT6911D is replugged in software).
 	bool power_cycle() const { return (board == "alpha" || board == "beta") && chip != "d"; }
 	// Applying video settings may rewrite the EDID to follow the stream rate.
-	bool follows_refresh() const { return high_refresh() && !power_cycle(); }
+	bool follows_refresh() const { return high_refresh(); }
 };
 
 struct Size {

@@ -80,7 +80,21 @@ start_background() {
 # only, no process, when they are there.
 video_settings() {
     [ -d /kvmapp/kvm ] || mkdir -p /kvmapp/kvm
-    [ -s /kvmapp/kvm/fps ] || printf '90' > /kvmapp/kvm/fps
+    if [ ! -s /kvmapp/kvm/fps ]; then
+        # A fresh Cube/Lite UXC can still hold a previous card's 90 Hz EDID.
+        # Queue the initial profile once. Upgrades keep even an unrecorded EDID.
+        if [ ! -e /kvmapp/kvm/type ] && [ ! -e /kvmapp/kvm/res ] && [ ! -e /kvmapp/kvm/qlty ] &&
+           [ ! -e /etc/kvm/monitor_rgb_range_checked ] && [ ! -e /etc/kvm/monitor_edid_sha256 ] &&
+           [ ! -e /etc/kvm/monitor_resolution ] && [ ! -e /etc/kvm/monitor_edid_deferred ]; then
+            initial_board= initial_chip=
+            [ ! -r /etc/kvm/hw ] || read -r initial_board < /etc/kvm/hw || true
+            [ ! -r /etc/kvm/hdmi_version ] || read -r initial_chip < /etc/kvm/hdmi_version || true
+            case "$initial_board/$initial_chip" in
+                alpha/ux|beta/ux) printf '1\n' > /etc/kvm/monitor_edid_deferred ;;
+            esac
+        fi
+        printf '60' > /kvmapp/kvm/fps
+    fi
     [ -s /kvmapp/kvm/qlty ] || printf '15000' > /kvmapp/kvm/qlty
     [ -s /kvmapp/kvm/res ] || printf '0' > /kvmapp/kvm/res
     [ -s /kvmapp/kvm/type ] || printf 'h265' > /kvmapp/kvm/type

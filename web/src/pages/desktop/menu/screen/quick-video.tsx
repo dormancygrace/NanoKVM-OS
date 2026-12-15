@@ -8,6 +8,7 @@ import {
   DEFAULT_ASPECT,
   draftIssues,
   draftPlayable,
+  initialRate,
   QUALITY_CHOICES,
   resolutionChoices,
   resolutionOf,
@@ -141,8 +142,7 @@ export const QuickVideo = ({ open }: { open: boolean }) => {
     const codec = withResolution(saved, choice, caps).codec;
     return mjpeg || codec === saved.codec ? undefined : codec;
   };
-  // A resolution applies at its fastest rate; Settings lowers it. The menu
-  // keeps to the current aspect ratio; Settings changes it.
+  // The menu keeps to the current aspect ratio; Settings changes it.
   const aspect = current?.aspect || DEFAULT_ASPECT;
   const modeItems: Item[] = resolutionChoices(caps)
     .filter((c) => c.key === current?.key || (c.available && !c.portrait && c.aspect === aspect))
@@ -154,7 +154,7 @@ export const QuickVideo = ({ open }: { open: boolean }) => {
         disabled: busy || caps.monitor.requiresPowerCycle,
         label: (
           <>
-            {`${choice.width} × ${choice.height} · ${t('videoSettings.fpsValue', { value: choice.key === current?.key ? saved.fps : (choice.rates[0] ?? saved.fps) })}`}
+            {`${choice.width} × ${choice.height} · ${t('videoSettings.fpsValue', { value: choice.key === current?.key ? saved.fps : initialRate(choice, saved.fps) })}`}
             {/* A resolution H.264 cannot encode switches to H.265, named here. */}
             {switchedCodec && (
               <span

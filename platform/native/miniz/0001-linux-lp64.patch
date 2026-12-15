@@ -1,0 +1,21 @@
+Use the existing 64-bit file API on Linux LP64 and current CMake policies.
+
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1,4 +1,4 @@
+-cmake_minimum_required(VERSION 3.5)
++cmake_minimum_required(VERSION 3.5...3.10)
+ 
+ # determine whether this is a standalone project or included by other projects
+ set (MINIZ_STANDALONE_PROJECT ON)
+--- a/miniz_zip.c
++++ b/miniz_zip.c
+@@ -169,7 +169,7 @@
+ #define MZ_FREOPEN(p, m, s) freopen64(p, m, s)
+ #define MZ_DELETE_FILE remove
+ 
+-#elif defined(__APPLE__) || defined(__FreeBSD__) || (defined(__linux__) && defined(__x86_64__))
++#elif defined(__APPLE__) || defined(__FreeBSD__) || (defined(__linux__) && (defined(__x86_64__) || defined(__LP64__)))
+ #ifndef MINIZ_NO_TIME
+ #include <utime.h>
+ #endif /* MINIZ_NO_TIME */

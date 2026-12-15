@@ -5,6 +5,7 @@ echo "66ac7c0e725278eb2b039e3104f2c91119341d941b41bac7a285c695f940bd57  $arc" | 
 test -d util-linux-2.42.3 || tar xf "$arc"
 cd util-linux-2.42.3
 export CC=$B/bb-clang CXX=$B/cxx CC_FOR_BUILD=$B/bb-hostcc AR=llvm-ar LD=ld.lld NM=llvm-nm RANLIB=llvm-ranlib OBJDUMP=llvm-objdump STRIP=llvm-strip PKG_CONFIG_LIBDIR=$R/usr/lib/pkgconfig
-./configure --host="$A" --build=x86_64-linux-gnu --prefix=/usr --disable-all-programs --enable-libblkid --disable-nls --without-python --without-systemd --disable-static
+# Select just libblkid. util-linux defaults other programs to the state below.
+ul_default_estate=no PKG_CONFIG=pkg-config MANIFEST_TOOL=: ./configure --host="$A" --build=x86_64-linux-gnu --prefix=/usr --disable-libmount-mountfd-support --disable-hwclock-cmos --enable-libblkid --disable-nls --without-ncursesw --without-ncurses --without-tinfo --without-readline --without-python --without-systemd --disable-static
 make -j8 libblkid.la
-make DESTDIR="$R" install-usrlib_execLTLIBRARIES || exit 1
+cp -a .libs/libblkid.so* "$R/usr/lib/"

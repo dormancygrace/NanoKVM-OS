@@ -24,7 +24,7 @@
  cmake = os.environ.get('NANOKVM_CMAKE', 'cmake')
  jobs = os.environ.get('JOBS', '8')
  flags = ' '.join(cpu_flags()) + ' -fPIC'
-@@ -30,7 +31,7 @@
+@@ -30,22 +31,20 @@
      (os.environ['NANOKVM_KERNEL_SOURCE'], './linux'),
      (os.environ['NANOKVM_JSON_C_SOURCE'], './json-c'),
      (os.environ['NANOKVM_MINIZ_SOURCE'], './miniz'),
@@ -32,10 +32,8 @@
 +    (os.environ['NANOKVM_LLVM_SDK'], './toolchain')])
  flags += ' ' + path_flags
  sources = [
-     # CMP0219 OLD keeps how json-c's configure checks are parsed today, without
-@@ -39,16 +40,14 @@
-                                           '-DCMAKE_POLICY_DEFAULT_CMP0219=OLD']),
-     ('miniz', 'NANOKVM_MINIZ_SOURCE', ['-DBUILD_EXAMPLES=OFF', '-DBUILD_TESTS=OFF', '-Wno-deprecated']),
+     ('json_c', 'NANOKVM_JSON_C_SOURCE', ['-DBUILD_TESTING=OFF', '-DBUILD_APPS=OFF', '-DDISABLE_EXTRA_LIBS=ON']),
+     ('miniz', 'NANOKVM_MINIZ_SOURCE', ['-DBUILD_EXAMPLES=OFF', '-DBUILD_TESTS=OFF']),
  ]
 -if subprocess.check_output([cross + 'gcc', '-dumpfullversion'], text=True).strip() != '16.2.0':
 -    raise SystemExit('Expected the qualified GCC16.2 toolchain')
@@ -52,7 +50,7 @@
          '-DCMAKE_RANLIB=' + cross + 'ranlib', '-DCMAKE_C_FLAGS=' + flags,
          '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_C_FLAGS_RELEASE=' + next(f for f in reversed(flags.split()) if f.startswith('-O')) + ' -DNDEBUG', '-DCMAKE_POSITION_INDEPENDENT_CODE=ON',
          '-DBUILD_SHARED_LIBS=OFF', '-DCMAKE_INSTALL_LIBDIR=lib',
-@@ -62,7 +61,7 @@
+@@ -59,7 +58,7 @@
      shutil.copy2(source / license_file, license_dir / license_file)
  
  compat = repo / 'firmware/mpi/compat'

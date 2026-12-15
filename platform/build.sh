@@ -765,6 +765,7 @@ native() {
     unpack_git cvi-mpi . "$n/src/cvi_mpi"
     for dependency in sensors json-c miniz inih; do unpack_git "$dependency" . "$n/src/$dependency"; done
     apply_patches "$n/src/json-c" "$here/native/json-c"
+    apply_patches "$n/src/miniz" "$here/native/miniz"
     apply_patches "$n/src/cvi_mpi" "$here/native/cvi_mpi"
     apply_patches "$n/src/sensors" "$repo/firmware/sensor/patches"
     local env=(NANOKVM_MPI_SOURCE="$n/src/cvi_mpi" NANOKVM_OSDRV_SOURCE="$out/modules/sources/osdrv"

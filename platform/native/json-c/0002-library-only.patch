@@ -1,0 +1,26 @@
+Build only the library and preserve the existing CMake check semantics.
+
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -4,6 +4,10 @@
+ #  We're stopping before 3.10 because that version starts requiring
+ #   c++11, which isn't available on e.g HPUX.
+ cmake_minimum_required(VERSION 3.9...3.12)
++if(POLICY CMP0219)
++    cmake_policy(SET CMP0219 OLD)
++endif()
++option(BUILD_DOCUMENTATION "Generate Doxygen targets" OFF)
+ 
+ # JSON-C library is C only project.
+ # PROJECT_VERSION{,_MAJOR,_MINOR,_PATCH} set by project():
+@@ -522,7 +526,9 @@
+ include_directories(${PROJECT_SOURCE_DIR})
+ include_directories(${PROJECT_BINARY_DIR})
+ 
+-add_subdirectory(doc)
++if(BUILD_DOCUMENTATION)
++    add_subdirectory(doc)
++endif()
+ 
+ # "uninstall" custom target for make generators in unix like operating systems
+ # and if that target is not present

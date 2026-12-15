@@ -9,7 +9,7 @@ tar xf buildroot/f2fs-tools/f2fs-tools-1.16.0.tar.gz -C "$B"
 cd "$B/f2fs-tools-1.16.0"
 for f in "$B"/buildroot-2026.11/package/f2fs-tools/*.patch;do patch --fuzz=0 -p1 -s <"$f";done
 autoreconf -fi
-CC="$B/bb-clang" LD=ld.lld AR=llvm-ar NM=llvm-nm RANLIB=llvm-ranlib STRIP=llvm-strip OBJDUMP=llvm-objdump OBJCOPY=llvm-objcopy \
+MANIFEST_TOOL=: CC="$B/bb-clang" LD=ld.lld AR=llvm-ar NM=llvm-nm RANLIB=llvm-ranlib STRIP=llvm-strip OBJDUMP=llvm-objdump OBJCOPY=llvm-objcopy \
  PKG_CONFIG_LIBDIR="$R/usr/lib/pkgconfig" CFLAGS=-O2 ac_cv_file__git=no ac_cv_lib_uuid_uuid_clear=no \
  ./configure --build=x86_64-pc-linux-gnu --host="$A" --prefix=/usr --disable-shared --enable-static --without-blkid --without-lz4 --without-lzo2 --without-selinux
 make -j2 -C lib
@@ -17,4 +17,4 @@ make -j2 -C fsck LDFLAGS="-all-static -Wl,-Map,$B/fsck.map"
 llvm-strip fsck/fsck.f2fs -o "$B/fsck.f2fs"
 llvm-readelf -l -d "$B/fsck.f2fs" >"$B/fsck-elf.txt"
 if grep -Eq 'INTERP|NEEDED' "$B/fsck-elf.txt";then exit 1;fi
-qemu-riscv64 -cpu thead-c906 "$B/fsck.f2fs" -V
+qemu-riscv64 -cpu thead-c906,zfa=false "$B/fsck.f2fs" -V

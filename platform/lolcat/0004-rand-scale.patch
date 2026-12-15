@@ -1,0 +1,11 @@
+--- a/lolcat.c
++++ b/lolcat.c
+@@ -542,7 +542,7 @@
+                         }
+ 
+                         if (rgb) {
+-                            float theta = i * freq_h / 5.0f + l * freq_v + (offx + 2.0f * (rand_offset + start_color) / RAND_MAX)*M_PI;
++                            float theta = i * freq_h / 5.0f + l * freq_v + (offx + 2.0f * (rand_offset + start_color) / (float)RAND_MAX)*M_PI;
+ 
+                             union rgb_c c;
+                             if (gradient) {

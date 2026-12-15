@@ -1,6 +1,9 @@
 source "$(dirname "$0")/env"
 echo "34f9ea6ff8636f2c9241153b9114eefa9e65674a45318ae1ef95bb5f31c53bb2  $DL/busybox-1.38.0.tar.bz2"|sha256sum -c
-test -d "$B/busybox-1.38.0" || tar xf "$DL/busybox-1.38.0.tar.bz2" -C "$B"
+if [[ ! -d $B/busybox-1.38.0 ]]; then
+ tar xf "$DL/busybox-1.38.0.tar.bz2" -C "$B"
+ patch --fuzz=0 -s -d "$B/busybox-1.38.0" -p1 <"$D/busybox.patch"
+fi
 isa=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["userspace_isa"])' "$W/platform/cpu-profile.json")
 cd "$B/busybox-1.38.0"
 cat >"$B/bb-clang" <<SCRIPT
@@ -22,5 +25,5 @@ sed 's|.*/||' busybox.links | LC_ALL=C sort -u >"$B/applets"
 for applet in $(awk '$1=="slink" && $3=="busybox" {print substr($2,2)}' "$W/platform/boot/initramfs.list") $(grep -oE 'busybox [[:alnum:]_.-]+' "$W/platform/boot/init"|cut -d' ' -f2|sort -u); do grep -Fxq -- "$applet" "$B/applets" || { echo "Missing $applet";exit 1; };done
 llvm-readelf -l -d busybox > "$B/bb-elf.txt"
 if grep -Eq 'INTERP|NEEDED' "$B/bb-elf.txt";then exit 1;fi
-qemu-riscv64 -cpu thead-c906 ./busybox sh -c 'x=41; test $((x+1)) = 42 && echo "ash passed"'
+qemu-riscv64 -cpu thead-c906,zfa=false ./busybox sh -c 'x=41; test $((x+1)) = 42 && echo "ash passed"'
 wc -l "$B/applets"

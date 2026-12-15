@@ -60,7 +60,7 @@ COMPONENTS = {
                'firmware/alpine/packages/nanokvm-zlib/zlib-1.3.2.symbols',
                'platform/musl', 'firmware/alpine/packages/nanokvm-musl/musl-1.2.6.symbols',
                'support/usb-audio-capture', 'platform/modules/c906l/nanokvm_opus.h',
-               'scripts/build-busybox-devmem.sh', 'scripts/build-serial-console-disk.py',
+               'scripts/build-busybox-devmem.sh', 'platform/llvm/busybox.patch', 'scripts/build-serial-console-disk.py',
                'scripts/build-qhd-edid.py', 'scripts/build-monitor-edids.py',
                'scripts/build-portrait-edid.py', 'scripts/build-wide-monitor-edids.py',
                'scripts/edid-rgb-range.py', 'scripts/build-usb-audio.py', 'scripts/build-openssl.py',

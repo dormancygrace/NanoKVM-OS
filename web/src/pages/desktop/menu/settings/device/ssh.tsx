@@ -6,6 +6,7 @@ import * as api from '@/api/vm.ts';
 import { showRequestError } from '@/lib/show-request-error.ts';
 import { SettingRow } from '@/components/ui/settings.tsx';
 
+import { BannerStyleSetting } from './ssh-banner.tsx';
 import { SshKeys } from './ssh-keys.tsx';
 
 type PasswordForm = { password: string; confirmation: string };
@@ -95,7 +96,13 @@ export const Ssh = () => {
           }
         />
       )}
-      <SshKeys />
+      {/* Keys and the session banner matter only while SSH is on. */}
+      {isEnabled && (
+        <>
+          <SshKeys />
+          <BannerStyleSetting />
+        </>
+      )}
       <Modal
         open={passwordOpen}
         title={t('settings.system.ssh.passwordTitle')}

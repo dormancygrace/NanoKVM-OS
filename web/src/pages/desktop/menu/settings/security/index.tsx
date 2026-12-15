@@ -1,6 +1,5 @@
 import { SettingsSection } from '@/components/ui/settings.tsx';
 
-import { BannerStyleSetting } from '../device/ssh-banner.tsx';
 import { Ssh } from '../device/ssh.tsx';
 import { Tls } from '../network/tls.tsx';
 import { IdleLimit } from './idle.tsx';
@@ -12,7 +11,6 @@ export const Security = () => {
     <div className="space-y-6">
       <SettingsSection>
         <Ssh />
-        <BannerStyleSetting />
       </SettingsSection>
       <SettingsSection>
         <Tls />

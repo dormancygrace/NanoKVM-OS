@@ -83,6 +83,15 @@ config delta also disables `COMPAT_BRK`. The GCC SDK retains its original
 configuration and layout. The LLVM path skips GCC placement patches 0088,
 0089 and 0107 and leaves function alignment to the compiler.
 
+The compiler pin `5cf5ebd2` matches the toolchain used to collect A.
+It predates the packed XTheadVector changes in nanokvm-llvm PRs 44–50
+included in the final PR 51 merge. Check the profile against the new IR
+and requalify vector code generation before changing the pin.
+
+The GCC and LLVM builds in this series share the unreleased r1 revision.
+Keep each kernel with its own modules. If an intermediate kernel ships,
+advance the kernel and module revision together before deploying this one.
+
 The Linux 7.3.9 refresh of A used NanoKVM Cube with an active H.265
 viewer at 60 fps throughout. The target shares of the counter sum are
 46% video, 20% kernel microbenchmarks, 18% bidirectional Ethernet, 8%

@@ -236,7 +236,7 @@ On the SG2002, `riscv_hwprobe` reports fast misaligned scalar access and unsuppo
 
 The kernel uses the ISA extension list supplied by all five board DTBs.
 Mount FAT volumes as `vfat` and use inotify for file notifications. The
-release omits the legacy `msdos` mount type, dnotify, UTS and IPC
+release omits the legacy `msdos` mount type, dnotify, UTS, IPC and time
 namespaces, `memfd_secret` and `process_vm_readv/writev`. System V IPC
 remains available. The release printk buffer holds 64 KiB of text and
 up to 1024 records. The debug profile doubles both limits.

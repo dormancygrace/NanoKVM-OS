@@ -96,13 +96,8 @@ export const Ssh = () => {
           }
         />
       )}
-      {/* Keys and the session banner matter only while SSH is on. */}
-      {isEnabled && (
-        <>
-          <SshKeys />
-          <BannerStyleSetting />
-        </>
-      )}
+      <SshKeys />
+      {isEnabled && <BannerStyleSetting />}
       <Modal
         open={passwordOpen}
         title={t('settings.system.ssh.passwordTitle')}

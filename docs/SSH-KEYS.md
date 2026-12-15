@@ -1,14 +1,17 @@
 # Import SSH public keys
 
-In **Settings → System → Security**, turn on SSH to show **SSH public keys**
-and the SSH banner setting. An administrator can then open **SSH public keys**,
-choose a public key file or paste OpenSSH public keys, one per line, then select
-**Import keys**, then confirm with the current web administrator password. The result shows the number added/skipped and SHA256 fingerprints
+An administrator can import public keys before turning on SSH. Open
+**Settings → System → Security → SSH public keys**. Only the SSH banner
+setting is hidden while SSH is off.
+
+Choose a public key file or paste OpenSSH public keys, one per line. Select
+**Import keys** and confirm with the current web administrator password.
+The result shows how many keys were added or skipped and the SHA256 fingerprints
 of newly added keys. Files are read locally and shown in the text area before
 submission. The maximum input is 32 KiB / 100 non-comment key lines.
 
-Keys grant SSH access as Linux **root**, not as the web-interface account.
-Importing does not enable SSH or change its password/authentication policy.
+Keys grant SSH access as Linux **root**. Importing keys leaves the SSH service
+and its authentication settings unchanged.
 
 Supported public keys: Ed25519, RSA (at least 2048 bits), ECDSA P-256/P-384/P-521,
 and OpenSSH FIDO security keys. Do not upload a private key. Certificates and

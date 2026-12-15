@@ -326,10 +326,22 @@ packages() (
     register_qemu
     signing_key
     alpine_tree "$b"
-    in_chroot "$b" /sbin/apk --no-cache add alpine-sdk coreutils musl-utils
+    if [ -f "$out/.llvm-build" ]; then
+        # abuild -d packages precompiled payloads without installing GCC.
+        in_chroot "$b" /sbin/apk --no-cache add abuild coreutils musl-utils tar gzip xz zstd bash file binutils openssl libcurl libblkid
+        if grep -Eq '^P:(gcc|g\+\+|alpine-sdk)$' "$b/lib/apk/db/installed"; then
+            echo "Unexpected compiler in LLVM package builder" >&2
+            exit 1
+        fi
+    else
+        in_chroot "$b" /sbin/apk --no-cache add alpine-sdk coreutils musl-utils
+    fi
     mkdir -p "$b/build/src/scripts" "$b/build/src/firmware/alpine" "$b/root/.abuild"
     cp "$repo/scripts/build-alpine-packages.sh" "$repo/scripts/check-ec-key.sh" "$b/build/src/scripts/"
     cp -r "$repo/firmware/alpine/packages" "$repo/firmware/alpine/release.env" "$b/build/src/firmware/alpine/"
+    if [ -f "$out/.llvm-build" ]; then
+        sed -i 's/ libgcc libstdc++//' "$b"/build/src/firmware/alpine/packages/{nanokvm,nanokvm-release}/APKBUILD
+    fi
     cp -a "$out/payloads" "$b/build/payloads"
     # A test image trusts the test keys too; nanokvm-keys owns them there.
     if [ -n "$devkey" ]; then

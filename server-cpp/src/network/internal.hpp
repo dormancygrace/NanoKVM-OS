@@ -68,6 +68,9 @@ struct Paths {
 	std::string udhcpc_conf = "/etc/udhcpc/udhcpc.conf";
 	// ipv6.go
 	std::string ipv6_config = "/etc/kvm/network/ipv6";
+	// The additional addresses, apart so that earlier releases still read ipv6_config: "eth0=fd00::10/64" lines.
+	std::string ipv6_extra_config = "/etc/kvm/network/ipv6-extra";
+	std::string ipv6_if_inet6 = "/proc/net/if_inet6";
 	std::string ipv6_sysctl_root = "/proc/sys/net/ipv6/conf";
 	std::string ipv6_run_dir = "/run";
 	std::string ipv6_boot_script = "/etc/init.d/S02ipv6";
@@ -460,7 +463,8 @@ Error ensure_dhcp_integration_error();
 // --- IPv6 (ipv6.go) -------------------------------------------------------------------------------------------------
 
 struct IPv6Setting {
-	std::string mode, address, gateway;
+	// address and gateway: the static configuration; extra: one more fixed address beside the automatic ones.
+	std::string mode, address, gateway, extra;
 	Error normalized(IPv6Setting &out) const;
 };
 using IPv6Policy = std::map<std::string, IPv6Setting>;
@@ -469,8 +473,24 @@ std::optional<IPv6Policy> parse_ipv6_policy(const std::string &text);
 bool ipv6_policy_any(const IPv6Policy &p);
 std::vector<std::string> ipv6_policy_words(const IPv6Policy &p);
 Error read_ipv6_policy(IPv6Policy &out);
-Error write_ipv6_policy(const IPv6Policy &p);
-Error apply_ipv6(const IPv6Policy &p);
+// Saves both files; when the second cannot be saved, the first is put back as in previous.
+Error write_ipv6_policy(const IPv6Policy &p, const IPv6Policy &previous);
+// How S02ipv6 applies a policy for a change asked for by the administrator.
+struct IPv6Apply {
+	// The interface the change is for: a failed step on its additional address fails the script.
+	std::string strict;
+	// The change gives that address: one that cannot be set (its IP is on the interface already, or another host
+	// has it) fails the script too. Otherwise it is left out, as at boot.
+	bool given = false;
+	// A directory of that change's own, where the script notes an additional address it handed back to its DHCPv6
+	// lease.
+	std::string handoff;
+	// Applying the previous policy after the change failed: may take exactly that address back.
+	bool recover = false;
+	// The caller holds the lock of S02ipv6 runs.
+	bool locked = false;
+};
+Error apply_ipv6(const IPv6Policy &p, const IPv6Apply &how = {});
 // done, err
 std::pair<bool, Error> apply_ipv6_off();
 Error initialize_ipv6_policy();
@@ -663,7 +683,7 @@ Decoded<std::pair<std::string, std::vector<std::string>>> decode_set_dns(const R
 struct IPv6Request {
 	bool enabled = false;
 	std::string interface, mode;
-	std::optional<std::string> address, gateway;
+	std::optional<std::string> address, gateway, extra;
 };
 Decoded<IPv6Request> decode_set_ipv6(const RequestData &data);
 Decoded<std::string> decode_set_gateway_preference(const RequestData &data);

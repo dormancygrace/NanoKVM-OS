@@ -121,6 +121,7 @@ export const VideoForm = ({
         confirmPowerCycle: powerCycle
       });
       if (admin) syncAtoms(next, caps);
+      if (next.syncRefresh) setDraft({ ...next, syncRefresh: undefined });
       if (!result.reloading) {
         message.success(
           t(powerCycle ? 'videoSettings.powerCycleWritten' : 'videoSettings.applied')
@@ -220,10 +221,7 @@ export const VideoForm = ({
   ];
   // The fastest rate of the resolution: the monitor cannot refresh faster.
   const maxFps = Math.min(caps.stream.maxFps, current?.rates[0] ?? caps.stream.maxFps);
-  // Where the monitor follows the stream rate, the rates it offers at this
-  // resolution, fastest first. Where it keeps its own rate (Cube, Lite: an
-  // EDID write needs a power cycle) or the input matches no profile, the
-  // stream rate only limits the encoder: the usual rates up to the monitor's.
+  // Rate-following monitors offer the timings available for this resolution.
   // A saved rate that is not one of them stays selectable, so it is not lost.
   const streamRates = [120, 100, 90, 75, 60, 50, 40, 30];
   const presets = (
@@ -234,6 +232,22 @@ export const VideoForm = ({
     ...presets
   ].map((value) => ({ value, label: t('videoSettings.fpsValue', { value }) }));
   const target = monitorTarget(draft, caps);
+  // Keep an old encoder-only selection distinct from choosing that same
+  // number again to program the monitor. No write just for opening Settings.
+  const savedMismatch =
+    caps.monitor.requiresPowerCycle &&
+    caps.monitor.followsStreamRate &&
+    caps.monitor.refreshHz !== monitorTarget(saved, caps).refresh;
+  const legacyRate = savedMismatch && !changes.monitorRewrite && draft.fps === saved.fps;
+  if (legacyRate) {
+    const rate = caps.monitor.refreshHz
+      ? hz(caps.monitor.refreshHz)
+      : t('videoSettings.stockProfile');
+    rateOptions.unshift({
+      value: 0,
+      label: t('videoSettings.fpsValue', { value: saved.fps }) + ' · ' + rate
+    });
+  }
   const delivered = effectiveFps(draft, caps);
   const mjpeg = draft.transport === 'mjpeg';
 
@@ -290,10 +304,17 @@ export const VideoForm = ({
           <Select
             className="w-full"
             aria-label={t('videoSettings.fpsOverride')}
-            value={draft.fps || null}
+            value={legacyRate ? 0 : draft.fps || null}
             options={rateOptions}
             disabled={busy || !admin || rateOptions.length === 0}
-            onChange={(value: number) => change('fps', value)}
+            onChange={(value: number) => {
+              if (!value) return;
+              setDraft((d) => ({
+                ...d,
+                fps: value,
+                syncRefresh: savedMismatch && value === saved.fps ? true : undefined
+              }));
+            }}
           />,
           delivered < draft.fps
             ? t('videoSettings.fpsDelivered', {

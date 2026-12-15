@@ -1,0 +1,21 @@
+--- a/flatbuffers/include/flatbuffers/flatbuffers.h
++++ b/flatbuffers/include/flatbuffers/flatbuffers.h
+@@ -1871,10 +1871,7 @@
+     vector_downward &buf_;
+ 
+    private:
+-    TableKeyComparator &operator=(const TableKeyComparator &other) {
+-      buf_ = other.buf_;
+-      return *this;
+-    }
++    TableKeyComparator &operator=(const TableKeyComparator &other) = delete;
+   };
+   /// @endcond
+ 
+--- a/cviruntime/src/soc/181x/cvi_rt_181x.cpp
++++ b/cviruntime/src/soc/181x/cvi_rt_181x.cpp
+@@ -1,3 +1,4 @@
++#include <stdlib.h>
+ #include "cvi_rt_181x.h"
+ 
+ std::unique_ptr<CviRTSoc> cvi_chip(new CviRT181x());

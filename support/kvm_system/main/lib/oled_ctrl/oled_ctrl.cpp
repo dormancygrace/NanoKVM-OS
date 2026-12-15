@@ -3,6 +3,7 @@
 #include "oled_detect.h"
 
 #include <mutex>
+#include <stdlib.h>
 #include <string>
 #include <time.h>
 

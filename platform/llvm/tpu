@@ -1,0 +1,6 @@
+source "$(dirname "$0")/base"
+sed 's|bin/clang"|bin/clang++" -stdlib=libc++ -unwindlib=libunwind -Wl,-rpath,'"$T"'/lib/x86_64-unknown-linux-gnu|' "$B/bb-hostcc" >"$B/hostcxx"
+chmod +x "$B/hostcxx"
+export CC="$B/bb-hostcc" CXX="$B/hostcxx"
+export AR="$T/bin/llvm-ar" RANLIB="$T/bin/llvm-ranlib"
+tpu

@@ -40,11 +40,13 @@ same commit. The SDK archive in `sources.lock` does not contain `build/`.
 | `0007-quiet-console.patch` | Console: the banner, `DDR BIST PASS` and failures only; step marks at INFO, compiled out |
 | `0008-drop-unused-paths.patch` | No overdrive PLL path; a FIP with a small-core image is refused |
 | `0009-clear-small-bss.patch` | The startup code clears `.sbss` too (GCC's small zero-initialized variables) |
-| `0010-read-fip-directly.patch` | BL2 reads fip.bin itself (FAT lookup, SDMA/PIO); three tries per load on an SD boot (see below) |
+| `0010-read-fip-directly.patch` | BL2 reads fip.bin itself (FAT lookup, SDMA for all reads after `0016`); three tries per load on an SD boot (see below) |
 | `0011-ddr-from-sophgo-fsbl-2026.11.06.patch` | The DDR setup of sophgo/fsbl 2026.11.06: more SIP DDR parts, shorter write-DQ leveling (see "DDR") |
 | `0012-ddr3-1866-periodic-zq-calibration.patch` | DDR3-1866: ZQ short calibration every 128 ms |
 | `0013-pll-before-ddr.patch` | The PLLs are set up before the parameter loads and DDR init |
 | `0014-small-c906-700mhz.patch` | The small C906 (C906L) at its nominal 700 MHz (TPLL / 2) instead of 594 MHz (DISPPLL / 2) |
+| `0015-cache-range-a0.patch` | Invalidate, clean and flush each cache line in the range, including the first and last |
+| `0016-sdma-fip.patch` | Use SDMA for all direct FIP reads, including FAT sectors and parameter blocks in SRAM |
 
 ## Size and console
 
@@ -103,14 +105,20 @@ leaves the SD bus alone.
 
 The ROM loader reads at about 9 MB/s whatever the bus (it appears to use
 PIO: each 32-bit read of the controller's buffer port takes ~0.5 us), and
-prints a line per load. Patch `0010` makes BL2 find fip.bin itself, by
-name in the root directory of the first partition (FAT16 or FAT32, as the
-ROM does), as up to 16 runs of sectors, and check that its first sector
-is the PARAM1 the ROM booted with; then each load is one CMD18 per run:
-SDMA into DRAM, PIO into SRAM (an SDMA transfer into SRAM reports
-completion before its data have all arrived). Each load is still
-CRC-checked. The PARAM1 compare catches a lookup that lands on anything but
-a FIP; the exact-name match is what selects fip.bin over fip.prev.
+prints a line per load. With patch `0010`, BL2 looks up fip.bin by
+name in the FAT16 or FAT32 root directory of the first partition. It maps
+up to 16 runs of sectors and verifies that the first sector matches the
+PARAM1 the ROM loaded. BL2 uses SDMA for every
+direct read into SRAM or DRAM, with CMD17 for a single sector and CMD18
+for longer runs. The FAT scratch sector and all other destinations own
+whole 64-byte cache lines. BL2 flushes the destination before the transfer
+and invalidates it again after completion. This requires the full range
+operations in `0015`. An unaligned destination fails the direct read and
+leaves the ROM retry path available. Each load keeps its CRC check.
+The PARAM1 comparison rejects unrelated data. The exact name distinguishes
+fip.bin from fip.prev.
+
+The following measurements predate `0016` and include PIO for SRAM.
 
 | Load | ROM loader | Direct |
 |---|---|---|

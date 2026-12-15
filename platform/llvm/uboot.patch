@@ -1,0 +1,13 @@
+--- a/arch/riscv/cpu/u-boot.lds
++++ b/arch/riscv/cpu/u-boot.lds
+@@ -70,4 +70,10 @@
+ 	. = ALIGN(8);
+ 
++	/* LLD otherwise places these after _end. The appended FDT must
++	 * start exactly at _end, with no intervening allocatable sections. */
++	.gnu.hash : { *(.gnu.hash) }
++	.hash : { *(.hash) }
++	.dynstr : { *(.dynstr) }
++
+ 	.dynsym : {
+ 		__dyn_sym_start = .;

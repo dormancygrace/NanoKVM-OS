@@ -37,7 +37,9 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#ifndef __clang__
 #include <riscv_vector.h> // XTheadVector: build with -march=rv64gc_xtheadvector
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -427,6 +429,11 @@ std::vector<Box> split_wide(const Picture &pic, const Box &box, int max_w) {
 
 // Return the first class with the highest probability and its value.
 int argmax(const float *p, int n, float &best) {
+#ifdef __clang__
+    const auto winner = std::max_element(p, p + n);
+    best = *winner;
+    return static_cast<int>(winner - p);
+#else
     const int vl = static_cast<int>(__riscv_vsetvlmax_e32m4());
     const int full = n - n % vl;
     best = p[0];
@@ -452,6 +459,7 @@ int argmax(const float *p, int n, float &best) {
         if (lane >= 0) return j + static_cast<int>(lane);
     }
     __builtin_unreachable(); // The winning block contains best.
+#endif
 }
 
 // Bilinear sampling of one line into a recognizer input, in fixed point (8
@@ -467,6 +475,15 @@ struct Sampling {
 };
 
 void sampling_rows(Sampling &s, const Picture &pic, int down) {
+#ifdef __clang__
+    const int last = pic.height - 1;
+    for (int x = 0; x < s.width; ++x) {
+        const int fy = std::clamp(s.top[x] + down, 0, last << 16);
+        s.r0[x] = (fy >> 16) * pic.width;
+        s.r1[x] = std::min((fy >> 16) + 1, last) * pic.width;
+        s.ay[x] = (fy >> 8) & 255;
+    }
+#else
     const int32_t max_row = (pic.height - 1) << 16, last = pic.height - 1;
     for (int x = 0; x < s.width;) {
         const size_t vl = __riscv_vsetvl_e32m4(s.width - x);
@@ -479,12 +496,23 @@ void sampling_rows(Sampling &s, const Picture &pic, int down) {
         __riscv_vse32_v_i32m4(s.ay.data() + x, __riscv_vand_vx_i32m4(__riscv_vsra_vx_i32m4(fy, 8, vl), 255, vl), vl);
         x += static_cast<int>(vl);
     }
+#endif
 }
 
 // One output row of one plane: the vector unit gathers the four source
 // pixels of a run of columns at once (th.vlxbu.v loads bytes by index into
 // 32-bit elements).
 void sample_row(const Sampling &s, const uint8_t *plane, uint8_t *row) {
+#ifdef __clang__
+    for (int x = 0; x < s.width; ++x) {
+        const auto blend = [&](uint32_t offset) {
+            int left = plane[offset + s.x0[x]], right = plane[offset + s.x1[x]];
+            return left * 256 + (right - left) * s.ax[x];
+        };
+        int top = blend(s.r0[x]), bottom = blend(s.r1[x]);
+        row[x] = static_cast<uint8_t>((top * 256 + (bottom - top) * s.ay[x] + 32768) >> 16);
+    }
+#else
     const uint32_t *base = reinterpret_cast<const uint32_t *>(plane); // the intrinsic's pointer type
     for (int x = 0; x < s.width;) {
         const size_t vl = __riscv_vsetvl_e32m4(s.width - x);
@@ -503,6 +531,7 @@ void sample_row(const Sampling &s, const uint8_t *plane, uint8_t *row) {
         __riscv_vse8_v_u8m1(row + x, __riscv_vnsrl_wx_u8m1(v16, 0, vl), vl);
         x += static_cast<int>(vl);
     }
+#endif
 }
 
 // Recognition of one box: height 48 (the model's), width by the box ratio,

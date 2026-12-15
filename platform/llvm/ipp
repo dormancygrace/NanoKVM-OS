@@ -1,0 +1,3 @@
+source "$(dirname "$0")/base"
+export NANOKVM_LLVM_SDK=$B CROSS="$cross" CFLAGS=-O2 ZLIB=$B/zlib-ng/build JOBS=6
+bash "$repo/server-cpp/build-ipp.sh" "$out/server/src/cups" "$img/server"

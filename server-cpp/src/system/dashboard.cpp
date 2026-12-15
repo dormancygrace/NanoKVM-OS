@@ -388,7 +388,7 @@ void add_dashboard_routes(http::Router &router)
 			          std::format(R"({{"application":{},"hardware":{},"memory":{},"system":{}}})", api::quote(application),
 			                      api::quote(version), memory_status_json().value_or("null"), system_json));
 		});
-	}));
+	}, auth::viewer_guard()));
 }
 
 } // namespace nkos::system

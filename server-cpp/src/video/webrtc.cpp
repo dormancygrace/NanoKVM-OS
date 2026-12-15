@@ -723,7 +723,7 @@ void add_routes(http::Router &router)
 		}
 		peer->bind_address = local_address(req);
 		return peer;
-	}));
+	}, auth::viewer_guard()));
 }
 
 } // namespace nkos::video::webrtc

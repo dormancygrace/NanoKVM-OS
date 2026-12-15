@@ -75,7 +75,7 @@ FileUser to_file(const User &u)
 	return f;
 }
 
-bool valid_role(const std::string &role) { return role == "admin" || role == "user"; }
+bool valid_role(const std::string &role) { return role == "admin" || role == "user" || role == "viewer"; }
 
 int enabled_admins(const std::vector<User> &users)
 {

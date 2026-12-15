@@ -608,7 +608,8 @@
       "role": "Roll",
       "roles": {
         "admin": "Administratör",
-        "user": "Användare"
+        "user": "Användare",
+        "viewer": "Observatör"
       },
       "users": {
         "title": "Användare",

@@ -2674,7 +2674,8 @@
       "role": "Role",
       "roles": {
         "admin": "Administrator",
-        "user": "User"
+        "user": "User",
+        "viewer": "Viewer"
       },
       "password": "Password",
       "updateBtn": "Change",

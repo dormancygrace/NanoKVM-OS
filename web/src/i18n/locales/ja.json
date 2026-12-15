@@ -2223,7 +2223,8 @@
       "role": "役割",
       "roles": {
         "admin": "管理者",
-        "user": "ユーザー"
+        "user": "ユーザー",
+        "viewer": "閲覧者"
       },
       "password": "パスワード",
       "updateBtn": "変更",

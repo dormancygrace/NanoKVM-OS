@@ -439,7 +439,7 @@ void add_time_routes(http::Router &router)
 		if (!data) return api::err(res, -1, "read web title failed");
 		std::erase(*data, '\n');
 		api::send(res, 0, "success", std::format(R"({{"title":{}}})", api::quote(*data)));
-	}));
+	}, auth::viewer_guard()));
 	router.add("POST", "/api/vm/web-title", auth::guarded([](http::Request &req, http::Response &res) {
 		bool ok = true;
 		auto params = api::Params::bind(req);

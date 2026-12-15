@@ -24,7 +24,7 @@ struct Totp {
 struct User {
 	std::string username;
 	std::string password_hash;
-	std::string role;  // "admin" or "user"
+	std::string role;  // "admin", "user" or "viewer" (auth/session.hpp)
 	bool enabled = true;
 	std::uint64_t token_version = 0;
 	bool must_change_password = false;

@@ -1246,7 +1246,8 @@
       },
       "roles": {
         "admin": "Správce",
-        "user": "Uživatel"
+        "user": "Uživatel",
+        "viewer": "Pozorovatel"
       },
       "role": "Role",
       "logoutFailed": "Odhlášení se nezdařilo – tato relace je pořád ještě přihlášená.",

@@ -159,7 +159,10 @@ export const Desktop = () => {
   // An administrator's transport is the device transport: it follows a change
   // made elsewhere (another browser, RustDesk). Other users keep their own
   // choice. Without one, a browser waits for the device transport.
-  const admin = useAuth().account.role === 'admin';
+  const role = useAuth().account.role;
+  const admin = role === 'admin';
+  // A viewer's page sends no input: the server would drop it anyway.
+  const canOperate = role !== 'viewer';
   const [videoModeKnown, setVideoModeKnown] = useState(
     () => !admin && storage.getVideoMode() !== null
   );
@@ -365,7 +368,7 @@ export const Desktop = () => {
   ]);
 
   useEffect(() => {
-    if (controlRegionMode !== 'manual' || !inputRegion) {
+    if (!canOperate || controlRegionMode !== 'manual' || !inputRegion) {
       return;
     }
 
@@ -426,6 +429,7 @@ export const Desktop = () => {
       target.removeEventListener('resize', validateMediaSize);
     };
   }, [
+    canOperate,
     controlRegionMode,
     inputRegion,
     resolution,
@@ -451,7 +455,7 @@ export const Desktop = () => {
       {admin && <BrowserPrinter />}
 
       <UpdateNotification />
-      <ControlNotice />
+      {canOperate && <ControlNotice />}
       {recovery.active && <VideoRecovery retrying={recovery.retrying} />}
 
       {encoderReady && videoMode && resolution && (
@@ -527,12 +531,12 @@ export const Desktop = () => {
           {captureEnabled && (
             <>
               <ActionOverlay />
-              <AutoRegion />
-              <ManualRegion />
+              {canOperate && <AutoRegion />}
+              {canOperate && <ManualRegion />}
               <InputRegionOverlay />
               <ScreenTextOverlay />
-              <Mouse />
-              {usbInput.keyboard && <Keyboard />}
+              {canOperate && <Mouse />}
+              {canOperate && usbInput.keyboard && <Keyboard />}
             </>
           )}
         </div>
@@ -562,7 +566,7 @@ export const Desktop = () => {
           agentHost
         )}
 
-      {captureEnabled && usbInput.keyboard && <LazyVirtualKeyboard />}
+      {canOperate && captureEnabled && usbInput.keyboard && <LazyVirtualKeyboard />}
     </div>
   );
 };

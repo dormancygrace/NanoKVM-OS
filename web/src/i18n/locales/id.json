@@ -608,7 +608,8 @@
       "role": "Peran",
       "roles": {
         "admin": "Administrator",
-        "user": "Pengguna"
+        "user": "Pengguna",
+        "viewer": "Pengamat"
       },
       "users": {
         "title": "Pengguna",

@@ -608,7 +608,8 @@
       "role": "Ruolo",
       "roles": {
         "admin": "Amministratore",
-        "user": "Utente"
+        "user": "Utente",
+        "viewer": "Osservatore"
       },
       "users": {
         "title": "Utenti",

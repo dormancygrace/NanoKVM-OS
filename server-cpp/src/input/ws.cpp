@@ -46,6 +46,7 @@ struct Client : http::WsHandler, std::enable_shared_from_this<Client> {
 	std::unique_ptr<hid::Lane> lane = std::make_unique<hid::Lane>();
 	std::string lease;
 	bool control_enabled = false, manual_view_only = false, page_visible = true;
+	bool viewer = false;  // a viewer account: watches, never controls (auth/session.hpp)
 	Clock::time_point last_message = Clock::now();
 	Hold hold;
 
@@ -95,7 +96,8 @@ bool can_control(const Client *c) { return controller == c; }
 void add_client(Client *c)
 {
 	clients.insert(c);
-	if (!controller && external_lease.empty()) controller = c;
+	if (c->viewer) c->manual_view_only = true;
+	if (!controller && external_lease.empty() && !c->viewer) controller = c;
 	c->set_control_enabled(controller == c);
 }
 
@@ -123,8 +125,8 @@ void set_control(Client *c, bool enabled)
 		c->set_control_enabled(false);
 		return;
 	}
-	c->manual_view_only = !enabled;
-	if (!enabled) {
+	c->manual_view_only = !enabled || c->viewer;
+	if (!enabled || c->viewer) {
 		if (controller != c) return c->set_control_enabled(false);
 		controller = nullptr;
 		c->revoke_input();
@@ -240,6 +242,7 @@ void Client::received(http::WebSocket &, std::string_view data, bool)
 		}
 		break;
 	case keyboard_event:
+		if (viewer) break;
 		// Input from any page shows somebody is there, with control or not.
 		attention::note_input(Clock::now());
 		if (!can_control(this)) break;
@@ -250,6 +253,7 @@ void Client::received(http::WebSocket &, std::string_view data, bool)
 		queue_manual_report(control::ReportKind::keyboard, report, keyboard_report_held(report), true);
 		break;
 	case mouse_event: {
+		if (viewer) break;
 		attention::note_input(Clock::now());
 		if (!can_control(this)) break;
 		report = hid::normalize_mouse_report(std::move(report));
@@ -345,9 +349,11 @@ void add_routes(http::Router &router)
 		hid::on_led_status([](const hid::LedStatus &status) { broadcast(hid::led_status_event, hid::led_status_json(status)); });
 		hid::on_capabilities([](const hid::Capabilities &c) { broadcast(hid::capabilities_event, hid::capabilities_json(c)); });
 	}
-	router.ws("/api/ws", auth::guarded_ws([](http::Request &, http::Response &) -> std::shared_ptr<http::WsHandler> {
-		return std::make_shared<Client>();
-	}));
+	router.ws("/api/ws", auth::guarded_ws([](http::Request &req, http::Response &) -> std::shared_ptr<http::WsHandler> {
+		auto client = std::make_shared<Client>();
+		client->viewer = req.auth && req.auth->role == "viewer";
+		return client;
+	}, auth::viewer_guard()));
 }
 
 bool allows_input_lease(const std::string &lease, bool require_owner)

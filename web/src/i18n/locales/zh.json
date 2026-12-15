@@ -2223,7 +2223,8 @@
       "role": "角色",
       "roles": {
         "admin": "管理员",
-        "user": "普通用户"
+        "user": "普通用户",
+        "viewer": "观察者"
       },
       "password": "密码",
       "updateBtn": "修改",

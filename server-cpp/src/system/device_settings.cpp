@@ -212,7 +212,7 @@ void add_device_settings_routes(http::Router &router)
 		std::string name = *data;
 		std::erase(name, '\n');
 		api::send(res, 0, "success", "{\"hostname\":" + api::quote(name) + "}");
-	}));
+	}, auth::viewer_guard()));
 	router.add("POST", "/api/vm/hostname", auth::guarded([](http::Request &req, http::Response &res) {
 		bool ok = true;
 		auto params = api::Params::bind(req);

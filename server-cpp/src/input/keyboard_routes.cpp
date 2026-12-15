@@ -66,6 +66,7 @@ const std::map<std::string, Layout> &layouts()
 			{"de", make(&us_map, &de_map, &de_dead_key_follow, &de_unsupported)},
 			{"fr", make(&us_map, &fr_map, &fr_dead_key_follow, &fr_unsupported)},
 			{"es", make(&us_map, &es_map, &es_dead_key_follow, &es_unsupported)},
+			{"it", make(&us_map, &it_map, nullptr, &it_unsupported)},
 			{"ru", make(nullptr, &ru_map, nullptr, nullptr)},
 			{"ja", make(&us_map, &ja_map, nullptr, nullptr)},
 		};
@@ -315,7 +316,7 @@ std::string to_json(const T &v)
 
 const std::vector<std::string> &layout_names()
 {
-	static const std::vector<std::string> names = {"en", "en-GB", "de", "fr", "es", "ru", "ja"};
+	static const std::vector<std::string> names = {"en", "en-GB", "de", "fr", "es", "it", "ru", "ja"};
 	return names;
 }
 
@@ -539,7 +540,7 @@ void add_keyboard_routes(http::Router &router)
 		api::send(res, 0, "success",
 		          std::format(R"({{"keyboard":{},"keyboardMaxUsage":{},"mediaKeys":{},"keyboardProtocol":{}}})", c.keyboard,
 		                      c.keyboard_max_usage, c.media, api::quote(c.keyboard_protocol)));
-	}));
+	}, auth::viewer_guard()));
 
 	router.add("POST", "/api/hid/host-os", auth::guarded([](http::Request &req, http::Response &res) {
 		if (!owner_lease(req, res, true)) return;
@@ -598,7 +599,7 @@ void add_keyboard_routes(http::Router &router)
 		api::send(res, 0, "success",
 		          std::format(R"({{"keyboardEnabled":{},"numLock":{},"capsLock":{},"scrollLock":{},"known":{},"updatedAt":{}}})",
 		                      s.keyboard_enabled, s.num_lock, s.caps_lock, s.scroll_lock, s.known, api::quote(updated)));
-	}));
+	}, auth::viewer_guard()));
 
 	router.add("GET", "/api/hid/shortcuts", auth::guarded([](http::Request &, http::Response &res) {
 		api::send(res, 0, "success", to_json(load_shortcuts()));

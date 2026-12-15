@@ -558,6 +558,7 @@
     "dropdownFrench": "法语",
     "dropdownRussian": "俄语",
     "dropdownSpanish": "西班牙语",
+    "dropdownItalian": "意大利语",
     "dropdownJapanese": "日语 (JIS)",
     "sequences": {
       "title": "按键序列",
@@ -2223,7 +2224,8 @@
       "role": "角色",
       "roles": {
         "admin": "管理员",
-        "user": "普通用户"
+        "user": "普通用户",
+        "viewer": "观察者"
       },
       "password": "密码",
       "updateBtn": "修改",

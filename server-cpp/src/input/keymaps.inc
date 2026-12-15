@@ -1,5 +1,5 @@
 // a96b2f64 imported the US layout and the German, French and Spanish overrides from server/service/hid/paste.go.
-// 78bb98ad added the Japanese JIS overrides. The UK overrides follow xkb's gb(basic), the Russian layout xkb's
+// 78bb98ad added the Japanese JIS overrides; the Italian overrides follow xkb it and Windows Italian. The UK overrides follow xkb's gb(basic), the Russian layout xkb's
 // ru(winkeys), which is Windows' Russian. Entries are {modifiers, HID usage} in assignment order.
 
 const std::vector<std::pair<char32_t, KeyChar>> us_map = {
@@ -272,6 +272,52 @@ const std::vector<std::pair<char32_t, KeyChar>> es_map = {
 	{0x005f, {0x02, 56}},
 	{0x20ac, {0x40, 8}},
 };
+
+// Italian (xkb it and Windows Italian): no dead keys. ~ and ` are refused (it_unsupported): Windows Italian has
+// no key for them, xkb has them on AltGr. AltGr+Shift (0x42) types { and } on both.
+const std::vector<std::pair<char32_t, KeyChar>> it_map = {
+	{0x005c, {0x00, 53}},   // \ (US `)
+	{0x007c, {0x02, 53}},   // |
+	{0x0021, {0x02, 30}},   // ! Shift+1
+	{0x0022, {0x02, 31}},   // " Shift+2
+	{0x00a3, {0x02, 32}},   // £ Shift+3
+	{0x0024, {0x02, 33}},   // $ Shift+4
+	{0x0025, {0x02, 34}},   // % Shift+5
+	{0x0026, {0x02, 35}},   // & Shift+6
+	{0x002f, {0x02, 36}},   // / Shift+7
+	{0x0028, {0x02, 37}},   // ( Shift+8
+	{0x0029, {0x02, 38}},   // ) Shift+9
+	{0x003d, {0x02, 39}},   // = Shift+0
+	{0x0027, {0x00, 45}},   // ' (US -)
+	{0x003f, {0x02, 45}},   // ?
+	{0x00ec, {0x00, 46}},   // ì (US =)
+	{0x005e, {0x02, 46}},   // ^
+	{0x00e8, {0x00, 47}},   // è (US [)
+	{0x00e9, {0x02, 47}},   // é
+	{0x005b, {0x40, 47}},   // [ AltGr+è
+	{0x007b, {0x42, 47}},   // { AltGr+Shift+è
+	{0x002b, {0x00, 48}},   // + (US ])
+	{0x002a, {0x02, 48}},   // *
+	{0x005d, {0x40, 48}},   // ] AltGr++
+	{0x007d, {0x42, 48}},   // } AltGr+Shift++
+	{0x00f9, {0x00, 49}},   // ù (US \)
+	{0x00a7, {0x02, 49}},   // §
+	{0x00f2, {0x00, 51}},   // ò (US ;)
+	{0x00e7, {0x02, 51}},   // ç
+	{0x0040, {0x40, 51}},   // @ AltGr+ò
+	{0x00e0, {0x00, 52}},   // à (US ')
+	{0x00b0, {0x02, 52}},   // °
+	{0x0023, {0x40, 52}},   // # AltGr+à
+	{0x003c, {0x00, 100}},  // < (ISO key)
+	{0x003e, {0x02, 100}},  // >
+	{0x003b, {0x02, 54}},   // ; Shift+,
+	{0x003a, {0x02, 55}},   // : Shift+.
+	{0x002d, {0x00, 56}},   // - (US /)
+	{0x005f, {0x02, 56}},   // _
+	{0x20ac, {0x40, 8}},    // € AltGr+E
+};
+
+const std::vector<char32_t> it_unsupported = {0x007e, 0x0060};
 
 // Japanese JIS (106/109 keys): letters, digits and , . / keep their US places; these symbols move. \ _ | use the
 // International1 (Ro, 0x87) and International3 (Yen, 0x89) keys, beyond the HID-only profile's key range.

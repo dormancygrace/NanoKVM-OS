@@ -250,7 +250,7 @@ void add_routes(http::Router &router)
 		res.pending = true;
 		// The picture itself for a request that would rather have it than JSON; JSON for every other one.
 		request({req.id, http::prefers_over_json(req.header("accept"), "image/jpeg")});
-	}));
+	}, auth::viewer_guard()));
 }
 
 } // namespace nkos::video::preview

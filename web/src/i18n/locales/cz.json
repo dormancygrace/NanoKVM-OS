@@ -151,6 +151,7 @@
     "dropdownFrench": "francouzsky",
     "dropdownRussian": "rusky",
     "dropdownSpanish": "španělsky",
+    "dropdownItalian": "italsky",
     "dropdownJapanese": "japonsky (JIS)",
     "shortcut": {
       "title": "Zkratky",
@@ -1246,7 +1247,8 @@
       },
       "roles": {
         "admin": "Správce",
-        "user": "Uživatel"
+        "user": "Uživatel",
+        "viewer": "Pozorovatel"
       },
       "role": "Role",
       "logoutFailed": "Odhlášení se nezdařilo – tato relace je pořád ještě přihlášená.",

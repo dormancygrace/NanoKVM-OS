@@ -20,7 +20,7 @@ struct KeyChar {
 	std::uint8_t code;
 };
 
-// The keyboard layouts that paste and the AI typing tool know, by code: en (US, also ""), en-GB, de, fr, es, ru
+// The keyboard layouts that paste and the AI typing tool know, by code: en (US, also ""), en-GB, de, fr, es, it, ru
 // (Russian, without Latin letters), ja (JIS). The layout has to be the one the host has active.
 const std::vector<std::string> &layout_names();
 bool layout_known(const std::string &lang);

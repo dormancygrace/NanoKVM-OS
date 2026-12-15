@@ -3,7 +3,7 @@ import { AuthContext } from '@/contexts/auth.ts';
 import { Spin } from 'antd';
 import { Navigate, useLocation } from 'react-router-dom';
 
-import { Account, getAccount } from '@/api/auth.ts';
+import { Account, getAccount, parseRole } from '@/api/auth.ts';
 import { AUTH_EXPIRED_EVENT, PASSWORD_CHANGE_REQUIRED_EVENT } from '@/lib/auth-events.ts';
 
 import { IdleSignout } from './idle-signout.tsx';
@@ -27,7 +27,7 @@ export const ProtectedRoute = ({ children }: { children: ReactNode }) => {
 
         setAccount({
           username: rsp.data.username,
-          role: rsp.data.role === 'admin' ? 'admin' : 'user',
+          role: parseRole(rsp.data.role),
           mustChangePassword: rsp.data.mustChangePassword === true
         });
       })

@@ -1,0 +1,17 @@
+{
+  "component": "ZeroClaw",
+  "current": "0.9.0",
+  "candidate": "0.9.1",
+  "candidate_key": "0.9.1",
+  "status": "accepted",
+  "upstream": "https://github.com/zeroclaw-labs/zeroclaw/tags",
+  "source_path": "firmware/alpine/packages/nanokvm-zeroclaw/APKBUILD",
+  "strategy": "apkbuild-pin",
+  "evidence": {
+    "archive": "https://github.com/zeroclaw-labs/zeroclaw/archive/refs/tags/v0.9.1.tar.gz",
+    "sha512": "7a20c3d4f176081cd371253df615c8ddadeec1c320cfcb5187a1a0a372330223ab009c02ee5d81fe34eb3f50b04ec31ed62c80a000aa74913bb20c35bcbca2f3"
+  },
+  "pin_files_updated": [
+    "firmware/alpine/packages/nanokvm-zeroclaw/APKBUILD"
+  ]
+}

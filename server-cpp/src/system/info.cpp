@@ -91,13 +91,13 @@ void add_info_routes(http::Router &router)
 		std::string out;
 		(void)glz::write<glz::opts{.skip_null_members = false}>(info, out);
 		api::send(res, 0, "success", out);
-	}));
+	}, auth::viewer_guard()));
 	router.add("GET", "/api/vm/hardware", auth::guarded([](http::Request &, http::Response &res) {
 		std::string version = hardware().version.empty() ? "Unknown" : hardware().version;
 		std::string out;
 		(void)glz::write_json(HardwareJson{version, atx::enabled()}, out);
 		api::send(res, 0, "success", out);
-	}));
+	}, auth::viewer_guard()));
 }
 
 } // namespace nkos::system

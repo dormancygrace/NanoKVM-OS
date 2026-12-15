@@ -558,6 +558,7 @@
     "dropdownFrench": "フランス語",
     "dropdownRussian": "ロシア語",
     "dropdownSpanish": "スペイン語",
+    "dropdownItalian": "イタリア語",
     "dropdownJapanese": "日本語 (JIS)",
     "sequences": {
       "title": "キーシーケンス",
@@ -2223,7 +2224,8 @@
       "role": "役割",
       "roles": {
         "admin": "管理者",
-        "user": "ユーザー"
+        "user": "ユーザー",
+        "viewer": "閲覧者"
       },
       "password": "パスワード",
       "updateBtn": "変更",

@@ -117,6 +117,7 @@
     "dropdownFrench": "Fransk",
     "dropdownRussian": "russisk",
     "dropdownSpanish": "Spansk",
+    "dropdownItalian": "Italiensk",
     "shortcut": {
       "title": "Tastaturgenveje",
       "custom": "Brugerdefineret",
@@ -607,7 +608,8 @@
       "role": "Rolle",
       "roles": {
         "admin": "Administrator",
-        "user": "Bruger"
+        "user": "Bruger",
+        "viewer": "Observatør"
       },
       "users": {
         "title": "Brugere",

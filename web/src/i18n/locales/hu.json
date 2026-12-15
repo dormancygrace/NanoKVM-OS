@@ -117,6 +117,7 @@
     "dropdownFrench": "francia",
     "dropdownRussian": "orosz",
     "dropdownSpanish": "spanyol",
+    "dropdownItalian": "olasz",
     "shortcut": {
       "title": "Billentyűparancsok",
       "custom": "Egyéni",
@@ -632,7 +633,8 @@
       "role": "Szerepkör",
       "roles": {
         "admin": "Rendszergazda",
-        "user": "Felhasználó"
+        "user": "Felhasználó",
+        "viewer": "Megfigyelő"
       },
       "users": {
         "title": "Felhasználók",

@@ -135,7 +135,7 @@ void add_region_routes(http::Router &router)
 			return api::send(res, 0, "success", json(off));
 		}
 		api::send(res, 0, "success", json(*r));
-	}));
+	}, auth::viewer_guard()));
 	router.add("POST", "/api/vm/input-region", auth::guarded([](http::Request &req, http::Response &res) {
 		Request q;
 		if (req.body.empty() || glz::read<glz::opts{.error_on_unknown_keys = false}>(q, req.body))

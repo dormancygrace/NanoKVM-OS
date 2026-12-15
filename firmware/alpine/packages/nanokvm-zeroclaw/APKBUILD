@@ -10,7 +10,7 @@
 # (addons/rustdesk), at opt-level 2. A native riscv64 Alpine build of this recipe gets
 # ZeroClaw's own profile and generic riscv64 code.
 pkgname=nanokvm-zeroclaw
-pkgver=0.9.0
+pkgver=0.9.1
 pkgrel=0
 _features="agent-runtime,channel-acp-server"
 pkgdesc="ZeroClaw AI agent for NanoKVM OS"
@@ -34,5 +34,5 @@ package() {
 }
 
 sha512sums="
-be158714d1ce814ae6323581d21b4facf7c19b6235bc9a2b548bb10cb5930590cd65406c247cc1c163485a92ed5a910dbf6d5e0b53cda776760d007894861b62  zeroclaw-0.9.0.tar.gz
+7a20c3d4f176081cd371253df615c8ddadeec1c320cfcb5187a1a0a372330223ab009c02ee5d81fe34eb3f50b04ec31ed62c80a000aa74913bb20c35bcbca2f3  zeroclaw-0.9.1.tar.gz
 "

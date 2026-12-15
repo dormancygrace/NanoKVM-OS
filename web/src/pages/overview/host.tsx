@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { useAuth } from '@/contexts/auth.ts';
 import clsx from 'clsx';
 import { useAtomValue } from 'jotai';
 import { DiscIcon, ScrollTextIcon, SquareTerminalIcon, WebcamIcon } from 'lucide-react';
@@ -92,10 +93,11 @@ export const HostActions = ({
 }) => {
   const { t } = useTranslation();
   const atx = useAtomValue(atxEnabledAtom) === true;
+  const canOperate = useAuth().account.role !== 'viewer';
   const way = wayOf(locked);
   return (
     <div className="grid w-full grid-cols-2 gap-2">
-      {atx && <Power label className={tile} placement="bottomLeft" />}
+      {atx && canOperate && <Power label className={tile} placement="bottomLeft" />}
       {admin && (
         <Link
           to="/media"

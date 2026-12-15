@@ -366,6 +366,12 @@ bool authenticate(http::Request &request, bool &idle_over)
 	return true;
 }
 
+bool role_passes(const Guard &guard, const std::string &role)
+{
+	if (!guard.roles.empty()) return std::find(guard.roles.begin(), guard.roles.end(), role) != guard.roles.end();
+	return role != "viewer" || guard.viewer;
+}
+
 namespace {
 
 // The guard's checks; false with the refusal in res.
@@ -381,7 +387,7 @@ bool passes(const Guard &guard, http::Request &req, http::Response &res)
 		res.json(403, "{\"code\":-10,\"msg\":\"password change required\"}");
 		return false;
 	}
-	if (!guard.roles.empty() && std::find(guard.roles.begin(), guard.roles.end(), req.auth->role) == guard.roles.end()) {
+	if (!role_passes(guard, req.auth->role)) {
 		api::plain_json(res, 403, "forbidden");
 		return false;
 	}

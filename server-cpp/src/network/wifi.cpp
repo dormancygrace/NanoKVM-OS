@@ -5,12 +5,13 @@
 
 #include "common/log.hpp"
 
+#include <aic_sdio.hpp>
+
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <cstddef>
 #include <cstring>
-#include <glob.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/time.h>
@@ -132,23 +133,7 @@ bool RadioControl::present() const { return exists(net); }
 
 bool wifi_hardware_present() { return wifi_control.hardware(); }
 
-std::string RadioControl::chip_alias() const
-{
-	if (sdio.empty()) return "";
-	glob_t g{};
-	std::string pattern = path_join(path_join(sdio, "*"), "modalias");
-	std::string out;
-	if (::glob(pattern.c_str(), 0, nullptr, &g) == 0) {
-		for (std::size_t i = 0; i < g.gl_pathc; i++) {
-			if (auto alias = read_file(g.gl_pathv[i])) {
-				out = trim_space(*alias);
-				break;
-			}
-		}
-	}
-	::globfree(&g);
-	return out;
-}
+std::string RadioControl::chip_alias() const { return nanokvm::aic_sdio_alias(sdio); }
 
 bool RadioControl::hardware() const { return present() || !chip_alias().empty(); }
 
@@ -160,7 +145,7 @@ std::string RadioControl::model() const
 	std::string id = upper_ascii(alias ? *alias : chip_alias());
 	static const std::pair<const char *, const char *> models[] = {
 		{"V5449D0145", "AIC8801"}, {"V544AD0146", "AIC8801"}, {"VC8A1D0082", "AIC8800D80"},
-		{"VC8A1DC08D", "AIC8800D80"}, {"V024CDB73A", "RTL8733BS"}, {"V024CDB733", "RTL8733BS"}};
+		{"VC8A1DC08D", "AIC8800D80"}};
 	for (auto [key, name] : models)
 		if (contains(id, key)) return name;
 	if (auto driver = eval_symlinks(path_join(net, "device/driver"))) return base_name(*driver);

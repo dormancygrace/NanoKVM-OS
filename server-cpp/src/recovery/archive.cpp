@@ -218,7 +218,7 @@ Error validate_accounts(const std::string &data)
 	int system = 0, admins = 0;
 	for (const auto &u : list) {
 		if (!valid_username(u.username)) return "username must be 1-32 characters and contain only letters, numbers, '.', '_' or '-'";
-		if (u.password.empty() || (u.role != "admin" && u.role != "user")) return "account file contains an invalid user";
+		if (u.password.empty() || (u.role != "admin" && u.role != "user" && u.role != "viewer")) return "account file contains an invalid user";
 		if (!seen.insert(u.username).second) return "account file contains duplicate usernames";
 		if (u.system) {
 			system++;

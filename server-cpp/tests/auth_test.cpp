@@ -183,6 +183,27 @@ void store_tests(const std::string &dir)
 	CHECK(!s.update("owner", "owner", {.role = "user"}, changed, e) && e == auth::errors::self_modification);
 	CHECK(!s.update("second", "second", {.enabled = false}, changed, e) && e == auth::errors::self_modification);
 	CHECK(s.remove("owner", "second", e), e);
+
+	// Roles: a viewer account is stored like the others; an unknown role is refused.
+	CHECK(s.create("watcher", "watcher-password", "viewer", e), e);
+	CHECK(!s.create("intruder", "intruder-password", "operator", e) && e == "invalid role");
+	auto watcher = s.get("watcher", e);
+	auto promoted = s.update("owner", "watcher", {.role = "user"}, changed, e);
+	CHECK(promoted && promoted->role == "user" && promoted->token_version != watcher->token_version,
+	      "a role change revokes the sessions: " + e);
+	CHECK(!s.update("owner", "watcher", {.role = "root"}, changed, e) && e == "invalid role");
+	CHECK(s.remove("owner", "watcher", e), e);
+}
+
+// A route is closed to viewers unless its guard says so; role lists are exact.
+void role_tests()
+{
+	const auth::Guard any{}, viewers = auth::viewer_guard(), admin{{"admin"}}, stream{{}, false, true};
+	for (const char *role : {"admin", "user"}) CHECK(auth::role_passes(any, role) && auth::role_passes(viewers, role), role);
+	CHECK(!auth::role_passes(any, "viewer") && !auth::role_passes(stream, "viewer"), "unmarked routes refuse viewers");
+	CHECK(auth::role_passes(viewers, "viewer"), "marked routes admit viewers");
+	CHECK(auth::role_passes(admin, "admin") && !auth::role_passes(admin, "user") && !auth::role_passes(admin, "viewer"));
+	CHECK(!auth::role_passes(auth::Guard{{"admin"}, false, false, true}, "viewer"), "a role list wins over viewer");
 }
 
 void lockout_tests()
@@ -381,6 +402,7 @@ int main()
 	totp_tests();
 	password_tests();
 	store_tests(dir);
+	role_tests();
 	lockout_tests();
 	request_tests();
 	origin_tests();

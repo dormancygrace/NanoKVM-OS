@@ -24,11 +24,19 @@ inline constexpr int recent_auth_required_code = -11;
 // is past its idle limit (its cookie should then be cleared).
 bool authenticate(http::Request &request, bool &idle_over);
 
+// Roles: "admin" changes the device, "user" also operates the host (keyboard, mouse, power, media), "viewer" only
+// watches. A viewer passes only the guards that say so: a route is closed to viewers unless it is marked.
 struct Guard {
-	std::vector<std::string> roles;  // empty: any signed-in account
+	std::vector<std::string> roles;  // empty: any signed-in account but a viewer (see viewer)
 	bool recent_auth = false;        // RequireRecentAuth
 	bool stream = false;             // a WebSocket or stream route (idle rechecks)
+	bool viewer = false;             // with empty roles: viewers pass too (watching and the own account only)
 };
+
+// A guard for the routes a viewer needs: the picture, the host's state and the own account.
+inline Guard viewer_guard() { return Guard{.viewer = true}; }
+// Whether an account of role passes the guard's role check.
+bool role_passes(const Guard &guard, const std::string &role);
 
 // CheckToken (+ RequireRole, RequireRecentAuth) around a handler.
 // The checks need no body: the server runs them from the request's headers too (http::CheckedHandler).

@@ -117,6 +117,7 @@
     "dropdownFrench": "Franska",
     "dropdownRussian": "ryska",
     "dropdownSpanish": "Spanska",
+    "dropdownItalian": "Italienska",
     "shortcut": {
       "title": "Kortkommandon",
       "custom": "Anpassad",
@@ -608,7 +609,8 @@
       "role": "Roll",
       "roles": {
         "admin": "Administratör",
-        "user": "Användare"
+        "user": "Användare",
+        "viewer": "Observatör"
       },
       "users": {
         "title": "Användare",

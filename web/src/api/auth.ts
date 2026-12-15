@@ -1,6 +1,12 @@
 import { http } from '@/lib/http';
 
-export type UserRole = 'admin' | 'user';
+// admin changes the device, user also operates the host, viewer only watches.
+export type UserRole = 'admin' | 'user' | 'viewer';
+
+// A role from the server; anything unknown is treated as the most limited one.
+export function parseRole(role: unknown): UserRole {
+  return role === 'admin' || role === 'user' ? role : 'viewer';
+}
 
 export type Account = {
   username: string;

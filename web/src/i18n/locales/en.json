@@ -733,6 +733,7 @@
     "dropdownFrench": "French",
     "dropdownRussian": "Russian",
     "dropdownSpanish": "Spanish",
+    "dropdownItalian": "Italian",
     "dropdownJapanese": "Japanese (JIS)",
     "pasteLayout": "Keyboard layout of the computer",
     "pasteSpeed": "Typing speed",
@@ -2674,7 +2675,8 @@
       "role": "Role",
       "roles": {
         "admin": "Administrator",
-        "user": "User"
+        "user": "User",
+        "viewer": "Viewer"
       },
       "password": "Password",
       "updateBtn": "Change",

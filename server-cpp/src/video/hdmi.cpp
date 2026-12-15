@@ -373,7 +373,7 @@ void add_routes(http::Router &router)
 {
 	router.add("GET", "/api/vm/hdmi", auth::guarded([](http::Request &, http::Response &res) {
 		api::send(res, 0, "success", state_json());
-	}));
+	}, auth::viewer_guard()));
 	// Any user may restart capture, but never against an administrator's decision to keep it off.
 	router.add("POST", "/api/vm/hdmi/reset", auth::guarded([](http::Request &req, http::Response &res) {
 		if (!system::failsafe::require_video(res)) return;

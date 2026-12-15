@@ -138,15 +138,25 @@ def build(build_root, output, version):
         raise ValueError('expected X.Y.Z or X.Y.Z-beta.N')
     source = REPO / 'firmware/stock-install'
     images = build_root / 'images'
-    host = build_root / 'buildroot-output/host/bin'
+    if (build_root / '.llvm-build').is_file():
+        host = Path('/usr/bin')
+        cc = build_root.parent / 'bb-clang'
+        tools = Path(os.environ['LLVM_ROOT']) / 'bin'
+        strip, readelf = tools / 'llvm-strip', tools / 'llvm-readelf'
+        mkimage = build_root / 'uboot/build/tools/mkimage'
+    else:
+        host = build_root / 'buildroot-output/host/bin'
+        cc = host / 'riscv64-buildroot-linux-musl-gcc'
+        strip = host / 'riscv64-buildroot-linux-musl-strip'
+        readelf = host / 'riscv64-buildroot-linux-musl-readelf'
+        mkimage = host / 'mkimage'
     rootfs = build_root / 'release/alpine-rootfs.tar.gz'
     # These immutable exports accompany images/Image on both fresh and cached
     # component builds; kernel/build need not exist after a cache hit.
     kernel = build_root / 'component-support/kernel'
     required = [rootfs, images / 'Image', images / 'dtb/detect.dtb',
                 images / 'boot-fit/detect.sd', images / 'fip.bin',
-                kernel / 'gen_init_cpio',
-                host / 'riscv64-buildroot-linux-musl-gcc', host / 'mkimage']
+                kernel / 'gen_init_cpio', cc, strip, readelf, mkimage]
     for file in required:
         if not file.is_file():
             raise ValueError(f'missing platform output: {file}')
@@ -189,12 +199,12 @@ exec /kvmapp/system/init.d/S95nanokvm restart
             stub.parent.mkdir(parents=True)
             stub.write_text(text)
             stub.chmod(0o755)
-        run(host / 'riscv64-buildroot-linux-musl-gcc', '-Os', '-static', '-s',
+        run(cc, '-Os', '-static', '-s',
             '-Wall', '-Wextra', '-Werror', '-march=rv64imafdc', '-mabi=lp64d',
             source / 'layout.c', '-o', payload / 'stock-layout')
         # The OLED progress: the player and its screens, for the recovery and
         # for install.sh's preparation on stock.
-        run(host / 'riscv64-buildroot-linux-musl-gcc', '-Os', '-static', '-s',
+        run(cc, '-Os', '-static', '-s',
             '-Wall', '-Wextra', '-Werror', '-march=rv64imafdc', '-mabi=lp64d',
             source / 'oled.c', '-o', work / 'stock-oled')
         run(sys.executable, REPO / 'scripts/gen-stock-oled.py', work / 'oled')
@@ -260,9 +270,9 @@ exec /kvmapp/system/init.d/S95nanokvm restart
                 file = ram / Path(destination).name
                 with root.extractfile(members[name]) as src, file.open('wb') as dst:
                     shutil.copyfileobj(src, dst)
-                run(host / 'riscv64-buildroot-linux-musl-strip', '--strip-unneeded', file)
+                run(strip, '--strip-unneeded', file)
                 lines.append(f'file {destination} {file} 755 0 0')
-                deps = subprocess.check_output([str(host / 'riscv64-buildroot-linux-musl-readelf'), '-d', str(file)], text=True)
+                deps = subprocess.check_output([str(readelf), '-d', str(file)], text=True)
                 for library in re.findall(r'\(NEEDED\).*?\[(.*?)\]', deps):
                     name = next((d + '/' + library for d in ('lib', 'usr/lib')
                                  if d + '/' + library in members), None)
@@ -286,7 +296,7 @@ exec /kvmapp/system/init.d/S95nanokvm restart
         recovery_dtb(images / 'dtb/detect.dtb', work / 'board.dtb', tools['fdtget'], tools['fdtput'])
         its = recovery_its((REPO / 'platform/boot/boot.its').read_text())
         (work / 'boot.its').write_text(its)
-        run(host / 'mkimage', '-f', 'boot.its', 'recovery.sd', cwd=work,
+        run(mkimage, '-f', 'boot.its', 'recovery.sd', cwd=work,
             env={**os.environ, 'SOURCE_DATE_EPOCH': '0'}, stdout=subprocess.DEVNULL)
         shutil.move(work / 'recovery.sd', payload / 'recovery.sd')
         if (payload / 'recovery.sd').stat().st_size >= 16 * 1024 * 1024:

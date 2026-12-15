@@ -1191,8 +1191,12 @@ sdk_id=
 for step in "${steps[@]}"; do
     if [ -f "$out/.llvm-build" ]; then
         case "$step" in
-            packages|rootfs|image|clean)
-                [ "$step" = clean ] || [ -n "$devkey" ] || { echo "LLVM images require -d" >&2; exit 2; }
+            hashes) hashes; continue ;;
+            packages|rootfs|image|stock-installer|clean)
+                case "$step" in
+                    packages|rootfs|image)
+                        [ -n "$devkey$laterkey" ] || { echo "LLVM images require -d or -u" >&2; exit 2; } ;;
+                esac
                 host=/usr/bin
                 bo=$out/host-tools
                 source "$here/package-steps.sh"

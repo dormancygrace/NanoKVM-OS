@@ -7,9 +7,6 @@ inputs:
   out:
     description: platform/build.sh OUTPUT (a fixed absolute path; the toolchain is not relocatable)
     required: true
-  save-caches:
-    description: save a newly built toolchain and new downloads
-    default: 'false'
 outputs:
   ccache-key:
     description: Unique immutable compiler cache snapshot key
@@ -110,21 +107,21 @@ runs:
 
     # Saved as soon as they exist, so a later failure does not lose them.
     - name: Save toolchain
-      if: inputs.save-caches == 'true' && steps.toolchain.outputs.cache-hit != 'true'
+      if: github.ref == 'refs/heads/main' && steps.toolchain.outputs.cache-hit != 'true'
       uses: actions/cache/save@v6
       with:
         path: ${{ inputs.out }}/buildroot-output
         key: ${{ steps.keys.outputs.toolchain }}
 
     - name: Drop superseded downloads from the next snapshot
-      if: inputs.save-caches == 'true' && steps.downloads.outputs.cache-hit != 'true'
+      if: github.ref == 'refs/heads/main' && steps.downloads.outputs.cache-hit != 'true'
       shell: bash
       env:
         OUT: ${{ inputs.out }}
       run: python3 "$GITHUB_ACTION_PATH/prune-downloads.py" "$OUT/downloads"
 
     - name: Save downloads
-      if: inputs.save-caches == 'true' && steps.downloads.outputs.cache-hit != 'true'
+      if: github.ref == 'refs/heads/main' && steps.downloads.outputs.cache-hit != 'true'
       uses: actions/cache/save@v6
       with:
         path: ${{ inputs.out }}/downloads

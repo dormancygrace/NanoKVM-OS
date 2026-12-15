@@ -49,7 +49,7 @@ std::deque<Clock::time_point> recent;  // entries added in the last minute
 int dropped = 0;
 
 // RFC 3339 with an optional fraction and a zone (Z or +hh:mm), as Go writes time.Time.
-std::optional<std::chrono::system_clock::time_point> parse_time(const std::string &s)
+std::optional<decltype(Entry::time)> parse_time(const std::string &s)
 {
 	std::tm tm{};
 	int consumed = 0;
@@ -76,7 +76,7 @@ std::optional<std::chrono::system_clock::time_point> parse_time(const std::strin
 		return std::nullopt;
 	}
 	time_t secs = timegm(&tm) - offset;
-	return std::chrono::system_clock::from_time_t(secs) + std::chrono::duration_cast<std::chrono::system_clock::duration>(std::chrono::nanoseconds(nanos));
+	return std::chrono::system_clock::from_time_t(secs) + std::chrono::nanoseconds(nanos);
 }
 
 std::string to_line(const Entry &e)

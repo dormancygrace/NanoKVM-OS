@@ -105,6 +105,14 @@ need_data=$(( $(du -sk "$bundle" | awk '{print $1}') + ($(wc -c </boot/boot.sd) 
 [ ! -e /boot/dbg.sd ] || fail "remove the existing debug boot override first"
 stage=/data/.nanokvm-stock-install
 [ ! -e "$stage" ] || fail "$stage already exists; inspect its status before starting another migration"
+# Refuse an unsupported state before detaching the USB disk or creating
+# the staging directory, which would prevent a retry. Recheck at copy time.
+ts_state=/var/lib/tailscale/tailscaled.state
+check_tailscale_state() {
+    [ -f "$ts_state" ] && [ ! -L "$ts_state" ] && [ "$(wc -c <"$ts_state")" -le 1048576 ] ||
+        fail "cannot carry over $ts_state; move it aside to migrate without Tailscale"
+}
+if [ -e "$ts_state" ] || [ -L "$ts_state" ]; then check_tailscale_state; fi
 echo "Ready: build a 64 MiB boot and $(( $3 / 2048 )) MiB root inside old partition 2."
 echo "ALL FILES ON PARTITION 3 (/data) WILL BE ERASED: the new system recreates it after the root. Copy them off first."
 echo "The stock OS and installed applications will be replaced. Network and SSH access settings are retained."
@@ -194,10 +202,8 @@ done
 # rejoins its tailnet as the same node. NanoKVM OS has no Tailscale until it is
 # installed: when the node is connected now, the marker has the new system
 # install and start it on its first boot.
-ts_state=/var/lib/tailscale/tailscaled.state
 if [ -e "$ts_state" ] || [ -L "$ts_state" ]; then
-    [ -f "$ts_state" ] && [ ! -L "$ts_state" ] && [ "$(wc -c <"$ts_state")" -le 1048576 ] ||
-        fail "cannot carry over $ts_state; remove /var/lib/tailscale to migrate without Tailscale"
+    check_tailscale_state
     mkdir -p "$settings/var/lib/tailscale"
     cp -p "$ts_state" "$settings/var/lib/tailscale/"
     ts_backend=

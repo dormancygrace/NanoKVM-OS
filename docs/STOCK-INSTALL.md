@@ -57,8 +57,9 @@ boot and starts it, retrying until the network and the repository answer. The
 device then rejoins its tailnet as the same node, with the same address and
 without a new login, as long as its node key has not expired. If the node is not
 connected, only the state moves: installing and starting Tailscale on its page
-later brings the same node back. Other files in `/var/lib/tailscale` are not
-copied.
+later brings the same node back. If present, `tailscaled.state` must be a
+regular file of at most 1 MiB. The installer checks this before detaching the
+USB disk. Other files in `/var/lib/tailscale` are not copied.
 
 **Custom SSH server policy is not migrated.** Neither `/boot/sshd_config` nor
 changes to `/etc/ssh/sshd_config` are copied. SSH uses the new image's

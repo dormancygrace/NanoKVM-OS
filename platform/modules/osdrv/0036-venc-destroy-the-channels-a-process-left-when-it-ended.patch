@@ -1,0 +1,207 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] venc: destroy the channels a process left when it ended
+
+Closing a channel's device only printed a line. A process that ended
+without DestroyChn (killed, aborted) left its channels created, with
+their input job queues, and with the lock of the codec held if it had
+sent a frame whose stream it did not fetch: cviVEncEncOnePic keeps
+vcodec_mutex until cviVEncGetStream. A channel that is parked after its
+last viewer is in that state all the time.
+
+The next process then creates the channel again over the old one
+("base_mod_jobs_init: mod(VENC) job init fail, already inited") and
+waits for the lock in cviVEncOpen without end, uninterruptibly: the
+thread stays in state D, the process cannot be killed, and only a
+reboot brings the video back.
+
+The library destroys a channel before it closes the channel's device,
+so a channel that is there at the last close of its device was left.
+It is now destroyed there: a frame that was not fetched is fetched and
+dropped, which gives the lock back as GetStream does (for an H.264 or
+H.265 frame that cannot be fetched the lock is given back directly),
+then StopRecvFrame, ResetChn and DestroyChn as the library does. This
+runs on a kernel worker, serialized with the ioctls of the channel:
+the codec waits for its interrupt interruptibly, and the task that
+closes the file may be one that a signal is ending. The decoder
+devices keep the old release.
+
+---
+--- a/interdrv/cvi_vc_drv/cvi_vc_drv.c
++++ b/interdrv/cvi_vc_drv/cvi_vc_drv.c
+@@ -30,6 +30,8 @@ module_param(cviRcEn, bool, 0644);
+ 
+ static struct semaphore vencSemArry[VENC_MAX_CHN_NUM];
+ static struct semaphore vencIdrSem[VENC_MAX_CHN_NUM];
++static atomic_t vencOpenCnt[VENC_MAX_CHN_NUM];
++static struct work_struct vencLeftWork[VENC_MAX_CHN_NUM];
+ #ifdef ENABLE_DEC
+ static struct semaphore vdecSemArry[VDEC_MAX_CHN_NUM];
+ #endif
+@@ -51,6 +53,8 @@ static long cvi_vc_drv_venc_ioctl(struct file *filp, u_int cmd, u_long arg);
+ static long cvi_vc_drv_vdec_ioctl(struct file *filp, u_int cmd, u_long arg);
+ #endif
+ static int cvi_vc_drv_release(struct inode *inode, struct file *filp);
++static int cvi_vc_drv_venc_open(struct inode *inode, struct file *filp);
++static int cvi_vc_drv_venc_release(struct inode *inode, struct file *filp);
+ static unsigned int cvi_vc_drv_poll(struct file *filp,
+ 				    struct poll_table_struct *wait);
+ 
+@@ -59,12 +63,12 @@ extern unsigned long jpu_get_interrupt_flag(int chnIdx);
+ 
+ const struct file_operations cvi_vc_drv_venc_fops = {
+ 	.owner = THIS_MODULE,
+-	.open = cvi_vc_drv_open,
++	.open = cvi_vc_drv_venc_open,
+ 	.unlocked_ioctl = cvi_vc_drv_venc_ioctl,
+ #ifdef CONFIG_COMPAT
+ 	.compat_ioctl = cvi_vc_drv_venc_ioctl,
+ #endif
+-	.release = cvi_vc_drv_release,
++	.release = cvi_vc_drv_venc_release,
+ 	.poll = cvi_vc_drv_poll,
+ };
+ #ifdef ENABLE_DEC
+@@ -1367,6 +1371,41 @@ static int cvi_vc_drv_release(struct inode *inode, struct file *filp)
+ 	return 0;
+ }
+ 
++static int cvi_vc_drv_venc_open(struct inode *inode, struct file *filp)
++{
++	atomic_inc(&vencOpenCnt[iminor(inode)]);
++	return cvi_vc_drv_open(inode, filp);
++}
++
++/* The owner of a channel destroys it before it closes the device of the
++ * channel, so a channel that is there at the last close was left by a process
++ * that ended. The work runs on a kernel worker and not in the task that
++ * closes the file: the codec waits for its interrupt interruptibly, and that
++ * task may be one that a signal is ending.
++ */
++static void cvi_vc_drv_venc_left(struct work_struct *work)
++{
++	unsigned int minor = work - vencLeftWork;
++
++	down(&vencSemArry[minor]);
++	down(&vencIdrSem[minor]);
++	CVI_VENC_DestroyLeftChn(minor);
++	up(&vencIdrSem[minor]);
++	up(&vencSemArry[minor]);
++}
++
++static int cvi_vc_drv_venc_release(struct inode *inode, struct file *filp)
++{
++	unsigned int minor = iminor(inode);
++
++	if (atomic_dec_and_test(&vencOpenCnt[minor])) {
++		schedule_work(&vencLeftWork[minor]);
++		flush_work(&vencLeftWork[minor]);
++	}
++
++	return cvi_vc_drv_release(inode, filp);
++}
++
+ static int cvi_vc_drv_register_cdev(struct cvi_vc_drv_device *vdev)
+ {
+ 	int err = 0;
+@@ -1398,6 +1437,7 @@ static int cvi_vc_drv_register_cdev(struct cvi_vc_drv_device *vdev)
+ 			/* initialize the device structure and register the device with the kernel */
+ 			sema_init(&vencSemArry[i], 1);
+ 			sema_init(&vencIdrSem[i], 1);
++			INIT_WORK(&vencLeftWork[i], cvi_vc_drv_venc_left);
+ 			cdev_init(&vdev->p_venc_cdev[i], &cvi_vc_drv_venc_fops);
+ 			vdev->p_venc_cdev[i].owner = THIS_MODULE;
+ 
+--- a/interdrv/cvi_vc_drv/include/cvi_venc.h
++++ b/interdrv/cvi_vc_drv/include/cvi_venc.h
+@@ -24,6 +24,7 @@ extern "C" {
+ 
+ CVI_S32 CVI_VENC_CreateChn(VENC_CHN VeChn, const VENC_CHN_ATTR_S *pstAttr);
+ CVI_S32 CVI_VENC_DestroyChn(VENC_CHN VeChn);
++CVI_VOID CVI_VENC_DestroyLeftChn(VENC_CHN VeChn);
+ CVI_S32 CVI_VENC_ResetChn(VENC_CHN VeChn);
+ 
+ CVI_S32 CVI_VENC_StartRecvFrame(VENC_CHN VeChn,
+--- a/interdrv/cvi_vc_drv/module/src/cvi_venc.c
++++ b/interdrv/cvi_vc_drv/module/src/cvi_venc.c
+@@ -3882,6 +3882,47 @@ CVI_S32 CVI_VENC_DestroyChn(VENC_CHN VeChn)
+ 	return s32Ret;
+ }
+ 
++/**
++ * @brief Destroys a channel that is still there when its device is closed.
++ *
++ * Its owner ended without destroying it. A frame that the owner sent and did
++ * not fetch still holds the lock of the codec, which the next channel create
++ * would wait for without end: the frame is fetched and dropped first.
++ * @param[in] VeChn VENC Channel Number.
++ */
++CVI_VOID CVI_VENC_DestroyLeftChn(VENC_CHN VeChn)
++{
++	venc_chn_context *pChnHandle = NULL;
++	PAYLOAD_TYPE_E enType;
++	CVI_S32 s32LeftFrames;
++
++	if (handle == NULL || handle->chn_handle[VeChn] == NULL)
++		return;
++
++	pChnHandle = handle->chn_handle[VeChn];
++	enType = pChnHandle->pChnAttr->stVencAttr.enType;
++	s32LeftFrames = cviGetLeftStreamFrames(VeChn);
++
++	pr_warn("venc: channel %d left by a process that ended, frames not fetched: %d\n",
++		VeChn, s32LeftFrames);
++
++	if (s32LeftFrames > 0) {
++		VENC_STREAM_S stStream = { 0 };
++
++		if (CVI_VENC_GetStream(VeChn, &stStream, 1000) == CVI_SUCCESS)
++			CVI_VENC_ReleaseStream(VeChn, &stStream);
++		else if (enType == PT_H264 || enType == PT_H265)
++			cviVEncAbandonFrame(pChnHandle->encCtx.ext.vid.pHandle);
++
++		if (stStream.pstPack)
++			kvfree(stStream.pstPack);
++	}
++
++	CVI_VENC_StopRecvFrame(VeChn);
++	CVI_VENC_ResetChn(VeChn);
++	CVI_VENC_DestroyChn(VeChn);
++}
++
+ /**
+  * @brief Resets a VENC channel.
+  * @param[in] VeChn VENC Channel Number.
+--- a/interdrv/cvi_vc_drv/vcodec/sample/cvi_h265_interface.h
++++ b/interdrv/cvi_vc_drv/vcodec/sample/cvi_h265_interface.h
+@@ -632,6 +632,7 @@ int cviVEncEncOnePic(void *handle, cviEncOnePicCfg *pPicCfg, int s32MilliSec);
+ int cviVEncGetStream(void *handle, cviVEncStreamInfo *pStreamInfo,
+ 		     int s32MilliSec);
+ int cviVEncReleaseStream(void *handle, cviVEncStreamInfo *pStreamInfo);
++void cviVEncAbandonFrame(void *handle);
+ int cviVEncIoctl(void *handle, int op, void *arg);
+ void cviCopyMotionMap(void *handle, cviEncOnePicCfg *pPicCfg, void *phandle);
+ bool cviGetSvcEnable(void *handle);
+--- a/interdrv/cvi_vc_drv/vcodec/sample/main_enc_cvitest.c
++++ b/interdrv/cvi_vc_drv/vcodec/sample/main_enc_cvitest.c
+@@ -3103,6 +3103,21 @@ wait:
+ 	return ret;
+ }
+ 
++/* cviVEncEncOnePic keeps the codec lock until the stream of its frame is
++ * fetched. For a frame whose stream will not be fetched, the lock is given
++ * back here; closing the instance then clears what the core still holds. */
++void cviVEncAbandonFrame(void *handle)
++{
++	stTestEncoder *pTestEnc = (stTestEncoder *)handle;
++
++	if (pTestEnc == NULL || pTestEnc->handle == NULL ||
++	    pTestEnc->handle->state != CODEC_STAT_GET_BS)
++		return;
++
++	cviVPU_ChangeState(pTestEnc->handle);
++	LeaveVcodecLock(pTestEnc->coreIdx);
++}
++
+ // should mutex psp->packMutex in caller
+ static CVI_S32 cviDropEsPacks(stStreamPack *psp)
+ {

@@ -5,9 +5,11 @@ const CODEC_KEY = 'nano-kvm-video-codec';
 let effectiveCodec: EncoderCodec | undefined;
 let directH265Support: Promise<boolean> | undefined;
 
-// CV1812H emits Annex-B H.264 Main Profile, constraint_set1, Level 4.2 and
+// CV1812H emits Annex-B H.264 Main Profile, constraint_set1 and
 // H.265 Main Profile, Level 5.0.  Keep the WebCodecs declarations aligned
-// with the SPS bytes produced by the hardware encoder.
+// with the SPS bytes produced by the hardware encoder.  The H.264 level is
+// nominal: the SPS carries 3.1 to 5.1, by frame size, frame rate and bit rate
+// (4.2 at 1080p from 31 to 64 fps), and the decoder follows the SPS.
 export const DIRECT_H264_CODEC = 'avc1.4D402A';
 export const DIRECT_H265_CODEC = 'hev1.1.6.L150.B0';
 

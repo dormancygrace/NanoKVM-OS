@@ -6,7 +6,7 @@ import { DIRECT_H264_CODEC, DIRECT_H265_CODEC } from '@/lib/encoder.ts';
 import { DirectMetrics } from './direct-metrics.ts';
 import { DirectPlayout } from './direct-playout.ts';
 import { probeTimeout } from './stall-check.ts';
-import { halvedVisibleRect } from './visible-rect.ts';
+import { fullVisibleRect, h265PictureSize } from './visible-rect.ts';
 
 let canvas: OffscreenCanvas | null = null;
 let ctx: OffscreenCanvasRenderingContext2D | null = null;
@@ -33,6 +33,9 @@ let pendingAckKeyFrame = false;
 let decodeBackpressured = false;
 let reportedFrameWidth = 0;
 let reportedFrameHeight = 0;
+// The picture size in the key frames of the current decoder's H.265 stream;
+// null until one is read.
+let pictureSize: { width: number; height: number } | null = null;
 let renderMode: 'immediate' | 'vsync' | 'paced' = 'paced';
 let playout = new DirectPlayout<VideoFrame>();
 let metrics: DirectMetrics | null = null;
@@ -384,6 +387,17 @@ function handleWsMessage(message: ArrayBuffer) {
       return;
     }
 
+    // The frames of a decoder are drawn with the picture size of its stream
+    // (withFullVisibleRect), so a stream of another size gets a new decoder.
+    const keyFrameSize = isKeyFrame && codec === 'h265' ? h265PictureSize(data) : null;
+    if (
+      decoder &&
+      keyFrameSize &&
+      (keyFrameSize.width !== pictureSize?.width || keyFrameSize.height !== pictureSize?.height)
+    ) {
+      resetDecoder();
+    }
+
     if (!decoder) {
       if (!isKeyFrame) {
         requestStreamResync();
@@ -400,6 +414,7 @@ function handleWsMessage(message: ArrayBuffer) {
       decoder = initial;
       resyncRequested = false;
     }
+    if (keyFrameSize) pictureSize = keyFrameSize;
 
     if (decoder?.state === 'configured') {
       if (recording) postRecordedFrame(isKeyFrame, timestamp, data);
@@ -593,10 +608,11 @@ function onAnimation() {
   startAnimation();
 }
 
-// Edge reports half the visible rectangle of its hardware HEVC frames
-// (visible-rect.ts). The corrected frame shares the decoded pixels.
+// Edge reports a 1280x720 visible rectangle for its hardware HEVC frames
+// whatever the picture size (visible-rect.ts). The corrected frame shares the
+// decoded pixels.
 function withFullVisibleRect(frame: VideoFrame): VideoFrame {
-  const rect = halvedVisibleRect(frame);
+  const rect = fullVisibleRect(frame, pictureSize);
   if (!rect) return frame;
   try {
     return new VideoFrame(frame, {
@@ -653,6 +669,7 @@ function resetDecoder() {
   }
 
   decoder = null;
+  pictureSize = null;
   pendingAckTimestamp = null;
   clearAcks();
   decodeBackpressured = false;

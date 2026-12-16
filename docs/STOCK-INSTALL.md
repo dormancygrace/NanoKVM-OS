@@ -78,7 +78,7 @@ A stock device with no USB
 flags keeps its stock composition (HID only); the fresh-image defaults, including
 an enabled virtual disk, are not added.
 
-**Root recovery:** `nanokvm-stage-update` and `firmware/alpine/recovery/init`
+**Root recovery:** `nanokvm-stage-update` and `soc/sg2002/rootfs/recovery/init`
 accept a migrated card (64 MiB boot, the 768 MiB root right after it, then
 partition 3) for root reinstallation.
 

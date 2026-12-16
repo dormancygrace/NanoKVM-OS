@@ -423,7 +423,7 @@ index 69c0475..3220061 100644
  	if (bytes_read) {
  		memcpy(command, cust_msg_cfm->buf, bytes_read);
 diff --git a/aic8800_fdrv/aicwf_txrxif.c b/aic8800_fdrv/aicwf_txrxif.c
-index 5d0d357..b24a9df 100644
+index 5d0d357..13ba55b 100644
 --- a/aic8800_fdrv/aicwf_txrxif.c
 +++ b/aic8800_fdrv/aicwf_txrxif.c
 @@ -334,7 +334,7 @@ int aicwf_process_rxframes(struct aicwf_rx_priv *rx_priv)
@@ -435,25 +435,37 @@ index 5d0d357..b24a9df 100644
  	u8 *data = NULL;
  	u8_l *msg = NULL;
   #ifdef CONFIG_PREALLOC_RX_SKB
-@@ -392,7 +392,9 @@ int aicwf_process_rxframes(struct aicwf_rx_priv *rx_priv)
+@@ -392,7 +392,15 @@ int aicwf_process_rxframes(struct aicwf_rx_priv *rx_priv)
  				else
  					adjust_len = aggr_len;
  
 -				msg = kmalloc(aggr_len+4, GFP_KERNEL);
-+				/* Fixed-layout firmware handlers may read beyond the wire payload. */
-+				msg = kzalloc(max_t(size_t, aggr_len + 4,
-+						    4 + sizeof(struct ipc_e2a_msg)), GFP_KERNEL);
++				/*
++				 * Only CMD_RSP reaches the fixed-layout firmware handlers, which may
++				 * read beyond the wire payload: zero-pad it to a whole message.
++				 */
++				if ((data[2] & 0x7f) == SDIO_TYPE_CFG_CMD_RSP)
++					msg = kzalloc(max_t(size_t, aggr_len + 4,
++							    4 + sizeof(struct ipc_e2a_msg)), GFP_KERNEL);
++				else
++					msg = kmalloc(aggr_len + 4, GFP_KERNEL);
  				if (msg == NULL) {
  					txrx_err("no more space for msg!\n");
  					aicwf_prealloc_rxbuff_free(buffer, &rx_priv->rxbuff_lock);
-@@ -475,7 +477,9 @@ int aicwf_process_rxframes(struct aicwf_rx_priv *rx_priv)
+@@ -475,7 +483,15 @@ int aicwf_process_rxframes(struct aicwf_rx_priv *rx_priv)
  				else
  					adjust_len = aggr_len;
  
 -				msg = kmalloc(aggr_len+4, GFP_KERNEL);
-+				/* Fixed-layout firmware handlers may read beyond the wire payload. */
-+				msg = kzalloc(max_t(size_t, aggr_len + 4,
-+						    4 + sizeof(struct ipc_e2a_msg)), GFP_KERNEL);
++				/*
++				 * Only CMD_RSP reaches the fixed-layout firmware handlers, which may
++				 * read beyond the wire payload: zero-pad it to a whole message.
++				 */
++				if ((data[2] & 0x7f) == SDIO_TYPE_CFG_CMD_RSP)
++					msg = kzalloc(max_t(size_t, aggr_len + 4,
++							    4 + sizeof(struct ipc_e2a_msg)), GFP_KERNEL);
++				else
++					msg = kmalloc(aggr_len + 4, GFP_KERNEL);
  				if (msg == NULL) {
  					txrx_err("no more space for msg!\n");
  					aicwf_dev_skb_free(skb);
@@ -490,10 +502,10 @@ index d1ba119..c616be6 100644
  	u16 flags;
  
 diff --git a/aic8800_fdrv/rwnx_msg_rx.c b/aic8800_fdrv/rwnx_msg_rx.c
-index 7b0f65c..5a6ea73 100644
+index 7b0f65c..32b41dd 100644
 --- a/aic8800_fdrv/rwnx_msg_rx.c
 +++ b/aic8800_fdrv/rwnx_msg_rx.c
-@@ -591,13 +591,17 @@ static inline int rwnx_rx_ps_change_ind(struct rwnx_hw *rwnx_hw,
+@@ -591,13 +591,27 @@ static inline int rwnx_rx_ps_change_ind(struct rwnx_hw *rwnx_hw,
  										struct ipc_e2a_msg *msg)
  {
  	struct mm_ps_change_ind *ind = (struct mm_ps_change_ind *)msg->param;
@@ -507,13 +519,35 @@ index 7b0f65c..5a6ea73 100644
  		return 1;
  	}
 +	sta = &rwnx_hw->sta_table[ind->sta_idx];
++
++	/*
++	 * A station being added gets its vif_idx only from the ME_STA_ADD
++	 * confirmation, so a recycled entry may still name a removed VIF.
++	 * Record the state for the new station before using any VIF.
++	 */
++	if (!sta->valid && rwnx_hw->adding_sta) {
++		sta->ps.active = ind->ps_state ? true : false;
++		return 0;
++	}
++
 +	if (sta->vif_idx >= NX_VIRT_DEV_MAX || !rwnx_hw->vif_table[sta->vif_idx])
 +		return 1;
-+
  
  	netdev_dbg(rwnx_hw->vif_table[sta->vif_idx]->ndev,
  			   "Sta %d, change PS mode to %s", sta->sta_idx,
-@@ -1597,12 +1601,158 @@ static msg_cb_fct *msg_hdlrs[] = {
+@@ -605,10 +619,8 @@ static inline int rwnx_rx_ps_change_ind(struct rwnx_hw *rwnx_hw,
+ 
+ 	if (sta->valid) {
+ 		rwnx_ps_bh_enable(rwnx_hw, sta, ind->ps_state);
+-	} else if (rwnx_hw->adding_sta) {
+-		sta->ps.active = ind->ps_state ? true : false;
+ 	} else {
+-		if (rwnx_hw->vif_table[sta->vif_idx] && rwnx_hw->vif_table[sta->vif_idx]->ndev)
++		if (rwnx_hw->vif_table[sta->vif_idx]->ndev)
+ 			netdev_err(rwnx_hw->vif_table[sta->vif_idx]->ndev,
+ 				   "Ignore PS mode change on invalid sta\n");
+ 	}
+@@ -1597,12 +1609,160 @@ static msg_cb_fct *msg_hdlrs[] = {
  /**
   *
   */
@@ -549,7 +583,9 @@ index 7b0f65c..5a6ea73 100644
 +	switch (msg->id) {
 +	case MM_PS_CHANGE_IND:
 +		RWNX_BAD(RWNX_P(mm_ps_change_ind)->sta_idx >= RWNX_STA_MAX, "sta_idx %u", RWNX_P(mm_ps_change_ind)->sta_idx);
-+		RWNX_BAD(rwnx_hw->sta_table[RWNX_P(mm_ps_change_ind)->sta_idx].vif_idx >= RWNX_VIF_MAX, "sta vif");
++		/* only a live entry's VIF matters: the handler records a station being added first */
++		RWNX_BAD(rwnx_hw->sta_table[RWNX_P(mm_ps_change_ind)->sta_idx].valid &&
++		       !RWNX_VIF_PRESENT(rwnx_hw->sta_table[RWNX_P(mm_ps_change_ind)->sta_idx].vif_idx), "sta vif");
 +		break;
 +	case MM_TRAFFIC_REQ_IND:
 +		RWNX_BAD(RWNX_P(mm_traffic_req_ind)->sta_idx >= RWNX_STA_MAX, "sta_idx %u", RWNX_P(mm_traffic_req_ind)->sta_idx);
@@ -734,7 +770,7 @@ index d9d812d..f2039d6 100644
  int rwnx_send_dbg_set_sev_filter_req(struct rwnx_hw *rwnx_hw, u32 filter);
  int rwnx_send_dbg_get_sys_stat_req(struct rwnx_hw *rwnx_hw,
 diff --git a/aic8800_fdrv/rwnx_rx.c b/aic8800_fdrv/rwnx_rx.c
-index 5113132..fb15000 100644
+index 5113132..072626b 100644
 --- a/aic8800_fdrv/rwnx_rx.c
 +++ b/aic8800_fdrv/rwnx_rx.c
 @@ -591,7 +591,7 @@ static bool rwnx_rx_data_skb(struct rwnx_hw *rwnx_hw, struct rwnx_vif *rwnx_vif,
@@ -746,7 +782,16 @@ index 5113132..fb15000 100644
                  struct rwnx_sta *sta = &rwnx_hw->sta_table[flags_dst_idx];
  				if (sta->valid && (sta->vlan_idx == rwnx_vif->vif_index)) {
  					forward = false;
-@@ -2268,6 +2268,12 @@ u8 rwnx_rxdataind_aicwf(struct rwnx_hw *rwnx_hw, void *hostid, void *rx_priv)
+@@ -2251,6 +2251,8 @@ u8 rwnx_rxdataind_aicwf(struct rwnx_hw *rwnx_hw, void *hostid, void *rx_priv)
+ 	u8 tid = 0;
+ 	u8 is_qos = 0;
+ 	u8 is_frag = 0;
++	u8 frag_cont = 0;
++	u8 mac_sec_len = 0;
+ 	struct defrag_ctrl_info *defrag_info = NULL;
+ 	struct defrag_ctrl_info *defrag_info_tmp = NULL;
+ 	struct sk_buff *skb_tmp = NULL;
+@@ -2268,6 +2270,12 @@ u8 rwnx_rxdataind_aicwf(struct rwnx_hw *rwnx_hw, void *hostid, void *rx_priv)
  	struct rwnx_sta *cur_sta;
  #endif
  
@@ -759,7 +804,7 @@ index 5113132..fb15000 100644
  	hw_rxhdr = (struct hw_rxhdr *)skb->data;
      
  #ifdef AICWF_RX_REORDER
-@@ -2422,6 +2428,12 @@ check_len_update:
+@@ -2422,6 +2430,12 @@ check_len_update:
  							   &hw_rxhdr->hwvect.rx_vect1,
  							   &hw_rxhdr->hwvect.rx_vect2);
  		skb_pull(skb, msdu_offset + 2); //+2 since sdio allign 58->60
@@ -772,7 +817,7 @@ index 5113132..fb15000 100644
  
  #define MAC_FCTRL_MOREFRAG 0x0400
  
-@@ -2432,6 +2444,12 @@ check_len_update:
+@@ -2432,6 +2446,12 @@ check_len_update:
  		}
  #endif
  
@@ -785,7 +830,7 @@ index 5113132..fb15000 100644
  		frame_ctrl = (skb->data[1] << 8) | skb->data[0];
  		seq_num = ((skb->data[22] & 0xf0) >> 4) | (skb->data[23] << 4);
  		frag_num = (skb->data[22] & 0x0f);
-@@ -2440,11 +2458,23 @@ check_len_update:
+@@ -2440,11 +2460,23 @@ check_len_update:
  		if ((skb->data[0] & 0x0f) == 0x08) {
  			if ((skb->data[0] & 0x80) == 0x80) {//qos data
  				hdr_len += 2;
@@ -809,13 +854,14 @@ index 5113132..fb15000 100644
  				is_qos = 1;
  #ifdef CONFIG_SUPPORT_4ADDR
  				if (b_4addr) {
-@@ -2512,34 +2542,31 @@ check_len_update:
+@@ -2512,34 +2544,42 @@ check_len_update:
  			}
  #endif
  
 -			pull_len += (hdr_len + 8);
 -
-+			pull_len += hdr_len + 8;
++			/* MAC header and security header */
++			mac_sec_len = hdr_len;
  			switch (hw_rxhdr->hwvect.decr_status) {
  			case RWNX_RX_HD_DECR_CCMP128:
  			case RWNX_RX_HD_DECR_CCMP256:
@@ -828,35 +874,112 @@ index 5113132..fb15000 100644
  			case RWNX_RX_HD_DECR_TKIP:
 -				pull_len += 8;//tkip_header
 -				memcpy(ether_type, &skb->data[hdr_len + 6 + 8], 2);
-+				pull_len += 8;
++				mac_sec_len += 8;
  				break;
  			case RWNX_RX_HD_DECR_WEP:
 -				pull_len += 4;//wep_header
 -				memcpy(ether_type, &skb->data[hdr_len + 6 + 4], 2);
-+				pull_len += 4;
++				mac_sec_len += 4;
  				break;
  			case RWNX_RX_HD_DECR_WAPI:
 -                                pull_len += 18;//wapi_header
 -                                memcpy(ether_type, &skb->data[hdr_len + 6 + 18], 2);
 -                                break;
 -
-+				pull_len += 18;
++				mac_sec_len += 18;
 +				break;
  			default:
 -				memcpy(ether_type, &skb->data[hdr_len + 6], 2);
  				break;
  			}
-+			if (unlikely(skb->len < pull_len)) {
++			/* then the 8-byte LLC/SNAP header that ends in the EtherType */
++			pull_len += mac_sec_len + 8;
++
++			/*
++			 * Only the first fragment carries LLC/SNAP. A continuation that goes
++			 * to reassembly is copied from mac_sec_len (pull_len - 8 below) and
++			 * may hold as little as one byte of payload.
++			 */
++			frag_cont = frag_num && !is_amsdu && !hw_rxhdr->flags_need_reord;
++			if (unlikely(skb->len < (frag_cont ? mac_sec_len : pull_len))) {
 +				pr_warn_ratelimited("rwnx: rx frame %u < %d, drop\n",
-+						    skb->len, pull_len);
++						    skb->len, frag_cont ? mac_sec_len : pull_len);
 +				dev_kfree_skb(skb);
 +				goto end;
 +			}
-+			memcpy(ether_type, &skb->data[pull_len - 2], sizeof(ether_type));
++			if (!frag_cont)
++				memcpy(ether_type, &skb->data[pull_len - 2], sizeof(ether_type));
  
  			if (is_amsdu) {
  				
-@@ -2769,6 +2796,12 @@ check_len_update:
+@@ -2634,6 +2674,14 @@ check_len_update:
+ 							return 0;
+ 						}
+ 
++						/* the reassembly buffer is fixed (2000 bytes): never put past its end */
++						if (skb->len - (pull_len - 8) > skb_tailroom(defrag_info->skb)) {
++							pr_warn_ratelimited("rwnx: rx fragment %u > reassembly room %d, discard\n",
++									    skb->len - (pull_len - 8), skb_tailroom(defrag_info->skb));
++							dev_kfree_skb(skb);
++							spin_unlock_bh(&rwnx_hw->defrag_lock);
++							return 0;
++						}
+ 						skb_put(defrag_info->skb, skb->len-(pull_len-8));
+ 						memcpy(&defrag_info->skb->data[defrag_info->frm_len], \
+ 								&skb->data[pull_len-8], skb->len - (pull_len-8));
+@@ -2643,6 +2691,11 @@ check_len_update:
+ 						dev_kfree_skb(skb);
+ 						spin_unlock_bh(&rwnx_hw->defrag_lock);
+ 						return 0;
++					} else if (frag_num) {
++						/* a continuation whose first fragment was not received */
++						dev_kfree_skb(skb);
++						spin_unlock_bh(&rwnx_hw->defrag_lock);
++						return 0;
+ 					} else {
+ 						defrag_info = kzalloc(sizeof(struct defrag_ctrl_info), GFP_KERNEL);
+ 						if (defrag_info == NULL) {
+@@ -2670,6 +2723,15 @@ check_len_update:
+ 						defrag_info->tid = tid;
+ 						defrag_info->sta_idx = sta_idx;
+ 
++						if (skb->len > skb_tailroom(defrag_info->skb)) {
++							pr_warn_ratelimited("rwnx: rx fragment %u > reassembly room %d, discard\n",
++									    skb->len, skb_tailroom(defrag_info->skb));
++							dev_kfree_skb(defrag_info->skb);
++							kfree(defrag_info);
++							dev_kfree_skb(skb);
++							spin_unlock_bh(&rwnx_hw->defrag_lock);
++							return 0;
++						}
+ 						skb_put(defrag_info->skb, skb->len);
+ 						memcpy(defrag_info->skb->data, skb->data, skb->len);
+ 						defrag_info->frm_len = skb->len;
+@@ -2710,6 +2772,13 @@ check_len_update:
+ 								return 0;
+ 							}
+ 
++							if (skb->len - (pull_len - 8) > skb_tailroom(defrag_info->skb)) {
++								pr_warn_ratelimited("rwnx: rx fragment %u > reassembly room %d, discard\n",
++										    skb->len - (pull_len - 8), skb_tailroom(defrag_info->skb));
++								dev_kfree_skb(skb);
++								spin_unlock_bh(&rwnx_hw->defrag_lock);
++								return 0;
++							}
+ 							skb_put(defrag_info->skb, skb->len - (pull_len-8));
+ 							memcpy(&defrag_info->skb->data[defrag_info->frm_len], \
+ 										&skb->data[pull_len-8], skb->len - (pull_len-8));
+@@ -2744,6 +2813,9 @@ check_len_update:
+ 							return 0;
+ 						}
+ 					}
++					/* a last fragment without a matching reassembly is not a frame */
++					dev_kfree_skb(skb);
++					return 0;
+ 				}
+ 			}
+ 
+@@ -2769,6 +2841,12 @@ check_len_update:
  				goto end;
  			}
  
@@ -869,7 +992,7 @@ index 5113132..fb15000 100644
  			if (hw_rxhdr->flags_sta_idx != RWNX_INVALID_STA) {
  				struct rwnx_sta *sta;
  
-@@ -2776,7 +2809,8 @@ check_len_update:
+@@ -2776,7 +2854,8 @@ check_len_update:
  				rwnx_rx_statistic(rwnx_hw, hw_rxhdr, sta);
  
  				if (sta->vlan_idx != rwnx_vif->vif_index) {
@@ -879,7 +1002,7 @@ index 5113132..fb15000 100644
  					if (!rwnx_vif) {
  						dev_kfree_skb(skb);
  						goto end;
-@@ -2833,7 +2867,7 @@ check_len_update:
+@@ -2833,7 +2912,7 @@ check_len_update:
  				} else {
  					/* unicast pkt for STA inside the BSS, no need to forward to upper
  					   layer simply resend on wireless interface */

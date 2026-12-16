@@ -43,8 +43,10 @@ namespace {
 using Clock = std::chrono::steady_clock;
 using namespace std::chrono_literals;
 
-// The Main Profile with constraint_set1 at Level 4.2 the encoder emits (SPS 4d 40 2a): a strict receiver rejects
-// a stream whose answer names another profile.
+// Use Main with constraint_set1 (SPS 4d 40) when the peer offers Main. Level 4.2 is nominal.
+// The driver selects the SPS level from frame size, frame rate and bit rate at channel creation.
+// At 1080p and 15 Mbit/s it selects 4.2 at 31–64 fps and 5.1 from 74 fps. Recreating the channel
+// can change the level within a session without a new SDP exchange.
 constexpr const char *h264_profile = "4d402a";
 // An RTP packet of at most 1216 bytes (with a 16-byte SRTP tag, UDP and IPv6: 1280, Tailscale's IPv6 MTU).
 constexpr std::size_t rtp_mtu = 1216;

@@ -49,6 +49,9 @@ void set_value(Screen &target, std::string_view key, int value)
 	} else if (key == "quality") {
 		if (value >= 1 && value <= 100) target.quality = static_cast<std::uint16_t>(value);
 		else if (value > 100 && value <= max_quality_value) target.bitrate = static_cast<std::uint16_t>(value);
+	} else if (key == "bitrate_auto") {
+		target.bitrate_auto = value != 0;
+		if (target.bitrate_auto) target.bitrate = default_bitrate;
 	} else if (key == "mjpeg_chroma") {
 		if (value == 420 || value == 422) target.mjpeg_chroma = static_cast<std::uint16_t>(value);
 	} else if (key == "fps") {
@@ -61,7 +64,7 @@ void check(Screen &target)
 	if (target.mjpeg_chroma != 420 && target.mjpeg_chroma != 422) target.mjpeg_chroma = 422;
 	if (target.height != 0 && resolution_width(target.height) == 0) target.width = 1920, target.height = 1080;
 	if (target.quality < 1 || target.quality > 100) target.quality = 80;
-	if (target.bitrate <= 100 || target.bitrate > max_quality_value) target.bitrate = default_bitrate;
+	if (target.bitrate_auto || target.bitrate <= 100 || target.bitrate > max_quality_value) target.bitrate = default_bitrate;
 }
 
 Screen load()
@@ -69,7 +72,9 @@ Screen load()
 	Screen s;
 	const std::pair<const char *, const char *> files[] = {
 		{"fps", "/kvmapp/kvm/fps"}, {"mjpeg_chroma", "/kvmapp/kvm/mjpeg_chroma"},
-		{"quality", "/kvmapp/kvm/qlty"}, {"resolution", "/kvmapp/kvm/res"}};
+		{"quality", "/kvmapp/kvm/qlty"}, {"resolution", "/kvmapp/kvm/res"},
+		// Without the file the bit rate is Auto, whatever number qlty holds.
+		{"bitrate_auto", "/kvmapp/kvm/bitrate_auto"}};
 	for (auto [key, path] : files)
 		if (auto text = read_file(path))
 			if (auto value = parse_int(*text)) set_value(s, key, *value);

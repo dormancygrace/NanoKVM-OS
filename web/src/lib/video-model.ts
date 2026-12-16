@@ -131,7 +131,7 @@ export type VideoDraft = {
   syncRefresh?: boolean;
   transport: Transport;
   codec: Codec;
-  bitRate: number; // kbit/s, H.264/H.265
+  bitRate: number; // kbit/s, H.264/H.265; BITRATE_AUTO is Auto
   quality: number; // percent, MJPEG
   mjpegChroma: number;
   // Video straight from the capture buffer instead of through VPSS (API name
@@ -145,6 +145,9 @@ export type VideoDraft = {
 
 const FPS_CHOICES = [120, 75, 60, 50, 40, 30];
 export const BITRATE_CHOICES = [20000, 15000, 12000, 10000, 8000, 5000, 3000, 2000, 1000];
+// The Auto bit rate, as a draft and POST /api/vm/video carry it: up to the highest choice, lowered by the device
+// while the viewers' connections cannot carry it. A number from the list is kept whoever watches.
+export const BITRATE_AUTO = 0;
 
 // The size a monitor setting stands for (Auto included).
 function monitorSize(mode: MonitorMode | undefined) {

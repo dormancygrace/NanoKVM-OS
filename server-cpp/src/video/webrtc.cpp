@@ -23,10 +23,12 @@
 
 #include <arpa/inet.h>
 #include <atomic>
+#include <bit>
 #include <chrono>
 #include <condition_variable>
 #include <deque>
 #include <format>
+#include <functional>
 #include <future>
 #include <map>
 #include <mutex>
@@ -57,6 +59,8 @@ constexpr std::size_t queue_frames = 32, queue_bytes = 2u << 20;
 // The most the capture hands over as one frame (its 64 MiB of storage and the packetizer's headroom).
 constexpr std::size_t single_frame_bytes = (64u << 20) + 9;
 constexpr auto keyframe_interval = 1s, keyframe_max_interval = 8s;
+// A viewer's loss is the share of the packets its page asked for again, taken over this long.
+constexpr auto loss_window = 1s;
 
 struct Message {
 	std::string event;
@@ -257,6 +261,41 @@ private:
 	long incomplete_ = 0;
 };
 
+// The RTP packets of this stream the page asks to have sent again (RTCP generic NACK): the loss on its connection
+// before the repair. The receiver reports' fraction lost will not do: it counts what is still missing after the repair,
+// and stayed near zero with 28 % of the packets dropped and hardly a picture decoded. on_nack runs on the handler's
+// thread with the number of packets each feedback message names.
+class NackCounts : public rtc::MediaHandler {
+public:
+	NackCounts(std::uint32_t ssrc, std::function<void(int)> on_nack) : ssrc_(ssrc), on_nack_(std::move(on_nack)) {}
+	void incoming(rtc::message_vector &messages, const rtc::message_callback &) override
+	{
+		for (const auto &message : messages) {
+			if (message->type != rtc::Message::Control) continue;
+			auto *d = reinterpret_cast<const unsigned char *>(message->data());
+			std::size_t size = message->size();
+			for (std::size_t at = 0; at + 12 <= size;) {
+				std::size_t length = (static_cast<std::size_t>(d[at + 2]) << 8 | d[at + 3]) * 4 + 4;
+				if (at + length > size) break;
+				// Transport feedback (205) of format 1: the sender's and the media source, then entries of a packet
+				// number and a mask of the 16 that follow it.
+				bool nack = d[at + 1] == 205 && (d[at] & 31) == 1;
+				if (nack && (static_cast<std::uint32_t>(d[at + 8]) << 24 | d[at + 9] << 16 | d[at + 10] << 8 | d[at + 11]) == ssrc_) {
+					int packets = 0;
+					for (std::size_t i = at + 12; i + 4 <= at + length; i += 4)
+						packets += 1 + std::popcount(static_cast<unsigned>(d[i + 2] << 8 | d[i + 3]));
+					if (packets) on_nack_(packets);
+				}
+				at += length;
+			}
+		}
+	}
+
+private:
+	std::uint32_t ssrc_;
+	std::function<void(int)> on_nack_;
+};
+
 struct Peer;
 
 // The viewers on the shared stream (one codec at a time), as the Go WebRTCManager.
@@ -267,6 +306,7 @@ struct Manager : Subscriber {
 	void remove(Peer *peer);
 	void frame(const Frame &frame) override;
 	void ended() override;
+	bool reports_lag() const override { return true; }
 };
 Manager manager;
 
@@ -289,6 +329,11 @@ struct Peer : http::WsHandler, std::enable_shared_from_this<Peer> {
 	Clock::time_point audio_last_at, audio_last_sent;
 	bool audio_have_last = false;
 	bool connected = false, paused = false, viewer = false, done = false;
+	// The packets sent to the page and those it asked for again (NackCounts) in the current loss_window, their share
+	// in the last one, and the pictures that share makes lost so far short of a whole one (Manager::frame).
+	long sent_packets = 0, nacked_packets = 0;
+	double loss = 0, lost_pictures = 0;
+	Clock::time_point loss_since{};
 
 	Peer() { live.insert(this); }
 	~Peer()
@@ -400,6 +445,12 @@ struct Peer : http::WsHandler, std::enable_shared_from_this<Peer> {
 		else
 			packetizer = std::make_shared<rtc::H265RtpPacketizer>(rtc::NalUnit::Separator::StartSequence, rtp, fragment);
 		packetizer->addToChain(std::make_shared<rtc::RtcpSrReporter>(rtp));
+		std::weak_ptr<Peer> weak = shared_from_this();
+		packetizer->addToChain(std::make_shared<NackCounts>(ssrc, [weak](int packets) {
+			loop::post([weak, packets] {
+				if (auto p = weak.lock()) p->nacked_packets += packets;
+			});
+		}));
 		packetizer->addToChain(std::make_shared<rtc::RtcpNackResponder>());
 		packetizer->addToChain(std::make_shared<rtc::PliHandler>([] { loop::post([] { request_keyframe(); }); }));
 		video->setMediaHandler(packetizer);
@@ -668,8 +719,27 @@ void Manager::frame(const Frame &frame)
 	capture_status::update("h264", frame.result);
 	if (frame.result < 0 || frame.size == 0) return;
 	bool keyframe = false;
-	for (auto *p : peers)
+	auto now = Clock::now();
+	for (auto *p : peers) {
 		if (p->writer && p->writer->offer(frame)) keyframe = true;
+		if (!p->writer) continue;
+		// The share of the packets the page asked for again in the last window is the share of these pictures the
+		// viewer counts as having lost (report_lag): a link narrower than the stream drops that share of either.
+		if (now - p->loss_since >= loss_window) {
+			auto share = p->sent_packets ? static_cast<double>(p->nacked_packets) / static_cast<double>(p->sent_packets) : 0;
+			p->loss = std::min(1.0, share);
+			p->sent_packets = p->nacked_packets = 0;
+			p->loss_since = now;
+		}
+		auto packets = static_cast<long>((frame.size + rtp_mtu - rtp_header - 1) / (rtp_mtu - rtp_header));
+		p->sent_packets += packets;
+		if (p->loss <= 0) continue;
+		p->lost_pictures += p->loss;
+		if (p->lost_pictures >= 1) {
+			p->lost_pictures -= 1;
+			report_lag(p);
+		}
+	}
 	if (keyframe) request_keyframe();
 }
 

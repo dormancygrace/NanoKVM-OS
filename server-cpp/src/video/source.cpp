@@ -48,7 +48,8 @@ std::optional<Session> session;
 std::vector<Subscription> subscribers;
 bool keyframe_requested = false;
 
-// The bit rate below the setting while no viewer of the stream takes it cleanly: in a window a viewer lags when it
+// The Auto bit rate (Screen::bitrate_auto) below its ceiling while no viewer of the stream takes it cleanly; a bit
+// rate chosen as a number is never lowered. In a window a viewer lags when it
 // lost at least lag_share of the pictures, and keeps up when it lost less than clean_share. A step down (0.75x)
 // follows two windows running in which one lagged and none kept up (one viewer keeping up keeps the rate for all; a
 // viewer that keeps up only by crowding the others off a shared link loses a few pictures too), a step up (1.5x) a calm
@@ -76,7 +77,7 @@ int lag_viewers()
 {
 	for (auto &s : subscribers)
 		if (!s.subscriber->reports_lag()) return 0;
-	return hdmi::viewers_of("direct") + hdmi::viewers_of("rtsp");
+	return hdmi::viewers_of("direct") + hdmi::viewers_of("rtsp") + hdmi::viewers_of("webrtc");
 }
 
 // The encoder module takes a new bit rate at a requested IDR (osdrv 0030). Until a reboot after an update the old
@@ -94,6 +95,13 @@ bool encoder_takes_rate()
 int capped_bitrate(int setting, Clock::time_point now)
 {
 	if (!encoder_takes_rate()) return setting;
+	// Only the Auto bit rate follows the viewers: a chosen number is the stream's rate whoever watches.
+	if (!screen().bitrate_auto) {
+		cap.kbps = cap.ceiling = cap.lagging_windows = cap.frames = 0;
+		cap.lost.clear();
+		cap.window_start = {};
+		return setting;
+	}
 	// A new setting starts over from it: a cap below the old one says nothing about the new one.
 	if (setting != cap.setting) {
 		cap.setting = setting;
@@ -367,7 +375,7 @@ void select_codec(Codec codec)
 
 void request_keyframe() { keyframe_requested = true; }
 
-void report_lag(const void *viewer) { cap.lost[viewer]++; }
+void report_lag(const void *viewer, int pictures) { cap.lost[viewer] += pictures; }
 
 int bitrate_cap() { return session && cap.kbps && cap.kbps < cap.setting ? cap.kbps : 0; }
 

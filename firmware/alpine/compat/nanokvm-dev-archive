@@ -160,7 +160,7 @@ done
 # The HDMI receiver (LT6911 model, chip id, firmware, timing, raw status) as
 # kvm_system logs it on every signal change; no extra I2C access.
 run hardware/hdmi-receiver sh -c 'cat /etc/kvm/hdmi_version 2>/dev/null; echo; for b in older previous current; do grep -h "\[hdmi\]" /var/log/nanokvm-boots/$b/application.log 2>/dev/null; done | tail -n 200' 
-for f in state width height fps now_fps res qlty type transport wifi_state; do
+for f in state width height fps now_fps res qlty bitrate_auto type transport wifi_state; do
 	copy hardware/kvmapp-kvm "/kvmapp/kvm/$f"
 done
 copy hardware /etc/kvm/hw /etc/kvm/board-profile /etc/kvm/hdmi_version /etc/kvm/hdmi_mode \

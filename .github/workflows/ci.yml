@@ -195,20 +195,20 @@ jobs:
         run: |
           sudo apt-get install -y binutils-riscv64-linux-gnu
           cd soc/sg2002/cpu/go-crypto-c906
-          python3 gen_chacha_linux.py --binutils riscv64-linux-gnu- --check ../../../platform/kernel/0040-crypto-riscv-xtheadvector-chacha.patch
-          python3 gen_ghash_table.py --selftest 50 --flavor linux --tables 4 --name ghash_blocks_c906 --check ../../../platform/kernel/0041-crypto-riscv-c906-ghash.patch
+          python3 gen_chacha_linux.py --binutils riscv64-linux-gnu- --check ../../../../platform/kernel/0040-crypto-riscv-xtheadvector-chacha.patch
+          python3 gen_ghash_table.py --selftest 50 --flavor linux --tables 4 --name ghash_blocks_c906 --check ../../../../platform/kernel/0041-crypto-riscv-c906-ghash.patch
           python3 gen_ghash_table.py --flavor openssl --tables 2 --name ossl_ghash_blocks_c906 --check ../../crypto/openssl-c906/0010-ghash-c906.patch
           python3 ../../crypto/openssl-c906/generate-chacha.py --binutils riscv64-linux-gnu- --check
           curl -fsSL "$(python3 ../../crypto/openssl-c906/generate-chacha-scalar.py --print-url)" -o "$RUNNER_TEMP/chacha-riscv.pl"
           python3 ../../crypto/openssl-c906/generate-chacha-scalar.py --cryptogams "$RUNNER_TEMP/chacha-riscv.pl" --check
           python3 gen_sha2_c906.py --selftest 40 --bits 256 --name ossl_sha256_c906_blocks --check ../../crypto/openssl-c906/0003-sha256-dma.patch crypto/sha/sha256-c906.S
           python3 gen_sha2_c906.py --bits 512 --name ossl_sha512_c906_blocks --check ../../crypto/openssl-c906/0003-sha256-dma.patch crypto/sha/sha512-c906.S
-          python3 gen_sha2_c906.py --bits 256 --name sha256_blocks_c906 --flavor linux --check ../../../platform/kernel/0079-crypto-riscv-c906-sha2.patch lib/crypto/riscv/sha256-riscv64-c906.S
-          python3 gen_sha2_c906.py --bits 512 --name sha512_blocks_c906 --flavor linux --check ../../../platform/kernel/0079-crypto-riscv-c906-sha2.patch lib/crypto/riscv/sha512-riscv64-c906.S
-          python3 gen_aes_c906.py --selftest 30 --name aes_c906 --flavor linux --check ../../../platform/kernel/0080-crypto-riscv-c906-aes.patch lib/crypto/riscv/aes-riscv64-c906.S
-          python3 gen_poly1305_vector.py --binutils riscv64-linux-gnu- --rust --check ../../../addons/rustdesk/src/poly1305_c906.S
-          python3 gen_salsa20_c906.py --binutils riscv64-linux-gnu- --check ../../../addons/rustdesk/src/salsa20_c906.S
-          python3 gen_poly1305_vector.py --binutils riscv64-linux-gnu- --linux --check ../../../platform/kernel/0077-crypto-riscv-xtheadvector-poly1305.patch
+          python3 gen_sha2_c906.py --bits 256 --name sha256_blocks_c906 --flavor linux --check ../../../../platform/kernel/0079-crypto-riscv-c906-sha2.patch lib/crypto/riscv/sha256-riscv64-c906.S
+          python3 gen_sha2_c906.py --bits 512 --name sha512_blocks_c906 --flavor linux --check ../../../../platform/kernel/0079-crypto-riscv-c906-sha2.patch lib/crypto/riscv/sha512-riscv64-c906.S
+          python3 gen_aes_c906.py --selftest 30 --name aes_c906 --flavor linux --check ../../../../platform/kernel/0080-crypto-riscv-c906-aes.patch lib/crypto/riscv/aes-riscv64-c906.S
+          python3 gen_poly1305_vector.py --binutils riscv64-linux-gnu- --rust --check ../../../../addons/rustdesk/src/poly1305_c906.S
+          python3 gen_salsa20_c906.py --binutils riscv64-linux-gnu- --check ../../../../addons/rustdesk/src/salsa20_c906.S
+          python3 gen_poly1305_vector.py --binutils riscv64-linux-gnu- --linux --check ../../../../platform/kernel/0077-crypto-riscv-xtheadvector-poly1305.patch
           python3 gen_poly1305_vector.py --binutils riscv64-linux-gnu- --openssl --check ../../crypto/openssl-c906/0012-poly1305-c906.patch
       - name: OpenSSL pinned patches and C906 SHA-256/GHASH arithmetic
         if: needs.changes.outputs.openssl == 'true'

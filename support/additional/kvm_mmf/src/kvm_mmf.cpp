@@ -1453,8 +1453,6 @@ static CVI_S32 _mmf_init(void)
 	if (s32Ret != CVI_SUCCESS)
 		return s32Ret;
 
-	memcpy(&g_stViConfig, &stViConfig, sizeof(SAMPLE_VI_CONFIG_S));
-
 	/************************************************
 	 * step3:  Init modules
 	 ************************************************/
@@ -1463,6 +1461,9 @@ static CVI_S32 _mmf_init(void)
 		SAMPLE_PRT("sys init failed. s32Ret: 0x%x !\n", s32Ret);
 		goto _need_exit_sys_and_deinit_vi;
 	}
+
+	// Only tear down VI if we reached VI startup. Another process may own SYS.
+	memcpy(&g_stViConfig, &stViConfig, sizeof(SAMPLE_VI_CONFIG_S));
 
 	// The VI reads its capture mode when it starts streaming.
 	_mmf_vi_yuv420_start(stSize);

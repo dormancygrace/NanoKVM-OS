@@ -22,7 +22,7 @@ jobs:
   # Editing this workflow itself exercises all of its checks.
   changes:
     name: Changed areas
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
     outputs:
@@ -67,7 +67,7 @@ jobs:
   test-budget:
     name: Test budget
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
         with:
@@ -76,34 +76,26 @@ jobs:
 
   # The server's security boundaries (authentication, roles, lockouts, IPMI and
   # Redfish logins, untrusted input), built with the host compiler from the
-  # real sources. Ubuntu 26.04 has the C++23 compiler and the OpenSSL (3.2 or
-  # later, for Argon2id) that the server needs.
+  # real sources. The 26.04 runner has the C++23 compiler and the OpenSSL (3.2
+  # or later, for Argon2id) that the server needs.
   server:
     name: Server security tests
     needs: changes
     if: needs.changes.outputs.server == 'true'
-    runs-on: ubuntu-24.04
-    container: ubuntu:26.04
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
       - name: Host toolchain
         run: |
-          update_index() {
-            apt-get -o APT::Update::Error-Mode=any -o Acquire::http::Timeout=10 update
-          }
-          if ! update_index; then
-            # GitHub-hosted runners can lose the route to Ubuntu's default package servers.
-            sed -i -E 's#://(archive|security)[.]ubuntu[.]com/#://azure.archive.ubuntu.com/#g' /etc/apt/sources.list.d/ubuntu.sources
-            update_index
-          fi
-          apt-get install -y --no-install-recommends g++ cmake ninja-build patch libssl-dev libcrypt-dev curl ca-certificates openssl openssh-client python3
+          sudo apt-get -o APT::Update::Error-Mode=any -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 update
+          sudo apt-get install -y --no-install-recommends g++ cmake ninja-build patch libssl-dev libcrypt-dev curl ca-certificates openssl openssh-client python3
       - run: bash server-cpp/tests/run.sh "$RUNNER_TEMP/server-tests"
 
   web:
     name: Web UI
     needs: changes
     if: needs.changes.outputs.web == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     defaults:
       run:
         working-directory: web
@@ -132,7 +124,7 @@ jobs:
     name: Documentation site
     needs: changes
     if: needs.changes.outputs.docs == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     defaults:
       run:
         working-directory: docs-site
@@ -150,7 +142,7 @@ jobs:
   scripts:
     name: Init scripts and tooling
     needs: changes
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
       - name: Check LLVM patches against the repository sources
@@ -194,7 +186,7 @@ jobs:
           # Prefer the main archive for large packages when reachable. Keep the runner's mirrors as fallbacks.
           mirrors=/etc/apt/apt-mirrors.txt
           if [ "$CHECK_OPENSSL" = true ] && [ -f "$mirrors" ] &&
-             curl -fsS --max-time 8 -o /dev/null https://archive.ubuntu.com/ubuntu/dists/noble/InRelease; then
+             curl -fsS --max-time 8 -o /dev/null "https://archive.ubuntu.com/ubuntu/dists/$(. /etc/os-release && echo "$VERSION_CODENAME")/InRelease"; then
             printf 'https://archive.ubuntu.com/ubuntu/\tpriority:0\n' | sudo tee -a "$mirrors" >/dev/null
           fi
           sudo apt-get -o APT::Update::Error-Mode=any -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 update
@@ -243,7 +235,7 @@ jobs:
     name: RustDesk host tests
     needs: changes
     if: needs.changes.outputs.rustdesk == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     defaults:
       run:
         working-directory: addons/rustdesk

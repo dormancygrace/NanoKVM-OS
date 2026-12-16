@@ -21,17 +21,46 @@ which is claimed first and only if it is free within 500 ms; otherwise
 the channel stays left, and the first open of its device runs the
 worker again and fails with EBUSY if the channel is still there.
 
+What "still there" means. CVI_VDEC_CreateChn put the channel into the
+table and returned on a failure after that (no memory for the frame
+array, a failed open of the codec) with the channel half made, which the
+cleanup would then reset and close without a codec handle. A create
+that fails now takes the channel out of the table again and frees what
+it had set up.
+
+The thread. It returns by itself if it gets no memory for its queue,
+and it was started with kthread_run and no reference, so a later
+kthread_stop could meet a task that was gone. It is created, referenced
+and then woken, and both stops (DestroyChn and the cleanup) drop the
+reference.
+
+Behind an abandoned encoder frame. A decoder takes the same codecs as
+the encoders, in its create (H.264/H.265) and in the send of a stream
+(JPEG), and waits for them without a limit. So the decoder asks the
+encoder devices' question too: the first open of a decoder device runs
+the encoder cleanup if an encoder channel is abandoned and fails with
+EBUSY while one still holds a codec, and a create or a send on a device
+that is already open is refused with CVI_ERR_VDEC_BUSY for the same
+reason and starts an encoder pass.
+
 ---
 --- a/interdrv/cvi_vc_drv/cvi_vc_drv.c
 +++ b/interdrv/cvi_vc_drv/cvi_vc_drv.c
-@@ -59,6 +59,17 @@ static DECLARE_WORK(vencLeftWork, cvi_vc_drv_venc_left);
+@@ -59,6 +59,24 @@ static DECLARE_WORK(vencLeftWork, cvi_vc_drv_venc_left);
  static bool cvi_vc_drv_venc_create_blocked(void);
  #ifdef ENABLE_DEC
  static struct semaphore vdecSemArry[VDEC_MAX_CHN_NUM];
 +/* The decoder devices, as the encoder ones: a channel that is still there at
 + * the last close of its device was left and is destroyed by a worker. It
 + * holds no codec between two calls, so there is no frame to fetch.
++ *
++ * A decoder takes the same codecs as the encoders, in its create and in the
++ * send of a stream, and waits for them without a limit. So the decoder
++ * devices ask the same question as the encoder ones before they start:
++ * whether an abandoned encoder channel still holds a codec.
 + */
++static bool cvi_vc_drv_venc_any_left(void);
++static bool cvi_vc_drv_venc_holds(void);
 +static struct mutex vdecLifeLock[VDEC_MAX_CHN_NUM];
 +static unsigned int vdecOpenCnt[VDEC_MAX_CHN_NUM];
 +static bool vdecLeft[VDEC_MAX_CHN_NUM];
@@ -42,7 +71,7 @@ worker again and fails with EBUSY if the channel is still there.
  #endif
  struct cvi_vc_drv_device *pCviVcDrvDevice;
  
-@@ -99,12 +110,12 @@ const struct file_operations cvi_vc_drv_venc_fops = {
+@@ -99,12 +117,12 @@ const struct file_operations cvi_vc_drv_venc_fops = {
  #ifdef ENABLE_DEC
  const struct file_operations cvi_vc_drv_vdec_fops = {
  	.owner = THIS_MODULE,
@@ -57,7 +86,32 @@ worker again and fails with EBUSY if the channel is still there.
  };
  #endif
  static int cvi_vc_drv_open(struct inode *inode, struct file *filp)
-@@ -1401,6 +1412,75 @@ static int cvi_vc_drv_release(struct inode *inode, struct file *filp)
+@@ -1105,6 +1123,11 @@ static long cvi_vc_drv_vdec_ioctl(struct file *filp, u_int cmd, u_long arg)
+ 			break;
+ 		}
+ 
++		if (cvi_vc_drv_venc_create_blocked()) {
++			s32Ret = CVI_ERR_VDEC_BUSY;
++			break;
++		}
++
+ 		s32Ret = CVI_VDEC_CreateChn(minor, &stChnAttr);
+ 		if (s32Ret != CVI_SUCCESS) {
+ 			pr_err("CVI_VDEC_CreateChn with %d\n", s32Ret);
+@@ -1219,6 +1242,12 @@ static long cvi_vc_drv_vdec_ioctl(struct file *filp, u_int cmd, u_long arg)
+ 			break;
+ 		}
+ 
++		/* the decode takes the codec: not behind an abandoned frame */
++		if (cvi_vc_drv_venc_create_blocked()) {
++			s32Ret = CVI_ERR_VDEC_BUSY;
++			break;
++		}
++
+ #if (KERNEL_VERSION(5, 10, 0) <= LINUX_VERSION_CODE)
+ 		if (copy_from_user(&stStream, stStreamEx.pstStream,
+ 				   sizeof(VDEC_STREAM_S)) != 0) {
+@@ -1401,6 +1430,85 @@ static int cvi_vc_drv_release(struct inode *inode, struct file *filp)
  	return 0;
  }
  
@@ -82,9 +136,10 @@ worker again and fails with EBUSY if the channel is still there.
 +	}
 +}
 +
-+/* The first open of a device whose channel is still left runs a pass and
-+ * fails with EBUSY if the channel is still there: the opener would create
-+ * its channel over it.
++/* The first open of a device runs the passes that are due and fails with
++ * EBUSY if its channel is still left (the opener would create its channel
++ * over it), or if an abandoned encoder channel still holds a codec (the
++ * decoder would wait for that codec without end).
 + */
 +static int cvi_vc_drv_vdec_open(struct inode *inode, struct file *filp)
 +{
@@ -92,10 +147,19 @@ worker again and fails with EBUSY if the channel is still there.
 +	int ret;
 +
 +	mutex_lock(&vdecLifeLock[minor]);
-+	if (!vdecOpenCnt[minor] && READ_ONCE(vdecLeft[minor])) {
-+		schedule_work(&vdecLeftWork);
-+		flush_work(&vdecLeftWork);
++	if (!vdecOpenCnt[minor]) {
++		bool venc = cvi_vc_drv_venc_any_left();
++
++		if (venc) {
++			schedule_work(&vencLeftWork);
++			flush_work(&vencLeftWork);
++		}
 +		if (READ_ONCE(vdecLeft[minor])) {
++			schedule_work(&vdecLeftWork);
++			flush_work(&vdecLeftWork);
++		}
++		if (READ_ONCE(vdecLeft[minor]) ||
++		    (venc && cvi_vc_drv_venc_holds())) {
 +			mutex_unlock(&vdecLifeLock[minor]);
 +			return -EBUSY;
 +		}
@@ -133,7 +197,25 @@ worker again and fails with EBUSY if the channel is still there.
  static void cvi_vc_drv_venc_lock(unsigned int minor)
  {
  	down(&vencSemArry[minor]);
-@@ -1687,6 +1767,8 @@ static int cvi_vc_drv_register_cdev(struct cvi_vc_drv_device *vdev)
+@@ -1513,6 +1621,17 @@ static bool cvi_vc_drv_venc_left_blocks(unsigned int minor)
+ 	return blocks;
+ }
+ 
++static bool cvi_vc_drv_venc_holds(void)
++{
++	bool holds;
++
++	mutex_lock(&vencLeftLock);
++	holds = cvi_vc_drv_venc_left_holds();
++	mutex_unlock(&vencLeftLock);
++
++	return holds;
++}
++
+ /* The same question for a create on a device that is already open. It is
+  * asked under the ioctl lock of the channel, which a pass can want too, so
+  * it waits for a running pass only for a limited time, and the answer is yes
+@@ -1687,6 +1806,8 @@ static int cvi_vc_drv_register_cdev(struct cvi_vc_drv_device *vdev)
  			subDevice = MKDEV(vdev->s_vdec_major, i);
  
  			/* initialize the device structure and register the device with the kernel */
@@ -142,7 +224,7 @@ worker again and fails with EBUSY if the channel is still there.
  			cdev_init(&vdev->p_vdec_cdev[i], &cvi_vc_drv_vdec_fops);
  			vdev->p_vdec_cdev[i].owner = THIS_MODULE;
  
-@@ -1699,7 +1781,6 @@ static int cvi_vc_drv_register_cdev(struct cvi_vc_drv_device *vdev)
+@@ -1699,7 +1820,6 @@ static int cvi_vc_drv_register_cdev(struct cvi_vc_drv_device *vdev)
  			sprintf(devName, "%s%d", CVI_VC_DRV_DECODER_DEV_NAME, i);
  			device_create(vdev->cvi_vc_class, NULL, subDevice, NULL, "%s",
  					devName);
@@ -150,7 +232,7 @@ worker again and fails with EBUSY if the channel is still there.
  		}
  	} else {
  		printk("Vdec Chn is zero\n");
-@@ -1961,6 +2042,8 @@ static void cvi_vc_drv_remove(struct platform_device *pdev)
+@@ -1961,6 +2081,8 @@ static void cvi_vc_drv_remove(struct platform_device *pdev)
  
  			subDevice = MKDEV(vdev->s_vdec_major, i);
  			cdev_del(&vdev->p_vdec_cdev[i]);
@@ -188,7 +270,80 @@ worker again and fails with EBUSY if the channel is still there.
  #define IF_WANNA_ENABLE_BIND_MODE()                                            \
  	((pVbCtx->currBindMode == CVI_FALSE) &&                                \
  	 (pVbCtx->enable_bind_mode == CVI_TRUE))
-@@ -2017,6 +2019,66 @@ CVI_S32 CVI_VDEC_ReleaseFrame(VDEC_CHN VdChn,
+@@ -816,6 +818,22 @@ static int vdec_event_handler(CVI_VOID *data)
+ 
+ #define MAX_VDEC_DISPLAYQ_NUM 32
+ 
++/* Take a channel out of the table, and the table away with its last channel. */
++static CVI_VOID _cvi_vdec_drop_chn(VDEC_CHN VdChn)
++{
++	VDEC_CHN i;
++
++	MEM_FREE(vdec_handle->chn_handle[VdChn]);
++	vdec_handle->chn_handle[VdChn] = NULL;
++
++	for (i = 0; i < VDEC_MAX_CHN_NUM; i++) {
++		if (vdec_handle->chn_handle[i] != NULL)
++			return;
++	}
++	MEM_FREE(vdec_handle);
++	vdec_handle = NULL;
++}
++
+ CVI_S32 CVI_VDEC_CreateChn(VDEC_CHN VdChn, const VDEC_CHN_ATTR_S *pstAttr)
+ {
+ 	vdec_chn_context *pChnHandle = NULL;
+@@ -857,6 +875,8 @@ CVI_S32 CVI_VDEC_CreateChn(VDEC_CHN VdChn, const VDEC_CHN_ATTR_S *pstAttr)
+ 
+ 	if (pChnHandle->VideoFrameArray == NULL) {
+ 		CVI_VDEC_ERR("Allocate VideoFrameArray memory failed !\n");
++		/* a create that failed leaves no channel behind */
++		_cvi_vdec_drop_chn(VdChn);
+ 		return CVI_ERR_VDEC_NOMEM;
+ 	}
+ 
+@@ -901,6 +921,11 @@ CVI_S32 CVI_VDEC_CreateChn(VDEC_CHN VdChn, const VDEC_CHN_ATTR_S *pstAttr)
+ 		s32Ret = cviVDecOpen(pInitDecCfg, &pChnHandle->pHandle);
+ 		if (s32Ret < 0) {
+ 			CVI_VDEC_ERR("cviVDecOpen, %d\n", s32Ret);
++			MUTEX_DESTROY(&pChnHandle->display_queue_lock);
++			MUTEX_DESTROY(&pChnHandle->status_lock);
++			MUTEX_DESTROY(&pChnHandle->chnShmMutex);
++			MEM_FREE(pChnHandle->VideoFrameArray);
++			_cvi_vdec_drop_chn(VdChn);
+ 			return s32Ret;
+ 		}
+ 
+@@ -946,6 +971,7 @@ CVI_S32 CVI_VDEC_DestroyChn(VDEC_CHN VdChn)
+ 			// Wait for thread to exit completely
+ 			// kthread_stop() is synchronous and waits for thread function to return
+ 			s32Ret = kthread_stop(thread_to_stop);
++			put_task_struct(thread_to_stop);
+ 			if (s32Ret < 0) {
+ 				CVI_VDEC_WARN("kthread_stop returned %d for chn %d\n", s32Ret, VdChn);
+ 			}
+@@ -1131,14 +1157,19 @@ CVI_S32 CVI_VDEC_SendStream(VDEC_CHN VdChn, const VDEC_STREAM_S *pstStream,
+ 		SEMA_INIT(&pChnHandle->sem_getframe, 0, 0);
+ 
+ 		pVbCtx->currBindMode = CVI_TRUE;
+-		pVbCtx->thread = kthread_run(vdec_event_handler,
++		pVbCtx->thread = kthread_create(vdec_event_handler,
+ 				(CVI_VOID *) pChnHandle, "cvitask_vdec_%d", VdChn);
+ 		if (IS_ERR(pVbCtx->thread)) {
+ 			pVbCtx->thread = NULL;
+ 			pVbCtx->currBindMode = CVI_FALSE;
+ 			return CVI_FAILURE;
+ 		}
++		/* The thread returns by itself if it gets no memory for its
++		 * queue: keep the task until it is stopped.
++		 */
++		get_task_struct(pVbCtx->thread);
+ 		if (sched_setattr_nocheck(pVbCtx->thread, &param))			pr_warn("NanoKVM codec: failed to set worker RT priority\n");
++		wake_up_process(pVbCtx->thread);
+ 	}
+ 
+ 
+@@ -2017,6 +2048,67 @@ CVI_S32 CVI_VDEC_ReleaseFrame(VDEC_CHN VdChn,
  	return CVI_SUCCESS;
  }
  
@@ -234,6 +389,7 @@ worker again and fails with EBUSY if the channel is still there.
 +	if (pVbCtx->thread && !IS_ERR(pVbCtx->thread)) {
 +		SEMA_POST(&pChnHandle->sem_getframe);
 +		kthread_stop(pVbCtx->thread);
++		put_task_struct(pVbCtx->thread);
 +		pVbCtx->thread = NULL;
 +	}
 +	pVbCtx->currBindMode = CVI_FALSE;

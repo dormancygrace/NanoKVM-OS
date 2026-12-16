@@ -1330,7 +1330,7 @@ static int8_t frame_to_jpeg(int vi_ch, int width, int height, kvmv_data_t* dump_
 }
 
 uint8_t kvmvenc_fps = default_h264_fps;
-// The H.264 profile of the read in progress (kvmv_read_video_sink_v3): 0 Main, 1 Constrained Baseline.
+// The H.264 profile of the read in progress (kvmv_read_video_sink_v3): 0 Main, 1 Constrained Baseline, 2 High.
 uint8_t kvmvenc_h264_profile = 0;
 
 static uint8_t h264_profile_for(uint8_t codec) { return codec == VENC_H265 ? 0 : kvmvenc_h264_profile; }
@@ -2207,7 +2207,7 @@ static int kvmv_read_video(uint16_t _width, uint16_t _height, uint8_t _codec, ui
 	if (_codec != VENC_H264 && _codec != VENC_H265) {
 		return IMG_VENC_ERROR;
 	}
-	kvmvenc_h264_profile = _h264_profile == 1 ? 1 : 0;
+	kvmvenc_h264_profile = _h264_profile <= 2 ? _h264_profile : 0;
 
     // Source geometry comes from the pass snapshot in kvmv_read_img.
     const int fps_limit = nanokvm::capture_rate_limit(_width, _height);

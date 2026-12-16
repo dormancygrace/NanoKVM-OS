@@ -22,10 +22,10 @@ struct Subscriber {
 	// Whether it reports its viewers' lag (report_lag): Direct and RTSP. While any subscriber does not (WebRTC,
 	// RustDesk), its viewers count as keeping up and the bit rate does not step down.
 	virtual bool reports_lag() const { return false; }
-	// A viewer whose decoder was negotiated as H.264 Baseline (Firefox over WebRTC offers nothing else): while any
-	// subscriber has one, the H.264 stream is Constrained Baseline instead of Main, which every decoder of Main and
-	// High also takes. The change starts a new stream with a key frame.
-	virtual bool baseline_only() const { return false; }
+	// The highest H.264 profile all of its viewers decode. The stream has the lowest one among the subscribers:
+	// Constrained Baseline while a viewer agreed on Baseline alone (Firefox over WebRTC offers nothing else), High
+	// while every viewer agreed on High without Main, else Main. A change starts a new stream with a key frame.
+	virtual StreamProfile max_h264_profile() const { return StreamProfile::main; }
 };
 
 struct SubscribeError {

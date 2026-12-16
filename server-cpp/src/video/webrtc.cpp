@@ -257,7 +257,7 @@ private:
 
 struct Peer;
 
-// profile_idc of the SPS at the start of an H.264 key frame (66 Baseline, 77 Main); 0 without one.
+// profile_idc of the SPS at the start of an H.264 key frame (66 Baseline, 77 Main, 100 High); 0 without one.
 int h264_profile_idc(const Frame &frame)
 {
 	const unsigned char *d = frame.data();
@@ -270,12 +270,12 @@ int h264_profile_idc(const Frame &frame)
 struct Manager : Subscriber {
 	std::set<Peer *> peers;
 	std::optional<Codec> codec;
-	bool stream_baseline = false;  // the last H.264 key frame was Baseline
+	StreamProfile stream_profile = StreamProfile::main;  // of the last H.264 key frame
 	std::optional<std::string> add(Peer *peer);
 	void remove(Peer *peer);
 	void frame(const Frame &frame) override;
 	void ended() override;
-	bool baseline_only() const override;
+	StreamProfile max_h264_profile() const override;
 };
 Manager manager;
 
@@ -298,8 +298,9 @@ struct Peer : http::WsHandler, std::enable_shared_from_this<Peer> {
 	Clock::time_point audio_last_at, audio_last_sent;
 	bool audio_have_last = false;
 	bool connected = false, paused = false, viewer = false, done = false;
-	// The offer had neither Main nor High (Firefox): the answer names Baseline, and so the stream must be.
-	bool baseline_only = false;
+	// The H.264 profile of the answer: Main when the page offered it, else High (Safari), else Baseline (Firefox). The
+	// stream is never of a higher one while this viewer is on it.
+	StreamProfile profile = StreamProfile::main;
 
 	Peer() { live.insert(this); }
 	~Peer()
@@ -378,8 +379,8 @@ struct Peer : http::WsHandler, std::enable_shared_from_this<Peer> {
 			std::string fmtp;
 			for (auto &f : map->fmtps) fmtp += f + ";";
 			if (codec == Codec::h264 && format == "H264" && fmtp.find("packetization-mode=1") != std::string::npos) {
-				// The Main profile (profile_idc 0x4d) first; else High (0x64, Safari offers it beside Baseline), whose
-				// decoders take Main as well; else any other with packetization mode 1, which is Baseline.
+				// The Main profile (profile_idc 0x4d) first; else High (0x64, Safari offers it beside Baseline); else
+				// any other with packetization mode 1, which is Baseline.
 				auto at = fmtp.find("profile-level-id=");
 				std::string idc = at == std::string::npos ? "" : fmtp.substr(at + 17, 2);
 				for (auto &c : idc) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -395,11 +396,12 @@ struct Peer : http::WsHandler, std::enable_shared_from_this<Peer> {
 			}
 		}
 		// Firefox offers only Baseline payloads and refuses an answer that names a profile it did not offer, so a
-		// payload of another profile than Main keeps the fmtp of the offer. With only Baseline agreed, the encoder
-		// makes Constrained Baseline while this viewer is on the stream (Subscriber::baseline_only).
+		// payload of another profile than Main keeps the fmtp of the offer. The encoder makes the agreed profile, or
+		// a lower one that another viewer needs (Subscriber::max_h264_profile).
 		bool offered_main = chosen.has_value();
+		if (codec == Codec::h264)
+			profile = chosen ? StreamProfile::main : high ? StreamProfile::high : StreamProfile::constrained_baseline;
 		if (!chosen) chosen = high;
-		baseline_only = codec == Codec::h264 && !chosen;
 		if (!chosen) chosen = fallback;
 		if (!chosen) return false;
 		for (int pt : description.payloadTypes())
@@ -669,7 +671,7 @@ std::optional<std::string> Manager::add(Peer *peer)
 	if (peers.empty()) {
 		// Counted before the session starts, so that the encoder opens with the profile this viewer takes.
 		peers.insert(peer);
-		stream_baseline = false;
+		stream_profile = StreamProfile::main;
 		if (auto error = subscribe(this, peer->codec)) {
 			peers.clear();
 			return error->message;
@@ -681,11 +683,12 @@ std::optional<std::string> Manager::add(Peer *peer)
 	return std::nullopt;
 }
 
-bool Manager::baseline_only() const
+StreamProfile Manager::max_h264_profile() const
 {
-	for (auto *p : peers)
-		if (p->baseline_only) return true;
-	return false;
+	if (peers.empty()) return StreamProfile::main;
+	auto profile = StreamProfile::high;
+	for (auto *p : peers) profile = std::min(profile, p->profile);
+	return profile;
 }
 
 void Manager::remove(Peer *peer)
@@ -702,12 +705,15 @@ void Manager::frame(const Frame &frame)
 {
 	capture_status::update("h264", frame.result);
 	if (frame.result < 0 || frame.size == 0) return;
-	if (frame.key() && codec == Codec::h264) stream_baseline = h264_profile_idc(frame) == 66;
+	if (frame.key() && codec == Codec::h264) {
+		int idc = h264_profile_idc(frame);
+		stream_profile = idc == 66 ? StreamProfile::constrained_baseline : idc == 100 ? StreamProfile::high : StreamProfile::main;
+	}
 	bool keyframe = false;
 	for (auto *p : peers) {
-		// Nothing of a Main stream goes to a Baseline decoder: the encoder is changing over and starts with a key
-		// frame.
-		if (p->baseline_only && !stream_baseline) continue;
+		// Nothing of a stream above the viewer's profile goes to it: the encoder is changing over and starts with a
+		// key frame.
+		if (p->profile < stream_profile) continue;
 		if (p->writer && p->writer->offer(frame)) keyframe = true;
 	}
 	if (keyframe) request_keyframe();

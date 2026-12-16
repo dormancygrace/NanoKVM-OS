@@ -18,7 +18,7 @@ typedef struct {
 	int intput_fps;			// h264/h265
 	int output_fps;			// h264/h265
 	int bitrate;			// h264/h265
-	uint8_t h264_profile;	// h264: 0 Main, 1 Constrained Baseline
+	uint8_t h264_profile;	// h264: 0 Main, 1 Constrained Baseline, 2 High
 } mmf_venc_cfg_t;
 
 // init sys

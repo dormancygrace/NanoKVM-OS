@@ -5,6 +5,7 @@
 // into one of two slots; its ready eventfd sits in the server's event loop, so a frame costs one wakeup of the
 // loop thread and one copy. Loop thread only, except where noted.
 
+#include "video/encoder.hpp"
 #include "video/frame.hpp"
 
 #include <cstdint>
@@ -29,7 +30,7 @@ bool closed();
 struct CaptureParams {
 	std::uint16_t width = 0, height = 0, bitrate = 0;
 	std::uint8_t codec = 0, fps = 0;  // codec: 1 H.264, 2 H.265
-	bool h264_baseline = false;       // H.264 as Constrained Baseline instead of Main
+	StreamProfile h264_profile = StreamProfile::main;
 	bool operator==(const CaptureParams &) const = default;
 };
 

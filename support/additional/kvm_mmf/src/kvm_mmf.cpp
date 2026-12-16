@@ -3096,6 +3096,8 @@ int mmf_add_venc_channel_v3(int ch, mmf_venc_cfg_t *cfg) {
 	stVencChnAttr.stVencAttr.u32PicHeight = cfg->h;
 	stVencChnAttr.stVencAttr.bEsBufQueueEn = CVI_TRUE;
 	stVencChnAttr.stVencAttr.bIsoSendFrmEn = CVI_TRUE;
+	// High is Main with the 8x8 transform (SPS 64 00), for a viewer whose decoder was negotiated as High alone.
+	if (cfg->type == 2 && cfg->h264_profile == 2) stVencChnAttr.stVencAttr.u32Profile = H264E_PROFILE_HIGH;
 	stVencChnAttr.stGopAttr.enGopMode = VENC_GOPMODE_NORMALP;
 	stVencChnAttr.stGopAttr.stNormalP.s32IPQpDelta = venc_tuning.ip_qp_delta;
 	_set_h26x_rc_attr(&stVencChnAttr, cfg);

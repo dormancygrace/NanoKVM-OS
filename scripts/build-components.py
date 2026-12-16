@@ -171,7 +171,7 @@ def check_input_coverage(functions, lock):
             body = bodies[name]
             for ref in reference.finditer(body):
                 path = ('platform/' if (ref[1] or ref[2]) == 'here' else '') + ref[3].rstrip('/')
-                if name == 'lock' and path in LOCKS:
+                if name in ('lock', 'lock_files') and path in LOCKS:
                     continue  # Individual rows are fingerprinted and checked below.
                 if not any(path == p or path.startswith(p + '/') for p in paths):
                     raise ValueError(f'{component}: undeclared repository input {path} in {name}')

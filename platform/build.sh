@@ -137,10 +137,14 @@ kbuild=$out/kernel/build
 
 log() { printf '\n== %s\n' "$*"; }
 # The pins: the shared ones, then those of this SoC. A name is in one file only.
-locks=("$here/sources.lock" "$repo/soc/sg2002/sources.lock")
+# A function sets the list: the LLVM builder gets this file's functions, not its
+# variables (soc/sg2002/llvm/base).
+lock_files() { locks=("$here/sources.lock" "$repo/soc/sg2002/sources.lock"); }
+lock_files
 for f in "${locks[@]}"; do [ -f "$f" ] || { echo "Missing ${f#"$repo"/}" >&2; exit 1; }; done
 lock() {
-    local rows
+    local rows locks
+    lock_files
     rows=$(awk -v n="$1" '$1 == n' "${locks[@]}")
     [ "$(printf '%s' "$rows" | grep -c .)" -le 1 ] || { echo "$1: pinned more than once in ${locks[*]#"$repo"/}" >&2; return 1; }
     printf '%s\n' "$rows" | grep . || true

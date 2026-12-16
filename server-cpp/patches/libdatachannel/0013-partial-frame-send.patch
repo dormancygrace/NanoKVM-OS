@@ -10,7 +10,7 @@ follows the frame, and Track::sendFrame returns it. What the socket took is not 
 ---
 --- a/include/rtc/global.hpp
 +++ b/include/rtc/global.hpp
-@@ -55,6 +55,10 @@
+@@ -59,6 +59,10 @@
  // list); empty for the library's own list. The order is offered as a client and enforced as a server.
  RTC_CPP_EXPORT void SetDtlsCipherList(string list);
  
@@ -19,11 +19,11 @@ follows the frame, and Track::sendFrame returns it. What the socket took is not 
 +RTC_CPP_EXPORT uint64_t UnsentMediaDatagrams();
 +
  // Optional global preload and cleanup
- RTC_CPP_EXPORT void Preload();
+ RTC_CPP_EXPORT bool Preload();
  RTC_CPP_EXPORT std::shared_future<void> Cleanup();
 --- a/include/rtc/track.hpp
 +++ b/include/rtc/track.hpp
-@@ -41,8 +41,10 @@
+@@ -43,8 +43,10 @@
  	bool isClosed(void) const override;
  	size_t maxMessageSize() const override;
  
@@ -35,10 +35,10 @@ follows the frame, and Track::sendFrame returns it. What the socket took is not 
 +	bool sendFrame(const byte *data, size_t size, FrameInfo info);
  	void onFrame(std::function<void(binary data, FrameInfo info)> callback);
  
- 	bool requestKeyframe();
+ 	bool requestKeyframe(SSRC ssrc=0, bool retransmit=false);
 --- a/src/track.cpp
 +++ b/src/track.cpp
-@@ -40,15 +40,15 @@
+@@ -42,15 +42,15 @@
  
  size_t Track::maxMessageSize() const { return impl()->maxMessageSize(); }
  

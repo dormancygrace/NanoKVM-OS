@@ -32,7 +32,7 @@ their numbers. Records the sealer does not take are sealed with EVP. Renegotiati
 ---
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -123,6 +123,7 @@
+@@ -130,6 +130,7 @@
  	${CMAKE_CURRENT_SOURCE_DIR}/include/rtc/rtp.hpp
  	${CMAKE_CURRENT_SOURCE_DIR}/include/rtc/track.hpp
  	${CMAKE_CURRENT_SOURCE_DIR}/include/rtc/srtpprotector.hpp
@@ -83,14 +83,14 @@ their numbers. Records the sealer does not take are sealed with EVP. Renegotiati
 +#endif
 --- a/include/rtc/rtc.hpp
 +++ b/include/rtc/rtc.hpp
-@@ -17,6 +17,7 @@
+@@ -18,6 +18,7 @@
  #include "peerconnection.hpp"
  #include "track.hpp"
  #include "srtpprotector.hpp"
 +#include "dtlsrecordsealer.hpp"
- #include "iceudpmuxlistener.hpp"
  
  #if RTC_ENABLE_WEBSOCKET
+ 
 --- a/src/impl/dtlstransport.cpp
 +++ b/src/impl/dtlstransport.cpp
 @@ -17,6 +17,13 @@
@@ -134,7 +134,7 @@ their numbers. Records the sealer does not take are sealed with EVP. Renegotiati
  } // namespace rtc
  
  namespace rtc::impl {
-@@ -874,6 +894,8 @@
+@@ -867,6 +887,8 @@
  	PLOG_DEBUG << "Destroying DTLS transport";
  	SSL_free(mSsl);
  	SSL_CTX_free(mCtx);
@@ -143,7 +143,7 @@ their numbers. Records the sealer does not take are sealed with EVP. Renegotiati
  }
  
  void DtlsTransport::start() {
-@@ -923,7 +945,12 @@
+@@ -916,7 +938,12 @@
  
  	int ret, err;
  	{
@@ -157,7 +157,7 @@ their numbers. Records the sealer does not take are sealed with EVP. Renegotiati
  		mCurrentDscp = message->dscp;
  		ret = SSL_write(mSsl, message->data(), int(message->size()));
  		err = SSL_get_error(mSsl, ret);
-@@ -950,10 +977,24 @@
+@@ -943,10 +970,24 @@
  	}
  }
  
@@ -184,7 +184,7 @@ their numbers. Records the sealer does not take are sealed with EVP. Renegotiati
  		mOutgoingResult = true;
  		return true;
  	}
-@@ -971,6 +1012,10 @@
+@@ -964,6 +1005,10 @@
  			});
  		}
  	} direct{this};
@@ -195,7 +195,7 @@ their numbers. Records the sealer does not take are sealed with EVP. Renegotiati
  	bool result = Transport::outgoing(std::move(message));
  	mOutgoingResult = result;
  	return result;
-@@ -1040,6 +1085,7 @@
+@@ -1033,6 +1078,7 @@
  					{
  						std::lock_guard lock(mSslMutex);
  						SSL_set_mtu(mSsl, bufferSize + 1);
@@ -203,7 +203,7 @@ their numbers. Records the sealer does not take are sealed with EVP. Renegotiati
  					}
  
  					PLOG_INFO << "DTLS handshake finished";
-@@ -1049,6 +1095,9 @@
+@@ -1042,6 +1088,9 @@
  			}
  
  			if (state() == State::Connected) {
@@ -213,7 +213,7 @@ their numbers. Records the sealer does not take are sealed with EVP. Renegotiati
  				int ret, err;
  				{
  					std::lock_guard lock(mSslMutex);
-@@ -1063,13 +1112,17 @@
+@@ -1056,13 +1105,17 @@
  					break;
  				}
  
@@ -233,7 +233,7 @@ their numbers. Records the sealer does not take are sealed with EVP. Renegotiati
  
  	} catch (const std::exception &e) {
  		PLOG_ERROR << "DTLS recv: " << e.what();
-@@ -1152,6 +1205,302 @@
+@@ -1145,6 +1198,302 @@
  	return 1;
  }
  
@@ -536,7 +536,7 @@ their numbers. Records the sealer does not take are sealed with EVP. Renegotiati
  int DtlsTransport::BioMethodWrite(BIO *bio, const char *in, int inl) {
  	if (inl <= 0)
  		return inl;
-@@ -1159,6 +1508,8 @@
+@@ -1152,6 +1501,8 @@
  	if (!transport)
  		return -1;
  	auto b = reinterpret_cast<const byte *>(in);
@@ -556,7 +556,7 @@ their numbers. Records the sealer does not take are sealed with EVP. Renegotiati
  #include <atomic>
  #include <functional>
  #include <memory>
-@@ -104,6 +106,42 @@
+@@ -102,6 +104,42 @@
  	BIO *mInBio, *mOutBio;
  	std::mutex mSslMutex;
  

@@ -127,30 +127,30 @@ that is still held elsewhere is replaced), the fragments until they are packetiz
  	/// Creates an RTP packet for a payload
  	/// @note This function increases the sequence number.
  	/// @param payload RTP payload
-@@ -58,6 +62,8 @@
- 	[[deprecated]] virtual message_ptr packetize(shared_ptr<binary> payload, bool mark);
+@@ -55,6 +59,8 @@
+ 	virtual message_ptr packetize(const binary &payload, bool mark, shared_ptr<FrameInfo> frameInfo = nullptr);
  
  private:
 +	// The fragments of the last lent frame: their buffers are reused for the next one.
 +	std::vector<binary> mFragments;
  	static const auto RtpHeaderSize = 12;
  	static const auto RtpExtHeaderCvoSize = 8;
- };
+ 
 --- a/src/rtppacketizer.cpp
 +++ b/src/rtppacketizer.cpp
-@@ -26,6 +26,11 @@
- 
- std::vector<binary> RtpPacketizer::fragment(const byte *data, size_t size) {
+@@ -29,6 +29,11 @@
  	return fragment(binary(data, data + size));
-+}
-+
+ }
+ 
 +size_t RtpPacketizer::fragmentInto(const byte *data, size_t size, std::vector<binary> &out) {
 +	out = fragment(data, size);
 +	return out.size();
- }
- 
- message_ptr RtpPacketizer::packetize(const binary &payload, bool mark) {
-@@ -193,16 +198,24 @@
++}
++
+ message_ptr RtpPacketizer::packetize(const binary &payload, bool mark, shared_ptr<FrameInfo> frameInfo) {
+ 	size_t rtpExtHeaderSize = 0;
+ 	bool twoByteHeader = false;
+@@ -231,16 +236,24 @@
  		}
  
  		const auto &info = message->frameInfo;
@@ -175,9 +175,9 @@ that is still held elsewhere is replaced), the fragments until they are packetiz
 +				ctx.descriptor.endOfFrame = i == count - 1;
  			}
 -			bool mark = i == payloads.size() - 1;
--			result.push_back(packetize(payloads[i], mark));
+-			result.push_back(packetize(payloads[i], mark, message->frameInfo));
 +			bool mark = i == count - 1;
-+			result.push_back(packetize((*payloads)[i], mark));
++			result.push_back(packetize((*payloads)[i], mark, message->frameInfo));
  		}
  	}
  
@@ -203,30 +203,30 @@ that is still held elsewhere is replaced), the fragments until they are packetiz
  	const NalUnit::Separator mSeparator;
 --- a/src/h264rtppacketizer.cpp
 +++ b/src/h264rtppacketizer.cpp
-@@ -40,6 +40,10 @@
- 
- std::vector<binary> H264RtpPacketizer::fragment(const byte *data, size_t size) {
+@@ -42,6 +42,10 @@
  	return nal_fragments::h264(data, size, mSeparator, mMaxFragmentSize);
-+}
-+
+ }
+ 
 +size_t H264RtpPacketizer::fragmentInto(const byte *data, size_t size, std::vector<binary> &out) {
 +	return nal_fragments::h264_into(data, size, mSeparator, mMaxFragmentSize, out);
- }
- 
- std::vector<NalUnit> H264RtpPacketizer::splitFrame(const binary &frame) {
---- a/src/h265rtppacketizer.cpp
-+++ b/src/h265rtppacketizer.cpp
-@@ -40,6 +40,10 @@
- 
- std::vector<binary> H265RtpPacketizer::fragment(const byte *data, size_t size) {
- 	return nal_fragments::h265(data, size, mSeparator, mMaxFragmentSize);
 +}
 +
-+size_t H265RtpPacketizer::fragmentInto(const byte *data, size_t size, std::vector<binary> &out) {
-+	return nal_fragments::h265_into(data, size, mSeparator, mMaxFragmentSize, out);
+ std::vector<NalUnit> H264RtpPacketizer::splitFrame(const binary &frame) {
+ 	std::vector<NalUnit> nalus;
+ 	if (mSeparator == Separator::Length) {
+--- a/src/h265rtppacketizer.cpp
++++ b/src/h265rtppacketizer.cpp
+@@ -42,6 +42,10 @@
+ 	return nal_fragments::h265(data, size, mSeparator, mMaxFragmentSize);
  }
  
++size_t H265RtpPacketizer::fragmentInto(const byte *data, size_t size, std::vector<binary> &out) {
++	return nal_fragments::h265_into(data, size, mSeparator, mMaxFragmentSize, out);
++}
++
  std::vector<H265NalUnit> H265RtpPacketizer::splitFrame(const binary &frame) {
+ 	std::vector<H265NalUnit> nalus;
+ 	if (mSeparator == NalUnit::Separator::Length) {
 --- a/src/impl/dtlssrtptransport.hpp
 +++ b/src/impl/dtlssrtptransport.hpp
 @@ -63,6 +63,12 @@
@@ -294,27 +294,24 @@ that is still held elsewhere is replaced), the fragments until they are packetiz
 -			data.push_back(copy->data());
 -			sizes.push_back(size);
 -			rtp.push_back(std::move(copy));
--		}
--		if (!rtp.empty()) {
--			if (!mProtector->protect(data.data(), sizes.data(), rtp.size()))
 +			copy->reliability = m->reliability;
 +			mBatchData[n] = copy->data();
 +			mBatchSizes[n] = size;
 +			++n;
-+		}
+ 		}
+-		if (!rtp.empty()) {
+-			if (!mProtector->protect(data.data(), sizes.data(), rtp.size()))
 +		if (n) {
 +			if (!mProtector->protect(mBatchData.data(), mBatchSizes.data(), n))
  				throw std::runtime_error("SRTP frame protect error");
 -			for (size_t i = 0; i < rtp.size(); ++i)
 -				rtp[i]->resize(sizes[i]);
--		}
--	}
--	if (!rtp.empty())
--		ret = Transport::outgoingBatch(rtp); // bypass DTLS DSCP marking
 +			for (size_t i = 0; i < n; ++i)
 +				mBatchPool[i]->resize(mBatchSizes[i]);
-+		}
-+	}
+ 		}
+ 	}
+-	if (!rtp.empty())
+-		ret = Transport::outgoingBatch(rtp); // bypass DTLS DSCP marking
 +	if (n) {
 +		mBatch.assign(mBatchPool.begin(), mBatchPool.begin() + n);
 +		ret = Transport::outgoingBatch(mBatch); // bypass DTLS DSCP marking

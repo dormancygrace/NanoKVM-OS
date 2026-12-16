@@ -1,0 +1,42 @@
+{
+  "component": "libdatachannel",
+  "current": "6c50b6d88fd691957f1d7df0d80875e9cd57606b",
+  "candidate": "v0.25.0 (af4d275e6a61)",
+  "candidate_key": "v0.25.0 (af4d275e6a61)",
+  "status": "reviewed",
+  "upstream": "https://github.com/paullouisageneau/libdatachannel/releases/tag/v0.25.0",
+  "source_path": "platform/sources.lock",
+  "strategy": "git-pin",
+  "evidence": {
+    "commit": "af4d275e6a61ba3da7ed83dec8d2edb63f51a2bc",
+    "objects": {
+      ".": "eb131b90e039fa686f59030ec5aa26eae5c676b7"
+    },
+    "submodules": {
+      "libjuice": {
+        "previous": "4fa015bb029c254443e01f1ead24360df40ceb2e",
+        "commit": "9924b454794e00237192c799b7d07d9c7b00af2e",
+        "tree": "130afece440a04b26ca74db677e90893f9ac46f7"
+      },
+      "libsrtp": {
+        "previous": "24b3bf8f19b6f5ab4cd2bcceb4f4064efca86fd5",
+        "commit": "d33b8ffb1491a0b4b58a206889f09800cf7310ab",
+        "tree": "c6fa55cf766ebeef323a0539dd20508d37a95106"
+      },
+      "usrsctp": {
+        "previous": "6a768c4618ca2442cfda21064075f84ff94c1863",
+        "commit": "6a768c4618ca2442cfda21064075f84ff94c1863",
+        "tree": "b854f3b6981d8178eb4c03c6917dd4c4bf6987aa"
+      },
+      "plog": {
+        "previous": "94899e0b926ac1b0f4750bfbd495167b4a6ae9ef",
+        "commit": "94899e0b926ac1b0f4750bfbd495167b4a6ae9ef",
+        "tree": "efd55db485576861edede33a8ed2adfc019fe5d7"
+      }
+    }
+  },
+  "upstream_commit": "af4d275e6a61ba3da7ed83dec8d2edb63f51a2bc",
+  "pin_files_updated": [
+    "platform/sources.lock"
+  ]
+}

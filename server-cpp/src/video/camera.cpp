@@ -1,6 +1,7 @@
 #include "video/camera.hpp"
 
 #include "video/camera_vendor.hpp"
+#include "video/h264_profile.hpp"
 #include "video/mjpeg.hpp"
 #include "video/parameter_sets.hpp"
 
@@ -209,53 +210,6 @@ std::vector<std::uint32_t> stepwise_rates(const v4l2_frmivalenum &fi)
 		out.push_back(static_cast<std::uint32_t>(fps));
 	}
 	return out;
-}
-
-// The H.264 sub-profile a profile-level-id names (RFC 6184, 8.1, Table 5: profile_idc and the constraint bits of
-// profile-iop); none for a profile outside the table.
-enum class H264Profile { none, constrained_baseline, baseline, main, extended, high, constrained_high };
-
-struct ProfileLevel {
-	H264Profile profile = H264Profile::none;
-	unsigned level = 0;  // level_idc times two, so that level 1b (between 1 and 1.1) has a place: 21
-
-	bool accepts(ProfileLevel stream) const
-	{
-		return profile != H264Profile::none && profile == stream.profile && level >= stream.level;
-	}
-};
-
-ProfileLevel profile_level(std::string_view hex)
-{
-	if (hex.size() < 6) return {};
-	unsigned v = 0;
-	for (int i = 0; i < 6; i++) {
-		char c = static_cast<char>(std::tolower(static_cast<unsigned char>(hex[i])));
-		int d = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
-		if (d < 0) return {};
-		v = v << 4 | unsigned(d);
-	}
-	unsigned idc = v >> 16, iop = v >> 8 & 0xff;
-	// A pattern of profile-iop, most significant bit first: 1 and 0 must match, x is either.
-	auto is = [&](unsigned want, const char *pattern) {
-		if (idc != want) return false;
-		for (int b = 0; b < 8; b++) {
-			bool bit = iop >> (7 - b) & 1;
-			if ((pattern[b] == '1' && !bit) || (pattern[b] == '0' && bit)) return false;
-		}
-		return true;
-	};
-	H264Profile p = H264Profile::none;
-	if (is(0x42, "x1xx0000") || is(0x4d, "1xxx0000") || is(0x58, "11xx0000")) p = H264Profile::constrained_baseline;
-	else if (is(0x42, "x0xx0000") || is(0x58, "10xx0000")) p = H264Profile::baseline;
-	else if (is(0x4d, "0x0x0000")) p = H264Profile::main;
-	else if (is(0x58, "00xx0000")) p = H264Profile::extended;
-	else if (is(0x64, "00000000")) p = H264Profile::high;
-	else if (is(0x64, "00001100")) p = H264Profile::constrained_high;
-	// Level 1b: level_idc 11 with constraint_set3 in the Baseline, Main and Extended profiles, level_idc 9 in others.
-	unsigned level = v & 0xff;
-	bool one_b = level == 9 || (level == 11 && (iop & 0x10) && (idc == 0x42 || idc == 0x4d || idc == 0x58));
-	return {p, one_b ? 21 : level * 2};
 }
 
 // The picture sizes of a pixel format (UVC sizes are discrete), largest first.

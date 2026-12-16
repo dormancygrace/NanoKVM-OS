@@ -463,22 +463,27 @@ void kvm_update_stream_qlty(void)
 	uint8_t RW_Data[10];
 	uint16_t tmp16;
 
-	// QLTY
-	fp = fopen("/kvmapp/kvm/qlty", "r");
-	// Absent until S95nanokvm writes the default: keep the last value.
-	if (fp == NULL) return;
+	// The MJPEG quality (qlty), or the H.26x bit rate in kbit/s (bitrate): 0, as no file, is Auto, up to the highest.
+	bool mjpeg = kvm_sys_state.type == KVM_TYPE_MJPG;
+	fp = fopen(mjpeg ? "/kvmapp/kvm/qlty" : "/kvmapp/kvm/bitrate", "r");
+	if (fp == NULL) {
+		// qlty is absent until S95nanokvm writes the default: keep the last value.
+		if (!mjpeg) kvm_sys_state.qlty = 4;
+		return;
+	}
 	file_size = fread(RW_Data, sizeof(char), sizeof(RW_Data) - 1, fp);
 	fclose(fp);
 	RW_Data[file_size] = 0;
 	tmp16 = atoi((char*)RW_Data);
-	if(kvm_sys_state.type == KVM_TYPE_MJPG){
+	if(mjpeg){
 		if(tmp16 < 60) 						 	kvm_sys_state.qlty = 1;
 		else if(tmp16 >= 60 && tmp16 < 75) 	 	kvm_sys_state.qlty = 2;
 		else if(tmp16 >= 75 && tmp16 < 90) 	 	kvm_sys_state.qlty = 3;
 		else if(tmp16 >= 90 && tmp16 <= 100) 	kvm_sys_state.qlty = 4;
 		else 									kvm_sys_state.qlty = 4;
 	} else {
-		if(tmp16 < 1500) 						kvm_sys_state.qlty = 1;
+		if(tmp16 == 0) 							kvm_sys_state.qlty = 4;
+		else if(tmp16 < 1500) 					kvm_sys_state.qlty = 1;
 		else if(tmp16 >= 1500 && tmp16 < 2500) 	kvm_sys_state.qlty = 2;
 		else if(tmp16 >= 2500 && tmp16 < 3500) 	kvm_sys_state.qlty = 3;
 		else if(tmp16 >= 3500 && tmp16 <= 5000) kvm_sys_state.qlty = 4;

@@ -4,6 +4,7 @@ import { FilmIcon, GaugeIcon, MonitorIcon, RadioTowerIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import {
+  BITRATE_AUTO,
   BITRATE_CHOICES,
   DEFAULT_ASPECT,
   draftIssues,
@@ -183,14 +184,18 @@ export const QuickVideo = ({ open }: { open: boolean }) => {
         label: `${quality}%`,
         pick: () => void apply({ ...saved, quality })
       }))
-    : BITRATE_CHOICES.map((bitRate) => ({
+    : [BITRATE_AUTO, ...BITRATE_CHOICES].map((bitRate) => ({
         key: `b${bitRate}`,
         checked: saved.bitRate === bitRate,
         disabled: busy,
-        label: mbps(bitRate),
+        label: bitRate === BITRATE_AUTO ? t('videoSettings.bitrateAuto') : mbps(bitRate),
         pick: () => void apply({ ...saved, bitRate })
       }));
-  const bitrateValue = mjpeg ? `${saved.quality}%` : mbps(saved.bitRate);
+  const bitrateValue = mjpeg
+    ? `${saved.quality}%`
+    : saved.bitRate === BITRATE_AUTO
+      ? t('videoSettings.bitrateAuto')
+      : mbps(saved.bitRate);
 
   // Codec: either one where the current picture, transport and browser take
   // it; an unavailable one says why.

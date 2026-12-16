@@ -40,7 +40,7 @@ const char *const settings_text = R"(
  etc/kvm/wifi.ap.hidden etc/kvm/wifi.ap.subnet etc/kvm/wifi.ap.internet etc/kvm/wifi.ap.dns
  etc/kvm/usb-before-rustdesk.json
  etc/kvm/zeroclaw.json etc/kvm/pwd
- kvmapp/kvm/fps kvmapp/kvm/qlty kvmapp/kvm/res kvmapp/kvm/type
+ kvmapp/kvm/fps kvmapp/kvm/qlty kvmapp/kvm/bitrate kvmapp/kvm/res kvmapp/kvm/type
  kvmapp/kvm/transport kvmapp/kvm/mjpeg_chroma kvmapp/kvm/ap.pass
  boot/hostname.prefix boot/eth.mac boot/eth.disabled boot/eth.nodhcp boot/eth.vlan boot/eth.link boot/hostname
  boot/wifi.ssid boot/wifi.pass boot/wifi.disabled boot/resolv.conf

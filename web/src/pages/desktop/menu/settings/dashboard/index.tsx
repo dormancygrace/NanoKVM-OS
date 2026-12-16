@@ -89,6 +89,7 @@ type Video = {
   measuredFps: number;
   effectiveFps: number;
   bitRate: number;
+  bitRateAuto?: boolean;
   quality: number;
 };
 type Profile = {
@@ -565,7 +566,9 @@ export const Dashboard = ({
                 video
                   ? mode === 'mjpeg'
                     ? `${video.quality}%`
-                    : t('videoSettings.mbps', { value: video.bitRate / 1000 })
+                    : video.bitRateAuto
+                      ? t('videoSettings.bitrateAuto')
+                      : t('videoSettings.mbps', { value: video.bitRate / 1000 })
                   : '—'
               )}
               {line(t('dashboard.sessions'), sessions)}

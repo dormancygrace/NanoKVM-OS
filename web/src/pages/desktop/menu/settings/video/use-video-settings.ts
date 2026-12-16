@@ -9,6 +9,7 @@ import { getEncoderCodec, isEncoderCodecSupported } from '@/lib/encoder';
 import * as storage from '@/lib/localstorage';
 import { identityKey } from '@/lib/monitor-identity';
 import {
+  BITRATE_AUTO,
   videoPath,
   type BrowserSupport,
   type DirectCapture,
@@ -46,7 +47,7 @@ function savedDraft(status: ScreenStatus, caps: VideoCapabilities, mode: string)
     fps: status.fps,
     transport: transportOf(mode),
     codec: getEncoderCodec(),
-    bitRate: status.bitRate,
+    bitRate: status.bitRateAuto ? BITRATE_AUTO : status.bitRate,
     quality: status.quality,
     mjpegChroma: status.mjpegChroma === 422 ? 422 : 420,
     hevcDirect:

@@ -62,6 +62,7 @@ const char *screen_file(const std::string &type)
 	if (type == "fps") return "/kvmapp/kvm/fps";
 	if (type == "mjpeg_chroma") return "/kvmapp/kvm/mjpeg_chroma";
 	if (type == "quality") return "/kvmapp/kvm/qlty";
+	if (type == "bitrate") return "/kvmapp/kvm/bitrate";
 	if (type == "resolution") return "/kvmapp/kvm/res";
 	if (type == "hevc_direct") return hevc_direct_file;
 	return nullptr;
@@ -217,6 +218,8 @@ std::optional<Failure> validate(const Setting &s, const VideoSettingsReq *batch,
 		}
 	} else if (s.type == "quality") {
 		if (s.value < 1 || s.value > max_quality) return Failure{-1, "quality must be 1-100, or a bitrate up to 20000 kbit/s"};
+	} else if (s.type == "bitrate") {
+		if (s.value != 0 && (s.value <= 100 || s.value > max_quality)) return Failure{-1, "bitrate must be 0 (Auto) or 101-20000 kbit/s"};
 	} else {
 		return Failure{-1, "unknown screen setting"};
 	}
@@ -233,8 +236,12 @@ void apply_monitor(monitor::Settings settings, std::function<void(std::optional<
 
 // Applies one validated setting; done gets the failure or the response data of the single-setting route ("" for
 // none).
-void apply(const Setting &s, Done done)
+void apply(const Setting &given, Done done)
 {
+	// The H.26x bit rate has a file of its own: "quality" above 100 is the earlier way to give it, and the MJPEG
+	// quality in qlty stays what it was.
+	Setting s = given;
+	if (s.type == "quality" && s.value > 100) s.type = "bitrate";
 	if (s.type == "mjpeg_chroma") {
 		std::uint16_t previous = screen().mjpeg_chroma;
 		vision::set_mjpeg_chroma(static_cast<std::uint16_t>(s.value), [s, previous, done](int result) {
@@ -389,8 +396,8 @@ void add_setter_routes(http::Router &router)
 		auto r = std::make_shared<VideoSettingsReq>();
 		if (glz::read<glz::opts{.error_on_unknown_keys = false}>(*r, req.body)) return api::err(res, -1, "invalid arguments");
 		if (r->quality && (*r->quality < 1 || *r->quality > 100)) return api::err(res, -1, "MJPEG quality must be 1-100");
-		if (r->bitRate && (*r->bitRate <= 100 || *r->bitRate > max_quality))
-			return api::err(res, -1, "bitrate must be 101-20000 kbit/s");
+		if (r->bitRate && *r->bitRate != 0 && (*r->bitRate <= 100 || *r->bitRate > max_quality))
+			return api::err(res, -1, "bitrate must be 0 (Auto) or 101-20000 kbit/s");
 		if (r->transport && !valid_transport(*r->transport)) return api::err(res, -1, "transport must be direct, webrtc or mjpeg");
 		if (auto f = validate_identity(*r)) return api::err(res, f->code, f->msg);
 		auto list = std::make_shared<std::vector<Setting>>();
@@ -399,7 +406,7 @@ void add_setter_routes(http::Router &router)
 		};
 		add("type", r->type);
 		add("quality", r->quality);
-		add("quality", r->bitRate);
+		add("bitrate", r->bitRate);
 		add("mjpeg_chroma", r->mjpegChroma);
 		add("hevc_direct", r->hevcDirect);
 		add("resolution", r->height);

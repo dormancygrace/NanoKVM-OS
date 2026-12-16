@@ -31,7 +31,7 @@ tree=$out/tree
 mkdir -p "$tree"
 ln -sfn "$src" "$tree/src"
 ln -sfn "$here" "$tree/server-cpp"
-ln -sfn "$(realpath "$here/../support/additional/kvm/include")" "$tree/kvm-include"
+ln -sfn "$(realpath "$here/../soc/sg2002/support/additional/kvm/include")" "$tree/kvm-include"
 ln -sfn "$(realpath "$OPENSSL")" "$tree/openssl"
 ln -sfn "$(realpath "$ZLIB")" "$tree/zlib"
 ln -sfn "$(realpath "$NATIVE")" "$tree/native"

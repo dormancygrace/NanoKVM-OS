@@ -1332,6 +1332,35 @@ static CVI_S32 _mmf_ini_size(SAMPLE_INI_CFG_S *ini, SIZE_S *size)
 
 static void _mmf_vb_reset_stale(void);
 
+/*
+ * VPSS groups left by a process that ended without deinit (killed, aborted).
+ * The driver keeps them over the close: created, started, their channels
+ * enabled and the channels' output queues holding VB blocks. Destroying and
+ * recreating the group (_mmf_vpss_init_new) leaves those queues, and once
+ * the dead process's VB reference is released (_mmf_vb_reset_stale) their
+ * blocks are freed memory: the first SetChnAttr then faults in the kernel
+ * (_release_vpss_doneq). So, while that process's VB pools still exist,
+ * disable its channels, which returns the queued blocks, then stop and
+ * destroy its groups. VB inited in a process that has not inited it is the
+ * sign of such an end; after an orderly exit nothing is asked of the driver.
+ */
+static void _mmf_vpss_release_stale(void)
+{
+	if (CVI_VB_IsInited() == CVI_FALSE) return;
+	// The capture's group with its two outputs and the picture channel, and
+	// the camera's group with its one output.
+	const struct { VPSS_GRP grp; int channels; } left[] = {{0, MMF_PICTURE_CHN + 1}, {MMF_CAM_GRP, 1}};
+	for (const auto &g : left) {
+		VPSS_GRP_ATTR_S attr;
+		if (CVI_VPSS_GetGrpAttr(g.grp, &attr) != CVI_SUCCESS) continue; // not left behind
+		for (int ch = 0; ch < g.channels; ++ch) CVI_VPSS_DisableChn(g.grp, ch);
+		CVI_VPSS_StopGrp(g.grp);
+		CVI_VPSS_DestroyGrp(g.grp);
+		fprintf(stderr, "[kvm_mmf] released VPSS group %d left by a process that ended\n", (int)g.grp);
+		fflush(stderr);
+	}
+}
+
 // SYS and VB for the first of their users; nothing when they are up.
 static CVI_S32 _mmf_sys_up(SIZE_S size)
 {
@@ -1339,10 +1368,11 @@ static CVI_S32 _mmf_sys_up(SIZE_S size)
 	/*
 	 * SYS/VB state left by a previous process. SAMPLE_COMM_SYS_Init repeats
 	 * these two exits; the explicit call is kept as the documented reset.
-	 * VENC and VPSS need no sweep here: a new process has no VENC device
-	 * open, so the vendor calls would not reach the driver, and VPSS group 0
-	 * is recreated by _mmf_vpss_init_new.
+	 * VENC needs no sweep here: a new process has no VENC device open, so
+	 * the vendor calls would not reach the driver. VPSS does, and before
+	 * the VB reset: its queues hold blocks of the pools that reset frees.
 	 */
+	_mmf_vpss_release_stale();
 	SAMPLE_COMM_SYS_Exit();
 	_mmf_vb_reset_stale();
 	// Use the SYS/VB lifecycle APIs; debug dumps do not prove buffer ownership.

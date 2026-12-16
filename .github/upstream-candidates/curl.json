@@ -1,0 +1,18 @@
+{
+  "component": "curl",
+  "current": "8.23.0",
+  "candidate": "8.24.0",
+  "candidate_key": "8.24.0",
+  "status": "reviewed",
+  "upstream": "https://curl.se/download/",
+  "source_path": "platform/sources.lock",
+  "strategy": "archive-pin",
+  "evidence": {
+    "archive": "https://curl.se/download/curl-8.24.0.tar.xz",
+    "sha256": "fc2186817a3966cc99567da5d7284bcd5ed0538d654a634f666ebeeeebe4b174",
+    "runtime": "Alpine 3.25 riscv64 libcurl 8.24.0-r0 exports all 19 curl symbols referenced by the patched Transmission 4.1.5 library."
+  },
+  "pin_files_updated": [
+    "platform/sources.lock"
+  ]
+}

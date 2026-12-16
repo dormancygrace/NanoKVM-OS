@@ -37,7 +37,7 @@ plog       https://github.com/SergiusTheBest/plog.git        94899e0b926ac1b0f47
 libjpeg-turbo https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.2.1/libjpeg-turbo-3.2.1.tar.gz c27ad72a68da151177929aa969ae773a2da5ac2af9ce946079314fdac8cece7f
 libspng    https://github.com/randy408/libspng/archive/refs/tags/v0.7.4.tar.gz 47ec02be6c0a6323044600a9221b049f63e1953faf816903e7383d4dc4234487
 # Build-time curl headers and link library. The image uses Alpine libcurl with nanokvm-openssl.
-curl       https://curl.se/download/curl-8.23.0.tar.xz        8dadd7d2536a314f982ad05a651b713f426bf7d02cc2c76cffb9796f2218e6c5
+curl       https://curl.se/download/curl-8.24.0.tar.xz        fc2186817a3966cc99567da5d7284bcd5ed0538d654a634f666ebeeeebe4b174
 # Image downloads by BitTorrent (nkos-torrent): Transmission's release archive, with its bundled libraries.
 transmission https://github.com/transmission/transmission/releases/download/4.1.5/transmission-4.1.5.tar.xz 187b86e72850fad36d0cc29ec8a7e7983668c497c674c09247be881efe386105
 # RTSP server: live555 (live.com keeps only the latest archive; VideoLAN's contrib mirror keeps each release).

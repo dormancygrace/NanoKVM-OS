@@ -22,7 +22,7 @@ for f in usr/bin/openssl usr/lib/{libcrypto.so.3,libssl.so.3,engines-3/*.so,ossl
 done
 mkdir -p "$dest/etc/ssl" "$dest/usr/share/licenses/nanokvm-openssl3" "$dest/usr/share/nanokvm/openssl"
 cp etc/ssl/{openssl,ct_log_list}.cnf "$dest/etc/ssl/"
-cp "$B/openssl-3.5.10/LICENSE.txt" "$repo/firmware/cpu/go-crypto-c906/"{LICENSE,CRYPTOGAMS-LICENSE} "$dest/usr/share/licenses/nanokvm-openssl3/"
+cp "$B/openssl-3.5.10/LICENSE.txt" "$repo/soc/sg2002/cpu/go-crypto-c906/"{LICENSE,CRYPTOGAMS-LICENSE} "$dest/usr/share/licenses/nanokvm-openssl3/"
 "$K/bin/clang" --version >"$dest/usr/share/nanokvm/openssl/compiler.txt"
 mapfile -t options <"$B/openssl-config"
 python3 "$D/tls_metadata.py" "$repo" "$dest/usr/share/nanokvm/openssl" "$K/bin/clang" "${options[@]}"

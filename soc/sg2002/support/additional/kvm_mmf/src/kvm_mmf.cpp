@@ -152,7 +152,7 @@ static constexpr uint64_t venc_pending_limit_ms = 3000;
  * use is near 100 % in normal operation and says nothing about a fault. A
  * shortage shows as failed allocations instead: a VPSS pool that cannot be
  * created or an encoder without its buffers (CVI_ERR_VENC_NOBUF from
- * SendFrame, see platform/modules/osdrv/0004). It is logged once; a gap of
+ * SendFrame, see soc/sg2002/modules/osdrv/0004). It is logged once; a gap of
  * 2 s without failures, or one encoded frame, ends it. The capture owner
  * serializes all callers.
  */

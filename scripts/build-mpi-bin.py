@@ -58,7 +58,7 @@ for name, variable, options in sources:
     license_file = 'COPYING' if name == 'json_c' else 'LICENSE'
     shutil.copy2(source / license_file, license_dir / license_file)
 
-compat = repo / 'firmware/mpi/compat'
+compat = repo / 'soc/sg2002/mpi/compat'
 common = ['CROSS_COMPILE=' + cross, 'CHIP_ARCH=CV181X', 'ISP_SRC_RELEASE=0',
     'OSDRV_PATH=' + str(Path(os.environ['NANOKVM_OSDRV_SOURCE']).resolve()),
     'KERNEL_PATH=' + str(Path(os.environ['NANOKVM_KERNEL_SOURCE']).resolve()),

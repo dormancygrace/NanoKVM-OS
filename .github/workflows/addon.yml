@@ -26,8 +26,8 @@ on:
       - scripts/next-addon-revision.py
       - addons/host-sensors/**
       - addons/model-*/**
-      - tpu/models/**
-      - tpu/helpers/cvimodel-dmabuf.c
+      - soc/sg2002/tpu/models/**
+      - soc/sg2002/tpu/helpers/cvimodel-dmabuf.c
       - platform/sources.lock
       - LICENSE
 
@@ -132,7 +132,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/tpu-pip
-          key: tpu-pip-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tpu/models/convert.sh', 'tpu/models/requirements*.txt', 'tpu/models/converter-image') }}
+          key: tpu-pip-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('soc/sg2002/tpu/models/convert.sh', 'soc/sg2002/tpu/models/requirements*.txt', 'soc/sg2002/tpu/models/converter-image') }}
 
       - name: Convert models
         if: steps.kind.outputs.parts != ''
@@ -142,8 +142,8 @@ jobs:
         run: |
           set -euo pipefail
           # shellcheck disable=SC2086 # one argument per part
-          tpu/models/convert.sh "$RUNNER_TEMP/models" $PARTS
-          tpu/models/stage.sh "$RUNNER_TEMP/models" "$RUNNER_TEMP/staged"
+          soc/sg2002/tpu/models/convert.sh "$RUNNER_TEMP/models" $PARTS
+          soc/sg2002/tpu/models/stage.sh "$RUNNER_TEMP/models" "$RUNNER_TEMP/staged"
           (cd "$RUNNER_TEMP/staged" && find . -type f | sort | xargs sha256sum)
 
       # A program for the managed computer (Windows), built here with the

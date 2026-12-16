@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build a NanoKVM add-on APK from its recipe, addons/NAME/addon.json.
 
-The add-on is TPU models: files of a directory that tpu/models/convert.sh
+The add-on is TPU models: files of a directory that soc/sg2002/tpu/models/convert.sh
 and stage.sh made, installed below MODELS_PREFIX, or a .NET program for the
 managed computer (Windows), which the NanoKVM only serves. Its files and
 lifecycle scripts go with it, packed by apk-tools 3 mkpkg. It has
@@ -31,7 +31,7 @@ KINDS = ('models', 'dotnet')
 # package nanokvm-tpu read them there.
 MODELS_PREFIX = '/usr/lib/nanokvm-tpu/models'
 # Inputs recorded with the converted models.
-MODEL_TOOLS = ROOT / 'tpu/models'
+MODEL_TOOLS = ROOT / 'soc/sg2002/tpu/models'
 
 
 def recipe(name, addons=ADDONS):
@@ -139,7 +139,7 @@ def converter():
 
 
 def convert_parts(r):
-    """The parts of tpu/models/convert.sh the recipe's models come from."""
+    """The parts of soc/sg2002/tpu/models/convert.sh the recipe's models come from."""
     parts = set()
     for path in r.get('models', []):
         if path == 'ocr-det.cvimodel':
@@ -212,7 +212,7 @@ def main():
     parser.add_argument('--pawnio', type=Path,
                         help='a PawnIO_setup.exe to use instead of downloading the latest release (a dotnet add-on)')
     parser.add_argument('--models', type=Path,
-                        help='the staged models, OUTPUT/usr/lib/nanokvm-tpu/models of tpu/models/stage.sh (a model add-on)')
+                        help='the staged models, OUTPUT/usr/lib/nanokvm-tpu/models of soc/sg2002/tpu/models/stage.sh (a model add-on)')
     parser.add_argument('--apk', type=Path, help='host apk-tools 3 with mkpkg')
     parser.add_argument('--output', type=Path)
     parser.add_argument('--revision', type=int, default=0)

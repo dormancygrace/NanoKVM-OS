@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-check = runpy.run_path(str(ROOT / 'platform/llvm/check-warnings.py'))['check']
+check = runpy.run_path(str(ROOT / 'soc/sg2002/llvm/check-warnings.py'))['check']
 
 
 class Diagnostics(unittest.TestCase):

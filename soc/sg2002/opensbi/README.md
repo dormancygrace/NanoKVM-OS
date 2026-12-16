@@ -1,6 +1,6 @@
 # SG2002 OpenSBI
 
-The platform builds upstream [OpenSBI v1.9](https://github.com/riscv-software-src/opensbi/releases/tag/v1.9), commit `cbf9f6734dd85a982c63e3cb5db7ffe09da839ca`, released 2026-07-01. The source/tree pins are in `../sources.lock`. This replaces the vendor 0.9 MONITOR in the generated FIP.
+The platform builds upstream [OpenSBI v1.9](https://github.com/riscv-software-src/opensbi/releases/tag/v1.9), commit `cbf9f6734dd85a982c63e3cb5db7ffe09da839ca`, released 2026-07-01. The source/tree pins are in `../../../platform/sources.lock`. This replaces the vendor 0.9 MONITOR in the generated FIP.
 
 ## Build and memory contract
 
@@ -20,7 +20,7 @@ The generic platform uses `-Os` (patch `0003`), no LTO, no RVV 1.0 code (`CC_SUP
 
 The ELF manifest enforces the two PMP extents. Default upstream separates RX and RW firmware domains and denies S/U access to both. U-Boot copies these no-map reservations into the Linux DT. Its exact-address/size deduplication keeps the existing 128 KiB board reservation and adds the 64 KiB RW reservation. Do not replace the static Linux node with one overlapping 192/512 KiB node. The SD partition layout can remain unchanged.
 
-The M-mode DT has no static `reserved-memory` children. The FIP carries no BLCP/BLCP_2ND image (both sizes are zero), so the FSBL leaves the small core stopped (`No C906L image.`). Linux starts it later through `nanokvm_c906l`, with dynamically allocated memory for the [Opus encoder](../../docs/ACCELERATORS.md#small-core). There is no fixed 2 MiB small-core reservation at `0x8d000000`; the Linux board DT reserves only the first 128 KiB there for [crash logs](../../docs/LOGS.md). `scripts/nanokvm-fip.py` rejects a FIP that carries a BLCP_2ND image, because it would run before Linux allocates its memory and could overwrite that region. No OpenSBI or U-Boot code refers to `0x8d000000`.
+The M-mode DT has no static `reserved-memory` children. The FIP carries no BLCP/BLCP_2ND image (both sizes are zero), so the FSBL leaves the small core stopped (`No C906L image.`). Linux starts it later through `nanokvm_c906l`, with dynamically allocated memory for the [Opus encoder](../../../docs/ACCELERATORS.md#small-core). There is no fixed 2 MiB small-core reservation at `0x8d000000`; the Linux board DT reserves only the first 128 KiB there for [crash logs](../../../docs/LOGS.md). `scripts/nanokvm-fip.py` rejects a FIP that carries a BLCP_2ND image, because it would run before Linux allocates its memory and could overwrite that region. No OpenSBI or U-Boot code refers to `0x8d000000`.
 
 The FSBL passes `fw_dynamic_info` with U-Boot's entry and S-mode, so use FW_DYNAMIC. Its fixed FDT pointer `0x80011000` points inside a larger modern MONITOR. Patch `0001` adds optional `FW_DYNAMIC_FDT_ADDR`: the embedded DT initializes the generic platform and is relocated to the specified next-argument address. The default behavior of upstream FW_DYNAMIC remains unchanged when the option is absent.
 
@@ -33,7 +33,7 @@ The FSBL passes `fw_dynamic_info` with U-Boot's entry and S-mode, so use FW_DYNA
 | Vendor custom PMU SBI extension `0x09000001` | Use upstream SBI PMU with the SG2002 override in `platform/generic/thead/thead-generic.c`. Current mainline Linux uses standard SBI PMU. |
 | SBI 3.0 PMU event discovery | The M-mode DT explicitly maps event 1 to counter 0 (mcycle) and event 2 to counter 2 (minstret). Without this table, EVENT_GET_INFO makes Linux reject cycles/instructions despite registering the PMU. Raw events (`perf stat -e rN`, the C906 mhpmevent codes 0x1-0x2a) may use any programmable counter the hart has (the bitmap allows mhpmcounter3-17; on SG2002 eight raw events count at once, more are multiplexed); the mask is non-zero so the entry does not overlap the two fixed ones. Generic cache events are not mapped. |
 | Old CLINT binding / access width | Use mainline `thead,c900-clint`: 32-bit MMIO accesses and time CSR instead of an MMIO mtime. |
-| Timer for Linux | The C906 has no Sstc. Linux does not use SBI `set_timer`: kernel patch `0093` writes the CLINT's S-mode compare register (STIMECMP, `0x7400d000`) and the CLINT raises the supervisor timer interrupt itself. This needs CLINTEE (mxstatus bit 17), which the FSBL's `0xc0638000` sets and nothing later clears, and S-mode access to that register: OpenSBI keeps only MSWI (`0x74000000`, 16 KiB) and MTIMECMP (`0x74004000`, 32 KiB) for M-mode. The kernel tries the register at boot and logs `Timer interrupt in S-mode is available via the T-Head CLINT`; if it does not answer it warns and uses SBI `set_timer`, which OpenSBI still provides. The first store of that trial is made with a fixup, because the same kernel also runs under the vendor's OpenSBI 0.9 (the stock installer's recovery kernel, [docs/STOCK-INSTALL.md](../../docs/STOCK-INSTALL.md)), whose PMP region for the CLINT (`0x7400bff8`, 16 KiB, no S-mode access) covers the register: a refused store leaves that kernel on SBI `set_timer` with `T-Head CLINT: the firmware keeps the S-mode timer compare, using the SBI timer`. |
+| Timer for Linux | The C906 has no Sstc. Linux does not use SBI `set_timer`: kernel patch `0093` writes the CLINT's S-mode compare register (STIMECMP, `0x7400d000`) and the CLINT raises the supervisor timer interrupt itself. This needs CLINTEE (mxstatus bit 17), which the FSBL's `0xc0638000` sets and nothing later clears, and S-mode access to that register: OpenSBI keeps only MSWI (`0x74000000`, 16 KiB) and MTIMECMP (`0x74004000`, 32 KiB) for M-mode. The kernel tries the register at boot and logs `Timer interrupt in S-mode is available via the T-Head CLINT`; if it does not answer it warns and uses SBI `set_timer`, which OpenSBI still provides. The first store of that trial is made with a fixup, because the same kernel also runs under the vendor's OpenSBI 0.9 (the stock installer's recovery kernel, [docs/STOCK-INSTALL.md](../../../docs/STOCK-INSTALL.md)), whose PMP region for the CLINT (`0x7400bff8`, 16 KiB, no S-mode access) covers the register: a refused store leaves that kernel on SBI `set_timer` with `T-Head CLINT: the firmware keeps the S-mode timer compare, using the SBI timer`. |
 | PLIC | Use mainline `thead,c900-plic`, 101 sources, M/S contexts. Upstream handles T-Head delegation. |
 | Vendor `thead,reset-sample` ebreak reset | Do not carry the sample reset handler; it is not matched by the stock DT. System reset is advertised only if an upstream backend supports it. Linux/U-Boot have the SoC reset driver. |
 | T-Head TH1520 TLB erratum | Retain upstream's model-specific selection; do not apply an unrelated workaround to SG2002. |
@@ -57,7 +57,7 @@ C906 events (L1 I/D-cache accesses and misses, fetch stalls) in counting
 mode. Not covered: PMU overflow sampling, multicore IPI/RFENCE and vector
 context switching.
 
-Loading a FIP into RAM through the ROM UART loader, and the SD pad setup it needs, are described in [docs/BOOT.md](../../docs/BOOT.md#testing-a-fip-without-writing-it).
+Loading a FIP into RAM through the ROM UART loader, and the SD pad setup it needs, are described in [docs/BOOT.md](../../../docs/BOOT.md#testing-a-fip-without-writing-it).
 
 ## Known limitations
 
@@ -80,7 +80,7 @@ Loading a FIP into RAM through the ROM UART loader, and the SD pad setup it need
 The `nanokvm-bootloader` package replaces `/boot/fip.bin`; the new FIP
 takes effect at the next boot. How the ROM behaves with a missing or damaged `fip.bin`, how to
 replace it and how to recover without a card reader are in
-[docs/BOOT.md](../../docs/BOOT.md).
+[docs/BOOT.md](../../../docs/BOOT.md).
 
 A FIP whose FSBL or OpenSBI clears CLINTEE, or closes `0x7400d000` to S-mode, puts Linux back on SBI `set_timer` (three M-mode entries for each timer event): check the kernel's timer line after such a change.
 

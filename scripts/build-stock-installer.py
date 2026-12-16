@@ -136,7 +136,7 @@ def build(build_root, output, version):
     version = version.removeprefix('v')
     if not VERSION.fullmatch(version):
         raise ValueError('expected X.Y.Z or X.Y.Z-beta.N')
-    source = REPO / 'firmware/stock-install'
+    source = REPO / 'soc/sg2002/stock-install'
     images = build_root / 'images'
     if (build_root / '.llvm-build').is_file():
         host = Path('/usr/bin')
@@ -294,7 +294,7 @@ exec /kvmapp/system/init.d/S95nanokvm restart
         # or Zstd configuration. Linux itself unpacks the LZ4 initramfs.
         compress(images / 'Image', work / 'Image.gz')
         recovery_dtb(images / 'dtb/detect.dtb', work / 'board.dtb', tools['fdtget'], tools['fdtput'])
-        its = recovery_its((REPO / 'platform/boot/boot.its').read_text())
+        its = recovery_its((REPO / 'soc/sg2002/boot/boot.its').read_text())
         (work / 'boot.its').write_text(its)
         run(mkimage, '-f', 'boot.its', 'recovery.sd', cwd=work,
             env={**os.environ, 'SOURCE_DATE_EPOCH': '0'}, stdout=subprocess.DEVNULL)

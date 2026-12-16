@@ -15,7 +15,7 @@ import subprocess
 import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
-PROFILE_FILE = ROOT / 'platform/cpu-profile.json'
+PROFILE_FILE = ROOT / 'soc/sg2002/cpu-profile.json'
 PROFILE = json.loads(PROFILE_FILE.read_text())
 
 
@@ -60,7 +60,7 @@ def flags(kind='userspace'):
         # vectorization flags alone do not control inline memory operations.
         result.append('-mstringop-strategy=scalar')
         # Part of the measured layout of the hot functions
-        # (firmware/crypto/openssl-c906/README.md, "Function order").
+        # (soc/sg2002/crypto/openssl-c906/README.md, "Function order").
         result += ['-falign-functions=4', '-falign-jumps=4', '-falign-loops=4', '-falign-labels=4']
     return result
 

@@ -3,7 +3,7 @@
 source "$(dirname "$0")/env"
 case "$#:${1:-}" in
     0:|1:--payloads) ;;
-    *) echo "Usage: bash platform/llvm/build [--payloads]" >&2; exit 2 ;;
+    *) echo "Usage: bash soc/sg2002/llvm/build [--payloads]" >&2; exit 2 ;;
 esac
 [[ $B != *" "* && $B != "$W" && ! -e $B ]] || { echo 'Use a new output directory without spaces' >&2; exit 2; }
 [[ $("$T/bin/llvm-config" --version) = 23.1.7 ]]

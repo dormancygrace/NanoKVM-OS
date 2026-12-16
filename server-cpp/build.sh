@@ -89,7 +89,7 @@ case "${PGO:-use}" in
     *) echo "PGO=$PGO: use generate or none" >&2; exit 2 ;;
 esac
 log() { printf '== server: %s\n' "$*"; }
-# Libraries with a level of their own (platform/cpu-profile.json, chosen by measurement, pgo/README.md "The
+# Libraries with a level of their own (soc/sg2002/cpu-profile.json, chosen by measurement, pgo/README.md "The
 # optimization level"): libdatachannel with libjuice, libsrtp and usrsctp (webrtc_optimization, WEBRTC_CFLAGS)
 # and libjpeg-turbo (jpeg_optimization, JPEG_CFLAGS); the level goes after the server's in CFLAGS. With LTO each
 # function keeps the level of its own unit. NKOS_OPT_LWS, _LDC, _TURBO, _LIVE555, _SPNG set another level for a
@@ -169,7 +169,7 @@ curl_lib=$(find "$deps/curl.build" -name 'libcurl.so.4' | head -1)
 
 log "libtransmission (for nkos-torrent)"
 patches "$src/transmission" transmission
-# At the torrent profile's level (platform/cpu-profile.json torrent_optimization), after the server's in CFLAGS.
+# At the torrent profile's level (soc/sg2002/cpu-profile.json torrent_optimization), after the server's in CFLAGS.
 torrent_opt=$(level "${TORRENT_CFLAGS:--O3}")
 PATH=$(dirname "$CMAKE"):$PATH bash "$here/build-transmission.sh" "$src/transmission" "$deps/transmission" "$toolchain" \
     "$OPENSSL" "$src/curl/include" "$curl_lib" "$CFLAGS $torrent_opt"

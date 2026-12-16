@@ -4,9 +4,9 @@
 # SRC/ovpn; SRC/uvc: usb_f_uvc, the USB webcam function; SRC/uvcvideo: uvcvideo, the USB camera driver). Both builds lay the sources out the same way: a profile
 # names each object by its path below SRC.
 #   kmod_pgo MODE SRC PROFILE_DIR REPO
-#   MODE  use: with the recorded profiles (platform/modules/aic8800/profile/aic8800.gcda.tar.xz,
-#         platform/modules/ovpn/profile/ovpn.gcda.tar.xz, platform/modules/uvc/profile/uvc.gcda.tar.xz,
-#         platform/modules/uvcvideo/profile/uvcvideo.gcda.tar.xz; or AIC8800_PROFILE, OVPN_PROFILE, UVC_PROFILE,
+#   MODE  use: with the recorded profiles (soc/sg2002/modules/aic8800/profile/aic8800.gcda.tar.xz,
+#         soc/sg2002/modules/ovpn/profile/ovpn.gcda.tar.xz, soc/sg2002/modules/uvc/profile/uvc.gcda.tar.xz,
+#         soc/sg2002/modules/uvcvideo/profile/uvcvideo.gcda.tar.xz; or AIC8800_PROFILE, OVPN_PROFILE, UVC_PROFILE,
 #         UVCVIDEO_PROFILE), unpacked into PROFILE_DIR; a
 #         part without a profile builds as without one, byte for byte. generate: instrumented, each module publishing
 #         its counters under /proc/nkgcov-MODULE (pgo/kmod/nkgcov.c). none: nothing.
@@ -54,10 +54,10 @@ kmod_pgo() {
     for part in aic8800 ovpn uvc uvcvideo; do
         if [ "$mode" = use ]; then
             case $part in
-            aic8800) archive=${AIC8800_PROFILE:-$repo/platform/modules/aic8800/profile/aic8800.gcda.tar.xz} ;;
-            ovpn) archive=${OVPN_PROFILE:-$repo/platform/modules/ovpn/profile/ovpn.gcda.tar.xz} ;;
-            uvc) archive=${UVC_PROFILE:-$repo/platform/modules/uvc/profile/uvc.gcda.tar.xz} ;;
-            uvcvideo) archive=${UVCVIDEO_PROFILE:-$repo/platform/modules/uvcvideo/profile/uvcvideo.gcda.tar.xz} ;;
+            aic8800) archive=${AIC8800_PROFILE:-$repo/soc/sg2002/modules/aic8800/profile/aic8800.gcda.tar.xz} ;;
+            ovpn) archive=${OVPN_PROFILE:-$repo/soc/sg2002/modules/ovpn/profile/ovpn.gcda.tar.xz} ;;
+            uvc) archive=${UVC_PROFILE:-$repo/soc/sg2002/modules/uvc/profile/uvc.gcda.tar.xz} ;;
+            uvcvideo) archive=${UVCVIDEO_PROFILE:-$repo/soc/sg2002/modules/uvcvideo/profile/uvcvideo.gcda.tar.xz} ;;
             esac
             [ -f "$archive" ] || continue
             mkdir -p "$prof"

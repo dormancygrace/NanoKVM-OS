@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "license": "Apache-2.0",
   "description": "NanoKVM text recognition in Chinese and Japanese, with English (PaddleOCR PP-OCRv6)",
-  "url": "https://github.com/dormancygrace/NanoKVM-OS/blob/main/tpu/README.md",
+  "url": "https://github.com/dormancygrace/NanoKVM-OS/blob/main/soc/sg2002/tpu/README.md",
   "os": "4.0.0",
   "depends": "nanokvm-model-ocr nanokvm-tpu-abi=1",
   "models": [
@@ -13,7 +13,7 @@
   ],
   "files": {},
   "licenses": [
-    "tpu/models/LICENSE.PaddleOCR"
+    "soc/sg2002/tpu/models/LICENSE.PaddleOCR"
   ],
   "scripts": {}
 }

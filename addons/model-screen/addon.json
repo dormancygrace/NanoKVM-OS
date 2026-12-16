@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "license": "GPL-3.0-or-later",
   "description": "NanoKVM screen classifier for the TPU: tells a crash on the host screen for the notifications",
-  "url": "https://github.com/dormancygrace/NanoKVM-OS/blob/main/tpu/README.md",
+  "url": "https://github.com/dormancygrace/NanoKVM-OS/blob/main/soc/sg2002/tpu/README.md",
   "os": "4.0.0",
   "depends": "nanokvm-tpu-abi=1",
   "models": [

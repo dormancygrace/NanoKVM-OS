@@ -192,8 +192,8 @@ the pin instead of Git and the build date, and fixes the compiler warnings
 
 The models:
 
-    tpu/models/convert.sh MODELS [PART...]
-    tpu/models/stage.sh MODELS OUTPUT
+    soc/sg2002/tpu/models/convert.sh MODELS [PART...]
+    soc/sg2002/tpu/models/stage.sh MODELS OUTPUT
 
 `convert.sh` runs in the official `sophgo/tpuc_dev` container, so the host
 needs only Docker; a PART (`det`, `latin`, `chinese`, `cyrillic`, `screen`)

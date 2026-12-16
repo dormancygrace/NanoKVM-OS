@@ -6,7 +6,7 @@
 - the SOPHGO media libraries, the board service, the server and the web UI;
 - the [core NanoKVM APKs](../scripts/build-alpine-packages.sh), the Alpine root file system and the image.
 
-Host requirements, the steps, the outputs and how they are checked are described in [platform/README.md](../platform/README.md). Buildroot (`firmware/buildroot/configs/nanokvm_platform_defconfig`) builds only the toolchain, host tools and initramfs utilities; the installed OS and optional software are Alpine APKs.
+Host requirements, the steps, the outputs and how they are checked are described in [platform/README.md](../platform/README.md). Buildroot (`soc/sg2002/buildroot/configs/nanokvm_platform_defconfig`) builds only the toolchain, host tools and initramfs utilities; the installed OS and optional software are Alpine APKs.
 
 The root Makefile uses the same builder: `make platform PLATFORM_ARGS=-d`
 creates a local test image, and `make help` lists the component targets.
@@ -28,11 +28,11 @@ See [DEPENDENCY-UPDATES.md](DEPENDENCY-UPDATES.md) for automatic dependency PRs,
 
 ## NanoKVM CPU build policy
 
-The [LLVM release builder](../platform/llvm/README.md#kernel-profile-a)
+The [LLVM release builder](../soc/sg2002/llvm/README.md#kernel-profile-a)
 uses Clang at `-O2` with ThinLTO and IR profile A for the kernel. The
 following GCC flags and audit instructions apply to the local SDK.
 
-`platform/cpu-profile.json` defines the CPU policy for our own C/C++ components.
+`soc/sg2002/cpu-profile.json` defines the CPU policy for our own C/C++ components.
 `scripts/nanokvm_cpu_profile.py` supplies the flags to the native library, board
 service, USB audio, server and platform builders. Source-owned userspace uses
 `-O2`; kernel and modules use `-O3` without LTO. Both use C906 scheduling

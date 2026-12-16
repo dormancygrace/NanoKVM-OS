@@ -2,7 +2,7 @@
 
 This profile targets the SG2002 C906 used by NanoKVM OS. It is not a generic
 RISC-V or standard RVV 1.0 target. The ISA selections and compiler flags come
-from `platform/cpu-profile.json` through `scripts/nanokvm_cpu_profile.py`;
+from `soc/sg2002/cpu-profile.json` through `scripts/nanokvm_cpu_profile.py`;
 Linux C code excludes automatic floating-point/vector instructions.
 The original kernel Zacas/Zabha assembler support is retained for runtime-gated
 alternatives, not as a claim that C906 implements those extensions.
@@ -18,7 +18,7 @@ alternatives, not as a claim that C906 implements those extensions.
 On the SG2002, `th.vsb.v` can store the low byte of each active 32-bit
 vector element to consecutive bytes in memory while keeping SEW at 32.
 GCC 16.2 emits it for `__riscv_th_vsb_v_i32m4`. Its performance in OCR
-depends on the sampled row width. [OCR sampling measurements](../../../tpu/README.md#ocr-row-sampling)
+depends on the sampled row width. [OCR sampling measurements](../../tpu/README.md#ocr-row-sampling)
 
 The SG2002 raised `SIGILL` at the RVV 0.7.1 encodings of `vdot.vv`,
 `vdotu.vv` and `vfdot.vv` on NanoKVM PCIe. With SEW=32 and EDIV=1 the

@@ -1,7 +1,7 @@
 # Each build step runs in a fresh shell.
 set -euo pipefail
 D=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-W=$(realpath "$D/../..")
+W=$(realpath "$D/../../..")
 B=$(realpath -m "${NK_OUT:?Set NK_OUT to a new output directory}")
 DL=$(realpath "${NK_DOWNLOADS:?Set NK_DOWNLOADS to the archive cache}")
 dl=$(realpath "${NK_GIT_DOWNLOADS:?Set NK_GIT_DOWNLOADS to the verified platform downloads}")

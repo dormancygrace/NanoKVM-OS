@@ -2,7 +2,7 @@
 # NanoKVM OS counterpart of the stock S15kvmhwd. Pinmux and board reset/enable
 # ownership are in DT; do not export global GPIOs or reload i2c-gpio here.
 #
-# The board is the DT profile that first boot selected (firmware/boards). The
+# The board is the DT profile that first boot selected (soc/sg2002/boards). The
 # HDMI receiver is fixed hardware: it is probed on I2C4 once for this chip and
 # kept; `re-detect` probes it again.
 set -eu

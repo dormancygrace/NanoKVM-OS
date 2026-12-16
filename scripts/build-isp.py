@@ -2,7 +2,7 @@
 """Compile the open ISP library: its runtime and the MIPI receiver code.
 
 The LT6911 output bypasses the ISP's image processing, so the closed ISP/3A
-algorithm objects are not built or linked (platform/native/cvi_mpi/0017). Requires the same NANOKVM_* environment variables as
+algorithm objects are not built or linked (soc/sg2002/native/cvi_mpi/0017). Requires the same NANOKVM_* environment variables as
 build-mpi.sh.
 """
 from nanokvm_cpu_profile import flags as cpu_flags, record as record_cpu_profile

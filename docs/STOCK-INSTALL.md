@@ -348,6 +348,6 @@ asset bytes.
 Lint the scripts with:
 
 ```sh
-shellcheck firmware/stock-install/install.sh firmware/stock-install/init \
-  firmware/stock-install/S95nanokvm firmware/stock-install/offline-run.sh
+shellcheck soc/sg2002/stock-install/install.sh soc/sg2002/stock-install/init \
+  soc/sg2002/stock-install/S95nanokvm soc/sg2002/stock-install/offline-run.sh
 ```

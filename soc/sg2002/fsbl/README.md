@@ -1,7 +1,7 @@
 # SG2002 FSBL (BL2)
 
 The `fip` step builds BL2 from `fsbl/` of the Sipeed SDK at the `sipeed-sdk`
-commit in `../sources.lock`, with the patches of this directory, and puts it
+commit in `../../../platform/sources.lock`, with the patches of this directory, and puts it
 into `fip.bin` with the chip configuration (`plat/cv181x/chip_conf.py`) and
 DDR parameter block (`test/cv181x/ddr_param.bin`) of the same tree, as the
 SDK's `make_helpers/fip.mk` does. This BL2 loads and CRC-checks the DDR

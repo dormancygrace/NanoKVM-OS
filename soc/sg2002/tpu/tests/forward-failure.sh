@@ -2,7 +2,7 @@
 # On a NanoKVM with the Latin OCR models: a failed TPU run must fail the read
 # (exit status 1, no summary line), not report a screen without text.
 #   forward-failure.sh HELPER PICTURE   (PICTURE: "P W H\n" + B, G, R planes)
-# HELPER is nanokvm-ocr built with forward-failure.c (tpu/README.md). The
+# HELPER is nanokvm-ocr built with forward-failure.c (soc/sg2002/tpu/README.md). The
 # first run is the detector, the second the first line's recognizer.
 set -u
 helper=$1 picture=$2

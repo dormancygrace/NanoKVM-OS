@@ -36,7 +36,7 @@ def main():
         with tarfile.open(archive) as tar:
             tar.extractall(work, filter='data')
         source = work / url.rsplit('/', 1)[-1].removesuffix('.tar.gz')
-        patches = sorted((ROOT / 'firmware/crypto/openssl-c906').glob('*.patch'))
+        patches = sorted((ROOT / 'soc/sg2002/crypto/openssl-c906').glob('*.patch'))
         if not patches:
             raise SystemExit('no OpenSSL patches found')
         for patch in patches:
@@ -46,7 +46,7 @@ def main():
         subprocess.run(['perl', 'Configure', 'linux64-riscv64',
                         '--cross-compile-prefix=' + args.cross_prefix], cwd=source, check=True)
         subprocess.run(['make', '-s', '-j2', 'build_generated'], cwd=source, check=True)
-        command = ['python3', str(ROOT / 'firmware/crypto/openssl-c906/tests/test-scalar.py'),
+        command = ['python3', str(ROOT / 'soc/sg2002/crypto/openssl-c906/tests/test-scalar.py'),
                    '--source', str(source), '--cross-prefix', args.cross_prefix]
         subprocess.run(command, check=True)
         print(f'PASS: {len(patches)} complete patches applied with zero fuzz to SHA-256-verified source')

@@ -12,9 +12,9 @@ optimization level.
 | BusyBox of the initramfs | GCC -Oz (BusyBox's own Makefile.flags comes after the profile) | Compiler vectorization off |
 | tinyalsa and usb-audio-capture | GCC -O2 audio profile | Compiler vectorization off |
 | Program of the small core (nanokvm_c906l: Opus encoder) | GCC -O2 smallcore profile (userspace ISA without xtheadvector), float Opus, static PIE | Compiler vectorization off |
-| zlib-ng (nanokvm-zlib, libz.so.1, loaded by NanoKVM-Server) | GCC -O2, thead-c906, lp64d, -mno-strict-align, without xtheadvector; platform/zlib-ng patches | Compiler vectorization off; RVV and Zbc code off; no runtime CPU dispatch |
+| zlib-ng (nanokvm-zlib, libz.so.1, loaded by NanoKVM-Server) | GCC -O2, thead-c906, lp64d, -mno-strict-align, without xtheadvector; soc/sg2002/zlib-ng patches | Compiler vectorization off; RVV and Zbc code off; no runtime CPU dispatch |
 | musl (nanokvm-musl, the C library and dynamic linker) | Alpine's build: rv64gc, lp64d, musl's own -O2 profile; Alpine's patches; memcpy, memmove, memset (assembly) and memcmp for the C906 (platform/musl) | Compiler vectorization not used; the assembly uses misaligned scalar accesses, not XTheadVector |
-| OpenSSL 3.5.10 LTS (nanokvm-openssl3) | GCC -O3, thead-c906, lp64d, with xtheadvector | Compiler vectorization and LTO off; scalar inline memory operations; upstream crypto code with firmware/crypto/openssl-c906 patches |
+| OpenSSL 3.5.10 LTS (nanokvm-openssl3) | GCC -O3, thead-c906, lp64d, with xtheadvector | Compiler vectorization and LTO off; scalar inline memory operations; upstream crypto code with soc/sg2002/crypto/openssl-c906 patches |
 | TPU runtime (cviruntime, cvikernel; static in nanokvm-ocr and nanokvm-screen) | GCC -O3 tpu profile, thead-c906, lp64d, with xtheadvector | Upstream flags otherwise; LTO across the runtime and each program; the C++ library linked statically |
 | RustDesk | Rust opt-level=2, scalar XTHead | fat LTO; codegen-units=1; optimized with the recorded execution profile addons/rustdesk/pgo (added by scripts/build-rustdesk-addon.py) |
 | U-Boot/FIP and official Alpine packages (except zlib and OpenSSL) | Their own build policies | Not covered by these profiles |
@@ -23,7 +23,7 @@ Both C loop vectorization and SLP are explicitly disabled. The userspace ISA
 still includes xtheadvector: existing vendor/intrinsic/assembly implementations
 remain usable. Kernel ISA stays separate from userspace FP/vector ISA.
 
-platform/cpu-profile.json supplies the defaults. The component cache fingerprints, per component, the flags of the kinds it is built with (`PROFILE_KINDS` in scripts/build-components.py; the build checks the kinds it asks for), and the toolchain only the userspace flags, which the Buildroot defconfig's `BR2_TARGET_OPTIMIZATION` must equal: changing the server's optimization rebuilds the server, not the toolchain or the kernel. The common flags/metadata
+soc/sg2002/cpu-profile.json supplies the defaults. The component cache fingerprints, per component, the flags of the kinds it is built with (`PROFILE_KINDS` in scripts/build-components.py; the build checks the kinds it asks for), and the toolchain only the userspace flags, which the Buildroot defconfig's `BR2_TARGET_OPTIMIZATION` must equal: changing the server's optimization rebuilds the server, not the toolchain or the kernel. The common flags/metadata
 helper accepts userspace, kernel, audio, bootloader, openssl, smallcore, tpu and server. Kbuild is pinned to
 the GCC compiler and CONFIG_LTO_NONE; the command auditor rejects accidental
 -flto options. Kernel PI/EFI/LZ4 and external JPEG Makefiles inherit
@@ -112,4 +112,4 @@ emit legacy RVV 0.7.1.
   and the Opus program it was slower.
 - Compiler flags do not select hardware AES/SHA or change TLS algorithms.
 
-OpenSSL details: [C906/OpenSSL 3.5 LTS](../firmware/crypto/openssl-c906/README.md).
+OpenSSL details: [C906/OpenSSL 3.5 LTS](../soc/sg2002/crypto/openssl-c906/README.md).

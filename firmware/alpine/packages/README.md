@@ -81,7 +81,7 @@ without ever leaving it with a partly written `fip.bin`; see
 
 `nanokvm-tpu` installs `nanokvm-ocr` and `nanokvm-screen`, the programs
 that run models on the TPU, linked statically with Sophgo's runtime (the `tpu`
-step, `tpu/README.md`). It provides `nanokvm-tpu-abi=1`, which the model
+step, `soc/sg2002/tpu/README.md`). It provides `nanokvm-tpu-abi=1`, which the model
 add-ons depend on; the release depends on it, so an update installs it.
 
 `nanokvm-zlib` installs zlib-ng in zlib-compatible mode as `libz.so.1`, which
@@ -164,7 +164,7 @@ NanoKVM package at its exact tested version and revision.
 Alpine development, static and FIPS packages require an exact upstream package
 version and are not supplied by this runtime package.
 
-`scripts/build-openssl.py` applies the patches under `firmware/crypto/openssl-c906/` and builds with the
+`scripts/build-openssl.py` applies the patches under `soc/sg2002/crypto/openssl-c906/` and builds with the
 C906 `-O3` profile. The profile enables the T-Head vector extension for the explicit vector routines and
 disables compiler auto-vectorization. The runtime includes the legacy provider and records the build
 flags, upstream checksum and applied patch digests under `/usr/share/nanokvm/openssl/`.
@@ -251,7 +251,7 @@ the checksum-pinned URL in `platform/sources.lock`; use
 `scripts/build-busybox-devmem.sh` to reproduce it. `platform/build.sh source`
 includes that archive when preparing a release-specific source export.
 See the [written source offer](../../../platform/README.md#written-offer) for request instructions. The historical
-`firmware/sources/busybox-1.36.1.tar.bz2` is retained for the devmem executable
+`soc/sg2002/sources/busybox-1.36.1.tar.bz2` is retained for the devmem executable
 shipped with v2.0-b4 and is not an input to new builds.
 
 ## Add-ons released on their own

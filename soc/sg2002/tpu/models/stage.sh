@@ -2,7 +2,7 @@
 # Stage converted models as the device installs them: their command buffers
 # already in the form the runtime gives them at load (helpers/cvimodel-dmabuf.c),
 # for the nanokvm-tpu-abi of the pinned runtime.
-#   tpu/models/stage.sh MODELS OUTPUT
+#   soc/sg2002/tpu/models/stage.sh MODELS OUTPUT
 # MODELS is the output of convert.sh, all parts or some. Writes
 # OUTPUT/usr/lib/nanokvm-tpu/models. The runtime's source comes from the
 # tpu-runtime entry of platform/sources.lock, checked by its tree ids; the
@@ -11,7 +11,7 @@ set -euo pipefail
 models=$(realpath "${1:?usage: stage.sh MODELS OUTPUT}")
 out=$(realpath -m "${2:?output directory}")
 here=$(dirname "$(realpath "$0")")
-repo=$(realpath "$here/../..")
+repo=$(realpath "$here/../../../..")
 stage=$out/usr/lib/nanokvm-tpu/models
 rm -rf "$out"
 mkdir -p "$stage" "$out/build"

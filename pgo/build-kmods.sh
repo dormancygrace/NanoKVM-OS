@@ -35,7 +35,7 @@ tar -xf "$DOWNLOADS/aic8800.tar" -C "$scratch"
 mkdir -p "$src/wifi"
 cp -rL "$scratch/src/SDIO/driver_fw/driver/aic8800/." "$src/wifi/"
 rm -rf "$scratch"
-for p in "$repo"/platform/modules/aic8800/*.patch; do patch -s -p1 --fuzz=0 -d "$src/wifi" < "$p"; done
+for p in "$repo"/soc/sg2002/modules/aic8800/*.patch; do patch -s -p1 --fuzz=0 -d "$src/wifi" < "$p"; done
 cp -r "$ksrc/drivers/net/ovpn" "$src/ovpn"
 . "$repo/pgo/kmod/uvc-source.sh"
 uvc_source "$ksrc" "$src/uvc"
@@ -67,10 +67,10 @@ done
 if [ "$mode" = use ]; then
     for part in $KMOD_PGO_PARTS; do
         case $part in
-        aic8800) rel=platform/modules/aic8800/profile/aic8800.gcda.tar.xz profile=${AIC8800_PROFILE:-} ;;
-        ovpn) rel=platform/modules/ovpn/profile/ovpn.gcda.tar.xz profile=${OVPN_PROFILE:-} ;;
-        uvc) rel=platform/modules/uvc/profile/uvc.gcda.tar.xz profile=${UVC_PROFILE:-} ;;
-        uvcvideo) rel=platform/modules/uvcvideo/profile/uvcvideo.gcda.tar.xz profile=${UVCVIDEO_PROFILE:-} ;;
+        aic8800) rel=soc/sg2002/modules/aic8800/profile/aic8800.gcda.tar.xz profile=${AIC8800_PROFILE:-} ;;
+        ovpn) rel=soc/sg2002/modules/ovpn/profile/ovpn.gcda.tar.xz profile=${OVPN_PROFILE:-} ;;
+        uvc) rel=soc/sg2002/modules/uvc/profile/uvc.gcda.tar.xz profile=${UVC_PROFILE:-} ;;
+        uvcvideo) rel=soc/sg2002/modules/uvcvideo/profile/uvcvideo.gcda.tar.xz profile=${UVCVIDEO_PROFILE:-} ;;
         esac
         python3 "$repo/pgo/profile_fit.py" "$part" "${profile:-$repo/$rel}" "${profile:-$rel}" "$out/$part.log" \
             > "$out/profile-fit-$part.json"

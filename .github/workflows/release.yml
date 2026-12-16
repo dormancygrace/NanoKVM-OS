@@ -52,7 +52,7 @@ on:
     branches-ignore: [v4]
     paths:
       - .github/workflows/release.yml
-      - platform/llvm/**
+      - soc/sg2002/llvm/**
       - platform/package-steps.sh
       - platform/packages.list
       - scripts/pages_store.py
@@ -74,7 +74,7 @@ on:
       - tests/test-release-build-tar.py
       - scripts/build-stock-installer.py
       - scripts/install-stock.py
-      - firmware/stock-install/**
+      - soc/sg2002/stock-install/**
 
 permissions:
   contents: read
@@ -236,12 +236,12 @@ jobs:
           NANOKVM_APK_VERSION: ${{ steps.version.outputs.apk_version }}
         run: |
           platform/build.sh -o "$OUT" -u packages rootfs image
-          bash platform/llvm/finish
+          bash soc/sg2002/llvm/finish
           extra=()
           if [ "${BUILD_STOCK_INSTALLER:-false}" = true ]; then
             strace --seccomp-bpf -f -qq -s 4096 -e trace=execve,execveat -o "$NK_OUT/stock.trace" \
               platform/build.sh -o "$OUT" stock-installer
-            python3 platform/llvm/audit.py "$NK_OUT" stock
+            python3 soc/sg2002/llvm/audit.py "$NK_OUT" stock
             extra=(release/stock-installer)
           fi
           # A tar keeps the file modes, which an artifact drops. Transfer only

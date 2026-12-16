@@ -5,7 +5,7 @@ sed 's@bin/clang"@bin/clang++" -stdlib=libc++ -unwindlib=libunwind -nostdinc++ -
 chmod +x cxx
 if ! test -e openssl-3.5.10/prepared;then
  tar xf "$dl/openssl-3.5.10.tar.gz"
- for patch in "$repo"/firmware/crypto/openssl-c906/*.patch;do case "$patch" in *-ml-kem-*) continue;;esac;patch -d openssl-3.5.10 -p1 --batch --fuzz=0 <"$patch";done;touch openssl-3.5.10/prepared
+ for patch in "$repo"/soc/sg2002/crypto/openssl-c906/*.patch;do case "$patch" in *-ml-kem-*) continue;;esac;patch -d openssl-3.5.10 -p1 --batch --fuzz=0 <"$patch";done;touch openssl-3.5.10/prepared
 fi
 cd openssl-3.5.10
 export CFLAGS="-O3 -g0 -fstack-protector-strong -fstack-clash-protection -Wformat -Werror=format-security -D_FORTIFY_SOURCE=2 -ffunction-sections -fdata-sections -ffile-prefix-map=$B=."

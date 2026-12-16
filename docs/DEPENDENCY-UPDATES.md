@@ -14,7 +14,7 @@ NanoKVM OS uses two complementary update checks: Dependabot creates dependency P
 - `web/package.json` and `web/pnpm-lock.yaml`, including direct development dependencies, and the documentation site (`docs-site/`, VitePress). Security alerts also cover transitive packages.
 - RustDesk and its PGO load generator (both Cargo manifests and lockfiles), plus the pinned Rust toolchain.
 - The Windows host sensor agent's NuGet references, including LibreHardwareMonitorLib and the .NET Framework reference assemblies.
-- The Python requirements for TPU conversion and training. Both use the same TPU-MLIR and NumPy constraints. Dependabot updates the PyYAML version pinned in `tpu/models/requirements.txt`. The independent watcher reports the newest NumPy within the shared ABI constraint. TPU-MLIR releases go through calibration review.
+- The Python requirements for TPU conversion and training. Both use the same TPU-MLIR and NumPy constraints. Dependabot updates the PyYAML version pinned in `soc/sg2002/tpu/models/requirements.txt`. The independent watcher reports the newest NumPy within the shared ABI constraint. TPU-MLIR releases go through calibration review.
 
 Minor/patch updates are grouped; major npm/Cargo upgrades remain separate candidates. Security updates have separate groups and are enabled in repository settings. The explicit **three-day cooldown** delays normal update PRs, not the check's visibility of new releases. Daily checks avoid adding a full week after that waiting period. Open-PR limits limit queued PRs, not inventory coverage.
 

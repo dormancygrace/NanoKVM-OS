@@ -54,7 +54,7 @@
 		// No small-core reservation here: the FIP carries no BLCP/BLCP_2ND
 		// image, so the 700 MHz C906 never runs and its stock 2 MiB at
 		// 0x8d000000 would be wasted. The OpenSBI DT in the FIP
-		// (platform/opensbi/nanokvm.dts), whose reservations U-Boot copies,
+		// (soc/sg2002/opensbi/nanokvm.dts), whose reservations U-Boot copies,
 		// has none either, so Linux can use those 2 MiB.
 		/* Video memory: one reusable CMA region of 144 MiB for every
 		 * video resolution. Linux uses its idle pages (movable
@@ -71,7 +71,7 @@
 		/* Kernel crash log (pstore/ramoops): an oops panics and reboots,
 		 * and the dump and the last console output are kept here across
 		 * that reboot for /var/log/nanokvm-crash. The small core does not use
-		 * this range (platform/opensbi/README.md): it
+		 * this range (soc/sg2002/opensbi/README.md): it
 		 * lies above where U-Boot puts the DT and the initramfs (fdt_high
 		 * and initrd_high 0x8cffffff) and below its relocated copy at the
 		 * top of RAM. A power loss clears it. */
@@ -232,7 +232,7 @@
 		interrupt-parent = <&plic>;
 	};
 
-	/* DDR bandwidth by AXI port (platform/modules/cv181x-aximon): the
+	/* DDR bandwidth by AXI port (soc/sg2002/modules/cv181x-aximon): the
 	 * monitors, then ddr_top for their clock gate. */
 	ddr-monitor@8008000 {
 		compatible = "nanokvm,cv181x-aximon";

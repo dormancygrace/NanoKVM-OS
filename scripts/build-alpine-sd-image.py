@@ -4,7 +4,7 @@ import argparse, hashlib, json, os, shutil, struct, subprocess, zipfile
 from pathlib import Path
 
 # U-Boot imports only these variables from it, before the autoboot countdown
-# (platform/uboot/defconfig, CONFIG_PREBOOT); a line starting with # is ignored.
+# (soc/sg2002/uboot/defconfig, CONFIG_PREBOOT); a line starting with # is ignored.
 UENV = """# Read by U-Boot at every boot; other variables are ignored.
 # Seconds to wait for a key on the serial console before booting; -2 boots
 # at once and ignores keys (the default), 0 only stops on a key already sent.
@@ -48,7 +48,7 @@ def sha(path):
     with path.open('rb') as stream:return hashlib.file_digest(stream,'sha256').hexdigest()
 run('tar','--numeric-owner','-xzf',a.rootfs_archive,'-C',root)
 bootset=root/'usr/lib/nanokvm/boot'
-# The kernel package carries a FIT template and device trees (see platform/boot/compose-fit).
+# The kernel package carries a FIT template and device trees (see soc/sg2002/boot/compose-fit).
 assert (bootset/'detect.dtb').is_file() and (bootset/'compose-fit').is_file()
 release=(bootset/'kernel.release').read_text().strip()
 bundled_version=(root/'kvmapp/version').read_text().strip()

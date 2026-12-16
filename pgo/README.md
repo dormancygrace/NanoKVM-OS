@@ -10,8 +10,8 @@ the same weighting, the same record of how a profile was made, and the same chec
 | `server` | GCC (`.gcda`) | `server-cpp/profile/server.gcda.tar.xz` | `server-cpp/profile/manifest.json` | NanoKVM-Server, nkos-torrent (and libtransmission) |
 | `rustdesk` | LLVM (text) | `addons/rustdesk/pgo/nanokvm-rustdesk.proftext.xz` | `addons/rustdesk/pgo/manifest.json` | the RustDesk add-on's daemon |
 | `zeroclaw` | LLVM (text) | `firmware/alpine/packages/nanokvm-zeroclaw/zeroclaw.proftext.xz` | `.../nanokvm-zeroclaw/manifest.json` | the ZeroClaw add-on |
-| `libs` | GCC (`.gcda`), one profile per library | `platform/musl/profile/musl.gcda.tar.xz`, `firmware/crypto/openssl-c906/profile/openssl.gcda.tar.xz`, `platform/zlib-ng/profile/zlib.gcda.tar.xz` | `manifest.json` next to each | musl (every dynamically linked program), OpenSSL (libcrypto, libssl), zlib-ng |
-| `kmods` | GCC (`.gcda`), one profile per part | `platform/modules/aic8800/profile/aic8800.gcda.tar.xz`, `platform/modules/ovpn/profile/ovpn.gcda.tar.xz`, `platform/modules/uvc/profile/uvc.gcda.tar.xz`, `platform/modules/uvcvideo/profile/uvcvideo.gcda.tar.xz` | `manifest.json` next to each | kernel modules: the Wi-Fi driver (aic8800_bsp, aic8800_fdrv), OpenVPN's data channel offload (ovpn), the USB webcam function (usb_f_uvc), the USB camera driver (uvcvideo) |
+| `libs` | GCC (`.gcda`), one profile per library | `platform/musl/profile/musl.gcda.tar.xz`, `soc/sg2002/crypto/openssl-c906/profile/openssl.gcda.tar.xz`, `soc/sg2002/zlib-ng/profile/zlib.gcda.tar.xz` | `manifest.json` next to each | musl (every dynamically linked program), OpenSSL (libcrypto, libssl), zlib-ng |
+| `kmods` | GCC (`.gcda`), one profile per part | `soc/sg2002/modules/aic8800/profile/aic8800.gcda.tar.xz`, `soc/sg2002/modules/ovpn/profile/ovpn.gcda.tar.xz`, `soc/sg2002/modules/uvc/profile/uvc.gcda.tar.xz`, `soc/sg2002/modules/uvcvideo/profile/uvcvideo.gcda.tar.xz` | `manifest.json` next to each | kernel modules: the Wi-Fi driver (aic8800_bsp, aic8800_fdrv), OpenVPN's data channel offload (ovpn), the USB webcam function (usb_f_uvc), the USB camera driver (uvcvideo) |
 | `zerotier` | GCC (`.gcda`) | `firmware/alpine/packages/nanokvm-zerotier/profile/zerotier.gcda.tar.xz` | `manifest.json` next to it | the ZeroTier add-on's agent (zerotier-one) |
 
 `pgo.py show COMPONENT` lists a component's scenarios, their weights and what each needs.
@@ -142,7 +142,7 @@ level): `pgo.py measure` over the component's own scenarios, three rotated round
 3. size on disk only breaks a tie.
 
 The level and the table go in the pull request that sets it; `docs/COMPONENT-BUILD-PROFILES.md` keeps the
-reason. A part with its own processes gets its own level (`platform/cpu-profile.json`: `server_optimization`,
+reason. A part with its own processes gets its own level (`soc/sg2002/cpu-profile.json`: `server_optimization`,
 `torrent_optimization`; the add-ons' opt-level in their `Cargo.toml`).
 
 ## When to record again

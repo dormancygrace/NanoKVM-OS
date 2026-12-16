@@ -1,6 +1,6 @@
 source "$(dirname "$0")/env"
 cd "$B"
-tar -C "$W" -cf - scripts/{build-system,nanokvm_cpu_profile}.py support/kvm_system/main support/additional/kvm/{include,src/vi_state_shared.cpp} platform/cpu-profile.json |tar -xf - -C src
+tar -C "$W" -cf - scripts/{build-system,nanokvm_cpu_profile}.py soc/sg2002/support/kvm_system/main soc/sg2002/support/additional/kvm/{include,src/vi_state_shared.cpp} soc/sg2002/cpu-profile.json |tar -xf - -C src
 install -m 644 "$D/nanokvm_llvm.py" src/scripts/
 patch -p1 -s --fuzz=0 -d src <"$D/system.patch"
 export LLVM_ROOT=$T C906_ROOT=$K NANOKVM_LLVM_SDK=$B NANOKVM_SYSTEM_OUTPUT=$B/board

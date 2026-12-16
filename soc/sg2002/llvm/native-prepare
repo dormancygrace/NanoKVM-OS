@@ -1,7 +1,7 @@
 source "$(dirname "$0")/env"
 dl=${NK_GIT_DOWNLOADS:-$dl}
 cd "$B"
-tar -C "$W" -cf - scripts/{build-capture,build-mmf,build-mpi-bin,build-isp,nanokvm_cpu_profile,nanokvm_mmf_link}.py scripts/build-mpi.sh support/additional/{kvm,kvm_mmf} firmware/mpi firmware/sensor/patches platform/{cpu-profile.json,sources.lock,native,modules/osdrv}|tar xf - -C src
+tar -C "$W" -cf - scripts/{build-capture,build-mmf,build-mpi-bin,build-isp,nanokvm_cpu_profile,nanokvm_mmf_link}.py scripts/build-mpi.sh soc/sg2002/support/additional/{kvm,kvm_mmf} soc/sg2002/mpi soc/sg2002/sensor/patches platform/{cpu-profile.json,sources.lock,native,modules/osdrv}|tar xf - -C src
 install -m644 "$D/nanokvm_llvm.py" src/scripts/
 for name in cvi-mpi sensors inih json-c miniz osdrv; do
  mkdir "$name"
@@ -19,11 +19,11 @@ for name in cvi-mpi sensors inih json-c miniz osdrv; do
   test "$got" = "$expected"
  )
  case "$name" in
- cvi-mpi) patches=platform/native/cvi_mpi;;
- sensors) patches=firmware/sensor/patches;;
- osdrv) patches=platform/modules/osdrv;;
- json-c) patches=platform/native/json-c;;
- miniz) patches=platform/native/miniz;;
+ cvi-mpi) patches=soc/sg2002/native/cvi_mpi;;
+ sensors) patches=soc/sg2002/sensor/patches;;
+ osdrv) patches=soc/sg2002/modules/osdrv;;
+ json-c) patches=soc/sg2002/native/json-c;;
+ miniz) patches=soc/sg2002/native/miniz;;
  *)continue;;
  esac
  for p in "src/$patches"/*.patch; do GIT_CEILING_DIRECTORIES="$B" git -C "$name" apply --whitespace=nowarn "$B/$p"; done

@@ -50,7 +50,7 @@
 # published keys, and scripts/sign-release.sh then signs the repository with
 # the release key, outside the build. NANOKVM_KERNEL_PROFILE=debug builds
 # the kernel and its modules with kernel/config-debug.fragment (release 7.3.9-nanokvm-os-rN-debug)
-# and, with -d only, packages and an image that add platform/debug-packages.
+# and, with -d only, packages and an image that add soc/sg2002/debug-packages.
 # With NANOKVM_PREVIOUS (the URL or directory of the
 # published repository's riscv64/ with packages.json) a package whose content
 # is unchanged keeps its published version and file (scripts/package-versions.py).
@@ -255,7 +255,7 @@ apply_patches() {
 }
 
 # Fingerprint of everything the toolchain step builds from: the pinned
-# Buildroot archive, firmware/buildroot (source patches, defconfig, external
+# Buildroot archive, soc/sg2002/buildroot (source patches, defconfig, external
 # recipes, package patches, BusyBox configuration), the userspace flags of the
 # CPU profile with its name (recorded in the cpu-profile.json files of the
 # compiled outputs) and this step's recipe. The defconfig's BR2_TARGET_OPTIMIZATION,
@@ -265,12 +265,12 @@ apply_patches() {
 toolchain_id() {
     local flags defconfig
     flags=$(python3 "$repo/scripts/nanokvm_cpu_profile.py" userspace)
-    defconfig=$(sed -n 's/^BR2_TARGET_OPTIMIZATION="\(.*\)"$/\1/p' "$repo/firmware/buildroot/configs/nanokvm_platform_defconfig")
+    defconfig=$(sed -n 's/^BR2_TARGET_OPTIMIZATION="\(.*\)"$/\1/p' "$repo/soc/sg2002/buildroot/configs/nanokvm_platform_defconfig")
     [ "$defconfig" = "$flags" ] || {
-        echo "firmware/buildroot/configs/nanokvm_platform_defconfig: BR2_TARGET_OPTIMIZATION must be the userspace flags of platform/cpu-profile.json: $flags" >&2
+        echo "soc/sg2002/buildroot/configs/nanokvm_platform_defconfig: BR2_TARGET_OPTIMIZATION must be the userspace flags of soc/sg2002/cpu-profile.json: $flags" >&2
         return 1
     }
-    { lock buildroot; object_id "$repo/firmware/buildroot"; echo "$flags"; python3 "$repo/scripts/nanokvm_cpu_profile.py" --name
+    { lock buildroot; object_id "$repo/soc/sg2002/buildroot"; echo "$flags"; python3 "$repo/scripts/nanokvm_cpu_profile.py" --name
       declare -f toolchain; } | sha256sum | cut -d' ' -f1
 }
 
@@ -310,12 +310,12 @@ toolchain() {
         rm -rf "$br" "$bo"
         mkdir -p "$br"
         tar -xf "$dl/buildroot-2026.11.tar.xz" -C "$br" --strip-components=1
-        for patch in "$repo"/firmware/buildroot/source-patches/*.patch; do
+        for patch in "$repo"/soc/sg2002/buildroot/source-patches/*.patch; do
             patch -s --batch --forward --fuzz=0 -d "$br" -p1 < "$patch"
         done
         echo "$id" > "$br/.platform-patched"
     fi
-    local make=(make -C "$br" O="$bo" BR2_EXTERNAL="$repo/firmware/buildroot" BR2_JLEVEL="$jobs" BR2_CCACHE_DIR="$BR_CACHE_DIR")
+    local make=(make -C "$br" O="$bo" BR2_EXTERNAL="$repo/soc/sg2002/buildroot" BR2_JLEVEL="$jobs" BR2_CCACHE_DIR="$BR_CACHE_DIR")
     if [ ! -e "$bo/.config" ]; then
         "${make[@]}" nanokvm_platform_defconfig
         "${make[@]}" olddefconfig
@@ -329,7 +329,7 @@ toolchain() {
     [ "$("${cross}gcc" -dumpfullversion)" = 16.2.0 ]
     # The BusyBox configuration is complete: oldconfig and Buildroot's fixups
     # must leave it as committed, or an applet came or went unnoticed.
-    diff <(grep '^CONFIG_' "$repo/firmware/buildroot/board/busybox-initramfs.config") \
+    diff <(grep '^CONFIG_' "$repo/soc/sg2002/buildroot/board/busybox-initramfs.config") \
         <(grep '^CONFIG_' "$bo"/build/busybox-*/.config) ||
         { echo "BusyBox configuration differs from board/busybox-initramfs.config" >&2; return 1; }
     # CI drops Buildroot's build directory before initramfs packaging.
@@ -455,10 +455,10 @@ kmod_profile_fit() {
         # committed one.
         # Literal paths: scripts/build-components.py checks each repository input of this file.
         case $part in
-        aic8800) profile=${AIC8800_PROFILE:-$repo/platform/modules/aic8800/profile/aic8800.gcda.tar.xz} log=$m/wifi.log ;;
-        ovpn) profile=${OVPN_PROFILE:-$repo/platform/modules/ovpn/profile/ovpn.gcda.tar.xz} log=$m/ovpn.log ;;
-        uvc) profile=${UVC_PROFILE:-$repo/platform/modules/uvc/profile/uvc.gcda.tar.xz} log=$m/uvc.log ;;
-        uvcvideo) profile=${UVCVIDEO_PROFILE:-$repo/platform/modules/uvcvideo/profile/uvcvideo.gcda.tar.xz}
+        aic8800) profile=${AIC8800_PROFILE:-$repo/soc/sg2002/modules/aic8800/profile/aic8800.gcda.tar.xz} log=$m/wifi.log ;;
+        ovpn) profile=${OVPN_PROFILE:-$repo/soc/sg2002/modules/ovpn/profile/ovpn.gcda.tar.xz} log=$m/ovpn.log ;;
+        uvc) profile=${UVC_PROFILE:-$repo/soc/sg2002/modules/uvc/profile/uvc.gcda.tar.xz} log=$m/uvc.log ;;
+        uvcvideo) profile=${UVCVIDEO_PROFILE:-$repo/soc/sg2002/modules/uvcvideo/profile/uvcvideo.gcda.tar.xz}
             log=$m/uvcvideo.log ;;
         esac
         mkdir -p "$m/profile-fit/$part"
@@ -675,7 +675,7 @@ fip() {
     cp "$out/uboot/src/Licenses/README" "$l/u-boot-Licenses-README"
     cp "$out/uboot/src/Licenses/gpl-2.0.txt" "$l/u-boot-gpl-2.0.txt"
     printf '%s\n' 'The FSBL (BL2) in fip.bin is built from fsbl/ in the Sipeed SDK pinned in' \
-        'platform/sources.lock (sipeed-sdk) with platform/fsbl/*.patch. Its upstream,' \
+        'platform/sources.lock (sipeed-sdk) with soc/sg2002/fsbl/*.patch. Its upstream,' \
         'https://github.com/sophgo/fsbl, is licensed under GPL-2.0 (u-boot-gpl-2.0.txt' \
         'has the text). The chip configuration and DDR parameters come from the same tree.' \
         > "$l/fsbl-NOTICE"
@@ -741,7 +741,7 @@ boot() {
     for profile in "${boards[@]}"; do
         "${cpp[@]}" -P -nostdinc -undef -D__DTS__ -x assembler-with-cpp \
             -I"$ksrc/arch/riscv/boot/dts/sophgo" -I"$ksrc/include" -I"$ksrc/scripts/dtc/include-prefixes" \
-            "$repo/firmware/boards/nanokvm-$profile.dts" > "$b/$profile.dts"
+            "$repo/soc/sg2002/boards/nanokvm-$profile.dts" > "$b/$profile.dts"
         "$host/dtc" -q -I dts -O dtb -o "$b/$profile.dtb" "$b/$profile.dts"
         # One boot image per board, NAME.dtb: one reusable 144 MiB CMA region
         # holds the video buffers of every resolution, and Linux uses what
@@ -783,7 +783,7 @@ native() {
     apply_patches "$n/src/json-c" "$here/native/json-c"
     apply_patches "$n/src/miniz" "$here/native/miniz"
     apply_patches "$n/src/cvi_mpi" "$here/native/cvi_mpi"
-    apply_patches "$n/src/sensors" "$repo/firmware/sensor/patches"
+    apply_patches "$n/src/sensors" "$repo/soc/sg2002/sensor/patches"
     local env=(NANOKVM_MPI_SOURCE="$n/src/cvi_mpi" NANOKVM_OSDRV_SOURCE="$out/modules/sources/osdrv"
                NANOKVM_KERNEL_SOURCE="$ksrc" NANOKVM_BUILDROOT_OUTPUT="$bo" NANOKVM_CMAKE="$host/cmake"
                JOBS="$jobs")
@@ -806,14 +806,14 @@ native() {
 # The TPU runtime (Sophgo cviruntime and cvikernel, ported to dma-buf heaps)
 # and the programs that run models on it: nanokvm-ocr and nanokvm-screen,
 # each linked statically with the runtime and the C++ library. The models
-# are add-ons (tpu/README.md).
+# are add-ons (soc/sg2002/tpu/README.md).
 tpu() {
     local t=$out/tpu p helper
     local src=$t/src build=$t/build inst=$t/install
     rm -rf "$t" "${img:?}/tpu"
     mkdir -p "$src" "$build" "$inst" "$img/tpu"
     for p in cviruntime cvikernel cvibuilder flatbuffers; do unpack_git tpu-runtime "$p" "$src/$p"; done
-    apply_patches "$src" "$repo/tpu/patches"
+    apply_patches "$src" "$repo/soc/sg2002/tpu/patches"
     # The tpu profile: -O3 (the CPU part of a recognition: about 12 % less CPU than -O2, docs/COMPONENT-BUILD-PROFILES.md).
     local cpu_flags cc cxx ar ranlib sysroot runtime libc
     if [[ -n ${llvm_build:-} ]]; then
@@ -871,7 +871,7 @@ EOF
     # what is referenced keeps them.
     for helper in nanokvm-ocr nanokvm-screen; do
         "$cxx" -std=gnu++17 -Wall -Wextra -pthread "${cpu_flags[@]}" -I"$inst/include" \
-            -ffile-prefix-map="$repo"=. -ffile-prefix-map="$t"=tpu "$repo/tpu/helpers/$helper.cpp" \
+            -ffile-prefix-map="$repo"=. -ffile-prefix-map="$t"=tpu "$repo/soc/sg2002/tpu/helpers/$helper.cpp" \
             "$inst/lib/libcviruntime-static.a" "$inst/lib/libcvikernel-static.a" \
             "${runtime[@]}" -o "$t/$helper"
         "${cross}strip" --remove-section=.comment --remove-section=.note -o "$img/tpu/$helper" "$t/$helper"
@@ -879,10 +879,10 @@ EOF
         [ "$("${cross}readelf" -d "$img/tpu/$helper" | awk '/NEEDED/ { print $NF }')" = "$libc" ] || {
             echo "tpu: $helper needs more than the C library" >&2; exit 1; }
     done
-    cp "$repo/tpu/NOTICE" "$img/tpu/"
+    cp "$repo/soc/sg2002/tpu/NOTICE" "$img/tpu/"
 }
 
-# kvm_system board service, from support/kvm_system alone.
+# kvm_system board service, from soc/sg2002/support/kvm_system alone.
 system() {
     local s=$out/system
     rm -rf "$s" "${img:?}/system"
@@ -979,9 +979,9 @@ common_tools() {
 
     # As Buildroot builds a target package: TARGET_CFLAGS, then its strip.
     e=$t/edid
-    cp -r "$repo/support/nanokvm_update_edid" "$e"
+    cp -r "$repo/soc/sg2002/support/nanokvm_update_edid" "$e"
     # Resolve shared receiver headers from the original source directory.
-    make -C "$e" CC="$cc" RISCV_FLAGS= LDFLAGS=-Wl,-z,text CPPFLAGS="-I$repo/support/nanokvm_update_edid" \
+    make -C "$e" CC="$cc" RISCV_FLAGS= LDFLAGS=-Wl,-z,text CPPFLAGS="-I$repo/soc/sg2002/support/nanokvm_update_edid" \
         CFLAGS="${cpu_flags[*]} -D_LARGEFILE_SOURCE -D_LARGEFILE64_SOURCE -D_FILE_OFFSET_BITS=64 -g0 -Wall -Wextra -Werror"
     "${cross}strip" --remove-section=.comment --remove-section=.note \
         -o "$img/tools/nanokvm_update_edid" "$e/nanokvm_update_edid"
@@ -1009,7 +1009,7 @@ common_tools() {
     find "$img/tools/edid" -name 'NanoKVM-*.bin' ! -name NanoKVM-stock.bin -print0 |
         xargs -0 "$py" "$repo/scripts/edid-rgb-range.py"
 
-    "$cc" "${cpu_flags[@]}" -static -Wall -Wextra -Werror "$repo/firmware/boards/nkos-board-probe.c" -o "$t/nkos-board-probe"
+    "$cc" "${cpu_flags[@]}" -static -Wall -Wextra -Werror "$repo/soc/sg2002/boards/nkos-board-probe.c" -o "$t/nkos-board-probe"
     "${cross}strip" -o "$img/tools/nkos-board-probe" "$t/nkos-board-probe"
     "$cc" "${cpu_flags[@]}" -static -Wall -Wextra -Werror "$repo/firmware/services/nkos-uvc.c" -o "$t/nkos-uvc"
     "${cross}strip" -o "$img/tools/nkos-uvc" "$t/nkos-uvc"
@@ -1077,7 +1077,7 @@ tools() {
     cp -a "$t/openssl/runtime" "$img/tools/openssl"
 
     # zlib-ng as libz.so.1 for apk, curl and ssh (nanokvm-zlib replaces Alpine's zlib), with its recorded execution
-    # profile (scripts/build-zlib-ng.sh). platform/zlib-ng/*.patch: the hash table slides four entries at a time.
+    # profile (scripts/build-zlib-ng.sh). soc/sg2002/zlib-ng/*.patch: the hash table slides four entries at a time.
     # CRC-32 uses slicing-by-8 for short inputs and for the tail of the small Chorba variant (platform/README.md).
     unpack_git zlib-ng . "$t/zlib-ng"
     apply_patches "$t/zlib-ng" "$here/zlib-ng"

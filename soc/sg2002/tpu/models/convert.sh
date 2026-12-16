@@ -1,6 +1,6 @@
 #!/bin/bash
 # Convert the TPU models to CV181x cvimodels.
-#   tpu/models/convert.sh OUTPUT [PART...]
+#   soc/sg2002/tpu/models/convert.sh OUTPUT [PART...]
 # PART: det, latin, chinese, cyrillic, screen; all of them by default. A model
 # add-on's build converts only its own (.github/workflows/addon.yml).
 # Runs Sophgo's tpu-mlir in its official container (sophgo/tpuc_dev); the

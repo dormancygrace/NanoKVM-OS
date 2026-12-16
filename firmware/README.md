@@ -1,7 +1,7 @@
 # NanoKVM firmware sources
 
 Sources and records that the platform build uses, next to the code in
-`support/` and the build scripts in `platform/` and `scripts/`. How to build is
+`soc/sg2002/support/` and the build scripts in `platform/` and `scripts/`. How to build is
 in [docs/BUILD.md](../docs/BUILD.md) and [platform/README.md](../platform/README.md).
 
 | Directory | Contents |
@@ -24,7 +24,7 @@ in [docs/BUILD.md](../docs/BUILD.md) and [platform/README.md](../platform/README
 - The C906 implements XTheadVector, the T-Head draft vector extension, not
   RVV 1.0. Code built for standard RVV must not run on it.
 - Every NanoKVM-built C/C++ component uses `-mno-fence-tso`: the C906 raises
-  SIGILL on `fence.tso`. The flags come from `platform/cpu-profile.json`
+  SIGILL on `fence.tso`. The flags come from `soc/sg2002/cpu-profile.json`
   through `scripts/nanokvm_cpu_profile.py`, and
   `scripts/audit-kbuild-profile.py` checks the kernel build for it. See the
   CPU profile section of [docs/BUILD.md](../docs/BUILD.md).

@@ -10,7 +10,7 @@ does not drive, so it gets none and boots without a logo.
 An image is "NKOL", version 1, board class 0, the I2C address and one reserved zero
 byte, then records: a control byte (0x00 commands, 0x40 data), a length and
 that many bytes. The records are the commands kvm_system sends
-(support/kvm_system/main/lib/oled_ctrl/oled_ctrl.cpp: OLED_Init, the
+(soc/sg2002/support/kvm_system/main/lib/oled_ctrl/oled_ctrl.cpp: OLED_Init, the
 orientation, the position commands of OLED_Set_Pos), so the
 panel is set up the same way before and after Linux starts."""
 import math
@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-FONT = REPO / 'support/kvm_system/main/lib/oled_ctrl/oled_font.h'
+FONT = REPO / 'soc/sg2002/support/kvm_system/main/lib/oled_ctrl/oled_font.h'
 
 # OLED_Init without its trailing clear and display on.
 INIT = [0xAE, 0x00, 0x10, 0x40, 0x81, 0xCF, 0xA1, 0xC8, 0xA6, 0xA8, 0x3F, 0xD3, 0x00,
@@ -29,7 +29,7 @@ NARROW_TURN = [0xA0, 0xC0]  # OLED_Revolve()
 DISPLAY_ON = [0x8D, 0x14, 0xAF]
 # The narrow (PCIe) panel is a 64x32 window: OLED_Set_Pos adds 32 to the
 # column and 8 to the page. The address is the one kvm_system tries first
-# (firmware/boards/README.md); nkoled falls back to the other.
+# (soc/sg2002/boards/README.md); nkoled falls back to the other.
 BOARDS = {'beta': ('wide', 0x3D), 'lite': ('wide', 0x3D), 'pcie': ('narrow', 0x3C)}
 
 # The NanoKVM OS mark (web/public/nanokvm-os-connection.svg): two chevrons

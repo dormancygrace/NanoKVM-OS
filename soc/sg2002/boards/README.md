@@ -35,7 +35,7 @@ for arbitrary third-party carrier boards.
 `nkos-board-select` passes the profile to `activate-kernel`, which writes the
 board's boot image beside `boot.sd`, checks it on the card, keeps a known-good
 `boot.sd` as `boot.prev` and renames the new image over `boot.sd`
-([docs/BOOT.md](../../docs/BOOT.md)); then it reboots. The selected FIT contains the
+([docs/BOOT.md](../../../docs/BOOT.md)); then it reboots. The selected FIT contains the
 same accepted kernel/initramfs and the appropriate DT. Normal init trusts this
 DT profile, while `/etc/kvm/hw` retains legacy naming for native application
 compatibility. `/etc/kvm/board-profile` controls the server's ATX mapping.
@@ -68,7 +68,7 @@ was written in the last 15 seconds, else `/etc/kvm/oled_layout`, else the
 panel's built-in layout (the address, the stream, the frame rate and link
 marks, moved every minute against burn-in). A layout for the other panel
 or one that does not parse is not used. The format is described in
-`support/kvm_system/main/lib/oled_layout/oled_layout.h`. The IP window, the
+`soc/sg2002/support/kvm_system/main/lib/oled_layout/oled_layout.h`. The IP window, the
 Wi-Fi setup pages and the sleep settings are unchanged. Other boot logos,
 including `/boot/logo.bin`, are not drawn.
 
@@ -87,7 +87,7 @@ older pre-port DTS's E1/E2 declarations are not evidence of different Cube
 wiring. Common DTS retains the proven modern wiring and leaves the PCIe HDD
 input mux to the PCIe variant. The mux alone does not free that pad:
 PWR_SEQ1 stays with the RTC power sequencer until U-Boot writes 0x11 to
-RTCSYS_IO 0x05027078 (`platform/uboot/0008`, as Sipeed's board init does), so
+RTCSYS_IO 0x05027078 (`soc/sg2002/uboot/0008`, as Sipeed's board init does), so
 the HDD input needs a bootloader with that patch. Only the PCIe board carries
 an SDIO Wi-Fi card: Alpha, Cube Full and Base/Lite disable SDIO and its power
 sequence, so the kernel does not probe an empty slot. Alpha uses its separate

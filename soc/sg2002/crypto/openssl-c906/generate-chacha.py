@@ -5,8 +5,8 @@ import importlib.util
 from pathlib import Path
 import sys
 
-ROOT = Path(__file__).resolve().parents[3]
-SOURCE = ROOT / 'firmware/cpu/go-crypto-c906/gen_chacha_linux.py'
+ROOT = Path(__file__).resolve().parents[4]
+SOURCE = ROOT / 'soc/sg2002/cpu/go-crypto-c906/gen_chacha_linux.py'
 
 def generate(prefix):
     spec = importlib.util.spec_from_file_location('chacha_linux', SOURCE)

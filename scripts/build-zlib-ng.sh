@@ -1,15 +1,15 @@
 #!/bin/bash
 # build-zlib-ng.sh TREE OUTPUT: libz.so.1.3.2.zlib-ng (zlib-compatible) from a zlib-ng tree with
-# platform/zlib-ng/*.patch applied; the build directory is TREE/build.
+# soc/sg2002/zlib-ng/*.patch applied; the build directory is TREE/build.
 #
 # The environment:
 #   CROSS        the toolchain prefix (.../riscv64-buildroot-linux-musl-)
 #   CMAKE        cmake
 #   CPU_FLAGS    the userspace CPU profile (scripts/nanokvm_cpu_profile.py userspace)
 #   JOBS         parallel jobs
-#   PGO          unset: optimize with the recorded execution profile (platform/zlib-ng/profile) when there is one;
+#   PGO          unset: optimize with the recorded execution profile (soc/sg2002/zlib-ng/profile) when there is one;
 #                "generate": the instrumented library (counters under /var/tmp/nkos-pgo/zlib); "none": no profile
-#   PGO_PROFILE  the profile archive instead of platform/zlib-ng/profile/zlib.gcda.tar.xz
+#   PGO_PROFILE  the profile archive instead of soc/sg2002/zlib-ng/profile/zlib.gcda.tar.xz
 # OUTPUT gets libz.so.1.3.2.zlib-ng (stripped) and, with a profile, profile-fit.json.
 #
 # Its chunked copies use misaligned words, which the C906 handles in hardware (-mno-strict-align). The C906 has
@@ -27,7 +27,7 @@ tree=$(realpath "$1") out=$2
 here=$(cd "$(dirname "$0")/.." && pwd)
 : "${CROSS:?}" "${CMAKE:?}" "${CPU_FLAGS:?}" "${JOBS:=4}"
 mode=${PGO:-use}
-profile=${PGO_PROFILE:-$here/platform/zlib-ng/profile/zlib.gcda.tar.xz}
+profile=${PGO_PROFILE:-$here/soc/sg2002/zlib-ng/profile/zlib.gcda.tar.xz}
 [ "$mode" = use ] && [ ! -f "$profile" ] && mode=none
 mkdir -p "$out"
 out=$(realpath "$out")
@@ -57,6 +57,6 @@ NANOKVM_WERROR=0 "$CMAKE" -S "$tree" -B "$tree/build" -DCMAKE_SYSTEM_NAME=Linux 
     -o "$out/libz.so.1.3.2.zlib-ng" "$tree/build/libz.so.1.3.2.zlib-ng"
 if [ "$mode" = use ]; then
     shown=$profile
-    [ "$profile" = "$here/platform/zlib-ng/profile/zlib.gcda.tar.xz" ] && shown=platform/zlib-ng/profile/zlib.gcda.tar.xz
+    [ "$profile" = "$here/soc/sg2002/zlib-ng/profile/zlib.gcda.tar.xz" ] && shown=soc/sg2002/zlib-ng/profile/zlib.gcda.tar.xz
     python3 "$here/pgo/profile_fit.py" zlib "$profile" "$shown" "$out/make.log" > "$out/profile-fit.json"
 fi

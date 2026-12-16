@@ -56,8 +56,8 @@ jobs:
           {
             echo "web=$(changed '^web/|^\.nvmrc$')"
             echo "rustdesk=$(changed '^addons/rustdesk/')"
-            echo "assembly=$(changed '^firmware/(cpu/go-crypto-c906|crypto/openssl-c906)/|^addons/rustdesk/src/(poly1305|salsa20)_c906[.]S$|^platform/kernel/[0-9]+-crypto-')"
-            echo "openssl=$(changed '^firmware/crypto/openssl-c906/|^platform/sources[.]lock$|^tests/test-openssl-source[.]py$')"
+            echo "assembly=$(changed '^soc/sg2002/(cpu/go-crypto-c906|crypto/openssl-c906)/|^addons/rustdesk/src/(poly1305|salsa20)_c906[.]S$|^platform/kernel/[0-9]+-crypto-')"
+            echo "openssl=$(changed '^soc/sg2002/crypto/openssl-c906/|^platform/sources[.]lock$|^tests/test-openssl-source[.]py$')"
             echo "signing=$(changed '^firmware/alpine/(packages/(?!nanokvm-(?:rustdesk|zeroclaw|zerotier)/)|release[.]env$)|^scripts/(build-alpine-packages|check-ec-key|build-offline-repository)[.]sh$|^scripts/(package-versions|offline_delta)[.]py$|^platform/sources[.]lock$|^tests/test-(ecdsa-packages|offline-delta)[.]py$')"
             echo "safe_update=$(changed '^firmware/alpine/safe-update/')"
             echo "server=$(changed '^server-cpp/|^platform/sources[.]lock$')"
@@ -147,7 +147,7 @@ jobs:
       - uses: actions/checkout@v7
       - name: Check LLVM patches against the repository sources
         run: |
-          for patch in platform/llvm/{c906l,system,native}.patch; do
+          for patch in soc/sg2002/llvm/{c906l,system,native}.patch; do
             patch --dry-run --batch --forward --fuzz=0 -p1 < "$patch"
           done
       - name: Shellcheck (errors only; parses each script per its shebang)
@@ -194,7 +194,7 @@ jobs:
         if: needs.changes.outputs.assembly == 'true'
         run: |
           sudo apt-get install -y binutils-riscv64-linux-gnu
-          cd firmware/cpu/go-crypto-c906
+          cd soc/sg2002/cpu/go-crypto-c906
           python3 gen_chacha_linux.py --binutils riscv64-linux-gnu- --check ../../../platform/kernel/0040-crypto-riscv-xtheadvector-chacha.patch
           python3 gen_ghash_table.py --selftest 50 --flavor linux --tables 4 --name ghash_blocks_c906 --check ../../../platform/kernel/0041-crypto-riscv-c906-ghash.patch
           python3 gen_ghash_table.py --flavor openssl --tables 2 --name ossl_ghash_blocks_c906 --check ../../crypto/openssl-c906/0010-ghash-c906.patch

@@ -17,7 +17,7 @@ on:
       - .github/workflows/zeroclaw.yml
       - .github/actions/prepare-build/**
       # The toolchain's inputs (toolchain-id): the job below decides whether they change ZeroClaw's linker and C compiler.
-      - firmware/buildroot/**
+      - soc/sg2002/buildroot/**
       - platform/sources.lock
       - platform/build.sh
       - firmware/alpine/packages/nanokvm-zeroclaw/**
@@ -28,7 +28,7 @@ on:
       - addons/rustdesk/.cargo/config.toml
       - addons/rustdesk/Cargo.toml
       - scripts/nanokvm_cpu_profile.py
-      - platform/cpu-profile.json
+      - soc/sg2002/cpu-profile.json
       - scripts/addon_packages.py
       - scripts/pages_store.py
       - scripts/next-addon-revision.py

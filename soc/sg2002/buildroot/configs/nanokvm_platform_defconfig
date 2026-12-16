@@ -20,7 +20,7 @@ BR2_TARGET_OPTIMIZATION="-O2 -march=rv64gc_xtheadba_xtheadbb_xtheadbs_xtheadcmo_
 BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_NANOKVM_PATH)/patches"
 BR2_PRIMARY_SITE="https://sources.buildroot.net"
 BR2_WGET="wget --passive-ftp -nd -t 2 --timeout=20"
-# platform/boot/init supplies PID 1; no Buildroot OS or login database is shipped.
+# soc/sg2002/boot/init supplies PID 1; no Buildroot OS or login database is shipped.
 BR2_INIT_NONE=y
 BR2_ROOTFS_DEVICE_CREATION_DYNAMIC_DEVTMPFS=y
 BR2_ROOTFS_MERGED_USR=y

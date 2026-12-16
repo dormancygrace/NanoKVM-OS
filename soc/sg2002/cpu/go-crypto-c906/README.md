@@ -1,14 +1,14 @@
 # C906 crypto kernels
 
 Generators of the C906 assembly that the Linux kernel patches, NanoKVM
-OpenSSL (`firmware/crypto/openssl-c906`) and the RustDesk add-on carry. Each
+OpenSSL (`soc/sg2002/crypto/openssl-c906`) and the RustDesk add-on carry. Each
 generator emits its file and, with `--check`, regenerates it and compares it
 with the copy in the patch or source tree; CI runs every check (`ci.yml`,
 "Generated C906 assembly is up to date").
 
 | Generator | Output |
 | --- | --- |
-| `gen_chacha_linux.py` | ChaCha20, `platform/kernel/0040-crypto-riscv-xtheadvector-chacha.patch`; OpenSSL's through `firmware/crypto/openssl-c906/generate-chacha.py` |
+| `gen_chacha_linux.py` | ChaCha20, `platform/kernel/0040-crypto-riscv-xtheadvector-chacha.patch`; OpenSSL's through `soc/sg2002/crypto/openssl-c906/generate-chacha.py` |
 | `gen_poly1305_vector.py` | Poly1305, kernel `0077`, OpenSSL `0012`, `addons/rustdesk/src/poly1305_c906.S` |
 | `gen_salsa20_c906.py` | Salsa20, `addons/rustdesk/src/salsa20_c906.S` |
 | `gen_ghash_table.py` | GHASH, kernel `0041`, OpenSSL `0010` |
@@ -153,13 +153,13 @@ the generic code.
 
 ```sh
 B=riscv64-linux-gnu-   # or Buildroot's riscv64-buildroot-linux-musl-
-python3 gen_chacha_linux.py --binutils $B --check ../../../platform/kernel/0040-crypto-riscv-xtheadvector-chacha.patch
-python3 gen_poly1305_vector.py --binutils $B --linux --check ../../../platform/kernel/0077-crypto-riscv-xtheadvector-poly1305.patch
-python3 gen_poly1305_vector.py --binutils $B --rust --check ../../../addons/rustdesk/src/poly1305_c906.S
-python3 gen_salsa20_c906.py --binutils $B --check ../../../addons/rustdesk/src/salsa20_c906.S
-python3 gen_ghash_table.py --selftest 50 --flavor linux --tables 4 --name ghash_blocks_c906 --check ../../../platform/kernel/0041-crypto-riscv-c906-ghash.patch
-python3 gen_aes_c906.py --selftest 30 --name aes_c906 --flavor linux --check ../../../platform/kernel/0080-crypto-riscv-c906-aes.patch lib/crypto/riscv/aes-riscv64-c906.S
-python3 gen_sha2_c906.py --bits 256 --name sha256_blocks_c906 --flavor linux --check ../../../platform/kernel/0079-crypto-riscv-c906-sha2.patch lib/crypto/riscv/sha256-riscv64-c906.S
+python3 gen_chacha_linux.py --binutils $B --check ../../../../platform/kernel/0040-crypto-riscv-xtheadvector-chacha.patch
+python3 gen_poly1305_vector.py --binutils $B --linux --check ../../../../platform/kernel/0077-crypto-riscv-xtheadvector-poly1305.patch
+python3 gen_poly1305_vector.py --binutils $B --rust --check ../../../../addons/rustdesk/src/poly1305_c906.S
+python3 gen_salsa20_c906.py --binutils $B --check ../../../../addons/rustdesk/src/salsa20_c906.S
+python3 gen_ghash_table.py --selftest 50 --flavor linux --tables 4 --name ghash_blocks_c906 --check ../../../../platform/kernel/0041-crypto-riscv-c906-ghash.patch
+python3 gen_aes_c906.py --selftest 30 --name aes_c906 --flavor linux --check ../../../../platform/kernel/0080-crypto-riscv-c906-aes.patch lib/crypto/riscv/aes-riscv64-c906.S
+python3 gen_sha2_c906.py --bits 256 --name sha256_blocks_c906 --flavor linux --check ../../../../platform/kernel/0079-crypto-riscv-c906-sha2.patch lib/crypto/riscv/sha256-riscv64-c906.S
 ```
 
 The OpenSSL outputs are checked the same way (`ci.yml`, `scripts/build-openssl.py`).

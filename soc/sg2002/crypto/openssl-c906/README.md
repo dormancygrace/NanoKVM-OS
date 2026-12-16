@@ -13,7 +13,7 @@ ChaCha20/Poly1305, TLS, buffering, tag verification and counter-limit handling.
 No ENGINE or cryptodev interface is involved.
 
 The GNU ABI assembly is generated from
-`firmware/cpu/go-crypto-c906/gen_chacha_linux.py`, which also supplies Linux's
+`soc/sg2002/cpu/go-crypto-c906/gen_chacha_linux.py`, which also supplies Linux's
 ChaCha implementation: four vector lanes and a fifth scalar block. It
 preserves the C callee-saved registers, takes a 16-word state and round count,
 and wipes its stack keystream.
@@ -51,14 +51,14 @@ BSD license alongside OpenSSL's Apache-2.0 license. The new C glue is Apache-2.0
 Generate/verify with the same binutils used to build the firmware:
 
 ```sh
-python3 firmware/crypto/openssl-c906/generate-chacha.py \
+python3 soc/sg2002/crypto/openssl-c906/generate-chacha.py \
   --binutils /path/to/riscv64-buildroot-linux-musl- --check
 ```
 
 ## GHASH
 
 `0010-ghash-c906.patch` replaces the 4-bit table GHASH (26 MB/s on the C906)
-by the 8-bit table code of `firmware/cpu/go-crypto-c906/gen_ghash_table.py`
+by the 8-bit table code of `soc/sg2002/cpu/go-crypto-c906/gen_ghash_table.py`
 (two tables of 4 KiB per key, 114 MB/s; not constant-time, like the 4-bit
 table). Both the block function and the single multiplication of
 `CRYPTO_gcm128_*` use it.
@@ -267,7 +267,7 @@ kernel; the Zvknh check of the stock dispatch is not compiled for XTheadBb
 builds. `tests/test-scalar.py` runs the patched wrapper and scalar assembly on
 QEMU's C906 CPU. DMA starts at 1 KiB (wall-clock break-even).
 
-The scalar kernels come from `firmware/cpu/go-crypto-c906/gen_sha2_c906.py`:
+The scalar kernels come from `soc/sg2002/cpu/go-crypto-c906/gen_sha2_c906.py`:
 SHA-256 (`sha256-c906.S`) and SHA-512 (`sha512-c906.S`, also SHA-384 and
 SHA-512/256). Rounds 0 to 15 are emitted once and one body of 16 rounds runs
 three (SHA-256) or four (SHA-512) times, 4.5 KiB of code each. A loaded value
@@ -360,9 +360,9 @@ rejected tags pass on the device.
 `0012-poly1305-c906.patch` adds the C906 vector Poly1305 that the kernel and
 the RustDesk add-on use too: radix 2^26, four blocks in XTheadVector lanes and
 one in scalar registers per group of five. It is
-`firmware/cpu/go-crypto-c906/gen_poly1305_vector.py --openssl`, and that
+`soc/sg2002/cpu/go-crypto-c906/gen_poly1305_vector.py --openssl`, and that
 generator executes it against a big-integer Poly1305; see
-`firmware/cpu/go-crypto-c906/README.md`.
+`soc/sg2002/cpu/go-crypto-c906/README.md`.
 
 - **Selection.** As for ChaCha20 and GHASH there is no run-time check (the
   kernel keeps the vector unit on for every user thread, patch 0078):

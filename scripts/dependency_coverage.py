@@ -124,7 +124,7 @@ BUILDROOT_RECIPES = {
 
 
 def buildroot_recipes(root):
-    text = (root / 'firmware/buildroot/configs/nanokvm_platform_defconfig').read_text()
+    text = (root / 'soc/sg2002/buildroot/configs/nanokvm_platform_defconfig').read_text()
     selected = set(re.findall(r'^BR2_PACKAGE_([A-Z0-9_]+)=y$', text, re.M))
     missing = selected - BUILDROOT_FEATURES - BUILDROOT_RECIPES.keys()
     if missing:

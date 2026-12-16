@@ -1,0 +1,12 @@
+{
+  "component": "OCR converter: PyYAML",
+  "current": "PyYAML",
+  "candidate": "6.0.5",
+  "candidate_key": "6.0.5",
+  "status": "pending-review",
+  "upstream": "https://pypi.org/project/PyYAML/",
+  "source_path": "tpu/models/requirements.txt",
+  "strategy": "review",
+  "evidence": {},
+  "pin_files_updated": []
+}

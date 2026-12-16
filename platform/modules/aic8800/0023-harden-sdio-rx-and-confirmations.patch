@@ -1,0 +1,1023 @@
+Subject: Harden SDIO receive, command confirmations and Bluetooth patch parsing
+
+Adapt the SDIO changes by PixnBits from radxa-pkg/aic8800 PR #114
+(41e091b4dade08e2473a8403153ce2e9ea8a6f8d) to the NanoKVM OS driver.
+https://github.com/radxa-pkg/aic8800/pull/114
+
+diff --git a/aic8800_bsp/aic_bsp_driver.c b/aic8800_bsp/aic_bsp_driver.c
+index 2dd1c59..cbd50de 100644
+--- a/aic8800_bsp/aic_bsp_driver.c
++++ b/aic8800_bsp/aic_bsp_driver.c
+@@ -178,8 +178,13 @@ static int cmd_mgr_msgind(struct rwnx_cmd_mgr *cmd_mgr, struct rwnx_cmd_e2amsg *
+ 					msg->param_len = RWNX_CMD_E2AMSG_LEN_MAX;
+ 				}
+ 
+-				if (cmd->e2a_msg && msg->param_len)
+-					memcpy(cmd->e2a_msg, &msg->param, msg->param_len);
++				if (cmd->e2a_msg && msg->param_len) {
++					u16 copy_len = min_t(u16, msg->param_len, cmd->e2a_len);
++					if (msg->param_len > cmd->e2a_len)
++						pr_warn_ratelimited("rwnx: cfm 0x%x len %u > buffer %u, truncated\n",
++								    msg->id, msg->param_len, cmd->e2a_len);
++					memcpy(cmd->e2a_msg, &msg->param, copy_len);
++				}
+ 
+ 				if (RWNX_CMD_WAIT_COMPLETE(cmd->flags))
+ 					cmd_complete(cmd_mgr, cmd);
+@@ -325,8 +330,12 @@ static void rwnx_msg_free(struct lmac_msg *msg, const void *msg_params)
+ }
+ 
+ 
+-static int rwnx_send_msg(struct aic_sdio_dev *sdiodev, const void *msg_params,
+-						 int reqcfm, lmac_msg_id_t reqid, void *cfm)
++/* copy the confirmation into the caller's buffer, never more than its real size
++ * (recorded per command at send time from sizeof(*cfm)) */
++#define RWNX_CFM_SZ(c) __builtin_choose_expr(__builtin_types_compatible_p(typeof(c), void *), (size_t)0, sizeof(*(c)))
++#define rwnx_send_msg(h, p, r, i, c) rwnx_send_msg_sz(h, p, r, i, c, RWNX_CFM_SZ(c))
++static int rwnx_send_msg_sz(struct aic_sdio_dev *sdiodev, const void *msg_params,
++						 int reqcfm, lmac_msg_id_t reqid, void *cfm, size_t cfm_len)
+ {
+ 	struct lmac_msg *msg;
+ 	struct rwnx_cmd *cmd;
+@@ -342,11 +351,17 @@ static int rwnx_send_msg(struct aic_sdio_dev *sdiodev, const void *msg_params,
+ 
+ 	nonblock = 0;
+ 	cmd = kzalloc(sizeof(struct rwnx_cmd), nonblock ? GFP_ATOMIC : GFP_KERNEL);
++	if (!cmd) {
++		printk(KERN_CRIT "%s: cmd allocation failed\n", __func__);
++		rwnx_msg_free(msg, msg_params);
++		return -ENOMEM;
++	}
+ 	cmd->result  = -EINTR;
+ 	cmd->id      = msg->id;
+ 	cmd->reqid   = reqid;
+ 	cmd->a2e_msg = msg;
+ 	cmd->e2a_msg = cfm;
++	cmd->e2a_len = cfm ? (u16)min_t(size_t, cfm_len, 0xffff) : 0;
+ 	if (nonblock)
+ 		cmd->flags = RWNX_CMD_FLAG_NONBLOCK;
+ 	if (reqcfm)
+@@ -467,14 +482,15 @@ int rwnx_send_dbg_start_app_req(struct aic_sdio_dev *sdiodev, u32 boot_addr, u32
+ static msg_cb_fct dbg_hdlrs[MSG_I(DBG_MAX)] = {
+ };
+ 
+-static msg_cb_fct *msg_hdlrs[] = {
+-	[TASK_DBG] = dbg_hdlrs,
+-};
+-
+ void rwnx_rx_handle_msg(struct aic_sdio_dev *sdiodev, struct ipc_e2a_msg *msg)
+ {
+-	sdiodev->cmd_mgr.msgind(&sdiodev->cmd_mgr, msg,
+-							msg_hdlrs[MSG_T(msg->id)][MSG_I(msg->id)]);
++	/* firmware-supplied id indexes the handler tables */
++	unsigned int t = MSG_T(msg->id), i = MSG_I(msg->id);
++	msg_cb_fct cb = NULL;
++
++	if (t == TASK_DBG && i < ARRAY_SIZE(dbg_hdlrs))
++		cb = dbg_hdlrs[i];
++	sdiodev->cmd_mgr.msgind(&sdiodev->cmd_mgr, msg, cb);
+ }
+ 
+ #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0)
+@@ -1380,6 +1396,10 @@ struct aicbt_patch_table *aicbt_patch_table_alloc(const char *filename)
+ 	}
+ 
+ 	p = rawdata;
++	if (size < 16) {
++		printk("patch table too short\n");
++		goto err;
++	}
+ 	if (memcmp(p, AICBT_PT_TAG, sizeof(AICBT_PT_TAG) < 16 ? sizeof(AICBT_PT_TAG) : 16)) {
+ 		printk("TAG err\n");
+ 		goto err;
+@@ -1387,7 +1407,14 @@ struct aicbt_patch_table *aicbt_patch_table_alloc(const char *filename)
+ 	p += 16;
+ 
+ 	while (p - rawdata < size) {
++		/* each entry needs a 24-byte header that fits in the file */
++		if (size - (p - rawdata) < 24) {
++			printk("patch table: truncated entry header\n");
++			goto err;
++		}
+ 		new = (struct aicbt_patch_table *)vmalloc(sizeof(struct aicbt_patch_table));
++		if (!new)
++			goto err;
+ 		memset(new, 0, sizeof(struct aicbt_patch_table));
+ 		if (head == NULL) {
+ 			head = new;
+@@ -1398,6 +1425,8 @@ struct aicbt_patch_table *aicbt_patch_table_alloc(const char *filename)
+ 		}
+ 
+ 		cur->name = (char *)vmalloc(sizeof(char) * 16);
++		if (!cur->name)
++			goto err;
+ 		memset(cur->name, 0, sizeof(char) * 16);
+ 		memcpy(cur->name, p, 16);
+ 		p += 16;
+@@ -1412,7 +1441,17 @@ struct aicbt_patch_table *aicbt_patch_table_alloc(const char *filename)
+ 			cur->len = 0;
+ 		}else{
+ 			if(cur->len > 0){
++				/* payload must fit in the remaining file (also rules out len*8 overflow) */
++				if (cur->len > (uint32_t)(size - (p - rawdata)) / 8) {
++					printk("patch table: entry len %u exceeds file\n", cur->len);
++					cur->len = 0;
++					goto err;
++				}
+ 				cur->data = (uint32_t *)vmalloc(sizeof(uint8_t) * cur->len * 8);
++				if (!cur->data) {
++					cur->len = 0;
++					goto err;
++				}
+ 				memset(cur->data, 0, sizeof(uint8_t) * cur->len * 8);
+ 				memcpy(cur->data, p, cur->len * 8);
+ 				p += cur->len * 8;
+@@ -1426,8 +1465,9 @@ struct aicbt_patch_table *aicbt_patch_table_alloc(const char *filename)
+ 
+ err:
+ 	aicbt_patch_table_free(&head);
+-	if (rawdata)
+-		vfree(rawdata);
++#ifndef CONFIG_FIRMWARE_ARRAY
++	vfree(rawdata);
++#endif
+ 	return NULL;
+ }
+ int aicbt_patch_info_unpack(struct aicbt_patch_info_t *patch_info, struct aicbt_patch_table *head_t)
+@@ -1435,39 +1475,77 @@ int aicbt_patch_info_unpack(struct aicbt_patch_info_t *patch_info, struct aicbt_
+     uint8_t *patch_info_array = (uint8_t*)patch_info;
+     int base_len = 0;
+     int memcpy_len = 0;
+-    
++    uint32_t table_len;
++    size_t copy_bytes, dst_room;
++
++    if (!patch_info || !head_t)
++        return -1;
++
+     if (AICBT_PT_INF == head_t->type) {
+         base_len = ((offsetof(struct aicbt_patch_info_t,  ext_patch_nb_addr) - offsetof(struct aicbt_patch_info_t,  adid_addrinf) )/sizeof(uint32_t))/2;
+-        AICWFDBG(LOGDEBUG, "%s head_t->len:%d base_len:%d \r\n", __func__, head_t->len, base_len);
++        table_len = head_t->len;
++        AICWFDBG(LOGDEBUG, "%s head_t->len:%d base_len:%d \r\n", __func__, table_len, base_len);
+ 
+-        if (head_t->len > base_len){
++        if (table_len > (uint32_t)base_len){
+             patch_info->info_len = base_len;
+-            memcpy_len = patch_info->info_len + 1;//include ext patch nb     
++            memcpy_len = patch_info->info_len + 1;//include ext patch nb
+         } else{
+-            patch_info->info_len = head_t->len;
++            patch_info->info_len = table_len;
+             memcpy_len = patch_info->info_len;
+         }
+ 	head_t->len = patch_info->info_len;
+-        AICWFDBG(LOGDEBUG, "%s memcpy_len:%d \r\n", __func__, memcpy_len);   
++        AICWFDBG(LOGDEBUG, "%s memcpy_len:%d \r\n", __func__, memcpy_len);
+ 
+-        if (patch_info->info_len == 0)
++        if (patch_info->info_len == 0) {
++            patch_info->ext_patch_nb = 0;
++            patch_info->ext_patch_param = NULL;
+             return 0;
+-       
+-        memcpy(((patch_info_array) + sizeof(patch_info->info_len)), 
+-            head_t->data, 
+-            memcpy_len * sizeof(uint32_t) * 2);
+-        AICWFDBG(LOGDEBUG, "%s adid_addrinf:%x addr_adid:%x \r\n", __func__, 
++        }
++
++        /* stop before the ext_patch_param pointer; len is a pair count */
++        dst_room = offsetof(struct aicbt_patch_info_t, ext_patch_param) -
++            sizeof(patch_info->info_len);
++        copy_bytes = (size_t)memcpy_len * sizeof(uint32_t) * 2;
++        if (!head_t->data || (uint32_t)memcpy_len > table_len ||
++            copy_bytes > dst_room || table_len > (~0U / 8)) {
++            patch_info->info_len = 0;
++            patch_info->ext_patch_nb = 0;
++            patch_info->ext_patch_param = NULL;
++            head_t->len = 0;
++            return 0;
++        }
++
++        memcpy(((patch_info_array) + sizeof(patch_info->info_len)),
++            head_t->data,
++            copy_bytes);
++        AICWFDBG(LOGDEBUG, "%s adid_addrinf:%x addr_adid:%x \r\n", __func__,
+             ((struct aicbt_patch_info_t *)patch_info_array)->adid_addrinf,
+             ((struct aicbt_patch_info_t *)patch_info_array)->addr_adid);
+ 
+-        if (patch_info->ext_patch_nb > 0){
+-            int index = 0;
+-            patch_info->ext_patch_param = (uint32_t *)(head_t->data + ((memcpy_len) * 2));
+-            
+-            for(index = 0; index < patch_info->ext_patch_nb; index++){
+-                AICWFDBG(LOGDEBUG, "%s id:%x addr:%x \r\n", __func__, 
+-                    *(patch_info->ext_patch_param + (index * 2)),
+-                    *(patch_info->ext_patch_param + (index * 2) + 1));
++        if (memcpy_len <= base_len) {
++            /* ext_patch_nb was not in the copied pairs */
++            patch_info->ext_patch_nb = 0;
++            patch_info->ext_patch_param = NULL;
++        } else if (patch_info->ext_patch_nb > 0) {
++            uint32_t nb = patch_info->ext_patch_nb;
++            uint32_t room = table_len - (uint32_t)memcpy_len;
++            uint32_t index = 0;
++
++            if (nb > room)
++                nb = room;
++            if (nb > (~0U / 2))
++                nb = ~0U / 2;
++            patch_info->ext_patch_nb = nb;
++            if (!nb) {
++                patch_info->ext_patch_param = NULL;
++            } else {
++                patch_info->ext_patch_param =
++                    head_t->data + ((size_t)memcpy_len * 2);
++                for (index = 0; index < nb; index++) {
++                    AICWFDBG(LOGDEBUG, "%s id:%x addr:%x \r\n", __func__,
++                        *(patch_info->ext_patch_param + ((size_t)index * 2)),
++                        *(patch_info->ext_patch_param + ((size_t)index * 2) + 1));
++                }
+             }
+         }
+ 
+@@ -1480,12 +1558,14 @@ int aicbt_ext_patch_data_load(struct aic_sdio_dev *sdiodev, struct aicbt_patch_i
+     int ret = 0;
+     uint32_t ext_patch_nb = patch_info->ext_patch_nb;
+     char ext_patch_file_name[50];
+-    int index = 0;
++    uint32_t index = 0;
+     uint32_t id = 0;
+     uint32_t addr = 0;
+ 
+     
+     if (ext_patch_nb > 0){
++        if (!patch_info->ext_patch_param)
++            return -1;
+         if (sdiodev->chipid == PRODUCT_ID_AIC8800DC) {
+ 			AICWFDBG(LOGDEBUG, "[0x40506004]: 0x04318000\n");
+ 			ret = rwnx_send_dbg_mem_write_req(sdiodev, 0x40506004, 0x04318000);
+@@ -1502,8 +1582,8 @@ int aicbt_ext_patch_data_load(struct aic_sdio_dev *sdiodev, struct aicbt_patch_i
+ 			ret = rwnx_send_dbg_mem_write_req(sdiodev, 0x40509000, 0x00040000);
+         }
+         for (index = 0; index < patch_info->ext_patch_nb; index++){
+-            id = *(patch_info->ext_patch_param + (index * 2));
+-            addr = *(patch_info->ext_patch_param + (index * 2) + 1); 
++            id = *(patch_info->ext_patch_param + ((size_t)index * 2));
++            addr = *(patch_info->ext_patch_param + ((size_t)index * 2) + 1);
+             memset(ext_patch_file_name, 0, sizeof(ext_patch_file_name));
+             sprintf(ext_patch_file_name,"%s%d.bin",
+                 aicbsp_firmware_list[aicbsp_info.cpmode].bt_ext_patch,
+diff --git a/aic8800_bsp/aic_bsp_driver.h b/aic8800_bsp/aic_bsp_driver.h
+index df14e65..7cf2f6a 100644
+--- a/aic8800_bsp/aic_bsp_driver.h
++++ b/aic8800_bsp/aic_bsp_driver.h
+@@ -104,6 +104,7 @@ struct rwnx_cmd {
+ 	lmac_msg_id_t reqid;
+ 	struct rwnx_cmd_a2emsg *a2e_msg;
+ 	char *e2a_msg;
++	u16 e2a_len; /* size of the caller cfm buffer */
+ 	u32 tkn;
+ 	u16 flags;
+ 	struct completion complete;
+diff --git a/aic8800_bsp/aicsdio_txrxif.c b/aic8800_bsp/aicsdio_txrxif.c
+index dd14cb6..94cc39d 100644
+--- a/aic8800_bsp/aicsdio_txrxif.c
++++ b/aic8800_bsp/aicsdio_txrxif.c
+@@ -130,7 +130,7 @@ static bool aicwf_another_ptk(struct sk_buff *skb)
+ {
+ 	u16 aggr_len = 0;
+ 
+-	if (skb->data == NULL || skb->len == 0) {
++	if (skb->data == NULL || skb->len < 4) {
+ 		return false;
+ 	}
+ 	aggr_len = (*skb->data | (*(skb->data + 1) << 8));
+@@ -146,10 +146,6 @@ int aicwf_process_rxframes(struct aicwf_rx_priv *rx_priv)
+ 	int ret = 0;
+ 	unsigned long flags = 0;
+ 	struct sk_buff *skb = NULL;
+-	u16 pkt_len = 0;
+-	struct sk_buff *skb_inblock = NULL;
+-	u16 aggr_len = 0, adjust_len = 0;
+-	u8 *data = NULL;
+ 
+ 	while (1) {
+ 		spin_lock_irqsave(&rx_priv->rxqlock, flags);
+@@ -164,59 +160,35 @@ int aicwf_process_rxframes(struct aicwf_rx_priv *rx_priv)
+ 			break;
+ 		}
+ 		while (aicwf_another_ptk(skb)) {
+-			data = skb->data;
+-			pkt_len = (*skb->data | (*(skb->data + 1) << 8));
+-
+-			if ((skb->data[2] & SDIO_TYPE_CFG) != SDIO_TYPE_CFG) { // type : data
+-				aggr_len = pkt_len + RX_HWHRD_LEN;
+-
+-				if (aggr_len & (RX_ALIGNMENT - 1))
+-					adjust_len = roundup(aggr_len, RX_ALIGNMENT);
+-				else
+-					adjust_len = aggr_len;
+-
+-				skb_inblock = __dev_alloc_skb(aggr_len + CCMP_OR_WEP_INFO, GFP_KERNEL);//8 is for ccmp mic or wep icv
+-				if (skb_inblock == NULL) {
+-					txrx_err("no more space!\n");
+-					aicwf_dev_skb_free(skb);
+-					return -EBADE;
+-				}
+-
+-				skb_put(skb_inblock, aggr_len);
+-				memcpy(skb_inblock->data, data, aggr_len);
+-				#if 0
+-				rwnx_rxdataind_aicwf(rx_priv->sdiodev->rwnx_hw, skb_inblock, (void *)rx_priv);
+-				#endif
+-				skb_pull(skb, adjust_len);
+-			} else { //  type : config
+-				aggr_len = pkt_len;
+-
+-				if (aggr_len & (RX_ALIGNMENT - 1))
+-					adjust_len = roundup(aggr_len, RX_ALIGNMENT);
+-				else
+-					adjust_len = aggr_len;
+-
+-			   skb_inblock = __dev_alloc_skb(aggr_len+4, GFP_KERNEL);
+-			   if (skb_inblock == NULL) {
+-				   txrx_err("no more space!\n");
+-				   aicwf_dev_skb_free(skb);
+-				   return -EBADE;
+-				}
+-
+-				skb_put(skb_inblock, aggr_len+4);
+-				memcpy(skb_inblock->data, data, aggr_len+4);
+-				if ((*(skb_inblock->data + 2) & 0x7f) == SDIO_TYPE_CFG_CMD_RSP)
+-					rwnx_rx_handle_msg(rx_priv->sdiodev, (struct ipc_e2a_msg *)(skb_inblock->data + 4));
+-				#if 0
+-				if ((*(skb_inblock->data + 2) & 0x7f) == SDIO_TYPE_CFG_DATA_CFM)
+-					aicwf_sdio_host_tx_cfm_handler(&(rx_priv->sdiodev->rwnx_hw->sdio_env), (u32 *)(skb_inblock->data + 4));
+-				#endif
+-				skb_pull(skb, adjust_len+4);
++			const u32 hdr = offsetof(struct ipc_e2a_msg, param);
++			u32 pkt_len = skb->data[0] | (skb->data[1] << 8);
++			u8 type = skb->data[2];
++			u32 len, step;
++
++			if ((type & SDIO_TYPE_CFG) == SDIO_TYPE_CFG) {
++				len = pkt_len + 4;
++				step = roundup(pkt_len, RX_ALIGNMENT) + 4;
++			} else {
++				len = pkt_len + RX_HWHRD_LEN;
++				step = roundup(len, RX_ALIGNMENT);
+ 			}
++
++			if (len > skb->len) {
++				pr_warn_ratelimited("aicbsp: rx length %u exceeds buffer %u\n",
++						    len, skb->len);
++				break;
++			}
++
++			if ((type & 0x7f) == SDIO_TYPE_CFG_CMD_RSP && pkt_len >= hdr) {
++				struct ipc_e2a_msg *msg = (void *)(skb->data + 4);
++
++				if (msg->param_len <= pkt_len - hdr &&
++				    msg->param_len <= sizeof(msg->param))
++					rwnx_rx_handle_msg(rx_priv->sdiodev, msg);
++			}
++			skb_pull(skb, min_t(u32, step, skb->len));
+ 		}
+ 
+-		/* skb_inblock no used currently, just free it! */
+-		dev_kfree_skb(skb_inblock);
+ 		dev_kfree_skb(skb);
+ 		atomic_dec(&rx_priv->rx_cnt);
+ 	}
+diff --git a/aic8800_fdrv/aic_priv_cmd.c b/aic8800_fdrv/aic_priv_cmd.c
+index 69c0475..3220061 100644
+--- a/aic8800_fdrv/aic_priv_cmd.c
++++ b/aic8800_fdrv/aic_priv_cmd.c
+@@ -1998,6 +1998,7 @@ enum custmsg_cmd_tag
+ int handle_custom_msg(char *command, u32 cmd_len)
+ {
+ 	int bytes_read = 0, max_bytes_to_read = 0;
++	size_t cfm_size;
+ 	struct rwnx_hw *p_rwnx_hw = NULL;
+ 	u32 cmd, len = 0, flags = 0;
+ 	char *buf = NULL;
+@@ -2044,13 +2045,15 @@ int handle_custom_msg(char *command, u32 cmd_len)
+ 	#ifdef AICWF_USB_SUPPORT
+ 	p_rwnx_hw = g_rwnx_plat->usbdev->rwnx_hw;
+ 	#endif
+-	cust_msg_cfm = (struct dbg_custom_msg_cfm *)kmalloc((offsetof(struct dbg_custom_msg_cfm, buf) + max_bytes_to_read), GFP_KERNEL);
++	cfm_size = offsetof(struct dbg_custom_msg_cfm, buf) + max_bytes_to_read;
++	cust_msg_cfm = kzalloc(cfm_size, GFP_KERNEL);
+ 	if (cust_msg_cfm == NULL) {
+ 		printk("msg cfm alloc fail\r\n");
+ 		return -2;
+ 	}
+-	rwnx_send_dbg_custom_msg_req(p_rwnx_hw, cmd, buf, len, flags, cust_msg_cfm);
+-	bytes_read = cust_msg_cfm->len;
++	rwnx_send_dbg_custom_msg_req(p_rwnx_hw, cmd, buf, len, flags, cust_msg_cfm, cfm_size);
++	/* firmware-reported length: never past what was allocated (and copied) */
++	bytes_read = min_t(u32, cust_msg_cfm->len, max_bytes_to_read);
+ 	printk("Custom msg cfm: cmd=%d, len=%d, status=%x\n", cust_msg_cfm->cmd, bytes_read, cust_msg_cfm->status);
+ 	if (bytes_read) {
+ 		memcpy(command, cust_msg_cfm->buf, bytes_read);
+diff --git a/aic8800_fdrv/aicwf_txrxif.c b/aic8800_fdrv/aicwf_txrxif.c
+index 5d0d357..13ba55b 100644
+--- a/aic8800_fdrv/aicwf_txrxif.c
++++ b/aic8800_fdrv/aicwf_txrxif.c
+@@ -334,7 +334,7 @@ int aicwf_process_rxframes(struct aicwf_rx_priv *rx_priv)
+ #endif
+ 	u16 pkt_len = 0;
+ 	struct sk_buff *skb_inblock = NULL;
+-	u16 aggr_len = 0, adjust_len = 0;
++	u32 aggr_len = 0, adjust_len = 0;
+ 	u8 *data = NULL;
+ 	u8_l *msg = NULL;
+  #ifdef CONFIG_PREALLOC_RX_SKB
+@@ -392,7 +392,15 @@ int aicwf_process_rxframes(struct aicwf_rx_priv *rx_priv)
+ 				else
+ 					adjust_len = aggr_len;
+ 
+-				msg = kmalloc(aggr_len+4, GFP_KERNEL);
++				/*
++				 * Only CMD_RSP reaches the fixed-layout firmware handlers, which may
++				 * read beyond the wire payload: zero-pad it to a whole message.
++				 */
++				if ((data[2] & 0x7f) == SDIO_TYPE_CFG_CMD_RSP)
++					msg = kzalloc(max_t(size_t, aggr_len + 4,
++							    4 + sizeof(struct ipc_e2a_msg)), GFP_KERNEL);
++				else
++					msg = kmalloc(aggr_len + 4, GFP_KERNEL);
+ 				if (msg == NULL) {
+ 					txrx_err("no more space for msg!\n");
+ 					aicwf_prealloc_rxbuff_free(buffer, &rx_priv->rxbuff_lock);
+@@ -475,7 +483,15 @@ int aicwf_process_rxframes(struct aicwf_rx_priv *rx_priv)
+ 				else
+ 					adjust_len = aggr_len;
+ 
+-				msg = kmalloc(aggr_len+4, GFP_KERNEL);
++				/*
++				 * Only CMD_RSP reaches the fixed-layout firmware handlers, which may
++				 * read beyond the wire payload: zero-pad it to a whole message.
++				 */
++				if ((data[2] & 0x7f) == SDIO_TYPE_CFG_CMD_RSP)
++					msg = kzalloc(max_t(size_t, aggr_len + 4,
++							    4 + sizeof(struct ipc_e2a_msg)), GFP_KERNEL);
++				else
++					msg = kmalloc(aggr_len + 4, GFP_KERNEL);
+ 				if (msg == NULL) {
+ 					txrx_err("no more space for msg!\n");
+ 					aicwf_dev_skb_free(skb);
+diff --git a/aic8800_fdrv/rwnx_cmds.c b/aic8800_fdrv/rwnx_cmds.c
+index dbaf44a..ffbe463 100644
+--- a/aic8800_fdrv/rwnx_cmds.c
++++ b/aic8800_fdrv/rwnx_cmds.c
+@@ -479,8 +479,13 @@ static int cmd_mgr_msgind(struct rwnx_cmd_mgr *cmd_mgr, struct rwnx_cmd_e2amsg *
+ 					msg->param_len = RWNX_CMD_E2AMSG_LEN_MAX;
+ 				}
+ 
+-				if (cmd->e2a_msg && msg->param_len)
+-					memcpy(cmd->e2a_msg, &msg->param, msg->param_len);
++				if (cmd->e2a_msg && msg->param_len) {
++					u16 copy_len = min_t(u16, msg->param_len, cmd->e2a_len);
++					if (msg->param_len > cmd->e2a_len)
++						pr_warn_ratelimited("rwnx: cfm 0x%x len %u > buffer %u, truncated\n",
++								    msg->id, msg->param_len, cmd->e2a_len);
++					memcpy(cmd->e2a_msg, &msg->param, copy_len);
++				}
+ 
+ 				if (RWNX_CMD_WAIT_COMPLETE(cmd->flags))
+ 					cmd_complete(cmd_mgr, cmd);
+diff --git a/aic8800_fdrv/rwnx_cmds.h b/aic8800_fdrv/rwnx_cmds.h
+index d1ba119..c616be6 100644
+--- a/aic8800_fdrv/rwnx_cmds.h
++++ b/aic8800_fdrv/rwnx_cmds.h
+@@ -80,6 +80,7 @@ struct rwnx_cmd {
+ 	lmac_msg_id_t reqid;
+ 	struct rwnx_cmd_a2emsg *a2e_msg;
+ 	char *e2a_msg;
++	u16 e2a_len; /* size of the caller cfm buffer */
+ 	u32 tkn;
+ 	u16 flags;
+ 
+diff --git a/aic8800_fdrv/rwnx_msg_rx.c b/aic8800_fdrv/rwnx_msg_rx.c
+index 7b0f65c..32b41dd 100644
+--- a/aic8800_fdrv/rwnx_msg_rx.c
++++ b/aic8800_fdrv/rwnx_msg_rx.c
+@@ -591,13 +591,27 @@ static inline int rwnx_rx_ps_change_ind(struct rwnx_hw *rwnx_hw,
+ 										struct ipc_e2a_msg *msg)
+ {
+ 	struct mm_ps_change_ind *ind = (struct mm_ps_change_ind *)msg->param;
+-	struct rwnx_sta *sta = &rwnx_hw->sta_table[ind->sta_idx];
++	struct rwnx_sta *sta;
+ 
+-	if (ind->sta_idx >= (NX_REMOTE_STA_MAX + NX_VIRT_DEV_MAX)) {
++	if (ind->sta_idx >= ARRAY_SIZE(rwnx_hw->sta_table)) {
+ 		wiphy_err(rwnx_hw->wiphy, "Invalid sta index reported by fw %d\n",
+ 				  ind->sta_idx);
+ 		return 1;
+ 	}
++	sta = &rwnx_hw->sta_table[ind->sta_idx];
++
++	/*
++	 * A station being added gets its vif_idx only from the ME_STA_ADD
++	 * confirmation, so a recycled entry may still name a removed VIF.
++	 * Record the state for the new station before using any VIF.
++	 */
++	if (!sta->valid && rwnx_hw->adding_sta) {
++		sta->ps.active = ind->ps_state ? true : false;
++		return 0;
++	}
++
++	if (sta->vif_idx >= NX_VIRT_DEV_MAX || !rwnx_hw->vif_table[sta->vif_idx])
++		return 1;
+ 
+ 	netdev_dbg(rwnx_hw->vif_table[sta->vif_idx]->ndev,
+ 			   "Sta %d, change PS mode to %s", sta->sta_idx,
+@@ -605,10 +619,8 @@ static inline int rwnx_rx_ps_change_ind(struct rwnx_hw *rwnx_hw,
+ 
+ 	if (sta->valid) {
+ 		rwnx_ps_bh_enable(rwnx_hw, sta, ind->ps_state);
+-	} else if (rwnx_hw->adding_sta) {
+-		sta->ps.active = ind->ps_state ? true : false;
+ 	} else {
+-		if (rwnx_hw->vif_table[sta->vif_idx] && rwnx_hw->vif_table[sta->vif_idx]->ndev)
++		if (rwnx_hw->vif_table[sta->vif_idx]->ndev)
+ 			netdev_err(rwnx_hw->vif_table[sta->vif_idx]->ndev,
+ 				   "Ignore PS mode change on invalid sta\n");
+ 	}
+@@ -1597,12 +1609,160 @@ static msg_cb_fct *msg_hdlrs[] = {
+ /**
+  *
+  */
++/* number of entries in each per-task handler table (msg_hdlrs rows) */
++static const unsigned int msg_hdlrs_n[] = {
++	[TASK_MM]    = ARRAY_SIZE(mm_hdlrs),
++	[TASK_DBG]   = ARRAY_SIZE(dbg_hdlrs),
++#ifdef CONFIG_RWNX_FULLMAC
++	[TASK_TDLS]  = ARRAY_SIZE(tdls_hdlrs),
++	[TASK_SCANU] = ARRAY_SIZE(scan_hdlrs),
++	[TASK_ME]    = ARRAY_SIZE(me_hdlrs),
++	[TASK_SM]    = ARRAY_SIZE(sm_hdlrs),
++	[TASK_APM]   = ARRAY_SIZE(apm_hdlrs),
++	[TASK_MESH]  = ARRAY_SIZE(mesh_hdlrs),
++#endif
++};
++
++#define RWNX_VIF_MAX  NX_VIRT_DEV_MAX
++#define RWNX_STA_MAX  (NX_REMOTE_STA_MAX + NX_VIRT_DEV_MAX)
++#define RWNX_BAD(cond, fmt, ...) do { if (unlikely(cond)) { \
++	pr_warn_ratelimited("rwnx: drop fw msg 0x%x: " fmt "\n", msg->id, ##__VA_ARGS__); return false; } } while (0)
++#define RWNX_P(type) ((const struct type *)msg->param)
++#define RWNX_VIF_PRESENT(i) ((i) < RWNX_VIF_MAX && rwnx_hw->vif_table[(i)])
++
++/*
++ * central validation of firmware-supplied indices/lengths before any handler or
++ * confirmation copy runs. Out of range -> the message is dropped (rate-limited warning).
++ * msg->param_len has already been checked against the received SDIO buffer, and the buffer is
++ * zero-padded to sizeof(struct ipc_e2a_msg), so reading these fixed fields is in bounds.
++ */
++static bool rwnx_fw_msg_valid(struct rwnx_hw *rwnx_hw, const struct ipc_e2a_msg *msg)
++{
++	switch (msg->id) {
++	case MM_PS_CHANGE_IND:
++		RWNX_BAD(RWNX_P(mm_ps_change_ind)->sta_idx >= RWNX_STA_MAX, "sta_idx %u", RWNX_P(mm_ps_change_ind)->sta_idx);
++		/* only a live entry's VIF matters: the handler records a station being added first */
++		RWNX_BAD(rwnx_hw->sta_table[RWNX_P(mm_ps_change_ind)->sta_idx].valid &&
++		       !RWNX_VIF_PRESENT(rwnx_hw->sta_table[RWNX_P(mm_ps_change_ind)->sta_idx].vif_idx), "sta vif");
++		break;
++	case MM_TRAFFIC_REQ_IND:
++		RWNX_BAD(RWNX_P(mm_traffic_req_ind)->sta_idx >= RWNX_STA_MAX, "sta_idx %u", RWNX_P(mm_traffic_req_ind)->sta_idx);
++		RWNX_BAD(!RWNX_VIF_PRESENT(rwnx_hw->sta_table[RWNX_P(mm_traffic_req_ind)->sta_idx].vif_idx), "sta vif");
++		break;
++	case MM_P2P_VIF_PS_CHANGE_IND:
++		RWNX_BAD(RWNX_P(mm_p2p_vif_ps_change_ind)->vif_index >= RWNX_VIF_MAX, "vif %u", RWNX_P(mm_p2p_vif_ps_change_ind)->vif_index);
++		break;
++	case MM_RSSI_STATUS_IND:
++		RWNX_BAD(RWNX_P(mm_rssi_status_ind)->vif_index >= RWNX_VIF_MAX, "vif %u", RWNX_P(mm_rssi_status_ind)->vif_index);
++		break;
++	case MM_PKTLOSS_IND:
++		RWNX_BAD(RWNX_P(mm_pktloss_ind)->vif_index >= RWNX_VIF_MAX, "vif %u", RWNX_P(mm_pktloss_ind)->vif_index);
++		break;
++	case MM_CSA_COUNTER_IND:
++		RWNX_BAD(RWNX_P(mm_csa_counter_ind)->vif_index >= RWNX_VIF_MAX, "vif");
++		break;
++	case MM_CSA_FINISH_IND:
++		RWNX_BAD(RWNX_P(mm_csa_finish_ind)->vif_index >= RWNX_VIF_MAX, "vif");
++		RWNX_BAD(RWNX_P(mm_csa_finish_ind)->chan_idx >= NX_CHAN_CTXT_CNT && RWNX_P(mm_csa_finish_ind)->chan_idx != RWNX_CH_NOT_SET, "chan");
++		break;
++	case MM_CSA_TRAFFIC_IND:
++		RWNX_BAD(RWNX_P(mm_csa_traffic_ind)->vif_index >= RWNX_VIF_MAX, "vif");
++		break;
++	case MM_CHANNEL_SWITCH_IND:
++		RWNX_BAD(RWNX_P(mm_channel_switch_ind)->chan_index >= NX_CHAN_CTXT_CNT &&
++		       RWNX_P(mm_channel_switch_ind)->chan_index != RWNX_CH_NOT_SET, "chan %u", RWNX_P(mm_channel_switch_ind)->chan_index);
++		break;
++	case MM_REMAIN_ON_CHANNEL_EXP_IND:
++		RWNX_BAD(RWNX_P(mm_remain_on_channel_exp_ind)->vif_index >= RWNX_VIF_MAX, "vif");
++		break;
++	case MM_P2P_NOA_UPD_IND:
++		RWNX_BAD(RWNX_P(mm_p2p_noa_upd_ind)->vif_index >= RWNX_VIF_MAX, "vif");
++		break;
++	case MM_APM_STALOSS_IND:
++		RWNX_BAD(RWNX_P(mm_apm_staloss_ind)->vif_idx >= RWNX_VIF_MAX, "vif");
++		break;
++	case ME_TKIP_MIC_FAILURE_IND:
++		RWNX_BAD(!RWNX_VIF_PRESENT(RWNX_P(me_tkip_mic_failure_ind)->vif_idx), "vif %u", RWNX_P(me_tkip_mic_failure_ind)->vif_idx);
++		break;
++	case ME_TX_CREDITS_UPDATE_IND:
++		RWNX_BAD(RWNX_P(me_tx_credits_update_ind)->sta_idx >= RWNX_STA_MAX, "sta");
++		RWNX_BAD(RWNX_P(me_tx_credits_update_ind)->tid >= NX_NB_TXQ_PER_STA, "tid");
++		break;
++	case SM_CONNECT_IND: {
++		const struct sm_connect_ind *ind = RWNX_P(sm_connect_ind);
++		RWNX_BAD(!RWNX_VIF_PRESENT(ind->vif_idx), "vif %u", ind->vif_idx);
++		/* the handler only uses ap/ch/width on success; a failed connect must still reach it */
++		if (ind->status_code == 0) {
++			RWNX_BAD(ind->ap_idx >= RWNX_STA_MAX, "ap_idx %u", ind->ap_idx);
++			RWNX_BAD(ind->ch_idx >= NX_CHAN_CTXT_CNT, "ch_idx %u", ind->ch_idx);
++			RWNX_BAD(ind->width > PHY_CHNL_BW_80P80, "width %u", ind->width);
++		}
++		RWNX_BAD((u32)ind->assoc_req_ie_len + ind->assoc_rsp_ie_len > sizeof(ind->assoc_ie_buf),
++		       "ie lens %u+%u", ind->assoc_req_ie_len, ind->assoc_rsp_ie_len);
++		break;
++	}
++	case SM_DISCONNECT_IND:
++		RWNX_BAD(!RWNX_VIF_PRESENT(RWNX_P(sm_disconnect_ind)->vif_idx), "vif %u", RWNX_P(sm_disconnect_ind)->vif_idx);
++		break;
++	case SM_EXTERNAL_AUTH_REQUIRED_IND:
++		RWNX_BAD(!RWNX_VIF_PRESENT(RWNX_P(sm_external_auth_required_ind)->vif_idx), "vif");
++		break;
++	case SCANU_RESULT_IND: {
++		const struct scanu_result_ind *ind = RWNX_P(scanu_result_ind);
++		RWNX_BAD(msg->param_len < offsetof(struct scanu_result_ind, payload) ||
++		       ind->length < offsetof(struct ieee80211_mgmt, u.probe_resp.variable) ||
++		       ind->length > msg->param_len - offsetof(struct scanu_result_ind, payload),
++		       "scan frame len %u > param %u", ind->length, msg->param_len);
++		RWNX_BAD(ind->sta_idx >= RWNX_STA_MAX && ind->sta_idx != 0xFF, "sta");
++		break;
++	}
++	case TDLS_CHAN_SWITCH_IND:
++		RWNX_BAD(RWNX_P(tdls_chan_switch_ind)->vif_index >= RWNX_VIF_MAX ||
++		       RWNX_P(tdls_chan_switch_ind)->chan_ctxt_index >= NX_CHAN_CTXT_CNT, "tdls idx");
++		break;
++	case TDLS_CHAN_SWITCH_BASE_IND:
++		RWNX_BAD(RWNX_P(tdls_chan_switch_base_ind)->vif_index >= RWNX_VIF_MAX ||
++		       RWNX_P(tdls_chan_switch_base_ind)->chan_ctxt_index >= NX_CHAN_CTXT_CNT, "tdls idx");
++		break;
++	case TDLS_PEER_PS_IND:
++		RWNX_BAD(RWNX_P(tdls_peer_ps_ind)->vif_index >= RWNX_VIF_MAX ||
++		       RWNX_P(tdls_peer_ps_ind)->sta_idx >= RWNX_STA_MAX, "tdls idx");
++		break;
++	case MESH_PATH_CREATE_CFM:
++		RWNX_BAD(RWNX_P(mesh_path_create_cfm)->vif_idx >= RWNX_VIF_MAX, "vif");
++		break;
++	case MESH_PEER_UPDATE_IND:
++		RWNX_BAD(!RWNX_VIF_PRESENT(RWNX_P(mesh_peer_update_ind)->vif_idx) ||
++		       RWNX_P(mesh_peer_update_ind)->sta_idx >= RWNX_STA_MAX, "mesh idx");
++		break;
++	case MESH_PATH_UPDATE_IND:
++		RWNX_BAD(!RWNX_VIF_PRESENT(RWNX_P(mesh_path_update_ind)->vif_idx) ||
++		       (!RWNX_P(mesh_path_update_ind)->delete &&
++			RWNX_P(mesh_path_update_ind)->nhop_sta_idx >= RWNX_STA_MAX), "mesh idx");
++		break;
++	case MESH_PROXY_UPDATE_IND:
++		RWNX_BAD(!RWNX_VIF_PRESENT(RWNX_P(mesh_proxy_update_ind)->vif_idx), "vif");
++		break;
++	default:
++		break;
++	}
++	return true;
++}
++
+ void rwnx_rx_handle_msg(struct rwnx_hw *rwnx_hw, struct ipc_e2a_msg *msg)
+ {
++	unsigned int t = MSG_T(msg->id), i = MSG_I(msg->id);
++	msg_cb_fct cb = NULL;
++
+ 	AICWFDBG(LOGDEBUG, "%s msg->id:0x%x \r\n", __func__, msg->id);
+ 
+-	rwnx_hw->cmd_mgr->msgind(rwnx_hw->cmd_mgr, msg,
+-							msg_hdlrs[MSG_T(msg->id)][MSG_I(msg->id)]);
++	/* the handler tables are indexed by a firmware-supplied id */
++	if (t < ARRAY_SIZE(msg_hdlrs) && msg_hdlrs[t] && t < ARRAY_SIZE(msg_hdlrs_n) && i < msg_hdlrs_n[t])
++		cb = msg_hdlrs[t][i];
++	if (!rwnx_fw_msg_valid(rwnx_hw, msg))
++		return;
++
++	rwnx_hw->cmd_mgr->msgind(rwnx_hw->cmd_mgr, msg, cb);
+ }
+ 
+ void rwnx_rx_handle_print(struct rwnx_hw *rwnx_hw, u8 *msg, u32 len)
+diff --git a/aic8800_fdrv/rwnx_msg_tx.c b/aic8800_fdrv/rwnx_msg_tx.c
+index c9bade2..87a8e3a 100644
+--- a/aic8800_fdrv/rwnx_msg_tx.c
++++ b/aic8800_fdrv/rwnx_msg_tx.c
+@@ -298,8 +298,12 @@ static void rwnx_msg_free(struct rwnx_hw *rwnx_hw, const void *msg_params)
+ //void rwnx_pm_relax(struct aic_sdio_dev *sdiodev);
+ //void rwnx_pm_stay_awake(struct aic_sdio_dev *sdiodev);
+ 
+-static int rwnx_send_msg(struct rwnx_hw *rwnx_hw, const void *msg_params,
+-						 int reqcfm, lmac_msg_id_t reqid, void *cfm)
++/* copy the confirmation into the caller's buffer, never more than its real size
++ * (recorded per command at send time from sizeof(*cfm)) */
++#define RWNX_CFM_SZ(c) __builtin_choose_expr(__builtin_types_compatible_p(typeof(c), void *), (size_t)0, sizeof(*(c)))
++#define rwnx_send_msg(h, p, r, i, c) rwnx_send_msg_sz(h, p, r, i, c, RWNX_CFM_SZ(c))
++static int rwnx_send_msg_sz(struct rwnx_hw *rwnx_hw, const void *msg_params,
++						 int reqcfm, lmac_msg_id_t reqid, void *cfm, size_t cfm_len)
+ {
+ 	struct lmac_msg *msg;
+ 	struct rwnx_cmd *cmd;
+@@ -370,6 +374,7 @@ static int rwnx_send_msg(struct rwnx_hw *rwnx_hw, const void *msg_params,
+ 	cmd->reqid   = reqid;
+ 	cmd->a2e_msg = msg;
+ 	cmd->e2a_msg = cfm;
++	cmd->e2a_len = cfm ? (u16)min_t(size_t, cfm_len, 0xffff) : 0;
+ 	if (nonblock)
+ 		cmd->flags = RWNX_CMD_FLAG_NONBLOCK;
+ 	if (reqcfm)
+@@ -4775,7 +4780,7 @@ int rwnx_send_set_pkt_filter_req(struct rwnx_hw *rwnx_hw, u8_l *param)
+ #ifdef CONFIG_MCU_MESSAGE
+ int rwnx_send_dbg_custom_msg_req(struct rwnx_hw *rwnx_hw,
+                                  u32 cmd, void *buf, u32 len, u32 action,
+-                                 struct dbg_custom_msg_cfm *cfm)
++                                 struct dbg_custom_msg_cfm *cfm, size_t cfm_len)
+ {
+     struct dbg_custom_msg_req *cust_msg_req;
+ 
+@@ -4797,7 +4802,8 @@ int rwnx_send_dbg_custom_msg_req(struct rwnx_hw *rwnx_hw,
+     }
+ 
+     /* Send the DBG_CUSTOM_MSG_REQ message to LMAC FW */
+-    return rwnx_send_msg(rwnx_hw, cust_msg_req, 1, DBG_CUSTOM_MSG_CFM, cfm);
++    /* variable-length cfm: copy up to the caller's allocation, not sizeof(*cfm) */
++    return rwnx_send_msg_sz(rwnx_hw, cust_msg_req, 1, DBG_CUSTOM_MSG_CFM, cfm, cfm_len);
+ }
+ #endif
+ 
+diff --git a/aic8800_fdrv/rwnx_msg_tx.h b/aic8800_fdrv/rwnx_msg_tx.h
+index d9d812d..f2039d6 100644
+--- a/aic8800_fdrv/rwnx_msg_tx.h
++++ b/aic8800_fdrv/rwnx_msg_tx.h
+@@ -159,7 +159,7 @@ int rwnx_send_set_pkt_filter_req(struct rwnx_hw *rwnx_hw, u8_l *param);
+ #ifdef CONFIG_MCU_MESSAGE
+ int rwnx_send_dbg_custom_msg_req(struct rwnx_hw *rwnx_hw,
+                                  u32 cmd, void *buf, u32 len, u32 action,
+-                                 struct dbg_custom_msg_cfm *cfm);
++                                 struct dbg_custom_msg_cfm *cfm, size_t cfm_len);
+ #endif
+ int rwnx_send_dbg_set_sev_filter_req(struct rwnx_hw *rwnx_hw, u32 filter);
+ int rwnx_send_dbg_get_sys_stat_req(struct rwnx_hw *rwnx_hw,
+diff --git a/aic8800_fdrv/rwnx_rx.c b/aic8800_fdrv/rwnx_rx.c
+index 5113132..53dc4e5 100644
+--- a/aic8800_fdrv/rwnx_rx.c
++++ b/aic8800_fdrv/rwnx_rx.c
+@@ -591,7 +591,7 @@ static bool rwnx_rx_data_skb(struct rwnx_hw *rwnx_hw, struct rwnx_vif *rwnx_vif,
+ 		} else {
+ 			/* unicast pkt for STA inside the BSS, no need to forward to upper
+ 			   layer simply resend on wireless interface */
+-			if (flags_dst_idx != RWNX_INVALID_STA) {
++			if (flags_dst_idx != RWNX_INVALID_STA && flags_dst_idx < NX_REMOTE_STA_MAX + NX_VIRT_DEV_MAX) {
+                 struct rwnx_sta *sta = &rwnx_hw->sta_table[flags_dst_idx];
+ 				if (sta->valid && (sta->vlan_idx == rwnx_vif->vif_index)) {
+ 					forward = false;
+@@ -2169,8 +2169,8 @@ void defrag_timeout_cb(struct timer_list *t)
+ 	spin_lock_bh(&defrag_ctrl->rwnx_hw->defrag_lock);
+ 	list_del_init(&defrag_ctrl->list);
+ 	dev_kfree_skb(defrag_ctrl->skb);
+-	kfree(defrag_ctrl);
+ 	spin_unlock_bh(&defrag_ctrl->rwnx_hw->defrag_lock);
++	kfree(defrag_ctrl);
+ }
+ 
+ void rwnx_rxdata_process_amsdu(struct rwnx_hw *rwnx_hw, struct sk_buff *skb, u8 vif_idx,
+@@ -2251,6 +2251,8 @@ u8 rwnx_rxdataind_aicwf(struct rwnx_hw *rwnx_hw, void *hostid, void *rx_priv)
+ 	u8 tid = 0;
+ 	u8 is_qos = 0;
+ 	u8 is_frag = 0;
++	u8 frag_cont = 0;
++	u8 mac_sec_len = 0;
+ 	struct defrag_ctrl_info *defrag_info = NULL;
+ 	struct defrag_ctrl_info *defrag_info_tmp = NULL;
+ 	struct sk_buff *skb_tmp = NULL;
+@@ -2268,6 +2270,12 @@ u8 rwnx_rxdataind_aicwf(struct rwnx_hw *rwnx_hw, void *hostid, void *rx_priv)
+ 	struct rwnx_sta *cur_sta;
+ #endif
+ 
++	/* the SDIO layer guarantees skb->len == aggr_len >= RX_HWHRD_LEN; make it explicit */
++	if (unlikely(skb->len < msdu_offset + 2)) {
++		pr_warn_ratelimited("rwnx: rx frame %u < hdr %d, drop\n", skb->len, msdu_offset);
++		dev_kfree_skb(skb);
++		return 0;
++	}
+ 	hw_rxhdr = (struct hw_rxhdr *)skb->data;
+     
+ #ifdef AICWF_RX_REORDER
+@@ -2422,6 +2430,12 @@ check_len_update:
+ 							   &hw_rxhdr->hwvect.rx_vect1,
+ 							   &hw_rxhdr->hwvect.rx_vect2);
+ 		skb_pull(skb, msdu_offset + 2); //+2 since sdio allign 58->60
++		/* 802.11 header bytes are read below without checks */
++		if (unlikely(skb->len < 24)) {
++			pr_warn_ratelimited("rwnx: rx 802.11 frame %u too short, drop\n", skb->len);
++			dev_kfree_skb(skb);
++			goto end;
++		}
+ 
+ #define MAC_FCTRL_MOREFRAG 0x0400
+ 
+@@ -2432,6 +2446,12 @@ check_len_update:
+ 		}
+ #endif
+ 
++		/* 4-address frames: addr4 (and the TA copied below) ends at byte 30 */
++		if (unlikely(skb->len < hdr_len)) {
++			pr_warn_ratelimited("rwnx: rx frame %u < 802.11 hdr %u, drop\n", skb->len, hdr_len);
++			dev_kfree_skb(skb);
++			goto end;
++		}
+ 		frame_ctrl = (skb->data[1] << 8) | skb->data[0];
+ 		seq_num = ((skb->data[22] & 0xf0) >> 4) | (skb->data[23] << 4);
+ 		frag_num = (skb->data[22] & 0x0f);
+@@ -2440,11 +2460,23 @@ check_len_update:
+ 		if ((skb->data[0] & 0x0f) == 0x08) {
+ 			if ((skb->data[0] & 0x80) == 0x80) {//qos data
+ 				hdr_len += 2;
++				/* QoS control is at byte 24 (30 for 4-address frames) */
++				if (unlikely(skb->len < hdr_len)) {
++					pr_warn_ratelimited("rwnx: rx qos frame %u < %u, drop\n", skb->len, hdr_len);
++					dev_kfree_skb(skb);
++					goto end;
++				}
+ #ifdef CONFIG_SUPPORT_4ADDR
+ 				tid = b_4addr ? (skb->data[30] & 0x0F) : (skb->data[24] & 0x0F);
+ #else
+ 				tid = skb->data[24] & 0x0F;
+ #endif
++				/* TID 8-15 (TSPEC) would index preorder_ctrl[8]/txq tables out of range */
++				if (unlikely(tid >= NX_NB_TID_PER_STA)) {
++					pr_warn_ratelimited("rwnx: rx tid %u, drop\n", tid);
++					dev_kfree_skb(skb);
++					goto end;
++				}
+ 				is_qos = 1;
+ #ifdef CONFIG_SUPPORT_4ADDR
+ 				if (b_4addr) {
+@@ -2512,34 +2544,42 @@ check_len_update:
+ 			}
+ #endif
+ 
+-			pull_len += (hdr_len + 8);
+-
++			/* MAC header and security header */
++			mac_sec_len = hdr_len;
+ 			switch (hw_rxhdr->hwvect.decr_status) {
+ 			case RWNX_RX_HD_DECR_CCMP128:
+ 			case RWNX_RX_HD_DECR_CCMP256:
+ 			case RWNX_RX_HD_DECR_GCMP128:
+ 			case RWNX_RX_HD_DECR_GCMP256:
+-				pull_len += 8;//ccmp_header
+-				//skb_pull(&skb->data[skb->len-8], 8); //ccmp_mic_len
+-				memcpy(ether_type, &skb->data[hdr_len + 6 + 8], 2);
+-				break;
+ 			case RWNX_RX_HD_DECR_TKIP:
+-				pull_len += 8;//tkip_header
+-				memcpy(ether_type, &skb->data[hdr_len + 6 + 8], 2);
++				mac_sec_len += 8;
+ 				break;
+ 			case RWNX_RX_HD_DECR_WEP:
+-				pull_len += 4;//wep_header
+-				memcpy(ether_type, &skb->data[hdr_len + 6 + 4], 2);
++				mac_sec_len += 4;
+ 				break;
+ 			case RWNX_RX_HD_DECR_WAPI:
+-                                pull_len += 18;//wapi_header
+-                                memcpy(ether_type, &skb->data[hdr_len + 6 + 18], 2);
+-                                break;
+-
++				mac_sec_len += 18;
++				break;
+ 			default:
+-				memcpy(ether_type, &skb->data[hdr_len + 6], 2);
+ 				break;
+ 			}
++			/* then the 8-byte LLC/SNAP header that ends in the EtherType */
++			pull_len += mac_sec_len + 8;
++
++			/*
++			 * Only the first fragment carries LLC/SNAP. A continuation that goes
++			 * to reassembly is copied from mac_sec_len (pull_len - 8 below) and
++			 * may hold as little as one byte of payload.
++			 */
++			frag_cont = frag_num && !is_amsdu && !hw_rxhdr->flags_need_reord;
++			if (unlikely(skb->len < (frag_cont ? mac_sec_len : pull_len))) {
++				pr_warn_ratelimited("rwnx: rx frame %u < %d, drop\n",
++						    skb->len, frag_cont ? mac_sec_len : pull_len);
++				dev_kfree_skb(skb);
++				goto end;
++			}
++			if (!frag_cont)
++				memcpy(ether_type, &skb->data[pull_len - 2], sizeof(ether_type));
+ 
+ 			if (is_amsdu) {
+ 				
+@@ -2634,6 +2674,14 @@ check_len_update:
+ 							return 0;
+ 						}
+ 
++						/* the reassembly buffer is fixed (2000 bytes): never put past its end */
++						if (skb->len - (pull_len - 8) > skb_tailroom(defrag_info->skb)) {
++							pr_warn_ratelimited("rwnx: rx fragment %u > reassembly room %d, discard\n",
++									    skb->len - (pull_len - 8), skb_tailroom(defrag_info->skb));
++							dev_kfree_skb(skb);
++							spin_unlock_bh(&rwnx_hw->defrag_lock);
++							return 0;
++						}
+ 						skb_put(defrag_info->skb, skb->len-(pull_len-8));
+ 						memcpy(&defrag_info->skb->data[defrag_info->frm_len], \
+ 								&skb->data[pull_len-8], skb->len - (pull_len-8));
+@@ -2643,6 +2691,11 @@ check_len_update:
+ 						dev_kfree_skb(skb);
+ 						spin_unlock_bh(&rwnx_hw->defrag_lock);
+ 						return 0;
++					} else if (frag_num) {
++						/* a continuation whose first fragment was not received */
++						dev_kfree_skb(skb);
++						spin_unlock_bh(&rwnx_hw->defrag_lock);
++						return 0;
+ 					} else {
+ 						defrag_info = kzalloc(sizeof(struct defrag_ctrl_info), GFP_KERNEL);
+ 						if (defrag_info == NULL) {
+@@ -2670,6 +2723,15 @@ check_len_update:
+ 						defrag_info->tid = tid;
+ 						defrag_info->sta_idx = sta_idx;
+ 
++						if (skb->len > skb_tailroom(defrag_info->skb)) {
++							pr_warn_ratelimited("rwnx: rx fragment %u > reassembly room %d, discard\n",
++									    skb->len, skb_tailroom(defrag_info->skb));
++							dev_kfree_skb(defrag_info->skb);
++							kfree(defrag_info);
++							dev_kfree_skb(skb);
++							spin_unlock_bh(&rwnx_hw->defrag_lock);
++							return 0;
++						}
+ 						skb_put(defrag_info->skb, skb->len);
+ 						memcpy(defrag_info->skb->data, skb->data, skb->len);
+ 						defrag_info->frm_len = skb->len;
+@@ -2710,6 +2772,13 @@ check_len_update:
+ 								return 0;
+ 							}
+ 
++							if (skb->len - (pull_len - 8) > skb_tailroom(defrag_info->skb)) {
++								pr_warn_ratelimited("rwnx: rx fragment %u > reassembly room %d, discard\n",
++										    skb->len - (pull_len - 8), skb_tailroom(defrag_info->skb));
++								dev_kfree_skb(skb);
++								spin_unlock_bh(&rwnx_hw->defrag_lock);
++								return 0;
++							}
+ 							skb_put(defrag_info->skb, skb->len - (pull_len-8));
+ 							memcpy(&defrag_info->skb->data[defrag_info->frm_len], \
+ 										&skb->data[pull_len-8], skb->len - (pull_len-8));
+@@ -2744,6 +2813,9 @@ check_len_update:
+ 							return 0;
+ 						}
+ 					}
++					/* a last fragment without a matching reassembly is not a frame */
++					dev_kfree_skb(skb);
++					return 0;
+ 				}
+ 			}
+ 
+@@ -2769,6 +2841,12 @@ check_len_update:
+ 				goto end;
+ 			}
+ 
++			if (hw_rxhdr->flags_sta_idx != RWNX_INVALID_STA &&
++			    hw_rxhdr->flags_sta_idx >= NX_REMOTE_STA_MAX + NX_VIRT_DEV_MAX) {
++				pr_warn_ratelimited("rwnx: drop rx frame, sta_idx %u\n", hw_rxhdr->flags_sta_idx);
++				dev_kfree_skb(skb);
++				goto end;
++			}
+ 			if (hw_rxhdr->flags_sta_idx != RWNX_INVALID_STA) {
+ 				struct rwnx_sta *sta;
+ 
+@@ -2776,7 +2854,8 @@ check_len_update:
+ 				rwnx_rx_statistic(rwnx_hw, hw_rxhdr, sta);
+ 
+ 				if (sta->vlan_idx != rwnx_vif->vif_index) {
+-					rwnx_vif = rwnx_hw->vif_table[sta->vlan_idx];
++					/* vlan_idx comes from firmware (connect ind) */
++					rwnx_vif = sta->vlan_idx < NX_VIRT_DEV_MAX + NX_REMOTE_STA_MAX ? rwnx_hw->vif_table[sta->vlan_idx] : NULL;
+ 					if (!rwnx_vif) {
+ 						dev_kfree_skb(skb);
+ 						goto end;
+@@ -2833,7 +2912,7 @@ check_len_update:
+ 				} else {
+ 					/* unicast pkt for STA inside the BSS, no need to forward to upper
+ 					   layer simply resend on wireless interface */
+-					if (hw_rxhdr->flags_dst_idx != RWNX_INVALID_STA) {
++					if (hw_rxhdr->flags_dst_idx != RWNX_INVALID_STA && hw_rxhdr->flags_dst_idx < NX_REMOTE_STA_MAX + NX_VIRT_DEV_MAX) {
+ 						struct rwnx_sta *sta = &rwnx_hw->sta_table[hw_rxhdr->flags_dst_idx];
+ 						if (sta->valid && (sta->vlan_idx == rwnx_vif->vif_index)) {
+ 							resend = true;

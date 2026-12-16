@@ -170,6 +170,24 @@ check_git_archive() (
     fi
 )
 
+# Download a pinned archive: from its upstream URL, then from two mirrors that
+# keep many upstream archives under the same file name. The pin decides whether
+# a download is the archive; the host does not.
+fetch_archive() { # FILE URL NAME PIN
+    local file=$1 url=$2 name=$3 pin=$4 source
+    for source in "$url" "https://sources.buildroot.net/$name/${url##*/}" \
+            "https://distfiles.alpinelinux.org/distfiles/edge/${url##*/}"; do
+        if curl -fsSL --retry 3 --connect-timeout 30 -o "$file.part" "$source" &&
+                echo "$pin  $file.part" | sha256sum -c --quiet; then
+            mv "$file.part" "$file"
+            return
+        fi
+        echo "$name: no matching archive from $source" >&2
+    done
+    rm -f "$file.part"
+    return 1
+}
+
 fetch() {
     local name url pin specs file clone paths
     mkdir -p "$dl"
@@ -181,9 +199,7 @@ fetch() {
         if [[ $url != *.git ]]; then
             file=$dl/${url##*/}
             if ! { [ -f "$file" ] && echo "$pin  $file" | sha256sum -c --quiet > /dev/null 2>&1; }; then
-                curl -fsSL --retry 3 -o "$file.part" "$url"
-                echo "$pin  $file.part" | sha256sum -c --quiet
-                mv "$file.part" "$file"
+                fetch_archive "$file" "$url" "$name" "$pin"
             fi
         elif ! [ -f "$dl/$name.tar" ] || ! check_git_archive "$name" 2>/dev/null; then
             clone=$(mktemp -d)

@@ -121,7 +121,7 @@ Subject: Coordinate USB capture publication, fidelity and job state
    for (job = (ippeve_job_t *)cupsArrayFirst(printer->jobs);
         job;
         job = (ippeve_job_t *)cupsArrayNext(printer->jobs))
-@@ -1129,8 +1212,8 @@
+@@ -1133,8 +1216,8 @@
  
  
    _cupsRWLockWrite(&(client->printer->rwlock));
@@ -132,7 +132,7 @@ Subject: Coordinate USB capture publication, fidelity and job state
    {
     /*
      * Only accept a single job at a time...
-@@ -1154,6 +1237,8 @@
+@@ -1158,6 +1241,8 @@
    job->printer    = client->printer;
    job->attrs      = ippNew();
    job->state      = IPP_JSTATE_HELD;
@@ -141,7 +141,7 @@ Subject: Coordinate USB capture publication, fidelity and job state
    job->fd         = -1;
  
   /*
-@@ -1537,7 +1622,6 @@
+@@ -1541,7 +1626,6 @@
      "output-device",
      "overrides",
      "page-delivery",
@@ -149,7 +149,7 @@ Subject: Coordinate USB capture publication, fidelity and job state
      "presentation-direction-number-up",
      "print-color-mode",
      "print-content-optimize",
-@@ -2429,7 +2513,7 @@
+@@ -2433,7 +2517,7 @@
    * Process the job...
    */
  
@@ -158,7 +158,7 @@ Subject: Coordinate USB capture publication, fidelity and job state
  
    if (t)
    {
-@@ -2463,9 +2547,12 @@
+@@ -2467,9 +2551,12 @@
    */
  
    abort_job:
@@ -173,12 +173,16 @@ Subject: Coordinate USB capture publication, fidelity and job state
  
    ra = cupsArrayNew((cups_array_func_t)strcmp, NULL);
    cupsArrayAdd(ra, "job-id");
-@@ -3152,44 +3239,15 @@
+@@ -3156,48 +3243,15 @@
    * we can't cancel...
    */
  
 -  switch (job->state)
--  {
++  _cupsRWLockWrite(&client->printer->rwlock);
++  if (job->state >= IPP_JSTATE_CANCELED)
++    respond_ipp(client, IPP_STATUS_ERROR_NOT_POSSIBLE, "Job is already in a terminal state.");
++  else
+   {
 -    case IPP_JSTATE_CANCELED :
 -	respond_ipp(client, IPP_STATUS_ERROR_NOT_POSSIBLE,
 -		    "Job #%d is already canceled - can\'t cancel.", job->id);
@@ -203,9 +207,13 @@ Subject: Coordinate USB capture publication, fidelity and job state
 -
 -	if (job->state == IPP_JSTATE_PROCESSING ||
 -	    (job->state == IPP_JSTATE_HELD && job->fd >= 0))
+-        {
 -          job->cancel = 1;
+-	}
 -	else
 -	{
+-	  client->printer->active_job = NULL;
+-
 -	  job->state     = IPP_JSTATE_CANCELED;
 -	  job->completed = time(NULL);
 -	}
@@ -214,20 +222,14 @@ Subject: Coordinate USB capture publication, fidelity and job state
 -
 -	respond_ipp(client, IPP_STATUS_OK, NULL);
 -        break;
--  }
-+  _cupsRWLockWrite(&client->printer->rwlock);
-+  if (job->state >= IPP_JSTATE_CANCELED)
-+    respond_ipp(client, IPP_STATUS_ERROR_NOT_POSSIBLE, "Job is already in a terminal state.");
-+  else
-+  {
 +    cancel_capture(client->printer, job);
 +    respond_ipp(client, IPP_STATUS_OK, NULL);
-+  }
+   }
 +  _cupsRWUnlock(&client->printer->rwlock);
  }
  
  
-@@ -3209,30 +3267,8 @@
+@@ -3217,32 +3271,8 @@
  
    _cupsRWLockWrite(&client->printer->rwlock);
  
@@ -250,6 +252,8 @@ Subject: Coordinate USB capture publication, fidelity and job state
 -      }
 -      else
 -      {
+-	client->printer->active_job = NULL;
+-
 -	job->state     = IPP_JSTATE_CANCELED;
 -	job->completed = time(NULL);
 -      }
@@ -260,7 +264,7 @@ Subject: Coordinate USB capture publication, fidelity and job state
  
    respond_ipp(client, IPP_STATUS_OK, NULL);
  
-@@ -3895,14 +3931,25 @@
+@@ -3905,14 +3935,25 @@
      return;
    }
  
@@ -293,7 +297,7 @@ Subject: Coordinate USB capture publication, fidelity and job state
  
    copy_attributes(job->attrs, client->request, NULL, IPP_TAG_JOB, 0);
  
-@@ -4774,7 +4821,7 @@
+@@ -4784,7 +4825,7 @@
      ippAddStrings(attrs, IPP_TAG_PRINTER, IPP_TAG_KEYWORD, "overrides-supported", (int)(sizeof(overrides_supported) / sizeof(overrides_supported[0])), NULL, overrides_supported);
  
    /* page-ranges-supported */
@@ -302,7 +306,7 @@ Subject: Coordinate USB capture publication, fidelity and job state
  
    /* pages-per-minute */
    ippAddInteger(attrs, IPP_TAG_PRINTER, IPP_TAG_INTEGER, "pages-per-minute", ppm);
-@@ -5940,6 +5987,12 @@
+@@ -5952,6 +5993,12 @@
  
    while ((http_status = httpUpdate(client->http)) == HTTP_STATUS_CONTINUE);
  
@@ -315,7 +319,7 @@ Subject: Coordinate USB capture publication, fidelity and job state
    if (http_status != HTTP_STATUS_OK)
    {
      respond_http(client, HTTP_STATUS_BAD_REQUEST, NULL, NULL, 0);
-@@ -8917,11 +8970,8 @@
+@@ -8969,11 +9016,8 @@
  
    if ((attr = ippFindAttribute(client->request, "page-ranges", IPP_TAG_ZERO)) != NULL)
    {

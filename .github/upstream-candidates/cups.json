@@ -3,7 +3,7 @@
   "current": "2.4.19",
   "candidate": "2.4.21",
   "candidate_key": "2.4.21",
-  "status": "pending-review",
+  "status": "reviewed",
   "upstream": "https://github.com/OpenPrinting/cups/tags",
   "source_path": "platform/sources.lock",
   "strategy": "archive-pin",

@@ -270,30 +270,21 @@ reason and starts an encoder pass.
  #define IF_WANNA_ENABLE_BIND_MODE()                                            \
  	((pVbCtx->currBindMode == CVI_FALSE) &&                                \
  	 (pVbCtx->enable_bind_mode == CVI_TRUE))
-@@ -816,6 +818,22 @@ static int vdec_event_handler(CVI_VOID *data)
+@@ -816,6 +818,13 @@ static int vdec_event_handler(CVI_VOID *data)
  
  #define MAX_VDEC_DISPLAYQ_NUM 32
  
-+/* Take a channel out of the table, and the table away with its last channel. */
++/* A failed create owns only its slot. Keep the module parameters for a retry. */
 +static CVI_VOID _cvi_vdec_drop_chn(VDEC_CHN VdChn)
 +{
-+	VDEC_CHN i;
-+
 +	MEM_FREE(vdec_handle->chn_handle[VdChn]);
 +	vdec_handle->chn_handle[VdChn] = NULL;
-+
-+	for (i = 0; i < VDEC_MAX_CHN_NUM; i++) {
-+		if (vdec_handle->chn_handle[i] != NULL)
-+			return;
-+	}
-+	MEM_FREE(vdec_handle);
-+	vdec_handle = NULL;
 +}
 +
  CVI_S32 CVI_VDEC_CreateChn(VDEC_CHN VdChn, const VDEC_CHN_ATTR_S *pstAttr)
  {
  	vdec_chn_context *pChnHandle = NULL;
-@@ -857,6 +875,8 @@ CVI_S32 CVI_VDEC_CreateChn(VDEC_CHN VdChn, const VDEC_CHN_ATTR_S *pstAttr)
+@@ -857,6 +866,8 @@ CVI_S32 CVI_VDEC_CreateChn(VDEC_CHN VdChn, const VDEC_CHN_ATTR_S *pstAttr)
  
  	if (pChnHandle->VideoFrameArray == NULL) {
  		CVI_VDEC_ERR("Allocate VideoFrameArray memory failed !\n");
@@ -302,7 +293,7 @@ reason and starts an encoder pass.
  		return CVI_ERR_VDEC_NOMEM;
  	}
  
-@@ -901,6 +921,11 @@ CVI_S32 CVI_VDEC_CreateChn(VDEC_CHN VdChn, const VDEC_CHN_ATTR_S *pstAttr)
+@@ -901,6 +912,11 @@ CVI_S32 CVI_VDEC_CreateChn(VDEC_CHN VdChn, const VDEC_CHN_ATTR_S *pstAttr)
  		s32Ret = cviVDecOpen(pInitDecCfg, &pChnHandle->pHandle);
  		if (s32Ret < 0) {
  			CVI_VDEC_ERR("cviVDecOpen, %d\n", s32Ret);
@@ -314,7 +305,7 @@ reason and starts an encoder pass.
  			return s32Ret;
  		}
  
-@@ -946,6 +971,7 @@ CVI_S32 CVI_VDEC_DestroyChn(VDEC_CHN VdChn)
+@@ -946,6 +962,7 @@ CVI_S32 CVI_VDEC_DestroyChn(VDEC_CHN VdChn)
  			// Wait for thread to exit completely
  			// kthread_stop() is synchronous and waits for thread function to return
  			s32Ret = kthread_stop(thread_to_stop);
@@ -322,7 +313,7 @@ reason and starts an encoder pass.
  			if (s32Ret < 0) {
  				CVI_VDEC_WARN("kthread_stop returned %d for chn %d\n", s32Ret, VdChn);
  			}
-@@ -1131,14 +1157,19 @@ CVI_S32 CVI_VDEC_SendStream(VDEC_CHN VdChn, const VDEC_STREAM_S *pstStream,
+@@ -1131,14 +1148,19 @@ CVI_S32 CVI_VDEC_SendStream(VDEC_CHN VdChn, const VDEC_STREAM_S *pstStream,
  		SEMA_INIT(&pChnHandle->sem_getframe, 0, 0);
  
  		pVbCtx->currBindMode = CVI_TRUE;
@@ -343,7 +334,7 @@ reason and starts an encoder pass.
  	}
  
  
-@@ -2017,6 +2048,67 @@ CVI_S32 CVI_VDEC_ReleaseFrame(VDEC_CHN VdChn,
+@@ -2017,6 +2039,67 @@ CVI_S32 CVI_VDEC_ReleaseFrame(VDEC_CHN VdChn,
  	return CVI_SUCCESS;
  }
  

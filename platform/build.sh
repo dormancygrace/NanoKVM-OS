@@ -444,7 +444,7 @@ osdrv_source() {
     local dest=$out/modules/sources/osdrv
     rm -rf "$dest"
     unpack_git osdrv . "$dest"
-    apply_patches "$dest" "$here/modules/osdrv"
+    apply_patches "$dest" "$repo/soc/sg2002/modules/osdrv"
 }
 
 # profile-fit.json of each profiled module part, from its build log (pgo.py fit reads them).
@@ -479,8 +479,8 @@ modules() {
     src=$m/sources
     osdrv_source
     unpack_git aic8800 src/SDIO/driver_fw/driver/aic8800 "$src/wifi"
-    cp -r "$here/modules/hwcrypto" "$src/aes"
-    cp -r "$here/modules/c906l" "$src/c906l"
+    cp -r "$repo/soc/sg2002/modules/hwcrypto" "$src/aes"
+    cp -r "$repo/soc/sg2002/modules/c906l" "$src/c906l"
     # The small core's program (the Opus encoder), embedded in nanokvm_c906l.
     if [[ -n ${llvm_build:-} ]]; then
         cp "$B/c906l.bin" "$src/c906l/c906l.bin"
@@ -488,8 +488,8 @@ modules() {
         python3 "$repo/scripts/build-c906l-firmware.py" --cross "$cross" --opus-archive "$dl/opus-1.6.1.tar.gz" \
         --jobs "$jobs" --output "$src/c906l/c906l.bin"
     fi
-    cp -r "$here/modules/cv181x-aximon" "$src/aximon"
-    apply_patches "$src/wifi" "$here/modules/aic8800"
+    cp -r "$repo/soc/sg2002/modules/cv181x-aximon" "$src/aximon"
+    apply_patches "$src/wifi" "$repo/soc/sg2002/modules/aic8800"
     # OpenVPN's data channel offload, built here (not in the kernel tree) to take its execution profile; the kernel
     # keeps CONFIG_OVPN=m, which exports the symbols it uses, and its own ovpn.ko is left out of the image.
     cp -r "$ksrc/drivers/net/ovpn" "$src/ovpn"
@@ -559,8 +559,8 @@ uboot() {
     mkdir -p "$u/build" "$img"
     tar -xzf "$dl/v2026.10.tar.gz" -C "$u"
     mv "$u/u-boot-2026.10" "$u/src"
-    apply_patches "$u/src" "$here/uboot"
-    cp "$here/uboot/defconfig" "$u/build/.config"
+    apply_patches "$u/src" "$repo/soc/sg2002/uboot"
+    cp "$repo/soc/sg2002/uboot/defconfig" "$u/build/.config"
     local boot_flags boot_isa boot_abi flag
     local boot_tools=(CROSS_COMPILE="$cross")
     boot_flags=$(python3 "$repo/scripts/nanokvm_cpu_profile.py" bootloader)
@@ -594,14 +594,14 @@ opensbi() {
     rm -rf "$o" "${img:?}/opensbi"
     mkdir -p "$o/build" "$img/opensbi"
     unpack_git opensbi . "$o/src"
-    apply_patches "$o/src" "$here/opensbi"
+    apply_patches "$o/src" "$repo/soc/sg2002/opensbi"
     if [[ -n ${llvm_build:-} ]]; then
         compiler=$K/bin/clang
         boot_tools=(LLVM=1 HOSTCC="$HOSTCC" CC="clang --target=riscv64-unknown-elf -fuse-ld=lld -Qunused-arguments")
         patch -d "$o/src" -p1 --fuzz=0 <"$D/opensbi.patch"
     fi
-    cp "$here/opensbi/defconfig" "$o/src/platform/generic/configs/nanokvm_defconfig"
-    "$host/dtc" -I dts -O dtb -o "$o/build/nanokvm.dtb" "$here/opensbi/nanokvm.dts"
+    cp "$repo/soc/sg2002/opensbi/defconfig" "$o/src/platform/generic/configs/nanokvm_defconfig"
+    "$host/dtc" -I dts -O dtb -o "$o/build/nanokvm.dtb" "$repo/soc/sg2002/opensbi/nanokvm.dts"
     # Portable scalar instructions: C906's draft vector ISA is not RVV 1.0, so
     # CC_SUPPORT_VECTOR=n drops the RVV 1.0 misaligned-access emulators (they
     # read vlenb, which XTheadVector lacks). Patch 0003 builds at -Os; with
@@ -632,8 +632,8 @@ fip() {
     mkdir -p "$f/build"
     unpack_git sipeed-sdk fsbl "$f/fsbl"
     mkdir -p "$f/fsbl/build"
-    cp "$here/fsbl/cvi_board_memmap.h" "$f/fsbl/build/"
-    apply_patches "$f/fsbl" "$here/fsbl"
+    cp "$repo/soc/sg2002/fsbl/cvi_board_memmap.h" "$f/fsbl/build/"
+    apply_patches "$f/fsbl" "$repo/soc/sg2002/fsbl"
     if [[ -n ${llvm_build:-} ]]; then
         patch -d "$f/fsbl" -p1 --fuzz=0 <"$D/fsbl.patch"
         boot_tools=(CC="clang --target=riscv64-unknown-elf -fuse-ld=lld -Qunused-arguments" LD=ld.lld
@@ -688,7 +688,7 @@ initramfs() {
     # Buildroot strips only in a full build; strip the copies that go into
     # the initramfs.
     local type name src rest file applet
-    sed -e "s|@TARGET@|$bo/target|g" -e "s|@BOOT@|$here/boot|g" "$here/boot/initramfs.list" |
+    sed -e "s|@TARGET@|$bo/target|g" -e "s|@BOOT@|$repo/soc/sg2002/boot|g" "$repo/soc/sg2002/boot/initramfs.list" |
     while read -r type name src rest; do
         case $type in ''|'#'*) continue ;; esac
         if [ "$type" = file ]; then
@@ -712,7 +712,7 @@ initramfs() {
     # Every BusyBox link, and every applet /init calls as "busybox NAME", is an
     # applet of this BusyBox.
     for applet in $(awk '$1 == "slink" && $3 == "busybox" { print substr($2, 2) }' "$i/initramfs.list") \
-        $(grep -oE 'busybox [[:alnum:]_.-]+' "$here/boot/init" | cut -d' ' -f2 | sort -u); do
+        $(grep -oE 'busybox [[:alnum:]_.-]+' "$repo/soc/sg2002/boot/init" | cut -d' ' -f2 | sort -u); do
         grep -Fxq -- "$applet" "$bo/busybox.applets" ||
             { echo "initramfs BusyBox has no applet $applet" >&2; return 1; }
     done
@@ -759,7 +759,7 @@ boot() {
         mkdir "$b/$profile"
         cp "$b/Image.lz4" "$img/initramfs.cpio.lz4" "$b/$profile/"
         cp "$dtb" "$b/$profile/board.dtb"
-        cp "$here/boot/boot.its" "$b/$profile/boot.its"
+        cp "$repo/soc/sg2002/boot/boot.its" "$b/$profile/boot.its"
         (cd "$b/$profile" && SOURCE_DATE_EPOCH=0 "$mkimage" -f boot.its boot.sd > /dev/null)
         [ "$(stat -c %s "$b/$profile/boot.sd")" -lt $((16 * 1024 * 1024)) ]
         cp "$b/$profile/boot.sd" "$img/boot-fit/$profile.sd"
@@ -767,8 +767,8 @@ boot() {
     # The package carries one FIT template and the device trees; compose-fit
     # rebuilds an image on the device and checks it against the hash of the
     # image built here.
-    python3 "$here/boot/fit-layout.py" "$img/boot-fit" "$img/dtb" "$img/boot"
-    install -m 0644 "$here/boot/compose-fit" "$img/boot/compose-fit"
+    python3 "$repo/soc/sg2002/boot/fit-layout.py" "$img/boot-fit" "$img/dtb" "$img/boot"
+    install -m 0644 "$repo/soc/sg2002/boot/compose-fit" "$img/boot/compose-fit"
     echo "$release" > "$img/boot/kernel.release"
 }
 
@@ -780,9 +780,9 @@ native() {
     mkdir -p "$n/src" "$img/native"
     unpack_git cvi-mpi . "$n/src/cvi_mpi"
     for dependency in sensors json-c miniz inih; do unpack_git "$dependency" . "$n/src/$dependency"; done
-    apply_patches "$n/src/json-c" "$here/native/json-c"
-    apply_patches "$n/src/miniz" "$here/native/miniz"
-    apply_patches "$n/src/cvi_mpi" "$here/native/cvi_mpi"
+    apply_patches "$n/src/json-c" "$repo/soc/sg2002/native/json-c"
+    apply_patches "$n/src/miniz" "$repo/soc/sg2002/native/miniz"
+    apply_patches "$n/src/cvi_mpi" "$repo/soc/sg2002/native/cvi_mpi"
     apply_patches "$n/src/sensors" "$repo/soc/sg2002/sensor/patches"
     local env=(NANOKVM_MPI_SOURCE="$n/src/cvi_mpi" NANOKVM_OSDRV_SOURCE="$out/modules/sources/osdrv"
                NANOKVM_KERNEL_SOURCE="$ksrc" NANOKVM_BUILDROOT_OUTPUT="$bo" NANOKVM_CMAKE="$host/cmake"
@@ -1080,7 +1080,7 @@ tools() {
     # profile (scripts/build-zlib-ng.sh). soc/sg2002/zlib-ng/*.patch: the hash table slides four entries at a time.
     # CRC-32 uses slicing-by-8 for short inputs and for the tail of the small Chorba variant (platform/README.md).
     unpack_git zlib-ng . "$t/zlib-ng"
-    apply_patches "$t/zlib-ng" "$here/zlib-ng"
+    apply_patches "$t/zlib-ng" "$repo/soc/sg2002/zlib-ng"
     CROSS="$cross" CMAKE="$host/cmake" CPU_FLAGS="${cpu_flags[*]}" JOBS="$jobs" \
         bash "$repo/scripts/build-zlib-ng.sh" "$t/zlib-ng" "$t/zlib-ng-out"
     mkdir -p "$img/tools/zlib-ng"

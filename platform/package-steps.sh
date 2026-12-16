@@ -424,7 +424,7 @@ rootfs() {
         # The debug tools of soc/sg2002/debug-packages, from main and community.
         # shellcheck disable=SC2046 # one package name per word
         BIND=$rel/apk:/mnt/nanokvm-apk in_chroot "$r" /sbin/apk --no-cache --preserve-env add \
-            $(sed 's/#.*//' "$here/debug-packages")
+            $(sed 's/#.*//' "$repo/soc/sg2002/debug-packages")
     fi
     rmdir "$r/mnt/nanokvm-apk"
     [ -z "$laterkey" ] || rm "$r/etc/apk/keys/${ecpub##*/}"

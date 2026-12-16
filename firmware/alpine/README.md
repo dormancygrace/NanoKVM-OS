@@ -26,7 +26,7 @@ Build the one-shot recovery FIT with the SHA256 values of the two files placed
 on the exFAT update partition:
 
 ```sh
-./scripts/build-alpine-recovery-fit.py \\
+./soc/sg2002/scripts/build-alpine-recovery-fit.py \\
   --rootfs-sha256 <alpine-rootfs.tar.gz-sha256> \\
   --boot-sha256 <boot-alpine.sd-sha256>
 ```
@@ -385,8 +385,8 @@ packages. Run the one-time maintenance script from the matching source checkout
 on the device, first with `--simulate`, then with `--apply`:
 
 ```sh
-sh scripts/migrate-alpine-stock.sh --simulate
-sh scripts/migrate-alpine-stock.sh --apply
+sh soc/sg2002/scripts/migrate-alpine-stock.sh --simulate
+sh soc/sg2002/scripts/migrate-alpine-stock.sh --apply
 ```
 
 It uses native `apk upgrade --available` for installed packages from the seven

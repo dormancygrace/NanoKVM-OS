@@ -171,7 +171,7 @@ jobs:
       - name: Python syntax
         run: git ls-files -z '*.py' | xargs -0 python3 -m py_compile
       - name: Generated OLED font is up to date
-        run: python3 scripts/gen-oled-web-font.py --check
+        run: python3 soc/sg2002/scripts/gen-oled-web-font.py --check
       - name: Safe update failure paths
         if: needs.changes.outputs.safe_update == 'true'
         run: sh firmware/alpine/safe-update/tests/host-test.sh

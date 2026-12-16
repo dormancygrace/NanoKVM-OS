@@ -18,7 +18,7 @@ import re
 import sys
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = Path(__file__).resolve().parents[3]
 FONT = REPO / 'soc/sg2002/support/kvm_system/main/lib/oled_ctrl/oled_font.h'
 
 # OLED_Init without its trailing clear and display on.
@@ -124,7 +124,7 @@ def logo(panel):
 
 def image(panel, address, frame=None):
     """The image of the logo, or of another frame of the panel's size
-    (scripts/gen-stock-oled.py)."""
+    (soc/sg2002/scripts/gen-stock-oled.py)."""
     out = bytearray(b'NKOL' + bytes([1, 0, address, 0]))
 
     def record(control, data):

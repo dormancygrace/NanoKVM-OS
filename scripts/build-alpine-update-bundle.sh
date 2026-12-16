@@ -7,7 +7,7 @@ ROOTFS=${ROOTFS:-}
 ROOTFS_ARCHIVE=${ROOTFS_ARCHIVE:-}
 BOOT_FIT=${BOOT_FIT:-}
 OUTPUT=${OUTPUT:-$ROOT/work/alpine/update}
-RECOVERY_BUILDER=${RECOVERY_BUILDER:-$ROOT/scripts/build-alpine-recovery-fit.py}
+RECOVERY_BUILDER=${RECOVERY_BUILDER:-$ROOT/soc/sg2002/scripts/build-alpine-recovery-fit.py}
 
 usage() {
     cat <<'EOF'

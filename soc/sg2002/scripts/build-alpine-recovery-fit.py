@@ -78,7 +78,7 @@ def parse_hash(value: str, option: str) -> str:
 
 
 def main() -> None:
-    repo = Path(__file__).resolve().parents[1]
+    repo = Path(__file__).resolve().parents[3]
     parser = argparse.ArgumentParser()
     parser.add_argument("--rootfs-sha256", required=True, type=lambda value: parse_hash(value, "--rootfs-sha256"))
     parser.add_argument("--boot-sha256", required=True, type=lambda value: parse_hash(value, "--boot-sha256"))

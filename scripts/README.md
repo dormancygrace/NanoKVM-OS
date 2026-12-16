@@ -9,11 +9,12 @@ It calls these component builders:
 | build-mmf.py, build-capture.py | `libkvm_mmf.so` and `libkvm.so` |
 | build-system.py | `kvm_system` |
 | build-busybox-devmem.sh, build-usb-audio.py | `devmem` and `usb-audio-capture` |
-| build-qhd-edid.py, build-monitor-edids.py, build-portrait-edid.py | the EDID profiles |
-| edid-rgb-range.py | lets the source send full-range RGB: the last step of the EDID profiles |
 | build-openssl.py | Pinned OpenSSL 3.5 LTS runtime with the C906/O3 profile |
 | build-alpine-packages.sh | the OS packages, inside the Alpine builder tree |
-| build-alpine-sd-image.py | the SD card image |
+
+The scripts only the SG2002 build uses (the EDID profiles, the FIP and the
+OpenSBI manifest, the SD card image, the recovery FIT, the OLED images and
+the stock migration package) are in [soc/sg2002/scripts](../soc/sg2002/scripts).
 
 Run them through `platform/build.sh`: it prepares their pinned sources and toolchain.
 The update format is described in [docs/UPDATES.md](../docs/UPDATES.md).
@@ -31,7 +32,6 @@ separately. The main entry points are:
 | build-openssl.py | Pinned OpenSSL 3.5 LTS runtime with the C906/O3 profile |
 | build-alpine-packages.sh | Build the signed NanoKVM APK repository from exported payloads. |
 | build-alpine-update-bundle.sh | Package a root and normal FIT into the tested recovery bundle. |
-| build-alpine-recovery-fit.py | Build recovery bound to the root and normal-FIT hashes. |
 
 See firmware/alpine/README.md for architecture and the physical recovery path.
 
@@ -54,7 +54,7 @@ come from `firmware/alpine/release.env`, not a separate Makefile variable.
 
 `install-stock.py` downloads and verifies the stock migration package from a
 GitHub release; its default is a compatibility check and `--yes` starts a
-detached installation. `build-stock-installer.py` assembles the matching Sipeed
+detached installation. `soc/sg2002/scripts/build-stock-installer.py` assembles the matching Sipeed
 offline package from completed platform outputs. See
 [stock installation](../docs/STOCK-INSTALL.md) for requirements, state
 transitions, recovery and the build.

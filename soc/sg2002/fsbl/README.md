@@ -139,7 +139,7 @@ settings (`sd_fast_disable()`).
 
 With reading at that speed, decoding dominates: U-Boot as LZMA (145 KB)
 takes 39 ms to decode, as LZ4 (191 KB) 2.5 ms, for about 5 ms more
-reading. `scripts/nanokvm-fip.py` therefore packs U-Boot (`B3Z4`) and
+reading. `soc/sg2002/scripts/nanokvm-fip.py` therefore packs U-Boot (`B3Z4`) and
 OpenSBI as LZ4 frames (`lz4 -12 -B5 --no-frame-crc`; the FIP CRCs cover
 the compressed bytes). 256 KiB blocks: `0005`'s LZ4F decoder allocated
 two buffers of the block size from a 1 MiB area, whose bound it also

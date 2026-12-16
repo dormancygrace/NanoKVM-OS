@@ -11,8 +11,8 @@ import importlib.util
 import sys
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location('logo', REPO / 'scripts/gen-oled-boot-logo.py')
+REPO = Path(__file__).resolve().parents[3]
+spec = importlib.util.spec_from_file_location('logo', REPO / 'soc/sg2002/scripts/gen-oled-boot-logo.py')
 logo = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(logo)
 

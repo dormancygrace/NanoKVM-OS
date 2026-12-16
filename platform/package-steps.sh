@@ -510,13 +510,13 @@ clean() {
 # F2FS root partition from the rootfs step.
 image() {
     rm -rf "${rel:?}/image"
-    PATH=$bo/host/sbin:$host:$PATH "$host/python3" "$repo/scripts/build-alpine-sd-image.py" \
+    PATH=$bo/host/sbin:$host:$PATH "$host/python3" "$repo/soc/sg2002/scripts/build-alpine-sd-image.py" \
         --rootfs-archive "$rel/alpine-rootfs.tar.gz" --fip "$img/fip.bin" --f2fs-tools "$bo/host/sbin" \
         --output "$rel/image" --version "$version" --profile "$kernel_profile"
 }
 
 stock_installer() {
-    "$host/python3" "$repo/scripts/build-stock-installer.py" --build-root "$out" \
+    "$host/python3" "$repo/soc/sg2002/scripts/build-stock-installer.py" --build-root "$out" \
         --output "$rel/stock-installer" --version "$version"
 }
 

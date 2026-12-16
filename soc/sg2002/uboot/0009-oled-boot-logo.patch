@@ -14,7 +14,7 @@ diff -ruN a/board/sophgo/licheerv_nano/oled.c b/board/sophgo/licheerv_nano/oled.
 +/*
 + * nkoled ADDR LEN: draw the NanoKVM boot logo on the OLED before Linux.
 + *
-+ * The image (scripts/gen-oled-boot-logo.py) is an 8-byte header, "NKOL",
++ * The image (soc/sg2002/scripts/gen-oled-boot-logo.py) is an 8-byte header, "NKOL",
 + * version 1, the board class and the I2C address, then records of a control
 + * byte (0x00 commands, 0x40 data), a length and that many bytes, each sent as
 + * one I2C write. All panel knowledge (initialization, orientation, where the

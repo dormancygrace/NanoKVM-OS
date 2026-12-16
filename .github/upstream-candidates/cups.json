@@ -1,0 +1,17 @@
+{
+  "component": "OpenPrinting CUPS",
+  "current": "2.4.19",
+  "candidate": "2.4.21",
+  "candidate_key": "2.4.21",
+  "status": "pending-review",
+  "upstream": "https://github.com/OpenPrinting/cups/tags",
+  "source_path": "platform/sources.lock",
+  "strategy": "archive-pin",
+  "evidence": {
+    "archive": "https://github.com/OpenPrinting/cups/releases/download/v2.4.21/cups-2.4.21-source.tar.gz",
+    "sha256": "7ec48cf2a818266a31f8c38cb4c986c689f7776605de83b352a55e7281bea70f"
+  },
+  "pin_files_updated": [
+    "platform/sources.lock"
+  ]
+}

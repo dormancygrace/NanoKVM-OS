@@ -55,6 +55,10 @@ CONFIG_DEBUG_FS=y
 CONFIG_DEBUG_FS_ALLOW_ALL=y
 # Permit simulated trip points only on a diagnostic image.
 CONFIG_THERMAL_EMULATION=y
+# Test tools for emulating a narrow or lossy link with tc: tbf limits the
+# rate behind a queue, netem adds delay, jitter and random loss.
+CONFIG_NET_SCH_TBF=y
+CONFIG_NET_SCH_NETEM=y
 # Also left out of the release kernel: slab debugging (slab_debug= at boot)
 # and the F2FS statistics, which debugfs shows.
 CONFIG_SLUB_DEBUG=y

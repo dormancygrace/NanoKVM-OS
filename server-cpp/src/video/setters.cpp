@@ -62,7 +62,7 @@ const char *screen_file(const std::string &type)
 	if (type == "fps") return "/kvmapp/kvm/fps";
 	if (type == "mjpeg_chroma") return "/kvmapp/kvm/mjpeg_chroma";
 	if (type == "quality") return "/kvmapp/kvm/qlty";
-	if (type == "bitrate_auto") return "/kvmapp/kvm/bitrate_auto";
+	if (type == "bitrate") return "/kvmapp/kvm/bitrate";
 	if (type == "resolution") return "/kvmapp/kvm/res";
 	if (type == "hevc_direct") return hevc_direct_file;
 	return nullptr;
@@ -218,9 +218,8 @@ std::optional<Failure> validate(const Setting &s, const VideoSettingsReq *batch,
 		}
 	} else if (s.type == "quality") {
 		if (s.value < 1 || s.value > max_quality) return Failure{-1, "quality must be 1-100, or a bitrate up to 20000 kbit/s"};
-	} else if (s.type == "bitrate_auto") {
-		// Auto is switched on here and ends with a bit rate given as a number ("quality" above 100).
-		if (s.value != 1) return Failure{-1, "bitrate_auto takes 1; a bitrate number ends it"};
+	} else if (s.type == "bitrate") {
+		if (s.value != 0 && (s.value <= 100 || s.value > max_quality)) return Failure{-1, "bitrate must be 0 (Auto) or 101-20000 kbit/s"};
 	} else {
 		return Failure{-1, "unknown screen setting"};
 	}
@@ -237,8 +236,12 @@ void apply_monitor(monitor::Settings settings, std::function<void(std::optional<
 
 // Applies one validated setting; done gets the failure or the response data of the single-setting route ("" for
 // none).
-void apply(const Setting &s, Done done)
+void apply(const Setting &given, Done done)
 {
+	// The H.26x bit rate has a file of its own: "quality" above 100 is the earlier way to give it, and the MJPEG
+	// quality in qlty stays what it was.
+	Setting s = given;
+	if (s.type == "quality" && s.value > 100) s.type = "bitrate";
 	if (s.type == "mjpeg_chroma") {
 		std::uint16_t previous = screen().mjpeg_chroma;
 		vision::set_mjpeg_chroma(static_cast<std::uint16_t>(s.value), [s, previous, done](int result) {
@@ -274,11 +277,6 @@ void apply(const Setting &s, Done done)
 	                           : write_screen(s.type, std::to_string(s.value));
 	if (!ok) return done(Failure{-2, "update screen failed"}, "");
 	set_screen(s.type, s.value);
-	// A bit rate given as a number is a chosen one: it ends Auto.
-	if (s.type == "quality" && s.value > 100) {
-		if (!write_screen("bitrate_auto", "0")) return done(Failure{-2, "update screen failed"}, "");
-		set_screen("bitrate_auto", 0);
-	}
 	log::debug("update screen: {} {}", s.type, s.value);
 	if (s.type == "fps") return done(std::nullopt, std::format(R"({{"fps":{}}})", screen().fps));
 	done(std::nullopt, "");
@@ -408,8 +406,7 @@ void add_setter_routes(http::Router &router)
 		};
 		add("type", r->type);
 		add("quality", r->quality);
-		if (r->bitRate && *r->bitRate == 0) list->push_back({"bitrate_auto", 1, false});
-		else add("quality", r->bitRate);
+		add("bitrate", r->bitRate);
 		add("mjpeg_chroma", r->mjpegChroma);
 		add("hevc_direct", r->hevcDirect);
 		add("resolution", r->height);

@@ -68,7 +68,8 @@ void request_keyframe();
 void report_lag(const void *viewer, int pictures = 1);
 // The bit rate the stream is held to below the setting, kbit/s; 0 when it uses the setting.
 int bitrate_cap();
-// When the Auto bit rate last stepped down for its viewers; the clock's epoch if it never did. Loop thread.
+// When the Auto bit rate last stepped down for its viewers; the clock's epoch if it never did or the bit rate is a
+// chosen number now. Loop thread.
 std::chrono::steady_clock::time_point rate_lowered_at();
 // One MJPEG picture went to a viewer (/run/nanokvm/mjpeg_fps). Loop thread.
 void count_mjpeg_frame();

@@ -97,7 +97,7 @@ video_settings() {
         fi
         printf '60' > /kvmapp/kvm/fps
     fi
-    [ -s /kvmapp/kvm/qlty ] || printf '15000' > /kvmapp/kvm/qlty
+    [ -s /kvmapp/kvm/qlty ] || printf '80' > /kvmapp/kvm/qlty
     [ -s /kvmapp/kvm/res ] || printf '0' > /kvmapp/kvm/res
     [ -s /kvmapp/kvm/type ] || printf 'h265' > /kvmapp/kvm/type
 }

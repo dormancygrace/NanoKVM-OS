@@ -27,7 +27,8 @@ inline constexpr int max_quality_value = 20000;
 inline constexpr int default_bitrate = 20000;
 
 const Screen &screen();
-// key: "resolution", "quality", "bitrate_auto", "mjpeg_chroma" or "fps"; invalid values are ignored.
+// key: "resolution", "quality" (MJPEG, 1..100), "bitrate" (kbit/s, 0 is Auto), "mjpeg_chroma" or "fps"; invalid
+// values are ignored.
 void set_screen(std::string_view key, int value);
 // Repairs invalid values (CheckScreen).
 void check_screen();

@@ -99,7 +99,7 @@ int capped_bitrate(int setting, Clock::time_point now)
 	if (!screen().bitrate_auto) {
 		cap.kbps = cap.ceiling = cap.lagging_windows = cap.frames = 0;
 		cap.lost.clear();
-		cap.window_start = {};
+		cap.window_start = cap.last_down = {};
 		return setting;
 	}
 	// A new setting starts over from it: a cap below the old one says nothing about the new one.
@@ -426,7 +426,7 @@ void report_lag(const void *viewer, int pictures) { cap.lost[viewer] += pictures
 
 int bitrate_cap() { return session && cap.kbps && cap.kbps < cap.setting ? cap.kbps : 0; }
 
-Clock::time_point rate_lowered_at() { return cap.last_down; }
+Clock::time_point rate_lowered_at() { return screen().bitrate_auto ? cap.last_down : Clock::time_point{}; }
 
 void count_mjpeg_frame()
 {

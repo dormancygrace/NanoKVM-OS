@@ -270,12 +270,12 @@ private:
 // The RTP packets of this stream the page asks to have sent again (RTCP generic NACK): the loss on its connection
 // before the repair. The receiver reports' fraction lost will not do: it counts what is still missing after the repair,
 // and stayed near zero with 28 % of the packets dropped and hardly a picture decoded. on_nack runs on the handler's
-// thread with the number of packets a feedback message names for the first time: the page repeats a request until the
-// packet arrives. While repair_held is set the requests do not reach the resender. It stands after RtcpNackResponder
-// in the chain: an incoming message reaches the later handler first.
+// thread with the number of packets a feedback message names for the first time (the page repeats a request until the
+// packet arrives) and whether the request was kept from the resender, as all are while repair_held is set. It stands
+// after RtcpNackResponder in the chain: an incoming message reaches the later handler first.
 class NackCounts : public rtc::MediaHandler {
 public:
-	NackCounts(std::uint32_t ssrc, std::function<void(int)> on_nack) : ssrc_(ssrc), on_nack_(std::move(on_nack)) {}
+	NackCounts(std::uint32_t ssrc, std::function<void(int, bool)> on_nack) : ssrc_(ssrc), on_nack_(std::move(on_nack)) {}
 	void incoming(rtc::message_vector &messages, const rtc::message_callback &) override
 	{
 		bool hold = repair_held.load(std::memory_order_relaxed);
@@ -297,9 +297,9 @@ public:
 						for (unsigned bit = 0; bit < 16; bit++)
 							if (mask >> bit & 1) packets += fresh(first + 1 + bit);
 					}
-					if (packets) on_nack_(packets);
 					// Format 0 is no feedback the resender answers.
 					if (hold) d[at] &= 0xe0;
+					if (packets || hold) on_nack_(packets, hold);
 				}
 				at += length;
 			}
@@ -317,7 +317,7 @@ private:
 		return true;
 	}
 	std::uint32_t ssrc_;
-	std::function<void(int)> on_nack_;
+	std::function<void(int, bool)> on_nack_;
 	std::array<std::uint32_t, 8192> asked_{};  // packet number + 1 by number modulo the size; 0: none
 };
 
@@ -362,8 +362,8 @@ struct Peer : http::WsHandler, std::enable_shared_from_this<Peer> {
 	long sent_packets = 0, nacked_packets = 0;
 	double loss = 0, lost_pictures = 0;
 	Clock::time_point loss_since{};
-	// The packets it asked for while none was sent again (repair_held): it needs a key frame when that ends.
-	long unrepaired = 0;
+	// A request of its page was kept from the resender (repair_held): it needs a key frame when that ends.
+	bool unrepaired = false;
 	// The highest H.264 stream this viewer takes: the one of the payload answered (offered_h264). The stream is never
 	// of a higher profile while this viewer is on it.
 	StreamProfile profile = StreamProfile::main;
@@ -485,12 +485,12 @@ struct Peer : http::WsHandler, std::enable_shared_from_this<Peer> {
 		packetizer->addToChain(std::make_shared<rtc::RtcpSrReporter>(rtp));
 		std::weak_ptr<Peer> weak = shared_from_this();
 		packetizer->addToChain(std::make_shared<rtc::RtcpNackResponder>());
-		packetizer->addToChain(std::make_shared<NackCounts>(ssrc, [weak](int packets) {
-			loop::post([weak, packets] {
+		packetizer->addToChain(std::make_shared<NackCounts>(ssrc, [weak](int packets, bool held) {
+			loop::post([weak, packets, held] {
 				auto p = weak.lock();
 				if (!p) return;
 				p->nacked_packets += packets;
-				if (repair_held.load(std::memory_order_relaxed)) p->unrepaired += packets;
+				if (held) p->unrepaired = true;
 			});
 		}));
 		packetizer->addToChain(std::make_shared<rtc::PliHandler>([] { loop::post([] { request_keyframe(); }); }));
@@ -785,7 +785,7 @@ void Manager::frame(const Frame &frame)
 		if (!p->writer) continue;
 		// What it lost after the step's key frame was not repaired: it starts anew from another.
 		if (!held && p->unrepaired) {
-			p->unrepaired = 0;
+			p->unrepaired = false;
 			keyframe = true;
 		}
 		// The share of the packets the page asked for again in the last window is the share of these pictures the

@@ -48,10 +48,14 @@ void set_value(Screen &target, std::string_view key, int value)
 		}
 	} else if (key == "quality") {
 		if (value >= 1 && value <= 100) target.quality = static_cast<std::uint16_t>(value);
-		else if (value > 100 && value <= max_quality_value) target.bitrate = static_cast<std::uint16_t>(value);
-	} else if (key == "bitrate_auto") {
-		target.bitrate_auto = value != 0;
-		if (target.bitrate_auto) target.bitrate = default_bitrate;
+	} else if (key == "bitrate") {
+		if (value == 0) {
+			target.bitrate_auto = true;
+			target.bitrate = default_bitrate;
+		} else if (value > 100 && value <= max_quality_value) {
+			target.bitrate_auto = false;
+			target.bitrate = static_cast<std::uint16_t>(value);
+		}
 	} else if (key == "mjpeg_chroma") {
 		if (value == 420 || value == 422) target.mjpeg_chroma = static_cast<std::uint16_t>(value);
 	} else if (key == "fps") {
@@ -73,8 +77,9 @@ Screen load()
 	const std::pair<const char *, const char *> files[] = {
 		{"fps", "/kvmapp/kvm/fps"}, {"mjpeg_chroma", "/kvmapp/kvm/mjpeg_chroma"},
 		{"quality", "/kvmapp/kvm/qlty"}, {"resolution", "/kvmapp/kvm/res"},
-		// Without the file the bit rate is Auto, whatever number qlty holds.
-		{"bitrate_auto", "/kvmapp/kvm/bitrate_auto"}};
+		// 0 is Auto, as is no file: earlier releases kept the bit rate in qlty, in turns with the MJPEG quality, and
+		// that number is not taken over.
+		{"bitrate", "/kvmapp/kvm/bitrate"}};
 	for (auto [key, path] : files)
 		if (auto text = read_file(path))
 			if (auto value = parse_int(*text)) set_value(s, key, *value);

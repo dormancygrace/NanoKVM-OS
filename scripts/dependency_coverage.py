@@ -58,8 +58,14 @@ def validate_coverage(root, sources):
             missing.append(path + ' (new ecosystem: add coverage)')
     if '/' not in configured.get('github-actions', set()):
         missing.append('.github/workflows')
-    lock = {line.split()[0]: line.split() for line in (root / 'platform/sources.lock').read_text().splitlines()
-            if line.strip() and not line.startswith('#')}
+    lock, where = {}, {}
+    for path in ('platform/sources.lock', 'soc/sg2002/sources.lock'):
+        for line in (root / path).read_text().splitlines():
+            if line.strip() and not line.startswith('#'):
+                name = line.split()[0]
+                if name in lock:
+                    raise ValueError(f'{name}: pinned in {where[name]} and {path}')
+                lock[name], where[name] = line.split(), path
     pins = set(lock)
     for source in sources:
         if source.get('lock_entry') == 'linux':
@@ -76,7 +82,7 @@ def validate_coverage(root, sources):
             owners.append(name)
             if lock.get(name, [])[1:2] != [f'https://github.com/{repo}.git']:
                 raise ValueError('Unexpected submodule repository: ' + name)
-    missing += ['platform/sources.lock:' + n for n in sorted(pins - set(owners))]
+    missing += [where[n] + ':' + n for n in sorted(pins - set(owners))]
     if len(owners) != len(set(owners)) or set(owners) - pins:
         raise ValueError('Duplicate or stale source-lock coverage')
     if missing:

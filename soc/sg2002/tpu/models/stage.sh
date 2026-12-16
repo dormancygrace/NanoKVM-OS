@@ -5,7 +5,7 @@
 #   soc/sg2002/tpu/models/stage.sh MODELS OUTPUT
 # MODELS is the output of convert.sh, all parts or some. Writes
 # OUTPUT/usr/lib/nanokvm-tpu/models. The runtime's source comes from the
-# tpu-runtime entry of platform/sources.lock, checked by its tree ids; the
+# tpu-runtime entry of soc/sg2002/sources.lock, checked by its tree ids; the
 # host needs git and a C compiler.
 set -euo pipefail
 models=$(realpath "${1:?usage: stage.sh MODELS OUTPUT}")
@@ -17,7 +17,8 @@ rm -rf "$out"
 mkdir -p "$stage" "$out/build"
 (cd "$models" && sha256sum -c --quiet SHA256SUMS)
 
-read -r _ url commit specs < <(awk '$1 == "tpu-runtime"' "$repo/platform/sources.lock")
+read -r _ url commit specs < <(awk '$1 == "tpu-runtime"' "$repo/soc/sg2002/sources.lock")
+[ -n "$commit" ] || { echo "tpu-runtime is not in soc/sg2002/sources.lock" >&2; exit 1; }
 src=$out/build/src
 git -C "$out/build" init -q src
 git -C "$src" fetch -q --depth 1 --filter=blob:none "$url" "$commit"

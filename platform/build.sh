@@ -1,11 +1,11 @@
 #!/bin/bash
 # NanoKVM OS build: everything in the SD card image, from the inputs pinned in
-# sources.lock.
+# sources.lock and ../soc/sg2002/sources.lock.
 #
 #   platform/build.sh [-o OUTPUT] [-j JOBS] [-e ECKEY | -d | -u] [STEP...]
 #
 # Steps, in order (default: all of them):
-#   fetch      download and verify every input in sources.lock
+#   fetch      download and verify every pinned input
 #   fetch-web  download and verify only the Node and pnpm archives
 #   fetch-firmware  download and verify only the board firmware inputs
 #   toolchain  Buildroot 2026.11: cross toolchain, host tools, initramfs userland
@@ -136,7 +136,15 @@ ksrc=$out/kernel/src
 kbuild=$out/kernel/build
 
 log() { printf '\n== %s\n' "$*"; }
-lock() { awk -v n="$1" '$1 == n' "$here/sources.lock"; }
+# The pins: the shared ones, then those of this SoC. A name is in one file only.
+locks=("$here/sources.lock" "$repo/soc/sg2002/sources.lock")
+for f in "${locks[@]}"; do [ -f "$f" ] || { echo "Missing ${f#"$repo"/}" >&2; exit 1; }; done
+lock() {
+    local rows
+    rows=$(awk -v n="$1" '$1 == n' "${locks[@]}")
+    [ "$(printf '%s' "$rows" | grep -c .)" -le 1 ] || { echo "$1: pinned more than once in ${locks[*]#"$repo"/}" >&2; return 1; }
+    printf '%s\n' "$rows" | grep . || true
+}
 
 # Git object id of a file or directory, independent of transport.
 object_id() (
@@ -217,7 +225,7 @@ fetch() {
             mv "$dl/$name.tar.part" "$dl/$name.tar"
         fi
         echo "$name: verified"
-    done < "$here/sources.lock"
+    done < <(cat "${locks[@]}")
 }
 
 # Unpack one path of a Git archive to a new directory, resolving symbolic
@@ -675,7 +683,7 @@ fip() {
     cp "$out/uboot/src/Licenses/README" "$l/u-boot-Licenses-README"
     cp "$out/uboot/src/Licenses/gpl-2.0.txt" "$l/u-boot-gpl-2.0.txt"
     printf '%s\n' 'The FSBL (BL2) in fip.bin is built from fsbl/ in the Sipeed SDK pinned in' \
-        'platform/sources.lock (sipeed-sdk) with soc/sg2002/fsbl/*.patch. Its upstream,' \
+        'soc/sg2002/sources.lock (sipeed-sdk) with soc/sg2002/fsbl/*.patch. Its upstream,' \
         'https://github.com/sophgo/fsbl, is licensed under GPL-2.0 (u-boot-gpl-2.0.txt' \
         'has the text). The chip configuration and DDR parameters come from the same tree.' \
         > "$l/fsbl-NOTICE"

@@ -169,7 +169,7 @@ The root file system uses official Alpine packages (`BUILD_PROFILE="stock"`), wi
 
 | Path | Contents |
 |---|---|
-| `sources.lock` | Every upstream input: archives by SHA-256, Git trees by commit and tree id |
+| `sources.lock` | The upstream inputs every platform shares: archives by SHA-256, Git trees by commit and tree id. Those only the SG2002 uses are in [`soc/sg2002/sources.lock`](../soc/sg2002/sources.lock), in the same format |
 | `build.sh` | All build steps |
 | `packages.list` | The core package payloads: each file, its mode and where it comes from |
 | `kernel/` | `config` and patches for kernel.org Linux 7.3.9 |
@@ -261,13 +261,13 @@ The image contains GPL-licensed code:
 - Alpine packages.
 
 `platform/build.sh source` writes `build/platform/NanoKVM-OS-<version>-source.tar.xz` after a build. Run it on a clean checkout. The archive contains:
-- the GPL-licensed inputs from `sources.lock`: Buildroot, Linux, U-Boot, `osdrv`, the AIC8800 package, the Sipeed SDK paths and BusyBox, plus the BSD-licensed upstream OpenSBI source;
+- the GPL-licensed pinned inputs: Buildroot, Linux, U-Boot, `osdrv`, the AIC8800 package, the Sipeed SDK paths and BusyBox, plus the BSD-licensed upstream OpenSBI source;
 - the Buildroot downloads of the initramfs packages;
 - this repository at the release commit, the source commit and `SHA256SUMS`.
 
-The other inputs of `sources.lock` are not redistributed; see [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md). The release workflow does not run this optional source export. The v2.0-b7 archive (`NanoKVM-OS-v2.0-b7-platform-source.tar.xz`) covers the kernel, modules and boot images only; it also contains util-linux 2.41.5 and `B7-INITRAMFS.txt`, because that initramfs was assembled before this build existed.
+The other pinned inputs are not redistributed; see [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md). The release workflow does not run this optional source export. The v2.0-b7 archive (`NanoKVM-OS-v2.0-b7-platform-source.tar.xz`) covers the kernel, modules and boot images only; it also contains util-linux 2.41.5 and `B7-INITRAMFS.txt`, because that initramfs was assembled before this build existed.
 
-`images/fip.bin` is built from source: BL2 from `fsbl/` of the Sipeed SDK at the `sipeed-sdk` commit in `sources.lock` plus `fsbl/*.patch`, with that tree's chip configuration and DDR parameter block, pinned upstream OpenSBI 1.9 as MONITOR and U-Boot as LOADER_2ND (`scripts/nanokvm-fip.py`). The FSBL's upstream, [sophgo/fsbl](https://github.com/sophgo/fsbl), is licensed under GPL-2.0; the Sipeed SDK paths in the source archive contain its source. OpenSBI source is separately pinned and included by the source step. See [the OpenSBI port and recovery procedure](../soc/sg2002/opensbi/README.md).
+`images/fip.bin` is built from source: BL2 from `fsbl/` of the Sipeed SDK at the `sipeed-sdk` commit in `soc/sg2002/sources.lock` plus `fsbl/*.patch`, with that tree's chip configuration and DDR parameter block, pinned upstream OpenSBI 1.9 as MONITOR and U-Boot as LOADER_2ND (`scripts/nanokvm-fip.py`). The FSBL's upstream, [sophgo/fsbl](https://github.com/sophgo/fsbl), is licensed under GPL-2.0; the Sipeed SDK paths in the source archive contain its source. OpenSBI source is separately pinned and included by the source step. See [the OpenSBI port and recovery procedure](../soc/sg2002/opensbi/README.md).
 
 Alpine publishes the build recipes ([aports](https://gitlab.alpinelinux.org/alpine/aports)) and source archives of its packages. The installed versions are listed in `/lib/apk/db/installed` of each image and in `release/installed-packages.txt`.
 

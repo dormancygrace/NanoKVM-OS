@@ -22,6 +22,7 @@ XTheadVector). The shared build driver and inputs are in
 | `opensbi/` | upstream generic SG2002 configuration, M-mode DT, FDT handoff and C906 draft VS compatibility patches |
 | `sensor/` | LT6911 HDMI receiver driver patches |
 | `sources/` | BusyBox 1.36.1 source, kept for the GPL while v2.0-b4 is supported |
+| `sources.lock` | The upstream inputs only the SG2002 build uses (U-Boot, OpenSBI, the Sophgo drivers, media libraries, sensors and TPU runtime, the Sipeed SDK paths), in the format of `platform/sources.lock` |
 | `stock-install/` | The stock Sipeed migration package; see [docs/STOCK-INSTALL.md](../../docs/STOCK-INSTALL.md) |
 | `support/` | The native capture, media and board-service code (`kvm`, `kvm_mmf`, `kvm_system`), `nanokvm_update_edid` and USB audio capture |
 | [toolchain/](toolchain/thead/README.md) | C906 compiler and instruction notes |

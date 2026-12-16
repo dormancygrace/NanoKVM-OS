@@ -213,9 +213,11 @@ def apkbuild_changes(source, result, root=ROOT):
 def pin_changes(source, result, root=ROOT):
     if source['pull_request']['mode'] == 'apkbuild-pin':
         return apkbuild_changes(source, result, root)
-    lock_path = 'platform/sources.lock'
-    original = (root / lock_path).read_text()
     name = source['lock_entry']
+    # The lock that pins it: the shared one or the SoC one.
+    lock_path, = [p for p in ('platform/sources.lock', 'soc/sg2002/sources.lock')
+                  if re.search(r'^' + re.escape(name) + r'[ \t]', (root / p).read_text(), re.MULTILINE)]
+    original = (root / lock_path).read_text()
     matches = re.findall(r'^' + re.escape(name) + r'[ \t]+(.+)$', original, re.MULTILINE)
     if len(matches) != 1:
         raise ValueError('Expected a single source-lock entry: ' + name)

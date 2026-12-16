@@ -1,7 +1,7 @@
 # SG2002 FSBL (BL2)
 
 The `fip` step builds BL2 from `fsbl/` of the Sipeed SDK at the `sipeed-sdk`
-commit in `../../../platform/sources.lock`, with the patches of this directory, and puts it
+commit in `../sources.lock`, with the patches of this directory, and puts it
 into `fip.bin` with the chip configuration (`plat/cv181x/chip_conf.py`) and
 DDR parameter block (`test/cv181x/ddr_param.bin`) of the same tree, as the
 SDK's `make_helpers/fip.mk` does. This BL2 loads and CRC-checks the DDR
@@ -27,7 +27,7 @@ platform's GCC (see patch `0001`). Two builds give identical bytes.
 
 `cvi_board_memmap.h` is the output of the SDK's `build/scripts/mmap_conv.py
 --type h` for `build/boards/sg200x/sg2002_licheervnano_sd/memmap.py` at the
-same commit. The SDK archive in `sources.lock` does not contain `build/`.
+same commit. The SDK archive in `../sources.lock` does not contain `build/`.
 
 | Patch | Change |
 |---|---|

@@ -75,6 +75,8 @@ COMPONENTS = {
     'web': (['web', '.nvmrc'], ['node', 'pnpm'], [], ['images/web']),
     'firmware': ([], ['aic8800', 'regdb', 'sipeed-sdk'], [], ['images/firmware']),
 }
+# The pins: those every platform shares, and those of this SoC.
+LOCKS = ('platform/sources.lock', 'soc/sg2002/sources.lock')
 COMMON = ['platform/build.sh', 'platform/compiler-cache.sh',
           'scripts/nanokvm_cpu_profile.py', 'scripts/build-components.py']
 # The kinds of soc/sg2002/cpu-profile.json whose flags each component is built with, beyond 'userspace', which
@@ -169,7 +171,7 @@ def check_input_coverage(functions, lock):
             body = bodies[name]
             for ref in reference.finditer(body):
                 path = ('platform/' if (ref[1] or ref[2]) == 'here' else '') + ref[3].rstrip('/')
-                if name == 'lock' and path == 'platform/sources.lock':
+                if name == 'lock' and path in LOCKS:
                     continue  # Individual rows are fingerprinted and checked below.
                 if not any(path == p or path.startswith(p + '/') for p in paths):
                     raise ValueError(f'{component}: undeclared repository input {path} in {name}')
@@ -232,7 +234,7 @@ def run_checked(root, out, name, command, env):
                     # An existing .pyc must not hide an undeclared Python import.
                     relative = Path(source_from_cache(str(relative)))
                 relative = relative.as_posix()
-                if relative == 'platform/sources.lock':
+                if relative in LOCKS:
                     continue  # Individual pins are checked/fingerprinted above.
                 opened.add(relative)
         used = set(kinds_log.read_text().split()) if kinds_log.exists() else set()
@@ -249,9 +251,14 @@ def run_checked(root, out, name, command, env):
 class Inputs:
     def __init__(self, root, out):
         self.root = root
-        self.lock = {line.split()[0]: line.split()[1:] for line in
-                     (root / 'platform/sources.lock').read_text().splitlines()
-                     if line.strip() and not line.lstrip().startswith('#')}
+        self.lock = {}
+        for lock in LOCKS:
+            for line in (root / lock).read_text().splitlines():
+                if line.strip() and not line.lstrip().startswith('#'):
+                    name, *fields = line.split()
+                    if name in self.lock:
+                        raise ValueError(f'{name}: pinned more than once in ' + ' and '.join(LOCKS))
+                    self.lock[name] = fields
         toolchain = subprocess.check_output([str(root / 'platform/build.sh'), '-o', str(out),
                                             'toolchain-id'], cwd=root, text=True).strip()
         if not re.fullmatch('[0-9a-f]{64}', toolchain):

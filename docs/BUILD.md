@@ -1,6 +1,6 @@
 # Building NanoKVM OS
 
-`platform/build.sh` builds the complete SD card image of NanoKVM OS from this repository and the inputs pinned in `platform/sources.lock`:
+`platform/build.sh` builds the complete SD card image of NanoKVM OS from this repository and the inputs pinned in `platform/sources.lock` and `soc/sg2002/sources.lock`:
 
 - the toolchain, Linux kernel and modules, U-Boot, `fip.bin` and the boot images;
 - the SOPHGO media libraries, the board service, the server and the web UI;

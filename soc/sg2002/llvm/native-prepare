@@ -1,12 +1,12 @@
 source "$(dirname "$0")/env"
 dl=${NK_GIT_DOWNLOADS:-$dl}
 cd "$B"
-tar -C "$W" -cf - scripts/{build-capture,build-mmf,build-mpi-bin,build-isp,nanokvm_cpu_profile,nanokvm_mmf_link}.py scripts/build-mpi.sh soc/sg2002/support/additional/{kvm,kvm_mmf} soc/sg2002/mpi soc/sg2002/sensor/patches platform/sources.lock soc/sg2002/{cpu-profile.json,native,modules/osdrv}|tar xf - -C src
+tar -C "$W" -cf - scripts/{build-capture,build-mmf,build-mpi-bin,build-isp,nanokvm_cpu_profile,nanokvm_mmf_link}.py scripts/build-mpi.sh soc/sg2002/support/additional/{kvm,kvm_mmf} soc/sg2002/mpi soc/sg2002/sensor/patches platform/sources.lock soc/sg2002/{sources.lock,cpu-profile.json,native,modules/osdrv}|tar xf - -C src
 install -m644 "$D/nanokvm_llvm.py" src/scripts/
 for name in cvi-mpi sensors inih json-c miniz osdrv; do
  mkdir "$name"
  tar xf "$dl/$name.tar" -C "$name"
- expected=$(awk -v n="$name" '$1==n{print substr($4,3)}' src/platform/sources.lock)
+ expected=$(awk -v n="$name" '$1==n{print substr($4,3)}' src/platform/sources.lock src/soc/sg2002/sources.lock)
  test -n "$expected"
  (
   cd "$name"
@@ -28,7 +28,8 @@ for name in cvi-mpi sensors inih json-c miniz osdrv; do
  esac
  for p in "src/$patches"/*.patch; do GIT_CEILING_DIRECTORIES="$B" git -C "$name" apply --whitespace=nowarn "$B/$p"; done
 done
-id=$(awk '$1=="cvi-mpi"{ print substr($3,1,8) }' src/platform/sources.lock)
+id=$(awk '$1=="cvi-mpi"{ print substr($3,1,8) }' src/soc/sg2002/sources.lock)
+test -n "$id"
 for f in cvi-mpi/modules/{sys,bin,isp/cv181x/{isp,isp_bin}}/Makefile; do
  sed -i -e "s/\$(shell git describe --always)/$id/g" -e "s/\$(shell git rev-parse --short HEAD)/$id/g" "$f"
 done

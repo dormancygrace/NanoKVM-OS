@@ -4,7 +4,7 @@
 Requires NANOKVM_{MPI,OSDRV,KERNEL,JSON_C,MINIZ}_SOURCE,
 NANOKVM_BUILDROOT_OUTPUT, and a dedicated NANOKVM_MPI_THIRDPARTY_OUTPUT.
 Run after core MPI and ISP builds by platform/build.sh, which checks every
-source tree against platform/sources.lock.
+source tree against its pin.
 """
 from nanokvm_cpu_profile import flags as cpu_flags, record as record_cpu_profile
 from pathlib import Path

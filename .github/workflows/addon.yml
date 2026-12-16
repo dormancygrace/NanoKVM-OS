@@ -29,6 +29,7 @@ on:
       - soc/sg2002/tpu/models/**
       - soc/sg2002/tpu/helpers/cvimodel-dmabuf.c
       - platform/sources.lock
+      - soc/sg2002/sources.lock
       - LICENSE
 
 permissions:
@@ -72,7 +73,7 @@ jobs:
           else:
               refs = [os.environ['BASE'] + '...' + os.environ['HEAD']]
               paths = subprocess.check_output(['git', 'diff', '--name-only', *refs], text=True).splitlines()
-              diff = subprocess.check_output(['git', 'diff', '--unified=0', *refs, '--', 'platform/sources.lock'], text=True)
+              diff = subprocess.check_output(['git', 'diff', '--unified=0', *refs, '--', 'platform/sources.lock', 'soc/sg2002/sources.lock'], text=True)
               pins = {line[1:].split()[0] for line in diff.splitlines()
                       if line.startswith(('+', '-')) and not line.startswith(('+++', '---'))
                       and line[1:].strip() and not line[1:].lstrip().startswith('#')}

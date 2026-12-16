@@ -184,7 +184,7 @@ by `screen/train.sh`, which writes `screen.onnx` and
 ## Build
 
 The programs: `platform/build.sh tpu`. The runtime's source is the
-`tpu-runtime` entry of `platform/sources.lock` (cviruntime, cvikernel, the
+`tpu-runtime` entry of `soc/sg2002/sources.lock` (cviruntime, cvikernel, the
 model schema and flatbuffers, pinned by Git tree ids); `patches/` holds two
 fixes for musl, makes the tools optional, takes the runtime version from
 the pin instead of Git and the build date, and fixes the compiler warnings
@@ -208,7 +208,7 @@ removes ONNX `Identity` nodes so the Cyrillic recognizer's affine blocks can
 fold into the adjacent convolutions before INT8 compilation. `stage.sh` stores the models' command buffers in
 the form the runtime would give them at load (`helpers/cvimodel-dmabuf.c`),
 which saves that step on the device. It takes the runtime's source from the
-`tpu-runtime` pin of `platform/sources.lock` (checked by tree id) and needs
+`tpu-runtime` pin of `soc/sg2002/sources.lock` (checked by tree id) and needs
 only Git and a C compiler on the host.
 
 A failed TPU run ends the read with exit status 1, never a partial or empty

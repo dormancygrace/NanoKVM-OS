@@ -87,7 +87,7 @@ def main():
     require(len(dtb) + 8192 <= 0x10000, "DTB plus fixup space exceeds relocation capacity")
     require(TEXT + pmp_size <= FDT_DEST, "FDT destination overlaps firmware PMP")
     require(FDT_DEST + 0x10000 < 0x80200000 - 32, "FDT destination overlaps U-Boot")
-    pin = next(line.split() for line in (REPO / "platform/sources.lock").read_text().splitlines()
+    pin = next(line.split() for line in (REPO / "soc/sg2002/sources.lock").read_text().splitlines()
                if line.startswith("opensbi "))
     manifest = {
         "schema": 2, "version": "1.9", "upstream_url": pin[1],

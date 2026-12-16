@@ -14,7 +14,7 @@ set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
 set(CMAKE_C_FLAGS_RELEASE "-DNDEBUG" CACHE STRING "")
 set(CMAKE_CXX_FLAGS_RELEASE "-DNDEBUG" CACHE STRING "")
 CMAKE
-isa=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["userspace_isa"].removesuffix("_xtheadvector"))' "$here/cpu-profile.json")
+isa=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["userspace_isa"].removesuffix("_xtheadvector"))' "$repo/soc/sg2002/cpu-profile.json")
 export CROSS="$cross" CFLAGS="-march=$isa -O2 -ffile-prefix-map=$B=." TORRENT_CFLAGS=-O3 WEBRTC_CFLAGS=-O3 JPEG_CFLAGS=-O3
 export OPENSSL="$B/openssl-3.5.10" ZLIB="$B/zlib-ng/build" NATIVE="$B/media/dl_lib" CMAKE=/usr/bin/cmake JOBS=8 NANOKVM_LLVM_SDK=$B
 test -e "$OPENSSL/libssl.so"

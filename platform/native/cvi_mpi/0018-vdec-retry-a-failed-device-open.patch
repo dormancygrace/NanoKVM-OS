@@ -1,0 +1,35 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] vdec: a failed open of the device can be tried again
+
+CVI_VDEC_CreateChn and CVI_VDEC_SetModParam open the channel's device
+when its cached descriptor is 0 and keep what open() returned. After a
+failed open that is -1, which is neither "not open" for these two nor a
+descriptor for the calls that follow, so the process never opened the
+device again: one refused open (the driver answers EBUSY while a channel
+that a process left is still being cleaned up) made the decoder unusable
+until the process was restarted.
+
+Both now open the device whenever there is no descriptor, as
+CVI_VDEC_GetFd and the encoder's openDevice already do.
+
+---
+--- a/modules/vdec/src/cvi_vdec.c
++++ b/modules/vdec/src/cvi_vdec.c
+@@ -37,7 +37,7 @@
+ 			return CVI_FAILURE;
+ 	}
+ 
+-	if (s32VdecFd[VdChn] == 0) {
++	if (s32VdecFd[VdChn] <= 0) {
+ 		sprintf(devName, "/dev/%s%d", CVI_VC_DRV_DECODER_DEV_NAME, VdChn);
+ 		s32VdecFd[VdChn] = open(devName, O_RDWR | O_DSYNC | O_CLOEXEC);
+ 		CVI_VDEC_TRACE("open device (%s) fd: %d\n", devName, s32VdecFd[VdChn]);
+@@ -248,7 +248,7 @@
+ {
+ 	VDEC_CHN VdChn = 0;	// default hard-code
+ 
+-	if (s32VdecFd[VdChn] == 0) {
++	if (s32VdecFd[VdChn] <= 0) {
+ 		CVI_CHAR devName[255];
+ 
+ 		sprintf(devName, "/dev/%s%d", CVI_VC_DRV_DECODER_DEV_NAME, VdChn);

@@ -48,7 +48,7 @@ COMPONENTS = {
                 'scripts/build-capture.py', 'scripts/nanokvm_mmf_link.py'],
                ['cvi-mpi', 'sensors', 'json-c', 'miniz', 'inih'], ['modules'],
                ['images/native', 'images/native-licenses']),
-    'tpu': (['tpu'], ['tpu-runtime'], [], ['images/tpu']),
+    'tpu': (['soc/sg2002/tpu'], ['tpu-runtime'], [], ['images/tpu']),
     'system': (['soc/sg2002/support/kvm_system', 'soc/sg2002/support/additional/kvm', 'scripts/build-system.py'],
                [], [], ['images/system']),
     'tools': (['soc/sg2002/support/nanokvm_update_edid', 'soc/sg2002/boards', 'firmware/probes/edid120',

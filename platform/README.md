@@ -15,8 +15,8 @@ The platform archives in `sources.lock` are checked when downloaded. The LLVM bo
 
 | Output | Shipped in |
 |---|---|
-| `images/Image` (Linux `7.3.9-nanokvm-os-r2`) | every `boot.sd` |
-| `images/lib/modules/7.3.9-nanokvm-os-r2/` (84 modules under `kernel/` and 20 under `extra/`, `modules.*`) | `nanokvm-kmod` |
+| `images/Image` (Linux `7.3.9-nanokvm-os-r1`) | every `boot.sd` |
+| `images/lib/modules/7.3.9-nanokvm-os-r1/` (84 modules under `kernel/` and 20 under `extra/`, `modules.*`) | `nanokvm-kmod` |
 | `images/boot/*.sd`, `*.sha256`, `kernel.release` (one per board, `NAME.dtb`, each with the 144 MiB CMA video region) | `nanokvm-kernel`, `/usr/lib/nanokvm/boot` |
 | `images/dtb/*.dtb`, `images/initramfs.cpio.lz4` | inside the `boot.sd` images |
 | `images/licenses/initramfs/` (Buildroot `legal-info`: `manifest.csv` and the license texts of the initramfs userland and C library) | `nanokvm-kernel`, `/usr/share/licenses/nanokvm-kernel/initramfs` |
@@ -132,6 +132,7 @@ IRQ stack use separately, including softirqs that run on it.
 The debug kernel has a `-debug` release suffix and adds `kernel/config-debug.fragment`:
 perf and the CPU counters, frame pointers, function, syscall and block I/O
 tracing, kprobes, SysRq, stack usage tracking, thermal emulation,
+the `tbf` and `netem` queue disciplines for emulating a narrow or lossy link with `tc`,
 hung-task and lockup detectors, dynamic debug,
 `/proc/config.gz` and per-task accounting, every kernel export (the release
 kernel exports only what its modules import), plus DWARF for `vmlinux` on the

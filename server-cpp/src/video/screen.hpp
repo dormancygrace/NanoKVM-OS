@@ -16,6 +16,9 @@ struct Screen {
 	int fps = 60;
 	std::uint16_t quality = 80;           // MJPEG quality 1..100
 	std::uint16_t bitrate = 20000;        // H.26x kbit/s
+	// Auto: the bit rate is default_bitrate and steps down while the viewers do not keep up (source.cpp). Otherwise
+	// bitrate is a number someone chose, and the stream has it whoever watches.
+	bool bitrate_auto = true;
 	std::uint16_t mjpeg_chroma = 422;
 	bool operator==(const Screen &) const = default;
 };
@@ -24,7 +27,8 @@ inline constexpr int max_quality_value = 20000;
 inline constexpr int default_bitrate = 20000;
 
 const Screen &screen();
-// key: "resolution", "quality", "mjpeg_chroma" or "fps"; invalid values are ignored.
+// key: "resolution", "quality" (MJPEG, 1..100), "bitrate" (kbit/s, 0 is Auto), "mjpeg_chroma" or "fps"; invalid
+// values are ignored.
 void set_screen(std::string_view key, int value);
 // Repairs invalid values (CheckScreen).
 void check_screen();

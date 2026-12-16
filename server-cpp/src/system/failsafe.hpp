@@ -2,7 +2,8 @@
 
 // Video recovery, as the Go server's service/failsafe. The supervisor (nanokvm-server-supervisor) restarts the
 // server after a crash and keeps eight records of the exits (/run/nanokvm/recovery/exit-N.txt: uptime, status,
-// the video phase at the time, then the crash report). Three crashes within ten minutes while the video was
+// the video phase at the time, then the crash report: the line this server writes when it ends by std::terminate).
+// Three crashes within ten minutes while the video was
 // starting or running put the server into recovery: it starts without video, so settings, updates and input stay
 // reachable, until an administrator retries.
 

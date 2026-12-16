@@ -540,7 +540,10 @@ export type ScreenStatus = {
   height: number;
   fps: number;
   quality: number;
+  // The H.264/H.265 ceiling, kbit/s; under Auto the most the device sends.
   bitRate: number;
+  // The bit rate is Auto: it steps down while the viewers' connections cannot carry it (older servers: absent).
+  bitRateAuto?: boolean;
   mjpegChroma: number;
   mjpegChromaActive: number;
   mjpegChromaFallback: string;

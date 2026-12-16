@@ -3,6 +3,7 @@ import { Alert, Button, Collapse, message, Select, Switch } from 'antd';
 import { useTranslation } from 'react-i18next';
 
 import {
+  BITRATE_AUTO,
   BITRATE_CHOICES,
   DEFAULT_ASPECT,
   directCaptureApplies,
@@ -350,7 +351,10 @@ export const VideoForm = ({
                 value={draft.bitRate}
                 disabled={busy || !admin}
                 onChange={(value: number) => change('bitRate', value)}
-                options={BITRATE_CHOICES.map((value) => ({ value, label: mbps(value) }))}
+                options={[
+                  { value: BITRATE_AUTO, label: t('videoSettings.bitrateAuto') },
+                  ...BITRATE_CHOICES.map((value) => ({ value, label: mbps(value) }))
+                ]}
               />,
               t('videoSettings.bitrateCeiling')
             )}

@@ -11,11 +11,17 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cxxabi.h>
+#include <exception>
+#include <fcntl.h>
 #include <fstream>
 #include <sstream>
+#include <sys/prctl.h>
 #include <sys/stat.h>
+#include <typeinfo>
 #include <unistd.h>
 
 extern char **environ;
@@ -56,8 +62,8 @@ std::optional<std::string> read_record(const std::string &path)
 	return s.str();
 }
 
-// A crash of the video: within the window, while it was starting or running, ended by a signal (the server writes
-// no crash report of its own; OOM kills (137) and intentional TERM/QUIT are not counted).
+// A crash of the video: within the window, while it was starting or running, ended by a signal (OOM kills (137) and
+// intentional TERM/QUIT are not counted).
 bool recent_video_crash(const std::string &record, long now)
 {
 	auto nl = record.find('\n');
@@ -79,6 +85,39 @@ struct Crash {
 	std::string report;
 };
 
+// An end by std::terminate (an exception nothing caught on the loop or on a worker thread, a joinable thread
+// destroyed): one line into crash.txt, which the supervisor copies into its exit record and into the kernel log.
+// The runtime's own message goes to stderr, and that is the pipe this process reads itself
+// (logs::capture_native_stderr): it would end with the process, and status 134 alone does not say what threw.
+char crash_path[256];
+
+void on_terminate()
+{
+	char thread[17] = {};
+	::prctl(PR_GET_NAME, thread);
+	const char *type = "unknown";
+	if (const std::type_info *t = abi::__cxa_current_exception_type()) type = t->name();
+	char text[512];
+	int n = 0;
+	try {
+		if (auto e = std::current_exception()) std::rethrow_exception(e);
+		n = std::snprintf(text, sizeof text, "terminate in thread %s without an exception\n", thread);
+	} catch (const std::exception &e) {
+		n = std::snprintf(text, sizeof text, "terminate in thread %s: %s: %s\n", thread, type, e.what());
+	} catch (...) {
+		n = std::snprintf(text, sizeof text, "terminate in thread %s: %s\n", thread, type);
+	}
+	if (n > 0) {
+		std::size_t size = std::min(static_cast<std::size_t>(n), sizeof text - 1);
+		int fd = ::open(crash_path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+		if (fd >= 0) {
+			(void)!::write(fd, text, size);
+			::close(fd);
+		}
+	}
+	std::abort();
+}
+
 void write_active()
 {
 	std::ofstream(dir + "/active", std::ios::trunc) << "1\n";
@@ -91,6 +130,8 @@ bool init()
 {
 	dir = directory();
 	::mkdir(dir.c_str(), 0700);
+	if (std::snprintf(crash_path, sizeof crash_path, "%s/crash.txt", dir.c_str()) < static_cast<int>(sizeof crash_path))
+		std::set_terminate(on_terminate);
 	long now = uptime_seconds();
 	for (int i = 1; i <= 8; i++)
 		if (auto record = read_record(dir + "/exit-" + std::to_string(i) + ".txt"))

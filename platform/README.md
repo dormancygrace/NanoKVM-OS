@@ -132,6 +132,7 @@ IRQ stack use separately, including softirqs that run on it.
 The debug kernel has a `-debug` release suffix and adds `kernel/config-debug.fragment`:
 perf and the CPU counters, frame pointers, function, syscall and block I/O
 tracing, kprobes, SysRq, stack usage tracking, thermal emulation,
+the `tbf` and `netem` queue disciplines for emulating a narrow or lossy link with `tc`,
 hung-task and lockup detectors, dynamic debug,
 `/proc/config.gz` and per-task accounting, every kernel export (the release
 kernel exports only what its modules import), plus DWARF for `vmlinux` on the

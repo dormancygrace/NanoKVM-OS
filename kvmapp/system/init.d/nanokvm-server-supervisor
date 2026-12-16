@@ -74,12 +74,22 @@ while [ "$stopping" = 0 ] && [ ! -e "$state/stop" ]; do
     # Eight bounded records in tmpfs, never on the SD card. Keep the beginning
     # of the crash (the failing stack), not the unrelated goroutine dump tail.
     slot=$((slot % 8 + 1))
+    phase=
+    [ ! -r "$state/video-phase" ] || read -r phase < "$state/video-phase" || :
     {
         read -r uptime rest < /proc/uptime
-        printf '%s %s %s\n' "${uptime%%.*}" "$status" "$(cat "$state/video-phase" 2>/dev/null)"
+        printf '%s %s %s\n' "${uptime%%.*}" "$status" "$phase"
         head -c 16384 "$state/crash.txt"
     } > "$state/exit-$slot.txt.tmp"
     mv "$state/exit-$slot.txt.tmp" "$state/exit-$slot.txt"
+    # The same in one line of the kernel log: a kernel panic on the restart
+    # takes the tmpfs records with it, while the kernel log is kept in RAM
+    # over that reboot (ramoops, then /var/log/nanokvm-crash) and is part of
+    # the boot log archive. Nothing is written to the card here.
+    text=
+    [ ! -s "$state/crash.txt" ] || read -r text < "$state/crash.txt" || :
+    { printf '<4>nanokvm-server: ended with status %s, video phase %s%.300s\n' \
+        "$status" "${phase:-none}" "${text:+: $text}" > /dev/kmsg; } 2>/dev/null || :
     sleep "$delay" &
     child=$!
     wait "$child" || true

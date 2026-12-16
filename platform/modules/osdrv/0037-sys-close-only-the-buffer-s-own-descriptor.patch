@@ -1,0 +1,73 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] sys: close a buffer's descriptor only where it is that buffer
+
+_sys_ion_free ends with cvi_ion_free(fd_pid, dmabuf_fd), which closes
+that descriptor number in the calling process, whoever allocated the
+buffer. A buffer is also freed from another process: the VB pools that
+a process left when it ended (killed, aborted) are freed by the next
+one, when kvm_mmf releases the stale VB references at start. The number
+recorded for the pool, 8 for VbPool0 of the NanoKVM server, then names
+nothing in the new process, or another of its files, and that file is
+closed under it.
+
+On a server restarted by its supervisor this is the descriptor of
+/dev/i2c-4 that the HDMI receiver polls use, when the poll opened it at
+that number. The number is then given to a dmabuf, every receiver read
+fails with ENOTTY ("[hdmi] receiver I2C failure (error=25 cleanup=25)"),
+and the server reports no signal until it is restarted, while the
+capture runs.
+
+The descriptor is now closed only if, in the calling process, it is the
+buffer that is being freed. Otherwise it is left and one line says so;
+the reference of the memory manager is dropped as before, which frees a
+buffer whose descriptor went with its process.
+
+---
+--- a/interdrv/sys/common/sys.c
++++ b/interdrv/sys/common/sys.c
+@@ -203,11 +203,28 @@ static CVI_S32 _sys_ion_alloc(CVI_S32 *p_fd, CVI_U64 *addr_p, void **addr_v, CVI
+ 	return ret;
+ }
+ 
++/* The descriptor of a buffer is in the files of the process that allocated
++ * it, and cvi_ion_free closes that number in the calling process. A buffer
++ * is also freed from another process: the pools that a process left when it
++ * ended are freed by the next one. There the number names nothing, or
++ * another file of the caller, which must stay open.
++ */
++static bool sys_ion_fd_is_buffer(int fd, struct dma_buf *dmabuf)
++{
++	struct dma_buf *named = dma_buf_get(fd);
++
++	if (IS_ERR(named))
++		return false;
++	dma_buf_put(named);
++	return named == dmabuf;
++}
++
+ static CVI_S32 _sys_ion_free(CVI_U64 addr_p)
+ {
+ 	struct mem_mapping mem_info;
+ 	struct ion_buffer *ionbuf;
+ 	struct dma_buf *dmabuf;
++	bool own_fd;
+ 
+ 	//get from memory manager
+ 	memset(&mem_info, 0, sizeof(struct mem_mapping));
+@@ -236,10 +253,15 @@ static CVI_S32 _sys_ion_free(CVI_U64 addr_p)
+ 		pr_info("%s: current->pid=%d\n", __func__, current->pid);
+ 		pr_info("%s: current->comm=%s\n", __func__, current->comm);
+ 	}
++	own_fd = sys_ion_fd_is_buffer(mem_info.dmabuf_fd, dmabuf);
++	if (!own_fd)
++		pr_info("%s: descriptor %d of pid %d is not this buffer in pid %d, left as it is\n",
++			__func__, mem_info.dmabuf_fd, mem_info.fd_pid, current->pid);
+ 	dma_buf_end_cpu_access(dmabuf, DMA_TO_DEVICE);
+ 	dma_buf_put(dmabuf);
+ 
+-	cvi_ion_free(mem_info.fd_pid, mem_info.dmabuf_fd);
++	if (own_fd)
++		cvi_ion_free(mem_info.fd_pid, mem_info.dmabuf_fd);
+ 	return 0;
+ }
+ 

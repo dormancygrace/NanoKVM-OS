@@ -1,0 +1,84 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] sys: allocate and free the bind list entries outside the lock
+
+sys_ctx_bind allocated the list entry of a new source with vzalloc()
+while it held bind_lock, a spinlock taken with interrupts off, and
+sys_ctx_release_bind freed every entry with vfree() under the same
+lock. Both may sleep. A kernel with CONFIG_DEBUG_ATOMIC_SLEEP reports
+it at the first bind of a process and at the last close of the sys
+device:
+
+  BUG: sleeping function called from invalid context
+  in_atomic(): 1, irqs_disabled(): 1
+  vzalloc <- sys_ctx_bind <- sys_set_bind_cfg <- cvi_sys_ioctl
+  vfree <- sys_ctx_release_bind <- cvi_sys_close
+
+The entry is now allocated before the lock is taken and freed after it
+when the source already had one. The release moves the list to a local
+head under the lock and frees its entries afterwards.
+
+---
+--- a/interdrv/sys/common/sys_context.c
++++ b/interdrv/sys/common/sys_context.c
+@@ -151,23 +151,33 @@
+ void sys_ctx_release_bind(void)
+ {
+ 	struct bind_t *item, *item_tmp;
++	struct bind_head released;
+ 	unsigned long flags_job;
+ 
++	/* The entries are freed after the lock is dropped: vfree() may sleep. */
++	TAILQ_INIT(&released);
+ 	spin_lock_irqsave(&bind_lock, flags_job);
+-	TAILQ_FOREACH_SAFE(item, &binds, tailq, item_tmp) {
+-		TAILQ_REMOVE(&binds, item, tailq);
+-		vfree(item);
+-	}
++	TAILQ_CONCAT(&released, &binds, tailq);
+ 	memset(bind_nodes, 0, sizeof(bind_nodes));
+ 	spin_unlock_irqrestore(&bind_lock, flags_job);
++
++	TAILQ_FOREACH_SAFE(item, &released, tailq, item_tmp)
++		vfree(item);
+ }
+ 
+ CVI_S32 sys_ctx_bind(MMF_CHN_S *pstSrcChn, MMF_CHN_S *pstDestChn)
+ {
+-	struct bind_t *item, *item_tmp;
++	struct bind_t *item, *item_tmp, *new_item;
+ 	CVI_S32 ret = 0, i;
+ 	unsigned long flags_job;
+ 
++	/*
++	 * The entry for a source that has no binding yet is allocated before
++	 * the lock is taken: vzalloc() may sleep. A source that already has
++	 * one does not use it.
++	 */
++	new_item = vzalloc(sizeof(*new_item));
++
+ 	pr_debug("%s: src(mId=%d, dId=%d, cId=%d), dst(mId=%d, dId=%d, cId=%d)\n",
+ 		__func__,
+ 		pstSrcChn->enModId, pstSrcChn->s32DevId, pstSrcChn->s32ChnId,
+@@ -217,12 +227,13 @@
+ 		goto BIND_EXIT;
+ 	}
+ 
+-	item = vzalloc(sizeof(*item));
++	item = new_item;
+ 	if (item == NULL) {
+ 		memset(&bind_nodes[i], 0, sizeof(bind_nodes[i]));
+ 		ret = CVI_ERR_SYS_NOMEM;
+ 		goto BIND_EXIT;
+ 	}
++	new_item = NULL;
+ 
+ 	item->node = &bind_nodes[i];
+ 	TAILQ_INSERT_TAIL(&binds, item, tailq);
+@@ -237,6 +248,7 @@
+ 
+ BIND_EXIT:
+ 	spin_unlock_irqrestore(&bind_lock, flags_job);
++	vfree(new_item);
+ 
+ 	return ret;
+ }

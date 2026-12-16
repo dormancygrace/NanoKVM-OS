@@ -1,0 +1,12 @@
+{
+  "component": "curl",
+  "current": "8.23.0",
+  "candidate": "8.24.0",
+  "candidate_key": "8.24.0",
+  "status": "pending-review",
+  "upstream": "https://curl.se/download/",
+  "source_path": "platform/sources.lock",
+  "strategy": "review",
+  "evidence": {},
+  "pin_files_updated": []
+}

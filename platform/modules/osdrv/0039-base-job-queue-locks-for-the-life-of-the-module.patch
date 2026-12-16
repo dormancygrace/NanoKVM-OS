@@ -1,0 +1,148 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] base: keep the locks of a job queue for the life of the module
+
+base_mod_jobs_init initialised the two mutexes of a job queue and
+base_mod_jobs_exit destroyed them, but the queue itself is static and
+its users do not stop with the channel. The VPSS thread finishes a
+frame with the copy of the group it took when it started the hardware:
+when a channel of that copy was disabled meanwhile (NanoKVM disables an
+output when it parks it or hands it to VI-direct capture, as at the
+start of an encoder), vpss_handle_frame_done still asks its queue for
+the output buffer and locks a destroyed mutex. A kernel with
+CONFIG_DEBUG_MUTEXES reports it and then stops checking mutexes:
+
+  DEBUG_LOCKS_WARN_ON(lock->magic != lock)
+  mutex_lock <- base_mod_jobs_workq_empty <- vpss_event_handler
+
+The locks are now initialised once, when the module that holds the
+queues is loaded (base for VI, VPSS and VO, sys for VENC and VDEC), and
+never destroyed. A queue without a channel reads as empty, as it
+already did after base_mod_jobs_exit, so the late frame finds no buffer
+and is skipped. base_mod_jobs_init fills the queues under their locks.
+
+---
+--- a/interdrv/base/base.c
++++ b/interdrv/base/base.c
+@@ -26,6 +26,7 @@
+ #include "cvi_vb_proc.h"
+ #include "cvi_log_proc.h"
+ #include "cvi_sys_proc.h"
++#include "base_ctx.h"
+ #include <linux/cvi_base_ctx.h>
+ #include <linux/semaphore.h>
+ #include <linux/rwsem.h>
+@@ -940,6 +941,7 @@
+ 	CVI_U32 chip_id;
+ 
+ 	top_base = ioremap(TOP_BASE, TOP_REG_BANK_SIZE);
++	base_jobs_ctx_init();
+ 
+ 	pbase_class = class_create(BASE_CLASS_NAME);
+ 	if (IS_ERR(pbase_class)) {
+--- a/interdrv/base/base_context.c
++++ b/interdrv/base/base_context.c
+@@ -26,6 +26,21 @@
+ CVI_S32 (*base_qbuf_cb[CVI_ID_BUTT])(struct cvi_buffer *buf, CVI_U32 param) = {0};
+ CVI_S32 (*base_dqbuf_cb[CVI_ID_BUTT])(struct cvi_buffer *buf, CVI_U32 param) = {0};
+ 
++/* The job queues of VI, VPSS and VO; those of VENC and VDEC are in the sys module. */
++void base_jobs_ctx_init(void)
++{
++	int i, j;
++
++	for (i = 0; i < VI_MAX_CHN_NUM; ++i)
++		base_mod_jobs_setup(&gViJobs.vb_jobs[i]);
++	for (i = 0; i < VPSS_MAX_GRP_NUM; ++i) {
++		base_mod_jobs_setup(&gVpssJobs.ins[i]);
++		for (j = 0; j < VPSS_MAX_CHN_NUM; ++j)
++			base_mod_jobs_setup(&gVpssJobs.outs[i][j]);
++	}
++	base_mod_jobs_setup(&gVoJobs.vb_jobs);
++}
++
+ static void _vpss_post_job(CVI_S32 dev_id)
+ {
+ 	struct base_exe_m_cb exe_cb;
+@@ -301,13 +316,16 @@
+ 		return;
+ 	}
+ 
+-	mutex_init(&jobs->lock);
+-	mutex_init(&jobs->dlock);
++	/* The locks were initialised by base_mod_jobs_setup() and are never destroyed. */
++	mutex_lock(&jobs->lock);
+ 	sema_init(&jobs->sem, 0);
+ 	FIFO_INIT(&jobs->waitq, waitq_depth);
+ 	FIFO_INIT(&jobs->workq, workq_depth);
++	mutex_unlock(&jobs->lock);
++	mutex_lock(&jobs->dlock);
+ 	FIFO_INIT(&jobs->doneq, doneq_depth);
+ 	TAILQ_INIT(&jobs->snap_jobs);
++	mutex_unlock(&jobs->dlock);
+ 	jobs->inited = true;
+ }
+ EXPORT_SYMBOL_GPL(base_mod_jobs_init);
+@@ -347,7 +365,6 @@
+ 	}
+ 	FIFO_EXIT(&jobs->workq);
+ 	mutex_unlock(&jobs->lock);
+-	mutex_destroy(&jobs->lock);
+ 
+ 	mutex_lock(&jobs->dlock);
+ 	while (!FIFO_EMPTY(&jobs->doneq)) {
+@@ -359,7 +376,6 @@
+ 	TAILQ_FOREACH_SAFE(s, &jobs->snap_jobs, tailq, s_tmp)
+ 	TAILQ_REMOVE(&jobs->snap_jobs, s, tailq);
+ 	mutex_unlock(&jobs->dlock);
+-	mutex_destroy(&jobs->dlock);
+ 	jobs->inited = false;
+ }
+ EXPORT_SYMBOL_GPL(base_mod_jobs_exit);
+--- a/interdrv/include/common/kapi/base_ctx.h
++++ b/interdrv/include/common/kapi/base_ctx.h
+@@ -405,6 +405,24 @@
+ CVI_S32 base_fill_videoframe2buffer(MMF_CHN_S chn, const VIDEO_FRAME_INFO_S *pstVideoFrame,
+ 	struct cvi_buffer *buf);
+ // jobs related api
++/*
++ * base_mod_jobs_setup: called once for every job queue by the module that
++ * holds it, before any channel exists. The locks of a queue stay valid from
++ * then on, and a queue that no channel uses reads as empty: a thread that
++ * still finishes a frame of a channel that was disabled meanwhile takes the
++ * lock and finds nothing.
++ */
++static inline void base_mod_jobs_setup(struct vb_jobs_t *jobs)
++{
++	mutex_init(&jobs->lock);
++	mutex_init(&jobs->dlock);
++	sema_init(&jobs->sem, 0);
++	jobs->waitq.front = jobs->waitq.tail = -1;
++	jobs->workq.front = jobs->workq.tail = -1;
++	jobs->doneq.front = jobs->doneq.tail = -1;
++	TAILQ_INIT(&jobs->snap_jobs);
++}
++void base_jobs_ctx_init(void);
+ void base_mod_jobs_init(MMF_CHN_S chn, enum CHN_TYPE_E chn_type,
+ 		uint8_t waitq_depth, uint8_t workq_depth, uint8_t doneq_depth);
+ void base_mod_jobs_exit(MMF_CHN_S chn, enum CHN_TYPE_E chn_type);
+--- a/interdrv/sys/common/sys_context.c
++++ b/interdrv/sys/common/sys_context.c
+@@ -44,12 +44,18 @@
+ 
+ CVI_S32 sys_ctx_init(void)
+ {
++	CVI_S32 i;
++
+ 	TAILQ_INIT(&binds);
+ 	spin_lock_init(&bind_lock);
+ 	spin_lock_init(&mem_lock);
+ 	memset(ctx_mem_mgr, 0, sizeof(struct mem_mapping) * MEM_MAPPING_MAX);
+ 	memset(&ctx_info, 0, sizeof(struct sys_ctx_info));
+ 	memset(bind_nodes, 0, sizeof(bind_nodes));
++	for (i = 0; i < VENC_MAX_CHN_NUM; i++) {
++		base_mod_jobs_setup(&venc_vb_ctx[i].vb_jobs);
++		base_mod_jobs_setup(&vdec_vb_ctx[i].vb_jobs);
++	}
+ 
+ 	return 0;
+ }

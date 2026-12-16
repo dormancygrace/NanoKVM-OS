@@ -13,6 +13,7 @@
 #include <sys/file.h>
 #include <sys/types.h>
 #include <sys/stat.h>
+#include <time.h>
 
 #include "nanokvm_update_edid.h"
 #include "../../mpi/nanokvm_receiver_lock.h"
@@ -655,6 +656,133 @@ static int lt6911d_finish_pending_replug(void)
     return lt6911d_set_hpd(1);
 }
 
+// The LT6911UXC's firmware copies the EDID from flash into its EDID memory
+// only when it starts, and the source reads that memory. A Cube or Lite has no
+// line to reset the receiver, so a new EDID is also written into the memory
+// while the source sees the cable unplugged (HPD low). Register access as the
+// capture code opens it: 0x80EE = 1, 0x8010 = 0 (the firmware watchdog).
+static int uxc_open(void)
+{
+    if (i2c_write_byte(LT6911_SYS_OFFSET, 0xEE, 0x01) != 0) return -1;
+    return i2c_write_byte(LT6911_SYS_OFFSET, 0x10, 0x00);
+}
+
+// Called after every uxc_open, even a failed one: a failed write may have
+// reached the chip.
+static int uxc_close(int ret)
+{
+    if (i2c_write_byte(LT6911_SYS_OFFSET, 0xEE, 0x00) != 0) ret = -1;
+    return ret;
+}
+
+// HPD is 0xB000 bit 0, as the firmware drives it during its start.
+static int uxc_get_hpd(int *high)
+{
+    uint8_t value = 0;
+    int ret = uxc_open();
+    if (ret == 0) ret = i2c_read_byte(0xB0, 0x00, &value);
+    *high = value & 0x01;
+    return uxc_close(ret);
+}
+
+static int uxc_set_hpd(int high)
+{
+    uint8_t value = 0;
+    int ret = uxc_open();
+    if (ret == 0) ret = i2c_read_byte(0xB0, 0x00, &value);
+    if (ret == 0) ret = i2c_write_byte(0xB0, 0x00, high ? (value | 0x01) : (value & ~0x01));
+    return uxc_close(ret);
+}
+
+// 1 while the source sends a signal the receiver has locked (0x86A3 = 0x55).
+static int uxc_signal(void)
+{
+    uint8_t status = 0;
+    int ret = uxc_open();
+    if (ret == 0) ret = i2c_read_byte(0x86, 0xA3, &status);
+    if (uxc_close(ret) != 0) return -1;
+    return status == 0x55;
+}
+
+// The EDID memory: 0xB00B bit 2 low gives it to register access, 0xB00A
+// selects a byte and 0xB0B0 reads or writes it. 0xB00B is restored after.
+static int uxc_memory(uint8_t *edid_data, int write)
+{
+    uint8_t control = 0;
+    int ret = uxc_open();
+    int have_control = ret == 0 && i2c_read_byte(0xB0, 0x0B, &control) == 0;
+    if (!have_control) ret = -1;
+    if (ret == 0) ret = i2c_write_byte(0xB0, 0x0B, control & ~0x04);
+    for (int i = 0; ret == 0 && i < EDID_BUFFER_SIZE; i++) {
+        ret = i2c_write_byte(0xB0, 0x0A, (uint8_t)i);
+        if (ret == 0)
+            ret = write ? i2c_write_byte(0xB0, 0xB0, edid_data[i]) : i2c_read_byte(0xB0, 0xB0, &edid_data[i]);
+    }
+    if (have_control && i2c_write_byte(0xB0, 0x0B, control) != 0) ret = -1;
+    return uxc_close(ret);
+}
+
+static int edid_base_valid(const uint8_t *edid_data)
+{
+    static const uint8_t header[8] = {0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00};
+    uint8_t sum = 0;
+    for (int i = 0; i < 128; i++) sum += edid_data[i];
+    return memcmp(edid_data, header, sizeof(header)) == 0 && sum == 0;
+}
+
+static long ms_since(const struct timespec *start)
+{
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (now.tv_sec - start->tv_sec) * 1000L + (now.tv_nsec - start->tv_nsec) / 1000000L;
+}
+
+// Makes the source read edid_data from an LT6911UXC that runs: nothing when
+// the EDID memory holds it and HPD is high; otherwise HPD low, the memory
+// written and read back, HPD high. HPD stays low until the source has dropped
+// the link (about 1.5 s after HPD low on a PCIe), for 2 s at least and 6 s at
+// most. HPD is raised on every path. The state is on the chip: a run cut
+// short leaves the old EDID or HPD low, and the next run finds either.
+static int uxc_apply(const uint8_t *edid_data)
+{
+    uint8_t memory[EDID_BUFFER_SIZE] = {0};
+    int high = 0;
+    // The memory must read as an EDID before anything is written to it.
+    if (uxc_memory(memory, 0) != 0 || !edid_base_valid(memory) || uxc_get_hpd(&high) != 0) {
+        fprintf(stderr, "Cannot read the receiver's EDID memory\n");
+        return -1;
+    }
+    if (high && memcmp(memory, edid_data, EDID_BUFFER_SIZE) == 0) {
+        puts("The receiver already serves this EDID");
+        return 0;
+    }
+    fprintf(stdout, "Reconnecting HDMI with the new EDID...\n");
+    struct timespec start;
+    clock_gettime(CLOCK_MONOTONIC, &start);
+    int ret = uxc_set_hpd(0);
+    if (ret == 0) {
+        memcpy(memory, edid_data, EDID_BUFFER_SIZE);
+        ret = uxc_memory(memory, 1);
+    }
+    if (ret == 0) ret = uxc_memory(memory, 0);
+    if (ret == 0 && memcmp(memory, edid_data, EDID_BUFFER_SIZE) != 0) {
+        fprintf(stderr, "The receiver's EDID memory does not hold the new EDID\n");
+        ret = -1;
+    }
+    long dropped = -1;
+    for (;;) {
+        long t = ms_since(&start);
+        if (dropped < 0 && uxc_signal() == 0) dropped = t;
+        if (t >= 6000 || (t >= 2000 && dropped >= 0)) break;
+        usleep(100000);
+    }
+    if (dropped >= 0) fprintf(stdout, "HDMI link dropped %ld ms after HPD low\n", dropped);
+    else fprintf(stdout, "HDMI link did not drop while HPD was low\n");
+    // Raised even when an earlier step failed: never leave the source out.
+    if (uxc_set_hpd(1) != 0) ret = -1;
+    return ret;
+}
+
 static int lt6911_edid_read(chip_version_t chip_version, uint8_t *edid_data)
 {
     if (chip_version == CHIP_LT6911UXC)
@@ -724,6 +852,11 @@ static int lt6911_edid_restore(chip_version_t chip_version, uint8_t *old_edid, i
     return 0;
 }
 
+#define UXC_NOT_APPLIED "The receiver's flash holds the new EDID, but the source does not have it yet; " \
+    "power cycle the NanoKVM to apply it\n"
+
+// replug: a Cube or Lite with an LT6911D or LT6911UXC, which has no receiver
+// reset line; the new EDID reaches the source through a software replug.
 int lt6911_edid_config(chip_version_t chip_version, uint8_t *edid_data, uint16_t edid_size, int replug)
 {
     if (chip_version == CHIP_UNKNOWN)
@@ -761,6 +894,11 @@ int lt6911_edid_config(chip_version_t chip_version, uint8_t *edid_data, uint16_t
         puts("Requested EDID already installed; flash write skipped");
         if (replug && chip_version == CHIP_LT6911D && lt6911d_finish_pending_replug() != 0) {
             fprintf(stderr, "Failed to reconnect HDMI; reconnect the HDMI cable\n");
+            return finish_receiver(chip_version, -1);
+        }
+        // An earlier write may not have reached the EDID memory.
+        if (replug && chip_version == CHIP_LT6911UXC && uxc_apply(edid_data) != 0) {
+            fprintf(stderr, UXC_NOT_APPLIED);
             return finish_receiver(chip_version, -1);
         }
         return finish_receiver(chip_version, 0);
@@ -824,6 +962,10 @@ int lt6911_edid_config(chip_version_t chip_version, uint8_t *edid_data, uint16_t
             }
             lt6911d_clear_replug_pending();
         }
+        if (replug && chip_version == CHIP_LT6911UXC && uxc_apply(edid_data) != 0) {
+            fprintf(stderr, UXC_NOT_APPLIED);
+            return finish_receiver(chip_version, -1);
+        }
     }
 
     // close client
@@ -855,11 +997,35 @@ static int lt6911_edid_dump(chip_version_t chip_version, uint8_t *edid_data)
 
 // =======================================================================================================
 
-// A Cube or Lite applies a new EDID only after a power cycle, except with an
-// LT6911D, which the software replug covers (lt6911d_replug).
+// A Cube or Lite with an LT6911C applies a new EDID only after a power cycle;
+// an LT6911D or LT6911UXC there is replugged in software (lt6911d_replug,
+// uxc_apply).
 static int needs_power_cycle(product_version_t product_version, chip_version_t chip_version) {
     return (product_version == PRODUCT_CUBE_A || product_version == PRODUCT_CUBE_B) &&
-           chip_version != CHIP_LT6911D;
+           chip_version == CHIP_LT6911C;
+}
+
+// Makes the source read the EDID in an LT6911UXC's flash, without writing the
+// flash: after an update from a release that asked for a power cycle instead.
+static int uxc_apply_installed(void)
+{
+    uint8_t flash[EDID_BUFFER_SIZE] = {0};
+    if ((client = open(I2C_DEVICE, O_RDWR)) < 0) {
+        perror("Failed to open the i2c bus");
+        return -1;
+    }
+    if (select_receiver(CHIP_LT6911UXC) < 0) {
+        perror("Failed to acquire bus access and/or talk to slave");
+        close(client);
+        return -1;
+    }
+    int ret = lt6911uxc_edid_read(flash, EDID_BUFFER_SIZE);
+    if (ret == 0 && check_edid(flash, EDID_BUFFER_SIZE) != 0) ret = -1;
+    if (ret != 0) fprintf(stderr, "Cannot read a valid EDID from the receiver's flash\n");
+    // The flash read leaves register access open; the memory steps open their own.
+    if (lt6911_disable() != 0) ret = -1;
+    if (ret == 0) ret = uxc_apply(flash);
+    return finish_receiver(CHIP_LT6911UXC, ret);
 }
 
 void print_warning(int power_cycle) {
@@ -1022,11 +1188,21 @@ int main(int argc, char *argv[]) {
     }
 
     if (argc != 2) {
-        fprintf(stderr, "Usage: %s EDID.bin | --reset-only | --check EDID.bin | --dump COPY.bin\n", argv[0]);
+        fprintf(stderr, "Usage: %s EDID.bin | --reset-only | --apply-installed | --check EDID.bin | --dump COPY.bin\n", argv[0]);
         return 1;
     }
     int lock_fd = maintenance_lock();
     if (lock_fd < 0) { perror("EDID maintenance lock"); return 1; }
+
+    if (strcmp(argv[1], "--apply-installed") == 0) {
+        if (product_version == PRODUCT_PCIE_A || chip_version != CHIP_LT6911UXC) {
+            fprintf(stderr, "Applying the installed EDID is for a Cube or Lite with an LT6911UXC\n");
+            return 1;
+        }
+        if (uxc_apply_installed() != 0) { fprintf(stderr, UXC_NOT_APPLIED); return 1; }
+        puts("Installed EDID applied; EDID was not written");
+        return 0;
+    }
 
     if (argc == 2 && strcmp(argv[1], "--reset-only") == 0) {
         if (product_version != PRODUCT_PCIE_A) {
@@ -1071,8 +1247,8 @@ int main(int argc, char *argv[]) {
 
     // configure lt6911 edid
     // A Cube or Lite has no receiver reset line: a software replug follows
-    // an LT6911D write (lt6911d_replug).
-    int replug = product_version != PRODUCT_PCIE_A && chip_version == CHIP_LT6911D;
+    // an LT6911D or LT6911UXC write.
+    int replug = product_version != PRODUCT_PCIE_A && chip_version != CHIP_LT6911C;
     if (lt6911_edid_config(chip_version, edid_data, edid_size, replug) != 0) {
         fprintf(stderr, "Failed to configure LT6911 EDID\n");
         return EXIT_FAILURE;

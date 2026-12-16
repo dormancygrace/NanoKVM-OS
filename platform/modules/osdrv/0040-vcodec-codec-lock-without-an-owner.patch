@@ -1,0 +1,175 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] vcodec: a codec lock without an owner
+
+The lock of the H.264/H.265 encoder core is taken when a picture is
+started and released when its stream is collected. These are separate
+calls: cviVEncEncOnePic (CVI_VENC_SendFrame, or the bind thread of the
+channel) returns with the lock held, and cviGetOneStream
+(CVI_VENC_GetStream) releases it. Nothing makes them the same task: in
+bind mode the first is always a kernel thread, and an application may
+send from one thread and collect from another, as NanoKVM does for the
+last picture of a stream when the viewer changes the codec. The lock
+was a mutex, which belongs to the task that took it and may only be
+released by that task. A kernel with CONFIG_DEBUG_MUTEXES reports the
+release and then stops checking mutexes:
+
+  DEBUG_LOCKS_WARN_ON(__owner_task(owner) != get_current())
+  mutex_unlock <- vcodec_unlock <- vdi_vcodec_unlock <- LeaveVcodecLock
+  <- cviGetOneStream <- cviVEncGetStream <- CVI_VENC_GetStream
+
+The hand-over is how the driver works, so the lock is now a semaphore
+with one count, which has no owner. The timed lock waits on it with
+down_timeout: the waiter is woken by the release instead of polling
+every 100-200 us, and the timeout is still counted in milliseconds (it
+may end up to two ticks late, never early). vcodec_is_locked, which
+only the polling used, is gone.
+
+---
+--- a/interdrv/vcodec/cvi_vcodec.c
++++ b/interdrv/vcodec/cvi_vcodec.c
+@@ -1618,33 +1618,40 @@
+ 
+ }
+ 
+-struct mutex vcodec_mutex;
++/* The codec lock is held from the start of a picture to the collection
++ * of its stream, which are separate calls and may come from different
++ * tasks (CVI_VENC_SendFrame or the bind thread, then CVI_VENC_GetStream).
++ * A mutex has an owner and may only be released by it; a semaphore has
++ * none. */
++static DEFINE_SEMAPHORE(vcodec_sem, 1);
+ 
+ void vcodec_lock(void)
+ {
+-	/* The void API promises the caller owns this mutex on return. */
+-	mutex_lock(&vcodec_mutex);
++	down(&vcodec_sem);
+ }
+ EXPORT_SYMBOL(vcodec_lock);
+ 
+ void vcodec_unlock(void)
+ {
+-	mutex_unlock(&vcodec_mutex);
++	up(&vcodec_sem);
+ }
+ EXPORT_SYMBOL(vcodec_unlock);
+ 
++/* 1 when the lock was taken, 0 when it is held. */
+ int vcodec_trylock(void)
+ {
+-	return mutex_trylock(&vcodec_mutex);
++	return down_trylock(&vcodec_sem) == 0;
+ }
+ EXPORT_SYMBOL(vcodec_trylock);
+ 
+-int vcodec_is_locked(void)
++/* Waits up to timeout_ms for the lock and is woken by its release.
++ * 1 when the lock was taken, 0 after the timeout. The extra tick keeps
++ * the wait from ending before timeout_ms. */
++int vcodec_timedlock(unsigned int timeout_ms)
+ {
+-	return mutex_is_locked(&vcodec_mutex);
+-
++	return down_timeout(&vcodec_sem, msecs_to_jiffies(timeout_ms) + 1) == 0;
+ }
+-EXPORT_SYMBOL(vcodec_is_locked);
++EXPORT_SYMBOL(vcodec_timedlock);
+ 
+ #ifdef CONFIG_PM
+ int sbm_reg_00;
+@@ -1983,15 +1990,12 @@
+ 	vcodec_dev.s_instance_pool.base = 0;
+ 	res = platform_driver_register(&vpu_driver);
+ 
+-	mutex_init(&vcodec_mutex);
+-
+ 	return res;
+ }
+ 
+ static void __exit vpu_exit(void)
+ {
+ 	platform_driver_unregister(&vpu_driver);
+-	mutex_destroy(&vcodec_mutex);
+ }
+ 
+ MODULE_AUTHOR("CVITEKVPU Inc.");
+--- a/interdrv/vcodec/cvi_vcodec.h
++++ b/interdrv/vcodec/cvi_vcodec.h
+@@ -243,7 +243,7 @@
+ void vcodec_lock(void);
+ void vcodec_unlock(void);
+ int vcodec_trylock(void);
+-int vcodec_is_locked(void);
++int vcodec_timedlock(unsigned int timeout_ms);
+ 
+ #ifdef __cplusplus
+ }
+--- a/interdrv/cvi_vc_drv/vcodec/vdi/linux/vdi.c
++++ b/interdrv/cvi_vc_drv/vcodec/vdi/linux/vdi.c
+@@ -61,7 +61,7 @@
+ extern void vcodec_lock(void);
+ extern void vcodec_unlock(void);
+ extern int vcodec_trylock(void);
+-extern int vcodec_is_locked(void);
++extern int vcodec_timedlock(unsigned int timeout_ms);
+ 
+ #define SUPPORT_INTERRUPT
+ #define VPU_BIT_REG_SIZE (0x4000 * MAX_NUM_VPU_CORE)
+@@ -1083,50 +1083,18 @@
+ 
+ int vdi_vcodec_trylock(unsigned long core_idx)
+ {
+-	if (vcodec_trylock() == 1) {
+-		// mutex_trylock returns 1 if the mutex has been acquired successfully,
+-		// and 0 on contention.
+-		return 0;
+-	} else {
+-		return -EAGAIN;
+-	}
++	return vcodec_trylock() ? 0 : -EAGAIN;
+ }
+ 
++/* 0 with the lock held, ETIMEDOUT when it stayed held for timeout_ms;
++ * a timeout of 0 or less tries once. */
+ int vdi_vcodec_timelock(unsigned long core_idx, int timeout_ms)
+ {
+-	int ret;
+-
+-	{
+-		const unsigned long deadline = jiffies + msecs_to_jiffies(timeout_ms > 0 ? timeout_ms : 0);
+-
+-		/* Poll the lock against a deadline: a 1 ms sleep is a whole
+-		 * tick (4 ms at HZ=250). */
+-		while (timeout_ms > 0 && vcodec_is_locked() && time_before(jiffies, deadline))
+-			usleep_range(100, 200);
+-	}
+-
+-	ret = vcodec_trylock();
+-	// mutex_trylock returns 1 if the mutex has been acquired successfully,
+-	// and 0 on contention.
+-	if (ret == 1) {
+-		ret = 0;
+-	} else {
+-		ret = ETIMEDOUT;
+-	}
+-
+-	if (ret != 0) {
+-		if (ret == ETIMEDOUT)
+-			CVI_VC_LOCK("lock timeout %d time[%d]\n", ret,
+-				    timeout_ms);
+-		else
+-			CVI_VC_ERR("lock error %d\n", ret);
+-
+-		return ret;
+-		//timelock failure , return -1
+-	} else {
+-		//timelock success
++	if (timeout_ms > 0 ? vcodec_timedlock(timeout_ms) : vcodec_trylock())
+ 		return 0;
+-	}
++
++	CVI_VC_LOCK("lock timeout time[%d]\n", timeout_ms);
++	return ETIMEDOUT;
+ }
+ 
+ /* vdi_vcodec_lock: lock for all threads in one process,

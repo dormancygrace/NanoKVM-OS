@@ -1,0 +1,145 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] jpeg: a codec lock without an owner, set up once
+
+The lock of the JPEG core has the same life as the lock of the
+H.264/H.265 core: CVIJpgSendFrameData returns with it held and
+cviJpgEncGetFrameData or cviJpgDecGetFrameData, in a later call that
+may come from another task, releases it. It was a mutex, which may only
+be released by the task that took it.
+
+It was also initialised a second time while held: CVIJpgInit takes the
+lock and calls JPU_Init, whose InitJpgInstancePool ran mutex_init on
+the same, statically initialised lock at every channel creation. That
+drops the owner, and waiters if there are any. A kernel with
+CONFIG_DEBUG_MUTEXES reports the release that follows and then stops
+checking mutexes:
+
+  DEBUG_LOCKS_WARN_ON(__owner_task(owner) != get_current())
+  mutex_unlock <- JpgLeaveLock <- CVIJpgInit <- jpege_init
+  <- CVI_VENC_CreateChn
+
+The lock is now a semaphore with one count, initialised only by its
+definition. JpgEnterTimeLock waits on it with down_timeout: the waiter
+is woken by the release instead of polling every 100-200 us, and the
+timeout is still counted in milliseconds (it may end up to two ticks
+late, never early).
+
+CVIJpgGetFrameData and CVIJpgReleaseFrameData released the lock when
+they were given no handle, although nothing had taken it: without a
+handle CVIJpgSendFrameData returns before the lock. On a semaphore such
+a release would add a second count, so the two are gone.
+
+---
+--- a/interdrv/cvi_vc_drv/jpeg/jpuapi/jpuapifunc.c
++++ b/interdrv/cvi_vc_drv/jpeg/jpuapi/jpuapifunc.c
+@@ -5,6 +5,7 @@
+ #include <linux/slab.h>
+ #include <linux/delay.h>
+ #include <linux/sched.h>
++#include <linux/semaphore.h>
+ #include <linux/vmalloc.h>
+ 
+ #include "jpuapifunc.h"
+@@ -34,7 +35,10 @@
+ 	  02, 00, 00, 00, 00, 00, 03, 00, 00, 00, 00, 00 }, // 400
+ };
+ 
+-DEFINE_MUTEX(jpgLock);
++/* The lock of the JPEG core is held from the start of a picture to the
++ * collection of its data, which are separate calls and may come from
++ * different tasks: a semaphore, which has no owner. */
++static DEFINE_SEMAPHORE(jpgLock, 1);
+ 
+ static void JpgEncEncodeSOI(void)
+ {
+@@ -438,8 +442,6 @@
+ 		jip->instance_pool_inited = 1;
+ 	}
+ 
+-	mutex_init(&jpgLock);
+-
+ 	return JPG_RET_SUCCESS;
+ }
+ 
+@@ -2277,53 +2279,31 @@
+ 
+ JpgRet JpgEnterLock(void)
+ {
+-	/* Existing callers require ownership and do not handle lock interruption. */
+-	mutex_lock(&jpgLock);
++	down(&jpgLock);
+ 
+ 	return JPG_RET_SUCCESS;
+ }
+ 
+ JpgRet JpgEnterTryLock(void)
+ {
+-	int ret = 0;
+-
+-	ret = mutex_trylock(&jpgLock);
+-	if (ret == 1) {
+-		//try lock success
+-		return JPG_RET_SUCCESS;
+-
+-	} else {
+-		//lock failure
+-		return JPG_RET_FAILURE;
+-	}
++	return down_trylock(&jpgLock) ? JPG_RET_FAILURE : JPG_RET_SUCCESS;
+ }
+ 
++/* Waits up to timeout_ms for the lock and is woken by its release; a
++ * timeout of 0 or less tries once. The extra tick keeps the wait from
++ * ending before timeout_ms. */
+ JpgRet JpgEnterTimeLock(int timeout_ms)
+ {
+-	int ret = 0;
+-	const unsigned long deadline = jiffies + msecs_to_jiffies(timeout_ms > 0 ? timeout_ms : 0);
++	if (timeout_ms <= 0)
++		return JpgEnterTryLock();
+ 
+-	/* Poll the lock against a deadline: a 1 ms sleep is a whole tick
+-	 * (4 ms at HZ=250). */
+-	while (timeout_ms > 0 && mutex_is_locked(&jpgLock) && time_before(jiffies, deadline))
+-		usleep_range(100, 200);
+-
+-	ret = mutex_trylock(&jpgLock);
+-	// mutex_trylock returns 1 if the mutex has been acquired successfully,
+-	// and 0 on contention.
+-	if (ret == 0) {
+-		//time lock failure
+-		ret = JPG_RET_FAILURE;
+-	} else {
+-		//timelock success
+-		ret = JPG_RET_SUCCESS;
+-	}
+-	return ret;
++	return down_timeout(&jpgLock, msecs_to_jiffies(timeout_ms) + 1) ?
++		       JPG_RET_FAILURE : JPG_RET_SUCCESS;
+ }
+ 
+ JpgRet JpgLeaveLock(void)
+ {
+-	mutex_unlock(&jpgLock);
++	up(&jpgLock);
+ 	return JPG_RET_SUCCESS;
+ }
+ 
+--- a/interdrv/cvi_vc_drv/jpeg/cvi_jpg_interface/src/cvi_jpg_interface.c
++++ b/interdrv/cvi_vc_drv/jpeg/cvi_jpg_interface/src/cvi_jpg_interface.c
+@@ -249,7 +249,6 @@
+ 
+ 	if (NULL == jpgHandle) {
+ 		CVI_JPG_DBG_ERR("jpgHandle = NULL\n");
+-		JpgLeaveLock();
+ 		return -1;
+ 	}
+ 
+@@ -279,7 +278,6 @@
+ 
+ 	if (NULL == jpgHandle) {
+ 		CVI_JPG_DBG_ERR("jpgHandle = NULL\n");
+-		JpgLeaveLock();
+ 		return -1;
+ 	}
+ 

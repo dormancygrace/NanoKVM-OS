@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <errno.h>
 #include <unistd.h>
+#include <sys/file.h>
 #include <sys/time.h>
 #include <sys/param.h>
 #include "math.h"
@@ -1214,6 +1215,50 @@ static CVI_S32 _mmf_free_frame(VIDEO_FRAME_INFO_S *frame)
  */
 static bool sys_up;
 
+/*
+ * One process at a time owns the media system. The drivers keep SYS, VB, VI
+ * and VPSS state for the whole board, and _mmf_sys_up starts by clearing what
+ * a process that ended left behind: with a live owner that reset frees the
+ * VB blocks its VI and VPSS still queue, and the kernel faults on the next
+ * frame (vb_dqbuf in the VI event thread). So the owner holds a lock on this
+ * file from before that reset until SYS is down again; the kernel drops the
+ * lock when the process ends, however it ends. A second process is refused.
+ */
+static int sys_owner_fd = -1;
+
+static bool _mmf_sys_own(void)
+{
+	static const char path[] = "/run/nanokvm-mmf.lock";
+	if (sys_owner_fd >= 0) return true;
+	const int fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+	if (fd < 0) {
+		fprintf(stderr, "[kvm_mmf] cannot open %s: %s\n", path, strerror(errno));
+		fflush(stderr);
+		return false;
+	}
+	char pid[16] = "";
+	if (flock(fd, LOCK_EX | LOCK_NB) != 0) {
+		const ssize_t n = pread(fd, pid, sizeof pid - 1, 0);
+		fprintf(stderr, "[kvm_mmf] the media system is in use by another process%s%.*s\n",
+			n > 0 ? ", pid " : "", n > 0 ? (int)strcspn(pid, "\n") : 0, pid);
+		fflush(stderr);
+		close(fd);
+		return false;
+	}
+	// The pid is for the message above only: the lock says who owns the system.
+	const int n = snprintf(pid, sizeof pid, "%d\n", (int)getpid());
+	if (ftruncate(fd, 0) != 0 || pwrite(fd, pid, n, 0) != n) fprintf(stderr, "[kvm_mmf] %s: no pid written\n", path);
+	sys_owner_fd = fd;
+	return true;
+}
+
+static void _mmf_sys_disown(void)
+{
+	if (sys_owner_fd < 0) return;
+	close(sys_owner_fd);
+	sys_owner_fd = -1;
+}
+
 static void _mmf_vi_exit(void)
 {
 	if (g_stViConfig.s32WorkingViNum != 0) {
@@ -1226,9 +1271,12 @@ static void _mmf_vi_exit(void)
 static void _mmf_sys_down(void)
 {
 	if (cam_open) return;
+	// Refused as a second process: the system is the owner's, leave it.
+	if (sys_owner_fd < 0) return;
 	nanokvm_vi_reset_buffering();
 	SAMPLE_COMM_SYS_Exit();
 	sys_up = false;
+	_mmf_sys_disown();
 }
 
 static void _mmf_sys_exit(void)
@@ -1365,6 +1413,7 @@ static void _mmf_vpss_release_stale(void)
 static CVI_S32 _mmf_sys_up(SIZE_S size)
 {
 	if (sys_up) return CVI_SUCCESS;
+	if (!_mmf_sys_own()) return CVI_ERR_SYS_BUSY;
 	/*
 	 * SYS/VB state left by a previous process. SAMPLE_COMM_SYS_Init repeats
 	 * these two exits; the explicit call is kept as the documented reset.
@@ -1404,8 +1453,6 @@ static CVI_S32 _mmf_init(void)
 	if (s32Ret != CVI_SUCCESS)
 		return s32Ret;
 
-	memcpy(&g_stViConfig, &stViConfig, sizeof(SAMPLE_VI_CONFIG_S));
-
 	/************************************************
 	 * step3:  Init modules
 	 ************************************************/
@@ -1414,6 +1461,9 @@ static CVI_S32 _mmf_init(void)
 		SAMPLE_PRT("sys init failed. s32Ret: 0x%x !\n", s32Ret);
 		goto _need_exit_sys_and_deinit_vi;
 	}
+
+	// Only tear down VI if we reached VI startup. Another process may own SYS.
+	memcpy(&g_stViConfig, &stViConfig, sizeof(SAMPLE_VI_CONFIG_S));
 
 	// The VI reads its capture mode when it starts streaming.
 	_mmf_vi_yuv420_start(stSize);

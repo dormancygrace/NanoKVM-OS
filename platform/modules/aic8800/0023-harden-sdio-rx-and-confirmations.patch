@@ -770,7 +770,7 @@ index d9d812d..f2039d6 100644
  int rwnx_send_dbg_set_sev_filter_req(struct rwnx_hw *rwnx_hw, u32 filter);
  int rwnx_send_dbg_get_sys_stat_req(struct rwnx_hw *rwnx_hw,
 diff --git a/aic8800_fdrv/rwnx_rx.c b/aic8800_fdrv/rwnx_rx.c
-index 5113132..072626b 100644
+index 5113132..53dc4e5 100644
 --- a/aic8800_fdrv/rwnx_rx.c
 +++ b/aic8800_fdrv/rwnx_rx.c
 @@ -591,7 +591,7 @@ static bool rwnx_rx_data_skb(struct rwnx_hw *rwnx_hw, struct rwnx_vif *rwnx_vif,
@@ -782,6 +782,16 @@ index 5113132..072626b 100644
                  struct rwnx_sta *sta = &rwnx_hw->sta_table[flags_dst_idx];
  				if (sta->valid && (sta->vlan_idx == rwnx_vif->vif_index)) {
  					forward = false;
+@@ -2169,8 +2169,8 @@ void defrag_timeout_cb(struct timer_list *t)
+ 	spin_lock_bh(&defrag_ctrl->rwnx_hw->defrag_lock);
+ 	list_del_init(&defrag_ctrl->list);
+ 	dev_kfree_skb(defrag_ctrl->skb);
+-	kfree(defrag_ctrl);
+ 	spin_unlock_bh(&defrag_ctrl->rwnx_hw->defrag_lock);
++	kfree(defrag_ctrl);
+ }
+ 
+ void rwnx_rxdata_process_amsdu(struct rwnx_hw *rwnx_hw, struct sk_buff *skb, u8 vif_idx,
 @@ -2251,6 +2251,8 @@ u8 rwnx_rxdataind_aicwf(struct rwnx_hw *rwnx_hw, void *hostid, void *rx_priv)
  	u8 tid = 0;
  	u8 is_qos = 0;

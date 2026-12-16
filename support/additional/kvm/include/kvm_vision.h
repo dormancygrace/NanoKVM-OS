@@ -57,10 +57,11 @@ typedef int (*kvmv_video_sink)(uintptr_t context, const uint8_t *data,
  *      6: tiled MJPEG message (kvmv_read_mjpeg_tiles_sink)
  *
  * Video: one CBR Annex-B H.264/H.265 access unit. codec: 1 H.264, 2 H.265;
- * bitrate: 500..20000 Kbit/s.
+ * h264_profile: 0 Main, 1 Constrained Baseline, 2 High (a change starts a new
+ * stream with a key frame); bitrate: 500..20000 Kbit/s.
  */
-// v2 removes the GOP argument; a distinct symbol rejects the old calling convention.
-int kvmv_read_video_sink_v2(uint16_t width, uint16_t height, uint8_t codec,
+// v3 adds the H.264 profile; a distinct symbol rejects the old calling convention.
+int kvmv_read_video_sink_v3(uint16_t width, uint16_t height, uint8_t codec, uint8_t h264_profile,
     uint16_t bitrate, uint8_t fps, kvmv_video_sink sink, uintptr_t context);
 
 #ifdef __cplusplus

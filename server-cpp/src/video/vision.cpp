@@ -95,7 +95,9 @@ void on_ready()
 
 nk_capture_params native(const CaptureParams &p)
 {
-	return nk_capture_params{p.width, p.height, p.bitrate, p.codec, p.fps};
+	// kvmv_read_video_sink_v3: 0 Main, 1 Constrained Baseline, 2 High.
+	std::uint8_t profile = p.h264_profile == StreamProfile::constrained_baseline ? 1 : p.h264_profile == StreamProfile::high ? 2 : 0;
+	return nk_capture_params{p.width, p.height, p.bitrate, p.codec, p.fps, profile};
 }
 
 } // namespace

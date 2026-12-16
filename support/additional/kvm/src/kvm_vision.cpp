@@ -1330,12 +1330,17 @@ static int8_t frame_to_jpeg(int vi_ch, int width, int height, kvmv_data_t* dump_
 }
 
 uint8_t kvmvenc_fps = default_h264_fps;
+// The H.264 profile of the read in progress (kvmv_read_video_sink_v3): 0 Main, 1 Constrained Baseline.
+uint8_t kvmvenc_h264_profile = 0;
+
+static uint8_t h264_profile_for(uint8_t codec) { return codec == VENC_H265 ? 0 : kvmvenc_h264_profile; }
 
 int init_venc_video(uint16_t width, uint16_t height, uint16_t bitrate, uint8_t codec,
 	uint8_t fps)
 {
 	mmf_venc_cfg_t cfg{};
 	cfg.type = codec == VENC_H265 ? 1 : 2; // MMF/PAYLOAD_TYPE_E: 1 h265, 2 h264
+	cfg.h264_profile = h264_profile_for(codec);
     cfg.w = width;
     cfg.h = height;
     cfg.fmt = nanokvm::nv21_format();
@@ -1355,7 +1360,7 @@ int init_venc_video(uint16_t width, uint16_t height, uint16_t bitrate, uint8_t c
 		fflush(stderr);
 		return ret;
 	}
-	ret = mmf_add_venc_channel_v2(kvm_venc.mmf_venc_chn, &kvm_venc.kvm_venc_cfg);
+	ret = mmf_add_venc_channel_v3(kvm_venc.mmf_venc_chn, &kvm_venc.kvm_venc_cfg);
 	if (ret != 0) {
 		fprintf(stderr,
 			"[kvmv] VENC initialization failed: channel=%d codec=%d "
@@ -1576,6 +1581,7 @@ static bool video_encoder_matches(const nanokvm::GeometrySnapshot &src, int widt
 	return kvm_venc.enc_video_init == 1 && width == kvm_venc.kvm_venc_cfg.w &&
 		height == kvm_venc.kvm_venc_cfg.h && bitrate == kvm_venc.kvm_venc_cfg.bitrate &&
 		(codec == VENC_H265 ? 1 : 2) == kvm_venc.kvm_venc_cfg.type &&
+		h264_profile_for(codec) == kvm_venc.kvm_venc_cfg.h264_profile &&
 		video_output_fps(src, width, height, fps) == kvm_venc.kvm_venc_cfg.output_fps;
 }
 
@@ -1740,7 +1746,7 @@ static nanokvm::JpegAdmission admit_capture_step(uint8_t type, const nanokvm::Ge
 
 /*
  * One capture pass: encode the frame for the requested size and codec and hand
- * the bytes to the calling thread's sink (kvmv_read_video_sink_v2 or
+ * the bytes to the calling thread's sink (kvmv_read_video_sink_v3 or
  * kvmv_read_mjpeg_sink). _qlty is the MJPEG quality (20-99) or the H.264/H.265
  * bitrate (500-20000 Kbit/s). Return codes are listed in kvm_vision.h.
  */
@@ -2195,12 +2201,13 @@ static int kvmv_read_img_locked(uint16_t _width, uint16_t _height, uint8_t _type
     return geometry_stale ? -4 : IMG_NOT_EXIST;
 }
 
-static int kvmv_read_video(uint16_t _width, uint16_t _height, uint8_t _codec,
+static int kvmv_read_video(uint16_t _width, uint16_t _height, uint8_t _codec, uint8_t _h264_profile,
 	uint16_t _bitrate, uint8_t _fps)
 {
 	if (_codec != VENC_H264 && _codec != VENC_H265) {
 		return IMG_VENC_ERROR;
 	}
+	kvmvenc_h264_profile = _h264_profile == 1 ? 1 : 0;
 
     // Source geometry comes from the pass snapshot in kvmv_read_img.
     const int fps_limit = nanokvm::capture_rate_limit(_width, _height);
@@ -2212,13 +2219,13 @@ static int kvmv_read_video(uint16_t _width, uint16_t _height, uint8_t _codec,
 		maxmin_data(20000, 500, (int)_bitrate));
 }
 
-int kvmv_read_video_sink_v2(uint16_t width, uint16_t height, uint8_t codec,
+int kvmv_read_video_sink_v3(uint16_t width, uint16_t height, uint8_t codec, uint8_t h264_profile,
     uint16_t bitrate, uint8_t fps, kvmv_video_sink sink, uintptr_t context)
 {
     if (sink == nullptr || video_sink != nullptr) return IMG_VENC_ERROR;
     video_sink = sink;
     video_sink_context = context;
-    int result = kvmv_read_video(width, height, codec, bitrate, fps);
+    int result = kvmv_read_video(width, height, codec, h264_profile, bitrate, fps);
     video_sink = nullptr;
     video_sink_context = 0;
     return result;

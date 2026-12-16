@@ -29,6 +29,7 @@ bool closed();
 struct CaptureParams {
 	std::uint16_t width = 0, height = 0, bitrate = 0;
 	std::uint8_t codec = 0, fps = 0;  // codec: 1 H.264, 2 H.265
+	bool h264_baseline = false;       // H.264 as Constrained Baseline instead of Main
 	bool operator==(const CaptureParams &) const = default;
 };
 

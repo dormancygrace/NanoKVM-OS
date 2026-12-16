@@ -95,7 +95,7 @@ void on_ready()
 
 nk_capture_params native(const CaptureParams &p)
 {
-	return nk_capture_params{p.width, p.height, p.bitrate, p.codec, p.fps};
+	return nk_capture_params{p.width, p.height, p.bitrate, p.codec, p.fps, static_cast<std::uint8_t>(p.h264_baseline ? 1 : 0)};
 }
 
 } // namespace

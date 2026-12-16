@@ -131,10 +131,6 @@ static CVI_U32 venc_pack_capacity[MMF_VENC_MAX_CHN];
  */
 struct venc_tuning_t {
 	int idr_seconds = 10;
-	// High (8x8 transform) only on request: the WebRTC offer and the Direct
-	// decoder configuration declare Main (profile-level-id 4d402a, avc1.4D402A),
-	// and a decoder that accepts Main need not decode High.
-	int h264_high = 0;
 	int min_qp = 20;      // quality ceiling of P frames on static content
 	int min_iqp = 20;
 	int max_qp = 51;
@@ -3077,7 +3073,7 @@ static int _venc_init_failed(int ch, const char *stage, CVI_S32 error)
 	return error == CVI_SUCCESS ? CVI_FAILURE : error;
 }
 
-int mmf_add_venc_channel_v2(int ch, mmf_venc_cfg_t *cfg) {
+int mmf_add_venc_channel_v3(int ch, mmf_venc_cfg_t *cfg) {
 	CVI_S32 s32Ret = CVI_SUCCESS;
 	if (ch < 0 || ch >= MMF_VENC_MAX_CHN || priv.venc[ch].is_used) {
 		fprintf(stderr, "[kvm_mmf] invalid or busy VENC channel %d\n", ch);
@@ -3100,10 +3096,6 @@ int mmf_add_venc_channel_v2(int ch, mmf_venc_cfg_t *cfg) {
 	stVencChnAttr.stVencAttr.u32PicHeight = cfg->h;
 	stVencChnAttr.stVencAttr.bEsBufQueueEn = CVI_TRUE;
 	stVencChnAttr.stVencAttr.bIsoSendFrmEn = CVI_TRUE;
-	if (cfg->type == 2 && venc_tuning.h264_high) {
-		// The stream is Main with CABAC today; High adds the 8x8 transform.
-		stVencChnAttr.stVencAttr.u32Profile = H264E_PROFILE_HIGH;
-	}
 	stVencChnAttr.stGopAttr.enGopMode = VENC_GOPMODE_NORMALP;
 	stVencChnAttr.stGopAttr.stNormalP.s32IPQpDelta = venc_tuning.ip_qp_delta;
 	_set_h26x_rc_attr(&stVencChnAttr, cfg);
@@ -3134,6 +3126,24 @@ int mmf_add_venc_channel_v2(int ch, mmf_venc_cfg_t *cfg) {
 	// I-frame proportion and the start QP only then; set later, they were
 	// stored but never used (the stream ran on the driver defaults: QP down
 	// to 1, I frames unbounded).
+	// The driver writes the profile its coding tools make: it opens every H.264
+	// stream with CABAC, which is Main (SPS 4d 40); with CAVLC the same stream
+	// is Constrained Baseline (SPS 42 40: one slice group, no redundant
+	// pictures). A viewer whose decoder was negotiated as Baseline gets that.
+	if (cfg->type == 2 && cfg->h264_profile == 1) {
+		VENC_H264_ENTROPY_S entropy;
+		s32Ret = CVI_VENC_GetH264Entropy(ch, &entropy);
+		if (s32Ret != CVI_SUCCESS) {
+			return _venc_init_failed(ch, "CVI_VENC_GetH264Entropy", s32Ret);
+		}
+		entropy.u32EntropyEncModeI = H264E_ENTROPY_CAVLC;
+		entropy.u32EntropyEncModeP = H264E_ENTROPY_CAVLC;
+		s32Ret = CVI_VENC_SetH264Entropy(ch, &entropy);
+		if (s32Ret != CVI_SUCCESS) {
+			return _venc_init_failed(ch, "CVI_VENC_SetH264Entropy", s32Ret);
+		}
+	}
+
 	VENC_RC_PARAM_S stRcParam;
 	s32Ret = CVI_VENC_GetRcParam(ch, &stRcParam);
 	if (s32Ret != CVI_SUCCESS) {
@@ -3186,10 +3196,10 @@ int mmf_add_venc_channel_v2(int ch, mmf_venc_cfg_t *cfg) {
 	// when a caller actually needs that path; idle reserves can be trimmed
 	// on a codec change, and teardown releases any remaining allocation.
 	fprintf(stderr,
-		"[kvm_mmf] VENC channel %d initialized: codec=%d rc=cbr size=%ux%u "
+		"[kvm_mmf] VENC channel %d initialized: codec=%d h264_profile=%d rc=cbr size=%ux%u "
 		"bitrate=%u idr_interval=%u stream_buffer=%uKiB src_fps=%d dst_fps=%d "
 		"(rate metadata; wall pacing unmeasured)\n",
-		ch, cfg->type, cfg->w, cfg->h, cfg->bitrate, venc_idr_interval(cfg),
+		ch, cfg->type, cfg->h264_profile, cfg->w, cfg->h, cfg->bitrate, venc_idr_interval(cfg),
 		stVencChnAttr.stVencAttr.u32BufSize >> 10,
 		cfg->intput_fps, cfg->output_fps);
 	fflush(stderr);

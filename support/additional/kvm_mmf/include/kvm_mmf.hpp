@@ -18,6 +18,7 @@ typedef struct {
 	int intput_fps;			// h264/h265
 	int output_fps;			// h264/h265
 	int bitrate;			// h264/h265
+	uint8_t h264_profile;	// h264: 0 Main, 1 Constrained Baseline
 } mmf_venc_cfg_t;
 
 // init sys
@@ -116,8 +117,8 @@ int mmf_tile_map(int vi_ch, uint8_t *map, int map_size, int *cols, int *rows, in
 int mmf_tile_map_keep(int vi_ch, int x, int y, int w, int h);
 void mmf_tile_map_reset(void);
 int mmf_tile_map_close(void);
-// v2 removes the GOP field from mmf_venc_cfg_t; old libraries must not bind.
-extern "C" int mmf_add_venc_channel_v2(int ch, mmf_venc_cfg_t *cfg);
+// v3 adds the H.264 profile to mmf_venc_cfg_t; old libraries must not bind.
+extern "C" int mmf_add_venc_channel_v3(int ch, mmf_venc_cfg_t *cfg);
 int mmf_del_venc_channel(int ch);
 int mmf_venc_push(int ch, uint8_t *data, int w, int h, int format);
 int mmf_venc_push_vi(int ch, int vi_ch);

@@ -89,7 +89,7 @@ returns, after its lock.
  int agent_direct_send(juice_agent_t *agent, const addr_record_t *dst, const char *data, size_t size,
 --- a/deps/libjuice/src/agent.h
 +++ b/deps/libjuice/src/agent.h
-@@ -168,7 +168,7 @@
+@@ -170,7 +170,7 @@
  int agent_add_turn_server(juice_agent_t *agent, const juice_turn_server_t *turn_server);
  int agent_set_remote_gathering_done(juice_agent_t *agent);
  int agent_send(juice_agent_t *agent, const char *data, size_t size, int ds);
@@ -143,7 +143,7 @@ returns, after its lock.
  
 --- a/deps/libjuice/src/conn_poll.c
 +++ b/deps/libjuice/src/conn_poll.c
-@@ -624,6 +624,19 @@
+@@ -626,6 +626,19 @@
  enum { BatchWaitMs = 500, DatagramWaitMs = 50 };
  static bool wait_writable(socket_t sock, timestamp_t *deadline, timediff_t budget);
  
@@ -163,8 +163,8 @@ returns, after its lock.
  int conn_poll_send(juice_agent_t *agent, const addr_record_t *dst, const char *data, size_t size,
                     int ds) {
  	conn_impl_t *conn_impl = agent->conn_impl;
-@@ -655,6 +668,12 @@
- 		ret = udp_sendto(conn_impl->udp_sock, data, size, dst);
+@@ -657,6 +670,12 @@
+ 		ret = udp_sendto_family(conn_impl->udp_sock, conn_impl->udp_family, data, size, dst);
  		// A full buffer (video): wait briefly, so that a STUN response or RTCP report still goes out.
  		timestamp_t deadline = 0;
 +		if (ret < 0 && send_wait_limit && (sockerrno == SEAGAIN || sockerrno == SEWOULDBLOCK)) {
@@ -175,8 +175,8 @@ returns, after its lock.
 +		}
  		while (ret < 0 && (sockerrno == SEAGAIN || sockerrno == SEWOULDBLOCK) &&
  		       wait_writable(conn_impl->udp_sock, &deadline, DatagramWaitMs))
- 			ret = udp_sendto(conn_impl->udp_sock, data, size, dst);
-@@ -690,7 +709,7 @@
+ 			ret = udp_sendto_family(conn_impl->udp_sock, conn_impl->udp_family, data, size, dst);
+@@ -692,7 +711,7 @@
  }
  
  int conn_poll_send_batch(juice_agent_t *agent, const addr_record_t *dst, const char *const *data,
@@ -185,7 +185,7 @@ returns, after its lock.
  	conn_impl_t *conn_impl = agent->conn_impl;
  	if (dst->socktype == SOCK_STREAM) {
  		int sent = 0;
-@@ -711,7 +730,10 @@
+@@ -713,7 +732,10 @@
  			conn_impl->send_ds = -1; // disable for next time
  	}
  	int sent = 0, ret = 0;
@@ -197,7 +197,7 @@ returns, after its lock.
  	while (sent < count) {
  		// Groups for UDP generic segmentation offload: consecutive datagrams of one size, and one shorter after
  		// them, go as one message whose payload the stack cuts into segments of that size (UDP_SEGMENT); the
-@@ -769,14 +791,14 @@
+@@ -771,14 +793,14 @@
  		if (r < 0) {
  			if (sockerrno == SEINTR)
  				continue;
@@ -250,7 +250,7 @@ returns, after its lock.
  	if (ret == -SEAGAIN || ret == -SEWOULDBLOCK)
 --- a/src/impl/dtlstransport.cpp
 +++ b/src/impl/dtlstransport.cpp
-@@ -953,6 +953,24 @@
+@@ -946,6 +946,24 @@
  bool DtlsTransport::outgoing(message_ptr message) {
  	message->dscp = mCurrentDscp;
  
@@ -275,7 +275,7 @@ returns, after its lock.
  	bool result = Transport::outgoing(std::move(message));
  	mOutgoingResult = result;
  	return result;
-@@ -968,6 +986,8 @@
+@@ -961,6 +979,8 @@
  }
  
  void DtlsTransport::doRecv() {
@@ -284,7 +284,7 @@ returns, after its lock.
  	std::lock_guard lock(mRecvMutex);
  	--mPendingRecvCount;
  
-@@ -978,8 +998,17 @@
+@@ -971,8 +991,17 @@
  		const size_t bufferSize = 4096;
  		byte buffer[bufferSize];
  
@@ -351,7 +351,7 @@ returns, after its lock.
  		mGatheringStateChangeCallback(mGatheringState);
 --- a/src/impl/icetransport.hpp
 +++ b/src/impl/icetransport.hpp
-@@ -59,6 +59,7 @@
+@@ -58,6 +58,7 @@
  	bool send(message_ptr message) override; // false if dropped
  #if !USE_NICE
  	bool sendBatch(message_vector &messages) override;
@@ -359,7 +359,7 @@ returns, after its lock.
  #endif
  
  	bool getSelectedCandidatePair(Candidate *local, Candidate *remote);
-@@ -126,6 +127,9 @@
+@@ -125,6 +126,9 @@
  #endif
  };
  
@@ -379,7 +379,7 @@ returns, after its lock.
  	std::lock_guard lock(mSendMutex);
  	if (state() != State::Connected)
  		return false;
-@@ -395,6 +396,7 @@
+@@ -397,6 +398,7 @@
  
  bool SctpTransport::flush() {
  	try {
@@ -387,7 +387,7 @@ returns, after its lock.
  		std::lock_guard lock(mSendMutex);
  		if (state() != State::Connected)
  			return false;
-@@ -464,6 +466,8 @@
+@@ -466,6 +468,8 @@
  
  	PLOG_VERBOSE << "Incoming size=" << message->size();
  
@@ -396,7 +396,7 @@ returns, after its lock.
  	usrsctp_conninput(this, message->data(), message->size(), 0);
  }
  
-@@ -538,6 +542,7 @@
+@@ -540,6 +544,7 @@
  }
  
  void SctpTransport::doFlush() {

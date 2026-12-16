@@ -51,17 +51,17 @@ pair (juice_send_batch; through a TURN relay one by one): a Wi-Fi driver gets th
 +#endif
 --- a/include/rtc/rtc.hpp
 +++ b/include/rtc/rtc.hpp
-@@ -16,6 +16,7 @@
- #include "datachannel.hpp"
+@@ -17,6 +17,7 @@
+ #include "iceudpmuxlistener.hpp"
  #include "peerconnection.hpp"
  #include "track.hpp"
 +#include "srtpprotector.hpp"
- #include "iceudpmuxlistener.hpp"
  
  #if RTC_ENABLE_WEBSOCKET
+ 
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -122,6 +122,7 @@
+@@ -129,6 +129,7 @@
  	${CMAKE_CURRENT_SOURCE_DIR}/include/rtc/rtc.hpp
  	${CMAKE_CURRENT_SOURCE_DIR}/include/rtc/rtp.hpp
  	${CMAKE_CURRENT_SOURCE_DIR}/include/rtc/track.hpp
@@ -224,13 +224,10 @@ pair (juice_send_batch; through a TURN relay one by one): a Wi-Fi driver gets th
  		bool ret = false;
  		for (auto &m : messages)
  			ret = transportSend(std::move(m));
-@@ -221,6 +225,25 @@
- 	}
- 
- 	return transport->sendMedia(message);
-+#else
-+	throw std::runtime_error("Track is disabled (not compiled with media support)");
-+#endif
+@@ -224,6 +228,25 @@
+ #else
+ 	throw std::runtime_error("Track is disabled (not compiled with media support)");
+ #endif
 +}
 +
 +bool Track::transportSendBatch([[maybe_unused]] message_vector &messages) {
@@ -247,9 +244,12 @@ pair (juice_send_batch; through a TURN relay one by one): a Wi-Fi driver gets th
 +				m->dscp = dscp;
 +	}
 +	return transport->sendMediaBatch(messages);
- #else
- 	throw std::runtime_error("Track is disabled (not compiled with media support)");
- #endif
++#else
++	throw std::runtime_error("Track is disabled (not compiled with media support)");
++#endif
+ }
+ 
+ void Track::setMediaHandler(shared_ptr<MediaHandler> handler) {
 --- a/deps/libjuice/include/juice/juice.h
 +++ b/deps/libjuice/include/juice/juice.h
 @@ -129,6 +129,10 @@
@@ -265,12 +265,10 @@ pair (juice_send_batch; through a TURN relay one by one): a Wi-Fi driver gets th
                                                 char *remote, size_t remote_size);
 --- a/deps/libjuice/src/juice.c
 +++ b/deps/libjuice/src/juice.c
-@@ -86,6 +86,20 @@
- 
- JUICE_EXPORT int juice_send(juice_agent_t *agent, const char *data, size_t size) {
+@@ -88,6 +88,20 @@
  	return juice_send_diffserv(agent, data, size, 0);
-+}
-+
+ }
+ 
 +JUICE_EXPORT int juice_send_batch(juice_agent_t *agent, const char *const *data, const size_t *sizes, int count,
 +                                  int ds) {
 +	if (!agent || count < 0 || (count && (!data || !sizes)))
@@ -283,12 +281,14 @@ pair (juice_send_batch; through a TURN relay one by one): a Wi-Fi driver gets th
 +	if (ret == -SEAGAIN || ret == -SEWOULDBLOCK)
 +		return JUICE_ERR_AGAIN;
 +	return JUICE_ERR_FAILED;
- }
- 
++}
++
  JUICE_EXPORT int juice_send_diffserv(juice_agent_t *agent, const char *data, size_t size, int ds) {
+ 	if (!agent || (!data && size))
+ 		return JUICE_ERR_INVALID;
 --- a/deps/libjuice/src/agent.h
 +++ b/deps/libjuice/src/agent.h
-@@ -168,6 +168,7 @@
+@@ -170,6 +170,7 @@
  int agent_add_turn_server(juice_agent_t *agent, const juice_turn_server_t *turn_server);
  int agent_set_remote_gathering_done(juice_agent_t *agent);
  int agent_send(juice_agent_t *agent, const char *data, size_t size, int ds);
@@ -298,12 +298,10 @@ pair (juice_send_batch; through a TURN relay one by one): a Wi-Fi driver gets th
  int agent_relay_send(juice_agent_t *agent, agent_stun_entry_t *entry, const addr_record_t *dst,
 --- a/deps/libjuice/src/agent.c
 +++ b/deps/libjuice/src/agent.c
-@@ -690,6 +690,27 @@
- 	}
- 
+@@ -692,6 +692,27 @@
  	return agent_direct_send(agent, &selected_entry->record, data, size, ds);
-+}
-+
+ }
+ 
 +int agent_send_batch(juice_agent_t *agent, const char *const *data, const size_t *sizes, int count,
 +                     int ds) {
 +	agent_stun_entry_t *selected_entry = atomic_load(&agent->selected_entry);
@@ -323,9 +321,11 @@ pair (juice_send_batch; through a TURN relay one by one): a Wi-Fi driver gets th
 +		return sent;
 +	}
 +	return conn_send_batch(agent, &selected_entry->record, data, sizes, count, ds);
- }
- 
++}
++
  int agent_direct_send(juice_agent_t *agent, const addr_record_t *dst, const char *data, size_t size,
+                       int ds) {
+ 	return conn_send(agent, dst, data, size, ds);
 --- a/deps/libjuice/src/conn.h
 +++ b/deps/libjuice/src/conn.h
 @@ -61,6 +61,8 @@
@@ -383,21 +383,21 @@ pair (juice_send_batch; through a TURN relay one by one): a Wi-Fi driver gets th
  void conn_poll_tcp_connect(juice_agent_t *agent, const addr_record_t *dst);
 --- a/deps/libjuice/src/conn_poll.c
 +++ b/deps/libjuice/src/conn_poll.c
-@@ -5,6 +5,13 @@
-  * License, v. 2.0. If a copy of the MPL was not distributed with this
+@@ -6,6 +6,13 @@
   * file, You can obtain one at https://mozilla.org/MPL/2.0/.
   */
-+
+ 
 +#ifndef _GNU_SOURCE
 +#define _GNU_SOURCE // struct mmsghdr
 +#endif
 +
 +#include <sys/syscall.h>
 +#include <unistd.h>
- 
++
  #include "conn_poll.h"
  #include "agent.h"
-@@ -656,6 +663,68 @@
+ #include "log.h"
+@@ -658,6 +665,68 @@
  	return ret;
  }
  
@@ -488,7 +488,7 @@ pair (juice_send_batch; through a TURN relay one by one): a Wi-Fi driver gets th
 +++ b/src/impl/transport.cpp
 @@ -97,6 +97,20 @@
  
- void Transport::incoming(message_ptr message) { recv(message); }
+ void Transport::incoming(message_ptr message) { recv(std::move(message)); }
  
 +bool Transport::sendBatch(message_vector &messages) {
 +	bool ret = false;
@@ -506,10 +506,10 @@ pair (juice_send_batch; through a TURN relay one by one): a Wi-Fi driver gets th
 +
  bool Transport::outgoing(message_ptr message) {
  	if (mLower)
- 		return mLower->send(message);
+ 		return mLower->send(std::move(message));
 --- a/src/impl/icetransport.hpp
 +++ b/src/impl/icetransport.hpp
-@@ -57,6 +57,9 @@
+@@ -56,6 +56,9 @@
  	optional<string> getRemoteAddress() const;
  
  	bool send(message_ptr message) override; // false if dropped
@@ -521,12 +521,10 @@ pair (juice_send_batch; through a TURN relay one by one): a Wi-Fi driver gets th
  
 --- a/src/impl/icetransport.cpp
 +++ b/src/impl/icetransport.cpp
-@@ -298,6 +298,25 @@
- 	int ds = int(message->dscp << 2);
- 	return juice_send_diffserv(mAgent.get(), reinterpret_cast<const char *>(message->data()),
+@@ -300,6 +300,25 @@
  	                           message->size(), ds) >= 0;
-+}
-+
+ }
+ 
 +bool IceTransport::sendBatch(message_vector &messages) {
 +	auto s = state();
 +	if (messages.empty() || (s != State::Connected && s != State::Completed))
@@ -544,6 +542,8 @@ pair (juice_send_batch; through a TURN relay one by one): a Wi-Fi driver gets th
 +		return false;
 +	int ds = int(messages.front()->dscp << 2);
 +	return juice_send_batch(mAgent.get(), data.data(), sizes.data(), int(data.size()), ds) >= 0;
- }
- 
++}
++
  void IceTransport::changeGatheringState(GatheringState state) {
+ 	if (mGatheringState.exchange(state) != state)
+ 		mGatheringStateChangeCallback(mGatheringState);

@@ -3,14 +3,14 @@
   "current": "6c50b6d88fd691957f1d7df0d80875e9cd57606b",
   "candidate": "v0.25.0 (af4d275e6a61)",
   "candidate_key": "v0.25.0 (af4d275e6a61)",
-  "status": "pending-review",
+  "status": "reviewed",
   "upstream": "https://github.com/paullouisageneau/libdatachannel/releases/tag/v0.25.0",
   "source_path": "platform/sources.lock",
   "strategy": "git-pin",
   "evidence": {
     "commit": "af4d275e6a61ba3da7ed83dec8d2edb63f51a2bc",
     "objects": {
-      ".": "ccb705b768847c9d1dbaadf26c14155c1cde9d78"
+      ".": "eb131b90e039fa686f59030ec5aa26eae5c676b7"
     },
     "submodules": {
       "libjuice": {

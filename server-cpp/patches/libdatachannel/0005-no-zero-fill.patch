@@ -9,7 +9,7 @@ diff --git a/src/message.cpp b/src/message.cpp
 index 0ce3256..5f9d177 100644
 --- a/src/message.cpp
 +++ b/src/message.cpp
-@@ -34,8 +34,12 @@ message_ptr make_message(size_t size, message_ptr orig) {
+@@ -34,8 +34,12 @@
  	if (!orig)
  		return nullptr;
  
@@ -24,11 +24,9 @@ index 0ce3256..5f9d177 100644
  	message->stream = orig->stream;
  	message->reliability = orig->reliability;
  	message->frameInfo = orig->frameInfo;
-diff --git a/src/rtppacketizer.cpp b/src/rtppacketizer.cpp
-index 4a15e83..193c716 100644
 --- a/src/rtppacketizer.cpp
 +++ b/src/rtppacketizer.cpp
-@@ -82,7 +82,12 @@ message_ptr RtpPacketizer::packetize(const binary &payload, bool mark) {
+@@ -103,7 +103,12 @@
  	// according to RFC 3550, sec. 5.3.1.
  	rtpExtHeaderSize = (rtpExtHeaderSize + 3) & ~3;
  
@@ -39,10 +37,10 @@ index 4a15e83..193c716 100644
 +	data.resize(RtpHeaderSize + rtpExtHeaderSize);
 +	data.insert(data.end(), payload.begin(), payload.end());
 +	auto message = make_message(std::move(data));
- 	auto *rtp = (RtpHeader *)message->data();
+ 	auto *rtp = reinterpret_cast<RtpHeader *>(message->data());
  	rtp->setPayloadType(rtpConfig->payloadType);
  	rtp->setSeqNumber(rtpConfig->sequenceNumber++); // increase sequence number
-@@ -157,8 +162,6 @@ message_ptr RtpPacketizer::packetize(const binary &payload, bool mark) {
+@@ -199,8 +204,6 @@
  
  	rtp->preparePacket();
  

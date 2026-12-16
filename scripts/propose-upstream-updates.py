@@ -99,6 +99,35 @@ def git_paths(repo, commit, paths):
     return output
 
 
+def archive_tree(repo, root):
+    """Hash the files that remain when git archive omits submodule contents."""
+    data = upstream.github(f'repos/{repo}/git/trees/{root}?recursive=1')
+    if data.get('truncated') or data['sha'] != root:
+        raise ValueError('Incomplete or mismatched Git tree')
+    files = {}
+    for entry in data['tree']:
+        if entry['type'] in ('tree', 'commit'):
+            continue
+        if entry['type'] != 'blob' or entry['mode'] not in ('100644', '100755', '120000'):
+            raise ValueError('Unexpected Git tree entry: ' + entry['path'])
+        directory = files
+        *parts, name = entry['path'].encode().split(b'/')
+        for part in parts:
+            directory = directory.setdefault(part, {})
+        directory[name] = (entry['mode'].encode(), bytes.fromhex(entry['sha']))
+
+    def tree_id(directory):
+        # Git sorts subtrees as though their names ended in a slash.
+        body = bytearray()
+        for name in sorted(directory, key=lambda k: k + b'/' if isinstance(directory[k], dict) else k):
+            item = directory[name]
+            mode, oid = (b'40000', tree_id(item)) if isinstance(item, dict) else item
+            body.extend(mode + b' ' + name + b'\0' + oid)
+        return hashlib.sha1(b'tree %d\0' % len(body) + body, usedforsecurity=False).digest()
+
+    return tree_id(files).hex()
+
+
 def pin_submodules(source, commit, lock):
     """Resolve the release's gitlinks and verify each tree in its expected repository."""
     evidence = {}
@@ -202,6 +231,8 @@ def pin_changes(source, result, root=ROOT):
         if not paths:
             raise ValueError('Missing locked Git paths')
         objects = git_paths(source['repo'], commit, paths)
+        if source.get('submodules'):
+            objects['.'] = archive_tree(source['repo'], objects['.'])
         if objects == paths and source['kind'] == 'github-commit':
             return {}, {'unchanged_paths': True}
         replacement = ' '.join([name, old_url, commit, *[p + '=' + sha for p, sha in objects.items()]])

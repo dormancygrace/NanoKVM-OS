@@ -373,11 +373,14 @@ struct Peer : http::WsHandler, std::enable_shared_from_this<Peer> {
 				chosen = pt;
 			}
 		}
+		// Firefox offers only Baseline payloads and refuses an answer that names a profile it did not offer, so the
+		// fallback payload keeps the fmtp of the offer.
+		bool offered_main = chosen.has_value();
 		if (!chosen) chosen = fallback;
 		if (!chosen) return false;
 		for (int pt : description.payloadTypes())
 			if (pt != *chosen) description.removeRtpMap(pt);
-		if (codec == Codec::h264) {
+		if (codec == Codec::h264 && offered_main) {
 			auto *map = description.rtpMap(*chosen);
 			map->fmtps.clear();
 			map->fmtps.push_back(std::string("level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=") + h264_profile);

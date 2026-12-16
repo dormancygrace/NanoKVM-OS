@@ -29,8 +29,13 @@ struct Hardware {
 	}
 	// The full profile set (above 1080p60, QHD, UHD, portrait): the LT6911UXC and the LT6911D.
 	bool high_refresh() const { return profile_supported() && (chip == "ux" || chip == "d"); }
-	// A new EDID takes effect only after a power cycle (Cube, Lite; an LT6911D is replugged in software).
-	bool power_cycle() const { return (board == "alpha" || board == "beta") && chip != "d"; }
+	// A new EDID takes effect only after a power cycle: a Cube or Lite with an LT6911C. An LT6911D or LT6911UXC there
+	// is replugged in software.
+	bool power_cycle() const { return cube() && chip == "c"; }
+	// A Cube or Lite receiver other than an LT6911D keeps its EDID in flash across reinstalls: the first start reads
+	// it once instead of reprogramming it, and without a recorded write its EDID is unknown.
+	bool checked_once() const { return cube() && chip != "d"; }
+	bool cube() const { return board == "alpha" || board == "beta"; }
 	// Applying video settings may rewrite the EDID to follow the stream rate.
 	bool follows_refresh() const { return high_refresh(); }
 };

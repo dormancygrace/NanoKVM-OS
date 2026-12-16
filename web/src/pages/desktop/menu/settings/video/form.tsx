@@ -16,6 +16,7 @@ import {
   monitorAspects,
   monitorTarget,
   QUALITY_CHOICES,
+  refreshKept,
   resolutionChoices,
   resolutionOf,
   withResolution,
@@ -236,7 +237,7 @@ export const VideoForm = ({
   // Keep an old encoder-only selection distinct from choosing that same
   // number again to program the monitor. No write just for opening Settings.
   const savedMismatch =
-    caps.monitor.requiresPowerCycle &&
+    refreshKept(caps) &&
     caps.monitor.followsStreamRate &&
     caps.monitor.refreshHz !== monitorTarget(saved, caps).refresh;
   const legacyRate = savedMismatch && !changes.monitorRewrite && draft.fps === saved.fps;

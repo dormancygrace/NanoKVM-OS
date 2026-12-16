@@ -25,7 +25,10 @@ std::string receiver_chip();
 std::string receiver_model();  // LT6911C, LT6911UXC, LT6911D or ""
 bool profile_supported();       // EDID programming
 bool high_refresh_supported();  // the full profile set (above 1080p60, QHD, UHD, portrait)
-bool requires_power_cycle();    // a new EDID takes effect only after a power cycle (Cube, Lite)
+bool requires_power_cycle();    // a new EDID takes effect only after a power cycle (Cube, Lite with an LT6911C)
+// A Cube or Lite LT6911C or LT6911UXC: start does not reprogram the receiver for the saved stream rate, so the
+// programmed rate (refresh_hz) can differ from it, as older releases left 90 Hz at 60 fps.
+bool refresh_kept();
 bool power_cycle_pending();
 bool refresh_follows_stream();
 bool refresh_write_needed(int fps);
@@ -97,7 +100,8 @@ std::string clear_power_cycle_pending();
 // the process once, so the capture detects the input again); a receiver left with the retired Windows pointer
 // block gets its profile as shipped; after an installation the saved profile is programmed (a Cube or Lite only
 // when its EDID advertises modes it cannot capture or lacks the RGB range declaration), and a write that needs a
-// power cycle raises the hdmi.power-cycle notification. Each step runs on the device thread, the EDID tool with
+// power cycle raises the hdmi.power-cycle notification. A Cube or Lite LT6911UXC left waiting for a power cycle is
+// made to serve its flash EDID by a software replug instead. Each step runs on the device thread, the EDID tool with
 // the capture paused. hdmi_disabled: HDMI capture is off, the receiver is not read. restart runs on the loop
 // thread and returns only when the process could not be replaced. Loop thread.
 void start(bool hdmi_disabled, std::function<void()> restart);

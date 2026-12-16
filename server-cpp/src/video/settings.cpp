@@ -152,9 +152,10 @@ std::string capabilities()
 	std::string portrait_json = std::format(R"({{"enabled":{},"profiles":{},"resolution":{}}})", monitor::portrait_enabled(),
 	                                        json(portraits), monitor::portrait_resolution());
 	std::string monitor_json = std::format(
-		R"({{"aspects":{},"followsStreamRate":{},"identity":{},"modes":{},"portrait":{},"powerCyclePending":{},"programmable":{},"refreshHz":{},"requiresPowerCycle":{},"selected":{},"stockProfile":{}}})",
+		R"({{"aspects":{},"followsStreamRate":{},"identity":{},"modes":{},"portrait":{},"powerCyclePending":{},"programmable":{},"refreshHz":{},"refreshKept":{},"requiresPowerCycle":{},"selected":{},"stockProfile":{}}})",
 		json(monitor::aspects), monitor::refresh_follows_stream(), monitor::identity_json(), json(modes), portrait_json,
-		monitor::power_cycle_pending(), programmable, monitor::refresh_hz(), monitor::requires_power_cycle(),
+		monitor::power_cycle_pending(), programmable, monitor::refresh_hz(), monitor::refresh_kept(),
+		monitor::requires_power_cycle(),
 		monitor::selected_resolution(), monitor::stock_profile());
 	std::string stream = std::format(
 		R"({{"h264":{},"limits":{},"maxFps":120,"minFps":10,"mjpeg":{},"rateTiers":{},"transport":{}}})", h264,

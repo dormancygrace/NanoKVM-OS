@@ -28,10 +28,57 @@ uses. The VB pools still exist at that point (nothing frees them on a
 close), so the queued blocks go back to them. After an orderly shutdown no
 group is left and the loop does nothing.
 
+The cleanup and the bring-up of the first open run under one lock, from
+the count of the close or open to their end. Without it an open could
+count itself in while the cleanup of the last close was still walking the
+groups, return, and have the group its caller then created stopped and
+destroyed as a left one.
+
 ---
 --- a/interdrv/vpss/chip/cv181x/vpss_core.c
 +++ b/interdrv/vpss/chip/cv181x/vpss_core.c
-@@ -1560,6 +1560,9 @@
+@@ -42,6 +42,12 @@ int vip_clk_freq;
+ static bool vpss_vo_cb_status;
+ 
+ static atomic_t open_count = ATOMIC_INIT(0);
++/* The first open brings the scalers up and the last close releases what the
++ * users left. Both run to their end under this lock: a close that is still
++ * releasing must not meet the open that starts the next use, whose groups it
++ * would take for left ones.
++ */
++static DEFINE_MUTEX(open_lock);
+ 
+ const struct cvi_vip_fmt cvi_vip_formats[] = {
+ 	{
+@@ -1489,9 +1495,11 @@ static int vpss_open(struct inode *inode, struct file *filep)
+ 		return -ENODEV;
+ 	}
+ 
++	mutex_lock(&open_lock);
+ 	i = atomic_inc_return(&open_count);
+ 	if (i > 1) {
+ 		pr_info("vpss_open: open %d times\n", i);
++		mutex_unlock(&open_lock);
+ 		return 0;
+ 	}
+ 
+@@ -1538,6 +1546,7 @@ static int vpss_open(struct inode *inode, struct file *filep)
+ 			atomic_set(&sdev->buf_empty[j], 0);
+ 	}
+ 
++	mutex_unlock(&open_lock);
+ 	return 0;
+ }
+ 
+@@ -1554,17 +1563,23 @@ static int vpss_release(struct inode *inode, struct file *filep)
+ 		return -ENODEV;
+ 	}
+ 
++	mutex_lock(&open_lock);
+ 	i = atomic_dec_return(&open_count);
+ 	if (i) {
+ 		pr_info("vpss_close: open %d times\n", i);
++		mutex_unlock(&open_lock);
  		return 0;
  	}
  
@@ -41,9 +88,15 @@ group is left and the loop does nothing.
  	for (i = 0; i < ARRAY_SIZE(dev->img_vdev); i++) {
  		dev->img_vdev[i].duty_ratio = 0;
  		dev->img_vdev[i].hw_duration_total = 0;
+ 	}
+ 
++	mutex_unlock(&open_lock);
+ 	return 0;
+ }
+ 
 --- a/interdrv/vpss/common/vpss.c
 +++ b/interdrv/vpss/common/vpss.c
-@@ -3470,6 +3470,29 @@
+@@ -3470,6 +3470,29 @@ CVI_S32 vpss_destroy_grp(VPSS_GRP VpssGrp)
  	return CVI_SUCCESS;
  }
  

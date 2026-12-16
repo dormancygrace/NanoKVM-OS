@@ -1,13 +1,13 @@
 #!/bin/bash
-# build-musl.sh TREE OUTPUT: libc.so (ld-musl-riscv64.so.1) from a musl tree with platform/musl/*.patch applied.
+# build-musl.sh TREE OUTPUT: libc.so (ld-musl-riscv64.so.1) from a musl tree with platform/musl/*.patch and soc/sg2002/musl/*.patch applied.
 #
 # The environment:
 #   CROSS        the toolchain prefix (.../riscv64-buildroot-linux-musl-)
 #   JOBS         parallel jobs
-#   PGO          unset: optimize with the recorded execution profile (platform/musl/profile) when there is one;
+#   PGO          unset: optimize with the recorded execution profile (soc/sg2002/musl/profile) when there is one;
 #                "generate": the instrumented library that records one (pgo/README.md, component libs);
 #                "none": no profile
-#   PGO_PROFILE  the profile archive instead of platform/musl/profile/musl.gcda.tar.xz
+#   PGO_PROFILE  the profile archive instead of soc/sg2002/musl/profile/musl.gcda.tar.xz
 # OUTPUT gets ld-musl-riscv64.so.1 (stripped) and, with a profile, profile-fit.json.
 #
 # The rv64gc baseline and musl's own optimization profile (-O2, -O3 for malloc, string and internal code).
@@ -22,7 +22,7 @@ tree=$(realpath "$1") out=$2
 here=$(cd "$(dirname "$0")/.." && pwd)
 : "${CROSS:?}" "${JOBS:=4}"
 mode=${PGO:-use}
-profile=${PGO_PROFILE:-$here/platform/musl/profile/musl.gcda.tar.xz}
+profile=${PGO_PROFILE:-$here/soc/sg2002/musl/profile/musl.gcda.tar.xz}
 [ "$mode" = use ] && [ ! -f "$profile" ] && mode=none
 mkdir -p "$out"
 out=$(realpath "$out")
@@ -58,6 +58,6 @@ esac
     -o "$out/ld-musl-riscv64.so.1" "$tree/lib/libc.so"
 if [ "$mode" = use ]; then
     shown=$profile
-    [ "$profile" = "$here/platform/musl/profile/musl.gcda.tar.xz" ] && shown=platform/musl/profile/musl.gcda.tar.xz
+    [ "$profile" = "$here/soc/sg2002/musl/profile/musl.gcda.tar.xz" ] && shown=soc/sg2002/musl/profile/musl.gcda.tar.xz
     python3 "$here/pgo/profile_fit.py" musl "$profile" "$shown" "$out/make.log" > "$out/profile-fit.json"
 fi

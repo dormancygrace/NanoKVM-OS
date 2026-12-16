@@ -57,7 +57,7 @@ diff --git a/arch/riscv/kernel/vmlinux.lds.S b/arch/riscv/kernel/vmlinux.lds.S
 +		 * itself, differently after every change elsewhere. Exception
 +		 * entry, the noinstr text and the scheduler core come first, then
 +		 * the listed functions (vmlinux-hot.lds.h, from
-+		 * platform/kernel/hot-text.lds) from a fixed cache set, whatever
++		 * soc/sg2002/kernel/hot-text.lds) from a fixed cache set, whatever
 +		 * the size of the code before it. All of it is kept (KEEP) when the
 +		 * linker discards unreferenced sections: a function nothing calls
 +		 * in this configuration must not move the ones after it.

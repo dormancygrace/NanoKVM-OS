@@ -6,7 +6,7 @@ images=${1:?usage: generate.sh OUTPUT/images}
 here=$(cd "$(dirname "$0")/../.." && pwd)
 nm=${NM:-nm}
 modules=("$images"/lib/modules/*/extra/*.ko)
-dest=$here/platform/kernel/ksyms-keep.txt
+dest=$here/soc/sg2002/kernel/ksyms-keep.txt
 temp=$(mktemp "${dest}.XXXXXX")
 trap 'rm -f "$temp"' EXIT
 {

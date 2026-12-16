@@ -59,7 +59,8 @@ class ComponentRevisions(TestCase):
             proposal = runpy.run_path(str(ROOT / 'scripts/propose-kernel-update.py'))
         root = self.recipes.parent
         (root / 'firmware/alpine').mkdir(parents=True)
-        (root / 'platform/kernel').mkdir(parents=True)
+        (root / 'platform').mkdir()
+        (root / 'soc/sg2002/kernel').mkdir(parents=True)
         shutil.copyfile(ROOT / 'platform/sources.lock', root / 'platform/sources.lock')
         for path in ('.github', 'README.md', 'platform/README.md', 'platform/build.sh', 'firmware/sources.json'):
             (root / path).symlink_to(ROOT / path)
@@ -69,8 +70,8 @@ class ComponentRevisions(TestCase):
 
         current = versions['component_versions']()['nanokvm-kernel']
         config = f'# Linux/riscv {current} Kernel Configuration\nCONFIG_LOCALVERSION="-nanokvm-os-r8"\n'
-        (root / 'platform/kernel/config').write_text(config)
-        (root / 'platform/kernel/config-debug.fragment').write_text('CONFIG_LOCALVERSION="-nanokvm-os-r8-debug"\n')
+        (root / 'soc/sg2002/kernel/config').write_text(config)
+        (root / 'soc/sg2002/kernel/config-debug.fragment').write_text('CONFIG_LOCALVERSION="-nanokvm-os-r8-debug"\n')
         series, point = current.rsplit('.', 1)
         latest = f'{series}.{int(point) + 1}'
         releases = {'releases': [{'version': latest, 'released': {'isodate': '2026-01-01'}}]}
@@ -80,7 +81,7 @@ class ComponentRevisions(TestCase):
 
         upstream = json.loads(files['firmware/sources.json'])['linux']['version']
         for name, suffix in (('config', ''), ('config-debug.fragment', '-debug')):
-            fields = shlex.split(files[f'platform/kernel/{name}'], comments=True)
+            fields = shlex.split(files[f'soc/sg2002/kernel/{name}'], comments=True)
             config = dict(field.split('=', 1) for field in fields)
             self.assertEqual(upstream + config['CONFIG_LOCALVERSION'], f'{latest}-nanokvm-os-r0{suffix}')
         for name in versions['KERNEL']:

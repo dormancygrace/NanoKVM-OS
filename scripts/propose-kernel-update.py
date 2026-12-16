@@ -103,13 +103,13 @@ def prepare(root=ROOT):
     files[name] = replace_once(build, r"^kernel_timestamp='[^']*'$",
                               "kernel_timestamp='" + timestamp + "'")
     # The saved config and qualified output hashes still need a real rebuild.
-    name = 'platform/kernel/config'
+    name = 'soc/sg2002/kernel/config'
     config = (root / name).read_text()
     config = replace_once(config, r'^# Linux/riscv ' + re.escape(kernel_version(current)) + r' Kernel Configuration$',
                           '# Linux/riscv ' + kernel_version(latest) + ' Kernel Configuration')
     files[name] = replace_once(config, r'^CONFIG_LOCALVERSION="-nanokvm-os-r[0-9]+"$',
                               'CONFIG_LOCALVERSION="-nanokvm-os-r0"')
-    name = 'platform/kernel/config-debug.fragment'
+    name = 'soc/sg2002/kernel/config-debug.fragment'
     files[name] = replace_once((root / name).read_text(), r'^CONFIG_LOCALVERSION="-nanokvm-os-r[0-9]+-debug"$',
                               'CONFIG_LOCALVERSION="-nanokvm-os-r0-debug"')
     for package in ('nanokvm-kernel', 'nanokvm-kmod'):

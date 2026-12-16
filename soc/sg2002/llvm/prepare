@@ -8,4 +8,4 @@ SUM
 tar -xf llvm-project-23.1.7.src.tar.xz -C "$B" llvm-project-23.1.7.src/{cmake,libc,compiler-rt/{CMakeLists.txt,cmake,include,lib/builtins,lib/sanitizer_common},runtimes,libcxx,libcxxabi,libunwind,llvm/{cmake,include,utils/llvm-lit,utils/lit}}
 tar xf musl-1.2.6.tar.gz -C "$B"
 cd "$B/musl-1.2.6"
-for p in "$W"/platform/musl/*.patch; do patch -N --fuzz=0 -s -p1 <"$p"; done
+for p in "$W"/platform/musl/*.patch "$W"/soc/sg2002/musl/*.patch; do patch -N --fuzz=0 -s -p1 <"$p"; done

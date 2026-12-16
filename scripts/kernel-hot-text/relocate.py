@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Move the functions that grew past the next pin of platform/kernel/hot-text.lds into the missing-name slot.
+"""Move the functions that grew past the next pin of soc/sg2002/kernel/hot-text.lds into the missing-name slot.
 
 A function longer than the space before the next pin pushes every pinned function after it. Taken out of the
 order and placed in the free space of the slot of stat() of a missing name (one I-cache way), it leaves every
@@ -25,7 +25,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('--kbuild', type=Path, required=True, help='build directory (O=) of the new kernel')
     ap.add_argument('--cross', required=True, help='toolchain prefix, e.g. .../riscv64-buildroot-linux-musl-')
-    ap.add_argument('--list', type=Path, required=True, help='platform/kernel/hot-text.lds')
+    ap.add_argument('--list', type=Path, required=True, help='soc/sg2002/kernel/hot-text.lds')
     ap.add_argument('--out', type=Path, required=True)
     a = ap.parse_args()
 

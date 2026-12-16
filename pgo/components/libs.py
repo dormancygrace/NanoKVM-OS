@@ -31,7 +31,7 @@ from components import server
 NAME = 'libs'
 KIND = 'gcc'
 WEIGHTING = 'time'
-PARTS = {'musl': ('platform/musl/profile/manifest.json', 'musl.gcda.tar.xz'),
+PARTS = {'musl': ('soc/sg2002/musl/profile/manifest.json', 'musl.gcda.tar.xz'),
          'openssl': ('soc/sg2002/crypto/openssl-c906/profile/manifest.json', 'openssl.gcda.tar.xz'),
          'zlib': ('soc/sg2002/zlib-ng/profile/manifest.json', 'zlib.gcda.tar.xz')}
 MANIFEST = PARTS['musl'][0]

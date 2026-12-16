@@ -9,8 +9,8 @@
 #   fetch-web  download and verify only the Node and pnpm archives
 #   fetch-firmware  download and verify only the board firmware inputs
 #   toolchain  Buildroot 2026.11: cross toolchain, host tools, initramfs userland
-#   kernel     Linux 7.3.9 with kernel/*.patch and kernel/config
-#              (NANOKVM_KERNEL_PROFILE=debug adds kernel/config-debug.fragment)
+#   kernel     Linux 7.3.9 with kernel/*.patch, then ../soc/sg2002/kernel/*.patch and its config
+#              (NANOKVM_KERNEL_PROFILE=debug adds its config-debug.fragment)
 #   modules    out-of-tree modules; stage /lib/modules like nanokvm-kmod
 #   uboot      U-Boot 2026.10 with uboot/*.patch and uboot/defconfig
 #   opensbi    OpenSBI 1.9: SG2002 FW_DYNAMIC with embedded M-mode DT
@@ -49,7 +49,7 @@
 # with a throwaway key made in OUTPUT/keys/build; the image trusts only the
 # published keys, and scripts/sign-release.sh then signs the repository with
 # the release key, outside the build. NANOKVM_KERNEL_PROFILE=debug builds
-# the kernel and its modules with kernel/config-debug.fragment (release 7.3.9-nanokvm-os-rN-debug)
+# the kernel and its modules with soc/sg2002/kernel/config-debug.fragment (release 7.3.9-nanokvm-os-rN-debug)
 # and, with -d only, packages and an image that add soc/sg2002/debug-packages.
 # With NANOKVM_PREVIOUS (the URL or directory of the
 # published repository's riscv64/ with packages.json) a package whose content
@@ -243,13 +243,16 @@ unpack_git() (
     cp -rL "$scratch/$path/." "$dest/"
 )
 
-# Apply <dir>/*.patch in name order, then record the prepared tree in a
+# Apply <dir>/*.patch in name order, one directory after the other (the shared
+# patches, then those of the SoC), then record the prepared tree in a
 # separate <tree>.git, so a change can be saved as the next patch (README).
 # The repository stays outside the tree to keep version strings unchanged.
 # NANOKVM_PATCH_GIT=0 skips the record (CI: 0.8 GB less for the kernel and U-Boot).
 apply_patches() {
-    local tree=$1 patch
-    for patch in "$2"/*.patch; do
+    local tree=$1 dir patch
+    shift
+    for dir in "$@"; do
+    for patch in "$dir"/*.patch; do
         # The LLVM release kernel uses the layout from its ThinLTO profile.
         if [[ -n ${llvm_build:-} && $tree == "$ksrc" ]]; then
             case ${patch##*/} in
@@ -258,12 +261,13 @@ apply_patches() {
         fi
         GIT_CEILING_DIRECTORIES=$(dirname "$tree") git -C "$tree" apply --whitespace=nowarn "$patch"
     done
+    done
     rm -rf "$tree.git"
     [ "${NANOKVM_PATCH_GIT:-1}" != 0 ] || return 0
     git --git-dir="$tree.git" --work-tree="$tree" init -q
     git --git-dir="$tree.git" --work-tree="$tree" -c core.autocrlf=false add -A -f
     git --git-dir="$tree.git" --work-tree="$tree" -c gc.auto=0 -c user.name=platform -c user.email=platform@localhost \
-        commit -q -m "${tree##*/}: upstream with ${2#"$here"/}/*.patch"
+        commit -q -m "${tree##*/}: upstream with ${*#"$repo"/}"
 }
 
 # Fingerprint of everything the toolchain step builds from: the pinned
@@ -372,16 +376,16 @@ prepare_kernel_tree() {
     mv "$out/kernel/linux-7.3.9" "$ksrc"
     # The order of the hot kernel functions, included by vmlinux.lds.S (patch
     # 0088, docs/KERNEL-HOT-TEXT.md).
-    cp "$here/kernel/hot-text.lds" "$ksrc/arch/riscv/kernel/vmlinux-hot.lds.h"
+    cp "$repo/soc/sg2002/kernel/hot-text.lds" "$ksrc/arch/riscv/kernel/vmlinux-hot.lds.h"
     # CONFIG_UNUSED_KSYMS_WHITELIST: exports the out-of-tree modules import.
-    cp "$here/kernel/ksyms-keep.txt" "$ksrc/nanokvm-ksyms-keep.txt"
-    apply_patches "$ksrc" "$here/kernel"
+    cp "$repo/soc/sg2002/kernel/ksyms-keep.txt" "$ksrc/nanokvm-ksyms-keep.txt"
+    apply_patches "$ksrc" "$here/kernel" "$repo/soc/sg2002/kernel"
 }
 
 kernel_source() {
     prepare_kernel_tree
     python3 "$repo/scripts/nanokvm_cpu_profile.py" kernel --record "$out/kernel/cpu-profile.json" --compiler "${cross}gcc"
-    cp "$here/kernel/config" "$kbuild/.config"
+    cp "$repo/soc/sg2002/kernel/config" "$kbuild/.config"
     # This descriptive banner changes with Buildroot's patch releases even
     # when GCC and its capabilities do not. Resolve it before olddefconfig;
     # all numeric compiler versions, capability probes and kernel options
@@ -395,7 +399,7 @@ kernel_source() {
     # assignments as errors when KBUILD_EXTRA_WARN includes e.
     if [ "$kernel_profile" = debug ]; then
         "$ksrc/scripts/kconfig/merge_config.sh" -m -O "$kbuild" \
-            "$out/kernel/expected.config" "$here/kernel/config-debug.fragment"
+            "$out/kernel/expected.config" "$repo/soc/sg2002/kernel/config-debug.fragment"
     fi
     # Host pahole, rustc and bindgen would be recorded in .config; ignore them.
     NANOKVM_WERROR=0 kernel_make olddefconfig
@@ -403,7 +407,7 @@ kernel_source() {
         diff -u "$out/kernel/expected.config" "$kbuild/.config"
     else
         # Each debug option survives olddefconfig, or the fragment is stale.
-        grep '^CONFIG_' "$here/kernel/config-debug.fragment" | while read -r option; do
+        grep '^CONFIG_' "$repo/soc/sg2002/kernel/config-debug.fragment" | while read -r option; do
             grep -qxF "$option" "$kbuild/.config" || { echo "debug kernel lacks $option" >&2; exit 1; }
         done
     fi
@@ -418,7 +422,7 @@ kernel() {
     # configuration makes the functions longer, so only the release one is checked.
     if [ "$kernel_profile" = release ]; then
         python3 "$repo/scripts/kernel-hot-text/check.py" --kbuild "$kbuild" --cross "$cross" \
-            --list "$here/kernel/hot-text.lds"
+            --list "$repo/soc/sg2002/kernel/hot-text.lds"
     fi
     mkdir -p "$img"
     cp "$kbuild/arch/riscv/boot/Image" "$img/Image"
@@ -1115,7 +1119,7 @@ tools() {
     rm -rf "$t/musl" "$t/musl-out"
     mkdir -p "$t/musl"
     tar -xzf "$dl/${musl_archive##*/}" -C "$t/musl" --strip-components=1
-    apply_patches "$t/musl" "$here/musl"
+    apply_patches "$t/musl" "$here/musl" "$repo/soc/sg2002/musl"
     echo "$musl_version" > "$t/musl/VERSION"
     CROSS="$cross" JOBS="$jobs" bash "$repo/scripts/build-musl.sh" "$t/musl" "$t/musl-out"
     mkdir -p "$img/tools/musl"

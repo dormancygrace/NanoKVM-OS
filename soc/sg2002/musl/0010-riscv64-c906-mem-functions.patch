@@ -1,7 +1,7 @@
 Subject: [PATCH] riscv64: memcpy, memmove, memset and memcmp for the SG2002's C906
 
 The C906 does misaligned scalar loads and stores in hardware, as the kernel's
-memcpy and memmove (platform/kernel 0045, 0052) use. memcpy, memmove and
+memcpy and memmove (soc/sg2002/kernel 0045, 0052) use. memcpy, memmove and
 memset are assembly: overlapping words for short lengths, no byte loops,
 32- or 64-byte blocks whose stores stay in ascending order (the C906 then
 streams large copies). memcmp compares 64-bit words, joining the right

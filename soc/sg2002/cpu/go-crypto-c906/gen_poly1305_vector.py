@@ -37,7 +37,7 @@ multiplies have operands below 2^32 and that no 32-bit vector sum wraps. GNU as
 assembles the kernel; every word must decode back to its mnemonic.
 
 Usage: gen_poly1305_vector.py --binutils PREFIX (--linux | --openssl | --rust) (--output FILE | --check FILE)
-With --linux or --openssl, --check also takes platform/kernel/0077-*.patch or
+With --linux or --openssl, --check also takes soc/sg2002/kernel/0077-*.patch or
 soc/sg2002/crypto/openssl-c906/0012-poly1305-c906.patch.
 """
 import argparse

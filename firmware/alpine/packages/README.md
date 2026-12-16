@@ -108,9 +108,9 @@ dynamically linked program, as `/lib/ld-musl-riscv64.so.1` with the
 `/lib/libc.musl-riscv64.so.1` link. It is the release Alpine 3.25 ships
 (`platform/sources.lock`) with Alpine's patches (`platform/musl/0001`-`0006`,
 from aports `main/musl`), built as Alpine builds it: rv64gc and musl's own
-`-O2` profile. `platform/musl/0010` adds `memcpy`, `memmove` and `memset` in
+`-O2` profile. `soc/sg2002/musl/0010` adds `memcpy`, `memmove` and `memset` in
 assembly and a word-wise `memcmp`; they use the C906's misaligned scalar
-accesses, as the kernel's copies do (`platform/kernel` 0045, 0052).
+accesses, as the kernel's copies do (`soc/sg2002/kernel` 0045, 0052).
 
 | Function, C906 | Alpine's musl | nanokvm-musl |
 |---|---|---|

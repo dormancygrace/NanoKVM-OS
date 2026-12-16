@@ -3,7 +3,8 @@
 Everything here is built only for the SG2002 (one T-Head C906 core with
 XTheadVector). The shared build driver and inputs are in
 [platform/](../../platform/README.md) (`build.sh`, `sources.lock`,
-`packages.list`, kernel patches); `platform/build.sh` reads this directory.
+`packages.list`, the generic kernel and musl patches); `platform/build.sh`
+reads this directory.
 
 | Path | Contents |
 |---|---|
@@ -15,8 +16,10 @@ XTheadVector). The shared build driver and inputs are in
 | `crypto/` | OpenSSL patches for the C906 and the SG2002 crypto engine, with their generators and tests |
 | `debug-packages` | Extra Alpine packages of debug images |
 | `fsbl/` | Patches for the Sipeed SDK's FSBL (BL2) and its board memory map; see [fsbl/README.md](fsbl/README.md) |
+| `kernel/` | The kernel `config`, `config-debug.fragment`, the SoC and C906 patches (applied after `platform/kernel/`), the hot-text order `hot-text.lds` and the module exports `ksyms-keep.txt` |
 | `llvm/` | The LLVM release builder: cross-compiles the platform with the C906 compiler and audits the payloads; see [llvm/README.md](llvm/README.md) |
 | `modules/<name>/` | Patches for the SOPHGO media drivers (`osdrv`), AIC8800 Wi-Fi; `hwcrypto/` is the CryptoDMA driver source |
+| `musl/` | The C906 `mem*` routines for musl (applied after `platform/musl/`) and its execution profile |
 | `mpi/` | Media library compatibility code and the vendor ISP object list |
 | `native/cvi_mpi/` | Patches for the SOPHGO media libraries (`cvi_mpi`) |
 | `opensbi/` | upstream generic SG2002 configuration, M-mode DT, FDT handoff and C906 draft VS compatibility patches |

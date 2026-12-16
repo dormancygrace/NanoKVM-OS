@@ -20,7 +20,7 @@ mnemonics in comments, so the kernel needs no assembler support for them.
 Every word is checked against GNU as/objdump -march=rv64gc_xtheadvector_xtheadbb.
 
 Usage: gen_chacha_linux.py --binutils PREFIX (--output FILE | --check FILE)
-For --check, FILE may also be platform/kernel/0040-*.patch.
+For --check, FILE may also be soc/sg2002/kernel/0040-*.patch.
 """
 from pathlib import Path
 import argparse

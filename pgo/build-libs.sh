@@ -28,6 +28,7 @@ archive=$(lock musl | awk '{ print $2 }'); archive=${archive##*/}
 mkdir -p "$out/src/musl"
 tar -xzf "$DOWNLOADS/$archive" -C "$out/src/musl" --strip-components=1
 apply "$out/src/musl" "$repo/platform/musl"
+apply "$out/src/musl" "$repo/soc/sg2002/musl"
 echo "$archive" | sed -E 's/^musl-([0-9.]+)\.tar\.gz$/\1/' > "$out/src/musl/VERSION"
 CROSS="$cross" JOBS="$JOBS" PGO="$mode" PGO_PROFILE="${MUSL_PROFILE:-}" \
     bash "$repo/scripts/build-musl.sh" "$out/src/musl" "$out/musl"

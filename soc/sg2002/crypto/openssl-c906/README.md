@@ -34,7 +34,7 @@ GHASH uses 8-bit tables, see "GHASH" below.
 
 There is no run-time check: NanoKVM OS runs only on the SG2002, and its kernel
 keeps the vector unit on for every user thread
-(`platform/kernel/0078-riscv-user-vector-always-on.patch`: no thread can turn
+(`soc/sg2002/kernel/0078-riscv-user-vector-always-on.patch`: no thread can turn
 it off or start a program with it off). The ChaCha20, GHASH and Poly1305 paths
 therefore make no system call and need no environment variable, so they work
 in every process, including those under seccomp filters (OpenSSH's

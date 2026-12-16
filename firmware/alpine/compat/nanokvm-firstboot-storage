@@ -66,6 +66,9 @@ if [ -e "$migration" ] && [ ! -e "$marker" ]; then
             sfdisk --no-reread --no-tell-kernel -N 3 /dev/mmcblk0 ||
             retry_later "cannot recreate partition 3"
         sync
+        # sfdisk closing the written card makes udev probe its partitions; the
+        # kernel refuses to drop partition 3 while that probe holds it open.
+        udevadm settle
         partx -u -n 3 /dev/mmcblk0 || retry_later "the kernel keeps the old partition 3"
         geometry_is /sys/class/block/mmcblk0p3 start "$start" ||
             retry_later "the new partition 3 does not read back at its start"

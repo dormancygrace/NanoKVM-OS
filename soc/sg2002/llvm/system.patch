@@ -24,7 +24,7 @@
  os.chdir(repo)
 @@ -20,10 +18,10 @@
  sources=sorted(main.rglob('*.c'))+sorted(main.rglob('*.cpp'))
- sources += [repo/'support/additional/kvm/src/vi_state_shared.cpp']
+ sources += [repo/'soc/sg2002/support/additional/kvm/src/vi_state_shared.cpp']
  flags=['-g','-Wall','-Wextra','-ffunction-sections','-fdata-sections',
 -       *cpu_flags(),
 -       '-DNANOKVM_OS','-Werror=return-type','-Werror=uninitialized','-Werror=maybe-uninitialized']
@@ -35,7 +35,7 @@
 +sdk.record(output/'cpu-profile.json', flags)
  with tempfile.TemporaryDirectory(prefix='system-',dir=output) as directory:
      tmp=Path(directory)
-     includes=[main/'include',repo/'support/additional/kvm/include']
+     includes=[main/'include',repo/'soc/sg2002/support/additional/kvm/include']
 @@ -31,24 +29,24 @@
      # Keep workstation paths out of assertion strings and debug data.
      path_flags = [f'-ffile-prefix-map={src}={name}' for src, name in [

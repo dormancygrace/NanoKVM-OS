@@ -53,7 +53,7 @@
 @@ -59,7 +58,7 @@
      shutil.copy2(source / license_file, license_dir / license_file)
  
- compat = repo / 'firmware/mpi/compat'
+ compat = repo / 'soc/sg2002/mpi/compat'
 -common = ['CROSS_COMPILE=' + cross, 'CHIP_ARCH=CV181X', 'ISP_SRC_RELEASE=0',
 +common = ['CROSS_COMPILE=' + cross, 'CC=' + os.environ['NANOKVM_CLANG_CC'], 'LD=ld.lld', 'CHIP_ARCH=CV181X', 'ISP_SRC_RELEASE=0',
      'OSDRV_PATH=' + str(Path(os.environ['NANOKVM_OSDRV_SOURCE']).resolve()),
@@ -85,7 +85,7 @@
 -    raise SystemExit('Expected GCC 16.2')
  includes = [mpi / 'include', mpi / 'include/isp/cv181x', mpi / 'sample/common',
              mpi / 'component/panel/cv181x', sensor / 'common', inih,
-             repo / 'support/additional/kvm_mmf/include', repo / 'firmware/mpi']
+             repo / 'soc/sg2002/support/additional/kvm_mmf/include', repo / 'soc/sg2002/mpi']
 @@ -34,7 +33,7 @@
  flags += [f'-ffile-prefix-map={src}={name}' for src, name in [
      (repo, './nanokvm-os'),
@@ -139,7 +139,7 @@
 +cross = sdk.tool('')
  flags = ['-std=gnu++17', '-Wall', '-Wextra', '-Werror', '-fPIC',
           '-ffunction-sections', '-fdata-sections', *cpu_flags(), '-D__CV181X__', '-DNANOKVM_OS']
- flags += ['-I'+str(p) for p in [base/'include', repo/'support/additional/kvm_mmf/include', mpi/'include']]
+ flags += ['-I'+str(p) for p in [base/'include', repo/'soc/sg2002/support/additional/kvm_mmf/include', mpi/'include']]
 @@ -28,19 +27,19 @@
  if {p.name for p in sources} != {'kvm_vision.cpp', 'vi_state_shared.cpp', 'kvm_capture.cpp', 'kvm_i2c.cpp'}:
      raise SystemExit('Review changed capture source set')
@@ -206,7 +206,7 @@
 --- a/scripts/nanokvm_mmf_link.py
 +++ b/scripts/nanokvm_mmf_link.py
 @@ -6,6 +6,7 @@
- firmware/sensor/patches/0006), so no closed ISP/3A library is linked.
+ soc/sg2002/sensor/patches/0006), so no closed ISP/3A library is linked.
  """
  from pathlib import Path
 +from nanokvm_llvm import Toolchain

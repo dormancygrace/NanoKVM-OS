@@ -22,8 +22,8 @@
 #include <rtc/rtc.hpp>
 
 #include <arpa/inet.h>
+#include <array>
 #include <atomic>
-#include <bit>
 #include <chrono>
 #include <condition_variable>
 #include <deque>
@@ -61,6 +61,11 @@ constexpr std::size_t single_frame_bytes = (64u << 20) + 9;
 constexpr auto keyframe_interval = 1s, keyframe_max_interval = 8s;
 // A viewer's loss is the share of the packets its page asked for again, taken over this long.
 constexpr auto loss_window = 1s;
+// For this long after the Auto bit rate stepped down for its viewers, no packet a page asks for is sent again: on a
+// link narrower than the stream the repeats take the room of the stream itself, and the link stays full, and the page
+// asking, however far the rate is lowered. A step comes with a key frame, so the viewer needs none of the old packets.
+constexpr auto repair_hold = 2s;
+std::atomic<bool> repair_held{false};
 
 struct Message {
 	std::string event;
@@ -264,15 +269,18 @@ private:
 // The RTP packets of this stream the page asks to have sent again (RTCP generic NACK): the loss on its connection
 // before the repair. The receiver reports' fraction lost will not do: it counts what is still missing after the repair,
 // and stayed near zero with 28 % of the packets dropped and hardly a picture decoded. on_nack runs on the handler's
-// thread with the number of packets each feedback message names.
+// thread with the number of packets a feedback message names for the first time: the page repeats a request until the
+// packet arrives. While repair_held is set the requests do not reach the resender. It stands after RtcpNackResponder
+// in the chain: an incoming message reaches the later handler first.
 class NackCounts : public rtc::MediaHandler {
 public:
 	NackCounts(std::uint32_t ssrc, std::function<void(int)> on_nack) : ssrc_(ssrc), on_nack_(std::move(on_nack)) {}
 	void incoming(rtc::message_vector &messages, const rtc::message_callback &) override
 	{
+		bool hold = repair_held.load(std::memory_order_relaxed);
 		for (const auto &message : messages) {
 			if (message->type != rtc::Message::Control) continue;
-			auto *d = reinterpret_cast<const unsigned char *>(message->data());
+			auto *d = reinterpret_cast<unsigned char *>(message->data());
 			std::size_t size = message->size();
 			for (std::size_t at = 0; at + 12 <= size;) {
 				std::size_t length = (static_cast<std::size_t>(d[at + 2]) << 8 | d[at + 3]) * 4 + 4;
@@ -282,9 +290,15 @@ public:
 				bool nack = d[at + 1] == 205 && (d[at] & 31) == 1;
 				if (nack && (static_cast<std::uint32_t>(d[at + 8]) << 24 | d[at + 9] << 16 | d[at + 10] << 8 | d[at + 11]) == ssrc_) {
 					int packets = 0;
-					for (std::size_t i = at + 12; i + 4 <= at + length; i += 4)
-						packets += 1 + std::popcount(static_cast<unsigned>(d[i + 2] << 8 | d[i + 3]));
+					for (std::size_t i = at + 12; i + 4 <= at + length; i += 4) {
+						unsigned first = static_cast<unsigned>(d[i] << 8 | d[i + 1]), mask = static_cast<unsigned>(d[i + 2] << 8 | d[i + 3]);
+						packets += fresh(first);
+						for (unsigned bit = 0; bit < 16; bit++)
+							if (mask >> bit & 1) packets += fresh(first + 1 + bit);
+					}
 					if (packets) on_nack_(packets);
+					// Format 0 is no feedback the resender answers.
+					if (hold) d[at] &= 0xe0;
 				}
 				at += length;
 			}
@@ -292,8 +306,18 @@ public:
 	}
 
 private:
+	// Whether this packet number was not asked for before, as far as the last requests remember.
+	bool fresh(unsigned number)
+	{
+		number &= 0xffff;
+		auto &slot = asked_[number % asked_.size()];
+		if (slot == number + 1) return false;
+		slot = number + 1;
+		return true;
+	}
 	std::uint32_t ssrc_;
 	std::function<void(int)> on_nack_;
+	std::array<std::uint32_t, 8192> asked_{};  // packet number + 1 by number modulo the size; 0: none
 };
 
 struct Peer;
@@ -334,6 +358,8 @@ struct Peer : http::WsHandler, std::enable_shared_from_this<Peer> {
 	long sent_packets = 0, nacked_packets = 0;
 	double loss = 0, lost_pictures = 0;
 	Clock::time_point loss_since{};
+	// The packets it asked for while none was sent again (repair_held): it needs a key frame when that ends.
+	long unrepaired = 0;
 
 	Peer() { live.insert(this); }
 	~Peer()
@@ -446,12 +472,15 @@ struct Peer : http::WsHandler, std::enable_shared_from_this<Peer> {
 			packetizer = std::make_shared<rtc::H265RtpPacketizer>(rtc::NalUnit::Separator::StartSequence, rtp, fragment);
 		packetizer->addToChain(std::make_shared<rtc::RtcpSrReporter>(rtp));
 		std::weak_ptr<Peer> weak = shared_from_this();
+		packetizer->addToChain(std::make_shared<rtc::RtcpNackResponder>());
 		packetizer->addToChain(std::make_shared<NackCounts>(ssrc, [weak](int packets) {
 			loop::post([weak, packets] {
-				if (auto p = weak.lock()) p->nacked_packets += packets;
+				auto p = weak.lock();
+				if (!p) return;
+				p->nacked_packets += packets;
+				if (repair_held.load(std::memory_order_relaxed)) p->unrepaired += packets;
 			});
 		}));
-		packetizer->addToChain(std::make_shared<rtc::RtcpNackResponder>());
 		packetizer->addToChain(std::make_shared<rtc::PliHandler>([] { loop::post([] { request_keyframe(); }); }));
 		video->setMediaHandler(packetizer);
 		return true;
@@ -720,9 +749,16 @@ void Manager::frame(const Frame &frame)
 	if (frame.result < 0 || frame.size == 0) return;
 	bool keyframe = false;
 	auto now = Clock::now();
+	bool held = now - rate_lowered_at() < repair_hold;
+	repair_held.store(held, std::memory_order_relaxed);
 	for (auto *p : peers) {
 		if (p->writer && p->writer->offer(frame)) keyframe = true;
 		if (!p->writer) continue;
+		// What it lost after the step's key frame was not repaired: it starts anew from another.
+		if (!held && p->unrepaired) {
+			p->unrepaired = 0;
+			keyframe = true;
+		}
 		// The share of the packets the page asked for again in the last window is the share of these pictures the
 		// viewer counts as having lost (report_lag): a link narrower than the stream drops that share of either.
 		if (now - p->loss_since >= loss_window) {

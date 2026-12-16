@@ -379,6 +379,8 @@ void report_lag(const void *viewer, int pictures) { cap.lost[viewer] += pictures
 
 int bitrate_cap() { return session && cap.kbps && cap.kbps < cap.setting ? cap.kbps : 0; }
 
+Clock::time_point rate_lowered_at() { return cap.last_down; }
+
 void count_mjpeg_frame()
 {
 	mjpeg_count++;

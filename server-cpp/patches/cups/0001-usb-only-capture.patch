@@ -2,7 +2,7 @@ Subject: Restrict the IPP output device to USB-submitted documents
 
 --- a/tools/ippeveprinter.c
 +++ b/tools/ippeveprinter.c
-@@ -1430,7 +1430,7 @@
+@@ -1434,7 +1434,7 @@
  #ifndef _WIN32
    char			path[1024];	/* Full path to command */
  #endif /* !_WIN32 */
@@ -11,7 +11,7 @@ Subject: Restrict the IPP output device to USB-submitted documents
    char			uuid_data[1024],/* Data to hash for printer-uuid */
  			uuid[128],	/* printer-uuid */
  			*iconsptr;	/* Pointer into icons string */
-@@ -1463,11 +1463,9 @@
+@@ -1467,11 +1467,9 @@
    static const int	ops[] =		/* operations-supported values */
    {
      IPP_OP_PRINT_JOB,
@@ -23,7 +23,7 @@ Subject: Restrict the IPP output device to USB-submitted documents
      IPP_OP_CANCEL_JOB,
      IPP_OP_GET_JOB_ATTRIBUTES,
      IPP_OP_GET_JOBS,
-@@ -1726,65 +1724,19 @@
+@@ -1730,65 +1728,19 @@
    * Create the listener sockets...
    */
  
@@ -96,7 +96,7 @@ Subject: Restrict the IPP output device to USB-submitted documents
  
    if (Verbosity)
    {
-@@ -1904,7 +1856,7 @@
+@@ -1908,7 +1860,7 @@
    ippAddBoolean(printer->attrs, IPP_TAG_PRINTER, "job-ids-supported", 1);
  
    /* job-k-octets-supported */
@@ -105,7 +105,7 @@ Subject: Restrict the IPP output device to USB-submitted documents
  
    /* job-priority-default */
    ippAddInteger(printer->attrs, IPP_TAG_PRINTER, IPP_TAG_INTEGER, "job-priority-default", 50);
-@@ -1976,7 +1928,6 @@
+@@ -1980,7 +1932,6 @@
    ippAddString(printer->attrs, IPP_TAG_PRINTER, IPP_TAG_URI, "printer-uuid", NULL, uuid);
  
    /* reference-uri-scheme-supported */
@@ -113,39 +113,26 @@ Subject: Restrict the IPP output device to USB-submitted documents
  
    /* uri-authentication-supported */
  #ifdef HAVE_TLS
-@@ -2414,16 +2365,26 @@
+@@ -2418,8 +2369,18 @@
    if (Verbosity)
      fprintf(stderr, "Created job file \"%s\", format \"%s\".\n", filename, job->format);
  
 +  size_t received = 0;
    while ((bytes = httpRead2(client->http, buffer, sizeof(buffer))) > 0)
    {
--    if (write(job->fd, buffer, (size_t)bytes) < bytes)
--    {
--      int error = errno;		/* Write error */
--
 +    received += (size_t)bytes;
 +    if (received > 16 * 1024 * 1024)
 +    {
-       close(job->fd);
-       job->fd = -1;
--
-       unlink(filename);
++      close(job->fd);
++      job->fd = -1;
++      unlink(filename);
 +      respond_ipp(client, IPP_STATUS_ERROR_REQUEST_ENTITY, "Print job exceeds 16 MiB.");
 +      goto abort_job;
 +    }
-+    if (write(job->fd, buffer, (size_t)bytes) < bytes)
-+    {
-+      int error = errno;		/* Write error */
-+
-+      close(job->fd);
-+      job->fd = -1;
-+
-+      unlink(filename);
- 
-       respond_ipp(client, IPP_STATUS_ERROR_INTERNAL, "Unable to write print file: %s", strerror(error));
- 
-@@ -2431,7 +2392,7 @@
+     if (write(job->fd, buffer, (size_t)bytes) < bytes)
+     {
+       int error = errno;		/* Write error */
+@@ -2435,7 +2396,7 @@
      }
    }
  
@@ -154,17 +141,15 @@ Subject: Restrict the IPP output device to USB-submitted documents
    {
     /*
      * Got an error while reading the print data, so abort this job.
-@@ -3631,20 +3592,19 @@
+@@ -3641,20 +3602,19 @@
    if (!ra || cupsArrayFind(ra, "printer-current-time"))
      ippAddDate(client->response, IPP_TAG_PRINTER, "printer-current-time", ippTimeToDate(time(NULL)));
  
-+
-+
-   if (!ra || cupsArrayFind(ra, "printer-icons"))
-   {
+-  if (!ra || cupsArrayFind(ra, "printer-icons"))
+-  {
 -    char	uris[3][1024];		/* Buffers for URIs */
 -    const char	*values[3];		/* Values for attribute */
--
+ 
 -    httpAssembleURI(HTTP_URI_CODING_ALL, uris[0], sizeof(uris[0]), WEB_SCHEME, NULL, client->host_field, client->host_port, "/icon-sm.png");
 -    httpAssembleURI(HTTP_URI_CODING_ALL, uris[1], sizeof(uris[1]), WEB_SCHEME, NULL, client->host_field, client->host_port, "/icon.png");
 -    httpAssembleURI(HTTP_URI_CODING_ALL, uris[2], sizeof(uris[2]), WEB_SCHEME, NULL, client->host_field, client->host_port, "/icon-lg.png");
@@ -172,8 +157,10 @@ Subject: Restrict the IPP output device to USB-submitted documents
 -    values[0] = uris[0];
 -    values[1] = uris[1];
 -    values[2] = uris[2];
--
+ 
 -    ippAddStrings(client->response, IPP_TAG_PRINTER, IPP_TAG_URI, "printer-icons", 3, NULL, values);
++  if (!ra || cupsArrayFind(ra, "printer-icons"))
++  {
 +    char uri[1024];
 +    httpAssembleURI(HTTP_URI_CODING_ALL, uri, sizeof(uri), WEB_SCHEME, NULL, client->host_field, client->host_port, "/icon.png");
 +    ippAddString(client->response, IPP_TAG_PRINTER, IPP_TAG_URI, "printer-icons", NULL, uri);
@@ -186,15 +173,15 @@ Subject: Restrict the IPP output device to USB-submitted documents
    }
  
    if (!ra || cupsArrayFind(ra, "printer-more-info"))
-@@ -3654,6 +3614,7 @@
-     httpAssembleURI(HTTP_URI_CODING_ALL, uri, sizeof(uri), WEB_SCHEME, NULL, client->host_field, client->host_port, "/");
+@@ -3665,6 +3625,7 @@
      ippAddString(client->response, IPP_TAG_PRINTER, IPP_TAG_URI, "printer-more-info", NULL, uri);
    }
-+
  
++
    if (!ra || cupsArrayFind(ra, "printer-state"))
      ippAddInteger(client->response, IPP_TAG_PRINTER, IPP_TAG_ENUM, "printer-state", (int)printer->state);
-@@ -3698,21 +3659,7 @@
+ 
+@@ -3708,21 +3669,7 @@
      }
    }
  
@@ -209,15 +196,14 @@ Subject: Restrict the IPP output device to USB-submitted documents
 -  if (!ra || cupsArrayFind(ra, "printer-supply-info-uri"))
 -  {
 -    char	uri[1024];		/* URI value */
--
+ 
 -    httpAssembleURI(HTTP_URI_CODING_ALL, uri, sizeof(uri), WEB_SCHEME, NULL, client->host_field, client->host_port, "/supplies");
 -    ippAddString(client->response, IPP_TAG_PRINTER, IPP_TAG_URI, "printer-supply-info-uri", NULL, uri);
 -  }
-+
  
    if (!ra || cupsArrayFind(ra, "printer-up-time"))
      ippAddInteger(client->response, IPP_TAG_PRINTER, IPP_TAG_INTEGER, "printer-up-time", (int)(time(NULL) - printer->start_time));
-@@ -4518,8 +4465,7 @@
+@@ -4528,8 +4475,7 @@
    {
      "black_1",
      "sgray_8",
@@ -227,7 +213,7 @@ Subject: Restrict the IPP output device to USB-submitted documents
    };
    static const char * const sides_supported[] =
    {					/* sides-supported values */
-@@ -4946,7 +4892,7 @@
+@@ -4956,7 +4902,7 @@
  
      if (ppm_color > 0 && duplex)
        ippAddString(attrs, IPP_TAG_PRINTER, IPP_CONST_TAG(IPP_TAG_KEYWORD), "pwg-raster-document-sheet-back", NULL, "rotated");
@@ -236,7 +222,7 @@ Subject: Restrict the IPP output device to USB-submitted documents
        ippAddString(attrs, IPP_TAG_PRINTER, IPP_CONST_TAG(IPP_TAG_KEYWORD), "pwg-raster-document-sheet-back", NULL, "normal");
  
      if (ppm_color > 0)
-@@ -5094,8 +5040,7 @@
+@@ -5104,8 +5050,7 @@
    {
      "black_1",
      "sgray_8",
@@ -246,19 +232,18 @@ Subject: Restrict the IPP output device to USB-submitted documents
    };
    static const char * const sides_supported[] =
    {					/* sides-supported values */
-@@ -6017,6 +5962,7 @@
+@@ -6029,6 +5974,7 @@
      return (0);
    }
  
 +  httpSetDefaultField(client->http, HTTP_FIELD_SERVER, httpGetField(client->http, HTTP_FIELD_HOST));
    strlcpy(client->host_field, httpGetField(client->http, HTTP_FIELD_HOST), sizeof(client->host_field));
-   if ((ptr = strrchr(client->host_field, ':')) != NULL)
+   if ((ptr = strrchr(client->host_field, ':')) != NULL && !strchr(ptr, ']'))
    {
-@@ -6079,6 +6025,53 @@
-  /*
+@@ -6132,6 +6078,53 @@
    * Handle new transfers...
    */
-+
+ 
 +  if (client->operation == HTTP_STATE_GET || client->operation == HTTP_STATE_HEAD)
 +  {
 +    static const char info[] = "NanoKVM PDF printer. This virtual printer uses no ink or toner.\n";
@@ -305,10 +290,11 @@ Subject: Restrict the IPP output device to USB-submitted documents
 +      ;
 +    return (bytes == 0 && respond_http(client, HTTP_STATUS_NOT_FOUND, NULL, NULL, 0));
 +  }
- 
++
    switch (client->operation)
    {
-@@ -6555,10 +6548,6 @@
+     case HTTP_STATE_OPTIONS :
+@@ -6607,10 +6600,6 @@
  		ipp_print_job(client);
  		break;
  
@@ -319,18 +305,18 @@ Subject: Restrict the IPP output device to USB-submitted documents
  	    case IPP_OP_VALIDATE_JOB :
  		ipp_validate_job(client);
  		break;
-@@ -6569,10 +6558,6 @@
- 
- 	    case IPP_OP_SEND_DOCUMENT :
+@@ -6623,10 +6612,6 @@
  		ipp_send_document(client);
--		break;
--
--	    case IPP_OP_SEND_URI :
--		ipp_send_uri(client);
  		break;
  
+-	    case IPP_OP_SEND_URI :
+-		ipp_send_uri(client);
+-		break;
+-
  	    case IPP_OP_CANCEL_JOB :
-@@ -7078,6 +7063,10 @@
+ 		ipp_cancel_job(client);
+ 		break;
+@@ -7130,6 +7115,10 @@
    else if (job->state == IPP_JSTATE_PROCESSING)
      job->state = IPP_JSTATE_COMPLETED;
  
@@ -341,7 +327,7 @@ Subject: Restrict the IPP output device to USB-submitted documents
    error:
  
    job->completed           = time(NULL);
-@@ -7577,10 +7566,8 @@
+@@ -7629,10 +7618,8 @@
      * Send a plain text message.
      */
  

@@ -22,7 +22,7 @@ opensbi https://github.com/riscv-software-src/opensbi.git cbf9f6734dd85a982c63e3
 
 # Application and native media libraries
 # NanoKVM-Server (server-cpp): HTTP/1.1, HTTP/2 and WebSocket on OpenSSL; JSON; server.yaml.
-cups https://github.com/OpenPrinting/cups/releases/download/v2.4.19/cups-2.4.19-source.tar.gz 820984b12a67f98705785aae2dd1347fe0ac097828001d4583ff64574aed6389
+cups https://github.com/OpenPrinting/cups/releases/download/v2.4.21/cups-2.4.21-source.tar.gz 7ec48cf2a818266a31f8c38cb4c986c689f7776605de83b352a55e7281bea70f
 libwebsockets https://github.com/warmcat/libwebsockets/archive/refs/tags/v5.1.0.tar.gz 9acbba00aaa9e6178ae09c6f920d95449b527c1417e81d2cdd4103bc6d64d13f
 glaze      https://github.com/stephenberry/glaze/archive/refs/tags/v9.1.0.tar.gz 55f8a675397c505f9bee6c160e1c26b0085868f185d04d7a7727531fdbff4bd4
 rapidyaml  https://github.com/biojppm/rapidyaml/releases/download/v0.16.0/rapidyaml.v0.16.0.singlehdr.hpp 0d0b8076174cf62f034406b03529fda542ebc9a17506d3bd6d949aedc4bfa6ab

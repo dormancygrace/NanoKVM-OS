@@ -1,0 +1,85 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] vpss: release the groups a process left when it ended
+
+vpss_release only counted the close. A process that ended without
+StopGrp/DisableChn/DestroyGrp (killed, aborted) left its groups created
+and started and their channels enabled, with the output job queues
+initialised and holding whatever was queued. The VI stops its stream on
+release; VPSS kept everything.
+
+The next process then gets "Grp(0) is occupied" from vpss_create_grp.
+Destroying the group from there does not help: vpss_destroy_grp frees the
+context but only vpss_disable_chn exits a channel's output queues, and on
+the new context the channel reads as disabled, so the stale queues stay
+initialised (base_mod_jobs_init keeps a queue that is "already inited").
+By then the new process has exited the dead one's VB reference, which
+frees every struct vb_s, so the first vpss_set_chn_attr, which releases
+the channel's done queue, reads freed memory:
+
+  vpss_create_grp:3369(): Grp(0) is occupied
+  Unable to handle kernel paging request at virtual address ffffffc60077d8b8
+  epc : _release_vpss_doneq.constprop.0+0x42/0xc0 [cv181x_vpss]
+  [<...>] vpss_set_chn_attr+0x216/0xa80 [cv181x_vpss]
+  [<...>] vpss_ioctl+0x652/0x740 [cv181x_vpss]
+
+When the last opener closes the device, stop and destroy every group that
+is still there and disable its channels first, in the order userspace
+uses. The VB pools still exist at that point (nothing frees them on a
+close), so the queued blocks go back to them. After an orderly shutdown no
+group is left and the loop does nothing.
+
+---
+--- a/interdrv/vpss/chip/cv181x/vpss_core.c
++++ b/interdrv/vpss/chip/cv181x/vpss_core.c
+@@ -1560,6 +1560,9 @@
+ 		return 0;
+ 	}
+ 
++	/* What a process that ended without stopping left behind. */
++	vpss_release_groups();
++
+ 	for (i = 0; i < ARRAY_SIZE(dev->img_vdev); i++) {
+ 		dev->img_vdev[i].duty_ratio = 0;
+ 		dev->img_vdev[i].hw_duration_total = 0;
+--- a/interdrv/vpss/common/vpss.c
++++ b/interdrv/vpss/common/vpss.c
+@@ -3470,6 +3470,29 @@
+ 	return CVI_SUCCESS;
+ }
+ 
++/* The last process closed the device and groups are still there: it ended
++ * without stopping them. Stop them and give back what their channels hold
++ * while the VB pools still exist. Left alone, the next process finds the
++ * group occupied, and once its VB exit has freed the blocks, the channel
++ * queues that survived still name them: the first vpss_set_chn_attr then
++ * releases a done queue of freed blocks.
++ */
++void vpss_release_groups(void)
++{
++	VPSS_GRP VpssGrp;
++	VPSS_CHN VpssChn;
++
++	for (VpssGrp = 0; VpssGrp < VPSS_MAX_GRP_NUM; ++VpssGrp) {
++		if (!vpssCtx[VpssGrp])
++			continue;
++		pr_warn("vpss: Grp(%d) left by a process that ended\n", VpssGrp);
++		for (VpssChn = 0; VpssChn < vpssCtx[VpssGrp]->chnNum; ++VpssChn)
++			vpss_disable_chn(VpssGrp, VpssChn);
++		vpss_stop_grp(VpssGrp);
++		vpss_destroy_grp(VpssGrp);
++	}
++}
++
+ VPSS_GRP vpss_get_available_grp(void)
+ {
+ 	VPSS_GRP grp = 0;
+--- a/interdrv/vpss/common/vpss.h
++++ b/interdrv/vpss/common/vpss.h
+@@ -19,6 +19,7 @@
+ /* Configured from user, IOCTL */
+ CVI_S32 vpss_create_grp(VPSS_GRP VpssGrp, const VPSS_GRP_ATTR_S *pstGrpAttr);
+ CVI_S32 vpss_destroy_grp(VPSS_GRP VpssGrp);
++void vpss_release_groups(void);
+ VPSS_GRP vpss_get_available_grp(void);
+ 
+ CVI_S32 vpss_start_grp(VPSS_GRP VpssGrp);

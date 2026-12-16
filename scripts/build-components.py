@@ -77,7 +77,7 @@ COMPONENTS = {
 }
 # The pins: those every platform shares, and those of this SoC.
 LOCKS = ('platform/sources.lock', 'soc/sg2002/sources.lock')
-COMMON = ['platform/build.sh', 'platform/compiler-cache.sh',
+COMMON = ['platform/build.sh', 'soc/sg2002/build-steps.sh', 'platform/compiler-cache.sh',
           'scripts/nanokvm_cpu_profile.py', 'scripts/build-components.py']
 # The kinds of soc/sg2002/cpu-profile.json whose flags each component is built with, beyond 'userspace', which
 # toolchain-id covers. A component fingerprints these flags, not the whole profile, so changing the server's

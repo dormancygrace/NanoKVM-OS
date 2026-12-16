@@ -15,7 +15,7 @@ import sys
 
 # Outputs that change for a reason other than their own sources.
 NOTES = {
-    'opensbi/build-manifest.json': 'records the hash of platform/build.sh',
+    'opensbi/build-manifest.json': 'records the hash of soc/sg2002/build-steps.sh',
 }
 # Groups longer than this are summarised by count.
 LIST_LIMIT = 12

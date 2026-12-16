@@ -57,8 +57,8 @@ and failed STUN replies); unmarked, the same stream ran without stalls.
 -		message->dscp = 36; // AF42: Assured Forwarding class 4, medium drop probability
 -	}
 -
--	return Transport::outgoing(message); // bypass DTLS DSCP marking
-+	return Transport::outgoing(message); // bypass DTLS DSCP marking; RTP leaves unmarked
+-	return Transport::outgoing(std::move(message)); // bypass DTLS DSCP marking
++	return Transport::outgoing(std::move(message)); // bypass DTLS DSCP marking; RTP leaves unmarked
  }
  
  void DtlsSrtpTransport::recvMedia(message_ptr message) {

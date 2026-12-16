@@ -23,7 +23,19 @@ struct Subscriber {
 	// Whether it reports its viewers' lag (report_lag): Direct, RTSP and WebRTC. While any subscriber does not
 	// (RustDesk), its viewers count as keeping up and the bit rate does not step down.
 	virtual bool reports_lag() const { return false; }
+	// The highest H.264 profile all of its viewers decode. The stream has the lowest one among the subscribers:
+	// Constrained Baseline while a viewer agreed on Baseline alone (Firefox over WebRTC offers nothing else), High
+	// while every viewer agreed on High without Main, else Main. A change starts a new stream with a key frame.
+	virtual StreamProfile max_h264_profile() const { return StreamProfile::main; }
+	// Whether it takes the frames of an H.264 stream of this profile. A stream above max_h264_profile() is still
+	// coming while the encoder changes over for a viewer that just joined: a subscriber that says no gets nothing
+	// until the key frame of a stream it takes; the others go on with the stream they have.
+	virtual bool takes_h264(StreamProfile stream) const { return stream <= max_h264_profile(); }
 };
+
+// The profile of the H.264 stream as its last key frame has it (the SPS), which is the encoder's old one for a
+// moment after the subscribers' profile changed.
+StreamProfile h264_stream_profile();
 
 struct SubscribeError {
 	std::string message;

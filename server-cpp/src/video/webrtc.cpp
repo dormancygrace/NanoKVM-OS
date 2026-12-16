@@ -11,6 +11,7 @@
 #include "video/capture_status.hpp"
 #include "video/encoder.hpp"
 #include "video/audio.hpp"
+#include "video/h264_profile.hpp"
 #include "video/hdmi.hpp"
 #include "video/rtc_common.hpp"
 #include "video/source.hpp"
@@ -331,6 +332,9 @@ struct Manager : Subscriber {
 	void frame(const Frame &frame) override;
 	void ended() override;
 	bool reports_lag() const override { return true; }
+	StreamProfile max_h264_profile() const override;
+	// Each viewer has its own profile: frame() holds back the ones the stream is above.
+	bool takes_h264(StreamProfile) const override { return true; }
 };
 Manager manager;
 
@@ -360,6 +364,9 @@ struct Peer : http::WsHandler, std::enable_shared_from_this<Peer> {
 	Clock::time_point loss_since{};
 	// The packets it asked for while none was sent again (repair_held): it needs a key frame when that ends.
 	long unrepaired = 0;
+	// The highest H.264 stream this viewer takes: the one of the payload answered (offered_h264). The stream is never
+	// of a higher profile while this viewer is on it.
+	StreamProfile profile = StreamProfile::main;
 
 	Peer() { live.insert(this); }
 	~Peer()
@@ -429,7 +436,8 @@ struct Peer : http::WsHandler, std::enable_shared_from_this<Peer> {
 	{
 		if (!video) return false;
 		auto description = video->description();
-		std::optional<int> chosen, fallback;
+		std::optional<int> chosen;
+		std::optional<OfferedH264> offered;
 		for (int pt : description.payloadTypes()) {
 			auto *map = description.rtpMap(pt);
 			if (!map) continue;
@@ -437,20 +445,24 @@ struct Peer : http::WsHandler, std::enable_shared_from_this<Peer> {
 			for (auto &c : format) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
 			std::string fmtp;
 			for (auto &f : map->fmtps) fmtp += f + ";";
-			if (codec == Codec::h264 && format == "H264" && fmtp.find("packetization-mode=1") != std::string::npos) {
-				// The Main profile (profile_idc 0x4d) first, any other with packetization mode 1 as the fallback.
-				auto at = fmtp.find("profile-level-id=");
-				if (at != std::string::npos && fmtp.compare(at + 17, 2, "4d") == 0 && !chosen) chosen = pt;
-				else if (!fallback) fallback = pt;
+			if (codec == Codec::h264 && format == "H264") {
+				// The payload the device serves best: Main, else High, else a Baseline one, else Constrained High
+				// (offered_h264). The first of equals.
+				auto o = offered_h264(fmtp);
+				if (o && (!offered || o->rank > offered->rank)) {
+					offered = o;
+					chosen = pt;
+				}
 			} else if (codec == Codec::h265 && format == "H265" && !chosen) {
 				chosen = pt;
 			}
 		}
-		// Firefox offers only Baseline payloads and refuses an answer that names a profile it did not offer, so the
-		// fallback payload keeps the fmtp of the offer.
-		bool offered_main = chosen.has_value();
-		if (!chosen) chosen = fallback;
 		if (!chosen) return false;
+		// Firefox offers only Baseline payloads and refuses an answer that names a profile it did not offer, so a
+		// payload of another profile than Main keeps the fmtp of the offer. The encoder makes the stream of the
+		// payload's profile (offered_h264), or a lower one that another viewer needs (Subscriber::max_h264_profile).
+		bool offered_main = offered && offered->profile == H264Profile::main;
+		if (offered) profile = offered->stream;
 		for (int pt : description.payloadTypes())
 			if (pt != *chosen) description.removeRtpMap(pt);
 		if (codec == Codec::h264 && offered_main) {
@@ -725,12 +737,25 @@ std::optional<std::string> Manager::add(Peer *peer)
 		return std::format("video encoder is already in use with {{Codec:{}}}; requested {{Codec:{}}}",
 		                   codec_name(*codec), codec_name(peer->codec));
 	if (peers.empty()) {
-		if (auto error = subscribe(this, peer->codec)) return error->message;
+		// Counted before the session starts, so that the encoder opens with the profile this viewer takes.
+		peers.insert(peer);
+		if (auto error = subscribe(this, peer->codec)) {
+			peers.clear();
+			return error->message;
+		}
 		codec = peer->codec;
 	}
 	peers.insert(peer);
 	hdmi::set_viewers("webrtc", static_cast<int>(peers.size()));
 	return std::nullopt;
+}
+
+StreamProfile Manager::max_h264_profile() const
+{
+	if (peers.empty()) return StreamProfile::main;
+	auto profile = StreamProfile::high;
+	for (auto *p : peers) profile = std::min(profile, p->profile);
+	return profile;
 }
 
 void Manager::remove(Peer *peer)
@@ -747,11 +772,15 @@ void Manager::frame(const Frame &frame)
 {
 	capture_status::update("h264", frame.result);
 	if (frame.result < 0 || frame.size == 0) return;
+	auto stream_profile = codec == Codec::h264 ? h264_stream_profile() : StreamProfile::constrained_baseline;
 	bool keyframe = false;
 	auto now = Clock::now();
 	bool held = now - rate_lowered_at() < repair_hold;
 	repair_held.store(held, std::memory_order_relaxed);
 	for (auto *p : peers) {
+		// Nothing of a stream above the viewer's profile goes to it: the encoder is changing over and starts with a
+		// key frame.
+		if (p->profile < stream_profile) continue;
 		if (p->writer && p->writer->offer(frame)) keyframe = true;
 		if (!p->writer) continue;
 		// What it lost after the step's key frame was not repaired: it starts anew from another.

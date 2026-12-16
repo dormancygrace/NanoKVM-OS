@@ -14,7 +14,7 @@ NanoKVM OS uses two complementary update checks: Dependabot creates dependency P
 - `web/package.json` and `web/pnpm-lock.yaml`, including direct development dependencies, and the documentation site (`docs-site/`, VitePress). Security alerts also cover transitive packages.
 - RustDesk and its PGO load generator (both Cargo manifests and lockfiles), plus the pinned Rust toolchain.
 - The Windows host sensor agent's NuGet references, including LibreHardwareMonitorLib and the .NET Framework reference assemblies.
-- The Python requirements for TPU conversion and training. Both use the same TPU-MLIR and NumPy constraints. The independent watcher reports the newest stable PyYAML and the newest NumPy within the shared ABI constraint. TPU-MLIR releases go through calibration review.
+- The Python requirements for TPU conversion and training. Both use the same TPU-MLIR and NumPy constraints. Dependabot updates the PyYAML version pinned in `tpu/models/requirements.txt`. The independent watcher reports the newest NumPy within the shared ABI constraint. TPU-MLIR releases go through calibration review.
 
 Minor/patch updates are grouped; major npm/Cargo upgrades remain separate candidates. Security updates have separate groups and are enabled in repository settings. The explicit **three-day cooldown** delays normal update PRs, not the check's visibility of new releases. Daily checks avoid adding a full week after that waiting period. Open-PR limits limit queued PRs, not inventory coverage.
 
@@ -83,10 +83,10 @@ The scheduled workflow starts on `main` at 05:23 UTC. The report and proposal jo
 | json-c, miniz, inih, Opus, Transmission, tinyalsa, wireless-regdb, BusyBox devmem | Update source commits or archive URLs and SHA-256, plus companion metadata and archive/extraction paths where applicable. |
 | Node.js, pnpm, Alpine minirootfs | Update archive pins; Node stays in the selected major and minirootfs in the selected Alpine branch. |
 | libwebsockets, glaze, rapidyaml, libjpeg-turbo, libspng, live555, CUPS | Update the source URL and SHA-256. Check the local patches, including the USB printer changes for CUPS. |
-| libdatachannel with libjuice, libsrtp, usrsctp and plog | One daily check and one draft per stable libdatachannel release. Resolve all four gitlinks at that release commit and verify their repositories and trees. A missing or unexpected submodule produces a review notification with no partial changes. Check the local WebRTC patches before merging. |
+| libdatachannel with libjuice, libsrtp, usrsctp and plog | One daily check and one draft per stable libdatachannel release. Resolve all four gitlinks at that release commit and verify their repositories and trees. The parent pin covers the unpacked archive, which omits all gitlinks, including unused dependencies. A missing or unexpected submodule produces a review notification with no partial changes. Check the local WebRTC patches before merging. |
 | curl, musl | Request review of the build-time curl pin against Alpine’s runtime libcurl, or of musl against Alpine patches, ABI and toolchain requirements. |
 | OCR converter image, MCP specification, Windows sensor .NET LTS | Request review before changing the toolchain or protocol. |
-| PawnIO, acme.sh, iPXE, netboot.xyz, PyYAML, NumPy | Notify on changes from the recorded channel baseline. Keep floating inputs and the NumPy ABI constraint intact. |
+| PawnIO, acme.sh, iPXE, netboot.xyz, NumPy | Notify on changes from the recorded channel baseline. Keep floating inputs and the NumPy ABI constraint intact. |
 | GCC, Alpine branch migrations | Open an integration notification: version guards, local patches and system migrations need deliberate work. |
 | RustDesk + hbb_common | One integration notification per stable RustDesk release, recording its exact commit and bundled hbb_common gitlink. No prereleases or standalone hbb_common branch updates; active protocol pins change only after review and testing. |
 | Sophgo kernel reference | Open an integration notification for the new reference. |

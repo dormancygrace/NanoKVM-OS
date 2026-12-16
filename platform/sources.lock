@@ -22,24 +22,24 @@ opensbi https://github.com/riscv-software-src/opensbi.git cbf9f6734dd85a982c63e3
 
 # Application and native media libraries
 # NanoKVM-Server (server-cpp): HTTP/1.1, HTTP/2 and WebSocket on OpenSSL; JSON; server.yaml.
-cups https://github.com/OpenPrinting/cups/releases/download/v2.4.19/cups-2.4.19-source.tar.gz 820984b12a67f98705785aae2dd1347fe0ac097828001d4583ff64574aed6389
+cups https://github.com/OpenPrinting/cups/releases/download/v2.4.21/cups-2.4.21-source.tar.gz 7ec48cf2a818266a31f8c38cb4c986c689f7776605de83b352a55e7281bea70f
 libwebsockets https://github.com/warmcat/libwebsockets/archive/refs/tags/v5.1.0.tar.gz 9acbba00aaa9e6178ae09c6f920d95449b527c1417e81d2cdd4103bc6d64d13f
 glaze      https://github.com/stephenberry/glaze/archive/refs/tags/v9.1.0.tar.gz 55f8a675397c505f9bee6c160e1c26b0085868f185d04d7a7727531fdbff4bd4
 rapidyaml  https://github.com/biojppm/rapidyaml/releases/download/v0.16.0/rapidyaml.v0.16.0.singlehdr.hpp 0d0b8076174cf62f034406b03529fda542ebc9a17506d3bd6d949aedc4bfa6ab
 # WebRTC: libdatachannel and separately pinned dependencies (libjuice for ICE, libsrtp on OpenSSL,
 # usrsctp, plog); server-cpp/patches/libdatachannel applies to libdatachannel and libjuice.
-libdatachannel https://github.com/paullouisageneau/libdatachannel.git 6c50b6d88fd691957f1d7df0d80875e9cd57606b .=defcc238eed95b98be0cff664fcfb5e6dd389bb0
-libjuice   https://github.com/paullouisageneau/libjuice.git  4fa015bb029c254443e01f1ead24360df40ceb2e  .=5b5e07120b15bca59d2d4c4f207446a2e7b2ce61
-libsrtp    https://github.com/cisco/libsrtp.git              24b3bf8f19b6f5ab4cd2bcceb4f4064efca86fd5  .=e49fe9508826d56c4932cacabc491e37fbcc37bb
+libdatachannel https://github.com/paullouisageneau/libdatachannel.git af4d275e6a61ba3da7ed83dec8d2edb63f51a2bc .=eb131b90e039fa686f59030ec5aa26eae5c676b7
+libjuice   https://github.com/paullouisageneau/libjuice.git  9924b454794e00237192c799b7d07d9c7b00af2e  .=130afece440a04b26ca74db677e90893f9ac46f7
+libsrtp    https://github.com/cisco/libsrtp.git              d33b8ffb1491a0b4b58a206889f09800cf7310ab  .=c6fa55cf766ebeef323a0539dd20508d37a95106
 usrsctp    https://github.com/paullouisageneau/usrsctp.git   6a768c4618ca2442cfda21064075f84ff94c1863  .=b854f3b6981d8178eb4c03c6917dd4c4bf6987aa
 plog       https://github.com/SergiusTheBest/plog.git        94899e0b926ac1b0f4750bfbd495167b4a6ae9ef  .=efd55db485576861edede33a8ed2adfc019fe5d7
 # Image codecs: libjpeg-turbo for every JPEG, libspng (on the image's zlib-ng) for PNG.
 libjpeg-turbo https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.2.1/libjpeg-turbo-3.2.1.tar.gz c27ad72a68da151177929aa969ae773a2da5ac2af9ce946079314fdac8cece7f
 libspng    https://github.com/randy408/libspng/archive/refs/tags/v0.7.4.tar.gz 47ec02be6c0a6323044600a9221b049f63e1953faf816903e7383d4dc4234487
 # Build-time curl headers and link library. The image uses Alpine libcurl with nanokvm-openssl.
-curl       https://curl.se/download/curl-8.23.0.tar.xz        8dadd7d2536a314f982ad05a651b713f426bf7d02cc2c76cffb9796f2218e6c5
+curl       https://curl.se/download/curl-8.24.0.tar.xz        fc2186817a3966cc99567da5d7284bcd5ed0538d654a634f666ebeeeebe4b174
 # Image downloads by BitTorrent (nkos-torrent): Transmission's release archive, with its bundled libraries.
-transmission https://github.com/transmission/transmission/releases/download/4.1.4/transmission-4.1.4.tar.xz 86e7aa020cdf64826447034bc85f4d3b7c848d8c0891d9dc9b9fddfb2c805d22
+transmission https://github.com/transmission/transmission/releases/download/4.1.5/transmission-4.1.5.tar.xz 187b86e72850fad36d0cc29ec8a7e7983668c497c674c09247be881efe386105
 # RTSP server: live555 (live.com keeps only the latest archive; VideoLAN's contrib mirror keeps each release).
 live555    https://download.videolan.org/pub/contrib/live555/live.2026.06.24.tar.gz b22182db20fe554be886f74c453f6b900e471de9585a401b0b60228aebc27ef7
 # musl 1.2.6 with Alpine runtime patches through r7 and C906 memory routines in platform/musl.
@@ -67,7 +67,7 @@ node https://nodejs.org/dist/v26.15.0/node-v26.15.0-linux-x64.tar.xz 8cca2e7a67e
 pnpm       https://registry.npmjs.org/@pnpm/exe.linux-x64/-/exe.linux-x64-12.8.1.tgz  8178a5581db169d9913fd6f918933b141cd6a760aab75a3c1f25e36a3ff1b5d8
 
 # Alpine packages and the root file system.
-alpine https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/riscv64/alpine-minirootfs-3.25.0-riscv64.tar.gz 9f059906a5ce5281062edf56540e5b4cc281e24f173c4a1ce1d7e8b799d4991f
+alpine https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/riscv64/alpine-minirootfs-3.25.1-riscv64.tar.gz a063c755016f21902d3fee36674737e9dffd2008b610eeefe59221512c93cd72
 # The release signer (scripts/sign-release.sh): apk-tools and abuild-sign on the
 # x86_64 CI host. dl-cdn publishes a .sha256 for it, no signature.
-alpine-signer https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/x86_64/alpine-minirootfs-3.25.0-x86_64.tar.gz 2ca566adec81d9e0002c2a50366c3a139236bfc9b5763165fd02809613bab568
+alpine-signer https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/x86_64/alpine-minirootfs-3.25.1-x86_64.tar.gz b1382140c8e6c1b83d2aa7a1e2f1ea96d049110e9e75f79ea64af63ec0fa5a53

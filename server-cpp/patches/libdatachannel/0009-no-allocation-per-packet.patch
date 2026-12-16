@@ -9,7 +9,7 @@ packetizer numbers consecutively, so it holds the latest maxSize packets as befo
 ---
 --- a/include/rtc/rtppacketizer.hpp
 +++ b/include/rtc/rtppacketizer.hpp
-@@ -64,6 +64,11 @@
+@@ -61,6 +61,11 @@
  private:
  	// The fragments of the last lent frame: their buffers are reused for the next one.
  	std::vector<binary> mFragments;
@@ -20,10 +20,10 @@ packetizer numbers consecutively, so it holds the latest maxSize packets as befo
 +	message_ptr newPacket();
  	static const auto RtpHeaderSize = 12;
  	static const auto RtpExtHeaderCvoSize = 8;
- };
+ 
 --- a/src/rtppacketizer.cpp
 +++ b/src/rtppacketizer.cpp
-@@ -33,6 +33,31 @@
+@@ -34,6 +34,31 @@
  	return out.size();
  }
  
@@ -52,10 +52,10 @@ packetizer numbers consecutively, so it holds the latest maxSize packets as befo
 +	return packet;
 +}
 +
- message_ptr RtpPacketizer::packetize(const binary &payload, bool mark) {
+ message_ptr RtpPacketizer::packetize(const binary &payload, bool mark, shared_ptr<FrameInfo> frameInfo) {
  	size_t rtpExtHeaderSize = 0;
  	bool twoByteHeader = false;
-@@ -91,12 +116,12 @@
+@@ -112,12 +137,12 @@
  	// according to RFC 3550, sec. 5.3.1.
  	rtpExtHeaderSize = (rtpExtHeaderSize + 3) & ~3;
  
@@ -71,12 +71,12 @@ packetizer numbers consecutively, so it holds the latest maxSize packets as befo
 +	message->reserve(RtpHeaderSize + rtpExtHeaderSize + payload.size());
 +	message->resize(RtpHeaderSize + rtpExtHeaderSize);
 +	message->insert(message->end(), payload.begin(), payload.end());
- 	auto *rtp = (RtpHeader *)message->data();
+ 	auto *rtp = reinterpret_cast<RtpHeader *>(message->data());
  	rtp->setPayloadType(rtpConfig->payloadType);
  	rtp->setSeqNumber(rtpConfig->sequenceNumber++); // increase sequence number
 --- a/include/rtc/rtcpnackresponder.hpp
 +++ b/include/rtc/rtcpnackresponder.hpp
-@@ -41,19 +41,14 @@
+@@ -54,20 +54,15 @@
  		};
  
  	private:
@@ -94,16 +94,17 @@ packetizer numbers consecutively, so it holds the latest maxSize packets as befo
  
  		/// Maximum storage size
  		const size_t maxSize;
--
+ 
 -		/// Returns current size
 -		size_t size();
- 
+-
  	public:
  		Storage(size_t _maxSize);
+ 
 --- a/src/rtcpnackresponder.cpp
 +++ b/src/rtcpnackresponder.cpp
-@@ -60,22 +60,14 @@
- 			mStorage->store(message);
+@@ -177,22 +177,14 @@
+ 	return rtxMessage;
  }
  
 -RtcpNackResponder::Storage::Element::Element(message_ptr packet, uint16_t sequenceNumber,
@@ -128,7 +129,7 @@ packetizer numbers consecutively, so it holds the latest maxSize packets as befo
  }
  
  void RtcpNackResponder::Storage::store(message_ptr packet) {
-@@ -86,26 +78,9 @@
+@@ -203,26 +195,9 @@
  	auto sequenceNumber = rtp->seqNumber();
  
  	std::lock_guard lock(mutex);

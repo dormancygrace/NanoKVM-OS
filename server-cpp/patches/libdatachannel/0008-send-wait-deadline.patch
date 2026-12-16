@@ -17,7 +17,7 @@ queue drops whole frames when the link stays behind longer.
  #include "agent.h"
  #include "log.h"
  #include "socket.h"
-@@ -619,6 +620,10 @@
+@@ -621,6 +622,10 @@
  	return 0;
  }
  
@@ -28,19 +28,19 @@ queue drops whole frames when the link stays behind longer.
  int conn_poll_send(juice_agent_t *agent, const addr_record_t *dst, const char *data, size_t size,
                     int ds) {
  	conn_impl_t *conn_impl = agent->conn_impl;
-@@ -648,6 +653,11 @@
+@@ -650,6 +655,11 @@
  		}
  
- 		ret = udp_sendto(conn_impl->udp_sock, data, size, dst);
+ 		ret = udp_sendto_family(conn_impl->udp_sock, conn_impl->udp_family, data, size, dst);
 +		// A full buffer (video): wait briefly, so that a STUN response or RTCP report still goes out.
 +		timestamp_t deadline = 0;
 +		while (ret < 0 && (sockerrno == SEAGAIN || sockerrno == SEWOULDBLOCK) &&
 +		       wait_writable(conn_impl->udp_sock, &deadline, DatagramWaitMs))
-+			ret = udp_sendto(conn_impl->udp_sock, data, size, dst);
++			ret = udp_sendto_family(conn_impl->udp_sock, conn_impl->udp_family, data, size, dst);
  		if (ret < 0)
  			ret = -sockerrno;
  	}
-@@ -665,14 +675,18 @@
+@@ -667,14 +677,18 @@
  	return ret;
  }
  
@@ -65,7 +65,7 @@ queue drops whole frames when the link stays behind longer.
  }
  
  int conn_poll_send_batch(juice_agent_t *agent, const addr_record_t *dst, const char *const *data,
-@@ -696,7 +710,8 @@
+@@ -698,7 +712,8 @@
  		else
  			conn_impl->send_ds = -1; // disable for next time
  	}
@@ -75,7 +75,7 @@ queue drops whole frames when the link stays behind longer.
  	while (sent < count) {
  		// Groups for UDP generic segmentation offload: consecutive datagrams of one size, and one shorter after
  		// them, go as one message whose payload the stack cuts into segments of that size (UDP_SEGMENT); the
-@@ -754,14 +769,14 @@
+@@ -756,14 +771,14 @@
  		if (r < 0) {
  			if (sockerrno == SEINTR)
  				continue;

@@ -658,17 +658,6 @@
       }
     },
     {
-      "name": "OCR converter: PyYAML",
-      "kind": "pypi-channel",
-      "path": "tpu/models/requirements.txt",
-      "pattern": "^(PyYAML)$",
-      "pull_request": {
-        "id": "pyyaml",
-        "mode": "review",
-        "baseline": "6.0.4"
-      }
-    },
-    {
       "name": "Model tools: NumPy",
       "kind": "pypi-channel",
       "path": "tpu/models/requirements-tools.txt",

@@ -212,6 +212,15 @@ vision::CaptureParams capture_params(Codec codec, const Screen &s)
 	        static_cast<std::uint8_t>(normalized_fps(s.fps))};
 }
 
+// The profile of the H.264 stream: the lowest one its subscribers take (Subscriber::max_h264_profile).
+StreamProfile wanted_profile(Codec codec)
+{
+	if (codec != Codec::h264 || subscribers.empty()) return StreamProfile::main;
+	auto profile = StreamProfile::high;
+	for (auto &s : subscribers) profile = std::min(profile, s.subscriber->max_h264_profile());
+	return profile;
+}
+
 void stop_session()
 {
 	if (!session) return;
@@ -240,6 +249,8 @@ void on_frame(Frame frame)
 		session->last_keyframe_request = now;
 		vision::request_keyframe();
 	}
+	// Looked at with every frame: a viewer that needs a lower profile must not wait for the next refresh.
+	auto profile = wanted_profile(session->codec);
 	const Screen &current = screen();
 	if (!(current == session->screen) || now - session->refreshed >= std::chrono::milliseconds(500)) {
 		session->screen = current;
@@ -251,14 +262,17 @@ void on_frame(Frame frame)
 		}
 		auto applied = session->params.bitrate;
 		session->params = capture_params(session->codec, capture_screen());
+		session->params.h264_profile = profile;
 		session->setting_kbps = session->params.bitrate;
 		session->params.bitrate = static_cast<std::uint16_t>(capped_bitrate(session->setting_kbps, now));
 		// The encoder takes a new bit rate at an IDR (osdrv 0030): a changed one asks for it, whoever changed it.
 		if (session->params.bitrate != applied) keyframe_requested = true;
 		vision::update(session->params);
-	} else if (int rate = capped_bitrate(session->setting_kbps, now); rate != session->params.bitrate) {
+	} else if (int rate = capped_bitrate(session->setting_kbps, now);
+	           rate != session->params.bitrate || profile != session->params.h264_profile) {
+		if (rate != session->params.bitrate) keyframe_requested = true;
 		session->params.bitrate = static_cast<std::uint16_t>(rate);
-		keyframe_requested = true;
+		session->params.h264_profile = profile;
 		vision::update(session->params);
 	}
 	frame.duration = std::chrono::microseconds(1'000'000 / session->params.fps);
@@ -266,20 +280,48 @@ void on_frame(Frame frame)
 	publish(std::move(frame));
 }
 
+// profile_idc of the SPS at the start of an H.264 key frame (66 Baseline, 77 Main, 100 High); 0 without one.
+int h264_profile_idc(const Frame &frame)
+{
+	const unsigned char *d = frame.data();
+	for (std::size_t i = 0, n = std::min<std::size_t>(frame.size, 256); i + 4 < n; i++)
+		if (d[i] == 0 && d[i + 1] == 0 && d[i + 2] == 1 && (d[i + 3] & 31) == 7) return d[i + 4];
+	return 0;
+}
+
+StreamProfile stream_profile = StreamProfile::main;
+
 void publish(Frame frame)
 {
+	bool h264 = session->codec == Codec::h264;
 	if (frame.result >= 0) {
 		if (frame.size == 0) return;
-		if (frame.key()) fix_parameter_sets(session->codec, true, frame);
+		if (frame.key()) {
+			fix_parameter_sets(session->codec, true, frame);
+			if (h264) {
+				int idc = h264_profile_idc(frame);
+				if (idc == 66) stream_profile = StreamProfile::constrained_baseline;
+				else if (idc == 77) stream_profile = StreamProfile::main;
+				else if (idc == 100) stream_profile = StreamProfile::high;
+			}
+		}
 	}
 	// A subscriber may leave (or end the session) while it takes a frame.
 	std::vector<Subscriber *> targets;
 	targets.reserve(subscribers.size());
 	for (auto &s : subscribers) {
 		// Native errors stay visible while a new decoder waits for its first key frame.
-		if (s.waiting_for_keyframe && frame.result >= 0) {
-			if (!frame.key()) continue;
-			s.waiting_for_keyframe = false;
+		if (frame.result >= 0) {
+			// The encoder has yet to change over to a profile this subscriber takes: nothing of the stream before,
+			// its key frames included, and then from the first key frame after.
+			if (h264 && !s.subscriber->takes_h264(stream_profile)) {
+				s.waiting_for_keyframe = true;
+				continue;
+			}
+			if (s.waiting_for_keyframe) {
+				if (!frame.key()) continue;
+				s.waiting_for_keyframe = false;
+			}
 		}
 		targets.push_back(s.subscriber);
 	}
@@ -309,7 +351,7 @@ bool launch_session()
 	return true;
 }
 
-bool start_session(Codec codec)
+bool start_session(Codec codec, StreamProfile profile)
 {
 	check_screen();
 	Session s;
@@ -318,6 +360,7 @@ bool start_session(Codec codec)
 	s.started = s.refreshed = Clock::now();
 	s.screen = screen();
 	s.params = capture_params(codec, capture_screen());
+	s.params.h264_profile = profile;
 	s.setting_kbps = s.params.bitrate;
 	session = s;
 	// Background OCR gives way, and has ended, before the capture lease can wake the capture and before the encoder
@@ -347,7 +390,9 @@ std::optional<SubscribeError> subscribe(Subscriber *subscriber, std::optional<Co
 	if (effective && *effective != codec) return SubscribeError{conflict(*effective, codec)};
 	if (session && session->codec != codec) return SubscribeError{conflict(session->codec, codec)};
 	if (h264_blocked(codec)) return SubscribeError{h264_blocked_message};
-	if (!session && !start_session(codec)) return SubscribeError{"video capture is unavailable"};
+	if (!session &&
+	    !start_session(codec, codec == Codec::h264 ? subscriber->max_h264_profile() : StreamProfile::main))
+		return SubscribeError{"video capture is unavailable"};
 	subscribers.push_back({subscriber, true});
 	keyframe_requested = true;
 	return std::nullopt;
@@ -374,6 +419,8 @@ void select_codec(Codec codec)
 }
 
 void request_keyframe() { keyframe_requested = true; }
+
+StreamProfile h264_stream_profile() { return stream_profile; }
 
 void report_lag(const void *viewer, int pictures) { cap.lost[viewer] += pictures; }
 

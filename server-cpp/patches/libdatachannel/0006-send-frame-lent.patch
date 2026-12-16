@@ -8,10 +8,10 @@ and a track without a handler takes the bytes into the message.
 ---
 --- a/include/rtc/frameinfo.hpp
 +++ b/include/rtc/frameinfo.hpp
-@@ -25,6 +25,11 @@
- 	uint8_t payloadType = 0;
- 
- 	optional<std::chrono::duration<double>> timestampSeconds;
+@@ -37,6 +37,11 @@
+ 	/// latency.
+ 	/// https://webrtc.googlesource.com/src/+/refs/heads/main/docs/native-code/rtp-hdrext/abs-capture-time
+ 	optional<uint64_t> absCaptureTimeNtp;
 +
 +	// The frame's bytes when Track::sendFrame(const byte *, size_t, FrameInfo) lends them for the duration of the
 +	// call; the message itself is then empty.
@@ -22,7 +22,7 @@ and a track without a handler takes the bytes into the message.
  } // namespace rtc
 --- a/src/track.cpp
 +++ b/src/track.cpp
-@@ -45,7 +45,10 @@
+@@ -47,7 +47,10 @@
  }
  
  void Track::sendFrame(const byte *data, size_t size, FrameInfo info) {
@@ -53,30 +53,30 @@ and a track without a handler takes the bytes into the message.
  		message->type = Message::Control; // to allow sending RTCP packets irrelevant of direction
 --- a/include/rtc/rtppacketizer.hpp
 +++ b/include/rtc/rtppacketizer.hpp
-@@ -44,6 +44,9 @@
- 	/// Default implementation returns data as a single payload
- 	/// @param message Input data
+@@ -45,6 +45,9 @@
+ 	/// @param data Input data
  	virtual std::vector<binary> fragment(binary data);
-+
+ 
 +	/// Fragments a frame lent by the caller (Track::sendFrame with a pointer); by default a copy for fragment()
 +	virtual std::vector<binary> fragment(const byte *data, size_t size);
- 
++
  	/// Creates an RTP packet for a payload
  	/// @note This function increases the sequence number.
+ 	/// @param payload RTP payload
 --- a/src/rtppacketizer.cpp
 +++ b/src/rtppacketizer.cpp
-@@ -22,6 +22,10 @@
- std::vector<binary> RtpPacketizer::fragment(binary data) {
- 	// Default implementation
+@@ -25,6 +25,10 @@
  	return {std::move(data)};
-+}
-+
-+std::vector<binary> RtpPacketizer::fragment(const byte *data, size_t size) {
-+	return fragment(binary(data, data + size));
  }
  
- message_ptr RtpPacketizer::packetize(const binary &payload, bool mark) {
-@@ -188,7 +192,9 @@
++std::vector<binary> RtpPacketizer::fragment(const byte *data, size_t size) {
++	return fragment(binary(data, data + size));
++}
++
+ message_ptr RtpPacketizer::packetize(const binary &payload, bool mark, shared_ptr<FrameInfo> frameInfo) {
+ 	size_t rtpExtHeaderSize = 0;
+ 	bool twoByteHeader = false;
+@@ -226,7 +230,9 @@
  				rtpConfig->timestamp = frameInfo->timestamp;
  		}
  
@@ -109,27 +109,27 @@ and a track without a handler takes the bytes into the message.
  	const NalUnit::Separator mSeparator;
 --- a/src/h264rtppacketizer.cpp
 +++ b/src/h264rtppacketizer.cpp
-@@ -36,6 +36,10 @@
- std::vector<binary> H264RtpPacketizer::fragment(binary data) {
- 	// One copy per fragment, the same bytes as GenerateFragments(splitFrame(data)).
+@@ -38,6 +38,10 @@
  	return nal_fragments::h264(data, mSeparator, mMaxFragmentSize);
-+}
-+
+ }
+ 
 +std::vector<binary> H264RtpPacketizer::fragment(const byte *data, size_t size) {
 +	return nal_fragments::h264(data, size, mSeparator, mMaxFragmentSize);
- }
- 
- std::vector<NalUnit> H264RtpPacketizer::splitFrame(const binary &frame) {
---- a/src/h265rtppacketizer.cpp
-+++ b/src/h265rtppacketizer.cpp
-@@ -36,6 +36,10 @@
- std::vector<binary> H265RtpPacketizer::fragment(binary data) {
- 	// One copy per fragment, the same bytes as GenerateFragments(splitFrame(data)).
- 	return nal_fragments::h265(data, mSeparator, mMaxFragmentSize);
 +}
 +
-+std::vector<binary> H265RtpPacketizer::fragment(const byte *data, size_t size) {
-+	return nal_fragments::h265(data, size, mSeparator, mMaxFragmentSize);
+ std::vector<NalUnit> H264RtpPacketizer::splitFrame(const binary &frame) {
+ 	std::vector<NalUnit> nalus;
+ 	if (mSeparator == Separator::Length) {
+--- a/src/h265rtppacketizer.cpp
++++ b/src/h265rtppacketizer.cpp
+@@ -38,6 +38,10 @@
+ 	return nal_fragments::h265(data, mSeparator, mMaxFragmentSize);
  }
  
++std::vector<binary> H265RtpPacketizer::fragment(const byte *data, size_t size) {
++	return nal_fragments::h265(data, size, mSeparator, mMaxFragmentSize);
++}
++
  std::vector<H265NalUnit> H265RtpPacketizer::splitFrame(const binary &frame) {
+ 	std::vector<H265NalUnit> nalus;
+ 	if (mSeparator == NalUnit::Separator::Length) {

@@ -13,7 +13,7 @@ KERNEL=$(realpath "$NANOKVM_KERNEL_SOURCE")
 JOBS=${JOBS:-8}
 # Macro/debug source locations must not expose the build workstation.
 path_flags="-ffile-prefix-map=$MPI=./cvi_mpi -ffile-prefix-map=$OSDRV=./osdrv -ffile-prefix-map=$KERNEL=./linux -ffile-prefix-map=$(realpath "$NANOKVM_BUILDROOT_OUTPUT")=./toolchain"
-profile_tool="$(dirname "$0")/nanokvm_cpu_profile.py"
+profile_tool="$(dirname "$0")/../../../scripts/nanokvm_cpu_profile.py"
 opt_flags="$(python3 "$profile_tool" userspace) -mcmodel=medany $path_flags"
 python3 "$profile_tool" userspace --record "$MPI/cpu-profile-core.json" --compiler "${CROSS}gcc"
 [[ $("${CROSS}gcc" -dumpfullversion) == 16.2.0 ]]

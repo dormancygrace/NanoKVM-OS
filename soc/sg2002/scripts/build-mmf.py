@@ -4,9 +4,13 @@
 Requires NANOKVM_MPI_SOURCE, NANOKVM_SENSOR_SOURCE, NANOKVM_INIH_SOURCE,
 NANOKVM_BUILDROOT_OUTPUT and a dedicated NANOKVM_MMF_OUTPUT. No device install.
 """
-from nanokvm_cpu_profile import flags as cpu_flags, record as record_cpu_profile
-from nanokvm_mmf_link import link_hdmi_light
+import sys
 from pathlib import Path
+
+# The shared build helpers are in the repository's scripts/.
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'scripts'))
+from nanokvm_cpu_profile import flags as cpu_flags, record as record_cpu_profile  # noqa: E402
+from nanokvm_mmf_link import link_hdmi_light  # noqa: E402
 import hashlib
 import json
 import os
@@ -15,7 +19,7 @@ import subprocess
 import tempfile
 
 os.environ['PATH'] = os.environ.get('NANOKVM_HOST_PATH', '/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin')
-repo = Path(__file__).resolve().parent.parent
+repo = Path(__file__).resolve().parents[3]
 mpi = Path(os.environ['NANOKVM_MPI_SOURCE']).resolve()
 sensor = Path(os.environ['NANOKVM_SENSOR_SOURCE']).resolve()
 inih = Path(os.environ['NANOKVM_INIH_SOURCE']).resolve()

@@ -7,8 +7,9 @@
  * holds the core's boot address (any access to it hangs the bus while the
  * efuse clocks are gated: they are enabled around it), the mailbox and its
  * interrupt, the efuse clocks and the core's reset line. It loads the program
- * of firmware/ (built by scripts/build-c906l-firmware.py, embedded here) into
- * memory of its own, points the boot address at it and releases the reset.
+ * of firmware/ (built by soc/sg2002/scripts/build-c906l-firmware.py,
+ * embedded here) into memory of its own, points the boot address at it and
+ * releases the reset.
  *
  * Its job: the Opus encoder of /dev/nanokvm-opus (nanokvm_opus.h). A job
  * reserves a slot of the ring (c906l.h) with its staging and output buffers;

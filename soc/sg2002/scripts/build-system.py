@@ -4,11 +4,15 @@
 Requires NANOKVM_BUILDROOT_OUTPUT and NANOKVM_SYSTEM_OUTPUT. Does not install
 or start the service.
 """
-from nanokvm_cpu_profile import flags as cpu_flags, record as record_cpu_profile
+import sys
 from pathlib import Path
+
+# The shared build helpers are in the repository's scripts/.
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'scripts'))
+from nanokvm_cpu_profile import flags as cpu_flags, record as record_cpu_profile  # noqa: E402
 import hashlib, json, os, shutil, subprocess, tempfile
 os.environ['PATH']='/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin'
-repo=Path(__file__).resolve().parents[1]
+repo=Path(__file__).resolve().parents[3]
 output=Path(os.environ['NANOKVM_SYSTEM_OUTPUT']).resolve()
 cross=str(Path(os.environ['NANOKVM_BUILDROOT_OUTPUT']).resolve()/'host/bin/riscv64-buildroot-linux-musl-')
 if subprocess.check_output([cross+'gcc','-dumpfullversion'],text=True).strip()!='16.2.0':

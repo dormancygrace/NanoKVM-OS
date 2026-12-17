@@ -4,8 +4,12 @@
 Requires NANOKVM_BUILDROOT_OUTPUT, NANOKVM_MPI_SOURCE, NANOKVM_MMF_OUTPUT,
 and NANOKVM_CAPTURE_OUTPUT. Does not initialize or install hardware services.
 """
-from nanokvm_cpu_profile import flags as cpu_flags, record as record_cpu_profile
+import sys
 from pathlib import Path
+
+# The shared build helpers are in the repository's scripts/.
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'scripts'))
+from nanokvm_cpu_profile import flags as cpu_flags, record as record_cpu_profile  # noqa: E402
 import hashlib
 import json
 import os
@@ -13,7 +17,7 @@ import shutil
 import subprocess
 import tempfile
 os.environ['PATH'] = '/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin'
-repo = Path(__file__).resolve().parent.parent
+repo = Path(__file__).resolve().parents[3]
 base = repo / 'soc/sg2002/support/additional/kvm'
 mpi = Path(os.environ['NANOKVM_MPI_SOURCE']).resolve()
 mmf = Path(os.environ['NANOKVM_MMF_OUTPUT']).resolve()

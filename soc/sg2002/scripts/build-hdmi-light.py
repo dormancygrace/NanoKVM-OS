@@ -7,16 +7,19 @@ NANOKVM_HDMI_LIGHT_OUTPUT directory. NANOKVM_MPI_THIRDPARTY_OUTPUT supplies
 the prepared BIN build's json-c/miniz license notices. Production builds
 use this same two-library bundle.
 """
-from pathlib import Path
 import hashlib
 import json
 import os
 import shutil
 import subprocess
 import sys
-from nanokvm_mmf_link import audit_bundle
+from pathlib import Path
 
-repo = Path(__file__).resolve().parent.parent
+# The shared build helpers are in the repository's scripts/.
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'scripts'))
+from nanokvm_mmf_link import audit_bundle  # noqa: E402
+
+repo = Path(__file__).resolve().parents[3]
 mpi = Path(os.environ['NANOKVM_MPI_SOURCE']).resolve()
 output = Path(os.environ['NANOKVM_HDMI_LIGHT_OUTPUT']).resolve()
 cross = str(Path(os.environ['NANOKVM_BUILDROOT_OUTPUT']).resolve()
@@ -36,7 +39,7 @@ output.mkdir(parents=True, exist_ok=True)
 env = dict(os.environ, NANOKVM_MMF_OUTPUT=str(output / 'mmf'),
            NANOKVM_CAPTURE_OUTPUT=str(output / 'capture'))
 for script in ('build-mmf.py', 'build-capture.py'):
-    subprocess.run([sys.executable, str(repo / 'scripts' / script)], env=env, check=True)
+    subprocess.run([sys.executable, str(repo / 'soc/sg2002/scripts' / script)], env=env, check=True)
 bundle = output / 'dl_lib'
 bundle.mkdir()
 inputs = [output / 'mmf/libkvm_mmf.so', output / 'capture/libkvm.so']

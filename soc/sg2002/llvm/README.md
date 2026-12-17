@@ -31,7 +31,7 @@ libuuid shared library and the Alpine packaging prerequisites. Enable the same
 user namespace and binfmt support used by the platform image builder.
 
 The two archives in the LLVM release must match. Build the C906 tools from
-[nanokvm-llvm](https://github.com/dormancygrace/nanokvm-llvm/tree/5cf5ebd23eea68e90a82f6f6bf997eaed2bb2bd0)
+[nanokvm-llvm](https://github.com/dormancygrace/nanokvm-llvm/tree/05f10eabb4006614be109e7a38e5cdbe773c37d8)
 at that revision. In the example, `LLVM_REPO` names that checkout and
 `WORK` is an absolute scratch directory outside the source tree. Use paths
 without spaces. Start from the NanoKVM OS repository.
@@ -83,10 +83,13 @@ config delta also disables `COMPAT_BRK`. The GCC SDK retains its original
 configuration and layout. The LLVM path skips GCC placement patches 0088,
 0089 and 0107 and leaves function alignment to the compiler.
 
-The compiler pin `5cf5ebd2` matches the toolchain used to collect A.
-It predates the packed XTheadVector changes in nanokvm-llvm PRs 44–50
-included in the final PR 51 merge. Check the profile against the new IR
-and requalify vector code generation before changing the pin.
+A was collected with nanokvm-llvm `5cf5ebd2`. The compiler pin
+`05f10eab` adds the packed XTheadVector changes of PRs 44–50. The release
+compiles with `-fno-vectorize`, so they reach only loops that request
+vectorization themselves. All release payloads built with both revisions
+have the same instruction sequences, and neither build reports a profile
+warning; only addresses differ, because the two build paths differ in
+length. Repeat this comparison before the next pin change.
 
 The GCC and LLVM builds in this series share the unreleased r1 revision.
 Keep each kernel with its own modules. If an intermediate kernel ships,

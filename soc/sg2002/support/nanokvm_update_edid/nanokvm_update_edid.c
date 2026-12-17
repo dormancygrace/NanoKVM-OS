@@ -581,6 +581,72 @@ static int finish_receiver(chip_version_t chip, int result)
     return result;
 }
 
+static long ms_since(const struct timespec *start)
+{
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (now.tv_sec - start->tv_sec) * 1000L + (now.tv_nsec - start->tv_nsec) / 1000000L;
+}
+
+// The HDMI input as the receiver measures it: 1 with a locked signal of a
+// known size (*width x *height), 0 without, -1 when it cannot be read.
+typedef int (*hdmi_input_fn)(int *width, int *height);
+
+// A software cable replug keeps HPD low from start until the source has
+// dropped the link, for 2 s at least and 6 s at most. signal: the input had a
+// signal before HPD went low (with none there is no link to drop).
+static void hold_hpd_low(hdmi_input_fn input, const struct timespec *start, int signal)
+{
+    int width = 0, height = 0;
+    long dropped = -1;
+    if (!signal) {
+        fprintf(stdout, "No HDMI input before HPD low\n");
+        while (ms_since(start) < 2000) usleep(100000);
+        return;
+    }
+    for (;;) {
+        long t = ms_since(start);
+        if (dropped < 0 && input(&width, &height) == 0) dropped = t;
+        if (t >= 6000 || (t >= 2000 && dropped >= 0)) break;
+        usleep(100000);
+    }
+    if (dropped >= 0) fprintf(stdout, "HDMI link dropped %ld ms after HPD low\n", dropped);
+    else fprintf(stdout, "HDMI link did not drop while HPD was low\n");
+}
+
+// After HPD goes high: waits up to 6 s for the source to return and prints the
+// size the receiver measures. A source that stays out (switched off, asleep)
+// is reported, not an error.
+static void await_hdmi_input(hdmi_input_fn input)
+{
+    int width = 0, height = 0;
+    struct timespec start;
+    clock_gettime(CLOCK_MONOTONIC, &start);
+    for (;;) {
+        long t = ms_since(&start);
+        if (input(&width, &height) == 1) {
+            fprintf(stdout, "HDMI input %dx%d %ld ms after HPD high\n", width, height, t);
+            return;
+        }
+        if (t >= 6000) break;
+        usleep(100000);
+    }
+    fprintf(stdout, "No HDMI input 6 s after HPD high\n");
+}
+
+// The LT6911D's input size from its page E0 telemetry, read without opening
+// register access (0xEE), as capture reads it: the firmware keeps running.
+static int lt6911d_input(int *width, int *height)
+{
+    uint8_t h[2] = {0}, v[2] = {0};
+    if (i2c_read_bytes(0xE0, 0x8C, h, 2) != 0 || i2c_read_bytes(0xE0, 0x8E, v, 2) != 0) return -1;
+    unsigned hw = (unsigned)(h[0] << 8 | h[1]), vh = (unsigned)(v[0] << 8 | v[1]);
+    if (!hw || !vh || hw == 0xFFFF || vh == 0xFFFF) return 0;
+    *width = (int)hw * 2;
+    *height = (int)vh;
+    return 1;
+}
+
 // The LT6911D's firmware drives HPD (0xE808 bit 6) together with the input
 // termination (0xE29D: 0x04 on, 0xA4 off), as it does on plug and unplug.
 static int lt6911d_set_hpd(int high)
@@ -598,19 +664,30 @@ static int lt6911d_set_hpd(int high)
 // the firmware's handling of input events: a mode change the source made
 // during an EDID write was missed, and the receiver kept the old timing and
 // sent no frames until the cable was reconnected (measured on a Cube, in
-// either direction). With the firmware running, HPD and the termination
-// are dropped for two seconds and restored: the source disconnects, reads
-// the EDID again on return, and the firmware measures the mode it sends.
+// either direction). After a flash write the firmware reconnects the source
+// by itself about 1.5 s after register access ends, and the source reads the
+// new EDID, but the receiver can keep measuring the old mode: going from
+// 2560x1440 to 1920x1080 on a Cube, it reported 2560x1440 until the replug
+// below. With the firmware running, HPD and the termination are dropped until
+// the source has dropped the link (about 0.65 s on a Cube) and restored: the
+// source reads the EDID again, and the firmware measures the mode it sends
+// (about 1.8 s after HPD high).
 static int lt6911d_replug(void)
 {
     if (i2c_write_byte(LT6911D_MANAGE_OFFSET, 0xEE, 0x00) != 0) return -1;
     // After the flash write the firmware needs a moment before it handles a
-    // replug (at 0.2 s it did not; from a settled receiver it always did).
+    // replug (at 0.2 s it did not; from a settled receiver it always did):
+    // its own reconnect ends about 2.7 s after register access ends.
     sleep(3);
+    int width = 0, height = 0;
+    int signal = lt6911d_input(&width, &height) == 1;
+    struct timespec start;
+    clock_gettime(CLOCK_MONOTONIC, &start);
     int ret = lt6911d_set_hpd(0);
-    sleep(2);
+    hold_hpd_low(lt6911d_input, &start, signal);
     // Raised even when lowering failed half way: never leave the source out.
     if (lt6911d_set_hpd(1) != 0) ret = -1;
+    await_hdmi_input(lt6911d_input);
     return ret;
 }
 
@@ -694,14 +771,21 @@ static int uxc_set_hpd(int high)
     return uxc_close(ret);
 }
 
-// 1 while the source sends a signal the receiver has locked (0x86A3 = 0x55).
-static int uxc_signal(void)
+// A signal the receiver has locked (0x86A3 = 0x55) and its size (0x85EA
+// width, 0x85F0 height), as capture reads them.
+static int uxc_input(int *width, int *height)
 {
-    uint8_t status = 0;
+    uint8_t status = 0, h[2] = {0}, v[2] = {0};
     int ret = uxc_open();
     if (ret == 0) ret = i2c_read_byte(0x86, 0xA3, &status);
+    if (ret == 0 && status == 0x55) ret = i2c_read_bytes(0x85, 0xEA, h, 2);
+    if (ret == 0 && status == 0x55) ret = i2c_read_bytes(0x85, 0xF0, v, 2);
     if (uxc_close(ret) != 0) return -1;
-    return status == 0x55;
+    unsigned hw = (unsigned)(h[0] << 8 | h[1]), vh = (unsigned)(v[0] << 8 | v[1]);
+    if (status != 0x55 || !hw || !vh || hw == 0xFFFF || vh == 0xFFFF) return 0;
+    *width = (int)hw;
+    *height = (int)vh;
+    return 1;
 }
 
 // The EDID memory: 0xB00B bit 2 low gives it to register access, 0xB00A
@@ -730,17 +814,10 @@ static int edid_base_valid(const uint8_t *edid_data)
     return memcmp(edid_data, header, sizeof(header)) == 0 && sum == 0;
 }
 
-static long ms_since(const struct timespec *start)
-{
-    struct timespec now;
-    clock_gettime(CLOCK_MONOTONIC, &now);
-    return (now.tv_sec - start->tv_sec) * 1000L + (now.tv_nsec - start->tv_nsec) / 1000000L;
-}
-
 // Makes the source read edid_data from an LT6911UXC that runs: nothing when
 // the EDID memory holds it and HPD is high; otherwise HPD low, the memory
 // written and read back, HPD high. HPD stays low until the source has dropped
-// the link (about 1.5 s after HPD low on a PCIe), for 2 s at least and 6 s at
+// the link (0.3-0.4 s after HPD low on a Cube), for 2 s at least and 6 s at
 // most. HPD is raised on every path. The state is on the chip: a run cut
 // short leaves the old EDID or HPD low, and the next run finds either.
 static int uxc_apply(const uint8_t *edid_data)
@@ -757,6 +834,8 @@ static int uxc_apply(const uint8_t *edid_data)
         return 0;
     }
     fprintf(stdout, "Reconnecting HDMI with the new EDID...\n");
+    int width = 0, height = 0;
+    int signal = uxc_input(&width, &height) == 1;
     struct timespec start;
     clock_gettime(CLOCK_MONOTONIC, &start);
     int ret = uxc_set_hpd(0);
@@ -769,17 +848,10 @@ static int uxc_apply(const uint8_t *edid_data)
         fprintf(stderr, "The receiver's EDID memory does not hold the new EDID\n");
         ret = -1;
     }
-    long dropped = -1;
-    for (;;) {
-        long t = ms_since(&start);
-        if (dropped < 0 && uxc_signal() == 0) dropped = t;
-        if (t >= 6000 || (t >= 2000 && dropped >= 0)) break;
-        usleep(100000);
-    }
-    if (dropped >= 0) fprintf(stdout, "HDMI link dropped %ld ms after HPD low\n", dropped);
-    else fprintf(stdout, "HDMI link did not drop while HPD was low\n");
+    hold_hpd_low(uxc_input, &start, signal);
     // Raised even when an earlier step failed: never leave the source out.
     if (uxc_set_hpd(1) != 0) ret = -1;
+    await_hdmi_input(uxc_input);
     return ret;
 }
 

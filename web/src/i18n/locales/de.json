@@ -2331,7 +2331,7 @@
       "export": "Einstellungen exportieren",
       "encryption": "Das Archiv enthält Passwörter und private Schlüssel. Standardmäßig wird es mit Ihrem Sicherungspasswort verschlüsselt (6–256 Bytes; 12 oder mehr empfohlen). Bewahren Sie Datei und Passwort sicher auf; ein verlorenes Passwort lässt sich nicht wiederherstellen.",
       "archivePassword": "Archivpasswort",
-      "download": "Verschlüsselte Sicherung herunterladen",
+      "download": "Archiv herunterladen",
       "restore": "Einstellungen wiederherstellen",
       "reset": "Werkseinstellungen wiederherstellen",
       "updateBase": "Aktualisieren Sie nanokvm-base, um Wiederherstellen und Zurücksetzen zu aktivieren.",
@@ -2359,7 +2359,6 @@
       "backupPasswordShort": "Kurzes Passwort: Empfohlen wird eine Passphrase mit mindestens 12 Zeichen, da Sicherungen Zugangsdaten und private Schlüssel enthalten.",
       "encrypt": "Sicherung verschlüsseln",
       "unencryptedWarning": "Ohne Verschlüsselung kann jeder, der diese Datei erhält, alle darin enthaltenen Passwörter, Schlüssel und Token lesen. Nur verwenden, wenn die Datei geschützt bleibt.",
-      "downloadPlain": "Unverschlüsselte Sicherung herunterladen",
       "plainArchive": "Dieses Archiv ist nicht verschlüsselt; ein Sicherungspasswort ist nicht nötig.",
       "chooseFile": ".nkos-Datei auswählen",
       "deviceHint": "Ersetzt alle Einstellungen dieses Geräts durch die des Archivs, einschließlich Benutzer, Netzwerk, VPN, Zertifikate und Hardwareeinstellungen."

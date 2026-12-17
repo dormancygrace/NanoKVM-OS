@@ -289,18 +289,16 @@ export const Recovery = () => {
             )}
             <Button
               className="mt-3"
-              danger={!encrypt}
               disabled={encrypt && !backupValid}
               onClick={() =>
                 start({
                   title: label('export'),
-                  okText: label(encrypt ? 'download' : 'downloadPlain'),
-                  danger: !encrypt,
+                  okText: label('download'),
                   run: download
                 })
               }
             >
-              {label(encrypt ? 'download' : 'downloadPlain')}
+              {label('download')}
             </Button>
           </Panel>
 

@@ -2331,7 +2331,7 @@
       "export": "Exportar ajustes",
       "encryption": "El archivo contiene contraseñas y claves privadas. De forma predeterminada se cifra con la contraseña de la copia (6–256 bytes; se recomiendan 12 o más). Guarde el archivo y la contraseña en un lugar seguro; una contraseña perdida no se puede recuperar.",
       "archivePassword": "Contraseña del archivo",
-      "download": "Descargar copia cifrada",
+      "download": "Descargar archivo",
       "restore": "Restaurar ajustes",
       "reset": "Restablecer ajustes de fábrica",
       "updateBase": "Actualice nanokvm-base para habilitar la restauración y el restablecimiento.",
@@ -2359,7 +2359,6 @@
       "backupPasswordShort": "Contraseña corta: se recomienda una frase de 12 o más caracteres porque las copias contienen credenciales y claves privadas.",
       "encrypt": "Cifrar la copia",
       "unencryptedWarning": "Sin cifrado, cualquiera que obtenga este archivo puede leer todas las contraseñas, claves y tokens que contiene. Úselo solo si el archivo permanece protegido.",
-      "downloadPlain": "Descargar copia sin cifrar",
       "plainArchive": "Este archivo no está cifrado; no se necesita contraseña de la copia.",
       "chooseFile": "Elegir un archivo .nkos",
       "deviceHint": "Sustituye todos los ajustes de este dispositivo por los del archivo, incluidos usuarios, red, VPN, certificados y ajustes de hardware."

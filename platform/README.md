@@ -170,7 +170,7 @@ The root file system uses official Alpine packages (`BUILD_PROFILE="stock"`), wi
 | Path | Contents |
 |---|---|
 | `sources.lock` | The upstream inputs every platform shares: archives by SHA-256, Git trees by commit and tree id. Those only the SG2002 uses are in [`soc/sg2002/sources.lock`](../soc/sg2002/sources.lock), in the same format |
-| `build.sh` | All build steps |
+| `build.sh` | The build driver and the steps every platform has; the SG2002 steps (modules, boot chain, media libraries, TPU, board service, board firmware) are in [`soc/sg2002/build-steps.sh`](../soc/sg2002/build-steps.sh), which it sources |
 | `packages.list` | The core package payloads: each file, its mode and where it comes from |
 | `kernel/` | Patches for kernel.org Linux 7.3.9 that every platform can take: generic code, each applying to upstream Linux on its own. The build applies them first, then the SoC's patches and `config` from [`soc/sg2002/kernel/`](../soc/sg2002/kernel) |
 | `musl/` | Alpine's runtime patches for musl 1.2.6 and two fixes of our own; the C906 memory routines and the execution profile are in [`soc/sg2002/musl/`](../soc/sg2002/musl) |
@@ -217,7 +217,7 @@ The Release build workflow compiles the full LLVM payload set and uploads
 the base branch history. Use the same source, compiler and absolute build
 paths for comparisons. For example, libc++ diagnostic strings can include
 the build directory. A compiler change also changes the reference hashes.
-The OpenSBI manifest includes the hash of `build.sh`.
+The OpenSBI manifest includes the hash of `soc/sg2002/build-steps.sh`, which builds it.
 
 To check that a local build reproduces a full main build, download that run's hashes and compare:
 

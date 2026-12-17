@@ -261,28 +261,30 @@ def pin_changes(source, result, root=ROOT):
         # Update archive/extraction names, not arbitrary numeric text.
         old_archive = urllib.parse.urlparse(old_url).path.rsplit('/', 1)[1]
         new_archive = urllib.parse.urlparse(url).path.rsplit('/', 1)[1]
-        build_path = 'platform/build.sh'
-        build = (root / build_path).read_text()
-        for suffix in ('.tar.gz', '.tar.xz', '.tar.bz2', '.tgz'):
-            if old_archive.endswith(suffix):
-                # The stem also matches the archive. Replace it once: the old
-                # version may prefix the new one (2026.08 -> 2026.08.1).
-                build = build.replace(old_archive[:-len(suffix)], new_archive[:-len(suffix)])
-                break
-        else:
-            build = build.replace(old_archive, new_archive)
-        if name == 'u-boot':
-            build = build.replace('u-boot-' + current, 'u-boot-' + latest)
         label = {'u-boot': 'U-Boot', 'buildroot': 'Buildroot'}.get(name)
+        # The build driver and the SoC's build steps both name archives.
+        for build_path in ('platform/build.sh', 'soc/sg2002/build-steps.sh'):
+            build = (root / build_path).read_text()
+            for suffix in ('.tar.gz', '.tar.xz', '.tar.bz2', '.tgz'):
+                if old_archive.endswith(suffix):
+                    # The stem also matches the archive. Replace it once: the old
+                    # version may prefix the new one (2026.08 -> 2026.08.1).
+                    build = build.replace(old_archive[:-len(suffix)], new_archive[:-len(suffix)])
+                    break
+            else:
+                build = build.replace(old_archive, new_archive)
+            if name == 'u-boot':
+                build = build.replace('u-boot-' + current, 'u-boot-' + latest)
+            if label:
+                build = build.replace(label + ' ' + current, label + ' ' + latest)
+            if build != (root / build_path).read_text():
+                files[build_path] = build
         if label:
-            build = build.replace(label + ' ' + current, label + ' ' + latest)
             for path in ('README.md', 'platform/README.md'):
                 text = (root / path).read_text()
                 updated = text.replace(label + ' ' + current, label + ' ' + latest)
                 if text != updated:
                     files[path] = updated
-        if build != (root / build_path).read_text():
-            files[build_path] = build
         if name == 'openssl':
             # The package revision starts at zero for each upstream release. Virtual packages keep their alias revision.
             path = 'firmware/alpine/packages/nanokvm-openssl3/APKBUILD'

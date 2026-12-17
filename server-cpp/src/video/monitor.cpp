@@ -222,6 +222,42 @@ void record_profile(const std::string &data)
 	if (!write_file(verified_file, verified_tag(sum) + "\n")) log::warn("cannot record the HDMI receiver EDID check");
 }
 
+std::string read_receiver_edid(std::string &edid);
+std::string held_profile_name(const std::string &hash);
+
+// A Cube or Lite LT6911UXC whose last write did not reach the source: writing the programmed profile again replugs.
+bool replug_owed() { return power_cycle_pending() && !requires_power_cycle(); }
+
+// A 256-byte receiver copy as a profile is recorded: a one-block profile file is 128 bytes.
+std::string held_bytes(const std::string &edid)
+{
+	return edid.substr(0, (static_cast<std::size_t>(static_cast<unsigned char>(edid[126])) + 1) * 128);
+}
+std::string held_hash(const std::string &edid) { return edid::sha256_hex(held_bytes(edid)); }
+
+// The tool can fail after the receiver's flash took the new EDID (a Cube or Lite LT6911D or LT6911UXC whose replug
+// did not complete), so the recorded profile is set from what the flash holds: a rate or a profile never taken for
+// programmed when it is not, and none skipped when it is. Without a readable copy the record goes (the EDID is then
+// unknown, and nothing is skipped). True when the record matches the receiver.
+bool reconcile_recorded_profile()
+{
+	std::string edid;
+	std::string error = read_receiver_edid(edid);
+	if (error.empty() && !edid::edid_valid(edid)) error = "invalid EDID header or checksum";
+	if (!error.empty()) {
+		log::warn("cannot read the HDMI receiver EDID to update the recorded profile: {}", error);
+		std::remove(hash_file);
+		std::remove(verified_file);
+		return false;
+	}
+	std::string held = held_hash(edid);
+	auto recorded = read(hash_file);
+	if (recorded && trim(*recorded) == held) return true;
+	log::info("the HDMI receiver holds {}; recording it as the programmed profile", held_profile_name(held));
+	record_profile(held_bytes(edid));
+	return read(hash_file).has_value();
+}
+
 // Writes a profile with an identity (nullopt: as shipped) and records it (applyMonitorProfileLocked). Device thread,
 // the capture paused.
 std::string apply_profile(const std::string &path, const std::optional<edid::Identity> &id)
@@ -272,13 +308,18 @@ std::string apply_profile(const std::string &path, const std::optional<edid::Ide
 		}
 	}
 	if (kvmv_edid_maintenance(0) != 0) failure = join(failure, "cannot restore HDMI after monitor change");
-	if (!failure.empty()) return failure;
+	if (!failure.empty()) {
+		// A Cube or Lite LT6911D or LT6911UXC: the flash may hold the new EDID although its replug failed.
+		if (hardware().cube() && !requires_power_cycle()) reconcile_recorded_profile();
+		return failure;
+	}
 	record_profile(*data);
 	return "";
 }
 
 // An LT6911UXC on a Cube or Lite serves the EDID in its flash after a software replug; the reminder goes once it
-// does. Device thread.
+// does, and the recorded profile is set from the flash first (a failed write may have left the record of the profile
+// before it). Device thread.
 std::string apply_installed()
 {
 	if (vision::closed()) return "video capture is closed";
@@ -288,11 +329,12 @@ std::string apply_installed()
 	if (!r.ok()) {
 		log::error("applying the installed EDID failed: {}: {}", exit_text(r), r.output);
 		failure = "applying the installed EDID failed; power cycle the NanoKVM to apply it";
-	} else {
-		clear_power_cycle_marker();
 	}
 	if (kvmv_edid_maintenance(0) != 0) failure = join(failure, "cannot restore HDMI after monitor change");
-	return failure;
+	if (!failure.empty()) return failure;
+	if (!reconcile_recorded_profile()) return "cannot record the profile the HDMI receiver holds";
+	clear_power_cycle_marker();
+	return "";
 }
 
 bool portrait_resolution_supported(std::uint16_t resolution, const VideoPool &pool)
@@ -353,7 +395,7 @@ std::string apply_locked(const Settings &update, int fps)
 	if (write || refresh) {
 		auto path = portrait ? edid::portrait_profile_path_at(hw, edid_dir, resolution, fps, regular)
 		                     : edid::profile_path_at(hw, edid_dir, height, fps, regular);
-		if (write || !programmed(path, height))
+		if (write || !programmed(path, height) || replug_owed())
 			if (auto e = apply_profile(path, identity); !e.empty()) return e;
 	}
 	if (update.set_identity)
@@ -511,8 +553,7 @@ bool receiver_holds(bool read_at_start, const std::string &hash)
 		checked();
 		return true;
 	}
-	// The copy is 256 bytes; a one-block profile file is 128.
-	std::string held = edid::sha256_hex(edid.substr(0, (static_cast<std::size_t>(static_cast<unsigned char>(edid[126])) + 1) * 128));
+	std::string held = held_hash(edid);
 	if (held == hash) {
 		checked();
 		if (!write_file(verified_file, verified_tag(hash) + "\n"))
@@ -897,7 +938,7 @@ std::optional<std::string> fits_video_pool(const State &s, const VideoPool &p)
 
 bool refresh_write_needed(int fps)
 {
-	return refresh_follows_stream() && !programmed(saved_profile_path(fps), selected_resolution());
+	return refresh_follows_stream() && (!programmed(saved_profile_path(fps), selected_resolution()) || replug_owed());
 }
 
 void apply(Settings update, int fps, std::function<void(std::string)> done)

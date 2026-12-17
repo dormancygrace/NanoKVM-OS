@@ -585,9 +585,7 @@ export function draftChanges(
 ): DraftChange {
   const keys = (Object.keys(draft) as (keyof VideoDraft)[]).filter((k) => draft[k] !== saved[k]);
   // Never reconcile a kept rate on an unrelated edit.
-  const beforeHz = refreshKept(caps)
-    ? caps.monitor.refreshHz
-    : monitorTarget(saved, caps).refresh;
+  const beforeHz = refreshKept(caps) ? caps.monitor.refreshHz : monitorTarget(saved, caps).refresh;
   const after = monitorTarget(draft, caps);
   const monitorRewrite =
     caps.monitor.programmable &&

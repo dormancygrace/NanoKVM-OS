@@ -1,7 +1,7 @@
 #pragma once
 
 // Settings recovery, as the Go server's recovery package: bounded, authenticated settings archives
-// (NKOSBACKUP1, PBKDF2-SHA256 600000 rounds, AES-256-GCM) of a fixed list of settings files and trees, and the
+// (NKOSBACKUP1, PBKDF2-SHA256 600000 rounds, AES-256-GCM; or on request NKOSPLAIN1, unencrypted) of a fixed list of settings files and trees, and the
 // preview, staging and status of a restore or reset. A staged plan (/var/lib/nanokvm-recovery/pending.json) is
 // applied at the next boot by nkos-update recovery-resume; the server never applies it. Every path is opened
 // component by component without following symbolic links. Blocking: call off the event loop.
@@ -87,6 +87,9 @@ std::string to_json(const Status &s);
 Error validate(const Archive &a);
 // Seal: the encrypted archive (random salt and nonce).
 std::optional<std::string> seal(const Archive &a, const std::string &password, Error &error);
+// An archive without encryption (NKOSPLAIN1: a SHA-256 of the manifest, then the manifest), only on an explicit request.
+std::optional<std::string> seal_plain(const Archive &a, Error &error);
+// Open takes either kind by its first bytes; the password is not read for an unencrypted one.
 std::optional<Archive> open(const std::string &data, const std::string &password, Error &error);
 // Open's reading of the plaintext: Go's decoding with unknown fields refused and nothing but white space after it
 // ("invalid archive manifest", "trailing archive data"); not validated.
@@ -96,6 +99,7 @@ std::optional<Archive> decode_manifest(const std::string &plain, Error &error);
 // UnmarshalJSON reads them (a reset needs explicit keepUsers and keepApps). False when Go's decoding fails.
 struct Request {
 	std::string password, archive_password, token;
+	bool unencrypted = false;  // export: no encryption, only when asked for
 	std::optional<std::string> archive;
 	Options options;
 };

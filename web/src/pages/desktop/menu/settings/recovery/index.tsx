@@ -24,7 +24,20 @@ type Preview = {
 // What a request says; the archive, when there is one, goes beside it as a file.
 type Request = { password: string; archivePassword: string; options: Options; token?: string };
 const maxArchive = 4 * 1024 * 1024;
-const minBackupPassword = 12;
+// The server's limits in UTF-8 bytes: it refuses a shorter password, and the
+// page warns about one under the recommended length.
+const minBackupPassword = 6;
+const recommendedBackupPassword = 12;
+const maxBackupPassword = 256;
+const plainMagic = 'NKOSPLAIN1\n';
+const byteLength = (s: string) => new TextEncoder().encode(s).length;
+
+// Whether a chosen file is an unencrypted archive, by its first bytes (the
+// server tells the two kinds apart the same way).
+async function isPlainArchive(file: File) {
+  const head = new Uint8Array(await file.slice(0, plainMagic.length).arrayBuffer());
+  return new TextDecoder().decode(head) === plainMagic;
+}
 
 const options = { timeout: 180000, sensitive: true };
 
@@ -92,7 +105,11 @@ export const Recovery = () => {
   const label = (key: string) => t(`settings.recovery.${key}`);
   const [backupPassword, setBackupPassword] = useState('');
   const [archivePassword, setArchivePassword] = useState('');
+  // Encrypted unless the administrator turns it off.
+  const [encrypt, setEncrypt] = useState(true);
   const [file, setFile] = useState<File>();
+  const [plainFile, setPlainFile] = useState(false);
+  const [fileError, setFileError] = useState('');
   const fileInput = useRef<HTMLInputElement>(null);
   const [mode, setMode] = useState<Options['mode']>('migrate');
   const [keepUsers, setKeepUsers] = useState(true);
@@ -164,13 +181,35 @@ export const Recovery = () => {
   }
 
   async function download(password: string) {
-    const archive = await exported({ password, archivePassword: backupPassword });
+    const archive = await exported(
+      encrypt
+        ? { password, archivePassword: backupPassword }
+        : { password, archivePassword: '', unencrypted: true }
+    );
     const url = URL.createObjectURL(archive);
     const anchor = document.createElement('a');
     anchor.href = url;
     anchor.download = 'NanoKVM-settings.nkos';
     anchor.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  async function selectArchive(input: HTMLInputElement) {
+    const chosen = input.files?.[0];
+    setFile(undefined);
+    setPlainFile(false);
+    setFileError('');
+    if (!chosen) return;
+    try {
+      const plain = await isPlainArchive(chosen);
+      // A slow read can finish after the user has picked a different file.
+      if (input.files?.[0] !== chosen) return;
+      setPlainFile(plain);
+      setFile(chosen);
+    } catch (e) {
+      if (input.files?.[0] !== chosen) return;
+      input.value = '';
+      setFileError(e instanceof Error ? e.message : String(e));
+    }
   }
   async function inspect(action: Options['action'], password: string) {
     let archive: File | undefined;
@@ -180,7 +219,7 @@ export const Recovery = () => {
     }
     const request: Request = {
       password,
-      archivePassword: action === 'restore' ? archivePassword : '',
+      archivePassword: action === 'restore' && !plainFile ? archivePassword : '',
       options: { action, mode, keepUsers, keepApps }
     };
     const data = await call<Preview>('preview', request, archive, archiveFile);
@@ -211,7 +250,9 @@ export const Recovery = () => {
   }
 
   if (!loaded) return loadError ? <Alert type="error" showIcon title={loadError} /> : <Spin />;
-  const backupShort = backupPassword.length > 0 && backupPassword.length < minBackupPassword;
+  const backupBytes = byteLength(backupPassword);
+  const backupShort = backupBytes > 0 && backupBytes < recommendedBackupPassword;
+  const backupValid = backupBytes >= minBackupPassword && backupBytes <= maxBackupPassword;
 
   return (
     <div className="flex flex-col gap-4">
@@ -240,23 +281,40 @@ export const Recovery = () => {
           <Panel>
             <PanelTitle className="mb-2">{label('export')}</PanelTitle>
             <p className="text-fg-muted mt-0 mb-3 text-sm">{label('encryption')}</p>
-            <label className="flex flex-col gap-2">
-              {label('backupPassword')}
-              <Input.Password
-                autoComplete="new-password"
-                value={backupPassword}
-                status={backupShort ? 'warning' : undefined}
-                onChange={(e) => setBackupPassword(e.target.value)}
-              />
-            </label>
-            {backupShort && (
-              <div className="text-warning mt-1 text-xs">{label('backupPasswordShort')}</div>
+            <Checkbox
+              className="mb-3"
+              checked={encrypt}
+              onChange={(e) => setEncrypt(e.target.checked)}
+            >
+              {label('encrypt')}
+            </Checkbox>
+            {encrypt ? (
+              <>
+                <label className="flex flex-col gap-2">
+                  {label('backupPassword')}
+                  <Input.Password
+                    autoComplete="new-password"
+                    value={backupPassword}
+                    status={backupShort ? 'warning' : undefined}
+                    onChange={(e) => setBackupPassword(e.target.value)}
+                  />
+                </label>
+                {backupShort && (
+                  <div className="text-warning mt-1 text-xs">{label('backupPasswordShort')}</div>
+                )}
+              </>
+            ) : (
+              <Alert type="warning" showIcon title={label('unencryptedWarning')} />
             )}
             <Button
               className="mt-3"
-              disabled={backupPassword.length < minBackupPassword}
+              disabled={encrypt && !backupValid}
               onClick={() =>
-                start({ title: label('export'), okText: label('download'), run: download })
+                start({
+                  title: label('export'),
+                  okText: label('download'),
+                  run: download
+                })
               }
             >
               {label('download')}
@@ -273,21 +331,26 @@ export const Recovery = () => {
                   className="hidden"
                   type="file"
                   accept=".nkos"
-                  onChange={(e) => setFile(e.target.files?.[0])}
+                  onChange={(e) => void selectArchive(e.currentTarget)}
                 />
                 <Button icon={<FileUpIcon size={16} />} onClick={() => fileInput.current?.click()}>
                   {label('chooseFile')}
                 </Button>
                 {file && <span className="text-fg-muted ml-3 text-sm break-all">{file.name}</span>}
               </div>
-              <label className="flex flex-col gap-2">
-                {label('archivePassword')}
-                <Input.Password
-                  autoComplete="off"
-                  value={archivePassword}
-                  onChange={(e) => setArchivePassword(e.target.value)}
-                />
-              </label>
+              {fileError && <Alert type="error" showIcon title={fileError} />}
+              {plainFile ? (
+                <Alert type="warning" showIcon title={label('plainArchive')} />
+              ) : (
+                <label className="flex flex-col gap-2">
+                  {label('archivePassword')}
+                  <Input.Password
+                    autoComplete="off"
+                    value={archivePassword}
+                    onChange={(e) => setArchivePassword(e.target.value)}
+                  />
+                </label>
+              )}
               <Radio.Group
                 className="flex! flex-col gap-2"
                 value={mode}
@@ -305,7 +368,7 @@ export const Recovery = () => {
             </div>
             <Button
               className="mt-4"
-              disabled={!available || !file || !archivePassword}
+              disabled={!available || !file || (!plainFile && !archivePassword)}
               onClick={() =>
                 start({
                   title: label('restore'),

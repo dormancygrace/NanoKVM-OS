@@ -6,10 +6,21 @@ require the matching `nanokvm-base` boot integration; update all OS packages fir
 
 ## Export and restore
 
-Download a `.nkos` archive and keep it off the device. Choose a backup password
-of 12–256 UTF-8 bytes. The archive contains credentials, private keys and root’s
-password hash: it is encrypted with AES-256-GCM, using a random salt and nonce and
-PBKDF2-HMAC-SHA256 (600,000 iterations). There is no password recovery.
+Download a `.nkos` archive and keep it off the device. By default the archive is
+encrypted: choose a backup password of 6–256 UTF-8 bytes (the page warns below 12;
+a passphrase of 12 or more is recommended). The archive contains credentials,
+private keys and root’s password hash: it is encrypted with AES-256-GCM, using a
+random salt and nonce and PBKDF2-HMAC-SHA256 (600,000 iterations). There is no
+password recovery.
+
+Turning **Encrypt backup** off writes an unencrypted archive (`NKOSPLAIN1`, a
+SHA-256 of the contents and then the contents) that anyone with the file can read;
+use it only where the file stays protected. The checksum detects a damaged or cut
+file; it does not prove who made it. Restore recognises both kinds by the start of
+the file: an unencrypted archive needs no backup password, and archives made
+before this option restore as before. Export, preview and apply still require the
+administrator password. Over the API an export is unencrypted only with
+`"unencrypted": true` in the request.
 
 The archive includes managed NanoKVM settings, web accounts, root’s authorized
 SSH keys and password hash, network profiles, supported add-on configuration,
@@ -18,7 +29,7 @@ OS files, app binaries, APK databases, ISOs, user-disk contents, the AI agent's 
 files or browser-local preferences. Nonstandard paths configured outside the
 managed locations and arbitrary third-party APK configuration are excluded.
 Archives are bounded: 2 MiB of file contents, 512 KiB per file, 1,024 files and
-4 MiB encrypted. Oversize or unsafe entries fail explicitly; they are not silently
+4 MiB as a file. Oversize or unsafe entries fail explicitly; they are not silently
 omitted. Symlinks are refused, except the standard zoneinfo-backed localtime link.
 
 Choose one restore mode:

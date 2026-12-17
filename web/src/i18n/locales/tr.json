@@ -1040,8 +1040,6 @@
       "docsTitle": "Yapılandırma Kılavuzu",
       "docsDesc": "Desteklenen modeller ve protokoller",
       "menuLabel": "Modeli yapılandır",
-      "modelIdentifier": "Model Tanımlayıcı",
-      "modelIdentifierPlaceholder": "openai/gpt-5.4",
       "apiBase": "API Base URL",
       "apiBasePlaceholder": "https://api.example.com/v1",
       "apiKey": "API Anahtarı",

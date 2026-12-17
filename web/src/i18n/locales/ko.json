@@ -1041,8 +1041,6 @@
       "docsTitle": "구성 가이드",
       "docsDesc": "지원하는 모델과 프로트콜",
       "menuLabel": "모델 구성",
-      "modelIdentifier": "모델 식별자",
-      "modelIdentifierPlaceholder": "openai/gpt-5.4",
       "apiBase": "API Base URL",
       "apiBasePlaceholder": "https://api.example.com/v1",
       "apiKey": "API 키",

@@ -2488,8 +2488,6 @@
       "docsTitle": "Průvodce nastavením",
       "docsDesc": "Podporované modely a protokoly",
       "menuLabel": "Nastavení modelu",
-      "modelIdentifier": "Identifikátor modelu",
-      "modelIdentifierPlaceholder": "openai/gpt-5.4",
       "apiBase": "Základ URL API rozhraní",
       "apiBasePlaceholder": "Nepovinné. Ve výchozím nastavení se použije adresa poskytovatele.",
       "apiKey": "Klíč k API",

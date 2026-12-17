@@ -2898,8 +2898,6 @@
       "docsTitle": "構成ガイド",
       "docsDesc": "サポートされているモデルとプロトコル",
       "menuLabel": "モデルの構成",
-      "modelIdentifier": "モデル識別子",
-      "modelIdentifierPlaceholder": "openai/gpt-5.4",
       "apiBase": "API Base URL",
       "apiBasePlaceholder": "省略するとプロバイダーの既定の URL を使用します",
       "apiKey": "API キー",

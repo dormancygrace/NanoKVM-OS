@@ -1040,8 +1040,6 @@
       "docsTitle": "Przewodnik konfiguracji",
       "docsDesc": "Obsługiwane modele i protokoły",
       "menuLabel": "Skonfiguruj model",
-      "modelIdentifier": "Identyfikator modelu",
-      "modelIdentifierPlaceholder": "openai/gpt-5.4",
       "apiBase": "API Base URL",
       "apiBasePlaceholder": "https://api.example.com/v1",
       "apiKey": "Klucz API",

@@ -1040,8 +1040,6 @@
       "docsTitle": "Konfigurationsguide",
       "docsDesc": "Modeller och protokoll som stöds",
       "menuLabel": "Konfigurera modell",
-      "modelIdentifier": "Modellidentifierare",
-      "modelIdentifierPlaceholder": "openai/gpt-5.4",
       "apiBase": "API Base URL",
       "apiBasePlaceholder": "https://api.exempel.se/v1",
       "apiKey": "API-nyckel",

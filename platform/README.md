@@ -1,6 +1,6 @@
 # Building NanoKVM OS
 
-For the release and output comparison workflows see [the LLVM builder](llvm/README.md).
+For the release and output comparison workflows see [the LLVM builder](../soc/sg2002/llvm/README.md).
 The Buildroot SDK remains available for local GCC comparisons.
 
 ## Local SDK build
@@ -11,7 +11,7 @@ The Buildroot SDK remains available for local GCC comparisons.
 - the board tools, the EDID profiles and the firmware files;
 - the `nanokvm-*` APK packages, the Alpine 3.25 root file system and the SD card image.
 
-The platform archives in `sources.lock` are checked when downloaded. The LLVM bootstrap verifies its own pins. CI lists the outputs that each change alters (see [Verification](#verification)). The full image and the `nanokvm-bootloader` package install the built `fip.bin` (see [opensbi/README.md](opensbi/README.md)).
+The platform archives in `sources.lock` are checked when downloaded. The LLVM bootstrap verifies its own pins. CI lists the outputs that each change alters (see [Verification](#verification)). The full image and the `nanokvm-bootloader` package install the built `fip.bin` (see [opensbi/README.md](../soc/sg2002/opensbi/README.md)).
 
 | Output | Shipped in |
 |---|---|
@@ -92,7 +92,7 @@ signs the repository with the release key, outside the build.
 
 The build needs no root. The packages, rootfs and image steps run as root of a user namespace: it maps the subordinate IDs, so that the root file system gets its real owners, and starts riscv64 programs through qemu in the namespace's own `binfmt_misc`. Files in `OUTPUT/apk-builder` and `OUTPUT/rootfs` then belong to subordinate IDs; `build.sh clean` deletes them.
 
-The first run downloads about 2 GB and needs about 25 GB of disk space. Building the toolchain takes most of the first run (20 minutes on 16 threads); the other steps take about 10 minutes. Later runs reuse the toolchain while its inputs are unchanged: the Buildroot pin, `firmware/buildroot` and the toolchain recipe in `build.sh`. If one of them changes, `build.sh` refuses the old toolchain and names the directories to delete. Steps can be run on their own, for example `platform/build.sh kernel modules hashes`. The step order is in `build.sh --help`. Use `-o DIR` for another output directory and `-j N` for the number of jobs.
+The first run downloads about 2 GB and needs about 25 GB of disk space. Building the toolchain takes most of the first run (20 minutes on 16 threads); the other steps take about 10 minutes. Later runs reuse the toolchain while its inputs are unchanged: the Buildroot pin, `soc/sg2002/buildroot` and the toolchain recipe in `build.sh`. If one of them changes, `build.sh` refuses the old toolchain and names the directories to delete. Steps can be run on their own, for example `platform/build.sh kernel modules hashes`. The step order is in `build.sh --help`. Use `-o DIR` for another output directory and `-j N` for the number of jobs.
 
 npm packages and Alpine packages are downloaded during the build and checked against `web/pnpm-lock.yaml` and the signed Alpine indexes. Alpine updates its 3.25 packages with security fixes, so a later build installs their newer versions; `release/installed-packages.txt` lists the versions in the image.
 
@@ -169,26 +169,20 @@ The root file system uses official Alpine packages (`BUILD_PROFILE="stock"`), wi
 
 | Path | Contents |
 |---|---|
-| `opensbi/` | upstream generic SG2002 configuration, M-mode DT, FDT handoff and C906 draft VS compatibility patches |
 | `sources.lock` | Every upstream input: archives by SHA-256, Git trees by commit and tree id |
 | `build.sh` | All build steps |
 | `packages.list` | The core package payloads: each file, its mode and where it comes from |
 | `kernel/` | `config` and patches for kernel.org Linux 7.3.9 |
-| `modules/<name>/` | Patches for the SOPHGO media drivers (`osdrv`), AIC8800 Wi-Fi; `hwcrypto/` is the CryptoDMA driver source |
-| `uboot/` | `defconfig` and patches for U-Boot 2026.10 |
 | `lolcat/` | Byte I/O and terminal-output fixes for lolcat 1.5, the rainbow SSH shell's filter (original 1.4 optimization: 15 times faster on the C906) |
-| `zlib-ng/` | zlib-ng for the C906: the hash table slides four entries at a time (deflate level 1 about 13 % faster), CRC-32 uses slicing-by-8 below 176 bytes and the small Chorba variant with a slicing-by-8 tail from 176 bytes on. Calls of 8 to 128 bytes are about 1.5 to 1.7 times as fast, and calls of 32 KiB and longer are about twice as fast. Output is unchanged |
-| `fsbl/` | Patches for the Sipeed SDK's FSBL (BL2) and its board memory map; see [fsbl/README.md](fsbl/README.md) |
-| `boot/` | FIT template, initramfs file list and `init`; `stock-init` is the stock Sipeed initramfs init, and `stock-init.diff` turns it into `init` |
-| `native/cvi_mpi/` | Patches for the SOPHGO media libraries (`cvi_mpi`) |
 
 The build also uses these parts of the repository:
-- `firmware/buildroot/`: platform-only source patches and `configs/nanokvm_platform_defconfig` for the toolchain, host tools and initramfs userland;
-- `firmware/boards/`: the board device trees and the board probe;
-- `firmware/sensor/patches/`: NanoKVM I2C/MIPI wiring and LT6911UXC/LT6911D identification; applied before compiling MMF;
-- `firmware/mpi/`: the MMF capture-size helper and compatibility headers;
+- `soc/sg2002/`: the SG2002 boot chain, out-of-tree modules, media libraries and the other SoC-only parts ([soc/sg2002/README.md](../soc/sg2002/README.md));
+- `soc/sg2002/buildroot/`: platform-only source patches and `configs/nanokvm_platform_defconfig` for the toolchain, host tools and initramfs userland;
+- `soc/sg2002/boards/`: the board device trees and the board probe;
+- `soc/sg2002/sensor/patches/`: NanoKVM I2C/MIPI wiring and LT6911UXC/LT6911D identification; applied before compiling MMF;
+- `soc/sg2002/mpi/`: the MMF capture-size helper and compatibility headers;
 - `firmware/alpine/`: the APK recipes, OpenRC services and compatibility scripts, `release.env` with the version;
-- `server-cpp/`, `web/`, `support/` (including `nanokvm_update_edid/`), `kvmapp/`: the application;
+- `server-cpp/`, `web/`, `soc/sg2002/support/` (including `nanokvm_update_edid/`), `kvmapp/`: the application;
 - `scripts/`: the component builders that `build.sh` calls.
 
 ## U-Boot console and uEnv.txt
@@ -273,7 +267,7 @@ The image contains GPL-licensed code:
 
 The other inputs of `sources.lock` are not redistributed; see [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md). The release workflow does not run this optional source export. The v2.0-b7 archive (`NanoKVM-OS-v2.0-b7-platform-source.tar.xz`) covers the kernel, modules and boot images only; it also contains util-linux 2.41.5 and `B7-INITRAMFS.txt`, because that initramfs was assembled before this build existed.
 
-`images/fip.bin` is built from source: BL2 from `fsbl/` of the Sipeed SDK at the `sipeed-sdk` commit in `sources.lock` plus `fsbl/*.patch`, with that tree's chip configuration and DDR parameter block, pinned upstream OpenSBI 1.9 as MONITOR and U-Boot as LOADER_2ND (`scripts/nanokvm-fip.py`). The FSBL's upstream, [sophgo/fsbl](https://github.com/sophgo/fsbl), is licensed under GPL-2.0; the Sipeed SDK paths in the source archive contain its source. OpenSBI source is separately pinned and included by the source step. See [the OpenSBI port and recovery procedure](opensbi/README.md).
+`images/fip.bin` is built from source: BL2 from `fsbl/` of the Sipeed SDK at the `sipeed-sdk` commit in `sources.lock` plus `fsbl/*.patch`, with that tree's chip configuration and DDR parameter block, pinned upstream OpenSBI 1.9 as MONITOR and U-Boot as LOADER_2ND (`scripts/nanokvm-fip.py`). The FSBL's upstream, [sophgo/fsbl](https://github.com/sophgo/fsbl), is licensed under GPL-2.0; the Sipeed SDK paths in the source archive contain its source. OpenSBI source is separately pinned and included by the source step. See [the OpenSBI port and recovery procedure](../soc/sg2002/opensbi/README.md).
 
 Alpine publishes the build recipes ([aports](https://gitlab.alpinelinux.org/alpine/aports)) and source archives of its packages. The installed versions are listed in `/lib/apk/db/installed` of each image and in `release/installed-packages.txt`.
 

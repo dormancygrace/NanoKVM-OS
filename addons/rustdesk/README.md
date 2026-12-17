@@ -378,7 +378,7 @@ groups of five blocks go to two generated C906 kernels, the designs of the
 OS's ChaCha20 and Poly1305: four blocks in XTheadVector lanes and a fifth in
 scalar registers, their instructions interleaved.
 
-- `src/salsa20_c906.S` (`firmware/cpu/go-crypto-c906/gen_salsa20_c906.py`):
+- `src/salsa20_c906.S` (`soc/sg2002/cpu/go-crypto-c906/gen_salsa20_c906.py`):
   320 bytes per group, from the first whole group after the frame's first 32
   bytes.
 - `src/poly1305_c906.S` (`gen_poly1305_vector.py --rust`): 80 bytes per group

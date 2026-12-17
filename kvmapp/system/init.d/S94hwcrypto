@@ -1,5 +1,5 @@
 #!/bin/sh
-# Optional shared CryptoDMA owner (platform/modules/hwcrypto).
+# Optional shared CryptoDMA owner (soc/sg2002/modules/hwcrypto).
 case "$1" in
     start|restart)
         [ -e /etc/kvm/disable_hardware_aes ] || modprobe nanokvm_hwcrypto ||

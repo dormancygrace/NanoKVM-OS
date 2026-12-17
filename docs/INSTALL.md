@@ -85,4 +85,4 @@ which stays unchanged after package updates. Devices installed from older
 images keep that original image number and do not need to be reflashed.
 
 Board detection and the supported models are described in
-[board profiles](../firmware/boards/README.md).
+[board profiles](../soc/sg2002/boards/README.md).

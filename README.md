@@ -97,7 +97,7 @@ Start with a KVM, network, serial console, headless server, RustDesk or keyboard
 | ✅ **NanoKVM Lite** | LT6911C, LT6911UXC or LT6911D | No ATX. An added OLED is detected | Base profile. Thanks to [@Korenchkin](https://github.com/dormancygrace/NanoKVM-OS/issues/215) |
 | ✅ **NanoKVM PCIe** | LT6911UXC or LT6911D. An LT6911C keeps its stock EDID | ATX and OLED | Board profile and receiver detection. Thanks to [@rockymtngeek](https://github.com/dormancygrace/NanoKVM-OS/issues/8#issuecomment-5825067894) |
 
-**NanoKVM Pro and NanoKVM USB are incompatible with this image.** See [board support](firmware/boards/README.md) for hardware details.
+**NanoKVM Pro and NanoKVM USB are incompatible with this image.** See [board support](soc/sg2002/boards/README.md) for hardware details.
 
 <a id="install"></a>
 <a id="updates"></a>
@@ -158,8 +158,8 @@ The [platform build](platform/README.md) uses **Buildroot 2026.11**, **U-Boot 20
 | --- | --- |
 | `server-cpp/`, `web/` | The C++ streaming and API server and the React/TypeScript interface |
 | `addons/` | Packages released on their own (RustDesk, computer sensors, OCR and screen models), with their source and packaging |
-| `support/` | Native media/board integration and device tools (`kvm_system`, MMF, `nanokvm_update_edid`) |
-| `tpu/` | TPU runtime integration and the OCR and screen-crash programs |
+| `soc/sg2002/support/` | Native media/board integration and device tools (`kvm_system`, MMF, `nanokvm_update_edid`) |
+| `soc/sg2002/tpu/` | TPU runtime integration and the OCR and screen-crash programs |
 | `kvmapp/` | Init scripts and the AI agent's instructions |
 | `firmware/` | Alpine recipes, OpenRC integration, retained SDK inputs and board support |
 | `platform/`, `scripts/` | Pinned platform build, patches, packaging and image generation |

@@ -1,0 +1,30 @@
+# SG2002
+
+Everything here is built only for the SG2002 (one T-Head C906 core with
+XTheadVector). The shared build driver and inputs are in
+[platform/](../../platform/README.md) (`build.sh`, `sources.lock`,
+`packages.list`, kernel patches); `platform/build.sh` reads this directory.
+
+| Path | Contents |
+|---|---|
+| [boards/](boards/README.md) | SG2002 device trees for alpha, beta and PCIe, and the first-boot board detection |
+| `boot/` | FIT template, initramfs file list and `init`; `stock-init` is the stock Sipeed initramfs init, and `stock-init.diff` turns it into `init` |
+| [buildroot/](buildroot/README.md) | Buildroot external tree: cross toolchain, host tools and initramfs utilities only |
+| `cpu-profile.json` | The CPU flags and optimization levels of every component |
+| `cpu/` | Generators of the C906 crypto assembly in the kernel patches, OpenSSL and the RustDesk add-on |
+| `crypto/` | OpenSSL patches for the C906 and the SG2002 crypto engine, with their generators and tests |
+| `debug-packages` | Extra Alpine packages of debug images |
+| `fsbl/` | Patches for the Sipeed SDK's FSBL (BL2) and its board memory map; see [fsbl/README.md](fsbl/README.md) |
+| `llvm/` | The LLVM release builder: cross-compiles the platform with the C906 compiler and audits the payloads; see [llvm/README.md](llvm/README.md) |
+| `modules/<name>/` | Patches for the SOPHGO media drivers (`osdrv`), AIC8800 Wi-Fi; `hwcrypto/` is the CryptoDMA driver source |
+| `mpi/` | Media library compatibility code and the vendor ISP object list |
+| `native/cvi_mpi/` | Patches for the SOPHGO media libraries (`cvi_mpi`) |
+| `opensbi/` | upstream generic SG2002 configuration, M-mode DT, FDT handoff and C906 draft VS compatibility patches |
+| `sensor/` | LT6911 HDMI receiver driver patches |
+| `sources/` | BusyBox 1.36.1 source, kept for the GPL while v2.0-b4 is supported |
+| `stock-install/` | The stock Sipeed migration package; see [docs/STOCK-INSTALL.md](../../docs/STOCK-INSTALL.md) |
+| `support/` | The native capture, media and board-service code (`kvm`, `kvm_mmf`, `kvm_system`), `nanokvm_update_edid` and USB audio capture |
+| [toolchain/](toolchain/thead/README.md) | C906 compiler and instruction notes |
+| `tpu/` | The TPU runtime patches, the programs that run models on it and the model tools; see [tpu/README.md](tpu/README.md) |
+| `uboot/` | `defconfig` and patches for U-Boot 2026.10 |
+| `zlib-ng/` | zlib-ng for the C906: the hash table slides four entries at a time (deflate level 1 about 13 % faster), CRC-32 uses slicing-by-8 below 176 bytes and the small Chorba variant with a slicing-by-8 tail from 176 bytes on. Calls of 8 to 128 bytes are about 1.5 to 1.7 times as fast, and calls of 32 KiB and longer are about twice as fast. Output is unchanged |

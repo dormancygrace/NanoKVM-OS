@@ -2,8 +2,8 @@
 
 Open MPI is linked from archives and localized. The LT6911 output bypasses the
 ISP's image processing: the open ISP runtime only passes the sensor geometry to
-VI and binds no 3A library or IQ block (platform/native/cvi_mpi/0017,
-firmware/sensor/patches/0006), so no closed ISP/3A library is linked.
+VI and binds no 3A library or IQ block (soc/sg2002/native/cvi_mpi/0017,
+soc/sg2002/sensor/patches/0006), so no closed ISP/3A library is linked.
 """
 from pathlib import Path
 import hashlib

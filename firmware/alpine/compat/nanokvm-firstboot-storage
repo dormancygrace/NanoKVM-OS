@@ -40,7 +40,7 @@ geometry_is() {
 
 sector() { cat "/sys/class/block/$1/$2" 2>/dev/null; }
 
-# A stock migration (firmware/stock-install) built a 64 MiB boot and a 768 MiB
+# A stock migration (soc/sg2002/stock-install) built a 64 MiB boot and a 768 MiB
 # root inside the old stock root and left stock's partition 3 behind them.
 # Recreate it right after the root, over the rest of the card, and format it:
 # its old files are erased, as the installer said. Only that whole layout,

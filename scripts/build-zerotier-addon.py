@@ -28,8 +28,8 @@ from nanokvm_cpu_profile import flags, profile_use, record
 ROOT = Path(__file__).resolve().parents[1]
 PKG = ROOT / 'firmware/alpine/packages/nanokvm-zerotier'
 NAME = 'nanokvm-zerotier'
-HWCRYPTO_HEADER = Path('platform/modules/hwcrypto/hwcrypto.h')
-GHASH_GENERATOR = Path('firmware/cpu/go-crypto-c906/gen_ghash_table.py')
+HWCRYPTO_HEADER = Path('soc/sg2002/modules/hwcrypto/hwcrypto.h')
+GHASH_GENERATOR = Path('soc/sg2002/cpu/go-crypto-c906/gen_ghash_table.py')
 # The recorded execution profile (pgo/README.md, component zerotier).
 PROFILE = PKG / 'profile/zerotier.gcda.tar.xz'
 

@@ -523,7 +523,7 @@
     },
     {
       "name": "OCR models: PaddleX model list",
-      "path": "tpu/models/sources.txt",
+      "path": "soc/sg2002/tpu/models/sources.txt",
       "pattern": "PP-OCRv([0-9]+)_medium_det_infer",
       "kind": "index",
       "url": "https://raw.githubusercontent.com/PaddlePaddle/PaddleX/develop/paddlex/inference/utils/official_models.py",
@@ -535,7 +535,7 @@
     },
     {
       "name": "OCR models: PaddlePaddle on Hugging Face",
-      "path": "tpu/models/sources.txt",
+      "path": "soc/sg2002/tpu/models/sources.txt",
       "pattern": "PP-OCRv([0-9]+)_medium_det_infer",
       "kind": "index",
       "url": "https://huggingface.co/api/models?author=PaddlePaddle&search=PP-OCRv&limit=500",
@@ -547,7 +547,7 @@
     },
     {
       "name": "OCR converter: tpu-mlir",
-      "path": "tpu/models/requirements-tools.txt",
+      "path": "soc/sg2002/tpu/models/requirements-tools.txt",
       "pattern": "tpu_mlir==([0-9.]+)",
       "kind": "github-tags",
       "repo": "sophgo/tpu-mlir",
@@ -572,7 +572,7 @@
     },
     {
       "name": "OCR converter image",
-      "path": "tpu/models/converter-image",
+      "path": "soc/sg2002/tpu/models/converter-image",
       "pattern": "^sophgo/tpuc_dev:v([0-9.]+)$",
       "kind": "docker-tags",
       "repo": "sophgo/tpuc_dev",
@@ -660,7 +660,7 @@
     {
       "name": "Model tools: NumPy",
       "kind": "pypi-channel",
-      "path": "tpu/models/requirements-tools.txt",
+      "path": "soc/sg2002/tpu/models/requirements-tools.txt",
       "pattern": "^(numpy<[0-9]+)$",
       "pull_request": {
         "id": "numpy",

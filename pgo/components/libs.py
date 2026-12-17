@@ -32,8 +32,8 @@ NAME = 'libs'
 KIND = 'gcc'
 WEIGHTING = 'time'
 PARTS = {'musl': ('platform/musl/profile/manifest.json', 'musl.gcda.tar.xz'),
-         'openssl': ('firmware/crypto/openssl-c906/profile/manifest.json', 'openssl.gcda.tar.xz'),
-         'zlib': ('platform/zlib-ng/profile/manifest.json', 'zlib.gcda.tar.xz')}
+         'openssl': ('soc/sg2002/crypto/openssl-c906/profile/manifest.json', 'openssl.gcda.tar.xz'),
+         'zlib': ('soc/sg2002/zlib-ng/profile/manifest.json', 'zlib.gcda.tar.xz')}
 MANIFEST = PARTS['musl'][0]
 COUNTERS = '/var/tmp/nkos-pgo'
 SERVICE = 'nanokvm-app'

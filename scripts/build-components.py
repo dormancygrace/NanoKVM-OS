@@ -27,40 +27,40 @@ SDK_INDEPENDENT = {"web", "firmware"}
 COMPONENTS = {
     'kernel': (['platform/kernel', 'scripts/kernel-hot-text/check.py', 'scripts/kernel-hot-text/hotlist.py'], ['linux'], [],
                ['images/Image', 'component-support/kernel']),
-    'modules': (['platform/modules', 'scripts/build-c906l-firmware.py', 'pgo/kmod', 'pgo/profile_fit.py'],
+    'modules': (['soc/sg2002/modules', 'scripts/build-c906l-firmware.py', 'pgo/kmod', 'pgo/profile_fit.py'],
                 ['osdrv', 'aic8800', 'opus'], ['kernel'],
                 ['images/lib']),
-    'uboot': (['platform/uboot'], ['u-boot'], [], ['images/u-boot.bin', 'uboot/src/Licenses']),
-    'opensbi': (['platform/opensbi', 'scripts/nanokvm-opensbi-manifest.py'], ['opensbi'], [],
+    'uboot': (['soc/sg2002/uboot'], ['u-boot'], [], ['images/u-boot.bin', 'uboot/src/Licenses']),
+    'opensbi': (['soc/sg2002/opensbi', 'scripts/nanokvm-opensbi-manifest.py'], ['opensbi'], [],
                 ['images/opensbi', 'opensbi/src/COPYING.BSD']),
-    'fip': (['platform/fsbl', 'scripts/nanokvm-fip.py', 'scripts/gen-oled-boot-logo.py',
-             'support/kvm_system/main/lib/oled_ctrl/oled_font.h'],
+    'fip': (['soc/sg2002/fsbl', 'scripts/nanokvm-fip.py', 'scripts/gen-oled-boot-logo.py',
+             'soc/sg2002/support/kvm_system/main/lib/oled_ctrl/oled_font.h'],
             ['sipeed-sdk'], ['uboot', 'opensbi'],
             ['images/fip.bin', 'images/fip-manifest.json', 'images/fsbl',
              'images/oled-logo', 'images/fip-licenses']),
-    'initramfs': (['platform/boot'], [], ['kernel'],
+    'initramfs': (['soc/sg2002/boot'], [], ['kernel'],
                   ['images/initramfs.cpio.lz4', 'images/licenses/initramfs']),
-    'boot': (['platform/boot', 'firmware/boards'], [], ['kernel', 'initramfs'],
+    'boot': (['soc/sg2002/boot', 'soc/sg2002/boards'], [], ['kernel', 'initramfs'],
              ['images/boot', 'images/dtb', 'images/boot-fit']),
-    'native': (['platform/native', 'firmware/mpi', 'firmware/sensor', 'firmware/sources.json',
-                'support/additional', 'scripts/build-mpi.sh', 'scripts/build-isp.py',
+    'native': (['soc/sg2002/native', 'soc/sg2002/mpi', 'soc/sg2002/sensor', 'firmware/sources.json',
+                'soc/sg2002/support/additional', 'scripts/build-mpi.sh', 'scripts/build-isp.py',
                 'scripts/build-mpi-bin.py', 'scripts/build-hdmi-light.py', 'scripts/build-mmf.py',
                 'scripts/build-capture.py', 'scripts/nanokvm_mmf_link.py'],
                ['cvi-mpi', 'sensors', 'json-c', 'miniz', 'inih'], ['modules'],
                ['images/native', 'images/native-licenses']),
-    'tpu': (['tpu'], ['tpu-runtime'], [], ['images/tpu']),
-    'system': (['support/kvm_system', 'support/additional/kvm', 'scripts/build-system.py'],
+    'tpu': (['soc/sg2002/tpu'], ['tpu-runtime'], [], ['images/tpu']),
+    'system': (['soc/sg2002/support/kvm_system', 'soc/sg2002/support/additional/kvm', 'scripts/build-system.py'],
                [], [], ['images/system']),
-    'tools': (['support/nanokvm_update_edid', 'firmware/boards', 'firmware/probes/edid120',
-               'firmware/mpi/nanokvm_i2c.h', 'firmware/mpi/nanokvm_receiver_lock.h',
-               'firmware/mpi/nanokvm_receiver_timing.h',
+    'tools': (['soc/sg2002/support/nanokvm_update_edid', 'soc/sg2002/boards', 'firmware/probes/edid120',
+               'soc/sg2002/mpi/nanokvm_i2c.h', 'soc/sg2002/mpi/nanokvm_receiver_lock.h',
+               'soc/sg2002/mpi/nanokvm_receiver_timing.h',
                'firmware/services/nkos-uvc.c',
-               'firmware/services/nanokvm-serial-console.sh', 'firmware/crypto/openssl-c906',
-               'firmware/cpu/go-crypto-c906', 'platform/lolcat', 'platform/zlib-ng',
+               'firmware/services/nanokvm-serial-console.sh', 'soc/sg2002/crypto/openssl-c906',
+               'soc/sg2002/cpu/go-crypto-c906', 'platform/lolcat', 'soc/sg2002/zlib-ng',
                'firmware/alpine/packages/nanokvm-zlib/zlib-1.3.2.symbols',
                'platform/musl', 'firmware/alpine/packages/nanokvm-musl/musl-1.2.6.symbols',
-               'support/usb-audio-capture', 'platform/modules/c906l/nanokvm_opus.h',
-               'scripts/build-busybox-devmem.sh', 'platform/llvm/busybox.patch', 'scripts/build-serial-console-disk.py',
+               'soc/sg2002/support/usb-audio-capture', 'soc/sg2002/modules/c906l/nanokvm_opus.h',
+               'scripts/build-busybox-devmem.sh', 'soc/sg2002/llvm/busybox.patch', 'scripts/build-serial-console-disk.py',
                'scripts/build-qhd-edid.py', 'scripts/build-monitor-edids.py',
                'scripts/build-portrait-edid.py', 'scripts/build-wide-monitor-edids.py',
                'scripts/edid-rgb-range.py', 'scripts/build-usb-audio.py', 'scripts/build-openssl.py',
@@ -77,7 +77,7 @@ COMPONENTS = {
 }
 COMMON = ['platform/build.sh', 'platform/compiler-cache.sh',
           'scripts/nanokvm_cpu_profile.py', 'scripts/build-components.py']
-# The kinds of platform/cpu-profile.json whose flags each component is built with, beyond 'userspace', which
+# The kinds of soc/sg2002/cpu-profile.json whose flags each component is built with, beyond 'userspace', which
 # toolchain-id covers. A component fingerprints these flags, not the whole profile, so changing the server's
 # optimization rebuilds the server only. The build checks the kinds it asks for against these and those of its
 # dependencies (kernel-state, for example, asks for the kernel's).
@@ -136,10 +136,10 @@ def allowed_kinds(name):
 def declared_inputs(name):
     paths, pins, dependencies, _ = COMPONENTS[name]
     # The profile is read by nanokvm_cpu_profile.py; its flags enter the fingerprint per kind.
-    result_paths, result_pins = set(COMMON + paths + ['platform/cpu-profile.json']), set(pins)
+    result_paths, result_pins = set(COMMON + paths + ['soc/sg2002/cpu-profile.json']), set(pins)
     if name not in ('web', 'firmware'):
         # toolchain-id fingerprints this entire tree and the Buildroot pin.
-        result_paths.add('firmware/buildroot')
+        result_paths.add('soc/sg2002/buildroot')
         result_pins.add('buildroot')
     for dependency in dependencies:
         more_paths, more_pins = declared_inputs(dependency)

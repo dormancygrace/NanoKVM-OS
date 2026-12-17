@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build the program of the SG2002's small core (C906L) for nanokvm_c906l.
 
-platform/modules/c906l/firmware/ with libopus (float, plain C: the C906L has
+soc/sg2002/modules/c906l/firmware/ with libopus (float, plain C: the C906L has
 no vector unit) from the archive pinned in platform/sources.lock, compiled with the
 smallcore CPU profile as a static PIE at 0; start.S applies its
 R_RISCV_RELATIVE relocations, the only kind allowed here. The math functions
@@ -52,7 +52,7 @@ def main():
                 if line.split()[:1] == ['opus'])
     if hashlib.sha256(a.opus_archive.read_bytes()).hexdigest() != lock[2]:
         sys.exit('c906l: Opus archive hash mismatch')
-    src = ROOT / 'platform/modules/c906l'
+    src = ROOT / 'soc/sg2002/modules/c906l'
     header = (src / 'c906l.h').read_text()
     program_max = int(re.search(r'#define C906L_PROGRAM_MAX\s+(0x[0-9a-f]+)', header).group(1), 16)
     profile = nanokvm_cpu_profile.flags('smallcore')

@@ -30,10 +30,10 @@ from components import server
 NAME = 'kmods'
 KIND = 'gcc'
 WEIGHTING = 'time'
-PARTS = {'aic8800': ('platform/modules/aic8800/profile/manifest.json', 'aic8800.gcda.tar.xz'),
-         'ovpn': ('platform/modules/ovpn/profile/manifest.json', 'ovpn.gcda.tar.xz'),
-         'uvc': ('platform/modules/uvc/profile/manifest.json', 'uvc.gcda.tar.xz'),
-         'uvcvideo': ('platform/modules/uvcvideo/profile/manifest.json', 'uvcvideo.gcda.tar.xz')}
+PARTS = {'aic8800': ('soc/sg2002/modules/aic8800/profile/manifest.json', 'aic8800.gcda.tar.xz'),
+         'ovpn': ('soc/sg2002/modules/ovpn/profile/manifest.json', 'ovpn.gcda.tar.xz'),
+         'uvc': ('soc/sg2002/modules/uvc/profile/manifest.json', 'uvc.gcda.tar.xz'),
+         'uvcvideo': ('soc/sg2002/modules/uvcvideo/profile/manifest.json', 'uvcvideo.gcda.tar.xz')}
 MANIFEST = PARTS['aic8800'][0]
 COUNTERS = '/var/tmp/nkos-pgo-kmods'
 SERVICE = 'nanokvm-app'

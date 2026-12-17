@@ -28,7 +28,7 @@ namespace nkos::video::srtp_frame {
 
 namespace {
 
-// The driver's ABI (platform/modules/hwcrypto/hwcrypto.h).
+// The driver's ABI (soc/sg2002/modules/hwcrypto/hwcrypto.h).
 constexpr unsigned abi = 1;
 constexpr std::size_t engine_max = 4096;
 constexpr std::size_t chain_max = 64;

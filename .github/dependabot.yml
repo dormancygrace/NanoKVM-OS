@@ -97,7 +97,7 @@ updates:
       default-days: 3
 
   - package-ecosystem: pip
-    directory: /tpu/models
+    directory: /soc/sg2002/tpu/models
     schedule:
       interval: daily
       time: "06:00"

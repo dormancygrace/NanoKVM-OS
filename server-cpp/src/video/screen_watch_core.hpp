@@ -20,7 +20,7 @@ namespace nkos::video::screen_watch {
 using Clock = std::chrono::steady_clock;
 using Planes = std::vector<unsigned char>;
 
-// The classifier's input (tpu/models/screen/synth.py INPUT).
+// The classifier's input (soc/sg2002/tpu/models/screen/synth.py INPUT).
 inline constexpr int thumb_width = 224, thumb_height = 128;
 // The screenshot sent with a crash.
 inline constexpr int shot_width = 960;

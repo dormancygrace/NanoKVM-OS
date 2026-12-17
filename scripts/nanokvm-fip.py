@@ -59,7 +59,7 @@ LZ4_FRAME_MAGIC = b"\x04\x22\x4d\x18"
 # The one frame layout the build produces (lz4 -12 -B5 --no-frame-crc) and the FIP accepts:
 # FLG: version 01, independent blocks, no block/content checksum, no content size, no
 # dictionary; BD: 256 KiB blocks (small enough for the reference LZ4F decoder's buffers, which
-# the FSBL used before platform/fsbl patch 0006).
+# the FSBL used before soc/sg2002/fsbl patch 0006).
 LZ4_FLG = 0x60
 LZ4_BD = 0x50
 LZ4_BLOCK_MAX = 256 << 10
@@ -257,10 +257,10 @@ def validate(candidate, bl2, chip_conf, ddr_param, monitor, uboot, manifest):
     require(new["DDR_PARAM"] == ddr_param + bytes((-len(ddr_param)) % ALIGN), "packaged DDR parameters differ")
     require(p2["DDR_PARAM_SIZE"] == len(new["DDR_PARAM"]), "unexpected DDR parameter size")
     require(not new["BLCP"], "unexpected BLCP image")
-    # The M-mode DT reserves no memory at SMALL_CORE_ADDR (platform/opensbi/nanokvm.dts),
+    # The M-mode DT reserves no memory at SMALL_CORE_ADDR (soc/sg2002/opensbi/nanokvm.dts),
     # so a small-core image there would be overwritten by Linux.
     require(not new["BLCP_2ND"], "BLCP_2ND image requires a small-core reservation in the OpenSBI DT")
-    # OpenSBI is an LZ4 frame; the FSBL (platform/fsbl patch 0005) decompresses it to MONITOR_RUNADDR.
+    # OpenSBI is an LZ4 frame; the FSBL (soc/sg2002/fsbl patch 0005) decompresses it to MONITOR_RUNADDR.
     # finish_monitor() decodes up to the U-Boot header
     lz4_payload(new["MONITOR"], monitor, "MONITOR", UBOOT_ADDR - 32 - MONITOR_ADDR)
     require(sha(monitor) == manifest["binary_sha256"], "OpenSBI manifest hash mismatch")

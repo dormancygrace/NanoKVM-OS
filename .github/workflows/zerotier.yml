@@ -17,16 +17,16 @@ on:
       - .github/workflows/zerotier.yml
       - .github/actions/prepare-build/**
       # The toolchain's inputs (toolchain-id): the job below decides whether they change ZeroTier's compiler.
-      - firmware/buildroot/**
+      - soc/sg2002/buildroot/**
       - platform/sources.lock
       - platform/build.sh
       - firmware/alpine/packages/nanokvm-zerotier/**
-      - platform/modules/hwcrypto/hwcrypto.h
-      - firmware/cpu/go-crypto-c906/gen_ghash_table.py
+      - soc/sg2002/modules/hwcrypto/hwcrypto.h
+      - soc/sg2002/cpu/go-crypto-c906/gen_ghash_table.py
       - scripts/build-zerotier-addon.py
       - pgo/profile_fit.py
       - scripts/nanokvm_cpu_profile.py
-      - platform/cpu-profile.json
+      - soc/sg2002/cpu-profile.json
       - scripts/addon_packages.py
       - scripts/pages_store.py
       - scripts/next-addon-revision.py
@@ -68,8 +68,8 @@ jobs:
             platform/build.sh -o "$RUNNER_TEMP/out-$2" toolchain-id
             git ls-files -s firmware/alpine/packages/nanokvm-zerotier scripts/build-zerotier-addon.py \
               scripts/nanokvm_cpu_profile.py scripts/addon_packages.py scripts/pages_store.py \
-              scripts/next-addon-revision.py platform/modules/hwcrypto/hwcrypto.h \
-              firmware/cpu/go-crypto-c906/gen_ghash_table.py pgo/profile_fit.py .github/workflows/zerotier.yml \
+              scripts/next-addon-revision.py soc/sg2002/modules/hwcrypto/hwcrypto.h \
+              soc/sg2002/cpu/go-crypto-c906/gen_ghash_table.py pgo/profile_fit.py .github/workflows/zerotier.yml \
               .github/actions/prepare-build
           )
           git worktree add -q --detach "$RUNNER_TEMP/base" "$BASE"
@@ -211,7 +211,7 @@ jobs:
           assert record["patch_sha512"] == digests, record
           assert set(record["modifications"]) == set(digests), record
           assert record["extra_sources"] == [
-              "platform/modules/hwcrypto/hwcrypto.h", "firmware/cpu/go-crypto-c906/gen_ghash_table.py"
+              "soc/sg2002/modules/hwcrypto/hwcrypto.h", "soc/sg2002/cpu/go-crypto-c906/gen_ghash_table.py"
           ], record
           assert "ZT_NONFREE=0" in record["build"], record
           PY

@@ -64,7 +64,7 @@ The TPU runs neural networks: about 0.5 TOPS INT8, and BF16.
 
 **Driver.** `cv181x_tpu` (`/dev/cvi-tpu0`) is built with the kernel. It is Armbian's mainline port of the vendor driver (kernel patches 0047 and 0048), with DMA mappings kept until queued jobs finish and device initialisation failures checked. The TPU has no IOMMU: the driver takes dma-buf buffers and gives the runtime their bus address. Its character-device interface is that of the vendor runtime.
 
-**Runtime.** Sophgo's cviruntime, ported to dma-buf heaps, is linked into the programs of the core package `nanokvm-tpu`: `nanokvm-ocr` (text on the screen) and `nanokvm-screen` (the screen-crash classifier). Their models are add-ons; see [tpu/README.md](../tpu/README.md). Like the other SOPHGO components without a licence file, its source is fetched at build time ([DISTRIBUTION.md](DISTRIBUTION.md)). Without `/dev/cvi-tpu0` the runtime aborts, so the server loads the driver before it starts a model.
+**Runtime.** Sophgo's cviruntime, ported to dma-buf heaps, is linked into the programs of the core package `nanokvm-tpu`: `nanokvm-ocr` (text on the screen) and `nanokvm-screen` (the screen-crash classifier). Their models are add-ons; see [soc/sg2002/tpu/README.md](../soc/sg2002/tpu/README.md). Like the other SOPHGO components without a licence file, its source is fetched at build time ([DISTRIBUTION.md](DISTRIBUTION.md)). Without `/dev/cvi-tpu0` the runtime aborts, so the server loads the driver before it starts a model.
 
 **Performance:**
 
@@ -114,7 +114,7 @@ Typical traffic at 1920 × 1080, 90 Hz:
 
 ## Random numbers
 
-The TRNG of the security subsystem (SG2002 TRM, section 22.2) seeds a DRBG from its noise source and returns 128 bits per command. Linux has no driver for it. U-Boot reads it once per boot (`platform/uboot/0010-rng-cv181x-trng.patch`) and puts two values into `/chosen` before it starts Linux:
+The TRNG of the security subsystem (SG2002 TRM, section 22.2) seeds a DRBG from its noise source and returns 128 bits per command. Linux has no driver for it. U-Boot reads it once per boot (`soc/sg2002/uboot/0010-rng-cv181x-trng.patch`) and puts two values into `/chosen` before it starts Linux:
 
 - `rng-seed`, 32 bytes: the 256 bits the kernel needs to count its CRNG as seeded. Linux credits a boot loader's seed by default (`random.trust_bootloader`), so `random: crng init done` appears at 0.000000, before any driver runs (without the seed, after about 2 to 4 s). From then on the kernel reseeds from interrupt timing and CPU jitter;
 - `kaslr-seed`, 8 bytes, for a kernel built with `RANDOMIZE_BASE`.
@@ -176,7 +176,7 @@ A request qualifies when every range starts on a 16-byte boundary and is a whole
 
 ### The device: `/dev/nanokvm-hwcrypto`
 
-User-space programs use the misc device `/dev/nanokvm-hwcrypto` (mode 0600) with the ioctls of `platform/modules/hwcrypto/hwcrypto.h` (ABI version 1). Buffers are passed as user-space virtual addresses.
+User-space programs use the misc device `/dev/nanokvm-hwcrypto` (mode 0600) with the ioctls of `soc/sg2002/modules/hwcrypto/hwcrypto.h` (ABI version 1). Buffers are passed as user-space virtual addresses.
 
 | ioctl | Purpose |
 |---|---|
@@ -235,9 +235,9 @@ The driver never issues these. The engine has no SM3, MD5, SHA-224, SHA-384/512,
 
 The SG2002's second C906 (C906L) encodes the audio of the USB speaker. It runs at 700 MHz (594 MHz without FSBL patch 0014), has an FPU but no vector unit, a 16 KiB 4-way data cache and an 8 KiB 2-way instruction cache.
 
-The module `nanokvm_c906l` (`platform/modules/c906l/`) binds the device-tree node `nanokvm,sg2002-c906l` and starts the core with its own program: libopus 1.6.1 (float, plain C) and a job loop, built by `scripts/build-c906l-firmware.py` from the `smallcore` CPU profile. The program is a static PIE that relocates itself, so the driver can place it anywhere in its 2 MiB of memory.
+The module `nanokvm_c906l` (`soc/sg2002/modules/c906l/`) binds the device-tree node `nanokvm,sg2002-c906l` and starts the core with its own program: libopus 1.6.1 (float, plain C) and a job loop, built by `scripts/build-c906l-firmware.py` from the `smallcore` CPU profile. The program is a static PIE that relocates itself, so the driver can place it anywhere in its 2 MiB of memory.
 
-`/dev/nanokvm-opus` (`platform/modules/c906l/nanokvm_opus.h`) gives each open file one encoder, two at a time. `NANOKVM_OPUS_SETUP` sets bitrate, complexity and VBR constraint; `NANOKVM_OPUS_ENCODE` takes a 20 ms frame of 16-bit stereo PCM and returns the packet. `usb-audio-capture` encodes through it.
+`/dev/nanokvm-opus` (`soc/sg2002/modules/c906l/nanokvm_opus.h`) gives each open file one encoder, two at a time. `NANOKVM_OPUS_SETUP` sets bitrate, complexity and VBR constraint; `NANOKVM_OPUS_ENCODE` takes a 20 ms frame of 16-bit stereo PCM and returns the packet. `usb-audio-capture` encodes through it.
 
 - **Cost.** A 20 ms frame (192 kbit/s, complexity 3, stereo 48 kHz) takes the small core 2.0 ms, 10 % of its time; the big core no longer encodes audio. The packets are byte-identical to libopus on the big core.
 - **Failure.** If a job is not answered within 50 ms, the driver holds the small core in reset, later frames fail, and the helper exits with the error.

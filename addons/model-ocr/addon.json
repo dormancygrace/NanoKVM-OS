@@ -3,7 +3,7 @@
   "version": "1.1.0",
   "license": "Apache-2.0",
   "description": "NanoKVM text recognition: the text detection model (PaddleOCR PP-OCRv6 medium) for the TPU",
-  "url": "https://github.com/dormancygrace/NanoKVM-OS/blob/main/tpu/README.md",
+  "url": "https://github.com/dormancygrace/NanoKVM-OS/blob/main/soc/sg2002/tpu/README.md",
   "os": "5.0.1",
   "depends": "nanokvm-tpu-abi=1",
   "models": [
@@ -11,7 +11,7 @@
   ],
   "files": {},
   "licenses": [
-    "tpu/models/LICENSE.PaddleOCR"
+    "soc/sg2002/tpu/models/LICENSE.PaddleOCR"
   ],
   "scripts": {}
 }

@@ -34,7 +34,7 @@ musl  link  /lib/libc.musl-riscv64.so.1                  -     ld-musl-riscv64.s
 musl  file  /usr/share/licenses/nanokvm-musl/COPYRIGHT   0644  @tools/musl/COPYRIGHT
 
 # nanokvm-tpu: the programs that run models on the TPU, linked
-# statically with the runtime (tpu/README.md). The models are add-ons, in
+# statically with the runtime (soc/sg2002/tpu/README.md). The models are add-ons, in
 # /usr/lib/nanokvm-tpu/models.
 tpu file /usr/lib/nanokvm-tpu/bin/nanokvm-ocr     0755  @tpu/nanokvm-ocr
 tpu file /usr/lib/nanokvm-tpu/bin/nanokvm-screen  0755  @tpu/nanokvm-screen
@@ -183,7 +183,7 @@ app   file  /kvmapp/system/share/usb-audio/SOURCE         0644  @tools/usb-audio
 app   file  /kvmapp/system/share/usb-audio/tinyalsa-LICENSE 0644 @tools/usb-audio/tinyalsa-LICENSE
 app   file  /kvmapp/system/share/serial-console/nanokvm-serial-console.sh  0755 @tools/serial-console/nanokvm-serial-console.sh
 app   file  /kvmapp/system/share/serial-console/nanokvm-serial-console.img 0644 @tools/serial-console/nanokvm-serial-console.img
-app   file  /kvmapp/system/tool/E21_NanoKVM.bin           0644  support/nanokvm_update_edid/E21_NanoKVM.bin
+app   file  /kvmapp/system/tool/E21_NanoKVM.bin           0644  soc/sg2002/support/nanokvm_update_edid/E21_NanoKVM.bin
 app   link  /kvmapp/system/tool/nanokvm_update_edid       -     /usr/sbin/nanokvm_update_edid
 
 # nanokvm-release: the release marker that depends on the tested package set
@@ -196,8 +196,8 @@ firmware tree /lib/firmware                        0644  @firmware/lib/firmware
 firmware tree /usr/share/fw_vcodec                 0644  @firmware/fw_vcodec
 firmware tree /usr/share/nanokvm/edid              0644  @tools/edid
 firmware tree /usr/share/licenses/nanokvm-firmware 0644 @firmware/licenses
-firmware file /usr/share/nanokvm/board-defaults/sensor_cfg.ini       0644 firmware/boards/sensor-defaults/sensor_cfg.ini
-firmware file /usr/share/nanokvm/board-defaults/sensor_cfg.ini.LT    0644 firmware/boards/sensor-defaults/sensor_cfg.ini
+firmware file /usr/share/nanokvm/board-defaults/sensor_cfg.ini       0644 soc/sg2002/boards/sensor-defaults/sensor_cfg.ini
+firmware file /usr/share/nanokvm/board-defaults/sensor_cfg.ini.LT    0644 soc/sg2002/boards/sensor-defaults/sensor_cfg.ini
 
 # nanokvm-kernel and nanokvm-kmod: the platform outputs
 kernel tree /usr/lib/nanokvm/boot                  0644  @boot

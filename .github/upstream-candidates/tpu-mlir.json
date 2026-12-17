@@ -5,15 +5,15 @@
   "candidate_key": "1.31",
   "status": "pending-review",
   "upstream": "https://github.com/sophgo/tpu-mlir/releases/tag/v1.31",
-  "source_path": "tpu/models/convert.sh",
+  "source_path": "soc/sg2002/tpu/models/convert.sh",
   "strategy": "review",
   "evidence": {
     "wheel": "tpu_mlir-1.31-py3-none-any.whl",
     "sha256": "5b52eda67bc5a57273b91a6ec65d2c47e24d2a5a307cb3256e8f48ee919f73f3"
   },
   "pin_files_updated": [
-    "tpu/models/convert.sh",
-    "tpu/models/screen/train.sh"
+    "soc/sg2002/tpu/models/convert.sh",
+    "soc/sg2002/tpu/models/screen/train.sh"
   ],
   "upstream_commit": "37963d448939dbf26f8df127ed70db47eebe51cd"
 }

@@ -36,7 +36,7 @@ class UnpackTests(unittest.TestCase):
         build_command, packing = run.split('\n', 1)
         self.assertEqual(build_command, 'platform/build.sh -o "$OUT" -u packages rootfs image')
         verify_command, packing = packing.split('\n', 1)
-        self.assertEqual(verify_command, 'bash platform/llvm/finish')
+        self.assertEqual(verify_command, 'bash soc/sg2002/llvm/finish')
         # The optional builder is also expensive; exercise its handoff with a
         # prepared output just as the ordinary image builder above.
         command = '  platform/build.sh -o "$OUT" stock-installer'

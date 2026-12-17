@@ -44,7 +44,7 @@ tar -xf "$DOWNLOADS/zlib-ng.tar" -C "$scratch"
 mkdir -p "$out/src/zlib-ng"
 cp -rL "$scratch/." "$out/src/zlib-ng/"
 rm -rf "$scratch"
-apply "$out/src/zlib-ng" "$repo/platform/zlib-ng"
+apply "$out/src/zlib-ng" "$repo/soc/sg2002/zlib-ng"
 CROSS="$cross" CMAKE="$TOOLCHAIN/bin/cmake" CPU_FLAGS="$(python3 "$repo/scripts/nanokvm_cpu_profile.py" userspace)" \
     JOBS="$JOBS" PGO="$mode" PGO_PROFILE="${ZLIB_PROFILE:-}" \
     bash "$repo/scripts/build-zlib-ng.sh" "$out/src/zlib-ng" "$out/zlib"

@@ -4,9 +4,9 @@
 usage: gen-stock-oled.py OUTPUT_DIR
 
 Writes PANEL-STEP.bin for both panels (wide: Cube/Full, narrow: PCIe), in the
-image format of gen-oled-boot-logo.py, which stock-oled (firmware/stock-install/
+image format of gen-oled-boot-logo.py, which stock-oled (soc/sg2002/stock-install/
 oled.c) sends to the panel. prepare and restart are shown on stock by
-firmware/stock-install/install.sh, the others by the recovery boot's init."""
+soc/sg2002/stock-install/install.sh, the others by the recovery boot's init."""
 import importlib.util
 import sys
 from pathlib import Path

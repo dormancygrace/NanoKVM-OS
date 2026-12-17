@@ -39,7 +39,7 @@ oldest is deleted.
 **Kernel crashes.** A kernel oops panics and reboots after 10 s, before
 the minute's archive write. The kernel keeps the dump and its console
 output in 128 KiB of RAM (pstore/ramoops at `0x8d000000`, set in
-`firmware/boards/nanokvm-common.dtsi`), which a power loss clears and a
+`soc/sg2002/boards/nanokvm-common.dtsi`), which a power loss clears and a
 reboot normally keeps. The console record takes every message level
 (kernel patch 0092), although the serial console prints none (`loglevel=0`),
 so a reset by the hardware watchdog after a hang still leaves the kernel's

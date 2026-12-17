@@ -30,7 +30,7 @@ runs:
         echo "OUT=$work/os/boardbuild" >> "$GITHUB_ENV"
         echo "NK_DOWNLOADS=$work/downloads" >> "$GITHUB_ENV"
         echo "NK_GIT_DOWNLOADS=$work/downloads" >> "$GITHUB_ENV"
-        JOBS=$(nproc) bash platform/llvm/fetch "$work"
+        JOBS=$(nproc) bash soc/sg2002/llvm/fetch "$work"
     - name: Build and audit LLVM payloads
       shell: bash
-      run: bash platform/llvm/build --payloads
+      run: bash soc/sg2002/llvm/build --payloads

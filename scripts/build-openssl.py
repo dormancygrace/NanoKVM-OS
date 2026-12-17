@@ -14,7 +14,7 @@ import tarfile
 from nanokvm_cpu_profile import flags, profile_use, record
 
 ROOT = Path(__file__).resolve().parents[1]
-PROFILE = ROOT / 'firmware/crypto/openssl-c906/profile/openssl.gcda.tar.xz'
+PROFILE = ROOT / 'soc/sg2002/crypto/openssl-c906/profile/openssl.gcda.tar.xz'
 # Not built: the FIPS provider (the runtime package never carried fips.so), kTLS (the kernel has no CONFIG_TLS) and
 # the AF_ALG, CryptoAPI and VIA PadLock engines (the kernel has no AF_ALG; the other two are empty on RISC-V). The
 # ENGINE API, loader_attic and the legacy provider stay: Alpine programs link the API, and the legacy provider has MD4,
@@ -45,21 +45,21 @@ def build(archive, output, cross, jobs, pgo='use', pgo_profile=None):
     with tarfile.open(archive) as tar:
         tar.extractall(output, filter='data')
     source = output / url.rsplit('/', 1)[-1].removesuffix('.tar.gz')
-    patches = sorted((ROOT / 'firmware/crypto/openssl-c906').glob('*.patch'))
-    subprocess.run(['python3', str(ROOT / 'firmware/crypto/openssl-c906/generate-chacha.py'),
+    patches = sorted((ROOT / 'soc/sg2002/crypto/openssl-c906').glob('*.patch'))
+    subprocess.run(['python3', str(ROOT / 'soc/sg2002/crypto/openssl-c906/generate-chacha.py'),
                     '--binutils', str(cross), '--check'], check=True)
     for bits in ('256', '512'):
-        subprocess.run(['python3', str(ROOT / 'firmware/cpu/go-crypto-c906/gen_sha2_c906.py'), '--bits', bits,
+        subprocess.run(['python3', str(ROOT / 'soc/sg2002/cpu/go-crypto-c906/gen_sha2_c906.py'), '--bits', bits,
                         '--name', 'ossl_sha%s_c906_blocks' % bits, '--check',
-                        str(ROOT / 'firmware/crypto/openssl-c906/0003-sha256-dma.patch'),
+                        str(ROOT / 'soc/sg2002/crypto/openssl-c906/0003-sha256-dma.patch'),
                         'crypto/sha/sha%s-c906.S' % bits], check=True)
-    subprocess.run(['python3', str(ROOT / 'firmware/cpu/go-crypto-c906/gen_ghash_table.py'),
+    subprocess.run(['python3', str(ROOT / 'soc/sg2002/cpu/go-crypto-c906/gen_ghash_table.py'),
                     '--flavor', 'openssl', '--tables', '2', '--name', 'ossl_ghash_blocks_c906', '--check',
-                    str(ROOT / 'firmware/crypto/openssl-c906/0010-ghash-c906.patch')], check=True)
-    subprocess.run(['python3', str(ROOT / 'firmware/cpu/go-crypto-c906/gen_poly1305_vector.py'),
+                    str(ROOT / 'soc/sg2002/crypto/openssl-c906/0010-ghash-c906.patch')], check=True)
+    subprocess.run(['python3', str(ROOT / 'soc/sg2002/cpu/go-crypto-c906/gen_poly1305_vector.py'),
                     '--binutils', str(cross), '--openssl', '--check',
-                    str(ROOT / 'firmware/crypto/openssl-c906/0012-poly1305-c906.patch')], check=True)
-    subprocess.run(['python3', str(ROOT / 'firmware/crypto/openssl-c906/generate-mont.py'),
+                    str(ROOT / 'soc/sg2002/crypto/openssl-c906/0012-poly1305-c906.patch')], check=True)
+    subprocess.run(['python3', str(ROOT / 'soc/sg2002/crypto/openssl-c906/generate-mont.py'),
                     '--binutils', str(cross), '--check'], check=True)
     patch_records = []
     for patch in patches:
@@ -77,7 +77,7 @@ def build(archive, output, cross, jobs, pgo='use', pgo_profile=None):
     # evicted itself (1.2M to 2.0M misses per run of the record benchmark,
     # depending on unrelated layout changes; 0.5M once grouped).
     cflags.append('-ffunction-sections')
-    order = ROOT / 'firmware/crypto/openssl-c906/hot-sections.ld'
+    order = ROOT / 'soc/sg2002/crypto/openssl-c906/hot-sections.ld'
     ldflags_pgo = []
     # The execution profile (pgo/README.md, component libs): recorded with the instrumented build (generate), used
     # by default when the repository has one.
@@ -145,9 +145,9 @@ def build(archive, output, cross, jobs, pgo='use', pgo_profile=None):
     license_dir = runtime / 'usr/share/licenses/nanokvm-openssl3'
     license_dir.mkdir(parents=True)
     shutil.copy2(source / 'LICENSE.txt', license_dir / 'LICENSE.txt')
-    shutil.copy2(ROOT / 'firmware/cpu/go-crypto-c906/LICENSE',
+    shutil.copy2(ROOT / 'soc/sg2002/cpu/go-crypto-c906/LICENSE',
                  license_dir / 'C906-BSD-3-Clause.txt')
-    shutil.copy2(ROOT / 'firmware/cpu/go-crypto-c906/CRYPTOGAMS-LICENSE',
+    shutil.copy2(ROOT / 'soc/sg2002/cpu/go-crypto-c906/CRYPTOGAMS-LICENSE',
                  license_dir / 'CRYPTOGAMS-BSD-3-Clause.txt')
     info_dir = runtime / 'usr/share/nanokvm/openssl'
     info_dir.mkdir(parents=True)
@@ -177,10 +177,10 @@ def check_hot_layout(order, libraries, nm):
         hot = [int(row[0], 16) for row in rows if count[row[2]] == 1]
         spans.append(max(hot) - min(hot) if hot else 0)
     if not names:
-        raise SystemExit('%s lists no function; regenerate it (firmware/crypto/openssl-c906/README.md)' % order)
+        raise SystemExit('%s lists no function; regenerate it (soc/sg2002/crypto/openssl-c906/README.md)' % order)
     if len(found) < len(names) * 0.9 or max(spans) > 320 * 1024:
         raise SystemExit('hot-sections.ld no longer matches libcrypto and libssl: %d of %d functions, span %d KiB; '
-                         'regenerate it (firmware/crypto/openssl-c906/README.md)'
+                         'regenerate it (soc/sg2002/crypto/openssl-c906/README.md)'
                          % (len(found), len(names), max(spans) // 1024))
 
 

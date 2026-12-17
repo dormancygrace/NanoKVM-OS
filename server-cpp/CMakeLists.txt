@@ -9,7 +9,7 @@ project(nanokvm_server CXX C ASM)
 #   OPENSSL_ROOT nanokvm-openssl (include/, libssl.so, libcrypto.so)
 #   GLAZE_ROOT   glaze source tree (include/)
 #   RYML_HEADER  rapidyaml single header
-#   KVM_ROOT     the native capture library: include/kvm_vision.h (support/additional/kvm) and dl_lib/libkvm.so
+#   KVM_ROOT     the native capture library: include/kvm_vision.h (soc/sg2002/support/additional/kvm) and dl_lib/libkvm.so
 #                (built by the system build; installed next to the server as dl_lib/)
 #   TURBOJPEG_ROOT libjpeg-turbo (static, scalar: its RVV code needs RVV 1.0), SPNG_SRC libspng source,
 #                ZLIB_ROOT the image's zlib-ng (/usr/lib/libz.so.1 on the device)
@@ -40,7 +40,7 @@ set(CURL_LIB "" CACHE FILEPATH "the image's libcurl.so.4")
 set(LIVE555_SRC "" CACHE PATH "live555 source tree (liveMedia/, groupsock/, UsageEnvironment/, BasicUsageEnvironment/)")
 set(TRANSMISSION_SRC "" CACHE PATH "Transmission source tree (libtransmission/)")
 set(TRANSMISSION_ROOT "" CACHE PATH "libtransmission build (lib/*.a, include/)")
-set(TORRENT_OPT "-O3" CACHE STRING "the optimization level of nkos-torrent (platform/cpu-profile.json torrent_optimization)")
+set(TORRENT_OPT "-O3" CACHE STRING "the optimization level of nkos-torrent (soc/sg2002/cpu-profile.json torrent_optimization)")
 
 foreach(v LWS_ROOT OPENSSL_ROOT GLAZE_ROOT RYML_HEADER KVM_INCLUDE KVM_LIB_DIR TURBOJPEG_ROOT SPNG_SRC ZLIB_ROOT CURL_INCLUDE CURL_LIB LDC_ROOT LIVE555_SRC TRANSMISSION_SRC TRANSMISSION_ROOT)
   if(NOT ${v})

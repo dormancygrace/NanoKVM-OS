@@ -47,6 +47,9 @@ std::optional<Codec> selected = [] {
 std::optional<Session> session;
 std::vector<Subscription> subscribers;
 bool keyframe_requested = false;
+// The capture is finding the input's size (native result -4): until it settles, the size files may hold a size it
+// only tries (the auto-detect walk passes 3840x2160 on its way to 2560x1440), which is no reason to change codec.
+bool sizing = false;
 
 // The Auto bit rate (Screen::bitrate_auto) below its ceiling while no viewer of the stream takes it cleanly; a bit
 // rate chosen as a number is never lowered. In a window a viewer lags when it
@@ -190,7 +193,7 @@ void count_rates()
 
 bool h264_blocked(Codec codec)
 {
-	if (codec != Codec::h264) return false;
+	if (codec != Codec::h264 || sizing) return false;
 	auto [w, h] = capture_input_size();
 	return !h264_allowed_for(w, h, screen().height);
 }
@@ -227,6 +230,7 @@ void stop_session()
 	vision::stop();
 	session.reset();
 	cap = {};
+	sizing = false;
 }
 
 // Ends the session with every subscriber; they are told after the source is idle, so they may subscribe again.
@@ -243,6 +247,7 @@ void publish(Frame frame);
 void on_frame(Frame frame)
 {
 	if (!session) return;
+	sizing = frame.result == -4;
 	auto now = Clock::now();
 	if (keyframe_requested && now - session->last_keyframe_request >= std::chrono::milliseconds(500)) {
 		keyframe_requested = false;

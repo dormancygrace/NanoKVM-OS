@@ -217,6 +217,9 @@ export const Desktop = () => {
   const [encoderError, setEncoderError] = useState<string | null>(null);
   const [joinAttempt, setJoinAttempt] = useState(0);
   const joinRetries = useRef(0);
+  // Joins again while the device codec is one this browser cannot play and no
+  // stream runs: the codec follows the input size, which settles after a change.
+  const codecRetries = useRef(0);
   const onEncoderConflict = useCallback((reconfigured = false) => {
     if (reconfigured) joinRetries.current = 0;
     // Handle a simultaneous join between the state read and subscription,
@@ -277,7 +280,12 @@ export const Desktop = () => {
       if (codec !== undefined && codec !== 'h264' && codec !== 'h265') {
         throw new Error('encoder-state-failed');
       }
-      await initializeEncoderCodec(activeVideoMode === 'h264' ? 'webrtc' : 'direct', codec);
+      await initializeEncoderCodec(
+        activeVideoMode === 'h264' ? 'webrtc' : 'direct',
+        codec,
+        rsp.data?.active === true
+      );
+      codecRetries.current = 0;
     };
     // Fetch the player chunk alongside the encoder state, so that the player
     // mounts together with the input handlers that attach to #screen.
@@ -285,10 +293,22 @@ export const Desktop = () => {
     void join()
       .catch((error: unknown) => {
         if (!active) return;
+        const reason = error instanceof Error ? error.message : '';
+        if (reason === 'device-codec-unsupported' && codecRetries.current < 3) {
+          codecRetries.current++;
+          switching = true;
+          setTimeout(() => {
+            if (active) setJoinAttempt((attempt) => attempt + 1);
+          }, 1000);
+          return;
+        }
+        codecRetries.current = 0;
         setEncoderError(
-          error instanceof Error && error.message === 'active-codec-unsupported'
+          reason === 'active-codec-unsupported'
             ? 'screen.activeEncoderUnsupported'
-            : 'screen.encoderStateFailed'
+            : reason === 'device-codec-unsupported'
+              ? 'screen.encoderUnsupported'
+              : 'screen.encoderStateFailed'
         );
       })
       .then(() => playerReady)

@@ -29,14 +29,18 @@ export function getEncoderCodec(): EncoderCodec {
 // belongs to this page session, not to the user's persisted manual preference.
 export async function initializeEncoderCodec(
   transport: EncoderTransport,
-  activeCodec?: EncoderCodec
+  activeCodec?: EncoderCodec,
+  viewerActive = false
 ): Promise<EncoderCodec> {
   if (activeCodec) {
     // A joining browser follows the existing encoder without overwriting its
     // saved preference or silently reconfiguring other viewers' stream.
     effectiveCodec = activeCodec;
     if (!(await isEncoderCodecSupported(transport, activeCodec))) {
-      throw new Error('active-codec-unsupported');
+      // Without a running stream the codec is the device's choice (an
+      // administrator's selection, or H.265 for a picture H.264 cannot
+      // encode), not another viewer's.
+      throw new Error(viewerActive ? 'active-codec-unsupported' : 'device-codec-unsupported');
     }
     return activeCodec;
   }

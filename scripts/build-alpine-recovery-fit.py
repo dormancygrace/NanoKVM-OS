@@ -84,7 +84,7 @@ def main() -> None:
     parser.add_argument("--boot-sha256", required=True, type=lambda value: parse_hash(value, "--boot-sha256"))
     parser.add_argument("--f2fs-build", type=Path, default=Path("build/f2fs"))
     parser.add_argument("--boot-dir", type=Path)
-    parser.add_argument("--init-template", type=Path, default=Path("firmware/alpine/recovery/init"))
+    parser.add_argument("--init-template", type=Path, default=Path("soc/sg2002/rootfs/recovery/init"))
     parser.add_argument("--output", type=Path, default=Path("work/alpine/recovery"))
     args = parser.parse_args()
 

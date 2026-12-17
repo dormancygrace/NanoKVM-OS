@@ -23,6 +23,7 @@ reads this directory.
 | `mpi/` | Media library compatibility code and the vendor ISP object list |
 | `native/cvi_mpi/` | Patches for the SOPHGO media libraries (`cvi_mpi`) |
 | `opensbi/` | upstream generic SG2002 configuration, M-mode DT, FDT handoff and C906 draft VS compatibility patches |
+| `rootfs/` | Root filesystem files only the SG2002 boards use, laid out as in `firmware/alpine/` and `kvmapp/` (`platform/packages.list` installs them): board selection and the HDMI receiver probe (`compat/nkos-board-select`, `compat/S15kvmhwd`), boot payload activation and the SD card layout (`compat/nanokvm-activate-kernel`, `compat/nanokvm-firstboot-storage`, `compat/nanokvm-stage-update`, `recovery/init`), the AIC8800 Wi-Fi tools and loader (`compat/nanokvm-wifi-tx-*`, `kvmapp/system/init.d/S25wifimod`), the media modules (`openrc/nanokvm-modules`, `modprobe.d/`) and the CryptoDMA loader (`kvmapp/system/init.d/S94hwcrypto`) |
 | `sensor/` | LT6911 HDMI receiver driver patches |
 | `sources/` | BusyBox 1.36.1 source, kept for the GPL while v2.0-b4 is supported |
 | `sources.lock` | The upstream inputs only the SG2002 build uses (U-Boot, OpenSBI, the Sophgo drivers, media libraries, sensors and TPU runtime, the Sipeed SDK paths), in the format of `platform/sources.lock` |

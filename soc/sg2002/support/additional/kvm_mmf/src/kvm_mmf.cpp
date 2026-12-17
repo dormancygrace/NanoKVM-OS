@@ -3678,7 +3678,8 @@ int mmf_read_bgr_planar(int width, int height, uint8_t *out, size_t size, int ti
 	}
 	// The previous read's pool is still busy: like a picture not yet there.
 	if (_mmf_release_picture_pool() != CVI_SUCCESS) return -3;
-	const int piece_w = pieces ? MMF_PICTURE_MAX_W : width;
+	// Leave a full minimum-width output for the last crop, even just above 1280.
+	const int piece_w = pieces ? std::min(MMF_PICTURE_MAX_W, width - VPSS_MIN_IMAGE_WIDTH) : width;
 	// The channel has the first piece's size before its pool is made.
 	if (!_mmf_picture_chn_set(pieces, 0, piece_w, height)) return -1;
 	const uint32_t bytes = COMMON_GetPicBufferSize(piece_w, height, PIXEL_FORMAT_BGR_888_PLANAR,

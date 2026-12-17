@@ -169,7 +169,7 @@ int mmf_watermark_missing(void);
 int mmf_camera_watermark_set(const uint32_t *argb, const int *geometry, int count, int ref_width, int margin);
 /* Blocks of it missing on the open chain's output after the last attempt. */
 int mmf_camera_watermark_missing(void);
-// One picture of the screen scaled to width x height (even, 16..1920) as
+// One screen picture (even dimensions, 32..1920 wide, 16..1920 high) as
 // 8-bit B, G and R planes (width*height each), the TPU models' input layout,
 // from VPSS channel 2. Wider than 1280 it is the input's own size, read in
 // pieces (a watermarked one is at most 1280 wide). 0, -2 without a running

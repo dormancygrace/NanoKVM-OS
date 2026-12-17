@@ -5,16 +5,15 @@ It calls these component builders:
 
 | Script | Builds |
 |---|---|
-| build-mpi.sh, build-isp.py, build-mpi-bin.py | the SOPHGO media libraries |
-| build-mmf.py, build-capture.py | `libkvm_mmf.so` and `libkvm.so` |
-| build-system.py | `kvm_system` |
 | build-busybox-devmem.sh, build-usb-audio.py | `devmem` and `usb-audio-capture` |
 | build-openssl.py | Pinned OpenSSL 3.5 LTS runtime with the C906/O3 profile |
 | build-alpine-packages.sh | the OS packages, inside the Alpine builder tree |
 
-The scripts only the SG2002 build uses (the EDID profiles, the FIP and the
-OpenSBI manifest, the SD card image, the recovery FIT, the OLED images and
-the stock migration package) are in [soc/sg2002/scripts](../soc/sg2002/scripts).
+The scripts only the SG2002 build uses (the SOPHGO media libraries,
+`libkvm_mmf.so` and `libkvm.so`, `kvm_system`, the small core's program, the
+EDID profiles, the FIP and the OpenSBI manifest, the SD card image, the
+recovery FIT, the OLED images and the stock migration package) are in
+[soc/sg2002/scripts](../soc/sg2002/scripts).
 
 Run them through `platform/build.sh`: it prepares their pinned sources and toolchain.
 The update format is described in [docs/UPDATES.md](../docs/UPDATES.md).

@@ -6,8 +6,12 @@ NANOKVM_BUILDROOT_OUTPUT, and a dedicated NANOKVM_MPI_THIRDPARTY_OUTPUT.
 Run after core MPI and ISP builds by platform/build.sh, which checks every
 source tree against its pin.
 """
-from nanokvm_cpu_profile import flags as cpu_flags, record as record_cpu_profile
+import sys
 from pathlib import Path
+
+# The shared build helpers are in the repository's scripts/.
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'scripts'))
+from nanokvm_cpu_profile import flags as cpu_flags, record as record_cpu_profile  # noqa: E402
 import json
 import os
 import shutil
@@ -15,7 +19,7 @@ import subprocess
 import tempfile
 
 os.environ['PATH'] = os.environ.get('NANOKVM_HOST_PATH', '/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin')
-repo = Path(__file__).resolve().parent.parent
+repo = Path(__file__).resolve().parents[3]
 pins = json.loads((repo / 'firmware/sources.json').read_text())
 mpi = Path(os.environ['NANOKVM_MPI_SOURCE']).resolve()
 out = Path(os.environ['NANOKVM_MPI_THIRDPARTY_OUTPUT']).resolve()

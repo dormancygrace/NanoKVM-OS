@@ -1,6 +1,6 @@
---- a/scripts/build-system.py
-+++ b/scripts/build-system.py
-@@ -1,18 +1,16 @@
+--- a/soc/sg2002/scripts/build-system.py
++++ b/soc/sg2002/scripts/build-system.py
+@@ -1,7 +1,7 @@
  #!/usr/bin/env python3
  """Build the NanoKVM board service, kvm_system, from this repository alone.
  
@@ -8,12 +8,16 @@
 +Requires the C906 LLVM SDK and NANOKVM_SYSTEM_OUTPUT. Does not install
  or start the service.
  """
--from nanokvm_cpu_profile import flags as cpu_flags, record as record_cpu_profile
-+from nanokvm_llvm import Toolchain, target_flags
- from pathlib import Path
+ import sys
+@@ -9,14 +9,12 @@
+ 
+ # The shared build helpers are in the repository's scripts/.
+ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'scripts'))
+-from nanokvm_cpu_profile import flags as cpu_flags, record as record_cpu_profile  # noqa: E402
++from nanokvm_llvm import Toolchain, target_flags  # noqa: E402
  import hashlib, json, os, shutil, subprocess, tempfile
  os.environ['PATH']='/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin'
- repo=Path(__file__).resolve().parents[1]
+ repo=Path(__file__).resolve().parents[3]
  output=Path(os.environ['NANOKVM_SYSTEM_OUTPUT']).resolve()
 -cross=str(Path(os.environ['NANOKVM_BUILDROOT_OUTPUT']).resolve()/'host/bin/riscv64-buildroot-linux-musl-')
 -if subprocess.check_output([cross+'gcc','-dumpfullversion'],text=True).strip()!='16.2.0':
@@ -22,7 +26,7 @@
  # The debug data records the compiler's working directory; -ffile-prefix-map
  # turns the repository into ./nanokvm-os, so the output does not depend on it.
  os.chdir(repo)
-@@ -20,10 +18,10 @@
+@@ -24,10 +22,10 @@
  sources=sorted(main.rglob('*.c'))+sorted(main.rglob('*.cpp'))
  sources += [repo/'soc/sg2002/support/additional/kvm/src/vi_state_shared.cpp']
  flags=['-g','-Wall','-Wextra','-ffunction-sections','-fdata-sections',
@@ -36,7 +40,7 @@
  with tempfile.TemporaryDirectory(prefix='system-',dir=output) as directory:
      tmp=Path(directory)
      includes=[main/'include',repo/'soc/sg2002/support/additional/kvm/include']
-@@ -31,24 +29,24 @@
+@@ -35,24 +33,24 @@
      # Keep workstation paths out of assertion strings and debug data.
      path_flags = [f'-ffile-prefix-map={src}={name}' for src, name in [
          (repo, './nanokvm-os'),

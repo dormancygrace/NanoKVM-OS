@@ -235,7 +235,7 @@ The driver never issues these. The engine has no SM3, MD5, SHA-224, SHA-384/512,
 
 The SG2002's second C906 (C906L) encodes the audio of the USB speaker. It runs at 700 MHz (594 MHz without FSBL patch 0014), has an FPU but no vector unit, a 16 KiB 4-way data cache and an 8 KiB 2-way instruction cache.
 
-The module `nanokvm_c906l` (`soc/sg2002/modules/c906l/`) binds the device-tree node `nanokvm,sg2002-c906l` and starts the core with its own program: libopus 1.6.1 (float, plain C) and a job loop, built by `scripts/build-c906l-firmware.py` from the `smallcore` CPU profile. The program is a static PIE that relocates itself, so the driver can place it anywhere in its 2 MiB of memory.
+The module `nanokvm_c906l` (`soc/sg2002/modules/c906l/`) binds the device-tree node `nanokvm,sg2002-c906l` and starts the core with its own program: libopus 1.6.1 (float, plain C) and a job loop, built by `soc/sg2002/scripts/build-c906l-firmware.py` from the `smallcore` CPU profile. The program is a static PIE that relocates itself, so the driver can place it anywhere in its 2 MiB of memory.
 
 `/dev/nanokvm-opus` (`soc/sg2002/modules/c906l/nanokvm_opus.h`) gives each open file one encoder, two at a time. `NANOKVM_OPUS_SETUP` sets bitrate, complexity and VBR constraint; `NANOKVM_OPUS_ENCODE` takes a 20 ms frame of 16-bit stereo PCM and returns the packet. `usb-audio-capture` encodes through it.
 

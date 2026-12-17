@@ -47,7 +47,7 @@ modules() {
     if [[ -n ${llvm_build:-} ]]; then
         cp "$B/c906l.bin" "$src/c906l/c906l.bin"
     else
-        python3 "$repo/scripts/build-c906l-firmware.py" --cross "$cross" --opus-archive "$dl/opus-1.6.1.tar.gz" \
+        python3 "$repo/soc/sg2002/scripts/build-c906l-firmware.py" --cross "$cross" --opus-archive "$dl/opus-1.6.1.tar.gz" \
         --jobs "$jobs" --output "$src/c906l/c906l.bin"
     fi
     cp -r "$repo/soc/sg2002/modules/cv181x-aximon" "$src/aximon"
@@ -349,14 +349,14 @@ native() {
     local env=(NANOKVM_MPI_SOURCE="$n/src/cvi_mpi" NANOKVM_OSDRV_SOURCE="$out/modules/sources/osdrv"
                NANOKVM_KERNEL_SOURCE="$ksrc" NANOKVM_BUILDROOT_OUTPUT="$bo" NANOKVM_CMAKE="$host/cmake"
                JOBS="$jobs")
-    env "${env[@]}" bash "$repo/scripts/build-mpi.sh"
-    env "${env[@]}" "$host/python3" "$repo/scripts/build-isp.py"
+    env "${env[@]}" bash "$repo/soc/sg2002/scripts/build-mpi.sh"
+    env "${env[@]}" "$host/python3" "$repo/soc/sg2002/scripts/build-isp.py"
     env "${env[@]}" NANOKVM_JSON_C_SOURCE="$n/src/json-c" NANOKVM_MINIZ_SOURCE="$n/src/miniz" \
-        NANOKVM_MPI_THIRDPARTY_OUTPUT="$n/bin" "$host/python3" "$repo/scripts/build-mpi-bin.py"
+        NANOKVM_MPI_THIRDPARTY_OUTPUT="$n/bin" "$host/python3" "$repo/soc/sg2002/scripts/build-mpi-bin.py"
     # Always ship one coherent HDMI-light bundle, regardless of inherited profile.
     env "${env[@]}" NANOKVM_SENSOR_SOURCE="$n/src/sensors" NANOKVM_INIH_SOURCE="$n/src/inih" \
         NANOKVM_MPI_THIRDPARTY_OUTPUT="$n/bin" NANOKVM_HDMI_LIGHT_OUTPUT="$n/hdmi-light" \
-        "$host/python3" "$repo/scripts/build-hdmi-light.py"
+        "$host/python3" "$repo/soc/sg2002/scripts/build-hdmi-light.py"
     cp "$n/hdmi-light/dl_lib/"*.so "$img/native/"
     cp -r "$n/hdmi-light/licenses" "$img/native-licenses"
     for lib in "$n/hdmi-light"/cvi-mpi-*; do
@@ -450,7 +450,7 @@ system() {
     rm -rf "$s" "${img:?}/system"
     mkdir -p "$s" "$img/system"
     NANOKVM_BUILDROOT_OUTPUT=$bo NANOKVM_SYSTEM_OUTPUT=$s/out \
-        "$host/python3" "$repo/scripts/build-system.py"
+        "$host/python3" "$repo/soc/sg2002/scripts/build-system.py"
     cp "$s/out/kvm_system" "$img/system/"
 }
 

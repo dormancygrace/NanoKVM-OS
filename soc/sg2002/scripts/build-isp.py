@@ -5,8 +5,12 @@ The LT6911 output bypasses the ISP's image processing, so the closed ISP/3A
 algorithm objects are not built or linked (soc/sg2002/native/cvi_mpi/0017). Requires the same NANOKVM_* environment variables as
 build-mpi.sh.
 """
-from nanokvm_cpu_profile import flags as cpu_flags, record as record_cpu_profile
+import sys
 from pathlib import Path
+
+# The shared build helpers are in the repository's scripts/.
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'scripts'))
+from nanokvm_cpu_profile import flags as cpu_flags, record as record_cpu_profile  # noqa: E402
 import os
 import subprocess
 

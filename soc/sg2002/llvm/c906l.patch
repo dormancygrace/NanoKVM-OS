@@ -1,5 +1,5 @@
---- a/scripts/build-c906l-firmware.py
-+++ b/scripts/build-c906l-firmware.py
+--- a/soc/sg2002/scripts/build-c906l-firmware.py
++++ b/soc/sg2002/scripts/build-c906l-firmware.py
 @@ -43,7 +43,9 @@
  
  def main():

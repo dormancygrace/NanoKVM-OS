@@ -56,6 +56,8 @@ constexpr const char *deferred_file = "/etc/kvm/monitor_edid_deferred";
 constexpr const char *receiver_checked_file = "/run/nanokvm-monitor-edid-checked";
 // nanokvm_update_edid keeps it from before an LT6911D write on a Cube or Lite until the software replug after it.
 constexpr const char *replug_pending_file = "/etc/kvm/monitor_edid_replug_pending";
+// The EDID tool's record of an LT6911UXC EDID memory update it has not completed.
+constexpr const char *memory_pending_file = "/etc/kvm/monitor_edid_memory_pending";
 // Set once the first start found a Cube receiver EDID within 720p/1080p at 60 Hz.
 constexpr const char *edid_checked_file = "/etc/kvm/monitor_edid_checked";
 // Set once the first start found a Cube or Lite receiver EDID declaring the RGB range selectable, or programmed a
@@ -172,7 +174,7 @@ bool programmed(const std::string &path, std::uint16_t height)
 	auto recorded = read(hash_file);
 	if (!recorded) {
 		// A Cube or Lite without a recorded write has an unknown EDID: its rate is not inferred.
-		if (requires_power_cycle()) return false;
+		if (hardware().checked_once()) return false;
 		auto legacy = profile_sha256(edid::profile_path(hardware(), edid_dir, height), id);
 		return legacy && *legacy == *want;
 	}
@@ -205,6 +207,12 @@ std::string verified_tag(const std::string &hash)
 	return trim(hash + " " + trim(read(system_version_file).value_or("")));
 }
 
+void clear_power_cycle_marker()
+{
+	if (std::remove(power_cycle_file) != 0 && errno != ENOENT)
+		log::warn("cannot clear the power-cycle reminder: remove {}: {}", power_cycle_file, oserr::errno_text(errno));
+}
+
 // Records the hash of the EDID just written; nanokvm_update_edid reads the receiver back after writing it.
 void record_profile(const std::string &data)
 {
@@ -214,6 +222,48 @@ void record_profile(const std::string &data)
 		return;
 	}
 	if (!write_file(verified_file, verified_tag(sum) + "\n")) log::warn("cannot record the HDMI receiver EDID check");
+}
+
+std::string read_receiver_edid(std::string &edid);
+std::string held_profile_name(const std::string &hash);
+
+// A Cube or Lite LT6911D or LT6911UXC whose last write may not have reached the source (the tool's pending replug or
+// EDID memory update, or the UXC's reminder): writing the programmed profile again runs the tool, which completes it
+// without rewriting the flash.
+bool replug_owed()
+{
+	if (!hardware().cube() || requires_power_cycle()) return false;
+	return power_cycle_pending() || exists(replug_pending_file) || exists(memory_pending_file);
+}
+
+// A 256-byte receiver copy as a profile is recorded: a one-block profile file is 128 bytes.
+std::string held_bytes(const std::string &edid)
+{
+	return edid.substr(0, (static_cast<std::size_t>(static_cast<unsigned char>(edid[126])) + 1) * 128);
+}
+std::string held_hash(const std::string &edid) { return edid::sha256_hex(held_bytes(edid)); }
+
+// The tool can fail after the receiver's flash took the new EDID (a Cube or Lite LT6911D or LT6911UXC whose replug
+// did not complete), so the recorded profile is set from what the flash holds: a rate or a profile never taken for
+// programmed when it is not, and none skipped when it is. Without a readable copy the record goes (the EDID is then
+// unknown, and nothing is skipped). True when the record matches the receiver.
+bool reconcile_recorded_profile()
+{
+	std::string edid;
+	std::string error = read_receiver_edid(edid);
+	if (error.empty() && !edid::edid_valid(edid)) error = "invalid EDID header or checksum";
+	if (!error.empty()) {
+		log::warn("cannot read the HDMI receiver EDID to update the recorded profile: {}", error);
+		std::remove(hash_file);
+		std::remove(verified_file);
+		return false;
+	}
+	std::string held = held_hash(edid);
+	auto recorded = read(hash_file);
+	if (recorded && trim(*recorded) == held) return true;
+	log::info("the HDMI receiver holds {}; recording it as the programmed profile", held_profile_name(held));
+	record_profile(held_bytes(edid));
+	return read(hash_file).has_value();
 }
 
 // Writes a profile with an identity (nullopt: as shipped) and records it (applyMonitorProfileLocked). Device thread,
@@ -242,7 +292,9 @@ std::string apply_profile(const std::string &path, const std::optional<edid::Ide
 	} cleanup{id.has_value()};
 
 	if (vision::closed()) return "video capture is closed";
-	bool cube = requires_power_cycle();
+	// An LT6911C on a Cube or Lite takes a new EDID at the next power cycle; an LT6911UXC there takes it at once, and
+	// at the next power cycle only when the tool fails after writing its flash.
+	bool cube = hardware().checked_once();
 	if (kvmv_edid_maintenance(1) != 0) return "cannot pause HDMI for monitor change";
 	std::vector<std::string> argv = {update_tool, target};
 	bool pending_before = false;
@@ -251,22 +303,45 @@ std::string apply_profile(const std::string &path, const std::optional<edid::Ide
 		pending_before = exists(power_cycle_file);
 		// The marker is durable before writing: even a timeout or a crash can leave the receiver flash changed.
 		if (!write_file(power_cycle_file, "1\n")) failure = "cannot record the power-cycle reminder";
-		argv = {update_tool, "--accept-power-cycle", target};
+		if (requires_power_cycle()) argv = {update_tool, "--accept-power-cycle", target};
 	}
 	if (failure.empty()) {
 		auto r = process::run(argv, {.timeout = std::chrono::seconds(90)});
 		if (!r.ok()) {
 			log::error("monitor EDID programming failed: {}: {}", exit_text(r), r.output);
 			failure = "monitor EDID programming failed";
-		} else if (cube && !pending_before && r.output.find(write_skipped) != std::string::npos) {
-			// The receiver already held this EDID: no power cycle is needed for it.
-			if (std::remove(power_cycle_file) != 0 && errno != ENOENT)
-				log::warn("cannot clear the power-cycle reminder: remove {}: {}", power_cycle_file, oserr::errno_text(errno));
+		} else if (cube && (!requires_power_cycle() || (!pending_before && r.output.find(write_skipped) != std::string::npos))) {
+			// The source has the new EDID, or the receiver already held it: no power cycle is needed for it.
+			clear_power_cycle_marker();
 		}
 	}
 	if (kvmv_edid_maintenance(0) != 0) failure = join(failure, "cannot restore HDMI after monitor change");
-	if (!failure.empty()) return failure;
+	if (!failure.empty()) {
+		// A Cube or Lite LT6911D or LT6911UXC: the flash may hold the new EDID although its replug failed.
+		if (hardware().cube() && !requires_power_cycle()) reconcile_recorded_profile();
+		return failure;
+	}
 	record_profile(*data);
+	return "";
+}
+
+// An LT6911UXC on a Cube or Lite serves the EDID in its flash after a software replug; the reminder goes once it
+// does, and the recorded profile is set from the flash first (a failed write may have left the record of the profile
+// before it). Device thread.
+std::string apply_installed()
+{
+	if (vision::closed()) return "video capture is closed";
+	if (kvmv_edid_maintenance(1) != 0) return "cannot pause HDMI for monitor change";
+	std::string failure;
+	auto r = process::run({update_tool, "--apply-installed"}, {.timeout = std::chrono::seconds(60)});
+	if (!r.ok()) {
+		log::error("applying the installed EDID failed: {}: {}", exit_text(r), r.output);
+		failure = "applying the installed EDID failed; power cycle the NanoKVM to apply it";
+	}
+	if (kvmv_edid_maintenance(0) != 0) failure = join(failure, "cannot restore HDMI after monitor change");
+	if (!failure.empty()) return failure;
+	if (!reconcile_recorded_profile()) return "cannot record the profile the HDMI receiver holds";
+	clear_power_cycle_marker();
 	return "";
 }
 
@@ -328,7 +403,7 @@ std::string apply_locked(const Settings &update, int fps)
 	if (write || refresh) {
 		auto path = portrait ? edid::portrait_profile_path_at(hw, edid_dir, resolution, fps, regular)
 		                     : edid::profile_path_at(hw, edid_dir, height, fps, regular);
-		if (write || !programmed(path, height))
+		if (write || !programmed(path, height) || replug_owed())
 			if (auto e = apply_profile(path, identity); !e.empty()) return e;
 	}
 	if (update.set_identity)
@@ -486,8 +561,7 @@ bool receiver_holds(bool read_at_start, const std::string &hash)
 		checked();
 		return true;
 	}
-	// The copy is 256 bytes; a one-block profile file is 128.
-	std::string held = edid::sha256_hex(edid.substr(0, (static_cast<std::size_t>(static_cast<unsigned char>(edid[126])) + 1) * 128));
+	std::string held = held_hash(edid);
 	if (held == hash) {
 		checked();
 		if (!write_file(verified_file, verified_tag(hash) + "\n"))
@@ -525,8 +599,7 @@ std::string check_cube(bool read_at_start, std::string &path, bool &rgb_missing)
 		return e;
 	} else if (receiver_chip() == "ux") {
 		log::warn("the HDMI receiver EDID does not declare the RGB range selectable, so sources send limited-range RGB "
-		          "and the picture is washed out; the saved profile will be programmed and take effect after the next "
-		          "power cycle");
+		          "and the picture is washed out; the saved profile will be programmed");
 		rgb_missing = true;
 		return "";
 	} else {
@@ -537,7 +610,8 @@ std::string check_cube(bool read_at_start, std::string &path, bool &rgb_missing)
 	// A 16:10 or 21:9 profile the receiver takes (saved only then) stays.
 	std::string target = edid::wider_profile(height) ? edid::profile_path(hardware(), edid_dir, height)
 	                                                 : edid::cube_profile_path(edid_dir, height);
-	log::warn("the HDMI receiver EDID {}; programming {}, which takes effect after the next power cycle", mode, target);
+	log::warn("the HDMI receiver EDID {}; programming {}{}", mode, target,
+	          requires_power_cycle() ? ", which takes effect after the next power cycle" : "");
 	if (auto e = apply_profile(target, saved_identity()); !e.empty()) return e;
 	path = target;
 	if (height != selected_resolution() && !write_file(resolution_file, std::to_string(height)))
@@ -606,7 +680,7 @@ bool fit_to_video_memory(int fps, std::string &error)
 std::string retire_windows_pointer()
 {
 	if (!unreadable(retired_pointer_marker)) return "";
-	if (profile_supported() && refresh_follows_stream() && !requires_power_cycle()) {
+	if (profile_supported() && refresh_follows_stream() && !hardware().checked_once()) {
 		std::string path;
 		if (auto recorded = read(hash_file)) {
 			std::string hash = trim(*recorded);
@@ -640,13 +714,19 @@ std::string program_on_first_start(bool read_at_start, int &fps, std::string &pa
 	if (!profile_supported()) return "";
 	if (exists(initial_file)) {
 		// Keep the request across failed writes. A later explicit selection takes precedence.
-		if (requires_power_cycle() && receiver_chip() == "ux" && !exists(hash_file) && !exists(resolution_file) &&
+		if (hardware().checked_once() && receiver_chip() == "ux" && !exists(hash_file) && !exists(resolution_file) &&
 		    !exists(deferred_file)) {
 			if (std::rename(initial_file, deferred_file) != 0)
 				return std::format("queueing initial monitor profile: {}", oserr::errno_text(errno));
 		} else if (std::remove(initial_file) != 0 && errno != ENOENT) {
 			return std::format("clearing initial monitor request: {}", oserr::errno_text(errno));
 		}
+	}
+	// A Cube or Lite LT6911UXC whose flash got an EDID the source may not have (written by a release that asked for a
+	// power cycle, or a failed software replug): the receiver is made to serve its flash EDID.
+	if (read_at_start && receiver_chip() == "ux" && power_cycle_pending()) {
+		if (auto e = apply_installed(); !e.empty()) log::error("{}", e);
+		else log::info("the HDMI receiver now serves the EDID in its flash; no power cycle is needed");
 	}
 	bool deferred = false, rgb_range = false;
 	if (auto data = read(deferred_file)) {
@@ -660,7 +740,7 @@ std::string program_on_first_start(bool read_at_start, int &fps, std::string &pa
 	// EDID tool then replugs without rewriting flash.
 	if (read_at_start && receiver_chip() == "d" && exists(replug_pending_file)) {
 		log::info("the last HDMI reconnect after an EDID write did not complete; applying the profile again");
-	} else if (!deferred && requires_power_cycle()) {
+	} else if (!deferred && hardware().checked_once()) {
 		// Before the recorded-profile check: an image that took a Cube for PCIe recorded the 100 Hz profile it wrote.
 		bool missing = false;
 		auto e = check_cube(read_at_start, path, missing);
@@ -712,8 +792,8 @@ void finish_start(bool hdmi_disabled, int fps)
 		log::error("failed to program the monitor profile on the first start: {}", e);
 	} else if (!path.empty()) {
 		log::info("programmed the monitor profile {} on the first start", path);
-		// Nobody watched this write: a Cube or Lite takes the new EDID, such as the RGB range that corrects pale
-		// colours, only after a power cycle.
+		// Nobody watched this write: a Cube or Lite with an LT6911C takes the new EDID, such as the RGB range that
+		// corrects pale colours, only after a power cycle (an LT6911UXC there too when the software replug failed).
 		if (power_cycle_pending())
 			notify::emit({.kind = std::string(notify::kind_hdmi), .severity = notify::Severity::warning, .message = "hdmi.power-cycle"});
 	}
@@ -733,7 +813,8 @@ std::string receiver_model()
 bool profile_supported() { return hardware().profile_supported(); }
 bool high_refresh_supported() { return hardware().high_refresh(); }
 bool requires_power_cycle() { return hardware().power_cycle(); }
-bool power_cycle_pending() { return exists(power_cycle_file) && requires_power_cycle(); }
+bool refresh_kept() { return hardware().checked_once(); }
+bool power_cycle_pending() { return exists(power_cycle_file) && hardware().checked_once(); }
 bool refresh_follows_stream() { return hardware().follows_refresh(); }
 
 std::pair<std::uint16_t, std::uint16_t> size(std::uint16_t id) { return edid::size(id); }
@@ -827,7 +908,7 @@ int refresh_hz()
 	return 0;
 }
 
-bool stock_profile() { return requires_power_cycle() && !exists(hash_file); }
+bool stock_profile() { return hardware().checked_once() && !exists(hash_file); }
 
 std::string identity_json()
 {
@@ -865,7 +946,7 @@ std::optional<std::string> fits_video_pool(const State &s, const VideoPool &p)
 
 bool refresh_write_needed(int fps)
 {
-	return refresh_follows_stream() && !programmed(saved_profile_path(fps), selected_resolution());
+	return refresh_follows_stream() && (!programmed(saved_profile_path(fps), selected_resolution()) || replug_owed());
 }
 
 void apply(Settings update, int fps, std::function<void(std::string)> done)

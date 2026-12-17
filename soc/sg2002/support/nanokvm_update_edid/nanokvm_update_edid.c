@@ -13,6 +13,7 @@
 #include <sys/file.h>
 #include <sys/types.h>
 #include <sys/stat.h>
+#include <time.h>
 
 #include "nanokvm_update_edid.h"
 #include "../../mpi/nanokvm_receiver_lock.h"
@@ -580,6 +581,128 @@ static int finish_receiver(chip_version_t chip, int result)
     return result;
 }
 
+static long ms_since(const struct timespec *start)
+{
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (now.tv_sec - start->tv_sec) * 1000L + (now.tv_nsec - start->tv_nsec) / 1000000L;
+}
+
+// The HDMI input as the receiver measures it: 1 with a locked signal of a
+// known size (*width x *height), 0 without, -1 when it cannot be read.
+typedef int (*hdmi_input_fn)(int *width, int *height);
+
+typedef enum {
+    REPLUG_DROPPED,    // the source had a signal and dropped it: it reads the EDID again
+    REPLUG_NO_SOURCE,  // no signal before HPD went low: the source reads the EDID when it comes
+    REPLUG_UNCONFIRMED // the signal stayed, or could not be read: the source may keep the old EDID
+} replug_result_t;
+
+static int replug_done(replug_result_t result) { return result != REPLUG_UNCONFIRMED; }
+
+// A software cable replug keeps HPD low from start until the source has
+// dropped the link, for 2 s at least and 6 s at most. signal: input() before
+// HPD went low (1 signal, 0 none: no link to drop, -1 unreadable).
+static replug_result_t hold_hpd_low(hdmi_input_fn input, const struct timespec *start, int signal)
+{
+    int width = 0, height = 0;
+    long dropped = -1;
+    if (signal == 0) {
+        fprintf(stdout, "No HDMI input before HPD low\n");
+        while (ms_since(start) < 2000) usleep(100000);
+        return REPLUG_NO_SOURCE;
+    }
+    if (signal < 0) {
+        fprintf(stderr, "Cannot read the HDMI input before HPD low\n");
+        while (ms_since(start) < 2000) usleep(100000);
+        return REPLUG_UNCONFIRMED;
+    }
+    for (;;) {
+        long t = ms_since(start);
+        if (dropped < 0 && input(&width, &height) == 0) dropped = t;
+        if (t >= 6000 || (t >= 2000 && dropped >= 0)) break;
+        usleep(100000);
+    }
+    if (dropped >= 0) {
+        fprintf(stdout, "HDMI link dropped %ld ms after HPD low\n", dropped);
+        return REPLUG_DROPPED;
+    }
+    fprintf(stderr, "HDMI link did not drop while HPD was low\n");
+    return REPLUG_UNCONFIRMED;
+}
+
+// A marker file on flash: it survives a reboot, as the receiver's state does.
+// Written whole to a temporary file, synced and renamed over the marker, then
+// the directory is synced: a failed or cut-short write leaves the earlier
+// marker (or none), never a partial one.
+static int write_marker(const char *path, const char *text)
+{
+    char tmp[256], dir[256];
+    if (snprintf(tmp, sizeof(tmp), "%s.tmp", path) >= (int)sizeof(tmp)) { errno = ENAMETOOLONG; return -1; }
+    snprintf(dir, sizeof(dir), "%s", path);
+    char *slash = strrchr(dir, '/');
+    if (slash == dir) slash[1] = '\0';
+    else if (slash) *slash = '\0';
+    else snprintf(dir, sizeof(dir), ".");
+    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    if (fd < 0) return -1;
+    size_t len = strlen(text);
+    int ret = len == 0 || write(fd, text, len) == (ssize_t)len ? 0 : -1;
+    if (ret == 0) ret = fsync(fd);
+    if (close(fd) != 0) ret = -1;
+    if (ret == 0) ret = rename(tmp, path);
+    if (ret != 0) {
+        int saved = errno;
+        unlink(tmp);
+        errno = saved;
+        return -1;
+    }
+    int dfd = open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (dfd < 0) return -1;
+    ret = fsync(dfd);
+    if (close(dfd) != 0) ret = -1;
+    return ret;
+}
+
+static void clear_marker(const char *path)
+{
+    if (unlink(path) != 0 && errno != ENOENT)
+        fprintf(stderr, "Failed to remove %s: %s\n", path, strerror(errno));
+}
+
+// After HPD goes high: waits up to 6 s for the source to return and prints the
+// size the receiver measures. A source that stays out (switched off, asleep)
+// is reported, not an error.
+static void await_hdmi_input(hdmi_input_fn input)
+{
+    int width = 0, height = 0;
+    struct timespec start;
+    clock_gettime(CLOCK_MONOTONIC, &start);
+    for (;;) {
+        long t = ms_since(&start);
+        if (input(&width, &height) == 1) {
+            fprintf(stdout, "HDMI input %dx%d %ld ms after HPD high\n", width, height, t);
+            return;
+        }
+        if (t >= 6000) break;
+        usleep(100000);
+    }
+    fprintf(stdout, "No HDMI input 6 s after HPD high\n");
+}
+
+// The LT6911D's input size from its page E0 telemetry, read without opening
+// register access (0xEE), as capture reads it: the firmware keeps running.
+static int lt6911d_input(int *width, int *height)
+{
+    uint8_t h[2] = {0}, v[2] = {0};
+    if (i2c_read_bytes(0xE0, 0x8C, h, 2) != 0 || i2c_read_bytes(0xE0, 0x8E, v, 2) != 0) return -1;
+    unsigned hw = (unsigned)(h[0] << 8 | h[1]), vh = (unsigned)(v[0] << 8 | v[1]);
+    if (!hw || !vh || hw == 0xFFFF || vh == 0xFFFF) return 0;
+    *width = (int)hw * 2;
+    *height = (int)vh;
+    return 1;
+}
+
 // The LT6911D's firmware drives HPD (0xE808 bit 6) together with the input
 // termination (0xE29D: 0x04 on, 0xA4 off), as it does on plug and unplug.
 static int lt6911d_set_hpd(int high)
@@ -597,19 +720,31 @@ static int lt6911d_set_hpd(int high)
 // the firmware's handling of input events: a mode change the source made
 // during an EDID write was missed, and the receiver kept the old timing and
 // sent no frames until the cable was reconnected (measured on a Cube, in
-// either direction). With the firmware running, HPD and the termination
-// are dropped for two seconds and restored: the source disconnects, reads
-// the EDID again on return, and the firmware measures the mode it sends.
+// either direction). After a flash write the firmware reconnects the source
+// by itself about 1.5 s after register access ends, and the source reads the
+// new EDID, but the receiver can keep measuring the old mode: going from
+// 2560x1440 to 1920x1080 on a Cube, it reported 2560x1440 until the replug
+// below. With the firmware running, HPD and the termination are dropped until
+// the source has dropped the link (about 0.65 s on a Cube) and restored: the
+// source reads the EDID again, and the firmware measures the mode it sends
+// (about 1.8 s after HPD high).
 static int lt6911d_replug(void)
 {
     if (i2c_write_byte(LT6911D_MANAGE_OFFSET, 0xEE, 0x00) != 0) return -1;
     // After the flash write the firmware needs a moment before it handles a
-    // replug (at 0.2 s it did not; from a settled receiver it always did).
+    // replug (at 0.2 s it did not; from a settled receiver it always did):
+    // its own reconnect ends about 2.7 s after register access ends.
     sleep(3);
+    int width = 0, height = 0;
+    int signal = lt6911d_input(&width, &height);
+    struct timespec start;
+    clock_gettime(CLOCK_MONOTONIC, &start);
     int ret = lt6911d_set_hpd(0);
-    sleep(2);
+    replug_result_t result = hold_hpd_low(lt6911d_input, &start, signal);
     // Raised even when lowering failed half way: never leave the source out.
     if (lt6911d_set_hpd(1) != 0) ret = -1;
+    await_hdmi_input(lt6911d_input);
+    if (ret == 0 && !replug_done(result)) ret = -1;
     return ret;
 }
 
@@ -619,20 +754,8 @@ static int lt6911d_replug(void)
 // EDID. Kept on flash: a reboot does not reset a Cube's receiver.
 #define LT6911D_REPLUG_PENDING "/etc/kvm/monitor_edid_replug_pending"
 
-static int lt6911d_mark_replug_pending(void)
-{
-    int fd = open(LT6911D_REPLUG_PENDING, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
-    if (fd < 0) return -1;
-    int ret = fsync(fd);
-    if (close(fd) != 0) ret = -1;
-    return ret;
-}
-
-static void lt6911d_clear_replug_pending(void)
-{
-    if (unlink(LT6911D_REPLUG_PENDING) != 0 && errno != ENOENT)
-        perror("Failed to clear the pending HDMI reconnect");
-}
+static int lt6911d_mark_replug_pending(void) { return write_marker(LT6911D_REPLUG_PENDING, ""); }
+static void lt6911d_clear_replug_pending(void) { clear_marker(LT6911D_REPLUG_PENDING); }
 
 // Completes a replug a failed earlier call left pending, or raises HPD and
 // the termination when they were left off.
@@ -653,6 +776,200 @@ static int lt6911d_finish_pending_replug(void)
     if ((hpd & 0x40) && termination == 0x04) return 0;
     fprintf(stderr, "HDMI input was left disconnected; reconnecting\n");
     return lt6911d_set_hpd(1);
+}
+
+// The LT6911UXC's firmware copies the EDID from flash into its EDID memory
+// only when it starts, and the source reads that memory. A Cube or Lite has no
+// line to reset the receiver, so a new EDID is also written into the memory
+// while the source sees the cable unplugged (HPD low). Register access as the
+// capture code opens it: 0x80EE = 1, 0x8010 = 0 (the firmware watchdog).
+static int uxc_open(void)
+{
+    if (i2c_write_byte(LT6911_SYS_OFFSET, 0xEE, 0x01) != 0) return -1;
+    return i2c_write_byte(LT6911_SYS_OFFSET, 0x10, 0x00);
+}
+
+// Called after every uxc_open, even a failed one: a failed write may have
+// reached the chip.
+static int uxc_close(int ret)
+{
+    if (i2c_write_byte(LT6911_SYS_OFFSET, 0xEE, 0x00) != 0) ret = -1;
+    return ret;
+}
+
+// HPD is 0xB000 bit 0, as the firmware drives it during its start. Register
+// access must be open: once it closes, the firmware drives HPD again (a
+// cleared bit with access closed did not drop the source's link).
+static int uxc_set_hpd(int high)
+{
+    uint8_t value = 0;
+    int ret = i2c_read_byte(0xB0, 0x00, &value);
+    if (ret == 0) ret = i2c_write_byte(0xB0, 0x00, high ? (value | 0x01) : (value & ~0x01));
+    return ret;
+}
+
+// A signal the receiver has locked (0x86A3 = 0x55) and its size (0x85EA
+// width, 0x85F0 height), as capture reads them; register access open.
+static int uxc_input_open(int *width, int *height)
+{
+    uint8_t status = 0, h[2] = {0}, v[2] = {0};
+    if (i2c_read_byte(0x86, 0xA3, &status) != 0) return -1;
+    if (status != 0x55) return 0;
+    if (i2c_read_bytes(0x85, 0xEA, h, 2) != 0 || i2c_read_bytes(0x85, 0xF0, v, 2) != 0) return -1;
+    unsigned hw = (unsigned)(h[0] << 8 | h[1]), vh = (unsigned)(v[0] << 8 | v[1]);
+    if (!hw || !vh || hw == 0xFFFF || vh == 0xFFFF) return 0;
+    *width = (int)hw;
+    *height = (int)vh;
+    return 1;
+}
+
+// The same with the firmware running: register access only for the read.
+static int uxc_input(int *width, int *height)
+{
+    int ret = uxc_open() == 0 ? uxc_input_open(width, height) : -1;
+    if (uxc_close(0) != 0) return -1;
+    return ret;
+}
+
+// The EDID memory: 0xB00B bit 2 low gives it to register access, 0xB00A
+// selects a byte and 0xB0B0 reads or writes it. control: 0xB00B as the
+// firmware keeps it (bit 2 set), written back after. Register access open.
+static int uxc_memory(uint8_t *edid_data, int write, uint8_t control)
+{
+    int ret = i2c_write_byte(0xB0, 0x0B, control & ~0x04);
+    for (int i = 0; ret == 0 && i < EDID_BUFFER_SIZE; i++) {
+        ret = i2c_write_byte(0xB0, 0x0A, (uint8_t)i);
+        if (ret == 0)
+            ret = write ? i2c_write_byte(0xB0, 0xB0, edid_data[i]) : i2c_read_byte(0xB0, 0xB0, &edid_data[i]);
+    }
+    if (i2c_write_byte(0xB0, 0x0B, control) != 0) ret = -1;
+    return ret;
+}
+
+static int edid_base_valid(const uint8_t *edid_data)
+{
+    static const uint8_t header[8] = {0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00};
+    uint8_t sum = 0;
+    for (int i = 0; i < 128; i++) sum += edid_data[i];
+    return memcmp(edid_data, header, sizeof(header)) == 0 && sum == 0;
+}
+
+// The EDID memory update of an LT6911UXC, recorded on flash: a reboot does not
+// reset a Cube's receiver. Written before 0xB00B is first changed and holding
+// it as found, so a run cut short (killed, a failed register write, a link that
+// did not drop) leaves the next one what to restore. Phase "read": only the
+// memory was read; the next run restores 0xB00B and checks the receiver as
+// usual. Phase "write", set once that check has passed and before HPD goes
+// low: the next run also rewrites the memory and replugs, even though the
+// memory may then not be a valid EDID or may already match.
+#define UXC_REPLUG_PENDING "/etc/kvm/monitor_edid_memory_pending"
+
+typedef enum { UXC_IDLE, UXC_READING, UXC_WRITING } uxc_phase_t;
+
+// The phase with *control from the marker, UXC_IDLE without one; -1 for a
+// marker that cannot be read (written whole by write_marker, so not partial).
+static int uxc_pending(uint8_t *control)
+{
+    FILE *f = fopen(UXC_REPLUG_PENDING, "re");
+    if (f == NULL) return errno == ENOENT ? UXC_IDLE : -1;
+    unsigned value = 0;
+    char phase[8] = {0};
+    int ok = fscanf(f, "b00b=%x %7s", &value, phase) == 2 && value <= 0xFF && (value & 0x04);
+    fclose(f);
+    if (!ok) return -1;
+    *control = (uint8_t)value;
+    if (strcmp(phase, "read") == 0) return UXC_READING;
+    if (strcmp(phase, "write") == 0) return UXC_WRITING;
+    return -1;
+}
+
+static int uxc_mark(uint8_t control, uxc_phase_t phase)
+{
+    char text[24];
+    snprintf(text, sizeof(text), "b00b=%02x %s\n", control, phase == UXC_WRITING ? "write" : "read");
+    return write_marker(UXC_REPLUG_PENDING, text);
+}
+
+// Makes the source read edid_data, which the caller verified in the flash,
+// from an LT6911UXC that runs: nothing when the EDID memory holds it, HPD is
+// high and no earlier write was cut short; otherwise HPD low, the memory
+// written and read back, HPD high. Register access stays open while HPD is
+// low, and HPD stays low until the source has dropped the link (0.3-0.4 s
+// after HPD low on a Cube), for 2 s at least and 6 s at most. HPD is raised on
+// every path. Fails when the source had a signal and did not drop it: it may
+// keep the old EDID, and the marker stays for the next run.
+static int uxc_apply(const uint8_t *edid_data)
+{
+    uint8_t memory[EDID_BUFFER_SIZE] = {0}, control = 0, hpd = 0;
+    int phase = uxc_pending(&control);
+    if (phase < 0) {
+        fprintf(stderr, "Cannot read %s\n", UXC_REPLUG_PENDING);
+        return -1;
+    }
+    int writing = phase == UXC_WRITING;
+    int ret = uxc_open();
+    if (ret == 0 && phase == UXC_IDLE) {
+        ret = i2c_read_byte(0xB0, 0x0B, &control);
+        // The memory must be the firmware's before 0xB00B is recorded.
+        if (ret == 0 && !(control & 0x04)) ret = -1;
+        if (ret == 0 && uxc_mark(control, UXC_READING) != 0) {
+            perror("Cannot record the EDID memory check; refusing to touch it");
+            ret = -1;
+        }
+    }
+    if (phase == UXC_READING) fprintf(stderr, "Restoring the EDID memory control after an interrupted check\n");
+    // Also restores 0xB00B from the marker after an interrupted run.
+    int got = ret == 0 ? uxc_memory(memory, 0, control) : -1;
+    if (got == 0) got = i2c_read_byte(0xB0, 0x00, &hpd);
+    // Unless a write was cut short, the memory must read as an EDID before
+    // anything is written to it.
+    if (got == 0 && !writing && !edid_base_valid(memory)) {
+        fprintf(stderr, "The receiver's EDID memory does not hold a valid EDID; refusing to write it\n");
+        uxc_close(0);
+        clear_marker(UXC_REPLUG_PENDING);  // 0xB00B is restored
+        return -1;
+    }
+    if (got != 0) {
+        uxc_close(-1);
+        fprintf(stderr, "Cannot read the receiver's EDID memory\n");
+        return -1;
+    }
+    if (!writing && (hpd & 0x01) && memcmp(memory, edid_data, EDID_BUFFER_SIZE) == 0) {
+        if (uxc_close(0) != 0) return -1;
+        clear_marker(UXC_REPLUG_PENDING);
+        puts("The receiver already serves this EDID");
+        return 0;
+    }
+    if (writing) fprintf(stderr, "The previous EDID memory update did not complete; writing it again\n");
+    else if (uxc_mark(control, UXC_WRITING) != 0) {
+        perror("Cannot record the EDID memory update; refusing to write it");
+        uxc_close(0);
+        clear_marker(UXC_REPLUG_PENDING);  // 0xB00B is restored, nothing written
+        return -1;
+    }
+    fprintf(stdout, "Reconnecting HDMI with the new EDID...\n");
+    int width = 0, height = 0;
+    int signal = uxc_input_open(&width, &height);
+    struct timespec start;
+    clock_gettime(CLOCK_MONOTONIC, &start);
+    ret = uxc_set_hpd(0);
+    if (ret == 0) {
+        memcpy(memory, edid_data, EDID_BUFFER_SIZE);
+        ret = uxc_memory(memory, 1, control);
+    }
+    if (ret == 0) ret = uxc_memory(memory, 0, control);
+    if (ret == 0 && memcmp(memory, edid_data, EDID_BUFFER_SIZE) != 0) {
+        fprintf(stderr, "The receiver's EDID memory does not hold the new EDID\n");
+        ret = -1;
+    }
+    replug_result_t result = hold_hpd_low(uxc_input_open, &start, signal);
+    // Raised even when an earlier step failed: never leave the source out.
+    if (uxc_set_hpd(1) != 0) ret = -1;
+    ret = uxc_close(ret);
+    await_hdmi_input(uxc_input);
+    if (ret == 0 && !replug_done(result)) ret = -1;
+    if (ret == 0) clear_marker(UXC_REPLUG_PENDING);
+    return ret;
 }
 
 static int lt6911_edid_read(chip_version_t chip_version, uint8_t *edid_data)
@@ -724,6 +1041,11 @@ static int lt6911_edid_restore(chip_version_t chip_version, uint8_t *old_edid, i
     return 0;
 }
 
+#define UXC_NOT_APPLIED "The receiver's flash holds the new EDID, but the source does not have it yet; " \
+    "power cycle the NanoKVM to apply it\n"
+
+// replug: a Cube or Lite with an LT6911D or LT6911UXC, which has no receiver
+// reset line; the new EDID reaches the source through a software replug.
 int lt6911_edid_config(chip_version_t chip_version, uint8_t *edid_data, uint16_t edid_size, int replug)
 {
     if (chip_version == CHIP_UNKNOWN)
@@ -761,6 +1083,11 @@ int lt6911_edid_config(chip_version_t chip_version, uint8_t *edid_data, uint16_t
         puts("Requested EDID already installed; flash write skipped");
         if (replug && chip_version == CHIP_LT6911D && lt6911d_finish_pending_replug() != 0) {
             fprintf(stderr, "Failed to reconnect HDMI; reconnect the HDMI cable\n");
+            return finish_receiver(chip_version, -1);
+        }
+        // An earlier write may not have reached the EDID memory.
+        if (replug && chip_version == CHIP_LT6911UXC && uxc_apply(edid_data) != 0) {
+            fprintf(stderr, UXC_NOT_APPLIED);
             return finish_receiver(chip_version, -1);
         }
         return finish_receiver(chip_version, 0);
@@ -824,6 +1151,10 @@ int lt6911_edid_config(chip_version_t chip_version, uint8_t *edid_data, uint16_t
             }
             lt6911d_clear_replug_pending();
         }
+        if (replug && chip_version == CHIP_LT6911UXC && uxc_apply(edid_data) != 0) {
+            fprintf(stderr, UXC_NOT_APPLIED);
+            return finish_receiver(chip_version, -1);
+        }
     }
 
     // close client
@@ -855,11 +1186,35 @@ static int lt6911_edid_dump(chip_version_t chip_version, uint8_t *edid_data)
 
 // =======================================================================================================
 
-// A Cube or Lite applies a new EDID only after a power cycle, except with an
-// LT6911D, which the software replug covers (lt6911d_replug).
+// A Cube or Lite with an LT6911C applies a new EDID only after a power cycle;
+// an LT6911D or LT6911UXC there is replugged in software (lt6911d_replug,
+// uxc_apply).
 static int needs_power_cycle(product_version_t product_version, chip_version_t chip_version) {
     return (product_version == PRODUCT_CUBE_A || product_version == PRODUCT_CUBE_B) &&
-           chip_version != CHIP_LT6911D;
+           chip_version == CHIP_LT6911C;
+}
+
+// Makes the source read the EDID in an LT6911UXC's flash, without writing the
+// flash: after an update from a release that asked for a power cycle instead.
+static int uxc_apply_installed(void)
+{
+    uint8_t flash[EDID_BUFFER_SIZE] = {0};
+    if ((client = open(I2C_DEVICE, O_RDWR)) < 0) {
+        perror("Failed to open the i2c bus");
+        return -1;
+    }
+    if (select_receiver(CHIP_LT6911UXC) < 0) {
+        perror("Failed to acquire bus access and/or talk to slave");
+        close(client);
+        return -1;
+    }
+    int ret = lt6911uxc_edid_read(flash, EDID_BUFFER_SIZE);
+    if (ret == 0 && check_edid(flash, EDID_BUFFER_SIZE) != 0) ret = -1;
+    if (ret != 0) fprintf(stderr, "Cannot read a valid EDID from the receiver's flash\n");
+    // The flash read leaves register access open; the memory steps open their own.
+    if (lt6911_disable() != 0) ret = -1;
+    if (ret == 0) ret = uxc_apply(flash);
+    return finish_receiver(CHIP_LT6911UXC, ret);
 }
 
 void print_warning(int power_cycle) {
@@ -1022,11 +1377,21 @@ int main(int argc, char *argv[]) {
     }
 
     if (argc != 2) {
-        fprintf(stderr, "Usage: %s EDID.bin | --reset-only | --check EDID.bin | --dump COPY.bin\n", argv[0]);
+        fprintf(stderr, "Usage: %s EDID.bin | --reset-only | --apply-installed | --check EDID.bin | --dump COPY.bin\n", argv[0]);
         return 1;
     }
     int lock_fd = maintenance_lock();
     if (lock_fd < 0) { perror("EDID maintenance lock"); return 1; }
+
+    if (strcmp(argv[1], "--apply-installed") == 0) {
+        if (product_version == PRODUCT_PCIE_A || chip_version != CHIP_LT6911UXC) {
+            fprintf(stderr, "Applying the installed EDID is for a Cube or Lite with an LT6911UXC\n");
+            return 1;
+        }
+        if (uxc_apply_installed() != 0) { fprintf(stderr, UXC_NOT_APPLIED); return 1; }
+        puts("Installed EDID applied; EDID was not written");
+        return 0;
+    }
 
     if (argc == 2 && strcmp(argv[1], "--reset-only") == 0) {
         if (product_version != PRODUCT_PCIE_A) {
@@ -1071,8 +1436,8 @@ int main(int argc, char *argv[]) {
 
     // configure lt6911 edid
     // A Cube or Lite has no receiver reset line: a software replug follows
-    // an LT6911D write (lt6911d_replug).
-    int replug = product_version != PRODUCT_PCIE_A && chip_version == CHIP_LT6911D;
+    // an LT6911D or LT6911UXC write.
+    int replug = product_version != PRODUCT_PCIE_A && chip_version != CHIP_LT6911C;
     if (lt6911_edid_config(chip_version, edid_data, edid_size, replug) != 0) {
         fprintf(stderr, "Failed to configure LT6911 EDID\n");
         return EXIT_FAILURE;

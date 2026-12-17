@@ -81,6 +81,10 @@ export type VideoCapabilities = {
   monitor: {
     programmable: boolean;
     requiresPowerCycle: boolean;
+    // A Cube or Lite whose start keeps the programmed rate (refreshHz), which
+    // can differ from the saved stream rate. Absent on older servers, where
+    // requiresPowerCycle stands for it.
+    refreshKept?: boolean;
     powerCyclePending: boolean;
     followsStreamRate: boolean;
     selected: number;
@@ -272,6 +276,12 @@ export function effectiveFps(draft: VideoDraft, caps: VideoCapabilities) {
 
 // The monitor the source will see: size and refresh rate. With a rate-following
 // monitor the refresh is the slowest offered rate not below the stream rate.
+// The programmed rate can differ from the saved stream rate: older Cube/Lite
+// firmware could leave 90 Hz programmed at 60 fps.
+export function refreshKept(caps: VideoCapabilities) {
+  return caps.monitor.refreshKept ?? caps.monitor.requiresPowerCycle;
+}
+
 export function monitorTarget(draft: VideoDraft, caps: VideoCapabilities) {
   const profile = draft.portrait ? portraitProfile(caps, draft.portrait) : undefined;
   const mode = draft.portrait ? undefined : monitorMode(caps, draft.monitor);
@@ -574,11 +584,8 @@ export function draftChanges(
   caps: VideoCapabilities
 ): DraftChange {
   const keys = (Object.keys(draft) as (keyof VideoDraft)[]).filter((k) => draft[k] !== saved[k]);
-  // Older Cube/Lite firmware could leave 90 Hz programmed at 60 fps.
-  // Never reconcile that difference on an unrelated edit.
-  const beforeHz = caps.monitor.requiresPowerCycle
-    ? caps.monitor.refreshHz
-    : monitorTarget(saved, caps).refresh;
+  // Never reconcile a kept rate on an unrelated edit.
+  const beforeHz = refreshKept(caps) ? caps.monitor.refreshHz : monitorTarget(saved, caps).refresh;
   const after = monitorTarget(draft, caps);
   const monitorRewrite =
     caps.monitor.programmable &&

@@ -3,7 +3,6 @@ import { Button, Input, Modal } from 'antd';
 import { useSetAtom } from 'jotai';
 import {
   BookOpenIcon,
-  CpuIcon,
   ExternalLinkIcon,
   KeyRoundIcon,
   LinkIcon,
@@ -13,10 +12,12 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import { modelProviderAllowsEmptyApiKey } from '@/lib/agent-model.ts';
+import { modelNeedsApiBase } from '@/lib/model-catalog.ts';
 import { keyboardLockAtom } from '@/jotai/keyboard.ts';
 import { dialogWidth } from '@/components/ui/dialog.ts';
 
 import { AGENT_MODEL_CONFIG_KEYBOARD_LOCK_SOURCE } from './keyboard-lock.ts';
+import { ModelNameInput, ModelProviderSelect } from './model-picker.tsx';
 
 type SidebarModelConfigProps = {
   apiBase: string;
@@ -105,14 +106,23 @@ export const SidebarModelConfig = ({
       {/* Fields */}
       <div className="space-y-4">
         <div>
-          <label className="text-fg-muted mb-1.5 block text-xs">
-            {t('picoclaw.model.modelIdentifier')}
+          <label htmlFor="agent-sidebar-provider" className="text-fg-muted mb-1.5 block text-xs">
+            {t('picoclaw.model.provider')}
           </label>
-          <Input
-            prefix={<CpuIcon size={14} className="text-fg-muted" />}
-            placeholder={t('picoclaw.model.modelIdentifierPlaceholder')}
-            value={modelIdentifier}
-            onChange={(e) => onModelIdentifierChange(e.target.value)}
+          <ModelProviderSelect
+            id="agent-sidebar-provider"
+            identifier={modelIdentifier}
+            onChange={onModelIdentifierChange}
+          />
+        </div>
+        <div>
+          <label htmlFor="agent-sidebar-model" className="text-fg-muted mb-1.5 block text-xs">
+            {t('picoclaw.model.modelName')}
+          </label>
+          <ModelNameInput
+            id="agent-sidebar-model"
+            identifier={modelIdentifier}
+            onChange={onModelIdentifierChange}
           />
         </div>
         <div>
@@ -136,7 +146,11 @@ export const SidebarModelConfig = ({
           </label>
           <Input
             prefix={<LinkIcon size={14} className="text-fg-muted" />}
-            placeholder={t('picoclaw.model.apiBasePlaceholder')}
+            placeholder={t(
+              modelNeedsApiBase(modelIdentifier)
+                ? 'picoclaw.model.apiBaseRequiredPlaceholder'
+                : 'picoclaw.model.apiBasePlaceholder'
+            )}
             value={apiBase}
             onChange={(e) => onApiBaseChange(e.target.value)}
           />

@@ -26,7 +26,7 @@
 #   web        web UI
 #   firmware   Wi-Fi, regulatory and video codec firmware
 #   hashes     write OUTPUT/images/SHA256SUMS, the hash of every output
-#   payloads   contents of the NanoKVM packages, from packages.list
+#   payloads   contents of the NanoKVM packages, from packages.list and soc/sg2002/packages.list
 #   packages   signed APK repository of the OS packages
 #   rootfs     Alpine 3.25 root file system with nanokvm-release
 #   image      SD card image

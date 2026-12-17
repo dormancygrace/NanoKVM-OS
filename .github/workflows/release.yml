@@ -55,6 +55,7 @@ on:
       - soc/sg2002/llvm/**
       - platform/package-steps.sh
       - platform/packages.list
+      - soc/sg2002/packages.list
       - scripts/pages_store.py
       - .github/actions/**
       - scripts/next-release.py

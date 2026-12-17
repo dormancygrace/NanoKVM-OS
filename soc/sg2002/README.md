@@ -3,7 +3,7 @@
 Everything here is built only for the SG2002 (one T-Head C906 core with
 XTheadVector). The shared build driver and inputs are in
 [platform/](../../platform/README.md) (`build.sh`, `sources.lock`,
-`packages.list`, the generic kernel and musl patches); `platform/build.sh`
+the shared `packages.list`, the generic kernel and musl patches); `platform/build.sh`
 reads this directory.
 
 | Path | Contents |
@@ -24,7 +24,8 @@ reads this directory.
 | `mpi/` | Media library compatibility code and the vendor ISP object list |
 | `native/cvi_mpi/` | Patches for the SOPHGO media libraries (`cvi_mpi`) |
 | `opensbi/` | upstream generic SG2002 configuration, M-mode DT, FDT handoff and C906 draft VS compatibility patches |
-| `rootfs/` | Root filesystem files only the SG2002 boards use, laid out as in `firmware/alpine/` and `kvmapp/` (`platform/packages.list` installs them): board selection and the HDMI receiver probe (`compat/nkos-board-select`, `compat/S15kvmhwd`), boot payload activation and the SD card layout (`compat/nanokvm-activate-kernel`, `compat/nanokvm-firstboot-storage`, `compat/nanokvm-stage-update`, `recovery/init`), the AIC8800 Wi-Fi tools and loader (`compat/nanokvm-wifi-tx-*`, `kvmapp/system/init.d/S25wifimod`), the media modules (`openrc/nanokvm-modules`, `modprobe.d/`) and the CryptoDMA loader (`kvmapp/system/init.d/S94hwcrypto`) |
+| `packages.list` | The SG2002 part of the core package payloads: the files from this directory and the outputs of the SG2002 build steps. `platform/build.sh` reads it after `platform/packages.list` |
+| `rootfs/` | Root filesystem files only the SG2002 boards use, laid out as in `firmware/alpine/` and `kvmapp/` (`packages.list` installs them): board selection and the HDMI receiver probe (`compat/nkos-board-select`, `compat/S15kvmhwd`), boot payload activation and the SD card layout (`compat/nanokvm-activate-kernel`, `compat/nanokvm-firstboot-storage`, `compat/nanokvm-stage-update`, `recovery/init`), the AIC8800 Wi-Fi tools and loader (`compat/nanokvm-wifi-tx-*`, `kvmapp/system/init.d/S25wifimod`), the media modules (`openrc/nanokvm-modules`, `modprobe.d/`) and the CryptoDMA loader (`kvmapp/system/init.d/S94hwcrypto`) |
 | `scripts/` | Build scripts only the SG2002 build uses: the EDID profiles of the HDMI receiver, the FIP and the OpenSBI manifest, the SD card image and the recovery FIT, the OLED boot and stock images (and the web copy of the OLED font), and the Sipeed stock migration |
 | `sensor/` | LT6911 HDMI receiver driver patches |
 | `sources/` | BusyBox 1.36.1 source, kept for the GPL while v2.0-b4 is supported |

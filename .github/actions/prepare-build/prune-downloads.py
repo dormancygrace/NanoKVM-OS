@@ -4,9 +4,9 @@ from pathlib import Path
 import sys
 
 downloads = Path(sys.argv[1])
-sources = Path('platform/sources.lock')
 pinned = set()
-for line in sources.read_text().splitlines():
+lines = Path('platform/sources.lock').read_text().splitlines() + Path('soc/sg2002/sources.lock').read_text().splitlines()
+for line in lines:
     fields = line.split()
     if fields and not fields[0].startswith('#'):
         name, url = fields[:2]

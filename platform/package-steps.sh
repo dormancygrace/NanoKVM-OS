@@ -525,8 +525,8 @@ source_archive() {
     [ -z "$(git -C "$repo" status --porcelain)" ] || { echo 'Commit local changes first' >&2; exit 2; }
     stage=$(mktemp -d "$out/.source.XXXXXX")
     mkdir -p "$stage/$name/upstream/buildroot-packages" "$stage/$name/NanoKVM-OS"
-    # The GPL-licensed inputs of the image. The rest of sources.lock is
-    # fetched from its upstream by build.sh and is not redistributed here.
+    # The GPL-licensed inputs of the image. The other pinned inputs are
+    # fetched from their upstream by build.sh and are not redistributed here.
     for pkg in buildroot linux u-boot osdrv aic8800 sipeed-sdk opensbi busybox exfatprogs; do
         url=$(lock "$pkg" | awk '{ print $2 }')
         if [[ $url == *.git ]]; then cp "$dl/$pkg.tar" "$stage/$name/upstream/"

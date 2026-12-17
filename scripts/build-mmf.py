@@ -21,7 +21,7 @@ sensor = Path(os.environ['NANOKVM_SENSOR_SOURCE']).resolve()
 inih = Path(os.environ['NANOKVM_INIH_SOURCE']).resolve()
 output = Path(os.environ['NANOKVM_MMF_OUTPUT']).resolve()
 cross = str(Path(os.environ['NANOKVM_BUILDROOT_OUTPUT']).resolve() / 'host/bin/riscv64-buildroot-linux-musl-')
-# platform/build.sh checks the source trees against platform/sources.lock.
+# platform/build.sh checks the source trees against their pins.
 if subprocess.check_output([cross + 'gcc', '-dumpfullversion'], text=True).strip() != '16.2.0':
     raise SystemExit('Expected GCC 16.2')
 includes = [mpi / 'include', mpi / 'include/isp/cv181x', mpi / 'sample/common',

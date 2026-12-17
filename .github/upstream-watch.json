@@ -24,7 +24,7 @@
     },
     {
       "name": "U-Boot",
-      "path": "platform/sources.lock",
+      "path": "soc/sg2002/sources.lock",
       "pattern": "(?m)^u-boot\\s+\\S*/v([0-9.]+)\\.tar\\.gz",
       "kind": "github-tags",
       "upstream_pattern": "^v([0-9]{4}\\.[0-9]{2}(?:\\.[0-9]+)?)$",
@@ -37,7 +37,7 @@
     },
     {
       "name": "osdrv",
-      "path": "platform/sources.lock",
+      "path": "soc/sg2002/sources.lock",
       "pattern": "^osdrv\\s+\\S+\\s+([0-9a-f]{40})",
       "kind": "github-commit",
       "repo": "sophgo/osdrv",
@@ -63,7 +63,7 @@
     },
     {
       "name": "sipeed-sdk",
-      "path": "platform/sources.lock",
+      "path": "soc/sg2002/sources.lock",
       "pattern": "^sipeed-sdk\\s+\\S+\\s+([0-9a-f]{40})",
       "kind": "github-commit",
       "repo": "sipeed/LicheeRV-Nano-Build",
@@ -76,7 +76,7 @@
     },
     {
       "name": "sophgo_cvi_mpi",
-      "path": "platform/sources.lock",
+      "path": "soc/sg2002/sources.lock",
       "pattern": "^cvi-mpi\\s+\\S+\\s+([0-9a-f]{40})",
       "kind": "github-commit",
       "repo": "sophgo/cvi_mpi",
@@ -138,7 +138,7 @@
     },
     {
       "name": "sophgo_sensors",
-      "path": "platform/sources.lock",
+      "path": "soc/sg2002/sources.lock",
       "pattern": "^sensors\\s+\\S+\\s+([0-9a-f]{40})",
       "kind": "github-commit",
       "repo": "sophgo/SensorSupportList",
@@ -389,7 +389,7 @@
     {
       "name": "OpenSBI",
       "lock_entry": "opensbi",
-      "path": "platform/sources.lock",
+      "path": "soc/sg2002/sources.lock",
       "pattern": "^opensbi\\s+\\S+\\s+([0-9a-f]{40})",
       "kind": "github-release-commit",
       "repo": "riscv-software-src/opensbi",
@@ -559,7 +559,7 @@
     },
     {
       "name": "TPU runtime (cviruntime dma-buf port)",
-      "path": "platform/sources.lock",
+      "path": "soc/sg2002/sources.lock",
       "pattern": "^tpu-runtime\\s+\\S+\\s+([0-9a-f]{40})",
       "kind": "github-commit",
       "repo": "leafpmpmp/duo-buildroot-sdk-v2",

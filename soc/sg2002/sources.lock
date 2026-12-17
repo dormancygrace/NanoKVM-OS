@@ -1,0 +1,14 @@
+# The upstream inputs only the SG2002 build uses, in the format of
+# platform/sources.lock, which holds the inputs every platform shares.
+# build.sh reads both files; a name may appear in only one of them.
+
+u-boot     https://github.com/u-boot/u-boot/archive/refs/tags/v2026.10.tar.gz  f943a88389c8fd70a6b0d061a88267465e143c7ca6ea2b75837ab20f5b60c739
+osdrv      https://github.com/sophgo/osdrv.git               1b3a49649d18488ecf54fb4fcb6c27599e433fdc  .=2e17c3f6cec2205e0089e6341326333c12fdf1f2
+sipeed-sdk  https://github.com/sipeed/LicheeRV-Nano-Build.git  d4003f15b35d43ad4842f427050ab2bba0114fa5  fsbl=a7ff72edc7332a1abab12b298aef97fa093a24a3 ramdisk/rootfs/common_musl_riscv64/usr/share/fw_vcodec=60cc76a9d6afbe4d38a623ff81ae55bd1cd08362
+# Official stable release v1.9, verified 2026-10-05; no moving branch.
+opensbi https://github.com/riscv-software-src/opensbi.git cbf9f6734dd85a982c63e3cb5db7ffe09da839ca .=d6a4747810533f9da9e17428cab821ccc8b1594c
+cvi-mpi    https://github.com/sophgo/cvi_mpi.git             693a72a1d52f2e08ea767e0a72905e81f10572a5  .=839006d556c5d57bed19aa2974a57470a5f7a900
+sensors    https://github.com/sophgo/SensorSupportList.git   e2824e1d07f516c41238e123fefbab71a34843bc  .=d64a3a80534b362db4811565e866652d709974c0
+# Sophgo cviruntime and cvikernel ported to dma-buf heaps for the mainline TPU
+# driver (armbian/build#10760), with the model schema and its flatbuffers.
+tpu-runtime  https://github.com/leafpmpmp/duo-buildroot-sdk-v2.git  431122d308de94d8463820f19735bce28d67c9d0  cviruntime=164a233a29de1cfd077520fcd76343ee0254b2e9 cvikernel=3a2b171ede7e61d71212958fb5435bbed8550ac9 cvibuilder=82698f17b5917b5ae4e02558ef158a61573ba339 flatbuffers=55089385d84cd6e80bc7bf236b93bc707e34d78a

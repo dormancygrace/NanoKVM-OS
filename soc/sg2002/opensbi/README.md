@@ -1,6 +1,6 @@
 # SG2002 OpenSBI
 
-The platform builds upstream [OpenSBI v1.9](https://github.com/riscv-software-src/opensbi/releases/tag/v1.9), commit `cbf9f6734dd85a982c63e3cb5db7ffe09da839ca`, released 2026-07-01. The source/tree pins are in `../../../platform/sources.lock`. This replaces the vendor 0.9 MONITOR in the generated FIP.
+The platform builds upstream [OpenSBI v1.9](https://github.com/riscv-software-src/opensbi/releases/tag/v1.9), commit `cbf9f6734dd85a982c63e3cb5db7ffe09da839ca`, released 2026-07-01. The source/tree pins are in `../sources.lock`. This replaces the vendor 0.9 MONITOR in the generated FIP.
 
 ## Build and memory contract
 

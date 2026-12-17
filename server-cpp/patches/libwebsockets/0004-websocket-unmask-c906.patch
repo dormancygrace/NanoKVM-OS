@@ -1,27 +1,38 @@
 Unmask the payload of WebSocket frames from clients on the C906 (NanoKVM OS)
 
 The bulk path XORed the payload one byte at a time, about 250 MB/s on the
-SG2002. On RISC-V with XTheadVector it now uses 64-bit words for 8 through 24 bytes
-and XTheadVector byte loads, XOR and stores from 25 bytes, 128 bytes per group:
-13 ns instead of 37 for 8 bytes, 375 ns instead of 5.7 us for 1400 bytes.
-Other targets keep the loop.
+SG2002. On the C906 it now uses 64-bit words from 8 bytes and XTheadVector
+byte loads, XOR and stores for long payloads, 128 bytes per instruction group:
+13 ns instead of 37 for 8 bytes, 375 ns instead of 5.7 us for 1400 bytes
+(GCC build). GCC uses XTheadVector intrinsics from 25 bytes; Clang
+(nanokvm-llvm) vectorizes the word loop of this one function, which needs the
+packed XTheadVector maps of nanokvm-llvm 05f10eab. Other targets keep the loop.
 
 --- a/lib/sansio/ws/server-ws.c
 +++ b/lib/sansio/ws/server-ws.c
-@@ -938,6 +938,53 @@
+@@ -938,6 +938,79 @@ handshake_0405(struct lws_context *context, struct lws *wsi)
  
  
  
-+#if defined(__riscv_xtheadvector)
++#if defined(__riscv_xtheadvector) || (defined(__clang__) && defined(__riscv_xtheadbb))
++#define LWS_UNMASK_C906 1
 +/*
 + * NanoKVM OS: the payload of a masked WebSocket frame, unmasked in place on the C906. mask[0..3] is the key already
 + * rotated to the payload's first byte. Below 8 bytes bytewise; then 64-bit words (misaligned scalar access is fast on
-+ * this core, a platform contract); from 25 bytes XTheadVector byte loads, XOR and stores, up to 128 bytes per
-+ * instruction group. Every group but the last is 128 bytes, so the key's phase stays the same; the last one takes the
-+ * rest, whatever its length.
++ * this core, a platform contract), so the key's phase stays the same; the bytes after the last word bytewise.
++ *
++ * With GCC, XTheadVector byte loads, XOR and stores from 25 bytes, up to 128 bytes per instruction group. Every
++ * group but the last is 128 bytes, so the key's phase stays the same; the last one takes the rest.
++ *
++ * With Clang (nanokvm-llvm), the word loop is vectorized for this function alone: 16 words per group, the same 128
++ * bytes as above, loaded and stored as bytes (any alignment) and XORed as 64-bit elements. Words after the last
++ * full group stay scalar. The rest of the library keeps its own target and vectorization settings.
 + */
++#if defined(__clang__)
++__attribute__((target("arch=+xtheadvector")))
++#else
 +#include <riscv_vector.h>
-+
++#endif
 +static void lws_ws_unmask_c906(uint8_t *p, size_t n, const uint8_t mask[4])
 +{
 +	uint32_t m32;
@@ -34,6 +45,22 @@ Other targets keep the loop.
 +	}
 +	memcpy(&m32, mask, 4);
 +	m64 = m32 | (uint64_t)m32 << 32;
++#if defined(__clang__)
++	{
++		size_t words = n / 8;
++
++#pragma clang loop vectorize_width(16)
++		for (size_t i = 0; i < words; i++) {
++			uint64_t a;
++
++			memcpy(&a, p + 8 * i, 8);
++			a ^= m64;
++			memcpy(p + 8 * i, &a, 8);
++		}
++		p += 8 * words;
++		n -= 8 * words;
++	}
++#else
 +	if (n >= 25) {
 +		vuint8m8_t k = __riscv_vreinterpret_v_u64m8_u8m8(
 +			__riscv_vmv_v_x_u64m8(m64, __riscv_vsetvlmax_e64m8()));
@@ -54,6 +81,7 @@ Other targets keep the loop.
 +		a ^= m64;
 +		memcpy(p, &a, 8);
 +	}
++#endif
 +	for (size_t i = 0; i < n; i++)
 +		p[i] ^= mask[i & 3];
 +}
@@ -62,17 +90,17 @@ Other targets keep the loop.
  /*
   * Once we reach LWS_RXPS_WS_FRAME_PAYLOAD, we know how much
   * to expect in that state and can deal with it in bulk more efficiently.
-@@ -993,6 +1040,9 @@
+@@ -993,6 +1066,9 @@ lws_ws_frame_rest_is_payload(struct lws *wsi, uint8_t **buf, size_t len)
  		for (n = 0; n < 4; n++)
  			mask[n] = wsi->ws->mask[(wsi->ws->mask_idx + n) & 3];
  
-+#if defined(__riscv_xtheadvector)
++#if defined(LWS_UNMASK_C906)
 +		lws_ws_unmask_c906(buffer, avail, mask);
 +#else
  		/* deal with 4-byte chunks using unwrapped loop */
  		n = (int)(avail >> 2);
  		while (n--) {
-@@ -1010,6 +1060,7 @@
+@@ -1010,6 +1086,7 @@ lws_ws_frame_rest_is_payload(struct lws *wsi, uint8_t **buf, size_t len)
  			*(buffer) = *(buffer) ^ mask[n];
  			buffer++;
  		}

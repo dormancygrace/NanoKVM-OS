@@ -3330,8 +3330,6 @@
       "docsTitle": "Руководство по настройке",
       "docsDesc": "Поддерживаемые модели и протоколы",
       "menuLabel": "Настройка модели",
-      "modelIdentifier": "Идентификатор модели",
-      "modelIdentifierPlaceholder": "openai/gpt-5.4",
       "apiBase": "Базовый URL API",
       "apiBasePlaceholder": "Необязательно. По умолчанию используется адрес провайдера.",
       "apiKey": "API-ключ",

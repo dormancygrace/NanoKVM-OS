@@ -1039,8 +1039,6 @@
       "docsTitle": "Guia de configuració",
       "docsDesc": "Models i protocols compatibles",
       "menuLabel": "Configura el model",
-      "modelIdentifier": "Identificador del model",
-      "modelIdentifierPlaceholder": "openai/gpt-5.4",
       "apiBase": "API Base URL",
       "apiBasePlaceholder": "https://api.example.com/v1",
       "apiKey": "Clau API",

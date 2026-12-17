@@ -1065,8 +1065,6 @@
       "docsTitle": "Konfigurációs útmutató",
       "docsDesc": "Támogatott modellek és protokollok",
       "menuLabel": "Modell konfigurálása",
-      "modelIdentifier": "Modellazonosító",
-      "modelIdentifierPlaceholder": "openai/gpt-5.4",
       "apiBase": "API Base URL",
       "apiBasePlaceholder": "https://api.example.com/v1",
       "apiKey": "API-kulcs",

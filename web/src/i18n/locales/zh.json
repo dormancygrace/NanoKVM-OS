@@ -2898,8 +2898,6 @@
       "docsTitle": "配置指南",
       "docsDesc": "支持的模型与协议",
       "menuLabel": "配置模型",
-      "modelIdentifier": "模型标识",
-      "modelIdentifierPlaceholder": "openai/gpt-5.4",
       "apiBase": "API Base URL",
       "apiBasePlaceholder": "可选，默认使用服务提供商的地址",
       "apiKey": "API Key",

@@ -5,8 +5,8 @@ SG2002. On the C906 it now uses 64-bit words for 8 through 24 bytes and
 XTheadVector byte loads, XOR and stores from 25 bytes, 128 bytes per group:
 33 ns instead of 71 for 8 bytes, 53 instead of 794 for 127 bytes, 373 ns
 instead of 8.5 us for 1400 bytes. GCC builds the vector loop from
-intrinsics; Clang, which has no XTheadVector intrinsics, from the same
-instructions written out. Other targets keep the loop.
+intrinsics; Clang from the same instructions written out, which beat
+nanokvm-llvm's intrinsics. Other targets keep the loop.
 
 --- a/lib/sansio/ws/server-ws.c
 +++ b/lib/sansio/ws/server-ws.c
@@ -14,7 +14,7 @@ instructions written out. Other targets keep the loop.
  
  
  
-+#if defined(__riscv_xtheadvector) || (defined(__clang__) && defined(__riscv_xtheadbb))
++#if defined(__riscv_xtheadvector)
 +#define LWS_UNMASK_C906 1
 +/*
 + * NanoKVM OS: the payload of a masked WebSocket frame, unmasked in place on the C906. mask[0..3] is the key already
@@ -23,11 +23,11 @@ instructions written out. Other targets keep the loop.
 + * instruction group. Every group but the last is 128 bytes, so the key's phase stays the same; the last one takes the
 + * rest, whatever its length.
 + *
-+ * GCC builds this from intrinsics. Clang has no XTheadVector intrinsics and the LLVM build compiles the server without
-+ * XTheadVector, so the same loop is written out: the key is splatted at e64 once and every group is processed at e8.
-+ * (A plain C loop left to nanokvm-llvm switches between e8 and e64 in each group and leaves the words after the last
-+ * full group scalar: 1.2 to 3.7 times slower from 32 to 127 bytes on the SG2002.) The vector registers, vl and vtype
-+ * are caller-saved, and the compiler emits no vector code in this function.
++ * GCC builds this from intrinsics. Under Clang the same loop is written out: the key is splatted at e64 once and every
++ * group is processed at e8. (nanokvm-llvm's intrinsics switch between e8 and e64 in each group: 1.4 times slower at 64
++ * bytes, 3.5 at 127 and 1.2 at 1400 on the SG2002; a plain C loop left to its vectorizer also leaves the words after
++ * the last full group scalar.) The vector registers, vl and vtype are caller-saved, and the compiler emits no vector
++ * code in this function.
 + */
 +#if !defined(__clang__)
 +#include <riscv_vector.h>

@@ -54,7 +54,9 @@ export const modelProviders: ModelProvider[] = [
 export const customModelProvider = 'custom';
 
 export function findModelProvider(id: string): ModelProvider | undefined {
-  return modelProviders.find((p) => p.id === id);
+  // Match provider_of() for names saved with the old free-text field.
+  const family = id.toLowerCase().replace(/-/g, '_');
+  return modelProviders.find((p) => p.id === family);
 }
 
 // provider/model, split at the first slash (model names may hold more: openrouter/openai/gpt-6-luna).

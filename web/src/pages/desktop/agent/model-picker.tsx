@@ -24,7 +24,8 @@ type FieldProps = {
 
 export const ModelProviderSelect = ({ id, identifier, onChange }: FieldProps) => {
   const { t } = useTranslation();
-  const { provider, model } = splitModelIdentifier(identifier);
+  const { provider: storedProvider, model } = splitModelIdentifier(identifier);
+  const provider = findModelProvider(storedProvider)?.id ?? storedProvider;
 
   const options = useMemo(() => {
     const list = modelProviders.map((p) => ({ value: p.id, label: p.label }));
@@ -152,7 +153,8 @@ export const ModelNameInput = ({ id, identifier, onChange }: FieldProps) => {
   );
 };
 
-// $0.1 -> 0.10, $15 -> 15
+// Pad small prices to cents without rounding e.g. $0.024 down to $0.02.
 function formatPrice(value: number): string {
-  return value < 10 ? value.toFixed(2) : String(Math.round(value));
+  const cents = value.toFixed(2);
+  return value < 10 && Number(cents) === value ? cents : String(value);
 }

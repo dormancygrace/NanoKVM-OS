@@ -145,9 +145,9 @@ int kvmv_set_capture_parked(uint8_t parked);
 // Whether disabled VPSS outputs still own pools awaiting reclamation.
 int kvmv_capture_reclaim_pending(void);
 
-/* One picture of the screen, scaled by VPSS to width x height (even, at most
-   1920 wide), as 8-bit B, G and R planes one after the other: the input
-   layout of the TPU models. 0; -10 without an HDMI cable; -11 while a new
+/* One picture at the even input size, up to 1920 wide, in the TPU models'
+   planar 8-bit BGR layout. Widths above 1280 combine two successive frames.
+   Returns 0 on success, -10 without an HDMI cable, -11 while a new
    input size is being detected and -3 when VPSS gave no picture in time
    (both worth another try); -12 when the input's resolution cannot be
    captured; -13 when the input is no longer width x height (read its size
@@ -155,9 +155,9 @@ int kvmv_capture_reclaim_pending(void);
    other failures. */
 int kvmv_read_bgr_planar(uint16_t width, uint16_t height, uint8_t *out, uint32_t size);
 
-/* The whole screen scaled down by VPSS to width x height (even, no larger
-   than the input), in the same layout and with the same results, for any
-   input the capture runs: -13 here means that the picture asked for is
+/* The whole screen scaled down by VPSS to width x height (even, 32..1280
+   wide, no larger than the input). Same layout and results for any input
+   the capture runs. Here -13 means that the picture asked for is
    larger than the input, and -14 is not returned. It carries the watermark
    when one is set; -5 when that could not be put on. The picture comes from a
    VPSS channel of its own, set up for the call: the outputs the video and

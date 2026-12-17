@@ -3564,26 +3564,24 @@ int mmf_venc_push_vi(int ch, int vi_ch) {
 }
 
 /*
- * One picture of the screen as 8-bit B, G and R planes for the TPU models,
- * whose input layout this is: no JPEG and no colour conversion on the CPU.
- * Capture outputs hold VPSS channels 0 and 1 (MMF_VI_MAX_CHN), so channel 2
- * (up to 1920 wide) serves the picture for the length of the call: it is set
- * up here, disabled as soon as it has delivered, and its pool destroyed.
- * Video read straight from the VI may have left the VI unbound from VPSS; it
- * is bound for the call and unbound again. The capture owner serializes calls.
- * watermark: the picture is for people and carries the watermark, put on the
- * channel for the call; -5 when it is set and could not be put on.
+ * The picture channel's scaler. VPSS runs in dual mode (_mmf_sys_init): on
+ * device 1, channel N of the capture's group is scaler sc_v(N+1), and the
+ * picture channel's sc_v3 writes lines of at most 1280 pixels
+ * (SC_V3_MAX_LIMIT). The driver accepts a wider channel and leaves it to its
+ * tile mode, which delivers an empty picture here (all zeros, or what the
+ * channel's last narrower picture left in the buffer). A wider picture is
+ * therefore read in pieces of at most this width, side by side.
  */
-int mmf_read_bgr_planar(int width, int height, uint8_t *out, size_t size, int timeout_ms, bool watermark)
+#define MMF_PICTURE_MAX_W 1280
+
+/*
+ * The picture channel set to columns [x, x + w) of the input at 1:1, or, when
+ * crop is false, to the whole input scaled to w x height.
+ */
+static bool _mmf_picture_chn_set(bool crop, int x, int w, int height)
 {
-	const int chn = MMF_PICTURE_CHN;
-	if (width < 16 || height < 16 || width > 1920 || height > 1920 || width % 2 || height % 2
-		|| !out || size < (size_t)width * height * 3) return -1;
-	if (!priv.mmf_used_cnt || !priv.vi_is_inited) return -2;
-	// The previous read's pool is still busy: like a picture not yet there.
-	if (_mmf_release_picture_pool() != CVI_SUCCESS) return -3;
 	VPSS_CHN_ATTR_S attr = {};
-	attr.u32Width = width;
+	attr.u32Width = w;
 	attr.u32Height = height;
 	attr.enVideoFormat = VIDEO_FORMAT_LINEAR;
 	attr.enPixelFormat = PIXEL_FORMAT_BGR_888_PLANAR;
@@ -3592,13 +3590,99 @@ int mmf_read_bgr_planar(int width, int height, uint8_t *out, size_t size, int ti
 	attr.u32Depth = 1;
 	attr.bMirror = !g_priv.vi_hmirror[0];
 	attr.bFlip = !g_priv.vi_vflip[0];
-	attr.stAspectRatio.enMode = ASPECT_RATIO_NONE; // the whole screen, to the size asked
+	attr.stAspectRatio.enMode = ASPECT_RATIO_NONE; // the whole crop, to the size asked
 	attr.stNormalize.bEnable = CVI_FALSE;
-	VPSS_CROP_INFO_S crop = {};
-	crop.bEnable = CVI_FALSE;
-	if (CVI_VPSS_SetChnAttr(0, chn, &attr) != CVI_SUCCESS || CVI_VPSS_SetChnCrop(0, chn, &crop) != CVI_SUCCESS)
+	VPSS_CROP_INFO_S area = {};
+	area.bEnable = crop ? CVI_TRUE : CVI_FALSE;
+	area.enCropCoordinate = VPSS_CROP_ABS_COOR;
+	area.stCropRect = {x, 0, (CVI_U32)w, (CVI_U32)height};
+	return CVI_VPSS_SetChnAttr(0, MMF_PICTURE_CHN, &attr) == CVI_SUCCESS
+		&& CVI_VPSS_SetChnCrop(0, MMF_PICTURE_CHN, &area) == CVI_SUCCESS;
+}
+
+/*
+ * One w x height piece of the picture from the channel as set
+ * (_mmf_picture_chn_set), copied into the width x height planes of out at
+ * column dst_x. The pool is attached and the VI bound by the caller. A piece
+ * VPSS does not take back is held for the next read to return
+ * (picture_frame_held).
+ */
+static int _mmf_picture_piece(int w, int width, int height, uint8_t *out, int dst_x, int timeout_ms)
+{
+	const int chn = MMF_PICTURE_CHN;
+	if (CVI_VPSS_EnableChn(0, chn) != CVI_SUCCESS) {
+		CVI_VPSS_DisableChn(0, chn);
 		return -1;
-	const uint32_t bytes = COMMON_GetPicBufferSize(width, height, PIXEL_FORMAT_BGR_888_PLANAR,
+	}
+	VIDEO_FRAME_INFO_S frame = {};
+	int result = CVI_VPSS_GetChnFrame(0, chn, &frame, timeout_ms) == CVI_SUCCESS ? 0 : -3;
+	CVI_VPSS_DisableChn(0, chn);
+	if (result) return result;
+	const VIDEO_FRAME_S &v = frame.stVFrame;
+	const uint64_t total = (uint64_t)v.u32Length[0] + v.u32Length[1] + v.u32Length[2];
+	bool layout = (int)v.u32Width == w && (int)v.u32Height == height && v.u64PhyAddr[0]
+		&& v.u64PhyAddr[1] == v.u64PhyAddr[0] + v.u32Length[0]
+		&& v.u64PhyAddr[2] == v.u64PhyAddr[1] + v.u32Length[1];
+	// Every row the copy reads lies inside its plane.
+	for (int c = 0; c < 3; ++c)
+		layout = layout && v.u32Stride[c] >= (CVI_U32)w
+			&& v.u32Length[c] >= (uint64_t)v.u32Stride[c] * (height - 1) + w;
+	// CVI_SYS_MmapCache invalidates the newly mapped range.
+	uint8_t *mapped = layout ? (uint8_t *)CVI_SYS_MmapCache(v.u64PhyAddr[0], total) : NULL;
+	if (mapped) {
+		const uint8_t *plane = mapped;
+		for (int c = 0; c < 3; ++c) {
+			for (int y = 0; y < height; ++y)
+				memcpy(out + ((size_t)c * height + y) * width + dst_x, plane + (size_t)y * v.u32Stride[c], w);
+			plane += v.u32Length[c];
+		}
+		CVI_SYS_Munmap(mapped, total);
+	} else {
+		result = -1;
+	}
+	if (CVI_VPSS_ReleaseChnFrame(0, chn, &frame) != CVI_SUCCESS) {
+		picture_frame = frame;
+		picture_frame_held = true;
+		printf("[mmf] picture not taken back by VPSS; retried by the next read\n");
+	}
+	return result;
+}
+
+/*
+ * One picture of the screen as 8-bit B, G and R planes for the TPU models,
+ * whose input layout this is: no JPEG and no colour conversion on the CPU.
+ * Capture outputs hold VPSS channels 0 and 1 (MMF_VI_MAX_CHN), so channel 2
+ * serves the picture for the length of the call: it is set up here,
+ * disabled as soon as it has delivered, and its pool destroyed.
+ * Video read straight from the VI may have left the VI unbound from VPSS; it
+ * is bound for the call and unbound again. The capture owner serializes calls.
+ * watermark: the picture is for people and carries the watermark, put on the
+ * channel for the call; -5 when it is set and could not be put on. Such a
+ * picture is at most MMF_PICTURE_MAX_W wide. Without it the picture is for
+ * the models, at the input's own size: wider than MMF_PICTURE_MAX_W it is
+ * read in pieces, each from its own frame (the input's next ones).
+ */
+int mmf_read_bgr_planar(int width, int height, uint8_t *out, size_t size, int timeout_ms, bool watermark)
+{
+	const int chn = MMF_PICTURE_CHN;
+	if (width < 16 || height < 16 || width > 1920 || height > 1920 || width % 2 || height % 2
+		|| !out || size < (size_t)width * height * 3 || (watermark && width > MMF_PICTURE_MAX_W)) return -1;
+	if (!priv.mmf_used_cnt || !priv.vi_is_inited) return -2;
+	const bool pieces = width > MMF_PICTURE_MAX_W;
+	if (pieces) {
+		// The pieces are cut from the input at 1:1: the picture is the input's size.
+		VPSS_GRP_ATTR_S grp = {};
+		if (CVI_VPSS_GetGrpAttr(0, &grp) != CVI_SUCCESS || (int)(grp.u32MaxW & ~1u) != width
+			|| (int)(grp.u32MaxH & ~1u) != height)
+			return -1;
+	}
+	// The previous read's pool is still busy: like a picture not yet there.
+	if (_mmf_release_picture_pool() != CVI_SUCCESS) return -3;
+	// Leave a full minimum-width output for the last crop, even just above 1280.
+	const int piece_w = pieces ? std::min(MMF_PICTURE_MAX_W, width - VPSS_MIN_IMAGE_WIDTH) : width;
+	// The channel has the first piece's size before its pool is made.
+	if (!_mmf_picture_chn_set(pieces, 0, piece_w, height)) return -1;
+	const uint32_t bytes = COMMON_GetPicBufferSize(piece_w, height, PIXEL_FORMAT_BGR_888_PLANAR,
 		DATA_BITWIDTH_8, COMPRESS_MODE_NONE, DEFAULT_ALIGN);
 	const int pool = _create_vb_pool(bytes, 2);
 	if (pool < 0) {
@@ -3614,39 +3698,25 @@ int mmf_read_bgr_planar(int width, int height, uint8_t *out, size_t size, int ti
 	const bool marked = !watermark || _wm_attach_picture(chn, width, height);
 	if (!marked) {
 		result = -5;
-	} else if (picture_pool_attached && _mmf_vi_bind_vpss(true) == CVI_SUCCESS
-		&& CVI_VPSS_EnableChn(0, chn) == CVI_SUCCESS) {
-		VIDEO_FRAME_INFO_S frame = {};
-		result = CVI_VPSS_GetChnFrame(0, chn, &frame, timeout_ms) == CVI_SUCCESS ? 0 : -3;
-		CVI_VPSS_DisableChn(0, chn);
-		if (result == 0) {
-			const VIDEO_FRAME_S &v = frame.stVFrame;
-			const uint64_t total = (uint64_t)v.u32Length[0] + v.u32Length[1] + v.u32Length[2];
-			bool layout = (int)v.u32Width == width && (int)v.u32Height == height && v.u64PhyAddr[0]
-				&& v.u64PhyAddr[1] == v.u64PhyAddr[0] + v.u32Length[0]
-				&& v.u64PhyAddr[2] == v.u64PhyAddr[1] + v.u32Length[1];
-			// Every row the copy reads lies inside its plane.
-			for (int c = 0; c < 3; ++c)
-				layout = layout && v.u32Stride[c] >= (CVI_U32)width
-					&& v.u32Length[c] >= (uint64_t)v.u32Stride[c] * (height - 1) + width;
-			// CVI_SYS_MmapCache invalidates the newly mapped range.
-			uint8_t *mapped = layout ? (uint8_t *)CVI_SYS_MmapCache(v.u64PhyAddr[0], total) : NULL;
-			if (mapped) {
-				const uint8_t *plane = mapped;
-				for (int c = 0; c < 3; ++c) {
-					for (int y = 0; y < height; ++y)
-						memcpy(out + ((size_t)c * height + y) * width, plane + (size_t)y * v.u32Stride[c], width);
-					plane += v.u32Length[c];
-				}
-				CVI_SYS_Munmap(mapped, total);
-			} else {
+	} else if (picture_pool_attached && _mmf_vi_bind_vpss(true) == CVI_SUCCESS) {
+		// A mirrored channel mirrors each piece: the input's left piece is
+		// then the picture's right one.
+		const bool mirror = !g_priv.vi_hmirror[0];
+		result = 0;
+		for (int x = 0; x < width && !result; x += piece_w) {
+			// A piece VPSS kept holds a block of the pool: the picture is
+			// not whole, and the next read returns that block first.
+			if (picture_frame_held) {
+				result = -3;
+				break;
+			}
+			const int w = std::min(piece_w, width - x);
+			// The first piece's size was set before the pool was made.
+			if (x && !_mmf_picture_chn_set(true, x, w, height)) {
 				result = -1;
+				break;
 			}
-			if (CVI_VPSS_ReleaseChnFrame(0, chn, &frame) != CVI_SUCCESS) {
-				picture_frame = frame;
-				picture_frame_held = true;
-				printf("[mmf] picture not taken back by VPSS; retried by the next read\n");
-			}
+			result = _mmf_picture_piece(w, width, height, out, mirror ? width - x - w : x, timeout_ms);
 		}
 	} else {
 		CVI_VPSS_DisableChn(0, chn);

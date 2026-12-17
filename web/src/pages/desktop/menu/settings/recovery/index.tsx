@@ -109,6 +109,7 @@ export const Recovery = () => {
   const [encrypt, setEncrypt] = useState(true);
   const [file, setFile] = useState<File>();
   const [plainFile, setPlainFile] = useState(false);
+  const [fileError, setFileError] = useState('');
   const fileInput = useRef<HTMLInputElement>(null);
   const [mode, setMode] = useState<Options['mode']>('migrate');
   const [keepUsers, setKeepUsers] = useState(true);
@@ -191,6 +192,24 @@ export const Recovery = () => {
     anchor.download = 'NanoKVM-settings.nkos';
     anchor.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  async function selectArchive(input: HTMLInputElement) {
+    const chosen = input.files?.[0];
+    setFile(undefined);
+    setPlainFile(false);
+    setFileError('');
+    if (!chosen) return;
+    try {
+      const plain = await isPlainArchive(chosen);
+      // A slow read can finish after the user has picked a different file.
+      if (input.files?.[0] !== chosen) return;
+      setPlainFile(plain);
+      setFile(chosen);
+    } catch (e) {
+      if (input.files?.[0] !== chosen) return;
+      input.value = '';
+      setFileError(e instanceof Error ? e.message : String(e));
+    }
   }
   async function inspect(action: Options['action'], password: string) {
     let archive: File | undefined;
@@ -312,18 +331,14 @@ export const Recovery = () => {
                   className="hidden"
                   type="file"
                   accept=".nkos"
-                  onChange={(e) => {
-                    const chosen = e.target.files?.[0];
-                    setFile(chosen);
-                    setPlainFile(false);
-                    if (chosen) void isPlainArchive(chosen).then(setPlainFile);
-                  }}
+                  onChange={(e) => void selectArchive(e.currentTarget)}
                 />
                 <Button icon={<FileUpIcon size={16} />} onClick={() => fileInput.current?.click()}>
                   {label('chooseFile')}
                 </Button>
                 {file && <span className="text-fg-muted ml-3 text-sm break-all">{file.name}</span>}
               </div>
+              {fileError && <Alert type="error" showIcon title={fileError} />}
               {plainFile ? (
                 <Alert type="warning" showIcon title={label('plainArchive')} />
               ) : (

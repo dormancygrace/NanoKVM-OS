@@ -56,6 +56,8 @@ constexpr const char *deferred_file = "/etc/kvm/monitor_edid_deferred";
 constexpr const char *receiver_checked_file = "/run/nanokvm-monitor-edid-checked";
 // nanokvm_update_edid keeps it from before an LT6911D write on a Cube or Lite until the software replug after it.
 constexpr const char *replug_pending_file = "/etc/kvm/monitor_edid_replug_pending";
+// The EDID tool's record of an LT6911UXC EDID memory update it has not completed.
+constexpr const char *memory_pending_file = "/etc/kvm/monitor_edid_memory_pending";
 // Set once the first start found a Cube receiver EDID within 720p/1080p at 60 Hz.
 constexpr const char *edid_checked_file = "/etc/kvm/monitor_edid_checked";
 // Set once the first start found a Cube or Lite receiver EDID declaring the RGB range selectable, or programmed a
@@ -225,8 +227,14 @@ void record_profile(const std::string &data)
 std::string read_receiver_edid(std::string &edid);
 std::string held_profile_name(const std::string &hash);
 
-// A Cube or Lite LT6911UXC whose last write did not reach the source: writing the programmed profile again replugs.
-bool replug_owed() { return power_cycle_pending() && !requires_power_cycle(); }
+// A Cube or Lite LT6911D or LT6911UXC whose last write may not have reached the source (the tool's pending replug or
+// EDID memory update, or the UXC's reminder): writing the programmed profile again runs the tool, which completes it
+// without rewriting the flash.
+bool replug_owed()
+{
+	if (!hardware().cube() || requires_power_cycle()) return false;
+	return power_cycle_pending() || exists(replug_pending_file) || exists(memory_pending_file);
+}
 
 // A 256-byte receiver copy as a profile is recorded: a one-block profile file is 128 bytes.
 std::string held_bytes(const std::string &edid)

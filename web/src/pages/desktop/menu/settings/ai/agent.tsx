@@ -4,7 +4,6 @@ import { useAtom } from 'jotai';
 import {
   BookOpenIcon,
   ChevronDownIcon,
-  CpuIcon,
   KeyRoundIcon,
   LinkIcon,
   MessageSquareIcon
@@ -13,8 +12,10 @@ import { useTranslation } from 'react-i18next';
 
 import { getAgentModelConfig, getRuntimeStatus, setAgentModelConfig } from '@/api/agent.ts';
 import { modelConfigComplete, modelProviderAllowsEmptyApiKey } from '@/lib/agent-model.ts';
+import { modelNeedsApiBase } from '@/lib/model-catalog.ts';
 import { agentRuntimeStatusAtom, type AgentRuntimeStatus } from '@/jotai/agent.ts';
 import { Panel, SettingRow, StatusBadge } from '@/components/ui/settings.tsx';
+import { ModelNameInput, ModelProviderSelect } from '@/pages/desktop/agent/model-picker.tsx';
 
 import { AgentInstall } from './agent-install';
 
@@ -133,14 +134,11 @@ export const AgentSettingsPage = ({ onOpenChat }: { onOpenChat: () => void }) =>
                 {t('picoclaw.model.docsTitle')}
               </Button>
             </div>
-            <SettingRow label={t('picoclaw.model.modelIdentifier')} htmlFor="agent-model" stacked>
-              <Input
-                id="agent-model"
-                prefix={<CpuIcon size={14} />}
-                placeholder={status?.model_name || t('picoclaw.model.modelIdentifierPlaceholder')}
-                value={model}
-                onChange={(e) => setModel(e.target.value)}
-              />
+            <SettingRow label={t('picoclaw.model.provider')} htmlFor="agent-provider" stacked>
+              <ModelProviderSelect id="agent-provider" identifier={model} onChange={setModel} />
+            </SettingRow>
+            <SettingRow label={t('picoclaw.model.modelName')} htmlFor="agent-model" stacked>
+              <ModelNameInput id="agent-model" identifier={model} onChange={setModel} />
             </SettingRow>
             <SettingRow label={t('picoclaw.model.apiKey')} htmlFor="agent-key" stacked>
               <Input.Password
@@ -162,7 +160,11 @@ export const AgentSettingsPage = ({ onOpenChat }: { onOpenChat: () => void }) =>
               <Input
                 id="agent-base"
                 prefix={<LinkIcon size={14} />}
-                placeholder={t('picoclaw.model.apiBasePlaceholder')}
+                placeholder={t(
+                  modelNeedsApiBase(model)
+                    ? 'picoclaw.model.apiBaseRequiredPlaceholder'
+                    : 'picoclaw.model.apiBasePlaceholder'
+                )}
                 value={apiBase}
                 onChange={(e) => setApiBase(e.target.value)}
               />

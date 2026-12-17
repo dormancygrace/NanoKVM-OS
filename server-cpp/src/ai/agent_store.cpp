@@ -253,6 +253,10 @@ std::string prepare_agent(const std::string &chat_id, const Settings &s, std::ve
 	          "\nrisk_profile = \"nanokvm\"\nruntime_profile = \"kvm\"\nmcp_bundles = [\"kvm\"]\nacp_enable_mcp = true\n\n";
 	config += "[providers.models." + p->family + ".main]\nmodel = " + toml(p->model) + "\n";
 	if (!p->uri.empty()) config += "uri = " + toml(p->uri) + "\n";
+	// OpenAI's own API through Responses: its current models refuse function tools with a reasoning effort on
+	// Chat Completions, which ZeroClaw uses unless told otherwise. Another server under the openai name may only
+	// speak Chat Completions.
+	if (p->family == "openai" && p->uri.empty()) config += "wire_api = \"responses\"\n";
 	if (auto e = put(dir + "/config.toml", config); !e.empty()) return e;
 	// The agent's instructions in its workspace (ZeroClaw's agents/<alias>/workspace).
 	std::string workspace = dir + "/agents/kvm/workspace";

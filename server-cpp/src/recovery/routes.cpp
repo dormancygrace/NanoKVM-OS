@@ -55,7 +55,7 @@ void handle(const std::string &action, const std::string &username, const Form &
 	if (action == "export") {
 		auto a = e.snapshot(error);
 		if (!a) return reply(out, "", error);
-		auto data = seal(*a, req.archive_password, error);
+		auto data = req.unencrypted ? seal_plain(*a, error) : seal(*a, req.archive_password, error);
 		if (!data) return reply(out, "", error);
 		if (http::prefers_over_json(form.accept, "application/octet-stream")) {
 			// The file as it is, for a caller that would rather have it than JSON (the Accept header's quality

@@ -21,7 +21,14 @@ namespace nkos::recovery {
 namespace {
 
 constexpr std::string_view magic = "NKOSBACKUP1\n";
+// An archive made without a password: the manifest behind its SHA-256, which catches a damaged or cut file (it does
+// not authenticate the maker).
+constexpr std::string_view plain_magic = "NKOSPLAIN1\n";
 constexpr int iterations = 600000;
+// The shortest backup password an export accepts. One under 12 bytes is allowed; the page warns about it. The
+// encryption is the same for every length.
+constexpr std::size_t min_password = 6;
+constexpr std::size_t max_password = 256;
 
 // Paths relative to the root. Hardware detection records, kernel and boot binaries, package databases, disks and
 // arbitrary /etc are excluded.
@@ -230,10 +237,20 @@ Error validate_accounts(const std::string &data)
 	return "";
 }
 
-std::string password_problem(const std::string &password)
+// Sealing needs the minimum; opening only a password that could have sealed (an older archive's was 12 or longer).
+std::string password_problem(const std::string &password, bool sealing)
 {
-	if (password.size() < 12 || password.size() > 256) return "backup password must be 12\xe2\x80\x93" "256 bytes";
+	if (password.size() > max_password || password.size() < (sealing ? min_password : 1))
+		return sealing ? "backup password must be 6\xe2\x80\x93" "256 bytes" : "backup password must be at most 256 bytes";
 	return "";
+}
+
+std::string digest(const std::string &data)
+{
+	unsigned char sum[32];
+	unsigned int n = 0;
+	if (!EVP_Digest(data.data(), data.size(), sum, &n, EVP_sha256(), nullptr) || n != sizeof sum) return "";
+	return std::string(reinterpret_cast<char *>(sum), sizeof sum);
 }
 
 bool derive(const std::string &password, const unsigned char *salt, unsigned char key[32])
@@ -334,6 +351,7 @@ bool decode_request(const std::string &body, Request &r)
 	for (const auto &[k, m] : doc->members) {
 		if (godecode::key_matches(k, "password")) ok = godecode::get(m, r.password) && ok;
 		else if (godecode::key_matches(k, "archivePassword")) ok = godecode::get(m, r.archive_password) && ok;
+		else if (godecode::key_matches(k, "unencrypted")) ok = godecode::get(m, r.unencrypted) && ok;
 		else if (godecode::key_matches(k, "archive")) ok = godecode::get_bytes(m, r.archive) && ok;
 		else if (godecode::key_matches(k, "options")) ok = decode_options_value(m, r.options) && ok;
 		else if (godecode::key_matches(k, "token")) ok = godecode::get(m, r.token) && ok;
@@ -564,7 +582,7 @@ std::string to_json(const Archive &a)
 
 std::optional<std::string> seal(const Archive &a, const std::string &password, Error &error)
 {
-	if (auto e = password_problem(password); !e.empty()) return error = e, std::nullopt;
+	if (auto e = password_problem(password, true); !e.empty()) return error = e, std::nullopt;
 	if (auto e = validate(a); !e.empty()) return error = e, std::nullopt;
 	std::string data = to_json(a);
 	unsigned char salt[16], nonce[12], key[32];
@@ -597,9 +615,38 @@ std::optional<std::string> seal(const Archive &a, const std::string &password, E
 	return out;
 }
 
+std::optional<std::string> seal_plain(const Archive &a, Error &error)
+{
+	if (auto e = validate(a); !e.empty()) return error = e, std::nullopt;
+	std::string data = to_json(a);
+	if (data.size() + plain_magic.size() + 32 > max_archive) {
+		OPENSSL_cleanse(data.data(), data.size());
+		return error = "archive exceeds size limit", std::nullopt;
+	}
+	std::string sum = digest(data);
+	if (sum.empty()) return error = "checksum failed", std::nullopt;
+	std::string out(plain_magic);
+	out += sum;
+	out += data;
+	OPENSSL_cleanse(data.data(), data.size());
+	return out;
+}
+
+bool is_plain(const std::string &data) { return data.compare(0, plain_magic.size(), plain_magic) == 0; }
+
 std::optional<Archive> open(const std::string &data, const std::string &password, Error &error)
 {
-	if (auto e = password_problem(password); !e.empty()) return error = e, std::nullopt;
+	if (is_plain(data)) {
+		const std::size_t n = plain_magic.size() + 32;
+		if (data.size() > max_archive) return error = "archive too large", std::nullopt;
+		if (data.size() < n || data.compare(plain_magic.size(), 32, digest(data.substr(n))) != 0)
+			return error = "damaged archive", std::nullopt;
+		auto a = decode_manifest(data.substr(n), error);
+		if (!a) return std::nullopt;
+		if (auto e = validate(*a); !e.empty()) return error = e, std::nullopt;
+		return a;
+	}
+	if (auto e = password_problem(password, false); !e.empty()) return error = e, std::nullopt;
 	const std::size_t n = magic.size() + 16 + 12;
 	if (data.size() > max_archive || data.size() < n + 16 || data.compare(0, magic.size(), magic) != 0)
 		return error = "not a supported NanoKVM settings archive", std::nullopt;

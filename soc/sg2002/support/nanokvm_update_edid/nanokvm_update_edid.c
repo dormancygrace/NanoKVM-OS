@@ -632,14 +632,35 @@ static replug_result_t hold_hpd_low(hdmi_input_fn input, const struct timespec *
 }
 
 // A marker file on flash: it survives a reboot, as the receiver's state does.
+// Written whole to a temporary file, synced and renamed over the marker, then
+// the directory is synced: a failed or cut-short write leaves the earlier
+// marker (or none), never a partial one.
 static int write_marker(const char *path, const char *text)
 {
-    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    char tmp[256], dir[256];
+    if (snprintf(tmp, sizeof(tmp), "%s.tmp", path) >= (int)sizeof(tmp)) { errno = ENAMETOOLONG; return -1; }
+    snprintf(dir, sizeof(dir), "%s", path);
+    char *slash = strrchr(dir, '/');
+    if (slash == dir) slash[1] = '\0';
+    else if (slash) *slash = '\0';
+    else snprintf(dir, sizeof(dir), ".");
+    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
     if (fd < 0) return -1;
     size_t len = strlen(text);
-    int ret = write(fd, text, len) == (ssize_t)len ? 0 : -1;
+    int ret = len == 0 || write(fd, text, len) == (ssize_t)len ? 0 : -1;
     if (ret == 0) ret = fsync(fd);
     if (close(fd) != 0) ret = -1;
+    if (ret == 0) ret = rename(tmp, path);
+    if (ret != 0) {
+        int saved = errno;
+        unlink(tmp);
+        errno = saved;
+        return -1;
+    }
+    int dfd = open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (dfd < 0) return -1;
+    ret = fsync(dfd);
+    if (close(dfd) != 0) ret = -1;
     return ret;
 }
 
@@ -833,72 +854,98 @@ static int edid_base_valid(const uint8_t *edid_data)
     return memcmp(edid_data, header, sizeof(header)) == 0 && sum == 0;
 }
 
-// Present from before HPD goes low for an EDID memory write until the source
-// has been reconnected with the new EDID; holds 0xB00B as it was found. A run
-// cut short (killed, a failed register write, a link that did not drop) leaves
-// it, and the next run rewrites the memory and replugs even though the memory
-// is then not a valid EDID or already matches. Kept on flash: a reboot does not
-// reset a Cube's receiver.
+// The EDID memory update of an LT6911UXC, recorded on flash: a reboot does not
+// reset a Cube's receiver. Written before 0xB00B is first changed and holding
+// it as found, so a run cut short (killed, a failed register write, a link that
+// did not drop) leaves the next one what to restore. Phase "read": only the
+// memory was read; the next run restores 0xB00B and checks the receiver as
+// usual. Phase "write", set once that check has passed and before HPD goes
+// low: the next run also rewrites the memory and replugs, even though the
+// memory may then not be a valid EDID or may already match.
 #define UXC_REPLUG_PENDING "/etc/kvm/monitor_edid_memory_pending"
 
-// 1 with *control from the marker, 0 without a marker, -1 for an unreadable one.
+typedef enum { UXC_IDLE, UXC_READING, UXC_WRITING } uxc_phase_t;
+
+// The phase with *control from the marker, UXC_IDLE without one; -1 for a
+// marker that cannot be read (written whole by write_marker, so not partial).
 static int uxc_pending(uint8_t *control)
 {
     FILE *f = fopen(UXC_REPLUG_PENDING, "re");
-    if (f == NULL) return errno == ENOENT ? 0 : -1;
+    if (f == NULL) return errno == ENOENT ? UXC_IDLE : -1;
     unsigned value = 0;
-    int ok = fscanf(f, "b00b=%x", &value) == 1 && value <= 0xFF && (value & 0x04);
+    char phase[8] = {0};
+    int ok = fscanf(f, "b00b=%x %7s", &value, phase) == 2 && value <= 0xFF && (value & 0x04);
     fclose(f);
     if (!ok) return -1;
     *control = (uint8_t)value;
-    return 1;
+    if (strcmp(phase, "read") == 0) return UXC_READING;
+    if (strcmp(phase, "write") == 0) return UXC_WRITING;
+    return -1;
 }
 
-static int uxc_mark_pending(uint8_t control)
+static int uxc_mark(uint8_t control, uxc_phase_t phase)
 {
-    char text[16];
-    snprintf(text, sizeof(text), "b00b=%02x\n", control);
+    char text[24];
+    snprintf(text, sizeof(text), "b00b=%02x %s\n", control, phase == UXC_WRITING ? "write" : "read");
     return write_marker(UXC_REPLUG_PENDING, text);
 }
 
 // Makes the source read edid_data, which the caller verified in the flash,
 // from an LT6911UXC that runs: nothing when the EDID memory holds it, HPD is
-// high and no earlier run was cut short; otherwise HPD low, the memory written
-// and read back, HPD high. Register access stays open while HPD is low, and HPD
-// stays low until the source has dropped the link (0.3-0.4 s after HPD low on a
-// Cube), for 2 s at least and 6 s at most. HPD is raised on every path. Fails
-// when the source had a signal and did not drop it: it may keep the old EDID,
-// and the marker stays for the next run.
+// high and no earlier write was cut short; otherwise HPD low, the memory
+// written and read back, HPD high. Register access stays open while HPD is
+// low, and HPD stays low until the source has dropped the link (0.3-0.4 s
+// after HPD low on a Cube), for 2 s at least and 6 s at most. HPD is raised on
+// every path. Fails when the source had a signal and did not drop it: it may
+// keep the old EDID, and the marker stays for the next run.
 static int uxc_apply(const uint8_t *edid_data)
 {
     uint8_t memory[EDID_BUFFER_SIZE] = {0}, control = 0, hpd = 0;
-    int pending = uxc_pending(&control);
-    if (pending < 0) {
+    int phase = uxc_pending(&control);
+    if (phase < 0) {
         fprintf(stderr, "Cannot read %s\n", UXC_REPLUG_PENDING);
         return -1;
     }
+    int writing = phase == UXC_WRITING;
     int ret = uxc_open();
-    if (ret == 0 && !pending) ret = i2c_read_byte(0xB0, 0x0B, &control);
-    // Unless an earlier run was cut short, the memory must be the firmware's
-    // and read as an EDID before anything is written to it.
-    if (ret == 0 && !pending && !(control & 0x04)) ret = -1;
-    if (ret == 0) ret = uxc_memory(memory, 0, control);
-    if (ret == 0) ret = i2c_read_byte(0xB0, 0x00, &hpd);
-    if (ret == 0 && !pending && !edid_base_valid(memory)) ret = -1;
-    if (ret != 0) {
-        uxc_close(ret);
+    if (ret == 0 && phase == UXC_IDLE) {
+        ret = i2c_read_byte(0xB0, 0x0B, &control);
+        // The memory must be the firmware's before 0xB00B is recorded.
+        if (ret == 0 && !(control & 0x04)) ret = -1;
+        if (ret == 0 && uxc_mark(control, UXC_READING) != 0) {
+            perror("Cannot record the EDID memory check; refusing to touch it");
+            ret = -1;
+        }
+    }
+    if (phase == UXC_READING) fprintf(stderr, "Restoring the EDID memory control after an interrupted check\n");
+    // Also restores 0xB00B from the marker after an interrupted run.
+    int got = ret == 0 ? uxc_memory(memory, 0, control) : -1;
+    if (got == 0) got = i2c_read_byte(0xB0, 0x00, &hpd);
+    // Unless a write was cut short, the memory must read as an EDID before
+    // anything is written to it.
+    if (got == 0 && !writing && !edid_base_valid(memory)) {
+        fprintf(stderr, "The receiver's EDID memory does not hold a valid EDID; refusing to write it\n");
+        uxc_close(0);
+        clear_marker(UXC_REPLUG_PENDING);  // 0xB00B is restored
+        return -1;
+    }
+    if (got != 0) {
+        uxc_close(-1);
         fprintf(stderr, "Cannot read the receiver's EDID memory\n");
         return -1;
     }
-    if (!pending && (hpd & 0x01) && memcmp(memory, edid_data, EDID_BUFFER_SIZE) == 0) {
+    if (!writing && (hpd & 0x01) && memcmp(memory, edid_data, EDID_BUFFER_SIZE) == 0) {
         if (uxc_close(0) != 0) return -1;
+        clear_marker(UXC_REPLUG_PENDING);
         puts("The receiver already serves this EDID");
         return 0;
     }
-    if (pending) fprintf(stderr, "The previous EDID memory update did not complete; writing it again\n");
-    if (!pending && uxc_mark_pending(control) != 0) {
+    if (writing) fprintf(stderr, "The previous EDID memory update did not complete; writing it again\n");
+    else if (uxc_mark(control, UXC_WRITING) != 0) {
         perror("Cannot record the EDID memory update; refusing to write it");
-        return uxc_close(-1);
+        uxc_close(0);
+        clear_marker(UXC_REPLUG_PENDING);  // 0xB00B is restored, nothing written
+        return -1;
     }
     fprintf(stdout, "Reconnecting HDMI with the new EDID...\n");
     int width = 0, height = 0;

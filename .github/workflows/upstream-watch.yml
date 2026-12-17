@@ -14,7 +14,7 @@ concurrency:
 jobs:
   check:
     if: github.repository == 'dormancygrace/NanoKVM-OS' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -27,7 +27,7 @@ jobs:
 
   kernel-pr:
     if: github.repository == 'dormancygrace/NanoKVM-OS' && github.ref == 'refs/heads/main' && github.event.schedule != '41 5 1 1,4,7,10 *'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: write
@@ -44,7 +44,7 @@ jobs:
 
   dependency-prs:
     if: github.repository == 'dormancygrace/NanoKVM-OS' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
       contents: write

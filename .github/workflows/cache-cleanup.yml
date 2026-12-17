@@ -32,7 +32,7 @@ jobs:
       github.event_name != 'pull_request' ||
       (github.actor != 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository)
     name: Delete superseded caches
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       # Listing and deleting caches.

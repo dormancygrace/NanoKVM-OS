@@ -2,7 +2,8 @@ source "$(dirname "$0")/env"
 cd "$B"
 rt=$B/res/lib/$A
 mkdir -p "$rt" "$R/usr/lib" "$R/lib"
-ln -snf "$C/lib/clang/23/include" "$B/res/include"
+# The C906 tool has its own headers (riscv_vector.h for XTheadVector, riscv_thead.h).
+ln -snf "$K/lib/clang/23/include" "$B/res/include"
 for name in libclang_rt.builtins.a clang_rt.crtbegin.o clang_rt.crtend.o;do
    file=$(find "$B/crt" -name "$name" -type f)
    test -f "$file" || { echo "missing $name";exit 1; }

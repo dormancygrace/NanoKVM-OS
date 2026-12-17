@@ -169,8 +169,9 @@ Clang compiles the vector paths written with the XTheadVector intrinsics of
 nanokvm-llvm (`riscv_vector.h`): the server, the OCR helper and OpenSSL's
 ML-KEM. The release still disables compiler vectorization. Where
 instructions written out in inline assembly measured faster on the SG2002
-than the intrinsics, Clang builds those instead: SRTP's four-lane SHA-1,
-OCR argmax and sampling, and WebSocket unmasking.
+than the intrinsics, Clang builds those instead: SRTP's four-lane SHA-1
+and OCR argmax and row sampling. WebSocket unmasking uses the intrinsics
+with both compilers, which give the same loop.
 
 For namespace-owned output, run the following from the repository before
 discarding the build directory.

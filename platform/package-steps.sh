@@ -19,9 +19,13 @@ package_step() {
 # The public half of the EC key: NAME.pub next to NAME.key.
 ec_public() { echo "${1%.key}.pub"; }
 
-# Assemble the package payloads from packages.list.
+# Assemble the package payloads from packages.list and the SoC's list.
 payloads() {
-    local p=$out/payloads gen pkg type path mode src dest file
+    local p=$out/payloads gen pkg type path mode src dest file twice
+    local lists=("$here/packages.list" "$repo/soc/sg2002/packages.list")
+    # A payload path belongs to one list only.
+    twice=$(awk '!/^#/ && NF { print $1 $3 }' "${lists[@]}" | sort | uniq -d)
+    [ -z "$twice" ] || { echo "packages.list: listed twice: $twice" >&2; exit 1; }
     rm -rf "$p"
     gen=$out/payloads-gen
     rm -rf "$gen"
@@ -66,7 +70,7 @@ payloads() {
             link) mkdir -p "$(dirname "$dest")"; ln -sfn "$src" "$dest" ;;
             *) echo "packages.list: unknown type $type" >&2; exit 1 ;;
         esac
-    done < "$here/packages.list"
+    done < <(cat "${lists[@]}")
     # The files of each application payload, for support requests.
     for component in app web; do
         "$host/python3" - "$p/$component/kvmapp" <<'PY'

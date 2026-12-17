@@ -34,7 +34,7 @@ For an offline image root:
 NANOKVM_SYSROOT=/absolute/image/root nanokvm-wifi-tx-policy normal
 ```
 
-The base package installs the tool (platform/packages.list). It does not select
+The base package installs the tool (soc/sg2002/packages.list). It does not select
 `normal` automatically. The compatibility/vendor init script remains unchanged.
 
 With `normal`, encrypted H.264 over Wi-Fi reaches about 30 FPS at 10 Mb/s for

@@ -409,9 +409,9 @@ unrestricted `apk upgrade --available` against a partial set of repositories.
 ## Development staging commands
 
 The package payloads come from the `payloads` step of `platform/build.sh`,
-which writes `OUTPUT/payloads` from `platform/packages.list`. To build a
-signed repository from them on an Alpine builder with a configured `abuild`
-key:
+which writes `OUTPUT/payloads` from `platform/packages.list` and
+`soc/sg2002/packages.list`. To build a signed repository from them on an
+Alpine builder with a configured `abuild` key:
 
 ```sh
 PAYLOAD_ROOT=OUTPUT/payloads \

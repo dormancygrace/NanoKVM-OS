@@ -7,7 +7,7 @@ import struct
 import subprocess
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = Path(__file__).resolve().parents[3]
 TEXT = 0x80000000
 RO_SIZE = 0x20000
 RW_SIZE = 0x10000
@@ -97,7 +97,7 @@ def main():
         "compiler": subprocess.check_output([a.compiler, "--version"], text=True).splitlines()[0],
         "patches": {f.name: sha(f) for f in sorted((REPO / "soc/sg2002/opensbi").glob("*.patch"))},
         "builder_sha256": sha(REPO / "platform/build.sh"),
-        "manifest_builder_sha256": sha(REPO / "scripts/nanokvm-opensbi-manifest.py"),
+        "manifest_builder_sha256": sha(REPO / "soc/sg2002/scripts/nanokvm-opensbi-manifest.py"),
         "effective_config_sha256": sha(a.config),
         "defconfig_sha256": sha(REPO / "soc/sg2002/opensbi/defconfig"),
         "dts_sha256": sha(REPO / "soc/sg2002/opensbi/nanokvm.dts"),

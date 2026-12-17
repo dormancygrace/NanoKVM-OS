@@ -16,7 +16,7 @@ import sys
 import tarfile
 import tempfile
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = Path(__file__).resolve().parents[3]
 VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:-beta(?:\.[1-9][0-9]*)?)?")
 BOOT_BYTES = 64 * 1024 * 1024
 
@@ -207,7 +207,7 @@ exec /kvmapp/system/init.d/S95nanokvm restart
         run(cc, '-Os', '-static', '-s',
             '-Wall', '-Wextra', '-Werror', '-march=rv64imafdc', '-mabi=lp64d',
             source / 'oled.c', '-o', work / 'stock-oled')
-        run(sys.executable, REPO / 'scripts/gen-stock-oled.py', work / 'oled')
+        run(sys.executable, REPO / 'soc/sg2002/scripts/gen-stock-oled.py', work / 'oled')
         shutil.copy2(work / 'stock-oled', payload / 'stock-oled')
         for panel in ('wide', 'narrow'):
             for step in ('prepare', 'restart'):

@@ -6,7 +6,7 @@ initramfs. Program 0x04508101, the value Linux's clk-cv18xx-pll writes for
 1000 MHz (integer mode, div 40, ictrl 4, read back on a running system), so
 OpenSBI, U-Boot and early Linux already run at the clock and core voltage
 Linux keeps; cpufreq then finds 1000 MHz and does not reprogram it. This
-replaces the one-instruction binary patch scripts/nanokvm-fip.py applied to
+replaces the one-instruction binary patch soc/sg2002/scripts/nanokvm-fip.py applied to
 the stock BL2.
 ---
 diff --git a/plat/cv181x/platform.c b/plat/cv181x/platform.c

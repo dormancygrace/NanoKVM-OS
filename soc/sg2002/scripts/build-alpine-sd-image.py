@@ -27,7 +27,7 @@ p.add_argument('--rootfs-archive',type=Path,required=True)
 p.add_argument('--fip',type=Path,required=True)
 p.add_argument('--f2fs-tools',type=Path,required=True)
 p.add_argument('--output',type=Path,required=True)
-release_file=Path(__file__).resolve().parents[1]/'firmware/alpine/release.env'
+release_file=Path(__file__).resolve().parents[3]/'firmware/alpine/release.env'
 release_values=dict(line.split('=',1) for line in release_file.read_text().splitlines() if line and not line.startswith('#'))
 p.add_argument('--version',default=release_values['NANOKVM_VERSION'], help='NanoKVM OS release version')
 p.add_argument('--profile',choices=('release','debug'),default='release')

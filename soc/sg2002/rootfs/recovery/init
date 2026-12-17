@@ -2,7 +2,7 @@
 # shellcheck shell=dash
 
 # Manual, unconditional, one-shot Alpine recovery.  The two digest literals
-# are filled by scripts/build-alpine-recovery-fit.py at build time.
+# are filled by soc/sg2002/scripts/build-alpine-recovery-fit.py at build time.
 export PATH=/
 ROOTFS_SHA256="@ROOTFS_SHA256@"
 BOOT_SHA256="@BOOT_SHA256@"

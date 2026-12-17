@@ -24,7 +24,7 @@ index d0ccdcc..8cc1081 100644
 -	int ret = -1;
 -
 -	// if no blcp_2nd, release_blcp_2nd should be ddr_init_end
-+	// No small-core (C906L) image on NanoKVM: scripts/nanokvm-fip.py rejects
++	// No small-core (C906L) image on NanoKVM: soc/sg2002/scripts/nanokvm-fip.py rejects
 +	// one, and nothing reserves its memory. Refuse a FIP that has one rather
 +	// than skip it.
  	time_records->release_blcp_2nd = time_records->ddr_init_end;

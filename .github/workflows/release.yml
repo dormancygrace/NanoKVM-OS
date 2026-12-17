@@ -72,7 +72,7 @@ on:
       - tests/test-offline-delta.py
       - tests/test-apk-resign.py
       - tests/test-release-build-tar.py
-      - scripts/build-stock-installer.py
+      - soc/sg2002/scripts/build-stock-installer.py
       - scripts/install-stock.py
       - soc/sg2002/stock-install/**
 

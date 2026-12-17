@@ -8,7 +8,7 @@ uses any more, by a small LZ4 frame decoder: bl2.bin shrinks by about
 
 Every read stays inside the frame and every write inside dst_size;
 checksums, if present, are skipped (the FIP CRCs cover the frame, and
-scripts/nanokvm-fip.py admits only the build's frame layout). Literals
+soc/sg2002/scripts/nanokvm-fip.py admits only the build's frame layout). Literals
 and matches at least 8 bytes back are copied 8 bytes at a time with
 explicit ld/sd: the C906 performs misaligned accesses in hardware
 (MXSTATUS.MM, set in bl2_entrypoint.S), while GCC's default tuning
@@ -28,7 +28,7 @@ index 74fb468..44f9681 100644
 @@ -1,130 +1,172 @@
 +/*
 + * LZ4 frame decoder for BL2: U-Boot and OpenSBI in fip.bin are LZ4 frames
-+ * (scripts/nanokvm-fip.py). It replaces the reference LZ4F decoder, xxHash
++ * (soc/sg2002/scripts/nanokvm-fip.py). It replaces the reference LZ4F decoder, xxHash
 + * and LZMA (about 14 KB, which the boot ROM reads at 1 bit), and copies
 + * 8 bytes at a time: the C906 performs misaligned loads and stores in
 + * hardware (MXSTATUS.MM is set in bl2_entrypoint.S), but GCC's default

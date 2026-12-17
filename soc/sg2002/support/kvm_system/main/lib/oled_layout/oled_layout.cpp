@@ -142,7 +142,7 @@ const char narrow_default[] =
     "text 15 24 4 left 0 1 page2,hdmi HDMI\n"
     "text 34 24 4 left 0 1 page2,hid USB\n"
     "text 50 24 4 left 0 1 page2,atx ATX\n";
-// The boot logo, which U-Boot draws first (scripts/gen-oled-boot-logo.py
+// The boot logo, which U-Boot draws first (soc/sg2002/scripts/gen-oled-boot-logo.py
 // writes the same pixels), kept until the system is up.
 const char wide_splash[] =
     "nanokvm-oled 1 wide\n"

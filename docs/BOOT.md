@@ -136,7 +136,7 @@ draws it on the OLED with `nkoled`, about 0.6 s after the FSBL starts
 (1.5 to 2 s after power-on, behind the ROM's UART window); the logo
 stays until kvm_system takes over the display. Without the file the display
 stays dark. The file holds the panel's initialization and the logo frame as
-I2C writes (`scripts/gen-oled-boot-logo.py`, the same commands as
+I2C writes (`soc/sg2002/scripts/gen-oled-boot-logo.py`, the same commands as
 kvm_system). `nanokvm-bootloader` carries one per board in
 `/usr/lib/nanokvm/bootloader/oled`; `activate-bootloader` copies the
 board's own when the package is installed or upgraded on a selected board,

@@ -632,7 +632,7 @@ opensbi() {
         FW_TEXT_START=0x80000000 FW_DYNAMIC=y FW_JUMP=n FW_PAYLOAD=n \
         FW_FDT_PATH="$o/build/nanokvm.dtb" FW_FDT_PADDING=0 FW_DYNAMIC_FDT_ADDR=0x80100000 \
         FW_OPTIONS=0x1 REPRODUCIBLE=y OPENSBI_VERSION_GIT= CC_SUPPORT_VECTOR=n
-    "$host/python3" "$repo/scripts/nanokvm-opensbi-manifest.py" \
+    "$host/python3" "$repo/soc/sg2002/scripts/nanokvm-opensbi-manifest.py" \
         --elf "$o/build/platform/generic/firmware/fw_dynamic.elf" \
         --binary "$o/build/platform/generic/firmware/fw_dynamic.bin" \
         --dtb "$o/build/nanokvm.dtb" --nm "${cross}nm" --compiler "$compiler" \
@@ -669,7 +669,7 @@ fip() {
     "$host/python3" "$f/fsbl/plat/cv181x/chip_conf.py" "$f/build/chip_conf.bin"
     # The DDR parameter block is the SDK's (fip.mk DDR_PARAM_TEST_PATH); this
     # BL2 loads and CRC-checks it but only logs its first word.
-    "$host/python3" "$repo/scripts/nanokvm-fip.py" build \
+    "$host/python3" "$repo/soc/sg2002/scripts/nanokvm-fip.py" build \
         --tool "$f/fsbl/plat/cv181x/fiptool.py" --lz4 "$host/lz4" --chip-conf "$f/build/chip_conf.bin" \
         --bl2 "$f/build/bl2.bin" --ddr-param "$f/fsbl/test/cv181x/ddr_param.bin" \
         --monitor "$img/opensbi/fw_dynamic.bin" --uboot "$img/u-boot.bin" \
@@ -682,7 +682,7 @@ fip() {
     cp "$f/build/bl2.bin" "$f/build/chip_conf.bin" "$f/fsbl/test/cv181x/ddr_param.bin" "$img/fsbl/"
     # The boot logos U-Boot draws on the OLED (nkoled), one per board.
     rm -rf "$img/oled-logo"
-    "$host/python3" "$repo/scripts/gen-oled-boot-logo.py" "$img/oled-logo"
+    "$host/python3" "$repo/soc/sg2002/scripts/gen-oled-boot-logo.py" "$img/oled-logo"
     # Licenses of what fip.bin contains, for nanokvm-bootloader.
     local l=$img/fip-licenses
     rm -rf "$l"
@@ -1001,8 +1001,8 @@ common_tools() {
         CFLAGS="${cpu_flags[*]} -D_LARGEFILE_SOURCE -D_LARGEFILE64_SOURCE -D_FILE_OFFSET_BITS=64 -g0 -Wall -Wextra -Werror"
     "${cross}strip" --remove-section=.comment --remove-section=.note \
         -o "$img/tools/nanokvm_update_edid" "$e/nanokvm_update_edid"
-    "$py" "$repo/scripts/build-qhd-edid.py" --input "$e/E21_NanoKVM.bin" --output "$e/NanoKVM-QHD30.bin"
-    "$py" "$repo/scripts/build-monitor-edids.py" --input "$e/E21_NanoKVM.bin" --output "$e/monitor-profiles"
+    "$py" "$repo/soc/sg2002/scripts/build-qhd-edid.py" --input "$e/E21_NanoKVM.bin" --output "$e/NanoKVM-QHD30.bin"
+    "$py" "$repo/soc/sg2002/scripts/build-monitor-edids.py" --input "$e/E21_NanoKVM.bin" --output "$e/monitor-profiles"
     "$py" "$repo/firmware/probes/edid120/build_experimental_edid.py" \
         --input "$e/NanoKVM-QHD30.bin" --output "$e/NanoKVM-720p120.bin" --force
     "$py" "$repo/firmware/probes/edid120/build_experimental_qhd40.py" \
@@ -1011,11 +1011,11 @@ common_tools() {
         --input "$e/NanoKVM-QHD40.bin" --output "$e/NanoKVM-final-video-profiles.bin" --force
     "$py" "$repo/firmware/probes/edid120/build_final_monitor_profiles.py" \
         --input "$e/NanoKVM-final-video-profiles.bin" --output "$e/monitor-profiles"
-    "$py" "$repo/scripts/build-portrait-edid.py" --input "$e/E21_NanoKVM.bin" --output "$e/NanoKVM-portrait-1080x1920.bin"
-    "$py" "$repo/scripts/build-portrait-edid.py" --profile hd --input "$e/E21_NanoKVM.bin" --output "$e/NanoKVM-portrait-720x1280.bin"
-    "$py" "$repo/scripts/build-portrait-edid.py" --profile max --input "$e/E21_NanoKVM.bin" --output "$e/NanoKVM-portrait-1440x2560.bin"
-    "$py" "$repo/scripts/build-portrait-edid.py" --rates --input "$e/E21_NanoKVM.bin" --output "$e/portrait-rates"
-    "$py" "$repo/scripts/build-wide-monitor-edids.py" --input "$e/E21_NanoKVM.bin" --output "$e/wide-rates"
+    "$py" "$repo/soc/sg2002/scripts/build-portrait-edid.py" --input "$e/E21_NanoKVM.bin" --output "$e/NanoKVM-portrait-1080x1920.bin"
+    "$py" "$repo/soc/sg2002/scripts/build-portrait-edid.py" --profile hd --input "$e/E21_NanoKVM.bin" --output "$e/NanoKVM-portrait-720x1280.bin"
+    "$py" "$repo/soc/sg2002/scripts/build-portrait-edid.py" --profile max --input "$e/E21_NanoKVM.bin" --output "$e/NanoKVM-portrait-1440x2560.bin"
+    "$py" "$repo/soc/sg2002/scripts/build-portrait-edid.py" --rates --input "$e/E21_NanoKVM.bin" --output "$e/portrait-rates"
+    "$py" "$repo/soc/sg2002/scripts/build-wide-monitor-edids.py" --input "$e/E21_NanoKVM.bin" --output "$e/wide-rates"
     cp "$e/NanoKVM-QHD30.bin" "$e"/NanoKVM-portrait-*.bin "$e"/portrait-rates/NanoKVM-portrait-*.bin "$e"/monitor-profiles/NanoKVM-monitor-*.bin \
         "$e"/monitor-profiles/NanoKVM-cube-monitor-*.bin "$e"/wide-rates/NanoKVM-monitor-*.bin "$img/tools/edid/"
     cp "$e/monitor-profiles/NanoKVM-monitor-auto.bin" "$img/tools/edid/NanoKVM-final-video-profiles.bin"
@@ -1023,7 +1023,7 @@ common_tools() {
     # Last, so the generator chain keeps its pinned inputs: every profile but
     # the stock one lets the source send full-range RGB.
     find "$img/tools/edid" -name 'NanoKVM-*.bin' ! -name NanoKVM-stock.bin -print0 |
-        xargs -0 "$py" "$repo/scripts/edid-rgb-range.py"
+        xargs -0 "$py" "$repo/soc/sg2002/scripts/edid-rgb-range.py"
 
     "$cc" "${cpu_flags[@]}" -static -Wall -Wextra -Werror "$repo/soc/sg2002/boards/nkos-board-probe.c" -o "$t/nkos-board-probe"
     "${cross}strip" -o "$img/tools/nkos-board-probe" "$t/nkos-board-probe"

@@ -129,7 +129,7 @@ the stack tracer enabled in a debug build, tracefs `stack_max_size` and
 skips separate interrupt stacks in `kernel/trace/trace_stack.c`. Measure
 IRQ stack use separately, including softirqs that run on it.
 
-The debug kernel has a `-debug` release suffix and adds `kernel/config-debug.fragment`:
+The debug kernel has a `-debug` release suffix and adds `soc/sg2002/kernel/config-debug.fragment`:
 perf and the CPU counters, frame pointers, function, syscall and block I/O
 tracing, kprobes, SysRq, stack usage tracking, thermal emulation,
 the `tbf` and `netem` queue disciplines for emulating a narrow or lossy link with `tc`,
@@ -172,7 +172,8 @@ The root file system uses official Alpine packages (`BUILD_PROFILE="stock"`), wi
 | `sources.lock` | The upstream inputs every platform shares: archives by SHA-256, Git trees by commit and tree id. Those only the SG2002 uses are in [`soc/sg2002/sources.lock`](../soc/sg2002/sources.lock), in the same format |
 | `build.sh` | All build steps |
 | `packages.list` | The core package payloads: each file, its mode and where it comes from |
-| `kernel/` | `config` and patches for kernel.org Linux 7.3.9 |
+| `kernel/` | Patches for kernel.org Linux 7.3.9 that every platform can take: generic code, each applying to upstream Linux on its own. The build applies them first, then the SoC's patches and `config` from [`soc/sg2002/kernel/`](../soc/sg2002/kernel) |
+| `musl/` | Alpine's runtime patches for musl 1.2.6 and two fixes of our own; the C906 memory routines and the execution profile are in [`soc/sg2002/musl/`](../soc/sg2002/musl) |
 | `lolcat/` | Byte I/O and terminal-output fixes for lolcat 1.5, the rainbow SSH shell's filter (original 1.4 optimization: 15 times faster on the C906) |
 
 The build also uses these parts of the repository:
@@ -192,20 +193,20 @@ console window and add kernel options. See [docs/BOOT.md](../docs/BOOT.md).
 
 ## Changing a component
 
-Each component is an upstream tree from `sources.lock` with the patches of its directory applied in name order. To change one:
+Each component is an upstream tree from `sources.lock` with the patches of its directory applied in name order; the kernel and musl take `platform/` first, then `soc/sg2002/`. To change one:
 
 1. Run its step once, for example `build.sh kernel`.
 2. Edit the prepared tree, for example `build/platform/kernel/src`. The build records the unchanged tree in `build/platform/kernel/src.git`.
-3. Save the change as the next numbered patch in the component directory and run the step again:
+3. Save the change as the next numbered patch in the component directory and run the step again. Kernel and musl patch numbers run across both directories. A patch goes to `platform/` only if it is generic code that applies to the upstream tree on its own; otherwise it goes to `soc/sg2002/`:
 
    ```sh
    export GIT_DIR=build/platform/kernel/src.git GIT_WORK_TREE=build/platform/kernel/src
-   git add -A && git diff --cached > platform/kernel/0002-my-change.patch
+   git add -A && git diff --cached > soc/sg2002/kernel/0115-my-change.patch
    unset GIT_DIR GIT_WORK_TREE
    ```
 4. Keep a copy of `build/platform/images/SHA256SUMS` from before the change, run `build.sh hashes` after it, and compare: `scripts/compare-outputs.py OLD-SHA256SUMS build/platform/images/SHA256SUMS` names every output that changed. Only the outputs you meant to change should be listed; say which in the commit. The pull request gets the same comparison against main from CI.
 
-A changed kernel also needs a new release name: update `CONFIG_LOCALVERSION` in `kernel/config` and `release` in `build.sh`. `build.sh` sets the fixed build user, host and timestamps, so that two builds of the same tree are identical.
+A changed kernel also needs a new release name: update `CONFIG_LOCALVERSION` in `soc/sg2002/kernel/config` and `release` in `build.sh`. `build.sh` sets the fixed build user, host and timestamps, so that two builds of the same tree are identical.
 
 ## Verification
 

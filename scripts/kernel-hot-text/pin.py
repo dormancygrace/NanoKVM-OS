@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pin the measured order of platform/kernel/hot-text.lds to the offsets it had in a measured kernel.
+"""Pin the measured order of soc/sg2002/kernel/hot-text.lds to the offsets it had in a measured kernel.
 
 The order alone does not hold the layout: when a call becomes short enough for linker relaxation, or a function
 is compiled a few bytes shorter, every function after it moves, and the I-cache sets of the hot paths change.

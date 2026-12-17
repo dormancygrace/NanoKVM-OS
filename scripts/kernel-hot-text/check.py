@@ -22,7 +22,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('--kbuild', type=Path, required=True, help='build directory (O=) of the kernel')
     ap.add_argument('--cross', required=True, help='toolchain prefix, e.g. .../riscv64-buildroot-linux-musl-')
-    ap.add_argument('--list', type=Path, required=True, help='platform/kernel/hot-text.lds')
+    ap.add_argument('--list', type=Path, required=True, help='soc/sg2002/kernel/hot-text.lds')
     a = ap.parse_args()
 
     k = Kernel(a.kbuild, a.cross)

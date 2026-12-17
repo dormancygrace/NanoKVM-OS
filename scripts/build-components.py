@@ -25,7 +25,7 @@ SCHEMA = 4
 SDK_INDEPENDENT = {"web", "firmware"}
 # paths, upstream pins, dependencies, outputs consumed by later steps.
 COMPONENTS = {
-    'kernel': (['platform/kernel', 'scripts/kernel-hot-text/check.py', 'scripts/kernel-hot-text/hotlist.py'], ['linux'], [],
+    'kernel': (['platform/kernel', 'soc/sg2002/kernel', 'scripts/kernel-hot-text/check.py', 'scripts/kernel-hot-text/hotlist.py'], ['linux'], [],
                ['images/Image', 'component-support/kernel']),
     'modules': (['soc/sg2002/modules', 'scripts/build-c906l-firmware.py', 'pgo/kmod', 'pgo/profile_fit.py'],
                 ['osdrv', 'aic8800', 'opus'], ['kernel'],
@@ -58,7 +58,7 @@ COMPONENTS = {
                'firmware/services/nanokvm-serial-console.sh', 'soc/sg2002/crypto/openssl-c906',
                'soc/sg2002/cpu/go-crypto-c906', 'platform/lolcat', 'soc/sg2002/zlib-ng',
                'firmware/alpine/packages/nanokvm-zlib/zlib-1.3.2.symbols',
-               'platform/musl', 'firmware/alpine/packages/nanokvm-musl/musl-1.2.6.symbols',
+               'platform/musl', 'soc/sg2002/musl', 'firmware/alpine/packages/nanokvm-musl/musl-1.2.6.symbols',
                'soc/sg2002/support/usb-audio-capture', 'soc/sg2002/modules/c906l/nanokvm_opus.h',
                'scripts/build-busybox-devmem.sh', 'soc/sg2002/llvm/busybox.patch', 'scripts/build-serial-console-disk.py',
                'scripts/build-qhd-edid.py', 'scripts/build-monitor-edids.py',

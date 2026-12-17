@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate platform/kernel/hot-text.lds, the order of the hot kernel functions (docs/KERNEL-HOT-TEXT.md).
+"""Generate soc/sg2002/kernel/hot-text.lds, the order of the hot kernel functions (docs/KERNEL-HOT-TEXT.md).
 
 Inputs: the ftrace function profiles of the paths (profile.sh on the device, debug kernel) and the build
 directory of a release kernel with the hot-text patch (names, sizes, call graph, objects).

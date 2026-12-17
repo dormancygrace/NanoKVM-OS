@@ -1,4 +1,4 @@
-"""platform/kernel/hot-text.lds and a built kernel, for pin.py, check.py and relocate.py (docs/KERNEL-HOT-TEXT.md).
+"""soc/sg2002/kernel/hot-text.lds and a built kernel, for pin.py, check.py and relocate.py (docs/KERNEL-HOT-TEXT.md).
 
 The list is a sequence of lines: entries (KEEP(*(.text.NAME)) for a function, KEEP(*:path.o(.text)) for an
 assembly object), each optionally preceded by its pin ('. = MAX(., __hot_list + OFFSET);'), then the hand-placed

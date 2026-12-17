@@ -2,7 +2,7 @@
 
 The kernel places the code of its frequent paths together at the start of
 `.text`, in a fixed order, instead of where the link order happens to put
-it. Kernel patch `0088` and the list `platform/kernel/hot-text.lds`.
+it. Kernel patch `0088` and the list `soc/sg2002/kernel/hot-text.lds`.
 
 ## Why
 
@@ -119,7 +119,7 @@ counts is where the data lies against each other, not one section alone.
 The kernel is linked with `--gc-sections` (`CONFIG_LD_DEAD_CODE_DATA_ELIMINATION`)
 and exports only the symbols its modules use (`CONFIG_TRIM_UNUSED_KSYMS`). The
 out-of-tree modules are built after the kernel, so the exports they import are
-listed in `platform/kernel/ksyms-keep.txt` (`scripts/kernel-ksyms/generate.sh`);
+listed in `soc/sg2002/kernel/ksyms-keep.txt` (`scripts/kernel-ksyms/generate.sh`);
 a module that needs one missing from the list fails its modpost. The code is
 compiled without `-fdata-sections` (patch `0090`): with it GCC 16 generates
 different code for functions that address static data, and even with every hot
@@ -300,13 +300,13 @@ version:
    sends or receives 12 MiB over that link.
 3. On the build host, with a release kernel build that has patch 0088:
    `scripts/kernel-hot-text/generate.py --kbuild BUILD/kernel/build
-   --profiles OUTDIR --cross PREFIX --out platform/kernel/hot-text.lds`.
+   --profiles OUTDIR --cross PREFIX --out soc/sg2002/kernel/hot-text.lds`.
 4. Boot the release kernel with the new list and compare the paths above with
    the old list (the I-cache miss counts need the PMU events of the debug
    kernel or a counting module) before committing it.
 5. Pin the measured layout: `scripts/kernel-hot-text/pin.py --kbuild
-   BUILD/kernel/build --cross PREFIX --list platform/kernel/hot-text.lds --out
-   platform/kernel/hot-text.lds`, with the build of the kernel that was measured.
+   BUILD/kernel/build --cross PREFIX --list soc/sg2002/kernel/hot-text.lds --out
+   soc/sg2002/kernel/hot-text.lds`, with the build of the kernel that was measured.
    Keep the slot at the end of the old list.
 
 Names the kernel no longer has match nothing and are ignored.
@@ -315,8 +315,8 @@ A release build checks that every pinned function starts at its offset
 (`scripts/kernel-hot-text/check.py`) and stops otherwise, naming the functions that
 moved. After a kernel update this is usually a function that grew past the next pin,
 which pushes every function after it. `scripts/kernel-hot-text/relocate.py --kbuild
-BUILD/kernel/build --cross PREFIX --list platform/kernel/hot-text.lds --out
-platform/kernel/hot-text.lds`, with that build, moves such functions into the free
+BUILD/kernel/build --cross PREFIX --list soc/sg2002/kernel/hot-text.lds --out
+soc/sg2002/kernel/hot-text.lds`, with that build, moves such functions into the free
 space of the missing-name slot, so every other function keeps its offset and only the
 moved ones get new cache sets. Rebuild, and compare the paths of the moved functions
 with the previous kernel on the device before committing. A pinned name the kernel no

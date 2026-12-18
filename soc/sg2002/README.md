@@ -17,7 +17,7 @@ reads this directory.
 | `crypto/` | OpenSSL patches for the C906 and the SG2002 crypto engine, with their generators and tests |
 | `debug-packages` | Extra Alpine packages of debug images |
 | `fsbl/` | Patches for the Sipeed SDK's FSBL (BL2) and its board memory map; see [fsbl/README.md](fsbl/README.md) |
-| `kernel/` | The kernel `config`, `config-debug.fragment`, the SoC and C906 patches (applied after `platform/kernel/`), the hot-text order `hot-text.lds` and the module exports `ksyms-keep.txt` |
+| `kernel/` | The kernel `config`, `config-debug.fragment`, the SoC and C906 patches (applied after `platform/kernel/`) and the module exports `ksyms-keep.txt` |
 | `llvm/` | The LLVM release builder: cross-compiles the platform with the C906 compiler and audits the payloads; see [llvm/README.md](llvm/README.md) |
 | `modules/<name>/` | Patches for the SOPHGO media drivers (`osdrv`), AIC8800 Wi-Fi; `hwcrypto/` is the CryptoDMA driver source |
 | `musl/` | The C906 `mem*` routines for musl (applied after `platform/musl/`) and its execution profile |
@@ -26,7 +26,7 @@ reads this directory.
 | `opensbi/` | upstream generic SG2002 configuration, M-mode DT, FDT handoff and C906 draft VS compatibility patches |
 | `packages.list` | The SG2002 part of the core package payloads: the files from this directory and the outputs of the SG2002 build steps. `platform/build.sh` reads it after `platform/packages.list` |
 | `rootfs/` | Root filesystem files only the SG2002 boards use, laid out as in `firmware/alpine/` and `kvmapp/` (`packages.list` installs them): board selection and the HDMI receiver probe (`compat/nkos-board-select`, `compat/S15kvmhwd`), boot payload activation and the SD card layout (`compat/nanokvm-activate-kernel`, `compat/nanokvm-firstboot-storage`, `compat/nanokvm-stage-update`, `recovery/init`), the AIC8800 Wi-Fi tools and loader (`compat/nanokvm-wifi-tx-*`, `kvmapp/system/init.d/S25wifimod`), the media modules (`openrc/nanokvm-modules`, `modprobe.d/`) and the CryptoDMA loader (`kvmapp/system/init.d/S94hwcrypto`) |
-| `scripts/` | Build scripts only the SG2002 build uses: the SOPHGO media libraries (`build-mpi.sh`, `build-isp.py`, `build-mpi-bin.py`), `libkvm_mmf.so` and `libkvm.so` (`build-mmf.py`, `build-capture.py`, `build-hdmi-light.py`), `kvm_system` (`build-system.py`), the small core's program (`build-c906l-firmware.py`), the EDID profiles of the HDMI receiver, the FIP and the OpenSBI manifest, the SD card image and the recovery FIT, the OLED boot and stock images (and the web copy of the OLED font), and the Sipeed stock migration |
+| `scripts/` | Build scripts only the SG2002 build uses: the SOPHGO media libraries (`build-mpi-bin.py`), `libkvm_mmf.so` and `libkvm.so` (`build-mmf.py`, `build-capture.py`, `build-hdmi-light.py`), `kvm_system` (`build-system.py`), the small core's program (`build-c906l-firmware.py`), the EDID profiles of the HDMI receiver, the FIP and the OpenSBI manifest, the SD card image and the recovery FIT, the OLED boot and stock images (and the web copy of the OLED font), and the Sipeed stock migration |
 | `sensor/` | LT6911 HDMI receiver driver patches |
 | `sources/` | BusyBox 1.36.1 source, kept for the GPL while v2.0-b4 is supported |
 | `sources.lock` | The upstream inputs only the SG2002 build uses (U-Boot, OpenSBI, the Sophgo drivers, media libraries, sensors and TPU runtime, the Sipeed SDK paths), in the format of `platform/sources.lock` |

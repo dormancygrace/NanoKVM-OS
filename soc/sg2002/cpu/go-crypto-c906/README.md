@@ -152,7 +152,7 @@ the generic code.
 ## Checks
 
 ```sh
-B=riscv64-linux-gnu-   # or Buildroot's riscv64-buildroot-linux-musl-
+B=riscv64-linux-gnu-
 python3 gen_chacha_linux.py --binutils $B --check ../../kernel/0040-crypto-riscv-xtheadvector-chacha.patch
 python3 gen_poly1305_vector.py --binutils $B --linux --check ../../kernel/0077-crypto-riscv-xtheadvector-poly1305.patch
 python3 gen_poly1305_vector.py --binutils $B --rust --check ../../../../addons/rustdesk/src/poly1305_c906.S

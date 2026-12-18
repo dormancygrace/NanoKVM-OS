@@ -7,17 +7,23 @@ import sys
 payloads = Path(sys.argv[1])
 readelf = sys.argv[2]
 # Build paths in a shipped ELF leak the builder's directories and make the output depend on them.
-build_dirs = [d.encode() for d in sys.argv[3:]]
+# A checkout at /src must not match llvm/libunwind/src/Registers.hpp.
+# Also recognize absolute paths attached to compiler options such as -I/src.
+build_dirs = {
+    d: re.compile(rb"(?:(?<![\w./+-])|(?<=-[IL])|(?<=-isystem))" + re.escape(d.encode()) + rb"(?![\w.+-])")
+    for d in sys.argv[3:]
+}
 forbidden = re.compile(r"lib(gcc|stdc\+\+|atomic|c\+\+|unwind)")
 seen = set()
 modules = 0
 for path in sorted(payloads.rglob("*")):
     if path.is_symlink() or not path.is_file():
         continue
-    data = path.read_bytes()
-    if data[:4] != b"\x7fELF":
-        continue
-    leaked = [d.decode() for d in build_dirs if d in data]
+    with path.open("rb") as f:
+        if f.read(4) != b"\x7fELF":
+            continue
+        data = f.read()
+    leaked = [d for d, pattern in build_dirs.items() if d.encode() in data and pattern.search(data)]
     if leaked:
         raise SystemExit(f"Build path {leaked} in {path}")
     info = subprocess.check_output([readelf, "-h", "-d", path], text=True)

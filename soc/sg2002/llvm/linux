@@ -9,12 +9,11 @@ if ! test -e "$out/kernel/configured";then
  sed -i "s/-mno-strict-align -fno-tree-loop-distribute-patterns/-fno-builtin-memcpy -mllvm -disable-loop-idiom-memcpy/" "$ksrc/arch/riscv/lib/Makefile"
  grep -Fq -- 'CFLAGS_memcpy_misaligned.o += -fno-builtin-memcpy -mllvm -disable-loop-idiom-memcpy' "$ksrc/arch/riscv/lib/Makefile"
  echo stpcpy >>"$ksrc/nanokvm-ksyms-keep.txt"
+ # The committed configuration is the one this compiler resolves: olddefconfig must leave it unchanged.
  cp "$repo/soc/sg2002/kernel/config" "$kbuild/.config"
- "$ksrc/scripts/config" --file "$kbuild/.config" -d COMPAT_BRK -d LTO_NONE -e LTO_CLANG_THIN
  kernel_make olddefconfig
  grep '^CONFIG_CLANG_VERSION=230107' "$kbuild/.config"
- patch --fuzz=0 -s -o "$out/kernel/expected.config" "$repo/soc/sg2002/kernel/config" <"$D/clang-config.patch"
- diff -u "$out/kernel/expected.config" "$kbuild/.config"
+ diff -u "$repo/soc/sg2002/kernel/config" "$kbuild/.config"
  touch "$out/kernel/configured"
 fi
 python3 "$D/kernel-profile.py" "$ksrc" "$kbuild/kernel.profdata"

@@ -1,6 +1,7 @@
 # shellcheck shell=bash
 # The build steps only the SG2002 boards have. platform/build.sh sources this
-# file and runs the steps; they use its settings and helper functions.
+# file; soc/sg2002/llvm/base takes the functions (component-functions) and
+# runs them with the LLVM build's settings (llvm_flags, kernel_make, $B, $K).
 
 osdrv_source() {
     local dest=$out/modules/sources/osdrv
@@ -9,34 +10,9 @@ osdrv_source() {
     apply_patches "$dest" "$repo/soc/sg2002/modules/osdrv"
 }
 
-# profile-fit.json of each profiled module part, from its build log (pgo.py fit reads them).
-kmod_profile_fit() {
-    local part profile log
-    for part in $KMOD_PGO_PARTS; do
-        # The archive kmod_pgo used: an override (AIC8800_PROFILE, OVPN_PROFILE, UVC_PROFILE, UVCVIDEO_PROFILE) or the
-        # committed one.
-        # Literal paths: scripts/build-components.py checks each repository input of this file.
-        case $part in
-        aic8800) profile=${AIC8800_PROFILE:-$repo/soc/sg2002/modules/aic8800/profile/aic8800.gcda.tar.xz} log=$m/wifi.log ;;
-        ovpn) profile=${OVPN_PROFILE:-$repo/soc/sg2002/modules/ovpn/profile/ovpn.gcda.tar.xz} log=$m/ovpn.log ;;
-        uvc) profile=${UVC_PROFILE:-$repo/soc/sg2002/modules/uvc/profile/uvc.gcda.tar.xz} log=$m/uvc.log ;;
-        uvcvideo) profile=${UVCVIDEO_PROFILE:-$repo/soc/sg2002/modules/uvcvideo/profile/uvcvideo.gcda.tar.xz}
-            log=$m/uvcvideo.log ;;
-        esac
-        mkdir -p "$m/profile-fit/$part"
-        python3 "$repo/pgo/profile_fit.py" "$part" "$profile" "${profile#"$repo"/}" "$log" \
-            > "$m/profile-fit/$part/profile-fit.json"
-    done
-}
-
 modules() {
     local m=$out/modules src name module symbols=() maps target
-    local kbuild_tools=(CROSS_COMPILE="$cross") module_cc=${cross}gcc depmod=$bo/host/sbin/depmod
-    if [[ -n ${llvm_build:-} ]]; then
-        kbuild_tools=(LLVM=1 LLVM_IAS=1 HOSTCC="$HOSTCC" HOSTCXX="$HOSTCXX")
-        module_cc=clang
-        depmod=depmod
-    fi
+    local kbuild_tools=(LLVM=1 LLVM_IAS=1 HOSTCC="$HOSTCC" HOSTCXX="$HOSTCXX") module_cc=clang depmod=depmod
     rm -rf "$m" "${img:?}/lib"
     src=$m/sources
     osdrv_source
@@ -44,12 +20,7 @@ modules() {
     cp -r "$repo/soc/sg2002/modules/hwcrypto" "$src/aes"
     cp -r "$repo/soc/sg2002/modules/c906l" "$src/c906l"
     # The small core's program (the Opus encoder), embedded in nanokvm_c906l.
-    if [[ -n ${llvm_build:-} ]]; then
-        cp "$B/c906l.bin" "$src/c906l/c906l.bin"
-    else
-        python3 "$repo/soc/sg2002/scripts/build-c906l-firmware.py" --cross "$cross" --opus-archive "$dl/opus-1.6.1.tar.gz" \
-        --jobs "$jobs" --output "$src/c906l/c906l.bin"
-    fi
+    cp "$B/c906l.bin" "$src/c906l/c906l.bin"
     cp -r "$repo/soc/sg2002/modules/cv181x-aximon" "$src/aximon"
     apply_patches "$src/wifi" "$repo/soc/sg2002/modules/aic8800"
     # OpenVPN's data channel offload, built here (not in the kernel tree) to take its execution profile; the kernel
@@ -60,21 +31,12 @@ modules() {
     . "$repo/pgo/kmod/uvc-source.sh"
     uvc_source "$ksrc" "$src/uvc"
     uvcvideo_source "$ksrc" "$src/uvcvideo"
-    # The Wi-Fi driver, ovpn, usb_f_uvc and uvcvideo with their recorded execution profiles (pgo/README.md, component kmods).
-    . "$repo/pgo/kmod/pgo-flags.sh"
-    if [[ -n ${llvm_build:-} ]]; then
-        patch -d "$m" -p1 --fuzz=0 <"$D/drivers.patch"
-    else
-        kmod_pgo use "$src" "$m/profile" "$repo"
-        kmod_stable_names "$ksrc" "$kbuild" "$src"
-    fi
+    patch -d "$m" -p1 --fuzz=0 <"$D/drivers.patch"
 
     # __FILE__ is kept in stripped modules; map paths as the v2.0 build did.
     maps="-ffile-prefix-map=$ksrc=./linux -ffile-prefix-map=$kbuild=./linux-build -ffile-prefix-map=$src=./modules -ffile-prefix-map=$bo=./toolchain"
     build() {
         local dir=$1 cc=$module_cc; shift
-        # The profiled parts name the kernel's headers through links (pgo/kmod/stable-cc.sh).
-        [ ! -L "$dir/.nk-ksrc" ] || cc="$KMOD_CC_WRAPPER $cc"
         (cd "$dir" && PWD=$dir make -C "$ksrc" O="$kbuild" ARCH=riscv "${kbuild_tools[@]}" CC="$cc" \
             "KCFLAGS=$(kernel_isa) $maps" M="$dir" "$@" -j"$jobs" modules)
     }
@@ -89,7 +51,6 @@ modules() {
     build "$src/ovpn" CONFIG_OVPN=m > "$m/ovpn.log" 2>&1 || { cat "$m/ovpn.log" >&2; exit 1; }
     build "$src/uvc" CONFIG_USB_F_UVC=m > "$m/uvc.log" 2>&1 || { cat "$m/uvc.log" >&2; exit 1; }
     build "$src/uvcvideo" CONFIG_USB_VIDEO_CLASS=m > "$m/uvcvideo.log" 2>&1 || { cat "$m/uvcvideo.log" >&2; exit 1; }
-    [[ -n ${llvm_build:-} ]] || kmod_profile_fit
     build "$src/c906l" "C906L_FW=$src/c906l/c906l.bin"
     build "$src/aes"
     build "$src/aximon"
@@ -124,15 +85,12 @@ uboot() {
     apply_patches "$u/src" "$repo/soc/sg2002/uboot"
     cp "$repo/soc/sg2002/uboot/defconfig" "$u/build/.config"
     local boot_flags boot_isa boot_abi flag
-    local boot_tools=(CROSS_COMPILE="$cross")
-    boot_flags=$(python3 "$repo/scripts/nanokvm_cpu_profile.py" bootloader)
-    if [[ -n ${llvm_build:-} ]]; then
-        patch -d "$u/src" -p1 --fuzz=0 <"$D/uboot.patch"
-        boot_tools=(CROSS_COMPILE= CLANG_FLAGS=--target=riscv64-linux-gnu LLVM=1 HOSTCC="$HOSTCC" HOSTCXX="$HOSTCXX"
-               CC="clang --target=riscv64-linux-gnu" LD=ld.lld AR=llvm-ar AS="clang --target=riscv64-linux-gnu -c"
-               NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump READELF=llvm-readelf)
-        boot_flags=$(llvm_flags bootloader)
-    fi
+    local boot_tools
+    patch -d "$u/src" -p1 --fuzz=0 <"$D/uboot.patch"
+    boot_tools=(CROSS_COMPILE= CLANG_FLAGS=--target=riscv64-linux-gnu LLVM=1 HOSTCC="$HOSTCC" HOSTCXX="$HOSTCXX"
+           CC="clang --target=riscv64-linux-gnu" LD=ld.lld AR=llvm-ar AS="clang --target=riscv64-linux-gnu -c"
+           NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump READELF=llvm-readelf)
+    boot_flags=$(llvm_flags bootloader)
     for flag in $boot_flags; do
         case "$flag" in
             -march=*) boot_isa=${flag#-march=} ;;
@@ -144,24 +102,19 @@ uboot() {
                 "RISCV_MARCH=$boot_isa" "ABI=$boot_abi" "KCFLAGS=$boot_flags")
     NANOKVM_WERROR=0 SOURCE_DATE_EPOCH=$uboot_epoch "${make[@]}" olddefconfig
     SOURCE_DATE_EPOCH=$uboot_epoch "${make[@]}" -j"$jobs"
-    if [[ -n ${llvm_build:-} ]]; then
-        python3 "$D/check_uboot.py" "$u/build" "${cross}nm"
-    fi
+    python3 "$D/check_uboot.py" "$u/build" "${cross}nm"
     cp "$u/build/u-boot.bin" "$img/u-boot.bin"
-    [[ -n ${llvm_build:-} ]] || python3 "$repo/scripts/nanokvm_cpu_profile.py" bootloader --record "$u/cpu-profile.json" --compiler "${cross}gcc"
 }
 
 opensbi() {
-    local o=$out/opensbi boot_tools=(CROSS_COMPILE="$cross") compiler=${cross}gcc
+    local o=$out/opensbi boot_tools compiler
     rm -rf "$o" "${img:?}/opensbi"
     mkdir -p "$o/build" "$img/opensbi"
     unpack_git opensbi . "$o/src"
     apply_patches "$o/src" "$repo/soc/sg2002/opensbi"
-    if [[ -n ${llvm_build:-} ]]; then
-        compiler=$K/bin/clang
-        boot_tools=(LLVM=1 HOSTCC="$HOSTCC" CC="clang --target=riscv64-unknown-elf -fuse-ld=lld -Qunused-arguments")
-        patch -d "$o/src" -p1 --fuzz=0 <"$D/opensbi.patch"
-    fi
+    compiler=$K/bin/clang
+    boot_tools=(LLVM=1 HOSTCC="$HOSTCC" CC="clang --target=riscv64-unknown-elf -fuse-ld=lld -Qunused-arguments")
+    patch -d "$o/src" -p1 --fuzz=0 <"$D/opensbi.patch"
     cp "$repo/soc/sg2002/opensbi/defconfig" "$o/src/platform/generic/configs/nanokvm_defconfig"
     "$host/dtc" -I dts -O dtb -o "$o/build/nanokvm.dtb" "$repo/soc/sg2002/opensbi/nanokvm.dts"
     # Portable scalar instructions: C906's draft vector ISA is not RVV 1.0, so
@@ -196,12 +149,10 @@ fip() {
     mkdir -p "$f/fsbl/build"
     cp "$repo/soc/sg2002/fsbl/cvi_board_memmap.h" "$f/fsbl/build/"
     apply_patches "$f/fsbl" "$repo/soc/sg2002/fsbl"
-    if [[ -n ${llvm_build:-} ]]; then
-        patch -d "$f/fsbl" -p1 --fuzz=0 <"$D/fsbl.patch"
-        boot_tools=(CC="clang --target=riscv64-unknown-elf -fuse-ld=lld -Qunused-arguments" LD=ld.lld
-               AS="clang --target=riscv64-unknown-elf -c" PP="clang --target=riscv64-unknown-elf -E"
-               CPP="clang --target=riscv64-unknown-elf -E" HOSTCC="$HOSTCC")
-    fi
+    patch -d "$f/fsbl" -p1 --fuzz=0 <"$D/fsbl.patch"
+    boot_tools=(CC="clang --target=riscv64-unknown-elf -fuse-ld=lld -Qunused-arguments" LD=ld.lld
+           AS="clang --target=riscv64-unknown-elf -c" PP="clang --target=riscv64-unknown-elf -E"
+           CPP="clang --target=riscv64-unknown-elf -E" HOSTCC="$HOSTCC")
     # The SDK's settings for sg2002_licheervnano_sd (build/scripts/fip_v2.mk).
     # The banner names this build instead of a Git hash and the build time:
     # "FSBL Jb2829:nanokvm-os:sipeed-sdk <commit>" (Jb2829 is cv181x, scrambled).
@@ -295,11 +246,7 @@ boot() {
     # lz4: U-Boot unpacks it in 0.41 s against 0.79 s for zstd -19; the larger
     # image costs 0.09 s to read with the SD clock of #252.
     "$host/lz4" -q -f -12 "$img/Image" "$b/Image.lz4"
-    local cpp=("${cross}cpp") mkimage=$host/mkimage
-    if [[ -n ${llvm_build:-} ]]; then
-        cpp=(clang --target=riscv64-linux-gnu -E)
-        mkimage=$out/uboot/build/tools/mkimage
-    fi
+    local cpp=(clang --target=riscv64-linux-gnu -E) mkimage=$out/uboot/build/tools/mkimage
     for profile in "${boards[@]}"; do
         "${cpp[@]}" -P -nostdinc -undef -D__DTS__ -x assembler-with-cpp \
             -I"$ksrc/arch/riscv/boot/dts/sophgo" -I"$ksrc/include" -I"$ksrc/scripts/dtc/include-prefixes" \
@@ -334,37 +281,6 @@ boot() {
     echo "$release" > "$img/boot/kernel.release"
 }
 
-# SOPHGO media libraries (cvi_mpi with native/cvi_mpi/*.patch), the MMF
-# wrapper and capture library: the six-file HDMI-light runtime bundle.
-native() {
-    local n=$out/native lib dependency
-    rm -rf "$n" "${img:?}/native" "$img/native-licenses"
-    mkdir -p "$n/src" "$img/native"
-    unpack_git cvi-mpi . "$n/src/cvi_mpi"
-    for dependency in sensors json-c miniz inih; do unpack_git "$dependency" . "$n/src/$dependency"; done
-    apply_patches "$n/src/json-c" "$repo/soc/sg2002/native/json-c"
-    apply_patches "$n/src/miniz" "$repo/soc/sg2002/native/miniz"
-    apply_patches "$n/src/cvi_mpi" "$repo/soc/sg2002/native/cvi_mpi"
-    apply_patches "$n/src/sensors" "$repo/soc/sg2002/sensor/patches"
-    local env=(NANOKVM_MPI_SOURCE="$n/src/cvi_mpi" NANOKVM_OSDRV_SOURCE="$out/modules/sources/osdrv"
-               NANOKVM_KERNEL_SOURCE="$ksrc" NANOKVM_BUILDROOT_OUTPUT="$bo" NANOKVM_CMAKE="$host/cmake"
-               JOBS="$jobs")
-    env "${env[@]}" bash "$repo/soc/sg2002/scripts/build-mpi.sh"
-    env "${env[@]}" "$host/python3" "$repo/soc/sg2002/scripts/build-isp.py"
-    env "${env[@]}" NANOKVM_JSON_C_SOURCE="$n/src/json-c" NANOKVM_MINIZ_SOURCE="$n/src/miniz" \
-        NANOKVM_MPI_THIRDPARTY_OUTPUT="$n/bin" "$host/python3" "$repo/soc/sg2002/scripts/build-mpi-bin.py"
-    # Always ship one coherent HDMI-light bundle, regardless of inherited profile.
-    env "${env[@]}" NANOKVM_SENSOR_SOURCE="$n/src/sensors" NANOKVM_INIH_SOURCE="$n/src/inih" \
-        NANOKVM_MPI_THIRDPARTY_OUTPUT="$n/bin" NANOKVM_HDMI_LIGHT_OUTPUT="$n/hdmi-light" \
-        "$host/python3" "$repo/soc/sg2002/scripts/build-hdmi-light.py"
-    cp "$n/hdmi-light/dl_lib/"*.so "$img/native/"
-    cp -r "$n/hdmi-light/licenses" "$img/native-licenses"
-    for lib in "$n/hdmi-light"/cvi-mpi-*; do
-        [ ! -f "$lib" ] || cp "$lib" "$img/native-licenses/"
-    done
-    [ "$(find "$img/native" -name '*.so' | wc -l)" = 2 ]
-}
-
 # The TPU runtime (Sophgo cviruntime and cvikernel, ported to dma-buf heaps)
 # and the programs that run models on it: nanokvm-ocr and nanokvm-screen,
 # each linked statically with the runtime and the C++ library. The models
@@ -378,21 +294,11 @@ tpu() {
     apply_patches "$src" "$repo/soc/sg2002/tpu/patches"
     # The tpu profile: -O3 (the CPU part of a recognition: about 12 % less CPU than -O2, docs/COMPONENT-BUILD-PROFILES.md).
     local cpu_flags cc cxx ar ranlib sysroot runtime libc
-    if [[ -n ${llvm_build:-} ]]; then
-        patch -d "$src" -p1 --fuzz=0 <"$D/tpu.patch"
-        cc=$B/bb-clang cxx=$B/cxx ar=$T/bin/llvm-ar ranlib=$T/bin/llvm-ranlib sysroot=$R
-        cpu_flags=(-O3)
-        runtime=(-Wl,--exclude-libs,ALL)
-        libc='[libc.musl-riscv64.so.1]'
-    else
-        cc=${cross}gcc cxx=${cross}g++ ar=${cross}gcc-ar ranlib=${cross}gcc-ranlib
-        sysroot=$("$cc" -print-sysroot)
-        runtime=(-static-libstdc++ -static-libgcc)
-        libc='[libc.so]'
-        read -r -a cpu_flags <<< "$(python3 "$repo/scripts/nanokvm_cpu_profile.py" tpu)"
-        # Link-time optimization across the runtime and each program: 8 to 9 % smaller, the same speed.
-        cpu_flags+=("-flto=$jobs")
-    fi
+    patch -d "$src" -p1 --fuzz=0 <"$D/tpu.patch"
+    cc=$B/bb-clang cxx=$B/cxx ar=$T/bin/llvm-ar ranlib=$T/bin/llvm-ranlib sysroot=$R
+    cpu_flags=(-O3)
+    runtime=(-Wl,--exclude-libs,ALL)
+    libc='[libc.musl-riscv64.so.1]'
     cat > "$build/toolchain.cmake" <<EOF
 set(CMAKE_SYSTEM_NAME Linux)
 set(CMAKE_SYSTEM_PROCESSOR riscv64)
@@ -442,16 +348,6 @@ EOF
             echo "tpu: $helper needs more than the C library" >&2; exit 1; }
     done
     cp "$repo/soc/sg2002/tpu/NOTICE" "$img/tpu/"
-}
-
-# kvm_system board service, from soc/sg2002/support/kvm_system alone.
-system() {
-    local s=$out/system
-    rm -rf "$s" "${img:?}/system"
-    mkdir -p "$s" "$img/system"
-    NANOKVM_BUILDROOT_OUTPUT=$bo NANOKVM_SYSTEM_OUTPUT=$s/out \
-        "$host/python3" "$repo/soc/sg2002/scripts/build-system.py"
-    cp "$s/out/kvm_system" "$img/system/"
 }
 
 # Firmware files: AIC8800 Wi-Fi firmware from the Radxa package that the

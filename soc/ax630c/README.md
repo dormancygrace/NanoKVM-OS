@@ -1,0 +1,199 @@
+# AX630C (NanoKVM Pro)
+
+The Sipeed NanoKVM Pro is built on the Axera AX630C (two Cortex-A53 cores,
+1 GiB DDR, 32 GB eMMC). This directory holds the mainline kernel for it and
+the tools to boot that kernel from the stock loader chain. The video path
+(HDMI receiver, capture and encoder) is not part of it yet, and there is no
+NanoKVM OS root filesystem for the Pro yet: the kernel carries a bring-up
+initramfs.
+
+| Path | Contents |
+|---|---|
+| `kernel/` | Patches for Linux 7.3.9 (applied after `platform/kernel/`) and the kernel `config` |
+| `bringup/` | The bring-up `/init`, its DHCP script and `initramfs.sh`, which stages the initramfs |
+| `tools/axpack.py` | Packs a file into a GZIPD payload and signs it into an Axera boot image |
+| `build-kernel.sh` | Builds the kernel, the dtb and both boot images |
+
+## Kernel
+
+The SoC drivers come from [open-nanokvm-pro](https://github.com/GoogleBot42/open-nanokvm-pro),
+which brought mainline Linux up on the Pro: the clock and reset controller,
+pin controller, GPIO, watchdog, Ethernet (stmmac) and USB (DWC3) glue, the
+eMMC controller integration, PWM, I2S, the panel and the HDMI receiver's
+management driver, the device tree and the bring-up `/init`. They are
+GPL-2.0. Patches 0001-0013 and 0015 are their files unchanged and keep their
+author. The `/init` in `bringup/` is theirs with two changes: it sets the
+stock root partition read-only (`BLKROSET`) before mounting it, and it takes
+root's `authorized_keys` from it for the SSH login.
+
+On top of them:
+
+- `0014` adds the Axera platform to `arch/arm64/Kconfig.platforms`.
+- `0016`-`0017` are the Cadence SD4HC command queue (CQE) support posted to
+  linux-mmc (v4), and `0018` fixes its review findings.
+- `0019` adds `ax630c-nanokvm-pro-stock.dts` for the stock loader chain:
+  U-Boot replaces its bootargs from the environment, the HDMI capture path
+  stays off, and the eMMC runs HS400 with enhanced strobe at 200 MHz.
+- `0020` makes the CQE work on this controller (see Command queuing), and
+  `0021` gives the AX630C eMMC node its `cqhci` register range, so the Pro
+  runs the eMMC with command queuing.
+- `0022` keeps the boot watchdog's clocks running (`CLK_IS_CRITICAL`), so a
+  failed watchdog probe cannot stop the counter that resets a hung board.
+- `0023` makes the VC8000E encoder probe fail cleanly (error codes, IRQs
+  freed). The encoder is a module and not in the images yet.
+
+The config starts from arm64 `allnoconfig` with the SoC-independent options
+of the SG2002 kernel, the AX630C drivers and ext4. Everything the bring-up
+uses is built in: clocks, pins, GPIO, the watchdog, eMMC, Ethernet, the USB
+device controller and gadget, ext4. The rest is set as modules for the root
+filesystem that will carry them (video capture and encoder, the panel, the
+Wi-Fi and Bluetooth stacks, netfilter, WireGuard and others, 94 options);
+`build-kernel.sh` does not build them and they are not in the images.
+
+The watchdog core feeds the boot watchdog for at most 3900 s after it probes
+(`CONFIG_WATCHDOG_OPEN_TIMEOUT`) unless user space opens it: longer than the
+bring-up's longest dwell (3600 s) plus its start-up, so a board that hangs
+anywhere is reset at the latest about a minute after that.
+
+## Boot chain
+
+The stock chain is SPL, TF-A and U-Boot 2020.04 on two slots (A and B). For
+each slot U-Boot reads the kernel and the dtb raw from their partitions
+(`kernel`/`kernel_b`, `dtb`/`dtb_b`), decompresses them with the GZIPD
+hardware block and boots the Image. A partition holds an image in Axera's
+format:
+
+- a 1 KiB header: a word sum over words 2..253 at offset 0, the magic
+  0x55543322, the capability word 0x54FAFE, the payload size, a word sum of
+  the payload, the RSA public key and a PKCS#1 v1.5 SHA-256 signature of the
+  payload. The signature is only checked when secure boot is fused, which it
+  is not on the Pro; `axpack.py sign` uses the SDK's `imgsign/private.pem`,
+  the key of the stock images.
+- the GZIPD payload: a 16-byte header (`"20"`, block count, output size,
+  input size, CRC-32/MPEG-2 of the rest), then blocks.
+
+A GZIPD block is a 16-byte header (data length, CRC of the data, output end
+in 8-byte units, CRC of the output), 720 bytes of Huffman tables and the
+bit stream. The format is close to DEFLATE with fixed-layout canonical
+tables: 512 literal/length symbols (256 literals, match lengths 3-258), code
+lengths up to 21, DEFLATE distance codes up to 14 bits, codes read MSB first.
+`axpack.py` writes tables that give every symbol a code, so no escape codes
+are needed. The hardware adds three rules, found on a Pro:
+
+- a 20-bit table field counts the block's 4096-token groups minus one; the
+  block decodes that many whole groups, so a block that is not the last must
+  hold an exact multiple of 4096 tokens;
+- the window is 4095 bytes: a match at distance 4096 decodes wrong;
+- history carries across blocks.
+
+`axpack.py` therefore packs the whole kernel into one block (7.4 MB for a
+13.7 MiB Image). U-Boot ignores the GZIPD result and boots whatever comes
+out, so check a new payload on the device first: decompress it with the
+GZIPD block from the stock system and compare its sha256 with the input.
+
+## Booting slot B
+
+The stock system arms slot B for one boot; its SPL clears the request, so
+the boot after it is slot A again. This makes slot B a safe test slot:
+
+1. Save `kernel_b` and `dtb_b` (partitions 15 and 13; check the names in
+   `/sys/block/mmcblk0/mmcblk0p*/uevent`).
+2. Write `kernel.img` to `kernel_b` and `dtb.img` to `dtb_b`, then read
+   them back and compare.
+3. `devmem 0x0239002C 32 0x1FFF000` (clear the bring-up milestone bits),
+   `/etc/init.d/S99checkboot systemB`, check that `devmem 0x02390024`
+   reads 0x38, then `reboot` in the foreground.
+4. The kernel boots with the bring-up `/init`: it mounts the stock root
+   file system read-only to take the MAC address, root's password hash and
+   `authorized_keys`, brings up eth0 with DHCP and starts dropbear. It
+   stays up for 300 s (an hour after `touch /run/keepalive`), then reboots
+   into slot A. If it hangs, the watchdog resets it into slot A.
+5. Back on the stock system, `devmem 0x02390024` shows the milestone bits
+   12-24, and the kernel log is in the ramoops console zone at 0x480d8000
+   and in the `/init` log copy at 0x480e8000.
+6. Write the saved partitions back.
+
+## Build
+
+```
+soc/ax630c/build-kernel.sh -o OUT -s SYSROOT -k private.pem
+```
+
+LLVM 23 and dtc come from PATH. OUT must be new, empty or an earlier output
+of the script: it deletes and rebuilds the kernel tree, the build and the
+initramfs below OUT, and refuses an OUT that overlaps SYSROOT, the key or the
+repository. `OUT/SHA256SUMS` lists the files of this run. The key must be
+RSA-2048 with exponent 65537, as the image header describes it. The dtb is
+written 8-byte aligned (`dtc -a 8`), so the GZIPD output of `dtb.gz` is
+byte-identical to it and `sha256sum` compares them directly;
+`axpack.py check IMG --expect FILE` does the same for either image after
+validating its header, sums, CRCs and block structure.
+
+SYSROOT is an Alpine 3.25 aarch64 root for the initramfs, for example:
+
+```
+apk.static --arch aarch64 --root SYSROOT --initdb --keys-dir /etc/apk/keys \
+  -X https://dl-cdn.alpinelinux.org/alpine/v3.25/main \
+  -X https://dl-cdn.alpinelinux.org/alpine/v3.25/community \
+  add alpine-baselayout busybox-static dropbear musl-dev compiler-rt linux-headers
+```
+
+`busybox --list` runs the aarch64 busybox through `qemu-aarch64` or binfmt.
+
+## Status
+
+Measured on one Pro booted from slot B:
+
+| | |
+|---|---|
+| eMMC | HS400 enhanced strobe, 200 MHz, 1.8 V, 8-bit, with command queuing: 218 MB/s sequential direct read, 191 MB/s buffered write; numbers with and without CQE below. The 50 MHz HS200 node of the board file reads at 42.6 MB/s. |
+| Ethernet | RTL8211F, 1 Gbit/s full duplex, DHCP; TCP 113 MB/s in, 118 MB/s out |
+| USB | DWC3 device controller with a HID keyboard gadget bound; not yet checked against a host |
+| Watchdog | WDT0 adopted from U-Boot and fed by the kernel, for at most 3900 s without user space |
+| SSH | dropbear from the initramfs, key login |
+
+### Command queuing
+
+The controller has a CQE (CQHCI 5.10). While it runs, the controller sets
+Command Complete and Transfer Complete in the normal interrupt status enable
+register by itself and latches them for the commands the CQE issues. The
+generic SDHCI CQE interrupt path treats them as unexpected and clears them;
+the CQE then leaves a task pending on the device, the request times out and
+the recovery cannot halt the engine. Writing the enable register back stalls
+the queue the same way. `0020` leaves the two bits to the controller while
+the CQE is on and clears them when it is turned off.
+
+Checks with the CQE on:
+
+- 30 rounds of parallel direct and buffered reads plus ext4 writes on the
+  root partition, with full reads of `boot0` and `boot1` in parallel, so the
+  CQE turns off and on at every partition switch. Written files are read
+  back from the media after dropping the page cache, and the kernel
+  partition is hashed under load: no mismatch and no MMC error. A 50-round
+  run of the same load, checked through the page cache, passed as well.
+- Data errors injected on live CQE interrupts: the CQE recovery runs, the
+  data read across it is intact and the queue goes on. A round with an
+  injected error takes 10-24 s instead of about 3 s; I have not found where
+  the recovery spends that time yet.
+
+The same kernel and device tree, with and without the `cqhci` range:
+
+| | without CQE | with CQE |
+|---|---|---|
+| Sequential read, 1 MiB direct | 238 MB/s | 218 MB/s |
+| Sequential read, buffered, read-ahead 128 KiB (default) | 256 MB/s | 234 MB/s |
+| Sequential read, buffered, read-ahead 2 MiB | 221 MB/s | 271 MB/s |
+| One direct read at a time, 4 / 32 / 128 / 512 KiB | 81 / 210 / 547 / 1953 µs | 84 / 244 / 801 / 2188 µs |
+| 4 KiB direct reads, 8 parallel streams | 17,200/s | 25,300/s |
+| 4 KiB direct writes to ext4 files, 8 parallel streams | 12,700/s | 23,100/s |
+| Buffered write of 512 MiB and sync | 177 MB/s | 191 MB/s |
+
+The CQE costs a single read of 32 KiB or more up to about 0.25 ms, and gains
+50-80 % on parallel 4 KiB I/O. The register settings of the CQE do not
+change the single-read cost. With the CQE on, the root filesystem should use
+a 2 MiB read-ahead on `mmcblk0`; buffered sequential reads are then faster
+than without the CQE.
+
+Unbinding and binding the eMMC driver again fails after a few rounds with
+and without the CQE: the switch to HS400 enhanced strobe times out and the
+card is lost until a reboot. Boot is not affected.

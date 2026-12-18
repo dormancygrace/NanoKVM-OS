@@ -1,0 +1,67 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] mmc: sdhci-cadence: CQE review fixes on top of v4
+
+Addresses the v4 review of "mmc: sdhci-cadence: Add CQE support":
+
+- Elba is not supported by the CQE path. Its register writes need
+  byte-lane enables through priv_writel(), while the cqhci core writes
+  its registers with plain writel(). Keep Elba's sdhci_ops as they were
+  before the series and never enable CQE on it.
+- Use the "ret = dev_err_probe(...)" form on the probe path.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/drivers/mmc/host/sdhci-cadence.c b/drivers/mmc/host/sdhci-cadence.c
+index bc1ae39f5..6a9f60730 100644
+--- a/drivers/mmc/host/sdhci-cadence.c
++++ b/drivers/mmc/host/sdhci-cadence.c
+@@ -423,8 +423,8 @@ static int sdhci_cdns_cqe_add_host(struct sdhci_host *host, struct platform_devi
+ 
+ 	cq_host = cqhci_pltfm_init(pdev);
+ 	if (IS_ERR(cq_host)) {
+-		ret = PTR_ERR(cq_host);
+-		dev_err_probe(&pdev->dev, ret, "cqhci platform init failed\n");
++		ret = dev_err_probe(&pdev->dev, PTR_ERR(cq_host),
++				    "cqhci platform init failed\n");
+ 		goto cleanup;
+ 	}
+ 
+@@ -438,7 +438,7 @@ static int sdhci_cdns_cqe_add_host(struct sdhci_host *host, struct platform_devi
+ 
+ 	ret = cqhci_init(cq_host, host->mmc, dma64);
+ 	if (ret) {
+-		dev_err_probe(&pdev->dev, ret, "cqhci init failed\n");
++		ret = dev_err_probe(&pdev->dev, ret, "cqhci init failed\n");
+ 		goto cleanup;
+ 	}
+ 
+@@ -514,9 +514,8 @@ static const struct sdhci_ops sdhci_elba_ops = {
+ 	.set_clock = sdhci_set_clock,
+ 	.get_timeout_clock = sdhci_cdns_get_timeout_clock,
+ 	.set_bus_width = sdhci_set_bus_width,
+-	.reset = sdhci_and_cqhci_reset,
++	.reset = sdhci_reset,
+ 	.set_uhs_signaling = sdhci_cdns_set_uhs_signaling,
+-	.irq = sdhci_cdns_cqhci_irq,
+ };
+ 
+ static int elba_drv_init(struct platform_device *pdev)
+@@ -698,11 +697,14 @@ static int sdhci_cdns_probe(struct platform_device *pdev)
+ 	host_caps = readl(priv->hrs_addr + SDHCI_CDNS_HRS30);
+ 
+ 	/*
+-	 * CQE is enabled only when both conditions are met:
+-	 *   1. Hardware reports CQE support via HRS30[0].
+-	 *   2. DT provides a named "cqhci" register space.
++	 * CQE is enabled only when all conditions are met:
++	 *   1. The controller is not Elba: its register writes need byte-lane
++	 *      enables, and the cqhci core writes its registers directly.
++	 *   2. Hardware reports CQE support via HRS30[0].
++	 *   3. DT provides a named "cqhci" register space.
+ 	 */
+-	cqe_enabled = (host_caps & SDHCI_CDNS_HRS30_CQE_SUPPORTED) &&
++	cqe_enabled = data != &sdhci_elba_drv_data &&
++		      (host_caps & SDHCI_CDNS_HRS30_CQE_SUPPORTED) &&
+ 		      !!platform_get_resource_byname(pdev, IORESOURCE_MEM, "cqhci");
+ 
+ 	if ((host_caps & SDHCI_CDNS_HRS30_CQE_SUPPORTED) && !cqe_enabled)

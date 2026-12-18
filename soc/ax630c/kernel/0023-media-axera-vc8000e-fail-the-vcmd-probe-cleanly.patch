@@ -1,0 +1,242 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] media: axera: vc8000e: fail the VCMD probe cleanly
+
+hantroenc_vcmd_init() returned 0 after tearing down when the process
+manager could not be created, left the IRQs it had requested
+registered on that path, returned an uninitialised value when the
+first allocation failed, ignored a failed device_create(), and only
+treated -EINVAL and -EBUSY from request_irq() as errors. Return a
+negative errno on every failure, treat any nonzero request_irq() result
+as one, and free the IRQs already requested before the I/O mappings
+and the per-core data.
+
+The three command buffer pools come from the device's reserved DMA
+region, whose allocation bitmap outlives a failed probe. Free whatever
+vcmd_mem_init() allocated when it or hantroenc_vcmd_init() fails, before
+the region is released, and clear the pointers so that a later probe
+can allocate them again.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/drivers/media/platform/axera/vc8000e/eswin/vc8000_vcmd_driver.c b/drivers/media/platform/axera/vc8000e/eswin/vc8000_vcmd_driver.c
+index f9cfa892b..c8742db34 100644
+--- a/drivers/media/platform/axera/vc8000e/eswin/vc8000_vcmd_driver.c
++++ b/drivers/media/platform/axera/vc8000e/eswin/vc8000_vcmd_driver.c
+@@ -3773,6 +3773,8 @@ static void read_main_module_all_registers(u32 main_module_type)
+ 	//release_cmdbuf(input_para.cmdbuf_id);
+ }
+ 
++void vcmd_mem_cleanup(void);
++
+ int vcmd_mem_init(void)
+ {
+ 	dma_addr_t dma_handle = 0;
+@@ -3792,7 +3794,7 @@ int vcmd_mem_init(void)
+ 	if (!vcmd_buf_mem_pool.virtualAddress) {
+ 		LOG_ERR("AX630C-PORT: vcmd_buf_mem_pool dma_alloc_attrs(%zu) FAILED (no CMA?)\n",
+ 				(size_t)vcmd_buf_mem_pool.size);
+-		return -ENOMEM;
++		goto fail;
+ 	}
+ 	vcmd_buf_mem_pool.busAddress = (unsigned long long)dma_handle;
+ 	vcmd_buf_mem_pool.phy_address = dma_handle;	/* AX630C-PORT (#63): carveout virt is a section-mapped memremap -- vmalloc_to_pfn() WARNs (pmd_bad) and returns garbage; bus == phys on AX630C, no IOMMU */
+@@ -3802,7 +3804,8 @@ int vcmd_mem_init(void)
+ 				vmalloc_to_page(vcmd_buf_mem_pool.virtualAddress), 0, vcmd_buf_mem_pool.size, DMA_BIDIRECTIONAL);
+ 		if (dma_handle != dma_handle_d1) {
+ 			LOG_ERR("venc_vcmd: dma address of vcmd buf not the same between d0 and d1\n");
+-			return -1;
++			vcmd_mem_cleanup();
++			return -EIO;
+ 		}
+ 	}
+ 
+@@ -3821,7 +3824,7 @@ int vcmd_mem_init(void)
+ 
+ 	if (!vcmd_status_buf_mem_pool.virtualAddress) {	/* AX630C-PORT: fail-safe */
+ 		LOG_ERR("AX630C-PORT: vcmd_status_buf_mem_pool dma_alloc_attrs FAILED\n");
+-		return -ENOMEM;
++		goto fail;
+ 	}
+ 	vcmd_status_buf_mem_pool.busAddress = (unsigned long long)dma_handle;
+ 	vcmd_status_buf_mem_pool.phy_address = dma_handle;	/* AX630C-PORT (#63): carveout virt is a section-mapped memremap -- vmalloc_to_pfn() WARNs (pmd_bad) and returns garbage; bus == phys on AX630C, no IOMMU */
+@@ -3831,7 +3834,8 @@ int vcmd_mem_init(void)
+ 				vmalloc_to_page(vcmd_status_buf_mem_pool.virtualAddress), 0, vcmd_status_buf_mem_pool.size, DMA_BIDIRECTIONAL);
+ 		if (dma_handle != dma_handle_d1) {
+ 			LOG_ERR("venc_vcmd: dma address of status buf not the same between d0 and d1\n");
+-			return -1;
++			vcmd_mem_cleanup();
++			return -EIO;
+ 		}
+ 	}
+ 
+@@ -3850,7 +3854,7 @@ int vcmd_mem_init(void)
+ 
+ 	if (!vcmd_registers_mem_pool.virtualAddress) {	/* AX630C-PORT: fail-safe */
+ 		LOG_ERR("AX630C-PORT: vcmd_registers_mem_pool dma_alloc_attrs FAILED\n");
+-		return -ENOMEM;
++		goto fail;
+ 	}
+ 	vcmd_registers_mem_pool.busAddress = (unsigned long long)dma_handle;
+ 	vcmd_registers_mem_pool.phy_address = dma_handle;	/* AX630C-PORT (#63): carveout virt is a section-mapped memremap -- vmalloc_to_pfn() WARNs (pmd_bad) and returns garbage; bus == phys on AX630C, no IOMMU */
+@@ -3860,7 +3864,8 @@ int vcmd_mem_init(void)
+ 				vmalloc_to_page(vcmd_registers_mem_pool.virtualAddress), 0, vcmd_registers_mem_pool.size, DMA_BIDIRECTIONAL);
+ 		if (dma_handle != dma_handle_d1) {
+ 			LOG_ERR("vdec_vcmd: dma address of registers buf not the same between d0 and d1\n");
+-			return -1;
++			vcmd_mem_cleanup();
++			return -EIO;
+ 		}
+ 	}
+ 
+@@ -3872,43 +3877,51 @@ int vcmd_mem_init(void)
+ 			(unsigned long long)vcmd_registers_mem_pool.virtualAddress);
+ 
+ 	return 0;
++
++fail:
++	vcmd_mem_cleanup();
++	return -ENOMEM;
++}
++
++/*
++ * Frees whatever vcmd_mem_init() got, also after a partial init, and clears
++ * the pointers: the pools come from the device's reserved region, whose
++ * allocation bitmap outlives the device, so a later probe needs them back.
++ */
++static void vcmd_pool_free(struct noncache_mem *pool)
++{
++	if (!pool->virtualAddress)
++		return;
++	if (venc_pdev_d1)
++		dma_unmap_page(&venc_pdev_d1->dev, (dma_addr_t)pool->busAddress,
++			       pool->size, DMA_BIDIRECTIONAL);
++	dma_free_attrs(&venc_pdev->dev, pool->size, pool->virtualAddress,
++		       (dma_addr_t)pool->busAddress, 0);
++	pool->virtualAddress = NULL;
+ }
+ 
+ void vcmd_mem_cleanup(void)
+ {
+-	if (vcmd_buf_mem_pool.virtualAddress)
+-		dma_free_attrs(
+-				&venc_pdev->dev, vcmd_buf_mem_pool.size,
+-				vcmd_buf_mem_pool.virtualAddress,
+-				(dma_addr_t)vcmd_buf_mem_pool.busAddress,
+-				0);
+-	if (vcmd_status_buf_mem_pool.virtualAddress)
+-		dma_free_attrs(
+-				&venc_pdev->dev, vcmd_status_buf_mem_pool.size,
+-				vcmd_status_buf_mem_pool.virtualAddress,
+-				(dma_addr_t)vcmd_status_buf_mem_pool.busAddress,
+-				0);
+-	if (vcmd_registers_mem_pool.virtualAddress)
+-		dma_free_attrs(
+-				&venc_pdev->dev, vcmd_registers_mem_pool.size,
+-				vcmd_registers_mem_pool.virtualAddress,
+-				(dma_addr_t)vcmd_registers_mem_pool.busAddress,
+-				0);
++	vcmd_pool_free(&vcmd_registers_mem_pool);
++	vcmd_pool_free(&vcmd_status_buf_mem_pool);
++	vcmd_pool_free(&vcmd_buf_mem_pool);
++}
+ 
+-	if (venc_pdev_d1) {
+-		dma_unmap_page(&venc_pdev_d1->dev,
+-				(dma_addr_t)vcmd_buf_mem_pool.busAddress, vcmd_buf_mem_pool.size, DMA_BIDIRECTIONAL);
+-		dma_unmap_page(&venc_pdev_d1->dev,
+-				(dma_addr_t)vcmd_status_buf_mem_pool.busAddress, vcmd_status_buf_mem_pool.size, DMA_BIDIRECTIONAL);
+-		dma_unmap_page(&venc_pdev_d1->dev,
+-				(dma_addr_t)vcmd_registers_mem_pool.busAddress, vcmd_registers_mem_pool.size, DMA_BIDIRECTIONAL);
++/* Free the IRQs requested for cores [0, n), in reverse order. */
++static void vcmd_free_irqs(int n)
++{
++	while (n-- > 0) {
++		if (hantrovcmd_data[n].hwregs &&
++		    hantrovcmd_data[n].vcmd_core_cfg.vcmd_irq != -1)
++			free_irq(hantrovcmd_data[n].vcmd_core_cfg.vcmd_irq,
++				 (void *)&hantrovcmd_data[n]);
+ 	}
+ }
+ 
+ int hantroenc_vcmd_init(void)
+ {
+ 	int i, k;
+-	int result;
++	int result = -ENOMEM;
+ 
+ 	// pr_info("[%s]build version: %s\n", VENC_DEV_NAME, ES_VENC_GIT_VER);
+ 	for (i = 0; i < venc_vcmd_core_num; i++) {
+@@ -3987,11 +4000,21 @@ int hantroenc_vcmd_init(void)
+     venc_class = class_create(THIS_MODULE, VENC_CLASS_NAME);
+ #endif
+     if (IS_ERR(venc_class)) {
++        result = PTR_ERR(venc_class);
+         venc_class = NULL;
+         LOG_ERR("%s(%d): Failed to create the class.\n", __func__, __LINE__);
+         goto err;
+-    }else{
+-        device_create(venc_class, NULL, MKDEV(hantrovcmd_major, 0), NULL, VENC_DEV_NAME);
++    } else {
++        struct device *node = device_create(venc_class, NULL, MKDEV(hantrovcmd_major, 0),
++                                            NULL, VENC_DEV_NAME);
++
++        if (IS_ERR(node)) {
++            result = PTR_ERR(node);
++            LOG_ERR("%s(%d): Failed to create the device node.\n", __func__, __LINE__);
++            class_destroy(venc_class);
++            venc_class = NULL;	/* nothing for err: to destroy */
++            goto err;
++        }
+         LOG_NOTICE("create device node-%s done\n", VENC_DEV_NAME);
+     }
+ 	result = vcmd_reserve_IO();
+@@ -4012,13 +4035,10 @@ int hantroenc_vcmd_init(void)
+ 				IRQF_SHARED,
+ 				VENC_DRV_NAME,
+ 				(void *)&hantrovcmd_data[i]);
+-			if (result == -EINVAL) {
+-				LOG_ERR("vcmd_driver: Bad vcmd_irq number or handler. core_id=%d\n", i);
+-				vcmd_release_IO();
+-				goto err;
+-			} else if (result == -EBUSY) {
+-				LOG_ERR("vcmd_driver: IRQ <%d> busy, change your config. core_id=%d\n",
+-				       hantrovcmd_data[i].vcmd_core_cfg.vcmd_irq, i);
++			if (result) {
++				LOG_ERR("vcmd_driver: cannot request IRQ <%d> for core_id=%d: %d\n",
++				       hantrovcmd_data[i].vcmd_core_cfg.vcmd_irq, i, result);
++				vcmd_free_irqs(i);
+ 				vcmd_release_IO();
+ 				goto err;
+ 			}
+@@ -4045,6 +4065,8 @@ int hantroenc_vcmd_init(void)
+ 
+ 	if (create_kernel_process_manager()) {
+ 		LOG_ERR("create kernel process manager failed\n");
++		result = -ENOMEM;	/* it fails only on an allocation */
++		vcmd_free_irqs(venc_vcmd_core_num);
+ 		vcmd_release_IO();
+ 		goto err;
+ 	}
+@@ -4077,8 +4099,8 @@ int hantroenc_vcmd_init(void)
+         venc_class = NULL;
+     }
+ err1:
+-	if (hantrovcmd_data)
+-		vfree(hantrovcmd_data);
++	vfree(hantrovcmd_data);
++	hantrovcmd_data = NULL;
+ 	LOG_INFO("vcmd_driver: module not inserted\n");
+ 	return result;
+ }
+@@ -4819,7 +4841,10 @@ int vc8000e_vcmd_init(void)
+ 		LOG_ERR("AX630C-PORT: vcmd_mem_init failed (%d); aborting init\n", ret);
+ 		return ret;
+ 	}
+-	return hantroenc_vcmd_init();
++	ret = hantroenc_vcmd_init();
++	if (ret)
++		vcmd_mem_cleanup();	/* before the glue releases the reserved region */
++	return ret;
+ }
+ 
+ int vc8000e_vcmd_cleanup(void)

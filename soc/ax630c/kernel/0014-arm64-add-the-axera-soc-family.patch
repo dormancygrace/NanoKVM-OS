@@ -1,0 +1,22 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] arm64: add the Axera SoC family
+
+
+diff --git a/arch/arm64/Kconfig.platforms b/arch/arm64/Kconfig.platforms
+index d2acfac73..2e281f6a6 100644
+--- a/arch/arm64/Kconfig.platforms
++++ b/arch/arm64/Kconfig.platforms
+@@ -54,6 +54,13 @@ config ARCH_ASPEED
+ 	  This enables support for ASPEED's SoC family, such as the
+ 	  ast27XX 8th generation Baseboard Management Controller (BMC).
+ 
++config ARCH_AXERA
++	bool "Axera SoC Family"
++	select GPIOLIB
++	select PINCTRL
++	help
++	  This enables support for the Axera AX620E family (AX630C).
++
+ config ARCH_AXIADO
+ 	bool "Axiado SoC Family"
+ 	select GPIOLIB

@@ -51,6 +51,8 @@
 #include <fcntl.h>
 #include <net/if.h>
 #include <net/if_arp.h>
+#include <linux/loop.h>
+#include <linux/watchdog.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -117,6 +119,18 @@
 #define PROBE_MNT		"/mnt"
 #define BLKDEV_WAIT_SECONDS	10
 #define BLKDEV_POLL_MS		200
+
+/*
+ * NanoKVM OS: the root file system image on the vendor rootfs. NKOS_ONCE arms
+ * one boot of NKOS_IMAGE; see boot_nkos_root(). The vendor rootfs stays
+ * mounted in the new system at NKOS_STOCK.
+ */
+#define NKOS_ONCE		PROBE_MNT "/nkos/boot-once"
+#define NKOS_IMAGE		PROBE_MNT "/nkos/rootfs.img"
+#define NKOS_NEWROOT		"/newroot"
+#define NKOS_STOCK		"/media/stock"
+/* The system's watchdog daemon must take the watchdog over within this. */
+#define NKOS_WDT_SECONDS	120
 
 /*
  * GPIO0, one 32-bit word per line at base + (n + 1) * 4. GPIO0_A23 is the
@@ -500,6 +514,25 @@ static int find_partition(const char *want, unsigned *maj, unsigned *min)
 }
 
 /*
+ * MMC probing is asynchronous and card identification takes tens of
+ * milliseconds, so the partition is not there the instant /init runs. Poll
+ * rather than sleep a fixed time: the elapsed figure in the log is itself
+ * diagnostic if a later kernel gets slower. Returns the milliseconds waited.
+ */
+static int wait_partition(unsigned *maj, unsigned *min)
+{
+	int waited_ms = 0;
+
+	while (waited_ms < BLKDEV_WAIT_SECONDS * 1000) {
+		if (find_partition(ROOT_PART_NAME, maj, min) == 0)
+			break;
+		nap(0, BLKDEV_POLL_MS * 1000000L);
+		waited_ms += BLKDEV_POLL_MS;
+	}
+	return waited_ms;
+}
+
+/*
  * Take the board's two identity facts off the mounted vendor rootfs (#77).
  * Called with PROBE_MNT still mounted, read-only.
  *
@@ -568,24 +601,12 @@ static void harvest_identity(void)
 static void probe_storage(volatile uint8_t *chipmode)
 {
 	unsigned maj = 0, min = 0;
-	int waited_ms = 0;
+	int waited_ms;
 	int rc;
 	DIR *d;
 	int entries = 0;
 
-	/*
-	 * MMC probing is asynchronous and card identification takes tens of
-	 * milliseconds, so the partition is not there the instant /init runs.
-	 * Poll rather than sleep a fixed time: the elapsed figure in the log is
-	 * itself diagnostic if a later kernel gets slower.
-	 */
-	while (waited_ms < BLKDEV_WAIT_SECONDS * 1000) {
-		if (find_partition(ROOT_PART_NAME, &maj, &min) == 0)
-			break;
-		nap(0, BLKDEV_POLL_MS * 1000000L);
-		waited_ms += BLKDEV_POLL_MS;
-	}
-
+	waited_ms = wait_partition(&maj, &min);
 	log_partitions();
 
 	if (find_partition(ROOT_PART_NAME, &maj, &min) != 0) {
@@ -1233,6 +1254,197 @@ static void bring_up_gadget(volatile uint8_t *chipmode)
 
 /* ------------------------------------------------------------------------- */
 
+/* --- NanoKVM OS root ------------------------------------------------------ */
+
+/*
+ * NanoKVM OS: put root's shadow entry and authorized_keys from the vendor
+ * rootfs into the new root, so it answers to the same password and keys.
+ * Returns 0, or -1 if the shadow file could not be rewritten.
+ */
+static int nkos_install_identity(void)
+{
+	static char buf[16384], out[16384 + 512];
+	const char *shadow = NKOS_NEWROOT "/etc/shadow";
+	const char *tmp = NKOS_NEWROOT "/etc/shadow.nkos";
+	struct stat st;
+	size_t o = 0;
+	ssize_t n;
+	char *p;
+	int fd;
+
+	if (harvest_keys[0]) {
+		(void)mkdir(NKOS_NEWROOT "/root/.ssh", 0700);
+		fd = open(NKOS_NEWROOT "/root/.ssh/authorized_keys",
+			  O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+		if (fd < 0 || write(fd, harvest_keys, strlen(harvest_keys)) < 0)
+			kmsg("openkvm: nkos: cannot write authorized_keys\n");
+		if (fd >= 0)
+			close(fd);
+	}
+	if (!harvest_shadow[0])
+		return 0;
+
+	n = slurp(shadow, buf, sizeof(buf));
+	if (n <= 0 || stat(shadow, &st) != 0)
+		return -1;
+	for (p = buf; *p; ) {
+		char *eol = strchr(p, '\n');
+		size_t len = eol ? (size_t)(eol - p) + 1 : strlen(p);
+		const char *src = p;
+
+		if (strncmp(p, "root:", 5) == 0) {
+			src = harvest_shadow;
+			len = strlen(harvest_shadow);
+		}
+		if (o + len >= sizeof(out))
+			return -1;
+		memcpy(out + o, src, len);
+		o += len;
+		p += eol ? (size_t)(eol - p) + 1 : strlen(p);
+	}
+	fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+	if (fd < 0)
+		return -1;
+	if (write(fd, out, o) != (ssize_t)o ||
+	    fchown(fd, st.st_uid, st.st_gid) != 0 ||
+	    fchmod(fd, st.st_mode & 07777) != 0 || fsync(fd) != 0) {
+		close(fd);
+		(void)unlink(tmp);
+		return -1;
+	}
+	close(fd);
+	return rename(tmp, shadow);
+}
+
+/*
+ * NanoKVM OS: arm the watchdog for the switch. It is set to NKOS_WDT_SECONDS
+ * and closed without the magic character, so the core stops petting it: the
+ * new system's watchdog daemon must open it before it runs out, or the board
+ * resets. A reset before the system confirms the slot lands on slot A.
+ */
+static void nkos_arm_watchdog(void)
+{
+	int t = NKOS_WDT_SECONDS;
+	/* Called after /dev moved into the new root. */
+	int fd = open(NKOS_NEWROOT "/dev/watchdog", O_WRONLY | O_CLOEXEC);
+
+	if (fd < 0) {
+		kmsg_hex("openkvm: nkos: cannot open the watchdog, errno: ",
+			 (uint32_t)errno);
+		return;
+	}
+	if (ioctl(fd, WDIOC_SETTIMEOUT, &t) != 0)
+		kmsg_hex("openkvm: nkos: WDIOC_SETTIMEOUT errno: ",
+			 (uint32_t)errno);
+	(void)ioctl(fd, WDIOC_KEEPALIVE, 0);
+	kmsg_hex("openkvm: nkos: watchdog left running, seconds: ",
+		 (uint32_t)t);
+	close(fd);
+}
+
+/*
+ * NanoKVM OS: boot the root file system image once.
+ *
+ * NKOS_ONCE on the vendor rootfs arms one boot of NKOS_IMAGE. This removes
+ * the marker before anything else, mounts the image through a loop device,
+ * gives it root's identity and eth0 the vendor MAC, and hands PID 1 to the
+ * image's /sbin/init. The booted system puts the marker back and confirms
+ * slot B once it is up. A boot that fails before that, here or in the new
+ * system, ends in a watchdog reset that lands on slot A, as the bring-up
+ * does.
+ *
+ * The vendor rootfs is mounted read-write here: the marker and the image
+ * live on it. Returns only if no boot is armed or the image cannot be
+ * mounted; then the bring-up continues.
+ */
+static void boot_nkos_root(void)
+{
+	struct loop_config lc;
+	char loopdev[32];
+	unsigned maj = 0, min = 0;
+	int ctl, n, ifd = -1, lfd = -1;
+
+	(void)wait_partition(&maj, &min);
+	if (find_partition(ROOT_PART_NAME, &maj, &min) != 0)
+		return;
+	(void)unlink(PROBE_DEV);
+	if (mknod(PROBE_DEV, S_IFBLK | 0600, makedev(maj, min)) != 0)
+		return;
+	if (mount(PROBE_DEV, PROBE_MNT, "ext4", MS_NOATIME, NULL) != 0) {
+		kmsg_hex("openkvm: nkos: rw mount failed, errno: ",
+			 (uint32_t)errno);
+		return;
+	}
+	if (access(NKOS_ONCE, F_OK) != 0) {
+		(void)umount(PROBE_MNT);
+		return;
+	}
+	if (unlink(NKOS_ONCE) != 0) {
+		kmsg("openkvm: nkos: cannot remove the boot marker\n");
+		(void)umount(PROBE_MNT);
+		return;
+	}
+	sync();
+	kmsg("openkvm: nkos: booting " NKOS_IMAGE "\n");
+	harvest_identity();
+
+	ctl = open("/dev/loop-control", O_RDWR | O_CLOEXEC);
+	n = ctl < 0 ? -1 : ioctl(ctl, LOOP_CTL_GET_FREE);
+	if (ctl >= 0)
+		close(ctl);
+	snprintf(loopdev, sizeof(loopdev), "/dev/loop%d", n);
+	if (n >= 0) {
+		ifd = open(NKOS_IMAGE, O_RDWR | O_CLOEXEC);
+		lfd = open(loopdev, O_RDWR | O_CLOEXEC);
+	}
+	memset(&lc, 0, sizeof(lc));
+	lc.fd = (uint32_t)ifd;
+	lc.info.lo_flags = LO_FLAGS_AUTOCLEAR;
+	if (ifd < 0 || lfd < 0 || ioctl(lfd, LOOP_CONFIGURE, &lc) != 0) {
+		kmsg_hex("openkvm: nkos: no loop device for the image, errno: ",
+			 (uint32_t)errno);
+		goto fail;
+	}
+	close(ifd);
+	ifd = -1;
+	(void)mkdir(NKOS_NEWROOT, 0755);
+	if (mount(loopdev, NKOS_NEWROOT, "ext4", MS_NOATIME, NULL) != 0) {
+		kmsg_hex("openkvm: nkos: image mount failed, errno: ",
+			 (uint32_t)errno);
+		goto fail;
+	}
+	close(lfd);
+	lfd = -1;
+	if (nkos_install_identity() != 0)
+		kmsg("openkvm: nkos: WARNING cannot install root's shadow entry\n");
+	if (net_configure_link() != 0)
+		kmsg("openkvm: nkos: WARNING eth0 is not configured\n");
+	if (mount(PROBE_MNT, NKOS_NEWROOT NKOS_STOCK, NULL, MS_MOVE, NULL) != 0 ||
+	    mount("/dev", NKOS_NEWROOT "/dev", NULL, MS_MOVE, NULL) != 0 ||
+	    mount("/proc", NKOS_NEWROOT "/proc", NULL, MS_MOVE, NULL) != 0) {
+		kmsg_hex("openkvm: nkos: moving the mounts failed, errno: ",
+			 (uint32_t)errno);
+		(void)umount(NKOS_NEWROOT);
+		return;
+	}
+	nkos_arm_watchdog();
+	if (kmsg_fd >= 0)
+		close(kmsg_fd);
+	execl("/bin/busybox", "switch_root", NKOS_NEWROOT, "/sbin/init",
+	      (char *)NULL);
+	/* /dev and /proc are gone from here: nothing left to report with. */
+	reboot(RB_AUTOBOOT);
+	for (;;)
+		nap(60, 0);
+
+fail:
+	if (ifd >= 0)
+		close(ifd);
+	if (lfd >= 0)
+		close(lfd);
+	(void)umount(PROBE_MNT);
+}
+
 int main(void)
 {
 	volatile uint8_t *chipmode = NULL, *gpio0 = NULL, *stash = NULL;
@@ -1359,6 +1571,12 @@ int main(void)
 	} else {
 		kmsg("openkvm: WARNING: cannot map the log stash window\n");
 	}
+
+	/*
+	 * NanoKVM OS: an armed boot of the root file system image does not
+	 * come back from here.
+	 */
+	boot_nkos_root();
 
 	/*
 	 * Milestone 2b (#76): storage. Deliberately AFTER the first stash --

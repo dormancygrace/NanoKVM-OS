@@ -1,0 +1,9 @@
+#!/sbin/openrc-run
+# shellcheck shell=sh disable=SC2034
+description="Hardware watchdog daemon"
+# The init of the initramfs leaves the watchdog running with a 120 s timeout:
+# this takes it over. Stopping the daemon disarms the watchdog.
+command=/sbin/watchdog
+command_args="-F -T 60 -t 10 /dev/watchdog"
+supervisor=supervise-daemon
+depend() { after devfs; }

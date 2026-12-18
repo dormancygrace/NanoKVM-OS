@@ -32,10 +32,10 @@
 - [x] Temporary boot from slot B
 - [x] Automatic return to stock slot A
 - [x] SSH access with public key authentication
-- [ ] Alpine Linux root filesystem
+- [x] Alpine Linux root filesystem
 - [ ] Persistent storage and partition layout
 - [ ] Standalone NanoKVM OS boot
-- [ ] Custom bootloader
+- [x] Custom bootloader
 
 ## ⚙️ Hardware support
 

@@ -1,0 +1,6 @@
+auto lo
+iface lo inet loopback
+
+# eth0 keeps the MAC address that the init of the initramfs gave it.
+auto eth0
+iface eth0 inet dhcp

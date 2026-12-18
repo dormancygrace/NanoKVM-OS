@@ -499,6 +499,18 @@
       "arch": "x86_64"
     },
     {
+      "name": "Alpine aarch64 minirootfs",
+      "lock_entry": "alpine-aarch64",
+      "path": "platform/sources.lock",
+      "pattern": "(?m)^alpine-aarch64\\s+\\S*/alpine-minirootfs-([0-9.]+)-aarch64",
+      "kind": "alpine-rootfs",
+      "pull_request": {
+        "id": "alpine-aarch64-minirootfs",
+        "mode": "archive-pin"
+      },
+      "arch": "aarch64"
+    },
+    {
       "name": "RustDesk protocol reference",
       "path": "addons/rustdesk/upstream.json",
       "pattern": "\"rustdesk_version\":\\s*\"([0-9.]+)\"",

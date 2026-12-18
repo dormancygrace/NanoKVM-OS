@@ -4,18 +4,20 @@ The Sipeed NanoKVM Pro is built on the Axera AX630C (two Cortex-A53 cores,
 1 GiB DDR, 32 GB eMMC). This directory holds the mainline kernel for it, a
 mainline U-Boot that replaces the stock one, and the tools to boot both from
 the stock loader chain. The video path
-(HDMI receiver, capture and encoder) is not part of it yet, and there is no
-NanoKVM OS root filesystem for the Pro yet: the kernel carries a bring-up
-initramfs.
+(HDMI receiver, capture and encoder) is not part of it yet. The kernel
+carries a bring-up initramfs, which can switch to an Alpine root file system
+image kept on the stock root partition.
 
 | Path | Contents |
 |---|---|
 | `kernel/` | Patches for Linux 7.3.9 (applied after `platform/kernel/`) and the kernel `config` |
 | `bringup/` | The bring-up `/init`, its DHCP script and `initramfs.sh`, which stages the initramfs |
+| `rootfs/` | The services and settings of the root file system image, and `nkos-boot-ok.c` |
 | `uboot/` | Patches for U-Boot v2026.10, the board's defconfig among them |
 | `tools/axpack.py` | Packs a file into a GZIPD payload and signs it into an Axera boot image |
 | `build-kernel.sh` | Builds the kernel, the dtb and both boot images |
 | `build-uboot.sh` | Builds U-Boot and its `uboot` partition image |
+| `build-rootfs.sh` | Builds the root file system image |
 
 ## Kernel
 
@@ -25,9 +27,10 @@ pin controller, GPIO, watchdog, Ethernet (stmmac) and USB (DWC3) glue, the
 eMMC controller integration, PWM, I2S, the panel and the HDMI receiver's
 management driver, the device tree and the bring-up `/init`. They are
 GPL-2.0. Patches 0001-0013 and 0015 are their files unchanged and keep their
-author. The `/init` in `bringup/` is theirs with two changes: it sets the
-stock root partition read-only (`BLKROSET`) before mounting it, and it takes
-root's `authorized_keys` from it for the SSH login.
+author. The `/init` in `bringup/` is theirs with three changes: it sets the
+stock root partition read-only (`BLKROSET`) before mounting it, it takes
+root's `authorized_keys` from it for the SSH login, and it boots the root
+file system image when one boot of it is armed (see Root file system).
 
 On top of them:
 
@@ -127,6 +130,54 @@ the boot after it is slot A again. This makes slot B a safe test slot:
    12-24, and the kernel log is in the ramoops console zone at 0x480d8000
    and in the `/init` log copy at 0x480e8000.
 6. Write the saved partitions back.
+
+## Root file system
+
+`build-rootfs.sh` builds `rootfs.img`, a 1 GiB ext4 image of Alpine 3.25
+for aarch64 (the minirootfs pinned in `platform/sources.lock`, with OpenRC,
+ifupdown-ng, chrony and OpenSSH; 16 MiB used), and its gzip copy. It runs as
+root of a user namespace with the subordinate IDs and its own `binfmt_misc`
+for `qemu-aarch64`, so it needs no host root. The image lives on the stock
+root partition as `/nkos/rootfs.img`; the partition table is unchanged.
+
+```
+soc/ax630c/build-rootfs.sh -o OUT -s SYSROOT
+```
+
+The empty file `/nkos/boot-once` on the stock root partition arms one boot
+of the image. The bring-up `/init` then:
+
+1. mounts the stock root partition read-write and deletes the file;
+2. mounts the image through a loop device and writes root's password hash
+   and `authorized_keys` from the stock system into it;
+3. gives eth0 the stock MAC address, so DHCP returns the usual address;
+4. moves the stock root partition to `/media/stock`, and `/dev` and `/proc`,
+   into the image;
+5. sets the watchdog to 120 s and closes it without the magic character, so
+   the kernel stops feeding it;
+6. runs `switch_root` to the image's OpenRC.
+
+Without the file, or if the image does not mount, `/init` goes on with the
+bring-up. In the image, `nkos-watchdog` (sysinit) feeds the watchdog with
+busybox `watchdog` at a 60 s timeout; stopping it disarms the watchdog. Once
+`sshd` is up, `nkos-boot-ok` creates `/media/stock/nkos/boot-once` again
+and sets the booted slot's BOOTABLE bit in `TOP_CHIPMODE_GLB_BACKUP0`
+(`nkos-boot-ok.c`). The next reset, a `reboot` or a watchdog reset after a
+hang, boots the image again. A boot that fails before that point resets on
+the watchdog into slot A. Without an RTC, `swclock` starts the clock at the
+last shutdown time until chrony sets it.
+
+To install it from the stock system, after writing slot B as above:
+
+```
+mkdir -p /nkos
+gunzip < rootfs.img.gz > /nkos/rootfs.img.new && sync && mv /nkos/rootfs.img.new /nkos/rootfs.img
+: > /nkos/boot-once
+```
+
+then arm slot B (step 3 above). From the running image, write the new image
+into `/media/stock/nkos` the same way and reboot; the running system keeps
+the old file open until then.
 
 ## U-Boot
 
@@ -239,7 +290,8 @@ Measured on one Pro booted from slot B:
 | Ethernet | RTL8211F, 1 Gbit/s full duplex, DHCP; TCP 113 MB/s in, 118 MB/s out |
 | USB | DWC3 device controller with a HID keyboard gadget bound; not yet checked against a host |
 | Watchdog | WDT0 adopted from U-Boot and fed by the kernel, for at most 3900 s without user space |
-| SSH | dropbear from the initramfs, key login |
+| SSH | dropbear from the initramfs, key login; OpenSSH in the root file system image, key login |
+| Root file system | Alpine 3.25 image: SSH 23 s after `reboot`; a killed watchdog daemon resets the board and it boots the image again |
 
 ### Command queuing
 

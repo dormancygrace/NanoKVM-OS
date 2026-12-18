@@ -78,11 +78,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BOOTSTRAP: ${{ inputs.bootstrap || github.event_name == 'pull_request' }}
-          PR: ${{ github.event_name == 'pull_request' }}
         run: |
           args=()
           [ "$BOOTSTRAP" != true ] || args+=(--bootstrap)
-          [ "$PR" != true ] || args+=(--no-ingest)
+          # Include staged production packages even when validating a repair before the site is live.
           python3 scripts/pages_store.py --output site "${args[@]}"
 
       # As a device sees it: published keys verify current or historical indexes,

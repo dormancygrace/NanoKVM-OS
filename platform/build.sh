@@ -14,6 +14,8 @@
 #   rootfs     Alpine 3.25 root file system with nanokvm-release
 #   image      SD card image
 #   stock-installer  experimental stock offline/SSH migration package
+#   source     OUTPUT/NanoKVM-OS-VERSION-source.tar.xz, the GPL corresponding source
+#              of the build (the clean checkout of the release commit is required)
 #   clean      delete OUTPUT/apk-builder and OUTPUT/rootfs, whose files belong
 #              to subordinate IDs (see packages)
 #
@@ -432,7 +434,7 @@ esac
 for step in "${steps[@]}"; do
     case $step in
         fetch) log fetch; fetch ;;
-        hashes|packages|rootfs|image|stock-installer|clean)
+        hashes|packages|rootfs|image|stock-installer|source|clean)
             # OUTPUT is the boardbuild directory of soc/sg2002/llvm/build.
             [ -f "$out/.llvm-build" ] || { echo "$step: use the boardbuild directory of soc/sg2002/llvm/build as OUTPUT" >&2; exit 2; }
             if [ "$step" = hashes ]; then hashes; continue; fi

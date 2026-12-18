@@ -40,17 +40,23 @@ if [ "${NKOS_ROOTFS_USERNS:-0}" != 1 ]; then
         --map-users=auto --map-groups=auto --mount --pid --fork --kill-child "$0" -o "$out" -s "$sysroot"
 fi
 
-r=$out/tree
 mount --make-rprivate /
+# A staging tree of this build alone, removed on exit with everything below.
+r=$(mktemp -d "$out/tree.XXXXXX")
+bfm=$(mktemp -d)
+cleanup() {
+    umount -l "$r/dev" "$r/proc" "$bfm" 2>/dev/null || true
+    rm -rf "$r"
+    rmdir "$bfm"
+}
+trap cleanup EXIT
 # The namespace's own binfmt_misc runs the aarch64 programs of the package
 # scripts. F: the kernel opens qemu now, so it need not exist in the tree.
-bfm=$(mktemp -d)
 mount -t binfmt_misc binfmt_misc "$bfm"
 printf '%s%s:F' ':nkos-aarch64:M::\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\xb7\x00:\xff\xff\xff\xff\xff\xff\xff\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff:' \
     /usr/bin/qemu-aarch64 > "$bfm/register"
 
-rm -rf "$r" "$out/rootfs.img" "$out/rootfs.img.gz"
-mkdir -p "$r"
+rm -f "$out/rootfs.img" "$out/rootfs.img.gz"
 tar --numeric-owner -xzf "$NKOS_TARBALL" -C "$r"
 mount --rbind /dev "$r/dev"
 mount -t proc proc "$r/proc"
@@ -67,9 +73,9 @@ install -m 0644 "$repo/firmware/alpine/etc/chrony.conf" "$r/etc/chrony/chrony.co
 chmod 0755 "$r/etc/init.d/nkos-watchdog" "$r/etc/init.d/nkos-boot-ok"
 install -m 0755 "$out/nkos-boot-ok" "$r/usr/sbin/nkos-boot-ok"
 mkdir -p "$r/media/stock"
-for s in devfs dmesg sysfs nkos-watchdog; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/sysinit/$s"; done
+for s in devfs dmesg sysfs; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/sysinit/$s"; done
 for s in swclock hostname bootmisc sysctl seedrng syslog networking; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/boot/$s"; done
-for s in chronyd sshd nkos-boot-ok; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/default/$s"; done
+for s in chronyd sshd nkos-boot-ok nkos-watchdog; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/default/$s"; done
 for s in killprocs savecache mount-ro; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/shutdown/$s"; done
 for l in "$r"/etc/runlevels/*/*; do
     [ -e "$r/etc/init.d/${l##*/}" ] || { echo "rootfs: no service ${l##*/}" >&2; exit 1; }
@@ -77,5 +83,4 @@ done
 
 mke2fs -q -t ext4 -L nkos-root -d "$r" -E root_owner=0:0 "$out/rootfs.img" 1G
 gzip -k "$out/rootfs.img"
-rm -rf "$r"
 sha256sum "$out/rootfs.img.gz"

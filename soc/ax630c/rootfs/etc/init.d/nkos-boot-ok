@@ -3,7 +3,8 @@
 description="Boot this system again after the next reset"
 # The init of the initramfs removed the boot marker before switching here and
 # the loader forgot the slot: a boot that does not get this far returns to the
-# stock system. Arm both again once SSH is up.
+# stock system. Arm both again once SSH is up; nkos-watchdog takes the watchdog
+# over after this.
 depend() { need sshd; }
 start() {
     ebegin "Arming the next boot"

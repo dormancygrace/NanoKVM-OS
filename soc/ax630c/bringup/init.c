@@ -1261,63 +1261,185 @@ static void bring_up_gadget(volatile uint8_t *chipmode)
 /* --- NanoKVM OS root ------------------------------------------------------ */
 
 /*
- * NanoKVM OS: put root's shadow entry and authorized_keys from the vendor
- * rootfs into the new root, so it answers to the same password and keys.
- * Returns 0, or -1 if the shadow file could not be rewritten.
+ * NanoKVM OS: write all of buf to fd, across short writes. Returns 0 or -1.
  */
-static int nkos_install_identity(void)
+static int nkos_write_full(int fd, const char *buf, size_t len)
 {
-	static char buf[16384], out[16384 + 512];
-	const char *shadow = NKOS_NEWROOT "/etc/shadow";
-	const char *tmp = NKOS_NEWROOT "/etc/shadow.nkos";
-	struct stat st;
-	size_t o = 0;
 	ssize_t n;
-	char *p;
-	int fd;
 
-	if (harvest_keys[0]) {
-		(void)mkdir(NKOS_NEWROOT "/root/.ssh", 0700);
-		fd = open(NKOS_NEWROOT "/root/.ssh/authorized_keys",
-			  O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
-		if (fd < 0 || write(fd, harvest_keys, strlen(harvest_keys)) < 0)
-			kmsg("openkvm: nkos: cannot write authorized_keys\n");
-		if (fd >= 0)
-			close(fd);
-	}
-	if (!harvest_shadow[0])
-		return 0;
-
-	n = slurp(shadow, buf, sizeof(buf));
-	if (n <= 0 || stat(shadow, &st) != 0)
-		return -1;
-	for (p = buf; *p; ) {
-		char *eol = strchr(p, '\n');
-		size_t len = eol ? (size_t)(eol - p) + 1 : strlen(p);
-		const char *src = p;
-
-		if (strncmp(p, "root:", 5) == 0) {
-			src = harvest_shadow;
-			len = strlen(harvest_shadow);
-		}
-		if (o + len >= sizeof(out))
+	while (len) {
+		n = write(fd, buf, len);
+		if (n < 0 && errno == EINTR)
+			continue;
+		if (n <= 0)
 			return -1;
-		memcpy(out + o, src, len);
-		o += len;
-		p += eol ? (size_t)(eol - p) + 1 : strlen(p);
+		buf += n;
+		len -= (size_t)n;
 	}
-	fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+	return 0;
+}
+
+/*
+ * NanoKVM OS: read the whole regular file open on fd into buf, which holds
+ * cap bytes and gets a terminating NUL. Fails on a read error and on a file
+ * that does not fit, so a caller never works on a truncated copy.
+ */
+static ssize_t nkos_read_fd(int fd, char *buf, size_t cap)
+{
+	size_t total = 0;
+	ssize_t n;
+
+	for (;;) {
+		if (total == cap - 1)
+			return -1;
+		n = read(fd, buf + total, cap - 1 - total);
+		if (n < 0 && errno == EINTR)
+			continue;
+		if (n < 0)
+			return -1;
+		if (n == 0)
+			break;
+		total += (size_t)n;
+	}
+	buf[total] = '\0';
+	return (ssize_t)total;
+}
+
+/*
+ * NanoKVM OS: replace dst by a new file with the given contents and the
+ * owner and mode of st: a temporary file in the same directory, synced, then
+ * renamed over dst, then the directory synced.
+ */
+static int nkos_replace(const char *dir, const char *tmp, const char *dst,
+			const char *data, size_t len, const struct stat *st)
+{
+	int fd, dfd, rc;
+
+	(void)unlink(tmp);
+	fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,
+		  0600);
 	if (fd < 0)
 		return -1;
-	if (write(fd, out, o) != (ssize_t)o ||
-	    fchown(fd, st.st_uid, st.st_gid) != 0 ||
-	    fchmod(fd, st.st_mode & 07777) != 0 || fsync(fd) != 0) {
+	if (nkos_write_full(fd, data, len) != 0 ||
+	    fchown(fd, st->st_uid, st->st_gid) != 0 ||
+	    fchmod(fd, st->st_mode & 07777) != 0 || fsync(fd) != 0) {
 		close(fd);
 		(void)unlink(tmp);
 		return -1;
 	}
 	close(fd);
-	return rename(tmp, shadow);
+	if (rename(tmp, dst) != 0) {
+		(void)unlink(tmp);
+		return -1;
+	}
+	dfd = open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+	if (dfd < 0)
+		return -1;
+	rc = fsync(dfd);
+	close(dfd);
+	return rc;
+}
+
+/* The line of s that starts with "root:", or NULL. */
+static const char *nkos_root_line(const char *s)
+{
+	for (; s && *s; s = strchr(s, '\n'), s = s ? s + 1 : NULL)
+		if (strncmp(s, "root:", 5) == 0)
+			return s;
+	return NULL;
+}
+
+/*
+ * NanoKVM OS: make root's authorized_keys in the image a copy of the stock
+ * one. A missing or empty stock file removes the image's copy. Returns 0, or
+ * -1 on any error, after which the image's copy is unchanged.
+ */
+static int nkos_mirror_keys(void)
+{
+	static char buf[65536];
+	const char *dir = NKOS_NEWROOT "/root/.ssh";
+	const char *dst = NKOS_NEWROOT "/root/.ssh/authorized_keys";
+	struct stat st;
+	ssize_t n;
+	int fd;
+
+	fd = open(PROBE_MNT "/root/.ssh/authorized_keys",
+		  O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+	if (fd < 0 && errno != ENOENT)
+		return -1;
+	n = 0;
+	if (fd >= 0) {
+		if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+			close(fd);
+			return -1;
+		}
+		n = nkos_read_fd(fd, buf, sizeof(buf));
+		close(fd);
+		if (n < 0)
+			return -1;
+	}
+	if (n == 0)
+		return (unlink(dst) == 0 || errno == ENOENT) ? 0 : -1;
+	if (mkdir(dir, 0700) != 0 && errno != EEXIST)
+		return -1;
+	st.st_uid = 0;
+	st.st_gid = 0;
+	st.st_mode = 0600;
+	return nkos_replace(dir, NKOS_NEWROOT "/root/.ssh/authorized_keys.nkos",
+			    dst, buf, (size_t)n, &st);
+}
+
+/*
+ * NanoKVM OS: replace root's line in the image's shadow file by the stock
+ * one. Both files must have a root line. Returns 0 or -1.
+ */
+static int nkos_install_shadow(void)
+{
+	static char stock[65536], cur[65536], out[65536 + 4096];
+	const char *dst = NKOS_NEWROOT "/etc/shadow";
+	const char *root, *end, *old, *rest;
+	struct stat st;
+	size_t rlen, o;
+	ssize_t n;
+	int fd;
+
+	fd = open(VENDOR_SHADOW_FILE, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+	if (fd < 0)
+		return -1;
+	n = nkos_read_fd(fd, stock, sizeof(stock));
+	close(fd);
+	root = n > 0 ? nkos_root_line(stock) : NULL;
+	if (!root)
+		return -1;
+	end = strchr(root, '\n');
+	rlen = end ? (size_t)(end - root) : strlen(root);
+	if (rlen >= 4096)
+		return -1;
+
+	fd = open(dst, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+	if (fd < 0)
+		return -1;
+	if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+		close(fd);
+		return -1;
+	}
+	n = nkos_read_fd(fd, cur, sizeof(cur));
+	close(fd);
+	old = n > 0 ? nkos_root_line(cur) : NULL;
+	if (!old)
+		return -1;
+	rest = strchr(old, '\n');
+	rest = rest ? rest + 1 : old + strlen(old);
+
+	o = (size_t)(old - cur);
+	memcpy(out, cur, o);
+	memcpy(out + o, root, rlen);
+	o += rlen;
+	out[o++] = '\n';
+	memcpy(out + o, rest, strlen(rest));
+	o += strlen(rest);
+	return nkos_replace(NKOS_NEWROOT "/etc", NKOS_NEWROOT "/etc/shadow.nkos",
+			    dst, out, o, &st);
 }
 
 /*
@@ -1347,6 +1469,46 @@ static void nkos_arm_watchdog(void)
 }
 
 /*
+ * NanoKVM OS: the stock root partition cannot be left as the bring-up expects
+ * it, mounted nowhere. Its marker is gone, so a reset boots the bring-up
+ * again and then slot A: sync and reset now.
+ */
+static void nkos_give_up(void)
+{
+	kmsg("openkvm: nkos: cannot restore the mounts, resetting\n");
+	sync();
+	reboot(RB_AUTOBOOT);
+	for (;;)
+		nap(60, 0);
+}
+
+/*
+ * NanoKVM OS: move the stock root partition, /dev and /proc below the image.
+ * On a failure, move back what already moved, in reverse order, and return
+ * -1 with the mounts as they were; if they cannot be moved back, reset.
+ */
+static int nkos_move_mounts(void)
+{
+	static const char *const from[] = { PROBE_MNT, "/dev", "/proc" };
+	static const char *const to[] = {
+		NKOS_NEWROOT NKOS_STOCK, NKOS_NEWROOT "/dev", NKOS_NEWROOT "/proc",
+	};
+	int i, moved;
+
+	for (moved = 0; moved < 3; moved++)
+		if (mount(from[moved], to[moved], NULL, MS_MOVE, NULL) != 0)
+			break;
+	if (moved == 3)
+		return 0;
+	kmsg_hex("openkvm: nkos: moving the mounts failed, errno: ",
+		 (uint32_t)errno);
+	for (i = moved - 1; i >= 0; i--)
+		if (mount(to[i], from[i], NULL, MS_MOVE, NULL) != 0)
+			nkos_give_up();
+	return -1;
+}
+
+/*
  * NanoKVM OS: boot the root file system image once.
  *
  * NKOS_ONCE on the vendor rootfs arms one boot of NKOS_IMAGE. This removes
@@ -1359,7 +1521,8 @@ static void nkos_arm_watchdog(void)
  *
  * The vendor rootfs is mounted read-write here: the marker and the image
  * live on it. Returns only if no boot is armed or the image cannot be
- * mounted; then the bring-up continues.
+ * booted, with the marker gone and both file systems unmounted; then the
+ * bring-up continues and ends in slot A.
  */
 static void boot_nkos_root(void)
 {
@@ -1379,12 +1542,10 @@ static void boot_nkos_root(void)
 			 (uint32_t)errno);
 		return;
 	}
-	if (access(NKOS_ONCE, F_OK) != 0) {
-		(void)umount(PROBE_MNT);
-		return;
-	}
 	if (unlink(NKOS_ONCE) != 0) {
-		kmsg("openkvm: nkos: cannot remove the boot marker\n");
+		if (errno != ENOENT)
+			kmsg_hex("openkvm: nkos: cannot remove the boot marker, "
+				 "errno: ", (uint32_t)errno);
 		(void)umount(PROBE_MNT);
 		return;
 	}
@@ -1419,18 +1580,15 @@ static void boot_nkos_root(void)
 	}
 	close(lfd);
 	lfd = -1;
-	if (nkos_install_identity() != 0)
-		kmsg("openkvm: nkos: WARNING cannot install root's shadow entry\n");
+	if (nkos_mirror_keys() != 0 || nkos_install_shadow() != 0) {
+		kmsg("openkvm: nkos: cannot give the image root's login, "
+		     "not booting it\n");
+		goto unmount;
+	}
 	if (net_configure_link() != 0)
 		kmsg("openkvm: nkos: WARNING eth0 is not configured\n");
-	if (mount(PROBE_MNT, NKOS_NEWROOT NKOS_STOCK, NULL, MS_MOVE, NULL) != 0 ||
-	    mount("/dev", NKOS_NEWROOT "/dev", NULL, MS_MOVE, NULL) != 0 ||
-	    mount("/proc", NKOS_NEWROOT "/proc", NULL, MS_MOVE, NULL) != 0) {
-		kmsg_hex("openkvm: nkos: moving the mounts failed, errno: ",
-			 (uint32_t)errno);
-		(void)umount(NKOS_NEWROOT);
-		return;
-	}
+	if (nkos_move_mounts() != 0)
+		goto unmount;
 	nkos_arm_watchdog();
 	if (kmsg_fd >= 0)
 		close(kmsg_fd);
@@ -1441,12 +1599,21 @@ static void boot_nkos_root(void)
 	for (;;)
 		nap(60, 0);
 
+unmount:
+	if (umount(NKOS_NEWROOT) != 0)
+		kmsg_hex("openkvm: nkos: image unmount failed, errno: ",
+			 (uint32_t)errno);
 fail:
 	if (ifd >= 0)
 		close(ifd);
 	if (lfd >= 0)
 		close(lfd);
-	(void)umount(PROBE_MNT);
+	/* The loop device lets go of the image file asynchronously. */
+	for (n = 0; umount(PROBE_MNT) != 0; n++) {
+		if (errno != EBUSY || n == 50)
+			nkos_give_up();
+		nap(0, 100000000);
+	}
 }
 
 int main(void)

@@ -56,8 +56,7 @@ On top of them:
   a reset drops that firmware.
 - `0028` programs the watchdog hardware for the 10 s heartbeat instead of
   the whole timeout. The watchdog core pings it until the timeout runs out,
-  so the board now resets at most 10 s after the timeout instead of a
-  second timeout later.
+  so the board resets at the timeout, not one more timeout later.
 
 The config starts from arm64 `allnoconfig` with the SoC-independent options
 of the SG2002 kernel, the AX630C drivers and ext4. Everything the bring-up
@@ -154,24 +153,27 @@ The empty file `/nkos/boot-once` on the stock root partition arms one boot
 of the image. The bring-up `/init` then:
 
 1. mounts the stock root partition read-write and deletes the file;
-2. mounts the image through a loop device and writes root's password hash
-   and `authorized_keys` from the stock system into it;
+2. mounts the image through a loop device, replaces root's line in its
+   `/etc/shadow` by the stock one and makes its `/root/.ssh/authorized_keys`
+   a copy of the stock file (none if the stock one is missing or empty);
 3. gives eth0 the stock MAC address, so DHCP returns the usual address;
 4. moves the stock root partition to `/media/stock`, and `/dev` and `/proc`,
    into the image;
 5. sets the watchdog to 60 s and closes it without the magic character, so
-   the kernel stops feeding it;
+   the board resets 60 s later unless the image takes the watchdog over;
 6. runs `switch_root` to the image's OpenRC.
 
-Without the file, or if the image does not mount, `/init` goes on with the
-bring-up. In the image, `nkos-watchdog` (sysinit) feeds the watchdog with
-busybox `watchdog` at a 60 s timeout; stopping it disarms the watchdog. Once
-`sshd` is up, `nkos-boot-ok` creates `/media/stock/nkos/boot-once` again
-and sets the booted slot's BOOTABLE bit in `TOP_CHIPMODE_GLB_BACKUP0`
-(`nkos-boot-ok.c`). The next reset, a `reboot` or a watchdog reset after a
-hang, boots the image again. A boot that fails before that point resets on
-the watchdog into slot A. `nkos-boot-ok` waits for `sshd` to start, not for
-an address: a board that gets no DHCP lease stays on the image. Without an RTC, `swclock` starts the clock at the
+Without the file `/init` goes on with the bring-up. If any of steps 2-4
+fails, it unmounts both file systems and does the same, so the board ends in
+slot A with the file gone; if it cannot unmount them, it resets. In the image, once `sshd` runs, `nkos-boot-ok` creates
+`/media/stock/nkos/boot-once` again and sets the booted slot's BOOTABLE bit
+in `TOP_CHIPMODE_GLB_BACKUP0` (`nkos-boot-ok.c`). Only then `nkos-watchdog`
+takes the watchdog over with busybox `watchdog` at a 60 s timeout; stopping
+it disarms the watchdog. The next reset, a `reboot` or a watchdog reset after
+a hang, boots the image again. A boot in which `sshd` does not start or the
+confirmation fails resets on the watchdog into slot A, 60 s after the switch. Only the
+start of `sshd` counts, not an address: a board that gets no DHCP lease
+stays on the image. Without an RTC, `swclock` starts the clock at the
 last shutdown time until chrony sets it.
 
 To install it from the stock system, after writing slot B as above:
@@ -301,7 +303,7 @@ Measured on one Pro booted from slot B:
 | USB | DWC3 device controller with a HID keyboard gadget bound; not yet checked against a host |
 | Watchdog | WDT0 adopted from U-Boot and fed by the kernel, for at most 3900 s without user space |
 | SSH | dropbear from the initramfs, key login; OpenSSH in the root file system image, key login |
-| Root file system | Alpine 3.25 image: SSH 23 s after `reboot`; a killed watchdog daemon resets the board and it boots the image again; without the daemon and `nkos-boot-ok` it reset into slot A |
+| Root file system | Alpine 3.25 image: SSH 23 s after `reboot`; a killed watchdog daemon resets the board at the timeout and it boots the image again; a boot in which `sshd` does not start resets into slot A |
 
 ### Command queuing
 

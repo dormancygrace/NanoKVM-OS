@@ -174,22 +174,22 @@ stale = re.compile(r'warning: .*: function control flow change detected \(hash m
 summary = re.compile(r'^(\d+) warnings? generated\.$')
 with open(sys.argv[1], 'w') as fit:
     for path in sys.argv[2:]:
-    lines, moved, kept = open(path, errors='replace').read().splitlines(), 0, []
-    for line in lines:
-        if stale.search(line):
-            fit.write(line + '\n')
-            moved += 1
-            continue
-        m = summary.match(line.strip())
-        if m and moved:
-            left = int(m.group(1)) - moved
-            moved = 0
-            if left <= 0:
+        lines, moved, kept = open(path, errors='replace').read().splitlines(), 0, []
+        for line in lines:
+            if stale.search(line):
+                fit.write(line + '\n')
+                moved += 1
                 continue
-            line = f'{left} warning{"s" if left > 1 else ""} generated.'
-        kept.append(line)
-    if len(kept) != len(lines):
-        open(path, 'w').write('\n'.join(kept) + '\n')
+            m = summary.match(line.strip())
+            if m and moved:
+                left = int(m.group(1)) - moved
+                moved = 0
+                if left <= 0:
+                    continue
+                line = f'{left} warning{"s" if left > 1 else ""} generated.'
+            kept.append(line)
+        if len(kept) != len(lines):
+            open(path, 'w').write('\n'.join(kept) + '\n')
 PY
     dropped=$(wc -l < "$out/profile-fit.txt")
     moved=0 missing=0

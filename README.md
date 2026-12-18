@@ -8,12 +8,22 @@
 
 [![Latest NanoKVM OS](https://img.shields.io/github/v/release/dormancygrace/NanoKVM-OS?filter=v*&label=NanoKVM%20OS&color=blue)](https://github.com/dormancygrace/NanoKVM-OS/releases/latest)
 ![Platform: SG2002 RISC-V](https://img.shields.io/badge/platform-SG2002%20RISC--V-6366f1)
+[![NanoKVM Pro work in progress](https://img.shields.io/badge/NanoKVM%20Pro-Work%20in%20progress-orange)](PRO_STATUS.md)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-green)](LICENSE)
 [![Sponsor](https://img.shields.io/badge/Sponsor-%E2%9D%A4-ea4aaa)](https://github.com/sponsors/dormancygrace)
 
 [🚀 Install](#install) · [📖 Documentation](https://dormancygrace.github.io/NanoKVM-OS/docs/) · [📦 Releases](https://github.com/dormancygrace/NanoKVM-OS/releases) · [💬 Discussions](https://github.com/dormancygrace/NanoKVM-OS/discussions) · [Discord](https://discord.gg/xzNUTF53E) · [💚 Sponsor](#-community-funded-hardware)
 
 </div>
+
+> [!IMPORTANT]
+> ### 🚀 NanoKVM OS is coming to NanoKVM Pro!
+>
+> **Linux 7.3.9 has booted on a real NanoKVM Pro Desk!** The AX630C (ARM64) is joining the SG2002 (RISC-V) as the second platform in this repository. The port is still in development. Current images only work on SG2002 devices.
+>
+> Special thanks to [@WiesiDeluxe](https://github.com/WiesiDeluxe) and [@vlw](https://github.com/vlw) for making this possible. 💚
+>
+> 🚧 [Development progress](PRO_STATUS.md) · [Join the discussion](https://github.com/dormancygrace/NanoKVM-OS/discussions/1336) · [Support development](https://github.com/sponsors/dormancygrace)
 
 ## ✨ What is NanoKVM OS?
 
@@ -118,7 +128,7 @@ If NanoKVM OS makes your hardware more useful, consider [sponsoring Gleb Pesin o
 
 ### 💚 Community-funded hardware
 
-I’d like to explore bringing NanoKVM OS to the Pro. A Pro Desk on my workbench would let me test HDMI capture, USB and boot recovery on the AX630C. Small contributions add up, so no one needs to fund a whole device.
+Development is underway on a remote Pro Desk provided by [vlw](https://github.com/vlw). A dedicated unit on my workbench would let me test HDMI capture, experiment with bootloaders and practise recovery without putting someone else’s hardware at risk. Small contributions add up, so no one needs to fund a whole device.
 
 **NanoKVM Pro Desk · Wi-Fi + PoE** — $50 of $200
 
@@ -126,7 +136,7 @@ I’d like to explore bringing NanoKVM OS to the Pro. A Pro Desk on my workbench
 
 [Make a one-time contribution](https://github.com/sponsors/dormancygrace?frequency=one-time) · [Share your Pro hardware details or volunteer to test](https://github.com/dormancygrace/NanoKVM-OS/discussions/1336)
 
-The total counts one-time GitHub Sponsors contributions since this fundraiser opened on December 15, 2026. The goal includes shipping to Israel and possible import charges. A port and a release date depend on what I learn from testing.
+The total counts one-time GitHub Sponsors contributions since this fundraiser opened on December 15, 2026. The goal includes shipping to Israel and possible import charges. There’s no release date yet.
 
 ### 💚 Thank you to our sponsors
 
@@ -134,6 +144,10 @@ The total counts one-time GitHub Sponsors contributions since this fundraiser op
 - **[johnwicked2023](https://github.com/johnwicked2023)** donated an XH-HK4401 and a CH9329.
 - **[Lady Galadriel](https://github.com/Lady-Galadriel)** generously supported NanoKVM OS development.
 - **[WiesiDeluxe](https://github.com/WiesiDeluxe)** generously contributed to the NanoKVM Pro Desk fundraiser, helping bring NanoKVM OS to new hardware.
+
+**[vlw](https://github.com/vlw) deserves a special thank you.** He took apart his own NanoKVM Pro Desk and worked out where he could solder the UART wires. Finding suitable points was hard enough. The pads were so tiny that soldering to them was a nightmare. He wired the console to a single-board computer and gave me VPN access to both devices, so I could watch the very first lines of boot output from miles away.
+
+He even accepted that I might brick his Pro. Possibly more than once. 😄 His patience, skill and trust made our first successful kernel boot possible. Thank you, vlw. 💚
 
 <a id="help-test"></a>
 

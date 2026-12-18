@@ -9,7 +9,10 @@
 #             Link-time optimization and the recorded execution profile (profile/README.md) are added here,
 #             for the server and its static libraries alike.
 #   PGO       unset: optimize with the recorded profile; "generate": the instrumented server that records one;
-#             "none": no profile
+#             "none": no profile. With NANOKVM_LLVM_SDK the profile is profile/llvm/server.proftext.xz (or PGO_PROFILE),
+#             and unset means none while there is none
+#   LTO       with NANOKVM_LLVM_SDK: none, thin or full (GCC always uses its own LTO)
+#   PROFDATA  with NANOKVM_LLVM_SDK and a profile: llvm-profdata of the compiler's LLVM version
 #   OPENSSL   the nanokvm-openssl build (include/, libssl.so, libcrypto.so)
 #   ZLIB      the zlib-ng build of the tools step (zlib.h, libz.so)
 #   NATIVE    the native capture libraries (libkvm.so, libkvm_mmf.so)
@@ -36,8 +39,17 @@ ln -sfn "$(realpath "$OPENSSL")" "$tree/openssl"
 ln -sfn "$(realpath "$ZLIB")" "$tree/zlib"
 ln -sfn "$(realpath "$NATIVE")" "$tree/native"
 if [[ -n ${NANOKVM_LLVM_SDK:-} ]]; then
-    [[ ${PGO:-none} == none ]] || { echo "GCC profiles cannot be used with LLVM" >&2; exit 2; }
-    PGO=none
+    # Clang's execution profile (pgo/README.md): profile/llvm/server.proftext.xz, the text form llvm-profdata merges,
+    # read when it is there; GCC's profile/server.gcda.tar.xz is not for this compiler.
+    llvm_profile=${PGO_PROFILE:-$here/profile/llvm/server.proftext.xz}
+    [[ -n ${PGO:-} ]] || { [[ -f $llvm_profile ]] && PGO=use || PGO=none; }
+    # LTO: none, thin or full, for the server and its static libraries alike (soc/sg2002/cpu-profile.json
+    # llvm_server_lto). The compile options reach the link through CMAKE_*_FLAGS.
+    case ${LTO:-none} in
+        none) ;;
+        thin|full) CFLAGS="$CFLAGS -flto=$LTO" ;;
+        *) echo "LTO=$LTO: use none, thin or full" >&2; exit 2 ;;
+    esac
 else
 # The compiler's own header directories (the C library, libstdc++, GCC's) lie where the toolchain is installed.
 # relpath-cc.sh names them instead through OUTPUT/tree/sdk: -nostdinc and these lists. The order is the one of a
@@ -65,7 +77,25 @@ src=$tree/src OPENSSL=$tree/openssl ZLIB=$tree/zlib NATIVE=$tree/native
 #   unset     optimize with the recorded profile
 #   generate  the instrumented server that records one (profile/README.md)
 #   none      no profile
-case "${PGO:-use}" in
+case "${NANOKVM_LLVM_SDK:+llvm-}${PGO:-use}" in
+    llvm-use)
+        rm -rf "$out/profile"; mkdir -p "$out/profile"
+        # The profile names static functions by their source paths below the output directory (pgo/components/
+        # server.py portable_names): this build's own.
+        xz -dc "$llvm_profile" | sed -E "s|^((tree\|build)/[^;]*;)|$out/\\1|" > "$out/profile/server.proftext"
+        # Without main: each program of the build has its own, and the profile holds the recorded programs' (which
+        # run it once).
+        "${PROFDATA:?the llvm-profdata of this compiler}" merge --no-function='^main$' -o "$out/profile/server.profdata" "$out/profile/server.proftext"
+        # As with GCC, a function whose control flow changed is compiled as without a profile; the compiler warns,
+        # and the build moves those warnings to profile-fit.txt and counts them into profile-fit.json (below).
+        CFLAGS="$CFLAGS -fprofile-use=$out/profile/server.profdata" ;;
+    llvm-generate)
+        # Every program writes its counters to /var/tmp/nkos-pgo when it exits, one file per program (%m), merged
+        # over its runs; counters updated atomically (the server's threads).
+        export CCACHE_DISABLE=1
+        CFLAGS="$CFLAGS -fprofile-generate=/var/tmp/nkos-pgo -fprofile-update=atomic"
+        pgo_seed=-DNKOS_PGO_SEED=ON ;;
+    llvm-none) ;;
     use)
         rm -rf "$out/profile"; mkdir -p "$out/profile"
         # PGO_PROFILE: another recording to build with (pgo/README.md, a candidate before it replaces this one).
@@ -86,7 +116,7 @@ case "${PGO:-use}" in
         # And the torrent scenario's seeder (pgo/README.md).
         pgo_seed=-DNKOS_PGO_SEED=ON ;;
     none) ;;
-    *) echo "PGO=$PGO: use generate or none" >&2; exit 2 ;;
+    *) echo "PGO=$PGO: use use, generate or none" >&2; exit 2 ;;
 esac
 log() { printf '== server: %s\n' "$*"; }
 # Libraries with a level of their own (soc/sg2002/cpu-profile.json, chosen by measurement, pgo/README.md "The
@@ -130,7 +160,7 @@ patches() {
     done
 }
 
-if [[ -n ${NANOKVM_LLVM_SDK:-} ]]; then patches "$src/glaze" glaze; fi
+if [[ -n ${NANOKVM_LLVM_SDK:-} ]]; then patches "$src/glaze" glaze; patches "$src" rapidyaml; fi
 log libwebsockets
 patches "$src/libwebsockets" libwebsockets
 PATH=$(dirname "$CMAKE"):$PATH bash "$here/build-libwebsockets.sh" "$src/libwebsockets" "$deps/lws" "$toolchain" "$OPENSSL" "$CFLAGS ${NKOS_OPT_LWS:-}"
@@ -201,12 +231,44 @@ ls -l "$out"/NanoKVM-Server "$out"/nkos-*
 # (control flow changed), functions whose lines only moved (counts kept), units the recording did not run.
 if [ "${PGO:-use}" = use ]; then
     logs=("$out/server.log" "$deps"/*.log)
+    if [[ -n ${NANOKVM_LLVM_SDK:-} ]]; then
+        # Clang warns once per function whose control flow changed (its counts dropped); it has no notion of moved
+        # lines, nor does it name units without a profile. Those warnings say how stale the profile is, not what is
+        # wrong with the code: they leave the build logs (the release build fails on any warning) for profile-fit.txt.
+        python3 - "$out/profile-fit.txt" "${logs[@]}" <<'PY'
+import re, sys
+stale = re.compile(r'warning: .*: function control flow change detected \(hash mismatch\) .* \[-Wbackend-plugin\]$')
+summary = re.compile(r'^(\d+) warnings? generated\.$')
+with open(sys.argv[1], 'w') as fit:
+    for path in sys.argv[2:]:
+        lines, moved, kept = open(path, errors='replace').read().splitlines(), 0, []
+        for line in lines:
+            if stale.search(line):
+                fit.write(line + '\n')
+                moved += 1
+                continue
+            m = summary.match(line.strip())
+            if m and moved:
+                left = int(m.group(1)) - moved
+                moved = 0
+                if left <= 0:
+                    continue
+                line = f'{left} warning{"s" if left > 1 else ""} generated.'
+            kept.append(line)
+        if len(kept) != len(lines):
+            open(path, 'w').write('\n'.join(kept) + '\n')
+PY
+        dropped=$(wc -l < "$out/profile-fit.txt")
+        moved=0 missing=0
+        profile_used=$llvm_profile
+    else
     dropped=$(cat "${logs[@]}" | grep -c -e 'does not match its profile data' -e 'profile data may be corrupted' || true)
     moved=$(cat "${logs[@]}" | grep -c 'source locations for function .* have changed' || true)
     missing=$(cat "${logs[@]}" | grep -c 'profile count data file not found' || true)
     # The provenance of the profile this build read: the manifest next to it when that manifest names this very file
     # (by its SHA-256); otherwise unknown (a candidate given by PGO_PROFILE without its manifest).
     profile_used=${PGO_PROFILE:-$here/profile/server.gcda.tar.xz}
+    fi
     python3 - "$profile_used" "$(dirname "$profile_used")/manifest.json" "$dropped" "$moved" "$missing" > "$out/profile-fit.json" <<'PY'
 import hashlib, json, sys
 profile, manifest, dropped, moved, missing = sys.argv[1], sys.argv[2], *map(int, sys.argv[3:])
@@ -218,7 +280,8 @@ except (FileNotFoundError, ValueError):
 if rec.get('sha256') != digest:
     rec = {}
 ran = rec.get('functions_ran') or 0
-shown = 'server-cpp/profile/server.gcda.tar.xz' if profile.endswith('server-cpp/profile/server.gcda.tar.xz') else profile
+shown = next((f'server-cpp/profile/{n}' for n in ('server.gcda.tar.xz', 'llvm/server.proftext.xz')
+              if profile.endswith(f'server-cpp/profile/{n}')), profile)
 print(json.dumps({'component': 'server', 'profile': shown, 'profile_sha256': digest,
                   'recorded': (rec.get('source') or 'unknown')[:10], 'dropped': dropped, 'moved': moved,
                   'units_without_profile': missing, 'functions_ran': ran,

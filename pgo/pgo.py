@@ -312,6 +312,10 @@ def scenario_profiles(comp, run_dir, tmp, part=None):
             text = Path(tmp) / f'{s.name}.proftext'
             subprocess.run([profiles.tool('llvm', 'llvm-profdata'), 'merge', '--text', '-o', str(text), *map(str, raw)],
                            check=True)
+            # A component whose static functions are named by the build's absolute paths makes them relative here
+            # (its build puts its own paths back).
+            if hasattr(comp, 'portable_names'):
+                text.write_text(comp.portable_names(text.read_text()))
             found[s.name] = text
     return found
 

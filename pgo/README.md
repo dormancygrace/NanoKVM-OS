@@ -7,7 +7,7 @@ the same weighting, the same record of how a profile was made, and the same chec
 
 | component | compiler | profile | manifest | programs |
 |---|---|---|---|---|
-| `server` | GCC (`.gcda`) | `server-cpp/profile/server.gcda.tar.xz` | `server-cpp/profile/manifest.json` | NanoKVM-Server, nkos-torrent (and libtransmission) |
+| `server` | LLVM (text) | `server-cpp/profile/llvm/server.proftext.xz` | `server-cpp/profile/llvm/manifest.json` | NanoKVM-Server, nkos-torrent (and libtransmission); GCC's earlier `server-cpp/profile/server.gcda.tar.xz` serves the GCC build only |
 | `rustdesk` | LLVM (text) | `addons/rustdesk/pgo/nanokvm-rustdesk.proftext.xz` | `addons/rustdesk/pgo/manifest.json` | the RustDesk add-on's daemon |
 | `zeroclaw` | LLVM (text) | `firmware/alpine/packages/nanokvm-zeroclaw/zeroclaw.proftext.xz` | `.../nanokvm-zeroclaw/manifest.json` | the ZeroClaw add-on |
 | `libs` | GCC (`.gcda`), one profile per library | `soc/sg2002/musl/profile/musl.gcda.tar.xz`, `soc/sg2002/crypto/openssl-c906/profile/openssl.gcda.tar.xz`, `soc/sg2002/zlib-ng/profile/zlib.gcda.tar.xz` | `manifest.json` next to each | musl (every dynamically linked program), OpenSSL (libcrypto, libssl), zlib-ng |
@@ -109,16 +109,16 @@ gives the encoder and the streams almost nothing to do.
 ## Recording
 
 ```bash
-# 1. The instrumented build of the component, for example the server (its output directory: --build below).
-PGO=generate platform/build.sh -o ~/build/pgo-gen fetch server
+# 1. The instrumented build of the component, for example the server (its output directory: --build below):
+#    the LLVM build's server step with PGO=generate (soc/sg2002/llvm/stage server; output boardbuild/server/out).
+PGO=generate NK_OUT=~/build/pgo-gen ... bash soc/sg2002/llvm/stage server
 # 2. The scenarios. One run directory per build.
 pgo/pgo.py record server --ssh "ssh root@192.168.1.20" --address 192.168.1.20 \
     --build ~/build/pgo-gen/server/out --run ~/build/pgo-run --usb-host ssh:root@192.168.1.30 \
     --image-on-device /data/alpine.iso --image-local ~/alpine.iso --https-image https://dl-cdn.alpinelinux.org/... \
     --https-sha256 SHA256_OF_THAT_IMAGE
-# 3. The profile and the manifest, from the run (GCC's counters need the cross toolchain's gcov-tool).
-GCOV_TOOL=~/build/pgo-gen/buildroot-output/host/bin/riscv64-buildroot-linux-musl-gcov-tool \
-    pgo/pgo.py merge server --run ~/build/pgo-run
+# 3. The profile and the manifest, from the run (Clang's counters: the llvm-profdata of the compiler's LLVM).
+LLVM_PROFDATA=$LLVM_ROOT/bin/llvm-profdata pgo/pgo.py merge server --run ~/build/pgo-run
 # 4. The optimized build with it, and the comparison with the current one.
 pgo/pgo.py measure server --ssh ... --address ... --build ~/build/main/server/out --build ~/build/new/server/out \
     --only direct-h265,webrtc-h264,torrent --rounds 3

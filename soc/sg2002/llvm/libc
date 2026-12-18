@@ -10,6 +10,22 @@ for name in libclang_rt.builtins.a clang_rt.crtbegin.o clang_rt.crtend.o;do
    install -m644 "$file" "$rt/"
 done
 ln -snf "$rt/libclang_rt.builtins.a" "$R/usr/lib/libclang_rt.builtins.a"
+# The profile runtime of -fprofile-generate (server-cpp/build.sh PGO=generate, pgo/README.md), compiled as
+# compiler-rt's CMake compiles it for this target: that CMake needs the whole compiler-rt tree.
+p=$B/llvm-project-23.1.7.src/compiler-rt/lib/profile
+mkdir -p "$B/profile-rt"
+for f in InstrProfiling InstrProfilingInternal InstrProfilingBuffer InstrProfilingMerge InstrProfilingMergeFile \
+         InstrProfilingNameVar InstrProfilingVersionVar InstrProfilingWriter InstrProfilingPlatformLinux \
+         InstrProfilingPlatformOther GCDAProfiling InstrProfilingFile InstrProfilingRuntime InstrProfilingUtil \
+         InstrProfilingValue; do
+   src=$p/$f.c; [[ -f $src ]] || src=$p/$f.cpp
+   "$K/bin/clang" --target="$A" --sysroot="$R" -resource-dir="$B/res" $LF -O3 -fPIC -fno-lto -DNDEBUG \
+      -DCOMPILER_RT_HAS_ATOMICS=1 -DCOMPILER_RT_HAS_FCNTL_LCK=1 -DCOMPILER_RT_HAS_FLOCK=1 -DCOMPILER_RT_HAS_UNAME=1 \
+      -nostdinc++ -I"$p/.." -I"$p/../../include" -ffile-prefix-map="$B/llvm-project-23.1.7.src=llvm" \
+      -c "$src" -o "$B/profile-rt/$f.o"
+done
+"$T/bin/llvm-ar" rcD "$rt/libclang_rt.profile.a" "$B"/profile-rt/*.o
+chmod 644 "$rt/libclang_rt.profile.a"
 cd "$B/musl-1.2.6"
 make -j"$jobs" DESTDIR="$R" install-libs
 ln -sfn ../usr/lib/libc.so "$R/lib/ld-musl-riscv64.so.1"

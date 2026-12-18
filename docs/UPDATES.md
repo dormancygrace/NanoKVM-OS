@@ -255,8 +255,11 @@ source link such a package installs names the Git tree it was built from; for Ru
 crates are pinned by `Cargo.lock`. No source
 archive is published.
 
-Pages retains three stable releases per major line, the latest beta, and the
-current and two previous versions of each independent add-on. The original
+Pages keeps the latest stable and beta snapshots for each OS major and Alpine
+branch, including 5.0.2 for devices on Alpine 3.24. Each snapshot retains all
+APKs in its index, including unchanged packages. Pages also keeps the latest
+version of each add-on and the base add-ons pinned by those snapshots.
+Refresh the package index before installing from a cached list. The original
 repository addresses continue to serve the 4.3.2 bridge and its required
 packages. Switching from Beta to Stable on 5.x selects the signed stable
 package set for that major.
@@ -274,7 +277,7 @@ records where.
 Deployments are serialized, and losing a pending workflow dispatch does not
 lose a candidate: the next assembly scans all outstanding artifacts. A missing
 catalog, corrupted object, version reused from a different source commit,
-or site larger than 975 MB stops publication and leaves the existing site intact. Resolve a
+or site larger than 950 MB stops publication and leaves the existing site intact. Resolve a
 failed Pages deployment within the artifact retention period. For a rejected
 rebuild of an existing version, remove the conflicting transport artifact;
 never replace the already deployed version's bytes. Publish a new version.

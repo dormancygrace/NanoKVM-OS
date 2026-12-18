@@ -313,9 +313,8 @@ def assemble(output, published, keep, branch, keys, fetch=fetch, channel='stable
     # The packages nanokvm-release depends on that are published on their own
     # are here as well, byte for byte as in the add-on repository: a device
     # from before the add-on repository line (nanokvm-base 3.5.0) must resolve
-    # them to update at all. Every retained version is copied (Pages keeps
-    # three of each), so a device whose index is a little old still finds the
-    # file it names; index-apk-repo.py indexes only the newest one this
+    # them to update at all. Copy current versions and those pinned by retained
+    # OS snapshots; index-apk-repo.py indexes only the newest one this
     # channel's OS packages can satisfy (nanokvm-os>=, bridge capabilities).
     # Other add-ons are only in the add-on repository.
     base = {name: item for name, item in (base or {}).items()

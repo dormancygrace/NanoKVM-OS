@@ -44,7 +44,7 @@ qualifier, not an independent release version.
 A patch such as `v4.0.1` may publish only packages.
 Select **packages_only** in the Release workflow for an OTA patch without a
 GitHub Release, SD image or stock installer. The signed package snapshot is published through Pages; a Git tag reserves the version.
-Pages keeps three stable snapshots and one beta snapshot, including these patches.
+Pages keeps the latest stable and beta snapshots per OS major and Alpine branch, including these patches.
 Devices discover them through the same signed APK indexes, and beta↔stable
 switching uses the same package feeds. The source commit and checksums are available under
 updates/vX.Y.Z/ on Pages. Subsequent version selection includes Pages updates

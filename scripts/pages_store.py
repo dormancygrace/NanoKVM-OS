@@ -30,8 +30,7 @@ a = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(a)
 BASE = a.PAGES_URL
 CATALOG = 'package-store/catalog.json'
-LIMIT = 975_000_000  # Reserve 25 MB below the published Pages 1 GB limit.
-ARTIFACT_LIMIT = 950_000_000
+LIMIT = 950_000_000  # Leave headroom below the published Pages 1 GB limit.
 WORKFLOWS = {'release.yml': 'os', 'rustdesk.yml': 'addon', 'addon.yml': 'addon', 'zerotier.yml': 'addon', 'zeroclaw.yml': 'addon'}
 BRIDGE = 'v4.3.2'
 # Existing catalogs and releases predate the Alpine branch field.
@@ -82,23 +81,23 @@ def release_branch(metadata):
 
 
 def retained(snapshots, published):
-    """Keep three stable releases per line, one beta and the frozen bridge."""
+    """Keep each OS and Alpine line’s stable and beta heads, the bridge and current add-ons."""
     groups, result = {}, {}
     for item in snapshots.values():
         if item['kind'] == 'addon':
-            group = (addon_packages.TAG.fullmatch(item['tag'])[1], 3)
+            group = addon_packages.TAG.fullmatch(item['tag'])[1]
         else:
             tag = item['tag']
             m = a.VERSION.fullmatch(tag)
             if tag not in published or m[1] not in ('4', '5'):
                 continue
-            group = ((m[1], release_branch(item)), 1 if m[4] else 3)
+            group = (m[1], release_branch(item), bool(m[4]))
             if tag == BRIDGE:
                 result[identity('os', tag)] = item
-        groups.setdefault(group, []).append(item)
-    for (_, keep), items in groups.items():
-        newest = sorted(items, key=version, reverse=True)[:keep]
-        result.update((identity(i['kind'], i['tag']), i) for i in newest)
+        if group not in groups or version(item) > version(groups[group]):
+            groups[group] = item
+    for item in groups.values():
+        result[identity(item['kind'], item['tag'])] = item
     return result
 
 
@@ -134,7 +133,7 @@ class Store:
 
     def get(self, item):
         path, sha, size = item['path'], item['sha256'], item['size']
-        if (not re.fullmatch(r'[a-f0-9]{64}', sha) or type(size) is not int or not 0 < size <= ARTIFACT_LIMIT
+        if (not re.fullmatch(r'[a-f0-9]{64}', sha) or type(size) is not int or not 0 < size <= LIMIT
                 or not re.fullmatch(r'package-store/objects/[a-f0-9]{64}/[A-Za-z0-9][A-Za-z0-9+_.-]*', path)):
             raise ValueError('Invalid catalog object')
         target = self.cache / path
@@ -186,7 +185,7 @@ class Store:
         # Never extract an untrusted ZIP onto the host filesystem.
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             names = z.namelist()
-            if len(names) != len(set(names)) or sum(i.file_size for i in z.infolist()) > ARTIFACT_LIMIT:
+            if len(names) != len(set(names)) or sum(i.file_size for i in z.infolist()) > LIMIT:
                 raise ValueError('Duplicate entries or oversized candidate')
             for entry in z.infolist():
                 filename(entry.filename)
@@ -337,7 +336,7 @@ class Store:
     def retained_snapshots(self, snapshots, public):
         result = retained(snapshots, public)
         # Preserve the exact base add-ons used to build every retained OS,
-        # even after three newer add-ons require a different major.
+        # even when a newer add-on requires a different major.
         for item in list(result.values()):
             if item['kind'] != 'os' or 'installed-packages.txt' not in item['files']:
                 continue
@@ -401,7 +400,6 @@ class Store:
                     raise ValueError('Missing legacy OS package snapshot')
                 continue
             directory = output / feed
-            keep = 1 if feed in ('beta', 'testing') else 3
             head = candidates[0]
             branches = dict.fromkeys(map(release_branch, candidates))
             for branch in branches:
@@ -409,7 +407,7 @@ class Store:
                 with tempfile.TemporaryDirectory(dir=output.parent) as temp:
                     # Only the newest branch supplies the channel's landing page.
                     dest = directory if branch == release_branch(head) else Path(temp)
-                    a.assemble(dest, matching, keep, branch, a.ROOT / 'firmware/alpine/keys',
+                    a.assemble(dest, matching, 1, branch, a.ROOT / 'firmware/alpine/keys',
                                fetch=lambda url: payloads[url], channel='beta' if feed == 'testing' else 'stable',
                                base=pins, prefix=feed, addon_branch=ADDON_ALPINE)
                     relative = Path('alpine') / ('v' + branch) / 'riscv64'

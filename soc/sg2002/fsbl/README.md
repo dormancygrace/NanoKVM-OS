@@ -23,7 +23,8 @@ compiled with T-Head's GCC, which also used its own instruction extensions.
 Settings of the SDK board `sg2002_licheervnano_sd` (`build/scripts/fip_v2.mk`):
 `CHIP_ARCH=CV181X` (the same code as `SG200X`), `DDR_CFG=ddr3_1866_x16`,
 `TPU_PERF_MODE=y`, no secure boot, no overdrive clocks. The compiler is the
-platform's GCC (see patch `0001`). Two builds give identical bytes.
+LLVM build's Clang (`soc/sg2002/llvm/bootloaders`; patch `0001` first made it
+build with an upstream compiler). Two builds give identical bytes.
 
 `cvi_board_memmap.h` is the output of the SDK's `build/scripts/mmap_conv.py
 --type h` for `build/boards/sg200x/sg2002_licheervnano_sd/memmap.py` at the

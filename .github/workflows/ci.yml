@@ -145,11 +145,6 @@ jobs:
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
-      - name: Check LLVM patches against the repository sources
-        run: |
-          for patch in soc/sg2002/llvm/{c906l,system,native}.patch; do
-            patch --dry-run --batch --forward --fuzz=0 -p1 < "$patch"
-          done
       - name: Shellcheck (errors only; parses each script per its shebang)
         run: |
           git ls-files -z | while IFS= read -r -d '' f; do

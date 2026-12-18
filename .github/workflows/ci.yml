@@ -136,6 +136,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
+          cache: pnpm
+          cache-dependency-path: docs-site/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
 
@@ -242,8 +244,19 @@ jobs:
         run: |
           rustc --version
           cargo --version
+      - name: Cache RustDesk downloads
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: rustdesk-cargo-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('addons/rustdesk/Cargo.lock') }}
+          restore-keys: rustdesk-cargo-v1-${{ runner.os }}-${{ runner.arch }}-
       - name: Test locked Rust dependencies
-        run: cargo test --locked
+        run: |
+          cargo fetch --locked
+          cargo test --locked
       # The device build (scripts/build-rustdesk-addon.py) cross-compiles for
       # this target; check compiles it without the cross linker.
       - name: Check the device target

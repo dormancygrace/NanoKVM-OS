@@ -1,0 +1,19 @@
+{
+  "component": "libjpeg-turbo",
+  "current": "3.2.1",
+  "candidate": "3.2.2",
+  "candidate_key": "3.2.2",
+  "status": "reviewed",
+  "upstream": "https://github.com/libjpeg-turbo/libjpeg-turbo/tags",
+  "source_path": "platform/sources.lock",
+  "strategy": "archive-pin",
+  "evidence": {
+    "archive": "https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.2.2/libjpeg-turbo-3.2.2.tar.gz",
+    "sha256": "6d47c2b56790451c118a7a5d6a905c7a0f0ca51ba7adeaf5321f576d95ed385a",
+    "review": "Verified the 3.2.2 archive SHA-256 and the local DAC patch with zero fuzz. Built scalar static TurboJPEG for RISC-V with LLVM 23.1.7. The public turbojpeg.h matched 3.2.1. Under QEMU C906FDV, the NanoKVM server image helpers matched 3.2.1 in 393 cases covering RGB, RGBA, grayscale, planar YUV420 and sample JPEGs. Encoded lengths and digests, decoded RGBA digests and dimension checks agreed.",
+    "release_notes": "https://github.com/libjpeg-turbo/libjpeg-turbo/releases/tag/3.2.2"
+  },
+  "pin_files_updated": [
+    "platform/sources.lock"
+  ]
+}

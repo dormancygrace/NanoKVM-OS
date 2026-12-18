@@ -234,14 +234,17 @@ Identical hashes show that a build reproduces, not that it works on hardware. Bo
 
 The image contains GPL-licensed code:
 - Linux and its modules, U-Boot, the FSBL (BL2);
-- BusyBox and f2fs-tools in the initramfs, and the BusyBox `devmem` applet;
+- BusyBox and f2fs-tools in the initramfs, the BusyBox `devmem` applet and exfatprogs;
 - the NanoKVM application (GPL-3.0);
 - Alpine packages.
 
-The source export (`source_archive` in `platform/package-steps.sh`) was written for the GCC build and is not yet available in the LLVM build; until it is, source requests (below) are answered by hand. The archive it made contains:
-- the GPL-licensed pinned inputs: Buildroot, Linux, U-Boot, `osdrv`, the AIC8800 package, the Sipeed SDK paths and BusyBox, plus the BSD-licensed upstream OpenSBI source;
-- the Buildroot downloads of the initramfs packages;
-- this repository at the release commit, the source commit and `SHA256SUMS`.
+After `soc/sg2002/llvm/build`, run `platform/build.sh -o <boardbuild directory> source` from a clean checkout of the release commit (it refuses a modified tree). It writes `NanoKVM-OS-<version>-source.tar.xz` there, reproducible for the same inputs. The archive contains:
+- the GPL-licensed pinned inputs the LLVM build uses, each checked against its pin: Linux, U-Boot, `osdrv`, the AIC8800 package, the Sipeed SDK paths (FSBL), BusyBox (initramfs and `devmem`) and exfatprogs, plus the BSD-licensed upstream OpenSBI;
+- f2fs-tools 1.16.0 (initramfs `fsck.f2fs` and the host `mkfs.f2fs`) and the Buildroot 2026.11 archive, whose `package/f2fs-tools` patches the build applies;
+- the license texts of the initramfs userland and the FSBL, from the build;
+- this repository at the release commit, with all patches and build scripts, the source commit and `SHA256SUMS`.
+
+musl (MIT) and the LLVM runtimes compiler-rt, libc++ and libunwind (Apache-2.0 with the LLVM exception) need no source offer and are left with their publishers.
 
 The other pinned inputs are not redistributed; see [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md). The release workflow does not run this optional source export. The v2.0-b7 archive (`NanoKVM-OS-v2.0-b7-platform-source.tar.xz`) covers the kernel, modules and boot images only; it also contains util-linux 2.41.5 and `B7-INITRAMFS.txt`, because that initramfs was assembled before this build existed.
 

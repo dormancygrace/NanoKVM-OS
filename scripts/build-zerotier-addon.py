@@ -310,7 +310,9 @@ def main():
             src.write_text('\n'.join(notice).strip() + '\n\n' + full.read_text())
         install(src, f'{share}/{name}.LICENSE')
     meta = f'usr/share/{NAME}'
-    toolchain.record(root / 'cpu-profile.json', cflags)
+    # The package records the profile name without the random staging directory.
+    recorded = [flag.replace(f'-fprofile-use={root}/', '-fprofile-use=') for flag in cflags]
+    toolchain.record(root / 'cpu-profile.json', recorded)
     install(root / 'cpu-profile.json', f'{meta}/cpu-profile.json')
     # MPL-2.0 section 3.2: where the upstream Source Code Form and the
     # NanoKVM modifications are available.

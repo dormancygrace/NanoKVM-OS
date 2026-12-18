@@ -4,7 +4,7 @@
 # compiles everything (soc/sg2002/llvm/README.md); it uses this file's
 # functions (component-functions) and runs the steps below in its output.
 #
-#   platform/build.sh [-o OUTPUT] [-j JOBS] [-e ECKEY | -d | -u] STEP...
+#   platform/build.sh [-o OUTPUT] [-j JOBS] [-d | -u] STEP...
 #
 # Steps:
 #   fetch      download and verify every input pinned in sources.lock and ../soc/sg2002/sources.lock
@@ -17,11 +17,8 @@
 #   clean      delete OUTPUT/apk-builder and OUTPUT/rootfs, whose files belong
 #              to subordinate IDs (see packages)
 #
-# Outputs are in OUTPUT/images, the
-# APK repository and the SD card image in OUTPUT/release. The packages step
-# signs packages and both indexes with -e ECKEY, an ECDSA P-256/P-384 private
-# key NAME.key with NAME.pub next to it. The public key must already be in
-# firmware/alpine/keys; old public keys remain trusted for historical packages.
+# Build outputs go in OUTPUT/images. The APK repository and SD card image
+# go in OUTPUT/release. Use -d or -u for packages, rootfs and image.
 # For local tests -d creates an EC test key in OUTPUT/keys. Such an image also
 # trusts that test key: never publish it. -u, for the Release workflow, signs
 # with a throwaway key made in OUTPUT/keys/build; the image trusts only the
@@ -70,7 +67,7 @@ esac
 case " ${steps[*]} " in
     *" packages "* | *" rootfs "*)
         [ -n "$devkey$eckey$laterkey" ] || {
-            echo "APK signing key required: -e path/to/key.key, -d for a local EC test key, or -u" >&2
+            echo "Use -d for a local EC test key or -u for separate signing" >&2
             exit 2
         }
         # Devices trust the keys of nanokvm-keys; a release key must be one of them.

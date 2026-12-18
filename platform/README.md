@@ -85,11 +85,10 @@ make fetch      # once: the compilers, the sources and the C906 compiler, under 
 make platform   # every component, the APKs and the SD image, in a new NK_OUT (build/work/os)
 ```
 
-This creates a local test image signed with generated test keys (`platform/build.sh -d`). For official
-release signing, supply the ECDSA key as described [below](#signing-key). The
-Release workflow packages with `-u` instead: a throwaway key that the image does
-not trust signs the packages and indexes, and `scripts/sign-release.sh` then
-signs the repository with the release key, outside the build.
+This creates a local test image signed with generated test keys (`platform/build.sh -d`).
+The Release workflow uses `-u` to sign the packages and indexes with a throwaway key
+that the image does not trust. A separate job signs the repository with the
+[release key](#signing-key).
 
 The build needs no root. The packages, rootfs and image steps run as root of a user namespace: it maps the subordinate IDs, so that the root file system gets its real owners, and starts riscv64 programs through qemu in the namespace's own `binfmt_misc`. Files in `OUTPUT/apk-builder` and `OUTPUT/rootfs` then belong to subordinate IDs; `build.sh clean` deletes them.
 
@@ -133,10 +132,11 @@ the debug kernel on `apk upgrade`.
 ## Signing key
 
 From v3.4.0, the packages and both indexes are signed only with ECDSA.
-Release builds pass `-e path/to/nkos-release-ec-b8e89b66.key`, with the matching
+After the `-u` build, the signing job runs
+`scripts/sign-release.sh -o OUTPUT -e path/to/nkos-release-ec-b8e89b66.key` with the matching
 `nkos-release-ec-b8e89b66.pub` next to it. The public key must already be in
-`firmware/alpine/keys`. The build rejects RSA keys, encrypted keys and mismatched
-pairs before building. `-k` is no longer accepted. Local builds use `-d` to
+`firmware/alpine/keys`. The signer rejects RSA keys, encrypted keys and mismatched
+pairs before signing. `-k` is no longer accepted. Local builds use `-d` to
 create/reuse `OUTPUT/keys/nanokvm-test-ec-*.key`; never publish these packages or
 images. apk trusts each key in `/etc/apk/keys` for every repository it uses.
 

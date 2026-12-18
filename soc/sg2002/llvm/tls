@@ -1,6 +1,7 @@
 source "$(dirname "$0")/base"
 cd "$B"
-export CC="$B/bb-clang" CXX="$B/cxx" LD=ld.lld AR=llvm-ar RANLIB=llvm-ranlib NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy
+# OpenSSL records CC and CFLAGS in its version string: call the wrappers by name and build in-tree with relative paths.
+export PATH=$B:$PATH CC=bb-clang CXX=cxx LD=ld.lld AR=llvm-ar RANLIB=llvm-ranlib NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy
 sed 's@bin/clang"@bin/clang++" -stdlib=libc++ -unwindlib=libunwind -nostdinc++ -isystem "'$R'/usr/include/c++/v1"@' bb-clang >cxx
 chmod +x cxx
 if ! test -e openssl-3.5.10/prepared;then
@@ -11,7 +12,7 @@ cd openssl-3.5.10
 # -Os from the CPU profile: its assembly does the bulk work at any level; smaller code saves 0.4-0.9 MB of RSS
 # per process that loads it (pgo/README.md, "The system libraries with Clang").
 opt=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["llvm_openssl_optimization"])' "$repo/soc/sg2002/cpu-profile.json")
-export CFLAGS="$opt -g0 -fstack-protector-strong -fstack-clash-protection -Wformat -Werror=format-security -D_FORTIFY_SOURCE=2 -ffunction-sections -fdata-sections -ffile-prefix-map=$B=."
+export CFLAGS="$opt -g0 -fstack-protector-strong -fstack-clash-protection -Wformat -Werror=format-security -D_FORTIFY_SOURCE=2 -ffunction-sections -fdata-sections"
 export LDFLAGS="-Wl,--as-needed,-O1,-z,relro,-z,now"
 # Configure's target and options, one per line.
 mapfile -t config < "$D/openssl.config"

@@ -18,7 +18,7 @@ help:
 	@echo "  payloads  - Every component only (what CI builds)"
 	@echo "  web       - Build web/dist for frontend development"
 	@echo "  WORK=$(WORK) NK_OUT=$(NK_OUT) JOBS=$(JOBS)"
-	@echo "Release images: platform/build.sh -o NK_OUT/boardbuild -e KEY packages rootfs image (platform/README.md)."
+	@echo "The Release workflow builds with -u and signs separately (platform/README.md)."
 
 fetch:
 	@bash soc/sg2002/llvm/fetch "$(WORK)"

@@ -1,0 +1,38 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] arm64: dts: axera: ax630c: add the EIP-130 engine
+
+The public EIP-130 engine at 0x4900000, interrupt SPI 110, with its
+three periph gates. Its resets are not listed: a reset drops the firmware
+the boot chain loaded into the engine.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ arch/arm64/boot/dts/axera/ax630c.dtsi | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/axera/ax630c.dtsi b/arch/arm64/boot/dts/axera/ax630c.dtsi
+index e5e32cd3f..ac93bdf70 100644
+--- a/arch/arm64/boot/dts/axera/ax630c.dtsi
++++ b/arch/arm64/boot/dts/axera/ax630c.dtsi
+@@ -1167,6 +1167,21 @@ i2s_slv0: i2s@6051000 {
+ 		 * does not claim it: a pretimeout structurally fixed at
+ 		 * timeout/2 is not something the watchdog core can express.
+ 		 */
++		/*
++		 * The public EIP-130 engine. Its resets are not listed: the
++		 * engine runs firmware the boot chain loads, and a reset drops
++		 * it.
++		 */
++		crypto@4900000 {
++			compatible = "axera,ax630c-eip130";
++			reg = <0x0 0x04900000 0x0 0x40000>;
++			interrupts = <GIC_SPI 110 IRQ_TYPE_LEVEL_HIGH>;
++			clocks = <&periph_clk AX630C_PCLK_CE_EB>,
++				 <&periph_clk AX630C_ACLK_CE_EB>,
++				 <&periph_clk AX630C_CLK_CE_CNT_EB>;
++			clock-names = "pclk", "core", "cnt";
++		};
++
+ 		wdt0: watchdog@4840000 {
+ 			compatible = AX630C_WDT_COMPAT;
+ 			reg = <0x0 0x4840000 0x0 0x400>;

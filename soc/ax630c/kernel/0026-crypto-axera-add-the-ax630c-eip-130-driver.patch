@@ -1,0 +1,707 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] crypto: axera: add the AX630C EIP-130 driver
+
+AES ECB/CBC/CTR through mailbox 2 of the public EIP-130 engine, and its
+TRNG as a hwrng. The AX630C's Cortex-A53 cores have no ARMv8 crypto
+extensions.
+
+The algorithms register at priority 100, below the NEON implementations,
+and are reached by driver name. Each token costs about 9 us: through
+the skcipher API a 16-byte AES-128-CTR request took 11 us and a 4 KiB
+one 44 us, against 0.8 us and 61 us for ctr-aes-neonbs. The engine pays
+off only for large requests.
+
+The bounce buffers are cached memory with streaming mappings. With
+coherent (uncached) buffers, reading the result back took 42 us of a
+4 KiB request.
+
+Based on drivers/crypto/axera/axera-eip130.c of the OneKVM AX620E kernel
+(GPL-2.0-only), with these differences:
+
+- the engine is never reset. A reset drops the firmware the boot chain
+  loaded (the module status loses its accepted bit), and the firmware is
+  not redistributable, so the driver does not load it either. Probe
+  requires the firmware to be accepted and fails with -ENODEV otherwise.
+- a request that times out disables the engine until the next boot. The
+  DMA buffers are never freed, since a stuck DMA might still write to
+  them; the driver is built in and its bind attributes are suppressed.
+- no character device, fault injection or recovery attribute.
+- shutdown unlinks mailbox 2 for the next kernel.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ drivers/crypto/Kconfig              |   1 +
+ drivers/crypto/Makefile             |   1 +
+ drivers/crypto/axera/Kconfig        |  13 +
+ drivers/crypto/axera/Makefile       |   2 +
+ drivers/crypto/axera/axera-eip130.c | 608 ++++++++++++++++++++++++++++
+ 5 files changed, 625 insertions(+)
+ create mode 100644 drivers/crypto/axera/Kconfig
+ create mode 100644 drivers/crypto/axera/Makefile
+ create mode 100644 drivers/crypto/axera/axera-eip130.c
+
+diff --git a/drivers/crypto/Kconfig b/drivers/crypto/Kconfig
+index 0189dfdcb..8da079a0a 100644
+--- a/drivers/crypto/Kconfig
++++ b/drivers/crypto/Kconfig
+@@ -12,6 +12,7 @@ menuconfig CRYPTO_HW
+ if CRYPTO_HW
+ 
+ source "drivers/crypto/allwinner/Kconfig"
++source "drivers/crypto/axera/Kconfig"
+ 
+ config CRYPTO_DEV_PADLOCK
+ 	tristate "Support for VIA PadLock ACE"
+diff --git a/drivers/crypto/Makefile b/drivers/crypto/Makefile
+index 2c33b83f3..640b3ce61 100644
+--- a/drivers/crypto/Makefile
++++ b/drivers/crypto/Makefile
+@@ -1,6 +1,7 @@
+ # SPDX-License-Identifier: GPL-2.0
+ obj-$(CONFIG_CRYPTO_DEV_ALLWINNER) += allwinner/
+ obj-$(CONFIG_CRYPTO_DEV_ASPEED) += aspeed/
++obj-$(CONFIG_CRYPTO_DEV_AXERA_EIP130) += axera/
+ obj-$(CONFIG_CRYPTO_DEV_ATMEL_AES) += atmel-aes.o
+ obj-$(CONFIG_CRYPTO_DEV_ATMEL_SHA) += atmel-sha.o
+ obj-$(CONFIG_CRYPTO_DEV_ATMEL_TDES) += atmel-tdes.o
+diff --git a/drivers/crypto/axera/Kconfig b/drivers/crypto/axera/Kconfig
+new file mode 100644
+index 000000000..a3956f0e8
+--- /dev/null
++++ b/drivers/crypto/axera/Kconfig
+@@ -0,0 +1,13 @@
++# SPDX-License-Identifier: GPL-2.0-only
++config CRYPTO_DEV_AXERA_EIP130
++	tristate "Axera AX630C EIP-130 AES engine and TRNG"
++	depends on ARCH_AXERA || COMPILE_TEST
++	depends on OF && HAS_DMA
++	select CRYPTO_ENGINE
++	select CRYPTO_SKCIPHER
++	help
++	  AES ECB/CBC/CTR through the public EIP-130 mailbox engine of the
++	  Axera AX630C, and its TRNG as a hardware random number generator
++	  when HW_RANDOM is enabled. The engine firmware must already be
++	  loaded and accepted by the boot chain; the driver never resets the
++	  engine, since a reset drops the firmware.
+diff --git a/drivers/crypto/axera/Makefile b/drivers/crypto/axera/Makefile
+new file mode 100644
+index 000000000..c43479755
+--- /dev/null
++++ b/drivers/crypto/axera/Makefile
+@@ -0,0 +1,2 @@
++# SPDX-License-Identifier: GPL-2.0-only
++obj-$(CONFIG_CRYPTO_DEV_AXERA_EIP130) += axera-eip130.o
+diff --git a/drivers/crypto/axera/axera-eip130.c b/drivers/crypto/axera/axera-eip130.c
+new file mode 100644
+index 000000000..7d4e00d95
+--- /dev/null
++++ b/drivers/crypto/axera/axera-eip130.c
+@@ -0,0 +1,608 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Axera AX630C public EIP-130 engine: AES ECB/CBC/CTR and the TRNG.
++ *
++ * Based on drivers/crypto/axera/axera-eip130.c of the OneKVM AX620E kernel
++ * (GPL-2.0-only), which takes its token layout from the Axera SDK cipher
++ * driver.
++ *
++ * The engine runs firmware that an earlier boot stage loads and the engine
++ * accepts before Linux starts. Resetting the engine drops that firmware,
++ * and this driver does not carry it, so it never resets the engine: it
++ * enables the clocks, checks that the firmware is accepted, links mailbox 2
++ * and uses it. A request that times out leaves the engine poisoned until the
++ * next boot; its DMA buffers are never freed, since a stuck DMA might still
++ * write to them.
++ *
++ * One crypto_engine serializes mailbox 2 and two persistent DMA buffers.
++ * All caller memory is copied before submission. The buffers are cached
++ * memory with streaming mappings: the CPU reads uncached memory at about
++ * 100 MB/s, which took more time than the engine itself. The TRNG shares the
++ * mailbox, the lock and the output buffer with AES.
++ */
++#include <crypto/aes.h>
++#include <crypto/engine.h>
++#include <crypto/internal/skcipher.h>
++#include <crypto/scatterwalk.h>
++#include <linux/clk.h>
++#include <linux/completion.h>
++#include <linux/dma-mapping.h>
++#include <linux/hw_random.h>
++#include <linux/interrupt.h>
++#include <linux/io.h>
++#include <linux/iopoll.h>
++#include <linux/mod_devicetable.h>
++#include <linux/module.h>
++#include <linux/mutex.h>
++#include <linux/platform_device.h>
++#include <linux/sizes.h>
++#include <linux/slab.h>
++#include <linux/unaligned.h>
++
++#define TOKEN_WORDS	64
++#define BUFFER_SIZE	SZ_64K
++#define MAILBOX		0x400	/* mailbox 2 */
++#define MBOX_CTRL	0x3f00
++#define MBOX_INPUT	BIT(4)
++#define MBOX_OUTPUT	BIT(5)
++#define MBOX_LINK	BIT(6)
++#define MBOX_UNLINK	BIT(7)
++#define MBOX_LOCKOUT	0x3f10
++#define AIC_POL		0x3e00
++#define AIC_TYPE	0x3e04
++#define AIC_ENABLE	0x3e08
++#define AIC_RAW		0x3e0c
++#define AIC_ACK		0x3e10
++#define IRQ_DONE	BIT(3)
++#define MODULE_STATUS	0x3fe0
++#define FW_BUSY		BIT(8)
++#define FW_CRC_OK	BIT(9)
++#define FW_CHECKED	BIT(22)
++#define FW_ACCEPTED	BIT(23)
++#define FATAL_ERROR	BIT(31)
++#define OFFICER_ID	0x4f5a3647	/* public crypto officer identity */
++#define CIPHER_OPCODE	(1U << 24)
++#define TRNG_OPCODE	(4U << 24)
++#define TRNG_CONFIGURE	(1U << 28)
++#define TRNG_MAX	SZ_4K
++
++enum ax_mode { AX_ECB, AX_CBC, AX_CTR };
++
++struct ax_dev {
++	struct device *dev;
++	void __iomem *regs;
++	struct clk_bulk_data clocks[3];
++	struct crypto_engine *engine;
++	struct hwrng rng;
++	struct completion done;
++	struct mutex lock;		/* mailbox, buffers, sequence */
++	int irq;
++	u16 sequence;
++	bool poisoned;
++	bool rng_configured;
++	bool rng_registered;
++	u32 result_status;
++	u8 *input, *output;
++	dma_addr_t input_dma, output_dma;
++};
++
++struct ax_ctx {
++	struct ax_dev *dev;
++	u8 key[AES_MAX_KEY_SIZE];
++	u32 keylen;
++	enum ax_mode mode;
++};
++
++struct ax_req {
++	bool encrypt;
++};
++
++struct ax_alg {
++	struct skcipher_engine_alg alg;
++	struct ax_dev *dev;
++	enum ax_mode mode;
++};
++
++static void ax_write_words(struct ax_dev *ce, u32 offset, const u32 *words,
++			   size_t count)
++{
++	size_t i;
++
++	/* The non-relaxed doorbell write that follows orders the token. */
++	for (i = 0; i < count; i++)
++		writel_relaxed(words[i], ce->regs + offset + i * sizeof(u32));
++}
++
++static irqreturn_t ax_irq(int irq, void *data)
++{
++	struct ax_dev *ce = data;
++
++	if (!(readl(ce->regs + AIC_RAW) & IRQ_DONE))
++		return IRQ_NONE;
++	writel(IRQ_DONE, ce->regs + AIC_ACK);
++	if (!(readl(ce->regs + MBOX_CTRL) & MBOX_OUTPUT))
++		return IRQ_HANDLED;
++	/* Data comes back by DMA; word 0 has the status and sequence number. */
++	ce->result_status = readl_relaxed(ce->regs + MAILBOX);
++	writel(MBOX_OUTPUT, ce->regs + MBOX_CTRL);
++	complete(&ce->done);
++	return IRQ_HANDLED;
++}
++
++/* Called with ce->lock held. */
++static int ax_exchange(struct ax_dev *ce, u32 token[TOKEN_WORDS])
++{
++	u32 status;
++	u16 seq;
++
++	if (ce->poisoned)
++		return -EIO;
++	if (readl(ce->regs + MBOX_CTRL) & (MBOX_INPUT | MBOX_OUTPUT)) {
++		dev_err(ce->dev, "mailbox busy before submit\n");
++		goto poison;
++	}
++	reinit_completion(&ce->done);
++	seq = ++ce->sequence;
++	token[0] |= seq;
++	token[1] = OFFICER_ID;
++	/* The buffers' cache maintenance completes before the doorbell. */
++	dma_wmb();
++	ax_write_words(ce, MAILBOX, token, TOKEN_WORDS);
++	writel(MBOX_INPUT, ce->regs + MBOX_CTRL);
++	if (!wait_for_completion_timeout(&ce->done, msecs_to_jiffies(100))) {
++		dev_err(ce->dev, "no result: mailbox %08x irq %08x module %08x\n",
++			readl(ce->regs + MBOX_CTRL), readl(ce->regs + AIC_RAW),
++			readl(ce->regs + MODULE_STATUS));
++		goto poison;
++	}
++	dma_rmb();
++	status = ce->result_status;
++	ce->result_status = 0;
++	if ((status & 0xffff) != seq) {
++		dev_err(ce->dev, "result for token %u, expected %u\n",
++			status & 0xffff, seq);
++		goto poison;
++	}
++	if (status & FATAL_ERROR) {
++		dev_err_ratelimited(ce->dev, "token rejected: %08x\n",
++				    status & ~0xffff);
++		return -EIO;
++	}
++	return 0;
++poison:
++	/* No reset is possible without losing the firmware: stop using the
++	 * engine and its buffers until the next boot. */
++	WRITE_ONCE(ce->poisoned, true);
++	writel(0, ce->regs + AIC_ENABLE);
++	dev_err(ce->dev, "engine disabled until reboot\n");
++	return -EIO;
++}
++
++static void ax_add_counter(u8 iv[AES_BLOCK_SIZE], u32 blocks)
++{
++	u64 sum;
++	int i;
++
++	for (i = 12; i >= 0; i -= 4) {
++		sum = (u64)get_unaligned_be32(iv + i) + blocks;
++		put_unaligned_be32((u32)sum, iv + i);
++		blocks = sum >> 32;
++	}
++}
++
++static int ax_do_cipher(struct crypto_engine *engine, void *areq)
++{
++	struct skcipher_request *req = skcipher_request_cast(areq);
++	struct ax_ctx *ctx = crypto_skcipher_ctx(crypto_skcipher_reqtfm(req));
++	struct ax_req *rctx = skcipher_request_ctx(req);
++	struct ax_dev *ce = ctx->dev;
++	u32 token[TOKEN_WORDS];
++	u8 iv[AES_BLOCK_SIZE], next_iv[AES_BLOCK_SIZE];
++	unsigned int offset = 0, length, padded, dirty = 0, i;
++	int err = 0;
++
++	mutex_lock(&ce->lock);
++	if (ce->poisoned) {
++		err = -EIO;
++		goto finish;
++	}
++	if (ctx->mode != AX_ECB)
++		memcpy(iv, req->iv, sizeof(iv));
++	while (offset < req->cryptlen) {
++		length = min_t(unsigned int, req->cryptlen - offset, BUFFER_SIZE);
++		/* The hardware increments only the low 32 counter bits. */
++		if (ctx->mode == AX_CTR) {
++			u64 blocks = (1ULL << 32) - get_unaligned_be32(iv + 12);
++
++			length = min_t(u64, length, blocks * AES_BLOCK_SIZE);
++		}
++		padded = ALIGN(length, AES_BLOCK_SIZE);
++		dirty = max(dirty, padded);
++		memset(ce->input + length, 0, padded - length);
++		scatterwalk_map_and_copy(ce->input, req->src, offset, length, 0);
++		dma_sync_single_for_device(ce->dev, ce->input_dma, padded,
++					   DMA_TO_DEVICE);
++		dma_sync_single_for_device(ce->dev, ce->output_dma, padded,
++					   DMA_FROM_DEVICE);
++		if (ctx->mode == AX_CBC && !rctx->encrypt)
++			memcpy(next_iv, ce->input + length - AES_BLOCK_SIZE,
++			       AES_BLOCK_SIZE);
++		memset(token, 0, sizeof(token));
++		token[0] = CIPHER_OPCODE;
++		token[2] = padded;
++		token[3] = lower_32_bits(ce->input_dma);
++		token[4] = upper_32_bits(ce->input_dma);
++		token[5] = padded;
++		token[6] = lower_32_bits(ce->output_dma);
++		token[7] = upper_32_bits(ce->output_dma);
++		token[8] = padded;
++		token[11] = (ctx->mode << 4) | ((ctx->keylen / 8 - 1) << 16);
++		if (rctx->encrypt || ctx->mode == AX_CTR)
++			token[11] |= BIT(15);
++		for (i = 0; i < ctx->keylen / 4; i++)
++			token[17 + i] = get_unaligned_le32(ctx->key + i * 4);
++		if (ctx->mode != AX_ECB)
++			for (i = 0; i < AES_BLOCK_SIZE / 4; i++)
++				token[13 + i] = get_unaligned_le32(iv + i * 4);
++		err = ax_exchange(ce, token);
++		if (err)
++			break;
++		dma_sync_single_for_cpu(ce->dev, ce->output_dma, padded,
++					DMA_FROM_DEVICE);
++		scatterwalk_map_and_copy(ce->output, req->dst, offset, length, 1);
++		if (ctx->mode == AX_CTR)
++			ax_add_counter(iv, padded / AES_BLOCK_SIZE);
++		else if (ctx->mode == AX_CBC)
++			memcpy(iv, rctx->encrypt ?
++			       ce->output + length - AES_BLOCK_SIZE : next_iv,
++			       AES_BLOCK_SIZE);
++		offset += length;
++	}
++	if (!err && ctx->mode != AX_ECB)
++		memcpy(req->iv, iv, AES_BLOCK_SIZE);
++	memzero_explicit(token, sizeof(token));
++	memzero_explicit(iv, sizeof(iv));
++	memzero_explicit(next_iv, sizeof(next_iv));
++	/* A poisoned engine may still DMA into the buffers: leave them. */
++	if (!ce->poisoned) {
++		memzero_explicit(ce->input, dirty);
++		memzero_explicit(ce->output, dirty);
++	}
++finish:
++	mutex_unlock(&ce->lock);
++	local_bh_disable();
++	crypto_finalize_skcipher_request(engine, req, err);
++	local_bh_enable();
++	return 0;
++}
++
++static int ax_setkey(struct crypto_skcipher *tfm, const u8 *key,
++		     unsigned int len)
++{
++	struct ax_ctx *ctx = crypto_skcipher_ctx(tfm);
++
++	if (len != AES_KEYSIZE_128 && len != AES_KEYSIZE_192 &&
++	    len != AES_KEYSIZE_256)
++		return -EINVAL;
++	memzero_explicit(ctx->key, sizeof(ctx->key));
++	memcpy(ctx->key, key, len);
++	ctx->keylen = len;
++	return 0;
++}
++
++static int ax_cipher_init(struct crypto_skcipher *tfm)
++{
++	struct ax_ctx *ctx = crypto_skcipher_ctx(tfm);
++	struct ax_alg *alg = container_of(crypto_skcipher_alg(tfm),
++					  struct ax_alg, alg.base);
++
++	ctx->dev = alg->dev;
++	ctx->mode = alg->mode;
++	crypto_skcipher_set_reqsize(tfm, sizeof(struct ax_req));
++	return 0;
++}
++
++static void ax_cipher_exit(struct crypto_skcipher *tfm)
++{
++	memzero_explicit(crypto_skcipher_ctx(tfm), sizeof(struct ax_ctx));
++}
++
++static int ax_enqueue(struct skcipher_request *req, bool encrypt)
++{
++	struct ax_ctx *ctx = crypto_skcipher_ctx(crypto_skcipher_reqtfm(req));
++	struct ax_req *rctx = skcipher_request_ctx(req);
++
++	if (!ctx->keylen)
++		return -ENOKEY;
++	if (READ_ONCE(ctx->dev->poisoned))
++		return -EIO;
++	if (ctx->mode != AX_CTR && req->cryptlen % AES_BLOCK_SIZE)
++		return -EINVAL;
++	if (!req->cryptlen)
++		return 0;
++	rctx->encrypt = encrypt;
++	return crypto_transfer_skcipher_request_to_engine(ctx->dev->engine, req);
++}
++
++static int ax_encrypt(struct skcipher_request *req)
++{
++	return ax_enqueue(req, true);
++}
++
++static int ax_decrypt(struct skcipher_request *req)
++{
++	return ax_enqueue(req, false);
++}
++
++#define AX_ALG(_mode, _name, _block, _iv) { \
++	.mode = _mode, .alg = { .base = { \
++		.base = { .cra_name = _name "(aes)", \
++			.cra_driver_name = "axera-eip130-" _name, \
++			.cra_priority = 100, .cra_flags = CRYPTO_ALG_ASYNC, \
++			.cra_blocksize = _block, \
++			.cra_ctxsize = sizeof(struct ax_ctx), \
++			.cra_module = THIS_MODULE }, \
++		.min_keysize = AES_MIN_KEY_SIZE, \
++		.max_keysize = AES_MAX_KEY_SIZE, \
++		.ivsize = _iv, .chunksize = AES_BLOCK_SIZE, \
++		.setkey = ax_setkey, .encrypt = ax_encrypt, \
++		.decrypt = ax_decrypt, \
++		.init = ax_cipher_init, .exit = ax_cipher_exit }, \
++		.op.do_one_request = ax_do_cipher } }
++
++static struct ax_alg ax_algs[] = {
++	AX_ALG(AX_ECB, "ecb", AES_BLOCK_SIZE, 0),
++	AX_ALG(AX_CBC, "cbc", AES_BLOCK_SIZE, AES_BLOCK_SIZE),
++	AX_ALG(AX_CTR, "ctr", 1, AES_BLOCK_SIZE),
++};
++
++/*
++ * TRNG: reseed, one sample cycle, divider 0, 8 noise blocks, no automatic
++ * reseed, as the Axera SDK driver configures it. Called with ce->lock held.
++ */
++static int ax_rng_configure(struct ax_dev *ce)
++{
++	u32 token[TOKEN_WORDS] = {};
++	int err;
++
++	if (ce->rng_configured)
++		return 0;
++	token[0] = TRNG_OPCODE | TRNG_CONFIGURE;
++	token[2] = BIT(1) | BIT(0);
++	token[3] = (1U << 16) | 8;
++	err = ax_exchange(ce, token);
++	if (!err)
++		ce->rng_configured = true;
++	return err;
++}
++
++static int ax_rng_read(struct hwrng *rng, void *data, size_t max, bool wait)
++{
++	struct ax_dev *ce = container_of(rng, struct ax_dev, rng);
++	size_t size = min_t(size_t, max, TRNG_MAX);
++	u32 token[TOKEN_WORDS] = {};
++	int err;
++
++	/* hwrng passes a multiple of 4 bytes, at least 32. */
++	if (wait)
++		mutex_lock(&ce->lock);
++	else if (!mutex_trylock(&ce->lock))
++		return 0;
++	if (ce->poisoned) {
++		err = -EIO;
++		goto out;
++	}
++	err = ax_rng_configure(ce);
++	if (err)
++		goto out;
++	token[0] = TRNG_OPCODE;
++	token[2] = size;
++	token[3] = lower_32_bits(ce->output_dma);
++	token[4] = upper_32_bits(ce->output_dma);
++	dma_sync_single_for_device(ce->dev, ce->output_dma, size,
++				   DMA_FROM_DEVICE);
++	err = ax_exchange(ce, token);
++	if (!err) {
++		dma_sync_single_for_cpu(ce->dev, ce->output_dma, size,
++					DMA_FROM_DEVICE);
++		memcpy(data, ce->output, size);
++		memzero_explicit(ce->output, size);
++		err = size;
++	}
++out:
++	mutex_unlock(&ce->lock);
++	return err;
++}
++
++static int ax_link(struct ax_dev *ce)
++{
++	u32 status;
++	int err;
++
++	err = readl_poll_timeout(ce->regs + MODULE_STATUS, status,
++				 !(status & FW_BUSY), 10, 100000);
++	if (err)
++		return err;
++	if ((status & (FW_CRC_OK | FW_CHECKED | FW_ACCEPTED | FATAL_ERROR)) !=
++	    (FW_CRC_OK | FW_CHECKED | FW_ACCEPTED)) {
++		dev_err(ce->dev, "no accepted firmware (status %08x)\n", status);
++		return -ENODEV;
++	}
++	writel(MBOX_LINK, ce->regs + MBOX_CTRL);
++	if (!(readl(ce->regs + MBOX_CTRL) & MBOX_LINK))
++		return -EIO;
++	/* Drop a result the boot loader left unread. */
++	if (readl(ce->regs + MBOX_CTRL) & MBOX_OUTPUT)
++		writel(MBOX_OUTPUT, ce->regs + MBOX_CTRL);
++	writel(0, ce->regs + MBOX_LOCKOUT);
++	writel(0x1ff, ce->regs + AIC_POL);
++	writel(0, ce->regs + AIC_TYPE);
++	writel(IRQ_DONE, ce->regs + AIC_ACK);
++	writel(IRQ_DONE, ce->regs + AIC_ENABLE);
++	return 0;
++}
++
++static void ax_unlink(struct ax_dev *ce)
++{
++	writel(0, ce->regs + AIC_ENABLE);
++	readl(ce->regs + AIC_ENABLE);
++	synchronize_irq(ce->irq);
++	if (!ce->poisoned)
++		writel(MBOX_UNLINK, ce->regs + MBOX_CTRL);
++}
++
++static void ax_disable_clocks(void *data)
++{
++	struct ax_dev *ce = data;
++
++	clk_bulk_disable_unprepare(ARRAY_SIZE(ce->clocks), ce->clocks);
++}
++
++static int ax_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct ax_dev *ce;
++	unsigned int i;
++	int err;
++
++	ce = devm_kzalloc(dev, sizeof(*ce), GFP_KERNEL);
++	if (!ce)
++		return -ENOMEM;
++	ce->dev = dev;
++	ce->regs = devm_platform_ioremap_resource(pdev, 0);
++	if (IS_ERR(ce->regs))
++		return PTR_ERR(ce->regs);
++	ce->irq = platform_get_irq(pdev, 0);
++	if (ce->irq < 0)
++		return ce->irq;
++	ce->clocks[0].id = "pclk";
++	ce->clocks[1].id = "core";
++	ce->clocks[2].id = "cnt";
++	err = devm_clk_bulk_get(dev, ARRAY_SIZE(ce->clocks), ce->clocks);
++	if (err)
++		return dev_err_probe(dev, err, "clocks\n");
++	err = dma_set_mask_and_coherent(dev, DMA_BIT_MASK(32));
++	if (err)
++		return err;
++	/* Never freed or unmapped: a poisoned engine may still write to them. */
++	ce->input = kzalloc(BUFFER_SIZE, GFP_KERNEL);
++	ce->output = kzalloc(BUFFER_SIZE, GFP_KERNEL);
++	if (!ce->input || !ce->output)
++		return -ENOMEM;
++	ce->input_dma = dma_map_single(dev, ce->input, BUFFER_SIZE,
++				       DMA_TO_DEVICE);
++	if (dma_mapping_error(dev, ce->input_dma))
++		return -ENOMEM;
++	ce->output_dma = dma_map_single(dev, ce->output, BUFFER_SIZE,
++					DMA_FROM_DEVICE);
++	if (dma_mapping_error(dev, ce->output_dma))
++		return -ENOMEM;
++	init_completion(&ce->done);
++	mutex_init(&ce->lock);
++
++	/* Clocks before the first register access: a gated engine hangs the
++	 * bus. The resets are left alone: a reset drops the firmware. */
++	err = clk_bulk_prepare_enable(ARRAY_SIZE(ce->clocks), ce->clocks);
++	if (err)
++		return err;
++	err = devm_add_action_or_reset(dev, ax_disable_clocks, ce);
++	if (err)
++		return err;
++	writel(0, ce->regs + AIC_ENABLE);
++	err = devm_request_irq(dev, ce->irq, ax_irq, 0, dev_name(dev), ce);
++	if (err)
++		return err;
++	err = ax_link(ce);
++	if (err)
++		return dev_err_probe(dev, err, "EIP-130 firmware\n");
++
++	ce->engine = crypto_engine_alloc_init(dev, false);
++	if (!ce->engine) {
++		err = -ENOMEM;
++		goto unlink;
++	}
++	err = crypto_engine_start(ce->engine);
++	if (err)
++		goto engine;
++	platform_set_drvdata(pdev, ce);
++	for (i = 0; i < ARRAY_SIZE(ax_algs); i++) {
++		ax_algs[i].dev = ce;
++		err = crypto_engine_register_skcipher(&ax_algs[i].alg);
++		if (err)
++			goto unregister;
++	}
++
++	/* The TRNG is optional: AES keeps working without it. */
++	mutex_lock(&ce->lock);
++	err = ax_rng_configure(ce);
++	mutex_unlock(&ce->lock);
++	if (!err) {
++		ce->rng = (struct hwrng) { .name = "axera-eip130",
++					   .read = ax_rng_read };
++		err = hwrng_register(&ce->rng);
++		ce->rng_registered = !err;
++	}
++	if (err)
++		dev_warn(dev, "TRNG unavailable (%d)\n", err);
++	dev_info(dev, "EIP-130 AES ECB/CBC/CTR%s\n",
++		 ce->rng_registered ? ", TRNG" : "");
++	return 0;
++
++unregister:
++	while (i--)
++		crypto_engine_unregister_skcipher(&ax_algs[i].alg);
++	crypto_engine_stop(ce->engine);
++engine:
++	crypto_engine_exit(ce->engine);
++unlink:
++	ax_unlink(ce);
++	return dev_err_probe(dev, err, "EIP-130 initialization\n");
++}
++
++static void ax_remove(struct platform_device *pdev)
++{
++	struct ax_dev *ce = platform_get_drvdata(pdev);
++	unsigned int i;
++
++	if (ce->rng_registered)
++		hwrng_unregister(&ce->rng);
++	for (i = 0; i < ARRAY_SIZE(ax_algs); i++)
++		crypto_engine_unregister_skcipher(&ax_algs[i].alg);
++	crypto_engine_stop(ce->engine);
++	crypto_engine_exit(ce->engine);
++	mutex_lock(&ce->lock);
++	ax_unlink(ce);
++	mutex_unlock(&ce->lock);
++}
++
++static void ax_shutdown(struct platform_device *pdev)
++{
++	struct ax_dev *ce = platform_get_drvdata(pdev);
++
++	/* Hand the mailbox back for the next kernel; no new tokens after. */
++	mutex_lock(&ce->lock);
++	ax_unlink(ce);
++	WRITE_ONCE(ce->poisoned, true);
++	mutex_unlock(&ce->lock);
++}
++
++static const struct of_device_id ax_of_match[] = {
++	{ .compatible = "axera,ax630c-eip130" },
++	{}
++};
++MODULE_DEVICE_TABLE(of, ax_of_match);
++
++static struct platform_driver ax_driver = {
++	.probe = ax_probe,
++	.remove = ax_remove,
++	.shutdown = ax_shutdown,
++	.driver = {
++		.name = "axera-eip130",
++		.of_match_table = ax_of_match,
++		.suppress_bind_attrs = true,
++	},
++};
++module_platform_driver(ax_driver);
++
++MODULE_LICENSE("GPL");
++MODULE_DESCRIPTION("Axera AX630C EIP-130 AES and TRNG");

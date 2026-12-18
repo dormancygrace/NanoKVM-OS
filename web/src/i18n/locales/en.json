@@ -1037,7 +1037,6 @@
     "flowControlHard": "Hard",
     "dataBits": "Data bits",
     "stopBits": "Stop bits",
-    "confirm": "OK",
     "cancel": "Cancel",
     "reconnecting": "Connection lost; the shell keeps running. Reconnecting… Press Enter to retry now.",
     "takenOver": "This session was opened in another tab. Press Enter to take it back.",
@@ -1148,7 +1147,6 @@
         "saved": "Index refresh schedule saved",
         "failed": "Could not load or save the index refresh schedule"
       },
-      "title": "Software",
       "packages": "Packages",
       "description": "Manage packages from the configured Alpine repositories. Package changes use the same APK database and services as SSH.",
       "refresh": "Refresh indexes",
@@ -1806,7 +1804,6 @@
       "confirmDisableDescription": "The computer loses the NanoKVM keyboard, mouse, storage, audio and USB network until USB is turned on again here. Internet sharing over USB stops too. RustDesk loses keyboard and mouse control.",
       "off": "Off",
       "title": "USB composition",
-      "gadget": "USB Gadget",
       "menu": "USB",
       "modeMenu": "Mode",
       "role": {
@@ -3617,8 +3614,7 @@
     "password": "Password",
     "code": "Authenticator or recovery code",
     "confirm": "Confirm",
-    "failed": "The password could not be confirmed.",
-    "declined": "The terminal needs your password. Reload the page to try again."
+    "failed": "The password could not be confirmed."
   },
   "media": {
     "title": "Virtual media",

@@ -62,6 +62,7 @@ export const OfflineUpdate = ({
         open={!!file}
         title={t('settings.updates.offline.install')}
         okText={t('settings.updates.apk.install')}
+        cancelText={t('download.cancel')}
         okButtonProps={{ disabled: disabled || !validSize }}
         confirmLoading={uploading}
         cancelButtonProps={{ disabled: uploading }}

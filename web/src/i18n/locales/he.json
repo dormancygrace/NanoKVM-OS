@@ -76,7 +76,6 @@
       "indexSchedule": {
         "save": "שמירה"
       },
-      "title": "תוכנה",
       "packages": "חבילות",
       "available": "חבילות זמינות",
       "updatesTab": "עדכונים",
@@ -86,10 +85,23 @@
       "remove": "הסרה"
     },
     "updates": {
+      "offline": {
+        "install": "התקנת עדכון מקובץ",
+        "invalidSize": "יש לבחור ארכיון לעדכון לא מקוון של NanoKVM OS ‏(.tar) בגודל שבין בייט אחד ל־256 MiB."
+      },
       "apk": {
+        "check": "בדיקת עדכונים",
+        "install": "התקנת עדכונים",
+        "confirm": "להתקין את עדכוני החבילות האלה? הווידאו והשליטה עלולים להתנתק לזמן קצר.",
         "log": "יומן עדכונים"
       },
       "title": "עדכונים",
+      "components": {
+        "names": {
+          "app": "יישום",
+          "kernel": "ליבה"
+        }
+      },
       "status": {
         "checking": "בודק עדכונים…",
         "installing": "מתקין עדכונים…",
@@ -146,6 +158,23 @@
       "device": "לכולם במכשיר זה",
       "deviceDesc": "נשמר במכשיר ומוצג לכל מי שפותח אותו.",
       "saved": "נשמר",
+      "language": "שפה",
+      "startPage": {
+        "auto": "אוטומטי",
+        "autoDescription": "אוטומטי: המסוף המרוחק נפתח כשהלכידה מופעלת, ודף הסקירה נפתח כשהיא כבויה.",
+        "title": "דף פתיחה",
+        "description": "בחירה אם לפתוח את סקירת המכשיר או את המסוף המרוחק מיד לאחר הכניסה.",
+        "overview": "סקירה כללית",
+        "screen": "מסוף מרוחק",
+        "failed": "לא ניתן היה לשמור את דף הפתיחה."
+      },
+      "theme": "ערכת נושא",
+      "themeDesc": "צבעי הממשק. האפשרות „מערכת” משתמשת בערכת הנושא של מכשיר זה. התמונה מהמחשב המרוחק אינה משתנה.",
+      "themeDark": "כהה",
+      "themeLight": "בהירה",
+      "themeSystem": "מערכת",
+      "toLight": "ערכת נושא בהירה",
+      "toDark": "ערכת נושא כהה",
       "menuBar": {
         "hiddenCount": "{{count}} מוסתרים",
         "showAll": "הצג הכול",
@@ -241,6 +270,9 @@
           "title": "תעודה",
           "remove": "הסרה"
         }
+      },
+      "ipv6": {
+        "cancel": "ביטול"
       },
       "ethernet": {
         "disabled": "מושבת",
@@ -350,12 +382,18 @@
     "extensions": {
       "title": "הרחבות"
     },
+    "recovery": {
+      "cancel": "ביטול"
+    },
     "ai": {
       "screenText": {
         "enabled": "זיהוי טקסט",
         "enabledDescription": "כשהאפשרות פעילה, כפתור מעל המסך קורא את הטקסט שעליו, וגם MCP ו-ZeroClaw יכולים לקרוא אותו. כשהיא כבויה, אף אחד מהם לא יכול.",
         "switchFailed": "לא ניתן היה לשמור את ההגדרה"
       }
+    },
+    "schedule": {
+      "cancel": "ביטול"
     },
     "notifications": {
       "title": "התראות",
@@ -518,6 +556,35 @@
         "authError": "ההתחברות כבר אינה פועלת: {{error}}",
         "changed": "השירות, מזהה הלקוח או ה-tenant השתנו במהלך הכניסה. היכנסו שוב."
       }
+    },
+    "events": {
+      "search": "חיפוש",
+      "groups": {
+        "security": "אבטחה",
+        "settings": "הגדרות"
+      }
+    },
+    "files": {
+      "menu": "קבצים",
+      "title": "קבצים בתיקייה /data"
+    },
+    "hostSensors": {
+      "cancel": "ביטול"
+    },
+    "netServices": {
+      "rtsp": {
+        "port": "יציאה",
+        "save": "שמירה",
+        "newPassword": "סיסמה חדשה"
+      },
+      "snmp": {
+        "save": "שמירה"
+      },
+      "ups": {
+        "serialPort": "יציאה",
+        "save": "שמירה",
+        "newPassword": "סיסמה חדשה"
+      }
     }
   },
   "keyboard": {
@@ -545,6 +612,22 @@
     "listen": "האזנה",
     "resume": "חידוש השמע",
     "volume": "עוצמת קול"
+  },
+  "camera": {
+    "title": "מצלמה",
+    "fullscreen": "מסך מלא",
+    "listen": "האזנה",
+    "volume": "עוצמת קול",
+    "codec": "מקודד",
+    "resolution": "רזולוציה",
+    "microphone": "מיקרופון",
+    "controls": "תמונה"
+  },
+  "webcam": {
+    "camera": "מצלמה"
+  },
+  "microphone": {
+    "microphone": "מיקרופון"
   },
   "sessionControl": {
     "viewOnly": "צפייה בלבד",
@@ -590,13 +673,37 @@
     }
   },
   "overview": {
+    "title": "סקירה כללית",
+    "sections": "דפים",
+    "navigation": "דפים ראשיים",
+    "status": "מצב",
+    "search": "חיפוש בהגדרות",
+    "nothingFound": "לא נמצאו תוצאות",
     "host": {
       "title": "מחשב מארח",
       "powerStatus": "מצב הפעלה",
       "poweredOn": "פועל",
       "poweredOff": "כבוי",
       "unknown": "לא ידוע"
-    }
+    },
+    "screen": {
+      "title": "מסוף מרוחק",
+      "open": "פתיחה",
+      "openScreen": "פתיחת המסוף המרוחק",
+      "loading": "התמונה נטענת…",
+      "noSignal": "אין אות וידאו",
+      "unavailable": "אין תמונה כרגע",
+      "stale": "לא ניתן היה לרענן את התמונה וייתכן שהיא אינה עדכנית."
+    },
+    "scenarios": {
+      "streamTitle": "מצלמה ושידור",
+      "rtspOff": "RTSP כבוי. השידור אינו זמין לתוכנות אחרות.",
+      "moreTitle": "אפשר גם להגדיר",
+      "moreHide": "הסתרת ההצעות האלה"
+    },
+    "popOut": "פתיחה בחלון נפרד",
+    "collapse": "כיווץ חלונית הניווט",
+    "expand": "הרחבת חלונית הניווט"
   },
   "dashboard": {
     "title": "לוח בקרה",
@@ -662,6 +769,8 @@
     "cancel": "ביטול"
   },
   "download": {
+    "uploading": "העלאה מתבצעת",
+    "finishing": "מסיים…",
     "cancel": "ביטול"
   },
   "error": {
@@ -669,5 +778,14 @@
   },
   "screenText": {
     "language": "שפה"
+  },
+  "media": {
+    "title": "מדיה וירטואלית",
+    "drives": "כוננים",
+    "addHint": "קובץ דמות שהורד או הועלה מופיע ברשימה של אחד הכוננים למעלה.",
+    "off": "הדיסק הווירטואלי כבוי",
+    "offHint": "המחשב יקבל גישה לכוננים ממכשיר זה לאחר הפעלת הדיסק הווירטואלי בהגדרות USB.",
+    "setup": "הגדרות USB",
+    "notSetUp": "לא מוגדר"
   }
 }

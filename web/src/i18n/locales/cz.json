@@ -7,6 +7,8 @@
     "wifi": "Wi-Fi"
   },
   "auth": {
+    "idleWarning": "Nečinnost: odhlášení za {{time}}",
+    "idleSignedOut": "Odhlášeno z důvodu nečinnosti",
     "placeholderUsername": "Uživatelské jméno",
     "placeholderPassword": "Heslo",
     "placeholderPassword2": "Zadejte heslo znovu",
@@ -114,6 +116,7 @@
       "videoError": "Chyba zobrazení videa",
       "noHdmi": "Nezjištěn žádný HDMI signál",
       "unavailable": "Obraz teď nelze zobrazit",
+      "noHdmiSource": "Kabel HDMI není připojen",
       "mjpeg4k": "MJPEG není k dispozici když je HDMI vstup 3840 × 2160. Použijte H.264 nebo H.265 v Nastavení → Video",
       "needsVideoMemory": "HDMI vstup {{size}} vyžaduje více videopaměti. Aby byl použit aktualizovaný systém, zařízení restartujte.",
       "restart": "Restartovat zařízení",
@@ -136,6 +139,12 @@
     "mjpegFallback": "MJPEG není k dispozici když je HDMI vstup 3840 × 2160, takže je namísto toho zobrazen proud videa."
   },
   "keyboard": {
+    "ctrlAltDel": {
+      "title": "Tlačítko Ctrl+Alt+Del",
+      "send": "Odeslat Ctrl+Alt+Del",
+      "confirmTitle": "Odeslat Ctrl+Alt+Del?",
+      "confirm": "Windows otevře obrazovku zabezpečení. V textové konzoli Linuxu tato zkratka obvykle restartuje počítač."
+    },
     "more": "Možnosti klávesnice",
     "title": "Klávesnice",
     "paste": "Vložit",
@@ -147,12 +156,56 @@
     "clipboardPermissionDenied": "Oprávnění ke schránce odepřeno. Povolte ve vámi používaném prohlížeči přístup do schránky.",
     "clipboardReadError": "Nepodařilo se číst ze schránky",
     "dropdownEnglish": "anglicky",
+    "dropdownEnglishUK": "Angličtina (Spojené království)",
     "dropdownGerman": "německy",
     "dropdownFrench": "francouzsky",
     "dropdownRussian": "rusky",
     "dropdownSpanish": "španělsky",
     "dropdownItalian": "italsky",
     "dropdownJapanese": "japonsky (JIS)",
+    "hostOs": "Operační systém vzdáleného počítače",
+    "hostOsLegacyMac": "Tento prohlížeč používal rozložení pro Mac. Zvolte macOS, aby se použilo pro všechny uživatele připojené k tomuto zařízení NanoKVM.",
+    "mediaKeys": {
+      "title": "Multimediální klávesy a napájení",
+      "tips": "NanoKVM jednou stiskne zvolenou klávesu multimediální klávesnice. Tato karta musí mít ovládání vstupu.",
+      "media": "Přehrávání, hlasitost a jas",
+      "system": "Systémové klávesy",
+      "systemDesc": "Tyto klávesy zpracovává operační systém vzdáleného počítače stejně jako klávesy běžné klávesnice. Klávesa napájení provede nastavenou akci tlačítka napájení. Klávesa probuzení probudí počítač, pokud podporuje probuzení přes USB.",
+      "unavailable": "Momentálně nedostupné. Multimediální a systémové klávesy se přenášejí společně s absolutním ukazatelem. Zapněte Absolutní ukazatel v Nastavení > USB. Režim kompatibility se starším firmwarem tyto klávesy nepodporuje.",
+      "failed": "Klávesu se nepodařilo odeslat",
+      "browser": "Klávesy prohlížeče",
+      "macBrowser": "Zkratky prohlížeče (Chrome)",
+      "locks": "Klávesy zámků",
+      "keys": {
+        "CapsLock": "Caps Lock",
+        "NumLock": "Num Lock",
+        "ScrollLock": "Scroll Lock",
+        "Clear": "Vymazat",
+        "BrowserBack": "Zpět",
+        "BrowserForward": "Vpřed",
+        "BrowserRefresh": "Obnovit stránku",
+        "BrowserStop": "Zastavit načítání",
+        "BrowserHome": "Domovská stránka",
+        "BrowserSearch": "Hledat v prohlížeči",
+        "BrowserFavorites": "Záložky",
+        "MediaTrackPrevious": "Předchozí skladba",
+        "MediaPlayPause": "Přehrát / pozastavit",
+        "MediaStop": "Zastavit přehrávání",
+        "MediaTrackNext": "Další skladba",
+        "AudioVolumeMute": "Ztlumit zvuk",
+        "AudioVolumeDown": "Snížit hlasitost",
+        "AudioVolumeUp": "Zvýšit hlasitost",
+        "BrightnessDown": "Snížit jas",
+        "BrightnessUp": "Zvýšit jas",
+        "Sleep": "Uspat",
+        "WakeUp": "Probudit",
+        "Power": "Napájení"
+      },
+      "power": {
+        "confirmTitle": "Stisknout klávesu napájení?",
+        "confirm": "Operační systém vzdáleného počítače provede akci nastavenou pro tlačítko napájení. Obvykle počítač vypne nebo uspí."
+      }
+    },
     "shortcut": {
       "title": "Zkratky",
       "custom": "Uživatelsky určené",
@@ -189,6 +242,11 @@
         "input": "Stiskněte zkratku…"
       }
     },
+    "pasteLayout": "Rozložení klávesnice počítače",
+    "pasteSpeed": "Rychlost psaní",
+    "pasteSpeedNormal": "Normální rychlost",
+    "pasteSpeedSlow": "Pomalu, pro BIOS",
+    "unsendableKey": "Klávesu {{key}} nelze odeslat: klávesnice v režimu kompatibility se starším firmwarem ji nepodporuje (Nastavení > USB)",
     "sequences": {
       "sent": "Odesláno",
       "send": "Odeslat",
@@ -273,6 +331,12 @@
     "loading": "Načítání…",
     "empty": "Nic nenalezeno",
     "drive": "Jednotka {{number}}",
+    "addDrive": "Přidat jednotku",
+    "addDriveTitle": "Přidat jednotku pro obraz?",
+    "removeDrive": "Odebrat jednotku {{number}}",
+    "removeDriveTitle": "Odebrat jednotku {{number}}?",
+    "driveReconnect": "Připojení USB k počítači se obnoví. Klávesnice, myš, síť USB a připojené obrazy se na chvíli odpojí.",
+    "addDriveHint": "Pokud instalujete systém z obrazu, přidejte potřebné jednotky před zahájením instalace.",
     "mountMode": "Režim připojení",
     "mountFailed": "Připojení se nezdařilo",
     "mountDesc": "V některých systémech je třeba před připojením obrazu vysunout virtuální disk ze vzdáleného hostitele.",
@@ -319,7 +383,11 @@
       "password": "Heslo",
       "credentialsHint": "Ověření HTTP Basic (volitelné)",
       "smbCredentialsHint": "Účet SMB2/3 (uživatelské jméno je povinné; doména je volitelná)",
-      "domain": "Doména (volitelné)"
+      "domain": "Doména (volitelné)",
+      "leaveTitle": "Odpojit obraz od tohoto počítače?",
+      "leaveContent": "Počítač čte tento obraz prostřednictvím stránky, kterou se chystáte opustit. Opuštěním stránky se obraz odpojí a probíhající instalace z něj selže.",
+      "leaveOk": "Odpojit a odejít",
+      "leaveCancel": "Zůstat"
     },
     "cdrom": "CD/DVD",
     "forceEject": "Vynutit vysunutí",
@@ -347,7 +415,10 @@
       "noUplink": "NanoKVM nemá žádné připojení k Internetu, které by mohlo sdílet – netboot.xyz nebude načteno.",
       "inUse": "Je zapnuté zavádění ze sítě. Pokud chcete připojit jiný obraz, je třeba toto vypnout.",
       "failed": "Zavádění ze sítě se nezdařilo. Zkuste to znovu."
-    }
+    },
+    "leftoverDrives": "Počítač ještě vidí dříve přidané jednotky ({{count}}). Nepoužívané jednotky jsou prázdné a zmizí po obnovení připojení USB.",
+    "dropLeftoverDrives": "Odebrat nepoužívané ({{count}})",
+    "dropLeftoverTitle": "Odebrat nepoužívané jednotky?"
   },
   "script": {
     "title": "Skripty",
@@ -388,10 +459,43 @@
     "flowControlHard": "Hardwarové",
     "dataBits": "Datové bity",
     "stopBits": "Stop bity",
-    "confirm": "OK",
     "usbSerial": "USB sériová konzole",
     "invalidParameters": "Neplatné parametry pro sériovou linku.",
-    "disconnected": "Spojení zavřeno. Pro opětovné připojení stiskněte Enter."
+    "disconnected": "Spojení zavřeno. Pro opětovné připojení stiskněte Enter.",
+    "cancel": "Zrušit",
+    "reconnecting": "Spojení bylo přerušeno. Shell běží dál. Probíhá opětovné připojení… Stisknutím Enter to zkusíte hned.",
+    "takenOver": "Tato relace byla otevřena na jiné kartě. Stisknutím Enter ji převezmete zpět.",
+    "sessionClosed": "Relace byla ukončena ze seznamu relací. Stisknutím Enter spustíte nový shell.",
+    "sessionEnded": "Shell skončil. Stisknutím Enter spustíte nový.",
+    "sessionGone": "Tato relace už neběží. Stisknutím Enter spustíte nový shell.",
+    "sessionLimit": "Běží příliš mnoho relací terminálu. Ukončete jednu z nich v nabídce Terminál a stiskněte Enter.",
+    "sessions": "Běžící relace ({{count}} z {{max}})",
+    "sessionAttached": "otevřeno: {{where}}",
+    "sessionDetached": "bez otevřené stránky, konec: {{ends}}",
+    "recheckDeclined": "Terminál vyžaduje vaše heslo. Stisknutím Enter to zkusíte znovu.",
+    "sessionOpen": "Otevřít na nové kartě",
+    "sessionClose": "Ukončit",
+    "sessionCloseConfirm": "Ukončit tento shell a programy, které v něm běží?",
+    "profiles": "Profily sériového portu",
+    "addProfile": "Přidat profil",
+    "editProfile": "Upravit profil",
+    "deleteProfile": "Smazat profil",
+    "saveProfile": "Uložit profil",
+    "profileName": "Název profilu",
+    "profileNameRequired": "Zadejte název profilu.",
+    "profileActions": "Akce s profilem",
+    "noProfiles": "Žádné uložené profily.",
+    "profileStorageError": "Změny profilů se nepodařilo uložit na NanoKVM.",
+    "profileLoadError": "Profily se nepodařilo načíst z NanoKVM.",
+    "connect": "Připojit",
+    "manualConnection": "Ruční připojení",
+    "changePort": "Změnit port",
+    "sessionsShort": "Relace: {{count}}",
+    "choose": "Vyberte, co chcete otevřít",
+    "passwordNeeded": "Terminál vyžaduje vaše heslo.",
+    "passwordRetry": "Zkusit znovu",
+    "noSessions": "Neběží žádný shell.",
+    "sessionsNone": "Relace"
   },
   "wol": {
     "title": "Probouzení po síti (WoL)",
@@ -409,10 +513,19 @@
   "download": {
     "title": "Nástroj pro stahování obrazů",
     "input": "Zadejte URL vzdáleného obrazu",
+    "inputPlaceholder": "https://… nebo magnet:?…",
     "ok": "OK",
     "uploadbox": "Přetáhněte soubor sem nebo kliknutím vyberte",
     "inputfile": "Zadejte soubor s obrazem",
     "NoISO": "Žádné ISO",
+    "imageOrTorrentRequired": "Vyberte obraz ISO nebo IMG nebo soubor .torrent",
+    "torrentTooLarge": "Soubor .torrent je příliš velký",
+    "torrentChoose": "Torrent obsahuje více obrazů. Vyberte, který chcete stáhnout:",
+    "torrentVerifying": "Kontrola uložených částí…",
+    "torrentMetadata": "Načítání metadat torrentu…",
+    "torrentWaiting": "Čeká se na výběr",
+    "torrentPeers": "Účastníci: připojeno {{connected}}, odesílá data {{sending}}",
+    "torrentSeeds": "Seedující: {{count}}",
     "sha256": "SHA-256 (volitelné)",
     "sha256Placeholder": "Zadejte 64znakový kontrolní součet SHA-256",
     "invalidSHA256": "Je třeba, aby SHA-256 byl 64znakový šestnáctkový řetězec",
@@ -441,8 +554,88 @@
   },
   "settings": {
     "netServices": {
+      "rtsp": {
+        "description": "Přenos pro OBS, VLC a další programy, které umí otevřít video podle adresy. K dispozici je obraz vzdálené konzole v jejím kodeku a rozlišení i obraz USB kamery.",
+        "enable": "Přenos RTSP",
+        "enableHint": "Obraz konzole i USB kamery může sledovat každý, kdo má adresu s heslem. RTSP není šifrované. Používejte jej v důvěryhodné síti nebo přes VPN.",
+        "port": "Port",
+        "portHint": "TCP. Obvyklý port RTSP je 554. Zde je výchozí port 8554.",
+        "save": "Uložit",
+        "link": "Adresa",
+        "cameraLink": "USB kamera",
+        "cameraLinkHint": "Video H.264 z USB kamery. Pokud je vodoznak zapnutý, zobrazí se i v přenosu. Bez vodoznaku musí být kamera nastavena na H.264 a připojený program začne přehrávat od příštího klíčového snímku kamery.",
+        "show": "Zobrazit heslo",
+        "hide": "Skrýt heslo",
+        "copy": "Zkopírovat adresu",
+        "copied": "Zkopírováno",
+        "newPassword": "Nové heslo",
+        "newPasswordConfirm": "Programy používající stávající adresu se odpojí.",
+        "streaming": "Probíhá přenos",
+        "waiting": "Nikdo nesleduje"
+      },
+      "notInstalled": "Nenainstalováno: {{name}}",
+      "enabled": "Zapnuto",
+      "running": "Běží",
+      "notRunning": "Neběží",
+      "start": "Spustit",
+      "actionFailed": "Změna se neprovedla. Zkuste to znovu.",
+      "foreign": "Služba používá konfiguraci vytvořenou mimo tuto stránku. Používá ji beze změn a její nastavení se zde nezobrazuje.",
+      "replace": "Nahradit",
+      "replaceConfirm": "Nahradit konfiguraci služby {{name}} novou? Stávající konfigurace se nezachová.",
+      "lldp": {
+        "title": "LLDP",
+        "about": "Oznamuje zařízení NanoKVM přes LLDP přepínači, k němuž je připojené, a zobrazuje sousední zařízení, která se také oznamují.",
+        "cdp": "CDP",
+        "cdpHint": "Naslouchá také oznámením CDP a odpovídá zařízením, která používají pouze CDP.",
+        "neighbors": "Sousední zařízení",
+        "noNeighbors": "Zatím se neohlásilo žádné sousední zařízení. Oznámení obvykle přicházejí každých 30 sekund.",
+        "unnamed": "Nepojmenované zařízení",
+        "port": "port {{port}}"
+      },
+      "snmp": {
+        "title": "SNMP",
+        "about": "Odpovídá monitorovacímu systému na dotazy SNMP v2c pouze pro čtení údajů o NanoKVM (systém, rozhraní, zátěž, paměť a úložiště).",
+        "settings": "Přístup",
+        "settingsHint": "Agent naslouchá na portu UDP 161.",
+        "community": "Komunitní řetězec",
+        "communityHint": "Řetězec pro přístup monitorovacího systému: 8 až 32 písmen, číslic, teček, spojovníků nebo podtržítek. Vygeneruje se při prvním zapnutí služby.",
+        "network": "Povolený zdroj",
+        "networkHint": "Adresa IPv4 nebo síť, ze které lze odesílat dotazy. Pokud pole zůstane prázdné, může se dotazovat kdokoli, kdo zná komunitní řetězec.",
+        "location": "Umístění",
+        "contact": "Kontakt",
+        "save": "Uložit"
+      },
       "ups": {
-        "ambiguousUsb": "Výběru {{id}} odpovídá více zařízení USB. Vyberte jednoznačně identifikovatelné zařízení nebo odpojte duplicitní zařízení."
+        "title": "UPS",
+        "about": "Pomocí Network UPS Tools čte stav UPS připojeného k NanoKVM a předává jej počítačům napájeným z tohoto zdroje. O vypnutí každého počítače rozhoduje jeho vlastní klient NUT.",
+        "usbNotHost": "UPS s připojením USB vyžaduje režim Hostitel: Nastavení > USB > Režim.",
+        "notRunningHint": "Služba neběží. UPS není připojený nebo pro něj není vybraný vhodný ovladač.",
+        "device": "UPS",
+        "connection": "Připojení",
+        "usb": "USB",
+        "serial": "Sériový port",
+        "usbDevice": "Zařízení",
+        "anyUsb": "Libovolný UPS nalezený ovladačem",
+        "ambiguousUsb": "Výběru {{id}} odpovídá více zařízení USB. Vyberte jednoznačně identifikovatelné zařízení nebo odpojte duplicitní zařízení.",
+        "notAttached": "{{id}} (nepřipojeno)",
+        "noUsbDevices": "K portu USB není nic připojeno.",
+        "serialPort": "Port",
+        "serialHint": "Sériový port na kolíkovém konektoru NanoKVM. Nesmí ho používat sériový terminál ani senzory počítače.",
+        "driver": "Ovladač",
+        "driverHint": "Ovladač usbhid-ups funguje s většinou UPS připojených přes USB. Pro ostatní zařízení použijte seznam kompatibility hardwaru NUT.",
+        "driverHintSerial": "Ovladač závisí na protokolu UPS. Podívejte se do seznamu kompatibility hardwaru NUT.",
+        "save": "Uložit",
+        "sharing": "Klienti",
+        "network": "Sdílet v síti",
+        "networkHint": "Počítače v síti čtou stav UPS na portu TCP 3493 (upsmon, secondary).",
+        "address": "UPS",
+        "user": "Uživatel",
+        "password": "Heslo",
+        "newPassword": "Nové heslo",
+        "newPasswordConfirm": "Vygenerovat nové heslo? Klienti se stávajícím heslem ztratí přístup.",
+        "state": "Stav",
+        "noValues": "UPS zatím neodpovídá.",
+        "allValues": "Všechny hodnoty"
       }
     },
     "shutdown": {
@@ -459,6 +652,15 @@
       "serviceDesc": "Umožnit důvěryhodným MCP klientům ovládat klávesnici a myš a pořizovat snímky obrazovky",
       "securityWarning": "Kdokoli s tímto API klíčem může vzdáleného hostitele ovládat a zobrazovat jeho obrazovku. Používejte HTTPS a povolte službu pouze v důvěryhodných sítích.",
       "endpoint": "Koncový bod",
+      "httpEndpoint": "Koncový bod HTTP",
+      "clientSetup": "Nastavení klienta",
+      "selectClient": "Vyberte aplikaci",
+      "copyConfig": "Zkopírovat konfiguraci",
+      "configCopied": "Konfigurace zkopírována",
+      "copyIncludesToken": "Zkopírovaná konfigurace obsahuje celý token.",
+      "plainHttp": "Povolit MCP přes HTTP",
+      "plainHttpDesc": "HTTP přenáší token i komunikaci MCP bez šifrování. Používejte jej pouze v důvěryhodné síti nebo přes VPN.",
+      "plainHttpConfirm": "Povolit MCP přes HTTP?",
       "apiKey": "Klíč k API",
       "regenerateConfirmTitle": "Nechat znovu vytvořit klíč k MCP API?",
       "regenerateConfirmDesc": "Stávající klíč přestane okamžitě fungovat.",
@@ -530,7 +732,17 @@
       "hostnameSave": "Uložit název hostitele",
       "reportIssue": "Nahlásit problém",
       "description": "Nezávislý komunitní firmware pro NanoKVM.",
-      "specialThanksWife": "Mé ženě – za její trpělivost, podporu a za to, že snášela mou nepřítomnost během nejintenzivnější fáze vývoje."
+      "specialThanksWife": "Mé ženě – za její trpělivost, podporu a za to, že snášela mou nepřítomnost během nejintenzivnější fáze vývoje.",
+      "licenses": {
+        "title": "Licence otevřeného softwaru",
+        "description": "NanoKVM OS je svobodný software postavený na práci mnoha otevřených projektů. Zde najdete jeho hlavní součásti, jejich licence a odkazy na zdrojový kód.",
+        "system": "Systém",
+        "server": "Server",
+        "web": "Webové rozhraní",
+        "addons": "Doplňky",
+        "source": "Zdrojový kód",
+        "full": "Úplná licenční oznámení včetně součástí obrazu systému:"
+      }
     },
     "appearance": {
       "title": "Vzhled",
@@ -539,6 +751,22 @@
       "helpTranslate": "Pomozte s překládáním",
       "webTitle": "Název webu",
       "webTitleDesc": "Přizpůsobit si titulek webové stránky",
+      "startPage": {
+        "auto": "Automaticky",
+        "autoDescription": "Automaticky: při zapnutém snímání obrazu se otevře vzdálená konzole, při vypnutém přehled.",
+        "title": "Úvodní stránka",
+        "description": "Určuje, zda se po přihlášení otevře přehled zařízení, nebo rovnou vzdálená konzole.",
+        "overview": "Přehled",
+        "screen": "Vzdálená konzole",
+        "failed": "Nastavení úvodní stránky se nepodařilo uložit."
+      },
+      "theme": "Motiv",
+      "themeDesc": "Barvy rozhraní. Volba Systém se řídí motivem tohoto zařízení. Obraz vzdáleného počítače se nemění.",
+      "themeDark": "Tmavý",
+      "themeLight": "Světlý",
+      "themeSystem": "Systém",
+      "toLight": "Světlý motiv",
+      "toDark": "Tmavý motiv",
       "menuBar": {
         "preset": {
           "title": "Tlačítka na liště",
@@ -776,6 +1004,14 @@
       },
       "atx": {
         "title": "Ovládání napájení ATX",
+        "buttons": {
+          "title": "Tlačítka napájení a resetu počítače",
+          "description": "Ovládá tlačítka napájení a resetu počítače přes ATX. U modelů Cube a Lite se používá deska KVM-B, u modelu PCIe je připojení vestavěné. Při vypnutí volby zmizí tlačítko napájení z lišty a tlačítka nelze ovládat přes Redfish, IPMI, MCP ani watchdog počítače."
+        },
+        "leds": {
+          "title": "Kontrolky počítače",
+          "description": "Čte stav kontrolek napájení a disku počítače přes ATX. Při vypnutí volby se nezobrazují kontrolky ani stav napájení a nezaznamenávají se události zapnutí a vypnutí počítače."
+        },
         "unavailable": "Tato deska nemá známé připojení ATX.",
         "failed": "Nastavení ATX se nepodařilo změnit"
       }
@@ -946,6 +1182,19 @@
       "ethernet": {
         "title": "IPv4 ethernetu",
         "description": "Zvolte DHCP nebo nastavte statickou IPv4 adresu",
+        "linkMode": "Režim linky",
+        "linkModeDescription": "Rychlost a duplexní režim kabelového připojení",
+        "linkModes": {
+          "auto": "Automaticky",
+          "100full": "100 Mb/s, plný duplex",
+          "100half": "100 Mb/s, poloviční duplex",
+          "10full": "10 Mb/s, plný duplex",
+          "10half": "10 Mb/s, poloviční duplex"
+        },
+        "linkNow": "Aktuálně {{speed}} Mb/s, {{duplex}}",
+        "duplexFull": "plný duplex",
+        "duplexHalf": "poloviční duplex",
+        "linkModeWarning": "Pevný režim použijte pouze u přepínače nebo směrovače, se kterým se spojení nenaváže automaticky. Na jeho portu nastavte stejný režim. Pokud je automatické vyjednávání zapnuté jen na jedné straně, tato strana použije poloviční duplex. Při plném duplexu na druhé straně se pak ztrácejí pakety.",
         "dhcp": "DHCP",
         "static": "Statická",
         "ipv4": "Nastavení pro IPv4",
@@ -1147,6 +1396,11 @@
         "gateway": "Brána",
         "gatewayPlaceholder": "Volitelné",
         "invalid": "Zadejte IPv6 adresu s délkou prefixu; je třeba, aby brána byla také IPv6 adresa.",
+        "extra": "Další adresa",
+        "extraPlaceholder": "Volitelné, adresa/délka předpony",
+        "extraDescription": "Pevná adresa vedle automaticky přidělených adres, například místní adresa (fd00::/8). Bez brány.",
+        "extraInvalid": "Zadejte adresu IPv6 s délkou předpony (1-128).",
+        "duplicate": "Používá ji jiné zařízení",
         "save": "Uložit",
         "cancel": "Zrušit",
         "linkLocal": "Pouze local link"
@@ -1280,7 +1534,15 @@
       }
     },
     "security": {
-      "title": "Zabezpečení"
+      "title": "Zabezpečení",
+      "idle": {
+        "label": "Odhlášení při nečinnosti",
+        "description": "Pokud na stránce po tuto dobu nepoužijete myš, klávesnici ani dotyk, přihlášení se ukončí. Automatické požadavky stránky ani přehrávání videa se jako aktivita nepočítají.",
+        "off": "Nikdy",
+        "minutes": "{{n}} min",
+        "hours": "{{n}} h",
+        "failed": "Časový limit se nepodařilo změnit"
+      }
     },
     "services": {
       "title": "Služby"
@@ -1402,7 +1664,6 @@
       "search": "Hledat",
       "updatesTab": "Aktualizace",
       "remove": "Odebrat",
-      "title": "Software",
       "packages": "Balíčky",
       "indexSchedule": {
         "save": "Uložit",
@@ -1663,6 +1924,10 @@
         "printer": {
           "title": "USB tiskárna",
           "description": "Přijímat dokumenty z připojeného počítače přes IPP-over-USB."
+        },
+        "webcam": {
+          "title": "Webkamera",
+          "description": "Připojený počítač uvidí kameru a mikrofon tohoto prohlížeče jako USB kameru (MJPEG nebo H.264, až 1920x1080) a mikrofon (48 kHz, mono)"
         }
       },
       "internet": {
@@ -1682,13 +1947,56 @@
         "description": "Nasdílet ethernetové nebo Wi-Fi připojení NanoKVM spravovanému počítači přes USB NCM. Pouze pro IPv4. USB síť je třeba povolit zvlášť.",
         "renew": "Po změně tohoto nastavení nebo USB podsítě, znovupřipojte USB nebo obnovte DHCP zápůjčku počítače. Krátká zápůjčka se také obnoví automaticky.",
         "updateFailed": "Nebylo možné uplatnit sdílení Internetu přes USB. Načtěte znovu a zkontrolujte stav zařízení.",
-        "offload": "Softwarové předávání zpracovávání toku zapnuto pro příslušná TCP/UDP spojení."
+        "offload": "Softwarové předávání zpracovávání toku zapnuto pro příslušná TCP/UDP spojení.",
+        "hostAccess": {
+          "title": "Přístup k NanoKVM z počítače přes USB",
+          "description": "Při vypnutí dostane počítač přes síť USB svou adresu, při sdílení i DNS. Může také zavádět systém ze sítě a odesílat údaje ze senzorů. Webové rozhraní, SSH a další služby jsou nedostupné, aby napadený počítač nemohl zaútočit na NanoKVM, které jej spravuje. Zapněte pouze v případě, že chcete z tohoto počítače spravovat NanoKVM.",
+          "updateFailed": "Přístup k NanoKVM přes USB se nepodařilo změnit. Obnovte stránku a zkontrolujte stav zařízení."
+        }
       },
       "budgetTitle": "Limit počtu koncových bodů",
       "reload": "Znovunačíst stav",
       "custom": "Uživatelsky určené složení",
       "title": "Složení USB",
-      "gadget": "USB Gadget",
+      "menu": "USB",
+      "modeMenu": "Režim",
+      "role": {
+        "label": "Režim portu USB",
+        "apply": "Použít režim",
+        "failed": "Režim USB se nepodařilo změnit. Byl obnoven předchozí režim.",
+        "notGadget": "Port USB není v režimu Gadget. Nejdříve přepněte režim.",
+        "confirmDescription": "Připojený počítač ztratí přístup ke klávesnici, myši, virtuálnímu disku, síti USB a sériové konzoli NanoKVM, dokud znovu nezapnete režim Gadget. Video poběží dál.",
+        "gadget": {
+          "title": "Gadget",
+          "description": "NanoKVM se počítači hlásí jako klávesnice, myš, disk a síťové zařízení.",
+          "change": "Port přejde z režimu „{{from}}“ do režimu Gadget. Počítač znovu uvidí NanoKVM.",
+          "confirm": "Přepnout USB do režimu Gadget?"
+        },
+        "host": {
+          "title": "Hostitel",
+          "description": "Periferie, například UPS, se připojují k NanoKVM. Počítač od něj nedostává klávesnici ani myš.",
+          "change": "Port přejde z režimu „{{from}}“ do režimu Hostitel. Periferie se připojují k NanoKVM.",
+          "confirm": "Přepnout USB do režimu Hostitel?"
+        },
+        "disabled": {
+          "title": "Vypnuto",
+          "description": "Port je vypnutý. Složení se zachová pro návrat do režimu Gadget.",
+          "change": "Port přejde z režimu „{{from}}“ do režimu Vypnuto.",
+          "confirm": "Vypnout USB?"
+        }
+      },
+      "host": {
+        "title": "Připojená zařízení",
+        "empty": "Nic není připojeno.",
+        "unnamed": "Nepojmenované zařízení",
+        "port": "port",
+        "loadFailed": "Připojená zařízení se nepodařilo načíst.",
+        "speed": {
+          "low": "Nízká rychlost",
+          "full": "Plná rychlost",
+          "high": "Vysoká rychlost"
+        }
+      },
       "compositionMenu": "Složení",
       "identityMenu": "Identita (VID/PID)",
       "cancel": "Zahodit změny",
@@ -1757,6 +2065,64 @@
       "title": "VPN",
       "description": "Připojit NanoKVM k privátní síti. Vyberte VPN kterou nastavit."
     },
+    "zerotier": {
+      "title": "ZeroTier",
+      "restart": "Restartovat ZeroTier?",
+      "restartAction": "Restartovat ZeroTier",
+      "stopAction": "Zastavit ZeroTier",
+      "moreActions": "Další akce",
+      "stop": "Zastavit ZeroTier?",
+      "stopDesc": "Služba ZeroTier se zastaví a přestane se spouštět při startu zařízení, dokud ji znovu nespustíte.",
+      "loading": "Načítání…",
+      "statusUnknown": "Stav ZeroTier není známý",
+      "statusStale": "Zobrazuje se poslední potvrzený stav ZeroTier",
+      "notInstall": "ZeroTier není nainstalován.",
+      "installDescription": "Na požádání se nainstaluje ZeroTier One, agent s otevřeným zdrojovým kódem (MPL-2.0), bez řadiče sítě ZeroTier. Stávající identita v /var/lib/zerotier-one zůstane zachována.",
+      "install": "Nainstalovat ZeroTier",
+      "installing": "Instalace ZeroTier",
+      "notRunning": "Služba ZeroTier neběží.",
+      "run": "Spustit",
+      "status": "Stav",
+      "online": "Online",
+      "offline": "Připojování",
+      "nodeId": "Identifikátor uzlu",
+      "nodeIdHelp": "Adresa tohoto zařízení v síti ZeroTier. Po připojení zařízení autorizujte v řadiči sítě.",
+      "version": "Verze",
+      "networks": "Sítě",
+      "noNetworks": "Zatím žádné připojené sítě.",
+      "notAnswering": "ZeroTier se spouští a zatím neodpovídá.",
+      "join": "Připojit se k síti",
+      "joinDesc": "Zadejte 16místný identifikátor sítě z řadiče sítě.",
+      "joinBtn": "Připojit",
+      "leave": "Odpojit se",
+      "leaveConfirm": "Odpojit se od této sítě?",
+      "leaveDesc": "Pokud jste připojeni přes tuto síť, spojení se přeruší.",
+      "authorizeHint": "Autorizujte uzel s tímto identifikátorem v řadiči sítě.",
+      "networkStates": {
+        "OK": "Připojeno",
+        "REQUESTING_CONFIGURATION": "Probíhá žádost o konfiguraci",
+        "ACCESS_DENIED": "Přístup odepřen",
+        "NOT_FOUND": "Síť nebyla nalezena",
+        "PORT_ERROR": "Chyba rozhraní",
+        "CLIENT_TOO_OLD": "Zastaralá verze klienta",
+        "AUTHENTICATION_REQUIRED": "Vyžaduje se ověření totožnosti"
+      },
+      "uninstall": "Odinstalovat ZeroTier",
+      "uninstallDesc": "Opravdu chcete odinstalovat ZeroTier?",
+      "uninstallPurge": "Smazat také identitu a sítě. Po opětovné instalaci získá ZeroTier nový identifikátor uzlu. Starý uzel zůstane v řadičích sítě, dokud ho tam neodeberete.",
+      "uninstallWarning": "Pokud jste připojeni přes tuto síť, spojení se přeruší.",
+      "okBtn": "Ano",
+      "cancelBtn": "Ne",
+      "error": {
+        "restartFailed": "Restart se nezdařil",
+        "stopFailed": "Službu se nepodařilo zastavit",
+        "statusFailed": "Nepodařilo se zjistit stav ZeroTier",
+        "requestFailed": "Požadavek se nezdařil",
+        "installFailed": "Instalace se nezdařila",
+        "startFailed": "Službu se nepodařilo spustit",
+        "uninstallFailed": "Odinstalace se nezdařila"
+      }
+    },
     "rustdesk": {
       "stopped": "Zastaveno",
       "server": "Server",
@@ -1785,6 +2151,7 @@
       "relay": "Předávací server (volitelné)",
       "public": "Oficiální veřejné servery",
       "enabled": "Povolit vzdálený přístup",
+      "packageVersion": "Verze balíčku",
       "rustdeskVersion": "Základ RustDesk protokolu",
       "webrtc": "WebRTC",
       "webrtcOn": "Přijímá se, když je klient nabídne, při jakémkoli transportu videa.",
@@ -1806,10 +2173,16 @@
       "video": "Video automaticky použije kodek vybraný v nastaveních videa v NanoKVM. H.265 vyžaduje podporu na straně klienta. Po změně kodeku zařízení se znovu připojte. Převzetí z webového prohlížeče uvolní vstup z RustDesk.",
       "rotatingTemporaryHint": "Nasdílejte tento identifikátor a stávající heslo. Každé nové úspěšné přihlášení povede k vytvoření nového hesla (bez zavření aktivních relací). RustDesk ho také nahradí při spouštění nebo když si nové sami vyžádáte.",
       "transportHint": "RustDesk přijímá připojení WebRTC při jakémkoli transportu v Nastavení → Video; klient, který WebRTC nenabízí, se připojí přes TCP a relay. WebRTC používá servery STUN a TURN proudu videa a může na NanoKVM snížit snímkovou frekvenci. Klient RustDesk 1.5 v kole s nabídkou WebRTC nezkouší TCP: pro připojení přes ID po TCP vypněte WebRTC v klientovi.",
-      "idServer": "Server pro identifikátory / randezvous"
+      "idServer": "Server pro identifikátory / randezvous",
+      "license": "Licence: AGPL-3.0. Zdrojový kód této verze:",
+      "licenses": "Licence otevřeného softwaru"
     },
     "updates": {
       "title": "Aktualizace",
+      "offline": {
+        "install": "Nainstalovat aktualizaci ze souboru",
+        "invalidSize": "Vyberte archiv offline aktualizace NanoKVM OS (.tar) o velikosti od 1 bajtu do 256 MiB."
+      },
       "apk": {
         "log": "Záznam událostí z aktualizace",
         "reboot": "Restartovat zařízení",
@@ -1843,8 +2216,12 @@
           "firmware": "Firmware desky",
           "keys": "Podepisovací klíče",
           "rustdesk": "RustDesk",
+          "hostSensors": "Senzory počítače",
+          "zerotier": "ZeroTier",
+          "screenModel": "Klasifikátor obrazu",
           "bootloader": "Zavaděč systému",
           "zlib": "Knihovna komprese",
+          "musl": "Knihovna jazyka C",
           "openssl": "OpenSSL",
           "exfatprogs": "Nástroje pro exFAT",
           "i2ctools": "Nástroje pro I2C",
@@ -1940,8 +2317,15 @@
       "passwordRule": "8-20 znaků",
       "password": "Heslo",
       "usernameRule": "1-16 písmen, číslic, „.“, „_“ nebo „-“",
+      "sharedOff": "Účet BMC a možnosti napájení se zobrazí po zapnutí Redfish nebo IPMI.",
       "username": "Uživatelské jméno",
       "accountHint": "Oddělené od účtů do webového rozhraní; používané oběma protokoly.",
+      "ipmiStatus": "Stav IPMI",
+      "ipmiStatusHint": "Aktuální stav služby IPMI.",
+      "ipmiSessions": "Otevřené relace",
+      "ipmiLockedOut": "Klienti zablokovaní kvůli příliš mnoha pokusům o přihlášení",
+      "ipmiLastCommand": "Poslední příkaz pro napájení",
+      "ipmiNoCommand": "Zatím žádný",
       "account": "Účet do BMC",
       "ipmiWarning": "IPMI ukládá heslo v čitelné podobě a kdokoli, komu je dosažitelný IPMI port, může získat jeho otisk pro offline uhádnutí. Používejte dlouhá hesla, která nepoužíváte jinde a port otevřete pouze do důvěryhodných sítí.",
       "ipmiHint": "ipmitool -I lanplus; sady šifer 3 a 17.",
@@ -1949,6 +2333,7 @@
       "redfishHint": "Na https://{{host}}/redfish/v1, s níže uvedeným účtem do BMC.",
       "redfish": "Redfish",
       "stopped": "Zastaveno",
+      "description": "Ovládání napájení počítače přes ATX pro nástroje datových center: Redfish (fence_redfish, Ansible) a IPMI přes LAN (ipmitool, fence_ipmilan). Obě služby jsou vypnuté, dokud je zde nezapnete.",
       "running": "Spuštěné",
       "title": "Redfish a IPMI",
       "advanced": "Pokročilé",
@@ -1958,6 +2343,14 @@
       "title": "AI",
       "screenText": {
         "title": "Rozpoznávání textu",
+        "notInstalled": "Rozpoznávání textu vyžaduje jazykové modely. Nainstalujte je níže.",
+        "languagesTitle": "Jazyky",
+        "languagesDescription": "Modely jazyka se při instalaci stáhnou z repozitáře NanoKVM a zabírají místo v zařízení.",
+        "install": "Nainstalovat",
+        "remove": "Odebrat",
+        "removeTitle": "Odebrat modely tohoto jazyka?",
+        "removeConfirm": "{{language}}. Rozpoznávání textu v tomto jazyce bude nedostupné, dokud jeho modely znovu nenainstalujete.",
+        "changeFailed": "Modely se nepodařilo nainstalovat nebo odebrat",
         "enabled": "Rozpoznávání textu",
         "enabledDescription": "Když je zapnuto, tlačítko nad obrazovkou přečte text na ní a číst ho mohou i MCP a ZeroClaw. Když je vypnuto, nemůže nikdo z nich.",
         "switchFailed": "Nastavení se nepodařilo uložit"
@@ -2011,6 +2404,10 @@
           "device": {
             "title": "NanoKVM",
             "description": "Mění nebo používají samotný NanoKVM, nikoli počítač."
+          },
+          "camera": {
+            "title": "USB kamera",
+            "description": "Zobrazuje prostor před USB kamerou připojenou k NanoKVM. Pro klienty MCP je přístup vypnutý, dokud ho nepovolíte."
           }
         },
         "names": {
@@ -2033,7 +2430,8 @@
           "host_sensors": "Senzory hostitele",
           "capture": "Zachytávání obrazovky",
           "serial_console": "Sériová konzole",
-          "notify_user": "Oznámení uživateli"
+          "notify_user": "Oznámení uživateli",
+          "camera_snapshot": "Snímek z kamery"
         },
         "details": {
           "screenshot": "Snímek obrazovky.",
@@ -2055,7 +2453,8 @@
           "host_sensors": "Teploty, ventilátory a zatížení z agenta senzorů v počítači.",
           "capture": "Zapne nebo vypne zachytávání obrazovky. Vypnutí ukončí video všem, kdo se dívají.",
           "serial_console": "Píše do textové konzole počítače přes USB sériový port a čte odpověď. Je-li konzole přihlášená, spouští tím příkazy v počítači.",
-          "notify_user": "Pošle vám oznámení vašimi kanály (Nastavení > Oznámení), například když skončí dlouhá úloha."
+          "notify_user": "Pošle vám oznámení vašimi kanály (Nastavení > Oznámení), například když skončí dlouhá úloha.",
+          "camera_snapshot": "Pořídí jeden snímek USB kamerou. Je-li vodoznak zapnutý, přidá ho do snímku. Při nastavení kamery na H.264 s vypnutým vodoznakem není snímání dostupné."
         }
       },
       "picoclaw": {
@@ -2157,6 +2556,7 @@
         "power": "hostitel byl zapnut nebo vypnut; vyžaduje ovládání ATX s připojenou LED napájení.",
         "hdmi": "obraz zmizel nebo se vrátil, i když hostitel vypne obrazovku; zjišťuje se, dokud běží záznam videa.",
         "security": "adresa zablokovaná po neúspěšných přihlášeních, příliš mnoho pokusů o přihlášení přes IPMI, přihlášení z nové adresy.",
+        "screen": "Modrá obrazovka nebo panika jádra, kterou rozpozná TPU, pokud je nainstalované a zapnuté rozpoznávání textu. Text se čte, když nikdo nesleduje video, a odesílá se společně se snímkem obrazovky.",
         "agent": "to, co asistent AI posílá svým nástrojem pro oznámení, pokud je tento nástroj povolen (Nastavení > AI > Nástroje)."
       },
       "field": {
@@ -2290,7 +2690,39 @@
       "title": "Deník událostí",
       "description": "Co se stalo s počítačem (napájení, obraz, pád na obrazovce), přihlášení z nových adres a zablokovaná přihlášení a kdo stiskl tlačítko nebo změnil obraz ve virtuální jednotce. Uchovává se posledních {{count}} událostí, i po restartu.",
       "empty": "Zatím žádné události.",
-      "failed": "Deník událostí se nepodařilo načíst."
+      "failed": "Deník událostí se nepodařilo načíst.",
+      "search": "Hledat",
+      "group": "Skupina",
+      "noMatch": "Žádné odpovídající události.",
+      "groups": {
+        "all": "Všechny skupiny",
+        "power": "Napájení",
+        "hdmi": "HDMI",
+        "screen": "Obrazovka",
+        "security": "Zabezpečení",
+        "action": "Akce",
+        "settings": "Nastavení",
+        "system": "NanoKVM",
+        "journal": "Protokol"
+      }
+    },
+    "files": {
+      "menu": "Soubory",
+      "title": "Soubory v /data",
+      "hint": "Úložiště NanoKVM pro obrazy virtuálních disků, stažené soubory a další soubory. Při nahrávání se existující soubory nepřepisují. Mazat lze soubory a prázdné složky. Obraz ve virtuální jednotce je nejprve nutné vysunout.",
+      "transferring": "Přenos a ukládání…",
+      "skipped": "Přeskočeno (již existuje nebo neplatný název): {{names}}",
+      "deleteConfirm": "Smazat {{name}}? Smazat lze pouze soubory a prázdné složky.",
+      "truncated": "Zobrazuje se pouze prvních 100 000 položek této složky.",
+      "errors": {
+        "path": "Název je neplatný nebo operaci na této cestě nelze provést.",
+        "missing": "Soubor nebo složka už neexistuje. Obnovte stránku nebo přejděte do nadřazené složky.",
+        "space": "V /data není dostatek volného místa.",
+        "busy": "Právě probíhá jiné nahrávání do /data. Zkuste to po jeho dokončení.",
+        "inUse": "Tento obraz je ve virtuální jednotce. Nejdříve ho vysuňte.",
+        "unavailable": "Datový oddíl karty není připojen.",
+        "io": "Operace se nezdařila. Zkontrolujte systémové protokoly a obnovte stránku."
+      }
     },
     "hostSensors": {
       "watchdog": "Hlídač",
@@ -2337,6 +2769,7 @@
       "diskStale": "Agent se na pomocném disku objeví po opětovném připojení USB zařízení",
       "diskMissing": "Pomocný disk chybí: je potřeba virtuální disk v USB kompozici a opětovné připojení USB zařízení",
       "agentVersion": "agent {{version}}",
+      "agentUpdate": "NanoKVM OS obsahuje agenta verze {{version}}. Pro aktualizaci znovu spusťte instalaci senzorů z pomocného disku v počítači.",
       "serialConsole": "Počítač má na tomto portu přihlašovací konzoli (nastavuje ji pomocník sériové konzole), takže jej senzory nemohou používat. Zvolte USB síť."
     }
   },
@@ -2436,7 +2869,8 @@
       "capture": "Používání zachytávání obrazovky: {{action}}",
       "serialSend": "Psaní do konzole",
       "serialRead": "Čtení konzole",
-      "notify": "Odesílání oznámení"
+      "notify": "Odesílání oznámení",
+      "cameraSnapshot": "Pořizování snímku kamerou"
     },
     "control": {
       "picoclaw": "Ovládání zařízení: ZeroClaw",
@@ -2488,8 +2922,24 @@
       "docsTitle": "Průvodce nastavením",
       "docsDesc": "Podporované modely a protokoly",
       "menuLabel": "Nastavení modelu",
+      "provider": "Poskytovatel",
+      "providerPlaceholder": "Vyberte poskytovatele modelu",
+      "customProvider": "Jiný server kompatibilní s OpenAI (základní adresa API níže)",
+      "modelName": "Model",
+      "modelNamePlaceholder": "Vyberte nebo zadejte název modelu",
+      "suitable": "Rozpoznává snímky obrazovky a volá nástroje",
+      "unsuitable": "Nevhodné pro agenta",
+      "price": "${{input}} / ${{output}} za 1 mil. tokenů",
+      "deprecated": "Poskytovatel model vyřadil",
+      "noTools": "Nepodporuje volání nástrojů",
+      "noImages": "Nepřijímá obrazový vstup",
+      "catalogLoading": "Načítání seznamu modelů…",
+      "catalogFailed": "Seznam modelů z models.dev se nepodařilo načíst. Zadejte název modelu.",
+      "catalogSource": "Modely a ceny z models.dev.",
+      "catalogNone": "Pro tohoto poskytovatele není k dispozici seznam modelů. Zadejte název modelu.",
       "apiBase": "Základ URL API rozhraní",
       "apiBasePlaceholder": "Nepovinné. Ve výchozím nastavení se použije adresa poskytovatele.",
+      "apiBaseRequiredPlaceholder": "Povinná adresa URL serveru, například http://192.168.1.10:8000/v1",
       "apiKey": "Klíč k API",
       "apiKeyPlaceholder": "Zadejte klíč k API modelu",
       "save": "Uložit",
@@ -2598,6 +3048,7 @@
     "sameAsInput": "Stejné jako vstup",
     "atMost": "Až {{value}}",
     "advanced": "Pokročilé a zotavení",
+    "bitrateHeld": "omezeno na {{value}} Mbit/s kvůli pomalému připojení",
     "measuredBitrate": "≈ {{value}} Mbit/s",
     "mjpegChroma": "JPEG vzorkování barev",
     "fpsOverride": "Snímková frekvence proudu",
@@ -2637,6 +3088,7 @@
     "mjpegChromaFallback_resolution": "Když video používá široký výstup, MJPEG používá 4:2:0 s maximální šířkou 1920 pixelů.",
     "imageHint": "Nastaveno stejně každému prohlížeči.",
     "modeHint": "Rozlišení a obnovovací frekvence, kterými počítač vykresluje, propagované NanoKVM monitorem (proud nese stejnou frekvenci). Při provedení změny nakrátko odpojí a znovu připojí HDMI.",
+    "bitrateAuto": "Automaticky",
     "bitrateCeiling": "Horní hranice pro pohyb (video, posouvání) – nehybný obraz posílá mnohem méně. Pro připojení na dálku nebo přes mobilní síť se hodí 3 Mbit/s.",
     "bitrateLimit": "omezit na {{value}} Mbit/s",
     "codecHint": "Pro ten stejný obraz vytváří H.265 o přibližně třetinu nižší objem datového toku. U H.264 je zase vyšší pravděpodobnost, že ho prohlížeč umí přehrávat.",
@@ -2671,7 +3123,8 @@
       "size": "velikost streamu se liší od vstupu",
       "shared": "MJPEG čte stejný obraz",
       "unsupported": "ovladače zachytávání nepodporují přímou cestu",
-      "other": "přepínání nebo jiný důvod"
+      "other": "přepínání nebo jiný důvod",
+      "watermark": "je zapnutý vodoznak"
     },
     "viDirectH264Hint": "Při vstupním rozlišení může H.264 číst snímky přímo z vyrovnávací paměti i při nižší snímkové frekvenci. Vypnutím této volby se ke kódování použije videoprocesor. Dokud je video aktivní, MJPEG používá 4:2:0 bez ohledu na tuto volbu.",
     "mjpegChromaFallback_videoCapture": "Je aktivní stream H.264 nebo H.265. MJPEG používá 4:2:0, dokud nezůstanou pouze diváci MJPEG.",
@@ -2718,9 +3171,77 @@
       },
       "change": "Monitor dostane novou identitu; počítač jej znovu rozpozná.",
       "changeNanokvm": "Monitor se opět hlásí jako NanoKVM; počítač jej znovu rozpozná."
+    },
+    "watermark": {
+      "title": "Vodoznak",
+      "description": "Zařízení vkládá bloky textu a obrázků do každého přenosu, snímku a záznamu obrazovky počítače. USB kamera má vlastní vodoznak, který se nastavuje na stránce kamery.",
+      "blocks": "Bloky",
+      "blockName": "Blok {{number}}",
+      "addBlock": "Přidat blok",
+      "deleteBlock": "Smazat tento blok",
+      "noBlocks": "Zatím žádné bloky. Přidejte první.",
+      "needsBlock": "Přidejte blok, abyste mohli zapnout vodoznak.",
+      "emptyBlocks": "Doplňte text nebo logo. Čísla bloků: {{blocks}}.",
+      "area": "Velikost všech bloků",
+      "areaOver": "Všechny bloky dohromady jsou příliš velké. Zmenšete text nebo odeberte některý blok.",
+      "designTooLong": "Bloky obsahují příliš mnoho textu pro uložení.",
+      "overlap": "Bloky se překrývají: {{blocks}}. Některé z nich se nemusí zobrazit.",
+      "statusOn": "Zapnuto",
+      "statusOff": "Vypnuto",
+      "enabled": "Zobrazovat vodoznak",
+      "note": "Při zapnutí vodoznaku prochází obraz přes obrazový procesor (VPSS), což zvyšuje zpoždění o několik milisekund. Vodoznak v každém přenosu, snímku i záznamu je stejný pro všechny diváky.",
+      "text": "Text",
+      "textPlaceholder": "Například název počítače",
+      "textHint": "Až {{lines}} řádků po {{length}} znacích.",
+      "fontSize": "Velikost písma",
+      "fontSizeHint": "V pixelech pro obraz široký 1920 pixelů. Vodoznak zabírá stejnou část obrazu v každém přenosu.",
+      "bold": "Tučné",
+      "color": "Barva textu",
+      "background": "Pozadí",
+      "background_none": "Bez pozadí",
+      "background_dark": "Tmavé",
+      "background_light": "Světlé",
+      "opacity": "Krytí",
+      "logo": "Logo",
+      "logoChoose": "Vybrat obrázek…",
+      "logoReplace": "Nahradit…",
+      "logoRemove": "Odebrat",
+      "logoHint": "Volitelný obrázek ve formátu PNG, JPEG, SVG nebo WebP. Zobrazí se vlevo od textu a má stejnou výšku jako text. Obrázek zůstane v prohlížeči. Ukládá se jen hotový vodoznak.",
+      "logoSaved": "Uložený vodoznak obsahuje logo. Chcete-li změnit obrázek, vyberte soubor znovu.",
+      "logoDropped": "Uložené logo zde není dostupné. Pokud ho znovu nevyberete, upravený vodoznak se uloží bez něj.",
+      "logoError": "Tento soubor nelze použít jako logo.",
+      "anchor": {
+        "topLeft": "Nahoře vlevo",
+        "top": "Nahoře uprostřed",
+        "topRight": "Nahoře vpravo",
+        "left": "Uprostřed vlevo",
+        "center": "Uprostřed",
+        "right": "Uprostřed vpravo",
+        "bottomLeft": "Dole vlevo",
+        "bottom": "Dole uprostřed",
+        "bottomRight": "Dole vpravo"
+      },
+      "margin": "Odsazení",
+      "marginHint": "Vzdálenost od okrajů v pixelech pro obraz široký {{width}} pixelů.",
+      "preview": "Náhled",
+      "previewHint": "Aktuální obraz: {{width}} × {{height}}. Přetahované bloky se přichytávají k okrajům a středu.",
+      "scaled": "Blok je větší než {{width}} × {{height}}, proto byl zmenšen.",
+      "applied": "Vodoznak uložen",
+      "failed": "Vodoznak se nepodařilo uložit.",
+      "loadFailed": "Nastavení vodoznaku se nepodařilo načíst.",
+      "missing": "Některé bloky ({{count}}) se nepodařilo zobrazit v běžícím přenosu, například kvůli nedostatku obrazové paměti nebo příliš velkému počtu překryvů. Zařízení to zkusí znovu. Pomůže zmenšit bloky nebo snížit jejich počet.",
+      "places": "Pozice",
+      "placesHint": "Klepnutím na pozici můžete blok upravit nebo přidat. V náhledu můžete bloky přesouvat tažením.",
+      "refreshStill": "Obnovit snímek"
     }
   },
   "overview": {
+    "title": "Přehled",
+    "sections": "Stránky",
+    "navigation": "Hlavní stránky",
+    "status": "Stav",
+    "search": "Hledat v nastavení",
+    "nothingFound": "Nic nenalezeno",
     "host": {
       "title": "Počítač",
       "powerStatus": "Stav napájení",
@@ -2728,12 +3249,24 @@
       "poweredOff": "Vypnutý",
       "unknown": "Neznámý"
     },
+    "screen": {
+      "title": "Vzdálená konzole",
+      "open": "Otevřít",
+      "openScreen": "Otevřít vzdálenou konzoli",
+      "loading": "Načítání obrazu…",
+      "noSignal": "Žádný videosignál",
+      "unavailable": "Obraz momentálně není k dispozici",
+      "stale": "Obraz se nepodařilo obnovit a může být neaktuální."
+    },
     "scenarios": {
       "streamTitle": "Kamera a stream",
       "rtspOff": "RTSP je vypnuté: ostatní programy stream nedostávají.",
       "moreTitle": "Dále lze nastavit",
       "moreHide": "Skrýt tyto návrhy"
-    }
+    },
+    "popOut": "Otevřít v samostatném okně",
+    "collapse": "Sbalit navigaci",
+    "expand": "Rozbalit navigaci"
   },
   "dashboard": {
     "states": {
@@ -2765,6 +3298,19 @@
     "device": "Zařízení",
     "compression": "Komprese",
     "kernel": "Jádro systému",
+    "recentEvents": "Nedávné události",
+    "ups": {
+      "state": "Stav",
+      "online": "Napájení ze sítě",
+      "onBattery": "Napájení z baterie",
+      "lowBattery": "Slabá baterie",
+      "charge": "Nabití",
+      "runtime": "Doba provozu",
+      "minutes": "{{count}} min",
+      "load": "Zátěž",
+      "model": "Model"
+    },
+    "peers": "Další zařízení NanoKVM",
     "title": "Rychlý přehled",
     "freeRam": "Volná RAM",
     "freeStorage": "Volné místo",
@@ -2962,6 +3508,76 @@
     },
     "language": "Jazyk"
   },
+  "camera": {
+    "title": "Kamera",
+    "none": "Není připojena žádná kamera",
+    "noneHint": "Připojte USB kameru k portu USB v režimu hostitele (Nastavení > USB).",
+    "waiting": "Čeká se na kameru",
+    "refused": "Tento prohlížeč nedokáže přehrát video H.264 z kamery v tomto formátu. Zvolte nižší rozlišení nebo MJPEG.",
+    "fullscreen": "Celá obrazovka",
+    "mirror": "Zrcadlit obraz",
+    "listen": "Poslech",
+    "volume": "Hlasitost",
+    "connecting": "Připojování",
+    "audioFailed": "Zvuk z mikrofonu se nepodařilo přehrát. Zkuste mikrofon znovu zapnout.",
+    "fpsValue": "{{value}} fps",
+    "settings": "Nastavení kamery",
+    "micGain": "Citlivost mikrofonu",
+    "micMuted": "Mikrofon je na kameře ztlumený",
+    "zoomIn": "Přiblížit",
+    "zoomOut": "Oddálit",
+    "up": "Nahoru",
+    "down": "Dolů",
+    "left": "Doleva",
+    "right": "Doprava",
+    "resetView": "Obnovit výchozí zobrazení",
+    "codec": "Kodek",
+    "resolution": "Rozlišení",
+    "fps": "Snímků za sekundu",
+    "microphone": "Mikrofon",
+    "controls": "Obraz",
+    "reset": "Obnovit výchozí nastavení",
+    "failed": "Kamera neodpověděla. Zkuste to znovu.",
+    "watermark": {
+      "title": "Vodoznak",
+      "description": "Zařízení vkládá bloky textu a obrázků do obrazu kamery na této stránce, v přenosu RTSP a na snímcích pořízených pro nástroje AI. Kamera má vlastní vodoznak oddělený od vodoznaku v Nastavení > Video.",
+      "note": "Při zapnutí vodoznaku prochází obraz kamery přes obrazový procesor zařízení. Kamera musí posílat MJPEG v rozlišení až 1920 × 1080 a diváci dostávají H.264. Obraz z počítače se tím nemění."
+    }
+  },
+  "webcam": {
+    "title": "Webkamera",
+    "send": "Přenášet obraz z kamery a zvuk z mikrofonu tohoto prohlížeče",
+    "camera": "Kamera",
+    "defaultCamera": "Výchozí kamera",
+    "cameraNumber": "Kamera {{number}}",
+    "streaming": "Počítač používá kameru: {{format}} {{width}}x{{height}}, {{fps}} fps",
+    "idle": "Připraveno. Kamera se zapne, jakmile ji otevře aplikace v počítači.",
+    "connecting": "Připojování k webkameře",
+    "hint": "Počítač vidí USB kameru NanoKVM Camera a mikrofon NanoKVM. Když prohlížeč nic neposílá, kamera dává šedý obraz a mikrofon je tichý.",
+    "errors": {
+      "insecure": "Prohlížeče umožňují používat kameru pouze na stránkách HTTPS. Otevřete NanoKVM přes HTTPS.",
+      "denied": "Prohlížeč zablokoval kameru. Povolte ji pro tuto stránku a znovu ji zapněte.",
+      "camera": "Kameru se nepodařilo otevřít. Vyberte jinou kameru nebo zavřete aplikaci, která ji používá.",
+      "connection": "Spojení s webkamerou bylo přerušeno. Probíhá opětovné připojení.",
+      "taken": "Obraz z kamery právě posílá jiný prohlížeč.",
+      "h264": "Tento prohlížeč nedokáže kódovat video H.264, takže počítač dostává šedý obraz. V aplikaci zvolte MJPEG."
+    }
+  },
+  "microphone": {
+    "microphone": "Mikrofon",
+    "defaultMicrophone": "Výchozí mikrofon",
+    "microphoneNumber": "Mikrofon {{number}}",
+    "streaming": "Počítač nahrává zvuk z mikrofonu",
+    "idle": "Připraveno. Mikrofon se zapne, jakmile aplikace v počítači začne nahrávat.",
+    "connecting": "Připojování k mikrofonu",
+    "errors": {
+      "insecure": "Prohlížeče umožňují používat mikrofon pouze na stránkách HTTPS. Otevřete NanoKVM přes HTTPS.",
+      "denied": "Prohlížeč zablokoval mikrofon. Povolte jej pro tuto stránku a znovu jej zapněte.",
+      "microphone": "Mikrofon se nepodařilo otevřít. Vyberte jiný mikrofon.",
+      "connection": "Spojení s mikrofonem bylo přerušeno. Probíhá opětovné připojení.",
+      "taken": "Zvuk z mikrofonu právě posílá jiný prohlížeč."
+    }
+  },
   "inputConnection": {
     "connecting": "Připojování k řídícímu kanálu",
     "reconnecting": "Řídící spojení ztraceno. Opětovné připojování…",
@@ -2986,7 +3602,15 @@
     "password": "Heslo",
     "code": "Kód z ověřovací aplikace nebo záložní kód",
     "confirm": "Potvrdit",
-    "failed": "Heslo se nepodařilo ověřit.",
-    "declined": "Terminál potřebuje vaše heslo. Načtěte stránku znovu a zkuste to znovu."
+    "failed": "Heslo se nepodařilo ověřit."
+  },
+  "media": {
+    "title": "Virtuální média",
+    "drives": "Jednotky",
+    "addHint": "Stažený nebo nahraný obraz se zobrazí v seznamu jednotky výše.",
+    "off": "Virtuální disk je vypnutý",
+    "offHint": "Jakmile v nastavení USB zapnete virtuální disk, počítač uvidí jednotky z tohoto zařízení.",
+    "setup": "Nastavení USB",
+    "notSetUp": "nenastaveno"
   }
 }

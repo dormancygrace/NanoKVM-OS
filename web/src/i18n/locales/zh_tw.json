@@ -255,7 +255,6 @@
     "flowControlHard": "硬體",
     "dataBits": "資料位元",
     "stopBits": "停止位元",
-    "confirm": "確定",
     "usbSerial": "USB 序列主控台"
   },
   "wol": {
@@ -268,6 +267,8 @@
     "cancel": "取消"
   },
   "download": {
+    "uploading": "正在上傳",
+    "finishing": "即將完成…",
     "title": "下载映像檔",
     "input": "請輸入映像檔的下載 URL",
     "ok": "確定",
@@ -342,6 +343,22 @@
       "helpTranslate": "協助翻譯",
       "webTitle": "網頁標題",
       "webTitleDesc": "自訂網頁標題",
+      "startPage": {
+        "auto": "自動",
+        "autoDescription": "自動：開啟畫面擷取時開啟遠端主控台，關閉時開啟總覽。",
+        "title": "啟動頁面",
+        "description": "選擇登入後要開啟裝置總覽，還是直接開啟遠端主控台。",
+        "overview": "總覽",
+        "screen": "遠端主控台",
+        "failed": "無法儲存啟動頁面設定。"
+      },
+      "theme": "主題",
+      "themeDesc": "介面的配色。選擇「跟隨系統」時使用此裝置的主題。遠端電腦的畫面不受影響。",
+      "themeDark": "深色",
+      "themeLight": "淺色",
+      "themeSystem": "跟隨系統",
+      "toLight": "淺色主題",
+      "toDark": "深色主題",
       "menuBar": {
         "mode": "顯示方式",
         "modeDesc": "自動隱藏：滑鼠移到頂端邊緣時顯示選單列。",
@@ -460,6 +477,9 @@
           "title": "憑證",
           "remove": "移除"
         }
+      },
+      "ipv6": {
+        "cancel": "取消"
       },
       "ethernet": {
         "title": "有線網路 IPv4",
@@ -630,7 +650,6 @@
       "indexSchedule": {
         "save": "儲存"
       },
-      "title": "軟體",
       "packages": "套件",
       "available": "可用套件",
       "updatesTab": "更新",
@@ -640,10 +659,23 @@
       "remove": "移除"
     },
     "updates": {
+      "offline": {
+        "install": "從檔案安裝更新",
+        "invalidSize": "請選擇大小介於 1 位元組和 256 MiB 之間的 NanoKVM OS 離線更新封存檔（.tar）。"
+      },
       "apk": {
+        "check": "檢查更新",
+        "install": "安裝更新",
+        "confirm": "要安裝這些套件更新嗎？視訊和控制連線可能會短暫中斷。",
         "log": "更新日誌"
       },
       "title": "更新",
+      "components": {
+        "names": {
+          "app": "應用程式",
+          "kernel": "核心"
+        }
+      },
       "status": {
         "checking": "正在檢查更新…",
         "installing": "正在安裝更新…",
@@ -756,12 +788,18 @@
     "extensions": {
       "title": "擴充功能"
     },
+    "recovery": {
+      "cancel": "取消"
+    },
     "ai": {
       "screenText": {
         "enabled": "文字辨識",
         "enabledDescription": "開啟後，螢幕上方的按鈕可以讀取螢幕上的文字，MCP 與 ZeroClaw 也能讀取。關閉後，它們都無法讀取。",
         "switchFailed": "無法儲存設定"
       }
+    },
+    "schedule": {
+      "cancel": "取消"
     },
     "notifications": {
       "title": "通知",
@@ -923,6 +961,39 @@
         "failed": "登入失敗：{{error}}",
         "authError": "登入已失效：{{error}}",
         "changed": "登入期間服務、用戶端 ID 或租用戶已變更。請重新登入。"
+      }
+    },
+    "events": {
+      "search": "搜尋",
+      "groups": {
+        "power": "電源控制",
+        "screen": "螢幕",
+        "security": "安全性",
+        "settings": "設定"
+      }
+    },
+    "files": {
+      "menu": "檔案",
+      "title": "/data 中的檔案"
+    },
+    "hostSensors": {
+      "cancel": "取消"
+    },
+    "netServices": {
+      "rtsp": {
+        "port": "連接埠",
+        "save": "儲存",
+        "newPassword": "新密碼"
+      },
+      "snmp": {
+        "save": "儲存"
+      },
+      "ups": {
+        "serial": "序列埠",
+        "usbDevice": "設備",
+        "serialPort": "連接埠",
+        "save": "儲存",
+        "newPassword": "新密碼"
       }
     }
   },
@@ -1099,6 +1170,22 @@
     "resume": "恢復音訊",
     "volume": "音量"
   },
+  "camera": {
+    "title": "攝影機",
+    "fullscreen": "全螢幕",
+    "listen": "聆聽",
+    "volume": "音量",
+    "codec": "編解碼器",
+    "resolution": "解析度",
+    "microphone": "麥克風",
+    "controls": "畫面"
+  },
+  "webcam": {
+    "camera": "攝影機"
+  },
+  "microphone": {
+    "microphone": "麥克風"
+  },
   "sessionControl": {
     "viewOnly": "僅檢視",
     "take": "接管控制",
@@ -1147,13 +1234,37 @@
     "cancel": "取消"
   },
   "overview": {
+    "title": "總覽",
+    "sections": "頁面",
+    "navigation": "主要頁面",
+    "status": "狀態",
+    "search": "搜尋設定",
+    "nothingFound": "找不到結果",
     "host": {
       "title": "主機",
       "powerStatus": "電源狀態",
       "poweredOn": "已開機",
       "poweredOff": "已關機",
       "unknown": "未知"
-    }
+    },
+    "screen": {
+      "title": "遠端主控台",
+      "open": "開啟",
+      "openScreen": "開啟遠端主控台",
+      "loading": "正在取得畫面…",
+      "noSignal": "沒有視訊訊號",
+      "unavailable": "目前沒有畫面",
+      "stale": "無法重新整理畫面，目前顯示的畫面可能已過時。"
+    },
+    "scenarios": {
+      "streamTitle": "攝影機與串流",
+      "rtspOff": "RTSP 已關閉。其他程式無法接收串流。",
+      "moreTitle": "您也可以設定",
+      "moreHide": "隱藏這些建議"
+    },
+    "popOut": "在獨立視窗中開啟",
+    "collapse": "收合導覽列",
+    "expand": "展開導覽列"
   },
   "dashboard": {
     "title": "儀表板",
@@ -1217,5 +1328,14 @@
   },
   "screenText": {
     "language": "語言"
+  },
+  "media": {
+    "title": "虛擬媒體",
+    "drives": "磁碟機",
+    "addHint": "下載或上傳的映像會出現在上方其中一個磁碟機的清單中。",
+    "off": "虛擬磁碟已關閉",
+    "offHint": "在 USB 設定中開啟虛擬磁碟後，電腦即可存取此裝置提供的磁碟機。",
+    "setup": "USB 設定",
+    "notSetUp": "尚未設定"
   }
 }

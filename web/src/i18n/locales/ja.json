@@ -17,6 +17,23 @@
     "volume": "音量",
     "failed": "オーディオを利用できません。USB 接続を確認して、もう一度お試しください。"
   },
+  "camera": {
+    "title": "カメラ",
+    "fullscreen": "全画面",
+    "listen": "聴く",
+    "volume": "音量",
+    "fpsValue": "{{value}} fps",
+    "codec": "コーデック",
+    "resolution": "解像度",
+    "microphone": "マイク",
+    "controls": "画像"
+  },
+  "webcam": {
+    "camera": "カメラ"
+  },
+  "microphone": {
+    "microphone": "マイク"
+  },
   "inputConnection": {
     "idle": "制御チャネル待機中",
     "connecting": "制御チャネルに接続中",
@@ -166,6 +183,12 @@
     "openvpnUpDescription": "OpenVPN プロファイルはすべての通信をトンネルに送ることがあります(redirect-gateway)。その場合、このページの接続が切れる可能性があります。"
   },
   "overview": {
+    "title": "概要",
+    "sections": "ページ",
+    "navigation": "メインページ",
+    "status": "状態",
+    "search": "設定を検索",
+    "nothingFound": "見つかりませんでした",
     "host": {
       "title": "ホスト",
       "powerStatus": "電源状態",
@@ -173,12 +196,24 @@
       "poweredOff": "電源オフ",
       "unknown": "不明"
     },
+    "screen": {
+      "title": "リモートコンソール",
+      "open": "開く",
+      "openScreen": "リモートコンソールを開く",
+      "loading": "映像を取得中…",
+      "noSignal": "映像信号がありません",
+      "unavailable": "現在表示できる映像がありません",
+      "stale": "映像を更新できませんでした。表示されている映像は古い可能性があります。"
+    },
     "scenarios": {
       "streamTitle": "カメラとストリーム",
       "rtspOff": "RTSP はオフです。他のプログラムにストリームは配信されません。",
       "moreTitle": "ほかに設定できる機能",
       "moreHide": "これらの提案を非表示"
-    }
+    },
+    "popOut": "別ウィンドウで開く",
+    "collapse": "ナビゲーションを折りたたむ",
+    "expand": "ナビゲーションを展開する"
   },
   "dashboard": {
     "title": "ダッシュボード",
@@ -799,8 +834,7 @@
     "flowControlSoft": "ソフトウェア",
     "flowControlHard": "ハードウェア",
     "dataBits": "データビット",
-    "stopBits": "ストップビット",
-    "confirm": "OK"
+    "stopBits": "ストップビット"
   },
   "wol": {
     "title": "Wake-on-LAN",
@@ -850,8 +884,21 @@
   },
   "settings": {
     "netServices": {
+      "rtsp": {
+        "port": "ポート",
+        "save": "保存",
+        "newPassword": "新しいパスワード"
+      },
+      "snmp": {
+        "save": "保存"
+      },
       "ups": {
-        "ambiguousUsb": "複数の USB デバイスが {{id}} に一致します。一意に識別できるデバイスを選択するか、重複するデバイスを取り外してください。"
+        "serial": "シリアルポート",
+        "usbDevice": "デバイス",
+        "ambiguousUsb": "複数の USB デバイスが {{id}} に一致します。一意に識別できるデバイスを選択するか、重複するデバイスを取り外してください。",
+        "serialPort": "ポート",
+        "save": "保存",
+        "newPassword": "新しいパスワード"
       }
     },
     "shutdown": {
@@ -873,7 +920,6 @@
         "saved": "インデックス更新スケジュールを保存しました",
         "failed": "インデックス更新スケジュールを読み込みまたは保存できませんでした"
       },
-      "title": "ソフトウェア",
       "packages": "パッケージ",
       "description": "設定済みの Alpine リポジトリからパッケージを管理します。パッケージの変更には SSH と同じ APK データベースとサービスが使用されます。",
       "refresh": "インデックスを更新",
@@ -906,6 +952,10 @@
       "requestFailed": "ソフトウェアのリクエストに失敗しました。デバイスの接続を確認して再試行してください。"
     },
     "updates": {
+      "offline": {
+        "install": "ファイルからアップデートをインストール",
+        "invalidSize": "サイズが 1 バイトから 256 MiB までの NanoKVM OS オフラインアップデート用アーカイブ (.tar) を選択してください。"
+      },
       "apk": {
         "check": "アップデートを確認",
         "install": "アップデートをインストール",
@@ -940,6 +990,7 @@
           "firmware": "ボードファームウェア",
           "keys": "署名鍵",
           "rustdesk": "RustDesk",
+          "hostSensors": "コンピューターのセンサー",
           "bootloader": "ブートローダー",
           "zlib": "圧縮ライブラリ",
           "openssl": "OpenSSL",
@@ -1236,6 +1287,22 @@
       "languagePartialHint": "一部のみ翻訳されています。未翻訳のテキストは英語で表示されます。",
       "webTitle": "ウェブページタイトル",
       "webTitleDesc": "ウェブページタイトルのカスタマイズ",
+      "startPage": {
+        "auto": "自動",
+        "autoDescription": "自動：キャプチャーがオンならリモートコンソール、オフなら概要を開きます。",
+        "title": "開始ページ",
+        "description": "ログイン後にデバイスの概要を開くか、リモートコンソールを直接開くかを選択します。",
+        "overview": "概要",
+        "screen": "リモートコンソール",
+        "failed": "開始ページの設定を保存できませんでした。"
+      },
+      "theme": "テーマ",
+      "themeDesc": "インターフェースの配色です。「システム」はこの端末のテーマに従います。リモートコンピューターの映像には影響しません。",
+      "themeDark": "ダーク",
+      "themeLight": "ライト",
+      "themeSystem": "システム",
+      "toLight": "ライトテーマ",
+      "toDark": "ダークテーマ",
       "menuBar": {
         "preset": {
           "title": "バーのボタン",
@@ -1468,7 +1535,6 @@
       "confirmDisableDescription": "ここで USB を再びオンにするまで、コンピューターは NanoKVM のキーボード、マウス、ストレージ、オーディオ、USB ネットワークを使用できなくなります。USB 経由のインターネット共有も停止します。RustDesk のキーボードとマウスの操作もできなくなります。",
       "off": "オフ",
       "title": "USB 構成",
-      "gadget": "USB ガジェット",
       "compositionMenu": "構成",
       "identityMenu": "識別情報 (VID/PID)",
       "budgetTitle": "エンドポイントの割り当て",
@@ -2699,7 +2765,20 @@
       "title": "イベントログ",
       "description": "ホストに起きたこと（電源、映像、画面上のクラッシュ）、新しいアドレスからのログインやブロックされたログイン、ボタンを押した人や仮想ドライブのイメージを変更した人を記録します。最新の {{count}} 件を保持し、再起動後も残ります。",
       "empty": "イベントはまだありません。",
-      "failed": "イベントログを読み取れませんでした。"
+      "failed": "イベントログを読み取れませんでした。",
+      "search": "検索",
+      "groups": {
+        "power": "電源",
+        "screen": "画面",
+        "security": "セキュリティ",
+        "settings": "設定",
+        "system": "NanoKVM"
+      }
+    },
+    "files": {
+      "menu": "ファイル",
+      "title": "/data 内のファイル",
+      "skipped": "スキップ（既に存在するか無効な名前）：{{names}}"
     },
     "hostSensors": {
       "watchdog": "ウォッチドッグ",
@@ -2984,7 +3063,15 @@
     "password": "パスワード",
     "code": "認証アプリのコードまたはリカバリーコード",
     "confirm": "確認",
-    "failed": "パスワードを確認できませんでした。",
-    "declined": "ターミナルにはパスワードが必要です。ページを再読み込みしてやり直してください。"
+    "failed": "パスワードを確認できませんでした。"
+  },
+  "media": {
+    "title": "仮想メディア",
+    "drives": "ドライブ",
+    "addHint": "ダウンロードまたはアップロードしたイメージは、上のいずれかのドライブの一覧に表示されます。",
+    "off": "仮想ディスクはオフです",
+    "offHint": "USB 設定で仮想ディスクを有効にすると、コンピューターからこのデバイスのドライブにアクセスできます。",
+    "setup": "USB 設定",
+    "notSetUp": "未設定"
   }
 }

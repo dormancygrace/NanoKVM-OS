@@ -255,7 +255,6 @@
     "flowControlHard": "Hårdvara",
     "dataBits": "Databitar",
     "stopBits": "Stoppbitar",
-    "confirm": "Ok",
     "usbSerial": "Seriell USB-konsol"
   },
   "wol": {
@@ -268,6 +267,8 @@
     "cancel": "Avbryt"
   },
   "download": {
+    "uploading": "Laddar upp",
+    "finishing": "Slutför…",
     "title": "Avbildningshämtare",
     "input": "Ange en fjärravbildnings-URL",
     "ok": "Ok",
@@ -342,6 +343,22 @@
       "helpTranslate": "Hjälp till att översätta",
       "webTitle": "Webbtitel",
       "webTitleDesc": "Anpassa webbsidans titel",
+      "startPage": {
+        "auto": "Automatiskt",
+        "autoDescription": "Automatiskt: Fjärrkonsolen öppnas när bildinfångning är på, och översikten öppnas när den är av.",
+        "title": "Startsida",
+        "description": "Välj om enhetsöversikten eller fjärrkonsolen ska öppnas direkt efter inloggning.",
+        "overview": "Översikt",
+        "screen": "Fjärrkonsol",
+        "failed": "Det gick inte att spara startsidan."
+      },
+      "theme": "Tema",
+      "themeDesc": "Gränssnittets färger. System följer temat på den här enheten. Bilden från fjärrdatorn påverkas inte.",
+      "themeDark": "Mörkt",
+      "themeLight": "Ljust",
+      "themeSystem": "System",
+      "toLight": "Ljust tema",
+      "toDark": "Mörkt tema",
       "menuBar": {
         "mode": "Visningsläge",
         "modeDesc": "Dölj automatiskt: fältet visas när musen når överkanten.",
@@ -460,6 +477,9 @@
           "title": "Certifikat",
           "remove": "Ta bort"
         }
+      },
+      "ipv6": {
+        "cancel": "Avbryt"
       },
       "ethernet": {
         "title": "Ethernet IPv4",
@@ -630,7 +650,6 @@
       "indexSchedule": {
         "save": "Spara"
       },
-      "title": "Programvara",
       "packages": "Paket",
       "available": "Tillgängliga paket",
       "updatesTab": "Uppdateringar",
@@ -640,10 +659,23 @@
       "remove": "Ta bort"
     },
     "updates": {
+      "offline": {
+        "install": "Installera uppdatering från fil",
+        "invalidSize": "Välj ett arkiv för offlineuppdatering av NanoKVM OS (.tar) som är mellan 1 byte och 256 MiB stort."
+      },
       "apk": {
+        "check": "Sök efter uppdateringar",
+        "install": "Installera uppdateringar",
+        "confirm": "Vill du installera dessa paketuppdateringar? Video och styrning kan avbrytas en kort stund.",
         "log": "Uppdateringslogg"
       },
       "title": "Uppdateringar",
+      "components": {
+        "names": {
+          "app": "Program",
+          "kernel": "Kärna"
+        }
+      },
       "status": {
         "checking": "Söker efter uppdateringar…",
         "installing": "Installerar uppdateringar…",
@@ -759,12 +791,18 @@
     "extensions": {
       "title": "Tillägg"
     },
+    "recovery": {
+      "cancel": "Avbryt"
+    },
     "ai": {
       "screenText": {
         "enabled": "Textigenkänning",
         "enabledDescription": "När den är på läser en knapp ovanför skärmen texten på den, och MCP och ZeroClaw kan också läsa den. Av kan ingen av dem.",
         "switchFailed": "Inställningen kunde inte sparas"
       }
+    },
+    "schedule": {
+      "cancel": "Avbryt"
     },
     "notifications": {
       "title": "Aviseringar",
@@ -927,6 +965,39 @@
         "authError": "Inloggningen fungerar inte längre: {{error}}",
         "changed": "Tjänsten, klient-ID:t eller tenant ändrades under inloggningen. Logga in igen."
       }
+    },
+    "events": {
+      "search": "Sök",
+      "groups": {
+        "power": "Ström",
+        "screen": "Skärm",
+        "security": "Säkerhet",
+        "settings": "Inställningar"
+      }
+    },
+    "files": {
+      "menu": "Filer",
+      "title": "Filer i /data"
+    },
+    "hostSensors": {
+      "cancel": "Avbryt"
+    },
+    "netServices": {
+      "rtsp": {
+        "port": "Port",
+        "save": "Spara",
+        "newPassword": "Nytt lösenord"
+      },
+      "snmp": {
+        "save": "Spara"
+      },
+      "ups": {
+        "serial": "Serieport",
+        "usbDevice": "Enhet",
+        "serialPort": "Port",
+        "save": "Spara",
+        "newPassword": "Nytt lösenord"
+      }
     }
   },
   "picoclaw": {
@@ -1069,7 +1140,6 @@
       "deleteConfirmOk": "Ta bort",
       "deleteConfirmCancel": "Avbryt",
       "messageCount_one": "{{count}} meddelande",
-      "messageCount_two": "",
       "messageCount_other": "{{count}} meddelanden"
     },
     "config": {
@@ -1103,6 +1173,22 @@
     "listen": "Lyssna",
     "resume": "Återuppta ljud",
     "volume": "Volym"
+  },
+  "camera": {
+    "title": "Kamera",
+    "fullscreen": "Helskärm",
+    "listen": "Lyssna",
+    "volume": "Volym",
+    "codec": "Kodek",
+    "resolution": "Upplösning",
+    "microphone": "Mikrofon",
+    "controls": "Bild"
+  },
+  "webcam": {
+    "camera": "Kamera"
+  },
+  "microphone": {
+    "microphone": "Mikrofon"
   },
   "sessionControl": {
     "viewOnly": "Endast visning",
@@ -1153,13 +1239,37 @@
     "cancel": "Nej"
   },
   "overview": {
+    "title": "Översikt",
+    "sections": "Sidor",
+    "navigation": "Huvudsidor",
+    "status": "Status",
+    "search": "Sök i inställningarna",
+    "nothingFound": "Inga träffar",
     "host": {
       "title": "Värddator",
       "powerStatus": "Strömstatus",
       "poweredOn": "På",
       "poweredOff": "Av",
       "unknown": "Okänd"
-    }
+    },
+    "screen": {
+      "title": "Fjärrkonsol",
+      "open": "Öppna",
+      "openScreen": "Öppna fjärrkonsolen",
+      "loading": "Hämtar bild…",
+      "noSignal": "Ingen videosignal",
+      "unavailable": "Ingen bild just nu",
+      "stale": "Bilden kunde inte uppdateras och kan vara inaktuell."
+    },
+    "scenarios": {
+      "streamTitle": "Kamera och videoström",
+      "rtspOff": "RTSP är avstängt. Andra program får inte videoströmmen.",
+      "moreTitle": "Du kan också konfigurera",
+      "moreHide": "Dölj de här förslagen"
+    },
+    "popOut": "Öppna i ett separat fönster",
+    "collapse": "Fäll ihop navigeringen",
+    "expand": "Fäll ut navigeringen"
   },
   "dashboard": {
     "title": "Översikt",
@@ -1223,5 +1333,14 @@
   },
   "screenText": {
     "language": "Språk"
+  },
+  "media": {
+    "title": "Virtuella medier",
+    "drives": "Enheter",
+    "addHint": "En hämtad eller uppladdad avbildning visas i listan för någon av enheterna ovan.",
+    "off": "Den virtuella disken är avstängd",
+    "offHint": "Datorn får tillgång till enheterna från den här enheten när den virtuella disken aktiveras i USB-inställningarna.",
+    "setup": "USB-inställningar",
+    "notSetUp": "inte konfigurerat"
   }
 }

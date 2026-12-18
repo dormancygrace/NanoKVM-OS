@@ -255,7 +255,6 @@
     "flowControlHard": "Maskinvare",
     "dataBits": "Databiter",
     "stopBits": "Stoppbiter",
-    "confirm": "Ok",
     "usbSerial": "Seriell USB-konsoll"
   },
   "wol": {
@@ -268,6 +267,8 @@
     "cancel": "Avbryt"
   },
   "download": {
+    "uploading": "Laster opp",
+    "finishing": "Fullfører…",
     "title": "Bildedaster",
     "input": "Vennligst skriv inn et eksternt bilde URL",
     "ok": "Ok",
@@ -342,6 +343,22 @@
       "helpTranslate": "Hjelp med å oversette",
       "webTitle": "Netttittel",
       "webTitleDesc": "Tilpass nettsidetittelen",
+      "startPage": {
+        "auto": "Automatisk",
+        "autoDescription": "Automatisk: Fjernkonsollen åpnes når videoinnfanging er slått på, og oversikten åpnes når det er slått av.",
+        "title": "Startside",
+        "description": "Velg om enhetsoversikten eller fjernkonsollen skal åpnes etter pålogging.",
+        "overview": "Oversikt",
+        "screen": "Fjernkonsoll",
+        "failed": "Kunne ikke lagre startsiden."
+      },
+      "theme": "Tema",
+      "themeDesc": "Fargene i grensesnittet. System følger temaet på denne enheten. Bildet fra den eksterne datamaskinen påvirkes ikke.",
+      "themeDark": "Mørkt",
+      "themeLight": "Lyst",
+      "themeSystem": "System",
+      "toLight": "Lyst tema",
+      "toDark": "Mørkt tema",
       "menuBar": {
         "mode": "Visningsmodus",
         "modeDesc": "Skjul automatisk: linjen vises når musen når øvre kant.",
@@ -460,6 +477,9 @@
           "title": "Sertifikat",
           "remove": "Fjern"
         }
+      },
+      "ipv6": {
+        "cancel": "Avbryt"
       },
       "ethernet": {
         "title": "Ethernet IPv4",
@@ -630,7 +650,6 @@
       "indexSchedule": {
         "save": "Lagre"
       },
-      "title": "Programvare",
       "packages": "Pakker",
       "available": "Tilgjengelige pakker",
       "updatesTab": "Oppdateringer",
@@ -640,10 +659,23 @@
       "remove": "Fjern"
     },
     "updates": {
+      "offline": {
+        "install": "Installer oppdatering fra fil",
+        "invalidSize": "Velg et arkiv for frakoblet oppdatering av NanoKVM OS (.tar) på mellom 1 byte og 256 MiB."
+      },
       "apk": {
+        "check": "Se etter oppdateringer",
+        "install": "Installer oppdateringer",
+        "confirm": "Vil du installere disse pakkeoppdateringene? Video og styring kan bli avbrutt en kort stund.",
         "log": "Oppdateringslogg"
       },
       "title": "Oppdateringer",
+      "components": {
+        "names": {
+          "app": "Program",
+          "kernel": "Kjerne"
+        }
+      },
       "status": {
         "checking": "Ser etter oppdateringer…",
         "installing": "Installerer oppdateringer…",
@@ -759,12 +791,18 @@
     "extensions": {
       "title": "Utvidelser"
     },
+    "recovery": {
+      "cancel": "Avbryt"
+    },
     "ai": {
       "screenText": {
         "enabled": "Tekstgjenkjenning",
         "enabledDescription": "Når slått på, leser en knapp over skjermen teksten på den, og MCP og ZeroClaw kan også lese den. Slått av kan ingen av dem.",
         "switchFailed": "Innstillingen kunne ikke lagres"
       }
+    },
+    "schedule": {
+      "cancel": "Avbryt"
     },
     "notifications": {
       "title": "Varsler",
@@ -926,6 +964,39 @@
         "failed": "Innloggingen mislyktes: {{error}}",
         "authError": "Innloggingen fungerer ikke lenger: {{error}}",
         "changed": "Tjenesten, klient-ID-en eller tenant ble endret under innloggingen. Logg inn på nytt."
+      }
+    },
+    "events": {
+      "search": "Søk",
+      "groups": {
+        "power": "På-knapp",
+        "screen": "Skjerm",
+        "security": "Sikkerhet",
+        "settings": "Innstillinger"
+      }
+    },
+    "files": {
+      "menu": "Filer",
+      "title": "Filer i /data"
+    },
+    "hostSensors": {
+      "cancel": "Avbryt"
+    },
+    "netServices": {
+      "rtsp": {
+        "port": "Port",
+        "save": "Lagre",
+        "newPassword": "Nytt passord"
+      },
+      "snmp": {
+        "save": "Lagre"
+      },
+      "ups": {
+        "serial": "Seriell port",
+        "usbDevice": "Enhet",
+        "serialPort": "Port",
+        "save": "Lagre",
+        "newPassword": "Nytt passord"
       }
     }
   },
@@ -1103,6 +1174,22 @@
     "resume": "Gjenoppta lyd",
     "volume": "Volum"
   },
+  "camera": {
+    "title": "Kamera",
+    "fullscreen": "Fullskjerm",
+    "listen": "Lytt",
+    "volume": "Volum",
+    "codec": "Kodek",
+    "resolution": "Oppløsning",
+    "microphone": "Mikrofon",
+    "controls": "Bilde"
+  },
+  "webcam": {
+    "camera": "Kamera"
+  },
+  "microphone": {
+    "microphone": "Mikrofon"
+  },
   "sessionControl": {
     "viewOnly": "Bare visning",
     "take": "Ta kontroll",
@@ -1152,13 +1239,37 @@
     "cancel": "Nei"
   },
   "overview": {
+    "title": "Oversikt",
+    "sections": "Sider",
+    "navigation": "Hovedsider",
+    "status": "Status",
+    "search": "Søk i innstillingene",
+    "nothingFound": "Ingen treff",
     "host": {
       "title": "Vertsmaskin",
       "powerStatus": "Strømstatus",
       "poweredOn": "På",
       "poweredOff": "Av",
       "unknown": "Ukjent"
-    }
+    },
+    "screen": {
+      "title": "Fjernkonsoll",
+      "open": "Åpne",
+      "openScreen": "Åpne fjernkonsollen",
+      "loading": "Henter bilde…",
+      "noSignal": "Intet videosignal",
+      "unavailable": "Ikke noe bilde akkurat nå",
+      "stale": "Bildet kunne ikke oppdateres og kan være utdatert."
+    },
+    "scenarios": {
+      "streamTitle": "Kamera og strøm",
+      "rtspOff": "RTSP er av. Andre programmer mottar ikke videostrømmen.",
+      "moreTitle": "Du kan også konfigurere",
+      "moreHide": "Skjul disse forslagene"
+    },
+    "popOut": "Åpne i et eget vindu",
+    "collapse": "Skjul navigasjonen",
+    "expand": "Vis navigasjonen"
   },
   "dashboard": {
     "title": "Oversikt",
@@ -1222,5 +1333,14 @@
   },
   "screenText": {
     "language": "Språk"
+  },
+  "media": {
+    "title": "Virtuelle medier",
+    "drives": "Stasjoner",
+    "addHint": "En nedlastet eller opplastet avbildning vises i listen for en av stasjonene ovenfor.",
+    "off": "Den virtuelle disken er slått av",
+    "offHint": "Datamaskinen får tilgang til stasjonene fra denne enheten når den virtuelle disken slås på i USB-innstillingene.",
+    "setup": "USB-innstillinger",
+    "notSetUp": "ikke konfigurert"
   }
 }

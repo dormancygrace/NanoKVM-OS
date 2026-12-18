@@ -17,6 +17,23 @@
     "volume": "Lautstärke",
     "failed": "Audio nicht verfügbar. Überprüfen Sie die USB-Verbindung und versuchen Sie es erneut."
   },
+  "camera": {
+    "title": "Kamera",
+    "fullscreen": "Vollbild",
+    "listen": "Anhören",
+    "volume": "Lautstärke",
+    "fpsValue": "{{value}} fps",
+    "codec": "Codec",
+    "resolution": "Auflösung",
+    "microphone": "Mikrofon",
+    "controls": "Bild"
+  },
+  "webcam": {
+    "camera": "Kamera"
+  },
+  "microphone": {
+    "microphone": "Mikrofon"
+  },
   "inputConnection": {
     "idle": "Steuerkanal im Leerlauf",
     "connecting": "Verbindung zum Steuerkanal wird hergestellt",
@@ -166,6 +183,12 @@
     "openvpnUpDescription": "Ein OpenVPN-Profil kann den gesamten Verkehr durch den Tunnel leiten (redirect-gateway). Dann kann diese Seite ihre Verbindung verlieren."
   },
   "overview": {
+    "title": "Übersicht",
+    "sections": "Seiten",
+    "navigation": "Hauptseiten",
+    "status": "Status",
+    "search": "Einstellungen durchsuchen",
+    "nothingFound": "Nichts gefunden",
     "host": {
       "title": "Host",
       "powerStatus": "Betriebszustand",
@@ -173,12 +196,24 @@
       "poweredOff": "Ausgeschaltet",
       "unknown": "Unbekannt"
     },
+    "screen": {
+      "title": "Remote-Konsole",
+      "open": "Öffnen",
+      "openScreen": "Remote-Konsole öffnen",
+      "loading": "Bild wird geladen…",
+      "noSignal": "Kein Videosignal",
+      "unavailable": "Derzeit kein Bild",
+      "stale": "Das Bild konnte nicht aktualisiert werden und ist möglicherweise veraltet."
+    },
     "scenarios": {
       "streamTitle": "Kamera und Stream",
       "rtspOff": "RTSP ist aus: Andere Programme erhalten den Stream nicht.",
       "moreTitle": "Außerdem einrichtbar",
       "moreHide": "Diese Vorschläge ausblenden"
-    }
+    },
+    "popOut": "In einem separaten Fenster öffnen",
+    "collapse": "Navigation einklappen",
+    "expand": "Navigation ausklappen"
   },
   "dashboard": {
     "title": "Dashboard",
@@ -799,8 +834,7 @@
     "flowControlSoft": "Software",
     "flowControlHard": "Hardware",
     "dataBits": "Daten bits",
-    "stopBits": "Stopp bits",
-    "confirm": "Ok"
+    "stopBits": "Stopp bits"
   },
   "wol": {
     "title": "Wake-on-LAN",
@@ -850,8 +884,21 @@
   },
   "settings": {
     "netServices": {
+      "rtsp": {
+        "port": "Port",
+        "save": "Speichern",
+        "newPassword": "Neues Passwort"
+      },
+      "snmp": {
+        "save": "Speichern"
+      },
       "ups": {
-        "ambiguousUsb": "Mehrere USB-Geräte passen zu {{id}}. Wähle ein eindeutig erkennbares Gerät oder trenne das doppelte Gerät."
+        "serial": "Serieller Anschluss",
+        "usbDevice": "Gerät",
+        "ambiguousUsb": "Mehrere USB-Geräte passen zu {{id}}. Wähle ein eindeutig erkennbares Gerät oder trenne das doppelte Gerät.",
+        "serialPort": "Port",
+        "save": "Speichern",
+        "newPassword": "Neues Passwort"
       }
     },
     "shutdown": {
@@ -873,7 +920,6 @@
         "saved": "Zeitplan für die Indexaktualisierung gespeichert",
         "failed": "Der Zeitplan für die Indexaktualisierung konnte nicht geladen oder gespeichert werden"
       },
-      "title": "Software",
       "packages": "Pakete",
       "description": "Verwalten Sie Pakete aus den konfigurierten Alpine-Repositorys. Paketänderungen verwenden dieselbe APK-Datenbank und dieselben Dienste wie SSH.",
       "refresh": "Indizes aktualisieren",
@@ -906,6 +952,10 @@
       "requestFailed": "Die Software-Anfrage ist fehlgeschlagen. Überprüfen Sie die Verbindung zum Gerät und versuchen Sie es erneut."
     },
     "updates": {
+      "offline": {
+        "install": "Update aus Datei installieren",
+        "invalidSize": "Wählen Sie ein Offline-Update-Archiv für NanoKVM OS (.tar) mit einer Größe von 1 Byte bis 256 MiB aus."
+      },
       "apk": {
         "check": "Nach Updates suchen",
         "install": "Updates installieren",
@@ -940,6 +990,7 @@
           "firmware": "Board-Firmware",
           "keys": "Signaturschlüssel",
           "rustdesk": "RustDesk",
+          "hostSensors": "Sensoren des Computers",
           "bootloader": "Bootloader",
           "zlib": "Kompressionsbibliothek",
           "openssl": "OpenSSL",
@@ -1236,6 +1287,22 @@
       "languagePartialHint": "Teilweise übersetzt. Fehlende Texte werden auf Englisch angezeigt.",
       "webTitle": "Web Titel",
       "webTitleDesc": "Passen Sie den Web-Seite Titel an",
+      "startPage": {
+        "auto": "Automatisch",
+        "autoDescription": "Automatisch: Bei aktiver Videoerfassung öffnet sich die Remote-Konsole, andernfalls die Übersicht.",
+        "title": "Startseite",
+        "description": "Wählen Sie, ob nach der Anmeldung die Geräteübersicht oder direkt die Remote-Konsole geöffnet wird.",
+        "overview": "Übersicht",
+        "screen": "Remote-Konsole",
+        "failed": "Die Startseite konnte nicht gespeichert werden."
+      },
+      "theme": "Design",
+      "themeDesc": "Farben der Benutzeroberfläche. „System“ folgt dem Design dieses Geräts. Das Bild des entfernten Computers bleibt unverändert.",
+      "themeDark": "Dunkel",
+      "themeLight": "Hell",
+      "themeSystem": "System",
+      "toLight": "Helles Design",
+      "toDark": "Dunkles Design",
       "menuBar": {
         "preset": {
           "title": "Schaltflächen in der Leiste",
@@ -1468,7 +1535,6 @@
       "confirmDisableDescription": "Der Computer verliert Tastatur, Maus, Speicher, Audio und USB-Netzwerk des NanoKVM, bis USB hier wieder eingeschaltet wird. Auch die Internetfreigabe über USB wird beendet. RustDesk verliert die Tastatur- und Maussteuerung.",
       "off": "Aus",
       "title": "USB-Zusammenstellung",
-      "gadget": "USB-Gadget",
       "compositionMenu": "Zusammenstellung",
       "identityMenu": "Identität (VID/PID)",
       "budgetTitle": "Endpunkt-Budget",
@@ -2699,7 +2765,20 @@
       "title": "Ereignisprotokoll",
       "description": "Was mit dem Host geschah (Stromversorgung, Bild, ein Absturz auf dem Bildschirm), Anmeldungen von neuen Adressen und gesperrte, und wer eine Taste gedrückt oder das Image im virtuellen Laufwerk gewechselt hat. Die neuesten {{count}} Ereignisse bleiben erhalten, auch über Neustarts.",
       "empty": "Noch keine Ereignisse.",
-      "failed": "Das Ereignisprotokoll konnte nicht gelesen werden."
+      "failed": "Das Ereignisprotokoll konnte nicht gelesen werden.",
+      "search": "Suchen",
+      "groups": {
+        "power": "Stromversorgung",
+        "screen": "Bildschirm",
+        "security": "Sicherheit",
+        "settings": "Einstellungen",
+        "system": "NanoKVM"
+      }
+    },
+    "files": {
+      "menu": "Dateien",
+      "title": "Dateien in /data",
+      "skipped": "Übersprungen (existiert bereits oder ungültiger Name): {{names}}"
     },
     "hostSensors": {
       "watchdog": "Watchdog",
@@ -2985,7 +3064,15 @@
     "password": "Passwort",
     "code": "Code aus der Authenticator-App oder Wiederherstellungscode",
     "confirm": "Bestätigen",
-    "failed": "Das Passwort konnte nicht bestätigt werden.",
-    "declined": "Das Terminal benötigt Ihr Passwort. Laden Sie die Seite neu, um es erneut zu versuchen."
+    "failed": "Das Passwort konnte nicht bestätigt werden."
+  },
+  "media": {
+    "title": "Virtuelle Medien",
+    "drives": "Laufwerke",
+    "addHint": "Heruntergeladene oder hochgeladene Abbilder erscheinen in der Liste eines der Laufwerke oben.",
+    "off": "Das virtuelle Laufwerk ist ausgeschaltet",
+    "offHint": "Sobald das virtuelle Laufwerk in den USB-Einstellungen aktiviert ist, sieht der Computer die Laufwerke dieses Geräts.",
+    "setup": "USB-Einstellungen",
+    "notSetUp": "nicht eingerichtet"
   }
 }

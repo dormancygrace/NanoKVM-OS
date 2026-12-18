@@ -255,7 +255,6 @@
     "flowControlHard": "Hardveres",
     "dataBits": "Adatbitek",
     "stopBits": "Stop bitek",
-    "confirm": "Ok",
     "usbSerial": "USB soros konzol"
   },
   "wol": {
@@ -268,6 +267,8 @@
     "cancel": "Mégse"
   },
   "download": {
+    "uploading": "Feltöltés",
+    "finishing": "Befejezés…",
     "title": "Képletöltő",
     "input": "Adjon meg egy távoli képet URL",
     "ok": "Ok",
@@ -342,6 +343,22 @@
       "helpTranslate": "Segíts a fordításban",
       "webTitle": "Webcím",
       "webTitleDesc": "A weboldal címének testreszabása",
+      "startPage": {
+        "auto": "Automatikus",
+        "autoDescription": "Automatikus: bekapcsolt képrögzítésnél a távoli konzol, kikapcsolt képrögzítésnél az áttekintés nyílik meg.",
+        "title": "Kezdőoldal",
+        "description": "Válassza ki, hogy bejelentkezés után az eszköz áttekintése vagy közvetlenül a távoli konzol nyíljon meg.",
+        "overview": "Áttekintés",
+        "screen": "Távoli konzol",
+        "failed": "Nem sikerült menteni a kezdőoldalt."
+      },
+      "theme": "Téma",
+      "themeDesc": "A felület színei. A Rendszer beállítás az eszköz témáját követi. A távoli számítógép képe nem változik.",
+      "themeDark": "Sötét",
+      "themeLight": "Világos",
+      "themeSystem": "Rendszer",
+      "toLight": "Világos téma",
+      "toDark": "Sötét téma",
       "menuBar": {
         "mode": "Megjelenítési mód",
         "modeDesc": "Automatikus elrejtés: a sáv akkor jelenik meg, amikor az egér a felső szélhez ér.",
@@ -550,7 +567,8 @@
         "private": "Privát cím",
         "disconnectHint": "Az IPv6 kikapcsolása lezár minden IPv6 kapcsolatot. Újra tud csatlakozni IPv4 címmel.",
         "loadFailed": "Hiba az IPv6 státusz beolvasásakor.",
-        "saveFailed": "Hiba az IPv6 változtatásakor. Ha IPv6-on keresztül volt csatlakozva, csatlakozzon újra IPv4-gyel."
+        "saveFailed": "Hiba az IPv6 változtatásakor. Ha IPv6-on keresztül volt csatlakozva, csatlakozzon újra IPv4-gyel.",
+        "cancel": "Mégse"
       },
       "wifiAp": {
         "title": "Hozzáférési pont",
@@ -654,7 +672,6 @@
       "indexSchedule": {
         "save": "Mentés"
       },
-      "title": "Szoftverek",
       "packages": "Csomagok",
       "available": "Elérhető csomagok",
       "updatesTab": "Frissítések",
@@ -664,10 +681,23 @@
       "remove": "Eltávolítás"
     },
     "updates": {
+      "offline": {
+        "install": "Frissítés telepítése fájlból",
+        "invalidSize": "Válasszon egy 1 bájt és 256 MiB közötti méretű NanoKVM OS offline frissítési archívumot (.tar)."
+      },
       "apk": {
+        "check": "Frissítések keresése",
+        "install": "Frissítések telepítése",
+        "confirm": "Telepíti ezeket a csomagfrissítéseket? A videó és a vezérlés rövid időre megszakadhat.",
         "log": "Frissítési napló"
       },
       "title": "Frissítések",
+      "components": {
+        "names": {
+          "app": "Alkalmazás",
+          "kernel": "Rendszermag"
+        }
+      },
       "status": {
         "checking": "Frissítések keresése…",
         "installing": "Frissítések telepítése…",
@@ -784,12 +814,18 @@
     "extensions": {
       "title": "Bővítmények"
     },
+    "recovery": {
+      "cancel": "Mégse"
+    },
     "ai": {
       "screenText": {
         "enabled": "Szövegfelismerés",
         "enabledDescription": "Bekapcsolva a képernyő feletti gomb felolvassa a rajta lévő szöveget, és az MCP és a ZeroClaw is olvashatja. Kikapcsolva egyikük sem.",
         "switchFailed": "A beállítást nem sikerült menteni"
       }
+    },
+    "schedule": {
+      "cancel": "Mégse"
     },
     "notifications": {
       "title": "Értesítések",
@@ -951,6 +987,39 @@
         "failed": "A bejelentkezés nem sikerült: {{error}}",
         "authError": "A bejelentkezés már nem működik: {{error}}",
         "changed": "A bejelentkezés közben megváltozott a szolgáltatás, az ügyfél-azonosító vagy a tenant. Jelentkezzen be újra."
+      }
+    },
+    "events": {
+      "search": "Keresés",
+      "groups": {
+        "power": "Bekapcsolás",
+        "screen": "Képernyő",
+        "security": "Biztonság",
+        "settings": "Beállítások"
+      }
+    },
+    "files": {
+      "menu": "Fájlok",
+      "title": "Fájlok a /data mappában"
+    },
+    "hostSensors": {
+      "cancel": "Mégse"
+    },
+    "netServices": {
+      "rtsp": {
+        "port": "Port",
+        "save": "Mentés",
+        "newPassword": "Új jelszó"
+      },
+      "snmp": {
+        "save": "Mentés"
+      },
+      "ups": {
+        "serial": "Soros port",
+        "usbDevice": "Eszköz",
+        "serialPort": "Port",
+        "save": "Mentés",
+        "newPassword": "Új jelszó"
       }
     }
   },
@@ -1135,6 +1204,22 @@
       "playback": "A böngésző nem tudta elindítani a hanglejásztást. Nyomd meg a Hallgasd-ot, hogy újrapróbálkozzon."
     }
   },
+  "camera": {
+    "title": "Kamera",
+    "fullscreen": "Teljes képernyő",
+    "listen": "Hallgatás",
+    "volume": "Hangerő",
+    "codec": "Kodek",
+    "resolution": "Felbontás",
+    "microphone": "Mikrofon",
+    "controls": "Kép"
+  },
+  "webcam": {
+    "camera": "Kamera"
+  },
+  "microphone": {
+    "microphone": "Mikrofon"
+  },
   "sessionControl": {
     "viewOnly": "Csak megtekintés",
     "take": "Vezérlés átvétele",
@@ -1184,13 +1269,37 @@
     "cancel": "Nem"
   },
   "overview": {
+    "title": "Áttekintés",
+    "sections": "Oldalak",
+    "navigation": "Fő oldalak",
+    "status": "Állapot",
+    "search": "Keresés a beállításokban",
+    "nothingFound": "Nincs találat",
     "host": {
       "title": "Gazdagép",
       "powerStatus": "Tápellátás állapota",
       "poweredOn": "Bekapcsolva",
       "poweredOff": "Kikapcsolva",
       "unknown": "Ismeretlen"
-    }
+    },
+    "screen": {
+      "title": "Távoli konzol",
+      "open": "Megnyitás",
+      "openScreen": "A távoli konzol megnyitása",
+      "loading": "Kép betöltése…",
+      "noSignal": "Nincs videojel",
+      "unavailable": "Jelenleg nincs kép",
+      "stale": "A képet nem sikerült frissíteni, ezért elavult lehet."
+    },
+    "scenarios": {
+      "streamTitle": "Kamera és videoközvetítés",
+      "rtspOff": "Az RTSP ki van kapcsolva. Más programok nem kapják meg a videoközvetítést.",
+      "moreTitle": "Ezeket is beállíthatja",
+      "moreHide": "Javaslatok elrejtése"
+    },
+    "popOut": "Megnyitás külön ablakban",
+    "collapse": "Navigáció összecsukása",
+    "expand": "Navigáció kibontása"
   },
   "dashboard": {
     "title": "Áttekintés",
@@ -1254,5 +1363,14 @@
   },
   "screenText": {
     "language": "Nyelv"
+  },
+  "media": {
+    "title": "Virtuális adathordozók",
+    "drives": "Meghajtók",
+    "addHint": "A letöltött vagy feltöltött lemezkép a fenti meghajtók egyikének listájában jelenik meg.",
+    "off": "A virtuális lemez ki van kapcsolva",
+    "offHint": "A számítógép hozzáfér az eszköz meghajtóihoz, ha bekapcsolja a virtuális lemezt az USB-beállításokban.",
+    "setup": "USB-beállítások",
+    "notSetUp": "nincs beállítva"
   }
 }

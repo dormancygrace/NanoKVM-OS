@@ -255,7 +255,6 @@
     "flowControlHard": "Sprzętowe",
     "dataBits": "Bity danych",
     "stopBits": "Bity stopu",
-    "confirm": "Ok",
     "usbSerial": "Konsola szeregowa USB"
   },
   "wol": {
@@ -268,6 +267,8 @@
     "cancel": "Anuluj"
   },
   "download": {
+    "uploading": "Przesyłanie",
+    "finishing": "Kończenie…",
     "title": "Narzędzie do pobierania obrazów",
     "input": "Proszę wprowadzić zdalny obraz URL",
     "ok": "Ok",
@@ -342,6 +343,22 @@
       "helpTranslate": "Pomóż w tłumaczeniu",
       "webTitle": "Tytuł strony internetowej",
       "webTitleDesc": "Dostosuj tytuł strony internetowej",
+      "startPage": {
+        "auto": "Automatycznie",
+        "autoDescription": "Automatycznie: przy włączonym przechwytywaniu obrazu otwiera się konsola zdalna, a przy wyłączonym przegląd.",
+        "title": "Strona początkowa",
+        "description": "Wybierz, czy po zalogowaniu otworzy się przegląd urządzenia, czy od razu konsola zdalna.",
+        "overview": "Przegląd",
+        "screen": "Konsola zdalna",
+        "failed": "Nie udało się zapisać strony początkowej."
+      },
+      "theme": "Motyw",
+      "themeDesc": "Kolory interfejsu. Opcja Systemowy używa motywu tego urządzenia. Obraz z komputera zdalnego pozostaje bez zmian.",
+      "themeDark": "Ciemny",
+      "themeLight": "Jasny",
+      "themeSystem": "Systemowy",
+      "toLight": "Jasny motyw",
+      "toDark": "Ciemny motyw",
       "menuBar": {
         "mode": "Tryb wyświetlania",
         "modeDesc": "Autoukrywanie: pasek pojawia się, gdy mysz dotrze do górnej krawędzi.",
@@ -460,6 +477,9 @@
           "title": "Certyfikat",
           "remove": "Usuń"
         }
+      },
+      "ipv6": {
+        "cancel": "Anuluj"
       },
       "ethernet": {
         "title": "Ethernet IPv4",
@@ -630,7 +650,6 @@
       "indexSchedule": {
         "save": "Zapisz"
       },
-      "title": "Oprogramowanie",
       "packages": "Pakiety",
       "available": "Dostępne pakiety",
       "updatesTab": "Aktualizacje",
@@ -640,10 +659,23 @@
       "remove": "Usuń"
     },
     "updates": {
+      "offline": {
+        "install": "Zainstaluj aktualizację z pliku",
+        "invalidSize": "Wybierz archiwum aktualizacji offline NanoKVM OS (.tar) o rozmiarze od 1 bajtu do 256 MiB."
+      },
       "apk": {
+        "check": "Sprawdź aktualizacje",
+        "install": "Zainstaluj aktualizacje",
+        "confirm": "Zainstalować te aktualizacje pakietów? Obraz i sterowanie mogą na chwilę przestać działać.",
         "log": "Dziennik aktualizacji"
       },
       "title": "Aktualizacje",
+      "components": {
+        "names": {
+          "app": "Aplikacja",
+          "kernel": "Jądro"
+        }
+      },
       "status": {
         "checking": "Sprawdzanie aktualizacji…",
         "installing": "Instalowanie aktualizacji…",
@@ -759,12 +791,18 @@
     "extensions": {
       "title": "Rozszerzenia"
     },
+    "recovery": {
+      "cancel": "Anuluj"
+    },
     "ai": {
       "screenText": {
         "enabled": "Rozpoznawanie tekstu",
         "enabledDescription": "Gdy włączone, przycisk nad ekranem odczytuje tekst na nim, a MCP i ZeroClaw też mogą go odczytać. Gdy wyłączone, nikt z nich nie może.",
         "switchFailed": "Nie udało się zapisać ustawienia"
       }
+    },
+    "schedule": {
+      "cancel": "Anuluj"
     },
     "notifications": {
       "title": "Powiadomienia",
@@ -926,6 +964,39 @@
         "failed": "Logowanie nie powiodło się: {{error}}",
         "authError": "Logowanie już nie działa: {{error}}",
         "changed": "Podczas logowania zmieniono usługę, identyfikator klienta lub dzierżawę. Zaloguj się ponownie."
+      }
+    },
+    "events": {
+      "search": "Szukaj",
+      "groups": {
+        "power": "Zasilanie",
+        "screen": "Ekran",
+        "security": "Bezpieczeństwo",
+        "settings": "Ustawienia"
+      }
+    },
+    "files": {
+      "menu": "Pliki",
+      "title": "Pliki w /data"
+    },
+    "hostSensors": {
+      "cancel": "Anuluj"
+    },
+    "netServices": {
+      "rtsp": {
+        "port": "Port",
+        "save": "Zapisz",
+        "newPassword": "Nowe hasło"
+      },
+      "snmp": {
+        "save": "Zapisz"
+      },
+      "ups": {
+        "serial": "Port szeregowy",
+        "usbDevice": "Urządzenie",
+        "serialPort": "Port",
+        "save": "Zapisz",
+        "newPassword": "Nowe hasło"
       }
     }
   },
@@ -1104,6 +1175,22 @@
     "resume": "Wznów dźwięk",
     "volume": "Głośność"
   },
+  "camera": {
+    "title": "Kamera",
+    "fullscreen": "Pełny ekran",
+    "listen": "Słuchaj",
+    "volume": "Głośność",
+    "codec": "Kodek",
+    "resolution": "Rozdzielczość",
+    "microphone": "Mikrofon",
+    "controls": "Obraz"
+  },
+  "webcam": {
+    "camera": "Kamera"
+  },
+  "microphone": {
+    "microphone": "Mikrofon"
+  },
   "sessionControl": {
     "viewOnly": "Tylko podgląd",
     "take": "Przejmij kontrolę",
@@ -1153,13 +1240,37 @@
     "cancel": "Nie"
   },
   "overview": {
+    "title": "Przegląd",
+    "sections": "Strony",
+    "navigation": "Główne strony",
+    "status": "Stan",
+    "search": "Szukaj w ustawieniach",
+    "nothingFound": "Brak wyników",
     "host": {
       "title": "Komputer",
       "powerStatus": "Stan zasilania",
       "poweredOn": "Włączony",
       "poweredOff": "Wyłączony",
       "unknown": "Nieznany"
-    }
+    },
+    "screen": {
+      "title": "Konsola zdalna",
+      "open": "Otwórz",
+      "openScreen": "Otwórz konsolę zdalną",
+      "loading": "Pobieranie obrazu…",
+      "noSignal": "Brak sygnału wideo",
+      "unavailable": "Obraz jest obecnie niedostępny",
+      "stale": "Nie udało się odświeżyć obrazu, więc może być nieaktualny."
+    },
+    "scenarios": {
+      "streamTitle": "Kamera i strumień",
+      "rtspOff": "RTSP jest wyłączony. Inne programy nie otrzymują strumienia.",
+      "moreTitle": "Możesz też skonfigurować",
+      "moreHide": "Ukryj te sugestie"
+    },
+    "popOut": "Otwórz w osobnym oknie",
+    "collapse": "Zwiń panel nawigacji",
+    "expand": "Rozwiń panel nawigacji"
   },
   "dashboard": {
     "title": "Panel informacyjny",
@@ -1223,5 +1334,14 @@
   },
   "screenText": {
     "language": "Język"
+  },
+  "media": {
+    "title": "Nośniki wirtualne",
+    "drives": "Napędy",
+    "addHint": "Pobrany lub przesłany obraz pojawi się na liście jednego z napędów powyżej.",
+    "off": "Dysk wirtualny jest wyłączony",
+    "offHint": "Komputer uzyska dostęp do napędów tego urządzenia po włączeniu dysku wirtualnego w ustawieniach USB.",
+    "setup": "Ustawienia USB",
+    "notSetUp": "nie skonfigurowano"
   }
 }

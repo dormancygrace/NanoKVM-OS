@@ -255,7 +255,6 @@
     "flowControlHard": "Perangkat keras",
     "dataBits": "Bit data",
     "stopBits": "Hentikan bit",
-    "confirm": "Ok",
     "usbSerial": "Konsol serial USB"
   },
   "wol": {
@@ -268,6 +267,8 @@
     "cancel": "Batal"
   },
   "download": {
+    "uploading": "Mengunggah",
+    "finishing": "Menyelesaikan…",
     "title": "Pengunduh Gambar",
     "input": "Silakan masukkan gambar jarak jauh URL",
     "ok": "Ok",
@@ -342,6 +343,22 @@
       "helpTranslate": "Bantu menerjemahkan",
       "webTitle": "Judul Web",
       "webTitleDesc": "Menyesuaikan judul halaman web",
+      "startPage": {
+        "auto": "Otomatis",
+        "autoDescription": "Otomatis: konsol jarak jauh terbuka saat tangkapan video aktif, dan ikhtisar terbuka saat tangkapan video nonaktif.",
+        "title": "Halaman awal",
+        "description": "Pilih apakah ikhtisar perangkat atau konsol jarak jauh langsung terbuka setelah masuk.",
+        "overview": "Ikhtisar",
+        "screen": "Konsol jarak jauh",
+        "failed": "Halaman awal tidak dapat disimpan."
+      },
+      "theme": "Tema",
+      "themeDesc": "Warna antarmuka. Opsi Sistem mengikuti tema perangkat ini. Tampilan komputer jarak jauh tidak berubah.",
+      "themeDark": "Gelap",
+      "themeLight": "Terang",
+      "themeSystem": "Sistem",
+      "toLight": "Tema terang",
+      "toDark": "Tema gelap",
       "menuBar": {
         "mode": "Mode Tampilan",
         "modeDesc": "Sembunyikan otomatis: bilah muncul saat mouse mencapai tepi atas.",
@@ -460,6 +477,9 @@
           "title": "Sertifikat",
           "remove": "Hapus"
         }
+      },
+      "ipv6": {
+        "cancel": "Batal"
       },
       "ethernet": {
         "title": "Ethernet IPv4",
@@ -630,7 +650,6 @@
       "indexSchedule": {
         "save": "Simpan"
       },
-      "title": "Perangkat lunak",
       "packages": "Paket",
       "available": "Paket tersedia",
       "updatesTab": "Pembaruan",
@@ -640,10 +659,23 @@
       "remove": "Hapus"
     },
     "updates": {
+      "offline": {
+        "install": "Instal pembaruan dari berkas",
+        "invalidSize": "Pilih arsip pembaruan luring NanoKVM OS (.tar) berukuran 1 byte hingga 256 MiB."
+      },
       "apk": {
+        "check": "Periksa pembaruan",
+        "install": "Instal pembaruan",
+        "confirm": "Instal pembaruan paket ini? Video dan kendali mungkin terputus sebentar.",
         "log": "Log pembaruan"
       },
       "title": "Pembaruan",
+      "components": {
+        "names": {
+          "app": "Aplikasi",
+          "kernel": "Kernel"
+        }
+      },
       "status": {
         "checking": "Memeriksa pembaruan…",
         "installing": "Memasang pembaruan…",
@@ -757,12 +789,18 @@
     "extensions": {
       "title": "Ekstensi"
     },
+    "recovery": {
+      "cancel": "Batalkan"
+    },
     "ai": {
       "screenText": {
         "enabled": "Pengenalan teks",
         "enabledDescription": "Saat aktif, tombol di atas layar membaca teks di layar, dan MCP serta ZeroClaw juga bisa membacanya. Saat nonaktif, tidak satu pun bisa.",
         "switchFailed": "Pengaturan tidak dapat disimpan"
       }
+    },
+    "schedule": {
+      "cancel": "Batalkan"
     },
     "notifications": {
       "title": "Notifikasi",
@@ -924,6 +962,39 @@
         "failed": "Gagal masuk: {{error}}",
         "authError": "Login tidak lagi berfungsi: {{error}}",
         "changed": "Layanan, ID klien, atau tenant berubah selama proses masuk. Masuk lagi."
+      }
+    },
+    "events": {
+      "search": "Cari",
+      "groups": {
+        "power": "Daya",
+        "screen": "Layar",
+        "security": "Keamanan",
+        "settings": "Pengaturan"
+      }
+    },
+    "files": {
+      "menu": "Berkas",
+      "title": "Berkas di /data"
+    },
+    "hostSensors": {
+      "cancel": "Batalkan"
+    },
+    "netServices": {
+      "rtsp": {
+        "port": "Port",
+        "save": "Simpan",
+        "newPassword": "Kata sandi baru"
+      },
+      "snmp": {
+        "save": "Simpan"
+      },
+      "ups": {
+        "serial": "Port Serial",
+        "usbDevice": "Perangkat",
+        "serialPort": "Port",
+        "save": "Simpan",
+        "newPassword": "Kata sandi baru"
       }
     }
   },
@@ -1100,6 +1171,22 @@
     "resume": "Lanjutkan audio",
     "volume": "Volume"
   },
+  "camera": {
+    "title": "Kamera",
+    "fullscreen": "Layar penuh",
+    "listen": "Dengarkan",
+    "volume": "Volume",
+    "codec": "Kodek",
+    "resolution": "Resolusi",
+    "microphone": "Mikrofon",
+    "controls": "Gambar"
+  },
+  "webcam": {
+    "camera": "Kamera"
+  },
+  "microphone": {
+    "microphone": "Mikrofon"
+  },
   "sessionControl": {
     "viewOnly": "Hanya lihat",
     "take": "Ambil kendali",
@@ -1149,13 +1236,37 @@
     "cancel": "Tidak"
   },
   "overview": {
+    "title": "Ikhtisar",
+    "sections": "Halaman",
+    "navigation": "Halaman utama",
+    "status": "Status",
+    "search": "Cari di pengaturan",
+    "nothingFound": "Tidak ada hasil",
     "host": {
       "title": "Komputer host",
       "powerStatus": "Status daya",
       "poweredOn": "Menyala",
       "poweredOff": "Mati",
       "unknown": "Tidak diketahui"
-    }
+    },
+    "screen": {
+      "title": "Konsol jarak jauh",
+      "open": "Buka",
+      "openScreen": "Buka konsol jarak jauh",
+      "loading": "Memuat gambar…",
+      "noSignal": "Tidak ada sinyal video",
+      "unavailable": "Belum ada gambar",
+      "stale": "Gambar tidak dapat diperbarui dan mungkin sudah tidak mutakhir."
+    },
+    "scenarios": {
+      "streamTitle": "Kamera dan siaran",
+      "rtspOff": "RTSP nonaktif. Program lain tidak menerima siaran.",
+      "moreTitle": "Anda juga dapat mengatur",
+      "moreHide": "Sembunyikan saran ini"
+    },
+    "popOut": "Buka di jendela terpisah",
+    "collapse": "Ciutkan navigasi",
+    "expand": "Luaskan navigasi"
   },
   "dashboard": {
     "title": "Dasbor",
@@ -1219,5 +1330,14 @@
   },
   "screenText": {
     "language": "Bahasa"
+  },
+  "media": {
+    "title": "Media virtual",
+    "drives": "Drive",
+    "addHint": "Citra yang diunduh atau diunggah muncul dalam daftar salah satu drive di atas.",
+    "off": "Disk virtual dinonaktifkan",
+    "offHint": "Komputer dapat mengakses drive dari perangkat ini setelah disk virtual diaktifkan di pengaturan USB.",
+    "setup": "Pengaturan USB",
+    "notSetUp": "belum disiapkan"
   }
 }

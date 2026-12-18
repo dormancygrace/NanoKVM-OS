@@ -255,7 +255,6 @@
     "flowControlHard": "Phần cứng",
     "dataBits": "Bit dữ liệu",
     "stopBits": "Bit dừng",
-    "confirm": "OK",
     "usbSerial": "Bảng điều khiển nối tiếp USB"
   },
   "wol": {
@@ -268,6 +267,8 @@
     "cancel": "Hủy"
   },
   "download": {
+    "uploading": "Đang tải lên",
+    "finishing": "Đang hoàn tất…",
     "title": "Trình tải xuống hình ảnh",
     "input": "Vui lòng nhập hình ảnh từ xa URL",
     "ok": "OK",
@@ -342,6 +343,22 @@
       "helpTranslate": "Giúp dịch",
       "webTitle": "Tiêu đề trang web",
       "webTitleDesc": "Tùy chỉnh tiêu đề trang web",
+      "startPage": {
+        "auto": "Tự động",
+        "autoDescription": "Tự động: mở bảng điều khiển từ xa khi bật thu hình, hoặc mở trang tổng quan khi tắt thu hình.",
+        "title": "Trang khởi đầu",
+        "description": "Chọn mở trang tổng quan của thiết bị hoặc mở ngay bảng điều khiển từ xa sau khi đăng nhập.",
+        "overview": "Tổng quan",
+        "screen": "Bảng điều khiển từ xa",
+        "failed": "Không thể lưu trang khởi đầu."
+      },
+      "theme": "Giao diện",
+      "themeDesc": "Màu sắc của giao diện. Tùy chọn Hệ thống dùng giao diện của thiết bị này. Hình ảnh từ máy tính từ xa không thay đổi.",
+      "themeDark": "Tối",
+      "themeLight": "Sáng",
+      "themeSystem": "Hệ thống",
+      "toLight": "Giao diện sáng",
+      "toDark": "Giao diện tối",
       "menuBar": {
         "mode": "Chế độ hiển thị",
         "modeDesc": "Tự ẩn: thanh xuất hiện khi chuột chạm cạnh trên.",
@@ -460,6 +477,9 @@
           "title": "Chứng chỉ",
           "remove": "Gỡ bỏ"
         }
+      },
+      "ipv6": {
+        "cancel": "Hủy"
       },
       "ethernet": {
         "title": "Ethernet IPv4",
@@ -630,7 +650,6 @@
       "indexSchedule": {
         "save": "Lưu"
       },
-      "title": "Phần mềm",
       "packages": "Gói",
       "available": "Gói có sẵn",
       "updatesTab": "Cập nhật",
@@ -640,10 +659,23 @@
       "remove": "Gỡ bỏ"
     },
     "updates": {
+      "offline": {
+        "install": "Cài đặt bản cập nhật từ tệp",
+        "invalidSize": "Chọn tệp lưu trữ bản cập nhật ngoại tuyến NanoKVM OS (.tar) có kích thước từ 1 byte đến 256 MiB."
+      },
       "apk": {
+        "check": "Kiểm tra bản cập nhật",
+        "install": "Cài đặt bản cập nhật",
+        "confirm": "Cài đặt các bản cập nhật gói này? Video và kết nối điều khiển có thể bị gián đoạn trong thời gian ngắn.",
         "log": "Nhật ký cập nhật"
       },
       "title": "Cập nhật",
+      "components": {
+        "names": {
+          "app": "Ứng dụng",
+          "kernel": "Nhân hệ điều hành"
+        }
+      },
       "status": {
         "checking": "Đang kiểm tra cập nhật…",
         "installing": "Đang cài đặt cập nhật…",
@@ -760,12 +792,18 @@
     "extensions": {
       "title": "Tiện ích mở rộng"
     },
+    "recovery": {
+      "cancel": "Hủy"
+    },
     "ai": {
       "screenText": {
         "enabled": "Nhận dạng văn bản",
         "enabledDescription": "Khi bật, một nút phía trên màn hình đọc văn bản trên đó, và MCP cùng ZeroClaw cũng đọc được. Khi tắt, không ai trong số đó đọc được.",
         "switchFailed": "Không thể lưu cài đặt"
       }
+    },
+    "schedule": {
+      "cancel": "Hủy"
     },
     "notifications": {
       "title": "Thông báo",
@@ -927,6 +965,39 @@
         "failed": "Đăng nhập thất bại: {{error}}",
         "authError": "Đăng nhập không còn hoạt động: {{error}}",
         "changed": "Dịch vụ, Client ID hoặc tenant đã thay đổi trong khi đăng nhập. Hãy đăng nhập lại."
+      }
+    },
+    "events": {
+      "search": "Tìm kiếm",
+      "groups": {
+        "power": "Nguồn",
+        "screen": "Màn hình",
+        "security": "Bảo mật",
+        "settings": "Cài đặt"
+      }
+    },
+    "files": {
+      "menu": "Tệp",
+      "title": "Tệp trong /data"
+    },
+    "hostSensors": {
+      "cancel": "Hủy"
+    },
+    "netServices": {
+      "rtsp": {
+        "port": "Cổng",
+        "save": "Lưu",
+        "newPassword": "Mật khẩu mới"
+      },
+      "snmp": {
+        "save": "Lưu"
+      },
+      "ups": {
+        "serial": "Cổng Nối Tiếp",
+        "usbDevice": "Thiết bị",
+        "serialPort": "Cổng",
+        "save": "Lưu",
+        "newPassword": "Mật khẩu mới"
       }
     }
   },
@@ -1103,6 +1174,22 @@
     "resume": "Tiếp tục âm thanh",
     "volume": "Âm lượng"
   },
+  "camera": {
+    "title": "Camera",
+    "fullscreen": "Toàn màn hình",
+    "listen": "Nghe",
+    "volume": "Âm lượng",
+    "codec": "Bộ mã hóa",
+    "resolution": "Độ phân giải",
+    "microphone": "Micrô",
+    "controls": "Hình ảnh"
+  },
+  "webcam": {
+    "camera": "Camera"
+  },
+  "microphone": {
+    "microphone": "Micrô"
+  },
   "sessionControl": {
     "viewOnly": "Chỉ xem",
     "take": "Giành quyền điều khiển",
@@ -1152,13 +1239,37 @@
     "cancel": "Không"
   },
   "overview": {
+    "title": "Tổng quan",
+    "sections": "Trang",
+    "navigation": "Các trang chính",
+    "status": "Trạng thái",
+    "search": "Tìm trong phần cài đặt",
+    "nothingFound": "Không tìm thấy kết quả",
     "host": {
       "title": "Máy chủ",
       "powerStatus": "Trạng thái nguồn",
       "poweredOn": "Đang bật",
       "poweredOff": "Đã tắt",
       "unknown": "Không rõ"
-    }
+    },
+    "screen": {
+      "title": "Bảng điều khiển từ xa",
+      "open": "Mở",
+      "openScreen": "Mở bảng điều khiển từ xa",
+      "loading": "Đang tải hình ảnh…",
+      "noSignal": "Không có tín hiệu video",
+      "unavailable": "Hiện không có hình ảnh",
+      "stale": "Không thể làm mới hình ảnh. Hình đang hiển thị có thể đã cũ."
+    },
+    "scenarios": {
+      "streamTitle": "Camera và luồng video",
+      "rtspOff": "RTSP đang tắt. Các chương trình khác không nhận được luồng video.",
+      "moreTitle": "Bạn cũng có thể thiết lập",
+      "moreHide": "Ẩn các gợi ý này"
+    },
+    "popOut": "Mở trong cửa sổ riêng",
+    "collapse": "Thu gọn thanh điều hướng",
+    "expand": "Mở rộng thanh điều hướng"
   },
   "dashboard": {
     "title": "Tổng quan",
@@ -1222,5 +1333,14 @@
   },
   "screenText": {
     "language": "Ngôn ngữ"
+  },
+  "media": {
+    "title": "Phương tiện ảo",
+    "drives": "Ổ đĩa",
+    "addHint": "Ảnh đĩa đã tải xuống hoặc tải lên sẽ xuất hiện trong danh sách của một trong các ổ đĩa phía trên.",
+    "off": "Đĩa ảo đang tắt",
+    "offHint": "Máy tính có thể truy cập các ổ đĩa của thiết bị này khi bật đĩa ảo trong phần cài đặt USB.",
+    "setup": "Cài đặt USB",
+    "notSetUp": "chưa thiết lập"
   }
 }

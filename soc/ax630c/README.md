@@ -54,6 +54,10 @@ On top of them:
   costs about 9 us per request (16 bytes: 11 us, 4 KiB: 44 us). It runs
   firmware the boot chain loads; the driver never resets the engine, since
   a reset drops that firmware.
+- `0028` programs the watchdog hardware for the 10 s heartbeat instead of
+  the whole timeout. The watchdog core pings it until the timeout runs out,
+  so the board now resets at most 10 s after the timeout instead of a
+  second timeout later.
 
 The config starts from arm64 `allnoconfig` with the SoC-independent options
 of the SG2002 kernel, the AX630C drivers and ext4. Everything the bring-up
@@ -297,7 +301,7 @@ Measured on one Pro booted from slot B:
 | USB | DWC3 device controller with a HID keyboard gadget bound; not yet checked against a host |
 | Watchdog | WDT0 adopted from U-Boot and fed by the kernel, for at most 3900 s without user space |
 | SSH | dropbear from the initramfs, key login; OpenSSH in the root file system image, key login |
-| Root file system | Alpine 3.25 image: SSH 23 s after `reboot`; a killed watchdog daemon resets the board and it boots the image again; without the daemon and `nkos-boot-ok` it reset into slot A (after about 230 s at a 120 s timeout) |
+| Root file system | Alpine 3.25 image: SSH 23 s after `reboot`; a killed watchdog daemon resets the board and it boots the image again; without the daemon and `nkos-boot-ok` it reset into slot A |
 
 ### Command queuing
 

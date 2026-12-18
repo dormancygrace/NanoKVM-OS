@@ -7,7 +7,7 @@ optimization level.
 | --- | --- | --- |
 | Linux and matching modules, including UAC | GCC 16.2, -O3, thead-c906, lp64 | Compiler vectorization off; LTO off |
 | Media libraries, MMF/capture, JSON/miniz and kvm_system | GCC 16.2, -O2, thead-c906, lp64d | Compiler vectorization off |
-| NanoKVM-Server and its helpers (server-cpp), with libdatachannel, libwebsockets, libjpeg-turbo, libspng and live555 | GCC 16.2, -O2 server profile, thead-c906, lp64d | Compiler vectorization off; LTO across the server and these static libraries, optimized with the recorded execution profile server-cpp/profile (both added by server-cpp/build.sh). The build uses the same profile for its link-time copy of libcurl. The device loads Alpine’s libcurl.so.4. libdatachannel with libjuice, libsrtp and usrsctp, and libjpeg-turbo, at -O3 (webrtc_optimization, jpeg_optimization); the BitTorrent helper nkos-torrent and its libtransmission at -O3 (torrent_optimization). |
+| NanoKVM-Server and its helpers (server-cpp), with libdatachannel, libwebsockets, libjpeg-turbo, libspng and live555 | Clang (nanokvm-llvm), -Os, thead-c906, lp64d (the GCC build: GCC 16.2, -O2) | Compiler vectorization off; full LTO across the server and these static libraries, optimized with the recorded execution profile server-cpp/profile/llvm (the GCC build: its own LTO and server-cpp/profile; both added by server-cpp/build.sh). The build uses the same profile for its link-time copy of libcurl. The device loads Alpine’s libcurl.so.4. libdatachannel with libjuice, libsrtp and usrsctp, and libjpeg-turbo, at -O3 (webrtc_optimization, jpeg_optimization); the BitTorrent helper nkos-torrent and its libtransmission at -O3 (torrent_optimization). |
 | Source-owned network tools and private musl | GCC -O2 source profile | Compiler vectorization off |
 | BusyBox of the initramfs | GCC -Oz (BusyBox's own Makefile.flags comes after the profile) | Compiler vectorization off |
 | tinyalsa and usb-audio-capture | GCC -O2 audio profile | Compiler vectorization off |
@@ -65,6 +65,39 @@ emit legacy RVV 0.7.1.
   from LTO. Opt-level 2 and 3 take the same CPU, with and without the
   execution profile; the profile takes 10 to 14 % less CPU per session
   (addons/rustdesk/pgo/README.md).
+- Server in the LLVM release build (soc/sg2002/llvm/server, 2026-12-18): -Os
+  with full LTO across the server and its static libraries
+  (`llvm_server_optimization`, `llvm_server_lto`) and Clang's execution profile
+  (server-cpp/profile/llvm); the libraries keep their own levels. Screening on main
+  `258e2aeb`, nanokvm-llvm `c787703b`, `pgo.py measure` with a moving picture,
+  two rotated rounds, five builds. The rounds of one build differed by 10-30 %
+  in CPU, more than any build from another, so CPU did not decide. Memory did:
+  -Os with full LTO held the least in every scenario.
+
+  | build | `.text`, MB | RSS mean, MB (Direct H.265 / WebRTC H.264 / MJPEG) | CPU vs -O2 (same order) |
+  |---|---|---|---|
+  | -O2, no LTO (before) | 9.00 | 20.1 / 23.6 / 21.2 | 22.2 / 91.1 / 28.9 ticks |
+  | -O2, ThinLTO | 8.58 | 19.7 / 23.1 / 20.2 | +3.6 / +0.4 / +4.5 % |
+  | -O2, full LTO | 8.34 | 19.3 / 22.8 / 19.8 | +1.4 / -3.4 / +1.7 % |
+  | -O3, full LTO | 8.50 | 19.7 / 22.3 / 20.3 | -0.2 / -5.5 / -3.8 % |
+  | -Os, full LTO | 6.82 | 18.1 / 21.8 / 18.9 | +3.3 / -4.7 / -7.4 % |
+
+  CPU per 100 frames (Direct, WebRTC) and per second (MJPEG).
+
+  Then with Clang's profile, recorded at -Os with full LTO (nine video, RTSP and
+  MCP scenarios; the input, media, audio, agent, OCR, web and torrent scenarios
+  not recorded), two rotated rounds against the same build without it and the
+  previous -O2:
+
+  | build | `.text`, MB | RSS mean, MB (same order) | CPU vs -O2, no LTO |
+  |---|---|---|---|
+  | -O2, no LTO (before) | 9.00 | 21.7 / 24.2 / 22.2 | 23.9 / 101.1 / 23.7 ticks |
+  | -Os, full LTO | 6.82 | 18.6 / 21.7 / 19.7 | -1.0 / -10.0 / +1.0 % |
+  | -Os, full LTO, profile | 6.70 | 19.1 / 21.3 / 18.8 | -5.0 / -11.8 / -12.4 % |
+
+  The profile took CPU in every scenario and kept the memory of -Os. With GCC
+  and a profile, -Os had saved no memory (below); with Clang it holds 2.4 to
+  3.4 MB less than the earlier -O2.
 - Server: -O2 with its recorded execution profile. On `7ba9c467`, separate
   -O2 and -O3 profiles recorded under the same load produced servers of
   7,628,792 and 8,128,552 bytes, respectively. The -O2 median CPU cost was

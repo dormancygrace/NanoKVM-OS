@@ -1,0 +1,13 @@
+--- a/rapidyaml.hpp
++++ b/rapidyaml.hpp
+@@ -1070,7 +1070,9 @@
+ /** mark a function as hot, ie as having a visible impact in CPU time
+  * thus making it more likely to inline, etc
+  * @see http://stackoverflow.com/questions/15028990/semantics-of-gcc-hot-attribute */
+-#   define C4_HOT __attribute__((hot))
++/* NanoKVM OS: the server is built with an execution profile, which says what is hot (a function marked hot that the
++ * profile finds cold draws a warning, and the mark would win over the profile). */
++#   define C4_HOT
+ /** mark a function as cold, ie as NOT having a visible impact in CPU time
+  * @see http://stackoverflow.com/questions/15028990/semantics-of-gcc-hot-attribute */
+ #   define C4_COLD __attribute__((cold))

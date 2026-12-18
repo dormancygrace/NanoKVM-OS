@@ -18,3 +18,12 @@ which scenarios this one was recorded from, on which commit and with what weight
 Each optimized build writes `profile-fit.json` beside its programs: the functions that lost their counts since
 the recording, those whose lines only moved (they keep their counts) and the source files the recording never
 ran.
+
+## LLVM
+
+The release builds the server with Clang (`soc/sg2002/llvm/server`), which reads `llvm/server.proftext.xz`: the
+counters of the instrumented Clang build at the same level (`llvm_server_optimization` with
+`llvm_server_lto`, `soc/sg2002/cpu-profile.json`), in the text form `llvm-profdata` merges, and `llvm/manifest.json`.
+Clang names a static function by the full path of its source file below the build's output directory; the
+recorder keeps the part below it (`pgo/components/server.py`, `portable_names`) and `build.sh` puts its own
+output directory back, so the same file again serves every build. Without the file the LLVM build has no profile.

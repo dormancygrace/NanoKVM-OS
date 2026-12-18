@@ -20,8 +20,11 @@ The SoC drivers come from [open-nanokvm-pro](https://github.com/GoogleBot42/open
 which brought mainline Linux up on the Pro: the clock and reset controller,
 pin controller, GPIO, watchdog, Ethernet (stmmac) and USB (DWC3) glue, the
 eMMC controller integration, PWM, I2S, the panel and the HDMI receiver's
-management driver, the device tree and the bring-up `/init`. They are GPL-2.0
-and taken unchanged; patches 0001-0013 and 0015 keep their author.
+management driver, the device tree and the bring-up `/init`. They are
+GPL-2.0. Patches 0001-0013 and 0015 are their files unchanged and keep their
+author. The `/init` in `bringup/` is theirs with two changes: it sets the
+stock root partition read-only (`BLKROSET`) before mounting it, and it takes
+root's `authorized_keys` from it for the SSH login.
 
 On top of them:
 
@@ -34,9 +37,23 @@ On top of them:
 - `0020` makes the CQE work on this controller (see Command queuing), and
   `0021` gives the AX630C eMMC node its `cqhci` register range, so the Pro
   runs the eMMC with command queuing.
+- `0022` keeps the boot watchdog's clocks running (`CLK_IS_CRITICAL`), so a
+  failed watchdog probe cannot stop the counter that resets a hung board.
+- `0023` makes the VC8000E encoder probe fail cleanly (error codes, IRQs
+  freed). The encoder is a module and not in the images yet.
 
 The config starts from arm64 `allnoconfig` with the SoC-independent options
-of the SG2002 kernel, the AX630C drivers and ext4. All drivers are built in.
+of the SG2002 kernel, the AX630C drivers and ext4. Everything the bring-up
+uses is built in: clocks, pins, GPIO, the watchdog, eMMC, Ethernet, the USB
+device controller and gadget, ext4. The rest is set as modules for the root
+filesystem that will carry them (video capture and encoder, the panel, the
+Wi-Fi and Bluetooth stacks, netfilter, WireGuard and others, 94 options);
+`build-kernel.sh` does not build them and they are not in the images.
+
+The watchdog core feeds the boot watchdog for at most 3900 s after it probes
+(`CONFIG_WATCHDOG_OPEN_TIMEOUT`) unless user space opens it: longer than the
+bring-up's longest dwell (3600 s) plus its start-up, so a board that hangs
+anywhere is reset at the latest about a minute after that.
 
 ## Boot chain
 
@@ -89,8 +106,8 @@ the boot after it is slot A again. This makes slot B a safe test slot:
 4. The kernel boots with the bring-up `/init`: it mounts the stock root
    file system read-only to take the MAC address, root's password hash and
    `authorized_keys`, brings up eth0 with DHCP and starts dropbear. It
-   keeps the watchdog fed for 300 s (an hour after `touch /run/keepalive`),
-   then reboots into slot A.
+   stays up for 300 s (an hour after `touch /run/keepalive`), then reboots
+   into slot A. If it hangs, the watchdog resets it into slot A.
 5. Back on the stock system, `devmem 0x02390024` shows the milestone bits
    12-24, and the kernel log is in the ramoops console zone at 0x480d8000
    and in the `/init` log copy at 0x480e8000.
@@ -102,8 +119,17 @@ the boot after it is slot A again. This makes slot B a safe test slot:
 soc/ax630c/build-kernel.sh -o OUT -s SYSROOT -k private.pem
 ```
 
-LLVM 23 and dtc come from PATH. SYSROOT is an Alpine 3.25 aarch64 root for
-the initramfs, for example:
+LLVM 23 and dtc come from PATH. OUT must be new, empty or an earlier output
+of the script: it deletes and rebuilds the kernel tree, the build and the
+initramfs below OUT, and refuses an OUT that overlaps SYSROOT, the key or the
+repository. `OUT/SHA256SUMS` lists the files of this run. The key must be
+RSA-2048 with exponent 65537, as the image header describes it. The dtb is
+written 8-byte aligned (`dtc -a 8`), so the GZIPD output of `dtb.gz` is
+byte-identical to it and `sha256sum` compares them directly;
+`axpack.py check IMG --expect FILE` does the same for either image after
+validating its header, sums, CRCs and block structure.
+
+SYSROOT is an Alpine 3.25 aarch64 root for the initramfs, for example:
 
 ```
 apk.static --arch aarch64 --root SYSROOT --initdb --keys-dir /etc/apk/keys \
@@ -123,7 +149,7 @@ Measured on one Pro booted from slot B:
 | eMMC | HS400 enhanced strobe, 200 MHz, 1.8 V, 8-bit, with command queuing: 218 MB/s sequential direct read, 191 MB/s buffered write; numbers with and without CQE below. The 50 MHz HS200 node of the board file reads at 42.6 MB/s. |
 | Ethernet | RTL8211F, 1 Gbit/s full duplex, DHCP; TCP 113 MB/s in, 118 MB/s out |
 | USB | DWC3 device controller with a HID keyboard gadget bound; not yet checked against a host |
-| Watchdog | WDT0 adopted from U-Boot and fed by the kernel |
+| Watchdog | WDT0 adopted from U-Boot and fed by the kernel, for at most 3900 s without user space |
 | SSH | dropbear from the initramfs, key login |
 
 ### Command queuing

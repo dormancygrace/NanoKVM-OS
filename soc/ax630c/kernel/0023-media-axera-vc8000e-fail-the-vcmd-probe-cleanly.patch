@@ -1,0 +1,86 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] media: axera: vc8000e: fail the VCMD probe cleanly
+
+hantroenc_vcmd_init() returned 0 after tearing down when the process
+manager could not be created, left the IRQs it had requested
+registered on that path, returned an uninitialised value when the
+first allocation failed, and only treated -EINVAL and -EBUSY from
+request_irq() as errors. Return a negative errno on every failure,
+treat any nonzero request_irq() result as one, and free the IRQs
+already requested before the I/O mappings and the per-core data.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/drivers/media/platform/axera/vc8000e/eswin/vc8000_vcmd_driver.c b/drivers/media/platform/axera/vc8000e/eswin/vc8000_vcmd_driver.c
+index f9cfa892b..247454ef3 100644
+--- a/drivers/media/platform/axera/vc8000e/eswin/vc8000_vcmd_driver.c
++++ b/drivers/media/platform/axera/vc8000e/eswin/vc8000_vcmd_driver.c
+@@ -3905,10 +3905,21 @@ void vcmd_mem_cleanup(void)
+ 	}
+ }
+ 
++/* Free the IRQs requested for cores [0, n), in reverse order. */
++static void vcmd_free_irqs(int n)
++{
++	while (n-- > 0) {
++		if (hantrovcmd_data[n].hwregs &&
++		    hantrovcmd_data[n].vcmd_core_cfg.vcmd_irq != -1)
++			free_irq(hantrovcmd_data[n].vcmd_core_cfg.vcmd_irq,
++				 (void *)&hantrovcmd_data[n]);
++	}
++}
++
+ int hantroenc_vcmd_init(void)
+ {
+ 	int i, k;
+-	int result;
++	int result = -ENOMEM;
+ 
+ 	// pr_info("[%s]build version: %s\n", VENC_DEV_NAME, ES_VENC_GIT_VER);
+ 	for (i = 0; i < venc_vcmd_core_num; i++) {
+@@ -3987,6 +3998,7 @@ int hantroenc_vcmd_init(void)
+     venc_class = class_create(THIS_MODULE, VENC_CLASS_NAME);
+ #endif
+     if (IS_ERR(venc_class)) {
++        result = PTR_ERR(venc_class);
+         venc_class = NULL;
+         LOG_ERR("%s(%d): Failed to create the class.\n", __func__, __LINE__);
+         goto err;
+@@ -4012,13 +4024,10 @@ int hantroenc_vcmd_init(void)
+ 				IRQF_SHARED,
+ 				VENC_DRV_NAME,
+ 				(void *)&hantrovcmd_data[i]);
+-			if (result == -EINVAL) {
+-				LOG_ERR("vcmd_driver: Bad vcmd_irq number or handler. core_id=%d\n", i);
+-				vcmd_release_IO();
+-				goto err;
+-			} else if (result == -EBUSY) {
+-				LOG_ERR("vcmd_driver: IRQ <%d> busy, change your config. core_id=%d\n",
+-				       hantrovcmd_data[i].vcmd_core_cfg.vcmd_irq, i);
++			if (result) {
++				LOG_ERR("vcmd_driver: cannot request IRQ <%d> for core_id=%d: %d\n",
++				       hantrovcmd_data[i].vcmd_core_cfg.vcmd_irq, i, result);
++				vcmd_free_irqs(i);
+ 				vcmd_release_IO();
+ 				goto err;
+ 			}
+@@ -4045,6 +4054,8 @@ int hantroenc_vcmd_init(void)
+ 
+ 	if (create_kernel_process_manager()) {
+ 		LOG_ERR("create kernel process manager failed\n");
++		result = -ENOMEM;	/* it fails only on an allocation */
++		vcmd_free_irqs(venc_vcmd_core_num);
+ 		vcmd_release_IO();
+ 		goto err;
+ 	}
+@@ -4077,8 +4088,8 @@ int hantroenc_vcmd_init(void)
+         venc_class = NULL;
+     }
+ err1:
+-	if (hantrovcmd_data)
+-		vfree(hantrovcmd_data);
++	vfree(hantrovcmd_data);
++	hantrovcmd_data = NULL;
+ 	LOG_INFO("vcmd_driver: module not inserted\n");
+ 	return result;
+ }

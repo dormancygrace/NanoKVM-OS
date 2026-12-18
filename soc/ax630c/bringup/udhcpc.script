@@ -6,19 +6,29 @@
 # it to a prefix length first.
 #
 # /run/dhcp.result is the channel back to /init, which is waiting on this
-# process: "<address> <netmask> <router>", one line, only ever written after
-# the address is actually on the interface.
+# process: "<address> <netmask> <router>", one line. It is removed first and
+# written only after the address, and the default route if the lease names a
+# router, are actually set. $router may list several routers; the first one
+# is the gateway, and the one /init pings.
+
+result=/run/dhcp.result
 
 case "$1" in
 	bound|renew)
-		/bin/busybox ifconfig "$interface" "$ip" netmask "${subnet:-255.255.255.0}" up
-		if [ -n "$router" ]; then
-			/bin/busybox route del default gw 0.0.0.0 dev "$interface" 2>/dev/null
-			/bin/busybox route add default gw "$router" dev "$interface"
+		rm -f "$result"
+		mask=${subnet:-255.255.255.0}
+		/bin/busybox ifconfig "$interface" "$ip" netmask "$mask" up || exit 1
+		gw=none
+		set -- $router
+		if [ -n "$1" ]; then
+			gw=$1
+			/bin/busybox route del default dev "$interface" 2>/dev/null
+			/bin/busybox route add default gw "$gw" dev "$interface" || exit 1
 		fi
-		echo "$ip ${subnet:-255.255.255.0} ${router:-none}" > /run/dhcp.result
+		echo "$ip $mask $gw" > "$result.tmp" && mv "$result.tmp" "$result"
 		;;
 	deconfig)
+		rm -f "$result"
 		/bin/busybox ifconfig "$interface" 0.0.0.0
 		;;
 esac

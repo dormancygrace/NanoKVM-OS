@@ -4,11 +4,13 @@
 Written from the data layout of stock images and checked on the GZIPD block of a
 Pro; the format is described in ../README.md.
 Usage:
-  axpack.py pack <in> <out.payload> [--mode lit|lz] [--block BYTES] [--x N] [--fill unused|zero]
+  axpack.py pack <in> <out.payload> [--mode lz|lit]
   axpack.py sign <payload> <out.img> --key private.pem
-  axpack.py check <payload|img> [--expect raw]   (decodes with the built-in reference decoder)
+  axpack.py check <payload|img> [--expect raw]   (validates, then decodes with the reference decoder)
+  axpack.py hdrcheck <img>                       (validates the Axera header only)
+Every command exits 1 with a message on a malformed input.
 """
-import argparse, hashlib, struct, subprocess, sys, tempfile, os
+import argparse, hashlib, os, re, struct, subprocess, sys, tempfile
 
 # ---------------------------------------------------------------- CRC-32/MPEG-2
 _T = []
@@ -193,12 +195,15 @@ def encode_block(raw, mode, x, fill, tail=0):
             bw.put(t[1] - DBASE[ds], DEXTRA[ds])
     return table, bw.flush(8)
 
-def pack(raw, mode='lz', block=0, x=-1, fill='unused', pad8=True, tail=0):
-    if pad8 and len(raw) % 8:
+def pack(raw, mode='lz'):
+    """One block: a block that is not the last must hold a whole number of 4096-token
+    groups, which a split on byte boundaries cannot promise. The input is padded with zeros
+    to a multiple of 8 bytes, the unit of the output size fields."""
+    if len(raw) % 8:
         raw = raw + bytes(8 - len(raw) % 8)
-    if block <= 0:  # one block: a non-last block must end on a 4096-token group
-        block = (len(raw) + 7) & ~7
-    assert block % 8 == 0
+    need(raw, 'empty input')
+    block = len(raw)
+    x, fill, tail = -1, 'unused', 0
     body = bytearray(); out_end = 0; nblk = 0
     for off in range(0, len(raw), block):
         chunk = raw[off:off + block]
@@ -212,97 +217,198 @@ def pack(raw, mode='lz', block=0, x=-1, fill='unused', pad8=True, tail=0):
     hdr = b'20' + struct.pack('<HIII', nblk, len(raw), isize, crc32_mpeg2(body))
     return hdr + bytes(body)
 
+# ---------------------------------------------------------------- validation
+class FormatError(Exception):
+    pass
+
+def need(cond, msg):
+    """A mandatory check: raises instead of assert, so python -O keeps it."""
+    if not cond:
+        raise FormatError(msg)
+
+HDR_SIZE = 1024
+HDR_MAGIC = 0x55543322
+KEY_BITS = 2048
+KEY_E = 65537
+
+def word_sum(b, first, last):
+    s = 0
+    for i in range(first, last):
+        s = (s + struct.unpack_from('<i', b, 4 * i)[0]) & 0xFFFFFFFF
+    return s
+
+def split_image(data):
+    """Returns (header or None, payload). A file that starts with the GZIPD magic is a bare
+    payload; anything else must be a complete Axera image: magic, size, both sums, key
+    parameters. The signature itself is not verified here."""
+    if data[:2] == b'20':
+        return None, data
+    need(len(data) >= HDR_SIZE, 'neither a GZIPD payload nor an Axera image (%d bytes)' % len(data))
+    h = data[:HDR_SIZE]
+    magic, size = struct.unpack_from('<I', h, 4)[0], struct.unpack_from('<I', h, 12)[0]
+    need(magic == HDR_MAGIC, 'Axera header magic %#x, expected %#x' % (magic, HDR_MAGIC))
+    need(16 <= size <= len(data) - HDR_SIZE,
+         'Axera header payload size %d, the file holds %d bytes after the header'
+         % (size, len(data) - HDR_SIZE))
+    need(size % 4 == 0, 'Axera header payload size %d is not a multiple of 4' % size)
+    stored, calc = struct.unpack_from('<I', h, 0)[0], word_sum(h, 2, (HDR_SIZE - 8) // 4)
+    need(stored == calc, 'Axera header sum %#x, computed %#x' % (stored, calc))
+    payload = data[HDR_SIZE:HDR_SIZE + size]
+    stored, calc = struct.unpack_from('<I', h, 20)[0], word_sum(payload, 0, size // 4)
+    need(stored == calc, 'Axera payload sum %#x, computed %#x' % (stored, calc))
+    need(struct.unpack_from('<I', h, 44)[0] == 0x02000800, 'Axera header: not an RSA-2048 key')
+    e = int.from_bytes(h[48 + 388:48 + 392], 'little')
+    need(e == KEY_E, 'Axera header: public exponent %d, expected %d' % (e, KEY_E))
+    need(payload[:2] == b'20', 'no GZIPD payload behind the Axera header')
+    return h, payload
+
 # ---------------------------------------------------------------- reference decoder (no escapes)
-def decode(payload):
-    if payload[:2] != b'20':
-        payload = payload[1024:]
+class BitReader:
+    """MSB-first reader over a bytes object, with a small accumulator."""
+    def __init__(self, data):
+        self.d = data; self.i = 0; self.acc = 0; self.n = 0
+    def fill(self, n):
+        while self.n < n:
+            need(self.i < len(self.d), 'bit stream ends inside a code')
+            self.acc = (self.acc << 8) | self.d[self.i]; self.i += 1; self.n += 8
+    def peek(self, n):
+        """Up to n bits, zero-padded past the end."""
+        while self.n < n and self.i < len(self.d):
+            self.acc = (self.acc << 8) | self.d[self.i]; self.i += 1; self.n += 8
+        if self.n >= n:
+            return self.acc >> (self.n - n)
+        return self.acc << (n - self.n)
+    def skip(self, n):
+        self.fill(n); self.n -= n; self.acc &= (1 << self.n) - 1
+    def read(self, n):
+        if n == 0:
+            return 0
+        self.fill(n); self.n -= n
+        r = self.acc >> self.n; self.acc &= (1 << self.n) - 1
+        return r
+    def left(self):
+        return self.n + 8 * (len(self.d) - self.i)
+
+class Huffman:
+    """Canonical decoder for the table layout: entries[L] = (lim, cum) per length."""
+    def __init__(self, entries, syms, maxlen, name):
+        self.maxlen = maxlen
+        top = len(entries) - 1
+        need(entries[top][0] <= (1 << top) - 1, '%s table: the all-ones code is used' % name)
+        self.first, self.lim, self.base = [], [], []
+        prev = 0
+        for L, (lim, cum) in enumerate(entries):
+            cnt = lim - 2 * prev if L else lim
+            need(0 <= cnt <= cum and cum <= len(syms), '%s table: bad entry at length %d' % (name, L))
+            self.first.append(lim - cnt); self.lim.append(lim); self.base.append(cum - cnt)
+            prev = lim
+        self.syms = syms
+    def decode(self, br):
+        v = br.peek(self.maxlen)
+        for L in range(1, self.maxlen + 1):
+            code = v >> (self.maxlen - L)
+            if code < self.lim[L]:
+                need(code >= self.first[L], 'invalid code')
+                br.skip(L)
+                return self.syms[self.base[L] + code - self.first[L]]
+        raise FormatError('escape or invalid code')
+
+def decode(payload, groups=True):
+    """Decodes a bare GZIPD payload. Checks every CRC, the bounds, the 4096-token group
+    field, the token count of non-last blocks and the bits after each block's last code."""
+    need(len(payload) >= 16 and payload[:2] == b'20', 'no GZIPD magic')
     nblk, osize, isize, crc = struct.unpack_from('<HIII', payload, 2)
-    assert crc32_mpeg2(payload[16:isize]) == crc, 'payload crc'
+    need(nblk >= 1, 'GZIPD: no blocks')
+    need(16 <= isize <= len(payload), 'GZIPD: input size %d, payload holds %d' % (isize, len(payload)))
+    need(crc32_mpeg2(payload[16:isize]) == crc, 'GZIPD: payload CRC')
     out = bytearray(); o = 16; prev_end = 0
     for bi in range(nblk):
+        need(o + 16 + 720 + 1 <= isize, 'block %d: header beyond the payload' % bi)
         a, c1, b, c2 = struct.unpack_from('<IIII', payload, o)
+        need(o + 736 + a + 1 <= isize, 'block %d: data beyond the payload' % bi)
         t = payload[o + 16:o + 736]; data = payload[o + 736:o + 737 + a]
-        assert crc32_mpeg2(data) == c1, 'block %d data crc' % bi
+        need(crc32_mpeg2(data) == c1, 'block %d: data CRC' % bi)
         end = (b + 1) * 8
-        if bi == nblk - 1:
+        last = bi == nblk - 1
+        if last:
+            need(abs(end - osize) < 8, 'block %d: output end %d, header output size %d' % (bi, end, osize))
             end = max(end, osize)
-        bits = int.from_bytes(t, 'big'); TB = 720 * 8
-        def tf(pos, n): return (bits >> (TB - pos - n)) & ((1 << n) - 1)
-        lent = [(tf(32 * k, 22), tf(32 * k + 22, 10)) for k in range(22)]
-        lsym = [tf(704 + 9 * k, 9) for k in range(512)]
-        dent = [(tf(5312 + 20 * k, 14), tf(5312 + 20 * k + 14, 6)) for k in range(15)]
-        dsym = [tf(5312 + 320 + 5 * k, 5) for k in range(DIST_SLOTS)]
-        # fast decode tables: map (len, code) -> sym
-        def mk(ent, syms):
-            m = {}; prev_lim = 0
-            for L, (lim, cum) in enumerate(ent):
-                cnt = lim - 2 * prev_lim if L else lim
-                for j in range(cnt):
-                    code = lim - cnt + j
-                    m[(L, code)] = syms[cum - cnt + j]
-                prev_lim = lim
-            return m
-        lm, dm = mk(lent, lsym), mk(dent, dsym)
-        v = int.from_bytes(data, 'big'); NB = len(data) * 8; pos = 0
-        def rd(n):
-            nonlocal pos
-            r = (v >> (NB - pos - n)) & ((1 << n) - 1) if n else 0
-            pos += n; return r
-        def sym(m, maxl):
-            code = 0
-            for L in range(1, maxl + 1):
-                code = (code << 1) | rd(1)
-                s = m.get((L, code))
-                if s is not None:
-                    return s
-            raise ValueError('escape/invalid code at bit %d' % pos)
-        start = len(out)
-        while len(out) - prev_end < end - prev_end:
-            s = sym(lm, 21)
+        need(end > prev_end, 'block %d: output end %d not after %d' % (bi, end, prev_end))
+        tb = BitReader(t)
+        lent = [(tb.read(22), tb.read(10)) for _ in range(LIT_ENTRIES)]
+        lsym = [tb.read(9) for _ in range(512)]
+        dent = [(tb.read(14), tb.read(6)) for _ in range(DIST_ENTRIES)]
+        xfield = tb.read(20)
+        dsym = [tb.read(5) for _ in range(DIST_SLOTS)]
+        lh = Huffman(lent, lsym, LIT_MAXLEN, 'literal')
+        dh = Huffman(dent, dsym, DIST_MAXLEN, 'distance')
+        br = BitReader(data)
+        start = len(out); ntok = 0
+        while len(out) < end:
+            s = lh.decode(br); ntok += 1
             if s < 256:
                 out.append(s); continue
-            ds = sym(dm, 14)
-            dist = DBASE[ds] + rd(DEXTRA[ds])
+            ds = dh.decode(br)
+            need(ds < len(DBASE), 'block %d: distance symbol %d' % (bi, ds))
+            dist = DBASE[ds] + br.read(DEXTRA[ds])
             L = s - 256 + MINM
-            if dist > len(out) - start:
-                raise ValueError('distance before block start')
+            need(dist <= MAXDIST, 'block %d: distance %d beyond the window' % (bi, dist))
+            need(dist <= len(out) - start, 'block %d: distance before the block start' % bi)
+            need(len(out) + L <= end, 'block %d: match runs past the block end' % bi)
             sp = len(out) - dist
-            for k in range(L):
-                out.append(out[sp + k])
-        assert crc32_mpeg2(bytes(out[start:start + (end - prev_end)])) == c2, 'block %d out crc' % bi
+            if dist >= L:
+                out += out[sp:sp + L]
+            else:
+                for k in range(L):
+                    out.append(out[sp + k])
+        rest = br.left()
+        need(rest < 64 and br.read(rest) == 0, 'block %d: %d stray bits after the last code' % (bi, rest))
+        if groups:
+            need(xfield == (ntok - 1) // TOKGROUP,
+                 'block %d: group field %d, %d tokens need %d' % (bi, xfield, ntok, (ntok - 1) // TOKGROUP))
+            need(last or ntok % TOKGROUP == 0,
+                 'block %d: %d tokens, a block that is not the last needs a multiple of %d'
+                 % (bi, ntok, TOKGROUP))
+        need(crc32_mpeg2(bytes(out[start:end])) == c2, 'block %d: output CRC' % bi)
         prev_end = end
         o += 737 + a
+    need(o == isize, 'GZIPD: %d bytes after the last block' % (isize - o))
     return bytes(out[:osize])
 
 # ---------------------------------------------------------------- Axera 1 KiB header
+def openssl(*args, **kw):
+    return subprocess.run(['openssl', *args], capture_output=True, check=True, **kw)
+
 def sign(payload, keyfile, capability=0x54FAFE):
-    n_hex = subprocess.run(['openssl', 'rsa', '-in', keyfile, '-noout', '-modulus'],
-                           capture_output=True, text=True, check=True).stdout.strip().split('=')[1]
+    """The header carries the key as RSA-2048 with exponent 65537, so any other key is
+    refused; the signature is verified with the public key before the image is written."""
+    text = openssl('pkey', '-in', keyfile, '-noout', '-text', text=True).stdout
+    need(re.search(r'Private-Key: \(%d bit' % KEY_BITS, text), 'the key is not RSA-%d' % KEY_BITS)
+    need(re.search(r'publicExponent: %d ' % KEY_E, text), 'the key exponent is not %d' % KEY_E)
+    n_hex = openssl('rsa', '-in', keyfile, '-noout', '-modulus', text=True).stdout.strip().split('=')[1]
     n = int(n_hex, 16)
-    with tempfile.NamedTemporaryFile(delete=False) as f:
-        f.write(payload); pf = f.name
-    try:
-        sig = subprocess.run(['openssl', 'dgst', '-sha256', '-sign', keyfile, pf],
-                             capture_output=True, check=True).stdout
-    finally:
-        os.unlink(pf)
-    assert len(sig) == 256
-    h = bytearray(1024)
-    s = 0
-    for i in range(0, len(payload) // 4):
-        s = (s + struct.unpack_from('<i', payload, 4 * i)[0]) & 0xFFFFFFFF
-    struct.pack_into('<IIII', h, 4, 0x55543322, capability, len(payload), 0)
-    struct.pack_into('<I', h, 20, s)
+    need(n.bit_length() == KEY_BITS, 'the modulus is not %d bits' % KEY_BITS)
+    with tempfile.TemporaryDirectory() as d:
+        pf, sf, kf = (os.path.join(d, x) for x in ('payload', 'sig', 'pub.pem'))
+        open(pf, 'wb').write(payload)
+        openssl('dgst', '-sha256', '-sign', keyfile, '-out', sf, pf)
+        openssl('pkey', '-in', keyfile, '-pubout', '-out', kf)
+        v = subprocess.run(['openssl', 'dgst', '-sha256', '-verify', kf, '-signature', sf, pf],
+                           capture_output=True)
+        need(v.returncode == 0, 'the signature does not verify with the public key')
+        sig = open(sf, 'rb').read()
+    need(len(sig) == KEY_BITS // 8, 'signature of %d bytes' % len(sig))
+    need(len(payload) % 4 == 0, 'payload size %d is not a multiple of 4' % len(payload))
+    h = bytearray(HDR_SIZE)
+    struct.pack_into('<IIII', h, 4, HDR_MAGIC, capability, len(payload), 0)
+    struct.pack_into('<I', h, 20, word_sum(payload, 0, len(payload) // 4))
     struct.pack_into('<I', h, 44, 0x02000800)
     h[48:48 + 256] = n.to_bytes(256, 'little')
     struct.pack_into('<I', h, 48 + 384, 0x02010020)
-    h[48 + 388:48 + 392] = (65537).to_bytes(4, 'little')
+    h[48 + 388:48 + 392] = KEY_E.to_bytes(4, 'little')
     struct.pack_into('<I', h, 48 + 392, 0x01000800)
     h[48 + 396:48 + 396 + 256] = sig[::-1]
-    cs = 0
-    for i in range(2, (1024 - 8) // 4):
-        cs = (cs + struct.unpack_from('<i', h, 4 * i)[0]) & 0xFFFFFFFF
-    struct.pack_into('<I', h, 0, cs)
+    struct.pack_into('<I', h, 0, word_sum(h, 2, (HDR_SIZE - 8) // 4))
     return bytes(h) + payload
 
 def main():
@@ -310,40 +416,45 @@ def main():
     ap.add_argument('cmd', choices=['pack', 'sign', 'check', 'hdrcheck'])
     ap.add_argument('inp'); ap.add_argument('out', nargs='?')
     ap.add_argument('--mode', default='lz', choices=['lz', 'lit'])
-    ap.add_argument('--block', type=int, default=0)
-    ap.add_argument('--x', type=int, default=-1)
-    ap.add_argument('--fill', default='unused', choices=['unused', 'zero'])
-    ap.add_argument('--tail', type=int, default=0)
     ap.add_argument('--key'); ap.add_argument('--expect')
     a = ap.parse_args()
     data = open(a.inp, 'rb').read()
-    if a.cmd == 'pack':
-        p = pack(data, a.mode, a.block, a.x, a.fill, tail=a.tail)
-        open(a.out, 'wb').write(p)
-        print('packed %d -> %d bytes, sha256 %s' % (len(data), len(p), hashlib.sha256(p).hexdigest()))
-    elif a.cmd == 'sign':
-        img = sign(data, a.key)
-        open(a.out, 'wb').write(img)
-        print('signed %d bytes, sha256 %s' % (len(img), hashlib.sha256(img).hexdigest()))
-    elif a.cmd == 'check':
-        out = decode(data)
-        print('decoded %d bytes, sha256 %s' % (len(out), hashlib.sha256(out).hexdigest()))
-        if a.expect:
-            exp = open(a.expect, 'rb').read()
-            exp = exp + bytes(len(out) - len(exp)) if len(out) > len(exp) else exp
-            print('MATCH' if out == exp else 'MISMATCH')
-            sys.exit(0 if out == exp else 1)
-    elif a.cmd == 'hdrcheck':
-        # recompute header fields of an existing signed image (validates sign() logic)
-        h = data[:1024]; pl = data[1024:1024 + struct.unpack_from('<I', h, 12)[0]]
-        s = 0
-        for i in range(len(pl) // 4):
-            s = (s + struct.unpack_from('<i', pl, 4 * i)[0]) & 0xFFFFFFFF
-        cs = 0
-        for i in range(2, 254):
-            cs = (cs + struct.unpack_from('<i', h, 4 * i)[0]) & 0xFFFFFFFF
-        print('img_check_sum', hex(s), 'stored', hex(struct.unpack_from('<I', h, 20)[0]),
-              '| hdr sum', hex(cs), 'stored', hex(struct.unpack_from('<I', h, 0)[0]))
+    try:
+        if a.cmd == 'pack':
+            need(a.out, 'pack needs an output file')
+            p = pack(data, a.mode)
+            decode(p)  # the packer's own output must pass the checks below
+            open(a.out, 'wb').write(p)
+            print('packed %d -> %d bytes, sha256 %s' % (len(data), len(p), hashlib.sha256(p).hexdigest()))
+        elif a.cmd == 'sign':
+            need(a.out and a.key, 'sign needs an output file and --key')
+            need(split_image(data)[0] is None, 'sign takes a bare GZIPD payload')
+            decode(data)
+            img = sign(data, a.key)
+            open(a.out, 'wb').write(img)
+            print('signed %d bytes, sha256 %s' % (len(img), hashlib.sha256(img).hexdigest()))
+        elif a.cmd == 'hdrcheck':
+            h, _ = split_image(data)
+            need(h is not None, 'no Axera header')
+            print('Axera header OK: magic, size, header and payload sums, key parameters')
+        elif a.cmd == 'check':
+            _, payload = split_image(data)
+            out = decode(payload)
+            print('decoded %d bytes, sha256 %s' % (len(out), hashlib.sha256(out).hexdigest()))
+            if a.expect:
+                exp = open(a.expect, 'rb').read()
+                # pack pads its input with zeros to a multiple of 8 bytes
+                if len(exp) < len(out) and len(out) - len(exp) < 8 and len(out) % 8 == 0:
+                    exp += bytes(len(out) - len(exp))
+                need(out == exp, 'MISMATCH with %s' % a.expect)
+                print('MATCH')
+    except FormatError as e:
+        print('%s: %s' % (a.inp, e), file=sys.stderr)
+        sys.exit(1)
+    except subprocess.CalledProcessError as e:
+        print('openssl failed: %s' % (e.stderr.strip() if isinstance(e.stderr, str) else e.stderr),
+              file=sys.stderr)
+        sys.exit(1)
 
 if __name__ == '__main__':
     main()

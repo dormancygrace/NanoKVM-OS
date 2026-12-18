@@ -5,14 +5,22 @@
 #
 # SYSROOT is an Alpine 3.25 aarch64 root (README.md). OUTDIR receives the
 # staged files and OUTDIR/list, which CONFIG_INITRAMFS_SOURCE points at; the
-# kernel build turns the list into the cpio, device nodes included.
+# kernel build turns the list into the cpio, device nodes included. OUTDIR
+# must be new, empty, or one this script made before (it holds
+# .ax630c-initramfs), and must not overlap SYSROOT: it is emptied first.
 set -eo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-R=$1 T=$2
-[ -d "$R/usr/lib" ] && [ -n "$T" ] || { sed -n 2,8p "$0"; exit 2; }
-rm -rf "$T"; mkdir -p "$T/bin" "$T/lib"
-T=$(cd "$T" && pwd)
+[ $# -eq 2 ] && [ -d "$1/usr/lib" ] && [ -n "$2" ] || { sed -n 2,10p "$0"; exit 2; }
+R=$(realpath -e "$1") T=$(realpath -m "$2")
+marker=.ax630c-initramfs
+if [ -e "$T" ] && [ ! -e "$T/$marker" ] && [ -n "$(ls -A "$T")" ]; then
+    echo "$T is not empty and was not made by this script" >&2; exit 1
+fi
+if [ "$R" = "$T" ] || [[ "$R" == "$T"/* ]] || [[ "$T" == "$R"/* ]]; then
+    echo "SYSROOT $R and OUTDIR $T overlap" >&2; exit 1
+fi
+rm -rf "$T"; mkdir -p "$T/bin" "$T/lib"; touch "$T/$marker"
 
 clang --target=aarch64-alpine-linux-musl --sysroot="$R" -static -O2 -Wall -Wextra -Werror \
     -fuse-ld=lld -rtlib=compiler-rt --unwindlib=none -resource-dir="$R/usr/lib/llvm23/lib/clang/23" \

@@ -12,6 +12,7 @@ jobs:
     outputs:
       changed: ${{ steps.fresh.outputs.current == 'true' && steps.restore.outputs.changed == 'true' }}
       baseline: ${{ steps.restore.outputs.baseline }}
+      revision: ${{ steps.checkout.outputs.commit }}
     runs-on: ubuntu-26.04
     permissions:
       contents: read
@@ -19,6 +20,7 @@ jobs:
       deployments: read
     steps:
       - uses: actions/checkout@v7
+        id: checkout
         with:
           ref: ${{ github.event_name == 'pull_request' && inputs.revision || 'main' }}
           fetch-depth: 0
@@ -76,6 +78,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ needs.assemble.outputs.revision }}
           persist-credentials: false
       - name: Verify the deployed site still matches the assembly baseline
         env:

@@ -82,12 +82,17 @@ jobs:
       # that changes only documentation is not built).
       - name: Compare with main
         id: compare
-        if: github.event_name == 'pull_request' && steps.inputs.outputs.changed == 'true'
+        if: github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           BASE_REF: ${{ github.base_ref }}
+          BUILD_CHANGED: ${{ steps.inputs.outputs.changed }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          if [[ "$BUILD_CHANGED" == false ]]; then
+            echo 'report=Firmware build inputs are unchanged.' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           base=$(git rev-parse HEAD^1)
           run='' sha=''
           while read -r id head; do

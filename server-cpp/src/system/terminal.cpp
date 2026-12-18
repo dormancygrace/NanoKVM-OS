@@ -9,6 +9,7 @@
 #include "common/process.hpp"
 #include "http/server.hpp"
 #include "http/websocket.hpp"
+#include "system/serial_profiles.hpp"
 #include "system/serial_terminal.hpp"
 
 #include <glaze/glaze.hpp>
@@ -741,6 +742,7 @@ bool has_query_key(const std::string &query, std::string_view key)
 
 void add_routes(http::Router &router)
 {
+	serial_profiles::add_routes(router);
 	static bool hooked = false;
 	if (!hooked) {
 		hooked = true;

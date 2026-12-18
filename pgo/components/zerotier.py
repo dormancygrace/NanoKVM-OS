@@ -41,7 +41,7 @@ STATE = []
 PEER_IMAGE = 'nkos-pgo-ztpeer:1'
 NET = '10.198.0'          # the device .2, the peer .3
 # Physical packets of at most 1100 bytes (ZeroTier fragments larger frames itself): larger UDP packets between the
-# device and a container behind WSL's NAT are lost (as for the OpenVPN peer of libs).
+# device and a container behind WSL's NAT are lost (as for the OpenVPN peer of libs); WSL's eth0 has an MTU of 1280.
 LOCAL_CONF = json.dumps({'physical': {'0.0.0.0/0': {'mtu': 1100}}})
 
 

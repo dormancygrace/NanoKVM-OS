@@ -4,6 +4,29 @@ Date: Fri, 18 Dec 2026 18:35:51 +0200
 Subject: [PATCH] board: ax630c: boot the stock eMMC layout from the slot the
  loader chose
 
+Replace the extlinux boot flow with one for the stock eMMC layout, so this
+U-Boot can stand in for the stock U-Boot 2020.04 in either slot.
+
+board_late_init() reads the slot the first-stage loader chose from
+TOP_CHIPMODE_GLB_BACKUP0 (bit 3 set: slot B) into ${bootsystem}, and the
+reset reason from COMM_ABORT_STATUS into ${boot_reason}. As the stock
+U-Boot does, it then clears the sticky status (WDT2, WDT0, thermal and
+software reset) and enables the WDT2, WDT0 and thermal resets again.
+
+${bootstock} reads the slot's dtb and kernel partitions raw: the 1 KiB
+Axera header gives the payload size, which must fit the partition, and
+axgzip checks and decodes the payload. The dtb gets 4 KiB of room for
+/chosen, and the Image boots with the stock command line, so the stock
+4.19 kernel and the mainline one both start.
+
+The environment is built in and never read from or written to the eMMC.
+The boot counter, the preboot milestone and the extlinux variables go
+away. Autoboot waits 1 s for the string "stop" on the console; a failed
+boot resets the board, and the loader's slot rules take over from there.
+
+U-Boot's relocated copy stays below 0x73800000, where the kernels' device
+trees reserve memory for the media and display pools.
+
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  board/axera/ax630c/ax630c.c          |  46 +++++++++

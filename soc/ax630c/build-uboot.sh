@@ -45,8 +45,8 @@ done
 mkdir -p "$out"; touch "$out/$marker"
 rm -f "$out"/{u-boot.bin,uboot.gz,uboot.img,SHA256SUMS}
 
-# U-Boot, pinned in sources.lock
-read -r _ url sha < <(grep -E '^u-boot[[:space:]]' "$here/sources.lock")
+# U-Boot, pinned in platform/sources.lock
+read -r _ url sha < <(grep -E '^u-boot[[:space:]]' "$repo/platform/sources.lock")
 tarball=$out/u-boot-${url##*/}
 [ -f "$tarball" ] || curl -fL --retry 3 -o "$tarball" "$url"
 echo "$sha  $tarball" | sha256sum -c --quiet

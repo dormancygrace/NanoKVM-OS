@@ -14,7 +14,6 @@ initramfs.
 | `bringup/` | The bring-up `/init`, its DHCP script and `initramfs.sh`, which stages the initramfs |
 | `uboot/` | Patches for U-Boot v2026.10, the board's defconfig among them |
 | `tools/axpack.py` | Packs a file into a GZIPD payload and signs it into an Axera boot image |
-| `sources.lock` | The upstream inputs only this platform uses (U-Boot) |
 | `build-kernel.sh` | Builds the kernel, the dtb and both boot images |
 | `build-uboot.sh` | Builds U-Boot and its `uboot` partition image |
 
@@ -124,13 +123,14 @@ the boot after it is slot A again. This makes slot B a safe test slot:
 
 ## U-Boot
 
-`build-uboot.sh` builds U-Boot v2026.10 with the patches in `uboot/` and
+`build-uboot.sh` builds U-Boot v2026.10 (pinned in `platform/sources.lock`,
+which the SG2002 build shares) with the patches in `uboot/` and
 packs it for the `uboot`/`uboot_b` partitions. It replaces the stock
 U-Boot 2020.04 and boots the stock layout: the kernel and the dtb of the
 slot the SPL chose, the stock 4.19 kernel as well as the mainline one.
 
-- `0001`-`0022` are open-nanokvm-pro's U-Boot port, GPL-2.0, unchanged
-  except for context, with their author: the SoC and board, the device tree,
+- `0001`-`0022` are the U-Boot port of open-nanokvm-pro (commit
+  6de5a562c048), GPL-2.0, unchanged except for context, with their author: the SoC and board, the device tree,
   the `blkdevparts` partition driver, the eMMC (HS400 enhanced strobe at
   200 MHz) and the boot watchdog, armed before relocation (150 s per stage).
   Three of their patches are left out: the auto-CMD23 change (U-Boot 2026.10
@@ -179,8 +179,8 @@ md.l 0x10410020 3
 ```
 
 The status must read `00000001 00030003 00000000` and `crc32` over the
-output must match the input file. The sizes are in the payload header (bytes
-8 and 12).
+output must match the input file. The sizes are in the payload header: the
+output size at byte 4, the input size at byte 8 (little-endian words).
 
 ## Build
 

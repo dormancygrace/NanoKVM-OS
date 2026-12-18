@@ -1,4 +1,0 @@
-# The upstream inputs only the AX630C build uses, in the format of
-# platform/sources.lock, which holds the inputs every platform shares.
-
-u-boot     https://github.com/u-boot/u-boot/archive/refs/tags/v2026.10.tar.gz  f943a88389c8fd70a6b0d061a88267465e143c7ca6ea2b75837ab20f5b60c739

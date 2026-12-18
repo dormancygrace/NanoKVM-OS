@@ -160,6 +160,7 @@ The [platform build](platform/README.md) uses **Buildroot 2026.11**, **U-Boot 20
 | `addons/` | Packages released on their own (RustDesk, computer sensors, OCR and screen models), with their source and packaging |
 | `soc/sg2002/support/` | Native media/board integration and device tools (`kvm_system`, MMF, `nanokvm_update_edid`) |
 | `soc/sg2002/tpu/` | TPU runtime integration and the OCR and screen-crash programs |
+| `soc/ax630c/` | NanoKVM Pro (AX630C): the mainline kernel and the tools to boot it from the stock loader; no image yet |
 | `kvmapp/` | Init scripts and the AI agent's instructions |
 | `firmware/` | Alpine recipes, OpenRC integration, retained SDK inputs and board support |
 | `platform/`, `scripts/` | Pinned platform build, patches, packaging and image generation |

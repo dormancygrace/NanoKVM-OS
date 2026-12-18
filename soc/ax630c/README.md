@@ -139,14 +139,16 @@ the CQE is on and clears them when it is turned off.
 
 Checks with the CQE on:
 
-- 50 rounds of parallel direct and buffered reads plus ext4 writes on the
+- 30 rounds of parallel direct and buffered reads plus ext4 writes on the
   root partition, with full reads of `boot0` and `boot1` in parallel, so the
   CQE turns off and on at every partition switch. Written files are read
-  back after dropping the page cache, and the kernel partition is hashed
-  under load: no mismatch and no MMC error.
+  back from the media after dropping the page cache, and the kernel
+  partition is hashed under load: no mismatch and no MMC error. A 50-round
+  run of the same load, checked through the page cache, passed as well.
 - Data errors injected on live CQE interrupts: the CQE recovery runs, the
-  data read across it is intact and the queue goes on. Each recovery stalls
-  the I/O in flight for several seconds.
+  data read across it is intact and the queue goes on. A round with an
+  injected error takes 10-24 s instead of about 3 s; I have not found where
+  the recovery spends that time yet.
 
 The same kernel and device tree, with and without the `cqhci` range:
 

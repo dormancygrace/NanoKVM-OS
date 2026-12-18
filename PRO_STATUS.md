@@ -92,7 +92,7 @@ These results come from a single Pro Desk running the experimental kernel and mi
 | Ethernet link | 1 Gbit/s |
 | TCP receive | 113 MB/s |
 | TCP transmit | 118 MB/s |
-| eMMC sequential read, buffered, 2 MiB read-ahead | 271 MB/s |
+| eMMC sequential read, buffered | 234 MB/s (271 MB/s with a 2 MiB read-ahead) |
 | eMMC sequential write, buffered | 191 MB/s |
 | eMMC random 4 KiB read, QD1 | ~11,800 IOPS |
 | eMMC 4 KiB reads, 8 parallel streams | ~25,300 IOPS |

@@ -37,10 +37,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  drivers/crypto/Kconfig              |   1 +
  drivers/crypto/Makefile             |   1 +
- drivers/crypto/axera/Kconfig        |  13 +
+ drivers/crypto/axera/Kconfig        |  14 +
  drivers/crypto/axera/Makefile       |   2 +
  drivers/crypto/axera/axera-eip130.c | 675 ++++++++++++++++++++++++++++++++++++++++++++++++
- 5 files changed, 692 insertions(+)
+ 5 files changed, 693 insertions(+)
  create mode 100644 drivers/crypto/axera/Kconfig
  create mode 100644 drivers/crypto/axera/Makefile
  create mode 100644 drivers/crypto/axera/axera-eip130.c
@@ -71,10 +71,10 @@ index 2c33b83f3..640b3ce61 100644
  obj-$(CONFIG_CRYPTO_DEV_ATMEL_TDES) += atmel-tdes.o
 diff --git a/drivers/crypto/axera/Kconfig b/drivers/crypto/axera/Kconfig
 new file mode 100644
-index 000000000..a3956f0e8
+index 000000000..afecfd675
 --- /dev/null
 +++ b/drivers/crypto/axera/Kconfig
-@@ -0,0 +1,13 @@
+@@ -0,0 +1,14 @@
 +# SPDX-License-Identifier: GPL-2.0-only
 +config CRYPTO_DEV_AXERA_EIP130
 +	tristate "Axera AX630C EIP-130 AES engine and TRNG"
@@ -82,12 +82,13 @@ index 000000000..a3956f0e8
 +	depends on OF && HAS_DMA
 +	select CRYPTO_ENGINE
 +	select CRYPTO_SKCIPHER
++	select HW_RANDOM
 +	help
 +	  AES ECB/CBC/CTR through the public EIP-130 mailbox engine of the
-+	  Axera AX630C, and its TRNG as a hardware random number generator
-+	  when HW_RANDOM is enabled. The engine firmware must already be
-+	  loaded and accepted by the boot chain; the driver never resets the
-+	  engine, since a reset drops the firmware.
++	  Axera AX630C, and its TRNG as a hardware random number generator.
++	  The engine firmware must already be loaded and accepted by the
++	  boot chain; the driver never resets the engine, since a reset
++	  drops the firmware.
 diff --git a/drivers/crypto/axera/Makefile b/drivers/crypto/axera/Makefile
 new file mode 100644
 index 000000000..c43479755

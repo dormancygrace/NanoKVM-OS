@@ -255,7 +255,6 @@
     "flowControlHard": "Hardware",
     "dataBits": "Databits",
     "stopBits": "Stopbits",
-    "confirm": "Ok",
     "usbSerial": "Seriële USB-console"
   },
   "wol": {
@@ -268,6 +267,8 @@
     "cancel": "Annuleren"
   },
   "download": {
+    "uploading": "Bezig met uploaden",
+    "finishing": "Bezig met afronden…",
     "title": "Afbeeldingdownloader",
     "input": "Voer een externe afbeelding in URL",
     "ok": "Ok",
@@ -342,6 +343,22 @@
       "helpTranslate": "Help met vertalen",
       "webTitle": "Webtitel",
       "webTitleDesc": "Pas de titel van de webpagina aan",
+      "startPage": {
+        "auto": "Automatisch",
+        "autoDescription": "Automatisch: bij ingeschakelde beeldvastlegging opent de externe console, anders opent het overzicht.",
+        "title": "Startpagina",
+        "description": "Kies of na het aanmelden het apparaatoverzicht of direct de externe console wordt geopend.",
+        "overview": "Overzicht",
+        "screen": "Externe console",
+        "failed": "De startpagina kon niet worden opgeslagen."
+      },
+      "theme": "Thema",
+      "themeDesc": "Kleuren van de interface. Systeem volgt het thema van dit apparaat. Het beeld van de externe computer verandert niet.",
+      "themeDark": "Donker",
+      "themeLight": "Licht",
+      "themeSystem": "Systeem",
+      "toLight": "Licht thema",
+      "toDark": "Donker thema",
       "menuBar": {
         "mode": "Weergavemodus",
         "modeDesc": "Automatisch verbergen: de balk verschijnt als de muis de bovenrand bereikt.",
@@ -460,6 +477,9 @@
           "title": "Certificaat",
           "remove": "Verwijderen"
         }
+      },
+      "ipv6": {
+        "cancel": "Annuleren"
       },
       "ethernet": {
         "title": "Ethernet IPv4",
@@ -630,7 +650,6 @@
       "indexSchedule": {
         "save": "Opslaan"
       },
-      "title": "Software",
       "packages": "Pakketten",
       "available": "Beschikbare pakketten",
       "updatesTab": "Updates",
@@ -640,10 +659,23 @@
       "remove": "Verwijderen"
     },
     "updates": {
+      "offline": {
+        "install": "Update vanuit een bestand installeren",
+        "invalidSize": "Kies een offline-updatearchief voor NanoKVM OS (.tar) met een grootte van 1 byte tot 256 MiB."
+      },
       "apk": {
+        "check": "Controleren op updates",
+        "install": "Updates installeren",
+        "confirm": "Deze pakketupdates installeren? Beeld en bediening kunnen kort wegvallen.",
         "log": "Updatelogboek"
       },
       "title": "Updates",
+      "components": {
+        "names": {
+          "app": "Toepassing",
+          "kernel": "Kernel"
+        }
+      },
       "status": {
         "checking": "Zoeken naar updates…",
         "installing": "Updates installeren…",
@@ -760,12 +792,18 @@
     "extensions": {
       "title": "Uitbreidingen"
     },
+    "recovery": {
+      "cancel": "Annuleren"
+    },
     "ai": {
       "screenText": {
         "enabled": "Tekstherkenning",
         "enabledDescription": "Aan: een knop boven het scherm leest de tekst erop, en ook MCP en ZeroClaw kunnen die lezen. Uit: geen van hen kan dat.",
         "switchFailed": "De instelling kon niet worden opgeslagen"
       }
+    },
+    "schedule": {
+      "cancel": "Annuleren"
     },
     "notifications": {
       "title": "Meldingen",
@@ -927,6 +965,39 @@
         "failed": "Aanmelden mislukt: {{error}}",
         "authError": "De aanmelding werkt niet meer: {{error}}",
         "changed": "De dienst, client-ID of tenant is tijdens het aanmelden gewijzigd. Meld u opnieuw aan."
+      }
+    },
+    "events": {
+      "search": "Zoeken",
+      "groups": {
+        "power": "Aan/uit",
+        "screen": "Scherm",
+        "security": "Beveiliging",
+        "settings": "Instellingen"
+      }
+    },
+    "files": {
+      "menu": "Bestanden",
+      "title": "Bestanden in /data"
+    },
+    "hostSensors": {
+      "cancel": "Annuleren"
+    },
+    "netServices": {
+      "rtsp": {
+        "port": "Poort",
+        "save": "Opslaan",
+        "newPassword": "Nieuw wachtwoord"
+      },
+      "snmp": {
+        "save": "Opslaan"
+      },
+      "ups": {
+        "serial": "Seriële poort",
+        "usbDevice": "Apparaat",
+        "serialPort": "Poort",
+        "save": "Opslaan",
+        "newPassword": "Nieuw wachtwoord"
       }
     }
   },
@@ -1104,6 +1175,22 @@
     "resume": "Audio hervatten",
     "volume": "Volume"
   },
+  "camera": {
+    "title": "Camera",
+    "fullscreen": "Volledig scherm",
+    "listen": "Luisteren",
+    "volume": "Volume",
+    "codec": "Codec",
+    "resolution": "Resolutie",
+    "microphone": "Microfoon",
+    "controls": "Beeld"
+  },
+  "webcam": {
+    "camera": "Camera"
+  },
+  "microphone": {
+    "microphone": "Microfoon"
+  },
   "sessionControl": {
     "viewOnly": "Alleen bekijken",
     "take": "Besturing overnemen",
@@ -1153,13 +1240,37 @@
     "cancel": "Nee"
   },
   "overview": {
+    "title": "Overzicht",
+    "sections": "Pagina’s",
+    "navigation": "Hoofdpagina’s",
+    "status": "Status",
+    "search": "Zoeken in de instellingen",
+    "nothingFound": "Niets gevonden",
     "host": {
       "title": "Hostcomputer",
       "powerStatus": "Voedingsstatus",
       "poweredOn": "Ingeschakeld",
       "poweredOff": "Uitgeschakeld",
       "unknown": "Onbekend"
-    }
+    },
+    "screen": {
+      "title": "Externe console",
+      "open": "Openen",
+      "openScreen": "Externe console openen",
+      "loading": "Beeld ophalen…",
+      "noSignal": "Geen videosignaal",
+      "unavailable": "Momenteel geen beeld",
+      "stale": "Het beeld kon niet worden vernieuwd en is mogelijk verouderd."
+    },
+    "scenarios": {
+      "streamTitle": "Camera en videostream",
+      "rtspOff": "RTSP is uitgeschakeld. Andere programma’s ontvangen de stream niet.",
+      "moreTitle": "Je kunt ook instellen",
+      "moreHide": "Deze suggesties verbergen"
+    },
+    "popOut": "In een apart venster openen",
+    "collapse": "Navigatie inklappen",
+    "expand": "Navigatie uitklappen"
   },
   "dashboard": {
     "title": "Overzicht",
@@ -1223,5 +1334,14 @@
   },
   "screenText": {
     "language": "Taal"
+  },
+  "media": {
+    "title": "Virtuele media",
+    "drives": "Stations",
+    "addHint": "Een gedownloade of geüploade schijfkopie verschijnt in de lijst van een van de bovenstaande stations.",
+    "off": "De virtuele schijf is uitgeschakeld",
+    "offHint": "De computer krijgt toegang tot de stations van dit apparaat zodra je de virtuele schijf inschakelt in de USB-instellingen.",
+    "setup": "USB-instellingen",
+    "notSetUp": "niet ingesteld"
   }
 }

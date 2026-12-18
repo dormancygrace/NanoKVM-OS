@@ -255,7 +255,6 @@
     "flowControlHard": "Hardware",
     "dataBits": "Bits de dados",
     "stopBits": "Bits de parada",
-    "confirm": "Ok",
     "usbSerial": "Console serial USB"
   },
   "wol": {
@@ -268,6 +267,8 @@
     "cancel": "Cancelar"
   },
   "download": {
+    "uploading": "Enviando",
+    "finishing": "Finalizando…",
     "title": "Baixador de Imagens",
     "input": "Por favor, digite uma URL de imagem remota",
     "ok": "Ok",
@@ -342,6 +343,22 @@
       "helpTranslate": "Ajude a traduzir",
       "webTitle": "Título da Web",
       "webTitleDesc": "Personalizar o título da página web",
+      "startPage": {
+        "auto": "Automático",
+        "autoDescription": "Automático: o console remoto abre quando a captura está ativa, e a visão geral abre quando está desativada.",
+        "title": "Página inicial",
+        "description": "Escolha se, após o login, será aberta a visão geral do dispositivo ou diretamente o console remoto.",
+        "overview": "Visão geral",
+        "screen": "Console remoto",
+        "failed": "Não foi possível salvar a página inicial."
+      },
+      "theme": "Tema",
+      "themeDesc": "Cores da interface. A opção Sistema usa o tema deste dispositivo. A imagem do computador remoto não muda.",
+      "themeDark": "Escuro",
+      "themeLight": "Claro",
+      "themeSystem": "Sistema",
+      "toLight": "Tema claro",
+      "toDark": "Tema escuro",
       "menuBar": {
         "mode": "Modo de exibição",
         "modeDesc": "Ocultar automaticamente: a barra aparece quando o mouse chega à borda superior.",
@@ -460,6 +477,9 @@
           "title": "Certificado",
           "remove": "Remover"
         }
+      },
+      "ipv6": {
+        "cancel": "Cancelar"
       },
       "ethernet": {
         "title": "Ethernet IPv4",
@@ -630,7 +650,6 @@
       "indexSchedule": {
         "save": "Salvar"
       },
-      "title": "Software",
       "packages": "Pacotes",
       "available": "Pacotes disponíveis",
       "updatesTab": "Atualizações",
@@ -640,10 +659,23 @@
       "remove": "Remover"
     },
     "updates": {
+      "offline": {
+        "install": "Instalar atualização a partir de um arquivo",
+        "invalidSize": "Selecione um arquivo .tar de atualização offline do NanoKVM OS com tamanho entre 1 byte e 256 MiB."
+      },
       "apk": {
+        "check": "Verificar atualizações",
+        "install": "Instalar atualizações",
+        "confirm": "Instalar estas atualizações de pacotes? O vídeo e o controle podem ser interrompidos brevemente.",
         "log": "Log de atualização"
       },
       "title": "Atualizações",
+      "components": {
+        "names": {
+          "app": "Aplicativo",
+          "kernel": "Kernel"
+        }
+      },
       "status": {
         "checking": "Procurando atualizações…",
         "installing": "Instalando atualizações…",
@@ -760,12 +792,18 @@
     "extensions": {
       "title": "Extensões"
     },
+    "recovery": {
+      "cancel": "Cancelar"
+    },
     "ai": {
       "screenText": {
         "enabled": "Reconhecimento de texto",
         "enabledDescription": "Ativado, um botão acima da tela lê o texto nela, e MCP e ZeroClaw também podem lê-lo. Desativado, nenhum deles pode.",
         "switchFailed": "Não foi possível salvar a configuração"
       }
+    },
+    "schedule": {
+      "cancel": "Cancelar"
     },
     "notifications": {
       "title": "Notificações",
@@ -927,6 +965,39 @@
         "failed": "Falha no login: {{error}}",
         "authError": "O login não funciona mais: {{error}}",
         "changed": "O serviço, o ID do cliente ou o tenant mudou durante o login. Entre novamente."
+      }
+    },
+    "events": {
+      "search": "Pesquisar",
+      "groups": {
+        "power": "Energia",
+        "screen": "Tela",
+        "security": "Segurança",
+        "settings": "Configurações"
+      }
+    },
+    "files": {
+      "menu": "Arquivos",
+      "title": "Arquivos em /data"
+    },
+    "hostSensors": {
+      "cancel": "Cancelar"
+    },
+    "netServices": {
+      "rtsp": {
+        "port": "Porta",
+        "save": "Salvar",
+        "newPassword": "Nova senha"
+      },
+      "snmp": {
+        "save": "Salvar"
+      },
+      "ups": {
+        "serial": "Porta Serial",
+        "usbDevice": "Dispositivo",
+        "serialPort": "Porta",
+        "save": "Salvar",
+        "newPassword": "Nova senha"
       }
     }
   },
@@ -1105,6 +1176,22 @@
     "resume": "Retomar áudio",
     "volume": "Volume"
   },
+  "camera": {
+    "title": "Câmera",
+    "fullscreen": "Tela cheia",
+    "listen": "Ouvir",
+    "volume": "Volume",
+    "codec": "Codec",
+    "resolution": "Resolução",
+    "microphone": "Microfone",
+    "controls": "Imagem"
+  },
+  "webcam": {
+    "camera": "Câmera"
+  },
+  "microphone": {
+    "microphone": "Microfone"
+  },
   "sessionControl": {
     "viewOnly": "Somente visualização",
     "take": "Assumir o controle",
@@ -1154,13 +1241,37 @@
     "cancel": "Não"
   },
   "overview": {
+    "title": "Visão geral",
+    "sections": "Páginas",
+    "navigation": "Páginas principais",
+    "status": "Estado",
+    "search": "Buscar nas configurações",
+    "nothingFound": "Nenhum resultado",
     "host": {
       "title": "Computador",
       "powerStatus": "Estado de energia",
       "poweredOn": "Ligado",
       "poweredOff": "Desligado",
       "unknown": "Desconhecido"
-    }
+    },
+    "screen": {
+      "title": "Console remoto",
+      "open": "Abrir",
+      "openScreen": "Abrir o console remoto",
+      "loading": "Carregando imagem…",
+      "noSignal": "Sem sinal de vídeo",
+      "unavailable": "Nenhuma imagem no momento",
+      "stale": "Não foi possível atualizar a imagem. Ela pode estar desatualizada."
+    },
+    "scenarios": {
+      "streamTitle": "Câmera e transmissão",
+      "rtspOff": "O RTSP está desativado. Outros programas não recebem a transmissão.",
+      "moreTitle": "Você também pode configurar",
+      "moreHide": "Ocultar estas sugestões"
+    },
+    "popOut": "Abrir em uma janela separada",
+    "collapse": "Recolher a navegação",
+    "expand": "Expandir a navegação"
   },
   "dashboard": {
     "title": "Painel",
@@ -1224,5 +1335,14 @@
   },
   "screenText": {
     "language": "Idioma"
+  },
+  "media": {
+    "title": "Mídia virtual",
+    "drives": "Unidades",
+    "addHint": "Uma imagem baixada ou enviada aparece na lista de uma das unidades acima.",
+    "off": "O disco virtual está desativado",
+    "offHint": "O computador recebe as unidades deste dispositivo assim que o disco virtual é ativado nas configurações de USB.",
+    "setup": "Configurações de USB",
+    "notSetUp": "não configurado"
   }
 }

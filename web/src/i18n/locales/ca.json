@@ -255,7 +255,6 @@
     "flowControlHard": "Maquinari",
     "dataBits": "Bits de dades",
     "stopBits": "Bits de parada",
-    "confirm": "D'acord",
     "usbSerial": "Consola sèrie USB"
   },
   "wol": {
@@ -268,6 +267,8 @@
     "cancel": "Cancel·la"
   },
   "download": {
+    "uploading": "S’està pujant",
+    "finishing": "S’està acabant…",
     "title": "Descarregador d'imatges",
     "input": "Introdueix la URL de la imatge",
     "ok": "D'acord",
@@ -342,6 +343,22 @@
       "helpTranslate": "Ajuda a traduir",
       "webTitle": "Títol web",
       "webTitleDesc": "Personalitza el títol de la pàgina",
+      "startPage": {
+        "auto": "Automàtic",
+        "autoDescription": "Automàtic: s’obre la consola remota si la captura està activada i la visió general si està desactivada.",
+        "title": "Pàgina d’inici",
+        "description": "Trieu si, després d’iniciar la sessió, s’obre la visió general del dispositiu o directament la consola remota.",
+        "overview": "Visió general",
+        "screen": "Consola remota",
+        "failed": "No s’ha pogut desar la pàgina d’inici."
+      },
+      "theme": "Tema",
+      "themeDesc": "Colors de la interfície. L’opció Sistema segueix el tema d’aquest dispositiu. La imatge de l’ordinador remot no canvia.",
+      "themeDark": "Fosc",
+      "themeLight": "Clar",
+      "themeSystem": "Sistema",
+      "toLight": "Tema clar",
+      "toDark": "Tema fosc",
       "menuBar": {
         "mode": "Mode de visualització",
         "modeDesc": "Amaga automàticament: la barra apareix quan el ratolí arriba a la vora superior.",
@@ -460,6 +477,9 @@
           "title": "Certificat",
           "remove": "Elimina"
         }
+      },
+      "ipv6": {
+        "cancel": "Cancel·la"
       },
       "ethernet": {
         "title": "IPv4 Ethernet",
@@ -630,7 +650,6 @@
       "indexSchedule": {
         "save": "Desa"
       },
-      "title": "Programari",
       "packages": "Paquets",
       "available": "Paquets disponibles",
       "updatesTab": "Actualitzacions",
@@ -640,10 +659,23 @@
       "remove": "Elimina"
     },
     "updates": {
+      "offline": {
+        "install": "Instal·la l’actualització des d’un fitxer",
+        "invalidSize": "Trieu un arxiu d’actualització fora de línia de NanoKVM OS (.tar) d’entre 1 byte i 256 MiB."
+      },
       "apk": {
+        "check": "Comprova si hi ha actualitzacions",
+        "install": "Instal·la les actualitzacions",
+        "confirm": "Voleu instal·lar aquestes actualitzacions de paquets? El vídeo i el control es poden interrompre breument.",
         "log": "Registre d’actualització"
       },
       "title": "Actualitzacions",
+      "components": {
+        "names": {
+          "app": "Aplicació",
+          "kernel": "Nucli"
+        }
+      },
       "status": {
         "checking": "Cercant actualitzacions…",
         "installing": "Instal·lant actualitzacions…",
@@ -758,12 +790,18 @@
     "extensions": {
       "title": "Extensions"
     },
+    "recovery": {
+      "cancel": "Cancel·la"
+    },
     "ai": {
       "screenText": {
         "enabled": "Reconeixement de text",
         "enabledDescription": "Activat, un botó sobre la pantalla en llegeix el text, i MCP i ZeroClaw també el poden llegir. Desactivat, cap d'ells no pot.",
         "switchFailed": "No s'ha pogut desar el paràmetre"
       }
+    },
+    "schedule": {
+      "cancel": "Cancel·la"
     },
     "notifications": {
       "title": "Notificacions",
@@ -925,6 +963,39 @@
         "failed": "Ha fallat l'inici de sessió: {{error}}",
         "authError": "L'inici de sessió ja no funciona: {{error}}",
         "changed": "El servei, l'ID de client o el tenant han canviat durant l'inici de sessió. Torneu a iniciar la sessió."
+      }
+    },
+    "events": {
+      "search": "Cerca",
+      "groups": {
+        "power": "Alimentació",
+        "screen": "Pantalla",
+        "security": "Seguretat",
+        "settings": "Configuració"
+      }
+    },
+    "files": {
+      "menu": "Fitxers",
+      "title": "Fitxers a /data"
+    },
+    "hostSensors": {
+      "cancel": "Cancel·la"
+    },
+    "netServices": {
+      "rtsp": {
+        "port": "Port",
+        "save": "Desa",
+        "newPassword": "Contrasenya nova"
+      },
+      "snmp": {
+        "save": "Desa"
+      },
+      "ups": {
+        "serial": "Port sèrie",
+        "usbDevice": "Dispositiu",
+        "serialPort": "Port",
+        "save": "Desa",
+        "newPassword": "Contrasenya nova"
       }
     }
   },
@@ -1103,6 +1174,22 @@
     "resume": "Reprèn l’àudio",
     "volume": "Volum"
   },
+  "camera": {
+    "title": "Càmera",
+    "fullscreen": "Pantalla completa",
+    "listen": "Escolta",
+    "volume": "Volum",
+    "codec": "Còdec",
+    "resolution": "Resolució",
+    "microphone": "Micròfon",
+    "controls": "Imatge"
+  },
+  "webcam": {
+    "camera": "Càmera"
+  },
+  "microphone": {
+    "microphone": "Micròfon"
+  },
   "sessionControl": {
     "viewOnly": "Només visualització",
     "take": "Pren el control",
@@ -1151,13 +1238,37 @@
     "confirm": "Sí"
   },
   "overview": {
+    "title": "Visió general",
+    "sections": "Pàgines",
+    "navigation": "Pàgines principals",
+    "status": "Estat",
+    "search": "Cerca a la configuració",
+    "nothingFound": "No s’ha trobat res",
     "host": {
       "title": "Ordinador",
       "powerStatus": "Estat de l’alimentació",
       "poweredOn": "Engegat",
       "poweredOff": "Apagat",
       "unknown": "Desconegut"
-    }
+    },
+    "screen": {
+      "title": "Consola remota",
+      "open": "Obre",
+      "openScreen": "Obre la consola remota",
+      "loading": "S’està carregant la imatge…",
+      "noSignal": "Sense senyal de vídeo",
+      "unavailable": "Ara mateix no hi ha cap imatge",
+      "stale": "No s’ha pogut actualitzar la imatge i pot ser que no sigui actual."
+    },
+    "scenarios": {
+      "streamTitle": "Càmera i transmissió",
+      "rtspOff": "RTSP està desactivat. La transmissió no està disponible per a altres programes.",
+      "moreTitle": "També podeu configurar",
+      "moreHide": "Amaga aquests suggeriments"
+    },
+    "popOut": "Obre en una finestra separada",
+    "collapse": "Replega la navegació",
+    "expand": "Desplega la navegació"
   },
   "dashboard": {
     "title": "Tauler de control",
@@ -1221,5 +1332,14 @@
   },
   "screenText": {
     "language": "Idioma"
+  },
+  "media": {
+    "title": "Mitjans virtuals",
+    "drives": "Unitats",
+    "addHint": "Les imatges baixades o carregades apareixen a la llista d’una de les unitats de més amunt.",
+    "off": "El disc virtual està desactivat",
+    "offHint": "L’ordinador rebrà les unitats d’aquest dispositiu quan activeu el disc virtual a la configuració USB.",
+    "setup": "Configuració USB",
+    "notSetUp": "sense configurar"
   }
 }

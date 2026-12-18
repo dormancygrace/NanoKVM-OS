@@ -255,7 +255,6 @@
     "flowControlHard": "하드웨어",
     "dataBits": "데이터 비트",
     "stopBits": "정지 비트",
-    "confirm": "확인",
     "usbSerial": "USB 시리얼 콘솔"
   },
   "wol": {
@@ -268,6 +267,8 @@
     "cancel": "취소"
   },
   "download": {
+    "uploading": "업로드 중",
+    "finishing": "마무리 중…",
     "title": "이미지 다운로드",
     "input": "원격 이미지 URL을 입력하세요.",
     "ok": "확인",
@@ -342,6 +343,22 @@
       "helpTranslate": "번역 돕기",
       "webTitle": "웹 제목",
       "webTitleDesc": "웹 페이지 제목 사용자 지정",
+      "startPage": {
+        "auto": "자동",
+        "autoDescription": "자동: 캡처가 켜져 있으면 원격 콘솔을, 꺼져 있으면 개요를 엽니다.",
+        "title": "시작 페이지",
+        "description": "로그인 후 기기의 개요를 열지, 원격 콘솔을 바로 열지 선택합니다.",
+        "overview": "개요",
+        "screen": "원격 콘솔",
+        "failed": "시작 페이지 설정을 저장하지 못했습니다."
+      },
+      "theme": "테마",
+      "themeDesc": "인터페이스의 색상입니다. ‘시스템’은 이 기기의 테마를 따릅니다. 원격 컴퓨터의 영상에는 영향을 주지 않습니다.",
+      "themeDark": "어둡게",
+      "themeLight": "밝게",
+      "themeSystem": "시스템",
+      "toLight": "밝은 테마",
+      "toDark": "어두운 테마",
       "menuBar": {
         "mode": "표시 모드",
         "modeDesc": "자동 숨기기: 마우스가 위쪽 가장자리에 닿으면 막대가 나타납니다.",
@@ -460,6 +477,9 @@
           "title": "인증서",
           "remove": "제거"
         }
+      },
+      "ipv6": {
+        "cancel": "취소"
       },
       "ethernet": {
         "title": "Ethernet IPv4",
@@ -630,7 +650,6 @@
       "indexSchedule": {
         "save": "저장"
       },
-      "title": "소프트웨어",
       "packages": "패키지",
       "available": "사용 가능한 패키지",
       "updatesTab": "업데이트",
@@ -640,10 +659,23 @@
       "remove": "제거"
     },
     "updates": {
+      "offline": {
+        "install": "파일에서 업데이트 설치",
+        "invalidSize": "크기가 1바이트 이상 256 MiB 이하인 NanoKVM OS 오프라인 업데이트 아카이브(.tar)를 선택하세요."
+      },
       "apk": {
+        "check": "업데이트 확인",
+        "install": "업데이트 설치",
+        "confirm": "이 패키지 업데이트를 설치하시겠습니까? 영상과 제어 연결이 잠시 끊길 수 있습니다.",
         "log": "업데이트 로그"
       },
       "title": "업데이트",
+      "components": {
+        "names": {
+          "app": "애플리케이션",
+          "kernel": "커널"
+        }
+      },
       "status": {
         "checking": "업데이트 확인 중…",
         "installing": "업데이트 설치 중…",
@@ -760,12 +792,18 @@
     "extensions": {
       "title": "확장 기능"
     },
+    "recovery": {
+      "cancel": "취소"
+    },
     "ai": {
       "screenText": {
         "enabled": "텍스트 인식",
         "enabledDescription": "켜면 화면 위의 버튼이 화면의 텍스트를 읽고, MCP와 ZeroClaw도 읽을 수 있습니다. 끄면 아무것도 읽을 수 없습니다.",
         "switchFailed": "설정을 저장할 수 없습니다"
       }
+    },
+    "schedule": {
+      "cancel": "취소"
     },
     "notifications": {
       "title": "알림",
@@ -927,6 +965,39 @@
         "failed": "로그인하지 못했습니다: {{error}}",
         "authError": "로그인이 더 이상 작동하지 않습니다: {{error}}",
         "changed": "로그인하는 동안 서비스, 클라이언트 ID 또는 테넌트가 바뀌었습니다. 다시 로그인하세요."
+      }
+    },
+    "events": {
+      "search": "검색",
+      "groups": {
+        "power": "전원",
+        "screen": "화면",
+        "security": "보안",
+        "settings": "설정"
+      }
+    },
+    "files": {
+      "menu": "파일",
+      "title": "/data의 파일"
+    },
+    "hostSensors": {
+      "cancel": "취소"
+    },
+    "netServices": {
+      "rtsp": {
+        "port": "포트",
+        "save": "저장",
+        "newPassword": "새 비밀번호"
+      },
+      "snmp": {
+        "save": "저장"
+      },
+      "ups": {
+        "serial": "시리얼 포트",
+        "usbDevice": "장치",
+        "serialPort": "포트",
+        "save": "저장",
+        "newPassword": "새 비밀번호"
       }
     }
   },
@@ -1103,6 +1174,22 @@
     "resume": "오디오 재개",
     "volume": "음량"
   },
+  "camera": {
+    "title": "카메라",
+    "fullscreen": "전체 화면",
+    "listen": "듣기",
+    "volume": "음량",
+    "codec": "코덱",
+    "resolution": "해상도",
+    "microphone": "마이크",
+    "controls": "영상"
+  },
+  "webcam": {
+    "camera": "카메라"
+  },
+  "microphone": {
+    "microphone": "마이크"
+  },
   "sessionControl": {
     "viewOnly": "보기 전용",
     "take": "제어권 가져오기",
@@ -1152,13 +1239,37 @@
     "cancel": "아니오"
   },
   "overview": {
+    "title": "개요",
+    "sections": "페이지",
+    "navigation": "주요 페이지",
+    "status": "상태",
+    "search": "설정 검색",
+    "nothingFound": "검색 결과 없음",
     "host": {
       "title": "호스트",
       "powerStatus": "전원 상태",
       "poweredOn": "켜짐",
       "poweredOff": "꺼짐",
       "unknown": "알 수 없음"
-    }
+    },
+    "screen": {
+      "title": "원격 콘솔",
+      "open": "열기",
+      "openScreen": "원격 콘솔 열기",
+      "loading": "영상 불러오는 중…",
+      "noSignal": "비디오 신호 없음",
+      "unavailable": "현재 표시할 영상이 없습니다",
+      "stale": "영상을 갱신하지 못했습니다. 표시된 영상이 이전 영상일 수 있습니다."
+    },
+    "scenarios": {
+      "streamTitle": "카메라 및 스트림",
+      "rtspOff": "RTSP가 꺼져 있습니다. 다른 프로그램은 스트림을 받지 않습니다.",
+      "moreTitle": "추가로 설정할 수 있는 기능",
+      "moreHide": "이 제안 숨기기"
+    },
+    "popOut": "별도 창에서 열기",
+    "collapse": "탐색 메뉴 접기",
+    "expand": "탐색 메뉴 펼치기"
   },
   "dashboard": {
     "title": "대시보드",
@@ -1222,5 +1333,14 @@
   },
   "screenText": {
     "language": "언어"
+  },
+  "media": {
+    "title": "가상 미디어",
+    "drives": "드라이브",
+    "addHint": "다운로드하거나 업로드한 이미지는 위에 있는 드라이브 중 하나의 목록에 표시됩니다.",
+    "off": "가상 디스크가 꺼져 있습니다",
+    "offHint": "USB 설정에서 가상 디스크를 켜면 컴퓨터에서 이 기기의 드라이브에 액세스할 수 있습니다.",
+    "setup": "USB 설정",
+    "notSetUp": "설정되지 않음"
   }
 }

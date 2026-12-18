@@ -255,7 +255,6 @@
     "flowControlHard": "Donanımsal",
     "dataBits": "Veri bitleri",
     "stopBits": "Dur bitleri",
-    "confirm": "Tamam",
     "usbSerial": "USB seri konsolu"
   },
   "wol": {
@@ -268,6 +267,8 @@
     "cancel": "İptal"
   },
   "download": {
+    "uploading": "Yükleniyor",
+    "finishing": "Tamamlanıyor…",
     "title": "Disk İmajı İndirici",
     "input": "Uzak imaj URL’sini girin",
     "ok": "Tamam",
@@ -342,6 +343,22 @@
       "helpTranslate": "Çeviriye yardım et",
       "webTitle": "Site başlığı",
       "webTitleDesc": "Görünen site başlığını güncelleyin",
+      "startPage": {
+        "auto": "Otomatik",
+        "autoDescription": "Otomatik: Görüntü yakalama açıkken uzak konsol, kapalıyken genel bakış açılır.",
+        "title": "Başlangıç sayfası",
+        "description": "Oturum açtıktan sonra cihazın genel bakış sayfasının mı, doğrudan uzak konsolun mu açılacağını seçin.",
+        "overview": "Genel bakış",
+        "screen": "Uzak konsol",
+        "failed": "Başlangıç sayfası kaydedilemedi."
+      },
+      "theme": "Tema",
+      "themeDesc": "Arayüz renkleri. Sistem seçeneği bu cihazın temasını kullanır. Uzak bilgisayarın görüntüsü değişmez.",
+      "themeDark": "Koyu",
+      "themeLight": "Açık",
+      "themeSystem": "Sistem",
+      "toLight": "Açık tema",
+      "toDark": "Koyu tema",
       "menuBar": {
         "mode": "Görüntüleme Modu",
         "modeDesc": "Otomatik gizle: fare üst kenara geldiğinde çubuk görünür.",
@@ -460,6 +477,9 @@
           "title": "Sertifika",
           "remove": "Kaldır"
         }
+      },
+      "ipv6": {
+        "cancel": "İptal"
       },
       "ethernet": {
         "title": "Ethernet IPv4",
@@ -630,7 +650,6 @@
       "indexSchedule": {
         "save": "Kaydet"
       },
-      "title": "Yazılım",
       "packages": "Paketler",
       "available": "Kullanılabilir paketler",
       "updatesTab": "Güncellemeler",
@@ -640,10 +659,23 @@
       "remove": "Kaldır"
     },
     "updates": {
+      "offline": {
+        "install": "Dosyadan güncelleme yükle",
+        "invalidSize": "Boyutu 1 bayt ile 256 MiB arasında olan bir NanoKVM OS çevrimdışı güncelleme arşivi (.tar) seçin."
+      },
       "apk": {
+        "check": "Güncellemeleri denetle",
+        "install": "Güncellemeleri yükle",
+        "confirm": "Bu paket güncellemeleri yüklensin mi? Görüntü ve kontrol bağlantısı kısa süre kesilebilir.",
         "log": "Güncelleme günlüğü"
       },
       "title": "Güncellemeler",
+      "components": {
+        "names": {
+          "app": "Uygulama",
+          "kernel": "Çekirdek"
+        }
+      },
       "status": {
         "checking": "Güncellemeler denetleniyor…",
         "installing": "Güncellemeler yükleniyor…",
@@ -759,12 +791,18 @@
     "extensions": {
       "title": "Uzantılar"
     },
+    "recovery": {
+      "cancel": "İptal"
+    },
     "ai": {
       "screenText": {
         "enabled": "Metin tanıma",
         "enabledDescription": "Açıkken ekranın üstündeki bir düğme ekrandaki metni okur; MCP ve ZeroClaw da okuyabilir. Kapalıyken hiçbiri okuyamaz.",
         "switchFailed": "Ayar kaydedilemedi"
       }
+    },
+    "schedule": {
+      "cancel": "İptal"
     },
     "notifications": {
       "title": "Bildirimler",
@@ -926,6 +964,39 @@
         "failed": "Oturum açılamadı: {{error}}",
         "authError": "Oturum artık çalışmıyor: {{error}}",
         "changed": "Oturum açma sırasında hizmet, istemci kimliği veya kiracı değişti. Yeniden oturum açın."
+      }
+    },
+    "events": {
+      "search": "Ara",
+      "groups": {
+        "power": "Güç",
+        "screen": "Ekran",
+        "security": "Güvenlik",
+        "settings": "Ayarlar"
+      }
+    },
+    "files": {
+      "menu": "Dosyalar",
+      "title": "/data içindeki dosyalar"
+    },
+    "hostSensors": {
+      "cancel": "İptal"
+    },
+    "netServices": {
+      "rtsp": {
+        "port": "Port",
+        "save": "Kaydet",
+        "newPassword": "Yeni parola"
+      },
+      "snmp": {
+        "save": "Kaydet"
+      },
+      "ups": {
+        "serial": "Seri port",
+        "usbDevice": "Cihaz",
+        "serialPort": "Port",
+        "save": "Kaydet",
+        "newPassword": "Yeni parola"
       }
     }
   },
@@ -1103,6 +1174,22 @@
     "resume": "Sesi sürdür",
     "volume": "Ses düzeyi"
   },
+  "camera": {
+    "title": "Kamera",
+    "fullscreen": "Tam ekran",
+    "listen": "Dinle",
+    "volume": "Ses düzeyi",
+    "codec": "Kodek",
+    "resolution": "Çözünürlük",
+    "microphone": "Mikrofon",
+    "controls": "Görüntü"
+  },
+  "webcam": {
+    "camera": "Kamera"
+  },
+  "microphone": {
+    "microphone": "Mikrofon"
+  },
   "sessionControl": {
     "viewOnly": "Yalnızca görüntüle",
     "take": "Kontrolü devral",
@@ -1152,13 +1239,37 @@
     "cancel": "Hayır"
   },
   "overview": {
+    "title": "Genel bakış",
+    "sections": "Sayfalar",
+    "navigation": "Ana sayfalar",
+    "status": "Durum",
+    "search": "Ayarlarda ara",
+    "nothingFound": "Sonuç bulunamadı",
     "host": {
       "title": "Ana bilgisayar",
       "powerStatus": "Güç durumu",
       "poweredOn": "Açık",
       "poweredOff": "Kapalı",
       "unknown": "Bilinmiyor"
-    }
+    },
+    "screen": {
+      "title": "Uzak konsol",
+      "open": "Aç",
+      "openScreen": "Uzak konsolu aç",
+      "loading": "Görüntü alınıyor…",
+      "noSignal": "Video sinyali yok",
+      "unavailable": "Şu anda görüntü yok",
+      "stale": "Görüntü yenilenemedi ve güncel olmayabilir."
+    },
+    "scenarios": {
+      "streamTitle": "Kamera ve yayın",
+      "rtspOff": "RTSP kapalı. Yayın diğer programlara iletilmiyor.",
+      "moreTitle": "Ayrıca şunları yapılandırabilirsiniz",
+      "moreHide": "Bu önerileri gizle"
+    },
+    "popOut": "Ayrı bir pencerede aç",
+    "collapse": "Gezinme panelini daralt",
+    "expand": "Gezinme panelini genişlet"
   },
   "dashboard": {
     "title": "Genel bakış",
@@ -1222,5 +1333,14 @@
   },
   "screenText": {
     "language": "Dil"
+  },
+  "media": {
+    "title": "Sanal ortam",
+    "drives": "Sürücüler",
+    "addHint": "İndirilen veya yüklenen disk görüntüsü yukarıdaki sürücülerden birinin listesinde görünür.",
+    "off": "Sanal disk kapalı",
+    "offHint": "USB ayarlarında sanal disk açıldığında bilgisayar bu cihazın sürücülerine erişebilir.",
+    "setup": "USB ayarları",
+    "notSetUp": "yapılandırılmadı"
   }
 }

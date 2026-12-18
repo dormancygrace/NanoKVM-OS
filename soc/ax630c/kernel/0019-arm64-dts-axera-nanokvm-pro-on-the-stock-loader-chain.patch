@@ -1,0 +1,59 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] arm64: dts: axera: NanoKVM Pro on the stock loader chain
+
+Add a board file for booting the Pro from the kernel and dtb partitions
+with its stock SPL, TF-A and U-Boot: a console-only bootargs fallback
+(U-Boot replaces it from its environment), the HDMI capture path left
+off, and the eMMC in HS400 with enhanced strobe at 200 MHz.
+
+Signed-off-by: Gleb Pesin <dormancygrace@gmail.com>
+
+diff --git a/arch/arm64/boot/dts/axera/Makefile b/arch/arm64/boot/dts/axera/Makefile
+index e23148764..7c7714eb3 100644
+--- a/arch/arm64/boot/dts/axera/Makefile
++++ b/arch/arm64/boot/dts/axera/Makefile
+@@ -1 +1,2 @@
+ dtb-$(CONFIG_ARCH_AXERA) += ax630c-nanokvm-pro.dtb
++dtb-$(CONFIG_ARCH_AXERA) += ax630c-nanokvm-pro-stock.dtb
+diff --git a/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro-stock.dts b/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro-stock.dts
+new file mode 100644
+index 000000000..542f115fd
+--- /dev/null
++++ b/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro-stock.dts
+@@ -0,0 +1,36 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Sipeed NanoKVM Pro booted by its stock loader chain (SPL, TF-A, U-Boot)
++ * from the kernel and dtb partitions of either slot.
++ *
++ * U-Boot replaces /chosen/bootargs from its environment, which carries the
++ * stock partition table in blkdevparts=; the line below only applies when
++ * the dtb is used without it. The blob needs dtc -p 4096 so that U-Boot
++ * can grow /chosen.
++ *
++ * The HDMI capture path (LT6911UXC on i2c0, MIPI receiver, VIN, VC8000E) is
++ * not used yet and stays off.
++ *
++ * The eMMC runs HS400 with enhanced strobe at 200 MHz: no tuning is needed,
++ * and the card reads at about 210 MB/s against 42 MB/s at the 50 MHz HS200
++ * limit of the board file.
++ */
++#include "ax630c-nanokvm-pro.dts"
++
++/ {
++	chosen {
++		bootargs = "console=ttyS0,115200n8 earlycon=uart8250,mmio32,0x4880000 loglevel=8";
++	};
++};
++
++&emmc {
++	max-frequency = <200000000>;
++	mmc-hs200-1_8v;
++	mmc-hs400-1_8v;
++	mmc-hs400-enhanced-strobe;
++};
++
++&i2c0 { status = "disabled"; };
++&mipi_rx { status = "disabled"; };
++&vin { status = "disabled"; };
++&venc { status = "disabled"; };

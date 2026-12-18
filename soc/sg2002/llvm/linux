@@ -10,10 +10,12 @@ if ! test -e "$out/kernel/configured";then
  grep -Fq -- 'CFLAGS_memcpy_misaligned.o += -fno-builtin-memcpy -mllvm -disable-loop-idiom-memcpy' "$ksrc/arch/riscv/lib/Makefile"
  echo stpcpy >>"$ksrc/nanokvm-ksyms-keep.txt"
  # The committed configuration is the one this compiler resolves: olddefconfig must leave it unchanged.
- cp "$repo/soc/sg2002/kernel/config" "$kbuild/.config"
  if [ "$kernel_profile" = debug ];then
-  # The expected debug configuration is the committed one with the fragment on top (the last assignment wins).
-  cat "$repo/soc/sg2002/kernel/config-debug.fragment" >>"$kbuild/.config"
+  # Resolve overrides before olddefconfig so Kconfig sees each symbol once.
+  "$ksrc/scripts/kconfig/merge_config.sh" -m -O "$kbuild" \
+    "$repo/soc/sg2002/kernel/config" "$repo/soc/sg2002/kernel/config-debug.fragment"
+ else
+  cp "$repo/soc/sg2002/kernel/config" "$kbuild/.config"
  fi
  kernel_make olddefconfig
  grep '^CONFIG_CLANG_VERSION=230107' "$kbuild/.config"

@@ -21,7 +21,7 @@ image component hashes. The release job packages those payloads with
 `platform/build.sh -o "$NK_OUT/boardbuild" -u packages rootfs image` and
 runs `bash soc/sg2002/llvm/finish`. Only the protected signing job signs for
 publication. The stock installer uses the same sysroot and LLVM utilities.
-Each workflow builds all components, without importing GCC cache entries.
+Each workflow builds all components; there is no other compiler path.
 
 ## Inputs and manual bootstrap
 
@@ -79,9 +79,8 @@ sha256sum -c SHA256SUMS
 
 The release builder uses Clang 23.1.7 at `-O2`, ThinLTO with LLD at
 `--lto-O2` and the checked-in IR profile for Linux 7.3.9 r1. The Clang
-config delta also disables `COMPAT_BRK`. The GCC SDK retains its original
-configuration and layout. The LLVM path skips GCC placement patches 0088,
-0089 and 0107 and leaves function alignment to the compiler.
+configuration (`soc/sg2002/kernel/config`) also disables `COMPAT_BRK`. Function
+alignment is left to the compiler.
 
 A was collected with nanokvm-llvm `5cf5ebd2`. The compiler pin
 `c787703b` adds the packed XTheadVector changes of PRs 44–50 and the C and
@@ -92,10 +91,6 @@ instruction sequences in all release payloads and the kernel, and neither
 build reports a profile warning; only addresses and the module hashes in
 ThinLTO's `.llvm.` names differ, because the build paths differ. Repeat
 this comparison before the next pin change.
-
-The GCC and LLVM builds in this series share the unreleased r1 revision.
-Keep each kernel with its own modules. If an intermediate kernel ships,
-advance the kernel and module revision together before deploying this one.
 
 The Linux 7.3.9 refresh of A used NanoKVM Cube with an active H.265
 viewer at 60 fps throughout. The target shares of the counter sum are

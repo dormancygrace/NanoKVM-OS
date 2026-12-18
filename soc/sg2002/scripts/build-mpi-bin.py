@@ -2,7 +2,7 @@
 """Build MPI BIN against pinned upstream JSON/miniz using current headers.
 
 Requires NANOKVM_{MPI,OSDRV,KERNEL,JSON_C,MINIZ}_SOURCE,
-NANOKVM_BUILDROOT_OUTPUT, and a dedicated NANOKVM_MPI_THIRDPARTY_OUTPUT.
+NANOKVM_LLVM_SDK, and a dedicated NANOKVM_MPI_THIRDPARTY_OUTPUT.
 Run after core MPI and ISP builds by platform/build.sh, which checks every
 source tree against its pin.
 """
@@ -11,7 +11,7 @@ from pathlib import Path
 
 # The shared build helpers are in the repository's scripts/.
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'scripts'))
-from nanokvm_cpu_profile import flags as cpu_flags, record as record_cpu_profile  # noqa: E402
+from nanokvm_llvm import Toolchain, target_flags as cpu_flags  # noqa: E402
 import json
 import os
 import shutil
@@ -24,7 +24,8 @@ pins = json.loads((repo / 'firmware/sources.json').read_text())
 mpi = Path(os.environ['NANOKVM_MPI_SOURCE']).resolve()
 out = Path(os.environ['NANOKVM_MPI_THIRDPARTY_OUTPUT']).resolve()
 stage = out / 'stage'
-cross = str(Path(os.environ['NANOKVM_BUILDROOT_OUTPUT']).resolve() / 'host/bin/riscv64-buildroot-linux-musl-')
+sdk = Toolchain()
+cross = sdk.tool('')
 cmake = os.environ.get('NANOKVM_CMAKE', 'cmake')
 jobs = os.environ.get('JOBS', '8')
 flags = ' '.join(cpu_flags()) + ' -fPIC'
@@ -34,22 +35,20 @@ path_flags = ' '.join(f'-ffile-prefix-map={Path(src).resolve()}={name}' for src,
     (os.environ['NANOKVM_KERNEL_SOURCE'], './linux'),
     (os.environ['NANOKVM_JSON_C_SOURCE'], './json-c'),
     (os.environ['NANOKVM_MINIZ_SOURCE'], './miniz'),
-    (os.environ['NANOKVM_BUILDROOT_OUTPUT'], './toolchain')])
+    (os.environ['NANOKVM_LLVM_SDK'], './toolchain')])
 flags += ' ' + path_flags
 sources = [
     ('json_c', 'NANOKVM_JSON_C_SOURCE', ['-DBUILD_TESTING=OFF', '-DBUILD_APPS=OFF', '-DDISABLE_EXTRA_LIBS=ON']),
     ('miniz', 'NANOKVM_MINIZ_SOURCE', ['-DBUILD_EXAMPLES=OFF', '-DBUILD_TESTS=OFF']),
 ]
-if subprocess.check_output([cross + 'gcc', '-dumpfullversion'], text=True).strip() != '16.2.0':
-    raise SystemExit('Expected the qualified GCC16.2 toolchain')
 out.mkdir(parents=True, exist_ok=True)
-record_cpu_profile(out/'cpu-profile.json', cross+'gcc', effective_flags=flags.split())
+sdk.record(out/'cpu-profile.json', flags.split())
 for name, variable, options in sources:
     source = Path(os.environ[variable]).resolve()
     build = out / (name + '-' + pins[name]['version'])
     subprocess.run([cmake, '-S', str(source), '-B', str(build),
         '-DCMAKE_SYSTEM_NAME=Linux', '-DCMAKE_SYSTEM_PROCESSOR=riscv64',
-        '-DCMAKE_C_COMPILER=' + cross + 'gcc', '-DCMAKE_AR=' + cross + 'ar',
+        '-DCMAKE_C_COMPILER=' + os.environ['NANOKVM_CLANG_CC'], '-DCMAKE_AR=' + cross + 'ar',
         '-DCMAKE_RANLIB=' + cross + 'ranlib', '-DCMAKE_C_FLAGS=' + flags,
         '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_C_FLAGS_RELEASE=' + next(f for f in reversed(flags.split()) if f.startswith('-O')) + ' -DNDEBUG', '-DCMAKE_POSITION_INDEPENDENT_CODE=ON',
         '-DBUILD_SHARED_LIBS=OFF', '-DCMAKE_INSTALL_LIBDIR=lib',
@@ -63,7 +62,7 @@ for name, variable, options in sources:
     shutil.copy2(source / license_file, license_dir / license_file)
 
 compat = repo / 'soc/sg2002/mpi/compat'
-common = ['CROSS_COMPILE=' + cross, 'CHIP_ARCH=CV181X', 'ISP_SRC_RELEASE=0',
+common = ['CROSS_COMPILE=' + cross, 'CC=' + os.environ['NANOKVM_CLANG_CC'], 'LD=ld.lld', 'CHIP_ARCH=CV181X', 'ISP_SRC_RELEASE=0',
     'OSDRV_PATH=' + str(Path(os.environ['NANOKVM_OSDRV_SOURCE']).resolve()),
     'KERNEL_PATH=' + str(Path(os.environ['NANOKVM_KERNEL_SOURCE']).resolve()),
     'TRD_INCLUDE_PATH=' + str(compat), 'TRD_LIB_INCLUDE_PATH=' + str(compat),

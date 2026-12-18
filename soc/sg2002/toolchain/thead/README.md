@@ -17,7 +17,7 @@ alternatives, not as a claim that C906 implements those extensions.
 
 On the SG2002, `th.vsb.v` can store the low byte of each active 32-bit
 vector element to consecutive bytes in memory while keeping SEW at 32.
-GCC 16.2 emits it for `__riscv_th_vsb_v_i32m4`. Its performance in OCR
+GCC 16.2 emitted it for `__riscv_th_vsb_v_i32m4`. Its performance in OCR
 depends on the sampled row width. [OCR sampling measurements](../../tpu/README.md#ocr-row-sampling)
 
 The SG2002 raised `SIGILL` at the RVV 0.7.1 encodings of `vdot.vv`,

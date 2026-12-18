@@ -296,8 +296,8 @@ the previous manifest for its release line. See [package versions](packages/READ
 
 A pull request that changes the release process, or a dispatch with `dry_run`,
 builds with test keys and saves the results as a workflow artifact. For a
-local build, use `platform/build.sh -o OUTPUT -e KEY.key` with `KEY.pub` next
-to the key.
+local test image, use `make platform`. The [LLVM build](../../platform/README.md#signing-key)
+uses `-d` for local test keys and `-u` for separate release signing.
 
 ### OS downloads and package publication
 

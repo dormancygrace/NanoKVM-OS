@@ -510,18 +510,6 @@
       }
     },
     {
-      "name": "GCC compiler",
-      "path": "platform/build.sh",
-      "pattern": "gcc\" -dumpfullversion\\)\" = ([0-9.]+)",
-      "kind": "index",
-      "url": "https://ftp.gnu.org/gnu/gcc/",
-      "upstream_pattern": "href=\"gcc-([0-9]+\\.[0-9]+\\.[0-9]+)/\"",
-      "pull_request": {
-        "id": "gcc-compiler",
-        "mode": "review"
-      }
-    },
-    {
       "name": "OpenSSL 3.5 LTS",
       "lock_entry": "openssl",
       "path": "platform/sources.lock",

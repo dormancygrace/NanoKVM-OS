@@ -9,7 +9,7 @@ license="GPL-3.0-only"
 # of earlier releases (nanokvm-ipmi-handover), and requires this server.
 # An additional IPv6 address needs DHCPv6 client scripts that leave it alone
 # (nanokvm-ipv6-extra).
-depends="nanokvm-base>=3.0_alpha1-r1 nanokvm-usb-flags-layout=1 nanokvm-standby=1 nanokvm-ipmi-handover=1 nanokvm-ipv6-extra=1 libgcc libstdc++"
+depends="nanokvm-base>=3.0_alpha1-r1 nanokvm-usb-flags-layout=1 nanokvm-standby=1 nanokvm-ipmi-handover=1 nanokvm-ipv6-extra=1"
 replaces="nanokvm-app"
 provides="nanokvm-ipmi-server=1 nanokvm-web-api=4 nanokvm-rustdesk-bridge=2 nanokvm-rustdesk-webrtc=1 nanokvm-rustdesk-audio=1 nanokvm-rustdesk-auto-codec=1 nanokvm-rustdesk-usb-defaults=1"
 source="$pkgname-$pkgver.tar.gz"

@@ -1,19 +1,18 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""The system libraries: musl, OpenSSL and zlib-ng, GCC counters, one profile each (pgo/README.md, component libs).
+"""The system libraries: musl, OpenSSL and zlib-ng, measured only (pgo/README.md, "The system libraries with Clang").
 
-pgo/build-libs.sh generate makes the instrumented libraries (--build). They never replace the installed ones for
-the whole device: pgo/libs/with-libs runs a program in a mount namespace of its own with them bound over
-/lib/ld-musl-riscv64.so.1, /usr/lib/libcrypto.so.3, libssl.so.3 and libz.so.1.3.2.zlib-ng. The server runs that way
-(its wrapper is bound over /kvmapp/server/NanoKVM-Server), and with it everything it starts; the system scenarios
-run their programs through with-libs. Each process writes its counters under /var/tmp/nkos-pgo/{musl,openssl,zlib}
-when it exits normally (not on _exit or a fatal signal: the scenarios end their daemons with SIGTERM, which they
-handle).
+The libraries of a --build directory (ld-musl-riscv64.so.1, libcrypto.so.3, libssl.so.3, libz.so.1.3.2.zlib-ng,
+with-libs and the server's wrapper from pgo/libs) never replace the installed ones for the whole device:
+pgo/libs/with-libs runs a program in a mount namespace of its own with them bound over /lib/ld-musl-riscv64.so.1,
+/usr/lib/libcrypto.so.3, libssl.so.3 and libz.so.1.3.2.zlib-ng. The server runs that way (its wrapper is bound over
+/kvmapp/server/NanoKVM-Server), and with it everything it starts; the system scenarios run their programs through
+with-libs.
 
-The load is the server's (its scenarios and their weights, 80 % of the whole) and what else on the device uses
-the libraries: OpenVPN with the data channel in the kernel (DCO: OpenSSL does the control channel) and in
-userspace, SSH (the ciphers clients choose, and compression), TLS with curl (RSA and ECDSA certificates, TLS 1.3
-and 1.2, bulk and many short connections), apk (index, fetch, signature check, unpacking: zlib) and digests. The
-counters are weighted by time (WEIGHTING): a scenario's counts per second, times its weight.
+The load is the server's (its scenarios and their weights) and what else on the device uses the libraries: OpenVPN
+with the data channel in the kernel (DCO: OpenSSL does the control channel) and in userspace, SSH (the ciphers
+clients choose, and compression), TLS with curl (RSA and ECDSA certificates, TLS 1.3 and 1.2, bulk and many short
+connections), apk (index, fetch, signature check, unpacking: zlib) and digests. Their GCC execution profiles went
+with the GCC build; there is no Clang one yet.
 """
 
 import shlex
@@ -29,12 +28,8 @@ from components import Scenario
 from components import server
 
 NAME = 'libs'
-KIND = 'gcc'
+KIND = 'measure'
 WEIGHTING = 'time'
-PARTS = {'musl': ('soc/sg2002/musl/profile/manifest.json', 'musl.gcda.tar.xz'),
-         'openssl': ('soc/sg2002/crypto/openssl-c906/profile/manifest.json', 'openssl.gcda.tar.xz'),
-         'zlib': ('soc/sg2002/zlib-ng/profile/manifest.json', 'zlib.gcda.tar.xz')}
-MANIFEST = PARTS['musl'][0]
 COUNTERS = '/var/tmp/nkos-pgo'
 SERVICE = 'nanokvm-app'
 LIBS = f'{device.STAGE}/libs'

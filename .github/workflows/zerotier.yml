@@ -16,6 +16,7 @@ on:
     paths:
       - .github/workflows/zerotier.yml
       - .github/actions/llvm-sdk/**
+      - .github/actions/llvm-fetch/**
       # The compiler's inputs: the job below decides whether they change ZeroTier's compiler.
       - soc/sg2002/llvm/**
       - scripts/addon_llvm.py
@@ -65,7 +66,7 @@ jobs:
               scripts/nanokvm_cpu_profile.py scripts/addon_packages.py scripts/pages_store.py \
               scripts/next-addon-revision.py soc/sg2002/modules/hwcrypto/hwcrypto.h \
               soc/sg2002/cpu/go-crypto-c906/gen_ghash_table.py pgo/profile_fit.py .github/workflows/zerotier.yml \
-              .github/actions/llvm-sdk soc/sg2002/llvm scripts/addon_llvm.py
+              .github/actions/llvm-sdk .github/actions/llvm-fetch soc/sg2002/llvm scripts/addon_llvm.py
           )
           git worktree add -q --detach "$RUNNER_TEMP/base" "$BASE"
           fingerprint "$GITHUB_WORKSPACE" head > "$RUNNER_TEMP/head.inputs"

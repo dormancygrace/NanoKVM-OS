@@ -21,18 +21,20 @@ runs:
           python3-pyelftools swig libatomic1 libssl-dev libelf-dev libgnutls28-dev uuid-dev libncurses-dev \
           device-tree-compiler pkg-config cmake ninja-build uidmap qemu-user strace patchelf kmod \
           autoconf automake libtool libtool-bin dosfstools mtools lz4 gettext autopoint bzip2 zip
-    - name: Build compiler and fetch pinned sources
+    - name: Configure LLVM work paths
       shell: bash
       run: |
         work=$RUNNER_TEMP/llvm
-        echo "JOBS=$(nproc)" >> "$GITHUB_ENV"
-        echo "LLVM_ROOT=$work/compiler/LLVM-23.1.7-Linux-X64" >> "$GITHUB_ENV"
-        echo "C906_ROOT=$work/c906/tool" >> "$GITHUB_ENV"
-        echo "NK_OUT=$work/sdk" >> "$GITHUB_ENV"
-        echo "NANOKVM_LLVM_SDK=$work/sdk" >> "$GITHUB_ENV"
-        echo "NK_DOWNLOADS=$work/downloads" >> "$GITHUB_ENV"
-        echo "NK_GIT_DOWNLOADS=$work/downloads" >> "$GITHUB_ENV"
-        JOBS=$(nproc) bash soc/sg2002/llvm/fetch "$work"
+        {
+          echo "JOBS=$(nproc)"
+          echo "LLVM_ROOT=$work/compiler/LLVM-23.1.7-Linux-X64"
+          echo "C906_ROOT=$work/c906/tool"
+          echo "NK_OUT=$work/sdk"
+          echo "NANOKVM_LLVM_SDK=$work/sdk"
+          echo "NK_DOWNLOADS=$work/downloads"
+          echo "NK_GIT_DOWNLOADS=$work/downloads"
+        } >> "$GITHUB_ENV"
+    - uses: ./.github/actions/llvm-fetch
     - name: Build the SDK
       shell: bash
       run: bash soc/sg2002/llvm/sdk

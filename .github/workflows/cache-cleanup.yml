@@ -1,16 +1,8 @@
 name: Cache cleanup
 
-# The repository has 10 GB of Actions cache. Every build of main saves a
-# compiler cache snapshot (about 370 MB) and component outputs (about 80 MB),
-# every CodeQL analysis its TRAP cache (about 50 MB); a changed toolchain or
-# download set leaves its previous entry (240 MB, 2.3 GB) behind. Once the limit
-# is reached GitHub evicts the least recently used entries, which are then the
-# pnpm cache of the CI jobs. This keeps, on main, the newest entry of each
-# group (compiler cache per toolchain, component outputs per runner image and
-# profile, CodeQL per language, toolchain per runner image, downloads) and
-# deletes the older ones. Newest by creation: a pull request on older toolchain
-# inputs keeps using the old toolchain, which must not make it look newer than
-# the one main builds now.
+# Keep the newest entry of each cache group on main. Old archive sets can
+# otherwise crowd out active caches. Group by creation time so a PR that
+# restores an old entry does not keep it ahead of the current one.
 on:
   # A same-repository PR can change this workflow, which runs with actions: write
   # on close. Forks and closes triggered by Dependabot use the scheduled sweep
@@ -54,7 +46,10 @@ jobs:
           GROUPS = (r'(codeql-overlay-base-database-\d+-[0-9a-f]+)-',
                     r'(codeql-trap-\d+-[0-9.]+-[a-z-]+)-[0-9a-f]{40}$',
                     r'(platform-pnpm-[a-zA-Z0-9]+-[a-zA-Z0-9]+)-[0-9a-f]{64}-[0-9a-f]{64}$',
-                    r'(downloads)-[0-9a-f]{64}$')
+                    r'(downloads)-[0-9a-f]{64}$',
+                    r'(llvm-(?:archives-v1-[A-Z0-9]+|platform-archives-v1))-[0-9a-f]{64}$',
+                    r'(firmware-pnpm-v1-[a-zA-Z0-9]+-[A-Z0-9]+)-[0-9a-f]{64}-[0-9a-f]{64}$',
+                    r'(rustdesk-cargo-v1-[a-zA-Z0-9]+-[A-Z0-9]+)-[0-9a-f]{64}$')
           seen = set()
           for c in json.load(open('caches.json')):
               m = next((m for m in (re.match(g, c['key']) for g in GROUPS) if m), None)

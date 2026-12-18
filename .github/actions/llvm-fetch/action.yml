@@ -1,0 +1,36 @@
+name: Fetch LLVM build inputs
+description: Restore and verify pinned source and toolchain archives, then build the C906 compiler
+runs:
+  using: composite
+  steps:
+    - name: Restore LLVM archives
+      id: llvm-archives
+      uses: actions/cache/restore@v6
+      with:
+        path: |
+          ${{ runner.temp }}/llvm/backend-*.tar.gz
+          ${{ runner.temp }}/llvm/compiler/*.tar.xz
+        key: llvm-archives-v1-${{ runner.arch }}-${{ hashFiles('soc/sg2002/llvm/fetch') }}
+    - name: Restore platform archives
+      id: platform-archives
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ runner.temp }}/llvm/downloads
+        key: llvm-platform-archives-v1-${{ hashFiles('platform/sources.lock', 'soc/sg2002/sources.lock', 'soc/sg2002/llvm/fetch') }}
+    - name: Verify archives and build compiler
+      shell: bash
+      run: bash soc/sg2002/llvm/fetch "$RUNNER_TEMP/llvm"
+    - name: Save LLVM archives
+      if: steps.llvm-archives.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: |
+          ${{ runner.temp }}/llvm/backend-*.tar.gz
+          ${{ runner.temp }}/llvm/compiler/*.tar.xz
+        key: ${{ steps.llvm-archives.outputs.cache-primary-key }}
+    - name: Save platform archives
+      if: steps.platform-archives.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: ${{ runner.temp }}/llvm/downloads
+        key: ${{ steps.platform-archives.outputs.cache-primary-key }}

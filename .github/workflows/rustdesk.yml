@@ -15,6 +15,7 @@ on:
     paths:
       - .github/workflows/rustdesk.yml
       - .github/actions/llvm-sdk/**
+      - .github/actions/llvm-fetch/**
       - soc/sg2002/llvm/**
       - scripts/addon_llvm.py
       - addons/rustdesk/**
@@ -54,6 +55,16 @@ jobs:
       - uses: actions/checkout@v7
 
       - uses: ./.github/actions/llvm-sdk
+
+      - name: Cache RustDesk downloads
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: rustdesk-cargo-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('addons/rustdesk/Cargo.lock') }}
+          restore-keys: rustdesk-cargo-v1-${{ runner.os }}-${{ runner.arch }}-
 
       # rustup reads addons/rustdesk/rust-toolchain.toml: the pinned compiler
       # and the riscv64 musl target.

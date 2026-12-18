@@ -26,17 +26,28 @@ def crc32_mpeg2(b, c=0xFFFFFFFF):
         c = ((c << 8) & 0xFFFFFFFF) ^ t[(c >> 24) ^ x]
     return c
 
+def crc8(b):
+    """CRC-8, polynomial 0x07, initial 0, MSB first: the last table byte of each block.
+    Every stock block carries it; the device does not check it."""
+    c = 0
+    for x in b:
+        c ^= x
+        for _ in range(8):
+            c = ((c << 1) ^ 0x07) & 0xFF if c & 0x80 else (c << 1) & 0xFF
+    return c
+
 # ---------------------------------------------------------------- DEFLATE distance codes
 DBASE = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769,
          1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577]
 DEXTRA = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13]
 WINDOW = 4096          # distance symbols 0..23 only
-MAXDIST = 4095         # device: a match at distance 4096 decodes wrong (GZIPD bench)
+MAXDIST = 4095         # distance 4096 is reserved: (3, 4096) is the end-of-stream token
+EOS = (3, 4096)        # ends the last block; the device flags an error without it
 TOKGROUP = 4096        # device: table field x must count the block's 4096-token groups
 MINM, MAXM = 3, 258
 LIT_MAXLEN, DIST_MAXLEN = 21, 14
 LIT_ENTRIES, DIST_ENTRIES = 22, 15
-DIST_SLOTS = 24        # then one 8-bit field (meaning unknown; stock values vary)
+DIST_SLOTS = 24        # then the CRC-8 of the 719 table bytes before it
 
 _DSYM = [0] * (WINDOW + 1)
 for s in range(24):
@@ -149,8 +160,10 @@ def lz77(data, chain=24):
     return toks
 
 # ---------------------------------------------------------------- block encoder
-def encode_block(raw, mode, x, fill, tail=0):
+def encode_block(raw, mode, x, fill, last):
     toks = lz77(raw) if mode == 'lz' else list(raw)
+    if last:
+        toks.append(EOS)
     lf, df = {}, {}
     for t in toks:
         if isinstance(t, int):
@@ -180,9 +193,9 @@ def encode_block(raw, mode, x, fill, tail=0):
     fd = min(set(range(DIST_SLOTS)) - set(dorder)) if fill == 'unused' and len(dorder) < DIST_SLOTS else 0
     for k in range(DIST_SLOTS):
         tw.put(dorder[k] if k < len(dorder) else fd, 5)
-    tw.put(tail & 0xFF, 8)
     table = tw.flush(1)
-    assert len(table) == 720, len(table)
+    assert len(table) == 719, len(table)
+    table += bytes([crc8(table)])
     # stream
     bw = BitWriter()
     for t in toks:
@@ -203,11 +216,11 @@ def pack(raw, mode='lz'):
         raw = raw + bytes(8 - len(raw) % 8)
     need(raw, 'empty input')
     block = len(raw)
-    x, fill, tail = -1, 'unused', 0
+    x, fill = -1, 'unused'
     body = bytearray(); out_end = 0; nblk = 0
     for off in range(0, len(raw), block):
         chunk = raw[off:off + block]
-        table, data = encode_block(chunk, mode, x, fill, tail)
+        table, data = encode_block(chunk, mode, x, fill, off + block >= len(raw))
         out_end += len(chunk)
         b = (out_end >> 3) - 1
         body += struct.pack('<IIII', len(data) - 1, crc32_mpeg2(data), b, crc32_mpeg2(chunk))
@@ -342,6 +355,7 @@ def decode(payload, groups=True):
         dent = [(tb.read(14), tb.read(6)) for _ in range(DIST_ENTRIES)]
         xfield = tb.read(20)
         dsym = [tb.read(5) for _ in range(DIST_SLOTS)]
+        need(crc8(t[:719]) == t[719], 'block %d: table CRC-8' % bi)
         lh = Huffman(lent, lsym, LIT_MAXLEN, 'literal')
         dh = Huffman(dent, dsym, DIST_MAXLEN, 'distance')
         br = BitReader(data)
@@ -363,6 +377,12 @@ def decode(payload, groups=True):
             else:
                 for k in range(L):
                     out.append(out[sp + k])
+        if last:
+            s = lh.decode(br); ntok += 1
+            need(s == EOS[0] - MINM + 256, 'block %d: no end-of-stream token' % bi)
+            ds = dh.decode(br)
+            need(ds < len(DBASE) and DBASE[ds] + br.read(DEXTRA[ds]) == EOS[1],
+                 'block %d: no end-of-stream token' % bi)
         rest = br.left()
         need(rest < 64 and br.read(rest) == 0, 'block %d: %d stray bits after the last code' % (bi, rest))
         if groups:

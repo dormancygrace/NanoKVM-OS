@@ -12,7 +12,7 @@ It calls these component builders:
 The scripts only the SG2002 build uses (the SOPHGO media libraries,
 `libkvm_mmf.so` and `libkvm.so`, `kvm_system`, the small core's program, the
 EDID profiles, the FIP and the OpenSBI manifest, the SD card image, the
-recovery FIT, the OLED images and the stock migration package) are in
+OLED images and the stock migration package) are in
 [soc/sg2002/scripts](../soc/sg2002/scripts).
 
 Run them through `platform/build.sh`: it prepares their pinned sources and toolchain.
@@ -30,7 +30,6 @@ separately. The main entry points are:
 |---|---|
 | build-openssl.py | Pinned OpenSSL 3.5 LTS runtime with the C906/O3 profile |
 | build-alpine-packages.sh | Build the signed NanoKVM APK repository from exported payloads. |
-| build-alpine-update-bundle.sh | Package a root and normal FIT into the tested recovery bundle. |
 
 See firmware/alpine/README.md for architecture and the physical recovery path.
 

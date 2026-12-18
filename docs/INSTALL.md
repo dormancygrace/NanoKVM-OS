@@ -48,8 +48,7 @@ exactly 1,000,000,000 bytes leaves about **118 MiB** for `/data` before filesyst
 overhead. This minimum applies only when creating `/data` from a fresh image.
 
 Package updates do **not** move, resize or reformat existing partitions.
-Cards with the unaligned layout of older images stay supported by first boot
-and by current recovery bundles (older bundles do not know the aligned layout);
+Cards with the unaligned layout of older images stay supported by first boot;
 there is no need to reflash for alignment.
 
 ### SD write policy

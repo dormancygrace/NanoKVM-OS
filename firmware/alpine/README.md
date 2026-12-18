@@ -17,61 +17,13 @@ scripts:
 - OpenRC wrappers call the existing board scripts in a visible order.
 
 There is no A/B partition scheme and no automatic rollback timer. Development
-FITs can be loaded manually from U-Boot. The installed migration uses a one-shot
-recovery FIT, then replaces itself with the normal Alpine FIT.
-
-## Manual recovery FIT
-
-Build the one-shot recovery FIT with the SHA256 values of the two files placed
-on the exFAT update partition:
-
-```sh
-./soc/sg2002/scripts/build-alpine-recovery-fit.py \\
-  --rootfs-sha256 <alpine-rootfs.tar.gz-sha256> \\
-  --boot-sha256 <boot-alpine.sd-sha256>
-```
-
-The resulting `work/alpine/recovery/boot-alpine-recovery.sd` validates the
-p2 start and size plus the p3 start, formats only p2 as F2FS, installs the
-verified Alpine root and atomically replaces p1's `boot.sd`. p3 is read-only
-while payloads are verified. Before formatting, recovery briefly mounts p3
-read-write and stores a fresh archive of the old `/etc/kvm`; after extraction it
-restores those settings with their ownership and modes onto F2FS. p3 is then
-mounted read-write at `/data` with `nosuid`, `nodev` and `noexec`. It has no
-rollback or A/B state.
-The complete path, including the following normal reboot, has been tested on
-a device.
-
-
-Build all update payloads from a prepared Alpine root in one command:
-
-```sh
-ROOTFS=/path/to/alpine-root \
-BOOT_FIT=/path/to/boot-alpine.sd \
-OUTPUT=work/alpine/update \
-  ./scripts/build-alpine-update-bundle.sh
-```
-
-For a root archive captured with numeric owners from a running device, use
-`ROOTFS_ARCHIVE=/path/to/alpine-rootfs.tar.gz` instead of `ROOTFS`.
-
-The builder excludes the contents of `/boot`, `/data` and volatile virtual
-filesystems, validates the Alpine and NanoKVM entry points, builds the recovery
-FIT with the resulting hashes and verifies the final `SHA256SUMS`. It rejects a
-decompressed tar stream above 650 MiB to keep headroom on the 768 MiB F2FS
-partition. `nanokvm-stage-update` verifies a complete bundle and free space
-before publishing it below `/data/nanokvm-update`; `--activate` installs the
-matching recovery FIT but leaves reboot explicit.
-
-- **Checks before activating.** `--activate` first checks what recovery needs: `/boot` is p1 (vfat), the data directory is p3 (exFAT), and p2/p3 start and size are the ones recovery expects.
-- **The way back.** It keeps the running image as `/boot/boot.before-recovery`, with its SHA-256 and, in `.for`, the SHA-256 of each recovery FIT activated over it. A copy is used only while `boot.sd` is one of them, so one left by a recovery whose cleanup was cut short is replaced by the image it installed. A recovery that stops before it formats p2 puts that image back and restarts. One that stops later stays at the console, since the old root is gone by then.
-- **Power loss.** Recovery records the preserved settings and the root password on `/data` before formatting, so a run after a power cut resumes with them. A successful run removes both records.
+FITs can be loaded manually from U-Boot. The stock migration uses its own
+one-shot FIT (`soc/sg2002/stock-install`).
 
 `nanokvm-kernel` owns the board FITs and metadata below
 `/usr/lib/nanokvm/boot` and depends on the matching module package. Its APK
 trigger activates the selected board image in `/boot/boot.sd` and requests a
-reboot. This native package path preserves rootfs and settings. The recovery
-bundle described above is a separate full-system reinstallation path.
+reboot. This native package path preserves rootfs and settings.
 
 ## Repository policy
 

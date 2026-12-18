@@ -43,8 +43,8 @@
 - [x] Gigabit Ethernet
 - [x] DHCP
 - [x] eMMC HS400 Enhanced Strobe
-- [ ] eMMC write validation
-- [ ] eMMC Command Queue Engine (disabled after a read stalled)
+- [x] eMMC write validation
+- [x] eMMC Command Queue Engine
 - [x] Wi-Fi kernel configuration (WLAN and cfg80211)
 - [x] Bluetooth kernel configuration (Classic and LE)
 - [ ] HDMI receiver and EDID
@@ -92,8 +92,11 @@ These results come from a single Pro Desk running the experimental kernel and mi
 | Ethernet link | 1 Gbit/s |
 | TCP receive | 113 MB/s |
 | TCP transmit | 118 MB/s |
-| eMMC sequential read | Up to 212 MB/s |
+| eMMC sequential read, buffered, 2 MiB read-ahead | 271 MB/s |
+| eMMC sequential write, buffered | 191 MB/s |
 | eMMC random 4 KiB read, QD1 | ~11,800 IOPS |
+| eMMC 4 KiB reads, 8 parallel streams | ~25,300 IOPS |
+| eMMC 4 KiB writes, 8 parallel streams | ~23,100 IOPS |
 
 ## 💚 Acknowledgements
 

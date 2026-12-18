@@ -27,12 +27,13 @@ On top of them:
 
 - `0014` adds the Axera platform to `arch/arm64/Kconfig.platforms`.
 - `0016`-`0017` are the Cadence SD4HC command queue (CQE) support posted to
-  linux-mmc (v4), and `0018` fixes its review findings. CQE is only used
-  when the device tree names a `cqhci` register range; the Pro's device tree
-  does not (see Status).
+  linux-mmc (v4), and `0018` fixes its review findings.
 - `0019` adds `ax630c-nanokvm-pro-stock.dts` for the stock loader chain:
   U-Boot replaces its bootargs from the environment, the HDMI capture path
   stays off, and the eMMC runs HS400 with enhanced strobe at 200 MHz.
+- `0020` makes the CQE work on this controller (see Command queuing), and
+  `0021` gives the AX630C eMMC node its `cqhci` register range, so the Pro
+  runs the eMMC with command queuing.
 
 The config starts from arm64 `allnoconfig` with the SoC-independent options
 of the SG2002 kernel, the AX630C drivers and ext4. All drivers are built in.
@@ -119,13 +120,52 @@ Measured on one Pro booted from slot B:
 
 | | |
 |---|---|
-| eMMC | HS400 enhanced strobe, 200 MHz, 1.8 V, 8-bit: 210 MB/s sequential read, about 11,800 random 4 KiB reads/s at queue depth 1; two reads of 1 GiB give the same sha256. The 50 MHz HS200 node of the board file reads at 42.6 MB/s. Writes were not tested. |
+| eMMC | HS400 enhanced strobe, 200 MHz, 1.8 V, 8-bit, with command queuing: 218 MB/s sequential direct read, 191 MB/s buffered write; numbers with and without CQE below. The 50 MHz HS200 node of the board file reads at 42.6 MB/s. |
 | Ethernet | RTL8211F, 1 Gbit/s full duplex, DHCP; TCP 113 MB/s in, 118 MB/s out |
 | USB | DWC3 device controller with a HID keyboard gadget bound; not yet checked against a host |
 | Watchdog | WDT0 adopted from U-Boot and fed by the kernel |
 | SSH | dropbear from the initramfs, key login |
 
-CQE is not enabled. With the `cqhci` range (0x01b40400) in the device tree
-the engine reports version 5.10 and enables, but under a sequential read the
-host reports interrupts outside the queue, a task stays pending and the
-halt in the recovery fails. HRS30 says the controller supports CQE.
+### Command queuing
+
+The controller has a CQE (CQHCI 5.10). While it runs, the controller sets
+Command Complete and Transfer Complete in the normal interrupt status enable
+register by itself and latches them for the commands the CQE issues. The
+generic SDHCI CQE interrupt path treats them as unexpected and clears them;
+the CQE then leaves a task pending on the device, the request times out and
+the recovery cannot halt the engine. Writing the enable register back stalls
+the queue the same way. `0020` leaves the two bits to the controller while
+the CQE is on and clears them when it is turned off.
+
+Checks with the CQE on:
+
+- 50 rounds of parallel direct and buffered reads plus ext4 writes on the
+  root partition, with full reads of `boot0` and `boot1` in parallel, so the
+  CQE turns off and on at every partition switch. Written files are read
+  back after dropping the page cache, and the kernel partition is hashed
+  under load: no mismatch and no MMC error.
+- Data errors injected on live CQE interrupts: the CQE recovery runs, the
+  data read across it is intact and the queue goes on. Each recovery stalls
+  the I/O in flight for several seconds.
+
+The same kernel and device tree, with and without the `cqhci` range:
+
+| | without CQE | with CQE |
+|---|---|---|
+| Sequential read, 1 MiB direct | 238 MB/s | 218 MB/s |
+| Sequential read, buffered, read-ahead 128 KiB (default) | 256 MB/s | 234 MB/s |
+| Sequential read, buffered, read-ahead 2 MiB | 221 MB/s | 271 MB/s |
+| One direct read at a time, 4 / 32 / 128 / 512 KiB | 81 / 210 / 547 / 1953 µs | 84 / 244 / 801 / 2188 µs |
+| 4 KiB direct reads, 8 parallel streams | 17,200/s | 25,300/s |
+| 4 KiB direct writes to ext4 files, 8 parallel streams | 12,700/s | 23,100/s |
+| Buffered write of 512 MiB and sync | 177 MB/s | 191 MB/s |
+
+The CQE costs a single read of 32 KiB or more up to about 0.25 ms, and gains
+50-80 % on parallel 4 KiB I/O. The register settings of the CQE do not
+change the single-read cost. With the CQE on, the root filesystem should use
+a 2 MiB read-ahead on `mmcblk0`; buffered sequential reads are then faster
+than without the CQE.
+
+Unbinding and binding the eMMC driver again fails after a few rounds with
+and without the CQE: the switch to HS400 enhanced strobe times out and the
+card is lost until a reboot. Boot is not affected.

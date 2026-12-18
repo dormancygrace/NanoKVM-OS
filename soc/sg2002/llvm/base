@@ -5,7 +5,8 @@ repo=$W;here=$W/platform;out=$B/boardbuild
 mkdir -p "$out/images"
 bo=$out/host-tools;host=/usr/bin;cross=$T/bin/llvm-
 img=$out/images;ksrc=$out/kernel/src;kbuild=$out/kernel/build
-kernel_profile=release
+# release, or debug (soc/sg2002/kernel/config-debug.fragment): a separate output directory each.
+kernel_profile=${NANOKVM_KERNEL_PROFILE:-release}
 export GIT_CEILING_DIRECTORIES=$out
 export HOSTCC="$T/bin/clang -fuse-ld=lld -Qunused-arguments" HOSTCXX="$T/bin/clang++ -fuse-ld=lld -Qunused-arguments"
 NANOKVM_KERNEL_PROFILE=$kernel_profile bash "$here/build.sh" -o "$out" component-functions >"$out/components.sh"
@@ -13,6 +14,8 @@ source "$out/components.sh"
 llvm_flags(){ python3 "$repo/scripts/nanokvm_cpu_profile.py" "$1"|sed 's/ -mno-fence-tso//;s/_xtheadint//;s/ -mno-strict-align//;s/-fno-tree-vectorize -fno-tree-slp-vectorize/-fno-vectorize -fno-slp-vectorize/'; }
 llvm_build=1
 kernel_isa(){ llvm_flags kernel | sed 's/^-O3/-O2/;s/ -falign-functions=64//'; }
+# The debug kernel is not a performance kernel: its options change the code the release profile was trained on.
+pgo_flags=();[ "$kernel_profile" = release ]||pgo_flags=(nk_pgo_flags=)
 kernel_make(){
- KBUILD_BUILD_USER=nanokvm KBUILD_BUILD_HOST=builder KBUILD_BUILD_VERSION=1 KBUILD_BUILD_TIMESTAMP="$kernel_timestamp" make -C "$ksrc" O="$kbuild" ARCH=riscv LLVM=1 LLVM_IAS=1 USERLDFLAGS="--target=$A --sysroot=$R -resource-dir=$B/res -rtlib=compiler-rt -fuse-ld=lld" HOSTCC="$HOSTCC" HOSTCXX="$HOSTCXX" LOCALVERSION= "KCFLAGS=$(kernel_isa)" PAHOLE=nkos-no-pahole RUSTC=nkos-no-rustc BINDGEN=nkos-no-bindgen "$@"
+ KBUILD_BUILD_USER=nanokvm KBUILD_BUILD_HOST=builder KBUILD_BUILD_VERSION=1 KBUILD_BUILD_TIMESTAMP="$kernel_timestamp" make -C "$ksrc" O="$kbuild" ARCH=riscv LLVM=1 LLVM_IAS=1 USERLDFLAGS="--target=$A --sysroot=$R -resource-dir=$B/res -rtlib=compiler-rt -fuse-ld=lld" HOSTCC="$HOSTCC" HOSTCXX="$HOSTCXX" LOCALVERSION= "KCFLAGS=$(kernel_isa)" "${pgo_flags[@]}" PAHOLE=nkos-no-pahole RUSTC=nkos-no-rustc BINDGEN=nkos-no-bindgen "$@"
 }

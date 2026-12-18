@@ -11,12 +11,24 @@ if ! test -e "$out/kernel/configured";then
  echo stpcpy >>"$ksrc/nanokvm-ksyms-keep.txt"
  # The committed configuration is the one this compiler resolves: olddefconfig must leave it unchanged.
  cp "$repo/soc/sg2002/kernel/config" "$kbuild/.config"
+ if [ "$kernel_profile" = debug ];then
+  # The expected debug configuration is the committed one with the fragment on top (the last assignment wins).
+  cat "$repo/soc/sg2002/kernel/config-debug.fragment" >>"$kbuild/.config"
+ fi
  kernel_make olddefconfig
  grep '^CONFIG_CLANG_VERSION=230107' "$kbuild/.config"
- diff -u "$repo/soc/sg2002/kernel/config" "$kbuild/.config"
+ if [ "$kernel_profile" = debug ];then
+  # Each fragment line survives olddefconfig, or the fragment is stale.
+  grep -E '^(CONFIG_|# CONFIG_.* is not set$)' "$repo/soc/sg2002/kernel/config-debug.fragment"|while read -r option;do
+  grep -qxF "$option" "$kbuild/.config"||{ echo "debug kernel lacks $option" >&2;exit 1;}
+  done
+  cp "$kbuild/.config" "$out/kernel/config-debug.expected"
+ else
+  diff -u "$repo/soc/sg2002/kernel/config" "$kbuild/.config"
+ fi
  touch "$out/kernel/configured"
 fi
-python3 "$D/kernel-profile.py" "$ksrc" "$kbuild/kernel.profdata"
+if [ "$kernel_profile" = release ];then python3 "$D/kernel-profile.py" "$ksrc" "$kbuild/kernel.profdata";fi
 kernel_make -j"$jobs" Image modules
 test "$(cat "$kbuild/include/config/kernel.release")" = "$release"
 cp "$kbuild/arch/riscv/boot/Image" "$img/"

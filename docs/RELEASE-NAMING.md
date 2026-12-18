@@ -50,7 +50,7 @@ updates/vX.Y.Z/ on Pages. Subsequent version selection includes Pages updates
 and reserved tags.
 
 The latest-image badge and download link then remain on the newest release
-that actually includes an image. Stable excludes beta images.
+that actually includes an image. Only a prerelease newer than Stable publishes a Beta feed.
 
 `firmware/alpine/release.env` defines the OS baseline and its APK-comparable
 version. `/boot/image.json` records the original installation and is not replaced

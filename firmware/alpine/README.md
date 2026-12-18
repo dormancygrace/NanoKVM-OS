@@ -172,11 +172,11 @@ changes before publication:
   It also needs a tag that contains this release workflow (from the first
   release made with it on), since older trees ignore the computed version.
 
-#### Stable and Legacy channels
+#### Update channels
 
 Release 4.x from `v4` and 5.x from `main`. Select `stable` for a
 production release. On `v4` it updates Legacy. On `main` it updates
-Stable.
+Stable. Select `beta` on `main` for a 5.x prerelease.
 
 The OS indexes on Pages have the following prefixes. Append
 `v3.24/riscv64/Packages.adb` for existing Alpine 3.24 installations or
@@ -187,11 +187,13 @@ The OS indexes on Pages have the following prefixes. Append
 | `alpine/` | Devices using the original Stable URL | Up to and including the 4.3.2 bridge |
 | `legacy/alpine/` | Devices staying on 4.x | Latest stable 4.x |
 | `stable/alpine/` | Devices on stable 5.x | Latest stable 5.x |
+| `beta/alpine/` | Opt-in Beta | Latest 5.x prerelease only while newer than Stable |
 
 Installing 4.3.2 moves the official repository to Legacy. To upgrade to
 5.x, choose **Stable** in **Settings → System → Updates** and confirm the
 installation. Users who stay on Legacy continue to receive 4.x updates.
-Switch older Beta installations to Stable before updating.
+Switch installations using the retired `testing/` path to Stable before updating.
+When there is no active beta, the Beta repository is absent.
 See [Moving from Alpine 3.24 to 3.25](../../docs/UPDATES.md#moving-from-alpine-324-to-325)
 for the userspace upgrade. To return to 4.x from 5.x, flash a 4.x SD image.
 

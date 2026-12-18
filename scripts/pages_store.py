@@ -38,7 +38,7 @@ LEGACY_ALPINE = '3.24'
 # Installed NanoKVM versions on both Alpine branches use this add-on feed.
 ADDON_ALPINE = LEGACY_ALPINE
 # The original stable URL stops at the bridge. Only its updater can opt in to v5.
-OS_FEEDS = ('', 'legacy', 'stable')
+OS_FEEDS = ('', 'legacy', 'stable', 'beta')
 SAFE = re.compile(r'[A-Za-z0-9][A-Za-z0-9+_.-]*')
 
 
@@ -67,6 +67,10 @@ def feed_releases(published, feed):
     if not feed:
         return [r for r in releases if r['tag_name'].startswith('v4.') and not a.is_beta(r)
                 and a.order(r) <= a.order({'tag_name': BRIDGE})]
+    if feed == 'beta':
+        # Never mirror Stable. Drop the prerelease once its final version ships.
+        current = next((r for r in releases if r['tag_name'].startswith('v5.')), None)
+        return [current] if current and a.is_beta(current) else []
     major = 'v4.' if feed == 'legacy' else 'v5.'
     return [r for r in releases if r['tag_name'].startswith(major)
             and not a.is_beta(r)]
@@ -82,13 +86,18 @@ def release_branch(metadata):
 def retained(snapshots, published):
     """Keep stable heads per major and Alpine branch, the bridge and current add-ons."""
     groups, result = {}, {}
+    beta = feed_releases(({'tag_name': tag} for tag in published if tag.startswith('v5.')), 'beta')
     for item in snapshots.values():
         if item['kind'] == 'addon':
             group = addon_packages.TAG.fullmatch(item['tag'])[1]
         else:
             tag = item['tag']
             m = a.VERSION.fullmatch(tag)
-            if tag not in published or m[4] or m[1] not in ('4', '5'):
+            if tag not in published or m[1] not in ('4', '5'):
+                continue
+            if m[4]:
+                if beta and tag == beta[0]['tag_name']:
+                    result[identity('os', tag)] = item
                 continue
             group = (m[1], release_branch(item))
             if tag == BRIDGE:
@@ -410,7 +419,7 @@ class Store:
                     # Only the newest branch supplies the channel's landing page.
                     dest = directory if branch == release_branch(head) else Path(temp)
                     a.assemble(dest, matching, 1, branch, a.ROOT / 'firmware/alpine/keys',
-                               fetch=lambda url: payloads[url], channel='stable',
+                               fetch=lambda url: payloads[url], channel='beta' if feed == 'beta' else 'stable',
                                base=pins, prefix=feed, addon_branch=ADDON_ALPINE)
                     relative = Path('alpine') / ('v' + branch) / 'riscv64'
                     if dest != directory:

@@ -261,9 +261,10 @@ APKs in its index, including unchanged packages. Pages also keeps the latest
 version of each add-on and the base add-ons pinned by those snapshots.
 Refresh the package index before installing from a cached list. The original
 repository addresses continue to serve the 4.3.2 bridge and its required
-packages. The old `beta/` and `testing/` endpoints have been retired.
-On devices previously set to Beta, select **Stable** in **Settings → System →
-Updates → Advanced** before checking for updates.
+packages. Beta uses `beta/` only while a newer 5.x prerelease is active.
+It has no Stable mirror. The former `testing/` path is retired. On older
+builds using that path, or after a beta ends, select **Stable** in
+**Settings → System → Updates → Advanced** before checking for updates.
 There is no general historical rollback selector.
 
 The Pages catalog (`package-store/catalog.json`) and its hash-checked files

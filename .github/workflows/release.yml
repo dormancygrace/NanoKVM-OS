@@ -21,9 +21,9 @@ on:
   workflow_dispatch:
     inputs:
       channel:
-        description: 'Production release channel'
+        description: 'stable: production releases; beta: opt-in prereleases'
         type: choice
-        options: [stable]
+        options: [stable, beta]
         default: stable
       kind:
         description: 'patch: fixes (v3.4.1); minor: a new feature release (v3.5.0)'
@@ -151,7 +151,9 @@ jobs:
         run: |
           . firmware/alpine/release.env
           channel=${CHANNEL:-stable}
-          [ "$channel" = stable ] || { echo 'Only Stable is published' >&2; exit 1; }
+          if [ "$EVENT" != workflow_dispatch ]; then
+            case $NANOKVM_VERSION in *-beta|*-beta.*) channel=beta ;; esac
+          fi
           echo "channel=$channel" >> "$GITHUB_OUTPUT"
           case $EVENT in
             workflow_dispatch)
@@ -173,7 +175,7 @@ jobs:
                 exit 0
               fi
               case "$GITHUB_REF_NAME" in
-                v*-beta*) echo 'Beta repositories have been retired' >&2; exit 1 ;;
+                v4.*-beta*) echo 'v4 publishes stable updates to the legacy channel only' >&2; exit 1 ;;
                 v4.*) branch=v4 ;;
                 v5.*) branch=main ;;
                 *) echo "Expected a 4.x or 5.x OS tag" >&2; exit 1 ;;
@@ -228,7 +230,9 @@ jobs:
         env:
           BUILD_STOCK_INSTALLER: ${{ inputs.stock_installer == true || steps.version.outputs.image == 'true' || github.event_name == 'pull_request' }}
           NANOKVM_CHANNEL: ${{ steps.version.outputs.channel }}
-          NANOKVM_PREVIOUS: https://dormancygrace.github.io/NanoKVM-OS/stable/alpine/v3.25/riscv64
+          # Compare with the newest tested set, including betas; package-versions.py
+          # rebuilds every prerelease package when producing a stable release.
+          NANOKVM_PREVIOUS: https://dormancygrace.github.io/NanoKVM-OS/beta/alpine/v3.25/riscv64
           NANOKVM_VERSION: ${{ steps.version.outputs.version }}
           NANOKVM_APK_VERSION: ${{ steps.version.outputs.apk_version }}
         run: |

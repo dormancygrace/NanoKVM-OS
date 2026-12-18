@@ -2,7 +2,7 @@
 """Shared repository rendering and legacy release import for pages_store.py.
 
 The newest eligible published OS release supplies each channel's core packages
-and legacy index. Stable excludes prereleases; beta includes stable and beta.
+and legacy index. Stable excludes prereleases. Pages supplies only an active prerelease to Beta.
 Independent stable add-on releases form a repository of their own, one for
 both channels, whose v3 index Pages signs; they do not change the OS version
 or the latest SD image. The OS folders also hold the retained versions of the

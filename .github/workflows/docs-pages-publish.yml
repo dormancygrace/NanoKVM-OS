@@ -1,0 +1,86 @@
+name: Assemble and publish documentation
+
+on:
+  workflow_call:
+    inputs:
+      revision:
+        required: true
+        type: string
+
+jobs:
+  assemble:
+    outputs:
+      changed: ${{ steps.fresh.outputs.current == 'true' && steps.restore.outputs.changed == 'true' }}
+      baseline: ${{ steps.restore.outputs.baseline }}
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      actions: read
+      deployments: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'pull_request' && inputs.revision || 'main' }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check that the built documentation is current
+        id: fresh
+        env:
+          REVISION: ${{ inputs.revision }}
+        run: |
+          git cat-file -e "$REVISION^{commit}"
+          if git diff --quiet "$REVISION" HEAD -- docs docs-site .nvmrc \
+              web/public/nanokvm-os-connection.svg .github/actions/build-docs; then
+            echo 'current=true' >> "$GITHUB_OUTPUT"
+          else
+            status=$?
+            if [[ "$status" != 1 ]]; then exit "$status"; fi
+            echo 'A newer documentation revision is available.'
+          fi
+      - uses: actions/download-artifact@v8
+        if: steps.fresh.outputs.current == 'true'
+        with:
+          name: docs-site
+          path: built-docs
+      - name: Restore the deployed files outside docs/
+        if: steps.fresh.outputs.current == 'true'
+        id: restore
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/pages_snapshot.py restore site
+      - run: mv built-docs site/docs
+        if: steps.fresh.outputs.current == 'true'
+      - run: python3 scripts/pages_snapshot.py record site
+        if: steps.fresh.outputs.current == 'true'
+      - run: python3 scripts/pages_store.py --check-pages site --signed
+        if: steps.fresh.outputs.current == 'true'
+      - uses: actions/upload-pages-artifact@v5
+        if: github.event_name != 'pull_request' && steps.fresh.outputs.current == 'true' && steps.restore.outputs.changed == 'true'
+        with:
+          path: site
+          retention-days: 7
+
+  deploy:
+    if: github.event_name != 'pull_request' && needs.assemble.outputs.changed == 'true'
+    needs: assemble
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      actions: read
+      deployments: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Verify the deployed site still matches the assembly baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASELINE: ${{ needs.assemble.outputs.baseline }}
+        run: python3 scripts/pages_snapshot.py check-baseline "$BASELINE"
+      - id: publish
+        uses: actions/deploy-pages@v5

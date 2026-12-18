@@ -1,5 +1,23 @@
 source "$(dirname "$0")/env"
 for step in "$@";do
  echo "$(date -u +%T) $step"
+ if [[ -n ${NANOKVM_PAYLOAD_CACHE:-} ]]; then
+  case "$step" in
+   linux)
+    if [[ -f "$NANOKVM_PAYLOAD_CACHE/kernel.tar.zst" ]]; then
+     echo 'Restoring Linux and modules from the cache'
+     bash "$D/ci-payload-cache" restore kernel
+     continue
+    fi ;;
+   modules)
+    if [[ -f "$NANOKVM_PAYLOAD_CACHE/kernel.tar.zst" ]]; then continue; fi ;;
+   server)
+    if [[ -f "$NANOKVM_PAYLOAD_CACHE/server.tar.zst" ]]; then
+     echo 'Restoring the server from the cache'
+     bash "$D/ci-payload-cache" restore server
+     continue
+    fi ;;
+  esac
+ fi
  strace --seccomp-bpf -f -qq -s 192 -e trace=execve,execveat -o "$B/$step.trace" bash "$D/$step" >"$B/$step.log" 2>&1 || { tail -20 "$B/$step.log";exit 1; }
 done

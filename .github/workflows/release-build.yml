@@ -5,17 +5,14 @@ name: Release build
 on:
   push:
     branches: [main]
-    paths: ['**', '!docs/**', '!*.md', '!**/README.md', '!tests/**',
-            '!platform/package-steps.sh', '!platform/packages.list', '!soc/sg2002/packages.list',
-            '!.github/workflows/ci.yml',
-            '!.github/workflows/codeql.yml']
   pull_request:
     branches-ignore: [v4]
-    paths: ['**', '!docs/**', '!*.md', '!**/README.md', '!tests/**',
-            '!platform/package-steps.sh', '!platform/packages.list', '!soc/sg2002/packages.list',
-            '!.github/workflows/ci.yml',
-            '!.github/workflows/codeql.yml']
   workflow_dispatch:
+    inputs:
+      cold_build:
+        description: Rebuild the compiler and components from source
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -49,9 +46,31 @@ jobs:
           # could read it.
           persist-credentials: false
 
+      - name: Check firmware build inputs
+        id: inputs
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          base=$BEFORE
+          case "$GITHUB_EVENT_NAME" in
+            pull_request) base=$(git rev-parse HEAD^1) ;;
+            workflow_dispatch) base= ;;
+          esac
+          if [[ -n "$base" ]] && git cat-file -e "$base^{commit}" 2>/dev/null &&
+             bash scripts/firmware-build-inputs.sh "$base" HEAD; then
+            echo 'changed=false' >> "$GITHUB_OUTPUT"
+            echo 'Firmware build inputs are unchanged.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: ./.github/actions/llvm-build
+        if: steps.inputs.outputs.changed == 'true'
+        env:
+          NANOKVM_COLD_BUILD: ${{ inputs.cold_build }}
 
       - name: Upload hashes
+        if: steps.inputs.outputs.changed == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: outputs-sha256
@@ -63,7 +82,7 @@ jobs:
       # that changes only documentation is not built).
       - name: Compare with main
         id: compare
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && steps.inputs.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           BASE_REF: ${{ github.base_ref }}

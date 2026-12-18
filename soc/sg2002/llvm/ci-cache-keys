@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Use the runner image and installed host packages as part of the ABI.
+set -euo pipefail
+host=$(
+    printf '%s\n' "${ImageOS:?}" "${ImageVersion:?}" "$(uname -m)"
+    # Several linkers, generated makefiles and sysroot links use these paths.
+    printf '%s\n' "${GITHUB_WORKSPACE:?}" "${RUNNER_TEMP:?}"
+    dpkg-query -W -f='${Package} ${Version}\n' | LC_ALL=C sort
+)
+key() {
+    local name=$1 digest
+    shift
+    digest=$({ printf '%s\n' "$host"; git ls-tree -r HEAD -- "$@"; } | sha256sum)
+    printf '%s=llvm-%s-v1-%s\n' "$name" "$name" "${digest%% *}"
+}
+common=(.github/actions/llvm-fetch soc/sg2002/llvm/ci-cache-keys soc/sg2002/llvm/fetch)
+case "$1" in
+    compiler)
+        key compiler "${common[@]}" ;;
+    sdk)
+        key sdk "${common[@]}" .github/actions/llvm-sdk platform/sources.lock platform/musl \
+            soc/sg2002/{sources.lock,musl,cpu-profile.json} \
+            soc/sg2002/llvm/{sdk,env,base,stage,inputs,prepare,headers,bootstrap,libc,runtimes,check-warnings.py} \
+            firmware/alpine/packages/nanokvm-musl ;;
+    payloads)
+        # Both steps also consume results built earlier in the LLVM pipeline.
+        # Include their producers along with the recipes, profiles and pinned sources.
+        inputs=(.github/actions/llvm-build "${common[@]}" platform scripts soc/sg2002 firmware)
+        key kernel "${inputs[@]}" pgo
+        key server "${inputs[@]}" pgo server-cpp ;;
+    *)
+        exit 2 ;;
+esac

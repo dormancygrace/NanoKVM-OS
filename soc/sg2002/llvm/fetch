@@ -26,7 +26,11 @@ bash "$work/backend/build/fetch" "$work/compiler"
 src=llvm-project-23.1.7.src.tar.xz
 ln -sf "$work/compiler/$src" "$work/downloads/$src"
 (
-    bash "$work/backend/build/build" "$work/compiler/LLVM-23.1.7-Linux-X64" "$work/compiler/$src" "$work/c906"
+    if [[ ${NANOKVM_C906_CACHE_HIT:-false} == true ]]; then
+        ln -sfn "$work/compiler/LLVM-23.1.7-Linux-X64/lib" "$work/c906/sdk-lib"
+    else
+        bash "$work/backend/build/build" "$work/compiler/LLVM-23.1.7-Linux-X64" "$work/compiler/$src" "$work/c906"
+    fi
     bash "$work/backend/build/check" "$work/c906/tool"
 ) 2>&1 | tee "$work/compiler.log"
 python3 soc/sg2002/llvm/check-warnings.py "$work" compiler

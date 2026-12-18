@@ -35,6 +35,27 @@ runs:
           echo "NK_GIT_DOWNLOADS=$work/downloads"
         } >> "$GITHUB_ENV"
     - uses: ./.github/actions/llvm-fetch
+    - name: Compute the SDK cache key
+      id: sdk-key
+      shell: bash
+      run: bash soc/sg2002/llvm/ci-cache-keys sdk >> "$GITHUB_OUTPUT"
+    - name: Cache the SDK sysroot and compiler resources
+      id: sdk
+      uses: actions/cache@v6
+      with:
+        path: |
+          ${{ runner.temp }}/llvm/sdk/sysroot
+          ${{ runner.temp }}/llvm/sdk/res
+          ${{ runner.temp }}/llvm/sdk/*.log
+        key: ${{ steps.sdk-key.outputs.sdk }}
     - name: Build the SDK
+      if: steps.sdk.outputs.cache-hit != 'true'
       shell: bash
       run: bash soc/sg2002/llvm/sdk
+    - name: Verify the SDK
+      shell: bash
+      run: |
+        test -f "$NK_OUT/sysroot/usr/lib/libclang_rt.builtins.a"
+        test -f "$NK_OUT/sysroot/usr/include/c++/v1/__config_site"
+        test -f "$NK_OUT/res/include/riscv_vector.h"
+        python3 soc/sg2002/llvm/check-warnings.py "$NK_OUT" inputs prepare headers bootstrap libc runtimes

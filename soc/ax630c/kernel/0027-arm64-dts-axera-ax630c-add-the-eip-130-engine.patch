@@ -1,0 +1,38 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] arm64: dts: axera: ax630c: add the EIP-130 engine
+
+The public EIP-130 engine at 0x4900000, interrupt SPI 110, with its
+three periph gates. Its resets are not listed: a reset drops the firmware
+the boot chain loaded into the engine.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ arch/arm64/boot/dts/axera/ax630c.dtsi | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/axera/ax630c.dtsi b/arch/arm64/boot/dts/axera/ax630c.dtsi
+index e5e32cd3f..9257fd7f0 100644
+--- a/arch/arm64/boot/dts/axera/ax630c.dtsi
++++ b/arch/arm64/boot/dts/axera/ax630c.dtsi
+@@ -1139,6 +1139,21 @@ i2s_slv0: i2s@6051000 {
+ 			status = "disabled";
+ 		};
+ 
++		/*
++		 * The public EIP-130 engine. Its resets are not listed: the
++		 * engine runs firmware the boot chain loads, and a reset drops
++		 * it.
++		 */
++		crypto@4900000 {
++			compatible = "axera,ax630c-eip130";
++			reg = <0x0 0x04900000 0x0 0x40000>;
++			interrupts = <GIC_SPI 110 IRQ_TYPE_LEVEL_HIGH>;
++			clocks = <&periph_clk AX630C_PCLK_CE_EB>,
++				 <&periph_clk AX630C_ACLK_CE_EB>,
++				 <&periph_clk AX630C_CLK_CE_CNT_EB>;
++			clock-names = "pclk", "core", "cnt";
++		};
++
+ 		/*
+ 		 * Watchdog 0. Boot-critical, and the reason a mainline kernel
+ 		 * can boot this board at all: U-Boot arms this block for 30 s

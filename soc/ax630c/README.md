@@ -44,6 +44,13 @@ On top of them:
   failed watchdog probe cannot stop the counter that resets a hung board.
 - `0023` makes the VC8000E encoder probe fail cleanly (error codes, IRQs
   freed). The encoder is a module and not in the images yet.
+- `0024`-`0027` add the public EIP-130 engine: its clock gates, a binding,
+  a driver and the node. The driver registers AES ECB/CBC/CTR at priority
+  100, below any CPU implementation, so nothing uses them unless it asks for
+  `axera-eip130-*` by name, and the engine's TRNG as the hwrng. The engine
+  costs about 9 us per request (16 bytes: 11 us, 4 KiB: 44 us). It runs
+  firmware the boot chain loads; the driver never resets the engine, since
+  a reset drops that firmware.
 
 The config starts from arm64 `allnoconfig` with the SoC-independent options
 of the SG2002 kernel, the AX630C drivers and ext4. Everything the bring-up

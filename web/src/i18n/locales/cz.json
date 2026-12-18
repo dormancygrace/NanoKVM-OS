@@ -562,6 +562,7 @@
         "portHint": "TCP. Obvyklý port RTSP je 554. Zde je výchozí port 8554.",
         "save": "Uložit",
         "link": "Adresa",
+        "linkHint": "V OBS přidejte v panelu Zdroje položku Mediální zdroj, zrušte zaškrtnutí políčka „Místní soubor“ a vložte adresu do pole Vstup. Všechny programy se připojují přes TCP.",
         "cameraLink": "USB kamera",
         "cameraLinkHint": "Video H.264 z USB kamery. Pokud je vodoznak zapnutý, zobrazí se i v přenosu. Bez vodoznaku musí být kamera nastavena na H.264 a připojený program začne přehrávat od příštího klíčového snímku kamery.",
         "show": "Zobrazit heslo",
@@ -658,6 +659,13 @@
       "copyConfig": "Zkopírovat konfiguraci",
       "configCopied": "Konfigurace zkopírována",
       "copyIncludesToken": "Zkopírovaná konfigurace obsahuje celý token.",
+      "setupInstructions": {
+        "codex": "Přidejte obě sekce do souboru ~/.codex/config.toml. Pokud nahrazujete stávající záznam serveru, ponechte v záhlaví obou sekcí jeho název. Otevřete nový chat v Codexu a zkontrolujte nastavení příkazem /mcp.",
+        "claudeDesktop": "Otevřete Settings → Desktop app → Extensions → Edit config. Přidejte server a restartujte Claude Desktop. V případě potřeby nainstalujte Node.js s nástrojem npx.",
+        "openCode": "Přidejte tento server do sekce mcp.servers v souboru opencode.json a restartujte OpenCode.",
+        "openCodeV1": "Přidejte tento server do sekce mcp v souboru opencode.json a restartujte OpenCode.",
+        "qwenCode": "Přidejte server do svého souboru ~/.qwen/settings.json. Restartujte Qwen Code a zkontrolujte nastavení příkazem /mcp. Pokud se zobrazí výzva, povolte NanoKVM."
+      },
       "plainHttp": "Povolit MCP přes HTTP",
       "plainHttpDesc": "HTTP přenáší token i komunikaci MCP bez šifrování. Používejte jej pouze v důvěryhodné síti nebo přes VPN.",
       "plainHttpConfirm": "Povolit MCP přes HTTP?",
@@ -1995,6 +2003,11 @@
           "low": "Nízká rychlost",
           "full": "Plná rychlost",
           "high": "Vysoká rychlost"
+        },
+        "power": {
+          "none": "Tato deska nepřivádí na port USB napětí 5 V. I zařízení nebo rozbočovač USB s vlastním napájením potřebuje k připojení 5 V na vodiči VBUS. Použijte napájecí injektor USB, který propouští data a přivádí 5 V pouze na stranu připojeného zařízení.",
+          "board": "U desek s osazenou propojkou 5 V sdílí port USB napájení s deskou bez samostatného omezení proudu nebo ochrany. Deska nedokáže zjistit, zda je propojka osazena. Pokud na portu není 5 V, použijte napájecí injektor USB, který propouští data a napájí pouze připojené zařízení.",
+          "shared": "Jediný port USB-C slouží také k napájení desky. V režimu hostitele napájejte desku přes piny 5 V na kolíkovém konektoru. Pokud je osazena propojka 5 V, port sdílí toto napájení bez samostatného omezení proudu nebo ochrany. Pokud propojka chybí, použijte napájecí injektor USB, který propouští data a napájí pouze připojené zařízení."
         }
       },
       "compositionMenu": "Složení",

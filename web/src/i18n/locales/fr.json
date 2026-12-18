@@ -954,7 +954,7 @@
     "updates": {
       "offline": {
         "install": "Installer la mise à jour depuis un fichier",
-        "invalidSize": "Choisissez une archive de mise à jour hors ligne de NanoKVM OS (.tar) dont la taille est comprise entre 1 octet et 256 Mio."
+        "invalidSize": "Choisissez une archive de mise à jour hors ligne de NanoKVM OS (.tar) dont la taille est comprise entre 1 octet et 256 MiB."
       },
       "apk": {
         "check": "Rechercher des mises à jour",

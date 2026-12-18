@@ -16,6 +16,7 @@ on:
     paths:
       - .github/workflows/zeroclaw.yml
       - .github/actions/llvm-sdk/**
+      - .github/actions/llvm-fetch/**
       # The compiler's inputs: the job below decides whether they change ZeroClaw's linker and C compiler.
       - soc/sg2002/llvm/**
       - scripts/addon_llvm.py
@@ -68,7 +69,7 @@ jobs:
             git ls-files -s firmware/alpine/packages/nanokvm-zeroclaw scripts/build-zeroclaw-addon.py scripts/rust_profile_rename.py \
               addons/rustdesk/rust-toolchain.toml addons/rustdesk/.cargo/config.toml \
               scripts/nanokvm_cpu_profile.py scripts/addon_packages.py scripts/pages_store.py \
-              scripts/next-addon-revision.py .github/workflows/zeroclaw.yml .github/actions/llvm-sdk soc/sg2002/llvm \
+              scripts/next-addon-revision.py .github/workflows/zeroclaw.yml .github/actions/llvm-sdk .github/actions/llvm-fetch soc/sg2002/llvm \
               scripts/addon_llvm.py
           )
           git worktree add -q --detach "$RUNNER_TEMP/base" "$BASE"

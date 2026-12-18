@@ -13,11 +13,11 @@ import { getRecheck } from '@/api/auth.ts';
 import { requestRecheck } from '@/lib/recheck.ts';
 import { Head } from '@/components/head.tsx';
 import { toggleFullscreen, useFullscreen } from '@/pages/desktop/menu/fullscreen/state.ts';
-import { SerialForm } from '@/pages/desktop/menu/terminal/serial-port.tsx';
 import { Sessions } from '@/pages/desktop/menu/terminal/sessions.tsx';
 import { useTerminals } from '@/pages/desktop/menu/terminal/state.ts';
 
 import { readSerialSession, readShellSession, storeSerialSession } from './launch.ts';
+import { SerialProfilePicker } from './serial-profile-picker.tsx';
 import { attachSerial } from './serial.ts';
 import { attachShell, type ShellText } from './shell.ts';
 import { buildSerialQuery } from './validater.ts';
@@ -206,8 +206,8 @@ const TerminalPage = ({ alone, kind }: { alone: boolean; kind?: string }) => {
       </div>
       <div className="min-h-0 flex-1">
         {form ? (
-          <div className="mx-auto max-w-[480px] p-6">
-            <SerialForm onSubmit={attach} />
+          <div className="h-full overflow-auto px-4 py-6 sm:px-6 sm:py-10">
+            <SerialProfilePicker initialQuery={portQuery} onConnect={attach} />
           </div>
         ) : started ? (
           // (asked for each terminal: a refusal for one does not stand for the next)

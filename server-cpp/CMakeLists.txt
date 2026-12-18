@@ -239,6 +239,7 @@ add_executable(NanoKVM-Server
   src/system/serial_terminal.cpp
   src/system/serial_console.cpp
   src/system/terminal.cpp
+  src/system/serial_profiles.cpp
   src/system/scripts.cpp
   src/system/startpriority.cpp
   src/system/cron.cpp

@@ -26,3 +26,25 @@ export function getTerminalSessions() {
 export function closeTerminalSession(id: string) {
   return http.delete<null>(`/api/vm/terminal/sessions/${encodeURIComponent(id)}`);
 }
+
+export type SerialProfile = {
+  id: string;
+  name: string;
+  query: string;
+};
+
+export type SerialProfiles = { profiles: SerialProfile[]; selectedId: string };
+
+const profilesPath = '/api/vm/terminal/serial-profiles';
+
+export function getSerialProfiles() {
+  return http.get<SerialProfiles>(profilesPath);
+}
+
+export function saveSerialProfile(name: string, query: string, id = '') {
+  return http.post<SerialProfiles>(profilesPath, { id, name, query });
+}
+
+export function deleteSerialProfile(id: string) {
+  return http.delete<SerialProfiles>(profilesPath + '/' + encodeURIComponent(id));
+}

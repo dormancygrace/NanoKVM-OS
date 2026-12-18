@@ -3,10 +3,11 @@
 set -euo pipefail
 work=$(realpath -m "${1:?provide a work directory}")
 mkdir -p "$work"/{compiler,backend,downloads}
-# nanokvm-llvm main after PR 63: the XTheadVector C and C++ intrinsics of
-# GCC (riscv_vector.h) and the C906 scalar header (riscv_thead.h). Profile A
-# was trained with 5cf5ebd2; code without intrinsics builds to the same
-# machine code (soc/sg2002/llvm/README.md, "Kernel profile A").
+# A commit of nanokvm-llvm main. Upstream dependency watch proposes each new
+# one as a PR (.github/upstream-watch.json, mode llvm-pin): backend and the
+# archive's sha256 below. Profile A was trained with 5cf5ebd2; code without
+# intrinsics builds to the same machine code (soc/sg2002/llvm/README.md,
+# "Kernel profile A").
 backend=c787703bb37275124e999f5f390953c7d3cc9c1e
 get() {
     local path=$work/$1

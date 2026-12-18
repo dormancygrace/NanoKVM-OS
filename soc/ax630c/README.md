@@ -144,15 +144,9 @@ slot the SPL chose, the stock 4.19 kernel as well as the mainline one.
   has its own), and the boot counter and chainload slot, which the boot flow
   below does not use.
 - `0023` keeps `.bss` inside the image range when ld.lld links it.
-- `0024` adds the `axgzip` software decoder. It checks the Axera word sums
-  and the payload, block and output CRC-32 values. It can load earlier kernel
-  and dtb images without the table CRC-8 or end token. Use `axpack.py check`
-  for the stricter checks on newly packed images. Stock streams can use
-  escape codes and padding that only the U-Boot decoder handles.
-- `0027` makes `axgzip` decode on the GZIPD block: 20 ms for the kernel
-  instead of about 950 ms. The block checks the block CRCs itself, and any
-  error bit in its status fails the decode. The software decoder is no
-  longer linked.
+- `0024` adds the `axgzip` command, the Axera header and payload word sum
+  checks, and a software decoder. The software decoder checks the full
+  payload CRC-32 and each block's input and output CRCs.
 - `0025` adds the TRNG of the EIP-130 engine as a U-Boot RNG device: U-Boot
   passes a `kaslr-seed` and a 32-byte `rng-seed` to Linux, which starts with
   KASLR and a seeded CRNG. The engine firmware is loaded by an earlier boot
@@ -166,6 +160,16 @@ slot the SPL chose, the stock 4.19 kernel as well as the mainline one.
   dtb and boots the Image with the stock command line. The environment is
   built in and never read from or written to the eMMC. Autoboot waits 1 s
   for the string `stop` on the console; `reset` follows a failed boot.
+- `0027` enables hardware decoding for the Pro. Decoding the 13.8 MiB kernel
+  takes 20 ms including cache maintenance, down from about 950 ms. GZIPD
+  checks each block's input and output CRCs. The hardware path skips the
+  whole-payload CRC field and fails on any status error or a timeout.
+  The software decoder is left out of this build.
+
+Repack older development images that lack the end token before switching
+to this U-Boot. GZIPD reports a size error for them even when the decoded
+bytes look correct. Use `axpack.py check` on newly packed images. Stock
+images can use escape codes and padding outside that tool's format.
 
 The SPL decides the slot: with slot X selected and X's bootable bit set it
 boots X again and clears the bit; without the bit it switches to the other
@@ -182,9 +186,11 @@ To install it in `uboot_b` (partition 6, check the name in
 `/sys/block/mmcblk0/mmcblk0p6/uevent`): save the partition, write
 `uboot.img` to it and read it back. Before that, check the payload on the
 GZIPD block from the prompt of this U-Boot (running from `uboot_b` or
-loaded to RAM): read `uboot.gz` to an 8-byte aligned address, run
-`axgzip <address> <size> <output address>`, which fails on any status error,
-and compare `crc32` over the output with the input file.
+loaded to RAM): load `uboot.gz` into RAM and run
+`axgzip <address> <size> <output address>`. Use separate input and output
+ranges with both addresses aligned to 8 bytes. Pass the compressed size
+in hex. After a successful decode, compare `crc32 <output address> ${filesize}`
+with the CRC-32 of `u-boot.bin` padded with zeros to a multiple of 8 bytes.
 
 Do not drive the block by hand with `mw`: the output region must hold no CPU
 cache lines while the block writes it, and `dcache flush` (by set/way) does

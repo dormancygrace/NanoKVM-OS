@@ -6,7 +6,7 @@ Subject: [PATCH] lib: add a decoder for the AX620E GZIPD format, cmd: add
 
 The AX620E loaders store the kernel, the device tree and the firmware
 images as GZIPD streams behind a 1 KiB header. Add a software decoder
-that checks every CRC in the stream, and an axgzip command to unpack
+that checks the stream's CRC-32 values, and an axgzip command to unpack
 such an image in memory, so the stock kernel and device tree boot
 without the GZIPD block.
 
@@ -112,7 +112,7 @@ index 00000000..dc14e7ff
 +	   "      to dst, at most max bytes (default 64 MiB); sets filesize");
 diff --git a/include/axgzipd.h b/include/axgzipd.h
 new file mode 100755
-index 00000000..4e9c40fa
+index 00000000..e7447ce0
 --- /dev/null
 +++ b/include/axgzipd.h
 @@ -0,0 +1,28 @@
@@ -138,7 +138,7 @@ index 00000000..4e9c40fa
 +
 +/*
 + * Decodes the GZIPD payload @in (@inlen bytes) into @out, which holds @outmax
-+ * bytes. Every CRC and bound is checked. Returns the decoded size, or a
++ * bytes. Checks CRC-32 values and bounds. Returns the decoded size, or a
 + * negative errno.
 + */
 +long axgzipd_decode(const void *in, size_t inlen, void *out, size_t outmax);

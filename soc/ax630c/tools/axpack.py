@@ -328,7 +328,8 @@ class Huffman:
         raise FormatError('escape or invalid code')
 
 def decode(payload, groups=True):
-    """Decodes a bare GZIPD payload. Checks every CRC, the bounds, the 4096-token group
+    """Decodes the GZIPD subset emitted here (no escape codes, zero padding).
+    Checks every CRC, the bounds, the 4096-token group
     field, the token count of non-last blocks and the bits after each block's last code.
     History carries across blocks, as on the device."""
     need(len(payload) >= 16 and payload[:2] == b'20', 'no GZIPD magic')
@@ -337,6 +338,7 @@ def decode(payload, groups=True):
     need(16 <= isize <= len(payload), 'GZIPD: input size %d, payload holds %d' % (isize, len(payload)))
     need(crc32_mpeg2(payload[16:isize]) == crc, 'GZIPD: payload CRC')
     out = bytearray(); o = 16; prev_end = 0
+    output_crc = 0xFFFFFFFF
     for bi in range(nblk):
         need(o + 16 + 720 + 1 <= isize, 'block %d: header beyond the payload' % bi)
         a, c1, b, c2 = struct.unpack_from('<IIII', payload, o)
@@ -391,7 +393,9 @@ def decode(payload, groups=True):
             need(last or ntok % TOKGROUP == 0,
                  'block %d: %d tokens, a block that is not the last needs a multiple of %d'
                  % (bi, ntok, TOKGROUP))
-        need(crc32_mpeg2(bytes(out[start:end])) == c2, 'block %d: output CRC' % bi)
+        # Each output CRC covers the entire prefix up to this block end.
+        output_crc = crc32_mpeg2(out[start:end], output_crc)
+        need(output_crc == c2, 'block %d: output CRC' % bi)
         prev_end = end
         o += 737 + a
     need(o == isize, 'GZIPD: %d bytes after the last block' % (isize - o))

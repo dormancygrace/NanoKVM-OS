@@ -76,7 +76,7 @@ format:
   input size, CRC-32/MPEG-2 of the rest), then blocks.
 
 A GZIPD block is a 16-byte header (data length, CRC of the data, output end
-in 8-byte units, CRC of the output), 719 bytes of Huffman tables, their
+in 8-byte units, CRC of all output from the start through that end), 719 bytes of Huffman tables, their
 CRC-8 (polynomial 0x07, initial 0; the device does not check it) and the bit
 stream. The format is close to DEFLATE with fixed-layout canonical
 tables: 512 literal/length symbols (256 literals, match lengths 3-258), code
@@ -137,9 +137,11 @@ slot the SPL chose, the stock 4.19 kernel as well as the mainline one.
   has its own), and the boot counter and chainload slot, which the boot flow
   below does not use.
 - `0023` keeps `.bss` inside the image range when ld.lld links it.
-- `0024` adds a GZIPD decoder and the `axgzip` command, which checks the
-  payload's sums and CRCs and decodes it in software, so a bad image stops
-  the boot instead of booting garbage.
+- `0024` adds the `axgzip` software decoder. It checks the Axera word sums
+  and the payload, block and output CRC-32 values. It can load earlier kernel
+  and dtb images without the table CRC-8 or end token. Use `axpack.py check`
+  for the stricter checks on newly packed images. Stock streams can use
+  escape codes and padding that only the U-Boot decoder handles.
 - `0025` adds the TRNG of the EIP-130 engine as a U-Boot RNG device: U-Boot
   passes a `kaslr-seed` and a 32-byte `rng-seed` to Linux, which starts with
   KASLR and a seeded CRNG. The engine firmware is loaded by an earlier boot

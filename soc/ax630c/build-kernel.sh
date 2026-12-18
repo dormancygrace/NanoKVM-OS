@@ -37,8 +37,11 @@ done
 # inside it (or contains it)
 marker=.ax630c-build
 inside() { [ "$1" = "$2" ] || [[ "$1" == "$2"/* ]]; }
-if [ -e "$out" ] && [ ! -e "$out/$marker" ] && [ -n "$(ls -A "$out")" ]; then
-    echo "$out is not empty and was not made by this script" >&2; exit 1
+if [ -e "$out" ] && [ ! -e "$out/$marker" ]; then
+    [ -d "$out" ] || { echo "$out is not a directory" >&2; exit 1; }
+    found=$(find "$out" -mindepth 1 -maxdepth 1 -printf x -quit) ||
+        { echo "cannot list $out" >&2; exit 1; }
+    [ -z "$found" ] || { echo "$out is not empty and was not made by this script" >&2; exit 1; }
 fi
 for input in "$sysroot" ${key:+"$key"} "$repo"; do
     if inside "$input" "$out" || inside "$out" "$input"; then

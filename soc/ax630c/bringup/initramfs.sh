@@ -14,8 +14,11 @@ here=$(cd "$(dirname "$0")" && pwd)
 [ $# -eq 2 ] && [ -d "$1/usr/lib" ] && [ -n "$2" ] || { sed -n 2,10p "$0"; exit 2; }
 R=$(realpath -e "$1") T=$(realpath -m "$2")
 marker=.ax630c-initramfs
-if [ -e "$T" ] && [ ! -e "$T/$marker" ] && [ -n "$(ls -A "$T")" ]; then
-    echo "$T is not empty and was not made by this script" >&2; exit 1
+if [ -e "$T" ] && [ ! -e "$T/$marker" ]; then
+    [ -d "$T" ] || { echo "$T is not a directory" >&2; exit 1; }
+    found=$(find "$T" -mindepth 1 -maxdepth 1 -printf x -quit) ||
+        { echo "cannot list $T" >&2; exit 1; }
+    [ -z "$found" ] || { echo "$T is not empty and was not made by this script" >&2; exit 1; }
 fi
 if [ "$R" = "$T" ] || [[ "$R" == "$T"/* ]] || [[ "$T" == "$R"/* ]]; then
     echo "SYSROOT $R and OUTDIR $T overlap" >&2; exit 1

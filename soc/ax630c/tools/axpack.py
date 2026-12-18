@@ -238,15 +238,16 @@ def word_sum(b, first, last):
     return s
 
 def split_image(data):
-    """Returns (header or None, payload). A file that starts with the GZIPD magic is a bare
-    payload; anything else must be a complete Axera image: magic, size, both sums, key
-    parameters. The signature itself is not verified here."""
-    if data[:2] == b'20':
+    """Returns (header or None, payload). The Axera magic at offset 4 decides first, since the
+    header's own sum in bytes 0-3 can start with the GZIPD magic: such a file must be a complete
+    Axera image (size, both sums, key parameters; the signature itself is not verified here).
+    Otherwise a file that starts with the GZIPD magic is a bare payload."""
+    if len(data) < 8 or struct.unpack_from('<I', data, 4)[0] != HDR_MAGIC:
+        need(data[:2] == b'20', 'neither a GZIPD payload nor an Axera image')
         return None, data
-    need(len(data) >= HDR_SIZE, 'neither a GZIPD payload nor an Axera image (%d bytes)' % len(data))
+    need(len(data) >= HDR_SIZE, 'Axera image shorter than its %d-byte header' % HDR_SIZE)
     h = data[:HDR_SIZE]
-    magic, size = struct.unpack_from('<I', h, 4)[0], struct.unpack_from('<I', h, 12)[0]
-    need(magic == HDR_MAGIC, 'Axera header magic %#x, expected %#x' % (magic, HDR_MAGIC))
+    size = struct.unpack_from('<I', h, 12)[0]
     need(16 <= size <= len(data) - HDR_SIZE,
          'Axera header payload size %d, the file holds %d bytes after the header'
          % (size, len(data) - HDR_SIZE))
@@ -315,7 +316,8 @@ class Huffman:
 
 def decode(payload, groups=True):
     """Decodes a bare GZIPD payload. Checks every CRC, the bounds, the 4096-token group
-    field, the token count of non-last blocks and the bits after each block's last code."""
+    field, the token count of non-last blocks and the bits after each block's last code.
+    History carries across blocks, as on the device."""
     need(len(payload) >= 16 and payload[:2] == b'20', 'no GZIPD magic')
     nblk, osize, isize, crc = struct.unpack_from('<HIII', payload, 2)
     need(nblk >= 1, 'GZIPD: no blocks')
@@ -353,7 +355,7 @@ def decode(payload, groups=True):
             dist = DBASE[ds] + br.read(DEXTRA[ds])
             L = s - 256 + MINM
             need(dist <= MAXDIST, 'block %d: distance %d beyond the window' % (bi, dist))
-            need(dist <= len(out) - start, 'block %d: distance before the block start' % bi)
+            need(dist <= len(out), 'block %d: distance before the start of the output' % bi)
             need(len(out) + L <= end, 'block %d: match runs past the block end' % bi)
             sp = len(out) - dist
             if dist >= L:

@@ -22,9 +22,14 @@ Based on drivers/crypto/axera/axera-eip130.c of the OneKVM AX620E kernel
   loaded (the module status loses its accepted bit), and the firmware is
   not redistributable, so the driver does not load it either. Probe
   requires the firmware to be accepted and fails with -ENODEV otherwise.
-- a request that times out disables the engine until the next boot. The
-  DMA buffers are never freed, since a stuck DMA might still write to
-  them; the driver is built in and its bind attributes are suppressed.
+- a request that times out disables the engine until the next boot. Its
+  DMA buffers are then kept for good, since a stuck DMA might still write
+  to them; on every other path they are unmapped and freed. Between
+  requests the CPU owns them; each request hands the used range to the
+  engine and takes it back once the engine answered, also after a
+  rejected token.
+- the TRNG never waits for a read that must not block: nothing is
+  buffered, so such a read gets no data (-EAGAIN from /dev/hwrng).
 - no character device, fault injection or recovery attribute.
 - shutdown unlinks mailbox 2 for the next kernel.
 
@@ -34,8 +39,8 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  drivers/crypto/Makefile             |   1 +
  drivers/crypto/axera/Kconfig        |  13 +
  drivers/crypto/axera/Makefile       |   2 +
- drivers/crypto/axera/axera-eip130.c | 608 ++++++++++++++++++++++++++++
- 5 files changed, 625 insertions(+)
+ drivers/crypto/axera/axera-eip130.c | 675 ++++++++++++++++++++++++++++++++++++++++++++++++
+ 5 files changed, 692 insertions(+)
  create mode 100644 drivers/crypto/axera/Kconfig
  create mode 100644 drivers/crypto/axera/Makefile
  create mode 100644 drivers/crypto/axera/axera-eip130.c
@@ -93,10 +98,10 @@ index 000000000..c43479755
 +obj-$(CONFIG_CRYPTO_DEV_AXERA_EIP130) += axera-eip130.o
 diff --git a/drivers/crypto/axera/axera-eip130.c b/drivers/crypto/axera/axera-eip130.c
 new file mode 100644
-index 000000000..7d4e00d95
+index 000000000..41cbb506b
 --- /dev/null
 +++ b/drivers/crypto/axera/axera-eip130.c
-@@ -0,0 +1,608 @@
+@@ -0,0 +1,675 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Axera AX630C public EIP-130 engine: AES ECB/CBC/CTR and the TRNG.
@@ -110,14 +115,19 @@ index 000000000..7d4e00d95
 + * and this driver does not carry it, so it never resets the engine: it
 + * enables the clocks, checks that the firmware is accepted, links mailbox 2
 + * and uses it. A request that times out leaves the engine poisoned until the
-+ * next boot; its DMA buffers are never freed, since a stuck DMA might still
-+ * write to them.
++ * next boot; its DMA buffers are then kept for good, since a stuck DMA might
++ * still write to them.
 + *
 + * One crypto_engine serializes mailbox 2 and two persistent DMA buffers.
 + * All caller memory is copied before submission. The buffers are cached
 + * memory with streaming mappings: the CPU reads uncached memory at about
 + * 100 MB/s, which took more time than the engine itself. The TRNG shares the
 + * mailbox, the lock and the output buffer with AES.
++ *
++ * Ownership: between transactions the CPU owns both buffers. A transaction
++ * hands the used range to the device right before the doorbell and takes it
++ * back once the engine has answered, also when it rejected the token. Only
++ * when the answer never came are the buffers left to the device for good.
 + */
 +#include <crypto/aes.h>
 +#include <crypto/engine.h>
@@ -177,6 +187,7 @@ index 000000000..7d4e00d95
 +	struct mutex lock;		/* mailbox, buffers, sequence */
 +	int irq;
 +	u16 sequence;
++	bool input_mapped, output_mapped;
 +	bool poisoned;
 +	bool rng_configured;
 +	bool rng_registered;
@@ -277,6 +288,32 @@ index 000000000..7d4e00d95
 +	return -EIO;
 +}
 +
++/*
++ * Hand bytes [0, len) of the buffers to the engine, run the token and take
++ * them back. The CPU owns both buffers before and after, unless the engine
++ * did not answer: then they stay with it. Called with ce->lock held.
++ */
++static int ax_transact(struct ax_dev *ce, u32 token[TOKEN_WORDS],
++		       size_t in_len, size_t out_len)
++{
++	int err;
++
++	if (in_len)
++		dma_sync_single_for_device(ce->dev, ce->input_dma, in_len,
++					   DMA_TO_DEVICE);
++	dma_sync_single_for_device(ce->dev, ce->output_dma, out_len,
++				   DMA_BIDIRECTIONAL);
++	err = ax_exchange(ce, token);
++	if (ce->poisoned)
++		return err;
++	if (in_len)
++		dma_sync_single_for_cpu(ce->dev, ce->input_dma, in_len,
++					DMA_TO_DEVICE);
++	dma_sync_single_for_cpu(ce->dev, ce->output_dma, out_len,
++				DMA_BIDIRECTIONAL);
++	return err;
++}
++
 +static void ax_add_counter(u8 iv[AES_BLOCK_SIZE], u32 blocks)
 +{
 +	u64 sum;
@@ -319,10 +356,6 @@ index 000000000..7d4e00d95
 +		dirty = max(dirty, padded);
 +		memset(ce->input + length, 0, padded - length);
 +		scatterwalk_map_and_copy(ce->input, req->src, offset, length, 0);
-+		dma_sync_single_for_device(ce->dev, ce->input_dma, padded,
-+					   DMA_TO_DEVICE);
-+		dma_sync_single_for_device(ce->dev, ce->output_dma, padded,
-+					   DMA_FROM_DEVICE);
 +		if (ctx->mode == AX_CBC && !rctx->encrypt)
 +			memcpy(next_iv, ce->input + length - AES_BLOCK_SIZE,
 +			       AES_BLOCK_SIZE);
@@ -343,11 +376,9 @@ index 000000000..7d4e00d95
 +		if (ctx->mode != AX_ECB)
 +			for (i = 0; i < AES_BLOCK_SIZE / 4; i++)
 +				token[13 + i] = get_unaligned_le32(iv + i * 4);
-+		err = ax_exchange(ce, token);
++		err = ax_transact(ce, token, padded, padded);
 +		if (err)
 +			break;
-+		dma_sync_single_for_cpu(ce->dev, ce->output_dma, padded,
-+					DMA_FROM_DEVICE);
 +		scatterwalk_map_and_copy(ce->output, req->dst, offset, length, 1);
 +		if (ctx->mode == AX_CTR)
 +			ax_add_counter(iv, padded / AES_BLOCK_SIZE);
@@ -482,11 +513,15 @@ index 000000000..7d4e00d95
 +	u32 token[TOKEN_WORDS] = {};
 +	int err;
 +
-+	/* hwrng passes a multiple of 4 bytes, at least 32. */
-+	if (wait)
-+		mutex_lock(&ce->lock);
-+	else if (!mutex_trylock(&ce->lock))
++	/*
++	 * Every read is a blocking exchange with the engine (up to 100 ms), and
++	 * nothing is buffered: a read that must not wait gets no data, which
++	 * the hwrng core turns into -EAGAIN. hwrng passes a multiple of 4
++	 * bytes, at least 32.
++	 */
++	if (!wait)
 +		return 0;
++	mutex_lock(&ce->lock);
 +	if (ce->poisoned) {
 +		err = -EIO;
 +		goto out;
@@ -498,16 +533,13 @@ index 000000000..7d4e00d95
 +	token[2] = size;
 +	token[3] = lower_32_bits(ce->output_dma);
 +	token[4] = upper_32_bits(ce->output_dma);
-+	dma_sync_single_for_device(ce->dev, ce->output_dma, size,
-+				   DMA_FROM_DEVICE);
-+	err = ax_exchange(ce, token);
++	err = ax_transact(ce, token, 0, size);
 +	if (!err) {
-+		dma_sync_single_for_cpu(ce->dev, ce->output_dma, size,
-+					DMA_FROM_DEVICE);
 +		memcpy(data, ce->output, size);
-+		memzero_explicit(ce->output, size);
 +		err = size;
 +	}
++	if (!ce->poisoned)
++		memzero_explicit(ce->output, size);
 +out:
 +	mutex_unlock(&ce->lock);
 +	return err;
@@ -550,6 +582,56 @@ index 000000000..7d4e00d95
 +		writel(MBOX_UNLINK, ce->regs + MBOX_CTRL);
 +}
 +
++/*
++ * Free the DMA buffers, unless the engine may still write to them: after a
++ * request without an answer they are kept until the reboot.
++ */
++static void ax_free_buffers(void *data)
++{
++	struct ax_dev *ce = data;
++
++	if (ce->poisoned)
++		return;
++	if (ce->output_mapped)
++		dma_unmap_single(ce->dev, ce->output_dma, BUFFER_SIZE,
++				 DMA_BIDIRECTIONAL);
++	if (ce->input_mapped)
++		dma_unmap_single(ce->dev, ce->input_dma, BUFFER_SIZE,
++				 DMA_TO_DEVICE);
++	kfree_sensitive(ce->output);
++	kfree_sensitive(ce->input);
++}
++
++static int ax_alloc_buffers(struct ax_dev *ce)
++{
++	int err;
++
++	err = devm_add_action(ce->dev, ax_free_buffers, ce);
++	if (err)
++		return err;
++	ce->input = kzalloc(BUFFER_SIZE, GFP_KERNEL);
++	ce->output = kzalloc(BUFFER_SIZE, GFP_KERNEL);
++	if (!ce->input || !ce->output)
++		return -ENOMEM;
++	ce->input_dma = dma_map_single(ce->dev, ce->input, BUFFER_SIZE,
++				       DMA_TO_DEVICE);
++	if (dma_mapping_error(ce->dev, ce->input_dma))
++		return -ENOMEM;
++	ce->input_mapped = true;
++	/* Bidirectional: the CPU clears the output between transactions. */
++	ce->output_dma = dma_map_single(ce->dev, ce->output, BUFFER_SIZE,
++					DMA_BIDIRECTIONAL);
++	if (dma_mapping_error(ce->dev, ce->output_dma))
++		return -ENOMEM;
++	ce->output_mapped = true;
++	/* Mapping hands the buffers to the device; the CPU owns them at rest. */
++	dma_sync_single_for_cpu(ce->dev, ce->input_dma, BUFFER_SIZE,
++				DMA_TO_DEVICE);
++	dma_sync_single_for_cpu(ce->dev, ce->output_dma, BUFFER_SIZE,
++				DMA_BIDIRECTIONAL);
++	return 0;
++}
++
 +static void ax_disable_clocks(void *data)
 +{
 +	struct ax_dev *ce = data;
@@ -583,19 +665,9 @@ index 000000000..7d4e00d95
 +	err = dma_set_mask_and_coherent(dev, DMA_BIT_MASK(32));
 +	if (err)
 +		return err;
-+	/* Never freed or unmapped: a poisoned engine may still write to them. */
-+	ce->input = kzalloc(BUFFER_SIZE, GFP_KERNEL);
-+	ce->output = kzalloc(BUFFER_SIZE, GFP_KERNEL);
-+	if (!ce->input || !ce->output)
-+		return -ENOMEM;
-+	ce->input_dma = dma_map_single(dev, ce->input, BUFFER_SIZE,
-+				       DMA_TO_DEVICE);
-+	if (dma_mapping_error(dev, ce->input_dma))
-+		return -ENOMEM;
-+	ce->output_dma = dma_map_single(dev, ce->output, BUFFER_SIZE,
-+					DMA_FROM_DEVICE);
-+	if (dma_mapping_error(dev, ce->output_dma))
-+		return -ENOMEM;
++	err = ax_alloc_buffers(ce);
++	if (err)
++		return err;
 +	init_completion(&ce->done);
 +	mutex_init(&ce->lock);
 +

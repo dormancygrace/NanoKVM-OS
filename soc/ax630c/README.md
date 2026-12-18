@@ -4,18 +4,20 @@ The Sipeed NanoKVM Pro is built on the Axera AX630C (two Cortex-A53 cores,
 1 GiB DDR, 32 GB eMMC). This directory holds the mainline kernel for it, a
 mainline U-Boot that replaces the stock one, and the tools to boot both from
 the stock loader chain. The video path
-(HDMI receiver, capture and encoder) is not part of it yet, and there is no
-NanoKVM OS root filesystem for the Pro yet: the kernel carries a bring-up
-initramfs.
+(HDMI receiver, capture and encoder) is not part of it yet. The kernel
+carries a bring-up initramfs, which can switch to an Alpine root file system
+image kept on the stock root partition.
 
 | Path | Contents |
 |---|---|
 | `kernel/` | Patches for Linux 7.3.9 (applied after `platform/kernel/`) and the kernel `config` |
 | `bringup/` | The bring-up `/init`, its DHCP script and `initramfs.sh`, which stages the initramfs |
+| `rootfs/` | The services and settings of the root file system image, and `nkos-boot-ok.c` |
 | `uboot/` | Patches for U-Boot v2026.10, the board's defconfig among them |
 | `tools/axpack.py` | Packs a file into a GZIPD payload and signs it into an Axera boot image |
 | `build-kernel.sh` | Builds the kernel, the dtb and both boot images |
 | `build-uboot.sh` | Builds U-Boot and its `uboot` partition image |
+| `build-rootfs.sh` | Builds the root file system image |
 
 ## Kernel
 
@@ -25,9 +27,10 @@ pin controller, GPIO, watchdog, Ethernet (stmmac) and USB (DWC3) glue, the
 eMMC controller integration, PWM, I2S, the panel and the HDMI receiver's
 management driver, the device tree and the bring-up `/init`. They are
 GPL-2.0. Patches 0001-0013 and 0015 are their files unchanged and keep their
-author. The `/init` in `bringup/` is theirs with two changes: it sets the
-stock root partition read-only (`BLKROSET`) before mounting it, and it takes
-root's `authorized_keys` from it for the SSH login.
+author. The `/init` in `bringup/` is theirs with three changes: it sets the
+stock root partition read-only (`BLKROSET`) before mounting it, it takes
+root's `authorized_keys` from it for the SSH login, and it boots the root
+file system image when one boot of it is armed (see Root file system).
 
 On top of them:
 
@@ -51,6 +54,9 @@ On top of them:
   costs about 9 us per request (16 bytes: 11 us, 4 KiB: 44 us). It runs
   firmware the boot chain loads; the driver never resets the engine, since
   a reset drops that firmware.
+- `0028` programs the watchdog hardware for the 10 s heartbeat instead of
+  the whole timeout. The watchdog core pings it until the timeout runs out,
+  so the board resets at the timeout, not one more timeout later.
 
 The config starts from arm64 `allnoconfig` with the SoC-independent options
 of the SG2002 kernel, the AX630C drivers and ext4. Everything the bring-up
@@ -118,15 +124,73 @@ the boot after it is slot A again. This makes slot B a safe test slot:
 3. `devmem 0x0239002C 32 0x1FFF000` (clear the bring-up milestone bits),
    `/etc/init.d/S99checkboot systemB`, check that `devmem 0x02390024`
    reads 0x38, then `reboot` in the foreground.
-4. The kernel boots with the bring-up `/init`: it mounts the stock root
-   file system read-only to take the MAC address, root's password hash and
-   `authorized_keys`, brings up eth0 with DHCP and starts dropbear. It
+4. The kernel boots with the bring-up `/init`. It mounts the stock root
+   file system read-write, which replays its journal, and boots the root
+   file system image if one boot of it is armed (see Root file system).
+   Otherwise it mounts it again read-only to take the MAC address, root's
+   password hash and `authorized_keys`, brings up eth0 with DHCP and starts dropbear. It
    stays up for 300 s (an hour after `touch /run/keepalive`), then reboots
    into slot A. If it hangs, the watchdog resets it into slot A.
 5. Back on the stock system, `devmem 0x02390024` shows the milestone bits
    12-24, and the kernel log is in the ramoops console zone at 0x480d8000
    and in the `/init` log copy at 0x480e8000.
 6. Write the saved partitions back.
+
+## Root file system
+
+`build-rootfs.sh` builds `rootfs.img`, a 1 GiB ext4 image of Alpine 3.25
+for aarch64 (the minirootfs pinned in `platform/sources.lock`, with OpenRC,
+ifupdown-ng, chrony and OpenSSH; 35 packages, 17 MiB), and its gzip copy. It runs as
+root of a user namespace with the subordinate IDs and its own `binfmt_misc`
+for `qemu-aarch64`, so it needs no host root. The image lives on the stock
+root partition as `/nkos/rootfs.img`; the partition table is unchanged.
+
+```
+soc/ax630c/build-rootfs.sh -o OUT -s SYSROOT
+```
+
+The empty file `/nkos/boot-once` on the stock root partition arms one boot
+of the image. The bring-up `/init` then:
+
+1. mounts the stock root partition read-write and deletes the file;
+2. mounts the image through a loop device, replaces root's line in its
+   `/etc/shadow` by the stock one and makes its `/root/.ssh/authorized_keys`
+   a copy of the stock file (none if the stock one is missing or empty);
+3. gives eth0 the stock MAC address, so DHCP returns the usual address;
+4. moves the stock root partition to `/media/stock`, and `/dev` and `/proc`,
+   into the image;
+5. sets the watchdog to 60 s and closes it without the magic character, so
+   the board resets 60 s later unless the image takes the watchdog over;
+6. runs `switch_root` to the image's OpenRC.
+
+Without the file `/init` goes on with the bring-up. If any of steps 2-4
+fails, it unmounts both file systems and does the same, so the board ends in
+slot A with the file gone; if it cannot unmount them, it resets. In the image, once `sshd` runs, `nkos-boot-ok` creates
+`/media/stock/nkos/boot-once` again and sets the booted slot's BOOTABLE bit
+in `TOP_CHIPMODE_GLB_BACKUP0` (`nkos-boot-ok.c`). Only then `nkos-watchdog`
+takes the watchdog over with busybox `watchdog` at a 60 s timeout; stopping
+it disarms the watchdog. The next reset, a `reboot` or a watchdog reset after
+a hang, boots the image again. A boot in which `sshd` does not start or the
+confirmation fails resets on the watchdog into slot A, 60 s after the switch. Only the
+start of `sshd` counts, not an address: a board that gets no DHCP lease
+stays on the image. Without an RTC, `swclock` starts the clock at the
+last shutdown time until chrony sets it.
+
+To install it from the stock system, after writing slot B as above:
+
+```
+mkdir -p /nkos
+gunzip < rootfs.img.gz > /nkos/rootfs.img.new && sync && mv /nkos/rootfs.img.new /nkos/rootfs.img
+: > /nkos/boot-once
+```
+
+then arm slot B (step 3 above). From the running image, write the new image
+into `/media/stock/nkos` the same way and reboot; the running system keeps
+the old file open until then.
+
+To return to the stock system, delete `/media/stock/nkos/boot-once` and
+reboot: the next boot runs the bring-up, which reboots into slot A after its
+dwell.
 
 ## U-Boot
 
@@ -193,10 +257,9 @@ in hex. After a successful decode, compare `crc32 <output address> ${filesize}`
 with the CRC-32 of `u-boot.bin` padded with zeros to a multiple of 8 bytes.
 
 Do not drive the block by hand with `mw`: the output region must hold no CPU
-cache lines while the block writes it, and `dcache flush` (by set/way) does
-not guarantee that here. Stale lines then overwrite parts of a correct
-output, mostly at its start; `axgzip` cleans and invalidates the range by
-address.
+cache lines while the block writes it. Stale lines overwrite parts of a
+correct output, mostly at its start; `axgzip` cleans and invalidates the
+range by address, and without that the output CRC is wrong.
 
 ## Build
 
@@ -239,7 +302,8 @@ Measured on one Pro booted from slot B:
 | Ethernet | RTL8211F, 1 Gbit/s full duplex, DHCP; TCP 113 MB/s in, 118 MB/s out |
 | USB | DWC3 device controller with a HID keyboard gadget bound; not yet checked against a host |
 | Watchdog | WDT0 adopted from U-Boot and fed by the kernel, for at most 3900 s without user space |
-| SSH | dropbear from the initramfs, key login |
+| SSH | dropbear from the initramfs, key login; OpenSSH in the root file system image, key login |
+| Root file system | Alpine 3.25 image: SSH 23 s after `reboot`; a killed watchdog daemon resets the board at the timeout and it boots the image again; a boot in which `sshd` does not start resets into slot A |
 
 ### Command queuing
 

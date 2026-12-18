@@ -1,0 +1,10 @@
+#!/sbin/openrc-run
+# shellcheck shell=sh disable=SC2034
+description="Hardware watchdog daemon"
+# The init of the initramfs leaves the watchdog running with a 60 s timeout,
+# which covers the boot up to the confirmation: this takes it over only after
+# nkos-boot-ok confirmed the slot. Stopping the daemon disarms the watchdog.
+command=/sbin/watchdog
+command_args="-F -T 60 -t 10 /dev/watchdog"
+supervisor=supervise-daemon
+depend() { need nkos-boot-ok; }

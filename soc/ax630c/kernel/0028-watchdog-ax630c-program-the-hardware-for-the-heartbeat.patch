@@ -1,0 +1,123 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] watchdog: ax630c: program the hardware for the heartbeat
+
+The driver sets max_hw_heartbeat_ms to 10 s, so the watchdog core pings the
+hardware every 5 s until the timeout runs out after the last keepalive. It
+also programmed the hardware for the whole timeout, so the board reset only
+one more timeout after the core stopped: about 230 s on a 120 s timeout.
+
+Program the hardware for the heartbeat. The reset then comes at the
+timeout. Name the heartbeat as a constant so the reload never depends on
+probe order.
+
+The core does not check max_timeout when max_hw_heartbeat_ms is set, so drop
+it. Drop get_timeleft as well: the counter now only tells the time left in
+the current 5 s stage, not to the reset.
+---
+ drivers/watchdog/ax630c_wdt.c | 50 +++++++++++++----------------------
+ 1 file changed, 19 insertions(+), 31 deletions(-)
+
+diff --git a/drivers/watchdog/ax630c_wdt.c b/drivers/watchdog/ax630c_wdt.c
+index 672b6b3f3..cc6a4ec56 100644
+--- a/drivers/watchdog/ax630c_wdt.c
++++ b/drivers/watchdog/ax630c_wdt.c
+@@ -53,6 +53,16 @@
+ #define AX630C_WDT_TICK_SHIFT		16
+ #define AX630C_WDT_STAGES		2
+ 
++/*
++ * The longest the hardware may go unpinged. The watchdog core pings it every
++ * half of this until the timeout runs out, so the hardware is programmed for
++ * this, not for the timeout: programming the whole timeout would let the
++ * board run for the timeout once more after the core stops pinging. It is
++ * well below the shortest stage pair the core could ask for, so a 5 s ping
++ * stays safe even if the block reset at the first expiry.
++ */
++#define AX630C_WDT_HEARTBEAT_MS		10000
++
+ /*
+  * WDT_CRR and WDT_TORR_LOAD are level-sensitive across a clock-domain
+  * crossing, not write-1-to-pulse: assert, hold longer than one counter-clock
+@@ -112,7 +122,9 @@ static void ax630c_wdt_load(struct ax630c_wdt *wdt, u32 torr)
+ 
+ static u32 ax630c_wdt_torr_for(struct ax630c_wdt *wdt, unsigned int timeout_s)
+ {
+-	u64 ticks = (u64)timeout_s * wdt->rate / AX630C_WDT_STAGES;
++	u64 ms = min_t(u64, (u64)timeout_s * MSEC_PER_SEC,
++		       AX630C_WDT_HEARTBEAT_MS);
++	u64 ticks = ms * wdt->rate / MSEC_PER_SEC / AX630C_WDT_STAGES;
+ 
+ 	return min_t(u64, ticks >> AX630C_WDT_TICK_SHIFT, AX630C_WDT_TORR_MAX);
+ }
+@@ -156,18 +168,6 @@ static int ax630c_wdt_stop(struct watchdog_device *wdd)
+ 	return 0;
+ }
+ 
+-/*
+- * Time to the next stage boundary, which is the interrupt, not the reset. The
+- * reset is one further stage away, but the counter gives no way to tell which
+- * stage is running, so the pessimistic figure is the honest one.
+- */
+-static unsigned int ax630c_wdt_get_timeleft(struct watchdog_device *wdd)
+-{
+-	struct ax630c_wdt *wdt = watchdog_get_drvdata(wdd);
+-
+-	return readl(wdt->base + AX630C_WDT_CCVR) / wdt->rate;
+-}
+-
+ /*
+  * Last-resort reboot. Runs from an atomic notifier with interrupts off and the
+  * other CPU stopped: no sleeping, and it should not come back.
+@@ -206,7 +206,6 @@ static const struct watchdog_ops ax630c_wdt_ops = {
+ 	.stop = ax630c_wdt_stop,
+ 	.ping = ax630c_wdt_ping,
+ 	.set_timeout = ax630c_wdt_set_timeout,
+-	.get_timeleft = ax630c_wdt_get_timeleft,
+ 	.restart = ax630c_wdt_restart,
+ };
+ 
+@@ -284,9 +283,9 @@ static int ax630c_wdt_probe(struct platform_device *pdev)
+ 	}
+ 
+ 	/*
+-	 * Everything below divides by this. A provider that cannot state a rate
+-	 * would otherwise divide by zero in get_timeleft; fall back to the
+-	 * measured fast rate and say so, because a watchdog with a wrong period
++	 * Every reload is computed from this. A provider that cannot state a
++	 * rate would otherwise get a zero reload, an immediate reset; fall back
++	 * to the measured fast rate and say so, because a watchdog with a wrong period
+ 	 * is still better than no watchdog on a board whose only other reboot
+ 	 * path is this same block.
+ 	 */
+@@ -312,19 +311,8 @@ static int ax630c_wdt_probe(struct platform_device *pdev)
+ 	wdt->wdd.ops = &ax630c_wdt_ops;
+ 	wdt->wdd.parent = dev;
+ 	wdt->wdd.min_timeout = 1;
+-	wdt->wdd.max_timeout = (u32)(((u64)AX630C_WDT_TORR_MAX <<
+-				      AX630C_WDT_TICK_SHIFT) * AX630C_WDT_STAGES /
+-				     wdt->rate);
+ 	wdt->wdd.timeout = 60;
+-
+-	/*
+-	 * Cap how long the hardware may go unpetted well below the timeout, so
+-	 * the core's worker pings every 5 s. The margin is deliberate: the
+-	 * two-stage model that puts the reset at 2x the programmed reload is
+-	 * inferred rather than measured, and a 5 s ping is safe even if the
+-	 * block turns out to reset at the first expiry instead.
+-	 */
+-	wdt->wdd.max_hw_heartbeat_ms = 10000;
++	wdt->wdd.max_hw_heartbeat_ms = AX630C_WDT_HEARTBEAT_MS;
+ 
+ 	watchdog_set_drvdata(&wdt->wdd, wdt);
+ 	watchdog_init_timeout(&wdt->wdd, timeout, dev);
+@@ -344,8 +332,8 @@ static int ax630c_wdt_probe(struct platform_device *pdev)
+ 	if (ret)
+ 		goto err_rearm;
+ 
+-	dev_info(dev, "counter at %lu Hz, timeout %us, max %us\n",
+-		 wdt->rate, wdt->wdd.timeout, wdt->wdd.max_timeout);
++	dev_info(dev, "counter at %lu Hz, timeout %us\n",
++		 wdt->rate, wdt->wdd.timeout);
+ 
+ 	return 0;
+ 

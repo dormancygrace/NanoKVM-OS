@@ -1,49 +1,33 @@
-# NanoKVM OS build entry points. See platform/README.md for pinned inputs.
+# NanoKVM OS build entry points (soc/sg2002/llvm/README.md). WORK holds the
+# compilers, the downloads and the outputs; use an absolute path without spaces.
 .DEFAULT_GOAL := help
-OUT ?= build/platform
+WORK ?= $(CURDIR)/build/work
+# A new output directory each build (soc/sg2002/llvm/build refuses an existing one).
+NK_OUT ?= $(WORK)/os
 JOBS ?= $(shell nproc)
-# Pass -d for local test signing, or -e EC_KEY for release signing.
-PLATFORM_ARGS ?=
-PLATFORM = bash platform/build.sh -o "$(OUT)" -j "$(JOBS)" $(PLATFORM_ARGS)
+LLVM = LLVM_ROOT="$(WORK)/compiler/LLVM-23.1.7-Linux-X64" C906_ROOT="$(WORK)/c906/tool" \
+	NK_DOWNLOADS="$(WORK)/downloads" NK_GIT_DOWNLOADS="$(WORK)/downloads" NK_OUT="$(NK_OUT)" JOBS="$(JOBS)" \
+	bash soc/sg2002/llvm
 
-.PHONY: help all platform app support vision web release-build package release clean
+.PHONY: help all platform release fetch payloads web
 
 help:
-	@echo "NanoKVM OS — pinned Alpine/platform build"
-	@echo "  platform/all/release - Complete SD image and APKs (set PLATFORM_ARGS)"
-	@echo "  release-build        - Build the components and write their hashes"
-	@echo "  package              - Assemble and sign APKs from built components"
-	@echo "  app/support/vision   - Rebuild server/board service/native libraries"
-	@echo "  web                  - Build web/dist for frontend development"
-	@echo "  clean                - Remove the platform APK builder and rootfs"
-	@echo "  OUT=$(OUT) JOBS=$(JOBS)"
-	@echo "Example: make platform PLATFORM_ARGS=-d"
-	@echo "Official signing: PLATFORM_ARGS='-e path/to/key.key'"
-	@echo "Versions come from firmware/alpine/release.env; see platform/README.md."
+	@echo "NanoKVM OS — LLVM build"
+	@echo "  fetch     - Download and verify the compilers and sources, build the C906 compiler"
+	@echo "  platform  - Every component, the APKs and an SD image signed with test keys"
+	@echo "  payloads  - Every component only (what CI builds)"
+	@echo "  web       - Build web/dist for frontend development"
+	@echo "  WORK=$(WORK) NK_OUT=$(NK_OUT) JOBS=$(JOBS)"
+	@echo "The Release workflow builds with -u and signs separately (platform/README.md)."
 
-all release: platform
+fetch:
+	@bash soc/sg2002/llvm/fetch "$(WORK)"
 
-platform:
-	@$(PLATFORM)
+all release platform:
+	@$(LLVM)/build
 
-# Component targets consume the prepared platform source and toolchain trees.
-app:
-	@$(PLATFORM) server
-
-support:
-	@$(PLATFORM) system
-
-vision:
-	@$(PLATFORM) native
-
-release-build:
-	@$(PLATFORM) fetch toolchain kernel modules uboot opensbi fip initramfs boot native tpu system tools server web firmware hashes
-
-package:
-	@$(PLATFORM) payloads packages
+payloads:
+	@$(LLVM)/build --payloads
 
 web:
 	@cd web && pnpm install --frozen-lockfile && pnpm build
-
-clean:
-	@$(PLATFORM) clean

@@ -1,21 +1,22 @@
 # Component build profiles for SG2002/C906
 
 NanoKVM-owned source builds use a component profile rather than one global
-optimization level.
+optimization level. Everything is built with LLVM 23.1.7 (`soc/sg2002/llvm`): upstream Clang, and the C906
+compiler of nanokvm-llvm where marked.
 
 | Component | Compiler and optimization | Vectorization / LTO |
 | --- | --- | --- |
-| Linux and matching modules, including UAC | GCC 16.2, -O3, thead-c906, lp64 | Compiler vectorization off; LTO off |
-| Media libraries, MMF/capture, JSON/miniz and kvm_system | GCC 16.2, -O2, thead-c906, lp64d | Compiler vectorization off |
-| NanoKVM-Server and its helpers (server-cpp), with libdatachannel, libwebsockets, libjpeg-turbo, libspng and live555 | GCC 16.2, -O2 server profile, thead-c906, lp64d | Compiler vectorization off; LTO across the server and these static libraries, optimized with the recorded execution profile server-cpp/profile (both added by server-cpp/build.sh). The build uses the same profile for its link-time copy of libcurl. The device loads Alpine’s libcurl.so.4. libdatachannel with libjuice, libsrtp and usrsctp, and libjpeg-turbo, at -O3 (webrtc_optimization, jpeg_optimization); the BitTorrent helper nkos-torrent and its libtransmission at -O3 (torrent_optimization). |
-| Source-owned network tools and private musl | GCC -O2 source profile | Compiler vectorization off |
-| BusyBox of the initramfs | GCC -Oz (BusyBox's own Makefile.flags comes after the profile) | Compiler vectorization off |
-| tinyalsa and usb-audio-capture | GCC -O2 audio profile | Compiler vectorization off |
-| Program of the small core (nanokvm_c906l: Opus encoder) | GCC -O2 smallcore profile (userspace ISA without xtheadvector), float Opus, static PIE | Compiler vectorization off |
-| zlib-ng (nanokvm-zlib, libz.so.1, loaded by NanoKVM-Server) | GCC -O2, thead-c906, lp64d, -mno-strict-align, without xtheadvector; soc/sg2002/zlib-ng patches | Compiler vectorization off; RVV and Zbc code off; no runtime CPU dispatch |
-| musl (nanokvm-musl, the C library and dynamic linker) | Alpine's build: rv64gc, lp64d, musl's own -O2 profile; Alpine's patches; memcpy, memmove, memset (assembly) and memcmp for the C906 (soc/sg2002/musl) | Compiler vectorization not used; the assembly uses misaligned scalar accesses, not XTheadVector |
-| OpenSSL 3.5.10 LTS (nanokvm-openssl3) | GCC -O3, thead-c906, lp64d, with xtheadvector | Compiler vectorization and LTO off; scalar inline memory operations; upstream crypto code with soc/sg2002/crypto/openssl-c906 patches |
-| TPU runtime (cviruntime, cvikernel; static in nanokvm-ocr and nanokvm-screen) | GCC -O3 tpu profile, thead-c906, lp64d, with xtheadvector | Upstream flags otherwise; LTO across the runtime and each program; the C++ library linked statically |
+| Linux and matching modules, including UAC | Clang, -O2, thead-c906, lp64, IR execution profile A (soc/sg2002/llvm/README.md) | Compiler vectorization off; ThinLTO |
+| Media libraries, MMF/capture, JSON/miniz and kvm_system | Clang, -O2, thead-c906, lp64d | Compiler vectorization off |
+| NanoKVM-Server and its helpers (server-cpp), with libdatachannel, libwebsockets, libjpeg-turbo, libspng and live555 | Clang (nanokvm-llvm), -Os, thead-c906, lp64d | Compiler vectorization off; full LTO across the server and these static libraries, optimized with the recorded execution profile server-cpp/profile/llvm (added by server-cpp/build.sh). The build uses the same profile for its link-time copy of libcurl. The device loads Alpine’s libcurl.so.4. libdatachannel with libjuice, libsrtp and usrsctp, and libjpeg-turbo, at -O3 (webrtc_optimization, jpeg_optimization); the BitTorrent helper nkos-torrent and its libtransmission at -O3 (torrent_optimization). |
+| Source-owned network tools | Clang -O2 source profile | Compiler vectorization off |
+| BusyBox of the initramfs | Clang -Oz (BusyBox's own Makefile.flags comes after the profile) | Compiler vectorization off |
+| tinyalsa and usb-audio-capture | Clang -O2 audio profile | Compiler vectorization off |
+| Program of the small core (nanokvm_c906l: Opus encoder) | Clang -O2 smallcore profile (userspace ISA without xtheadvector), float Opus, static PIE | Compiler vectorization off |
+| zlib-ng (nanokvm-zlib, libz.so.1, loaded by NanoKVM-Server) | Clang -O2, thead-c906, lp64d, -mno-strict-align, without xtheadvector; soc/sg2002/zlib-ng patches | Compiler vectorization off; RVV and Zbc code off; no runtime CPU dispatch |
+| musl (nanokvm-musl, the C library and dynamic linker) | Clang (nanokvm-llvm), userspace ISA without xtheadvector, thead-c906, lp64d, musl's own -O2 profile; Alpine's patches; memcpy, memmove, memset (assembly) and memcmp for the C906 (soc/sg2002/musl) | Compiler vectorization not used; the assembly uses misaligned scalar accesses, not XTheadVector |
+| OpenSSL 3.5.10 LTS (nanokvm-openssl3) | Clang (nanokvm-llvm) -Os, thead-c906, lp64d, with xtheadvector | Compiler vectorization and LTO off; scalar inline memory operations; upstream crypto code with soc/sg2002/crypto/openssl-c906 patches |
+| TPU runtime (cviruntime, cvikernel; static in nanokvm-ocr and nanokvm-screen) | Clang -O3 tpu profile, thead-c906, lp64d, with xtheadvector | Upstream flags otherwise; LTO across the runtime and each program; the C++ library linked statically |
 | RustDesk | Rust opt-level=2, scalar XTHead | fat LTO; codegen-units=1; optimized with the recorded execution profile addons/rustdesk/pgo (added by scripts/build-rustdesk-addon.py) |
 | U-Boot/FIP and official Alpine packages (except zlib and OpenSSL) | Their own build policies | Not covered by these profiles |
 
@@ -23,10 +24,10 @@ Both C loop vectorization and SLP are explicitly disabled. The userspace ISA
 still includes xtheadvector: existing vendor/intrinsic/assembly implementations
 remain usable. Kernel ISA stays separate from userspace FP/vector ISA.
 
-soc/sg2002/cpu-profile.json supplies the defaults. The component cache fingerprints, per component, the flags of the kinds it is built with (`PROFILE_KINDS` in scripts/build-components.py; the build checks the kinds it asks for), and the toolchain only the userspace flags, which the Buildroot defconfig's `BR2_TARGET_OPTIMIZATION` must equal: changing the server's optimization rebuilds the server, not the toolchain or the kernel. The common flags/metadata
-helper accepts userspace, kernel, audio, bootloader, openssl, smallcore, tpu and server. Kbuild is pinned to
-the GCC compiler and CONFIG_LTO_NONE; the command auditor rejects accidental
--flto options. Kernel PI/EFI/LZ4 and external JPEG Makefiles inherit
+soc/sg2002/cpu-profile.json supplies the defaults, written in GCC's spelling; scripts/nanokvm_cpu_profile.py
+prints them and the LLVM build translates them (`llvm_flags` in soc/sg2002/llvm/base, soc/sg2002/llvm/nanokvm_llvm.py).
+The helper accepts userspace, kernel, audio, bootloader, openssl, smallcore, tpu and server; the `llvm_*` keys
+override a component's level or LTO in the LLVM build. Kernel PI/EFI/LZ4 and external JPEG Makefiles inherit
 the requested optimizer rather than appending -O2. CVI SYS/GDC and json-c
 likewise inherit the userspace optimizer.
 
@@ -57,14 +58,47 @@ emit legacy RVV 0.7.1.
 
 ## Why these profiles
 
-- Kernel: GCC -O3 without LTO; no other compiler or LTO setting is faster
-  across the board.
+- Kernel: Clang -O2 with ThinLTO and the IR execution profile came out both smaller and faster than -O3
+  (soc/sg2002/llvm/README.md).
 - Opus: scalar float -O2 uses the least CPU. It runs on the small core,
   which has no vector unit.
 - RustDesk: the speed comes mostly from the T-Head target features, not
   from LTO. Opt-level 2 and 3 take the same CPU, with and without the
   execution profile; the profile takes 10 to 14 % less CPU per session
   (addons/rustdesk/pgo/README.md).
+- Server in the LLVM release build (soc/sg2002/llvm/server, 2026-12-18): -Os
+  with full LTO across the server and its static libraries
+  (`llvm_server_optimization`, `llvm_server_lto`) and Clang's execution profile
+  (server-cpp/profile/llvm); the libraries keep their own levels. Screening on main
+  `258e2aeb`, nanokvm-llvm `c787703b`, `pgo.py measure` with a moving picture,
+  two rotated rounds, five builds. The rounds of one build differed by 10-30 %
+  in CPU, more than any build from another, so CPU did not decide. Memory did:
+  -Os with full LTO held the least in every scenario.
+
+  | build | `.text`, MB | RSS mean, MB (Direct H.265 / WebRTC H.264 / MJPEG) | CPU vs -O2 (same order) |
+  |---|---|---|---|
+  | -O2, no LTO (before) | 9.00 | 20.1 / 23.6 / 21.2 | 22.2 / 91.1 / 28.9 ticks |
+  | -O2, ThinLTO | 8.58 | 19.7 / 23.1 / 20.2 | +3.6 / +0.4 / +4.5 % |
+  | -O2, full LTO | 8.34 | 19.3 / 22.8 / 19.8 | +1.4 / -3.4 / +1.7 % |
+  | -O3, full LTO | 8.50 | 19.7 / 22.3 / 20.3 | -0.2 / -5.5 / -3.8 % |
+  | -Os, full LTO | 6.82 | 18.1 / 21.8 / 18.9 | +3.3 / -4.7 / -7.4 % |
+
+  CPU per 100 frames (Direct, WebRTC) and per second (MJPEG).
+
+  Then with Clang's profile, recorded at -Os with full LTO (nine video, RTSP and
+  MCP scenarios; the input, media, audio, agent, OCR, web and torrent scenarios
+  not recorded), two rotated rounds against the same build without it and the
+  previous -O2:
+
+  | build | `.text`, MB | RSS mean, MB (same order) | CPU vs -O2, no LTO |
+  |---|---|---|---|
+  | -O2, no LTO (before) | 9.00 | 21.7 / 24.2 / 22.2 | 23.9 / 101.1 / 23.7 ticks |
+  | -Os, full LTO | 6.82 | 18.6 / 21.7 / 19.7 | -1.0 / -10.0 / +1.0 % |
+  | -Os, full LTO, profile | 6.70 | 19.1 / 21.3 / 18.8 | -5.0 / -11.8 / -12.4 % |
+
+  The profile took CPU in every scenario and kept the memory of -Os. With GCC
+  and a profile, -Os had saved no memory (below); with Clang it holds 2.4 to
+  3.4 MB less than the earlier -O2.
 - Server: -O2 with its recorded execution profile. On `7ba9c467`, separate
   -O2 and -O3 profiles recorded under the same load produced servers of
   7,628,792 and 8,128,552 bytes, respectively. The -O2 median CPU cost was

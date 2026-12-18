@@ -1,0 +1,308 @@
+From: Zuckerberg <zuckerberg@neet.dev>
+Subject: [PATCH] pwm: dwc: normal polarity, duty extremes and an OF front end
+
+
+The new files are taken unchanged from open-nanokvm-pro
+(https://github.com/GoogleBot42/open-nanokvm-pro, commit 6de5a562c048),
+where they are GPL-2.0; the Kconfig and Makefile hooks follow its kernel
+package.
+
+diff --git a/drivers/pwm/Kconfig b/drivers/pwm/Kconfig
+index 729776086..d84dec20e 100644
+--- a/drivers/pwm/Kconfig
++++ b/drivers/pwm/Kconfig
+@@ -249,6 +249,20 @@ config PWM_DWC
+ 	  To compile this driver as a module, choose M here: the module
+ 	  will be called pwm-dwc.
+ 
++config PWM_DWC_OF
++	tristate "DesignWare PWM Controller (OF)"
++	depends on OF
++	depends on HAS_IOMEM
++	select PWM_DWC_CORE
++	help
++	  PWM driver for Synopsys DWC PWM Controller attached to a
++	  memory-mapped bus and described in the device tree, as found on
++	  the Axera AX620E family. The register interface is the same
++	  DesignWare APB timer block the PCI front end drives.
++
++	  To compile this driver as a module, choose M here: the module
++	  will be called pwm-dwc-of.
++
+ config PWM_EP93XX
+ 	tristate "Cirrus Logic EP93xx PWM support"
+ 	depends on ARCH_EP93XX || COMPILE_TEST
+diff --git a/drivers/pwm/Makefile b/drivers/pwm/Makefile
+index 5630a521a..acd7dfe98 100644
+--- a/drivers/pwm/Makefile
++++ b/drivers/pwm/Makefile
+@@ -20,6 +20,7 @@ obj-$(CONFIG_PWM_CRC)		+= pwm-crc.o
+ obj-$(CONFIG_PWM_CROS_EC)	+= pwm-cros-ec.o
+ obj-$(CONFIG_PWM_DWC_CORE)	+= pwm-dwc-core.o
+ obj-$(CONFIG_PWM_DWC)		+= pwm-dwc.o
++obj-$(CONFIG_PWM_DWC_OF)	+= pwm-dwc-of.o
+ obj-$(CONFIG_PWM_EP93XX)	+= pwm-ep93xx.o
+ obj-$(CONFIG_PWM_FSL_FTM)	+= pwm-fsl-ftm.o
+ obj-$(CONFIG_PWM_GPIO)		+= pwm-gpio.o
+diff --git a/drivers/pwm/pwm-dwc-core.c b/drivers/pwm/pwm-dwc-core.c
+index 6dabec93a..f7d467982 100644
+--- a/drivers/pwm/pwm-dwc-core.c
++++ b/drivers/pwm/pwm-dwc-core.c
+@@ -39,26 +39,57 @@ static int __dwc_pwm_configure_timer(struct dwc_pwm *dwc,
+ 				     struct pwm_device *pwm,
+ 				     const struct pwm_state *state)
+ {
++	u64 active, idle;
+ 	u64 tmp;
+ 	u32 ctrl;
+ 	u32 high;
+ 	u32 low;
+ 
++	/*
++	 * The output starts from the low period, so LD_CNT is the duty cycle
++	 * for an inversed-polarity request and the complement for a normal
++	 * one. The hardware is symmetric between the two; only the software
++	 * meaning of "duty cycle" differs.
++	 */
++	active = state->duty_cycle;
++	idle = state->period - state->duty_cycle;
++	if (state->polarity == PWM_POLARITY_NORMAL)
++		swap(active, idle);
++
+ 	/*
+ 	 * Calculate width of low and high period in terms of input clock
+ 	 * periods and check are the result within HW limits between 1 and
+ 	 * 2^32 periods.
++	 *
++	 * Both ends of that range are one whole period long, because a load
++	 * count is "value + 1" input clock periods -- so a waveform with no
++	 * high period at all, and one with no low period, are the two
++	 * requests this timer cannot generate. Both are DC, and the timer has
++	 * exactly one DC level: whatever it drives while it is stopped. Meet
++	 * the no-high-period request by stopping it, and clamp the no-low-
++	 * period one to the shortest low period there is, a single tick out
++	 * of the whole period.
++	 *
++	 * -ERANGE would be worse for every caller. pwm-backlight asks for
++	 * precisely these two states at the ends of its brightness range and
++	 * ignores the error, so a backlight told to go out keeps whatever
++	 * duty cycle it had.
+ 	 */
+-	tmp = DIV_ROUND_CLOSEST_ULL(state->duty_cycle, dwc->clk_ns);
+-	if (tmp < 1 || tmp > (1ULL << 32))
++	tmp = DIV_ROUND_CLOSEST_ULL(idle, dwc->clk_ns);
++	if (tmp > (1ULL << 32))
+ 		return -ERANGE;
+-	low = tmp - 1;
++	if (tmp < 1) {
++		__dwc_pwm_set_enable(dwc, pwm->hwpwm, false);
++		return 0;
++	}
++	high = tmp - 1;
+ 
+-	tmp = DIV_ROUND_CLOSEST_ULL(state->period - state->duty_cycle,
+-				    dwc->clk_ns);
+-	if (tmp < 1 || tmp > (1ULL << 32))
++	tmp = DIV_ROUND_CLOSEST_ULL(active, dwc->clk_ns);
++	if (tmp > (1ULL << 32))
+ 		return -ERANGE;
+-	high = tmp - 1;
++	if (tmp < 1)
++		tmp = 1;
++	low = tmp - 1;
+ 
+ 	/*
+ 	 * Specification says timer usage flow is to disable timer, then
+@@ -100,12 +131,10 @@ static int dwc_pwm_apply(struct pwm_chip *chip, struct pwm_device *pwm,
+ {
+ 	struct dwc_pwm *dwc = to_dwc_pwm(chip);
+ 
+-	if (state->polarity != PWM_POLARITY_INVERSED)
+-		return -EINVAL;
+-
+ 	if (state->enabled) {
+ 		if (!pwm->state.enabled)
+ 			pm_runtime_get_sync(pwmchip_parent(chip));
++		dwc->polarity[pwm->hwpwm] = state->polarity;
+ 		return __dwc_pwm_configure_timer(dwc, pwm, state);
+ 	} else {
+ 		if (pwm->state.enabled) {
+@@ -140,12 +169,15 @@ static int dwc_pwm_get_state(struct pwm_chip *chip, struct pwm_device *pwm,
+ 		duty = (ld + 1) * dwc->clk_ns;
+ 		period = (ld2 + 1)  * dwc->clk_ns;
+ 		period += duty;
++		/* LD_CNT is the low period; for normal polarity report the high one. */
++		if (dwc->polarity[pwm->hwpwm] == PWM_POLARITY_NORMAL)
++			duty = period - duty;
+ 	} else {
+ 		duty = (ld + 1) * dwc->clk_ns;
+ 		period = duty * 2;
+ 	}
+ 
+-	state->polarity = PWM_POLARITY_INVERSED;
++	state->polarity = dwc->polarity[pwm->hwpwm];
+ 	state->period = period;
+ 	state->duty_cycle = duty;
+ 
+@@ -163,6 +195,7 @@ struct pwm_chip *dwc_pwm_alloc(struct device *dev)
+ {
+ 	struct pwm_chip *chip;
+ 	struct dwc_pwm *dwc;
++	unsigned int i;
+ 
+ 	chip = devm_pwmchip_alloc(dev, DWC_TIMERS_TOTAL, sizeof(*dwc));
+ 	if (IS_ERR(chip))
+@@ -172,6 +205,13 @@ struct pwm_chip *dwc_pwm_alloc(struct device *dev)
+ 	dwc->clk_ns = 10;
+ 	chip->ops = &dwc_pwm_ops;
+ 
++	/*
++	 * Match what the hardware does before anyone has applied a state: the
++	 * output leaves the low period first, which is inversed polarity.
++	 */
++	for (i = 0; i < DWC_TIMERS_TOTAL; i++)
++		dwc->polarity[i] = PWM_POLARITY_INVERSED;
++
+ 	return chip;
+ }
+ EXPORT_SYMBOL_GPL(dwc_pwm_alloc);
+diff --git a/drivers/pwm/pwm-dwc-of.c b/drivers/pwm/pwm-dwc-of.c
+new file mode 100644
+index 000000000..d010b5642
+--- /dev/null
++++ b/drivers/pwm/pwm-dwc-of.c
+@@ -0,0 +1,116 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * DesignWare PWM Controller driver -- OF/platform front end (#84).
++ *
++ * Upstream ships `pwm-dwc-core.c` (the register logic) behind `pwm-dwc.c`,
++ * which is a PCI driver for Intel Elkhart Lake, and a device-tree binding --
++ * Documentation/devicetree/bindings/pwm/snps,dw-apb-timers-pwm2.yaml, from
++ * SiFive -- that NO driver in the tree matches. This file is that driver.
++ *
++ * The same IP is memory-mapped on the Axera AX630C, where the vendor calls it
++ * `axera,ax620e-pwm`: its register map (LOADCOUNT at n*0x14, CONTROLREG at
++ * 0x8 + n*0x14, LOADCOUNT2 at 0xB0 + n*4) is `pwm-dwc.h`'s byte for byte, and
++ * the vendor's own device tree names the block's clock gates as bits in the
++ * peripheral syscon that the CCF now hands out as clocks. On the NanoKVM-Pro
++ * it drives the mini-display's backlight.
++ *
++ * Two things the PCI front end never has to think about:
++ *
++ *  - **The input clock is not 100 MHz.** `dwc_pwm_alloc()` hardcodes
++ *    `clk_ns = 10`; here it comes from `clk_get_rate()` of the "timer" clock,
++ *    which on this SoC is 24 MHz -> 42 ns. The rounding is 0.8 % on the
++ *    period and nothing else; threading a rate through the core's arithmetic
++ *    is a bigger upstream change than any board needs.
++ *
++ *  - **Clocks and resets.** The binding makes "bus" and "timer" mandatory.
++ *    Resets are not in the binding at all, so they are optional here -- the
++ *    AX630C holds a block reset and four per-channel ones over this block.
++ *
++ * `snps,pwm-number` is deliberately not honoured: `dwc_pwm_alloc()` allocates
++ * DWC_TIMERS_TOTAL (8) channels and making the count settable means changing
++ * an exported symbol's signature for the PCI driver too. The AX630C block
++ * implements four; nothing requests the other four.
++ */
++
++#include <linux/clk.h>
++#include <linux/mod_devicetable.h>
++#include <linux/module.h>
++#include <linux/platform_device.h>
++#include <linux/pwm.h>
++#include <linux/reset.h>
++
++#include "pwm-dwc.h"
++
++static int dwc_pwm_of_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct reset_control *rstc;
++	struct clk *bus, *timer;
++	struct pwm_chip *chip;
++	struct dwc_pwm *dwc;
++	void __iomem *base;
++	unsigned long rate;
++	int ret;
++
++	base = devm_platform_ioremap_resource(pdev, 0);
++	if (IS_ERR(base))
++		return PTR_ERR(base);
++
++	/*
++	 * Every reset line the node names, deasserted together and left that
++	 * way. On this SoC they are the block reset and the per-channel ones;
++	 * firmware leaves them deasserted, so this is ownership rather than a
++	 * pulse -- and a pulse would be the wrong thing, because on a board
++	 * where this drives a backlight it would blink it at every probe.
++	 */
++	rstc = devm_reset_control_array_get_optional_exclusive(dev);
++	if (IS_ERR(rstc))
++		return dev_err_probe(dev, PTR_ERR(rstc), "cannot get resets\n");
++
++	ret = reset_control_deassert(rstc);
++	if (ret)
++		return dev_err_probe(dev, ret, "cannot deassert resets\n");
++
++	bus = devm_clk_get_enabled(dev, "bus");
++	if (IS_ERR(bus))
++		return dev_err_probe(dev, PTR_ERR(bus), "cannot get the bus clock\n");
++
++	timer = devm_clk_get_enabled(dev, "timer");
++	if (IS_ERR(timer))
++		return dev_err_probe(dev, PTR_ERR(timer), "cannot get the timer clock\n");
++
++	rate = clk_get_rate(timer);
++	if (!rate)
++		return dev_err_probe(dev, -EINVAL, "the timer clock reports no rate\n");
++
++	chip = dwc_pwm_alloc(dev);
++	if (IS_ERR(chip))
++		return PTR_ERR(chip);
++
++	dwc = to_dwc_pwm(chip);
++	dwc->base = base;
++	dwc->clk_ns = DIV_ROUND_CLOSEST(NSEC_PER_SEC, rate);
++
++	dev_info(dev, "DesignWare PWM, timer clock %lu Hz (%u ns/tick)\n",
++		 rate, dwc->clk_ns);
++
++	return devm_pwmchip_add(dev, chip);
++}
++
++static const struct of_device_id dwc_pwm_of_match[] = {
++	{ .compatible = "snps,dw-apb-timers-pwm2" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, dwc_pwm_of_match);
++
++static struct platform_driver dwc_pwm_of_driver = {
++	.driver = {
++		.name = "dwc-pwm-of",
++		.of_match_table = dwc_pwm_of_match,
++	},
++	.probe = dwc_pwm_of_probe,
++};
++module_platform_driver(dwc_pwm_of_driver);
++
++MODULE_DESCRIPTION("DesignWare PWM Controller (OF)");
++MODULE_LICENSE("GPL");
+diff --git a/drivers/pwm/pwm-dwc.h b/drivers/pwm/pwm-dwc.h
+index 1562594e7..0676a9098 100644
+--- a/drivers/pwm/pwm-dwc.h
++++ b/drivers/pwm/pwm-dwc.h
+@@ -53,6 +53,13 @@ struct dwc_pwm_ctx {
+ struct dwc_pwm {
+ 	void __iomem *base;
+ 	unsigned int clk_ns;
++	/*
++	 * The hardware has no polarity bit -- LD_CNT and LD_CNT2 simply hold
++	 * the low and the high period -- so which of the two the caller meant
++	 * by "duty cycle" is software state. Remember it per channel so that
++	 * .get_state() answers with the polarity .apply() was last given.
++	 */
++	enum pwm_polarity polarity[DWC_TIMERS_TOTAL];
+ 	struct dwc_pwm_ctx ctx[DWC_TIMERS_TOTAL];
+ };
+ 

@@ -164,8 +164,8 @@ NanoKVM package at its exact tested version and revision.
 Alpine development, static and FIPS packages require an exact upstream package
 version and are not supplied by this runtime package.
 
-`scripts/build-openssl.py` applies the patches under `soc/sg2002/crypto/openssl-c906/` and builds with the
-C906 `-O3` profile. The profile enables the T-Head vector extension for the explicit vector routines and
+`soc/sg2002/llvm/tls` applies the patches under `soc/sg2002/crypto/openssl-c906/` and builds with Clang at
+`-Os` (`llvm_openssl_optimization`). The profile enables the T-Head vector extension for the explicit vector routines and
 disables compiler auto-vectorization. The runtime includes the legacy provider and records the build
 flags, upstream checksum and applied patch digests under `/usr/share/nanokvm/openssl/`.
 

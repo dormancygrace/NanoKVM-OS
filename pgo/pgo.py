@@ -22,7 +22,6 @@ import signal
 import statistics
 import subprocess
 import sys
-import tarfile
 import tempfile
 import time
 import traceback
@@ -186,8 +185,15 @@ def hook(comp, name):
     return getattr(comp, name, None) or {'before': default_before, 'after': default_after}.get(name) or (lambda c, x: None)
 
 
+def recordable(comp):
+    """Components with KIND 'measure' are only measured: their profiles were GCC's and went with the GCC build."""
+    if comp.KIND != 'llvm':
+        raise SystemExit(f'{comp.NAME} is only measured (pgo.py measure): it has no Clang execution profile yet')
+
+
 def record(args):
     comp = components.load(args.component)
+    recordable(comp)
     host, audio_host = hosts.make(args.usb_host), hosts.make(args.audio_host or args.usb_host)
     have = needs_met(args, host, audio_host, comp)
     todo, left = chosen(comp, args, have)
@@ -298,27 +304,27 @@ def scenario_profiles(comp, run_dir, tmp, part=None):
         counters = run_dir / 'scenarios' / s.name / 'counters'
         if part:
             counters = counters / part
-            # A program that loaded the library but never called it writes counters that are all zero.
-            if not counters.is_dir() or not profiles.gcc_stats(counters)['total']:
-                continue
         if not counters.is_dir():
             continue
-        if comp.KIND == 'gcc':
-            found[s.name] = counters
-        else:
-            raw = sorted(counters.rglob('*.profraw'))
-            if not raw:
-                continue
-            text = Path(tmp) / f'{s.name}.proftext'
-            subprocess.run([profiles.tool('llvm', 'llvm-profdata'), 'merge', '--text', '-o', str(text), *map(str, raw)],
-                           check=True)
-            found[s.name] = text
+        raw = sorted(counters.rglob('*.profraw'))
+        if not raw:
+            continue
+        text = Path(tmp) / f'{s.name}.proftext'
+        subprocess.run([profiles.tool('llvm', 'llvm-profdata'), 'merge', '--text', '-o', str(text), *map(str, raw)],
+                       check=True)
+        # A component whose static functions are named by the build's absolute paths makes them relative here
+        # (its build puts its own paths back).
+        if hasattr(comp, 'portable_names'):
+            text.write_text(comp.portable_names(text.read_text()))
+        found[s.name] = text
     return found
 
 
 def parts(comp):
     """{part: (manifest, profile file name)}: one profile per part of a component with PARTS (its counters in a
     subdirectory of that name), else the component's one (part None)."""
+    if comp.KIND == 'measure':
+        return {}
     return getattr(comp, 'PARTS', None) or {None: (comp.MANIFEST, comp.PROFILE)}
 
 
@@ -326,6 +332,7 @@ def merge(args):
     """The run's scenarios into the profile and its manifest (each part's). Everything is checked and both files are
     made first: the previous profile and manifest stay as they were unless the new pair is complete."""
     comp = components.load(args.component)
+    recordable(comp)
     run_dir = Path(args.run)
     meta = json.loads((run_dir / 'run.json').read_text())
     recover_old(run_dir, comp.SCENARIOS)
@@ -365,24 +372,11 @@ def merge_part(comp, run_dir, meta, part, manifest, profile, to):
                 raise SystemExit(f'scenario {n} has weight {weights[n]}')
         used = {n: weights[n] for n in found}
         staged = Path(tmp) / profile
-        if comp.KIND == 'gcc':
-            merged = Path(tmp) / 'merged'
-            totals, scale = profiles.merge_gcc(found, used, merged,
-                                               {n: results[n]['seconds'] for n in found} if by_time else None)
-            stats = profiles.gcc_stats(merged)
-            # As the build unpacks it: ./NAME.gcda, sorted, no owner or time (the same counters, the same file).
-            with tarfile.open(Path(tmp) / 'p.tar', 'w', format=tarfile.GNU_FORMAT) as t:
-                t.add(merged, arcname='.', recursive=False, filter=_plain)
-                for f in sorted(merged.iterdir()):
-                    t.add(f, arcname='./' + f.name, filter=_plain)
-            subprocess.run(['xz', '-9', '-f', '-T1', str(Path(tmp) / 'p.tar')], check=True)
-            Path(tmp, 'p.tar.xz').rename(staged)
-        else:
-            merged = Path(tmp) / 'merged.proftext'
-            totals, scale = profiles.merge_llvm(found, used, merged)
-            stats = profiles.llvm_stats(merged)
-            subprocess.run(['xz', '-9', '-f', '-T1', str(merged)], check=True)
-            Path(str(merged) + '.xz').rename(staged)
+        merged = Path(tmp) / 'merged.proftext'
+        totals, scale = profiles.merge_llvm(found, used, merged)
+        stats = profiles.llvm_stats(merged)
+        subprocess.run(['xz', '-9', '-f', '-T1', str(merged)], check=True)
+        Path(str(merged) + '.xz').rename(staged)
         empty = [n for n in found if not totals.get(n)]
         if empty:
             raise SystemExit(f'scenarios without counts: {", ".join(empty)}')
@@ -423,13 +417,6 @@ def merge_part(comp, run_dir, meta, part, manifest, profile, to):
     print(f'{target}: {stats["functions_ran"]} of {stats["functions"]} functions ran; '
           f'{len(found)} scenarios' + (f', not recorded: {", ".join(missing)}' if missing else ''))
     print(f'{manifest_path} updated')
-
-
-def _plain(info):
-    info.uid = info.gid = 0
-    info.uname = info.gname = ''
-    info.mtime = 0
-    return info
 
 
 def work_done(result):

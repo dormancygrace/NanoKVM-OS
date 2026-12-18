@@ -15,7 +15,7 @@ spec = importlib.util.spec_from_file_location('kernel_proposals', ROOT / 'script
 publisher = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(publisher)
 upstream = publisher.upstream
-MODES = {'archive-pin', 'apkbuild-pin', 'git-pin', 'review'}
+MODES = {'archive-pin', 'apkbuild-pin', 'git-pin', 'llvm-pin', 'review'}
 CHANGED = {'update available', 'upstream changes',
            'review branch divergence', 'review upstream replacement'}
 
@@ -37,6 +37,9 @@ def policies(root=ROOT):
         if policy['mode'] == 'apkbuild-pin':
             if not source['path'].endswith('/APKBUILD'):
                 raise ValueError('An APKBUILD pin update requires the recipe path')
+        elif policy['mode'] == 'llvm-pin':
+            if source['path'] != LLVM_FETCH or source['kind'] != 'github-commit':
+                raise ValueError('The LLVM pin update follows a commit in ' + LLVM_FETCH)
         elif policy['mode'] != 'review' and 'lock_entry' not in source:
             raise ValueError('A pin update requires a source-lock entry')
     if len(ids) != len(set(ids)):
@@ -210,9 +213,34 @@ def apkbuild_changes(source, result, root=ROOT):
     return {path: text}, dict(archive=url, sha512=checksum)
 
 
+LLVM_FETCH = 'soc/sg2002/llvm/fetch'
+
+
+def llvm_changes(source, result, root=ROOT):
+    """The compiler's pin in soc/sg2002/llvm/fetch: backend=<commit> and the sha256 of its GitHub archive, verified
+    by downloading it. The script is read as text, never run."""
+    text = (root / LLVM_FETCH).read_text()
+    commit = git_target(source, result)
+    if not re.fullmatch(r'[0-9a-f]{40}', commit):
+        raise ValueError('Unexpected commit ' + commit)
+    if re.findall(r'^backend=([0-9a-f]{40})$', text, re.MULTILINE) != [result['current']]:
+        raise ValueError('Expected a single backend=' + result['current'] + ' in ' + LLVM_FETCH)
+    url = 'https://codeload.github.com/' + source['repo'] + '/tar.gz/' + commit
+    get = re.compile(r'(^get "backend-\$backend\.tar\.gz" "https://codeload\.github\.com/' + re.escape(source['repo'])
+                     + r'/tar\.gz/\$backend" \\\n\s+)[0-9a-f]{64}$', re.MULTILINE)
+    if len(get.findall(text)) != 1:
+        raise ValueError('Expected a single backend archive download in ' + LLVM_FETCH)
+    checksum = archive_hash(url)
+    text = get.sub(lambda m: m[1] + checksum, text)
+    text = re.sub(r'^backend=[0-9a-f]{40}$', 'backend=' + commit, text, flags=re.MULTILINE)
+    return {LLVM_FETCH: text}, dict(commit=commit, archive=url, sha256=checksum)
+
+
 def pin_changes(source, result, root=ROOT):
     if source['pull_request']['mode'] == 'apkbuild-pin':
         return apkbuild_changes(source, result, root)
+    if source['pull_request']['mode'] == 'llvm-pin':
+        return llvm_changes(source, result, root)
     name = source['lock_entry']
     # The lock that pins it: the shared one or the SoC one.
     lock_path, = [p for p in ('platform/sources.lock', 'soc/sg2002/sources.lock')
@@ -279,6 +307,18 @@ def pin_changes(source, result, root=ROOT):
                 build = build.replace(label + ' ' + current, label + ' ' + latest)
             if build != (root / build_path).read_text():
                 files[build_path] = build
+        # The LLVM build steps name the archive and its digest themselves (soc/sg2002/llvm/compat, f2fs, hostfs).
+        old_stem = re.sub(r'\.(tar\.(gz|xz|bz2)|tgz)$', '', old_archive)
+        new_stem = re.sub(r'\.(tar\.(gz|xz|bz2)|tgz)$', '', new_archive)
+        for step in sorted((root / 'soc/sg2002/llvm').iterdir()):
+            if not step.is_file():
+                continue
+            text = step.read_text(errors='surrogateescape')
+            if old_archive not in text and old_stem + '/' not in text:
+                continue
+            updated = text.replace(old_pin, checksum).replace(old_stem, new_stem)
+            if updated != text:
+                files[str(step.relative_to(root))] = updated
         if label:
             for path in ('README.md', 'platform/README.md'):
                 text = (root / path).read_text()
@@ -377,6 +417,8 @@ def proposal(source, result, root=ROOT):
         body += '**Automatic pin preparation needs attention:** ' + error + '\n\n'
     if result.get('detail'):
         body += result['detail'] + '\n\n'
+    if policy.get('note'):
+        body += policy['note'] + '\n\n'
     body += """Before marking ready:
 - Review the upstream changes and preserve NanoKVM patches, generated code and protocol compatibility.
 - Update remaining version guards, companion metadata, source hashes and configuration as needed.

@@ -1,0 +1,85 @@
+{
+  "component": "server",
+  "kind": "llvm",
+  "profile": "server.proftext.xz",
+  "weighting": "total",
+  "recorded": {
+    "source": "258e2aeb929875bbd88b6d839bab12f1a1370ac6",
+    "source_dirty": true,
+    "build": {
+      "/kvmapp/server/NanoKVM-Server": "baa77b7edd1608cba5eb9f80f39c2ae28a1c1e986ef26070727826e0f4c35ed5",
+      "/usr/sbin/nkos-torrent": "d31460098f0cd579eb00336f1ec68b8202633f866454cf4a67b42a35f3dd1492"
+    },
+    "scenarios": {
+      "direct-h264": {
+        "weight": 8,
+        "seconds": 60.1,
+        "counts": 43307130,
+        "scale": 29.070729
+      },
+      "direct-h265": {
+        "weight": 18,
+        "seconds": 60.1,
+        "counts": 43274648,
+        "scale": 65.458237
+      },
+      "direct-webrtc": {
+        "weight": 4,
+        "seconds": 60.2,
+        "counts": 629484926,
+        "scale": 1.0
+      },
+      "mcp": {
+        "weight": 2,
+        "seconds": 5.9,
+        "counts": 34073377,
+        "scale": 9.237196
+      },
+      "mjpeg": {
+        "weight": 4,
+        "seconds": 45.0,
+        "counts": 33509363,
+        "scale": 18.785344
+      },
+      "rtsp": {
+        "weight": 2,
+        "seconds": 28.3,
+        "counts": 145087993,
+        "scale": 2.169321
+      },
+      "tiles": {
+        "weight": 2,
+        "seconds": 30.0,
+        "counts": 30754823,
+        "scale": 10.233922
+      },
+      "webrtc-h264": {
+        "weight": 14,
+        "seconds": 60.1,
+        "counts": 677277420,
+        "scale": 3.25302
+      },
+      "webrtc-h265": {
+        "weight": 6,
+        "seconds": 60.1,
+        "counts": 681492674,
+        "scale": 1.385528
+      }
+    },
+    "not_recorded": [
+      "input",
+      "paste",
+      "media-card",
+      "media-https",
+      "media-browser",
+      "audio",
+      "agent",
+      "screen-text",
+      "web",
+      "torrent"
+    ],
+    "functions": 29666,
+    "functions_ran": 6407,
+    "sha256": "9026458bd670b5a4238ea05724ed44c3019ef6ff364ebd202d3d4644b347b0b6"
+  }
+}

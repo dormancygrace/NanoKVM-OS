@@ -1,24 +1,30 @@
 Unmask the payload of WebSocket frames from clients on the C906 (NanoKVM OS)
 
 The bulk path XORed the payload one byte at a time, about 250 MB/s on the
-SG2002. On RISC-V with XTheadVector it now uses 64-bit words for 8 through 24 bytes
-and XTheadVector byte loads, XOR and stores from 25 bytes, 128 bytes per group:
-13 ns instead of 37 for 8 bytes, 375 ns instead of 5.7 us for 1400 bytes.
-Other targets keep the loop.
+SG2002. On the C906 it now uses 64-bit words for 8 through 24 bytes and
+XTheadVector byte loads, XOR and stores from 25 bytes, 128 bytes per group:
+33 ns instead of 71 for 8 bytes, 53 instead of 794 for 127 bytes, 373 ns
+instead of 8.5 us for 1400 bytes. GCC and Clang build the vector loop
+from the same intrinsics. Other targets keep the loop.
 
 --- a/lib/sansio/ws/server-ws.c
 +++ b/lib/sansio/ws/server-ws.c
-@@ -938,6 +938,53 @@
+@@ -938,6 +938,58 @@ handshake_0405(struct lws_context *context, struct lws *wsi)
  
  
  
 +#if defined(__riscv_xtheadvector)
++#define LWS_UNMASK_C906 1
 +/*
 + * NanoKVM OS: the payload of a masked WebSocket frame, unmasked in place on the C906. mask[0..3] is the key already
 + * rotated to the payload's first byte. Below 8 bytes bytewise; then 64-bit words (misaligned scalar access is fast on
 + * this core, a platform contract); from 25 bytes XTheadVector byte loads, XOR and stores, up to 128 bytes per
 + * instruction group. Every group but the last is 128 bytes, so the key's phase stays the same; the last one takes the
 + * rest, whatever its length.
++ *
++ * The key is splatted at e64 once and every group is processed at e8. GCC and nanokvm-llvm compile these intrinsics to
++ * the same loop. (A plain C loop left to Clang's vectorizer is slower: it leaves the words after the last full group
++ * scalar.)
 + */
 +#include <riscv_vector.h>
 +
@@ -62,17 +68,17 @@ Other targets keep the loop.
  /*
   * Once we reach LWS_RXPS_WS_FRAME_PAYLOAD, we know how much
   * to expect in that state and can deal with it in bulk more efficiently.
-@@ -993,6 +1040,9 @@
+@@ -993,6 +1045,9 @@ lws_ws_frame_rest_is_payload(struct lws *wsi, uint8_t **buf, size_t len)
  		for (n = 0; n < 4; n++)
  			mask[n] = wsi->ws->mask[(wsi->ws->mask_idx + n) & 3];
  
-+#if defined(__riscv_xtheadvector)
++#if defined(LWS_UNMASK_C906)
 +		lws_ws_unmask_c906(buffer, avail, mask);
 +#else
  		/* deal with 4-byte chunks using unwrapped loop */
  		n = (int)(avail >> 2);
  		while (n--) {
-@@ -1010,6 +1060,7 @@
+@@ -1010,6 +1091,7 @@ lws_ws_frame_rest_is_payload(struct lws *wsi, uint8_t **buf, size_t len)
  			*(buffer) = *(buffer) ^ mask[n];
  			buffer++;
  		}

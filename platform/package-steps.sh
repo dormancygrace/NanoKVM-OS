@@ -330,22 +330,15 @@ packages() (
     register_qemu
     signing_key
     alpine_tree "$b"
-    if [ -f "$out/.llvm-build" ]; then
-        # abuild -d packages precompiled payloads without installing GCC.
-        in_chroot "$b" /sbin/apk --no-cache add abuild coreutils musl-utils tar gzip xz zstd bash file binutils openssl libcurl libblkid
-        if grep -Eq '^P:(gcc|g\+\+|alpine-sdk)$' "$b/lib/apk/db/installed"; then
-            echo "Unexpected compiler in LLVM package builder" >&2
-            exit 1
-        fi
-    else
-        in_chroot "$b" /sbin/apk --no-cache add alpine-sdk coreutils musl-utils
+    # abuild -d packages precompiled payloads without installing GCC.
+    in_chroot "$b" /sbin/apk --no-cache add abuild coreutils musl-utils tar gzip xz zstd bash file binutils openssl libcurl libblkid
+    if grep -Eq '^P:(gcc|g\+\+|alpine-sdk)$' "$b/lib/apk/db/installed"; then
+        echo "Unexpected compiler in the package builder" >&2
+        exit 1
     fi
     mkdir -p "$b/build/src/scripts" "$b/build/src/firmware/alpine" "$b/root/.abuild"
     cp "$repo/scripts/build-alpine-packages.sh" "$repo/scripts/check-ec-key.sh" "$b/build/src/scripts/"
     cp -r "$repo/firmware/alpine/packages" "$repo/firmware/alpine/release.env" "$b/build/src/firmware/alpine/"
-    if [ -f "$out/.llvm-build" ]; then
-        sed -i 's/ libgcc libstdc++//' "$b"/build/src/firmware/alpine/packages/{nanokvm,nanokvm-release}/APKBUILD
-    fi
     cp -a "$out/payloads" "$b/build/payloads"
     # A test image trusts the test keys too; nanokvm-keys owns them there.
     if [ -n "$devkey" ]; then
@@ -524,24 +517,44 @@ stock_installer() {
         --output "$rel/stock-installer" --version "$version"
 }
 
+# The corresponding source of the LLVM build: the GPL inputs that
+# soc/sg2002/llvm/build uses, from the downloads of the boardbuild directory.
+# musl (MIT), and compiler-rt, libc++ and libunwind (Apache-2.0 with the LLVM
+# exception) need no source offer; the pinned upstream archives of them stay
+# with their publishers, as do the other permissively licensed inputs.
 source_archive() {
-    local name=NanoKVM-OS-$version-source stage pkg url
+    local name=NanoKVM-OS-$version-source stage pkg url file sum f2fs=f2fs-tools-1.16.0.tar.gz
     [ -z "$(git -C "$repo" status --porcelain)" ] || { echo 'Commit local changes first' >&2; exit 2; }
+    [ -d "$bo/nanokvm-licenses" ] || { echo "source: $bo/nanokvm-licenses is missing; run soc/sg2002/llvm/build first" >&2; exit 2; }
     stage=$(mktemp -d "$out/.source.XXXXXX")
-    mkdir -p "$stage/$name/upstream/buildroot-packages" "$stage/$name/NanoKVM-OS"
-    # The GPL-licensed inputs of the image. The other pinned inputs are
-    # fetched from their upstream by build.sh and are not redistributed here.
-    for pkg in buildroot linux u-boot osdrv aic8800 sipeed-sdk opensbi busybox exfatprogs; do
+    mkdir -p "$stage/$name/upstream/buildroot-packages/f2fs-tools" "$stage/$name/NanoKVM-OS"
+    # Linux, U-Boot, BusyBox (initramfs and devmem), exfatprogs, Buildroot (the f2fs-tools
+    # patches of the initramfs and host tools), and the Git inputs: osdrv, AIC8800, the
+    # Sipeed SDK paths (FSBL) and upstream OpenSBI. All are checked against their pins.
+    for pkg in linux u-boot osdrv aic8800 sipeed-sdk opensbi busybox exfatprogs buildroot; do
         url=$(lock "$pkg" | awk '{ print $2 }')
-        if [[ $url == *.git ]]; then cp "$dl/$pkg.tar" "$stage/$name/upstream/"
-        else cp "$dl/${url##*/}" "$stage/$name/upstream/"; fi
+        if [[ $url == *.git ]]; then
+            check_git_archive "$pkg"
+            cp "$dl/$pkg.tar" "$stage/$name/upstream/"
+        else
+            file=$dl/${url##*/}
+            sum=$(lock "$pkg" | awk '{ print $3 }')
+            echo "$sum  $file" | sha256sum -c --quiet
+            cp "$file" "$stage/$name/upstream/"
+        fi
     done
-    # GPL userland of the initramfs, as downloaded and checked by Buildroot.
-    for pkg in busybox f2fs-tools; do
-        cp -r "$dl/buildroot/$pkg" "$stage/$name/upstream/buildroot-packages/"
-    done
-    cp -r "$img/licenses" "$stage/$name/licenses"
-    # This repository: the application (GPL-3.0) and every build recipe.
+    # f2fs-tools of the initramfs and of the host tools: the archive soc/sg2002/llvm/f2fs pins.
+    sum=$(awk -v f="buildroot/f2fs-tools/$f2fs" '$2 == f { print $1 }' "$repo/soc/sg2002/llvm/f2fs")
+    [ -n "$sum" ] || { echo "source: no pin for $f2fs in soc/sg2002/llvm/f2fs" >&2; exit 1; }
+    # Manual bootstrap can keep this archive outside the platform downloads.
+    file=${NK_DOWNLOADS:-$dl}/buildroot/f2fs-tools/$f2fs
+    echo "$sum  $file" | sha256sum -c --quiet
+    cp "$file" "$stage/$name/upstream/buildroot-packages/f2fs-tools/"
+    # The license texts the build collected for the image.
+    mkdir -p "$stage/$name/licenses"
+    cp -r "$bo/nanokvm-licenses" "$stage/$name/licenses/initramfs"
+    [ ! -d "$img/fip-licenses" ] || cp -r "$img/fip-licenses" "$stage/$name/licenses/fip"
+    # This repository: the application (GPL-3.0), the patches and every build recipe.
     git -C "$repo" archive HEAD | tar -x -C "$stage/$name/NanoKVM-OS"
     git -C "$repo" rev-parse HEAD > "$stage/$name/SOURCE-COMMIT"
     cp "$here/README.md" "$stage/$name/README.md"

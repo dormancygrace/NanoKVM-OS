@@ -1,0 +1,2736 @@
+From: Zuckerberg <zuckerberg@neet.dev>
+Subject: [PATCH] clk: axera: add the AX630C clock and reset controller
+
+
+The new files are taken unchanged from open-nanokvm-pro
+(https://github.com/GoogleBot42/open-nanokvm-pro, commit 6de5a562c048),
+where they are GPL-2.0; the Kconfig and Makefile hooks follow its kernel
+package.
+
+diff --git a/drivers/clk/Kconfig b/drivers/clk/Kconfig
+index f9592fd9e..15a3246f9 100644
+--- a/drivers/clk/Kconfig
++++ b/drivers/clk/Kconfig
+@@ -508,6 +508,7 @@ config COMMON_CLK_RPMI
+ source "drivers/clk/actions/Kconfig"
+ source "drivers/clk/analogbits/Kconfig"
+ source "drivers/clk/aspeed/Kconfig"
++source "drivers/clk/axera/Kconfig"
+ source "drivers/clk/bcm/Kconfig"
+ source "drivers/clk/cix/Kconfig"
+ source "drivers/clk/eswin/Kconfig"
+diff --git a/drivers/clk/Makefile b/drivers/clk/Makefile
+index b18af485d..a2cc6055a 100644
+--- a/drivers/clk/Makefile
++++ b/drivers/clk/Makefile
+@@ -126,6 +126,7 @@ obj-$(CONFIG_COMMON_CLK_XGENE)		+= clk-xgene.o
+ obj-y					+= actions/
+ obj-y					+= analogbits/
+ obj-y					+= aspeed/
++obj-y					+= axera/
+ obj-$(CONFIG_COMMON_CLK_AT91)		+= at91/
+ obj-$(CONFIG_ARCH_ARTPEC)		+= axis/
+ obj-$(CONFIG_ARC_PLAT_AXS10X)		+= axs10x/
+diff --git a/drivers/clk/axera/Kconfig b/drivers/clk/axera/Kconfig
+new file mode 100644
+index 000000000..302573291
+--- /dev/null
++++ b/drivers/clk/axera/Kconfig
+@@ -0,0 +1,19 @@
++# SPDX-License-Identifier: GPL-2.0
++
++config COMMON_CLK_AX630C
++	bool "Axera AX630C (AX620E) clock controllers"
++	depends on ARM64 || COMPILE_TEST
++	select MFD_SYSCON
++	select RESET_CONTROLLER
++	help
++	  Support for the clock controllers on the Axera AX630C and the rest of
++	  the AX620E family. The clock tree is split across nine syscon windows
++	  (cpu, common, dispc, flash, mm, periph, vpu and the CPU PLL); one
++	  driver serves them all.
++
++	  The same windows hold the SoC's reset lines, in the words next to the
++	  clock gates, so the same nodes provide those as well.
++
++	  Say Y if you are building a kernel for an AX620E-family SoC. There is
++	  no module option: the controllers must be up before the peripherals
++	  that depend on them, which includes storage and serial.
+diff --git a/drivers/clk/axera/Makefile b/drivers/clk/axera/Makefile
+new file mode 100644
+index 000000000..b0d22bf2c
+--- /dev/null
++++ b/drivers/clk/axera/Makefile
+@@ -0,0 +1,3 @@
++# SPDX-License-Identifier: GPL-2.0
++
++obj-$(CONFIG_COMMON_CLK_AX630C)	+= clk-ax630c.o clk-ax630c-tables.o reset-ax630c.o
+diff --git a/drivers/clk/axera/clk-ax630c-tables.c b/drivers/clk/axera/clk-ax630c-tables.c
+new file mode 100644
+index 000000000..3ee1973cf
+--- /dev/null
++++ b/drivers/clk/axera/clk-ax630c-tables.c
+@@ -0,0 +1,1126 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * Axera AX630C (AX620E family) clock controller -- per-controller tables.
++ *
++ * Transcribed row for row from docs/reference/mainline/clk-model-20260906.md,
++ * a behavioural specification derived from the vendor GPL sources and
++ * reconciled clock by clock against a running device. Issue #80. Section
++ * numbers in the comments below refer to that document.
++ *
++ * 287 clocks over eight controllers: 1 PLL, 9 fixed-rate, 80 fixed-factor,
++ * 56 muxes, 23 dividers, 118 gates. Per controller: common 135, mm 40, flash
++ * 33, periph 46, dispc 14, cpu 11, vpu 7, pllc 1. Counted out of the compiled
++ * tables in vmlinux, not re-read from the source that generated them; a
++ * clk_summary on a running kernel should therefore list 288 names -- these
++ * plus the unrelated DT fixed-clock.
++ *
++ * 246 of those are the set the vendor CCF driver registers. The other 41 are
++ * ids it declares and leaves unregistered because its own drivers programmed
++ * those windows by hand: thirteen for eMMC/SD/SDIO (#76), six for the two
++ * watchdogs (#75), fourteen for I2C and GPIO (#81), three for USB (#82) and
++ * five for SPI2 and PWM0 (#84).
++ * Anything that calls clk_get() on a block the vendor drove by hand needs the
++ * same treatment.
++ *
++ * Two deliberate departures from the vendor table, both argued in section 6 of
++ * the specification:
++ *
++ *  - CLK_IGNORE_UNUSED is dropped everywhere. The vendor sets it on 62 of the
++ *    86 gates and on every mux and divider, which is a workaround for having
++ *    no consumer bindings rather than a description of the hardware. Nothing
++ *    on this SoC is marked CLK_IS_CRITICAL either, in the vendor table or
++ *    here; a clock that genuinely must keep running should be marked as such
++ *    once it is identified, not blanket-exempted from clk_disable_unused().
++ *
++ *  - The parent arrays the vendor duplicates (TOP6 twelve times, VPU6 three,
++ *    MCLK13 six) are defined once and shared. The members were byte-identical
++ *    in every copy.
++ *
++ * CLK_SET_RATE_PARENT is carried through exactly as specified: every mux,
++ * divider and gate has it (it is baked into AX630C_MUX_C / AX630C_DIV_C), and
++ * no fixed-rate or fixed-factor clock has it except the six cpupll_* taps.
++ *
++ * Copyright (c) 2026 the open-nanokvm-pro contributors.
++ */
++
++#include <dt-bindings/clock/ax630c-clock.h>
++#include <dt-bindings/reset/ax630c-reset.h>
++
++#include "clk-ax630c.h"
++
++/* --- reset lines (reset-model 6, driver in reset-ax630c.c) -------------- */
++
++/*
++ * 150 lines over seven controllers: 144 that the vendor device tree binds to a
++ * consumer somewhere (cpu 4, comm 5, vpu 3, mm 23, dispc 10, periph 82, flash
++ * 17) plus the four periph SW_RST3 lines the watchdog needs and the two flash
++ * SW_RST0 lines USB needs -- six lines no vendor DT node names, because the
++ * vendor watchdog and dwc3 drivers poke those words themselves.
++ *
++ * Each entry is (value-word offset, bit). Everything else the vendor's three,
++ * four and ten-cell specifiers carried is derivable or is software policy --
++ * see clk-ax630c.h. The array index IS the DT cell, so these tables are dense
++ * and must stay in ID order.
++ */
++static const struct ax630c_reset_line ax630c_cpu_reset_lines[] = {
++	[AX630C_RST_CPU_EMMC_CARD] = { 0x10, 11 },
++	[AX630C_RST_CPU_EMMC] = { 0x10, 12 },
++	[AX630C_RST_CPU_SPI4_PRST] = { 0x10, 17 },
++	[AX630C_RST_CPU_SPI4] = { 0x10, 18 },
++};
++
++static const struct ax630c_reset_desc ax630c_cpu_resets = {
++	.lines = ax630c_cpu_reset_lines,
++	.num_lines = ARRAY_SIZE(ax630c_cpu_reset_lines),
++};
++
++static const struct ax630c_reset_line ax630c_comm_reset_lines[] = {
++	[AX630C_RST_COMM_AUDIO_CODEC_PRST] = { 0x54, 0 },
++	[AX630C_RST_COMM_BT_DPI0_CM_DPU_1X] = { 0x54, 26 },
++	[AX630C_RST_COMM_BT_DPI0_CM_DPU_NX] = { 0x54, 27 },
++	[AX630C_RST_COMM_BT_DPI1_CM_DPU_1X] = { 0x54, 28 },
++	[AX630C_RST_COMM_BT_DPI1_CM_DPU_NX] = { 0x54, 29 },
++	/* #83: the CSI-2 receiver's TLB reset. Same word, bit 7. */
++	[AX630C_RST_COMM_DPHYRX_TLB] = { 0x54, 7 },
++};
++
++static const struct ax630c_reset_desc ax630c_comm_resets = {
++	.lines = ax630c_comm_reset_lines,
++	.num_lines = ARRAY_SIZE(ax630c_comm_reset_lines),
++};
++
++static const struct ax630c_reset_line ax630c_vpu_reset_lines[] = {
++	[AX630C_RST_VPU_JENC] = { 0x0C, 4 },
++	[AX630C_RST_VPU_VDEC] = { 0x0C, 6 },
++	[AX630C_RST_VPU_VENC] = { 0x0C, 7 },
++};
++
++static const struct ax630c_reset_desc ax630c_vpu_resets = {
++	.lines = ax630c_vpu_reset_lines,
++	.num_lines = ARRAY_SIZE(ax630c_vpu_reset_lines),
++};
++
++static const struct ax630c_reset_line ax630c_mm_reset_lines[] = {
++	[AX630C_RST_MM_VPP_RST8] = { 0x10, 4 },
++	[AX630C_RST_MM_VPP_RST9] = { 0x10, 5 },
++	[AX630C_RST_MM_VO1_MM_DPU_OUT] = { 0x10, 7 },
++	[AX630C_RST_MM_VO1_MM_DPU_PRST] = { 0x10, 8 },
++	[AX630C_RST_MM_VO1_MM_DPU] = { 0x10, 9 },
++	[AX630C_RST_MM_VO0_MM_DPU_OUT] = { 0x10, 10 },
++	[AX630C_RST_MM_VO0_MM_DPU_PRST] = { 0x10, 11 },
++	[AX630C_RST_MM_VO0_MM_DPU] = { 0x10, 12 },
++	[AX630C_RST_MM_GDC_RST0] = { 0x10, 13 },
++	[AX630C_RST_MM_GDC_RST1] = { 0x10, 14 },
++	[AX630C_RST_MM_GDC_RST2] = { 0x10, 15 },
++	[AX630C_RST_MM_IVE_PRST] = { 0x10, 16 },
++	[AX630C_RST_MM_IVE] = { 0x10, 17 },
++	[AX630C_RST_MM_TDP_RST0] = { 0x10, 19 },
++	[AX630C_RST_MM_TDP_RST1] = { 0x10, 20 },
++	[AX630C_RST_MM_VPP_RST0] = { 0x10, 21 },
++	[AX630C_RST_MM_VPP_RST1] = { 0x10, 22 },
++	[AX630C_RST_MM_VPP_RST2] = { 0x10, 23 },
++	[AX630C_RST_MM_VPP_RST3] = { 0x10, 24 },
++	[AX630C_RST_MM_VPP_RST4] = { 0x10, 25 },
++	[AX630C_RST_MM_VPP_RST5] = { 0x10, 26 },
++	[AX630C_RST_MM_VPP_RST6] = { 0x10, 27 },
++	[AX630C_RST_MM_VPP_RST7] = { 0x10, 28 },
++};
++
++static const struct ax630c_reset_desc ax630c_mm_resets = {
++	.lines = ax630c_mm_reset_lines,
++	.num_lines = ARRAY_SIZE(ax630c_mm_reset_lines),
++};
++
++static const struct ax630c_reset_line ax630c_dispc_reset_lines[] = {
++	[AX630C_RST_DISPC_DSI_DISPC_DPHY2DSI] = { 0x0C, 3 },
++	[AX630C_RST_DISPC_LVDSTX_DPHYTX_PLL_DIV7] = { 0x0C, 4 },
++	[AX630C_RST_DISPC_LVDSTX_DPHYTX_PLL] = { 0x0C, 5 },
++	[AX630C_RST_DISPC_DSI_DISPC_DPHYTX] = { 0x0C, 6 },
++	[AX630C_RST_DISPC_DSI_DISPC_DSI_RX_ESC] = { 0x0C, 7 },
++	[AX630C_RST_DISPC_DSI_DISPC_SYS] = { 0x0C, 8 },
++	[AX630C_RST_DISPC_DSI_DISPC_TXESC] = { 0x0C, 9 },
++	[AX630C_RST_DISPC_DSI_DISPC_TXPIX] = { 0x0C, 10 },
++	[AX630C_RST_DISPC_DSI_DISPC_DSI_PRST] = { 0x0C, 12 },
++	[AX630C_RST_DISPC_LVDSTX_LVDS_P] = { 0x0C, 13 },
++};
++
++static const struct ax630c_reset_desc ax630c_dispc_resets = {
++	.lines = ax630c_dispc_reset_lines,
++	.num_lines = ARRAY_SIZE(ax630c_dispc_reset_lines),
++};
++
++static const struct ax630c_reset_line ax630c_periph_reset_lines[] = {
++	[AX630C_RST_PERIPH_AUDIO_CODEC] = { 0x18, 0 },
++	[AX630C_RST_PERIPH_DMA_PER_DMAPER_ARST] = { 0x18, 1 },
++	[AX630C_RST_PERIPH_DMA_PER_DMAPER_PRST] = { 0x18, 2 },
++	[AX630C_RST_PERIPH_PUB_CE_MAIN_SW] = { 0x18, 4 },
++	[AX630C_RST_PERIPH_PUB_CE_CNT_SW] = { 0x18, 5 },
++	[AX630C_RST_PERIPH_PUB_CE_SOFT_SW] = { 0x18, 6 },
++	[AX630C_RST_PERIPH_PUB_CE_SW] = { 0x18, 7 },
++	[AX630C_RST_PERIPH_PUB_CE_SW_PRST] = { 0x18, 8 },
++	[AX630C_RST_PERIPH_DMAC] = { 0x18, 9 },
++	[AX630C_RST_PERIPH_AX_GPIO0_GPIO_PRST] = { 0x18, 10 },
++	[AX630C_RST_PERIPH_AX_GPIO0_GPIO] = { 0x18, 11 },
++	[AX630C_RST_PERIPH_AX_GPIO1_GPIO_PRST] = { 0x18, 12 },
++	[AX630C_RST_PERIPH_AX_GPIO1_GPIO] = { 0x18, 13 },
++	[AX630C_RST_PERIPH_AX_GPIO2_GPIO_PRST] = { 0x18, 14 },
++	[AX630C_RST_PERIPH_AX_GPIO2_GPIO] = { 0x18, 15 },
++	[AX630C_RST_PERIPH_AX_GPIO3_GPIO_PRST] = { 0x18, 16 },
++	[AX630C_RST_PERIPH_AX_GPIO3_GPIO] = { 0x18, 17 },
++	[AX630C_RST_PERIPH_I2C0_PRST] = { 0x18, 18 },
++	[AX630C_RST_PERIPH_I2C0] = { 0x18, 19 },
++	[AX630C_RST_PERIPH_I2C1_PRST] = { 0x18, 20 },
++	[AX630C_RST_PERIPH_I2C1] = { 0x18, 21 },
++	[AX630C_RST_PERIPH_I2C2_PRST] = { 0x18, 22 },
++	[AX630C_RST_PERIPH_I2C2] = { 0x18, 23 },
++	[AX630C_RST_PERIPH_I2C3_PRST] = { 0x18, 24 },
++	[AX630C_RST_PERIPH_I2C3] = { 0x18, 25 },
++	[AX630C_RST_PERIPH_I2C4_PRST] = { 0x18, 26 },
++	[AX630C_RST_PERIPH_I2C4] = { 0x18, 27 },
++	[AX630C_RST_PERIPH_I2C5_PRST] = { 0x18, 28 },
++	[AX630C_RST_PERIPH_I2C5] = { 0x18, 29 },
++	[AX630C_RST_PERIPH_I2C6_PRST] = { 0x18, 30 },
++	[AX630C_RST_PERIPH_I2C6] = { 0x18, 31 },
++	[AX630C_RST_PERIPH_I2C7_PRST] = { 0x1C, 0 },
++	[AX630C_RST_PERIPH_I2C7] = { 0x1C, 1 },
++	[AX630C_RST_PERIPH_I2C_SLV0_PRST] = { 0x1C, 2 },
++	[AX630C_RST_PERIPH_I2C_SLV0] = { 0x1C, 3 },
++	[AX630C_RST_PERIPH_I2C_SLV1_PRST] = { 0x1C, 4 },
++	[AX630C_RST_PERIPH_I2C_SLV1] = { 0x1C, 5 },
++	[AX630C_RST_PERIPH_I2S_MST0_PRST] = { 0x1C, 6 },
++	[AX630C_RST_PERIPH_I2S_MST0] = { 0x1C, 7 },
++	[AX630C_RST_PERIPH_I2S_SLV0_PRST] = { 0x1C, 8 },
++	[AX630C_RST_PERIPH_I2S_SLV0] = { 0x1C, 9 },
++	[AX630C_RST_PERIPH_I2S_TDM_MST0_PRST] = { 0x1C, 10 },
++	[AX630C_RST_PERIPH_I2S_TDM_MST0] = { 0x1C, 11 },
++	[AX630C_RST_PERIPH_I2S_TDM_SLV0_PRST] = { 0x1C, 12 },
++	[AX630C_RST_PERIPH_I2S_TDM_SLV0] = { 0x1C, 13 },
++	[AX630C_RST_PERIPH_PWM0_PWM_CH0] = { 0x1C, 15 },
++	[AX630C_RST_PERIPH_PWM0_PWM_CH1] = { 0x1C, 16 },
++	[AX630C_RST_PERIPH_PWM0_PWM_CH2] = { 0x1C, 17 },
++	[AX630C_RST_PERIPH_PWM0_PWM_CH3] = { 0x1C, 18 },
++	[AX630C_RST_PERIPH_PWM0_PWM] = { 0x1C, 19 },
++	[AX630C_RST_PERIPH_PWM1_PWM_CH0] = { 0x1C, 20 },
++	[AX630C_RST_PERIPH_PWM1_PWM_CH1] = { 0x1C, 21 },
++	[AX630C_RST_PERIPH_PWM1_PWM_CH2] = { 0x1C, 22 },
++	[AX630C_RST_PERIPH_PWM1_PWM_CH3] = { 0x1C, 23 },
++	[AX630C_RST_PERIPH_PWM1_PWM] = { 0x1C, 24 },
++	[AX630C_RST_PERIPH_PWM2_PWM_CH0] = { 0x1C, 25 },
++	[AX630C_RST_PERIPH_PWM2_PWM_CH1] = { 0x1C, 26 },
++	[AX630C_RST_PERIPH_PWM2_PWM_CH2] = { 0x1C, 27 },
++	[AX630C_RST_PERIPH_PWM2_PWM_CH3] = { 0x1C, 28 },
++	[AX630C_RST_PERIPH_PWM2_PWM] = { 0x1C, 29 },
++	[AX630C_RST_PERIPH_SPI0_PRST] = { 0x1C, 30 },
++	[AX630C_RST_PERIPH_SPI0] = { 0x1C, 31 },
++	[AX630C_RST_PERIPH_SPI1_PRST] = { 0x20, 0 },
++	[AX630C_RST_PERIPH_SPI1] = { 0x20, 1 },
++	[AX630C_RST_PERIPH_SPI2_PRST] = { 0x20, 2 },
++	[AX630C_RST_PERIPH_SPI2] = { 0x20, 3 },
++	[AX630C_RST_PERIPH_AX_HRTIMER_PRESET] = { 0x20, 4 },
++	[AX630C_RST_PERIPH_AX_HRTIMER] = { 0x20, 5 },
++	[AX630C_RST_PERIPH_APB_TIMER1_PRESET] = { 0x20, 6 },
++	[AX630C_RST_PERIPH_APB_TIMER1] = { 0x20, 7 },
++	[AX630C_RST_PERIPH_AX_UART0_PRESET] = { 0x20, 20 },
++	[AX630C_RST_PERIPH_AX_UART0] = { 0x20, 21 },
++	[AX630C_RST_PERIPH_AX_UART1_PRESET] = { 0x20, 22 },
++	[AX630C_RST_PERIPH_AX_UART1] = { 0x20, 23 },
++	[AX630C_RST_PERIPH_AX_UART2_PRESET] = { 0x20, 24 },
++	[AX630C_RST_PERIPH_AX_UART2] = { 0x20, 25 },
++	[AX630C_RST_PERIPH_AX_UART3_PRESET] = { 0x20, 26 },
++	[AX630C_RST_PERIPH_AX_UART3] = { 0x20, 27 },
++	[AX630C_RST_PERIPH_AX_UART4_PRESET] = { 0x20, 28 },
++	[AX630C_RST_PERIPH_AX_UART4] = { 0x20, 29 },
++	[AX630C_RST_PERIPH_AX_UART5_PRESET] = { 0x20, 30 },
++	[AX630C_RST_PERIPH_AX_UART5] = { 0x20, 31 },
++	[AX630C_RST_PERIPH_WDT0_PRST] = { 0x24, 0 },
++	[AX630C_RST_PERIPH_WDT0_ARST] = { 0x24, 1 },
++	[AX630C_RST_PERIPH_WDT2_PRST] = { 0x24, 2 },
++	[AX630C_RST_PERIPH_WDT2_ARST] = { 0x24, 3 },
++};
++
++static const struct ax630c_reset_desc ax630c_periph_resets = {
++	.lines = ax630c_periph_reset_lines,
++	.num_lines = ARRAY_SIZE(ax630c_periph_reset_lines),
++};
++
++static const struct ax630c_reset_line ax630c_flash_reset_lines[] = {
++	[AX630C_RST_FLASH_DMA_ARST] = { 0x14, 2 },
++	[AX630C_RST_FLASH_DMA_PRST] = { 0x14, 3 },
++	[AX630C_RST_FLASH_ETH0_EMAC] = { 0x14, 8 },
++	[AX630C_RST_FLASH_ETH0_EPHY] = { 0x14, 9 },
++	[AX630C_RST_FLASH_GZIPD] = { 0x14, 10 },
++	[AX630C_RST_FLASH_GZIPD_CORE] = { 0x14, 11 },
++	[AX630C_RST_FLASH_SD_CARDRST] = { 0x14, 15 },
++	[AX630C_RST_FLASH_SD_ARST] = { 0x14, 16 },
++	[AX630C_RST_FLASH_SD_PRST] = { 0x14, 17 },
++	[AX630C_RST_FLASH_SDIO_CARDRST] = { 0x14, 18 },
++	[AX630C_RST_FLASH_SDIO_ARST] = { 0x14, 19 },
++	[AX630C_RST_FLASH_SDIO_PRST] = { 0x14, 20 },
++	[AX630C_RST_FLASH_SPI_SLV_HRST] = { 0x14, 21 },
++	[AX630C_RST_FLASH_SPI_SLV] = { 0x14, 22 },
++	[AX630C_RST_FLASH_BT_DPI0_FLASH_DPU_1X] = { 0x14, 26 },
++	[AX630C_RST_FLASH_BT_DPI0_FLASH_DPU_NX] = { 0x14, 27 },
++	[AX630C_RST_FLASH_ETH0_EPHY_SHUTDOWN] = { 0x20, 0 },
++	/*
++	 * #82. The vendor dwc3 glue writes BIT(24) and BIT(25) of the SW_RST0
++	 * value word (0x14) through this window's +0x4000/+0x8000 set/clear
++	 * aliases, set-then-clear at probe -- so assert is the set, which is
++	 * what this controller already does for every other line here.
++	 */
++	[AX630C_RST_FLASH_USB2_PHY] = { 0x14, 24 },
++	[AX630C_RST_FLASH_USB2_VCC] = { 0x14, 25 },
++};
++
++static const struct ax630c_reset_desc ax630c_flash_resets = {
++	.lines = ax630c_flash_reset_lines,
++	.num_lines = ARRAY_SIZE(ax630c_flash_reset_lines),
++};
++
++
++/* --- shared parent tables (spec 2.9) ------------------------------------ */
++
++static const char * const ax630c_top6_parents[] = {
++	"cpll_24m", "cpll_208m", "cpll_312m", "cpll_416m", "epll_500m",
++	"npll_533m",
++};
++
++static const char * const ax630c_vpu6_parents[] = {
++	"cpll_208m", "cpll_312m", "epll_375m", "cpll_416m", "epll_500m",
++	"npll_533m",
++};
++
++static const char * const ax630c_vo0_parents[] = {
++	"vpll0_108m", "vpll0_118p8m", "vpll0_198m", "vpll0_297m",
++};
++
++static const char * const ax630c_vo1_parents[] = {
++	"vpll1_108m", "vpll1_118p8m", "vpll1_198m", "vpll1_297m",
++};
++
++/*
++ * Index 1 is named cpll_19p2m in the vendor tree but is really a /5 of
++ * cpll_249p6m, i.e. 49.92 MHz -- see the AX630C_CPLL_19P2M row below.
++ */
++static const char * const ax630c_mclk13_parents[] = {
++	"cpll_12m", "cpll_49p92m", "hpll_20p48m", "cpll_24m", "hpll_24p576m",
++	"epll_25m", "cpll_26m", "vpll0_27m", "vpll1_27m", "epll_50m",
++	"vpll0_74p25m", "vpll1_74p25m", "epll_125m",
++};
++
++/* --- pllc_clk, 0x0221_0000 (spec 2.1, 3) -------------------------------- */
++
++static const struct ax630c_clk ax630c_pllc_clks[] = {
++	/*
++	 * The only runtime-programmable PLL, and the driver keeps it
++	 * read-only. The vendor pins its CCF rate range to [1.5 GHz, 1.5 GHz],
++	 * which is the AX631 ceiling and wrong for this part -- the AX630C
++	 * boots at and tops out at 1.2 GHz (spec 3.2, 4/#4). No range is set
++	 * here because no rate is ever set.
++	 */
++	AX630C_PLL_C(AX630C_PLL_CPUPLL, "cpupll", "cpll_12m"),
++};
++
++const struct ax630c_clk_desc ax630c_pllc_desc = {
++	.clks = ax630c_pllc_clks,
++	.num_clks = ARRAY_SIZE(ax630c_pllc_clks),
++	.max_id = AX630C_PLL_CPUPLL,
++	/* V, spec 1.3 */
++	.alias = { .has_alias = true, .set_stride = 0x4, .clr_stride = 0x8 },
++};
++
++/* --- cpu_clk, 0x0190_0000 (spec 2.3) ------------------------------------ */
++
++static const char * const ax630c_clk_h_ssi_sel_parents[] = {
++	"cpll_24m", "epll_125m", "cpll_208m", "cpll_312m", "npll_400m",
++	"cpll_416m",
++};
++
++/* The clock cpufreq-dt drives; four of its five OPPs are pure reparents. */
++static const char * const ax630c_clk_cpu_sel_parents[] = {
++	"cpll_24m", "cpll_208m", "epll_500m", "npll_800m", "cpupll_1200m",
++};
++
++static const char * const ax630c_clk_bus_flash_sel_parents[] = {
++	"cpll_24m", "epll_125m", "cpll_208m", "cpll_312m",
++};
++
++/*
++ * eMMC card-clock mux, 0x00[6:5] (V). No vendor *source* names values 0-2 --
++ * the vendor CCF skips this clock entirely and every writer hardcodes 3 -- but
++ * the SDK's own "AX SDK 使用说明" manual documents the field in full
++ * (section 12.3, "clk_emmc_card mux select"), and the same document's
++ * clk_bus_flash table matches ax630c_clk_bus_flash_sel_parents[] below entry
++ * for entry, which is what makes it trustworthy here. Hardware reads 3
++ * (0x01900000 = 0x00000073, measured 2026-09-06).
++ *
++ * The SD and SDIO card muxes are NOT registered: that manual covers eMMC only,
++ * and no artifact names their values 0-2. Their dividers parent straight onto
++ * npll_400m instead -- see the flash table.
++ */
++static const char * const ax630c_clk_emmc_card_sel_parents[] = {
++	"cpll_24m", "cpll_312m", "epll_375m", "npll_400m",
++};
++
++static const struct ax630c_clk ax630c_cpu_clks[] = {
++	AX630C_MUX_C(AX630C_CLK_H_SSI_SEL, "clk_h_ssi_sel", ax630c_clk_h_ssi_sel_parents, 0x00, 7, 3),
++	AX630C_MUX_C(AX630C_CLK_CPU_SEL, "clk_cpu_sel", ax630c_clk_cpu_sel_parents, 0x00, 2, 3),
++	AX630C_MUX_C(AX630C_CLK_BUS_FLASH_SEL, "clk_bus_flash_sel", ax630c_clk_bus_flash_sel_parents, 0x00, 0, 2),
++	AX630C_MUX_C(AX630C_CLK_EMMC_CARD_SEL, "clk_emmc_card_sel", ax630c_clk_emmc_card_sel_parents, 0x00, 5, 2),
++
++	AX630C_GATE_C(AX630C_CLK_H_SSI_EB, "clk_h_ssi_eb", "clk_h_ssi_divn", 0x04, 3, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_CPU_24M_EB, "clk_cpu_24m_eb", "cpll_24m", 0x04, 1, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_CS_APB_EB, "clk_cs_apb_eb", "cpll_24m", 0x08, 3, CLK_SET_RATE_PARENT),
++
++	/* eMMC (#76). The card clock is what the mmc node names. */
++	AX630C_GATE_C(AX630C_CLK_EMMC_CARD_EB, "clk_emmc_card_eb", "clk_emmc_card_divn", 0x04, 2, CLK_SET_RATE_PARENT),
++	/*
++	 * The controller's own bus gate. It cannot be named in DT -- the
++	 * cdns,sd4hc binding allows exactly one clock and that slot is the card
++	 * clock -- so it must be CLK_IS_CRITICAL or clk_disable_unused() turns
++	 * the boot device off at late_initcall. NULL parent: the source is
++	 * genuinely unknown, and nothing reads this clock's rate.
++	 */
++	AX630C_GATE_C(AX630C_CLK_EMMC_EB, "clk_emmc_eb", NULL, 0x08, 4, CLK_IS_CRITICAL),
++
++	AX630C_DIV_C(AX630C_CLK_H_SSI_DIVN, "clk_h_ssi_divn", "clk_h_ssi_sel", 0x0c, 7, 4, 11),
++	/* Reads 1 -> divide by 2 -> 400/2 = 200 MHz, matching CAPS[15:8] (V). */
++	AX630C_DIV_C(AX630C_CLK_EMMC_CARD_DIVN, "clk_emmc_card_divn", "clk_emmc_card_sel", 0x0c, 0, 6, 6),
++};
++
++const struct ax630c_clk_desc ax630c_cpu_desc = {
++	.clks = ax630c_cpu_clks,
++	.num_clks = ARRAY_SIZE(ax630c_cpu_clks),
++	.max_id = AX630C_CLK_EMMC_CARD_DIVN,
++	.resets = &ax630c_cpu_resets,
++	/* V, spec 1.3 (sdhci-axera.c) */
++	.alias = { .has_alias = true, .set_stride = 0x1000, .clr_stride = 0x2000 },
++};
++
++/* --- common_clk, 0x0234_0000 (spec 2.2) --------------------------------- */
++
++static const char * const ax630c_clk_vi_sel_parents[] = {
++	"epll_100m", "cpll_208m", "cpll_312m",
++};
++
++/* Five parents in a three-bit field; every value seen on the device is in range. */
++static const char * const ax630c_clk_isp_mm_sel_parents[] = {
++	"epll_100m", "cpll_156m", "epll_250m", "cpll_312m", "cpll_416m",
++};
++
++static const char * const ax630c_clk_dbc_gpio_sel_parents[] = {
++	"rtc_out_32k", "xtal_24m",
++};
++
++static const char * const ax630c_pclk_top_sel_parents[] = {
++	"cpll_24m", "epll_100m", "cpll_156m", "cpll_208m",
++};
++
++static const struct ax630c_clk ax630c_common_clks[] = {
++	/*
++	 * Fixed-rate roots (spec 2.2.1). These rates are asserted by the
++	 * driver, not read back: the bootloader brings every PLL up and Linux
++	 * never programs one. xtal_24m is a leaf here rather than the root of
++	 * the PLLs, which is how the vendor modelled it; rooting the PLLs on a
++	 * real 24 MHz DT crystal is spec 4/#7's recommendation and a DT change,
++	 * not a table change.
++	 */
++	AX630C_FIXED(AX630C_CLK_RTC_OUT_32K, "rtc_out_32k", 32768),
++	AX630C_FIXED(AX630C_REF24M, "xtal_24m", 24000000),
++	AX630C_FIXED(AX630C_CPLL, "cpll", 2496000000UL),
++	AX630C_FIXED(AX630C_HPLL, "hpll", 1228800000UL),
++	AX630C_FIXED(AX630C_NPLL, "npll", 1600000000UL),
++	AX630C_FIXED(AX630C_VPLL0, "vpll0", 1188000000UL),
++	AX630C_FIXED(AX630C_VPLL1, "vpll1", 1188000000UL),
++	AX630C_FIXED(AX630C_EPLL, "epll", 1500000000UL),
++	AX630C_FIXED(AX630C_DPLL, "dpll", 3200000000UL),
++
++	/* Fixed-factor taps (spec 2.2.2). mult is 1 throughout. */
++	AX630C_FACTOR(AX630C_CPLL_2496M, "cpll_2496m", "cpll", 1),
++	AX630C_FACTOR(AX630C_CPLL_1248M, "cpll_1248m", "cpll_2496m", 2),
++	AX630C_FACTOR(AX630C_CPLL_12M, "cpll_12m", "cpll_2496m", 208),
++	AX630C_FACTOR(AX630C_CPLL_624M, "cpll_624m", "cpll_1248m", 2),
++	AX630C_FACTOR(AX630C_CPLL_416M, "cpll_416m", "cpll_1248m", 3),
++	AX630C_FACTOR(AX630C_CPLL_249P6M, "cpll_249p6m", "cpll_1248m", 5),
++	AX630C_FACTOR(AX630C_CPLL_312M, "cpll_312m", "cpll_624m", 2),
++	AX630C_FACTOR(AX630C_CPLL_208M, "cpll_208m", "cpll_624m", 3),
++	/*
++	 * Vendor defect, spec 4/#1: the vendor calls this cpll_19p2m but
++	 * divides cpll_249p6m by 5, giving 49.92 MHz -- 19.2 MHz would need
++	 * /13. The device agrees with the divisor, so the divisor is the
++	 * hardware and the name is the mistake; changing the divisor would
++	 * change what the SoC does. It is index 1 of every MCLK*_sel, so a
++	 * sensor asking for "19.2 MHz" gets 49.92 MHz. Renamed here, ID kept.
++	 */
++	AX630C_FACTOR(AX630C_CPLL_19P2M, "cpll_49p92m", "cpll_249p6m", 5),
++	AX630C_FACTOR(AX630C_CPLL_156M, "cpll_156m", "cpll_312m", 2),
++	AX630C_FACTOR(AX630C_CPLL_24M, "cpll_24m", "cpll_312m", 13),
++	AX630C_FACTOR(AX630C_CPLL_78M, "cpll_78m", "cpll_156m", 2),
++	AX630C_FACTOR(AX630C_CPLL_39M, "cpll_39m", "cpll_78m", 2),
++	AX630C_FACTOR(AX630C_CPLL_26M, "cpll_26m", "cpll_78m", 3),
++	AX630C_FACTOR(AX630C_HPLL_1228P8M, "hpll_1228p8m", "hpll", 1),
++	AX630C_FACTOR(AX630C_HPLL_245P76M, "hpll_245p76m", "hpll_1228p8m", 5),
++	AX630C_FACTOR(AX630C_HPLL_49P152M, "hpll_49p152m", "hpll_245p76m", 5),
++	AX630C_FACTOR(AX630C_HPLL_81P92M, "hpll_81p92m", "hpll_245p76m", 3),
++	AX630C_FACTOR(AX630C_HPLL_24P576M, "hpll_24p576m", "hpll_49p152m", 2),
++	AX630C_FACTOR(AX630C_HPLL_16P384M, "hpll_16p384m", "hpll_49p152m", 3),
++	AX630C_FACTOR(AX630C_HPLL_40P96M, "hpll_40p96m", "hpll_81p92m", 2),
++	AX630C_FACTOR(AX630C_HPLL_12P288M, "hpll_12p288m", "hpll_24p576m", 2),
++	AX630C_FACTOR(AX630C_HPLL_20P48M, "hpll_20p48m", "hpll_40p96m", 2),
++	AX630C_FACTOR(AX630C_HPLL_4096K, "hpll_4096k", "hpll_20p48m", 5),
++	AX630C_FACTOR(AX630C_NPLL_1600M, "npll_1600m", "npll", 1),
++	AX630C_FACTOR(AX630C_NPLL_800M, "npll_800m", "npll_1600m", 2),
++	AX630C_FACTOR(AX630C_NPLL_400M, "npll_400m", "npll_800m", 2),
++	AX630C_FACTOR(AX630C_NPLL_200M, "npll_200m", "npll_400m", 2),
++	AX630C_FACTOR(AX630C_NPLL_100M, "npll_100m", "npll_200m", 2),
++	AX630C_FACTOR(AX630C_NPLL_50M, "npll_50m", "npll_100m", 2),
++	AX630C_FACTOR(AX630C_NPLL_25M, "npll_25m", "npll_50m", 2),
++	AX630C_FACTOR(AX630C_NPLL_533M, "npll_533m", "npll_1600m", 3),
++	AX630C_FACTOR(AX630C_VPLL0_1188M, "vpll0_1188m", "vpll0", 1),
++	AX630C_FACTOR(AX630C_VPLL0_108M, "vpll0_108m", "vpll0_1188m", 11),
++	AX630C_FACTOR(AX630C_VPLL0_594M, "vpll0_594m", "vpll0_1188m", 2),
++	AX630C_FACTOR(AX630C_VPLL0_198M, "vpll0_198m", "vpll0_594m", 3),
++	AX630C_FACTOR(AX630C_VPLL0_118P8M, "vpll0_118p8m", "vpll0_594m", 5),
++	AX630C_FACTOR(AX630C_VPLL0_297M, "vpll0_297m", "vpll0_594m", 2),
++	AX630C_FACTOR(AX630C_VPLL0_148P5M, "vpll0_148p5m", "vpll0_297m", 2),
++	AX630C_FACTOR(AX630C_VPLL0_27M, "vpll0_27m", "vpll0_297m", 11),
++	AX630C_FACTOR(AX630C_VPLL0_74P25M, "vpll0_74p25m", "vpll0_148p5m", 2),
++	AX630C_FACTOR(AX630C_VPLL0_37P125M, "vpll0_37p125m", "vpll0_74p25m", 2),
++	AX630C_FACTOR(AX630C_VPLL1_1188M, "vpll1_1188m", "vpll1", 1),
++	AX630C_FACTOR(AX630C_VPLL1_108M, "vpll1_108m", "vpll1_1188m", 11),
++	AX630C_FACTOR(AX630C_VPLL1_594M, "vpll1_594m", "vpll1_1188m", 2),
++	AX630C_FACTOR(AX630C_VPLL1_198M, "vpll1_198m", "vpll1_594m", 3),
++	AX630C_FACTOR(AX630C_VPLL1_118P8M, "vpll1_118p8m", "vpll1_594m", 5),
++	AX630C_FACTOR(AX630C_VPLL1_297M, "vpll1_297m", "vpll1_594m", 2),
++	/* Name says 148; the tap is /2 of 297 MHz, i.e. 148.5 MHz. */
++	AX630C_FACTOR(AX630C_VPLL1_148M, "vpll1_148m", "vpll1_297m", 2),
++	AX630C_FACTOR(AX630C_VPLL1_27M, "vpll1_27m", "vpll1_297m", 11),
++	AX630C_FACTOR(AX630C_VPLL1_74P25M, "vpll1_74p25m", "vpll1_148m", 2),
++	AX630C_FACTOR(AX630C_VPLL1_37P125M, "vpll1_37p125m", "vpll1_74p25m", 2),
++	AX630C_FACTOR(AX630C_EPLL_1500M, "epll_1500m", "epll", 1),
++	AX630C_FACTOR(AX630C_EPLL_500M, "epll_500m", "epll_1500m", 3),
++	AX630C_FACTOR(AX630C_EPLL_750M, "epll_750m", "epll_1500m", 2),
++	AX630C_FACTOR(AX630C_EPLL_250M, "epll_250m", "epll_500m", 2),
++	AX630C_FACTOR(AX630C_EPLL_375M, "epll_375m", "epll_750m", 2),
++	AX630C_FACTOR(AX630C_EPLL_100M, "epll_100m", "epll_500m", 5),
++	AX630C_FACTOR(AX630C_EPLL_125M, "epll_125m", "epll_250m", 2),
++	AX630C_FACTOR(AX630C_EPLL_20M, "epll_20m", "epll_100m", 5),
++	AX630C_FACTOR(AX630C_EPLL_50M, "epll_50m", "epll_100m", 2),
++	AX630C_FACTOR(AX630C_EPLL_62P5M, "epll_62p5m", "epll_125m", 2),
++	AX630C_FACTOR(AX630C_EPLL_10M, "epll_10m", "epll_20m", 2),
++	AX630C_FACTOR(AX630C_EPLL_25M, "epll_25m", "epll_50m", 2),
++	AX630C_FACTOR(AX630C_EPLL_31P25M, "epll_31p25m", "epll_62p5m", 2),
++	AX630C_FACTOR(AX630C_EPLL_5M, "epll_5m", "epll_25m", 5),
++	AX630C_FACTOR(AX630C_DPLL_3200M, "dpll_3200m", "dpll", 1),
++	AX630C_FACTOR(AX630C_DPLL_1600M, "dpll_1600m", "dpll_3200m", 2),
++	AX630C_FACTOR(AX630C_DPLL_800M, "dpll_800m", "dpll_1600m", 2),
++	AX630C_FACTOR(AX630C_DPLL_400M, "dpll_400m", "dpll_800m", 2),
++	AX630C_FACTOR(AX630C_DPLL_200M, "dpll_200m", "dpll_400m", 2),
++	AX630C_FACTOR(AX630C_DPLL_100M, "dpll_100m", "dpll_200m", 2),
++	AX630C_FACTOR(AX630C_DPLL_50M, "dpll_50m", "dpll_100m", 2),
++	AX630C_FACTOR(AX630C_DPLL_25M, "dpll_25m", "dpll_50m", 2),
++	/* The six cpupll taps are the only fixed-factors with a flag set. */
++	AX630C_FACTOR_F(AX630C_CPUPLL_1200M, "cpupll_1200m", "cpupll", 1, CLK_SET_RATE_PARENT),
++	AX630C_FACTOR_F(AX630C_CPUPLL_600M, "cpupll_600m", "cpupll", 2, CLK_SET_RATE_PARENT),
++	AX630C_FACTOR_F(AX630C_CPUPLL_300M, "cpupll_300m", "cpupll_600m", 2, CLK_SET_RATE_PARENT),
++	AX630C_FACTOR_F(AX630C_CPUPLL_150M, "cpupll_150m", "cpupll_300m", 2, CLK_SET_RATE_PARENT),
++	AX630C_FACTOR_F(AX630C_CPUPLL_75M, "cpupll_75m", "cpupll_150m", 2, CLK_SET_RATE_PARENT),
++	AX630C_FACTOR_F(AX630C_CPUPLL_25M, "cpupll_25m", "cpupll_75m", 3, CLK_SET_RATE_PARENT),
++
++	/* Muxes (spec 2.2.3). */
++	AX630C_MUX_C(AX630C_ACLK_ISP_TOP_SEL, "aclk_isp_top_sel", ax630c_top6_parents, 0x00, 27, 3),
++	AX630C_MUX_C(AX630C_ACLK_CPU_TOP_SEL, "aclk_cpu_top_sel", ax630c_top6_parents, 0x00, 24, 3),
++	AX630C_MUX_C(AX630C_MCLK5_SEL, "MCLK5_sel", ax630c_mclk13_parents, 0x00, 20, 4),
++	AX630C_MUX_C(AX630C_MCLK4_SEL, "MCLK4_sel", ax630c_mclk13_parents, 0x00, 16, 4),
++	AX630C_MUX_C(AX630C_MCLK3_SEL, "MCLK3_sel", ax630c_mclk13_parents, 0x00, 12, 4),
++	AX630C_MUX_C(AX630C_MCLK2_SEL, "MCLK2_sel", ax630c_mclk13_parents, 0x00, 8, 4),
++	AX630C_MUX_C(AX630C_MCLK1_SEL, "MCLK1_sel", ax630c_mclk13_parents, 0x00, 4, 4),
++	AX630C_MUX_C(AX630C_MCLK0_SEL, "MCLK0_sel", ax630c_mclk13_parents, 0x00, 0, 4),
++	AX630C_MUX_C(AX630C_CLK_VI_SEL, "clk_vi_sel", ax630c_clk_vi_sel_parents, 0x0c, 28, 2),
++	AX630C_MUX_C(AX630C_CLK_NX_VO1_COMM_SEL, "clk_nx_vo1_comm_sel", ax630c_vo1_parents, 0x0c, 22, 2),
++	AX630C_MUX_C(AX630C_CLK_NX_VO0_COMM_SEL, "clk_nx_vo0_comm_sel", ax630c_vo0_parents, 0x0c, 20, 2),
++	AX630C_MUX_C(AX630C_CLK_ISP_MM_SEL, "clk_isp_mm_sel", ax630c_clk_isp_mm_sel_parents, 0x0c, 17, 3),
++	AX630C_MUX_C(AX630C_CLK_DBC_GPIO_SEL, "clk_dbc_gpio_sel", ax630c_clk_dbc_gpio_sel_parents, 0x0c, 16, 1),
++	AX630C_MUX_C(AX630C_CLK_1X_VO1_COMM_SEL, "clk_1x_vo1_comm_sel", ax630c_vo1_parents, 0x0c, 14, 2),
++	/*
++	 * The vendor sizes this row's parent list with ARRAY_SIZE of the *vo1*
++	 * array. Both lists are four entries so nothing broke, but the members
++	 * belong to vo0.
++	 */
++	AX630C_MUX_C(AX630C_CLK_1X_VO0_COMM_SEL, "clk_1x_vo0_comm_sel", ax630c_vo0_parents, 0x0c, 12, 2),
++	AX630C_MUX_C(AX630C_ACLK_VPU_TOP_SEL, "aclk_vpu_top_sel", ax630c_top6_parents, 0x0c, 9, 3),
++	AX630C_MUX_C(AX630C_ACLK_OCM_TOP_SEL, "aclk_ocm_top_sel", ax630c_top6_parents, 0x0c, 6, 3),
++	AX630C_MUX_C(AX630C_ACLK_NN_TOP_SEL, "aclk_nn_top_sel", ax630c_top6_parents, 0x0c, 3, 3),
++	AX630C_MUX_C(AX630C_ACLK_MM_TOP_SEL, "aclk_mm_top_sel", ax630c_top6_parents, 0x0c, 0, 3),
++	AX630C_MUX_C(AX630C_PCLK_TOP_SEL, "pclk_top_sel", ax630c_pclk_top_sel_parents, 0x18, 0, 2),
++
++	/*
++	 * Gates (spec 2.2.4), all in the 0x24 word.
++	 *
++	 * clk_vi_eb and clk_tmr_sync_eb name parents -- clk_vi, clk_tmr_sync --
++	 * that no controller registers, so they enumerate as orphans with rate
++	 * 0, exactly as they do on the vendor kernel (spec 4/#3). Transcribed
++	 * rather than repaired: what those parents are is not in the spec.
++	 */
++	AX630C_GATE_C(AX630C_CLK_VI_EB, "clk_vi_eb", "clk_vi", 0x24, 17, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_TMR_SYNC_EB, "clk_tmr_sync_eb", "clk_tmr_sync", 0x24, 16, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_NX_VO1_COMM_EB, "clk_nx_vo1_comm_eb", "clk_nx_vo1_comm_divn", 0x24, 13, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_NX_VO0_COMM_EB, "clk_nx_vo0_comm_eb", "clk_nx_vo0_comm_divn", 0x24, 12, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_ISP_MM_EB, "clk_isp_mm_eb", "clk_isp_mm_sel", 0x24, 11, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_DPHYTX_TLB_EB, "clk_dphytx_tlb_eb", "cpll_24m", 0x24, 10, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_DPHYRX_TLB_EB, "clk_dphyrx_tlb_eb", "cpll_24m", 0x24, 9, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_AUDIO_TLB_EB, "clk_audio_tlb_eb", "cpll_24m", 0x24, 8, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_1X_VO1_COMM_EB, "clk_1x_vo1_comm_eb", "clk_1x_vo1_comm_divn", 0x24, 7, CLK_SET_RATE_PARENT),
++	/*
++	 * Vendor defect, spec 4/#2: the vendor names clk_1x_vo1_comm_divn
++	 * here, so on the vendor kernel this gate hangs off the vo1 divider
++	 * and clk_1x_vo0_comm_divn has no child at all. It is a copy-paste
++	 * typo in a parent *string*, not something the hardware chose -- the
++	 * vo0 gate is fed by the vo0 divider. Repaired, per spec 4/#2's
++	 * "fix in mainline".
++	 */
++	AX630C_GATE_C(AX630C_CLK_1X_VO0_COMM_EB, "clk_1x_vo0_comm_eb", "clk_1x_vo0_comm_divn", 0x24, 6, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_MCLK5_EB, "MCLK5_eb", "MCLK5_divn", 0x24, 5, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_MCLK4_EB, "MCLK4_eb", "MCLK4_divn", 0x24, 4, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_MCLK3_EB, "MCLK3_eb", "MCLK3_divn", 0x24, 3, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_MCLK2_EB, "MCLK2_eb", "MCLK2_divn", 0x24, 2, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_MCLK1_EB, "MCLK1_eb", "MCLK1_divn", 0x24, 1, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_MCLK0_EB, "MCLK0_eb", "MCLK0_divn", 0x24, 0, CLK_SET_RATE_PARENT),
++
++	/* Dividers (spec 2.2.5). */
++	AX630C_DIV_C(AX630C_MCLK5_DIVN, "MCLK5_divn", "MCLK5_sel", 0x3c, 25, 4, 29),
++	AX630C_DIV_C(AX630C_MCLK4_DIVN, "MCLK4_divn", "MCLK4_sel", 0x3c, 20, 4, 24),
++	AX630C_DIV_C(AX630C_MCLK3_DIVN, "MCLK3_divn", "MCLK3_sel", 0x3c, 15, 4, 19),
++	AX630C_DIV_C(AX630C_MCLK2_DIVN, "MCLK2_divn", "MCLK2_sel", 0x3c, 10, 4, 14),
++	AX630C_DIV_C(AX630C_MCLK1_DIVN, "MCLK1_divn", "MCLK1_sel", 0x3c, 5, 4, 9),
++	AX630C_DIV_C(AX630C_MCLK0_DIVN, "MCLK0_divn", "MCLK0_sel", 0x3c, 0, 4, 4),
++	AX630C_DIV_C(AX630C_CLK_NX_VO1_DIVN, "clk_nx_vo1_comm_divn", "clk_nx_vo1_comm_sel", 0x48, 15, 4, 19),
++	AX630C_DIV_C(AX630C_CLK_NX_VO0_DIVN, "clk_nx_vo0_comm_divn", "clk_nx_vo0_comm_sel", 0x48, 10, 4, 14),
++	AX630C_DIV_C(AX630C_CLK_1X_VO1_DIVN, "clk_1x_vo1_comm_divn", "clk_1x_vo1_comm_sel", 0x48, 5, 4, 9),
++	AX630C_DIV_C(AX630C_CLK_1X_VO0_DIVN, "clk_1x_vo0_comm_divn", "clk_1x_vo0_comm_sel", 0x48, 0, 4, 4),
++};
++
++const struct ax630c_clk_desc ax630c_common_desc = {
++	.clks = ax630c_common_clks,
++	.num_clks = ARRAY_SIZE(ax630c_common_clks),
++	.max_id = AX630C_CLK_RTC_OUT_32K,
++	.resets = &ax630c_comm_resets,
++	/*
++	 * I, spec 1.3: not directly cited, but the registered value words
++	 * 0x00, 0x0c, 0x18, 0x24, 0x3c and 0x48 sit on an exact 0xc stride,
++	 * which is the pllc triplet layout.
++	 */
++	.alias = { .has_alias = true, .set_stride = 0x4, .clr_stride = 0x8 },
++};
++
++/* --- dispc_clk, 0x0460_0000 (spec 2.4) ---------------------------------- */
++
++static const char * const ax630c_clk_dphy_tx_esc_sel_parents[] = {
++	"epll_10m", "epll_20m",
++};
++
++static const char * const ax630c_clk_dispc_glb_sel_parents[] = {
++	"cpll_24m", "epll_100m", "cpll_208m", "cpll_312m", "cpll_416m",
++};
++
++static const struct ax630c_clk ax630c_dispc_clks[] = {
++	AX630C_MUX_C(AX630C_CLK_DPHY_TX_ESC_SEL, "clk_dphy_tx_esc_sel", ax630c_clk_dphy_tx_esc_sel_parents, 0x00, 3, 1),
++	AX630C_MUX_C(AX630C_CLK_DISPC_GLB_SEL, "clk_dispc_glb_sel", ax630c_clk_dispc_glb_sel_parents, 0x00, 0, 3),
++
++	AX630C_GATE_C(AX630C_CLK_DPHY_TX_REF_EB, "clk_dphy_tx_ref_eb", "cpll_12m", 0x04, 1, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_DPHY_TX_ESC_EB, "clk_dphy_tx_esc_eb", "clk_dphy_tx_esc_sel", 0x04, 0, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_PCLK_LVDS_TX_EB, "pclk_lvds_tx_eb", "clk_dispc_glb_sel", 0x08, 9, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_PCLK_DSI_EB, "pclk_dsi_eb", "clk_dispc_glb_sel", 0x08, 8, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_PCLK_CSI_EB, "pclk_csi_eb", "clk_dispc_glb_sel", 0x08, 7, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_DSI_TX_ESC_EB, "clk_dsi_tx_esc_eb", "clk_dphy_tx_esc_sel", 0x08, 6, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_DSI_SYS_EB, "clk_dsi_sys_eb", "clk_dispc_glb_sel", 0x08, 5, CLK_SET_RATE_PARENT),
++	/*
++	 * GAP (spec 2.4, 4/#3). The vendor left the literal placeholder
++	 * "need_modify" in the parent-name field of these five gates and never
++	 * filled it in. Their real sources are MIPI D-PHY TX PLL outputs, and
++	 * that PLL is modelled nowhere -- not in the vendor tree, not in the
++	 * specification -- so there is no name to put here that would be true.
++	 *
++	 * They are registered with no parent at all. CCF accepts a parentless
++	 * clock and reports rate 0 for it, which is exactly what the device
++	 * shows today; the placeholder string would have produced the same
++	 * orphan while also inventing a clock name. CLK_SET_RATE_PARENT is
++	 * dropped with the parent, having nothing left to propagate to.
++	 *
++	 * The spec offers two ways out -- root them on a clock the DSI PHY
++	 * driver provides, or drop them from this driver entirely -- and picks
++	 * neither. Either is a change of model, not a transcription.
++	 */
++	AX630C_GATE_C(AX630C_CLK_DPHY_TX_PLL_DIV7_CG_EB, "clk_dphy_tx_pll_div7_cg_eb", NULL, 0x08, 4, 0),
++	AX630C_GATE_C(AX630C_CLK_DPHY_TX_PLL_CG_EB, "clk_dphy_tx_pll_cg_eb", NULL, 0x08, 3, 0),
++	AX630C_GATE_C(AX630C_CLK_DPHY2DSI_HS_EB, "clk_dphy2dsi_hs_eb", NULL, 0x08, 2, 0),
++	AX630C_GATE_C(AX630C_CLK_DPHY2CSI_HS_EB, "clk_dphy2csi_hs_eb", NULL, 0x08, 1, 0),
++	AX630C_GATE_C(AX630C_CLK_CSI_TX_ESC_EB, "clk_csi_tx_esc_eb", NULL, 0x08, 0, 0),
++};
++
++const struct ax630c_clk_desc ax630c_dispc_desc = {
++	.clks = ax630c_dispc_clks,
++	.num_clks = ARRAY_SIZE(ax630c_dispc_clks),
++	.max_id = AX630C_CLK_CSI_TX_ESC_EB,
++	.resets = &ax630c_dispc_resets,
++	/*
++	 * GAP, spec 1.3: the set/clear alias window for dispc is unknown. Its
++	 * value words are a flat 4-byte stride, so it cannot be using the
++	 * +4/+8 triplet. Read-modify-write under the syscon regmap lock until
++	 * someone reads the hardware.
++	 */
++	.alias = { .has_alias = false },
++};
++
++/* --- flash_clk, 0x1003_0000 (spec 2.5) ---------------------------------- */
++
++static const char * const ax630c_rgmii_ephy_clk_sel_parents[] = {
++	"epll_25m", "epll_50m", "epll_125m",
++};
++
++static const char * const ax630c_clk_flash_glb_sel_parents[] = {
++	"cpll_24m", "epll_100m", "cpll_156m", "cpll_208m", "epll_250m",
++	"cpll_312m",
++};
++
++/*
++ * Sits on epll_5m at reset and after the bootloader, which is correct for a
++ * 10 Mbit/s RGMII link (2.5 MHz x 2) -- not a model defect, do not "fix" it
++ * (spec 4/#9). The three inputs are the three link speeds, so this is the one
++ * mux a consumer must be able to re-point: the DWMAC glue (#77) does it from
++ * set_clk_tx_rate() at every link-up. Hence AX630C_MUX_RC below.
++ *
++ * The 2x is real hardware, not a modelling artefact: the field read 2
++ * (epll_250m) on the running device while the vendor stack held a gigabit
++ * link, whose TXC is 125 MHz (measured 2026-09-06). It is also why the glue
++ * cannot use stmmac's generic set_clk_tx_rate helper.
++ */
++static const char * const ax630c_clk_emac_rgmii_tx_sel_parents[] = {
++	"epll_5m", "epll_50m", "epll_250m",
++};
++
++static const struct ax630c_clk ax630c_flash_clks[] = {
++	AX630C_MUX_C(AX630C_RGMII_EPHY_CLK_SEL, "rgmii_ephy_clk_sel", ax630c_rgmii_ephy_clk_sel_parents, 0x00, 22, 2),
++	AX630C_MUX_C(AX630C_CLK_NX_VO1_SEL, "clk_nx_vo1_sel", ax630c_vo1_parents, 0x00, 14, 2),
++	AX630C_MUX_C(AX630C_CLK_NX_VO0_SEL, "clk_nx_vo0_sel", ax630c_vo0_parents, 0x00, 12, 2),
++	AX630C_MUX_C(AX630C_CLK_FLASH_GLB_SEL, "clk_flash_glb_sel", ax630c_clk_flash_glb_sel_parents, 0x00, 6, 3),
++	AX630C_MUX_RC(AX630C_CLK_EMAC_RGMII_TX_SEL, "clk_emac_rgmii_tx_sel", ax630c_clk_emac_rgmii_tx_sel_parents, 0x00, 4, 2),
++	AX630C_MUX_C(AX630C_CLK_1X_VO1_SEL, "clk_1x_vo1_sel", ax630c_vo1_parents, 0x00, 2, 2),
++	AX630C_MUX_C(AX630C_CLK_1X_VO0_SEL, "clk_1x_vo0_sel", ax630c_vo0_parents, 0x00, 0, 2),
++
++	AX630C_GATE_C(AX630C_EPHY_CLK_EB, "ephy_clk_eb", "rgmii_ephy_clk_sel", 0x04, 13, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_NX_VO1_EB, "clk_nx_vo1_eb", "clk_nx_vo1_divn_flash", 0x04, 8, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_NX_VO0_EB, "clk_nx_vo0_eb", "clk_nx_vo0_divn_flash", 0x04, 7, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_EMAC_RMII_PHY_EB, "clk_emac_rmii_phy_eb", "epll_50m", 0x04, 4, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_EMAC_RGMII_TX_EB, "clk_emac_rgmii_tx_eb", "clk_emac_rgmii_tx_sel", 0x04, 3, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_EMAC_PTP_REF_EB, "clk_emac_ptp_ref_eb", "epll_50m", 0x04, 2, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_1X_VO1_EB, "clk_1x_vo1_eb", "clk_1x_vo1_divn_flash", 0x04, 1, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_1X_VO0_EB, "clk_1x_vo0_eb", "clk_1x_vo0_divn_flash", 0x04, 0, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_LPC_FLASH_EB, "clk_lpc_flash_eb", "cpll_24m", 0x08, 11, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_ACLK_EMAC_EB, "aclk_emac_eb", "clk_flash_glb_sel", 0x08, 2, CLK_SET_RATE_PARENT),
++
++	/*
++	 * SD and SDIO (#76). Card clocks are what the two mmc nodes name; the
++	 * APB/AXI gates below cannot be named (one clock per cdns,sd4hc node)
++	 * and so are CLK_IS_CRITICAL, exactly as clk_emmc_eb is. NULL parents
++	 * for the bus gates: their sources are not established in any artifact
++	 * we have, nothing reads their rates, and a plausible-looking guess
++	 * here would be indistinguishable from a measured fact later.
++	 *
++	 * The two card muxes at 0x00[17:16] and [19:18] are NOT registered.
++	 * Both read 3 = npll_400m (V, measured 2026-09-06, 0x10030000 =
++	 * 0x003F0B60) and every writer in the vendor SDK hardcodes 3, but
++	 * nothing names values 0-2: the vendor CCF skips both clocks, and the
++	 * SDK manual that documents the eMMC mux (see the cpu table) covers
++	 * eMMC only. CCF cannot register a 2-bit mux without all four parents,
++	 * and a plausible-looking invented name would be indistinguishable
++	 * from a measured one later -- so the dividers parent straight onto
++	 * npll_400m, which is a complete description of every state this
++	 * hardware is ever in. Register the muxes when someone can name 0-2.
++	 */
++	AX630C_GATE_C(AX630C_CLK_SD_CARD_EB, "clk_sd_card_eb", "clk_sd_card_divn", 0x04, 9, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_SDIO_M_CARD_EB, "clk_sdio_m_card_eb", "clk_sdio_m_card_divn", 0x04, 10, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_ACLK_SD_M_EB, "aclk_sd_m_eb", NULL, 0x08, 3, CLK_IS_CRITICAL),
++	AX630C_GATE_C(AX630C_ACLK_SDIO_M_EB, "aclk_sdio_m_eb", NULL, 0x08, 4, CLK_IS_CRITICAL),
++	AX630C_GATE_C(AX630C_PCLK_SD_M_EB, "pclk_sd_m_eb", NULL, 0x08, 17, CLK_IS_CRITICAL),
++	AX630C_GATE_C(AX630C_PCLK_SDIO_M_EB, "pclk_sdio_m_eb", NULL, 0x08, 18, CLK_IS_CRITICAL),
++	/*
++	 * The pinmux block's APB gate. No consumer names it yet -- the SD
++	 * pad-voltage switch that needs it is deferred (the SD node carries
++	 * no-1-8-v) and #80's pinctrl reaches its own window through a syscon
++	 * regmap -- but it is on now and turning it off is not something a
++	 * board with no console should discover the hard way. Critical until a
++	 * consumer claims it.
++	 */
++	AX630C_GATE_C(AX630C_PCLK_PINMUX_EB, "pclk_pinmux_eb", NULL, 0x08, 16, CLK_IS_CRITICAL),
++
++	/*
++	 * USB 2.0 (#82). Three gates, all named by the dwc3 nodes -- so unlike
++	 * the SD/SDIO bus gates above none of them is CLK_IS_CRITICAL, and USB
++	 * powers down cleanly when its node is disabled.
++	 *
++	 * The id-to-bit relation in this window is arithmetic and independently
++	 * confirmed: every registered id in the 0x04 word sits at bit 25 - id
++	 * and every one in 0x08 at bit 45 - id, and the vendor dwc3 glue names
++	 * exactly these three BIT() positions (12, 14 in its CLK_EB0; 5 in its
++	 * CLK_EB1) for exactly these three ids (13, 11, 40 in the vendor clock
++	 * binding header). Two artifacts, same answer.
++	 *
++	 * clk_usb_ref_eb is 24 MHz and the dwc3 core node names it "ref". That
++	 * rate is not a guess: mainline's dwc3_ref_clk_period() derives
++	 * GUCTL.REFCLKPER, GFLADJ.REFCLK_FLADJ and GFLADJ.240MHZDECR from
++	 * clk_get_rate(), and only rate == 24000000 exactly reproduces the
++	 * three constants the vendor glue hardcodes (0x29, 0x7f0, 0xa).
++	 *
++	 * usb_ref_alt_clk_eb gets a NULL parent for the reason the SD bus gates
++	 * do: its source is not established in any artifact we have, nothing
++	 * reads its rate, and an invented parent would be indistinguishable
++	 * from a measured one later. The glue holds it enabled and no more.
++	 *
++	 * bus_clk_usb_eb hangs off clk_flash_glb_sel -- the AXI bus clock the
++	 * whole flash domain shares with the EMAC and both SD hosts -- and is
++	 * deliberately NOT CLK_SET_RATE_PARENT. The vendor glue sets that mux
++	 * to 312 MHz at USB probe; firmware already leaves it there (the field
++	 * reads 0b101 on the running board, measured 2026-09-06), so there is
++	 * nothing to do and a clk_set_rate() that propagated from here would
++	 * move the eMMC's and the MAC's bus clock as a side effect.
++	 */
++	AX630C_GATE_C(AX630C_CLK_USB_REF_EB, "clk_usb_ref_eb", "cpll_24m", 0x04, 12, 0),
++	AX630C_GATE_C(AX630C_USB_REF_ALT_CLK_EB, "usb_ref_alt_clk_eb", NULL, 0x04, 14, 0),
++	AX630C_GATE_C(AX630C_BUS_CLK_USB_EB, "bus_clk_usb_eb", "clk_flash_glb_sel", 0x08, 5, 0),
++
++	AX630C_DIV_C(AX630C_CLK_NX_VO1_DIVN_FLASH, "clk_nx_vo1_divn_flash", "clk_nx_vo1_sel", 0x0c, 15, 4, 19),
++	AX630C_DIV_C(AX630C_CLK_NX_VO0_DIVN_FLASH, "clk_nx_vo0_divn_flash", "clk_nx_vo0_sel", 0x0c, 10, 4, 14),
++	AX630C_DIV_C(AX630C_CLK_1X_VO1_DIVN_FLASH, "clk_1x_vo1_divn_flash", "clk_1x_vo1_sel", 0x0c, 5, 4, 9),
++	AX630C_DIV_C(AX630C_CLK_1X_VO0_DIVN_FLASH, "clk_1x_vo0_divn_flash", "clk_1x_vo0_sel", 0x0c, 0, 4, 4),
++	/* Both read 1 -> divide by 2 -> 200 MHz (V). */
++	AX630C_DIV_C(AX630C_CLK_SD_CARD_DIVN, "clk_sd_card_divn", "npll_400m", 0x0c, 20, 6, 26),
++	AX630C_DIV_C(AX630C_CLK_SDIO_M_CARD_DIVN, "clk_sdio_m_card_divn", "npll_400m", 0x10, 0, 6, 6),
++};
++
++const struct ax630c_clk_desc ax630c_flash_desc = {
++	.clks = ax630c_flash_clks,
++	.num_clks = ARRAY_SIZE(ax630c_flash_clks),
++	.max_id = AX630C_CLK_SDIO_M_CARD_DIVN,
++	.resets = &ax630c_flash_resets,
++	/* V, spec 1.3 (sdhci-axera.c) */
++	.alias = { .has_alias = true, .set_stride = 0x4000, .clr_stride = 0x8000 },
++};
++
++/* --- mm_clk, 0x0443_0000 (spec 2.6) ------------------------------------- */
++
++static const char * const ax630c_clk_csi_async_sel_parents[] = {
++	"cpll_312m", "cpll_416m", "epll_500m", "npll_533m",
++};
++
++static const struct ax630c_clk ax630c_mm_clks[] = {
++	AX630C_MUX_C(AX630C_CLK_VPP_SRC_SEL, "clk_vpp_src_sel", ax630c_top6_parents, 0x00, 27, 3),
++	AX630C_MUX_C(AX630C_CLK_TDP_SRC_SEL, "clk_tdp_src_sel", ax630c_top6_parents, 0x00, 24, 3),
++	AX630C_MUX_C(AX630C_CLK_MM_GLB_SEL, "clk_mm_glb_sel", ax630c_top6_parents, 0x00, 21, 3),
++	AX630C_MUX_C(AX630C_CLK_IVE_SRC_SEL, "clk_ive_src_sel", ax630c_top6_parents, 0x00, 18, 3),
++	AX630C_MUX_C(AX630C_CLK_GDC_SRC_SEL, "clk_gdc_src_sel", ax630c_top6_parents, 0x00, 15, 3),
++	AX630C_MUX_C(AX630C_CLK_DPU_SRC_SEL, "clk_dpu_src_sel", ax630c_top6_parents, 0x00, 12, 3),
++	AX630C_MUX_C(AX630C_CLK_DPU_OUT_SEL, "clk_dpu_out_sel", ax630c_vo0_parents, 0x00, 10, 2),
++	AX630C_MUX_C(AX630C_CLK_DPU_LITE_SRC_SEL, "clk_dpu_lite_src_sel", ax630c_top6_parents, 0x00, 7, 3),
++	AX630C_MUX_C(AX630C_CLK_DPU_LITE_OUT_SEL, "clk_dpu_lite_out_sel", ax630c_vo1_parents, 0x00, 5, 2),
++	AX630C_MUX_C(AX630C_CLK_CSI_ASYNC_SEL, "clk_csi_async_sel", ax630c_clk_csi_async_sel_parents, 0x00, 3, 2),
++	AX630C_MUX_C(AX630C_CLK_AXI2CSI_SRC_SEL, "clk_axi2csi_src_sel", ax630c_top6_parents, 0x00, 0, 3),
++
++	AX630C_GATE_C(AX630C_CLK_DPU_OUT_EB, "clk_dpu_out_eb", "clk_dpu_out_divn", 0x04, 2, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_DPU_LITE_OUT_EB, "clk_dpu_lite_out_eb", "clk_dpu_lite_out_divn", 0x04, 1, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_CSI_ASYNC_EB, "clk_csi_async_eb", "clk_csi_async_sel", 0x04, 0, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_PCLK_VPP_EB, "pclk_vpp_eb", "clk_vpp_src_sel", 0x08, 25, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_PCLK_TDP_EB, "pclk_tdp_eb", "clk_tdp_src_sel", 0x08, 24, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_PCLK_IVE_EB, "pclk_ive_eb", "clk_ive_src_sel", 0x08, 23, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_PCLK_GDC_EB, "pclk_gdc_eb", "clk_gdc_src_sel", 0x08, 22, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_PCLK_DPU_LITE_EB, "pclk_dpu_lite_eb", "clk_dpu_lite_src_sel", 0x08, 21, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_PCLK_DPU_EB, "pclk_dpu_eb", "clk_dpu_src_sel", 0x08, 20, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_PCLK_CMD_EB, "pclk_cmd_eb", "clk_mm_glb_sel", 0x08, 19, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_PCLK_AXI2CSI_EB, "pclk_axi2csi_eb", "clk_axi2csi_src_sel", 0x08, 18, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_VPP_SCL4_EB, "clk_vpp_scl4_eb", "clk_vpp_src_sel", 0x08, 17, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_VPP_SCL3_EB, "clk_vpp_scl3_eb", "clk_vpp_src_sel", 0x08, 16, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_VPP_SCL2_EB, "clk_vpp_scl2_eb", "clk_vpp_src_sel", 0x08, 15, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_VPP_SCL1_EB, "clk_vpp_scl1_eb", "clk_vpp_src_sel", 0x08, 14, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_VPP_SCL0_EB, "clk_vpp_scl0_eb", "clk_vpp_src_sel", 0x08, 13, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_VPP_EB, "clk_vpp_eb", "clk_vpp_src_sel", 0x08, 12, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_TDP_EB, "clk_tdp_eb", "clk_tdp_src_sel", 0x08, 11, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_LPC_MM_EB, "clk_lpc_mm_eb", "cpll_24m", 0x08, 10, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_IVE_EB, "clk_ive_eb", "clk_ive_src_sel", 0x08, 9, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_GDC_EB, "clk_gdc_eb", "clk_gdc_src_sel", 0x08, 8, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_FBCD_EB, "clk_fbcd_eb", "clk_mm_glb_sel", 0x08, 7, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_FBC_EB, "clk_fbc_eb", "clk_mm_glb_sel", 0x08, 6, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_DPU_LITE_EB, "clk_dpu_lite_eb", "clk_dpu_lite_src_sel", 0x08, 5, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_DPU_EB, "clk_dpu_eb", "clk_dpu_src_sel", 0x08, 4, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_CMD_EB, "clk_cmd_eb", "clk_mm_glb_sel", 0x08, 3, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_AXI2CSI_EB, "clk_axi2csi_eb", "clk_axi2csi_src_sel", 0x08, 0, CLK_SET_RATE_PARENT),
++
++	AX630C_DIV_C(AX630C_CLK_DPU_OUT_DIVN, "clk_dpu_out_divn", "clk_dpu_out_sel", 0x0c, 5, 4, 9),
++	AX630C_DIV_C(AX630C_CLK_DPU_LITE_OUT_DIVN, "clk_dpu_lite_out_divn", "clk_dpu_lite_out_sel", 0x0c, 0, 4, 4),
++};
++
++const struct ax630c_clk_desc ax630c_mm_desc = {
++	.clks = ax630c_mm_clks,
++	.num_clks = ARRAY_SIZE(ax630c_mm_clks),
++	.max_id = AX630C_CLK_DPU_LITE_OUT_DIVN,
++	.resets = &ax630c_mm_resets,
++	/* GAP, spec 1.3: alias window unknown. See ax630c_dispc_desc. */
++	.alias = { .has_alias = false },
++};
++
++/* --- periph_clk, 0x0487_0000 (spec 2.7) --------------------------------- */
++
++static const char * const ax630c_i2s_sclk_parents[] = {
++	"hpll_16p384m", "hpll_20p48m", "hpll_24p576m",
++};
++
++static const char * const ax630c_clk_timer_sel_parents[] = {
++	"rtc_out_32k", "cpll_24m",
++};
++
++static const char * const ax630c_clk_i2s_ref0_sel_parents[] = {
++	"cpll_12m", "hpll_16p384m", "hpll_24p576m", "epll_25m",
++};
++
++/*
++ * The two watchdog counter-clock muxes, one bit each (V, wdt-model 7). Both
++ * rates are measured rather than asserted: with the bit set the counter runs
++ * at 24.007 MHz and with it clear at 32.79 kHz, timed over three seconds
++ * against a widened reload on the running board (wdt-model 13). The slow
++ * source is therefore the 32768 Hz RTC output, not the 32000 the vendor
++ * driver hard-codes.
++ */
++static const char * const ax630c_clk_wdt_sel_parents[] = {
++	"rtc_out_32k", "cpll_24m",
++};
++
++/*
++ * The I2C blocks' shared source, MUX0 [4:3]. The four values are named by the
++ * vendor I2C driver's own comment on the register it programs
++ * ("00 24m, 01 50m, 10 156m, 11 208m"); it then hard-codes 208 MHz as the
++ * timing input. Registering the mux is what lets mainline's i2c-designware
++ * compute HCNT/LCNT from clk_get_rate() instead of a constant, so a board
++ * whose firmware selected a different source still gets a correct bus.
++ */
++static const char * const ax630c_clk_i2c_sel_parents[] = {
++	"cpll_24m", "epll_50m", "cpll_156m", "cpll_208m",
++};
++
++/*
++ * The SPI masters' shared source, MUX0 [12:11] (#84). The same four-source
++ * arrangement as the I2C mux above and the UART mux beside it in the same
++ * word -- clk-model §5 gives the UART values as "00 24m, 01 50m, 10 156m,
++ * 11 208m" and only the frequencies are cited there, so the names are the
++ * obvious mapping onto registered clocks (I).
++ *
++ * Index 3 is not inferred: the running board reads MUX0 = 0x000FBF98, whose
++ * [12:11] is 3, on a system where the vendor spi-dw-mmio hard-codes
++ * dws->max_freq = 208000000 as the frequency the bus runs at. Registering
++ * the mux is what lets stock spi-dw-mmio take its SSI clock from
++ * clk_get_rate() rather than a constant.
++ */
++static const char * const ax630c_clk_spi_m_sel_parents[] = {
++	"cpll_24m", "epll_50m", "cpll_156m", "cpll_208m",
++};
++
++/*
++ * The GPIO blocks' shared source, MUX0 bit 2, likewise named by the vendor
++ * GPIO driver's comment on it ("0 32k, 1 24m"). It clocks the per-line
++ * debounce filter and the interrupt synchroniser, not the register file --
++ * that runs off the APB clock, which is why the SDK's U-Boot drives GPIO0
++ * lines without touching either of these.
++ *
++ * Not to be confused with clk_dbc_gpio_sel, which is a different mux in a
++ * different controller and belongs to the low-power debounce GPIO block at
++ * 0x2340000.
++ */
++static const char * const ax630c_clk_gpio_sel_parents[] = {
++	"rtc_out_32k", "cpll_24m",
++};
++
++static const struct ax630c_clk ax630c_periph_clks[] = {
++	AX630C_MUX_C(AX630C_SCLK_I2S_TDM_SEL, "sclk_i2s_tdm_sel", ax630c_i2s_sclk_parents, 0x00, 23, 2),
++	AX630C_MUX_C(AX630C_SCLK_I2S_M_SEL, "sclk_i2s_m_sel", ax630c_i2s_sclk_parents, 0x00, 21, 2),
++	AX630C_MUX_C(AX630C_CLK_TIMER_SEL, "clk_timer_sel", ax630c_clk_timer_sel_parents, 0x00, 13, 1),
++	AX630C_MUX_C(AX630C_CLK_I2S_REF0_SEL, "clk_i2s_ref0_sel", ax630c_clk_i2s_ref0_sel_parents, 0x00, 5, 2),
++
++	/* Watchdog (#75). Six IDs the vendor CCF declares and never registers. */
++	AX630C_MUX_C(AX630C_CLK_WDT2_SEL, "clk_wdt2_sel", ax630c_clk_wdt_sel_parents, 0x00, 20, 1),
++	AX630C_MUX_C(AX630C_CLK_WDT0_SEL, "clk_wdt0_sel", ax630c_clk_wdt_sel_parents, 0x00, 19, 1),
++
++	/*
++	 * I2C and GPIO (#81), fourteen more IDs in the same category. Each
++	 * block is a three-stage chain -- a chip-wide source mux, one gate for
++	 * the whole class of blocks, then one gate per instance -- and the
++	 * per-instance rows exist only for instances a DT node names.
++	 *
++	 * Every field below sits where the header's descending-bit enumeration
++	 * puts it, and each word is anchored by a clock the vendor CCF does
++	 * register: EB0 bit 0 is clk_ce_cnt_eb (id 33, cited from the vendor
++	 * crypto driver), so ids 32 and 31 are bits 1 and 2; EB1's ids 34 and
++	 * 65 bracket bits 31 and 0, putting clk_gpio0_eb (61) at bit 4 and
++	 * clk_i2c_mst0_eb (57) at bit 8 -- both of which the vendor GPIO and
++	 * I2C drivers independently confirm by writing exactly those bits.
++	 */
++	AX630C_MUX_C(AX630C_CLK_I2C_SEL, "clk_i2c_sel", ax630c_clk_i2c_sel_parents, 0x00, 3, 2),
++	AX630C_MUX_C(AX630C_CLK_GPIO_SEL, "clk_gpio_sel", ax630c_clk_gpio_sel_parents, 0x00, 2, 1),
++
++	/*
++	 * SPI2 and PWM0 (#84), five more IDs in the same "declared and never
++	 * registered" category -- and the reason the mini-display did not come
++	 * up on its first hardware round: the binding header declared all five,
++	 * the tables carried none, so of_clk_hw_onecell_get() handed
++	 * ERR_PTR(-ENOENT) to dw_spi_mmio and dwc-pwm-of and both probes failed
++	 * with -2. A clock ID without a row here is not a silent no-op the way
++	 * it was in the vendor driver; it is a consumer that cannot probe.
++	 *
++	 * Each bit below is cited, and each was then read back off the running
++	 * board (periph MUX0/EB0/EB1/EB2/EB3 = 0x000FBF98 / 0x00007DF2 /
++	 * 0x7FFBFEF8 / 0x97FDE7FF / 0x000FFFDF, 2026-09-11). That read is
++	 * unusually good corroboration here: every gate this table already
++	 * registers and nothing consumes reads 0, because clk_disable_unused()
++	 * turned it off, while all four gates below read 1 -- left on by the
++	 * boot chain and owned by nobody. clk_timer_eb (EB0 b9), clk_timer0_eb
++	 * (EB1 b31), clk_lpc_peri_eb (EB1 b18) and pclk_timer0_eb (EB3 b5) are
++	 * the four zeros that bracket them.
++	 */
++	AX630C_MUX_C(AX630C_CLK_SPI_M2_SEL, "clk_spi_m2_sel", ax630c_clk_spi_m_sel_parents, 0x00, 11, 2),
++
++	/* pclk_top_sel below lives in common_clk; parents resolve by name. */
++	AX630C_GATE_C(AX630C_SCLK_I2S_TDM_EB, "sclk_i2s_tdm_eb", "sclk_i2s_tdm_divn", 0x04, 17, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_SCLK_I2S_M_EB, "sclk_i2s_m_eb", "sclk_i2s_m_divn", 0x04, 16, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_TIMER_EB, "clk_timer_eb", "clk_timer_sel", 0x04, 9, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_I2S_REF0_EB, "clk_i2s_ref0_eb", "clk_i2s_ref0_divn", 0x04, 4, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_I2S_AUDIO_REF_EB, "clk_i2s_audio_ref_eb", "hpll_12p288m", 0x04, 3, CLK_SET_RATE_PARENT),
++	/*
++	 * The counter-clock gates. Not CLK_IS_CRITICAL: the watchdog driver
++	 * holds wdt0's, and wdt2 is a block nothing on this board runs -- if
++	 * clk_disable_unused() gates its counter the block stops counting,
++	 * which is the safe direction for a watchdog nobody is petting.
++	 */
++	AX630C_GATE_C(AX630C_CLK_WDT2_EB, "clk_wdt2_eb", "clk_wdt2_sel", 0x04, 15, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_WDT0_EB, "clk_wdt0_eb", "clk_wdt0_sel", 0x04, 14, CLK_SET_RATE_PARENT),
++	/* The class gates (#81), one level above the per-instance ones. */
++	AX630C_GATE_C(AX630C_CLK_I2C_EB, "clk_i2c_eb", "clk_i2c_sel", 0x04, 2, CLK_SET_RATE_PARENT),
++	/*
++	 * The SPI masters' functional gates are EB0 bits 6..8 and their APB
++	 * gates EB3 bits 2..4, one per instance (V, clk-model §5 and the vendor
++	 * spi-dw-mmio's own BIT(6 + id) / BIT(2 + id)). Only spi2 has a DT node.
++	 */
++	AX630C_GATE_C(AX630C_CLK_SPI_M2_EB, "clk_spi_m2_eb", "clk_spi_m2_sel", 0x04, 8, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_GPIO_EB, "clk_gpio_eb", "clk_gpio_sel", 0x04, 1, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_TIMER0_EB, "clk_timer0_eb", "clk_timer_sel", 0x08, 31, CLK_SET_RATE_PARENT),
++	/*
++	 * Per-instance functional gates (#81). All four GPIO controllers get
++	 * one because all four have DT nodes; of the eight I2C masters only
++	 * i2c0 does, and the rest arrive with the nodes that need them.
++	 */
++	AX630C_GATE_C(AX630C_CLK_I2C_MST0_EB, "clk_i2c_mst0_eb", "clk_i2c_eb", 0x08, 8, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_GPIO3_EB, "clk_gpio3_eb", "clk_gpio_eb", 0x08, 7, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_GPIO2_EB, "clk_gpio2_eb", "clk_gpio_eb", 0x08, 6, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_GPIO1_EB, "clk_gpio1_eb", "clk_gpio_eb", 0x08, 5, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_GPIO0_EB, "clk_gpio0_eb", "clk_gpio_eb", 0x08, 4, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_LPC_PERI_EB, "clk_lpc_peri_eb", "cpll_24m", 0x08, 18, CLK_SET_RATE_PARENT),
++	/*
++	 * PWM0 channel 0 (#84), the backlight. The block IS the DesignWare APB
++	 * timer block, so its source mux and class gate are the timer ones and
++	 * the chain is clk_timer_sel -> clk_timer_eb -> clk_pwm00_eb: the
++	 * vendor pwm0 node names all four words by offset and bit
++	 * (clk-sel-offset = <0xD> = MUX0 b13, clk-glb-eb-offset = <0x9> = EB0
++	 * b9, clk-eb-addr-offset = <0x8> with clk-eb-offset = <0x13 0x14 0x15
++	 * 0x16> = EB1 b19..b22 for channels 0..3, clk-p-eb-addr-offset = <0xC>
++	 * with clk-p-eb-offset = <0x1F> = EB2 b31).
++	 *
++	 * Parenting on the CLASS gate rather than on clk_timer_sel is what
++	 * makes a pwm_enable() turn EB0 b9 back on: clk_disable_unused() clears
++	 * it on every boot, because until this row existed nothing consumed it.
++	 */
++	AX630C_GATE_C(AX630C_CLK_PWM00_EB, "clk_pwm00_eb", "clk_timer_eb", 0x08, 19, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_ACLK_AX_DMA_PER_EB, "aclk_ax_dma_per_eb", "pclk_top_sel", 0x08, 0, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_PCLK_PWM0_EB, "pclk_pwm0_eb", "pclk_top_sel", 0x0c, 31, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_PCLK_I2S_TDM_S_EB, "pclk_i2s_tdm_s_eb", "pclk_top_sel", 0x0c, 30, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_PCLK_I2S_TDM_M_EB, "pclk_i2s_tdm_m_eb", "pclk_top_sel", 0x0c, 29, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_PCLK_I2S_S_EB, "pclk_i2s_s_eb", "pclk_top_sel", 0x0c, 28, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_PCLK_I2S_M_EB, "pclk_i2s_m_eb", "pclk_top_sel", 0x0c, 27, CLK_SET_RATE_PARENT),
++	/*
++	 * The APB gates of the same blocks (#81). Unlike #76's mmc bus gates,
++	 * none of these needs CLK_IS_CRITICAL: every one has a consumer that
++	 * names it, so clk_disable_unused() leaves them alone because they are
++	 * not unused. i2c-designware asks for its timing input unnamed and its
++	 * APB gate as "pclk", which works together because a NULL clk_get()
++	 * ignores clock-names and takes index 0.
++	 */
++	AX630C_GATE_C(AX630C_PCLK_I2C_MST0_EB, "pclk_i2c_mst0_eb", "pclk_top_sel", 0x0c, 17, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_PCLK_GPIO3_EB, "pclk_gpio3_eb", "pclk_top_sel", 0x0c, 16, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_PCLK_GPIO2_EB, "pclk_gpio2_eb", "pclk_top_sel", 0x0c, 15, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_PCLK_GPIO1_EB, "pclk_gpio1_eb", "pclk_top_sel", 0x0c, 14, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_PCLK_GPIO0_EB, "pclk_gpio0_eb", "pclk_top_sel", 0x0c, 13, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_PCLK_AX_DMA_PER_EB, "pclk_ax_dma_per_eb", "pclk_top_sel", 0x0c, 11, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_PCLK_TIMER0_EB, "pclk_timer0_eb", "pclk_top_sel", 0x10, 5, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_PCLK_SPI_M2_EB, "pclk_spi_m2_eb", "pclk_top_sel", 0x10, 4, CLK_SET_RATE_PARENT),
++	/* The APB gates of the same two blocks. */
++	AX630C_GATE_C(AX630C_PCLK_WDT2_EB, "pclk_wdt2_eb", "pclk_top_sel", 0x10, 20, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_PCLK_WDT0_EB, "pclk_wdt0_eb", "pclk_top_sel", 0x10, 19, CLK_SET_RATE_PARENT),
++
++	AX630C_DIV_C(AX630C_SCLK_I2S_TDM_DIVN, "sclk_i2s_tdm_divn", "sclk_i2s_tdm_sel", 0x14, 14, 6, 20),
++	AX630C_DIV_C(AX630C_SCLK_I2S_M_DIVN, "sclk_i2s_m_divn", "sclk_i2s_m_sel", 0x14, 7, 6, 13),
++	AX630C_DIV_C(AX630C_CLK_I2S_REF0_DIVN, "clk_i2s_ref0_divn", "clk_i2s_ref0_sel", 0x14, 0, 6, 6),
++};
++
++/*
++ * periph is the one controller whose aliases are irregular: each value word
++ * has its own set/clear pair rather than a fixed stride (spec 1.3). MUX0
++ * through EB3 are cited from five vendor peripheral drivers; DIV0's pair is
++ * inferred (I) by continuation of the pattern and has no direct citation. If
++ * that inference is ever disproved the divider writes become RMW, which is
++ * what the vendor did anyway.
++ */
++static const struct ax630c_alias_map ax630c_periph_alias_map[] = {
++	{ .offset = 0x00, .set = 0xa8, .clr = 0xac },	/* MUX0 */
++	{ .offset = 0x04, .set = 0xb0, .clr = 0xb4 },	/* EB0 */
++	{ .offset = 0x08, .set = 0xb8, .clr = 0xbc },	/* EB1 */
++	{ .offset = 0x0c, .set = 0xc0, .clr = 0xc4 },	/* EB2 */
++	{ .offset = 0x10, .set = 0xc8, .clr = 0xcc },	/* EB3 */
++	{ .offset = 0x14, .set = 0xd0, .clr = 0xd4 },	/* DIV0 -- I, uncited */
++	/*
++	 * The four reset words. RST0 and RST1 are named by the bootloaders,
++	 * RST2 by the vendor DT's own 4-cell specifiers, and RST3 by the
++	 * vendor watchdog node -- which is also the only consumer this window
++	 * has for it, and the pair this driver's own watchdog writes have
++	 * already been exercised on hardware (wdt-model 13.1).
++	 */
++	{ .offset = 0x18, .set = 0xd8, .clr = 0xdc },	/* SW_RST0 */
++	{ .offset = 0x1c, .set = 0xe0, .clr = 0xe4 },	/* SW_RST1 */
++	{ .offset = 0x20, .set = 0xe8, .clr = 0xec },	/* SW_RST2 */
++	{ .offset = 0x24, .set = 0xf0, .clr = 0xf4 },	/* SW_RST3 */
++};
++
++const struct ax630c_clk_desc ax630c_periph_desc = {
++	.clks = ax630c_periph_clks,
++	.num_clks = ARRAY_SIZE(ax630c_periph_clks),
++	.max_id = AX630C_CLK_I2S_REF0_DIVN,
++	.resets = &ax630c_periph_resets,
++	.alias = { .has_alias = false },
++	.alias_map = ax630c_periph_alias_map,
++	.num_alias_map = ARRAY_SIZE(ax630c_periph_alias_map),
++};
++
++/* --- vpu_clk, 0x0403_0000 (spec 2.8) ------------------------------------ */
++
++static const struct ax630c_clk ax630c_vpu_clks[] = {
++	AX630C_MUX_C(AX630C_CLK_VPU_GLB_SEL, "clk_vpu_glb_sel", ax630c_vpu6_parents, 0x00, 6, 3),
++	AX630C_MUX_C(AX630C_CLK_VDEC_SRC_SEL, "clk_vdec_src_sel", ax630c_vpu6_parents, 0x00, 3, 3),
++	AX630C_MUX_C(AX630C_CLK_JENC_SRC_SEL, "clk_jenc_src_sel", ax630c_vpu6_parents, 0x00, 0, 3),
++
++	AX630C_GATE_C(AX630C_CLK_VENC_EB, "clk_venc_eb", "clk_vpu_glb_sel", 0x08, 7, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_VDEC_EB, "clk_vdec_eb", "clk_vdec_src_sel", 0x08, 6, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_LPC_VPU_EB, "clk_lpc_vpu_eb", "cpll_24m", 0x08, 5, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_JENC_EB, "clk_jenc_eb", "clk_jenc_src_sel", 0x08, 4, CLK_SET_RATE_PARENT),
++};
++
++const struct ax630c_clk_desc ax630c_vpu_desc = {
++	.clks = ax630c_vpu_clks,
++	.num_clks = ARRAY_SIZE(ax630c_vpu_clks),
++	.max_id = AX630C_CLK_JENC_EB,
++	.resets = &ax630c_vpu_resets,
++	/* GAP, spec 1.3: alias window unknown. See ax630c_dispc_desc. */
++	.alias = { .has_alias = false },
++};
+diff --git a/drivers/clk/axera/clk-ax630c.c b/drivers/clk/axera/clk-ax630c.c
+new file mode 100644
+index 000000000..57fc8072f
+--- /dev/null
++++ b/drivers/clk/axera/clk-ax630c.c
+@@ -0,0 +1,552 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * Axera AX630C (AX620E family) clock controller.
++ *
++ * The SoC splits its clock tree across nine syscon windows. One platform
++ * driver serves them all; of_device_id match data selects the table.
++ *
++ * Written from docs/reference/mainline/clk-model-20260906.md -- a behavioural
++ * specification derived from the vendor GPL sources and reconciled clock by
++ * clock against a running device. Issue #80.
++ *
++ * Two things here are not what a generic CCF driver would do, and both are
++ * deliberate:
++ *
++ *  - Register access goes through the syscon regmap rather than a private
++ *    ioremap. These windows carry reset and pinmux-adjacent registers too, so
++ *    the reset driver writes the same words; sharing the regmap shares the
++ *    lock. Where a controller documents write-1-to-set / write-1-to-clear
++ *    aliases we use those instead of read-modify-write, so a bit update cannot
++ *    clobber a neighbouring field that firmware or the reset driver just set.
++ *
++ *  - The dividers are not clk_divider. The encoding is val 0 => /1 and
++ *    val n => /2n, and a write only takes effect after an update-bit pulse.
++ *
++ * Copyright (c) 2026 the open-nanokvm-pro contributors.
++ */
++
++#include <linux/bitfield.h>
++#include <linux/clk-provider.h>
++#include <linux/delay.h>
++#include <linux/mfd/syscon.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/platform_device.h>
++#include <linux/property.h>
++#include <linux/regmap.h>
++#include <linux/slab.h>
++
++#include "clk-ax630c.h"
++
++struct ax630c_clk_data {
++	struct regmap *regmap;
++	const struct ax630c_clk_desc *desc;
++	struct clk_hw_onecell_data *onecell;
++};
++
++/* A registered register-backed clock (mux, divider or gate). */
++struct ax630c_hw {
++	struct clk_hw hw;
++	struct regmap *regmap;
++	const struct ax630c_clk_desc *desc;
++	const struct ax630c_clk *info;
++};
++
++#define to_ax630c_hw(_hw) container_of(_hw, struct ax630c_hw, hw)
++
++/*
++ * The divider update pulse. The vendor holds the bit for 1 ms; nothing in the
++ * hardware documentation justifies a specific figure, so keep it and stay on
++ * the safe side. Only ever called from set_rate, which may sleep.
++ */
++#define AX630C_DIV_UPDATE_US	1000
++
++/* --- register helpers --------------------------------------------------- */
++
++static const struct ax630c_alias *ax630c_alias_for(const struct ax630c_clk_desc *desc,
++						   u32 offset,
++						   struct ax630c_alias *scratch)
++{
++	unsigned int i;
++
++	/* periph gives each value word its own, irregular, alias pair. */
++	for (i = 0; i < desc->num_alias_map; i++) {
++		if (desc->alias_map[i].offset != offset)
++			continue;
++		scratch->has_alias = true;
++		scratch->set_stride = desc->alias_map[i].set - offset;
++		scratch->clr_stride = desc->alias_map[i].clr - offset;
++		return scratch;
++	}
++
++	/*
++	 * A controller with an alias_map lists every word it knows about. An
++	 * offset that is not in the map has no alias, whatever desc->alias
++	 * says.
++	 */
++	if (desc->num_alias_map) {
++		scratch->has_alias = false;
++		return scratch;
++	}
++
++	return &desc->alias;
++}
++
++/*
++ * Update the bits of @mask in the value word at @offset to @val.
++ *
++ * With aliases this is two writes that touch only the named bits and never
++ * read. Without them it is a locked read-modify-write, which is the best that
++ * can be done on a word shared with other subsystems.
++ *
++ * The reset controller in reset-ax630c.c writes reset bits in the same windows
++ * and calls this directly; that is why it takes a regmap and a descriptor
++ * rather than a clock.
++ */
++int ax630c_write_bits_regmap(struct regmap *regmap,
++			     const struct ax630c_clk_desc *desc,
++			     u32 offset, u32 mask, u32 val)
++{
++	struct ax630c_alias scratch;
++	const struct ax630c_alias *alias;
++	int ret;
++
++	alias = ax630c_alias_for(desc, offset, &scratch);
++	if (!alias->has_alias)
++		return regmap_update_bits(regmap, offset, mask, val);
++
++	if (mask & ~val) {
++		ret = regmap_write(regmap, offset + alias->clr_stride,
++				   mask & ~val);
++		if (ret)
++			return ret;
++	}
++	if (val & mask)
++		return regmap_write(regmap, offset + alias->set_stride,
++				    val & mask);
++
++	return 0;
++}
++
++static int ax630c_write_bits(struct ax630c_hw *c, u32 offset, u32 mask, u32 val)
++{
++	return ax630c_write_bits_regmap(c->regmap, c->desc, offset, mask, val);
++}
++
++static int ax630c_read_field(struct ax630c_hw *c, u32 offset, u8 shift, u8 width,
++			     u32 *out)
++{
++	unsigned int v;
++	int ret;
++
++	ret = regmap_read(c->regmap, offset, &v);
++	if (ret)
++		return ret;
++
++	*out = (v >> shift) & (BIT(width) - 1);
++	return 0;
++}
++
++/* --- gate --------------------------------------------------------------- */
++
++/*
++ * Every one of the 86 gates is active-high with no inversion: set the bit to
++ * enable, clear it to disable.
++ */
++static int ax630c_gate_enable(struct clk_hw *hw)
++{
++	struct ax630c_hw *c = to_ax630c_hw(hw);
++
++	return ax630c_write_bits(c, c->info->gate.offset,
++				 BIT(c->info->gate.bit), BIT(c->info->gate.bit));
++}
++
++static void ax630c_gate_disable(struct clk_hw *hw)
++{
++	struct ax630c_hw *c = to_ax630c_hw(hw);
++
++	ax630c_write_bits(c, c->info->gate.offset, BIT(c->info->gate.bit), 0);
++}
++
++static int ax630c_gate_is_enabled(struct clk_hw *hw)
++{
++	struct ax630c_hw *c = to_ax630c_hw(hw);
++	u32 v;
++
++	if (ax630c_read_field(c, c->info->gate.offset, c->info->gate.bit, 1, &v))
++		return 0;
++
++	return v;
++}
++
++static const struct clk_ops ax630c_gate_ops = {
++	.enable = ax630c_gate_enable,
++	.disable = ax630c_gate_disable,
++	.is_enabled = ax630c_gate_is_enabled,
++};
++
++/* --- mux ---------------------------------------------------------------- */
++
++static u8 ax630c_mux_get_parent(struct clk_hw *hw)
++{
++	struct ax630c_hw *c = to_ax630c_hw(hw);
++	u32 v;
++
++	if (ax630c_read_field(c, c->info->mux.offset, c->info->mux.shift,
++			      c->info->mux.width, &v))
++		return 0;
++
++	/*
++	 * Several muxes have fewer parents than their field can encode. An
++	 * out-of-range value is a hardware state we cannot describe; report
++	 * parent 0 rather than letting the core index past the array.
++	 */
++	if (v >= clk_hw_get_num_parents(hw)) {
++		pr_warn_once("%s: mux field reads %u, only %u parents\n",
++			     clk_hw_get_name(hw), v, clk_hw_get_num_parents(hw));
++		return 0;
++	}
++
++	return v;
++}
++
++static int ax630c_mux_set_parent(struct clk_hw *hw, u8 index)
++{
++	struct ax630c_hw *c = to_ax630c_hw(hw);
++	u32 mask = (BIT(c->info->mux.width) - 1) << c->info->mux.shift;
++
++	return ax630c_write_bits(c, c->info->mux.offset, mask,
++				 (u32)index << c->info->mux.shift);
++}
++
++static const struct clk_ops ax630c_mux_ops = {
++	.get_parent = ax630c_mux_get_parent,
++	.set_parent = ax630c_mux_set_parent,
++	.determine_rate = clk_hw_determine_rate_no_reparent,
++};
++
++/*
++ * The same mux, for the rows that opt into being re-pointed by a rate request
++ * (AX630C_MUX_RC). __clk_mux_determine_rate picks the parent whose rate is
++ * closest to the request without exceeding it, and the core then performs the
++ * switch. The RGMII transmit clock is the case this exists for: link speed
++ * changes have to move that mux, and nothing else on the SoC may.
++ */
++static const struct clk_ops ax630c_mux_reparent_ops = {
++	.get_parent = ax630c_mux_get_parent,
++	.set_parent = ax630c_mux_set_parent,
++	.determine_rate = __clk_mux_determine_rate,
++};
++
++/* --- divider ------------------------------------------------------------ */
++
++/*
++ * Field encoding: 0 => /1, n >= 1 => /2n. So the reachable divisors are
++ * 1, 2, 4, 6, ... 2*(2^width - 1) -- one is odd and the rest are even.
++ */
++static unsigned int ax630c_div_from_val(u32 val)
++{
++	return val ? val * 2 : 1;
++}
++
++static u32 ax630c_val_from_div(unsigned int div, u8 width)
++{
++	u32 max = BIT(width) - 1;
++
++	if (div <= 1)
++		return 0;
++
++	return min_t(u32, DIV_ROUND_CLOSEST(div, 2), max);
++}
++
++static unsigned long ax630c_div_recalc_rate(struct clk_hw *hw,
++					    unsigned long parent_rate)
++{
++	struct ax630c_hw *c = to_ax630c_hw(hw);
++	u32 v;
++
++	if (ax630c_read_field(c, c->info->div.offset, c->info->div.shift,
++			      c->info->div.width, &v))
++		return parent_rate;
++
++	return DIV_ROUND_UP_ULL((u64)parent_rate, ax630c_div_from_val(v));
++}
++
++/*
++ * The vendor rounds to the closest reachable divisor rather than down, so this
++ * is CLK_DIVIDER_ROUND_CLOSEST behaviour over the 1, 2, 4, 6, ... table.
++ *
++ * The parent rate is taken as given: only eMMC and SD ever change a divider,
++ * and pushing a rate request up into the shared PLL taps to serve them would
++ * move every other consumer hanging off the same tap.
++ */
++static int ax630c_div_determine_rate(struct clk_hw *hw,
++				     struct clk_rate_request *req)
++{
++	struct ax630c_hw *c = to_ax630c_hw(hw);
++	unsigned int div;
++	u32 val;
++
++	if (!req->rate)
++		req->rate = 1;
++
++	div = DIV_ROUND_CLOSEST_ULL((u64)req->best_parent_rate, req->rate);
++	val = ax630c_val_from_div(div, c->info->div.width);
++	req->rate = DIV_ROUND_UP_ULL((u64)req->best_parent_rate,
++				     ax630c_div_from_val(val));
++
++	return 0;
++}
++
++static int ax630c_div_set_rate(struct clk_hw *hw, unsigned long rate,
++			       unsigned long parent_rate)
++{
++	struct ax630c_hw *c = to_ax630c_hw(hw);
++	u32 mask, val, upd;
++	unsigned int div;
++	int ret;
++
++	if (!rate)
++		return -EINVAL;
++
++	div = DIV_ROUND_CLOSEST_ULL((u64)parent_rate, rate);
++	val = ax630c_val_from_div(div, c->info->div.width);
++	mask = (BIT(c->info->div.width) - 1) << c->info->div.shift;
++
++	ret = ax630c_write_bits(c, c->info->div.offset, mask,
++				val << c->info->div.shift);
++	if (ret)
++		return ret;
++
++	/*
++	 * The new divisor is latched by a pulse on the update bit, which lives
++	 * in the same word as the field.
++	 */
++	upd = BIT(c->info->div.update_bit);
++	ret = ax630c_write_bits(c, c->info->div.offset, upd, upd);
++	if (ret)
++		return ret;
++
++	fsleep(AX630C_DIV_UPDATE_US);
++
++	return ax630c_write_bits(c, c->info->div.offset, upd, 0);
++}
++
++static const struct clk_ops ax630c_div_ops = {
++	.recalc_rate = ax630c_div_recalc_rate,
++	.determine_rate = ax630c_div_determine_rate,
++	.set_rate = ax630c_div_set_rate,
++};
++
++/* --- CPUPLL ------------------------------------------------------------- */
++
++/*
++ * Offsets from the pllc window base.
++ *
++ * Read-only on purpose. The bootloader leaves CPUPLL locked at 1.2 GHz, which
++ * is the AX630C's top OPP, and the other four OPPs are fed from fixed PLL taps
++ * through clk_cpu_sel. Modelling the PLL as a fixed, already-locked source
++ * therefore makes every OPP transition a pure mux reparent and costs no
++ * frequency.
++ *
++ * That is worth more than it sounds. Relocking this PLL means stopping it, and
++ * the CPU may be running from it at the time -- there is no hardware interlock
++ * and no safe-parent switch in the silicon. Anyone adding .set_rate here owes
++ * the tree a reparent of clk_cpu_sel to a fixed tap (npll_800m or cpll_24m)
++ * before the PLL stops and back afterwards, most naturally as a clk notifier.
++ * Until then the hazard simply does not exist.
++ */
++#define CPUPLL_CFG1		0x0d0
++#define CPUPLL_CFG1_FBK_INT	GENMASK(8, 0)
++#define CPUPLL_CFG1_POST_DIV	GENMASK(24, 23)
++
++static unsigned long ax630c_pll_recalc_rate(struct clk_hw *hw,
++					    unsigned long parent_rate)
++{
++	struct ax630c_hw *c = to_ax630c_hw(hw);
++	unsigned int cfg1, fbk_int, post_div;
++
++	if (regmap_read(c->regmap, CPUPLL_CFG1, &cfg1))
++		return 0;
++
++	fbk_int = FIELD_GET(CPUPLL_CFG1_FBK_INT, cfg1);
++	post_div = FIELD_GET(CPUPLL_CFG1_POST_DIV, cfg1);
++
++	if (!fbk_int)
++		return 0;
++
++	/*
++	 * rate = fbk_int * (ref / 2^post_div). The fractional numerator in
++	 * CFG0 is deliberately ignored: the vendor never writes it back, so
++	 * every rate this PLL can be in is integer-N.
++	 */
++	return (unsigned long)fbk_int * (parent_rate >> post_div);
++}
++
++static const struct clk_ops ax630c_pll_ops = {
++	.recalc_rate = ax630c_pll_recalc_rate,
++};
++
++/* --- registration ------------------------------------------------------- */
++
++static struct clk_hw *ax630c_register_one(struct device *dev,
++					  struct ax630c_clk_data *data,
++					  const struct ax630c_clk *info)
++{
++	struct clk_init_data init = { };
++	struct ax630c_hw *c;
++	int ret;
++
++	switch (info->type) {
++	case AX630C_FIXED_RATE:
++		return devm_clk_hw_register_fixed_rate(dev, info->name, NULL, 0,
++						       info->fixed_rate.rate);
++	case AX630C_FIXED_FACTOR:
++		return devm_clk_hw_register_fixed_factor(dev, info->name,
++							 info->parent,
++							 info->flags,
++							 info->fixed_factor.mult,
++							 info->fixed_factor.div);
++	default:
++		break;
++	}
++
++	c = devm_kzalloc(dev, sizeof(*c), GFP_KERNEL);
++	if (!c)
++		return ERR_PTR(-ENOMEM);
++
++	c->regmap = data->regmap;
++	c->desc = data->desc;
++	c->info = info;
++
++	init.name = info->name;
++	init.flags = info->flags;
++
++	switch (info->type) {
++	case AX630C_MUX:
++		init.ops = info->mux.reparent ? &ax630c_mux_reparent_ops
++					     : &ax630c_mux_ops;
++		init.parent_names = info->parents;
++		init.num_parents = info->num_parents;
++		break;
++	case AX630C_DIV:
++		init.ops = &ax630c_div_ops;
++		break;
++	case AX630C_GATE:
++		init.ops = &ax630c_gate_ops;
++		break;
++	case AX630C_PLL:
++		init.ops = &ax630c_pll_ops;
++		break;
++	default:
++		return ERR_PTR(-EINVAL);
++	}
++
++	/*
++	 * A NULL parent means the source is genuinely unknown, not that the
++	 * row is incomplete: five dispc gates are fed by a D-PHY clock that no
++	 * provider on this SoC registers. Give them no parent rather than a
++	 * placeholder name -- CCF is happy with a parentless clock (it simply
++	 * reports rate 0), which is what the device shows today anyway, and it
++	 * keeps a fictional clock name out of the tree.
++	 */
++	if (info->type != AX630C_MUX && info->parent) {
++		init.parent_names = &info->parent;
++		init.num_parents = 1;
++	}
++
++	c->hw.init = &init;
++
++	ret = devm_clk_hw_register(dev, &c->hw);
++	if (ret)
++		return ERR_PTR(ret);
++
++	return &c->hw;
++}
++
++static int ax630c_clk_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	const struct ax630c_clk_desc *desc;
++	struct ax630c_clk_data *data;
++	unsigned int i;
++	int ret;
++
++	desc = device_get_match_data(dev);
++	if (!desc)
++		return -EINVAL;
++
++	data = devm_kzalloc(dev, sizeof(*data), GFP_KERNEL);
++	if (!data)
++		return -ENOMEM;
++
++	data->desc = desc;
++
++	/*
++	 * The node is a syscon: the reset controller and several peripheral
++	 * drivers map the same window. Take the shared regmap rather than an
++	 * ioremap of our own.
++	 */
++	data->regmap = syscon_node_to_regmap(dev->of_node);
++	if (IS_ERR(data->regmap))
++		return dev_err_probe(dev, PTR_ERR(data->regmap),
++				     "no syscon regmap for the clock window\n");
++
++	data->onecell = devm_kzalloc(dev, struct_size(data->onecell, hws,
++						      desc->max_id + 1),
++				     GFP_KERNEL);
++	if (!data->onecell)
++		return -ENOMEM;
++
++	data->onecell->num = desc->max_id + 1;
++	for (i = 0; i <= desc->max_id; i++)
++		data->onecell->hws[i] = ERR_PTR(-ENOENT);
++
++	for (i = 0; i < desc->num_clks; i++) {
++		const struct ax630c_clk *info = &desc->clks[i];
++		struct clk_hw *hw;
++
++		hw = ax630c_register_one(dev, data, info);
++		if (IS_ERR(hw))
++			return dev_err_probe(dev, PTR_ERR(hw),
++					     "failed to register %s\n",
++					     info->name);
++
++		data->onecell->hws[info->id] = hw;
++	}
++
++	ret = devm_of_clk_add_hw_provider(dev, of_clk_hw_onecell_get,
++					  data->onecell);
++	if (ret)
++		return ret;
++
++	/*
++	 * Same node, same regmap, same lock: the reset lines of this window are
++	 * bits in the words next to its clock gates, so this driver hands them
++	 * out too rather than leaving a second provider to race it.
++	 */
++	return ax630c_reset_register(dev, data->regmap, desc);
++}
++
++static const struct of_device_id ax630c_clk_of_match[] = {
++	{ .compatible = "axera,ax630c-pllc-clk",   .data = &ax630c_pllc_desc },
++	{ .compatible = "axera,ax630c-cpu-clk",    .data = &ax630c_cpu_desc },
++	{ .compatible = "axera,ax630c-common-clk", .data = &ax630c_common_desc },
++	{ .compatible = "axera,ax630c-dispc-clk",  .data = &ax630c_dispc_desc },
++	{ .compatible = "axera,ax630c-flash-clk",  .data = &ax630c_flash_desc },
++	{ .compatible = "axera,ax630c-mm-clk",     .data = &ax630c_mm_desc },
++	{ .compatible = "axera,ax630c-periph-clk", .data = &ax630c_periph_desc },
++	{ .compatible = "axera,ax630c-vpu-clk",    .data = &ax630c_vpu_desc },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, ax630c_clk_of_match);
++
++static struct platform_driver ax630c_clk_driver = {
++	.probe = ax630c_clk_probe,
++	.driver = {
++		.name = "ax630c-clk",
++		.of_match_table = ax630c_clk_of_match,
++		.suppress_bind_attrs = true,
++	},
++};
++builtin_platform_driver(ax630c_clk_driver);
+diff --git a/drivers/clk/axera/clk-ax630c.h b/drivers/clk/axera/clk-ax630c.h
+new file mode 100644
+index 000000000..d56389ac7
+--- /dev/null
++++ b/drivers/clk/axera/clk-ax630c.h
+@@ -0,0 +1,217 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++/*
++ * Axera AX630C (AX620E family) clock controller -- shared types.
++ *
++ * Written from docs/reference/mainline/clk-model-20260906.md, a behavioural
++ * specification derived from the vendor GPL sources and checked against a
++ * live device. Issue #80.
++ */
++
++#ifndef _CLK_AX630C_H
++#define _CLK_AX630C_H
++
++#include <linux/clk-provider.h>
++#include <linux/regmap.h>
++#include <linux/types.h>
++
++/*
++ * Each controller exposes every writable control word three ways: a plain
++ * read/write word and two aliases, write-1-to-set and write-1-to-clear. The
++ * alias layout differs per controller, and for four of the nine it is simply
++ * not known (dispc, mm, vpu, isp -- their registered offsets are a flat 4-byte
++ * stride, so they cannot be using the +4/+8 triplet the others use).
++ *
++ * Where the aliases are known we use them: a write to an alias touches exactly
++ * the bits we name, so it cannot race the direct pokes that firmware and the
++ * reset driver still perform on the same words. Where they are not, we fall
++ * back to regmap_update_bits(), which is at least serialised against every
++ * other user of the same syscon regmap.
++ *
++ * has_alias == false means "RMW the value word".
++ */
++struct ax630c_alias {
++	bool has_alias;
++	u32 set_stride;	/* value_offset + set_stride = write-1-to-set alias */
++	u32 clr_stride;	/* value_offset + clr_stride = write-1-to-clear alias */
++};
++
++enum ax630c_clk_type {
++	AX630C_FIXED_RATE,
++	AX630C_FIXED_FACTOR,
++	AX630C_MUX,
++	AX630C_DIV,
++	AX630C_GATE,
++	AX630C_PLL,
++};
++
++/*
++ * One row per clock. The union keeps the 279-row tables readable; the
++ * per-type initialisers below are what the tables actually use.
++ */
++struct ax630c_clk {
++	u16 id;
++	enum ax630c_clk_type type;
++	const char *name;
++	const char *parent;		/* NULL for roots and muxes */
++	const char * const *parents;	/* muxes only */
++	u8 num_parents;
++	unsigned long flags;
++
++	union {
++		struct {
++			unsigned long rate;
++		} fixed_rate;
++		struct {
++			u8 div;
++			u8 mult;
++		} fixed_factor;
++		struct {
++			u32 offset;
++			u8 shift;
++			u8 width;
++			/*
++			 * Whether clk_set_rate() on this mux (or on a
++			 * CLK_SET_RATE_PARENT descendant of it) may switch its
++			 * parent. Off by default: most of these muxes select
++			 * between clock domains that firmware fixed, and a
++			 * consumer's rate request must not silently move one.
++			 */
++			bool reparent;
++		} mux;
++		struct {
++			u32 offset;
++			u8 shift;
++			u8 width;
++			u8 update_bit;
++		} div;
++		struct {
++			u32 offset;
++			u8 bit;
++		} gate;
++	};
++};
++
++/*
++ * One reset line: a bit in a value word of the same syscon window. Everything
++ * else the vendor's three, four and ten-cell specifiers carried is either
++ * derivable (the alias addresses, from the window's alias family) or a
++ * software behaviour rather than a hardware fact.
++ *
++ * The ten-cell form additionally cycles a clock gate around the release edge.
++ * That is deliberately not modelled here: no line any current consumer needs
++ * uses it, and the cycle is a read-modify-write across two regmap operations
++ * that would race a concurrent clk_enable(). It arrives with the video and
++ * display stacks (#83/#84), which are the only users, together with the lock
++ * that makes it safe.
++ */
++struct ax630c_reset_line {
++	u8 reg;		/* value-word offset; max seen 0x54 */
++	u8 bit;
++};
++
++struct ax630c_reset_desc {
++	const struct ax630c_reset_line *lines;
++	unsigned int num_lines;
++};
++
++/* Per-controller description, selected by of_device_id match data. */
++struct ax630c_clk_desc {
++	const struct ax630c_clk *clks;
++	unsigned int num_clks;
++	unsigned int max_id;
++	/* The window's reset lines, or NULL. Provided by the same DT node. */
++	const struct ax630c_reset_desc *resets;
++	struct ax630c_alias alias;
++	/*
++	 * periph does not use a single alias stride: each value word has its
++	 * own set/clear pair. When present this overrides desc->alias and is
++	 * indexed by the value-word offset.
++	 */
++	const struct ax630c_alias_map *alias_map;
++	unsigned int num_alias_map;
++};
++
++struct ax630c_alias_map {
++	u32 offset;	/* the value word */
++	u32 set;
++	u32 clr;
++};
++
++/* --- table helpers ------------------------------------------------------ */
++
++#define AX630C_FIXED(_id, _name, _rate)					\
++	{ .id = (_id), .type = AX630C_FIXED_RATE, .name = (_name),	\
++	  .fixed_rate = { .rate = (_rate) } }
++
++#define AX630C_FACTOR(_id, _name, _parent, _div)			\
++	{ .id = (_id), .type = AX630C_FIXED_FACTOR, .name = (_name),	\
++	  .parent = (_parent), .fixed_factor = { .div = (_div), .mult = 1 } }
++
++#define AX630C_FACTOR_F(_id, _name, _parent, _div, _flags)		\
++	{ .id = (_id), .type = AX630C_FIXED_FACTOR, .name = (_name),	\
++	  .parent = (_parent), .flags = (_flags),			\
++	  .fixed_factor = { .div = (_div), .mult = 1 } }
++
++#define AX630C_MUX_C(_id, _name, _parents, _off, _shift, _width)	\
++	{ .id = (_id), .type = AX630C_MUX, .name = (_name),		\
++	  .parents = (_parents), .num_parents = ARRAY_SIZE(_parents),	\
++	  .flags = CLK_SET_RATE_PARENT,					\
++	  .mux = { .offset = (_off), .shift = (_shift), .width = (_width) } }
++
++/*
++ * A mux a consumer is allowed to re-point with clk_set_rate(). Deliberately
++ * WITHOUT CLK_SET_RATE_PARENT: the choice this mux makes is between parents
++ * that are themselves fixed, so the rate request stops here and turns into a
++ * parent switch rather than propagating further up and changing a PLL.
++ */
++#define AX630C_MUX_RC(_id, _name, _parents, _off, _shift, _width)	\
++	{ .id = (_id), .type = AX630C_MUX, .name = (_name),		\
++	  .parents = (_parents), .num_parents = ARRAY_SIZE(_parents),	\
++	  .mux = { .offset = (_off), .shift = (_shift),			\
++		   .width = (_width), .reparent = true } }
++
++#define AX630C_DIV_C(_id, _name, _parent, _off, _shift, _width, _upd)	\
++	{ .id = (_id), .type = AX630C_DIV, .name = (_name),		\
++	  .parent = (_parent), .flags = CLK_SET_RATE_PARENT,		\
++	  .div = { .offset = (_off), .shift = (_shift),			\
++		   .width = (_width), .update_bit = (_upd) } }
++
++#define AX630C_GATE_C(_id, _name, _parent, _off, _bit, _flags)		\
++	{ .id = (_id), .type = AX630C_GATE, .name = (_name),		\
++	  .parent = (_parent), .flags = (_flags),			\
++	  .gate = { .offset = (_off), .bit = (_bit) } }
++
++#define AX630C_PLL_C(_id, _name, _parent)				\
++	{ .id = (_id), .type = AX630C_PLL, .name = (_name),		\
++	  .parent = (_parent) }
++
++/* --- shared between the clock and reset halves -------------------------- */
++
++/*
++ * Set the bits of @mask in the value word at @offset to @val, through the
++ * controller's write-1-to-set / write-1-to-clear aliases where it has them and
++ * as a locked read-modify-write where it does not. Defined in clk-ax630c.c.
++ */
++int ax630c_write_bits_regmap(struct regmap *regmap,
++			     const struct ax630c_clk_desc *desc,
++			     u32 offset, u32 mask, u32 val);
++
++/*
++ * Register the window's reset lines, if it has any and the DT node asks for
++ * them. Defined in reset-ax630c.c and called from the clock driver's probe:
++ * one node, one regmap, one provider for both.
++ */
++int ax630c_reset_register(struct device *dev, struct regmap *regmap,
++			  const struct ax630c_clk_desc *desc);
++
++/* Per-controller tables (clk-ax630c-tables.c). */
++extern const struct ax630c_clk_desc ax630c_pllc_desc;
++extern const struct ax630c_clk_desc ax630c_cpu_desc;
++extern const struct ax630c_clk_desc ax630c_common_desc;
++extern const struct ax630c_clk_desc ax630c_dispc_desc;
++extern const struct ax630c_clk_desc ax630c_flash_desc;
++extern const struct ax630c_clk_desc ax630c_mm_desc;
++extern const struct ax630c_clk_desc ax630c_periph_desc;
++extern const struct ax630c_clk_desc ax630c_vpu_desc;
++
++#endif /* _CLK_AX630C_H */
+diff --git a/drivers/clk/axera/reset-ax630c.c b/drivers/clk/axera/reset-ax630c.c
+new file mode 100644
+index 000000000..c2c5d2883
+--- /dev/null
++++ b/drivers/clk/axera/reset-ax630c.c
+@@ -0,0 +1,147 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * Axera AX630C (AX620E family) reset controller.
++ *
++ * The reset lines live in the same syscon windows as the clocks -- one bit per
++ * line in a value word next to the clock gates -- so they are provided by the
++ * clock-controller nodes rather than by nodes of their own. Two DT nodes over
++ * one window would mean two regmaps, two locks and a read-modify-write race
++ * against the clock driver for no gain.
++ *
++ * Written from docs/reference/mainline/reset-model-20260906.md, a behavioural
++ * specification derived from the vendor GPL device tree and bootloaders. Issue
++ * #80. The tables are in clk-ax630c-tables.c with the clock tables.
++ *
++ * Semantics, all established in that document:
++ *
++ *  - Active high and not self-clearing: a 1 in the bit HOLDS the block in
++ *    reset until a 0 is written back.
++ *  - Nothing is programmed at probe. Firmware leaves every line where the boot
++ *    chain left it and a line moves only when a consumer asks, which is what
++ *    the vendor driver does and what a mainline driver must do -- this window
++ *    holds the resets of blocks that are already running.
++ */
++
++#include <linux/bitops.h>
++#include <linux/delay.h>
++#include <linux/device.h>
++#include <linux/of.h>
++#include <linux/regmap.h>
++#include <linux/reset-controller.h>
++
++#include "clk-ax630c.h"
++
++/*
++ * The only assert width anywhere in the vendor stack: U-Boot holds the gzip
++ * engine in reset for 10 us between its set and clear writes.
++ */
++#define AX630C_RESET_PULSE_US	10
++
++struct ax630c_reset {
++	struct reset_controller_dev rcdev;
++	struct regmap *regmap;
++	const struct ax630c_clk_desc *desc;
++};
++
++#define to_ax630c_reset(_rcdev) \
++	container_of(_rcdev, struct ax630c_reset, rcdev)
++
++static int ax630c_reset_set(struct reset_controller_dev *rcdev,
++			    unsigned long id, bool assert)
++{
++	struct ax630c_reset *rst = to_ax630c_reset(rcdev);
++	const struct ax630c_reset_line *line = &rst->desc->resets->lines[id];
++
++	return ax630c_write_bits_regmap(rst->regmap, rst->desc, line->reg,
++					BIT(line->bit),
++					assert ? BIT(line->bit) : 0);
++}
++
++static int ax630c_reset_assert(struct reset_controller_dev *rcdev,
++			       unsigned long id)
++{
++	return ax630c_reset_set(rcdev, id, true);
++}
++
++static int ax630c_reset_deassert(struct reset_controller_dev *rcdev,
++				 unsigned long id)
++{
++	return ax630c_reset_set(rcdev, id, false);
++}
++
++static int ax630c_reset_reset(struct reset_controller_dev *rcdev,
++			      unsigned long id)
++{
++	int ret;
++
++	ret = ax630c_reset_set(rcdev, id, true);
++	if (ret)
++		return ret;
++
++	udelay(AX630C_RESET_PULSE_US);
++
++	return ax630c_reset_set(rcdev, id, false);
++}
++
++/*
++ * The value word reads back what was written, so status is a plain read. The
++ * vendor provider implements neither this nor .reset; both are free here.
++ */
++static int ax630c_reset_status(struct reset_controller_dev *rcdev,
++			       unsigned long id)
++{
++	struct ax630c_reset *rst = to_ax630c_reset(rcdev);
++	const struct ax630c_reset_line *line = &rst->desc->resets->lines[id];
++	unsigned int val;
++	int ret;
++
++	ret = regmap_read(rst->regmap, line->reg, &val);
++	if (ret)
++		return ret;
++
++	return !!(val & BIT(line->bit));
++}
++
++static const struct reset_control_ops ax630c_reset_ops = {
++	.assert = ax630c_reset_assert,
++	.deassert = ax630c_reset_deassert,
++	.reset = ax630c_reset_reset,
++	.status = ax630c_reset_status,
++};
++
++int ax630c_reset_register(struct device *dev, struct regmap *regmap,
++			  const struct ax630c_clk_desc *desc)
++{
++	struct ax630c_reset *rst;
++
++	if (!desc->resets)
++		return 0;
++
++	/*
++	 * A device tree that does not ask for reset lines does not get a
++	 * provider. The property is what makes the node a reset controller;
++	 * registering without it would advertise a phandle nothing can name.
++	 */
++	if (!of_property_present(dev->of_node, "#reset-cells"))
++		return 0;
++
++	rst = devm_kzalloc(dev, sizeof(*rst), GFP_KERNEL);
++	if (!rst)
++		return -ENOMEM;
++
++	rst->regmap = regmap;
++	rst->desc = desc;
++	rst->rcdev.owner = THIS_MODULE;
++	rst->rcdev.ops = &ax630c_reset_ops;
++	rst->rcdev.of_node = dev->of_node;
++	rst->rcdev.nr_resets = desc->resets->num_lines;
++	/*
++	 * Set here, at registration, so the core's args_count check passes.
++	 * The vendor provider filled this in from inside of_xlate instead and
++	 * had to comment the check out of drivers/reset/core.c to make its
++	 * first lookup succeed.
++	 */
++	rst->rcdev.of_reset_n_cells = 1;
++
++	return devm_reset_controller_register(dev, &rst->rcdev);
++}
+diff --git a/include/dt-bindings/clock/ax630c-clock.h b/include/dt-bindings/clock/ax630c-clock.h
+new file mode 100644
+index 000000000..c68683e3f
+--- /dev/null
++++ b/include/dt-bindings/clock/ax630c-clock.h
+@@ -0,0 +1,374 @@
++/* SPDX-License-Identifier: (GPL-2.0 OR MIT) */
++/*
++ * Clock IDs for the Axera AX630C (AX620E family).
++ *
++ * Transcribed from docs/reference/mainline/clk-model-20260906.md (issue #80).
++ *
++ * Each controller keeps its own ID namespace -- the same numeric cell means a
++ * different clock under a different phandle -- and the numbering is the
++ * vendor's, deliberately: it is dense, already carved per controller, and
++ * encodes a register/bit ordering worth preserving.
++ *
++ * 284 IDs of the 493 the vendor header declared, of which the driver registers
++ * 282 -- the two SD/SDIO card muxes are named but deliberately left
++ * unregistered, see the flash block below. 246 of the 282 are the set the
++ * vendor CCF driver itself registered; the other 36 are IDs it declared and
++ * never registered, because its own eMMC, SD, SDIO, watchdog, I2C, GPIO and
++ * dwc3 drivers programmed those windows by hand. The rest are listed in
++ * section 1.2 of the
++ * specification and can be added as their register positions are confirmed. The isp and ddr namespaces are gone entirely --
++ * neither ever had an implementation -- as are AX620X_CPUPLL (common ID 2,
++ * deliberately never registered) and the seven dead PLL cells.
++ */
++
++#ifndef _DT_BINDINGS_CLOCK_AX630C_H
++#define _DT_BINDINGS_CLOCK_AX630C_H
++
++/* pllc clk -- axera,ax630c-pllc-clk */
++#define AX630C_PLL_CPUPLL			1
++
++/*
++ * cpu clk -- axera,ax630c-cpu-clk
++ *
++ * The four EMMC ids are #76's, not #80's: the vendor CCF driver declares them
++ * and registers none, because its own mmc driver programmed this window by
++ * hand. Mainline sdhci-cadence calls clk_get(), so they have to exist.
++ */
++#define AX630C_CLK_H_SSI_SEL			0
++#define AX630C_CLK_EMMC_CARD_SEL		1
++#define AX630C_CLK_CPU_SEL			2
++#define AX630C_CLK_BUS_FLASH_SEL		3
++#define AX630C_CLK_H_SSI_EB			4
++#define AX630C_CLK_EMMC_CARD_EB			5
++#define AX630C_CLK_CPU_24M_EB			6
++#define AX630C_CLK_EMMC_EB			14
++#define AX630C_CLK_CS_APB_EB			15
++#define AX630C_CLK_H_SSI_DIVN			19
++#define AX630C_CLK_EMMC_CARD_DIVN		20
++
++/* common clk -- axera,ax630c-common-clk */
++#define AX630C_REF24M				0
++#define AX630C_CPLL				1
++#define AX630C_HPLL				3
++#define AX630C_NPLL				4
++#define AX630C_VPLL0				5
++#define AX630C_VPLL1				6
++#define AX630C_EPLL				7
++#define AX630C_DPLL				8
++#define AX630C_CPLL_2496M			9
++#define AX630C_CPLL_1248M			10
++#define AX630C_CPLL_12M				11
++#define AX630C_CPLL_624M			12
++#define AX630C_CPLL_416M			13
++#define AX630C_CPLL_249P6M			14
++#define AX630C_CPLL_312M			15
++#define AX630C_CPLL_208M			16
++#define AX630C_CPLL_19P2M			17
++#define AX630C_CPLL_156M			18
++#define AX630C_CPLL_24M				19
++#define AX630C_CPLL_78M				20
++#define AX630C_CPLL_39M				21
++#define AX630C_CPLL_26M				22
++#define AX630C_HPLL_1228P8M			23
++#define AX630C_HPLL_245P76M			24
++#define AX630C_HPLL_49P152M			25
++#define AX630C_HPLL_81P92M			26
++#define AX630C_HPLL_24P576M			27
++#define AX630C_HPLL_16P384M			28
++#define AX630C_HPLL_40P96M			29
++#define AX630C_HPLL_12P288M			30
++#define AX630C_HPLL_20P48M			31
++#define AX630C_HPLL_4096K			32
++#define AX630C_NPLL_1600M			33
++#define AX630C_NPLL_800M			34
++#define AX630C_NPLL_400M			35
++#define AX630C_NPLL_200M			36
++#define AX630C_NPLL_100M			37
++#define AX630C_NPLL_50M				38
++#define AX630C_NPLL_25M				39
++#define AX630C_NPLL_533M			40
++#define AX630C_VPLL0_1188M			41
++#define AX630C_VPLL0_108M			42
++#define AX630C_VPLL0_594M			43
++#define AX630C_VPLL0_198M			44
++#define AX630C_VPLL0_118P8M			45
++#define AX630C_VPLL0_297M			46
++#define AX630C_VPLL0_148P5M			47
++#define AX630C_VPLL0_27M			48
++#define AX630C_VPLL0_74P25M			49
++#define AX630C_VPLL0_37P125M			50
++#define AX630C_VPLL1_1188M			51
++#define AX630C_VPLL1_108M			52
++#define AX630C_VPLL1_594M			53
++#define AX630C_VPLL1_198M			54
++#define AX630C_VPLL1_118P8M			55
++#define AX630C_VPLL1_297M			56
++#define AX630C_VPLL1_148M			57
++#define AX630C_VPLL1_27M			58
++#define AX630C_VPLL1_74P25M			59
++#define AX630C_VPLL1_37P125M			60
++#define AX630C_EPLL_1500M			61
++#define AX630C_EPLL_500M			62
++#define AX630C_EPLL_750M			63
++#define AX630C_EPLL_250M			64
++#define AX630C_EPLL_375M			65
++#define AX630C_EPLL_100M			66
++#define AX630C_EPLL_125M			67
++#define AX630C_EPLL_20M				68
++#define AX630C_EPLL_50M				69
++#define AX630C_EPLL_62P5M			70
++#define AX630C_EPLL_10M				71
++#define AX630C_EPLL_25M				72
++#define AX630C_EPLL_31P25M			73
++#define AX630C_EPLL_5M				74
++#define AX630C_DPLL_3200M			75
++#define AX630C_DPLL_1600M			76
++#define AX630C_DPLL_800M			77
++#define AX630C_DPLL_400M			78
++#define AX630C_DPLL_200M			79
++#define AX630C_DPLL_100M			80
++#define AX630C_DPLL_50M				81
++#define AX630C_DPLL_25M				82
++#define AX630C_CPUPLL_1200M			83
++#define AX630C_CPUPLL_600M			84
++#define AX630C_CPUPLL_300M			85
++#define AX630C_CPUPLL_150M			86
++#define AX630C_CPUPLL_75M			87
++#define AX630C_CPUPLL_25M			88
++#define AX630C_ACLK_ISP_TOP_SEL			89
++#define AX630C_ACLK_CPU_TOP_SEL			90
++#define AX630C_MCLK5_SEL			91
++#define AX630C_MCLK4_SEL			92
++#define AX630C_MCLK3_SEL			93
++#define AX630C_MCLK2_SEL			94
++#define AX630C_MCLK1_SEL			95
++#define AX630C_MCLK0_SEL			96
++#define AX630C_CLK_VI_SEL			98
++#define AX630C_CLK_NX_VO1_COMM_SEL		102
++#define AX630C_CLK_NX_VO0_COMM_SEL		103
++#define AX630C_CLK_ISP_MM_SEL			104
++#define AX630C_CLK_DBC_GPIO_SEL			105
++#define AX630C_CLK_1X_VO1_COMM_SEL		106
++#define AX630C_CLK_1X_VO0_COMM_SEL		107
++#define AX630C_ACLK_VPU_TOP_SEL			108
++#define AX630C_ACLK_OCM_TOP_SEL			109
++#define AX630C_ACLK_NN_TOP_SEL			110
++#define AX630C_ACLK_MM_TOP_SEL			111
++#define AX630C_PCLK_TOP_SEL			112
++#define AX630C_CLK_VI_EB			114
++#define AX630C_CLK_TMR_SYNC_EB			115
++#define AX630C_CLK_NX_VO1_COMM_EB		118
++#define AX630C_CLK_NX_VO0_COMM_EB		119
++#define AX630C_CLK_ISP_MM_EB			120
++#define AX630C_CLK_DPHYTX_TLB_EB		121
++#define AX630C_CLK_DPHYRX_TLB_EB		122
++#define AX630C_CLK_AUDIO_TLB_EB			123
++#define AX630C_CLK_1X_VO1_COMM_EB		124
++#define AX630C_CLK_1X_VO0_COMM_EB		125
++#define AX630C_MCLK5_EB				126
++#define AX630C_MCLK4_EB				127
++#define AX630C_MCLK3_EB				128
++#define AX630C_MCLK2_EB				129
++#define AX630C_MCLK1_EB				130
++#define AX630C_MCLK0_EB				131
++#define AX630C_MCLK5_DIVN			151
++#define AX630C_MCLK4_DIVN			152
++#define AX630C_MCLK3_DIVN			153
++#define AX630C_MCLK2_DIVN			154
++#define AX630C_MCLK1_DIVN			155
++#define AX630C_MCLK0_DIVN			156
++#define AX630C_CLK_NX_VO1_DIVN			157
++#define AX630C_CLK_NX_VO0_DIVN			158
++#define AX630C_CLK_1X_VO1_DIVN			159
++#define AX630C_CLK_1X_VO0_DIVN			160
++#define AX630C_CLK_RTC_OUT_32K			161
++
++/* dispc clk -- axera,ax630c-dispc-clk */
++#define AX630C_CLK_DPHY_TX_ESC_SEL		0
++#define AX630C_CLK_DISPC_GLB_SEL		1
++#define AX630C_CLK_DPHY_TX_REF_EB		2
++#define AX630C_CLK_DPHY_TX_ESC_EB		3
++#define AX630C_PCLK_LVDS_TX_EB			4
++#define AX630C_PCLK_DSI_EB			5
++#define AX630C_PCLK_CSI_EB			6
++#define AX630C_CLK_DSI_TX_ESC_EB		7
++#define AX630C_CLK_DSI_SYS_EB			8
++#define AX630C_CLK_DPHY_TX_PLL_DIV7_CG_EB	9
++#define AX630C_CLK_DPHY_TX_PLL_CG_EB		10
++#define AX630C_CLK_DPHY2DSI_HS_EB		11
++#define AX630C_CLK_DPHY2CSI_HS_EB		12
++#define AX630C_CLK_CSI_TX_ESC_EB		13
++
++/*
++ * flash clk -- axera,ax630c-flash-clk
++ *
++ * The SD/SDIO ids (2, 3, 15, 16, 27, 28, 41, 42, 46, 51) and the pinmux APB
++ * gate (29) are #76's, for the same reason as the cpu EMMC ids above. The
++ * three USB ids (11, 13, 40) are #82's, for the same reason again: the vendor
++ * CCF declares them and registers none, because the vendor dwc3 glue pokes
++ * this window's gates directly instead of taking clock handles.
++ */
++#define AX630C_RGMII_EPHY_CLK_SEL		0
++#define AX630C_CLK_SDIO_M_CARD_SEL		2
++#define AX630C_CLK_SD_CARD_SEL			3
++#define AX630C_CLK_NX_VO1_SEL			4
++#define AX630C_CLK_NX_VO0_SEL			5
++#define AX630C_CLK_FLASH_GLB_SEL		7
++#define AX630C_CLK_EMAC_RGMII_TX_SEL		8
++#define AX630C_CLK_1X_VO1_SEL			9
++#define AX630C_CLK_1X_VO0_SEL			10
++#define AX630C_USB_REF_ALT_CLK_EB		11
++#define AX630C_EPHY_CLK_EB			12
++#define AX630C_CLK_USB_REF_EB			13
++#define AX630C_CLK_SDIO_M_CARD_EB		15
++#define AX630C_CLK_SD_CARD_EB			16
++#define AX630C_CLK_NX_VO1_EB			17
++#define AX630C_CLK_NX_VO0_EB			18
++#define AX630C_CLK_EMAC_RMII_PHY_EB		21
++#define AX630C_CLK_EMAC_RGMII_TX_EB		22
++#define AX630C_CLK_EMAC_PTP_REF_EB		23
++#define AX630C_CLK_1X_VO1_EB			24
++#define AX630C_CLK_1X_VO0_EB			25
++#define AX630C_PCLK_SDIO_M_EB			27
++#define AX630C_PCLK_SD_M_EB			28
++#define AX630C_PCLK_PINMUX_EB			29
++#define AX630C_CLK_LPC_FLASH_EB			34
++#define AX630C_BUS_CLK_USB_EB			40
++#define AX630C_ACLK_SDIO_M_EB			41
++#define AX630C_ACLK_SD_M_EB			42
++#define AX630C_ACLK_EMAC_EB			43
++#define AX630C_CLK_SD_CARD_DIVN			46
++#define AX630C_CLK_NX_VO1_DIVN_FLASH		47
++#define AX630C_CLK_NX_VO0_DIVN_FLASH		48
++#define AX630C_CLK_1X_VO1_DIVN_FLASH		49
++#define AX630C_CLK_1X_VO0_DIVN_FLASH		50
++#define AX630C_CLK_SDIO_M_CARD_DIVN		51
++
++/* mm clk -- axera,ax630c-mm-clk */
++#define AX630C_CLK_VPP_SRC_SEL			0
++#define AX630C_CLK_TDP_SRC_SEL			1
++#define AX630C_CLK_MM_GLB_SEL			2
++#define AX630C_CLK_IVE_SRC_SEL			3
++#define AX630C_CLK_GDC_SRC_SEL			4
++#define AX630C_CLK_DPU_SRC_SEL			5
++#define AX630C_CLK_DPU_OUT_SEL			6
++#define AX630C_CLK_DPU_LITE_SRC_SEL		7
++#define AX630C_CLK_DPU_LITE_OUT_SEL		8
++#define AX630C_CLK_CSI_ASYNC_SEL		9
++#define AX630C_CLK_AXI2CSI_SRC_SEL		10
++#define AX630C_CLK_DPU_OUT_EB			12
++#define AX630C_CLK_DPU_LITE_OUT_EB		13
++#define AX630C_CLK_CSI_ASYNC_EB			14
++#define AX630C_PCLK_VPP_EB			15
++#define AX630C_PCLK_TDP_EB			16
++#define AX630C_PCLK_IVE_EB			17
++#define AX630C_PCLK_GDC_EB			18
++#define AX630C_PCLK_DPU_LITE_EB			19
++#define AX630C_PCLK_DPU_EB			20
++#define AX630C_PCLK_CMD_EB			21
++#define AX630C_PCLK_AXI2CSI_EB			22
++#define AX630C_CLK_VPP_SCL4_EB			23
++#define AX630C_CLK_VPP_SCL3_EB			24
++#define AX630C_CLK_VPP_SCL2_EB			25
++#define AX630C_CLK_VPP_SCL1_EB			26
++#define AX630C_CLK_VPP_SCL0_EB			27
++#define AX630C_CLK_VPP_EB			28
++#define AX630C_CLK_TDP_EB			29
++#define AX630C_CLK_LPC_MM_EB			30
++#define AX630C_CLK_IVE_EB			31
++#define AX630C_CLK_GDC_EB			32
++#define AX630C_CLK_FBCD_EB			33
++#define AX630C_CLK_FBC_EB			34
++#define AX630C_CLK_DPU_LITE_EB			35
++#define AX630C_CLK_DPU_EB			36
++#define AX630C_CLK_CMD_EB			37
++#define AX630C_CLK_AXI2CSI_EB			40
++#define AX630C_CLK_DPU_OUT_DIVN			41
++#define AX630C_CLK_DPU_LITE_OUT_DIVN		42
++
++/*
++ * periph clk -- axera,ax630c-periph-clk
++ *
++ * The six WDT ids are #75's, not #80's, and like the EMMC ids above they are
++ * declared but never registered by the vendor CCF driver -- its watchdog
++ * programmed the gates, the resets and the source mux itself, through a second
++ * mapping of this window.
++ */
++#define AX630C_SCLK_I2S_TDM_SEL			0
++#define AX630C_SCLK_I2S_M_SEL			1
++#define AX630C_CLK_WDT2_SEL			2
++#define AX630C_CLK_WDT0_SEL			3
++#define AX630C_CLK_TIMER_SEL			8
++/*
++ * The SPI masters' shared source mux and the SPI2 gates are #84's, and
++ * they are the same category again: declared by the vendor binding header,
++ * never registered by its CCF, and programmed by hand -- the vendor
++ * spi-dw-mmio.c pokes EB0 bit (6 + id) and EB3 bit (2 + id) through a
++ * second mapping of this window and then hard-codes 208 MHz as the SSI
++ * clock.
++ */
++#define AX630C_CLK_SPI_M2_SEL			9
++#define AX630C_CLK_I2S_REF0_SEL			12
++/*
++ * The I2C and GPIO ids below are #81's. Like the WDT ones they are declared by
++ * the vendor binding header and never registered by its CCF driver -- its I2C
++ * and GPIO drivers each mapped this window a second time and programmed their
++ * own source mux, block gate and per-instance gates by hand.
++ */
++#define AX630C_CLK_I2C_SEL			13
++#define AX630C_CLK_GPIO_SEL			14
++#define AX630C_SCLK_I2S_TDM_EB			16
++#define AX630C_SCLK_I2S_M_EB			17
++#define AX630C_CLK_WDT2_EB			18
++#define AX630C_CLK_WDT0_EB			19
++#define AX630C_CLK_TIMER_EB			24
++#define AX630C_CLK_SPI_M2_EB			25
++#define AX630C_CLK_I2S_REF0_EB			29
++#define AX630C_CLK_I2S_AUDIO_REF_EB		30
++#define AX630C_CLK_I2C_EB			31
++#define AX630C_CLK_GPIO_EB			32
++#define AX630C_CLK_TIMER0_EB			34
++/*
++ * The backlight (#84). The PWM block IS the DesignWare APB timer block:
++ * its source mux is CLK_TIMER_SEL and its class gate is CLK_TIMER_EB --
++ * the vendor pwm node names both by register offset and bit
++ * (clk-sel-offset = <0xD> is MUX0 bit 13, clk-glb-eb-offset = <0x9> is
++ * EB0 bit 9). Only the per-channel gate and the APB gate are new.
++ */
++#define AX630C_CLK_PWM00_EB			46
++#define AX630C_CLK_LPC_PERI_EB			47
++#define AX630C_CLK_I2C_MST0_EB			57
++#define AX630C_CLK_GPIO3_EB			58
++#define AX630C_CLK_GPIO2_EB			59
++#define AX630C_CLK_GPIO1_EB			60
++#define AX630C_CLK_GPIO0_EB			61
++#define AX630C_ACLK_AX_DMA_PER_EB		65
++#define AX630C_PCLK_PWM0_EB			66
++#define AX630C_PCLK_I2S_TDM_S_EB		67
++#define AX630C_PCLK_I2S_TDM_M_EB		68
++#define AX630C_PCLK_I2S_S_EB			69
++#define AX630C_PCLK_I2S_M_EB			70
++#define AX630C_PCLK_I2C_MST0_EB			80
++#define AX630C_PCLK_GPIO3_EB			81
++#define AX630C_PCLK_GPIO2_EB			82
++#define AX630C_PCLK_GPIO1_EB			83
++#define AX630C_PCLK_GPIO0_EB			84
++#define AX630C_PCLK_AX_DMA_PER_EB		86
++#define AX630C_PCLK_WDT2_EB			98
++#define AX630C_PCLK_WDT0_EB			99
++#define AX630C_PCLK_TIMER0_EB			113
++#define AX630C_PCLK_SPI_M2_EB			114
++#define AX630C_SCLK_I2S_TDM_DIVN		119
++#define AX630C_SCLK_I2S_M_DIVN			120
++#define AX630C_CLK_I2S_REF0_DIVN		121
++
++/* vpu clk -- axera,ax630c-vpu-clk */
++#define AX630C_CLK_VPU_GLB_SEL			0
++#define AX630C_CLK_VDEC_SRC_SEL			1
++#define AX630C_CLK_JENC_SRC_SEL			2
++#define AX630C_CLK_VENC_EB			4
++#define AX630C_CLK_VDEC_EB			5
++#define AX630C_CLK_LPC_VPU_EB			6
++#define AX630C_CLK_JENC_EB			7
++
++#endif /* _DT_BINDINGS_CLOCK_AX630C_H */
+diff --git a/include/dt-bindings/reset/ax630c-reset.h b/include/dt-bindings/reset/ax630c-reset.h
+new file mode 100644
+index 000000000..a444be531
+--- /dev/null
++++ b/include/dt-bindings/reset/ax630c-reset.h
+@@ -0,0 +1,217 @@
++/* SPDX-License-Identifier: (GPL-2.0 OR MIT) */
++/*
++ * Reset IDs for the Axera AX630C (AX620E family).
++ *
++ * Transcribed from docs/reference/mainline/reset-model-20260906.md section 6
++ * (issue #80), which derived them from 445 (consumer, reset-name) bindings in
++ * the vendor GPL device tree and deduplicated them to 144 distinct lines. The
++ * four AX630C_RST_PERIPH_WDT* lines are not in that count: SW_RST3 has no
++ * vendor DT consumer, and they come from wdt-model-20260906.md section 7.
++ *
++ * Each controller keeps its own ID namespace, exactly as
++ * dt-bindings/clock/ax630c-clock.h does -- the same numeric cell means a
++ * different line under a different phandle. The reset lines live in the same
++ * syscon windows as the clocks and are handed out by the same DT nodes, which
++ * carry both #clock-cells and #reset-cells.
++ *
++ * Names are the vendor consumer's node label plus its reset-name with the
++ * trailing _RST/_RESET stripped. That is the only human-readable
++ * identification these bits have; do not read a functional meaning into them
++ * beyond it. In particular the vendor DT and the vendor U-Boot disagree about
++ * which of the two GZIPD bits is the "core" one.
++ *
++ * The isp window (0x2500000) is absent: it has no clock node, no reset
++ * consumer anywhere in the vendor tree, and no driver has ever implemented it.
++ */
++
++#ifndef _DT_BINDINGS_RESET_AX630C_H
++#define _DT_BINDINGS_RESET_AX630C_H
++
++/* cpu clock-controller@1900000 -- SW_RST0, value word 0x10 */
++#define AX630C_RST_CPU_EMMC_CARD                       0
++#define AX630C_RST_CPU_EMMC                            1
++#define AX630C_RST_CPU_SPI4_PRST                       2
++#define AX630C_RST_CPU_SPI4                            3
++#define AX630C_RST_CPU_NR                              4
++
++/* comm clock-controller@2340000 -- SW_RST_0, value word 0x54 */
++#define AX630C_RST_COMM_AUDIO_CODEC_PRST               0
++#define AX630C_RST_COMM_BT_DPI0_CM_DPU_1X              1
++#define AX630C_RST_COMM_BT_DPI0_CM_DPU_NX              2
++#define AX630C_RST_COMM_BT_DPI1_CM_DPU_1X              3
++#define AX630C_RST_COMM_BT_DPI1_CM_DPU_NX              4
++/*
++ * The dphyrx TLB soft reset (#83). It is NOT from the 144-line vendor DT
++ * survey this file was transcribed from -- no vendor DT node binds it. It
++ * comes from the MIPI RX specification (spec-dphy-writes section 5 row 7),
++ * where the vendor driver deasserts it by writing bit 7 to the CLR alias of
++ * this same value word, 0x5c. Our CSI-2 receiver is its only consumer.
++ */
++#define AX630C_RST_COMM_DPHYRX_TLB                     5
++#define AX630C_RST_COMM_NR                             6
++
++/* vpu clock-controller@4030000 -- value word 0x0c */
++#define AX630C_RST_VPU_JENC                            0
++#define AX630C_RST_VPU_VDEC                            1
++#define AX630C_RST_VPU_VENC                            2
++#define AX630C_RST_VPU_NR                              3
++
++/* mm clock-controller@4430000 -- value word 0x10 */
++#define AX630C_RST_MM_VPP_RST8                         0
++#define AX630C_RST_MM_VPP_RST9                         1
++#define AX630C_RST_MM_VO1_MM_DPU_OUT                   2
++#define AX630C_RST_MM_VO1_MM_DPU_PRST                  3
++#define AX630C_RST_MM_VO1_MM_DPU                       4
++#define AX630C_RST_MM_VO0_MM_DPU_OUT                   5
++#define AX630C_RST_MM_VO0_MM_DPU_PRST                  6
++#define AX630C_RST_MM_VO0_MM_DPU                       7
++#define AX630C_RST_MM_GDC_RST0                         8
++#define AX630C_RST_MM_GDC_RST1                         9
++#define AX630C_RST_MM_GDC_RST2                         10
++#define AX630C_RST_MM_IVE_PRST                         11
++#define AX630C_RST_MM_IVE                              12
++#define AX630C_RST_MM_TDP_RST0                         13
++#define AX630C_RST_MM_TDP_RST1                         14
++#define AX630C_RST_MM_VPP_RST0                         15
++#define AX630C_RST_MM_VPP_RST1                         16
++#define AX630C_RST_MM_VPP_RST2                         17
++#define AX630C_RST_MM_VPP_RST3                         18
++#define AX630C_RST_MM_VPP_RST4                         19
++#define AX630C_RST_MM_VPP_RST5                         20
++#define AX630C_RST_MM_VPP_RST6                         21
++#define AX630C_RST_MM_VPP_RST7                         22
++#define AX630C_RST_MM_NR                               23
++
++/* dispc clock-controller@4600000 -- value word 0x0c */
++#define AX630C_RST_DISPC_DSI_DISPC_DPHY2DSI            0
++#define AX630C_RST_DISPC_LVDSTX_DPHYTX_PLL_DIV7        1
++#define AX630C_RST_DISPC_LVDSTX_DPHYTX_PLL             2
++#define AX630C_RST_DISPC_DSI_DISPC_DPHYTX              3
++#define AX630C_RST_DISPC_DSI_DISPC_DSI_RX_ESC          4
++#define AX630C_RST_DISPC_DSI_DISPC_SYS                 5
++#define AX630C_RST_DISPC_DSI_DISPC_TXESC               6
++#define AX630C_RST_DISPC_DSI_DISPC_TXPIX               7
++#define AX630C_RST_DISPC_DSI_DISPC_DSI_PRST            8
++#define AX630C_RST_DISPC_LVDSTX_LVDS_P                 9
++#define AX630C_RST_DISPC_NR                            10
++
++/* periph clock-controller@4870000 -- SW_RST0..3, value words 0x18..0x24 */
++#define AX630C_RST_PERIPH_AUDIO_CODEC                  0
++#define AX630C_RST_PERIPH_DMA_PER_DMAPER_ARST          1
++#define AX630C_RST_PERIPH_DMA_PER_DMAPER_PRST          2
++#define AX630C_RST_PERIPH_PUB_CE_MAIN_SW               3
++#define AX630C_RST_PERIPH_PUB_CE_CNT_SW                4
++#define AX630C_RST_PERIPH_PUB_CE_SOFT_SW               5
++#define AX630C_RST_PERIPH_PUB_CE_SW                    6
++#define AX630C_RST_PERIPH_PUB_CE_SW_PRST               7
++#define AX630C_RST_PERIPH_DMAC                         8
++#define AX630C_RST_PERIPH_AX_GPIO0_GPIO_PRST           9
++#define AX630C_RST_PERIPH_AX_GPIO0_GPIO                10
++#define AX630C_RST_PERIPH_AX_GPIO1_GPIO_PRST           11
++#define AX630C_RST_PERIPH_AX_GPIO1_GPIO                12
++#define AX630C_RST_PERIPH_AX_GPIO2_GPIO_PRST           13
++#define AX630C_RST_PERIPH_AX_GPIO2_GPIO                14
++#define AX630C_RST_PERIPH_AX_GPIO3_GPIO_PRST           15
++#define AX630C_RST_PERIPH_AX_GPIO3_GPIO                16
++#define AX630C_RST_PERIPH_I2C0_PRST                    17
++#define AX630C_RST_PERIPH_I2C0                         18
++#define AX630C_RST_PERIPH_I2C1_PRST                    19
++#define AX630C_RST_PERIPH_I2C1                         20
++#define AX630C_RST_PERIPH_I2C2_PRST                    21
++#define AX630C_RST_PERIPH_I2C2                         22
++#define AX630C_RST_PERIPH_I2C3_PRST                    23
++#define AX630C_RST_PERIPH_I2C3                         24
++#define AX630C_RST_PERIPH_I2C4_PRST                    25
++#define AX630C_RST_PERIPH_I2C4                         26
++#define AX630C_RST_PERIPH_I2C5_PRST                    27
++#define AX630C_RST_PERIPH_I2C5                         28
++#define AX630C_RST_PERIPH_I2C6_PRST                    29
++#define AX630C_RST_PERIPH_I2C6                         30
++#define AX630C_RST_PERIPH_I2C7_PRST                    31
++#define AX630C_RST_PERIPH_I2C7                         32
++#define AX630C_RST_PERIPH_I2C_SLV0_PRST                33
++#define AX630C_RST_PERIPH_I2C_SLV0                     34
++#define AX630C_RST_PERIPH_I2C_SLV1_PRST                35
++#define AX630C_RST_PERIPH_I2C_SLV1                     36
++#define AX630C_RST_PERIPH_I2S_MST0_PRST                37
++#define AX630C_RST_PERIPH_I2S_MST0                     38
++#define AX630C_RST_PERIPH_I2S_SLV0_PRST                39
++#define AX630C_RST_PERIPH_I2S_SLV0                     40
++#define AX630C_RST_PERIPH_I2S_TDM_MST0_PRST            41
++#define AX630C_RST_PERIPH_I2S_TDM_MST0                 42
++#define AX630C_RST_PERIPH_I2S_TDM_SLV0_PRST            43
++#define AX630C_RST_PERIPH_I2S_TDM_SLV0                 44
++#define AX630C_RST_PERIPH_PWM0_PWM_CH0                 45
++#define AX630C_RST_PERIPH_PWM0_PWM_CH1                 46
++#define AX630C_RST_PERIPH_PWM0_PWM_CH2                 47
++#define AX630C_RST_PERIPH_PWM0_PWM_CH3                 48
++#define AX630C_RST_PERIPH_PWM0_PWM                     49
++#define AX630C_RST_PERIPH_PWM1_PWM_CH0                 50
++#define AX630C_RST_PERIPH_PWM1_PWM_CH1                 51
++#define AX630C_RST_PERIPH_PWM1_PWM_CH2                 52
++#define AX630C_RST_PERIPH_PWM1_PWM_CH3                 53
++#define AX630C_RST_PERIPH_PWM1_PWM                     54
++#define AX630C_RST_PERIPH_PWM2_PWM_CH0                 55
++#define AX630C_RST_PERIPH_PWM2_PWM_CH1                 56
++#define AX630C_RST_PERIPH_PWM2_PWM_CH2                 57
++#define AX630C_RST_PERIPH_PWM2_PWM_CH3                 58
++#define AX630C_RST_PERIPH_PWM2_PWM                     59
++#define AX630C_RST_PERIPH_SPI0_PRST                    60
++#define AX630C_RST_PERIPH_SPI0                         61
++#define AX630C_RST_PERIPH_SPI1_PRST                    62
++#define AX630C_RST_PERIPH_SPI1                         63
++#define AX630C_RST_PERIPH_SPI2_PRST                    64
++#define AX630C_RST_PERIPH_SPI2                         65
++#define AX630C_RST_PERIPH_AX_HRTIMER_PRESET            66
++#define AX630C_RST_PERIPH_AX_HRTIMER                   67
++#define AX630C_RST_PERIPH_APB_TIMER1_PRESET            68
++#define AX630C_RST_PERIPH_APB_TIMER1                   69
++#define AX630C_RST_PERIPH_AX_UART0_PRESET              70
++#define AX630C_RST_PERIPH_AX_UART0                     71
++#define AX630C_RST_PERIPH_AX_UART1_PRESET              72
++#define AX630C_RST_PERIPH_AX_UART1                     73
++#define AX630C_RST_PERIPH_AX_UART2_PRESET              74
++#define AX630C_RST_PERIPH_AX_UART2                     75
++#define AX630C_RST_PERIPH_AX_UART3_PRESET              76
++#define AX630C_RST_PERIPH_AX_UART3                     77
++#define AX630C_RST_PERIPH_AX_UART4_PRESET              78
++#define AX630C_RST_PERIPH_AX_UART4                     79
++#define AX630C_RST_PERIPH_AX_UART5_PRESET              80
++#define AX630C_RST_PERIPH_AX_UART5                     81
++#define AX630C_RST_PERIPH_WDT0_PRST                    82
++#define AX630C_RST_PERIPH_WDT0_ARST                    83
++#define AX630C_RST_PERIPH_WDT2_PRST                    84
++#define AX630C_RST_PERIPH_WDT2_ARST                    85
++#define AX630C_RST_PERIPH_NR                           86
++
++/* flash clock-controller@10030000 -- SW_RST0/1, value words 0x14, 0x20 */
++#define AX630C_RST_FLASH_DMA_ARST                      0
++#define AX630C_RST_FLASH_DMA_PRST                      1
++#define AX630C_RST_FLASH_ETH0_EMAC                     2
++#define AX630C_RST_FLASH_ETH0_EPHY                     3
++#define AX630C_RST_FLASH_GZIPD                         4
++#define AX630C_RST_FLASH_GZIPD_CORE                    5
++#define AX630C_RST_FLASH_SD_CARDRST                    6
++#define AX630C_RST_FLASH_SD_ARST                       7
++#define AX630C_RST_FLASH_SD_PRST                       8
++#define AX630C_RST_FLASH_SDIO_CARDRST                  9
++#define AX630C_RST_FLASH_SDIO_ARST                     10
++#define AX630C_RST_FLASH_SDIO_PRST                     11
++#define AX630C_RST_FLASH_SPI_SLV_HRST                  12
++#define AX630C_RST_FLASH_SPI_SLV                       13
++#define AX630C_RST_FLASH_BT_DPI0_FLASH_DPU_1X          14
++#define AX630C_RST_FLASH_BT_DPI0_FLASH_DPU_NX          15
++#define AX630C_RST_FLASH_ETH0_EPHY_SHUTDOWN            16
++/*
++ * #82. SW_RST0 bits 24 and 25, appended rather than sorted into the bit order
++ * above so that no existing id moves. Neither line has a vendor DT consumer --
++ * the vendor dwc3 glue writes the two bits through the set/clear aliases by
++ * hand -- so the names are the glue's own (USB2_PHY_SW_RST, USB2_VCC_SW_RST)
++ * with the _SW_RST suffix stripped, exactly as the wdt lines above took theirs
++ * from the watchdog spec.
++ */
++#define AX630C_RST_FLASH_USB2_PHY                      17
++#define AX630C_RST_FLASH_USB2_VCC                      18
++#define AX630C_RST_FLASH_NR                            19
++
++#endif /* _DT_BINDINGS_RESET_AX630C_H */

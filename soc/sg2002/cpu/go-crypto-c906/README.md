@@ -17,7 +17,7 @@ with the copy in the patch or source tree; CI runs every check (`ci.yml`,
 | `xtheadvector.py` | shared: XTheadVector encoder, ChaCha round schedule, GNU as check |
 
 `LICENSE` and `CRYPTOGAMS-LICENSE` are the licences nanokvm-openssl ships for
-this code (`scripts/build-openssl.py`).
+this code (`soc/sg2002/llvm/assemble`).
 
 ## Encodings
 
@@ -152,7 +152,7 @@ the generic code.
 ## Checks
 
 ```sh
-B=riscv64-linux-gnu-   # or Buildroot's riscv64-buildroot-linux-musl-
+B=riscv64-linux-gnu-
 python3 gen_chacha_linux.py --binutils $B --check ../../kernel/0040-crypto-riscv-xtheadvector-chacha.patch
 python3 gen_poly1305_vector.py --binutils $B --linux --check ../../kernel/0077-crypto-riscv-xtheadvector-poly1305.patch
 python3 gen_poly1305_vector.py --binutils $B --rust --check ../../../../addons/rustdesk/src/poly1305_c906.S
@@ -162,4 +162,4 @@ python3 gen_aes_c906.py --selftest 30 --name aes_c906 --flavor linux --check ../
 python3 gen_sha2_c906.py --bits 256 --name sha256_blocks_c906 --flavor linux --check ../../kernel/0079-crypto-riscv-c906-sha2.patch lib/crypto/riscv/sha256-riscv64-c906.S
 ```
 
-The OpenSSL outputs are checked the same way (`ci.yml`, `scripts/build-openssl.py`).
+The OpenSSL outputs are checked the same way (`ci.yml`).

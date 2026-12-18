@@ -1,37 +1,37 @@
 {
   "component": "zerotier",
-  "kind": "gcc",
-  "profile": "zerotier.gcda.tar.xz",
+  "kind": "llvm",
+  "profile": "zerotier.proftext.xz",
   "weighting": "time",
   "recorded": {
-    "source": "23abac357fa029b9904881e0376cb8b0c939efaa",
+    "source": "bb3e3428d2d57dc38ebe1bd433c07b40bf71852b",
     "source_dirty": true,
     "build": {
-      "/var/tmp/nkos-pgo-stage/zt/zerotier-one": "1b62e98763c80c07090e4f38b9f3ab03fc6d8b89a4bb081c02d3d702c1eca41c"
+      "/var/tmp/nkos-pgo-stage/zt/zerotier-one": "e03a82287b240e29a1e170d338a434d9c7989a8da545c061fa5d55ead2f59fa5"
     },
     "scenarios": {
       "idle": {
         "weight": 30,
         "seconds": 90.0,
-        "counts": 623389069,
-        "scale": 1.025
+        "counts": 109195729,
+        "scale": 1.756453
       },
       "small": {
         "weight": 20,
-        "seconds": 61.5,
-        "counts": 35426190,
+        "seconds": 63.7,
+        "counts": 127864778,
         "scale": 1.0
       },
       "transfer": {
         "weight": 50,
-        "seconds": 26.5,
-        "counts": 47925323,
-        "scale": 5.801887
+        "seconds": 36.5,
+        "counts": 36897796,
+        "scale": 8.663443
       }
     },
     "not_recorded": [],
-    "functions": 4746,
-    "functions_ran": 1842,
-    "sha256": "2507693381d67275863167bf15b6f6caf7644d360748a31b22dcaba7a8e20cfc"
+    "functions": 2619,
+    "functions_ran": 997,
+    "sha256": "0a34611257808dd3960bd0f6008fd7039286120b677edf5563e090bf209d1a72"
   }
 }

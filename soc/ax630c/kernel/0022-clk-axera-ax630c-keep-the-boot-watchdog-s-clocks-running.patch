@@ -1,0 +1,65 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] clk: axera: ax630c: keep the boot watchdog's clocks running
+
+The boot loader arms wdt0, and it is what resets the board when Linux
+hangs or never comes up. Its counter and APB gates were ordinary gates
+held by the watchdog driver. If the driver's probe fails after taking
+them, devres drops the references and the counter stops, so a board
+that later hangs is never reset. Mark both gates CLK_IS_CRITICAL.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/drivers/clk/axera/clk-ax630c-tables.c b/drivers/clk/axera/clk-ax630c-tables.c
+index 3ee1973cf..fc53b1e20 100644
+--- a/drivers/clk/axera/clk-ax630c-tables.c
++++ b/drivers/clk/axera/clk-ax630c-tables.c
+@@ -28,9 +28,10 @@
+  *  - CLK_IGNORE_UNUSED is dropped everywhere. The vendor sets it on 62 of the
+  *    86 gates and on every mux and divider, which is a workaround for having
+  *    no consumer bindings rather than a description of the hardware. Nothing
+- *    on this SoC is marked CLK_IS_CRITICAL either, in the vendor table or
+- *    here; a clock that genuinely must keep running should be marked as such
+- *    once it is identified, not blanket-exempted from clk_disable_unused().
++ *    on this SoC is marked CLK_IS_CRITICAL in the vendor table; here only the
++ *    clocks that are known to have to keep running are (the eMMC, SD and pinmux
++ *    bus clocks, the boot watchdog's gates), each with its reason, rather
++ *    than blanket-exempting everything from clk_disable_unused().
+  *
+  *  - The parent arrays the vendor duplicates (TOP6 twelve times, VPU6 three,
+  *    MCLK13 six) are defined once and shared. The members were byte-identical
+@@ -991,13 +992,18 @@ static const struct ax630c_clk ax630c_periph_clks[] = {
+ 	AX630C_GATE_C(AX630C_CLK_I2S_REF0_EB, "clk_i2s_ref0_eb", "clk_i2s_ref0_divn", 0x04, 4, CLK_SET_RATE_PARENT),
+ 	AX630C_GATE_C(AX630C_CLK_I2S_AUDIO_REF_EB, "clk_i2s_audio_ref_eb", "hpll_12p288m", 0x04, 3, CLK_SET_RATE_PARENT),
+ 	/*
+-	 * The counter-clock gates. Not CLK_IS_CRITICAL: the watchdog driver
+-	 * holds wdt0's, and wdt2 is a block nothing on this board runs -- if
+-	 * clk_disable_unused() gates its counter the block stops counting,
+-	 * which is the safe direction for a watchdog nobody is petting.
++	 * The counter-clock gates. wdt2 is a block nothing on this board runs:
++	 * if clk_disable_unused() gates its counter the block stops counting,
++	 * which is harmless for a watchdog nobody armed. wdt0 is the one the
++	 * boot loader arms, and it is what resets the board when Linux hangs
++	 * or fails to come up. Its gates are CLK_IS_CRITICAL so that no
++	 * consumer can switch the counter off: a watchdog driver whose probe
++	 * fails drops its clock references on the way out, and with an
++	 * ordinary gate that would stop the counter that was meant to reset
++	 * the board.
+ 	 */
+ 	AX630C_GATE_C(AX630C_CLK_WDT2_EB, "clk_wdt2_eb", "clk_wdt2_sel", 0x04, 15, CLK_SET_RATE_PARENT),
+-	AX630C_GATE_C(AX630C_CLK_WDT0_EB, "clk_wdt0_eb", "clk_wdt0_sel", 0x04, 14, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_CLK_WDT0_EB, "clk_wdt0_eb", "clk_wdt0_sel", 0x04, 14, CLK_SET_RATE_PARENT | CLK_IS_CRITICAL),
+ 	/* The class gates (#81), one level above the per-instance ones. */
+ 	AX630C_GATE_C(AX630C_CLK_I2C_EB, "clk_i2c_eb", "clk_i2c_sel", 0x04, 2, CLK_SET_RATE_PARENT),
+ 	/*
+@@ -1056,9 +1062,9 @@ static const struct ax630c_clk ax630c_periph_clks[] = {
+ 	AX630C_GATE_C(AX630C_PCLK_AX_DMA_PER_EB, "pclk_ax_dma_per_eb", "pclk_top_sel", 0x0c, 11, CLK_SET_RATE_PARENT),
+ 	AX630C_GATE_C(AX630C_PCLK_TIMER0_EB, "pclk_timer0_eb", "pclk_top_sel", 0x10, 5, CLK_SET_RATE_PARENT),
+ 	AX630C_GATE_C(AX630C_PCLK_SPI_M2_EB, "pclk_spi_m2_eb", "pclk_top_sel", 0x10, 4, CLK_SET_RATE_PARENT),
+-	/* The APB gates of the same two blocks. */
++	/* The APB gates of the same two blocks; wdt0's is critical as above. */
+ 	AX630C_GATE_C(AX630C_PCLK_WDT2_EB, "pclk_wdt2_eb", "pclk_top_sel", 0x10, 20, CLK_SET_RATE_PARENT),
+-	AX630C_GATE_C(AX630C_PCLK_WDT0_EB, "pclk_wdt0_eb", "pclk_top_sel", 0x10, 19, CLK_SET_RATE_PARENT),
++	AX630C_GATE_C(AX630C_PCLK_WDT0_EB, "pclk_wdt0_eb", "pclk_top_sel", 0x10, 19, CLK_SET_RATE_PARENT | CLK_IS_CRITICAL),
+ 
+ 	AX630C_DIV_C(AX630C_SCLK_I2S_TDM_DIVN, "sclk_i2s_tdm_divn", "sclk_i2s_tdm_sel", 0x14, 14, 6, 20),
+ 	AX630C_DIV_C(AX630C_SCLK_I2S_M_DIVN, "sclk_i2s_m_divn", "sclk_i2s_m_sel", 0x14, 7, 6, 13),

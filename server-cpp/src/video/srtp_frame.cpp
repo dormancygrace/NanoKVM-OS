@@ -9,6 +9,7 @@
 #if defined(__riscv_xtheadvector)
 #include <bit>
 #include <riscv_vector.h>
+#define NKOS_SRTP_VECTOR 1
 #endif
 
 #include <atomic>
@@ -172,7 +173,7 @@ public:
 					log::warn("SRTP AES-CTR: hardware disabled ({}); using software", std::strerror(errno));
 				}
 				std::size_t k = 0;
-#if defined(__riscv_xtheadvector)
+#if defined(NKOS_SRTP_VECTOR)
 				for (; k + 4 <= completed; k += 4)
 					finish_four(items.data() + first + k, chain + k, outer_);
 #endif
@@ -284,7 +285,7 @@ private:
 		tag[9] = std::byte(ctx.h2 >> 16);
 	}
 
-#if defined(__riscv_xtheadvector)
+#if defined(NKOS_SRTP_VECTOR) && !defined(__clang__)
 	// HMAC-SHA1-80 on four packets. The keyed outer state has consumed 64 bytes.
 	// The last block contains the 20-byte inner digest, padding and the 672-bit length.
 	[[gnu::noinline]] static void finish_four(Item *items, const ChainPacket *chain, const SHA_CTX &outer)
@@ -339,6 +340,171 @@ private:
 		__riscv_vse32_v_u32m1(words[0], __riscv_vadd_vx_u32m1(a, outer.h0, lanes), lanes);
 		__riscv_vse32_v_u32m1(words[1], __riscv_vadd_vx_u32m1(b, outer.h1, lanes), lanes);
 		__riscv_vse32_v_u32m1(words[2], __riscv_vadd_vx_u32m1(c, outer.h2, lanes), lanes);
+		for (unsigned lane = 0; lane < lanes; ++lane) {
+			std::byte *tag = items[lane].data + items[lane].size;
+			put32(tag, words[0][lane]);
+			put32(tag + 4, words[1][lane]);
+			tag[8] = std::byte(words[2][lane] >> 24);
+			tag[9] = std::byte(words[2][lane] >> 16);
+		}
+	}
+#elif defined(NKOS_SRTP_VECTOR)
+	// Clang: the round below is written out in XTheadVector instructions. Its order (the schedule word and constant
+	// added to e first, then the rotation, then f) takes 6.2-6.5 us for four blocks on the SG2002; the intrinsics
+	// above compiled by nanokvm-llvm take 7.3-7.5 us, as long as four OpenSSL SHA1_Transform calls.
+	// Four SHA-1 compressions at once, one per 32-bit lane: words[j][lane] is message word j of a lane, all four lanes
+	// start from the same state h. The schedule stays in v16..v31, the working state in v1..v5 (the names of a..e
+	// move by one register per round), the round constant in v9; v6..v8 are scratch. Returns the first three
+	// state words of each lane in words[0..2].
+	#define SHA4_ROL(x, l, r) "th.vsll.vi	v6, " x ", " #l "\n\tth.vsrl.vi	" x ", " x ", " #r "\n\tth.vor.vv	" x ", " x ", v6\n\t"
+	#define SHA4_F1(b, c, d) "th.vxor.vv	v7, " c ", " d "\n\tth.vand.vv	v7, v7, " b "\n\tth.vxor.vv	v7, v7, " d "\n\t"
+	#define SHA4_F2(b, c, d) "th.vxor.vv	v7, " b ", " c "\n\tth.vxor.vv	v7, v7, " d "\n\t"
+	#define SHA4_F3(b, c, d) "th.vor.vv	v7, " b ", " c "\n\tth.vand.vv	v7, v7, " d "\n\tth.vand.vv	v10, " b ", " c "\n\tth.vor.vv	v7, v7, v10\n\t"
+	#define R(F, a, b, c, d, e, w) \
+		"th.vadd.vv	v8, " w ", v9\n\tth.vsll.vi	v6, " a ", 5\n\tth.vadd.vv	" e ", " e ", v8\n\tth.vsrl.vi	v8, " a ", 27\n\t" \
+		"th.vor.vv	v6, v6, v8\n\t" SHA4_##F(b, c, d) "th.vadd.vv	" e ", " e ", v6\n\t" \
+		"th.vadd.vv	" e ", " e ", v7\n\t" SHA4_ROL(b, 30, 2)
+	#define RS(F, a, b, c, d, e, w, w3, w8, w14) \
+		"th.vxor.vv	" w ", " w ", " w3 "\n\tth.vxor.vv	" w ", " w ", " w8 "\n\tth.vxor.vv	" w ", " w ", " w14 "\n\t" SHA4_ROL(w, 1, 31) \
+		R(F, a, b, c, d, e, w)
+	[[gnu::noinline]] static void sha1_four(std::uint32_t (*words)[4], const std::uint32_t h[5])
+	{
+		std::uint32_t *p = &words[0][0];
+		std::size_t four = 4, step = 16;
+		__asm__ volatile(
+			".option push\n\t"
+			".option arch, +xtheadvector\n\t"
+			"th.vsetvli	zero, %[four], e32, m1\n\t"
+			"mv	t0, %[p]\n\t"
+			"th.vle.v	v16, (t0)\n\tadd	t0, t0, %[step]\n\tth.vle.v	v17, (t0)\n\tadd	t0, t0, %[step]\n\t"
+			"th.vle.v	v18, (t0)\n\tadd	t0, t0, %[step]\n\tth.vle.v	v19, (t0)\n\tadd	t0, t0, %[step]\n\t"
+			"th.vle.v	v20, (t0)\n\tadd	t0, t0, %[step]\n\tth.vle.v	v21, (t0)\n\tadd	t0, t0, %[step]\n\t"
+			"th.vle.v	v22, (t0)\n\tadd	t0, t0, %[step]\n\tth.vle.v	v23, (t0)\n\tadd	t0, t0, %[step]\n\t"
+			"th.vle.v	v24, (t0)\n\tadd	t0, t0, %[step]\n\tth.vle.v	v25, (t0)\n\tadd	t0, t0, %[step]\n\t"
+			"th.vle.v	v26, (t0)\n\tadd	t0, t0, %[step]\n\tth.vle.v	v27, (t0)\n\tadd	t0, t0, %[step]\n\t"
+			"th.vle.v	v28, (t0)\n\tadd	t0, t0, %[step]\n\tth.vle.v	v29, (t0)\n\tadd	t0, t0, %[step]\n\t"
+			"th.vle.v	v30, (t0)\n\tadd	t0, t0, %[step]\n\tth.vle.v	v31, (t0)\n\t"
+			"th.vmv.v.x	v1, %[h0]\n\tth.vmv.v.x	v2, %[h1]\n\tth.vmv.v.x	v3, %[h2]\n\t"
+			"th.vmv.v.x	v4, %[h3]\n\tth.vmv.v.x	v5, %[h4]\n\t"
+			"th.vmv.v.x	v9, %[k0]\n\t"
+			R(F1, "v1", "v2", "v3", "v4", "v5", "v16")
+			R(F1, "v5", "v1", "v2", "v3", "v4", "v17")
+			R(F1, "v4", "v5", "v1", "v2", "v3", "v18")
+			R(F1, "v3", "v4", "v5", "v1", "v2", "v19")
+			R(F1, "v2", "v3", "v4", "v5", "v1", "v20")
+			R(F1, "v1", "v2", "v3", "v4", "v5", "v21")
+			R(F1, "v5", "v1", "v2", "v3", "v4", "v22")
+			R(F1, "v4", "v5", "v1", "v2", "v3", "v23")
+			R(F1, "v3", "v4", "v5", "v1", "v2", "v24")
+			R(F1, "v2", "v3", "v4", "v5", "v1", "v25")
+			R(F1, "v1", "v2", "v3", "v4", "v5", "v26")
+			R(F1, "v5", "v1", "v2", "v3", "v4", "v27")
+			R(F1, "v4", "v5", "v1", "v2", "v3", "v28")
+			R(F1, "v3", "v4", "v5", "v1", "v2", "v29")
+			R(F1, "v2", "v3", "v4", "v5", "v1", "v30")
+			R(F1, "v1", "v2", "v3", "v4", "v5", "v31")
+			RS(F1, "v5", "v1", "v2", "v3", "v4", "v16", "v29", "v24", "v18")
+			RS(F1, "v4", "v5", "v1", "v2", "v3", "v17", "v30", "v25", "v19")
+			RS(F1, "v3", "v4", "v5", "v1", "v2", "v18", "v31", "v26", "v20")
+			RS(F1, "v2", "v3", "v4", "v5", "v1", "v19", "v16", "v27", "v21")
+			"th.vmv.v.x	v9, %[k1]\n\t"
+			RS(F2, "v1", "v2", "v3", "v4", "v5", "v20", "v17", "v28", "v22")
+			RS(F2, "v5", "v1", "v2", "v3", "v4", "v21", "v18", "v29", "v23")
+			RS(F2, "v4", "v5", "v1", "v2", "v3", "v22", "v19", "v30", "v24")
+			RS(F2, "v3", "v4", "v5", "v1", "v2", "v23", "v20", "v31", "v25")
+			RS(F2, "v2", "v3", "v4", "v5", "v1", "v24", "v21", "v16", "v26")
+			RS(F2, "v1", "v2", "v3", "v4", "v5", "v25", "v22", "v17", "v27")
+			RS(F2, "v5", "v1", "v2", "v3", "v4", "v26", "v23", "v18", "v28")
+			RS(F2, "v4", "v5", "v1", "v2", "v3", "v27", "v24", "v19", "v29")
+			RS(F2, "v3", "v4", "v5", "v1", "v2", "v28", "v25", "v20", "v30")
+			RS(F2, "v2", "v3", "v4", "v5", "v1", "v29", "v26", "v21", "v31")
+			RS(F2, "v1", "v2", "v3", "v4", "v5", "v30", "v27", "v22", "v16")
+			RS(F2, "v5", "v1", "v2", "v3", "v4", "v31", "v28", "v23", "v17")
+			RS(F2, "v4", "v5", "v1", "v2", "v3", "v16", "v29", "v24", "v18")
+			RS(F2, "v3", "v4", "v5", "v1", "v2", "v17", "v30", "v25", "v19")
+			RS(F2, "v2", "v3", "v4", "v5", "v1", "v18", "v31", "v26", "v20")
+			RS(F2, "v1", "v2", "v3", "v4", "v5", "v19", "v16", "v27", "v21")
+			RS(F2, "v5", "v1", "v2", "v3", "v4", "v20", "v17", "v28", "v22")
+			RS(F2, "v4", "v5", "v1", "v2", "v3", "v21", "v18", "v29", "v23")
+			RS(F2, "v3", "v4", "v5", "v1", "v2", "v22", "v19", "v30", "v24")
+			RS(F2, "v2", "v3", "v4", "v5", "v1", "v23", "v20", "v31", "v25")
+			"th.vmv.v.x	v9, %[k2]\n\t"
+			RS(F3, "v1", "v2", "v3", "v4", "v5", "v24", "v21", "v16", "v26")
+			RS(F3, "v5", "v1", "v2", "v3", "v4", "v25", "v22", "v17", "v27")
+			RS(F3, "v4", "v5", "v1", "v2", "v3", "v26", "v23", "v18", "v28")
+			RS(F3, "v3", "v4", "v5", "v1", "v2", "v27", "v24", "v19", "v29")
+			RS(F3, "v2", "v3", "v4", "v5", "v1", "v28", "v25", "v20", "v30")
+			RS(F3, "v1", "v2", "v3", "v4", "v5", "v29", "v26", "v21", "v31")
+			RS(F3, "v5", "v1", "v2", "v3", "v4", "v30", "v27", "v22", "v16")
+			RS(F3, "v4", "v5", "v1", "v2", "v3", "v31", "v28", "v23", "v17")
+			RS(F3, "v3", "v4", "v5", "v1", "v2", "v16", "v29", "v24", "v18")
+			RS(F3, "v2", "v3", "v4", "v5", "v1", "v17", "v30", "v25", "v19")
+			RS(F3, "v1", "v2", "v3", "v4", "v5", "v18", "v31", "v26", "v20")
+			RS(F3, "v5", "v1", "v2", "v3", "v4", "v19", "v16", "v27", "v21")
+			RS(F3, "v4", "v5", "v1", "v2", "v3", "v20", "v17", "v28", "v22")
+			RS(F3, "v3", "v4", "v5", "v1", "v2", "v21", "v18", "v29", "v23")
+			RS(F3, "v2", "v3", "v4", "v5", "v1", "v22", "v19", "v30", "v24")
+			RS(F3, "v1", "v2", "v3", "v4", "v5", "v23", "v20", "v31", "v25")
+			RS(F3, "v5", "v1", "v2", "v3", "v4", "v24", "v21", "v16", "v26")
+			RS(F3, "v4", "v5", "v1", "v2", "v3", "v25", "v22", "v17", "v27")
+			RS(F3, "v3", "v4", "v5", "v1", "v2", "v26", "v23", "v18", "v28")
+			RS(F3, "v2", "v3", "v4", "v5", "v1", "v27", "v24", "v19", "v29")
+			"th.vmv.v.x	v9, %[k3]\n\t"
+			RS(F2, "v1", "v2", "v3", "v4", "v5", "v28", "v25", "v20", "v30")
+			RS(F2, "v5", "v1", "v2", "v3", "v4", "v29", "v26", "v21", "v31")
+			RS(F2, "v4", "v5", "v1", "v2", "v3", "v30", "v27", "v22", "v16")
+			RS(F2, "v3", "v4", "v5", "v1", "v2", "v31", "v28", "v23", "v17")
+			RS(F2, "v2", "v3", "v4", "v5", "v1", "v16", "v29", "v24", "v18")
+			RS(F2, "v1", "v2", "v3", "v4", "v5", "v17", "v30", "v25", "v19")
+			RS(F2, "v5", "v1", "v2", "v3", "v4", "v18", "v31", "v26", "v20")
+			RS(F2, "v4", "v5", "v1", "v2", "v3", "v19", "v16", "v27", "v21")
+			RS(F2, "v3", "v4", "v5", "v1", "v2", "v20", "v17", "v28", "v22")
+			RS(F2, "v2", "v3", "v4", "v5", "v1", "v21", "v18", "v29", "v23")
+			RS(F2, "v1", "v2", "v3", "v4", "v5", "v22", "v19", "v30", "v24")
+			RS(F2, "v5", "v1", "v2", "v3", "v4", "v23", "v20", "v31", "v25")
+			RS(F2, "v4", "v5", "v1", "v2", "v3", "v24", "v21", "v16", "v26")
+			RS(F2, "v3", "v4", "v5", "v1", "v2", "v25", "v22", "v17", "v27")
+			RS(F2, "v2", "v3", "v4", "v5", "v1", "v26", "v23", "v18", "v28")
+			RS(F2, "v1", "v2", "v3", "v4", "v5", "v27", "v24", "v19", "v29")
+			RS(F2, "v5", "v1", "v2", "v3", "v4", "v28", "v25", "v20", "v30")
+			RS(F2, "v4", "v5", "v1", "v2", "v3", "v29", "v26", "v21", "v31")
+			RS(F2, "v3", "v4", "v5", "v1", "v2", "v30", "v27", "v22", "v16")
+			RS(F2, "v2", "v3", "v4", "v5", "v1", "v31", "v28", "v23", "v17")
+			"th.vadd.vx	v1, v1, %[h0]\n\tth.vadd.vx	v2, v2, %[h1]\n\tth.vadd.vx	v3, v3, %[h2]\n\t"
+			"mv	t0, %[p]\n\t"
+			"th.vse.v	v1, (t0)\n\tadd	t0, t0, %[step]\n\tth.vse.v	v2, (t0)\n\tadd	t0, t0, %[step]\n\tth.vse.v	v3, (t0)\n\t"
+			".option pop\n"
+			:
+			: [p] "r"(p), [four] "r"(four), [step] "r"(step), [h0] "r"(h[0]), [h1] "r"(h[1]), [h2] "r"(h[2]),
+			  [h3] "r"(h[3]), [h4] "r"(h[4]), [k0] "r"(0x5a827999u), [k1] "r"(0x6ed9eba1u), [k2] "r"(0x8f1bbcdcu),
+			  [k3] "r"(0xca62c1d6u)
+			: "t0", "memory");
+	}
+	#undef R
+	#undef RS
+	#undef SHA4_ROL
+	#undef SHA4_F1
+	#undef SHA4_F2
+	#undef SHA4_F3
+
+	// HMAC-SHA1-80 on four packets, as above: the keyed outer state has consumed 64 bytes, and the last block holds
+	// the 20-byte inner digest, padding and the 672-bit length.
+	[[gnu::noinline]] static void finish_four(Item *items, const ChainPacket *chain, const SHA_CTX &outer)
+	{
+		constexpr std::size_t lanes = 4;
+		alignas(16) std::uint32_t words[16][lanes] = {};
+		for (unsigned lane = 0; lane < lanes; ++lane) {
+			for (unsigned j = 0; j < 5; ++j) {
+				std::uint32_t value;
+				std::memcpy(&value, chain[lane].state + 4 * j, sizeof value);
+				words[j][lane] = std::byteswap(value);
+			}
+			words[5][lane] = 0x80000000u;
+			words[15][lane] = (64 + 20) * 8;
+		}
+
+		const std::uint32_t h[5] = {outer.h0, outer.h1, outer.h2, outer.h3, outer.h4};
+		sha1_four(words, h);
 		for (unsigned lane = 0; lane < lanes; ++lane) {
 			std::byte *tag = items[lane].data + items[lane].size;
 			put32(tag, words[0][lane]);

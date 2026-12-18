@@ -1,12 +1,11 @@
 # NanoKVM OS build scripts
 
-The complete SD card image is built by [platform/build.sh](../platform/README.md).
-It calls these component builders:
+The complete SD card image is built by [the LLVM builder](../soc/sg2002/llvm/README.md)
+and [platform/build.sh](../platform/README.md). They call these component builders:
 
 | Script | Builds |
 |---|---|
-| build-busybox-devmem.sh, build-usb-audio.py | `devmem` and `usb-audio-capture` |
-| build-openssl.py | Pinned OpenSSL 3.5 LTS runtime with the C906/O3 profile |
+| build-busybox-devmem.sh | `devmem` |
 | build-alpine-packages.sh | the OS packages, inside the Alpine builder tree |
 
 The scripts only the SG2002 build uses (the SOPHGO media libraries,
@@ -15,10 +14,9 @@ EDID profiles, the FIP and the OpenSBI manifest, the SD card image, the
 OLED images and the stock migration package) are in
 [soc/sg2002/scripts](../soc/sg2002/scripts).
 
-Run them through `platform/build.sh`: it prepares their pinned sources and toolchain.
+Run them through the build: it prepares their pinned sources and compiler.
 The update format is described in [docs/UPDATES.md](../docs/UPDATES.md).
-Releases use signed Alpine APKs. Buildroot is limited to the platform compiler,
-host tools and boot initramfs.
+Releases use signed Alpine APKs.
 
 ## Alpine port tooling
 
@@ -28,7 +26,6 @@ separately. The main entry points are:
 
 | Script | Purpose |
 |---|---|
-| build-openssl.py | Pinned OpenSSL 3.5 LTS runtime with the C906/O3 profile |
 | build-alpine-packages.sh | Build the signed NanoKVM APK repository from exported payloads. |
 
 See firmware/alpine/README.md for architecture and the physical recovery path.

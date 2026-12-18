@@ -28,7 +28,7 @@ import tempfile
 import tomllib
 import urllib.request
 
-from nanokvm_cpu_profile import flags, record
+import addon_llvm
 import rust_profile_rename
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -110,7 +110,6 @@ def report_cargo_failure(log, messages):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--linker', type=Path, required=True, help='riscv64 musl GCC (its ar is used too)')
     parser.add_argument('--apk', type=Path, required=True,
                         help='host apk-tools 3 with mkpkg, run as root or under fakeroot (dynamically linked)')
     parser.add_argument('--output', type=Path, required=True)
@@ -142,11 +141,10 @@ def main():
     package_version = f'{version}-r{revision}'
     url = f'https://github.com/zeroclaw-labs/zeroclaw/archive/refs/tags/v{version}.tar.gz'
 
-    # Not resolved: a Buildroot compiler is a symlink to its wrapper.
-    linker = args.linker.absolute()
-    if not str(linker).endswith('gcc'):
-        parser.error('--linker must name a ...-gcc')
-    ar = str(linker)[:-len('gcc')] + 'ar'
+    # Clang with LLD and the musl of the LLVM build, for the C code of crates and the link (scripts/addon_llvm.py;
+    # LLVM_ROOT, C906_ROOT, NANOKVM_LLVM_SDK in the environment).
+    toolchain = addon_llvm.tools(ROOT / 'work/zeroclaw-llvm')
+    linker, ar = toolchain.cc, toolchain.ar
 
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
@@ -194,7 +192,7 @@ def main():
     unwind = root / 'rust-unwind'
     unwind.mkdir()
     shutil.copyfile(sysroot / 'lib/rustlib' / TARGET / 'lib/self-contained/libunwind.a', unwind / 'libunwind.a')
-    cflags = flags('openssl') + ['-g0']
+    cflags = toolchain.cflags + ['-g0']
     target_env = TARGET.replace('-', '_')
     # Profile-guided optimization of the Rust code: what ran in the recorded
     # sessions is optimized for speed, the rest for size. Against opt-level 2
@@ -352,7 +350,7 @@ def main():
 
     install(binary, 'usr/bin/zeroclaw', 0o755)
     meta = f'usr/share/{NAME}'
-    record(root / 'cpu-profile.json', linker, 'openssl', cflags)
+    toolchain.record(root / 'cpu-profile.json', cflags)
     install(root / 'cpu-profile.json', f'{meta}/cpu-profile.json')
     source = {
         'upstream': url, 'upstream_sha512': digest, 'upstream_version': version,

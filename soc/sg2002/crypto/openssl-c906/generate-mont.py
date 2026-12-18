@@ -334,8 +334,8 @@ def generate(name='bn_mul_mont', fallback='bn_mul_mont_rv64'):
     for num in SIZES:
         body(e, num, f'.Lmont{num}')
     e(f'.size {name}, .-{name}')
-    # hot-sections.ld puts this where bn_mul_mont_fixed_top stood with its C multiplication (140 bytes and 4 of
-    # alignment), so that the functions listed after it keep their addresses; only libcrypto has it.
+    # The GCC build's function order put this where bn_mul_mont_fixed_top stood with its C multiplication (140
+    # bytes and 4 of alignment), so that the functions listed after it kept their addresses; only libcrypto has it.
     e('.section .text.nkos_bn_gap, "ax", @progbits')
     e('.space 144')
     return '\n'.join(out) + '\n'

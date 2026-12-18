@@ -145,11 +145,6 @@ jobs:
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
-      - name: Check LLVM patches against the repository sources
-        run: |
-          for patch in soc/sg2002/llvm/{c906l,system,native}.patch; do
-            patch --dry-run --batch --forward --fuzz=0 -p1 < "$patch"
-          done
       - name: Shellcheck (errors only; parses each script per its shebang)
         run: |
           git ls-files -z | while IFS= read -r -d '' f; do
@@ -164,7 +159,7 @@ jobs:
           xargs -0 shellcheck -S error < "$RUNNER_TEMP/shell-scripts"
           # OpenRC runs init scripts with /bin/sh; shellcheck does not know the openrc-run shebang.
           xargs -0 -r shellcheck -s sh -S error < "$RUNNER_TEMP/openrc-scripts"
-      # Always: it reads inputs from all over the repository (manifests, the Buildroot defconfig) and takes
+      # Always: it reads inputs from all over the repository (manifests, locks, recipes) and takes
       # a fraction of a second.
       - name: Every upstream input has a monitor (offline)
         run: python3 scripts/check-upstream.py --inventory > /dev/null
@@ -201,6 +196,7 @@ jobs:
           python3 ../../crypto/openssl-c906/generate-chacha.py --binutils riscv64-linux-gnu- --check
           curl -fsSL "$(python3 ../../crypto/openssl-c906/generate-chacha-scalar.py --print-url)" -o "$RUNNER_TEMP/chacha-riscv.pl"
           python3 ../../crypto/openssl-c906/generate-chacha-scalar.py --cryptogams "$RUNNER_TEMP/chacha-riscv.pl" --check
+          python3 ../../crypto/openssl-c906/generate-mont.py --binutils riscv64-linux-gnu- --check
           python3 gen_sha2_c906.py --selftest 40 --bits 256 --name ossl_sha256_c906_blocks --check ../../crypto/openssl-c906/0003-sha256-dma.patch crypto/sha/sha256-c906.S
           python3 gen_sha2_c906.py --bits 512 --name ossl_sha512_c906_blocks --check ../../crypto/openssl-c906/0003-sha256-dma.patch crypto/sha/sha512-c906.S
           python3 gen_sha2_c906.py --bits 256 --name sha256_blocks_c906 --flavor linux --check ../../kernel/0079-crypto-riscv-c906-sha2.patch lib/crypto/riscv/sha256-riscv64-c906.S

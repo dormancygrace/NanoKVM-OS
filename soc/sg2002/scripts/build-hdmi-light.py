@@ -2,28 +2,29 @@
 """Build the complete HDMI-light media bundle; never install or edit a device.
 
 Requires prepared NANOKVM_MPI_SOURCE, NANOKVM_SENSOR_SOURCE,
-NANOKVM_INIH_SOURCE, NANOKVM_BUILDROOT_OUTPUT and an empty or new
+NANOKVM_INIH_SOURCE, NANOKVM_LLVM_SDK and an empty or new
 NANOKVM_HDMI_LIGHT_OUTPUT directory. NANOKVM_MPI_THIRDPARTY_OUTPUT supplies
 the prepared BIN build's json-c/miniz license notices. Production builds
 use this same two-library bundle.
 """
-import hashlib
-import json
-import os
-import shutil
-import subprocess
 import sys
 from pathlib import Path
 
 # The shared build helpers are in the repository's scripts/.
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'scripts'))
+from nanokvm_llvm import Toolchain  # noqa: E402
+import hashlib
+import json
+import os
+import shutil
+import subprocess
 from nanokvm_mmf_link import audit_bundle  # noqa: E402
 
 repo = Path(__file__).resolve().parents[3]
 mpi = Path(os.environ['NANOKVM_MPI_SOURCE']).resolve()
 output = Path(os.environ['NANOKVM_HDMI_LIGHT_OUTPUT']).resolve()
-cross = str(Path(os.environ['NANOKVM_BUILDROOT_OUTPUT']).resolve()
-            / 'host/bin/riscv64-buildroot-linux-musl-')
+sdk = Toolchain()
+cross = sdk.tool('')
 notices = Path(os.environ['NANOKVM_MPI_THIRDPARTY_OUTPUT']).resolve() / 'stage/share/licenses'
 for path in (notices / 'json_c/COPYING', notices / 'miniz/LICENSE'):
     if not path.is_file():
@@ -31,8 +32,10 @@ for path in (notices / 'json_c/COPYING', notices / 'miniz/LICENSE'):
 if output.exists() and any(output.iterdir()):
     raise SystemExit('Use an empty dedicated output directory for this experiment')
 for key in ('NANOKVM_MPI_SOURCE', 'NANOKVM_SENSOR_SOURCE', 'NANOKVM_INIH_SOURCE',
-            'NANOKVM_BUILDROOT_OUTPUT'):
+            'NANOKVM_LLVM_SDK'):
     source = Path(os.environ[key]).resolve()
+    if key == 'NANOKVM_LLVM_SDK':
+        source = sdk.sysroot
     if output == source or output in source.parents or source in output.parents:
         raise SystemExit('Experiment output must be separate from prepared inputs')
 output.mkdir(parents=True, exist_ok=True)

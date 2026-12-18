@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Build the optional ZeroTier One APK (nanokvm-zerotier) from ZeroTier's release.
 
-Cross-compiles the MPL-2.0 agent with the NanoKVM riscv64 musl toolchain and
-the C906 profile, without ZeroTier's source-available network controller
+Cross-compiles the MPL-2.0 agent with the LLVM build's Clang (C906 profile,
+libc++ linked in; scripts/addon_llvm.py), without ZeroTier's source-available network controller
 (ZT_NONFREE) or SSO. The upstream archive is pinned by the checksum in
 firmware/alpine/packages/nanokvm-zerotier/APKBUILD.
 The APK must record root:root for every file: the script reads that back with
@@ -13,6 +13,7 @@ import argparse
 import atexit
 import hashlib
 import json
+import lzma
 import os
 from pathlib import Path
 import re
@@ -23,7 +24,7 @@ import tarfile
 import tempfile
 import urllib.request
 
-from nanokvm_cpu_profile import flags, profile_use, record
+import addon_llvm
 
 ROOT = Path(__file__).resolve().parents[1]
 PKG = ROOT / 'firmware/alpine/packages/nanokvm-zerotier'
@@ -31,7 +32,7 @@ NAME = 'nanokvm-zerotier'
 HWCRYPTO_HEADER = Path('soc/sg2002/modules/hwcrypto/hwcrypto.h')
 GHASH_GENERATOR = Path('soc/sg2002/cpu/go-crypto-c906/gen_ghash_table.py')
 # The recorded execution profile (pgo/README.md, component zerotier).
-PROFILE = PKG / 'profile/zerotier.gcda.tar.xz'
+PROFILE = PKG / 'profile/zerotier.proftext.xz'
 
 # Code under ext/ that the agent may compile in or include, with its license
 # file and SPDX identifier. An ext/ directory that a build uses and that is
@@ -103,7 +104,7 @@ def owners(dump):
 
 
 def used_ext(tree):
-    """The ext/ directories behind the objects of this build, from gcc's -MD files.
+    """The ext/ directories behind the objects of this build, from the compiler's -MD files.
 
     -MD, not -MMD: ext/ is an -isystem directory, so -MMD would omit its
     header-only libraries."""
@@ -118,7 +119,6 @@ def used_ext(tree):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--cc', type=Path, required=True, help='riscv64 musl GCC (its g++ and strip are used too)')
     parser.add_argument('--apk', type=Path,
                         help='host apk-tools 3 with mkpkg, run as root or under fakeroot (dynamically linked); '
                         'not needed with --pgo generate')
@@ -162,12 +162,9 @@ def main():
     package_version = f'{version}-r{revision}'
     url = f'https://github.com/zerotier/ZeroTierOne/archive/refs/tags/{ztver}.tar.gz'
 
-    # Not resolved: a Buildroot compiler is a symlink to its wrapper.
-    cc = args.cc.absolute()
-    prefix = str(cc)[:-len('gcc')] if str(cc).endswith('gcc') else None
-    if not prefix:
-        parser.error('--cc must name a ...-gcc')
-    cxx, strip = prefix + 'g++', prefix + 'strip'
+    # Clang, LLD, the musl sysroot and libc++ of the LLVM build (LLVM_ROOT, C906_ROOT, NANOKVM_LLVM_SDK).
+    toolchain = addon_llvm.tools(ROOT / 'work/zerotier-llvm')
+    cc, cxx, strip = toolchain.cc, toolchain.cxx, toolchain.strip
 
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
@@ -213,21 +210,21 @@ def main():
                     '--output', str(tree / 'node/ghash-c906.S')], check=True)
 
     # Use the same scalar C906 compiler profile as OpenSSL.
-    cflags = flags('openssl') + ['-g0', '-fstack-protector-strong', '-MD']
+    cflags = toolchain.cflags + ['-g0', '-fstack-protector-strong', '-MD']
     ldflags = ['-pie', '-Wl,-z,relro,-z,now', '-Wl,-z,noexecstack', '-Wl,--as-needed']
-    # The execution profile: edge counters only, written by the agent at its exit (SIGTERM: it ends normally) under
-    # /var/tmp/nkos-pgo/zerotier, each object's named by its path in the source tree.
+    # The execution profile: Clang's counters, written by the agent at its exit (SIGTERM: it ends normally) under
+    # /var/tmp/nkos-pgo/zerotier. make compiles by paths relative to the tree, which name static functions in it.
     if args.pgo == 'generate':
-        # (The counters change what GCC's flow warnings see: Bond.cpp's role "may be used uninitialized".)
-        pgo_flags = ['-fprofile-generate', '-fno-profile-values', '-fprofile-update=atomic',
-                     '-fprofile-dir=/var/tmp/nkos-pgo/zerotier', f'-fprofile-prefix-path={tree}',
-                     '-Wno-error=maybe-uninitialized']
+        pgo_flags = ['-fprofile-generate=/var/tmp/nkos-pgo/zerotier', '-fprofile-update=atomic']
         cflags += pgo_flags
         ldflags += pgo_flags
     elif args.pgo == 'use':
-        cflags += profile_use(args.pgo_profile or PROFILE, tree) + [
-            '-fno-profile-values', '-fprofile-correction', '-Wmissing-profile', '-Wno-error=missing-profile',
-            '-Wno-error=coverage-mismatch']
+        text = root / 'zerotier.proftext'
+        with lzma.open(args.pgo_profile or PROFILE, 'rb') as packed:
+            text.write_bytes(packed.read())
+        subprocess.run([toolchain.toolchain.tool('profdata'), 'merge', '-o', str(root / 'zerotier.profdata'), str(text)],
+                       check=True)
+        cflags += [f'-fprofile-use={root / "zerotier.profdata"}']
     env = {k: v for k, v in os.environ.items() if k not in ('CFLAGS', 'CXXFLAGS', 'LDFLAGS', 'DEFS')}
     make = ['make', f'-j{args.jobs}', f'CC={cc}', f'CXX={cxx}', f'STRIP={strip}',
             'CFLAGS=' + ' '.join(cflags), 'CXXFLAGS=' + ' '.join(cflags), 'LDFLAGS=' + ' '.join(ldflags),
@@ -313,7 +310,9 @@ def main():
             src.write_text('\n'.join(notice).strip() + '\n\n' + full.read_text())
         install(src, f'{share}/{name}.LICENSE')
     meta = f'usr/share/{NAME}'
-    record(root / 'cpu-profile.json', cxx, 'openssl', cflags)
+    # The package records the profile name without the random staging directory.
+    recorded = [flag.replace(f'-fprofile-use={root}/', '-fprofile-use=') for flag in cflags]
+    toolchain.record(root / 'cpu-profile.json', recorded)
     install(root / 'cpu-profile.json', f'{meta}/cpu-profile.json')
     # MPL-2.0 section 3.2: where the upstream Source Code Form and the
     # NanoKVM modifications are available.

@@ -1,0 +1,23 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] arm64: dts: axera: ax630c: describe the eMMC CQE registers
+
+The eMMC controller has a CQE (CQHCI version 5.10) at offset 0x400.
+Split the register space into the host controller and the CQE regions
+so that sdhci-cadence enables command queuing.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/arch/arm64/boot/dts/axera/ax630c.dtsi b/arch/arm64/boot/dts/axera/ax630c.dtsi
+index 5a413580a..e5e32cd3f 100644
+--- a/arch/arm64/boot/dts/axera/ax630c.dtsi
++++ b/arch/arm64/boot/dts/axera/ax630c.dtsi
+@@ -709,7 +709,8 @@ i2c0: i2c@4850000 {
+ 		 */
+ 		emmc: mmc@1b40000 {
+ 			compatible = AX630C_SDHCI_COMPAT, "cdns,sd4hc";
+-			reg = <0x0 0x1b40000 0x0 0x10000>;
++			reg = <0x0 0x1b40000 0x0 0x400>, <0x0 0x1b40400 0x0 0x60>;
++			reg-names = "hc", "cqhci";
+ 			interrupts = <GIC_SPI 9 IRQ_TYPE_LEVEL_HIGH>;
+ 			clocks = <&cpu_clk AX630C_CLK_EMMC_CARD_EB>;
+ 			pinctrl-names = "default";

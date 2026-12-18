@@ -16,8 +16,11 @@
   "kernel_strict_align": false,
   "kernel_function_align": 64,
   "openssl_optimization": "-O3",
+  "llvm_openssl_optimization": "-Os",
   "tpu_optimization": "-O3",
   "server_optimization": "-O2",
+  "llvm_server_optimization": "-Os",
+  "llvm_server_lto": "full",
   "torrent_optimization": "-O3",
   "webrtc_optimization": "-O3",
   "jpeg_optimization": "-O3"

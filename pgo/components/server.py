@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""NanoKVM-Server and nkos-torrent: GCC counters (server-cpp/profile, pgo/README.md).
+"""NanoKVM-Server and nkos-torrent: Clang counters (server-cpp/profile/llvm, pgo/README.md).
 
-Built with PGO=generate (server-cpp/build.sh), every program of server-cpp writes its counters to
-/var/tmp/nkos-pgo when it exits. The server and the torrent helper are bind-mounted over the installed ones; the
+Built with PGO=generate in the LLVM build (soc/sg2002/llvm/server, server-cpp/build.sh), every program of server-cpp
+writes its counters to /var/tmp/nkos-pgo when it exits. (The GCC build's profile, server-cpp/profile, was recorded
+by this component with KIND gcc.) The server and the torrent helper are bind-mounted over the installed ones; the
 other helpers run too rarely to matter and keep the installed builds.
 """
 
@@ -20,9 +21,9 @@ from pathlib import Path
 from components import Scenario
 
 NAME = 'server'
-KIND = 'gcc'
-MANIFEST = 'server-cpp/profile/manifest.json'
-PROFILE = 'server.gcda.tar.xz'
+KIND = 'llvm'
+MANIFEST = 'server-cpp/profile/llvm/manifest.json'
+PROFILE = 'server.proftext.xz'
 COUNTERS = '/var/tmp/nkos-pgo'
 SERVICE = 'nanokvm-app'
 # Device path: the file of the instrumented build (the server build's output directory).
@@ -34,6 +35,17 @@ STATE = ['/etc/kvm/usb', '/kvmapp/kvm/type', '/kvmapp/kvm/transport', '/etc/kvm/
 SEED_DIR = '/var/tmp/nkos-pgo-seed'
 
 # --- helpers ---
+
+
+def portable_names(text):
+    """Clang names a static function by its source file's path as the compiler was given it, absolute below the build's
+    output directory (OUTPUT/tree/..., OUTPUT/build/...): the profile keeps the part below OUTPUT, and
+    server-cpp/build.sh puts its own OUTPUT back."""
+    out = re.sub(r'^[^#;\n]*/server/out/((?:tree|build)/[^;\n]*;)', r'\1', text, flags=re.M)
+    left = re.findall(r'^/[^;\n]*;', out, flags=re.M)
+    if left:
+        raise SystemExit(f'{len(left)} functions are named by a path outside the build output, e.g. {left[0]}')
+    return out
 
 
 def check_stream(step, r, secs):
@@ -374,7 +386,7 @@ def torrent(c):
     sha = d.run(f'sha256sum {SEED_DIR}/data/pgo/{name}').split()[0]
     # The seeder's own counters go to discard/: it shares libtransmission's objects with nkos-torrent.
     # Stopped by its pid: pkill -f would match the shell that runs it too.
-    d.run(f'cd {SEED_DIR} && (GCOV_PREFIX={SEED_DIR}/discard setsid ./seed {SEED_DIR}/data/pgo {SEED_DIR}/state '
+    d.run(f'cd {SEED_DIR} && (LLVM_PROFILE_FILE={SEED_DIR}/discard/%p.profraw setsid ./seed {SEED_DIR}/data/pgo {SEED_DIR}/state '
           f'51913 6981 {address} > {SEED_DIR}/seed.log 2>&1 < /dev/null & echo $! > {SEED_DIR}/seed.pid)')
     b = c.bridge
     try:

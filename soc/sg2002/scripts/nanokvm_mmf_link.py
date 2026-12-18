@@ -5,7 +5,7 @@ ISP's image processing: the open ISP runtime only passes the sensor geometry to
 VI and binds no 3A library or IQ block (soc/sg2002/native/cvi_mpi/0017,
 soc/sg2002/sensor/patches/0006), so no closed ISP/3A library is linked.
 """
-from pathlib import Path
+from nanokvm_llvm import Toolchain
 import hashlib
 import json
 import re
@@ -33,7 +33,7 @@ def symbols(cross, paths, *, dynamic=False, undefined=False):
 def mmf_symbols(cross, obj):
     names = sorted(symbols(cross, [obj]))
     demangled = subprocess.check_output(
-        [cross + 'c++filt'], input='\n'.join(names) + '\n', text=True).splitlines()
+        [cross + 'cxxfilt'], input='\n'.join(names) + '\n', text=True).splitlines()
     # The established ABI contains both C++ mangled and extern "C" entry points.
     result = {name for name, display in zip(names, demangled)
               if display.startswith('mmf_')}
@@ -62,7 +62,7 @@ def link_hdmi_light(cross, mpi, objects, shared, output):
     export_file.write_text('{\n  global:\n' + ''.join('    ' + n + ';\n' for n in sorted(exports))
                            + '  local: *;\n};\n')
     subprocess.run([
-        cross + 'g++', '-shared', '-Wl,-z,defs', '-Wl,-soname,libkvm_mmf.so',
+        *Toolchain().link(), '-shared', '-Wl,-z,defs', '-Wl,-soname,libkvm_mmf.so',
         '-Wl,--gc-sections', '-Wl,--version-script=' + str(export_file),
         '-Wl,-Map,' + str(output / 'hdmi-light.map'),
         '-Wl,--start-group', *map(str, objects), *map(str, archives), '-Wl,--end-group',
@@ -72,7 +72,7 @@ def link_hdmi_light(cross, mpi, objects, shared, output):
     if actual != exports:
         raise ValueError('Unexpected compact MMF export set: ' + repr(actual ^ exports))
     dependencies = needed(cross, shared)
-    allowed = {'libc.so', 'libstdc++.so.6', 'libgcc_s.so.1'}
+    allowed = {'libc.musl-riscv64.so.1'}
     if set(dependencies) - allowed:
         raise ValueError('Unexpected compact MMF dependencies: ' + repr(dependencies))
     metadata = {
@@ -94,10 +94,9 @@ def audit_bundle(cross, bundle):
         for name in needed(cross, path):
             if name in resolved:
                 continue
-            if name not in {'libc.so', 'libstdc++.so.6', 'libgcc_s.so.1'}:
+            if name not in {'libc.musl-riscv64.so.1'}:
                 raise ValueError('Unbundled media dependency: ' + name)
-            system = Path(subprocess.check_output(
-                [cross + 'gcc', '-print-file-name=' + name], text=True).strip())
+            system = Toolchain().sysroot / 'usr/lib' / name
             if not system.is_file():
                 raise FileNotFoundError('Toolchain runtime library missing: ' + name)
             resolved[name] = system

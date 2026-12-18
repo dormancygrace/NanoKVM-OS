@@ -62,6 +62,19 @@
       }
     },
     {
+      "name": "nanokvm-llvm",
+      "path": "soc/sg2002/llvm/fetch",
+      "pattern": "^backend=([0-9a-f]{40})$",
+      "kind": "github-commit",
+      "repo": "dormancygrace/nanokvm-llvm",
+      "branch": "main",
+      "pull_request": {
+        "id": "nanokvm-llvm",
+        "mode": "llvm-pin",
+        "note": "The compiler of the whole LLVM build and of the add-ons. Its CI rebuilds everything and fails on any compiler warning. A hash-mismatch warning in the kernel, or a large `dropped` count in the server's `profile-fit.txt`, means the new compiler changed the code before instrumentation: re-record that execution profile (pgo/README.md) in this PR."
+      }
+    },
+    {
       "name": "sipeed-sdk",
       "path": "soc/sg2002/sources.lock",
       "pattern": "^sipeed-sdk\\s+\\S+\\s+([0-9a-f]{40})",
@@ -493,18 +506,6 @@
       "repo": "rustdesk/rustdesk",
       "pull_request": {
         "id": "rustdesk-protocol-reference",
-        "mode": "review"
-      }
-    },
-    {
-      "name": "GCC compiler",
-      "path": "platform/build.sh",
-      "pattern": "gcc\" -dumpfullversion\\)\" = ([0-9.]+)",
-      "kind": "index",
-      "url": "https://ftp.gnu.org/gnu/gcc/",
-      "upstream_pattern": "href=\"gcc-([0-9]+\\.[0-9]+\\.[0-9]+)/\"",
-      "pull_request": {
-        "id": "gcc-compiler",
         "mode": "review"
       }
     },

@@ -5,7 +5,7 @@ NanoKVM OS retains component-specific upstream licenses. The root GPL-3.0 licens
 ## What this repository contains
 
 - The application, web UI, board service, packaging, OpenRC services and build recipes.
-- Patches to upstream components (`platform/kernel`, `soc/sg2002/kernel`, `platform/musl`, `soc/sg2002/musl`, `soc/sg2002/uboot`, `soc/sg2002/fsbl`, `soc/sg2002/modules`, `soc/sg2002/native`).
+- Patches to upstream components (`platform/kernel`, `soc/sg2002/kernel`, `soc/ax630c/kernel`, `platform/musl`, `soc/sg2002/musl`, `soc/sg2002/uboot`, `soc/sg2002/fsbl`, `soc/sg2002/modules`, `soc/sg2002/native`).
 - Pins of every upstream input in `platform/sources.lock` and `soc/sg2002/sources.lock`, with their hashes.
 - The public APK signing key of NanoKVM OS releases (`firmware/alpine/keys`).
 
@@ -26,4 +26,4 @@ The SD image contains the binaries built from them, as the Sipeed images do. The
 
 ## Corresponding source
 
-To obtain the source for a particular release, see the [written offer and request instructions](../platform/README.md#written-offer). Maintainers can run `platform/build.sh source` at the matching tag to export the GPL-licensed upstream inputs, the Buildroot downloads of the initramfs userland and this repository at the release commit. Alpine Linux publishes the source of its packages; the installed versions are listed in `/lib/apk/db/installed` of each image and in `release/installed-packages.txt` of the build, their declared licenses in `release/installed-licenses.txt`. The license texts of the initramfs userland are in `/usr/share/licenses/nanokvm-kernel/initramfs` and in the source archive.
+To obtain the source for a particular release, see the [written offer and request instructions](../platform/README.md#written-offer). Maintainers can run `platform/build.sh -o <boardbuild directory> source` at the matching tag, after `soc/sg2002/llvm/build`, to export the GPL-licensed upstream inputs the LLVM build uses (Linux, U-Boot, `osdrv`, AIC8800, the Sipeed SDK paths, BusyBox, f2fs-tools, exfatprogs, Buildroot's f2fs-tools patches), upstream OpenSBI and this repository at the release commit. musl and the LLVM runtimes are permissively licensed and not included. Alpine Linux publishes the source of its packages; the installed versions are listed in `/lib/apk/db/installed` of each image and in `release/installed-packages.txt` of the build, their declared licenses in `release/installed-licenses.txt`. The license texts of the initramfs userland are in `/usr/share/licenses/nanokvm-kernel/initramfs` and in the source archive.

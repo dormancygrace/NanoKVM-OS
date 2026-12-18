@@ -138,18 +138,14 @@ def build(build_root, output, version):
         raise ValueError('expected X.Y.Z or X.Y.Z-beta.N')
     source = REPO / 'soc/sg2002/stock-install'
     images = build_root / 'images'
-    if (build_root / '.llvm-build').is_file():
-        host = Path('/usr/bin')
-        cc = build_root.parent / 'bb-clang'
-        tools = Path(os.environ['LLVM_ROOT']) / 'bin'
-        strip, readelf = tools / 'llvm-strip', tools / 'llvm-readelf'
-        mkimage = build_root / 'uboot/build/tools/mkimage'
-    else:
-        host = build_root / 'buildroot-output/host/bin'
-        cc = host / 'riscv64-buildroot-linux-musl-gcc'
-        strip = host / 'riscv64-buildroot-linux-musl-strip'
-        readelf = host / 'riscv64-buildroot-linux-musl-readelf'
-        mkimage = host / 'mkimage'
+    # The boardbuild directory of soc/sg2002/llvm/build: its compiler is one level up.
+    if not (build_root / '.llvm-build').is_file():
+        raise ValueError(f'{build_root}: not the boardbuild directory of soc/sg2002/llvm/build')
+    host = Path('/usr/bin')
+    cc = build_root.parent / 'bb-clang'
+    tools = Path(os.environ['LLVM_ROOT']) / 'bin'
+    strip, readelf = tools / 'llvm-strip', tools / 'llvm-readelf'
+    mkimage = build_root / 'uboot/build/tools/mkimage'
     rootfs = build_root / 'release/alpine-rootfs.tar.gz'
     # These immutable exports accompany images/Image on both fresh and cached
     # component builds; kernel/build need not exist after a cache hit.

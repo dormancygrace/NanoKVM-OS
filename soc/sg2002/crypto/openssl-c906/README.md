@@ -48,11 +48,11 @@ and retain the original 5808 dynamic definitions.
 
 The assembly is used under its BSD-3-Clause option; the runtime carries the
 BSD license alongside OpenSSL's Apache-2.0 license. The new C glue is Apache-2.0.
-Generate/verify with the same binutils used to build the firmware:
+Generate/verify with RISC-V binutils (CI uses Ubuntu's `riscv64-linux-gnu-`):
 
 ```sh
 python3 soc/sg2002/crypto/openssl-c906/generate-chacha.py \
-  --binutils /path/to/riscv64-buildroot-linux-musl- --check
+  --binutils riscv64-linux-gnu- --check
 ```
 
 ## GHASH
@@ -77,77 +77,12 @@ the key every time are about 1 us slower up to 256 bytes (the larger context).
 
 ## Function order
 
-The C906 has a 2-way 32 KiB instruction cache and no L2 cache. OpenSSL's hot
-functions are spread over a 2 MiB text segment, and the ones a TLS record
-calls evict each other depending on where unrelated code happens to move
-them: the same 773 million instructions of a ChaCha20-Poly1305 record
-benchmark took 1.16 or 1.30 billion cycles in two builds that differed only
-in the GHASH code, with 1.2 and 2.0 million instruction-cache misses (about
-170 cycles each).
-
-`scripts/build-openssl.py` therefore compiles with `-ffunction-sections` and
-links with `--section-ordering-file=hot-sections.ld`. The file lists the
-assembly kernels and about 620 C functions of libcrypto and libssl by workload
-class, so that the code one workload touches is contiguous: functions common
-to several classes, ChaCha20-Poly1305 records with the TLS record path,
-AES-GCM records, SHA-256, the other hashes, TLS connections. After the build
-the script checks that nearly all listed names are still functions and close
-together; a new OpenSSL version that renames or inlines them fails the build
-instead of silently losing the order.
-
-With the order, a 1400-byte ChaCha20-Poly1305 record takes 24.6 us instead of
-28.5 us, and a 16-byte SHA-1 digest 1-4 instruction-cache misses instead of
-13-21. The address of libc relative to libcrypto changes from run to run and
-still moves a record by about 0.5 us.
-
-The build also passes
-`-falign-functions=4 -falign-jumps=4 -falign-loops=4 -falign-labels=4`
-(`scripts/nanokvm_cpu_profile.py`): without these flags a 16-byte SHA-256
-digest (4300 instructions over about a hundred functions) takes 27-31
-instruction-cache misses instead of 10. After a change of OpenSSL, of the
-patches or of the flags, measure records and small digests again.
-
-To regenerate `hot-sections.ld`:
-
-1. Build OpenSSL with `-finstrument-functions
-   -finstrument-functions-exclude-file-list=test/,include/openssl/`,
-   `no-tests`, and `hot-sections/hooks.c` compiled into `LDFLAGS`.
-2. On a device, run each workload with `LD_PRELOAD=callcount.so`
-   (`hot-sections/callcount.c`, built with `-pthread`; it counts the calls of
-   all threads and writes "module offset count" lines to `$CYG_OUT.<pid>`):
-   `openssl speed -bytes 1400 -aead` of
-   chacha20-poly1305 and aes-128-gcm, encryption (`chacha.txt`, `gcm.txt`) and
-   `-decrypt` (`chachad.txt`, `gcmd.txt`); `openssl speed -evp` of sha256 and
-   `-hmac sha256` (`hash1.txt`, `hash2.txt`), of sha1, sha512, md5, sha3-256
-   and shake128 (`hash3.txt` to `hash6.txt`, `hash9.txt`); ML-KEM-768
-   (`kem.txt`); an `openssl s_server` with a P-256 certificate taking TLS 1.3
-   handshakes with X25519MLKEM768 and ChaCha20-Poly1305 (`tls1.txt`); and the
-   web server itself, its counts cleared with SIGUSR1 and written with SIGUSR2
-   around 200 new connections (`shs.txt`) and around tens of MB over one
-   connection (`srec.txt`). A signal only queues the request: start the load
-   after `cleared N` in `$CYG_OUT.<pid>.state` has grown, and read the profile
-   after `written M` has grown. A completed empty sample leaves no profile
-   file. If writing fails, the counter stays at its previous value.
-3. Turn each output into "calls symbol" lines with `nm` of the instrumented
-   libraries and run `hot-sections/mkorder.py OUT BUILD READELF PROFILES`,
-   with `BUILD` the tree of a normal build and `PROFILES` the directory
-   holding them. It stops without writing `OUT` when one of the profiles
-   named above is missing or names no function of the build.
-
-The instrumented build counts functions the normal build inlines, so
-`mkorder.py` keeps only names that have a section of their own in `BUILD`
-(the code of libcrypto and libssl and of the providers built into libcrypto).
-After the build, nearly all listed names must still be functions of the two
-libraries.
-
-The list from these profiles, against the one before it (three alternated
-runs each, same patches): AES-128-GCM records +11 %, ChaCha20-Poly1305 records
-the same; 64-byte digests SHA-256 +7 %, HMAC-SHA-256 +6 %, SHA-1 +104 %,
-SHA-512 +56 %, SHA3-256 +36 %, MD5 +27 %; ML-KEM-768 key generation +10 %,
-encapsulation +9 %, decapsulation +4 %; P-256 signatures and X25519 the same.
-The web server's CPU for new TLS connections and for downloads shows no
-measurable change. A quarter of the names of the list before were no longer functions
-(inlined or renamed).
+The GCC build linked libcrypto and libssl with a measured function order (the hot functions of each workload
+contiguous in the 2-way 32 KiB instruction cache; for example a 1400-byte ChaCha20-Poly1305 record took 24.6 us
+instead of 28.5 us). The LLVM build at `-Os` does not use it: the order went with the GCC build. It keeps
+`-falign-functions=4 -falign-jumps=4 -falign-loops=4 -falign-labels=4` (`scripts/nanokvm_cpu_profile.py`): without
+them a 16-byte SHA-256 digest took 27-31 instruction-cache misses instead of 10. After a change of OpenSSL, of the
+patches or of the flags, measure records and small digests again (`pgo.py measure libs`, pgo/README.md).
 
 ## NIST curves
 
@@ -237,10 +172,10 @@ To regenerate the file in the patch:
     generate-mont.py --binutils <riscv64 prefix> --output crypto/bn/riscv64-c906-mont.S
     generate-mont.py --binutils <riscv64 prefix> --check
 
-`scripts/build-openssl.py` runs the check.
+CI runs the check (`ci.yml`, generated C906 assembly).
 
-The three files stand first in the function order below, in a block of 64 KiB (they take 33), and the generated
-file carries 144 empty bytes that stand where `bn_mul_mont_fixed_top` stood. So every listed function is exactly
+In the GCC build's function order the three files stood first, in a block of 64 KiB (they take 33), and the
+generated file carries 144 empty bytes that stand where `bn_mul_mont_fixed_top` stood. So every listed function is exactly
 64 KiB after its place without the patches, none changes its size, and the low 16 bits of its address are the
 same. libssl, the modules and the `openssl` tool come out byte for byte the same; libcrypto grows by 64 KiB and
 its dynamic symbol table is unchanged. The size of the block matters: with 36 KiB a 16-byte SHA-1 ran 40 to 60 %

@@ -1,0 +1,36 @@
+#!/bin/sh
+# udhcpc lease handler for the mainline bring-up initramfs (#77).
+#
+# busybox ifconfig/route rather than `ip`: udhcpc hands the mask over as a
+# dotted quad ($subnet), which iproute2 syntax cannot take without converting
+# it to a prefix length first.
+#
+# /run/dhcp.result is the channel back to /init, which is waiting on this
+# process: "<address> <netmask> <router>", one line. It is removed first and
+# written only after the address, and the default route if the lease names a
+# router, are actually set. $router may list several routers; the first one
+# is the gateway, and the one /init pings.
+
+result=/run/dhcp.result
+
+case "$1" in
+	bound|renew)
+		rm -f "$result"
+		mask=${subnet:-255.255.255.0}
+		/bin/busybox ifconfig "$interface" "$ip" netmask "$mask" up || exit 1
+		gw=none
+		set -- $router
+		if [ -n "$1" ]; then
+			gw=$1
+			/bin/busybox route del default dev "$interface" 2>/dev/null
+			/bin/busybox route add default gw "$gw" dev "$interface" || exit 1
+		fi
+		echo "$ip $mask $gw" > "$result.tmp" && mv "$result.tmp" "$result"
+		;;
+	deconfig)
+		rm -f "$result"
+		/bin/busybox ifconfig "$interface" 0.0.0.0
+		;;
+esac
+
+exit 0

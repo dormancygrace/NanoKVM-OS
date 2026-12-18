@@ -21,7 +21,7 @@ image component hashes. The release job packages those payloads with
 `platform/build.sh -o "$NK_OUT/boardbuild" -u packages rootfs image` and
 runs `bash soc/sg2002/llvm/finish`. Only the protected signing job signs for
 publication. The stock installer uses the same sysroot and LLVM utilities.
-Each workflow builds all components, without importing GCC cache entries.
+Each workflow builds all components; there is no other compiler path.
 
 ## Inputs and manual bootstrap
 
@@ -31,7 +31,7 @@ libuuid shared library and the Alpine packaging prerequisites. Enable the same
 user namespace and binfmt support used by the platform image builder.
 
 The two archives in the LLVM release must match. Build the C906 tools from
-[nanokvm-llvm](https://github.com/dormancygrace/nanokvm-llvm/tree/5cf5ebd23eea68e90a82f6f6bf997eaed2bb2bd0)
+[nanokvm-llvm](https://github.com/dormancygrace/nanokvm-llvm/tree/c787703bb37275124e999f5f390953c7d3cc9c1e)
 at that revision. In the example, `LLVM_REPO` names that checkout and
 `WORK` is an absolute scratch directory outside the source tree. Use paths
 without spaces. Start from the NanoKVM OS repository.
@@ -75,22 +75,29 @@ cd "$NK_OUT/boardbuild/release/image"
 sha256sum -c SHA256SUMS
 ```
 
+The debug kernel (`platform/README.md`) is the same build with `NANOKVM_KERNEL_PROFILE=debug` in a new `NK_OUT`;
+its image is `SD-NanoKVM-OS-VERSION-debug.img.zip`, signed with the test keys.
+
+```bash
+NANOKVM_KERNEL_PROFILE=debug bash soc/sg2002/llvm/build
+```
+
 ## Kernel profile A
 
 The release builder uses Clang 23.1.7 at `-O2`, ThinLTO with LLD at
 `--lto-O2` and the checked-in IR profile for Linux 7.3.9 r1. The Clang
-config delta also disables `COMPAT_BRK`. The GCC SDK retains its original
-configuration and layout. The LLVM path skips GCC placement patches 0088,
-0089 and 0107 and leaves function alignment to the compiler.
+configuration (`soc/sg2002/kernel/config`) also disables `COMPAT_BRK`. Function
+alignment is left to the compiler.
 
-The compiler pin `5cf5ebd2` matches the toolchain used to collect A.
-It predates the packed XTheadVector changes in nanokvm-llvm PRs 44–50
-included in the final PR 51 merge. Check the profile against the new IR
-and requalify vector code generation before changing the pin.
-
-The GCC and LLVM builds in this series share the unreleased r1 revision.
-Keep each kernel with its own modules. If an intermediate kernel ships,
-advance the kernel and module revision together before deploying this one.
+A was collected with nanokvm-llvm `5cf5ebd2`. The compiler pin
+`c787703b` adds the packed XTheadVector changes of PRs 44–50 and the C and
+C++ intrinsics of PRs 52–63. The release compiles with `-fno-vectorize`, so
+the packed changes reach only loops that request vectorization themselves.
+The same sources built with `05f10eab` and `c787703b` give the same
+instruction sequences in all release payloads and the kernel, and neither
+build reports a profile warning; only addresses and the module hashes in
+ThinLTO's `.llvm.` names differ, because the build paths differ. Repeat
+this comparison before the next pin change.
 
 The Linux 7.3.9 refresh of A used NanoKVM Cube with an active H.265
 viewer at 60 fps throughout. The target shares of the counter sum are
@@ -160,8 +167,13 @@ rejects RISC-V ALIGN relocations in kernel modules.
   Alpine packages are outside the compiler audit. Alpine NUT pulls in
   libstdc++ and libgcc for UPS support.
 
-The Clang path uses scalar OCR sampling and argmax, the server's portable
-code paths and OpenSSL's standard ML-KEM implementation.
+Clang compiles the vector paths written with the XTheadVector intrinsics of
+nanokvm-llvm (`riscv_vector.h`): the server, the OCR helper and OpenSSL's
+ML-KEM. The release still disables compiler vectorization. Where
+instructions written out in inline assembly measured faster on the SG2002
+than the intrinsics, Clang builds those instead: SRTP's four-lane SHA-1
+and OCR argmax and row sampling. WebSocket unmasking uses the intrinsics
+with both compilers, which give the same loop.
 
 For namespace-owned output, run the following from the repository before
 discarding the build directory.

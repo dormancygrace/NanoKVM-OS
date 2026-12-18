@@ -162,24 +162,26 @@ APKBUILDs continue to use Alpine's Cargo/Rust packages (at least the declared
 minimum version); rustup is not required for those distribution builds.
 
 For an unsigned local test package from the repository root, with cargo,
-fakeroot, a riscv64 musl GCC and apk-tools 3 mkpkg available:
-fakeroot python3 scripts/build-rustdesk-addon.py --linker /path/to/riscv64-linux-gcc --apk /path/to/host-apk --output work/rustdesk-artifacts --source-url https://github.com/dormancygrace/NanoKVM-OS/tree/nanokvm-rustdesk-VERSION-rN/addons/rustdesk
+fakeroot, apk-tools 3 mkpkg and the LLVM build's compiler and musl sysroot
+available (LLVM_ROOT, C906_ROOT and NANOKVM_LLVM_SDK as for
+soc/sg2002/llvm; scripts/addon_llvm.py, `.github/actions/llvm-sdk`), which
+link the daemon with Clang and LLD:
+fakeroot python3 scripts/build-rustdesk-addon.py --apk /path/to/host-apk --output work/rustdesk-artifacts --source-url https://github.com/dormancygrace/NanoKVM-OS/tree/nanokvm-rustdesk-VERSION-rN/addons/rustdesk
 
 The builder optimizes with the recorded execution profile (pgo/README.md); it
 needs rustup's `llvm-tools` component, which rust-toolchain.toml selects.
 `--pgo generate` builds only the instrumented daemon that records a new profile.
 
 The exported source can also cross-build directly without repository scripts.
-The binary links the linker's musl, which must be 1.2.6 or later (Buildroot's
-is): rustup's own musl for this target starts threads on a misaligned stack, so
+The binary links the linker's musl, which must be 1.2.6 or later (the LLVM
+build's is): rustup's own musl for this target starts threads on a misaligned stack, so
 `.cargo/config.toml` turns self-contained linking off. Put rustup's
 `libunwind.a` alone in a directory and repeat the configured flags with that
 directory added:
 mkdir -p /tmp/rust-unwind && cp "$(rustc --print sysroot)/lib/rustlib/riscv64gc-unknown-linux-musl/lib/self-contained/libunwind.a" /tmp/rust-unwind/
-CARGO_TARGET_RISCV64GC_UNKNOWN_LINUX_MUSL_LINKER=/path/to/riscv64-linux-gcc CARGO_TARGET_RISCV64GC_UNKNOWN_LINUX_MUSL_RUSTFLAGS="<the rustflags of .cargo/config.toml> -C link-arg=-L/tmp/rust-unwind" cargo build --locked --offline --release --target riscv64gc-unknown-linux-musl
+CARGO_TARGET_RISCV64GC_UNKNOWN_LINUX_MUSL_LINKER=/path/to/riscv64-musl-clang CARGO_TARGET_RISCV64GC_UNKNOWN_LINUX_MUSL_RUSTFLAGS="<the rustflags of .cargo/config.toml> -C link-arg=-L/tmp/rust-unwind" cargo build --locked --offline --release --target riscv64gc-unknown-linux-musl
 
-Install the Rust riscv64gc-unknown-linux-musl target first. Keep the linker
-symlink name intact for Buildroot wrappers. The builder produces a static RV64GC
+Install the Rust riscv64gc-unknown-linux-musl target first. The builder produces a static RV64GC
 binary (its only vector instructions are the frame cipher's two C906 kernels)
 and root:root payload ownership. It exports
 adapted source, Cargo.lock, vendored dependencies and packaging recipes as a

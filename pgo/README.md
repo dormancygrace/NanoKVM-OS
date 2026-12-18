@@ -12,7 +12,7 @@ the same weighting, the same record of how a profile was made, and the same chec
 | `zeroclaw` | LLVM (text) | `firmware/alpine/packages/nanokvm-zeroclaw/zeroclaw.proftext.xz` | `.../nanokvm-zeroclaw/manifest.json` | the ZeroClaw add-on |
 | `libs` | GCC (`.gcda`), one profile per library | `soc/sg2002/musl/profile/musl.gcda.tar.xz`, `soc/sg2002/crypto/openssl-c906/profile/openssl.gcda.tar.xz`, `soc/sg2002/zlib-ng/profile/zlib.gcda.tar.xz` | `manifest.json` next to each | musl (every dynamically linked program), OpenSSL (libcrypto, libssl), zlib-ng |
 | `kmods` | GCC (`.gcda`), one profile per part | `soc/sg2002/modules/aic8800/profile/aic8800.gcda.tar.xz`, `soc/sg2002/modules/ovpn/profile/ovpn.gcda.tar.xz`, `soc/sg2002/modules/uvc/profile/uvc.gcda.tar.xz`, `soc/sg2002/modules/uvcvideo/profile/uvcvideo.gcda.tar.xz` | `manifest.json` next to each | kernel modules: the Wi-Fi driver (aic8800_bsp, aic8800_fdrv), OpenVPN's data channel offload (ovpn), the USB webcam function (usb_f_uvc), the USB camera driver (uvcvideo) |
-| `zerotier` | GCC (`.gcda`) | `firmware/alpine/packages/nanokvm-zerotier/profile/zerotier.gcda.tar.xz` | `manifest.json` next to it | the ZeroTier add-on's agent (zerotier-one) |
+| `zerotier` | LLVM (text) | `firmware/alpine/packages/nanokvm-zerotier/profile/zerotier.proftext.xz` | `manifest.json` next to it | the ZeroTier add-on's agent (zerotier-one) |
 
 `pgo.py show COMPONENT` lists a component's scenarios, their weights and what each needs.
 
@@ -361,8 +361,9 @@ pgo/pgo.py measure kmods --ssh ... --address ... --build ~/build/kmods-none --bu
 `profile-fit.json`; `--pgo none` builds without it, as before. `--agent-only` writes only `OUTPUT/zerotier-one`
 (no package, no `--apk` needed), for comparisons.
 
-**How it is recorded.** `--pgo generate` builds the instrumented agent (counters under
-`/var/tmp/nkos-pgo/zerotier`, edge counters only). Nothing is installed: the recorder puts it in its staging area
+**How it is recorded.** `--pgo generate` builds the instrumented agent (Clang's counters under
+`/var/tmp/nkos-pgo/zerotier`; make compiles by paths relative to the source tree, so the profile's names of static
+functions fit any build). Nothing is installed: the recorder puts it in its staging area
 and runs it there as root with a home directory of its own, for each scenario, and ends it with SIGTERM (the agent
 exits normally and writes its counters). The add-on must not be running on the device.
 
@@ -378,7 +379,8 @@ docker build -t nkos-pgo-ztpeer:1 .
 `begin` starts the peer, which creates a private network (10.198.0.0/24) on its controller and joins it; the device
 joins and the peer authorizes it. The two find each other through ZeroTier's roots (the device needs the
 internet), then talk directly: the device announces its LAN address and the peer reaches it. Both send physical
-packets of at most 1280 bytes (`local.conf`, `physical` `mtu`): larger UDP packets between the device and a
+packets of at most 1100 bytes (`local.conf`, `physical` `mtu`; 1280 until 2026-12-18, when bulk transfers from the
+container stalled at 1280): larger UDP packets between the device and a
 container behind WSL's NAT are lost, and ZeroTier fragments larger frames itself. Every scenario starts the agent
 afresh and waits for the direct path. The scenarios, weighted by time:
 
@@ -386,21 +388,23 @@ afresh and waits for the direct path. The scenarios, weighted by time:
 - `small` 20: 3000 pings of 64 bytes each way, 10 ms apart (the per-packet path);
 - `idle` 30: 90 s connected and idle (keepalives, path checks).
 
-Measured on a PCIe NanoKVM (3 rounds, medians): −3.2 % CPU per MB transferred (24.12 → 23.35 ticks), −2.0 % for
-small packets, RSS 9.0 → 8.2 MB; the agent 1.74 → 1.21 MB.
+Measured with GCC on a PCIe NanoKVM (3 rounds, medians): −3.2 % CPU per MB transferred (24.12 → 23.35 ticks), −2.0 %
+for small packets, RSS 9.0 → 8.2 MB; the agent 1.74 → 1.21 MB.
+
+With Clang (2026-12-18, the same device, 2 rounds), against GCC's profiled agent at 26.31 ticks/MB, 7.60 ticks/s small,
+RSS 8.2 MB: without a profile 24.58 / 7.37, RSS 6.8 MB; with it 24.30 / 7.30 (−1.1 % / −1.0 %), RSS 6.7 MB. The agent
+is 2.09 MB without and 2.38 MB with the profile, libc++ linked in.
 
 ```bash
-# 1. The instrumented agent (--cc: the platform build's cross compiler).
-scripts/build-zerotier-addon.py --cc ~/build/main/buildroot-output/host/bin/riscv64-buildroot-linux-musl-gcc \
-    --pgo generate --output ~/build/zt-gen
+# 1. The instrumented agent (the LLVM build's compiler: LLVM_ROOT, C906_ROOT, NANOKVM_LLVM_SDK; scripts/addon_llvm.py).
+scripts/build-zerotier-addon.py --pgo generate --agent-only --output ~/build/zt-gen
 # 2. The scenarios; 3. the profile and manifest.
 pgo/pgo.py record zerotier --ssh "ssh root@192.168.1.20" --address 192.168.1.20 --build ~/build/zt-gen \
     --run ~/build/zt-run --zt-docker docker
-GCOV_TOOL=~/build/main/buildroot-output/host/bin/riscv64-buildroot-linux-musl-gcov-tool \
-    pgo/pgo.py merge zerotier --run ~/build/zt-run
+LLVM_PROFDATA=$LLVM_ROOT/bin/llvm-profdata pgo/pgo.py merge zerotier --run ~/build/zt-run
 # 4. The optimized and the plain agent, and the comparison.
-scripts/build-zerotier-addon.py --cc ... --agent-only --output ~/build/zt-use
-scripts/build-zerotier-addon.py --cc ... --agent-only --pgo none --output ~/build/zt-none
+scripts/build-zerotier-addon.py --agent-only --output ~/build/zt-use
+scripts/build-zerotier-addon.py --agent-only --pgo none --output ~/build/zt-none
 pgo/pgo.py measure zerotier --ssh ... --address ... --build ~/build/zt-none --build ~/build/zt-use \
     --only transfer,small --zt-docker docker --rounds 3
 ```

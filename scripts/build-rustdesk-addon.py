@@ -18,6 +18,8 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+
+import addon_llvm
 import atexit
 import tomllib
 
@@ -25,7 +27,6 @@ sys.path.insert(0,str(Path(__file__).resolve().parent))
 import rust_profile_rename  # noqa: E402
 
 parser=argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--linker",type=Path,required=True,help="riscv64 musl GCC")
 parser.add_argument("--apk",type=Path,required=True,help="host apk-tools 3 with mkpkg")
 parser.add_argument("--output",type=Path,required=True)
 parser.add_argument("--package-revision", type=int, help="package revision for this fresh source/build; defaults to the recipe for the same version, otherwise zero")
@@ -147,7 +148,10 @@ exec "$@"
 # No RUSTFLAGS: it would override the flags of .cargo/config.toml. The
 # target-specific variable replaces them too, so it repeats them in full.
 env={k:v for k,v in os.environ.items() if k not in ("RUSTFLAGS","CARGO_ENCODED_RUSTFLAGS")}
-env.update(CARGO_TARGET_DIR=str(target_dir),CARGO_TARGET_RISCV64GC_UNKNOWN_LINUX_MUSL_LINKER=str(args.linker.absolute()))
+# The linker: Clang with LLD and the musl of the LLVM build (scripts/addon_llvm.py; LLVM_ROOT, C906_ROOT,
+# NANOKVM_LLVM_SDK in the environment).
+toolchain=addon_llvm.tools(root/"work"/"rustdesk-llvm")
+env.update(CARGO_TARGET_DIR=str(target_dir),CARGO_TARGET_RISCV64GC_UNKNOWN_LINUX_MUSL_LINKER=str(toolchain.cc))
 # No colors: the log is parsed (CARGO_TERM_COLOR may say always).
 cargo_command=["cargo","build","--color","never","--locked","--release","--target",target]
 cargo_log=build/"cargo-build.log"
@@ -220,6 +224,7 @@ build_profile={
     "target":target,
     "rustflags":rust_flags,
     "libc":"the linker's musl (link-self-contained=no); __clone stack alignment checked",
+    "linker":subprocess.check_output([str(toolchain.cc),"--version"],text=True).splitlines()[0]+", LLD",
     "cargo_profile":tomllib.loads((source/"Cargo.toml").read_text()).get("profile",{}).get("release",{}),
     "execution_profile":pgo_record,
     "rustc":subprocess.check_output(["rustc","-vV"],cwd=source,text=True),

@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# The target files the add-ons are compiled and linked with (scripts/addon_llvm.py): the musl sysroot, compiler-rt
+# and libc++, in a new output directory, by the first steps of soc/sg2002/llvm/build.
+source "$(dirname "$0")/env"
+[[ $# == 0 ]] || { echo "Usage: bash soc/sg2002/llvm/sdk" >&2; exit 2; }
+[[ $B != *" "* && $B != "$W" && ! -e $B ]] || { echo 'Use a new output directory without spaces' >&2; exit 2; }
+[[ $("$T/bin/llvm-config" --version) = 23.1.7 ]]
+"$K/bin/clang" --version | grep 'clang version 23.1.7'
+mkdir -p "$B"/{tmp,boardbuild}
+ln -s "$dl" "$B/boardbuild/downloads"
+touch "$B/boardbuild/.llvm-build"
+steps=(inputs prepare headers bootstrap libc runtimes)
+bash "$D/stage" "${steps[@]}"
+python3 "$D/check-warnings.py" "$B" "${steps[@]}"

@@ -1,0 +1,17 @@
+Subject: [PATCH] prometheus-cpp-lite: include <cmath> for std::isnan
+
+The text serializer calls std::isnan and std::isinf but includes only
+<math.h>, which declares them in the global namespace. libstdc++ also
+declares them in std through other headers; libc++ does not.
+
+--- a/ext/prometheus-cpp-lite-1.0/core/include/prometheus/text_serializer.h
++++ b/ext/prometheus-cpp-lite-1.0/core/include/prometheus/text_serializer.h
+@@ -3,7 +3,7 @@
+ #include <iosfwd>
+ #include <vector>
+ #include <array>
+-#include <math.h>
++#include <cmath>
+ #include <ostream>
+ 
+ #include "prometheus/metric_family.h"

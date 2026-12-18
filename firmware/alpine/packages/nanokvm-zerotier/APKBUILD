@@ -4,8 +4,8 @@
 # Linux packages are built with ZT_NONFREE=1 and are not redistributed here.
 #
 # scripts/build-zerotier-addon.py reads pkgver, _ztver and the archive checksum
-# from this recipe and cross-compiles with the NanoKVM toolchain; abuild on a
-# native riscv64 Alpine builds the same recipe.
+# from this recipe and cross-compiles with the LLVM build's Clang (libc++
+# linked in); abuild on a native riscv64 Alpine builds the same recipe.
 pkgname=nanokvm-zerotier
 pkgver=1.16.2
 pkgrel=0
@@ -14,7 +14,7 @@ pkgdesc="ZeroTier One virtual network agent for NanoKVM OS"
 url="https://github.com/zerotier/ZeroTierOne"
 arch="riscv64"
 license="MPL-2.0 AND BSD-3-Clause AND MIT AND Apache-2.0"
-depends="nanokvm-os>=4.2.0 libgcc libstdc++ openrc"
+depends="nanokvm-os>=4.2.0 openrc"
 makedepends="linux-headers python3"
 install="$pkgname.post-upgrade $pkgname.pre-deinstall"
 source="zerotier-one-$_ztver.tar.gz::https://github.com/zerotier/ZeroTierOne/archive/refs/tags/$_ztver.tar.gz
@@ -25,6 +25,8 @@ source="zerotier-one-$_ztver.tar.gz::https://github.com/zerotier/ZeroTierOne/arc
 	0002-join-control-plane-threads.patch
 	0003-table-ghash-c906.patch
 	0004-batch-gmac-final-blocks.patch
+	0005-prometheus-cmath.patch
+	0006-restrict-pragma-gcc-only.patch
 	ghash-c906.LICENSE
 	"
 builddir="$srcdir/ZeroTierOne-$_ztver"
@@ -93,4 +95,6 @@ de51f912d1a71476e01d9272920e4251c0b7e5b1a1874b963a43fb413dcdfb0f7982bd7ede3db0b6
 45d461db96184f5799bcaf00994365c4b1516304a38eba7e1eba71d9ed304ada5aea7aedc92990e2c55ebd3c6d80cba72c5657fe9d58ae630292b6dcd8c216ae  0003-table-ghash-c906.patch
 4f6dbb410437146c93db55e3f5047da68fa218561bd6ba80a129dcd8d86d5ce6bad0a53d4423ba602ccfafcfc4ecc9e6cf94f7a409f5b20b3526ef1643659205  ghash-c906.LICENSE
 ba0fca7442b453da8ccb18a360bd4a2ad64824634e5e9b560468b2bdad6cac60cc233befb4d19a54a2be2374cb2e85a750018562b3ca797d18a9c0026fa5ab1f  0004-batch-gmac-final-blocks.patch
+47dad773f8d2c2d36e80a6810e832e7b2f526b6d4fc123945afc3545aec93847dfcedded57ea66077578ac40c2d48826982ea3e1dc73df4f9d6acca37c9935c1  0005-prometheus-cmath.patch
+d7d81ede8eb56769143e8bc3b82db887f00803d2533bb574efcf48b51f4d317cf31f922c1cb2f8032b0ac996ec40ab85deb37466ba73e6f75f2ceb93f13b79ef  0006-restrict-pragma-gcc-only.patch
 "

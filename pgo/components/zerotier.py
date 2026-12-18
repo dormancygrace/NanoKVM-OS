@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""The ZeroTier add-on's agent (zerotier-one), GCC counters (pgo/README.md, component zerotier).
+"""The ZeroTier add-on's agent (zerotier-one), Clang counters (pgo/README.md, component zerotier).
 
 scripts/build-zerotier-addon.py --pgo generate makes the instrumented agent (--build). Nothing is installed: the
 agent runs from the staging area with a home directory of its own there, as root (it makes its tun interface),
@@ -26,10 +26,10 @@ import device
 from components import Scenario
 
 NAME = 'zerotier'
-KIND = 'gcc'
+KIND = 'llvm'
 WEIGHTING = 'time'
 MANIFEST = 'firmware/alpine/packages/nanokvm-zerotier/profile/manifest.json'
-PROFILE = 'zerotier.gcda.tar.xz'
+PROFILE = 'zerotier.proftext.xz'
 COUNTERS = '/var/tmp/nkos-pgo/zerotier'
 SERVICE = 'nanokvm-app'   # (left running: the recorder only stops and starts it at the end)
 ZT = f'{device.STAGE}/zt'
@@ -40,9 +40,9 @@ MEASURED = ['zerotier-one']
 STATE = []
 PEER_IMAGE = 'nkos-pgo-ztpeer:1'
 NET = '10.198.0'          # the device .2, the peer .3
-# Physical packets of at most 1280 bytes (ZeroTier fragments larger frames itself): larger UDP packets between the
+# Physical packets of at most 1100 bytes (ZeroTier fragments larger frames itself): larger UDP packets between the
 # device and a container behind WSL's NAT are lost (as for the OpenVPN peer of libs).
-LOCAL_CONF = json.dumps({'physical': {'0.0.0.0/0': {'mtu': 1280}}})
+LOCAL_CONF = json.dumps({'physical': {'0.0.0.0/0': {'mtu': 1100}}})
 
 
 def docker(c):

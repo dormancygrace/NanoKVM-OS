@@ -239,6 +239,22 @@ pgo/pgo.py measure libs --ssh ... --address ... --build ~/build/libs-none --buil
 OpenSSL's optimized build keeps each function in its own section (`-fno-reorder-functions`), so the hot-function
 layout (`hot-sections.ld`) still applies.
 
+### The system libraries with Clang
+
+The LLVM build (`soc/sg2002/llvm`: `bootstrap` and `libc` for musl, `tls` for OpenSSL, `zlib` for zlib-ng) does not
+use the GCC profiles above. Its flags were screened on .20 on 2026-12-18 with `pgo.py measure libs` (`ssh`, `tls`,
+`openvpn-userspace`, `sha`; 2 rounds, ticks per MB, RSS of the process):
+
+| change against the previous LLVM build | openvpn-userspace | ssh | tls: curl / s_server | RSS |
+|---|---|---|---|---|
+| musl with the C906 tool and the userspace ISA without XTheadVector, -O2 (was upstream Clang, rv64gc) | 56.67 → 51.34 (−9 %) | 5.99 → 5.92 | 2.33 → 2.32 / 4.66 → 4.66 | same |
+| OpenSSL -Os (was -O3) | 56.67 → 57.54 (noise) | 5.99 → 6.35 (+6 %) | 2.33 → 2.21 / 4.66 → 4.69 | −0.4 to −0.9 MB per process |
+| zlib-ng -O3 (with musl C906 and OpenSSL -O2) | — | no gain shown | — | — |
+
+The build takes both: musl for CPU at no memory cost, OpenSSL -Os for memory (its assembly does the bulk
+cryptography at any level; libcrypto.so.3 4.34 → 3.96 MB). zlib-ng stays at -O2, its own choice (its CMake turns
+-O3 into -O2 unless -O3 is in `CMAKE_C_FLAGS`). No execution profiles for these yet.
+
 ## Kernel modules (`kmods`)
 
 The Wi-Fi driver (aic8800_bsp, aic8800_fdrv), OpenVPN's data channel offload (ovpn), the USB webcam function
@@ -379,8 +395,8 @@ docker build -t nkos-pgo-ztpeer:1 .
 `begin` starts the peer, which creates a private network (10.198.0.0/24) on its controller and joins it; the device
 joins and the peer authorizes it. The two find each other through ZeroTier's roots (the device needs the
 internet), then talk directly: the device announces its LAN address and the peer reaches it. Both send physical
-packets of at most 1100 bytes (`local.conf`, `physical` `mtu`; 1280 until 2026-12-18, when bulk transfers from the
-container stalled at 1280): larger UDP packets between the device and a
+packets of at most 1100 bytes (`local.conf`, `physical` `mtu`; 1280 until 2026-12-18, when WSL's eth0 got an MTU of
+1280 and such packets no longer fit with their headers): larger UDP packets between the device and a
 container behind WSL's NAT are lost, and ZeroTier fragments larger frames itself. Every scenario starts the agent
 afresh and waits for the direct path. The scenarios, weighted by time:
 

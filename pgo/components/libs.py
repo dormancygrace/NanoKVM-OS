@@ -238,9 +238,9 @@ def openvpn(dco, use_libs=True):
     def run(c):
         """OpenVPN in TLS mode between the device and a peer in a container on this computer (--vpn-docker): the
         device waits, the peer connects (WSL's NAT lets only that direction through). RSA-2048 certificates,
-        tls-crypt, renegotiation every 20 s; 24 MB each way through the tunnel. A tunnel MTU of 1300: the kernel's
-        DCO does not clamp TCP's MSS, and fragments of larger packets did not reach the device through WSL's NAT
-        and the Wi-Fi."""
+        tls-crypt, renegotiation every 20 s; 24 MB each way through the tunnel. A tunnel MTU of 1180: the kernel's
+        DCO does not clamp TCP's MSS, and fragments of larger packets do not reach the device through WSL's NAT
+        and the Wi-Fi (WSL's eth0 has an MTU of 1280 since 2026-12-18; 1300 fit before)."""
         docker = shlex.split(c.args.vpn_docker)
         d = c.libs_assets
         if not (d / 'tc.key').exists():
@@ -258,7 +258,7 @@ def openvpn(dco, use_libs=True):
                     cleanup.callback(dev.run, 'modprobe -r ovpn')
             cleanup.callback(stop_bg, c, 'openvpn', 15)
             common = (f'--dev nkospgo0 --dev-type tun --proto udp --data-ciphers AES-256-GCM:AES-128-GCM:CHACHA20-POLY1305 '
-                      f'--reneg-sec 20 --tun-mtu 1300 --verb 3')
+                      f'--reneg-sec 20 --tun-mtu 1180 --verb 3')
             bg(c, 'openvpn', f'openvpn {common} --lport 1194 --float --tls-server --dh none --ca ca.crt '
                              f'--cert vpnserver.crt --key vpnserver.key --tls-crypt tc.key --remote-cert-tls client '
                              f'--ifconfig {VPN_NET[0]} {VPN_NET[1]}' + ('' if dco else ' --disable-dco'), libs=use_libs)

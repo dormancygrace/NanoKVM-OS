@@ -4,15 +4,15 @@
 # SOURCES holds: libwebsockets/, glaze/, rapidyaml.hpp, libdatachannel/ (with deps/libjuice, deps/libsrtp,
 # deps/usrsctp, deps/plog filled in), libjpeg-turbo/, libspng/, live555/, curl/, transmission/. The environment gives
 # the rest:
-#   CROSS     the toolchain prefix (.../riscv64-buildroot-linux-musl-)
+#   NANOKVM_LLVM_SDK  the LLVM build's output directory (its toolchain.cmake, sysroot and libraries)
+#   CROSS     the binary utilities' prefix (LLVM's bin/llvm-)
 #   CFLAGS    the server CPU profile (scripts/nanokvm_cpu_profile.py server: -O2)
 #             Link-time optimization and the recorded execution profile (profile/README.md) are added here,
 #             for the server and its static libraries alike.
-#   PGO       unset: optimize with the recorded profile; "generate": the instrumented server that records one;
-#             "none": no profile. With NANOKVM_LLVM_SDK the profile is profile/llvm/server.proftext.xz (or PGO_PROFILE),
-#             and unset means none while there is none
-#   LTO       with NANOKVM_LLVM_SDK: none, thin or full (GCC always uses its own LTO)
-#   PROFDATA  with NANOKVM_LLVM_SDK and a profile: llvm-profdata of the compiler's LLVM version
+#   PGO       unset: optimize with the recorded profile profile/llvm/server.proftext.xz (or PGO_PROFILE) when there
+#             is one; "generate": the instrumented server that records one; "none": no profile
+#   LTO       none, thin or full
+#   PROFDATA  with a profile: llvm-profdata of the compiler's LLVM version
 #   OPENSSL   the nanokvm-openssl build (include/, libssl.so, libcrypto.so)
 #   ZLIB      the zlib-ng build of the tools step (zlib.h, libz.so)
 #   NATIVE    the native capture libraries (libkvm.so, libkvm_mmf.so)
@@ -22,14 +22,13 @@
 set -euo pipefail
 src=$(realpath "$1") out=$2
 here=$(cd "$(dirname "$0")" && pwd)
-: "${CROSS:?}" "${CFLAGS:?}" "${OPENSSL:?}" "${ZLIB:?}" "${NATIVE:?}" "${CMAKE:=cmake}" "${JOBS:=4}"
+: "${NANOKVM_LLVM_SDK:?}" "${CROSS:?}" "${CFLAGS:?}" "${OPENSSL:?}" "${ZLIB:?}" "${NATIVE:?}" "${CMAKE:=cmake}" "${JOBS:=4}"
 mkdir -p "$out/deps"
 out=$(realpath "$out")
 deps=$out/deps
-# Every tree the compiler reads is reached through OUTPUT/tree, and relpath-cc.sh turns the paths below OUTPUT on
-# a compiler command line into relative ones. The compiler then sees no directory of this build or of the
-# toolchain: the same sources give the same server wherever they and the toolchain lie, and the recorded execution
-# profile (profile/), which names a static function by a hash of its source file's path, fits every build.
+# Every tree the compiler reads is reached through OUTPUT/tree: the recorded execution profile names a static
+# function by its source path below OUTPUT, which pgo/components/server.py makes relative and the build below makes
+# this build's again.
 tree=$out/tree
 mkdir -p "$tree"
 ln -sfn "$src" "$tree/src"
@@ -38,47 +37,24 @@ ln -sfn "$(realpath "$here/../soc/sg2002/support/additional/kvm/include")" "$tre
 ln -sfn "$(realpath "$OPENSSL")" "$tree/openssl"
 ln -sfn "$(realpath "$ZLIB")" "$tree/zlib"
 ln -sfn "$(realpath "$NATIVE")" "$tree/native"
-if [[ -n ${NANOKVM_LLVM_SDK:-} ]]; then
-    # Clang's execution profile (pgo/README.md): profile/llvm/server.proftext.xz, the text form llvm-profdata merges,
-    # read when it is there; GCC's profile/server.gcda.tar.xz is not for this compiler.
-    llvm_profile=${PGO_PROFILE:-$here/profile/llvm/server.proftext.xz}
-    [[ -n ${PGO:-} ]] || { [[ -f $llvm_profile ]] && PGO=use || PGO=none; }
-    # LTO: none, thin or full, for the server and its static libraries alike (soc/sg2002/cpu-profile.json
-    # llvm_server_lto). The compile options reach the link through CMAKE_*_FLAGS.
-    case ${LTO:-none} in
-        none) ;;
-        thin|full) CFLAGS="$CFLAGS -flto=$LTO" ;;
-        *) echo "LTO=$LTO: use none, thin or full" >&2; exit 2 ;;
-    esac
-else
-# The compiler's own header directories (the C library, libstdc++, GCC's) lie where the toolchain is installed.
-# relpath-cc.sh names them instead through OUTPUT/tree/sdk: -nostdinc and these lists. The order is the one of a
-# toolchain used where it was built, GCC's own directory last (as GCC is configured for musl); a toolchain moved
-# after its build puts that directory before the C library's, and would read stdarg.h and stdint.h from it.
-sdk=$(realpath "$(dirname "${CROSS}gcc")/..")
-ln -sfn "$sdk" "$tree/sdk"
-for lang in c c++; do
-    # shellcheck disable=SC2086
-    "${CROSS}gcc" $CFLAGS -x$lang -E -v /dev/null 2>&1 | sed -n '/^#include <...> search starts here:/,/^End of search list/p' |
-        sed '1d;$d' | while read -r dir; do
-            dir=$(realpath "$dir")
-            case $dir in "$sdk"/*) echo "$tree/sdk${dir#"$sdk"}" ;; *) echo "server: header directory $dir is outside $sdk" >&2; exit 1 ;; esac
-        done > "$deps/sysinclude.$lang.found"
-    { grep -v '/lib/gcc/[^/]*/[^/]*/include$' "$deps/sysinclude.$lang.found"; grep '/lib/gcc/[^/]*/[^/]*/include$' "$deps/sysinclude.$lang.found"; } > "$deps/sysinclude.$lang"
-    [ "$(wc -l < "$deps/sysinclude.$lang")" = "$(wc -l < "$deps/sysinclude.$lang.found")" ] && grep -q '/lib/gcc/' "$deps/sysinclude.$lang"
-done
-sysroot=$(realpath "$("${CROSS}gcc" -print-sysroot)")
-cross_tree=$tree/sdk/bin/$(basename "${CROSS}gcc" -gcc)
-launcher="$here/relpath-cc.sh;$out"
-CFLAGS="$CFLAGS -flto=$JOBS -fprofile-prefix-path=$out"
-fi
+# Clang's execution profile (pgo/README.md): profile/llvm/server.proftext.xz, the text form llvm-profdata merges,
+# read when it is there.
+llvm_profile=${PGO_PROFILE:-$here/profile/llvm/server.proftext.xz}
+[[ -n ${PGO:-} ]] || { [[ -f $llvm_profile ]] && PGO=use || PGO=none; }
+# LTO: none, thin or full, for the server and its static libraries alike (soc/sg2002/cpu-profile.json
+# llvm_server_lto). The compile options reach the link through CMAKE_*_FLAGS.
+case ${LTO:-none} in
+    none) ;;
+    thin|full) CFLAGS="$CFLAGS -flto=$LTO" ;;
+    *) echo "LTO=$LTO: use none, thin or full" >&2; exit 2 ;;
+esac
 src=$tree/src OPENSSL=$tree/openssl ZLIB=$tree/zlib NATIVE=$tree/native
 # Whole-program optimization, with the profile unless PGO says otherwise:
 #   unset     optimize with the recorded profile
 #   generate  the instrumented server that records one (profile/README.md)
 #   none      no profile
-case "${NANOKVM_LLVM_SDK:+llvm-}${PGO:-use}" in
-    llvm-use)
+case $PGO in
+    use)
         rm -rf "$out/profile"; mkdir -p "$out/profile"
         # The profile names static functions by their source paths below the output directory (pgo/components/
         # server.py portable_names): this build's own.
@@ -86,34 +62,14 @@ case "${NANOKVM_LLVM_SDK:+llvm-}${PGO:-use}" in
         # Without main: each program of the build has its own, and the profile holds the recorded programs' (which
         # run it once).
         "${PROFDATA:?the llvm-profdata of this compiler}" merge --no-function='^main$' -o "$out/profile/server.profdata" "$out/profile/server.proftext"
-        # As with GCC, a function whose control flow changed is compiled as without a profile; the compiler warns,
+        # A function whose control flow changed is compiled as without a profile; the compiler warns,
         # and the build moves those warnings to profile-fit.txt and counts them into profile-fit.json (below).
         CFLAGS="$CFLAGS -fprofile-use=$out/profile/server.profdata" ;;
-    llvm-generate)
+    generate)
         # Every program writes its counters to /var/tmp/nkos-pgo when it exits, one file per program (%m), merged
         # over its runs; counters updated atomically (the server's threads).
         export CCACHE_DISABLE=1
         CFLAGS="$CFLAGS -fprofile-generate=/var/tmp/nkos-pgo -fprofile-update=atomic"
-        pgo_seed=-DNKOS_PGO_SEED=ON ;;
-    llvm-none) ;;
-    use)
-        rm -rf "$out/profile"; mkdir -p "$out/profile"
-        # PGO_PROFILE: another recording to build with (pgo/README.md, a candidate before it replaces this one).
-        tar -xJf "${PGO_PROFILE:-$here/profile/server.gcda.tar.xz}" -C "$out/profile"
-        # A function whose control flow changed since the recording has no counts and is compiled as without a
-        # profile, as is a unit the recording did not run; a function whose lines only moved keeps its counts. The
-        # compiler says which (warnings, not errors) and the build counts them into profile-fit.json below.
-        # -fprofile-use turns the loop vectorizer on unless it is switched off by its own name: the profile's
-        # -fno-tree-vectorize does not count for it. Compiler vectorization stays off (XTheadVector).
-        CFLAGS="$CFLAGS -fprofile-use -fprofile-dir=$out/profile -fprofile-correction -Wmissing-profile -Wno-error=missing-profile -Wno-error=coverage-mismatch -fno-tree-loop-vectorize" ;;
-    generate)
-        # Counters only (the toolchain's libgcov has no thread-safe value profilers), updated atomically.
-        # An object names its counters' file after its own path, but ccache keys it by source and options only: a
-        # unit shared with a helper program would come from the cache under the helper's name. (With -fprofile-use
-        # ccache does not find the profile under its mangled name and compiles without caching.)
-        export CCACHE_DISABLE=1
-        CFLAGS="$CFLAGS -fprofile-generate -fprofile-update=atomic -fno-profile-values -fprofile-dir=/var/tmp/nkos-pgo"
-        # And the torrent scenario's seeder (pgo/README.md).
         pgo_seed=-DNKOS_PGO_SEED=ON ;;
     none) ;;
     *) echo "PGO=$PGO: use use, generate or none" >&2; exit 2 ;;
@@ -127,31 +83,8 @@ log() { printf '== server: %s\n' "$*"; }
 level() { printf '%s\n' $1 | grep -m1 '^-O' || true; }
 : "${NKOS_OPT_LDC:=$(level "${WEBRTC_CFLAGS:-}")}" "${NKOS_OPT_TURBO:=$(level "${JPEG_CFLAGS:-}")}"
 
-if [[ -n ${NANOKVM_LLVM_SDK:-} ]]; then
-    toolchain=$NANOKVM_LLVM_SDK/toolchain.cmake
-else
-toolchain=$deps/toolchain.cmake
-cat > "$toolchain" <<EOF
-set(CMAKE_SYSTEM_NAME Linux)
-set(CMAKE_SYSTEM_PROCESSOR riscv64)
-set(CMAKE_C_COMPILER $cross_tree-gcc)
-set(CMAKE_CXX_COMPILER $cross_tree-g++)
-# The static libraries hold compiler bytecode, which only the plugin-aware archiver indexes.
-set(CMAKE_AR $cross_tree-gcc-ar)
-set(CMAKE_RANLIB $cross_tree-gcc-ranlib)
-# The launcher runs every compile and every link: the link passes the same options to the link-time compiler.
-set(CMAKE_C_COMPILER_LAUNCHER "$launcher")
-set(CMAKE_CXX_COMPILER_LAUNCHER "$launcher")
-set(CMAKE_C_LINKER_LAUNCHER "$launcher")
-set(CMAKE_CXX_LINKER_LAUNCHER "$launcher")
-set(CMAKE_SYSROOT $tree/sdk${sysroot#"$sdk"})
-set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
-# The optimization level is the profile's, in CFLAGS: Release only adds NDEBUG (by default it appends -O3 after it).
-set(CMAKE_C_FLAGS_RELEASE "-DNDEBUG" CACHE STRING "")
-set(CMAKE_CXX_FLAGS_RELEASE "-DNDEBUG" CACHE STRING "")
-EOF
+toolchain=$NANOKVM_LLVM_SDK/toolchain.cmake
 # The patches of each library, in name order (libdatachannel's also patch its libjuice).
-fi
 patches() {
     local dir=$1 p
     for p in "$here/patches/$2"/*.patch; do
@@ -160,7 +93,8 @@ patches() {
     done
 }
 
-if [[ -n ${NANOKVM_LLVM_SDK:-} ]]; then patches "$src/glaze" glaze; patches "$src" rapidyaml; fi
+patches "$src/glaze" glaze
+patches "$src" rapidyaml
 log libwebsockets
 patches "$src/libwebsockets" libwebsockets
 PATH=$(dirname "$CMAKE"):$PATH bash "$here/build-libwebsockets.sh" "$src/libwebsockets" "$deps/lws" "$toolchain" "$OPENSSL" "$CFLAGS ${NKOS_OPT_LWS:-}"
@@ -231,44 +165,35 @@ ls -l "$out"/NanoKVM-Server "$out"/nkos-*
 # (control flow changed), functions whose lines only moved (counts kept), units the recording did not run.
 if [ "${PGO:-use}" = use ]; then
     logs=("$out/server.log" "$deps"/*.log)
-    if [[ -n ${NANOKVM_LLVM_SDK:-} ]]; then
-        # Clang warns once per function whose control flow changed (its counts dropped); it has no notion of moved
-        # lines, nor does it name units without a profile. Those warnings say how stale the profile is, not what is
-        # wrong with the code: they leave the build logs (the release build fails on any warning) for profile-fit.txt.
-        python3 - "$out/profile-fit.txt" "${logs[@]}" <<'PY'
+    # Clang warns once per function whose control flow changed (its counts dropped); it has no notion of moved
+    # lines, nor does it name units without a profile. Those warnings say how stale the profile is, not what is
+    # wrong with the code: they leave the build logs (the release build fails on any warning) for profile-fit.txt.
+    python3 - "$out/profile-fit.txt" "${logs[@]}" <<'PY'
 import re, sys
 stale = re.compile(r'warning: .*: function control flow change detected \(hash mismatch\) .* \[-Wbackend-plugin\]$')
 summary = re.compile(r'^(\d+) warnings? generated\.$')
 with open(sys.argv[1], 'w') as fit:
     for path in sys.argv[2:]:
-        lines, moved, kept = open(path, errors='replace').read().splitlines(), 0, []
-        for line in lines:
-            if stale.search(line):
-                fit.write(line + '\n')
-                moved += 1
+    lines, moved, kept = open(path, errors='replace').read().splitlines(), 0, []
+    for line in lines:
+        if stale.search(line):
+            fit.write(line + '\n')
+            moved += 1
+            continue
+        m = summary.match(line.strip())
+        if m and moved:
+            left = int(m.group(1)) - moved
+            moved = 0
+            if left <= 0:
                 continue
-            m = summary.match(line.strip())
-            if m and moved:
-                left = int(m.group(1)) - moved
-                moved = 0
-                if left <= 0:
-                    continue
-                line = f'{left} warning{"s" if left > 1 else ""} generated.'
-            kept.append(line)
-        if len(kept) != len(lines):
-            open(path, 'w').write('\n'.join(kept) + '\n')
+            line = f'{left} warning{"s" if left > 1 else ""} generated.'
+        kept.append(line)
+    if len(kept) != len(lines):
+        open(path, 'w').write('\n'.join(kept) + '\n')
 PY
-        dropped=$(wc -l < "$out/profile-fit.txt")
-        moved=0 missing=0
-        profile_used=$llvm_profile
-    else
-    dropped=$(cat "${logs[@]}" | grep -c -e 'does not match its profile data' -e 'profile data may be corrupted' || true)
-    moved=$(cat "${logs[@]}" | grep -c 'source locations for function .* have changed' || true)
-    missing=$(cat "${logs[@]}" | grep -c 'profile count data file not found' || true)
-    # The provenance of the profile this build read: the manifest next to it when that manifest names this very file
-    # (by its SHA-256); otherwise unknown (a candidate given by PGO_PROFILE without its manifest).
-    profile_used=${PGO_PROFILE:-$here/profile/server.gcda.tar.xz}
-    fi
+    dropped=$(wc -l < "$out/profile-fit.txt")
+    moved=0 missing=0
+    profile_used=$llvm_profile
     python3 - "$profile_used" "$(dirname "$profile_used")/manifest.json" "$dropped" "$moved" "$missing" > "$out/profile-fit.json" <<'PY'
 import hashlib, json, sys
 profile, manifest, dropped, moved, missing = sys.argv[1], sys.argv[2], *map(int, sys.argv[3:])
@@ -280,8 +205,8 @@ except (FileNotFoundError, ValueError):
 if rec.get('sha256') != digest:
     rec = {}
 ran = rec.get('functions_ran') or 0
-shown = next((f'server-cpp/profile/{n}' for n in ('server.gcda.tar.xz', 'llvm/server.proftext.xz')
-              if profile.endswith(f'server-cpp/profile/{n}')), profile)
+shown = 'server-cpp/profile/llvm/server.proftext.xz' if profile.endswith('server-cpp/profile/llvm/server.proftext.xz') \
+    else profile
 print(json.dumps({'component': 'server', 'profile': shown, 'profile_sha256': digest,
                   'recorded': (rec.get('source') or 'unknown')[:10], 'dropped': dropped, 'moved': moved,
                   'units_without_profile': missing, 'functions_ran': ran,

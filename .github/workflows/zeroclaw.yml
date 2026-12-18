@@ -172,7 +172,7 @@ jobs:
           cat "$RUNNER_TEMP/addon/SHA256SUMS"
 
       # The package as Pages will check it. The binary is not run here: its
-      # musl (Buildroot's, built for the C906) has T-Head vector code that
+      # musl (the LLVM build's, tuned for the C906) has T-Head vector code that
       # QEMU does not execute.
       - name: Check the package
         env:

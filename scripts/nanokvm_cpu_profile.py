@@ -4,15 +4,14 @@
 Kernel ISA retains the already qualified Kbuild profile, including extensions
 used by its architecture alternatives. It must not inherit userspace FP/vector
 flags. The Go compiler and prebuilt vendor objects are outside this policy.
+
+The flags are written in GCC's spelling; the LLVM build translates them
+(soc/sg2002/llvm/base llvm_flags, soc/sg2002/llvm/nanokvm_llvm.py).
 """
 import argparse
 import json
-import os
 from pathlib import Path
 import shlex
-import shutil
-import subprocess
-import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PROFILE_FILE = ROOT / 'soc/sg2002/cpu-profile.json'
@@ -20,15 +19,10 @@ PROFILE = json.loads(PROFILE_FILE.read_text())
 
 
 def flags(kind='userspace'):
-    # build-components.py checks the kinds a component's build asks for against those it fingerprints.
-    log = os.environ.get('NANOKVM_PROFILE_KINDS')
-    if log:
-        with open(log, 'a') as file:
-            file.write(kind + '\n')
     if kind not in ('userspace', 'kernel', 'bootloader', 'audio', 'openssl', 'smallcore', 'tpu', 'server', 'torrent', 'webrtc', 'jpeg'):
         raise ValueError('Unknown CPU build profile: ' + kind)
     if kind == 'kernel' and PROFILE.get('kernel_lto', 'none') != 'none':
-        raise ValueError('Production GCC kernel requires kernel_lto=none')
+        raise ValueError('kernel_lto: the kernel LTO is set by soc/sg2002/kernel/config')
     isa_kind = 'userspace' if kind in ('audio', 'openssl', 'smallcore', 'tpu', 'server', 'torrent', 'webrtc', 'jpeg') else kind
     isa = PROFILE[isa_kind + '_isa']
     if kind == 'smallcore':
@@ -49,8 +43,6 @@ def flags(kind='userspace'):
     # Kernel functions start on a 64-byte I-cache line. On the C906 (32 KiB
     # 2-way I-cache) this cut L1I misses about 7% and CPU time 3-7% under a
     # fixed kernel-heavy load; 16 and 32 did less, 128 raised jTLB misses.
-    # Built-in code takes the same line alignment from the linker script
-    # instead (kernel patch 0088, docs/KERNEL-HOT-TEXT.md); modules use this.
     if kind == 'kernel' and PROFILE.get('kernel_function_align'):
         result.append('-falign-functions=%d' % PROFILE['kernel_function_align'])
     # Keep handwritten/vendor RVV assembly; disable compiler autovectorization.
@@ -65,86 +57,17 @@ def flags(kind='userspace'):
     return result
 
 
-def validate_flags(actual, kind='userspace'):
-    """Reject conflicting CPU/optimization options before writing metadata."""
-    expected = flags(kind)
-    for prefix in ('-O', '-march=', '-mtune=', '-mabi='):
-        selected = [f for f in actual if f.startswith(prefix)]
-        required = [f for f in expected if f.startswith(prefix)]
-        if not selected or any(f not in required for f in selected):
-            raise ValueError(f'{kind}: conflicting or missing {prefix} option: {selected}')
-    for option in expected:
-        if option not in actual:
-            raise ValueError(f'{kind}: missing {option}')
-    forbidden = {'-mfence-tso'}
-    if kind == 'openssl':
-        forbidden |= {'-mstringop-strategy=' + value for value in ('auto', 'vector', 'libcall')}
-    if '-mno-strict-align' in expected:
-        forbidden.add('-mstrict-align')
-    forbidden |= {'-ftree-vectorize', '-ftree-loop-vectorize', '-ftree-slp-vectorize'}
-    if any(f.startswith('-flto') for f in actual):
-        raise ValueError(f'{kind}: LTO is outside the GCC production profile')
-    if forbidden.intersection(actual):
-        raise ValueError(f'{kind}: contradictory compiler options')
-
-
-def profile_use(archive, source):
-    """Place each counter beside its object so GCC finds it from any build root."""
-    root = Path(source).resolve()
-    with tarfile.open(archive) as tar:
-        for member in tar:
-            if member.isdir() and member.name == '.':
-                continue
-            name = member.name.removeprefix('./')
-            parts = name.split('#')
-            if (not member.isfile() or not name.endswith('.gcda') or '/' in name
-                    or any(part in ('', '.', '..') for part in parts)):
-                raise ValueError(f'Invalid profile member: {member.name}')
-            target = root.joinpath(*parts)
-            if not target.parent.resolve().is_relative_to(root):
-                raise ValueError(f'Profile member outside the source tree: {member.name}')
-            target.parent.mkdir(parents=True, exist_ok=True)
-            with tar.extractfile(member) as counters, target.open('xb') as output:
-                shutil.copyfileobj(counters, output)
-    # GCC enables loop vectorization with -fprofile-use, even after -fno-tree-vectorize.
-    return ['-fprofile-use', '-fno-tree-loop-vectorize']
-
-
-def record(output, compiler, kind='userspace', effective_flags=None):
-    """Record the actual flag list supplied by the caller and compiler identity."""
-    actual = list(effective_flags if effective_flags is not None else flags(kind))
-    validate_flags(actual, kind)
-    path = Path(output)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    data = {
-        'schema': 1, 'profile': PROFILE['name'], 'kind': kind,
-        'compiler_family': 'gcc', 'lto': 'none',
-        'compiler_version': subprocess.check_output([str(compiler), '-dumpfullversion'], text=True).strip(),
-        'compiler_target': subprocess.check_output([str(compiler), '-dumpmachine'], text=True).strip(),
-        'flags': actual,
-        'scope': 'NanoKVM-built source objects; excludes stock Alpine and prebuilt vendor objects'
-    }
-    path.write_text(json.dumps(data, indent=2) + '\n')
-
-
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('kind', nargs='?', choices=('userspace', 'kernel', 'bootloader', 'audio', 'openssl', 'smallcore', 'tpu', 'server', 'torrent', 'webrtc', 'jpeg'))
     p.add_argument('--name', action='store_true', help='print the profile name, which the records carry')
-    p.add_argument('--record', type=Path)
-    p.add_argument('--compiler')
     args = p.parse_args()
     if args.name:
         print(PROFILE['name'])
         return
     if not args.kind:
         p.error('a kind is required')
-    if args.record:
-        if not args.compiler:
-            p.error('--record requires --compiler')
-        record(args.record, args.compiler, args.kind)
-    else:
-        print(shlex.join(flags(args.kind)))
+    print(shlex.join(flags(args.kind)))
 
 
 if __name__ == '__main__':

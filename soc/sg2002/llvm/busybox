@@ -15,7 +15,7 @@ cat >"$B/bb-hostcc" <<SCRIPT
 exec "$T/bin/clang" -fuse-ld=lld -rtlib=compiler-rt -Qunused-arguments "\$@"
 SCRIPT
 chmod +x "$B/bb-clang" "$B/bb-hostcc"
-cp "$W/soc/sg2002/buildroot/board/busybox-initramfs.config" .config
+cp "$D/busybox-initramfs.config" .config
 bbmake() {
  make -j"$jobs" ARCH=riscv HOSTCC="$B/bb-hostcc" CC="$B/bb-clang" LD=ld.lld AS="$B/bb-clang -c" AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJDUMP=llvm-objdump OBJCOPY=llvm-objcopy RANLIB=llvm-ranlib "$@"
 }

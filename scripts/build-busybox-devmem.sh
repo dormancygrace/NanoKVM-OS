@@ -5,21 +5,13 @@ set -eu
 
 ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 OUTPUT=${1:-"$ROOT/work/devmem"}
-if [ -n "${NANOKVM_LLVM_SDK:-}" ]; then
-    sdk=$NANOKVM_LLVM_SDK
-    CPU_FLAGS=-O2
-    busybox_make() {
-        make -s ARCH=riscv HOSTCC="$sdk/bb-hostcc" CC="$sdk/bb-clang" LD=ld.lld AS="$sdk/bb-clang -c" \
-            AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJDUMP=llvm-objdump OBJCOPY=llvm-objcopy RANLIB=llvm-ranlib "$@"
-    }
-else
-    BUILDROOT_OUTPUT=${NANOKVM_BUILDROOT_OUTPUT:?Set NANOKVM_BUILDROOT_OUTPUT to the Buildroot output}
-    BUILDROOT_OUTPUT=$(CDPATH='' cd -- "$BUILDROOT_OUTPUT" && pwd)
-    CROSS="$BUILDROOT_OUTPUT/host/bin/riscv64-buildroot-linux-musl-"
-    CPU_FLAGS=$(python3 "$ROOT/scripts/nanokvm_cpu_profile.py" userspace)
-    test -x "${CROSS}gcc"
-    busybox_make() { make -s CROSS_COMPILE="$CROSS" "$@"; }
-fi
+: "${NANOKVM_LLVM_SDK:?Set NANOKVM_LLVM_SDK to the LLVM build output}"
+sdk=$NANOKVM_LLVM_SDK
+CPU_FLAGS=-O2
+busybox_make() {
+    make -s ARCH=riscv HOSTCC="$sdk/bb-hostcc" CC="$sdk/bb-clang" LD=ld.lld AS="$sdk/bb-clang -c" \
+        AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJDUMP=llvm-objdump OBJCOPY=llvm-objcopy RANLIB=llvm-ranlib "$@"
+}
 VERSION=1.38.0
 SHA256=34f9ea6ff8636f2c9241153b9114eefa9e65674a45318ae1ef95bb5f31c53bb2
 export SOURCE_DATE_EPOCH=1672704000
@@ -65,7 +57,6 @@ grep -q '"devmem"' "$BUILD/include/applet_tables.h"
 grep -qx '#define NUM_APPLETS 1' "$BUILD/include/NUM_APPLETS.h"
 readelf -h "$BUILD/busybox" | grep -q 'Machine:.*RISC-V'
 readelf -A "$BUILD/busybox" | grep -q 'Tag_RISCV_arch:.*rv64i'
-[ -n "${NANOKVM_LLVM_SDK:-}" ] || python3 "$ROOT/scripts/nanokvm_cpu_profile.py" userspace --record "$OUTPUT/cpu-profile.json" --compiler "${CROSS}gcc"
 install -m 0755 "$BUILD/busybox" "$OUTPUT/devmem"
 install -m 0644 "$SRC/LICENSE" "$OUTPUT/busybox-LICENSE"
 sha256sum "$OUTPUT/devmem"

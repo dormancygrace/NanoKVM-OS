@@ -32,7 +32,6 @@ UNMONITORED = {}
 
 
 def validate_coverage(root, sources):
-    buildroot_recipes(root)
     files = tracked_files(root)
     stale = sorted(set(UNMONITORED) - set(files))
     if stale:
@@ -114,25 +113,3 @@ def npm_sources(root):
                 source['policy'] = 'New majors are reported here, but Dependabot keeps types aligned with Node 26'
             result.append(source)
     return result
-
-
-BUILDROOT_FEATURES = {
-    'HOST_LINUX_HEADERS_CUSTOM_7_2', 'HOST_PYTHON3_XZ',
-    'HOST_UBOOT_TOOLS_FIT_SUPPORT',
-}
-BUILDROOT_RECIPES = {
-    'BUSYBOX': 'busybox', 'F2FS_TOOLS': 'f2fs-tools', 'UTIL_LINUX_LIBBLKID': 'util-linux',
-    'HOST_LZ4': 'lz4', 'HOST_DTC': 'dtc', 'HOST_KMOD': 'kmod', 'HOST_PATCHELF': 'patchelf',
-    'HOST_PYTHON3': 'python3', 'HOST_UBOOT_TOOLS': 'uboot-tools', 'HOST_ZSTD': 'zstd',
-    'HOST_CMAKE': 'cmake', 'HOST_DOSFSTOOLS': 'dosfstools', 'HOST_MTOOLS': 'mtools',
-    'HOST_F2FS_TOOLS': 'f2fs-tools',
-}
-
-
-def buildroot_recipes(root):
-    text = (root / 'soc/sg2002/buildroot/configs/nanokvm_platform_defconfig').read_text()
-    selected = set(re.findall(r'^BR2_PACKAGE_([A-Z0-9_]+)=y$', text, re.M))
-    missing = selected - BUILDROOT_FEATURES - BUILDROOT_RECIPES.keys()
-    if missing:
-        raise ValueError('Unmonitored Buildroot selections: ' + ', '.join(sorted(missing)))
-    return sorted({BUILDROOT_RECIPES[n] for n in selected if n in BUILDROOT_RECIPES} | {'gcc', 'binutils', 'musl'})

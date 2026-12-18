@@ -4,6 +4,7 @@ set -euo pipefail
 git diff --quiet "$1" "$2" -- . \
     ':(exclude)docs/**' ':(exclude)docs-site/**' ':(exclude)tests/**' \
     ':(exclude,glob)**/*.md' \
+    ':(exclude).github/assets/**' \
     ':(exclude).github/ISSUE_TEMPLATE/**' ':(exclude).github/PULL_REQUEST_TEMPLATE.md' \
     ':(exclude).github/dependabot.yml' ':(exclude).github/upstream-watch.json' \
     ':(exclude).github/workflows/cache-cleanup.yml' ':(exclude).github/workflows/ci.yml' \

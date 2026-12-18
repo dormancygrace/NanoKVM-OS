@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""The components whose execution profile pgo.py records: one module each (pgo/README.md, "A component")."""
+"""The components pgo.py measures and, with KIND 'llvm', records an execution profile of: one module each
+(pgo/README.md, "A component")."""
 
 import importlib
 from dataclasses import dataclass, field
 from typing import Callable
 
-NAMES = ('server', 'rustdesk', 'zeroclaw', 'libs', 'kmods', 'zerotier')
+NAMES = ('server', 'rustdesk', 'zeroclaw', 'libs', 'zerotier')
 
 
 @dataclass

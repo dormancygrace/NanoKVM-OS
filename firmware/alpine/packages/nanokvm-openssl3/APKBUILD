@@ -10,7 +10,7 @@ provides="openssl=3.5.10-r100 openssl3=3.5.10-r100 libcrypto3=3.5.10-r100 libssl
 replaces="nanokvm-openssl openssl openssl3 libcrypto3 libssl3"
 provider_priority=100
 source="$pkgname-$pkgver.tar.gz"
-# Prebuilt by build-openssl.py with the image toolchain; runtime needs only musl.
+# Prebuilt by soc/sg2002/llvm/tls with the LLVM build; runtime needs only musl.
 options="!check !strip !tracedeps"
 
 build() {

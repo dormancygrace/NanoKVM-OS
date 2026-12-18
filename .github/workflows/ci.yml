@@ -159,7 +159,7 @@ jobs:
           xargs -0 shellcheck -S error < "$RUNNER_TEMP/shell-scripts"
           # OpenRC runs init scripts with /bin/sh; shellcheck does not know the openrc-run shebang.
           xargs -0 -r shellcheck -s sh -S error < "$RUNNER_TEMP/openrc-scripts"
-      # Always: it reads inputs from all over the repository (manifests, the Buildroot defconfig) and takes
+      # Always: it reads inputs from all over the repository (manifests, locks, recipes) and takes
       # a fraction of a second.
       - name: Every upstream input has a monitor (offline)
         run: python3 scripts/check-upstream.py --inventory > /dev/null

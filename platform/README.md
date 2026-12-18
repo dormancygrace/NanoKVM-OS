@@ -105,7 +105,9 @@ production web build fails on Vite warnings. The server reports how well its exe
 `soc/sg2002/kernel/config` is the configuration Clang resolves: `soc/sg2002/llvm/linux` runs `olddefconfig`
 and fails on any difference, compiler banner included. A compiler update therefore updates the file.
 
-The debug kernel profile below was built by the GCC build; the LLVM builder does not build it yet.
+Set `NANOKVM_KERNEL_PROFILE=debug` for every step of `soc/sg2002/llvm/build` (a new output directory) to build the debug kernel profile below.
+`soc/sg2002/llvm/linux` then resolves `config` plus the fragment, checks that each fragment line survives `olddefconfig`
+and saves the result as `kernel/config-debug.expected`. The debug kernel is built without the kernel PGO profile.
 
 Release and debug kernels both use 16 KiB task and IRQ stacks. With
 the stack tracer enabled in a debug build, tracefs `stack_max_size` and

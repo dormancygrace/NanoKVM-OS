@@ -75,6 +75,13 @@ cd "$NK_OUT/boardbuild/release/image"
 sha256sum -c SHA256SUMS
 ```
 
+The debug kernel (`platform/README.md`) is the same build with `NANOKVM_KERNEL_PROFILE=debug` in a new `NK_OUT`;
+its image is `SD-NanoKVM-OS-VERSION-debug.img.zip`, signed with the test keys.
+
+```bash
+NANOKVM_KERNEL_PROFILE=debug bash soc/sg2002/llvm/build
+```
+
 ## Kernel profile A
 
 The release builder uses Clang 23.1.7 at `-O2`, ThinLTO with LLD at

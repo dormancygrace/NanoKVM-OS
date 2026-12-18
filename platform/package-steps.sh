@@ -546,8 +546,10 @@ source_archive() {
     # f2fs-tools of the initramfs and of the host tools: the archive soc/sg2002/llvm/f2fs pins.
     sum=$(awk -v f="buildroot/f2fs-tools/$f2fs" '$2 == f { print $1 }' "$repo/soc/sg2002/llvm/f2fs")
     [ -n "$sum" ] || { echo "source: no pin for $f2fs in soc/sg2002/llvm/f2fs" >&2; exit 1; }
-    echo "$sum  $dl/buildroot/f2fs-tools/$f2fs" | sha256sum -c --quiet
-    cp "$dl/buildroot/f2fs-tools/$f2fs" "$stage/$name/upstream/buildroot-packages/f2fs-tools/"
+    # Manual bootstrap can keep this archive outside the platform downloads.
+    file=${NK_DOWNLOADS:-$dl}/buildroot/f2fs-tools/$f2fs
+    echo "$sum  $file" | sha256sum -c --quiet
+    cp "$file" "$stage/$name/upstream/buildroot-packages/f2fs-tools/"
     # The license texts the build collected for the image.
     mkdir -p "$stage/$name/licenses"
     cp -r "$bo/nanokvm-licenses" "$stage/$name/licenses/initramfs"

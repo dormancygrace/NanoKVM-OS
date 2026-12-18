@@ -238,7 +238,7 @@ The image contains GPL-licensed code:
 - the NanoKVM application (GPL-3.0);
 - Alpine packages.
 
-After `soc/sg2002/llvm/build`, run `platform/build.sh -o <boardbuild directory> source` from a clean checkout of the release commit (it refuses a modified tree). It writes `NanoKVM-OS-<version>-source.tar.xz` there, reproducible for the same inputs. The archive contains:
+After `soc/sg2002/llvm/build`, run `platform/build.sh -o <boardbuild directory> source` from a clean checkout of the release commit (it refuses a modified tree). If you used separate download directories for the manual bootstrap, keep `NK_DOWNLOADS` set to the archive cache containing f2fs-tools. The command writes `NanoKVM-OS-<version>-source.tar.xz` in the boardbuild directory, reproducible for the same inputs. The archive contains:
 - the GPL-licensed pinned inputs the LLVM build uses, each checked against its pin: Linux, U-Boot, `osdrv`, the AIC8800 package, the Sipeed SDK paths (FSBL), BusyBox (initramfs and `devmem`) and exfatprogs, plus the BSD-licensed upstream OpenSBI;
 - f2fs-tools 1.16.0 (initramfs `fsck.f2fs` and the host `mkfs.f2fs`) and the Buildroot 2026.11 archive, whose `package/f2fs-tools` patches the build applies;
 - the license texts of the initramfs userland and the FSBL, from the build;

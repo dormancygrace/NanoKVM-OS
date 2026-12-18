@@ -78,10 +78,6 @@ A stock device with no USB
 flags keeps its stock composition (HID only); the fresh-image defaults, including
 an enabled virtual disk, are not added.
 
-**Root recovery:** `nanokvm-stage-update` and `soc/sg2002/rootfs/recovery/init`
-accept a migrated card (64 MiB boot, the 768 MiB root right after it, then
-partition 3) for root reinstallation.
-
 The preflight calculates the actual space requirement: the complete payload,
 saved stock boot image and 8 MiB of headroom on `/data`, the recovery FIT plus 1 MiB free on the old boot volume,
 and at least 128 MiB of root filesystem headroom. The stock updater also needs

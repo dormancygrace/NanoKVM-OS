@@ -11,7 +11,7 @@ and [platform/build.sh](../platform/README.md). They call these component builde
 The scripts only the SG2002 build uses (the SOPHGO media libraries,
 `libkvm_mmf.so` and `libkvm.so`, `kvm_system`, the small core's program, the
 EDID profiles, the FIP and the OpenSBI manifest, the SD card image, the
-recovery FIT, the OLED images and the stock migration package) are in
+OLED images and the stock migration package) are in
 [soc/sg2002/scripts](../soc/sg2002/scripts).
 
 Run them through the build: it prepares their pinned sources and compiler.
@@ -27,7 +27,6 @@ separately. The main entry points are:
 | Script | Purpose |
 |---|---|
 | build-alpine-packages.sh | Build the signed NanoKVM APK repository from exported payloads. |
-| build-alpine-update-bundle.sh | Package a root and normal FIT into the tested recovery bundle. |
 
 See firmware/alpine/README.md for architecture and the physical recovery path.
 

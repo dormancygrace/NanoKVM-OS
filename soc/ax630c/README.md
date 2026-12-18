@@ -149,6 +149,10 @@ slot the SPL chose, the stock 4.19 kernel as well as the mainline one.
   and dtb images without the table CRC-8 or end token. Use `axpack.py check`
   for the stricter checks on newly packed images. Stock streams can use
   escape codes and padding that only the U-Boot decoder handles.
+- `0027` makes `axgzip` decode on the GZIPD block: 20 ms for the kernel
+  instead of about 950 ms. The block checks the block CRCs itself, and any
+  error bit in its status fails the decode. The software decoder is no
+  longer linked.
 - `0025` adds the TRNG of the EIP-130 engine as a U-Boot RNG device: U-Boot
   passes a `kaslr-seed` and a 32-byte `rng-seed` to Linux, which starts with
   KASLR and a seeded CRNG. The engine firmware is loaded by an earlier boot
@@ -177,19 +181,16 @@ system in slot A.
 To install it in `uboot_b` (partition 6, check the name in
 `/sys/block/mmcblk0/mmcblk0p6/uevent`): save the partition, write
 `uboot.img` to it and read it back. Before that, check the payload on the
-GZIPD block from a U-Boot prompt: read `uboot.gz` to 0x58000000, then
+GZIPD block from the prompt of this U-Boot (running from `uboot_b` or
+loaded to RAM): read `uboot.gz` to an 8-byte aligned address, run
+`axgzip <address> <size> <output address>`, which fails on any status error,
+and compare `crc32` over the output with the input file.
 
-```
-mw.l 0x10034014 0xc00; mw.l 0x10038014 0xc00; mw.l 0x10034000 0xb40
-mw.l 0x1041000c <output size - 1>; mw.l 0x10410008 <output address / 8>
-mw.l 0x10410010 0x18000; mw.l 0x10410014 0xb000002
-mw.l 0x10410018 <input size - 17>; mw.l 0x10410004 0x1f01
-md.l 0x10410020 3
-```
-
-The status must read `00000001 00030003 00000000` and `crc32` over the
-output must match the input file. The sizes are in the payload header: the
-output size at byte 4, the input size at byte 8 (little-endian words).
+Do not drive the block by hand with `mw`: the output region must hold no CPU
+cache lines while the block writes it, and `dcache flush` (by set/way) does
+not guarantee that here. Stale lines then overwrite parts of a correct
+output, mostly at its start; `axgzip` cleans and invalidates the range by
+address.
 
 ## Build
 

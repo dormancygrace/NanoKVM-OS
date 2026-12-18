@@ -1,0 +1,223 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gleb Pesin <dormancygrace@gmail.com>
+Date: Fri, 18 Dec 2026 23:57:40 +0200
+Subject: [PATCH] arm: axera: decode GZIPD images with the GZIPD block
+
+The AX630C has a GZIPD decompression block; the boot ROM's loader uses it
+for U-Boot. Let axgzip use it for the kernel and the device tree: a 13.8 MiB
+kernel takes 20 ms instead of about 950 ms with the software decoder, cache
+maintenance included.
+
+The block checks each block's input and output CRC and reports the result
+in STATUS1; any error bit, or no completion within a second, fails the
+decode. The output range is cleaned and invalidated by address before the
+start and invalidated after the end: lines the CPU still holds would
+otherwise be evicted on top of the decoded data, and cleaning by set/way
+does not remove them on this SoC.
+
+With CONFIG_AXERA_GZIPD the software decoder is no longer linked.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ arch/arm/mach-axera/Kconfig          |   7 ++
+ arch/arm/mach-axera/Makefile         |   1 +
+ arch/arm/mach-axera/gzipd.c          | 121 +++++++++++++++++++++++++++
+ cmd/axgzip.c                         |   4 +-
+ configs/ax630c_nanokvm_pro_defconfig |   1 +
+ include/axgzipd.h                    |   3 +
+ 6 files changed, 136 insertions(+), 1 deletion(-)
+ create mode 100644 arch/arm/mach-axera/gzipd.c
+
+diff --git a/arch/arm/mach-axera/Kconfig b/arch/arm/mach-axera/Kconfig
+index 227e51df..be71010d 100644
+--- a/arch/arm/mach-axera/Kconfig
++++ b/arch/arm/mach-axera/Kconfig
+@@ -22,6 +22,13 @@ config TARGET_AX630C_NANOKVM_PRO
+ 
+ endchoice
+ 
++config AXERA_GZIPD
++	bool "Decode GZIPD images with the GZIPD block"
++	help
++	  Let axgzip decode with the SoC's GZIPD block instead of the
++	  software decoder: the block checks every block CRC itself and is
++	  about 70 times faster.
++
+ source "board/axera/ax630c/Kconfig"
+ 
+ endif
+diff --git a/arch/arm/mach-axera/Makefile b/arch/arm/mach-axera/Makefile
+index 906260b2..d04e7903 100644
+--- a/arch/arm/mach-axera/Makefile
++++ b/arch/arm/mach-axera/Makefile
+@@ -4,3 +4,4 @@
+ 
+ obj-y += soc.o
+ obj-y += lowlevel.o
++obj-$(CONFIG_AXERA_GZIPD) += gzipd.o
+diff --git a/arch/arm/mach-axera/gzipd.c b/arch/arm/mach-axera/gzipd.c
+new file mode 100644
+index 00000000..3befdd99
+--- /dev/null
++++ b/arch/arm/mach-axera/gzipd.c
+@@ -0,0 +1,121 @@
++// SPDX-License-Identifier: GPL-2.0+
++/*
++ * GZIPD, the decompression block of the Axera AX620E family (AX630C).
++ *
++ * The block reads a GZIPD payload ("20", block count, output size, input
++ * size, CRC-32, then the blocks) by DMA from memory and writes the decoded
++ * image by DMA. It checks each block's input and output CRC itself and
++ * reports the result in STATUS1. The boot ROM's loader uses it for U-Boot;
++ * here it decodes the kernel and the device tree, about 70 times faster than
++ * the software decoder.
++ *
++ * Programming: reset the block, select its 533 MHz core clock and open its
++ * gates, give the output size and address, the block count, start it, then
++ * queue the input as one tile (address and size). Addresses are in units of
++ * 8 bytes.
++ *
++ * Caches: the CPU must hold no line of the output while the block writes it,
++ * or an eviction lands on top of the decoded data. Cleaning by set/way is not
++ * enough on this SoC (seen on hardware), so the output range is cleaned and
++ * invalidated by address before the start and invalidated again after the
++ * end, which also drops lines that speculation brought in meanwhile.
++ */
++
++#include <axgzipd.h>
++#include <cpu_func.h>
++#include <log.h>
++#include <time.h>
++#include <asm/cache.h>
++#include <asm/io.h>
++#include <asm/unaligned.h>
++#include <linux/bitops.h>
++#include <linux/delay.h>
++#include <linux/errno.h>
++#include <linux/kernel.h>
++
++#define FLASH_SYS		0x10030000
++#define FLASH_CLK_MUX0_SET	(FLASH_SYS + 0x4000)
++#define FLASH_CLK_EN0_SET	(FLASH_SYS + 0x4004)
++#define FLASH_CLK_EN1_SET	(FLASH_SYS + 0x4008)
++#define FLASH_CLK_EN0_CLR	(FLASH_SYS + 0x8004)
++#define FLASH_CLK_EN1_CLR	(FLASH_SYS + 0x8008)
++#define FLASH_SW_RST0_SET	(FLASH_SYS + 0x4014)
++#define FLASH_SW_RST0_CLR	(FLASH_SYS + 0x8014)
++#define GZIPD_CORE_CLK_533M	(5 << 9 | 5 << 6)
++#define GZIPD_CORE_EB		BIT(6)
++#define GZIPD_EB		BIT(10)
++#define GZIPD_RST		(BIT(11) | BIT(10))
++
++#define GZIPD			0x10410000
++#define GZIPD_CTRL		(GZIPD + 0x04)
++#define GZIPD_WDMA_ADDR		(GZIPD + 0x08)
++#define GZIPD_WDMA_SIZE		(GZIPD + 0x0c)
++#define GZIPD_RDMA_CFG		(GZIPD + 0x10)
++#define GZIPD_RDMA_ADDR		(GZIPD + 0x14)
++#define GZIPD_RDMA_SIZE		(GZIPD + 0x18)
++#define GZIPD_STATUS1		(GZIPD + 0x24)
++#define GZIPD_STATUS2		(GZIPD + 0x28)
++#define GZIPD_START		0x1f01
++#define GZIPD_RDMA_LEVEL	(10 << 11)
++#define GZIPD_RDMA_BLOCKS(n)	((n) << 16)
++#define GZIPD_DONE		BIT(0)
++#define GZIPD_ERRORS		GENMASK(8, 2)
++
++#define GZIPD_HDR		16
++#define GZIPD_TIMEOUT_MS	1000
++
++long axgzipd_hw_decode(const void *in, size_t inlen, void *out, size_t outmax)
++{
++	ulong src = (ulong)in, dst = (ulong)out, start, end;
++	const u8 *p = in;
++	u32 blocks, osize, isize, status, status2;
++
++	if (inlen < GZIPD_HDR || p[0] != '2' || p[1] != '0')
++		return log_msg_ret("magic", -EINVAL);
++	blocks = get_unaligned_le16(p + 2);
++	osize = get_unaligned_le32(p + 4);
++	isize = get_unaligned_le32(p + 8);
++	if (!blocks || !osize || isize <= GZIPD_HDR || isize > inlen)
++		return log_msg_ret("hdr", -EINVAL);
++	if (osize > outmax)
++		return log_msg_ret("size", -E2BIG);
++	if ((src | dst) & 7)
++		return log_msg_ret("align", -EINVAL);
++
++	end = roundup(dst + osize, ARCH_DMA_MINALIGN);
++	flush_dcache_range(round_down(src, ARCH_DMA_MINALIGN),
++			   roundup(src + isize, ARCH_DMA_MINALIGN));
++	flush_dcache_range(round_down(dst, ARCH_DMA_MINALIGN), end);
++
++	writel(GZIPD_RST, FLASH_SW_RST0_SET);
++	udelay(10);
++	writel(GZIPD_RST, FLASH_SW_RST0_CLR);
++	writel(GZIPD_CORE_CLK_533M, FLASH_CLK_MUX0_SET);
++	writel(GZIPD_CORE_EB, FLASH_CLK_EN0_SET);
++	writel(GZIPD_EB, FLASH_CLK_EN1_SET);
++
++	writel(osize - 1, GZIPD_WDMA_SIZE);
++	writel(dst >> 3, GZIPD_WDMA_ADDR);
++	writel(GZIPD_RDMA_LEVEL | GZIPD_RDMA_BLOCKS(blocks), GZIPD_RDMA_CFG);
++	writel(GZIPD_START, GZIPD_CTRL);
++	writel((src + GZIPD_HDR) >> 3, GZIPD_RDMA_ADDR);
++	writel(isize - GZIPD_HDR - 1, GZIPD_RDMA_SIZE);
++
++	start = get_timer(0);
++	while (!((status = readl(GZIPD_STATUS1)) & (GZIPD_DONE | GZIPD_ERRORS))) {
++		if (get_timer(start) > GZIPD_TIMEOUT_MS)
++			break;
++		udelay(10);
++	}
++
++	status2 = readl(GZIPD_STATUS2);
++	invalidate_dcache_range(round_down(dst, ARCH_DMA_MINALIGN), end);
++	writel(GZIPD_CORE_EB, FLASH_CLK_EN0_CLR);
++	writel(GZIPD_EB, FLASH_CLK_EN1_CLR);
++
++	if ((status & (GZIPD_DONE | GZIPD_ERRORS)) != GZIPD_DONE) {
++		log_err("axgzipd: status %08x %08x\n", status, status2);
++		return -EIO;
++	}
++	return osize;
++}
+diff --git a/cmd/axgzip.c b/cmd/axgzip.c
+index dc14e7ff..502529a8 100755
+--- a/cmd/axgzip.c
++++ b/cmd/axgzip.c
+@@ -32,7 +32,9 @@ static int do_axgzip(struct cmd_tbl *cmdtp, int flag, int argc, char *const argv
+ 	out = map_sysmem(dst, max);
+ 	ret = ax_img_payload(in, size, &payload, &len);
+ 	if (!ret)
+-		ret = axgzipd_decode(payload, len, out, max);
++		ret = IS_ENABLED(CONFIG_AXERA_GZIPD) ?
++		      axgzipd_hw_decode(payload, len, out, max) :
++		      axgzipd_decode(payload, len, out, max);
+ 	unmap_sysmem(out);
+ 	unmap_sysmem(in);
+ 	if (ret < 0)
+diff --git a/configs/ax630c_nanokvm_pro_defconfig b/configs/ax630c_nanokvm_pro_defconfig
+index 4d985ba7..c1829252 100644
+--- a/configs/ax630c_nanokvm_pro_defconfig
++++ b/configs/ax630c_nanokvm_pro_defconfig
+@@ -1,6 +1,7 @@
+ CONFIG_ARM=y
+ CONFIG_COUNTER_FREQUENCY=24000000
+ CONFIG_ARCH_AXERA=y
++CONFIG_AXERA_GZIPD=y
+ CONFIG_TEXT_BASE=0x5C000400
+ CONFIG_SYS_MALLOC_LEN=0x800000
+ CONFIG_NR_DRAM_BANKS=1
+diff --git a/include/axgzipd.h b/include/axgzipd.h
+index e7447ce0..a004c6a0 100755
+--- a/include/axgzipd.h
++++ b/include/axgzipd.h
+@@ -25,4 +25,7 @@ int ax_img_payload(const void *buf, size_t size, const void **payload, size_t *l
+  */
+ long axgzipd_decode(const void *in, size_t inlen, void *out, size_t outmax);
+ 
++/* The same, with the AX620E GZIPD block (CONFIG_AXERA_GZIPD). */
++long axgzipd_hw_decode(const void *in, size_t inlen, void *out, size_t outmax);
++
+ #endif

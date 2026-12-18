@@ -48,8 +48,12 @@ rm -f "$out"/{u-boot.bin,uboot.gz,uboot.img,SHA256SUMS}
 # U-Boot, pinned in platform/sources.lock
 read -r _ url sha < <(grep -E '^u-boot[[:space:]]' "$repo/platform/sources.lock")
 tarball=$out/u-boot-${url##*/}
-[ -f "$tarball" ] || curl -fL --retry 3 -o "$tarball" "$url"
-echo "$sha  $tarball" | sha256sum -c --quiet
+# Only a complete, verified download is reusable after an interrupted build.
+if ! echo "$sha  $tarball" | sha256sum -c --status 2>/dev/null; then
+    curl -fL --retry 3 -o "$tarball.part" "$url"
+    echo "$sha  $tarball.part" | sha256sum -c --quiet
+    mv -f "$tarball.part" "$tarball"
+fi
 
 src=$out/u-boot
 rm -rf "$src"; mkdir -p "$src"

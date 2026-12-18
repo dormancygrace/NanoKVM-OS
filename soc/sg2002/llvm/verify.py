@@ -6,15 +6,20 @@ import sys
 
 payloads = Path(sys.argv[1])
 readelf = sys.argv[2]
+# Build paths in a shipped ELF leak the builder's directories and make the output depend on them.
+build_dirs = [d.encode() for d in sys.argv[3:]]
 forbidden = re.compile(r"lib(gcc|stdc\+\+|atomic|c\+\+|unwind)")
 seen = set()
 modules = 0
 for path in sorted(payloads.rglob("*")):
     if path.is_symlink() or not path.is_file():
         continue
-    with path.open("rb") as f:
-        if f.read(4) != b"\x7fELF":
-            continue
+    data = path.read_bytes()
+    if data[:4] != b"\x7fELF":
+        continue
+    leaked = [d.decode() for d in build_dirs if d in data]
+    if leaked:
+        raise SystemExit(f"Build path {leaked} in {path}")
     info = subprocess.check_output([readelf, "-h", "-d", path], text=True)
     if not re.search(r"Machine:\s+RISC-V", info) or "ELF64" not in info:
         raise SystemExit(f"Unexpected ELF machine in {path}")

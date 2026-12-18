@@ -121,9 +121,11 @@ the boot after it is slot A again. This makes slot B a safe test slot:
 3. `devmem 0x0239002C 32 0x1FFF000` (clear the bring-up milestone bits),
    `/etc/init.d/S99checkboot systemB`, check that `devmem 0x02390024`
    reads 0x38, then `reboot` in the foreground.
-4. The kernel boots with the bring-up `/init`: it mounts the stock root
-   file system read-only to take the MAC address, root's password hash and
-   `authorized_keys`, brings up eth0 with DHCP and starts dropbear. It
+4. The kernel boots with the bring-up `/init`. It mounts the stock root
+   file system read-write, which replays its journal, and boots the root
+   file system image if one boot of it is armed (see Root file system).
+   Otherwise it mounts it again read-only to take the MAC address, root's
+   password hash and `authorized_keys`, brings up eth0 with DHCP and starts dropbear. It
    stays up for 300 s (an hour after `touch /run/keepalive`), then reboots
    into slot A. If it hangs, the watchdog resets it into slot A.
 5. Back on the stock system, `devmem 0x02390024` shows the milestone bits
@@ -135,7 +137,7 @@ the boot after it is slot A again. This makes slot B a safe test slot:
 
 `build-rootfs.sh` builds `rootfs.img`, a 1 GiB ext4 image of Alpine 3.25
 for aarch64 (the minirootfs pinned in `platform/sources.lock`, with OpenRC,
-ifupdown-ng, chrony and OpenSSH; 16 MiB used), and its gzip copy. It runs as
+ifupdown-ng, chrony and OpenSSH; 35 packages, 17 MiB), and its gzip copy. It runs as
 root of a user namespace with the subordinate IDs and its own `binfmt_misc`
 for `qemu-aarch64`, so it needs no host root. The image lives on the stock
 root partition as `/nkos/rootfs.img`; the partition table is unchanged.
@@ -153,7 +155,7 @@ of the image. The bring-up `/init` then:
 3. gives eth0 the stock MAC address, so DHCP returns the usual address;
 4. moves the stock root partition to `/media/stock`, and `/dev` and `/proc`,
    into the image;
-5. sets the watchdog to 120 s and closes it without the magic character, so
+5. sets the watchdog to 60 s and closes it without the magic character, so
    the kernel stops feeding it;
 6. runs `switch_root` to the image's OpenRC.
 
@@ -164,7 +166,8 @@ busybox `watchdog` at a 60 s timeout; stopping it disarms the watchdog. Once
 and sets the booted slot's BOOTABLE bit in `TOP_CHIPMODE_GLB_BACKUP0`
 (`nkos-boot-ok.c`). The next reset, a `reboot` or a watchdog reset after a
 hang, boots the image again. A boot that fails before that point resets on
-the watchdog into slot A. Without an RTC, `swclock` starts the clock at the
+the watchdog into slot A. `nkos-boot-ok` waits for `sshd` to start, not for
+an address: a board that gets no DHCP lease stays on the image. Without an RTC, `swclock` starts the clock at the
 last shutdown time until chrony sets it.
 
 To install it from the stock system, after writing slot B as above:
@@ -178,6 +181,10 @@ gunzip < rootfs.img.gz > /nkos/rootfs.img.new && sync && mv /nkos/rootfs.img.new
 then arm slot B (step 3 above). From the running image, write the new image
 into `/media/stock/nkos` the same way and reboot; the running system keeps
 the old file open until then.
+
+To return to the stock system, delete `/media/stock/nkos/boot-once` and
+reboot: the next boot runs the bring-up, which reboots into slot A after its
+dwell.
 
 ## U-Boot
 
@@ -244,10 +251,9 @@ in hex. After a successful decode, compare `crc32 <output address> ${filesize}`
 with the CRC-32 of `u-boot.bin` padded with zeros to a multiple of 8 bytes.
 
 Do not drive the block by hand with `mw`: the output region must hold no CPU
-cache lines while the block writes it, and `dcache flush` (by set/way) does
-not guarantee that here. Stale lines then overwrite parts of a correct
-output, mostly at its start; `axgzip` cleans and invalidates the range by
-address.
+cache lines while the block writes it. Stale lines overwrite parts of a
+correct output, mostly at its start; `axgzip` cleans and invalidates the
+range by address, and without that the output CRC is wrong.
 
 ## Build
 
@@ -291,7 +297,7 @@ Measured on one Pro booted from slot B:
 | USB | DWC3 device controller with a HID keyboard gadget bound; not yet checked against a host |
 | Watchdog | WDT0 adopted from U-Boot and fed by the kernel, for at most 3900 s without user space |
 | SSH | dropbear from the initramfs, key login; OpenSSH in the root file system image, key login |
-| Root file system | Alpine 3.25 image: SSH 23 s after `reboot`; a killed watchdog daemon resets the board and it boots the image again |
+| Root file system | Alpine 3.25 image: SSH 23 s after `reboot`; a killed watchdog daemon resets the board and it boots the image again; without the daemon and `nkos-boot-ok` it reset into slot A (after about 230 s at a 120 s timeout) |
 
 ### Command queuing
 

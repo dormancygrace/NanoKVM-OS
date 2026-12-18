@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
  * Taken from open-nanokvm-pro (initramfs/bringup-init.c, commit
- * 6de5a562c048) with two changes: the probed root filesystem is set
- * read-only (BLKROSET) before it is mounted, and root's authorized_keys from
- * it are installed for dropbear next to the password hash.
+ * 6de5a562c048) with three changes: the probed root filesystem is set
+ * read-only (BLKROSET) before it is mounted, root's authorized_keys from it
+ * are installed for dropbear next to the password hash, and an armed boot of
+ * the NanoKVM OS root file system image switches to it (boot_nkos_root()).
+ * That step mounts the vendor rootfs read-write first, which replays its
+ * journal, whether or not a boot is armed.
  *
  * NanoKVM-Pro mainline bring-up init (#75, #76, #77, #82; epic #26).
  *
  * PID 1 of the initramfs baked into `.#kernel-mainline`. It is not a boot
- * loader for anything: there is no mainline root filesystem to switch to yet
- * (#78). Its job is to be OBSERVABLE from the vendor system that boots after
+ * loader for anything but the NanoKVM OS image above. Its job is to be OBSERVABLE from the vendor system that boots after
  * it -- and, since #77, to be reachable while it runs.
  *
  * #77 added, in order: bring eth0 up with the MAC harvested off the vendor
@@ -40,6 +42,7 @@
  * here re-arms it, so the next boot is slot A -- the vendor system -- whether
  * this program reaches its reboot() or dies anywhere before it. That is the
  * whole safety argument for the test: every path out of here lands on slot A.
+ * The NanoKVM OS image confirms the slot itself once it is up.
  *
  * Freestanding-ish by design: static musl, no /proc or /sys dependency beyond
  * two optional reads, and it makes its own device nodes rather than requiring
@@ -130,7 +133,7 @@
 #define NKOS_NEWROOT		"/newroot"
 #define NKOS_STOCK		"/media/stock"
 /* The system's watchdog daemon must take the watchdog over within this. */
-#define NKOS_WDT_SECONDS	120
+#define NKOS_WDT_SECONDS	60
 
 /*
  * GPIO0, one 32-bit word per line at base + (n + 1) * 4. GPIO0_A23 is the
@@ -637,7 +640,8 @@ static void probe_storage(volatile uint8_t *chipmode)
 	 * NanoKVM OS: make the partition itself read-only first. An MS_RDONLY
 	 * ext4 mount still replays a dirty journal; on a read-only block device
 	 * it refuses instead and the "noload" retry below takes over, so this
-	 * kernel can never write the vendor rootfs.
+	 * probe does not write the vendor rootfs. boot_nkos_root() mounted it
+	 * read-write before, which already replayed the journal.
 	 */
 	{
 		int one = 1;

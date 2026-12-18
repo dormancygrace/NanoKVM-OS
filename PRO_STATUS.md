@@ -35,7 +35,7 @@
 - [x] Alpine Linux root filesystem
 - [ ] Persistent storage and partition layout
 - [ ] Standalone NanoKVM OS boot
-- [x] Custom bootloader
+- [ ] Custom bootloader
 
 ## ⚙️ Hardware support
 

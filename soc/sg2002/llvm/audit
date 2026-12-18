@@ -3,7 +3,7 @@ out=$B/boardbuild
 export PATH=$T/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 python3 "$D/check-warnings.py" "$B" "$@"
 python3 "$D/audit.py" "$B" "$@" | tee "$B/tool-audit.txt"
-python3 "$D/verify.py" "$out/payloads" "$T/bin/llvm-readelf" >"$B/elf-audit.txt"
+python3 "$D/verify.py" "$out/payloads" "$T/bin/llvm-readelf" "$B" "$W" >"$B/elf-audit.txt"
 tail -1 "$B/elf-audit.txt"
 sha256sum "$K/bin/clang" "$K/bin/ld.lld" "$T/bin/llvm-ar" "$W/platform/sources.lock" "$W/soc/sg2002/sources.lock" >"$B/toolchain.sha256"
 bash "$W/platform/build.sh" -o "$out" hashes

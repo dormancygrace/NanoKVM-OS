@@ -1,0 +1,25 @@
+Subject: [PATCH] transmission: keep the build path out of libpsl
+
+psl-make-dafsa stores its input path in the generated suffixes_dafsa.h
+(_psl_filename), so the builder's source directory ended up in
+nkos-torrent. Run it from the libpsl source directory on a relative path.
+
+--- a/third-party/libpsl/CMakeLists.txt
++++ b/third-party/libpsl/CMakeLists.txt
+@@ -25,7 +25,7 @@
+   -DENABLE_BUILTIN=1
+ )
+ 
+-set(PSL_FILE "${CMAKE_SOURCE_DIR}/list/public_suffix_list.dat")
++set(PSL_FILE "list/public_suffix_list.dat")
+ 
+ find_program(
+   PYTHON python
+@@ -41,6 +41,7 @@
+   --output-format=cxx+
+   "${PSL_FILE}"
+   "${CMAKE_BINARY_DIR}/suffixes_dafsa.h"
++  WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+ )
+ 
+ configure_file(

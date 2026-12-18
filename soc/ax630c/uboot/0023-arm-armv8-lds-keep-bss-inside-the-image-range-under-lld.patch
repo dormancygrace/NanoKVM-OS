@@ -1,0 +1,80 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gleb Pesin <dormancygrace@gmail.com>
+Date: Fri, 18 Dec 2026 14:59:58 +0200
+Subject: [PATCH] arm: armv8: lds: keep .bss inside the image range under LLD
+
+LLD gives an output section with the OVERLAY type an address of 0 when
+it follows .rela.dyn, so __bss_start, __bss_end and _end point into low
+memory and board_init_f() computes a garbage monitor length. Use an
+OVERLAY statement for .rela.dyn and .bss instead, which both GNU ld and
+LLD place at the same address, and drop .hash, which LLD emits.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ arch/arm/cpu/armv8/u-boot.lds | 39 +++++++++++++++++++++--------------
+ 1 file changed, 24 insertions(+), 15 deletions(-)
+
+diff --git a/arch/arm/cpu/armv8/u-boot.lds b/arch/arm/cpu/armv8/u-boot.lds
+index 231ab28b..c2d3a590 100644
+--- a/arch/arm/cpu/armv8/u-boot.lds
++++ b/arch/arm/cpu/armv8/u-boot.lds
+@@ -142,35 +142,44 @@ SECTIONS
+ 	. = ALIGN(8);
+ 	__image_copy_end = .;
+ 
+-	.rela.dyn ALIGN(8) : {
+-		__rel_dyn_start = .;
+-		*(.rela*)
+-		__rel_dyn_end = .;
+-		. = ALIGN(8);
+-	}
+-
+-	_end = .;
++	. = ALIGN(8);
+ 
+ 	/*
++	 * .bss overlays .rela.dyn: the relocations are consumed before the BSS
++	 * is cleared. The OVERLAY command (rather than an "(OVERLAY)" section
++	 * type, which LLD does not know) gives both the same address with GNU
++	 * ld and LLD alike.
++	 *
+ 	 * arch/arm/lib/crt0_64.S assumes __bss_start - __bss_end % 8 == 0
+ 	 */
+-	.bss ADDR(.rela.dyn) (OVERLAY) : {
+-		__bss_start = .;
+-		*(.bss*)
+-		. = ALIGN(8);
+-		__bss_end = .;
++	OVERLAY : {
++		.rela.dyn {
++			__rel_dyn_start = .;
++			*(.rela*)
++			__rel_dyn_end = .;
++			. = ALIGN(8);
++		}
++		.bss {
++			__bss_start = .;
++			*(.bss*)
++			. = ALIGN(8);
++			__bss_end = .;
+ #ifdef CONFIG_MMU_PGPROT
+-		. = ALIGN(CONSTANT(COMMONPAGESIZE));
++			. = ALIGN(CONSTANT(COMMONPAGESIZE));
+ #endif
+-		__end_data = .;
++			__end_data = .;
++		}
+ 	}
+ 
++	_end = ADDR(.rela.dyn) + SIZEOF(.rela.dyn);
++
+ 	/DISCARD/ : { *(.dynsym) }
+ 	/DISCARD/ : { *(.dynstr*) }
+ 	/DISCARD/ : { *(.dynamic*) }
+ 	/DISCARD/ : { *(.plt*) }
+ 	/DISCARD/ : { *(.interp*) }
+ 	/DISCARD/ : { *(.gnu*) }
++	/DISCARD/ : { *(.hash) }
+ 
+ #ifdef CONFIG_LINUX_KERNEL_IMAGE_HEADER
+ #include "linux-kernel-image-header-vars.h"

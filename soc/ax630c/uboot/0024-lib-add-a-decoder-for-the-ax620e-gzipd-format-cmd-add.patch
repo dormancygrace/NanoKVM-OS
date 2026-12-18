@@ -1,0 +1,562 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gleb Pesin <dormancygrace@gmail.com>
+Date: Fri, 18 Dec 2026 14:59:58 +0200
+Subject: [PATCH] lib: add a decoder for the AX620E GZIPD format, cmd: add
+ axgzip
+
+The AX620E loaders store the kernel, the device tree and the firmware
+images as GZIPD streams behind a 1 KiB header. Add a software decoder
+that checks the stream's CRC-32 values, and an axgzip command to unpack
+such an image in memory, so the stock kernel and device tree boot
+without the GZIPD block.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ cmd/Kconfig       |   6 +
+ cmd/Makefile      |   1 +
+ cmd/axgzip.c      |  51 +++++++
+ include/axgzipd.h |  28 ++++
+ lib/Kconfig       |   6 +
+ lib/Makefile      |   1 +
+ lib/axgzipd.c     | 381 ++++++++++++++++++++++++++++++++++++++++++++++
+ 7 files changed, 474 insertions(+)
+ create mode 100755 cmd/axgzip.c
+ create mode 100755 include/axgzipd.h
+ create mode 100755 lib/axgzipd.c
+
+diff --git a/cmd/Kconfig b/cmd/Kconfig
+index ff90a870..b03b3fde 100644
+--- a/cmd/Kconfig
++++ b/cmd/Kconfig
+@@ -1092,6 +1092,12 @@ config CMD_UNLZ4
+ 	help
+ 	  Support decompressing an LZ4 image from memory region.
+ 
++config CMD_AXGZIP
++	bool "axgzip"
++	select AXGZIPD
++	help
++	  Decode an AX620E GZIPD image, with or without its Axera header.
++
+ config CMD_UNZIP
+ 	bool "unzip"
+ 	default y if CMD_BOOTI
+diff --git a/cmd/Makefile b/cmd/Makefile
+index ce772e55..40a90d15 100644
+--- a/cmd/Makefile
++++ b/cmd/Makefile
+@@ -198,6 +198,7 @@ obj-$(CONFIG_CMD_UBI) += ubi.o
+ obj-$(CONFIG_CMD_UBIFS) += ubifs.o
+ obj-$(CONFIG_CMD_UNLZ4) += unlz4.o
+ obj-$(CONFIG_CMD_UNZIP) += unzip.o
++obj-$(CONFIG_CMD_AXGZIP) += axgzip.o
+ obj-$(CONFIG_CMD_UPL) += upl.o
+ obj-$(CONFIG_CMD_VIRTIO) += virtio.o
+ obj-$(CONFIG_CMD_WDT) += wdt.o
+diff --git a/cmd/axgzip.c b/cmd/axgzip.c
+new file mode 100755
+index 00000000..dc14e7ff
+--- /dev/null
++++ b/cmd/axgzip.c
+@@ -0,0 +1,51 @@
++// SPDX-License-Identifier: GPL-2.0+
++/*
++ * axgzip: decode an AX620E GZIPD image (with or without its Axera header)
++ */
++
++#include <axgzipd.h>
++#include <command.h>
++#include <cpu_func.h>
++#include <asm/cache.h>
++#include <env.h>
++#include <mapmem.h>
++#include <vsprintf.h>
++#include <linux/sizes.h>
++
++static int do_axgzip(struct cmd_tbl *cmdtp, int flag, int argc, char *const argv[])
++{
++	ulong src, size, dst, max = SZ_64M;
++	const void *in, *payload;
++	size_t len;
++	void *out;
++	long ret;
++
++	if (argc < 4)
++		return CMD_RET_USAGE;
++	src = hextoul(argv[1], NULL);
++	size = hextoul(argv[2], NULL);
++	dst = hextoul(argv[3], NULL);
++	if (argc > 4)
++		max = hextoul(argv[4], NULL);
++
++	in = map_sysmem(src, size);
++	out = map_sysmem(dst, max);
++	ret = ax_img_payload(in, size, &payload, &len);
++	if (!ret)
++		ret = axgzipd_decode(payload, len, out, max);
++	unmap_sysmem(out);
++	unmap_sysmem(in);
++	if (ret < 0)
++		return CMD_RET_FAILURE;
++
++	flush_cache(dst, ALIGN(ret, ARCH_DMA_MINALIGN));
++	printf("axgzip: %ld bytes to 0x%lx\n", ret, dst);
++	env_set_hex("filesize", ret);
++	return CMD_RET_SUCCESS;
++}
++
++U_BOOT_CMD(axgzip, 5, 0, do_axgzip,
++	   "decode an AX620E GZIPD image",
++	   "src size dst [max]\n"
++	   "    - decode the image at src (size bytes, Axera header optional)\n"
++	   "      to dst, at most max bytes (default 64 MiB); sets filesize");
+diff --git a/include/axgzipd.h b/include/axgzipd.h
+new file mode 100755
+index 00000000..e7447ce0
+--- /dev/null
++++ b/include/axgzipd.h
+@@ -0,0 +1,28 @@
++/* SPDX-License-Identifier: GPL-2.0+ */
++/*
++ * Decoder for the AX620E GZIPD payload format and the Axera image header
++ * that the stock loader chain puts in front of kernel, dtb and U-Boot.
++ */
++#ifndef __AXGZIPD_H
++#define __AXGZIPD_H
++
++#include <linux/types.h>
++
++#define AX_IMG_HDR_SIZE		1024
++#define AX_IMG_HDR_MAGIC	0x55543322
++
++/*
++ * Finds the GZIPD payload in @buf: behind a valid Axera header (magic, size,
++ * header and payload sums), or at @buf itself if it starts with the GZIPD
++ * magic. Returns 0 and sets *payload / *len, or a negative errno.
++ */
++int ax_img_payload(const void *buf, size_t size, const void **payload, size_t *len);
++
++/*
++ * Decodes the GZIPD payload @in (@inlen bytes) into @out, which holds @outmax
++ * bytes. Checks CRC-32 values and bounds. Returns the decoded size, or a
++ * negative errno.
++ */
++long axgzipd_decode(const void *in, size_t inlen, void *out, size_t outmax);
++
++#endif
+diff --git a/lib/Kconfig b/lib/Kconfig
+index 4bb120c9..a57ccdaf 100644
+--- a/lib/Kconfig
++++ b/lib/Kconfig
+@@ -837,6 +837,12 @@ endmenu
+ 
+ menu "Compression Support"
+ 
++config AXGZIPD
++	bool "AX620E GZIPD decoder"
++	help
++	  Software decoder for the GZIPD format the AX620E loaders use for
++	  kernel, device tree and firmware images.
++
+ config LZ4
+ 	bool "Enable LZ4 decompression support"
+ 	help
+diff --git a/lib/Makefile b/lib/Makefile
+index 222378a8..efc64227 100644
+--- a/lib/Makefile
++++ b/lib/Makefile
+@@ -90,6 +90,7 @@ obj-$(CONFIG_$(PHASE_)ASN1_DECODER_LEGACY) += asn1_decoder.o
+ obj-$(CONFIG_$(PHASE_)ZLIB) += zlib/
+ obj-$(CONFIG_$(PHASE_)ZSTD) += zstd/
+ obj-$(CONFIG_$(PHASE_)GZIP) += gunzip.o
++obj-$(CONFIG_AXGZIPD) += axgzipd.o
+ obj-$(CONFIG_$(PHASE_)LZO) += lzo/
+ obj-$(CONFIG_$(PHASE_)LZMA) += lzma/
+ obj-$(CONFIG_$(PHASE_)LZ4) += lz4_wrapper.o
+diff --git a/lib/axgzipd.c b/lib/axgzipd.c
+new file mode 100755
+index 00000000..39dbecf5
+--- /dev/null
++++ b/lib/axgzipd.c
+@@ -0,0 +1,381 @@
++// SPDX-License-Identifier: GPL-2.0+
++/*
++ * Decoder for the AX620E GZIPD payload format.
++ *
++ * The format, written from the data layout of stock images (soc/ax630c/README.md
++ * in NanoKVM-OS describes it):
++ *
++ *   16-byte header: "20", u16 block count, u32 output size, u32 input size,
++ *   u32 CRC-32/MPEG-2 of bytes 16..input size. Then per block: u32 data size - 1,
++ *   u32 data CRC, u32 (output end / 8) - 1, u32 CRC of the output from its start
++ *   to that end, a 720-byte MSB-first
++ *   table (22 x {22-bit limit, 10-bit count} literal/length lengths, 512 x 9-bit
++ *   symbols, 15 x {14-bit limit, 6-bit count} distance lengths, a 20-bit token
++ *   group field, 24 x 5-bit distance symbols, 8 bits), then the data: canonical
++ *   Huffman codes, MSB first, literals 0-255 and lengths 256+ (3..258), DEFLATE
++ *   distance codes 0-23 (window 4095). Table entries past the coded symbols get
++ *   codes one bit longer than the longest: the all-ones prefix of the longest
++ *   used length, then their index. A block holds (token group field + 1) * 4096
++ *   tokens and its output simply follows the previous block's; history carries
++ *   across blocks.
++ */
++
++#include <errno.h>
++#include <log.h>
++#include <string.h>
++#include <linux/kernel.h>
++#include <linux/types.h>
++#include <linux/unaligned/le_byteshift.h>
++#include <axgzipd.h>
++
++#define LIT_MAXLEN	21
++#define DIST_MAXLEN	14
++#define LIT_ENTRIES	22
++#define DIST_ENTRIES	15
++#define LIT_SYMS	512
++#define DIST_SLOTS	24
++#define TABLE_SIZE	720
++#define MAXDIST		4095
++#define MINMATCH	3
++#define TOKGROUP	4096
++#define PENDING		8
++
++static const u16 dbase[DIST_SLOTS] = {
++	1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193,
++	257, 385, 513, 769, 1025, 1537, 2049, 3073,
++};
++
++static const u8 dextra[DIST_SLOTS] = {
++	0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10,
++};
++
++static u32 crc_table[256];
++
++static void crc_init(void)
++{
++	u32 i, j, c;
++
++	if (crc_table[1])
++		return;
++	for (i = 0; i < 256; i++) {
++		c = i << 24;
++		for (j = 0; j < 8; j++)
++			c = c & 0x80000000 ? (c << 1) ^ 0x04C11DB7 : c << 1;
++		crc_table[i] = c;
++	}
++}
++
++static u32 crc32_mpeg2_upd(u32 c, const u8 *p, size_t n)
++{
++	while (n--)
++		c = (c << 8) ^ crc_table[(c >> 24) ^ *p++];
++	return c;
++}
++
++static u32 crc32_mpeg2(const u8 *p, size_t n)
++{
++	return crc32_mpeg2_upd(0xFFFFFFFF, p, n);
++}
++
++/* MSB-first reader: the next bit is bit 63 of acc. */
++struct bitrd {
++	const u8 *p, *end;
++	u64 acc;
++	int n;		/* valid bits in acc */
++	size_t over;	/* zero bits supplied past the end */
++};
++
++static void br_init(struct bitrd *b, const u8 *p, size_t len)
++{
++	b->p = p;
++	b->end = p + len;
++	b->acc = 0;
++	b->n = 0;
++	b->over = 0;
++}
++
++static inline void br_fill(struct bitrd *b)
++{
++	while (b->n <= 56) {
++		u64 v = 0;
++
++		if (b->p < b->end)
++			v = *b->p++;
++		else
++			b->over += 8;
++		b->acc |= v << (56 - b->n);
++		b->n += 8;
++	}
++}
++
++static inline u32 br_peek(struct bitrd *b, int n)
++{
++	br_fill(b);
++	return n ? b->acc >> (64 - n) : 0;
++}
++
++static inline void br_skip(struct bitrd *b, int n)
++{
++	b->acc <<= n;
++	b->n -= n;
++}
++
++static inline u32 br_read(struct bitrd *b, int n)
++{
++	u32 v = br_peek(b, n);
++
++	br_skip(b, n);
++	return v;
++}
++
++/* Bits consumed past the real end of the stream. */
++static inline bool br_overrun(struct bitrd *b)
++{
++	return (size_t)b->n < b->over;
++}
++
++struct huff {
++	int maxlen;
++	int esclen;	/* the free all-ones code: escape */
++	int escbits;	/* index bits after it, into the symbols without a code */
++	u32 ncoded;
++	u32 first[LIT_ENTRIES], lim[LIT_ENTRIES], base[LIT_ENTRIES];
++	const u16 *syms;
++	u32 nsyms;
++};
++
++static int huff_init(struct huff *h, const u32 *lim, const u32 *cum, int nent,
++		     const u16 *syms, u32 nsyms, int maxlen)
++{
++	u32 prev = 0, cnt;
++	int l;
++
++	h->esclen = 0;
++
++	/* The all-ones code of the longest length must stay free: the escape. */
++	if (lim[nent - 1] > (1u << (nent - 1)) - 1)
++		return -EINVAL;
++	for (l = 0; l < nent; l++) {
++		cnt = l ? lim[l] - 2 * prev : lim[l];
++		if ((l && lim[l] < 2 * prev) || cnt > cum[l] || cum[l] > nsyms)
++			return -EINVAL;
++		if (cnt)
++			h->esclen = l;
++		h->first[l] = lim[l] - cnt;
++		h->lim[l] = lim[l];
++		h->base[l] = cum[l] - cnt;
++		prev = lim[l];
++	}
++	h->maxlen = maxlen;
++	h->syms = syms;
++	h->nsyms = nsyms;
++	h->ncoded = cum[nent - 1];
++	h->escbits = maxlen + 1 - h->esclen;
++	return 0;
++}
++
++static inline int huff_decode(const struct huff *h, struct bitrd *b)
++{
++	u32 v = br_peek(b, h->maxlen), code;
++	int l;
++
++	for (l = 1; l <= h->maxlen; l++) {
++		code = v >> (h->maxlen - l);
++		if (code < h->lim[l]) {
++			if (code < h->first[l])
++				return -EINVAL;
++			br_skip(b, l);
++			return h->syms[h->base[l] + code - h->first[l]];
++		}
++	}
++	/*
++	 * Symbols without a code take codes of length maxlen + 1: the all-ones
++	 * prefix of the longest used length, then the index into the table
++	 * entries after the coded symbols.
++	 */
++	if (h->esclen && v >> (h->maxlen - h->esclen) == (1u << h->esclen) - 1) {
++		u32 i;
++
++		br_skip(b, h->esclen);
++		i = h->ncoded + br_read(b, h->escbits);
++		return i < h->nsyms ? h->syms[i] : -EINVAL;
++	}
++	return -EINVAL;
++}
++
++#define FAIL(fmt, ...) do { log_err("axgzipd: " fmt "\n", ##__VA_ARGS__); return -EINVAL; } while (0)
++
++long axgzipd_decode(const void *in, size_t inlen, void *out, size_t outmax)
++{
++	static u16 lsym[LIT_SYMS], dsym[DIST_SLOTS];
++	const u8 *pl = in;
++	u8 *o = out;
++	u32 nblk, osize, isize, bi;
++	size_t pos = 16, done = 0, prev_end = 0, crc_from = 0;
++	u32 ocrc = 0xFFFFFFFF;
++	/* Block output CRCs waiting for their range to be decoded. */
++	struct { size_t end; u32 crc; u32 blk; } pend[PENDING];
++	u32 npend = 0;
++
++	crc_init();
++	if (inlen < 16 || pl[0] != '2' || pl[1] != '0')
++		FAIL("no GZIPD magic");
++	nblk = get_unaligned_le16(pl + 2);
++	osize = get_unaligned_le32(pl + 4);
++	isize = get_unaligned_le32(pl + 8);
++	if (!nblk)
++		FAIL("no blocks");
++	if (isize < 16 || isize > inlen)
++		FAIL("input size %u, payload holds %zu", isize, inlen);
++	if (osize > outmax)
++		FAIL("output size %u, room for %zu", osize, outmax);
++#ifndef AXGZIPD_FUZZ
++	if (crc32_mpeg2(pl + 16, isize - 16) != get_unaligned_le32(pl + 12))
++		FAIL("payload CRC");
++#endif
++
++	for (bi = 0; bi < nblk; bi++) {
++		u32 lim[LIT_ENTRIES], cum[LIT_ENTRIES], dlim[DIST_ENTRIES], dcum[DIST_ENTRIES];
++		u32 a, c1, b, c2, xfield, i;
++		size_t ntok = 0;
++		struct huff lh, dh;
++		struct bitrd tb, br;
++		size_t end, budget;
++		bool last = bi == nblk - 1;
++		int s, ds;
++
++		if (pos + 16 + TABLE_SIZE + 1 > isize)
++			FAIL("block %u: header beyond the payload", bi);
++		a = get_unaligned_le32(pl + pos);
++		c1 = get_unaligned_le32(pl + pos + 4);
++		b = get_unaligned_le32(pl + pos + 8);
++		c2 = get_unaligned_le32(pl + pos + 12);
++		if ((u64)pos + 16 + TABLE_SIZE + a + 1 > isize)
++			FAIL("block %u: data beyond the payload", bi);
++#ifndef AXGZIPD_FUZZ
++		if (crc32_mpeg2(pl + pos + 16 + TABLE_SIZE, (size_t)a + 1) != c1)
++			FAIL("block %u: data CRC", bi);
++#endif
++		end = ((size_t)b + 1) * 8;
++		if (end <= prev_end || end >= (size_t)osize + 8 ||
++		    (last && end + 8 <= osize))
++			FAIL("block %u: output end %zu, output size %u", bi, end, osize);
++		if (npend == PENDING)
++			FAIL("block %u: too many blocks behind the output", bi);
++		pend[npend].end = end;
++		pend[npend].crc = c2;
++		pend[npend++].blk = bi;
++		prev_end = end;
++
++		br_init(&tb, pl + pos + 16, TABLE_SIZE);
++		for (i = 0; i < LIT_ENTRIES; i++) {
++			lim[i] = br_read(&tb, 22);
++			cum[i] = br_read(&tb, 10);
++		}
++		for (i = 0; i < LIT_SYMS; i++)
++			lsym[i] = br_read(&tb, 9);
++		for (i = 0; i < DIST_ENTRIES; i++) {
++			dlim[i] = br_read(&tb, 14);
++			dcum[i] = br_read(&tb, 6);
++		}
++		xfield = br_read(&tb, 20);
++		for (i = 0; i < DIST_SLOTS; i++)
++			dsym[i] = br_read(&tb, 5);
++		if (huff_init(&lh, lim, cum, LIT_ENTRIES, lsym, LIT_SYMS, LIT_MAXLEN))
++			FAIL("block %u: literal table", bi);
++		if (huff_init(&dh, dlim, dcum, DIST_ENTRIES, dsym, DIST_SLOTS, DIST_MAXLEN))
++			FAIL("block %u: distance table", bi);
++
++		/*
++		 * A block holds xfield + 1 groups of 4096 tokens; its output runs
++		 * on where the block before stopped, so it may end before or after
++		 * its CRC range. The last block stops at the output size.
++		 */
++		budget = ((size_t)xfield + 1) * TOKGROUP;
++		br_init(&br, pl + pos + 16 + TABLE_SIZE, (size_t)a + 1);
++		while (last ? done < osize : ntok < budget) {
++			u32 dist, len;
++
++			s = huff_decode(&lh, &br);
++			ntok++;
++			if (s < 0)
++				FAIL("block %u: invalid literal code", bi);
++			if (s < 256) {
++				if (done >= outmax)
++					FAIL("block %u: output past the buffer", bi);
++				o[done++] = s;
++				if (br_overrun(&br))
++					break;
++				continue;
++			}
++			ds = huff_decode(&dh, &br);
++			if (ds < 0 || ds >= DIST_SLOTS)
++				FAIL("block %u: distance symbol", bi);
++			dist = dbase[ds] + br_read(&br, dextra[ds]);
++			len = s - 256 + MINMATCH;
++			if (dist > MAXDIST || dist > done)
++				FAIL("block %u: distance %u", bi, dist);
++			if (done + len > outmax)
++				FAIL("block %u: match runs past the output buffer", bi);
++			for (i = 0; i < len; i++, done++)
++				o[done] = o[done - dist];
++			if (br_overrun(&br))
++				break;
++		}
++		if (br_overrun(&br))
++			FAIL("block %u: stream ends inside a code", bi);
++		if (ntok > budget)
++			FAIL("block %u: %zu tokens, group field %u", bi, ntok, xfield);
++		/* Each output CRC runs from the output start to the block end. */
++		while (npend && (pend[0].end <= done || last)) {
++			if (pend[0].end > done)
++				FAIL("output ends at %zu, block %u needs %zu", done, pend[0].blk, pend[0].end);
++			ocrc = crc32_mpeg2_upd(ocrc, o + crc_from, pend[0].end - crc_from);
++			if (ocrc != pend[0].crc)
++				FAIL("block %u: output CRC", pend[0].blk);
++			crc_from = pend[0].end;
++			memmove(pend, pend + 1, --npend * sizeof(pend[0]));
++		}
++		pos += 16 + TABLE_SIZE + (size_t)a + 1;
++	}
++	if (pos != isize)
++		FAIL("%zu bytes after the last block", isize - pos);
++	return osize;
++}
++
++static u32 word_sum(const u8 *p, size_t words)
++{
++	u32 s = 0;
++
++	while (words--) {
++		s += get_unaligned_le32(p);
++		p += 4;
++	}
++	return s;
++}
++
++int ax_img_payload(const void *buf, size_t size, const void **payload, size_t *len)
++{
++	const u8 *h = buf;
++	u32 psize;
++
++	if (size >= 8 && get_unaligned_le32(h + 4) == AX_IMG_HDR_MAGIC) {
++		if (size < AX_IMG_HDR_SIZE)
++			FAIL("Axera image shorter than its header");
++		psize = get_unaligned_le32(h + 12);
++		if (psize < 16 || psize > size - AX_IMG_HDR_SIZE || psize % 4)
++			FAIL("Axera header payload size %u", psize);
++		if (word_sum(h + 8, (AX_IMG_HDR_SIZE - 8) / 4 - 2) != get_unaligned_le32(h))
++			FAIL("Axera header sum");
++		if (word_sum(h + AX_IMG_HDR_SIZE, psize / 4) != get_unaligned_le32(h + 20))
++			FAIL("Axera payload sum");
++		*payload = h + AX_IMG_HDR_SIZE;
++		*len = psize;
++	} else {
++		*payload = buf;
++		*len = size;
++	}
++	if (*len < 2 || ((const u8 *)*payload)[0] != '2' || ((const u8 *)*payload)[1] != '0')
++		FAIL("no GZIPD payload");
++	return 0;
++}

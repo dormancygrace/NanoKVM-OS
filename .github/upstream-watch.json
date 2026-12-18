@@ -24,7 +24,7 @@
     },
     {
       "name": "U-Boot",
-      "path": "soc/sg2002/sources.lock",
+      "path": "platform/sources.lock",
       "pattern": "(?m)^u-boot\\s+\\S*/v([0-9.]+)\\.tar\\.gz",
       "kind": "github-tags",
       "upstream_pattern": "^v([0-9]{4}\\.[0-9]{2}(?:\\.[0-9]+)?)$",

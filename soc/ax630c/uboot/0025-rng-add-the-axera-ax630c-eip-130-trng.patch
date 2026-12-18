@@ -1,0 +1,376 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Gleb Pesin <dormancygrace@gmail.com>
+Date: Fri, 18 Dec 2026 15:58:47 +0200
+Subject: [PATCH] rng: add the Axera AX630C EIP-130 TRNG
+
+The AX630C has no SMCCC TRNG in its BL31, but its public EIP-130 engine
+has a TRNG behind a token mailbox. The engine firmware is loaded and
+accepted by an earlier boot stage, so this driver only links mailbox 2
+and runs the TRNG configure and random-number tokens, polled, with the
+token layout of the GPL-2.0 Linux driver in the OneKVM AX620E kernel
+(drivers/crypto/axera/axera-eip130.c).
+
+Resetting the engine drops its firmware, so the driver never touches
+the resets beyond releasing them; it opens the clock gates through the
+periph syscon set aliases and reads them back before the first engine
+access, since an access to a gated engine hangs the bus. Each request
+DMAs at least 32 bytes into a buffer filled with a pattern beforehand;
+an unchanged or all-zero buffer is an error, never a seed. Mailbox 2 is
+unlinked again before the OS starts.
+
+With DM_RNG, fdt_chosen() adds a kaslr-seed; board_rng_seed() adds a
+32-byte rng-seed, so Linux starts with KASLR and a seeded CRNG.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ arch/arm/dts/ax630c-nanokvm-pro-u-boot.dtsi |  11 +
+ board/axera/ax630c/ax630c.c                 |  31 +++
+ drivers/rng/Kconfig                         |   9 +
+ drivers/rng/Makefile                        |   1 +
+ drivers/rng/axera_eip130_rng.c              | 239 ++++++++++++++++++++
+ 5 files changed, 291 insertions(+)
+ create mode 100755 drivers/rng/axera_eip130_rng.c
+
+diff --git a/arch/arm/dts/ax630c-nanokvm-pro-u-boot.dtsi b/arch/arm/dts/ax630c-nanokvm-pro-u-boot.dtsi
+index 268f25df..81cc4926 100644
+--- a/arch/arm/dts/ax630c-nanokvm-pro-u-boot.dtsi
++++ b/arch/arm/dts/ax630c-nanokvm-pro-u-boot.dtsi
+@@ -20,3 +20,14 @@
+ &common_syscon {
+ 	bootph-all;
+ };
++
++&{/soc} {
++	/* TRNG of the public EIP-130 engine (drivers/rng/axera_eip130_rng.c).
++	 * A register access while the periph gates are closed hangs the bus;
++	 * the driver opens them through the periph syscon first. */
++	rng@4900000 {
++		compatible = "axera,ax630c-eip130";
++		reg = <0x0 0x4900000 0x0 0x4000>, <0x0 0x4870000 0x0 0x100>;
++		reg-names = "engine", "periph";
++	};
++};
+diff --git a/board/axera/ax630c/ax630c.c b/board/axera/ax630c/ax630c.c
+index 9ab719a6..4620db22 100644
+--- a/board/axera/ax630c/ax630c.c
++++ b/board/axera/ax630c/ax630c.c
+@@ -11,7 +11,11 @@
+  * file to program, which is why this one only names the board.
+  */
+ 
++#include <abuf.h>
++#include <dm.h>
+ #include <init.h>
++#include <malloc.h>
++#include <rng.h>
+ #include <stdio.h>
+ 
+ int board_init(void)
+@@ -25,3 +29,30 @@ int checkboard(void)
+ 
+ 	return 0;
+ }
++
++#if IS_ENABLED(CONFIG_BOARD_RNG_SEED)
++/* /chosen/rng-seed from the EIP-130 TRNG: 32 bytes, the 256 bits Linux
++ * needs to consider its CRNG seeded. */
++#define RNG_SEED_LEN 32
++
++int board_rng_seed(struct abuf *buf)
++{
++	struct udevice *dev;
++	void *data;
++	int ret;
++
++	ret = uclass_get_device(UCLASS_RNG, 0, &dev);
++	if (ret)
++		return ret;
++	data = malloc(RNG_SEED_LEN);
++	if (!data)
++		return -ENOMEM;
++	ret = dm_rng_read(dev, data, RNG_SEED_LEN);
++	if (ret) {
++		free(data);
++		return ret;
++	}
++	abuf_init_move(buf, data, RNG_SEED_LEN);
++	return 0;
++}
++#endif
+diff --git a/drivers/rng/Kconfig b/drivers/rng/Kconfig
+index bacb0263..6b0f537a 100644
+--- a/drivers/rng/Kconfig
++++ b/drivers/rng/Kconfig
+@@ -15,6 +15,15 @@ config SPL_DM_RNG
+ 
+ if DM_RNG
+ 
++config RNG_AXERA_EIP130
++	bool "Axera AX630C EIP-130 TRNG"
++	depends on DM_RNG && ARCH_AXERA
++	help
++	  Enable the true random number generator of the public EIP-130
++	  engine of the Axera AX630C, so that U-Boot can pass a kaslr-seed
++	  and an rng-seed to the kernel. The engine firmware must already be
++	  running when U-Boot starts.
++
+ config RNG_MESON
+ 	bool "Amlogic Meson Random Number Generator support"
+ 	depends on ARCH_MESON
+diff --git a/drivers/rng/Makefile b/drivers/rng/Makefile
+index 50622d47..2a1146aa 100644
+--- a/drivers/rng/Makefile
++++ b/drivers/rng/Makefile
+@@ -4,6 +4,7 @@
+ #
+ 
+ obj-$(CONFIG_$(PHASE_)DM_RNG) += rng-uclass.o
++obj-$(CONFIG_RNG_AXERA_EIP130) += axera_eip130_rng.o
+ obj-$(CONFIG_RNG_MESON) += meson-rng.o
+ obj-$(CONFIG_RNG_MPFS) += mpfs_rng.o
+ obj-$(CONFIG_RNG_SANDBOX) += sandbox_rng.o
+diff --git a/drivers/rng/axera_eip130_rng.c b/drivers/rng/axera_eip130_rng.c
+new file mode 100755
+index 00000000..55d0618c
+--- /dev/null
++++ b/drivers/rng/axera_eip130_rng.c
+@@ -0,0 +1,239 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * TRNG of the public EIP-130 engine of the Axera AX630C, for the kaslr-seed
++ * and rng-seed U-Boot puts into /chosen.
++ *
++ * The engine firmware is loaded by an earlier boot stage; this driver does
++ * not load firmware and fails when the engine has none accepted. It uses mailbox 2, polled, with the token
++ * layout of the open Linux driver (drivers/crypto/axera/axera-eip130.c in
++ * the OneKVM AX620E kernel): word 0 opcode/subcode and a sequence number,
++ * word 1 the public crypto officer identity; the result token returns the
++ * sequence number and a fatal-error bit in word 0. The TRNG is configured
++ * once (reseed, one sample cycle, divider 0, 8 noise blocks), then each
++ * request DMAs up to 4 KiB of random data to a buffer.
++ *
++ * The engine is behind periph clock gates and resets: any register access
++ * while they are off hangs the bus, so they are opened first. Mailbox 2 is
++ * unlinked again before the OS starts.
++ */
++#include <cpu_func.h>
++#include <dm.h>
++#include <rng.h>
++#include <asm/cache.h>
++#include <asm/io.h>
++#include <dm/device_compat.h>
++#include <linux/bitops.h>
++#include <linux/delay.h>
++#include <linux/iopoll.h>
++#include <linux/kernel.h>
++#include <linux/sizes.h>
++#include <linux/string.h>
++
++#define MAILBOX2		0x400
++#define TOKEN_WORDS		64
++#define MBOX_CTRL		0x3f00
++#define MBOX2_INPUT		BIT(4)
++#define MBOX2_OUTPUT		BIT(5)
++#define MBOX2_LINK		BIT(6)
++#define MBOX2_UNLINK		BIT(7)
++#define MBOX_LOCKOUT		0x3f10
++#define MODULE_STATUS		0x3fe0
++#define FW_BUSY			BIT(8)
++#define FW_CRC_OK		BIT(9)
++#define FW_CHECKED		BIT(22)
++#define FW_ACCEPTED		BIT(23)
++#define FATAL_ERROR		BIT(31)
++
++#define TRNG_OPCODE		(4U << 24)
++#define TRNG_CONFIGURE		(1U << 28)
++#define CRYPTO_OFFICER_ID	0x4f5a3647
++#define TRNG_MAX		SZ_4K
++#define TRNG_MIN		32
++#define FILL			0xa5
++
++/* periph syscon: value words and their write-1-to-set/clear aliases */
++#define PERIPH_EB0		0x04	/* bit 0: counter clock */
++#define PERIPH_EB1		0x08	/* bit 1: AXI/core clock */
++#define PERIPH_EB2		0x0c	/* bit 12: APB clock */
++#define PERIPH_RST0		0x18	/* bits 4-8: the five engine resets */
++#define PERIPH_EB0_SET		0xb0
++#define PERIPH_EB1_SET		0xb8
++#define PERIPH_EB2_SET		0xc0
++#define PERIPH_RST0_CLR		0xdc
++#define CE_RESETS		GENMASK(8, 4)
++
++#define TIMEOUT_US		100000
++
++struct eip130_rng_priv {
++	void __iomem *base;
++	u16 seq;
++	bool configured;
++	bool linked;
++};
++
++static u8 dma_buf[TRNG_MAX] __aligned(ARCH_DMA_MINALIGN);
++
++static int eip130_exchange(struct udevice *dev, u32 *token)
++{
++	struct eip130_rng_priv *priv = dev_get_priv(dev);
++	void __iomem *mbox = priv->base + MAILBOX2;
++	u32 val, status;
++	int i, ret;
++
++	if (!priv->linked)
++		return -EIO;
++	if (readl(priv->base + MBOX_CTRL) & (MBOX2_INPUT | MBOX2_OUTPUT)) {
++		dev_err(dev, "mailbox busy\n");
++		return -EBUSY;
++	}
++	token[0] |= ++priv->seq;
++	token[1] = CRYPTO_OFFICER_ID;
++	for (i = 0; i < TOKEN_WORDS; i++)
++		writel(token[i], mbox + i * 4);
++	writel(MBOX2_INPUT, priv->base + MBOX_CTRL);
++	ret = readl_poll_timeout(priv->base + MBOX_CTRL, val,
++				 val & MBOX2_OUTPUT, TIMEOUT_US);
++	if (ret) {
++		dev_err(dev, "no result token\n");
++		/* Leave the mailbox free for the next owner. */
++		writel(MBOX2_UNLINK, priv->base + MBOX_CTRL);
++		priv->linked = false;
++		return ret;
++	}
++	status = readl(mbox);
++	writel(MBOX2_OUTPUT, priv->base + MBOX_CTRL);
++	if ((status & 0xffff) != priv->seq || (status & FATAL_ERROR)) {
++		dev_err(dev, "token rejected: %#x\n", status);
++		return -EIO;
++	}
++	return 0;
++}
++
++static int eip130_rng_read(struct udevice *dev, void *data, size_t len)
++{
++	struct eip130_rng_priv *priv = dev_get_priv(dev);
++	u32 token[TOKEN_WORDS];
++	ulong buf = (ulong)dma_buf;
++	size_t n;
++	int ret = 0;
++
++	if (!priv->configured) {
++		memset(token, 0, sizeof(token));
++		token[0] = TRNG_OPCODE | TRNG_CONFIGURE;
++		token[2] = BIT(1) | BIT(0);
++		token[3] = (1U << 16) | 8;
++		ret = eip130_exchange(dev, token);
++		if (ret)
++			return ret;
++		priv->configured = true;
++	}
++	while (len) {
++		/* Whole words, and never less than the 32 bytes the Linux
++		 * driver asks for; the caller gets what it asked. */
++		n = min_t(size_t, len, TRNG_MAX);
++		memset(token, 0, sizeof(token));
++		token[0] = TRNG_OPCODE;
++		token[2] = max_t(size_t, ALIGN(n, 4), TRNG_MIN);
++		token[3] = lower_32_bits(buf);
++		token[4] = upper_32_bits(buf);
++		/* A DMA the firewall or a dead engine dropped must not pass
++		 * for random data: fill the buffer and check it changed. */
++		memset(dma_buf, FILL, token[2]);
++		flush_dcache_range(buf, buf + TRNG_MAX);
++		ret = eip130_exchange(dev, token);
++		invalidate_dcache_range(buf, buf + TRNG_MAX);
++		if (ret)
++			break;
++		if (!memchr_inv(dma_buf, FILL, token[2]) ||
++		    !memchr_inv(dma_buf, 0, token[2])) {
++			dev_err(dev, "no random data written\n");
++			ret = -EIO;
++			break;
++		}
++		memcpy(data, dma_buf, n);
++		data += n;
++		len -= n;
++	}
++	memset(dma_buf, 0, sizeof(dma_buf));
++	flush_dcache_range(buf, buf + TRNG_MAX);
++	return ret;
++}
++
++static int eip130_rng_probe(struct udevice *dev)
++{
++	struct eip130_rng_priv *priv = dev_get_priv(dev);
++	void __iomem *periph;
++	u32 val;
++	int ret;
++
++	priv->base = dev_read_addr_name_ptr(dev, "engine");
++	periph = dev_read_addr_name_ptr(dev, "periph");
++	if (!priv->base || !periph)
++		return -EINVAL;
++
++	writel(BIT(0), periph + PERIPH_EB0_SET);
++	writel(BIT(1), periph + PERIPH_EB1_SET);
++	writel(BIT(12), periph + PERIPH_EB2_SET);
++	writel(CE_RESETS, periph + PERIPH_RST0_CLR);
++	udelay(10);
++	/* Read the gates back: a wrong alias must be an error, not a bus
++	 * hang on the first engine access. */
++	if (!(readl(periph + PERIPH_EB0) & BIT(0)) ||
++	    !(readl(periph + PERIPH_EB1) & BIT(1)) ||
++	    !(readl(periph + PERIPH_EB2) & BIT(12)) ||
++	    (readl(periph + PERIPH_RST0) & CE_RESETS)) {
++		dev_err(dev, "engine clocks or resets not released\n");
++		return -EIO;
++	}
++
++	ret = readl_poll_timeout(priv->base + MODULE_STATUS, val,
++				 !(val & FW_BUSY), TIMEOUT_US);
++	if (ret)
++		return ret;
++	if ((val & (FW_CRC_OK | FW_CHECKED | FW_ACCEPTED | FATAL_ERROR)) !=
++	    (FW_CRC_OK | FW_CHECKED | FW_ACCEPTED)) {
++		dev_err(dev, "no accepted firmware: %#x\n", val);
++		return -ENODEV;
++	}
++
++	writel(MBOX2_LINK, priv->base + MBOX_CTRL);
++	if (!(readl(priv->base + MBOX_CTRL) & MBOX2_LINK)) {
++		dev_err(dev, "mailbox 2 not linked\n");
++		return -EIO;
++	}
++	/* Drop a result a previous owner left unread. */
++	if (readl(priv->base + MBOX_CTRL) & MBOX2_OUTPUT)
++		writel(MBOX2_OUTPUT, priv->base + MBOX_CTRL);
++	writel(0, priv->base + MBOX_LOCKOUT);
++	priv->linked = true;
++	return 0;
++}
++
++static int eip130_rng_remove(struct udevice *dev)
++{
++	struct eip130_rng_priv *priv = dev_get_priv(dev);
++
++	if (priv->linked)
++		writel(MBOX2_UNLINK, priv->base + MBOX_CTRL);
++	return 0;
++}
++
++static const struct dm_rng_ops eip130_rng_ops = {
++	.read = eip130_rng_read,
++};
++
++static const struct udevice_id eip130_rng_ids[] = {
++	{ .compatible = "axera,ax630c-eip130" },
++	{ }
++};
++
++U_BOOT_DRIVER(axera_eip130_rng) = {
++	.name = "axera-eip130-rng",
++	.id = UCLASS_RNG,
++	.of_match = eip130_rng_ids,
++	.ops = &eip130_rng_ops,
++	.probe = eip130_rng_probe,
++	.remove = eip130_rng_remove,
++	.priv_auto = sizeof(struct eip130_rng_priv),
++	.flags = DM_FLAG_OS_PREPARE,
++};

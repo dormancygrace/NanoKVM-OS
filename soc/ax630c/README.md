@@ -1,8 +1,9 @@
 # AX630C (NanoKVM Pro)
 
 The Sipeed NanoKVM Pro is built on the Axera AX630C (two Cortex-A53 cores,
-1 GiB DDR, 32 GB eMMC). This directory holds the mainline kernel for it and
-the tools to boot that kernel from the stock loader chain. The video path
+1 GiB DDR, 32 GB eMMC). This directory holds the mainline kernel for it, a
+mainline U-Boot that replaces the stock one, and the tools to boot both from
+the stock loader chain. The video path
 (HDMI receiver, capture and encoder) is not part of it yet, and there is no
 NanoKVM OS root filesystem for the Pro yet: the kernel carries a bring-up
 initramfs.
@@ -11,8 +12,10 @@ initramfs.
 |---|---|
 | `kernel/` | Patches for Linux 7.3.9 (applied after `platform/kernel/`) and the kernel `config` |
 | `bringup/` | The bring-up `/init`, its DHCP script and `initramfs.sh`, which stages the initramfs |
+| `uboot/` | Patches for U-Boot v2026.10, the board's defconfig among them |
 | `tools/axpack.py` | Packs a file into a GZIPD payload and signs it into an Axera boot image |
 | `build-kernel.sh` | Builds the kernel, the dtb and both boot images |
+| `build-uboot.sh` | Builds U-Boot and its `uboot` partition image |
 
 ## Kernel
 
@@ -73,8 +76,9 @@ format:
   input size, CRC-32/MPEG-2 of the rest), then blocks.
 
 A GZIPD block is a 16-byte header (data length, CRC of the data, output end
-in 8-byte units, CRC of the output), 720 bytes of Huffman tables and the
-bit stream. The format is close to DEFLATE with fixed-layout canonical
+in 8-byte units, CRC of all output from the start through that end), 719 bytes of Huffman tables, their
+CRC-8 (polynomial 0x07, initial 0; the device does not check it) and the bit
+stream. The format is close to DEFLATE with fixed-layout canonical
 tables: 512 literal/length symbols (256 literals, match lengths 3-258), code
 lengths up to 21, DEFLATE distance codes up to 14 bits, codes read MSB first.
 `axpack.py` writes tables that give every symbol a code, so no escape codes
@@ -83,13 +87,17 @@ are needed. The hardware adds three rules, found on a Pro:
 - a 20-bit table field counts the block's 4096-token groups minus one; the
   block decodes that many whole groups, so a block that is not the last must
   hold an exact multiple of 4096 tokens;
-- the window is 4095 bytes: a match at distance 4096 decodes wrong;
+- the token (length 3, distance 4096) ends the stream: the last block must
+  end with it, or the block decodes correctly but sets an error bit (0x10)
+  in its status register; so the window for matches is 4095 bytes;
 - history carries across blocks.
 
 `axpack.py` therefore packs the whole kernel into one block (7.4 MB for a
-13.7 MiB Image). U-Boot ignores the GZIPD result and boots whatever comes
-out, so check a new payload on the device first: decompress it with the
-GZIPD block from the stock system and compare its sha256 with the input.
+13.7 MiB Image) and ends it with the end-of-stream token. The stock U-Boot
+ignores the GZIPD status and boots whatever comes out; the SPL checks it when
+it loads TF-A, U-Boot and OP-TEE and treats an error as a failed slot. Check
+a new payload on the device first: decompress it with the GZIPD block and
+compare the output and the status (see U-Boot below).
 
 ## Booting slot B
 
@@ -113,11 +121,78 @@ the boot after it is slot A again. This makes slot B a safe test slot:
    and in the `/init` log copy at 0x480e8000.
 6. Write the saved partitions back.
 
+## U-Boot
+
+`build-uboot.sh` builds U-Boot v2026.10 (pinned in `platform/sources.lock`,
+which the SG2002 build shares) with the patches in `uboot/` and
+packs it for the `uboot`/`uboot_b` partitions. It replaces the stock
+U-Boot 2020.04 and boots the stock layout: the kernel and the dtb of the
+slot the SPL chose, the stock 4.19 kernel as well as the mainline one.
+
+- `0001`-`0022` are the U-Boot port of open-nanokvm-pro (commit
+  6de5a562c048), GPL-2.0, unchanged except for context, with their author: the SoC and board, the device tree,
+  the `blkdevparts` partition driver, the eMMC (HS400 enhanced strobe at
+  200 MHz) and the boot watchdog, armed before relocation (150 s per stage).
+  Three of their patches are left out: the auto-CMD23 change (U-Boot 2026.10
+  has its own), and the boot counter and chainload slot, which the boot flow
+  below does not use.
+- `0023` keeps `.bss` inside the image range when ld.lld links it.
+- `0024` adds the `axgzip` software decoder. It checks the Axera word sums
+  and the payload, block and output CRC-32 values. It can load earlier kernel
+  and dtb images without the table CRC-8 or end token. Use `axpack.py check`
+  for the stricter checks on newly packed images. Stock streams can use
+  escape codes and padding that only the U-Boot decoder handles.
+- `0025` adds the TRNG of the EIP-130 engine as a U-Boot RNG device: U-Boot
+  passes a `kaslr-seed` and a 32-byte `rng-seed` to Linux, which starts with
+  KASLR and a seeded CRNG. The engine firmware is loaded by an earlier boot
+  stage; the driver only uses mailbox 2 and unlinks it before Linux starts.
+- `0026` is the boot flow. `board_late_init()` reads the slot from
+  TOP_CHIPMODE_GLB_BACKUP0 (bit 3 set: B) into `bootsystem`, and the reset
+  reason from COMM_ABORT_STATUS into `boot_reason`, clearing it and enabling
+  the WDT0, WDT2 and thermal resets as the stock U-Boot does. `bootstock`
+  reads the slot's dtb and kernel (the 1 KiB header gives the payload size,
+  bounded by the partition), decodes them with `axgzip`, adds 4 KiB to the
+  dtb and boots the Image with the stock command line. The environment is
+  built in and never read from or written to the eMMC. Autoboot waits 1 s
+  for the string `stop` on the console; `reset` follows a failed boot.
+
+The SPL decides the slot: with slot X selected and X's bootable bit set it
+boots X again and clears the bit; without the bit it switches to the other
+slot. A failed TF-A, U-Boot or OP-TEE load makes it reset into the other slot
+as well. The running system confirms its slot by setting the bit
+(`devmem 0x02390028 32 0x10` for A, `0x20` for B: what the stock
+`S99checkboot` does from `bootsystem` in the stock environment); a system
+that does not confirm boots once, then the other slot comes back. The stock
+system reads `bootsystem` from the environment the stock U-Boot saves, which
+this U-Boot never writes, so put this U-Boot in `uboot_b` with the stock
+system in slot A.
+
+To install it in `uboot_b` (partition 6, check the name in
+`/sys/block/mmcblk0/mmcblk0p6/uevent`): save the partition, write
+`uboot.img` to it and read it back. Before that, check the payload on the
+GZIPD block from a U-Boot prompt: read `uboot.gz` to 0x58000000, then
+
+```
+mw.l 0x10034014 0xc00; mw.l 0x10038014 0xc00; mw.l 0x10034000 0xb40
+mw.l 0x1041000c <output size - 1>; mw.l 0x10410008 <output address / 8>
+mw.l 0x10410010 0x18000; mw.l 0x10410014 0xb000002
+mw.l 0x10410018 <input size - 17>; mw.l 0x10410004 0x1f01
+md.l 0x10410020 3
+```
+
+The status must read `00000001 00030003 00000000` and `crc32` over the
+output must match the input file. The sizes are in the payload header: the
+output size at byte 4, the input size at byte 8 (little-endian words).
+
 ## Build
 
 ```
 soc/ax630c/build-kernel.sh -o OUT -s SYSROOT -k private.pem
+soc/ax630c/build-uboot.sh -o OUT -k private.pem
 ```
+
+`build-uboot.sh` takes its own OUT under the same rules as the kernel's and
+writes `u-boot.bin`, `uboot.gz` and, with the key, `uboot.img`.
 
 LLVM 23 and dtc come from PATH. OUT must be new, empty or an earlier output
 of the script: it deletes and rebuilds the kernel tree, the build and the

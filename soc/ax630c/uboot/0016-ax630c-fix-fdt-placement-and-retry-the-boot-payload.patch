@@ -1,0 +1,62 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: "Claude Fable 5.1" <noreply@anthropic.com>
+Date: Mon, 8 Sep 2026 00:00:00 -0600
+Subject: [PATCH] ax630c: fix FDT placement and retry the boot payload
+
+Two boot failures, both measured on hardware, both in the environment
+this board ships rather than in any driver.
+
+`fdt_high` and `initrd_high` were `0xffffffffffffffff`. U-Boot warns
+about exactly that value -- "known to cause boot failures due to
+placement of DT at non-8-byte-aligned addresses. This system will likely
+fail to boot" -- and it is not what the board wants anyway. Unset, U-Boot
+relocates the device tree against its own `ram_top`, which is the real
+1 GiB, and parks it at `0x7e68c000`; a kernel told `mem=512M` cannot map
+that, so it dies before any console and before ramoops, leaving nothing
+behind to say why. A fixed in-RAM ceiling below the relocation area
+removes the dependency on `ram_top` in both directions: the device tree
+lands in the first 512 MB whether or not the kernel is given a memory
+limit.
+
+The retries are the second fix. Multi-block transfers do not work on this
+eMMC controller, so the board runs with `cdns,single-block-only` -- and
+single-block reads have a residual failure rate of their own. A 48.8 MiB
+kernel is about a hundred thousand of them, and one timeout anywhere in
+that run ends the boot with "Error reading cluster". Three attempts turn
+a boot that fails roughly half the time into one that does not.
+
+Signed-off-by: open-nanokvm-pro contributors <nanokvm@localhost>
+---
+ configs/ax630c_nanokvm_pro_defconfig | 2 +-
+ include/configs/ax630c.h             | 5 +++--
+ 2 files changed, 4 insertions(+), 3 deletions(-)
+
+diff --git a/configs/ax630c_nanokvm_pro_defconfig b/configs/ax630c_nanokvm_pro_defconfig
+index 31992333..1feb6456 100644
+--- a/configs/ax630c_nanokvm_pro_defconfig
++++ b/configs/ax630c_nanokvm_pro_defconfig
+@@ -16,7 +16,7 @@ CONFIG_IDENT_STRING=" nanokvm-pro"
+ # CONFIG_EFI_LOADER is not set
+ CONFIG_BOOTSTD_DEFAULTS=y
+ CONFIG_BOOTDELAY=1
+-CONFIG_BOOTCOMMAND="if load mmc ${bootdev}:${bootpart} ${scriptaddr} ${extlinux_cfg}; then mw.l ${msreg_set} ${ms_extlinux}; sysboot mmc ${bootdev}:${bootpart} any ${scriptaddr} ${extlinux_cfg}; fi; mw.l ${msreg_set} ${ms_failed}; reset"
++CONFIG_BOOTCOMMAND="if load mmc ${bootdev}:${bootpart} ${scriptaddr} ${extlinux_cfg} || load mmc ${bootdev}:${bootpart} ${scriptaddr} ${extlinux_cfg} || load mmc ${bootdev}:${bootpart} ${scriptaddr} ${extlinux_cfg}; then mw.l ${msreg_set} ${ms_extlinux}; sysboot mmc ${bootdev}:${bootpart} any ${scriptaddr} ${extlinux_cfg} || sysboot mmc ${bootdev}:${bootpart} any ${scriptaddr} ${extlinux_cfg} || sysboot mmc ${bootdev}:${bootpart} any ${scriptaddr} ${extlinux_cfg}; fi; mw.l ${msreg_set} ${ms_failed}; reset"
+ CONFIG_USE_PREBOOT=y
+ CONFIG_PREBOOT="mw.l ${msreg_set} ${ms_uboot}"
+ CONFIG_SYS_PBSIZE=1074
+diff --git a/include/configs/ax630c.h b/include/configs/ax630c.h
+index 7e692343..76b53e15 100644
+--- a/include/configs/ax630c.h
++++ b/include/configs/ax630c.h
+@@ -30,8 +30,9 @@
+ 	"fdt_addr_r=0x49200000\0"					\
+ 	"kernel_addr_r=0x4a000000\0"					\
+ 	"ramdisk_addr_r=0x4e000000\0"					\
+-	"initrd_high=0xffffffffffffffff\0"				\
+-	"fdt_high=0xffffffffffffffff\0"					\
++	/* A ceiling, NOT ~0 and not unset: both misplace the DT. */	\
++	"initrd_high=0x5f000000\0"					\
++	"fdt_high=0x5f000000\0"						\
+ 	"bootdev=0\0"							\
+ 	"bootpart=10\0"		/* HEX: dev:part is base 16, so p16 */	\
+ 	"extlinux_cfg=/extlinux/extlinux.conf\0"			\

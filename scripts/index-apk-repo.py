@@ -78,7 +78,7 @@ def alpine_i2c(repo):
     # from a previously published channel when they are no longer on its CDN.
     urls = ('https://dl-cdn.alpinelinux.org/alpine/v3.24/community/riscv64/',
             'https://dormancygrace.github.io/NanoKVM-OS/alpine/v3.24/riscv64/',
-            'https://dormancygrace.github.io/NanoKVM-OS/beta/alpine/v3.24/riscv64/')
+            'https://dormancygrace.github.io/NanoKVM-OS/legacy/alpine/v3.24/riscv64/')
     if path.exists():
         data = path.read_bytes()
     else:

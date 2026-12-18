@@ -128,7 +128,7 @@ export const Updates = () => {
           <ComponentList components={state.components} />
         </Fold>
       )}
-      {state?.channel && (
+      {state?.channel && state.channel.channel !== 'stable' && (
         <Fold title={t('settings.updates.advanced')}>
           <SettingRow
             label={t('settings.updates.channel.title')}
@@ -142,7 +142,7 @@ export const Updates = () => {
                 state.channel.available
                   ? [
                       { value: 'stable', label: t('settings.updates.channel.stable') },
-                      { value: 'beta', label: t('settings.updates.channel.beta') }
+                      { value: 'beta', label: t('settings.updates.channel.beta'), disabled: true }
                     ]
                   : [{ value: 'custom', label: t('settings.updates.channel.custom') }]
               }

@@ -159,21 +159,24 @@ class ChannelRepositoryTests(unittest.TestCase):
                 for tag in tags:
                     add(tag)
                 catalog.render(site, published)
-                for feed, head in {'': '4.3.2', 'beta': '4.3.2', 'legacy': '4.6.0',
-                                   'stable': '5.1.0', 'testing': '5.2.0_beta.2'}.items():
+                for feed, head in {'': '4.3.2', 'legacy': '4.6.0',
+                                   'stable': '5.1.0'}.items():
                     repo = site / feed / 'alpine' / 'v3.24' / 'riscv64'
                     self.assertEqual(json.loads((repo / 'packages.json').read_text())['release'], head)
                     self.assertTrue((repo / f'nanokvm-release-{head}-r0.apk').exists())
                     self.assertTrue(all(apk.name.startswith('nanokvm-release-' + head[0])
                                         for apk in repo.glob('*.apk')))
                 self.assertNotIn('os/v5.2.0-beta', catalog.snapshots)
+                self.assertNotIn('os/v5.2.0-beta.2', catalog.snapshots)
+                self.assertNotIn('os/v5.0.1', catalog.snapshots)
+                self.assertFalse((site / 'beta').exists())
+                self.assertFalse((site / 'testing').exists())
                 self.assertNotIn('os/v4.3.1', catalog.snapshots)
                 self.assertIn('os/v4.3.2', catalog.snapshots)
                 add('v5.2.0', alpine_branch='3.25')
                 catalog.render(site, published)
                 for feed, heads in {
                     'stable': {'3.24': '5.1.0', '3.25': '5.2.0'},
-                    'testing': {'3.24': '5.2.0_beta.2', '3.25': '5.2.0'},
                 }.items():
                     for branch, head in heads.items():
                         repo = site / feed / 'alpine' / ('v' + branch) / 'riscv64'

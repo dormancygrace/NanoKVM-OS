@@ -430,7 +430,6 @@ rootfs() {
     # Alpine community, where LLDP and UPS (lldpd, nut) come from.
     case ${NANOKVM_CHANNEL:-stable} in
         stable) channel_path=stable/ ;;
-        beta) channel_path=testing/ ;;
         *) echo 'Unknown NanoKVM release channel' >&2; exit 1 ;;
     esac
     printf '%s\n' "https://dormancygrace.github.io/NanoKVM-OS/${channel_path}alpine/v3.25/riscv64/Packages.adb" https://dl-cdn.alpinelinux.org/alpine/v3.25/main \

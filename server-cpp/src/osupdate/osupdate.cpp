@@ -1039,7 +1039,7 @@ std::optional<UpdateLock> lock_community_db(Error &error)
 
 Error set_channel(const std::string &channel)
 {
-	if (channel != "stable" && channel != "beta") return "invalid update channel";
+	if (channel != "stable") return "invalid update channel";
 	Error e;
 	auto l = lock(e);
 	if (!l) return e;
@@ -1058,8 +1058,7 @@ Error set_channel(const std::string &channel)
 	if (!status.available) return "update channel requires one official NanoKVM OS repository";
 	if (status.channel == channel) return "";
 	auto lines = split(*data, "\n");
-	lines[static_cast<std::size_t>(i)] = std::string(pages) + (channel == "beta" ? "testing/" : "stable/") +
-	                                     "alpine/" + branch + "/riscv64/Packages.adb";
+	lines[static_cast<std::size_t>(i)] = std::string(pages) + "stable/alpine/" + branch + "/riscv64/Packages.adb";
 	UpdateNotice cleared;
 	cleared.state = "never";
 	cleared.updates = std::vector<SoftwareUpdate>{};

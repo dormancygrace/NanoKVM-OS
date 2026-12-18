@@ -30,7 +30,8 @@ a = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(a)
 BASE = a.PAGES_URL
 CATALOG = 'package-store/catalog.json'
-LIMIT = 950_000_000  # Leave headroom below the published Pages 1 GB limit.
+LIMIT = 975_000_000  # Reserve 25 MB below the published Pages 1 GB limit.
+ARTIFACT_LIMIT = 950_000_000
 WORKFLOWS = {'release.yml': 'os', 'rustdesk.yml': 'addon', 'addon.yml': 'addon', 'zerotier.yml': 'addon', 'zeroclaw.yml': 'addon'}
 BRIDGE = 'v4.3.2'
 # Existing catalogs and releases predate the Alpine branch field.
@@ -133,7 +134,7 @@ class Store:
 
     def get(self, item):
         path, sha, size = item['path'], item['sha256'], item['size']
-        if (not re.fullmatch(r'[a-f0-9]{64}', sha) or type(size) is not int or not 0 < size <= LIMIT
+        if (not re.fullmatch(r'[a-f0-9]{64}', sha) or type(size) is not int or not 0 < size <= ARTIFACT_LIMIT
                 or not re.fullmatch(r'package-store/objects/[a-f0-9]{64}/[A-Za-z0-9][A-Za-z0-9+_.-]*', path)):
             raise ValueError('Invalid catalog object')
         target = self.cache / path
@@ -185,7 +186,7 @@ class Store:
         # Never extract an untrusted ZIP onto the host filesystem.
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             names = z.namelist()
-            if len(names) != len(set(names)) or sum(i.file_size for i in z.infolist()) > LIMIT:
+            if len(names) != len(set(names)) or sum(i.file_size for i in z.infolist()) > ARTIFACT_LIMIT:
                 raise ValueError('Duplicate entries or oversized candidate')
             for entry in z.infolist():
                 filename(entry.filename)

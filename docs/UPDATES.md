@@ -274,7 +274,7 @@ records where.
 Deployments are serialized, and losing a pending workflow dispatch does not
 lose a candidate: the next assembly scans all outstanding artifacts. A missing
 catalog, corrupted object, version reused from a different source commit,
-or site larger than 950 MB stops publication and leaves the existing site intact. Resolve a
+or site larger than 975 MB stops publication and leaves the existing site intact. Resolve a
 failed Pages deployment within the artifact retention period. For a rejected
 rebuild of an existing version, remove the conflicting transport artifact;
 never replace the already deployed version's bytes. Publish a new version.

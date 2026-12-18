@@ -15,11 +15,10 @@ on:
     branches-ignore: [v4]
     paths:
       - .github/workflows/zerotier.yml
-      - .github/actions/prepare-build/**
-      # The toolchain's inputs (toolchain-id): the job below decides whether they change ZeroTier's compiler.
-      - soc/sg2002/buildroot/**
-      - platform/sources.lock
-      - platform/build.sh
+      - .github/actions/llvm-sdk/**
+      # The compiler's inputs: the job below decides whether they change ZeroTier's compiler.
+      - soc/sg2002/llvm/**
+      - scripts/addon_llvm.py
       - firmware/alpine/packages/nanokvm-zerotier/**
       - soc/sg2002/modules/hwcrypto/hwcrypto.h
       - soc/sg2002/cpu/go-crypto-c906/gen_ghash_table.py
@@ -38,15 +37,12 @@ concurrency:
   group: zerotier-${{ github.event_name == 'pull_request' && github.ref || 'publish' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-env:
-  OUT: /home/runner/nanokvm-out
-
 jobs:
   # The paths above start the workflow; this decides whether ZeroTier itself changes. It is built from its recipe
-  # with the 'openssl' compiler flags of the CPU profile and the image's toolchain, set up by prepare-build: the
-  # build runs only when those flags (with the profile name its record carries), the toolchain (toolchain-id), the
-  # setup action, the recipe, the build and staging scripts or this workflow differ from the base branch. Another
-  # field of the CPU profile does not rebuild it.
+  # with the 'openssl' compiler flags of the CPU profile and the LLVM build's compiler, set up by llvm-sdk: the
+  # build runs only when those flags (with the profile name its record carries), the compiler's inputs
+  # (soc/sg2002/llvm), the setup action, the recipe, the build and staging scripts or this workflow differ from the
+  # base branch. Another field of the CPU profile does not rebuild it.
   changes:
     name: ZeroTier inputs changed
     if: github.event_name == 'pull_request'
@@ -65,12 +61,11 @@ jobs:
           fingerprint() (
             cd "$1"
             python3 scripts/nanokvm_cpu_profile.py openssl
-            platform/build.sh -o "$RUNNER_TEMP/out-$2" toolchain-id
             git ls-files -s firmware/alpine/packages/nanokvm-zerotier scripts/build-zerotier-addon.py \
               scripts/nanokvm_cpu_profile.py scripts/addon_packages.py scripts/pages_store.py \
               scripts/next-addon-revision.py soc/sg2002/modules/hwcrypto/hwcrypto.h \
               soc/sg2002/cpu/go-crypto-c906/gen_ghash_table.py pgo/profile_fit.py .github/workflows/zerotier.yml \
-              .github/actions/prepare-build
+              .github/actions/llvm-sdk soc/sg2002/llvm scripts/addon_llvm.py
           )
           git worktree add -q --detach "$RUNNER_TEMP/base" "$BASE"
           fingerprint "$GITHUB_WORKSPACE" head > "$RUNNER_TEMP/head.inputs"
@@ -100,10 +95,7 @@ jobs:
 
       - uses: actions/checkout@v7
 
-      - uses: ./.github/actions/prepare-build
-        id: prepare
-        with:
-          out: ${{ env.OUT }}
+      - uses: ./.github/actions/llvm-sdk
 
       - name: Version
         id: version
@@ -155,7 +147,6 @@ jobs:
           SOURCE_URL: ${{ steps.version.outputs.url }}
         run: |
           fakeroot python3 scripts/build-zerotier-addon.py \
-            --cc "$OUT/buildroot-output/host/bin/riscv64-buildroot-linux-musl-gcc" \
             --apk "$RUNNER_TEMP/apk" --output "$RUNNER_TEMP/addon" \
             --package-revision "$REVISION" --source-url "$SOURCE_URL" \
             --selftest "$RUNNER_TEMP/check/zerotier-selftest"
@@ -164,8 +155,8 @@ jobs:
           cat "$RUNNER_TEMP/addon/SHA256SUMS"
 
       # The package as Pages will check it, and its binary and ZeroTier's
-      # selftest on the C906 model with Alpine 3.25's riscv64 musl and
-      # libstdc++.
+      # selftest on the C906 model with Alpine 3.25's riscv64 musl only
+      # (libc++ is linked in).
       - name: Check the package
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -205,7 +196,8 @@ jobs:
           assert record["modifications"] == [
               "0001-fix-gcc-build-diagnostics.patch",
               "0001-aes-ctr-hwcrypto.patch", "0002-join-control-plane-threads.patch",
-              "0003-table-ghash-c906.patch", "0004-batch-gmac-final-blocks.patch"
+              "0003-table-ghash-c906.patch", "0004-batch-gmac-final-blocks.patch",
+              "0005-prometheus-cmath.patch", "0006-restrict-pragma-gcc-only.patch"
           ], record
           digests = dict(reversed(line.split()) for line in os.environ["PATCH_SHA512"].splitlines())
           assert record["patch_sha512"] == digests, record
@@ -217,7 +209,7 @@ jobs:
           PY
             rv=$(mktemp -d)
             apk --arch riscv64 --root "$rv" --initdb --keys-dir /usr/share/apk/keys/riscv64 \
-              --repositories-file /etc/apk/repositories --no-cache add musl libgcc libstdc++ > /dev/null
+              --repositories-file /etc/apk/repositories --no-cache add musl > /dev/null
             [ "$(qemu-riscv64 -cpu thead-c906 -L "$rv" "$d/usr/sbin/zerotier-one" -v 2>/dev/null)" = "$VERSION" ]
             qemu-riscv64 -cpu thead-c906 -L "$rv" "$d/usr/sbin/zerotier-one" -h 2>/dev/null | grep -q "Mozilla Public License"
             # Nonzero when a test fails. Its socket tests use 127.0.0.1 only.
@@ -229,13 +221,6 @@ jobs:
           name: zerotier-addon
           path: ${{ runner.temp }}/addon
           retention-days: 14
-
-      - name: Save compiler cache
-        uses: ./.github/actions/save-compiler-cache
-        if: always() && steps.prepare.outputs.ccache-key != ''
-        with:
-          out: ${{ env.OUT }}
-          key: ${{ steps.prepare.outputs.ccache-key }}
 
   publish:
     name: Stage for Pages

@@ -15,11 +15,10 @@ on:
     branches-ignore: [v4]
     paths:
       - .github/workflows/zeroclaw.yml
-      - .github/actions/prepare-build/**
-      # The toolchain's inputs (toolchain-id): the job below decides whether they change ZeroClaw's linker and C compiler.
-      - soc/sg2002/buildroot/**
-      - platform/sources.lock
-      - platform/build.sh
+      - .github/actions/llvm-sdk/**
+      # The compiler's inputs: the job below decides whether they change ZeroClaw's linker and C compiler.
+      - soc/sg2002/llvm/**
+      - scripts/addon_llvm.py
       - firmware/alpine/packages/nanokvm-zeroclaw/**
       - scripts/build-zeroclaw-addon.py
       - scripts/rust_profile_rename.py
@@ -40,12 +39,9 @@ concurrency:
   group: zeroclaw-${{ github.event_name == 'pull_request' && github.ref || 'publish' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-env:
-  OUT: /home/runner/nanokvm-out
-
 jobs:
   # The paths above start the workflow; this decides whether ZeroClaw itself changes. It is built from its recipe
-  # with RustDesk's Rust toolchain, code generation and release profile, the image's musl toolchain (toolchain-id) as linker and the
+  # with RustDesk's Rust toolchain, code generation and release profile, the LLVM build's Clang (soc/sg2002/llvm) as linker and the
   # 'openssl' compiler flags of the CPU profile for its C code: the build runs only when those, the setup action,
   # the recipe, the build and staging scripts or this workflow differ from the base branch. Another field of the
   # CPU profile does not rebuild it.
@@ -67,13 +63,13 @@ jobs:
           fingerprint() (
             cd "$1"
             python3 scripts/nanokvm_cpu_profile.py openssl
-            platform/build.sh -o "$RUNNER_TEMP/out-$2" toolchain-id
             # RustDesk's release profile, not its package version.
             python3 -c 'import json, tomllib; print(json.dumps(tomllib.load(open("addons/rustdesk/Cargo.toml", "rb"))["profile"]["release"], sort_keys=True))'
             git ls-files -s firmware/alpine/packages/nanokvm-zeroclaw scripts/build-zeroclaw-addon.py scripts/rust_profile_rename.py \
               addons/rustdesk/rust-toolchain.toml addons/rustdesk/.cargo/config.toml \
               scripts/nanokvm_cpu_profile.py scripts/addon_packages.py scripts/pages_store.py \
-              scripts/next-addon-revision.py .github/workflows/zeroclaw.yml .github/actions/prepare-build
+              scripts/next-addon-revision.py .github/workflows/zeroclaw.yml .github/actions/llvm-sdk soc/sg2002/llvm \
+              scripts/addon_llvm.py
           )
           git worktree add -q --detach "$RUNNER_TEMP/base" "$BASE"
           fingerprint "$GITHUB_WORKSPACE" head > "$RUNNER_TEMP/head.inputs"
@@ -103,10 +99,7 @@ jobs:
 
       - uses: actions/checkout@v7
 
-      - uses: ./.github/actions/prepare-build
-        id: prepare
-        with:
-          out: ${{ env.OUT }}
+      - uses: ./.github/actions/llvm-sdk
 
       # The RustDesk add-on's pinned compiler, with the riscv64 musl target, and
       # its llvm-profdata for the recorded profile.
@@ -172,7 +165,6 @@ jobs:
           SOURCE_URL: ${{ steps.version.outputs.url }}
         run: |
           fakeroot python3 scripts/build-zeroclaw-addon.py \
-            --linker "$OUT/buildroot-output/host/bin/riscv64-buildroot-linux-musl-gcc" \
             --apk "$RUNNER_TEMP/apk" --output "$RUNNER_TEMP/addon" \
             --package-revision "$REVISION" --source-url "$SOURCE_URL"
           (cd "$RUNNER_TEMP/addon" && sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS" && mv "$RUNNER_TEMP/SHA256SUMS" .)
@@ -222,12 +214,6 @@ jobs:
           path: ${{ runner.temp }}/addon
           retention-days: 14
 
-      - name: Save compiler cache
-        uses: ./.github/actions/save-compiler-cache
-        if: always() && steps.prepare.outputs.ccache-key != ''
-        with:
-          out: ${{ env.OUT }}
-          key: ${{ steps.prepare.outputs.ccache-key }}
 
   publish:
     name: Stage for Pages

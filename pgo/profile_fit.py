@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""profile_fit.py COMPONENT PROFILE SHOWN LOG...: how well a GCC execution profile fits the sources a build compiled
+"""profile_fit.py COMPONENT PROFILE SHOWN LOG...: how well a GCC or Clang execution profile fits the sources a build compiled
 (pgo/README.md, "When to record again"), as the JSON line of profile-fit.json.
 
 From the compiler's warnings in the build logs (the build passes -Wmissing-profile and keeps coverage mismatches as
@@ -17,7 +17,8 @@ from pathlib import Path
 
 def fit(component, profile, shown, logs):
     text = ''.join(Path(p).read_text(errors='replace') for p in logs if Path(p).is_file())
-    dropped = len(re.findall(r'does not match its profile data|profile data may be corrupted|profile for function .*? not found in profile data', text))
+    dropped = len(re.findall(r'does not match its profile data|profile data may be corrupted|profile for function .*? not found in profile data'
+                             r'|function control flow change detected \(hash mismatch\)', text))
     moved = len(re.findall(r'source locations for function .* have changed', text))
     missing = len(re.findall(r'profile count data file not found', text))
     digest = hashlib.sha256(Path(profile).read_bytes()).hexdigest()

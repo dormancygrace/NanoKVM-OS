@@ -130,7 +130,7 @@ If NanoKVM OS makes your hardware more useful, consider [sponsoring Gleb Pesin o
 
 Development is underway on a remote Pro Desk provided by [vlw](https://github.com/vlw). A dedicated unit on my workbench would let me test HDMI capture, experiment with bootloaders and practise recovery without putting someone else’s hardware at risk. Small contributions add up, so no one needs to fund a whole device.
 
-**NanoKVM Pro Desk · Wi-Fi + PoE** — $50 of $200
+**NanoKVM Pro Desk · Wi-Fi + PoE** — $100 of $200
 
 ![NanoKVM Pro Desk funding progress](.github/assets/pro-desk.svg)
 

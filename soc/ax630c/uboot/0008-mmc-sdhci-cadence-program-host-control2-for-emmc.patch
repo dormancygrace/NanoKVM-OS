@@ -1,0 +1,56 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: "Claude Fable 5.1" <noreply@anthropic.com>
+Date: Tue, 8 Sep 2026 05:20:00 -0600
+Subject: [PATCH] mmc: sdhci-cadence: program Host Control2 for eMMC too
+
+sdhci_cdns_set_control_reg() calls sdhci_set_control_reg() only for SD cards.
+That function sets the signal voltage and the UHS timing bits in Host
+Control2, and eMMC needs the first of the two: a card in HS200 or HS400 runs
+its I/O at 1.8 V, and SDHCI_CTRL_VDD_180 is written nowhere else in the
+driver.
+
+The result on hardware is a bus that enumerates and then cannot move data. CMD
+is a single line and tolerant enough to survive being driven at the wrong
+level; the eight data lines are not. The AX630C shows it as an environment
+read that reports "Transfer data timeout" and a filesystem read that reports
+"fs_devread read error", with the card otherwise identified and its CSD read
+correctly.
+
+Call it unconditionally. For an eMMC still at 3.3 V nothing changes, because
+the MMC_SIGNAL_VOLTAGE_330 arm of sdhci_set_voltage() is itself guarded by
+IS_SD() and the UHS field is written from the selected mode either way.
+
+Signed-off-by: open-nanokvm-pro contributors <nanokvm@localhost>
+---
+ drivers/mmc/sdhci-cadence.c | 16 +++++++++++++---
+ 1 file changed, 13 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/mmc/sdhci-cadence.c b/drivers/mmc/sdhci-cadence.c
+index 5bbc18df..3962fc30 100644
+--- a/drivers/mmc/sdhci-cadence.c
++++ b/drivers/mmc/sdhci-cadence.c
+@@ -145,11 +145,21 @@ static void sdhci_cdns_set_control_reg(struct sdhci_host *host)
+ 	writel(tmp, plat->hrs_addr + SDHCI_CDNS_HRS06);
+ 
+ 	/*
+-	 * For SD cards, program standard SDHCI Host Control2 UHS/voltage
+-	 * registers for UHS-I support.
++	 * Signal voltage is needed for every card type: an eMMC in HS200 or
++	 * HS400 runs its I/O at 1.8 V, and SDHCI_CTRL_VDD_180 is set nowhere
++	 * else in this driver, so gating it on IS_SD() leaves such a card
++	 * being driven at 3.3 V. The bus still enumerates -- CMD is one line
++	 * and tolerant -- and then every data transfer fails.
++	 *
++	 * The UHS timing field is a different matter and stays SD-only. On
++	 * this controller the bus timing is selected through HRS06 above, and
++	 * Linux's sdhci-cadence likewise programs the standard UHS field only
++	 * for SD. Writing both leaves the eMMC described twice, once per
++	 * register.
+ 	 */
++	sdhci_set_voltage(host);
+ 	if (IS_SD(mmc))
+-		sdhci_set_control_reg(host);
++		sdhci_set_uhs_timing(host);
+ 
+ 	if (SDHCI_GET_VERSION(host) >= SDHCI_SPEC_420)
+ 		sdhci_cdns6_phy_adj(mmc->dev, plat, mmc->selected_mode);

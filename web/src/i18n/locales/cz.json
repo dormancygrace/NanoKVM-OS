@@ -759,6 +759,8 @@
       "acceleration": "Hardwarová akcelerace",
       "accelerationHint": "Povolit WebGPU a WebGL2 pro video a terminály. Vypnutím se zachová volba vykreslovacího modulu.",
       "experimentalGpu": "WebGPU (experimentální)",
+      "terminalEngine": "Emulátor terminálu",
+      "engineHint": "Platí při otevření terminálu. Automatický režim upřednostňuje Ghostty. Při volbě DOM nebo selhání Ghostty se použije xterm.js.",
       "terminalHint": "Aktivní vykreslovací modul se zobrazuje na panelu každého terminálu.",
       "apis": "Grafická API prohlížeče",
       "available": "Dostupné",

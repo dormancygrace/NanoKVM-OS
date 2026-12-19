@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Report upstream changes without rewriting qualified source pins or executing downloads."""
 import argparse
-from dependency_coverage import validate_coverage, npm_sources
+from dependency_coverage import GHOSTTY_NEXT, validate_coverage, npm_sources
 from concurrent.futures import ThreadPoolExecutor
 import html
 import io
@@ -173,13 +173,33 @@ def check_alpine_inventory(root=ROOT):
         return [dict(name='Alpine package inventory', path=path, current='?', latest='?', link='', status='error', detail=str(error))]
 
 
+def ghostty_target(current, tags):
+    # The next channel is numbered after the *previous* stable release.
+    # A new stable takes precedence. Never propose returning to that old base.
+    pin = re.fullmatch(GHOSTTY_NEXT, current)
+    if version(tags['latest']) > version(pin[1]):
+        return tags['latest'], 'update available'
+    candidate = re.fullmatch(GHOSTTY_NEXT, tags['next'])
+    if not candidate:
+        raise ValueError('Unexpected ghostty-web next tag: ' + tags['next'])
+    if current == tags['next']:
+        return current, 'current'
+    a, b = [(version(match[1]), int(match[2])) for match in (pin, candidate)]
+    return tags['next'], 'update available' if b > a else ('pinned ahead' if a > b else 'divergent')
+
+
 def check(source, root=ROOT):
     result = dict(name=source['name'], path=source['path'], current='?', latest='?', status='error', link='')
     try:
         current = current_pin(root, source)
         result['current'] = current
         kind = source['kind']
-        if kind == 'npm':
+        if kind == 'npm' and source['package'] == 'ghostty-web' and re.fullmatch(GHOSTTY_NEXT, current):
+            tags = json.loads(request('https://registry.npmjs.org/-/package/ghostty-web/dist-tags'))
+            latest, status = ghostty_target(current, tags)
+            result.update(latest=latest, status=status, link='https://www.npmjs.com/package/ghostty-web',
+                          detail='Tracking next until a newer stable release. Dependabot opens a separate PR.')
+        elif kind == 'npm':
             data = json.loads(request('https://registry.npmjs.org/' + urllib.parse.quote(source['package'], safe='') + '/latest'))
             latest = data['version']
             result.update(latest=latest, link='https://www.npmjs.com/package/' + source['package'])

@@ -1,7 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
-import { FitAddon } from '@xterm/addon-fit';
-import { Terminal as XtermTerminal } from '@xterm/xterm';
-import { Button, Popover, Segmented } from 'antd';
+import { Button, Popover, Segmented, Spin } from 'antd';
 import { useAtomValue } from 'jotai';
 import { ArrowLeftIcon, ListIcon, MinimizeIcon, SquareTerminalIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -11,14 +9,14 @@ import '@xterm/xterm/css/xterm.css';
 
 import { getRecheck } from '@/api/auth.ts';
 import { requestRecheck } from '@/lib/recheck.ts';
-import { terminalStatusAtom } from '@/jotai/graphics';
+import { terminalStatusAtom, useXtermAtom } from '@/jotai/graphics';
 import { Head } from '@/components/head.tsx';
 import { toggleFullscreen, useFullscreen } from '@/pages/desktop/menu/fullscreen/state.ts';
 import { Sessions } from '@/pages/desktop/menu/terminal/sessions.tsx';
 import { useTerminals } from '@/pages/desktop/menu/terminal/state.ts';
 
+import { loadEngine, type ConsoleEngine } from './engine';
 import { readSerialSession, readShellSession, storeSerialSession } from './launch.ts';
-import { bindRenderer } from './renderer';
 import { SerialProfilePicker } from './serial-profile-picker.tsx';
 import { attachSerial } from './serial.ts';
 import { attachShell, type ShellText } from './shell.ts';
@@ -180,11 +178,12 @@ const TerminalPage = ({ alone, kind }: { alone: boolean; kind?: string }) => {
         )}
         {renderer && (
           <span className="text-fg-muted text-xs" title={renderer.reason}>
-            {renderer.backend === 'webgpu'
-              ? 'WebGPU'
-              : renderer.backend === 'webgl'
-                ? 'WebGL2'
-                : 'DOM'}
+            {renderer.engine === 'ghostty' ? 'Ghostty' : 'xterm.js'} ·{' '}
+            {
+              { webgpu: 'WebGPU', webgl: 'WebGL2', dom: 'DOM', canvas: 'Canvas 2D' }[
+                renderer.backend
+              ]
+            }
             {renderer.reason && ' ⚠'}
           </span>
         )}
@@ -256,6 +255,10 @@ const TerminalPage = ({ alone, kind }: { alone: boolean; kind?: string }) => {
 const TerminalSession = ({ query }: { query: string }) => {
   const { t } = useTranslation();
   const element = useRef<HTMLDivElement>(null);
+  // Switching parsers mid-session would discard scrollback and serial state.
+  const useXterm = useAtomValue(useXtermAtom);
+  const status = useAtomValue(terminalStatusAtom);
+  const selectedEngine = useEffectEvent(() => loadEngine(useXterm));
   const invalidParameters = useEffectEvent(() =>
     t('terminal.invalidParameters', { defaultValue: 'Invalid serial parameters.' })
   );
@@ -278,65 +281,61 @@ const TerminalSession = ({ query }: { query: string }) => {
     const terminalEle = element.current;
     if (!terminalEle) return;
 
-    const terminal = new XtermTerminal({
-      cursorBlink: true
-    });
-
-    const fitAddon = new FitAddon();
-    terminal.loadAddon(fitAddon);
-    terminal.open(terminalEle);
-    // What a change of the cell size calls: the fit, and with a session its
-    // new size to the other end.
-    let refit = () => fitAddon.fit();
-    const releaseRenderer = bindRenderer(terminal, () => refit());
-    const dispose = () => {
-      releaseRenderer();
-      terminal.dispose();
+    let disposed = false;
+    let session: { resize(): void; dispose(): void } | undefined;
+    let engine: ConsoleEngine | undefined;
+    const refit = () => {
+      if (session) session.resize();
+      else engine?.fit();
     };
-
-    const searchParams = new URLSearchParams(query);
-    // The id to resume with belongs to what the tab was attached to: for
-    // another port it is dropped before the socket opens, and a reload of
-    // the same one keeps it.
-    if (readSerialSession().toString() !== query) storeSerialSession(query);
-    if (!searchParams.has('port')) {
-      const shell = attachShell(terminal, fitAddon, terminalEle, shellText());
-      refit = shell.resize;
-      return () => {
-        shell.dispose();
-        dispose();
-      };
-    }
-    const serialQuery = buildSerialQuery({
-      port: searchParams.get('port'),
-      baud: searchParams.get('baud'),
-      parity: searchParams.get('parity'),
-      flowControl: searchParams.get('flowControl'),
-      dataBits: searchParams.get('dataBits'),
-      stopBits: searchParams.get('stopBits')
+    void selectedEngine().then((open) => {
+      if (disposed) return;
+      engine = open(terminalEle, refit);
+      engine.fit();
+      const searchParams = new URLSearchParams(query);
+      // The id to resume with belongs to what the tab was attached to: for
+      // another port it is dropped before the socket opens, and a reload of
+      // the same one keeps it.
+      if (readSerialSession().toString() !== query) storeSerialSession(query);
+      if (!searchParams.has('port')) {
+        session = attachShell(engine, terminalEle, shellText());
+        return;
+      }
+      const serialQuery = buildSerialQuery({
+        port: searchParams.get('port'),
+        baud: searchParams.get('baud'),
+        parity: searchParams.get('parity'),
+        flowControl: searchParams.get('flowControl'),
+        dataBits: searchParams.get('dataBits'),
+        stopBits: searchParams.get('stopBits')
+      });
+      if (serialQuery === null) {
+        engine.terminal.writeln(invalidParameters());
+        return;
+      }
+      session = attachSerial(
+        engine,
+        terminalEle,
+        serialQuery,
+        searchParams.get('port') === usbPort,
+        serialText()
+      );
     });
-    if (serialQuery === null) {
-      terminal.writeln(invalidParameters());
-      return dispose;
-    }
-    const serial = attachSerial(
-      terminal,
-      fitAddon,
-      terminalEle,
-      serialQuery,
-      searchParams.get('port') === usbPort,
-      serialText()
-    );
-    refit = serial.resize;
     return () => {
-      serial.dispose();
-      dispose();
+      disposed = true;
+      session?.dispose();
+      engine?.dispose();
     };
   }, [query]);
 
   return (
-    <div className="h-full w-full overflow-hidden bg-black">
-      <div ref={element} className="h-full p-2"></div>
+    <div className="relative h-full w-full overflow-hidden bg-black p-2">
+      {!status && (
+        <div className="absolute inset-0 grid place-items-center">
+          <Spin delay={200} />
+        </div>
+      )}
+      <div ref={element} className="relative h-full"></div>
     </div>
   );
 };

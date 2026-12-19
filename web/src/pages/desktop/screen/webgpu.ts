@@ -181,12 +181,21 @@ export async function createGpu(
             input = texture(width, height);
           }
           if (!full && damage) {
-            for (const { tile, bitmap } of damage)
+            if ('y' in damage) {
+              const origin = { x: 0, y: damage.y };
               device.queue.copyExternalImageToTexture(
-                { source: bitmap },
-                { texture: input, origin: [tile.x, tile.y] },
-                [tile.width, tile.height]
+                { source: source as HTMLCanvasElement, origin },
+                { texture: input, origin },
+                [width, damage.height]
               );
+            } else {
+              for (const { tile, bitmap } of damage)
+                device.queue.copyExternalImageToTexture(
+                  { source: bitmap },
+                  { texture: input, origin: [tile.x, tile.y] },
+                  [tile.width, tile.height]
+                );
+            }
           } else
             device.queue.copyExternalImageToTexture(
               { source: source as HTMLCanvasElement },

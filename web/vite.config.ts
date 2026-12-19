@@ -112,6 +112,22 @@ const codeSplitting = {
   ]
 };
 
+// The npm bundle embeds the same WASM it exports as a file. Let Vite hash
+// that file separately so the device can serve it precompressed.
+function ghosttyWasm(): Plugin {
+  return {
+    name: 'nanokvm-ghostty-wasm',
+    apply: 'build',
+    enforce: 'pre',
+    transform(code, id) {
+      if (!normalizePath(id).endsWith('/ghostty-web/dist/ghostty-web.js')) return;
+      const external = code.replace(/"data:application\/wasm;base64,[^"]+"/, 'wasmUrl');
+      if (external === code) throw Error('Check ghostty-web WASM packaging');
+      return "import wasmUrl from 'ghostty-web/ghostty-vt.wasm?url';\n" + external;
+    }
+  };
+}
+
 function fatalWarning(message: string): never {
   throw new Error(message);
 }
@@ -121,7 +137,12 @@ export default defineConfig(({ command, mode }) => ({
     command === 'build' && env.NANOKVM_WERROR !== '0'
       ? { ...createLogger(), warn: fatalWarning, warnOnce: fatalWarning }
       : undefined,
-  plugins: [react(), tailwindcss(), ...(mode === 'mocked' ? [mockServiceWorker()] : [])],
+  plugins: [
+    ghosttyWasm(),
+    react(),
+    tailwindcss(),
+    ...(mode === 'mocked' ? [mockServiceWorker()] : [])
+  ],
   resolve: {
     tsconfigPaths: true
   },

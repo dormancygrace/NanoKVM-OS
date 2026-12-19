@@ -93,6 +93,9 @@ def validate_coverage(root, sources):
         raise ValueError('json-c metadata disagrees with platform source pin')
 
 
+GHOSTTY_NEXT = r'(\d+\.\d+\.\d+)-next\.(\d+)\.g[0-9a-f]+'
+
+
 def npm_sources(root):
     result = []
     for path in tracked_files(root):
@@ -105,9 +108,10 @@ def npm_sources(root):
                 actual, pin = value[4:].rsplit('@', 1)
             # Current manifests pin exact versions. A range needs a deliberate
             # lockfile-aware implementation instead of silently skipping it.
-            if not re.fullmatch(r'\d+\.\d+\.\d+', pin):
+            preview = actual == 'ghostty-web' and re.fullmatch(GHOSTTY_NEXT, pin)
+            if not preview and not re.fullmatch(r'\d+\.\d+\.\d+', pin):
                 raise ValueError('Unsupported npm pin in ' + path + ': ' + name + '=' + value)
-            pattern = r'"' + re.escape(name) + r'"\s*:\s*"' + re.escape(value[:-len(pin)]) + r'([0-9.]+)"'
+            pattern = r'"' + re.escape(name) + r'"\s*:\s*"' + re.escape(value[:-len(pin)]) + r'(' + re.escape(pin) + r')"'
             source = dict(name='npm: ' + name, path=path, pattern=pattern, kind='npm', package=actual)
             if name == '@types/node':
                 source['policy'] = 'New majors are reported here, but Dependabot keeps types aligned with Node 26'

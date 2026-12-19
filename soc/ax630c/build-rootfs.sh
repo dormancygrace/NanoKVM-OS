@@ -67,9 +67,10 @@ mount -t proc proc "$r/proc"
 cp -L /etc/resolv.conf "$r/etc/resolv.conf"
 printf '%s\n' https://dl-cdn.alpinelinux.org/alpine/v3.25/main \
     https://dl-cdn.alpinelinux.org/alpine/v3.25/community > "$r/etc/apk/repositories"
-# libssl3 to libcurl: the libraries NanoKVM-Server links against.
-chroot "$r" /sbin/apk --no-cache add alpine-base chrony ifupdown-ng openssh-server \
-    libssl3 libcrypto3 zlib libcurl
+# libssl3 to libcurl: the libraries NanoKVM-Server links against. iproute2
+# and ethtool for S30eth (busybox ip has no monitor).
+chroot "$r" /sbin/apk --no-cache add alpine-base chrony openssh-server \
+    libssl3 libcrypto3 zlib libcurl iproute2 ethtool
 umount -l "$r/dev" "$r/proc"
 rm "$r/etc/resolv.conf"
 
@@ -96,12 +97,18 @@ ln -s /usr/libexec/nanokvm/legacy/S03usbdev "$r/etc/init.d/S03usbdev"
 for s in S03usbdev S03usbhid; do
     install -D -m 0755 "$repo/kvmapp/system/init.d/$s" "$r/kvmapp/system/init.d/$s"
 done
+# Ethernet as on the SG2002: the nanokvm-network service runs S30eth; its
+# settings are the /boot/eth.* files, here in the root file system.
+install -m 0755 "$repo/firmware/alpine/openrc/nanokvm-network" "$r/etc/init.d/nanokvm-network"
+install -D -m 0755 "$repo/kvmapp/system/init.d/S30eth" "$r/usr/libexec/nanokvm/legacy/S30eth"
+ln -s /usr/libexec/nanokvm/legacy/S30eth "$r/etc/init.d/S30eth"
+mkdir -p "$r/boot"
 # Both markers make the server keep the USB settings in /etc/kvm/usb too.
 install -D -m 0644 "$repo/kvmapp/system/usb-flags-layout" "$r/usr/share/nanokvm/usb-flags-layout"
 mkdir -p "$r/etc/kvm/usb"
 touch "$r/etc/kvm/usb/.layout-v1"
 for s in devfs dmesg sysfs; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/sysinit/$s"; done
-for s in swclock hostname bootmisc sysctl seedrng syslog networking; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/boot/$s"; done
+for s in swclock hostname bootmisc sysctl seedrng syslog nanokvm-network; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/boot/$s"; done
 for s in chronyd sshd nkos-boot-ok nkos-watchdog nkos-usb nkos-video nkos-server; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/default/$s"; done
 for s in killprocs savecache mount-ro; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/shutdown/$s"; done
 for l in "$r"/etc/runlevels/*/*; do

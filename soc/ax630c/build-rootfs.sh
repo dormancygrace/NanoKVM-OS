@@ -98,6 +98,14 @@ cp -r "$server/images/web" "$r/kvmapp/server/web"
 for t in nkos-torrent nkos-usb-internet; do
     install -m 0755 "$server/server-out/$t" "$r/usr/sbin/$t"
 done
+# The USB printer (usb-ipp starts nkos-ipp before the gadget binds) and the
+# webcam (usb-uvc starts nkos-uvc after it), which S03usbdev runs.
+install -D -m 0755 "$server/ipp/nkos-ipp" "$r/usr/libexec/nanokvm/nkos-ipp"
+install -m 0755 "$server/ipp/nkos-ipp-engine" "$r/usr/libexec/nanokvm/nkos-ipp-engine"
+install -D -m 0644 "$server/ipp/cups-LICENSE" "$r/usr/share/licenses/nanokvm/cups-LICENSE"
+install -m 0755 "$repo/kvmapp/system/init.d/usb-ipp" "$r/usr/libexec/nanokvm/usb-ipp"
+install -m 0755 "$server/native/nkos-uvc" "$r/usr/libexec/nanokvm/nkos-uvc"
+install -m 0755 "$repo/kvmapp/system/init.d/usb-uvc" "$r/usr/libexec/nanokvm/usb-uvc"
 install -D -m 0755 "$repo/firmware/alpine/compat/S30usbnet" "$r/usr/libexec/nanokvm/legacy/S30usbnet"
 ln -s /usr/libexec/nanokvm/legacy/S30usbnet "$r/etc/init.d/S30usbnet"
 install -m 0755 "$repo/firmware/alpine/openrc/nanokvm-usb-internet" "$r/etc/init.d/nanokvm-usb-internet"

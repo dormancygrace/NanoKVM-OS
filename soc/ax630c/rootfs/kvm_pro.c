@@ -278,36 +278,13 @@ static void output_size(int box_width, int box_height, int *width, int *height)
 }
 
 /*
- * The capture buffers are mapped uncached: plain 16-byte loads read them at
- * about 190 MB/s, structure loads (vld4) and memcpy at half that or less.
- * So a row is first copied into the cache with plain loads.
+ * One source row into planar Y, Cb, Cr (4:2:2) at the full width. The
+ * capture buffers are mapped cacheable (kernel patch 0030), so the rows are
+ * read in place.
  */
-static void copy_row(const uint8_t *src, uint8_t *dst, int bytes)
+static void split_row(const uint8_t *src, int width, uint8_t *y, uint8_t *cb, uint8_t *cr)
 {
 	int x = 0;
-
-	for (; x + 64 <= bytes; x += 64) {
-		uint8x16_t a = vld1q_u8(src + x), b = vld1q_u8(src + x + 16);
-		uint8x16_t c = vld1q_u8(src + x + 32), d = vld1q_u8(src + x + 48);
-
-		vst1q_u8(dst + x, a);
-		vst1q_u8(dst + x + 16, b);
-		vst1q_u8(dst + x + 32, c);
-		vst1q_u8(dst + x + 48, d);
-	}
-	for (; x < bytes; x++)
-		dst[x] = src[x];
-}
-
-static uint8_t *row_copy;
-
-/* One source row into planar Y, Cb, Cr (4:2:2) at the full width. */
-static void split_row(const uint8_t *frame_row, int width, uint8_t *y, uint8_t *cb, uint8_t *cr)
-{
-	const uint8_t *src = row_copy;
-	int x = 0;
-
-	copy_row(frame_row, row_copy, width * 2);
 	for (; x + 32 <= width; x += 32) {
 		uint8x16x4_t v = vld4q_u8(src + x * 2);
 		uint8x16x2_t luma = { { v.val[0], v.val[2] } };
@@ -445,8 +422,8 @@ static int encode(const uint8_t *frame, int width, int height, int quality, kvmv
 	int widths[3] = { width, width / 2, width / 2 }, src_widths[3] = { cap.width, cap.width / 2, cap.width / 2 };
 	int result, stride = luma_stride(width);
 
-	/* Rows: 2 x 3 split, 8 x 3 padded out, one blended per plane, the copied source row. */
-	mem = malloc((size_t)cap.width * 2 * 2 + (size_t)stride * 2 * 8 + (size_t)cap.width * 2 * 2);
+	/* Rows: 2 x 3 split, 8 x 3 padded out, one blended (at most a luma row). */
+	mem = malloc((size_t)cap.width * 2 * 2 + (size_t)stride * 2 * 8 + (size_t)cap.width);
 	if (!mem)
 		return IMG_VENC_ERROR;
 	for (int slot = 0; slot < 2; slot++) {
@@ -460,7 +437,6 @@ static int encode(const uint8_t *frame, int width, int height, int quality, kvmv
 		p.out[2][i] = p.out[1][i] + stride / 2;
 	}
 	blended = mem + (size_t)cap.width * 4 + (size_t)stride * 16;
-	row_copy = blended + (size_t)cap.width * 2;
 
 	/* The recovery point comes first: creating the compressor can fail too. */
 	memset(&c, 0, sizeof(c));

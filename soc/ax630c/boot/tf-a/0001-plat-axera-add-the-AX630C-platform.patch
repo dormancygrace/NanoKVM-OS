@@ -27,16 +27,18 @@ two TIMER32 words in IRAM0.
 Build:
 
   make PLAT=ax630c CROSS_COMPILE=aarch64-none-elf- bl31
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  plat/axera/ax630c/aarch64/ax630c_helpers.S |  16 ++
  plat/axera/ax630c/ax630c_bl31_setup.c      | 197 +++++++++++++++++++++
- plat/axera/ax630c/ax630c_pm.c              | 115 ++++++++++++
+ plat/axera/ax630c/ax630c_pm.c              | 122 +++++++++++++
  plat/axera/ax630c/ax630c_topology.c        |  39 ++++
  plat/axera/ax630c/include/ax630c_def.h     | 121 +++++++++++++
  plat/axera/ax630c/include/plat_macros.S    |  14 ++
  plat/axera/ax630c/include/platform_def.h   |  45 +++++
  plat/axera/ax630c/platform.mk              |  41 +++++
- 8 files changed, 588 insertions(+)
+ 8 files changed, 595 insertions(+)
  create mode 100755 plat/axera/ax630c/aarch64/ax630c_helpers.S
  create mode 100755 plat/axera/ax630c/ax630c_bl31_setup.c
  create mode 100755 plat/axera/ax630c/ax630c_pm.c
@@ -273,10 +275,10 @@ index 0000000000000000000000000000000000000000..0bc95beb0876f832af85850cfbe90f44
 +}
 diff --git a/plat/axera/ax630c/ax630c_pm.c b/plat/axera/ax630c/ax630c_pm.c
 new file mode 100755
-index 0000000000000000000000000000000000000000..cbdcca2b925f8d285ba9c56ef68be5363bee7c81
+index 0000000000000000000000000000000000000000..43be1d644299b094920fd1594fab582dca618689
 --- /dev/null
 +++ b/plat/axera/ax630c/ax630c_pm.c
-@@ -0,0 +1,115 @@
+@@ -0,0 +1,122 @@
 +/*
 + * Copyright (c) 2013-2021, ARM Limited and Contributors. All rights reserved.
 + * Copyright (c) 2013-2018, AX650 Limited and Contributors. All rights reserved.
@@ -328,8 +330,18 @@ index 0000000000000000000000000000000000000000..cbdcca2b925f8d285ba9c56ef68be536
 +	return PSCI_E_SUCCESS;
 +}
 +
++/*
++ * Clear the mailbox here, before PSCI marks the core off: a CPU_ON that sees
++ * the core off must find its entry point in the mailbox, not have it wiped
++ * by the core on its way down.
++ */
 +static void ax630c_pwr_domain_off(const psci_power_state_t *target_state)
 +{
++	uintptr_t mbox = ax630c_mailbox(plat_my_core_pos());
++
++	mmio_write_32(mbox, 0U);
++	mmio_write_32(mbox + 4U, 0U);
++	dsbsy();
 +	gicv2_cpuif_disable();
 +}
 +
@@ -354,9 +366,6 @@ index 0000000000000000000000000000000000000000..cbdcca2b925f8d285ba9c56ef68be536
 +
 +	clean_dcache_range(BL31_BASE, BL31_SIZE);
 +	disable_mmu_el3();
-+
-+	mmio_write_32(mbox, 0U);
-+	mmio_write_32(mbox + 4U, 0U);
 +
 +	/* No event stream wakeups while parked */
 +	write_cntkctl_el1(read_cntkctl_el1() & ~EVNTEN_BIT);

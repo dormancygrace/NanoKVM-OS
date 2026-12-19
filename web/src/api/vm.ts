@@ -447,7 +447,11 @@ export function disableBluetooth() {
 
 // enable / disable TLS
 export function setTLS(enabled: boolean) {
-  return http.post('/api/vm/tls', { enabled });
+  return http.post<{ token: string; port: number; expiresIn: number }>('/api/vm/tls', { enabled });
+}
+
+export function cancelTLSChange() {
+  return http.post('/api/vm/tls/cancel');
 }
 
 // HTTPS and certificate status

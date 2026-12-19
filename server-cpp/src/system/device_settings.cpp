@@ -1,6 +1,7 @@
 // Hostname, mDNS, SSH and reboot, as the Go server's service/vm hostname.go, mdns.go, ssh.go and system.go.
 
 #include "system/device_settings.hpp"
+#include "system/ssh_service.hpp"
 
 #include "api/request.hpp"
 #include "api/response.hpp"
@@ -203,7 +204,6 @@ void reconcile_mdns()
 constexpr const char *sshd_config = "/etc/ssh/sshd_config";
 constexpr const char *boot_sshd_config = "/boot/sshd_config";
 constexpr const char *sshd = "/usr/sbin/sshd";
-std::mutex ssh_service_mutex;
 
 std::optional<int> effective_ssh_port(const std::string &path)
 {

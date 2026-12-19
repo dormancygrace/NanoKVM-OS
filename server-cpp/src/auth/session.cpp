@@ -299,6 +299,9 @@ std::string client_address(const http::Request &request)
 std::pair<std::string, std::string> external_address(const http::Request &request)
 {
 	std::string host = request.header("host");
+	// The protocol check runs on the prospective listener while the previous
+	// scheme is still configured. Validate its origin against the actual transport.
+	if (request.protocol_probe) return {host, request.tls ? "https" : "http"};
 	std::string scheme = lower(config::get().proto);
 	if (scheme != "https") scheme = "http";
 	if (request.tls) scheme = "https";

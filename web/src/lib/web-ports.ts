@@ -9,12 +9,6 @@ export function webAddress(tls: boolean, port: number) {
 
 export async function reopenWebAddress(target: URL) {
   await wait(2500);
-  if (target.protocol === 'http:' && window.location.protocol === 'https:') {
-    // A secure page cannot fetch the plain-HTTP port.
-    await wait(7500);
-    window.location.assign(target.toString());
-    return;
-  }
   const ready = new URL('/api/network/trial/probe', target);
   const deadline = Date.now() + 30_000;
   while (Date.now() < deadline) {

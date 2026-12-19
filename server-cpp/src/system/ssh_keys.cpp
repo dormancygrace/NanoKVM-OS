@@ -1,4 +1,5 @@
 #include "system/ssh_keys.hpp"
+#include "system/ssh_service.hpp"
 
 #include "auth/session.hpp"
 #include "auth/store.hpp"
@@ -530,6 +531,9 @@ bool reload_ssh()
 
 Outcome set_keys_only(bool enabled, std::string &error)
 {
+	// The service lock precedes the key-directory lock. Key-only operations
+	// such as removing a key never acquire the service lock.
+	std::lock_guard lock(ssh_service_mutex);
 	return with_keys("/root", true, true, error, [&](int h, int d, const std::string &existing) {
 		auto previous = policy_enabled(policy_path);
 		if (!previous) {

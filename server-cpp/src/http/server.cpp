@@ -29,6 +29,7 @@
 #include <string>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <utility>
 
 namespace nkos::http {
 
@@ -195,6 +196,7 @@ SSL_CTX *vhost_ssl_ctx;
 std::vector<lws_vhost *> staged_vhosts;
 std::string staged_challenge, staged_proof, staged_peer;
 bool staged_tls = false;
+bool staged_protocol = false;
 // Packed together so Firewall sees a single snapshot on its worker thread. Zero means no staged listener.
 std::atomic<std::uint32_t> staged_ports{0};
 
@@ -477,7 +479,7 @@ std::string redirect_host(const std::string &request_host, int https_port)
 
 int handle(lws *wsi, Session &s, const VhostData &vd, int default_timeout_secs = 0)
 {
-	if (vd.role == Role::port_probe) {
+	if (vd.role == Role::port_probe && !s.routed) {
 		const auto &req = s.request;
 		if (req.method != "GET" || req.path != "/api/vm/web-ports/probe" || staged_proof.empty() ||
 		    req.tls != staged_tls || req.peer != staged_peer || req.query_value("challenge") != staged_challenge) {
@@ -563,7 +565,10 @@ int callback(lws *wsi, enum lws_callback_reasons reason, void *user, void *in, s
 		s.request.tls = lws_is_ssl(wsi);
 		s.request.peer = peer_address(wsi);
 		s.head = s.request.method == "HEAD";
-		s.routed = vd->role == Role::serve ||
+		s.request.protocol_probe = staged_protocol && s.request.path == "/api/vm/tls/check" &&
+		                           (staged_tls ? vd->role == Role::port_probe && s.request.tls
+		                                       : vd->role == Role::redirect && !s.request.tls);
+		s.routed = s.request.protocol_probe || vd->role == Role::serve ||
 		           (vd->role == Role::redirect && route_plain_http && route_plain_http(s.request));
 		(void)in;
 		(void)len;
@@ -1118,12 +1123,42 @@ config::Port staged_web_ports()
 
 void discard_web_port_probe()
 {
+	staged_protocol = false;
 	staged_ports.store(0);
 	staged_challenge.clear();
 	staged_proof.clear();
 	staged_peer.clear();
 	for (auto *vhost : staged_vhosts) lws_vhost_destroy(vhost);
 	staged_vhosts.clear();
+}
+
+bool stage_web_protocol_probe(bool tls, const config::Cert &files, const std::string &cert_pem,
+                              const std::string &key_pem)
+{
+	if (tls) {
+		const auto &current = config::get();
+		if (current.port.http == current.port.https) return false;
+		static VhostData probe{Role::port_probe, nullptr, 0};
+		probe.router = active_router;
+		auto *old_ssl = vhost_ssl_ctx;
+		std::string old_crt = std::exchange(vhost_crt, files.crt);
+		std::string old_key = std::exchange(vhost_key, files.key);
+		auto *listener = listen_web("https-protocol-probe", current.port.https,
+		                            current.host.empty() ? nullptr : current.host.c_str(), probe, true);
+		const bool ok = listener && (cert_pem.empty() || serve_certificate(cert_pem, key_pem));
+		vhost_ssl_ctx = old_ssl;
+		vhost_crt = std::move(old_crt);
+		vhost_key = std::move(old_key);
+		if (!ok) {
+			if (listener) lws_vhost_destroy(listener);
+			return false;
+		}
+		staged_vhosts.push_back(listener);
+		staged_ports.store(static_cast<std::uint32_t>(current.port.https) << 16);
+	}
+	staged_tls = tls;
+	staged_protocol = true;
+	return true;
 }
 
 std::string stage_web_port_probe(config::Port ports, std::string challenge, std::string proof, std::string peer)

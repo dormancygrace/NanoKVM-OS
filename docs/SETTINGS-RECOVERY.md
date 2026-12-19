@@ -53,7 +53,12 @@ missing packages from Software. Sessions are invalidated on restore/reset.
 Power off the NanoKVM and put its SD card in a computer. Create an empty file
 named `firewall.disable` at the root of the boot partition, then reinsert the
 card and power on. NanoKVM bypasses its Firewall while `/boot/firewall.disable`
-exists. This leaves any separately managed nftables tables in place.
+exists. On Pro, create \`/nkos/state/boot/firewall.disable\` from the stock
+system. The bypass leaves separately managed nftables tables in place.
+
+Same-device settings backups include the filter when one is saved. A factory
+reset clears the filter. Restoring a backup from before Firewall was added
+keeps the current filter, as does portable migration.
 
 To reset the saved filter while the bypass is active, remove
 `/etc/kvm/firewall.json` over SSH or UART. Remove `/boot/firewall.disable`

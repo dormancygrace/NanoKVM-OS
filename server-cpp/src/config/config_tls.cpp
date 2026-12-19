@@ -342,8 +342,10 @@ bool update_tls(const std::string &proto, const Cert &cert, std::string &error, 
 		error = "configuration edit of " + path + " does not read back";
 		return false;
 	}
-	if (!atomic_write(path, *out, 0600)) {
+	bool replaced = false;
+	if (!atomic_write(path, *out, 0600, &replaced)) {
 		error = "write " + path + ": " + std::strerror(errno);
+		if (replaced && !atomic_write(path, *data, 0600)) error += "; could not restore the previous configuration";
 		return false;
 	}
 	return true;

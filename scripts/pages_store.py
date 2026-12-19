@@ -59,6 +59,16 @@ def os_artifact(tag, arch):
     return 'pages-candidate-os-' + ('' if arch == 'riscv64' else arch + '-') + tag
 
 
+def check_addon_artifact(name, meta):
+    # SG2002 producers use both matrix names and full version tags.
+    prefix = 'pages-candidate-aarch64-'
+    if arch_of(meta) == 'aarch64':
+        if name != prefix + meta['tag']:
+            raise ValueError('Candidate name differs from Pro add-on version')
+    elif name.startswith(prefix):
+        raise ValueError('Pro add-on candidate requires aarch64 metadata')
+
+
 def identity(kind, tag, arch='riscv64'):
     addon_packages.architecture(arch)
     if kind not in ('os', 'addon') or not (a.VERSION if kind == 'os' else addon_packages.TAG).fullmatch(tag):
@@ -98,18 +108,21 @@ def release_branch(metadata):
 def retained(snapshots, published):
     """Keep stable heads per major and Alpine branch, the bridge and current add-ons."""
     groups, result = {}, {}
-    beta = feed_releases(({'tag_name': tag} for tag in published if tag.startswith('v5.')), 'beta')
+    # Companion builds can arrive later. Only a snapshot for the same
+    # architecture can supersede its beta and the APKs needed for the next delta.
+    for arch in addon_packages.ARCHES:
+        available = ({'tag_name': i['tag']} for i in snapshots.values()
+                     if i['kind'] == 'os' and i['tag'] in published and arch_of(i) == arch)
+        for release in feed_releases(available, 'beta'):
+            key = identity('os', release['tag_name'], arch)
+            result[key] = snapshots[key]
     for item in snapshots.values():
         if item['kind'] == 'addon':
             group = (arch_of(item), addon_packages.TAG.fullmatch(item['tag'])[1])
         else:
             tag = item['tag']
             m = a.VERSION.fullmatch(tag)
-            if tag not in published or m[1] not in ('4', '5'):
-                continue
-            if m[4]:
-                if beta and tag == beta[0]['tag_name']:
-                    result[identity('os', tag, arch_of(item))] = item
+            if tag not in published or m[1] not in ('4', '5') or m[4]:
                 continue
             group = (arch_of(item), m[1], release_branch(item))
             if tag == BRIDGE:
@@ -318,8 +331,8 @@ class Store:
                 if meta['tag'] not in public and not meta.get('packages_only'):
                     continue
                 same_commit(tag_commit(meta['tag']), meta['commit'])
-            elif arch_of(meta) != 'riscv64' and artifact['name'] != 'pages-candidate-aarch64-' + meta['tag']:
-                raise ValueError('Candidate name differs from Pro add-on version')
+            else:
+                check_addon_artifact(artifact['name'], meta)
             self.candidate(data, WORKFLOWS[workflow], run['head_sha'])
             self.seen.add(artifact['id'])
 

@@ -104,6 +104,20 @@ class MetadataTests(unittest.TestCase):
         self.refused(FIXTURE.replace('  installed-size:', '  installed-size: 1\n    - x\n  installed-size:', 1), 'unexpected info line')
 
 class TrustTests(unittest.TestCase):
+    def test_pro_addon_requires_matching_name_and_architecture(self):
+        import pages_store as s
+        tag = 'nanokvm-rustdesk-1.1.0-r1'
+        pro = 'pages-candidate-aarch64-' + tag
+        for arch in ({}, {'arch': 'riscv64'}):
+            with self.assertRaises(ValueError):
+                s.check_addon_artifact(pro, dict(tag=tag, **arch))
+            for suffix in ('nanokvm-rustdesk', tag):
+                s.check_addon_artifact('pages-candidate-' + suffix, dict(tag=tag, **arch))
+        s.check_addon_artifact(pro, dict(tag=tag, arch='aarch64'))
+        for name in ('pages-candidate-' + tag, pro + '0'):
+            with self.assertRaises(ValueError):
+                s.check_addon_artifact(name, dict(tag=tag, arch='aarch64'))
+
     def test_addon_candidates_come_only_from_production_runs(self):
         import pages_store as s
         run = lambda workflow, **change: {'path': '.github/workflows/' + workflow, 'event': 'workflow_dispatch',
@@ -207,6 +221,16 @@ class ChannelRepositoryTests(unittest.TestCase):
                 self.assertIn('os/aarch64/v5.2.0', catalog.snapshots)
                 self.assertNotIn('os/v5.2.0', catalog.snapshots)
                 self.assertFalse(list((site / 'legacy').rglob('aarch64')))
+                for arch in ('riscv64', 'aarch64'):
+                    add('v5.4.0-beta.1', alpine_branch='3.25', arch=arch)
+                for tag in ('v5.4.0-beta.2', 'v5.4.0'):
+                    add(tag, alpine_branch='3.25')
+                    catalog.render(site, published)
+                    self.assertIn('os/aarch64/v5.4.0-beta.1', catalog.snapshots)
+                    self.assertTrue((site / 'beta/alpine/v3.25/aarch64/nanokvm-release-5.4.0_beta.1-r0.apk').exists())
+                add('v5.4.0', alpine_branch='3.25', arch='aarch64')
+                catalog.render(site, published)
+                self.assertFalse((site / 'beta').exists())
 
 
 if __name__ == '__main__': unittest.main()

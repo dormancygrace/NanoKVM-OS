@@ -16,8 +16,8 @@ The platform archives in `sources.lock` are checked when downloaded. The LLVM bo
 
 | Output | Shipped in |
 |---|---|
-| `images/Image` (Linux `7.3.9-nanokvm-os-r1`) | every `boot.sd` |
-| `images/lib/modules/7.3.9-nanokvm-os-r1/` (84 modules under `kernel/` and 20 under `extra/`, `modules.*`) | `nanokvm-kmod` |
+| `images/Image` (Linux `7.3.9-nanokvm-os-r2`) | every `boot.sd` |
+| `images/lib/modules/7.3.9-nanokvm-os-r2/` (84 modules under `kernel/` and 20 under `extra/`, `modules.*`) | `nanokvm-kmod` |
 | `images/boot/*.sd`, `*.sha256`, `kernel.release` (one per board, `NAME.dtb`, each with the 144 MiB CMA video region) | `nanokvm-kernel`, `/usr/lib/nanokvm/boot` |
 | `images/dtb/*.dtb`, `images/initramfs.cpio.lz4` | inside the `boot.sd` images |
 | `images/u-boot.bin`, `images/fip.bin` | boot partition of the SD image |
@@ -213,7 +213,7 @@ gh run download RUN-ID -n outputs-sha256 -D ci
 scripts/compare-outputs.py --check ci/SHA256SUMS "$NK_OUT/boardbuild/images/SHA256SUMS"
 ```
 
-The build uses LLVM 23.1.7: upstream Clang, and the C906 compiler of [nanokvm-llvm](https://github.com/dormancygrace/nanokvm-llvm) where the T-Head extensions are used. The kernel uses `-O2` with ThinLTO and `-mno-strict-align` (the C906 handles misaligned scalar accesses to normal RAM in hardware); the server `-Os` with full LTO and its recorded execution profile; OpenSSL `-Os`; the TPU runtime `-O3`; scalar `-O2` is the userspace default. [Component profiles](../docs/COMPONENT-BUILD-PROFILES.md) lists each.
+The build uses the [pinned LLVM release](../soc/sg2002/llvm/release) with upstream Clang and the C906 compiler of [nanokvm-llvm](https://github.com/dormancygrace/nanokvm-llvm) where the T-Head extensions are used. The kernel uses `-O2` with ThinLTO and `-mno-strict-align` (the C906 handles misaligned scalar accesses to normal RAM in hardware); the server `-Os` with full LTO and its recorded execution profile; OpenSSL `-Os`; the TPU runtime `-O3`; scalar `-O2` is the userspace default. [Component profiles](../docs/COMPONENT-BUILD-PROFILES.md) lists each.
 
 On the SG2002, `riscv_hwprobe` reports fast misaligned scalar access and unsupported misaligned vector access. XTheadVector loads and stores require natural alignment for each element. Use byte elements for arbitrary packet or image addresses. The T-Head extension remains available through the vendor extension key.
 

@@ -14,11 +14,14 @@ import {
 import { getBaseUrl } from '@/lib/service.ts';
 import { client } from '@/lib/websocket.ts';
 import { mouseStyleAtom } from '@/jotai/mouse';
-import { screenshotSourceAtom } from '@/jotai/screen.ts';
+import { screenshotSourceAtom, videoScaleAtom } from '@/jotai/screen.ts';
 
 // Inline: a tab left open across a device reboot would fetch the worker script
 // over its stale connection, and the player would wait until that fetch failed.
 import DirectWorker from './direct.worker.ts?worker&inline';
+import { measureDisplaySize, observeDisplaySize } from './display-size';
+import { rendererSettingsAtom, rendererStatusAtom } from './presentation-state';
+import type { Status } from './renderer';
 import { ScreenViewport } from './viewport.tsx';
 
 export const H264Direct = ({
@@ -33,6 +36,21 @@ export const H264Direct = ({
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const workerRef = useRef<Worker | null>(null);
+  const settings = useAtomValue(rendererSettingsAtom);
+  const setStatus = useSetAtom(rendererStatusAtom);
+  const initial = useRef(settings);
+  const scale = useAtomValue(videoScaleAtom);
+  useEffect(() => {
+    initial.current = settings;
+    workerRef.current?.postMessage({ type: 'renderer', settings });
+  }, [settings]);
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (canvas)
+      return observeDisplaySize(canvas, (display) =>
+        workerRef.current?.postMessage({ type: 'resize', display })
+      );
+  }, [scale]);
   const screenshotRequests = useRef(
     new Map<
       number,
@@ -121,6 +139,7 @@ export const H264Direct = ({
       worker.onmessage = (
         event: MessageEvent<{
           type?: string;
+          status?: Status;
           width?: number;
           height?: number;
           code?: string;
@@ -131,12 +150,17 @@ export const H264Direct = ({
           stats?: {
             seconds: number;
             counts: Record<string, number>;
+            renderer: string;
             renderMode: string;
             decoderPreference?: string;
           };
         }>
       ) => {
         const { type, width, height, code, detail } = event.data;
+        if (type === 'renderer' && event.data.status) {
+          if (!disposed) setStatus(event.data.status);
+          return;
+        }
         if (type === 'record-packet' && event.data.packet) {
           recorder?.onPacket(event.data.packet);
           return;
@@ -157,7 +181,7 @@ export const H264Direct = ({
           canvasRef.current.dataset.directStats = JSON.stringify(event.data.stats);
           const output = document.getElementById('direct-diagnostics');
           if (output)
-            output.textContent = `Direct ${event.data.stats.renderMode} (${event.data.stats.decoderPreference ?? 'prefer-hardware'}): received ${event.data.stats.counts.received ?? 0}, decoded ${event.data.stats.counts.decoded ?? 0}, painted ${event.data.stats.counts.painted ?? 0} / ${event.data.stats.seconds.toFixed(2)}s`;
+            output.textContent = `Direct ${event.data.stats.renderer} ${event.data.stats.renderMode} (${event.data.stats.decoderPreference ?? 'prefer-hardware'}): received ${event.data.stats.counts.received ?? 0}, decoded ${event.data.stats.counts.decoded ?? 0}, submitted ${event.data.stats.counts.painted ?? 0} / ${event.data.stats.seconds.toFixed(2)}s`;
           return;
         }
         if (type === 'stream-error') {
@@ -201,6 +225,8 @@ export const H264Direct = ({
           type: 'video',
           codec,
           canvas: offscreen,
+          settings: initial.current,
+          display: measureDisplaySize(canvasRef.current),
           url,
           diagnostics,
           decoderPreference,
@@ -231,6 +257,7 @@ export const H264Direct = ({
 
     return () => {
       disposed = true;
+      setStatus(null);
       endRecording('closed');
       publishRecordingSource(null);
       const worker = workerRef.current;
@@ -246,7 +273,7 @@ export const H264Direct = ({
       });
       pendingScreenshots.clear();
     };
-  }, [onEncoderConflict, setScreenshotSource]);
+  }, [onEncoderConflict, setScreenshotSource, setStatus]);
 
   return (
     <div className="relative h-full min-h-0 w-full min-w-0 overflow-hidden">

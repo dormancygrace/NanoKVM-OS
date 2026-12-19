@@ -1,0 +1,43 @@
+#!/sbin/openrc-run
+
+description="Persistent NanoKVM SSH credentials and policy"
+
+depend() {
+    need localmount
+    after nkos-state
+    before sshd
+}
+
+# Stock keys seed the persistent file once. An absent or empty stock file
+# seeds an empty list, and later stock boots cannot resurrect deleted keys.
+bind_ssh_keys() (
+    local keys=$1 saved=$2 temporary
+    mountpoint -q "$keys" && return 0
+    [ ! -L "$keys" ] || return 1
+    mkdir -p -m 0700 "$keys" || return 1
+    if [ ! -e "$saved" ] && [ ! -L "$saved" ]; then
+        temporary=$(mktemp -d "$saved.XXXXXX") || return 1
+        trap 'if [ -d "$temporary" ]; then rm -f "$temporary/authorized_keys"; rmdir "$temporary"; fi' EXIT
+        [ ! -L "$keys/authorized_keys" ] || return 1
+        if [ -f "$keys/authorized_keys" ]; then
+            cat "$keys/authorized_keys" > "$temporary/authorized_keys" || return 1
+        else
+            : > "$temporary/authorized_keys" || return 1
+        fi
+        chmod 0600 "$temporary/authorized_keys" &&
+            mv -T "$temporary" "$saved" || return 1
+    fi
+    [ -d "$saved" ] && [ ! -L "$saved" ] && [ "$(stat -c %u "$saved")" = 0 ] &&
+        chmod 0700 "$saved" && mount --bind "$saved" "$keys"
+)
+
+start() {
+    ebegin "Preparing persistent SSH credentials"
+    if mountpoint -q /etc/kvm && mountpoint -q /boot &&
+        bind_ssh_keys /root/.ssh /media/stock/nkos/state/root-ssh &&
+        /usr/libexec/nanokvm/import-ssh-config /boot/sshd_config /etc/ssh/sshd_config /etc/kvm/ssh-keys-only.conf; then
+        eend 0
+    else
+        eend 1 "Cannot prepare persistent SSH credentials"
+    fi
+}

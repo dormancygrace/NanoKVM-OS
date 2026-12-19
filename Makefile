@@ -5,7 +5,8 @@ WORK ?= $(CURDIR)/build/work
 # A new output directory each build (soc/sg2002/llvm/build refuses an existing one).
 NK_OUT ?= $(WORK)/os
 JOBS ?= $(shell nproc)
-LLVM = LLVM_ROOT="$(WORK)/compiler/LLVM-23.1.7-Linux-X64" C906_ROOT="$(WORK)/c906/tool" \
+include soc/sg2002/llvm/release
+LLVM = LLVM_ROOT="$(WORK)/compiler/LLVM-$(LLVM_VERSION)-Linux-X64" C906_ROOT="$(WORK)/c906/tool" \
 	NK_DOWNLOADS="$(WORK)/downloads" NK_GIT_DOWNLOADS="$(WORK)/downloads" NK_OUT="$(NK_OUT)" JOBS="$(JOBS)" \
 	bash soc/sg2002/llvm
 

@@ -27,7 +27,6 @@ runs:
         work=$RUNNER_TEMP/llvm
         {
           echo "JOBS=$(nproc)"
-          echo "LLVM_ROOT=$work/compiler/LLVM-23.1.7-Linux-X64"
           echo "C906_ROOT=$work/c906/tool"
           echo "NK_OUT=$work/sdk"
           echo "NANOKVM_LLVM_SDK=$work/sdk"

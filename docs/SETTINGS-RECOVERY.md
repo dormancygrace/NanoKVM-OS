@@ -60,6 +60,16 @@ To reset the saved filter while the bypass is active, remove
 once access is restored. If the saved filter is still present, it will take
 effect again on the next service start or boot. See [Firewall](FIREWALL.md).
 
+## Recover SSH login in keys-only mode
+
+In **Settings → System → Security**, open **View keys** and turn off **SSH keys
+only** to restore the regular SSH authentication policy. This requires recent
+administrator authentication. When access to the web interface is unavailable,
+remove `/etc/kvm/ssh-keys-only.conf` from a local NanoKVM OS console. On SG2002,
+you can also remove that file from the mounted SD card. On Pro, the file is
+`/nkos/state/etc/kvm/ssh-keys-only.conf` on the stock system partition. Restart
+the device after removing it.
+
 ## Factory reset settings
 
 Reset returns the managed settings to the installed version’s defaults. It does

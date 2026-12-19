@@ -44,6 +44,8 @@ export function parseMjpegTiles(buffer: ArrayBuffer): MjpegTilesMessage | null {
     };
     const bytes = view.getUint32(record + 8, true);
     if (
+      !tile.width ||
+      !tile.height ||
       !bytes ||
       offset + bytes > buffer.byteLength ||
       tile.x + tile.width > width ||
@@ -110,6 +112,14 @@ export function startTileStream<B extends { close: () => void }>(options: TileSt
     let drawn = Promise.resolve();
     let pending = 0;
     let waitWhole = true;
+    let dimensions: { width: number; height: number } | undefined;
+    let broken = false;
+    const restart = () => {
+      if (!broken) {
+        broken = true;
+        current.close();
+      }
+    };
     current.binaryType = 'arraybuffer';
 
     current.onopen = () => {
@@ -121,10 +131,18 @@ export function startTileStream<B extends { close: () => void }>(options: TileSt
     current.onmessage = (event) => {
       if (!live()) return;
       const message = parseMjpegTiles(event.data as ArrayBuffer);
-      if (!message || (waitWhole && !message.whole)) return;
+      if (broken) return;
+      if (!message) return restart();
+      if (waitWhole && !message.whole) return;
+      if (
+        !message.whole &&
+        (dimensions?.width !== message.width || dimensions.height !== message.height)
+      )
+        return restart();
+      dimensions = { width: message.width, height: message.height };
       if (pending >= maxPending) {
         // Decoding cannot keep up: start again from a whole picture.
-        current.close();
+        restart();
         return;
       }
       waitWhole = false;
@@ -142,10 +160,14 @@ export function startTileStream<B extends { close: () => void }>(options: TileSt
           );
           if (decoded.length < results.length) {
             // A tile that did not decode leaves the picture behind.
-            if (live()) current.close();
-          } else if (live()) {
-            options.draw(message, decoded, first);
-            first = false;
+            if (live()) restart();
+          } else if (live() && !broken) {
+            try {
+              options.draw(message, decoded, first);
+              first = false;
+            } catch {
+              restart();
+            }
           }
           decoded.forEach(({ bitmap }) => bitmap.close());
         });

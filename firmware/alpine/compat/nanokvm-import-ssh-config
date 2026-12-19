@@ -1,0 +1,20 @@
+#!/bin/sh
+# Import the administrator's boot config with the managed policy first.
+set -eu
+
+src=$1 installed=$2 policy=$3
+include='Include /etc/kvm/ssh-keys-only.conf'
+if [ ! -f "$src" ]; then
+    [ -f "$policy" ] || exit 0
+    src=$installed
+    [ "$(head -n 1 "$src")" != "$include" ] || exit 0
+fi
+
+tmp=$(mktemp "$installed.XXXXXX")
+trap 'rm -f "$tmp"' EXIT
+if [ -f "$policy" ] && [ "$(head -n 1 "$src")" != "$include" ]; then
+    printf '%s\n' "$include" > "$tmp"
+fi
+cat "$src" >> "$tmp"
+chmod 0600 "$tmp"
+mv -f "$tmp" "$installed"

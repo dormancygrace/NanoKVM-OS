@@ -1,8 +1,8 @@
 # Component build profiles for SG2002/C906
 
 NanoKVM-owned source builds use a component profile rather than one global
-optimization level. Everything is built with LLVM 23.1.7 (`soc/sg2002/llvm`): upstream Clang, and the C906
-compiler of nanokvm-llvm where marked.
+optimization level. The build uses the [pinned LLVM release](../soc/sg2002/llvm/release)
+with upstream Clang and the C906 compiler of nanokvm-llvm where marked.
 
 | Component | Compiler and optimization | Vectorization / LTO |
 | --- | --- | --- |

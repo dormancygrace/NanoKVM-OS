@@ -1,18 +1,25 @@
 import { useRef, useState } from 'react';
-import { Alert, Button, Input, message, Modal } from 'antd';
+import { Alert, Button, Input, message, Modal, Switch } from 'antd';
 import { useTranslation } from 'react-i18next';
 
-import { getSSHKeys, removeSSHKey, type SSHKey } from '@/api/vm.ts';
+import {
+  getSSHKeys,
+  removeSSHKey,
+  setSSHKeysOnly,
+  type SSHKey,
+  type SSHKeySettings
+} from '@/api/vm.ts';
 import { showRequestError } from '@/lib/show-request-error.ts';
 
 export const SshKeyList = () => {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const [list, setList] = useState<{ keys: SSHKey[]; unsupported: number }>();
+  const [list, setList] = useState<SSHKeySettings>();
   const [selected, setSelected] = useState<SSHKey>();
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const [changingPolicy, setChangingPolicy] = useState(false);
   const [failed, setFailed] = useState(false);
   const latestLoad = useRef(0);
 
@@ -31,6 +38,19 @@ export const SshKeyList = () => {
     }
   }
 
+  async function changePolicy(enabled: boolean) {
+    setChangingPolicy(true);
+    try {
+      const rsp = await setSSHKeysOnly(enabled);
+      if (rsp.code === 0) await load();
+      else void message.error(t(rsp.code === -4 ? 'sshKeys.keyRequired' : 'sshKeys.policyFailed'));
+    } catch (error) {
+      showRequestError(error, 'sshKeys.policyFailed');
+    } finally {
+      setChangingPolicy(false);
+    }
+  }
+
   function cancelRemoval() {
     setSelected(undefined);
     setPassword('');
@@ -43,7 +63,13 @@ export const SshKeyList = () => {
       const rsp = await removeSSHKey(selected.fingerprint, password);
       if (rsp.code !== 0) {
         void message.error(
-          t(rsp.code === -3 ? 'auth.invalidCurrentPassword' : 'sshKeys.removeFailed')
+          t(
+            rsp.code === -4
+              ? 'sshKeys.lastKey'
+              : rsp.code === -3
+                ? 'auth.invalidCurrentPassword'
+                : 'sshKeys.removeFailed'
+          )
         );
         return;
       }
@@ -84,6 +110,18 @@ export const SshKeyList = () => {
         ) : (
           list && (
             <div className="max-h-[55dvh] space-y-3 overflow-y-auto">
+              <div>
+                <label className="flex items-center gap-2">
+                  <Switch
+                    checked={list.keysOnly}
+                    loading={changingPolicy}
+                    disabled={changingPolicy || removing}
+                    onChange={(enabled) => void changePolicy(enabled)}
+                  />
+                  {t('sshKeys.keysOnly')}
+                </label>
+                <p className="text-fg-muted mt-2 text-xs">{t('sshKeys.keysOnlyHelp')}</p>
+              </div>
               {list.keys.length === 0 && <p>{t('sshKeys.empty')}</p>}
               {list.keys.map((key) => (
                 <div key={key.fingerprint} className="flex items-start justify-between gap-3">
@@ -92,7 +130,7 @@ export const SshKeyList = () => {
                     <p className="text-fg-muted font-mono text-xs break-all">{key.fingerprint}</p>
                     {key.comment && <p className="text-fg-muted text-xs">{key.type}</p>}
                   </div>
-                  <Button danger onClick={() => setSelected(key)}>
+                  <Button danger disabled={changingPolicy} onClick={() => setSelected(key)}>
                     {t('sshKeys.remove')}
                   </Button>
                 </div>

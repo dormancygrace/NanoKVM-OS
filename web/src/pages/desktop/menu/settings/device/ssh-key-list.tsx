@@ -110,20 +110,18 @@ export const SshKeyList = () => {
         ) : (
           list && (
             <div className="max-h-[55dvh] space-y-3 overflow-y-auto">
-              {list.keysOnlyAvailable && (
-                <div>
-                  <label className="flex items-center gap-2">
-                    <Switch
-                      checked={list.keysOnly}
-                      loading={changingPolicy}
-                      disabled={changingPolicy || removing}
-                      onChange={(enabled) => void changePolicy(enabled)}
-                    />
-                    {t('sshKeys.keysOnly')}
-                  </label>
-                  <p className="text-fg-muted mt-2 text-xs">{t('sshKeys.keysOnlyHelp')}</p>
-                </div>
-              )}
+              <div>
+                <label className="flex items-center gap-2">
+                  <Switch
+                    checked={list.keysOnly}
+                    loading={changingPolicy}
+                    disabled={changingPolicy || removing}
+                    onChange={(enabled) => void changePolicy(enabled)}
+                  />
+                  {t('sshKeys.keysOnly')}
+                </label>
+                <p className="text-fg-muted mt-2 text-xs">{t('sshKeys.keysOnlyHelp')}</p>
+              </div>
               {list.keys.length === 0 && <p>{t('sshKeys.empty')}</p>}
               {list.keys.map((key) => (
                 <div key={key.fingerprint} className="flex items-start justify-between gap-3">

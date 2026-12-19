@@ -472,7 +472,7 @@ Outcome replace_keys(int h, int d, const std::string &payload, std::string &erro
 	return Outcome::ok;
 }
 
-const std::string policy_path = std::string("/") + keys_only_settings_file;
+constexpr char policy_path[] = "/etc/kvm/ssh-keys-only.conf";
 constexpr char sshd_config[] = "/etc/ssh/sshd_config";
 constexpr std::string_view policy_include = "Include /etc/kvm/ssh-keys-only.conf\n";
 // Global defaults and a first matching block both matter: a later Match in
@@ -513,7 +513,7 @@ bool has_login_key(std::string_view remaining)
 bool write_policy(bool enabled)
 {
 	if (enabled) return config::atomic_write(policy_path, policy, 0600);
-	if (::unlink(policy_path.c_str()) != 0 && errno != ENOENT) return false;
+	if (::unlink(policy_path) != 0 && errno != ENOENT) return false;
 	int dir = ::open("/etc/kvm", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
 	if (dir < 0) return false;
 	bool synced = ::fsync(dir) == 0;
@@ -539,6 +539,14 @@ Outcome set_keys_only(bool enabled, std::string &error)
 		if (!enabled && !*previous) return Outcome::ok;
 		if (enabled && !has_login_key(existing)) return Outcome::last_key;
 		if (enabled) {
+#if defined(__aarch64__)
+			// Pro mounts the policy and keys from persistent state at boot.
+			// The web UI still runs if this fails, for recovery.
+			if (!process::run({"rc-service", "nkos-ssh-state", "status"}).ok()) {
+				error = "persistent SSH state is unavailable";
+				return Outcome::failed;
+			}
+#endif
 			// Match OpenSSH StrictModes for the managed home, directory and keys.
 			struct stat home_stat{}, dir_stat{}, file_stat{};
 			if (::fstat(h, &home_stat) != 0 || ::fstat(d, &dir_stat) != 0 ||
@@ -605,8 +613,7 @@ std::string list_keys(const std::string &existing, bool keys_only)
 		out += "{\"fingerprint\":" + gojson::quote(id) + ",\"type\":" + gojson::quote(entry.key.type) +
 		       ",\"comment\":" + gojson::quote(entry.comment) + "}";
 	}
-	return out + "],\"unsupported\":" + std::to_string(unsupported) + ",\"keysOnly\":" + (keys_only ? "true" : "false") +
-	       ",\"keysOnlyAvailable\":" + (keys_only_available ? "true}" : "false}");
+	return out + "],\"unsupported\":" + std::to_string(unsupported) + ",\"keysOnly\":" + (keys_only ? "true}" : "false}");
 }
 
 } // namespace
@@ -708,7 +715,7 @@ void add_routes(http::Router &router)
 		loop::work([id = req.id, headers = res.headers] {
 			std::string data, error;
 			auto outcome = with_keys("/root", false, false, error, [&](int, int, const std::string &existing) {
-				auto enabled = keys_only_available ? policy_enabled(policy_path) : std::optional<bool>{false};
+				auto enabled = policy_enabled(policy_path);
 				if (!enabled) {
 					error = "cannot inspect SSH authentication policy";
 					return Outcome::failed;
@@ -725,8 +732,6 @@ void add_routes(http::Router &router)
 	}, auth::Guard{{"admin"}}));
 
 	router.add("POST", "/api/vm/ssh/keys/only", auth::guarded([](http::Request &req, http::Response &res) {
-		if (!keys_only_available)
-			return res.json(403, R"({"code":-1,"msg":"SSH keys-only mode is unavailable on this device","data":null})");
 		KeysOnly input;
 		if (req.body.size() > 128 || glz::read_json(input, req.body) || !input.enabled)
 			return res.json(200, R"({"code":-1,"msg":"sshKeys.policyFailed","data":null})");
@@ -757,7 +762,7 @@ void add_routes(http::Router &router)
 				log::info("SSH key removal denied: user=\"{}\" remote=\"{}\"", username, remote);
 				return answer(id, headers, -3, "auth.invalidCurrentPassword");
 			}
-			auto outcome = remove_key("/root", input.fingerprint, error, keys_only_available ? policy_path : std::string{});
+			auto outcome = remove_key("/root", input.fingerprint, error, policy_path);
 			if (outcome == Outcome::last_key) return answer(id, headers, -4, "sshKeys.lastKey");
 			if (outcome != Outcome::ok) {
 				if (outcome == Outcome::failed) log::error("SSH key removal failed: {}", error);

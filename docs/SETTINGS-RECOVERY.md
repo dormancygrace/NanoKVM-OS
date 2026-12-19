@@ -50,7 +50,7 @@ missing packages from Software. Sessions are invalidated on restore/reset.
 
 ## Recover SSH login in keys-only mode
 
-On SG2002 models, in **Settings → System → Security**, open **View keys** and turn off **SSH keys
+In **Settings → System → Security**, open **View keys** and turn off **SSH keys
 only** to restore the regular SSH authentication policy. This requires recent
 administrator authentication. When access to the web interface is unavailable,
 remove `/etc/kvm/ssh-keys-only.conf` from the device filesystem using a local

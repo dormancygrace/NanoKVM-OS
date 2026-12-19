@@ -9,9 +9,8 @@
 # - single files under /etc (the host name, time zone, SSH host keys,
 #   machine-id) are copied from there at boot and back at shutdown: a bind
 #   would fail the rename that replaces them.
-# - the SSH server configuration and the manual DNS servers the server keeps
-#   in /boot are imported into /etc, as the SG2002's S02config does (its
-#   other step, the capture sensor configuration, is the SG2002's).
+# - the manual DNS servers are imported from /boot, as on the SG2002.
+#   nkos-ssh-state handles SSH keys and the sshd configuration.
 # When the state cannot be used the device starts with the image's settings.
 # Removing /media/stock/nkos/state (from the stock system: /nkos/state)
 # starts over from the image's settings.
@@ -65,12 +64,11 @@ start() {
             merge "/$d" "$state/$d" &&
             mount --bind "$state/$d" "/$d" || rc=1
     done
-    import /boot/sshd_config /etc/ssh/sshd_config 600 || rc=1
     import /boot/resolv.conf /etc/resolv.conf 644 || rc=1
     eend $rc "some settings could not be restored"
 }
 
-# S02config's copy_config: replace $2 by $1 when $1 exists.
+# Import the manual resolver configuration from the boot volume.
 import() {
     [ -f "$1" ] || return 0
     cat "$1" > "$2.nkos" && chmod "$3" "$2.nkos" && mv -f "$2.nkos" "$2" ||

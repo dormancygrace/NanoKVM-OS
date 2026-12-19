@@ -603,18 +603,27 @@ static int encode(const uint8_t *frame, int width, int height, int quality, kvmv
 	return result;
 }
 
+/*
+ * A stream picture publishes its size: mjpeg_* as the MJPEG stream's,
+ * stream_* as the size viewers get (RustDesk, diagnostics). A screenshot
+ * of another size leaves them alone.
+ */
 static int read_jpeg(uint16_t width, uint16_t height, uint16_t quality, kvmv_video_sink sink,
-		     uintptr_t context)
+		     uintptr_t context, bool stream)
 {
-	static int published_width = -1, published_height = -1;
+	static int published[4] = { -1, -1, -1, -1 };
 	int index, w, h, result;
 
 	pthread_mutex_lock(&lock);
 	result = frame(&index);
 	if (result == 0) {
 		output_size(width, height, &w, &h);
-		publish("/run/nanokvm/mjpeg_width", w, &published_width);
-		publish("/run/nanokvm/mjpeg_height", h, &published_height);
+		if (stream) {
+			publish("/run/nanokvm/mjpeg_width", w, &published[0]);
+			publish("/run/nanokvm/mjpeg_height", h, &published[1]);
+			publish("/run/nanokvm/stream_width", w, &published[2]);
+			publish("/run/nanokvm/stream_height", h, &published[3]);
+		}
 		if (quality < 10)
 			quality = 10;
 		if (quality > 100)
@@ -629,13 +638,13 @@ static int read_jpeg(uint16_t width, uint16_t height, uint16_t quality, kvmv_vid
 int kvmv_read_mjpeg_sink(uint16_t width, uint16_t height, uint16_t quality,
 			 kvmv_video_sink sink, uintptr_t context)
 {
-	return read_jpeg(width, height, quality, sink, context);
+	return read_jpeg(width, height, quality, sink, context, true);
 }
 
 int kvmv_read_screenshot_sink(uint16_t width, uint16_t height, uint16_t quality,
 			      kvmv_video_sink sink, uintptr_t context)
 {
-	return read_jpeg(width, height, quality, sink, context);
+	return read_jpeg(width, height, quality, sink, context, false);
 }
 
 /* No change map: a bare JPEG of the whole picture, as kvm_vision.h allows. */
@@ -644,7 +653,7 @@ int kvmv_read_mjpeg_tiles_sink(uint16_t width, uint16_t height, uint16_t quality
 {
 	(void)key;
 	(void)max_tiles;
-	return read_jpeg(width, height, quality, sink, context);
+	return read_jpeg(width, height, quality, sink, context, true);
 }
 
 int kvmv_read_video_sink_v3(uint16_t width, uint16_t height, uint8_t codec, uint8_t h264_profile,

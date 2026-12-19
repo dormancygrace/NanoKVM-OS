@@ -3,11 +3,7 @@
 set -euo pipefail
 work=$(realpath -m "${1:?provide a work directory}")
 mkdir -p "$work"/{compiler,backend,downloads}
-# A commit of nanokvm-llvm main. Upstream dependency watch proposes each new
-# one as a PR (.github/upstream-watch.json, mode llvm-pin): backend and the
-# archive's sha256 below. Profile A was trained with 5cf5ebd2; code without
-# intrinsics builds to the same machine code (soc/sg2002/llvm/README.md,
-# "Kernel profile A").
+# Upstream watch updates this commit, the backend archive digest and release together.
 backend=900d81528467335eb79c4ce99ae743d0273d1702
 get() {
     local path=$work/$1
@@ -22,14 +18,19 @@ get() {
 get "backend-$backend.tar.gz" "https://codeload.github.com/dormancygrace/nanokvm-llvm/tar.gz/$backend" \
     3de4ea6a287bfbc423a7bb40063878caec4e4c0450e714d393c2148d5d787913
 tar -xzf "$work/backend-$backend.tar.gz" --strip-components=1 -C "$work/backend"
+# Fail before downloading the SDK if a manual pin missed the matching release.
+D=$(cd "$(dirname "$0")" && pwd)
+python3 "$D/llvm_release.py" "$work/backend/build/fetch" | diff -u "$D/release" -
+source "$D/release"
 bash "$work/backend/build/fetch" "$work/compiler"
-src=llvm-project-23.1.7.src.tar.xz
+sdk=$work/compiler/LLVM-$LLVM_VERSION-Linux-X64
+src=llvm-project-$LLVM_VERSION.src.tar.xz
 ln -sf "$work/compiler/$src" "$work/downloads/$src"
 (
     if [[ ${NANOKVM_C906_CACHE_HIT:-false} == true ]]; then
-        ln -sfn "$work/compiler/LLVM-23.1.7-Linux-X64/lib" "$work/c906/sdk-lib"
+        ln -sfn "$sdk/lib" "$work/c906/sdk-lib"
     else
-        bash "$work/backend/build/build" "$work/compiler/LLVM-23.1.7-Linux-X64" "$work/compiler/$src" "$work/c906"
+        bash "$work/backend/build/build" "$sdk" "$work/compiler/$src" "$work/c906"
     fi
     bash "$work/backend/build/check" "$work/c906/tool"
 ) 2>&1 | tee "$work/compiler.log"

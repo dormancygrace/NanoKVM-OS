@@ -9,7 +9,8 @@ payload builder. For a fresh directory, set WORK and run the following.
 ```bash
 export WORK=/absolute/path/to/new-work
 bash soc/sg2002/llvm/fetch "$WORK"
-export LLVM_ROOT="$WORK/compiler/LLVM-23.1.7-Linux-X64"
+source soc/sg2002/llvm/release
+export LLVM_ROOT="$WORK/compiler/LLVM-$LLVM_VERSION-Linux-X64"
 export C906_ROOT="$WORK/c906/tool"
 export NK_DOWNLOADS="$WORK/downloads" NK_GIT_DOWNLOADS="$WORK/downloads"
 export NK_OUT="$WORK/os"
@@ -30,23 +31,32 @@ support, QEMU user emulation (thead-c906), depmod, patchelf, unzip, the host
 libuuid shared library and the Alpine packaging prerequisites. Enable the same
 user namespace and binfmt support used by the platform image builder.
 
-The two archives in the LLVM release must match. Build the C906 tools from
-[nanokvm-llvm](https://github.com/dormancygrace/nanokvm-llvm/tree/c787703bb37275124e999f5f390953c7d3cc9c1e)
-at that revision. In the example, `LLVM_REPO` names that checkout and
+The [release file](release) pins the LLVM version and both archive digests.
+Upstream watch reads the selected backend's `build/fetch` as data, verifies
+both digests against the LLVM release and proposes the matching pins together.
+If verification fails, it opens a review request without changing the pins.
+The build compares the release file with the verified backend before fetching
+the SDK, including on a compiler cache hit.
+
+For a manual bootstrap, use the `backend` commit in [fetch](fetch) from
+[nanokvm-llvm](https://github.com/dormancygrace/nanokvm-llvm).
+In the example, `LLVM_REPO` names that checkout and
 `WORK` is an absolute scratch directory outside the source tree. Use paths
 without spaces. Start from the NanoKVM OS repository.
 
 ```bash
 export NK_DOWNLOADS="$WORK/cache/downloads"
 export NK_GIT_DOWNLOADS="$WORK/downloads"
-export LLVM_ROOT="$WORK/compiler/LLVM-23.1.7-Linux-X64"
+source soc/sg2002/llvm/release
+export LLVM_ROOT="$WORK/compiler/LLVM-$LLVM_VERSION-Linux-X64"
 export C906_ROOT="$WORK/c906/tool"
 export NK_OUT="$WORK/llvm-image"
 
+python3 soc/sg2002/llvm/llvm_release.py "$LLVM_REPO/build/fetch" | diff -u soc/sg2002/llvm/release - || exit 1
 bash "$LLVM_REPO/build/fetch" "$WORK/compiler"
 mkdir -p "$NK_DOWNLOADS"
-cp -n "$WORK/compiler/llvm-project-23.1.7.src.tar.xz" "$NK_DOWNLOADS/"
-bash "$LLVM_REPO/build/build" "$LLVM_ROOT" "$NK_DOWNLOADS/llvm-project-23.1.7.src.tar.xz" "$WORK/c906"
+cp -n "$WORK/compiler/llvm-project-$LLVM_VERSION.src.tar.xz" "$NK_DOWNLOADS/"
+bash "$LLVM_REPO/build/build" "$LLVM_ROOT" "$NK_DOWNLOADS/llvm-project-$LLVM_VERSION.src.tar.xz" "$WORK/c906"
 bash "$LLVM_REPO/build/check" "$C906_ROOT"
 bash platform/build.sh -o "$WORK" fetch
 ```
@@ -55,7 +65,7 @@ Populate the archive cache before building. The existing platform download
 cache can be used directly. Required paths under `NK_DOWNLOADS` are
 
 ```text
-llvm-project-23.1.7.src.tar.xz
+llvm-project-$LLVM_VERSION.src.tar.xz
 buildroot-2026.11.tar.xz
 busybox-1.38.0.tar.bz2
 musl-1.2.6.tar.gz
@@ -84,13 +94,13 @@ NANOKVM_KERNEL_PROFILE=debug bash soc/sg2002/llvm/build
 
 ## Kernel profile A
 
-The release builder uses Clang 23.1.7 at `-O2`, ThinLTO with LLD at
+The release builder uses the pinned Clang at `-O2`, ThinLTO with LLD at
 `--lto-O2` and the checked-in IR profile for Linux 7.3.9 r1. The Clang
 configuration (`soc/sg2002/kernel/config`) also disables `COMPAT_BRK`. Function
 alignment is left to the compiler.
 
-A was collected with nanokvm-llvm `5cf5ebd2`. The compiler pin
-`c787703b` adds the packed XTheadVector changes of PRs 44–50 and the C and
+A was collected with nanokvm-llvm `5cf5ebd2`. The earlier compiler pin
+`c787703b` added the packed XTheadVector changes of PRs 44–50 and the C and
 C++ intrinsics of PRs 52–63. The release compiles with `-fno-vectorize`, so
 the packed changes reach only loops that request vectorization themselves.
 The same sources built with `05f10eab` and `c787703b` give the same

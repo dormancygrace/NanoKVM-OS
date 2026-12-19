@@ -10,9 +10,11 @@
   "evidence": {
     "commit": "900d81528467335eb79c4ce99ae743d0273d1702",
     "archive": "https://codeload.github.com/dormancygrace/nanokvm-llvm/tar.gz/900d81528467335eb79c4ce99ae743d0273d1702",
-    "sha256": "3de4ea6a287bfbc423a7bb40063878caec4e4c0450e714d393c2148d5d787913"
+    "sha256": "3de4ea6a287bfbc423a7bb40063878caec4e4c0450e714d393c2148d5d787913",
+    "llvm_version": "23.1.8"
   },
   "pin_files_updated": [
-    "soc/sg2002/llvm/fetch"
+    "soc/sg2002/llvm/fetch",
+    "soc/sg2002/llvm/release"
   ]
 }

@@ -7,10 +7,14 @@ import importlib.util
 import json
 from pathlib import Path
 import re
+import sys
 import urllib.parse
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'soc/sg2002/llvm'))
+from llvm_release import release_pins
+
 spec = importlib.util.spec_from_file_location('kernel_proposals', ROOT / 'scripts/propose-kernel-update.py')
 publisher = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(publisher)
@@ -217,8 +221,7 @@ LLVM_FETCH = 'soc/sg2002/llvm/fetch'
 
 
 def llvm_changes(source, result, root=ROOT):
-    """The compiler's pin in soc/sg2002/llvm/fetch: backend=<commit> and the sha256 of its GitHub archive, verified
-    by downloading it. The script is read as text, never run."""
+    """Pin the C906 backend and its matching LLVM release in a single proposal."""
     text = (root / LLVM_FETCH).read_text()
     commit = git_target(source, result)
     if not re.fullmatch(r'[0-9a-f]{40}', commit):
@@ -233,7 +236,21 @@ def llvm_changes(source, result, root=ROOT):
     checksum = archive_hash(url)
     text = get.sub(lambda m: m[1] + checksum, text)
     text = re.sub(r'^backend=[0-9a-f]{40}$', 'backend=' + commit, text, flags=re.MULTILINE)
-    return {LLVM_FETCH: text}, dict(commit=commit, archive=url, sha256=checksum)
+    fetch = upstream.request(f"https://raw.githubusercontent.com/{source['repo']}/{commit}/build/fetch")
+    version, archives, lock = release_pins(fetch)
+    tag = 'llvmorg-' + version
+    release = upstream.github('repos/llvm/llvm-project/releases/tags/' + tag)
+    if release['tag_name'] != tag or release['draft'] or release['prerelease']:
+        raise ValueError('Expected a stable LLVM release for ' + tag)
+    assets = {asset['name']: asset.get('digest') for asset in release['assets']}
+    for archive, digest in archives.items():
+        if assets.get(archive) != 'sha256:' + digest:
+            raise ValueError('Missing or mismatched LLVM release digest for ' + archive)
+    files = {LLVM_FETCH: text}
+    release_path = 'soc/sg2002/llvm/release'
+    if (root / release_path).read_text() != lock:
+        files[release_path] = lock
+    return files, dict(commit=commit, archive=url, sha256=checksum, llvm_version=version)
 
 
 def pin_changes(source, result, root=ROOT):

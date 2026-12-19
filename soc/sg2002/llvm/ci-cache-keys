@@ -13,7 +13,7 @@ key() {
     digest=$({ printf '%s\n' "$host"; git ls-files -s -- "$@"; } | sha256sum)
     printf '%s=llvm-%s-v1-%s\n' "$name" "$name" "${digest%% *}"
 }
-common=(.github/actions/llvm-fetch soc/sg2002/llvm/ci-cache-keys soc/sg2002/llvm/fetch)
+common=(.github/actions/llvm-fetch soc/sg2002/llvm/{ci-cache-keys,fetch,llvm_release.py,release})
 case "$1" in
     compiler)
         key compiler "${common[@]}" ;;

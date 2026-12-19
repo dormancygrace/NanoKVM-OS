@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import {
   activateFirewall,
+  getActiveFirewallRules,
   getFirewall,
   stageFirewall,
   type FilterRule,
@@ -29,6 +30,9 @@ export const Firewall = () => {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [edit, setEdit] = useState<{ index: number; rule: FilterRule }>();
+  const [activeOpen, setActiveOpen] = useState(false);
+  const [activeRules, setActiveRules] = useState<string | null>();
+  const [activeLoading, setActiveLoading] = useState(false);
   const label = (key: string) => t('firewall.' + key);
 
   const load = useCallback(async () => {
@@ -94,6 +98,20 @@ export const Firewall = () => {
     }
   }
 
+  async function showActiveRules() {
+    setActiveOpen(true);
+    setActiveRules(undefined);
+    setActiveLoading(true);
+    try {
+      const rsp = await getActiveFirewallRules();
+      if (rsp.code === 0) setActiveRules(rsp.data.rules);
+    } catch (cause) {
+      showRequestError(cause, 'firewall.activeFailed');
+    } finally {
+      setActiveLoading(false);
+    }
+  }
+
   function move(index: number, step: number) {
     if (!config) return;
     const rules = [...config.rules];
@@ -120,7 +138,15 @@ export const Firewall = () => {
 
   return (
     <>
-      <SettingsSection title={label('filterRules')} description={label('description')}>
+      <SettingsSection
+        title={label('filterRules')}
+        description={label('description')}
+        actions={
+          <Button disabled={activeLoading} onClick={() => void showActiveRules()}>
+            {label('activeRules')}
+          </Button>
+        }
+      >
         <div className="space-y-4">
           {loading && <Skeleton active />}
           {(error || (!loading && !config)) && (
@@ -257,6 +283,28 @@ export const Firewall = () => {
           )}
         </div>
       </SettingsSection>
+      <Modal
+        title={label('activeRules')}
+        open={activeOpen}
+        width={760}
+        loading={activeLoading}
+        onCancel={() => setActiveOpen(false)}
+        footer={
+          <Button disabled={activeLoading} onClick={() => void showActiveRules()}>
+            {label('reload')}
+          </Button>
+        }
+      >
+        {activeRules === undefined ? (
+          <Alert type="error" showIcon title={label('activeFailed')} />
+        ) : activeRules === null ? (
+          <p>{label('activeEmpty')}</p>
+        ) : (
+          <pre className="max-h-[50dvh] overflow-auto font-mono text-xs leading-relaxed">
+            {activeRules}
+          </pre>
+        )}
+      </Modal>
       {edit && config && (
         <Modal
           title={label('rule')}

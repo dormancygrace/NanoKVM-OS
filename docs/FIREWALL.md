@@ -35,5 +35,7 @@ even if the browser reuses its connection. Failure to confirm or a restart
 before confirmation restores the previous filter. If a confirmed filter later
 blocks access, use the [boot partition bypass](SETTINGS-RECOVERY.md#recover-access-when-a-firewall-rule-blocks-management).
 
+Open **Active rules** to read the filter and packet counters currently loaded in the kernel.
+
 NanoKVM replaces only `table inet nkos_fw` in one transaction. Other nftables
 tables can still enforce their own policy.

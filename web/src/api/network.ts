@@ -441,6 +441,10 @@ export function getFirewall() {
   );
 }
 
+export function getActiveFirewallRules() {
+  return http.get<{ rules: string | null }>('/api/network/firewall/active');
+}
+
 export function stageFirewall(config: FirewallConfig) {
   return http.post<{ trial: NetworkTrial }>('/api/network/firewall', config);
 }

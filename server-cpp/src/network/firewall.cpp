@@ -161,6 +161,23 @@ void start_firewall()
 
 void add_firewall_routes(http::Router &router)
 {
+	router.add("GET", "/api/network/firewall/active", auth::guarded([](http::Request &req, http::Response &out) {
+		http::defer(req, out, [](http::Response &res) {
+			constexpr auto timeout = std::chrono::seconds(2);
+			auto rules = process::run({"/usr/sbin/nft", "-n", "list", "table", "inet", "nkos_fw"}, {.timeout = timeout});
+			if (rules.ok() && rules.output.size() <= max_config)
+				return reply(res, 0, "", "{\"rules\":" + quote(rules.output) + "}");
+
+			// Distinguish an unloaded filter from nftables failing to answer.
+			if (!rules.ok() && !rules.timed_out) {
+				auto tables = process::run({"/usr/sbin/nft", "-n", "list", "tables", "inet"}, {.timeout = timeout});
+				if (tables.ok() && ("\n" + tables.output + "\n").find("\ntable inet nkos_fw\n") == std::string::npos)
+					return reply(res, 0, "", R"({"rules":null})");
+			}
+			reply(res, -1, "Cannot read active firewall rules.");
+		});
+	}, auth::Guard{{"admin"}}));
+
 	router.add("GET", "/api/network/firewall", auth::guarded([](http::Request &req, http::Response &out) {
 		http::defer(req, out, [peer = req.peer](http::Response &res) {
 			Error err;

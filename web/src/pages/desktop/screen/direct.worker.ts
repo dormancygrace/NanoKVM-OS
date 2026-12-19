@@ -4,12 +4,16 @@ import { ConnectRecovery, RECOVERY_RECONNECT_DELAY } from '@/lib/connect-recover
 import { DIRECT_H264_CODEC, DIRECT_H265_CODEC } from '@/lib/encoder.ts';
 
 import { DirectMetrics } from './direct-metrics.ts';
+import { DirectOutput } from './direct-output';
 import { DirectPlayout } from './direct-playout.ts';
+import type { TargetSize } from './display-size';
+import type { Settings, Status } from './render-policy';
 import { probeTimeout } from './stall-check.ts';
 import { fullVisibleRect, h265PictureSize } from './visible-rect.ts';
 
-let canvas: OffscreenCanvas | null = null;
-let ctx: OffscreenCanvasRenderingContext2D | null = null;
+let rendererStatus: Status = { backend: 'canvas' };
+
+let output: DirectOutput | undefined;
 let rendering: boolean = false;
 let flushScheduled: boolean = false;
 let decoder: VideoDecoder | null = null;
@@ -73,7 +77,9 @@ const frameQueue = new Queue<VideoFrame>();
 const frameChannel = new MessageChannel();
 
 type WorkerMessage = {
-  type: 'video' | 'stop' | 'screenshot' | 'record' | 'keyframe' | 'check';
+  settings?: Settings;
+  display?: TargetSize;
+  type: 'resize' | 'renderer' | 'video' | 'stop' | 'screenshot' | 'record' | 'keyframe' | 'check';
   record?: boolean;
   requestId?: number;
   codec?: 'h264' | 'h265';
@@ -106,7 +112,7 @@ self.onmessage = (event: MessageEvent<WorkerMessage>) => {
       }
 
       codec = requestedCodec;
-      canvas = offscreenCanvas;
+
       reportedFrameWidth = 0;
       reportedFrameHeight = 0;
       renderMode = event.data.renderMode ?? 'paced';
@@ -129,10 +135,16 @@ self.onmessage = (event: MessageEvent<WorkerMessage>) => {
           : 'prefer-hardware';
       allowHardwareFallback = !explicitPreference && codec === 'h264';
       flowControl = event.data.flowControl !== false;
-      ctx = canvas!.getContext('2d', {
-        alpha: false,
-        desynchronized: true
-      }) as OffscreenCanvasRenderingContext2D;
+      output = new DirectOutput(
+        offscreenCanvas,
+        event.data.settings ?? { backend: 'auto', high: false },
+        event.data.display ?? { width: 0, height: 0 },
+        (status) => {
+          rendererStatus = status;
+          self.postMessage({ type: 'renderer', status });
+        },
+        requestKeyframe
+      );
       streamUrl = url;
       stopped = false;
       if (renderMode !== 'immediate' || metrics) startAnimation();
@@ -141,6 +153,8 @@ self.onmessage = (event: MessageEvent<WorkerMessage>) => {
           self.postMessage({
             type: 'direct-stats',
             stats: metrics!.snapshot({
+              renderer: rendererStatus.backend,
+              rendererFallback: rendererStatus.reason ?? '',
               renderMode,
               decoderPreference,
               playoutDelayMs: playout.delayMs,
@@ -155,7 +169,15 @@ self.onmessage = (event: MessageEvent<WorkerMessage>) => {
       connect();
       break;
     }
+    case 'renderer':
+      if (event.data.settings) output?.configure(event.data.settings);
+      break;
+    case 'resize':
+      if (event.data.display) output?.resize(event.data.display);
+      break;
     case 'stop':
+      output?.dispose();
+      output = undefined;
       stopped = true;
       clearReconnectTimer();
       disconnect();
@@ -184,12 +206,12 @@ self.onmessage = (event: MessageEvent<WorkerMessage>) => {
 
 async function captureScreenshot(requestId?: number) {
   if (!requestId) return;
-  if (!canvas || !ctx || paintSerial === 0) {
+  if (!output || paintSerial === 0) {
     self.postMessage({ type: 'screenshot-result', requestId, code: 'no-frame' });
     return;
   }
   try {
-    const blob = await canvas.convertToBlob({ type: 'image/png' });
+    const blob = await output.capture();
     self.postMessage({ type: 'screenshot-result', requestId, blob });
   } catch {
     self.postMessage({ type: 'screenshot-result', requestId, code: 'encode-failed' });
@@ -626,18 +648,17 @@ function withFullVisibleRect(frame: VideoFrame): VideoFrame {
 }
 
 function renderFrame(decoded: VideoFrame) {
-  if (!canvas || !ctx) {
+  if (!output) {
     decoded.close();
     return;
   }
 
   const frame = withFullVisibleRect(decoded);
   try {
-    if (canvas.width !== frame.displayWidth || canvas.height !== frame.displayHeight) {
-      canvas.width = frame.displayWidth;
-      canvas.height = frame.displayHeight;
+    if (!output.paint(frame)) {
+      metrics?.count('renderDropped');
+      return;
     }
-    ctx.drawImage(frame, 0, 0, canvas.width, canvas.height);
     paintSerial++;
     paintedTimestamp = frame.timestamp;
     metrics?.paint(frame.timestamp);

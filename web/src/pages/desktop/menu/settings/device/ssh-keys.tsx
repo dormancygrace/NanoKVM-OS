@@ -6,6 +6,8 @@ import { importSSHKeys } from '@/api/vm.ts';
 import { showRequestError } from '@/lib/show-request-error.ts';
 import { SettingRow } from '@/components/ui/settings.tsx';
 
+import { SshKeyList } from './ssh-key-list.tsx';
+
 const maxBytes = 32 * 1024;
 const validInput = (text: string) =>
   new TextEncoder().encode(text).length <= maxBytes &&
@@ -85,7 +87,10 @@ export const SshKeys = () => {
   return (
     <>
       <SettingRow label={t('sshKeys.title')} description={t('sshKeys.description')}>
-        <Button onClick={() => setOpen(true)}>{t('sshKeys.import')}</Button>
+        <div className="flex flex-wrap justify-end gap-2">
+          <SshKeyList />
+          <Button onClick={() => setOpen(true)}>{t('sshKeys.import')}</Button>
+        </div>
       </SettingRow>
       <Modal
         title={t('sshKeys.title')}

@@ -17,6 +17,7 @@
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
+#include <map>
 #include <memory>
 #include <set>
 #include <sys/file.h>
@@ -367,11 +368,11 @@ std::string fingerprint(const PublicKey &key)
 	return "SHA256:" + b64;
 }
 
-Outcome import_keys(const std::string &home, std::string_view input, Result &result, std::string &error)
+namespace {
+
+template <typename Operation>
+Outcome with_keys(const std::string &home, bool create, bool write, std::string &error, Operation operation)
 {
-	result = Result{};
-	std::vector<Entry> entries;
-	if (!parse_input(input, entries)) return Outcome::invalid;
 	// Directory descriptors without following links: no symlink leads the write elsewhere.
 	int h = ::open(home.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
 	if (h < 0) {
@@ -382,18 +383,19 @@ Outcome import_keys(const std::string &home, std::string_view input, Result &res
 		int fd;
 		~Close() { ::close(fd); }
 	} close_h{h};
-	if (::mkdirat(h, ".ssh", 0700) != 0 && errno != EEXIST) {
+	if (create && ::mkdirat(h, ".ssh", 0700) != 0 && errno != EEXIST) {
 		error = err_text("mkdir .ssh");
 		return Outcome::failed;
 	}
 	int d = ::openat(h, ".ssh", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
 	if (d < 0) {
+		if (!create && errno == ENOENT) return operation(h, -1, "");
 		error = err_text("open .ssh");
 		return Outcome::failed;
 	}
 	Close close_d{d};
-	// Imports wait for each other, across threads and processes, without a lock file.
-	if (::flock(d, LOCK_EX) != 0) {
+	// Serialize import, list and removal across threads and processes.
+	if (::flock(d, write ? LOCK_EX : LOCK_SH) != 0) {
 		error = err_text("lock .ssh");
 		return Outcome::failed;
 	}
@@ -429,38 +431,18 @@ Outcome import_keys(const std::string &home, std::string_view input, Result &res
 		error = err_text("open authorized_keys");
 		return Outcome::failed;
 	}
-	std::set<std::string> seen;
-	for (size_t pos = 0;;) {
-		size_t nl = existing.find('\n', pos);
-		auto p = parse_authorized_line(std::string_view(existing).substr(pos, nl == std::string::npos ? std::string::npos : nl - pos));
-		if (p) seen.insert(p->key.wire);
-		if (nl == std::string::npos) break;
-		pos = nl + 1;
-	}
-	std::string added;
-	for (const auto &item : entries) {
-		if (seen.count(item.key.wire)) {
-			result.skipped++;
-			continue;
-		}
-		seen.insert(item.key.wire);
-		result.added++;
-		result.fingerprints.push_back(fingerprint(item.key));
-		added += item.line + "\n";
-	}
-	if (result.added == 0) return Outcome::ok;
-	std::string payload = existing;
-	if (!payload.empty() && payload.back() != '\n') payload += '\n';
-	payload += added;
+	return operation(h, d, existing);
+}
+
+Outcome replace_keys(int h, int d, const std::string &payload, std::string &error)
+{
 	if (payload.size() > max_file) {
-		result = Result{};
 		error = "authorized_keys is too large";
 		return Outcome::failed;
 	}
 	std::string name = ".authorized_keys-" + random_text();
 	int tmp = ::openat(d, name.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
 	if (tmp < 0) {
-		result = Result{};
 		error = err_text("create");
 		return Outcome::failed;
 	}
@@ -481,11 +463,99 @@ Outcome import_keys(const std::string &home, std::string_view input, Result &res
 	ok = ok && ::fchmod(d, 0700) == 0 && ::renameat(d, name.c_str(), d, "authorized_keys") == 0 && ::fsync(d) == 0 &&
 	     ::fsync(h) == 0;
 	if (!ok) {
-		result = Result{};
 		error = err_text("write authorized_keys");
 		return Outcome::failed;
 	}
 	return Outcome::ok;
+}
+
+std::string list_keys(const std::string &existing)
+{
+	std::map<std::string, Parsed> keys;
+	std::string_view remaining(existing);
+	int unsupported = 0;
+	while (!remaining.empty()) {
+		auto end = remaining.find('\n');
+		auto line = remaining.substr(0, end);
+		if (auto parsed = parse_authorized_line(line)) {
+			auto id = fingerprint(parsed->key);
+			keys.try_emplace(std::move(id), std::move(*parsed));
+		} else {
+			line = trim_space_tab(line);
+			if (!line.empty() && line != "\r" && !line.starts_with('#')) ++unsupported;
+		}
+		if (end == std::string_view::npos) break;
+		remaining.remove_prefix(end + 1);
+	}
+
+	std::string out = "{\"keys\":[";
+	bool first = true;
+	for (const auto &[id, entry] : keys) {
+		if (!first) out += ',';
+		first = false;
+		out += "{\"fingerprint\":" + gojson::quote(id) + ",\"type\":" + gojson::quote(entry.key.type) +
+		       ",\"comment\":" + gojson::quote(entry.comment) + "}";
+	}
+	return out + "],\"unsupported\":" + std::to_string(unsupported) + "}";
+}
+
+} // namespace
+
+Outcome remove_key(const std::string &home, std::string_view id, std::string &error)
+{
+	if (!id.starts_with("SHA256:") || id.size() != 50 ||
+	    id.substr(7).find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/") !=
+	        std::string_view::npos)
+		return Outcome::invalid;
+	return with_keys(home, false, true, error, [&](int h, int d, const std::string &existing) {
+		std::string payload;
+		std::string_view remaining(existing);
+		while (!remaining.empty()) {
+			auto nl = remaining.find('\n');
+			auto line = remaining.substr(0, nl);
+			auto parsed = parse_authorized_line(line);
+			size_t size = nl == std::string_view::npos ? remaining.size() : nl + 1;
+			if (!parsed || fingerprint(parsed->key) != id) payload += remaining.substr(0, size);
+			remaining.remove_prefix(size);
+		}
+		if (payload.size() == existing.size()) return Outcome::ok;
+		return replace_keys(h, d, payload, error);
+	});
+}
+
+Outcome import_keys(const std::string &home, std::string_view input, Result &result, std::string &error)
+{
+	result = Result{};
+	std::vector<Entry> entries;
+	if (!parse_input(input, entries)) return Outcome::invalid;
+	auto outcome = with_keys(home, true, true, error, [&](int h, int d, const std::string &existing) {
+		std::set<std::string> seen;
+		for (size_t pos = 0;;) {
+			size_t nl = existing.find('\n', pos);
+			auto p = parse_authorized_line(std::string_view(existing).substr(pos, nl == std::string::npos ? std::string::npos : nl - pos));
+			if (p) seen.insert(p->key.wire);
+			if (nl == std::string::npos) break;
+			pos = nl + 1;
+		}
+		std::string added;
+		for (const auto &item : entries) {
+			if (seen.count(item.key.wire)) {
+				result.skipped++;
+				continue;
+			}
+			seen.insert(item.key.wire);
+			result.added++;
+			result.fingerprints.push_back(fingerprint(item.key));
+			added += item.line + "\n";
+		}
+		if (result.added == 0) return Outcome::ok;
+		std::string payload = existing;
+		if (!payload.empty() && payload.back() != '\n') payload += '\n';
+		payload += added;
+		return replace_keys(h, d, payload, error);
+	});
+	if (outcome != Outcome::ok) result = Result{};
+	return outcome;
 }
 
 std::string result_json(const Result &result)
@@ -497,6 +567,8 @@ std::string result_json(const Result &result)
 }
 
 namespace {
+
+struct Removal { std::string fingerprint, password; };
 
 void answer(std::uint64_t id, const std::vector<std::pair<std::string, std::string>> &headers, int code, std::string_view msg,
             const std::string &data = "")
@@ -512,6 +584,45 @@ void answer(std::uint64_t id, const std::vector<std::pair<std::string, std::stri
 
 void add_routes(http::Router &router)
 {
+	router.add("GET", "/api/vm/ssh/keys", auth::guarded([](http::Request &req, http::Response &res) {
+		res.pending = true;
+		loop::work([id = req.id, headers = res.headers] {
+			std::string data, error;
+			auto outcome = with_keys("/root", false, false, error, [&](int, int, const std::string &existing) {
+				data = list_keys(existing);
+				return Outcome::ok;
+			});
+			if (outcome != Outcome::ok) {
+				log::error("SSH key list failed: {}", error);
+				return answer(id, headers, -2, "sshKeys.listFailed");
+			}
+			answer(id, headers, 0, "success", data);
+		});
+	}, auth::Guard{{"admin"}}));
+
+	router.add("POST", "/api/vm/ssh/keys/remove", auth::guarded([](http::Request &req, http::Response &res) {
+		Removal input;
+		if (req.body.size() > 4096 || glz::read_json(input, req.body))
+			return res.json(200, R"({"code":-1,"msg":"sshKeys.removeFailed","data":null})");
+		res.pending = true;
+		loop::work([id = req.id, headers = res.headers, username = req.auth->username, remote = req.peer,
+		            input = std::move(input)] {
+			std::string error;
+			auto user = auth::store().authenticate(username, input.password, error);
+			if (!error.empty() || !user || user->role != "admin") {
+				log::info("SSH key removal denied: user=\"{}\" remote=\"{}\"", username, remote);
+				return answer(id, headers, -3, "auth.invalidCurrentPassword");
+			}
+			auto outcome = remove_key("/root", input.fingerprint, error);
+			if (outcome != Outcome::ok) {
+				if (outcome == Outcome::failed) log::error("SSH key removal failed: {}", error);
+				return answer(id, headers, -2, "sshKeys.removeFailed");
+			}
+			log::info("SSH key removed: user=\"{}\" remote=\"{}\" fingerprint={}", username, remote, input.fingerprint);
+			answer(id, headers, 0, "success");
+		});
+	}, auth::Guard{{"admin"}}));
+
 	router.add("POST", "/api/vm/ssh/keys/import", auth::guarded([](http::Request &req, http::Response &res) {
 		// {"keys": "...", "password": "..."}; JSON field names match without regard to case, as encoding/json does.
 		std::optional<std::string> keys, password;

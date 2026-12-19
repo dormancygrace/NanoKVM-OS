@@ -236,7 +236,7 @@ in and kept private:
   `kvm_vision.h` allows where there is no change map.
 - The capture buffers are mapped cacheable (kernel patch 0030), so the rows
   are read in place. A 2560x1440 frame takes about 78 ms, scaled to
-  1920x1080 about 114 ms.
+  1920x1080 about 71 ms: the scaler blends and resamples rows with NEON.
 - A source mode change, a lost signal or a capture queue that stops
   delivering frames for a second starts the capture again; a libjpeg error
   ends only that frame.

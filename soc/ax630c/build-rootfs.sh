@@ -69,9 +69,10 @@ printf '%s\n' https://dl-cdn.alpinelinux.org/alpine/v3.25/main \
     https://dl-cdn.alpinelinux.org/alpine/v3.25/community > "$r/etc/apk/repositories"
 # libssl3 to libcurl: the libraries NanoKVM-Server links against. iproute2
 # and ethtool for S30eth (busybox ip has no monitor); wpa_supplicant,
-# hostapd, iw and nftables for S30wifi.
+# hostapd, iw and nftables for S30wifi; avahi (with D-Bus) for mDNS.
 chroot "$r" /sbin/apk --no-cache add alpine-base chrony openssh-server \
-    libssl3 libcrypto3 zlib libcurl iproute2 ethtool wpa_supplicant hostapd iw nftables
+    libssl3 libcrypto3 zlib libcurl iproute2 ethtool wpa_supplicant hostapd iw nftables \
+    avahi avahi-openrc dbus dbus-openrc
 umount -l "$r/dev" "$r/proc"
 rm "$r/etc/resolv.conf"
 
@@ -113,6 +114,9 @@ ln -s /usr/libexec/nanokvm/legacy/S25wifimod "$r/etc/init.d/S25wifimod"
 ln -s /usr/libexec/nanokvm/legacy/S30wifi "$r/etc/init.d/S30wifi"
 install -D -m 0644 "$repo/soc/sg2002/rootfs/modprobe.d/nanokvm-wifi.conf" "$r/etc/modprobe.d/nanokvm-wifi.conf"
 install -m 0755 "$repo/firmware/alpine/compat/wpa-passphrase-compat" "$r/usr/libexec/nanokvm/wpa-passphrase-compat"
+# mDNS as on the SG2002: nanokvm-mdns starts avahi-daemon unless the server's
+# setting turned it off (/etc/kvm/mdns_disabled).
+install -m 0755 "$repo/firmware/alpine/openrc/nanokvm-mdns" "$r/etc/init.d/nanokvm-mdns"
 # /data: the stock system's, mounted by nkos-data.
 mkdir -p "$r/data"
 # Both markers make the server keep the USB settings in /etc/kvm/usb too.
@@ -121,7 +125,7 @@ mkdir -p "$r/etc/kvm/usb"
 touch "$r/etc/kvm/usb/.layout-v1"
 for s in devfs dmesg sysfs; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/sysinit/$s"; done
 for s in swclock hostname bootmisc sysctl seedrng syslog nanokvm-network; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/boot/$s"; done
-for s in chronyd sshd nkos-data nkos-boot-ok nkos-watchdog nkos-usb nkos-video nkos-server; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/default/$s"; done
+for s in chronyd sshd nanokvm-mdns nkos-data nkos-boot-ok nkos-watchdog nkos-usb nkos-video nkos-server; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/default/$s"; done
 for s in killprocs savecache mount-ro; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/shutdown/$s"; done
 for l in "$r"/etc/runlevels/*/*; do
     [ -e "$r/etc/init.d/${l##*/}" ] || { echo "rootfs: no service ${l##*/}" >&2; exit 1; }

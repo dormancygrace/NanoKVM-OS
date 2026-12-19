@@ -393,15 +393,85 @@ static void scale_row(const struct hscale *h, const uint8_t *in, uint8_t *out)
 	}
 }
 
-/* The capture scaled to width x height, one planar Y, Cb, Cr (4:2:2) row at a time. */
+/*
+ * The capture scaled to width x height, one planar Y, Cb, Cr (4:2:2) row at a
+ * time. Linear scaling alone reads two of every k samples when it shrinks by
+ * k, and fine detail (text, one-pixel lines) aliases. Shrinking by more than
+ * 2 on an axis therefore first averages blocks of kx x ky capture samples
+ * (kx and ky whole), and only the rest, at most 2, is linear: the source rows
+ * the linear part reads are then block averages, src_w x src_h of them.
+ */
 struct planes {
 	uint8_t *row[3][2];	/* split source rows, two for vertical blending */
 	uint8_t *blended;	/* at most a luma row */
-	uint8_t *mem;
+	uint16_t *sum;		/* column sums of ky capture rows, when kx or ky > 1 */
+	void *mem;
 	int src_row[2];
 	int width, height;
+	int kx, ky, src_w, src_h;
 	bool scaled;
 };
+
+/*
+ * The whole block factor for in -> out samples: 1 up to a shrink by 2, at
+ * most 128 so that ky rows of 8-bit samples add up in 16 bits.
+ */
+static int block_factor(int in_n, int out_n, int even)
+{
+	int k = in_n > 2 * out_n ? in_n / out_n : 1;
+
+	if (k > 128)
+		k = 128;
+	while (k > 1 && ((in_n / k) & ~(even - 1)) < out_n)
+		k--;
+	return k;
+}
+
+/*
+ * Source row `row` as kx x ky block averages of the capture: the ky capture
+ * rows are added column by column (YUYV bytes as they are), then kx columns
+ * of each sample make a block.
+ */
+static void reduce_row(struct planes *p, const uint8_t *frame, int row, uint8_t *y, uint8_t *cb,
+		       uint8_t *cr)
+{
+	int w = p->src_w, kx = p->kx, span = w * kx * 2;
+	uint32_t n = (uint32_t)kx * p->ky;
+	uint16_t *acc = p->sum;
+
+	memset(acc, 0, sizeof(*acc) * (size_t)span);
+	for (int r = row * p->ky; r < (row + 1) * p->ky; r++) {
+		const uint8_t *src = frame + (size_t)r * cap.width * 2;
+		int i = 0;
+
+		for (; i + 16 <= span; i += 16) {
+			uint8x16_t v = vld1q_u8(src + i);
+
+			vst1q_u16(acc + i, vaddw_u8(vld1q_u16(acc + i), vget_low_u8(v)));
+			vst1q_u16(acc + i + 8, vaddw_high_u8(vld1q_u16(acc + i + 8), v));
+		}
+		for (; i < span; i++)
+			acc[i] += src[i];
+	}
+	for (int x = 0; x < w; x++) {
+		uint32_t sum = 0;
+
+		for (int k = 0; k < kx; k++)
+			sum += acc[(x * kx + k) * 2];
+		y[x] = (uint8_t)((sum + n / 2) / n);
+	}
+	/* A chroma pair covers two luma samples: kx pairs make a block pair. */
+	for (int x = 0; x < w / 2; x++) {
+		uint32_t b = 0, r = 0;
+
+		for (int k = 0; k < kx; k++) {
+			b += acc[(x * kx + k) * 4 + 1];
+			r += acc[(x * kx + k) * 4 + 3];
+		}
+		cb[x] = (uint8_t)((b + n / 2) / n);
+		cr[x] = (uint8_t)((r + n / 2) / n);
+	}
+}
 
 /* Rows a and b blended with weights 256 - f and f (f > 0). */
 static void blend(const uint8_t *a, const uint8_t *b, uint32_t f, uint8_t *out, int n)
@@ -419,8 +489,11 @@ static void load_row(struct planes *p, const uint8_t *frame, int slot, int row)
 {
 	if (p->src_row[slot] == row)
 		return;
-	split_row(frame + (size_t)row * cap.width * 2, cap.width, p->row[0][slot], p->row[1][slot],
-		  p->row[2][slot]);
+	if (p->sum)
+		reduce_row(p, frame, row, p->row[0][slot], p->row[1][slot], p->row[2][slot]);
+	else
+		split_row(frame + (size_t)row * cap.width * 2, cap.width, p->row[0][slot],
+			  p->row[1][slot], p->row[2][slot]);
 	p->src_row[slot] = row;
 }
 
@@ -480,21 +553,28 @@ static void out_term(j_compress_ptr c)
 
 static int planes_init(struct planes *p, int width, int height)
 {
+	int kx = block_factor(cap.width, width, 2), ky = block_factor(cap.height, height, 1);
+	size_t sums = kx > 1 || ky > 1 ? sizeof(uint16_t) * (size_t)cap.width * 2 : 0;
+	uint8_t *rows;
+
 	*p = (struct planes){ .src_row = { -1, -1 }, .width = width, .height = height,
+			      .kx = kx, .ky = ky, .src_w = (cap.width / kx) & ~1, .src_h = cap.height / ky,
 			      .scaled = width != cap.width || height != cap.height };
-	/* Rows: 2 x 3 split, one blended. */
-	p->mem = malloc((size_t)cap.width * 2 * 2 + (size_t)cap.width);
+	/* Block sums, then rows: 2 x 3 split, one blended. */
+	p->mem = malloc(sums + (size_t)cap.width * 2 * 2 + (size_t)cap.width);
 	if (!p->mem)
 		return -1;
+	p->sum = sums ? p->mem : NULL;
+	rows = (uint8_t *)p->mem + sums;
 	for (int slot = 0; slot < 2; slot++) {
-		p->row[0][slot] = p->mem + (size_t)slot * cap.width * 2;
+		p->row[0][slot] = rows + (size_t)slot * cap.width * 2;
 		p->row[1][slot] = p->row[0][slot] + cap.width;
 		p->row[2][slot] = p->row[1][slot] + cap.width / 2;
 	}
-	p->blended = p->mem + (size_t)cap.width * 4;
+	p->blended = rows + (size_t)cap.width * 4;
 	if (p->scaled) {
-		hscale_setup(&hscale[0], cap.width, width);
-		hscale_setup(&hscale[1], cap.width / 2, width / 2);
+		hscale_setup(&hscale[0], p->src_w, width);
+		hscale_setup(&hscale[1], p->src_w / 2, width / 2);
 	}
 	return 0;
 }
@@ -503,15 +583,15 @@ static int planes_init(struct planes *p, int width, int height)
 static void planes_row(struct planes *p, const uint8_t *frame, int row, uint8_t *y, uint8_t *cb,
 		       uint8_t *cr)
 {
-	int src_widths[3] = { cap.width, cap.width / 2, cap.width / 2 };
+	int src_widths[3] = { p->src_w, p->src_w / 2, p->src_w / 2 };
 	uint8_t *dst[3] = { y, cb, cr };
 
 	if (!p->scaled) {
 		split_row(frame + (size_t)row * cap.width * 2, p->width, y, cb, cr);
 		return;
 	}
-	uint32_t pos = (uint32_t)(((uint64_t)row * cap.height << 16) / p->height);
-	int r0 = pos >> 16, r1 = r0 + 1 < cap.height ? r0 + 1 : r0;
+	uint32_t pos = (uint32_t)(((uint64_t)row * p->src_h << 16) / p->height);
+	int r0 = pos >> 16, r1 = r0 + 1 < p->src_h ? r0 + 1 : r0;
 	uint32_t f = (pos >> 8) & 0xff;
 
 	/* Keep the rows that the next output row needs too. */

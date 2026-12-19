@@ -232,7 +232,8 @@ in and kept private:
   `input_fps`, where the server reads it.
 - The JPEG readers (stream, screenshot, tiles) take the newest captured frame
   and encode it as 4:2:2 JPEG on the CPU, scaled linearly when the stream
-  size is smaller than the input. Tiled reads get the whole picture, which
+  size is smaller than the input. A shrink by more than 2 on an axis first
+  averages whole blocks of the capture, so thumbnails do not alias. Tiled reads get the whole picture, which
   `kvm_vision.h` allows where there is no change map.
 - The capture buffers are mapped cacheable (kernel patch 0030), so the rows
   are read in place. A 2560x1440 frame takes about 78 ms, scaled to

@@ -273,7 +273,7 @@ def image_badge(output, published, include_beta=False):
 ''')
 
 
-def assemble(output, published, keep, branch, keys, fetch=fetch, channel='stable', base=None, prefix=None, addon_branch=None):
+def assemble(output, published, keep, branch, keys, fetch=fetch, channel='stable', base=None, prefix=None, addon_branch=None, arch='riscv64'):
     """base: the pins of the add-on repository's packages that nanokvm-release
     depends on (addon_packages.BASE), which the OS index offers too."""
     published = [r for r in published if channel == 'beta' or not is_beta(r)]
@@ -286,7 +286,7 @@ def assemble(output, published, keep, branch, keys, fetch=fetch, channel='stable
         if any(output.iterdir()) and not (marker.is_file() and marker.read_text() == MARKER_CONTENT):
             raise ValueError(f'{output} is not empty and not an assembled repository')
         shutil.rmtree(output)
-    repo = output / 'alpine' / ('v' + branch) / 'riscv64'
+    repo = output / 'alpine' / ('v' + branch) / addon_packages.architecture(arch)
     repo.mkdir(parents=True)
     sums = {r['tag_name']: checksums(asset(r, 'SHA256SUMS', fetch).decode()) for r in published}
     newest = published[0]
@@ -329,8 +329,8 @@ def assemble(output, published, keep, branch, keys, fetch=fetch, channel='stable
         key_links.append(f'<li><a href="keys/{escape(key.name)}">{escape(key.name)}</a></li>')
     prefix = ('beta' if channel == 'beta' else '') if prefix is None else prefix
     prefix = prefix + '/' if prefix else ''
-    line = f'{PAGES_URL}/{prefix}alpine/v{branch}/riscv64/Packages.adb'
-    addon_line = addon_repository(addon_branch or branch)
+    line = f'{PAGES_URL}/{prefix}alpine/v{branch}/{arch}/Packages.adb'
+    addon_line = addon_repository(addon_branch or branch, arch)
     (output / 'index.html').write_text(f'''<!doctype html>
 <meta charset="utf-8">
 <title>NanoKVM OS packages</title>
@@ -348,15 +348,15 @@ in <code>/etc/apk/repositories.d/nanokvm-addons.list</code> (the <code>nanokvm-b
     return newest['tag_name'], sorted(wanted)
 
 
-def addon_repository(branch):
-    return f'{PAGES_URL}/{ADDON_DIR}/v{branch}/riscv64/Packages.adb'
+def addon_repository(branch, arch='riscv64'):
+    return f'{PAGES_URL}/{ADDON_DIR}/v{branch}/{arch}/Packages.adb'
 
 
-def assemble_addons(output, branch, independent, fetch=fetch):
+def assemble_addons(output, branch, independent, fetch=fetch, arch='riscv64'):
     """The add-on repository below OUTPUT, an assembled site: the APKs of the
     independent add-on releases, checked against their pins, which addons.json
     keeps for the package check. Its index is made and signed as the OS ones."""
-    repo = Path(output) / ADDON_DIR / ('v' + branch) / 'riscv64'
+    repo = Path(output) / ADDON_DIR / ('v' + branch) / addon_packages.architecture(arch)
     if repo.exists():
         raise ValueError(f'{repo} exists: assemble the OS repository first')
     repo.mkdir(parents=True)

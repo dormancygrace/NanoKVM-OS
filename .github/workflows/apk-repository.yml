@@ -98,11 +98,14 @@ jobs:
               testkeys=$(mktemp -d)
               openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$testkeys/test.key"
               openssl pkey -in "$testkeys/test.key" -pubout -out "$testkeys/test.pub"
-              addonrepo=/site/addons/v3.24/riscv64
-              python3 /scripts/index-apk-repo.py --repo "$addonrepo" --keys /keys --addons
-              apk --allow-untrusted --sign-key "$testkeys/test.key" adbsign --reset-signatures "$addonrepo/Packages.pending.adb"
-              apk --keys-dir "$testkeys" verify "$addonrepo/Packages.pending.adb"
-              for repo in /site/alpine/v*/riscv64 /site/*/alpine/v*/riscv64; do
+              for addonrepo in /site/addons/v*/*; do
+                python3 /scripts/index-apk-repo.py --repo "$addonrepo" --keys /keys --addons
+                apk --allow-untrusted --sign-key "$testkeys/test.key" adbsign --reset-signatures "$addonrepo/Packages.pending.adb"
+                apk --keys-dir "$testkeys" verify "$addonrepo/Packages.pending.adb"
+              done
+              for repo in /site/alpine/v*/* /site/*/alpine/v*/*; do
+                arch=$(basename "$repo")
+                case "$arch" in riscv64|aarch64) ;; *) exit 1 ;; esac
                 branch=$(basename "$(dirname "$repo")")
                 apk --keys-dir /keys verify "$repo/Packages.adb"
                 python3 /scripts/index-apk-repo.py --repo "$repo" --keys /keys
@@ -112,28 +115,31 @@ jobs:
                 mkdir -p "$root/etc/apk/keys" "$root/etc/apk/repositories.d"
                 cp /keys/*.pub "$testkeys/test.pub" "$root/etc/apk/keys/"
                 echo "$repo/Packages.pending.adb" > "$root/etc/apk/repositories"
-                echo "$addonrepo/Packages.pending.adb" > "$root/etc/apk/repositories.d/nanokvm-addons.list"
-                apk --root "$root" --arch riscv64 add --initdb --no-scripts
-                apk --root "$root" --arch riscv64 update
-                apk --root "$root" --arch riscv64 search -e nanokvm-release | grep "^nanokvm-release-"
+                for addonrepo in /site/addons/v*/"$arch"; do
+                  [ -d "$addonrepo" ] || continue
+                  echo "$addonrepo/Packages.pending.adb" >> "$root/etc/apk/repositories.d/nanokvm-addons.list"
+                done
+                apk --root "$root" --arch "$arch" add --initdb --no-scripts
+                apk --root "$root" --arch "$arch" update
+                apk --root "$root" --arch "$arch" search -e nanokvm-release | grep "^nanokvm-release-"
                 # A device without the add-on line (before nanokvm-base 3.5.0)
                 # reads only this index and Alpine main: the add-ons that
                 # nanokvm-release depends on must resolve from it alone.
                 # --simulate reads the Alpine index only from the cache: update first.
-                cp /usr/share/apk/keys/riscv64/*.pub "$root/etc/apk/keys/"
+                cp /usr/share/apk/keys/"$arch"/*.pub "$root/etc/apk/keys/"
                 os_only="--repositories-file=/dev/null --repository=$repo/Packages.pending.adb --repository=https://dl-cdn.alpinelinux.org/alpine/$branch/main"
                 if [ "$branch" != v3.24 ]; then
                   os_only="$os_only --repository=https://dl-cdn.alpinelinux.org/alpine/$branch/community"
                 fi
-                apk --root "$root" --arch riscv64 $os_only update
-                apk --root "$root" --arch riscv64 $os_only add --simulate nanokvm-release > /dev/null
+                apk --root "$root" --arch "$arch" $os_only update
+                apk --root "$root" --arch "$arch" $os_only add --simulate nanokvm-release > /dev/null
                 # Old rollback clients request this concrete package from the OS
                 # index even on devices that never enabled Alpine community.
-                if apk --root "$root" --arch riscv64 --repositories-file=/dev/null --repository="$repo/Packages.pending.adb" search -e nanokvm-i2c-tools | grep -q "^nanokvm-i2c-tools-"; then
-                  apk --root "$root" --arch riscv64 $os_only add --simulate nanokvm-release nanokvm-i2c-tools > /dev/null
+                if apk --root "$root" --arch "$arch" --repositories-file=/dev/null --repository="$repo/Packages.pending.adb" search -e nanokvm-i2c-tools | grep -q "^nanokvm-i2c-tools-"; then
+                  apk --root "$root" --arch "$arch" $os_only add --simulate nanokvm-release nanokvm-i2c-tools > /dev/null
                 fi
-                if apk --root "$root" --arch riscv64 --repositories-file=/dev/null --repository="$repo/Packages.pending.adb" search -e i2c-tools | grep -q "^i2c-tools-"; then
-                  apk --root "$root" --arch riscv64 $os_only fetch --stdout i2c-tools | cmp - "$repo"/i2c-tools-*.apk
+                if apk --root "$root" --arch "$arch" --repositories-file=/dev/null --repository="$repo/Packages.pending.adb" search -e i2c-tools | grep -q "^i2c-tools-"; then
+                  apk --root "$root" --arch "$arch" $os_only fetch --stdout i2c-tools | cmp - "$repo"/i2c-tools-*.apk
                 fi
                 # On a line of its own: a failure inside a for list would not stop the check.
                 addons=$(cd /scripts && python3 -c "import addon_packages; print(*addon_packages.ADDONS)")
@@ -143,14 +149,14 @@ jobs:
                   case " $base " in
                     *" $addon "*) ;;
                     *)
-                      if apk --root "$root" --arch riscv64 --repositories-file=/dev/null --repository="$repo/Packages.pending.adb" \
+                      if apk --root "$root" --arch "$arch" --repositories-file=/dev/null --repository="$repo/Packages.pending.adb" \
                           search -e "$addon" | grep -q "^$addon-"; then
                         echo "the OS index offers $addon" >&2
                         exit 1
                       fi ;;
                   esac
-                  if apk --root "$root" --arch riscv64 search -e "$addon" | grep -q "^$addon-"; then
-                    apk --root "$root" --arch riscv64 fetch --stdout "$addon" > /dev/null
+                  if apk --root "$root" --arch "$arch" search -e "$addon" | grep -q "^$addon-"; then
+                    apk --root "$root" --arch "$arch" fetch --stdout "$addon" > /dev/null
                   fi
                 done
               done'
@@ -238,7 +244,7 @@ jobs:
           sudo install -d -m 0700 "$s/signing"
           sudo install -m 0600 "$k/release.key" "$s/signing/"
           sudo install -m 0644 "$k/nkos-release-ec-b8e89b66.pub" "$s/signing/"
-          for index in site/alpine/v*/riscv64/Packages.pending.adb site/*/alpine/v*/riscv64/Packages.pending.adb site/addons/v3.24/riscv64/Packages.pending.adb; do
+          for index in site/alpine/v*/*/Packages.pending.adb site/*/alpine/v*/*/Packages.pending.adb site/addons/v*/*/Packages.pending.adb; do
             repo=$(dirname "$index")
             sudo install -m 0644 "$repo/Packages.pending.adb" "$s/Packages.adb"
             sudo chroot "$s" /sbin/apk --allow-untrusted --sign-key /signing/release.key \

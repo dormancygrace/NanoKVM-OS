@@ -37,6 +37,7 @@ BRIDGE = 'v4.3.2'
 LEGACY_ALPINE = '3.24'
 # Installed NanoKVM versions on both Alpine branches use this add-on feed.
 ADDON_ALPINE = LEGACY_ALPINE
+ADDON_BRANCHES = {'riscv64': ADDON_ALPINE, 'aarch64': '3.25'}
 # The original stable URL stops at the bridge. Only its updater can opt in to v5.
 OS_FEEDS = ('', 'legacy', 'stable', 'beta')
 SAFE = re.compile(r'[A-Za-z0-9][A-Za-z0-9+_.-]*')
@@ -48,10 +49,21 @@ def filename(name):
     return name
 
 
-def identity(kind, tag):
+def arch_of(item):
+    # Schema 1 predates Pro. Keep existing object keys and artifact names intact.
+    return addon_packages.architecture(item.get('arch', 'riscv64'))
+
+
+def os_artifact(tag, arch):
+    addon_packages.architecture(arch)
+    return 'pages-candidate-os-' + ('' if arch == 'riscv64' else arch + '-') + tag
+
+
+def identity(kind, tag, arch='riscv64'):
+    addon_packages.architecture(arch)
     if kind not in ('os', 'addon') or not (a.VERSION if kind == 'os' else addon_packages.TAG).fullmatch(tag):
         raise ValueError(f'Invalid snapshot: {kind}/{tag}')
-    return kind + '/' + tag
+    return kind + '/' + ('' if arch == 'riscv64' else arch + '/') + tag
 
 
 def version(item):
@@ -89,7 +101,7 @@ def retained(snapshots, published):
     beta = feed_releases(({'tag_name': tag} for tag in published if tag.startswith('v5.')), 'beta')
     for item in snapshots.values():
         if item['kind'] == 'addon':
-            group = addon_packages.TAG.fullmatch(item['tag'])[1]
+            group = (arch_of(item), addon_packages.TAG.fullmatch(item['tag'])[1])
         else:
             tag = item['tag']
             m = a.VERSION.fullmatch(tag)
@@ -97,15 +109,15 @@ def retained(snapshots, published):
                 continue
             if m[4]:
                 if beta and tag == beta[0]['tag_name']:
-                    result[identity('os', tag)] = item
+                    result[identity('os', tag, arch_of(item))] = item
                 continue
-            group = (m[1], release_branch(item))
+            group = (arch_of(item), m[1], release_branch(item))
             if tag == BRIDGE:
-                result[identity('os', tag)] = item
+                result[identity('os', tag, arch_of(item))] = item
         if group not in groups or version(item) > version(groups[group]):
             groups[group] = item
     for item in groups.values():
-        result[identity(item['kind'], item['tag'])] = item
+        result[identity(item['kind'], item['tag'], arch_of(item))] = item
     return result
 
 
@@ -148,7 +160,7 @@ class Store:
         url = BASE + '/' + path
         if path in self.served:
             feed = self.served[path]
-            if (not re.fullmatch(r'(?:(?:(?:beta|legacy|stable|testing)/)?alpine|' + a.ADDON_DIR + r')/v[0-9.]+/riscv64/[A-Za-z0-9][A-Za-z0-9+_.-]*[.]apk', feed)
+            if (not re.fullmatch(r'(?:(?:(?:beta|legacy|stable|testing)/)?alpine|' + a.ADDON_DIR + r')/v[0-9.]+/(?:riscv64|aarch64)/[A-Za-z0-9][A-Za-z0-9+_.-]*[.]apk', feed)
                     or feed.rsplit('/', 1)[1] != path.rsplit('/', 1)[1]):
                 raise ValueError('Invalid catalog feed path')
             # Feed names are not content addresses: key the cached copy by hash.
@@ -165,7 +177,7 @@ class Store:
         if data['schema'] != 1:
             raise ValueError('Unsupported Pages catalog schema')
         for key, item in data['snapshots'].items():
-            if identity(item['kind'], item['tag']) != key:
+            if identity(item['kind'], item['tag'], arch_of(item)) != key:
                 raise ValueError('Invalid snapshot key')
             for name in item['files']:
                 filename(name)
@@ -176,10 +188,14 @@ class Store:
         self.served = data.get('served', {})
         self.seen = set(data['artifacts'])
 
-    def add(self, kind, tag, files, commit, published_at=None, alpine_branch=LEGACY_ALPINE):
-        key = identity(kind, tag)
+    def add(self, kind, tag, files, commit, published_at=None, alpine_branch=LEGACY_ALPINE, arch='riscv64'):
+        key = identity(kind, tag, arch)
         commit_sha(commit)
         item = {'kind': kind, 'tag': tag, 'files': files, 'commit': commit}
+        if arch != 'riscv64':
+            if kind == 'os' and (not tag.startswith('v5.') or alpine_branch != '3.25'):
+                raise ValueError('Pro requires a 5.x release on Alpine 3.25')
+            item['arch'] = arch
         if alpine_branch != LEGACY_ALPINE:
             item['alpine_branch'] = alpine_branch
         if published_at is not None:
@@ -202,7 +218,8 @@ class Store:
                     raise ValueError('Candidate contains a non-regular file')
             meta = snapshot_meta(z)
             kind, tag = meta['kind'], meta['tag']
-            identity(kind, tag)
+            arch = arch_of(meta)
+            identity(kind, tag, arch)
             if expected_commit is not None and meta['commit'] != expected_commit:
                 raise ValueError('Candidate commit differs from its producer run')
             if kind != expected_kind:
@@ -228,11 +245,14 @@ class Store:
                     raise ValueError('Incomplete OS metadata')
                 manifest = json.loads(self.get(files['packages.json']))
                 branch = release_branch(manifest)
+                if manifest.get('arch', arch) != arch:
+                    raise ValueError('Wrong OS manifest architecture')
                 if manifest['release'] != tag[1:].replace('-beta', '_beta').replace('_beta.', '_beta'):
                     raise ValueError('Wrong OS manifest version')
                 # Unchanged packages may originate many releases earlier. Keep
                 # the complete dependency closure, not just changed APKs.
-                available = {(n, f['sha256']): f for s in self.snapshots.values() if s['kind'] == 'os' for n, f in s['files'].items()}
+                available = {(n, f['sha256']): f for s in self.snapshots.values()
+                             if s['kind'] == 'os' and arch_of(s) == arch for n, f in s['files'].items()}
                 for name, size in a.index_packages(self.get(files['APKINDEX.tar.gz'])).items():
                     filename(name)
                     record = next(p for p in manifest['packages'].values() if p['apk'] == name)
@@ -242,7 +262,7 @@ class Store:
                         raise ValueError(f'Incorrect OS package closure: {name}')
             elif tag + '.apk' not in files:
                 raise ValueError('Missing add-on APK')
-            self.add(kind, tag, files, meta['commit'], meta.get('published_at'), branch)
+            self.add(kind, tag, files, meta['commit'], meta.get('published_at'), branch, arch)
 
     def ingest(self, public):
         # Scan ALL pending production artifacts. GitHub concurrency replaces
@@ -266,7 +286,7 @@ class Store:
                 name = artifact['name']
                 if artifact['expired'] or not name.startswith('pages-candidate-'):
                     continue
-                tag = name.removeprefix('pages-candidate-os-')
+                tag = name.removeprefix('pages-candidate-os-').removeprefix('aarch64-')
                 if tag != name and tag not in tagged:
                     continue
                 if artifact['id'] not in self.seen or tag in missing:
@@ -290,14 +310,16 @@ class Store:
             if run['status'] != 'completed':
                 continue  # Its workflow_run event schedules another pass.
             data = a.fetch(artifact['archive_download_url'], 'application/vnd.github+json')
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                meta = snapshot_meta(archive)
             if WORKFLOWS[workflow] == 'os':
-                with zipfile.ZipFile(io.BytesIO(data)) as archive:
-                    meta = snapshot_meta(archive)
-                if artifact['name'] != 'pages-candidate-os-' + meta['tag']:
-                    raise ValueError('Candidate name differs from OS version')
+                if artifact['name'] != os_artifact(meta['tag'], arch_of(meta)):
+                    raise ValueError('Candidate name differs from OS version or architecture')
                 if meta['tag'] not in public and not meta.get('packages_only'):
                     continue
                 same_commit(tag_commit(meta['tag']), meta['commit'])
+            elif arch_of(meta) != 'riscv64' and artifact['name'] != 'pages-candidate-aarch64-' + meta['tag']:
+                raise ValueError('Candidate name differs from Pro add-on version')
             self.candidate(data, WORKFLOWS[workflow], run['head_sha'])
             self.seen.add(artifact['id'])
 
@@ -352,16 +374,17 @@ class Store:
             for line in installed.splitlines():
                 name, sep, version = line.partition('=')
                 if sep and name in addon_packages.BASE:
-                    key = 'addon/' + name + '-' + version
+                    key = identity('addon', name + '-' + version, arch_of(item))
                     if key in snapshots:
                         result[key] = snapshots[key]
         return result
 
     def render(self, output, public):
         public = public.copy()
+        github_tags = set(public)
         for item in self.snapshots.values():
             if release := packages_release(item):
-                if item['tag'] in public:
+                if item['tag'] in github_tags:
                     raise ValueError('Package-only update also has a GitHub Release')
                 public[item['tag']] = release
         # Forget private snapshots carried over from the old catalog. Their
@@ -378,8 +401,20 @@ class Store:
         for item in self.snapshots.values():
             if item['kind'] == 'os':
                 same_commit(item['commit'], tag_commit(item['tag']))
+        feeds = []
+        for arch in addon_packages.ARCHES:
+            items = [i for i in self.snapshots.values() if arch_of(i) == arch]
+            if items:
+                feeds.extend(self.render_arch(output, public, arch, items))
+        # Permanent README links follow public images rather than the frozen bridge.
+        shutil.rmtree(output / 'latest-image')
+        a.image_badge(output, sorted(public.values(), key=a.order, reverse=True))
+        self.write_catalog(output, feeds)
+
+    def render_arch(self, output, public, arch, items):
         releases, pins, payloads = [], {}, {}
-        for item in self.snapshots.values():
+        addon_branch = ADDON_BRANCHES[arch]
+        for item in items:
             files = item['files']
             if item.get('packages_only'):
                 # Historical OTA-only source archives are now supplied on request.
@@ -399,7 +434,7 @@ class Store:
                 name = item['tag'] + '.apk'
                 f = files[name]
                 # addons.json names where the add-on is served: its feed.
-                url = f'{BASE}/{a.ADDON_DIR}/v{ADDON_ALPINE}/riscv64/{name}'
+                url = f'{BASE}/{a.ADDON_DIR}/v{addon_branch}/{arch}/{name}'
                 payloads[url] = payloads[BASE + '/' + f['path']]
                 pins[name] = {'url': url, 'sha256': f['sha256'], 'size': f['size']}
         releases.sort(key=a.order, reverse=True)
@@ -407,7 +442,7 @@ class Store:
         for feed in OS_FEEDS:
             candidates = feed_releases(releases, feed)
             if not candidates:
-                if feed in ('', 'legacy'):
+                if arch == 'riscv64' and feed in ('', 'legacy'):
                     raise ValueError('Missing legacy OS package snapshot')
                 continue
             directory = output / feed
@@ -417,30 +452,30 @@ class Store:
                 matching = [item for item in candidates if release_branch(item) == branch]
                 with tempfile.TemporaryDirectory(dir=output.parent) as temp:
                     # Only the newest branch supplies the channel's landing page.
-                    dest = directory if branch == release_branch(head) else Path(temp)
+                    dest = directory if arch == 'riscv64' and branch == release_branch(head) else Path(temp)
                     a.assemble(dest, matching, 1, branch, a.ROOT / 'firmware/alpine/keys',
                                fetch=lambda url: payloads[url], channel='beta' if feed == 'beta' else 'stable',
-                               base=pins, prefix=feed, addon_branch=ADDON_ALPINE)
-                    relative = Path('alpine') / ('v' + branch) / 'riscv64'
+                               base=pins, prefix=feed, addon_branch=addon_branch, arch=arch)
+                    relative = Path('alpine') / ('v' + branch) / arch
                     if dest != directory:
-                        shutil.move(dest / relative.parent, directory / relative.parent)
+                        (directory / relative.parent).mkdir(parents=True, exist_ok=True)
+                        shutil.move(dest / relative, directory / relative)
                     feeds.append(directory / relative)
             tag = head['tag_name']
-            if self.snapshots['os/' + tag].get('packages_only'):
+            if self.snapshots[identity('os', tag, arch)].get('packages_only') and arch == 'riscv64':
                 index = directory / 'index.html'
                 index.write_text(index.read_text() + '<p><a href="' + BASE +
                                  '/updates/' + tag + '/">Source and checksums</a></p>\n')
-        # Permanent README image links track public images, independently of the
-        # original APK endpoints whose versions stop at the bridge.
-        shutil.rmtree(output / 'latest-image')
-        a.image_badge(output, sorted(public.values(), key=a.order, reverse=True))
-        a.assemble_addons(output, ADDON_ALPINE, pins, fetch=lambda url: payloads[url])
-        feeds.append(output / a.ADDON_DIR / ('v' + ADDON_ALPINE) / 'riscv64')
-        for item in self.snapshots.values():
+        if pins or arch == 'riscv64':
+            a.assemble_addons(output, addon_branch, pins, fetch=lambda url: payloads[url], arch=arch)
+            feeds.append(output / a.ADDON_DIR / ('v' + addon_branch) / arch)
+        for item in items:
             if not item.get('packages_only'):
                 continue
             tag = item['tag']
             directory = output / 'updates' / tag
+            if arch != 'riscv64':
+                directory /= arch
             directory.mkdir(parents=True)
             source_link = (f'<a href="https://github.com/{a.REPOSITORY}/issues/new?title=Source%20request%20{tag}">'
                            'Request corresponding source</a> · ')
@@ -453,6 +488,9 @@ class Store:
                 f'<p>{source_link}'
                 '<a href="SHA256SUMS">SHA-256 checksums</a> · '
                 f'<a href="https://github.com/{a.REPOSITORY}/tree/{item["commit"]}">Source commit</a></p>\n')
+        return feeds
+
+    def write_catalog(self, output, feeds):
         # An APK a feed serves byte for byte is stored once, as that feed
         # file; the rest (pending OS releases, indexes, metadata) as objects.
         # Pages has no links or redirects, so the catalog records the feed
@@ -490,8 +528,13 @@ def site_size(site):
 def repositories(site):
     """The APK repositories of a Pages tree: the directories the sign job signs."""
     site = Path(site)
-    return sorted({*site.glob('alpine/v*/riscv64'), *site.glob('*/alpine/v*/riscv64'),
-                   site / f'{a.ADDON_DIR}/v{ADDON_ALPINE}/riscv64'})
+    repos = {site / f'{a.ADDON_DIR}/v{ADDON_ALPINE}/riscv64'}
+    for pattern in ('alpine/v*/*', '*/alpine/v*/*', 'addons/v*/*'):
+        for path in site.glob(pattern):
+            if path.is_dir():
+                addon_packages.architecture(path.name)
+                repos.add(path)
+    return sorted(repos)
 
 
 def check_pages(site, signed):
@@ -547,7 +590,7 @@ def packages_release(item):
         return None
     if item['packages_only'] is not True or item['kind'] != 'os':
         raise ValueError('Invalid package-only publication')
-    identity(item['kind'], item['tag'])
+    identity(item['kind'], item['tag'], arch_of(item))
     commit_sha(item['commit'])
     datetime.strptime(item['published_at'], '%Y-%m-%dT%H:%M:%SZ')
     return {'tag_name': item['tag'], 'draft': False,
@@ -559,7 +602,7 @@ def snapshot_meta(archive):
     if archive.getinfo('snapshot.json').file_size > 4096:
         raise ValueError('Oversized snapshot metadata')
     meta = json.loads(archive.read('snapshot.json'))
-    identity(meta['kind'], meta['tag'])
+    identity(meta['kind'], meta['tag'], arch_of(meta))
     commit_sha(meta['commit'])
     packages_release(meta)
     return meta
@@ -594,12 +637,13 @@ def trusted_run(run, kind=None):
             and run['head_repository']['full_name'] == a.REPOSITORY and bool(allowed_ref))
 
 
-def already_staged(tag, commit, packages_only=False):
+def already_staged(tag, commit, packages_only=False, arch='riscv64'):
     # Only production uses this; dry runs never call --stage.
     try:
         catalog = read_catalog()
-        if 'os/' + tag in catalog['snapshots']:
-            item = catalog['snapshots']['os/' + tag]
+        key = identity('os', tag, arch)
+        if key in catalog['snapshots']:
+            item = catalog['snapshots'][key]
             same_commit(item['commit'], commit)
             if bool(item.get('packages_only')) != packages_only:
                 raise ValueError('Cannot change an existing publication mode')
@@ -611,13 +655,13 @@ def already_staged(tag, commit, packages_only=False):
     while True:
         batch = json.loads(a.fetch(f'https://api.github.com/repos/{a.REPOSITORY}/actions/artifacts?per_page=100&page={page}', 'application/vnd.github+json'))['artifacts']
         for artifact in batch:
-            if artifact['name'] == 'pages-candidate-os-' + tag and not artifact['expired']:
+            if artifact['name'] == os_artifact(tag, arch) and not artifact['expired']:
                 run_id = artifact['workflow_run']['id']
                 run = json.loads(a.fetch(f'https://api.github.com/repos/{a.REPOSITORY}/actions/runs/{run_id}', 'application/vnd.github+json'))
                 if trusted_run(run, 'os'):
                     with zipfile.ZipFile(io.BytesIO(a.fetch(artifact['archive_download_url'], 'application/vnd.github+json'))) as archive:
                         meta = snapshot_meta(archive)
-                    if meta['kind'] != 'os' or meta['tag'] != tag:
+                    if meta['kind'] != 'os' or meta['tag'] != tag or arch_of(meta) != arch:
                         raise ValueError('Candidate metadata differs from its artifact name')
                     same_commit(meta['commit'], run['head_sha'])
                     same_commit(meta['commit'], commit)
@@ -629,13 +673,13 @@ def already_staged(tag, commit, packages_only=False):
         page += 1
 
 
-def stage(directory, kind, tag, commit, packages_only=False):
+def stage(directory, kind, tag, commit, packages_only=False, arch='riscv64'):
     """Add transport metadata only after the production build has passed checks."""
-    identity(kind, tag)
+    identity(kind, tag, arch)
     commit_sha(commit)
     if packages_only and kind != 'os':
         raise ValueError('Package-only mode requires an OS snapshot')
-    if kind == 'os' and os.environ.get('GITHUB_ACTIONS') == 'true' and already_staged(tag, commit, packages_only):
+    if kind == 'os' and os.environ.get('GITHUB_ACTIONS') == 'true' and already_staged(tag, commit, packages_only, arch):
         print(f'{tag}: reusing the original staged packages')
         with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
             output.write('upload=false\n')
@@ -654,6 +698,8 @@ def stage(directory, kind, tag, commit, packages_only=False):
         if hashlib.sha256((directory / name).read_bytes()).hexdigest() != sha:
             raise ValueError(f'Candidate checksum mismatch: {name}')
     meta = {'kind': kind, 'tag': tag, 'commit': commit}
+    if arch != 'riscv64':
+        meta['arch'] = arch
     if packages_only:
         meta.update(packages_only=True, published_at=datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'))
     (directory / 'snapshot.json').write_text(json.dumps(meta) + '\n')
@@ -670,6 +716,7 @@ def main():
     parser.add_argument('--stage', type=Path)
     parser.add_argument('--kind', choices=['os', 'addon'])
     parser.add_argument('--tag')
+    parser.add_argument('--arch', choices=addon_packages.ARCHES, default='riscv64')
     parser.add_argument('--packages-only', action='store_true', help='publish an OS update only in Pages')
     parser.add_argument('--commit', default=os.environ.get('GITHUB_SHA'))
     parser.add_argument('--check-pages', type=Path, metavar='SITE', help='check the complete tree Pages receives')
@@ -679,7 +726,7 @@ def main():
         check_pages(args.check_pages, args.signed)
         return
     if args.stage:
-        stage(args.stage, args.kind, args.tag, args.commit, args.packages_only)
+        stage(args.stage, args.kind, args.tag, args.commit, args.packages_only, args.arch)
         return
     if not args.output:
         parser.error('--output required')

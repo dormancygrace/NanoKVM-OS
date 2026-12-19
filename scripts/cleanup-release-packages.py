@@ -82,14 +82,18 @@ def main():
         for item in s.snapshots.values():
             for f in item['files'].values():
                 s.get(f)
-        available = [dict(tag_name=i['tag'], alpine_branch=store.release_branch(i))
-                     for i in s.snapshots.values() if i['kind'] == 'os' and i['tag'] in public]
-        feeds = {Path(store.a.ADDON_DIR) / ('v' + store.ADDON_ALPINE)}
-        for feed in store.OS_FEEDS:
-            for release in store.feed_releases(available, feed):
-                feeds.add(Path(feed) / 'alpine' / ('v' + release['alpine_branch']))
+        feeds = set()
+        for arch in addon_packages.ARCHES:
+            items = [i for i in s.snapshots.values() if store.arch_of(i) == arch]
+            available = [dict(tag_name=i['tag'], alpine_branch=store.release_branch(i))
+                         for i in items if i['kind'] == 'os' and i['tag'] in public]
+            if any(i['kind'] == 'addon' for i in items):
+                feeds.add(Path(store.a.ADDON_DIR) / ('v' + store.ADDON_BRANCHES[arch]) / arch)
+            for feed in store.OS_FEEDS:
+                for release in store.feed_releases(available, feed):
+                    feeds.add(Path(feed) / 'alpine' / ('v' + release['alpine_branch']) / arch)
         for feed in sorted(feeds):
-            data = store.a.fetch(f'{store.BASE}/{feed.as_posix()}/riscv64/Packages.adb')
+            data = store.a.fetch(f'{store.BASE}/{feed.as_posix()}/Packages.adb')
             index = Path(temporary) / 'Packages.adb'
             index.write_bytes(data)
             subprocess.run([args.apk, '--keys-dir', str(store.a.ROOT / 'firmware/alpine/keys'),

@@ -34,10 +34,10 @@ class IndexTests(unittest.TestCase):
                 if command[-1].endswith(self.addon):
                     dump = FIXTURE.replace('version: 0.5.5-r0', 'version: 0.6.0-r0')
                     return dump.replace('name: nanokvm-rustdesk\n', 'name: nanokvm\n', 1) if wrong else dump
-                core = '' if addons_only else '  - name: nanokvm\n    version: 3.3.1-r0\n'
+                core = '' if addons_only else '  - name: nanokvm\n    version: 3.3.1-r0\n    arch: riscv64\n'
                 if records:
-                    return ''.join('  - name: ' + p['P'] + '\n    version: ' + p['V'] + '\n' for p in records) + '  - name: i2c-tools\n    version: 4.4-r3\n'
-                return core + ('' if inventory else '  - name: nanokvm-rustdesk\n    version: 0.6.0-r0\n')
+                    return ''.join('  - name: ' + p['P'] + '\n    version: ' + p['V'] + '\n    arch: riscv64\n' for p in records) + '  - name: i2c-tools\n    version: 4.4-r3\n    arch: riscv64\n'
+                return core + ('' if inventory else '  - name: nanokvm-rustdesk\n    version: 0.6.0-r0\n    arch: riscv64\n')
             return ''
         pins = {self.addon: {}} if pins is None else pins
         with mock.patch.object(m.addon_packages, 'verify_repository'), mock.patch.object(m.addon_packages, 'manifest', return_value=pins), mock.patch.object(m.assembler, 'index_records', return_value=records or [{'P': 'nanokvm', 'V': '3.3.1-r0', 'S': '42'}]) as core, mock.patch.object(m.subprocess, 'check_output', side_effect=call):
@@ -127,11 +127,11 @@ class ChannelRepositoryTests(unittest.TestCase):
             published = {}
             sha = 'a' * 40
 
-            def add(tag, public=True, alpine_branch='3.24'):
+            def add(tag, public=True, alpine_branch='3.24', arch='riscv64'):
                 version = tag[1:].replace('-beta', '_beta')
                 apk = f'nanokvm-release-{version}-r0.apk'
-                data = tag.encode()
-                record = f'P:nanokvm-release\nV:{version}-r0\nS:{len(data)}\n'.encode()
+                data = (tag + arch).encode()
+                record = f'P:nanokvm-release\nA:{arch}\nV:{version}-r0\nS:{len(data)}\n'.encode()
                 index = io.BytesIO()
                 with tarfile.open(fileobj=index, mode='w:gz') as archive:
                     member = tarfile.TarInfo('APKINDEX')
@@ -141,7 +141,7 @@ class ChannelRepositoryTests(unittest.TestCase):
                     apk: data, 'Packages.adb': data, 'APKINDEX.tar.gz': index.getvalue(),
                     'packages.json': json.dumps({'release': version, 'alpine_branch': alpine_branch}).encode()
                 }.items()}
-                catalog.add('os', tag, files, sha, alpine_branch=alpine_branch)
+                catalog.add('os', tag, files, sha, alpine_branch=alpine_branch, arch=arch)
                 if public:
                     published[tag] = {'tag_name': tag, 'assets': [
                         {'name': f'NanoKVM-OS-{tag}-source.tar.xz'}]}
@@ -190,6 +190,23 @@ class ChannelRepositoryTests(unittest.TestCase):
                         self.assertNotIn(f'nanokvm-release-{other}-r0.apk', files)
                 self.assertTrue((site / 'addons/v3.24/riscv64').is_dir())
                 self.assertFalse((site / 'legacy/alpine/v3.25').exists())
+                self.assertFalse(list(site.rglob('aarch64')))
+                add('v5.2.0', alpine_branch='3.25', arch='aarch64')
+                for arch in ('riscv64', 'aarch64'):
+                    tag = 'nanokvm-rustdesk-1.1.0-r1'
+                    name = tag + '.apk'
+                    catalog.add('addon', tag, {name: catalog.put(name, arch.encode())}, sha, arch=arch)
+                catalog.render(site, published)
+                for arch, branch in (('riscv64', '3.24'), ('aarch64', '3.25')):
+                    repo = site / 'stable/alpine/v3.25' / arch
+                    self.assertEqual((repo / 'nanokvm-release-5.2.0-r0.apk').read_text(), 'v5.2.0' + arch)
+                    self.assertEqual((repo / name).read_text(), arch)
+                    self.assertEqual((site / 'addons' / ('v' + branch) / arch / name).read_text(), arch)
+                add('v5.3.0', alpine_branch='3.25')
+                catalog.render(site, published)
+                self.assertIn('os/aarch64/v5.2.0', catalog.snapshots)
+                self.assertNotIn('os/v5.2.0', catalog.snapshots)
+                self.assertFalse(list((site / 'legacy').rglob('aarch64')))
 
 
 if __name__ == '__main__': unittest.main()

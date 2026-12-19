@@ -313,7 +313,9 @@ the image has and the state does not are copied in. Single files under
 `/etc` (host name, hosts, time zone, chrony, machine-id, SSH host keys) are
 copied in at boot and saved at shutdown, because a bind would fail the
 rename that replaces them; a change to them is lost when the power goes
-before a clean shutdown. The root password and root's authorized keys stay
+before a clean shutdown. As the SG2002's `S02config` does,
+`nkos-state` also imports `/boot/sshd_config` and the manual DNS servers in
+`/boot/resolv.conf` into `/etc`. The root password and root's authorized keys stay
 the stock system's (`/init` installs them). When the state directory cannot
 be used the device starts with the image's settings; removing it (`/nkos/state`
 on the stock system) starts over from them.

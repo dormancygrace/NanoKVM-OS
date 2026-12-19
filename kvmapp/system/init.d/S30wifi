@@ -820,8 +820,12 @@ ap_start() {
     echo "wifi mode: ap ($mode)"
     prepare_run_dir || return 1
 
-    id2=$(printf "%d" "0x$(sha512sum "$NANOKVM_WIFI_UID_FILE" | head -c 2)")
-    id3=$(printf "%d" "0x$(sha512sum "$NANOKVM_WIFI_UID_FILE" | head -c 4 | tail -c 2)")
+    # The NanoKVM Pro has no chip UID the system can read; its factory record
+    # is eth0's MAC address, as in S03usbdev.
+    uid_file=$NANOKVM_WIFI_UID_FILE
+    [ -f "$uid_file" ] || uid_file=/sys/class/net/eth0/address
+    id2=$(printf "%d" "0x$(sha512sum "$uid_file" | head -c 2)")
+    id3=$(printf "%d" "0x$(sha512sum "$uid_file" | head -c 4 | tail -c 2)")
     if [ "$id2" = "$id3" ]; then
         id2=$((id2 + 1))
     fi

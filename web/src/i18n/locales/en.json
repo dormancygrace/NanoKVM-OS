@@ -3598,7 +3598,7 @@
     "less": "Fewer buttons"
   },
   "firewall": {
-    "title": "IP Firewall",
+    "title": "Firewall",
     "description": "Filter traffic to, from, or through this device.",
     "filterRules": "Filter Rules",
     "enabled": "Enable firewall",

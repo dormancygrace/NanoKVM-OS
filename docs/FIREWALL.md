@@ -1,6 +1,6 @@
-# IP Firewall
+# Firewall
 
-Open **Settings → Network → IP Firewall**. The firewall
+Open **Settings → Network → Firewall**. The firewall
 starts disabled. Enabling it installs a dual-stack nftables filter with
 default actions of **drop** for `input` and `forward`, and **accept** for
 `output`.

@@ -70,10 +70,12 @@ printf '%s\n' https://dl-cdn.alpinelinux.org/alpine/v3.25/main \
 # libssl3 to libcurl: the libraries NanoKVM-Server links against. iproute2
 # and ethtool for S30eth (busybox ip has no monitor); wpa_supplicant,
 # hostapd, iw and nftables for S30wifi; avahi (with D-Bus) for mDNS; dnsmasq
-# for the USB network's DHCP and DNS; tzdata for the time zone setting.
+# for the USB network's DHCP and DNS; openresolv, which keeps the DNS servers
+# of each source (DHCP, DHCPv6, manual) apart as on the SG2002; tzdata for
+# the time zone setting.
 chroot "$r" /sbin/apk --no-cache add alpine-base chrony tzdata openssh-server \
     libssl3 libcrypto3 zlib libcurl iproute2 ethtool wpa_supplicant hostapd iw nftables \
-    avahi avahi-openrc dbus dbus-openrc dnsmasq
+    avahi avahi-openrc dbus dbus-openrc dnsmasq openresolv
 umount -l "$r/dev" "$r/proc"
 rm "$r/etc/resolv.conf"
 
@@ -157,6 +159,15 @@ for s in S34mssclamp S38memory S49persistent-cron; do
     ln -s "/usr/libexec/nanokvm/legacy/$s" "$r/etc/init.d/$s"
 done
 install -m 0755 "$repo/firmware/alpine/compat/nanokvm-run-task" "$r/usr/libexec/nanokvm/run-task"
+# IPv6: S02ipv6 applies the saved setting when S30eth and S30wifi bring an
+# interface up, and runs the DHCPv6 client through dhcpv6. The image runs no
+# udev, so the SG2002's udev rule for interfaces added later has nothing to
+# do here: S30wifi applies it to wlan0 itself.
+for s in dhcpv6 dhcpv6-event; do
+    install -m 0755 "$repo/server-cpp/data/network-scripts/nanokvm-$s" "$r/usr/libexec/nanokvm/$s"
+done
+install -m 0755 "$repo/server-cpp/data/network-scripts/S02ipv6" "$r/usr/libexec/nanokvm/legacy/S02ipv6"
+ln -s /usr/libexec/nanokvm/legacy/S02ipv6 "$r/etc/init.d/S02ipv6"
 # crond and the server use /etc/crontabs: a link there, as the SG2002's
 # nanokvm-base makes it, with Alpine's crontab moved in.
 mkdir -p -m 0700 "$r/etc/kvm/cron/crontabs"

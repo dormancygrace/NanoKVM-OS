@@ -318,6 +318,12 @@ the stock system's (`/init` installs them). When the state directory cannot
 be used the device starts with the image's settings; removing it (`/nkos/state`
 on the stock system) starts over from them.
 
+IPv6 follows the network settings as on the SG2002: `S30eth` and `S30wifi`
+run `S02ipv6` for the interface they bring up, which turns IPv6 on or off
+and starts the DHCPv6 client (`dhcpv6`) where the setting asks for it. The
+image runs no udev, so the SG2002's rule for interfaces added later is not
+installed; `S30wifi` applies the setting to `wlan0` itself.
+
 Scheduled tasks run as on the SG2002: `/etc/crontabs` links to
 `/etc/kvm/cron/crontabs` (kept with the settings), `nkos-policy` runs
 `S49persistent-cron` for the spool link, and `crond` runs the tasks through

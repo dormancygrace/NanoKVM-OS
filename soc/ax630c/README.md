@@ -301,6 +301,11 @@ address prefix comes from a hash of eth0's MAC address where the SG2002
 hashes the chip UID. The image also carries `nkos-torrent`, the server's
 BitTorrent helper for disk images.
 
+The USB printer and the webcam are the SG2002 system's: `build-server.sh`
+builds the IPP helpers (`nkos-ipp`, `nkos-ipp-engine`) with
+`server-cpp/build-ipp.sh` and `nkos-uvc`, and `S03usbdev` runs `usb-ipp` and
+`usb-uvc` for them when the USB settings turn them on.
+
 The system settings are the SG2002 system's: the `sysctl.d` files of
 `firmware/alpine/etc/sysctl.d` (queueing, TCP, panic after an oops,
 Ethernet and Wi-Fi on one subnet, hardening) and the sshd limits of

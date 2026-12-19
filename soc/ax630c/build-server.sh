@@ -8,7 +8,8 @@
 # against (OpenSSL, zlib, libcurl, libc++) are Alpine 3.25's for aarch64,
 # installed in OUT/sysroot with apk.static, and the image installs the same
 # packages. libkvm is rootfs/kvm_pro.c, with Alpine's libjpeg-turbo. The USB
-# audio helper is the SG2002's, with the pinned libopus on the CPU.
+# audio helper is the SG2002's, with the pinned libopus on the CPU; the USB
+# printer's IPP helpers and the webcam's nkos-uvc are the SG2002's too.
 # Needs clang, lld and the llvm tools of LLVM 23, cmake, ninja, apk.static
 # and the platform/build.sh prerequisites.
 set -euo pipefail
@@ -116,6 +117,16 @@ unpack_git tinyalsa . "$tiny"
     "$tiny/src/"{pcm,pcm_hw,limits,snd_card_plugin}.c "$opus/install/lib/libopus.a" -lm \
     -o "$out/native/usb-audio-capture"
 llvm-strip "$out/native/usb-audio-capture"
+
+# The USB printer: server-cpp/build-ipp.sh with this compiler (it calls the C
+# compiler bb-clang, the name of the SG2002 build's), into OUT/ipp.
+ln -sfn cc "$sdk/bb-clang"
+NANOKVM_LLVM_SDK=$sdk CROSS=llvm- CFLAGS=-O2 ZLIB=$out/zlib JOBS=$(nproc) \
+    bash "$repo/server-cpp/build-ipp.sh" "$out/server/src/cups" "$out/ipp" > "$out/ipp.log" 2>&1 ||
+    { tail -20 "$out/ipp.log" >&2; exit 1; }
+# The webcam: nkos-uvc holds the UVC function's video node.
+"$sdk/cc" -O2 -static -Wall -Wextra -Werror "$repo/firmware/services/nkos-uvc.c" -o "$out/native/nkos-uvc"
+llvm-strip "$out/native/nkos-uvc"
 
 NANOKVM_LLVM_SDK=$sdk CROSS=llvm- CFLAGS=-O2 PGO=none LTO=none \
     OPENSSL=$out/openssl ZLIB=$out/zlib NATIVE=$out/native CMAKE=$(command -v cmake) JOBS=$(nproc) \

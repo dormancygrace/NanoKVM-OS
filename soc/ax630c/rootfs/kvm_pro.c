@@ -1045,7 +1045,29 @@ int kvmv_set_camera_watermark(const uint32_t *argb, const int *geometry, int cou
 }
 
 int kvmv_camera_watermark_missing(void) { return 0; }
-int8_t kvmv_hdmi_source_connected(void) { return -1; }
+/*
+ * Without a signal, the input connector's presence pin, which the LT6911
+ * driver publishes as hdmi_rx_status: "access" with a cable in, "extract"
+ * without. A switched-off source still holds its cable in.
+ */
+int8_t kvmv_hdmi_source_connected(void)
+{
+	char text[16] = "";
+	int fd, n;
+
+	if (!enabled || kvmv_hdmi_signal_active())
+		return -1;
+	fd = open(INFO_DIR "hdmi_rx_status", O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return -1;
+	n = read(fd, text, sizeof(text) - 1);
+	close(fd);
+	if (n <= 0)
+		return -1;
+	if (!strcmp(text, "access\n"))
+		return 1;
+	return strcmp(text, "extract\n") ? -1 : 0;
+}
 int kvmv_set_capture_parked(uint8_t parked) { (void)parked; return 0; }
 int kvmv_capture_reclaim_pending(void) { return 0; }
 

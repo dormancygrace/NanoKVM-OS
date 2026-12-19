@@ -8,7 +8,7 @@ mkdir -p "$work"/{compiler,backend,downloads}
 # archive's sha256 below. Profile A was trained with 5cf5ebd2; code without
 # intrinsics builds to the same machine code (soc/sg2002/llvm/README.md,
 # "Kernel profile A").
-backend=c787703bb37275124e999f5f390953c7d3cc9c1e
+backend=900d81528467335eb79c4ce99ae743d0273d1702
 get() {
     local path=$work/$1
     mkdir -p "$(dirname "$path")"
@@ -20,7 +20,7 @@ get() {
     echo "$3  $path" | sha256sum -c -
 }
 get "backend-$backend.tar.gz" "https://codeload.github.com/dormancygrace/nanokvm-llvm/tar.gz/$backend" \
-    6645b8289e4220ba6c07cb2866e047aec384362f828014188257fb723d7208c2
+    3de4ea6a287bfbc423a7bb40063878caec4e4c0450e714d393c2148d5d787913
 tar -xzf "$work/backend-$backend.tar.gz" --strip-components=1 -C "$work/backend"
 bash "$work/backend/build/fetch" "$work/compiler"
 src=llvm-project-23.1.7.src.tar.xz

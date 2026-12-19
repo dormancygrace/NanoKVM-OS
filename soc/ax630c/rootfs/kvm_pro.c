@@ -575,6 +575,8 @@ static struct wm_drawn {
 } wm_out[WM_BLOCKS];
 static int wm_out_count, wm_out_width, wm_out_height;
 static unsigned wm_out_generation;
+/* Blocks the last picture could not have: it was withheld then. */
+static _Atomic int wm_missing;
 
 /* Pixel (x, y) of block b scaled to sw x sh, as straight-alpha ARGB. */
 static uint32_t wm_sample(const struct wm_block *b, int sw, int sh, int x, int y)
@@ -612,23 +614,26 @@ static uint8_t wm_clamp(float v)
 	return v < 0 ? 0 : v > 255 ? 255 : (uint8_t)(v + 0.5f);
 }
 
-/* The blocks for an output of width x height. */
-static void wm_prepare(int width, int height)
+/*
+ * The blocks for an output of width x height, all or none: -1 when a block
+ * cannot be made. Nothing is kept then, and the next picture tries again.
+ */
+static int wm_prepare(int width, int height)
 {
+	struct wm_drawn made[WM_BLOCKS];
+	int n = 0;
 	float s;
 
 	if (wm_out_width == width && wm_out_height == height && wm_out_generation == wm_generation)
-		return;
+		return 0;
 	for (int i = 0; i < wm_out_count; i++)
 		free(wm_out[i].ya);
 	wm_out_count = 0;
-	wm_out_width = width;
-	wm_out_height = height;
-	wm_out_generation = wm_generation;
+	wm_out_width = wm_out_height = -1;
 	s = (float)width / (wm_ref_w ? wm_ref_w : width);
 	for (int i = 0; i < wm_count; i++) {
 		const struct wm_block *b = &wm[i];
-		struct wm_drawn *d = &wm_out[wm_out_count];
+		struct wm_drawn *d = &made[n];
 		int sw = (int)(b->w * s + 0.5f), sh = (int)(b->h * s + 0.5f), m = (int)(wm_margin * s + 0.5f);
 		int room_x, room_y;
 
@@ -643,8 +648,12 @@ static void wm_prepare(int width, int height)
 		d->w = sw;
 		d->h = sh;
 		d->ya = malloc((size_t)sw * sh * 2 + (size_t)sw / 2 * sh * 3);
-		if (!d->ya)
-			continue;	/* this block stays off */
+		if (!d->ya) {
+			while (n--)
+				free(made[n].ya);
+			wm_missing = wm_count;
+			return -1;
+		}
 		d->yv = d->ya + (size_t)sw * sh;
 		d->ca = d->yv + (size_t)sw * sh;
 		d->cb = d->ca + (size_t)sw / 2 * sh;
@@ -672,8 +681,15 @@ static void wm_prepare(int width, int height)
 				d->cb[c] = a2 > 0 ? wm_clamp(cb / a2) : 128;
 				d->cr[c] = a2 > 0 ? wm_clamp(cr / a2) : 128;
 			}
-		wm_out_count++;
+		n++;
 	}
+	memcpy(wm_out, made, sizeof(made[0]) * n);
+	wm_out_count = n;
+	wm_out_width = width;
+	wm_out_height = height;
+	wm_out_generation = wm_generation;
+	wm_missing = 0;
+	return 0;
 }
 
 static inline uint8_t wm_mix(uint8_t under, uint8_t over, uint8_t a)
@@ -732,7 +748,11 @@ static int planes_init(struct planes *p, int width, int height)
 		hscale_setup(&hscale[0], p->src_w, width);
 		hscale_setup(&hscale[1], p->src_w / 2, width / 2);
 	}
-	wm_prepare(width, height);
+	/* A picture without the watermark it should have is withheld. */
+	if (wm_prepare(width, height)) {
+		free(p->mem);
+		return -1;
+	}
 	return 0;
 }
 
@@ -1009,11 +1029,12 @@ int kvmv_set_watermark(const uint32_t *argb, const int *geometry, int count, int
 	wm_ref_w = ref_width;
 	wm_margin = margin;
 	wm_generation++;
+	wm_missing = 0;
 	pthread_mutex_unlock(&lock);
 	return count;
 }
 
-int kvmv_watermark_missing(void) { return 0; }
+int kvmv_watermark_missing(void) { return wm_missing; }
 
 /* No camera chain is ever open here: no regions are shown, as on a closed chain. */
 int kvmv_set_camera_watermark(const uint32_t *argb, const int *geometry, int count, int ref_width,

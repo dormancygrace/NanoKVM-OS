@@ -11,14 +11,15 @@ int main()
 	const std::string pages = "https://dormancygrace.github.io/NanoKVM-OS/";
 	const std::string suffix = "v3.24/riscv64/Packages.adb";
 	const auto stable = pages + "stable/alpine/" + suffix;
-	const auto beta = pages + "testing/alpine/" + suffix;
+	const auto beta = pages + "beta/alpine/" + suffix;
 	std::string branch;
 	ChannelStatus channel;
 	CHECK(channel_line("# test\n" + stable + "\n" + pages + "addons/" + suffix, "", branch, channel) == 1);
 	CHECK(channel.available && channel.channel == "stable" && branch == "v3.24");
 	CHECK(channel_line(beta + "/\nhttps://example.org/alpine/v3.24/main", "", branch, channel) == 0);
 	CHECK(channel.available && channel.channel == "beta" && branch == "v3.24");
-	for (const auto &bad : {pages + "alpine/" + suffix, pages + "beta/alpine/" + suffix, pages + "legacy/alpine/" + suffix,
+	CHECK(channel_line(pages + "testing/alpine/" + suffix, "", branch, channel) == 0 && channel.channel == "beta");
+	for (const auto &bad : {pages + "alpine/" + suffix, pages + "legacy/alpine/" + suffix,
 	                       stable + "\n" + beta, stable + "\nhttps://example.org/nanokvm", stable + "?v=1"})
 		CHECK(channel_line(bad, "", branch, channel) == -1 && !channel.available && branch.empty(), bad);
 

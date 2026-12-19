@@ -976,7 +976,7 @@ int channel_line(const std::string &data, const std::string &lists, std::string 
 		if (line.empty() || has_prefix(line, "#")) continue;
 		std::string b;
 		if (official_feed(line, "addons/", b)) continue;
-		bool beta = official_feed(line, "testing/alpine/", b);
+		bool beta = official_feed(line, "beta/alpine/", b) || official_feed(line, "testing/alpine/", b);
 		if (!beta && !official_feed(line, "stable/alpine/", b)) {
 			if (gostr::to_lower_ascii(line).find("nanokvm") != std::string::npos) {
 				branch.clear();
@@ -1058,7 +1058,7 @@ Error set_channel(const std::string &channel)
 	if (!status.available) return "update channel requires one official NanoKVM OS repository";
 	if (status.channel == channel) return "";
 	auto lines = split(*data, "\n");
-	lines[static_cast<std::size_t>(i)] = std::string(pages) + (channel == "beta" ? "testing/" : "stable/") +
+	lines[static_cast<std::size_t>(i)] = std::string(pages) + (channel == "beta" ? "beta/" : "stable/") +
 	                                     "alpine/" + branch + "/riscv64/Packages.adb";
 	UpdateNotice cleared;
 	cleared.state = "never";

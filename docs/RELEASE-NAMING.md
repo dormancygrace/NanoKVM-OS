@@ -44,15 +44,13 @@ qualifier, not an independent release version.
 A patch such as `v4.0.1` may publish only packages.
 Select **packages_only** in the Release workflow for an OTA patch without a
 GitHub Release, SD image or stock installer. The signed package snapshot is published through Pages; a Git tag reserves the version.
-Pages keeps three stable snapshots and one beta snapshot, including these patches.
-Devices discover them through the same signed APK indexes, and beta↔stable
-switching uses the same package feeds. The source commit and checksums are available under
+Pages keeps the latest stable snapshot per OS major and Alpine branch, including these patches.
+Devices discover them through the signed APK indexes. The source commit, source request link and checksums are available under
 updates/vX.Y.Z/ on Pages. Subsequent version selection includes Pages updates
 and reserved tags.
 
 The latest-image badge and download link then remain on the newest release
-that actually includes an image. Stable excludes beta images; the beta channel
-can offer either stable or beta releases according to its existing ordering.
+that actually includes an image. Only a prerelease newer than Stable publishes a Beta feed.
 
 `firmware/alpine/release.env` defines the OS baseline and its APK-comparable
 version. `/boot/image.json` records the original installation and is not replaced

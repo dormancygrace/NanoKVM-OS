@@ -11,7 +11,7 @@ flashing a full SD image is a separate operation that replaces the card.
    keeps the device on 4.x even when a new 5.x release is available.
 2. In **Settings → System → Updates**, select **Stable** when ready to move
    to 5.x. Review the package changes and confirm the installation.
-3. Reboot when prompted. Future Stable and Beta updates stay on 5.x.
+3. Reboot when prompted. Future Stable updates stay on 5.x.
    Returning to 4.x requires writing a 4.x image to the SD card.
 
 ## Moving from Alpine 3.24 to 3.25
@@ -23,7 +23,7 @@ available. Offline bundles update packages within one Alpine branch.
 
 For an in-place migration, first bring your NanoKVM OS 5.x installation up to
 date on Alpine 3.24. Use a local console for the upgrade. In
-`/etc/apk/repositories`, change the official NanoKVM OS Stable (or Testing)
+`/etc/apk/repositories`, change the official NanoKVM OS Stable
 URL and both Alpine URLs from `v3.24` to `v3.25`. Keep the NanoKVM add-on list
 in `/etc/apk/repositories.d` as installed. Check any third-party repositories
 and package holds before proceeding.
@@ -68,7 +68,7 @@ keeps `/boot/fip.prev` for recovery; see [bootloader updates](BOOT.md#updating-f
    target stable OS release. The signed `minimum-version` file gives the oldest
    supported `nanokvm-release`. An archive for 6.0.0 with a minimum of 5.3.0
    can upgrade 5.3.0 or 5.4.0 directly. On 5.1.2, first install a compatible
-   intermediate release. Beta devices use the online updater.
+   intermediate release. On older builds, switch from Beta to Stable before updating.
 2. Open **Settings → System → Updates → Install update from file** on the
    NanoKVM. Choose the intact tar file and confirm its name. The upload
    progress is followed by the usual package installation log.
@@ -255,11 +255,16 @@ source link such a package installs names the Git tree it was built from; for Ru
 crates are pinned by `Cargo.lock`. No source
 archive is published.
 
-Pages retains three stable releases per major line, the latest beta, and the
-current and two previous versions of each independent add-on. The original
+Pages keeps the latest stable snapshot for each OS major and Alpine
+branch, including 5.0.2 for devices on Alpine 3.24. Each snapshot retains all
+APKs in its index, including unchanged packages. Pages also keeps the latest
+version of each add-on and the base add-ons pinned by those snapshots.
+Refresh the package index before installing from a cached list. The original
 repository addresses continue to serve the 4.3.2 bridge and its required
-packages. Switching from Beta to Stable on 5.x selects the signed stable
-package set for that major.
+packages. Beta uses `beta/` only while a newer 5.x prerelease is active.
+It has no Stable mirror. The former `testing/` path is retired. On older
+builds using that path, or after a beta ends, select **Stable** in
+**Settings → System → Updates → Advanced** before checking for updates.
 There is no general historical rollback selector.
 
 The Pages catalog (`package-store/catalog.json`) and its hash-checked files
@@ -294,7 +299,7 @@ It does not delete or change those releases. Subsequent deployments use Pages
 as their source and fail if the catalog is missing; bootstrap is never an
 implicit fallback.
 
-Verify the deployed catalog, signed stable/beta/add-on indexes and their APKs
+Verify the deployed catalog, signed Stable, Legacy and add-on indexes and their APKs
 before separately removing legacy technical/add-on releases. Existing RustDesk
 Releases remain as source-only archives so already installed APK source links
 continue working; their APKs are removed. Keep the add-on

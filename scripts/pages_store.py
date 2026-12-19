@@ -37,9 +37,8 @@ BRIDGE = 'v4.3.2'
 LEGACY_ALPINE = '3.24'
 # Installed NanoKVM versions on both Alpine branches use this add-on feed.
 ADDON_ALPINE = LEGACY_ALPINE
-# Original stable and beta URLs are embedded in already-installed updaters.
-# Both stop at the bridge; only its new updater can opt in to v5.
-OS_FEEDS = ('', 'beta', 'legacy', 'stable', 'testing')
+# The original stable URL stops at the bridge. Only its updater can opt in to v5.
+OS_FEEDS = ('', 'legacy', 'stable', 'beta')
 SAFE = re.compile(r'[A-Za-z0-9][A-Za-z0-9+_.-]*')
 
 
@@ -63,14 +62,18 @@ def version(item):
 
 
 def feed_releases(published, feed):
-    """Newest first. Empty stable/testing feeds stay absent until first use."""
+    """Newest first. The stable feed stays absent until first use."""
     releases = sorted(published, key=a.order, reverse=True)
-    if feed in ('', 'beta'):
+    if not feed:
         return [r for r in releases if r['tag_name'].startswith('v4.') and not a.is_beta(r)
                 and a.order(r) <= a.order({'tag_name': BRIDGE})]
+    if feed == 'beta':
+        # Never mirror Stable. Drop the prerelease once its final version ships.
+        current = next((r for r in releases if r['tag_name'].startswith('v5.')), None)
+        return [current] if current and a.is_beta(current) else []
     major = 'v4.' if feed == 'legacy' else 'v5.'
     return [r for r in releases if r['tag_name'].startswith(major)
-            and (feed == 'testing' or not a.is_beta(r))]
+            and not a.is_beta(r)]
 
 
 def release_branch(metadata):
@@ -81,23 +84,28 @@ def release_branch(metadata):
 
 
 def retained(snapshots, published):
-    """Keep three stable releases per line, one beta and the frozen bridge."""
+    """Keep stable heads per major and Alpine branch, the bridge and current add-ons."""
     groups, result = {}, {}
+    beta = feed_releases(({'tag_name': tag} for tag in published if tag.startswith('v5.')), 'beta')
     for item in snapshots.values():
         if item['kind'] == 'addon':
-            group = (addon_packages.TAG.fullmatch(item['tag'])[1], 3)
+            group = addon_packages.TAG.fullmatch(item['tag'])[1]
         else:
             tag = item['tag']
             m = a.VERSION.fullmatch(tag)
             if tag not in published or m[1] not in ('4', '5'):
                 continue
-            group = ((m[1], release_branch(item)), 1 if m[4] else 3)
+            if m[4]:
+                if beta and tag == beta[0]['tag_name']:
+                    result[identity('os', tag)] = item
+                continue
+            group = (m[1], release_branch(item))
             if tag == BRIDGE:
                 result[identity('os', tag)] = item
-        groups.setdefault(group, []).append(item)
-    for (_, keep), items in groups.items():
-        newest = sorted(items, key=version, reverse=True)[:keep]
-        result.update((identity(i['kind'], i['tag']), i) for i in newest)
+        if group not in groups or version(item) > version(groups[group]):
+            groups[group] = item
+    for item in groups.values():
+        result[identity(item['kind'], item['tag'])] = item
     return result
 
 
@@ -336,7 +344,7 @@ class Store:
     def retained_snapshots(self, snapshots, public):
         result = retained(snapshots, public)
         # Preserve the exact base add-ons used to build every retained OS,
-        # even after three newer add-ons require a different major.
+        # even when a newer add-on requires a different major.
         for item in list(result.values()):
             if item['kind'] != 'os' or 'installed-packages.txt' not in item['files']:
                 continue
@@ -373,6 +381,9 @@ class Store:
         releases, pins, payloads = [], {}, {}
         for item in self.snapshots.values():
             files = item['files']
+            if item.get('packages_only'):
+                # Historical OTA-only source archives are now supplied on request.
+                files.pop(source_name(item['tag']), None)
             for name, f in files.items():
                 payloads[BASE + '/' + f['path']] = self.get(f)
             if item['kind'] == 'os' and item['tag'] in public:
@@ -396,11 +407,10 @@ class Store:
         for feed in OS_FEEDS:
             candidates = feed_releases(releases, feed)
             if not candidates:
-                if feed in ('', 'beta', 'legacy'):
+                if feed in ('', 'legacy'):
                     raise ValueError('Missing legacy OS package snapshot')
                 continue
             directory = output / feed
-            keep = 1 if feed in ('beta', 'testing') else 3
             head = candidates[0]
             branches = dict.fromkeys(map(release_branch, candidates))
             for branch in branches:
@@ -408,8 +418,8 @@ class Store:
                 with tempfile.TemporaryDirectory(dir=output.parent) as temp:
                     # Only the newest branch supplies the channel's landing page.
                     dest = directory if branch == release_branch(head) else Path(temp)
-                    a.assemble(dest, matching, keep, branch, a.ROOT / 'firmware/alpine/keys',
-                               fetch=lambda url: payloads[url], channel='beta' if feed == 'testing' else 'stable',
+                    a.assemble(dest, matching, 1, branch, a.ROOT / 'firmware/alpine/keys',
+                               fetch=lambda url: payloads[url], channel='beta' if feed == 'beta' else 'stable',
                                base=pins, prefix=feed, addon_branch=ADDON_ALPINE)
                     relative = Path('alpine') / ('v' + branch) / 'riscv64'
                     if dest != directory:
@@ -422,9 +432,8 @@ class Store:
                                  '/updates/' + tag + '/">Source and checksums</a></p>\n')
         # Permanent README image links track public images, independently of the
         # original APK endpoints whose versions stop at the bridge.
-        for directory, include_beta in [(output, False), (output / 'beta', True)]:
-            shutil.rmtree(directory / 'latest-image')
-            a.image_badge(directory, sorted(public.values(), key=a.order, reverse=True), include_beta)
+        shutil.rmtree(output / 'latest-image')
+        a.image_badge(output, sorted(public.values(), key=a.order, reverse=True))
         a.assemble_addons(output, ADDON_ALPINE, pins, fetch=lambda url: payloads[url])
         feeds.append(output / a.ADDON_DIR / ('v' + ADDON_ALPINE) / 'riscv64')
         for item in self.snapshots.values():
@@ -433,8 +442,8 @@ class Store:
             tag = item['tag']
             directory = output / 'updates' / tag
             directory.mkdir(parents=True)
-            source = item['files'].get(source_name(tag))
-            source_link = f'<a href="{escape(BASE + "/" + source["path"])}">Corresponding source</a> · ' if source else ''
+            source_link = (f'<a href="https://github.com/{a.REPOSITORY}/issues/new?title=Source%20request%20{tag}">'
+                           'Request corresponding source</a> · ')
             (directory / 'SHA256SUMS').write_text(''.join(
                 f"{f['sha256']}  {name}\n" for name, f in sorted(item['files'].items())))
             (directory / 'index.html').write_text(

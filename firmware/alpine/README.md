@@ -172,7 +172,7 @@ changes before publication:
   It also needs a tag that contains this release workflow (from the first
   release made with it on), since older trees ignore the computed version.
 
-#### Stable and beta channels
+#### Update channels
 
 Release 4.x from `v4` and 5.x from `main`. Select `stable` for a
 production release. On `v4` it updates Legacy. On `main` it updates
@@ -180,25 +180,25 @@ Stable. Select `beta` on `main` for a 5.x prerelease.
 
 The OS indexes on Pages have the following prefixes. Append
 `v3.24/riscv64/Packages.adb` for existing Alpine 3.24 installations or
-`v3.25/riscv64/Packages.adb` for Alpine 3.25 installations on Stable and
-Testing. The add-on feed is shared.
+`v3.25/riscv64/Packages.adb` for Alpine 3.25 installations on Stable. The add-on feed is shared.
 
 | Path | Devices | Release offered |
 | --- | --- | --- |
-| `alpine/`, `beta/alpine/` | Devices using the original channel URLs | Up to and including the 4.3.2 bridge |
+| `alpine/` | Devices using the original Stable URL | Up to and including the 4.3.2 bridge |
 | `legacy/alpine/` | Devices staying on 4.x | Latest stable 4.x |
 | `stable/alpine/` | Devices on stable 5.x | Latest stable 5.x |
-| `testing/alpine/` | Devices testing 5.x | Latest eligible 5.x beta or stable |
+| `beta/alpine/` | Opt-in Beta | Latest 5.x prerelease only while newer than Stable |
 
 Installing 4.3.2 moves the official repository to Legacy. To upgrade to
 5.x, choose **Stable** in **Settings → System → Updates** and confirm the
 installation. Users who stay on Legacy continue to receive 4.x updates.
-Switching between Stable and Beta on 5.x stays on the installed Alpine branch.
+Switch installations using the retired `testing/` path to Stable before updating.
+When there is no active beta, the Beta repository is absent.
 See [Moving from Alpine 3.24 to 3.25](../../docs/UPDATES.md#moving-from-alpine-324-to-325)
 for the userspace upgrade. To return to 4.x from 5.x, flash a 4.x SD image.
 
-Pages retains the current and two previous stable releases per NanoKVM major
-and Alpine branch, one beta per branch, and the 4.3.2 bridge. Both major lines use the add-on
+Pages retains the latest stable release per NanoKVM major
+and Alpine branch, and the 4.3.2 bridge. Both major lines use the add-on
 repository. The 5.x build compares component manifests within its own
 major line. A missing manifest can bootstrap a new feed. Other HTTP errors
 stop the build.
@@ -284,11 +284,11 @@ publish independently through their production workflows.
 The APK repository workflow runs the assembler from `main`. It can be
 dispatched manually and is scheduled after publication or completion of a
 workflow with a production candidate. Each assembly carries forward the
-existing catalog and verifies content hashes. Pages retains three published
-stable versions per major, the newest beta and the 4.3.2 bridge. Each retained
+existing catalog and verifies content hashes. Pages retains the latest stable
+version per major and Alpine branch plus the 4.3.2 bridge. Each retained
 OS snapshot includes the exact APKs its index references, including unchanged
-packages built for an earlier release. The shared add-on store keeps three
-versions per add-on and the base add-on versions required by retained OS
+packages built for an earlier release. The shared add-on store keeps the current
+version of each add-on and the base add-on versions required by retained OS
 images. The current installable version in each OS index is selected for
 compatibility with that channel.
 

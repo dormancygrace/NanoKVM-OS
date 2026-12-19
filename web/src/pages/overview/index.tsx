@@ -28,6 +28,7 @@ import { subscribeLiveStatus } from '@/lib/live-status.ts';
 import { atxEnabledAtom, atxLedsAtom, atxLocalChange } from '@/jotai/atx.ts';
 import { brandingAtom, brandingFavicon } from '@/jotai/branding';
 import { settingsRequestAtom, webTitleAtom } from '@/jotai/settings.ts';
+import { useDeviceTime } from '@/hooks/useDeviceTime.ts';
 import { useMediaQuery } from '@/hooks/useMediaQuery.ts';
 import { useScenarios, type Scenarios } from '@/hooks/useScenarios.ts';
 import { Head } from '@/components/head.tsx';
@@ -444,6 +445,8 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
 // the remote screen and the assistant. Only the remote screen takes part in
 // the video.
 export const Console = () => {
+  // Settings can open directly without ever mounting the remote screen.
+  useDeviceTime();
   const navigate = useNavigate();
   const tab = useMatch('/settings/:tab')?.params.tab;
   const [request, setRequest] = useAtom(settingsRequestAtom);

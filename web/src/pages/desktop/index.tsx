@@ -26,7 +26,6 @@ import {
   videoModeAtom
 } from '@/jotai/screen.ts';
 import { usbInputAtom } from '@/jotai/usb-input.ts';
-import { useDeviceTime } from '@/hooks/useDeviceTime.ts';
 import { useMediaQuery } from '@/hooks/useMediaQuery.ts';
 import { useResponsiveDevice } from '@/hooks/useResponsiveDevice.ts';
 import { Head } from '@/components/head.tsx';
@@ -119,8 +118,6 @@ export const Desktop = () => {
     if (!usbInput.keyboard) setKeyboardOpen(false);
   }, [usbInput.keyboard, setKeyboardOpen]);
   const { t } = useTranslation();
-  // Load the device time format once for every displayed device time.
-  useDeviceTime();
   const isBigScreen = useMediaQuery('(min-width: 850px)');
   // A phone has the menu as a bar along the bottom, or along the right edge
   // when turned sideways (menu/index.tsx); the screen ends before it.

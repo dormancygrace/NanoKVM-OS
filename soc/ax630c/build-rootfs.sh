@@ -69,10 +69,11 @@ printf '%s\n' https://dl-cdn.alpinelinux.org/alpine/v3.25/main \
     https://dl-cdn.alpinelinux.org/alpine/v3.25/community > "$r/etc/apk/repositories"
 # libssl3 to libcurl: the libraries NanoKVM-Server links against. iproute2
 # and ethtool for S30eth (busybox ip has no monitor); wpa_supplicant,
-# hostapd, iw and nftables for S30wifi; avahi (with D-Bus) for mDNS.
+# hostapd, iw and nftables for S30wifi; avahi (with D-Bus) for mDNS; dnsmasq
+# for the USB network's DHCP and DNS.
 chroot "$r" /sbin/apk --no-cache add alpine-base chrony openssh-server \
     libssl3 libcrypto3 zlib libcurl iproute2 ethtool wpa_supplicant hostapd iw nftables \
-    avahi avahi-openrc dbus dbus-openrc
+    avahi avahi-openrc dbus dbus-openrc dnsmasq
 umount -l "$r/dev" "$r/proc"
 rm "$r/etc/resolv.conf"
 
@@ -91,6 +92,15 @@ install -D -m 0755 "$server/server-out/NanoKVM-Server" "$r/kvmapp/server/NanoKVM
 install -D -m 0755 "$server/native/libkvm.so" "$r/kvmapp/server/dl_lib/libkvm.so"
 install -D -m 0755 "$server/native/usb-audio-capture" "$r/kvmapp/system/bin/usb-audio-capture"
 cp -r "$server/images/web" "$r/kvmapp/server/web"
+# The server's helpers: BitTorrent downloads of disk images, and the USB
+# network (its address, DHCP and DNS, internet sharing), which S30usbnet runs
+# and the nanokvm-usb-internet service watches while NCM or RNDIS is on.
+for t in nkos-torrent nkos-usb-internet; do
+    install -m 0755 "$server/server-out/$t" "$r/usr/sbin/$t"
+done
+install -D -m 0755 "$repo/firmware/alpine/compat/S30usbnet" "$r/usr/libexec/nanokvm/legacy/S30usbnet"
+ln -s /usr/libexec/nanokvm/legacy/S30usbnet "$r/etc/init.d/S30usbnet"
+install -m 0755 "$repo/firmware/alpine/openrc/nanokvm-usb-internet" "$r/etc/init.d/nanokvm-usb-internet"
 # The USB gadget script of the SG2002 system, where the server runs it; the
 # USB settings live in /etc/kvm/usb.
 install -D -m 0755 "$repo/kvmapp/system/init.d/S03usbdev" "$r/usr/libexec/nanokvm/legacy/S03usbdev"
@@ -139,7 +149,7 @@ for s in devfs dmesg sysfs; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/sysinit/
 for s in swclock hostname bootmisc sysctl seedrng syslog; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/boot/$s"; done
 # nanokvm-network in default, as on the SG2002: after sysctl (boot), so the
 # interfaces it brings up get the default qdisc of sysctl.d.
-for s in nanokvm-network chronyd sshd nanokvm-mdns nkos-policy nkos-data nkos-boot-ok nkos-watchdog nkos-usb nkos-video nkos-server; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/default/$s"; done
+for s in nanokvm-network chronyd sshd nanokvm-mdns nkos-policy nkos-data nkos-boot-ok nkos-watchdog nkos-usb nanokvm-usb-internet nkos-video nkos-server; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/default/$s"; done
 for s in killprocs savecache mount-ro; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/shutdown/$s"; done
 for l in "$r"/etc/runlevels/*/*; do
     [ -e "$r/etc/init.d/${l##*/}" ] || { echo "rootfs: no service ${l##*/}" >&2; exit 1; }

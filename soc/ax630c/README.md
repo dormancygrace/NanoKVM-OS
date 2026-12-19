@@ -292,6 +292,15 @@ The bring-up `/init` gives eth0 its factory MAC address and leaves it down:
 `nanokvm-network` starts in the default runlevel, after `sysctl` in the boot
 runlevel, so eth0 gets the default qdisc (fq_codel) of the system settings.
 
+The USB network is the SG2002 system's too: while NCM or RNDIS is on,
+`nkos-usb` runs `firmware/alpine/compat/S30usbnet` after the gadget script,
+which gives usb0 its address and serves DHCP and DNS to the computer
+through `nkos-usb-internet` and dnsmasq; the `nanokvm-usb-internet` service
+watches it and shares the uplink when the USB settings ask for it. The
+address prefix comes from a hash of eth0's MAC address where the SG2002
+hashes the chip UID. The image also carries `nkos-torrent`, the server's
+BitTorrent helper for disk images.
+
 The system settings are the SG2002 system's: the `sysctl.d` files of
 `firmware/alpine/etc/sysctl.d` (queueing, TCP, panic after an oops,
 Ethernet and Wi-Fi on one subnet, hardening) and the sshd limits of

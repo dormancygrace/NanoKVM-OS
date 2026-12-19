@@ -109,8 +109,10 @@ for f in /nkos /nkos/rootfs.img /nkos/carrier /nkos/boot-once /data; do
     printf 'sif %s uid 0\nsif %s gid 0\n' "$f" "$f"
 done | debugfs -w -f - "$fs" > /dev/null
 e2fsck -fn "$fs" > /dev/null
-dd if="$fs" of="$img" bs=64K iflag=count_bytes oflag=seek_bytes seek=$((offset * 1024)) conv=notrunc,sparse status=none
+dd if="$fs" of="$img" bs=64K oflag=seek_bytes seek=$((offset * 1024)) conv=notrunc,sparse status=none
 rm -f "$fs"
+# conv=sparse skips trailing zeros: the image ends where the partition does.
+truncate -s $(( (offset + rootkib) * 1024 )) "$img"
 
 xz -T0 -6 -k "$img"
 rm -f "$img"

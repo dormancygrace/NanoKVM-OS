@@ -156,6 +156,8 @@ install -m 0755 "$repo/firmware/alpine/openrc/nanokvm-mdns" "$r/etc/init.d/nanok
 install -m 0644 "$repo"/firmware/alpine/etc/sysctl.d/*.conf "$r/etc/sysctl.d/"
 install -D -m 0644 "$repo/firmware/alpine/etc/ssh/sshd_config.d/10-nanokvm-limits.conf" \
     "$r/etc/ssh/sshd_config.d/10-nanokvm-limits.conf"
+# Root signs in with its password as on the SG2002, within those limits.
+printf 'PermitRootLogin yes\n' > "$r/etc/ssh/sshd_config.d/00-nanokvm-root.conf"
 # Scheduled tasks: crond reads the crontabs in /etc/kvm/cron/crontabs, where
 # S49persistent-cron (run by nkos-policy) points the spool, and runs them
 # through run-task.

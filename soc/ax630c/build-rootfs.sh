@@ -70,10 +70,12 @@ printf '%s\n' https://dl-cdn.alpinelinux.org/alpine/v3.25/main \
 # libssl3 to libcurl: the libraries NanoKVM-Server links against. iproute2
 # and ethtool for S30eth (busybox ip has no monitor); wpa_supplicant,
 # hostapd, iw and nftables for S30wifi; avahi (with D-Bus) for mDNS; dnsmasq
-# for the USB network's DHCP and DNS; tzdata for the time zone setting.
+# for the USB network's DHCP and DNS; openresolv, which keeps the DNS servers
+# of each source (DHCP, DHCPv6, manual) apart as on the SG2002; tzdata for
+# the time zone setting.
 chroot "$r" /sbin/apk --no-cache add alpine-base chrony tzdata openssh-server \
     libssl3 libcrypto3 zlib libcurl iproute2 ethtool wpa_supplicant hostapd iw nftables \
-    avahi avahi-openrc dbus dbus-openrc dnsmasq
+    avahi avahi-openrc dbus dbus-openrc dnsmasq openresolv
 umount -l "$r/dev" "$r/proc"
 rm "$r/etc/resolv.conf"
 

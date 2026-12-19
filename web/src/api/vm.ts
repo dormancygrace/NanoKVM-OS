@@ -526,7 +526,12 @@ export function setCPUFrequency(target: number, applyAtBoot: boolean) {
 
 export type SSHKey = { fingerprint: string; type: string; comment: string };
 
-export type SSHKeySettings = { keys: SSHKey[]; unsupported: number; keysOnly: boolean };
+export type SSHKeySettings = {
+  keys: SSHKey[];
+  unsupported: number;
+  keysOnly: boolean;
+  keysOnlyAvailable: boolean;
+};
 
 export function getSSHKeys() {
   return http.get<SSHKeySettings>('/api/vm/ssh/keys');

@@ -1,6 +1,8 @@
 // Preview, staging and status of a settings restore or reset, as the Go server's recovery/engine.go and boot.go
 // (the parts the server runs; Resume runs in nkos-update recovery-resume at boot).
 
+#include "system/ssh_keys.hpp"
+
 #include "recovery/internal.hpp"
 #include "recovery/yaml_edit.hpp"
 
@@ -260,7 +262,9 @@ bool Engine::prepare(const Archive *a, const Options &o, Plan &p, Preview &v, Er
 	}
 	if (o.action == "restore" && a->files) {
 		for (File f : *a->files) {
-			if (retired(f.path)) continue;
+			if (retired(f.path) ||
+			    (!nkos::system::ssh_keys::keys_only_available && f.path == nkos::system::ssh_keys::keys_only_settings_file))
+				continue;
 			if (o.mode == "migrate" && !portable(f.path)) {
 				v.skipped.push_back(f.path);
 				continue;

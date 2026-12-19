@@ -15,6 +15,15 @@
 
 namespace nkos::system::ssh_keys {
 
+// AX630C imports credentials from stock at boot and can discard keys added
+// in the web UI. Enforce the capability in both the API and settings recovery.
+#if defined(__aarch64__)
+inline constexpr bool keys_only_available = false;
+#else
+inline constexpr bool keys_only_available = true;
+#endif
+inline constexpr char keys_only_settings_file[] = "etc/kvm/ssh-keys-only.conf";
+
 inline constexpr size_t max_input = 32 * 1024;
 
 struct PublicKey {

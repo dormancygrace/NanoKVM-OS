@@ -339,8 +339,9 @@ The status screen on the mini-display is the SG2002's board service,
 it keeps the RAM the commands describe and shows it white on black at twice
 the size on the panel's 320x172 face (`/dev/fb0` is 172x320 portrait, mounted
 turned: face pixel (x, y) is framebuffer row 319 - x, column y). Display off
-and on switch the backlight. The Pro build has none of the board service's
-I2C, button, factory reset or Wi-Fi setup code. `nkos-display` loads the
+and on switch the backlight. A press of the knob's button or a turn wakes
+the screen. The Pro build has none of the board service's I2C, factory reset
+or Wi-Fi setup code. `nkos-display` loads the
 panel driver after the boot is confirmed and runs the service.
 
 The developer archive (`dev-archive`) and the headless-Linux console helper

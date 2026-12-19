@@ -3,6 +3,7 @@
 #include <sys/sysinfo.h>
 #include <time.h>
 #include <algorithm>
+#include <atomic>
 #include <string>
 
 static uint64_t oled_monotonic_ms();
@@ -521,9 +522,14 @@ void kvm_wifi_config_ui_disp(uint8_t first_disp, uint8_t subpage_changed)
 	// switch(show_which_page())
 }
 
+// Input threads ask for a wake here; the OLED thread takes the request and
+// restarts the sleep time itself, so the timestamp has one writer and is
+// never later than the time it is compared with.
+static std::atomic<bool> wake_requested{false};
+
 void oled_auto_sleep_time_update(void)
 {
-	kvm_oled_state.oled_sleep_start = oled_monotonic_ms();
+	wake_requested.store(true, std::memory_order_relaxed);
 }
 
 static void oled_set_sleep_state(uint8_t sleeping)
@@ -551,9 +557,9 @@ void oled_auto_sleep(void)
         if (fgets(text, sizeof(text), fp)) duration = atoi(text);
         fclose(fp);
     }
-    if (duration != previous) {
+    if (wake_requested.exchange(false, std::memory_order_relaxed) || duration != previous) {
         previous = duration;
-        oled_auto_sleep_time_update();
+        kvm_oled_state.oled_sleep_start = oled_monotonic_ms();
     }
     const bool ip_window_active = OLED_IPWindowActive();
     bool sleeping = duration == -1 && !ip_window_active;

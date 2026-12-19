@@ -35,12 +35,18 @@ updates:
     ignore:
       - dependency-name: '@types/node'
         update-types: ['version-update:semver-major']
+      # The stable 0.4.0 predates the next builds with binary mouse reports.
+      # Keep following prereleases until a newer stable version is available.
+      - dependency-name: ghostty-web
+        versions: ['0.4.0']
       # antd 6.7.3 requires ~2.1.2; a second cssinjs instance splits the style context.
       - dependency-name: '@ant-design/cssinjs'
         versions: ['2.2.0']
     groups:
       web-compatible:
         patterns: ['*']
+        # Review changes to the VT parser and WASM packaging separately.
+        exclude-patterns: ['ghostty-web']
         update-types: [minor, patch]
       web-security:
         applies-to: security-updates

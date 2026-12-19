@@ -16,6 +16,7 @@ let sourceCanvas: OffscreenCanvas | null = null;
 let sourceCtx: OffscreenCanvasRenderingContext2D | null = null;
 let displayWidth = 0;
 let displayHeight = 0;
+let fallbackReported = false;
 let rendering: boolean = false;
 let flushScheduled: boolean = false;
 let decoder: VideoDecoder | null = null;
@@ -140,22 +141,8 @@ self.onmessage = (event: MessageEvent<WorkerMessage>) => {
       flowControl = event.data.flowControl !== false;
       displayWidth = event.data.displayWidth ?? 0;
       displayHeight = event.data.displayHeight ?? 0;
+      fallbackReported = false;
       const requestedSmoothing = event.data.smoothing ?? 'off';
-      let fallbackReported = false;
-      const reportSmoothingFallback = (failedMode: 'webgl' | 'canvas') => {
-        if (fallbackReported || stopped) return;
-        fallbackReported = true;
-        stopped = true;
-        clearReconnectTimer();
-        disconnect();
-        probe?.close();
-        resetDecoder();
-        if (animationRequest !== null) cancelAnimationFrame(animationRequest);
-        animationRequest = null;
-        if (reportTimer !== null) clearInterval(reportTimer);
-        reportTimer = null;
-        self.postMessage({ type: 'smoothing-fallback', failedMode });
-      };
       downscaler?.dispose();
       downscaler = new FrameDownscaler(canvas, requestedSmoothing, {
         desynchronized: true,
@@ -550,6 +537,25 @@ function reportFatalError(code: 'encoder-conflict' | 'unsupported-codec', detail
   self.postMessage({ type: 'stream-error', code, detail });
 }
 
+function reportSmoothingFallback(failedMode: 'webgl' | 'canvas') {
+  if (fallbackReported || stopped) return;
+  fallbackReported = true;
+  stopped = true;
+  clearReconnectTimer();
+  disconnect();
+  probe?.close();
+  resetDecoder();
+  if (animationRequest !== null) cancelAnimationFrame(animationRequest);
+  animationRequest = null;
+  if (reportTimer !== null) clearInterval(reportTimer);
+  reportTimer = null;
+  downscaler?.dispose();
+  downscaler = null;
+  sourceCanvas = null;
+  sourceCtx = null;
+  self.postMessage({ type: 'smoothing-fallback', failedMode });
+}
+
 function handleDecodedFrame(source: VideoDecoder | null, frame: VideoFrame) {
   if (!source) {
     frame.close();
@@ -707,17 +713,20 @@ function renderFrame(decoded: VideoFrame) {
       ) {
         sourceCanvas = new OffscreenCanvas(frame.displayWidth, frame.displayHeight);
         sourceCtx = sourceCanvas.getContext('2d', { alpha: false });
+        if (!sourceCtx) {
+          sourceCanvas = null;
+          reportSmoothingFallback('canvas');
+          return;
+        }
       }
-      if (sourceCtx) {
-        sourceCtx.drawImage(frame, 0, 0, frame.displayWidth, frame.displayHeight);
-        painted = downscaler.draw(
-          sourceCanvas,
-          frame.displayWidth,
-          frame.displayHeight,
-          displayWidth,
-          displayHeight
-        );
-      }
+      sourceCtx.drawImage(frame, 0, 0, frame.displayWidth, frame.displayHeight);
+      painted = downscaler.draw(
+        sourceCanvas,
+        frame.displayWidth,
+        frame.displayHeight,
+        displayWidth,
+        displayHeight
+      );
     } else {
       painted = downscaler.draw(
         frame,

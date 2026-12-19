@@ -13,9 +13,12 @@ export type DamagedTile = {
 export type DownscalerOptions = {
   desynchronized?: boolean;
   allowSoftwareWebGL?: boolean;
+  contextLossTimeoutMs?: number;
   onContextRestored?: () => void;
   onFailure?: (failed: 'webgl' | 'canvas') => void;
 };
+
+const DEFAULT_CONTEXT_LOSS_TIMEOUT_MS = 3000;
 
 // Target backing size in physical pixels: never upscale beyond the source frame.
 export function computeDownscaleSize(
@@ -233,8 +236,13 @@ export class FrameDownscaler {
   private ctx2d: Context2D | null = null;
   private srcWidth = 0;
   private srcHeight = 0;
+  private lastDisplayWidth = 0;
+  private lastDisplayHeight = 0;
+  private displayGeneration = 0;
+  private capturing = false;
   private hasTextureFrame = false;
   private contextLost = false;
+  private contextLossTimer: ReturnType<typeof setTimeout> | null = null;
   private failed = false;
   private readonly onContextLost: (event: Event) => void;
   private readonly onContextRestored: () => void;
@@ -247,9 +255,16 @@ export class FrameDownscaler {
       event.preventDefault();
       this.contextLost = true;
       this.hasTextureFrame = false;
+      this.clearContextLossTimer();
+      const timeoutMs = this.options?.contextLossTimeoutMs ?? DEFAULT_CONTEXT_LOSS_TIMEOUT_MS;
+      this.contextLossTimer = setTimeout(() => {
+        this.contextLossTimer = null;
+        if (this.contextLost) this.reportFailure('webgl');
+      }, timeoutMs);
     };
     this.onContextRestored = () => {
-      if (!this.glState) return;
+      this.clearContextLossTimer();
+      if (!this.glState || this.failed) return;
       try {
         this.glState = initWebGL(this.glState.gl);
         this.contextLost = false;
@@ -317,9 +332,17 @@ export class FrameDownscaler {
     return !this.failed && (this.glState !== null || this.ctx2d !== null);
   }
 
+  private clearContextLossTimer() {
+    if (this.contextLossTimer !== null) {
+      clearTimeout(this.contextLossTimer);
+      this.contextLossTimer = null;
+    }
+  }
+
   private reportFailure(failedMode: 'webgl' | 'canvas') {
     if (this.failed) return;
     this.failed = true;
+    this.clearContextLossTimer();
     this.hasTextureFrame = false;
     this.options?.onFailure?.(failedMode);
   }
@@ -334,6 +357,10 @@ export class FrameDownscaler {
     if (!this.ready || srcWidth <= 0 || srcHeight <= 0) return false;
     this.srcWidth = srcWidth;
     this.srcHeight = srcHeight;
+    this.lastDisplayWidth = displayWidth;
+    this.lastDisplayHeight = displayHeight;
+    this.displayGeneration++;
+    if (this.capturing) return false;
 
     if (this.glState) {
       if (this.contextLost || this.glState.gl.isContextLost()) return false;
@@ -414,6 +441,10 @@ export class FrameDownscaler {
     if (this.contextLost || this.glState.gl.isContextLost()) return false;
     this.srcWidth = srcWidth;
     this.srcHeight = srcHeight;
+    this.lastDisplayWidth = displayWidth;
+    this.lastDisplayHeight = displayHeight;
+    this.displayGeneration++;
+    if (this.capturing) return false;
 
     const state = this.glState;
     if (!this.hasTextureFrame || state.texWidth !== srcWidth || state.texHeight !== srcHeight) {
@@ -444,6 +475,10 @@ export class FrameDownscaler {
 
   // Re-render the last uploaded WebGL texture at a new display size without a new frame.
   redraw(displayWidth: number, displayHeight: number): boolean {
+    this.lastDisplayWidth = displayWidth;
+    this.lastDisplayHeight = displayHeight;
+    this.displayGeneration++;
+    if (this.capturing) return true;
     if (!this.ready || !this.glState || !this.hasTextureFrame || this.contextLost) return false;
     try {
       return this.renderGl(displayWidth, displayHeight);
@@ -453,8 +488,9 @@ export class FrameDownscaler {
     }
   }
 
-  // Capture a full-resolution PNG from the retained WebGL source texture.
-  async captureSourceBlob(displayWidth: number, displayHeight: number): Promise<Blob> {
+  // Capture a full-resolution PNG from the retained WebGL source texture and
+  // restore the latest requested display size (even if resized mid-capture).
+  async captureSourceBlob(displayWidth?: number, displayHeight?: number): Promise<Blob> {
     if (!this.ready || !this.glState || !this.hasTextureFrame || this.contextLost) {
       throw new Error('screenshot-no-video');
     }
@@ -462,12 +498,27 @@ export class FrameDownscaler {
     if (typeof offscreen.convertToBlob !== 'function') {
       throw new Error('screenshot-encode-failed');
     }
+    if (displayWidth !== undefined && displayHeight !== undefined && !this.capturing) {
+      this.lastDisplayWidth = displayWidth;
+      this.lastDisplayHeight = displayHeight;
+    }
+    const startGen = this.displayGeneration;
     const resized = this.canvas.width !== this.srcWidth || this.canvas.height !== this.srcHeight;
-    if (resized) this.renderGl(this.srcWidth, this.srcHeight);
+    this.capturing = true;
     try {
+      if (resized) this.renderGl(this.srcWidth, this.srcHeight);
       return await offscreen.convertToBlob({ type: 'image/png' });
     } finally {
-      if (resized) this.renderGl(displayWidth, displayHeight);
+      this.capturing = false;
+      if (
+        (resized || this.displayGeneration !== startGen) &&
+        this.ready &&
+        this.glState &&
+        this.hasTextureFrame &&
+        !this.contextLost
+      ) {
+        this.renderGl(this.lastDisplayWidth, this.lastDisplayHeight);
+      }
     }
   }
 
@@ -538,6 +589,7 @@ export class FrameDownscaler {
   }
 
   dispose() {
+    this.clearContextLossTimer();
     this.hasTextureFrame = false;
     if (this.glState) {
       const { gl, program, videoTex, midTex, fbo } = this.glState;

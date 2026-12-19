@@ -295,15 +295,126 @@ test('browser integration: orientation, downscale quality, fallback, context los
         const restoredPixel = readPixel(lossCanvas, 40, 40);
         lossScaler.dispose();
 
-        // 6. OffscreenCanvas full-resolution screenshot from downscaled WebGL surface
+        // 5b. Unrestored context loss times out and triggers one-shot fallback on a static screen
+        const timeoutCanvas = document.createElement('canvas');
+        let timeoutFailures = 0;
+        let timeoutFailedMode = null;
+        const timeoutScaler = new FrameDownscaler(timeoutCanvas, 'webgl', {
+          allowSoftwareWebGL: true,
+          contextLossTimeoutMs: 60,
+          onFailure: (m) => { timeoutFailures++; timeoutFailedMode = m; }
+        });
+        timeoutScaler.draw(src, 1920, 1080, 640, 360);
+        timeoutCanvas.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext();
+        await new Promise((r) => setTimeout(r, 140));
+        const timeoutReady = timeoutScaler.ready;
+        const timeoutDraw = timeoutScaler.draw(src, 1920, 1080, 640, 360);
+        timeoutScaler.dispose();
+        const freshAfterTimeout = document.createElement('canvas');
+        const recoveredCanvas = new FrameDownscaler(freshAfterTimeout, 'canvas');
+        recoveredCanvas.draw(src, 1920, 1080, 640, 360);
+        const recoveredPixel = readPixel(freshAfterTimeout, 40, 40);
+        recoveredCanvas.dispose();
+
+        // 5c. Disposing during context loss cancels the timeout (no late fallback)
+        const cancelCanvas = document.createElement('canvas');
+        let lateFailure = false;
+        const cancelScaler = new FrameDownscaler(cancelCanvas, 'webgl', {
+          allowSoftwareWebGL: true,
+          contextLossTimeoutMs: 50,
+          onFailure: () => { lateFailure = true; }
+        });
+        cancelScaler.draw(src, 1920, 1080, 640, 360);
+        cancelCanvas.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext();
+        cancelScaler.dispose();
+        await new Promise((r) => setTimeout(r, 100));
+
+        // 6. OffscreenCanvas full-resolution screenshot with viewport resize during delayed capture
         const off = new OffscreenCanvas(640, 360);
         const offScaler = new FrameDownscaler(off, 'webgl', { allowSoftwareWebGL: true });
         offScaler.draw(src, 1920, 1080, 640, 360);
-        const shotBlob = await offScaler.captureSourceBlob(640, 360);
+        const origConvert = off.convertToBlob.bind(off);
+        off.convertToBlob = async (opts) => {
+          const blob = await origConvert(opts);
+          await new Promise((r) => setTimeout(r, 40));
+          return blob;
+        };
+        const shotPromise = offScaler.captureSourceBlob(640, 360);
+        await new Promise((r) => setTimeout(r, 10));
+        offScaler.redraw(960, 540);
+        const shotBlob = await shotPromise;
         const shotBmp = await createImageBitmap(shotBlob);
         const shotSize = { w: shotBmp.width, h: shotBmp.height, afterW: off.width, afterH: off.height };
         shotBmp.close();
         offScaler.dispose();
+
+        // 6b. direct.worker.ts triggers one-shot canvas fallback when only the auxiliary 2D context fails
+        const workerBlob = new Blob([
+          'let ctx2dCalls = 0;' +
+          'const origGetCtx = OffscreenCanvas.prototype.getContext;' +
+          'OffscreenCanvas.prototype.getContext = function(type, opts) {' +
+          '  if (type === "2d" && ++ctx2dCalls === 2) return null;' +
+          '  return origGetCtx.call(this, type, opts);' +
+          '};' +
+          'self.WebSocket = class {' +
+          '  static OPEN = 1; static CLOSED = 3; static CONNECTING = 0;' +
+          '  readyState = 1;' +
+          '  constructor() {' +
+          '    setTimeout(() => {' +
+          '      this.onopen?.();' +
+          '      for (let f = 0; f < 3; f++) {' +
+          '        const msg = new ArrayBuffer(13);' +
+          '        const v = new DataView(msg);' +
+          '        v.setUint8(0, 1);' +
+          '        v.setBigUint64(1, BigInt((f + 1) * 1000), true);' +
+          '        this.onmessage?.({ data: msg });' +
+          '      }' +
+          '    }, 5);' +
+          '  }' +
+          '  send() {}' +
+          '  close() { this.readyState = 3; }' +
+          '};' +
+          'self.VideoDecoder = class {' +
+          '  state = "configured"; decodeQueueSize = 0;' +
+          '  constructor(init) { this._out = init.output; }' +
+          '  configure() {}' +
+          '  decode() {' +
+          '    this._out(new VideoFrame(new Uint8Array(16 * 16 * 4), { format: "RGBA", codedWidth: 16, codedHeight: 16, timestamp: 1000 }));' +
+          '  }' +
+          '  close() { this.state = "closed"; }' +
+          '};' +
+          'await import(' + JSON.stringify(location.origin + '/src/pages/desktop/screen/direct.worker.ts') + ');' +
+          'self.postMessage({ type: "test-ready" });'
+        ], { type: 'text/javascript' });
+        const workerUrl = URL.createObjectURL(workerBlob);
+        const testWorker = new Worker(workerUrl, { type: 'module' });
+        const workerFallbacks = [];
+        await new Promise((resolveReady, rejectReady) => {
+          const timer = setTimeout(() => rejectReady(new Error('worker load timeout')), 5000);
+          testWorker.onerror = (err) => { clearTimeout(timer); rejectReady(new Error(err.message)); };
+          testWorker.onmessage = (e) => {
+            if (e.data?.type === 'test-ready') {
+              clearTimeout(timer);
+              resolveReady();
+            } else if (e.data?.type === 'smoothing-fallback') {
+              workerFallbacks.push(e.data.failedMode);
+            }
+          };
+        });
+        const workerCanvas = new OffscreenCanvas(640, 360);
+        testWorker.postMessage({
+          type: 'video',
+          codec: 'h264',
+          canvas: workerCanvas,
+          url: 'ws://127.0.0.1/api/stream/video/direct?codec=h264',
+          renderMode: 'immediate',
+          smoothing: 'canvas',
+          displayWidth: 640,
+          displayHeight: 360
+        }, [workerCanvas]);
+        await new Promise((r) => setTimeout(r, 150));
+        testWorker.terminate();
+        URL.revokeObjectURL(workerUrl);
 
         // 7. Magnifier sampling at right-bottom corner on downscaled backing canvas
         const magTarget = document.createElement('canvas');
@@ -356,8 +467,19 @@ test('browser integration: orientation, downscale quality, fallback, context los
           tileInside,
           tileOutside,
           fallback: { brokenReady: broken.ready, failedCallback, brokenDraw, fallbackDraw, fallbackPixel },
-          contextLoss: { drawWhileLost, restored, restoredPixel },
+          contextLoss: {
+            drawWhileLost,
+            restored,
+            restoredPixel,
+            timeoutFailures,
+            timeoutFailedMode,
+            timeoutReady,
+            timeoutDraw,
+            recoveredPixel,
+            lateFailure
+          },
           shotSize,
+          workerFallbacks,
           magCenter,
           recSettings: { width: recSettings.width, height: recSettings.height },
           bench
@@ -415,15 +537,26 @@ test('browser integration: orientation, downscale quality, fallback, context los
     assert.equal(report.fallback.fallbackDraw, true);
     assert.ok(report.fallback.fallbackPixel[0] > 240 && report.fallback.fallbackPixel[1] < 15);
 
-    // 5. Context loss rejects frames until restored, then repaints static source
+    // 5. Context loss rejects frames until restored, times out when unrestored, and cancels on dispose
     assert.equal(report.contextLoss.drawWhileLost, false);
     assert.equal(report.contextLoss.restored, true);
     assert.ok(
       report.contextLoss.restoredPixel[0] > 240 && report.contextLoss.restoredPixel[1] < 15
     );
+    assert.equal(report.contextLoss.timeoutFailures, 1);
+    assert.equal(report.contextLoss.timeoutFailedMode, 'webgl');
+    assert.equal(report.contextLoss.timeoutReady, false);
+    assert.equal(report.contextLoss.timeoutDraw, false);
+    assert.ok(
+      report.contextLoss.recoveredPixel[0] > 240 && report.contextLoss.recoveredPixel[1] < 15
+    );
+    assert.equal(report.contextLoss.lateFailure, false);
 
-    // 6. Full-resolution screenshot from downscaled WebGL OffscreenCanvas
-    assert.deepEqual(report.shotSize, { w: 1920, h: 1080, afterW: 640, afterH: 360 });
+    // 6. Full-resolution screenshot restores the latest resized viewport size (960x540), not stale 640x360
+    assert.deepEqual(report.shotSize, { w: 1920, h: 1080, afterW: 960, afterH: 540 });
+
+    // 6b. direct.worker.ts emits one-shot canvas fallback when auxiliary 2D context fails
+    assert.deepEqual(report.workerFallbacks, ['canvas']);
 
     // 7. Magnifier samples the magenta marker at right-bottom edge
     assert.ok(report.magCenter[0] > 220 && report.magCenter[1] < 35 && report.magCenter[2] > 220);

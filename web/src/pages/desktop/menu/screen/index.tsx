@@ -13,6 +13,7 @@ import { useDismissMobileMenu } from '@/components/mobile-menu-context';
 
 import { QuickVideo } from './quick-video';
 import { Scale } from './scale';
+import { Smoothing } from './smoothing';
 
 export const Screen = () => {
   const { t } = useTranslation();
@@ -39,6 +40,7 @@ export const Screen = () => {
       </div>
       <QuickVideo open={open} />
       <Scale />
+      <Smoothing />
       <div className="border-line my-1 border-t" />
       <Button
         type="text"

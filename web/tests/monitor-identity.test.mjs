@@ -139,6 +139,7 @@ test('an identity change rewrites the monitor and is sent once', () => {
     mjpegChroma: 420,
     hevcDirect: null,
     directPlayback: 'paced',
+    videoSmoothing: 'webgl',
     frameDetect: false,
     identity: ''
   };
@@ -153,7 +154,9 @@ test('an identity change rewrites the monitor and is sent once', () => {
       direct: true,
       webrtc: true,
       directH265: true,
-      webrtcH265: true
+      webrtcH265: true,
+      webgl: true,
+      canvas: true
     }),
     {}
   );
@@ -163,7 +166,9 @@ test('an identity change rewrites the monitor and is sent once', () => {
       direct: true,
       webrtc: true,
       directH265: true,
-      webrtcH265: true
+      webrtcH265: true,
+      webgl: true,
+      canvas: true
     }).identity,
     'identity'
   );

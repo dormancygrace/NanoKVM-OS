@@ -17,8 +17,9 @@ import {
   type VideoCapabilities,
   type VideoDraft
 } from '@/lib/video-model';
+import { getSmoothingSupport } from '@/lib/video-smoothing.ts';
 import { pollWhileVisible } from '@/lib/visible-poll.ts';
-import { resolutionAtom, streamFpsAtom, videoModeAtom } from '@/jotai/screen';
+import { resolutionAtom, streamFpsAtom, videoModeAtom, videoSmoothingAtom } from '@/jotai/screen';
 
 // "Straight from capture", or "Through the video processor (VPSS): <why>".
 export function videoPathText(t: TFunction, path: number | undefined) {
@@ -39,7 +40,12 @@ function directCaptureOf(status: ScreenStatus): DirectCapture {
   return { h264: status.viDirectH264Supported === true, h265: status.hevcDirectSupported === true };
 }
 
-function savedDraft(status: ScreenStatus, caps: VideoCapabilities, mode: string): VideoDraft {
+function savedDraft(
+  status: ScreenStatus,
+  caps: VideoCapabilities,
+  mode: string,
+  videoSmoothing: VideoDraft['videoSmoothing']
+): VideoDraft {
   return {
     monitor: status.monitor,
     portrait: status.portrait ? status.portraitResolution : 0,
@@ -55,6 +61,7 @@ function savedDraft(status: ScreenStatus, caps: VideoCapabilities, mode: string)
         ? status.hevcDirect !== 0
         : null,
     directPlayback: storage.getDirectPlayback(),
+    videoSmoothing,
     frameDetect: status.frameDetect === true,
     identity: identityKey(caps.monitor.identity)
   };
@@ -68,7 +75,8 @@ function probeBrowserSupport() {
     direct: window.isSecureContext && !!window.VideoDecoder,
     webrtc: !!window.RTCPeerConnection,
     directH265: await isEncoderCodecSupported('direct', 'h265'),
-    webrtcH265: await isEncoderCodecSupported('webrtc', 'h265')
+    webrtcH265: await isEncoderCodecSupported('webrtc', 'h265'),
+    ...getSmoothingSupport()
   }))());
 }
 
@@ -76,6 +84,7 @@ function probeBrowserSupport() {
 export function useVideoSettings(pollMs = 3000) {
   const { account } = useAuth();
   const mode = useAtomValue(videoModeAtom);
+  const videoSmoothing = useAtomValue(videoSmoothingAtom);
   const [status, setStatus] = useState<ScreenStatus>();
   const [caps, setCaps] = useState<VideoCapabilities>();
   const [browser, setBrowser] = useState<BrowserSupport>();
@@ -108,8 +117,8 @@ export function useVideoSettings(pollMs = 3000) {
   }, [refresh, pollMs]);
 
   const saved = useMemo(
-    () => (status && caps ? savedDraft(status, caps, mode) : undefined),
-    [status, caps, mode]
+    () => (status && caps ? savedDraft(status, caps, mode, videoSmoothing) : undefined),
+    [status, caps, mode, videoSmoothing]
   );
   const directCapture = useMemo(() => (status ? directCaptureOf(status) : undefined), [status]);
   return {

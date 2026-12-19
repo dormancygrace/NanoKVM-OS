@@ -1,9 +1,11 @@
 import { isMenuPreset, type MenuPreset } from './menu-presets.ts';
 import type { DirectPlayback } from './video-model.ts';
+import type { VideoSmoothing } from './video-smoothing.ts';
 
 const LANGUAGE_KEY = 'nano-kvm-language';
 const VIDEO_MODE_KEY = 'nano-kvm-vide-mode';
 const VIDEO_SCALE_KEY = 'nano-kvm-video-scale';
+const VIDEO_SMOOTHING_KEY = 'nano-kvm-video-smoothing';
 const MOUSE_STYLE_KEY = 'nano-kvm-mouse-style';
 const MOUSE_MODE_KEY = 'nano-kvm-mouse-mode';
 const INPUT_ADAPTER_KEY = 'nano-kvm-input-adapter';
@@ -177,6 +179,15 @@ export function getDirectPlayback(): DirectPlayback {
 
 export function setDirectPlayback(mode: DirectPlayback) {
   localStorage.setItem('direct-playback', mode);
+}
+
+export function getVideoSmoothing(): VideoSmoothing | null {
+  const value = localStorage.getItem(VIDEO_SMOOTHING_KEY);
+  return value === 'webgl' || value === 'canvas' || value === 'off' ? value : null;
+}
+
+export function setVideoSmoothing(mode: VideoSmoothing) {
+  localStorage.setItem(VIDEO_SMOOTHING_KEY, mode);
 }
 
 // The layout of the host a paste is typed for, and how fast: the last ones

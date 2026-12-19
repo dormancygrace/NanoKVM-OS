@@ -9,6 +9,7 @@ import {
   identityRequest,
   type MonitorIdentity
 } from './monitor-identity';
+import type { VideoSmoothing } from './video-smoothing';
 
 // 'video-memory': the booted video memory cannot capture it, on a device that
 // has not restarted since the update to the shared video memory.
@@ -117,6 +118,7 @@ export type VideoCapabilities = {
 export type Transport = 'direct' | 'webrtc' | 'mjpeg';
 export type Codec = 'h264' | 'h265';
 export type DirectPlayback = 'paced' | 'immediate';
+export type { VideoSmoothing };
 
 // What this browser can play; probed once by the page.
 export type BrowserSupport = {
@@ -124,6 +126,8 @@ export type BrowserSupport = {
   webrtc: boolean;
   directH265: boolean;
   webrtcH265: boolean;
+  webgl: boolean;
+  canvas: boolean;
 };
 
 export type VideoDraft = {
@@ -142,6 +146,7 @@ export type VideoDraft = {
   // hevcDirect); null when neither H.265 nor H.264 can read capture frames.
   hevcDirect: boolean | null;
   directPlayback: DirectPlayback;
+  videoSmoothing: VideoSmoothing;
   frameDetect: boolean;
   // The monitor identity as identityKey: '' is NanoKVM's own.
   identity: string;

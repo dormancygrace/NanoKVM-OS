@@ -14,11 +14,12 @@ import {
 import { getBaseUrl } from '@/lib/service.ts';
 import { client } from '@/lib/websocket.ts';
 import { mouseStyleAtom } from '@/jotai/mouse';
-import { screenshotSourceAtom } from '@/jotai/screen.ts';
+import { screenshotSourceAtom, videoScaleAtom, videoSmoothingAtom } from '@/jotai/screen.ts';
 
 // Inline: a tab left open across a device reboot would fetch the worker script
 // over its stale connection, and the player would wait until that fetch failed.
 import DirectWorker from './direct.worker.ts?worker&inline';
+import { measureDisplaySize, observeDisplaySize } from './downscaler.ts';
 import { ScreenViewport } from './viewport.tsx';
 
 export const H264Direct = ({
@@ -28,8 +29,11 @@ export const H264Direct = ({
 }) => {
   const { t } = useTranslation();
   const mouseStyle = useAtomValue(mouseStyleAtom);
+  const videoScale = useAtomValue(videoScaleAtom);
+  const videoSmoothing = useAtomValue(videoSmoothingAtom);
   const setScreenshotSource = useSetAtom(screenshotSourceAtom);
   const [fatalError, setFatalError] = useState<string | null>(null);
+  const smoothingRef = useRef(videoSmoothing);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const workerRef = useRef<Worker | null>(null);
@@ -67,7 +71,18 @@ export const H264Direct = ({
   }, []);
 
   useEffect(() => {
+    if (smoothingRef.current === 'off' || !canvasRef.current || !workerRef.current) return;
+    const size = measureDisplaySize(canvasRef.current);
+    workerRef.current.postMessage({
+      type: 'resize',
+      displayWidth: size.width,
+      displayHeight: size.height
+    });
+  }, [videoScale]);
+
+  useEffect(() => {
     let disposed = false;
+    let stopResizeObserver: (() => void) | null = null;
     const pendingScreenshots = screenshotRequests.current;
     // The recording that receives this worker's frames, if any.
     let recorder: {
@@ -196,6 +211,8 @@ export const H264Direct = ({
             })
         });
       };
+      const smoothing = smoothingRef.current;
+      const initialSize = measureDisplaySize(canvasRef.current);
       worker.postMessage(
         {
           type: 'video',
@@ -206,10 +223,22 @@ export const H264Direct = ({
           decoderPreference,
           renderMode,
           playoutDelayMs,
-          flowControl
+          flowControl,
+          smoothing,
+          displayWidth: initialSize.width,
+          displayHeight: initialSize.height
         },
         [offscreen]
       );
+      if (smoothing !== 'off') {
+        stopResizeObserver = observeDisplaySize(canvasRef.current, ({ width, height }) => {
+          workerRef.current?.postMessage({
+            type: 'resize',
+            displayWidth: width,
+            displayHeight: height
+          });
+        });
+      }
       publishRecordingSource({
         codec,
         start: (onPacket, onEnd) => {
@@ -231,6 +260,7 @@ export const H264Direct = ({
 
     return () => {
       disposed = true;
+      stopResizeObserver?.();
       endRecording('closed');
       publishRecordingSource(null);
       const worker = workerRef.current;

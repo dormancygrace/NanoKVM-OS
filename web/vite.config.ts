@@ -60,6 +60,7 @@ const desktopHelpers = new Set(
     'lib/screenshot.ts',
     'lib/usb-audio-stream.ts',
     'lib/video-audio.ts',
+    'lib/video-smoothing.ts',
     'lib/audio-sdp.ts',
     'lib/webrtc-audio-recording.ts',
     'lib/visible-poll.ts',

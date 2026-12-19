@@ -2,14 +2,20 @@ import Queue from 'yocto-queue';
 
 import { ConnectRecovery, RECOVERY_RECONNECT_DELAY } from '@/lib/connect-recovery.ts';
 import { DIRECT_H264_CODEC, DIRECT_H265_CODEC } from '@/lib/encoder.ts';
+import type { VideoSmoothing } from '@/lib/video-smoothing.ts';
 
 import { DirectMetrics } from './direct-metrics.ts';
 import { DirectPlayout } from './direct-playout.ts';
+import { FrameDownscaler } from './downscaler.ts';
 import { probeTimeout } from './stall-check.ts';
 import { fullVisibleRect, h265PictureSize } from './visible-rect.ts';
 
 let canvas: OffscreenCanvas | null = null;
-let ctx: OffscreenCanvasRenderingContext2D | null = null;
+let downscaler: FrameDownscaler | null = null;
+let sourceCanvas: OffscreenCanvas | null = null;
+let sourceCtx: OffscreenCanvasRenderingContext2D | null = null;
+let displayWidth = 0;
+let displayHeight = 0;
 let rendering: boolean = false;
 let flushScheduled: boolean = false;
 let decoder: VideoDecoder | null = null;
@@ -73,7 +79,7 @@ const frameQueue = new Queue<VideoFrame>();
 const frameChannel = new MessageChannel();
 
 type WorkerMessage = {
-  type: 'video' | 'stop' | 'screenshot' | 'record' | 'keyframe' | 'check';
+  type: 'video' | 'stop' | 'screenshot' | 'record' | 'keyframe' | 'check' | 'resize';
   record?: boolean;
   requestId?: number;
   codec?: 'h264' | 'h265';
@@ -84,6 +90,9 @@ type WorkerMessage = {
   decoderPreference?: 'prefer-hardware' | 'prefer-software' | 'no-preference';
   playoutDelayMs?: number;
   flowControl?: boolean;
+  smoothing?: VideoSmoothing;
+  displayWidth?: number;
+  displayHeight?: number;
 };
 
 let codec: 'h264' | 'h265' = 'h264';
@@ -129,10 +138,14 @@ self.onmessage = (event: MessageEvent<WorkerMessage>) => {
           : 'prefer-hardware';
       allowHardwareFallback = !explicitPreference && codec === 'h264';
       flowControl = event.data.flowControl !== false;
-      ctx = canvas!.getContext('2d', {
-        alpha: false,
+      displayWidth = event.data.displayWidth ?? 0;
+      displayHeight = event.data.displayHeight ?? 0;
+      downscaler?.dispose();
+      downscaler = new FrameDownscaler(canvas, event.data.smoothing ?? 'off', {
         desynchronized: true
-      }) as OffscreenCanvasRenderingContext2D;
+      });
+      sourceCanvas = null;
+      sourceCtx = null;
       streamUrl = url;
       stopped = false;
       if (renderMode !== 'immediate' || metrics) startAnimation();
@@ -165,6 +178,27 @@ self.onmessage = (event: MessageEvent<WorkerMessage>) => {
       animationRequest = null;
       if (reportTimer !== null) clearInterval(reportTimer);
       reportTimer = null;
+      downscaler?.dispose();
+      downscaler = null;
+      sourceCanvas = null;
+      sourceCtx = null;
+      break;
+    case 'resize':
+      displayWidth = event.data.displayWidth ?? 0;
+      displayHeight = event.data.displayHeight ?? 0;
+      if (paintSerial > 0 && downscaler) {
+        if (downscaler.mode === 'webgl') {
+          downscaler.redraw(displayWidth, displayHeight);
+        } else if (downscaler.mode === 'canvas' && sourceCanvas) {
+          downscaler.draw(
+            sourceCanvas,
+            sourceCanvas.width,
+            sourceCanvas.height,
+            displayWidth,
+            displayHeight
+          );
+        }
+      }
       break;
     case 'screenshot':
       void captureScreenshot(event.data.requestId);
@@ -184,12 +218,17 @@ self.onmessage = (event: MessageEvent<WorkerMessage>) => {
 
 async function captureScreenshot(requestId?: number) {
   if (!requestId) return;
-  if (!canvas || !ctx || paintSerial === 0) {
+  if (!canvas || !downscaler?.ready || paintSerial === 0) {
     self.postMessage({ type: 'screenshot-result', requestId, code: 'no-frame' });
     return;
   }
   try {
-    const blob = await canvas.convertToBlob({ type: 'image/png' });
+    const blob =
+      downscaler.mode === 'webgl'
+        ? await downscaler.captureSourceBlob(displayWidth, displayHeight)
+        : downscaler.mode === 'canvas' && sourceCanvas
+          ? await sourceCanvas.convertToBlob({ type: 'image/png' })
+          : await canvas.convertToBlob({ type: 'image/png' });
     self.postMessage({ type: 'screenshot-result', requestId, blob });
   } catch {
     self.postMessage({ type: 'screenshot-result', requestId, code: 'encode-failed' });
@@ -626,18 +665,36 @@ function withFullVisibleRect(frame: VideoFrame): VideoFrame {
 }
 
 function renderFrame(decoded: VideoFrame) {
-  if (!canvas || !ctx) {
+  if (!canvas || !downscaler?.ready) {
     decoded.close();
     return;
   }
 
   const frame = withFullVisibleRect(decoded);
   try {
-    if (canvas.width !== frame.displayWidth || canvas.height !== frame.displayHeight) {
-      canvas.width = frame.displayWidth;
-      canvas.height = frame.displayHeight;
+    if (downscaler.mode === 'canvas') {
+      if (
+        !sourceCanvas ||
+        !sourceCtx ||
+        sourceCanvas.width !== frame.displayWidth ||
+        sourceCanvas.height !== frame.displayHeight
+      ) {
+        sourceCanvas = new OffscreenCanvas(frame.displayWidth, frame.displayHeight);
+        sourceCtx = sourceCanvas.getContext('2d', { alpha: false });
+      }
+      if (sourceCtx) {
+        sourceCtx.drawImage(frame, 0, 0, frame.displayWidth, frame.displayHeight);
+        downscaler.draw(
+          sourceCanvas,
+          frame.displayWidth,
+          frame.displayHeight,
+          displayWidth,
+          displayHeight
+        );
+      }
+    } else {
+      downscaler.draw(frame, frame.displayWidth, frame.displayHeight, displayWidth, displayHeight);
     }
-    ctx.drawImage(frame, 0, 0, canvas.width, canvas.height);
     paintSerial++;
     paintedTimestamp = frame.timestamp;
     metrics?.paint(frame.timestamp);

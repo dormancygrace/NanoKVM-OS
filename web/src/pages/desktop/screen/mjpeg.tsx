@@ -7,8 +7,15 @@ import { getVideoCapabilities } from '@/api/vm.ts';
 import { captureMediaElement } from '@/lib/screenshot.ts';
 import { getBaseUrl } from '@/lib/service.ts';
 import { mouseStyleAtom } from '@/jotai/mouse.ts';
-import { resolutionAtom, screenRecordingAtom, screenshotSourceAtom } from '@/jotai/screen.ts';
+import {
+  resolutionAtom,
+  screenRecordingAtom,
+  screenshotSourceAtom,
+  videoScaleAtom,
+  videoSmoothingAtom
+} from '@/jotai/screen.ts';
 
+import { FrameDownscaler, measureDisplaySize, observeDisplaySize } from './downscaler.ts';
 import { mjpegTilesSupported } from './mjpeg-mode.ts';
 import { startTileStream } from './mjpeg-tiles.ts';
 import { ScreenViewport } from './viewport.tsx';
@@ -63,26 +70,60 @@ export const Mjpeg = () => {
 const MjpegTiles = () => {
   const resolution = useAtomValue(resolutionAtom);
   const mouseStyle = useAtomValue(mouseStyleAtom);
+  const videoScale = useAtomValue(videoScaleAtom);
+  const smoothing = useAtomValue(videoSmoothingAtom);
   const setScreenshotSource = useSetAtom(screenshotSourceAtom);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const redrawRef = useRef<(() => void) | null>(null);
   const stopped = useHiddenStop();
 
   useEffect(() => {
+    redrawRef.current?.();
+  }, [videoScale]);
+
+  useEffect(() => {
     const canvas = canvasRef.current;
-    const context = canvas?.getContext('2d', { alpha: false });
-    if (!canvas || !context) return;
+    if (!canvas) return;
     if (stopped) {
       // The socket is closed and nothing retries; the next connection starts
       // with a whole picture.
       setScreenshotSource(null);
       return;
     }
+
+    const downscaler = smoothing === 'off' ? null : new FrameDownscaler(canvas, smoothing);
+    const smooth = downscaler !== null && downscaler.mode !== 'off' && downscaler.ready;
+    const source = smooth ? document.createElement('canvas') : canvas;
+    const context = source.getContext('2d', { alpha: false });
+    if (!context) {
+      downscaler?.dispose();
+      return;
+    }
+
+    let displaySize = smooth ? measureDisplaySize(canvas) : { width: 0, height: 0 };
+    const redraw = () => {
+      if (!smooth || !downscaler || !source.width || !source.height) return;
+      downscaler.draw(source, source.width, source.height, displaySize.width, displaySize.height);
+    };
+    const stopResize = smooth
+      ? observeDisplaySize(canvas, (size) => {
+          displaySize = size;
+          redraw();
+        })
+      : null;
+    redrawRef.current = smooth
+      ? () => {
+          displaySize = measureDisplaySize(canvas);
+          redraw();
+        }
+      : null;
+
     void stopFrameDetect(10).catch(() => {});
     setScreenshotSource(null);
 
     const publish = (width: number, height: number) => {
-      canvas.width = width;
-      canvas.height = height;
+      source.width = width;
+      source.height = height;
       canvas.dataset.mediaWidth = String(width);
       canvas.dataset.mediaHeight = String(height);
       setScreenshotSource({
@@ -90,7 +131,7 @@ const MjpegTiles = () => {
         height,
         capture: () =>
           new Promise<Blob>((resolve, reject) =>
-            canvas.toBlob(
+            source.toBlob(
               (blob) => (blob ? resolve(blob) : reject(new Error('screenshot-encode-failed'))),
               'image/png'
             )
@@ -98,25 +139,33 @@ const MjpegTiles = () => {
       });
     };
 
-    return startTileStream<ImageBitmap>({
+    const stopStream = startTileStream<ImageBitmap>({
       connect: () => new WebSocket(`${getBaseUrl('ws')}/api/stream/mjpeg/tiles`),
       decode: (tile) => createImageBitmap(new Blob([tile.jpeg], { type: 'image/jpeg' })),
       draw: (message, decoded, first) => {
         // The first picture of this effect publishes the screenshot source
         // again, also when the canvas keeps its size.
-        if (first || canvas.width !== message.width || canvas.height !== message.height) {
+        if (first || source.width !== message.width || source.height !== message.height) {
           publish(message.width, message.height);
         }
         for (const { tile, bitmap } of decoded) {
           context.drawImage(bitmap, tile.x, tile.y, tile.width, tile.height);
         }
+        redraw();
       },
       later: (callback, ms) => {
         const timer = window.setTimeout(callback, ms);
         return () => window.clearTimeout(timer);
       }
     });
-  }, [resolution, setScreenshotSource, stopped]);
+
+    return () => {
+      redrawRef.current = null;
+      stopResize?.();
+      stopStream();
+      downscaler?.dispose();
+    };
+  }, [resolution, setScreenshotSource, smoothing, stopped]);
 
   useEffect(() => () => setScreenshotSource(null), [setScreenshotSource]);
 

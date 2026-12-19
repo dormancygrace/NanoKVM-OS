@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Collapse, message, Select, Switch } from 'antd';
+import { useSetAtom } from 'jotai';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -26,6 +27,7 @@ import {
   type VideoCapabilities,
   type VideoDraft
 } from '@/lib/video-model';
+import { videoSmoothingAtom } from '@/jotai/screen';
 import { confirmAction } from '@/components/ui/confirm.ts';
 import { PanelTitle } from '@/components/ui/settings.tsx';
 
@@ -64,6 +66,7 @@ export const VideoForm = ({
   const [busy, setBusy] = useState(false);
   const applying = useRef(false);
   const syncAtoms = useSyncStreamAtoms();
+  const setVideoSmoothing = useSetAtom(videoSmoothingAtom);
 
   // Follow device changes made elsewhere while nothing is being edited.
   const savedKey = JSON.stringify(saved);
@@ -123,6 +126,7 @@ export const VideoForm = ({
         confirmPowerCycle: powerCycle
       });
       if (admin) syncAtoms(next, caps);
+      if (next.videoSmoothing !== saved.videoSmoothing) setVideoSmoothing(next.videoSmoothing);
       if (next.syncRefresh) setDraft({ ...next, syncRefresh: undefined });
       if (!result.reloading) {
         message.success(
@@ -467,6 +471,40 @@ export const VideoForm = ({
                 : 'videoSettings.directSmoothHint'
             )
           )}
+        {row(
+          t('videoSettings.smoothing'),
+          <Select
+            className="w-full"
+            aria-label={t('videoSettings.smoothing')}
+            value={draft.videoSmoothing}
+            disabled={busy}
+            onChange={(value) => change('videoSmoothing', value)}
+            options={[
+              {
+                value: 'webgl',
+                label: browser.webgl
+                  ? t('videoSettings.smoothingWebgl')
+                  : `${t('videoSettings.smoothingWebgl')} — ${t('videoSettings.smoothingUnsupported')}`,
+                disabled: !browser.webgl
+              },
+              {
+                value: 'canvas',
+                label: browser.canvas
+                  ? t('videoSettings.smoothingCanvas')
+                  : `${t('videoSettings.smoothingCanvas')} — ${t('videoSettings.smoothingUnsupported')}`,
+                disabled: !browser.canvas
+              },
+              { value: 'off', label: t('videoSettings.smoothingOff') }
+            ]}
+          />,
+          t(
+            draft.videoSmoothing === 'webgl'
+              ? 'videoSettings.smoothingWebglHint'
+              : draft.videoSmoothing === 'canvas'
+                ? 'videoSettings.smoothingCanvasHint'
+                : 'videoSettings.smoothingOffHint'
+          )
+        )}
       </section>
 
       <Collapse

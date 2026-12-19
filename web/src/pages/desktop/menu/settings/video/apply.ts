@@ -14,7 +14,7 @@ type ApplyDeps = {
   selectEncoderCodec: typeof selectEncoderCodec;
   updateFrameDetect: typeof updateFrameDetect;
   setEncoderCodec: typeof setEncoderCodec;
-  storage: Pick<typeof storage, 'setVideoMode' | 'setDirectPlayback'>;
+  storage: Pick<typeof storage, 'setVideoMode' | 'setDirectPlayback' | 'setVideoSmoothing'>;
   reload: () => void;
   clearPlaybackOverrides: () => void;
 };
@@ -97,6 +97,9 @@ export async function applyVideoDraft(
   if (draft.directPlayback !== saved.directPlayback) {
     deps.storage.setDirectPlayback(draft.directPlayback);
     deps.clearPlaybackOverrides();
+  }
+  if (draft.videoSmoothing !== saved.videoSmoothing) {
+    deps.storage.setVideoSmoothing(draft.videoSmoothing);
   }
   if (draft.transport !== saved.transport) deps.storage.setVideoMode(storedMode(draft.transport));
   const reconnect =

@@ -14,8 +14,14 @@ import { createVideoAudioChannel, getVideoAudio, publishVideoAudio } from '@/lib
 import { recordAudioReceiver } from '@/lib/webrtc-audio-recording.ts';
 import { client } from '@/lib/websocket.ts';
 import { mouseStyleAtom } from '@/jotai/mouse.ts';
-import { screenRecordingAtom, screenshotSourceAtom } from '@/jotai/screen.ts';
+import {
+  screenRecordingAtom,
+  screenshotSourceAtom,
+  videoScaleAtom,
+  videoSmoothingAtom
+} from '@/jotai/screen.ts';
 
+import { FrameDownscaler, measureDisplaySize, observeDisplaySize } from './downscaler.ts';
 import { StallCheck, StallProbe } from './stall-check.ts';
 import { ScreenViewport } from './viewport.tsx';
 import { startWebrtcDiagnostics } from './webrtc-diagnostics.ts';
@@ -57,12 +63,17 @@ export const H264Webrtc = ({
 }) => {
   const { t } = useTranslation();
   const mouseStyle = useAtomValue(mouseStyleAtom);
+  const videoScale = useAtomValue(videoScaleAtom);
+  const smoothing = useAtomValue(videoSmoothingAtom);
   const setScreenshotSource = useSetAtom(screenshotSourceAtom);
   const [isLoading, setIsLoading] = useState(true);
   const [connectionAttempt, setConnectionAttempt] = useState(0);
   const [notificationApi, contextHolder] = notification.useNotification();
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const downscalerRef = useRef<FrameDownscaler | null>(null);
+  const displaySizeRef = useRef({ width: 0, height: 0 });
   const diagnosticsRef = useRef<HTMLOutputElement | null>(null);
   const diagnostics = new URLSearchParams(window.location.search).get('webrtcStats') === '1';
   const videoOfferSent = useRef(false);
@@ -79,11 +90,58 @@ export const H264Webrtc = ({
     updatePauseRef.current();
   }, [recording]);
 
+  const paintCanvas = () => {
+    const element = videoRef.current;
+    const canvas = canvasRef.current;
+    const downscaler = downscalerRef.current;
+    if (!element || !canvas || !downscaler?.ready) return;
+    if (element.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
+    const { videoWidth, videoHeight } = element;
+    if (!videoWidth || !videoHeight) return;
+    if (
+      canvas.dataset.mediaWidth !== String(videoWidth) ||
+      canvas.dataset.mediaHeight !== String(videoHeight)
+    ) {
+      canvas.dataset.mediaWidth = String(videoWidth);
+      canvas.dataset.mediaHeight = String(videoHeight);
+    }
+    downscaler.draw(
+      element,
+      videoWidth,
+      videoHeight,
+      displaySizeRef.current.width,
+      displaySizeRef.current.height
+    );
+  };
+
+  useEffect(() => {
+    if (smoothing === 'off' || !canvasRef.current) return;
+    const canvas = canvasRef.current;
+    const downscaler = new FrameDownscaler(canvas, smoothing);
+    downscalerRef.current = downscaler;
+    const stopResize = observeDisplaySize(canvas, (size) => {
+      displaySizeRef.current = size;
+      paintCanvas();
+    });
+    return () => {
+      stopResize();
+      downscaler.dispose();
+      if (downscalerRef.current === downscaler) downscalerRef.current = null;
+    };
+  }, [smoothing]);
+
+  useEffect(() => {
+    if (smoothing === 'off' || !canvasRef.current) return;
+    displaySizeRef.current = measureDisplaySize(canvasRef.current);
+    paintCanvas();
+  }, [smoothing, videoScale]);
+
   const updateScreenshotSource = () => {
     const element = videoRef.current;
     if (!element || element.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
     const { videoWidth: width, videoHeight: height } = element;
     if (!width || !height) return;
+    if (smoothing !== 'off') paintCanvas();
     setScreenshotSource({ width, height, capture: () => captureMediaElement(element) });
   };
 
@@ -465,9 +523,20 @@ export const H264Webrtc = ({
     // currentTime keeps advancing for a while after the frames stop, so time the frames.
     const onVideoFrame = () => {
       stall.frame(Date.now());
+      if (smoothing !== 'off') paintCanvas();
       if (!disposed) videoElement?.requestVideoFrameCallback?.(onVideoFrame);
     };
-    videoElement?.requestVideoFrameCallback?.(onVideoFrame);
+    let fallbackRaf = 0;
+    if (videoElement?.requestVideoFrameCallback) {
+      videoElement.requestVideoFrameCallback(onVideoFrame);
+    } else if (smoothing !== 'off') {
+      const tick = () => {
+        if (disposed) return;
+        paintCanvas();
+        fallbackRaf = requestAnimationFrame(tick);
+      };
+      fallbackRaf = requestAnimationFrame(tick);
+    }
     // Hidden for HIDDEN_PAUSE_DELAY: the device is told to send this viewer
     // no video (and encodes none when nobody else watches). The connection,
     // the audio and the input stay, so the picture is back with the next key
@@ -532,6 +601,7 @@ export const H264Webrtc = ({
 
     return () => {
       disposed = true;
+      if (fallbackRaf) cancelAnimationFrame(fallbackRaf);
       clearInterval(stallProbeTimer);
       stallProbe.dispose();
       document.removeEventListener('visibilitychange', onVisibilityChange);
@@ -562,7 +632,14 @@ export const H264Webrtc = ({
       clearTimeout(connectionTimeoutTimer);
       clearTimeout(signalingConnectTimer);
     };
-  }, [connectionAttempt, notificationApi, diagnostics, onEncoderConflict, setScreenshotSource]);
+  }, [
+    connectionAttempt,
+    notificationApi,
+    diagnostics,
+    onEncoderConflict,
+    setScreenshotSource,
+    smoothing
+  ]);
 
   useEffect(() => {
     return () => {
@@ -574,27 +651,58 @@ export const H264Webrtc = ({
     <div className="relative h-full min-h-0 w-full min-w-0 overflow-hidden">
       {contextHolder}
 
-      <ScreenViewport>
-        <video
-          id="screen"
-          ref={videoRef}
-          className={clsx('block touch-none select-none', mouseStyle)}
-          muted
-          autoPlay
-          playsInline
-          controls={false}
-          onClick={(e) => {
-            e.stopPropagation();
-            e.preventDefault();
-          }}
-          onPlaying={() => {
-            setIsLoading(false);
-            updateScreenshotSource();
-          }}
-          onLoadedData={updateScreenshotSource}
-          onResize={updateScreenshotSource}
-        />
-      </ScreenViewport>
+      {smoothing === 'off' ? (
+        <ScreenViewport>
+          <video
+            id="screen"
+            ref={videoRef}
+            className={clsx('block touch-none select-none', mouseStyle)}
+            muted
+            autoPlay
+            playsInline
+            controls={false}
+            onClick={(e) => {
+              e.stopPropagation();
+              e.preventDefault();
+            }}
+            onPlaying={() => {
+              setIsLoading(false);
+              updateScreenshotSource();
+            }}
+            onLoadedData={updateScreenshotSource}
+            onResize={updateScreenshotSource}
+          />
+        </ScreenViewport>
+      ) : (
+        <>
+          <video
+            ref={videoRef}
+            aria-hidden="true"
+            className="pointer-events-none fixed top-0 left-0 h-px w-px opacity-0"
+            muted
+            autoPlay
+            playsInline
+            controls={false}
+            onPlaying={() => {
+              setIsLoading(false);
+              updateScreenshotSource();
+            }}
+            onLoadedData={updateScreenshotSource}
+            onResize={updateScreenshotSource}
+          />
+          <ScreenViewport>
+            <canvas
+              id="screen"
+              ref={canvasRef}
+              className={clsx('block touch-none select-none', mouseStyle)}
+              onClick={(e) => {
+                e.stopPropagation();
+                e.preventDefault();
+              }}
+            />
+          </ScreenViewport>
+        </>
+      )}
 
       {diagnostics && (
         <output

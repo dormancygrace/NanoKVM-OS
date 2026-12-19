@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useAtomValue } from 'jotai';
 
-import { videoModeAtom } from '@/jotai/screen.ts';
+import { videoModeAtom, videoSmoothingAtom } from '@/jotai/screen.ts';
 
 import { getLoadedPlayer, hasPlayer, loadPlayer, type PlayerProps } from './players.ts';
 
@@ -31,10 +31,17 @@ const PlayerHost = ({ mode, ...props }: PlayerProps & { mode: string }) => {
 
 export const Screen = ({ onEncoderConflict }: PlayerProps) => {
   const videoMode = useAtomValue(videoModeAtom);
+  const videoSmoothing = useAtomValue(videoSmoothingAtom);
 
   if (!hasPlayer(videoMode)) {
     return null;
   }
 
-  return <PlayerHost key={videoMode} mode={videoMode} onEncoderConflict={onEncoderConflict} />;
+  return (
+    <PlayerHost
+      key={`${videoMode}:${videoSmoothing}`}
+      mode={videoMode}
+      onEncoderConflict={onEncoderConflict}
+    />
+  );
 };

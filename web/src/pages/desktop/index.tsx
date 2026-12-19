@@ -23,7 +23,8 @@ import {
   resolutionAtom,
   selectedManualRegionAtom,
   selectedOriginalResolutionAtom,
-  videoModeAtom
+  videoModeAtom,
+  videoSmoothingAtom
 } from '@/jotai/screen.ts';
 import { usbInputAtom } from '@/jotai/usb-input.ts';
 import { useMediaQuery } from '@/hooks/useMediaQuery.ts';
@@ -245,6 +246,7 @@ export const Desktop = () => {
   }, []);
 
   const [videoMode, setVideoMode] = useAtom(videoModeAtom);
+  const videoSmoothing = useAtomValue(videoSmoothingAtom);
   const [resolution, setResolution] = useAtom(resolutionAtom);
   const [inputRegion, setInputRegion] = useAtom(inputRegionAtom);
   const [controlRegionMode, setControlRegionModeState] = useAtom(controlRegionModeAtom);
@@ -452,7 +454,8 @@ export const Desktop = () => {
     resolution,
     setControlRegionModeState,
     setInputRegion,
-    videoMode
+    videoMode,
+    videoSmoothing
   ]);
 
   function handleSplitterResize(sizes: number[]) {
@@ -547,12 +550,12 @@ export const Desktop = () => {
           </div>
           {captureEnabled && (
             <>
-              <ActionOverlay />
+              <ActionOverlay key={videoSmoothing} />
               {canOperate && <AutoRegion />}
               {canOperate && <ManualRegion />}
               <InputRegionOverlay />
               <ScreenTextOverlay />
-              {canOperate && <Mouse />}
+              {canOperate && <Mouse key={videoSmoothing} />}
               {canOperate && usbInput.keyboard && <Keyboard />}
             </>
           )}

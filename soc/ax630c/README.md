@@ -230,6 +230,9 @@ in and kept private:
 - It follows the source's mode in `/proc/lt6911_info` (read only), sets
   `/dev/video0` to it, and publishes it in `/run/nanokvm/width`, `height` and
   `input_fps`, where the server reads it.
+- Without a signal it tells the server whether a cable is in the HDMI input,
+  from the connector's presence pin (`hdmi_rx_status`), so a switched-off
+  source is told apart from an empty input.
 - The JPEG readers (stream, screenshot, tiles) take the newest captured frame
   and encode it as 4:2:2 JPEG on the CPU, scaled linearly when the stream
   size is smaller than the input. A shrink by more than 2 on an axis first

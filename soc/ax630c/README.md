@@ -18,6 +18,7 @@ image kept on the stock root partition.
 | `build-kernel.sh` | Builds the kernel, the dtb and both boot images |
 | `build-uboot.sh` | Builds U-Boot and its `uboot` partition image |
 | `build-rootfs.sh` | Builds the root file system image |
+| `build-server.sh` | Builds NanoKVM-Server, its helpers and the web UI for aarch64 |
 
 ## Kernel
 
@@ -191,6 +192,37 @@ the old file open until then.
 To return to the stock system, delete `/media/stock/nkos/boot-once` and
 reboot: the next boot runs the bring-up, which reboots into slot A after its
 dwell.
+
+## Server
+
+```
+soc/ax630c/build-server.sh -o OUT
+```
+
+builds NanoKVM-Server and its helpers into `OUT/server-out` and the web UI
+into `OUT/images/web`, from the sources the SG2002 build pins
+(`platform/build.sh` fetches and checks them). The libraries the server links
+against are Alpine 3.25's for aarch64 (OpenSSL, zlib, libcurl, libc++), which
+`apk.static` installs in `OUT/sysroot`; `OUT/sysroot-packages.txt` lists their
+versions. The C++ runtime is linked in, as on the SG2002. The capture library
+is `rootfs/kvm_none.c` for now: every capture call reports no picture, so the
+server runs and shows no signal.
+
+The C906 string functions of the server (`server-cpp/src/common/string_c906.S`)
+are built for riscv64 only; on the Pro the server uses musl's.
+
+To run it by hand in the image:
+
+```
+apk add libssl3 libcrypto3 zlib libcurl
+mkdir -p /kvmapp/server/dl_lib
+# copy OUT/server-out/NanoKVM-Server to /kvmapp/server,
+# OUT/native/libkvm.so to /kvmapp/server/dl_lib and OUT/images/web to /kvmapp/server/web
+cd /kvmapp/server && ./NanoKVM-Server
+```
+
+It serves the web UI on ports 80 (a redirect) and 443. Keyboard and mouse
+need the USB gadget, which the image does not set up yet.
 
 ## U-Boot
 

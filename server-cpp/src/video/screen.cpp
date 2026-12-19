@@ -245,6 +245,13 @@ VideoPool booted_video_pool()
 	static std::optional<VideoPool> cached;
 	if (cached) return *cached;
 	VideoPool pool;
+	std::ifstream compatible("/proc/device-tree/compatible", std::ios::binary);
+	for (std::string entry; std::getline(compatible, entry, '\0');)
+		if (entry == "axera,ax630c") {
+			pool.cpu_jpeg = true;
+			cached = pool;
+			return pool;
+		}
 	std::ifstream in("/proc/device-tree/reserved-memory/ion/size", std::ios::binary);
 	unsigned char b[4];
 	if (in.read(reinterpret_cast<char *>(b), 4) && in.gcount() == 4 && in.peek() == std::char_traits<char>::eof()) {

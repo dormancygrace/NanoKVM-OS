@@ -1,11 +1,12 @@
 #!/bin/bash
 # Build the root file system image for the NanoKVM Pro (AX630C).
 #
-#   soc/ax630c/build-rootfs.sh -o OUT -s SYSROOT -v SERVER
+#   soc/ax630c/build-rootfs.sh -o OUT -s SYSROOT -m MODULES -v SERVER
 #
 # OUT receives rootfs.img (ext4) and rootfs.img.gz. SYSROOT is the Alpine 3.25
 # aarch64 root that build-kernel.sh takes; nkos-boot-ok is built against it.
-# SERVER is the output directory of build-server.sh.
+# MODULES is OUT/modules of build-kernel.sh, SERVER the output directory of
+# build-server.sh.
 # Needs qemu-aarch64 (package qemu-user), newuidmap and newgidmap (package
 # uidmap) with subordinate IDs for the build user, mke2fs and Linux 6.7 or
 # newer for a binfmt_misc of the user namespace (platform/README.md).
@@ -13,17 +14,18 @@ set -eo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
-usage() { sed -n 2,11p "$0"; exit 2; }
-out='' sysroot='' server=''
-while getopts o:s:v: opt; do
+usage() { sed -n 2,12p "$0"; exit 2; }
+out='' sysroot='' modules='' server=''
+while getopts o:s:m:v: opt; do
     case $opt in
         o) out=$(realpath -m "$OPTARG") ;;
         s) sysroot=$(realpath -e "$OPTARG") ;;
+        m) modules=$(realpath -e "$OPTARG") ;;
         v) server=$(realpath -e "$OPTARG") ;;
         *) usage ;;
     esac
 done
-[ -n "$out" ] && [ -n "$sysroot" ] && [ -n "$server" ] || usage
+[ -n "$out" ] && [ -n "$sysroot" ] && [ -n "$modules" ] && [ -n "$server" ] || usage
 
 if [ "${NKOS_ROOTFS_USERNS:-0}" != 1 ]; then
     mkdir -p "$out/dl"
@@ -39,7 +41,7 @@ if [ "${NKOS_ROOTFS_USERNS:-0}" != 1 ]; then
     # Root of a user namespace with the subordinate IDs, so that the files
     # get their owners without host root.
     exec env NKOS_ROOTFS_USERNS=1 NKOS_TARBALL="$tarball" unshare --user --map-root-user \
-        --map-users=auto --map-groups=auto --mount --pid --fork --kill-child "$0" -o "$out" -s "$sysroot" -v "$server"
+        --map-users=auto --map-groups=auto --mount --pid --fork --kill-child "$0" -o "$out" -s "$sysroot" -m "$modules" -v "$server"
 fi
 
 mount --make-rprivate /
@@ -77,6 +79,9 @@ install -m 0644 "$repo/firmware/alpine/etc/chrony.conf" "$r/etc/chrony/chrony.co
 chmod 0755 "$r"/etc/init.d/nkos-*
 install -m 0755 "$out/nkos-boot-ok" "$r/usr/sbin/nkos-boot-ok"
 mkdir -p "$r/media/stock"
+# The kernel's modules: the HDMI capture drivers, which nkos-video loads, and
+# the rest of the modular options.
+cp -r "$modules/lib/modules" "$r/lib/"
 # The server where the SG2002 system has it, with the capture library and the
 # web UI.
 install -D -m 0755 "$server/server-out/NanoKVM-Server" "$r/kvmapp/server/NanoKVM-Server"
@@ -97,7 +102,7 @@ mkdir -p "$r/etc/kvm/usb"
 touch "$r/etc/kvm/usb/.layout-v1"
 for s in devfs dmesg sysfs; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/sysinit/$s"; done
 for s in swclock hostname bootmisc sysctl seedrng syslog networking; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/boot/$s"; done
-for s in chronyd sshd nkos-boot-ok nkos-watchdog nkos-usb nkos-server; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/default/$s"; done
+for s in chronyd sshd nkos-boot-ok nkos-watchdog nkos-usb nkos-video nkos-server; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/default/$s"; done
 for s in killprocs savecache mount-ro; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/shutdown/$s"; done
 for l in "$r"/etc/runlevels/*/*; do
     [ -e "$r/etc/init.d/${l##*/}" ] || { echo "rootfs: no service ${l##*/}" >&2; exit 1; }

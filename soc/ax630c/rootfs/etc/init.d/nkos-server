@@ -13,5 +13,5 @@ respawn_max=0
 
 depend() {
     need net
-    after nkos-watchdog nkos-usb
+    after nkos-watchdog nkos-usb nkos-video
 }

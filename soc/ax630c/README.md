@@ -3,8 +3,8 @@
 The Sipeed NanoKVM Pro is built on the Axera AX630C (two Cortex-A53 cores,
 1 GiB DDR, 32 GB eMMC). This directory holds the mainline kernel for it, a
 mainline U-Boot that replaces the stock one, and the tools to boot both from
-the stock loader chain. The video path
-(HDMI receiver, capture and encoder) is not part of it yet. The kernel
+the stock loader chain. The HDMI receiver and
+capture are part of it; the encoder is not yet. The kernel
 carries a bring-up initramfs, which can switch to an Alpine root file system
 image kept on the stock root partition.
 
@@ -58,14 +58,17 @@ On top of them:
 - `0028` programs the watchdog hardware for the 10 s heartbeat instead of
   the whole timeout. The watchdog core pings it until the timeout runs out,
   so the board resets at the timeout, not one more timeout later.
+- `0029` turns the HDMI capture path on in the stock-chain board file: the
+  LT6911UXC's I2C bus, the CSI-2 receiver, VIN and the VC8000E.
 
 The config starts from arm64 `allnoconfig` with the SoC-independent options
 of the SG2002 kernel, the AX630C drivers and ext4. Everything the bring-up
 uses is built in: clocks, pins, GPIO, the watchdog, eMMC, Ethernet, the USB
-device controller and gadget, ext4. The rest is set as modules for the root
-filesystem that will carry them (video capture and encoder, the panel, the
-Wi-Fi and Bluetooth stacks, netfilter, WireGuard and others, 94 options);
-`build-kernel.sh` does not build them and they are not in the images.
+device controller and gadget, ext4. The rest is set as modules for the
+root file system (the HDMI receiver's management driver
+`CONFIG_LT6911_MANAGE`, video capture and encoder, the panel, the Wi-Fi and
+Bluetooth stacks, netfilter, WireGuard and others). `build-kernel.sh` builds
+them into `OUT/modules`, which `build-rootfs.sh` copies into the image.
 
 The watchdog core feeds the boot watchdog for at most 3900 s after it probes
 (`CONFIG_WATCHDOG_OPEN_TIMEOUT`) unless user space opens it: longer than the
@@ -148,10 +151,11 @@ for `qemu-aarch64`, so it needs no host root. The image lives on the stock
 root partition as `/nkos/rootfs.img`; the partition table is unchanged.
 
 ```
-soc/ax630c/build-rootfs.sh -o OUT -s SYSROOT -v SERVER
+soc/ax630c/build-rootfs.sh -o OUT -s SYSROOT -m MODULES -v SERVER
 ```
 
-SERVER is the output directory of `build-server.sh` (below).
+MODULES is `OUT/modules` of `build-kernel.sh`, SERVER the output directory of
+`build-server.sh` (below).
 
 The empty file `/nkos/boot-once` on the stock root partition arms one boot
 of the image. The bring-up `/init` then:
@@ -225,6 +229,12 @@ rolls the image back when it fails; the server does not need the gadget:
   `/etc/kvm/usb`, which the image marks for the server with
   `/usr/share/nanokvm/usb-flags-layout` and `/etc/kvm/usb/.layout-v1`). The default composition is keyboard, mouse and touch
   panel, on the DWC3 controller in device mode.
+- `nkos-video` loads the HDMI capture drivers: `lt6911-manage` powers the
+  LT6911UXC and reports the source's mode in `/proc/lt6911_info` (`width`,
+  `height`, `fps`, `hdmi_rx_status`), and `open_vin_csi2` with
+  `open_vin_capture` give the CSI-2 stream as `/dev/video0` (YUYV 4:2:2, up
+  to 3840x2160 at 60 frames per second). Writing `/proc/lt6911_info/edid`
+  or `version` reprograms the bridge's flash; nothing in the image does.
 - `nkos-server` runs the server under `supervise-daemon`, which restarts it
   when it exits. It serves the web UI on ports 80 (a redirect) and 443.
 

@@ -1,0 +1,30 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] arm64: dts: axera: nanokvm-pro-stock: turn on the HDMI capture path
+
+The board file of the stock loader chain kept the capture path off while
+nothing used it. The NanoKVM OS image now loads the LT6911UXC management
+driver and the VIN capture drivers, so leave the HDMI receiver's I2C bus,
+the CSI-2 receiver, VIN and the VC8000E as the board file describes them.
+
+diff --git a/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro-stock.dts b/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro-stock.dts
+--- a/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro-stock.dts
++++ b/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro-stock.dts
+@@ -8,9 +8,6 @@
+  * the dtb is used without it. The blob needs dtc -p 4096 so that U-Boot
+  * can grow /chosen.
+  *
+- * The HDMI capture path (LT6911UXC on i2c0, MIPI receiver, VIN, VC8000E) is
+- * not used yet and stays off.
+- *
+  * The eMMC runs HS400 with enhanced strobe at 200 MHz: no tuning is needed,
+  * and the card reads at about 210 MB/s against 42 MB/s at the 50 MHz HS200
+  * limit of the board file.
+@@ -29,8 +26,3 @@
+ 	mmc-hs400-1_8v;
+ 	mmc-hs400-enhanced-strobe;
+ };
+-
+-&i2c0 { status = "disabled"; };
+-&mipi_rx { status = "disabled"; };
+-&vin { status = "disabled"; };
+-&venc { status = "disabled"; };

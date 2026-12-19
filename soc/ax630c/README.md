@@ -141,14 +141,17 @@ the boot after it is slot A again. This makes slot B a safe test slot:
 
 `build-rootfs.sh` builds `rootfs.img`, a 1 GiB ext4 image of Alpine 3.25
 for aarch64 (the minirootfs pinned in `platform/sources.lock`, with OpenRC,
-ifupdown-ng, chrony and OpenSSH; 35 packages, 17 MiB), and its gzip copy. It runs as
+ifupdown-ng, chrony and OpenSSH, and NanoKVM-Server with the libraries it
+links against; 43 packages, 21 MiB gzip), and its gzip copy. It runs as
 root of a user namespace with the subordinate IDs and its own `binfmt_misc`
 for `qemu-aarch64`, so it needs no host root. The image lives on the stock
 root partition as `/nkos/rootfs.img`; the partition table is unchanged.
 
 ```
-soc/ax630c/build-rootfs.sh -o OUT -s SYSROOT
+soc/ax630c/build-rootfs.sh -o OUT -s SYSROOT -v SERVER
 ```
+
+SERVER is the output directory of `build-server.sh` (below).
 
 The empty file `/nkos/boot-once` on the stock root partition arms one boot
 of the image. The bring-up `/init` then:
@@ -211,18 +214,23 @@ server runs and shows no signal.
 The C906 string functions of the server (`server-cpp/src/common/string_c906.S`)
 are built for riscv64 only; on the Pro the server uses musl's.
 
-To run it by hand in the image:
+The image carries the server in `/kvmapp/server`, where the SG2002 system has
+it, with `libkvm.so` in `dl_lib` and the web UI in `web`. Two services start
+it, both after `nkos-watchdog`, so neither delays the boot confirmation nor
+rolls the image back when it fails:
 
-```
-apk add libssl3 libcrypto3 zlib libcurl
-mkdir -p /kvmapp/server/dl_lib
-# copy OUT/server-out/NanoKVM-Server to /kvmapp/server,
-# OUT/native/libkvm.so to /kvmapp/server/dl_lib and OUT/images/web to /kvmapp/server/web
-cd /kvmapp/server && ./NanoKVM-Server
-```
+- `nkos-usb` runs the USB gadget script of the SG2002 system
+  (`kvmapp/system/init.d/S03usbdev`, also `/etc/init.d/S03usbdev`, where the
+  server runs it when the USB settings change; the settings live in
+  `/etc/kvm/usb`). The default composition is keyboard, mouse and touch
+  panel, on the DWC3 controller in device mode.
+- `nkos-server` runs the server under `supervise-daemon`, which restarts it
+  when it exits. It serves the web UI on ports 80 (a redirect) and 443.
 
-It serves the web UI on ports 80 (a redirect) and 443. Keyboard and mouse
-need the USB gadget, which the image does not set up yet.
+The Pro has no chip UID the system can read. Its factory record is eth0's
+MAC address, in the stock `/etc/network/interfaces`, which the boot assigns
+(step 3 above); the USB network function takes its two addresses from a hash
+of it, where the SG2002 hashes the chip UID.
 
 ## U-Boot
 

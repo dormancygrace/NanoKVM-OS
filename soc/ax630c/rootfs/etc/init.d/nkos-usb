@@ -1,0 +1,23 @@
+#!/sbin/openrc-run
+# The USB gadget for the computer: keyboard, mouse and touch panel by default,
+# with the functions the USB settings page turns on. The same script as on
+# the SG2002; the server runs it again when the settings change.
+
+description="NanoKVM USB gadget"
+
+depend() {
+    need localmount
+    before nkos-server
+}
+
+start() {
+    ebegin "Starting the USB gadget"
+    /usr/libexec/nanokvm/legacy/S03usbdev start
+    eend $?
+}
+
+stop() {
+    ebegin "Stopping the USB gadget"
+    /usr/libexec/nanokvm/legacy/S03usbdev stop
+    eend $?
+}

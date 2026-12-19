@@ -301,14 +301,93 @@ static void split_row(const uint8_t *src, int width, uint8_t *y, uint8_t *cb, ui
 	}
 }
 
-/* A row scaled from in to out samples, linear. */
-static void scale_row(const uint8_t *in, int in_n, uint8_t *out, int out_n)
+/*
+ * Linear scaling, in 16.16 fixed point: output sample x reads input samples
+ * i and i + 1 (the last one twice) with weights 256 - f and f.
+ */
+static uint32_t scale_step(int in_n, int out_n)
 {
-	uint32_t step = ((uint32_t)in_n << 16) / out_n, pos = step / 2 > 0x8000 ? step / 2 - 0x8000 : 0;
+	return ((uint32_t)in_n << 16) / out_n;
+}
 
-	for (int x = 0; x < out_n; x++, pos += step) {
+static uint32_t scale_start(uint32_t step)
+{
+	return step / 2 > 0x8000 ? step / 2 - 0x8000 : 0;
+}
+
+/* (a (256 - f) + b f + 128) >> 8 for 8 samples, exactly as the scalar code. */
+static inline uint8x8_t lerp8(uint8x8_t a, uint8x8_t b, uint8x8_t f)
+{
+	uint16x8_t acc = vmull_u8(a, vsub_u8(vdup_n_u8(255), f));
+
+	acc = vaddw_u8(acc, a);
+	acc = vmlal_u8(acc, b, f);
+	return vrshrn_n_u16(acc, 8);
+}
+
+/*
+ * Horizontal scaling tables, one set per plane width (luma, chroma): each
+ * group of 8 output samples reads a 16-byte window of the input row at
+ * base[g]; ia, ib and wf hold the samples' two input positions in it and
+ * their weights. Downscaling by up to about 2 fits a group in one window;
+ * beyond that, or after a failed allocation, groups is 0 and the scalar loop
+ * does the row.
+ */
+static struct hscale {
+	int in_n, out_n, groups;
+	uint16_t *base;
+	uint8_t *ia, *ib, *wf;
+} hscale[2];
+
+static void hscale_setup(struct hscale *h, int in_n, int out_n)
+{
+	uint32_t step = scale_step(in_n, out_n), pos = scale_start(step);
+	int groups = in_n >= 16 ? out_n / 8 : 0;
+
+	if (h->in_n == in_n && h->out_n == out_n)
+		return;
+	free(h->base);
+	free(h->ia);
+	*h = (struct hscale){ .in_n = in_n, .out_n = out_n };
+	h->base = malloc(sizeof(*h->base) * (groups + 1));
+	h->ia = malloc((size_t)groups * 24 + 1);
+	if (!h->base || !h->ia)
+		return;
+	h->ib = h->ia + (size_t)groups * 8;
+	h->wf = h->ib + (size_t)groups * 8;
+	for (int g = 0; g < groups; g++) {
+		uint32_t first = pos >> 16, base = first + 16 > (uint32_t)in_n ? (uint32_t)in_n - 16 : first;
+
+		h->base[g] = (uint16_t)base;
+		for (int k = 0; k < 8; k++, pos += step) {
+			uint32_t i = pos >> 16, j = i + 1 < (uint32_t)in_n ? i + 1 : i;
+
+			if (j - base > 15)
+				return;	/* groups stays 0 */
+			h->ia[g * 8 + k] = (uint8_t)(i - base);
+			h->ib[g * 8 + k] = (uint8_t)(j - base);
+			h->wf[g * 8 + k] = (uint8_t)(pos >> 8);
+		}
+	}
+	h->groups = groups;
+}
+
+/* A row scaled from in to out samples, linear. */
+static void scale_row(const struct hscale *h, const uint8_t *in, uint8_t *out)
+{
+	uint32_t step = scale_step(h->in_n, h->out_n), pos;
+	int x = h->groups * 8;
+
+	for (int g = 0; g < h->groups; g++) {
+		uint8x16_t w = vld1q_u8(in + h->base[g]);
+		uint8x8_t a = vqtbl1_u8(w, vld1_u8(h->ia + g * 8));
+		uint8x8_t b = vqtbl1_u8(w, vld1_u8(h->ib + g * 8));
+
+		vst1_u8(out + g * 8, lerp8(a, b, vld1_u8(h->wf + g * 8)));
+	}
+	for (pos = scale_start(step) + (uint32_t)x * step; x < h->out_n; x++, pos += step) {
 		uint32_t i = pos >> 16, f = (pos >> 8) & 0xff;
-		uint32_t a = in[i], b = in[i + 1 < (uint32_t)in_n ? i + 1 : i];
+		uint32_t a = in[i], b = in[i + 1 < (uint32_t)h->in_n ? i + 1 : i];
 
 		out[x] = (uint8_t)((a * (256 - f) + b * f + 128) >> 8);
 	}
@@ -320,13 +399,15 @@ struct planes {
 	int src_row[2];
 };
 
+/* Rows a and b blended with weights 256 - f and f (f > 0). */
 static void blend(const uint8_t *a, const uint8_t *b, uint32_t f, uint8_t *out, int n)
 {
-	if (!f) {
-		memcpy(out, a, n);
-		return;
-	}
-	for (int x = 0; x < n; x++)
+	uint8x8_t w = vdup_n_u8((uint8_t)f);
+	int x = 0;
+
+	for (; x + 8 <= n; x += 8)
+		vst1_u8(out + x, lerp8(vld1_u8(a + x), vld1_u8(b + x), w));
+	for (; x < n; x++)
 		out[x] = (uint8_t)((a[x] * (256 - f) + b[x] * f + 128) >> 8);
 }
 
@@ -419,7 +500,7 @@ static int encode(const uint8_t *frame, int width, int height, int quality, kvmv
 	struct planes p = { .src_row = { -1, -1 } };
 	uint8_t *mem, *blended;
 	bool scaled = width != cap.width || height != cap.height;
-	int widths[3] = { width, width / 2, width / 2 }, src_widths[3] = { cap.width, cap.width / 2, cap.width / 2 };
+	int src_widths[3] = { cap.width, cap.width / 2, cap.width / 2 };
 	int result, stride = luma_stride(width);
 
 	/* Rows: 2 x 3 split, 8 x 3 padded out, one blended (at most a luma row). */
@@ -437,6 +518,10 @@ static int encode(const uint8_t *frame, int width, int height, int quality, kvmv
 		p.out[2][i] = p.out[1][i] + stride / 2;
 	}
 	blended = mem + (size_t)cap.width * 4 + (size_t)stride * 16;
+	if (scaled) {
+		hscale_setup(&hscale[0], cap.width, width);
+		hscale_setup(&hscale[1], cap.width / 2, width / 2);
+	}
 
 	/* The recovery point comes first: creating the compressor can fail too. */
 	memset(&c, 0, sizeof(c));
@@ -499,8 +584,13 @@ static int encode(const uint8_t *frame, int width, int height, int quality, kvmv
 			if (f)
 				load_row(&p, frame, 1, r1);
 			for (int k = 0; k < 3; k++) {
-				blend(p.row[k][0], p.row[k][1], f, blended, src_widths[k]);
-				scale_row(blended, src_widths[k], p.out[k][i], widths[k]);
+				const uint8_t *in = p.row[k][0];
+
+				if (f) {
+					blend(p.row[k][0], p.row[k][1], f, blended, src_widths[k]);
+					in = blended;
+				}
+				scale_row(&hscale[k > 0], in, p.out[k][i]);
 			}
 			pad_row(p.out[0][i], p.out[1][i], p.out[2][i], width);
 		}

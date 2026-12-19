@@ -1,0 +1,16 @@
+#!/sbin/openrc-run
+# NanoKVM-Server, restarted when it exits. It starts after the boot is
+# confirmed, so it does not delay the confirmation, and a server that fails
+# does not roll the image back.
+
+description="NanoKVM-Server"
+supervisor=supervise-daemon
+command=/kvmapp/server/NanoKVM-Server
+directory=/kvmapp/server
+respawn_delay=2
+respawn_max=0
+
+depend() {
+    need net nkos-usb
+    after nkos-watchdog
+}

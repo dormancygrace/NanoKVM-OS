@@ -141,7 +141,25 @@ export const builtinMenu = [
     title: { key: 'settings.software.packages' }
   },
 
-  { id: 'appearance', order: 100, icon: 'palette', title: { key: 'settings.appearance.title' } },
+  { id: 'interface', order: 100, icon: 'palette', title: { key: 'settings.appearance.interface' } },
+  {
+    id: 'interface-appearance',
+    order: 10,
+    icon: 'palette',
+    title: { key: 'settings.appearance.title' }
+  },
+  {
+    id: 'interface-toolbar',
+    order: 20,
+    icon: 'layers',
+    title: { key: 'settings.appearance.toolbar' }
+  },
+  {
+    id: 'interface-graphics',
+    order: 30,
+    icon: 'video',
+    title: { key: 'settings.appearance.graphics' }
+  },
   { id: 'account', order: 110, icon: 'user', title: { key: 'settings.account.title' } },
   { id: 'about', order: 120, icon: 'info', title: { key: 'settings.about.title' } },
   {

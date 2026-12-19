@@ -107,6 +107,10 @@ const Account = lazyPage(() => import('./account').then((module) => ({ default: 
 const Appearance = lazyPage(() =>
   import('./appearance').then((module) => ({ default: module.Appearance }))
 );
+const Toolbar = lazyPage(() =>
+  import('./appearance').then((module) => ({ default: module.Toolbar }))
+);
+const Graphics = lazyPage(() => import('./appearance/graphics'));
 const AgentSettingsPage = lazyPage(() =>
   import('./ai/agent.tsx').then((module) => ({ default: module.AgentSettingsPage }))
 );
@@ -483,7 +487,10 @@ export const Settings = ({
     dashboard: <Dashboard navigate={changeTab} />,
     video: null,
     'video-general': <VideoSettings setIsLocked={setIsLocked} />,
-    appearance: <Appearance />,
+    interface: null,
+    'interface-appearance': <Appearance />,
+    'interface-toolbar': <Toolbar />,
+    'interface-graphics': <Graphics />,
     camera: <Camera />,
     account: isAdmin ? undefined : <Account />,
     about: <About onOpenLicenses={() => changeTab('about-licenses')} />,

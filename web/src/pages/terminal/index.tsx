@@ -1,8 +1,8 @@
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 import { FitAddon } from '@xterm/addon-fit';
-import { WebglAddon } from '@xterm/addon-webgl';
 import { Terminal as XtermTerminal } from '@xterm/xterm';
 import { Button, Popover, Segmented } from 'antd';
+import { useAtomValue } from 'jotai';
 import { ArrowLeftIcon, ListIcon, MinimizeIcon, SquareTerminalIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -11,12 +11,14 @@ import '@xterm/xterm/css/xterm.css';
 
 import { getRecheck } from '@/api/auth.ts';
 import { requestRecheck } from '@/lib/recheck.ts';
+import { terminalStatusAtom } from '@/jotai/graphics';
 import { Head } from '@/components/head.tsx';
 import { toggleFullscreen, useFullscreen } from '@/pages/desktop/menu/fullscreen/state.ts';
 import { Sessions } from '@/pages/desktop/menu/terminal/sessions.tsx';
 import { useTerminals } from '@/pages/desktop/menu/terminal/state.ts';
 
 import { readSerialSession, readShellSession, storeSerialSession } from './launch.ts';
+import { bindRenderer } from './renderer';
 import { SerialProfilePicker } from './serial-profile-picker.tsx';
 import { attachSerial } from './serial.ts';
 import { attachShell, type ShellText } from './shell.ts';
@@ -133,6 +135,7 @@ const TerminalPage = ({ alone, kind }: { alone: boolean; kind?: string }) => {
     setAsking(false);
   }
 
+  const renderer = useAtomValue(terminalStatusAtom);
   const options = [
     { value: 'shell', label: 'NanoKVM' },
     ...(serialEnabled || tab === 'usb' ? [{ value: 'usb', label: t('terminal.usbSerial') }] : []),
@@ -174,6 +177,12 @@ const TerminalPage = ({ alone, kind }: { alone: boolean; kind?: string }) => {
               {t('terminal.changePort')}
             </Button>
           </>
+        )}
+        {renderer && (
+          <span className="text-fg-muted text-xs" title={renderer.reason}>
+            {renderer.backend === 'webgl' ? 'WebGL2' : 'DOM'}
+            {renderer.reason && ' ⚠'}
+          </span>
         )}
         {tab !== undefined && (
           <Popover
@@ -275,8 +284,11 @@ const TerminalSession = ({ query }: { query: string }) => {
     // What a change of the cell size calls: the fit, and with a session its
     // new size to the other end.
     let refit = () => fitAddon.fit();
-    drawWithWebgl(terminal, () => refit());
-    fitAddon.fit();
+    const releaseRenderer = bindRenderer(terminal, () => refit());
+    const dispose = () => {
+      releaseRenderer();
+      terminal.dispose();
+    };
 
     const searchParams = new URLSearchParams(query);
     // The id to resume with belongs to what the tab was attached to: for
@@ -288,7 +300,7 @@ const TerminalSession = ({ query }: { query: string }) => {
       refit = shell.resize;
       return () => {
         shell.dispose();
-        terminal.dispose();
+        dispose();
       };
     }
     const serialQuery = buildSerialQuery({
@@ -301,7 +313,7 @@ const TerminalSession = ({ query }: { query: string }) => {
     });
     if (serialQuery === null) {
       terminal.writeln(invalidParameters());
-      return () => terminal.dispose();
+      return dispose;
     }
     const serial = attachSerial(
       terminal,
@@ -314,7 +326,7 @@ const TerminalSession = ({ query }: { query: string }) => {
     refit = serial.resize;
     return () => {
       serial.dispose();
-      terminal.dispose();
+      dispose();
     };
   }, [query]);
 
@@ -324,20 +336,3 @@ const TerminalSession = ({ query }: { query: string }) => {
     </div>
   );
 };
-
-// Draws the terminal with WebGL instead of one DOM element per row and run of
-// text. A browser without WebGL2, or one that takes the context away, keeps
-// the DOM renderer. Its cells may be of another width, and the container did
-// not change, so the loss of the context asks for a new fit.
-function drawWithWebgl(terminal: XtermTerminal, refit: () => void) {
-  try {
-    const webgl = new WebglAddon();
-    webgl.onContextLoss(() => {
-      webgl.dispose();
-      refit();
-    });
-    terminal.loadAddon(webgl);
-  } catch {
-    // the DOM renderer stays
-  }
-}

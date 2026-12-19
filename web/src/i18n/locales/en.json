@@ -1512,6 +1512,15 @@
       }
     },
     "appearance": {
+      "interface": "Interface",
+      "toolbar": "Toolbar",
+      "graphics": "Graphics",
+      "acceleration": "GPU acceleration",
+      "accelerationHint": "Allow WebGPU and WebGL2 for video and terminals. Turning this off keeps your renderer preferences.",
+      "terminalHint": "Each terminal shows its active renderer in the toolbar.",
+      "apis": "Browser graphics APIs",
+      "available": "Available",
+      "unavailable": "Unavailable",
       "branding": {
         "logoTitle": "Login logo",
         "logoDescription": "The main logo shown above the sign-in form.",

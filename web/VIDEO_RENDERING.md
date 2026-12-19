@@ -1,6 +1,6 @@
 # Browser video presentation
 
-Choose **Renderer** and **Scaling** in the Screen menu or Video settings. Both
+Choose **Renderer** and **Scaling** in Settings → Interface → Graphics. Both
 take effect immediately in this browser. They are independent of the Direct
 playback delay. The active renderer and any reason for switching appear under
 the controls. Classic MJPEG always uses an image.

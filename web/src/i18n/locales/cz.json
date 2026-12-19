@@ -753,6 +753,15 @@
       }
     },
     "appearance": {
+      "interface": "Rozhraní",
+      "toolbar": "Panel nástrojů",
+      "graphics": "Grafika",
+      "acceleration": "Hardwarová akcelerace",
+      "accelerationHint": "Povolit WebGPU a WebGL2 pro video a terminály. Vypnutím se zachová volba vykreslovacího modulu.",
+      "terminalHint": "Aktivní vykreslovací modul se zobrazuje na panelu každého terminálu.",
+      "apis": "Grafická API prohlížeče",
+      "available": "Dostupné",
+      "unavailable": "Nedostupné",
       "title": "Vzhled",
       "language": "Jazyk",
       "languageDesc": "Vyberte jazyk rozhraní",

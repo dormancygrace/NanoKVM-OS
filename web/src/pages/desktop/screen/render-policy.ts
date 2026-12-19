@@ -1,5 +1,5 @@
 export type Backend = 'webgpu' | 'webgl' | 'canvas' | 'native';
-export type Settings = { backend: Backend | 'auto'; high: boolean };
+export type Settings = { backend: Backend | 'auto'; high: boolean; gpu?: boolean };
 export type Transport = 'direct' | 'tiles' | 'video' | 'image';
 export type Status = { backend: Backend; reason?: string };
 export function readSettings(
@@ -19,7 +19,7 @@ export function readSettings(
   };
 }
 
-export function candidates(transport: Transport, { backend, high }: Settings): Backend[] {
+export function candidates(transport: Transport, { backend, high, gpu }: Settings): Backend[] {
   if (transport === 'image') return ['native'];
   const base: Backend[] = transport === 'video' ? ['native'] : ['canvas'];
   if (
@@ -28,7 +28,8 @@ export function candidates(transport: Transport, { backend, high }: Settings): B
   )
     return base;
   const fallback: Backend[] = transport === 'video' ? ['canvas', 'native'] : ['canvas'];
-  if (backend === 'canvas') return fallback;
+  if (gpu === false && !high && backend !== 'canvas') return base;
+  if (backend === 'canvas' || gpu === false) return fallback;
   if (backend === 'webgl') return ['webgl', ...fallback];
   return ['webgpu', 'webgl', ...fallback];
 }

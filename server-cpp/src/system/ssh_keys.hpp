@@ -37,9 +37,10 @@ struct Result {
 	std::vector<std::string> fingerprints;
 };
 // sshkeys.Import: the result, or invalid (sshkeys.ErrInvalid) or another error.
-enum class Outcome { ok, invalid, failed };
+enum class Outcome { ok, invalid, failed, last_key };
 Outcome import_keys(const std::string &home, std::string_view input, Result &result, std::string &error);
-Outcome remove_key(const std::string &home, std::string_view fingerprint, std::string &error);
+Outcome remove_key(const std::string &home, std::string_view fingerprint, std::string &error,
+                   const std::string &policy_file = {});
 std::string result_json(const Result &result);
 
 void add_routes(http::Router &router);

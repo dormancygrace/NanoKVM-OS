@@ -48,6 +48,15 @@ series. Review the exact file paths, skipped settings and package inventory
 before confirming. Binaries are not restored or installed automatically: install
 missing packages from Software. Sessions are invalidated on restore/reset.
 
+## Recover SSH login in keys-only mode
+
+In **Settings → System → Security**, open **View keys** and turn off **SSH keys
+only** to restore the regular SSH authentication policy. This requires recent
+administrator authentication. When access to the web interface is unavailable,
+remove @BQ@/etc/kvm/ssh-keys-only.conf@BQ@ from the device filesystem using a local
+console or a mounted SD card, then restart the device. The OpenSSH configuration
+ignores the missing policy file.
+
 ## Factory reset settings
 
 Reset returns the managed settings to the installed version’s defaults. It does

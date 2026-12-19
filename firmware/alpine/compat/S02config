@@ -12,14 +12,24 @@ copy_config() (
     [ -f "$src" ] || return 0
     temporary=$(mktemp "${destination}.XXXXXX") || return 1
     trap 'rm -f "$temporary"' EXIT
-    cat "$src" > "$temporary"
+    if [ "${4:-}" = ssh ] && [ -f "$NANOKVM_CONFIG_ETC/kvm/ssh-keys-only.conf" ] &&
+        [ "$(head -n 1 "$src")" != 'Include /etc/kvm/ssh-keys-only.conf' ]; then
+        printf '%s\n' 'Include /etc/kvm/ssh-keys-only.conf' > "$temporary"
+    fi
+    cat "$src" >> "$temporary"
     chmod "$mode" "$temporary"
     mv -f "$temporary" "$destination"
 )
 
 case "${1:-}" in
     start)
-        copy_config "$NANOKVM_CONFIG_BOOT/sshd_config" "$NANOKVM_CONFIG_ETC/ssh/sshd_config" 600
+        ssh_config="$NANOKVM_CONFIG_ETC/ssh/sshd_config"
+        if [ -f "$NANOKVM_CONFIG_BOOT/sshd_config" ]; then
+            copy_config "$NANOKVM_CONFIG_BOOT/sshd_config" "$ssh_config" 600 ssh
+        elif [ -f "$NANOKVM_CONFIG_ETC/kvm/ssh-keys-only.conf" ] &&
+            [ -f "$ssh_config" ] && [ "$(head -n 1 "$ssh_config")" != 'Include /etc/kvm/ssh-keys-only.conf' ]; then
+            copy_config "$ssh_config" "$ssh_config" 600 ssh
+        fi
         copy_config "$NANOKVM_CONFIG_BOOT/resolv.conf" "$NANOKVM_CONFIG_ETC/resolv.conf" 644
         # NanoKVM OS is a NanoKVM receiver, not an Alpha/Beta camera.
         # Keep a populated sensor configuration, seed a missing/empty one from LT.

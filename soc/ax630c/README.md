@@ -15,14 +15,14 @@ from Sipeed's SDK, and a full eMMC image replaces the stock system.
 | `bringup/` | The bring-up `/init`, its DHCP script and `initramfs.sh`, which stages the initramfs |
 | `rootfs/` | The services and settings of the root file system image, and `nkos-boot-ok.c` |
 | `uboot/` | Patches for U-Boot v2026.10, the board's defconfig among them |
-| `boot/` | Patches for the SDK's boot stages (OP-TEE) |
+| `boot/` | Patches for the boot stages (TF-A) |
 | `sources.lock` | The Arm GNU toolchain and the pinned paths of Sipeed's AX620E SDK |
 | `tools/axpack.py` | Packs a file into a GZIPD payload, signs it into an Axera boot image, and signs the first-stage loader |
 | `build-kernel.sh` | Builds the kernel, the dtb and both boot images |
 | `build-uboot.sh` | Builds U-Boot and its `uboot` partition image |
 | `build-rootfs.sh` | Builds the root file system image |
 | `build-server.sh` | Builds NanoKVM-Server, its helpers and the web UI for aarch64 |
-| `build-boot.sh` | Builds the first-stage loader, its DDR-init partition, TF-A and OP-TEE |
+| `build-boot.sh` | Builds the first-stage loader, its DDR-init partition and TF-A |
 | `build-image.sh` | Assembles the full eMMC image |
 
 ## Kernel
@@ -129,7 +129,8 @@ are needed. The hardware adds three rules, found on a Pro:
 `axpack.py` therefore packs the whole kernel into one block (7.4 MB for a
 13.7 MiB Image) and ends it with the end-of-stream token. The stock U-Boot
 ignores the GZIPD status and boots whatever comes out; the SPL checks it when
-it loads TF-A, U-Boot and OP-TEE and treats an error as a failed slot. Check
+it loads TF-A, U-Boot and (in the stock chain) OP-TEE and treats an error
+as a failed slot. Check
 a new payload on the device first: decompress it with the GZIPD block and
 compare the output and the status (see U-Boot below).
 
@@ -422,10 +423,10 @@ slot the SPL chose, the stock 4.19 kernel as well as the mainline one.
   payload CRC-32 and each block's input and output CRCs.
 - `0025` adds the TRNG of the EIP-130 engine as a U-Boot RNG device: U-Boot
   passes a `kaslr-seed` and a 32-byte `rng-seed` to Linux, which starts with
-  KASLR and a seeded CRNG. The engine runs the firmware the stock boot chain
-  loads; the driver only uses mailbox 2 and unlinks it before Linux starts.
-  Without accepted firmware the device fails to probe, and U-Boot boots
-  without the seeds.
+  KASLR and a seeded CRNG. The engine runs the firmware the boot ROM loads
+  from the first-stage loader's image; the driver only uses mailbox 2 and
+  unlinks it before Linux starts. Without accepted firmware the device fails
+  to probe, and U-Boot boots without the seeds.
 - `0026` is the boot flow. `board_late_init()` reads the slot from
   TOP_CHIPMODE_GLB_BACKUP0 (bit 3 set: B) into `bootsystem`, and the reset
   reason from COMM_ABORT_STATUS into `boot_reason`, clearing it and enabling
@@ -440,6 +441,11 @@ slot the SPL chose, the stock 4.19 kernel as well as the mainline one.
   checks each block's input and output CRCs. The hardware path skips the
   whole-payload CRC field and fails on any status error or a timeout.
   The software decoder is left out of this build.
+- `0028` frees OP-TEE's memory when no trusted OS runs. The kernel's device
+  tree reserves 32 MiB at 0x44200000 for OP-TEE, which the stock chain runs.
+  U-Boot asks BL31 for the trusted OS UID; a BL31 without a secure payload
+  dispatcher answers `SMC_UNK`, and U-Boot then removes the reservation from
+  the device tree it passes to Linux. Any other answer keeps it.
 
 Repack older development images that lack the end token before switching
 to this U-Boot. GZIPD reports a size error for them even when the decoded
@@ -491,22 +497,32 @@ AX620E SDK pinned in `sources.lock`, with the Arm GNU Toolchain pinned there
 too:
 
 - the first-stage loader with the DDR set-up (`boot/bl1`), which the boot ROM
-  loads. `axpack.py spl` writes its header and both copies the ROM reads,
-  with an empty security engine firmware member: secure boot is not fused,
-  and the engine firmware is not fetched. The engine therefore stays
-  without firmware: U-Boot passes no KASLR or RNG seed, and Linux has no
-  EIP-130 device; its CRNG seeds itself from other sources. The DDR-init partition is a header
+  loads, built without OP-TEE: it loads TF-A and U-Boot. Leaving OP-TEE out
+  of the SDK's project also drops its partitions from the SDK's layout, so
+  `build-boot.sh` passes the stock bases of the partitions behind them.
+  `axpack.py spl` writes its header and both copies the ROM reads, each with
+  the security engine firmware member. The firmware is the SDK's
+  `build/tools/imgsign/eip_ax620e.bin`, the same bytes as in the stock image;
+  the build fetches it from the pinned SDK, and the repository does not
+  carry it. The ROM loads it into the EIP-130 engine, which gives U-Boot the
+  KASLR and RNG seeds and Linux its TRNG. The DDR-init partition is a header
   without a payload, as in the stock image (`axpack.py ddrinit`). Sipeed
   publishes the SDK under the MIT licence; some of the loader's files carry
   an Axera copyright notice.
-- TF-A 2.7 (BSD-3-Clause), BL31 with the OP-TEE dispatcher and the
-  firewall, with the SDK's memory map.
-- OP-TEE 3.21 (BSD-2-Clause) without the cipher engine and eFuse drivers,
-  which carry Axera's proprietary licence. `boot/optee/0001` makes the
-  platform build without them: it reports no hardware unique key, and the
-  eFuse system calls return an error.
+- TF-A v2.16.0 BL31 (BSD-3-Clause, pinned in `sources.lock`) with the AX630C
+  platform of `boot/tf-a/0001`, written from the SDK's TF-A 2.7 port. BL31
+  takes the BL33 entry from the loader's BL params and enters U-Boot at EL1
+  with the DTB address in x0. It sets up the GIC, the console and the power
+  controller, disables the DDR firewall regions, and starts or parks the
+  second core through its mailbox for PSCI `CPU_ON` and `CPU_OFF`. It has no
+  secure payload dispatcher and no suspend. `build-boot.sh` checks its load
+  address and size against the SDK's project.
 
-TF-A, OP-TEE and U-Boot are GZIPD payloads in Axera images. The SDK's
+No OP-TEE runs: nothing in this system uses a trusted OS (the kernel is
+built without `CONFIG_TEE`), so the `optee` partitions stay empty and its
+32 MiB go to Linux (U-Boot `0028`).
+
+TF-A and U-Boot are GZIPD payloads in Axera images. The SDK's
 development key signs every image; the boot ROM checks no key on the Pro.
 
 The root partition is a carrier: an ext4 file system with

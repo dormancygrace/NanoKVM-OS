@@ -7,7 +7,7 @@
 #
 #   -o OUT      output directory: new, empty, or one this script made before
 #               (it holds .ax630c-image)
-#   -b BOOT     output of build-boot.sh (spl.img, ddrinit.img, atf.img, optee.img)
+#   -b BOOT     output of build-boot.sh (spl.img, ddrinit.img, atf.img)
 #   -u UBOOT    output of build-uboot.sh -k (uboot.img)
 #   -k KERNEL   output of build-kernel.sh -k (kernel.img, dtb.img)
 #   -r ROOTFS   output of build-rootfs.sh (rootfs.img)
@@ -66,15 +66,15 @@ layout=(
     env:1024:
     logo:6144:
     logo_b:6144:
-    optee:1024:$boot/optee.img
-    optee_b:1024:$boot/optee.img
+    optee:1024:
+    optee_b:1024:
     dtb:1024:$kernel/dtb.img
     dtb_b:1024:$kernel/dtb.img
     kernel:65536:$kernel/kernel.img
     kernel_b:65536:$kernel/kernel.img
     boot:131072:
 )
-for f in "$boot"/{atf,optee}.img "$uboot/uboot.img" "$kernel"/{dtb,kernel}.img; do
+for f in "$boot/atf.img" "$uboot/uboot.img" "$kernel"/{dtb,kernel}.img; do
     python3 "$axpack" hdrcheck "$f" > /dev/null
 done
 

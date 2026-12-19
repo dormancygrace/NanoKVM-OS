@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Alert, Button, Form, Input, Modal, Switch } from 'antd';
+import { Alert, Button, Form, Input, InputNumber, message, Modal, Switch } from 'antd';
 import { useTranslation } from 'react-i18next';
 
 import * as api from '@/api/vm.ts';
@@ -11,6 +11,70 @@ import { BannerStyleSetting } from './ssh-banner.tsx';
 import { SshKeys } from './ssh-keys.tsx';
 
 type PasswordForm = { password: string; confirmation: string };
+
+function SshPort() {
+  const { t } = useTranslation();
+  const [saved, setSaved] = useState<number>();
+  const [port, setPort] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    void api.getSSHPort().then(
+      (rsp) => {
+        if (rsp.code === 0) {
+          setSaved(rsp.data.port);
+          setPort(rsp.data.port);
+        } else {
+          setError(rsp.msg);
+        }
+      },
+      () => setError(t('managementPorts.loadFailed'))
+    );
+  }, [t]);
+
+  async function save() {
+    if (port === null) return;
+    setBusy(true);
+    try {
+      const rsp = await api.setSSHPort(port);
+      if (rsp.code !== 0) return showRequestError(rsp);
+      setSaved(port);
+      void message.success(t('managementPorts.saved'));
+    } catch (err) {
+      showRequestError(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <SettingRow
+      label={t('managementPorts.ssh')}
+      htmlFor="ssh-port"
+      description={error || undefined}
+    >
+      <div className="flex items-center gap-2">
+        <InputNumber
+          id="ssh-port"
+          min={1}
+          max={65535}
+          precision={0}
+          value={port}
+          disabled={busy || saved === undefined}
+          onChange={setPort}
+        />
+        <Button
+          disabled={port === null || port === saved || saved === undefined}
+          loading={busy}
+          onClick={save}
+        >
+          {t('managementPorts.apply')}
+        </Button>
+      </div>
+    </SettingRow>
+  );
+}
 
 export const Ssh = () => {
   const { t } = useTranslation();
@@ -112,6 +176,7 @@ export const Ssh = () => {
           }
         />
       )}
+      <SshPort />
       <SshKeys />
       {isEnabled && <BannerStyleSetting />}
       <Modal

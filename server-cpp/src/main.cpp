@@ -302,8 +302,8 @@ int main(int argc, char **argv)
 	system::journal::record_start();
 	storage::cleanup_at_start();
 	storage::start_downloads();
-	// router/network.go: a change left on trial is undone, and the gateway check runs, before the listeners.
-	network::restore_pending_trial();
+	// Restore any pending trial before opening the listeners. A firewall rollback loads the old policy itself.
+	if (!network::restore_pending_trial()) network::start_firewall();
 	network::start_gateway_check();
 	rustdesk::start();
 	// main.go: PrepareServerCertificate before the HTTPS listener; a pair that cannot be prepared ends the start.
@@ -312,6 +312,7 @@ int main(int argc, char **argv)
 		return 2;
 	}
 	int status = http::run(conf, router, [] {
+		network::watch_firewall_services();
 		system::tls::start();
 		video::hdmi::start();
 		// StartNotifyWatch: the host's power LED and the HDMI signal while capture runs.

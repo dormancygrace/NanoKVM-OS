@@ -402,7 +402,12 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
             </div>
           )}
           {page && (
-            <div className={clsx('mx-auto w-full', tab !== 'camera' && 'max-w-[600px]')}>
+            <div
+              className={clsx(
+                'mx-auto w-full',
+                tab === 'network-firewall' ? 'max-w-[1000px]' : tab !== 'camera' && 'max-w-[600px]'
+              )}
+            >
               {frame.content}
             </div>
           )}

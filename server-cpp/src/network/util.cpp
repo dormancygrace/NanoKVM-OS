@@ -1612,7 +1612,9 @@ std::string json_strings(const std::vector<std::string> &list, bool nil_as_null)
 	return out + "]";
 }
 
-std::optional<IP16> local_address(const http::Request &req)
+namespace {
+
+std::optional<sockaddr_storage> local_socket(const http::Request &req)
 {
 	if (!req.wsi) return std::nullopt;
 	lws *net = lws_get_network_wsi(req.wsi);
@@ -1621,16 +1623,35 @@ std::optional<IP16> local_address(const http::Request &req)
 	sockaddr_storage ss{};
 	socklen_t len = sizeof ss;
 	if (::getsockname(fd, reinterpret_cast<sockaddr *>(&ss), &len) != 0) return std::nullopt;
+	return ss;
+}
+
+} // namespace
+
+std::optional<IP16> local_address(const http::Request &req)
+{
+	auto socket = local_socket(req);
+	if (!socket) return std::nullopt;
+	const auto &ss = *socket;
 	IP16 ip{};
 	if (ss.ss_family == AF_INET) {
 		ip[10] = ip[11] = 0xff;
-		std::memcpy(ip.data() + 12, &reinterpret_cast<sockaddr_in *>(&ss)->sin_addr, 4);
+		std::memcpy(ip.data() + 12, &reinterpret_cast<const sockaddr_in *>(&ss)->sin_addr, 4);
 	} else if (ss.ss_family == AF_INET6) {
-		std::memcpy(ip.data(), &reinterpret_cast<sockaddr_in6 *>(&ss)->sin6_addr, 16);
+		std::memcpy(ip.data(), &reinterpret_cast<const sockaddr_in6 *>(&ss)->sin6_addr, 16);
 	} else {
 		return std::nullopt;
 	}
 	return ip;
+}
+
+int local_port(const http::Request &req)
+{
+	auto socket = local_socket(req);
+	if (!socket) return 0;
+	if (socket->ss_family == AF_INET) return ntohs(reinterpret_cast<const sockaddr_in *>(&*socket)->sin_port);
+	if (socket->ss_family == AF_INET6) return ntohs(reinterpret_cast<const sockaddr_in6 *>(&*socket)->sin6_port);
+	return 0;
 }
 
 } // namespace nkos::network

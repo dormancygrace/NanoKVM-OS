@@ -323,6 +323,14 @@ export function getSSHState() {
   return http.get<{ enabled: boolean; rescue: boolean; passwordRequired: boolean }>('/api/vm/ssh');
 }
 
+export function getSSHPort() {
+  return http.get<{ port: number }>('/api/vm/ssh/port');
+}
+
+export function setSSHPort(port: number) {
+  return http.post('/api/vm/ssh/port', { port });
+}
+
 // enable SSH; without a password root keeps its own
 export function enableSSH(password = '') {
   return http.post('/api/vm/ssh/enable', password ? { password, passwordEncoding: 'plain' } : {}, {
@@ -445,6 +453,21 @@ export function setTLS(enabled: boolean) {
 // HTTPS and certificate status
 export function getTLS() {
   return http.get<TlsStatus>('/api/vm/tls');
+}
+
+export type WebPorts = { http: number; https: number };
+export type WebPortApply = { restart?: boolean; port?: number; challenge?: string };
+
+export function getWebPorts() {
+  return http.get<WebPorts & { tls: boolean }>('/api/vm/web-ports');
+}
+
+export function setWebPorts(ports: WebPorts) {
+  return http.post<WebPortApply>('/api/vm/web-ports', ports);
+}
+
+export function confirmWebPorts(proof: string) {
+  return http.post<WebPortApply>('/api/vm/web-ports/confirm', { proof });
 }
 
 // install a custom certificate: form field "cert" (PEM, chain and key

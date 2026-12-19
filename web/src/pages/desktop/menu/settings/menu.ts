@@ -58,6 +58,7 @@ export const builtinMenu = [
     icon: 'ethernet',
     title: { key: 'settings.network.ethernet.name' }
   },
+  { id: 'network-firewall', order: 35, icon: 'shield', title: { key: 'firewall.title' } },
   { id: 'network-bluetooth', order: 40, icon: 'bluetooth', title: { text: 'Bluetooth' } },
   { id: 'network-webrtc', order: 50, icon: 'radio-tower', title: { text: 'WebRTC' } },
 

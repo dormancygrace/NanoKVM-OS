@@ -14,10 +14,12 @@ import {
   reloadAvailable,
   TlsStatus
 } from '@/lib/tls-certificate.ts';
+import { reopenWebAddress, webAddress } from '@/lib/web-ports.ts';
 import { confirmAction } from '@/components/ui/confirm.ts';
 import { Panel, SettingRow, StatusBadge } from '@/components/ui/settings.tsx';
 
 import { Acme } from './acme.tsx';
+import { WebPorts } from './web-ports.tsx';
 
 function restartInterruptedRequest(err: unknown): boolean {
   if (!axios.isAxiosError(err)) return false;
@@ -67,6 +69,21 @@ export const Tls = () => {
       return;
     }
 
+    let address: URL;
+    try {
+      const ports = await api.getWebPorts();
+      if (ports.code !== 0) {
+        showRequestError(ports, 'settings.network.tls.failed');
+        setIsLoading(false);
+        return;
+      }
+      address = webAddress(enable, enable ? ports.data.https : ports.data.http);
+    } catch (err) {
+      showRequestError(err, 'settings.network.tls.failed');
+      setIsLoading(false);
+      return;
+    }
+
     try {
       const rsp = await api.setTLS(enable);
       if (rsp.code !== 0) {
@@ -87,23 +104,7 @@ export const Tls = () => {
     }
     setIsEnabled(enable);
 
-    // The server restarts after accepting the change; reload once it is back.
-    const seconds = enable ? 30 : 10;
-    setTimeout(() => {
-      reload(enable);
-    }, seconds * 1000);
-  }
-
-  function reload(enable: boolean) {
-    if (!enable) {
-      // Plain HTTP listens on its own port; do not reuse the HTTPS one.
-      const target = new URL(window.location.href);
-      target.protocol = 'http:';
-      target.port = '';
-      window.open(target.toString(), '_blank');
-    }
-
-    window.location.reload();
+    void reopenWebAddress(address);
   }
 
   return (
@@ -123,6 +124,7 @@ export const Tls = () => {
           onChange={update}
         />
       </SettingRow>
+      <WebPorts disabled={isLoading} />
       <Certificate status={status} onChange={setStatus} reload={load} />
     </>
   );

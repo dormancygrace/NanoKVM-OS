@@ -17,6 +17,13 @@ steps=(inputs prepare headers bootstrap libc runtimes compat busybox f2fs linux
        tls zlib blkid hostfs webui utils extras tpu server ipp assemble)
 bash "$D/stage" "${steps[@]}"
 bash "$D/audit" "${steps[@]}"
+if [[ -n ${NANOKVM_PAYLOAD_CACHE:-} ]]; then
+    for component in kernel server; do
+        if [[ ! -f "$NANOKVM_PAYLOAD_CACHE/$component.tar.zst" ]]; then
+            bash "$D/ci-payload-cache" save "$component"
+        fi
+    done
+fi
 if [[ $# == 0 ]]; then
     unset NANOKVM_PREVIOUS
     bash "$W/platform/build.sh" -d -o "$B/boardbuild" packages rootfs image

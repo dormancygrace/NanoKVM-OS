@@ -43,6 +43,28 @@ runs:
         path: ${{ env.NANOKVM_PNPM_STORE }}
         key: firmware-pnpm-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.paths.outputs.pnpm-tool-hash }}-${{ hashFiles('web/pnpm-lock.yaml') }}
         restore-keys: firmware-pnpm-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.paths.outputs.pnpm-tool-hash }}-
+    - name: Compute component cache keys
+      id: component-keys
+      if: env.NANOKVM_COLD_BUILD != 'true'
+      shell: bash
+      run: bash soc/sg2002/llvm/ci-cache-keys payloads >> "$GITHUB_OUTPUT"
+    - name: Cache Linux and kernel modules
+      if: env.NANOKVM_COLD_BUILD != 'true'
+      uses: actions/cache@v6
+      with:
+        path: ${{ runner.temp }}/llvm/payload-cache/kernel.tar.zst
+        key: ${{ steps.component-keys.outputs.kernel }}
+    - name: Cache the server binaries
+      if: env.NANOKVM_COLD_BUILD != 'true'
+      uses: actions/cache@v6
+      with:
+        path: ${{ runner.temp }}/llvm/payload-cache/server.tar.zst
+        key: ${{ steps.component-keys.outputs.server }}
     - name: Build and audit LLVM payloads
       shell: bash
-      run: bash soc/sg2002/llvm/build --payloads
+      run: |
+        if [[ "$NANOKVM_COLD_BUILD" != true ]]; then
+          export NANOKVM_PAYLOAD_CACHE="$RUNNER_TEMP/llvm/payload-cache"
+          mkdir -p "$NANOKVM_PAYLOAD_CACHE"
+        fi
+        bash soc/sg2002/llvm/build --payloads

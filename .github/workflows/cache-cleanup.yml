@@ -48,6 +48,7 @@ jobs:
                     r'(platform-pnpm-[a-zA-Z0-9]+-[a-zA-Z0-9]+)-[0-9a-f]{64}-[0-9a-f]{64}$',
                     r'(downloads)-[0-9a-f]{64}$',
                     r'(llvm-(?:archives-v1-[A-Z0-9]+|platform-archives-v1))-[0-9a-f]{64}$',
+                    r'(llvm-(?:compiler|sdk|kernel|server)-v1)-[0-9a-f]{64}$',
                     r'(firmware-pnpm-v1-[a-zA-Z0-9]+-[A-Z0-9]+)-[0-9a-f]{64}-[0-9a-f]{64}$',
                     r'(rustdesk-cargo-v1-[a-zA-Z0-9]+-[A-Z0-9]+)-[0-9a-f]{64}$')
           seen = set()

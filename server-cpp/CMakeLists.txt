@@ -153,7 +153,6 @@ add_custom_command(
 
 add_executable(NanoKVM-Server
   src/main.cpp
-  src/common/string_c906.S
   src/ai/json.cpp
   src/ai/files.cpp
   src/ai/keys.cpp
@@ -377,6 +376,10 @@ target_include_directories(NanoKVM-Server PRIVATE
 set(SPNG_OPT "" CACHE STRING "another optimization level for libspng (server-cpp/build.sh NKOS_OPT_SPNG)")
 set_source_files_properties(${SPNG_SRC}/spng.c PROPERTIES COMPILE_OPTIONS "-w;${SPNG_OPT}")
 
+# The C906 string functions (src/common/string_c906.S) on the SG2002; elsewhere the C library's.
+if(CMAKE_SYSTEM_PROCESSOR STREQUAL "riscv64")
+  target_sources(NanoKVM-Server PRIVATE src/common/string_c906.S)
+endif()
 target_compile_options(NanoKVM-Server PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
 target_compile_definitions(NanoKVM-Server PRIVATE RTC_STATIC)
 if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")

@@ -14,7 +14,7 @@ ZRAM_ENABLED=0 ZRAM_SIZE=64 SD_ENABLED=0 SD_SIZE=256
 # While 2160p capture runs, Linux keeps about 130 MiB: with the shared video
 # region of the current boot images, and with the UHD carveout (104 MiB) of
 # earlier ones. Default to zram there.
-case "$(tr -d '\000' < /proc/device-tree/nanokvm,video-memory-mode 2>/dev/null)" in
+case "$(tr -d '\000' 2>/dev/null < /proc/device-tree/nanokvm,video-memory-mode)" in
     shared|uhd) ZRAM_ENABLED=1 ZRAM_SIZE=auto ;;
 esac
 active() { awk -v path="$1" 'NR > 1 && $1 == path { found=1 } END { exit !found }' /proc/swaps; }

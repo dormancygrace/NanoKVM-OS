@@ -1,5 +1,7 @@
 # NanoKVM OS documentation
 
+The installation guides cover NanoKVM Lite, Cube and PCIe (SG2002). [NanoKVM Pro development status](../PRO_STATUS.md) tracks the experimental ARM64 port.
+
 ## Installing and updating
 
 - [Installing NanoKVM OS](INSTALL.md): SD image, card layout, write policy
@@ -27,6 +29,7 @@
 
 - [Network changes on trial](NETWORK-TRIAL.md)
 - [Finding NanoKVMs on the network](DISCOVERY.md): the service every device announces, and the list of the others
+- [Using a local NTP server by name](LOCAL-NTP.md)
 - [Ethernet link mode](ETHERNET-LINK.md): fixed speed and duplex for a switch that does not negotiate
 - [Ethernet interrupt coalescing](ETHERNET-RX-BATCHING.md)
 - [VPN profiles](VPN.md)

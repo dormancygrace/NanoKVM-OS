@@ -1,0 +1,33 @@
+#!/sbin/openrc-run
+# The status screen on the mini-display: the board service, kvm_system,
+# drawing into the panel's framebuffer (soc/ax630c/display). The panel driver
+# is loaded after the boot is confirmed, as the capture drivers are.
+
+description="NanoKVM status screen"
+supervisor=supervise-daemon
+command=/kvmapp/kvm_system/kvm_system
+directory=/kvmapp/kvm_system
+# It clears the screen and exits on SIGINT.
+retry="INT/5/KILL/2"
+respawn_delay=2
+respawn_max=0
+
+depend() {
+    after nkos-boot-ok nkos-video
+}
+
+start_pre() {
+    modprobe fb_jd9853 || return 1
+    n=0
+    while [ ! -c /dev/fb0 ]; do
+        n=$((n + 1))
+        [ "$n" -le 20 ] || { eerror "The panel did not come up"; return 1; }
+        sleep 0.1
+    done
+}
+
+stop_post() {
+    # The backlight goes off with the screen.
+    echo 1 > /sys/class/backlight/backlight/bl_power 2>/dev/null
+    return 0
+}

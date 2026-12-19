@@ -235,7 +235,7 @@ export const QuickVideo = ({ open }: { open: boolean }) => {
   return (
     <div className="flex flex-col">
       <div className="text-fg-muted flex items-center gap-2 px-3 pb-1 text-xs">
-        <span>{summary}</span>
+        <span className="min-w-0 wrap-break-word tabular-nums">{summary}</span>
         {/* Green straight from capture, amber through VPSS; the reason on hover. */}
         {!mjpeg && videoPath(status.videoPath) && (
           <span

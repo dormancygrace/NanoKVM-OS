@@ -1,0 +1,3 @@
+# The SG2002 system's service orders itself after nanokvm-usb, which is
+# nkos-usb here; after the boot is confirmed, as the other NanoKVM services.
+rc_after="nkos-usb nkos-watchdog"

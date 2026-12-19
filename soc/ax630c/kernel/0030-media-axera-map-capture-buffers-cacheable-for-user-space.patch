@@ -1,0 +1,158 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] media: axera: map capture buffers cacheable for user space
+
+The capture buffers come from a no-map carveout through
+dma_alloc_coherent(), and user space got the same uncached mapping:
+reading a 2560x1440 YUYV frame (7.4 MB) took about 79 ms with memcpy,
+about 40 % of a CPU JPEG encode of the frame.
+
+Map them cacheable and read-only with remap_pfn_range(). The capture
+does not snoop the CPU caches, so buf_finish, which VIDIOC_DQBUF calls
+in the caller's context before the buffer is handed over, invalidates
+the buffer's lines by a cacheable kernel alias (memremap WB; the data
+caches are physically indexed, so this drops lines a user mapping
+brought in). No line can be dirty: neither mapping is written. A
+memcpy of the frame then takes about 5 ms.
+
+The dma-buf export keeps the uncached mapping: its importers get no
+invalidation.
+
+diff --git a/drivers/media/platform/axera/open_vin_capture.c b/drivers/media/platform/axera/open_vin_capture.c
+index 1e295cb..887ee05 100644
+--- a/drivers/media/platform/axera/open_vin_capture.c
++++ b/drivers/media/platform/axera/open_vin_capture.c
+@@ -21,7 +21,8 @@
+  * small custom vb2 mem_ops allocates via dma_alloc_coherent() from that pool;
+  * the buffer's dma_addr is exactly the physical DDR address the WDMA needs
+  * ("writel(dma_addr >> 3, ...)", spec §3 -- THE GATE). There is no IOMMU on
+- * this SoC, so bus == phys.
++ * this SoC, so bus == phys. User space maps the buffers cacheable and
++ * read-only; VIDIOC_DQBUF invalidates a buffer's lines first (ovc_buf_finish).
+  *
+  * WHAT THE MAINLINE PORT CHANGED (#83):
+  *
+@@ -77,6 +78,8 @@
+ 
+ #include <linux/dma-buf.h>
+ #include <linux/scatterlist.h>
++#include <asm/barrier.h>
++#include <asm/cputype.h>
+ 
+ #include "ovc_golden_4k.h"
+ 
+@@ -402,6 +405,7 @@ static inline void ovc_rmw(struct ovc_dev *ovc, u32 off, u32 keep, u32 set)
+ struct ovc_mem_buf {
+ 	struct device *dev;
+ 	void *vaddr;
++	void *wb;		/* cacheable alias, for cache maintenance */
+ 	dma_addr_t dma_addr;
+ 	unsigned long size;
+ 	refcount_t refcount;
+@@ -413,6 +417,7 @@ static void ovc_mem_put(void *buf_priv)
+ 	struct ovc_mem_buf *buf = buf_priv;
+ 
+ 	if (refcount_dec_and_test(&buf->refcount)) {
++		memunmap(buf->wb);
+ 		dma_free_coherent(buf->dev, buf->size, buf->vaddr,
+ 				  buf->dma_addr);
+ 		kfree(buf);
+@@ -441,6 +446,13 @@ static void *ovc_mem_alloc(struct vb2_buffer *vb, struct device *dev,
+ 		kfree(buf);
+ 		return ERR_PTR(-ENOMEM);
+ 	}
++	/* The carveout is outside the linear map: no struct pages. */
++	buf->wb = memremap(buf->dma_addr, size, MEMREMAP_WB);
++	if (!buf->wb) {
++		dma_free_coherent(dev, size, buf->vaddr, buf->dma_addr);
++		kfree(buf);
++		return ERR_PTR(-ENOMEM);
++	}
+ 
+ 	buf->handler.refcount = &buf->refcount;
+ 	buf->handler.put = ovc_mem_put;
+@@ -472,7 +484,55 @@ static unsigned int ovc_mem_num_users(void *buf_priv)
+ 	return refcount_read(&buf->refcount);
+ }
+ 
++/*
++ * Capture buffers are mapped cacheable for user space: the CPU reads a frame
++ * several times faster than through the uncached coherent mapping. The
++ * capture does not snoop the CPU caches, so ovc_buf_finish() invalidates the
++ * buffer's lines before VIDIOC_DQBUF hands it over; the mapping is read-only
++ * for user space, so no line is ever dirty.
++ */
+ static int ovc_mem_mmap(void *buf_priv, struct vm_area_struct *vma)
++{
++	struct ovc_mem_buf *buf = buf_priv;
++	unsigned long len = vma->vm_end - vma->vm_start;
++	int ret;
++
++	if (!buf)
++		return -EINVAL;
++	if (vma->vm_flags & VM_WRITE)
++		return -EPERM;
++	if (len > PAGE_ALIGN(buf->size))
++		return -EINVAL;
++	vm_flags_clear(vma, VM_MAYWRITE);
++
++	ret = remap_pfn_range(vma, vma->vm_start, PHYS_PFN(buf->dma_addr), len,
++			      vma->vm_page_prot);
++	if (ret) {
++		pr_err(OVC_DRV_NAME ": mmap of capture buffer failed: %d\n", ret);
++		return ret;
++	}
++
++	vma->vm_private_data = &buf->handler;
++	vma->vm_ops = &vb2_common_vm_ops;
++	vma->vm_ops->open(vma);
++
++	return 0;
++}
++
++/* Invalidate a buffer's cache lines (by the kernel's cacheable alias). */
++static void ovc_mem_inval(struct ovc_mem_buf *buf)
++{
++	unsigned long line = 4UL << ((read_cpuid_cachetype() >> 16) & 0xf);
++	unsigned long p = (unsigned long)buf->wb & ~(line - 1);
++	unsigned long end = (unsigned long)buf->wb + buf->size;
++
++	for (; p < end; p += line)
++		asm volatile("dc civac, %0" : : "r" (p) : "memory");
++	dsb(sy);
++}
++
++/* The dma-buf mapping stays uncached: its importers get no invalidation. */
++static int ovc_mem_mmap_coherent(void *buf_priv, struct vm_area_struct *vma)
+ {
+ 	struct ovc_mem_buf *buf = buf_priv;
+ 	int ret;
+@@ -574,7 +634,7 @@ static void ovc_dmabuf_release(struct dma_buf *dbuf)
+ 
+ static int ovc_dmabuf_mmap(struct dma_buf *dbuf, struct vm_area_struct *vma)
+ {
+-	return ovc_mem_mmap(dbuf->priv, vma);
++	return ovc_mem_mmap_coherent(dbuf->priv, vma);
+ }
+ 
+ static int ovc_dmabuf_vmap(struct dma_buf *dbuf, struct iosys_map *map)
+@@ -1111,6 +1171,12 @@ static int ovc_buf_prepare(struct vb2_buffer *vb)
+ 	return 0;
+ }
+ 
++/* Called in VIDIOC_DQBUF, in the caller's context, before user space reads. */
++static void ovc_buf_finish(struct vb2_buffer *vb)
++{
++	ovc_mem_inval(vb->planes[0].mem_priv);
++}
++
+ static void ovc_buf_queue(struct vb2_buffer *vb)
+ {
+ 	struct ovc_dev *ovc = vb2_get_drv_priv(vb->vb2_queue);
+@@ -1237,6 +1303,7 @@ static const struct vb2_ops ovc_vb2_ops = {
+ 	.queue_setup		= ovc_queue_setup,
+ 	.buf_prepare		= ovc_buf_prepare,
+ 	.buf_queue		= ovc_buf_queue,
++	.buf_finish		= ovc_buf_finish,
+ 	.start_streaming	= ovc_start_streaming,
+ 	.stop_streaming		= ovc_stop_streaming,
+ };

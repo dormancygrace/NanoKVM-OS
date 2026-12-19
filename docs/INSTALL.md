@@ -1,5 +1,7 @@
 # Installing NanoKVM OS
 
+> **NanoKVM Pro owners** — This guide applies only to Lite, Cube and PCIe (SG2002). Do not use these files on a Pro. See [Pro development status](../PRO_STATUS.md).
+
 A full SD image replaces everything on the card. An existing v2.0-a2 or newer
 installation keeps its settings and data with [package updates](UPDATES.md)
 instead.

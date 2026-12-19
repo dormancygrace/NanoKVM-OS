@@ -18,6 +18,7 @@ export type Reason =
   | 'browser'
   | 'codec'
   | 'transport'
+  | 'encoder'
   | 'portrait'
   | 'range'
   | 'mjpeg-4k'

@@ -1,8 +1,13 @@
 // USB host speaker capture (or, with --mic, a USB microphone) -> 20 ms length-prefixed Opus packets on stdout.
-// The encoder runs on the SoC's small core (/dev/nanokvm-opus, nanokvm_c906l).
+// On the SG2002 the encoder runs on the SoC's small core (/dev/nanokvm-opus, nanokvm_c906l); built with
+// NANOKVM_OPUS_CPU (the AX630C, which has no such core) it is libopus on the CPU with the same settings.
 // With --play, the other way: PCM from the browser to the gadget's microphone (see play()).
 #include <tinyalsa/asoundlib.h>
+#ifdef NANOKVM_OPUS_CPU
+#include <opus.h>
+#else
 #include "nanokvm_opus.h"
+#endif
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -380,6 +385,54 @@ done:
     return status;
 }
 
+#ifdef NANOKVM_OPUS_CPU
+typedef OpusEncoder *encoder_t;
+
+static encoder_t encoder_open(void) {
+    int err;
+    OpusEncoder *e = opus_encoder_create(48000, 2, OPUS_APPLICATION_AUDIO, &err);
+    if (e && (opus_encoder_ctl(e, OPUS_SET_BITRATE(192000)) != OPUS_OK ||
+              opus_encoder_ctl(e, OPUS_SET_COMPLEXITY(3)) != OPUS_OK ||
+              opus_encoder_ctl(e, OPUS_SET_VBR_CONSTRAINT(1)) != OPUS_OK)) {
+        opus_encoder_destroy(e);
+        e = NULL;
+    }
+    if (!e) errno = EINVAL;
+    return e;
+}
+
+static int encoder_frame(encoder_t e, const short *pcm, unsigned char *packet, int size) {
+    int bytes = opus_encode(e, pcm, 960, packet, size);
+    if (bytes < 0) errno = EIO;
+    return bytes;
+}
+
+static void encoder_close(encoder_t e) { if (e) opus_encoder_destroy(e); }
+#else
+typedef int encoder_t;
+
+static encoder_t encoder_open(void) {
+    int fd = open("/dev/nanokvm-opus", O_RDWR | O_CLOEXEC);
+    struct nanokvm_opus_setup setup = { .bitrate = 192000, .complexity = 3, .vbr_constraint = 1 };
+    if (fd >= 0 && ioctl(fd, NANOKVM_OPUS_SETUP, &setup) < 0) {
+        int e = errno;
+        close(fd);
+        errno = e;
+        fd = -1;
+    }
+    return fd;
+}
+
+static int encoder_frame(encoder_t e, const short *pcm, unsigned char *packet, int size) {
+    struct nanokvm_opus_encode frame = {
+        .pcm = (unsigned long)pcm, .packet = (unsigned long)packet, .packet_size = (unsigned)size,
+    };
+    return ioctl(e, NANOKVM_OPUS_ENCODE, &frame);
+}
+
+static void encoder_close(encoder_t e) { if (e >= 0) close(e); }
+#endif
+
 int main(int argc, char **argv) {
     if (argc == 3 && strcmp(argv[1], "--play") == 0) {
         pid_t parent = getppid();
@@ -424,9 +477,12 @@ int main(int argc, char **argv) {
         }
     }
     int status = 1;
-    int encoder = open("/dev/nanokvm-opus", O_RDWR | O_CLOEXEC);
-    struct nanokvm_opus_setup setup = { .bitrate = 192000, .complexity = 3, .vbr_constraint = 1 };
-    if (encoder < 0 || ioctl(encoder, NANOKVM_OPUS_SETUP, &setup) < 0) {
+    encoder_t encoder = encoder_open();
+#ifdef NANOKVM_OPUS_CPU
+    if (!encoder) {
+#else
+    if (encoder < 0) {
+#endif
         fprintf(stderr, "USB audio: Opus encoder: %s\n", strerror(errno));
         goto done;
     }
@@ -490,10 +546,7 @@ int main(int argc, char **argv) {
         }
         struct timespec before, after;
         if (benchmark) clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &before);
-        struct nanokvm_opus_encode frame = {
-            .pcm = (unsigned long)buffer, .packet = (unsigned long)packet, .packet_size = sizeof(packet),
-        };
-        int bytes = ioctl(encoder, NANOKVM_OPUS_ENCODE, &frame);
+        int bytes = encoder_frame(encoder, buffer, packet, (int)sizeof(packet));
         if (benchmark) {
             clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &after);
             encode_ns += (after.tv_sec-before.tv_sec)*1000000000LL + after.tv_nsec-before.tv_nsec;
@@ -504,7 +557,7 @@ int main(int argc, char **argv) {
         if (write_all(header, sizeof(header)) || write_all(packet, (size_t)bytes)) goto done;
     }
 done:
-    if (encoder >= 0) close(encoder);
+    encoder_close(encoder);
     if (pcm) pcm_close(pcm);
     if (mic.pcm) pcm_close(mic.pcm);
     if (host.fd >= 0) close(host.fd);

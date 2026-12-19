@@ -167,7 +167,10 @@ version and are not supplied by this runtime package.
 `soc/sg2002/llvm/tls` applies the patches under `soc/sg2002/crypto/openssl-c906/` and builds with Clang at
 `-Os` (`llvm_openssl_optimization`). The profile enables the T-Head vector extension for the explicit vector routines and
 disables compiler auto-vectorization. The runtime includes the legacy provider and records the build
-flags, upstream checksum and applied patch digests under `/usr/share/nanokvm/openssl/`.
+flags, LLVM version, upstream checksum and applied patch digests under `/usr/share/nanokvm/openssl/`.
+The build logs the SHA-256 of the host Clang executable and saves it in
+`$NK_OUT/compiler.sha256`. Host paths and compiler binary hashes can differ
+between builders even when the installed runtime is identical.
 
 The pin follows the OpenSSL 3.5 LTS branch, supported upstream through
 8 April 2030. The provided package revision `r100` only outranks

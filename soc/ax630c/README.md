@@ -3,8 +3,8 @@
 The Sipeed NanoKVM Pro is built on the Axera AX630C (two Cortex-A53 cores,
 1 GiB DDR, 32 GB eMMC). This directory holds the mainline kernel for it, a
 mainline U-Boot that replaces the stock one, and the tools to boot both from
-the stock loader chain. The video path
-(HDMI receiver, capture and encoder) is not part of it yet. The kernel
+the stock loader chain. The HDMI receiver and
+capture are part of it; the encoder is not yet. The kernel
 carries a bring-up initramfs, which can switch to an Alpine root file system
 image kept on the stock root partition.
 
@@ -18,6 +18,7 @@ image kept on the stock root partition.
 | `build-kernel.sh` | Builds the kernel, the dtb and both boot images |
 | `build-uboot.sh` | Builds U-Boot and its `uboot` partition image |
 | `build-rootfs.sh` | Builds the root file system image |
+| `build-server.sh` | Builds NanoKVM-Server, its helpers and the web UI for aarch64 |
 
 ## Kernel
 
@@ -57,14 +58,29 @@ On top of them:
 - `0028` programs the watchdog hardware for the 10 s heartbeat instead of
   the whole timeout. The watchdog core pings it until the timeout runs out,
   so the board resets at the timeout, not one more timeout later.
+- `0029` turns the HDMI capture path on in the stock-chain board file: the
+  LT6911UXC's I2C bus, the CSI-2 receiver, VIN and the VC8000E.
+- `0030` maps the capture buffers cacheable and read-only for user space and
+  invalidates a buffer's cache lines in `VIDIOC_DQBUF`: the capture does not
+  snoop the CPU caches. A frame reads about 15 times faster than through the
+  uncached mapping. The dma-buf export stays uncached.
 
 The config starts from arm64 `allnoconfig` with the SoC-independent options
 of the SG2002 kernel, the AX630C drivers and ext4. Everything the bring-up
 uses is built in: clocks, pins, GPIO, the watchdog, eMMC, Ethernet, the USB
-device controller and gadget, ext4. The rest is set as modules for the root
-filesystem that will carry them (video capture and encoder, the panel, the
-Wi-Fi and Bluetooth stacks, netfilter, WireGuard and others, 94 options);
-`build-kernel.sh` does not build them and they are not in the images.
+device controller and gadget, ext4. The rest is set as modules for the
+root file system (the HDMI receiver's management driver
+`CONFIG_LT6911_MANAGE`, video capture and encoder, the panel, the Wi-Fi and
+Bluetooth stacks, netfilter, WireGuard and others). `build-kernel.sh` builds
+them into `OUT/modules`, which `build-rootfs.sh` copies into the image.
+
+The board's SDIO Wi-Fi is an AIC8801, the chip of the SG2002 boards.
+`build-kernel.sh` builds the SG2002 system's driver for it: the pinned
+radxa-pkg/aic8800 source with `soc/sg2002/modules/aic8800/*.patch`, the same
+options, against this kernel. It adds the chip's firmware from the same
+source (in `aic8800_sdio/aic8800_and_aic8800D80`, where the driver looks for
+the AIC8801's) and the signed `regulatory.db` to `OUT/modules/lib/firmware`.
+It fetches and checks both sources with `platform/build.sh`'s functions.
 
 The watchdog core feeds the boot watchdog for at most 3900 s after it probes
 (`CONFIG_WATCHDOG_OPEN_TIMEOUT`) unless user space opens it: longer than the
@@ -140,14 +156,18 @@ the boot after it is slot A again. This makes slot B a safe test slot:
 
 `build-rootfs.sh` builds `rootfs.img`, a 1 GiB ext4 image of Alpine 3.25
 for aarch64 (the minirootfs pinned in `platform/sources.lock`, with OpenRC,
-ifupdown-ng, chrony and OpenSSH; 35 packages, 17 MiB), and its gzip copy. It runs as
+chrony, OpenSSH, iproute2 and ethtool, and NanoKVM-Server with the libraries
+it links against), and its gzip copy. It runs as
 root of a user namespace with the subordinate IDs and its own `binfmt_misc`
 for `qemu-aarch64`, so it needs no host root. The image lives on the stock
 root partition as `/nkos/rootfs.img`; the partition table is unchanged.
 
 ```
-soc/ax630c/build-rootfs.sh -o OUT -s SYSROOT
+soc/ax630c/build-rootfs.sh -o OUT -s SYSROOT -m MODULES -v SERVER
 ```
+
+MODULES is `OUT/modules` of `build-kernel.sh`, SERVER the output directory of
+`build-server.sh` (below).
 
 The empty file `/nkos/boot-once` on the stock root partition arms one boot
 of the image. The bring-up `/init` then:
@@ -191,6 +211,190 @@ the old file open until then.
 To return to the stock system, delete `/media/stock/nkos/boot-once` and
 reboot: the next boot runs the bring-up, which reboots into slot A after its
 dwell.
+
+## Server
+
+```
+soc/ax630c/build-server.sh -o OUT
+```
+
+builds NanoKVM-Server and its helpers into `OUT/server-out` and the web UI
+into `OUT/images/web`, from the sources the SG2002 build pins
+(`platform/build.sh` fetches and checks them). The libraries the server links
+against are Alpine 3.25's for aarch64 (OpenSSL, zlib, libcurl, libc++), which
+`apk.static` installs in `OUT/sysroot`; `OUT/sysroot-packages.txt` lists their
+versions. The C++ runtime is linked in, as on the SG2002. The capture library
+is `rootfs/kvm_pro.c`, with Alpine's libjpeg-turbo (and its NEON code) linked
+in and kept private:
+
+- It follows the source's mode in `/proc/lt6911_info` (read only), sets
+  `/dev/video0` to it, and publishes it in `/run/nanokvm/width`, `height` and
+  `input_fps`, where the server reads it.
+- Without a signal it tells the server whether a cable is in the HDMI input,
+  from the connector's presence pin (`hdmi_rx_status`), so a switched-off
+  source is told apart from an empty input.
+- The JPEG readers (stream, screenshot, tiles) take the newest captured frame
+  and encode it as 4:2:2 JPEG on the CPU, scaled linearly when the stream
+  size is smaller than the input. A shrink by more than 2 on an axis first
+  averages whole blocks of the capture, so thumbnails do not alias. Tiled reads get the whole picture, which
+  `kvm_vision.h` allows where there is no change map.
+- The capture's watermark is drawn by the CPU into every picture these
+  readers make, at the same size and place as the SG2002's video pipeline
+  draws it. The Pro has no camera chain, so the camera's watermark shows
+  nowhere.
+- The capture buffers are mapped cacheable (kernel patch 0030), so the rows
+  are read in place. A 2560x1440 frame takes about 76 ms, scaled to
+  1920x1080 about 71 ms: the scaler blends and resamples rows with NEON.
+- The screen pictures for the vision features (`kvmv_read_bgr_planar`,
+  `kvmv_read_bgr_scaled`) come from the same scaler, converted to planar BGR
+  as a JPEG decoder converts the stream: a 1280x720 picture of a 2560x1440
+  input takes about 26 ms.
+- A source mode change, a lost signal or a capture queue that stops
+  delivering frames for a second starts the capture again; a libjpeg error
+  ends only that frame.
+- The video encoder (VC8000E) is not used yet: the H.264 and H.265 readers
+  report no picture. So an input wider than 2560, which the server does not
+  take as MJPEG, has no picture on the Pro.
+
+The USB audio helper (`/kvmapp/system/bin/usb-audio-capture`, the
+computer's speaker and microphone through the gadget's UAC1 function) is the
+SG2002's. The SG2002 encodes Opus on its small core; here the helper is built
+with `NANOKVM_OPUS_CPU` against the pinned libopus and its NEON code, with the
+same settings (192 kbit/s, complexity 3, constrained VBR): it takes about 4 %
+of one core. Kernel patch 0116 (shared with the SG2002) makes the UAC1
+function name and terminal names writable with the gadget script's `printf`.
+
+The C906 string functions of the server (`server-cpp/src/common/string_c906.S`)
+are built for riscv64 only; on the Pro the server uses musl's.
+
+The image carries the server in `/kvmapp/server`, where the SG2002 system has
+it, with `libkvm.so` in `dl_lib` and the web UI in `web`. Three services
+start after `nkos-watchdog`. They do not delay boot confirmation or trigger
+a rollback on failure. The server can run without the USB gadget.
+
+- `nkos-usb` runs the USB gadget script of the SG2002 system
+  (`kvmapp/system/init.d/S03usbdev`, also `/etc/init.d/S03usbdev`, where the
+  server runs it when the USB settings change; the settings live in
+  `/etc/kvm/usb`, which the image marks for the server with
+  `/usr/share/nanokvm/usb-flags-layout` and `/etc/kvm/usb/.layout-v1`). The default composition is keyboard, mouse and touch
+  panel, on the DWC3 controller in device mode.
+- `nkos-video` loads the HDMI capture drivers: `lt6911-manage` powers the
+  LT6911UXC and reports the source's mode in `/proc/lt6911_info` (`width`,
+  `height`, `fps`, `hdmi_rx_status`), and `open_vin_csi2` with
+  `open_vin_capture` give the CSI-2 stream as `/dev/video0` (YUYV 4:2:2;
+  2560x1440 runs at 60 frames per second). Writing `/proc/lt6911_info/edid`
+  or `version` reprograms the bridge's flash; nothing in the image does.
+- `nkos-server` runs the server under `supervise-daemon`, which restarts it
+  when it exits. Before that it writes the video settings that are missing
+  in `/kvmapp/kvm`: MJPEG over its own transport, 60 frames per second,
+  quality 80, the input's size. The server's defaults (Direct, H.265) give
+  no picture while the video encoder is not used. It serves the web UI on ports 80 (a redirect) and 443.
+
+Ethernet is the SG2002 system's too: its `nanokvm-network` service (the
+`net` the other services need) runs
+`kvmapp/system/init.d/S30eth` in the background, also
+`/etc/init.d/S30eth`, where the server runs it when the network settings
+change. It takes DHCP while eth0 has a link, or the fixed address, VLAN and
+link mode of the `/boot/eth.*` files the server writes; `/boot` is a
+directory of the root file system here. The server installs its udhcpc
+hooks in `/etc/udhcpc`, which Alpine's udhcpc script runs.
+
+The bring-up `/init` gives eth0 its factory MAC address and leaves it down:
+`nanokvm-network` starts in the default runlevel, after `sysctl` in the boot
+runlevel, so eth0 gets the default qdisc (fq_codel) of the system settings.
+
+The USB network is the SG2002 system's too: while NCM or RNDIS is on,
+`nkos-usb` runs `firmware/alpine/compat/S30usbnet` after the gadget script,
+which gives usb0 its address and serves DHCP and DNS to the computer
+through `nkos-usb-internet` and dnsmasq; the `nanokvm-usb-internet` service
+watches it and shares the uplink when the USB settings ask for it. The
+address prefix comes from a hash of eth0's MAC address where the SG2002
+hashes the chip UID. The image also carries `nkos-torrent`, the server's
+BitTorrent helper for disk images.
+
+The device's settings outlive an image install: `nkos-state`, first in the
+boot runlevel, keeps them in `/media/stock/nkos/state` (mode 0700) on the
+stock system's partition. The directories the server and the scripts write
+(`/etc/kvm`, `/kvmapp/kvm`, `/boot`, `/var/lib/nanokvm`, and the Tailscale,
+ZeroTier, NetBird and RustDesk ones) are bound from there, after the files
+the image has and the state does not are copied in. Single files under
+`/etc` (host name, hosts, time zone, chrony, machine-id, SSH host keys) are
+copied in at boot and saved at shutdown, because a bind would fail the
+rename that replaces them; a change to them is lost when the power goes
+before a clean shutdown. As the SG2002's `S02config` does,
+`nkos-state` also imports `/boot/sshd_config` and the manual DNS servers in
+`/boot/resolv.conf` into `/etc`. The root password and root's authorized keys stay
+the stock system's (`/init` installs them). When the state directory cannot
+be used the device starts with the image's settings; removing it (`/nkos/state`
+on the stock system) starts over from them.
+
+IPv6 follows the network settings as on the SG2002: `S30eth` and `S30wifi`
+run `S02ipv6` for the interface they bring up, which turns IPv6 on or off
+and starts the DHCPv6 client (`dhcpv6`) where the setting asks for it. The
+image runs no udev, so the SG2002's rule for interfaces added later is not
+installed; `S30wifi` applies the setting to `wlan0` itself.
+
+Scheduled tasks run as on the SG2002: `/etc/crontabs` links to
+`/etc/kvm/cron/crontabs` (kept with the settings), `nkos-policy` runs
+`S49persistent-cron` for the spool link, and `crond` runs the tasks through
+`run-task`. The image also carries `nkos-totp-reset`, the UPS selector check
+in `/etc/conf.d/nut-upsd`, the AI agent's instructions and the video state
+links in `/kvmapp/kvm`.
+
+The status screen on the mini-display is the SG2002's board service,
+`kvm_system`, built from its sources with `NKOS_PANEL_FB`. It draws the same
+128x64 one-bit pages, and `display/oled_panel.cpp` stands in for the SSD1306:
+it keeps the RAM the commands describe and shows it white on black at twice
+the size on the panel's 320x172 face (`/dev/fb0` is 172x320 portrait, mounted
+turned: face pixel (x, y) is framebuffer row 319 - x, column y). Display off
+and on switch the backlight. A press of the knob's button or a turn wakes
+the screen. The Pro build has none of the board service's I2C, factory reset
+or Wi-Fi setup code. `nkos-display` loads the
+panel driver after the boot is confirmed and runs the service.
+
+The developer archive (`dev-archive`) and the headless-Linux console helper
+(its script and the read-only disk `S03usbdev` attaches with USB serial and
+the virtual drive) are the SG2002 system's too; `build-rootfs.sh` builds the
+helper disk with `scripts/build-serial-console-disk.py`.
+
+The USB printer and the webcam are the SG2002 system's: `build-server.sh`
+builds the IPP helpers (`nkos-ipp`, `nkos-ipp-engine`) with
+`server-cpp/build-ipp.sh` and `nkos-uvc`, and `S03usbdev` runs `usb-ipp` and
+`usb-uvc` for them when the USB settings turn them on.
+
+The system settings are the SG2002 system's: the `sysctl.d` files of
+`firmware/alpine/etc/sysctl.d` (queueing, TCP, panic after an oops,
+Ethernet and Wi-Fi on one subnet, hardening) and the sshd limits of
+`firmware/alpine/etc/ssh/sshd_config.d`. `nkos-policy` runs two scripts of
+that system at boot, before the server: `S34mssclamp`, the TCP MSS clamp
+(an nftables table), and `S38memory`, the zram and file swap of
+`/etc/kvm/memory.conf`, which the server changes through
+`/etc/init.d/S38memory`. zram is off by default, as on the SG2002 without
+2160p capture; the file swap is `/swapfile` in the root file system image.
+
+Wi-Fi is the SG2002 system's as well: `nanokvm-network` runs
+`kvmapp/system/init.d/S30wifi`, which loads the driver through
+`soc/sg2002/rootfs/kvmapp/system/init.d/S25wifimod` while Wi-Fi is on (udev
+does not load it, `modprobe.d/nanokvm-wifi.conf`), joins the networks the
+server saves, or runs the access point. Both scripts are also in
+`/etc/init.d`, where the server runs them. The image adds wpa_supplicant,
+hostapd, iw and nftables for them. The access point's address comes from a
+hash of the chip UID on the SG2002; on the Pro, S30wifi hashes eth0's MAC
+address, as S03usbdev does.
+
+`nanokvm-mdns`, the SG2002 system's service, starts avahi-daemon (which
+starts D-Bus) unless the server's mDNS setting is off
+(`/etc/kvm/mdns_disabled`); the server publishes its web UI there.
+
+`nkos-data` mounts the stock system's `/data` directory (on its root
+partition, 28 GiB) at `/data` with `nosuid`, `nodev` and `noexec`, as the
+SG2002 system mounts its exFAT partition: the server keeps disk images, the
+user disk and files there, and both systems see the same images.
+
+The Pro has no chip UID the system can read. Its factory record is eth0's
+MAC address, in the stock `/etc/network/interfaces`, which the boot assigns
+(step 3 above); the USB network function takes its two addresses from a hash
+of it, where the SG2002 hashes the chip UID.
 
 ## U-Boot
 
@@ -300,7 +504,9 @@ Measured on one Pro booted from slot B:
 |---|---|
 | eMMC | HS400 enhanced strobe, 200 MHz, 1.8 V, 8-bit, with command queuing: 218 MB/s sequential direct read, 191 MB/s buffered write; numbers with and without CQE below. The 50 MHz HS200 node of the board file reads at 42.6 MB/s. |
 | Ethernet | RTL8211F, 1 Gbit/s full duplex, DHCP; TCP 113 MB/s in, 118 MB/s out |
-| USB | DWC3 device controller with a HID keyboard gadget bound; not yet checked against a host |
+| USB | The host enumerated the keyboard, mouse, absolute pointer, serial port, helper disk, printer and webcam. NCM provided DHCP and HTTPS access. A test tone passed through UAC1 and Opus. |
+| Video | LT6911UXC capture at 2560×1440 and 60 fps. See [Server](#server) for the separate MJPEG encoding timings. |
+| Wi-Fi | The AIC8801 scanned both bands. Association and access point operation remain unverified. |
 | Watchdog | WDT0 adopted from U-Boot and fed by the kernel, for at most 3900 s without user space |
 | SSH | dropbear from the initramfs, key login; OpenSSH in the root file system image, key login |
 | Root file system | Alpine 3.25 image: SSH 23 s after `reboot`; a killed watchdog daemon resets the board at the timeout and it boots the image again; a boot in which `sshd` does not start resets into slot A |

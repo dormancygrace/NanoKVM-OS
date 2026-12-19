@@ -1,12 +1,15 @@
 #!/sbin/openrc-run
 # The USB gadget for the computer: keyboard, mouse and touch panel by default,
 # with the functions the USB settings page turns on. The same script as on
-# the SG2002; the server runs it again when the settings change.
+# the SG2002; the server runs it again when the settings change. It starts
+# after the boot is confirmed, so a gadget that hangs cannot roll the image
+# back.
 
 description="NanoKVM USB gadget"
 
 depend() {
     need localmount
+    after nkos-watchdog
     before nkos-server
 }
 

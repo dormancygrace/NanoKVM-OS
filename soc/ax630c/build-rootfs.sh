@@ -86,6 +86,8 @@ cp -r "$server/images/web" "$r/kvmapp/server/web"
 # USB settings live in /etc/kvm/usb.
 install -D -m 0755 "$repo/kvmapp/system/init.d/S03usbdev" "$r/usr/libexec/nanokvm/legacy/S03usbdev"
 ln -s /usr/libexec/nanokvm/legacy/S03usbdev "$r/etc/init.d/S03usbdev"
+# Both markers make the server keep the USB settings in /etc/kvm/usb too.
+install -D -m 0644 "$repo/kvmapp/system/usb-flags-layout" "$r/usr/share/nanokvm/usb-flags-layout"
 mkdir -p "$r/etc/kvm/usb"
 touch "$r/etc/kvm/usb/.layout-v1"
 for s in devfs dmesg sysfs; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/sysinit/$s"; done

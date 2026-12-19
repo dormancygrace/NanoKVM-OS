@@ -217,12 +217,13 @@ are built for riscv64 only; on the Pro the server uses musl's.
 The image carries the server in `/kvmapp/server`, where the SG2002 system has
 it, with `libkvm.so` in `dl_lib` and the web UI in `web`. Two services start
 it, both after `nkos-watchdog`, so neither delays the boot confirmation nor
-rolls the image back when it fails:
+rolls the image back when it fails; the server does not need the gadget:
 
 - `nkos-usb` runs the USB gadget script of the SG2002 system
   (`kvmapp/system/init.d/S03usbdev`, also `/etc/init.d/S03usbdev`, where the
   server runs it when the USB settings change; the settings live in
-  `/etc/kvm/usb`). The default composition is keyboard, mouse and touch
+  `/etc/kvm/usb`, which the image marks for the server with
+  `/usr/share/nanokvm/usb-flags-layout` and `/etc/kvm/usb/.layout-v1`). The default composition is keyboard, mouse and touch
   panel, on the DWC3 controller in device mode.
 - `nkos-server` runs the server under `supervise-daemon`, which restarts it
   when it exits. It serves the web UI on ports 80 (a redirect) and 443.

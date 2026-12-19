@@ -140,12 +140,37 @@ self.onmessage = (event: MessageEvent<WorkerMessage>) => {
       flowControl = event.data.flowControl !== false;
       displayWidth = event.data.displayWidth ?? 0;
       displayHeight = event.data.displayHeight ?? 0;
+      const requestedSmoothing = event.data.smoothing ?? 'off';
+      let fallbackReported = false;
+      const reportSmoothingFallback = (failedMode: 'webgl' | 'canvas') => {
+        if (fallbackReported || stopped) return;
+        fallbackReported = true;
+        stopped = true;
+        clearReconnectTimer();
+        disconnect();
+        probe?.close();
+        resetDecoder();
+        if (animationRequest !== null) cancelAnimationFrame(animationRequest);
+        animationRequest = null;
+        if (reportTimer !== null) clearInterval(reportTimer);
+        reportTimer = null;
+        self.postMessage({ type: 'smoothing-fallback', failedMode });
+      };
       downscaler?.dispose();
-      downscaler = new FrameDownscaler(canvas, event.data.smoothing ?? 'off', {
-        desynchronized: true
+      downscaler = new FrameDownscaler(canvas, requestedSmoothing, {
+        desynchronized: true,
+        onContextRestored: () => {
+          // Static desktops may not send another delta frame after GL restore.
+          requestKeyframe();
+        },
+        onFailure: reportSmoothingFallback
       });
       sourceCanvas = null;
       sourceCtx = null;
+      if (!downscaler.ready) {
+        if (requestedSmoothing !== 'off') reportSmoothingFallback(requestedSmoothing);
+        break;
+      }
       streamUrl = url;
       stopped = false;
       if (renderMode !== 'immediate' || metrics) startAnimation();
@@ -672,6 +697,7 @@ function renderFrame(decoded: VideoFrame) {
 
   const frame = withFullVisibleRect(decoded);
   try {
+    let painted = false;
     if (downscaler.mode === 'canvas') {
       if (
         !sourceCanvas ||
@@ -684,7 +710,7 @@ function renderFrame(decoded: VideoFrame) {
       }
       if (sourceCtx) {
         sourceCtx.drawImage(frame, 0, 0, frame.displayWidth, frame.displayHeight);
-        downscaler.draw(
+        painted = downscaler.draw(
           sourceCanvas,
           frame.displayWidth,
           frame.displayHeight,
@@ -693,8 +719,15 @@ function renderFrame(decoded: VideoFrame) {
         );
       }
     } else {
-      downscaler.draw(frame, frame.displayWidth, frame.displayHeight, displayWidth, displayHeight);
+      painted = downscaler.draw(
+        frame,
+        frame.displayWidth,
+        frame.displayHeight,
+        displayWidth,
+        displayHeight
+      );
     }
+    if (!painted) return;
     paintSerial++;
     paintedTimestamp = frame.timestamp;
     metrics?.paint(frame.timestamp);

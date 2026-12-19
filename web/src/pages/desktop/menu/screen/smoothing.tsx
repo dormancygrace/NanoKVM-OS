@@ -1,11 +1,11 @@
-import { ReactElement, useState } from 'react';
-import { useAtom } from 'jotai';
+import { ReactElement } from 'react';
+import { useAtom, useAtomValue } from 'jotai';
 import { BlendIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import * as storage from '@/lib/localstorage.ts';
-import { getSmoothingSupport, type VideoSmoothing } from '@/lib/video-smoothing.ts';
-import { videoSmoothingAtom } from '@/jotai/screen.ts';
+import type { VideoSmoothing } from '@/lib/video-smoothing.ts';
+import { smoothingSupportAtom, videoSmoothingAtom } from '@/jotai/screen.ts';
 import { MenuSubmenu } from '@/components/menu-item.tsx';
 import { MenuOption, MenuRow } from '@/components/ui/menu.tsx';
 
@@ -18,7 +18,7 @@ const LABEL_KEYS: Record<VideoSmoothing, string> = {
 export const Smoothing = (): ReactElement => {
   const { t } = useTranslation();
   const [smoothing, setSmoothing] = useAtom(videoSmoothingAtom);
-  const [support] = useState(getSmoothingSupport);
+  const support = useAtomValue(smoothingSupportAtom);
 
   const items: { value: VideoSmoothing; available: boolean }[] = [
     { value: 'webgl', available: support.webgl },

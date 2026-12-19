@@ -3,7 +3,12 @@ import { atom } from 'jotai';
 import type { ScreenTextSettings } from '@/api/vm.ts';
 import { ControlRegionMode, InputRegion, Resolution } from '@/types';
 import type { ScreenshotSource } from '@/lib/screenshot.ts';
-import { getEffectiveVideoSmoothing, type VideoSmoothing } from '@/lib/video-smoothing.ts';
+import {
+  getEffectiveVideoSmoothing,
+  getSmoothingSupport,
+  type SmoothingSupport,
+  type VideoSmoothing
+} from '@/lib/video-smoothing.ts';
 
 export const isHdmiEnabledAtom = atom(false);
 export const captureReadyAtom = atom(false);
@@ -23,6 +28,7 @@ export const videoSessionCountAtom = atom<number | null>(null);
 export const videoModeAtom = atom('');
 
 export const videoScaleAtom = atom<number>(1.0);
+export const smoothingSupportAtom = atom<SmoothingSupport>(getSmoothingSupport());
 export const videoSmoothingAtom = atom<VideoSmoothing>(getEffectiveVideoSmoothing());
 
 // browser screen resolution

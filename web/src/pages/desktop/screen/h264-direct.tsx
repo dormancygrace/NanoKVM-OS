@@ -12,9 +12,15 @@ import {
   type RecordingPacket
 } from '@/lib/recording-source.ts';
 import { getBaseUrl } from '@/lib/service.ts';
+import { markSmoothingUnavailable, nextSmoothingFallback } from '@/lib/video-smoothing.ts';
 import { client } from '@/lib/websocket.ts';
 import { mouseStyleAtom } from '@/jotai/mouse';
-import { screenshotSourceAtom, videoScaleAtom, videoSmoothingAtom } from '@/jotai/screen.ts';
+import {
+  screenshotSourceAtom,
+  smoothingSupportAtom,
+  videoScaleAtom,
+  videoSmoothingAtom
+} from '@/jotai/screen.ts';
 
 // Inline: a tab left open across a device reboot would fetch the worker script
 // over its stale connection, and the player would wait until that fetch failed.
@@ -31,6 +37,8 @@ export const H264Direct = ({
   const mouseStyle = useAtomValue(mouseStyleAtom);
   const videoScale = useAtomValue(videoScaleAtom);
   const videoSmoothing = useAtomValue(videoSmoothingAtom);
+  const setSmoothingSupport = useSetAtom(smoothingSupportAtom);
+  const setVideoSmoothing = useSetAtom(videoSmoothingAtom);
   const setScreenshotSource = useSetAtom(screenshotSourceAtom);
   const [fatalError, setFatalError] = useState<string | null>(null);
   const smoothingRef = useRef(videoSmoothing);
@@ -140,6 +148,7 @@ export const H264Direct = ({
           height?: number;
           code?: string;
           detail?: string;
+          failedMode?: 'webgl' | 'canvas';
           requestId?: number;
           blob?: Blob;
           packet?: RecordingPacket;
@@ -152,6 +161,12 @@ export const H264Direct = ({
         }>
       ) => {
         const { type, width, height, code, detail } = event.data;
+        if (type === 'smoothing-fallback' && event.data.failedMode) {
+          const nextSupport = markSmoothingUnavailable(event.data.failedMode);
+          setSmoothingSupport(nextSupport);
+          setVideoSmoothing(nextSmoothingFallback(event.data.failedMode, nextSupport));
+          return;
+        }
         if (type === 'record-packet' && event.data.packet) {
           recorder?.onPacket(event.data.packet);
           return;
@@ -276,7 +291,7 @@ export const H264Direct = ({
       });
       pendingScreenshots.clear();
     };
-  }, [onEncoderConflict, setScreenshotSource]);
+  }, [onEncoderConflict, setScreenshotSource, setSmoothingSupport, setVideoSmoothing]);
 
   return (
     <div className="relative h-full min-h-0 w-full min-w-0 overflow-hidden">

@@ -6,16 +6,19 @@ import { stopFrameDetect } from '@/api/stream.ts';
 import { getVideoCapabilities } from '@/api/vm.ts';
 import { captureMediaElement } from '@/lib/screenshot.ts';
 import { getBaseUrl } from '@/lib/service.ts';
+import { markSmoothingUnavailable, nextSmoothingFallback } from '@/lib/video-smoothing.ts';
 import { mouseStyleAtom } from '@/jotai/mouse.ts';
 import {
   resolutionAtom,
   screenRecordingAtom,
   screenshotSourceAtom,
+  smoothingSupportAtom,
   videoScaleAtom,
   videoSmoothingAtom
 } from '@/jotai/screen.ts';
 
 import { FrameDownscaler, measureDisplaySize, observeDisplaySize } from './downscaler.ts';
+import { publishScreenMediaElement } from './geometry.ts';
 import { mjpegTilesSupported } from './mjpeg-mode.ts';
 import { startTileStream } from './mjpeg-tiles.ts';
 import { ScreenViewport } from './viewport.tsx';
@@ -72,6 +75,8 @@ const MjpegTiles = () => {
   const mouseStyle = useAtomValue(mouseStyleAtom);
   const videoScale = useAtomValue(videoScaleAtom);
   const smoothing = useAtomValue(videoSmoothingAtom);
+  const setSmoothingSupport = useSetAtom(smoothingSupportAtom);
+  const setVideoSmoothing = useSetAtom(videoSmoothingAtom);
   const setScreenshotSource = useSetAtom(screenshotSourceAtom);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const redrawRef = useRef<(() => void) | null>(null);
@@ -91,20 +96,43 @@ const MjpegTiles = () => {
       return;
     }
 
-    const downscaler = smoothing === 'off' ? null : new FrameDownscaler(canvas, smoothing);
-    const smooth = downscaler !== null && downscaler.mode !== 'off' && downscaler.ready;
-    const source = smooth ? document.createElement('canvas') : canvas;
+    const handleFallback = (failedMode: 'webgl' | 'canvas') => {
+      const nextSupport = markSmoothingUnavailable(failedMode);
+      setSmoothingSupport(nextSupport);
+      setVideoSmoothing(nextSmoothingFallback(failedMode, nextSupport));
+    };
+    let displaySize = { width: 0, height: 0 };
+    let source: HTMLCanvasElement = canvas;
+    let downscaler: FrameDownscaler | null = null;
+    const redraw = () => {
+      if (!downscaler || !source.width || !source.height) return;
+      downscaler.draw(source, source.width, source.height, displaySize.width, displaySize.height);
+    };
+
+    if (smoothing !== 'off') {
+      downscaler = new FrameDownscaler(canvas, smoothing, {
+        onContextRestored: redraw,
+        onFailure: handleFallback
+      });
+      if (!downscaler.ready) {
+        downscaler.dispose();
+        handleFallback(smoothing);
+        return;
+      }
+      source = document.createElement('canvas');
+      displaySize = measureDisplaySize(canvas);
+    }
+
+    const smooth = downscaler !== null;
     const context = source.getContext('2d', { alpha: false });
     if (!context) {
       downscaler?.dispose();
+      if (smoothing !== 'off') handleFallback(smoothing);
       return;
     }
 
-    let displaySize = smooth ? measureDisplaySize(canvas) : { width: 0, height: 0 };
-    const redraw = () => {
-      if (!smooth || !downscaler || !source.width || !source.height) return;
-      downscaler.draw(source, source.width, source.height, displaySize.width, displaySize.height);
-    };
+    if (smooth) publishScreenMediaElement(source);
+
     const stopResize = smooth
       ? observeDisplaySize(canvas, (size) => {
           displaySize = size;
@@ -151,7 +179,22 @@ const MjpegTiles = () => {
         for (const { tile, bitmap } of decoded) {
           context.drawImage(bitmap, tile.x, tile.y, tile.width, tile.height);
         }
-        redraw();
+        if (downscaler) {
+          downscaler.drawTiles(
+            source,
+            source.width,
+            source.height,
+            decoded.map(({ tile, bitmap }) => ({
+              x: tile.x,
+              y: tile.y,
+              width: tile.width,
+              height: tile.height,
+              bitmap
+            })),
+            displaySize.width,
+            displaySize.height
+          );
+        }
       },
       later: (callback, ms) => {
         const timer = window.setTimeout(callback, ms);
@@ -161,11 +204,12 @@ const MjpegTiles = () => {
 
     return () => {
       redrawRef.current = null;
+      if (smooth) publishScreenMediaElement(null);
       stopResize?.();
       stopStream();
       downscaler?.dispose();
     };
-  }, [resolution, setScreenshotSource, smoothing, stopped]);
+  }, [resolution, setScreenshotSource, setSmoothingSupport, setVideoSmoothing, smoothing, stopped]);
 
   useEffect(() => () => setScreenshotSource(null), [setScreenshotSource]);
 

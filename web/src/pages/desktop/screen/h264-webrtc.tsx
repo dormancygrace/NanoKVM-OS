@@ -11,17 +11,20 @@ import { publishRecordingSource } from '@/lib/recording-source.ts';
 import { captureMediaElement } from '@/lib/screenshot.ts';
 import { getBaseUrl } from '@/lib/service.ts';
 import { createVideoAudioChannel, getVideoAudio, publishVideoAudio } from '@/lib/video-audio.ts';
+import { markSmoothingUnavailable, nextSmoothingFallback } from '@/lib/video-smoothing.ts';
 import { recordAudioReceiver } from '@/lib/webrtc-audio-recording.ts';
 import { client } from '@/lib/websocket.ts';
 import { mouseStyleAtom } from '@/jotai/mouse.ts';
 import {
   screenRecordingAtom,
   screenshotSourceAtom,
+  smoothingSupportAtom,
   videoScaleAtom,
   videoSmoothingAtom
 } from '@/jotai/screen.ts';
 
 import { FrameDownscaler, measureDisplaySize, observeDisplaySize } from './downscaler.ts';
+import { publishScreenMediaElement } from './geometry.ts';
 import { StallCheck, StallProbe } from './stall-check.ts';
 import { ScreenViewport } from './viewport.tsx';
 import { startWebrtcDiagnostics } from './webrtc-diagnostics.ts';
@@ -65,6 +68,8 @@ export const H264Webrtc = ({
   const mouseStyle = useAtomValue(mouseStyleAtom);
   const videoScale = useAtomValue(videoScaleAtom);
   const smoothing = useAtomValue(videoSmoothingAtom);
+  const setSmoothingSupport = useSetAtom(smoothingSupportAtom);
+  const setVideoSmoothing = useSetAtom(videoSmoothingAtom);
   const setScreenshotSource = useSetAtom(screenshotSourceAtom);
   const [isLoading, setIsLoading] = useState(true);
   const [connectionAttempt, setConnectionAttempt] = useState(0);
@@ -117,7 +122,20 @@ export const H264Webrtc = ({
   useEffect(() => {
     if (smoothing === 'off' || !canvasRef.current) return;
     const canvas = canvasRef.current;
-    const downscaler = new FrameDownscaler(canvas, smoothing);
+    const handleFallback = (failedMode: 'webgl' | 'canvas') => {
+      const nextSupport = markSmoothingUnavailable(failedMode);
+      setSmoothingSupport(nextSupport);
+      setVideoSmoothing(nextSmoothingFallback(failedMode, nextSupport));
+    };
+    const downscaler = new FrameDownscaler(canvas, smoothing, {
+      onContextRestored: () => paintCanvas(),
+      onFailure: handleFallback
+    });
+    if (!downscaler.ready) {
+      downscaler.dispose();
+      handleFallback(smoothing);
+      return;
+    }
     downscalerRef.current = downscaler;
     const stopResize = observeDisplaySize(canvas, (size) => {
       displaySizeRef.current = size;
@@ -128,7 +146,7 @@ export const H264Webrtc = ({
       downscaler.dispose();
       if (downscalerRef.current === downscaler) downscalerRef.current = null;
     };
-  }, [smoothing]);
+  }, [setSmoothingSupport, setVideoSmoothing, smoothing]);
 
   useEffect(() => {
     if (smoothing === 'off' || !canvasRef.current) return;
@@ -166,6 +184,9 @@ export const H264Webrtc = ({
             if (ws.readyState === WebSocket.CONNECTING) ws.close();
           }, connectTimeout);
     const videoElement = videoRef.current;
+    if (videoElement && smoothing !== 'off') {
+      publishScreenMediaElement(videoElement);
+    }
 
     let video: RTCPeerConnection | null = null;
     // USB audio rides on this connection; see lib/video-audio.ts.
@@ -608,6 +629,7 @@ export const H264Webrtc = ({
       clearTimeout(pauseTimer);
       updatePauseRef.current = () => {};
       setScreenshotSource(null);
+      publishScreenMediaElement(null);
       stopDiagnostics?.();
       cancelReconnect();
       closeAudioChannel();

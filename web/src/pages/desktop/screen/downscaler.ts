@@ -1,6 +1,21 @@
-import type { VideoSmoothing } from '@/lib/video-smoothing.ts';
+import { isSoftwareWebGLContext, type VideoSmoothing } from '@/lib/video-smoothing.ts';
 
 export type TargetSize = { width: number; height: number };
+
+export type DamagedTile = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  bitmap: ImageBitmap;
+};
+
+export type DownscalerOptions = {
+  desynchronized?: boolean;
+  allowSoftwareWebGL?: boolean;
+  onContextRestored?: () => void;
+  onFailure?: (failed: 'webgl' | 'canvas') => void;
+};
 
 // Target backing size in physical pixels: never upscale beyond the source frame.
 export function computeDownscaleSize(
@@ -123,6 +138,8 @@ type GlState = {
   uDstSize: WebGLUniformLocation | null;
   uDir: WebGLUniformLocation | null;
   uPass: WebGLUniformLocation | null;
+  texWidth: number;
+  texHeight: number;
   midWidth: number;
   midHeight: number;
 };
@@ -178,17 +195,31 @@ function initWebGL(gl: WebGL2RenderingContext): GlState {
     gl.deleteProgram(program);
     throw new Error('fbo-create-failed');
   }
+  let videoTex: WebGLTexture | null = null;
+  let midTex: WebGLTexture | null = null;
+  try {
+    videoTex = makeTexture(gl);
+    midTex = makeTexture(gl);
+  } catch (error) {
+    if (videoTex) gl.deleteTexture(videoTex);
+    if (midTex) gl.deleteTexture(midTex);
+    gl.deleteFramebuffer(fbo);
+    gl.deleteProgram(program);
+    throw error;
+  }
   return {
     gl,
     program,
-    videoTex: makeTexture(gl),
-    midTex: makeTexture(gl),
+    videoTex,
+    midTex,
     fbo,
     uTex: gl.getUniformLocation(program, 'u_tex'),
     uSrcSize: gl.getUniformLocation(program, 'u_srcSize'),
     uDstSize: gl.getUniformLocation(program, 'u_dstSize'),
     uDir: gl.getUniformLocation(program, 'u_dir'),
     uPass: gl.getUniformLocation(program, 'u_pass'),
+    texWidth: 0,
+    texHeight: 0,
     midWidth: 0,
     midHeight: 0
   };
@@ -197,21 +228,21 @@ function initWebGL(gl: WebGL2RenderingContext): GlState {
 export class FrameDownscaler {
   readonly mode: VideoSmoothing;
   private readonly canvas: CanvasLike;
+  private readonly options?: DownscalerOptions;
   private glState: GlState | null = null;
   private ctx2d: Context2D | null = null;
   private srcWidth = 0;
   private srcHeight = 0;
   private hasTextureFrame = false;
   private contextLost = false;
+  private failed = false;
   private readonly onContextLost: (event: Event) => void;
   private readonly onContextRestored: () => void;
 
-  constructor(
-    canvas: CanvasLike,
-    requested: VideoSmoothing,
-    options?: { desynchronized?: boolean }
-  ) {
+  constructor(canvas: CanvasLike, requested: VideoSmoothing, options?: DownscalerOptions) {
     this.canvas = canvas;
+    this.options = options;
+    this.mode = requested;
     this.onContextLost = (event: Event) => {
       event.preventDefault();
       this.contextLost = true;
@@ -222,48 +253,75 @@ export class FrameDownscaler {
       try {
         this.glState = initWebGL(this.glState.gl);
         this.contextLost = false;
+        this.hasTextureFrame = false;
+        this.options?.onContextRestored?.();
       } catch {
         this.contextLost = true;
+        this.reportFailure('webgl');
       }
     };
 
+    // Never attempt to acquire a 2D context on a canvas that already tried WebGL2:
+    // HTML Canvas locks a surface to its first context type. Callers must remount
+    // with a fresh canvas on fallback when `ready` is false.
     if (requested === 'webgl') {
-      const gl = canvas.getContext('webgl2', {
-        alpha: false,
-        antialias: false,
-        depth: false,
-        stencil: false,
-        // Keep the last frame readable for border auto-detection and canvas recording.
-        preserveDrawingBuffer: true
-      }) as WebGL2RenderingContext | null;
-      if (gl) {
-        try {
-          this.glState = initWebGL(gl);
-          this.mode = 'webgl';
-          canvas.addEventListener('webglcontextlost', this.onContextLost);
-          canvas.addEventListener('webglcontextrestored', this.onContextRestored);
-          return;
-        } catch {
-          gl.getExtension('WEBGL_lose_context')?.loseContext();
-        }
+      let gl: WebGL2RenderingContext | null = null;
+      try {
+        gl = canvas.getContext('webgl2', {
+          alpha: false,
+          antialias: false,
+          depth: false,
+          stencil: false,
+          failIfMajorPerformanceCaveat: !options?.allowSoftwareWebGL,
+          // Keep the last frame readable for border auto-detection and magnifier/recording fallback.
+          preserveDrawingBuffer: true
+        }) as WebGL2RenderingContext | null;
+      } catch {
+        // WebGL2 unavailable.
       }
-    }
-
-    const ctx = canvas.getContext('2d', {
-      alpha: false,
-      desynchronized: options?.desynchronized
-    }) as Context2D | null;
-    if (ctx) {
-      this.ctx2d = ctx;
-      this.mode = requested === 'off' ? 'off' : 'canvas';
+      if (!gl || (!options?.allowSoftwareWebGL && isSoftwareWebGLContext(gl))) {
+        gl?.getExtension('WEBGL_lose_context')?.loseContext();
+        this.reportFailure('webgl');
+        return;
+      }
+      try {
+        this.glState = initWebGL(gl);
+        canvas.addEventListener('webglcontextlost', this.onContextLost);
+        canvas.addEventListener('webglcontextrestored', this.onContextRestored);
+      } catch {
+        gl.getExtension('WEBGL_lose_context')?.loseContext();
+        this.reportFailure('webgl');
+      }
       return;
     }
 
-    this.mode = 'off';
+    let ctx: Context2D | null = null;
+    try {
+      ctx = canvas.getContext('2d', {
+        alpha: false,
+        desynchronized: options?.desynchronized
+      }) as Context2D | null;
+    } catch {
+      // Canvas 2D unavailable.
+    }
+    if (ctx) {
+      this.ctx2d = ctx;
+      return;
+    }
+    if (requested === 'canvas') {
+      this.reportFailure('canvas');
+    }
   }
 
   get ready(): boolean {
-    return this.glState !== null || this.ctx2d !== null;
+    return !this.failed && (this.glState !== null || this.ctx2d !== null);
+  }
+
+  private reportFailure(failedMode: 'webgl' | 'canvas') {
+    if (this.failed) return;
+    this.failed = true;
+    this.hasTextureFrame = false;
+    this.options?.onFailure?.(failedMode);
   }
 
   draw(
@@ -273,49 +331,131 @@ export class FrameDownscaler {
     displayWidth: number,
     displayHeight: number
   ): boolean {
-    if (srcWidth <= 0 || srcHeight <= 0) return false;
+    if (!this.ready || srcWidth <= 0 || srcHeight <= 0) return false;
     this.srcWidth = srcWidth;
     this.srcHeight = srcHeight;
 
     if (this.glState) {
       if (this.contextLost || this.glState.gl.isContextLost()) return false;
-      const { gl, videoTex } = this.glState;
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, videoTex);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source as TexImageSource);
-      this.hasTextureFrame = true;
-      return this.renderGl(displayWidth, displayHeight);
+      try {
+        const state = this.glState;
+        const { gl, videoTex } = state;
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, videoTex);
+        if (this.hasTextureFrame && state.texWidth === srcWidth && state.texHeight === srcHeight) {
+          gl.texSubImage2D(
+            gl.TEXTURE_2D,
+            0,
+            0,
+            0,
+            gl.RGBA,
+            gl.UNSIGNED_BYTE,
+            source as TexImageSource
+          );
+        } else {
+          gl.texImage2D(
+            gl.TEXTURE_2D,
+            0,
+            gl.RGBA,
+            gl.RGBA,
+            gl.UNSIGNED_BYTE,
+            source as TexImageSource
+          );
+          state.texWidth = srcWidth;
+          state.texHeight = srcHeight;
+        }
+        this.hasTextureFrame = true;
+        return this.renderGl(displayWidth, displayHeight);
+      } catch {
+        this.reportFailure('webgl');
+        return false;
+      }
     }
 
     if (this.ctx2d) {
-      const target =
-        this.mode === 'off'
-          ? { width: srcWidth, height: srcHeight }
-          : computeDownscaleSize(srcWidth, srcHeight, displayWidth, displayHeight);
-      if (this.canvas.width !== target.width || this.canvas.height !== target.height) {
-        this.canvas.width = target.width;
-        this.canvas.height = target.height;
+      try {
+        const target =
+          this.mode === 'off'
+            ? { width: srcWidth, height: srcHeight }
+            : computeDownscaleSize(srcWidth, srcHeight, displayWidth, displayHeight);
+        if (this.canvas.width !== target.width || this.canvas.height !== target.height) {
+          this.canvas.width = target.width;
+          this.canvas.height = target.height;
+        }
+        if (this.mode === 'canvas') {
+          this.ctx2d.imageSmoothingEnabled = true;
+          this.ctx2d.imageSmoothingQuality = 'high';
+        }
+        this.ctx2d.drawImage(source, 0, 0, target.width, target.height);
+        return true;
+      } catch {
+        if (this.mode === 'canvas') this.reportFailure('canvas');
+        return false;
       }
-      if (this.mode === 'canvas') {
-        this.ctx2d.imageSmoothingEnabled = true;
-        this.ctx2d.imageSmoothingQuality = 'high';
-      }
-      this.ctx2d.drawImage(source, 0, 0, target.width, target.height);
-      return true;
     }
 
     return false;
   }
 
+  // Upload only changed tiles into the retained WebGL texture when the frame size
+  // matches; falls back to uploading `fullSource` on first frame, resize or restore.
+  drawTiles(
+    fullSource: CanvasImageSource,
+    srcWidth: number,
+    srcHeight: number,
+    tiles: readonly DamagedTile[],
+    displayWidth: number,
+    displayHeight: number
+  ): boolean {
+    if (!this.glState) {
+      return this.draw(fullSource, srcWidth, srcHeight, displayWidth, displayHeight);
+    }
+    if (!this.ready || srcWidth <= 0 || srcHeight <= 0) return false;
+    if (this.contextLost || this.glState.gl.isContextLost()) return false;
+    this.srcWidth = srcWidth;
+    this.srcHeight = srcHeight;
+
+    const state = this.glState;
+    if (!this.hasTextureFrame || state.texWidth !== srcWidth || state.texHeight !== srcHeight) {
+      return this.draw(fullSource, srcWidth, srcHeight, displayWidth, displayHeight);
+    }
+
+    try {
+      const { gl, videoTex } = state;
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, videoTex);
+      for (const tile of tiles) {
+        gl.texSubImage2D(
+          gl.TEXTURE_2D,
+          0,
+          tile.x,
+          tile.y,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          tile.bitmap as TexImageSource
+        );
+      }
+      return this.renderGl(displayWidth, displayHeight);
+    } catch {
+      this.reportFailure('webgl');
+      return false;
+    }
+  }
+
   // Re-render the last uploaded WebGL texture at a new display size without a new frame.
   redraw(displayWidth: number, displayHeight: number): boolean {
-    if (!this.glState || !this.hasTextureFrame || this.contextLost) return false;
-    return this.renderGl(displayWidth, displayHeight);
+    if (!this.ready || !this.glState || !this.hasTextureFrame || this.contextLost) return false;
+    try {
+      return this.renderGl(displayWidth, displayHeight);
+    } catch {
+      this.reportFailure('webgl');
+      return false;
+    }
   }
 
   // Capture a full-resolution PNG from the retained WebGL source texture.
   async captureSourceBlob(displayWidth: number, displayHeight: number): Promise<Blob> {
-    if (!this.glState || !this.hasTextureFrame || this.contextLost) {
+    if (!this.ready || !this.glState || !this.hasTextureFrame || this.contextLost) {
       throw new Error('screenshot-no-video');
     }
     const offscreen = this.canvas as OffscreenCanvas;
@@ -335,6 +475,7 @@ export class FrameDownscaler {
     const state = this.glState;
     if (!state || this.srcWidth <= 0 || this.srcHeight <= 0) return false;
     const { gl } = state;
+    if (gl.isContextLost()) return false;
     const target = computeDownscaleSize(this.srcWidth, this.srcHeight, displayWidth, displayHeight);
     if (this.canvas.width !== target.width || this.canvas.height !== target.height) {
       this.canvas.width = target.width;

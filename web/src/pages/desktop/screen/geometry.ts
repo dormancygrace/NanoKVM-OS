@@ -14,6 +14,55 @@ export type FrameContent = {
 
 export type RenderedMediaRect = FrameContent;
 
+export type ScreenMediaElement = HTMLVideoElement | HTMLImageElement | HTMLCanvasElement;
+
+// Original-resolution DOM element published by players whose visible #screen
+// canvas is downscaled (WebRTC hidden <video>, tiled MJPEG full-size canvas).
+let screenMediaElement: ScreenMediaElement | null = null;
+
+export function publishScreenMediaElement(element: ScreenMediaElement | null) {
+  screenMediaElement = element;
+}
+
+export function getScreenMediaElement(): ScreenMediaElement | null {
+  return screenMediaElement;
+}
+
+export function getMediaSourceSize(element: ScreenMediaElement): MediaSize {
+  if (element instanceof HTMLVideoElement) {
+    return { width: element.videoWidth, height: element.videoHeight };
+  }
+  if (element instanceof HTMLImageElement) {
+    return { width: element.naturalWidth, height: element.naturalHeight };
+  }
+  return { width: element.width, height: element.height };
+}
+
+// Map coordinates from logical media space (data-media-width/height) onto a
+// canvas or media element's actual backing pixel dimensions.
+export function mapMediaRectToBacking(
+  rect: FrameContent,
+  mediaSize: MediaSize,
+  backingSize: MediaSize
+): FrameContent {
+  if (
+    mediaSize.width <= 0 ||
+    mediaSize.height <= 0 ||
+    backingSize.width <= 0 ||
+    backingSize.height <= 0
+  ) {
+    return rect;
+  }
+  const scaleX = backingSize.width / mediaSize.width;
+  const scaleY = backingSize.height / mediaSize.height;
+  return {
+    left: rect.left * scaleX,
+    top: rect.top * scaleY,
+    width: rect.width * scaleX,
+    height: rect.height * scaleY
+  };
+}
+
 const aspectRatioTolerance = 0.01;
 const mediaWidthAttribute = 'data-media-width';
 const mediaHeightAttribute = 'data-media-height';
@@ -132,13 +181,14 @@ function drawMediaFrame(
   width: number,
   height: number
 ) {
+  const source = getScreenMediaElement() ?? screen;
   if (
-    screen instanceof HTMLVideoElement ||
-    screen instanceof HTMLImageElement ||
-    screen instanceof HTMLCanvasElement
+    source instanceof HTMLVideoElement ||
+    source instanceof HTMLImageElement ||
+    source instanceof HTMLCanvasElement
   ) {
     try {
-      context.drawImage(screen, 0, 0, width, height);
+      context.drawImage(source, 0, 0, width, height);
       return true;
     } catch {
       return false;

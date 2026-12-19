@@ -19,7 +19,13 @@ import {
 } from '@/lib/video-model';
 import { getSmoothingSupport } from '@/lib/video-smoothing.ts';
 import { pollWhileVisible } from '@/lib/visible-poll.ts';
-import { resolutionAtom, streamFpsAtom, videoModeAtom, videoSmoothingAtom } from '@/jotai/screen';
+import {
+  resolutionAtom,
+  smoothingSupportAtom,
+  streamFpsAtom,
+  videoModeAtom,
+  videoSmoothingAtom
+} from '@/jotai/screen';
 
 // "Straight from capture", or "Through the video processor (VPSS): <why>".
 export function videoPathText(t: TFunction, path: number | undefined) {
@@ -85,9 +91,10 @@ export function useVideoSettings(pollMs = 3000) {
   const { account } = useAuth();
   const mode = useAtomValue(videoModeAtom);
   const videoSmoothing = useAtomValue(videoSmoothingAtom);
+  const smoothingSupport = useAtomValue(smoothingSupportAtom);
   const [status, setStatus] = useState<ScreenStatus>();
   const [caps, setCaps] = useState<VideoCapabilities>();
-  const [browser, setBrowser] = useState<BrowserSupport>();
+  const [probedBrowser, setProbedBrowser] = useState<BrowserSupport>();
   const [failed, setFailed] = useState(false);
 
   const refresh = useCallback(async () => {
@@ -106,7 +113,7 @@ export function useVideoSettings(pollMs = 3000) {
   useEffect(() => {
     let active = true;
     void probeBrowserSupport().then((support) => {
-      if (active) setBrowser(support);
+      if (active) setProbedBrowser(support);
     });
     void refresh();
     const stop = pollMs > 0 ? pollWhileVisible(() => void refresh(), pollMs) : () => {};
@@ -115,6 +122,11 @@ export function useVideoSettings(pollMs = 3000) {
       stop();
     };
   }, [refresh, pollMs]);
+
+  const browser = useMemo(
+    () => (probedBrowser ? { ...probedBrowser, ...smoothingSupport } : undefined),
+    [probedBrowser, smoothingSupport]
+  );
 
   const saved = useMemo(
     () => (status && caps ? savedDraft(status, caps, mode, videoSmoothing) : undefined),

@@ -18,9 +18,11 @@ import {
   isHdmiEnabledAtom,
   screenRecordingAtom,
   streamFpsAtom,
-  videoModeAtom
+  videoModeAtom,
+  videoSmoothingAtom
 } from '@/jotai/screen';
 import { MenuTooltip } from '@/components/menu-tooltip.tsx';
+import { getScreenMediaElement } from '@/pages/desktop/screen/geometry.ts';
 
 type SavePicker = (options: {
   suggestedName: string;
@@ -32,6 +34,7 @@ export const Recorder = () => {
   const captureEnabled = useAtomValue(isHdmiEnabledAtom);
   const fps = useAtomValue(streamFpsAtom);
   const mode = useAtomValue(videoModeAtom);
+  const videoSmoothing = useAtomValue(videoSmoothingAtom);
   const [state, setState] = useState<'idle' | 'choosing' | 'waiting' | 'recording' | 'saving'>(
     'idle'
   );
@@ -74,7 +77,7 @@ export const Recorder = () => {
   useEffect(() => {
     generation.current++;
     recording.current?.stop();
-  }, [captureEnabled, mode]);
+  }, [captureEnabled, mode, videoSmoothing]);
   useEffect(() => {
     if (state !== 'recording' && state !== 'waiting' && state !== 'saving') return;
     const warn = (event: BeforeUnloadEvent) => {
@@ -178,7 +181,7 @@ export const Recorder = () => {
         ]
       });
       if (!active.current || attempt !== generation.current) return;
-      const element = document.getElementById('screen');
+      const element = getScreenMediaElement() ?? document.getElementById('screen');
       if (!element) throw new Error('recording-no-video');
       writer = await handle.createWritable();
       if (!active.current || attempt !== generation.current) {

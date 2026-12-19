@@ -16,13 +16,17 @@ import {
   resolutionAtom,
   selectedManualRegionAtom,
   selectedOriginalResolutionAtom,
-  videoScaleAtom
+  videoScaleAtom,
+  videoSmoothingAtom
 } from '@/jotai/screen.ts';
 
 import {
   getMediaSize,
+  getMediaSourceSize,
   getRenderedMediaRect,
+  getScreenMediaElement,
   isSameGeometry,
+  mapMediaRectToBacking,
   MediaSize,
   RenderedMediaRect
 } from './geometry.ts';
@@ -96,6 +100,7 @@ export const InputRegionOverlay = () => {
   const setSelectedManualRegion = useSetAtom(selectedManualRegionAtom);
   const setSelectedOriginalResolution = useSetAtom(selectedOriginalResolutionAtom);
   const videoScale = useAtomValue(videoScaleAtom);
+  const videoSmoothing = useAtomValue(videoSmoothingAtom);
   const setVideoScale = useSetAtom(videoScaleAtom);
   const setKeyboardLock = useSetAtom(keyboardLockAtom);
   const [frameRect, setFrameRect] = useState<RenderedMediaRect | null>(null);
@@ -239,7 +244,7 @@ export const InputRegionOverlay = () => {
     }
 
     const canvas = magnifierCanvasRef.current;
-    const screen = document.getElementById('screen');
+    const screen = getScreenMediaElement() ?? document.getElementById('screen');
     if (!canvas || !screen) {
       return;
     }
@@ -291,6 +296,11 @@ export const InputRegionOverlay = () => {
       const clippedHeight = sourceBottom - sourceTop;
       const destinationLeft = (sourceLeft - unclippedLeft) * zoom;
       const destinationTop = (sourceTop - unclippedTop) * zoom;
+      const backingRect = mapMediaRectToBacking(
+        { left: sourceLeft, top: sourceTop, width: clippedWidth, height: clippedHeight },
+        currentMediaSize,
+        getMediaSourceSize(target)
+      );
 
       drawingContext.save();
       drawingContext.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
@@ -302,10 +312,10 @@ export const InputRegionOverlay = () => {
       try {
         drawingContext.drawImage(
           target,
-          sourceLeft,
-          sourceTop,
-          clippedWidth,
-          clippedHeight,
+          backingRect.left,
+          backingRect.top,
+          backingRect.width,
+          backingRect.height,
           destinationLeft,
           destinationTop,
           clippedWidth * zoom,
@@ -328,7 +338,7 @@ export const InputRegionOverlay = () => {
 
     renderMagnifier();
     return () => cancelAnimationFrame(animationFrame);
-  }, [frameRect, hasCursorPoint, mediaSize, selecting, t]);
+  }, [frameRect, hasCursorPoint, mediaSize, selecting, t, videoSmoothing]);
 
   if (!selecting) {
     return null;

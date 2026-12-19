@@ -179,13 +179,18 @@ void add_firewall_routes(http::Router &router)
 	}, auth::Guard{{"admin"}}));
 
 	router.add("GET", "/api/network/firewall", auth::guarded([](http::Request &req, http::Response &out) {
-		http::defer(req, out, [peer = req.peer](http::Response &res) {
+		http::defer(req, out, [peer = req.peer, port = local_port(req)](http::Response &res) {
 			Error err;
 			auto config = load(err);
 			if (!config) return reply(res, -1, err.text);
 			std::string json;
 			if (glz::write_json(*config, json)) return reply(res, -1, "Cannot read the firewall settings.");
-			reply(res, 0, "", "{\"config\":" + json + ",\"peer\":" + quote(peer) +
+			std::string management = "null";
+			auto addr = parse_addr(peer);
+			if (addr && port && !addr->unmap().loopback() && !addr->unspecified() && addr->zone.empty()) {
+				management = "{\"source\":" + quote(addr->unmap().str()) + ",\"port\":" + std::to_string(port) + "}";
+			}
+			reply(res, 0, "", "{\"config\":" + json + ",\"peer\":" + quote(peer) + ",\"management\":" + management +
 			      ",\"recovery\":" + (exists(recovery_marker) ? "true}" : "false}"));
 		});
 	}, auth::Guard{{"admin"}}));

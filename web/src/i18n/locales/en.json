@@ -3608,6 +3608,8 @@
     "ruleEnabled": "Enabled",
     "disabled": "Disabled",
     "peer": "Client address seen by NanoKVM: {{peer}}",
+    "allowManagement": "Allow management from my address",
+    "allowManagementHint": "Adds an input accept rule for {{peer}} on TCP port {{port}} at the top of the draft.",
     "policy": "Default actions: input and forward drop, output accept.",
     "trial": "Allow your management connection before applying. NanoKVM keeps the change once this browser can reach it and rolls it back after two minutes without confirmation.",
     "recovery": "The firewall is bypassed by /boot/firewall.disable. Remove the file before applying rules.",

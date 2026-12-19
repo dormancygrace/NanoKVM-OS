@@ -21,7 +21,7 @@ connection states and allow related packets and tracked replies. Original
 direction packets, including packets on existing inbound connections, still
 go through the user rules.
 
-Start with an `input` accept rule for your management address or subnet. To
+**Allow management from my address** puts an accept rule for the current TCP peer\nand web port at the top of the draft. It takes effect when you select **Apply**.\n\nStart with an `input` accept rule for your management address or subnet. To
 limit it to one service, specify its destination port. For example, HTTPS
 often uses `tcp` port `443` and SSH often uses `tcp` port `22`. Port-based
 rules for the Web UI may require additional rules for media, discovery and VPN

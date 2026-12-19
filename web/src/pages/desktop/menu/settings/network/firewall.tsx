@@ -9,7 +9,8 @@ import {
   getFirewall,
   stageFirewall,
   type FilterRule,
-  type FirewallConfig
+  type FirewallConfig,
+  type FirewallManagement
 } from '@/api/network.ts';
 import { networkTrialDone, pendingNetworkTrial, startNetworkTrial } from '@/lib/network-trial.ts';
 import { showRequestError } from '@/lib/show-request-error.ts';
@@ -24,6 +25,7 @@ export const Firewall = () => {
   const { t } = useTranslation();
   const [config, setConfig] = useState<FirewallConfig>();
   const [peer, setPeer] = useState('');
+  const [management, setManagement] = useState<FirewallManagement | null>(null);
   const [recovery, setRecovery] = useState(false);
   const [loading, setLoading] = useState(true);
   const [testing, setTesting] = useState(() => !!pendingNetworkTrial());
@@ -48,6 +50,7 @@ export const Firewall = () => {
       }
       setConfig(rsp.data.config);
       setPeer(rsp.data.peer);
+      setManagement(rsp.data.management);
       setRecovery(rsp.data.recovery);
     } catch (cause) {
       showRequestError(cause, 'firewall.loadFailed');
@@ -111,6 +114,32 @@ export const Firewall = () => {
       setActiveLoading(false);
     }
   }
+
+  const managementRule: FilterRule | undefined = management
+    ? {
+        ...management,
+        chain: 'input',
+        action: 'accept',
+        protocol: 'tcp',
+        destination: '',
+        interface: '',
+        enabled: true
+      }
+    : undefined;
+  const managementIndex =
+    config && managementRule
+      ? config.rules.findIndex(
+          (rule) =>
+            rule.enabled &&
+            rule.chain === 'input' &&
+            rule.action === 'accept' &&
+            rule.protocol === 'tcp' &&
+            rule.source === managementRule.source &&
+            rule.port === managementRule.port &&
+            !rule.destination &&
+            !rule.interface
+        )
+      : -1;
 
   function move(index: number, step: number) {
     if (!config) return;
@@ -189,6 +218,34 @@ export const Firewall = () => {
                   {label('add')}
                 </Button>
               </div>
+              {managementRule && (
+                <div>
+                  <Button
+                    disabled={
+                      busy ||
+                      managementIndex === 0 ||
+                      (managementIndex < 0 && config.rules.length >= 128)
+                    }
+                    onClick={() =>
+                      setConfig({
+                        ...config,
+                        rules: [
+                          managementRule,
+                          ...config.rules.filter((_, index) => index !== managementIndex)
+                        ]
+                      })
+                    }
+                  >
+                    {label('allowManagement')}
+                  </Button>
+                  <p className="text-fg-muted mt-1 text-xs">
+                    {t('firewall.allowManagementHint', {
+                      peer: managementRule.source,
+                      port: managementRule.port
+                    })}
+                  </p>
+                </div>
+              )}
               {config.enabled && (
                 <Alert type="info" showIcon title={label('policy')} description={label('trial')} />
               )}

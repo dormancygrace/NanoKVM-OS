@@ -435,10 +435,15 @@ export type FilterRule = {
 
 export type FirewallConfig = { enabled: boolean; rules: FilterRule[] };
 
+export type FirewallManagement = { source: string; port: number };
+
 export function getFirewall() {
-  return http.get<{ config: FirewallConfig; peer: string; recovery: boolean }>(
-    '/api/network/firewall'
-  );
+  return http.get<{
+    config: FirewallConfig;
+    peer: string;
+    recovery: boolean;
+    management: FirewallManagement | null;
+  }>('/api/network/firewall');
 }
 
 export function getActiveFirewallRules() {

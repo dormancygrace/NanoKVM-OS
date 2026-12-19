@@ -1,0 +1,671 @@
+// SPDX-License-Identifier: GPL-3.0-only
+/*
+ * libkvm for the NanoKVM Pro: the HDMI picture from the LT6911UXC through
+ * the CSI-2 receiver and VIN (/dev/video0, YUYV 4:2:2), encoded to JPEG on
+ * the CPU. /proc/lt6911_info gives the source's mode; this library only reads
+ * it. The hardware video encoder is not used yet: the video readers report no
+ * picture, so viewers use the MJPEG stream.
+ *
+ * One mutex serializes the readers: they share the capture queue.
+ */
+#include "kvm_vision.h"
+
+#include <arm_neon.h>
+#include <errno.h>
+#include <poll.h>
+#include <setjmp.h>
+#include <stdbool.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
+#include <linux/videodev2.h>
+
+#include <jpeglib.h>
+#include <jerror.h>
+
+#define VIDEO_DEV "/dev/video0"
+#define INFO_DIR "/proc/lt6911_info/"
+#define NBUF 4
+#define MAX_WIDTH 3840
+/* A frame is due every 33 ms at 30 Hz. */
+#define FRAME_TIMEOUT_MS 200
+/* The first frames after a start may hold the previous picture. */
+#define START_DISCARD 2
+/* Without frames for this many timeouts (1 s) the capture starts again. */
+#define STALL_LIMIT 5
+
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+
+static struct {
+	int fd;
+	int width, height;	/* the format the queue runs at */
+	bool streaming;
+	unsigned count;
+	void *map[NBUF];
+	size_t len[NBUF];
+	int discard;
+	int misses;	/* timeouts in a row */
+} cap = { .fd = -1 };
+
+static struct {
+	int width, height, fps;
+	struct timespec read_at;
+} source;
+
+/*
+ * kvmv_hdmi_signal_active() reads these without waiting for an encode to
+ * finish; the readers change them under the lock.
+ */
+static _Atomic int source_width;
+static _Atomic bool enabled = true;
+
+static void sleep_ms(long ms)
+{
+	struct timespec ts = { ms / 1000, (ms % 1000) * 1000000 };
+
+	nanosleep(&ts, NULL);
+}
+
+static long elapsed_ms(const struct timespec *from)
+{
+	struct timespec now;
+
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	return (now.tv_sec - from->tv_sec) * 1000 + (now.tv_nsec - from->tv_nsec) / 1000000;
+}
+
+static int read_info(const char *name)
+{
+	char path[64], text[16] = "";
+	int fd, n;
+
+	snprintf(path, sizeof(path), INFO_DIR "%s", name);
+	fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return 0;
+	n = read(fd, text, sizeof(text) - 1);
+	close(fd);
+	return n > 0 ? atoi(text) : 0;
+}
+
+static void publish(const char *path, int value, int *last)
+{
+	FILE *f;
+
+	if (*last == value)
+		return;
+	f = fopen(path, "w");
+	if (!f)
+		return;
+	fprintf(f, "%d", value);
+	if (fclose(f) == 0)
+		*last = value;
+}
+
+/* The source's mode, read at most every 200 ms. */
+static void read_source(void)
+{
+	static int published_width = -1, published_height = -1, published_fps = -1;
+
+	if (source.read_at.tv_sec && elapsed_ms(&source.read_at) < 200)
+		return;
+	clock_gettime(CLOCK_MONOTONIC, &source.read_at);
+	source.width = read_info("width");
+	source.height = read_info("height");
+	source.fps = read_info("fps");
+	if (source.width < 64 || source.height < 64 || source.width > MAX_WIDTH ||
+	    source.width % 2 || source.height % 2)
+		source.width = source.height = 0;
+	source_width = source.width;
+	publish("/run/nanokvm/width", source.width, &published_width);
+	publish("/run/nanokvm/height", source.height, &published_height);
+	publish("/run/nanokvm/input_fps", source.fps, &published_fps);
+}
+
+static void stop_capture(void)
+{
+	int type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+	struct v4l2_requestbuffers req = {
+		.type = V4L2_BUF_TYPE_VIDEO_CAPTURE, .memory = V4L2_MEMORY_MMAP,
+	};
+
+	if (cap.fd < 0)
+		return;
+	if (cap.streaming)
+		ioctl(cap.fd, VIDIOC_STREAMOFF, &type);
+	for (unsigned i = 0; i < cap.count; i++)
+		munmap(cap.map[i], cap.len[i]);
+	ioctl(cap.fd, VIDIOC_REQBUFS, &req);
+	close(cap.fd);
+	cap.fd = -1;
+	cap.streaming = false;
+	cap.count = 0;
+	cap.width = cap.height = 0;
+}
+
+static int start_capture(int width, int height)
+{
+	struct v4l2_format fmt = { .type = V4L2_BUF_TYPE_VIDEO_CAPTURE };
+	struct v4l2_requestbuffers req = {
+		.count = NBUF, .type = V4L2_BUF_TYPE_VIDEO_CAPTURE, .memory = V4L2_MEMORY_MMAP,
+	};
+	int type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+
+	cap.fd = open(VIDEO_DEV, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+	if (cap.fd < 0)
+		return -1;
+	fmt.fmt.pix.width = width;
+	fmt.fmt.pix.height = height;
+	fmt.fmt.pix.pixelformat = V4L2_PIX_FMT_YUYV;
+	fmt.fmt.pix.field = V4L2_FIELD_NONE;
+	if (ioctl(cap.fd, VIDIOC_S_FMT, &fmt) || (int)fmt.fmt.pix.width != width ||
+	    (int)fmt.fmt.pix.height != height || fmt.fmt.pix.bytesperline != (unsigned)width * 2)
+		goto fail;
+	if (ioctl(cap.fd, VIDIOC_REQBUFS, &req) || req.count < 2)
+		goto fail;
+	for (cap.count = 0; cap.count < req.count && cap.count < NBUF; cap.count++) {
+		struct v4l2_buffer b = {
+			.type = V4L2_BUF_TYPE_VIDEO_CAPTURE, .memory = V4L2_MEMORY_MMAP, .index = cap.count,
+		};
+
+		if (ioctl(cap.fd, VIDIOC_QUERYBUF, &b))
+			goto fail;
+		cap.map[cap.count] = mmap(NULL, b.length, PROT_READ, MAP_SHARED, cap.fd, b.m.offset);
+		if (cap.map[cap.count] == MAP_FAILED)
+			goto fail;
+		cap.len[cap.count] = b.length;
+		if (ioctl(cap.fd, VIDIOC_QBUF, &b)) {
+			cap.count++;
+			goto fail;
+		}
+	}
+	if (ioctl(cap.fd, VIDIOC_STREAMON, &type))
+		goto fail;
+	cap.streaming = true;
+	cap.width = width;
+	cap.height = height;
+	cap.discard = START_DISCARD;
+	cap.misses = 0;
+	return 0;
+fail:
+	stop_capture();
+	return -1;
+}
+
+static void requeue(unsigned index)
+{
+	struct v4l2_buffer b = {
+		.type = V4L2_BUF_TYPE_VIDEO_CAPTURE, .memory = V4L2_MEMORY_MMAP, .index = index,
+	};
+
+	ioctl(cap.fd, VIDIOC_QBUF, &b);
+}
+
+/* The newest finished frame; older ones go back to the queue. */
+static int grab(void)
+{
+	struct pollfd p = { .fd = cap.fd, .events = POLLIN };
+	int newest = -1;
+
+	if (poll(&p, 1, FRAME_TIMEOUT_MS) <= 0)
+		return -1;
+	for (;;) {
+		struct v4l2_buffer b = { .type = V4L2_BUF_TYPE_VIDEO_CAPTURE, .memory = V4L2_MEMORY_MMAP };
+
+		if (ioctl(cap.fd, VIDIOC_DQBUF, &b))
+			break;
+		if (newest >= 0)
+			requeue(newest);
+		newest = (b.flags & V4L2_BUF_FLAG_ERROR) || b.index >= cap.count ? -1 : (int)b.index;
+		if (newest < 0 && b.index < cap.count)
+			requeue(b.index);
+	}
+	return newest;
+}
+
+/*
+ * The capture as the server asked for it. Results as kvm_vision.h: 0 with a
+ * frame index in *index, -1 no picture, -4 the capture is being set up for a
+ * new input size.
+ */
+static int frame(int *index)
+{
+	read_source();
+	if (!enabled || !source.width) {
+		stop_capture();
+		sleep_ms(100);
+		return IMG_NOT_EXIST;
+	}
+	if (cap.width != source.width || cap.height != source.height) {
+		stop_capture();
+		if (start_capture(source.width, source.height)) {
+			sleep_ms(100);
+			return IMG_NOT_EXIST;
+		}
+		return -4;
+	}
+	*index = grab();
+	if (*index < 0) {
+		/* The same mode but no frames: start the capture again. */
+		if (++cap.misses >= STALL_LIMIT)
+			stop_capture();
+		return IMG_NOT_EXIST;
+	}
+	cap.misses = 0;
+	if (cap.discard > 0) {
+		cap.discard--;
+		requeue(*index);
+		return -5;
+	}
+	return 0;
+}
+
+/* stream_size of the server: the input fitted into width x height, never enlarged, even. */
+static void output_size(int box_width, int box_height, int *width, int *height)
+{
+	int w = cap.width, h = cap.height;
+
+	if (box_width > 0 && box_height > 0 && (w > box_width || h > box_height)) {
+		if ((long)box_width * h <= (long)box_height * w) {
+			h = (int)((long)h * box_width / w);
+			w = box_width;
+		} else {
+			w = (int)((long)w * box_height / h);
+			h = box_height;
+		}
+	}
+	*width = w & ~1;
+	*height = h & ~1;
+}
+
+/*
+ * The capture buffers are mapped uncached: plain 16-byte loads read them at
+ * about 190 MB/s, structure loads (vld4) and memcpy at half that or less.
+ * So a row is first copied into the cache with plain loads.
+ */
+static void copy_row(const uint8_t *src, uint8_t *dst, int bytes)
+{
+	int x = 0;
+
+	for (; x + 64 <= bytes; x += 64) {
+		uint8x16_t a = vld1q_u8(src + x), b = vld1q_u8(src + x + 16);
+		uint8x16_t c = vld1q_u8(src + x + 32), d = vld1q_u8(src + x + 48);
+
+		vst1q_u8(dst + x, a);
+		vst1q_u8(dst + x + 16, b);
+		vst1q_u8(dst + x + 32, c);
+		vst1q_u8(dst + x + 48, d);
+	}
+	for (; x < bytes; x++)
+		dst[x] = src[x];
+}
+
+static uint8_t *row_copy;
+
+/* One source row into planar Y, Cb, Cr (4:2:2) at the full width. */
+static void split_row(const uint8_t *frame_row, int width, uint8_t *y, uint8_t *cb, uint8_t *cr)
+{
+	const uint8_t *src = row_copy;
+	int x = 0;
+
+	copy_row(frame_row, row_copy, width * 2);
+	for (; x + 32 <= width; x += 32) {
+		uint8x16x4_t v = vld4q_u8(src + x * 2);
+		uint8x16x2_t luma = { { v.val[0], v.val[2] } };
+
+		vst2q_u8(y + x, luma);
+		vst1q_u8(cb + x / 2, v.val[1]);
+		vst1q_u8(cr + x / 2, v.val[3]);
+	}
+	for (; x < width; x += 2) {
+		y[x] = src[x * 2];
+		cb[x / 2] = src[x * 2 + 1];
+		y[x + 1] = src[x * 2 + 2];
+		cr[x / 2] = src[x * 2 + 3];
+	}
+}
+
+/* A row scaled from in to out samples, linear. */
+static void scale_row(const uint8_t *in, int in_n, uint8_t *out, int out_n)
+{
+	uint32_t step = ((uint32_t)in_n << 16) / out_n, pos = step / 2 > 0x8000 ? step / 2 - 0x8000 : 0;
+
+	for (int x = 0; x < out_n; x++, pos += step) {
+		uint32_t i = pos >> 16, f = (pos >> 8) & 0xff;
+		uint32_t a = in[i], b = in[i + 1 < (uint32_t)in_n ? i + 1 : i];
+
+		out[x] = (uint8_t)((a * (256 - f) + b * f + 128) >> 8);
+	}
+}
+
+struct planes {
+	uint8_t *row[3][2];	/* split source rows, two for vertical blending */
+	uint8_t *out[3][8];	/* an 8-row band for libjpeg */
+	int src_row[2];
+};
+
+static void blend(const uint8_t *a, const uint8_t *b, uint32_t f, uint8_t *out, int n)
+{
+	if (!f) {
+		memcpy(out, a, n);
+		return;
+	}
+	for (int x = 0; x < n; x++)
+		out[x] = (uint8_t)((a[x] * (256 - f) + b[x] * f + 128) >> 8);
+}
+
+static void load_row(struct planes *p, const uint8_t *frame, int slot, int row)
+{
+	if (p->src_row[slot] == row)
+		return;
+	split_row(frame + (size_t)row * cap.width * 2, cap.width, p->row[0][slot], p->row[1][slot],
+		  p->row[2][slot]);
+	p->src_row[slot] = row;
+}
+
+/*
+ * libjpeg's default error_exit ends the process; here an error ends the
+ * frame. The encoder runs under the lock, so one static error handler and
+ * one output buffer serve it; the buffer grows as needed and stays.
+ */
+static struct {
+	struct jpeg_error_mgr mgr;
+	jmp_buf jump;
+} jerr;
+
+static struct {
+	struct jpeg_destination_mgr mgr;
+	JOCTET *buf;
+	size_t size, used;
+} out;
+
+static void jpeg_fail(j_common_ptr c)
+{
+	(void)c;
+	longjmp(jerr.jump, 1);
+}
+
+static void out_init(j_compress_ptr c)
+{
+	if (!out.buf) {
+		out.size = 256 << 10;
+		out.buf = malloc(out.size);
+		if (!out.buf)
+			ERREXIT(c, JERR_OUT_OF_MEMORY);
+	}
+	out.mgr.next_output_byte = out.buf;
+	out.mgr.free_in_buffer = out.size;
+}
+
+/* Called when the buffer is full: double it. */
+static boolean out_grow(j_compress_ptr c)
+{
+	JOCTET *bigger = realloc(out.buf, out.size * 2);
+
+	if (!bigger)
+		ERREXIT(c, JERR_OUT_OF_MEMORY);
+	out.buf = bigger;
+	out.mgr.next_output_byte = bigger + out.size;
+	out.mgr.free_in_buffer = out.size;
+	out.size *= 2;
+	return TRUE;
+}
+
+static void out_term(j_compress_ptr c)
+{
+	(void)c;
+	out.used = out.size - out.mgr.free_in_buffer;
+}
+
+static int encode(const uint8_t *frame, int width, int height, int quality, kvmv_video_sink sink,
+		  uintptr_t context)
+{
+	struct jpeg_compress_struct c;
+	struct planes p = { .src_row = { -1, -1 } };
+	uint8_t *mem, *blended;
+	bool scaled = width != cap.width || height != cap.height;
+	int widths[3] = { width, width / 2, width / 2 }, src_widths[3] = { cap.width, cap.width / 2, cap.width / 2 };
+	int result;
+
+	/* Rows: 2 x 3 split, 8 x 3 out, one blended per plane, the copied source row. */
+	mem = malloc((size_t)cap.width * 2 * 2 + (size_t)width * 2 * 8 + (size_t)cap.width * 2 * 2);
+	if (!mem)
+		return IMG_VENC_ERROR;
+	for (int slot = 0; slot < 2; slot++) {
+		p.row[0][slot] = mem + (size_t)slot * cap.width * 2;
+		p.row[1][slot] = p.row[0][slot] + cap.width;
+		p.row[2][slot] = p.row[1][slot] + cap.width / 2;
+	}
+	for (int i = 0; i < 8; i++) {
+		p.out[0][i] = mem + (size_t)cap.width * 4 + (size_t)i * width * 2;
+		p.out[1][i] = p.out[0][i] + width;
+		p.out[2][i] = p.out[1][i] + width / 2;
+	}
+	blended = mem + (size_t)cap.width * 4 + (size_t)width * 16;
+	row_copy = blended + (size_t)cap.width * 2;
+
+	c.err = jpeg_std_error(&jerr.mgr);
+	jerr.mgr.error_exit = jpeg_fail;
+	jpeg_create_compress(&c);
+	if (setjmp(jerr.jump)) {
+		jpeg_destroy_compress(&c);
+		free(mem);
+		return IMG_VENC_ERROR;
+	}
+	out.mgr.init_destination = out_init;
+	out.mgr.empty_output_buffer = out_grow;
+	out.mgr.term_destination = out_term;
+	c.dest = &out.mgr;
+	c.image_width = width;
+	c.image_height = height;
+	c.input_components = 3;
+	c.in_color_space = JCS_YCbCr;
+	jpeg_set_defaults(&c);
+	jpeg_set_colorspace(&c, JCS_YCbCr);
+	c.raw_data_in = TRUE;
+	c.dct_method = JDCT_IFAST;
+	c.comp_info[0].h_samp_factor = 2;
+	c.comp_info[0].v_samp_factor = 1;
+	for (int i = 1; i < 3; i++)
+		c.comp_info[i].h_samp_factor = c.comp_info[i].v_samp_factor = 1;
+	jpeg_set_quality(&c, quality, TRUE);
+	jpeg_start_compress(&c, TRUE);
+	while (c.next_scanline < c.image_height) {
+		JSAMPARRAY bands[3] = { p.out[0], p.out[1], p.out[2] };
+
+		for (int i = 0; i < 8; i++) {
+			int row = (int)c.next_scanline + i;
+
+			if (row >= height)
+				row = height - 1;
+			if (!scaled) {
+				split_row(frame + (size_t)row * cap.width * 2, width, p.out[0][i], p.out[1][i],
+					  p.out[2][i]);
+				continue;
+			}
+			uint32_t pos = (uint32_t)(((uint64_t)row * cap.height << 16) / height);
+			int r0 = pos >> 16, r1 = r0 + 1 < cap.height ? r0 + 1 : r0;
+			uint32_t f = (pos >> 8) & 0xff;
+
+			/* Keep the rows that the next output row needs too. */
+			if (p.src_row[1] == r0) {
+				uint8_t *t[3] = { p.row[0][0], p.row[1][0], p.row[2][0] };
+
+				for (int k = 0; k < 3; k++) {
+					p.row[k][0] = p.row[k][1];
+					p.row[k][1] = t[k];
+				}
+				p.src_row[0] = r0;
+				p.src_row[1] = -1;
+			}
+			load_row(&p, frame, 0, r0);
+			if (f)
+				load_row(&p, frame, 1, r1);
+			for (int k = 0; k < 3; k++) {
+				blend(p.row[k][0], p.row[k][1], f, blended, src_widths[k]);
+				scale_row(blended, src_widths[k], p.out[k][i], widths[k]);
+			}
+		}
+		jpeg_write_raw_data(&c, bands, 8);
+	}
+	jpeg_finish_compress(&c);
+	jpeg_destroy_compress(&c);
+	free(mem);
+	result = sink(context, out.buf, (uint32_t)out.used, 0, (uint32_t)out.used) ? -3 : IMG_MJPEG_TYPE;
+	return result;
+}
+
+static int read_jpeg(uint16_t width, uint16_t height, uint16_t quality, kvmv_video_sink sink,
+		     uintptr_t context)
+{
+	static int published_width = -1, published_height = -1;
+	int index, w, h, result;
+
+	pthread_mutex_lock(&lock);
+	result = frame(&index);
+	if (result == 0) {
+		output_size(width, height, &w, &h);
+		publish("/run/nanokvm/mjpeg_width", w, &published_width);
+		publish("/run/nanokvm/mjpeg_height", h, &published_height);
+		if (quality < 10)
+			quality = 10;
+		if (quality > 100)
+			quality = 100;
+		result = encode(cap.map[index], w, h, quality, sink, context);
+		requeue(index);
+	}
+	pthread_mutex_unlock(&lock);
+	return result;
+}
+
+int kvmv_read_mjpeg_sink(uint16_t width, uint16_t height, uint16_t quality,
+			 kvmv_video_sink sink, uintptr_t context)
+{
+	return read_jpeg(width, height, quality, sink, context);
+}
+
+int kvmv_read_screenshot_sink(uint16_t width, uint16_t height, uint16_t quality,
+			      kvmv_video_sink sink, uintptr_t context)
+{
+	return read_jpeg(width, height, quality, sink, context);
+}
+
+/* No change map: a bare JPEG of the whole picture, as kvm_vision.h allows. */
+int kvmv_read_mjpeg_tiles_sink(uint16_t width, uint16_t height, uint16_t quality,
+			       uint8_t key, uint16_t max_tiles, kvmv_video_sink sink, uintptr_t context)
+{
+	(void)key;
+	(void)max_tiles;
+	return read_jpeg(width, height, quality, sink, context);
+}
+
+int kvmv_read_video_sink_v3(uint16_t width, uint16_t height, uint8_t codec, uint8_t h264_profile,
+			    uint16_t bitrate, uint8_t fps, kvmv_video_sink sink, uintptr_t context)
+{
+	(void)width; (void)height; (void)codec; (void)h264_profile;
+	(void)bitrate; (void)fps; (void)sink; (void)context;
+	sleep_ms(100);
+	return IMG_NOT_EXIST;
+}
+
+void kvmv_init(uint8_t debug) { (void)debug; }
+
+void kvmv_deinit(void)
+{
+	pthread_mutex_lock(&lock);
+	stop_capture();
+	pthread_mutex_unlock(&lock);
+}
+
+int kvmv_hdmi_control(uint8_t en)
+{
+	pthread_mutex_lock(&lock);
+	enabled = en != 0;
+	if (!enabled)
+		stop_capture();
+	pthread_mutex_unlock(&lock);
+	return 0;
+}
+
+/* Never waits for an encode: while a reader holds the lock, its last read counts. */
+uint8_t kvmv_hdmi_signal_active(void)
+{
+	if (!pthread_mutex_trylock(&lock)) {
+		read_source();
+		pthread_mutex_unlock(&lock);
+	}
+	return enabled && source_width != 0;
+}
+
+/* JPEG is always 4:2:2 here. */
+int set_mjpeg_chroma(uint8_t enable_422) { (void)enable_422; return 0; }
+uint8_t get_mjpeg_chroma_status(void) { return MJPEG_CHROMA_ACTIVE_422; }
+
+int kvmv_mjpeg_tiles_release(void) { return 0; }
+void kvmv_request_keyframe(void) {}
+void set_frame_detact(uint8_t on) { (void)on; }
+/* The bridge's EDID stays as it is: nothing here writes it. */
+int kvmv_edid_maintenance(uint8_t pause) { (void)pause; return -1; }
+int kvmv_set_capture_fps(uint8_t fps) { (void)fps; return 0; }
+int kvmv_set_first_capture_yuv420(uint8_t want) { (void)want; return 0; }
+void kvmv_set_video_session_active(int active) { (void)active; }
+
+int kvmv_set_watermark(const uint32_t *argb, const int *geometry, int count, int ref_width, int margin)
+{
+	(void)argb; (void)geometry; (void)ref_width; (void)margin;
+	return count ? -ENOTSUP : 0;
+}
+
+int kvmv_watermark_missing(void) { return 0; }
+
+int kvmv_set_camera_watermark(const uint32_t *argb, const int *geometry, int count, int ref_width,
+			      int margin)
+{
+	(void)argb; (void)geometry; (void)ref_width; (void)margin;
+	return count ? -ENOTSUP : 0;
+}
+
+int kvmv_camera_watermark_missing(void) { return 0; }
+int8_t kvmv_hdmi_source_connected(void) { return -1; }
+int kvmv_set_capture_parked(uint8_t parked) { (void)parked; return 0; }
+int kvmv_capture_reclaim_pending(void) { return 0; }
+
+int kvmv_read_bgr_planar(uint16_t width, uint16_t height, uint8_t *out, uint32_t size)
+{
+	(void)width; (void)height; (void)out; (void)size;
+	return -12;
+}
+
+int kvmv_read_bgr_scaled(uint16_t width, uint16_t height, uint8_t *out, uint32_t size)
+{
+	(void)width; (void)height; (void)out; (void)size;
+	return -12;
+}
+
+int kvmv_camera_open(const uint8_t *jpeg, uint32_t size, uint16_t width, uint16_t height,
+		     uint16_t kbps, uint8_t fps)
+{
+	(void)jpeg; (void)size; (void)width; (void)height; (void)kbps; (void)fps;
+	return -EIO;
+}
+
+int kvmv_camera_push(const uint8_t *jpeg, uint32_t size, uint64_t pts_us)
+{
+	(void)jpeg; (void)size; (void)pts_us;
+	return -EIO;
+}
+
+int kvmv_camera_read(kvmv_video_sink sink, uintptr_t context, uint16_t timeout_ms, uint64_t *pts_us)
+{
+	(void)sink; (void)context; (void)timeout_ms; (void)pts_us;
+	return -2;
+}
+
+int kvmv_camera_idr(void) { return -1; }
+
+int kvmv_camera_snapshot(kvmv_video_sink sink, uintptr_t context, uint8_t quality, uint16_t timeout_ms)
+{
+	(void)sink; (void)context; (void)quality; (void)timeout_ms;
+	return -2;
+}
+
+int kvmv_camera_close(void) { return 0; }

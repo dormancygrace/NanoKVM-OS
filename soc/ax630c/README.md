@@ -60,6 +60,10 @@ On top of them:
   so the board resets at the timeout, not one more timeout later.
 - `0029` turns the HDMI capture path on in the stock-chain board file: the
   LT6911UXC's I2C bus, the CSI-2 receiver, VIN and the VC8000E.
+- `0030` maps the capture buffers cacheable and read-only for user space and
+  invalidates a buffer's cache lines in `VIDIOC_DQBUF`: the capture does not
+  snoop the CPU caches. A frame reads about 15 times faster than through the
+  uncached mapping. The dma-buf export stays uncached.
 
 The config starts from arm64 `allnoconfig` with the SoC-independent options
 of the SG2002 kernel, the AX630C drivers and ext4. Everything the bring-up
@@ -230,9 +234,9 @@ in and kept private:
   and encode it as 4:2:2 JPEG on the CPU, scaled linearly when the stream
   size is smaller than the input. Tiled reads get the whole picture, which
   `kvm_vision.h` allows where there is no change map.
-- The capture buffers are mapped uncached, so each row is copied into the
-  cache with plain 16-byte loads first. A 2560x1440 frame takes about 117 ms,
-  scaled to 1920x1080 about 147 ms.
+- The capture buffers are mapped cacheable (kernel patch 0030), so the rows
+  are read in place. A 2560x1440 frame takes about 78 ms, scaled to
+  1920x1080 about 114 ms.
 - A source mode change, a lost signal or a capture queue that stops
   delivering frames for a second starts the capture again; a libjpeg error
   ends only that frame.

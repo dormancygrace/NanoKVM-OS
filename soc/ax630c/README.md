@@ -129,7 +129,7 @@ are needed. The hardware adds three rules, found on a Pro:
 `axpack.py` therefore packs the whole kernel into one block (7.4 MB for a
 13.7 MiB Image) and ends it with the end-of-stream token. The stock U-Boot
 ignores the GZIPD status and boots whatever comes out; the SPL checks it when
-it loads TF-A, U-Boot and (in the stock chain) OP-TEE and treats an error
+it loads TF-A, U-Boot and OP-TEE and treats an error
 as a failed slot. Check
 a new payload on the device first: decompress it with the GZIPD block and
 compare the output and the status (see U-Boot below).
@@ -500,47 +500,41 @@ U-Boot, so it is gone once the image is written. The way back is the boot
 ROM's download mode (hold User for about 10 s while powering on) with
 Sipeed's AXDL tool and their `.axp` image.
 
-`build-boot.sh` builds the stages below U-Boot from the paths of Sipeed's
-AX620E SDK pinned in `sources.lock`, with the Arm GNU Toolchain pinned there
-too:
+I build the early stages with the NanoKVM LLVM SDK. The AArch64 target
+uses the SDK tools directly. The C906 backend applies to the SG2002.
 
-- the first-stage loader with the DDR set-up (`boot/bl1`), which the boot ROM
-  loads, built without OP-TEE: it loads TF-A and U-Boot. Leaving OP-TEE out
-  of the SDK's project also drops its partitions from the SDK's layout, so
-  `build-boot.sh` passes the stock bases of the partitions behind them.
-  `axpack.py spl` writes its header and both copies the ROM reads, each with
-  the security engine firmware member. The firmware is the SDK's
-  `build/tools/imgsign/eip_ax620e.bin`, the same bytes as in the stock image;
-  the build fetches it from the pinned SDK, and the repository does not
-  carry it. Neither the boot ROM nor the loader loads it into the EIP-130
-  engine, and without OP-TEE nothing does yet: this chain runs without the
-  KASLR and RNG seeds and without the Linux TRNG. The DDR-init partition is a header
-  without a payload, as in the stock image (`axpack.py ddrinit`). Sipeed
-  publishes the SDK under the MIT licence; some of the loader's files carry
-  an Axera copyright notice.
-- TF-A v2.16.0 BL31 (BSD-3-Clause, pinned in `sources.lock`) with the AX630C
-  platform of `boot/tf-a/0001`, written from the SDK's TF-A 2.7 port. BL31
-  takes the BL33 entry from the loader's BL params and enters U-Boot at EL1
-  with the DTB address in x0. It sets up the GIC, the console and the power
-  controller, disables the DDR firewall regions, and starts or parks the
-  second core through its mailbox for PSCI `CPU_ON` and `CPU_OFF`. It has no
-  secure payload dispatcher and no suspend. `build-boot.sh` checks its load
-  address and size against the SDK's project.
+- The ROM loads the Sipeed AX620E SPL with DDR initialization. The SPL
+  loads TF-A, OP-TEE and U-Boot from the selected slot. The DDR-init
+  partition contains an empty signed header. The SPL image retains the
+  stock EIP-130 firmware member in each copy. The SDK stack section needs
+  writable allocation flags for LLD. I check the linked entry point, BSS
+  and 4 KiB stack before signing.
+- TF-A BL31 runs the AX630C port in `boot/tf-a` with the OP-TEE dispatcher.
+  BL31 takes both entry points from the SPL, initializes the GIC and power
+  controller, programs the DDR firewalls and enters BL32 before U-Boot.
+  The second A53 uses the mailbox for PSCI `CPU_ON` and `CPU_OFF`.
+- OP-TEE OS starts at 0x44200000 with 30 MiB of private DDR and 2 MiB of
+  shared memory. The AX630C port in `boot/optee` starts the public EIP-130
+  through mailbox 1 and checks acceptance before mailbox 2 is used by
+  U-Boot and Linux. The firmware comes from the pinned SDK at build time.
+  This payload has no user TA loader or REE file storage. Linux uses the
+  engine directly and does not need CONFIG_TEE for this boot path.
 
-No OP-TEE runs: nothing in this system uses a trusted OS (the kernel is
-built without `CONFIG_TEE`), so the `optee` partitions stay empty and its
-32 MiB go to Linux (U-Boot `0028`).
+I check the SDK version against `build/version.mak`. The daily upstream
+watch compares that version, stable TF-A and OP-TEE tags and the LLVM
+SDK release used by nanokvm-llvm. Sipeed can change the SPL without
+changing the SDK version. The build still checks each pinned Git object.
 
-TF-A and U-Boot are GZIPD payloads in Axera images. The SDK's
+TF-A, OP-TEE and U-Boot are GZIPD payloads in Axera images. The SDK's
 development key signs every image; the boot ROM checks no key on the Pro.
 
 The root partition is a carrier: an ext4 file system with
 `/nkos/rootfs.img`, the empty `/nkos/carrier` and `/nkos/boot-once`, and
 `/data`. With `/nkos/carrier` the bring-up `/init` boots the image on every
 boot, armed or not, because there is no stock system to return to. It also
-keeps the image's own login: root's password is `root` until it is changed,
-and `nkos-state` keeps `/etc/shadow` and root's `authorized_keys` with the
-other settings. eth0 gets a locally administered address derived from the
+keeps the image's own login. The initial root password is `root`.
+`nkos-state` persists `/etc/shadow` and `nkos-ssh-state` binds the persistent
+SSH directory over `/root/.ssh`. eth0 gets a locally administered address derived from the
 chip UID, which the first-stage loader leaves in on-chip RAM. The factory
 address lives on the stock root partition, which the image replaces, so the
 DHCP lease is not the stock system's. On the first boot `nkos-data` grows
@@ -549,7 +543,11 @@ the file system to the end of the eMMC. An update writes a new image to
 
 ## Build
 
+Use the SDK from `soc/sg2002/llvm/release` fetched by the NanoKVM compiler
+bootstrap. Set `LLVM_ROOT` to its extracted directory.
+
 ```
+export PATH="$LLVM_ROOT/bin:$PATH"
 soc/ax630c/build-boot.sh -o BOOT
 soc/ax630c/build-kernel.sh -o OUT -s SYSROOT -k BOOT/sdk/tools/imgsign/private.pem
 soc/ax630c/build-uboot.sh -o OUT -k BOOT/sdk/tools/imgsign/private.pem

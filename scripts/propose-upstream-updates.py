@@ -313,6 +313,11 @@ def llvm_changes(source, result, root=ROOT):
     updated = llvm_kernel_config(config, version, revision)
     if updated != config:
         files.update(llvm_package_revisions(root, updated))
+    pro_path = 'soc/ax630c/kernel/config'
+    pro_config = (root / pro_path).read_text()
+    pro_updated = llvm_kernel_config(pro_config, version, revision)
+    if pro_updated != pro_config:
+        files[pro_path] = pro_updated
     return files, dict(commit=commit, archive=url, sha256=checksum, llvm_version=version, llvm_commit=revision)
 
 

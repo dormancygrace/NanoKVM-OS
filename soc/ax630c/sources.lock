@@ -1,10 +1,7 @@
 # The inputs only the NanoKVM Pro (AX630C) boot chain uses, in the format of
 # platform/sources.lock: soc/ax630c/build-boot.sh fetches and checks them.
 
-# Arm GNU Toolchain for the first stages: the SDK's loader and TF-A are built
-# with the GNU tools their makefiles and linker scripts are written for.
-arm-gnu-aarch64-elf  https://developer.arm.com/-/media/Files/downloads/gnu/15.2.rel1/binrel/arm-gnu-toolchain-15.2.rel1-x86_64-aarch64-none-elf.tar.xz  66f7ce7c1bf662f589a4caf440812375f3cd8000a033ccf0971127a0726d6921
-
+# SDK_VERSION=V3.0.0_20250319114413
 # Sipeed's AX620E SDK: the first-stage loader with the DDR set-up (boot/bl1),
 # the security engine firmware member of the loader's image (as in stock),
 # the project's memory map and the SDK's development signing key. Only these
@@ -14,3 +11,5 @@ ax620e-sdk  https://github.com/sipeed/maix_ax620e_sdk.git  d781b0bc65f268080a18c
 # TF-A, the release BL31 is built from, with soc/ax630c/boot/tf-a/ (tag
 # v2.16.0, commit 87cc230066271910096e025cf07376dba6c361d8).
 tf-a  https://github.com/ARM-software/arm-trusted-firmware/archive/refs/tags/v2.16.0.tar.gz  c6b64929bc41877f657699f054cb3ead81c546a1221b691e448e506665eec9dd
+
+optee-os  https://github.com/OP-TEE/optee_os/archive/refs/tags/4.11.0.tar.gz  e357633822c5382adbbb3c62781eb362afd8260599a5ce158a243ead74beee8e

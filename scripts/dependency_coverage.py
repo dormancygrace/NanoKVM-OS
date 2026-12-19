@@ -58,7 +58,7 @@ def validate_coverage(root, sources):
     if '/' not in configured.get('github-actions', set()):
         missing.append('.github/workflows')
     lock, where = {}, {}
-    for path in ('platform/sources.lock', 'soc/sg2002/sources.lock'):
+    for path in ('platform/sources.lock', 'soc/sg2002/sources.lock', 'soc/ax630c/sources.lock'):
         for line in (root / path).read_text().splitlines():
             if line.strip() and not line.startswith('#'):
                 name = line.split()[0]

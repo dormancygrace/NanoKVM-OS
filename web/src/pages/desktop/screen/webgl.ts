@@ -1,3 +1,4 @@
+import type { Transport } from './render-policy';
 import type { Renderer, Surface } from './renderer';
 
 const SOFTWARE_WEBGL_RENDERER =
@@ -176,9 +177,15 @@ function initWebGL(gl: WebGL2RenderingContext): GlState {
   };
 }
 
-export function createGl(canvas: Surface, high: boolean, fail: (error: unknown) => void): Renderer {
+export function createGl(
+  canvas: Surface,
+  high: boolean,
+  transport: Transport,
+  fail: (error: unknown) => void
+): Renderer {
   const gl = canvas.getContext('webgl2', {
-    alpha: false,
+    // Keep the underlying WebRTC video composited as in the WebGPU path.
+    alpha: transport === 'video',
     depth: false,
     antialias: false,
     failIfMajorPerformanceCaveat: true

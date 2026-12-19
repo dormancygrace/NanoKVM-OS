@@ -95,14 +95,14 @@ export class Presentation {
       const surface = this.makeSurface();
       if (backend === 'webgpu') {
         this.timer = setTimeout(() => fail('initialization timeout'), 4000);
-        void createGpu(surface, this.settings.high, this.transport === 'tiles', fail)
+        void createGpu(surface, this.settings.high, this.transport, fail)
           .then((r) => activate(surface, r))
           .catch(fail);
       } else
         activate(
           surface,
           backend === 'webgl'
-            ? createGl(surface, this.settings.high, fail)
+            ? createGl(surface, this.settings.high, this.transport, fail)
             : canvasRenderer(surface, this.settings.high)
         );
     } catch (error) {

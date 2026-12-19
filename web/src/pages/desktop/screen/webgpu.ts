@@ -1,3 +1,4 @@
+import type { Transport } from './render-policy';
 import type { Renderer, Surface } from './renderer';
 
 // TypeScript 6 ships the WebGPU interfaces without the usage namespaces.
@@ -55,9 +56,10 @@ function shader(external: boolean, axis: 'x' | 'y' | 'copy') {
 export async function createGpu(
   canvas: Surface,
   high: boolean,
-  tiles: boolean,
+  transport: Transport,
   fail: (error: unknown) => void
 ): Promise<Renderer> {
+  const tiles = transport === 'tiles';
   if (!globalThis.isSecureContext || !navigator.gpu)
     throw Error('WebGPU unavailable in this context');
   const adapter = await navigator.gpu.requestAdapter();
@@ -90,7 +92,13 @@ export async function createGpu(
     configured = context;
     device.pushErrorScope('validation');
     const format = navigator.gpu.getPreferredCanvasFormat();
-    context.configure({ device, format, alphaMode: 'opaque' });
+    // An opaque overlay can throttle the video it samples in Chrome. Keep
+    // the source composited for WebRTC. The shader still writes alpha 1.
+    context.configure({
+      device,
+      format,
+      alphaMode: transport === 'video' ? 'premultiplied' : 'opaque'
+    });
     const sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
     const pipeline = async (axis: 'x' | 'y' | 'copy') => {
       const module = device.createShaderModule({ code: shader(!tiles && axis !== 'y', axis) });

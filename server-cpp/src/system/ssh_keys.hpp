@@ -1,6 +1,6 @@
 #pragma once
 
-// Import of public SSH login keys for root, as the Go server's internal/sshkeys and service/vm/ssh_keys.go: every
+// Management of public SSH login keys for root, as the Go server's internal/sshkeys and service/vm/ssh_keys.go: every
 // line of the input must be a supported OpenSSH public key without options, the keys are appended to
 // ~/.ssh/authorized_keys atomically, existing lines (restrictions included) stay as they are and keys already there
 // are skipped. Key parsing follows golang.org/x/crypto/ssh (ParseAuthorizedKey, the wire formats, the canonical
@@ -39,6 +39,7 @@ struct Result {
 // sshkeys.Import: the result, or invalid (sshkeys.ErrInvalid) or another error.
 enum class Outcome { ok, invalid, failed };
 Outcome import_keys(const std::string &home, std::string_view input, Result &result, std::string &error);
+Outcome remove_key(const std::string &home, std::string_view fingerprint, std::string &error);
 std::string result_json(const Result &result);
 
 void add_routes(http::Router &router);

@@ -524,6 +524,16 @@ export function setCPUFrequency(target: number, applyAtBoot: boolean) {
   return http.post('/api/vm/cpu-frequency', { target, applyAtBoot });
 }
 
+export type SSHKey = { fingerprint: string; type: string; comment: string };
+
+export function getSSHKeys() {
+  return http.get<{ keys: SSHKey[]; unsupported: number }>('/api/vm/ssh/keys');
+}
+
+export function removeSSHKey(fingerprint: string, password: string) {
+  return http.post('/api/vm/ssh/keys/remove', { fingerprint, password }, { sensitive: true });
+}
+
 export function importSSHKeys(keys: string, password: string) {
   return http.post('/api/vm/ssh/keys/import', { keys, password }, { sensitive: true });
 }

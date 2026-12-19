@@ -198,6 +198,17 @@ mkdir -p "$r/data"
 install -D -m 0644 "$repo/kvmapp/system/usb-flags-layout" "$r/usr/share/nanokvm/usb-flags-layout"
 mkdir -p "$r/etc/kvm/usb"
 touch "$r/etc/kvm/usb/.layout-v1"
+# The server's DHCP integration, as it installs it at its start: udhcpc
+# leaves /etc/resolv.conf to openresolv and the hooks, so the first lease of
+# a new image, which comes before the server, keeps a manual DNS setting.
+for d in post-bound post-renew; do
+    for h in 99-nanokvm-dns 99-nanokvm-gateway 98-nanokvm-wifi-source; do
+        install -D -m 0755 "$repo/server-cpp/data/network-scripts/$h" "$r/etc/udhcpc/$d/$h"
+    done
+done
+install -D -m 0755 "$repo/server-cpp/data/network-scripts/98-nanokvm-wifi-source" \
+    "$r/etc/udhcpc/post-deconfig/98-nanokvm-wifi-source"
+printf '%s\n' 'RESOLV_CONF="no" # NanoKVM: openresolv owns /etc/resolv.conf' >> "$r/etc/udhcpc/udhcpc.conf"
 for s in devfs dmesg sysfs; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/sysinit/$s"; done
 for s in nkos-state swclock hostname bootmisc sysctl seedrng syslog; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/boot/$s"; done
 # nanokvm-network in default, as on the SG2002: after sysctl (boot), so the

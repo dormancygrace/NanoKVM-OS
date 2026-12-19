@@ -144,8 +144,8 @@ the boot after it is slot A again. This makes slot B a safe test slot:
 
 `build-rootfs.sh` builds `rootfs.img`, a 1 GiB ext4 image of Alpine 3.25
 for aarch64 (the minirootfs pinned in `platform/sources.lock`, with OpenRC,
-ifupdown-ng, chrony and OpenSSH, and NanoKVM-Server with the libraries it
-links against; 43 packages, 21 MiB gzip), and its gzip copy. It runs as
+chrony, OpenSSH, iproute2 and ethtool, and NanoKVM-Server with the libraries
+it links against), and its gzip copy. It runs as
 root of a user namespace with the subordinate IDs and its own `binfmt_misc`
 for `qemu-aarch64`, so it needs no host root. The image lives on the stock
 root partition as `/nkos/rootfs.img`; the partition table is unchanged.
@@ -254,6 +254,15 @@ rolls the image back when it fails; the server does not need the gadget:
   or `version` reprograms the bridge's flash; nothing in the image does.
 - `nkos-server` runs the server under `supervise-daemon`, which restarts it
   when it exits. It serves the web UI on ports 80 (a redirect) and 443.
+
+Ethernet is the SG2002 system's too: its `nanokvm-network` service (in the
+boot runlevel, the `net` the other services need) runs
+`kvmapp/system/init.d/S30eth` in the background, also
+`/etc/init.d/S30eth`, where the server runs it when the network settings
+change. It takes DHCP while eth0 has a link, or the fixed address, VLAN and
+link mode of the `/boot/eth.*` files the server writes; `/boot` is a
+directory of the root file system here. The server installs its udhcpc
+hooks in `/etc/udhcpc`, which Alpine's udhcpc script runs.
 
 The Pro has no chip UID the system can read. Its factory record is eth0's
 MAC address, in the stock `/etc/network/interfaces`, which the boot assigns

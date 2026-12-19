@@ -565,7 +565,9 @@ int callback(lws *wsi, enum lws_callback_reasons reason, void *user, void *in, s
 		s.request.tls = lws_is_ssl(wsi);
 		s.request.peer = peer_address(wsi);
 		s.head = s.request.method == "HEAD";
-		s.request.protocol_probe = staged_protocol && s.request.path == "/api/vm/tls/check" &&
+		const bool protocol_check = (s.request.method == "GET" && s.request.path == "/web-protocol-check") ||
+		                            (s.request.method == "POST" && s.request.path == "/api/vm/tls/check");
+		s.request.protocol_probe = staged_protocol && protocol_check &&
 		                           (staged_tls ? vd->role == Role::port_probe && s.request.tls
 		                                       : vd->role == Role::redirect && !s.request.tls);
 		s.routed = s.request.protocol_probe || vd->role == Role::serve ||

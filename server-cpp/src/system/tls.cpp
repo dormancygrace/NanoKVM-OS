@@ -423,11 +423,31 @@ if (!/^[a-f0-9]{32}$/.test(token)) {
   status.textContent = expired;
   button.hidden = true;
 }
+async function waitForListener() {
+  button.disabled = true;
+  status.textContent = ru ? 'NanoKVM перезапускается…' : 'NanoKVM is restarting…';
+  for (let i = 0; i < 40; i++) {
+    await new Promise(resolve => setTimeout(resolve, 750));
+    try {
+      const ready = await fetch('/api/network/trial/probe', {
+        cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(1000)
+      });
+      if (ready.ok && !ready.redirected && (await ready.json()).code === 0) {
+        location.replace('/#/settings/system-security');
+        return;
+      }
+    } catch {}
+  }
+  status.textContent = ru ? 'NanoKVM пока не отвечает по этому адресу.' : 'NanoKVM is not responding at this address yet.';
+  button.textContent = ru ? 'Проверить ещё раз' : 'Try again';
+  button.onclick = waitForListener;
+  button.disabled = false;
+}
 button.onclick = async () => {
   button.disabled = true;
   let confirmed = false;
   try {
-    const reply = await fetch(location.pathname, {
+    const reply = await fetch('/api/vm/tls/check', {
       method: 'POST', credentials: 'omit',
       headers: {'Content-Type': 'text/plain'}, body: token
     });
@@ -437,16 +457,7 @@ button.onclick = async () => {
   } catch {
     status.textContent = expired;
   }
-  if (!confirmed) return;
-  status.textContent = ru ? 'NanoKVM перезапускается…' : 'NanoKVM is restarting…';
-  for (let i = 0; i < 40; i++) {
-    await new Promise(resolve => setTimeout(resolve, 750));
-    try {
-      const ready = await fetch('/api/network/trial/probe', {cache: 'no-store', signal: AbortSignal.timeout(1000)});
-      if (ready.ok && (await ready.json()).code === 0) break;
-    } catch {}
-  }
-  location.replace('/#/settings/system-security');
+  if (confirmed) await waitForListener();
 };
 </script>
 )PAGE";
@@ -542,7 +553,7 @@ void add_protocol_routes(http::Router &router, const auth::Guard &admin, const a
 		return req.protocol_probe && protocol_trial && protocol_trial->ready && !protocol_trial->saving &&
 		       req.peer == protocol_trial->peer;
 	};
-	router.add("GET", "/api/vm/tls/check", [available](http::Request &req, http::Response &res) {
+	router.add("GET", "/web-protocol-check", [available](http::Request &req, http::Response &res) {
 		if (!available(req)) return res.text(404, "Not found");
 		res.set_header("Cache-Control", "no-store");
 		res.set_header("Content-Security-Policy",

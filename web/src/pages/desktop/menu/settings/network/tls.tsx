@@ -63,7 +63,7 @@ export const Tls = () => {
       if (rsp.code !== 0) return showRequestError(rsp, 'settings.network.tls.failed');
       if (!rsp.data) return;
       const address = webAddress(enable, rsp.data.port);
-      address.pathname = '/api/vm/tls/check';
+      address.pathname = '/web-protocol-check';
       address.search = i18n.resolvedLanguage === 'ru' ? '?lang=ru' : '';
       address.hash = rsp.data.token;
       setTrial({ url: address.toString(), expiresIn: rsp.data.expiresIn });

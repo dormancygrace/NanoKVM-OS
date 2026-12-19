@@ -34,6 +34,8 @@ user namespace and binfmt support used by the platform image builder.
 The [release file](release) pins the LLVM version and both archive digests.
 Upstream watch reads the selected backend's `build/fetch` as data, verifies
 both digests against the LLVM release and proposes the matching pins together.
+It also refreshes the compiler identifiers in the SG2002 kernel configuration
+from the release tag. The full configuration must still match `olddefconfig`.
 If verification fails, it opens a review request without changing the pins.
 The build compares the release file with the verified backend before fetching
 the SDK, including on a compiler cache hit.

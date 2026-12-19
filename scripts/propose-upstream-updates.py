@@ -13,7 +13,7 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'soc/sg2002/llvm'))
-from llvm_release import release_pins
+from llvm_release import kernel_version_code, release_pins
 
 spec = importlib.util.spec_from_file_location('kernel_proposals', ROOT / 'scripts/propose-kernel-update.py')
 publisher = importlib.util.module_from_spec(spec)
@@ -220,6 +220,21 @@ def apkbuild_changes(source, result, root=ROOT):
 LLVM_FETCH = 'soc/sg2002/llvm/fetch'
 
 
+def llvm_kernel_config(config, version, revision):
+    # Only the tool identifiers are predictable. The release build still compares
+    # the full olddefconfig output, including all compiler feature probes.
+    if not re.fullmatch('[0-9a-f]{40}', revision):
+        raise ValueError('Invalid LLVM release commit')
+    repo = 'https://github.com/llvm/llvm-project'
+    config = publisher.replace_once(
+        config, r'^CONFIG_CC_VERSION_TEXT="clang version [0-9.]+ \(' + re.escape(repo) + r' [0-9a-f]{40}\)"$',
+        f'CONFIG_CC_VERSION_TEXT="clang version {version} ({repo} {revision})"')
+    for tool in ('CLANG', 'AS', 'LLD'):
+        key = f'CONFIG_{tool}_VERSION='
+        config = publisher.replace_once(config, '^' + key + '[0-9]+$', key + str(kernel_version_code(version)))
+    return config
+
+
 def llvm_changes(source, result, root=ROOT):
     """Pin the C906 backend and its matching LLVM release in a single proposal."""
     text = (root / LLVM_FETCH).read_text()
@@ -250,7 +265,14 @@ def llvm_changes(source, result, root=ROOT):
     release_path = 'soc/sg2002/llvm/release'
     if (root / release_path).read_text() != lock:
         files[release_path] = lock
-    return files, dict(commit=commit, archive=url, sha256=checksum, llvm_version=version)
+    # The SDK's clang --version embeds the commit behind the annotated release tag.
+    revision = upstream.github('repos/llvm/llvm-project/commits?sha=' + tag + '&per_page=1')[0]['sha']
+    config_path = 'soc/sg2002/kernel/config'
+    config = (root / config_path).read_text()
+    updated = llvm_kernel_config(config, version, revision)
+    if updated != config:
+        files[config_path] = updated
+    return files, dict(commit=commit, archive=url, sha256=checksum, llvm_version=version, llvm_commit=revision)
 
 
 def pin_changes(source, result, root=ROOT):

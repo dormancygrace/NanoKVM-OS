@@ -5,6 +5,11 @@ import re
 import sys
 
 
+def kernel_version_code(version):
+    major, minor, patch = map(int, version.split('.'))
+    return major * 10000 + minor * 100 + patch
+
+
 def release_pins(fetch):
     def one(pattern):
         matches = re.findall(pattern, fetch, re.MULTILINE)
@@ -19,6 +24,7 @@ def release_pins(fetch):
     sdk_sha = one(r'^get ' + re.escape(sdk) + r' ([0-9a-f]{64})$')
     one(r'^tar xf ' + re.escape(sdk) + r'$')
     lock = (f'LLVM_VERSION={version}\n'
+            f'LLVM_VERSION_CODE={kernel_version_code(version)}\n'
             f'LLVM_SOURCE_SHA256={source_sha}\n'
             f'LLVM_SDK_SHA256={sdk_sha}\n')
     return version, {source: source_sha, sdk: sdk_sha}, lock

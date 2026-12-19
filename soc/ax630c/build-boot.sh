@@ -82,8 +82,7 @@ done
 # out of the SDK's project also drops its partitions from the SDK's layout, so
 # the partitions behind them keep their stock bases here. GCC 15 defaults to
 # C23, where the loader's own bool clashes, and warns on its fixed-address
-# register pointers, which -Werror turns into errors. The boot ROM loads the
-# security engine firmware from the loader's image into the engine.
+# register pointers, which -Werror turns into errors.
 make -C "$sdk/boot/bl1/spl" -j"$jobs" p=$project CONFIG_PROJECT=AX620E_CFG CROSS="$cross" \
     CC="${cross}gcc -std=gnu11 --param=min-pagesize=0" SUPPORT_OPTEE=FALSE \
     DTB_A_HEADER_FLASH_BASE="$dtb_a" DTB_B_HEADER_FLASH_BASE="$dtb_b" \

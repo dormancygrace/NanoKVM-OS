@@ -423,10 +423,12 @@ slot the SPL chose, the stock 4.19 kernel as well as the mainline one.
   payload CRC-32 and each block's input and output CRCs.
 - `0025` adds the TRNG of the EIP-130 engine as a U-Boot RNG device: U-Boot
   passes a `kaslr-seed` and a 32-byte `rng-seed` to Linux, which starts with
-  KASLR and a seeded CRNG. The engine runs the firmware the boot ROM loads
-  from the first-stage loader's image; the driver only uses mailbox 2 and
-  unlinks it before Linux starts. Without accepted firmware the device fails
-  to probe, and U-Boot boots without the seeds.
+  KASLR and a seeded CRNG when the engine runs firmware; the driver only
+  uses mailbox 2 and unlinks it before Linux starts. In the stock chain a
+  stage after the first-stage loader loads that firmware (the boot ROM and
+  the loader do not: with the stock loader and BL31 without OP-TEE the
+  engine has none). Without accepted firmware the device fails to probe,
+  and U-Boot boots without the seeds.
 - `0026` is the boot flow. `board_late_init()` reads the slot from
   TOP_CHIPMODE_GLB_BACKUP0 (bit 3 set: B) into `bootsystem`, and the reset
   reason from COMM_ABORT_STATUS into `boot_reason`, clearing it and enabling
@@ -504,8 +506,9 @@ too:
   the security engine firmware member. The firmware is the SDK's
   `build/tools/imgsign/eip_ax620e.bin`, the same bytes as in the stock image;
   the build fetches it from the pinned SDK, and the repository does not
-  carry it. The ROM loads it into the EIP-130 engine, which gives U-Boot the
-  KASLR and RNG seeds and Linux its TRNG. The DDR-init partition is a header
+  carry it. Neither the boot ROM nor the loader loads it into the EIP-130
+  engine, and without OP-TEE nothing does yet: this chain runs without the
+  KASLR and RNG seeds and without the Linux TRNG. The DDR-init partition is a header
   without a payload, as in the stock image (`axpack.py ddrinit`). Sipeed
   publishes the SDK under the MIT licence; some of the loader's files carry
   an Axera copyright notice.

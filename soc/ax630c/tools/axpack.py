@@ -463,7 +463,7 @@ SPL_FW_MAX = SPL_COPY - SPL_FW
 
 def sign_spl(spl, keyfile, fw, capability=0x54FAFE):
     """The ROM's header is the common one plus the flash geometry, the security engine
-    firmware member (its size and word sum; the ROM loads it into the engine) and the
+    firmware member (its size and word sum) and the
     on-chip memory start. Returns both copies, 256 KiB."""
     need(len(spl) % 4 == 0, 'SPL size %d is not a multiple of 4' % len(spl))
     need(0 < len(spl) <= SPL_MAX, 'SPL of %d bytes, at most %d fit before the firmware member'

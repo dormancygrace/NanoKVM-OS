@@ -393,10 +393,14 @@ static void scale_row(const struct hscale *h, const uint8_t *in, uint8_t *out)
 	}
 }
 
+/* The capture scaled to width x height, one planar Y, Cb, Cr (4:2:2) row at a time. */
 struct planes {
 	uint8_t *row[3][2];	/* split source rows, two for vertical blending */
-	uint8_t *out[3][8];	/* an 8-row band for libjpeg */
+	uint8_t *blended;	/* at most a luma row */
+	uint8_t *mem;
 	int src_row[2];
+	int width, height;
+	bool scaled;
 };
 
 /* Rows a and b blended with weights 256 - f and f (f > 0). */
@@ -474,53 +478,87 @@ static void out_term(j_compress_ptr c)
 	out.used = out.size - out.mgr.free_in_buffer;
 }
 
-/*
- * libjpeg takes raw data in whole 8x8 blocks, and a 4:2:2 MCU is 16 luma
- * samples wide: rows are padded to that, and the padding repeats the last
- * visible sample of each plane, so the right edge keeps its value.
- */
-static int luma_stride(int width)
+static int planes_init(struct planes *p, int width, int height)
 {
-	return (width + 15) & ~15;
+	*p = (struct planes){ .src_row = { -1, -1 }, .width = width, .height = height,
+			      .scaled = width != cap.width || height != cap.height };
+	/* Rows: 2 x 3 split, one blended. */
+	p->mem = malloc((size_t)cap.width * 2 * 2 + (size_t)cap.width);
+	if (!p->mem)
+		return -1;
+	for (int slot = 0; slot < 2; slot++) {
+		p->row[0][slot] = p->mem + (size_t)slot * cap.width * 2;
+		p->row[1][slot] = p->row[0][slot] + cap.width;
+		p->row[2][slot] = p->row[1][slot] + cap.width / 2;
+	}
+	p->blended = p->mem + (size_t)cap.width * 4;
+	if (p->scaled) {
+		hscale_setup(&hscale[0], cap.width, width);
+		hscale_setup(&hscale[1], cap.width / 2, width / 2);
+	}
+	return 0;
 }
 
-static void pad_row(uint8_t *y, uint8_t *cb, uint8_t *cr, int width)
+/* Output row `row` (rows are asked for in order). */
+static void planes_row(struct planes *p, const uint8_t *frame, int row, uint8_t *y, uint8_t *cb,
+		       uint8_t *cr)
 {
-	int stride = luma_stride(width);
+	int src_widths[3] = { cap.width, cap.width / 2, cap.width / 2 };
+	uint8_t *dst[3] = { y, cb, cr };
 
-	memset(y + width, y[width - 1], stride - width);
-	memset(cb + width / 2, cb[width / 2 - 1], (stride - width) / 2);
-	memset(cr + width / 2, cr[width / 2 - 1], (stride - width) / 2);
+	if (!p->scaled) {
+		split_row(frame + (size_t)row * cap.width * 2, p->width, y, cb, cr);
+		return;
+	}
+	uint32_t pos = (uint32_t)(((uint64_t)row * cap.height << 16) / p->height);
+	int r0 = pos >> 16, r1 = r0 + 1 < cap.height ? r0 + 1 : r0;
+	uint32_t f = (pos >> 8) & 0xff;
+
+	/* Keep the rows that the next output row needs too. */
+	if (p->src_row[1] == r0) {
+		uint8_t *t[3] = { p->row[0][0], p->row[1][0], p->row[2][0] };
+
+		for (int k = 0; k < 3; k++) {
+			p->row[k][0] = p->row[k][1];
+			p->row[k][1] = t[k];
+		}
+		p->src_row[0] = r0;
+		p->src_row[1] = -1;
+	}
+	load_row(p, frame, 0, r0);
+	if (f)
+		load_row(p, frame, 1, r1);
+	for (int k = 0; k < 3; k++) {
+		const uint8_t *in = p->row[k][0];
+
+		if (f) {
+			blend(p->row[k][0], p->row[k][1], f, p->blended, src_widths[k]);
+			in = p->blended;
+		}
+		scale_row(&hscale[k > 0], in, dst[k]);
+	}
 }
 
 static int encode(const uint8_t *frame, int width, int height, int quality, kvmv_video_sink sink,
 		  uintptr_t context)
 {
 	struct jpeg_compress_struct c;
-	struct planes p = { .src_row = { -1, -1 } };
-	uint8_t *mem, *blended;
-	bool scaled = width != cap.width || height != cap.height;
-	int src_widths[3] = { cap.width, cap.width / 2, cap.width / 2 };
+	struct planes p;
+	uint8_t *band[3][8], *mem;
 	int result, stride = luma_stride(width);
 
-	/* Rows: 2 x 3 split, 8 x 3 padded out, one blended (at most a luma row). */
-	mem = malloc((size_t)cap.width * 2 * 2 + (size_t)stride * 2 * 8 + (size_t)cap.width);
-	if (!mem)
+	if (planes_init(&p, width, height))
 		return IMG_VENC_ERROR;
-	for (int slot = 0; slot < 2; slot++) {
-		p.row[0][slot] = mem + (size_t)slot * cap.width * 2;
-		p.row[1][slot] = p.row[0][slot] + cap.width;
-		p.row[2][slot] = p.row[1][slot] + cap.width / 2;
+	/* An 8-row band for libjpeg. */
+	mem = malloc((size_t)stride * 2 * 8);
+	if (!mem) {
+		free(p.mem);
+		return IMG_VENC_ERROR;
 	}
 	for (int i = 0; i < 8; i++) {
-		p.out[0][i] = mem + (size_t)cap.width * 4 + (size_t)i * stride * 2;
-		p.out[1][i] = p.out[0][i] + stride;
-		p.out[2][i] = p.out[1][i] + stride / 2;
-	}
-	blended = mem + (size_t)cap.width * 4 + (size_t)stride * 16;
-	if (scaled) {
-		hscale_setup(&hscale[0], cap.width, width);
-		hscale_setup(&hscale[1], cap.width / 2, width / 2);
+		band[0][i] = mem + (size_t)i * stride * 2;
+		band[1][i] = band[0][i] + width;
+		band[2][i] = band[1][i] + width / 2;
 	}
 
 	/* The recovery point comes first: creating the compressor can fail too. */
@@ -530,6 +568,7 @@ static int encode(const uint8_t *frame, int width, int height, int quality, kvmv
 	if (setjmp(jerr.jump)) {
 		jpeg_destroy_compress(&c);
 		free(mem);
+		free(p.mem);
 		return IMG_VENC_ERROR;
 	}
 	jpeg_create_compress(&c);
@@ -552,53 +591,19 @@ static int encode(const uint8_t *frame, int width, int height, int quality, kvmv
 	jpeg_set_quality(&c, quality, TRUE);
 	jpeg_start_compress(&c, TRUE);
 	while (c.next_scanline < c.image_height) {
-		JSAMPARRAY bands[3] = { p.out[0], p.out[1], p.out[2] };
+		JSAMPARRAY bands[3] = { band[0], band[1], band[2] };
 
 		for (int i = 0; i < 8; i++) {
 			int row = (int)c.next_scanline + i;
 
-			if (row >= height)
-				row = height - 1;
-			if (!scaled) {
-				split_row(frame + (size_t)row * cap.width * 2, width, p.out[0][i], p.out[1][i],
-					  p.out[2][i]);
-				pad_row(p.out[0][i], p.out[1][i], p.out[2][i], width);
-				continue;
-			}
-			uint32_t pos = (uint32_t)(((uint64_t)row * cap.height << 16) / height);
-			int r0 = pos >> 16, r1 = r0 + 1 < cap.height ? r0 + 1 : r0;
-			uint32_t f = (pos >> 8) & 0xff;
-
-			/* Keep the rows that the next output row needs too. */
-			if (p.src_row[1] == r0) {
-				uint8_t *t[3] = { p.row[0][0], p.row[1][0], p.row[2][0] };
-
-				for (int k = 0; k < 3; k++) {
-					p.row[k][0] = p.row[k][1];
-					p.row[k][1] = t[k];
-				}
-				p.src_row[0] = r0;
-				p.src_row[1] = -1;
-			}
-			load_row(&p, frame, 0, r0);
-			if (f)
-				load_row(&p, frame, 1, r1);
-			for (int k = 0; k < 3; k++) {
-				const uint8_t *in = p.row[k][0];
-
-				if (f) {
-					blend(p.row[k][0], p.row[k][1], f, blended, src_widths[k]);
-					in = blended;
-				}
-				scale_row(&hscale[k > 0], in, p.out[k][i]);
-			}
-			pad_row(p.out[0][i], p.out[1][i], p.out[2][i], width);
+			planes_row(&p, frame, row < height ? row : height - 1, band[0][i], band[1][i], band[2][i]);
 		}
 		jpeg_write_raw_data(&c, bands, 8);
 	}
 	jpeg_finish_compress(&c);
 	jpeg_destroy_compress(&c);
 	free(mem);
+	free(p.mem);
 	result = sink(context, out.buf, (uint32_t)out.used, 0, (uint32_t)out.used) ? -3 : IMG_MJPEG_TYPE;
 	return result;
 }
@@ -727,16 +732,81 @@ int8_t kvmv_hdmi_source_connected(void) { return -1; }
 int kvmv_set_capture_parked(uint8_t parked) { (void)parked; return 0; }
 int kvmv_capture_reclaim_pending(void) { return 0; }
 
+static uint8_t clamp8(int v)
+{
+	return v < 0 ? 0 : v > 255 ? 255 : (uint8_t)v;
+}
+
+/*
+ * The picture as planar B, G, R, converted as a JPEG decoder converts the
+ * stream's YCbCr (JFIF, full range), so the models see what the viewers see.
+ */
+static int read_bgr(int width, int height, bool scaled, uint8_t *out, uint32_t size)
+{
+	size_t area = (size_t)width * height;
+	struct planes p;
+	uint8_t *row;
+	int index, result;
+
+	if (!out || size < area * 3)
+		return -EINVAL;
+	pthread_mutex_lock(&lock);
+	result = frame(&index);
+	if (result == IMG_NOT_EXIST) {
+		result = source.width ? -3 : -10;
+		goto out;
+	}
+	if (result < 0) {
+		result = -11;
+		goto out;
+	}
+	if (scaled ? width > cap.width || height > cap.height : width != cap.width || height != cap.height) {
+		result = -13;
+	} else if (!scaled && width > 1920) {
+		result = -14;
+	} else if (planes_init(&p, width, height)) {
+		result = -ENOMEM;
+	} else if (!(row = malloc((size_t)width * 2))) {
+		free(p.mem);
+		result = -ENOMEM;
+	} else {
+		uint8_t *cb = row + width, *cr = cb + width / 2;
+
+		for (int y = 0; y < height; y++) {
+			uint8_t *b = out + (size_t)y * width, *g = b + area, *r = g + area;
+
+			planes_row(&p, cap.map[index], y, row, cb, cr);
+			for (int x = 0; x < width; x++) {
+				int l = row[x] << 16, u = cb[x / 2] - 128, v = cr[x / 2] - 128;
+
+				/* 1.402, 0.344136, 0.714136, 1.772 in 16.16. */
+				r[x] = clamp8((l + 91881 * v + 32768) >> 16);
+				g[x] = clamp8((l - 22554 * u - 46802 * v + 32768) >> 16);
+				b[x] = clamp8((l + 116130 * u + 32768) >> 16);
+			}
+		}
+		free(row);
+		free(p.mem);
+		result = 0;
+	}
+	requeue(index);
+out:
+	pthread_mutex_unlock(&lock);
+	return result;
+}
+
 int kvmv_read_bgr_planar(uint16_t width, uint16_t height, uint8_t *out, uint32_t size)
 {
-	(void)width; (void)height; (void)out; (void)size;
-	return -12;
+	if (!width || !height || width % 2)
+		return -EINVAL;
+	return read_bgr(width, height, false, out, size);
 }
 
 int kvmv_read_bgr_scaled(uint16_t width, uint16_t height, uint8_t *out, uint32_t size)
 {
-	(void)width; (void)height; (void)out; (void)size;
-	return -12;
+	if (width < 32 || width > 1280 || width % 2 || height < 2 || height % 2)
+		return -EINVAL;
+	return read_bgr(width, height, true, out, size);
 }
 
 int kvmv_camera_open(const uint8_t *jpeg, uint32_t size, uint16_t width, uint16_t height,

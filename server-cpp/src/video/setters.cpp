@@ -195,6 +195,8 @@ std::optional<Failure> validate(const Setting &s, const VideoSettingsReq *batch,
 			return Failure{-5, power_cycle_message};
 	} else if (s.type == "type") {
 		if (s.value < 0 || s.value > 2) return Failure{-1, "stream type must be MJPEG, H.264, or H.265"};
+		// Every route that sets the type comes here first, also one without a transport.
+		if (s.value != 0 && pool.cpu_jpeg) return Failure{-1, "this device streams MJPEG only"};
 		auto target = batch_monitor_input(batch);
 		if (s.value == 0) {
 			auto [w, h] = target ? *target : capture_input_size();

@@ -38,7 +38,7 @@ const char *const settings_text = R"(
  etc/kvm/web-title etc/kvm/update-check.disabled etc/kvm/cpufreq etc/kvm/cpufreq.boot
  etc/kvm/monitor_resolution etc/kvm/monitor_portrait
  etc/kvm/monitor_portrait_resolution etc/kvm/monitor_edid_sha256 etc/kvm/monitor_identity
- etc/kvm/shortcuts.json etc/kvm/server.yaml etc/kvm/ssh_stop etc/kvm/mdns_disabled
+ etc/kvm/shortcuts.json etc/kvm/server.yaml etc/kvm/ssh_stop etc/kvm/ssh-keys-only.conf etc/kvm/mdns_disabled
  etc/kvm/hevc_vi_direct etc/kvm/watermark.json etc/kvm/camera_watermark.json etc/kvm/hdmi_disable etc/kvm/hdmi_idle_timeout etc/kvm/atx etc/kvm/atx-leds etc/kvm/screen-text-off
  etc/kvm/rtsp.json
  etc/kvm/mcp.json etc/kvm/ai-control.mode etc/kvm/ai-tools.json etc/kvm/autostart.list etc/kvm/host-sensors
@@ -496,7 +496,10 @@ bool allowed(const std::string &p)
 	return false;
 }
 
-bool users(const std::string &p) { return p == "etc/kvm/pwd" || p == "root/.ssh/authorized_keys"; }
+bool users(const std::string &p)
+{
+	return p == "etc/kvm/pwd" || p == "root/.ssh/authorized_keys" || p == "etc/kvm/ssh-keys-only.conf";
+}
 
 bool portable(const std::string &p)
 {

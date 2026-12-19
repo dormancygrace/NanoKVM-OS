@@ -174,14 +174,20 @@ of the image. The bring-up `/init` then:
 
 1. mounts the stock root partition read-write and deletes the file;
 2. mounts the image through a loop device, replaces root's line in its
-   `/etc/shadow` by the stock one and makes its `/root/.ssh/authorized_keys`
-   a copy of the stock file (none if the stock one is missing or empty);
+   `/etc/shadow` by the stock one. Until persistent SSH state exists, it seeds
+   the image's `/root/.ssh/authorized_keys` from stock;
 3. gives eth0 the stock MAC address, so DHCP returns the usual address;
 4. moves the stock root partition to `/media/stock`, and `/dev` and `/proc`,
    into the image;
 5. sets the watchdog to 60 s and closes it without the magic character, so
    the board resets 60 s later unless the image takes the watchdog over;
 6. runs `switch_root` to the image's OpenRC.
+
+OpenRC seeds the persistent `/root/.ssh` directory from the image's
+stock key copy on the first boot. From then on, NanoKVM OS uses
+`/nkos/state/root-ssh` on the stock partition for its SSH keys. Keys
+added or removed in NanoKVM OS survive reboots and image updates. The
+SSH authentication mode is restored before the listener starts.
 
 Without the file `/init` goes on with the bring-up. If any of steps 2-4
 fails, it unmounts both file systems and does the same, so the board ends in

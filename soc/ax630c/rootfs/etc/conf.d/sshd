@@ -1,0 +1,5 @@
+# Use the persistent keys and effective policy before starting the listener.
+rc_need="nkos-ssh-state"
+rc_after="nanokvm-network"
+
+rc_cgroup_cleanup="NO"

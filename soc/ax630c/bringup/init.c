@@ -1350,9 +1350,9 @@ static const char *nkos_root_line(const char *s)
 }
 
 /*
- * NanoKVM OS: make root's authorized_keys in the image a copy of the stock
- * one. A missing or empty stock file removes the image's copy. Returns 0, or
- * -1 on any error, after which the image's copy is unchanged.
+ * Seed the image's authorized_keys from stock for the first NanoKVM OS
+ * boot. OpenRC then binds a persistent directory over /root/.ssh. Once
+ * initialized, that directory owns the keys for NanoKVM OS.
  */
 static int nkos_mirror_keys(void)
 {
@@ -1362,6 +1362,11 @@ static int nkos_mirror_keys(void)
 	struct stat st;
 	ssize_t n;
 	int fd;
+
+	if (lstat(PROBE_MNT "/nkos/state/root-ssh", &st) == 0)
+		return S_ISDIR(st.st_mode) && st.st_uid == 0 ? 0 : -1;
+	if (errno != ENOENT)
+		return -1;
 
 	fd = open(PROBE_MNT "/root/.ssh/authorized_keys",
 		  O_RDONLY | O_NOFOLLOW | O_CLOEXEC);

@@ -212,8 +212,25 @@ into `OUT/images/web`, from the sources the SG2002 build pins
 against are Alpine 3.25's for aarch64 (OpenSSL, zlib, libcurl, libc++), which
 `apk.static` installs in `OUT/sysroot`; `OUT/sysroot-packages.txt` lists their
 versions. The C++ runtime is linked in, as on the SG2002. The capture library
-is `rootfs/kvm_none.c` for now: every capture call reports no picture, so the
-server runs and shows no signal.
+is `rootfs/kvm_pro.c`, with Alpine's libjpeg-turbo (and its NEON code) linked
+in and kept private:
+
+- It follows the source's mode in `/proc/lt6911_info` (read only), sets
+  `/dev/video0` to it, and publishes it in `/run/nanokvm/width`, `height` and
+  `input_fps`, where the server reads it.
+- The JPEG readers (stream, screenshot, tiles) take the newest captured frame
+  and encode it as 4:2:2 JPEG on the CPU, scaled linearly when the stream
+  size is smaller than the input. Tiled reads get the whole picture, which
+  `kvm_vision.h` allows where there is no change map.
+- The capture buffers are mapped uncached, so each row is copied into the
+  cache with plain 16-byte loads first. A 2560x1440 frame takes about 117 ms,
+  scaled to 1920x1080 about 147 ms.
+- A source mode change, a lost signal or a capture queue that stops
+  delivering frames for a second starts the capture again; a libjpeg error
+  ends only that frame.
+- The video encoder (VC8000E) is not used yet: the H.264 and H.265 readers
+  report no picture. So an input wider than 2560, which the server does not
+  take as MJPEG, has no picture on the Pro.
 
 The C906 string functions of the server (`server-cpp/src/common/string_c906.S`)
 are built for riscv64 only; on the Pro the server uses musl's.

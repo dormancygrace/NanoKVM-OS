@@ -7,7 +7,7 @@
 # platform/build.sh into OUT/downloads. The libraries the server links
 # against (OpenSSL, zlib, libcurl, libc++) are Alpine 3.25's for aarch64,
 # installed in OUT/sysroot with apk.static, and the image installs the same
-# packages. libkvm is rootfs/kvm_none.c: no capture yet.
+# packages. libkvm is rootfs/kvm_pro.c, with Alpine's libjpeg-turbo.
 # Needs clang, lld and the llvm tools of LLVM 23, cmake, ninja, apk.static
 # and the platform/build.sh prerequisites.
 set -euo pipefail
@@ -49,7 +49,8 @@ mkdir -p "$keys"
 tar -xzf "$dl/${url##*/}" -C "$keys" --strip-components=4 ./etc/apk/keys
 apk.static --arch aarch64 --root "$sys" --initdb --usermode --no-scripts --no-cache --keys-dir "$keys" \
     -X https://dl-cdn.alpinelinux.org/alpine/v3.25/main -X https://dl-cdn.alpinelinux.org/alpine/v3.25/community \
-    add musl-dev linux-headers compiler-rt libc++-dev libc++-static llvm-libunwind-dev llvm-libunwind-static openssl-dev openssl-libs-static zlib-dev curl-dev > "$out/sysroot.log"
+    add musl-dev linux-headers compiler-rt libc++-dev libc++-static llvm-libunwind-dev llvm-libunwind-static openssl-dev openssl-libs-static zlib-dev curl-dev \
+    libjpeg-turbo-dev libjpeg-turbo-static > "$out/sysroot.log"
 apk.static --root "$sys" info -v 2>/dev/null | sort > "$out/sysroot-packages.txt"
 
 # The compilers and the CMake toolchain file server-cpp/build.sh takes.
@@ -86,8 +87,11 @@ mkdir -p "$out/openssl" "$out/zlib" "$out/native"
 ln -sfn "$sys/usr/include" "$out/openssl/include"
 ln -sf "$sys/usr/lib/libssl.so" "$sys/usr/lib/libcrypto.so" "$sys/usr/lib/libssl.a" "$sys/usr/lib/libcrypto.a" "$out/openssl/"
 ln -sf "$sys/usr/include/zlib.h" "$sys/usr/include/zconf.h" "$sys/usr/lib/libz.so" "$out/zlib/"
-"$sdk/cc" -O2 -Wall -Wextra -Werror -fPIC -shared -Wl,-soname,libkvm.so \
-    -I"$repo/soc/sg2002/support/additional/kvm/include" -o "$out/native/libkvm.so" "$here/rootfs/kvm_none.c"
+# libkvm: the capture through VIN with Alpine's libjpeg-turbo (its NEON code)
+# linked in and kept private.
+"$sdk/cc" -O2 -Wall -Wextra -Werror -fPIC -shared -Wl,-soname,libkvm.so -Wl,-z,defs -Wl,--exclude-libs,ALL \
+    -I"$repo/soc/sg2002/support/additional/kvm/include" -o "$out/native/libkvm.so" "$here/rootfs/kvm_pro.c" \
+    "$sys/usr/lib/libjpeg.a"
 
 NANOKVM_LLVM_SDK=$sdk CROSS=llvm- CFLAGS=-O2 PGO=none LTO=none \
     OPENSSL=$out/openssl ZLIB=$out/zlib NATIVE=$out/native CMAKE=$(command -v cmake) JOBS=$(nproc) \

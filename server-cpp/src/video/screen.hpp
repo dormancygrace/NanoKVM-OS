@@ -48,12 +48,15 @@ void set_camera_pixel_rate(std::uint64_t pixels_per_second);
 std::pair<int, int> capture_input_size();
 int read_video_value(const std::string &path);
 
-// The ION video memory of this boot (Device Tree).
+// The ION video memory of this boot (Device Tree), and the stream sizes it lets the codecs take.
 struct VideoPool {
 	int mib = 0;
 	bool reusable = false;
-	bool qhd() const { return mib >= 54; }
-	bool uhd() const { return mib >= 104 && (!reusable || mib >= 144); }
+	// An AX630C (NanoKVM Pro) has no ION pool: the capture buffers come from their own reserved memory and the CPU
+	// encodes MJPEG up to a long side of 2560, so it takes QHD and never UHD.
+	bool cpu_jpeg = false;
+	bool qhd() const { return cpu_jpeg || mib >= 54; }
+	bool uhd() const { return !cpu_jpeg && mib >= 104 && (!reusable || mib >= 144); }
 };
 VideoPool booted_video_pool();
 

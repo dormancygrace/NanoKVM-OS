@@ -244,5 +244,6 @@ std::string json_strings(const std::vector<std::string> &list, bool nil_as_null)
 
 // The local address of the request's connection (IPv4 unmapped), from its socket. Loop thread.
 std::optional<IP16> local_address(const http::Request &req);
+int local_port(const http::Request &req);
 
 } // namespace nkos::network

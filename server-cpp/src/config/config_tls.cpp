@@ -145,7 +145,10 @@ struct Lines {
 	}
 };
 
-std::optional<std::string> edit(std::string_view text, const std::string &proto, const Cert &cert)
+std::optional<std::string> edit(std::string_view text, std::string_view mapping,
+                                std::string_view first, const std::string &first_value,
+                                std::string_view second, const std::string &second_value,
+                                const std::string *proto = nullptr)
 {
 	Lines l;
 	for (size_t pos = 0; pos < text.size();) {
@@ -185,22 +188,24 @@ std::optional<std::string> edit(std::string_view text, const std::string &proto,
 		return end;
 	};
 
-	if (const Top *t = find(*tops, "proto")) {
-		size_t end = l.span_end(t->line, 0);
-		std::string line = l.v[t->line].substr(0, t->entry.colon + 1) + " " + yaml_string(proto);
-		l.v.erase(l.v.begin() + static_cast<long>(t->line), l.v.begin() + static_cast<long>(end));
-		l.v.insert(l.v.begin() + static_cast<long>(t->line), line);
-	} else {
-		l.v.insert(l.v.begin() + static_cast<long>(append_at()), "proto: " + yaml_string(proto));
+	if (proto) {
+		if (const Top *t = find(*tops, "proto")) {
+			size_t end = l.span_end(t->line, 0);
+			std::string line = l.v[t->line].substr(0, t->entry.colon + 1) + " " + yaml_string(*proto);
+			l.v.erase(l.v.begin() + static_cast<long>(t->line), l.v.begin() + static_cast<long>(end));
+			l.v.insert(l.v.begin() + static_cast<long>(t->line), line);
+		} else {
+			l.v.insert(l.v.begin() + static_cast<long>(append_at()), "proto: " + yaml_string(*proto));
+		}
+		tops = top_entries();
+		if (!tops) return std::nullopt;
 	}
-
-	tops = top_entries();
-	if (!tops) return std::nullopt;
-	const std::string crt_line = "crt: " + yaml_string(cert.crt), key_line = "key: " + yaml_string(cert.key);
-	const Top *t = find(*tops, "cert");
+	const std::string first_line = std::string(first) + ": " + first_value;
+	const std::string second_line = std::string(second) + ": " + second_value;
+	const Top *t = find(*tops, mapping);
 	if (!t) {
 		size_t at = append_at();
-		l.v.insert(l.v.begin() + static_cast<long>(at), {"cert:", "    " + crt_line, "    " + key_line});
+		l.v.insert(l.v.begin() + static_cast<long>(at), {std::string(mapping) + ":", "    " + first_line, "    " + second_line});
 	} else {
 		size_t begin = t->line, end = l.span_end(t->line, 0);
 		bool block = empty_value(l.v[begin], t->entry.colon);
@@ -230,26 +235,26 @@ std::optional<std::string> edit(std::string_view text, const std::string &proto,
 			// Not a block mapping (null, a scalar, a flow mapping): a new mapping, as mappingChild makes.
 			std::string head = l.v[begin].substr(0, t->entry.colon + 1);
 			l.v.erase(l.v.begin() + static_cast<long>(begin), l.v.begin() + static_cast<long>(end));
-			l.v.insert(l.v.begin() + static_cast<long>(begin), {head, "    " + crt_line, "    " + key_line});
+			l.v.insert(l.v.begin() + static_cast<long>(begin), {head, "    " + first_line, "    " + second_line});
 		} else {
 			std::string pad(child_indent, ' ');
-			const Child *crt = nullptr, *key = nullptr;
+			const Child *first_child = nullptr, *second_child = nullptr;
 			for (const auto &c : children) {
-				if (c.key == "crt" && !crt) crt = &c;
-				if (c.key == "key" && !key) key = &c;
+				if (c.key == first && !first_child) first_child = &c;
+				if (c.key == second && !second_child) second_child = &c;
 			}
 			// Edits from the bottom up keep the earlier line numbers valid.
 			size_t insert_at = children.back().end;
 			std::vector<std::string> missing;
-			if (!crt) missing.push_back(pad + crt_line);
-			if (!key) missing.push_back(pad + key_line);
+			if (!first_child) missing.push_back(pad + first_line);
+			if (!second_child) missing.push_back(pad + second_line);
 			l.v.insert(l.v.begin() + static_cast<long>(insert_at), missing.begin(), missing.end());
 			std::vector<const Child *> present;
-			if (crt) present.push_back(crt);
-			if (key) present.push_back(key);
+			if (first_child) present.push_back(first_child);
+			if (second_child) present.push_back(second_child);
 			std::sort(present.begin(), present.end(), [](const Child *a, const Child *b) { return a->line > b->line; });
 			for (const Child *c : present) {
-				std::string line = l.v[c->line].substr(0, c->colon + 1) + " " + yaml_string(c->key == "crt" ? cert.crt : cert.key);
+				std::string line = l.v[c->line].substr(0, c->colon + 1) + " " + (c->key == first ? first_value : second_value);
 				l.v.erase(l.v.begin() + static_cast<long>(c->line), l.v.begin() + static_cast<long>(c->end));
 				l.v.insert(l.v.begin() + static_cast<long>(c->line), line);
 			}
@@ -323,7 +328,7 @@ bool update_tls(const std::string &proto, const Cert &cert, std::string &error, 
 		error = "parse " + path + ": " + parse_error;
 		return false;
 	}
-	auto out = edit(*data, proto, cert);
+	auto out = edit(*data, "cert", "crt", yaml_string(cert.crt), "key", yaml_string(cert.key), &proto);
 	if (!out) {
 		error = "configuration root is not a mapping";
 		return false;
@@ -337,8 +342,44 @@ bool update_tls(const std::string &proto, const Cert &cert, std::string &error, 
 		error = "configuration edit of " + path + " does not read back";
 		return false;
 	}
-	if (!atomic_write(path, *out, 0600)) {
+	bool replaced = false;
+	if (!atomic_write(path, *out, 0600, &replaced)) {
 		error = "write " + path + ": " + std::strerror(errno);
+		if (replaced && !atomic_write(path, *data, 0600)) error += "; could not restore the previous configuration";
+		return false;
+	}
+	return true;
+}
+
+bool update_web_ports(Port ports, bool https, std::string &error, const std::string &path)
+{
+	std::lock_guard lock(server_yaml_mutex());
+	int err = 0;
+	auto data = read_file(path, err);
+	if (!data) {
+		error = "open " + path + ": " + std::strerror(err);
+		return false;
+	}
+	auto before = yaml::parse(*data, error);
+	if (!before) return false;
+	auto proto = before->get("proto");
+	if ((proto ? proto->text == "https" : Config{}.proto == "https") != https) {
+		error = "HTTPS mode has changed; reload this page";
+		return false;
+	}
+	auto out = edit(*data, "port", "http", std::to_string(ports.http), "https", std::to_string(ports.https));
+	auto check = out ? yaml::parse(*out, error) : std::nullopt;
+	if (!check || yaml::as_int(check->path("port.http")) != ports.http ||
+	    yaml::as_int(check->path("port.https")) != ports.https) {
+		error = "configuration edit of " + path + " does not read back";
+		return false;
+	}
+	bool replaced = false;
+	if (!atomic_write(path, *out, 0600, &replaced)) {
+		err = errno;
+		// If the rename succeeded, restore the previous settings before reporting a failed save.
+		if (replaced) atomic_write(path, *data, 0600);
+		error = "write " + path + ": " + std::strerror(err);
 		return false;
 	}
 	return true;

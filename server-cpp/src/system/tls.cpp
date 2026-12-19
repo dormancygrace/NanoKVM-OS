@@ -3,20 +3,25 @@
 #include "api/multipart.hpp"
 #include "api/request.hpp"
 #include "auth/session.hpp"
+#include "common/arch.hpp"
 #include "common/fs.hpp"
 #include "common/gojson.hpp"
 #include "common/log.hpp"
 #include "common/loop.hpp"
 #include "common/process.hpp"
 #include "http/server.hpp"
+#include "network/internal.hpp"
 
+#include <openssl/rand.h>
 #include <openssl/ssl.h>
 
+#include <array>
 #include <cerrno>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
+#include <format>
 #include <future>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -240,7 +245,7 @@ bool listener_loads(const std::string &crt, const std::string &key)
 	       SSL_CTX_check_private_key(ctx.get()) == 1;
 }
 
-// /etc/init.d/S95nanokvm restart, detached from the server it stops: its own session, no inherited descriptors.
+// Restart the application service in a separate session without inheriting listeners.
 void restart_service()
 {
 	pid_t pid = ::fork();
@@ -258,11 +263,322 @@ void restart_service()
 			::dup2(null, 2);
 		}
 		process::cloexec_inherited();
-		::execl("/bin/sh", "sh", "-c", "/etc/init.d/S95nanokvm restart", static_cast<char *>(nullptr));
+		constexpr const char *service = std::string_view(alpine_arch) == "aarch64" ? "nkos-server" : "nanokvm-app";
+		::execl("/sbin/rc-service", "rc-service", service, "restart", static_cast<char *>(nullptr));
 		::_exit(127);
 	}
 	int status = 0;
 	::waitpid(pid, &status, 0);
+}
+
+void schedule_restart()
+{
+	loop::post([] { loop::after(std::chrono::seconds(1), [] { loop::blocking(restart_service); }); });
+}
+
+constexpr auto port_trial_duration = std::chrono::seconds(45);
+struct WebPortTrial {
+	config::Port ports;
+	std::string challenge, proof, user, session;
+	bool saving = false;
+};
+std::optional<WebPortTrial> web_port_trial;  // event loop only
+constexpr auto protocol_trial_duration = std::chrono::seconds(120);
+struct ProtocolTrial {
+	bool enabled, ready = false, saving = false;
+	std::string token, peer, user, session;
+};
+std::optional<ProtocolTrial> protocol_trial;  // event loop only
+
+std::string port_nonce()
+{
+	std::array<unsigned char, 16> bytes{};
+	if (RAND_bytes(bytes.data(), bytes.size()) != 1) return {};
+	std::string out;
+	constexpr char digits[] = "0123456789abcdef";
+	for (auto byte : bytes) {
+		out += digits[byte >> 4];
+		out += digits[byte & 15];
+	}
+	return out;
+}
+
+void expire_web_port_trial(const std::string &challenge)
+{
+	if (!web_port_trial || web_port_trial->challenge != challenge || web_port_trial->saving) return;
+	http::discard_web_port_probe();
+	web_port_trial.reset();
+}
+
+bool https_port_free(int port)
+{
+	const auto listeners = process::run({"ss", "-H", "-lnt", "sport = :" + std::to_string(port)},
+	                                    {.timeout = std::chrono::seconds(1)});
+	return listeners.ok() && listeners.output.empty();
+}
+
+void save_web_ports(http::Request &req, http::Response &res, config::Port ports)
+{
+	if (web_port_trial) web_port_trial->saving = true;
+	const bool https = config::get().proto == "https";
+	http::defer(req, res, [ports, https](http::Response &out) {
+		auto err = network::without_trial([&]() -> network::Error {
+			if (!https && ports.https != config::get().port.https && !https_port_free(ports.https))
+				return network::make_error("The HTTPS port is already in use or could not be checked.");
+			std::string error;
+			if (!config::update_web_ports(ports, https, error)) return network::make_error(error);
+			return {};
+		});
+		if (err) {
+			log::error("cannot save web ports: {}", err.text);
+			loop::post([] {
+				http::discard_web_port_probe();
+				web_port_trial.reset();
+			});
+			out.json(200, answer_json(fail(-3, err.text)));
+			return;
+		}
+		out.json(200, answer_json(Answer{0, "success", R"({"restart":true})"}));
+		schedule_restart();
+	});
+}
+
+void add_port_routes(http::Router &router, const auth::Guard &admin, const auth::Guard &admin_recent)
+{
+	router.add("GET", "/api/vm/web-ports", auth::guarded([](http::Request &, http::Response &res) {
+		const auto &current = config::get();
+		res.json(200, answer_json(Answer{0, "success",
+		    std::format(R"({{"http":{},"https":{},"tls":{}}})", current.port.http, current.port.https,
+		                current.proto == "https")}));
+	}, admin));
+	router.add("POST", "/api/vm/web-ports", auth::guarded([](http::Request &req, http::Response &res) {
+		if (web_port_trial || protocol_trial) return res.json(200, answer_json(fail(-2, "A web port change is in progress.")));
+		auto params = api::Params::bind(req);
+		bool ok = true;
+		auto http = params ? params->integer("http", ok) : std::nullopt;
+		auto https = ok && params ? params->integer("https", ok) : std::nullopt;
+		if (!ok || !http || !https || *http < 1 || *http > 65535 || *https < 1 || *https > 65535 || http == https)
+			return res.json(200, answer_json(fail(-1, "Use different HTTP and HTTPS ports from 1 to 65535.")));
+		const auto &current = config::get();
+		const config::Port ports{static_cast<int>(*http), static_cast<int>(*https)};
+		if (ports.http == current.port.http && ports.https == current.port.https)
+			return res.json(200, answer_json(Answer{}));
+
+		const bool tls = current.proto == "https";
+		const int active_port = tls ? ports.https : ports.http;
+		const bool must_probe = active_port != (tls ? current.port.https : current.port.http);
+		auto challenge = port_nonce();
+		auto proof = must_probe ? port_nonce() : std::string{};
+		if (challenge.empty() || (must_probe && proof.empty()))
+			return res.json(200, answer_json(fail(-3, "Could not start the port check.")));
+		if (auto err = http::stage_web_port_probe(ports, challenge, proof, req.peer); !err.empty())
+			return res.json(200, answer_json(fail(-4, err)));
+		web_port_trial = WebPortTrial{ports, challenge, proof, req.auth->username, req.auth->session_key};
+		if (!must_probe) return save_web_ports(req, res, ports);
+
+		loop::after(port_trial_duration, [challenge] { expire_web_port_trial(challenge); });
+		res.set_header("Cache-Control", "no-store");
+		res.json(200, answer_json(Answer{0, "success", std::format(R"({{"port":{},"challenge":{}}})",
+		                                                       active_port, gojson::quote(challenge))}));
+	}, admin_recent));
+	router.add("POST", "/api/vm/web-ports/confirm", auth::guarded([](http::Request &req, http::Response &res) {
+		bool ok = true;
+		auto params = api::Params::bind(req);
+		auto proof = params ? params->string("proof", ok) : std::nullopt;
+		const auto &trial = web_port_trial;
+		if (!ok || !proof || !trial || trial->saving || trial->proof.empty() ||
+		    trial->user != req.auth->username || trial->session != req.auth->session_key ||
+		    proof->size() != trial->proof.size() || CRYPTO_memcmp(proof->data(), trial->proof.data(), proof->size()) != 0)
+			return res.json(200, answer_json(fail(-5, "The web port check could not be confirmed.")));
+		save_web_ports(req, res, trial->ports);
+	}, admin));
+}
+
+// A top-level navigation works in either direction, including HTTPS to HTTP. The secret
+// stays in the fragment until the user confirms on the new listener, and is never in URLs
+// sent to the device. The current configuration is still on disk while this page is open.
+constexpr std::string_view protocol_check_page = R"PAGE(<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NanoKVM OS</title>
+<style>
+:root{color-scheme:light dark} body{font:1rem system-ui;margin:4rem auto;padding:0 1rem;max-width:32rem}
+button{font:inherit;padding:.55rem 1rem} h1{font-size:1.4rem}
+</style>
+<h1></h1>
+<p role="status"></p>
+<button type="button"></button>
+<script>
+const ru = new URLSearchParams(location.search).get('lang') === 'ru';
+const token = location.hash.slice(1);
+history.replaceState(null, '', location.pathname + location.search);
+const heading = document.querySelector('h1');
+const status = document.querySelector('p');
+const button = document.querySelector('button');
+const protocol = location.protocol.slice(0, -1).toUpperCase();
+heading.textContent = ru ? 'Подтвердите переход на ' + protocol : 'Confirm switching to ' + protocol;
+button.textContent = ru ? 'Применить' : 'Apply';
+const expired = ru ? 'Проверка истекла. Вернитесь к прежнему адресу.' : 'The check expired. Return to the previous address.';
+if (!/^[a-f0-9]{32}$/.test(token)) {
+  status.textContent = expired;
+  button.hidden = true;
+}
+async function waitForListener() {
+  button.disabled = true;
+  status.textContent = ru ? 'NanoKVM перезапускается…' : 'NanoKVM is restarting…';
+  for (let i = 0; i < 40; i++) {
+    await new Promise(resolve => setTimeout(resolve, 750));
+    try {
+      const ready = await fetch('/api/network/trial/probe', {
+        cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(1000)
+      });
+      if (ready.ok && !ready.redirected && (await ready.json()).code === 0) {
+        location.replace('/#/settings/system-security');
+        return;
+      }
+    } catch {}
+  }
+  status.textContent = ru ? 'NanoKVM пока не отвечает по этому адресу.' : 'NanoKVM is not responding at this address yet.';
+  button.textContent = ru ? 'Проверить ещё раз' : 'Try again';
+  button.onclick = waitForListener;
+  button.disabled = false;
+}
+button.onclick = async () => {
+  button.disabled = true;
+  let confirmed = false;
+  try {
+    const reply = await fetch('/api/vm/tls/check', {
+      method: 'POST', credentials: 'omit',
+      headers: {'Content-Type': 'text/plain'}, body: token
+    });
+    const value = await reply.json();
+    if (reply.ok && value.code === 0) confirmed = true;
+    else status.textContent = value.msg || expired;
+  } catch {
+    status.textContent = expired;
+  }
+  if (confirmed) await waitForListener();
+};
+</script>
+)PAGE";
+
+void discard_protocol_trial()
+{
+	http::discard_web_port_probe();
+	protocol_trial.reset();
+}
+
+void begin_protocol_trial(http::Request &req, http::Response &res, bool enabled)
+{
+	const auto token = port_nonce();
+	if (token.empty()) return res.json(200, answer_json(fail(-3, "Could not start the protocol check.")));
+	const auto &current = config::get();
+	const int port = enabled ? current.port.https : current.port.http;
+	protocol_trial = ProtocolTrial{enabled, false, false, token, req.peer, req.auth->username, req.auth->session_key};
+
+	res.pending = true;
+	loop::work([id = req.id, headers = res.headers, enabled, token, port] {
+		config::Cert files;
+		std::shared_ptr<const Parsed> fallback;
+		std::string error;
+		if (enabled) {
+			auto &e = env();
+			auto conf = e.read_config();
+			if (!conf) {
+				error = "cannot read the configuration";
+			} else {
+				files = conf->cert.with_defaults();
+				Store candidate;
+				error = ensure_server_certificate(files.crt, files.key, e.paths, now());
+				if (error.empty()) error = candidate.load(files.crt, files.key);
+				if (error.empty() && !listener_loads(files.crt, files.key)) {
+					error = ensure_generated(e.paths.default_crt, e.paths.default_key, now());
+					if (error.empty()) {
+						fallback = candidate.current().pair;
+						files = {e.paths.default_crt, e.paths.default_key};
+					}
+				}
+			}
+		}
+		loop::post([id, headers, enabled, token, port, files = std::move(files), fallback = std::move(fallback),
+		            error = std::move(error)] {
+			http::Response out;
+			out.headers = headers;
+			out.set_header("Cache-Control", "no-store");
+			if (!protocol_trial || protocol_trial->token != token) {
+				out.json(200, answer_json(fail(-2, "The protocol check expired.")));
+			} else if (!error.empty() ||
+			           !http::stage_web_protocol_probe(enabled, files, fallback ? fallback->cert_out : std::string{},
+			                                          fallback ? fallback->key_out : std::string{})) {
+				discard_protocol_trial();
+				out.json(200, answer_json(fail(-4, error.empty() ? "Could not bind the new HTTPS listener." : error)));
+			} else {
+				protocol_trial->ready = true;
+				loop::after(protocol_trial_duration, [token] {
+					if (protocol_trial && protocol_trial->token == token && !protocol_trial->saving) discard_protocol_trial();
+				});
+				out.json(200, answer_json(Answer{0, "success", std::format(
+				    R"({{"port":{},"token":{},"expiresIn":{}}})", port, gojson::quote(token), protocol_trial_duration.count())}));
+			}
+			http::complete(id, std::move(out));
+		});
+	});
+}
+
+void add_protocol_routes(http::Router &router, const auth::Guard &admin, const auth::Guard &admin_recent)
+{
+	router.add("POST", "/api/vm/tls", auth::guarded([](http::Request &req, http::Response &res) {
+		if (web_port_trial || protocol_trial)
+			return res.json(200, answer_json(fail(-2, "A web listener change is in progress.")));
+		auto params = api::Params::bind(req);
+		bool ok = true;
+		std::optional<bool> enabled;
+		for (const char *name : {"enabled", "Enabled", "ENABLED"}) {
+			if (!params || enabled || !ok) break;
+			enabled = params->boolean(name, ok);
+		}
+		if (!ok || !enabled) return res.json(200, answer_json(fail(-1, "Specify whether HTTPS should be enabled.")));
+		if (*enabled == (config::get().proto == "https")) return res.json(200, answer_json(Answer{}));
+		begin_protocol_trial(req, res, *enabled);
+	}, admin_recent));
+
+	router.add("POST", "/api/vm/tls/cancel", auth::guarded([](http::Request &req, http::Response &res) {
+		if (protocol_trial && !protocol_trial->saving && protocol_trial->user == req.auth->username &&
+		    protocol_trial->session == req.auth->session_key)
+			discard_protocol_trial();
+		res.json(200, answer_json(Answer{}));
+	}, admin));
+
+	auto available = [](const http::Request &req) {
+		return req.protocol_probe && protocol_trial && protocol_trial->ready && !protocol_trial->saving &&
+		       req.peer == protocol_trial->peer;
+	};
+	router.add("GET", "/web-protocol-check", [available](http::Request &req, http::Response &res) {
+		if (!available(req)) return res.text(404, "Not found");
+		res.set_header("Cache-Control", "no-store");
+		res.set_header("Content-Security-Policy",
+		               "default-src 'none'; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+		               "frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+		res.text(200, std::string(protocol_check_page));
+		res.content_type = "text/html; charset=utf-8";
+	});
+	router.add("POST", "/api/vm/tls/check", [available](http::Request &req, http::Response &res) {
+		if (!available(req) || !auth::check_websocket_origin(req) || req.body.size() != protocol_trial->token.size() ||
+		    CRYPTO_memcmp(req.body.data(), protocol_trial->token.data(), req.body.size()) != 0)
+			return res.json(403, answer_json(fail(-5, "The protocol check expired or could not be confirmed.")));
+		protocol_trial->saving = true;
+		answer_later(req, res, [enabled = protocol_trial->enabled] {
+			auto error = network::without_trial([&]() -> network::Error {
+				auto reason = set_tls(env(), enabled);
+				return reason.empty() ? network::Error{} : network::make_error(reason);
+			});
+			if (error) {
+				loop::post(discard_protocol_trial);
+				return fail(-3, error.text);
+			}
+			return Answer{};
+		}, schedule_restart);
+	});
 }
 
 } // namespace
@@ -490,31 +806,9 @@ void add_routes(http::Router &router)
 {
 	const auth::Guard admin{{"admin"}};
 	const auth::Guard admin_recent{{"admin"}, true};
+	add_port_routes(router, admin, admin_recent);
 
-	router.add("POST", "/api/vm/tls", auth::guarded([](http::Request &req, http::Response &res) {
-		// proto.SetTlsReq {Enabled bool}: JSON matches the field name without regard to case, a form the name itself.
-		auto params = api::Params::bind(req);
-		if (!params) return res.json(200, answer_json(fail(-1, "invalid arguments: invalid request body")));
-		bool ok = true;
-		std::optional<bool> enabled;
-		for (const char *name : {"enabled", "Enabled", "ENABLED"}) {
-			if (enabled || !ok) break;
-			enabled = params->boolean(name, ok);
-		}
-		if (!ok)
-			return res.json(200, answer_json(fail(-1, "invalid arguments: json: cannot unmarshal into Go struct field SetTlsReq.Enabled of type bool")));
-		answer_later(
-			req, res,
-			[on = enabled.value_or(false)] {
-				if (auto err = set_tls(env(), on); !err.empty()) {
-					log::error("failed to set TLS: {}", err);
-					return fail(-2, "operation failed");
-				}
-				return Answer{};
-			},
-			// The restart stops this process: the answer goes out first, the restart a second later.
-			[] { loop::post([] { loop::after(std::chrono::seconds(1), [] { loop::blocking(restart_service); }); }); });
-	}, admin));
+	add_protocol_routes(router, admin, admin_recent);
 
 	router.add("GET", "/api/vm/tls", auth::guarded([](http::Request &req, http::Response &res) {
 		answer_later(req, res, [] { return get_status(env()); });

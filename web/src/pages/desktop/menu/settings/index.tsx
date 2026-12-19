@@ -195,6 +195,9 @@ const WifiSettings = lazyPage(() =>
 const EthernetSettings = lazyPage(() =>
   import('./network').then((module) => ({ default: module.EthernetSettings }))
 );
+const Firewall = lazyPage(() =>
+  import('./network/firewall.tsx').then((module) => ({ default: module.Firewall }))
+);
 const BluetoothSettings = lazyPage(() =>
   import('./network').then((module) => ({ default: module.BluetoothSettings }))
 );
@@ -435,6 +438,7 @@ export const Settings = ({
         'network-general': <Network />,
         'network-wifi': hasWifi ? <WifiSettings /> : undefined,
         'network-ethernet': <EthernetSettings />,
+        'network-firewall': <Firewall />,
         'network-bluetooth': hasBluetooth ? <BluetoothSettings /> : undefined,
         'network-webrtc': <WebRTCSettings />,
         vpn: null,
@@ -908,7 +912,11 @@ export const Settings = ({
               <div
                 className={clsx(
                   'w-full min-w-0 pb-10',
-                  currentTab === 'dashboard' ? 'max-w-[820px]' : 'max-w-[600px]',
+                  currentTab === 'network-firewall'
+                    ? 'max-w-[1000px]'
+                    : currentTab === 'dashboard'
+                      ? 'max-w-[820px]'
+                      : 'max-w-[600px]',
                   mobile && 'pt-5'
                 )}
               >

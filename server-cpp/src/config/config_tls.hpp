@@ -28,4 +28,7 @@ std::mutex &server_yaml_mutex();
 // atomically (0600). false with error set when the file cannot be read, parsed or written.
 bool update_tls(const std::string &proto, const Cert &cert, std::string &error, const std::string &path = configuration_file);
 
+// Persists web ports while preserving the other server settings.
+bool update_web_ports(Port ports, bool https, std::string &error, const std::string &path = configuration_file);
+
 } // namespace nkos::config

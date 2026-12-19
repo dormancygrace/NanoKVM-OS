@@ -1,5 +1,6 @@
 #include "http/server.hpp"
 
+
 #include "common/log.hpp"
 #include "common/loop.hpp"
 #include "http/websocket.hpp"
@@ -10,6 +11,7 @@
 #include <openssl/ssl.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <arpa/inet.h>
@@ -27,12 +29,13 @@
 #include <string>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <utility>
 
 namespace nkos::http {
 
 namespace {
 
-enum class Role { serve, redirect };
+enum class Role { serve, redirect, port_probe };
 
 // All listeners run on one lws service thread. Count physical clients for their entire
 // lifetime, including after a protocol upgrade. HTTP/2 child streams share the same slot.
@@ -190,6 +193,13 @@ std::function<bool(const Request &)> route_plain_http;
 // The HTTPS vhost's TLS context (LWS_CALLBACK_OPENSSL_LOAD_EXTRA_SERVER_VERIFY_CERTS), for the chain of a pair served
 // at run time.
 SSL_CTX *vhost_ssl_ctx;
+std::vector<lws_vhost *> staged_vhosts;
+std::string staged_challenge, staged_proof, staged_peer;
+bool staged_tls = false;
+bool staged_protocol = false;
+// Packed together so Firewall sees a single snapshot on its worker thread. Zero means no staged listener.
+std::atomic<std::uint32_t> staged_ports{0};
+
 
 Watched *watched_of(lws *wsi)
 {
@@ -469,7 +479,17 @@ std::string redirect_host(const std::string &request_host, int https_port)
 
 int handle(lws *wsi, Session &s, const VhostData &vd, int default_timeout_secs = 0)
 {
-	if (s.routed) {
+	if (vd.role == Role::port_probe && !s.routed) {
+		const auto &req = s.request;
+		if (req.method != "GET" || req.path != "/api/vm/web-ports/probe" || staged_proof.empty() ||
+		    req.tls != staged_tls || req.peer != staged_peer || req.query_value("challenge") != staged_challenge) {
+			s.response.text(404, "Not found");
+		} else {
+			s.response.set_header("Access-Control-Allow-Origin", "*");
+			s.response.set_header("Cache-Control", "no-store");
+			s.response.text(200, staged_proof);
+		}
+	} else if (s.routed) {
 		vd.router->dispatch(s.request, s.response);
 		if (!s.response.pending) vd.router->finished(s.request, s.response);
 	} else if (!plain_http_handler || !plain_http_handler(s.request, s.response)) {
@@ -545,7 +565,13 @@ int callback(lws *wsi, enum lws_callback_reasons reason, void *user, void *in, s
 		s.request.tls = lws_is_ssl(wsi);
 		s.request.peer = peer_address(wsi);
 		s.head = s.request.method == "HEAD";
-		s.routed = vd->role == Role::serve || (route_plain_http && route_plain_http(s.request));
+		const bool protocol_check = (s.request.method == "GET" && s.request.path == "/web-protocol-check") ||
+		                            (s.request.method == "POST" && s.request.path == "/api/vm/tls/check");
+		s.request.protocol_probe = staged_protocol && protocol_check &&
+		                           (staged_tls ? vd->role == Role::port_probe && s.request.tls
+		                                       : vd->role == Role::redirect && !s.request.tls);
+		s.routed = s.request.protocol_probe || vd->role == Role::serve ||
+		           (vd->role == Role::redirect && route_plain_http && route_plain_http(s.request));
 		(void)in;
 		(void)len;
 		// HTTP/2 bodies can omit Content-Length. The body-method dispatch reports completion even when
@@ -792,6 +818,27 @@ lws_protocols protocols[] = {
 	{"nkos-fd", fd_callback, 0, 0, 0, nullptr, 0},
 	LWS_PROTOCOL_LIST_TERM,
 };
+
+lws_vhost *listen_web(const char *name, int port, const char *iface, VhostData &data, bool tls)
+{
+	lws_context_creation_info info{};
+	info.vhost_name = name;
+	info.port = port;
+	info.iface = iface;
+	info.protocols = protocols;
+	info.user = &data;
+	info.timeout_secs = 15;
+	info.max_http_body_size = max_request_body;
+	if (tls) {
+		info.options = LWS_SERVER_OPTION_DO_SSL_GLOBAL_INIT | LWS_SERVER_OPTION_DISABLE_OS_CA_CERTS;
+		info.ssl_cert_filepath = vhost_crt.c_str();
+		info.ssl_private_key_filepath = vhost_key.c_str();
+		info.alpn = "h2,http/1.1";
+		info.tls1_3_plus_cipher_list = "TLS_CHACHA20_POLY1305_SHA256:TLS_AES_128_GCM_SHA256:TLS_AES_256_GCM_SHA384";
+		info.ssl_options_set = SSL_OP_CIPHER_SERVER_PREFERENCE;
+	}
+	return lws_create_vhost(context, &info);
+}
 
 } // namespace
 
@@ -1070,6 +1117,96 @@ void complete(std::uint64_t id, Response response)
 	});
 }
 
+config::Port staged_web_ports()
+{
+	const auto ports = staged_ports.load();
+	return {static_cast<int>(ports & 0xffffu), static_cast<int>(ports >> 16)};
+}
+
+void discard_web_port_probe()
+{
+	staged_protocol = false;
+	staged_ports.store(0);
+	staged_challenge.clear();
+	staged_proof.clear();
+	staged_peer.clear();
+	for (auto *vhost : staged_vhosts) lws_vhost_destroy(vhost);
+	staged_vhosts.clear();
+}
+
+bool stage_web_protocol_probe(bool tls, const config::Cert &files, const std::string &cert_pem,
+                              const std::string &key_pem)
+{
+	if (tls) {
+		const auto &current = config::get();
+		if (current.port.http == current.port.https) return false;
+		static VhostData probe{Role::port_probe, nullptr, 0};
+		probe.router = active_router;
+		auto *old_ssl = vhost_ssl_ctx;
+		std::string old_crt = std::exchange(vhost_crt, files.crt);
+		std::string old_key = std::exchange(vhost_key, files.key);
+		auto *listener = listen_web("https-protocol-probe", current.port.https,
+		                            current.host.empty() ? nullptr : current.host.c_str(), probe, true);
+		const bool ok = listener && (cert_pem.empty() || serve_certificate(cert_pem, key_pem));
+		vhost_ssl_ctx = old_ssl;
+		vhost_crt = std::move(old_crt);
+		vhost_key = std::move(old_key);
+		if (!ok) {
+			if (listener) lws_vhost_destroy(listener);
+			return false;
+		}
+		staged_vhosts.push_back(listener);
+		staged_ports.store(static_cast<std::uint32_t>(current.port.https) << 16);
+	}
+	staged_tls = tls;
+	staged_protocol = true;
+	return true;
+}
+
+std::string stage_web_port_probe(config::Port ports, std::string challenge, std::string proof, std::string peer)
+{
+	const auto &current = config::get();
+	const bool tls = current.proto == "https";
+	const int http_port = ports.http == current.port.http ? 0 : ports.http;
+	const int https_port = tls && ports.https != current.port.https ? ports.https : 0;
+	if ((http_port && tls && http_port == current.port.https) || (https_port && https_port == current.port.http))
+		return "Choose a port that is not already used by the other web listener.";
+	static VhostData probe{Role::port_probe, nullptr, 0};
+	const char *iface = current.host.empty() ? nullptr : current.host.c_str();
+	auto open = [&](const char *name, int port, const char *address, bool https) {
+		auto *active_ssl = vhost_ssl_ctx;
+		auto *listener = listen_web(name, port, address, probe, https);
+		auto *candidate_ssl = vhost_ssl_ctx;
+		vhost_ssl_ctx = active_ssl;
+		if (!listener) return false;
+		staged_vhosts.push_back(listener);
+		if (!https) return true;
+		// Use the TLS identity currently served, including a custom or ACME chain loaded after startup.
+		if (!active_ssl || !candidate_ssl || candidate_ssl == active_ssl) return false;
+		STACK_OF(X509) *chain = nullptr;
+		SSL_CTX_get0_chain_certs(active_ssl, &chain);
+		if (!chain) SSL_CTX_get_extra_chain_certs_only(active_ssl, &chain);
+		return SSL_CTX_use_cert_and_key(candidate_ssl, SSL_CTX_get0_certificate(active_ssl),
+		                               SSL_CTX_get0_privatekey(active_ssl), chain, 1) == 1;
+	};
+	if (http_port && (!open("http-port-probe", http_port, iface, false) ||
+	                  (needs_loopback_listener(current.host) &&
+	                   !open("loopback-port-probe", http_port, "127.0.0.1", false)))) {
+		discard_web_port_probe();
+		return "Could not listen on the requested HTTP port.";
+	}
+	if (https_port && !open("https-port-probe", https_port, iface, true)) {
+		discard_web_port_probe();
+		return "Could not listen on the requested HTTPS port.";
+	}
+	staged_challenge = std::move(challenge);
+	staged_proof = std::move(proof);
+	staged_peer = std::move(peer);
+	staged_tls = tls;
+	staged_ports.store(static_cast<std::uint32_t>(http_port) | (static_cast<std::uint32_t>(https_port) << 16));
+	return {};
+}
+
 int run(const config::Config &config, const Router &router, std::function<void()> on_ready, std::function<void()> on_stop)
 {
 	lws_set_log_level(LLL_ERR | LLL_WARN, nullptr);
@@ -1102,21 +1239,7 @@ int run(const config::Config &config, const Router &router, std::function<void()
 	const char *iface = config.host.empty() ? nullptr : config.host.c_str();
 
 	if (https) {
-		lws_context_creation_info v{};
-		v.vhost_name = "https";
-		v.port = config.port.https;
-		v.iface = iface;
-		v.protocols = protocols;
-		v.user = &serve;
-		v.options = LWS_SERVER_OPTION_DO_SSL_GLOBAL_INIT | LWS_SERVER_OPTION_DISABLE_OS_CA_CERTS;
-		v.ssl_cert_filepath = cert.crt.c_str();
-		v.ssl_private_key_filepath = cert.key.c_str();
-		v.alpn = "h2,http/1.1";
-		v.tls1_3_plus_cipher_list = "TLS_CHACHA20_POLY1305_SHA256:TLS_AES_128_GCM_SHA256:TLS_AES_256_GCM_SHA384";
-		v.ssl_options_set = SSL_OP_CIPHER_SERVER_PREFERENCE;
-		v.timeout_secs = 15;  // ReadHeaderTimeout
-		v.max_http_body_size = max_request_body;
-		serving_vhost = lws_create_vhost(context, &v);
+		serving_vhost = listen_web("https", config.port.https, iface, serve, true);
 		if (!serving_vhost) {
 			log::error("cannot listen on HTTPS port {}", config.port.https);
 			lws_context_destroy(context);
@@ -1124,15 +1247,7 @@ int run(const config::Config &config, const Router &router, std::function<void()
 		}
 		log::info("HTTPS listening on port {}", config.port.https);
 	}
-	lws_context_creation_info h{};
-	h.vhost_name = "http";
-	h.port = config.port.http;
-	h.iface = iface;
-	h.protocols = protocols;
-	h.user = https ? &redirect : &serve;
-	h.timeout_secs = 15;
-	h.max_http_body_size = max_request_body;
-	lws_vhost *http_vhost = lws_create_vhost(context, &h);
+	lws_vhost *http_vhost = listen_web("http", config.port.http, iface, https ? redirect : serve, false);
 	if (!https) serving_vhost = http_vhost;
 	if (!http_vhost) {
 		log::error("cannot listen on HTTP port {}", config.port.http);
@@ -1143,10 +1258,7 @@ int run(const config::Config &config, const Router &router, std::function<void()
 	// main.go (NeedsDedicatedLoopbackListener): a server bound to one address also serves the plain-HTTP port on
 	// 127.0.0.1, where the agent calls its loopback MCP.
 	if (needs_loopback_listener(config.host)) {
-		lws_context_creation_info l = h;
-		l.vhost_name = "loopback";
-		l.iface = "127.0.0.1";
-		if (!lws_create_vhost(context, &l)) {
+		if (!listen_web("loopback", config.port.http, "127.0.0.1", https ? redirect : serve, false)) {
 			log::error("cannot listen on HTTP port {} of 127.0.0.1", config.port.http);
 			lws_context_destroy(context);
 			return 1;

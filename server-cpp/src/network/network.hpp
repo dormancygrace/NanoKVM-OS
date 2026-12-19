@@ -22,7 +22,9 @@ bool wifi_hardware_present();
 bool initialize_ipv6();          // logs its own failure
 bool ensure_dhcp_integration();  // logs its own failure
 void publish_discovery();
-void restore_pending_trial();
+// Returns true when a firewall rollback owns startup loading of its table.
+bool restore_pending_trial();
+void start_firewall();
 void start_gateway_check();
 
 // A Wake-on-LAN packet for the MCP tools (network.Wake): 0 on success, else the API code with message.

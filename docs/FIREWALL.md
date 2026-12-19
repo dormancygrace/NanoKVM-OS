@@ -1,0 +1,39 @@
+# IP Firewall
+
+Open **Settings → Network → General → IP Firewall → Filter Rules**. The firewall
+starts disabled. Enabling it installs a dual-stack nftables filter with
+default actions of **drop** for `input` and `forward`, and **accept** for
+`output`.
+
+| Chain | Traffic | Interface field |
+| --- | --- | --- |
+| `input` | To a service on the NanoKVM, including its Web UI and SSH | In. Interface |
+| `forward` | Routed through the NanoKVM, such as USB Internet sharing | In. Interface |
+| `output` | Originating from the NanoKVM | Out. Interface |
+
+Rules are evaluated in order within their chain. The first matching enabled
+rule decides whether to `accept` or `drop` the packet. Use a source or
+destination IPv4 or IPv6 address or CIDR, an interface name, and optionally
+`tcp` or `udp` with a destination port. An empty match field accepts any
+value in that field. The built-in rules before the user list permit loopback,
+DHCP, IPv6 neighbor discovery and essential ICMP errors. They drop invalid
+connection states and allow related packets and tracked replies. Original
+direction packets, including packets on existing inbound connections, still
+go through the user rules.
+
+Start with an `input` accept rule for your management address or subnet. To
+limit it to one service, specify its destination port. For example, HTTPS
+often uses `tcp` port `443` and SSH often uses `tcp` port `22`. Port-based
+rules for the Web UI may require additional rules for media, discovery and VPN
+traffic. The client address shown is the TCP peer seen by the NanoKVM. When
+using a reverse proxy, it is the proxy's address.
+
+**Apply** checks the candidate using nftables, then starts a two-minute network
+trial. Your browser probes the device after the new rules are active and
+confirms the change automatically on success. The probe must pass the filter
+even if the browser reuses its connection. Failure to confirm or a restart
+before confirmation restores the previous filter. If a confirmed filter later
+blocks access, use the [boot partition bypass](SETTINGS-RECOVERY.md#recover-access-when-a-firewall-rule-blocks-management).
+
+NanoKVM replaces only `table inet nkos_fw` in one transaction. Other nftables
+tables can still enforce their own policy.

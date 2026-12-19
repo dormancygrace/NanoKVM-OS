@@ -55,6 +55,8 @@ struct Trial {
 	bool applied = false;   // the service restarted with the change
 	bool reverting = false;
 	std::function<void()> release;
+	std::function<Error()> apply;
+	std::mutex apply_mu;
 	// The revert timer; cancelled when the trial ends otherwise.
 	std::mutex timer_mu;
 	std::condition_variable timer_cv;
@@ -93,6 +95,7 @@ Error trial_idle()
 
 Error restart_service(const std::string &service)
 {
+	if (service == "firewall") return reload_firewall();
 	if (service == "ethernet") return restart_ethernet();
 	if (service == "wifi-ap") return restart_wifi_ap();
 	// The country restored: iw sets it, and Wi-Fi restarts with it.
@@ -117,6 +120,7 @@ Error restore_record(const TrialRecord &record, const std::string &reason, bool 
 
 void finish_revert(TrialPtr t, std::string reason, bool restart)
 {
+	std::lock_guard applying(t->apply_mu);
 	if (auto err = restore_record(t->record, reason, restart)) {
 		log::error("failed to restore the previous network settings, trying again in 30s: {}", err.text);
 		std::lock_guard lock(trial_mu);
@@ -224,6 +228,7 @@ std::optional<TrialRecord> parse_trial_record(const std::string &data, std::stri
 
 bool trial_path_allowed(const std::string &path)
 {
+	if (path == paths.firewall_file) return true;
 	for (const auto &files : {ethernet_trial_files(), wifi_ap_trial_files()})
 		if (std::find(files.begin(), files.end(), path) != files.end()) return true;
 	return false;
@@ -267,7 +272,8 @@ Error without_trial(const std::function<Error()> &write)
 
 bool trial_blocking_error(const Error &err) { return err.code == code_pending || err.code == code_undoing; }
 
-TrialPtr begin_trial(const std::string &service, const std::vector<std::string> &files, Error &err)
+TrialPtr begin_trial(const std::string &service, const std::vector<std::string> &files, Error &err,
+                     std::function<Error()> apply)
 {
 	std::lock_guard lock(trial_mu);
 	if ((err = trial_idle())) return nullptr;
@@ -280,6 +286,7 @@ TrialPtr begin_trial(const std::string &service, const std::vector<std::string> 
 	t->id = random_hex(8);
 	t->token = random_hex(16);
 	t->record = TrialRecord{snapshot, false, service};
+	t->apply = std::move(apply);
 	t->release = trial_work_begin();
 	Error e = write_file_atomic(paths.trial_file, trial_record_json(t->record));
 	if (!e) e = sync_files();
@@ -314,7 +321,7 @@ void trial_restarted(const TrialPtr &t, const Error &err)
 		return;
 	}
 	std::lock_guard lock(trial_mu);
-	t->applied = true;
+	if (active == t && !t->reverting) t->applied = true;
 }
 
 void trial_abandon(const TrialPtr &t) { revert_trial(t, "the change could not be saved", false); }
@@ -326,18 +333,52 @@ std::string trial_info_json(const TrialPtr &t, const std::vector<std::string> &h
 	       ",\"hosts\":" + json_strings(hosts, true) + "}";
 }
 
+namespace {
+
+bool matches_token(const TrialPtr &t, const std::string &token)
+{
+	if (!t || token.size() != t->token.size()) return false;
+	unsigned char diff = 0;
+	for (std::size_t i = 0; i < token.size(); i++) diff |= static_cast<unsigned char>(token[i] ^ t->token[i]);
+	return diff == 0;
+}
+
+} // namespace
+
+Error apply_firewall_trial(const std::string &token)
+{
+	TrialPtr t;
+	{
+		std::lock_guard lock(trial_mu);
+		t = active;
+		if (!matches_token(t, token) || t->record.service != "firewall" || !t->started || t->reverting)
+			return make_error("No firewall trial is waiting for this request.");
+	}
+
+	Error err;
+	{
+		// Timeout can claim rollback while nft runs. Finish the load before
+		// restoring files and rules, and never start a load after rollback.
+		std::lock_guard applying(t->apply_mu);
+		std::function<Error()> apply;
+		{
+			std::lock_guard lock(trial_mu);
+			if (active != t || t->reverting) return make_error("The firewall trial has expired.");
+			apply = std::move(t->apply);
+		}
+		if (!apply) return {};
+		err = apply();
+	}
+	trial_restarted(t, err);
+	return err;
+}
+
 Error confirm_trial(const std::string &token, bool &no_trial)
 {
 	no_trial = false;
 	std::lock_guard lock(trial_mu);
 	TrialPtr t = active;
-	bool match = t && token.size() == t->token.size();
-	if (match) {
-		unsigned char diff = 0;
-		for (std::size_t i = 0; i < token.size(); i++) diff |= static_cast<unsigned char>(token[i] ^ t->token[i]);
-		match = diff == 0;
-	}
-	if (!t || !t->started || !t->applied || t->reverting || !match) {
+	if (!t || !t->started || !t->applied || t->reverting || !matches_token(t, token)) {
 		no_trial = true;
 		return make_error("no network change is waiting for this confirmation");
 	}
@@ -359,11 +400,11 @@ Error confirm_trial(const std::string &token, bool &no_trial)
 	return {};
 }
 
-void restore_pending_trial()
+bool restore_pending_trial()
 {
 	Error read_err;
 	auto data = read_file(paths.trial_file, &read_err);
-	if (read_err.not_exist()) return;
+	if (read_err.not_exist()) return false;
 	std::string why;
 	std::optional<TrialRecord> record;
 	if (data) record = parse_trial_record(*data, why);
@@ -374,7 +415,7 @@ void restore_pending_trial()
 		           paths.trial_file);
 		(void)rename(paths.trial_file, paths.trial_file + ".bad");
 		(void)sync_files();
-		return;
+		return false;
 	}
 	auto t = std::make_shared<Trial>();
 	t->record = *record;
@@ -384,7 +425,12 @@ void restore_pending_trial()
 		std::lock_guard lock(trial_mu);
 		active = t;
 	}
+	if (t->record.service == "firewall") {
+		finish_revert(t, "the device restarted before it was confirmed", true);
+		return true;
+	}
 	std::thread([t] { finish_revert(t, "the device restarted before it was confirmed", true); }).detach();
+	return false;
 }
 
 std::pair<std::string, bool> probe_trial()

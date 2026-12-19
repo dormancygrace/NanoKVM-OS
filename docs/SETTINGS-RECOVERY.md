@@ -48,6 +48,18 @@ series. Review the exact file paths, skipped settings and package inventory
 before confirming. Binaries are not restored or installed automatically: install
 missing packages from Software. Sessions are invalidated on restore/reset.
 
+## Recover access when a firewall rule blocks management
+
+Power off the NanoKVM and put its SD card in a computer. Create an empty file
+named `firewall.disable` at the root of the boot partition, then reinsert the
+card and power on. NanoKVM bypasses its IP Firewall while `/boot/firewall.disable`
+exists. This leaves any separately managed nftables tables in place.
+
+To reset the saved filter while the bypass is active, remove
+`/etc/kvm/firewall.json` over SSH or UART. Remove `/boot/firewall.disable`
+once access is restored. If the saved filter is still present, it will take
+effect again on the next service start or boot. See [IP Firewall](FIREWALL.md).
+
 ## Factory reset settings
 
 Reset returns the managed settings to the installed version’s defaults. It does

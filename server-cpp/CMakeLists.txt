@@ -344,6 +344,7 @@ add_executable(NanoKVM-Server
   src/network/util.cpp
   src/network/wifi.cpp
   src/network/wifi_ap.cpp
+  src/network/firewall.cpp
   src/network/trial.cpp
   src/network/ethernet.cpp
   src/network/dns.cpp

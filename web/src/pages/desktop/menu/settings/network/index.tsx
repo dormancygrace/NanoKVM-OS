@@ -4,6 +4,7 @@ import { Bluetooth } from './bluetooth.tsx';
 import { DNS } from './dns.tsx';
 import { EthernetGatewayCheck } from './ethernet-gateway-check.tsx';
 import { Ethernet } from './ethernet.tsx';
+import { Firewall } from './firewall.tsx';
 import { Gateway } from './gateway.tsx';
 import { NetworkInformation } from './information.tsx';
 import { Mdns } from './mdns';
@@ -17,6 +18,7 @@ export const Network = () => (
     </SettingsSection>
     <Gateway />
     <DNS />
+    <Firewall />
     <SettingsSection>
       <Mdns />
     </SettingsSection>

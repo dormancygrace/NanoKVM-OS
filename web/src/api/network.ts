@@ -421,3 +421,33 @@ export function scanWifi(band: WifiBand | 'all' = 'all') {
 export function configureWifi(profile: WifiProfile) {
   return http.post('/api/network/wifi/configure', profile, { sensitive: true });
 }
+
+export type FilterRule = {
+  chain: 'input' | 'forward' | 'output';
+  action: 'accept' | 'drop';
+  protocol: 'any' | 'tcp' | 'udp';
+  source: string;
+  destination: string;
+  interface: string;
+  port: number;
+  enabled: boolean;
+};
+
+export type FirewallConfig = { enabled: boolean; rules: FilterRule[] };
+
+export function getFirewall() {
+  return http.get<{ config: FirewallConfig; peer: string; recovery: boolean }>(
+    '/api/network/firewall'
+  );
+}
+
+export function stageFirewall(config: FirewallConfig) {
+  return http.post<{ trial: NetworkTrial }>('/api/network/firewall', config);
+}
+
+export function activateFirewall(token: string) {
+  return http.post('/api/network/firewall/apply', token, {
+    headers: { 'Content-Type': 'text/plain' },
+    sensitive: true
+  });
+}

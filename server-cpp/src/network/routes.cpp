@@ -1136,6 +1136,7 @@ http::Handler handler(void (*op)(const Call &, http::Response &))
 void add_routes(http::Router &router)
 {
 	auth::Guard admin{{"admin"}};
+	add_firewall_routes(router);
 	// Without a login: the Wi-Fi setup in AP mode, and a network change on trial found and kept from a page on any
 	// address, which may have no session there yet.
 	router.add("POST", "/api/network/wifi", connect_wifi_no_auth);

@@ -248,6 +248,14 @@ in and kept private:
   report no picture. So an input wider than 2560, which the server does not
   take as MJPEG, has no picture on the Pro.
 
+The USB audio helper (`/kvmapp/system/bin/usb-audio-capture`, the
+computer's speaker and microphone through the gadget's UAC1 function) is the
+SG2002's. The SG2002 encodes Opus on its small core; here the helper is built
+with `NANOKVM_OPUS_CPU` against the pinned libopus and its NEON code, with the
+same settings (192 kbit/s, complexity 3, constrained VBR): it takes about 4 %
+of one core. Kernel patch 0115 (shared with the SG2002) makes the UAC1
+function name and terminal names writable with the gadget script's `printf`.
+
 The C906 string functions of the server (`server-cpp/src/common/string_c906.S`)
 are built for riscv64 only; on the Pro the server uses musl's.
 

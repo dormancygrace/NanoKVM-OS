@@ -89,6 +89,7 @@ cp -r "$modules/lib/." "$r/lib/"
 # web UI.
 install -D -m 0755 "$server/server-out/NanoKVM-Server" "$r/kvmapp/server/NanoKVM-Server"
 install -D -m 0755 "$server/native/libkvm.so" "$r/kvmapp/server/dl_lib/libkvm.so"
+install -D -m 0755 "$server/native/usb-audio-capture" "$r/kvmapp/system/bin/usb-audio-capture"
 cp -r "$server/images/web" "$r/kvmapp/server/web"
 # The USB gadget script of the SG2002 system, where the server runs it; the
 # USB settings live in /etc/kvm/usb.

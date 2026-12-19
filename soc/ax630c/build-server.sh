@@ -7,7 +7,8 @@
 # platform/build.sh into OUT/downloads. The libraries the server links
 # against (OpenSSL, zlib, libcurl, libc++) are Alpine 3.25's for aarch64,
 # installed in OUT/sysroot with apk.static, and the image installs the same
-# packages. libkvm is rootfs/kvm_pro.c, with Alpine's libjpeg-turbo.
+# packages. libkvm is rootfs/kvm_pro.c, with Alpine's libjpeg-turbo. The USB
+# audio helper is the SG2002's, with the pinned libopus on the CPU.
 # Needs clang, lld and the llvm tools of LLVM 23, cmake, ninja, apk.static
 # and the platform/build.sh prerequisites.
 set -euo pipefail
@@ -35,7 +36,7 @@ img=$out/images  # used by web() from component-functions
 export img
 lock_files
 fetch cups libwebsockets glaze rapidyaml libjpeg-turbo libspng live555 curl transmission \
-    libdatachannel libjuice libsrtp usrsctp plog alpine-aarch64 node pnpm
+    libdatachannel libjuice libsrtp usrsctp plog alpine-aarch64 node pnpm tinyalsa opus
 prepare_server
 # The web UI, as for the SG2002: OUT/images/web.
 web
@@ -92,6 +93,29 @@ ln -sf "$sys/usr/include/zlib.h" "$sys/usr/include/zconf.h" "$sys/usr/lib/libz.s
 "$sdk/cc" -O2 -Wall -Wextra -Werror -fPIC -shared -Wl,-soname,libkvm.so -Wl,-z,defs -Wl,--exclude-libs,ALL \
     -I"$repo/soc/sg2002/support/additional/kvm/include" -o "$out/native/libkvm.so" "$here/rootfs/kvm_pro.c" \
     "$sys/usr/lib/libjpeg.a"
+
+# The USB audio helper (/kvmapp/system/bin/usb-audio-capture): the SG2002
+# encodes Opus on its small core, the AX630C has none, so the helper is built
+# with NANOKVM_OPUS_CPU against libopus with its NEON code.
+read -r _ url _ < <(grep -E '^opus[[:space:]]' "$repo/platform/sources.lock")
+opus=$out/opus
+rm -rf "$opus"
+mkdir -p "$opus/src"
+tar -xzf "$dl/${url##*/}" -C "$opus/src" --strip-components=1
+cmake -S "$opus/src" -B "$opus/build" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$sdk/toolchain.cmake" \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$opus/install" -DBUILD_SHARED_LIBS=OFF \
+    -DOPUS_BUILD_PROGRAMS=OFF -DOPUS_BUILD_TESTING=OFF -DOPUS_INSTALL_PKG_CONFIG_MODULE=OFF \
+    -DOPUS_INSTALL_CMAKE_CONFIG_MODULE=OFF >/dev/null
+cmake --build "$opus/build" >/dev/null
+cmake --install "$opus/build" >/dev/null
+tiny=$out/tinyalsa
+rm -rf "$tiny" "$tiny.git"
+unpack_git tinyalsa . "$tiny"
+"$sdk/cc" -O2 -Wall -Wextra -Werror -static -DNANOKVM_OPUS_CPU -I"$tiny/include" -I"$tiny/src" \
+    -I"$opus/install/include/opus" "$repo/soc/sg2002/support/usb-audio-capture/capture.c" \
+    "$tiny/src/"{pcm,pcm_hw,limits,snd_card_plugin}.c "$opus/install/lib/libopus.a" -lm \
+    -o "$out/native/usb-audio-capture"
+llvm-strip "$out/native/usb-audio-capture"
 
 NANOKVM_LLVM_SDK=$sdk CROSS=llvm- CFLAGS=-O2 PGO=none LTO=none \
     OPENSSL=$out/openssl ZLIB=$out/zlib NATIVE=$out/native CMAKE=$(command -v cmake) JOBS=$(nproc) \

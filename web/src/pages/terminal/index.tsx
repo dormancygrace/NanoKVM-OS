@@ -180,7 +180,11 @@ const TerminalPage = ({ alone, kind }: { alone: boolean; kind?: string }) => {
         )}
         {renderer && (
           <span className="text-fg-muted text-xs" title={renderer.reason}>
-            {renderer.backend === 'webgl' ? 'WebGL2' : 'DOM'}
+            {renderer.backend === 'webgpu'
+              ? 'WebGPU'
+              : renderer.backend === 'webgl'
+                ? 'WebGL2'
+                : 'DOM'}
             {renderer.reason && ' ⚠'}
           </span>
         )}

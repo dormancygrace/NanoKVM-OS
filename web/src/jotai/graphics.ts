@@ -28,12 +28,12 @@ export const accelerationAtom = atom(
   (get) => get(acceleration) !== 'off',
   (_, set, on: boolean) => set(acceleration, on ? 'on' : 'off')
 );
-export type TerminalBackend = 'auto' | 'webgl' | 'dom';
+export type TerminalBackend = 'auto' | 'webgpu' | 'webgl' | 'dom';
 const terminal = browserPreference('nano-kvm-terminal-renderer');
 export const terminalPreferenceAtom = atom(
   (get) => {
     const name = get(terminal);
-    return name === 'webgl' || name === 'dom' ? name : 'auto';
+    return name === 'webgpu' || name === 'webgl' || name === 'dom' ? name : 'auto';
   },
   (_, set, name: TerminalBackend) => set(terminal, name)
 );

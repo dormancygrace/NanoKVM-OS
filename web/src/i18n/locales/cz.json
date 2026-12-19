@@ -758,6 +758,7 @@
       "graphics": "Grafika",
       "acceleration": "Hardwarová akcelerace",
       "accelerationHint": "Povolit WebGPU a WebGL2 pro video a terminály. Vypnutím se zachová volba vykreslovacího modulu.",
+      "experimentalGpu": "WebGPU (experimentální)",
       "terminalHint": "Aktivní vykreslovací modul se zobrazuje na panelu každého terminálu.",
       "apis": "Grafická API prohlížeče",
       "available": "Dostupné",

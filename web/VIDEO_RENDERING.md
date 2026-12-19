@@ -23,19 +23,19 @@ Classic MJPEG -------------------------> image
 ```
 
 On the original path the browser scales a full-size canvas or native element.
-The standard automatic setting keeps this path. For Direct, a session that
+With acceleration off, Standard keeps this path. For Direct, a session that
 started with processing can also hand off an ImageBitmap after a switch back
-to standard. The transferred DOM canvas never changes context type. The worker
+to Canvas. The transferred DOM canvas never changes context type. The worker
 ships inline with the Direct player to survive a device restart. Other players
 load the optional renderer chunk only for processing. Each player owns its
 surfaces, timers, textures and pipeline state.
 
-| Source                 | Standard Auto | High quality or explicit GPU                    | Capture and recovery                                   |
-| ---------------------- | ------------- | ----------------------------------------------- | ------------------------------------------------------ |
-| Direct H.264 and H.265 | Full-size 2D  | Worker external texture or WebGL2 video upload  | Encoded packets, last source frame or idle snapshot    |
-| WebRTC H.264 and H.265 | Native video  | Per-frame video import and separate overlay     | Original video or received tracks                      |
-| Tiled MJPEG            | Full-size 2D  | Persistent texture with dirty rectangle uploads | Full-size reconstruction canvas and its capture stream |
-| Classic MJPEG          | Native image  | Browser scaling                                 | Original image                                         |
+| Source                 | Source path  | Automatic or explicit GPU                       | Capture and recovery                                   |
+| ---------------------- | ------------ | ----------------------------------------------- | ------------------------------------------------------ |
+| Direct H.264 and H.265 | Full-size 2D | Worker external texture or WebGL2 video upload  | Encoded packets, last source frame or idle snapshot    |
+| WebRTC H.264 and H.265 | Native video | Per-frame video import and separate overlay     | Original video or received tracks                      |
+| Tiled MJPEG            | Full-size 2D | Persistent texture with dirty rectangle uploads | Full-size reconstruction canvas and its capture stream |
+| Classic MJPEG          | Native image | Browser scaling                                 | Original image                                         |
 
 A submit borrows its source synchronously. Direct closes the decoded frame and
 any HEVC visible-rectangle wrapper in the existing finally block. Only processed
@@ -64,7 +64,7 @@ radius is capped at 32 source pixels per axis. CSS transforms and device pixel
 ratio determine the target, capped at source size. Overlays share the same
 viewport transform and never intercept input.
 
-Auto with high quality tries WebGPU, hardware WebGL2, then Canvas 2D. Video
+Auto tries WebGPU, hardware WebGL2, then Canvas 2D at both quality levels. Video
 can always return to native playback. An explicit preference starts at its
 chosen backend. Native applies to WebRTC and classic MJPEG. On plain HTTP,
 WebGPU may be unavailable and Direct still requires WebCodecs. A failed
@@ -107,3 +107,17 @@ occluded native video as dropped even when its frames are being sampled by
 a visible canvas. Processed output therefore reports `submittedFps` and
 leaves native playback counters unset. A renderer switch starts a fresh
 measurement interval. RTP drops and decoded frames still come from the peer.
+
+## Terminal graphics
+
+In Settings → Interface → Graphics, Auto tries WebGPU, WebGL2, then DOM
+for both shell and serial sessions. The acceleration switch disables both GPU
+paths without deleting browser preferences. Each terminal reports its own
+active renderer. A renderer switch leaves the session and scrollback intact.
+
+The WebGPU addon uses the xterm.js 6 renderer service and theme palette.
+Recheck the private bridge when upgrading xterm.js. The GPU draws a grid of
+glyphs for plain ASCII, Latin-1 and Cyrillic with indexed or RGB colors. The
+DOM renderer handles cursor rows, selection, complex characters and styled
+rows. Startup is bounded to four seconds and device loss falls back to
+the WebGL addon. Explicit WebGL2 starts there, and DOM skips GPU setup.

@@ -92,6 +92,14 @@ ln -sf "$sys/usr/include/zlib.h" "$sys/usr/include/zconf.h" "$sys/usr/lib/libz.s
 "$sdk/cc" -O2 -Wall -Wextra -Werror -fPIC -shared -Wl,-soname,libkvm.so -Wl,-z,defs -Wl,--exclude-libs,ALL \
     -I"$repo/soc/sg2002/support/additional/kvm/include" -o "$out/native/libkvm.so" "$here/rootfs/kvm_pro.c" "$here/rootfs/hantro.c"
 
+# The native C runtime submits compiled models directly to /dev/npu.
+. "$here/npu-source.sh"
+"$sdk/cc" -O3 -Wall -Wextra -Werror -fPIC -shared -Wl,-soname,libaxnpu.so -Wl,-z,defs \
+    "$out/npu/c_src/axnpu.c" -o "$out/native/libaxnpu.so"
+"$sdk/cc" -O2 -Wall -Wextra -Werror -I"$out/npu/c_src" "$out/npu/tools/axrun.c" \
+    -L"$out/native" -laxnpu -o "$out/native/axrun"
+llvm-strip "$out/native/libaxnpu.so" "$out/native/axrun"
+
 # The USB audio helper (/kvmapp/system/bin/usb-audio-capture): the SG2002
 # encodes Opus on its small core, the AX630C has none, so the helper is built
 # with NANOKVM_OPUS_CPU against libopus with its NEON code.

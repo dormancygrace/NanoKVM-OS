@@ -10,6 +10,8 @@ esac
 "$K/bin/clang" --version | grep 'clang version 23.1.7'
 "$K/bin/ld.lld" --version | grep 'LLD 23.1.7'
 mkdir -p "$B"/{tmp,boardbuild}
+# Keep the exact host compiler fingerprint with the build, outside the device packages.
+sha256sum "$K/bin/clang" | tee "$B/compiler.sha256"
 ln -s "$dl" "$B/boardbuild/downloads"
 touch "$B/boardbuild/.llvm-build"
 steps=(inputs prepare headers bootstrap libc runtimes compat busybox f2fs linux

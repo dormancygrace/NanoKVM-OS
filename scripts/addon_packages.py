@@ -79,13 +79,23 @@ def addon(filename):
     return match[1] if match and filename.endswith('.apk') else None
 
 
-def manifest(data):
+ARCHES = ('riscv64', 'aarch64')
+
+
+def architecture(value):
+    if value not in ARCHES:
+        raise ValueError(f'Unsupported APK architecture: {value!r}')
+    return value
+
+
+def manifest(data, arch='riscv64'):
+    architecture(arch)
     packages = json.loads(data)['packages']
     for name, item in packages.items():
         if not re.fullmatch(r'[a-z0-9][a-z0-9+_.-]*[.]apk', name):
             raise ValueError(f'Invalid add-on filename: {name}')
         if not (item['url'].startswith(SOURCES) or re.fullmatch(
-                r'https://dormancygrace[.]github[.]io/NanoKVM-OS/(?:package-store/objects/[a-f0-9]{64}|addons/v[0-9.]+/riscv64)/'
+                r'https://dormancygrace[.]github[.]io/NanoKVM-OS/(?:package-store/objects/[a-f0-9]{64}|addons/v[0-9.]+/' + arch + r')/'
                 + re.escape(name), item['url'])):
             raise ValueError(f'Invalid add-on source: {name}')
         if not re.fullmatch(r'[a-f0-9]{64}', item['sha256']):
@@ -114,7 +124,7 @@ INFO_FIELDS = {'name', 'version', 'hashes', 'description', 'arch', 'license', 'o
 SCRIPTS = {'pre-install', 'post-install', 'pre-upgrade', 'post-upgrade', 'pre-deinstall', 'post-deinstall'}
 
 
-def metadata(dump, filename):
+def metadata(dump, filename, arch='riscv64'):
     """The info fields of the add-on APK filename, from its `apk adbdump`,
     after checking that its name, version and arch are those of its file name
     and that it declares nothing else (see SECTIONS)."""
@@ -163,14 +173,14 @@ def metadata(dump, filename):
         elif section is None:
             refuse(f'an unexpected line: {line.strip()}')
     fields = {key: info[key] for key in ('name', 'version', 'arch') if key in info}
-    if fields != {'name': match[1], 'version': match[2] + '-r' + match[3], 'arch': 'riscv64'}:
+    if fields != {'name': match[1], 'version': match[2] + '-r' + match[3], 'arch': architecture(arch)}:
         raise ValueError(f'Add-on metadata mismatch: {filename}: {fields}')
     return info
 
 
-def verify_repository(output, apk='apk', keys=None, mirrored=None):
+def verify_repository(output, apk='apk', keys=None, mirrored=None, arch='riscv64'):
     """Verify signatures except for explicitly pinned, byte-verified add-ons."""
-    entries = manifest((output / 'addons.json').read_bytes())
+    entries = manifest((output / 'addons.json').read_bytes(), arch)
     for name, item in entries.items():
         checked(name, item, lambda url: (output / name).read_bytes())
     for package in sorted(output.glob('*.apk')):

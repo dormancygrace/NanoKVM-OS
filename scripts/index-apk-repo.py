@@ -100,7 +100,8 @@ def alpine_i2c(repo):
         path.write_bytes(data)
 
 
-def build_index(repo, keys, apk='apk', addons_only=False):
+def build_index(repo, keys, apk='apk', addons_only=False, arch='riscv64'):
+    addon_packages.architecture(arch)
     repo, keys = Path(repo).resolve(), Path(keys).resolve()
     def run(*args):
         return subprocess.check_output([apk, '--keys-dir', str(keys), *args], text=True)
@@ -118,23 +119,25 @@ def build_index(repo, keys, apk='apk', addons_only=False):
         # serves a release with the old package name. Seeding it on legacy
         # heads also makes the first transition independent of CDN retention.
         records = assembler.index_records(index)
+        if any(r.get('A', arch) not in (arch, 'noarch') for r in records):
+            raise ValueError(f'Wrong package architecture in {repo}')
         core = {f"{record['P']}-{record['V']}.apk" for record in records}
         manifest = repo / 'packages.json'
         branch = json.loads(manifest.read_text()).get('alpine_branch', '3.24') if manifest.is_file() else '3.24'
         needs_i2c = branch == '3.24' and any(p['P'] in ('nanokvm-release', 'nanokvm-i2c-tools')
                         and 'i2c-tools' in p.get('D', '').split() for p in records)
         # Alpine 3.25 images use community directly. Its APK has different bytes.
-        if branch == '3.24' and (needs_i2c or any(repo.glob('nanokvm-i2c-tools-*.apk'))):
+        if arch == 'riscv64' and branch == '3.24' and (needs_i2c or any(repo.glob('nanokvm-i2c-tools-*.apk'))):
             alpine_i2c(repo)
             mirrored[I2C_APK] = ALPINE_KEYS
-    addon_packages.verify_repository(repo, apk, keys, mirrored)
-    addons = addon_packages.manifest((repo / 'addons.json').read_bytes())
+    addon_packages.verify_repository(repo, apk, keys, mirrored, arch)
+    addons = addon_packages.manifest((repo / 'addons.json').read_bytes(), arch)
     newest = {}
     for filename in addons:
         match = assembler.ADDON_TAG.fullmatch(filename.removesuffix('.apk'))
         if not match:
             raise ValueError(f'Unsupported add-on package: {filename}')
-        info = addon_packages.metadata(run('--allow-untrusted', 'adbdump', str(repo / filename)), filename)
+        info = addon_packages.metadata(run('--allow-untrusted', 'adbdump', str(repo / filename)), filename, arch)
         if addons_only:
             newest[filename] = (None, filename)
             continue
@@ -154,6 +157,9 @@ def build_index(repo, keys, apk='apk', addons_only=False):
     # A missing/injected package must not silently enter the resulting index.
     dump = run('--allow-untrusted', 'adbdump', str(pending))
     actual = re.findall(r'^  - name: (.+)\n    version: (.+)$', dump, re.M)
+    arches = re.findall(r'^    arch: (.+)$', dump, re.M)
+    if len(arches) != len(actual) or any(value not in (arch, 'noarch') for value in arches):
+        raise ValueError(f'Generated index contains a missing or mismatched architecture: {repo}')
     if sorted(n + '-' + v + '.apk' for n, v in actual) != selected:
         raise ValueError('Generated index differs from selected package inventory')
     return selected
@@ -166,7 +172,7 @@ def main():
     parser.add_argument('--apk', default='apk')
     parser.add_argument('--addons', action='store_true', help='the add-on repository: no OS packages')
     args = parser.parse_args()
-    print(json.dumps(build_index(args.repo, args.keys, args.apk, args.addons)))
+    print(json.dumps(build_index(args.repo, args.keys, args.apk, args.addons, args.repo.name)))
 
 
 if __name__ == '__main__':

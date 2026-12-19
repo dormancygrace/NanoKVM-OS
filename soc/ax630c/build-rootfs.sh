@@ -159,6 +159,16 @@ for s in S34mssclamp S38memory S49persistent-cron; do
     ln -s "/usr/libexec/nanokvm/legacy/$s" "$r/etc/init.d/$s"
 done
 install -m 0755 "$repo/firmware/alpine/compat/nanokvm-run-task" "$r/usr/libexec/nanokvm/run-task"
+# The release files the SG2002's nanokvm-release package carries (as
+# platform/package-steps.sh writes them): the server shows the version and
+# reports it over Redfish and IPMI.
+version=${NANOKVM_VERSION:-$(sed -n 's/^NANOKVM_VERSION=//p' "$repo/firmware/alpine/release.env")}
+commit=$(git -C "$repo" rev-parse HEAD 2>/dev/null || echo unknown)
+[ -z "$(git -C "$repo" status --porcelain 2>/dev/null)" ] || commit=$commit-dirty
+printf 'NAME="NanoKVM OS"\nVERSION="%s"\nALPINE_VERSION="3.25"\nBUILD_PROFILE="stock"\nSOURCE_COMMIT="%s"\n' \
+    "$version" "$commit" > "$r/etc/nanokvm-release"
+printf 'stock\n' > "$r/etc/nanokvm-build-profile"
+printf '%s\n' "${version#v}" > "$r/kvmapp/version"
 # IPv6: S02ipv6 applies the saved setting when S30eth and S30wifi bring an
 # interface up, and runs the DHCPv6 client through dhcpv6. The image runs no
 # udev, so the SG2002's udev rule for interfaces added later has nothing to

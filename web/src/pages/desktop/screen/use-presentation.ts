@@ -5,7 +5,7 @@ import { videoScaleAtom } from '@/jotai/screen';
 
 import { measureDisplaySize, observeDisplaySize } from './display-size';
 import { rendererSettingsAtom, rendererStatusAtom } from './presentation-state';
-import { candidates } from './render-policy';
+import { candidates, type Status } from './render-policy';
 import type { Presentation, Tile } from './renderer';
 
 // #screen stays mounted for input, capture and analysis. Only the optional
@@ -14,6 +14,7 @@ export function usePresentation(
   ref: RefObject<HTMLVideoElement | HTMLCanvasElement | null>,
   kind: 'video' | 'tiles'
 ) {
+  const output = useRef<Status & { submitted: number }>({ backend: 'native', submitted: 0 });
   const layer = useRef<HTMLDivElement>(null);
   const submit = useRef<(tiles?: readonly Tile[]) => void>(() => {});
   const settings = useAtomValue(rendererSettingsAtom);
@@ -26,7 +27,11 @@ export function usePresentation(
     if (!source || !host) return;
     const video = source instanceof HTMLVideoElement ? source : null;
     const base = video ? 'native' : 'canvas';
-    report({ backend: base });
+    const publish = (status: Status) => {
+      output.current = { ...status, submitted: 0 };
+      report(status);
+    };
+    publish({ backend: base });
     const preferred = candidates(kind, settings)[0];
     if (preferred === 'native' || (preferred === 'canvas' && !video && !settings.high)) {
       return () => report(null);
@@ -44,6 +49,7 @@ export function usePresentation(
         : { width: source.width, height: source.height };
       if (!size.width || !size.height || (video && video.readyState < 2)) return;
       const surface = presentation.submit(source, size, display, tiles);
+      if (surface) output.current.submitted++;
       if (surface instanceof HTMLCanvasElement && host.firstChild !== surface)
         host.replaceChildren(surface);
     };
@@ -81,7 +87,7 @@ export function usePresentation(
           (surface, status) => {
             generation++;
             stop();
-            report(status);
+            publish(status);
             if (video && surface) {
               if (video.requestVideoFrameCallback) callback = video.requestVideoFrameCallback(tick);
               else animation = requestAnimationFrame(tick);
@@ -95,7 +101,7 @@ export function usePresentation(
         if (!disposed) {
           stop();
           presentation?.dispose();
-          report({ backend: base, reason: String(error) });
+          publish({ backend: base, reason: String(error) });
         }
       });
     submit.current = paint;
@@ -124,5 +130,5 @@ export function usePresentation(
     };
   }, [ref, kind, settings, report]);
   useEffect(() => resize.current(), [scale]);
-  return { layer, submit };
+  return { layer, submit, output };
 }

@@ -64,7 +64,7 @@ export const H264Webrtc = ({
   const [notificationApi, contextHolder] = notification.useNotification();
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const { layer } = usePresentation(videoRef, 'video');
+  const { layer, output } = usePresentation(videoRef, 'video');
   const diagnosticsRef = useRef<HTMLOutputElement | null>(null);
   const diagnostics = new URLSearchParams(window.location.search).get('webrtcStats') === '1';
   const videoOfferSent = useRef(false);
@@ -223,7 +223,12 @@ export const H264Webrtc = ({
       const peer = new RTCPeerConnection({ iceServers });
       video = peer;
       if (diagnostics && diagnosticsRef.current)
-        stopDiagnostics = startWebrtcDiagnostics(peer, diagnosticsRef.current, videoElement);
+        stopDiagnostics = startWebrtcDiagnostics(
+          peer,
+          diagnosticsRef.current,
+          videoElement,
+          () => output.current
+        );
       videoOfferSent.current = false;
       videoIceCandidates.current = [];
 
@@ -564,7 +569,14 @@ export const H264Webrtc = ({
       clearTimeout(connectionTimeoutTimer);
       clearTimeout(signalingConnectTimer);
     };
-  }, [connectionAttempt, notificationApi, diagnostics, onEncoderConflict, setScreenshotSource]);
+  }, [
+    connectionAttempt,
+    notificationApi,
+    diagnostics,
+    onEncoderConflict,
+    setScreenshotSource,
+    output
+  ]);
 
   useEffect(() => {
     return () => {

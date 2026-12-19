@@ -101,3 +101,9 @@ for throughput. Resize during a PNG capture and verify dimensions against the
 source. Record before switching and inspect the resulting file. With tiled
 MJPEG compare both a cursor update and a full picture. Verify that the bottom
 right of the input-region magnifier remains in bounds at fractional scale.
+
+For WebRTC use `?webrtcStats=1#/screen`. Chrome can mark frames on an
+occluded native video as dropped even when its frames are being sampled by
+a visible canvas. Processed output therefore reports `submittedFps` and
+leaves native playback counters unset. A renderer switch starts a fresh
+measurement interval. RTP drops and decoded frames still come from the peer.

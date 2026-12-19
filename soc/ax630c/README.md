@@ -253,7 +253,7 @@ computer's speaker and microphone through the gadget's UAC1 function) is the
 SG2002's. The SG2002 encodes Opus on its small core; here the helper is built
 with `NANOKVM_OPUS_CPU` against the pinned libopus and its NEON code, with the
 same settings (192 kbit/s, complexity 3, constrained VBR): it takes about 4 %
-of one core. Kernel patch 0115 (shared with the SG2002) makes the UAC1
+of one core. Kernel patch 0116 (shared with the SG2002) makes the UAC1
 function name and terminal names writable with the gadget script's `printf`.
 
 The C906 string functions of the server (`server-cpp/src/common/string_c906.S`)

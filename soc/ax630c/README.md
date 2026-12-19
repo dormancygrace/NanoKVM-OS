@@ -333,6 +333,11 @@ Scheduled tasks run as on the SG2002: `/etc/crontabs` links to
 in `/etc/conf.d/nut-upsd`, the AI agent's instructions and the video state
 links in `/kvmapp/kvm`.
 
+The developer archive (`dev-archive`) and the headless-Linux console helper
+(its script and the read-only disk `S03usbdev` attaches with USB serial and
+the virtual drive) are the SG2002 system's too; `build-rootfs.sh` builds the
+helper disk with `scripts/build-serial-console-disk.py`.
+
 The USB printer and the webcam are the SG2002 system's: `build-server.sh`
 builds the IPP helpers (`nkos-ipp`, `nkos-ipp-engine`) with
 `server-cpp/build-ipp.sh` and `nkos-uvc`, and `S03usbdev` runs `usb-ipp` and

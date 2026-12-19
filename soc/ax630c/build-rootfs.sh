@@ -159,6 +159,15 @@ for s in S34mssclamp S38memory S49persistent-cron; do
     ln -s "/usr/libexec/nanokvm/legacy/$s" "$r/etc/init.d/$s"
 done
 install -m 0755 "$repo/firmware/alpine/compat/nanokvm-run-task" "$r/usr/libexec/nanokvm/run-task"
+# Diagnostics > Prepare archive for developers runs dev-archive.
+install -m 0755 "$repo/firmware/alpine/compat/nanokvm-dev-archive" "$r/usr/libexec/nanokvm/dev-archive"
+# The headless-Linux console helper: its script and the read-only FAT disk
+# that S03usbdev attaches with USB serial, built as platform/build.sh does.
+sc=$r/kvmapp/system/share/serial-console
+install -D -m 0755 "$repo/firmware/services/nanokvm-serial-console.sh" "$sc/nanokvm-serial-console.sh"
+python3 "$repo/scripts/build-serial-console-disk.py" \
+    --script "$repo/firmware/services/nanokvm-serial-console.sh" --output "$sc/nanokvm-serial-console.img"
+chmod 0644 "$sc/nanokvm-serial-console.img"
 # The release files the SG2002's nanokvm-release package carries (as
 # platform/package-steps.sh writes them): the server shows the version and
 # reports it over Redfish and IPMI.

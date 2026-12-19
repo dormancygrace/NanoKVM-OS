@@ -243,7 +243,7 @@ in and kept private:
   draws it. The Pro has no camera chain, so the camera's watermark shows
   nowhere.
 - The capture buffers are mapped cacheable (kernel patch 0030), so the rows
-  are read in place. A 2560x1440 frame takes about 78 ms, scaled to
+  are read in place. A 2560x1440 frame takes about 76 ms, scaled to
   1920x1080 about 71 ms: the scaler blends and resamples rows with NEON.
 - The screen pictures for the vision features (`kvmv_read_bgr_planar`,
   `kvmv_read_bgr_scaled`) come from the same scaler, converted to planar BGR
@@ -268,9 +268,9 @@ The C906 string functions of the server (`server-cpp/src/common/string_c906.S`)
 are built for riscv64 only; on the Pro the server uses musl's.
 
 The image carries the server in `/kvmapp/server`, where the SG2002 system has
-it, with `libkvm.so` in `dl_lib` and the web UI in `web`. Two services start
-it, both after `nkos-watchdog`, so neither delays the boot confirmation nor
-rolls the image back when it fails; the server does not need the gadget:
+it, with `libkvm.so` in `dl_lib` and the web UI in `web`. Three services
+start after `nkos-watchdog`. They do not delay boot confirmation or trigger
+a rollback on failure. The server can run without the USB gadget.
 
 - `nkos-usb` runs the USB gadget script of the SG2002 system
   (`kvmapp/system/init.d/S03usbdev`, also `/etc/init.d/S03usbdev`, where the
@@ -504,7 +504,9 @@ Measured on one Pro booted from slot B:
 |---|---|
 | eMMC | HS400 enhanced strobe, 200 MHz, 1.8 V, 8-bit, with command queuing: 218 MB/s sequential direct read, 191 MB/s buffered write; numbers with and without CQE below. The 50 MHz HS200 node of the board file reads at 42.6 MB/s. |
 | Ethernet | RTL8211F, 1 Gbit/s full duplex, DHCP; TCP 113 MB/s in, 118 MB/s out |
-| USB | DWC3 device controller with a HID keyboard gadget bound; not yet checked against a host |
+| USB | The host enumerated the keyboard, mouse, absolute pointer, serial port, helper disk, printer and webcam. NCM provided DHCP and HTTPS access. A test tone passed through UAC1 and Opus. |
+| Video | LT6911UXC capture at 2560×1440 and 60 fps. See [Server](#server) for the separate MJPEG encoding timings. |
+| Wi-Fi | The AIC8801 scanned both bands. Association and access point operation remain unverified. |
 | Watchdog | WDT0 adopted from U-Boot and fed by the kernel, for at most 3900 s without user space |
 | SSH | dropbear from the initramfs, key login; OpenSSH in the root file system image, key login |
 | Root file system | Alpine 3.25 image: SSH 23 s after `reboot`; a killed watchdog daemon resets the board at the timeout and it boots the image again; a boot in which `sshd` does not start resets into slot A |

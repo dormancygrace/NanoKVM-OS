@@ -1,5 +1,7 @@
 # NanoKVM OS documentation
 
+The installation guides cover NanoKVM Lite, Cube and PCIe (SG2002). [NanoKVM Pro development status](../PRO_STATUS.md) tracks the experimental ARM64 port.
+
 ## Installing and updating
 
 - [Installing NanoKVM OS](INSTALL.md): SD image, card layout, write policy

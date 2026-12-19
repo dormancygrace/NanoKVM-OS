@@ -19,7 +19,7 @@
 > [!IMPORTANT]
 > ### 🚀 NanoKVM OS is coming to NanoKVM Pro!
 >
-> **Linux 7.3.9 has booted on a real NanoKVM Pro Desk!** The AX630C (ARM64) is joining the SG2002 (RISC-V) as the second platform in this repository. The port is still in development. Current images only work on SG2002 devices.
+> **A real Pro Desk now boots Alpine Linux, runs the NanoKVM OS server and captures HDMI at 2560×1440 at 60 Hz.** The first video path uses software MJPEG. Hardware encoding is still ahead. Released images remain exclusive to Lite, Cube and PCIe (SG2002).
 >
 > Special thanks to [@WiesiDeluxe](https://github.com/WiesiDeluxe) and [@vlw](https://github.com/vlw) for making this possible. 💚
 >
@@ -174,7 +174,7 @@ The [platform build](platform/README.md) uses **Buildroot 2026.11**, **U-Boot 20
 | `addons/` | Packages released on their own (RustDesk, computer sensors, OCR and screen models), with their source and packaging |
 | `soc/sg2002/support/` | Native media/board integration and device tools (`kvm_system`, MMF, `nanokvm_update_edid`) |
 | `soc/sg2002/tpu/` | TPU runtime integration and the OCR and screen-crash programs |
-| `soc/ax630c/` | NanoKVM Pro (AX630C): the mainline kernel and the tools to boot it from the stock loader; no image yet |
+| [`soc/ax630c/`](soc/ax630c/README.md) | NanoKVM Pro (ARM64) development builds, including U-Boot, Linux, Alpine and HDMI capture |
 | `kvmapp/` | Init scripts and the AI agent's instructions |
 | `firmware/` | Alpine recipes, OpenRC integration, retained SDK inputs and board support |
 | `platform/`, `scripts/` | Pinned platform build, patches, packaging and image generation |

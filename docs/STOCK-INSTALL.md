@@ -1,5 +1,7 @@
 # Migrating stock Sipeed firmware to NanoKVM OS
 
+> **NanoKVM Pro owners** — This guide applies only to Lite, Cube and PCIe (SG2002). Do not use these files on a Pro. See [Pro development status](../PRO_STATUS.md).
+
 An offline package for the stock updater, or
 an installer script run over SSH, replaces stock Sipeed firmware with NanoKVM OS
 on the same card. Releases with a full SD image include the migration package.

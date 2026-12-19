@@ -551,6 +551,162 @@ static void out_term(j_compress_ptr c)
 	out.used = out.size - out.mgr.free_in_buffer;
 }
 
+/*
+ * The capture's watermark (kvmv_set_watermark), drawn by the CPU into every
+ * picture, as the SG2002's VPSS draws it into every output: up to WM_BLOCKS
+ * ARGB pictures given for a picture ref_w wide, each scaled to the output
+ * (bilinear on premultiplied colour, so transparent pixels do not darken the
+ * edges) and placed at a fraction of the free room inside the margin (0 left
+ * or top, 1000 right or bottom). The blocks of the last output size are kept
+ * as Y, Cb, Cr and their alpha. Everything here runs under lock.
+ */
+#define WM_BLOCKS 8
+
+static struct wm_block {
+	uint32_t *argb;
+	int w, h, x_permille, y_permille;
+} wm[WM_BLOCKS];
+static int wm_count, wm_ref_w, wm_margin;
+static unsigned wm_generation;
+
+static struct wm_drawn {
+	int x, y, w, h;
+	uint8_t *ya, *yv, *ca, *cb, *cr;	/* w x h, then w / 2 x h */
+} wm_out[WM_BLOCKS];
+static int wm_out_count, wm_out_width, wm_out_height;
+static unsigned wm_out_generation;
+
+/* Pixel (x, y) of block b scaled to sw x sh, as straight-alpha ARGB. */
+static uint32_t wm_sample(const struct wm_block *b, int sw, int sh, int x, int y)
+{
+	float fy = (y + 0.5f) * b->h / sh - 0.5f, fx = (x + 0.5f) * b->w / sw - 0.5f;
+
+	if (fy < 0)
+		fy = 0;
+	if (fx < 0)
+		fx = 0;
+	int y0 = (int)fy < b->h - 1 ? (int)fy : b->h - 1, y1 = y0 + 1 < b->h ? y0 + 1 : y0;
+	int x0 = (int)fx < b->w - 1 ? (int)fx : b->w - 1, x1 = x0 + 1 < b->w ? x0 + 1 : x0;
+	float ty = fy - y0, tx = fx - x0;
+	uint32_t p[4] = { b->argb[(size_t)y0 * b->w + x0], b->argb[(size_t)y0 * b->w + x1],
+			  b->argb[(size_t)y1 * b->w + x0], b->argb[(size_t)y1 * b->w + x1] };
+	float k[4] = { (1 - tx) * (1 - ty), tx * (1 - ty), (1 - tx) * ty, tx * ty };
+	float a = 0, r = 0, g = 0, bl = 0;
+
+	for (int i = 0; i < 4; i++) {
+		float pa = (p[i] >> 24) / 255.0f;
+
+		a += k[i] * pa;
+		r += k[i] * pa * (p[i] >> 16 & 0xff);
+		g += k[i] * pa * (p[i] >> 8 & 0xff);
+		bl += k[i] * pa * (p[i] & 0xff);
+	}
+	if (a <= 0)
+		return 0;
+	return (uint32_t)(a * 255 + 0.5f) << 24 | (uint32_t)(r / a + 0.5f) << 16 |
+	       (uint32_t)(g / a + 0.5f) << 8 | (uint32_t)(bl / a + 0.5f);
+}
+
+static uint8_t wm_clamp(float v)
+{
+	return v < 0 ? 0 : v > 255 ? 255 : (uint8_t)(v + 0.5f);
+}
+
+/* The blocks for an output of width x height. */
+static void wm_prepare(int width, int height)
+{
+	float s;
+
+	if (wm_out_width == width && wm_out_height == height && wm_out_generation == wm_generation)
+		return;
+	for (int i = 0; i < wm_out_count; i++)
+		free(wm_out[i].ya);
+	wm_out_count = 0;
+	wm_out_width = width;
+	wm_out_height = height;
+	wm_out_generation = wm_generation;
+	s = (float)width / (wm_ref_w ? wm_ref_w : width);
+	for (int i = 0; i < wm_count; i++) {
+		const struct wm_block *b = &wm[i];
+		struct wm_drawn *d = &wm_out[wm_out_count];
+		int sw = (int)(b->w * s + 0.5f), sh = (int)(b->h * s + 0.5f), m = (int)(wm_margin * s + 0.5f);
+		int room_x, room_y;
+
+		sw = (sw < 2 ? 2 : sw > width ? width : sw) & ~1;
+		sh = (sh < 2 ? 2 : sh > height ? height : sh) & ~1;
+		room_x = width - sw - 2 * m > 0 ? width - sw - 2 * m : 0;
+		room_y = height - sh - 2 * m > 0 ? height - sh - 2 * m : 0;
+		d->x = m + (int)((int64_t)room_x * b->x_permille / 1000);
+		d->y = m + (int)((int64_t)room_y * b->y_permille / 1000);
+		d->x = (d->x < 0 ? 0 : d->x > width - sw ? width - sw : d->x) & ~1;
+		d->y = (d->y < 0 ? 0 : d->y > height - sh ? height - sh : d->y) & ~1;
+		d->w = sw;
+		d->h = sh;
+		d->ya = malloc((size_t)sw * sh * 2 + (size_t)sw / 2 * sh * 3);
+		if (!d->ya)
+			continue;	/* this block stays off */
+		d->yv = d->ya + (size_t)sw * sh;
+		d->ca = d->yv + (size_t)sw * sh;
+		d->cb = d->ca + (size_t)sw / 2 * sh;
+		d->cr = d->cb + (size_t)sw / 2 * sh;
+		for (int y = 0; y < sh; y++)
+			for (int x = 0; x < sw; x += 2) {
+				float a2 = 0, cb = 0, cr = 0;
+
+				for (int k = 0; k < 2; k++) {
+					uint32_t p = wm_sample(b, sw, sh, x + k, y);
+					float a = (p >> 24) / 255.0f, r = p >> 16 & 0xff, g = p >> 8 & 0xff,
+					      bl = p & 0xff;
+					size_t at = (size_t)y * sw + x + k;
+
+					/* JFIF, as the JPEG decoders convert back. */
+					d->ya[at] = (uint8_t)(p >> 24);
+					d->yv[at] = wm_clamp(0.299f * r + 0.587f * g + 0.114f * bl);
+					a2 += a;
+					cb += a * (128 - 0.168736f * r - 0.331264f * g + 0.5f * bl);
+					cr += a * (128 + 0.5f * r - 0.418688f * g - 0.081312f * bl);
+				}
+				size_t c = (size_t)y * (sw / 2) + x / 2;
+
+				d->ca[c] = wm_clamp(a2 / 2 * 255);
+				d->cb[c] = a2 > 0 ? wm_clamp(cb / a2) : 128;
+				d->cr[c] = a2 > 0 ? wm_clamp(cr / a2) : 128;
+			}
+		wm_out_count++;
+	}
+}
+
+static inline uint8_t wm_mix(uint8_t under, uint8_t over, uint8_t a)
+{
+	return (uint8_t)((under * (255 - a) + over * a + 127) / 255);
+}
+
+/* The blocks over output row `row`. */
+static void wm_row(int row, uint8_t *y, uint8_t *cb, uint8_t *cr)
+{
+	for (int i = 0; i < wm_out_count; i++) {
+		const struct wm_drawn *d = &wm_out[i];
+		int r = row - d->y;
+
+		if (r < 0 || r >= d->h)
+			continue;
+		for (int x = 0; x < d->w; x++) {
+			size_t at = (size_t)r * d->w + x;
+
+			if (d->ya[at])
+				y[d->x + x] = wm_mix(y[d->x + x], d->yv[at], d->ya[at]);
+		}
+		for (int x = 0; x < d->w / 2; x++) {
+			size_t at = (size_t)r * (d->w / 2) + x;
+
+			if (d->ca[at]) {
+				cb[d->x / 2 + x] = wm_mix(cb[d->x / 2 + x], d->cb[at], d->ca[at]);
+				cr[d->x / 2 + x] = wm_mix(cr[d->x / 2 + x], d->cr[at], d->ca[at]);
+			}
+		}
+	}
+}
+
 static int planes_init(struct planes *p, int width, int height)
 {
 	int kx = block_factor(cap.width, width, 2), ky = block_factor(cap.height, height, 1);
@@ -576,6 +732,7 @@ static int planes_init(struct planes *p, int width, int height)
 		hscale_setup(&hscale[0], p->src_w, width);
 		hscale_setup(&hscale[1], p->src_w / 2, width / 2);
 	}
+	wm_prepare(width, height);
 	return 0;
 }
 
@@ -588,6 +745,7 @@ static void planes_row(struct planes *p, const uint8_t *frame, int row, uint8_t 
 
 	if (!p->scaled) {
 		split_row(frame + (size_t)row * cap.width * 2, p->width, y, cb, cr);
+		wm_row(row, y, cb, cr);
 		return;
 	}
 	uint32_t pos = (uint32_t)(((uint64_t)row * p->src_h << 16) / p->height);
@@ -617,6 +775,7 @@ static void planes_row(struct planes *p, const uint8_t *frame, int row, uint8_t 
 		}
 		scale_row(&hscale[k > 0], in, dst[k]);
 	}
+	wm_row(row, y, cb, cr);
 }
 
 /*
@@ -814,17 +973,54 @@ void kvmv_set_video_session_active(int active) { (void)active; }
 
 int kvmv_set_watermark(const uint32_t *argb, const int *geometry, int count, int ref_width, int margin)
 {
-	(void)argb; (void)geometry; (void)ref_width; (void)margin;
-	return count ? -ENOTSUP : 0;
+	struct wm_block blocks[WM_BLOCKS] = { 0 };
+
+	if (!argb || count <= 0) {
+		count = 0;
+	} else {
+		if (count > WM_BLOCKS || ref_width < 2 || margin < 0 || !geometry)
+			return -EINVAL;
+		for (int i = 0; i < count; i++) {
+			const int *g = geometry + 4 * i;
+
+			if (g[0] < 2 || g[1] < 2 || g[0] > ref_width || g[2] < 0 || g[2] > 1000 || g[3] < 0 ||
+			    g[3] > 1000)
+				return -EINVAL;
+		}
+		for (int i = 0; i < count; i++) {
+			const int *g = geometry + 4 * i;
+			size_t n = (size_t)g[0] * g[1];
+
+			blocks[i] = (struct wm_block){ malloc(n * sizeof(*argb)), g[0], g[1], g[2], g[3] };
+			if (!blocks[i].argb) {
+				while (i--)
+					free(blocks[i].argb);
+				return -ENOMEM;
+			}
+			memcpy(blocks[i].argb, argb, n * sizeof(*argb));
+			argb += n;
+		}
+	}
+	pthread_mutex_lock(&lock);
+	for (int i = 0; i < wm_count; i++)
+		free(wm[i].argb);
+	memcpy(wm, blocks, sizeof(wm));
+	wm_count = count;
+	wm_ref_w = ref_width;
+	wm_margin = margin;
+	wm_generation++;
+	pthread_mutex_unlock(&lock);
+	return count;
 }
 
 int kvmv_watermark_missing(void) { return 0; }
 
+/* No camera chain is ever open here: no regions are shown, as on a closed chain. */
 int kvmv_set_camera_watermark(const uint32_t *argb, const int *geometry, int count, int ref_width,
 			      int margin)
 {
-	(void)argb; (void)geometry; (void)ref_width; (void)margin;
-	return count ? -ENOTSUP : 0;
+	(void)argb; (void)geometry; (void)count; (void)ref_width; (void)margin;
+	return 0;
 }
 
 int kvmv_camera_watermark_missing(void) { return 0; }

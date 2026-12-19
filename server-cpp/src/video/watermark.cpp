@@ -9,6 +9,7 @@
 #include "common/loop.hpp"
 #include "common/process.hpp"
 #include "system/failsafe.hpp"
+#include "video/screen.hpp"
 
 #include <glaze/glaze.hpp>
 #include <kvm_vision.h>
@@ -277,7 +278,9 @@ std::optional<std::string> apply(Target &target)
 			argb.push_back((std::uint32_t(p[j + 3]) << 24) | (std::uint32_t(p[j]) << 16) | (std::uint32_t(p[j + 1]) << 8) | p[j + 2]);
 		geometry.insert(geometry.end(), {picture->width, picture->height, s.blocks[i].x, s.blocks[i].y});
 	}
-	if (auto e = load_region_driver()) return e;
+	// The SG2002's VPSS draws it with the region engine; the CPU encoder (NanoKVM Pro) draws it itself.
+	if (!booted_video_pool().cpu_jpeg)
+		if (auto e = load_region_driver()) return e;
 	int shown = target.set(argb.data(), geometry.data(), static_cast<int>(geometry.size() / 4), ref_width, s.margin);
 	// -EIO: the library has it, and a block is missing on an output of a stream; a single picture puts the blocks
 	// on for itself and is refused when one fails, so it need not be withheld for that. (The camera's chain refuses

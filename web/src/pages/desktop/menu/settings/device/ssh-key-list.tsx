@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Alert, Button, Input, message, Modal } from 'antd';
 import { useTranslation } from 'react-i18next';
 
@@ -14,18 +14,20 @@ export const SshKeyList = () => {
   const [loading, setLoading] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [failed, setFailed] = useState(false);
+  const latestLoad = useRef(0);
 
   async function load() {
+    const id = ++latestLoad.current;
     setLoading(true);
     setFailed(false);
     try {
       const rsp = await getSSHKeys();
       if (rsp.code !== 0) throw new Error(rsp.msg);
-      setList(rsp.data);
+      if (id === latestLoad.current) setList(rsp.data);
     } catch {
-      setFailed(true);
+      if (id === latestLoad.current) setFailed(true);
     } finally {
-      setLoading(false);
+      if (id === latestLoad.current) setLoading(false);
     }
   }
 

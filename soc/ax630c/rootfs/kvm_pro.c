@@ -416,6 +416,25 @@ static void out_term(j_compress_ptr c)
 	out.used = out.size - out.mgr.free_in_buffer;
 }
 
+/*
+ * libjpeg takes raw data in whole 8x8 blocks, and a 4:2:2 MCU is 16 luma
+ * samples wide: rows are padded to that, and the padding repeats the last
+ * visible sample of each plane, so the right edge keeps its value.
+ */
+static int luma_stride(int width)
+{
+	return (width + 15) & ~15;
+}
+
+static void pad_row(uint8_t *y, uint8_t *cb, uint8_t *cr, int width)
+{
+	int stride = luma_stride(width);
+
+	memset(y + width, y[width - 1], stride - width);
+	memset(cb + width / 2, cb[width / 2 - 1], (stride - width) / 2);
+	memset(cr + width / 2, cr[width / 2 - 1], (stride - width) / 2);
+}
+
 static int encode(const uint8_t *frame, int width, int height, int quality, kvmv_video_sink sink,
 		  uintptr_t context)
 {
@@ -424,10 +443,10 @@ static int encode(const uint8_t *frame, int width, int height, int quality, kvmv
 	uint8_t *mem, *blended;
 	bool scaled = width != cap.width || height != cap.height;
 	int widths[3] = { width, width / 2, width / 2 }, src_widths[3] = { cap.width, cap.width / 2, cap.width / 2 };
-	int result;
+	int result, stride = luma_stride(width);
 
-	/* Rows: 2 x 3 split, 8 x 3 out, one blended per plane, the copied source row. */
-	mem = malloc((size_t)cap.width * 2 * 2 + (size_t)width * 2 * 8 + (size_t)cap.width * 2 * 2);
+	/* Rows: 2 x 3 split, 8 x 3 padded out, one blended per plane, the copied source row. */
+	mem = malloc((size_t)cap.width * 2 * 2 + (size_t)stride * 2 * 8 + (size_t)cap.width * 2 * 2);
 	if (!mem)
 		return IMG_VENC_ERROR;
 	for (int slot = 0; slot < 2; slot++) {
@@ -436,21 +455,23 @@ static int encode(const uint8_t *frame, int width, int height, int quality, kvmv
 		p.row[2][slot] = p.row[1][slot] + cap.width / 2;
 	}
 	for (int i = 0; i < 8; i++) {
-		p.out[0][i] = mem + (size_t)cap.width * 4 + (size_t)i * width * 2;
-		p.out[1][i] = p.out[0][i] + width;
-		p.out[2][i] = p.out[1][i] + width / 2;
+		p.out[0][i] = mem + (size_t)cap.width * 4 + (size_t)i * stride * 2;
+		p.out[1][i] = p.out[0][i] + stride;
+		p.out[2][i] = p.out[1][i] + stride / 2;
 	}
-	blended = mem + (size_t)cap.width * 4 + (size_t)width * 16;
+	blended = mem + (size_t)cap.width * 4 + (size_t)stride * 16;
 	row_copy = blended + (size_t)cap.width * 2;
 
+	/* The recovery point comes first: creating the compressor can fail too. */
+	memset(&c, 0, sizeof(c));
 	c.err = jpeg_std_error(&jerr.mgr);
 	jerr.mgr.error_exit = jpeg_fail;
-	jpeg_create_compress(&c);
 	if (setjmp(jerr.jump)) {
 		jpeg_destroy_compress(&c);
 		free(mem);
 		return IMG_VENC_ERROR;
 	}
+	jpeg_create_compress(&c);
 	out.mgr.init_destination = out_init;
 	out.mgr.empty_output_buffer = out_grow;
 	out.mgr.term_destination = out_term;
@@ -480,6 +501,7 @@ static int encode(const uint8_t *frame, int width, int height, int quality, kvmv
 			if (!scaled) {
 				split_row(frame + (size_t)row * cap.width * 2, width, p.out[0][i], p.out[1][i],
 					  p.out[2][i]);
+				pad_row(p.out[0][i], p.out[1][i], p.out[2][i], width);
 				continue;
 			}
 			uint32_t pos = (uint32_t)(((uint64_t)row * cap.height << 16) / height);
@@ -504,6 +526,7 @@ static int encode(const uint8_t *frame, int width, int height, int quality, kvmv
 				blend(p.row[k][0], p.row[k][1], f, blended, src_widths[k]);
 				scale_row(blended, src_widths[k], p.out[k][i], widths[k]);
 			}
+			pad_row(p.out[0][i], p.out[1][i], p.out[2][i], width);
 		}
 		jpeg_write_raw_data(&c, bands, 8);
 	}

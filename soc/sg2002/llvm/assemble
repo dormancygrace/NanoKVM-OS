@@ -23,8 +23,9 @@ done
 mkdir -p "$dest/etc/ssl" "$dest/usr/share/licenses/nanokvm-openssl3" "$dest/usr/share/nanokvm/openssl"
 cp etc/ssl/{openssl,ct_log_list}.cnf "$dest/etc/ssl/"
 cp "$B/openssl-3.5.10/LICENSE.txt" "$repo/soc/sg2002/cpu/go-crypto-c906/"{LICENSE,CRYPTOGAMS-LICENSE} "$dest/usr/share/licenses/nanokvm-openssl3/"
-"$K/bin/clang" --version >"$dest/usr/share/nanokvm/openssl/compiler.txt"
+# The first line identifies the LLVM revision. The rest describes the host and its installation path.
+"$K/bin/clang" --version | sed -n '1p' >"$dest/usr/share/nanokvm/openssl/compiler.txt"
 mapfile -t options <"$B/openssl-config"
-python3 "$D/tls_metadata.py" "$repo" "$dest/usr/share/nanokvm/openssl" "$K/bin/clang" "${options[@]}"
+python3 "$D/tls_metadata.py" "$repo" "$dest/usr/share/nanokvm/openssl" "${options[@]}"
 source "$here/package-steps.sh"
 package_step payloads

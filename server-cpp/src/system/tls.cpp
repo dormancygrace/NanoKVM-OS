@@ -305,12 +305,21 @@ void expire_web_port_trial(const std::string &challenge)
 	web_port_trial.reset();
 }
 
+bool https_port_free(int port)
+{
+	const auto listeners = process::run({"ss", "-H", "-lnt", "sport = :" + std::to_string(port)},
+	                                    {.timeout = std::chrono::seconds(1)});
+	return listeners.ok() && listeners.output.empty();
+}
+
 void save_web_ports(http::Request &req, http::Response &res, config::Port ports)
 {
 	if (web_port_trial) web_port_trial->saving = true;
 	const bool https = config::get().proto == "https";
 	http::defer(req, res, [ports, https](http::Response &out) {
 		auto err = network::without_trial([&]() -> network::Error {
+			if (!https && ports.https != config::get().port.https && !https_port_free(ports.https))
+				return network::make_error("The HTTPS port is already in use or could not be checked.");
 			std::string error;
 			if (!config::update_web_ports(ports, https, error)) return network::make_error(error);
 			return {};
@@ -625,6 +634,11 @@ void add_routes(http::Router &router)
 		answer_later(
 			req, res,
 			[on = enabled.value_or(false)] {
+				const auto &current = config::get();
+				if (on && current.proto != "https" && !https_port_free(current.port.https)) {
+					loop::post([] { tls_restart_pending = false; });
+					return fail(-4, "The HTTPS port is already in use or could not be checked.");
+				}
 				if (auto err = set_tls(env(), on); !err.empty()) {
 					log::error("failed to set TLS: {}", err);
 					loop::post([] { tls_restart_pending = false; });

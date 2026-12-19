@@ -113,6 +113,8 @@ install -m 0755 "$server/ipp/nkos-ipp-engine" "$r/usr/libexec/nanokvm/nkos-ipp-e
 install -D -m 0644 "$server/ipp/cups-LICENSE" "$r/usr/share/licenses/nanokvm/cups-LICENSE"
 install -m 0755 "$repo/kvmapp/system/init.d/usb-ipp" "$r/usr/libexec/nanokvm/usb-ipp"
 install -m 0755 "$server/native/nkos-uvc" "$r/usr/libexec/nanokvm/nkos-uvc"
+# The status screen on the mini-display (nkos-display).
+install -D -m 0755 "$server/kvm_system/kvm_system" "$r/kvmapp/kvm_system/kvm_system"
 install -m 0755 "$repo/kvmapp/system/init.d/usb-uvc" "$r/usr/libexec/nanokvm/usb-uvc"
 install -D -m 0755 "$repo/firmware/alpine/compat/S30usbnet" "$r/usr/libexec/nanokvm/legacy/S30usbnet"
 ln -s /usr/libexec/nanokvm/legacy/S30usbnet "$r/etc/init.d/S30usbnet"
@@ -222,7 +224,7 @@ for s in devfs dmesg sysfs; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/sysinit/
 for s in nkos-state swclock hostname bootmisc sysctl seedrng syslog; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/boot/$s"; done
 # nanokvm-network in default, as on the SG2002: after sysctl (boot), so the
 # interfaces it brings up get the default qdisc of sysctl.d.
-for s in nanokvm-network chronyd sshd nanokvm-mdns nkos-policy nkos-data nkos-boot-ok nkos-watchdog nkos-usb nanokvm-usb-internet nkos-video nkos-server crond; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/default/$s"; done
+for s in nanokvm-network chronyd sshd nanokvm-mdns nkos-policy nkos-data nkos-boot-ok nkos-watchdog nkos-usb nanokvm-usb-internet nkos-video nkos-server nkos-display crond; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/default/$s"; done
 for s in killprocs savecache mount-ro; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/shutdown/$s"; done
 for l in "$r"/etc/runlevels/*/*; do
     [ -e "$r/etc/init.d/${l##*/}" ] || { echo "rootfs: no service ${l##*/}" >&2; exit 1; }

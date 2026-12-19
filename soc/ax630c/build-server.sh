@@ -128,6 +128,27 @@ NANOKVM_LLVM_SDK=$sdk CROSS=llvm- CFLAGS=-O2 ZLIB=$out/zlib JOBS=$(nproc) \
 "$sdk/cc" -O2 -static -Wall -Wextra -Werror "$repo/firmware/services/nkos-uvc.c" -o "$out/native/nkos-uvc"
 llvm-strip "$out/native/nkos-uvc"
 
+# The board service, kvm_system, from the SG2002's sources: its status screen
+# drawn on the mini-display (display/), without its I2C, button and Wi-Fi
+# setup parts (NKOS_PANEL_FB).
+ks=$repo/soc/sg2002/support/kvm_system/main kb=$out/kvm_system
+rm -rf "$kb" && mkdir -p "$kb"
+inc=(-I"$ks/include" -I"$repo/soc/sg2002/support/additional/kvm/include" -I"$here/display")
+for d in "$ks"/lib/*/; do inc+=(-I"$d"); done
+objs=()
+for s in $(find "$ks" -name '*.c' -o -name '*.cpp' | grep -v /oled_detect.cpp | sort) \
+    "$repo/soc/sg2002/support/additional/kvm/src/vi_state_shared.cpp" "$here/display/oled_panel.cpp"; do
+    o=$kb/$(basename "${s%.*}").o
+    case $s in
+    *.c) "$sdk/cc" -std=gnu11 -O2 -Wall -Wextra -ffunction-sections -fdata-sections -DNANOKVM_OS -DNKOS_PANEL_FB "${inc[@]}" -c "$s" -o "$o" ;;
+    *) "$sdk/cxx" -std=gnu++17 -O2 -Wall -Wextra -ffunction-sections -fdata-sections -DNANOKVM_OS -DNKOS_PANEL_FB "${inc[@]}" -c "$s" -o "$o" ;;
+    esac
+    objs+=("$o")
+done
+"$sdk/cxx" "${objs[@]}" -static -pthread -Wl,--gc-sections -Wl,-z,defs -o "$kb/kvm_system"
+if llvm-nm "$kb/kvm_system" | grep -q -i i2c; then echo "kvm_system: I2C code in the Pro build" >&2; exit 1; fi
+llvm-strip "$kb/kvm_system"
+
 NANOKVM_LLVM_SDK=$sdk CROSS=llvm- CFLAGS=-O2 PGO=none LTO=none \
     OPENSSL=$out/openssl ZLIB=$out/zlib NATIVE=$out/native CMAKE=$(command -v cmake) JOBS=$(nproc) \
     bash "$repo/server-cpp/build.sh" "$out/server/src" "$out/server-out"

@@ -1,6 +1,11 @@
 #include "oled_ctrl.h"
+#ifdef NKOS_PANEL_FB
+// The NanoKVM Pro: the mini-display stands in for the controller (oled_panel.cpp).
+#include "oled_panel.h"
+#else
 #include "kvm_platform.h"
 #include "oled_detect.h"
+#endif
 
 #include <mutex>
 #include <stdlib.h>
@@ -11,9 +16,17 @@
 // oled_ui owns the short-lived network-address override and its synchronization.
 bool OLED_IPWindowActive(void);
 
+#ifdef NKOS_PANEL_FB
+static bool oled_panel = false;
+static bool oled_bus(void) { return oled_panel; }
+static bool oled_transfer(const uint8_t *run, int len) { return panel_write(run, len); }
+#else
 // Chosen by oled_exist(); the board has one OLED bus.
 static kvms::I2C *oled_i2c = nullptr;
 static int oled_address = 0;
+static bool oled_bus(void) { return oled_i2c != nullptr; }
+static bool oled_transfer(const uint8_t *run, int len) { return oled_i2c->writeto(oled_address, run, len) == len; }
+#endif
 
 uint8_t OLED_state = 0;
 uint8_t kvm_hw_ver = 0;
@@ -70,7 +83,7 @@ static void oled_run_flush(void)
 {
 	const int len = 1 + oled_run_len;
 	oled_run_len = 0;
-	if (len > 1 && OLED_state && oled_i2c && oled_i2c->writeto(oled_address, oled_run, len) != len) {
+	if (len > 1 && OLED_state && oled_bus() && !oled_transfer(oled_run, len)) {
 		oled_ram_lost = true;
 		oled_at_known = false;
 		++oled_transfer_failures;
@@ -161,7 +174,7 @@ static void oled_data(uint8_t byte)
  * 		= OLED_DATA         */
 void oled_write_register(uint8_t mode, uint8_t data)
 {
-	if(!OLED_state || !oled_i2c) return;
+	if(!OLED_state || !oled_bus()) return;
 	std::lock_guard<std::recursive_mutex> lock(oled_lock);
 	if (mode == OLED_DATA) {
 		oled_data(data);
@@ -172,6 +185,17 @@ void oled_write_register(uint8_t mode, uint8_t data)
 	oled_at_known = false;
 }
 
+#ifdef NKOS_PANEL_FB
+// The Pro's panel is the wide layout's 128x64, at twice the size.
+int oled_exist(void)
+{
+	kvm_hw_ver = 1;
+	kvm_board_pcie = false;
+	oled_panel = panel_open();
+	printf(oled_panel ? "OLED: the mini-display\r\n" : "OLED: none found\r\n");
+	return oled_panel;
+}
+#else
 // Read a complete, bounded text file. Only DT strings may end with a NUL;
 // a malformed or partially read override must never apply just its prefix.
 static bool read_text(const char *path, std::string *result, bool device_tree = false)
@@ -225,6 +249,7 @@ int oled_exist(void)
 	printf("OLED: i2c-%d 0x%02x %s\r\n", target.bus, target.address, target.narrow ? "narrow" : "wide");
 	return 1;
 }
+#endif
 
 // 坐标设置
 void OLED_Set_Pos(uint8_t x, uint8_t y) 

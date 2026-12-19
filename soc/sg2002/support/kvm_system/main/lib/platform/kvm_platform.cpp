@@ -68,6 +68,7 @@ std::map<std::string, std::string> ip_address()
     return addresses;
 }
 
+#ifndef NKOS_PANEL_FB
 I2C::~I2C()
 {
     if (fd_ >= 0)
@@ -107,5 +108,6 @@ int I2C::writeto(int addr, const uint8_t *data, int len)
         return written < 0 ? -errno : -EIO;
     return len;
 }
+#endif
 
 } // namespace kvms

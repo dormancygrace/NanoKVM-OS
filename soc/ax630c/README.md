@@ -333,6 +333,16 @@ Scheduled tasks run as on the SG2002: `/etc/crontabs` links to
 in `/etc/conf.d/nut-upsd`, the AI agent's instructions and the video state
 links in `/kvmapp/kvm`.
 
+The status screen on the mini-display is the SG2002's board service,
+`kvm_system`, built from its sources with `NKOS_PANEL_FB`. It draws the same
+128x64 one-bit pages, and `display/oled_panel.cpp` stands in for the SSD1306:
+it keeps the RAM the commands describe and shows it white on black at twice
+the size on the panel's 320x172 face (`/dev/fb0` is 172x320 portrait, mounted
+turned: face pixel (x, y) is framebuffer row 319 - x, column y). Display off
+and on switch the backlight. The Pro build has none of the board service's
+I2C, button, factory reset or Wi-Fi setup code. `nkos-display` loads the
+panel driver after the boot is confirmed and runs the service.
+
 The developer archive (`dev-archive`) and the headless-Linux console helper
 (its script and the read-only disk `S03usbdev` attaches with USB serial and
 the virtual drive) are the SG2002 system's too; `build-rootfs.sh` builds the

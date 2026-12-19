@@ -399,6 +399,8 @@ void add_setter_routes(http::Router &router)
 		if (r->bitRate && *r->bitRate != 0 && (*r->bitRate <= 100 || *r->bitRate > max_quality))
 			return api::err(res, -1, "bitrate must be 0 (Auto) or 101-20000 kbit/s");
 		if (r->transport && !valid_transport(*r->transport)) return api::err(res, -1, "transport must be direct, webrtc or mjpeg");
+		if (r->transport && *r->transport != "mjpeg" && booted_video_pool().cpu_jpeg)
+			return api::err(res, -1, "this device streams MJPEG only");
 		if (auto f = validate_identity(*r)) return api::err(res, f->code, f->msg);
 		auto list = std::make_shared<std::vector<Setting>>();
 		auto add = [&](const char *name, const std::optional<int> &v) {

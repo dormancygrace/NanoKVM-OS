@@ -412,13 +412,15 @@ export const VideoForm = ({
               const noBrowser =
                 value !== 'mjpeg' && !(value === 'direct' ? browser.direct : browser.webrtc);
               const noMjpeg = value === 'mjpeg' && mjpegBlocked(draft, caps);
+              // A device without a video encoder lists no codecs for Direct and WebRTC.
+              const noCodec = value !== 'mjpeg' && !caps.transports[value]?.length;
               return {
                 value,
                 label: withReason(
                   transportNames[value],
-                  noBrowser ? 'browser' : noMjpeg ? 'mjpeg-4k' : blocked
+                  noCodec ? 'encoder' : noBrowser ? 'browser' : noMjpeg ? 'mjpeg-4k' : blocked
                 ),
-                disabled: noBrowser || noMjpeg
+                disabled: noCodec || noBrowser || noMjpeg
               };
             })}
           />,

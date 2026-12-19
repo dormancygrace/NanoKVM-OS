@@ -81,7 +81,7 @@ them into `OUT/modules`, which `build-rootfs.sh` copies into the image.
 
 The kernel targets the Cortex-A53 r0p4. With 4 KiB pages, 39-bit virtual
 addresses use three page-table levels. The kernel retains the workaround for
-erratum 843419. It uses Clang ThinLTO, FORTIFY_SOURCE and hardened usercopy.
+erratum 843419. It uses Clang ThinLTO and FORTIFY_SOURCE.
 
 The board's SDIO Wi-Fi is an AIC8801, the chip of the SG2002 boards.
 `build-kernel.sh` builds the SG2002 system's driver for it: the pinned
@@ -90,6 +90,13 @@ options, against this kernel. It adds the chip's firmware from the same
 source (in `aic8800_sdio/aic8800_and_aic8800D80`, where the driver looks for
 the AIC8801's) and the signed `regulatory.db` to `OUT/modules/lib/firmware`.
 It fetches and checks both sources with `platform/build.sh`'s functions.
+
+The Wi-Fi host (`mmc2`, `104d0000.mmc`) declares `cap-sd-highspeed`
+and a 50 MHz limit. The card reports CCCR revision 1.10, so Linux skips
+the speed register during discovery. Keep the shared driver's SDIO High
+Speed patch. Both AIC modules read back `0x03` from CCCR register `0x13`
+during a diagnostic boot (High Speed supported and enabled). Check
+`/sys/kernel/debug/mmc2/ios` for `sd high-speed`, four bits and 50 MHz.
 
 With `CONFIG_TRIM_UNUSED_KSYMS`, the kernel cannot infer imports from
 external modules. `kernel/ksyms-keep.txt` lists the exports needed by the

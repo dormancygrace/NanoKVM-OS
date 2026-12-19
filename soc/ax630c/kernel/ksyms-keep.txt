@@ -4,7 +4,6 @@ __arch_copy_from_user
 __arch_copy_to_user
 __cfg80211_get_bss
 __cfg80211_radar_event
-__check_object_size
 __const_udelay
 __copy_overflow
 __dev_queue_xmit
@@ -226,7 +225,6 @@ timer_delete_sync
 timer_init_key
 up
 usleep_range_state
-validate_usercopy_range
 vfree
 vmalloc_noprof
 wait_for_completion_interruptible

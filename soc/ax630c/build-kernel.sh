@@ -20,7 +20,7 @@
 # Check new payloads on the device's GZIPD block before writing them (README).
 set -eo pipefail
 
-usage() { sed -n 2,19p "$0"; exit 2; }
+usage() { sed -n 2,20p "$0"; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 out= sysroot= key=

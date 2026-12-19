@@ -232,8 +232,8 @@ rolls the image back when it fails; the server does not need the gadget:
 - `nkos-video` loads the HDMI capture drivers: `lt6911-manage` powers the
   LT6911UXC and reports the source's mode in `/proc/lt6911_info` (`width`,
   `height`, `fps`, `hdmi_rx_status`), and `open_vin_csi2` with
-  `open_vin_capture` give the CSI-2 stream as `/dev/video0` (YUYV 4:2:2, up
-  to 3840x2160 at 60 frames per second). Writing `/proc/lt6911_info/edid`
+  `open_vin_capture` give the CSI-2 stream as `/dev/video0` (YUYV 4:2:2;
+  2560x1440 runs at 60 frames per second). Writing `/proc/lt6911_info/edid`
   or `version` reprograms the bridge's flash; nothing in the image does.
 - `nkos-server` runs the server under `supervise-daemon`, which restarts it
   when it exits. It serves the web UI on ports 80 (a redirect) and 443.

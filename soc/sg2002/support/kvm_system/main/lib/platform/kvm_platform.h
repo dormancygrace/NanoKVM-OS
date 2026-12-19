@@ -18,6 +18,7 @@ void sleep_ms(uint64_t ms);
 // up to 500 ms old.
 std::map<std::string, std::string> ip_address();
 
+#ifndef NKOS_PANEL_FB
 // One /dev/i2c-N, opened on first use. A missing bus is not fatal: every
 // write then fails, and the caller runs without the device.
 class I2C {
@@ -38,6 +39,7 @@ private:
     int fd_ = -1;
     bool tried_ = false;
 };
+#endif
 
 } // namespace kvms
 

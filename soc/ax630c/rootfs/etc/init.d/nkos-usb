@@ -1,0 +1,30 @@
+#!/sbin/openrc-run
+# The USB gadget for the computer: keyboard, mouse and touch panel by default,
+# with the functions the USB settings page turns on, and the USB network's
+# address and DHCP while NCM or RNDIS is on. The same scripts as on the
+# SG2002 (its nanokvm-usb); the server runs them again when the settings
+# change. It starts
+# after the boot is confirmed, so a gadget that hangs cannot roll the image
+# back.
+
+description="NanoKVM USB gadget"
+
+depend() {
+    need localmount
+    after nkos-watchdog
+    before nkos-server
+}
+
+start() {
+    ebegin "Starting the USB gadget"
+    /usr/libexec/nanokvm/legacy/S03usbdev start || { eend 1; return 1; }
+    /usr/libexec/nanokvm/legacy/S30usbnet start
+    eend $?
+}
+
+stop() {
+    ebegin "Stopping the USB gadget"
+    /usr/libexec/nanokvm/legacy/S30usbnet stop || { eend 1; return 1; }
+    /usr/libexec/nanokvm/legacy/S03usbdev stop
+    eend $?
+}

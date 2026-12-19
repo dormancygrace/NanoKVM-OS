@@ -1,10 +1,12 @@
 #!/sbin/openrc-run
 # shellcheck shell=sh disable=SC2034
 description="NanoKVM mDNS preference"
-# avahi-daemon needs D-Bus and starts it itself: with mDNS off neither runs.
+# avahi-daemon needs D-Bus: with mDNS off neither runs. D-Bus is in no
+# runlevel, and while one starts OpenRC does not start a needed service from
+# outside it (rc_depend_strict), so this starts D-Bus first.
 depend() { use nanokvm-board net; after nanokvm-network; }
 start() {
     [ ! -e /etc/kvm/mdns_disabled ] || return 0
-    rc-service avahi-daemon start
+    rc-service dbus start && rc-service avahi-daemon start
 }
 stop() { rc-service avahi-daemon stop; }

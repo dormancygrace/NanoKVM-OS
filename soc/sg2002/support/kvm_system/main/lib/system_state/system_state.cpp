@@ -332,7 +332,11 @@ void kvm_update_usb_state()
 	// sysfs reports a nominal size, not the length of its current value.
 	// Only the first character is needed; never seek or trust st_size/ftell.
 	kvm_sys_state.usb_state = -1;
+#ifdef NKOS_PANEL_FB
+	FILE *fp = fopen("/sys/class/udc/8000000.usb/state", "r");
+#else
 	FILE *fp = fopen("/sys/class/udc/4340000.usb/state", "r");
+#endif
 	if (fp != NULL) {
 		const int state = fgetc(fp);
 		if (!ferror(fp)) {
@@ -357,6 +361,11 @@ void kvm_update_usb_state()
 
 void kvm_update_hdmi_state()
 {
+#ifdef NKOS_PANEL_FB
+	// The capture publishes the source's mode, 0 without a signal.
+	kvm_sys_state.hdmi_state = read_integer_file("/run/nanokvm/width", 0) > 0 ? 1 : 0;
+	return;
+#endif
 	const uint32_t shared_state_ttl_ms = 30000U;
 	const uint32_t fallback_state_ttl_ms = 10000U;
 	static uint8_t check_times = 4;

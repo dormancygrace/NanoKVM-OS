@@ -12,14 +12,17 @@
 #               imgsign/private.pem); without it only the unsigned GZIPD
 #               payloads are written
 #
-# clang, ld.lld, llvm-* and dtc come from PATH (LLVM 23). Outputs in OUT:
+# clang, ld.lld, llvm-* and dtc come from PATH (LLVM 23), with the
+# platform/build.sh prerequisites. Outputs in OUT:
 #   Image, ax630c-nanokvm-pro-stock.dtb (dtc -p 4096 -a 8),
 #   kernel.gz, dtb.gz (GZIPD payloads), kernel.img, dtb.img (signed, with -k),
-#   SHA256SUMS (this run's outputs only).
+#   modules/ (lib for the root file system: the kernel's modules, the Wi-Fi
+#   driver, its firmware and regulatory.db), SHA256SUMS (this run's outputs
+#   only).
 # Check new payloads on the device's GZIPD block before writing them (README).
 set -eo pipefail
 
-usage() { sed -n 2,19p "$0"; exit 2; }
+usage() { sed -n 2,22p "$0"; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 out= sysroot= key=
@@ -50,6 +53,7 @@ for input in "$sysroot" ${key:+"$key"} "$repo"; do
 done
 mkdir -p "$out"; touch "$out/$marker"
 rm -f "$out"/{Image,ax630c-nanokvm-pro-stock.dtb,kernel.gz,dtb.gz,kernel.img,dtb.img,SHA256SUMS}
+rm -rf "$out/modules"
 
 # Linux, pinned in platform/sources.lock
 read -r _ url sha < <(grep -E '^linux[[:space:]]' "$repo/platform/sources.lock")
@@ -76,7 +80,36 @@ $make olddefconfig >/dev/null
 # the committed config must already be complete: only the initramfs path may differ
 diff <(grep -v '^CONFIG_INITRAMFS_SOURCE=' "$here/kernel/config") \
      <(grep -v '^CONFIG_INITRAMFS_SOURCE=' "$kout/.config")
-$make Image axera/ax630c-nanokvm-pro-stock.dtb
+$make Image modules axera/ax630c-nanokvm-pro-stock.dtb
+# The modules for the root file system, without the links into this tree.
+$make INSTALL_MOD_PATH="$out/modules" INSTALL_MOD_STRIP=1 modules_install >/dev/null
+rm -f "$out"/modules/lib/modules/*/build "$out"/modules/lib/modules/*/source
+
+# The SDIO Wi-Fi of the board, an AIC8801: the SG2002 system's driver with
+# its patches, the chip's firmware and the regulatory database, from the
+# sources the SG2002 build pins (platform/build.sh fetches and checks them).
+eval "$(bash "$repo/platform/build.sh" -o "$out" component-functions)"
+dl=$out/downloads
+# The functions find sources.lock through their own $here.
+soc=$here
+here=$repo/platform
+lock_files
+fetch aic8800 regdb
+here=$soc
+wifi=$out/wifi
+rm -rf "$wifi" "$wifi.git"
+unpack_git aic8800 src/SDIO/driver_fw/driver/aic8800 "$wifi"
+apply_patches "$wifi" "$repo/soc/sg2002/modules/aic8800"
+wmake=(make -C "$ksrc" O="$kout" ARCH=arm64 LLVM=1 -j"$(nproc)" M="$wifi" CONFIG_PLATFORM_UBUNTU=n CONFIG_SDIO_BT=y CONFIG_AIC8800_BTLPM_SUPPORT=n
+    CONFIG_USE_FW_REQUEST=y)
+(cd "$wifi" && PWD=$wifi "${wmake[@]}" modules >/dev/null)
+(cd "$wifi" && PWD=$wifi "${wmake[@]}" INSTALL_MOD_PATH="$out/modules" INSTALL_MOD_STRIP=1 \
+    modules_install >/dev/null)
+fw=$out/modules/lib/firmware
+# The driver reads the AIC8801's files from this directory.
+unpack_git aic8800 src/SDIO/driver_fw/fw/aic8800 "$fw/aic8800_sdio/aic8800_and_aic8800D80"
+read -r _ url _ < <(grep -E '^regdb[[:space:]]' "$repo/platform/sources.lock")
+tar -xJf "$dl/${url##*/}" -C "$fw" --strip-components=1 --wildcards '*/regulatory.db' '*/regulatory.db.p7s'
 
 cp "$kout/arch/arm64/boot/Image" "$out/Image"
 # U-Boot grows /chosen in place: the blob needs room for it. -a 8 keeps its

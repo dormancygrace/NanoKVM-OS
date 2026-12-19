@@ -160,9 +160,11 @@ std::string capabilities()
 	std::string stream = std::format(
 		R"({{"h264":{},"limits":{},"maxFps":120,"minFps":10,"mjpeg":{},"rateTiers":{},"transport":{}}})", h264,
 		json(limits), mjpeg, json(tiers), api::quote(stream_transport()));
+	// The CPU encodes the AX630C's MJPEG and nothing encodes H.264 or H.265 there yet.
+	const char *video_codecs = pool.cpu_jpeg ? "[]" : R"(["h264","h265"])";
 	return std::format(
-		R"({{"input":{},"monitor":{},"stream":{},"transports":{{"direct":["h264","h265"],"mjpeg":["mjpeg"],"webrtc":["h264","h265"]}},"videoMemoryMiB":{}}})",
-		input, monitor_json, stream, pool.mib);
+		R"({{"input":{},"monitor":{},"stream":{},"transports":{{"direct":{},"mjpeg":["mjpeg"],"webrtc":{}}},"videoMemoryMiB":{}}})",
+		input, monitor_json, stream, video_codecs, video_codecs, pool.mib);
 }
 
 bool file_exists(const char *path)

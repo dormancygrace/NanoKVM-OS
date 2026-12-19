@@ -384,6 +384,7 @@
       "browser": "this browser cannot play it",
       "codec": "not available with this transport",
       "transport": "not available with this transport",
+      "encoder": "this device has no video encoder for it yet",
       "portrait": "not supported by this portrait profile",
       "range": "out of range",
       "mjpeg-4k": "not available while the HDMI input is 3840 × 2160, use H.264 or H.265",

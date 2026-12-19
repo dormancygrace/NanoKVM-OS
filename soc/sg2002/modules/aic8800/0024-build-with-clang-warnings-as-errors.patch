@@ -1,0 +1,56 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] aic8800: build with clang's warnings as errors
+
+Give the two parameterless functions a prototype, name the monitor
+device parameter and drop the parentheses around an equality: clang
+stops the build at each (-Wstrict-prototypes, an unnamed parameter in a
+definition, -Wparentheses-equality).
+
+diff --git a/aic8800_fdrv/aicwf_rx_prealloc.c b/aic8800_fdrv/aicwf_rx_prealloc.c
+index 8760160..9db9a49 100644
+--- a/aic8800_fdrv/aicwf_rx_prealloc.c
++++ b/aic8800_fdrv/aicwf_rx_prealloc.c
+@@ -50,7 +50,7 @@ void aicwf_prealloc_rxbuff_free(struct rx_buff *rxbuff, spinlock_t *lock)
+     spin_unlock_irqrestore(lock, flags);
+ }
+ 
+-int aicwf_prealloc_init()
++int aicwf_prealloc_init(void)
+ {
+     struct rx_buff *rxbuff;
+     int i = 0;
+@@ -80,7 +80,7 @@ int aicwf_prealloc_init()
+     return 0;
+ }
+ 
+-void aicwf_prealloc_exit()
++void aicwf_prealloc_exit(void)
+ {
+     struct rx_buff *rxbuff;
+     struct rx_buff *pos;
+diff --git a/aic8800_fdrv/rwnx_main.c b/aic8800_fdrv/rwnx_main.c
+index 5534d11..b2ef74d 100644
+--- a/aic8800_fdrv/rwnx_main.c
++++ b/aic8800_fdrv/rwnx_main.c
+@@ -3698,7 +3698,7 @@ static int rwnx_cfg80211_stop_ap(struct wiphy *wiphy, struct net_device *dev)
+  */
+ static int rwnx_cfg80211_set_monitor_channel(struct wiphy *wiphy,
+ #if LINUX_VERSION_CODE >= KERNEL_VERSION (6, 13, 0)
+-											 struct net_device *,
++											 struct net_device *monitor_dev,
+ #endif
+ 											 struct cfg80211_chan_def *chandef)
+ {
+diff --git a/aic8800_fdrv/rwnx_msg_tx.c b/aic8800_fdrv/rwnx_msg_tx.c
+index 87a8e3a..841961a 100644
+--- a/aic8800_fdrv/rwnx_msg_tx.c
++++ b/aic8800_fdrv/rwnx_msg_tx.c
+@@ -1142,7 +1142,7 @@ int rwnx_send_rf_calib_req(struct rwnx_hw *rwnx_hw, struct mm_set_rf_calib_cfm *
+ 	
+ 	RWNX_DBG(RWNX_FN_ENTRY_STR);
+ 	
+-	if((rwnx_hw->sdiodev->chipid == PRODUCT_ID_AIC8800D80X2))
++	if (rwnx_hw->sdiodev->chipid == PRODUCT_ID_AIC8800D80X2)
+ 	{
+ 		struct mm_set_rf_calib_req_v2 *rf_calib_req;
+ 		struct mm_set_rf_calib_cfm_v2 cfm2;

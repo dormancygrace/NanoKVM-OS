@@ -7,7 +7,9 @@
 # platform/build.sh into OUT/downloads. The libraries the server links
 # against (OpenSSL, zlib, libcurl, libc++) are Alpine 3.25's for aarch64,
 # installed in OUT/sysroot with apk.static, and the image installs the same
-# packages. libkvm is rootfs/kvm_none.c: no capture yet.
+# packages. libkvm is rootfs/kvm_pro.c, with Alpine's libjpeg-turbo. The USB
+# audio helper is the SG2002's, with the pinned libopus on the CPU; the USB
+# printer's IPP helpers and the webcam's nkos-uvc are the SG2002's too.
 # Needs clang, lld and the llvm tools of LLVM 23, cmake, ninja, apk.static
 # and the platform/build.sh prerequisites.
 set -euo pipefail
@@ -35,7 +37,7 @@ img=$out/images  # used by web() from component-functions
 export img
 lock_files
 fetch cups libwebsockets glaze rapidyaml libjpeg-turbo libspng live555 curl transmission \
-    libdatachannel libjuice libsrtp usrsctp plog alpine-aarch64 node pnpm
+    libdatachannel libjuice libsrtp usrsctp plog alpine-aarch64 node pnpm tinyalsa opus
 prepare_server
 # The web UI, as for the SG2002: OUT/images/web.
 web
@@ -49,7 +51,8 @@ mkdir -p "$keys"
 tar -xzf "$dl/${url##*/}" -C "$keys" --strip-components=4 ./etc/apk/keys
 apk.static --arch aarch64 --root "$sys" --initdb --usermode --no-scripts --no-cache --keys-dir "$keys" \
     -X https://dl-cdn.alpinelinux.org/alpine/v3.25/main -X https://dl-cdn.alpinelinux.org/alpine/v3.25/community \
-    add musl-dev linux-headers compiler-rt libc++-dev libc++-static llvm-libunwind-dev llvm-libunwind-static openssl-dev openssl-libs-static zlib-dev curl-dev > "$out/sysroot.log"
+    add musl-dev linux-headers compiler-rt libc++-dev libc++-static llvm-libunwind-dev llvm-libunwind-static openssl-dev openssl-libs-static zlib-dev curl-dev \
+    libjpeg-turbo-dev libjpeg-turbo-static > "$out/sysroot.log"
 apk.static --root "$sys" info -v 2>/dev/null | sort > "$out/sysroot-packages.txt"
 
 # The compilers and the CMake toolchain file server-cpp/build.sh takes.
@@ -86,8 +89,65 @@ mkdir -p "$out/openssl" "$out/zlib" "$out/native"
 ln -sfn "$sys/usr/include" "$out/openssl/include"
 ln -sf "$sys/usr/lib/libssl.so" "$sys/usr/lib/libcrypto.so" "$sys/usr/lib/libssl.a" "$sys/usr/lib/libcrypto.a" "$out/openssl/"
 ln -sf "$sys/usr/include/zlib.h" "$sys/usr/include/zconf.h" "$sys/usr/lib/libz.so" "$out/zlib/"
-"$sdk/cc" -O2 -Wall -Wextra -Werror -fPIC -shared -Wl,-soname,libkvm.so \
-    -I"$repo/soc/sg2002/support/additional/kvm/include" -o "$out/native/libkvm.so" "$here/rootfs/kvm_none.c"
+# libkvm: the capture through VIN with Alpine's libjpeg-turbo (its NEON code)
+# linked in and kept private.
+"$sdk/cc" -O2 -Wall -Wextra -Werror -fPIC -shared -Wl,-soname,libkvm.so -Wl,-z,defs -Wl,--exclude-libs,ALL \
+    -I"$repo/soc/sg2002/support/additional/kvm/include" -o "$out/native/libkvm.so" "$here/rootfs/kvm_pro.c" \
+    "$sys/usr/lib/libjpeg.a"
+
+# The USB audio helper (/kvmapp/system/bin/usb-audio-capture): the SG2002
+# encodes Opus on its small core, the AX630C has none, so the helper is built
+# with NANOKVM_OPUS_CPU against libopus with its NEON code.
+read -r _ url _ < <(grep -E '^opus[[:space:]]' "$repo/platform/sources.lock")
+opus=$out/opus
+rm -rf "$opus"
+mkdir -p "$opus/src"
+tar -xzf "$dl/${url##*/}" -C "$opus/src" --strip-components=1
+cmake -S "$opus/src" -B "$opus/build" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$sdk/toolchain.cmake" \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$opus/install" -DBUILD_SHARED_LIBS=OFF \
+    -DOPUS_BUILD_PROGRAMS=OFF -DOPUS_BUILD_TESTING=OFF -DOPUS_INSTALL_PKG_CONFIG_MODULE=OFF \
+    -DOPUS_INSTALL_CMAKE_CONFIG_MODULE=OFF >/dev/null
+cmake --build "$opus/build" >/dev/null
+cmake --install "$opus/build" >/dev/null
+tiny=$out/tinyalsa
+rm -rf "$tiny" "$tiny.git"
+unpack_git tinyalsa . "$tiny"
+"$sdk/cc" -O2 -Wall -Wextra -Werror -static -DNANOKVM_OPUS_CPU -I"$tiny/include" -I"$tiny/src" \
+    -I"$opus/install/include/opus" "$repo/soc/sg2002/support/usb-audio-capture/capture.c" \
+    "$tiny/src/"{pcm,pcm_hw,limits,snd_card_plugin}.c "$opus/install/lib/libopus.a" -lm \
+    -o "$out/native/usb-audio-capture"
+llvm-strip "$out/native/usb-audio-capture"
+
+# The USB printer: server-cpp/build-ipp.sh with this compiler (it calls the C
+# compiler bb-clang, the name of the SG2002 build's), into OUT/ipp.
+ln -sfn cc "$sdk/bb-clang"
+NANOKVM_LLVM_SDK=$sdk CROSS=llvm- CFLAGS=-O2 ZLIB=$out/zlib JOBS=$(nproc) \
+    bash "$repo/server-cpp/build-ipp.sh" "$out/server/src/cups" "$out/ipp" > "$out/ipp.log" 2>&1 ||
+    { tail -20 "$out/ipp.log" >&2; exit 1; }
+# The webcam: nkos-uvc holds the UVC function's video node.
+"$sdk/cc" -O2 -static -Wall -Wextra -Werror "$repo/firmware/services/nkos-uvc.c" -o "$out/native/nkos-uvc"
+llvm-strip "$out/native/nkos-uvc"
+
+# The board service, kvm_system, from the SG2002's sources: its status screen
+# drawn on the mini-display (display/), without its I2C, button and Wi-Fi
+# setup parts (NKOS_PANEL_FB).
+ks=$repo/soc/sg2002/support/kvm_system/main kb=$out/kvm_system
+rm -rf "$kb" && mkdir -p "$kb"
+inc=(-I"$ks/include" -I"$repo/soc/sg2002/support/additional/kvm/include" -I"$here/display")
+for d in "$ks"/lib/*/; do inc+=(-I"$d"); done
+objs=()
+for s in $(find "$ks" -name '*.c' -o -name '*.cpp' | grep -v /oled_detect.cpp | sort) \
+    "$repo/soc/sg2002/support/additional/kvm/src/vi_state_shared.cpp" "$here/display/oled_panel.cpp"; do
+    o=$kb/$(basename "${s%.*}").o
+    case $s in
+    *.c) "$sdk/cc" -std=gnu11 -O2 -Wall -Wextra -ffunction-sections -fdata-sections -DNANOKVM_OS -DNKOS_PANEL_FB "${inc[@]}" -c "$s" -o "$o" ;;
+    *) "$sdk/cxx" -std=gnu++17 -O2 -Wall -Wextra -ffunction-sections -fdata-sections -DNANOKVM_OS -DNKOS_PANEL_FB "${inc[@]}" -c "$s" -o "$o" ;;
+    esac
+    objs+=("$o")
+done
+"$sdk/cxx" "${objs[@]}" -static -pthread -Wl,--gc-sections -Wl,-z,defs -o "$kb/kvm_system"
+if llvm-nm "$kb/kvm_system" | grep -q -i i2c; then echo "kvm_system: I2C code in the Pro build" >&2; exit 1; fi
+llvm-strip "$kb/kvm_system"
 
 NANOKVM_LLVM_SDK=$sdk CROSS=llvm- CFLAGS=-O2 PGO=none LTO=none \
     OPENSSL=$out/openssl ZLIB=$out/zlib NATIVE=$out/native CMAKE=$(command -v cmake) JOBS=$(nproc) \

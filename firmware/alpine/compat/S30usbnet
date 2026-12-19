@@ -13,6 +13,9 @@ fi
 : "${NANOKVM_USB_NET_GADGET:=/sys/kernel/config/usb_gadget/g0}"
 : "${NANOKVM_USB_NET_CONFIG:=$NANOKVM_USB_NET_GADGET/configs/c.1}"
 : "${NANOKVM_USB_NET_UID:=/sys/class/cvi-base/base_uid}"
+# The AX630C (NanoKVM Pro) has no such file: eth0's factory MAC address, as
+# S03usbdev and S30wifi take it.
+[ -f "$NANOKVM_USB_NET_UID" ] || NANOKVM_USB_NET_UID=/sys/class/net/eth0/address
 # The address and DHCP/DNS server for usb0 belong to this helper; the same
 # package installs it.
 : "${NANOKVM_USB_INTERNET_HELPER:=/usr/sbin/nkos-usb-internet}"

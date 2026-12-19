@@ -235,6 +235,10 @@ in and kept private:
   size is smaller than the input. A shrink by more than 2 on an axis first
   averages whole blocks of the capture, so thumbnails do not alias. Tiled reads get the whole picture, which
   `kvm_vision.h` allows where there is no change map.
+- The capture's watermark is drawn by the CPU into every picture these
+  readers make, at the same size and place as the SG2002's video pipeline
+  draws it. The Pro has no camera chain, so the camera's watermark shows
+  nowhere.
 - The capture buffers are mapped cacheable (kernel patch 0030), so the rows
   are read in place. A 2560x1440 frame takes about 78 ms, scaled to
   1920x1080 about 71 ms: the scaler blends and resamples rows with NEON.

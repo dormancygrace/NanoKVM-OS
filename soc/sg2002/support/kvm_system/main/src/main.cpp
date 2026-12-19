@@ -52,8 +52,7 @@ void* thread_oled_handle(void *)
 }
 
 #ifndef NKOS_PANEL_FB
-// The button. Not on the NanoKVM Pro, whose knob and button are not wired to
-// this yet: nothing there may reach the factory reset or the Wi-Fi setup.
+// The button: its two views, the Wi-Fi setup and the factory reset.
 void* thread_key_handle(void *)
 {
 	uint64_t press_time = 0;
@@ -139,6 +138,55 @@ void* thread_key_handle(void *)
 	kvm_sys_state.key_thread_running = 0;
     if (fd >= 0) close(fd);
     return nullptr;
+}
+#else
+// The NanoKVM Pro's knob: a press of its button or a turn wakes the screen
+// and restarts its sleep time. Nothing here reaches the factory reset or the
+// Wi-Fi setup.
+static int open_input(const char *name)
+{
+	const size_t length = strlen(name);
+	for (int i = 0; i < 16; ++i) {
+		char path[64], text[64] = {};
+		snprintf(path, sizeof(path), "/sys/class/input/event%d/device/name", i);
+		FILE *fp = fopen(path, "r");
+		if (!fp) continue;
+		const bool found = fgets(text, sizeof(text), fp) && strncmp(text, name, length) == 0 &&
+			(text[length] == '\n' || text[length] == '\0');
+		fclose(fp);
+		if (found) {
+			snprintf(path, sizeof(path), "/dev/input/event%d", i);
+			return open(path, O_RDONLY | O_CLOEXEC);
+		}
+	}
+	return -1;
+}
+
+void* thread_key_handle(void *)
+{
+	enum { BUTTON, KNOB };
+	struct pollfd inputs[2] = {{open_input("gpio_keys"), POLLIN, 0}, {open_input("rotary-encoder"), POLLIN, 0}};
+	printf("[kvms]knob: button %s, turns %s\r\n", inputs[BUTTON].fd >= 0 ? "on" : "absent",
+		inputs[KNOB].fd >= 0 ? "on" : "absent");
+	while (kvm_sys_state.key_thread_running && (inputs[BUTTON].fd >= 0 || inputs[KNOB].fd >= 0)) {
+		if (poll(inputs, 2, 1000) <= 0) continue;
+		for (int i = 0; i < 2; ++i) {
+			if (inputs[i].revents & (POLLERR | POLLHUP | POLLNVAL)) {
+				close(inputs[i].fd);
+				inputs[i].fd = -1;
+				continue;
+			}
+			if (!(inputs[i].revents & POLLIN)) continue;
+			struct input_event event;
+			if (read(inputs[i].fd, &event, sizeof(event)) != sizeof(event)) continue;
+			if ((i == KNOB && event.type == EV_REL) || (i == BUTTON && event.type == EV_KEY && event.value == 0))
+				oled_auto_sleep_time_update();
+		}
+	}
+	for (auto &input : inputs)
+		if (input.fd >= 0) close(input.fd);
+	kvm_sys_state.key_thread_running = 0;
+	return nullptr;
 }
 #endif
 
@@ -228,9 +276,7 @@ int main(int argc, char* argv[])
 	pthread_t sys_state_thread;
 	pthread_t display_thread;
 	bool display_thread_started = false;
-#ifndef NKOS_PANEL_FB
 	pthread_t key_thread;
-#endif
 
 	system("sync");
 
@@ -259,7 +305,6 @@ int main(int argc, char* argv[])
 			display_thread_started = true;
 		}
 	}
-#ifndef NKOS_PANEL_FB
 	if(kvm_sys_state.key_thread_running == 0){
 		kvm_sys_state.key_thread_running = 1;
 		if (0 != pthread_create(&key_thread, NULL, thread_key_handle, NULL)) {
@@ -267,7 +312,6 @@ int main(int argc, char* argv[])
 			printf("[kvms]create thread failed!\r\n");
 		}
 	}
-#endif
 
 	// while(!app::need_exit()){
 	while(kvm_sys_state.sys_thread_running){

@@ -29,7 +29,7 @@ export const Screen = () => {
   const { isMobilePortrait } = useResponsiveDevice();
   const [open, setOpen] = useState(false);
   const content = (
-    <div className="flex! w-max max-w-full min-w-0 flex-col gap-1">
+    <div className="flex! w-80 max-w-full min-w-0 flex-col gap-1">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3 py-2 text-sm">
         <span className="text-fg-muted flex items-center gap-2">
           <ClapperboardIcon size={18} />

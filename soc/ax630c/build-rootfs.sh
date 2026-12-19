@@ -70,16 +70,22 @@ printf '%s\n' https://dl-cdn.alpinelinux.org/alpine/v3.25/main \
 # libssl3 to libcurl: the libraries NanoKVM-Server links against. iproute2
 # and ethtool for S30eth (busybox ip has no monitor); wpa_supplicant,
 # hostapd, iw and nftables for S30wifi; avahi (with D-Bus) for mDNS; dnsmasq
-# for the USB network's DHCP and DNS.
-chroot "$r" /sbin/apk --no-cache add alpine-base chrony openssh-server \
+# for the USB network's DHCP and DNS; tzdata for the time zone setting.
+chroot "$r" /sbin/apk --no-cache add alpine-base chrony tzdata openssh-server \
     libssl3 libcrypto3 zlib libcurl iproute2 ethtool wpa_supplicant hostapd iw nftables \
     avahi avahi-openrc dbus dbus-openrc dnsmasq
 umount -l "$r/dev" "$r/proc"
 rm "$r/etc/resolv.conf"
 
 cp -r "$here/rootfs/etc/." "$r/etc/"
-# Time as on the SG2002 system; the board has no RTC.
-install -m 0644 "$repo/firmware/alpine/etc/chrony.conf" "$r/etc/chrony/chrony.conf"
+# Time as on the SG2002 system; the board has no RTC. One Chrony
+# configuration, /etc/chrony.conf, for the daemon, the server's time
+# settings and nkos-state, and the restart wrapper the server runs.
+install -m 0644 "$repo/firmware/alpine/etc/chrony.conf" "$r/etc/chrony.conf"
+rm -f "$r/etc/chrony/chrony.conf"
+printf '%s\n' 'command_args="-f /etc/chrony.conf"' > "$r/etc/conf.d/chronyd"
+install -D -m 0755 "$repo/firmware/alpine/compat/S49chronyd" "$r/usr/libexec/nanokvm/legacy/S49chronyd"
+ln -s /usr/libexec/nanokvm/legacy/S49chronyd "$r/etc/init.d/S49chronyd"
 chmod 0755 "$r"/etc/init.d/nkos-*
 install -m 0755 "$out/nkos-boot-ok" "$r/usr/sbin/nkos-boot-ok"
 mkdir -p "$r/media/stock"

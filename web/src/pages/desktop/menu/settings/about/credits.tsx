@@ -50,13 +50,31 @@ export const Credits = () => {
     { name: 'yuzi-co / IronKVM', contribution: tr('yuziCo') },
     { name: 'Sipeed NanoKVM', contribution: tr('sipeed') },
     { name: 'SOPHGO / CVITEK', contribution: tr('silicon') },
-    { name: 'Linux · Buildroot · Alpine Linux · APK Tools', contribution: tr('systemStack') },
     {
-      name: 'libwebsockets · libdatachannel · React · Ant Design · OpenSSL · Opus',
-      contribution: tr('appStack')
+      name: 'Linux · U-Boot · OpenSBI · Buildroot · Alpine Linux · APK Tools · OpenRC',
+      contribution: tr('systemStack')
     },
-    { name: 'Radxa · PiKVM', contribution: tr('projects') },
-    { name: tr('contributorsTitle'), contribution: tr('contributors') }
+    {
+      name: 'React · Ant Design · libwebsockets · libdatachannel · OpenSSL · Opus · live555 · Mediabunny · RustDesk · Transmission',
+      contribution: tr('appStack'),
+      url: 'https://dormancygrace.github.io/NanoKVM-OS/docs/THIRD-PARTY.html'
+    },
+    { name: 'Milk-V · Radxa · PiKVM', contribution: tr('projects') },
+    {
+      name: 'open-nanokvm-pro',
+      contribution: 'NanoKVM Pro (AX630C)',
+      url: 'https://github.com/GoogleBot42/open-nanokvm-pro'
+    },
+    {
+      name: 'iPXE · netboot.xyz',
+      contribution: t('image.netboot.tab'),
+      url: 'https://dormancygrace.github.io/NanoKVM-OS/docs/NETBOOT.html'
+    },
+    {
+      name: tr('contributorsTitle'),
+      contribution: tr('contributors'),
+      url: 'https://github.com/dormancygrace/NanoKVM-OS/graphs/contributors'
+    }
   ];
 
   const translators = [
@@ -66,7 +84,17 @@ export const Credits = () => {
       language: 'Deutsch · English',
       url: 'https://github.com/Alexander-Ger-Reich'
     },
-    { name: 'polyzium', language: 'Русский', url: 'https://github.com/polyzium' }
+    { name: 'polyzium', language: 'Русский', url: 'https://github.com/polyzium' },
+    {
+      name: 'Daniel Nylander',
+      language: 'Svenska',
+      url: 'https://hosted.weblate.org/user/yeagersthlm2/'
+    },
+    {
+      name: 'György Tamás Vizi',
+      language: 'Magyar',
+      url: 'https://hosted.weblate.org/user/wise0tamas/'
+    }
   ];
 
   function show() {
@@ -86,18 +114,19 @@ export const Credits = () => {
         title={tr('title')}
         destroyOnHidden
         onCancel={() => setOpen(false)}
-        footer={[
-          <Button
-            key="pause"
-            icon={paused ? <PlayIcon size={16} /> : <PauseIcon size={16} />}
-            onClick={() => setPaused((value) => !value)}
-          >
-            {paused ? tr('resume') : tr('pause')}
-          </Button>,
-          <Button key="close" type="primary" onClick={() => setOpen(false)}>
-            {tr('close')}
-          </Button>
-        ]}
+        footer={
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <Button
+              icon={paused ? <PlayIcon size={16} /> : <PauseIcon size={16} />}
+              onClick={() => setPaused((value) => !value)}
+            >
+              {paused ? tr('resume') : tr('pause')}
+            </Button>
+            <Button type="primary" onClick={() => setOpen(false)}>
+              {tr('close')}
+            </Button>
+          </div>
+        }
       >
         <div className="nanokvm-credits-viewport">
           <div
@@ -169,7 +198,7 @@ export const Credits = () => {
             <div className="mt-14 space-y-12">
               {entries.map((entry) => (
                 <section key={entry.name} className="space-y-2 text-center">
-                  <h3 className="text-fg text-lg font-medium">
+                  <h3 className="text-fg mx-auto max-w-md text-lg font-medium">
                     {entry.url ? (
                       <a
                         href={entry.url}

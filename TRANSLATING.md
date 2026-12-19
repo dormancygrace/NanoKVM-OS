@@ -152,6 +152,8 @@ came through upstream NanoKVM:
 | [Pavel Borecki (@p-bo)](https://github.com/p-bo) | Czech translation | [PR #207](https://github.com/dormancygrace/NanoKVM-OS/pull/207), human co-author in the Weblate commit |
 | [Alexander-Ger-Reich](https://github.com/Alexander-Ger-Reich) | German and English UI maintenance | Upstream contribution acknowledged in the application Credits |
 | [polyzium](https://github.com/polyzium) | Russian localization | Upstream contribution acknowledged in the application Credits |
+| [Daniel Nylander](https://hosted.weblate.org/user/yeagersthlm2/) | Swedish translation | [Weblate commit](https://github.com/dormancygrace/NanoKVM-OS/commit/5f83d18ee558d7aecdec1ce0d453b67564a99338), human co-author |
+| [György Tamás Vizi](https://hosted.weblate.org/user/wise0tamas/) | Hungarian translation | [Weblate commit](https://github.com/dormancygrace/NanoKVM-OS/commit/46ce0ec7f1121a982affc42a47f90bd64c19d05e), author |
 
 **Hosted Weblate** is credited separately as our translation platform and
 hosting provider, not as the person who wrote a translation.

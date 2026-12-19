@@ -1,0 +1,46 @@
+Subject: [PATCH] net: phy: set the SG2002 MarsE Ethernet clock dividers
+
+Apply the MarsE clock settings from sophgo/linux_5.10 ae7d7584767f
+(drivers/net/phy/cvitek.c) while page 5 is already selected. Leave
+the transmit trims and the link pulse table unchanged.
+
+--- a/drivers/net/phy/cvitek.c
++++ b/drivers/net/phy/cvitek.c
+@@ -16,6 +16,7 @@
+ 
+ #define REG_EPHY_TOP_WRAP 0x03009800
+ #define REG_EPHY_BASE 0x03009000
++#define EPHY_EFUSE_MARSE BIT(8)
+ #define EPHY_EFUSE_TXECHORC_FLAG 0x00000100 // bit 8
+ #define EPHY_EFUSE_TXITUNE_FLAG 0x00000200 // bit 9
+ #define EPHY_EFUSE_TXRXTERM_FLAG 0x00000800 // bit 11
+@@ -26,12 +27,15 @@
+ 	u32 val = 0;
+ 	void __iomem *reg_ephy_top_wrap = NULL;
+ 	void __iomem *reg_ephy_base = NULL;
+-	s64 efuse20, efuse24;
++	s64 efuse08, efuse20, efuse24;
+ 
+ 	if (!of_machine_is_compatible("sophgo,sg2002"))
+ 		return -ENODEV;
+ 
+ 	/* Read calibration shadow only: never program OTP. */
++	efuse08 = cvi_efuse_read_from_shadow(0x08);
++	if (efuse08 < 0)
++		return efuse08;
+ 	efuse20 = cvi_efuse_read_from_shadow(0x20);
+ 	if (efuse20 < 0)
+ 		return efuse20;
+@@ -135,6 +139,12 @@
+ 
+ 	// @Switch to MII-page5
+ 	writel(0x0500, reg_ephy_base + 0x7c);
++
++	/* MarsE Ethernet PLL loop divider and TOPTEST DIV4 on page 5. */
++	if (efuse08 & EPHY_EFUSE_MARSE) {
++		writel(0x0064, reg_ephy_base + 0x44);
++		writel(0x0200, reg_ephy_base + 0x6c);
++	}
+ 
+ 	// En TX_Rterm
+ 	writel((0x0001 | readl(reg_ephy_base + 0x40)), reg_ephy_base + 0x40);

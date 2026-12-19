@@ -738,12 +738,12 @@ static int run(const char *path, char *const argv[])
 }
 
 /*
- * Give eth0 the vendor MAC and bring it up.
+ * Give eth0 the vendor MAC and, with up, bring it up.
  *
  * The MAC has to be set while the interface is DOWN, which it is: nothing in
  * here has touched it and there is no udev or systemd to have done so.
  */
-static int net_configure_link(void)
+static int net_configure_link(int up)
 {
 	unsigned int m[6];
 	struct ifreq ifr;
@@ -778,7 +778,7 @@ static int net_configure_link(void)
 		return -1;
 	}
 	ifr.ifr_flags |= IFF_UP;
-	if (ioctl(s, SIOCSIFFLAGS, &ifr) != 0) {
+	if (up && ioctl(s, SIOCSIFFLAGS, &ifr) != 0) {
 		kmsg_hex("openkvm: net: SIOCSIFFLAGS errno: ",
 			 (uint32_t)errno);
 		close(s);
@@ -823,7 +823,7 @@ static void bring_up_network(volatile uint8_t *chipmode)
 	int carrier_ms, rc;
 	char *p;
 
-	if (net_configure_link() != 0)
+	if (net_configure_link(1) != 0)
 		return;
 
 	carrier_ms = net_wait_carrier();
@@ -1585,7 +1585,11 @@ static void boot_nkos_root(void)
 		     "not booting it\n");
 		goto unmount;
 	}
-	if (net_configure_link() != 0)
+	/*
+	 * The MAC only: the image brings eth0 up after its sysctl settings,
+	 * so the interface gets their default qdisc.
+	 */
+	if (net_configure_link(0) != 0)
 		kmsg("openkvm: nkos: WARNING eth0 is not configured\n");
 	if (nkos_move_mounts() != 0)
 		goto unmount;

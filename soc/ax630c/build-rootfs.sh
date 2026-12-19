@@ -118,6 +118,17 @@ install -m 0755 "$repo/firmware/alpine/compat/wpa-passphrase-compat" "$r/usr/lib
 # mDNS as on the SG2002: nanokvm-mdns starts avahi-daemon unless the server's
 # setting turned it off (/etc/kvm/mdns_disabled).
 install -m 0755 "$repo/firmware/alpine/openrc/nanokvm-mdns" "$r/etc/init.d/nanokvm-mdns"
+# The system policy of the SG2002: its sysctl settings (queueing, TCP, panic,
+# multihoming, hardening), the sshd limits, and the scripts nkos-policy runs
+# at boot: the TCP MSS clamp and the swap settings, which the server changes
+# through /etc/init.d/S38memory.
+install -m 0644 "$repo"/firmware/alpine/etc/sysctl.d/*.conf "$r/etc/sysctl.d/"
+install -D -m 0644 "$repo/firmware/alpine/etc/ssh/sshd_config.d/10-nanokvm-limits.conf" \
+    "$r/etc/ssh/sshd_config.d/10-nanokvm-limits.conf"
+for s in S34mssclamp S38memory; do
+    install -m 0755 "$repo/kvmapp/system/init.d/$s" "$r/usr/libexec/nanokvm/legacy/$s"
+    ln -s "/usr/libexec/nanokvm/legacy/$s" "$r/etc/init.d/$s"
+done
 # /data: the stock system's, mounted by nkos-data.
 mkdir -p "$r/data"
 # Both markers make the server keep the USB settings in /etc/kvm/usb too.
@@ -125,8 +136,10 @@ install -D -m 0644 "$repo/kvmapp/system/usb-flags-layout" "$r/usr/share/nanokvm/
 mkdir -p "$r/etc/kvm/usb"
 touch "$r/etc/kvm/usb/.layout-v1"
 for s in devfs dmesg sysfs; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/sysinit/$s"; done
-for s in swclock hostname bootmisc sysctl seedrng syslog nanokvm-network; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/boot/$s"; done
-for s in chronyd sshd nanokvm-mdns nkos-data nkos-boot-ok nkos-watchdog nkos-usb nkos-video nkos-server; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/default/$s"; done
+for s in swclock hostname bootmisc sysctl seedrng syslog; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/boot/$s"; done
+# nanokvm-network in default, as on the SG2002: after sysctl (boot), so the
+# interfaces it brings up get the default qdisc of sysctl.d.
+for s in nanokvm-network chronyd sshd nanokvm-mdns nkos-policy nkos-data nkos-boot-ok nkos-watchdog nkos-usb nkos-video nkos-server; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/default/$s"; done
 for s in killprocs savecache mount-ro; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/shutdown/$s"; done
 for l in "$r"/etc/runlevels/*/*; do
     [ -e "$r/etc/init.d/${l##*/}" ] || { echo "rootfs: no service ${l##*/}" >&2; exit 1; }

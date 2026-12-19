@@ -83,7 +83,7 @@ cp -r "$here/rootfs/etc/." "$r/etc/"
 # settings and nkos-state, and the restart wrapper the server runs.
 install -m 0644 "$repo/firmware/alpine/etc/chrony.conf" "$r/etc/chrony.conf"
 rm -f "$r/etc/chrony/chrony.conf"
-printf '%s\n' 'command_args="-f /etc/chrony.conf"' > "$r/etc/conf.d/chronyd"
+printf '%s\n' 'cfgfile="/etc/chrony.conf"' > "$r/etc/conf.d/chronyd"
 install -D -m 0755 "$repo/firmware/alpine/compat/S49chronyd" "$r/usr/libexec/nanokvm/legacy/S49chronyd"
 ln -s /usr/libexec/nanokvm/legacy/S49chronyd "$r/etc/init.d/S49chronyd"
 chmod 0755 "$r"/etc/init.d/nkos-*

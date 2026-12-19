@@ -5,6 +5,7 @@
 #include "system/dashboard.hpp"
 
 #include "api/response.hpp"
+#include "common/arch.hpp"
 #include "auth/session.hpp"
 #include "common/fs.hpp"
 #include "common/loop.hpp"
@@ -59,7 +60,7 @@ struct Interface {
 };
 struct Status {
 	std::int64_t now = 0;
-	std::string hostname, kernel, architecture = "riscv64";
+	std::string hostname, kernel, architecture = alpine_arch;
 	int cores = 1;
 	std::optional<double> uptime, cpuUsage;
 	std::optional<Cpu> cpu;

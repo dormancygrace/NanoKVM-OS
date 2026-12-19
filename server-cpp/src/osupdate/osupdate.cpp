@@ -4,6 +4,7 @@
 
 #include "osupdate/osupdate.hpp"
 
+#include "common/arch.hpp"
 #include "common/gojson.hpp"
 #include "common/oserr.hpp"
 #include "common/process.hpp"
@@ -954,8 +955,9 @@ bool official_feed(std::string_view line, std::string_view path, std::string &br
 	if (i == start) return false;
 	branch = std::string(line.substr(0, i));
 	line.remove_prefix(i);
-	if (!has_prefix(line, "/riscv64")) return false;
-	line.remove_prefix(8);
+	const std::string arch = std::string("/") + alpine_arch;
+	if (!has_prefix(line, arch)) return false;
+	line.remove_prefix(arch.size());
 	if (has_prefix(line, "/Packages.adb")) line.remove_prefix(13);
 	return line.empty() || line == "/";
 }
@@ -1059,7 +1061,7 @@ Error set_channel(const std::string &channel)
 	if (status.channel == channel) return "";
 	auto lines = split(*data, "\n");
 	lines[static_cast<std::size_t>(i)] = std::string(pages) + (channel == "beta" ? "beta/" : "stable/") +
-	                                     "alpine/" + branch + "/riscv64/Packages.adb";
+	                                     "alpine/" + branch + "/" + alpine_arch + "/Packages.adb";
 	UpdateNotice cleared;
 	cleared.state = "never";
 	cleared.updates = std::vector<SoftwareUpdate>{};

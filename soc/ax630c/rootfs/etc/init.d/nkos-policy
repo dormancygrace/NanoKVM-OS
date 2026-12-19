@@ -1,0 +1,22 @@
+#!/sbin/openrc-run
+# The runtime policy of the SG2002 system (its nanokvm-policy) for the
+# scripts that apply here: the TCP MSS clamp, before the first connections,
+# and the zram and file swap of /etc/kvm/memory.conf, before the server
+# starts. The server runs S38memory again when the memory settings change.
+
+description="NanoKVM network and memory policy"
+
+depend() {
+    need localmount
+    after nanokvm-network
+    before nkos-server
+}
+
+start() {
+    ebegin "Applying NanoKVM runtime policy"
+    local script
+    for script in S34mssclamp S38memory; do
+        /usr/libexec/nanokvm/legacy/"$script" start || ewarn "Could not apply $script"
+    done
+    eend 0
+}

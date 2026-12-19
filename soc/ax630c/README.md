@@ -279,14 +279,28 @@ rolls the image back when it fails; the server does not need the gadget:
 - `nkos-server` runs the server under `supervise-daemon`, which restarts it
   when it exits. It serves the web UI on ports 80 (a redirect) and 443.
 
-Ethernet is the SG2002 system's too: its `nanokvm-network` service (in the
-boot runlevel, the `net` the other services need) runs
+Ethernet is the SG2002 system's too: its `nanokvm-network` service (the
+`net` the other services need) runs
 `kvmapp/system/init.d/S30eth` in the background, also
 `/etc/init.d/S30eth`, where the server runs it when the network settings
 change. It takes DHCP while eth0 has a link, or the fixed address, VLAN and
 link mode of the `/boot/eth.*` files the server writes; `/boot` is a
 directory of the root file system here. The server installs its udhcpc
 hooks in `/etc/udhcpc`, which Alpine's udhcpc script runs.
+
+The bring-up `/init` gives eth0 its factory MAC address and leaves it down:
+`nanokvm-network` starts in the default runlevel, after `sysctl` in the boot
+runlevel, so eth0 gets the default qdisc (fq_codel) of the system settings.
+
+The system settings are the SG2002 system's: the `sysctl.d` files of
+`firmware/alpine/etc/sysctl.d` (queueing, TCP, panic after an oops,
+Ethernet and Wi-Fi on one subnet, hardening) and the sshd limits of
+`firmware/alpine/etc/ssh/sshd_config.d`. `nkos-policy` runs two scripts of
+that system at boot, before the server: `S34mssclamp`, the TCP MSS clamp
+(an nftables table), and `S38memory`, the zram and file swap of
+`/etc/kvm/memory.conf`, which the server changes through
+`/etc/init.d/S38memory`. zram is off by default, as on the SG2002 without
+2160p capture; the file swap is `/swapfile` in the root file system image.
 
 Wi-Fi is the SG2002 system's as well: `nanokvm-network` runs
 `kvmapp/system/init.d/S30wifi`, which loads the driver through

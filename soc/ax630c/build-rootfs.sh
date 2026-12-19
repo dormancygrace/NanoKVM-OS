@@ -149,10 +149,28 @@ install -m 0755 "$repo/firmware/alpine/openrc/nanokvm-mdns" "$r/etc/init.d/nanok
 install -m 0644 "$repo"/firmware/alpine/etc/sysctl.d/*.conf "$r/etc/sysctl.d/"
 install -D -m 0644 "$repo/firmware/alpine/etc/ssh/sshd_config.d/10-nanokvm-limits.conf" \
     "$r/etc/ssh/sshd_config.d/10-nanokvm-limits.conf"
-for s in S34mssclamp S38memory; do
+# Scheduled tasks: crond reads the crontabs in /etc/kvm/cron/crontabs, where
+# S49persistent-cron (run by nkos-policy) points the spool, and runs them
+# through run-task.
+for s in S34mssclamp S38memory S49persistent-cron; do
     install -m 0755 "$repo/kvmapp/system/init.d/$s" "$r/usr/libexec/nanokvm/legacy/$s"
     ln -s "/usr/libexec/nanokvm/legacy/$s" "$r/etc/init.d/$s"
 done
+install -m 0755 "$repo/firmware/alpine/compat/nanokvm-run-task" "$r/usr/libexec/nanokvm/run-task"
+# crond and the server use /etc/crontabs: a link there, as the SG2002's
+# nanokvm-base makes it, with Alpine's crontab moved in.
+mkdir -p -m 0700 "$r/etc/kvm/cron/crontabs"
+cp -a "$r/etc/crontabs/." "$r/etc/kvm/cron/crontabs/"
+rm -rf "$r/etc/crontabs"
+ln -s /etc/kvm/cron/crontabs "$r/etc/crontabs"
+# Smaller parts of the SG2002 system: the TOTP reset command, the UPS
+# selector check before upsd starts, the AI agent's instructions and the
+# video state links in /kvmapp/kvm.
+install -m 0755 "$repo/firmware/alpine/compat/nkos-totp-reset" "$r/usr/sbin/nkos-totp-reset"
+install -m 0644 "$repo/firmware/alpine/etc/conf.d/nut-upsd" "$r/etc/conf.d/nut-upsd"
+install -D -m 0644 "$repo/kvmapp/zeroclaw/instructions.md" "$r/kvmapp/zeroclaw/instructions.md"
+mkdir -p "$r/kvmapp/kvm"
+for f in height now_fps state width wifi_state; do ln -s "/run/nanokvm/$f" "$r/kvmapp/kvm/$f"; done
 # /data: the stock system's, mounted by nkos-data.
 mkdir -p "$r/data"
 # Both markers make the server keep the USB settings in /etc/kvm/usb too.
@@ -163,7 +181,7 @@ for s in devfs dmesg sysfs; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/sysinit/
 for s in nkos-state swclock hostname bootmisc sysctl seedrng syslog; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/boot/$s"; done
 # nanokvm-network in default, as on the SG2002: after sysctl (boot), so the
 # interfaces it brings up get the default qdisc of sysctl.d.
-for s in nanokvm-network chronyd sshd nanokvm-mdns nkos-policy nkos-data nkos-boot-ok nkos-watchdog nkos-usb nanokvm-usb-internet nkos-video nkos-server; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/default/$s"; done
+for s in nanokvm-network chronyd sshd nanokvm-mdns nkos-policy nkos-data nkos-boot-ok nkos-watchdog nkos-usb nanokvm-usb-internet nkos-video nkos-server crond; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/default/$s"; done
 for s in killprocs savecache mount-ro; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/shutdown/$s"; done
 for l in "$r"/etc/runlevels/*/*; do
     [ -e "$r/etc/init.d/${l##*/}" ] || { echo "rootfs: no service ${l##*/}" >&2; exit 1; }

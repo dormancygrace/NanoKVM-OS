@@ -2,7 +2,7 @@
 # The runtime policy of the SG2002 system (its nanokvm-policy) for the
 # scripts that apply here: the TCP MSS clamp, before the first connections,
 # and the zram and file swap of /etc/kvm/memory.conf, before the server
-# starts. After the boot is confirmed, so a script that hangs cannot roll
+# starts, and the cron spool in /etc/kvm/cron, before crond. After the boot is confirmed, so a script that hangs cannot roll
 # the image back. The server runs S38memory again when the memory settings change.
 
 description="NanoKVM network and memory policy"
@@ -10,13 +10,13 @@ description="NanoKVM network and memory policy"
 depend() {
     need localmount
     after nanokvm-network nkos-watchdog
-    before nkos-server
+    before nkos-server crond
 }
 
 start() {
     ebegin "Applying NanoKVM runtime policy"
     local script
-    for script in S34mssclamp S38memory; do
+    for script in S34mssclamp S38memory S49persistent-cron; do
         /usr/libexec/nanokvm/legacy/"$script" start || ewarn "Could not apply $script"
     done
     eend 0

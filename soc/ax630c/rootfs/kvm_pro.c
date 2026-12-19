@@ -539,6 +539,25 @@ static void planes_row(struct planes *p, const uint8_t *frame, int row, uint8_t 
 	}
 }
 
+/*
+ * libjpeg takes raw data in whole 8x8 blocks, and a 4:2:2 MCU is 16 luma
+ * samples wide: rows are padded to that, and the padding repeats the last
+ * visible sample of each plane, so the right edge keeps its value.
+ */
+static int luma_stride(int width)
+{
+	return (width + 15) & ~15;
+}
+
+static void pad_row(uint8_t *y, uint8_t *cb, uint8_t *cr, int width)
+{
+	int stride = luma_stride(width);
+
+	memset(y + width, y[width - 1], stride - width);
+	memset(cb + width / 2, cb[width / 2 - 1], (stride - width) / 2);
+	memset(cr + width / 2, cr[width / 2 - 1], (stride - width) / 2);
+}
+
 static int encode(const uint8_t *frame, int width, int height, int quality, kvmv_video_sink sink,
 		  uintptr_t context)
 {
@@ -557,8 +576,8 @@ static int encode(const uint8_t *frame, int width, int height, int quality, kvmv
 	}
 	for (int i = 0; i < 8; i++) {
 		band[0][i] = mem + (size_t)i * stride * 2;
-		band[1][i] = band[0][i] + width;
-		band[2][i] = band[1][i] + width / 2;
+		band[1][i] = band[0][i] + stride;
+		band[2][i] = band[1][i] + stride / 2;
 	}
 
 	/* The recovery point comes first: creating the compressor can fail too. */
@@ -597,6 +616,7 @@ static int encode(const uint8_t *frame, int width, int height, int quality, kvmv
 			int row = (int)c.next_scanline + i;
 
 			planes_row(&p, frame, row < height ? row : height - 1, band[0][i], band[1][i], band[2][i]);
+			pad_row(band[0][i], band[1][i], band[2][i], width);
 		}
 		jpeg_write_raw_data(&c, bands, 8);
 	}

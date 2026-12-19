@@ -106,10 +106,14 @@ export default function Graphics() {
         >
           <Select
             id="graphics-terminal"
-            style={{ width: 180 }}
+            style={{ minWidth: 180 }}
             value={terminal}
             disabled={!enabled}
-            options={options(['auto', 'webgl', 'dom'])}
+            options={options(['auto', 'webgpu', 'webgl', 'dom']).map((option) =>
+              option.value === 'webgpu'
+                ? { ...option, label: t('settings.appearance.experimentalGpu') }
+                : option
+            )}
             onChange={setTerminal}
           />
         </SettingRow>

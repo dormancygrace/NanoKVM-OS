@@ -7,16 +7,30 @@ import { candidates, readSettings } from '../src/pages/desktop/screen/render-pol
 
 test('renderer preference, migration and bounded fallback by source', () => {
   for (const [source, mode, quality, legacy, expected] of [
-    ['video', null, null, null, ['native']],
-    ['direct', null, null, 'off', ['canvas']],
+    ['video', null, null, null, ['webgpu', 'webgl', 'canvas', 'native']],
+    ['video', 'native', 'high', null, ['native']],
+    ['tiles', 'auto', 'standard', null, ['webgpu', 'webgl', 'canvas']],
+    ['tiles', 'auto', 'high', null, ['webgpu', 'webgl', 'canvas']],
+    ['direct', 'auto', 'standard', null, ['webgpu', 'webgl', 'canvas']],
+    ['direct', 'auto', 'high', null, ['webgpu', 'webgl', 'canvas']],
+    ['image', 'auto', 'standard', null, ['native']],
+    ['direct', null, null, 'off', ['webgpu', 'webgl', 'canvas']],
     ['tiles', null, null, 'webgl', ['webgl', 'canvas']],
     ['video', 'auto', 'high', 'off', ['webgpu', 'webgl', 'canvas', 'native']],
     ['direct', 'native', 'high', null, ['webgpu', 'webgl', 'canvas']],
-    ['video', 'broken', 'invalid', 'webgl', ['native']],
+    ['video', 'broken', 'invalid', 'webgl', ['webgpu', 'webgl', 'canvas', 'native']],
     ['image', 'webgpu', 'high', null, ['native']],
     ['direct', 'webgpu', 'standard', null, ['webgpu', 'webgl', 'canvas']]
   ])
     assert.deepEqual(candidates(source, readSettings(mode, quality, legacy)), expected);
+  for (const source of ['video', 'direct', 'tiles', 'image'])
+    for (const high of [true, false])
+      for (const backend of ['auto', 'native', 'canvas', 'webgl', 'webgpu'])
+        assert.ok(
+          candidates(source, { backend, high, gpu: false }).every(
+            (name) => name === 'native' || name === 'canvas'
+          )
+        );
 });
 
 test('physical display fit and magnifier keep the last source pixel in bounds', () => {

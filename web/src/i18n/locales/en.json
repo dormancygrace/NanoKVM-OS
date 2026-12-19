@@ -1517,6 +1517,7 @@
       "graphics": "Graphics",
       "acceleration": "GPU acceleration",
       "accelerationHint": "Allow WebGPU and WebGL2 for video and terminals. Turning this off keeps your renderer preferences.",
+      "experimentalGpu": "WebGPU (experimental)",
       "terminalHint": "Each terminal shows its active renderer in the toolbar.",
       "apis": "Browser graphics APIs",
       "available": "Available",

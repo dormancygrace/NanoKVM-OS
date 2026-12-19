@@ -1,3 +1,5 @@
+import { requestGpuDevice } from '@/lib/gpu-device';
+
 import type { Transport } from './render-policy';
 import type { Renderer, Surface } from './renderer';
 
@@ -60,16 +62,7 @@ export async function createGpu(
   fail: (error: unknown) => void
 ): Promise<Renderer> {
   const tiles = transport === 'tiles';
-  if (!globalThis.isSecureContext || !navigator.gpu)
-    throw Error('WebGPU unavailable in this context');
-  const adapter = await navigator.gpu.requestAdapter();
-  if (
-    !adapter ||
-    adapter.info?.isFallbackAdapter ||
-    /swiftshader|llvmpipe|software/i.test(adapter.info?.description ?? '')
-  )
-    throw Error('no hardware adapter');
-  const device = await adapter.requestDevice();
+  const device = await requestGpuDevice();
   let disposed = false;
   const lost = (reason: string) => {
     if (!disposed) fail(reason);

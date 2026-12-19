@@ -1,4 +1,5 @@
 import type { TargetSize } from './display-size';
+import { candidates } from './render-policy';
 import { Presentation, type Settings, type Status } from './renderer';
 
 // Keep at most one decoder surface. On an idle desktop detach the last picture
@@ -22,7 +23,7 @@ export class DirectOutput {
   ) {
     try {
       this.bitmap =
-        settings.high || settings.backend === 'webgpu' || settings.backend === 'webgl'
+        settings.high || candidates('direct', settings)[0] !== 'canvas'
           ? canvas.getContext('bitmaprenderer')
           : null;
     } catch {

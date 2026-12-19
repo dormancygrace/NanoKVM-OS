@@ -304,6 +304,20 @@ address prefix comes from a hash of eth0's MAC address where the SG2002
 hashes the chip UID. The image also carries `nkos-torrent`, the server's
 BitTorrent helper for disk images.
 
+The device's settings outlive an image install: `nkos-state`, first in the
+boot runlevel, keeps them in `/media/stock/nkos/state` (mode 0700) on the
+stock system's partition. The directories the server and the scripts write
+(`/etc/kvm`, `/kvmapp/kvm`, `/boot`, `/var/lib/nanokvm`, and the Tailscale,
+ZeroTier, NetBird and RustDesk ones) are bound from there, after the files
+the image has and the state does not are copied in. Single files under
+`/etc` (host name, hosts, time zone, chrony, machine-id, SSH host keys) are
+copied in at boot and saved at shutdown, because a bind would fail the
+rename that replaces them; a change to them is lost when the power goes
+before a clean shutdown. The root password and root's authorized keys stay
+the stock system's (`/init` installs them). When the state directory cannot
+be used the device starts with the image's settings; removing it (`/nkos/state`
+on the stock system) starts over from them.
+
 The USB printer and the webcam are the SG2002 system's: `build-server.sh`
 builds the IPP helpers (`nkos-ipp`, `nkos-ipp-engine`) with
 `server-cpp/build-ipp.sh` and `nkos-uvc`, and `S03usbdev` runs `usb-ipp` and

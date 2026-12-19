@@ -74,18 +74,20 @@ export async function createGpu(
   };
   void device.lost.then((info) => lost(info.message || 'device lost'));
   device.onuncapturederror = (e) => lost(e.error.message);
-  const context = canvas.getContext('webgpu') as GPUCanvasContext | null;
+  let configured: GPUCanvasContext | null = null;
   let input: GPUTexture | undefined;
   let mid: GPUTexture | undefined;
   const dispose = () => {
     disposed = true;
-    context?.unconfigure();
+    configured?.unconfigure();
     input?.destroy();
     mid?.destroy();
     device.destroy();
   };
   try {
+    const context = canvas.getContext('webgpu') as GPUCanvasContext | null;
     if (!context) throw Error('no GPU canvas');
+    configured = context;
     device.pushErrorScope('validation');
     const format = navigator.gpu.getPreferredCanvasFormat();
     context.configure({ device, format, alphaMode: 'opaque' });
@@ -160,6 +162,10 @@ export async function createGpu(
           GPUTextureUsage.RENDER_ATTACHMENT |
           GPUTextureUsage.TEXTURE_BINDING
       });
+    // Probe progress in batches without blocking playout. A stuck device can
+    // keep accepting submissions even before the browser signals device.lost.
+    let submissions = 0;
+    let pendingSince: number | undefined;
     return {
       dispose,
       draw(source, { width, height }, target, damage) {
@@ -199,6 +205,19 @@ export async function createGpu(
           vertical(encoder, mid, output);
         } else copy(encoder, src, output);
         device.queue.submit([encoder.finish()]);
+        if (++submissions % 8 === 0) {
+          if (pendingSince === undefined) {
+            pendingSince = performance.now();
+            void device.queue.onSubmittedWorkDone().then(
+              () => {
+                pendingSince = undefined;
+              },
+              () => lost('queue failed')
+            );
+          } else if (performance.now() - pendingSince > 250) {
+            throw Error('GPU queue stalled');
+          }
+        }
       }
     };
   } catch (error) {

@@ -196,6 +196,7 @@ export function createGl(canvas: Surface, high: boolean, fail: (error: unknown) 
   const lost = () => fail('context lost');
   canvas.addEventListener('webglcontextlost', lost);
   const { videoTex, program, midTex, fbo } = state;
+  let uploads = 0;
   return {
     draw(source, { width, height }, target, damage) {
       if (gl.isContextLost()) throw Error('context lost');
@@ -211,7 +212,8 @@ export function createGl(canvas: Surface, high: boolean, fail: (error: unknown) 
         for (const { tile, bitmap } of damage)
           gl.texSubImage2D(gl.TEXTURE_2D, 0, tile.x, tile.y, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
       } else gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, source);
-      if (allocate && gl.getError() !== gl.NO_ERROR) throw Error('source upload failed');
+      if ((allocate || ++uploads % 120 === 0) && gl.getError() !== gl.NO_ERROR)
+        throw Error('source upload failed');
       gl.useProgram(state.program);
       gl.uniform1i(state.uTex, 0);
       gl.activeTexture(gl.TEXTURE0);

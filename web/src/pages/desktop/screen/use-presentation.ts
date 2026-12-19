@@ -5,7 +5,8 @@ import { videoScaleAtom } from '@/jotai/screen';
 
 import { measureDisplaySize, observeDisplaySize } from './display-size';
 import { rendererSettingsAtom, rendererStatusAtom } from './presentation-state';
-import { Presentation, type Tile } from './renderer';
+import { candidates } from './render-policy';
+import type { Presentation, Tile } from './renderer';
 
 // #screen stays mounted for input, capture and analysis. Only the optional
 // presentation layer changes. Never restart the peer or tile socket for this.
@@ -24,12 +25,20 @@ export function usePresentation(
     const host = layer.current;
     if (!source || !host) return;
     const video = source instanceof HTMLVideoElement ? source : null;
+    const base = video ? 'native' : 'canvas';
+    report({ backend: base });
+    const preferred = candidates(kind, settings)[0];
+    if (preferred === 'native' || (preferred === 'canvas' && !video && !settings.high)) {
+      return () => report(null);
+    }
+    let presentation: Presentation | undefined;
+    let disposed = false;
     let display = measureDisplaySize(source);
     let animation = 0;
     let callback = 0;
     let previous = -1;
     const paint = (tiles?: readonly Tile[]) => {
-      if (!presentation.active || document.hidden) return;
+      if (!presentation?.active || document.hidden) return;
       const size = video
         ? { width: video.videoWidth, height: video.videoHeight }
         : { width: source.width, height: source.height };
@@ -46,35 +55,49 @@ export function usePresentation(
     let generation = 0;
     const tick = () => {
       const id = generation;
-      if (!video || !presentation.active) return;
+      if (!video || !presentation?.active) return;
       const time = video.getVideoPlaybackQuality?.().totalVideoFrames ?? video.currentTime;
       if (typeof video.requestVideoFrameCallback === 'function' || time !== previous) {
         previous = time;
         paint();
       }
-      if (id !== generation || !presentation.active) return;
+      if (id !== generation || !presentation?.active) return;
       if (video.requestVideoFrameCallback) callback = video.requestVideoFrameCallback(tick);
       else animation = requestAnimationFrame(tick);
     };
-    const presentation = new Presentation(
-      kind,
-      settings,
-      () => {
-        const canvas = document.createElement('canvas');
-        canvas.style.cssText = 'width:100%;height:100%;object-fit:inherit;display:block';
-        return canvas;
-      },
-      (surface, status) => {
-        generation++;
-        stop();
-        report(status);
-        if (video && surface) {
-          if (video.requestVideoFrameCallback) callback = video.requestVideoFrameCallback(tick);
-          else animation = requestAnimationFrame(tick);
+    // Loading the optional shaders must not delay playback or bind a context
+    // after a newer option has already taken over.
+    void import('./renderer')
+      .then((module) => {
+        if (disposed) return;
+        presentation = new module.Presentation(
+          kind,
+          settings,
+          () => {
+            const canvas = document.createElement('canvas');
+            canvas.style.cssText = 'width:100%;height:100%;object-fit:inherit;display:block';
+            return canvas;
+          },
+          (surface, status) => {
+            generation++;
+            stop();
+            report(status);
+            if (video && surface) {
+              if (video.requestVideoFrameCallback) callback = video.requestVideoFrameCallback(tick);
+              else animation = requestAnimationFrame(tick);
+            }
+          },
+          () => paint()
+        );
+        presentation.start();
+      })
+      .catch((error) => {
+        if (!disposed) {
+          stop();
+          presentation?.dispose();
+          report({ backend: base, reason: String(error) });
         }
-      },
-      () => paint()
-    );
+      });
     submit.current = paint;
     resize.current = () => {
       display = measureDisplaySize(source);
@@ -88,14 +111,14 @@ export function usePresentation(
       if (!document.hidden) paint();
     };
     document.addEventListener('visibilitychange', visible);
-    presentation.start();
     return () => {
+      disposed = true;
       submit.current = () => {};
       resize.current = () => {};
       generation++;
       unobserve();
       stop();
-      presentation.dispose();
+      presentation?.dispose();
       report(null);
       document.removeEventListener('visibilitychange', visible);
     };

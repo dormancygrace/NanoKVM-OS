@@ -19,12 +19,19 @@ export function Rendering() {
     canvas: 'Canvas 2D'
   };
   const classic = mode === 'mjpeg' && status?.backend === 'native';
+  const nativeUnavailable = mode === 'direct' || (mode === 'mjpeg' && !classic);
   return (
     <div className="grid grid-cols-2 items-center gap-2 px-3 py-2 text-sm">
       <span>{t('videoSettings.renderer')}</span>
       <Select
         aria-label={t('videoSettings.renderer')}
-        value={settings.backend}
+        value={
+          classic
+            ? 'native'
+            : nativeUnavailable && settings.backend === 'native'
+              ? 'auto'
+              : settings.backend
+        }
         disabled={classic}
         onChange={(backend) => set({ ...settings, backend })}
         options={Object.entries(names).map(([value, label]) => ({
@@ -32,7 +39,7 @@ export function Rendering() {
           label,
           disabled:
             value === 'native'
-              ? mode === 'direct' || mode === 'mjpeg'
+              ? nativeUnavailable
               : value === 'webgpu'
                 ? !window.isSecureContext || !navigator.gpu
                 : value === 'webgl' && !window.WebGL2RenderingContext

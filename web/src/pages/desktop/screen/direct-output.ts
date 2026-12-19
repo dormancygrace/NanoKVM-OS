@@ -17,7 +17,8 @@ export class DirectOutput {
     private canvas: OffscreenCanvas,
     settings: Settings,
     private display: TargetSize,
-    private report: (status: Status) => void
+    private report: (status: Status) => void,
+    private refresh?: () => void
   ) {
     try {
       this.bitmap =
@@ -29,8 +30,13 @@ export class DirectOutput {
     }
     this.ctx = this.bitmap ? null : canvas.getContext('2d', { alpha: false, desynchronized: true });
     if (!this.bitmap && !this.ctx) throw Error('no output context');
+    this.canvas.addEventListener('contextrestored', this.restore);
     this.configure(settings);
   }
+  private restore = () => {
+    if (this.last || this.idle) this.redraw();
+    else this.refresh?.();
+  };
   configure(settings: Settings) {
     this.presentation?.dispose();
     this.presentation = new Presentation(
@@ -49,14 +55,14 @@ export class DirectOutput {
   private redraw() {
     if (!this.hasFrame) return;
     if (this.last) {
-      this.paint(this.last);
+      this.paint(this.last, true);
       return;
     }
     const source = this.idle ?? this.canvas;
     if (source === this.canvas && !this.presentation?.active) return;
     const frame = new VideoFrame(source, { timestamp: 0 });
     try {
-      this.paint(frame);
+      this.paint(frame, true);
     } finally {
       frame.close();
     }
@@ -68,32 +74,24 @@ export class DirectOutput {
     ctx.drawImage(frame, 0, 0);
     return surface;
   }
-  paint(frame: VideoFrame) {
+  paint(frame: VideoFrame, redraw = false) {
+    if (this.ctx?.isContextLost?.()) return false;
     const size = { width: frame.displayWidth, height: frame.displayHeight };
-    const rendered = this.presentation?.submit(frame, size, this.display) as
+    let rendered = this.presentation?.submit(frame, size, this.display) as
       OffscreenCanvas | undefined;
-    const { width, height } = rendered ?? size;
-    if (this.canvas.width !== width) this.canvas.width = width;
-    if (this.canvas.height !== height) this.canvas.height = height;
-    if (this.bitmap) {
-      let surface = rendered;
-      if (!surface) {
-        if (!this.scratch || this.scratch.width !== width || this.scratch.height !== height)
-          this.scratch = new OffscreenCanvas(width, height);
-        const ctx = this.scratch.getContext('2d', { alpha: false });
-        if (!ctx) throw Error('no fallback context');
-        ctx.drawImage(frame, 0, 0);
-        surface = this.scratch;
-      }
-      const image = surface.transferToImageBitmap();
-      try {
-        this.bitmap.transferFromImageBitmap(image);
-      } catch (error) {
-        image.close();
-        throw error;
-      }
-    } else this.ctx!.drawImage(rendered ?? frame, 0, 0, width, height);
+    try {
+      this.present(frame, rendered, size);
+    } catch (error) {
+      if (!rendered) throw error;
+      this.presentation?.dispose();
+      this.report({ backend: 'canvas', reason: 'presentation transfer failed' });
+      this.present(frame, undefined, size);
+      rendered = undefined;
+    }
+
     this.hasFrame = true;
+    // Resizing must not extend the decoder lease or re-snapshot a static frame.
+    if (redraw && rendered && (this.last || this.idle)) return true;
     const next = rendered ? frame.clone() : undefined;
     this.last?.close();
     this.last = next;
@@ -115,6 +113,30 @@ export class DirectOutput {
           }
         }
       }, 350);
+    return true;
+  }
+  private present(frame: VideoFrame, rendered: OffscreenCanvas | undefined, size: TargetSize) {
+    const { width, height } = rendered ?? size;
+    if (this.canvas.width !== width) this.canvas.width = width;
+    if (this.canvas.height !== height) this.canvas.height = height;
+    if (this.bitmap) {
+      let surface = rendered;
+      if (!surface) {
+        if (!this.scratch || this.scratch.width !== width || this.scratch.height !== height)
+          this.scratch = new OffscreenCanvas(width, height);
+        const ctx = this.scratch.getContext('2d', { alpha: false });
+        if (!ctx) throw Error('no fallback context');
+        ctx.drawImage(frame, 0, 0);
+        surface = this.scratch;
+      }
+      const image = surface.transferToImageBitmap();
+      try {
+        this.bitmap.transferFromImageBitmap(image);
+      } catch (error) {
+        image.close();
+        throw error;
+      }
+    } else this.ctx!.drawImage(rendered ?? frame, 0, 0, width, height);
   }
   capture() {
     if (!this.hasFrame) throw Error('no frame');
@@ -131,6 +153,7 @@ export class DirectOutput {
     this.last?.close();
     this.last = undefined;
     this.idle = undefined;
+    this.canvas.removeEventListener('contextrestored', this.restore);
     this.presentation?.dispose();
   }
 }

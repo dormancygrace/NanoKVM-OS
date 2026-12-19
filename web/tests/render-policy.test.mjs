@@ -11,7 +11,7 @@ test('renderer preference, migration and bounded fallback by source', () => {
     ['direct', null, null, 'off', ['canvas']],
     ['tiles', null, null, 'webgl', ['webgl', 'canvas']],
     ['video', 'auto', 'high', 'off', ['webgpu', 'webgl', 'canvas', 'native']],
-    ['direct', 'native', 'high', null, ['canvas']],
+    ['direct', 'native', 'high', null, ['webgpu', 'webgl', 'canvas']],
     ['video', 'broken', 'invalid', 'webgl', ['native']],
     ['image', 'webgpu', 'high', null, ['native']],
     ['direct', 'webgpu', 'standard', null, ['webgpu', 'webgl', 'canvas']]

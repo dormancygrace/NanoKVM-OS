@@ -7,9 +7,11 @@ import { DirectMetrics } from './direct-metrics.ts';
 import { DirectOutput } from './direct-output';
 import { DirectPlayout } from './direct-playout.ts';
 import type { TargetSize } from './display-size';
-import type { Settings } from './renderer';
+import type { Settings, Status } from './render-policy';
 import { probeTimeout } from './stall-check.ts';
 import { fullVisibleRect, h265PictureSize } from './visible-rect.ts';
+
+let rendererStatus: Status = { backend: 'canvas' };
 
 let output: DirectOutput | undefined;
 let rendering: boolean = false;
@@ -137,7 +139,11 @@ self.onmessage = (event: MessageEvent<WorkerMessage>) => {
         offscreenCanvas,
         event.data.settings ?? { backend: 'auto', high: false },
         event.data.display ?? { width: 0, height: 0 },
-        (status) => self.postMessage({ type: 'renderer', status })
+        (status) => {
+          rendererStatus = status;
+          self.postMessage({ type: 'renderer', status });
+        },
+        requestKeyframe
       );
       streamUrl = url;
       stopped = false;
@@ -147,6 +153,8 @@ self.onmessage = (event: MessageEvent<WorkerMessage>) => {
           self.postMessage({
             type: 'direct-stats',
             stats: metrics!.snapshot({
+              renderer: rendererStatus.backend,
+              rendererFallback: rendererStatus.reason ?? '',
               renderMode,
               decoderPreference,
               playoutDelayMs: playout.delayMs,
@@ -647,7 +655,10 @@ function renderFrame(decoded: VideoFrame) {
 
   const frame = withFullVisibleRect(decoded);
   try {
-    output.paint(frame);
+    if (!output.paint(frame)) {
+      metrics?.count('renderDropped');
+      return;
+    }
     paintSerial++;
     paintedTimestamp = frame.timestamp;
     metrics?.paint(frame.timestamp);

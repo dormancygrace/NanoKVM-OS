@@ -150,6 +150,7 @@ export const H264Direct = ({
           stats?: {
             seconds: number;
             counts: Record<string, number>;
+            renderer: string;
             renderMode: string;
             decoderPreference?: string;
           };
@@ -180,7 +181,7 @@ export const H264Direct = ({
           canvasRef.current.dataset.directStats = JSON.stringify(event.data.stats);
           const output = document.getElementById('direct-diagnostics');
           if (output)
-            output.textContent = `Direct ${event.data.stats.renderMode} (${event.data.stats.decoderPreference ?? 'prefer-hardware'}): received ${event.data.stats.counts.received ?? 0}, decoded ${event.data.stats.counts.decoded ?? 0}, submitted ${event.data.stats.counts.painted ?? 0} / ${event.data.stats.seconds.toFixed(2)}s`;
+            output.textContent = `Direct ${event.data.stats.renderer} ${event.data.stats.renderMode} (${event.data.stats.decoderPreference ?? 'prefer-hardware'}): received ${event.data.stats.counts.received ?? 0}, decoded ${event.data.stats.counts.decoded ?? 0}, submitted ${event.data.stats.counts.painted ?? 0} / ${event.data.stats.seconds.toFixed(2)}s`;
           return;
         }
         if (type === 'stream-error') {

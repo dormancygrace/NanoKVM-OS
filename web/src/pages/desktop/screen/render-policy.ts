@@ -22,7 +22,11 @@ export function readSettings(
 export function candidates(transport: Transport, { backend, high }: Settings): Backend[] {
   if (transport === 'image') return ['native'];
   const base: Backend[] = transport === 'video' ? ['native'] : ['canvas'];
-  if (backend === 'native' || (backend === 'auto' && !high)) return base;
+  if (
+    (backend === 'native' && transport === 'video') ||
+    ((backend === 'auto' || backend === 'native') && !high)
+  )
+    return base;
   const fallback: Backend[] = transport === 'video' ? ['canvas', 'native'] : ['canvas'];
   if (backend === 'canvas') return fallback;
   if (backend === 'webgl') return ['webgl', ...fallback];

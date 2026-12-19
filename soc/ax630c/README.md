@@ -540,6 +540,11 @@ uses the SDK tools directly. The C906 backend applies to the SG2002.
   shared memory. The AX630C port in `boot/optee` starts the public EIP-130
   through mailbox 1 and checks acceptance before mailbox 2 is used by
   U-Boot and Linux. The firmware comes from the pinned SDK at build time.
+  On some warm boots the engine reports `0x80000400` as its initial
+  CRC check finishes, before OP-TEE writes the firmware header. For that
+  exact initial status OP-TEE pulses the five public engine reset lines
+  once and waits for the CRC check again. Firmware validation still runs
+  as usual. A failed second check or a rejected image ends initialization.
   This payload has no user TA loader or REE file storage. Linux uses the
   engine directly and does not need CONFIG_TEE for this boot path.
 
@@ -547,7 +552,10 @@ I tested BL31 and OP-TEE in slot B under the stock SPL with U-Boot
 2026.10 and Linux 7.3.9. Two boots enabled Linux KASLR and initialized
 the CRNG at kernel entry. I read 4096 bytes from `/dev/hwrng` with
 `axera-eip130` selected on each boot and after taking CPU1 offline and
-online. These checks cover BL31 and BL32 with the existing system.
+online. In a separate series of 12 warm boots with the reset fix, I saw
+the initial CRC error four times. All four recovered within the same boot.
+All 12 boots enabled KASLR and returned 4096 bytes from the EIP-130 hwrng.
+These checks cover BL31 and BL32 with the existing system.
 The full image and the SPL built here still need a hardware boot test.
 
 I check the SDK version against `build/version.mak`. The daily upstream

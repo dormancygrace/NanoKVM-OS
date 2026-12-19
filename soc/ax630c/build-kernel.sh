@@ -15,11 +15,12 @@
 # clang, ld.lld, llvm-* and dtc come from PATH (LLVM 23). Outputs in OUT:
 #   Image, ax630c-nanokvm-pro-stock.dtb (dtc -p 4096 -a 8),
 #   kernel.gz, dtb.gz (GZIPD payloads), kernel.img, dtb.img (signed, with -k),
-#   SHA256SUMS (this run's outputs only).
+#   modules/ (lib/modules for the root file system), SHA256SUMS (this run's
+#   outputs only).
 # Check new payloads on the device's GZIPD block before writing them (README).
 set -eo pipefail
 
-usage() { sed -n 2,19p "$0"; exit 2; }
+usage() { sed -n 2,20p "$0"; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 out= sysroot= key=
@@ -50,6 +51,7 @@ for input in "$sysroot" ${key:+"$key"} "$repo"; do
 done
 mkdir -p "$out"; touch "$out/$marker"
 rm -f "$out"/{Image,ax630c-nanokvm-pro-stock.dtb,kernel.gz,dtb.gz,kernel.img,dtb.img,SHA256SUMS}
+rm -rf "$out/modules"
 
 # Linux, pinned in platform/sources.lock
 read -r _ url sha < <(grep -E '^linux[[:space:]]' "$repo/platform/sources.lock")
@@ -76,7 +78,10 @@ $make olddefconfig >/dev/null
 # the committed config must already be complete: only the initramfs path may differ
 diff <(grep -v '^CONFIG_INITRAMFS_SOURCE=' "$here/kernel/config") \
      <(grep -v '^CONFIG_INITRAMFS_SOURCE=' "$kout/.config")
-$make Image axera/ax630c-nanokvm-pro-stock.dtb
+$make Image modules axera/ax630c-nanokvm-pro-stock.dtb
+# The modules for the root file system, without the links into this tree.
+$make INSTALL_MOD_PATH="$out/modules" INSTALL_MOD_STRIP=1 modules_install >/dev/null
+rm -f "$out"/modules/lib/modules/*/build "$out"/modules/lib/modules/*/source
 
 cp "$kout/arch/arm64/boot/Image" "$out/Image"
 # U-Boot grows /chosen in place: the blob needs room for it. -a 8 keeps its

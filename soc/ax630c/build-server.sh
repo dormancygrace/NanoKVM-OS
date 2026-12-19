@@ -1,0 +1,94 @@
+#!/bin/bash
+# Build NanoKVM-Server and its helpers for the NanoKVM Pro (AX630C).
+#
+#   soc/ax630c/build-server.sh -o OUT
+#
+# The sources are those of the SG2002 build, fetched and checked by
+# platform/build.sh into OUT/downloads. The libraries the server links
+# against (OpenSSL, zlib, libcurl, libc++) are Alpine 3.25's for aarch64,
+# installed in OUT/sysroot with apk.static, and the image installs the same
+# packages. libkvm is rootfs/kvm_none.c: no capture yet.
+# Needs clang, lld and the llvm tools of LLVM 23, cmake, ninja, apk.static
+# and the platform/build.sh prerequisites.
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+usage() { sed -n 2,11p "$0"; exit 2; }
+out=''
+while getopts o: opt; do
+    case $opt in
+        o) out=$(realpath -m "$OPTARG") ;;
+        *) usage ;;
+    esac
+done
+[ -n "$out" ] || usage
+case $out/ in "$repo"/*) echo "OUT must be outside the repository" >&2; exit 2 ;; esac
+mkdir -p "$out"
+
+# The pinned sources, with the functions of the SG2002 build.
+eval "$(bash "$repo/platform/build.sh" -o "$out" component-functions)"
+here_ax=$here
+here=$repo/platform
+dl=$out/downloads
+img=$out/images  # used by web() from component-functions
+export img
+lock_files
+fetch cups libwebsockets glaze rapidyaml libjpeg-turbo libspng live555 curl transmission \
+    libdatachannel libjuice libsrtp usrsctp plog alpine-aarch64 node pnpm
+prepare_server
+# The web UI, as for the SG2002: OUT/images/web.
+web
+here=$here_ax
+
+# The aarch64 sysroot. The keys are those of the pinned minirootfs.
+sys=$out/sysroot keys=$out/apk-keys
+read -r _ url _ < <(grep -E '^alpine-aarch64[[:space:]]' "$repo/platform/sources.lock")
+rm -rf "$sys" "$keys"
+mkdir -p "$keys"
+tar -xzf "$dl/${url##*/}" -C "$keys" --strip-components=4 ./etc/apk/keys
+apk.static --arch aarch64 --root "$sys" --initdb --usermode --no-scripts --no-cache --keys-dir "$keys" \
+    -X https://dl-cdn.alpinelinux.org/alpine/v3.25/main -X https://dl-cdn.alpinelinux.org/alpine/v3.25/community \
+    add musl-dev linux-headers compiler-rt libc++-dev libc++-static llvm-libunwind-dev llvm-libunwind-static openssl-dev openssl-libs-static zlib-dev curl-dev > "$out/sysroot.log"
+apk.static --root "$sys" info -v 2>/dev/null | sort > "$out/sysroot-packages.txt"
+
+# The compilers and the CMake toolchain file server-cpp/build.sh takes.
+sdk=$out/sdk
+mkdir -p "$sdk/resource"
+# The compiler's own headers with Alpine's aarch64 compiler-rt.
+ln -sfn "$(clang -print-resource-dir)/include" "$sdk/resource/include"
+ln -sfn "$sys/usr/lib/llvm23/lib/clang/23/lib" "$sdk/resource/lib"
+flags="--target=aarch64-alpine-linux-musl --sysroot=$sys -resource-dir=$sdk/resource"
+flags="$flags -rtlib=compiler-rt -unwindlib=libunwind -fuse-ld=lld -Wno-unused-command-line-argument"
+# The C++ runtime is linked in, as on the SG2002: Alpine's libc++.a lacks
+# libc++abi, so libc++ in this directory, searched first, is a linker script
+# with all three archives.
+mkdir -p "$sdk/lib"
+printf 'GROUP(%s/usr/lib/libc++.a %s/usr/lib/libc++abi.a %s/usr/lib/libunwind.a)\n' "$sys" "$sys" "$sys" > "$sdk/lib/libc++.a"
+flags="$flags -L$sdk/lib"
+printf '#!/bin/sh\nexec clang %s "$@"\n' "$flags" > "$sdk/cc"
+printf '#!/bin/sh\nexec clang++ %s -stdlib=libc++ -nostdinc++ -isystem %s "$@"\n' "$flags" "$sys/usr/include/c++/v1" > "$sdk/cxx"
+chmod 0755 "$sdk/cc" "$sdk/cxx"
+cat > "$sdk/toolchain.cmake" <<CMAKE
+set(CMAKE_SYSTEM_NAME Linux)
+set(CMAKE_SYSTEM_PROCESSOR aarch64)
+set(CMAKE_C_COMPILER $sdk/cc)
+set(CMAKE_CXX_COMPILER $sdk/cxx)
+set(CMAKE_ASM_COMPILER $sdk/cc)
+set(CMAKE_AR $(command -v llvm-ar))
+set(CMAKE_RANLIB $(command -v llvm-ranlib))
+set(CMAKE_SYSROOT $sys)
+set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+CMAKE
+
+# OpenSSL, zlib and libkvm as server-cpp/build.sh takes them.
+mkdir -p "$out/openssl" "$out/zlib" "$out/native"
+ln -sfn "$sys/usr/include" "$out/openssl/include"
+ln -sf "$sys/usr/lib/libssl.so" "$sys/usr/lib/libcrypto.so" "$sys/usr/lib/libssl.a" "$sys/usr/lib/libcrypto.a" "$out/openssl/"
+ln -sf "$sys/usr/include/zlib.h" "$sys/usr/include/zconf.h" "$sys/usr/lib/libz.so" "$out/zlib/"
+"$sdk/cc" -O2 -Wall -Wextra -Werror -fPIC -shared -Wl,-soname,libkvm.so \
+    -I"$repo/soc/sg2002/support/additional/kvm/include" -o "$out/native/libkvm.so" "$here/rootfs/kvm_none.c"
+
+NANOKVM_LLVM_SDK=$sdk CROSS=llvm- CFLAGS=-O2 PGO=none LTO=none \
+    OPENSSL=$out/openssl ZLIB=$out/zlib NATIVE=$out/native CMAKE=$(command -v cmake) JOBS=$(nproc) \
+    bash "$repo/server-cpp/build.sh" "$out/server/src" "$out/server-out"

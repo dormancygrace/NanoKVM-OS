@@ -75,7 +75,10 @@ printf '%s\n' https://dl-cdn.alpinelinux.org/alpine/v3.25/main \
 # the time zone setting.
 chroot "$r" /sbin/apk --no-cache add alpine-base chrony tzdata openssh-server \
     libssl3 libcrypto3 zlib libcurl iproute2 ethtool wpa_supplicant hostapd iw nftables \
-    avahi avahi-openrc dbus dbus-openrc dnsmasq openresolv
+    avahi avahi-openrc dbus dbus-openrc dnsmasq openresolv e2fsprogs-extra
+# root's password where no stock system provides one (the full eMMC image):
+# "root", as on the SG2002 system. On the stock partition /init replaces it.
+printf 'root:root\n' | chroot "$r" chpasswd
 umount -l "$r/dev" "$r/proc"
 rm "$r/etc/resolv.conf"
 

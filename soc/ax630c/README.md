@@ -6,7 +6,8 @@ mainline U-Boot that replaces the stock one, and the tools to boot both from
 the stock loader chain. The HDMI receiver and
 capture are part of it; the encoder is not yet. The kernel
 carries a bring-up initramfs, which can switch to an Alpine root file system
-image kept on the stock root partition.
+image kept on the stock root partition. The boot chain below U-Boot builds
+from Sipeed's SDK, and a full eMMC image replaces the stock system.
 
 | Path | Contents |
 |---|---|
@@ -14,11 +15,15 @@ image kept on the stock root partition.
 | `bringup/` | The bring-up `/init`, its DHCP script and `initramfs.sh`, which stages the initramfs |
 | `rootfs/` | The services and settings of the root file system image, and `nkos-boot-ok.c` |
 | `uboot/` | Patches for U-Boot v2026.10, the board's defconfig among them |
-| `tools/axpack.py` | Packs a file into a GZIPD payload and signs it into an Axera boot image |
+| `boot/` | Patches for the SDK's boot stages (OP-TEE) |
+| `sources.lock` | The Arm GNU toolchain and the pinned paths of Sipeed's AX620E SDK |
+| `tools/axpack.py` | Packs a file into a GZIPD payload, signs it into an Axera boot image, and signs the first-stage loader |
 | `build-kernel.sh` | Builds the kernel, the dtb and both boot images |
 | `build-uboot.sh` | Builds U-Boot and its `uboot` partition image |
 | `build-rootfs.sh` | Builds the root file system image |
 | `build-server.sh` | Builds NanoKVM-Server, its helpers and the web UI for aarch64 |
+| `build-boot.sh` | Builds the first-stage loader, its DDR-init partition, TF-A and OP-TEE |
+| `build-image.sh` | Assembles the full eMMC image |
 
 ## Kernel
 
@@ -465,12 +470,68 @@ cache lines while the block writes it. Stale lines overwrite parts of a
 correct output, mostly at its start; `axgzip` cleans and invalidates the
 range by address, and without that the output CRC is wrong.
 
+## Full eMMC image
+
+`build-image.sh` writes the whole eMMC in the stock layout: the stages
+below U-Boot from `build-boot.sh`, this U-Boot, the kernel and the dtb, the
+same images in both slots, and a root partition that carries the root file
+system image. The `env`, `logo` and `boot` partitions stay empty: nothing in
+this chain reads them. It is meant for the methods that write the whole
+eMMC. In Sipeed's USB disk mode (hold the User button while powering on) the
+stock U-Boot shows the eMMC to the computer as a disk, and Etcher, Rufus or
+`dd` writes `nanokvm-pro-emmc.img.xz` to it. That mode belongs to the stock
+U-Boot, so it is gone once the image is written. The way back is the boot
+ROM's download mode (hold User for about 10 s while powering on) with
+Sipeed's AXDL tool and their `.axp` image.
+
+`build-boot.sh` builds the stages below U-Boot from the paths of Sipeed's
+AX620E SDK pinned in `sources.lock`, with the Arm GNU Toolchain pinned there
+too:
+
+- the first-stage loader with the DDR set-up (`boot/bl1`), which the boot ROM
+  loads. `axpack.py spl` writes its header and both copies the ROM reads,
+  with an empty security engine firmware member: secure boot is not fused,
+  and the engine firmware is not fetched. The DDR-init partition is a header
+  without a payload, as in the stock image (`axpack.py ddrinit`). Sipeed
+  publishes the SDK under the MIT licence; some of the loader's files carry
+  an Axera copyright notice.
+- TF-A 2.7 (BSD-3-Clause), BL31 with the OP-TEE dispatcher and the
+  firewall, with the SDK's memory map.
+- OP-TEE 3.21 (BSD-2-Clause) without the cipher engine and eFuse drivers,
+  which carry Axera's proprietary licence. `boot/optee/0001` makes the
+  platform build without them: it reports no hardware unique key, and the
+  eFuse system calls return an error.
+
+TF-A, OP-TEE and U-Boot are GZIPD payloads in Axera images. The SDK's
+development key signs every image; the boot ROM checks no key on the Pro.
+
+The root partition is a carrier: an ext4 file system with
+`/nkos/rootfs.img`, the empty `/nkos/carrier` and `/nkos/boot-once`, and
+`/data`. With `/nkos/carrier` the bring-up `/init` boots the image on every
+boot, armed or not, because there is no stock system to return to. It also
+keeps the image's own login: root's password is `root` until it is changed,
+and `nkos-state` keeps `/etc/shadow` and root's `authorized_keys` with the
+other settings. eth0 gets a locally administered address derived from the
+chip UID, which the first-stage loader leaves in on-chip RAM. The factory
+address lives on the stock root partition, which the image replaces, so the
+DHCP lease is not the stock system's. On the first boot `nkos-data` grows
+the file system to the end of the eMMC. An update writes a new image to
+`/media/stock/nkos`, as on the stock partition.
+
 ## Build
 
 ```
-soc/ax630c/build-kernel.sh -o OUT -s SYSROOT -k private.pem
-soc/ax630c/build-uboot.sh -o OUT -k private.pem
+soc/ax630c/build-boot.sh -o BOOT
+soc/ax630c/build-kernel.sh -o OUT -s SYSROOT -k BOOT/sdk/tools/imgsign/private.pem
+soc/ax630c/build-uboot.sh -o OUT -k BOOT/sdk/tools/imgsign/private.pem
+soc/ax630c/build-image.sh -o OUT -b BOOT -u UBOOT -k KERNEL -r ROOTFS
 ```
+
+`build-boot.sh` fetches its inputs into `BOOT/downloads` and checks each
+path of the SDK by its Git object id; the SDK's key is then at
+`BOOT/sdk/tools/imgsign/private.pem`. `build-image.sh` takes the outputs of
+the other scripts (`build-kernel.sh` and `build-uboot.sh` with the key) and
+writes `nanokvm-pro-emmc.img.xz`.
 
 `build-uboot.sh` takes its own OUT under the same rules as the kernel's and
 writes `u-boot.bin`, `uboot.gz` and, with the key, `uboot.img`.

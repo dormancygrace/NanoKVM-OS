@@ -25,6 +25,9 @@ files="etc/hostname etc/hosts etc/timezone etc/localtime etc/chrony.conf etc/mac
     etc/ssh/ssh_host_rsa_key etc/ssh/ssh_host_rsa_key.pub
     etc/ssh/ssh_host_ecdsa_key etc/ssh/ssh_host_ecdsa_key.pub
     etc/ssh/ssh_host_mldsa44_ed25519_key etc/ssh/ssh_host_mldsa44_ed25519_key.pub"
+# The full eMMC image has no stock system whose login /init installs: there
+# root's password and authorized keys are the device's settings too.
+[ -e /media/stock/nkos/carrier ] && files="$files etc/shadow root/.ssh/authorized_keys"
 
 depend() {
     need localmount

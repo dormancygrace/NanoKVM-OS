@@ -185,7 +185,7 @@ The [platform build](platform/README.md) uses **Buildroot 2026.11**, **U-Boot 20
 <details>
 <summary>🌍 Translators</summary>
 
-Thank you to **[Pavel Borecki](https://github.com/p-bo)** for Czech, **[Alexander-Ger-Reich](https://github.com/Alexander-Ger-Reich)** for German and English UI maintenance, and **[polyzium](https://github.com/polyzium)** for Russian localization — and to everyone who translates, reviews, and improves the words on screen. See the [translation credits and contribution guide](TRANSLATING.md#translation-credits).
+Thank you to **[Pavel Borecki](https://github.com/p-bo)** for Czech, **[Alexander-Ger-Reich](https://github.com/Alexander-Ger-Reich)** for German and English UI maintenance, and **[polyzium](https://github.com/polyzium)** for Russian localization, **[Daniel Nylander](https://hosted.weblate.org/user/yeagersthlm2/)** for Swedish, and **[György Tamás Vizi](https://hosted.weblate.org/user/wise0tamas/)** for Hungarian. Thank you to everyone who translates, reviews, and improves the words on screen. See the [translation credits and contribution guide](TRANSLATING.md#translation-credits).
 
 **[Hosted Weblate](https://hosted.weblate.org/engage/nanokvm-os/)** is our community translation platform. Thank you to the Weblate project for the tools and hosting that let people contribute directly from their browser. [Help translate NanoKVM OS](https://hosted.weblate.org/engage/nanokvm-os/).
 

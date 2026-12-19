@@ -1,0 +1,26 @@
+#!/sbin/openrc-run
+# /data, where the server keeps disk images, the user disk and files: the
+# stock system's /data directory on its root partition, so both systems see
+# the same images, as on the SG2002, where both use the exFAT partition.
+
+description="NanoKVM data directory"
+
+depend() {
+    need localmount
+    before nkos-usb nkos-server
+}
+
+start() {
+    ebegin "Mounting /data"
+    mountpoint -q /data ||
+        { mkdir -p /media/stock/data &&
+            mount --bind /media/stock/data /data &&
+            mount -o remount,bind,nosuid,nodev,noexec /data; }
+    eend $?
+}
+
+stop() {
+    ebegin "Unmounting /data"
+    ! mountpoint -q /data || umount /data
+    eend $?
+}

@@ -264,6 +264,11 @@ link mode of the `/boot/eth.*` files the server writes; `/boot` is a
 directory of the root file system here. The server installs its udhcpc
 hooks in `/etc/udhcpc`, which Alpine's udhcpc script runs.
 
+`nkos-data` mounts the stock system's `/data` directory (on its root
+partition, 28 GiB) at `/data` with `nosuid`, `nodev` and `noexec`, as the
+SG2002 system mounts its exFAT partition: the server keeps disk images, the
+user disk and files there, and both systems see the same images.
+
 The Pro has no chip UID the system can read. Its factory record is eth0's
 MAC address, in the stock `/etc/network/interfaces`, which the boot assigns
 (step 3 above); the USB network function takes its two addresses from a hash

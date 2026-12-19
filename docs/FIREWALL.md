@@ -21,7 +21,10 @@ connection states and allow related packets and tracked replies. Original
 direction packets, including packets on existing inbound connections, still
 go through the user rules.
 
-**Allow management from my address** puts an accept rule for the current TCP peer\nand web port at the top of the draft. It takes effect when you select **Apply**.\n\nStart with an `input` accept rule for your management address or subnet. To
+**Allow management from my address** puts an accept rule for the current TCP peer
+and web port at the top of the draft. It takes effect when you select **Apply**.
+
+Start with an `input` accept rule for your management address or subnet. To
 limit it to one service, specify its destination port. For example, HTTPS
 often uses `tcp` port `443` and SSH often uses `tcp` port `22`. Port-based
 rules for the Web UI may require additional rules for media, discovery and VPN
@@ -34,6 +37,19 @@ confirms the change automatically on success. The probe must pass the filter
 even if the browser reuses its connection. Failure to confirm or a restart
 before confirmation restores the previous filter. If a confirmed filter later
 blocks access, use the [boot partition bypass](SETTINGS-RECOVERY.md#recover-access-when-a-firewall-rule-blocks-management).
+
+## Automatic service rules
+
+Enter IPv4 or IPv6 source addresses or CIDRs under **Automatic service rules**,
+then select **Apply**. **Add my address** fills in the current client address.
+An empty source list leaves automatic access disabled.
+
+The firewall checks listening sockets every three seconds and shows the
+service, protocol, port and destination of each automatic allowance. It
+recognizes the Web UI, SSH, RTSP, IPMI, mDNS, SNMP and TCP OpenVPN. Stopping a
+listener removes its allowance on the next successful check. The kernel also
+expires permissions after ten seconds if the checks stop. Manual Filter Rules
+are evaluated first and can deny an otherwise allowed connection.
 
 Open **Active rules** to read the filter and packet counters currently loaded in the kernel.
 

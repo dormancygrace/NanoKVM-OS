@@ -312,6 +312,7 @@ int main(int argc, char **argv)
 		return 2;
 	}
 	int status = http::run(conf, router, [] {
+		network::watch_firewall_services();
 		system::tls::start();
 		video::hdmi::start();
 		// StartNotifyWatch: the host's power LED and the HDMI signal while capture runs.

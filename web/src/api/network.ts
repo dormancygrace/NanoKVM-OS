@@ -433,7 +433,20 @@ export type FilterRule = {
   enabled: boolean;
 };
 
-export type FirewallConfig = { enabled: boolean; rules: FilterRule[] };
+export type FirewallConfig = { enabled: boolean; rules: FilterRule[]; serviceSources: string[] };
+export type FirewallServiceRule = {
+  service: string;
+  protocol: 'tcp' | 'udp';
+  destination: string;
+  port: number;
+  family: 4 | 6;
+};
+
+export function getFirewallServices() {
+  return http.get<{ rules: FirewallServiceRule[]; sources: string[]; failed: boolean }>(
+    '/api/network/firewall/services'
+  );
+}
 
 export type FirewallManagement = { source: string; port: number };
 

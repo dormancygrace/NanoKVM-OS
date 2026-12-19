@@ -1,7 +1,9 @@
 #include "network/internal.hpp"
+#include "network/firewall_services.hpp"
 
 #include "auth/session.hpp"
 #include "common/log.hpp"
+#include "common/loop.hpp"
 #include "common/process.hpp"
 #include "http/router.hpp"
 
@@ -24,7 +26,17 @@ struct FilterRule {
 struct Filter {
 	bool enabled = false;
 	std::vector<FilterRule> rules;
+	std::vector<std::string> serviceSources;
 };
+
+constexpr auto service_interval = std::chrono::seconds(3);
+constexpr auto service_lease = std::chrono::seconds(10);
+using Clock = std::chrono::steady_clock;
+std::mutex services_mu;
+std::vector<std::string> live_sources;
+std::vector<FirewallListener> installed_services;
+Clock::time_point service_expiry;
+bool service_error = false;
 
 // Render only canonical addresses and a fixed vocabulary. User input never
 // becomes an nftables statement, expression or glob.
@@ -50,6 +62,18 @@ bool address(std::string &rule, const std::string &value, const char *field, int
 
 std::optional<std::string> render(const Filter &config, std::string &error)
 {
+	if (config.serviceSources.size() > 16) {
+		error = "At most 16 automatic service source addresses are supported.";
+		return std::nullopt;
+	}
+	for (const auto &source : config.serviceSources) {
+		std::string term;
+		int family = 0;
+		if (source.empty() || !address(term, source, "saddr", family)) {
+			error = "Invalid automatic service source address or CIDR.";
+			return std::nullopt;
+		}
+	}
 	if (config.rules.size() > max_rules) {
 		error = "At most 128 filter rules are supported.";
 		return std::nullopt;
@@ -97,8 +121,10 @@ std::optional<std::string> render(const Filter &config, std::string &error)
 	    "meta nfproto ipv6 udp sport 547 udp dport 546 accept\n"
 	    "meta nfproto ipv6 udp sport 546 udp dport 547 accept\n";
 	return script + "table inet nkos_fw {\n"
+	       "set service_ports { type inet_proto . inet_service; flags timeout; }\n"
+	       "chain services {}\n"
 	       "chain input {\ntype filter hook input priority 0; policy drop;\niifname \"lo\" accept\n" +
-	       state + icmp + dhcp + input + "}\n"
+	       state + icmp + dhcp + input + "jump services\n}\n"
 	       "chain forward {\ntype filter hook forward priority 0; policy drop;\n" +
 	       state + forward + "}\n"
 	       "chain output {\ntype filter hook output priority 0; policy accept;\noifname \"lo\" accept\n" +
@@ -115,6 +141,61 @@ Error nft(const std::string &commands, bool check_only)
 	log::error("firewall nftables {} failed: {} {}", check_only ? "check" : "load", result.error, result.output);
 	return make_error(check_only ? "nftables rejected the filter. See the system log." :
 	                               "nftables could not load the filter. See the system log.");
+}
+
+Error install_filter(const Filter &config, const std::string &commands)
+{
+	std::lock_guard lock(services_mu);
+	if (auto err = nft(commands, false)) return err;
+	live_sources = config.enabled ? config.serviceSources : std::vector<std::string>{};
+	installed_services.clear();
+	service_expiry = {};
+	service_error = false;
+	return {};
+}
+
+void refresh_services()
+{
+	std::lock_guard lock(services_mu);
+	if (live_sources.empty()) return;
+	auto discovered = firewall_listeners();
+
+	std::string rules = "flush chain inet nkos_fw services\n";
+	std::set<std::pair<std::string, int>> allowed_ports;
+	std::vector<FirewallListener> applied;
+	for (const auto &entry : discovered.value_or(std::vector<FirewallListener>{})) {
+		bool allowed = false;
+		for (const auto &source : live_sources) {
+			std::string match;
+			int family = 0;
+			if (!address(match, source, "saddr", family) || family != entry.family ||
+			    !address(match, entry.destination, "daddr", family)) continue;
+			rules += "add rule inet nkos_fw services " + match + entry.protocol + " dport " +
+			            std::to_string(entry.port) + " meta l4proto . th dport @service_ports counter accept comment " +
+			            quote(entry.service) + "\n";
+			allowed = true;
+		}
+		if (allowed) {
+			allowed_ports.emplace(entry.protocol, entry.port);
+			applied.push_back(entry);
+		}
+	}
+	std::string commands = "flush set inet nkos_fw service_ports\n";
+	for (const auto &[protocol, port] : allowed_ports)
+		commands += "add element inet nkos_fw service_ports { " + protocol + " . " +
+		            std::to_string(port) + " timeout " + std::to_string(service_lease.count()) + "s }\n";
+
+	if (applied.empty() && installed_services.empty()) {
+		service_error = !discovered;
+		return;
+	}
+	if (applied != installed_services) commands += rules;
+	auto err = nft(commands, false);
+	service_error = !!err || !discovered;
+	if (!err) {
+		installed_services = std::move(applied);
+		service_expiry = Clock::now() + service_lease;
+	}
 }
 
 std::optional<Filter> load(Error &err)
@@ -150,7 +231,7 @@ Error reload_firewall()
 	auto commands = render(*config, reason);
 	if (!commands) return make_error(reason);
 	if (auto err = nft(*commands, true)) return err;
-	return nft(*commands, false);
+	return install_filter(*config, *commands);
 }
 
 void start_firewall()
@@ -159,8 +240,30 @@ void start_firewall()
 	if (auto err = reload_firewall()) log::error("firewall startup failed: {}", err.text);
 }
 
+void watch_firewall_services()
+{
+	loop::blocking([] {
+		refresh_services();
+		loop::post([] {
+			if (!loop::stopping()) loop::after(service_interval, watch_firewall_services);
+		});
+	});
+}
+
 void add_firewall_routes(http::Router &router)
 {
+	router.add("GET", "/api/network/firewall/services", auth::guarded([](http::Request &req, http::Response &out) {
+		http::defer(req, out, [](http::Response &res) {
+			std::lock_guard lock(services_mu);
+			std::string rules;
+			if (Clock::now() < service_expiry && glz::write_json(installed_services, rules))
+				return reply(res, -1, "Cannot read automatic rules.");
+			reply(res, 0, "", "{\"rules\":" + (rules.empty() ? "[]" : rules) +
+			      ",\"sources\":" + json_strings(live_sources, false) +
+			      ",\"failed\":" + (service_error ? "true}" : "false}"));
+		});
+	}, auth::Guard{{"admin"}}));
+
 	router.add("GET", "/api/network/firewall/active", auth::guarded([](http::Request &req, http::Response &out) {
 		http::defer(req, out, [](http::Response &res) {
 			constexpr auto timeout = std::chrono::seconds(2);
@@ -209,10 +312,10 @@ void add_firewall_routes(http::Router &router)
 			if (glz::write_json(config, saved)) return reply(res, -1, "Cannot save the firewall settings.");
 			Error err;
 			auto trial = begin_trial("firewall", {paths.firewall_file}, err,
-			    [commands = std::move(*commands), saved = std::move(saved)] {
+			    [config = std::move(config), commands = std::move(*commands), saved = std::move(saved)] {
 				    if (exists(recovery_marker)) return make_error("Firewall disabled by /boot/firewall.disable.");
 				    if (auto err = atomicfile_write(paths.firewall_file, saved, 0600)) return err;
-				    return nft(commands, false);
+				    return install_filter(config, commands);
 			    });
 			if (!trial) return reply(res, -1, err.text);
 			trial_start(trial);

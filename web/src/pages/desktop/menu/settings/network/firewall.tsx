@@ -7,10 +7,12 @@ import {
   activateFirewall,
   getActiveFirewallRules,
   getFirewall,
+  getFirewallServices,
   stageFirewall,
   type FilterRule,
   type FirewallConfig,
-  type FirewallManagement
+  type FirewallManagement,
+  type FirewallServiceRule
 } from '@/api/network.ts';
 import { networkTrialDone, pendingNetworkTrial, startNetworkTrial } from '@/lib/network-trial.ts';
 import { showRequestError } from '@/lib/show-request-error.ts';
@@ -25,6 +27,13 @@ export const Firewall = () => {
   const { t } = useTranslation();
   const [config, setConfig] = useState<FirewallConfig>();
   const [peer, setPeer] = useState('');
+  const [sourceText, setSourceText] = useState('');
+  const [services, setServices] = useState<{
+    rules: FirewallServiceRule[];
+    sources: string[];
+    failed: boolean;
+  }>();
+  const [servicesFailed, setServicesFailed] = useState(false);
   const [management, setManagement] = useState<FirewallManagement | null>(null);
   const [recovery, setRecovery] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -49,6 +58,7 @@ export const Firewall = () => {
         return;
       }
       setConfig(rsp.data.config);
+      setSourceText(rsp.data.config.serviceSources.join('\n'));
       setPeer(rsp.data.peer);
       setManagement(rsp.data.management);
       setRecovery(rsp.data.recovery);
@@ -73,6 +83,28 @@ export const Firewall = () => {
     return () => window.removeEventListener(networkTrialDone, settled);
   }, [load, testing]);
 
+  useEffect(() => {
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll() {
+      try {
+        const rsp = await getFirewallServices();
+        if (stopped) return;
+        if (rsp.code === 0) setServices(rsp.data);
+        setServicesFailed(rsp.code !== 0);
+      } catch {
+        if (!stopped) setServicesFailed(true);
+      } finally {
+        if (!stopped) timer = setTimeout(() => void poll(), 3000);
+      }
+    }
+    void poll();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, []);
+
   const busy = saving || testing || recovery;
 
   async function apply() {
@@ -80,7 +112,10 @@ export const Firewall = () => {
     setSaving(true);
     setError('');
     try {
-      const rsp = await stageFirewall(config);
+      const rsp = await stageFirewall({
+        ...config,
+        serviceSources: sourceText.split(/\s+/).filter(Boolean)
+      });
       if (rsp.code !== 0) {
         setError(rsp.msg);
         return;
@@ -326,6 +361,73 @@ export const Firewall = () => {
                   <p className="text-fg-muted px-2 py-3 text-sm">{label('empty')}</p>
                 )}
               </div>
+              <SettingsSection title={label('automaticRules')} description={label('automaticHelp')}>
+                <div className="space-y-3">
+                  <label className="block text-sm">
+                    {label('automaticSources')}
+                    <Input.TextArea
+                      className="mt-1"
+                      rows={2}
+                      spellCheck={false}
+                      disabled={busy}
+                      value={sourceText}
+                      placeholder="192.168.10.0/24"
+                      onChange={(event) => setSourceText(event.target.value)}
+                    />
+                  </label>
+                  {management && (
+                    <Button
+                      disabled={busy || sourceText.split(/\s+/).includes(management.source)}
+                      onClick={() =>
+                        setSourceText(
+                          [sourceText.trim(), management.source].filter(Boolean).join('\n')
+                        )
+                      }
+                    >
+                      {label('automaticAddClient')}
+                    </Button>
+                  )}
+                  {(servicesFailed || services?.failed) && (
+                    <Alert type="warning" showIcon title={label('automaticFailed')} />
+                  )}
+                  {services &&
+                    !servicesFailed &&
+                    (services.rules.length ? (
+                      <div className="overflow-x-auto">
+                        <p className="text-fg-muted text-xs">
+                          {t('firewall.automaticActiveSources', {
+                            sources: services.sources.join(', ')
+                          })}
+                        </p>
+                        <table className="w-full text-left text-sm">
+                          <thead>
+                            <tr className="border-line text-fg-muted border-b">
+                              {['service', 'protocol', 'port', 'destination'].map((key) => (
+                                <th key={key} scope="col" className="p-2 font-medium">
+                                  {label(key)}
+                                </th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {services.rules.map((rule) => (
+                              <tr className="border-line border-b" key={JSON.stringify(rule)}>
+                                <td className="p-2">{t('firewall.services.' + rule.service)}</td>
+                                <td className="p-2">{rule.protocol}</td>
+                                <td className="p-2">{rule.port}</td>
+                                <td className="p-2 font-mono text-xs">
+                                  {rule.destination || (rule.family === 4 ? '0.0.0.0/0' : '::/0')}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : (
+                      <p className="text-fg-muted text-sm">{label('automaticEmpty')}</p>
+                    ))}
+                </div>
+              </SettingsSection>
               <div className="flex justify-end">
                 <Button
                   type="primary"

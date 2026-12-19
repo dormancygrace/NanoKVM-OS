@@ -25,6 +25,7 @@ void publish_discovery();
 // Returns true when a firewall rollback owns startup loading of its table.
 bool restore_pending_trial();
 void start_firewall();
+void watch_firewall_services();
 void start_gateway_check();
 
 // A Wake-on-LAN packet for the MCP tools (network.Wake): 0 on success, else the API code with message.

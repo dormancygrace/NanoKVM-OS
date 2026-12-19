@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
+#include <console.h>
+#include <drivers/serial8250_uart.h>
 #include <initcall.h>
 #include <io.h>
 #include <kernel/delay.h>
@@ -6,6 +8,7 @@
 #include <platform_config.h>
 
 #define PERIPH 0x04870000
+#define UART0 0x04880000
 #define ENGINE 0x04900000
 #define CONTROL 0x3f00
 #define STATUS 0x3fe0
@@ -20,8 +23,8 @@
 #define RAM_END 0x17800
 
 extern const uint32_t eip130_fw[];
-register_phys_mem(MEM_AREA_IO_SEC, PERIPH, 0x1000);
-register_phys_mem(MEM_AREA_IO_SEC, ENGINE, RAM_END);
+register_phys_mem_pgdir(MEM_AREA_IO_SEC, PERIPH, 0x1000);
+register_phys_mem_pgdir(MEM_AREA_IO_SEC, ENGINE, RAM_END);
 
 /* Boot the public engine before BL33. Mailbox 1 carries the validation
  * token. U-Boot and Linux use mailbox 2 after the firmware is running. */
@@ -74,6 +77,16 @@ static TEE_Result start_engine(void)
 		EMSG("EIP-130 rejected firmware (%#" PRIx32 ")", status);
 		return TEE_ERROR_BAD_STATE;
 	}
+	IMSG("EIP-130: firmware accepted");
 	return TEE_SUCCESS;
 }
 driver_init(start_engine);
+
+static struct serial8250_uart_data uart;
+register_phys_mem_pgdir(MEM_AREA_IO_SEC, UART0, SERIAL8250_UART_REG_SIZE);
+
+void plat_console_init(void)
+{
+	serial8250_uart_init(&uart, UART0, 208000000, 115200);
+	register_serial_console(&uart.chip);
+}

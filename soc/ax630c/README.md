@@ -520,6 +520,13 @@ uses the SDK tools directly. The C906 backend applies to the SG2002.
   This payload has no user TA loader or REE file storage. Linux uses the
   engine directly and does not need CONFIG_TEE for this boot path.
 
+I tested BL31 and OP-TEE in slot B under the stock SPL with U-Boot
+2026.10 and Linux 7.3.9. Two boots enabled Linux KASLR and initialized
+the CRNG at kernel entry. I read 4096 bytes from `/dev/hwrng` with
+`axera-eip130` selected on each boot and after taking CPU1 offline and
+online. These checks cover BL31 and BL32 with the existing system.
+The full image and the SPL built here still need a hardware boot test.
+
 I check the SDK version against `build/version.mak`. The daily upstream
 watch compares that version, stable TF-A and OP-TEE tags and the LLVM
 SDK release used by nanokvm-llvm. Sipeed can change the SPL without

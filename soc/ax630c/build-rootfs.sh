@@ -68,9 +68,10 @@ cp -L /etc/resolv.conf "$r/etc/resolv.conf"
 printf '%s\n' https://dl-cdn.alpinelinux.org/alpine/v3.25/main \
     https://dl-cdn.alpinelinux.org/alpine/v3.25/community > "$r/etc/apk/repositories"
 # libssl3 to libcurl: the libraries NanoKVM-Server links against. iproute2
-# and ethtool for S30eth (busybox ip has no monitor).
+# and ethtool for S30eth (busybox ip has no monitor); wpa_supplicant,
+# hostapd, iw and nftables for S30wifi.
 chroot "$r" /sbin/apk --no-cache add alpine-base chrony openssh-server \
-    libssl3 libcrypto3 zlib libcurl iproute2 ethtool
+    libssl3 libcrypto3 zlib libcurl iproute2 ethtool wpa_supplicant hostapd iw nftables
 umount -l "$r/dev" "$r/proc"
 rm "$r/etc/resolv.conf"
 
@@ -80,9 +81,9 @@ install -m 0644 "$repo/firmware/alpine/etc/chrony.conf" "$r/etc/chrony/chrony.co
 chmod 0755 "$r"/etc/init.d/nkos-*
 install -m 0755 "$out/nkos-boot-ok" "$r/usr/sbin/nkos-boot-ok"
 mkdir -p "$r/media/stock"
-# The kernel's modules: the HDMI capture drivers, which nkos-video loads, and
-# the rest of the modular options.
-cp -r "$modules/lib/modules" "$r/lib/"
+# The kernel's modules (the HDMI capture drivers, which nkos-video loads, and
+# the rest of the modular options), the Wi-Fi driver and its firmware.
+cp -r "$modules/lib/." "$r/lib/"
 # The server where the SG2002 system has it, with the capture library and the
 # web UI.
 install -D -m 0755 "$server/server-out/NanoKVM-Server" "$r/kvmapp/server/NanoKVM-Server"
@@ -103,6 +104,15 @@ install -m 0755 "$repo/firmware/alpine/openrc/nanokvm-network" "$r/etc/init.d/na
 install -D -m 0755 "$repo/kvmapp/system/init.d/S30eth" "$r/usr/libexec/nanokvm/legacy/S30eth"
 ln -s /usr/libexec/nanokvm/legacy/S30eth "$r/etc/init.d/S30eth"
 mkdir -p "$r/boot"
+# Wi-Fi as on the SG2002: nanokvm-network runs S30wifi, which loads the
+# driver through S25wifimod while Wi-Fi is on; udev does not load it.
+install -D -m 0755 "$repo/soc/sg2002/rootfs/kvmapp/system/init.d/S25wifimod" \
+    "$r/usr/libexec/nanokvm/legacy/S25wifimod"
+install -m 0755 "$repo/kvmapp/system/init.d/S30wifi" "$r/usr/libexec/nanokvm/legacy/S30wifi"
+ln -s /usr/libexec/nanokvm/legacy/S25wifimod "$r/etc/init.d/S25wifimod"
+ln -s /usr/libexec/nanokvm/legacy/S30wifi "$r/etc/init.d/S30wifi"
+install -D -m 0644 "$repo/soc/sg2002/rootfs/modprobe.d/nanokvm-wifi.conf" "$r/etc/modprobe.d/nanokvm-wifi.conf"
+install -m 0755 "$repo/firmware/alpine/compat/wpa-passphrase-compat" "$r/usr/libexec/nanokvm/wpa-passphrase-compat"
 # /data: the stock system's, mounted by nkos-data.
 mkdir -p "$r/data"
 # Both markers make the server keep the USB settings in /etc/kvm/usb too.

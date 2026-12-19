@@ -70,6 +70,14 @@ root file system (the HDMI receiver's management driver
 Bluetooth stacks, netfilter, WireGuard and others). `build-kernel.sh` builds
 them into `OUT/modules`, which `build-rootfs.sh` copies into the image.
 
+The board's SDIO Wi-Fi is an AIC8801, the chip of the SG2002 boards.
+`build-kernel.sh` builds the SG2002 system's driver for it: the pinned
+radxa-pkg/aic8800 source with `soc/sg2002/modules/aic8800/*.patch`, the same
+options, against this kernel. It adds the chip's firmware from the same
+source (in `aic8800_sdio/aic8800_and_aic8800D80`, where the driver looks for
+the AIC8801's) and the signed `regulatory.db` to `OUT/modules/lib/firmware`.
+It fetches and checks both sources with `platform/build.sh`'s functions.
+
 The watchdog core feeds the boot watchdog for at most 3900 s after it probes
 (`CONFIG_WATCHDOG_OPEN_TIMEOUT`) unless user space opens it: longer than the
 bring-up's longest dwell (3600 s) plus its start-up, so a board that hangs
@@ -263,6 +271,16 @@ change. It takes DHCP while eth0 has a link, or the fixed address, VLAN and
 link mode of the `/boot/eth.*` files the server writes; `/boot` is a
 directory of the root file system here. The server installs its udhcpc
 hooks in `/etc/udhcpc`, which Alpine's udhcpc script runs.
+
+Wi-Fi is the SG2002 system's as well: `nanokvm-network` runs
+`kvmapp/system/init.d/S30wifi`, which loads the driver through
+`soc/sg2002/rootfs/kvmapp/system/init.d/S25wifimod` while Wi-Fi is on (udev
+does not load it, `modprobe.d/nanokvm-wifi.conf`), joins the networks the
+server saves, or runs the access point. Both scripts are also in
+`/etc/init.d`, where the server runs them. The image adds wpa_supplicant,
+hostapd, iw and nftables for them. The access point's address comes from a
+hash of the chip UID on the SG2002; on the Pro, S30wifi hashes eth0's MAC
+address, as S03usbdev does.
 
 `nkos-data` mounts the stock system's `/data` directory (on its root
 partition, 28 GiB) at `/data` with `nosuid`, `nodev` and `noexec`, as the

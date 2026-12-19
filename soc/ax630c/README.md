@@ -277,7 +277,10 @@ rolls the image back when it fails; the server does not need the gadget:
   2560x1440 runs at 60 frames per second). Writing `/proc/lt6911_info/edid`
   or `version` reprograms the bridge's flash; nothing in the image does.
 - `nkos-server` runs the server under `supervise-daemon`, which restarts it
-  when it exits. It serves the web UI on ports 80 (a redirect) and 443.
+  when it exits. Before that it writes the video settings that are missing
+  in `/kvmapp/kvm`: MJPEG over its own transport, 60 frames per second,
+  quality 80, the input's size. The server's defaults (Direct, H.265) give
+  no picture while the video encoder is not used. It serves the web UI on ports 80 (a redirect) and 443.
 
 Ethernet is the SG2002 system's too: its `nanokvm-network` service (the
 `net` the other services need) runs

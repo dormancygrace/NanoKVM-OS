@@ -86,6 +86,11 @@ cp -r "$server/images/web" "$r/kvmapp/server/web"
 # USB settings live in /etc/kvm/usb.
 install -D -m 0755 "$repo/kvmapp/system/init.d/S03usbdev" "$r/usr/libexec/nanokvm/legacy/S03usbdev"
 ln -s /usr/libexec/nanokvm/legacy/S03usbdev "$r/etc/init.d/S03usbdev"
+# The two compositions' scripts, which the server copies over the active one
+# for a USB settings change, as the SG2002 application package has them.
+for s in S03usbdev S03usbhid; do
+    install -D -m 0755 "$repo/kvmapp/system/init.d/$s" "$r/kvmapp/system/init.d/$s"
+done
 # Both markers make the server keep the USB settings in /etc/kvm/usb too.
 install -D -m 0644 "$repo/kvmapp/system/usb-flags-layout" "$r/usr/share/nanokvm/usb-flags-layout"
 mkdir -p "$r/etc/kvm/usb"

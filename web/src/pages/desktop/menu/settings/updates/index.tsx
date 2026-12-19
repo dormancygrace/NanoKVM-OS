@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import type { Components, UpdateNotice } from '@/api/updates.ts';
 import { http } from '@/lib/http';
+import { interfaceUpdated } from '@/lib/retryable-lazy';
 import { showRequestError } from '@/lib/show-request-error.ts';
 import { pollWhileVisible } from '@/lib/visible-poll.ts';
 import { updateNoticeAtom } from '@/jotai/updates.ts';
@@ -85,7 +86,22 @@ export const Updates = () => {
     }
   }
 
-  const working = busy || ['checking', 'installing', 'rebooting'].includes(state?.apk?.state || '');
+  const apkState = state?.apk?.state;
+  const installedVersion = state?.installed.version;
+
+  useEffect(() => {
+    if (busy || apkState !== 'installed') return;
+    // The browser keeps running the old bundle after APK replaces the web files.
+    let active = true;
+    void interfaceUpdated().then((updated) => {
+      if (active && updated) window.location.reload();
+    });
+    return () => {
+      active = false;
+    };
+  }, [apkState, busy, installedVersion]);
+
+  const working = busy || ['checking', 'installing', 'rebooting'].includes(apkState || '');
   return (
     <div className="space-y-4">
       <p className="text-fg-muted mt-0 text-sm">{t('settings.updates.description')}</p>

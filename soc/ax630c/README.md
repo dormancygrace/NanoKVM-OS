@@ -282,6 +282,10 @@ hostapd, iw and nftables for them. The access point's address comes from a
 hash of the chip UID on the SG2002; on the Pro, S30wifi hashes eth0's MAC
 address, as S03usbdev does.
 
+`nanokvm-mdns`, the SG2002 system's service, starts avahi-daemon (which
+starts D-Bus) unless the server's mDNS setting is off
+(`/etc/kvm/mdns_disabled`); the server publishes its web UI there.
+
 `nkos-data` mounts the stock system's `/data` directory (on its root
 partition, 28 GiB) at `/data` with `nosuid`, `nodev` and `noexec`, as the
 SG2002 system mounts its exFAT partition: the server keeps disk images, the

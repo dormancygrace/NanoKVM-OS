@@ -1,24 +1,22 @@
-import type { FitAddon } from '@xterm/addon-fit';
-import type { Terminal } from '@xterm/xterm';
-
 import { getRecheck } from '@/api/auth.ts';
 import { notifyAuthExpired } from '@/lib/auth-events.ts';
 import { requestRecheck } from '@/lib/recheck.ts';
 import { getBaseUrl } from '@/lib/service.ts';
 
+import type { ConsoleEngine } from './engine';
 import { startHeartbeat } from './heartbeat.ts';
 import { readSerialResume, storeSerialResume } from './launch.ts';
 
 const retryDelays = [1000, 2000, 4000, 8000];
 
 export function attachSerial(
-  terminal: Terminal,
-  fit: FitAddon,
+  engine: ConsoleEngine,
   element: HTMLElement,
   query: string,
   wakeHost: boolean,
   text: { reconnecting: string; disconnected: string; takenOver: string }
 ) {
+  const { terminal } = engine;
   let socket: WebSocket | null = null;
   let heartbeat: ReturnType<typeof startHeartbeat> | undefined;
   let disposed = false;
@@ -36,7 +34,7 @@ export function attachSerial(
     if (resizeNonce)
       send(`\x1b]777;nkos-size;1;${resizeNonce};${terminal.rows};${terminal.cols}\x07`);
   };
-  const resizeProtocol = terminal.parser.registerOscHandler(777, (data) => {
+  const resizeProtocol = engine.onResizeRequest((data) => {
     const match = /^nkos-resize;1;([a-f0-9]{32})$/.exec(data);
     if (!match) return false;
     resizeNonce = match[1];
@@ -44,7 +42,7 @@ export function attachSerial(
     return true;
   });
   const resize = () => {
-    fit.fit();
+    engine.fit();
     sendSize();
   };
 
@@ -117,7 +115,7 @@ export function attachSerial(
     ws.onmessage = (event: MessageEvent<ArrayBuffer | string>) => {
       if (socket !== ws) return;
       if (typeof event.data !== 'string') {
-        terminal.write(new Uint8Array(event.data));
+        engine.write(new Uint8Array(event.data));
         return;
       }
       const control = JSON.parse(event.data) as {
@@ -142,7 +140,7 @@ export function attachSerial(
     ws.onclose = (event) => disconnected(event.code);
   }
 
-  const input = terminal.onData((data) => send(data));
+  const input = engine.onData((data) => send(data));
   const binary = terminal.onBinary((data) =>
     send(Uint8Array.from(data, (c) => c.charCodeAt(0) & 0xff))
   );

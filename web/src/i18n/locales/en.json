@@ -1518,6 +1518,8 @@
       "acceleration": "GPU acceleration",
       "accelerationHint": "Allow WebGPU and WebGL2 for video and terminals. Turning this off keeps your renderer preferences.",
       "experimentalGpu": "WebGPU (experimental)",
+      "terminalEngine": "Terminal engine",
+      "engineHint": "Applies when opening a terminal. Auto prefers Ghostty and uses xterm.js for DOM or if Ghostty cannot start.",
       "terminalHint": "Each terminal shows its active renderer in the toolbar.",
       "apis": "Browser graphics APIs",
       "available": "Available",

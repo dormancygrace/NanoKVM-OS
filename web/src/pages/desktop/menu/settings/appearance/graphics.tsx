@@ -2,7 +2,12 @@ import { Select, Switch } from 'antd';
 import { useAtom, useAtomValue } from 'jotai';
 import { useTranslation } from 'react-i18next';
 
-import { accelerationAtom, terminalPreferenceAtom, terminalStatusAtom } from '@/jotai/graphics';
+import {
+  accelerationAtom,
+  terminalEngineAtom,
+  terminalPreferenceAtom,
+  terminalStatusAtom
+} from '@/jotai/graphics';
 import { videoModeAtom } from '@/jotai/screen';
 import { SettingRow, SettingsSection } from '@/components/ui/settings';
 
@@ -12,6 +17,7 @@ export default function Graphics() {
   const { t } = useTranslation();
   const [enabled, toggle] = useAtom(accelerationAtom);
   const [video, setVideo] = useAtom(videoPreferenceAtom);
+  const [engine, setEngine] = useAtom(terminalEngineAtom);
   const [terminal, setTerminal] = useAtom(terminalPreferenceAtom);
   const status = useAtomValue(rendererStatusAtom);
   const consoleStatus = useAtomValue(terminalStatusAtom);
@@ -100,6 +106,23 @@ export default function Graphics() {
       </SettingsSection>
       <SettingsSection title={t('head.terminal')}>
         <SettingRow
+          htmlFor="graphics-engine"
+          label={t('settings.appearance.terminalEngine')}
+          description={t('settings.appearance.engineHint')}
+        >
+          <Select
+            id="graphics-engine"
+            style={{ minWidth: 180 }}
+            value={engine}
+            onChange={setEngine}
+            options={[
+              { value: 'auto', label: t('videoSettings.renderAuto') },
+              { value: 'ghostty', label: 'Ghostty' },
+              { value: 'xterm', label: 'xterm.js' }
+            ]}
+          />
+        </SettingRow>
+        <SettingRow
           htmlFor="graphics-terminal"
           label={t('videoSettings.renderer')}
           description={active(consoleStatus) || t('settings.appearance.terminalHint')}
@@ -110,9 +133,11 @@ export default function Graphics() {
             value={terminal}
             disabled={!enabled}
             options={options(['auto', 'webgpu', 'webgl', 'dom']).map((option) =>
-              option.value === 'webgpu'
-                ? { ...option, label: t('settings.appearance.experimentalGpu') }
-                : option
+              option.value === 'dom' && engine === 'ghostty'
+                ? { ...option, label: names.canvas }
+                : option.value === 'webgpu'
+                  ? { ...option, label: t('settings.appearance.experimentalGpu') }
+                  : option
             )}
             onChange={setTerminal}
           />

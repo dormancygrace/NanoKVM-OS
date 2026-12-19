@@ -215,6 +215,23 @@ export function createGl(
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
         state.texWidth = width;
         state.texHeight = height;
+      } else if (damage && 'y' in damage) {
+        gl.pixelStorei(gl.UNPACK_SKIP_ROWS, damage.y);
+        try {
+          gl.texSubImage2D(
+            gl.TEXTURE_2D,
+            0,
+            0,
+            damage.y,
+            width,
+            damage.height,
+            gl.RGBA,
+            gl.UNSIGNED_BYTE,
+            source
+          );
+        } finally {
+          gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+        }
       } else if (damage) {
         for (const { tile, bitmap } of damage)
           gl.texSubImage2D(gl.TEXTURE_2D, 0, tile.x, tile.y, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);

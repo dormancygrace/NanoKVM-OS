@@ -40,5 +40,24 @@ export const terminalPreferenceAtom = atom(
 export const terminalRendererAtom = atom((get) =>
   get(accelerationAtom) ? get(terminalPreferenceAtom) : 'dom'
 );
-export type TerminalStatus = { backend: Exclude<TerminalBackend, 'auto'>; reason?: string };
+type Engine = 'auto' | 'ghostty' | 'xterm';
+const engine = browserPreference('nano-kvm-terminal-engine');
+export const terminalEngineAtom = atom(
+  (get) => {
+    const name = get(engine);
+    return name === 'ghostty' || name === 'xterm' ? name : 'auto';
+  },
+  (_, set, name: Engine) => set(engine, name)
+);
+// Preserve an explicit DOM choice, including preferences saved before
+// the engine selector existed. Disabling acceleration alone keeps Ghostty.
+export const useXtermAtom = atom((get) => {
+  const selected = get(terminalEngineAtom);
+  return selected === 'xterm' || (selected === 'auto' && get(terminalPreferenceAtom) === 'dom');
+});
+export type TerminalStatus = {
+  engine: Exclude<Engine, 'auto'>;
+  backend: Exclude<TerminalBackend, 'auto'> | 'canvas';
+  reason?: string;
+};
 export const terminalStatusAtom = atom<TerminalStatus | null>(null);

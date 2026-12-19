@@ -110,10 +110,18 @@ measurement interval. RTP drops and decoded frames still come from the peer.
 
 ## Terminal graphics
 
-In Settings → Interface → Graphics, Auto tries WebGPU, WebGL2, then DOM
-for both shell and serial sessions. The acceleration switch disables both GPU
-paths without deleting browser preferences. Each terminal reports its own
-active renderer. A renderer switch leaves the session and scrollback intact.
+Settings → Interface → Graphics controls both shell and serial terminals.
+Auto opens Ghostty unless the user saved a DOM preference. Selecting xterm.js
+skips the Ghostty download. If Ghostty or WebAssembly fails to load within
+eight seconds, xterm.js opens before the session connects. Changing engines
+applies to the next terminal. Each toolbar reports the active engine and renderer.
+
+Auto rendering tries WebGPU, WebGL2, then the engine's software path. Ghostty
+paints glyphs and selection on Canvas 2D. The GPU presents the painted canvas
+on render events, uploading only repainted rows between resizes.
+Disabling acceleration or losing both GPU backends reveals
+the original canvas. With xterm.js the fallback is DOM. Changing renderers
+retains the session and scrollback. Disabling acceleration keeps saved choices.
 
 The WebGPU addon uses the xterm.js 6 renderer service and theme palette.
 Recheck the private bridge when upgrading xterm.js. The GPU draws a grid of

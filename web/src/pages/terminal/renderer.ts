@@ -6,16 +6,20 @@ import { gpuOrder } from '@/lib/gpu-order';
 import { terminalRendererAtom, terminalStatusAtom, type TerminalStatus } from '@/jotai/graphics';
 
 // Only exchange the renderer. Keep the PTY, scrollback, input and fit addon.
-export function bindRenderer(terminal: Terminal, refit: () => void) {
+export function bindRenderer(terminal: Terminal, refit: () => void, reason?: string) {
   const store = getDefaultStore();
   let release = () => {};
   function apply() {
     release();
     const preference = store.get(terminalRendererAtom);
     const remaining = preference === 'dom' ? [] : gpuOrder(preference);
-    const reasons: string[] = [];
+    const reasons = reason ? [reason] : [];
     function report(backend: TerminalStatus['backend']) {
-      store.set(terminalStatusAtom, { backend, reason: reasons.join(', ') || undefined });
+      store.set(terminalStatusAtom, {
+        engine: 'xterm',
+        backend,
+        reason: reasons.join(', ') || undefined
+      });
       refit();
     }
     function next() {

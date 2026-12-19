@@ -1,11 +1,9 @@
-import { FitAddon } from '@xterm/addon-fit';
-import { Terminal } from '@xterm/xterm';
-
 import { getRecheck } from '@/api/auth.ts';
 import { notifyAuthExpired } from '@/lib/auth-events.ts';
 import { requestRecheck } from '@/lib/recheck.ts';
 import { getBaseUrl } from '@/lib/service.ts';
 
+import type { ConsoleEngine } from './engine';
 import { startHeartbeat } from './heartbeat.ts';
 import { readShellSession, storeShellSession } from './launch.ts';
 
@@ -35,12 +33,8 @@ const maxAnswers = 4096;
 // attachShell connects the terminal to this tab's shell on the NanoKVM, or to
 // a new one. The shell outlives the connection: after a dropped network the
 // page attaches again by itself and the server replays the recent output.
-export function attachShell(
-  terminal: Terminal,
-  fitAddon: FitAddon,
-  element: HTMLElement,
-  text: ShellText
-) {
+export function attachShell(engine: ConsoleEngine, element: HTMLElement, text: ShellText) {
+  const { terminal } = engine;
   let ws: WebSocket | null = null;
   let heartbeat: ReturnType<typeof startHeartbeat> | undefined;
   let disposed = false;
@@ -88,7 +82,7 @@ export function attachShell(
     current.written = end;
     const chunk = { end, mute, answers: '' };
     current.chunks.push(chunk);
-    terminal.write(data, () => {
+    engine.write(data, () => {
       current.chunks.shift();
       current.processed = end;
       if (current !== output) return;
@@ -236,28 +230,9 @@ export function attachShell(
     if (!disposed) connect();
   };
 
-  // The terminal's data is either user input or its answers to queries in the
-  // output. xterm marks user input at the source: its core fires onUserInput
-  // right before onData for what the user types, pastes, composes (an IME
-  // commit arrives in a timer after compositionend) or does with the mouse.
-  // Answers come without it, while the terminal parses a chunk; so do focus
-  // reports, which the user's focus change (a FocusEvent) sends as well.
-  // xterm 6.0.0 offers this only on its core service.
-  const core = (
-    terminal as unknown as {
-      _core: { coreService: { onUserInput: (listener: () => void) => { dispose(): void } } };
-    }
-  )._core.coreService;
-  let userInput = false;
-  const userInputMark = core.onUserInput(() => {
-    userInput = true;
-  });
-
   // User input goes out as text at once, without moving the processed
   // offset. Answers wait for the end of their chunk and go out with it.
-  const input = terminal.onData((data) => {
-    const fromUser = userInput || (window as { event?: Event }).event instanceof FocusEvent;
-    userInput = false;
+  const input = engine.onData((data, fromUser) => {
     if (!output || !ws || ws.readyState !== WebSocket.OPEN) return;
     const chunk = output.chunks[0];
     if (fromUser || !chunk) {
@@ -286,7 +261,7 @@ export function attachShell(
     if (domEvent.key === 'Enter' && onEnter) onEnter();
   });
   const resize = () => {
-    fitAddon.fit();
+    engine.fit();
     sendSize();
   };
   const observer = new ResizeObserver(resize);
@@ -305,7 +280,6 @@ export function attachShell(
       observer.disconnect();
       window.removeEventListener('resize', resize, false);
       input.dispose();
-      userInputMark.dispose();
       mouse.dispose();
       enter.dispose();
       // The shell keeps running on the device and can be opened again.

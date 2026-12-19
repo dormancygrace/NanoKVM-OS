@@ -10,8 +10,11 @@ export type Tile = {
 };
 export type Source = VideoFrame | HTMLVideoElement | HTMLCanvasElement | OffscreenCanvas;
 export type Surface = HTMLCanvasElement | OffscreenCanvas;
+// Tile bitmaps are separate images. A row range is part of the source
+// canvas itself, in physical pixels, and spans its entire width.
+type Damage = readonly Tile[] | { y: number; height: number };
 export interface Renderer {
-  draw(source: Source, size: TargetSize, target: TargetSize, damage?: readonly Tile[]): void;
+  draw(source: Source, size: TargetSize, target: TargetSize, damage?: Damage): void;
   dispose(): void;
 }
 
@@ -111,7 +114,7 @@ export class Presentation {
   get active() {
     return !!this.renderer;
   }
-  submit(source: Source, size: TargetSize, display: TargetSize, damage?: readonly Tile[]) {
+  submit(source: Source, size: TargetSize, display: TargetSize, damage?: Damage) {
     const surface = this.surface;
     if (!surface || !this.renderer) return;
     try {

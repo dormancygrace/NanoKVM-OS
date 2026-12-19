@@ -318,6 +318,13 @@ the stock system's (`/init` installs them). When the state directory cannot
 be used the device starts with the image's settings; removing it (`/nkos/state`
 on the stock system) starts over from them.
 
+Scheduled tasks run as on the SG2002: `/etc/crontabs` links to
+`/etc/kvm/cron/crontabs` (kept with the settings), `nkos-policy` runs
+`S49persistent-cron` for the spool link, and `crond` runs the tasks through
+`run-task`. The image also carries `nkos-totp-reset`, the UPS selector check
+in `/etc/conf.d/nut-upsd`, the AI agent's instructions and the video state
+links in `/kvmapp/kvm`.
+
 The USB printer and the webcam are the SG2002 system's: `build-server.sh`
 builds the IPP helpers (`nkos-ipp`, `nkos-ipp-engine`) with
 `server-cpp/build-ipp.sh` and `nkos-uvc`, and `S03usbdev` runs `usb-ipp` and

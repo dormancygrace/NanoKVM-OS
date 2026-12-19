@@ -17,6 +17,8 @@
 #include <string>
 #include <vector>
 
+namespace nkos::http { class Router; }
+
 namespace nkos::network {
 
 // The files and directories the family reads and writes.
@@ -40,6 +42,7 @@ struct Paths {
 	std::string regulatory_db = "/lib/firmware/regulatory.db";
 	// trial.go
 	std::string trial_file = "/boot/net-trial.json";
+	std::string firewall_file = "/etc/kvm/firewall.json";
 	std::string avahi_pid = "/run/avahi-daemon/pid";
 	std::string etc_hostname = "/etc/hostname";
 	// ethernet.go
@@ -359,10 +362,15 @@ Error restore_files(const FileSnapshot &files);
 struct Trial;
 // The trial a change runs on, held by the change's background work.
 using TrialPtr = std::shared_ptr<Trial>;
+Error reload_firewall();
+void add_firewall_routes(http::Router &router);
+
 extern const char *trial_pending_text, *trial_undoing_text;
 // begin_trial: nullptr with err (its text is the reply) when another change is on trial or being undone, or the
 // record cannot be written.
-TrialPtr begin_trial(const std::string &service, const std::vector<std::string> &files, Error &err);
+TrialPtr begin_trial(const std::string &service, const std::vector<std::string> &files, Error &err,
+                     std::function<Error()> apply = {});
+Error apply_firewall_trial(const std::string &token);
 void trial_start(const TrialPtr &t);
 void trial_restarted(const TrialPtr &t, const Error &err);
 void trial_abandon(const TrialPtr &t);

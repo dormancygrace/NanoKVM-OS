@@ -21,8 +21,10 @@ import {
 
 import {
   getMediaSize,
+  getMediaSourceSize,
   getRenderedMediaRect,
   isSameGeometry,
+  mapMediaRectToBacking,
   MediaSize,
   RenderedMediaRect
 } from './geometry.ts';
@@ -291,6 +293,11 @@ export const InputRegionOverlay = () => {
       const clippedHeight = sourceBottom - sourceTop;
       const destinationLeft = (sourceLeft - unclippedLeft) * zoom;
       const destinationTop = (sourceTop - unclippedTop) * zoom;
+      const backingRect = mapMediaRectToBacking(
+        { left: sourceLeft, top: sourceTop, width: clippedWidth, height: clippedHeight },
+        currentMediaSize,
+        getMediaSourceSize(target)
+      );
 
       drawingContext.save();
       drawingContext.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
@@ -302,10 +309,10 @@ export const InputRegionOverlay = () => {
       try {
         drawingContext.drawImage(
           target,
-          sourceLeft,
-          sourceTop,
-          clippedWidth,
-          clippedHeight,
+          backingRect.left,
+          backingRect.top,
+          backingRect.width,
+          backingRect.height,
           destinationLeft,
           destinationTop,
           clippedWidth * zoom,

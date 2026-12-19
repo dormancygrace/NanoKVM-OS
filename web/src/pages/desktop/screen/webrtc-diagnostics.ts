@@ -1,3 +1,5 @@
+import type { Status } from './render-policy';
+
 // Opt-in receiver diagnostics. No SDP, candidate addresses or credentials are exported.
 type Stat = Record<string, unknown>;
 type StatsReport = {
@@ -103,8 +105,11 @@ export function summarizeWebrtc(current: Counters, previous: Counters | null) {
 export function startWebrtcDiagnostics(
   peer: RTCPeerConnection,
   output: HTMLOutputElement,
-  video?: HTMLVideoElement | null
+  video: HTMLVideoElement | null,
+  getOutput: () => Status & { submitted: number }
 ) {
+  let lastOutput: ReturnType<typeof getOutput> | undefined;
+  let lastCount = 0;
   let stopped = false;
   let pending = false;
   let previous: Counters | null = null;
@@ -120,21 +125,37 @@ export function startWebrtcDiagnostics(
         typeof video?.getVideoPlaybackQuality === 'function'
           ? video.getVideoPlaybackQuality()
           : undefined;
-      const counters = readWebrtcCounters(report, quality);
+      // Chrome can count every occluded native video frame as dropped while
+      // the foreground canvas keeps updating. Measure that path separately.
+      const renderer = getOutput();
+      const native = renderer.backend === 'native';
+      const counters = readWebrtcCounters(report, native ? quality : undefined);
       if (!counters) {
         output.textContent = `WebRTC diagnostics: waiting for video (${peer.connectionState})`;
         return;
       }
+      const summary = summarizeWebrtc(counters, previous);
       const stats = {
-        ...summarizeWebrtc(counters, previous),
+        ...summary,
+        renderer: renderer.backend,
+        rendererFallback: renderer.reason,
+        submittedFps:
+          !native && renderer === lastOutput && summary.intervalSeconds
+            ? (renderer.submitted - lastCount) / summary.intervalSeconds
+            : null,
         visibility: document.visibilityState
       };
+      lastOutput = renderer;
+      lastCount = renderer.submitted;
       previous = counters;
       history.push(stats);
       if (history.length > 90) history.shift();
       output.dataset.webrtcStats = JSON.stringify(stats);
       output.dataset.webrtcHistory = JSON.stringify(history);
-      output.textContent = `${stats.codec ?? 'WebRTC'}: presented ${display(stats.presentedFps)} FPS, decoded ${display(stats.decodedFps)} FPS; dropped ${stats.framesDropped ?? 'n/a'}, lost ${stats.packetsLost ?? 'n/a'}, freezes ${stats.freezeCount ?? 'n/a'}; buffer ${display(stats.jitterBufferMs)} ms, RTT ${display(stats.rttMs)} ms`;
+      const rate = native
+        ? `presented ${display(stats.presentedFps)}`
+        : `${stats.renderer} submitted ${display(stats.submittedFps)}`;
+      output.textContent = `${stats.codec ?? 'WebRTC'}: ${rate} FPS, decoded ${display(stats.decodedFps)} FPS; dropped ${stats.framesDropped ?? 'n/a'}, lost ${stats.packetsLost ?? 'n/a'}, freezes ${stats.freezeCount ?? 'n/a'}; buffer ${display(stats.jitterBufferMs)} ms, RTT ${display(stats.rttMs)} ms`;
     } catch {
       if (!stopped) output.textContent = 'WebRTC diagnostics: statistics unavailable';
     } finally {

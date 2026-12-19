@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button, Collapse, message, Radio, Switch } from 'antd';
-import axios from 'axios';
+import { Button, Collapse, message, Modal, Radio, Switch } from 'antd';
 import { ChevronDownIcon, FileUpIcon, RefreshCwIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
@@ -14,23 +13,29 @@ import {
   reloadAvailable,
   TlsStatus
 } from '@/lib/tls-certificate.ts';
+import { webAddress } from '@/lib/web-ports.ts';
 import { confirmAction } from '@/components/ui/confirm.ts';
 import { Panel, SettingRow, StatusBadge } from '@/components/ui/settings.tsx';
 
 import { Acme } from './acme.tsx';
-
-function restartInterruptedRequest(err: unknown): boolean {
-  if (!axios.isAxiosError(err)) return false;
-  const status = err.response?.status;
-  return status === undefined || (status >= 502 && status <= 504);
-}
+import { WebPorts } from './web-ports.tsx';
 
 export const Tls = () => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
 
   const [status, setStatus] = useState<TlsStatus>();
   const [isEnabled, setIsEnabled] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [trial, setTrial] = useState<{ url: string; expiresIn: number }>();
+
+  useEffect(() => {
+    if (!trial) return;
+    const timer = window.setTimeout(() => {
+      setTrial(undefined);
+      void message.info(t('settings.network.tls.trialExpired'));
+    }, trial.expiresIn * 1000);
+    return () => window.clearTimeout(timer);
+  }, [t, trial]);
 
   const load = useCallback(async () => {
     try {
@@ -50,60 +55,33 @@ export const Tls = () => {
   }, [load]);
 
   async function update() {
-    if (isLoading) return;
+    if (isLoading || trial) return;
     setIsLoading(true);
-
-    const enable = !isEnabled;
-    const confirmed = await confirmAction({
-      title: t(
-        enable ? 'settings.network.tls.confirmEnable' : 'settings.network.tls.confirmDisable'
-      ),
-      content: t('settings.network.tls.confirmRestart'),
-      danger: true
-    });
-    if (!confirmed) {
-      // The switch shows loading while the dialog is open; clear it on cancel.
-      setIsLoading(false);
-      return;
-    }
-
     try {
+      const enable = !isEnabled;
       const rsp = await api.setTLS(enable);
-      if (rsp.code !== 0) {
-        showRequestError(rsp, 'settings.network.tls.failed');
-        setIsLoading(false);
-        return;
-      }
+      if (rsp.code !== 0) return showRequestError(rsp, 'settings.network.tls.failed');
+      if (!rsp.data) return;
+      const address = webAddress(enable, rsp.data.port);
+      address.pathname = '/web-protocol-check';
+      address.search = i18n.resolvedLanguage === 'ru' ? '?lang=ru' : '';
+      address.hash = rsp.data.token;
+      setTrial({ url: address.toString(), expiresIn: rsp.data.expiresIn });
     } catch (err) {
-      // The server restarts itself to apply the change and may drop the
-      // connection before its reply arrives (or a proxy may answer 502-504
-      // meanwhile). Only a definite HTTP refusal means it was not applied.
-      if (!restartInterruptedRequest(err)) {
-        console.log(err);
-        showRequestError(err, 'settings.network.tls.failed');
-        setIsLoading(false);
-        return;
-      }
+      showRequestError(err, 'settings.network.tls.failed');
+    } finally {
+      setIsLoading(false);
     }
-    setIsEnabled(enable);
-
-    // The server restarts after accepting the change; reload once it is back.
-    const seconds = enable ? 30 : 10;
-    setTimeout(() => {
-      reload(enable);
-    }, seconds * 1000);
   }
 
-  function reload(enable: boolean) {
-    if (!enable) {
-      // Plain HTTP listens on its own port; do not reuse the HTTPS one.
-      const target = new URL(window.location.href);
-      target.protocol = 'http:';
-      target.port = '';
-      window.open(target.toString(), '_blank');
+  async function cancel() {
+    try {
+      await api.cancelTLSChange();
+    } catch {
+      // The server will expire the trial if the connection has already ended.
+    } finally {
+      setTrial(undefined);
     }
-
-    window.location.reload();
   }
 
   return (
@@ -123,6 +101,30 @@ export const Tls = () => {
           onChange={update}
         />
       </SettingRow>
+      <WebPorts disabled={isLoading || !!trial} />
+      <Modal
+        title={t(
+          isEnabled ? 'settings.network.tls.confirmDisable' : 'settings.network.tls.confirmEnable'
+        )}
+        open={!!trial}
+        onCancel={cancel}
+        footer={[
+          <Button key="cancel" onClick={cancel}>
+            {t('auth.cancel')}
+          </Button>,
+          <Button
+            key="open"
+            type="primary"
+            href={trial?.url}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {t('settings.network.tls.openTrial')}
+          </Button>
+        ]}
+      >
+        <p>{t('settings.network.tls.trialInstructions')}</p>
+      </Modal>
       <Certificate status={status} onChange={setStatus} reload={load} />
     </>
   );

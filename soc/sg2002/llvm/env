@@ -2,16 +2,17 @@
 set -euo pipefail
 D=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 W=$(realpath "$D/../../..")
+source "$D/release"
 B=$(realpath -m "${NK_OUT:?Set NK_OUT to a new output directory}")
 DL=$(realpath "${NK_DOWNLOADS:?Set NK_DOWNLOADS to the archive cache}")
 dl=$(realpath "${NK_GIT_DOWNLOADS:?Set NK_GIT_DOWNLOADS to the verified platform downloads}")
-T=$(realpath "${LLVM_ROOT:?Set LLVM_ROOT to LLVM-23.1.7-Linux-X64}")
+T=$(realpath "${LLVM_ROOT:?Set LLVM_ROOT to LLVM-$LLVM_VERSION-Linux-X64}")
 K=$(realpath "${C906_ROOT:?Set C906_ROOT to the nanokvm-llvm tool directory}")
 C=$T
 read -r linux_url linux_sha < <(awk '$1 == "linux" {print $2, $3}' "$W/platform/sources.lock")
 linux_archive=${linux_url##*/}
 linux_tree=$B/${linux_archive%.tar.xz}
-S=$B/llvm-project-23.1.7.src
+S=$B/llvm-project-$LLVM_VERSION.src
 R=$B/sysroot
 A=riscv64-unknown-linux-musl
 LF="-march=rv64gc -mabi=lp64d"
@@ -19,3 +20,19 @@ jobs=${JOBS:-10}
 export PATH=$T/bin:/usr/bin:/bin
 export CMAKE_BUILD_PARALLEL_LEVEL=$jobs
 export LC_ALL=C TZ=UTC SOURCE_DATE_EPOCH=1796515200 TMPDIR=$B/tmp
+
+check_llvm_version() {
+    local tool version
+    for tool in "$T/bin/llvm-config" "$K/bin/clang" "$K/bin/ld.lld"; do
+        version=$("$tool" --version)
+        version=${version%%$'\n'*}
+        case $tool in
+            */clang) version=${version#clang version } ;;
+            */ld.lld) version=${version#LLD } ;;
+        esac
+        [[ ${version%% *} == "$LLVM_VERSION" ]] || {
+            echo "$tool: expected LLVM $LLVM_VERSION, got $version" >&2
+            return 1
+        }
+    done
+}

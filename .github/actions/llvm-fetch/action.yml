@@ -10,13 +10,13 @@ runs:
         path: |
           ${{ runner.temp }}/llvm/backend-*.tar.gz
           ${{ runner.temp }}/llvm/compiler/*.tar.xz
-        key: llvm-archives-v1-${{ runner.arch }}-${{ hashFiles('soc/sg2002/llvm/fetch') }}
+        key: llvm-archives-v1-${{ runner.arch }}-${{ hashFiles('soc/sg2002/llvm/fetch', 'soc/sg2002/llvm/release') }}
     - name: Restore platform archives
       id: platform-archives
       uses: actions/cache/restore@v6
       with:
         path: ${{ runner.temp }}/llvm/downloads
-        key: llvm-platform-archives-v1-${{ hashFiles('platform/sources.lock', 'soc/sg2002/sources.lock', 'soc/sg2002/llvm/fetch') }}
+        key: llvm-platform-archives-v1-${{ hashFiles('platform/sources.lock', 'soc/sg2002/sources.lock', 'soc/sg2002/llvm/fetch', 'soc/sg2002/llvm/release') }}
     - name: Compute the compiler cache key
       id: compiler-key
       if: env.NANOKVM_COLD_BUILD != 'true'
@@ -33,7 +33,10 @@ runs:
       shell: bash
       env:
         NANOKVM_C906_CACHE_HIT: ${{ steps.compiler.outputs.cache-hit }}
-      run: bash soc/sg2002/llvm/fetch "$RUNNER_TEMP/llvm"
+      run: |
+        bash soc/sg2002/llvm/fetch "$RUNNER_TEMP/llvm"
+        source soc/sg2002/llvm/release
+        echo "LLVM_ROOT=$RUNNER_TEMP/llvm/compiler/LLVM-$LLVM_VERSION-Linux-X64" >> "$GITHUB_ENV"
     - name: Save LLVM archives
       if: steps.llvm-archives.outputs.cache-hit != 'true'
       uses: actions/cache/save@v6

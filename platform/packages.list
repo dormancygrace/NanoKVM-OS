@@ -85,6 +85,7 @@ base  file  /usr/libexec/nanokvm/nkos-uvc                 0755  @tools/nkos-uvc
 base  file  /usr/libexec/nanokvm/wpa-passphrase-compat    0755  firmware/alpine/compat/wpa-passphrase-compat
 # The Buildroot-era init scripts live once below legacy/; /etc/init.d links to them.
 base  dir   /usr/libexec/nanokvm/legacy                   0700
+base  file  /usr/libexec/nanokvm/import-ssh-config       0755  firmware/alpine/compat/nanokvm-import-ssh-config
 base  file  /usr/libexec/nanokvm/legacy/S02config         0755  firmware/alpine/compat/S02config
 base  file  /usr/libexec/nanokvm/legacy/S02ipv6           0755  server-cpp/data/network-scripts/S02ipv6
 base  file  /usr/libexec/nanokvm/legacy/S03usbdev         0755  kvmapp/system/init.d/S03usbdev

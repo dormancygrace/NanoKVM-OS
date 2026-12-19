@@ -6,9 +6,7 @@ case "$#:${1:-}" in
     *) echo "Usage: bash soc/sg2002/llvm/build [--payloads]" >&2; exit 2 ;;
 esac
 [[ $B != *" "* && $B != "$W" && ! -e $B ]] || { echo 'Use a new output directory without spaces' >&2; exit 2; }
-[[ $("$T/bin/llvm-config" --version) = 23.1.7 ]]
-"$K/bin/clang" --version | grep 'clang version 23.1.7'
-"$K/bin/ld.lld" --version | grep 'LLD 23.1.7'
+check_llvm_version
 mkdir -p "$B"/{tmp,boardbuild}
 # Keep the exact host compiler fingerprint with the build, outside the device packages.
 sha256sum "$K/bin/clang" | tee "$B/compiler.sha256"

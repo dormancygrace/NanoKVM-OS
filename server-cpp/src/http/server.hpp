@@ -19,6 +19,18 @@ namespace nkos::http {
 int run(const config::Config &config, const Router &router, std::function<void()> on_ready = {},
         std::function<void()> on_stop = {});
 
+// Temporarily bind changed web ports, exposing a reachability probe to the initiating browser.
+// The old listeners keep serving until the saved configuration is applied by restarting. Loop thread.
+std::string stage_web_port_probe(config::Port ports, std::string challenge, std::string proof, std::string peer);
+// Route only the protocol confirmation page on the target listener. For HTTP this uses
+// the existing redirect listener. For HTTPS it binds a TLS listener on the configured port.
+// The old management listener stays live. Loop thread.
+bool stage_web_protocol_probe(bool tls, const config::Cert &files, const std::string &cert_pem = {},
+                              const std::string &key_pem = {});
+void discard_web_port_probe();
+// Ports belonging to live temporary web listeners; zero means that protocol has no probe. Any thread.
+config::Port staged_web_ports();
+
 // The certificate pair the HTTPS listener starts with, when it is not the configuration's (a custom pair that cannot
 // be used: the generated one stands in). Before run().
 void use_certificate_files(std::string crt, std::string key);

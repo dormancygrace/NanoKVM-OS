@@ -7,10 +7,14 @@ import importlib.util
 import json
 from pathlib import Path
 import re
+import sys
 import urllib.parse
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'soc/sg2002/llvm'))
+from llvm_release import kernel_version_code, release_pins
+
 spec = importlib.util.spec_from_file_location('kernel_proposals', ROOT / 'scripts/propose-kernel-update.py')
 publisher = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(publisher)
@@ -171,6 +175,13 @@ def git_target(source, result):
                            urllib.parse.quote(ref, safe=''))['sha']
 
 
+def apk_revision(text, path):
+    revisions = re.findall(r'^pkgrel=(.*)$', text, re.MULTILINE)
+    if len(revisions) != 1 or not re.fullmatch(r'[0-9]+', revisions[0]):
+        raise ValueError('Expected a single numeric pkgrel in ' + path)
+    return int(revisions[0])
+
+
 def apkbuild_changes(source, result, root=ROOT):
     """An APKBUILD whose first source is the upstream archive: pkgver, pkgrel 0
     and that archive's sha512 for the new release. The recipe is read as text,
@@ -180,9 +191,7 @@ def apkbuild_changes(source, result, root=ROOT):
     current, latest = result['current'], result['latest']
     if re.findall(r'^pkgver=(.*)$', text, re.MULTILINE) != [current]:
         raise ValueError('Expected a single pkgver=' + current + ' in ' + path)
-    revisions = re.findall(r'^pkgrel=(.*)$', text, re.MULTILINE)
-    if len(revisions) != 1 or not re.fullmatch(r'[0-9]+', revisions[0]):
-        raise ValueError('Expected a single numeric pkgrel in ' + path)
+    apk_revision(text, path)
     entry = re.search(r'^source="([^\s"]+)::(https://[^\s"]+)"?$', text, re.MULTILINE)
     if not entry:
         raise ValueError('Expected the upstream archive as the first source of ' + path)
@@ -216,9 +225,59 @@ def apkbuild_changes(source, result, root=ROOT):
 LLVM_FETCH = 'soc/sg2002/llvm/fetch'
 
 
+def llvm_kernel_config(config, version, revision):
+    # Only the tool identifiers are predictable. The release build still compares
+    # the full olddefconfig output, including all compiler feature probes.
+    if not re.fullmatch('[0-9a-f]{40}', revision):
+        raise ValueError('Invalid LLVM release commit')
+    repo = 'https://github.com/llvm/llvm-project'
+    config = publisher.replace_once(
+        config, r'^CONFIG_CC_VERSION_TEXT="clang version [0-9.]+ \(' + re.escape(repo) + r' [0-9a-f]{40}\)"$',
+        f'CONFIG_CC_VERSION_TEXT="clang version {version} ({repo} {revision})"')
+    for tool in ('CLANG', 'AS', 'LLD'):
+        key = f'CONFIG_{tool}_VERSION='
+        config = publisher.replace_once(config, '^' + key + '[0-9]+$', key + str(kernel_version_code(version)))
+    return config
+
+
+def llvm_package_revisions(root, config):
+    # The kernel embeds the compiler identity, musl keeps .comment and OpenSSL
+    # ships compiler.txt. A different LLVM release changes all three payloads.
+    files = {}
+    revisions = {}
+    for package in ('kernel', 'kmod', 'musl', 'openssl3'):
+        path = f'firmware/alpine/packages/nanokvm-{package}/APKBUILD'
+        recipe = (root / path).read_text()
+        revisions[package] = apk_revision(recipe, path)
+        files[path] = publisher.replace_once(recipe, r'^pkgrel=[0-9]+$', f'pkgrel={revisions[package] + 1}')
+    if revisions['kernel'] != revisions['kmod']:
+        raise ValueError('Kernel and module revisions disagree')
+
+    # The module directory must follow the APK revision in both kernel profiles.
+    old = '-nanokvm-os-r' + str(revisions['kernel'])
+    new = '-nanokvm-os-r' + str(revisions['kernel'] + 1)
+    files['soc/sg2002/kernel/config'] = publisher.replace_once(
+        config, f'^CONFIG_LOCALVERSION="{old}"$', f'CONFIG_LOCALVERSION="{new}"')
+    path = 'soc/sg2002/kernel/config-debug.fragment'
+    files[path] = publisher.replace_once((root / path).read_text(),
+                                         f'^CONFIG_LOCALVERSION="{old}-debug"$', f'CONFIG_LOCALVERSION="{new}-debug"')
+    path = 'platform/build.sh'
+    build = (root / path).read_text()
+    releases = re.findall(r'^release=([0-9.]+)' + old + '$', build, re.MULTILINE)
+    if len(releases) != 1:
+        raise ValueError('Kernel release does not match the APK revision')
+    current, latest = releases[0] + old, releases[0] + new
+    files[path] = publisher.replace_once(build, '^release=' + re.escape(current) + '$', 'release=' + latest)
+    path = 'platform/README.md'
+    readme = (root / path).read_text()
+    updated = re.sub(re.escape(current) + r'(?![0-9])', latest, readme)
+    if updated != readme:
+        files[path] = updated
+    return files
+
+
 def llvm_changes(source, result, root=ROOT):
-    """The compiler's pin in soc/sg2002/llvm/fetch: backend=<commit> and the sha256 of its GitHub archive, verified
-    by downloading it. The script is read as text, never run."""
+    """Pin the C906 backend and its matching LLVM release in a single proposal."""
     text = (root / LLVM_FETCH).read_text()
     commit = git_target(source, result)
     if not re.fullmatch(r'[0-9a-f]{40}', commit):
@@ -233,7 +292,28 @@ def llvm_changes(source, result, root=ROOT):
     checksum = archive_hash(url)
     text = get.sub(lambda m: m[1] + checksum, text)
     text = re.sub(r'^backend=[0-9a-f]{40}$', 'backend=' + commit, text, flags=re.MULTILINE)
-    return {LLVM_FETCH: text}, dict(commit=commit, archive=url, sha256=checksum)
+    fetch = upstream.request(f"https://raw.githubusercontent.com/{source['repo']}/{commit}/build/fetch")
+    version, archives, lock = release_pins(fetch)
+    tag = 'llvmorg-' + version
+    release = upstream.github('repos/llvm/llvm-project/releases/tags/' + tag)
+    if release['tag_name'] != tag or release['draft'] or release['prerelease']:
+        raise ValueError('Expected a stable LLVM release for ' + tag)
+    assets = {asset['name']: asset.get('digest') for asset in release['assets']}
+    for archive, digest in archives.items():
+        if assets.get(archive) != 'sha256:' + digest:
+            raise ValueError('Missing or mismatched LLVM release digest for ' + archive)
+    files = {LLVM_FETCH: text}
+    release_path = 'soc/sg2002/llvm/release'
+    if (root / release_path).read_text() != lock:
+        files[release_path] = lock
+    # The SDK's clang --version embeds the commit behind the annotated release tag.
+    revision = upstream.github('repos/llvm/llvm-project/commits?sha=' + tag + '&per_page=1')[0]['sha']
+    config_path = 'soc/sg2002/kernel/config'
+    config = (root / config_path).read_text()
+    updated = llvm_kernel_config(config, version, revision)
+    if updated != config:
+        files.update(llvm_package_revisions(root, updated))
+    return files, dict(commit=commit, archive=url, sha256=checksum, llvm_version=version, llvm_commit=revision)
 
 
 def pin_changes(source, result, root=ROOT):

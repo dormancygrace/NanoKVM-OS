@@ -11,6 +11,8 @@ import { resolutionAtom, screenRecordingAtom, screenshotSourceAtom } from '@/jot
 
 import { mjpegTilesSupported } from './mjpeg-mode.ts';
 import { startTileStream } from './mjpeg-tiles.ts';
+import { rendererStatusAtom } from './presentation-state';
+import { usePresentation } from './use-presentation';
 import { ScreenViewport } from './viewport.tsx';
 
 const INITIAL_RETRY_DELAY = 1000;
@@ -65,6 +67,7 @@ const MjpegTiles = () => {
   const mouseStyle = useAtomValue(mouseStyleAtom);
   const setScreenshotSource = useSetAtom(screenshotSourceAtom);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const { layer, submit } = usePresentation(canvasRef, 'tiles');
   const stopped = useHiddenStop();
 
   useEffect(() => {
@@ -102,6 +105,12 @@ const MjpegTiles = () => {
       connect: () => new WebSocket(`${getBaseUrl('ws')}/api/stream/mjpeg/tiles`),
       decode: (tile) => createImageBitmap(new Blob([tile.jpeg], { type: 'image/jpeg' })),
       draw: (message, decoded, first) => {
+        if (
+          decoded.some(
+            ({ tile, bitmap }) => tile.width !== bitmap.width || tile.height !== bitmap.height
+          )
+        )
+          throw Error('invalid tile dimensions');
         // The first picture of this effect publishes the screenshot source
         // again, also when the canvas keeps its size.
         if (first || canvas.width !== message.width || canvas.height !== message.height) {
@@ -110,18 +119,19 @@ const MjpegTiles = () => {
         for (const { tile, bitmap } of decoded) {
           context.drawImage(bitmap, tile.x, tile.y, tile.width, tile.height);
         }
+        submit.current(message.whole ? undefined : decoded);
       },
       later: (callback, ms) => {
         const timer = window.setTimeout(callback, ms);
         return () => window.clearTimeout(timer);
       }
     });
-  }, [resolution, setScreenshotSource, stopped]);
+  }, [resolution, setScreenshotSource, stopped, submit]);
 
   useEffect(() => () => setScreenshotSource(null), [setScreenshotSource]);
 
   return (
-    <ScreenViewport>
+    <ScreenViewport layer={layer}>
       <canvas
         ref={canvasRef}
         id="screen"
@@ -132,6 +142,11 @@ const MjpegTiles = () => {
 };
 
 const MjpegImage = () => {
+  const report = useSetAtom(rendererStatusAtom);
+  useEffect(() => {
+    report({ backend: 'native' });
+    return () => report(null);
+  }, [report]);
   const resolution = useAtomValue(resolutionAtom);
   const mouseStyle = useAtomValue(mouseStyleAtom);
   const setScreenshotSource = useSetAtom(screenshotSourceAtom);

@@ -421,3 +421,55 @@ export function scanWifi(band: WifiBand | 'all' = 'all') {
 export function configureWifi(profile: WifiProfile) {
   return http.post('/api/network/wifi/configure', profile, { sensitive: true });
 }
+
+export type FilterRule = {
+  chain: 'input' | 'forward' | 'output';
+  action: 'accept' | 'drop';
+  protocol: 'any' | 'tcp' | 'udp';
+  source: string;
+  destination: string;
+  interface: string;
+  port: number;
+  enabled: boolean;
+};
+
+export type FirewallConfig = { enabled: boolean; rules: FilterRule[]; serviceSources: string[] };
+export type FirewallServiceRule = {
+  service: string;
+  protocol: 'tcp' | 'udp';
+  destination: string;
+  port: number;
+  family: 4 | 6;
+};
+
+export function getFirewallServices() {
+  return http.get<{ rules: FirewallServiceRule[]; sources: string[]; failed: boolean }>(
+    '/api/network/firewall/services'
+  );
+}
+
+export type FirewallManagement = { source: string; port: number };
+
+export function getFirewall() {
+  return http.get<{
+    config: FirewallConfig;
+    peer: string;
+    recovery: boolean;
+    management: FirewallManagement | null;
+  }>('/api/network/firewall');
+}
+
+export function getActiveFirewallRules() {
+  return http.get<{ rules: string | null }>('/api/network/firewall/active');
+}
+
+export function stageFirewall(config: FirewallConfig) {
+  return http.post<{ trial: NetworkTrial }>('/api/network/firewall', config);
+}
+
+export function activateFirewall(token: string) {
+  return http.post('/api/network/firewall/apply', token, {
+    headers: { 'Content-Type': 'text/plain' },
+    sensitive: true
+  });
+}

@@ -18,7 +18,7 @@ if ! test -e "$out/kernel/configured";then
   cp "$repo/soc/sg2002/kernel/config" "$kbuild/.config"
  fi
  kernel_make olddefconfig
- grep '^CONFIG_CLANG_VERSION=230107' "$kbuild/.config"
+ grep -Fx "CONFIG_CLANG_VERSION=$LLVM_VERSION_CODE" "$kbuild/.config"
  if [ "$kernel_profile" = debug ];then
   # Each fragment line survives olddefconfig, or the fragment is stale.
   grep -E '^(CONFIG_|# CONFIG_.* is not set$)' "$repo/soc/sg2002/kernel/config-debug.fragment"|while read -r option;do

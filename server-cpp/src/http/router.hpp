@@ -42,6 +42,7 @@ struct Request {
 	// The body is longer than the route may take (Router::set_body_limit): it was not read, body is empty.
 	bool body_over_limit = false;
 	bool tls = false;
+	bool protocol_probe = false;  // this request arrived on the prospective management listener
 	std::string peer;    // remote address, without port
 	std::map<std::string, std::string> params;  // ":name" path segments of the matched route
 	std::string route;   // the matched route's pattern ("" when none matched)

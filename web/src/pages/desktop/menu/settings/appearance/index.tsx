@@ -29,11 +29,6 @@ export const Appearance = () => {
       >
         <Language />
         <Theme />
-        <MenuMode />
-        <MenuPresetSetting />
-        <KeyboardLedStatusSetting />
-        <HostLedStatusSetting />
-        <MenuIcons />
       </SettingsSection>
 
       {account.role === 'admin' && (
@@ -48,5 +43,21 @@ export const Appearance = () => {
         </SettingsSection>
       )}
     </div>
+  );
+};
+
+export const Toolbar = () => {
+  const { t } = useTranslation();
+  return (
+    <SettingsSection
+      title={t('settings.appearance.browser')}
+      description={t('settings.appearance.browserDesc')}
+    >
+      <MenuMode />
+      <MenuPresetSetting />
+      <KeyboardLedStatusSetting />
+      <HostLedStatusSetting />
+      <MenuIcons />
+    </SettingsSection>
   );
 };

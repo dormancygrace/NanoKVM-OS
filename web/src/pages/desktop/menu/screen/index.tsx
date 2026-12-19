@@ -12,7 +12,6 @@ import { MenuItem } from '@/components/menu-item';
 import { useDismissMobileMenu } from '@/components/mobile-menu-context';
 
 import { QuickVideo } from './quick-video';
-import { Rendering } from './rendering';
 import { Scale } from './scale';
 
 export const Screen = () => {
@@ -40,7 +39,6 @@ export const Screen = () => {
       </div>
       <QuickVideo open={open} />
       <Scale />
-      <Rendering />
       <div className="border-line my-1 border-t" />
       <Button
         type="text"

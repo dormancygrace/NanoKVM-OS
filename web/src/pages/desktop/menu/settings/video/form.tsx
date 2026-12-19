@@ -29,7 +29,6 @@ import {
 import { confirmAction } from '@/components/ui/confirm.ts';
 import { PanelTitle } from '@/components/ui/settings.tsx';
 
-import { Rendering } from '../../screen/rendering';
 import { Reset } from '../../screen/reset';
 import { applyVideoDraft, setDeviceTransport } from './apply';
 import { MonitorIdentityFields } from './monitor-identity';
@@ -450,7 +449,6 @@ export const VideoForm = ({
             }
           />
         )}
-        <Rendering />
         {draft.transport === 'direct' &&
           row(
             t('videoSettings.player'),

@@ -9,7 +9,8 @@ export const settingsGroups = [
   'vpn',
   'services',
   'system',
-  'ai'
+  'ai',
+  'interface'
 ] as const;
 export type SettingsGroup = (typeof settingsGroups)[number];
 
@@ -43,6 +44,8 @@ export const settingsParentOf = (id: string) => settingsGroupOf(id) ?? settingsC
 const aliases: Record<string, string> = {
   // Video became a group: its general settings and the watermark.
   video: 'video-general',
+  appearance: 'interface-appearance',
+  interface: 'interface-appearance',
   // USB became a group: its composition and its identity.
   usb: 'usb-composition',
   device: 'system-general',

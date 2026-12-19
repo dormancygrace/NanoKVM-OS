@@ -522,7 +522,7 @@ export const VideoForm = ({
                         : 'videoSettings.viDirectH264Hint'
                     )
                   )}
-                {mjpeg &&
+                {mjpeg && caps.mjpegChromaSelectable !== false &&
                   row(
                     t('videoSettings.mjpegChroma'),
                     <Select

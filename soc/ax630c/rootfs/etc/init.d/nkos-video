@@ -13,6 +13,10 @@ depend() {
 
 start() {
     ebegin "Loading the HDMI capture drivers"
-    modprobe -a lt6911-manage open_vin_csi2 open_vin_capture
+    if ! modprobe -a lt6911-manage open_vin_csi2 open_vin_capture; then
+        eend 1
+        return 1
+    fi
+    modprobe hantro-vpu
     eend $?
 }

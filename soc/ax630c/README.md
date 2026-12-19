@@ -3,8 +3,7 @@
 The Sipeed NanoKVM Pro is built on the Axera AX630C (two Cortex-A53 cores,
 1 GiB DDR, 32 GB eMMC). This directory holds the mainline kernel for it, a
 mainline U-Boot that replaces the stock one, and the tools to boot both from
-the stock loader chain. The HDMI receiver and
-capture are part of it; the encoder is not yet. The kernel
+the stock loader chain. It supports HDMI capture and hardware JPEG, H.264 and H.265 encoding. The kernel
 carries a bring-up initramfs, which can switch to an Alpine root file system
 image kept on the stock root partition. The boot chain below U-Boot builds
 from Sipeed's SDK, and a full eMMC image replaces the stock system.
@@ -69,6 +68,14 @@ On top of them:
   invalidates a buffer's cache lines in `VIDIOC_DQBUF`: the capture does not
   snoop the CPU caches. A frame reads about 15 times faster than through the
   uncached mapping. The dma-buf export stays uncached.
+- `0031` describes the two cores' private 32 KiB instruction and data
+  caches and their shared 256 KiB L2.
+- `0032` ports [Hantro encoder support](https://github.com/cocoa-xu/linux-ax620e/tree/1bb2b6533480bc2e86201e014f05864a7a7db3b5/drivers/media/platform/verisilicon).
+  The driver builds register values for each picture and writes them directly.
+- `0033` replaces the VCMD nodes with JENC and VENC. The two encoders
+  share a 96 MiB DMA pool. VIN has its own 104 MiB.
+- `0034` pads VIN buffers to a whole number of macroblock rows so the
+  encoder can import a 1080-line frame with room for 1088 lines.
 
 The config starts from arm64 `allnoconfig` with the SoC-independent options
 of the SG2002 kernel, the AX630C drivers and ext4. Everything the bring-up
@@ -255,8 +262,7 @@ into `OUT/images/web`, from the sources the SG2002 build pins
 against are Alpine 3.25's for aarch64 (OpenSSL, zlib, libcurl, libc++), which
 `apk.static` installs in `OUT/sysroot`; `OUT/sysroot-packages.txt` lists their
 versions. The C++ runtime is linked in, as on the SG2002. The capture library
-is `rootfs/kvm_pro.c`, with Alpine's libjpeg-turbo (and its NEON code) linked
-in and kept private:
+uses `rootfs/kvm_pro.c` for VIN and `rootfs/hantro.c` for the encoders.
 
 - It follows the source's mode in `/proc/lt6911_info` (read only), sets
   `/dev/video0` to it, and publishes it in `/run/nanokvm/width`, `height` and
@@ -264,28 +270,24 @@ in and kept private:
 - Without a signal it tells the server whether a cable is in the HDMI input,
   from the connector's presence pin (`hdmi_rx_status`), so a switched-off
   source is told apart from an empty input.
-- The JPEG readers (stream, screenshot, tiles) take the newest captured frame
-  and encode it as 4:2:2 JPEG on the CPU, scaled linearly when the stream
-  size is smaller than the input. A shrink by more than 2 on an axis first
-  averages whole blocks of the capture, so thumbnails do not alias. Tiled reads get the whole picture, which
-  `kvm_vision.h` allows where there is no change map.
-- The capture's watermark is drawn by the CPU into every picture these
-  readers make, at the same size and place as the SG2002's video pipeline
-  draws it. The Pro has no camera chain, so the camera's watermark shows
-  nowhere.
-- The capture buffers are mapped cacheable (kernel patch 0030), so the rows
-  are read in place. A 2560x1440 frame takes about 76 ms, scaled to
-  1920x1080 about 71 ms: the scaler blends and resamples rows with NEON.
+- VIN supplies YUYV 4:2:2. At native size with aligned buffers and no
+  watermark the library passes a DMA-BUF directly to the V4L2 encoder.
+  For scaling and watermarks the CPU prepares the encoder's input buffer.
+- JENC encodes MJPEG, screenshots and full-frame tile reads as JPEG 4:2:0.
+  The server ignores old 4:2:2 preferences and rejects new requests for it.
+  An encode error drops the frame and resets the session.
+- VENC encodes H.264 and H.265 through the V4L2 Request API. H.264 uses
+  driver rate control. H.265 adjusts the quantizer from frame sizes, so
+  the requested bit rate is approximate.
+- With a 2560×1440 input at 60 Hz, short single-stream runs measured about
+  51 fps for JPEG and 60 fps for H.264 and H.265. Scaling to 1920×1080
+  on the CPU reduced these to 23–25 fps. The half-size path reached 60 fps.
 - The screen pictures for the vision features (`kvmv_read_bgr_planar`,
   `kvmv_read_bgr_scaled`) come from the same scaler, converted to planar BGR
   as a JPEG decoder converts the stream: a 1280x720 picture of a 2560x1440
   input takes about 26 ms.
 - A source mode change, a lost signal or a capture queue that stops
-  delivering frames for a second starts the capture again; a libjpeg error
-  ends only that frame.
-- The video encoder (VC8000E) is not used yet: the H.264 and H.265 readers
-  report no picture. So an input wider than 2560, which the server does not
-  take as MJPEG, has no picture on the Pro.
+  delivering frames for a second starts the capture again.
 
 The USB audio helper (`/kvmapp/system/bin/usb-audio-capture`, the
 computer's speaker and microphone through the gadget's UAC1 function) is the
@@ -314,12 +316,14 @@ a rollback on failure. The server can run without the USB gadget.
   `height`, `fps`, `hdmi_rx_status`), and `open_vin_csi2` with
   `open_vin_capture` give the CSI-2 stream as `/dev/video0` (YUYV 4:2:2;
   2560x1440 runs at 60 frames per second). Writing `/proc/lt6911_info/edid`
-  or `version` reprograms the bridge's flash; nothing in the image does.
+  or `version` reprograms the bridge's flash. The service leaves both alone.
+  It loads `hantro-vpu` after VIN to register JENC and VENC.
 - `nkos-server` runs the server under `supervise-daemon`, which restarts it
   when it exits. Before that it writes the video settings that are missing
   in `/kvmapp/kvm`: MJPEG over its own transport, 60 frames per second,
-  quality 80, the input's size. The server's defaults (Direct, H.265) give
-  no picture while the video encoder is not used. It serves the web UI on ports 80 (a redirect) and 443.
+  quality 80, 4:2:0, the input's size. Direct and WebRTC are available
+  when VENC registers. The server serves the web UI on ports 80 (a redirect)
+  and 443.
 
 Ethernet is the SG2002 system's too: its `nanokvm-network` service (the
 `net` the other services need) runs

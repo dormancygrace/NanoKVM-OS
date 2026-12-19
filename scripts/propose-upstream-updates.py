@@ -175,6 +175,13 @@ def git_target(source, result):
                            urllib.parse.quote(ref, safe=''))['sha']
 
 
+def apk_revision(text, path):
+    revisions = re.findall(r'^pkgrel=(.*)$', text, re.MULTILINE)
+    if len(revisions) != 1 or not re.fullmatch(r'[0-9]+', revisions[0]):
+        raise ValueError('Expected a single numeric pkgrel in ' + path)
+    return int(revisions[0])
+
+
 def apkbuild_changes(source, result, root=ROOT):
     """An APKBUILD whose first source is the upstream archive: pkgver, pkgrel 0
     and that archive's sha512 for the new release. The recipe is read as text,
@@ -184,9 +191,7 @@ def apkbuild_changes(source, result, root=ROOT):
     current, latest = result['current'], result['latest']
     if re.findall(r'^pkgver=(.*)$', text, re.MULTILINE) != [current]:
         raise ValueError('Expected a single pkgver=' + current + ' in ' + path)
-    revisions = re.findall(r'^pkgrel=(.*)$', text, re.MULTILINE)
-    if len(revisions) != 1 or not re.fullmatch(r'[0-9]+', revisions[0]):
-        raise ValueError('Expected a single numeric pkgrel in ' + path)
+    apk_revision(text, path)
     entry = re.search(r'^source="([^\s"]+)::(https://[^\s"]+)"?$', text, re.MULTILINE)
     if not entry:
         raise ValueError('Expected the upstream archive as the first source of ' + path)
@@ -235,6 +240,42 @@ def llvm_kernel_config(config, version, revision):
     return config
 
 
+def llvm_package_revisions(root, config):
+    # The kernel embeds the compiler identity, musl keeps .comment and OpenSSL
+    # ships compiler.txt. A different LLVM release changes all three payloads.
+    files = {}
+    revisions = {}
+    for package in ('kernel', 'kmod', 'musl', 'openssl3'):
+        path = f'firmware/alpine/packages/nanokvm-{package}/APKBUILD'
+        recipe = (root / path).read_text()
+        revisions[package] = apk_revision(recipe, path)
+        files[path] = publisher.replace_once(recipe, r'^pkgrel=[0-9]+$', f'pkgrel={revisions[package] + 1}')
+    if revisions['kernel'] != revisions['kmod']:
+        raise ValueError('Kernel and module revisions disagree')
+
+    # The module directory must follow the APK revision in both kernel profiles.
+    old = '-nanokvm-os-r' + str(revisions['kernel'])
+    new = '-nanokvm-os-r' + str(revisions['kernel'] + 1)
+    files['soc/sg2002/kernel/config'] = publisher.replace_once(
+        config, f'^CONFIG_LOCALVERSION="{old}"$', f'CONFIG_LOCALVERSION="{new}"')
+    path = 'soc/sg2002/kernel/config-debug.fragment'
+    files[path] = publisher.replace_once((root / path).read_text(),
+                                         f'^CONFIG_LOCALVERSION="{old}-debug"$', f'CONFIG_LOCALVERSION="{new}-debug"')
+    path = 'platform/build.sh'
+    build = (root / path).read_text()
+    releases = re.findall(r'^release=([0-9.]+)' + old + '$', build, re.MULTILINE)
+    if len(releases) != 1:
+        raise ValueError('Kernel release does not match the APK revision')
+    current, latest = releases[0] + old, releases[0] + new
+    files[path] = publisher.replace_once(build, '^release=' + re.escape(current) + '$', 'release=' + latest)
+    path = 'platform/README.md'
+    readme = (root / path).read_text()
+    updated = re.sub(re.escape(current) + r'(?![0-9])', latest, readme)
+    if updated != readme:
+        files[path] = updated
+    return files
+
+
 def llvm_changes(source, result, root=ROOT):
     """Pin the C906 backend and its matching LLVM release in a single proposal."""
     text = (root / LLVM_FETCH).read_text()
@@ -271,7 +312,7 @@ def llvm_changes(source, result, root=ROOT):
     config = (root / config_path).read_text()
     updated = llvm_kernel_config(config, version, revision)
     if updated != config:
-        files[config_path] = updated
+        files.update(llvm_package_revisions(root, updated))
     return files, dict(commit=commit, archive=url, sha256=checksum, llvm_version=version, llvm_commit=revision)
 
 

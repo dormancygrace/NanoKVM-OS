@@ -15,7 +15,14 @@
     "llvm_commit": "8bd1f7f0e77138b8a5a310dd1d74e74510aa32a3"
   },
   "pin_files_updated": [
+    "firmware/alpine/packages/nanokvm-kernel/APKBUILD",
+    "firmware/alpine/packages/nanokvm-kmod/APKBUILD",
+    "firmware/alpine/packages/nanokvm-musl/APKBUILD",
+    "firmware/alpine/packages/nanokvm-openssl3/APKBUILD",
+    "platform/README.md",
+    "platform/build.sh",
     "soc/sg2002/kernel/config",
+    "soc/sg2002/kernel/config-debug.fragment",
     "soc/sg2002/llvm/fetch",
     "soc/sg2002/llvm/release"
   ]

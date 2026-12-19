@@ -36,6 +36,12 @@ Upstream watch reads the selected backend's `build/fetch` as data, verifies
 both digests against the LLVM release and proposes the matching pins together.
 It also refreshes the compiler identifiers in the SG2002 kernel configuration
 from the release tag. The full configuration must still match `olddefconfig`.
+A new compiler identity changes the kernel, the musl ELF compiler metadata
+and the OpenSSL compiler record. The proposal advances their APK revisions
+and keeps the matching kernel modules and release and debug paths in sync.
+A backend update with the same compiler identity leaves those revisions alone.
+The packaging check still compares the resulting payloads with both published
+channels, including exfatprogs, which strips compiler metadata.
 If verification fails, it opens a review request without changing the pins.
 The build compares the release file with the verified backend before fetching
 the SDK, including on a compiler cache hit.

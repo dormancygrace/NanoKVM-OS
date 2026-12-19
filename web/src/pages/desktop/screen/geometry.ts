@@ -169,14 +169,13 @@ function drawMediaFrame(
   width: number,
   height: number
 ) {
-  const source = screen;
   if (
-    source instanceof HTMLVideoElement ||
-    source instanceof HTMLImageElement ||
-    source instanceof HTMLCanvasElement
+    screen instanceof HTMLVideoElement ||
+    screen instanceof HTMLImageElement ||
+    screen instanceof HTMLCanvasElement
   ) {
     try {
-      context.drawImage(source, 0, 0, width, height);
+      context.drawImage(screen, 0, 0, width, height);
       return true;
     } catch {
       return false;

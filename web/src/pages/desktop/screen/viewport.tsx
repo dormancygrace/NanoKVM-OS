@@ -14,10 +14,11 @@ type ViewportSize = {
 };
 
 type ScreenViewportProps = {
+  layer?: React.RefObject<HTMLDivElement | null>;
   children: ReactElement<{ style?: CSSProperties }>;
 };
 
-export const ScreenViewport = ({ children }: ScreenViewportProps) => {
+export const ScreenViewport = ({ children, layer }: ScreenViewportProps) => {
   const inputRegion = useAtomValue(inputRegionAtom);
   const mode = useAtomValue(controlRegionModeAtom);
   const selecting = useAtomValue(inputRegionSelectingAtom);
@@ -93,6 +94,13 @@ export const ScreenViewport = ({ children }: ScreenViewportProps) => {
         }}
       >
         {cloneElement(children, { style: mediaStyle })}
+        {layer && (
+          <div
+            aria-hidden
+            ref={layer}
+            style={{ left: 0, top: 0, ...mediaStyle, position: 'absolute', pointerEvents: 'none' }}
+          />
+        )}
       </div>
     </div>
   );

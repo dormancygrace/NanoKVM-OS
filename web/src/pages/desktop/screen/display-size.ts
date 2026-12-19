@@ -47,4 +47,3 @@ export function observeDisplaySize(
     window.removeEventListener('resize', emit);
   };
 }
-

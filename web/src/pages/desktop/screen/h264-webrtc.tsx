@@ -17,6 +17,7 @@ import { mouseStyleAtom } from '@/jotai/mouse.ts';
 import { screenRecordingAtom, screenshotSourceAtom } from '@/jotai/screen.ts';
 
 import { StallCheck, StallProbe } from './stall-check.ts';
+import { usePresentation } from './use-presentation';
 import { ScreenViewport } from './viewport.tsx';
 import { startWebrtcDiagnostics } from './webrtc-diagnostics.ts';
 import { canRecordReceiver, receiverRecording } from './webrtc-recording.ts';
@@ -63,6 +64,7 @@ export const H264Webrtc = ({
   const [notificationApi, contextHolder] = notification.useNotification();
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const { layer } = usePresentation(videoRef, 'video');
   const diagnosticsRef = useRef<HTMLOutputElement | null>(null);
   const diagnostics = new URLSearchParams(window.location.search).get('webrtcStats') === '1';
   const videoOfferSent = useRef(false);
@@ -574,7 +576,7 @@ export const H264Webrtc = ({
     <div className="relative h-full min-h-0 w-full min-w-0 overflow-hidden">
       {contextHolder}
 
-      <ScreenViewport>
+      <ScreenViewport layer={layer}>
         <video
           id="screen"
           ref={videoRef}

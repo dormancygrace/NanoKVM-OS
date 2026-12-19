@@ -1,3 +1,5 @@
+import type { Renderer, Surface } from './renderer';
+
 const SOFTWARE_WEBGL_RENDERER =
   /swiftshader|llvmpipe|softpipe|software rasterizer|microsoft basic render driver/i;
 
@@ -96,9 +98,6 @@ type GlState = {
   midHeight: number;
 };
 
-type CanvasLike = HTMLCanvasElement | OffscreenCanvas;
-type Context2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
-
 function compileShader(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader {
   const shader = gl.createShader(type);
   if (!shader) throw new Error('shader-create-failed');
@@ -116,8 +115,8 @@ function makeTexture(gl: WebGL2RenderingContext): WebGLTexture {
   const tex = gl.createTexture();
   if (!tex) throw new Error('texture-create-failed');
   gl.bindTexture(gl.TEXTURE_2D, tex);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   return tex;
@@ -177,3 +176,114 @@ function initWebGL(gl: WebGL2RenderingContext): GlState {
   };
 }
 
+export function createGl(canvas: Surface, high: boolean, fail: (error: unknown) => void): Renderer {
+  const gl = canvas.getContext('webgl2', {
+    alpha: false,
+    depth: false,
+    antialias: false,
+    failIfMajorPerformanceCaveat: true
+  }) as WebGL2RenderingContext | null;
+  if (!gl) throw Error('hardware WebGL2 unavailable');
+  let state: GlState;
+  try {
+    if (isSoftwareWebGLContext(gl)) throw Error('software WebGL2');
+    state = initWebGL(gl);
+  } catch (error) {
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    throw error;
+  }
+  const limit = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+  const lost = () => fail('context lost');
+  canvas.addEventListener('webglcontextlost', lost);
+  const { videoTex, program, midTex, fbo } = state;
+  return {
+    draw(source, { width, height }, target, damage) {
+      if (gl.isContextLost()) throw Error('context lost');
+      if (Math.max(width, height) > limit) throw Error('texture limit');
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, videoTex);
+      const allocate = state.texWidth !== width || state.texHeight !== height;
+      if (allocate) {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+        state.texWidth = width;
+        state.texHeight = height;
+      } else if (damage) {
+        for (const { tile, bitmap } of damage)
+          gl.texSubImage2D(gl.TEXTURE_2D, 0, tile.x, tile.y, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+      } else gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, source);
+      if (allocate && gl.getError() !== gl.NO_ERROR) throw Error('source upload failed');
+      gl.useProgram(state.program);
+      gl.uniform1i(state.uTex, 0);
+      gl.activeTexture(gl.TEXTURE0);
+
+      // 1:1 copy when not downscaling.
+      if (!high || (target.width === width && target.height === height)) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.viewport(0, 0, target.width, target.height);
+        gl.bindTexture(gl.TEXTURE_2D, state.videoTex);
+        gl.uniform1i(state.uPass, 2);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        return;
+      }
+
+      if (state.midWidth !== target.width || state.midHeight !== height) {
+        state.midWidth = target.width;
+        state.midHeight = height;
+        gl.bindTexture(gl.TEXTURE_2D, state.midTex);
+        gl.texImage2D(
+          gl.TEXTURE_2D,
+          0,
+          gl.RGBA8,
+          state.midWidth,
+          state.midHeight,
+          0,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          null
+        );
+        gl.bindFramebuffer(gl.FRAMEBUFFER, state.fbo);
+        gl.framebufferTexture2D(
+          gl.FRAMEBUFFER,
+          gl.COLOR_ATTACHMENT0,
+          gl.TEXTURE_2D,
+          state.midTex,
+          0
+        );
+        if (
+          gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE ||
+          gl.getError() !== gl.NO_ERROR
+        )
+          throw Error('incomplete framebuffer');
+      }
+
+      // Pass 0: horizontal (srcWidth x srcHeight -> dstWidth x srcHeight).
+      gl.bindFramebuffer(gl.FRAMEBUFFER, state.fbo);
+      gl.viewport(0, 0, target.width, height);
+      gl.bindTexture(gl.TEXTURE_2D, state.videoTex);
+      gl.uniform2f(state.uSrcSize, width, height);
+      gl.uniform2f(state.uDstSize, target.width, height);
+      gl.uniform2f(state.uDir, 1.0, 0.0);
+      gl.uniform1i(state.uPass, 0);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+      // Pass 1: vertical (dstWidth x srcHeight -> dstWidth x dstHeight).
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, target.width, target.height);
+      gl.bindTexture(gl.TEXTURE_2D, state.midTex);
+      gl.uniform2f(state.uSrcSize, target.width, height);
+      gl.uniform2f(state.uDstSize, target.width, target.height);
+      gl.uniform2f(state.uDir, 0.0, 1.0);
+      gl.uniform1i(state.uPass, 1);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      return;
+    },
+    dispose() {
+      canvas.removeEventListener('webglcontextlost', lost);
+      gl.deleteTexture(videoTex);
+      gl.deleteTexture(midTex);
+      gl.deleteFramebuffer(fbo);
+      gl.deleteProgram(program);
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+    }
+  };
+}

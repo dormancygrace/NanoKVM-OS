@@ -1,0 +1,105 @@
+import { useEffect, useRef, type RefObject } from 'react';
+import { useAtomValue, useSetAtom } from 'jotai';
+
+import { videoScaleAtom } from '@/jotai/screen';
+
+import { measureDisplaySize, observeDisplaySize } from './display-size';
+import { rendererSettingsAtom, rendererStatusAtom } from './presentation-state';
+import { Presentation, type Tile } from './renderer';
+
+// #screen stays mounted for input, capture and analysis. Only the optional
+// presentation layer changes. Never restart the peer or tile socket for this.
+export function usePresentation(
+  ref: RefObject<HTMLVideoElement | HTMLCanvasElement | null>,
+  kind: 'video' | 'tiles'
+) {
+  const layer = useRef<HTMLDivElement>(null);
+  const submit = useRef<(tiles?: readonly Tile[]) => void>(() => {});
+  const settings = useAtomValue(rendererSettingsAtom);
+  const report = useSetAtom(rendererStatusAtom);
+  const scale = useAtomValue(videoScaleAtom);
+  const resize = useRef(() => {});
+  useEffect(() => {
+    const source = ref.current;
+    const host = layer.current;
+    if (!source || !host) return;
+    const video = source instanceof HTMLVideoElement ? source : null;
+    let display = measureDisplaySize(source);
+    let animation = 0;
+    let callback = 0;
+    let previous = -1;
+    const paint = (tiles?: readonly Tile[]) => {
+      if (!presentation.active || document.hidden) return;
+      const size = video
+        ? { width: video.videoWidth, height: video.videoHeight }
+        : { width: source.width, height: source.height };
+      if (!size.width || !size.height || (video && video.readyState < 2)) return;
+      const surface = presentation.submit(source, size, display, tiles);
+      if (surface instanceof HTMLCanvasElement && host.firstChild !== surface)
+        host.replaceChildren(surface);
+    };
+    const stop = () => {
+      if (callback) video?.cancelVideoFrameCallback?.(callback);
+      cancelAnimationFrame(animation);
+      host.replaceChildren();
+    };
+    let generation = 0;
+    const tick = () => {
+      const id = generation;
+      if (!video || !presentation.active) return;
+      const time = video.getVideoPlaybackQuality?.().totalVideoFrames ?? video.currentTime;
+      if (typeof video.requestVideoFrameCallback === 'function' || time !== previous) {
+        previous = time;
+        paint();
+      }
+      if (id !== generation || !presentation.active) return;
+      if (video.requestVideoFrameCallback) callback = video.requestVideoFrameCallback(tick);
+      else animation = requestAnimationFrame(tick);
+    };
+    const presentation = new Presentation(
+      kind,
+      settings,
+      () => {
+        const canvas = document.createElement('canvas');
+        canvas.style.cssText = 'width:100%;height:100%;object-fit:inherit;display:block';
+        return canvas;
+      },
+      (surface, status) => {
+        generation++;
+        stop();
+        report(status);
+        if (video && surface) {
+          if (video.requestVideoFrameCallback) callback = video.requestVideoFrameCallback(tick);
+          else animation = requestAnimationFrame(tick);
+        }
+      },
+      () => paint()
+    );
+    submit.current = paint;
+    resize.current = () => {
+      display = measureDisplaySize(source);
+      paint();
+    };
+    const unobserve = observeDisplaySize(source, (size) => {
+      display = size;
+      paint();
+    });
+    const visible = () => {
+      if (!document.hidden) paint();
+    };
+    document.addEventListener('visibilitychange', visible);
+    presentation.start();
+    return () => {
+      submit.current = () => {};
+      resize.current = () => {};
+      generation++;
+      unobserve();
+      stop();
+      presentation.dispose();
+      report(null);
+      document.removeEventListener('visibilitychange', visible);
+    };
+  }, [ref, kind, settings, report]);
+  useEffect(() => resize.current(), [scale]);
+  return { layer, submit };
+}

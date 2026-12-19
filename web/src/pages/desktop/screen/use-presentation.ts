@@ -53,10 +53,14 @@ export function usePresentation(
       if (surface instanceof HTMLCanvasElement && host.firstChild !== surface)
         host.replaceChildren(surface);
     };
+    const clearFrame = () => {
+      previous = -1;
+      host.replaceChildren();
+    };
     const stop = () => {
       if (callback) video?.cancelVideoFrameCallback?.(callback);
       cancelAnimationFrame(animation);
-      host.replaceChildren();
+      clearFrame();
     };
     let generation = 0;
     const tick = () => {
@@ -116,6 +120,7 @@ export function usePresentation(
     const visible = () => {
       if (!document.hidden) paint();
     };
+    video?.addEventListener('emptied', clearFrame);
     document.addEventListener('visibilitychange', visible);
     return () => {
       disposed = true;
@@ -126,6 +131,7 @@ export function usePresentation(
       stop();
       presentation?.dispose();
       report(null);
+      video?.removeEventListener('emptied', clearFrame);
       document.removeEventListener('visibilitychange', visible);
     };
   }, [ref, kind, settings, report]);

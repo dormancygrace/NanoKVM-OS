@@ -85,9 +85,7 @@ export class Presentation {
       // The existing source is itself a complete fallback surface.
       if (
         backend === 'native' ||
-        (backend === 'canvas' &&
-          this.transport !== 'video' &&
-          (!this.settings.high || (this.transport === 'tiles' && !!this.reason)))
+        (backend === 'canvas' && this.transport !== 'video' && !this.settings.high)
       ) {
         activate();
         return;

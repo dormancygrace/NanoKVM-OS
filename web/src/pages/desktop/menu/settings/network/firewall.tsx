@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Alert, Button, Input, InputNumber, message, Modal, Select, Switch } from 'antd';
+import { useCallback, useEffect, useState } from 'react';
+import { Alert, Button, Input, InputNumber, message, Modal, Select, Skeleton, Switch } from 'antd';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
@@ -10,9 +10,9 @@ import {
   type FilterRule,
   type FirewallConfig
 } from '@/api/network.ts';
-import { startNetworkTrial } from '@/lib/network-trial.ts';
+import { networkTrialDone, pendingNetworkTrial, startNetworkTrial } from '@/lib/network-trial.ts';
 import { showRequestError } from '@/lib/show-request-error.ts';
-import { SettingRow, SettingsSection } from '@/components/ui/settings.tsx';
+import { SettingsSection } from '@/components/ui/settings.tsx';
 
 const chains = ['input', 'forward', 'output'] as const;
 const actions = ['accept', 'drop'] as const;
@@ -21,21 +21,20 @@ const options = (values: readonly string[]) => values.map((value) => ({ value, l
 
 export const Firewall = () => {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
   const [config, setConfig] = useState<FirewallConfig>();
   const [peer, setPeer] = useState('');
   const [recovery, setRecovery] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [testing, setTesting] = useState(() => !!pendingNetworkTrial());
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [edit, setEdit] = useState<{ index: number; rule: FilterRule }>();
   const label = (key: string) => t('firewall.' + key);
 
-  async function load() {
+  const load = useCallback(async () => {
     setConfig(undefined);
     setEdit(undefined);
     setError('');
-    setOpen(true);
     setLoading(true);
     try {
       const rsp = await getFirewall();
@@ -47,15 +46,30 @@ export const Firewall = () => {
       setPeer(rsp.data.peer);
       setRecovery(rsp.data.recovery);
     } catch (cause) {
-      setError(label('loadFailed'));
       showRequestError(cause, 'firewall.loadFailed');
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  useEffect(() => {
+    if (!testing) return;
+    const settled = () => {
+      setTesting(false);
+      void load();
+    };
+    window.addEventListener(networkTrialDone, settled);
+    return () => window.removeEventListener(networkTrialDone, settled);
+  }, [load, testing]);
+
+  const busy = saving || testing || recovery;
 
   async function apply() {
-    if (!config || saving) return;
+    if (!config || busy) return;
     setSaving(true);
     setError('');
     try {
@@ -64,7 +78,7 @@ export const Firewall = () => {
         setError(rsp.msg);
         return;
       }
-      setOpen(false);
+      setTesting(true);
       startNetworkTrial(rsp.data.trial);
       // The candidate may cut this request off; the network probe reports the
       // final outcome independently of the apply response.
@@ -106,39 +120,21 @@ export const Firewall = () => {
 
   return (
     <>
-      <SettingsSection>
-        <SettingRow label={label('title')} description={label('description')}>
-          <Button onClick={() => void load()}>{label('filterRules')}</Button>
-        </SettingRow>
-      </SettingsSection>
-      <Modal
-        title={label('title')}
-        width={900}
-        open={open}
-        loading={loading}
-        onCancel={() => {
-          if (!saving) setOpen(false);
-        }}
-        onOk={() => void apply()}
-        okText={label('apply')}
-        cancelText={t('auth.cancel')}
-        okButtonProps={{ disabled: !config || recovery }}
-        cancelButtonProps={{ disabled: saving }}
-        confirmLoading={saving}
-        closable={!saving}
-        maskClosable={!saving}
-      >
+      <SettingsSection title={label('filterRules')} description={label('description')}>
         <div className="space-y-4">
-          {error && <Alert type="error" showIcon title={error} />}
+          {loading && <Skeleton active />}
+          {(error || (!loading && !config)) && (
+            <Alert type="error" showIcon title={error || label('loadFailed')} />
+          )}
           {recovery && <Alert type="warning" showIcon title={label('recovery')} />}
-          {!config && error && <Button onClick={() => void load()}>{label('reload')}</Button>}
+          {!config && !loading && <Button onClick={() => void load()}>{label('reload')}</Button>}
           {config && (
             <>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <label className="flex items-center gap-2">
                   <Switch
                     checked={config.enabled}
-                    disabled={saving || recovery}
+                    disabled={busy}
                     onChange={(enabled) => setConfig({ ...config, enabled })}
                   />
                   {label('enabled')}
@@ -147,7 +143,7 @@ export const Firewall = () => {
                   {t('firewall.peer', { peer: peer || '—' })}
                 </span>
                 <Button
-                  disabled={saving || recovery || config.rules.length >= 128}
+                  disabled={busy || config.rules.length >= 128}
                   onClick={() =>
                     setEdit({
                       index: config.rules.length,
@@ -170,10 +166,10 @@ export const Firewall = () => {
               {config.enabled && (
                 <Alert type="info" showIcon title={label('policy')} description={label('trial')} />
               )}
-              <div className="max-h-[45dvh] overflow-auto">
+              <div className="overflow-x-auto">
                 <table className="w-full text-left text-sm">
                   <thead>
-                    <tr className="text-fg-muted">
+                    <tr className="border-line text-fg-muted border-b">
                       {[
                         'chain',
                         'action',
@@ -194,7 +190,14 @@ export const Firewall = () => {
                   </thead>
                   <tbody>
                     {config.rules.map((rule, index) => (
-                      <tr key={index} className={rule.enabled ? '' : 'text-fg-muted'}>
+                      <tr
+                        key={index}
+                        className={
+                          rule.enabled
+                            ? 'border-line border-b'
+                            : 'border-line text-fg-muted border-b'
+                        }
+                      >
                         <td className="p-2">{rule.chain}</td>
                         <td className="p-2">
                           {rule.action}
@@ -211,21 +214,21 @@ export const Firewall = () => {
                           <div className="flex items-center gap-1">
                             <Button
                               size="small"
-                              disabled={saving || recovery || index === 0}
+                              disabled={busy || index === 0}
                               aria-label={label('up')}
                               icon={<ArrowUp size={14} />}
                               onClick={() => move(index, -1)}
                             />
                             <Button
                               size="small"
-                              disabled={saving || recovery || index === config.rules.length - 1}
+                              disabled={busy || index === config.rules.length - 1}
                               aria-label={label('down')}
                               icon={<ArrowDown size={14} />}
                               onClick={() => move(index, 1)}
                             />
                             <Button
                               size="small"
-                              disabled={saving || recovery}
+                              disabled={busy}
                               onClick={() => setEdit({ index, rule })}
                             >
                               {label('edit')}
@@ -240,10 +243,20 @@ export const Firewall = () => {
                   <p className="text-fg-muted px-2 py-3 text-sm">{label('empty')}</p>
                 )}
               </div>
+              <div className="flex justify-end">
+                <Button
+                  type="primary"
+                  loading={saving || testing}
+                  disabled={busy}
+                  onClick={() => void apply()}
+                >
+                  {label('apply')}
+                </Button>
+              </div>
             </>
           )}
         </div>
-      </Modal>
+      </SettingsSection>
       {edit && config && (
         <Modal
           title={label('rule')}

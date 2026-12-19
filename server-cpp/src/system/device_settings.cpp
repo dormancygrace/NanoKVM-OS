@@ -7,19 +7,25 @@
 #include "auth/password.hpp"
 #include "auth/session.hpp"
 #include "auth/store.hpp"
+#include "common/fs.hpp"
 #include "common/log.hpp"
 #include "common/loop.hpp"
 #include "common/process.hpp"
 #include "config/config.hpp"
 
+#include <algorithm>
+#include <charconv>
 #include <crypt.h>
 #include <cerrno>
+#include <fcntl.h>
 #include <format>
 #include <fstream>
 #include <mutex>
 #include <sstream>
 #include <string>
+#include <strings.h>
 #include <sys/stat.h>
+#include <thread>
 #include <unistd.h>
 #include <vector>
 
@@ -194,6 +200,142 @@ void reconcile_mdns()
 
 // --- SSH ----------------------------------------------------------------------------------------------------
 
+constexpr const char *sshd_config = "/etc/ssh/sshd_config";
+constexpr const char *boot_sshd_config = "/boot/sshd_config";
+constexpr const char *sshd = "/usr/sbin/sshd";
+std::mutex ssh_service_mutex;
+
+std::optional<int> effective_ssh_port(const std::string &path)
+{
+	auto r = process::run({sshd, "-G", "-f", path});
+	if (!r.ok()) return std::nullopt;
+	std::istringstream lines(r.output);
+	std::optional<int> port;
+	std::vector<int> listen_ports;
+	for (std::string line; std::getline(lines, line);) {
+		std::string_view value;
+		if (line.starts_with("port ")) value = std::string_view(line).substr(5);
+		else if (line.starts_with("listenaddress ") && line.find_last_of(':') != std::string::npos)
+			value = std::string_view(line).substr(line.find_last_of(':') + 1);
+		else continue;
+		int number = 0;
+		auto [end, ec] = std::from_chars(value.data(), value.data() + value.size(), number);
+		if (ec != std::errc{} || end != value.data() + value.size() || number < 1 || number > 65535)
+			return std::nullopt;
+		if (line.starts_with("listenaddress ")) listen_ports.push_back(number);
+		else if (port && *port != number) return std::nullopt;
+		else port = number;
+	}
+	if (!port || std::any_of(listen_ports.begin(), listen_ports.end(), [&](int bound) { return bound != *port; }))
+		return std::nullopt;
+	return port;
+}
+
+std::string change_ssh_port(std::string_view input, int port)
+{
+	// Keep the global Port ahead of any Match, without moving the policy Includes.
+	const std::string setting = "Port " + std::to_string(port) + "\n";
+	std::string out;
+	bool inserted = false;
+	while (!input.empty()) {
+		const auto length = input.find('\n');
+		auto line = input.substr(0, length);
+		auto first = line.find_first_not_of(" \t");
+		auto directive = first == std::string_view::npos ? std::string_view{} : line.substr(first);
+		auto name = directive.substr(0, directive.find_first_of(" \t=\r"));
+		const bool is_port = name.size() == 4 && ::strncasecmp(name.data(), "port", 4) == 0;
+		const bool is_match = name.size() == 5 && ::strncasecmp(name.data(), "match", 5) == 0;
+		if ((is_port || is_match) && !inserted) {
+			out += setting;
+			inserted = true;
+		}
+		if (is_port) {
+			if (auto comment = line.find('#'); comment != std::string_view::npos) {
+				out += line.substr(comment);
+				out += '\n';
+			}
+		} else {
+			out += line;
+			out += '\n';
+		}
+		if (length == std::string_view::npos) break;
+		input.remove_prefix(length + 1);
+	}
+	if (!inserted) out += setting;
+	return out;
+}
+
+bool validate_sshd_config(const std::string &contents, int port)
+{
+	std::string trial = "/run/nanokvm/sshd-port-XXXXXX";
+	const int fd = ::mkostemp(trial.data(), O_CLOEXEC);
+	if (fd < 0) return false;
+	::close(fd);
+	const bool ok = config::atomic_write(trial, contents, 0600) &&
+	                effective_ssh_port(trial) == port;
+	::unlink(trial.c_str());
+	return ok;
+}
+
+void set_ssh_port(int port, http::Response &out)
+{
+	std::lock_guard lock(ssh_service_mutex);
+	std::string old, boot;
+	if (fs::read_file(sshd_config, old))
+		return api::err(out, -3, "Could not read the SSH configuration.");
+	const int boot_error = fs::read_file(boot_sshd_config, boot);
+	if (boot_error && boot_error != ENOENT)
+		return api::err(out, -3, "Could not read the boot SSH configuration.");
+
+	auto target = change_ssh_port(old, port);
+	auto boot_target = boot_error == ENOENT ? target : change_ssh_port(boot, port);
+	if (!validate_sshd_config(target, port) ||
+	    (boot_target != target && !validate_sshd_config(boot_target, port)))
+		return api::err(out, -4, "OpenSSH rejected this port. Check included Port or ListenAddress settings.");
+	if (effective_ssh_port(sshd_config) == port) return api::ok(out);
+
+	const std::string filter = "sport = :" + std::to_string(port);
+	const auto listeners = process::run({"ss", "-H", "-lnt", filter});
+	if (!listeners.ok() || !listeners.output.empty())
+		return api::err(out, -5, "The SSH port is already in use or could not be checked.");
+	const auto status = process::run({"rc-service", "sshd", "status"});
+	const bool running = status.ok();
+	if (!running && status.exit_code != 3)
+		return api::err(out, -3, "Could not check the SSH service.");
+
+	bool etc_changed = false, boot_changed = false, reload_attempted = false;
+	auto rollback = [&] {
+		bool restored = true;
+		if (etc_changed) restored = config::atomic_write(sshd_config, old, 0600) && restored;
+		if (boot_changed) {
+			const bool boot_restored = boot_error == ENOENT ? ::unlink(boot_sshd_config) == 0
+			                                              : config::atomic_write(boot_sshd_config, boot, 0600);
+			restored = boot_restored && restored;
+		}
+		if (reload_attempted) {
+			auto reload = process::run({"rc-service", "sshd", "reload"});
+			if (!reload.ok()) reload = process::run({"rc-service", "sshd", "restart"});
+			restored = reload.ok() && restored;
+		}
+		if (!restored) log::error("could not restore the previous SSH port");
+		api::err(out, -6, restored ? "Could not apply the SSH port. The previous settings were restored."
+		                           : "Could not apply or restore the SSH port. Check the device configuration.");
+	};
+	if (!config::atomic_write(sshd_config, target, 0600, &etc_changed)) return rollback();
+	if (!config::atomic_write(boot_sshd_config, boot_target, 0600, &boot_changed))
+		return rollback();
+	if (!running) return api::ok(out);
+
+	reload_attempted = true;
+	if (!process::run({"rc-service", "sshd", "reload"}).ok()) return rollback();
+	for (int attempt = 0; attempt < 20; ++attempt) {
+		auto result = process::run({"ss", "-H", "-lntp", filter});
+		if (result.ok() && result.output.find(R"("sshd",pid=)") != std::string::npos) return api::ok(out);
+		std::this_thread::sleep_for(std::chrono::milliseconds(100));
+	}
+	rollback();
+}
+
 bool ssh_enabled() { return !exists(ssh_stop_flag); }
 
 // Whether SSH needs a new root password before it starts. A new image gives root the password "root"
@@ -220,6 +362,7 @@ bool root_password_required()
 // Turns SSH on for good and answers. Runs on the worker.
 void start_ssh(http::Response &out)
 {
+	std::lock_guard lock(ssh_service_mutex);
 	if (!process::run({"sh", "-c", std::string(reset_prefix) + ssh_script + " permanent_on"}).ok()) {
 		log::error("failed to run SSH script");
 		return api::err(out, -1, "operation failed");
@@ -292,6 +435,22 @@ void add_device_settings_routes(http::Router &router)
 			                      root_password_required()));
 		});
 	}, admin));
+	router.add("GET", "/api/vm/ssh/port", auth::guarded([](http::Request &req, http::Response &res) {
+		http::defer(req, res, [](http::Response &out) {
+			std::lock_guard lock(ssh_service_mutex);
+			if (auto port = effective_ssh_port(sshd_config))
+				return api::send(out, 0, "success", std::format(R"({{"port":{}}})", *port));
+			api::err(out, -3, "SSH settings do not specify a single effective port.");
+		});
+	}, admin));
+	router.add("POST", "/api/vm/ssh/port", auth::guarded([](http::Request &req, http::Response &res) {
+		bool ok = true;
+		auto params = api::Params::bind(req);
+		auto port = params ? params->integer("port", ok) : std::nullopt;
+		if (!ok || !port || *port < 1 || *port > 65535) return api::err(res, -1, "Use a port from 1 to 65535.");
+		http::defer(req, res, [port = static_cast<int>(*port)](http::Response &out) { set_ssh_port(port, out); });
+	}, admin_recent));
+
 	router.add("POST", "/api/vm/ssh/enable", auth::guarded([](http::Request &req, http::Response &res) {
 		bool ok = true;
 		auto params = api::Params::bind(req);
@@ -324,6 +483,7 @@ void add_device_settings_routes(http::Router &router)
 	}, admin_recent));
 	router.add("POST", "/api/vm/ssh/disable", auth::guarded([](http::Request &req, http::Response &res) {
 		http::defer(req, res, [](http::Response &out) {
+			std::lock_guard lock(ssh_service_mutex);
 			if (!process::run({"sh", "-c", std::string(ssh_script) + " permanent_off"}).ok()) {
 				log::error("failed to run SSH script");
 				return api::err(out, -1, "operation failed");

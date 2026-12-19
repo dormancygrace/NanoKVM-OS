@@ -3,6 +3,7 @@
 #include "bmc/config.hpp"
 #include "common/process.hpp"
 #include "config/config.hpp"
+#include "http/server.hpp"
 #include "network/util.hpp"
 
 #include <charconv>
@@ -21,6 +22,7 @@ bool listen_port(std::string_view text, int &port)
 
 struct Ports {
 	const config::Config &web = config::get();
+	const config::Port staged = http::staged_web_ports();
 	int rtsp = 0, ipmi = 0;
 };
 
@@ -53,8 +55,9 @@ std::string identify(std::string_view owners, const std::string &protocol, int p
 		auto [end, error] = std::from_chars(owners.data() + pos, owners.data() + owners.size(), pid);
 		if (error != std::errc{} || pid <= 0 || end == owners.data() + owners.size() || *end != ',') continue;
 		if (pid == ::getpid()) {
-			if (protocol == "tcp" && port == ports.web.port.http) return "http";
-			if (protocol == "tcp" && ports.web.proto == "https" && port == ports.web.port.https) return "https";
+			if (protocol == "tcp" && (port == ports.web.port.http || port == ports.staged.http)) return "http";
+			if (protocol == "tcp" && ((ports.web.proto == "https" && port == ports.web.port.https) ||
+			                          port == ports.staged.https)) return "https";
 			if (protocol == "tcp" && port == ports.rtsp) return "rtsp";
 			if (protocol == "udp" && port == ports.ipmi) return "ipmi";
 			continue;

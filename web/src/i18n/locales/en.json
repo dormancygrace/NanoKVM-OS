@@ -3693,5 +3693,16 @@
     "offHint": "The computer gets drives from this device once the virtual disk is switched on in the USB settings.",
     "setup": "USB settings",
     "notSetUp": "not set up"
+  },
+  "managementPorts": {
+    "ssh": "SSH port",
+    "http": "HTTP port",
+    "https": "HTTPS port",
+    "loadFailed": "Could not load the port settings.",
+    "saved": "SSH port saved.",
+    "apply": "Apply",
+    "unreachable": "Could not reach the new web port. The current ports are still active.",
+    "distinct": "Choose different HTTP and HTTPS ports.",
+    "checking": "Checking access and applying ports…"
   }
 }

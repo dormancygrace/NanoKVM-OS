@@ -4,6 +4,7 @@
 
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 
 namespace nkos::api {
 
@@ -99,8 +100,11 @@ std::optional<long long> Params::integer(const std::string &name, bool &ok) cons
 {
 	auto it = fields_.find(name);
 	if (it == fields_.end()) return std::nullopt;
-	if (it->second.kind == Kind::number && std::trunc(it->second.number) == it->second.number)
-		return static_cast<long long>(it->second.number);
+	const double number = it->second.number;
+	// The upper bound is exclusive because converting LLONG_MAX to double rounds it up.
+	constexpr double lower_bound = static_cast<double>(std::numeric_limits<long long>::min());
+	if (it->second.kind == Kind::number && number >= lower_bound && number < -lower_bound && std::trunc(number) == number)
+		return static_cast<long long>(number);
 	if (form_ && it->second.kind == Kind::string) {
 		char *end = nullptr;
 		long long v = std::strtoll(it->second.text.c_str(), &end, 10);

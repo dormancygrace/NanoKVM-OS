@@ -51,6 +51,9 @@ void* thread_oled_handle(void *)
 	return nullptr;
 }
 
+#ifndef NKOS_PANEL_FB
+// The button. Not on the NanoKVM Pro, whose knob and button are not wired to
+// this yet: nothing there may reach the factory reset or the Wi-Fi setup.
 void* thread_key_handle(void *)
 {
 	uint64_t press_time = 0;
@@ -137,6 +140,7 @@ void* thread_key_handle(void *)
     if (fd >= 0) close(fd);
     return nullptr;
 }
+#endif
 
 // The Ethernet, USB, HDMI and stream state is only drawn on the OLED's main
 // page. It is not polled (nor the gateway pinged) while nothing shows it: no
@@ -174,7 +178,9 @@ void* thread_sys_handle(void *)
 				kvm_update_stream_type();
 				kvm_update_stream_qlty();
 			}
+#ifndef NKOS_PANEL_FB
 			kvm_wifi_web_config_process();
+#endif
 
 		} else if(kvm_sys_state.page == 1){
 			kvm_wifi_config_process();
@@ -222,7 +228,9 @@ int main(int argc, char* argv[])
 	pthread_t sys_state_thread;
 	pthread_t display_thread;
 	bool display_thread_started = false;
+#ifndef NKOS_PANEL_FB
 	pthread_t key_thread;
+#endif
 
 	system("sync");
 
@@ -251,6 +259,7 @@ int main(int argc, char* argv[])
 			display_thread_started = true;
 		}
 	}
+#ifndef NKOS_PANEL_FB
 	if(kvm_sys_state.key_thread_running == 0){
 		kvm_sys_state.key_thread_running = 1;
 		if (0 != pthread_create(&key_thread, NULL, thread_key_handle, NULL)) {
@@ -258,6 +267,7 @@ int main(int argc, char* argv[])
 			printf("[kvms]create thread failed!\r\n");
 		}
 	}
+#endif
 
 	// while(!app::need_exit()){
 	while(kvm_sys_state.sys_thread_running){

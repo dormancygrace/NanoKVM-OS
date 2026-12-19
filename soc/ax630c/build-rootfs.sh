@@ -1,10 +1,11 @@
 #!/bin/bash
 # Build the root file system image for the NanoKVM Pro (AX630C).
 #
-#   soc/ax630c/build-rootfs.sh -o OUT -s SYSROOT
+#   soc/ax630c/build-rootfs.sh -o OUT -s SYSROOT -v SERVER
 #
 # OUT receives rootfs.img (ext4) and rootfs.img.gz. SYSROOT is the Alpine 3.25
 # aarch64 root that build-kernel.sh takes; nkos-boot-ok is built against it.
+# SERVER is the output directory of build-server.sh.
 # Needs qemu-aarch64 (package qemu-user), newuidmap and newgidmap (package
 # uidmap) with subordinate IDs for the build user, mke2fs and Linux 6.7 or
 # newer for a binfmt_misc of the user namespace (platform/README.md).
@@ -12,16 +13,17 @@ set -eo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
-usage() { sed -n 2,10p "$0"; exit 2; }
-out='' sysroot=''
-while getopts o:s: opt; do
+usage() { sed -n 2,11p "$0"; exit 2; }
+out='' sysroot='' server=''
+while getopts o:s:v: opt; do
     case $opt in
         o) out=$(realpath -m "$OPTARG") ;;
         s) sysroot=$(realpath -e "$OPTARG") ;;
+        v) server=$(realpath -e "$OPTARG") ;;
         *) usage ;;
     esac
 done
-[ -n "$out" ] && [ -n "$sysroot" ] || usage
+[ -n "$out" ] && [ -n "$sysroot" ] && [ -n "$server" ] || usage
 
 if [ "${NKOS_ROOTFS_USERNS:-0}" != 1 ]; then
     mkdir -p "$out/dl"
@@ -37,7 +39,7 @@ if [ "${NKOS_ROOTFS_USERNS:-0}" != 1 ]; then
     # Root of a user namespace with the subordinate IDs, so that the files
     # get their owners without host root.
     exec env NKOS_ROOTFS_USERNS=1 NKOS_TARBALL="$tarball" unshare --user --map-root-user \
-        --map-users=auto --map-groups=auto --mount --pid --fork --kill-child "$0" -o "$out" -s "$sysroot"
+        --map-users=auto --map-groups=auto --mount --pid --fork --kill-child "$0" -o "$out" -s "$sysroot" -v "$server"
 fi
 
 mount --make-rprivate /
@@ -63,19 +65,39 @@ mount -t proc proc "$r/proc"
 cp -L /etc/resolv.conf "$r/etc/resolv.conf"
 printf '%s\n' https://dl-cdn.alpinelinux.org/alpine/v3.25/main \
     https://dl-cdn.alpinelinux.org/alpine/v3.25/community > "$r/etc/apk/repositories"
-chroot "$r" /sbin/apk --no-cache add alpine-base chrony ifupdown-ng openssh-server
+# libssl3 to libcurl: the libraries NanoKVM-Server links against.
+chroot "$r" /sbin/apk --no-cache add alpine-base chrony ifupdown-ng openssh-server \
+    libssl3 libcrypto3 zlib libcurl
 umount -l "$r/dev" "$r/proc"
 rm "$r/etc/resolv.conf"
 
 cp -r "$here/rootfs/etc/." "$r/etc/"
 # Time as on the SG2002 system; the board has no RTC.
 install -m 0644 "$repo/firmware/alpine/etc/chrony.conf" "$r/etc/chrony/chrony.conf"
-chmod 0755 "$r/etc/init.d/nkos-watchdog" "$r/etc/init.d/nkos-boot-ok"
+chmod 0755 "$r"/etc/init.d/nkos-*
 install -m 0755 "$out/nkos-boot-ok" "$r/usr/sbin/nkos-boot-ok"
 mkdir -p "$r/media/stock"
+# The server where the SG2002 system has it, with the capture library and the
+# web UI.
+install -D -m 0755 "$server/server-out/NanoKVM-Server" "$r/kvmapp/server/NanoKVM-Server"
+install -D -m 0755 "$server/native/libkvm.so" "$r/kvmapp/server/dl_lib/libkvm.so"
+cp -r "$server/images/web" "$r/kvmapp/server/web"
+# The USB gadget script of the SG2002 system, where the server runs it; the
+# USB settings live in /etc/kvm/usb.
+install -D -m 0755 "$repo/kvmapp/system/init.d/S03usbdev" "$r/usr/libexec/nanokvm/legacy/S03usbdev"
+ln -s /usr/libexec/nanokvm/legacy/S03usbdev "$r/etc/init.d/S03usbdev"
+# The two compositions' scripts, which the server copies over the active one
+# for a USB settings change, as the SG2002 application package has them.
+for s in S03usbdev S03usbhid; do
+    install -D -m 0755 "$repo/kvmapp/system/init.d/$s" "$r/kvmapp/system/init.d/$s"
+done
+# Both markers make the server keep the USB settings in /etc/kvm/usb too.
+install -D -m 0644 "$repo/kvmapp/system/usb-flags-layout" "$r/usr/share/nanokvm/usb-flags-layout"
+mkdir -p "$r/etc/kvm/usb"
+touch "$r/etc/kvm/usb/.layout-v1"
 for s in devfs dmesg sysfs; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/sysinit/$s"; done
 for s in swclock hostname bootmisc sysctl seedrng syslog networking; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/boot/$s"; done
-for s in chronyd sshd nkos-boot-ok nkos-watchdog; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/default/$s"; done
+for s in chronyd sshd nkos-boot-ok nkos-watchdog nkos-usb nkos-server; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/default/$s"; done
 for s in killprocs savecache mount-ro; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/shutdown/$s"; done
 for l in "$r"/etc/runlevels/*/*; do
     [ -e "$r/etc/init.d/${l##*/}" ] || { echo "rootfs: no service ${l##*/}" >&2; exit 1; }

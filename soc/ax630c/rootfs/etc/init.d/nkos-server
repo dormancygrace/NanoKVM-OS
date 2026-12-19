@@ -1,0 +1,17 @@
+#!/sbin/openrc-run
+# NanoKVM-Server, restarted when it exits. It starts after the boot is
+# confirmed, so it does not delay the confirmation, and a server that fails
+# does not roll the image back. The USB gadget comes first when it starts;
+# the web UI runs without it.
+
+description="NanoKVM-Server"
+supervisor=supervise-daemon
+command=/kvmapp/server/NanoKVM-Server
+directory=/kvmapp/server
+respawn_delay=2
+respawn_max=0
+
+depend() {
+    need net
+    after nkos-watchdog nkos-usb
+}

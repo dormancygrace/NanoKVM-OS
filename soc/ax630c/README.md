@@ -127,6 +127,13 @@ On top of them:
   HDMI audio and panel SPI still use programmed I/O.
 - `0049` schedules LT6911 detection on `system_percpu_wq`. This keeps
   the per-CPU scheduling policy of the deprecated `system_wq`.
+- `0050` adds ten disabled blocks. The two I2C target ports need a
+  board-specific client with its own address. The I2S master and both
+  TDM ports share a crossbar with the active HDMI input. I kept that
+  input as the only writer and used the external-codec clock route
+  from the vendor board tree. The four-channel peripheral timer stays
+  separate from the Arm system timer. The bus monitor, firewall,
+  mailbox and hardware spinlock have no active Linux consumers.
 
 I saw no RTC counter progress in three 1.5-second samples with both
 clock gates open. The second register range overlaps the common clock

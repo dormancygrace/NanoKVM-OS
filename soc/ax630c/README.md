@@ -113,6 +113,11 @@ On top of them:
   for open-drain bus recovery. The controller owns both pads during
   normal operation. The recovery path releases the GPIOs and restores
   the mux before restarting the controller.
+- `0047` models GPIO0_A5 and GPIO0_A6 as the enable lines of the
+  LT6911UXC bridge and LT86102UXE splitter supplies. I leave the voltages
+  unspecified. The driver keeps the existing power controls and accepts
+  the GPIO properties from older DTBs. Install the new DTB with its
+  matching kernel and modules.
 
 The config starts from arm64 `allnoconfig` with the SoC-independent options
 of the SG2002 kernel, the AX630C drivers and ext4. Everything the bring-up

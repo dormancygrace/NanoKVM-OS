@@ -134,6 +134,8 @@ On top of them:
   from the vendor board tree. The four-channel peripheral timer stays
   separate from the Arm system timer. The bus monitor, firewall,
   mailbox and hardware spinlock have no active Linux consumers.
+- `0051` gives the DesignWare PIO component a separate debugfs
+  directory, `pio:6051000.i2s`. The I2S controller keeps `6051000.i2s`.
 
 I saw no RTC counter progress in three 1.5-second samples with both
 clock gates open. The second register range overlaps the common clock

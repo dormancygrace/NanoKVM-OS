@@ -95,6 +95,11 @@ On top of them:
   device. I adapted the [AX620E thermal driver](https://github.com/cocoa-xu/linux-ax620e/blob/1bb2b6533480bc2e86201e014f05864a7a7db3b5/drivers/thermal/ax620e_thermal.c)
   and the [clock and reset definitions](https://github.com/cocoa-xu/linux-ax620e/blob/1bb2b6533480bc2e86201e014f05864a7a7db3b5/drivers/clk/axera/clk-ax620e-glb.c)
   from Cocoa's Linux tree.
+- `0044` describes the Cortex-A53 PMUv3. Overflow on CPU0 drives SPI 1
+  (GIC INTID 33) and on CPU1 drives SPI 2 (INTID 34). I verified the
+  mapping with per-CPU instruction sampling. The release config leaves
+  `CONFIG_PERF_EVENTS` off. Enable it in a diagnostic kernel to use the
+  cycle counter and six programmable event counters.
 
 The config starts from arm64 `allnoconfig` with the SoC-independent options
 of the SG2002 kernel, the AX630C drivers and ext4. Everything the bring-up

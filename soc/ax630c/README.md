@@ -23,6 +23,7 @@ from Sipeed's SDK, and a full eMMC image replaces the stock system.
 | `build-server.sh` | Builds NanoKVM-Server, its helpers and the web UI for aarch64 |
 | `build-boot.sh` | Builds the first-stage loader, its DDR-init partition and TF-A |
 | `build-image.sh` | Assembles the full eMMC image |
+| `build-release.sh` | Builds the boot chain, kernel, server, root filesystem and slot B installer for the [Release workflow](../../docs/RELEASE-NAMING.md) |
 | `build-slot-b.sh` | Builds the [first-install package](slot-b.md) for the factory system in A |
 
 ## Kernel
@@ -752,7 +753,15 @@ range by address, and without that the output CRC is wrong.
 
 ## Factory slot B installation
 
-Run `soc/ax630c/build-slot-b.sh OUT BOOT UBOOT KERNEL ROOTFS` with the
+For a complete local build, set `LLVM_ROOT` to the pinned NanoKVM LLVM SDK
+and run `NANOKVM_VERSION=v5.4.0 soc/ax630c/build-release.sh OUT` on an
+x86-64 Linux host with the Release workflow prerequisites. Use a dedicated
+build directory outside the checkout. The local archive is
+`OUT/bundle/nanokvm-pro-slot-b.tar`. Release assembly gives it the versioned
+name `5.4.0-pro-beta.tar` for this example.
+
+To reuse existing builds, run
+`soc/ax630c/build-slot-b.sh OUT BOOT UBOOT KERNEL ROOTFS` with the
 same signed build directories as the full image. See the [installation
 guide](slot-b.md) for requirements and rollback. The package keeps the
 factory SPL and DDR initialization. It carries a BL32 template with

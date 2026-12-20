@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from release_assets import digest, image_versions, newer_public_os, public_checksum_name
+from release_assets import digest, image_versions, newer_public_os, pro_installer_name, public_checksum_name
 
 
 def gh(*args):
@@ -27,7 +27,7 @@ def validate(directory, version):
     files = {p.name: p for p in directory.iterdir()}
     manifests = {public_checksum_name(version), 'SHA256SUMS'} & files.keys()
     if not files.keys() - manifests:
-        raise ValueError(f'{version} has no public downloads; include an SD image or stock migration package')
+        raise ValueError(f'{version} has no public downloads; include an SD image, stock migration package or Pro installer')
     if not manifests:
         raise ValueError('Missing checksum manifest')
     contents = set()
@@ -73,6 +73,8 @@ def validate_public_names(version, names, *, require_versioned=False):
         required.add(versioned)
     images = [n for n in names if (versions := image_versions(n)) and versions[1] == version]
     installer = {'nanokvm_' + version.removeprefix('v').split('-', 1)[0] + '.tar.gz'} & set(names)
+    if version.startswith('v5.') and pro_installer_name(version) in names:
+        installer.add(pro_installer_name(version))
     offline = {f'NanoKVM-OS-{version}-offline.tar'}
     if '-beta' not in version and offline.intersection(names):
         required.update(offline)

@@ -8,18 +8,20 @@ it follows .rela.dyn, so __bss_start, __bss_end and _end point into low
 memory and board_init_f() computes a garbage monitor length. Use an
 OVERLAY statement for .rela.dyn and .bss instead, which both GNU ld and
 LLD place at the same address, and drop .hash, which LLD emits.
+Align the shared address to a cache line for the DMA-aligned BSS objects.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
- arch/arm/cpu/armv8/u-boot.lds | 39 +++++++++++++++++++++--------------
- 1 file changed, 24 insertions(+), 15 deletions(-)
+ arch/arm/cpu/armv8/u-boot.lds | 41 +++++++++++++++++++++++++----------------
+ 1 file changed, 25 insertions(+), 16 deletions(-)
 
 diff --git a/arch/arm/cpu/armv8/u-boot.lds b/arch/arm/cpu/armv8/u-boot.lds
-index 231ab28b..c2d3a590 100644
+index 231ab28b..5f879984 100644
 --- a/arch/arm/cpu/armv8/u-boot.lds
 +++ b/arch/arm/cpu/armv8/u-boot.lds
 @@ -142,35 +142,44 @@ SECTIONS
- 	. = ALIGN(8);
+-	. = ALIGN(8);
++	. = ALIGN(CONFIG_SYS_CACHELINE_SIZE);
  	__image_copy_end = .;
  
 -	.rela.dyn ALIGN(8) : {

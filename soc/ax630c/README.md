@@ -125,6 +125,8 @@ On top of them:
   disabled until the panel and its power and interrupt wiring can be
   tested. The UART DMA requests belong to the peripheral controller.
   HDMI audio and panel SPI still use programmed I/O.
+- `0049` schedules LT6911 detection on `system_percpu_wq`. This keeps
+  the per-CPU scheduling policy of the deprecated `system_wq`.
 
 I saw no RTC counter progress in three 1.5-second samples with both
 clock gates open. The second register range overlaps the common clock

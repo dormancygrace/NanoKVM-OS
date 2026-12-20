@@ -17,6 +17,4 @@ optee-os  https://github.com/OP-TEE/optee_os/archive/refs/tags/4.11.0.tar.gz  e3
 axera-npu  https://github.com/cocoa-xu/axera_npu/archive/refs/tags/v0.2.0.tar.gz  c9a84ee758240b7ad7b778536f0dcbf2faec93c38b8c037de07ad9979efa2681
 
 # AXERA-TECH/PPOCR_v6, AX630C dual-core models and their matching alphabet.
-ocr-det https://huggingface.co/AXERA-TECH/PPOCR_v6/resolve/932f227f22b4f838d2cff2b54161aafe30d77a80/axmodel/ax630c/det_npu2.axmodel 3f1a82233942f1e9a3eaedd963a29c6276502d71b50c28a51c43c4af687f2891
-ocr-rec https://huggingface.co/AXERA-TECH/PPOCR_v6/resolve/932f227f22b4f838d2cff2b54161aafe30d77a80/axmodel/ax630c/rec_npu2.axmodel 907019d05a32a7312ebc24af5f1f8a1b2011ffec1e3d515780f29d8d5f1bc865
-ocr-keys https://huggingface.co/AXERA-TECH/PPOCR_v6/resolve/932f227f22b4f838d2cff2b54161aafe30d77a80/onnx/rec_inference.yml ab078671bb49f06228eadccd34f1bb501e157f7a047095ffb943ba81512c77d1
+ppocr-ax630c  https://huggingface.co/AXERA-TECH/PPOCR_v6/resolve/932f227f22b4f838d2cff2b54161aafe30d77a80  axmodel/ax630c/det_npu2.axmodel=3f1a82233942f1e9a3eaedd963a29c6276502d71b50c28a51c43c4af687f2891 axmodel/ax630c/rec_npu2.axmodel=907019d05a32a7312ebc24af5f1f8a1b2011ffec1e3d515780f29d8d5f1bc865 onnx/rec_inference.yml=ab078671bb49f06228eadccd34f1bb501e157f7a047095ffb943ba81512c77d1

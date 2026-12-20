@@ -56,6 +56,16 @@
       "report_only": "Test the NPU driver and its user-space runtime together on AX630C."
     },
     {
+      "name": "PP-OCR models (Pro)",
+      "path": "soc/ax630c/sources.lock",
+      "pattern": "^ppocr-ax630c\\s+https://huggingface\\.co/AXERA-TECH/PPOCR_v([0-9]+)/resolve/",
+      "kind": "index",
+      "url": "https://huggingface.co/api/models?author=AXERA-TECH&search=PPOCR&limit=100",
+      "upstream_pattern": "\"AXERA-TECH/PPOCR_v([0-9]+)\"",
+      "lock_entry": "ppocr-ax630c",
+      "report_only": "Qualify the AX630C detector, recognizer and dictionary together on the NPU."
+    },
+    {
       "name": "TF-A (Pro)",
       "path": "soc/ax630c/sources.lock",
       "pattern": "^tf-a\\s+\\S*/v([0-9.]+)\\.tar\\.gz",

@@ -6,17 +6,18 @@ out=${1:?server build directory}
 src=$out/npu/c_src
 ocr=$out/ocr
 mkdir -p "$ocr/models"
-while read -r name url sha; do
-    case "$name" in
-        ocr-det|ocr-rec) dest=$ocr/models/$name.axmodel ;;
-        ocr-keys) dest=$ocr/rec_inference.yml ;;
-        *) continue ;;
-    esac
-    file=$out/downloads/${url##*/}
-    [[ -f $file ]] || curl -fsSL --retry 3 "$url" -o "$file"
+# A single upstream revision owns the three matching files.
+read -r _ base det rec keys < <(grep '^ppocr-ax630c ' "$here/sources.lock")
+fetch_model() {
+    local path=${1%=*} sha=${1##*=} dest=$2
+    local file=$out/downloads/${path##*/}
+    [[ -f $file ]] || curl -fsSL --retry 3 "$base/$path" -o "$file"
     echo "$sha  $file" | sha256sum -c --quiet
     cp "$file" "$dest"
-done < "$here/sources.lock"
+}
+fetch_model "$det" "$ocr/models/ocr-det.axmodel"
+fetch_model "$rec" "$ocr/models/ocr-rec.axmodel"
+fetch_model "$keys" "$ocr/rec_inference.yml"
 
 # The runtime adds the CTC blank and trailing space to the dictionary.
 python3 - "$ocr/rec_inference.yml" > "$ocr/models/ocr-dict.txt" <<'PY'

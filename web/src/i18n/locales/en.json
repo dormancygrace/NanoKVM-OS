@@ -2856,6 +2856,7 @@
       "confirm": "I reviewed the changes and can reconnect to the device after reboot.",
       "reboot": "Reboot to finish recovery",
       "rebooting": "Recovery queued. The device is rebooting; reconnect afterwards.",
+      "backupFilename": "Backup file name",
       "backupPassword": "Backup password",
       "backupPasswordShort": "Short password: a passphrase of 12+ characters is recommended because backups contain credentials and private keys.",
       "encrypt": "Encrypt backup",

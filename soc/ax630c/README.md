@@ -100,6 +100,15 @@ On top of them:
   mapping with per-CPU instruction sampling. The release config leaves
   `CONFIG_PERF_EVENTS` off. Enable it in a diagnostic kernel to use the
   cycle counter and six programmable event counters.
+- `0045` groups the two cores in one cluster, uses the Armv8 timer and
+  describes SDIO card interrupts, the thermal interrupt and the eMMC
+  reset on GPIO2_A23. The thermal driver still polls. I verified the
+  SDIO card interrupt in the SDHCI handler and the 24 MHz timer on
+  both CPUs. The eMMC card already accepts hardware reset.
+  I expose the 24 bytes of factory data at IRAM offset `0x780` through
+  read-only, root-only NVMEM cells. These contain the board ID, chip
+  type, chip ID and two temperature calibration fields. The provider
+  checks the exact range and has no OTP access.
 
 The config starts from arm64 `allnoconfig` with the SoC-independent options
 of the SG2002 kernel, the AX630C drivers and ext4. Everything the bring-up
@@ -131,9 +140,10 @@ limits. After the last viewer leaves, it should return to 208000 kHz
 even if the capture remains open.
 
 The `soc-thermal` zone and its hwmon mirror report the same die sensor
-in millidegrees Celsius. The dashboard reads the thermal zone. I reuse
-the reference trim the SPL programs into the ADC control register and
-average the measured reference to reduce noise. The monitor keeps the
+in millidegrees Celsius. The dashboard reads the thermal zone. I read
+the factory reference trim from the SPL copy in IRAM and average the
+measured reference to reduce noise. With no valid trim I use the ADC
+control field, then the default if both are unavailable. The monitor keeps the
 ADC channels enabled. The driver sets all three hardware alarm thresholds
 to the code for 120 °C before starting the monitor.
 

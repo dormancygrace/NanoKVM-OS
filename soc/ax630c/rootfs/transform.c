@@ -1,0 +1,168 @@
+// SPDX-License-Identifier: GPL-3.0-only
+/* VIN -> VPP (optional) -> TDP (optional) -> encoder or vision client. */
+#include "transform.h"
+#include "ax630c-transform.h"
+#include <arm_neon.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <linux/dma-buf.h>
+#include <linux/dma-heap.h>
+#include <stddef.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
+#include <unistd.h>
+
+struct vpp_job {
+	int32_t source, target;
+	uint16_t width, height, out_width, out_height;
+};
+#define VPP_SCALE _IOW('V', 0xe0, struct vpp_job)
+
+struct buffer {
+	int fd;
+	size_t size;
+	void *map;
+};
+
+static struct buffer scaled = { .fd = -1 }, composed = { .fd = -1 }, layer = { .fd = -1 };
+static int vpp = -1, tdp = -1;
+static int layer_w, layer_h;
+static unsigned layer_generation;
+
+static void release(struct buffer *b)
+{
+	if (b->map)
+		munmap(b->map, b->size);
+	if (b->fd >= 0)
+		close(b->fd);
+	*b = (struct buffer){ .fd = -1 };
+}
+
+void image_release(void)
+{
+	release(&scaled);
+	release(&composed);
+	release(&layer);
+	if (vpp >= 0)
+		close(vpp);
+	if (tdp >= 0)
+		close(tdp);
+	vpp = tdp = -1;
+	layer_w = layer_h = 0;
+}
+
+static int reserve(struct buffer *b, size_t size, bool map)
+{
+	if (b->size < size) {
+		struct dma_heap_allocation_data alloc = { .len = size, .fd_flags = O_RDWR | O_CLOEXEC };
+		int heap = open("/dev/dma_heap/default_cma_region", O_RDWR | O_CLOEXEC);
+		if (heap < 0)
+			return -1;
+		release(b);
+		int rc = ioctl(heap, DMA_HEAP_IOCTL_ALLOC, &alloc);
+		close(heap);
+		if (rc)
+			return -1;
+		b->fd = alloc.fd;
+		b->size = size;
+	}
+	if (map && !b->map) {
+		b->map = mmap(NULL, b->size, PROT_READ | PROT_WRITE, MAP_SHARED, b->fd, 0);
+		if (b->map == MAP_FAILED) {
+			b->map = NULL;
+			return -1;
+		}
+	}
+	return 0;
+}
+
+static int sync_cpu(struct buffer *b, unsigned flags)
+{
+	struct dma_buf_sync sync = { .flags = flags };
+	int rc;
+
+	do {
+		rc = ioctl(b->fd, DMA_BUF_IOCTL_SYNC, &sync);
+	} while (rc && errno == EINTR);
+	return rc;
+}
+
+static int prepare_layer(const struct overlay *osd, int w, int h)
+{
+	if (layer_w == w && layer_h == h && layer_generation == osd->generation)
+		return 0;
+	int stride = (osd->width + 3) & ~3;
+	layer_w = 0;
+	if (reserve(&layer, (size_t)stride * osd->height * 4, true) ||
+	    sync_cpu(&layer, DMA_BUF_SYNC_START | DMA_BUF_SYNC_WRITE))
+		return -1;
+	osd->draw(layer.map, stride, osd->x, osd->y, osd->height);
+	if (sync_cpu(&layer, DMA_BUF_SYNC_END | DMA_BUF_SYNC_WRITE))
+		return -1;
+	layer_w = w;
+	layer_h = h;
+	layer_generation = osd->generation;
+	return 0;
+}
+
+bool image_supported(int sw, int sh, int w, int h, bool compose)
+{
+	if (sw > 4096 || sh > 2160 || w < 96 || h < 32 || w > sw || h > sh ||
+	    ((sw | w) & 15) || ((sh | h) & 1) || sw > 20 * w || sh > 20 * h)
+		return false;
+	if (sw > 2560 && ((sw | w) & 31))
+		return false;
+	return !compose || (w <= 2560 && h <= 1440);
+}
+
+int image_transform(int source, int sw, int sh, int w, int h, const struct overlay *osd, uint8_t *bgr)
+{
+	size_t area = (size_t)w * h, nv12 = (size_t)w * ((h + 15) & ~15) * 3 / 2;
+	struct ax_tdp job = { .source = source, .width = w, .height = h, .overlay = -1 };
+
+	if (source < 0)
+		return -1;
+	if (sw != w || sh != h) {
+		if (vpp < 0)
+			vpp = open("/dev/ax-vpp", O_RDWR | O_CLOEXEC);
+		if (vpp < 0 || reserve(&scaled, nv12, false))
+			return -1;
+		struct vpp_job scale = { source, scaled.fd, sw, sh, w, h };
+		if (ioctl(vpp, VPP_SCALE, &scale))
+			return -1;
+		job.source = scaled.fd;
+		job.flags = AX_TDP_FROM_NV12;
+	}
+	if (!osd && !bgr)
+		return job.source;
+	if (tdp < 0)
+		tdp = open("/dev/ax-tdp", O_RDWR | O_CLOEXEC);
+	if (tdp < 0 || reserve(&composed, bgr ? area * 3 : nv12, bgr != NULL))
+		return -1;
+	job.target = composed.fd;
+	if (bgr)
+		job.flags |= AX_TDP_TO_BGR;
+	if (osd) {
+		if (prepare_layer(osd, w, h))
+			return -1;
+		job.overlay = layer.fd;
+		job.x = osd->x;
+		job.y = osd->y;
+		job.osd_width = osd->width;
+		job.osd_height = osd->height;
+	}
+	if (ioctl(tdp, AX_TDP_RUN, &job))
+		return -1;
+	if (!bgr)
+		return composed.fd;
+	/* TDP produces packed BGR. The vision ABI supplies three CPU planes. */
+	if (sync_cpu(&composed, DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ))
+		return -1;
+	for (size_t i = 0; i < area; i += 16) {
+		uint8x16x3_t rgb = vld3q_u8((uint8_t *)composed.map + 3 * i);
+		vst1q_u8(bgr + i, rgb.val[0]);
+		vst1q_u8(bgr + area + i, rgb.val[1]);
+		vst1q_u8(bgr + 2 * area + i, rgb.val[2]);
+	}
+	return sync_cpu(&composed, DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ);
+}

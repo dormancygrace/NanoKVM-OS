@@ -71,6 +71,7 @@ done
 # Build in-tree so export trimming keeps the symbols the module imports.
 . "$here/npu-source.sh"
 cp "$out/npu/kernel/ax620e-npu.c" "$ksrc/drivers/misc/"
+cp "$here/rootfs/ax630c-transform.h" "$ksrc/drivers/media/platform/axera/"
 
 # Bring-up initramfs: a gen_init_cpio list, so the device nodes need no root
 "$here/bringup/initramfs.sh" "$sysroot" "$out/initramfs"

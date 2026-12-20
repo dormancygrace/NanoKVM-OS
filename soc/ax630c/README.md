@@ -83,6 +83,9 @@ On top of them:
   the 96 MiB pool with JENC and VENC.
 - `0039` exposes the IVE histogram and threshold operations and shares
   DMA-BUF attachment and range checks with VPP.
+- `0040` splits wide VPP inputs into two jobs and adds the TDP and GDC
+  drivers. The default reusable CMA pool is 48 MiB for the scaler,
+  overlay and BGR buffers. The VIN and codec pools are separate.
 
 The config starts from arm64 `allnoconfig` with the SoC-independent options
 of the SG2002 kernel, the AX630C drivers and ext4. Everything the bring-up
@@ -269,7 +272,8 @@ into `OUT/images/web`, from the sources the SG2002 build pins
 against are Alpine 3.25's for aarch64 (OpenSSL, zlib, libcurl, libc++), which
 `apk.static` installs in `OUT/sysroot`; `OUT/sysroot-packages.txt` lists their
 versions. The C++ runtime is linked in, as on the SG2002. The capture library
-uses `rootfs/kvm_pro.c` for VIN and `rootfs/hantro.c` for the encoders.
+uses `rootfs/kvm_pro.c` for VIN, `rootfs/transform.c` for DMA buffers
+and image operations, and `rootfs/hantro.c` for the encoders.
 
 - It follows the source's mode in `/proc/lt6911_info` (read only), sets
   `/dev/video0` to it, and publishes it in `/run/nanokvm/width`, `height` and
@@ -283,10 +287,19 @@ uses `rootfs/kvm_pro.c` for VIN and `rootfs/hantro.c` for the encoders.
   into a second DMA-BUF that the encoder imports. The application owns
   both buffers exclusively until the synchronous job completes. The driver
   computes the sampling steps and eight phases of bilinear filter weights.
-- VPP accepts input up to 2560×1440 and output from 96×32 with at most
-  8:1 reduction on either axis. Both widths must be multiples of 16 and
-  both heights even. Watermarks, 4K scaling and sizes outside those
-  limits use the CPU to prepare the encoder input.
+- VPP accepts input up to 4096×2160 and output from 96×32 with at most
+  20:1 reduction on each axis. Both heights must be even. Widths must
+  be multiples of 16, or 32 when the input is wider than 2560. In that
+  case I split the image vertically down the middle to fit the line
+  buffer. Both jobs use the original row pitch and write into the same
+  destination. On synthetic 3840×2160 and 4096×2160 inputs, VPP took
+  18–20 ms to produce 1920×1080. These timings exclude HDMI capture
+  and encoding.
+- For watermarks up to a 2560×1440 output, the CPU prepares a single
+  straight-alpha BGRA layer when the layout or image changes. TDP
+  blends it on each frame, reading either YUYV from VIN or scaled NV12
+  from VPP. A failed overlay job withholds the frame. Sizes outside
+  the hardware paths use the CPU renderer.
 - JENC encodes MJPEG, screenshots and full-frame tile reads as JPEG 4:2:0.
   The server ignores old 4:2:2 preferences and rejects new requests for it.
   An encode error drops the frame and resets the session.
@@ -296,9 +309,13 @@ uses `rootfs/kvm_pro.c` for VIN and `rootfs/hantro.c` for the encoders.
 - With a 2560×1440 input at 60 Hz, short runs at 1920×1080 reached
   54 fps for JPEG and 60 fps for H.264 and H.265 with VPP. Scaling
   on the CPU gave 23–25 fps. All three reached 60 fps at 1280×720.
-- The CPU prepares planar BGR for `kvmv_read_bgr_planar` and
-  `kvmv_read_bgr_scaled`. A 1280×720 picture from a 2560×1440
-  input takes about 26 ms.
+- With a watermark, the same 1080p test reached 42 fps for JPEG
+  and 48 fps for H.264 and H.265.
+- For the vision APIs, TDP converts to packed BGR with a full-range
+  BT.601 matrix. NEON separates the channels into the caller's three
+  planes. I checked the 4K path with synthetic colour quadrants at
+  224×224, 320×180, 640×360 and 1280×720. The CPU path still handles
+  requests outside the alignment or reduction limits.
 - A source mode change, a lost signal or a capture queue that stops
   delivering frames for a second starts the capture again.
 
@@ -306,6 +323,25 @@ The capture path is 8-bit. The [AX630C specification](https://www.axera-tech.com
 lists two-frame HDR under the camera ISP. The LT6911UXC sends 8-bit
 YUV422 over CSI-2 in this configuration. The VENC capability register
 reports HEVC with Main 10 disabled. I have not enabled HDMI HDR signalling.
+
+The TDP and GDC ioctls share `rootfs/ax630c-transform.h`. Both devices
+are root-only and synchronous. Pass distinct contiguous DMA-BUFs and
+retain exclusive access until the ioctl returns. Use DMA-BUF sync
+around CPU access to the buffers.
+
+- `/dev/ax-tdp` takes `AX_TDP_RUN` for 64×32 through 2560×1440, width a
+  multiple of 16 and height even. Set `overlay` to -1 for no layer.
+  Otherwise supply an even rectangle and BGRA rows padded to a multiple
+  of 16 bytes. NV12 chroma follows luma padded to 16 rows. BGR output
+  is tightly packed.
+- `/dev/ax-gdc` takes `AX_GDC_WARP` for tightly packed NV12, 64×32
+  through 1920×1080, width a multiple of 16 and height a multiple of
+  eight. Supply 33×33 pairs of signed Q10 pixel offsets in row order,
+  each component within ±256 pixels. A zero grid preserves the frame.
+  Setting all horizontal offsets to 8192 shifts the image eight pixels
+  to the left. The block fills the uncovered edge with black.
+  The live HDMI stream does not need a geometric correction, so only
+  explicit requests use this block.
 
 The IVE driver exposes two synchronous ioctls on `/dev/ax-ive`. The
 `ive_job` structure in `ax630c-ive.c` takes two distinct DMA-BUF file
@@ -432,6 +468,13 @@ and on switch the backlight. A press of the knob's button or a turn wakes
 the screen. The Pro build has none of the board service's I2C, factory reset
 or Wi-Fi setup code. `nkos-display` loads the
 panel driver after the boot is confirmed and runs the service.
+
+On the Desk, the kernel exposes turns as `REL_X` from `rotary-encoder`
+and presses as `KEY_ENTER` from `gpio_keys`. The board service uses them
+only for wake-up. The vendor device tree describes a separate Hynitron
+touch controller at I²C 7 address 0x15, with GPIO 79 for interrupts and
+GPIO 78 for reset. This image leaves the touch controller disabled.
+It has no touch navigation or touch firmware updater.
 
 The developer archive (`dev-archive`) and the headless-Linux console helper
 (its script and the read-only disk `S03usbdev` attaches with USB serial and

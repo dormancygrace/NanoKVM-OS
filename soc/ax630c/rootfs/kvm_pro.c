@@ -8,6 +8,7 @@
  */
 #include "kvm_vision.h"
 #include "hantro.h"
+#include "transform.h"
 
 #include <arm_neon.h>
 #include <errno.h>
@@ -21,7 +22,7 @@
 #define VIDEO_DEV "/dev/video0"
 #define INFO_DIR "/proc/lt6911_info/"
 #define NBUF 4
-#define MAX_WIDTH 3840
+#define MAX_WIDTH 4096
 /* A frame is due every 33 ms at 30 Hz. */
 #define FRAME_TIMEOUT_MS 200
 /* The first frames after a start may hold the previous picture. */
@@ -128,6 +129,7 @@ static void stop_capture(void)
 	};
 
 	stop_encoders();
+	image_release();
 	if (cap.fd < 0)
 		return;
 	if (cap.streaming)
@@ -502,13 +504,12 @@ static void load_row(struct planes *p, const uint8_t *frame, int slot, int row)
 }
 
 /*
- * The capture's watermark (kvmv_set_watermark), drawn by the CPU into every
- * picture, as the SG2002's VPSS draws it into every output: up to WM_BLOCKS
+ * The capture watermark (kvmv_set_watermark) consists of up to WM_BLOCKS
  * ARGB pictures given for a picture ref_w wide, each scaled to the output
  * (bilinear on premultiplied colour, so transparent pixels do not darken the
  * edges) and placed at a fraction of the free room inside the margin (0 left
- * or top, 1000 right or bottom). The blocks of the last output size are kept
- * as Y, Cb, Cr and their alpha. Everything here runs under lock.
+ * or top, 1000 right or bottom). TDP uses a cached BGRA layer. The CPU renderer
+ * needs Y, Cb, Cr and their alpha. Everything here runs under lock.
  */
 #define WM_BLOCKS 8
 
@@ -568,13 +569,14 @@ static uint8_t wm_clamp(float v)
  * The blocks for an output of width x height, all or none: -1 when a block
  * cannot be made. Nothing is kept then, and the next picture tries again.
  */
-static int wm_prepare(int width, int height)
+static int wm_prepare(int width, int height, bool planes)
 {
-	struct wm_drawn made[WM_BLOCKS];
+	struct wm_drawn made[WM_BLOCKS] = {0};
 	int n = 0;
 	float s;
 
-	if (wm_out_width == width && wm_out_height == height && wm_out_generation == wm_generation)
+	if (wm_out_width == width && wm_out_height == height && wm_out_generation == wm_generation &&
+	    (!planes || !wm_out_count || wm_out[0].ya))
 		return 0;
 	for (int i = 0; i < wm_out_count; i++)
 		free(wm_out[i].ya);
@@ -597,6 +599,11 @@ static int wm_prepare(int width, int height)
 		d->y = (d->y < 0 ? 0 : d->y > height - sh ? height - sh : d->y) & ~1;
 		d->w = sw;
 		d->h = sh;
+		if (!planes) {
+			d->ya = NULL;
+			n++;
+			continue;
+		}
 		d->ya = malloc((size_t)sw * sh * 2 + (size_t)sw / 2 * sh * 3);
 		if (!d->ya) {
 			while (n--)
@@ -699,7 +706,7 @@ static int planes_init(struct planes *p, int width, int height)
 		hscale_setup(&hscale[1], p->src_w / 2, width / 2);
 	}
 	/* A picture without the watermark it should have is withheld. */
-	if (wm_prepare(width, height)) {
+	if (wm_prepare(width, height, true)) {
 		free(p->mem);
 		return -1;
 	}
@@ -797,6 +804,77 @@ static int render(uint8_t *dst, const uint8_t *src, int w, int h)
 	return 0;
 }
 
+/* Composite the static blocks once per layout. TDP blends that layer with
+ * the live frame. Both source and result use straight alpha. */
+static uint32_t over(uint32_t upper, uint32_t lower)
+{
+	unsigned a = upper >> 24, b = lower >> 24;
+	if (!a)
+		return lower;
+	if (a == 255 || !b)
+		return upper;
+	unsigned wa = a * 255, wb = b * (255 - a), sum = wa + wb;
+	uint32_t result = ((sum + 127) / 255) << 24;
+	for (int shift = 0; shift < 24; shift += 8) {
+		unsigned v = ((upper >> shift) & 255) * wa + ((lower >> shift) & 255) * wb;
+		result |= ((v + sum / 2) / sum) << shift;
+	}
+	return result;
+}
+
+static void draw_layer(uint32_t *pixels, int stride, int left, int top, int height)
+{
+	memset(pixels, 0, (size_t)stride * height * sizeof(*pixels));
+	for (int i = 0; i < wm_out_count; i++) {
+		const struct wm_drawn *d = &wm_out[i];
+		for (int y = 0; y < d->h; y++) {
+			uint32_t *row = pixels + (y + d->y - top) * stride + d->x - left;
+			for (int x = 0; x < d->w; x++)
+				row[x] = over(wm_sample(&wm[i], d->w, d->h, x, y), row[x]);
+		}
+	}
+}
+
+static int export_frame(int index)
+{
+	if (cap.dma[index] < 0) {
+		struct v4l2_exportbuffer exp = {
+			.type = V4L2_BUF_TYPE_VIDEO_CAPTURE, .index = index, .flags = O_CLOEXEC,
+		};
+		if (ioctl(cap.fd, VIDIOC_EXPBUF, &exp))
+			return -1;
+		cap.dma[index] = exp.fd;
+	}
+	return cap.dma[index];
+}
+
+static int transform_frame(int index, int w, int h, uint8_t *bgr)
+{
+	struct overlay osd = { .x = w, .y = h, .generation = wm_generation, .draw = draw_layer };
+	if (wm_count) {
+		if (wm_prepare(w, h, false))
+			return -1;
+		int right = 0, bottom = 0;
+		for (int i = 0; i < wm_out_count; i++) {
+			const struct wm_drawn *d = &wm_out[i];
+			if (d->x < osd.x)
+				osd.x = d->x;
+			if (d->y < osd.y)
+				osd.y = d->y;
+			if (d->x + d->w > right)
+				right = d->x + d->w;
+			if (d->y + d->h > bottom)
+				bottom = d->y + d->h;
+		}
+		osd.width = right - osd.x;
+		osd.height = bottom - osd.y;
+	}
+	int rc = image_transform(export_frame(index), cap.width, cap.height, w, h,
+				 wm_count ? &osd : NULL, bgr);
+	wm_missing = rc < 0 ? wm_count : 0;
+	return rc;
+}
+
 static int hardware(struct session *s, int index, unsigned codec, unsigned w, unsigned h,
 		    unsigned profile, unsigned fps, unsigned bitrate, unsigned quality,
 		    kvmv_video_sink sink, uintptr_t context)
@@ -804,11 +882,9 @@ static int hardware(struct session *s, int index, unsigned codec, unsigned w, un
 	bool direct = w == (unsigned)cap.width && h == (unsigned)cap.height &&
 		      !wm_count && !(w & 15) && cap.len[index] >= (size_t)w * 2 * ((h + 15) & ~15u);
 	enum encoder_path path = direct ? INPUT_VIN : INPUT_RENDER;
-	if (!wm_count && (w < (unsigned)cap.width || h < (unsigned)cap.height) &&
-	    cap.width <= 2560 && cap.height <= 1440 && !((cap.width | w) & 15) &&
-	    !((cap.height | h) & 1) && w >= 96 && h >= 32 &&
-	    (unsigned)cap.width <= w * 8 && (unsigned)cap.height <= h * 8)
-		path = INPUT_VPP;
+	if ((wm_count || w != (unsigned)cap.width || h != (unsigned)cap.height) &&
+	    image_supported(cap.width, cap.height, w, h, wm_count != 0))
+		path = INPUT_NV12;
 	if (s->encoder && (s->codec != codec || s->width != w || s->height != h ||
 	    s->profile != profile || s->fps != fps || s->bitrate != bitrate || s->path != path))
 		stop_session(s);
@@ -819,16 +895,10 @@ static int hardware(struct session *s, int index, unsigned codec, unsigned w, un
 		if (!s->encoder)
 			return -2;
 	}
+	int dmafd = -1;
 	if (path != INPUT_RENDER) {
-		if (cap.dma[index] < 0) {
-			struct v4l2_exportbuffer exp = {
-				.type = V4L2_BUF_TYPE_VIDEO_CAPTURE, .index = index, .flags = O_CLOEXEC,
-			};
-			if (ioctl(cap.fd, VIDIOC_EXPBUF, &exp))
-				return -2;
-			cap.dma[index] = exp.fd;
-		}
-		if (path == INPUT_VPP && encoder_scale(s->encoder, cap.dma[index], cap.width, cap.height)) {
+		dmafd = direct ? export_frame(index) : transform_frame(index, w, h, NULL);
+		if (dmafd < 0) {
 			stop_session(s);
 			return -2;
 		}
@@ -837,7 +907,7 @@ static int hardware(struct session *s, int index, unsigned codec, unsigned w, un
 	}
 	bool key = codec && (__c11_atomic_exchange(&force_key, false, __ATOMIC_RELAXED) ||
 			     !s->frames || s->frames >= fps * 2);
-	int rc = encoder_frame(s->encoder, direct ? cap.dma[index] : -1, quality, key, sink, context);
+	int rc = encoder_frame(s->encoder, dmafd, quality, key, sink, context);
 	if (rc < 0)
 		stop_session(s);
 	else
@@ -1084,6 +1154,8 @@ static int read_bgr(int width, int height, bool scaled, uint8_t *out, uint32_t s
 		result = -13;
 	} else if (!scaled && width > 1920) {
 		result = -14;
+	} else if (image_supported(cap.width, cap.height, width, height, true)) {
+		result = transform_frame(index, width, height, out) < 0 ? -EIO : 0;
 	} else if (planes_init(&p, width, height)) {
 		result = -ENOMEM;
 	} else if (!(row = malloc((size_t)width * 2))) {

@@ -94,7 +94,9 @@ The checklist tracks individual milestones on this Pro Desk. A check covers only
 - [ ] Browser sign-in and live MJPEG viewing
 - [ ] Direct streaming
 - [ ] WebRTC
-- [ ] On-device AI
+- [x] [On-device OCR](soc/ax630c/README.md#screen-text) on synthetic Latin and Chinese screens
+- [ ] Browser selection and copying of text from live HDMI
+- [ ] Cyrillic OCR on the NPU
 - [ ] Add-ons
 - [ ] Signed OTA updates
 - [ ] Offline updates

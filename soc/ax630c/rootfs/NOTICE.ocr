@@ -1,0 +1,29 @@
+PP-OCRv6 detection and recognition models and character dictionary
+PaddlePaddle / PaddleOCR (Apache License 2.0, see LICENSE.PaddleOCR)
+https://github.com/PaddlePaddle/PaddleOCR
+Converted by AXERA-TECH for AX630C
+https://huggingface.co/AXERA-TECH/PPOCR_v6/tree/932f227f22b4f838d2cff2b54161aafe30d77a80
+
+The screen text helper uses a modified version of axera_npu's ocr.c
+(Apache License 2.0, see axera-npu-LICENSE). The changes read planar BGR
+directly and feed floating-point NCHW tensors to the models.
+
+AXERA-TECH/PPOCR_v6 (MIT)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

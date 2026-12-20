@@ -1154,7 +1154,7 @@ static int read_bgr(int width, int height, bool scaled, uint8_t *out, uint32_t s
 	}
 	if (scaled ? width > cap.width || height > cap.height : width != cap.width || height != cap.height) {
 		result = -13;
-	} else if (!scaled && width > 1920) {
+	} else if (!scaled && (width > 4096 || height > 2160)) {
 		result = -14;
 	} else if (image_supported(cap.width, cap.height, width, height, true)) {
 		result = transform_frame(index, width, height, out) < 0 ? -EIO : 0;

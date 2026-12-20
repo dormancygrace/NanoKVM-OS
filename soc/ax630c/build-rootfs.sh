@@ -156,6 +156,11 @@ install -D -m 0755 "$server/native/libkvm.so" "$r/kvmapp/server/dl_lib/libkvm.so
 install -D -m 0755 "$server/native/usb-audio-capture" "$r/kvmapp/system/bin/usb-audio-capture"
 install -D -m 0755 "$server/native/axrun" "$r/usr/bin/axrun"
 install -D -m 0755 "$server/native/libaxnpu.so" "$r/usr/lib/libaxnpu.so"
+install -D -m 0755 "$server/native/nanokvm-ocr" "$r/usr/lib/nanokvm-npu/bin/nanokvm-ocr"
+install -d "$r/usr/lib/nanokvm-npu/models"
+install -m 0644 "$server/ocr/models"/ocr-{det.axmodel,rec.axmodel,dict.txt} "$r/usr/lib/nanokvm-npu/models/"
+install -D -m 0644 "$here/../sg2002/tpu/models/LICENSE.PaddleOCR" "$r/usr/share/licenses/nanokvm/LICENSE.PaddleOCR"
+install -D -m 0644 "$here/rootfs/NOTICE.ocr" "$r/usr/share/licenses/nanokvm/NOTICE.ocr"
 install -D -m 0644 "$server/npu/LICENSE" "$r/usr/share/licenses/nanokvm/axera-npu-LICENSE"
 cp -r "$server/images/web" "$r/kvmapp/server/web"
 # The server's helpers: BitTorrent downloads of disk images, and the USB

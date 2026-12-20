@@ -521,7 +521,31 @@ For a single-input model, run `AXRUN_LOOPS=100 axrun model.axmodel input.bin`
 in a writable directory with the input in the model's native tensor layout.
 Each output goes to `axout-<index>.bin`. I measured 1.44 ms per inference
 with MobileNetV2 (224×224 RGB) and 1.48 ms during 1080p HEVC encoding.
-The image includes no model.
+The runtime requires a Pulsar2 graph compiled into a single NPU program.
+
+### Screen text
+
+The Pro image includes [AXERA’s PP-OCRv6 models](https://huggingface.co/AXERA-TECH/PPOCR_v6/tree/932f227f22b4f838d2cff2b54161aafe30d77a80).
+The detector and recognizer run locally on the NPU. The same recognizer
+reads Latin and Chinese text automatically. Its dictionary lacks Cyrillic.
+Use **Settings → AI → Text recognition** to enable or disable OCR. In the
+desktop toolbar, select a region or read the whole screen. Smaller selections
+reduce the number of detector calls. The same endpoint serves MCP and the agent.
+
+The build needs Python 3 with PyYAML. `build-ocr.sh` checks the hashes in
+`sources.lock`, extracts the matching alphabet and builds the helper against
+`libaxnpu`. The helper reads planar BGR, resamples it into floating-point
+NCHW tensors and detects lines in overlapping tiles up to 4096×2160 input.
+It skips solid tiles and combines overlapping boxes before recognition.
+
+I tested the helper on a Pro Desk with synthetic input in RAM. Four lines
+of 16-pixel text on a 2560×1440 screen took 0.42 s, or 0.31 s for a
+214×148 selection. A sparse 3840×2160 screen with four larger lines took
+1.21 s. These times include model loading and exclude HDMI capture and
+network latency. Busy screens require more detector and recognizer calls.
+I have not verified a live session in the browser.
+
+### USB audio
 
 The USB audio helper (`/kvmapp/system/bin/usb-audio-capture`, the
 computer's speaker and microphone through the gadget's UAC1 function) is the

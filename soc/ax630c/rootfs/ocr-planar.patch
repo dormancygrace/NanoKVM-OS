@@ -1,0 +1,222 @@
+--- a/ocr.c
++++ b/ocr.c
+@@ -29,11 +29,11 @@
+ struct model {
+ 	struct axnpu_model *npu;
+ 	struct axnpu_tensor *input, *output;
+-	int height, width;	/* of the NHWC input */
++	int height, width;	/* of the NCHW input */
+ };
+ 
+ struct image {
+-	const uint8_t *rgb;
++	const uint8_t *bgr;
+ 	int width, height;
+ };
+ 
+@@ -65,12 +65,12 @@
+ 		return -1;
+ 	model->input = axnpu_input(model->npu, 0);
+ 	model->output = axnpu_output(model->npu, 0);
+-	if (axnpu_num_inputs(model->npu) != 1 || model->input->dtype != AXNPU_UINT8 ||
+-	    model->input->ndims != 4 || model->input->dims[3] != 3 ||
++	if (axnpu_num_inputs(model->npu) != 1 || model->input->dtype != AXNPU_FLOAT ||
++	    model->input->ndims != 4 || model->input->dims[0] != 1 || model->input->dims[1] != 3 ||
+ 	    model->output->dtype != AXNPU_FLOAT || model->output->ndims != output_dims)
+ 		return fail(err, err_size, "not a PP-OCR model: inputs or outputs differ");
+-	model->height = (int)model->input->dims[1];
+-	model->width = (int)model->input->dims[2];
++	model->height = (int)model->input->dims[2];
++	model->width = (int)model->input->dims[3];
+ 	return 0;
+ }
+ 
+@@ -83,8 +83,8 @@
+  * Bilinear resize of the image's rectangle [x0, x0 + w) x [y0, y0 + h) into
+  * dst (dst_w x dst_h, a row stride of `stride` pixels).
+  */
+-static void resize(const struct image *image, float x0, float y0, float w, float h, uint8_t *dst,
+-		   int dst_w, int dst_h, int stride)
++static void resize(const struct image *image, float x0, float y0, float w, float h, float *dst,
++		   int dst_w, int dst_h, int stride, int rows)
+ {
+ 	float sx = w / dst_w, sy = h / dst_h;
+ 	int x, y, c;
+@@ -102,34 +102,36 @@
+ 			float wx = fx - ix;
+ 			int xa = ix < 0 ? 0 : ix >= image->width ? image->width - 1 : ix;
+ 			int xb = ix + 1 < 0 ? 0 : ix + 1 >= image->width ? image->width - 1 : ix + 1;
+-			const uint8_t *p00 = image->rgb + ((size_t)ya * image->width + xa) * 3;
+-			const uint8_t *p01 = image->rgb + ((size_t)ya * image->width + xb) * 3;
+-			const uint8_t *p10 = image->rgb + ((size_t)yb * image->width + xa) * 3;
+-			const uint8_t *p11 = image->rgb + ((size_t)yb * image->width + xb) * 3;
+-			uint8_t *d = dst + ((size_t)y * stride + x) * 3;
++			const uint8_t *p00 = image->bgr + ((size_t)ya * image->width + xa);
++			const uint8_t *p01 = image->bgr + ((size_t)ya * image->width + xb);
++			const uint8_t *p10 = image->bgr + ((size_t)yb * image->width + xa);
++			const uint8_t *p11 = image->bgr + ((size_t)yb * image->width + xb);
++			float *d = dst + ((size_t)y * stride + x);
+ 
+ 			for (c = 0; c < 3; c++) {
+-				float top = p00[c] + (p01[c] - p00[c]) * wx;
+-				float bottom = p10[c] + (p11[c] - p10[c]) * wx;
++				int k = c * image->width * image->height;
++				float top = p00[k] + (p01[k] - p00[k]) * wx;
++				float bottom = p10[k] + (p11[k] - p10[k]) * wx;
+ 
+-				d[c] = (uint8_t)(top + (bottom - top) * wy + 0.5f);
++				d[c * stride * rows] = top + (bottom - top) * wy;
+ 			}
+ 		}
+ 	}
+ }
+ 
+ /* Connected regions of the thresholded map, as boxes in the image. */
+-static int detect(struct ocr *ocr, const struct image *image)
++static int detect_tile(struct ocr *ocr, const struct image *image, int left, int top_y,
++		       int width, int height, int n)
+ {
+ 	struct model *det = &ocr->det;
+-	int w = det->width, h = det->height, n = 0, i;
+-	float scale = fminf((float)w / image->width, (float)h / image->height);
+-	int sw = (int)(image->width * scale), sh = (int)(image->height * scale);
++	int w = det->width, h = det->height, i;
++	float scale = fminf((float)w / width, (float)h / height);
++	int sw = (int)(width * scale), sh = (int)(height * scale);
+ 	const float *prob;
+ 
+ 	memset(det->input->data, 0, det->input->size);
+-	resize(image, 0, 0, (float)image->width, (float)image->height, det->input->data,
+-	       sw > 0 ? sw : 1, sh > 0 ? sh : 1, w);
++	resize(image, left, top_y, (float)width, (float)height, det->input->data,
++	       sw > 0 ? sw : 1, sh > 0 ? sh : 1, w, h);
+ 	prob = model_run(det);
+ 	if (!prob)
+ 		return -EIO;
+@@ -172,11 +174,75 @@
+ 		grow = bw * bh * UNCLIP_RATIO / (2 * (bw + bh));
+ 		b->x0 = (int)fmaxf(0, (x0 - grow) / scale);
+ 		b->y0 = (int)fmaxf(0, (y0 - grow) / scale);
+-		b->x1 = (int)fminf((float)image->width - 1, (x1 + 1 + grow) / scale);
+-		b->y1 = (int)fminf((float)image->height - 1, (y1 + 1 + grow) / scale);
++		b->x1 = (int)fminf((float)width - 1, (x1 + 1 + grow) / scale);
++		b->y1 = (int)fminf((float)height - 1, (y1 + 1 + grow) / scale);
+ 		b->score = sum / count;
+-		if (b->x1 - b->x0 >= 2 && b->y1 - b->y0 >= 2)
+-			n++;
++		if (b->x1 - b->x0 < 2 || b->y1 - b->y0 < 2)
++			continue;
++		b->x0 += left;
++		b->x1 += left;
++		b->y0 += top_y;
++		b->y1 += top_y;
++		n++;
++	}
++	return n;
++}
++
++// Skip flat margins without touching the NPU. Test all three planes.
++static int flat(const struct image *image, int left, int top, int right, int bottom)
++{
++	for (int c = 0; c < 3; c++) {
++		const uint8_t *first = image->bgr + (c * image->height + top) * image->width + left;
++		if (memcmp(first, first + 1, right - left - 1))
++			return 0;
++		for (int y = 1; y < bottom - top; y++)
++			if (memcmp(first, first + y * image->width, right - left))
++				return 0;
++	}
++	return 1;
++}
++
++// Keep small console glyphs near their original size on the 960-square
++// detector. Reunite fragments in the overlap before reading the original
++// pixels, so a line crossing two tiles goes through recognition only once.
++static int detect(struct ocr *ocr, const struct image *image)
++{
++	const int step = 1024, margin = 96;
++	int n = 0;
++
++	for (int y = 0; y < image->height; y += step) {
++		for (int x = 0; x < image->width; x += step) {
++			int left = x ? x - margin : 0, top = y ? y - margin : 0;
++			int right = x + step + margin, bottom = y + step + margin;
++			int old = n;
++			if (right > image->width) right = image->width;
++			if (bottom > image->height) bottom = image->height;
++			if (!flat(image, left, top, right, bottom))
++				n = detect_tile(ocr, image, left, top, right - left, bottom - top, n);
++			if (n < 0)
++				return n;
++			for (int i = old; i < n; i++) {
++				struct box *b = &ocr->boxes[i];
++				for (int j = 0; j < old; j++) {
++					struct box *a = &ocr->boxes[j];
++					int dx = fminf(a->x1, b->x1) - fmaxf(a->x0, b->x0);
++					int dy = fminf(a->y1, b->y1) - fmaxf(a->y0, b->y0);
++					if (dx * 2 < fminf(a->x1 - a->x0, b->x1 - b->x0) && dx < margin / 2)
++						continue;
++					if (dy * 2 < fminf(a->y1 - a->y0, b->y1 - b->y0))
++						continue;
++					a->x0 = fminf(a->x0, b->x0);
++					a->x1 = fmaxf(a->x1, b->x1);
++					a->y0 = fminf(a->y0, b->y0);
++					a->y1 = fmaxf(a->y1, b->y1);
++					*b = ocr->boxes[--n];
++					i--;
++					break;
++				}
++			}
++			if (right == image->width) break;
++		}
++		if (y + step + margin >= image->height) break;
+ 	}
+ 	return n;
+ }
+@@ -193,9 +259,10 @@
+ 
+ static int pixel_is_ink(const struct image *image, int x, int y, const int bg[3])
+ {
+-	const uint8_t *p = image->rgb + ((size_t)y * image->width + x) * 3;
++	const uint8_t *p = image->bgr + ((size_t)y * image->width + x);
+ 
+-	return abs(p[0] - bg[0]) + abs(p[1] - bg[1]) + abs(p[2] - bg[2]) > INK_THRESHOLD;
++	int plane = image->width * image->height;
++	return abs(p[0] - bg[0]) + abs(p[plane] - bg[1]) + abs(p[2 * plane] - bg[2]) > INK_THRESHOLD;
+ }
+ 
+ /* The box's background: the mean of its corners, which unclip leaves empty. */
+@@ -208,7 +275,7 @@
+ 		bg[c] = 0;
+ 		for (i = 0; i < 2; i++)
+ 			for (j = 0; j < 2; j++)
+-				bg[c] += image->rgb[((size_t)ys[j] * image->width + xs[i]) * 3 + c];
++				bg[c] += image->bgr[((size_t)c * image->height + ys[j]) * image->width + xs[i]];
+ 		bg[c] /= 4;
+ 	}
+ }
+@@ -304,9 +371,9 @@
+ 	size_t used = strlen(text);
+ 	const float *prob;
+ 
+-	memset(rec->input->data, 127, rec->input->size);
++	memset(rec->input->data, 0, rec->input->size);
+ 	resize(image, (float)box->x0, (float)box->y0, (float)bw, (float)bh, rec->input->data,
+-	       dst_w > 0 ? dst_w : 1, rec->height, rec->width);
++	       dst_w > 0 ? dst_w : 1, rec->height, rec->width, rec->height);
+ 	prob = model_run(rec);
+ 	if (!prob)
+ 		return -EIO;
+@@ -454,10 +521,10 @@
+ 	free(ocr);
+ }
+ 
+-int ocr_read(struct ocr *ocr, const uint8_t *rgb, int width, int height, struct ocr_line *lines,
++int ocr_read(struct ocr *ocr, const uint8_t *bgr, int width, int height, struct ocr_line *lines,
+ 	     int max)
+ {
+-	struct image image = { rgb, width, height };
++	struct image image = { bgr, width, height };
+ 	int n, i, ret;
+ 
+ 	if (width < 1 || height < 1)

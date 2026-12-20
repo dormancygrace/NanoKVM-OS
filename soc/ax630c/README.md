@@ -374,6 +374,13 @@ To return to the stock system, delete `/media/stock/nkos/boot-once` and
 reboot: the next boot runs the bring-up, which reboots into slot A after its
 dwell.
 
+At shutdown the loop device still holds the backing file open for
+writing. I leave /media/stock mounted through OpenRC shutdown. After
+OpenRC remounts the loop root read-only, BusyBox init runs
+`nkos-shutdown` to sync and freeze the backing ext4 filesystem. On an
+ordinary restart I saw no journal recovery. After replacing the active
+image, ext4 can reclaim the unlinked old image on the following boot.
+
 ## Server
 
 ```

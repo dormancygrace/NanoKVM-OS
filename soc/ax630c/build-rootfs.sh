@@ -35,10 +35,12 @@ if [ "${NKOS_ROOTFS_USERNS:-0}" != 1 ]; then
     tarball=$out/dl/${url##*/}
     [ -f "$tarball" ] || curl -fL --retry 3 -o "$tarball" "$url"
     echo "$sha  $tarball" | sha256sum -c --quiet
-    clang "${userspace_target[@]}" --sysroot="$sysroot" -static -O2 -Wall -Wextra -Werror \
-        -fuse-ld=lld -rtlib=compiler-rt --unwindlib=none -resource-dir="$sysroot/usr/lib/llvm23/lib/clang/23" \
-        -o "$out/nkos-boot-ok" "$here/rootfs/nkos-boot-ok.c"
-    llvm-strip "$out/nkos-boot-ok"
+    for tool in nkos-boot-ok nkos-shutdown; do
+        clang "${userspace_target[@]}" --sysroot="$sysroot" -static -O2 -Wall -Wextra -Werror \
+            -fuse-ld=lld -rtlib=compiler-rt --unwindlib=none -resource-dir="$sysroot/usr/lib/llvm23/lib/clang/23" \
+            -o "$out/$tool" "$here/rootfs/$tool.c"
+        llvm-strip "$out/$tool"
+    done
     # Root of a user namespace with the subordinate IDs, so that the files
     # get their owners without host root.
     exec env NKOS_ROOTFS_USERNS=1 NKOS_TARBALL="$tarball" unshare --user --map-root-user \
@@ -126,6 +128,12 @@ umount -l "$r/dev" "$r/proc"
 rm "$r/etc/resolv.conf"
 
 cp -r "$here/rootfs/etc/." "$r/etc/"
+# Both localmount and mount-ro must leave the loop backing mount for PID 1.
+printf '\nno_umounts="$no_umounts /media/stock"\n' >> "$r/etc/rc.conf"
+# Alpine assumes the bpf syscall exists. Keep every other sysctl intact.
+if grep -qx '# CONFIG_BPF_SYSCALL is not set' "$here/kernel/config"; then
+    sed -i '/^kernel\.unprivileged_bpf_disabled[[:space:]]*=/d' "$r/usr/lib/sysctl.d/00-alpine.conf"
+fi
 # Time as on the SG2002 system; the board has no RTC. One Chrony
 # configuration, /etc/chrony.conf, for the daemon, the server's time
 # settings and nkos-state, and the restart wrapper the server runs.
@@ -136,7 +144,7 @@ install -D -m 0755 "$repo/firmware/alpine/compat/nanokvm-import-ssh-config" "$r/
 install -D -m 0755 "$repo/firmware/alpine/compat/S49chronyd" "$r/usr/libexec/nanokvm/legacy/S49chronyd"
 ln -s /usr/libexec/nanokvm/legacy/S49chronyd "$r/etc/init.d/S49chronyd"
 chmod 0755 "$r"/etc/init.d/nkos-*
-install -m 0755 "$out/nkos-boot-ok" "$r/usr/sbin/nkos-boot-ok"
+install -m 0755 "$out/nkos-boot-ok" "$out/nkos-shutdown" "$r/usr/sbin/"
 mkdir -p "$r/media/stock"
 # The kernel's modules (the HDMI capture drivers, which nkos-video loads, and
 # the rest of the modular options), the Wi-Fi driver and its firmware.

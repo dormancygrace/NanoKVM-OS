@@ -71,8 +71,8 @@ cleanup() {
 trap cleanup EXIT
 python3 -B slot-optee.py optee.template "$temp/optee.img"
 partition 17 rootfs 568832
-[[ $(findmnt -n -o MAJ:MIN -T /) == "$(cat "$sys/mmcblk0p17/dev")" ]] || fail "Wrong root device."
-[[ $(findmnt -n -o FSTYPE -T /) == ext4 ]] || fail "Expected ext4."
+[[ $(findmnt -rn -o MAJ:MIN -T /) == "$(cat "$sys/mmcblk0p17/dev")" ]] || fail "Wrong root device."
+[[ $(findmnt -rn -o FSTYPE -T /) == ext4 ]] || fail "Expected ext4."
 [[ $(df -Pk / | awk 'NR == 2 {print $4}') -ge 1310720 ]] || fail "Free at least 1.25 GiB on /."
 images target
 gzip -dc rootfs.img.gz | sha256sum | awk '{print $1 "  rootfs.img"}' | cmp - ROOTFS.sha256

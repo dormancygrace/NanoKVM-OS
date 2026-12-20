@@ -1,6 +1,6 @@
 # NanoKVM Pro slot B candidate
 
-This package is for a first installation from Sipeed's running NanoKVM Pro system in slot A. I tested the components on an AX630C Pro Desk with LT6911UXC. I have not verified the first installation on a clean factory system or recovery after a power cut. Use a test device with local access. Skip this package on SG2002 boards, a modified partition layout, or a system already using /nkos.
+This package is for a first installation from Sipeed's running NanoKVM Pro system in slot A. I installed from factory slot A on an AX630C Pro Desk with LT6911UXC after removing the earlier /nkos installation. I verified the return to A and a second start of B. I have not tested recovery after a power cut. Use a test device with local access. Skip this package on SG2002 boards, a modified partition layout, or a system already using /nkos.
 
 The installer overwrites the five boot components in slot B and creates /nkos on the factory root filesystem. It preserves slot A, SPL, DDR initialization and the partition layout. It reads the EIP-130 firmware from the installed SPL, reconstructs BL32 in RAM and requires a byte-for-byte match with the signed build. A different firmware revision stops installation before writes. The archive contains no SPL or full eMMC image.
 
@@ -33,4 +33,14 @@ On a successful boot the new system confirms B after SSH starts. If it cannot co
 test ! -e /media/stock/nkos/carrier && rm /media/stock/nkos/boot-once && sync && reboot
 ```
 
-Allow the intermediate boot up to five minutes to reset into the factory system. This keeps the new slot B contents and /nkos files. It does not restore the previous contents of B.
+The intermediate boot waits 300 seconds for SSH diagnostics before it restarts into the factory system. Allow additional time for both boots. This keeps the new slot B contents and /nkos files. It does not restore the previous contents of B.
+
+## Start the installed system again
+
+After the return above, sign in to the factory system in A. The following commands select the installation that is already in B. Use them only with the same slot contents and /nkos directory that you just tested.
+
+```sh
+test -s /nkos/rootfs.img && test ! -e /nkos/carrier &&
+    touch /nkos/boot-once && sync &&
+    /etc/init.d/S99checkboot systemB && reboot
+```

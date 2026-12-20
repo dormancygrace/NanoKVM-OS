@@ -1,0 +1,187 @@
+Subject: [PATCH] arm64: axera: describe the I2C targets and system blocks
+
+diff --git a/arch/arm64/boot/dts/axera/ax630c.dtsi b/arch/arm64/boot/dts/axera/ax630c.dtsi
+index 950e307..45fb1aa 100644
+--- a/arch/arm64/boot/dts/axera/ax630c.dtsi
++++ b/arch/arm64/boot/dts/axera/ax630c.dtsi
+@@ -872,6 +872,33 @@
+ 			status = "disabled";
+ 		};
+ 
++		/* Target-only ports. Board code must supply an own-address child. */
++		i2c_slv0: i2c@4860000 {
++			compatible = "snps,designware-i2c";
++			reg = <0x0 0x4860000 0x0 0x400>;
++			interrupts = <GIC_SPI 143 IRQ_TYPE_LEVEL_HIGH>;
++			clocks = <&periph_clk AX630C_CLK_I2C_SLV0_EB>,
++				 <&periph_clk AX630C_PCLK_I2C_SLV0_EB>;
++			clock-names = "ref", "pclk";
++			resets = <&periph_clk AX630C_RST_PERIPH_I2C_SLV0>;
++			#address-cells = <1>;
++			#size-cells = <0>;
++			status = "disabled";
++		};
++
++		i2c_slv1: i2c@4861000 {
++			compatible = "snps,designware-i2c";
++			reg = <0x0 0x4861000 0x0 0x400>;
++			interrupts = <GIC_SPI 144 IRQ_TYPE_LEVEL_HIGH>;
++			clocks = <&periph_clk AX630C_CLK_I2C_SLV1_EB>,
++				 <&periph_clk AX630C_PCLK_I2C_SLV1_EB>;
++			clock-names = "ref", "pclk";
++			resets = <&periph_clk AX630C_RST_PERIPH_I2C_SLV1>;
++			#address-cells = <1>;
++			#size-cells = <0>;
++			status = "disabled";
++		};
++
+ 		/*
+ 		 * eMMC (#76) -- the boot device. Everything about this node is
+ 		 * argued in docs/reference/mainline/sdhci-model-20260906.md;
+@@ -1491,6 +1518,102 @@
+ 			status = "disabled";
+ 		};
+ 
++		timer@4830000 {
++			compatible = "ax,hrtimer";
++			reg = <0x0 0x4830000 0x0 0x400>;
++			clocks = <&periph_clk AX630C_PCLK_TIMER0_EB>,
++				 <&periph_clk AX630C_CLK_TIMER0_EB>;
++			clock-names = "pclk", "clk";
++			resets = <&periph_clk AX630C_RST_PERIPH_AX_HRTIMER_PRESET>,
++				 <&periph_clk AX630C_RST_PERIPH_AX_HRTIMER>;
++			reset-names = "preset", "reset";
++			interrupts = <GIC_SPI 124 IRQ_TYPE_LEVEL_HIGH>,
++				     <GIC_SPI 125 IRQ_TYPE_LEVEL_HIGH>,
++				     <GIC_SPI 126 IRQ_TYPE_LEVEL_HIGH>,
++				     <GIC_SPI 127 IRQ_TYPE_LEVEL_HIGH>;
++			interrupt-names = "channel0", "channel1", "channel2", "channel3";
++			status = "disabled";
++		};
++
++		/*
++		 * Only the HDMI receiver owns the shared audio crossbar.
++		 * These ports have no board route or external codec assigned.
++		 */
++		i2s_mst0: i2s@6050000 {
++			compatible = "snps,designware-i2s";
++			reg = <0x0 0x6050000 0x0 0x400>;
++			interrupts = <GIC_SPI 147 IRQ_TYPE_LEVEL_HIGH>;
++			clocks = <&periph_clk AX630C_PCLK_I2S_M_EB>,
++				 <&periph_clk AX630C_SCLK_I2S_M_EB>,
++				 <&periph_clk AX630C_CLK_I2S_REF0_EB>;
++			clock-names = "apb", "i2sclk", "mclk";
++			resets = <&periph_clk AX630C_RST_PERIPH_I2S_MST0>;
++			dmas = <&pdma 15>, <&pdma 14>;
++			dma-names = "rx", "tx";
++			#sound-dai-cells = <0>;
++			status = "disabled";
++		};
++
++		i2s_tdm_mst0: i2s@6052000 {
++			compatible = "axera,dwc-i2s-tdm-mst";
++			reg = <0x0 0x6052000 0x0 0x400>;
++			clocks = <&periph_clk AX630C_PCLK_I2S_TDM_M_EB>,
++				 <&periph_clk AX630C_SCLK_I2S_TDM_EB>,
++				 <&periph_clk AX630C_CLK_I2S_REF0_EB>;
++			clock-names = "i2s_pclk", "i2s_sclk", "i2s_mclk";
++			resets = <&periph_clk AX630C_RST_PERIPH_I2S_TDM_MST0_PRST>,
++				 <&periph_clk AX630C_RST_PERIPH_I2S_TDM_MST0>;
++			reset-names = "prst", "rst";
++			dmas = <&pdma 18>;
++			dma-names = "rx";
++			#sound-dai-cells = <0>;
++			status = "disabled";
++		};
++
++		i2s_tdm_slv0: i2s@6053000 {
++			compatible = "axera,dwc-i2s-tdm-slv";
++			reg = <0x0 0x6053000 0x0 0x400>;
++			clocks = <&periph_clk AX630C_PCLK_I2S_TDM_S_EB>,
++				 <&periph_clk AX630C_CLK_I2S_REF0_EB>;
++			clock-names = "i2s_pclk", "i2s_mclk";
++			resets = <&periph_clk AX630C_RST_PERIPH_I2S_TDM_SLV0_PRST>,
++				 <&periph_clk AX630C_RST_PERIPH_I2S_TDM_SLV0>;
++			reset-names = "prst", "rst";
++			dmas = <&pdma 19>;
++			dma-names = "rx";
++			#sound-dai-cells = <0>;
++			status = "disabled";
++		};
++
++		firewall@230000 {
++			compatible = "axera,firewall";
++			reg = <0x0 0x230000 0x0 0x4000>;
++			interrupts = <GIC_SPI 16 IRQ_TYPE_LEVEL_HIGH>;
++			status = "disabled";
++		};
++
++		performance-monitor@260000 {
++			compatible = "axera,perf_bm";
++			reg = <0x0 0x260000 0x0 0x4000>;
++			interrupts = <GIC_SPI 15 IRQ_TYPE_LEVEL_HIGH>;
++			reg-shift = <2>;
++			status = "disabled";
++		};
++
++		hwlock@10420000 {
++			compatible = "axera,hwspinlock-r1p0";
++			reg = <0x0 0x10420000 0x0 0x10000>;
++			status = "disabled";
++		};
++
++		mailbox@10430000 {
++			compatible = "axera,mailbox";
++			reg = <0x0 0x10430000 0x0 0x10000>;
++			interrupts = <GIC_SPI 82 IRQ_TYPE_LEVEL_HIGH>;
++			#mbox-cells = <2>;
++			status = "disabled";
++		};
++
+ 		pdma: dma-controller@48a0000 {
+ 			compatible = "axera,ax620e-pdma";
+ 			reg = <0x0 0x48a0000 0x0 0x200>;
+diff --git a/drivers/clk/axera/clk-ax630c-tables.c b/drivers/clk/axera/clk-ax630c-tables.c
+index 7a5e50a..7ecb93e 100644
+--- a/drivers/clk/axera/clk-ax630c-tables.c
++++ b/drivers/clk/axera/clk-ax630c-tables.c
+@@ -1025,6 +1025,8 @@ static const struct ax630c_clk ax630c_periph_clks[] = {
+ 	 */
+ 	AX630C_GATE_C(AX630C_CLK_PWM20_EB, "clk_pwm20_eb", "clk_timer_eb", 0x08, 27, CLK_IGNORE_UNUSED),
+ 	AX630C_GATE_C(AX630C_CLK_PWM10_EB, "clk_pwm10_eb", "clk_timer_eb", 0x08, 23, CLK_IGNORE_UNUSED),
++	AX630C_GATE_C(AX630C_CLK_I2C_SLV1_EB, "clk_i2c_slv1_eb", "clk_i2c_eb", 0x08, 17, CLK_IGNORE_UNUSED),
++	AX630C_GATE_C(AX630C_CLK_I2C_SLV0_EB, "clk_i2c_slv0_eb", "clk_i2c_eb", 0x08, 16, CLK_IGNORE_UNUSED),
+ 	AX630C_GATE_C(AX630C_CLK_I2C_MST7_EB, "clk_i2c_mst7_eb", "clk_i2c_eb", 0x08, 15, CLK_IGNORE_UNUSED),
+ 	AX630C_GATE_C(AX630C_CLK_I2C_MST6_EB, "clk_i2c_mst6_eb", "clk_i2c_eb", 0x08, 14, CLK_IGNORE_UNUSED),
+ 	AX630C_GATE_C(AX630C_CLK_I2C_MST5_EB, "clk_i2c_mst5_eb", "clk_i2c_eb", 0x08, 13, CLK_IGNORE_UNUSED),
+@@ -1032,6 +1034,8 @@ static const struct ax630c_clk ax630c_periph_clks[] = {
+ 	AX630C_GATE_C(AX630C_CLK_I2C_MST3_EB, "clk_i2c_mst3_eb", "clk_i2c_eb", 0x08, 11, CLK_IGNORE_UNUSED),
+ 	AX630C_GATE_C(AX630C_CLK_I2C_MST2_EB, "clk_i2c_mst2_eb", "clk_i2c_eb", 0x08, 10, CLK_IGNORE_UNUSED),
+ 	AX630C_GATE_C(AX630C_CLK_I2C_MST1_EB, "clk_i2c_mst1_eb", "clk_i2c_eb", 0x08, 9, CLK_IGNORE_UNUSED),
++	AX630C_GATE_C(AX630C_PCLK_I2C_SLV1_EB, "pclk_i2c_slv1_eb", "pclk_top_sel", 0x0c, 26, CLK_IGNORE_UNUSED),
++	AX630C_GATE_C(AX630C_PCLK_I2C_SLV0_EB, "pclk_i2c_slv0_eb", "pclk_top_sel", 0x0c, 25, CLK_IGNORE_UNUSED),
+ 	AX630C_GATE_C(AX630C_PCLK_I2C_MST7_EB, "pclk_i2c_mst7_eb", "pclk_top_sel", 0x0c, 24, CLK_IGNORE_UNUSED),
+ 	AX630C_GATE_C(AX630C_PCLK_I2C_MST6_EB, "pclk_i2c_mst6_eb", "pclk_top_sel", 0x0c, 23, CLK_IGNORE_UNUSED),
+ 	AX630C_GATE_C(AX630C_PCLK_I2C_MST5_EB, "pclk_i2c_mst5_eb", "pclk_top_sel", 0x0c, 22, CLK_IGNORE_UNUSED),
+diff --git a/include/dt-bindings/clock/ax630c-clock.h b/include/dt-bindings/clock/ax630c-clock.h
+index a9298c2..988a4f4 100644
+--- a/include/dt-bindings/clock/ax630c-clock.h
++++ b/include/dt-bindings/clock/ax630c-clock.h
+@@ -365,6 +365,8 @@
+ 
+ #define AX630C_CLK_PWM20_EB			38
+ #define AX630C_CLK_PWM10_EB			42
++#define AX630C_CLK_I2C_SLV1_EB			48
++#define AX630C_CLK_I2C_SLV0_EB			49
+ #define AX630C_CLK_I2C_MST7_EB			50
+ #define AX630C_CLK_I2C_MST6_EB			51
+ #define AX630C_CLK_I2C_MST5_EB			52
+@@ -372,6 +374,8 @@
+ #define AX630C_CLK_I2C_MST3_EB			54
+ #define AX630C_CLK_I2C_MST2_EB			55
+ #define AX630C_CLK_I2C_MST1_EB			56
++#define AX630C_PCLK_I2C_SLV1_EB			71
++#define AX630C_PCLK_I2C_SLV0_EB			72
+ #define AX630C_PCLK_I2C_MST7_EB			73
+ #define AX630C_PCLK_I2C_MST6_EB			74
+ #define AX630C_PCLK_I2C_MST5_EB			75

@@ -113,9 +113,14 @@ find "$deps/ldc.build" -name '*.a' -exec cp {} "$deps/ldc/lib/" \;
 
 log libjpeg-turbo
 patches "$src/libjpeg-turbo" libjpeg-turbo
-# Scalar: its RISC-V vector code needs RVV 1.0, the C906 has 0.7.1.
+# Require NEON on the Pro. The C906 has RVV 0.7.1, not the required 1.0.
+target=$("$NANOKVM_LLVM_SDK/bb-clang" -dumpmachine)
+jpeg_simd=OFF
+case $target in
+    aarch64-*) jpeg_simd=ON ;;
+esac
 NANOKVM_WERROR=0 "$CMAKE" -S "$src/libjpeg-turbo" -B "$deps/turbo.build" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$toolchain" \
-    -DCMAKE_BUILD_TYPE=Release "-DCMAKE_C_FLAGS=$CFLAGS ${NKOS_OPT_TURBO:-}" -DWITH_SIMD=OFF -DENABLE_SHARED=OFF -DWITH_TURBOJPEG=ON \
+    -DCMAKE_BUILD_TYPE=Release "-DCMAKE_C_FLAGS=$CFLAGS ${NKOS_OPT_TURBO:-}" -DWITH_SIMD="$jpeg_simd" -DREQUIRE_SIMD="$jpeg_simd" -DENABLE_SHARED=OFF -DWITH_TURBOJPEG=ON \
     -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DCMAKE_INSTALL_PREFIX="$deps/turbo" > "$deps/turbo.log" 2>&1 \
     || { tail -20 "$deps/turbo.log" >&2; exit 1; }
 ninja -C "$deps/turbo.build" -j "$JOBS" install >> "$deps/turbo.log" 2>&1 || { tail -20 "$deps/turbo.log" >&2; exit 1; }

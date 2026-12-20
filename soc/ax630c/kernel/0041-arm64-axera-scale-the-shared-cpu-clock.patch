@@ -1,0 +1,98 @@
+diff --git a/arch/arm64/boot/dts/axera/ax630c.dtsi b/arch/arm64/boot/dts/axera/ax630c.dtsi
+--- a/arch/arm64/boot/dts/axera/ax630c.dtsi
++++ b/arch/arm64/boot/dts/axera/ax630c.dtsi
+@@ -58,6 +58,9 @@
+ 			compatible = "arm,cortex-a53";
+ 			reg = <0x0>;
+ 			enable-method = "psci";
++			clocks = <&cpu_clk AX630C_CLK_CPU_SEL>;
++			operating-points-v2 = <&cpu_opp_table>;
++			#cooling-cells = <2>;
+ 			i-cache-size = <32768>;
+ 			i-cache-line-size = <64>;
+ 			i-cache-sets = <256>;
+@@ -72,6 +75,9 @@
+ 			compatible = "arm,cortex-a53";
+ 			reg = <0x1>;
+ 			enable-method = "psci";
++			clocks = <&cpu_clk AX630C_CLK_CPU_SEL>;
++			operating-points-v2 = <&cpu_opp_table>;
++			#cooling-cells = <2>;
+ 			i-cache-size = <32768>;
+ 			i-cache-line-size = <64>;
+ 			i-cache-sets = <256>;
+@@ -89,6 +95,30 @@
+ 			cache-line-size = <64>;
+ 			cache-sets = <256>;
+ 
++		};
++	};
++
++	/* Both cores share one mux. Leave the rail and the locked PLL alone.
++	 * Reserve the 24 MHz reference for clock transitions.
++	 */
++	cpu_opp_table: opp-table-cpu {
++		compatible = "operating-points-v2";
++		opp-shared;
++
++		opp-208000000 {
++			opp-hz = /bits/ 64 <208000000>;
++		};
++
++		opp-500000000 {
++			opp-hz = /bits/ 64 <500000000>;
++		};
++
++		opp-800000000 {
++			opp-hz = /bits/ 64 <800000000>;
++		};
++
++		opp-1200000000 {
++			opp-hz = /bits/ 64 <1200000000>;
+ 		};
+ 	};
+ 
+diff --git a/drivers/clk/axera/clk-ax630c-tables.c b/drivers/clk/axera/clk-ax630c-tables.c
+--- a/drivers/clk/axera/clk-ax630c-tables.c
++++ b/drivers/clk/axera/clk-ax630c-tables.c
+@@ -336,7 +336,7 @@
+ 	"cpll_416m",
+ };
+ 
+-/* The clock cpufreq-dt drives; four of its five OPPs are pure reparents. */
++/* All CPU OPPs select an existing source, including the locked CPUPLL. */
+ static const char * const ax630c_clk_cpu_sel_parents[] = {
+ 	"cpll_24m", "cpll_208m", "epll_500m", "npll_800m", "cpupll_1200m",
+ };
+@@ -364,7 +364,7 @@
+ 
+ static const struct ax630c_clk ax630c_cpu_clks[] = {
+ 	AX630C_MUX_C(AX630C_CLK_H_SSI_SEL, "clk_h_ssi_sel", ax630c_clk_h_ssi_sel_parents, 0x00, 7, 3),
+-	AX630C_MUX_C(AX630C_CLK_CPU_SEL, "clk_cpu_sel", ax630c_clk_cpu_sel_parents, 0x00, 2, 3),
++	AX630C_MUX_RC(AX630C_CLK_CPU_SEL, "clk_cpu_sel", ax630c_clk_cpu_sel_parents, 0x00, 2, 3),
+ 	AX630C_MUX_C(AX630C_CLK_BUS_FLASH_SEL, "clk_bus_flash_sel", ax630c_clk_bus_flash_sel_parents, 0x00, 0, 2),
+ 	AX630C_MUX_C(AX630C_CLK_EMMC_CARD_SEL, "clk_emmc_card_sel", ax630c_clk_emmc_card_sel_parents, 0x00, 5, 2),
+ 
+diff --git a/drivers/clk/axera/clk-ax630c.c b/drivers/clk/axera/clk-ax630c.c
+--- a/drivers/clk/axera/clk-ax630c.c
++++ b/drivers/clk/axera/clk-ax630c.c
+@@ -229,8 +229,8 @@
+  * The same mux, for the rows that opt into being re-pointed by a rate request
+  * (AX630C_MUX_RC). __clk_mux_determine_rate picks the parent whose rate is
+  * closest to the request without exceeding it, and the core then performs the
+- * switch. The RGMII transmit clock is the case this exists for: link speed
+- * changes have to move that mux, and nothing else on the SoC may.
++ * switch. The CPU and RGMII transmit clocks both switch between fixed
++ * sources without propagating rate changes to their parents.
+  */
+ static const struct clk_ops ax630c_mux_reparent_ops = {
+ 	.get_parent = ax630c_mux_get_parent,
+@@ -344,7 +344,7 @@
+  * Offsets from the pllc window base.
+  *
+  * Read-only on purpose. The bootloader leaves CPUPLL locked at 1.2 GHz, which
+- * is the AX630C's top OPP, and the other four OPPs are fed from fixed PLL taps
++ * is the AX630C's top OPP, and the lower OPPs are fed from fixed PLL taps
+  * through clk_cpu_sel. Modelling the PLL as a fixed, already-locked source
+  * therefore makes every OPP transition a pure mux reparent and costs no
+  * frequency.

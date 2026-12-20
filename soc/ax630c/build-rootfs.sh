@@ -7,12 +7,13 @@
 # aarch64 root that build-kernel.sh takes; nkos-boot-ok is built against it.
 # MODULES is OUT/modules of build-kernel.sh, SERVER the output directory of
 # build-server.sh.
-# Needs qemu-aarch64 (package qemu-user), newuidmap and newgidmap (package
+# Needs apk.static (apk-tools 3), qemu-aarch64 (package qemu-user), newuidmap and newgidmap (package
 # uidmap) with subordinate IDs for the build user, mke2fs and Linux 6.7 or
 # newer for a binfmt_misc of the user namespace (platform/README.md).
 set -eo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
+source "$here/userspace-target.sh"
 repo=$(cd "$here/../.." && pwd)
 usage() { sed -n 2,12p "$0"; exit 2; }
 out='' sysroot='' modules='' server=''
@@ -34,10 +35,12 @@ if [ "${NKOS_ROOTFS_USERNS:-0}" != 1 ]; then
     tarball=$out/dl/${url##*/}
     [ -f "$tarball" ] || curl -fL --retry 3 -o "$tarball" "$url"
     echo "$sha  $tarball" | sha256sum -c --quiet
-    clang --target=aarch64-alpine-linux-musl --sysroot="$sysroot" -static -O2 -Wall -Wextra -Werror \
-        -fuse-ld=lld -rtlib=compiler-rt --unwindlib=none -resource-dir="$sysroot/usr/lib/llvm23/lib/clang/23" \
-        -o "$out/nkos-boot-ok" "$here/rootfs/nkos-boot-ok.c"
-    llvm-strip "$out/nkos-boot-ok"
+    for tool in nkos-boot-ok nkos-shutdown; do
+        clang "${userspace_target[@]}" --sysroot="$sysroot" -static -O2 -Wall -Wextra -Werror \
+            -fuse-ld=lld -rtlib=compiler-rt --unwindlib=none -resource-dir="$sysroot/usr/lib/llvm23/lib/clang/23" \
+            -o "$out/$tool" "$here/rootfs/$tool.c"
+        llvm-strip "$out/$tool"
+    done
     # Root of a user namespace with the subordinate IDs, so that the files
     # get their owners without host root.
     exec env NKOS_ROOTFS_USERNS=1 NKOS_TARBALL="$tarball" unshare --user --map-root-user \
@@ -74,12 +77,63 @@ printf '%s\n' https://dl-cdn.alpinelinux.org/alpine/v3.25/main \
 # of each source (DHCP, DHCPv6, manual) apart as on the SG2002; tzdata for
 # the time zone setting.
 chroot "$r" /sbin/apk --no-cache add alpine-base chrony tzdata openssh-server \
-    libssl3 libcrypto3 zlib libcurl iproute2 ethtool wpa_supplicant hostapd iw nftables \
-    avahi avahi-openrc dbus dbus-openrc dnsmasq openresolv
+    libssl3 libcrypto3 libcurl iproute2 ethtool wpa_supplicant hostapd iw nftables \
+    avahi avahi-openrc dbus dbus-openrc dnsmasq openresolv e2fsprogs-extra
+# Let apk replace the distribution library and track the new owner.
+# Only locally built packages are installed offline without signatures.
+zver=$(awk '$2 == "ZLIBNG_VERSION" {gsub(/"/, "", $3); print $3}' "$server/zlib/zlib.h")
+test -n "$zver"
+payload="$r/tmp/nkos-zlib"
+install -Dm755 "$server/zlib/libz.so.1" "$payload/usr/lib/libz.so.1"
+llvm-strip "$payload/usr/lib/libz.so.1"
+install -Dm644 "$server/zlib-src/LICENSE.md" "$payload/usr/share/licenses/nanokvm-zlib/LICENSE.md"
+apk.static mkpkg -I name:nanokvm-zlib -I "version:$zver-r0" -I arch:aarch64 -I license:Zlib \
+    -I "description:zlib-ng for NanoKVM Pro" -I "depends:so:libc.musl-aarch64.so.1" \
+    -I "provides:zlib=1.3.2-r100 so:libz.so.1=1.3.2" -I replaces:zlib \
+    -F "$payload" -o "$r/tmp/nanokvm-zlib.apk"
+chroot "$r" /sbin/apk --no-network --repositories-file /dev/null --allow-untrusted add /tmp/nanokvm-zlib.apk
+cmp "$payload/usr/lib/libz.so.1" "$r/usr/lib/libz.so.1"
+rm -rf "$payload" "$r/tmp/nanokvm-zlib.apk"
+# Preserve Alpine's TLS configuration. Refuse to displace a newer package.
+ssl=$server/openssl
+ver=$(awk -F= '/^(MAJOR|MINOR|PATCH)=/ {v[$1]=$2} END {print v["MAJOR"] "." v["MINOR"] "." v["PATCH"]}' "$ssl/VERSION.dat")
+for pkg in libcrypto3 libssl3; do
+    if ! chroot "$r" /sbin/apk info -e "$pkg=$ver-r0" >/dev/null; then
+        echo "Check OpenSSL $ver against the installed $pkg before replacing it" >&2
+        exit 1
+    fi
+done
+payload="$r/tmp/nkos-openssl"
+mkdir -p "$payload/etc/ssl" "$payload/usr/lib/engines-3"
+cp "$r"/etc/ssl/{ct_log_list,openssl}.cnf{,.dist} "$payload/etc/ssl/"
+install -m755 "$ssl"/lib{crypto,ssl}.so.3 "$payload/usr/lib/"
+install -m755 "$ssl"/engines/{afalg,capi,loader_attic,padlock}.so "$payload/usr/lib/engines-3/"
+install -Dm755 "$ssl/providers/legacy.so" "$payload/usr/lib/ossl-modules/legacy.so"
+install -Dm644 "$ssl/LICENSE.txt" "$payload/usr/share/licenses/nanokvm-openssl/LICENSE.txt"
+llvm-strip --strip-unneeded "$payload"/usr/lib/{*.so.3,*/*.so}
+apk.static mkpkg -I name:nanokvm-openssl -I "version:$ver-r0" -I arch:aarch64 -I license:Apache-2.0 \
+    -I "description:OpenSSL for NanoKVM Pro" -I "depends:so:libc.musl-aarch64.so.1" \
+    -I "provides:libcrypto3=$ver-r0 libssl3=$ver-r0 so:libcrypto.so.3=3 so:libssl.so.3=3" \
+    -I "replaces:libcrypto3 libssl3" -F "$payload" -o "$r/tmp/nanokvm-openssl.apk"
+chroot "$r" /sbin/apk --no-network --repositories-file /dev/null --allow-untrusted add /tmp/nanokvm-openssl.apk
+for lib in libcrypto.so.3 libssl.so.3; do
+    cmp "$payload/usr/lib/$lib" "$r/usr/lib/$lib"
+done
+rm -rf "$payload" "$r/tmp/nanokvm-openssl.apk"
+
+# root's password where no stock system provides one (the full eMMC image):
+# "root", as on the SG2002 system. On the stock partition /init replaces it.
+printf 'root:root\n' | chroot "$r" chpasswd
 umount -l "$r/dev" "$r/proc"
 rm "$r/etc/resolv.conf"
 
 cp -r "$here/rootfs/etc/." "$r/etc/"
+# Both localmount and mount-ro must leave the loop backing mount for PID 1.
+printf '\nno_umounts="$no_umounts /media/stock"\n' >> "$r/etc/rc.conf"
+# Alpine assumes the bpf syscall exists. Keep every other sysctl intact.
+if grep -qx '# CONFIG_BPF_SYSCALL is not set' "$here/kernel/config"; then
+    sed -i '/^kernel\.unprivileged_bpf_disabled[[:space:]]*=/d' "$r/usr/lib/sysctl.d/00-alpine.conf"
+fi
 # Time as on the SG2002 system; the board has no RTC. One Chrony
 # configuration, /etc/chrony.conf, for the daemon, the server's time
 # settings and nkos-state, and the restart wrapper the server runs.
@@ -90,7 +144,7 @@ install -D -m 0755 "$repo/firmware/alpine/compat/nanokvm-import-ssh-config" "$r/
 install -D -m 0755 "$repo/firmware/alpine/compat/S49chronyd" "$r/usr/libexec/nanokvm/legacy/S49chronyd"
 ln -s /usr/libexec/nanokvm/legacy/S49chronyd "$r/etc/init.d/S49chronyd"
 chmod 0755 "$r"/etc/init.d/nkos-*
-install -m 0755 "$out/nkos-boot-ok" "$r/usr/sbin/nkos-boot-ok"
+install -m 0755 "$out/nkos-boot-ok" "$out/nkos-shutdown" "$r/usr/sbin/"
 mkdir -p "$r/media/stock"
 # The kernel's modules (the HDMI capture drivers, which nkos-video loads, and
 # the rest of the modular options), the Wi-Fi driver and its firmware.
@@ -100,6 +154,9 @@ cp -r "$modules/lib/." "$r/lib/"
 install -D -m 0755 "$server/server-out/NanoKVM-Server" "$r/kvmapp/server/NanoKVM-Server"
 install -D -m 0755 "$server/native/libkvm.so" "$r/kvmapp/server/dl_lib/libkvm.so"
 install -D -m 0755 "$server/native/usb-audio-capture" "$r/kvmapp/system/bin/usb-audio-capture"
+install -D -m 0755 "$server/native/axrun" "$r/usr/bin/axrun"
+install -D -m 0755 "$server/native/libaxnpu.so" "$r/usr/lib/libaxnpu.so"
+install -D -m 0644 "$server/npu/LICENSE" "$r/usr/share/licenses/nanokvm/axera-npu-LICENSE"
 cp -r "$server/images/web" "$r/kvmapp/server/web"
 # The server's helpers: BitTorrent downloads of disk images, and the USB
 # network (its address, DHCP and DNS, internet sharing), which S30usbnet runs
@@ -154,6 +211,8 @@ install -m 0755 "$repo/firmware/alpine/openrc/nanokvm-mdns" "$r/etc/init.d/nanok
 install -m 0644 "$repo"/firmware/alpine/etc/sysctl.d/*.conf "$r/etc/sysctl.d/"
 install -D -m 0644 "$repo/firmware/alpine/etc/ssh/sshd_config.d/10-nanokvm-limits.conf" \
     "$r/etc/ssh/sshd_config.d/10-nanokvm-limits.conf"
+# Root signs in with its password as on the SG2002, within those limits.
+printf 'PermitRootLogin yes\n' > "$r/etc/ssh/sshd_config.d/00-nanokvm-root.conf"
 # Scheduled tasks: crond reads the crontabs in /etc/kvm/cron/crontabs, where
 # S49persistent-cron (run by nkos-policy) points the spool, and runs them
 # through run-task.
@@ -225,7 +284,7 @@ for s in devfs dmesg sysfs; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/sysinit/
 for s in nkos-state nkos-ssh-state swclock hostname bootmisc sysctl seedrng syslog; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/boot/$s"; done
 # nanokvm-network in default, as on the SG2002: after sysctl (boot), so the
 # interfaces it brings up get the default qdisc of sysctl.d.
-for s in nanokvm-network chronyd sshd nanokvm-mdns nkos-policy nkos-data nkos-boot-ok nkos-watchdog nkos-usb nanokvm-usb-internet nkos-video nkos-server nkos-display crond; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/default/$s"; done
+for s in nanokvm-network chronyd sshd nanokvm-mdns nkos-policy nkos-data nkos-boot-ok nkos-watchdog nkos-usb nanokvm-usb-internet nkos-video nkos-npu nkos-server nkos-display crond; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/default/$s"; done
 for s in killprocs savecache mount-ro; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/shutdown/$s"; done
 for l in "$r"/etc/runlevels/*/*; do
     [ -e "$r/etc/init.d/${l##*/}" ] || { echo "rootfs: no service ${l##*/}" >&2; exit 1; }

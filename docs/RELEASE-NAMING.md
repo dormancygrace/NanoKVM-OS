@@ -12,6 +12,21 @@ uses it for the filename and original-installation metadata.
 | APK upstream version | `4.0.0` | `4.0.0_beta2` |
 | GitHub release checksums | `SHA256SUMS.v4.0.0` | `SHA256SUMS.v4.0.0-beta.2` |
 | Stock migration package | `nanokvm_4.0.0.tar.gz` | `nanokvm_4.0.0.tar.gz` (for `v4.0.0-beta.2`) |
+| [Pro factory installer](../soc/ax630c/slot-b.md) | `5.4.0-pro-beta.tar` | `5.4.0-pro-beta.tar` (for `v5.4.0-beta.2`) |
+
+For a 5.x GitHub Release, select `pro_installer` in the Release workflow.
+This option is independent of the SG2002 image and stock installer. Leave
+`packages_only` off. For example, when the next stable minor version on
+`main` is v5.4.0, select `stable` and `minor`. Use `dry_run` to inspect
+`public/5.4.0-pro-beta.tar` and `public/SHA256SUMS.v5.4.0` in the
+`release-test-keys` artifact before creating a draft.
+
+The workflow runs `soc/ax630c/build-release.sh` and includes the finished
+installer in the public checksums. The filename uses the numeric OS version.
+The suffix `pro-beta` describes the maturity of the Pro port. The full tag
+appears in the installed OS and the checksum filename. Keep downloads from
+different tags in separate directories. This installer is for a first
+installation from the factory OS and is excluded from the OTA repository.
 
 The ZIP contains the same stem with `.img`. The checksum filename includes the
 full tag so you can keep several release manifests in one directory. Historical releases may include an identical

@@ -61,6 +61,12 @@ def public_checksum_name(tag):
     return f'SHA256SUMS.{tag}'
 
 
+def pro_installer_name(tag):
+    if not OS_TAG.fullmatch(tag) or not tag.startswith('v5.'):
+        raise ValueError(f'Pro installer requires a 5.x release: {tag}')
+    return tag[1:].split('-', 1)[0] + '-pro-beta.tar'
+
+
 def digest(path):
     with path.open('rb') as stream:
         return hashlib.file_digest(stream, 'sha256').hexdigest()
@@ -79,7 +85,9 @@ def split(directory, version):
     for file in files:
         if file.is_symlink() or not file.is_file():
             raise ValueError(f'Not a regular release file: {file}')
-        if image_versions(file.name) or STOCK_INSTALLER.fullmatch(file.name) or OFFLINE_BUNDLE.fullmatch(file.name):
+        if (image_versions(file.name) or STOCK_INSTALLER.fullmatch(file.name)
+                or OFFLINE_BUNDLE.fullmatch(file.name)
+                or (version.startswith('v5.') and file.name == pro_installer_name(version))):
             public.append(file)
         elif file.name in TECHNICAL or file.name.endswith('.apk'):
             packages.append(file)
@@ -113,5 +121,11 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', type=Path)
     parser.add_argument('version')
+    parser.add_argument('--pro-installer', type=Path)
     args = parser.parse_args()
+    if args.pro_installer:
+        source = args.pro_installer
+        if source.is_symlink() or not source.is_file() or not source.stat().st_size:
+            parser.error('Missing or invalid Pro installer')
+        source.rename(args.directory / pro_installer_name(args.version))
     split(args.directory, args.version)

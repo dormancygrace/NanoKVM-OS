@@ -6,11 +6,22 @@
 ![Linux 7.3.9](https://img.shields.io/badge/Linux-7.3.9-green)
 
 > [!WARNING]
-> The Pro port is experimental. There is no public installer for the Pro yet. Do not flash an SG2002 image on a Pro.
+> The Pro port is experimental. I tested the installer on one **Pro Desk with AX630C and LT6911UXC**. Use a test device with physical access and a recovery image. Never flash an SG2002 image on a Pro.
 
-**The Pro Desk now captures HDMI and runs the NanoKVM OS server.** On one AX630C board, U-Boot 2026.10 starts Linux 7.3.9 and Alpine 3.25 from eMMC. The development image uses slot B and keeps the stock system in slot A.
+## Trying NanoKVM OS from the factory system
 
-The LT6911UXC capture path delivers **2560×1440 at 60 fps** to Linux. The CPU then scales and encodes frames for MJPEG. In [frame timing tests](https://github.com/dormancygrace/NanoKVM-OS/pull/1453), producing one JPEG took **76 ms at full resolution** and **30 ms at 1280×720**. Browser frame rates remain unverified.
+1. Look for **`X.Y.Z-pro-beta.tar`** and the matching **`SHA256SUMS.<tag>`** in the same [GitHub Release](https://github.com/dormancygrace/NanoKVM-OS/releases). For example, a release of v5.4.0 with Pro enabled would include `5.4.0-pro-beta.tar`. The Pro installer is optional and remains a beta even on a stable OS release.
+2. Connect wired Ethernet and sign in to the factory system as root over SSH. Follow the [checksum, preflight and installation steps](soc/ax630c/slot-b.md#before-installation). This is a first install. It requires the factory partition layout, no existing `/nkos` and at least 1.25 GiB free after extraction.
+3. The installer replaces five boot components in **slot B** and writes `/nkos/rootfs.img` on the factory filesystem. It keeps the factory system in **slot A**, the SPL and the partition layout. Reboot only after the installer confirms success.
+4. Look up the Pro in your router's DHCP leases and open its address over HTTPS. The wired MAC address and root login carry over. The SSH host key changes. The web interface starts with fresh settings and its own login (`admin` / `admin`). Change the password on first sign-in.
+
+I verified SSH, the HTTPS response, [return to A and a second boot of B](soc/ax630c/slot-b.md#return-to-slot-a). Returning to A includes a five-minute diagnostic wait and leaves B installed. I have not tested recovery after power loss or a complete browser session.
+
+## Video and inference
+
+At 2560×1440 I measured **47 fps JPEG, 60.1 fps H.264 and 60.6 fps H.265** on the local hardware encoders. Browser frame rates remain unverified. The [earlier software path](https://github.com/dormancygrace/NanoKVM-OS/pull/1453) took 76 ms per full-resolution JPEG.
+
+Video and the NPU share a 256 MiB CMA pool. In a concurrent test, MobileNetV2 averaged 1.842 ms per inference over 1,500 runs while the video path scaled to 1080p and encoded H.265 at 46.7 fps.
 
 The checklist tracks individual milestones on this Pro Desk. A check covers only the step described.
 
@@ -58,11 +69,11 @@ The checklist tracks individual milestones on this Pro Desk. A check covers only
 - [x] LT6911UXC input mode detection and [HDMI capture](https://github.com/dormancygrace/NanoKVM-OS/pull/1443)
 - [x] [Software MJPEG and screenshots](https://github.com/dormancygrace/NanoKVM-OS/pull/1446) with [NEON scaling](https://github.com/dormancygrace/NanoKVM-OS/pull/1453)
 - [ ] EDID profile switching
-- [ ] Hardware JPEG encoding
-- [ ] Hardware H.264 encoding
-- [ ] Hardware H.265 encoding
+- [x] Hardware JPEG encoding
+- [x] Hardware H.264 encoding
+- [x] Hardware H.265 encoding
 - [ ] HDMI audio
-- [ ] NPU acceleration
+- [x] NPU acceleration
 - [x] USB DWC3 device controller initialization
 - [x] [Host detects the keyboard, mouse and absolute pointer](https://github.com/dormancygrace/NanoKVM-OS/pull/1441)
 - [x] [USB networking with DHCP and HTTPS](https://github.com/dormancygrace/NanoKVM-OS/pull/1459)
@@ -74,7 +85,8 @@ The checklist tracks individual milestones on this Pro Desk. A check covers only
 - [x] [Display wakes on simulated knob turns and presses](https://github.com/dormancygrace/NanoKVM-OS/pull/1471)
 - [ ] Visual check of the panel, touchscreen and physical controls
 - [ ] ATX power management
-- [ ] Thermal management and fan control
+- [x] Interrupt-driven temperature monitoring
+- [ ] Fan control
 
 ## 🖥️ NanoKVM OS integration
 
@@ -86,8 +98,8 @@ The checklist tracks individual milestones on this Pro Desk. A check covers only
 - [ ] Add-ons
 - [ ] Signed OTA updates
 - [ ] Offline updates
-- [ ] Factory firmware migration
-- [ ] Recovery and installation documentation
+- [x] Factory firmware migration
+- [x] [Slot B installation and return to stock](soc/ax630c/slot-b.md)
 
 ## 📦 Release readiness
 

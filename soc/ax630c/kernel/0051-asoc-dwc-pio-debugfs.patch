@@ -1,0 +1,14 @@
+Subject: [PATCH] ASoC: dwc: distinguish PIO and I2S debugfs directories
+
+diff --git a/sound/soc/dwc/dwc-pcm.c b/sound/soc/dwc/dwc-pcm.c
+index bbc4ea8..1380541 100644
+--- a/sound/soc/dwc/dwc-pcm.c
++++ b/sound/soc/dwc/dwc-pcm.c
+@@ -248,6 +248,7 @@ static int dw_pcm_new(struct snd_soc_component *component,
+ }
+ 
+ static const struct snd_soc_component_driver dw_pcm_component = {
++	.debugfs_prefix	= "pio",
+ 	.open		= dw_pcm_open,
+ 	.close		= dw_pcm_close,
+ 	.hw_params	= dw_pcm_hw_params,

@@ -1,0 +1,88 @@
+Subject: [PATCH] ax630c: pass BL32 to OPTEED and reserve its private DDR
+
+--- a/plat/axera/ax630c/ax630c_bl31_setup.c
++++ b/plat/axera/ax630c/ax630c_bl31_setup.c
+@@ -23,6 +23,7 @@
+ #include <ax630c_def.h>
+ #include <platform_def.h>
+ 
++static entry_point_info_t bl32_image_ep_info;
+ static entry_point_info_t bl33_image_ep_info;
+ static console_t console;
+ 
+@@ -61,11 +62,11 @@
+ 		return &bl33_image_ep_info;
+ 	}
+ 
+-	return NULL;
++	return &bl32_image_ep_info;
+ }
+ 
+ /*
+- * The vendor loader enters BL31 with x0 = bl_params_t list (one BL33 node),
++ * The vendor loader enters BL31 with x0 = bl_params_t list (BL33 and BL32),
+  * x1 = 0, x2 = DTB address and x3 = AX630C_BL31_PLAT_PARAM_VAL. The BL33
+  * entry point is used as given; BL33 gets the DTB in x0 and zero in x1-x3.
+  */
+@@ -87,12 +88,14 @@
+ 
+ 	for (node = params_from_bl2->head; node != NULL;
+ 	     node = node->next_params_info) {
+-		if (node->image_id == BL33_IMAGE_ID) {
++		if (node->image_id == BL32_IMAGE_ID) {
++			bl32_image_ep_info = *node->ep_info;
++		} else if (node->image_id == BL33_IMAGE_ID) {
+ 			bl33_image_ep_info = *node->ep_info;
+ 		}
+ 	}
+ 
+-	if (bl33_image_ep_info.pc == 0U) {
++	if (bl32_image_ep_info.pc != 0x44200000U || bl33_image_ep_info.pc == 0U) {
+ 		panic();
+ 	}
+ 
+@@ -164,9 +167,32 @@
+ 	mmio_write_32(AX630C_DEBUG_SYS_AUTO_GT_EN, 1U);
+ }
+ 
+-/* Disable every region of both DDR firewalls, then clear EFUSE_CTRL */
++/* AX620E DDR controller: offsets are inclusive 4 KiB pages from
++ * 0x40000000. Leave the last 2 MiB of the reservation shared.
++ * Master IDs and register layout follow the BSD-licensed AX620E
++ * drivers/firewall/firewall.c (Arm Limited and Contributors, 2013-2021).
++ */
++static void protect_bl32(uintptr_t base, const uint8_t *ids, size_t count,
++			 uint32_t permitted)
++{
++	for (size_t i = 0; i < count; i++) {
++		mmio_write_32(base + 0x1000 + 8 * i, ids[i]);
++		mmio_write_32(base + 0x1004 + 8 * i, 0U);
++	}
++	mmio_write_32(base, 0x4200U);
++	mmio_write_32(base + 4, 0x5fffU);
++	mmio_write_32(base + 0xc, permitted);
++	mmio_write_32(base + 0x24, 1U);
++	mmio_write_32(base + 8, 1U);
++}
++
++
+ static void ax630c_secure_setup(void)
+ {
++	static const uint8_t npu[] = { 21 };
++	static const uint8_t other[] = {
++		0, 1, 4, 5, 6, 7, 8, 9, 10, 20, 16, 17, 18, 19, 11, 12
++	};
+ 	const uint32_t pclk = AX630C_PCLK_FW_OTHERS_EB | AX630C_PCLK_FW_NPU_EB;
+ 	unsigned int i;
+ 
+@@ -177,7 +203,9 @@
+ 		mmio_write_32(AX630C_FIREWALL_REGION_EN(
+ 			AX630C_FIREWALL_OTHERS_BASE, i), 0U);
+ 	}
+-	mmio_write_32(AX630C_DDR_SYS_CLK_EB_2_CLR, pclk);
++	protect_bl32(AX630C_FIREWALL_NPU_BASE, npu, sizeof(npu), 0U);
++	/* The A53 accesses private RAM. Firmware upload uses CPU stores. */
++	protect_bl32(AX630C_FIREWALL_OTHERS_BASE, other, sizeof(other), 1U);
+ 
+ 	mmio_write_32(AX630C_EFUSE_CTRL, 0U);
+ }

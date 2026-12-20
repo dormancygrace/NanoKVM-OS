@@ -1,0 +1,449 @@
+Subject: [PATCH] media: axera: tile wide VPP frames and add TDP and GDC jobs
+
+diff --git a/drivers/media/platform/axera/Makefile b/drivers/media/platform/axera/Makefile
+--- a/drivers/media/platform/axera/Makefile
++++ b/drivers/media/platform/axera/Makefile
+@@ -4,3 +4,4 @@
+ obj-$(CONFIG_VIDEO_AX630C_VC8000E) += vc8000e/
+ obj-$(CONFIG_VIDEO_AX630C_VIN) += ax630c-vpp.o
+ obj-$(CONFIG_VIDEO_AX630C_VIN) += ax630c-ive.o
++obj-$(CONFIG_VIDEO_AX630C_VIN) += ax630c-transform.o
+diff --git a/drivers/media/platform/axera/ax630c-vpp.c b/drivers/media/platform/axera/ax630c-vpp.c
+--- a/drivers/media/platform/axera/ax630c-vpp.c
++++ b/drivers/media/platform/axera/ax630c-vpp.c
+@@ -86,11 +86,11 @@
+ 	}
+ }
+ 
+-static int scale(struct vpp *v, struct vpp_job *j, u32 src, u32 dst)
++static int scale(struct vpp *v, struct vpp_job *j, u32 src, u32 dst, u32 tiles)
+ {
+ 	void __iomem *r = v->regs;
+-	u32 w = j->out_width, h = j->out_height;
+-	u32 dx = (j->width << 10) / w, dy = (j->height << 10) / h;
++	u32 w = j->out_width / tiles, h = j->out_height;
++	u32 dx = (j->width << 10) / j->out_width, dy = (j->height << 10) / h;
+ 	int ret;
+ 
+ 	ret = clk_bulk_prepare_enable(ARRAY_SIZE(v->clocks), v->clocks);
+@@ -105,7 +105,7 @@
+ 		goto out;
+ 	udelay(2);
+ 	reinit_completion(&v->done);
+-	writel_relaxed(j->width | (j->height << 16), r + VPP_IN_SIZE);
++	writel_relaxed(j->width / tiles | (j->height << 16), r + VPP_IN_SIZE);
+ 	writel_relaxed(VPP_YUYV, r + VPP_IN_FORMAT);
+ 	writel_relaxed(src, r + VPP_IN_BASE);
+ 	writel_relaxed(j->width * 2, r + VPP_IN_STRIDE);
+@@ -120,9 +120,9 @@
+ 	writel_relaxed(w | (h << 16), r + VPP_OUT_SIZE);
+ 	writel_relaxed(VPP_NV12, r + VPP_OUT_FORMAT);
+ 	writel_relaxed(dst, r + VPP_OUT_Y);
+-	writel_relaxed(dst + w * ALIGN(h, 16), r + VPP_OUT_UV);
+-	writel_relaxed(w, r + VPP_OUT_Y_STRIDE);
+-	writel_relaxed(w, r + VPP_OUT_UV_STRIDE);
++	writel_relaxed(dst + j->out_width * ALIGN(h, 16), r + VPP_OUT_UV);
++	writel_relaxed(j->out_width, r + VPP_OUT_Y_STRIDE);
++	writel_relaxed(j->out_width, r + VPP_OUT_UV_STRIDE);
+ 	writel(VPP_DONE, r + VPP_ACK);
+ 	enable_irq(v->irq);
+ 	writel(VPP_DONE, r + VPP_IRQ_ENABLE);
+@@ -148,10 +148,11 @@
+ 		return -ENOTTY;
+ 	if (copy_from_user(&j, (void __user *)arg, sizeof(j)))
+ 		return -EFAULT;
+-	if (j.width > 2560 || j.height > 1440 || j.out_width < 96 ||
++	if (j.width > 4096 || j.height > 2160 || j.out_width < 96 ||
+ 	    j.out_height < 32 || j.out_width > j.width || j.out_height > j.height ||
+ 	    (j.width | j.out_width) & 15 || (j.height | j.out_height) & 1 ||
+-	    j.width > j.out_width * 8 || j.height > j.out_height * 8)
++	    (j.width > 2560 && ((j.width | j.out_width) & 31)) ||
++	    j.width > j.out_width * 20 || j.height > j.out_height * 20)
+ 		return -EINVAL;
+ 	mutex_lock(&v->lock);
+ 	ret = pin(v->misc.parent, &src, j.source, j.width * j.height * 2, DMA_TO_DEVICE);
+@@ -161,8 +162,15 @@
+ 		  DMA_FROM_DEVICE);
+ 	if (!ret && src.buf == dst.buf)
+ 		ret = -EINVAL;
+-	if (!ret)
+-		ret = scale(v, &j, src.addr, dst.addr);
++	if (!ret) {
++		/* Wide inputs exceed the line buffer. Preserve the full pitch
++		 * of both planes and restart at the midpoint of each row. */
++		u32 tiles = j.width > 2560 ? 2 : 1;
++
++		ret = scale(v, &j, src.addr, dst.addr, tiles);
++		if (!ret && tiles == 2)
++			ret = scale(v, &j, src.addr + j.width, dst.addr + j.out_width / 2, tiles);
++	}
+ out:
+ 	drop(&dst);
+ 	drop(&src);
+diff --git a/drivers/media/platform/axera/ax630c-transform.c b/drivers/media/platform/axera/ax630c-transform.c
+new file mode 100644
+--- /dev/null
++++ b/drivers/media/platform/axera/ax630c-transform.c
+@@ -0,0 +1,324 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/* AX630C offline TDP composition / colour conversion and GDC mesh warp. */
++#include <linux/clk.h>
++#include <linux/delay.h>
++#include <linux/iopoll.h>
++#include <linux/miscdevice.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/platform_device.h>
++#include <linux/reset.h>
++#include "ax630c-surface.h"
++#include "ax630c-transform.h"
++
++struct transform {
++	struct miscdevice misc;
++	struct mutex lock;
++	struct clk_bulk_data clocks[2];
++	struct reset_control *reset;
++	void __iomem *regs;
++	bool gdc;
++};
++
++#define TDP_RAW 0x008
++#define TDP_MASK 0x00c
++#define TDP_ACK 0x010
++#define TDP_START 0x01c
++#define TDP_IN 0x020
++#define TDP_GEOMETRY 0x0bc
++#define TDP_STEP 0x0c0
++#define TDP_OSD 0x15c
++#define TDP_RGB_TO_YUV 0x1a4
++#define TDP_YUV_TO_RGB 0x250
++#define TDP_OUT 0x2a4
++#define TDP_NV12 0x0a
++#define TDP_YUYV 0x13
++#define TDP_BGRA 0x23
++#define TDP_BGR 0x29
++
++static void matrix(void __iomem *base, const s16 *coeff)
++{
++	unsigned int i;
++
++	/* Signed Q8 coefficients. The colour units centre chroma at 128. */
++	for (i = 0; i < 9; i++)
++		writel_relaxed(coeff[i] & 0x7ff, base + 4 + i * 4);
++	writel_relaxed(1, base);
++}
++
++static int compose(void __iomem *r, const struct ax_tdp *j, u32 src, u32 dst, u32 osd)
++{
++	/* JFIF full range, with B, G, R component order. */
++	static const s16 to_rgb[] = { 256, 454, 0, 256, -88, -183, 256, 0, 359 };
++	static const s16 to_yuv[] = { 29, 150, 77, 128, -85, -43, -21, -107, 128 };
++	bool yuv = j->flags & AX_TDP_FROM_NV12, bgr = j->flags & AX_TDP_TO_BGR;
++	u32 w = j->width, size = w | (j->height << 16);
++	u32 plane = w * ALIGN(j->height, 16);
++	u32 status;
++	int ret;
++
++	writel_relaxed(0, r + 0x14);
++	writel_relaxed(0, r + 0x2cc);
++	writel_relaxed(1, r + TDP_IN);
++	writel_relaxed(size, r + TDP_IN + 4);
++	writel_relaxed(yuv ? TDP_NV12 : TDP_YUYV, r + TDP_IN + 8);
++	writel_relaxed(0, r + 0x34); /* uncompressed */
++	writel_relaxed(src, r + 0x44);
++	writel_relaxed(yuv ? w : 2 * w, r + 0x48);
++	if (yuv) {
++		writel_relaxed(src + plane, r + 0x50);
++		writel_relaxed(w, r + 0x54);
++	}
++	writel_relaxed(size, r + TDP_GEOMETRY);
++	writel_relaxed(1024 | (1024 << 16), r + TDP_STEP);
++	if (j->overlay >= 0) {
++		writel_relaxed(j->x | (j->y << 16), r + TDP_OSD + 4);
++		writel_relaxed(j->osd_width | (j->osd_height << 16), r + TDP_OSD + 8);
++		writel_relaxed(TDP_BGRA, r + TDP_OSD + 12);
++		writel_relaxed(osd, r + 0x184);
++		writel_relaxed(ALIGN(j->osd_width * 4, 16), r + 0x188);
++		matrix(r + TDP_RGB_TO_YUV, to_yuv);
++		writel_relaxed(BIT(5), r + 0x1f0);
++		writel_relaxed(1, r + 0x200);
++		writel_relaxed(0, r + 0x234);
++		writel_relaxed(3, r + TDP_OSD); /* enable layer and pixel alpha */
++	}
++	if (bgr) {
++		matrix(r + TDP_YUV_TO_RGB, to_rgb);
++		writel_relaxed(1, r + 0x29c);
++		writel_relaxed(1, r + 0x2a0);
++	} else {
++		writel_relaxed(dst + plane, r + 0x2b8);
++		writel_relaxed(w, r + 0x2bc);
++	}
++	writel_relaxed(1, r + 0x290);
++	writel_relaxed(bgr ? TDP_BGR : TDP_NV12, r + TDP_OUT);
++	writel_relaxed(dst, r + 0x2ac);
++	writel_relaxed(bgr ? 3 * w : w, r + 0x2b0);
++	writel_relaxed(3, r + TDP_MASK);
++	writel(3, r + TDP_ACK);
++	writel(1, r + TDP_START);
++	ret = readl_poll_timeout(r + TDP_RAW, status, status & BIT(0), 20, 100000);
++	writel(15, r + TDP_ACK);
++	return ret ?: (status & ~3U ? -EIO : 0);
++}
++
++#define GDC_MODE 0x028
++#define GDC_START 0x06c
++#define GDC_INTERRUPT 0x0d4
++#define GDC_STATUS 0x0d8
++#define GDC_PITCH ALIGN(AX_GRID, 4)
++#define GRID_SIZE (GDC_PITCH * AX_GRID * sizeof(struct ax_offset))
++
++static int warp(void __iomem *r, const struct ax_gdc *j, u32 src, u32 dst, u32 mesh)
++{
++	u32 w = j->width, h = j->height, size = w | (h << 16);
++	u32 dx = ALIGN(DIV_ROUND_UP(w, 32), 16);
++	u32 dy = ALIGN(DIV_ROUND_UP(h, 32), 16);
++	u32 status;
++	int ret;
++
++	writel(0x10001, r + GDC_INTERRUPT);
++	writel_relaxed(size, r + 0x44);
++	writel_relaxed(size, r + 0x48);
++	writel_relaxed(size, r + 0xac);
++	writel_relaxed(AX_GRID | (AX_GRID << 16), r + 0x4c);
++	writel_relaxed(GDC_PITCH, r + 0xc4);
++	writel_relaxed(0, r + 0x50);
++	writel_relaxed(0, r + 0x68);
++	writel_relaxed(dx | (dy << 16), r + 0x54);
++	writel_relaxed(BIT(18) / dx, r + 0x5c);
++	writel_relaxed(BIT(18) / dy, r + 0x58);
++	writel_relaxed(0, r + 0x64);
++	writel_relaxed(0, r + 0x60);
++	writel_relaxed(mesh, r + 0x84);
++	writel_relaxed(src, r + 0x74);
++	writel_relaxed(src + w * h, r + 0x7c);
++	writel_relaxed(dst, r + 0x8c);
++	writel_relaxed(dst + w * h, r + 0x94);
++	writel_relaxed((w / 8) * 0x10001, r + 0x9c);
++	writel_relaxed((readl(r + GDC_MODE) & ~0x600) | 0x185, r + GDC_MODE);
++	writel(1, r + GDC_START);
++	ret = readl_poll_timeout(r + GDC_STATUS, status, status & BIT(16), 20, 100000);
++	writel(0x10001, r + GDC_INTERRUPT);
++	return ret ?: (status == 0x10001 ? 0 : -EIO);
++}
++
++static int load_grid(struct ax_offset *grid, const struct ax_gdc *job)
++{
++	const struct ax_offset __user *in = u64_to_user_ptr(job->offsets);
++	unsigned int x, y;
++
++	for (y = 0; y < AX_GRID; y++, grid += GDC_PITCH) {
++		if (copy_from_user(grid, in + y * AX_GRID, AX_GRID * sizeof(*grid)))
++			return -EFAULT;
++		for (x = 0; x < AX_GRID; x++) {
++			if (grid[x].dx < -256 * 1024 || grid[x].dx > 256 * 1024 ||
++			    grid[x].dy < -256 * 1024 || grid[x].dy > 256 * 1024)
++				return -ERANGE;
++		}
++	}
++	return 0;
++}
++
++static long transform_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
++{
++	struct transform *v = container_of(file->private_data, struct transform, misc);
++	struct device *dev = v->misc.parent;
++	struct surface src = {}, dst = {}, layer = {};
++	struct ax_tdp t = { .overlay = -1 };
++	struct ax_gdc g = {};
++	struct ax_offset *grid = NULL;
++	dma_addr_t mesh = 0;
++	int in, out, ret;
++	u32 input, output;
++
++	if (cmd != (v->gdc ? AX_GDC_WARP : AX_TDP_RUN))
++		return -ENOTTY;
++	if (v->gdc) {
++		if (copy_from_user(&g, (void __user *)arg, sizeof(g)))
++			return -EFAULT;
++		if (g.reserved || g.width < 64 || g.width > 1920 || (g.width & 15) ||
++		    g.height < 32 || g.height > 1080 || (g.height & 7))
++			return -EINVAL;
++		input = output = g.width * g.height * 3 / 2;
++		in = g.source;
++		out = g.target;
++	} else {
++		u32 area, nv12;
++
++		if (copy_from_user(&t, (void __user *)arg, sizeof(t)))
++			return -EFAULT;
++		if (t.flags & ~(AX_TDP_FROM_NV12 | AX_TDP_TO_BGR) ||
++		    t.width < 64 || t.width > 2560 || (t.width & 15) ||
++		    t.height < 32 || t.height > 1440 || (t.height & 1) ||
++		    t.overlay < -1 || (t.overlay >= 0 && (!t.osd_width || !t.osd_height ||
++		    (t.x | t.y | t.osd_width | t.osd_height) & 1 ||
++		    t.x + t.osd_width > t.width || t.y + t.osd_height > t.height)))
++			return -EINVAL;
++		area = t.width * t.height;
++		nv12 = t.width * ALIGN(t.height, 16) * 3 / 2;
++		input = t.flags & AX_TDP_FROM_NV12 ? nv12 : area * 2;
++		output = t.flags & AX_TDP_TO_BGR ? area * 3 : nv12;
++		in = t.source;
++		out = t.target;
++	}
++	mutex_lock(&v->lock);
++	if (v->gdc) {
++		grid = dma_alloc_coherent(dev, GRID_SIZE, &mesh, GFP_KERNEL);
++		if (!grid) {
++			ret = -ENOMEM;
++			goto done;
++		}
++		ret = load_grid(grid, &g);
++		if (ret)
++			goto done;
++	}
++	ret = pin(dev, &src, in, input, DMA_TO_DEVICE);
++	if (ret)
++		goto done;
++	ret = pin(dev, &dst, out, output, DMA_FROM_DEVICE);
++	if (ret)
++		goto done;
++	if (t.overlay >= 0) {
++		ret = pin(dev, &layer, t.overlay, ALIGN(4 * t.osd_width, 16) * t.osd_height,
++			  DMA_TO_DEVICE);
++		if (ret)
++			goto done;
++	}
++	if (src.buf == dst.buf || dst.buf == layer.buf || src.buf == layer.buf) {
++		ret = -EINVAL;
++		goto done;
++	}
++	ret = clk_bulk_prepare_enable(ARRAY_SIZE(v->clocks), v->clocks);
++	if (ret)
++		goto done;
++	ret = reset_control_assert(v->reset);
++	if (ret)
++		goto off;
++	udelay(2);
++	ret = reset_control_deassert(v->reset);
++	if (ret)
++		goto off;
++	udelay(2);
++	if (v->gdc)
++		ret = warp(v->regs, &g, src.addr, dst.addr, mesh);
++	else
++		ret = compose(v->regs, &t, src.addr, dst.addr, layer.addr);
++	reset_control_assert(v->reset);
++off:
++	clk_bulk_disable_unprepare(ARRAY_SIZE(v->clocks), v->clocks);
++done:
++	drop(&layer);
++	drop(&dst);
++	drop(&src);
++	if (grid)
++		dma_free_coherent(dev, GRID_SIZE, grid, mesh);
++	mutex_unlock(&v->lock);
++	return ret;
++}
++static const struct file_operations transform_fops = {
++	.owner = THIS_MODULE,
++	.unlocked_ioctl = transform_ioctl,
++};
++
++static int transform_probe(struct platform_device *pdev)
++{
++	static const char * const names[] = { "core", "bus" };
++	struct device *dev = &pdev->dev;
++	struct transform *v;
++	int ret, i;
++
++	v = devm_kzalloc(dev, sizeof(*v), GFP_KERNEL);
++	if (!v)
++		return -ENOMEM;
++	mutex_init(&v->lock);
++	v->regs = devm_platform_ioremap_resource(pdev, 0);
++	if (IS_ERR(v->regs))
++		return PTR_ERR(v->regs);
++	v->reset = devm_reset_control_array_get_exclusive(dev);
++	if (IS_ERR(v->reset))
++		return PTR_ERR(v->reset);
++	for (i = 0; i < ARRAY_SIZE(names); i++)
++		v->clocks[i].id = names[i];
++	ret = devm_clk_bulk_get(dev, ARRAY_SIZE(v->clocks), v->clocks);
++	if (ret)
++		return ret;
++	ret = dma_set_mask_and_coherent(dev, DMA_BIT_MASK(32));
++	if (ret)
++		return ret;
++	v->misc.minor = MISC_DYNAMIC_MINOR;
++	v->gdc = of_device_is_compatible(dev->of_node, "axera,ax630c-gdc");
++	v->misc.name = v->gdc ? "ax-gdc" : "ax-tdp";
++	v->misc.mode = 0600;
++	v->misc.fops = &transform_fops;
++	v->misc.parent = dev;
++	platform_set_drvdata(pdev, v);
++	return misc_register(&v->misc);
++}
++
++static void transform_remove(struct platform_device *pdev)
++{
++	struct transform *v = platform_get_drvdata(pdev);
++
++	misc_deregister(&v->misc);
++}
++
++static const struct of_device_id transform_match[] = {
++	{ .compatible = "axera,ax630c-tdp" },
++	{ .compatible = "axera,ax630c-gdc" }, {}
++};
++MODULE_DEVICE_TABLE(of, transform_match);
++static struct platform_driver transform_driver = {
++	.probe = transform_probe,
++	.remove = transform_remove,
++	.driver = {
++		.name = "ax630c-transform",
++		.of_match_table = transform_match,
++		.suppress_bind_attrs = true,
++	},
++};
++module_platform_driver(transform_driver);
++MODULE_IMPORT_NS("DMA_BUF");
++MODULE_LICENSE("GPL");
++MODULE_DESCRIPTION("AX630C TDP and GDC image transforms");
+diff --git a/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts b/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts
+--- a/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts
++++ b/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts
+@@ -804,5 +804,32 @@
+ 			resets = <&mm_clk AX630C_RST_MM_IVE>,
+ 				 <&mm_clk AX630C_RST_MM_IVE_PRST>;
+ 		};
+-	};
+-};
++
++		tdp@4405000 {
++			compatible = "axera,ax630c-tdp";
++			reg = <0 0x04405000 0 0x1000>;
++			interrupts = <GIC_SPI 99 IRQ_TYPE_LEVEL_HIGH>;
++			assigned-clocks = <&mm_clk AX630C_CLK_TDP_SRC_SEL>;
++			assigned-clock-parents = <&common_clk AX630C_EPLL_500M>;
++			clocks = <&mm_clk AX630C_CLK_TDP_EB>,
++				 <&mm_clk AX630C_PCLK_TDP_EB>;
++			clock-names = "core", "bus";
++			resets = <&mm_clk AX630C_RST_MM_TDP_RST0>,
++				 <&mm_clk AX630C_RST_MM_TDP_RST1>;
++		};
++
++		gdc@4404000 {
++			compatible = "axera,ax630c-gdc";
++			reg = <0 0x04404000 0 0x1000>;
++			interrupts = <GIC_SPI 104 IRQ_TYPE_LEVEL_HIGH>;
++			assigned-clocks = <&mm_clk AX630C_CLK_GDC_SRC_SEL>;
++			assigned-clock-parents = <&common_clk AX630C_EPLL_500M>;
++			clocks = <&mm_clk AX630C_CLK_GDC_EB>,
++				 <&mm_clk AX630C_PCLK_GDC_EB>;
++			clock-names = "core", "bus";
++			resets = <&mm_clk AX630C_RST_MM_GDC_RST0>,
++				 <&mm_clk AX630C_RST_MM_GDC_RST1>,
++				 <&mm_clk AX630C_RST_MM_GDC_RST2>;
++		};
++	};
++};

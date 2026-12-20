@@ -65,7 +65,8 @@ void set_value(Screen &target, std::string_view key, int value)
 
 void check(Screen &target)
 {
-	if (target.mjpeg_chroma != 420 && target.mjpeg_chroma != 422) target.mjpeg_chroma = 422;
+	if (booted_video_pool().ax630c) target.mjpeg_chroma = 420;
+	else if (target.mjpeg_chroma != 420 && target.mjpeg_chroma != 422) target.mjpeg_chroma = 422;
 	if (target.height != 0 && resolution_width(target.height) == 0) target.width = 1920, target.height = 1080;
 	if (target.quality < 1 || target.quality > 100) target.quality = 80;
 	if (target.bitrate_auto || target.bitrate <= 100 || target.bitrate > max_quality_value) target.bitrate = default_bitrate;
@@ -248,7 +249,9 @@ VideoPool booted_video_pool()
 	std::ifstream compatible("/proc/device-tree/compatible", std::ios::binary);
 	for (std::string entry; std::getline(compatible, entry, '\0');)
 		if (entry == "axera,ax630c") {
-			pool.cpu_jpeg = true;
+			pool.ax630c = true;
+			struct stat st{};
+			pool.mjpeg_only = ::stat("/sys/bus/platform/devices/4010000.video-encoder/video4linux", &st) != 0;
 			cached = pool;
 			return pool;
 		}

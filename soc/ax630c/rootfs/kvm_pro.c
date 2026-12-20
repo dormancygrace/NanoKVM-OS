@@ -1,31 +1,28 @@
 // SPDX-License-Identifier: GPL-3.0-only
 /*
  * libkvm for the NanoKVM Pro: the HDMI picture from the LT6911UXC through
- * the CSI-2 receiver and VIN (/dev/video0, YUYV 4:2:2), encoded to JPEG on
- * the CPU. /proc/lt6911_info gives the source's mode; this library only reads
- * it. The hardware video encoder is not used yet: the video readers report no
- * picture, so viewers use the MJPEG stream.
+ * the CSI-2 receiver and VIN. Hantro accepts the raw YUYV buffers over
+ * DMA-BUF. JENC produces JPEG 4:2:0.
  *
  * One mutex serializes the readers: they share the capture queue.
  */
 #include "kvm_vision.h"
+#include "hantro.h"
+#include "transform.h"
 
 #include <arm_neon.h>
 #include <errno.h>
 #include <poll.h>
-#include <setjmp.h>
 #include <stdbool.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <linux/videodev2.h>
 
-#include <jpeglib.h>
-#include <jerror.h>
 
 #define VIDEO_DEV "/dev/video0"
 #define INFO_DIR "/proc/lt6911_info/"
 #define NBUF 4
-#define MAX_WIDTH 3840
+#define MAX_WIDTH 4096
 /* A frame is due every 33 ms at 30 Hz. */
 #define FRAME_TIMEOUT_MS 200
 /* The first frames after a start may hold the previous picture. */
@@ -41,6 +38,7 @@ static struct {
 	bool streaming;
 	unsigned count;
 	void *map[NBUF];
+	int dma[NBUF];
 	size_t len[NBUF];
 	int discard;
 	int misses;	/* timeouts in a row */
@@ -121,19 +119,27 @@ static void read_source(void)
 	publish("/run/nanokvm/input_fps", source.fps, &published_fps);
 }
 
+static void stop_encoders(void);
+
 static void stop_capture(void)
 {
 	int type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
 	struct v4l2_requestbuffers req = {
+		.flags = V4L2_MEMORY_FLAG_NON_COHERENT,
 		.type = V4L2_BUF_TYPE_VIDEO_CAPTURE, .memory = V4L2_MEMORY_MMAP,
 	};
 
+	stop_encoders();
+	image_release();
 	if (cap.fd < 0)
 		return;
 	if (cap.streaming)
 		ioctl(cap.fd, VIDIOC_STREAMOFF, &type);
-	for (unsigned i = 0; i < cap.count; i++)
+	for (unsigned i = 0; i < cap.count; i++) {
+		if (cap.dma[i] >= 0)
+			close(cap.dma[i]);
 		munmap(cap.map[i], cap.len[i]);
+	}
 	ioctl(cap.fd, VIDIOC_REQBUFS, &req);
 	close(cap.fd);
 	cap.fd = -1;
@@ -146,6 +152,7 @@ static int start_capture(int width, int height)
 {
 	struct v4l2_format fmt = { .type = V4L2_BUF_TYPE_VIDEO_CAPTURE };
 	struct v4l2_requestbuffers req = {
+		.flags = V4L2_MEMORY_FLAG_NON_COHERENT,
 		.count = NBUF, .type = V4L2_BUF_TYPE_VIDEO_CAPTURE, .memory = V4L2_MEMORY_MMAP,
 	};
 	int type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
@@ -173,6 +180,7 @@ static int start_capture(int width, int height)
 		if (cap.map[cap.count] == MAP_FAILED)
 			goto fail;
 		cap.len[cap.count] = b.length;
+		cap.dma[cap.count] = -1;
 		if (ioctl(cap.fd, VIDIOC_QBUF, &b)) {
 			cap.count++;
 			goto fail;
@@ -498,67 +506,12 @@ static void load_row(struct planes *p, const uint8_t *frame, int slot, int row)
 }
 
 /*
- * libjpeg's default error_exit ends the process; here an error ends the
- * frame. The encoder runs under the lock, so one static error handler and
- * one output buffer serve it; the buffer grows as needed and stays.
- */
-static struct {
-	struct jpeg_error_mgr mgr;
-	jmp_buf jump;
-} jerr;
-
-static struct {
-	struct jpeg_destination_mgr mgr;
-	JOCTET *buf;
-	size_t size, used;
-} out;
-
-static void jpeg_fail(j_common_ptr c)
-{
-	(void)c;
-	longjmp(jerr.jump, 1);
-}
-
-static void out_init(j_compress_ptr c)
-{
-	if (!out.buf) {
-		out.size = 256 << 10;
-		out.buf = malloc(out.size);
-		if (!out.buf)
-			ERREXIT(c, JERR_OUT_OF_MEMORY);
-	}
-	out.mgr.next_output_byte = out.buf;
-	out.mgr.free_in_buffer = out.size;
-}
-
-/* Called when the buffer is full: double it. */
-static boolean out_grow(j_compress_ptr c)
-{
-	JOCTET *bigger = realloc(out.buf, out.size * 2);
-
-	if (!bigger)
-		ERREXIT(c, JERR_OUT_OF_MEMORY);
-	out.buf = bigger;
-	out.mgr.next_output_byte = bigger + out.size;
-	out.mgr.free_in_buffer = out.size;
-	out.size *= 2;
-	return TRUE;
-}
-
-static void out_term(j_compress_ptr c)
-{
-	(void)c;
-	out.used = out.size - out.mgr.free_in_buffer;
-}
-
-/*
- * The capture's watermark (kvmv_set_watermark), drawn by the CPU into every
- * picture, as the SG2002's VPSS draws it into every output: up to WM_BLOCKS
+ * The capture watermark (kvmv_set_watermark) consists of up to WM_BLOCKS
  * ARGB pictures given for a picture ref_w wide, each scaled to the output
  * (bilinear on premultiplied colour, so transparent pixels do not darken the
  * edges) and placed at a fraction of the free room inside the margin (0 left
- * or top, 1000 right or bottom). The blocks of the last output size are kept
- * as Y, Cb, Cr and their alpha. Everything here runs under lock.
+ * or top, 1000 right or bottom). TDP uses a cached BGRA layer. The CPU renderer
+ * needs Y, Cb, Cr and their alpha. Everything here runs under lock.
  */
 #define WM_BLOCKS 8
 
@@ -618,13 +571,14 @@ static uint8_t wm_clamp(float v)
  * The blocks for an output of width x height, all or none: -1 when a block
  * cannot be made. Nothing is kept then, and the next picture tries again.
  */
-static int wm_prepare(int width, int height)
+static int wm_prepare(int width, int height, bool planes)
 {
-	struct wm_drawn made[WM_BLOCKS];
+	struct wm_drawn made[WM_BLOCKS] = {0};
 	int n = 0;
 	float s;
 
-	if (wm_out_width == width && wm_out_height == height && wm_out_generation == wm_generation)
+	if (wm_out_width == width && wm_out_height == height && wm_out_generation == wm_generation &&
+	    (!planes || !wm_out_count || wm_out[0].ya))
 		return 0;
 	for (int i = 0; i < wm_out_count; i++)
 		free(wm_out[i].ya);
@@ -647,6 +601,11 @@ static int wm_prepare(int width, int height)
 		d->y = (d->y < 0 ? 0 : d->y > height - sh ? height - sh : d->y) & ~1;
 		d->w = sw;
 		d->h = sh;
+		if (!planes) {
+			d->ya = NULL;
+			n++;
+			continue;
+		}
 		d->ya = malloc((size_t)sw * sh * 2 + (size_t)sw / 2 * sh * 3);
 		if (!d->ya) {
 			while (n--)
@@ -749,7 +708,7 @@ static int planes_init(struct planes *p, int width, int height)
 		hscale_setup(&hscale[1], p->src_w / 2, width / 2);
 	}
 	/* A picture without the watermark it should have is withheld. */
-	if (wm_prepare(width, height)) {
+	if (wm_prepare(width, height, true)) {
 		free(p->mem);
 		return -1;
 	}
@@ -798,93 +757,164 @@ static void planes_row(struct planes *p, const uint8_t *frame, int row, uint8_t 
 	wm_row(row, y, cb, cr);
 }
 
-/*
- * libjpeg takes raw data in whole 8x8 blocks, and a 4:2:2 MCU is 16 luma
- * samples wide: rows are padded to that, and the padding repeats the last
- * visible sample of each plane, so the right edge keeps its value.
- */
-static int luma_stride(int width)
+struct session {
+	struct encoder *encoder;
+	unsigned codec, width, height, profile, fps, bitrate, frames;
+	enum encoder_path path;
+};
+
+static struct session video, jpeg;
+static _Atomic bool force_key;
+
+static void stop_session(struct session *s)
 {
-	return (width + 15) & ~15;
+	encoder_close(s->encoder);
+	*s = (struct session){0};
 }
 
-static void pad_row(uint8_t *y, uint8_t *cb, uint8_t *cr, int width)
+static void stop_encoders(void)
 {
-	int stride = luma_stride(width);
-
-	memset(y + width, y[width - 1], stride - width);
-	memset(cb + width / 2, cb[width / 2 - 1], (stride - width) / 2);
-	memset(cr + width / 2, cr[width / 2 - 1], (stride - width) / 2);
+	stop_session(&video);
+	stop_session(&jpeg);
 }
 
-static int encode(const uint8_t *frame, int width, int height, int quality, kvmv_video_sink sink,
-		  uintptr_t context)
+/* Only materialize a second YUYV frame for scaling, padding or the overlay. */
+static int render(uint8_t *dst, const uint8_t *src, int w, int h)
 {
-	struct jpeg_compress_struct c;
+	int stride = ((w + 15) & ~15) * 2;
+	if (w == cap.width && h == cap.height && !wm_count) {
+		for (int i = 0; i < h; i++)
+			memcpy(dst + i * stride, src + i * w * 2, w * 2);
+		return 0;
+	}
 	struct planes p;
-	uint8_t *band[3][8], *mem;
-	int result, stride = luma_stride(width);
-
-	if (planes_init(&p, width, height))
-		return IMG_VENC_ERROR;
-	/* An 8-row band for libjpeg. */
-	mem = malloc((size_t)stride * 2 * 8);
-	if (!mem) {
-		free(p.mem);
-		return IMG_VENC_ERROR;
-	}
-	for (int i = 0; i < 8; i++) {
-		band[0][i] = mem + (size_t)i * stride * 2;
-		band[1][i] = band[0][i] + stride;
-		band[2][i] = band[1][i] + stride / 2;
-	}
-
-	/* The recovery point comes first: creating the compressor can fail too. */
-	memset(&c, 0, sizeof(c));
-	c.err = jpeg_std_error(&jerr.mgr);
-	jerr.mgr.error_exit = jpeg_fail;
-	if (setjmp(jerr.jump)) {
-		jpeg_destroy_compress(&c);
-		free(mem);
-		free(p.mem);
-		return IMG_VENC_ERROR;
-	}
-	jpeg_create_compress(&c);
-	out.mgr.init_destination = out_init;
-	out.mgr.empty_output_buffer = out_grow;
-	out.mgr.term_destination = out_term;
-	c.dest = &out.mgr;
-	c.image_width = width;
-	c.image_height = height;
-	c.input_components = 3;
-	c.in_color_space = JCS_YCbCr;
-	jpeg_set_defaults(&c);
-	jpeg_set_colorspace(&c, JCS_YCbCr);
-	c.raw_data_in = TRUE;
-	c.dct_method = JDCT_IFAST;
-	c.comp_info[0].h_samp_factor = 2;
-	c.comp_info[0].v_samp_factor = 1;
-	for (int i = 1; i < 3; i++)
-		c.comp_info[i].h_samp_factor = c.comp_info[i].v_samp_factor = 1;
-	jpeg_set_quality(&c, quality, TRUE);
-	jpeg_start_compress(&c, TRUE);
-	while (c.next_scanline < c.image_height) {
-		JSAMPARRAY bands[3] = { band[0], band[1], band[2] };
-
-		for (int i = 0; i < 8; i++) {
-			int row = (int)c.next_scanline + i;
-
-			planes_row(&p, frame, row < height ? row : height - 1, band[0][i], band[1][i], band[2][i]);
-			pad_row(band[0][i], band[1][i], band[2][i], width);
+	if (planes_init(&p, w, h))
+		return -1;
+	uint8_t row[MAX_WIDTH * 2];
+	uint8_t *y = row, *u = row + w, *v = u + w / 2;
+	for (int i = 0; i < h; i++) {
+		planes_row(&p, src, i, y, u, v);
+		for (int j = 0; j < w; j += 2) {
+			dst[2*j] = y[j];
+			dst[2*j+1] = u[j/2];
+			dst[2*j+2] = y[j+1];
+			dst[2*j+3] = v[j/2];
 		}
-		jpeg_write_raw_data(&c, bands, 8);
+		dst += stride;
 	}
-	jpeg_finish_compress(&c);
-	jpeg_destroy_compress(&c);
-	free(mem);
 	free(p.mem);
-	result = sink(context, out.buf, (uint32_t)out.used, 0, (uint32_t)out.used) ? -3 : IMG_MJPEG_TYPE;
+	return 0;
+}
+
+/* Composite the static blocks once per layout. TDP blends that layer with
+ * the live frame. Both source and result use straight alpha. */
+static uint32_t over(uint32_t upper, uint32_t lower)
+{
+	unsigned a = upper >> 24, b = lower >> 24;
+	if (!a)
+		return lower;
+	if (a == 255 || !b)
+		return upper;
+	unsigned wa = a * 255, wb = b * (255 - a), sum = wa + wb;
+	uint32_t result = ((sum + 127) / 255) << 24;
+	for (int shift = 0; shift < 24; shift += 8) {
+		unsigned v = ((upper >> shift) & 255) * wa + ((lower >> shift) & 255) * wb;
+		result |= ((v + sum / 2) / sum) << shift;
+	}
 	return result;
+}
+
+static void draw_layer(uint32_t *pixels, int stride, int left, int top, int height)
+{
+	memset(pixels, 0, (size_t)stride * height * sizeof(*pixels));
+	for (int i = 0; i < wm_out_count; i++) {
+		const struct wm_drawn *d = &wm_out[i];
+		for (int y = 0; y < d->h; y++) {
+			uint32_t *row = pixels + (y + d->y - top) * stride + d->x - left;
+			for (int x = 0; x < d->w; x++)
+				row[x] = over(wm_sample(&wm[i], d->w, d->h, x, y), row[x]);
+		}
+	}
+}
+
+static int export_frame(int index)
+{
+	if (cap.dma[index] < 0) {
+		struct v4l2_exportbuffer exp = {
+			.type = V4L2_BUF_TYPE_VIDEO_CAPTURE, .index = index, .flags = O_CLOEXEC,
+		};
+		if (ioctl(cap.fd, VIDIOC_EXPBUF, &exp))
+			return -1;
+		cap.dma[index] = exp.fd;
+	}
+	return cap.dma[index];
+}
+
+static int transform_frame(int index, int w, int h, uint8_t *bgr)
+{
+	struct overlay osd = { .x = w, .y = h, .generation = wm_generation, .draw = draw_layer };
+	if (wm_count) {
+		if (wm_prepare(w, h, false))
+			return -1;
+		int right = 0, bottom = 0;
+		for (int i = 0; i < wm_out_count; i++) {
+			const struct wm_drawn *d = &wm_out[i];
+			if (d->x < osd.x)
+				osd.x = d->x;
+			if (d->y < osd.y)
+				osd.y = d->y;
+			if (d->x + d->w > right)
+				right = d->x + d->w;
+			if (d->y + d->h > bottom)
+				bottom = d->y + d->h;
+		}
+		osd.width = right - osd.x;
+		osd.height = bottom - osd.y;
+	}
+	int rc = image_transform(export_frame(index), cap.width, cap.height, w, h,
+				 wm_count ? &osd : NULL, bgr);
+	wm_missing = rc < 0 ? wm_count : 0;
+	return rc;
+}
+
+static int hardware(struct session *s, int index, unsigned codec, unsigned w, unsigned h,
+		    unsigned profile, unsigned fps, unsigned bitrate, unsigned quality,
+		    kvmv_video_sink sink, uintptr_t context)
+{
+	bool direct = w == (unsigned)cap.width && h == (unsigned)cap.height &&
+		      !wm_count && !(w & 15) && cap.len[index] >= (size_t)w * 2 * ((h + 15) & ~15u);
+	enum encoder_path path = direct ? INPUT_VIN : INPUT_RENDER;
+	if ((wm_count || w != (unsigned)cap.width || h != (unsigned)cap.height) &&
+	    image_supported(cap.width, cap.height, w, h, wm_count != 0))
+		path = INPUT_NV12;
+	if (s->encoder && (s->codec != codec || s->width != w || s->height != h ||
+	    s->profile != profile || s->fps != fps || s->bitrate != bitrate || s->path != path))
+		stop_session(s);
+	if (!s->encoder) {
+		*s = (struct session){ .codec = codec, .width = w, .height = h, .profile = profile,
+				       .fps = fps, .bitrate = bitrate, .path = path };
+		s->encoder = encoder_open(codec, w, h, profile, fps, bitrate, path);
+		if (!s->encoder)
+			return -2;
+	}
+	int dmafd = -1;
+	if (path != INPUT_RENDER) {
+		dmafd = direct ? export_frame(index) : transform_frame(index, w, h, NULL);
+		if (dmafd < 0) {
+			stop_session(s);
+			return -2;
+		}
+	} else if (render(encoder_input(s->encoder), cap.map[index], w, h)) {
+		return -2;
+	}
+	bool key = codec && (__c11_atomic_exchange(&force_key, false, __ATOMIC_RELAXED) ||
+			     !s->frames || s->frames >= fps * 2);
+	int rc = encoder_frame(s->encoder, dmafd, quality, key, sink, context);
+	if (rc < 0)
+		stop_session(s);
+	else
+		s->frames = key ? 1 : s->frames + 1;
+	return rc;
 }
 
 /*
@@ -902,6 +932,7 @@ static int read_jpeg(uint16_t width, uint16_t height, uint16_t quality, kvmv_vid
 	result = frame(&index);
 	if (result == 0) {
 		output_size(width, height, &w, &h);
+		w &= ~3;
 		if (stream) {
 			publish("/run/nanokvm/mjpeg_width", w, &published[0]);
 			publish("/run/nanokvm/mjpeg_height", h, &published[1]);
@@ -912,7 +943,7 @@ static int read_jpeg(uint16_t width, uint16_t height, uint16_t quality, kvmv_vid
 			quality = 10;
 		if (quality > 100)
 			quality = 100;
-		result = encode(cap.map[index], w, h, quality, sink, context);
+		result = hardware(&jpeg, index, 0, w, h, 0, 0, 0, quality, sink, context);
 		requeue(index);
 	}
 	pthread_mutex_unlock(&lock);
@@ -943,10 +974,25 @@ int kvmv_read_mjpeg_tiles_sink(uint16_t width, uint16_t height, uint16_t quality
 int kvmv_read_video_sink_v3(uint16_t width, uint16_t height, uint8_t codec, uint8_t h264_profile,
 			    uint16_t bitrate, uint8_t fps, kvmv_video_sink sink, uintptr_t context)
 {
-	(void)width; (void)height; (void)codec; (void)h264_profile;
-	(void)bitrate; (void)fps; (void)sink; (void)context;
-	sleep_ms(100);
-	return IMG_NOT_EXIST;
+	static int published[2] = { -1, -1 };
+	int index, w, h;
+	if (codec != 1 && codec != 2)
+		return -6;
+	pthread_mutex_lock(&lock);
+	int result = frame(&index);
+	if (!result) {
+		output_size(width, height, &w, &h);
+		w &= ~3;
+		result = hardware(&video, index, codec, w, h, h264_profile, fps ? fps : 60,
+				  bitrate ? bitrate : 8000, 0, sink, context);
+		requeue(index);
+		if (result >= 0) {
+			publish("/run/nanokvm/stream_width", w, &published[0]);
+			publish("/run/nanokvm/stream_height", h, &published[1]);
+		}
+	}
+	pthread_mutex_unlock(&lock);
+	return result;
 }
 
 void kvmv_init(uint8_t debug) { (void)debug; }
@@ -978,18 +1024,25 @@ uint8_t kvmv_hdmi_signal_active(void)
 	return enabled && source_width != 0;
 }
 
-/* JPEG is always 4:2:2 here. */
-int set_mjpeg_chroma(uint8_t enable_422) { (void)enable_422; return 0; }
-uint8_t get_mjpeg_chroma_status(void) { return MJPEG_CHROMA_ACTIVE_422; }
+/* Keep the shared ABI. JENC emits only 4:2:0. */
+int set_mjpeg_chroma(uint8_t enable_422) { return enable_422 ? -EOPNOTSUPP : 0; }
+uint8_t get_mjpeg_chroma_status(void) { return 0; }
 
 int kvmv_mjpeg_tiles_release(void) { return 0; }
-void kvmv_request_keyframe(void) {}
+void kvmv_request_keyframe(void) { force_key = true; }
 void set_frame_detact(uint8_t on) { (void)on; }
 /* The bridge's EDID stays as it is: nothing here writes it. */
 int kvmv_edid_maintenance(uint8_t pause) { (void)pause; return -1; }
 int kvmv_set_capture_fps(uint8_t fps) { (void)fps; return 0; }
 int kvmv_set_first_capture_yuv420(uint8_t want) { (void)want; return 0; }
-void kvmv_set_video_session_active(int active) { (void)active; }
+void kvmv_set_video_session_active(int active)
+{
+	if (!active) {
+		pthread_mutex_lock(&lock);
+		stop_session(&video);
+		pthread_mutex_unlock(&lock);
+	}
+}
 
 int kvmv_set_watermark(const uint32_t *argb, const int *geometry, int count, int ref_width, int margin)
 {
@@ -1103,6 +1156,8 @@ static int read_bgr(int width, int height, bool scaled, uint8_t *out, uint32_t s
 		result = -13;
 	} else if (!scaled && width > 1920) {
 		result = -14;
+	} else if (image_supported(cap.width, cap.height, width, height, true)) {
+		result = transform_frame(index, width, height, out) < 0 ? -EIO : 0;
 	} else if (planes_init(&p, width, height)) {
 		result = -ENOMEM;
 	} else if (!(row = malloc((size_t)width * 2))) {

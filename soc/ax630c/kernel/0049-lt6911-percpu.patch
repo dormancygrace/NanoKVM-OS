@@ -1,0 +1,15 @@
+Subject: [PATCH] misc: lt6911: use the per-CPU queue for detect work
+
+diff --git a/drivers/misc/lt6911-manage.c b/drivers/misc/lt6911-manage.c
+index e807888..f4ac59f 100644
+--- a/drivers/misc/lt6911-manage.c
++++ b/drivers/misc/lt6911-manage.c
+@@ -1442,7 +1442,7 @@ static irqreturn_t lt6911_detect_irq(int irq, void *data)
+ {
+ 	struct lt6911 *lt = data;
+ 
+-	mod_delayed_work(system_wq, &lt->detect_work,
++	mod_delayed_work(system_percpu_wq, &lt->detect_work,
+ 			 msecs_to_jiffies(LT6911_DETECT_DEBOUNCE_MS));
+ 
+ 	return IRQ_HANDLED;

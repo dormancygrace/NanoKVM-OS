@@ -25,13 +25,14 @@ type Preview = {
 // What a request says; the archive, when there is one, goes beside it as a file.
 type Request = { password: string; archivePassword: string; options: Options; token?: string };
 const maxArchive = 4 * 1024 * 1024;
-const defaultBackupName = 'NanoKVM-settings';
+const backupNameSuffix = '-settings';
+const defaultBackupName = 'NanoKVM' + backupNameSuffix;
 const maxBackupNameLength = 80;
 
-function backupNameStem(name: string) {
+function backupNameStem(name: string, maxLength = maxBackupNameLength) {
   return name
     .trim()
-    .slice(0, maxBackupNameLength)
+    .slice(0, maxLength)
     .replace(/[<>:"/\\|?*\p{Cc}]/gu, '-')
     .trim()
     .replace(/[.\s]+$/, '');
@@ -154,7 +155,11 @@ export const Recovery = () => {
     getHostname()
       .then(({ code, data }) => {
         if (active && code === 0 && data?.hostname) {
-          setSuggestedBackupName(backupNameStem(defaultBackupName + '-' + data.hostname));
+          const hostname = backupNameStem(
+            data.hostname,
+            maxBackupNameLength - backupNameSuffix.length
+          );
+          if (hostname) setSuggestedBackupName(hostname + backupNameSuffix);
         }
       })
       .catch(() => {});

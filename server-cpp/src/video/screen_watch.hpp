@@ -2,7 +2,7 @@
 
 // The screen watch, as the Go server's service/vm/screen_watch.go: it looks at the host's screen for a crash (a
 // Windows stop screen or a kernel panic). A thumbnail every 10 s; once the screen has changed and then held still,
-// the TPU classifier (nanokvm-screen with the model of nanokvm-model-screen) says what it shows. A stop screen or a
+// the on-device classifier (nanokvm-screen) says what it shows. A stop screen or a
 // text console is then read by the OCR when nobody watches the video (its models take the memory a viewer's video
 // needs). Crash text produces a notification with the lines read and a screenshot; a sure stop screen can be reported
 // without OCR while an unattended video stream holds that memory. Loop thread only.

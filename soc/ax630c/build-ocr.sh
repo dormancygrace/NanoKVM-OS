@@ -33,4 +33,6 @@ PY
 patch --batch --fuzz=0 -o "$ocr/ocr.c" "$src/ocr.c" < "$here/rootfs/ocr-planar.patch"
 "$out/sdk/cc" -O3 -Wall -Wextra -Werror -I"$src" "$here/rootfs/nanokvm-ocr.c" \
     "$ocr/ocr.c" -L"$out/native" -laxnpu -lm -o "$out/native/nanokvm-ocr"
-llvm-strip "$out/native/nanokvm-ocr"
+"$out/sdk/cc" -O3 -Wall -Wextra -Werror -I"$src" "$here/rootfs/nanokvm-screen.c" \
+    -L"$out/native" -laxnpu -lm -o "$out/native/nanokvm-screen"
+llvm-strip "$out/native/nanokvm-ocr" "$out/native/nanokvm-screen"

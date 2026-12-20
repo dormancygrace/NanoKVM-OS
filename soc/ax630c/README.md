@@ -525,18 +525,21 @@ The runtime requires a Pulsar2 graph compiled into a single NPU program.
 
 ### Screen text
 
-The Pro image includes [AXERA’s PP-OCRv6 models](https://huggingface.co/AXERA-TECH/PPOCR_v6/tree/932f227f22b4f838d2cff2b54161aafe30d77a80).
-The detector and recognizer run locally on the NPU. The same recognizer
-reads Latin and Chinese text automatically. Its dictionary lacks Cyrillic.
-Use **Settings → AI → Text recognition** to enable or disable OCR. In the
-desktop toolbar, select a region or read the whole screen. Smaller selections
-reduce the number of detector calls. The same endpoint serves MCP and the agent.
+Enable **Settings → AI → Text recognition** and choose the script in
+the desktop toolbar. Select a region or read the whole screen. The same
+service handles MCP and agent requests. The Pro image carries the models
+locally. Both OCR passes and classification run on the device.
 
-The build needs Python 3 with PyYAML. `build-ocr.sh` checks the hashes in
-`sources.lock`, extracts the matching alphabet and builds the helper against
-`libaxnpu`. The helper reads planar BGR, resamples it into floating-point
-NCHW tensors and detects lines in overlapping tiles up to 4096×2160 input.
-It skips solid tiles and combines overlapping boxes before recognition.
+- Latin and Chinese share the [AXERA PP-OCRv6 small recognizer and detector](https://huggingface.co/AXERA-TECH/PPOCR_v6/tree/932f227f22b4f838d2cff2b54161aafe30d77a80).
+  The helper loads PP-OCRv6 medium on the first empty line or character
+  below 0.6 confidence. Only those lines go through the second recognizer.
+- Cyrillic uses PP-OCRv5 mobile with the same 850-character dictionary
+  as the SG2002. This recognizer has no second pass. All eight synthetic
+  Russian lines matched. I saw transcription errors in Ukrainian text,
+  including confusion between Cyrillic and Latin characters.
+- The helper reads planar BGR and produces floating-point NCHW tensors.
+  It detects lines in overlapping tiles up to 4096×2160 input, skips
+  solid tiles and combines overlapping boxes before recognition.
 
 I tested the helper on a Pro Desk with synthetic input in RAM. Four lines
 of 16-pixel text on a 2560×1440 screen took 0.42 s, or 0.31 s for a
@@ -544,6 +547,37 @@ of 16-pixel text on a 2560×1440 screen took 0.42 s, or 0.31 s for a
 1.21 s. These times include model loading and exclude HDMI capture and
 network latency. Busy screens require more detector and recognizer calls.
 I have not verified a live session in the browser.
+
+### Screen Watch
+
+The server uses the same [screen classifier](../sg2002/tpu/models/screen)
+as the SG2002. A 224×128 planar BGR thumbnail goes to the NPU. The
+classifier distinguishes a normal desktop, Windows stop screen, console,
+blank screen and firmware or installer. Screen Watch shares the inference
+lock with interactive OCR. The existing notification rules decide when
+to read text and report a crash.
+
+On a Pro Desk I tested 20 synthetic screens separate from calibration.
+All 20 classifications matched both the labels and the ONNX reference.
+The helper took 4–7 ms including model loading. I did not test delivery
+of a notification from a live HDMI source.
+
+### Building the NPU models
+
+The server build needs Python 3 with PyYAML, jq and bubblewrap with
+unprivileged user namespaces. `models/build.sh` checks the compiler and
+model downloads against `sources.lock`, unpacks the pinned Pulsar2 Lite
+container and compiles offline for AX620E in NPU2 mode. It uses synthetic
+calibration data and the SG2002 screen generator. The runtime uses
+`libaxnpu` directly.
+
+The recognizers use fixed 320×48 input. The converter expands the first
+normalization parameters to preserve broadcasting across a transpose.
+It adjusts near-zero convolution kernels to keep quantized biases in
+range. Before quantization it checks the winning character at every step
+against the original ONNX models on 64 calibration images. Pulsar2 also
+simulates the generated programs. Test recognition on hardware when
+changing the compiler or the models.
 
 ### USB audio
 

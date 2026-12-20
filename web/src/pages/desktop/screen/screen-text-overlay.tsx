@@ -64,7 +64,6 @@ export const ScreenTextOverlay = () => {
   const [phase, setPhase] = useState<Phase>('select');
   // The last language picked in this browser, Latin at first.
   const [language, setLanguage] = useState<ScreenTextLanguage>(storedScreenTextLanguage);
-  const [bundled, setBundled] = useState(false);
   const [installed, setInstalled] = useState<string[] | null>(null);
   const [frame, setFrame] = useState<RenderedMediaRect | null>(null);
   const [selection, setSelection] = useState<RenderedMediaRect | null>(null);
@@ -95,8 +94,6 @@ export const ScreenTextOverlay = () => {
       .then((rsp) => {
         if (!active || rsp.code !== 0) return;
         const settings = rsp.data;
-        setBundled(!!settings.bundled);
-        if (settings.bundled) setLanguage('latin');
         setInstalled(settings.languages.filter((lang) => lang.installed).map((lang) => lang.name));
       })
       .catch(() => {
@@ -270,7 +267,7 @@ export const ScreenTextOverlay = () => {
 
   if (!open) return null;
 
-  const languageSelect = bundled ? null : (
+  const languageSelect = (
     <Select
       size="small"
       value={language}

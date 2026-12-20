@@ -21,8 +21,13 @@ namespace {
 
 using namespace std::chrono_literals;
 
+#ifdef NKOS_AX630C
+const std::string helper = "/usr/lib/nanokvm-npu/bin/nanokvm-screen";
+const std::string model = "/usr/lib/nanokvm-npu/models/screen.axmodel";
+#else
 const std::string helper = "/usr/lib/nanokvm-tpu/bin/nanokvm-screen";
 const std::string model = "/usr/lib/nanokvm-tpu/models/screen.cvimodel";
+#endif
 
 constexpr auto planes_limit = 5s;
 constexpr auto classify_limit = 20s;

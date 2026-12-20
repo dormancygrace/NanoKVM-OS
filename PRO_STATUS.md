@@ -96,7 +96,9 @@ The checklist tracks individual milestones on this Pro Desk. A check covers only
 - [ ] WebRTC
 - [x] [On-device OCR](soc/ax630c/README.md#screen-text) on synthetic Latin and Chinese screens
 - [ ] Browser selection and copying of text from live HDMI
-- [ ] Cyrillic OCR on the NPU
+- [x] Cyrillic OCR on the NPU with PP-OCRv5 mobile on synthetic Russian text
+- [x] [Screen Watch classification](soc/ax630c/README.md#screen-watch) on 20 synthetic screens
+- [ ] Screen Watch notifications from a live HDMI source
 - [ ] Add-ons
 - [ ] Signed OTA updates
 - [ ] Offline updates

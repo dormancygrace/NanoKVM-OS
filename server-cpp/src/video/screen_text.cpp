@@ -34,7 +34,7 @@ namespace {
 using Clock = std::chrono::steady_clock;
 using namespace std::chrono_literals;
 
-// Pro ships one multilingual recognizer. SG2002 installs model packages on demand.
+// Pro ships its NPU models in the image. SG2002 installs model packages on demand.
 #ifdef NKOS_AX630C
 constexpr bool bundled = true;
 #else
@@ -58,8 +58,7 @@ constexpr auto limit_message = bundled ? "text recognition works up to 4096x2160
 // Added around a requested area, so a line the selection cuts at its edge is still detected whole.
 constexpr int margin = 24;
 
-const std::vector<std::string> languages = bundled ? std::vector<std::string>{"latin", "chinese"}
-                                                   : std::vector<std::string>{"latin", "chinese", "cyrillic"};
+const std::vector<std::string> languages = {"latin", "chinese", "cyrillic"};
 
 const std::string detector_package = "nanokvm-model-ocr";
 std::string language_package(const std::string &lang) { return detector_package + "-" + lang; }
@@ -99,8 +98,12 @@ std::vector<std::string> helper_args(std::string lang, std::string &error)
 		return {};
 	}
 	if (bundled) {
-		const auto rec = models + "ocr-rec.axmodel", dict = models + "ocr-dict.txt";
-		if (regular(detector) && regular(rec) && regular(dict)) return {detector, rec, dict};
+		std::vector<std::string> args = {detector};
+		if (lang == "cyrillic")
+			args.insert(args.end(), {models + "cyr.axmodel", models + "cyr.txt"});
+		else
+			args.insert(args.end(), {models + "ocr-rec.axmodel", models + "ocr-dict.txt", models + "sure.axmodel"});
+		if (std::all_of(args.begin(), args.end(), regular)) return args;
 		error = "missing built-in OCR models";
 		return {};
 	}

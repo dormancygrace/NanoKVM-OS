@@ -9,6 +9,9 @@
 #include <fcntl.h>
 #include <unistd.h>
 
+void ocr_retry(struct ocr *, const void *, size_t);
+int ocr_reread(const struct ocr *);
+
 static void quote(const char *s)
 {
 	putchar('"');
@@ -28,18 +31,18 @@ static void quote(const char *s)
 int main(int argc, char **argv)
 {
 	static struct ocr_line lines[512];
-	void *data[3];
-	size_t size[3];
+	void *data[4];
+	size_t size[4];
 	char err[256] = {0};
 	int w, h;
-	if (argc != 4 || scanf("P %4d %4d", &w, &h) != 2 || getchar() != '\n' ||
+	if ((argc != 4 && argc != 5) || scanf("P %4d %4d", &w, &h) != 2 || getchar() != '\n' ||
 	    w < 1 || h < 1 || w > 4096 || h > 4096 || w * h > 4096 * 2160)
 		return 1;
 	size_t bytes = (size_t)w * h * 3;
 	unsigned char *picture = malloc(bytes);
 	if (!picture || fread(picture, 1, bytes, stdin) != bytes)
 		return 1;
-	for (int i = 0; i < 3; i++) {
+	for (int i = 0; i < argc - 1; i++) {
 		struct stat st;
 		int fd = open(argv[i + 1], O_RDONLY);
 		if (fd < 0 || fstat(fd, &st) || st.st_size <= 0)
@@ -55,10 +58,13 @@ int main(int argc, char **argv)
 		fprintf(stderr, "OCR load: %s\n", err);
 		return 1;
 	}
+	if (argc == 5)
+		ocr_retry(ocr, data[3], size[3]);
 	int n = ocr_read(ocr, picture, w, h, lines, 512);
+	int reread = ocr_reread(ocr);
 	ocr_free(ocr);
 	free(picture);
-	for (int i = 0; i < 3; i++)
+	for (int i = 0; i < argc - 1; i++)
 		munmap(data[i], size[i]);
 	if (n < 0) {
 		fprintf(stderr, "OCR inference: %d\n", n);
@@ -75,6 +81,6 @@ int main(int argc, char **argv)
 		       l->confidence, l->x0, l->y0, l->x1 - l->x0 + 1, l->y1 - l->y0 + 1);
 		words++;
 	}
-	printf("{\"done\":true,\"words\":%d}\n", words);
+	printf("{\"done\":true,\"words\":%d,\"reread\":%d}\n", words, reread);
 	return 0;
 }

@@ -380,7 +380,7 @@ set_source_files_properties(${SPNG_SRC}/spng.c PROPERTIES COMPILE_OPTIONS "-w;${
 if(CMAKE_SYSTEM_PROCESSOR STREQUAL "riscv64")
   target_sources(NanoKVM-Server PRIVATE src/common/string_c906.S)
 elseif(NKOS_AX630C)
-  set_source_files_properties(src/video/screen_text.cpp PROPERTIES COMPILE_DEFINITIONS NKOS_AX630C)
+  set_source_files_properties(src/video/screen_text.cpp src/video/screen_watch.cpp PROPERTIES COMPILE_DEFINITIONS NKOS_AX630C)
 endif()
 target_compile_options(NanoKVM-Server PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
 target_compile_definitions(NanoKVM-Server PRIVATE RTC_STATIC)

@@ -121,6 +121,7 @@ fi
     -L"$out/native" -laxnpu -o "$out/native/axrun"
 llvm-strip "$out/native/libaxnpu.so" "$out/native/axrun"
 "$here/build-ocr.sh" "$out"
+"$here/models/build.sh" "$out"
 
 # The USB audio helper (/kvmapp/system/bin/usb-audio-capture): the SG2002
 # encodes Opus on its small core, the AX630C has none, so the helper is built

@@ -118,6 +118,23 @@ On top of them:
   unspecified. The driver keeps the existing power controls and accepts
   the GPIO properties from older DTBs. Install the new DTB with its
   matching kernel and modules.
+- `0048` describes I2C1–7, UART2–5, PWM1 and PWM2 channel zero,
+  WDT2, the peripheral DMA controller and the RTC. All 16 nodes stay
+  disabled. I checked their register ranges and interrupt numbers
+  against the vendor DT. I2C7 has the Desk touch pin group. Leave it
+  disabled until the panel and its power and interrupt wiring can be
+  tested. The UART DMA requests belong to the peripheral controller.
+  HDMI audio and panel SPI still use programmed I/O.
+
+I saw no RTC counter progress in three 1.5-second samples with both
+clock gates open. The second register range overlaps the common clock
+controller. Check the 32 kHz source and backup supply before enabling
+the RTC. The system continues to use `swclock` and network time.
+
+I could read the root CoreSight ROM table. Reading the child component
+ID was followed by a board reset. I have no verified trace source,
+route or sink, so the tree has no CoreSight nodes. Use the PMU for
+profiling with a diagnostic kernel.
 
 The config starts from arm64 `allnoconfig` with the SoC-independent options
 of the SG2002 kernel, the AX630C drivers and ext4. Everything the bring-up

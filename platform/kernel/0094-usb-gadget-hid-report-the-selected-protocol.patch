@@ -18,10 +18,10 @@ enumerated the device next. SET_INTERFACE on the configured interface
 keeps the selected protocol.
 
 diff --git a/drivers/usb/gadget/function/f_hid.c b/drivers/usb/gadget/function/f_hid.c
-index f5cf5c1..9cefffa 100644
+index 428635e..14e2abb 100644
 --- a/drivers/usb/gadget/function/f_hid.c
 +++ b/drivers/usb/gadget/function/f_hid.c
-@@ -722,9 +722,19 @@ static int f_hidg_get_report(struct file *file, struct usb_hidg_report __user *b
+@@ -711,9 +711,19 @@ static int f_hidg_get_report(struct file *file, struct usb_hidg_report __user *b
  	return 0;
  }
  
@@ -41,7 +41,7 @@ index f5cf5c1..9cefffa 100644
  	case GADGET_HID_READ_GET_REPORT_ID:
  		return f_hidg_get_report_id(file, (__u8 __user *)arg);
  	case GADGET_HID_WRITE_GET_REPORT:
-@@ -934,7 +944,7 @@ static int hidg_setup(struct usb_function *f,
+@@ -925,7 +935,7 @@ static int hidg_setup(struct usb_function *f,
  		 * are also compatible with the Report Protocol
  		 */
  		if (hidg->bInterfaceSubClass == USB_INTERFACE_SUBCLASS_BOOT) {
@@ -50,9 +50,9 @@ index f5cf5c1..9cefffa 100644
  			goto respond;
  		}
  		goto stall;
-@@ -1029,6 +1039,15 @@ static void hidg_disable(struct usb_function *f)
- 	}
+@@ -1019,6 +1029,15 @@ static void hidg_disable(struct usb_function *f)
  	spin_unlock_irqrestore(&hidg->get_report_spinlock, flags);
+ 	wake_up(&hidg->get_queue);
  
 +	/*
 +	 * The configuration ends here (a bus reset, a disconnect or a new

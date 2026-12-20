@@ -1,6 +1,6 @@
 #
 # Automatically generated file; DO NOT EDIT.
-# Linux/arm64 7.3.9 Kernel Configuration
+# Linux/arm64 7.3.10 Kernel Configuration
 #
 CONFIG_CC_VERSION_TEXT="clang version 23.1.8 (https://github.com/llvm/llvm-project 8bd1f7f0e77138b8a5a310dd1d74e74510aa32a3)"
 CONFIG_GCC_VERSION=0

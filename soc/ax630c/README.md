@@ -10,7 +10,7 @@ from Sipeed's SDK, and a full eMMC image replaces the stock system.
 
 | Path | Contents |
 |---|---|
-| `kernel/` | Patches for Linux 7.3.9 (applied after `platform/kernel/`) and the kernel `config` |
+| `kernel/` | Patches for the [pinned Linux kernel](../../platform/sources.lock) (applied after `platform/kernel/`) and the kernel `config` |
 | `bringup/` | The bring-up `/init`, its DHCP script and `initramfs.sh`, which stages the initramfs |
 | `rootfs/` | The services and settings of the root file system image, and `nkos-boot-ok.c` |
 | `uboot/` | Patches for U-Boot v2026.10, the board's defconfig among them |

@@ -76,6 +76,13 @@ On top of them:
   share a 96 MiB DMA pool. VIN has its own 104 MiB.
 - `0034` pads VIN buffers to a whole number of macroblock rows so the
   encoder can import a 1080-line frame with room for 1088 lines.
+- `0035` connects the AX620E NPU driver to a reusable 64 MiB CMA pool.
+- `0036` adds a DMA-BUF interface to the AX630C VPP scaler.
+- `0037` lets JENC consume NV12 from VPP.
+- `0038` connects the H.264 decoder to the Hantro G1 driver. It shares
+  the 96 MiB pool with JENC and VENC.
+- `0039` exposes the IVE histogram and threshold operations and shares
+  DMA-BUF attachment and range checks with VPP.
 
 The config starts from arm64 `allnoconfig` with the SoC-independent options
 of the SG2002 kernel, the AX630C drivers and ext4. Everything the bring-up
@@ -272,22 +279,61 @@ uses `rootfs/kvm_pro.c` for VIN and `rootfs/hantro.c` for the encoders.
   source is told apart from an empty input.
 - VIN supplies YUYV 4:2:2. At native size with aligned buffers and no
   watermark the library passes a DMA-BUF directly to the V4L2 encoder.
-  For scaling and watermarks the CPU prepares the encoder's input buffer.
+  For downscaling, `/dev/ax-vpp` reads the VIN DMA-BUF and writes NV12
+  into a second DMA-BUF that the encoder imports. The application owns
+  both buffers exclusively until the synchronous job completes. The driver
+  computes the sampling steps and eight phases of bilinear filter weights.
+- VPP accepts input up to 2560×1440 and output from 96×32 with at most
+  8:1 reduction on either axis. Both widths must be multiples of 16 and
+  both heights even. Watermarks, 4K scaling and sizes outside those
+  limits use the CPU to prepare the encoder input.
 - JENC encodes MJPEG, screenshots and full-frame tile reads as JPEG 4:2:0.
   The server ignores old 4:2:2 preferences and rejects new requests for it.
   An encode error drops the frame and resets the session.
 - VENC encodes H.264 and H.265 through the V4L2 Request API. H.264 uses
-  driver rate control. H.265 adjusts the quantizer from frame sizes, so
+  driver rate control and signals full-range colour. H.265 adjusts the quantizer from frame sizes, so
   the requested bit rate is approximate.
-- With a 2560×1440 input at 60 Hz, short single-stream runs measured about
-  51 fps for JPEG and 60 fps for H.264 and H.265. Scaling to 1920×1080
-  on the CPU reduced these to 23–25 fps. The half-size path reached 60 fps.
-- The screen pictures for the vision features (`kvmv_read_bgr_planar`,
-  `kvmv_read_bgr_scaled`) come from the same scaler, converted to planar BGR
-  as a JPEG decoder converts the stream: a 1280x720 picture of a 2560x1440
+- With a 2560×1440 input at 60 Hz, short runs at 1920×1080 reached
+  54 fps for JPEG and 60 fps for H.264 and H.265 with VPP. Scaling
+  on the CPU gave 23–25 fps. All three reached 60 fps at 1280×720.
+- The CPU prepares planar BGR for `kvmv_read_bgr_planar` and
+  `kvmv_read_bgr_scaled`. A 1280×720 picture from a 2560×1440
   input takes about 26 ms.
 - A source mode change, a lost signal or a capture queue that stops
   delivering frames for a second starts the capture again.
+
+The capture path is 8-bit. The [AX630C specification](https://www.axera-tech.com/en/product/2931.html)
+lists two-frame HDR under the camera ISP. The LT6911UXC sends 8-bit
+YUV422 over CSI-2 in this configuration. The VENC capability register
+reports HEVC with Main 10 disabled. I have not enabled HDMI HDR signalling.
+
+The IVE driver exposes two synchronous ioctls on `/dev/ax-ive`. The
+`ive_job` structure in `ax630c-ive.c` takes two distinct DMA-BUF file
+descriptors, width, height, a threshold byte and three zero bytes.
+The source is a tightly packed 8-bit luma plane, 64 to 1920 pixels wide
+in steps of 16 and 16 to 1080 rows high. The caller owns the buffers
+exclusively during the call. `IVE_THRESHOLD` writes 255 for values above
+the threshold and zero elsewhere. `IVE_HISTOGRAM` requires a zero
+threshold and writes 256 little-endian 32-bit counts. Both operations
+took about 6.1 ms at 1920×1080. The server leaves IVE idle until needed.
+
+The separate VDEC device accepts H.264 slices and frame controls through
+the V4L2 Request API and produces NV12. I checked an IDR and eleven
+P pictures at 320×240 and 1920×1088 against FFmpeg. This device is
+independent of the live HDMI capture path.
+
+`nkos-npu` loads `ax620e-npu`. I build the driver and `libaxnpu.so` from
+the same [axera_npu release](https://github.com/cocoa-xu/axera_npu/tree/v0.2.0)
+pinned in `sources.lock`. The C library submits work directly to
+`/dev/npu`. The server build leaves the header in `npu/c_src/axnpu.h`.
+The device is root-only. Use trusted models only because there is no
+IOMMU isolating NPU DMA.
+
+For a single-input model, run `AXRUN_LOOPS=100 axrun model.axmodel input.bin`
+in a writable directory with the input in the model's native tensor layout.
+Each output goes to `axout-<index>.bin`. I measured 1.44 ms per inference
+with MobileNetV2 (224×224 RGB) and 1.48 ms during 1080p HEVC encoding.
+The image includes no model.
 
 The USB audio helper (`/kvmapp/system/bin/usb-audio-capture`, the
 computer's speaker and microphone through the gadget's UAC1 function) is the

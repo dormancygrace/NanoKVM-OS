@@ -1,0 +1,113 @@
+diff --git a/drivers/media/platform/verisilicon/hantro_drv.c b/drivers/media/platform/verisilicon/hantro_drv.c
+--- a/drivers/media/platform/verisilicon/hantro_drv.c
++++ b/drivers/media/platform/verisilicon/hantro_drv.c
+@@ -920,6 +920,7 @@
+ #ifdef CONFIG_VIDEO_HANTRO_AX620E
+ 	{ .compatible = "axera,ax620e-jenc", .data = &ax620e_jenc_variant, },
+ 	{ .compatible = "axera,ax620e-venc", .data = &ax620e_venc_variant, },
++	{ .compatible = "axera,ax620e-vdec", .data = &ax620e_vdec_variant, },
+ #endif
+ #ifdef CONFIG_VIDEO_HANTRO_ROCKCHIP
+ 	{ .compatible = "rockchip,px30-vpu",   .data = &px30_vpu_variant, },
+@@ -1312,7 +1313,7 @@
+ 	if (of_property_present(pdev->dev.of_node, "memory-region")) {
+ 		ret = devm_of_reserved_mem_device_init(&pdev->dev);
+ 		if (ret)
+-			return dev_err_probe(&pdev->dev, ret, "encoder pool\n");
++			return dev_err_probe(&pdev->dev, ret, "codec pool\n");
+ 	}
+ 
+ 	ret = hantro_disable_multicore(vpu);
+diff --git a/drivers/media/platform/verisilicon/hantro_hw.h b/drivers/media/platform/verisilicon/hantro_hw.h
+--- a/drivers/media/platform/verisilicon/hantro_hw.h
++++ b/drivers/media/platform/verisilicon/hantro_hw.h
+@@ -429,6 +429,7 @@
+ 
+ extern const struct hantro_variant ax620e_jenc_variant;
+ extern const struct hantro_variant ax620e_venc_variant;
++extern const struct hantro_variant ax620e_vdec_variant;
+ extern const struct hantro_variant imx8mp_vpu_vc8000e_variant;
+ extern const struct hantro_variant imx8mm_vpu_g1_variant;
+ extern const struct hantro_variant imx8mq_vpu_g1_variant;
+diff --git a/drivers/media/platform/verisilicon/axera_vpu_hw.c b/drivers/media/platform/verisilicon/axera_vpu_hw.c
+--- a/drivers/media/platform/verisilicon/axera_vpu_hw.c
++++ b/drivers/media/platform/verisilicon/axera_vpu_hw.c
+@@ -142,3 +142,44 @@
+ 	.num_clocks = ARRAY_SIZE(ax620e_venc_clk_names),
+ 	.h264_enc_fixed_num_lengths = 1,
+ };
++
++/* The decoder exposes its G1 register bank directly at offset zero. */
++static const struct hantro_fmt ax620e_vdec_fmts[] = {
++	{
++		.fourcc = V4L2_PIX_FMT_NV12,
++		.codec_mode = HANTRO_MODE_NONE,
++		.frmsize = { 96, 1920, MB_DIM, 96, 1088, MB_DIM },
++	},
++	{
++		.fourcc = V4L2_PIX_FMT_H264_SLICE,
++		.codec_mode = HANTRO_MODE_H264_DEC,
++		.max_depth = 2,
++		.frmsize = { 96, 1920, MB_DIM, 96, 1088, MB_DIM },
++	},
++};
++
++static const struct hantro_codec_ops ax620e_vdec_ops[] = {
++	[HANTRO_MODE_H264_DEC] = {
++		.run = hantro_g1_h264_dec_run,
++		.reset = hantro_g1_reset,
++		.init = hantro_h264_dec_init,
++		.exit = hantro_h264_dec_exit,
++	},
++};
++
++static const struct hantro_irq ax620e_vdec_irqs[] = {
++	{ "vdec", hantro_g1_irq },
++};
++
++static const char * const ax620e_vdec_clks[] = { "vdec" };
++
++const struct hantro_variant ax620e_vdec_variant = {
++	.dec_fmts = ax620e_vdec_fmts,
++	.num_dec_fmts = ARRAY_SIZE(ax620e_vdec_fmts),
++	.codec = HANTRO_H264_DECODER,
++	.codec_ops = ax620e_vdec_ops,
++	.irqs = ax620e_vdec_irqs,
++	.num_irqs = ARRAY_SIZE(ax620e_vdec_irqs),
++	.clk_names = ax620e_vdec_clks,
++	.num_clocks = ARRAY_SIZE(ax620e_vdec_clks),
++};
+diff --git a/arch/arm64/boot/dts/axera/ax630c.dtsi b/arch/arm64/boot/dts/axera/ax630c.dtsi
+--- a/arch/arm64/boot/dts/axera/ax630c.dtsi
++++ b/arch/arm64/boot/dts/axera/ax630c.dtsi
+@@ -1363,6 +1363,15 @@
+ 			resets = <&vpu_clk AX630C_RST_VPU_VENC>;
+ 			status = "disabled";
+ 		};
++
++		vdec: video-decoder@4020000 {
++			compatible = "axera,ax620e-vdec";
++			reg = <0 0x04020000 0 0x1000>;
++			interrupts = <GIC_SPI 92 IRQ_TYPE_LEVEL_HIGH>;
++			clocks = <&vpu_clk AX630C_CLK_VDEC_EB>;
++			resets = <&vpu_clk AX630C_RST_VPU_VDEC>;
++			status = "disabled";
++		};
+ 	};
+ 
+ 	/*
+diff --git a/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts b/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts
+--- a/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts
++++ b/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts
+@@ -416,6 +416,11 @@
+ 	memory-region = <&encoder_pool>;
+ 	assigned-clocks = <&vpu_clk AX630C_CLK_VPU_GLB_SEL>;
+ 	assigned-clock-parents = <&common_clk AX630C_CPLL_312M>;
++};
++
++&vdec {
++	status = "okay";
++	memory-region = <&encoder_pool>;
+ };
+ 
+ /*

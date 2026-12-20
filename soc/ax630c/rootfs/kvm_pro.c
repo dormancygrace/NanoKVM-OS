@@ -125,6 +125,7 @@ static void stop_capture(void)
 {
 	int type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
 	struct v4l2_requestbuffers req = {
+		.flags = V4L2_MEMORY_FLAG_NON_COHERENT,
 		.type = V4L2_BUF_TYPE_VIDEO_CAPTURE, .memory = V4L2_MEMORY_MMAP,
 	};
 
@@ -151,6 +152,7 @@ static int start_capture(int width, int height)
 {
 	struct v4l2_format fmt = { .type = V4L2_BUF_TYPE_VIDEO_CAPTURE };
 	struct v4l2_requestbuffers req = {
+		.flags = V4L2_MEMORY_FLAG_NON_COHERENT,
 		.count = NBUF, .type = V4L2_BUF_TYPE_VIDEO_CAPTURE, .memory = V4L2_MEMORY_MMAP,
 	};
 	int type = V4L2_BUF_TYPE_VIDEO_CAPTURE;

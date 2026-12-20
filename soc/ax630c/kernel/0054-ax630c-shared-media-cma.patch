@@ -1,0 +1,645 @@
+Subject: [PATCH] arm64: axera: share reusable CMA between VIN, codecs and NPU
+
+diff --git a/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts b/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts
+index aae7e5b..5fb22a3 100644
+--- a/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts
++++ b/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts
+@@ -209,10 +209,11 @@
+ 		#size-cells = <2>;
+ 		ranges;
+ 
+-		npu_pool: npu-pool {
++		media_pool: media-cma {
+ 			compatible = "shared-dma-pool";
+ 			reusable;
+-			size = <0 0x04000000>;
++			linux,cma-default;
++			size = <0 0x10000000>;
+ 			alignment = <0 0x00400000>;
+ 		};
+ 
+@@ -321,20 +322,6 @@
+ 			reg = <0x0 0x480e8000 0x0 0x8000>;
+ 		};
+ 
+-		/* Above mem=824M. Both encoders import VIN buffers and share
+-		 * the pool for coded frames and reference pictures.
+-		 */
+-		encoder_pool: encoder-pool@73800000 {
+-			compatible = "shared-dma-pool";
+-			reg = <0x0 0x73800000 0x0 0x6000000>;
+-			no-map;
+-		};
+-
+-		capture_pool: capture-pool@79800000 {
+-			compatible = "shared-dma-pool";
+-			reg = <0x0 0x79800000 0x0 0x6800000>;
+-			no-map;
+-		};
+ 	};
+ 
+ 	/*
+@@ -398,12 +385,12 @@
+ 
+ &vin {
+ 	status = "okay";
+-	memory-region = <&capture_pool>;
++	memory-region = <&media_pool>;
+ };
+ 
+ &jenc {
+ 	status = "okay";
+-	memory-region = <&encoder_pool>;
++	memory-region = <&media_pool>;
+ 	assigned-clocks = <&vpu_clk AX630C_CLK_JENC_SRC_SEL>;
+ 	assigned-clock-parents = <&common_clk AX630C_CPLL_312M>;
+ };
+@@ -428,14 +415,14 @@
+  */
+ &venc {
+ 	status = "okay";
+-	memory-region = <&encoder_pool>;
++	memory-region = <&media_pool>;
+ 	assigned-clocks = <&vpu_clk AX630C_CLK_VPU_GLB_SEL>;
+ 	assigned-clock-parents = <&common_clk AX630C_CPLL_312M>;
+ };
+ 
+ &vdec {
+ 	status = "okay";
+-	memory-region = <&encoder_pool>;
++	memory-region = <&media_pool>;
+ };
+ 
+ /*
+diff --git a/arch/arm64/boot/dts/axera/ax630c.dtsi b/arch/arm64/boot/dts/axera/ax630c.dtsi
+index 353148f..0513ea6 100644
+--- a/arch/arm64/boot/dts/axera/ax630c.dtsi
++++ b/arch/arm64/boot/dts/axera/ax630c.dtsi
+@@ -254,7 +254,7 @@
+ 				     <GIC_SPI 43 IRQ_TYPE_EDGE_RISING>,
+ 				     <GIC_SPI 40 IRQ_TYPE_EDGE_RISING>;
+ 			interrupt-names = "normal0", "normal1", "error0", "error1", "top";
+-			memory-region = <&npu_pool>;
++			memory-region = <&media_pool>;
+ 		};
+ 
+ 		/*
+diff --git a/arch/arm64/mm/init.c b/arch/arm64/mm/init.c
+index fbf215e..7174545 100644
+--- a/arch/arm64/mm/init.c
++++ b/arch/arm64/mm/init.c
+@@ -176,6 +176,29 @@ int pfn_is_map_memory(unsigned long pfn)
+ }
+ EXPORT_SYMBOL(pfn_is_map_memory);
+ 
++/* The Pro slot loader passes the vendor media split to both slots.
++ * Only the new board DT replaces those private regions with reusable CMA.
++ */
++static bool __init ax630c_legacy_media_limit(const char *arg)
++{
++	unsigned long root;
++	int node;
++
++	if (strcmp(arg, "824M") || !initial_boot_params)
++		return false;
++	root = of_get_flat_dt_root();
++	if (!of_flat_dt_is_compatible(root, "sipeed,nanokvm-pro"))
++		return false;
++
++	node = of_get_flat_dt_subnode_by_name(root, "reserved-memory");
++	if (node < 0)
++		return false;
++	node = of_get_flat_dt_subnode_by_name(node, "media-cma");
++	return node >= 0 && of_flat_dt_is_compatible(node, "shared-dma-pool") &&
++	       of_get_flat_dt_prop(node, "reusable", NULL) &&
++	       of_get_flat_dt_prop(node, "linux,cma-default", NULL);
++}
++
+ static phys_addr_t memory_limit __ro_after_init = PHYS_ADDR_MAX;
+ 
+ /*
+@@ -186,6 +209,11 @@ static int __init early_mem(char *p)
+ 	if (!p)
+ 		return 1;
+ 
++	if (ax630c_legacy_media_limit(p)) {
++		pr_info("NanoKVM Pro using shared CMA instead of the legacy 824M limit\n");
++		return 0;
++	}
++
+ 	memory_limit = memparse(p, &p) & PAGE_MASK;
+ 	pr_notice("Memory limited to %lldMB\n", memory_limit >> 20);
+ 
+diff --git a/drivers/media/platform/axera/Kconfig b/drivers/media/platform/axera/Kconfig
+index 691f50a..af02bac 100644
+--- a/drivers/media/platform/axera/Kconfig
++++ b/drivers/media/platform/axera/Kconfig
+@@ -28,7 +28,7 @@ config VIDEO_AX630C_VIN
+ 	select VIDEO_V4L2_SUBDEV_API
+ 	select V4L2_FWNODE
+ 	select VIDEOBUF2_V4L2
+-	select VIDEOBUF2_MEMOPS
++	select VIDEOBUF2_DMA_CONTIG
+ 	select DMA_SHARED_BUFFER
+ 	select MFD_SYSCON
+ 	help
+diff --git a/drivers/media/platform/axera/open_vin_capture.c b/drivers/media/platform/axera/open_vin_capture.c
+index 58b032c..8919255 100644
+--- a/drivers/media/platform/axera/open_vin_capture.c
++++ b/drivers/media/platform/axera/open_vin_capture.c
+@@ -16,19 +16,11 @@
+  * register file; RMW is read-modify-write in the driver (no hardware RMW);
+  * enable / shadow-commit bits are set LAST (spec §4).
+  *
+- * Memory model: vb2 buffers come from a reserved-memory `shared-dma-pool`
+- * named by `memory-region`, attached with of_reserved_mem_device_init(). A
+- * small custom vb2 mem_ops allocates via dma_alloc_coherent() from that pool;
+- * the buffer's dma_addr is exactly the physical DDR address the WDMA needs
+- * ("writel(dma_addr >> 3, ...)", spec §3 -- THE GATE). There is no IOMMU on
+- * this SoC, so bus == phys. User space maps the buffers cacheable and
+- * read-only; VIDIOC_DQBUF invalidates a buffer's lines first (ovc_buf_finish).
++ * vb2-dma-contig supplies the WDMA address, cache maintenance and dma-buf
++ * export. The Pro client requests non-coherent buffers for cached reads.
+  *
+  * WHAT THE MAINLINE PORT CHANGED (#83):
+  *
+- *   - The carveout is a DT reserved-memory node, not the carveout_base /
+- *     carveout_size module parameters the 4.19 shell loader computed. The
+- *     loader's whole `compute_mem_map` has no mainline counterpart.
+  *   - The clock/reset window at 0x02500000 is a syscon phandle
+  *     ("axera,isp-syscon"), not an ioremap of a literal address. It is the
+  *     one window on this SoC with no clock or reset provider -- the vendor
+@@ -55,7 +47,6 @@
+ #include <linux/of_reserved_mem.h>
+ #include <linux/interrupt.h>
+ #include <linux/io.h>
+-#include <linux/iosys-map.h>
+ #include <linux/delay.h>
+ #include <linux/dma-mapping.h>
+ #include <linux/mfd/syscon.h>
+@@ -74,12 +65,7 @@
+ #include <media/v4l2-ioctl.h>
+ #include <media/v4l2-fh.h>
+ #include <media/videobuf2-v4l2.h>
+-#include <media/videobuf2-memops.h>
+-
+-#include <linux/dma-buf.h>
+-#include <linux/scatterlist.h>
+-#include <asm/barrier.h>
+-#include <asm/cputype.h>
++#include <media/videobuf2-dma-contig.h>
+ 
+ #include "ovc_golden_4k.h"
+ 
+@@ -292,9 +278,6 @@ MODULE_PARM_DESC(wdma_chn, "IFE-WDMA channel for the packed YUV422 plane");
+ #define OVC_MAX_WIDTH		4096
+ #define OVC_MIN_HEIGHT		64
+ #define OVC_MAX_HEIGHT		2400
+-/* min_queued_buffers + 1: what vb2 insists on before REQBUFS succeeds at all.
+- * Keep the two in step -- ovc_queue_setup uses this to decide whether the
+- * carveout can serve a geometry, and it is a floor, not a margin. */
+ #define OVC_MIN_BUFFERS		3
+ /* Default to the confirmed source geometry (live vendor capture = 3840x2160). */
+ #define OVC_DEF_WIDTH		3840
+@@ -352,7 +335,6 @@ struct ovc_dev {
+ 
+ 	struct v4l2_pix_format fmt;
+ 	/* Size of the reserved-memory pool, for the queue_setup buffer cap. */
+-	resource_size_t carveout_size;
+ };
+ 
+ static inline struct ovc_buffer *to_ovc_buffer(struct vb2_v4l2_buffer *vbuf)
+@@ -392,300 +374,14 @@ static inline void ovc_rmw(struct ovc_dev *ovc, u32 off, u32 keep, u32 set)
+ }
+ 
+ /* ------------------------------------------------------------------------ */
+-/* vb2 mem_ops: dma_alloc_coherent over the declared carveout               */
+-/*                                                                          */
+-/* Modeled on mainline vb2-dma-contig / vb2-vmalloc, reduced to MMAP-mode   */
+-/* coherent allocations.  dma_alloc_coherent() on a device with a declared  */
+-/* coherent region allocates from that region first (4.19                   */
+-/* dma_alloc_from_dev_coherent; DMA_MEMORY_EXCLUSIVE = no fallback), so     */
+-/* buf->dma_addr is a physical DDR address inside the carveout -- exactly   */
+-/* what the WDMA address register consumes (spec §3.1).                     */
+-/* ------------------------------------------------------------------------ */
+-
+-struct ovc_mem_buf {
+-	struct device *dev;
+-	void *vaddr;
+-	void *wb;		/* cacheable alias, for cache maintenance */
+-	dma_addr_t dma_addr;
+-	unsigned long size;
+-	refcount_t refcount;
+-	struct vb2_vmarea_handler handler;
+-};
+-
+-static void ovc_mem_put(void *buf_priv)
+-{
+-	struct ovc_mem_buf *buf = buf_priv;
+-
+-	if (refcount_dec_and_test(&buf->refcount)) {
+-		memunmap(buf->wb);
+-		dma_free_coherent(buf->dev, buf->size, buf->vaddr,
+-				  buf->dma_addr);
+-		kfree(buf);
+-	}
+-}
+-
+-static void *ovc_mem_alloc(struct vb2_buffer *vb, struct device *dev,
+-			   unsigned long size)
+-{
+-	struct ovc_mem_buf *buf;
+-
+-	if (WARN_ON(!dev))
+-		return ERR_PTR(-EINVAL);
+-
+-	buf = kzalloc(sizeof(*buf), GFP_KERNEL);
+-	if (!buf)
+-		return ERR_PTR(-ENOMEM);
+-
+-	buf->dev = dev;
+-	buf->size = size;
+-	buf->vaddr = dma_alloc_coherent(dev, size, &buf->dma_addr,
+-					GFP_KERNEL);
+-	if (!buf->vaddr) {
+-		dev_err(dev, "coherent alloc of %lu bytes failed (carveout full?)\n",
+-			size);
+-		kfree(buf);
+-		return ERR_PTR(-ENOMEM);
+-	}
+-	/* The carveout is outside the linear map: no struct pages. */
+-	buf->wb = memremap(buf->dma_addr, size, MEMREMAP_WB);
+-	if (!buf->wb) {
+-		dma_free_coherent(dev, size, buf->vaddr, buf->dma_addr);
+-		kfree(buf);
+-		return ERR_PTR(-ENOMEM);
+-	}
+-
+-	buf->handler.refcount = &buf->refcount;
+-	buf->handler.put = ovc_mem_put;
+-	buf->handler.arg = buf;
+-	refcount_set(&buf->refcount, 1);
+-
+-	return buf;
+-}
+-
+-static void *ovc_mem_vaddr(struct vb2_buffer *vb, void *buf_priv)
+-{
+-	struct ovc_mem_buf *buf = buf_priv;
+-
+-	return buf->vaddr;
+-}
+-
+-/* vb2-dma-contig convention: cookie points at the dma_addr_t */
+-static void *ovc_mem_cookie(struct vb2_buffer *vb, void *buf_priv)
+-{
+-	struct ovc_mem_buf *buf = buf_priv;
+-
+-	return &buf->dma_addr;
+-}
+-
+-static unsigned int ovc_mem_num_users(void *buf_priv)
+-{
+-	struct ovc_mem_buf *buf = buf_priv;
+-
+-	return refcount_read(&buf->refcount);
+-}
+-
+-/*
+- * Capture buffers are mapped cacheable for user space: the CPU reads a frame
+- * several times faster than through the uncached coherent mapping. The
+- * capture does not snoop the CPU caches, so ovc_buf_finish() invalidates the
+- * buffer's lines before VIDIOC_DQBUF hands it over; the mapping is read-only
+- * for user space, so no line is ever dirty.
+- */
+-static int ovc_mem_mmap(void *buf_priv, struct vm_area_struct *vma)
++static int ovc_mmap(struct file *file, struct vm_area_struct *vma)
+ {
+-	struct ovc_mem_buf *buf = buf_priv;
+-	unsigned long len = vma->vm_end - vma->vm_start;
+-	int ret;
+-
+-	if (!buf)
+-		return -EINVAL;
+ 	if (vma->vm_flags & VM_WRITE)
+ 		return -EPERM;
+-	if (len > PAGE_ALIGN(buf->size))
+-		return -EINVAL;
+ 	vm_flags_clear(vma, VM_MAYWRITE);
+-
+-	ret = remap_pfn_range(vma, vma->vm_start, PHYS_PFN(buf->dma_addr), len,
+-			      vma->vm_page_prot);
+-	if (ret) {
+-		pr_err(OVC_DRV_NAME ": mmap of capture buffer failed: %d\n", ret);
+-		return ret;
+-	}
+-
+-	vma->vm_private_data = &buf->handler;
+-	vma->vm_ops = &vb2_common_vm_ops;
+-	vma->vm_ops->open(vma);
+-
+-	return 0;
++	return vb2_fop_mmap(file, vma);
+ }
+ 
+-/* Invalidate a buffer's cache lines (by the kernel's cacheable alias). */
+-static void ovc_mem_inval(struct ovc_mem_buf *buf)
+-{
+-	unsigned long line = 4UL << ((read_cpuid_cachetype() >> 16) & 0xf);
+-	unsigned long p = (unsigned long)buf->wb & ~(line - 1);
+-	unsigned long end = (unsigned long)buf->wb + buf->size;
+-
+-	for (; p < end; p += line)
+-		asm volatile("dc civac, %0" : : "r" (p) : "memory");
+-	dsb(sy);
+-}
+-
+-/* The dma-buf mapping stays uncached: its importers get no invalidation. */
+-static int ovc_mem_mmap_coherent(void *buf_priv, struct vm_area_struct *vma)
+-{
+-	struct ovc_mem_buf *buf = buf_priv;
+-	int ret;
+-
+-	if (!buf)
+-		return -EINVAL;
+-
+-	/*
+-	 * dma_mmap_* use vm_pgoff as an in-buffer offset, but vb2 encodes
+-	 * the buffer selector there (4.19 vb2_mmap does not clear it; the
+-	 * mainline dma-contig mmap op clears it the same way).
+-	 */
+-	vma->vm_pgoff = 0;
+-
+-	/* Handled by dma_mmap_from_dev_coherent() for declared regions. */
+-	ret = dma_mmap_coherent(buf->dev, vma, buf->vaddr, buf->dma_addr,
+-				buf->size);
+-	if (ret) {
+-		pr_err(OVC_DRV_NAME ": mmap of coherent buffer failed: %d\n",
+-		       ret);
+-		return ret;
+-	}
+-
+-	vm_flags_set(vma, VM_DONTEXPAND | VM_DONTDUMP);
+-	vma->vm_private_data = &buf->handler;
+-	vma->vm_ops = &vb2_common_vm_ops;
+-	vma->vm_ops->open(vma);
+-
+-	return 0;
+-}
+-
+-/*
+- * dma-buf export (VIDIOC_EXPBUF): the zero-copy hand-off to the open venc
+- * (#60 M3). The buffer is physically contiguous and coherent, but the
+- * carveout lies outside the kernel linear map (no struct pages), so the
+- * generic dma_get_sgtable() exporter does not apply. This self-owned
+- * exporter hands importers a one-entry sg_table that already carries the
+- * bus address -- there is no IOMMU on this SoC and the memory is coherent,
+- * so no dma_map_sg() is done on either side. The importer (our open VCMD
+- * driver, HANTRO_IOCH_IMPORT_DMABUF) only reads sg_dma_address(); it never
+- * touches sg_page(). Modeled on the 4.19 vb2-dma-contig exporter.
+- */
+-struct ovc_dmabuf_attachment {
+-	struct sg_table sgt;
+-};
+-
+-static int ovc_dmabuf_attach(struct dma_buf *dbuf,
+-			     struct dma_buf_attachment *att)
+-{
+-	struct ovc_mem_buf *buf = dbuf->priv;
+-	struct ovc_dmabuf_attachment *a;
+-	int ret;
+-
+-	a = kzalloc(sizeof(*a), GFP_KERNEL);
+-	if (!a)
+-		return -ENOMEM;
+-	ret = sg_alloc_table(&a->sgt, 1, GFP_KERNEL);
+-	if (ret) {
+-		kfree(a);
+-		return ret;
+-	}
+-	a->sgt.sgl->offset = 0;
+-	a->sgt.sgl->length = buf->size;
+-	sg_dma_address(a->sgt.sgl) = buf->dma_addr;
+-	sg_dma_len(a->sgt.sgl) = buf->size;
+-	att->priv = a;
+-	return 0;
+-}
+-
+-static void ovc_dmabuf_detach(struct dma_buf *dbuf,
+-			      struct dma_buf_attachment *att)
+-{
+-	struct ovc_dmabuf_attachment *a = att->priv;
+-
+-	if (!a)
+-		return;
+-	sg_free_table(&a->sgt);
+-	kfree(a);
+-	att->priv = NULL;
+-}
+-
+-static struct sg_table *ovc_dmabuf_map(struct dma_buf_attachment *att,
+-				       enum dma_data_direction dir)
+-{
+-	struct ovc_dmabuf_attachment *a = att->priv;
+-
+-	return &a->sgt;
+-}
+-
+-static void ovc_dmabuf_unmap(struct dma_buf_attachment *att,
+-			     struct sg_table *sgt, enum dma_data_direction dir)
+-{
+-}
+-
+-static void ovc_dmabuf_release(struct dma_buf *dbuf)
+-{
+-	ovc_mem_put(dbuf->priv);
+-}
+-
+-static int ovc_dmabuf_mmap(struct dma_buf *dbuf, struct vm_area_struct *vma)
+-{
+-	return ovc_mem_mmap_coherent(dbuf->priv, vma);
+-}
+-
+-static int ovc_dmabuf_vmap(struct dma_buf *dbuf, struct iosys_map *map)
+-{
+-	struct ovc_mem_buf *buf = dbuf->priv;
+-
+-	iosys_map_set_vaddr(map, buf->vaddr);
+-	return 0;
+-}
+-
+-static const struct dma_buf_ops ovc_dmabuf_ops = {
+-	.attach		= ovc_dmabuf_attach,
+-	.detach		= ovc_dmabuf_detach,
+-	.map_dma_buf	= ovc_dmabuf_map,
+-	.unmap_dma_buf	= ovc_dmabuf_unmap,
+-	.release	= ovc_dmabuf_release,
+-	.mmap		= ovc_dmabuf_mmap,
+-	.vmap		= ovc_dmabuf_vmap,
+-};
+-
+-static struct dma_buf *ovc_mem_get_dmabuf(struct vb2_buffer *vb,
+-					  void *buf_priv, unsigned long flags)
+-{
+-	struct ovc_mem_buf *buf = buf_priv;
+-	struct dma_buf *dbuf;
+-	DEFINE_DMA_BUF_EXPORT_INFO(exp_info);
+-
+-	exp_info.ops = &ovc_dmabuf_ops;
+-	exp_info.size = buf->size;
+-	exp_info.flags = flags;
+-	exp_info.priv = buf;
+-
+-	dbuf = dma_buf_export(&exp_info);
+-	if (IS_ERR(dbuf))
+-		return NULL;
+-
+-	/* the dma-buf holds its own reference; dropped in ovc_dmabuf_release */
+-	refcount_inc(&buf->refcount);
+-	return dbuf;
+-}
+-
+-static const struct vb2_mem_ops ovc_mem_ops = {
+-	.alloc		= ovc_mem_alloc,
+-	.put		= ovc_mem_put,
+-	.vaddr		= ovc_mem_vaddr,
+-	.cookie		= ovc_mem_cookie,
+-	.num_users	= ovc_mem_num_users,
+-	.mmap		= ovc_mem_mmap,
+-	.get_dmabuf	= ovc_mem_get_dmabuf,
+-};
+-
+ static dma_addr_t ovc_buf_dma_addr(struct vb2_buffer *vb)
+ {
+ 	dma_addr_t *addr = vb2_plane_cookie(vb, 0);
+@@ -1117,44 +813,6 @@ static int ovc_queue_setup(struct vb2_queue *vq, unsigned int *nbuffers,
+ 	if (*nplanes)
+ 		return sizes[0] < allocation ? -EINVAL : 0;
+ 
+-	/*
+-	 * Never promise more buffers than the carveout holds -- otherwise vb2
+-	 * tries the allocation and dma_alloc_coherent logs a failure for every
+-	 * start. This, not OVC_MAX_WIDTH/HEIGHT, is what actually bounds the
+-	 * envelope.
+-	 *
+-	 * THE COST OF A BUFFER IS NOT ITS PAGE-ALIGNED SIZE (#98). A declared
+-	 * coherent region is a bitmap allocator, and dma_alloc_from_dev_coherent
+-	 * calls bitmap_find_free_region() with get_order(size) -- so every
+-	 * buffer costs a POWER-OF-TWO number of pages, aligned to itself. A
+-	 * 4096x2160 YUYV frame is 16.88 MiB and costs 32 MiB; 3840x2160 is
+-	 * 15.82 MiB and costs 16. Computing the cap from PAGE_ALIGN() instead
+-	 * promised three buffers the pool could not hold and failed inside vb2
+-	 * with nothing pointing at the reason -- measured on hardware, which is
+-	 * also where the 16 MiB step showed up: 3840x2160 allocates three
+-	 * buffers out of 56 MiB and 3840x2400 cannot allocate ONE.
+-	 *
+-	 * "Cannot allocate one" is literal: vb2 refuses the whole REQBUFS
+-	 * unless it gets min_queued_buffers + 1 = 3, so three is the floor for
+-	 * any geometry at all, not a comfort margin.
+-	 */
+-	if (ovc->carveout_size) {
+-		unsigned long cost = PAGE_SIZE << get_order(allocation);
+-		unsigned int max = div_u64(ovc->carveout_size, cost);
+-
+-		if (max < OVC_MIN_BUFFERS) {
+-			dev_err(ovc->dev,
+-				"%ux%u: %u B/frame costs %lu MiB of the %llu MiB pool (order-rounded), so at most %u buffers -- vb2 needs %u\n",
+-				ovc->fmt.width, ovc->fmt.height,
+-				allocation, cost >> 20,
+-				(u64)ovc->carveout_size >> 20, max,
+-				OVC_MIN_BUFFERS);
+-			return -ENOMEM;
+-		}
+-		if (*nbuffers > max)
+-			*nbuffers = max;
+-	}
+-
+ 	*nplanes = 1;
+ 	sizes[0] = allocation;
+ 	return 0;
+@@ -1176,12 +834,6 @@ static int ovc_buf_prepare(struct vb2_buffer *vb)
+ 	return 0;
+ }
+ 
+-/* Called in VIDIOC_DQBUF, in the caller's context, before user space reads. */
+-static void ovc_buf_finish(struct vb2_buffer *vb)
+-{
+-	ovc_mem_inval(vb->planes[0].mem_priv);
+-}
+-
+ static void ovc_buf_queue(struct vb2_buffer *vb)
+ {
+ 	struct ovc_dev *ovc = vb2_get_drv_priv(vb->vb2_queue);
+@@ -1308,7 +960,6 @@ static const struct vb2_ops ovc_vb2_ops = {
+ 	.queue_setup		= ovc_queue_setup,
+ 	.buf_prepare		= ovc_buf_prepare,
+ 	.buf_queue		= ovc_buf_queue,
+-	.buf_finish		= ovc_buf_finish,
+ 	.start_streaming	= ovc_start_streaming,
+ 	.stop_streaming		= ovc_stop_streaming,
+ };
+@@ -1478,7 +1129,7 @@ static const struct v4l2_file_operations ovc_fops = {
+ 	.release	= vb2_fop_release,
+ 	.unlocked_ioctl	= video_ioctl2,
+ 	.read		= vb2_fop_read,
+-	.mmap		= vb2_fop_mmap,
++	.mmap		= ovc_mmap,
+ 	.poll		= vb2_fop_poll,
+ };
+ 
+@@ -1599,7 +1250,6 @@ static int ovc_probe(struct platform_device *pdev)
+ {
+ 	struct device *dev = &pdev->dev;
+ 	struct ovc_dev *ovc;
+-	struct device_node *rmem_np;
+ 	struct resource *res;
+ 	struct vb2_queue *q;
+ 	unsigned int i;
+@@ -1640,28 +1290,10 @@ static int ovc_probe(struct platform_device *pdev)
+ 	if (ret)
+ 		return ret;
+ 
+-	/*
+-	 * Capture-buffer carveout: a `shared-dma-pool` reserved-memory node
+-	 * named by `memory-region`. dma_alloc_coherent() then comes out of it
+-	 * with no fallback to the page allocator, so a full pool fails loudly
+-	 * instead of handing out memory the WDMA cannot reach. On 4.19 this
+-	 * was dma_declare_coherent_memory() over numbers a shell loader
+-	 * computed from the board id.
+-	 */
+ 	ret = of_reserved_mem_device_init(dev);
+ 	if (ret)
+ 		return dev_err_probe(dev, ret, "capture memory-region\n");
+ 
+-	rmem_np = of_parse_phandle(dev->of_node, "memory-region", 0);
+-	if (rmem_np) {
+-		struct reserved_mem *rmem = of_reserved_mem_lookup(rmem_np);
+-
+-		if (rmem)
+-			ovc->carveout_size = rmem->size;
+-		of_node_put(rmem_np);
+-	}
+-	dev_info(dev, "capture carveout %pa bytes\n", &ovc->carveout_size);
+-
+ 	/*
+ 	 * The VI/ISP domain gates, before the first register access. Nothing
+ 	 * on mainline enables them for us.
+@@ -1720,9 +1352,9 @@ static int ovc_probe(struct platform_device *pdev)
+ 	q->drv_priv = ovc;
+ 	q->buf_struct_size = sizeof(struct ovc_buffer);
+ 	q->ops = &ovc_vb2_ops;
+-	q->mem_ops = &ovc_mem_ops;
++	q->mem_ops = &vb2_dma_contig_memops;
++	q->allow_cache_hints = 1;
+ 	q->timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC;
+-	/* OVC_MIN_BUFFERS is this + 1; ovc_queue_setup depends on the pair. */
+ 	q->min_queued_buffers = OVC_MIN_BUFFERS - 1;
+ 	q->dev = dev;
+ 	q->lock = &ovc->lock;
+@@ -1836,6 +1468,5 @@ static struct platform_driver ovc_driver = {
+ module_platform_driver(ovc_driver);
+ 
+ MODULE_LICENSE("GPL v2");
+-MODULE_IMPORT_NS("DMA_BUF");	/* VIDIOC_EXPBUF: the zero-copy hand-off to the encoder */
+ MODULE_AUTHOR("open-nanokvm-pro contributors");
+ MODULE_DESCRIPTION("Open V4L2 VIN/IFE capture node for AX630C (ax_proton bypass replacement, #59/#83)");

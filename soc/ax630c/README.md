@@ -550,7 +550,12 @@ a rollback on failure. The server can run without the USB gadget.
   `height`, `fps`, `hdmi_rx_status`), and `open_vin_csi2` with
   `open_vin_capture` give the CSI-2 stream as `/dev/video0` (YUYV 4:2:2;
   2560x1440 runs at 60 frames per second). Writing `/proc/lt6911_info/edid`
-  or `version` reprograms the bridge's flash. The service leaves both alone.
+  or `version` reprograms the bridge's flash. Boot preserves the installed EDID.
+  Select a monitor profile in Video settings to change it. The server pauses
+  capture and runs `nanokvm_update_edid`, which skips identical profiles and
+  checks the result via `edid_snapshot`. The HDMI link drops briefly during
+  a write. The source may need an explicit mode change after reconnecting.
+  The shared 2160p profile advertised 3840×2160 at 29.98 Hz on Pro Desk.
   It loads `hantro-vpu` after VIN to register JENC and VENC.
 - `nkos-server` runs the server under `supervise-daemon`, which restarts it
   when it exits. Before that it writes the video settings that are missing

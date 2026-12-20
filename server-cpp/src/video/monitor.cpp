@@ -173,8 +173,8 @@ bool programmed(const std::string &path, std::uint16_t height)
 	if (!want) return false;
 	auto recorded = read(hash_file);
 	if (!recorded) {
-		// A Cube or Lite without a recorded write has an unknown EDID: its rate is not inferred.
-		if (hardware().checked_once()) return false;
+		// A Cube, Lite or Pro without a recorded write has an unknown EDID: its rate is not inferred.
+		if (hardware().checked_once() || booted_video_pool().ax630c) return false;
 		auto legacy = profile_sha256(edid::profile_path(hardware(), edid_dir, height), id);
 		return legacy && *legacy == *want;
 	}
@@ -801,8 +801,17 @@ void finish_start(bool hdmi_disabled, int fps)
 
 } // namespace
 
-std::string board() { return identity_value("/etc/kvm/hw", {"alpha", "beta", "pcie"}); }
-std::string receiver_chip() { return identity_value("/etc/kvm/hdmi_version", {"c", "ux", "d", "ue"}); }
+std::string board()
+{
+	if (booted_video_pool().ax630c) return "pro";
+	return identity_value("/etc/kvm/hw", {"alpha", "beta", "pcie"});
+}
+std::string receiver_chip()
+{
+	if (booted_video_pool().ax630c)
+		return identity_value("/proc/lt6911_info/chip_id", {"lt6911uxc"}) == "lt6911uxc" ? "ux" : "";
+	return identity_value("/etc/kvm/hdmi_version", {"c", "ux", "d", "ue"});
+}
 
 std::string receiver_model()
 {
@@ -815,7 +824,7 @@ bool high_refresh_supported() { return hardware().high_refresh(); }
 bool requires_power_cycle() { return hardware().power_cycle(); }
 bool refresh_kept() { return hardware().checked_once(); }
 bool power_cycle_pending() { return exists(power_cycle_file) && hardware().checked_once(); }
-bool refresh_follows_stream() { return hardware().follows_refresh(); }
+bool refresh_follows_stream() { return hardware().follows_refresh() && (!booted_video_pool().ax630c || exists(hash_file)); }
 
 std::pair<std::uint16_t, std::uint16_t> size(std::uint16_t id) { return edid::size(id); }
 
@@ -908,7 +917,7 @@ int refresh_hz()
 	return 0;
 }
 
-bool stock_profile() { return hardware().checked_once() && !exists(hash_file); }
+bool stock_profile() { return (hardware().checked_once() || booted_video_pool().ax630c) && !exists(hash_file); }
 
 std::string identity_json()
 {
@@ -970,6 +979,9 @@ std::string clear_power_cycle_pending()
 
 void start(bool hdmi_disabled, std::function<void()> restart)
 {
+	// Pro keeps the receiver EDID until an explicit selection. The startup
+	// migrations and video pool adjustments below are for SG2002 images.
+	if (booted_video_pool().ax630c) return;
 	int fps = screen().fps;
 	vision::run_paused([hdmi_disabled, fps, restart = std::move(restart)] {
 		std::string error;

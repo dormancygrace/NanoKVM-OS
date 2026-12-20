@@ -17,12 +17,13 @@ namespace nkos::video::edid {
 inline constexpr std::uint16_t portrait_hd = 1280, portrait_default = 1920, portrait_max = 2560;
 inline constexpr std::uint16_t retired_portrait = 2304;
 
-// The board (/etc/kvm/hw: alpha, beta, pcie) and the HDMI receiver (/etc/kvm/hdmi_version: c, ux, d, ue).
+// Board and receiver from the SG2002 board probe or the Pro device tree and LT6911 driver.
 struct Hardware {
 	std::string board, chip;
 	// EDID programming.
 	bool profile_supported() const
 	{
+		if (board == "pro") return chip == "ux";
 		if (board == "pcie") return chip == "ux" || chip == "d";
 		if (board == "alpha" || board == "beta") return chip == "c" || chip == "ux" || chip == "d";
 		return false;

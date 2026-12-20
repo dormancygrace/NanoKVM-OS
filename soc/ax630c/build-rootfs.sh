@@ -35,7 +35,7 @@ if [ "${NKOS_ROOTFS_USERNS:-0}" != 1 ]; then
     tarball=$out/dl/${url##*/}
     [ -f "$tarball" ] || curl -fL --retry 3 -o "$tarball" "$url"
     echo "$sha  $tarball" | sha256sum -c --quiet
-    for tool in nkos-boot-ok nkos-shutdown; do
+    for tool in nkos-boot-ok nkos-shutdown nanokvm_update_edid; do
         clang "${userspace_target[@]}" --sysroot="$sysroot" -static -O2 -Wall -Wextra -Werror \
             -fuse-ld=lld -rtlib=compiler-rt --unwindlib=none -resource-dir="$sysroot/usr/lib/llvm23/lib/clang/23" \
             -o "$out/$tool" "$here/rootfs/$tool.c"
@@ -144,7 +144,8 @@ install -D -m 0755 "$repo/firmware/alpine/compat/nanokvm-import-ssh-config" "$r/
 install -D -m 0755 "$repo/firmware/alpine/compat/S49chronyd" "$r/usr/libexec/nanokvm/legacy/S49chronyd"
 ln -s /usr/libexec/nanokvm/legacy/S49chronyd "$r/etc/init.d/S49chronyd"
 chmod 0755 "$r"/etc/init.d/nkos-*
-install -m 0755 "$out/nkos-boot-ok" "$out/nkos-shutdown" "$r/usr/sbin/"
+install -m 0755 "$out/nkos-boot-ok" "$out/nkos-shutdown" "$out/nanokvm_update_edid" "$r/usr/sbin/"
+bash "$repo/platform/build-edid.sh" python3 "$r/usr/share/nanokvm/edid"
 mkdir -p "$r/media/stock"
 # The kernel's modules (the HDMI capture drivers, which nkos-video loads, and
 # the rest of the modular options), the Wi-Fi driver and its firmware.

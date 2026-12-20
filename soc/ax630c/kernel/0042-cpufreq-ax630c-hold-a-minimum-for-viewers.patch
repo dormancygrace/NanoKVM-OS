@@ -1,0 +1,89 @@
+diff --git a/drivers/cpufreq/Makefile b/drivers/cpufreq/Makefile
+--- a/drivers/cpufreq/Makefile
++++ b/drivers/cpufreq/Makefile
+@@ -1,6 +1,10 @@
+ # SPDX-License-Identifier: GPL-2.0
+ # CPUfreq core
+ obj-$(CONFIG_CPU_FREQ)			+= cpufreq.o freq_table.o
++
++ifdef CONFIG_CPU_FREQ
++obj-$(CONFIG_ARCH_AXERA)		+= ax630c-viewer.o
++endif
+ 
+ # CPUfreq stats
+ obj-$(CONFIG_CPU_FREQ_STAT)             += cpufreq_stats.o
+diff --git a/drivers/cpufreq/ax630c-viewer.c b/drivers/cpufreq/ax630c-viewer.c
+new file mode 100644
+--- /dev/null
++++ b/drivers/cpufreq/ax630c-viewer.c
+@@ -0,0 +1,70 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/* NanoKVM Pro: keep the shared A53 policy responsive while a viewer is connected. */
++#include <linux/cpufreq.h>
++#include <linux/fs.h>
++#include <linux/init.h>
++#include <linux/miscdevice.h>
++#include <linux/of.h>
++#include <linux/pm_qos.h>
++#include <linux/slab.h>
++
++struct viewer_request {
++	struct cpufreq_policy *policy;
++	struct freq_qos_request min;
++};
++
++static int viewer_open(struct inode *inode, struct file *file)
++{
++	struct viewer_request *req;
++	int ret;
++
++	req = kzalloc_obj(*req);
++	if (!req)
++		return -ENOMEM;
++	req->policy = cpufreq_cpu_get(cpumask_first(cpu_online_mask));
++	if (!req->policy) {
++		kfree(req);
++		return -ENODEV;
++	}
++
++	/* Both CPUs share one clock. Retain any administrator or thermal cap. */
++	ret = freq_qos_add_request(&req->policy->constraints, &req->min,
++				   FREQ_QOS_MIN, req->policy->cpuinfo.max_freq);
++	if (ret < 0) {
++		cpufreq_cpu_put(req->policy);
++		kfree(req);
++		return ret;
++	}
++	file->private_data = req;
++	return nonseekable_open(inode, file);
++}
++
++static int viewer_release(struct inode *inode, struct file *file)
++{
++	struct viewer_request *req = file->private_data;
++
++	freq_qos_remove_request(&req->min);
++	cpufreq_cpu_put(req->policy);
++	kfree(req);
++	return 0;
++}
++
++static const struct file_operations viewer_fops = {
++	.open = viewer_open,
++	.release = viewer_release,
++};
++
++static struct miscdevice viewer_dev = {
++	.minor = MISC_DYNAMIC_MINOR,
++	.name = "ax-viewer",
++	.fops = &viewer_fops,
++	.mode = 0400,
++};
++
++static int __init ax630c_viewer_init(void)
++{
++	if (!of_machine_is_compatible("sipeed,nanokvm-pro"))
++		return 0;
++	return misc_register(&viewer_dev);
++}
++device_initcall(ax630c_viewer_init);

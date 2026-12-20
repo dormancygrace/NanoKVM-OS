@@ -6,7 +6,8 @@ mainline U-Boot that replaces the stock one, and the tools to boot both from
 the stock loader chain. The HDMI receiver and
 capture are part of it; the encoder is not yet. The kernel
 carries a bring-up initramfs, which can switch to an Alpine root file system
-image kept on the stock root partition.
+image kept on the stock root partition. The boot chain below U-Boot builds
+from Sipeed's SDK, and a full eMMC image replaces the stock system.
 
 | Path | Contents |
 |---|---|
@@ -14,11 +15,15 @@ image kept on the stock root partition.
 | `bringup/` | The bring-up `/init`, its DHCP script and `initramfs.sh`, which stages the initramfs |
 | `rootfs/` | The services and settings of the root file system image, and `nkos-boot-ok.c` |
 | `uboot/` | Patches for U-Boot v2026.10, the board's defconfig among them |
-| `tools/axpack.py` | Packs a file into a GZIPD payload and signs it into an Axera boot image |
+| `boot/` | Patches for the boot stages (TF-A) |
+| `sources.lock` | The Arm GNU toolchain and the pinned paths of Sipeed's AX620E SDK |
+| `tools/axpack.py` | Packs a file into a GZIPD payload, signs it into an Axera boot image, and signs the first-stage loader |
 | `build-kernel.sh` | Builds the kernel, the dtb and both boot images |
 | `build-uboot.sh` | Builds U-Boot and its `uboot` partition image |
 | `build-rootfs.sh` | Builds the root file system image |
 | `build-server.sh` | Builds NanoKVM-Server, its helpers and the web UI for aarch64 |
+| `build-boot.sh` | Builds the first-stage loader, its DDR-init partition and TF-A |
+| `build-image.sh` | Assembles the full eMMC image |
 
 ## Kernel
 
@@ -124,7 +129,8 @@ are needed. The hardware adds three rules, found on a Pro:
 `axpack.py` therefore packs the whole kernel into one block (7.4 MB for a
 13.7 MiB Image) and ends it with the end-of-stream token. The stock U-Boot
 ignores the GZIPD status and boots whatever comes out; the SPL checks it when
-it loads TF-A, U-Boot and OP-TEE and treats an error as a failed slot. Check
+it loads TF-A, U-Boot and OP-TEE and treats an error
+as a failed slot. Check
 a new payload on the device first: decompress it with the GZIPD block and
 compare the output and the status (see U-Boot below).
 
@@ -423,8 +429,12 @@ slot the SPL chose, the stock 4.19 kernel as well as the mainline one.
   payload CRC-32 and each block's input and output CRCs.
 - `0025` adds the TRNG of the EIP-130 engine as a U-Boot RNG device: U-Boot
   passes a `kaslr-seed` and a 32-byte `rng-seed` to Linux, which starts with
-  KASLR and a seeded CRNG. The engine firmware is loaded by an earlier boot
-  stage; the driver only uses mailbox 2 and unlinks it before Linux starts.
+  KASLR and a seeded CRNG when the engine runs firmware; the driver only
+  uses mailbox 2 and unlinks it before Linux starts. In the stock chain a
+  stage after the first-stage loader loads that firmware (the boot ROM and
+  the loader do not: with the stock loader and BL31 without OP-TEE the
+  engine has none). Without accepted firmware the device fails to probe,
+  and U-Boot boots without the seeds.
 - `0026` is the boot flow. `board_late_init()` reads the slot from
   TOP_CHIPMODE_GLB_BACKUP0 (bit 3 set: B) into `bootsystem`, and the reset
   reason from COMM_ABORT_STATUS into `boot_reason`, clearing it and enabling
@@ -439,6 +449,11 @@ slot the SPL chose, the stock 4.19 kernel as well as the mainline one.
   checks each block's input and output CRCs. The hardware path skips the
   whole-payload CRC field and fails on any status error or a timeout.
   The software decoder is left out of this build.
+- `0028` frees OP-TEE's memory when no trusted OS runs. The kernel's device
+  tree reserves 32 MiB at 0x44200000 for OP-TEE, which the stock chain runs.
+  U-Boot asks BL31 for the trusted OS UID; a BL31 without a secure payload
+  dispatcher answers `SMC_UNK`, and U-Boot then removes the reservation from
+  the device tree it passes to Linux. Any other answer keeps it.
 
 Repack older development images that lack the end token before switching
 to this U-Boot. GZIPD reports a size error for them even when the decoded
@@ -471,12 +486,94 @@ cache lines while the block writes it. Stale lines overwrite parts of a
 correct output, mostly at its start; `axgzip` cleans and invalidates the
 range by address, and without that the output CRC is wrong.
 
+## Full eMMC image
+
+`build-image.sh` writes the whole eMMC in the stock layout: the stages
+below U-Boot from `build-boot.sh`, this U-Boot, the kernel and the dtb, the
+same images in both slots, and a root partition that carries the root file
+system image. The `env`, `logo` and `boot` partitions stay empty: nothing in
+this chain reads them. It is meant for the methods that write the whole
+eMMC. In Sipeed's USB disk mode (hold the User button while powering on) the
+stock U-Boot shows the eMMC to the computer as a disk, and Etcher, Rufus or
+`dd` writes `nanokvm-pro-emmc.img.xz` to it. That mode belongs to the stock
+U-Boot, so it is gone once the image is written. The way back is the boot
+ROM's download mode (hold User for about 10 s while powering on) with
+Sipeed's AXDL tool and their `.axp` image.
+
+I build the early stages with the NanoKVM LLVM SDK. The AArch64 target
+uses the SDK tools directly. The C906 backend applies to the SG2002.
+
+- The ROM loads the Sipeed AX620E SPL with DDR initialization. The SPL
+  loads TF-A, OP-TEE and U-Boot from the selected slot. The DDR-init
+  partition contains an empty signed header. The SPL image retains the
+  stock EIP-130 firmware member in each copy. The SDK stack section needs
+  writable allocation flags for LLD. I check the linked entry point, BSS
+  and 4 KiB stack before signing.
+- TF-A BL31 runs the AX630C port in `boot/tf-a` with the OP-TEE dispatcher.
+  BL31 takes both entry points from the SPL, initializes the GIC and power
+  controller, programs the DDR firewalls and enters BL32 before U-Boot.
+  The second A53 uses the mailbox for PSCI `CPU_ON` and `CPU_OFF`.
+- OP-TEE OS starts at 0x44200000 with 30 MiB of private DDR and 2 MiB of
+  shared memory. The AX630C port in `boot/optee` starts the public EIP-130
+  through mailbox 1 and checks acceptance before mailbox 2 is used by
+  U-Boot and Linux. The firmware comes from the pinned SDK at build time.
+  On some warm boots the engine reports `0x80000400` as its initial
+  CRC check finishes, before OP-TEE writes the firmware header. For that
+  exact initial status OP-TEE pulses the five public engine reset lines
+  once and waits for the CRC check again. Firmware validation still runs
+  as usual. A failed second check or a rejected image ends initialization.
+  This payload has no user TA loader or REE file storage. Linux uses the
+  engine directly and does not need CONFIG_TEE for this boot path.
+
+I tested BL31 and OP-TEE in slot B under the stock SPL with U-Boot
+2026.10 and Linux 7.3.9. Two boots enabled Linux KASLR and initialized
+the CRNG at kernel entry. I read 4096 bytes from `/dev/hwrng` with
+`axera-eip130` selected on each boot and after taking CPU1 offline and
+online. In a separate series of 12 warm boots with the reset fix, I saw
+the initial CRC error four times. All four recovered within the same boot.
+All 12 boots enabled KASLR and returned 4096 bytes from the EIP-130 hwrng.
+These checks cover BL31 and BL32 with the existing system.
+The full image and the SPL built here still need a hardware boot test.
+
+I check the SDK version against `build/version.mak`. The daily upstream
+watch compares that version, stable TF-A and OP-TEE tags and the LLVM
+SDK release used by nanokvm-llvm. Sipeed can change the SPL without
+changing the SDK version. The build still checks each pinned Git object.
+
+TF-A, OP-TEE and U-Boot are GZIPD payloads in Axera images. The SDK's
+development key signs every image; the boot ROM checks no key on the Pro.
+
+The root partition is a carrier: an ext4 file system with
+`/nkos/rootfs.img`, the empty `/nkos/carrier` and `/nkos/boot-once`, and
+`/data`. With `/nkos/carrier` the bring-up `/init` boots the image on every
+boot, armed or not, because there is no stock system to return to. It also
+keeps the image's own login. The initial root password is `root`.
+`nkos-state` persists `/etc/shadow` and `nkos-ssh-state` binds the persistent
+SSH directory over `/root/.ssh`. eth0 gets a locally administered address derived from the
+chip UID, which the first-stage loader leaves in on-chip RAM. The factory
+address lives on the stock root partition, which the image replaces, so the
+DHCP lease is not the stock system's. On the first boot `nkos-data` grows
+the file system to the end of the eMMC. An update writes a new image to
+`/media/stock/nkos`, as on the stock partition.
+
 ## Build
 
+Use the SDK from `soc/sg2002/llvm/release` fetched by the NanoKVM compiler
+bootstrap. Set `LLVM_ROOT` to its extracted directory.
+
 ```
-soc/ax630c/build-kernel.sh -o OUT -s SYSROOT -k private.pem
-soc/ax630c/build-uboot.sh -o OUT -k private.pem
+export PATH="$LLVM_ROOT/bin:$PATH"
+soc/ax630c/build-boot.sh -o BOOT
+soc/ax630c/build-kernel.sh -o OUT -s SYSROOT -k BOOT/sdk/tools/imgsign/private.pem
+soc/ax630c/build-uboot.sh -o OUT -k BOOT/sdk/tools/imgsign/private.pem
+soc/ax630c/build-image.sh -o OUT -b BOOT -u UBOOT -k KERNEL -r ROOTFS
 ```
+
+`build-boot.sh` fetches its inputs into `BOOT/downloads` and checks each
+path of the SDK by its Git object id; the SDK's key is then at
+`BOOT/sdk/tools/imgsign/private.pem`. `build-image.sh` takes the outputs of
+the other scripts (`build-kernel.sh` and `build-uboot.sh` with the key) and
+writes `nanokvm-pro-emmc.img.xz`.
 
 `build-uboot.sh` takes its own OUT under the same rules as the kernel's and
 writes `u-boot.bin`, `uboot.gz` and, with the key, `uboot.img`.

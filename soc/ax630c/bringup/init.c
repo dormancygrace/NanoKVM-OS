@@ -129,11 +129,25 @@
  * mounted in the new system at NKOS_STOCK.
  */
 #define NKOS_ONCE		PROBE_MNT "/nkos/boot-once"
+/*
+ * A partition the full eMMC image made: it carries the NanoKVM OS image and
+ * no stock system, so the image boots whether or not a boot is armed, keeps
+ * its own login, and eth0 gets an address derived from the chip's UID.
+ */
+#define NKOS_CARRIER		PROBE_MNT "/nkos/carrier"
 #define NKOS_IMAGE		PROBE_MNT "/nkos/rootfs.img"
 #define NKOS_NEWROOT		"/newroot"
 #define NKOS_STOCK		"/media/stock"
 /* The system's watchdog daemon must take the watchdog over within this. */
 #define NKOS_WDT_SECONDS	60
+
+/*
+ * The first-stage loader copies the chip's UID out of the eFuse into on-chip
+ * RAM (its misc_info at 0x740: uid_l at +0x48, uid_h at +0x4c), where it
+ * stays for the running system.
+ */
+#define IRAM_PAGE		0x00000000u
+#define IRAM_UID_OFF		0x788
 
 /*
  * GPIO0, one 32-bit word per line at base + (n + 1) * 4. GPIO0_A23 is the
@@ -1514,6 +1528,41 @@ static int nkos_move_mounts(void)
 }
 
 /*
+ * NanoKVM OS: eth0's address on a carrier partition, where no stock system
+ * holds one: a locally administered unicast address from an FNV-1a hash of
+ * the chip's UID, so it is the same on every boot of the board. Leaves
+ * harvest_mac empty (the driver's random address) if the UID is not there.
+ */
+static void nkos_uid_mac(int memfd)
+{
+	volatile uint8_t *iram = map_phys(memfd, IRAM_PAGE, 0x1000);
+	uint32_t uid[2];
+	uint64_t h = 0xcbf29ce484222325ull;
+	int i;
+
+	if (!iram) {
+		kmsg("openkvm: nkos: cannot map the on-chip RAM; random MAC\n");
+		return;
+	}
+	uid[0] = rd32(iram + IRAM_UID_OFF);
+	uid[1] = rd32(iram + IRAM_UID_OFF + 4);
+	munmap((void *)iram, 0x1000);
+	if ((uid[0] == 0 && uid[1] == 0) || (uid[0] == ~0u && uid[1] == ~0u)) {
+		kmsg("openkvm: nkos: no chip UID; random MAC\n");
+		return;
+	}
+	for (i = 0; i < 8; i++) {
+		h ^= (uid[i / 4] >> (8 * (i % 4))) & 0xff;
+		h *= 0x100000001b3ull;
+	}
+	snprintf(harvest_mac, sizeof(harvest_mac), "02:%02x:%02x:%02x:%02x:%02x",
+		 (unsigned)(h >> 32) & 0xff, (unsigned)(h >> 24) & 0xff,
+		 (unsigned)(h >> 16) & 0xff, (unsigned)(h >> 8) & 0xff,
+		 (unsigned)h & 0xff);
+	kmsg("openkvm: nkos: MAC from the chip UID\n");
+}
+
+/*
  * NanoKVM OS: boot the root file system image once.
  *
  * NKOS_ONCE on the vendor rootfs arms one boot of NKOS_IMAGE. This removes
@@ -1528,13 +1577,16 @@ static int nkos_move_mounts(void)
  * live on it. Returns only if no boot is armed or the image cannot be
  * booted, with the marker gone and both file systems unmounted; then the
  * bring-up continues and ends in slot A.
+ *
+ * On a carrier partition (NKOS_CARRIER) there is no slot A to fall back to:
+ * the image boots whether or not the marker is there, with the login it has.
  */
-static void boot_nkos_root(void)
+static void boot_nkos_root(int memfd)
 {
 	struct loop_config lc;
 	char loopdev[32];
 	unsigned maj = 0, min = 0;
-	int ctl, n, ifd = -1, lfd = -1;
+	int ctl, n, ifd = -1, lfd = -1, carrier;
 
 	(void)wait_partition(&maj, &min);
 	if (find_partition(ROOT_PART_NAME, &maj, &min) != 0)
@@ -1547,7 +1599,8 @@ static void boot_nkos_root(void)
 			 (uint32_t)errno);
 		return;
 	}
-	if (unlink(NKOS_ONCE) != 0) {
+	carrier = access(NKOS_CARRIER, F_OK) == 0;
+	if (unlink(NKOS_ONCE) != 0 && !(carrier && errno == ENOENT)) {
 		if (errno != ENOENT)
 			kmsg_hex("openkvm: nkos: cannot remove the boot marker, "
 				 "errno: ", (uint32_t)errno);
@@ -1556,7 +1609,10 @@ static void boot_nkos_root(void)
 	}
 	sync();
 	kmsg("openkvm: nkos: booting " NKOS_IMAGE "\n");
-	harvest_identity();
+	if (carrier)
+		nkos_uid_mac(memfd);
+	else
+		harvest_identity();
 
 	ctl = open("/dev/loop-control", O_RDWR | O_CLOEXEC);
 	n = ctl < 0 ? -1 : ioctl(ctl, LOOP_CTL_GET_FREE);
@@ -1585,7 +1641,7 @@ static void boot_nkos_root(void)
 	}
 	close(lfd);
 	lfd = -1;
-	if (nkos_mirror_keys() != 0 || nkos_install_shadow() != 0) {
+	if (!carrier && (nkos_mirror_keys() != 0 || nkos_install_shadow() != 0)) {
 		kmsg("openkvm: nkos: cannot give the image root's login, "
 		     "not booting it\n");
 		goto unmount;
@@ -1756,7 +1812,7 @@ int main(void)
 	 * NanoKVM OS: an armed boot of the root file system image does not
 	 * come back from here.
 	 */
-	boot_nkos_root();
+	boot_nkos_root(memfd);
 
 	/*
 	 * Milestone 2b (#76): storage. Deliberately AFTER the first stash --

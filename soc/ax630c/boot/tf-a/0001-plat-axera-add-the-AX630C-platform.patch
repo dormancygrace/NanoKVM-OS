@@ -1,0 +1,693 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] feat(axera): add the AX630C platform
+
+I add a BL31-only port for the Axera AX630C (AX620E family, two
+Cortex-A53 cores, GIC-400), derived from the Axera TF-A 2.7 platform
+that Sipeed ships for the NanoKVM Pro. I kept only what a boot without
+a secure payload and without system suspend needs.
+
+Entry: the vendor first-stage loader starts BL31 at 0x40040000 (at most
+0x40000 bytes including NOBITS) with x0 = bl_params_t holding one BL33
+node, x2 = DTB address and x3 = 0x0f1e2d3c4b5a6978. I copy the BL33
+entry point information as given and pass the DTB to BL33 in x0 with
+x1-x3 zero. RESET_TO_BL31 is rejected at build time.
+
+PSCI: CPU_ON writes the BL31 warm entry point into the target core's
+mailbox in COMMON_SYS_GLB and sends an event. CPU_OFF does not cut
+power: the core cleans BL31 from the data cache, turns its MMU off and
+waits in WFE until its mailbox is written again, then re-enters BL31.
+CPU_SUSPEND, SYSTEM_SUSPEND, SYSTEM_OFF and SYSTEM_RESET are not
+provided.
+
+Boot setup: the UART0 16550 console (208 MHz, 115200), GICv2, the
+vendor's PMU, PLL, wakeup-mask and auto clock gating writes, both DDR
+firewalls with all regions disabled, SEC_GLB EFUSE_CTRL cleared, and the
+two TIMER32 words in IRAM0.
+
+Build:
+
+  make PLAT=ax630c CROSS_COMPILE=aarch64-none-elf- bl31
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ plat/axera/ax630c/aarch64/ax630c_helpers.S |  16 ++
+ plat/axera/ax630c/ax630c_bl31_setup.c      | 197 +++++++++++++++++++++
+ plat/axera/ax630c/ax630c_pm.c              | 122 +++++++++++++
+ plat/axera/ax630c/ax630c_topology.c        |  39 ++++
+ plat/axera/ax630c/include/ax630c_def.h     | 121 +++++++++++++
+ plat/axera/ax630c/include/plat_macros.S    |  14 ++
+ plat/axera/ax630c/include/platform_def.h   |  45 +++++
+ plat/axera/ax630c/platform.mk              |  41 +++++
+ 8 files changed, 595 insertions(+)
+ create mode 100755 plat/axera/ax630c/aarch64/ax630c_helpers.S
+ create mode 100755 plat/axera/ax630c/ax630c_bl31_setup.c
+ create mode 100755 plat/axera/ax630c/ax630c_pm.c
+ create mode 100755 plat/axera/ax630c/ax630c_topology.c
+ create mode 100755 plat/axera/ax630c/include/ax630c_def.h
+ create mode 100755 plat/axera/ax630c/include/plat_macros.S
+ create mode 100755 plat/axera/ax630c/include/platform_def.h
+ create mode 100755 plat/axera/ax630c/platform.mk
+
+diff --git a/plat/axera/ax630c/aarch64/ax630c_helpers.S b/plat/axera/ax630c/aarch64/ax630c_helpers.S
+new file mode 100755
+index 0000000000000000000000000000000000000000..d5f7ad98d0523716e3f09a04f34085d47e8d2658
+--- /dev/null
++++ b/plat/axera/ax630c/aarch64/ax630c_helpers.S
+@@ -0,0 +1,16 @@
++/*
++ * Copyright (c) 2017-2020, ARM Limited and Contributors. All rights reserved.
++ *
++ * SPDX-License-Identifier: BSD-3-Clause
++ */
++
++#include <arch.h>
++#include <asm_macros.S>
++
++	.globl	plat_my_core_pos
++
++func plat_my_core_pos
++	mrs	x0, mpidr_el1
++	and	x0, x0, #MPIDR_CPU_MASK
++	ret
++endfunc plat_my_core_pos
+diff --git a/plat/axera/ax630c/ax630c_bl31_setup.c b/plat/axera/ax630c/ax630c_bl31_setup.c
+new file mode 100755
+index 0000000000000000000000000000000000000000..0bc95beb0876f832af85850cfbe90f442dfdc5ee
+--- /dev/null
++++ b/plat/axera/ax630c/ax630c_bl31_setup.c
+@@ -0,0 +1,197 @@
++/*
++ * Copyright (c) 2015-2021, ARM Limited and Contributors. All rights reserved.
++ * Copyright (c) 2013-2021, ARM Limited and Contributors. All rights reserved.
++ * Copyright (c) 2017, ARM Limited and Contributors. All rights reserved.
++ * Copyright (c) 2013-2018, AX650 Limited and Contributors. All rights reserved.
++ *
++ * SPDX-License-Identifier: BSD-3-Clause
++ */
++
++#include <assert.h>
++
++#include <arch_helpers.h>
++#include <common/bl_common.h>
++#include <common/debug.h>
++#include <common/tbbr/tbbr_img_def.h>
++#include <drivers/arm/gicv2.h>
++#include <drivers/console.h>
++#include <drivers/ti/uart/uart_16550.h>
++#include <lib/mmio.h>
++#include <lib/xlat_tables/xlat_tables_v2.h>
++#include <plat/common/platform.h>
++
++#include <ax630c_def.h>
++#include <platform_def.h>
++
++static entry_point_info_t bl33_image_ep_info;
++static console_t console;
++
++static const gicv2_driver_data_t ax630c_gic_data = {
++	.gicd_base = AX630C_GICD_BASE,
++	.gicc_base = AX630C_GICC_BASE,
++};
++
++static const mmap_region_t ax630c_mmap[] = {
++	MAP_REGION_FLAT(AX630C_IRAM0_BASE, AX630C_IRAM0_SIZE,
++			MT_MEMORY | MT_RW | MT_SECURE),
++	MAP_REGION_FLAT(AX630C_DDR_SYS_BASE, AX630C_DDR_SYS_SIZE,
++			MT_DEVICE | MT_RW | MT_SECURE),
++	MAP_REGION_FLAT(AX630C_DEBUG_SYS_BASE, AX630C_DEBUG_SYS_SIZE,
++			MT_DEVICE | MT_RW | MT_NS),
++	MAP_REGION_FLAT(AX630C_GIC400_BASE, AX630C_GIC400_SIZE,
++			MT_DEVICE | MT_RW | MT_SECURE),
++	MAP_REGION_FLAT(AX630C_CPU_SYS_BASE, AX630C_CPU_SYS_SIZE,
++			MT_DEVICE | MT_RW | MT_NS),
++	MAP_REGION_FLAT(AX630C_PMU_BASE, AX630C_PMU_SIZE,
++			MT_DEVICE | MT_RW | MT_NS),
++	MAP_REGION_FLAT(AX630C_PLL_BASE, AX630C_PLL_SIZE,
++			MT_DEVICE | MT_RW | MT_NS),
++	MAP_REGION_FLAT(AX630C_COMMON_SYS_BASE, AX630C_COMMON_SYS_SIZE,
++			MT_DEVICE | MT_RW | MT_NS),
++	MAP_REGION_FLAT(AX630C_PERIPH_SYS_BASE, AX630C_PERIPH_SYS_SIZE,
++			MT_DEVICE | MT_RW | MT_SECURE),
++	{0}
++};
++
++struct entry_point_info *bl31_plat_get_next_image_ep_info(uint32_t type)
++{
++	assert(sec_state_is_valid(type));
++
++	if (type == NON_SECURE) {
++		return &bl33_image_ep_info;
++	}
++
++	return NULL;
++}
++
++/*
++ * The vendor loader enters BL31 with x0 = bl_params_t list (one BL33 node),
++ * x1 = 0, x2 = DTB address and x3 = AX630C_BL31_PLAT_PARAM_VAL. The BL33
++ * entry point is used as given; BL33 gets the DTB in x0 and zero in x1-x3.
++ */
++void bl31_early_platform_setup2(u_register_t arg0, u_register_t arg1,
++				u_register_t arg2, u_register_t arg3)
++{
++	bl_params_t *params_from_bl2 = (bl_params_t *)arg0;
++	bl_params_node_t *node;
++
++	console_16550_register(AX630C_UART0_BASE, AX630C_UART_CLOCK,
++			       AX630C_BAUDRATE, &console);
++	console_set_scope(&console, CONSOLE_FLAG_BOOT | CONSOLE_FLAG_RUNTIME |
++			  CONSOLE_FLAG_CRASH);
++
++	assert(arg3 == AX630C_BL31_PLAT_PARAM_VAL);
++	assert(params_from_bl2 != NULL);
++	assert(params_from_bl2->h.type == PARAM_BL_PARAMS);
++	assert(params_from_bl2->h.version >= VERSION_2);
++
++	for (node = params_from_bl2->head; node != NULL;
++	     node = node->next_params_info) {
++		if (node->image_id == BL33_IMAGE_ID) {
++			bl33_image_ep_info = *node->ep_info;
++		}
++	}
++
++	if (bl33_image_ep_info.pc == 0U) {
++		panic();
++	}
++
++	bl33_image_ep_info.args.arg0 = arg2;
++	bl33_image_ep_info.args.arg1 = 0U;
++	bl33_image_ep_info.args.arg2 = 0U;
++	bl33_image_ep_info.args.arg3 = 0U;
++}
++
++void bl31_plat_arch_setup(void)
++{
++	const mmap_region_t bl_regions[] = {
++		MAP_REGION_FLAT(BL31_BASE, AX630C_DRAM_MAP_SIZE,
++				MT_MEMORY | MT_RW | MT_NS),
++		MAP_REGION_FLAT(BL_CODE_BASE, BL_CODE_END - BL_CODE_BASE,
++				MT_CODE | MT_SECURE),
++		{0}
++	};
++
++	setup_page_tables(bl_regions, ax630c_mmap);
++	enable_mmu_el3(0);
++}
++
++/* Cold-boot PMU, PLL and clock gating settings */
++static void ax630c_power_setup(void)
++{
++	mmio_write_32(AX630C_PMU_PWR_WAIT0, 0U);
++	mmio_write_32(AX630C_PMU_PWR_WAIT1, 0U);
++	mmio_write_32(AX630C_PMU_PWR_WAITON0, 0U);
++	mmio_write_32(AX630C_PMU_PWR_WAITON1, 0U);
++	mmio_write_32(AX630C_PMU_INT_CLR_SET, 0xffffU);
++
++	/* Mask all external wakeup interrupts */
++	mmio_write_32(AX630C_EIC_EN_CLR, AX630C_EIC_EN_ALL);
++
++	mmio_write_32(AX630C_PAD_SLEEP_BYP, 0U);
++	mmio_write_32(AX630C_PLL_SLEEP_BYP, 0U);
++	mmio_write_32(AX630C_XTAL_SLEEP_BYP, 1U);
++
++	/* Force CPLL on */
++	mmio_write_32(AX630C_PLL_FRC_EN_SW_SET, 1U);
++	mmio_write_32(AX630C_PLL_FRC_EN_SET, 1U);
++
++	/* Minimum PLL power-on wait cycles */
++	mmio_write_32(AX630C_PLL_CPLL_ON_CFG_CLR, AX630C_CPLL_ON_CFG_WAIT);
++	mmio_write_32(AX630C_PLL_CPUPLL_ON_CFG_CLR, AX630C_PLL_ON_CFG_WAIT);
++	mmio_write_32(AX630C_PLL_EPLL_ON_CFG_CLR, AX630C_PLL_ON_CFG_WAIT);
++	mmio_write_32(AX630C_PLL_HPLL_ON_CFG_CLR, AX630C_PLL_ON_CFG_WAIT);
++	mmio_write_32(AX630C_PLL_NPLL_ON_CFG_CLR, AX630C_PLL_ON_CFG_WAIT);
++	mmio_write_32(AX630C_PLL_VPLL0_ON_CFG_CLR, AX630C_PLL_ON_CFG_WAIT);
++	mmio_write_32(AX630C_PLL_VPLL1_ON_CFG_CLR, AX630C_PLL_ON_CFG_WAIT);
++	mmio_write_32(AX630C_DPLL_ON_CFG_CLR, AX630C_PLL_ON_CFG_WAIT);
++
++	/* Clear and mask all debounced GPIO interrupts */
++	mmio_write_32(AX630C_DEB_GPIO_31_0_CLR_SET, 0xffffffffU);
++	mmio_write_32(AX630C_DEB_GPIO_31_0_MASK_SET, 0xffffffffU);
++	mmio_write_32(AX630C_DEB_GPIO_63_32_CLR_SET, 0xffffffffU);
++	mmio_write_32(AX630C_DEB_GPIO_63_32_MASK_SET, 0xffffffffU);
++	mmio_write_32(AX630C_DEB_GPIO_89_64_CLR_SET, 0xffffffffU);
++	mmio_write_32(AX630C_DEB_GPIO_89_64_MASK_SET, 0xffffffffU);
++
++	/* Clear and mask the USB wakeup interrupt */
++	mmio_write_32(AX630C_USB_INT_CTRL_SET, AX630C_USB_WAKEUP_INT_CLR);
++	mmio_write_32(AX630C_USB_INT_CTRL_SET, AX630C_USB_WAKEUP_INT_MASK);
++
++	/* Automatic clock gating */
++	mmio_write_32(AX630C_MISC_CTRL, AX630C_MISC_CTRL_VAL);
++	mmio_write_32(AX630C_CPU_SYS_FAB_GT_CTRL0, 1U);
++	mmio_write_32(AX630C_DEBUG_SYS_AUTO_GT_EN, 1U);
++}
++
++/* Disable every region of both DDR firewalls, then clear EFUSE_CTRL */
++static void ax630c_secure_setup(void)
++{
++	const uint32_t pclk = AX630C_PCLK_FW_OTHERS_EB | AX630C_PCLK_FW_NPU_EB;
++	unsigned int i;
++
++	mmio_write_32(AX630C_DDR_SYS_CLK_EB_2_SET, pclk);
++	for (i = 0U; i < AX630C_FIREWALL_REGIONS; i++) {
++		mmio_write_32(AX630C_FIREWALL_REGION_EN(
++			AX630C_FIREWALL_NPU_BASE, i), 0U);
++		mmio_write_32(AX630C_FIREWALL_REGION_EN(
++			AX630C_FIREWALL_OTHERS_BASE, i), 0U);
++	}
++	mmio_write_32(AX630C_DDR_SYS_CLK_EB_2_CLR, pclk);
++
++	mmio_write_32(AX630C_EFUSE_CTRL, 0U);
++}
++
++void bl31_platform_setup(void)
++{
++	gicv2_driver_init(&ax630c_gic_data);
++	gicv2_distif_init();
++	gicv2_pcpu_distif_init();
++	gicv2_cpuif_enable();
++
++	ax630c_power_setup();
++	ax630c_secure_setup();
++
++	mmio_write_32(AX630C_TIMER32_WAIT_COUNT, 0U);
++	mmio_write_32(AX630C_TIMER32_EB, 1U);
++}
+diff --git a/plat/axera/ax630c/ax630c_pm.c b/plat/axera/ax630c/ax630c_pm.c
+new file mode 100755
+index 0000000000000000000000000000000000000000..43be1d644299b094920fd1594fab582dca618689
+--- /dev/null
++++ b/plat/axera/ax630c/ax630c_pm.c
+@@ -0,0 +1,122 @@
++/*
++ * Copyright (c) 2013-2021, ARM Limited and Contributors. All rights reserved.
++ * Copyright (c) 2013-2018, AX650 Limited and Contributors. All rights reserved.
++ *
++ * SPDX-License-Identifier: BSD-3-Clause
++ */
++
++#include <arch.h>
++#include <arch_helpers.h>
++#include <drivers/arm/gicv2.h>
++#include <lib/mmio.h>
++#include <lib/psci/psci.h>
++#include <plat/common/platform.h>
++
++#include <ax630c_def.h>
++#include <platform_def.h>
++
++static uintptr_t ax630c_sec_entrypoint;
++
++/*
++ * Each core has a two-word mailbox (low word, then high word) in
++ * COMMON_SYS_GLB. A parked core waits in WFE until its mailbox holds a
++ * non-zero address and then branches there. Before its first CPU_ON the
++ * secondary core is expected to wait on the same mailbox outside BL31.
++ */
++static uintptr_t ax630c_mailbox(unsigned int core)
++{
++	return (core == 0U) ? AX630C_COMMON_SYS_MBOX_CORE0 :
++			      AX630C_COMMON_SYS_MBOX_CORE1;
++}
++
++static int ax630c_pwr_domain_on(u_register_t mpidr)
++{
++	uintptr_t mbox = ax630c_mailbox((unsigned int)plat_core_pos_by_mpidr(mpidr));
++	unsigned int state;
++
++	/* Wait until the CPU subsystem is not in a power transition */
++	do {
++		state = mmio_read_32(AX630C_PMU_PWR_STATE) &
++			AX630C_PMU_CPU_STATE_MASK;
++	} while ((state != AX630C_PMU_STATE_ON) &&
++		 (state != AX630C_PMU_STATE_OFF));
++
++	mmio_write_32(mbox, (uint32_t)ax630c_sec_entrypoint);
++	mmio_write_32(mbox + 4U, (uint32_t)(ax630c_sec_entrypoint >> 32));
++	dsbsy();
++	sev();
++
++	return PSCI_E_SUCCESS;
++}
++
++/*
++ * Clear the mailbox here, before PSCI marks the core off: a CPU_ON that sees
++ * the core off must find its entry point in the mailbox, not have it wiped
++ * by the core on its way down.
++ */
++static void ax630c_pwr_domain_off(const psci_power_state_t *target_state)
++{
++	uintptr_t mbox = ax630c_mailbox(plat_my_core_pos());
++
++	mmio_write_32(mbox, 0U);
++	mmio_write_32(mbox + 4U, 0U);
++	dsbsy();
++	gicv2_cpuif_disable();
++}
++
++static void ax630c_pwr_domain_on_finish(const psci_power_state_t *target_state)
++{
++}
++
++static void ax630c_pwr_domain_on_finish_late(const psci_power_state_t *target_state)
++{
++	gicv2_pcpu_distif_init();
++	gicv2_cpuif_enable();
++}
++
++/*
++ * The core is not powered off: it parks in a WFE loop with the MMU off and
++ * re-enters BL31 through its mailbox on the next CPU_ON.
++ */
++static void __dead2 ax630c_pwr_domain_pwr_down(const psci_power_state_t *target_state)
++{
++	uintptr_t mbox = ax630c_mailbox(plat_my_core_pos());
++	uint64_t entry;
++
++	clean_dcache_range(BL31_BASE, BL31_SIZE);
++	disable_mmu_el3();
++
++	/* No event stream wakeups while parked */
++	write_cntkctl_el1(read_cntkctl_el1() & ~EVNTEN_BIT);
++
++	do {
++		dsbsy();
++		isb();
++		wfe();
++		entry = ((uint64_t)mmio_read_32(mbox + 4U) << 32) |
++			mmio_read_32(mbox);
++	} while (entry == 0U);
++
++	mmio_write_32(mbox, 0U);
++	mmio_write_32(mbox + 4U, 0U);
++
++	((void (*)(void))entry)();
++	__builtin_unreachable();
++}
++
++static const plat_psci_ops_t ax630c_psci_ops = {
++	.pwr_domain_on			= ax630c_pwr_domain_on,
++	.pwr_domain_off			= ax630c_pwr_domain_off,
++	.pwr_domain_on_finish		= ax630c_pwr_domain_on_finish,
++	.pwr_domain_on_finish_late	= ax630c_pwr_domain_on_finish_late,
++	.pwr_domain_pwr_down		= ax630c_pwr_domain_pwr_down,
++};
++
++int plat_setup_psci_ops(uintptr_t sec_entrypoint,
++			const plat_psci_ops_t **psci_ops)
++{
++	ax630c_sec_entrypoint = sec_entrypoint;
++	*psci_ops = &ax630c_psci_ops;
++
++	return 0;
++}
+diff --git a/plat/axera/ax630c/ax630c_topology.c b/plat/axera/ax630c/ax630c_topology.c
+new file mode 100755
+index 0000000000000000000000000000000000000000..44f7108fa89bdd8aafd726f068e27028ca5133a9
+--- /dev/null
++++ b/plat/axera/ax630c/ax630c_topology.c
+@@ -0,0 +1,39 @@
++/*
++ * Copyright (c) 2013-2016, ARM Limited and Contributors. All rights reserved.
++ * Copyright (c) 2017-2019, ARM Limited and Contributors. All rights reserved.
++ *
++ * SPDX-License-Identifier: BSD-3-Clause
++ */
++
++#include <arch.h>
++#include <plat/common/platform.h>
++
++#include <ax630c_def.h>
++#include <platform_def.h>
++
++static const unsigned char ax630c_power_domain_tree_desc[] = {
++	PLATFORM_SYSTEM_COUNT,
++	PLATFORM_CLUSTER_COUNT,
++	PLATFORM_CORE_COUNT,
++};
++
++const unsigned char *plat_get_power_domain_tree_desc(void)
++{
++	return ax630c_power_domain_tree_desc;
++}
++
++int plat_core_pos_by_mpidr(u_register_t mpidr)
++{
++	unsigned int core = MPIDR_AFFLVL0_VAL(mpidr);
++
++	if (core >= PLATFORM_CORE_COUNT) {
++		return -1;
++	}
++
++	return (int)core;
++}
++
++unsigned int plat_get_syscnt_freq2(void)
++{
++	return SYS_COUNTER_FREQ_IN_TICKS;
++}
+diff --git a/plat/axera/ax630c/include/ax630c_def.h b/plat/axera/ax630c/include/ax630c_def.h
+new file mode 100755
+index 0000000000000000000000000000000000000000..a2587171ec60d0df978b8ea04a62e532963d5570
+--- /dev/null
++++ b/plat/axera/ax630c/include/ax630c_def.h
+@@ -0,0 +1,121 @@
++/*
++ * SPDX-License-Identifier: BSD-3-Clause
++ */
++
++#ifndef AX630C_DEF_H
++#define AX630C_DEF_H
++
++#include <lib/utils_def.h>
++
++#define SYS_COUNTER_FREQ_IN_TICKS	U(24000000)
++
++/* Value the loader passes in x3, checked in debug builds only */
++#define AX630C_BL31_PLAT_PARAM_VAL	ULL(0x0f1e2d3c4b5a6978)
++
++/* BL31 maps this much DRAM from BL31_BASE as normal Non-secure memory */
++#define AX630C_DRAM_MAP_SIZE		UL(0x10000000)
++
++/* Device regions mapped by BL31 */
++#define AX630C_IRAM0_BASE		UL(0x00000000)
++#define AX630C_IRAM0_SIZE		UL(0x4000)
++#define AX630C_DDR_SYS_BASE		UL(0x00100000)
++#define AX630C_DDR_SYS_SIZE		UL(0x00f00000)
++#define AX630C_DEBUG_SYS_BASE		UL(0x01800000)
++#define AX630C_DEBUG_SYS_SIZE		UL(0x10000)
++#define AX630C_GIC400_BASE		UL(0x01850000)
++#define AX630C_GIC400_SIZE		UL(0x8000)
++#define AX630C_CPU_SYS_BASE		UL(0x01900000)
++#define AX630C_CPU_SYS_SIZE		UL(0x10000)
++#define AX630C_PMU_BASE			UL(0x02100000)
++#define AX630C_PMU_SIZE			UL(0x100000)
++#define AX630C_PLL_BASE			UL(0x02210000)
++#define AX630C_PLL_SIZE			UL(0x10000)
++#define AX630C_COMMON_SYS_BASE		UL(0x02340000)
++#define AX630C_COMMON_SYS_SIZE		UL(0x10000)
++#define AX630C_PERIPH_SYS_BASE		UL(0x04800000)
++#define AX630C_PERIPH_SYS_SIZE		UL(0x03800000)
++
++/* IRAM0 words written at boot; they are read outside BL31 */
++#define AX630C_TIMER32_EB		(AX630C_IRAM0_BASE + 0x10f8)
++#define AX630C_TIMER32_WAIT_COUNT	(AX630C_IRAM0_BASE + 0x10fc)
++
++/* GIC-400 */
++#define AX630C_GICD_BASE		(AX630C_GIC400_BASE + 0x1000)
++#define AX630C_GICC_BASE		(AX630C_GIC400_BASE + 0x2000)
++
++/* UART0 console */
++#define AX630C_UART0_BASE		UL(0x04880000)
++#define AX630C_UART_CLOCK		U(208000000)
++#define AX630C_BAUDRATE			U(115200)
++
++/* SEC_GLB */
++#define AX630C_SEC_GLB_BASE		UL(0x04890000)
++#define AX630C_EFUSE_CTRL		(AX630C_SEC_GLB_BASE + 0x114)
++
++/* DDR_SYS_GLB: firewall APB clocks */
++#define AX630C_DDR_SYS_GLB_BASE		UL(0x00210000)
++#define AX630C_DDR_SYS_CLK_EB_2_SET	(AX630C_DDR_SYS_GLB_BASE + 0xe8)
++#define AX630C_DDR_SYS_CLK_EB_2_CLR	(AX630C_DDR_SYS_GLB_BASE + 0xec)
++#define AX630C_PCLK_FW_NPU_EB		BIT_32(0)
++#define AX630C_PCLK_FW_OTHERS_EB	BIT_32(1)
++
++/* DDR firewalls: 8 regions of 64 bytes each, REGION_EN at offset 0x8 */
++#define AX630C_FIREWALL_NPU_BASE	UL(0x00230000)
++#define AX630C_FIREWALL_OTHERS_BASE	UL(0x00232000)
++#define AX630C_FIREWALL_REGIONS		8
++#define AX630C_FIREWALL_REGION_EN(base, i)	((base) + 0x8 + (i) * 0x40)
++
++/* DPLL */
++#define AX630C_DPLL_ON_CFG_CLR		UL(0x0026504c)
++
++/* PMU_GLB */
++#define AX630C_PMU_PWR_STATE		(AX630C_PMU_BASE + 0x0c)
++#define AX630C_PMU_PWR_WAIT0		(AX630C_PMU_BASE + 0x10)
++#define AX630C_PMU_PWR_WAIT1		(AX630C_PMU_BASE + 0x14)
++#define AX630C_PMU_PWR_WAITON0		(AX630C_PMU_BASE + 0x18)
++#define AX630C_PMU_PWR_WAITON1		(AX630C_PMU_BASE + 0x1c)
++#define AX630C_PMU_INT_CLR_SET		(AX630C_PMU_BASE + 0x114)
++/* CPU subsystem state is the lowest nibble of PWR_STATE */
++#define AX630C_PMU_CPU_STATE_MASK	U(0xf)
++#define AX630C_PMU_STATE_ON		U(0)
++#define AX630C_PMU_STATE_OFF		U(5)
++
++/* PLL_GLB */
++#define AX630C_PLL_CPLL_ON_CFG_CLR	(AX630C_PLL_BASE + 0x1cc)
++#define AX630C_PLL_VPLL0_ON_CFG_CLR	(AX630C_PLL_BASE + 0x1d8)
++#define AX630C_PLL_VPLL1_ON_CFG_CLR	(AX630C_PLL_BASE + 0x1e4)
++#define AX630C_PLL_CPUPLL_ON_CFG_CLR	(AX630C_PLL_BASE + 0x1f0)
++#define AX630C_PLL_EPLL_ON_CFG_CLR	(AX630C_PLL_BASE + 0x1fc)
++#define AX630C_PLL_NPLL_ON_CFG_CLR	(AX630C_PLL_BASE + 0x208)
++#define AX630C_PLL_HPLL_ON_CFG_CLR	(AX630C_PLL_BASE + 0x214)
++#define AX630C_PLL_FRC_EN_SET		(AX630C_PLL_BASE + 0x21c)
++#define AX630C_PLL_FRC_EN_SW_SET	(AX630C_PLL_BASE + 0x228)
++/* ON_CFG wait-cycle fields cleared to their minimum */
++#define AX630C_CPLL_ON_CFG_WAIT		U(0x1fffffe)
++#define AX630C_PLL_ON_CFG_WAIT		U(0x1fe00)
++
++/* COMMON_SYS_GLB */
++#define AX630C_COMMON_SYS_MBOX_CORE1	(AX630C_COMMON_SYS_BASE + 0xdc)
++#define AX630C_COMMON_SYS_MBOX_CORE0	(AX630C_COMMON_SYS_BASE + 0xe4)
++#define AX630C_DEB_GPIO_89_64_MASK_SET	(AX630C_COMMON_SYS_BASE + 0x120)
++#define AX630C_DEB_GPIO_63_32_MASK_SET	(AX630C_COMMON_SYS_BASE + 0x12c)
++#define AX630C_DEB_GPIO_31_0_MASK_SET	(AX630C_COMMON_SYS_BASE + 0x138)
++#define AX630C_DEB_GPIO_89_64_CLR_SET	(AX630C_COMMON_SYS_BASE + 0x144)
++#define AX630C_DEB_GPIO_63_32_CLR_SET	(AX630C_COMMON_SYS_BASE + 0x150)
++#define AX630C_DEB_GPIO_31_0_CLR_SET	(AX630C_COMMON_SYS_BASE + 0x15c)
++#define AX630C_PAD_SLEEP_BYP		(AX630C_COMMON_SYS_BASE + 0x188)
++#define AX630C_PLL_SLEEP_BYP		(AX630C_COMMON_SYS_BASE + 0x18c)
++#define AX630C_XTAL_SLEEP_BYP		(AX630C_COMMON_SYS_BASE + 0x190)
++#define AX630C_EIC_EN_CLR		(AX630C_COMMON_SYS_BASE + 0x218)
++#define AX630C_EIC_EN_ALL		U(0x7f)
++#define AX630C_MISC_CTRL		(AX630C_COMMON_SYS_BASE + 0x380)
++#define AX630C_MISC_CTRL_VAL		U(0x4)
++#define AX630C_USB_INT_CTRL_SET		(AX630C_COMMON_SYS_BASE + 0x3f8)
++#define AX630C_USB_WAKEUP_INT_CLR	BIT_32(0)
++#define AX630C_USB_WAKEUP_INT_MASK	BIT_32(1)
++
++/* CPU_SYS_GLB and DEBUG_SYS_GLB auto clock gating */
++#define AX630C_CPU_SYS_FAB_GT_CTRL0	(AX630C_CPU_SYS_BASE + 0x104)
++#define AX630C_DEBUG_SYS_AUTO_GT_EN	(AX630C_DEBUG_SYS_BASE + 0x14)
++
++#endif /* AX630C_DEF_H */
+diff --git a/plat/axera/ax630c/include/plat_macros.S b/plat/axera/ax630c/include/plat_macros.S
+new file mode 100755
+index 0000000000000000000000000000000000000000..21ea04a2bae23e49991dba48e3d9bef84827f23e
+--- /dev/null
++++ b/plat/axera/ax630c/include/plat_macros.S
+@@ -0,0 +1,14 @@
++/*
++ * Copyright (c) 2020, ARM Limited and Contributors. All rights reserved.
++ *
++ * SPDX-License-Identifier: BSD-3-Clause
++ */
++
++#ifndef PLAT_MACROS_S
++#define PLAT_MACROS_S
++
++	/* No platform registers are printed in a crash report. */
++	.macro plat_crash_print_regs
++	.endm
++
++#endif /* PLAT_MACROS_S */
+diff --git a/plat/axera/ax630c/include/platform_def.h b/plat/axera/ax630c/include/platform_def.h
+new file mode 100755
+index 0000000000000000000000000000000000000000..a46fed569d39d9c7e774e574ba1924bf27084bd6
+--- /dev/null
++++ b/plat/axera/ax630c/include/platform_def.h
+@@ -0,0 +1,45 @@
++/*
++ * Copyright (c) 2017-2019, ARM Limited and Contributors. All rights reserved.
++ *
++ * SPDX-License-Identifier: BSD-3-Clause
++ */
++
++#ifndef PLATFORM_DEF_H
++#define PLATFORM_DEF_H
++
++#include <arch.h>
++#include <lib/utils_def.h>
++
++#define PLATFORM_LINKER_FORMAT		"elf64-littleaarch64"
++#define PLATFORM_LINKER_ARCH		aarch64
++
++#define PLATFORM_STACK_SIZE		U(0x800)
++
++#define PLATFORM_SYSTEM_COUNT		U(1)
++#define PLATFORM_CLUSTER_COUNT		U(1)
++#define PLATFORM_CORE_COUNT		U(2)
++#define PLAT_NUM_PWR_DOMAINS		(PLATFORM_SYSTEM_COUNT + \
++					 PLATFORM_CLUSTER_COUNT + \
++					 PLATFORM_CORE_COUNT)
++#define PLAT_MAX_PWR_LVL		MPIDR_AFFLVL2
++
++#define PLAT_MAX_RET_STATE		U(1)
++#define PLAT_MAX_OFF_STATE		U(2)
++
++/*
++ * The vendor first-stage loader places BL31 here and allows it this much
++ * DRAM, including its NOBITS sections.
++ */
++#define BL31_BASE			UL(0x40040000)
++#define BL31_SIZE			UL(0x40000)
++#define BL31_LIMIT			(BL31_BASE + BL31_SIZE)
++
++#define PLAT_VIRT_ADDR_SPACE_SIZE	(ULL(1) << 36)
++#define PLAT_PHY_ADDR_SPACE_SIZE	(ULL(1) << 36)
++#define MAX_XLAT_TABLES			9
++#define MAX_MMAP_REGIONS		16
++
++#define CACHE_WRITEBACK_SHIFT		6
++#define CACHE_WRITEBACK_GRANULE		(U(1) << CACHE_WRITEBACK_SHIFT)
++
++#endif /* PLATFORM_DEF_H */
+diff --git a/plat/axera/ax630c/platform.mk b/plat/axera/ax630c/platform.mk
+new file mode 100755
+index 0000000000000000000000000000000000000000..e882fac767131a6825db7e881be717842b13df70
+--- /dev/null
++++ b/plat/axera/ax630c/platform.mk
+@@ -0,0 +1,41 @@
++#
++# Copyright (c) 2017-2019, ARM Limited and Contributors. All rights reserved.
++#
++# SPDX-License-Identifier: BSD-3-Clause
++#
++
++include drivers/arm/gic/v2/gicv2.mk
++include lib/xlat_tables_v2/xlat_tables.mk
++
++AX_PLAT_SOC		:=	plat/axera/${PLAT}
++
++PLAT_INCLUDES		:=	-I${AX_PLAT_SOC}/include
++
++BL31_SOURCES		+=	${GICV2_SOURCES}				\
++				${XLAT_TABLES_LIB_SRCS}				\
++				drivers/ti/uart/aarch64/16550_console.S		\
++				lib/cpus/aarch64/cortex_a53.S			\
++				plat/common/aarch64/crash_console_helpers.S	\
++				plat/common/plat_gicv2.c			\
++				plat/common/plat_psci_common.c			\
++				${AX_PLAT_SOC}/aarch64/ax630c_helpers.S		\
++				${AX_PLAT_SOC}/ax630c_bl31_setup.c		\
++				${AX_PLAT_SOC}/ax630c_pm.c			\
++				${AX_PLAT_SOC}/ax630c_topology.c
++
++# The vendor first-stage loader enters BL31 with a bl_params_t list in x0.
++ifneq (${RESET_TO_BL31},0)
++$(error "ax630c: RESET_TO_BL31 is not supported, BL31 takes BL params from the loader")
++endif
++
++USE_COHERENT_MEM	:=	0
++
++# BL33 (U-Boot) is entered at NS-EL1, so EL2 must be set up as unused.
++INIT_UNUSED_NS_EL2	:=	1
++
++ERRATA_A53_1530924	:=	1
++
++# Cortex-A53 (Armv8.0) has none of these
++ENABLE_FEAT_MPAM	:=	0
++ENABLE_SPE_FOR_NS	:=	0
++ENABLE_SVE_FOR_NS	:=	0

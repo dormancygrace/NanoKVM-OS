@@ -16,8 +16,18 @@ has_options() {
         END { exit !(o ~ /,nosuid,/ && o ~ /,nodev,/ && o ~ /,noexec,/) }' /proc/mounts
 }
 
+# The full eMMC image writes a small file system; the partition runs to the
+# end of the eMMC. It grows online on the first boot, a no-op after that.
+grow() {
+    [ -e /media/stock/nkos/carrier ] || return 0
+    ebegin "Growing the data partition"
+    resize2fs /dev/mmcblk0p17 > /dev/null 2>&1
+    eend $? "cannot grow the data partition"
+}
+
 start() {
     local rc
+    grow
     ebegin "Mounting /data"
     if mountpoint -q /data; then
         # Mounted before: it counts only as the stock directory with its options.

@@ -546,11 +546,17 @@ a rollback on failure. The server can run without the USB gadget.
   `/usr/share/nanokvm/usb-flags-layout` and `/etc/kvm/usb/.layout-v1`). The default composition is keyboard, mouse and touch
   panel, on the DWC3 controller in device mode.
 - `nkos-video` loads the HDMI capture drivers: `lt6911-manage` powers the
-  LT6911UXC and reports the source's mode in `/proc/lt6911_info` (`width`,
+  LT6911UXC or LT6911D and reports the source's mode in `/proc/lt6911_info` (`width`,
   `height`, `fps`, `hdmi_rx_status`), and `open_vin_csi2` with
   `open_vin_capture` give the CSI-2 stream as `/dev/video0` (YUYV 4:2:2;
-  2560x1440 runs at 60 frames per second). Writing `/proc/lt6911_info/edid`
-  or `version` reprograms the bridge's flash. Boot preserves the installed EDID.
+  2560x1440 runs at 60 frames per second). Boot preserves the installed EDID.
+  Patch `0055` selects the receiver by silicon ID. Both variants use
+  `/proc/lt6911_info/edid`. On the D the driver preserves and verifies the
+  32-byte version page in the EDID erase sector and rejects separate writes
+  to `version`. Hardware validation so far covers the UXC on Pro Desk.
+  The D reports its raw audio sample rate through `asr`. A rate in this
+  file does not establish that I²S carries audio. HDMI PCM capture remains
+  unverified on both receivers.
   Select a monitor profile in Video settings to change it. The server pauses
   capture and runs `nanokvm_update_edid`, which skips identical profiles and
   checks the result via `edid_snapshot`. The HDMI link drops briefly during

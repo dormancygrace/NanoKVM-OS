@@ -1,0 +1,518 @@
+Subject: [PATCH] misc: support LT6911D and LT6911UXC on NanoKVM Pro
+
+Select the receiver by silicon ID on the shared I2C bus. Use the
+LT6911D timing mailbox and the flash protocol from the AX620E SDK
+lt6911_manage.c v0.0.32. Release the MCU on errors and preserve
+the raw board version when changing the monitor profile.
+
+diff --git a/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts b/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts
+--- a/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts
++++ b/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts
+@@ -682,7 +682,7 @@
+ 	status = "okay";
+ 
+ 	hdmi-receiver@2b {
+-		compatible = "lontium,lt6911uxc";
++		compatible = "sipeed,nanokvm-pro-lt6911";
+ 		reg = <0x2b>;
+ 
+ 		pinctrl-names = "default";
+diff --git a/drivers/misc/Kconfig b/drivers/misc/Kconfig
+--- a/drivers/misc/Kconfig
++++ b/drivers/misc/Kconfig
+@@ -391,11 +391,11 @@
+ 	  If unsure, say N.
+ 
+ config LT6911_MANAGE
+-	tristate "Lontium LT6911UXC HDMI receiver management"
++	tristate "Lontium LT6911UXC or LT6911D HDMI receiver management"
+ 	depends on I2C && GPIOLIB && OF
+ 	depends on PROC_FS
+ 	help
+-	  Management driver for the Lontium LT6911UXC HDMI-to-MIPI bridge as
++	  Management driver for the Lontium LT6911UXC or LT6911D HDMI-to-MIPI bridge as
+ 	  wired on the Sipeed NanoKVM-Pro: power sequencing for the bridge and
+ 	  the LT86102UXE loop-out splitter, cable presence, the incoming
+ 	  video mode and audio sample rate, and EDID and firmware-string
+diff --git a/drivers/misc/lt6911-manage.c b/drivers/misc/lt6911-manage.c
+--- a/drivers/misc/lt6911-manage.c
++++ b/drivers/misc/lt6911-manage.c
+@@ -1,6 +1,6 @@
+ // SPDX-License-Identifier: GPL-2.0
+ /*
+- * Lontium LT6911UXC HDMI-to-CSI-2 bridge management, Sipeed NanoKVM-Pro.
++ * Lontium LT6911UXC and LT6911D HDMI-to-CSI-2 bridge management, Sipeed NanoKVM-Pro.
+  *
+  * This is deliberately not a media driver. The bridge's CSI-2 output is
+  * consumed by the SoC capture path; what this driver owns is everything
+@@ -18,13 +18,8 @@
+  * those consumers. Do not tidy them.
+  *
+  * Ported from the vendor's 4.19 drivers/misc/lt6911_manage.c v0.0.32
+- * (GPL-2.0), which this replaces. The port is scoped to the LT6911UXC: the
+- * vendor file also carries LT6911C and LT6911D register maps and an AX-Pi
+- * board variant, all reached through a board-version check that its own
+- * header compiles to a constant (CHECK_BOARD_VERSION is commented out, so
+- * board_version is always BOARD_VERSION_NanoKVM_PRO). This board has one
+- * bridge and it is a UXC, so the other two chips and the probe-by-I2C-poke
+- * that would pick between them are gone.
++ * (GPL-2.0). Pro boards share the same wiring for LT6911UXC and
++ * LT6911D. Identify the silicon before any flash or timing access.
+  *
+  * Differences from the vendor driver that are fixes, not preferences, are
+  * marked "vendor bug" at the point where they matter.
+@@ -52,6 +47,7 @@
+ #include <linux/stdarg.h>
+ #include <linux/string.h>
+ #include <linux/uaccess.h>
++#include <linux/unaligned.h>
+ #include <linux/wait.h>
+ #include <linux/workqueue.h>
+ 
+@@ -204,6 +200,7 @@
+ };
+ 
+ struct lt6911 {
++	bool is_d;
+ 	struct i2c_client *client;
+ 	struct device *dev;
+ 
+@@ -502,6 +499,8 @@
+ 		goto err;
+ 
+ 	ret = i2c_smbus_read_i2c_block_data(lt->client, reg, len, data);
++	if (ret >= 0 && ret != len)
++		ret = -EIO;
+ 	if (ret < 0)
+ 		goto err;
+ 
+@@ -553,6 +552,197 @@
+ 	return lt6911_write(lt, LT6911_BANK_SYS2, LT6911_SYS2_WATCHDOG, 0x00);
+ }
+ 
++/*
++ * LT6911D, NanoKVM Pro lt6911_manage.c v0.0.32. The E0 firmware
++ * mailbox remains readable with E0:EE closed. Opening the internal
++ * register window stops the MCU, so always close it, even on I/O errors.
++ */
++#define D_BANK		0xe0
++#define D_INTERNAL	0xe1
++#define D_EDID		0x8000
++#define D_VERSION	0x8100
++
++static int lt6911d_close(struct lt6911 *lt, int ret)
++{
++	int err = lt6911_write(lt, D_BANK, 0xee, 0);
++
++	/* A failed close can leave the MCU stalled. Report the error even
++	 * when a second close succeeds.
++	 */
++	if (err)
++		lt6911_write(lt, D_BANK, 0xee, 0);
++	return ret ?: err;
++}
++
++static int lt6911d_identify(struct lt6911 *lt)
++{
++	u16 id;
++	int ret;
++
++	/* E0:80..83 is the firmware build date, not a silicon ID. */
++	ret = lt6911_write(lt, D_BANK, 0xee, 1);
++	if (!ret)
++		ret = lt6911_read_be16(lt, D_INTERNAL, 0, &id);
++	ret = lt6911d_close(lt, ret);
++	if (ret)
++		return ret;
++	if (id != 0x2102)
++		return -ENODEV;
++	lt->is_d = true;
++	return 0;
++}
++
++/* Pulse a flash command. A page program needs a longer strobe. */
++static int lt6911d_cmd(struct lt6911 *lt, u8 cmd, unsigned int delay_us)
++{
++	int ret = lt6911_write(lt, D_BANK, 0x5a, cmd);
++
++	if (ret)
++		return ret;
++	usleep_range(delay_us, delay_us + 500);
++	return lt6911_write(lt, D_BANK, 0x5a, 0);
++}
++
++static int lt6911d_address(struct lt6911 *lt, u16 addr)
++{
++	int ret;
++
++	ret = lt6911_write(lt, D_BANK, 0x5b, 0);
++	if (!ret)
++		ret = lt6911_write(lt, D_BANK, 0x5c, addr >> 8);
++	if (!ret)
++		ret = lt6911_write(lt, D_BANK, 0x5d, addr & 0xff);
++	return ret;
++}
++
++static int lt6911d_begin(struct lt6911 *lt)
++{
++	int ret;
++
++	ret = lt6911_write(lt, D_BANK, 0xee, 1);
++	if (!ret)
++		ret = lt6911_write(lt, D_BANK, 0x5e, 0xdf);
++	if (!ret)
++		ret = lt6911_write(lt, D_BANK, 0x58, 0);
++	if (!ret)
++		ret = lt6911_write(lt, D_BANK, 0x59, 0x50);
++	if (!ret)
++		ret = lt6911d_cmd(lt, 0x10, 1000);
++	if (!ret)
++		ret = lt6911_write(lt, D_BANK, 0x58, 0x21);
++	return ret;
++}
++
++static int lt6911d_end(struct lt6911 *lt, int ret)
++{
++	int err;
++
++	if (!ret)
++		ret = lt6911d_cmd(lt, 0x08, 1000);
++	err = lt6911_write(lt, D_BANK, 0x58, 0);
++	return lt6911d_close(lt, ret ?: err);
++}
++
++static int lt6911d_page(struct lt6911 *lt, u16 addr, u8 *dst, const u8 *src)
++{
++	int ret;
++
++	ret = lt6911_write(lt, D_INTERNAL, 0x03, 0xbf);
++	if (ret)
++		return ret;
++	usleep_range(1000, 1500);
++	ret = lt6911_write(lt, D_INTERNAL, 0x03, 0xff);
++	if (!ret)
++		ret = lt6911d_cmd(lt, 0x04, 1000);
++	if (!ret)
++		ret = lt6911_write(lt, D_BANK, 0x5e, src ? 0xdf : 0x5f);
++	if (!ret)
++		ret = lt6911d_cmd(lt, 0x20, 1000);
++	if (!ret && src)
++		ret = lt6911_write(lt, D_BANK, 0x58, 0x21);
++	if (!ret && src)
++		ret = lt6911_write_block(lt, D_BANK, 0x59, src, LT6911_FLASH_PAGE);
++	if (!ret)
++		ret = lt6911d_address(lt, addr);
++	if (!ret)
++		ret = lt6911d_cmd(lt, 0x10, src ? 5000 : 1000);
++	if (!ret && dst)
++		ret = lt6911_read_block(lt, D_BANK, 0x5f, dst, LT6911_FLASH_PAGE);
++	if (!ret)
++		usleep_range(10000, 11000);
++	return ret;
++}
++
++static int lt6911d_read_flash(struct lt6911 *lt, u16 addr, u8 *dst, size_t size)
++{
++	int ret = lt6911d_begin(lt);
++	size_t i;
++
++	for (i = 0; !ret && i < size; i += LT6911_FLASH_PAGE)
++		ret = lt6911d_page(lt, addr + i, dst + i, NULL);
++	return lt6911d_end(lt, ret);
++}
++
++/* If a transfer failed after erase, restore only a confirmed blank
++ * version page. Never erase again, resume a partial EDID or hide failure.
++ */
++static void lt6911d_recover_version(struct lt6911 *lt, const u8 *version)
++{
++	u8 page[LT6911_VERSION_SIZE];
++	int ret;
++
++	ret = lt6911d_read_flash(lt, D_VERSION, page, sizeof(page));
++	if (ret || !memcmp(page, version, sizeof(page)))
++		return;
++	if (memchr_inv(page, 0xff, sizeof(page)))
++		return;
++	ret = lt6911d_begin(lt);
++	if (!ret)
++		ret = lt6911d_page(lt, D_VERSION, NULL, version);
++	ret = lt6911d_end(lt, ret);
++	if (!ret)
++		ret = lt6911d_read_flash(lt, D_VERSION, page, sizeof(page));
++	if (ret || memcmp(page, version, sizeof(page)))
++		dev_err(lt->dev, "failed to restore LT6911D version page\n");
++}
++
++static int lt6911d_program(struct lt6911 *lt, const u8 *edid)
++{
++	u8 version[LT6911_VERSION_SIZE], verify[LT6911_VERSION_SIZE];
++	int ret, i;
++
++	/* Preserve even the padding. The /proc string normalises 0xff. */
++	ret = lt6911d_read_flash(lt, D_VERSION, version, sizeof(version));
++	if (ret)
++		return ret;
++	ret = lt6911d_begin(lt);
++	if (!ret)
++		ret = lt6911d_cmd(lt, 0x04, 1000);
++	if (!ret)
++		ret = lt6911d_address(lt, D_EDID);
++	if (ret)
++		return lt6911d_end(lt, ret);
++	ret = lt6911d_cmd(lt, 0x01, 1000);
++	/* An I/O error does not prove the erase command was ignored. */
++	msleep(600);
++
++	for (i = 0; !ret && i < LT6911_EDID_SIZE; i += LT6911_FLASH_PAGE)
++		ret = lt6911d_page(lt, D_EDID + i, NULL, edid + i);
++	if (!ret)
++		ret = lt6911d_page(lt, D_VERSION, NULL, version);
++	ret = lt6911d_end(lt, ret);
++	if (ret) {
++		lt6911d_recover_version(lt, version);
++		return ret;
++	}
++
++	/* The common proc writer checks all eight EDID pages as well. */
++	ret = lt6911d_read_flash(lt, D_VERSION, verify, sizeof(verify));
++	if (ret)
++		return ret;
++	return memcmp(version, verify, sizeof(version)) ? -EIO : 0;
++}
++
+ static int lt6911_check_chip_id(struct lt6911 *lt)
+ {
+ 	unsigned int i;
+@@ -570,13 +760,18 @@
+ 			return ret;
+ 	}
+ 
+-	if (id[0] != 0x17 || id[1] != 0x04 || id[2] != 0x83) {
+-		dev_err(lt->dev, "not an LT6911UXC: ID %02x %02x %02x\n",
+-			id[0], id[1], id[2]);
+-		return -ENODEV;
++	if (id[0] == 0x17 && id[1] == 0x04 && id[2] == 0x83) {
++		dev_info(lt->dev, "LT6911UXC found\n");
++		return 0;
+ 	}
+ 
+-	dev_info(lt->dev, "LT6911UXC found\n");
++	ret = lt6911_disable(lt);
++	if (ret)
++		return ret;
++	ret = lt6911d_identify(lt);
++	if (ret)
++		return dev_err_probe(lt->dev, ret, "unknown HDMI receiver\n");
++	dev_info(lt->dev, "LT6911D found\n");
+ 	return 0;
+ }
+ 
+@@ -1053,6 +1248,13 @@
+ {
+ 	int ret, i;
+ 
++	if (lt->is_d) {
++		ret = lt6911d_read_flash(lt, D_VERSION, (u8 *)str, LT6911_VERSION_SIZE);
++		if (ret)
++			return ret;
++		goto format;
++	}
++
+ 	ret = lt6911_write_sys_seq(lt, lt6911_flash_read_seq,
+ 				   ARRAY_SIZE(lt6911_flash_read_seq));
+ 	if (ret)
+@@ -1063,6 +1265,7 @@
+ 	if (ret)
+ 		return ret;
+ 
++format:
+ 	for (i = 0; i < LT6911_VERSION_SIZE; i++) {
+ 		if (str[i] == (char)0xff)
+ 			str[i] = '\0';
+@@ -1124,6 +1327,9 @@
+ {
+ 	int ret, i;
+ 
++	if (lt->is_d)
++		return lt6911d_read_flash(lt, D_EDID, edid, LT6911_EDID_SIZE);
++
+ 	ret = lt6911_write_sys_seq(lt, lt6911_flash_read_seq,
+ 				   ARRAY_SIZE(lt6911_flash_read_seq));
+ 	if (ret)
+@@ -1153,6 +1359,9 @@
+ 	char version[LT6911_VERSION_SIZE + 1];
+ 	int ret, i;
+ 
++	if (lt->is_d)
++		return lt6911d_program(lt, edid);
++
+ 	ret = lt6911_version_read(lt, version);
+ 	if (ret)
+ 		return ret;
+@@ -1364,6 +1573,81 @@
+ 	mutex_unlock(&lt->buf_lock);
+ }
+ 
++/* The D firmware publishes timing and audio on E0 without opening E0:EE.
++ * Sample after the interrupt payload has settled and reject torn modes.
++ */
++static int lt6911d_info(struct lt6911 *lt)
++{
++	u8 clk[3], timing[8], after[8], fw[4], fmt;
++	u16 w, h, ht, vt, rate;
++	unsigned int scale = 2, i, fps;
++	u32 clock;
++	int ret;
++
++	msleep(20);
++	for (i = 0; i < sizeof(timing); i++) {
++		ret = lt6911_read(lt, D_BANK, 0x88 + i, &timing[i]);
++		if (ret)
++			return ret;
++	}
++	for (i = 0; i < sizeof(clk); i++) {
++		ret = lt6911_read(lt, D_BANK, 0x85 + i, &clk[i]);
++		if (ret)
++			return ret;
++	}
++	ret = lt6911_read_be16(lt, D_BANK, 0x90, &rate);
++	if (ret)
++		return ret;
++	for (i = 0; i < sizeof(fw); i++) {
++		ret = lt6911_read(lt, D_BANK, 0x80 + i, &fw[i]);
++		if (ret)
++			return ret;
++	}
++	/* 25.05.13.01 reports full horizontal counts for 8-bit YUV420. */
++	if (!memcmp(fw, "\x25\x05\x13\x01", sizeof(fw))) {
++		ret = lt6911_read(lt, D_BANK, 0x96, &fmt);
++		if (ret)
++			return ret;
++		if (fmt == 0x0a)
++			scale = 1;
++	}
++	for (i = 0; i < sizeof(after); i++) {
++		ret = lt6911_read(lt, D_BANK, 0x88 + i, &after[i]);
++		if (ret)
++			return ret;
++	}
++	if (memcmp(timing, after, sizeof(timing)))
++		return -EAGAIN;
++
++	ht = get_unaligned_be16(timing);
++	vt = get_unaligned_be16(timing + 2);
++	w = get_unaligned_be16(timing + 4);
++	h = get_unaligned_be16(timing + 6);
++	clock = ((clk[0] & 0x0f) << 16) | (clk[1] << 8) | clk[2];
++	mutex_lock(&lt->buf_lock);
++	if (rate && rate != U16_MAX)
++		lt6911_set_text(&lt->asr, "%u\n", rate);
++	else
++		lt6911_set_text(&lt->asr, "disappear\n");
++	lt6911_set_text(&lt->hdcp, "unknown hdcp\n");
++	mutex_unlock(&lt->buf_lock);
++
++	if (!w || !h) {
++		lt6911_video_lost(lt, true);
++		return 0;
++	}
++	if (ht <= w || vt <= h || ht > U16_MAX / scale || vt == U16_MAX)
++		return -EAGAIN;
++	fps = clock * 2000U / ((u32)ht * scale * vt);
++	if (!fps || fps > U16_MAX)
++		return -EAGAIN;
++	if (force_width > 0 && force_height > 0)
++		lt6911_force_resolution(lt, force_width, force_height, force_fps);
++	else
++		lt6911_force_resolution(lt, w * scale, h, fps);
++	return 0;
++}
++
+ static void lt6911_info_work_fn(struct work_struct *work)
+ {
+ 	struct lt6911 *lt = container_of(work, struct lt6911, info_work);
+@@ -1372,6 +1656,16 @@
+ 
+ 	mutex_lock(&lt->chip_lock);
+ 
++	if (lt->is_d) {
++		int ret = lt6911d_info(lt);
++
++		if (ret == -EAGAIN)
++			ret = lt6911d_info(lt);
++		if (ret)
++			lt6911_video_lost(lt, false);
++		goto out;
++	}
++
+ 	if (lt6911_enable(lt))
+ 		goto out;
+ 	if (lt6911_disable_watchdog(lt))
+@@ -1462,7 +1756,8 @@
+ static ssize_t lt6911_chip_id_read(struct file *file, char __user *ubuf,
+ 				   size_t count, loff_t *ppos)
+ {
+-	static const char id[] = "lt6911uxc\n";
++	struct lt6911 *lt = pde_data(file_inode(file));
++	const char *id = lt->is_d ? "lt6911d\n" : "lt6911uxc\n";
+ 
+ 	return simple_read_from_buffer(ubuf, count, ppos, id, strlen(id));
+ }
+@@ -1806,6 +2101,13 @@
+ 	if (ret)
+ 		goto out_unlock;
+ 
++	if (lt->is_d) {
++		mutex_lock(&lt->buf_lock);
++		lt->edid_snapshot_len = 0;
++		mutex_unlock(&lt->buf_lock);
++		lt->edid_read_ts = 0;
++	}
++
+ 	ret = lt6911_edid_write(lt, wbuf);
+ 	if (ret)
+ 		goto out_unlock;
+@@ -1893,6 +2195,10 @@
+ 	u8 *wbuf;
+ 	int ret;
+ 
++	/* The D version shares its erase sector with the live EDID. */
++	if (lt->is_d)
++		return -EOPNOTSUPP;
++
+ 	/* Same VLA fix as the EDID writer, same reason. */
+ 	if (!count || count > LT6911_VERSION_SIZE)
+ 		return -EINVAL;
+@@ -2313,7 +2619,7 @@
+ 	mutex_lock(&lt6911_instance_lock);
+ 	if (lt6911_instance) {
+ 		mutex_unlock(&lt6911_instance_lock);
+-		dev_err(dev, "a second LT6911UXC cannot share /proc\n");
++		dev_err(dev, "a second LT6911 cannot share /proc\n");
+ 		ret = -EBUSY;
+ 		goto err_power;
+ 	}
+@@ -2426,12 +2732,15 @@
+ }
+ 
+ static const struct of_device_id lt6911_of_match[] = {
++	{ .compatible = "sipeed,nanokvm-pro-lt6911" },
++	{ .compatible = "lontium,lt6911d" },
+ 	{ .compatible = "lontium,lt6911uxc" },
+ 	{ }
+ };
+ MODULE_DEVICE_TABLE(of, lt6911_of_match);
+ 
+ static const struct i2c_device_id lt6911_i2c_id[] = {
++	{ "lt6911d" },
+ 	{ "lt6911uxc" },
+ 	{ }
+ };
+@@ -2448,5 +2757,5 @@
+ };
+ module_i2c_driver(lt6911_driver);
+ 
+-MODULE_DESCRIPTION("Lontium LT6911UXC management for NanoKVM-Pro");
++MODULE_DESCRIPTION("Lontium LT6911UXC and LT6911D management for NanoKVM-Pro");
+ MODULE_LICENSE("GPL");

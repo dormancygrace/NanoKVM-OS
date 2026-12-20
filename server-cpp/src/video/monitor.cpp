@@ -808,8 +808,12 @@ std::string board()
 }
 std::string receiver_chip()
 {
-	if (booted_video_pool().ax630c)
-		return identity_value("/proc/lt6911_info/chip_id", {"lt6911uxc"}) == "lt6911uxc" ? "ux" : "";
+	if (booted_video_pool().ax630c) {
+		auto chip = identity_value("/proc/lt6911_info/chip_id", {"lt6911uxc", "lt6911d"});
+		if (chip == "lt6911uxc") return "ux";
+		if (chip == "lt6911d") return "d";
+		return "";
+	}
 	return identity_value("/etc/kvm/hdmi_version", {"c", "ux", "d", "ue"});
 }
 

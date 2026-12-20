@@ -10,7 +10,12 @@ int main()
 	CHECK(pro.high_refresh());
 	CHECK(!pro.power_cycle());
 	CHECK(!pro.checked_once());
-	for (auto chip : {"", "c", "d", "ue"}) {
+	const Hardware pro_d{"pro", "d"};
+	CHECK(pro_d.profile_supported());
+	CHECK(pro_d.high_refresh());
+	CHECK(!pro_d.power_cycle());
+	CHECK(!pro_d.checked_once());
+	for (auto chip : {"", "c", "ue"}) {
 		Hardware unknown{"pro", chip};
 		CHECK(!unknown.profile_supported());
 	}
@@ -19,6 +24,10 @@ int main()
 	CHECK(profile_path_at(pro, "/edid", 2160, 60, available) == "/edid/NanoKVM-monitor-2160-30.bin");
 	CHECK(profile_path_at(pro, "/edid", 1440, 50, available) == "/edid/NanoKVM-monitor-1440-50.bin");
 	CHECK(profile_path_at(pro, "/edid", 2160, 30, missing) == "/edid/NanoKVM-monitor-2160.bin");
+	for (auto height : {0, 720, 1080, 1440, 2160, 3440})
+		for (int fps : {30, 50, 60, 90, 120})
+			CHECK(profile_path_at(pro_d, "/edid", height, fps, available) ==
+			      profile_path_at(pro, "/edid", height, fps, available));
 	const Hardware cube{"alpha", "c"};
 	CHECK(cube.power_cycle());
 	CHECK(!cube.high_refresh());

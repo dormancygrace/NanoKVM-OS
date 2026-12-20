@@ -23,8 +23,7 @@ struct Hardware {
 	// EDID programming.
 	bool profile_supported() const
 	{
-		if (board == "pro") return chip == "ux";
-		if (board == "pcie") return chip == "ux" || chip == "d";
+		if (board == "pro" || board == "pcie") return chip == "ux" || chip == "d";
 		if (board == "alpha" || board == "beta") return chip == "c" || chip == "ux" || chip == "d";
 		return false;
 	}

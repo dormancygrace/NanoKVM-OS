@@ -634,7 +634,8 @@ slot the SPL chose, the stock 4.19 kernel as well as the mainline one.
   Three of their patches are left out: the auto-CMD23 change (U-Boot 2026.10
   has its own), and the boot counter and chainload slot, which the boot flow
   below does not use.
-- `0023` keeps `.bss` inside the image range when ld.lld links it.
+- `0023` aligns the shared relocation and BSS address to a cache line
+  and keeps `.bss` inside the image range when ld.lld links it.
 - `0024` adds the `axgzip` command, the Axera header and payload word sum
   checks, and a software decoder. The software decoder checks the full
   payload CRC-32 and each block's input and output CRCs.

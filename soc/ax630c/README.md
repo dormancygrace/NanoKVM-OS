@@ -319,10 +319,9 @@ soc/ax630c/build-server.sh -o OUT
 
 builds NanoKVM-Server and its helpers into `OUT/server-out` and the web UI
 into `OUT/images/web`, from the sources the SG2002 build pins
-(`platform/build.sh` fetches and checks them). The libraries the server links
-against are Alpine 3.25's for aarch64 (OpenSSL, zlib, libcurl, libc++), which
-`apk.static` installs in `OUT/sysroot`; `OUT/sysroot-packages.txt` lists their
-versions. The C++ runtime is linked in, as on the SG2002. The capture library
+(`platform/build.sh` fetches and checks them). I use the Alpine 3.25 aarch64 packages
+for OpenSSL, libcurl and libc++. `apk.static` installs them in `OUT/sysroot`.
+The file `OUT/sysroot-packages.txt` lists the versions. The C++ runtime is linked in, as on the SG2002. The capture library
 uses `rootfs/kvm_pro.c` for VIN, `rootfs/transform.c` for DMA buffers
 and image operations, and `rootfs/hantro.c` for the encoders.
 
@@ -331,6 +330,13 @@ libraries I compile, including the initramfs and boot helper. Both cores
 support NEON and CRC32. Clang's plain Cortex-A53 target also enables AES
 and SHA instructions that trap on this board. Alpine packages keep their
 distribution flags.
+
+I build the pinned zlib-ng in compatibility mode for the server and the
+IPP helpers. Both cores support the NEON and CRC32 paths. The build omits
+DotProd and PMULL/EOR3 and checks the exported functions against Alpine
+zlib. The root filesystem installs the same shared library as a local
+`nanokvm-zlib` package with its license. The compressed size can differ
+from Alpine zlib at the same compression level.
 
 The software JPEG decoder requires libjpeg-turbo's NEON routines on
 AArch64. This setting does not affect the JENC hardware encoder.

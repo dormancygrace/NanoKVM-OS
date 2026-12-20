@@ -3,6 +3,7 @@ import { Alert, Button, Checkbox, Input, Modal, Radio, Spin } from 'antd';
 import { FileUpIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import { getHostname } from '@/api/vm';
 import { http } from '@/lib/http';
 import { Panel } from '@/components/ui/settings';
 import { PanelTitle } from '@/components/ui/settings.tsx';
@@ -24,6 +25,24 @@ type Preview = {
 // What a request says; the archive, when there is one, goes beside it as a file.
 type Request = { password: string; archivePassword: string; options: Options; token?: string };
 const maxArchive = 4 * 1024 * 1024;
+const defaultBackupName = 'NanoKVM-settings';
+const maxBackupNameLength = 80;
+
+function backupNameStem(name: string) {
+  return name
+    .trim()
+    .slice(0, maxBackupNameLength)
+    .replace(/[<>:"/\\|?*\p{Cc}]/gu, '-')
+    .trim()
+    .replace(/[.\s]+$/, '');
+}
+
+function backupFilename(name: string | undefined, suggested: string) {
+  const stem = name && backupNameStem(name.trim().replace(/(?:\.nkos)+$/i, ''));
+  const base = stem || suggested;
+  const reserved = /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(base);
+  return (reserved ? '_' + base : base) + '.nkos';
+}
 // The server's limits in UTF-8 bytes: it refuses a shorter password, and the
 // page warns about one under the recommended length.
 const minBackupPassword = 6;
@@ -104,6 +123,8 @@ export const Recovery = () => {
   const { t } = useTranslation();
   const label = (key: string) => t(`settings.recovery.${key}`);
   const [backupPassword, setBackupPassword] = useState('');
+  const [suggestedBackupName, setSuggestedBackupName] = useState(defaultBackupName);
+  const [backupName, setBackupName] = useState<string>();
   const [archivePassword, setArchivePassword] = useState('');
   // Encrypted unless the administrator turns it off.
   const [encrypt, setEncrypt] = useState(true);
@@ -130,6 +151,13 @@ export const Recovery = () => {
 
   useEffect(() => {
     let active = true;
+    getHostname()
+      .then(({ code, data }) => {
+        if (active && code === 0 && data?.hostname) {
+          setSuggestedBackupName(backupNameStem(defaultBackupName + '-' + data.hostname));
+        }
+      })
+      .catch(() => {});
     http
       .get<{
         available: boolean;
@@ -189,7 +217,7 @@ export const Recovery = () => {
     const url = URL.createObjectURL(archive);
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = 'NanoKVM-settings.nkos';
+    anchor.download = backupFilename(backupName, suggestedBackupName);
     anchor.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
@@ -306,6 +334,16 @@ export const Recovery = () => {
             ) : (
               <Alert type="warning" showIcon title={label('unencryptedWarning')} />
             )}
+            <label className="mt-3 flex flex-col gap-2">
+              {label('backupFilename')}
+              <Input
+                value={backupName ?? suggestedBackupName}
+                placeholder={suggestedBackupName}
+                maxLength={maxBackupNameLength}
+                suffix=".nkos"
+                onChange={(e) => setBackupName(e.target.value)}
+              />
+            </label>
             <Button
               className="mt-3"
               disabled={encrypt && !backupValid}

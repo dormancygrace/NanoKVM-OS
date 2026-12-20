@@ -23,6 +23,7 @@ from Sipeed's SDK, and a full eMMC image replaces the stock system.
 | `build-server.sh` | Builds NanoKVM-Server, its helpers and the web UI for aarch64 |
 | `build-boot.sh` | Builds the first-stage loader, its DDR-init partition and TF-A |
 | `build-image.sh` | Assembles the full eMMC image |
+| `build-slot-b.sh` | Builds the [first-install package](slot-b.md) for the factory system in A |
 
 ## Kernel
 
@@ -748,6 +749,16 @@ Do not drive the block by hand with `mw`: the output region must hold no CPU
 cache lines while the block writes it. Stale lines overwrite parts of a
 correct output, mostly at its start; `axgzip` cleans and invalidates the
 range by address, and without that the output CRC is wrong.
+
+## Factory slot B installation
+
+Run `soc/ax630c/build-slot-b.sh OUT BOOT UBOOT KERNEL ROOTFS` with the
+same signed build directories as the full image. See the [installation
+guide](slot-b.md) for requirements and rollback. The package keeps the
+factory SPL and DDR initialization. It carries a BL32 template with
+the EIP-130 firmware removed. The stock system reads that member from
+its own SPL, repacks BL32 and checks the exact signed build digest
+before writing anything to B.
 
 ## Full eMMC image
 

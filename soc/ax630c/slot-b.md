@@ -1,0 +1,46 @@
+# NanoKVM Pro slot B candidate
+
+This package is for a first installation from Sipeed's running NanoKVM Pro system in slot A. I installed from factory slot A on an AX630C Pro Desk with LT6911UXC after removing the earlier /nkos installation. I verified the return to A and a second start of B. I have not tested recovery after a power cut. Use a test device with local access. Skip this package on SG2002 boards, a modified partition layout, or a system already using /nkos.
+
+The installer overwrites the five boot components in slot B and creates /nkos on the factory root filesystem. It preserves slot A, SPL, DDR initialization and the partition layout. It reads the EIP-130 firmware from the installed SPL, reconstructs BL32 in RAM and requires a byte-for-byte match with the signed build. A different firmware revision stops installation before writes. The archive contains no SPL or full eMMC image.
+
+## Before installation
+
+Save any data you need on another machine, including any previous slot B images. Have a copy of the appropriate factory recovery image, a USB data cable and physical access to the board. Use stable power and wired Ethernet. Confirm that you can sign in to the factory system and that its root login is private. The new system inherits the factory root login and Ethernet address on this installation path. Its SSH host key changes. Verify it locally before trusting a new key.
+
+The archive checksum detects corruption. Authenticate the release separately before running any code as root. Put the archive and checksum in a private directory on the factory filesystem, outside /nkos. With at least 1.25 GiB free after extraction, run as root on the Pro.
+
+```sh
+sha256sum -c nanokvm-pro-slot-b.tar.sha256
+tar xf nanokvm-pro-slot-b.tar
+cd nanokvm-pro-slot-b
+bash install.sh --check
+```
+
+The check performs no partition writes. Continue only on success. Do not run a vendor update at the same time.
+
+```sh
+bash install.sh --install
+```
+
+Wait for confirmation that slot B is ready, then run `reboot`. If installation stops before confirmation, stay in the factory system. Check the reported error and use `/etc/init.d/S99checkboot systemA` before restarting. An interrupted installation can leave an incomplete slot B. The installer refuses to replace an existing /nkos directory.
+
+## Return to slot A
+
+On a successful boot the new system confirms B after SSH starts. If it cannot confirm, the loader can fall back to A on reset. This depends on a working factory slot and watchdog. To request a return from the installed system, verify that /media/stock/nkos/carrier is absent, then run as root.
+
+```sh
+test ! -e /media/stock/nkos/carrier && rm /media/stock/nkos/boot-once && sync && reboot
+```
+
+The intermediate boot waits 300 seconds for SSH diagnostics before it restarts into the factory system. Allow additional time for both boots. This keeps the new slot B contents and /nkos files. It does not restore the previous contents of B.
+
+## Start the installed system again
+
+After the return above, sign in to the factory system in A. The following commands select the installation that is already in B. Use them only with the same slot contents and /nkos directory that you just tested.
+
+```sh
+test -s /nkos/rootfs.img && test ! -e /nkos/carrier &&
+    touch /nkos/boot-once && sync &&
+    /etc/init.d/S99checkboot systemB && reboot
+```

@@ -16,6 +16,9 @@ inputs:
   image:
     description: attach the SD image (it is always built, as a check that the packages install)
     default: 'true'
+  pro_installer:
+    description: include the NanoKVM Pro slot B installer
+    default: 'false'
   offline:
     description: include the offline update archive in public releases
     default: 'true'
@@ -50,6 +53,7 @@ runs:
       env:
         OUT: ${{ inputs.out }}
         IMAGE: ${{ inputs.image }}
+        PRO_INSTALLER: ${{ inputs.pro_installer }}
         OFFLINE: ${{ inputs.offline }}
       run: |
         a=$OUT/assets
@@ -69,7 +73,11 @@ runs:
         if [ "$OFFLINE" = true ] && [ ! -f "$OUT/offline-no-baseline" ]; then
           cp "$OUT/release/NanoKVM-OS-$NANOKVM_VERSION-offline.tar" "$a/"
         fi
-        python3 scripts/release_assets.py "$a" "$NANOKVM_VERSION"
+        args=()
+        if [ "$PRO_INSTALLER" = true ]; then
+          args+=(--pro-installer "$OUT/release/pro-installer.tar")
+        fi
+        python3 scripts/release_assets.py "$a" "$NANOKVM_VERSION" "${args[@]}"
         ls -la "$a/public" "$a/packages"
         cat "$a/packages/SHA256SUMS"
         if [ -f "$a/public/SHA256SUMS.$NANOKVM_VERSION" ]; then

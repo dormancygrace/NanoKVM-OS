@@ -74,6 +74,8 @@ done
 kout=$out/build
 rm -rf "$kout"; mkdir -p "$kout"
 cp "$here/kernel/config" "$kout/.config"
+# Keep kernel exports used by the external AIC8801 modules.
+cp "$here/kernel/ksyms-keep.txt" "$ksrc/nanokvm-ksyms-keep.txt"
 "$ksrc/scripts/config" --file "$kout/.config" --set-str INITRAMFS_SOURCE "$out/initramfs/list"
 make="make -C $ksrc O=$kout ARCH=arm64 LLVM=1 -j$(nproc)"
 $make olddefconfig >/dev/null

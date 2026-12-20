@@ -36,6 +36,46 @@
       }
     },
     {
+      "name": "OP-TEE OS (Pro)",
+      "path": "soc/ax630c/sources.lock",
+      "pattern": "^optee-os\\s+\\S*/([0-9.]+)\\.tar\\.gz",
+      "kind": "github-tags",
+      "repo": "OP-TEE/optee_os",
+      "upstream_pattern": "^([0-9]+\\.[0-9]+\\.[0-9]+)$",
+      "lock_entry": "optee-os",
+      "report_only": "Qualify the AX630C port and boot chain together."
+    },
+    {
+      "name": "TF-A (Pro)",
+      "path": "soc/ax630c/sources.lock",
+      "pattern": "^tf-a\\s+\\S*/v([0-9.]+)\\.tar\\.gz",
+      "kind": "github-tags",
+      "repo": "ARM-software/arm-trusted-firmware",
+      "upstream_pattern": "^v([0-9]+\\.[0-9]+\\.[0-9]+)$",
+      "lock_entry": "tf-a",
+      "report_only": "Qualify the AX630C port and boot chain together."
+    },
+    {
+      "name": "Sipeed AX620E SDK (Pro SPL)",
+      "path": "soc/ax630c/sources.lock",
+      "pattern": "^# SDK_VERSION=V([0-9.]+_[0-9]+)$",
+      "kind": "index",
+      "url": "https://raw.githubusercontent.com/sipeed/maix_ax620e_sdk/main/build/version.mak",
+      "upstream_pattern": "^SDK_VERSION=V([0-9.]+_[0-9]+)$",
+      "separator": "_",
+      "lock_entry": "ax620e-sdk",
+      "report_only": "The vendor versions the complete SDK. Review the pinned paths together."
+    },
+    {
+      "name": "NanoKVM LLVM SDK",
+      "path": "soc/sg2002/llvm/release",
+      "pattern": "^LLVM_VERSION=([0-9.]+)$",
+      "kind": "index",
+      "url": "https://raw.githubusercontent.com/dormancygrace/nanokvm-llvm/main/build/fetch",
+      "upstream_pattern": "^get LLVM-([0-9]+\\.[0-9]+\\.[0-9]+)-Linux-X64\\.tar\\.xz ",
+      "report_only": "Track the SDK version separately from C906 backend revisions."
+    },
+    {
       "name": "osdrv",
       "path": "soc/sg2002/sources.lock",
       "pattern": "^osdrv\\s+\\S+\\s+([0-9a-f]{40})",

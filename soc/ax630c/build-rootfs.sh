@@ -75,7 +75,10 @@ printf '%s\n' https://dl-cdn.alpinelinux.org/alpine/v3.25/main \
 # the time zone setting.
 chroot "$r" /sbin/apk --no-cache add alpine-base chrony tzdata openssh-server \
     libssl3 libcrypto3 zlib libcurl iproute2 ethtool wpa_supplicant hostapd iw nftables \
-    avahi avahi-openrc dbus dbus-openrc dnsmasq openresolv
+    avahi avahi-openrc dbus dbus-openrc dnsmasq openresolv e2fsprogs-extra
+# root's password where no stock system provides one (the full eMMC image):
+# "root", as on the SG2002 system. On the stock partition /init replaces it.
+printf 'root:root\n' | chroot "$r" chpasswd
 umount -l "$r/dev" "$r/proc"
 rm "$r/etc/resolv.conf"
 
@@ -154,6 +157,8 @@ install -m 0755 "$repo/firmware/alpine/openrc/nanokvm-mdns" "$r/etc/init.d/nanok
 install -m 0644 "$repo"/firmware/alpine/etc/sysctl.d/*.conf "$r/etc/sysctl.d/"
 install -D -m 0644 "$repo/firmware/alpine/etc/ssh/sshd_config.d/10-nanokvm-limits.conf" \
     "$r/etc/ssh/sshd_config.d/10-nanokvm-limits.conf"
+# Root signs in with its password as on the SG2002, within those limits.
+printf 'PermitRootLogin yes\n' > "$r/etc/ssh/sshd_config.d/00-nanokvm-root.conf"
 # Scheduled tasks: crond reads the crontabs in /etc/kvm/cron/crontabs, where
 # S49persistent-cron (run by nkos-policy) points the spool, and runs them
 # through run-task.

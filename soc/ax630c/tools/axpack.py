@@ -8,6 +8,9 @@ Usage:
   axpack.py sign <payload> <out.img> --key private.pem
   axpack.py check <payload|img> [--expect raw]   (validates, then decodes with the reference decoder)
   axpack.py hdrcheck <img>                       (validates the Axera header only)
+  axpack.py spl <spl.bin> <out.img> --key private.pem --fw engine.bin
+                                     (the boot ROM's 256 KiB first stage)
+  axpack.py ddrinit <out.img> --key private.pem         (the DDR-init partition: a header, no payload)
 Every command exits 1 with a message on a malformed input.
 """
 import argparse, hashlib, os, re, struct, subprocess, sys, tempfile
@@ -405,9 +408,10 @@ def decode(payload, groups=True):
 def openssl(*args, **kw):
     return subprocess.run(['openssl', *args], capture_output=True, check=True, **kw)
 
-def sign(payload, keyfile, capability=0x54FAFE):
-    """The header carries the key as RSA-2048 with exponent 65537, so any other key is
-    refused; the signature is verified with the public key before the image is written."""
+def rsa_sign(payload, keyfile):
+    """Returns the key's modulus and the RSA-2048 SHA-256 PKCS#1 v1.5 signature of payload.
+    The header carries the key as RSA-2048 with exponent 65537, so any other key is
+    refused; the signature is verified with the public key before it is used."""
     text = openssl('pkey', '-in', keyfile, '-noout', '-text', text=True).stdout
     need(re.search(r'Private-Key: \(%d bit' % KEY_BITS, text), 'the key is not RSA-%d' % KEY_BITS)
     need(re.search(r'publicExponent: %d ' % KEY_E, text), 'the key exponent is not %d' % KEY_E)
@@ -424,27 +428,69 @@ def sign(payload, keyfile, capability=0x54FAFE):
         need(v.returncode == 0, 'the signature does not verify with the public key')
         sig = open(sf, 'rb').read()
     need(len(sig) == KEY_BITS // 8, 'signature of %d bytes' % len(sig))
+    return n, sig
+
+def header(payload, keyfile, capability, key_at, e_at, sig_at):
+    """The fields every Axera header shares: sum, magic, capability, payload size and sum,
+    and the key and signature, both little-endian, at the offsets of the header's kind."""
     need(len(payload) % 4 == 0, 'payload size %d is not a multiple of 4' % len(payload))
+    n, sig = rsa_sign(payload, keyfile)
     h = bytearray(HDR_SIZE)
     struct.pack_into('<IIII', h, 4, HDR_MAGIC, capability, len(payload), 0)
     struct.pack_into('<I', h, 20, word_sum(payload, 0, len(payload) // 4))
-    struct.pack_into('<I', h, 44, 0x02000800)
-    h[48:48 + 256] = n.to_bytes(256, 'little')
-    struct.pack_into('<I', h, 48 + 384, 0x02010020)
-    h[48 + 388:48 + 392] = KEY_E.to_bytes(4, 'little')
-    struct.pack_into('<I', h, 48 + 392, 0x01000800)
-    h[48 + 396:48 + 396 + 256] = sig[::-1]
+    struct.pack_into('<I', h, key_at - 4, 0x02000800)
+    h[key_at:key_at + 256] = n.to_bytes(256, 'little')
+    struct.pack_into('<I', h, e_at - 4, 0x02010020)
+    h[e_at:e_at + 4] = KEY_E.to_bytes(4, 'little')
+    struct.pack_into('<I', h, sig_at - 4, 0x01000800)
+    h[sig_at:sig_at + 256] = sig[::-1]
+    return h
+
+def seal(h):
     struct.pack_into('<I', h, 0, word_sum(h, 2, (HDR_SIZE - 8) // 4))
-    return bytes(h) + payload
+    return bytes(h)
+
+def sign(payload, keyfile, capability=0x54FAFE):
+    """Header of the images the first stage loads (and of the DDR-init partition): room for
+    a 3072-bit key, so the exponent and the signature sit behind 384 bytes."""
+    return seal(header(payload, keyfile, capability, 48, 48 + 388, 48 + 396)) + payload
+
+# ---------------------------------------------------------------- first stage for the boot ROM
+SPL_COPY = 0x20000       # the ROM reads a copy at 0 and a backup copy 128 KiB later
+SPL_FW = 0xCC00          # the security engine firmware member, in each copy
+SPL_MAX = SPL_FW - HDR_SIZE
+SPL_FW_MAX = SPL_COPY - SPL_FW
+
+def sign_spl(spl, keyfile, fw, capability=0x54FAFE):
+    """The ROM's header is the common one plus the flash geometry, the security engine
+    firmware member (its size and word sum) and the
+    on-chip memory start. Returns both copies, 256 KiB."""
+    need(len(spl) % 4 == 0, 'SPL size %d is not a multiple of 4' % len(spl))
+    need(0 < len(spl) <= SPL_MAX, 'SPL of %d bytes, at most %d fit before the firmware member'
+         % (len(spl), SPL_MAX))
+    need(len(fw) % 4 == 0, 'firmware size %d is not a multiple of 4' % len(fw))
+    need(0 < len(fw) <= SPL_FW_MAX, 'firmware of %d bytes, at most %d fit' % (len(fw), SPL_FW_MAX))
+    # the ROM's layout: a 2048-bit key, then 128 reserved bytes before the signature
+    h = header(spl, keyfile, capability, 48, 308, 444)
+    struct.pack_into('<IIII', h, 28, 0x01313504, SPL_COPY + HDR_SIZE, SPL_FW, SPL_COPY + SPL_FW)
+    struct.pack_into('<I', h, 16, len(fw))
+    struct.pack_into('<I', h, 24, word_sum(fw, 0, len(fw) // 4))
+    struct.pack_into('<I', h, 856, 0x03000400)
+    one = seal(h) + spl
+    out = bytearray(2 * SPL_COPY)
+    for base in (0, SPL_COPY):
+        out[base:base + len(one)] = one
+        out[base + SPL_FW:base + SPL_FW + len(fw)] = fw
+    return bytes(out)
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['pack', 'sign', 'check', 'hdrcheck'])
+    ap.add_argument('cmd', choices=['pack', 'sign', 'check', 'hdrcheck', 'spl', 'ddrinit'])
     ap.add_argument('inp'); ap.add_argument('out', nargs='?')
     ap.add_argument('--mode', default='lz', choices=['lz', 'lit'])
-    ap.add_argument('--key'); ap.add_argument('--expect')
+    ap.add_argument('--key'); ap.add_argument('--expect'); ap.add_argument('--fw')
     a = ap.parse_args()
-    data = open(a.inp, 'rb').read()
+    data = open(a.inp, 'rb').read() if a.cmd != 'ddrinit' else b''
     try:
         if a.cmd == 'pack':
             need(a.out, 'pack needs an output file')
@@ -458,6 +504,14 @@ def main():
             decode(data)
             img = sign(data, a.key)
             open(a.out, 'wb').write(img)
+            print('signed %d bytes, sha256 %s' % (len(img), hashlib.sha256(img).hexdigest()))
+        elif a.cmd in ('spl', 'ddrinit'):
+            out, key = (a.out, a.key) if a.cmd == 'spl' else (a.inp, a.key)
+            need(out and key, '%s needs an output file and --key' % a.cmd)
+            need(a.cmd == 'ddrinit' or a.fw, 'spl needs --fw')
+            img = (sign_spl(data, key, open(a.fw, 'rb').read()) if a.cmd == 'spl'
+                   else sign(b'', key))
+            open(out, 'wb').write(img)
             print('signed %d bytes, sha256 %s' % (len(img), hashlib.sha256(img).hexdigest()))
         elif a.cmd == 'hdrcheck':
             h, _ = split_image(data)

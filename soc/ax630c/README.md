@@ -325,11 +325,15 @@ The file `OUT/sysroot-packages.txt` lists the versions. The C++ runtime is linke
 uses `rootfs/kvm_pro.c` for VIN, `rootfs/transform.c` for DMA buffers
 and image operations, and `rootfs/hantro.c` for the encoders.
 
-I use `-mcpu=cortex-a53+nocrypto` for the AArch64 user programs and
-libraries I compile, including the initramfs and boot helper. Both cores
-support NEON and CRC32. Clang's plain Cortex-A53 target also enables AES
-and SHA instructions that trap on this board. Alpine packages keep their
-distribution flags.
+I use `-mcpu=ax630c` for the AArch64 programs and libraries I compile,
+including the initramfs and boot helper, when Clang supports the
+[NanoKVM profile](https://github.com/dormancygrace/nanokvm-llvm/pull/67).
+Put the unpacked toolchain's `bin` directory first on PATH for these
+builds. The profile selects both the instruction set and scheduling
+model. I leave `-march` and `-mtune` unset. Older compilers use
+`-mcpu=cortex-a53+nocrypto`. Both targets enable NEON and CRC32.
+Plain `cortex-a53` also enables AES, PMULL and SHA instructions that
+the Pro lacks. Alpine packages keep their distribution flags.
 
 I build the pinned zlib-ng in compatibility mode for the server and the
 IPP helpers. Both cores support the NEON and CRC32 paths. The build omits

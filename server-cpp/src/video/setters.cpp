@@ -163,6 +163,7 @@ std::optional<Failure> validate(const Setting &s, const VideoSettingsReq *batch,
 	    !s.confirm)
 		return Failure{-5, power_cycle_message};
 	if (s.type == "mjpeg_chroma") {
+		if (s.value == 422 && booted_video_pool().ax630c) return Failure{-1, "MJPEG supports only 420 on this device"};
 		if (s.value != 420 && s.value != 422) return Failure{-1, "MJPEG chroma must be 420 or 422"};
 	} else if (s.type == "hevc_direct") {
 		if (s.value != 0 && s.value != 1) return Failure{-1, "hevc_direct must be 0 or 1"};
@@ -196,7 +197,7 @@ std::optional<Failure> validate(const Setting &s, const VideoSettingsReq *batch,
 	} else if (s.type == "type") {
 		if (s.value < 0 || s.value > 2) return Failure{-1, "stream type must be MJPEG, H.264, or H.265"};
 		// Every route that sets the type comes here first, also one without a transport.
-		if (s.value != 0 && pool.cpu_jpeg) return Failure{-1, "this device streams MJPEG only"};
+		if (s.value != 0 && pool.mjpeg_only) return Failure{-1, "this device streams MJPEG only"};
 		auto target = batch_monitor_input(batch);
 		if (s.value == 0) {
 			auto [w, h] = target ? *target : capture_input_size();
@@ -401,7 +402,7 @@ void add_setter_routes(http::Router &router)
 		if (r->bitRate && *r->bitRate != 0 && (*r->bitRate <= 100 || *r->bitRate > max_quality))
 			return api::err(res, -1, "bitrate must be 0 (Auto) or 101-20000 kbit/s");
 		if (r->transport && !valid_transport(*r->transport)) return api::err(res, -1, "transport must be direct, webrtc or mjpeg");
-		if (r->transport && *r->transport != "mjpeg" && booted_video_pool().cpu_jpeg)
+		if (r->transport && *r->transport != "mjpeg" && booted_video_pool().mjpeg_only)
 			return api::err(res, -1, "this device streams MJPEG only");
 		if (auto f = validate_identity(*r)) return api::err(res, f->code, f->msg);
 		auto list = std::make_shared<std::vector<Setting>>();

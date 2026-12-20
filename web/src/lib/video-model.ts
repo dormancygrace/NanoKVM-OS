@@ -77,6 +77,7 @@ export type H264Capability = {
 export type RateTier = { longSide: number; shortSide: number; fps: number };
 
 export type VideoCapabilities = {
+  mjpegChromaSelectable?: boolean;
   // receiver: the HDMI receiver chip, e.g. LT6911UXC; absent or empty if unknown.
   input: { width: number; height: number; fps: number; maxFps: number; receiver?: string };
   monitor: {

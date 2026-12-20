@@ -521,6 +521,7 @@ export const VideoForm = ({
                     )
                   )}
                 {mjpeg &&
+                  caps.mjpegChromaSelectable !== false &&
                   row(
                     t('videoSettings.mjpegChroma'),
                     <Select

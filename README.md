@@ -4,11 +4,11 @@
 
 ### Your tiny KVM. More possibilities.
 
-**Browser KVM, Internet over USB, remote access and a full Alpine system — on SG2002 NanoKVM hardware.**
+**Browser KVM, Internet over USB, remote access and a full Alpine system on NanoKVM hardware.**
 
 [![Latest NanoKVM OS](https://img.shields.io/github/v/release/dormancygrace/NanoKVM-OS?filter=v*&label=NanoKVM%20OS&color=blue)](https://github.com/dormancygrace/NanoKVM-OS/releases/latest)
 ![Platform: SG2002 RISC-V](https://img.shields.io/badge/platform-SG2002%20RISC--V-6366f1)
-[![NanoKVM Pro work in progress](https://img.shields.io/badge/NanoKVM%20Pro-Work%20in%20progress-orange)](PRO_STATUS.md)
+[![NanoKVM Pro Desk beta](https://img.shields.io/badge/NanoKVM%20Pro%20Desk-Beta-yellow)](https://github.com/dormancygrace/NanoKVM-OS/releases/tag/v5.4.0-beta)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-green)](LICENSE)
 [![Sponsor](https://img.shields.io/badge/Sponsor-%E2%9D%A4-ea4aaa)](https://github.com/sponsors/dormancygrace)
 
@@ -17,9 +17,9 @@
 </div>
 
 > [!IMPORTANT]
-> ### 🚀 NanoKVM OS is coming to NanoKVM Pro!
+> ### 🚀 NanoKVM OS is now in beta for NanoKVM Pro Desk!
 >
-> **A real Pro Desk now boots Alpine Linux, runs the NanoKVM OS server and captures HDMI at 2560×1440 at 60 Hz.** The first video path uses software MJPEG. Hardware encoding is still ahead. Released images remain exclusive to Lite, Cube and PCIe (SG2002).
+> The [Pro Desk beta installer](https://github.com/dormancygrace/NanoKVM-OS/releases/tag/v5.4.0-beta) puts NanoKVM OS in **slot B** and keeps the factory system in **slot A**. I tested it on one AX630C board with an LT6911UXC receiver.
 >
 > Special thanks to [@WiesiDeluxe](https://github.com/WiesiDeluxe) and [@vlw](https://github.com/vlw) for making this possible. 💚
 >
@@ -27,7 +27,7 @@
 
 ## ✨ What is NanoKVM OS?
 
-NanoKVM OS is independent community firmware for the **NanoKVM Cube, Lite and PCIe**. Open a browser on your laptop or phone to enter the BIOS, boot an installer or recover a computer that has lost its network connection. Connect the computer to your NanoKVM over HDMI and USB.
+NanoKVM OS is independent community firmware for the **NanoKVM Cube, Lite and PCIe**, with beta support for **Pro Desk**. Open a browser on your laptop or phone to enter the BIOS, boot an installer or recover a computer that has lost its network connection. Connect the computer to your NanoKVM over HDMI and USB.
 
 ![NanoKVM OS tour showing the overview, light and dark themes, remote console and settings](docs/assets/nanokvm-tour.gif)
 
@@ -99,15 +99,16 @@ Start with a KVM, network, serial console, headless server, RustDesk or keyboard
 
 ## 🔌 Compatible devices
 
-**Supports NanoKVM Cube, Lite and PCIe** — the SG2002 RISC-V NanoKVM family. The full image selects the board profile automatically.
+The stable SD image detects Cube, Lite and PCIe (SG2002) automatically. Pro Desk (AX630C) uses a separate installer.
 
-| Device | HDMI receiver | ATX / OLED | Notes |
+| Device | HDMI receiver | ATX / Display | Notes |
 | --- | --- | --- | --- |
 | ✅ **NanoKVM Cube** | LT6911C, LT6911UXC or LT6911D | ATX and OLED | Alpha and serial-production board profiles. Thanks to [@gxcreator](https://github.com/dormancygrace/NanoKVM-OS/issues/2#issuecomment-5694454091) |
 | ✅ **NanoKVM Lite** | LT6911C, LT6911UXC or LT6911D | No ATX. An added OLED is detected | Base profile. Thanks to [@Korenchkin](https://github.com/dormancygrace/NanoKVM-OS/issues/215) |
 | ✅ **NanoKVM PCIe** | LT6911UXC or LT6911D. An LT6911C keeps its stock EDID | ATX and OLED | Board profile and receiver detection. Thanks to [@rockymtngeek](https://github.com/dormancygrace/NanoKVM-OS/issues/8#issuecomment-5825067894) |
+| 🟡 **NanoKVM Pro Desk** | LT6911UXC tested | ATX pending · LCD status screen | [Beta installer](https://github.com/dormancygrace/NanoKVM-OS/releases/tag/v5.4.0-beta) · [Hardware progress](PRO_STATUS.md) |
 
-**NanoKVM Pro and NanoKVM USB are incompatible with this image.** See [board support](soc/sg2002/boards/README.md) for hardware details.
+**Do not use the [SG2002 image](soc/sg2002/boards/README.md) on NanoKVM Pro or NanoKVM USB.**
 
 <a id="install"></a>
 <a id="updates"></a>
@@ -116,7 +117,8 @@ Start with a KVM, network, serial console, headless server, RustDesk or keyboard
 
 | Starting point | Next step |
 | --- | --- |
-| Stock Sipeed firmware | Follow the [migration guide](https://dormancygrace.github.io/NanoKVM-OS/docs/STOCK-INSTALL.html) to install NanoKVM OS on the same card using the stock updater. |
+| 🟡 Pro Desk on factory firmware | Follow the [Pro beta instructions](https://github.com/dormancygrace/NanoKVM-OS/releases/tag/v5.4.0-beta) to install over SSH from slot A. |
+| Cube, Lite or PCIe on stock firmware | Follow the [migration guide](https://dormancygrace.github.io/NanoKVM-OS/docs/STOCK-INSTALL.html) to install NanoKVM OS on the same card using the stock updater. |
 | Fresh SD card | [Download the latest SD image](https://dormancygrace.github.io/NanoKVM-OS/latest-image/), verify the checksum and [flash the card](https://dormancygrace.github.io/NanoKVM-OS/docs/INSTALL.html) (1 GB minimum). Flashing erases the card. |
 | NanoKVM OS | Open **Settings → System → Updates** and follow the [update guide](https://dormancygrace.github.io/NanoKVM-OS/docs/UPDATES.html). |
 

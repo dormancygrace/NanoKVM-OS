@@ -1,0 +1,332 @@
+Subject: [PATCH] media: axera: scale packed VIN frames to NV12 with VPP
+
+diff --git a/drivers/media/platform/axera/Makefile b/drivers/media/platform/axera/Makefile
+--- a/drivers/media/platform/axera/Makefile
++++ b/drivers/media/platform/axera/Makefile
+@@ -2,3 +2,4 @@
+ obj-$(CONFIG_VIDEO_AX630C_CSI2RX) += open_vin_csi2.o
+ obj-$(CONFIG_VIDEO_AX630C_VIN) += open_vin_capture.o
+ obj-$(CONFIG_VIDEO_AX630C_VC8000E) += vc8000e/
++obj-$(CONFIG_VIDEO_AX630C_VIN) += ax630c-vpp.o
+diff --git a/drivers/media/platform/axera/ax630c-vpp.c b/drivers/media/platform/axera/ax630c-vpp.c
+new file mode 100644
+--- /dev/null
++++ b/drivers/media/platform/axera/ax630c-vpp.c
+@@ -0,0 +1,282 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/* AX630C offline VPP channel 0. The caller owns both buffers exclusively
++ * until this synchronous operation returns. No command DMA or ISP link. */
++#include <linux/clk.h>
++#include <linux/dma-buf.h>
++#include <linux/dma-mapping.h>
++#include <linux/interrupt.h>
++#include <linux/miscdevice.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/platform_device.h>
++#include <linux/reset.h>
++#include <linux/delay.h>
++
++#define VPP_START 0x004
++#define VPP_IN_SIZE 0x008
++#define VPP_IN_FORMAT 0x00c
++#define VPP_IN_BASE 0x010
++#define VPP_IN_STRIDE 0x018
++#define VPP_SCL_MODE 0x350
++#define VPP_SCL_ENABLE 0x35c
++#define VPP_SCL_SOURCE 0x360
++#define VPP_SCL_SIZE 0x364
++#define VPP_SCL_STEP 0x368
++#define VPP_COEFF 0x3bc
++#define VPP_OUT_ENABLE 0x76c
++#define VPP_OUT_SIZE 0x770
++#define VPP_OUT_FORMAT 0x774
++#define VPP_OUT_Y 0x778
++#define VPP_OUT_Y_STRIDE 0x780
++#define VPP_OUT_UV 0x784
++#define VPP_OUT_UV_STRIDE 0x78c
++#define VPP_STATUS 0x888
++#define VPP_IRQ_ENABLE 0x890
++#define VPP_ACK 0x8b4
++#define VPP_DONE BIT(0)
++#define VPP_YUYV (BIT(5) | 0x13)
++#define VPP_NV12 0x0a
++
++struct vpp_job {
++	__s32 source, target;
++	__u16 width, height, out_width, out_height;
++};
++#define VPP_SCALE _IOW('V', 0xe0, struct vpp_job)
++
++struct vpp {
++	struct miscdevice misc;
++	struct mutex lock;
++	struct completion done;
++	int irq;
++	struct clk_bulk_data clocks[7];
++	struct reset_control *reset;
++	void __iomem *regs;
++};
++
++struct surface {
++	struct dma_buf *buf;
++	struct dma_buf_attachment *attach;
++	struct sg_table *sg;
++	dma_addr_t addr;
++	enum dma_data_direction dir;
++};
++
++static void drop(struct surface *s)
++{
++	if (!IS_ERR_OR_NULL(s->sg))
++		dma_buf_unmap_attachment_unlocked(s->attach, s->sg, s->dir);
++	if (!IS_ERR_OR_NULL(s->attach))
++		dma_buf_detach(s->buf, s->attach);
++	if (!IS_ERR_OR_NULL(s->buf))
++		dma_buf_put(s->buf);
++}
++
++static int pin(struct device *dev, struct surface *s, int fd, size_t len,
++	       enum dma_data_direction dir)
++{
++	s->dir = dir;
++	s->buf = dma_buf_get(fd);
++	if (IS_ERR(s->buf))
++		return PTR_ERR(s->buf);
++	if (s->buf->size < len)
++		return -EINVAL;
++	s->attach = dma_buf_attach(s->buf, dev);
++	if (IS_ERR(s->attach))
++		return PTR_ERR(s->attach);
++	s->sg = dma_buf_map_attachment_unlocked(s->attach, dir);
++	if (IS_ERR(s->sg))
++		return PTR_ERR(s->sg);
++	if (s->sg->nents != 1 || sg_dma_len(s->sg->sgl) < len)
++		return -EINVAL;
++	s->addr = sg_dma_address(s->sg->sgl);
++	if (!IS_ALIGNED(s->addr, 16) || s->addr > U32_MAX - len + 1)
++		return -ERANGE;
++	return 0;
++}
++
++static irqreturn_t vpp_irq(int irq, void *data)
++{
++	struct vpp *v = data;
++
++	if (!(readl(v->regs + VPP_STATUS) & VPP_DONE))
++		return IRQ_NONE;
++	writel(VPP_DONE, v->regs + VPP_ACK);
++	complete(&v->done);
++	return IRQ_HANDLED;
++}
++
++/* Eight phases, five horizontal and three vertical taps. Each halfword
++ * carries a Q8 weight. Interpolate the two samples around the centre. */
++static void filter(void __iomem *regs, unsigned int taps)
++{
++	unsigned int phase, tap;
++
++	for (phase = 0; phase < 8; phase++) {
++		for (tap = 0; tap < taps; tap++) {
++			u32 k = 0;
++
++			if (tap == taps / 2)
++				k = 256 - phase * 32;
++			if (tap == taps / 2 + 1)
++				k = phase * 32;
++			writel_relaxed(k | (k << 16), regs);
++			regs += 4;
++		}
++	}
++}
++
++static int scale(struct vpp *v, struct vpp_job *j, u32 src, u32 dst)
++{
++	void __iomem *r = v->regs;
++	u32 w = j->out_width, h = j->out_height;
++	u32 dx = (j->width << 10) / w, dy = (j->height << 10) / h;
++	int ret;
++
++	ret = clk_bulk_prepare_enable(ARRAY_SIZE(v->clocks), v->clocks);
++	if (ret)
++		return ret;
++	ret = reset_control_assert(v->reset);
++	if (ret)
++		goto out;
++	udelay(2);
++	ret = reset_control_deassert(v->reset);
++	if (ret)
++		goto out;
++	udelay(2);
++	reinit_completion(&v->done);
++	writel_relaxed(j->width | (j->height << 16), r + VPP_IN_SIZE);
++	writel_relaxed(VPP_YUYV, r + VPP_IN_FORMAT);
++	writel_relaxed(src, r + VPP_IN_BASE);
++	writel_relaxed(j->width * 2, r + VPP_IN_STRIDE);
++	writel_relaxed(1, r + VPP_SCL_ENABLE);
++	writel_relaxed(0, r + VPP_SCL_SOURCE);
++	writel_relaxed(w | (h << 16), r + VPP_SCL_SIZE);
++	writel_relaxed(dx | (dy << 16), r + VPP_SCL_STEP);
++	writel_relaxed(2, r + VPP_SCL_MODE);
++	filter(r + VPP_COEFF, 5);
++	filter(r + VPP_COEFF + 8 * 5 * 4, 3);
++	writel_relaxed(1, r + VPP_OUT_ENABLE);
++	writel_relaxed(w | (h << 16), r + VPP_OUT_SIZE);
++	writel_relaxed(VPP_NV12, r + VPP_OUT_FORMAT);
++	writel_relaxed(dst, r + VPP_OUT_Y);
++	writel_relaxed(dst + w * ALIGN(h, 16), r + VPP_OUT_UV);
++	writel_relaxed(w, r + VPP_OUT_Y_STRIDE);
++	writel_relaxed(w, r + VPP_OUT_UV_STRIDE);
++	writel(VPP_DONE, r + VPP_ACK);
++	enable_irq(v->irq);
++	writel(VPP_DONE, r + VPP_IRQ_ENABLE);
++	writel(1, r + VPP_START);
++	if (!wait_for_completion_timeout(&v->done, msecs_to_jiffies(100)))
++		ret = -ETIMEDOUT;
++	writel(0, r + VPP_IRQ_ENABLE);
++	disable_irq(v->irq);
++	reset_control_assert(v->reset);
++out:
++	clk_bulk_disable_unprepare(ARRAY_SIZE(v->clocks), v->clocks);
++	return ret;
++}
++
++static long vpp_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
++{
++	struct vpp *v = container_of(file->private_data, struct vpp, misc);
++	struct surface src = {}, dst = {};
++	struct vpp_job j;
++	int ret;
++
++	if (cmd != VPP_SCALE)
++		return -ENOTTY;
++	if (copy_from_user(&j, (void __user *)arg, sizeof(j)))
++		return -EFAULT;
++	if (j.width > 2560 || j.height > 1440 || j.out_width < 96 ||
++	    j.out_height < 32 || j.out_width > j.width || j.out_height > j.height ||
++	    (j.width | j.out_width) & 15 || (j.height | j.out_height) & 1 ||
++	    j.width > j.out_width * 8 || j.height > j.out_height * 8)
++		return -EINVAL;
++	mutex_lock(&v->lock);
++	ret = pin(v->misc.parent, &src, j.source, j.width * j.height * 2, DMA_TO_DEVICE);
++	if (ret)
++		goto out;
++	ret = pin(v->misc.parent, &dst, j.target, j.out_width * ALIGN(j.out_height, 16) * 3 / 2,
++		  DMA_FROM_DEVICE);
++	if (!ret && src.buf == dst.buf)
++		ret = -EINVAL;
++	if (!ret)
++		ret = scale(v, &j, src.addr, dst.addr);
++out:
++	drop(&dst);
++	drop(&src);
++	mutex_unlock(&v->lock);
++	return ret;
++}
++
++static const struct file_operations vpp_fops = {
++	.owner = THIS_MODULE,
++	.unlocked_ioctl = vpp_ioctl,
++};
++
++static int vpp_probe(struct platform_device *pdev)
++{
++	static const char * const names[] = { "core", "bus", "scl0", "scl1", "scl2", "scl3", "scl4" };
++	struct device *dev = &pdev->dev;
++	struct vpp *v;
++	int irq, ret, i;
++
++	v = devm_kzalloc(dev, sizeof(*v), GFP_KERNEL);
++	if (!v)
++		return -ENOMEM;
++	mutex_init(&v->lock);
++	init_completion(&v->done);
++	v->regs = devm_platform_ioremap_resource(pdev, 0);
++	if (IS_ERR(v->regs))
++		return PTR_ERR(v->regs);
++	v->reset = devm_reset_control_array_get_exclusive(dev);
++	if (IS_ERR(v->reset))
++		return PTR_ERR(v->reset);
++	for (i = 0; i < ARRAY_SIZE(names); i++)
++		v->clocks[i].id = names[i];
++	ret = devm_clk_bulk_get(dev, ARRAY_SIZE(v->clocks), v->clocks);
++	if (ret)
++		return ret;
++	ret = dma_set_mask_and_coherent(dev, DMA_BIT_MASK(32));
++	if (ret)
++		return ret;
++	irq = platform_get_irq(pdev, 0);
++	if (irq < 0)
++		return irq;
++	v->irq = irq;
++	ret = devm_request_irq(dev, irq, vpp_irq, IRQF_NO_AUTOEN, "ax630c-vpp", v);
++	if (ret)
++		return ret;
++	v->misc.minor = MISC_DYNAMIC_MINOR;
++	v->misc.name = "ax-vpp";
++	v->misc.mode = 0600;
++	v->misc.fops = &vpp_fops;
++	v->misc.parent = dev;
++	platform_set_drvdata(pdev, v);
++	return misc_register(&v->misc);
++}
++
++static void vpp_remove(struct platform_device *pdev)
++{
++	struct vpp *v = platform_get_drvdata(pdev);
++
++	misc_deregister(&v->misc);
++}
++
++static const struct of_device_id vpp_match[] = {
++	{ .compatible = "axera,ax630c-vpp" }, {}
++};
++MODULE_DEVICE_TABLE(of, vpp_match);
++static struct platform_driver vpp_driver = {
++	.probe = vpp_probe,
++	.remove = vpp_remove,
++	.driver = {
++		.name = "ax630c-vpp",
++		.of_match_table = vpp_match,
++		.suppress_bind_attrs = true,
++	},
++};
++module_platform_driver(vpp_driver);
++MODULE_IMPORT_NS("DMA_BUF");
++MODULE_LICENSE("GPL");
++MODULE_DESCRIPTION("AX630C YUYV to NV12 scaler");
+diff --git a/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts b/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts
+--- a/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts
++++ b/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts
+@@ -755,3 +755,31 @@
+ 		};
+ 	};
+ };
++
++/ {
++	soc {
++		scaler@4403000 {
++			compatible = "axera,ax630c-vpp";
++			reg = <0 0x04403000 0 0x1000>;
++			interrupts = <GIC_SPI 103 IRQ_TYPE_LEVEL_HIGH>;
++			assigned-clocks = <&mm_clk AX630C_CLK_VPP_SRC_SEL>, <&mm_clk AX630C_CLK_MM_GLB_SEL>;
++			assigned-clock-parents = <&common_clk AX630C_EPLL_500M>, <&common_clk AX630C_CPLL_416M>;
++			clocks = <&mm_clk AX630C_CLK_VPP_EB>,
++				 <&mm_clk AX630C_PCLK_VPP_EB>,
++				 <&mm_clk AX630C_CLK_VPP_SCL0_EB>,
++				 <&mm_clk AX630C_CLK_VPP_SCL1_EB>,
++				 <&mm_clk AX630C_CLK_VPP_SCL2_EB>,
++				 <&mm_clk AX630C_CLK_VPP_SCL3_EB>,
++				 <&mm_clk AX630C_CLK_VPP_SCL4_EB>;
++			clock-names = "core", "bus", "scl0", "scl1", "scl2", "scl3", "scl4";
++			resets = <&mm_clk AX630C_RST_MM_VPP_RST0>,
++				 <&mm_clk AX630C_RST_MM_VPP_RST1>,
++				 <&mm_clk AX630C_RST_MM_VPP_RST2>,
++				 <&mm_clk AX630C_RST_MM_VPP_RST3>,
++				 <&mm_clk AX630C_RST_MM_VPP_RST4>,
++				 <&mm_clk AX630C_RST_MM_VPP_RST5>,
++				 <&mm_clk AX630C_RST_MM_VPP_RST6>,
++				 <&mm_clk AX630C_RST_MM_VPP_RST7>;
++		};
++	};
++};

@@ -751,7 +751,7 @@ static void planes_row(struct planes *p, const uint8_t *frame, int row, uint8_t 
 struct session {
 	struct encoder *encoder;
 	unsigned codec, width, height, profile, fps, bitrate, frames;
-	bool direct;
+	enum encoder_path path;
 };
 
 static struct session video, jpeg;
@@ -803,17 +803,23 @@ static int hardware(struct session *s, int index, unsigned codec, unsigned w, un
 {
 	bool direct = w == (unsigned)cap.width && h == (unsigned)cap.height &&
 		      !wm_count && !(w & 15) && cap.len[index] >= (size_t)w * 2 * ((h + 15) & ~15u);
+	enum encoder_path path = direct ? INPUT_VIN : INPUT_RENDER;
+	if (!wm_count && (w < (unsigned)cap.width || h < (unsigned)cap.height) &&
+	    cap.width <= 2560 && cap.height <= 1440 && !((cap.width | w) & 15) &&
+	    !((cap.height | h) & 1) && w >= 96 && h >= 32 &&
+	    (unsigned)cap.width <= w * 8 && (unsigned)cap.height <= h * 8)
+		path = INPUT_VPP;
 	if (s->encoder && (s->codec != codec || s->width != w || s->height != h ||
-	    s->profile != profile || s->fps != fps || s->bitrate != bitrate || s->direct != direct))
+	    s->profile != profile || s->fps != fps || s->bitrate != bitrate || s->path != path))
 		stop_session(s);
 	if (!s->encoder) {
 		*s = (struct session){ .codec = codec, .width = w, .height = h, .profile = profile,
-				       .fps = fps, .bitrate = bitrate, .direct = direct };
-		s->encoder = encoder_open(codec, w, h, profile, fps, bitrate, direct);
+				       .fps = fps, .bitrate = bitrate, .path = path };
+		s->encoder = encoder_open(codec, w, h, profile, fps, bitrate, path);
 		if (!s->encoder)
 			return -2;
 	}
-	if (direct) {
+	if (path != INPUT_RENDER) {
 		if (cap.dma[index] < 0) {
 			struct v4l2_exportbuffer exp = {
 				.type = V4L2_BUF_TYPE_VIDEO_CAPTURE, .index = index, .flags = O_CLOEXEC,
@@ -821,6 +827,10 @@ static int hardware(struct session *s, int index, unsigned codec, unsigned w, un
 			if (ioctl(cap.fd, VIDIOC_EXPBUF, &exp))
 				return -2;
 			cap.dma[index] = exp.fd;
+		}
+		if (path == INPUT_VPP && encoder_scale(s->encoder, cap.dma[index], cap.width, cap.height)) {
+			stop_session(s);
+			return -2;
 		}
 	} else if (render(encoder_input(s->encoder), cap.map[index], w, h)) {
 		return -2;

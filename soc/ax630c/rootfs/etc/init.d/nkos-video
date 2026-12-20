@@ -17,6 +17,6 @@ start() {
         eend 1
         return 1
     fi
-    modprobe hantro-vpu
+    modprobe hantro-vpu && modprobe ax630c-vpp && modprobe ax630c-ive
     eend $?
 }

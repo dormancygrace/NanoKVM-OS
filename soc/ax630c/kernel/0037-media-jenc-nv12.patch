@@ -1,0 +1,49 @@
+Subject: [PATCH] media: hantro: accept single-plane NV12 for AX620E JPEG input
+
+diff --git a/drivers/media/platform/verisilicon/axera_vpu_hw.c b/drivers/media/platform/verisilicon/axera_vpu_hw.c
+--- a/drivers/media/platform/verisilicon/axera_vpu_hw.c
++++ b/drivers/media/platform/verisilicon/axera_vpu_hw.c
+@@ -21,6 +21,11 @@
+ 		.fourcc = V4L2_PIX_FMT_UYVY,
+ 		.codec_mode = HANTRO_MODE_NONE,
+ 		.enc_fmt = ROCKCHIP_VPU_ENC_FMT_UYVY422,
++	},
++	{
++		.fourcc = V4L2_PIX_FMT_NV12,
++		.codec_mode = HANTRO_MODE_NONE,
++		.enc_fmt = ROCKCHIP_VPU_ENC_FMT_YUV420SP,
+ 	},
+ 	{
+ 		.fourcc = V4L2_PIX_FMT_JPEG,
+diff --git a/drivers/media/platform/verisilicon/hantro_vc8000e_jpeg_enc.c b/drivers/media/platform/verisilicon/hantro_vc8000e_jpeg_enc.c
+--- a/drivers/media/platform/verisilicon/hantro_vc8000e_jpeg_enc.c
++++ b/drivers/media/platform/verisilicon/hantro_vc8000e_jpeg_enc.c
+@@ -36,6 +36,8 @@
+ #define   VC8000E_ENC_CTRL_JPEG_WIDTH		GENMASK(31, 20)
+ #define VC8000E_REG_OUTPUT_STRM_BASE		VC8000E_REG(8)
+ #define VC8000E_REG_OUTPUT_STRM_LIMIT		VC8000E_REG(9)
++#define VC8000E_REG_INPUT_CB_BASE	VC8000E_REG(13)
++#define VC8000E_REG_INPUT_CH_STRIDE	VC8000E_REG(211)
+ #define VC8000E_REG_INPUT_Y_BASE		VC8000E_REG(12)
+ #define VC8000E_REG_JPEG_ROW			VC8000E_REG(20)
+ #define   VC8000E_JPEG_ROWLENGTH		GENMASK(31, 17)
+@@ -135,8 +137,17 @@
+ 			   vb2_dma_contig_plane_dma_addr(&src_buf->vb2_buf, 0),
+ 			   VC8000E_REG_INPUT_Y_BASE);
+ 
+-	/* Only packed 4:2:2 input: two bytes per pixel. */
+-	row_pixels = src_fmt->plane_fmt[0].bytesperline / 2;
++	row_pixels = src_fmt->plane_fmt[0].bytesperline;
++	if (src_fmt->pixelformat == V4L2_PIX_FMT_NV12) {
++		dma_addr_t y = vb2_dma_contig_plane_dma_addr(&src_buf->vb2_buf, 0);
++
++		vepu_write_relaxed(vpu, y + row_pixels * src_fmt->height,
++				   VC8000E_REG_INPUT_CB_BASE);
++		vepu_write_relaxed(vpu, FIELD_PREP(VC8000E_INPUT_LU_STRIDE, row_pixels),
++				   VC8000E_REG_INPUT_CH_STRIDE);
++	} else {
++		row_pixels /= 2;
++	}
+ 	vepu_write_relaxed(vpu, FIELD_PREP(VC8000E_JPEG_ROWLENGTH, row_pixels),
+ 			   VC8000E_REG_JPEG_ROW);
+ 	vepu_write_relaxed(vpu, FIELD_PREP(VC8000E_INPUT_LU_STRIDE, row_pixels),

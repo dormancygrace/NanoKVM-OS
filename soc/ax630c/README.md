@@ -64,28 +64,23 @@ On top of them:
   so the board resets at the timeout, not one more timeout later.
 - `0029` turns the HDMI capture path on in the stock-chain board file: the
   LT6911UXC's I2C bus, the CSI-2 receiver, VIN and the VC8000E.
-- `0030` maps the capture buffers cacheable and read-only for user space and
-  invalidates a buffer's cache lines in `VIDIOC_DQBUF`: the capture does not
-  snoop the CPU caches. A frame reads about 15 times faster than through the
-  uncached mapping. The dma-buf export stays uncached.
+- `0030` introduces cached, read-only capture mappings. Patch `0054`
+  moves the cache maintenance to videobuf2.
 - `0031` describes the two cores' private 32 KiB instruction and data
   caches and their shared 256 KiB L2.
 - `0032` ports [Hantro encoder support](https://github.com/cocoa-xu/linux-ax620e/tree/1bb2b6533480bc2e86201e014f05864a7a7db3b5/drivers/media/platform/verisilicon).
   The driver builds register values for each picture and writes them directly.
-- `0033` replaces the VCMD nodes with JENC and VENC. The two encoders
-  share a 96 MiB DMA pool. VIN has its own 104 MiB.
+- `0033` replaces the VCMD nodes with JENC and VENC.
 - `0034` pads VIN buffers to a whole number of macroblock rows so the
   encoder can import a 1080-line frame with room for 1088 lines.
-- `0035` connects the AX620E NPU driver to a reusable 64 MiB CMA pool.
+- `0035` connects the AX620E NPU driver to CMA.
 - `0036` adds a DMA-BUF interface to the AX630C VPP scaler.
 - `0037` lets JENC consume NV12 from VPP.
-- `0038` connects the H.264 decoder to the Hantro G1 driver. It shares
-  the 96 MiB pool with JENC and VENC.
+- `0038` connects the H.264 decoder to the Hantro G1 driver.
 - `0039` exposes the IVE histogram and threshold operations and shares
   DMA-BUF attachment and range checks with VPP.
 - `0040` splits wide VPP inputs into two jobs and adds the TDP and GDC
-  drivers. The default reusable CMA pool is 48 MiB for the scaler,
-  overlay and BGR buffers. The VIN and codec pools are separate.
+  drivers.
 - `0041` gives the two A53 cores a shared clock policy. The driver switches
   the CPU mux between fixed sources and leaves the PLL and voltage alone.
 - `0042` adds a read-only, root-only `/dev/ax-viewer`. Each open file
@@ -139,6 +134,10 @@ On top of them:
   sets `CNTFRQ_EL0` to 24 MHz on both cores.
 - `0053` uses the monitor's rising and falling threshold interrupts
   on SPI 61 (GIC INTID 93). Both thermal polling delays are zero.
+- `0054` replaces the private media regions and separate NPU and DMA
+  heap pools with one reusable 256 MiB CMA area. VIN uses
+  `vb2-dma-contig`. The client requests cached capture buffers with
+  `V4L2_MEMORY_FLAG_NON_COHERENT` and exports them to the codecs.
 
 I saw no RTC counter progress in three 1.5-second samples with both
 clock gates open. The second register range overlaps the common clock
@@ -202,8 +201,15 @@ request.
 Transparent huge pages default to `never` for anonymous memory, shmem
 and tmpfs. I leave the 4 KiB base page size unchanged. An application can
 still explicitly request a 2 MiB PMD mapping with `MADV_COLLAPSE`. The
-CMA reservations are independent of that policy. The 48 MiB default
-pool and 64 MiB NPU pool together account for 112 MiB in `CmaTotal`.
+shared CMA area appears in both `MemTotal` and `CmaTotal`. Linux can
+use idle pages for movable data. VIN, the codecs, the NPU and the
+default DMA heap compete for the same space. None has a fixed quota.
+
+The slot loader still supplies the vendor `mem=824M` argument. The Pro
+kernel ignores that exact limit only when the board DT declares the
+reusable default `media-cma` pool. Keep the kernel and DT together when
+updating a slot. The old memory layout and other limits retain their
+original behavior.
 
 I also build receive packet steering for the two cores. The queue
 masks stay at zero unless configured through `rx-*/rps_cpus`.

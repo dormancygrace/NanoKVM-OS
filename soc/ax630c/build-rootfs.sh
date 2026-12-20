@@ -7,7 +7,7 @@
 # aarch64 root that build-kernel.sh takes; nkos-boot-ok is built against it.
 # MODULES is OUT/modules of build-kernel.sh, SERVER the output directory of
 # build-server.sh.
-# Needs qemu-aarch64 (package qemu-user), newuidmap and newgidmap (package
+# Needs apk.static (apk-tools 3), qemu-aarch64 (package qemu-user), newuidmap and newgidmap (package
 # uidmap) with subordinate IDs for the build user, mke2fs and Linux 6.7 or
 # newer for a binfmt_misc of the user namespace (platform/README.md).
 set -eo pipefail
@@ -75,8 +75,24 @@ printf '%s\n' https://dl-cdn.alpinelinux.org/alpine/v3.25/main \
 # of each source (DHCP, DHCPv6, manual) apart as on the SG2002; tzdata for
 # the time zone setting.
 chroot "$r" /sbin/apk --no-cache add alpine-base chrony tzdata openssh-server \
-    libssl3 libcrypto3 zlib libcurl iproute2 ethtool wpa_supplicant hostapd iw nftables \
+    libssl3 libcrypto3 libcurl iproute2 ethtool wpa_supplicant hostapd iw nftables \
     avahi avahi-openrc dbus dbus-openrc dnsmasq openresolv e2fsprogs-extra
+# Let apk replace the distribution library and track the new owner.
+# Only the package just built here is installed offline without a signature.
+zver=$(awk '$2 == "ZLIBNG_VERSION" {gsub(/"/, "", $3); print $3}' "$server/zlib/zlib.h")
+test -n "$zver"
+payload="$r/tmp/nkos-zlib"
+install -Dm755 "$server/zlib/libz.so.1" "$payload/usr/lib/libz.so.1"
+llvm-strip "$payload/usr/lib/libz.so.1"
+install -Dm644 "$server/zlib-src/LICENSE.md" "$payload/usr/share/licenses/nanokvm-zlib/LICENSE.md"
+apk.static mkpkg -I name:nanokvm-zlib -I "version:$zver-r0" -I arch:aarch64 -I license:Zlib \
+    -I "description:zlib-ng for NanoKVM Pro" -I "depends:so:libc.musl-aarch64.so.1" \
+    -I "provides:zlib=1.3.2-r100 so:libz.so.1=1.3.2" -I replaces:zlib \
+    -F "$payload" -o "$r/tmp/nanokvm-zlib.apk"
+chroot "$r" /sbin/apk --no-network --repositories-file /dev/null --allow-untrusted add /tmp/nanokvm-zlib.apk
+cmp "$payload/usr/lib/libz.so.1" "$r/usr/lib/libz.so.1"
+rm -rf "$payload" "$r/tmp/nanokvm-zlib.apk"
+
 # root's password where no stock system provides one (the full eMMC image):
 # "root", as on the SG2002 system. On the stock partition /init replaces it.
 printf 'root:root\n' | chroot "$r" chpasswd

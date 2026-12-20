@@ -69,7 +69,33 @@ diff --git a/drivers/misc/lt6911-manage.c b/drivers/misc/lt6911-manage.c
  #include <linux/wait.h>
  #include <linux/workqueue.h>
  
-@@ -204,6 +200,7 @@
+@@ -125,22 +121,13 @@
+ /*
+  * Bank 0xb0.
+  *
+- * `0x81` bit 5 is the bridge's own "audio packets are arriving" flag and is
+- * the authoritative presence bit; the sample rate is the big-endian pair at
+- * `0xaa`/`0xab`, biased by two, not the single byte at `0xab` the vendor read.
+- * Both are named by the Rockchip BSP (`AUDIO_IN_STATUS`,
+- * `AUDIO_SAMPLE_RATAE_H`/`_L`) and used the same way by the starnet driver.
+- *
+- * The bias and the unit are the one thing the public sources disagree on --
+- * Rockchip computes `((hi << 8) | lo) + 2` kHz, the ZHAW driver reads `0xab`
+- * alone and multiplies by 1000 -- and this board has never produced a nonzero
+- * value, so it cannot be settled here. Rockchip's is taken because five
+- * kernel trees carry it; the first real capture decides.
++ * Bit 5 of 0x81 indicates incoming audio. On Pro Desk the big-endian
++ * 0xaa/0xab pair measured 32, 44 and 47-48 for 32, 44.1 and 48 kHz.
++ * The fixed +2 correction used by some other boards overstates all three.
+  */
+ #define LT6911_AUDIO_PRESENT		0x81
+ #define LT6911_AUDIO_PRESENT_BIT	BIT(5)
+ #define LT6911_AUDIO_SAMPLE_RATE	0xaa	/* 0xaa..0xab, big endian */
+-#define LT6911_AUDIO_SAMPLE_RATE_BIAS	2
+ 
+ /* Bank 0xd4. */
+ #define LT6911_TOTAL_HTOTAL		0x26	/* 0x26..0x27, big endian */
+@@ -204,6 +191,7 @@
  };
  
  struct lt6911 {
@@ -77,7 +103,7 @@ diff --git a/drivers/misc/lt6911-manage.c b/drivers/misc/lt6911-manage.c
  	struct i2c_client *client;
  	struct device *dev;
  
-@@ -502,6 +499,8 @@
+@@ -502,6 +490,8 @@
  		goto err;
  
  	ret = i2c_smbus_read_i2c_block_data(lt->client, reg, len, data);
@@ -86,7 +112,7 @@ diff --git a/drivers/misc/lt6911-manage.c b/drivers/misc/lt6911-manage.c
  	if (ret < 0)
  		goto err;
  
-@@ -553,6 +552,197 @@
+@@ -553,6 +543,197 @@
  	return lt6911_write(lt, LT6911_BANK_SYS2, LT6911_SYS2_WATCHDOG, 0x00);
  }
  
@@ -284,7 +310,7 @@ diff --git a/drivers/misc/lt6911-manage.c b/drivers/misc/lt6911-manage.c
  static int lt6911_check_chip_id(struct lt6911 *lt)
  {
  	unsigned int i;
-@@ -570,13 +760,18 @@
+@@ -570,13 +751,18 @@
  			return ret;
  	}
  
@@ -308,7 +334,7 @@ diff --git a/drivers/misc/lt6911-manage.c b/drivers/misc/lt6911-manage.c
  	return 0;
  }
  
-@@ -1053,6 +1248,13 @@
+@@ -1053,6 +1239,13 @@
  {
  	int ret, i;
  
@@ -322,7 +348,7 @@ diff --git a/drivers/misc/lt6911-manage.c b/drivers/misc/lt6911-manage.c
  	ret = lt6911_write_sys_seq(lt, lt6911_flash_read_seq,
  				   ARRAY_SIZE(lt6911_flash_read_seq));
  	if (ret)
-@@ -1063,6 +1265,7 @@
+@@ -1063,6 +1256,7 @@
  	if (ret)
  		return ret;
  
@@ -330,7 +356,7 @@ diff --git a/drivers/misc/lt6911-manage.c b/drivers/misc/lt6911-manage.c
  	for (i = 0; i < LT6911_VERSION_SIZE; i++) {
  		if (str[i] == (char)0xff)
  			str[i] = '\0';
-@@ -1124,6 +1327,9 @@
+@@ -1124,6 +1318,9 @@
  {
  	int ret, i;
  
@@ -340,7 +366,7 @@ diff --git a/drivers/misc/lt6911-manage.c b/drivers/misc/lt6911-manage.c
  	ret = lt6911_write_sys_seq(lt, lt6911_flash_read_seq,
  				   ARRAY_SIZE(lt6911_flash_read_seq));
  	if (ret)
-@@ -1153,6 +1359,9 @@
+@@ -1153,6 +1350,9 @@
  	char version[LT6911_VERSION_SIZE + 1];
  	int ret, i;
  
@@ -350,7 +376,40 @@ diff --git a/drivers/misc/lt6911-manage.c b/drivers/misc/lt6911-manage.c
  	ret = lt6911_version_read(lt, version);
  	if (ret)
  		return ret;
-@@ -1364,6 +1573,81 @@
+@@ -1333,13 +1533,21 @@
+ 	lt6911_bump_status(lt);
+ }
+ 
+-/*
+- * Sample rate is published as the raw register value, not in Hz. The vendor
+- * never converts it and libkvm never reads it, so converting now would be an
+- * ABI change for no gain.
+- *
+- * Caller holds lt->chip_lock.
++/* Integer kHz, as in the existing proc ABI. Resolve a one-kHz
++ * measurement error only near a rate advertised by the Pro EDID.
+  */
++static u16 lt6911uxc_rate(u16 rate)
++{
++	if (rate >= 31 && rate <= 33)
++		return 32;
++	if (rate >= 43 && rate <= 45)
++		return 44;
++	if (rate >= 47 && rate <= 49)
++		return 48;
++	return rate;
++}
++
++/* Caller holds lt->chip_lock. */
+ static void lt6911_audio_update(struct lt6911 *lt, bool present)
+ {
+ 	u16 rate;
+@@ -1360,10 +1568,85 @@
+ 	}
+ 
+ 	mutex_lock(&lt->buf_lock);
+-	lt6911_set_text(&lt->asr, "%u\n", rate + LT6911_AUDIO_SAMPLE_RATE_BIAS);
++	lt6911_set_text(&lt->asr, "%u\n", lt6911uxc_rate(rate));
  	mutex_unlock(&lt->buf_lock);
  }
  
@@ -432,7 +491,7 @@ diff --git a/drivers/misc/lt6911-manage.c b/drivers/misc/lt6911-manage.c
  static void lt6911_info_work_fn(struct work_struct *work)
  {
  	struct lt6911 *lt = container_of(work, struct lt6911, info_work);
-@@ -1372,6 +1656,16 @@
+@@ -1372,6 +1655,16 @@
  
  	mutex_lock(&lt->chip_lock);
  
@@ -449,7 +508,7 @@ diff --git a/drivers/misc/lt6911-manage.c b/drivers/misc/lt6911-manage.c
  	if (lt6911_enable(lt))
  		goto out;
  	if (lt6911_disable_watchdog(lt))
-@@ -1462,7 +1756,8 @@
+@@ -1462,7 +1755,8 @@
  static ssize_t lt6911_chip_id_read(struct file *file, char __user *ubuf,
  				   size_t count, loff_t *ppos)
  {
@@ -459,7 +518,7 @@ diff --git a/drivers/misc/lt6911-manage.c b/drivers/misc/lt6911-manage.c
  
  	return simple_read_from_buffer(ubuf, count, ppos, id, strlen(id));
  }
-@@ -1806,6 +2101,13 @@
+@@ -1806,6 +2100,13 @@
  	if (ret)
  		goto out_unlock;
  
@@ -473,7 +532,7 @@ diff --git a/drivers/misc/lt6911-manage.c b/drivers/misc/lt6911-manage.c
  	ret = lt6911_edid_write(lt, wbuf);
  	if (ret)
  		goto out_unlock;
-@@ -1893,6 +2195,10 @@
+@@ -1893,6 +2194,10 @@
  	u8 *wbuf;
  	int ret;
  
@@ -484,7 +543,7 @@ diff --git a/drivers/misc/lt6911-manage.c b/drivers/misc/lt6911-manage.c
  	/* Same VLA fix as the EDID writer, same reason. */
  	if (!count || count > LT6911_VERSION_SIZE)
  		return -EINVAL;
-@@ -2313,7 +2619,7 @@
+@@ -2313,7 +2618,7 @@
  	mutex_lock(&lt6911_instance_lock);
  	if (lt6911_instance) {
  		mutex_unlock(&lt6911_instance_lock);
@@ -493,7 +552,7 @@ diff --git a/drivers/misc/lt6911-manage.c b/drivers/misc/lt6911-manage.c
  		ret = -EBUSY;
  		goto err_power;
  	}
-@@ -2426,12 +2732,15 @@
+@@ -2426,12 +2731,15 @@
  }
  
  static const struct of_device_id lt6911_of_match[] = {
@@ -509,7 +568,7 @@ diff --git a/drivers/misc/lt6911-manage.c b/drivers/misc/lt6911-manage.c
  	{ "lt6911uxc" },
  	{ }
  };
-@@ -2448,5 +2757,5 @@
+@@ -2448,5 +2756,5 @@
  };
  module_i2c_driver(lt6911_driver);
  

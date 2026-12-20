@@ -145,7 +145,10 @@ install -D -m 0755 "$repo/firmware/alpine/compat/S49chronyd" "$r/usr/libexec/nan
 ln -s /usr/libexec/nanokvm/legacy/S49chronyd "$r/etc/init.d/S49chronyd"
 chmod 0755 "$r"/etc/init.d/nkos-*
 install -m 0755 "$out/nkos-boot-ok" "$out/nkos-shutdown" "$out/nanokvm_update_edid" "$r/usr/sbin/"
-bash "$repo/platform/build-edid.sh" python3 "$r/usr/share/nanokvm/edid"
+profiles=$r/usr/share/nanokvm/edid
+bash "$repo/platform/build-edid.sh" python3 "$profiles"
+python3 "$here/tools/edid-audio.py" "$profiles"/NanoKVM-monitor-*.bin \
+    "$profiles"/NanoKVM-portrait-*.bin "$profiles/NanoKVM-final-video-profiles.bin"
 mkdir -p "$r/media/stock"
 # The kernel's modules (the HDMI capture drivers, which nkos-video loads, and
 # the rest of the modular options), the Wi-Fi driver and its firmware.

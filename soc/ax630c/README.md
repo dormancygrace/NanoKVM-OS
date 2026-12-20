@@ -554,14 +554,20 @@ a rollback on failure. The server can run without the USB gadget.
   `/proc/lt6911_info/edid`. On the D the driver preserves and verifies the
   32-byte version page in the EDID erase sector and rejects separate writes
   to `version`. Hardware validation so far covers the UXC on Pro Desk.
-  The D reports its raw audio sample rate through `asr`. A rate in this
-  file does not establish that I²S carries audio. HDMI PCM capture remains
-  unverified on both receivers.
+  The D reports the raw audio rate register through `asr`. On UXC this
+  field reports integer kHz, so 44.1 kHz appears as 44.
   Select a monitor profile in Video settings to change it. The server pauses
   capture and runs `nanokvm_update_edid`, which skips identical profiles and
   checks the result via `edid_snapshot`. The HDMI link drops briefly during
   a write. The source may need an explicit mode change after reconnecting.
-  The shared 2160p profile advertised 3840×2160 at 29.98 Hz on Pro Desk.
+  The 2160p profile advertised 3840×2160 at 29.98 Hz on Pro Desk.
+  The Pro build adds the factory stereo LPCM and speaker blocks to the
+  selectable profiles. Video timings and the SG2002 files stay unchanged.
+  On Desk-B with LT6911UXC, a 48 kHz stereo HDMI test delivered a 750 Hz
+  left tone and a 1125 Hz right tone through I²S to the Lt6911UXC ALSA card.
+  Both channels survived Opus encoding with `usb-audio-capture --mic 0 0`
+  on that board. The web server still offers USB and camera audio only.
+  The LT6911D audio path needs a hardware test.
   It loads `hantro-vpu` after VIN to register JENC and VENC.
 - `nkos-server` runs the server under `supervise-daemon`, which restarts it
   when it exits. Before that it writes the video settings that are missing

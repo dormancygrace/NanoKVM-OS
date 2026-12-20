@@ -86,6 +86,15 @@ On top of them:
 - `0040` splits wide VPP inputs into two jobs and adds the TDP and GDC
   drivers. The default reusable CMA pool is 48 MiB for the scaler,
   overlay and BGR buffers. The VIN and codec pools are separate.
+- `0041` gives the two A53 cores a shared clock policy. The driver switches
+  the CPU mux between fixed sources and leaves the PLL and voltage alone.
+- `0042` adds a read-only, root-only `/dev/ax-viewer`. Each open file
+  requests the maximum CPU frequency through Linux frequency QoS. Closing
+  the last reference drops that request, including on process exit.
+- `0043` connects the die temperature sensor to the shared CPU cooling
+  device. I adapted the [AX620E thermal driver](https://github.com/cocoa-xu/linux-ax620e/blob/1bb2b6533480bc2e86201e014f05864a7a7db3b5/drivers/thermal/ax620e_thermal.c)
+  and the [clock and reset definitions](https://github.com/cocoa-xu/linux-ax620e/blob/1bb2b6533480bc2e86201e014f05864a7a7db3b5/drivers/clk/axera/clk-ax620e-glb.c)
+  from Cocoa's Linux tree.
 
 The config starts from arm64 `allnoconfig` with the SoC-independent options
 of the SG2002 kernel, the AX630C drivers and ext4. Everything the bring-up
@@ -99,6 +108,43 @@ them into `OUT/modules`, which `build-rootfs.sh` copies into the image.
 The kernel targets the Cortex-A53 r0p4. With 4 KiB pages, 39-bit virtual
 addresses use three page-table levels. The kernel retains the workaround for
 erratum 843419. It uses Clang ThinLTO and FORTIFY_SOURCE.
+
+I use `cpufreq-dt` with `schedutil` and four rates, 208, 500, 800 and
+1200 MHz. The 24 MHz reference is outside the policy. Check both cores
+under `/sys/devices/system/cpu/cpufreq/policy0` with `affected_cpus`,
+`cpuinfo_cur_freq` and `stats/time_in_state`. A single read can wake a
+core and change the rate. Compare two samples of the residency counters
+over several seconds instead. The idle loop uses WFI and tickless idle.
+The current TF-A port has no PSCI CPU_SUSPEND implementation.
+
+The server holds one descriptor from the first HDMI viewer to the last
+disconnect across MJPEG, WebRTC, Direct and RTSP. The request leaves
+the governor and upper frequency limit unchanged. Screenshots, background
+reads and encoding by themselves do not request a higher minimum. During
+a session, `scaling_min_freq` should read 1200000 kHz with the default
+limits. After the last viewer leaves, it should return to 208000 kHz
+even if the capture remains open.
+
+The `soc-thermal` zone and its hwmon mirror report the same die sensor
+in millidegrees Celsius. The dashboard reads the thermal zone. I reuse
+the reference trim the SPL programs into the ADC control register and
+average the measured reference to reduce noise. The monitor keeps the
+ADC channels enabled. The driver sets all three hardware alarm thresholds
+to the code for 120 °C before starting the monitor.
+
+Linux polls once a second. At 80 °C the step-wise governor starts
+limiting both cores through their shared frequency policy and polls
+every 100 ms. The trip has 5 °C of hysteresis. The thermal maximum
+takes precedence over a viewer's minimum frequency request.
+
+Transparent huge pages default to `never` for anonymous memory, shmem
+and tmpfs. I leave the 4 KiB base page size unchanged. An application can
+still explicitly request a 2 MiB PMD mapping with `MADV_COLLAPSE`. The
+CMA reservations are independent of that policy. The 48 MiB default
+pool and 64 MiB NPU pool together account for 112 MiB in `CmaTotal`.
+
+I also build receive packet steering for the two cores. The queue
+masks stay at zero unless configured through `rx-*/rps_cpus`.
 
 The board's SDIO Wi-Fi is an AIC8801, the chip of the SG2002 boards.
 `build-kernel.sh` builds the SG2002 system's driver for it: the pinned

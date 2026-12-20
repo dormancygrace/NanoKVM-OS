@@ -239,6 +239,21 @@ void start()
 
 namespace {
 
+// On the Pro an open descriptor requests the CPU floor for interactive video.
+// The kernel releases it even if the server exits without draining its clients.
+void viewer_clock(bool watching)
+{
+	static int fd = -1;
+	if (watching && fd < 0) {
+		fd = ::open("/dev/ax-viewer", O_RDONLY | O_CLOEXEC);
+		if (fd < 0 && errno != ENOENT)
+			log::error("failed to request viewer CPU frequency: {}", std::strerror(errno));
+	} else if (!watching && fd >= 0) {
+		::close(fd);
+		fd = -1;
+	}
+}
+
 void update_viewers(const std::string &source, int count)
 {
 	if (count < 0) count = 0;
@@ -248,6 +263,7 @@ void update_viewers(const std::string &source, int count)
 	if (count > 0) system::startpriority::viewer_connected();
 	viewer_total = 0;
 	for (auto &[name, n] : viewers) viewer_total += n;
+	viewer_clock(viewer_total > 0);
 	reconcile();
 }
 

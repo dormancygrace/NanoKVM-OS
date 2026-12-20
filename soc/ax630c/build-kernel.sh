@@ -68,6 +68,10 @@ for patch in "$repo"/platform/kernel/*.patch "$here"/kernel/*.patch; do
     GIT_CEILING_DIRECTORIES=$out git -C "$ksrc" apply --whitespace=nowarn "$patch"
 done
 
+# Build in-tree so export trimming keeps the symbols the module imports.
+. "$here/npu-source.sh"
+cp "$out/npu/kernel/ax620e-npu.c" "$ksrc/drivers/misc/"
+
 # Bring-up initramfs: a gen_init_cpio list, so the device nodes need no root
 "$here/bringup/initramfs.sh" "$sysroot" "$out/initramfs"
 

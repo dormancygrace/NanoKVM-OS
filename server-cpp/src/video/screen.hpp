@@ -52,11 +52,12 @@ int read_video_value(const std::string &path);
 struct VideoPool {
 	int mib = 0;
 	bool reusable = false;
-	// An AX630C (NanoKVM Pro) has no ION pool: the capture buffers come from their own reserved memory and the CPU
-	// encodes MJPEG up to a long side of 2560, so it takes QHD and never UHD.
-	bool cpu_jpeg = false;
-	bool qhd() const { return cpu_jpeg || mib >= 54; }
-	bool uhd() const { return !cpu_jpeg && mib >= 104 && (!reusable || mib >= 144); }
+	// AX630C uses dedicated DMA pools. Only advertise Direct and WebRTC
+	// after the video encoder has registered its V4L2 device.
+	bool ax630c = false;
+	bool mjpeg_only = false;
+	bool qhd() const { return ax630c || mib >= 54; }
+	bool uhd() const { return ax630c ? !mjpeg_only : mib >= 104 && (!reusable || mib >= 144); }
 };
 VideoPool booted_video_pool();
 

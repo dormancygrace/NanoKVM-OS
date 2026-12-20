@@ -1,0 +1,20 @@
+Subject: [PATCH] arm64: dts: axera: describe the Cortex-A53 PMU
+
+Counter overflow asserts GIC INTID 33 on CPU0 and 34 on CPU1.
+
+--- a/arch/arm64/boot/dts/axera/ax630c.dtsi
++++ b/arch/arm64/boot/dts/axera/ax630c.dtsi
+@@ -99,6 +99,13 @@
+ 		};
+ 	};
+ 
++	pmu {
++		compatible = "arm,cortex-a53-pmu";
++		interrupts = <GIC_SPI 1 IRQ_TYPE_LEVEL_HIGH>,
++			     <GIC_SPI 2 IRQ_TYPE_LEVEL_HIGH>;
++		interrupt-affinity = <&cpu0>, <&cpu1>;
++	};
++
+ 	/* Both cores share one mux. Leave the rail and the locked PLL alone.
+ 	 * Reserve the 24 MHz reference for clock transitions.
+ 	 */

@@ -3,22 +3,28 @@
 The Sipeed NanoKVM Pro is built on the Axera AX630C (two Cortex-A53 cores,
 1 GiB DDR, 32 GB eMMC). This directory holds the mainline kernel for it, a
 mainline U-Boot that replaces the stock one, and the tools to boot both from
-the stock loader chain. The HDMI receiver and
-capture are part of it; the encoder is not yet. The kernel
+the stock loader chain. It supports HDMI capture and hardware JPEG, H.264 and H.265 encoding. The kernel
 carries a bring-up initramfs, which can switch to an Alpine root file system
-image kept on the stock root partition.
+image kept on the stock root partition. The boot chain below U-Boot builds
+from Sipeed's SDK, and a full eMMC image replaces the stock system.
 
 | Path | Contents |
 |---|---|
-| `kernel/` | Patches for Linux 7.3.9 (applied after `platform/kernel/`) and the kernel `config` |
+| `kernel/` | Patches for the [pinned Linux kernel](../../platform/sources.lock) (applied after `platform/kernel/`) and the kernel `config` |
 | `bringup/` | The bring-up `/init`, its DHCP script and `initramfs.sh`, which stages the initramfs |
 | `rootfs/` | The services and settings of the root file system image, and `nkos-boot-ok.c` |
 | `uboot/` | Patches for U-Boot v2026.10, the board's defconfig among them |
-| `tools/axpack.py` | Packs a file into a GZIPD payload and signs it into an Axera boot image |
+| `boot/` | Patches for the boot stages (TF-A) |
+| `sources.lock` | The Arm GNU toolchain and the pinned paths of Sipeed's AX620E SDK |
+| `tools/axpack.py` | Packs a file into a GZIPD payload, signs it into an Axera boot image, and signs the first-stage loader |
 | `build-kernel.sh` | Builds the kernel, the dtb and both boot images |
 | `build-uboot.sh` | Builds U-Boot and its `uboot` partition image |
 | `build-rootfs.sh` | Builds the root file system image |
 | `build-server.sh` | Builds NanoKVM-Server, its helpers and the web UI for aarch64 |
+| `build-boot.sh` | Builds the first-stage loader, its DDR-init partition and TF-A |
+| `build-image.sh` | Assembles the full eMMC image |
+| `build-release.sh` | Builds the boot chain, kernel, server, root filesystem and slot B installer for the [Release workflow](../../docs/RELEASE-NAMING.md) |
+| `build-slot-b.sh` | Builds the [first-install package](slot-b.md) for the factory system in A |
 
 ## Kernel
 
@@ -60,10 +66,90 @@ On top of them:
   so the board resets at the timeout, not one more timeout later.
 - `0029` turns the HDMI capture path on in the stock-chain board file: the
   LT6911UXC's I2C bus, the CSI-2 receiver, VIN and the VC8000E.
-- `0030` maps the capture buffers cacheable and read-only for user space and
-  invalidates a buffer's cache lines in `VIDIOC_DQBUF`: the capture does not
-  snoop the CPU caches. A frame reads about 15 times faster than through the
-  uncached mapping. The dma-buf export stays uncached.
+- `0030` introduces cached, read-only capture mappings. Patch `0054`
+  moves the cache maintenance to videobuf2.
+- `0031` describes the two cores' private 32 KiB instruction and data
+  caches and their shared 256 KiB L2.
+- `0032` ports [Hantro encoder support](https://github.com/cocoa-xu/linux-ax620e/tree/1bb2b6533480bc2e86201e014f05864a7a7db3b5/drivers/media/platform/verisilicon).
+  The driver builds register values for each picture and writes them directly.
+- `0033` replaces the VCMD nodes with JENC and VENC.
+- `0034` pads VIN buffers to a whole number of macroblock rows so the
+  encoder can import a 1080-line frame with room for 1088 lines.
+- `0035` connects the AX620E NPU driver to CMA.
+- `0036` adds a DMA-BUF interface to the AX630C VPP scaler.
+- `0037` lets JENC consume NV12 from VPP.
+- `0038` connects the H.264 decoder to the Hantro G1 driver.
+- `0039` exposes the IVE histogram and threshold operations and shares
+  DMA-BUF attachment and range checks with VPP.
+- `0040` splits wide VPP inputs into two jobs and adds the TDP and GDC
+  drivers.
+- `0041` gives the two A53 cores a shared clock policy. The driver switches
+  the CPU mux between fixed sources and leaves the PLL and voltage alone.
+- `0042` adds a read-only, root-only `/dev/ax-viewer`. Each open file
+  requests the maximum CPU frequency through Linux frequency QoS. Closing
+  the last reference drops that request, including on process exit.
+- `0043` connects the die temperature sensor to the shared CPU cooling
+  device. I adapted the [AX620E thermal driver](https://github.com/cocoa-xu/linux-ax620e/blob/1bb2b6533480bc2e86201e014f05864a7a7db3b5/drivers/thermal/ax620e_thermal.c)
+  and the [clock and reset definitions](https://github.com/cocoa-xu/linux-ax620e/blob/1bb2b6533480bc2e86201e014f05864a7a7db3b5/drivers/clk/axera/clk-ax620e-glb.c)
+  from Cocoa's Linux tree.
+- `0044` describes the Cortex-A53 PMUv3. Overflow on CPU0 drives SPI 1
+  (GIC INTID 33) and on CPU1 drives SPI 2 (INTID 34). I verified the
+  mapping with per-CPU instruction sampling. The release config leaves
+  `CONFIG_PERF_EVENTS` off. Enable it in a diagnostic kernel to use the
+  cycle counter and six programmable event counters.
+- `0045` groups the two cores in one cluster, uses the Armv8 timer and
+  describes SDIO card interrupts, the thermal interrupt and the eMMC
+  reset on GPIO2_A23. I verified the SDIO card interrupt in the SDHCI
+  handler and the 24 MHz timer on both CPUs. The eMMC card already accepts hardware reset.
+  I expose the 24 bytes of factory data at IRAM offset `0x780` through
+  read-only, root-only NVMEM cells. These contain the board ID, chip
+  type, chip ID and two temperature calibration fields. The provider
+  checks the exact range and has no OTP access.
+- `0046` releases the I2C0 mux before claiming GPIO0_A24 and GPIO0_A25
+  for open-drain bus recovery. The controller owns both pads during
+  normal operation. The recovery path releases the GPIOs and restores
+  the mux before restarting the controller.
+- `0047` models GPIO0_A5 and GPIO0_A6 as the enable lines of the
+  LT6911UXC bridge and LT86102UXE splitter supplies. I leave the voltages
+  unspecified. The driver keeps the existing power controls and accepts
+  the GPIO properties from older DTBs. Install the new DTB with its
+  matching kernel and modules.
+- `0048` describes I2C1–7, UART2–5, PWM1 and PWM2 channel zero,
+  WDT2, the peripheral DMA controller and the RTC. All 16 nodes stay
+  disabled. I checked their register ranges and interrupt numbers
+  against the vendor DT. I2C7 has the Desk touch pin group. Leave it
+  disabled until the panel and its power and interrupt wiring can be
+  tested. The UART DMA requests belong to the peripheral controller.
+  HDMI audio and panel SPI still use programmed I/O.
+- `0049` schedules LT6911 detection on `system_percpu_wq`. This keeps
+  the per-CPU scheduling policy of the deprecated `system_wq`.
+- `0050` adds ten disabled blocks. The two I2C target ports need a
+  board-specific client with its own address. The I2S master and both
+  TDM ports share a crossbar with the active HDMI input. I kept that
+  input as the only writer and used the external-codec clock route
+  from the vendor board tree. The four-channel peripheral timer stays
+  separate from the Arm system timer. The bus monitor, firewall,
+  mailbox and hardware spinlock have no active Linux consumers.
+- `0051` gives the DesignWare PIO component a separate debugfs
+  directory, `pio:6051000.i2s`. The I2S controller keeps `6051000.i2s`.
+- `0052` removes the architected timer frequency override. Firmware
+  sets `CNTFRQ_EL0` to 24 MHz on both cores.
+- `0053` uses the monitor's rising and falling threshold interrupts
+  on SPI 61 (GIC INTID 93). Both thermal polling delays are zero.
+- `0054` replaces the private media regions and separate NPU and DMA
+  heap pools with one reusable 256 MiB CMA area. VIN uses
+  `vb2-dma-contig`. The client requests cached capture buffers with
+  `V4L2_MEMORY_FLAG_NON_COHERENT` and exports them to the codecs.
+
+I saw no RTC counter progress in three 1.5-second samples with both
+clock gates open. The second register range overlaps the common clock
+controller. Check the 32 kHz source and backup supply before enabling
+the RTC. The system continues to use `swclock` and network time.
+
+I could read the root CoreSight ROM table. Reading the child component
+ID was followed by a board reset. I have no verified trace source,
+route or sink, so the tree has no CoreSight nodes. Use the PMU for
+profiling with a diagnostic kernel.
 
 The config starts from arm64 `allnoconfig` with the SoC-independent options
 of the SG2002 kernel, the AX630C drivers and ext4. Everything the bring-up
@@ -74,6 +160,62 @@ root file system (the HDMI receiver's management driver
 Bluetooth stacks, netfilter, WireGuard and others). `build-kernel.sh` builds
 them into `OUT/modules`, which `build-rootfs.sh` copies into the image.
 
+The kernel targets the Cortex-A53 r0p4. With 4 KiB pages, 39-bit virtual
+addresses use three page-table levels. The kernel retains the workaround for
+erratum 843419. It uses Clang ThinLTO and FORTIFY_SOURCE.
+
+I use `cpufreq-dt` with `schedutil` and four rates, 208, 500, 800 and
+1200 MHz. The 24 MHz reference is outside the policy. Check both cores
+under `/sys/devices/system/cpu/cpufreq/policy0` with `affected_cpus`,
+`cpuinfo_cur_freq` and `stats/time_in_state`. A single read can wake a
+core and change the rate. Compare two samples of the residency counters
+over several seconds instead. The idle loop uses WFI and tickless idle.
+The current TF-A port has no PSCI CPU_SUSPEND implementation.
+
+The server holds one descriptor from the first HDMI viewer to the last
+disconnect across MJPEG, WebRTC, Direct and RTSP. The request leaves
+the governor and upper frequency limit unchanged. Screenshots, background
+reads and encoding by themselves do not request a higher minimum. During
+a session, `scaling_min_freq` should read 1200000 kHz with the default
+limits. After the last viewer leaves, it should return to 208000 kHz
+even if the capture remains open.
+
+The `soc-thermal` zone and its hwmon mirror report the same die sensor
+in millidegrees Celsius. The dashboard reads the thermal zone. I read
+the factory reference trim from the SPL copy in IRAM and average the
+measured reference to reduce noise. With no valid trim I use the ADC
+control field, then the default if both are unavailable. The monitor keeps the
+ADC channels enabled. The driver sets all three hardware alarm thresholds
+to the code for 120 °C before starting the monitor.
+
+Once the zone registers, the driver programs the LOW and MEDIAN
+comparators for falling and rising crossings. HIGH remains the 120 °C
+hardware reset. The interrupt thread acknowledges only the temperature
+window bits and asks the thermal core to update the zone.
+
+At 80 °C the step-wise governor starts limiting both cores through
+their shared frequency policy. During throttling, the driver also
+requests an interrupt after a change of three ADC counts (about 2 °C)
+so the governor can adjust the cap again. The trip clears below 75 °C.
+The thermal maximum takes precedence over a viewer's minimum frequency
+request.
+
+Transparent huge pages default to `never` for anonymous memory, shmem
+and tmpfs. I leave the 4 KiB base page size unchanged. An application can
+still explicitly request a 2 MiB PMD mapping with `MADV_COLLAPSE`. The
+shared CMA area appears in both `MemTotal` and `CmaTotal`. Linux can
+use idle pages for movable data. VIN, the codecs, the NPU and the
+default DMA heap compete for the same space. None has a fixed quota.
+
+The slot loader still supplies the vendor `mem=824M` argument. The Pro
+kernel ignores that exact limit only when the board DT declares the
+reusable default `media-cma` pool. Keep the kernel and DT together when
+updating a slot. The old memory layout and other limits retain their
+original behavior.
+
+I also build receive packet steering for the two cores. The queue
+masks stay at zero unless configured through `rx-*/rps_cpus`.
+
 The board's SDIO Wi-Fi is an AIC8801, the chip of the SG2002 boards.
 `build-kernel.sh` builds the SG2002 system's driver for it: the pinned
 radxa-pkg/aic8800 source with `soc/sg2002/modules/aic8800/*.patch`, the same
@@ -81,6 +223,21 @@ options, against this kernel. It adds the chip's firmware from the same
 source (in `aic8800_sdio/aic8800_and_aic8800D80`, where the driver looks for
 the AIC8801's) and the signed `regulatory.db` to `OUT/modules/lib/firmware`.
 It fetches and checks both sources with `platform/build.sh`'s functions.
+
+The Wi-Fi host (`mmc2`, `104d0000.mmc`) declares `cap-sd-highspeed`
+and a 50 MHz limit. The card reports CCCR revision 1.10, so Linux skips
+the speed register during discovery. Keep the shared driver's SDIO High
+Speed patch. Both AIC modules read back `0x03` from CCCR register `0x13`
+during a diagnostic boot (High Speed supported and enabled). Check
+`/sys/kernel/debug/mmc2/ios` for `sd high-speed`, four bits and 50 MHz.
+
+With `CONFIG_TRIM_UNUSED_KSYMS`, the kernel cannot infer imports from
+external modules. `kernel/ksyms-keep.txt` lists the exports needed by the
+AIC8801 modules. When changing the driver or kernel configuration, build
+once with trimming disabled, collect the undefined symbols with `llvm-nm -u`
+from all three AIC modules, intersect them with column two of the kernel's
+`Module.symvers`, and sort the unique names with `LC_ALL=C`. Rebuild with
+trimming enabled to check the result.
 
 The watchdog core feeds the boot watchdog for at most 3900 s after it probes
 (`CONFIG_WATCHDOG_OPEN_TIMEOUT`) unless user space opens it: longer than the
@@ -124,7 +281,8 @@ are needed. The hardware adds three rules, found on a Pro:
 `axpack.py` therefore packs the whole kernel into one block (7.4 MB for a
 13.7 MiB Image) and ends it with the end-of-stream token. The stock U-Boot
 ignores the GZIPD status and boots whatever comes out; the SPL checks it when
-it loads TF-A, U-Boot and OP-TEE and treats an error as a failed slot. Check
+it loads TF-A, U-Boot and OP-TEE and treats an error
+as a failed slot. Check
 a new payload on the device first: decompress it with the GZIPD block and
 compare the output and the status (see U-Boot below).
 
@@ -218,6 +376,13 @@ To return to the stock system, delete `/media/stock/nkos/boot-once` and
 reboot: the next boot runs the bring-up, which reboots into slot A after its
 dwell.
 
+At shutdown the loop device still holds the backing file open for
+writing. I leave /media/stock mounted through OpenRC shutdown. After
+OpenRC remounts the loop root read-only, BusyBox init runs
+`nkos-shutdown` to sync and freeze the backing ext4 filesystem. On an
+ordinary restart I saw no journal recovery. After replacing the active
+image, ext4 can reclaim the unlinked old image on the following boot.
+
 ## Server
 
 ```
@@ -226,12 +391,41 @@ soc/ax630c/build-server.sh -o OUT
 
 builds NanoKVM-Server and its helpers into `OUT/server-out` and the web UI
 into `OUT/images/web`, from the sources the SG2002 build pins
-(`platform/build.sh` fetches and checks them). The libraries the server links
-against are Alpine 3.25's for aarch64 (OpenSSL, zlib, libcurl, libc++), which
-`apk.static` installs in `OUT/sysroot`; `OUT/sysroot-packages.txt` lists their
-versions. The C++ runtime is linked in, as on the SG2002. The capture library
-is `rootfs/kvm_pro.c`, with Alpine's libjpeg-turbo (and its NEON code) linked
-in and kept private:
+(`platform/build.sh` fetches and checks them). I use the Alpine 3.25 aarch64 packages
+for libcurl and libc++. `apk.static` installs them in `OUT/sysroot`.
+The file `OUT/sysroot-packages.txt` lists the versions. The C++ runtime is linked in, as on the SG2002. The capture library
+uses `rootfs/kvm_pro.c` for VIN, `rootfs/transform.c` for DMA buffers
+and image operations, and `rootfs/hantro.c` for the encoders.
+
+I use `-mcpu=ax630c` for the AArch64 programs and libraries I compile,
+including the initramfs and boot helper, when Clang supports the
+[NanoKVM profile](https://github.com/dormancygrace/nanokvm-llvm/pull/67).
+Put the unpacked toolchain's `bin` directory first on PATH for these
+builds. The profile selects both the instruction set and scheduling
+model. I leave `-march` and `-mtune` unset. Older compilers use
+`-mcpu=cortex-a53+nocrypto`. Both targets enable NEON and CRC32.
+Plain `cortex-a53` also enables AES, PMULL and SHA instructions that
+the Pro lacks. Alpine packages keep their distribution flags.
+
+I build the pinned OpenSSL with `-O3` and the Pro CPU profile. The
+[Alpine build](https://github.com/alpinelinux/aports/blob/3.25-stable/main/openssl/APKBUILD)
+supplies the feature selection. I use `getauxval` on musl for AArch64
+feature detection. The build compares versioned symbols in libcrypto
+and libssl with the Alpine libraries. I keep Alpine's TLS configuration
+and install the shared libraries, engines and legacy provider in the
+local `nanokvm-openssl` package. The separate FIPS package is absent.
+If Alpine ships a different version or package revision, the image build
+stops so I can review the changes before replacing either library.
+
+I build the pinned zlib-ng in compatibility mode for the server and the
+IPP helpers. Both cores support the NEON and CRC32 paths. The build omits
+DotProd and PMULL/EOR3 and checks the exported functions against Alpine
+zlib. The root filesystem installs the same shared library as a local
+`nanokvm-zlib` package with its license. The compressed size can differ
+from Alpine zlib at the same compression level.
+
+The software JPEG decoder requires libjpeg-turbo's NEON routines on
+AArch64. This setting does not affect the JENC hardware encoder.
 
 - It follows the source's mode in `/proc/lt6911_info` (read only), sets
   `/dev/video0` to it, and publishes it in `/run/nanokvm/width`, `height` and
@@ -239,28 +433,95 @@ in and kept private:
 - Without a signal it tells the server whether a cable is in the HDMI input,
   from the connector's presence pin (`hdmi_rx_status`), so a switched-off
   source is told apart from an empty input.
-- The JPEG readers (stream, screenshot, tiles) take the newest captured frame
-  and encode it as 4:2:2 JPEG on the CPU, scaled linearly when the stream
-  size is smaller than the input. A shrink by more than 2 on an axis first
-  averages whole blocks of the capture, so thumbnails do not alias. Tiled reads get the whole picture, which
-  `kvm_vision.h` allows where there is no change map.
-- The capture's watermark is drawn by the CPU into every picture these
-  readers make, at the same size and place as the SG2002's video pipeline
-  draws it. The Pro has no camera chain, so the camera's watermark shows
-  nowhere.
-- The capture buffers are mapped cacheable (kernel patch 0030), so the rows
-  are read in place. A 2560x1440 frame takes about 76 ms, scaled to
-  1920x1080 about 71 ms: the scaler blends and resamples rows with NEON.
-- The screen pictures for the vision features (`kvmv_read_bgr_planar`,
-  `kvmv_read_bgr_scaled`) come from the same scaler, converted to planar BGR
-  as a JPEG decoder converts the stream: a 1280x720 picture of a 2560x1440
-  input takes about 26 ms.
+- VIN supplies YUYV 4:2:2. At native size with aligned buffers and no
+  watermark the library passes a DMA-BUF directly to the V4L2 encoder.
+  For downscaling, `/dev/ax-vpp` reads the VIN DMA-BUF and writes NV12
+  into a second DMA-BUF that the encoder imports. The application owns
+  both buffers exclusively until the synchronous job completes. The driver
+  computes the sampling steps and eight phases of bilinear filter weights.
+- VPP accepts input up to 4096×2160 and output from 96×32 with at most
+  20:1 reduction on each axis. Both heights must be even. Widths must
+  be multiples of 16, or 32 when the input is wider than 2560. In that
+  case I split the image vertically down the middle to fit the line
+  buffer. Both jobs use the original row pitch and write into the same
+  destination. On synthetic 3840×2160 and 4096×2160 inputs, VPP took
+  18–20 ms to produce 1920×1080. These timings exclude HDMI capture
+  and encoding.
+- For watermarks up to a 2560×1440 output, the CPU prepares a single
+  straight-alpha BGRA layer when the layout or image changes. TDP
+  blends it on each frame, reading either YUYV from VIN or scaled NV12
+  from VPP. A failed overlay job withholds the frame. Sizes outside
+  the hardware paths use the CPU renderer.
+- JENC encodes MJPEG, screenshots and full-frame tile reads as JPEG 4:2:0.
+  The server ignores old 4:2:2 preferences and rejects new requests for it.
+  An encode error drops the frame and resets the session.
+- VENC encodes H.264 and H.265 through the V4L2 Request API. H.264 uses
+  driver rate control and signals full-range colour. H.265 adjusts the quantizer from frame sizes, so
+  the requested bit rate is approximate.
+- With a 2560×1440 input at 60 Hz, short runs at 1920×1080 reached
+  54 fps for JPEG and 60 fps for H.264 and H.265 with VPP. Scaling
+  on the CPU gave 23–25 fps. All three reached 60 fps at 1280×720.
+- With a watermark, the same 1080p test reached 42 fps for JPEG
+  and 48 fps for H.264 and H.265.
+- For the vision APIs, TDP converts to packed BGR with a full-range
+  BT.601 matrix. NEON separates the channels into the caller's three
+  planes. I checked the 4K path with synthetic colour quadrants at
+  224×224, 320×180, 640×360 and 1280×720. The CPU path still handles
+  requests outside the alignment or reduction limits.
 - A source mode change, a lost signal or a capture queue that stops
-  delivering frames for a second starts the capture again; a libjpeg error
-  ends only that frame.
-- The video encoder (VC8000E) is not used yet: the H.264 and H.265 readers
-  report no picture. So an input wider than 2560, which the server does not
-  take as MJPEG, has no picture on the Pro.
+  delivering frames for a second starts the capture again.
+
+The capture path is 8-bit. The [AX630C specification](https://www.axera-tech.com/en/product/2931.html)
+lists two-frame HDR under the camera ISP. The LT6911UXC sends 8-bit
+YUV422 over CSI-2 in this configuration. The VENC capability register
+reports HEVC with Main 10 disabled. I have not enabled HDMI HDR signalling.
+
+The TDP and GDC ioctls share `rootfs/ax630c-transform.h`. Both devices
+are root-only and synchronous. Pass distinct contiguous DMA-BUFs and
+retain exclusive access until the ioctl returns. Use DMA-BUF sync
+around CPU access to the buffers.
+
+- `/dev/ax-tdp` takes `AX_TDP_RUN` for 64×32 through 2560×1440, width a
+  multiple of 16 and height even. Set `overlay` to -1 for no layer.
+  Otherwise supply an even rectangle and BGRA rows padded to a multiple
+  of 16 bytes. NV12 chroma follows luma padded to 16 rows. BGR output
+  is tightly packed.
+- `/dev/ax-gdc` takes `AX_GDC_WARP` for tightly packed NV12, 64×32
+  through 1920×1080, width a multiple of 16 and height a multiple of
+  eight. Supply 33×33 pairs of signed Q10 pixel offsets in row order,
+  each component within ±256 pixels. A zero grid preserves the frame.
+  Setting all horizontal offsets to 8192 shifts the image eight pixels
+  to the left. The block fills the uncovered edge with black.
+  The live HDMI stream does not need a geometric correction, so only
+  explicit requests use this block.
+
+The IVE driver exposes two synchronous ioctls on `/dev/ax-ive`. The
+`ive_job` structure in `ax630c-ive.c` takes two distinct DMA-BUF file
+descriptors, width, height, a threshold byte and three zero bytes.
+The source is a tightly packed 8-bit luma plane, 64 to 1920 pixels wide
+in steps of 16 and 16 to 1080 rows high. The caller owns the buffers
+exclusively during the call. `IVE_THRESHOLD` writes 255 for values above
+the threshold and zero elsewhere. `IVE_HISTOGRAM` requires a zero
+threshold and writes 256 little-endian 32-bit counts. Both operations
+took about 6.1 ms at 1920×1080. The server leaves IVE idle until needed.
+
+The separate VDEC device accepts H.264 slices and frame controls through
+the V4L2 Request API and produces NV12. I checked an IDR and eleven
+P pictures at 320×240 and 1920×1088 against FFmpeg. This device is
+independent of the live HDMI capture path.
+
+`nkos-npu` loads `ax620e-npu`. I build the driver and `libaxnpu.so` from
+the same [axera_npu release](https://github.com/cocoa-xu/axera_npu/tree/v0.2.0)
+pinned in `sources.lock`. The C library submits work directly to
+`/dev/npu`. The server build leaves the header in `npu/c_src/axnpu.h`.
+The device is root-only. Use trusted models only because there is no
+IOMMU isolating NPU DMA.
+
+For a single-input model, run `AXRUN_LOOPS=100 axrun model.axmodel input.bin`
+in a writable directory with the input in the model's native tensor layout.
+Each output goes to `axout-<index>.bin`. I measured 1.44 ms per inference
+with MobileNetV2 (224×224 RGB) and 1.48 ms during 1080p HEVC encoding.
+The image includes no model.
 
 The USB audio helper (`/kvmapp/system/bin/usb-audio-capture`, the
 computer's speaker and microphone through the gadget's UAC1 function) is the
@@ -289,12 +550,14 @@ a rollback on failure. The server can run without the USB gadget.
   `height`, `fps`, `hdmi_rx_status`), and `open_vin_csi2` with
   `open_vin_capture` give the CSI-2 stream as `/dev/video0` (YUYV 4:2:2;
   2560x1440 runs at 60 frames per second). Writing `/proc/lt6911_info/edid`
-  or `version` reprograms the bridge's flash; nothing in the image does.
+  or `version` reprograms the bridge's flash. The service leaves both alone.
+  It loads `hantro-vpu` after VIN to register JENC and VENC.
 - `nkos-server` runs the server under `supervise-daemon`, which restarts it
   when it exits. Before that it writes the video settings that are missing
   in `/kvmapp/kvm`: MJPEG over its own transport, 60 frames per second,
-  quality 80, the input's size. The server's defaults (Direct, H.265) give
-  no picture while the video encoder is not used. It serves the web UI on ports 80 (a redirect) and 443.
+  quality 80, 4:2:0, the input's size. Direct and WebRTC are available
+  when VENC registers. The server serves the web UI on ports 80 (a redirect)
+  and 443.
 
 Ethernet is the SG2002 system's too: its `nanokvm-network` service (the
 `net` the other services need) runs
@@ -358,6 +621,13 @@ the screen. The Pro build has none of the board service's I2C, factory reset
 or Wi-Fi setup code. `nkos-display` loads the
 panel driver after the boot is confirmed and runs the service.
 
+On the Desk, the kernel exposes turns as `REL_X` from `rotary-encoder`
+and presses as `KEY_ENTER` from `gpio_keys`. The board service uses them
+only for wake-up. The vendor device tree describes a separate Hynitron
+touch controller at I²C 7 address 0x15, with GPIO 79 for interrupts and
+GPIO 78 for reset. This image leaves the touch controller disabled.
+It has no touch navigation or touch firmware updater.
+
 The developer archive (`dev-archive`) and the headless-Linux console helper
 (its script and the read-only disk `S03usbdev` attaches with USB serial and
 the virtual drive) are the SG2002 system's too; `build-rootfs.sh` builds the
@@ -417,14 +687,19 @@ slot the SPL chose, the stock 4.19 kernel as well as the mainline one.
   Three of their patches are left out: the auto-CMD23 change (U-Boot 2026.10
   has its own), and the boot counter and chainload slot, which the boot flow
   below does not use.
-- `0023` keeps `.bss` inside the image range when ld.lld links it.
+- `0023` aligns the shared relocation and BSS address to a cache line
+  and keeps `.bss` inside the image range when ld.lld links it.
 - `0024` adds the `axgzip` command, the Axera header and payload word sum
   checks, and a software decoder. The software decoder checks the full
   payload CRC-32 and each block's input and output CRCs.
 - `0025` adds the TRNG of the EIP-130 engine as a U-Boot RNG device: U-Boot
   passes a `kaslr-seed` and a 32-byte `rng-seed` to Linux, which starts with
-  KASLR and a seeded CRNG. The engine firmware is loaded by an earlier boot
-  stage; the driver only uses mailbox 2 and unlinks it before Linux starts.
+  KASLR and a seeded CRNG when the engine runs firmware; the driver only
+  uses mailbox 2 and unlinks it before Linux starts. In the stock chain a
+  stage after the first-stage loader loads that firmware (the boot ROM and
+  the loader do not: with the stock loader and BL31 without OP-TEE the
+  engine has none). Without accepted firmware the device fails to probe,
+  and U-Boot boots without the seeds.
 - `0026` is the boot flow. `board_late_init()` reads the slot from
   TOP_CHIPMODE_GLB_BACKUP0 (bit 3 set: B) into `bootsystem`, and the reset
   reason from COMM_ABORT_STATUS into `boot_reason`, clearing it and enabling
@@ -439,6 +714,11 @@ slot the SPL chose, the stock 4.19 kernel as well as the mainline one.
   checks each block's input and output CRCs. The hardware path skips the
   whole-payload CRC field and fails on any status error or a timeout.
   The software decoder is left out of this build.
+- `0028` frees OP-TEE's memory when no trusted OS runs. The kernel's device
+  tree reserves 32 MiB at 0x44200000 for OP-TEE, which the stock chain runs.
+  U-Boot asks BL31 for the trusted OS UID; a BL31 without a secure payload
+  dispatcher answers `SMC_UNK`, and U-Boot then removes the reservation from
+  the device tree it passes to Linux. Any other answer keeps it.
 
 Repack older development images that lack the end token before switching
 to this U-Boot. GZIPD reports a size error for them even when the decoded
@@ -471,15 +751,117 @@ cache lines while the block writes it. Stale lines overwrite parts of a
 correct output, mostly at its start; `axgzip` cleans and invalidates the
 range by address, and without that the output CRC is wrong.
 
+## Factory slot B installation
+
+For a complete local build, set `LLVM_ROOT` to the pinned NanoKVM LLVM SDK
+and run `NANOKVM_VERSION=v5.4.0 soc/ax630c/build-release.sh OUT` on an
+x86-64 Linux host with the Release workflow prerequisites. Use a dedicated
+build directory outside the checkout. The local archive is
+`OUT/bundle/nanokvm-pro-slot-b.tar`. Release assembly gives it the versioned
+name `5.4.0-pro-beta.tar` for this example.
+
+To reuse existing builds, run
+`soc/ax630c/build-slot-b.sh OUT BOOT UBOOT KERNEL ROOTFS` with the
+same signed build directories as the full image. See the [installation
+guide](slot-b.md) for requirements and rollback. The package keeps the
+factory SPL and DDR initialization. It carries a BL32 template with
+the EIP-130 firmware removed. The stock system reads that member from
+its own SPL, repacks BL32 and checks the exact signed build digest
+before writing anything to B.
+
+## Full eMMC image
+
+`build-image.sh` writes the whole eMMC in the stock layout: the stages
+below U-Boot from `build-boot.sh`, this U-Boot, the kernel and the dtb, the
+same images in both slots, and a root partition that carries the root file
+system image. The `env`, `logo` and `boot` partitions stay empty: nothing in
+this chain reads them. It is meant for the methods that write the whole
+eMMC. In Sipeed's USB disk mode (hold the User button while powering on) the
+stock U-Boot shows the eMMC to the computer as a disk, and Etcher, Rufus or
+`dd` writes `nanokvm-pro-emmc.img.xz` to it. That mode belongs to the stock
+U-Boot, so it is gone once the image is written. The way back is the boot
+ROM's download mode (hold User for about 10 s while powering on) with
+Sipeed's AXDL tool and their `.axp` image.
+
+I build the early stages with the NanoKVM LLVM SDK. The AArch64 target
+uses the SDK tools directly. The C906 backend applies to the SG2002.
+
+- The ROM loads the Sipeed AX620E SPL with DDR initialization. The SPL
+  loads TF-A, OP-TEE and U-Boot from the selected slot. The DDR-init
+  partition contains an empty signed header. The SPL image retains the
+  stock EIP-130 firmware member in each copy. The SDK stack section needs
+  writable allocation flags for LLD. I check the linked entry point, BSS
+  and 4 KiB stack before signing.
+- TF-A BL31 runs the AX630C port in `boot/tf-a` with the OP-TEE dispatcher.
+  BL31 takes both entry points from the SPL, initializes the GIC and power
+  controller, programs the DDR firewalls and enters BL32 before U-Boot.
+  The second A53 uses the mailbox for PSCI `CPU_ON` and `CPU_OFF`.
+- OP-TEE OS starts at 0x44200000 with 30 MiB of private DDR and 2 MiB of
+  shared memory. The AX630C port in `boot/optee` starts the public EIP-130
+  through mailbox 1 and checks acceptance before mailbox 2 is used by
+  U-Boot and Linux. The firmware comes from the pinned SDK at build time.
+  On some warm boots the engine reports `0x80000400` as its initial
+  CRC check finishes, before OP-TEE writes the firmware header. For that
+  exact initial status OP-TEE pulses the five public engine reset lines
+  once and waits for the CRC check again. Firmware validation still runs
+  as usual. A failed second check or a rejected image ends initialization.
+  This payload has no user TA loader or REE file storage. Linux uses the
+  engine directly and does not need CONFIG_TEE for this boot path.
+
+I tested BL31 and OP-TEE in slot B under the stock SPL with U-Boot
+2026.10 and Linux 7.3.9. Two boots enabled Linux KASLR and initialized
+the CRNG at kernel entry. I read 4096 bytes from `/dev/hwrng` with
+`axera-eip130` selected on each boot and after taking CPU1 offline and
+online. In a separate series of 12 warm boots with the reset fix, I saw
+the initial CRC error four times. All four recovered within the same boot.
+All 12 boots enabled KASLR and returned 4096 bytes from the EIP-130 hwrng.
+These checks cover BL31 and BL32 with the existing system.
+The full image and the SPL built here still need a hardware boot test.
+
+I check the SDK version against `build/version.mak`. The daily upstream
+watch compares that version, stable TF-A and OP-TEE tags and the LLVM
+SDK release used by nanokvm-llvm. Sipeed can change the SPL without
+changing the SDK version. The build still checks each pinned Git object.
+
+TF-A, OP-TEE and U-Boot are GZIPD payloads in Axera images. The SDK's
+development key signs every image; the boot ROM checks no key on the Pro.
+
+The root partition is a carrier: an ext4 file system with
+`/nkos/rootfs.img`, the empty `/nkos/carrier` and `/nkos/boot-once`, and
+`/data`. With `/nkos/carrier` the bring-up `/init` boots the image on every
+boot, armed or not, because there is no stock system to return to. It also
+keeps the image's own login. The initial root password is `root`.
+`nkos-state` persists `/etc/shadow` and `nkos-ssh-state` binds the persistent
+SSH directory over `/root/.ssh`. eth0 gets a locally administered address derived from the
+chip UID, which the first-stage loader leaves in on-chip RAM. The factory
+address lives on the stock root partition, which the image replaces, so the
+DHCP lease is not the stock system's. On the first boot `nkos-data` grows
+the file system to the end of the eMMC. An update writes a new image to
+`/media/stock/nkos`, as on the stock partition.
+
 ## Build
 
+Use the SDK from `soc/sg2002/llvm/release` fetched by the NanoKVM compiler
+bootstrap. Set `LLVM_ROOT` to its extracted directory.
+
 ```
-soc/ax630c/build-kernel.sh -o OUT -s SYSROOT -k private.pem
-soc/ax630c/build-uboot.sh -o OUT -k private.pem
+export PATH="$LLVM_ROOT/bin:$PATH"
+soc/ax630c/build-boot.sh -o BOOT
+soc/ax630c/build-kernel.sh -o OUT -s SYSROOT -k BOOT/sdk/tools/imgsign/private.pem
+soc/ax630c/build-uboot.sh -o OUT -k BOOT/sdk/tools/imgsign/private.pem
+soc/ax630c/build-image.sh -o OUT -b BOOT -u UBOOT -k KERNEL -r ROOTFS
 ```
+
+`build-boot.sh` fetches its inputs into `BOOT/downloads` and checks each
+path of the SDK by its Git object id; the SDK's key is then at
+`BOOT/sdk/tools/imgsign/private.pem`. `build-image.sh` takes the outputs of
+the other scripts (`build-kernel.sh` and `build-uboot.sh` with the key) and
+writes `nanokvm-pro-emmc.img.xz`.
 
 `build-uboot.sh` takes its own OUT under the same rules as the kernel's and
 writes `u-boot.bin`, `uboot.gz` and, with the key, `uboot.img`.
+Install `binutils-aarch64-linux-gnu` on Debian or Ubuntu. U-Boot uses
+the external AArch64 assembler even when compiled with Clang.
 
 LLVM 23 and dtc come from PATH. OUT must be new, empty or an earlier output
 of the script: it deletes and rebuilds the kernel tree, the build and the

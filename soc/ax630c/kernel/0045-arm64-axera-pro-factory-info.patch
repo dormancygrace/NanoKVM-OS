@@ -1,0 +1,301 @@
+Subject: [PATCH] arm64: axera: expose factory data and describe the Pro CPU cluster, eMMC and SDIO
+
+diff --git a/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts b/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts
+index 5db245e..0134049 100644
+--- a/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts
++++ b/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts
+@@ -565,6 +565,12 @@
+ 	};
+ };
+ 
++/* The card's RST_n pin is separate from the host controller resets. */
++&emmc {
++	cap-mmc-hw-reset;
++	reset-gpios = <&gpio2 23 GPIO_ACTIVE_LOW>;
++};
++
+ /*
+  * WiFi (#85). An AIC8800 on the SDIO host at 0x104d0000, described in
+  * ax630c.dtsi and disabled there; this is the board saying a radio is soldered
+@@ -585,6 +591,7 @@
+  * function that must survive one.
+  */
+ &sdio {
++	cap-sdio-irq;
+ 	status = "okay";
+ 	non-removable;
+ 	cap-power-off-card;
+diff --git a/arch/arm64/boot/dts/axera/ax630c.dtsi b/arch/arm64/boot/dts/axera/ax630c.dtsi
+index a054e4f..6860331 100644
+--- a/arch/arm64/boot/dts/axera/ax630c.dtsi
++++ b/arch/arm64/boot/dts/axera/ax630c.dtsi
+@@ -54,6 +54,18 @@
+ 		#address-cells = <1>;
+ 		#size-cells = <0>;
+ 
++		cpu-map {
++			cluster0 {
++				core0 {
++					cpu = <&cpu0>;
++				};
++
++				core1 {
++					cpu = <&cpu1>;
++				};
++			};
++		};
++
+ 		cpu0: cpu@0 {
+ 			device_type = "cpu";
+ 			compatible = "arm,cortex-a53";
+@@ -148,14 +160,9 @@
+ 		};
+ 	};
+ 
+-	/*
+-	 * arm,armv7-timer with arm,cpu-registers-not-fw-configured: the
+-	 * firmware does not program CNTFRQ, so the 24 MHz clock-frequency here
+-	 * is load-bearing. Both properties are carried over verbatim.
+-	 */
++	/* Retain the 24 MHz override for older firmware. */
+ 	timer {
+-		compatible = "arm,armv7-timer";
+-		arm,cpu-registers-not-fw-configured;
++		compatible = "arm,armv8-timer";
+ 		interrupts = <GIC_PPI 13 (GIC_CPU_MASK_SIMPLE(2) | IRQ_TYPE_LEVEL_HIGH)>,
+ 			     <GIC_PPI 14 (GIC_CPU_MASK_SIMPLE(2) | IRQ_TYPE_LEVEL_HIGH)>,
+ 			     <GIC_PPI 11 (GIC_CPU_MASK_SIMPLE(2) | IRQ_TYPE_LEVEL_HIGH)>,
+@@ -163,12 +170,6 @@
+ 		clock-frequency = <24000000>;
+ 	};
+ 
+-	/*
+-	 * No PMU node. The vendor tree has none, so the PMU SPI numbers are
+-	 * simply not known from source -- inventing them would be worse than
+-	 * having no perf. Determine them on hardware and add the node then.
+-	 */
+-
+ 	thermal-zones {
+ 		soc-thermal {
+ 			polling-delay = <1000>;
+@@ -199,15 +200,49 @@
+ 		#size-cells = <2>;
+ 		ranges;
+ 
++		nvmem@780 {
++			compatible = "axera,ax630c-spl-info";
++			reg = <0 0x780 0 0x18>;
++
++			nvmem-layout {
++				compatible = "fixed-layout";
++				#address-cells = <1>;
++				#size-cells = <1>;
++
++				board-id@0 {
++					reg = <0 4>;
++				};
++
++				chip-type@4 {
++					reg = <4 4>;
++				};
++
++				chip-id@8 {
++					reg = <8 8>;
++				};
++
++				thm_vref: thm-vref@10 {
++					reg = <0x10 4>;
++				};
++
++				thm-temp@14 {
++					reg = <0x14 4>;
++				};
++			};
++		};
++
+ 		tsensor: thermal-sensor@2000000 {
+ 			compatible = "axera,ax620e-tsensor";
+ 			reg = <0 0x02000000 0 0x1000>;
++			interrupts = <GIC_SPI 61 IRQ_TYPE_LEVEL_HIGH>;
+ 			clocks = <&common_clk AX630C_PCLK_THM>,
+ 				 <&common_clk AX630C_CLK_THM>;
+ 			clock-names = "apb", "sensor";
+ 			resets = <&common_clk AX630C_RST_COMM_THM_APB>,
+ 				 <&common_clk AX630C_RST_COMM_THM>;
+ 			reset-names = "apb", "sensor";
++			nvmem-cells = <&thm_vref>;
++			nvmem-cell-names = "vref";
+ 			#thermal-sensor-cells = <0>;
+ 		};
+ 
+@@ -802,13 +837,6 @@
+ 		 * entry in any driver's property table, vendor included, so
+ 		 * the vendor DT's value has never been applied to this board.
+ 		 * Upstream's schema is unevaluatedProperties:false.
+-		 *
+-		 * TODO(#81): cap-mmc-hw-reset + reset-gpios = <&gpio2 23
+-		 * GPIO_ACTIVE_LOW>. The card's real RST_n is GPIO2_A23, and
+-		 * with CONFIG_RESET_GPIO the reset core synthesises a
+-		 * controller over it for free -- but there is no GPIO
+-		 * controller node until #81, and a phandle to a node that does
+-		 * not exist does not compile.
+ 		 */
+ 		emmc: mmc@1b40000 {
+ 			compatible = AX630C_SDHCI_COMPAT, "cdns,sd4hc";
+diff --git a/drivers/nvmem/Kconfig b/drivers/nvmem/Kconfig
+index c36c2a4..ae8db5b 100644
+--- a/drivers/nvmem/Kconfig
++++ b/drivers/nvmem/Kconfig
+@@ -164,6 +164,14 @@ config NVMEM_APPLE_SPMI
+ 	  This driver can also be built as a module. If so, the module
+ 	  will be called apple-nvmem-spmi.
+ 
++config NVMEM_AX630C_INFO
++	tristate "AX630C factory data from SPL"
++	depends on ARCH_AXERA || COMPILE_TEST
++	depends on HAS_IOMEM
++	help
++	  Read the AX630C board, chip and temperature calibration fields
++	  copied to IRAM during boot. This does not access the OTP controller.
++
+ config NVMEM_BCM_OCOTP
+ 	tristate "Broadcom On-Chip OTP Controller support"
+ 	depends on ARCH_BCM_IPROC || COMPILE_TEST
+diff --git a/drivers/nvmem/Makefile b/drivers/nvmem/Makefile
+index 2bbfb9f..d35daef 100644
+--- a/drivers/nvmem/Makefile
++++ b/drivers/nvmem/Makefile
+@@ -23,6 +23,7 @@ obj-$(CONFIG_NVMEM_APPLE_EFUSES)	+= nvmem-apple-efuses.o
+ nvmem-apple-efuses-y 			:= apple-efuses.o
+ obj-$(CONFIG_NVMEM_APPLE_SPMI)		+= apple_nvmem_spmi.o
+ apple_nvmem_spmi-y			:= apple-spmi-nvmem.o
++obj-$(CONFIG_NVMEM_AX630C_INFO)	+= ax630c-info.o
+ obj-$(CONFIG_NVMEM_BCM_OCOTP)		+= nvmem-bcm-ocotp.o
+ nvmem-bcm-ocotp-y			:= bcm-ocotp.o
+ obj-$(CONFIG_NVMEM_BRCM_NVRAM)		+= nvmem_brcm_nvram.o
+diff --git a/drivers/nvmem/ax630c-info.c b/drivers/nvmem/ax630c-info.c
+new file mode 100644
+index 0000000..908d92e
+--- /dev/null
++++ b/drivers/nvmem/ax630c-info.c
+@@ -0,0 +1,85 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/* AX630C factory fields copied to IRAM by the SPL. */
++#include <linux/io.h>
++#include <linux/module.h>
++#include <linux/nvmem-provider.h>
++#include <linux/of.h>
++#include <linux/platform_device.h>
++#include <linux/unaligned.h>
++
++#define AX630C_INFO_START 0x780
++#define AX630C_INFO_SIZE  0x18
++
++struct ax630c_info {
++	void __iomem *base;
++};
++
++static int ax630c_info_read(void *priv, unsigned int offset, void *buf, size_t len)
++{
++	struct ax630c_info *info = priv;
++
++	if (!IS_ALIGNED(offset, 4) || !IS_ALIGNED(len, 4) ||
++	    offset > AX630C_INFO_SIZE || len > AX630C_INFO_SIZE - offset)
++		return -EINVAL;
++
++	while (len) {
++		put_unaligned_le32(readl(info->base + offset), buf);
++		offset += 4;
++		buf += 4;
++		len -= 4;
++	}
++	return 0;
++}
++
++static int ax630c_info_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct nvmem_config cfg = {
++		.dev = dev,
++		.owner = THIS_MODULE,
++		.name = "ax630c-info",
++		.id = NVMEM_DEVID_NONE,
++		.word_size = 4,
++		.stride = 4,
++		.size = AX630C_INFO_SIZE,
++		.read_only = true,
++		.root_only = true,
++		.reg_read = ax630c_info_read,
++	};
++	struct ax630c_info *info;
++	struct resource *res;
++
++	/* Do not allow a DT change to expose adjacent private SPL data. */
++	res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
++	if (!res || res->start != AX630C_INFO_START ||
++	    resource_size(res) != AX630C_INFO_SIZE)
++		return -EINVAL;
++
++	info = devm_kzalloc(dev, sizeof(*info), GFP_KERNEL);
++	if (!info)
++		return -ENOMEM;
++	info->base = devm_ioremap_resource(dev, res);
++	if (IS_ERR(info->base))
++		return PTR_ERR(info->base);
++
++	cfg.priv = info;
++	return PTR_ERR_OR_ZERO(devm_nvmem_register(dev, &cfg));
++}
++
++static const struct of_device_id ax630c_info_match[] = {
++	{ .compatible = "axera,ax630c-spl-info" },
++	{}
++};
++MODULE_DEVICE_TABLE(of, ax630c_info_match);
++
++static struct platform_driver ax630c_info_driver = {
++	.probe = ax630c_info_probe,
++	.driver = {
++		.name = "ax630c-info",
++		.of_match_table = ax630c_info_match,
++	},
++};
++module_platform_driver(ax630c_info_driver);
++
++MODULE_DESCRIPTION("AX630C SPL factory information");
++MODULE_LICENSE("GPL");
+diff --git a/drivers/thermal/ax620e_thermal.c b/drivers/thermal/ax620e_thermal.c
+index c5b6854..f96e883 100644
+--- a/drivers/thermal/ax620e_thermal.c
++++ b/drivers/thermal/ax620e_thermal.c
+@@ -20,6 +20,7 @@
+ #include <linux/math64.h>
+ #include <linux/mod_devicetable.h>
+ #include <linux/module.h>
++#include <linux/nvmem-consumer.h>
+ #include <linux/bitfield.h>
+ #include <linux/iopoll.h>
+ #include <linux/platform_device.h>
+@@ -192,8 +193,20 @@ static int ax620e_thermal_probe(struct platform_device *pdev)
+ 		return dev_err_probe(dev, PTR_ERR(rst),
+ 				     "failed to deassert sensor\n");
+ 
+-	/* Read only the trim field left by the SPL before resetting the ADC. */
+-	trim = FIELD_GET(THM_CTRL_VREF, readl(thm->base + THM_CTRL));
++	/* Older device trees rely on the SPL-programmed ADC control field. */
++	if (device_property_present(dev, "nvmem-cells")) {
++		ret = nvmem_cell_read_u32(dev, "vref", &trim);
++		if (ret == -EPROBE_DEFER)
++			return ret;
++		if (ret || !trim || trim > FIELD_MAX(THM_CTRL_VREF)) {
++			dev_warn(dev, "unavailable factory trim, using ADC setting\n");
++			trim = 0;
++		}
++	} else {
++		trim = 0;
++	}
++	if (!trim)
++		trim = FIELD_GET(THM_CTRL_VREF, readl(thm->base + THM_CTRL));
+ 	ret = ax620e_thermal_start(thm, trim ?: THM_VREF_TRIM_DEFAULT);
+ 	if (ret)
+ 		return dev_err_probe(dev, ret, "temperature monitor start failed\n");

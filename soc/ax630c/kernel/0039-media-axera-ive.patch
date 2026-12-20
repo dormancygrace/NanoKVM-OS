@@ -1,0 +1,346 @@
+Subject: [PATCH] media: axera: offload luma histogram and threshold to IVE
+
+diff --git a/drivers/media/platform/axera/Makefile b/drivers/media/platform/axera/Makefile
+--- a/drivers/media/platform/axera/Makefile
++++ b/drivers/media/platform/axera/Makefile
+@@ -3,3 +3,4 @@
+ obj-$(CONFIG_VIDEO_AX630C_VIN) += open_vin_capture.o
+ obj-$(CONFIG_VIDEO_AX630C_VC8000E) += vc8000e/
+ obj-$(CONFIG_VIDEO_AX630C_VIN) += ax630c-vpp.o
++obj-$(CONFIG_VIDEO_AX630C_VIN) += ax630c-ive.o
+diff --git a/drivers/media/platform/axera/ax630c-surface.h b/drivers/media/platform/axera/ax630c-surface.h
+new file mode 100644
+--- /dev/null
++++ b/drivers/media/platform/axera/ax630c-surface.h
+@@ -0,0 +1,49 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef AX630C_SURFACE_H
++#define AX630C_SURFACE_H
++
++#include <linux/dma-buf.h>
++#include <linux/dma-mapping.h>
++
++struct surface {
++	struct dma_buf *buf;
++	struct dma_buf_attachment *attach;
++	struct sg_table *sg;
++	dma_addr_t addr;
++	enum dma_data_direction dir;
++};
++
++static inline void drop(struct surface *s)
++{
++	if (!IS_ERR_OR_NULL(s->sg))
++		dma_buf_unmap_attachment_unlocked(s->attach, s->sg, s->dir);
++	if (!IS_ERR_OR_NULL(s->attach))
++		dma_buf_detach(s->buf, s->attach);
++	if (!IS_ERR_OR_NULL(s->buf))
++		dma_buf_put(s->buf);
++}
++
++static inline int pin(struct device *dev, struct surface *s, int fd, size_t len,
++	       enum dma_data_direction dir)
++{
++	s->dir = dir;
++	s->buf = dma_buf_get(fd);
++	if (IS_ERR(s->buf))
++		return PTR_ERR(s->buf);
++	if (s->buf->size < len)
++		return -EINVAL;
++	s->attach = dma_buf_attach(s->buf, dev);
++	if (IS_ERR(s->attach))
++		return PTR_ERR(s->attach);
++	s->sg = dma_buf_map_attachment_unlocked(s->attach, dir);
++	if (IS_ERR(s->sg))
++		return PTR_ERR(s->sg);
++	if (s->sg->nents != 1 || sg_dma_len(s->sg->sgl) < len)
++		return -EINVAL;
++	s->addr = sg_dma_address(s->sg->sgl);
++	if (!IS_ALIGNED(s->addr, 16) || s->addr > U32_MAX - len + 1)
++		return -ERANGE;
++	return 0;
++}
++
++#endif
+diff --git a/drivers/media/platform/axera/ax630c-vpp.c b/drivers/media/platform/axera/ax630c-vpp.c
+--- a/drivers/media/platform/axera/ax630c-vpp.c
++++ b/drivers/media/platform/axera/ax630c-vpp.c
+@@ -11,6 +11,8 @@
+ #include <linux/platform_device.h>
+ #include <linux/reset.h>
+ #include <linux/delay.h>
++
++#include "ax630c-surface.h"
+ 
+ #define VPP_START 0x004
+ #define VPP_IN_SIZE 0x008
+@@ -52,47 +54,6 @@
+ 	struct reset_control *reset;
+ 	void __iomem *regs;
+ };
+-
+-struct surface {
+-	struct dma_buf *buf;
+-	struct dma_buf_attachment *attach;
+-	struct sg_table *sg;
+-	dma_addr_t addr;
+-	enum dma_data_direction dir;
+-};
+-
+-static void drop(struct surface *s)
+-{
+-	if (!IS_ERR_OR_NULL(s->sg))
+-		dma_buf_unmap_attachment_unlocked(s->attach, s->sg, s->dir);
+-	if (!IS_ERR_OR_NULL(s->attach))
+-		dma_buf_detach(s->buf, s->attach);
+-	if (!IS_ERR_OR_NULL(s->buf))
+-		dma_buf_put(s->buf);
+-}
+-
+-static int pin(struct device *dev, struct surface *s, int fd, size_t len,
+-	       enum dma_data_direction dir)
+-{
+-	s->dir = dir;
+-	s->buf = dma_buf_get(fd);
+-	if (IS_ERR(s->buf))
+-		return PTR_ERR(s->buf);
+-	if (s->buf->size < len)
+-		return -EINVAL;
+-	s->attach = dma_buf_attach(s->buf, dev);
+-	if (IS_ERR(s->attach))
+-		return PTR_ERR(s->attach);
+-	s->sg = dma_buf_map_attachment_unlocked(s->attach, dir);
+-	if (IS_ERR(s->sg))
+-		return PTR_ERR(s->sg);
+-	if (s->sg->nents != 1 || sg_dma_len(s->sg->sgl) < len)
+-		return -EINVAL;
+-	s->addr = sg_dma_address(s->sg->sgl);
+-	if (!IS_ALIGNED(s->addr, 16) || s->addr > U32_MAX - len + 1)
+-		return -ERANGE;
+-	return 0;
+-}
+ 
+ static irqreturn_t vpp_irq(int irq, void *data)
+ {
+diff --git a/drivers/media/platform/axera/ax630c-ive.c b/drivers/media/platform/axera/ax630c-ive.c
+new file mode 100644
+--- /dev/null
++++ b/drivers/media/platform/axera/ax630c-ive.c
+@@ -0,0 +1,192 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/* Synchronous operations on a tightly packed 8-bit luma plane. */
++#include <linux/clk.h>
++#include <linux/dma-buf.h>
++#include <linux/dma-mapping.h>
++#include <linux/interrupt.h>
++#include <linux/miscdevice.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/platform_device.h>
++#include <linux/reset.h>
++#include <linux/delay.h>
++
++#include <linux/iopoll.h>
++#include "ax630c-surface.h"
++
++#define IVE_ACK 0x14
++#define IVE_RAW 0x18
++#define IVE_START 0x20
++#define IVE_SOURCE 0x2c
++#define IVE_DEST 0x3c
++#define IVE_SRC_PITCH 0x54
++#define IVE_DST_PITCH 0x5c
++#define IVE_SRC_SIZE 0x68
++#define IVE_DST_SIZE 0x6c
++#define IVE_MODE 0x84
++#define IVE_LIMITS 0xf4
++#define IVE_LEVELS 0x100
++#define IVE_BIN_COUNT 256
++
++struct ive_job {
++	__s32 source, target;
++	__u16 width, height;
++	__u8 threshold, reserved[3];
++};
++#define IVE_THRESHOLD _IOW('I', 0xe0, struct ive_job)
++#define IVE_HISTOGRAM _IOW('I', 0xe1, struct ive_job)
++
++struct ive {
++	struct miscdevice misc;
++	struct mutex lock;
++	struct clk_bulk_data clocks[2];
++	struct reset_control *reset;
++	void __iomem *regs;
++};
++
++/* Addresses, pitch and active row length are in 64-bit words. */
++static u32 ive_pitch(u32 bytes)
++{
++	u32 words = bytes / 8;
++
++	return words | (words << 16);
++}
++
++static int run(struct ive *v, struct ive_job *j, u32 src, u32 dst, bool hist)
++{
++	void __iomem *r = v->regs;
++	u32 size = j->width | (j->height << 16);
++	u32 status;
++	int ret;
++
++	ret = clk_bulk_prepare_enable(ARRAY_SIZE(v->clocks), v->clocks);
++	if (ret)
++		return ret;
++	ret = reset_control_assert(v->reset);
++	if (ret)
++		goto out;
++	udelay(2);
++	ret = reset_control_deassert(v->reset);
++	if (ret)
++		goto out;
++	udelay(2);
++	writel(0xff, r + IVE_ACK);
++	writel_relaxed(src >> 3, r + IVE_SOURCE);
++	writel_relaxed(dst >> 3, r + IVE_DEST);
++	writel_relaxed(ive_pitch(j->width), r + IVE_SRC_PITCH);
++	writel_relaxed(ive_pitch(hist ? IVE_BIN_COUNT * sizeof(u32) : j->width),
++		       r + IVE_DST_PITCH);
++	writel_relaxed(size, r + IVE_SRC_SIZE);
++	writel_relaxed(hist ? BIT(16) | IVE_BIN_COUNT : size, r + IVE_DST_SIZE);
++	if (!hist) {
++		writel_relaxed((u32)j->threshold << 16, r + IVE_LIMITS);
++		writel_relaxed(255 << 16, r + IVE_LEVELS);
++	}
++	writel_relaxed(hist ? BIT(13) | 1 : 9, r + IVE_MODE);
++	writel(1, r + IVE_START);
++	ret = readl_poll_timeout(r + IVE_RAW, status, status, 20, 100000);
++	if (!ret && status != 1)
++		ret = -EIO;
++	writel(0xff, r + IVE_ACK);
++	reset_control_assert(v->reset);
++out:
++	clk_bulk_disable_unprepare(ARRAY_SIZE(v->clocks), v->clocks);
++	return ret;
++}
++
++static long ive_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
++{
++	struct ive *v = container_of(file->private_data, struct ive, misc);
++	struct surface src = {}, dst = {};
++	struct ive_job j;
++	int ret;
++	bool hist = cmd == IVE_HISTOGRAM;
++
++	if (!hist && cmd != IVE_THRESHOLD)
++		return -ENOTTY;
++	if (copy_from_user(&j, (void __user *)arg, sizeof(j)))
++		return -EFAULT;
++	if (j.width < 64 || j.width > 1920 || (j.width & 15) ||
++	    j.height < 16 || j.height > 1080 || (hist && j.threshold) ||
++	    j.reserved[0] || j.reserved[1] || j.reserved[2])
++		return -EINVAL;
++	mutex_lock(&v->lock);
++	ret = pin(v->misc.parent, &src, j.source, j.width * j.height, DMA_TO_DEVICE);
++	if (ret)
++		goto out;
++	ret = pin(v->misc.parent, &dst, j.target,
++		  hist ? IVE_BIN_COUNT * sizeof(u32) : j.width * j.height, DMA_FROM_DEVICE);
++	if (!ret && src.buf == dst.buf)
++		ret = -EINVAL;
++	if (!ret)
++		ret = run(v, &j, src.addr, dst.addr, hist);
++out:
++	drop(&dst);
++	drop(&src);
++	mutex_unlock(&v->lock);
++	return ret;
++}
++
++static const struct file_operations ive_fops = {
++	.owner = THIS_MODULE,
++	.unlocked_ioctl = ive_ioctl,
++};
++
++static int ive_probe(struct platform_device *pdev)
++{
++	static const char * const names[] = { "core", "bus" };
++	struct device *dev = &pdev->dev;
++	struct ive *v;
++	int ret, i;
++
++	v = devm_kzalloc(dev, sizeof(*v), GFP_KERNEL);
++	if (!v)
++		return -ENOMEM;
++	mutex_init(&v->lock);
++	v->regs = devm_platform_ioremap_resource(pdev, 0);
++	if (IS_ERR(v->regs))
++		return PTR_ERR(v->regs);
++	v->reset = devm_reset_control_array_get_exclusive(dev);
++	if (IS_ERR(v->reset))
++		return PTR_ERR(v->reset);
++	for (i = 0; i < ARRAY_SIZE(names); i++)
++		v->clocks[i].id = names[i];
++	ret = devm_clk_bulk_get(dev, ARRAY_SIZE(v->clocks), v->clocks);
++	if (ret)
++		return ret;
++	ret = dma_set_mask_and_coherent(dev, DMA_BIT_MASK(32));
++	if (ret)
++		return ret;
++	v->misc.minor = MISC_DYNAMIC_MINOR;
++	v->misc.name = "ax-ive";
++	v->misc.mode = 0600;
++	v->misc.fops = &ive_fops;
++	v->misc.parent = dev;
++	platform_set_drvdata(pdev, v);
++	return misc_register(&v->misc);
++}
++
++static void ive_remove(struct platform_device *pdev)
++{
++	struct ive *v = platform_get_drvdata(pdev);
++
++	misc_deregister(&v->misc);
++}
++
++static const struct of_device_id ive_match[] = {
++	{ .compatible = "axera,ax630c-ive" }, {}
++};
++MODULE_DEVICE_TABLE(of, ive_match);
++static struct platform_driver ive_driver = {
++	.probe = ive_probe,
++	.remove = ive_remove,
++	.driver = {
++		.name = "ax630c-ive",
++		.of_match_table = ive_match,
++		.suppress_bind_attrs = true,
++	},
++};
++module_platform_driver(ive_driver);
++MODULE_IMPORT_NS("DMA_BUF");
++MODULE_LICENSE("GPL");
++MODULE_DESCRIPTION("AX630C luma histogram and threshold");
+diff --git a/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts b/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts
+--- a/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts
++++ b/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts
+@@ -788,3 +788,21 @@
+ 		};
+ 	};
+ };
++
++
++/ {
++	soc {
++		vision@4406000 {
++			compatible = "axera,ax630c-ive";
++			reg = <0 0x04406000 0 0x1000>;
++			interrupts = <GIC_SPI 101 IRQ_TYPE_LEVEL_HIGH>;
++			assigned-clocks = <&mm_clk AX630C_CLK_IVE_SRC_SEL>;
++			assigned-clock-parents = <&common_clk AX630C_EPLL_500M>;
++			clocks = <&mm_clk AX630C_CLK_IVE_EB>,
++				 <&mm_clk AX630C_PCLK_IVE_EB>;
++			clock-names = "core", "bus";
++			resets = <&mm_clk AX630C_RST_MM_IVE>,
++				 <&mm_clk AX630C_RST_MM_IVE_PRST>;
++		};
++	};
++};

@@ -68,21 +68,31 @@ for patch in "$repo"/platform/kernel/*.patch "$here"/kernel/*.patch; do
     GIT_CEILING_DIRECTORIES=$out git -C "$ksrc" apply --whitespace=nowarn "$patch"
 done
 
+# Build in-tree so export trimming keeps the symbols the module imports.
+. "$here/npu-source.sh"
+cp "$out/npu/kernel/ax620e-npu.c" "$ksrc/drivers/misc/"
+cp "$here/rootfs/ax630c-transform.h" "$ksrc/drivers/media/platform/axera/"
+
 # Bring-up initramfs: a gen_init_cpio list, so the device nodes need no root
 "$here/bringup/initramfs.sh" "$sysroot" "$out/initramfs"
 
 kout=$out/build
 rm -rf "$kout"; mkdir -p "$kout"
 cp "$here/kernel/config" "$kout/.config"
+# Keep kernel exports used by the external AIC8801 modules.
+cp "$here/kernel/ksyms-keep.txt" "$ksrc/nanokvm-ksyms-keep.txt"
 "$ksrc/scripts/config" --file "$kout/.config" --set-str INITRAMFS_SOURCE "$out/initramfs/list"
-make="make -C $ksrc O=$kout ARCH=arm64 LLVM=1 -j$(nproc)"
-$make olddefconfig >/dev/null
+# Match the SG2002 build. Host Rust and BTF tools would change olddefconfig
+# even though this kernel uses neither Rust nor BTF.
+kmake=(make -C "$ksrc" O="$kout" ARCH=arm64 LLVM=1 -j"$(nproc)"
+       PAHOLE=nkos-no-pahole RUSTC=nkos-no-rustc BINDGEN=nkos-no-bindgen)
+"${kmake[@]}" olddefconfig >/dev/null
 # the committed config must already be complete: only the initramfs path may differ
 diff <(grep -v '^CONFIG_INITRAMFS_SOURCE=' "$here/kernel/config") \
      <(grep -v '^CONFIG_INITRAMFS_SOURCE=' "$kout/.config")
-$make Image modules axera/ax630c-nanokvm-pro-stock.dtb
+"${kmake[@]}" Image modules axera/ax630c-nanokvm-pro-stock.dtb
 # The modules for the root file system, without the links into this tree.
-$make INSTALL_MOD_PATH="$out/modules" INSTALL_MOD_STRIP=1 modules_install >/dev/null
+"${kmake[@]}" INSTALL_MOD_PATH="$out/modules" INSTALL_MOD_STRIP=1 modules_install >/dev/null
 rm -f "$out"/modules/lib/modules/*/build "$out"/modules/lib/modules/*/source
 
 # The SDIO Wi-Fi of the board, an AIC8801: the SG2002 system's driver with
@@ -100,7 +110,7 @@ wifi=$out/wifi
 rm -rf "$wifi" "$wifi.git"
 unpack_git aic8800 src/SDIO/driver_fw/driver/aic8800 "$wifi"
 apply_patches "$wifi" "$repo/soc/sg2002/modules/aic8800"
-wmake=(make -C "$ksrc" O="$kout" ARCH=arm64 LLVM=1 -j"$(nproc)" M="$wifi" CONFIG_PLATFORM_UBUNTU=n CONFIG_SDIO_BT=y CONFIG_AIC8800_BTLPM_SUPPORT=n
+wmake=("${kmake[@]}" M="$wifi" CONFIG_PLATFORM_UBUNTU=n CONFIG_SDIO_BT=y CONFIG_AIC8800_BTLPM_SUPPORT=n
     CONFIG_USE_FW_REQUEST=y)
 (cd "$wifi" && PWD=$wifi "${wmake[@]}" modules >/dev/null)
 (cd "$wifi" && PWD=$wifi "${wmake[@]}" INSTALL_MOD_PATH="$out/modules" INSTALL_MOD_STRIP=1 \

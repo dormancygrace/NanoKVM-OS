@@ -5,12 +5,12 @@
 #
 # The sources are those of the SG2002 build, fetched and checked by
 # platform/build.sh into OUT/downloads. The libraries the server links
-# against (OpenSSL, zlib, libcurl, libc++) are Alpine 3.25's for aarch64,
+# against (libcurl, libc++) are Alpine 3.25's for aarch64,
 # installed in OUT/sysroot with apk.static, and the image installs the same
-# packages. libkvm is rootfs/kvm_pro.c, with Alpine's libjpeg-turbo. The USB
+# packages. libkvm is rootfs/kvm_pro.c, with Hantro encoders. The USB
 # audio helper is the SG2002's, with the pinned libopus on the CPU; the USB
 # printer's IPP helpers and the webcam's nkos-uvc are the SG2002's too.
-# Needs clang, lld and the llvm tools of LLVM 23, cmake, ninja, apk.static
+# Needs clang, lld and the llvm tools of LLVM 23, cmake, ninja, Perl, patch, apk.static
 # and the platform/build.sh prerequisites.
 set -euo pipefail
 
@@ -37,7 +37,7 @@ img=$out/images  # used by web() from component-functions
 export img
 lock_files
 fetch cups libwebsockets glaze rapidyaml libjpeg-turbo libspng live555 curl transmission \
-    libdatachannel libjuice libsrtp usrsctp plog alpine-aarch64 node pnpm tinyalsa opus
+    libdatachannel libjuice libsrtp usrsctp plog alpine-aarch64 node pnpm tinyalsa opus zlib-ng openssl
 prepare_server
 # The web UI, as for the SG2002: OUT/images/web.
 web
@@ -51,8 +51,7 @@ mkdir -p "$keys"
 tar -xzf "$dl/${url##*/}" -C "$keys" --strip-components=4 ./etc/apk/keys
 apk.static --arch aarch64 --root "$sys" --initdb --usermode --no-scripts --no-cache --keys-dir "$keys" \
     -X https://dl-cdn.alpinelinux.org/alpine/v3.25/main -X https://dl-cdn.alpinelinux.org/alpine/v3.25/community \
-    add musl-dev linux-headers compiler-rt libc++-dev libc++-static llvm-libunwind-dev llvm-libunwind-static openssl-dev openssl-libs-static zlib-dev curl-dev \
-    libjpeg-turbo-dev libjpeg-turbo-static > "$out/sysroot.log"
+    add musl-dev linux-headers compiler-rt libc++-dev libc++-static llvm-libunwind-dev llvm-libunwind-static openssl-dev zlib-dev curl-dev > "$out/sysroot.log"
 apk.static --root "$sys" info -v 2>/dev/null | sort > "$out/sysroot-packages.txt"
 
 # The compilers and the CMake toolchain file server-cpp/build.sh takes.
@@ -61,7 +60,8 @@ mkdir -p "$sdk/resource"
 # The compiler's own headers with Alpine's aarch64 compiler-rt.
 ln -sfn "$(clang -print-resource-dir)/include" "$sdk/resource/include"
 ln -sfn "$sys/usr/lib/llvm23/lib/clang/23/lib" "$sdk/resource/lib"
-flags="--target=aarch64-alpine-linux-musl --sysroot=$sys -resource-dir=$sdk/resource"
+source "$here/userspace-target.sh"
+flags="${userspace_target[*]} --sysroot=$sys -resource-dir=$sdk/resource"
 flags="$flags -rtlib=compiler-rt -unwindlib=libunwind -fuse-ld=lld -Wno-unused-command-line-argument"
 # The C++ runtime is linked in, as on the SG2002: Alpine's libc++.a lacks
 # libc++abi, so libc++ in this directory, searched first, is a linker script
@@ -84,16 +84,41 @@ set(CMAKE_SYSROOT $sys)
 set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
 CMAKE
 
-# OpenSSL, zlib and libkvm as server-cpp/build.sh takes them.
-mkdir -p "$out/openssl" "$out/zlib" "$out/native"
-ln -sfn "$sys/usr/include" "$out/openssl/include"
-ln -sf "$sys/usr/lib/libssl.so" "$sys/usr/lib/libcrypto.so" "$sys/usr/lib/libssl.a" "$sys/usr/lib/libcrypto.a" "$out/openssl/"
-ln -sf "$sys/usr/include/zlib.h" "$sys/usr/include/zconf.h" "$sys/usr/lib/libz.so" "$out/zlib/"
-# libkvm: the capture through VIN with Alpine's libjpeg-turbo (its NEON code)
-# linked in and kept private.
+mkdir -p "$out/native"
+ln -sfn cc "$sdk/bb-clang"
+bash "$here/build-openssl.sh" "$out" > "$out/openssl.log"
+# Pro has CRC32 and NEON on both cores. Do not let configure tests on
+# the build host select the optional DotProd and PMULL/EOR3 variants.
+rm -rf "$out/zlib-src" "$out/zlib"
+unpack_git zlib-ng . "$out/zlib-src"
+cmake -S "$out/zlib-src" -B "$out/zlib" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$sdk/toolchain.cmake" \
+    -DCMAKE_BUILD_TYPE=Release -DZLIB_COMPAT=ON -DWITH_NEON=ON -DWITH_ARMV8=ON \
+    -DWITH_RUNTIME_CPU_DETECTION=OFF -DNEON_HAS_DOTPROD=OFF -DHAVE_ARMV8_PMULL_EOR3_INTRIN=OFF \
+    -DWITH_GTEST=OFF -DBUILD_TESTING=OFF > "$out/zlib.log"
+cmake --build "$out/zlib" --target zlib-ng >> "$out/zlib.log"
+# Retain the versioned entry points of the Alpine library we replace.
+zlib_exports() {
+    llvm-readelf -W --dyn-syms "$1" | awk '$4 == "FUNC" && $5 == "GLOBAL" && $7 != "UND" { print $8 }' | LC_ALL=C sort -u
+}
+zlib_exports "$sys/usr/lib/libz.so" > "$out/zlib/alpine.exports"
+zlib_exports "$out/zlib/libz.so" > "$out/zlib/ng.exports"
+LC_ALL=C comm -23 "$out/zlib/alpine.exports" "$out/zlib/ng.exports" > "$out/zlib/missing"
+if [ -s "$out/zlib/missing" ]; then
+    echo "zlib-ng is missing Alpine symbols" >&2
+    cat "$out/zlib/missing" >&2
+    exit 1
+fi
+# Capture through VIN and encode with JENC or VENC.
 "$sdk/cc" -O2 -Wall -Wextra -Werror -fPIC -shared -Wl,-soname,libkvm.so -Wl,-z,defs -Wl,--exclude-libs,ALL \
-    -I"$repo/soc/sg2002/support/additional/kvm/include" -o "$out/native/libkvm.so" "$here/rootfs/kvm_pro.c" \
-    "$sys/usr/lib/libjpeg.a"
+    -I"$repo/soc/sg2002/support/additional/kvm/include" -o "$out/native/libkvm.so" "$here/rootfs/kvm_pro.c" "$here/rootfs/hantro.c" "$here/rootfs/transform.c"
+
+# The native C runtime submits compiled models directly to /dev/npu.
+. "$here/npu-source.sh"
+"$sdk/cc" -O3 -Wall -Wextra -Werror -fPIC -shared -Wl,-soname,libaxnpu.so -Wl,-z,defs \
+    "$out/npu/c_src/axnpu.c" -o "$out/native/libaxnpu.so"
+"$sdk/cc" -O2 -Wall -Wextra -Werror -I"$out/npu/c_src" "$out/npu/tools/axrun.c" \
+    -L"$out/native" -laxnpu -o "$out/native/axrun"
+llvm-strip "$out/native/libaxnpu.so" "$out/native/axrun"
 
 # The USB audio helper (/kvmapp/system/bin/usb-audio-capture): the SG2002
 # encodes Opus on its small core, the AX630C has none, so the helper is built
@@ -120,7 +145,6 @@ llvm-strip "$out/native/usb-audio-capture"
 
 # The USB printer: server-cpp/build-ipp.sh with this compiler (it calls the C
 # compiler bb-clang, the name of the SG2002 build's), into OUT/ipp.
-ln -sfn cc "$sdk/bb-clang"
 NANOKVM_LLVM_SDK=$sdk CROSS=llvm- CFLAGS=-O2 ZLIB=$out/zlib JOBS=$(nproc) \
     bash "$repo/server-cpp/build-ipp.sh" "$out/server/src/cups" "$out/ipp" > "$out/ipp.log" 2>&1 ||
     { tail -20 "$out/ipp.log" >&2; exit 1; }

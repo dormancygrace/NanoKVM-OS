@@ -103,11 +103,13 @@ def prepare(root=ROOT):
     files[name] = replace_once(build, r"^kernel_timestamp='[^']*'$",
                               "kernel_timestamp='" + timestamp + "'")
     # The saved config and qualified output hashes still need a real rebuild.
+    for soc, arch in (('sg2002', 'riscv'), ('ax630c', 'arm64')):
+        name = f'soc/{soc}/kernel/config'
+        header = f'# Linux/{arch} {kernel_version(current)} Kernel Configuration'
+        files[name] = replace_once((root / name).read_text(), '^' + re.escape(header) + '$',
+                                   f'# Linux/{arch} {kernel_version(latest)} Kernel Configuration')
     name = 'soc/sg2002/kernel/config'
-    config = (root / name).read_text()
-    config = replace_once(config, r'^# Linux/riscv ' + re.escape(kernel_version(current)) + r' Kernel Configuration$',
-                          '# Linux/riscv ' + kernel_version(latest) + ' Kernel Configuration')
-    files[name] = replace_once(config, r'^CONFIG_LOCALVERSION="-nanokvm-os-r[0-9]+"$',
+    files[name] = replace_once(files[name], r'^CONFIG_LOCALVERSION="-nanokvm-os-r[0-9]+"$',
                               'CONFIG_LOCALVERSION="-nanokvm-os-r0"')
     name = 'soc/sg2002/kernel/config-debug.fragment'
     files[name] = replace_once((root / name).read_text(), r'^CONFIG_LOCALVERSION="-nanokvm-os-r[0-9]+-debug"$',
@@ -120,6 +122,11 @@ def prepare(root=ROOT):
         if current not in text:
             raise ValueError('Missing documented kernel version in ' + name)
         files[name] = replace_version(re.sub(release_pattern, reset_release, text), current, latest)
+    # Only the current build badge changes. Keep the device milestones as tested.
+    name = 'PRO_STATUS.md'
+    badge = f'![Linux {current}](https://img.shields.io/badge/Linux-{current}-green)'
+    files[name] = replace_once((root / name).read_text(), '^' + re.escape(badge) + '$',
+                              replace_version(badge, current, latest))
     return dict(current=current, latest=latest, files=files, sha256=checksum,
                 checksum_url=checksum_url, url=url, changelog=directory + 'ChangeLog-' + latest)
 

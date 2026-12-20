@@ -1,0 +1,53 @@
+Subject: [PATCH] arm64: axera: add NPU resources and a reusable CMA pool
+
+diff --git a/arch/arm64/boot/dts/axera/ax630c.dtsi b/arch/arm64/boot/dts/axera/ax630c.dtsi
+--- a/arch/arm64/boot/dts/axera/ax630c.dtsi
++++ b/arch/arm64/boot/dts/axera/ax630c.dtsi
+@@ -136,6 +136,19 @@
+ 		#address-cells = <2>;
+ 		#size-cells = <2>;
+ 		ranges;
++
++		npu@3800000 {
++			compatible = "axera,ax620e-npu";
++			reg = <0 0x03800000 0 0xb0000>, <0 0x03000000 0 0x280000>;
++			reg-names = "regs", "ocm";
++			interrupts = <GIC_SPI 38 IRQ_TYPE_EDGE_RISING>,
++				     <GIC_SPI 39 IRQ_TYPE_EDGE_RISING>,
++				     <GIC_SPI 42 IRQ_TYPE_EDGE_RISING>,
++				     <GIC_SPI 43 IRQ_TYPE_EDGE_RISING>,
++				     <GIC_SPI 40 IRQ_TYPE_EDGE_RISING>;
++			interrupt-names = "normal0", "normal1", "error0", "error1", "top";
++			memory-region = <&npu_pool>;
++		};
+ 
+ 		/*
+ 		 * GIC-400 (GICv2). The vendor node gives GICC a 0x1000 window;
+diff --git a/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts b/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts
+--- a/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts
++++ b/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts
+@@ -194,6 +194,13 @@
+ 		#size-cells = <2>;
+ 		ranges;
+ 
++		npu_pool: npu-pool {
++			compatible = "shared-dma-pool";
++			reusable;
++			size = <0 0x04000000>;
++			alignment = <0 0x00400000>;
++		};
++
+ 		/* TF-A 2.7. no-map: secondary CPU bring-up runs from here. */
+ 		atf@40040000 {
+ 			reg = <0x0 0x40040000 0x0 0x40000>;
+diff --git a/drivers/misc/Makefile b/drivers/misc/Makefile
+--- a/drivers/misc/Makefile
++++ b/drivers/misc/Makefile
+@@ -3,6 +3,7 @@
+ # Makefile for misc devices that really don't fit anywhere else.
+ #
+ 
++obj-m += ax620e-npu.o
+ obj-$(CONFIG_IBMVMC)		+= ibmvmc.o
+ obj-$(CONFIG_AD525X_DPOT)	+= ad525x_dpot.o
+ obj-$(CONFIG_AD525X_DPOT_I2C)	+= ad525x_dpot-i2c.o

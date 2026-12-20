@@ -1,5 +1,6 @@
 # The upstream inputs every platform shares; soc/sg2002/sources.lock holds
-# those only the SG2002 build uses, in the same format. build.sh downloads
+# those only the SG2002 build uses, and soc/ax630c/sources.lock those of the
+# NanoKVM Pro's boot chain, in the same format. build.sh downloads
 # nothing else except packages that their own tools check:
 #   - Buildroot packages, against Buildroot's hashes;
 #   - npm packages, against web/pnpm-lock.yaml;

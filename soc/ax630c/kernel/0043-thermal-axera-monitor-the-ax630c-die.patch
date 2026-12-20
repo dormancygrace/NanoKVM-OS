@@ -1,0 +1,379 @@
+Subject: [PATCH] thermal: monitor the AX630C die and cool the shared CPU policy
+
+Sensor and clock definitions adapted from cocoa-xu/linux-ax620e at 1bb2b6533480.
+
+diff --git a/drivers/clk/axera/clk-ax630c-tables.c b/drivers/clk/axera/clk-ax630c-tables.c
+--- a/drivers/clk/axera/clk-ax630c-tables.c
++++ b/drivers/clk/axera/clk-ax630c-tables.c
+@@ -76,6 +76,8 @@
+ };
+ 
+ static const struct ax630c_reset_line ax630c_comm_reset_lines[] = {
++	[AX630C_RST_COMM_THM_APB] = { 0x54, 19 },
++	[AX630C_RST_COMM_THM] = { 0x54, 20 },
+ 	[AX630C_RST_COMM_AUDIO_CODEC_PRST] = { 0x54, 0 },
+ 	[AX630C_RST_COMM_BT_DPI0_CM_DPU_1X] = { 0x54, 26 },
+ 	[AX630C_RST_COMM_BT_DPI0_CM_DPU_NX] = { 0x54, 27 },
+@@ -417,6 +419,8 @@
+ };
+ 
+ static const struct ax630c_clk ax630c_common_clks[] = {
++	AX630C_GATE_C(AX630C_PCLK_THM, "pclk_thm", "pclk_top_sel", 0x30, 10, 0),
++	AX630C_GATE_C(AX630C_CLK_THM, "clk_thm", "cpll_24m", 0x30, 14, 0),
+ 	/*
+ 	 * Fixed-rate roots (spec 2.2.1). These rates are asserted by the
+ 	 * driver, not read back: the bootloader brings every PLL up and Linux
+@@ -603,7 +607,7 @@
+ const struct ax630c_clk_desc ax630c_common_desc = {
+ 	.clks = ax630c_common_clks,
+ 	.num_clks = ARRAY_SIZE(ax630c_common_clks),
+-	.max_id = AX630C_CLK_RTC_OUT_32K,
++	.max_id = AX630C_CLK_THM,
+ 	.resets = &ax630c_comm_resets,
+ 	/*
+ 	 * I, spec 1.3: not directly cited, but the registered value words
+diff --git a/include/dt-bindings/clock/ax630c-clock.h b/include/dt-bindings/clock/ax630c-clock.h
+--- a/include/dt-bindings/clock/ax630c-clock.h
++++ b/include/dt-bindings/clock/ax630c-clock.h
+@@ -183,6 +183,9 @@
+ #define AX630C_CLK_1X_VO0_DIVN			160
+ #define AX630C_CLK_RTC_OUT_32K			161
+ 
++#define AX630C_PCLK_THM				162
++#define AX630C_CLK_THM				163
++
+ /* dispc clk -- axera,ax630c-dispc-clk */
+ #define AX630C_CLK_DPHY_TX_ESC_SEL		0
+ #define AX630C_CLK_DISPC_GLB_SEL		1
+diff --git a/include/dt-bindings/reset/ax630c-reset.h b/include/dt-bindings/reset/ax630c-reset.h
+--- a/include/dt-bindings/reset/ax630c-reset.h
++++ b/include/dt-bindings/reset/ax630c-reset.h
+@@ -48,7 +48,9 @@
+  * this same value word, 0x5c. Our CSI-2 receiver is its only consumer.
+  */
+ #define AX630C_RST_COMM_DPHYRX_TLB                     5
+-#define AX630C_RST_COMM_NR                             6
++#define AX630C_RST_COMM_THM_APB                        6
++#define AX630C_RST_COMM_THM                            7
++#define AX630C_RST_COMM_NR                             8
+ 
+ /* vpu clock-controller@4030000 -- value word 0x0c */
+ #define AX630C_RST_VPU_JENC                            0
+diff --git a/arch/arm64/boot/dts/axera/ax630c.dtsi b/arch/arm64/boot/dts/axera/ax630c.dtsi
+--- a/arch/arm64/boot/dts/axera/ax630c.dtsi
++++ b/arch/arm64/boot/dts/axera/ax630c.dtsi
+@@ -17,6 +17,7 @@
+ #include <dt-bindings/interrupt-controller/arm-gic.h>
+ #include <dt-bindings/clock/ax630c-clock.h>
+ #include <dt-bindings/reset/ax630c-reset.h>
++#include <dt-bindings/thermal/thermal.h>
+ #include "ax630c-compat.h"
+ 
+ / {
+@@ -161,11 +162,47 @@
+ 	 * having no perf. Determine them on hardware and add the node then.
+ 	 */
+ 
++	thermal-zones {
++		soc-thermal {
++			polling-delay = <1000>;
++			polling-delay-passive = <100>;
++			thermal-sensors = <&tsensor>;
++
++			trips {
++				soc_passive: soc-passive {
++					temperature = <80000>;
++					hysteresis = <5000>;
++					type = "passive";
++				};
++			};
++
++			cooling-maps {
++				map0 {
++					trip = <&soc_passive>;
++					/* One policy controls both A53 cores. */
++					cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
++				};
++			};
++		};
++	};
++
+ 	soc {
+ 		compatible = "simple-bus";
+ 		#address-cells = <2>;
+ 		#size-cells = <2>;
+ 		ranges;
++
++		tsensor: thermal-sensor@2000000 {
++			compatible = "axera,ax620e-tsensor";
++			reg = <0 0x02000000 0 0x1000>;
++			clocks = <&common_clk AX630C_PCLK_THM>,
++				 <&common_clk AX630C_CLK_THM>;
++			clock-names = "apb", "sensor";
++			resets = <&common_clk AX630C_RST_COMM_THM_APB>,
++				 <&common_clk AX630C_RST_COMM_THM>;
++			reset-names = "apb", "sensor";
++			#thermal-sensor-cells = <0>;
++		};
+ 
+ 		npu@3800000 {
+ 			compatible = "axera,ax620e-npu";
+diff --git a/drivers/thermal/Kconfig b/drivers/thermal/Kconfig
+--- a/drivers/thermal/Kconfig
++++ b/drivers/thermal/Kconfig
+@@ -241,6 +241,13 @@
+ 	  because userland can easily disable the thermal policy by simply
+ 	  flooding this sysfs node with low temperature values.
+ 
++config AX620E_THERMAL
++	bool "Axera AX620E die temperature sensor"
++	depends on ARCH_AXERA && THERMAL_OF
++	help
++	  Read the on-chip temperature sensor and its voltage reference
++	  through the monitor shared with the bootloader ADC.
++
+ config THERMAL_MMIO
+ 	tristate "Generic Thermal MMIO driver"
+ 	depends on OF
+diff --git a/drivers/thermal/Makefile b/drivers/thermal/Makefile
+--- a/drivers/thermal/Makefile
++++ b/drivers/thermal/Makefile
+@@ -36,6 +36,7 @@
+ 
+ obj-$(CONFIG_K3_THERMAL)	+= k3_bandgap.o k3_j72xx_bandgap.o
+ # platform thermal drivers
++obj-$(CONFIG_AX620E_THERMAL)	+= ax620e_thermal.o
+ obj-y				+= broadcom/
+ obj-$(CONFIG_THERMAL_MMIO)		+= thermal_mmio.o
+ obj-$(CONFIG_AIROHA_THERMAL)	+= airoha_thermal.o
+diff --git a/drivers/thermal/ax620e_thermal.c b/drivers/thermal/ax620e_thermal.c
+new file mode 100644
+--- /dev/null
++++ b/drivers/thermal/ax620e_thermal.c
+@@ -0,0 +1,226 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Axera AX620E temperature sensor
++ * Adapted from Cocoa's GPL-2.0-only driver in cocoa-xu/linux-ax620e,
++ * drivers/thermal/ax620e_thermal.c at 1bb2b6533480. The NanoKVM SPL
++ * already applies the board trim to THM_CTRL for ADC measurements.
++ *
++ * The sensor shares a monitor block with the general purpose ADC: the block
++ * converts the enabled channels in turn into 10-bit codes, and measures its
++ * own reference, which scales the sensor code. The SPL leaves a reference
++ * trim from the eFuses in IRAM.
++ *
++ * Above its alarm threshold the monitor resets the chip, which makes it the
++ * last line of the thermal protection.
++ */
++
++#include <linux/clk.h>
++#include <linux/delay.h>
++#include <linux/io.h>
++#include <linux/math64.h>
++#include <linux/mod_devicetable.h>
++#include <linux/module.h>
++#include <linux/bitfield.h>
++#include <linux/iopoll.h>
++#include <linux/platform_device.h>
++#include <linux/reset.h>
++#include <linux/thermal.h>
++
++#include "thermal_hwmon.h"
++
++#define THM_EN			0x00
++#define THM_MA_CTRL		0x0c
++#define THM_CTRL		0x18
++#define  THM_CTRL_VREF		GENMASK(9, 5)
++#define  THM_CTRL_DEFAULT	0x18
++#define THM_CLK_EN		0x1c
++#define  THM_CLK_EN_ADC		BIT(0)
++#define  THM_CLK_EN_SENSOR	BIT(1)
++#define THM_RSTN		0x24
++#define THM_FILTER_SEL		0x2c
++#define THM_FILTER_EN		0x30
++#define THM_MSR_ONE_EN		0x38
++#define  THM_MSR_ONE_VREF	BIT(14)
++#define THM_DATA0		0x78
++#define  THM_DATA_CODE		GENMASK(9, 0)
++#define THM_MSR_VREF		0xb0
++#define THM_MON_CH		0xc4
++#define  THM_MON_CH_SENSOR0	BIT(0)
++#define  THM_MON_CH_ADC		GENMASK(13, 10)
++#define  THM_MON_CH_VREF	BIT(14)
++#define THM_MON_EN		0xc8
++#define THM_MON_INTERVAL	0xcc
++#define THM_TEMP_HIGH		0xd0
++#define THM_TEMP_MEDIAN		0xd4
++#define THM_TEMP_LOW		0xd8
++#define THM_INT_MASK		0x104
++
++/* Without a trim in the eFuses, as the vendor driver does. */
++#define THM_VREF_TRIM_DEFAULT	7
++#define THM_VREF_MIN		0x100
++/* The vendor's critical temperature, for the chip reset. */
++#define THM_ALARM_MC		120000
++/* The vendor reads 4.5 K low, besides the 273.15 K. */
++#define THM_OFFSET_MC		(273150 + 4500)
++
++struct ax620e_thermal {
++	void __iomem *base;
++	/* Average of the reference code, times 8. */
++	u32 vref8;
++};
++
++static bool ax620e_thermal_vref_valid(u32 vref)
++{
++	return vref >= THM_VREF_MIN && vref <= THM_DATA_CODE;
++}
++
++/* The code is 242 * vref / 90000 per kelvin. */
++static u32 ax620e_thermal_code(int millicelsius, u32 vref)
++{
++	return div_u64((u64)(millicelsius + THM_OFFSET_MC) * 242 * vref,
++		       90000000);
++}
++
++static void ax620e_thermal_set_bits(struct ax620e_thermal *thm, u32 reg,
++				    u32 bits)
++{
++	writel(readl(thm->base + reg) | bits, thm->base + reg);
++}
++
++/* The vendor's sequence: the monitor converts the ADC channels as well. */
++static int ax620e_thermal_start(struct ax620e_thermal *thm, u32 trim)
++{
++	u32 vref, alarm, val;
++	int ret;
++
++	writel(0, thm->base + THM_RSTN);
++	writel(0, thm->base + THM_MON_EN);
++
++	ax620e_thermal_set_bits(thm, THM_CLK_EN, THM_CLK_EN_ADC);
++	writel(0, thm->base + THM_FILTER_SEL);
++	writel(0xf, thm->base + THM_FILTER_EN);
++	writel(0x100, thm->base + THM_MON_INTERVAL);
++	ax620e_thermal_set_bits(thm, THM_MON_CH, THM_MON_CH_ADC);
++
++	writel(0, thm->base + THM_INT_MASK);
++	writel(1, thm->base + THM_MA_CTRL);
++	writel(1, thm->base + THM_EN);
++	writel(FIELD_PREP(THM_CTRL_VREF, trim) | THM_CTRL_DEFAULT,
++	       thm->base + THM_CTRL);
++	ax620e_thermal_set_bits(thm, THM_CLK_EN, THM_CLK_EN_SENSOR);
++	ax620e_thermal_set_bits(thm, THM_MON_CH, THM_MON_CH_SENSOR0);
++
++	writel(1, thm->base + THM_RSTN);
++	writel(THM_MSR_ONE_VREF, thm->base + THM_MSR_ONE_EN);
++	usleep_range(100, 200);
++
++	vref = readl(thm->base + THM_MSR_VREF) & THM_DATA_CODE;
++	if (!ax620e_thermal_vref_valid(vref))
++		return -EIO;
++	thm->vref8 = vref * 8;
++
++	/*
++	 * The thresholds reset to 0, at which the monitor resets the chip as
++	 * soon as it converts the sensor: set them before it runs.
++	 */
++	alarm = ax620e_thermal_code(THM_ALARM_MC, vref);
++	if (!alarm || alarm >= THM_DATA_CODE)
++		return -ERANGE;
++	writel(alarm, thm->base + THM_TEMP_LOW);
++	writel(alarm, thm->base + THM_TEMP_MEDIAN);
++	writel(alarm, thm->base + THM_TEMP_HIGH);
++
++	ax620e_thermal_set_bits(thm, THM_MON_CH, THM_MON_CH_VREF);
++	writel(1, thm->base + THM_MON_EN);
++
++	/* Do not report the reset value as the first temperature. */
++	ret = readl_poll_timeout(thm->base + THM_DATA0, val,
++				 val & THM_DATA_CODE, 100, 100000);
++	return ret;
++}
++
++static int ax620e_thermal_get_temp(struct thermal_zone_device *tz, int *temp)
++{
++	struct ax620e_thermal *thm = thermal_zone_device_priv(tz);
++	u32 code = readl(thm->base + THM_DATA0) & THM_DATA_CODE;
++	u32 vref = readl(thm->base + THM_MSR_VREF) & THM_DATA_CODE;
++
++	if (!code || code == THM_DATA_CODE)
++		return -EAGAIN;
++
++	/* The reference is a few codes noisy, a few degrees each: average. */
++	if (ax620e_thermal_vref_valid(vref))
++		thm->vref8 += vref - thm->vref8 / 8;
++
++	*temp = (int)div_u64(90000000ULL * 8 * code, 242 * thm->vref8) -
++		THM_OFFSET_MC;
++
++	return 0;
++}
++
++static const struct thermal_zone_device_ops ax620e_thermal_ops = {
++	.get_temp = ax620e_thermal_get_temp,
++};
++
++static int ax620e_thermal_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct thermal_zone_device *tz;
++	struct ax620e_thermal *thm;
++	struct reset_control *rst;
++	struct clk_bulk_data *clks;
++	u32 trim;
++	int ret;
++
++	thm = devm_kzalloc(dev, sizeof(*thm), GFP_KERNEL);
++	if (!thm)
++		return -ENOMEM;
++
++	thm->base = devm_platform_ioremap_resource(pdev, 0);
++	if (IS_ERR(thm->base))
++		return PTR_ERR(thm->base);
++
++	ret = devm_clk_bulk_get_all_enabled(dev, &clks);
++	if (ret < 0)
++		return dev_err_probe(dev, ret, "failed to enable the clocks\n");
++
++	rst = devm_reset_control_get_exclusive_deasserted(dev, "apb");
++	if (IS_ERR(rst))
++		return dev_err_probe(dev, PTR_ERR(rst), "failed to deassert apb\n");
++	rst = devm_reset_control_get_exclusive_deasserted(dev, "sensor");
++	if (IS_ERR(rst))
++		return dev_err_probe(dev, PTR_ERR(rst),
++				     "failed to deassert sensor\n");
++
++	/* Read only the trim field left by the SPL before resetting the ADC. */
++	trim = FIELD_GET(THM_CTRL_VREF, readl(thm->base + THM_CTRL));
++	ret = ax620e_thermal_start(thm, trim ?: THM_VREF_TRIM_DEFAULT);
++	if (ret)
++		return dev_err_probe(dev, ret, "temperature monitor start failed\n");
++
++	tz = devm_thermal_of_zone_register(dev, 0, thm, &ax620e_thermal_ops);
++	if (IS_ERR(tz))
++		return dev_err_probe(dev, PTR_ERR(tz),
++				     "failed to register the thermal zone\n");
++
++	return devm_thermal_add_hwmon_sysfs(dev, tz);
++}
++
++static const struct of_device_id ax620e_thermal_of_match[] = {
++	{ .compatible = "axera,ax620e-tsensor" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, ax620e_thermal_of_match);
++
++static struct platform_driver ax620e_thermal_driver = {
++	.probe = ax620e_thermal_probe,
++	.driver = {
++		.name = "ax620e-thermal",
++		.suppress_bind_attrs = true,
++		.of_match_table = ax620e_thermal_of_match,
++	},
++};
++module_platform_driver(ax620e_thermal_driver);
++
++MODULE_DESCRIPTION("Axera AX620E temperature sensor driver");
++MODULE_LICENSE("GPL");

@@ -102,9 +102,8 @@ On top of them:
   cycle counter and six programmable event counters.
 - `0045` groups the two cores in one cluster, uses the Armv8 timer and
   describes SDIO card interrupts, the thermal interrupt and the eMMC
-  reset on GPIO2_A23. The thermal driver still polls. I verified the
-  SDIO card interrupt in the SDHCI handler and the 24 MHz timer on
-  both CPUs. The eMMC card already accepts hardware reset.
+  reset on GPIO2_A23. I verified the SDIO card interrupt in the SDHCI
+  handler and the 24 MHz timer on both CPUs. The eMMC card already accepts hardware reset.
   I expose the 24 bytes of factory data at IRAM offset `0x780` through
   read-only, root-only NVMEM cells. These contain the board ID, chip
   type, chip ID and two temperature calibration fields. The provider
@@ -136,6 +135,10 @@ On top of them:
   mailbox and hardware spinlock have no active Linux consumers.
 - `0051` gives the DesignWare PIO component a separate debugfs
   directory, `pio:6051000.i2s`. The I2S controller keeps `6051000.i2s`.
+- `0052` removes the architected timer frequency override. Firmware
+  sets `CNTFRQ_EL0` to 24 MHz on both cores.
+- `0053` uses the monitor's rising and falling threshold interrupts
+  on SPI 61 (GIC INTID 93). Both thermal polling delays are zero.
 
 I saw no RTC counter progress in three 1.5-second samples with both
 clock gates open. The second register range overlaps the common clock
@@ -184,10 +187,17 @@ control field, then the default if both are unavailable. The monitor keeps the
 ADC channels enabled. The driver sets all three hardware alarm thresholds
 to the code for 120 °C before starting the monitor.
 
-Linux polls once a second. At 80 °C the step-wise governor starts
-limiting both cores through their shared frequency policy and polls
-every 100 ms. The trip has 5 °C of hysteresis. The thermal maximum
-takes precedence over a viewer's minimum frequency request.
+Once the zone registers, the driver programs the LOW and MEDIAN
+comparators for falling and rising crossings. HIGH remains the 120 °C
+hardware reset. The interrupt thread acknowledges only the temperature
+window bits and asks the thermal core to update the zone.
+
+At 80 °C the step-wise governor starts limiting both cores through
+their shared frequency policy. During throttling, the driver also
+requests an interrupt after a change of three ADC counts (about 2 °C)
+so the governor can adjust the cap again. The trip clears below 75 °C.
+The thermal maximum takes precedence over a viewer's minimum frequency
+request.
 
 Transparent huge pages default to `never` for anonymous memory, shmem
 and tmpfs. I leave the 4 KiB base page size unchanged. An application can

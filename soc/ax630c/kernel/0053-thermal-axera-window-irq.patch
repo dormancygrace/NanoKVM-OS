@@ -1,0 +1,203 @@
+Subject: [PATCH] thermal: ax620e: use crossing interrupts for die temperature and cooling
+
+diff --git a/arch/arm64/boot/dts/axera/ax630c.dtsi b/arch/arm64/boot/dts/axera/ax630c.dtsi
+index 72e95ad..353148f 100644
+--- a/arch/arm64/boot/dts/axera/ax630c.dtsi
++++ b/arch/arm64/boot/dts/axera/ax630c.dtsi
+@@ -170,8 +170,8 @@
+ 
+ 	thermal-zones {
+ 		soc-thermal {
+-			polling-delay = <1000>;
+-			polling-delay-passive = <100>;
++			polling-delay = <0>;
++			polling-delay-passive = <0>;
+ 			thermal-sensors = <&tsensor>;
+ 
+ 			trips {
+diff --git a/drivers/thermal/ax620e_thermal.c b/drivers/thermal/ax620e_thermal.c
+index f96e883..a2c762a 100644
+--- a/drivers/thermal/ax620e_thermal.c
++++ b/drivers/thermal/ax620e_thermal.c
+@@ -16,10 +16,12 @@
+ 
+ #include <linux/clk.h>
+ #include <linux/delay.h>
++#include <linux/interrupt.h>
+ #include <linux/io.h>
+ #include <linux/math64.h>
+ #include <linux/mod_devicetable.h>
+ #include <linux/module.h>
++#include <linux/mutex.h>
+ #include <linux/nvmem-consumer.h>
+ #include <linux/bitfield.h>
+ #include <linux/iopoll.h>
+@@ -55,6 +57,11 @@
+ #define THM_TEMP_MEDIAN		0xd4
+ #define THM_TEMP_LOW		0xd8
+ #define THM_INT_MASK		0x104
++#define THM_INT_CLR		0x108
++#define THM_INT_STS		0x110
++#define THM_INT_LOW		BIT(16)
++#define THM_INT_MEDIAN		BIT(17)
++#define THM_INT_WINDOW		(THM_INT_LOW | THM_INT_MEDIAN)
+ 
+ /* Without a trim in the eFuses, as the vendor driver does. */
+ #define THM_VREF_TRIM_DEFAULT	7
+@@ -66,6 +73,10 @@
+ 
+ struct ax620e_thermal {
+ 	void __iomem *base;
++	struct thermal_zone_device *tz;
++	struct mutex lock;
++	int low, high;
++	u32 alarm, code;
+ 	/* Average of the reference code, times 8. */
+ 	u32 vref8;
+ };
+@@ -127,6 +138,7 @@ static int ax620e_thermal_start(struct ax620e_thermal *thm, u32 trim)
+ 	alarm = ax620e_thermal_code(THM_ALARM_MC, vref);
+ 	if (!alarm || alarm >= THM_DATA_CODE)
+ 		return -ERANGE;
++	thm->alarm = alarm;
+ 	writel(alarm, thm->base + THM_TEMP_LOW);
+ 	writel(alarm, thm->base + THM_TEMP_MEDIAN);
+ 	writel(alarm, thm->base + THM_TEMP_HIGH);
+@@ -149,6 +161,8 @@ static int ax620e_thermal_get_temp(struct thermal_zone_device *tz, int *temp)
+ 	if (!code || code == THM_DATA_CODE)
+ 		return -EAGAIN;
+ 
++	guard(mutex)(&thm->lock);
++	thm->code = code;
+ 	/* The reference is a few codes noisy, a few degrees each: average. */
+ 	if (ax620e_thermal_vref_valid(vref))
+ 		thm->vref8 += vref - thm->vref8 / 8;
+@@ -159,8 +173,80 @@ static int ax620e_thermal_get_temp(struct thermal_zone_device *tz, int *temp)
+ 	return 0;
+ }
+ 
++/* First ADC code whose reported temperature is at least temp. */
++static u32 ax620e_trip_code(struct ax620e_thermal *thm, int temp)
++{
++	u64 scaled;
++
++	temp = clamp(temp, -THM_OFFSET_MC, THM_ALARM_MC);
++	scaled = (u64)(temp + THM_OFFSET_MC) * 242 * thm->vref8;
++	return DIV_ROUND_UP_ULL(scaled, 90000000 * 8);
++}
++
++/*
++ * LOW reports a strict downward crossing, MEDIAN a strict upward one.
++ * HIGH is the independent hardware reset and must never follow a trip.
++ * While cooling, also report changes of three ADC counts (about 2 C)
++ * so step_wise can adjust the cap without a periodic wakeup.
++ */
++static void ax620e_program_window(struct ax620e_thermal *thm)
++{
++	u32 low = 0, high = thm->alarm;
++
++	if (thm->high < THM_ALARM_MC)
++		high = clamp(ax620e_trip_code(thm, thm->high), thm->code + 1,
++			     thm->alarm + 1) - 1;
++	if (thm->low != -INT_MAX) {
++		low = min(thm->code, ax620e_trip_code(thm, thm->low + 1));
++		low = max(low, thm->code - min(thm->code, 2U));
++		high = min(high, thm->code + 2);
++	}
++
++	writel(low, thm->base + THM_TEMP_LOW);
++	writel(high, thm->base + THM_TEMP_MEDIAN);
++}
++
++static int ax620e_thermal_set_trips(struct thermal_zone_device *tz,
++				   int low, int high)
++{
++	struct ax620e_thermal *thm = thermal_zone_device_priv(tz);
++
++	guard(mutex)(&thm->lock);
++	thm->low = low;
++	thm->high = high;
++	ax620e_program_window(thm);
++	return 0;
++}
++
++static irqreturn_t ax620e_thermal_irq(int irq, void *data)
++{
++	struct ax620e_thermal *thm = data;
++	u32 status = readl(thm->base + THM_INT_STS) & THM_INT_WINDOW;
++
++	if (!status)
++		return IRQ_NONE;
++
++	writel(status, thm->base + THM_INT_CLR);
++	thermal_zone_device_update(thm->tz, THERMAL_EVENT_TEMP_SAMPLE);
++
++	/* The core skips set_trips when the logical limits did not change. */
++	guard(mutex)(&thm->lock);
++	ax620e_program_window(thm);
++	return IRQ_HANDLED;
++}
++
++static void ax620e_thermal_mask(void *data)
++{
++	struct ax620e_thermal *thm = data;
++	u32 mask = readl(thm->base + THM_INT_MASK);
++
++	writel(mask & ~THM_INT_WINDOW, thm->base + THM_INT_MASK);
++	readl(thm->base + THM_INT_MASK);
++}
++
+ static const struct thermal_zone_device_ops ax620e_thermal_ops = {
+ 	.get_temp = ax620e_thermal_get_temp,
++	.set_trips = ax620e_thermal_set_trips,
+ };
+ 
+ static int ax620e_thermal_probe(struct platform_device *pdev)
+@@ -170,13 +256,20 @@ static int ax620e_thermal_probe(struct platform_device *pdev)
+ 	struct ax620e_thermal *thm;
+ 	struct reset_control *rst;
+ 	struct clk_bulk_data *clks;
+-	u32 trim;
+-	int ret;
++	u32 trim, mask;
++	int irq, ret;
++
++	irq = platform_get_irq(pdev, 0);
++	if (irq < 0)
++		return irq;
+ 
+ 	thm = devm_kzalloc(dev, sizeof(*thm), GFP_KERNEL);
+ 	if (!thm)
+ 		return -ENOMEM;
+ 
++	mutex_init(&thm->lock);
++	thm->low = -INT_MAX;
++	thm->high = INT_MAX;
+ 	thm->base = devm_platform_ioremap_resource(pdev, 0);
+ 	if (IS_ERR(thm->base))
+ 		return PTR_ERR(thm->base);
+@@ -211,11 +304,24 @@ static int ax620e_thermal_probe(struct platform_device *pdev)
+ 	if (ret)
+ 		return dev_err_probe(dev, ret, "temperature monitor start failed\n");
+ 
++	writel(THM_INT_WINDOW, thm->base + THM_INT_CLR);
+ 	tz = devm_thermal_of_zone_register(dev, 0, thm, &ax620e_thermal_ops);
+ 	if (IS_ERR(tz))
+ 		return dev_err_probe(dev, PTR_ERR(tz),
+ 				     "failed to register the thermal zone\n");
+ 
++	thm->tz = tz;
++	ret = devm_request_threaded_irq(dev, irq, NULL, ax620e_thermal_irq,
++					IRQF_ONESHOT, dev_name(dev), thm);
++	if (ret)
++		return dev_err_probe(dev, ret, "cannot request temperature IRQ\n");
++
++	ret = devm_add_action_or_reset(dev, ax620e_thermal_mask, thm);
++	if (ret)
++		return ret;
++
++	mask = readl(thm->base + THM_INT_MASK);
++	writel(mask | THM_INT_WINDOW, thm->base + THM_INT_MASK);
+ 	return devm_thermal_add_hwmon_sysfs(dev, tz);
+ }
+ 

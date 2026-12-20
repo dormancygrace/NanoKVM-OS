@@ -1,0 +1,183 @@
+Subject: [PATCH] arm64: axera: model the two switched HDMI supplies
+
+diff --git a/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts b/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts
+index 2fc4ffb..aae7e5b 100644
+--- a/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts
++++ b/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts
+@@ -18,6 +18,21 @@
+ 	model = "Sipeed NanoKVM-Pro";
+ 	compatible = "sipeed,nanokvm-pro", AX630C_SOC_COMPAT;
+ 
++	/* The board exposes only the enables. The voltages are unspecified. */
++	bridge_supply: regulator-hdmi-bridge {
++		compatible = "regulator-fixed";
++		regulator-name = "lt6911-bridge";
++		gpio = <&gpio0 5 GPIO_ACTIVE_HIGH>;
++		enable-active-high;
++	};
++
++	splitter_supply: regulator-hdmi-splitter {
++		compatible = "regulator-fixed";
++		regulator-name = "lt86102-splitter";
++		gpio = <&gpio0 6 GPIO_ACTIVE_HIGH>;
++		enable-active-high;
++	};
++
+ 	aliases {
+ 		serial0 = &uart0;
+ 		ethernet0 = &gmac;
+@@ -687,8 +702,8 @@
+ 		pinctrl-0 = <&lt6911_int_pins>;
+ 
+ 		interrupt-gpios = <&gpio1 28 GPIO_ACTIVE_LOW>;
+-		power-gpios = <&gpio0 5 GPIO_ACTIVE_HIGH>;
+-		hdmi-power-gpios = <&gpio0 6 GPIO_ACTIVE_HIGH>;
++		vbridge-supply = <&bridge_supply>;
++		vsplit-supply = <&splitter_supply>;
+ 		loopout-gpios = <&gpio0 21 GPIO_ACTIVE_LOW>,
+ 				<&gpio2 17 GPIO_ACTIVE_LOW>;
+ 		hdmi-rx-detect-gpios = <&gpio2 18 GPIO_ACTIVE_LOW>;
+diff --git a/drivers/misc/lt6911-manage.c b/drivers/misc/lt6911-manage.c
+index 2a866f3..e807888 100644
+--- a/drivers/misc/lt6911-manage.c
++++ b/drivers/misc/lt6911-manage.c
+@@ -46,6 +46,7 @@
+ #include <linux/mutex.h>
+ #include <linux/poll.h>
+ #include <linux/proc_fs.h>
++#include <linux/regulator/consumer.h>
+ #include <linux/slab.h>
+ #include <linux/sprintf.h>
+ #include <linux/stdarg.h>
+@@ -196,13 +197,19 @@ struct lt6911_pollctx {
+ 	int tx_gen;
+ };
+ 
++struct lt6911_rail {
++	struct regulator *supply;
++	struct gpio_desc *gpio;
++	bool enabled;
++};
++
+ struct lt6911 {
+ 	struct i2c_client *client;
+ 	struct device *dev;
+ 
+ 	struct gpio_desc *int_gpio;
+-	struct gpio_desc *pwr_gpio;
+-	struct gpio_desc *hdmi_pwr_gpio;
++	struct lt6911_rail bridge;
++	struct lt6911_rail splitter;
+ 	struct gpio_descs *loopout_gpios;
+ 	struct gpio_desc *rx_det_gpio;
+ 	struct gpio_desc *tx_det_gpio;
+@@ -585,38 +592,58 @@ static int lt6911_check_chip_id(struct lt6911 *lt)
+  * active high.
+  */
+ 
+-static int lt6911_set_power(struct lt6911 *lt, bool on)
++static void lt6911_release_rail(void *data)
+ {
+-	int ret;
++	struct lt6911_rail *rail = data;
+ 
+-	ret = gpiod_set_value_cansleep(lt->pwr_gpio, on);
+-	if (ret) {
+-		dev_err(lt->dev, "failed to switch bridge power: %d\n", ret);
+-		return ret;
+-	}
++	if (rail->enabled)
++		regulator_disable(rail->supply);
++}
+ 
+-	mutex_lock(&lt->buf_lock);
+-	lt6911_set_text(&lt->power, on ? "on\n" : "off\n");
+-	mutex_unlock(&lt->buf_lock);
++static int lt6911_get_rail(struct device *dev, struct lt6911_rail *rail,
++			   const char *name, const char *legacy)
++{
++	/* Preserve the GPIO interface of earlier Pro DTBs. */
++	rail->gpio = devm_gpiod_get_optional(dev, legacy, GPIOD_OUT_LOW);
++	if (rail->gpio)
++		return PTR_ERR_OR_ZERO(rail->gpio);
+ 
+-	return 0;
++	rail->supply = devm_regulator_get_optional(dev, name);
++	if (IS_ERR(rail->supply))
++		return PTR_ERR(rail->supply);
++
++	return devm_add_action_or_reset(dev, lt6911_release_rail, rail);
+ }
+ 
+-static int lt6911_set_hdmi_power(struct lt6911 *lt, bool on)
++/* The proc files accept repeated writes. Hold at most one enable reference. */
++static int lt6911_switch_rail(struct lt6911 *lt, struct lt6911_rail *rail,
++			      struct lt6911_text *text, bool on)
+ {
+-	int ret;
+-
+-	ret = gpiod_set_value_cansleep(lt->hdmi_pwr_gpio, on);
+-	if (ret) {
+-		dev_err(lt->dev, "failed to switch splitter power: %d\n", ret);
+-		return ret;
+-	}
++	int ret = 0;
+ 
+ 	mutex_lock(&lt->buf_lock);
+-	lt6911_set_text(&lt->hdmi_power, on ? "on\n" : "off\n");
++	if (rail->gpio)
++		ret = gpiod_set_value_cansleep(rail->gpio, on);
++	else if (rail->enabled != on)
++		ret = on ? regulator_enable(rail->supply) :
++			   regulator_disable(rail->supply);
++	if (!ret) {
++		rail->enabled = on;
++		lt6911_set_text(text, on ? "on\n" : "off\n");
++	}
+ 	mutex_unlock(&lt->buf_lock);
+ 
+-	return 0;
++	return ret;
++}
++
++static int lt6911_set_power(struct lt6911 *lt, bool on)
++{
++	return lt6911_switch_rail(lt, &lt->bridge, &lt->power, on);
++}
++
++static int lt6911_set_hdmi_power(struct lt6911 *lt, bool on)
++{
++	return lt6911_switch_rail(lt, &lt->splitter, &lt->hdmi_power, on);
+ }
+ 
+ /*
+@@ -2092,6 +2119,7 @@ static void lt6911_init_text(struct lt6911 *lt)
+ static int lt6911_get_gpios(struct lt6911 *lt)
+ {
+ 	struct device *dev = lt->dev;
++	int ret;
+ 
+ 	/*
+ 	 * The vendor drives seven hardcoded global GPIO numbers and then
+@@ -2107,15 +2135,13 @@ static int lt6911_get_gpios(struct lt6911 *lt)
+ 		return dev_err_probe(dev, PTR_ERR(lt->int_gpio),
+ 				     "no interrupt GPIO\n");
+ 
+-	lt->pwr_gpio = devm_gpiod_get(dev, "power", GPIOD_OUT_LOW);
+-	if (IS_ERR(lt->pwr_gpio))
+-		return dev_err_probe(dev, PTR_ERR(lt->pwr_gpio),
+-				     "no power GPIO\n");
++	ret = lt6911_get_rail(dev, &lt->bridge, "vbridge", "power");
++	if (ret)
++		return dev_err_probe(dev, ret, "cannot acquire bridge power\n");
+ 
+-	lt->hdmi_pwr_gpio = devm_gpiod_get(dev, "hdmi-power", GPIOD_OUT_LOW);
+-	if (IS_ERR(lt->hdmi_pwr_gpio))
+-		return dev_err_probe(dev, PTR_ERR(lt->hdmi_pwr_gpio),
+-				     "no hdmi-power GPIO\n");
++	ret = lt6911_get_rail(dev, &lt->splitter, "vsplit", "hdmi-power");
++	if (ret)
++		return dev_err_probe(dev, ret, "cannot acquire splitter power\n");
+ 
+ 	lt->loopout_gpios = devm_gpiod_get_array(dev, "loopout",
+ 						 GPIOD_OUT_LOW);

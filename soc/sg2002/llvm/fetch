@@ -4,7 +4,7 @@ set -euo pipefail
 work=$(realpath -m "${1:?provide a work directory}")
 mkdir -p "$work"/{compiler,backend,downloads}
 # Upstream watch updates this commit, the backend archive digest and release together.
-backend=900d81528467335eb79c4ce99ae743d0273d1702
+backend=e921399e2f587a6a3575c53543bc8b24684ae479
 get() {
     local path=$work/$1
     mkdir -p "$(dirname "$path")"
@@ -16,7 +16,7 @@ get() {
     echo "$3  $path" | sha256sum -c -
 }
 get "backend-$backend.tar.gz" "https://codeload.github.com/dormancygrace/nanokvm-llvm/tar.gz/$backend" \
-    3de4ea6a287bfbc423a7bb40063878caec4e4c0450e714d393c2148d5d787913
+    5db388f3865d7fa6ecba97585a5c7fba2f23574681c0f208ffc0e28154c19a97
 tar -xzf "$work/backend-$backend.tar.gz" --strip-components=1 -C "$work/backend"
 # Fail before downloading the SDK if a manual pin missed the matching release.
 D=$(cd "$(dirname "$0")" && pwd)

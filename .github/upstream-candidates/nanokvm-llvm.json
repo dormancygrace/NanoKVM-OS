@@ -1,29 +1,20 @@
 {
   "component": "nanokvm-llvm",
-  "current": "c787703bb37275124e999f5f390953c7d3cc9c1e",
-  "candidate": "900d81528467335eb79c4ce99ae743d0273d1702",
-  "candidate_key": "900d81528467335eb79c4ce99ae743d0273d1702",
+  "current": "900d81528467335eb79c4ce99ae743d0273d1702",
+  "candidate": "e921399e2f587a6a3575c53543bc8b24684ae479",
+  "candidate_key": "e921399e2f587a6a3575c53543bc8b24684ae479",
   "status": "pending-review",
-  "upstream": "https://github.com/dormancygrace/nanokvm-llvm/compare/c787703bb37275124e999f5f390953c7d3cc9c1e...900d81528467335eb79c4ce99ae743d0273d1702",
+  "upstream": "https://github.com/dormancygrace/nanokvm-llvm/compare/900d81528467335eb79c4ce99ae743d0273d1702...e921399e2f587a6a3575c53543bc8b24684ae479",
   "source_path": "soc/sg2002/llvm/fetch",
   "strategy": "llvm-pin",
   "evidence": {
-    "commit": "900d81528467335eb79c4ce99ae743d0273d1702",
-    "archive": "https://codeload.github.com/dormancygrace/nanokvm-llvm/tar.gz/900d81528467335eb79c4ce99ae743d0273d1702",
-    "sha256": "3de4ea6a287bfbc423a7bb40063878caec4e4c0450e714d393c2148d5d787913",
+    "commit": "e921399e2f587a6a3575c53543bc8b24684ae479",
+    "archive": "https://codeload.github.com/dormancygrace/nanokvm-llvm/tar.gz/e921399e2f587a6a3575c53543bc8b24684ae479",
+    "sha256": "5db388f3865d7fa6ecba97585a5c7fba2f23574681c0f208ffc0e28154c19a97",
     "llvm_version": "23.1.8",
     "llvm_commit": "8bd1f7f0e77138b8a5a310dd1d74e74510aa32a3"
   },
   "pin_files_updated": [
-    "firmware/alpine/packages/nanokvm-kernel/APKBUILD",
-    "firmware/alpine/packages/nanokvm-kmod/APKBUILD",
-    "firmware/alpine/packages/nanokvm-musl/APKBUILD",
-    "firmware/alpine/packages/nanokvm-openssl3/APKBUILD",
-    "platform/README.md",
-    "platform/build.sh",
-    "soc/sg2002/kernel/config",
-    "soc/sg2002/kernel/config-debug.fragment",
-    "soc/sg2002/llvm/fetch",
-    "soc/sg2002/llvm/release"
+    "soc/sg2002/llvm/fetch"
   ]
 }

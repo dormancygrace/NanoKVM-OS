@@ -330,7 +330,7 @@ soc/ax630c/build-server.sh -o OUT
 builds NanoKVM-Server and its helpers into `OUT/server-out` and the web UI
 into `OUT/images/web`, from the sources the SG2002 build pins
 (`platform/build.sh` fetches and checks them). I use the Alpine 3.25 aarch64 packages
-for OpenSSL, libcurl and libc++. `apk.static` installs them in `OUT/sysroot`.
+for libcurl and libc++. `apk.static` installs them in `OUT/sysroot`.
 The file `OUT/sysroot-packages.txt` lists the versions. The C++ runtime is linked in, as on the SG2002. The capture library
 uses `rootfs/kvm_pro.c` for VIN, `rootfs/transform.c` for DMA buffers
 and image operations, and `rootfs/hantro.c` for the encoders.
@@ -344,6 +344,16 @@ model. I leave `-march` and `-mtune` unset. Older compilers use
 `-mcpu=cortex-a53+nocrypto`. Both targets enable NEON and CRC32.
 Plain `cortex-a53` also enables AES, PMULL and SHA instructions that
 the Pro lacks. Alpine packages keep their distribution flags.
+
+I build the pinned OpenSSL with `-O3` and the Pro CPU profile. The
+[Alpine build](https://github.com/alpinelinux/aports/blob/3.25-stable/main/openssl/APKBUILD)
+supplies the feature selection. I use `getauxval` on musl for AArch64
+feature detection. The build compares versioned symbols in libcrypto
+and libssl with the Alpine libraries. I keep Alpine's TLS configuration
+and install the shared libraries, engines and legacy provider in the
+local `nanokvm-openssl` package. The separate FIPS package is absent.
+If Alpine ships a different version or package revision, the image build
+stops so I can review the changes before replacing either library.
 
 I build the pinned zlib-ng in compatibility mode for the server and the
 IPP helpers. Both cores support the NEON and CRC32 paths. The build omits

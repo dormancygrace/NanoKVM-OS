@@ -1,0 +1,14 @@
+Use getauxval on musl, as in Alpine's main/openssl/auxv.patch. The
+aarch64 Linux target has sys/auxv.h and does not need SIGILL probes.
+
+--- a/crypto/armcap.c
++++ b/crypto/armcap.c
+@@ -69,7 +69,5 @@
+-#if defined(__GLIBC__) && defined(__GLIBC_PREREQ)
+-#if __GLIBC_PREREQ(2, 16)
++#if defined(__linux__)
+ #include <sys/auxv.h>
+ #define OSSL_IMPLEMENT_GETAUXVAL
+-#endif
+ #elif defined(__ANDROID_API__)
+ /* see https://developer.android.google.cn/ndk/guides/cpu-features */

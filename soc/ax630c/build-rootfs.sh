@@ -78,7 +78,7 @@ chroot "$r" /sbin/apk --no-cache add alpine-base chrony tzdata openssh-server \
     libssl3 libcrypto3 libcurl iproute2 ethtool wpa_supplicant hostapd iw nftables \
     avahi avahi-openrc dbus dbus-openrc dnsmasq openresolv e2fsprogs-extra
 # Let apk replace the distribution library and track the new owner.
-# Only the package just built here is installed offline without a signature.
+# Only locally built packages are installed offline without signatures.
 zver=$(awk '$2 == "ZLIBNG_VERSION" {gsub(/"/, "", $3); print $3}' "$server/zlib/zlib.h")
 test -n "$zver"
 payload="$r/tmp/nkos-zlib"
@@ -92,6 +92,32 @@ apk.static mkpkg -I name:nanokvm-zlib -I "version:$zver-r0" -I arch:aarch64 -I l
 chroot "$r" /sbin/apk --no-network --repositories-file /dev/null --allow-untrusted add /tmp/nanokvm-zlib.apk
 cmp "$payload/usr/lib/libz.so.1" "$r/usr/lib/libz.so.1"
 rm -rf "$payload" "$r/tmp/nanokvm-zlib.apk"
+# Preserve Alpine's TLS configuration. Refuse to displace a newer package.
+ssl=$server/openssl
+ver=$(awk -F= '/^(MAJOR|MINOR|PATCH)=/ {v[$1]=$2} END {print v["MAJOR"] "." v["MINOR"] "." v["PATCH"]}' "$ssl/VERSION.dat")
+for pkg in libcrypto3 libssl3; do
+    if ! chroot "$r" /sbin/apk info -e "$pkg=$ver-r0" >/dev/null; then
+        echo "Check OpenSSL $ver against the installed $pkg before replacing it" >&2
+        exit 1
+    fi
+done
+payload="$r/tmp/nkos-openssl"
+mkdir -p "$payload/etc/ssl" "$payload/usr/lib/engines-3"
+cp "$r"/etc/ssl/{ct_log_list,openssl}.cnf{,.dist} "$payload/etc/ssl/"
+install -m755 "$ssl"/lib{crypto,ssl}.so.3 "$payload/usr/lib/"
+install -m755 "$ssl"/engines/{afalg,capi,loader_attic,padlock}.so "$payload/usr/lib/engines-3/"
+install -Dm755 "$ssl/providers/legacy.so" "$payload/usr/lib/ossl-modules/legacy.so"
+install -Dm644 "$ssl/LICENSE.txt" "$payload/usr/share/licenses/nanokvm-openssl/LICENSE.txt"
+llvm-strip --strip-unneeded "$payload"/usr/lib/{*.so.3,*/*.so}
+apk.static mkpkg -I name:nanokvm-openssl -I "version:$ver-r0" -I arch:aarch64 -I license:Apache-2.0 \
+    -I "description:OpenSSL for NanoKVM Pro" -I "depends:so:libc.musl-aarch64.so.1" \
+    -I "provides:libcrypto3=$ver-r0 libssl3=$ver-r0 so:libcrypto.so.3=3 so:libssl.so.3=3" \
+    -I "replaces:libcrypto3 libssl3" -F "$payload" -o "$r/tmp/nanokvm-openssl.apk"
+chroot "$r" /sbin/apk --no-network --repositories-file /dev/null --allow-untrusted add /tmp/nanokvm-openssl.apk
+for lib in libcrypto.so.3 libssl.so.3; do
+    cmp "$payload/usr/lib/$lib" "$r/usr/lib/$lib"
+done
+rm -rf "$payload" "$r/tmp/nanokvm-openssl.apk"
 
 # root's password where no stock system provides one (the full eMMC image):
 # "root", as on the SG2002 system. On the stock partition /init replaces it.

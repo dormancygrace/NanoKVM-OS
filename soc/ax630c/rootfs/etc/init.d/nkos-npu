@@ -1,0 +1,12 @@
+#!/sbin/openrc-run
+description="AX630C neural processing unit"
+
+depend() {
+    after nkos-boot-ok
+}
+
+start() {
+    ebegin "Loading the NPU driver"
+    modprobe ax620e-npu && chmod 0600 /dev/npu
+    eend $?
+}

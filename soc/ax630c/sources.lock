@@ -1,5 +1,4 @@
-# The inputs only the NanoKVM Pro (AX630C) boot chain uses, in the format of
-# platform/sources.lock: soc/ax630c/build-boot.sh fetches and checks them.
+# Inputs specific to the NanoKVM Pro boot chain, kernel and user space.
 
 # SDK_VERSION=V3.0.0_20250319114413
 # Sipeed's AX620E SDK: the first-stage loader with the DDR set-up (boot/bl1),
@@ -13,3 +12,6 @@ ax620e-sdk  https://github.com/sipeed/maix_ax620e_sdk.git  d781b0bc65f268080a18c
 tf-a  https://github.com/ARM-software/arm-trusted-firmware/archive/refs/tags/v2.16.0.tar.gz  c6b64929bc41877f657699f054cb3ead81c546a1221b691e448e506665eec9dd
 
 optee-os  https://github.com/OP-TEE/optee_os/archive/refs/tags/4.11.0.tar.gz  e357633822c5382adbbb3c62781eb362afd8260599a5ce158a243ead74beee8e
+
+# GPL-2.0-only kernel driver and Apache-2.0 C runtime.
+axera-npu  https://github.com/cocoa-xu/axera_npu/archive/refs/tags/v0.2.0.tar.gz  c9a84ee758240b7ad7b778536f0dcbf2faec93c38b8c037de07ad9979efa2681

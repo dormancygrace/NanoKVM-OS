@@ -13,6 +13,7 @@
 set -eo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
+source "$here/userspace-target.sh"
 repo=$(cd "$here/../.." && pwd)
 usage() { sed -n 2,12p "$0"; exit 2; }
 out='' sysroot='' modules='' server=''
@@ -34,7 +35,7 @@ if [ "${NKOS_ROOTFS_USERNS:-0}" != 1 ]; then
     tarball=$out/dl/${url##*/}
     [ -f "$tarball" ] || curl -fL --retry 3 -o "$tarball" "$url"
     echo "$sha  $tarball" | sha256sum -c --quiet
-    clang --target=aarch64-alpine-linux-musl --sysroot="$sysroot" -static -O2 -Wall -Wextra -Werror \
+    clang "${userspace_target[@]}" --sysroot="$sysroot" -static -O2 -Wall -Wextra -Werror \
         -fuse-ld=lld -rtlib=compiler-rt --unwindlib=none -resource-dir="$sysroot/usr/lib/llvm23/lib/clang/23" \
         -o "$out/nkos-boot-ok" "$here/rootfs/nkos-boot-ok.c"
     llvm-strip "$out/nkos-boot-ok"

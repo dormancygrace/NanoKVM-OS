@@ -7,7 +7,7 @@
 # platform/build.sh into OUT/downloads. The libraries the server links
 # against (OpenSSL, zlib, libcurl, libc++) are Alpine 3.25's for aarch64,
 # installed in OUT/sysroot with apk.static, and the image installs the same
-# packages. libkvm is rootfs/kvm_pro.c, with Alpine's libjpeg-turbo. The USB
+# packages. libkvm is rootfs/kvm_pro.c, with Hantro encoders. The USB
 # audio helper is the SG2002's, with the pinned libopus on the CPU; the USB
 # printer's IPP helpers and the webcam's nkos-uvc are the SG2002's too.
 # Needs clang, lld and the llvm tools of LLVM 23, cmake, ninja, apk.static
@@ -51,8 +51,7 @@ mkdir -p "$keys"
 tar -xzf "$dl/${url##*/}" -C "$keys" --strip-components=4 ./etc/apk/keys
 apk.static --arch aarch64 --root "$sys" --initdb --usermode --no-scripts --no-cache --keys-dir "$keys" \
     -X https://dl-cdn.alpinelinux.org/alpine/v3.25/main -X https://dl-cdn.alpinelinux.org/alpine/v3.25/community \
-    add musl-dev linux-headers compiler-rt libc++-dev libc++-static llvm-libunwind-dev llvm-libunwind-static openssl-dev openssl-libs-static zlib-dev curl-dev \
-    libjpeg-turbo-dev libjpeg-turbo-static > "$out/sysroot.log"
+    add musl-dev linux-headers compiler-rt libc++-dev libc++-static llvm-libunwind-dev llvm-libunwind-static openssl-dev openssl-libs-static zlib-dev curl-dev > "$out/sysroot.log"
 apk.static --root "$sys" info -v 2>/dev/null | sort > "$out/sysroot-packages.txt"
 
 # The compilers and the CMake toolchain file server-cpp/build.sh takes.
@@ -89,11 +88,9 @@ mkdir -p "$out/openssl" "$out/zlib" "$out/native"
 ln -sfn "$sys/usr/include" "$out/openssl/include"
 ln -sf "$sys/usr/lib/libssl.so" "$sys/usr/lib/libcrypto.so" "$sys/usr/lib/libssl.a" "$sys/usr/lib/libcrypto.a" "$out/openssl/"
 ln -sf "$sys/usr/include/zlib.h" "$sys/usr/include/zconf.h" "$sys/usr/lib/libz.so" "$out/zlib/"
-# libkvm: the capture through VIN with Alpine's libjpeg-turbo (its NEON code)
-# linked in and kept private.
+# Capture through VIN and encode with JENC or VENC.
 "$sdk/cc" -O2 -Wall -Wextra -Werror -fPIC -shared -Wl,-soname,libkvm.so -Wl,-z,defs -Wl,--exclude-libs,ALL \
-    -I"$repo/soc/sg2002/support/additional/kvm/include" -o "$out/native/libkvm.so" "$here/rootfs/kvm_pro.c" \
-    "$sys/usr/lib/libjpeg.a"
+    -I"$repo/soc/sg2002/support/additional/kvm/include" -o "$out/native/libkvm.so" "$here/rootfs/kvm_pro.c" "$here/rootfs/hantro.c"
 
 # The USB audio helper (/kvmapp/system/bin/usb-audio-capture): the SG2002
 # encodes Opus on its small core, the AX630C has none, so the helper is built

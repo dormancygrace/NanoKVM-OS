@@ -1,0 +1,50 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] media: axera: allow a padded last row of macroblocks in VIN
+
+The encoders require the raw queue height to be aligned to 16 lines.
+Allocate that much storage in the VIN queue for direct DMA-BUF import.
+
+--- a/drivers/media/platform/axera/open_vin_capture.c
++++ b/drivers/media/platform/axera/open_vin_capture.c
+@@ -1108,9 +1108,14 @@
+ 			   struct device *alloc_devs[])
+ {
+ 	struct ovc_dev *ovc = vb2_get_drv_priv(vq);
++	/* VIN writes only the visible rows. Reserve a whole final macroblock
++	 * for the encoder so a 1080-line frame can be imported as 1088 lines
++	 * with a 1080-line crop. Keep the reported payload size unchanged.
++	 */
++	unsigned int allocation = ovc->fmt.bytesperline * ALIGN(ovc->fmt.height, 16);
+ 
+ 	if (*nplanes)
+-		return sizes[0] < ovc->fmt.sizeimage ? -EINVAL : 0;
++		return sizes[0] < allocation ? -EINVAL : 0;
+ 
+ 	/*
+ 	 * Never promise more buffers than the carveout holds -- otherwise vb2
+@@ -1134,14 +1139,14 @@
+ 	 * any geometry at all, not a comfort margin.
+ 	 */
+ 	if (ovc->carveout_size) {
+-		unsigned long cost = PAGE_SIZE << get_order(ovc->fmt.sizeimage);
++		unsigned long cost = PAGE_SIZE << get_order(allocation);
+ 		unsigned int max = div_u64(ovc->carveout_size, cost);
+ 
+ 		if (max < OVC_MIN_BUFFERS) {
+ 			dev_err(ovc->dev,
+ 				"%ux%u: %u B/frame costs %lu MiB of the %llu MiB pool (order-rounded), so at most %u buffers -- vb2 needs %u\n",
+ 				ovc->fmt.width, ovc->fmt.height,
+-				ovc->fmt.sizeimage, cost >> 20,
++				allocation, cost >> 20,
+ 				(u64)ovc->carveout_size >> 20, max,
+ 				OVC_MIN_BUFFERS);
+ 			return -ENOMEM;
+@@ -1151,7 +1156,7 @@
+ 	}
+ 
+ 	*nplanes = 1;
+-	sizes[0] = ovc->fmt.sizeimage;
++	sizes[0] = allocation;
+ 	return 0;
+ }
+ 

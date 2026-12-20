@@ -1,0 +1,157 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] arm64: dts: axera: wire the two direct Hantro encoders
+
+diff --git a/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts b/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts
+--- a/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts
++++ b/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts
+@@ -299,87 +299,18 @@
+ 			reg = <0x0 0x480e8000 0x0 0x8000>;
+ 		};
+ 
+-		/*
+-		 * The video carveouts (#83), at the ADDRESSES THE 4.19 IMAGE
+-		 * HAS BEEN DMAing TO SINCE #53 -- 0x73800000-0x7FFFFFFF, the
+-		 * top 200 MiB of the GiB. On 4.19 a shell loader computed this
+-		 * split from the board-id ADC read and passed it to three
+-		 * modules as parameters; here it is three DT nodes, and
+-		 * `compute_mem_map` has no counterpart at all.
+-		 *
+-		 * They are ABOVE what the kernel treats as RAM, and that is
+-		 * deliberate rather than accidental. The command line carries
+-		 * `mem=512M` (boot.kernelParams, nixos/appliance.nix), so memblock ends at
+-		 * 0x60000000 and none of this is System RAM; `no-map` regions
+-		 * outside memory are explicitly supported
+-		 * (drivers/of/of_reserved_mem.c: "don't worry if the region
+-		 * isn't memory as it won't be mapped"), and the DMA pool code
+-		 * memremaps them write-combining, which is exactly what
+-		 * dma_declare_coherent_memory() did on 4.19. So this works
+-		 * whatever `mem=` ends up being, and raising it later cannot
+-		 * silently eat these regions.
+-		 *
+-		 * no-map on all three, not `reusable`: the WDMA and the encoder
+-		 * consume bus addresses out of a register program, so the
+-		 * region has to be at a fixed place, and the kernel must never
+-		 * hand any of it to the page allocator.
+-		 */
+-
+-		/*
+-		 * Encoder frame buffers. NOT a dma pool -- the kernel never
+-		 * maps this at all; the driver hands out bus addresses from a
+-		 * first-fit list of its own (vc8000e/framebuf_alloc.c) and
+-		 * userspace mmaps them write-combining through the char
+-		 * device. No power-of-two tax here, unlike the capture pool
+-		 * below: a floorplan costs exactly its span.
+-		 *
+-		 * 96 MiB, down from 136 (#98) to pay for the capture pool. The
+-		 * shipped path allocates one floorplan at a time with
+-		 * want_input = 0: 14.97 MiB at 1080p, 59.21 at 3840x2160,
+-		 * 63.14 at 4096x2160, 70.43 at the 4096x2400 corner. The
+-		 * standalone prover (ewl_encode) also reserves a 4*W*H input
+-		 * region, which it fills itself, and that floorplan is 90.86
+-		 * MiB at 3840x2160 and 96.89 at 4096x2160 -- so the prover now
+-		 * runs up to 3840x2160 and the live pipeline is the oracle
+-		 * above that. .#checks.open-venc-geometry pins both halves.
+-		 */
+-		venc_framebuf: venc-framebuf@73800000 {
++		/* Above mem=824M. Both encoders import VIN buffers and share
++		 * the pool for coded frames and reference pictures.
++		 */
++		encoder_pool: encoder-pool@73800000 {
++			compatible = "shared-dma-pool";
+ 			reg = <0x0 0x73800000 0x0 0x6000000>;
+ 			no-map;
+ 		};
+ 
+-		/*
+-		 * Capture buffers, 96 MiB (#98).
+-		 *
+-		 * THE SIZE IS NOT three-frames-worth OF BYTES. A declared
+-		 * coherent region is a bitmap allocator and
+-		 * dma_alloc_from_dev_coherent() rounds every allocation up to
+-		 * a power-of-two page order, aligned to itself, so a buffer
+-		 * costs 2^ceil(log2(frame)) -- 16 MiB for a 15.82 MiB
+-		 * 3840x2160 frame, and 32 MiB for anything from 16.01 to 32
+-		 * MiB, which is every geometry above 3840x2160. vb2 refuses
+-		 * REQBUFS outright below min_queued_buffers + 1 = 3 buffers,
+-		 * so the pool has to hold three of those 32 MiB slots.
+-		 *
+-		 * Measured on hardware before this was resized: out of 56 MiB
+-		 * the driver allocated three buffers at 3840x2160 and could
+-		 * not allocate a single one at 3840x2400, 4096x2160 or
+-		 * 4096x2400 -- so the 16:10 EDID this project ships (#61) was
+-		 * already unusable and nothing said so.
+-		 */
+ 		capture_pool: capture-pool@79800000 {
+ 			compatible = "shared-dma-pool";
+-			reg = <0x0 0x79800000 0x0 0x6000000>;
+-			no-map;
+-		};
+-
+-		/*
+-		 * The VCMD engine's own three coherent pools (command, status,
+-		 * register), 2 MiB each plus slack.
+-		 */
+-		venc_cmdbuf: venc-cmdbuf@7f800000 {
+-			compatible = "shared-dma-pool";
+-			reg = <0x0 0x7f800000 0x0 0x800000>;
++			reg = <0x0 0x79800000 0x0 0x6800000>;
+ 			no-map;
+ 		};
+ 	};
+@@ -448,6 +379,13 @@
+ 	memory-region = <&capture_pool>;
+ };
+ 
++&jenc {
++	status = "okay";
++	memory-region = <&encoder_pool>;
++	assigned-clocks = <&vpu_clk AX630C_CLK_JENC_SRC_SEL>;
++	assigned-clock-parents = <&common_clk AX630C_CPLL_312M>;
++};
++
+ /*
+  * The VC8000E and the clock that decides its frame rate (#107).
+  *
+@@ -468,8 +406,7 @@
+  */
+ &venc {
+ 	status = "okay";
+-	memory-region = <&venc_cmdbuf>, <&venc_framebuf>;
+-	memory-region-names = "cmdbuf", "framebuf";
++	memory-region = <&encoder_pool>;
+ 	assigned-clocks = <&vpu_clk AX630C_CLK_VPU_GLB_SEL>;
+ 	assigned-clock-parents = <&common_clk AX630C_CPLL_312M>;
+ };
+diff --git a/arch/arm64/boot/dts/axera/ax630c.dtsi b/arch/arm64/boot/dts/axera/ax630c.dtsi
+--- a/arch/arm64/boot/dts/axera/ax630c.dtsi
++++ b/arch/arm64/boot/dts/axera/ax630c.dtsi
+@@ -1333,19 +1333,17 @@
+ 			};
+ 		};
+ 
+-		/*
+-		 * VC8000E encoder command engine. The core register file sits
+-		 * at +0x1000 inside this window; the engine reports
+-		 * hw_version_id 0x43421500 (VCMD v1.5.0).
+-		 *
+-		 * The block comes out of a cold boot IN RESET, and its clock
+-		 * alone is not enough -- clocked but held in reset the whole
+-		 * window reads the 0xDEADBEEF bus poison (device-proven
+-		 * 2026-08-31). So `resets` here is load-bearing, and it is the
+-		 * first consumer of the #80 reset provider's .deassert.
+-		 */
++		jenc: jpeg-encoder@4000000 {
++			compatible = "axera,ax620e-jenc";
++			reg = <0x0 0x4000000 0x0 0x10000>;
++			interrupts = <GIC_SPI 91 IRQ_TYPE_LEVEL_HIGH>;
++			clocks = <&vpu_clk AX630C_CLK_JENC_EB>;
++			resets = <&vpu_clk AX630C_RST_VPU_JENC>;
++			status = "disabled";
++		};
++
+ 		venc: video-encoder@4010000 {
+-			compatible = AX630C_VC8000E_COMPAT;
++			compatible = "axera,ax620e-venc";
+ 			reg = <0x0 0x4010000 0x0 0x10000>;
+ 			interrupts = <GIC_SPI 93 IRQ_TYPE_LEVEL_HIGH>;
+ 			clocks = <&vpu_clk AX630C_CLK_VENC_EB>;

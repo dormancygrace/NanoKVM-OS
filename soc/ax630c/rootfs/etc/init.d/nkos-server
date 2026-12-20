@@ -18,12 +18,11 @@ depend() {
 
 # The video settings are the device's: write the defaults where a setting is
 # missing (a fresh image), as S95nanokvm does on the SG2002, without its
-# initial EDID profile (the image never programs the receiver). The CPU
-# encodes MJPEG and the video encoder is not used yet, so the stream is
-# MJPEG over its own transport: the server's defaults (Direct, H.265) give no
-# picture here.
+# initial EDID profile (the image never programs the receiver). Keep the first connection
+# on MJPEG even if the hardware video encoder failed to probe.
 start_pre() {
     mkdir -p /kvmapp/kvm
+    [ -s /kvmapp/kvm/mjpeg_chroma ] || printf '420' > /kvmapp/kvm/mjpeg_chroma
     [ -s /kvmapp/kvm/transport ] || printf 'mjpeg' > /kvmapp/kvm/transport
     [ -s /kvmapp/kvm/type ] || printf 'mjpeg' > /kvmapp/kvm/type
     [ -s /kvmapp/kvm/fps ] || printf '60' > /kvmapp/kvm/fps

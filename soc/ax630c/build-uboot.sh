@@ -9,7 +9,7 @@
 #               imgsign/private.pem); without it only the unsigned GZIPD
 #               payload is written
 #
-# clang, ld.lld and llvm-* come from PATH (LLVM 23). Outputs in OUT:
+# Requires LLVM 23 and binutils-aarch64-linux-gnu on PATH. Outputs in OUT:
 #   u-boot.bin, uboot.gz (GZIPD payload), uboot.img (signed, with -k),
 #   SHA256SUMS (this run's outputs only).
 set -eo pipefail
@@ -64,7 +64,8 @@ done
 
 build=$out/build
 rm -rf "$build"; mkdir -p "$build"
-# CROSS_COMPILE only names clang's target here; every tool is LLVM's.
+# U-Boot passes -no-integrated-as to clang and locates the assembler via
+# aarch64-linux-gnu-elfedit, so both tools must be on PATH.
 make="make -C $src O=$build ARCH=arm CROSS_COMPILE=aarch64-linux-gnu- CC=clang
       LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump
       STRIP=llvm-strip HOSTCC=clang -j$(nproc)"

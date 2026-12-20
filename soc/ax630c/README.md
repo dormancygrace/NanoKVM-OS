@@ -860,6 +860,8 @@ writes `nanokvm-pro-emmc.img.xz`.
 
 `build-uboot.sh` takes its own OUT under the same rules as the kernel's and
 writes `u-boot.bin`, `uboot.gz` and, with the key, `uboot.img`.
+Install `binutils-aarch64-linux-gnu` on Debian or Ubuntu. U-Boot uses
+the external AArch64 assembler even when compiled with Clang.
 
 LLVM 23 and dtc come from PATH. OUT must be new, empty or an earlier output
 of the script: it deletes and rebuilds the kernel tree, the build and the

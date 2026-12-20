@@ -78,11 +78,11 @@ esac
 # Keep builds inside OUTPUT from finding an enclosing Git checkout.
 export GIT_CEILING_DIRECTORIES=$out
 
-release=7.3.9-nanokvm-os-r2
+release=7.3.10-nanokvm-os-r0
 [ "$kernel_profile" = release ] || release=$release-debug
 # Fixed build times keep identical inputs reproducible. The kernel timestamp
-# is the upstream Linux 7.3.9 release date (00:00 UTC).
-kernel_timestamp='Mon Dec 14 00:00:00 UTC 2026'
+# is the upstream Linux 7.3.10 release date (00:00 UTC).
+kernel_timestamp='Sat Dec 19 00:00:00 UTC 2026'
 uboot_epoch=1788737047
 boards=(detect alpha beta pcie lite)
 
@@ -225,8 +225,8 @@ apply_patches() {
 prepare_kernel_tree() {
     rm -rf "$out/kernel"
     mkdir -p "$out/kernel" "$kbuild"
-    tar -xf "$dl/linux-7.3.9.tar.xz" -C "$out/kernel"
-    mv "$out/kernel/linux-7.3.9" "$ksrc"
+    tar -xf "$dl/linux-7.3.10.tar.xz" -C "$out/kernel"
+    mv "$out/kernel/linux-7.3.10" "$ksrc"
     # CONFIG_UNUSED_KSYMS_WHITELIST: exports the out-of-tree modules import.
     cp "$repo/soc/sg2002/kernel/ksyms-keep.txt" "$ksrc/nanokvm-ksyms-keep.txt"
     apply_patches "$ksrc" "$here/kernel" "$repo/soc/sg2002/kernel"

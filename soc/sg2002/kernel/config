@@ -1,6 +1,6 @@
 #
 # Automatically generated file; DO NOT EDIT.
-# Linux/riscv 7.3.9 Kernel Configuration
+# Linux/riscv 7.3.10 Kernel Configuration
 #
 CONFIG_CC_VERSION_TEXT="clang version 23.1.8 (https://github.com/llvm/llvm-project 8bd1f7f0e77138b8a5a310dd1d74e74510aa32a3)"
 CONFIG_GCC_VERSION=0
@@ -40,7 +40,7 @@ CONFIG_BROKEN_ON_SMP=y
 CONFIG_INIT_ENV_ARG_LIMIT=32
 # CONFIG_COMPILE_TEST is not set
 # CONFIG_WERROR is not set
-CONFIG_LOCALVERSION="-nanokvm-os-r2"
+CONFIG_LOCALVERSION="-nanokvm-os-r0"
 # CONFIG_LOCALVERSION_AUTO is not set
 CONFIG_BUILD_SALT=""
 CONFIG_HAVE_KERNEL_GZIP=y

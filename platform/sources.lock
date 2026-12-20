@@ -11,7 +11,7 @@
 #   blob id, so the content is verified however it is transported.
 
 buildroot https://buildroot.org/downloads/buildroot-2026.11.tar.xz 55ca95e9c864403ebd87e346110a68d8c079644e9922cd886872674e4797d616
-linux      https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.9.tar.xz  0b4e36affa68dcfe85fee4575e1760060fbf5d47b1794d63f9509c1a5dcc34ae
+linux      https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.10.tar.xz  42d0e97a7573f377b98f372b69a71c4e7551c9694937917134f076d4961030a1
 u-boot     https://github.com/u-boot/u-boot/archive/refs/tags/v2026.10.tar.gz  f943a88389c8fd70a6b0d061a88267465e143c7ca6ea2b75837ab20f5b60c739
 
 aic8800  https://github.com/radxa-pkg/aic8800.git  d13d07963cd15d731e2895e8288a04cca6152ac9  src/SDIO/driver_fw/driver/aic8800=69d01d7f6b245608c6f55f24e921a48517798411 src/SDIO/driver_fw/fw/aic8800=171d691f1538b996baad40fb2e639030aa0a53aa src/SDIO/driver_fw/fw/aic8800D80=bd537de207ce0b0ec4871a03094ba2033f162cc0 src/SDIO/driver_fw/fw/aic8800D80N=26ec1457136a206d7d2e103b617a96e91757a4c5 src/SDIO/driver_fw/fw/aic8800D80X2=c4954c202771cd9ec6b526d4fd4b88eb91b46f2f src/SDIO/driver_fw/fw/aic8800DC=60a63ad1a85c839904676689e1c3151c2e8b4cee debian/copyright=8dfc445409656856b3e265741692e42f19da8220

@@ -11,6 +11,7 @@
 set -eo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
+source "$here/../userspace-target.sh"
 [ $# -eq 2 ] && [ -d "$1/usr/lib" ] && [ -n "$2" ] || { sed -n 2,10p "$0"; exit 2; }
 R=$(realpath -e "$1") T=$(realpath -m "$2")
 marker=.ax630c-initramfs
@@ -25,7 +26,7 @@ if [ "$R" = "$T" ] || [[ "$R" == "$T"/* ]] || [[ "$T" == "$R"/* ]]; then
 fi
 rm -rf "$T"; mkdir -p "$T/bin" "$T/lib"; touch "$T/$marker"
 
-clang --target=aarch64-alpine-linux-musl --sysroot="$R" -static -O2 -Wall -Wextra -Werror \
+clang "${userspace_target[@]}" --sysroot="$R" -static -O2 -Wall -Wextra -Werror \
     -fuse-ld=lld -rtlib=compiler-rt --unwindlib=none -resource-dir="$R/usr/lib/llvm23/lib/clang/23" \
     -o "$T/init" "$here/init.c"
 llvm-strip "$T/init"

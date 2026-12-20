@@ -321,6 +321,15 @@ versions. The C++ runtime is linked in, as on the SG2002. The capture library
 uses `rootfs/kvm_pro.c` for VIN, `rootfs/transform.c` for DMA buffers
 and image operations, and `rootfs/hantro.c` for the encoders.
 
+I use `-mcpu=cortex-a53+nocrypto` for the AArch64 user programs and
+libraries I compile, including the initramfs and boot helper. Both cores
+support NEON and CRC32. Clang's plain Cortex-A53 target also enables AES
+and SHA instructions that trap on this board. Alpine packages keep their
+distribution flags.
+
+The software JPEG decoder requires libjpeg-turbo's NEON routines on
+AArch64. This setting does not affect the JENC hardware encoder.
+
 - It follows the source's mode in `/proc/lt6911_info` (read only), sets
   `/dev/video0` to it, and publishes it in `/run/nanokvm/width`, `height` and
   `input_fps`, where the server reads it.

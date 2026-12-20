@@ -60,7 +60,8 @@ mkdir -p "$sdk/resource"
 # The compiler's own headers with Alpine's aarch64 compiler-rt.
 ln -sfn "$(clang -print-resource-dir)/include" "$sdk/resource/include"
 ln -sfn "$sys/usr/lib/llvm23/lib/clang/23/lib" "$sdk/resource/lib"
-flags="--target=aarch64-alpine-linux-musl --sysroot=$sys -resource-dir=$sdk/resource"
+source "$here/userspace-target.sh"
+flags="${userspace_target[*]} --sysroot=$sys -resource-dir=$sdk/resource"
 flags="$flags -rtlib=compiler-rt -unwindlib=libunwind -fuse-ld=lld -Wno-unused-command-line-argument"
 # The C++ runtime is linked in, as on the SG2002: Alpine's libc++.a lacks
 # libc++abi, so libc++ in this directory, searched first, is a linker script

@@ -109,6 +109,10 @@ On top of them:
   read-only, root-only NVMEM cells. These contain the board ID, chip
   type, chip ID and two temperature calibration fields. The provider
   checks the exact range and has no OTP access.
+- `0046` releases the I2C0 mux before claiming GPIO0_A24 and GPIO0_A25
+  for open-drain bus recovery. The controller owns both pads during
+  normal operation. The recovery path releases the GPIOs and restores
+  the mux before restarting the controller.
 
 The config starts from arm64 `allnoconfig` with the SoC-independent options
 of the SG2002 kernel, the AX630C drivers and ext4. Everything the bring-up

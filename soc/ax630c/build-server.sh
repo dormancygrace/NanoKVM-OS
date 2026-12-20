@@ -90,7 +90,7 @@ ln -sf "$sys/usr/lib/libssl.so" "$sys/usr/lib/libcrypto.so" "$sys/usr/lib/libssl
 ln -sf "$sys/usr/include/zlib.h" "$sys/usr/include/zconf.h" "$sys/usr/lib/libz.so" "$out/zlib/"
 # Capture through VIN and encode with JENC or VENC.
 "$sdk/cc" -O2 -Wall -Wextra -Werror -fPIC -shared -Wl,-soname,libkvm.so -Wl,-z,defs -Wl,--exclude-libs,ALL \
-    -I"$repo/soc/sg2002/support/additional/kvm/include" -o "$out/native/libkvm.so" "$here/rootfs/kvm_pro.c" "$here/rootfs/hantro.c"
+    -I"$repo/soc/sg2002/support/additional/kvm/include" -o "$out/native/libkvm.so" "$here/rootfs/kvm_pro.c" "$here/rootfs/hantro.c" "$here/rootfs/transform.c"
 
 # The native C runtime submits compiled models directly to /dev/npu.
 . "$here/npu-source.sh"

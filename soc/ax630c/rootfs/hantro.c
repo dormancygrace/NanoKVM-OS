@@ -4,7 +4,6 @@
 #include <errno.h>
 #include <linux/videodev2.h>
 #include <linux/media.h>
-#include <linux/dma-heap.h>
 #include <dirent.h>
 #include <poll.h>
 #include <sys/ioctl.h>
@@ -32,8 +31,8 @@ struct hevc_params {
 _Static_assert(sizeof(struct avc_params) == 44 && sizeof(struct hevc_params) == 16, "encode ABI");
 
 struct encoder {
-	int fd, request, scaler, scaled;
-	unsigned visible_height;
+	int fd, request;
+	bool nv12;
 	unsigned codec, width, height, frames;
 	void *coded, *input;
 	size_t input_size;
@@ -182,44 +181,8 @@ void encoder_close(struct encoder *e)
 		munmap(e->coded, e->capacity);
 	if (e->request >= 0)
 		close(e->request);
-	if (e->scaled >= 0)
-		close(e->scaled);
-	if (e->scaler >= 0)
-		close(e->scaler);
 	close(e->fd);
 	free(e);
-}
-
-/* /dev/ax-vpp takes a dequeued VIN buffer and writes a single-plane NV12
- * frame into the encoder input. The UV plane follows the padded luma rows. */
-struct vpp_job {
-	int32_t source, target;
-	uint16_t width, height, out_width, out_height;
-};
-#define VPP_SCALE _IOW('V', 0xe0, struct vpp_job)
-
-int encoder_scale(struct encoder *e, int source, unsigned width, unsigned height)
-{
-	struct vpp_job job = { source, e->scaled, width, height, e->width, e->visible_height };
-
-	return call(e->scaler, VPP_SCALE, &job);
-}
-
-static int allocate_scaled(struct encoder *e)
-{
-	struct dma_heap_allocation_data alloc = {
-		.len = e->width * e->height * 3 / 2, .fd_flags = O_CLOEXEC | O_RDWR,
-	};
-	int fd = open("/dev/dma_heap/default_cma_region", O_RDWR | O_CLOEXEC);
-	if (fd < 0)
-		return -1;
-	int ret = call(fd, DMA_HEAP_IOCTL_ALLOC, &alloc);
-	close(fd);
-	if (ret)
-		return -1;
-	e->scaled = alloc.fd;
-	e->scaler = open("/dev/ax-vpp", O_RDWR | O_CLOEXEC);
-	return e->scaler < 0 ? -1 : 0;
 }
 
 struct encoder *encoder_open(unsigned codec, unsigned w, unsigned h, unsigned profile,
@@ -231,8 +194,8 @@ struct encoder *encoder_open(unsigned codec, unsigned w, unsigned h, unsigned pr
 	struct encoder *e = calloc(1, sizeof(*e));
 	if (!e)
 		return NULL;
-	e->request = e->scaler = e->scaled = -1;
-	e->visible_height = h;
+	e->request = -1;
+	e->nv12 = path == INPUT_NV12;
 	e->fd = find_encoder(formats[codec], &e->request);
 	e->width = (w + 15) & ~15u;
 	e->height = (h + 15) & ~15u;
@@ -253,7 +216,7 @@ struct encoder *encoder_open(unsigned codec, unsigned w, unsigned h, unsigned pr
 	struct v4l2_streamparm rate = { .type = RAW };
 	rate.parm.output.timeperframe = (struct v4l2_fract){ 1, fps ? fps : 60 };
 	if (e->fd < 0 || format(e->fd, CODED, formats[codec], e->width, e->height) ||
-	    format(e->fd, RAW, path == INPUT_VPP ? V4L2_PIX_FMT_NV12 : V4L2_PIX_FMT_YUYV,
+	    format(e->fd, RAW, e->nv12 ? V4L2_PIX_FMT_NV12 : V4L2_PIX_FMT_YUYV,
 		   e->width, e->height) ||
 	    ((e->width != w || e->height != h) &&
 	     (call(e->fd, VIDIOC_S_SELECTION, &crop) || crop.r.width != w || crop.r.height != h)) ||
@@ -280,8 +243,6 @@ struct encoder *encoder_open(unsigned codec, unsigned w, unsigned h, unsigned pr
 			goto fail;
 		memset(e->input, 0, input.length);
 	}
-	if (path == INPUT_VPP && allocate_scaled(e))
-		goto fail;
 	return e;
 fail:
 	encoder_close(e);
@@ -326,8 +287,7 @@ int encoder_frame(struct encoder *e, int dmafd, unsigned quality, bool key,
 	struct v4l2_buffer in = { .type = RAW, .memory = V4L2_MEMORY_DMABUF, .length = 1, .m.planes = &src };
 	struct v4l2_buffer out = { .type = CODED, .memory = V4L2_MEMORY_MMAP, .length = 1, .m.planes = &dst };
 	struct pollfd p = { .fd = e->fd, .events = POLLIN };
-	if (e->scaled >= 0) {
-		src.m.fd = e->scaled;
+	if (e->nv12) {
 		src.bytesused = e->width * e->height * 3 / 2;
 	}
 	src.length = src.bytesused;

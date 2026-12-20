@@ -1,0 +1,46 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] arm64: dts: axera: describe the AX630C cache geometry
+
+Both Cortex-A53 cores report CCSIDR_EL1 values 0x700fe01a (L1D),
+0x201fe00a (L1I) and 0x701fe07a (shared L2). Supply the geometry
+for Linux cacheinfo.
+
+--- a/arch/arm64/boot/dts/axera/ax630c.dtsi
++++ b/arch/arm64/boot/dts/axera/ax630c.dtsi
+@@ -58,6 +58,12 @@
+ 			compatible = "arm,cortex-a53";
+ 			reg = <0x0>;
+ 			enable-method = "psci";
++			i-cache-size = <32768>;
++			i-cache-line-size = <64>;
++			i-cache-sets = <256>;
++			d-cache-size = <32768>;
++			d-cache-line-size = <64>;
++			d-cache-sets = <128>;
+ 			next-level-cache = <&l2>;
+ 		};
+ 
+@@ -66,6 +72,12 @@
+ 			compatible = "arm,cortex-a53";
+ 			reg = <0x1>;
+ 			enable-method = "psci";
++			i-cache-size = <32768>;
++			i-cache-line-size = <64>;
++			i-cache-sets = <256>;
++			d-cache-size = <32768>;
++			d-cache-line-size = <64>;
++			d-cache-sets = <128>;
+ 			next-level-cache = <&l2>;
+ 		};
+ 
+@@ -73,6 +85,10 @@
+ 			compatible = "cache";
+ 			cache-level = <2>;
+ 			cache-unified;
++			cache-size = <262144>;
++			cache-line-size = <64>;
++			cache-sets = <256>;
++
+ 		};
+ 	};
+ 

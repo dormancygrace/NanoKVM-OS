@@ -79,6 +79,10 @@ root file system (the HDMI receiver's management driver
 Bluetooth stacks, netfilter, WireGuard and others). `build-kernel.sh` builds
 them into `OUT/modules`, which `build-rootfs.sh` copies into the image.
 
+The kernel targets the Cortex-A53 r0p4. With 4 KiB pages, 39-bit virtual
+addresses use three page-table levels. The kernel retains the workaround for
+erratum 843419. It uses Clang ThinLTO and FORTIFY_SOURCE.
+
 The board's SDIO Wi-Fi is an AIC8801, the chip of the SG2002 boards.
 `build-kernel.sh` builds the SG2002 system's driver for it: the pinned
 radxa-pkg/aic8800 source with `soc/sg2002/modules/aic8800/*.patch`, the same
@@ -86,6 +90,21 @@ options, against this kernel. It adds the chip's firmware from the same
 source (in `aic8800_sdio/aic8800_and_aic8800D80`, where the driver looks for
 the AIC8801's) and the signed `regulatory.db` to `OUT/modules/lib/firmware`.
 It fetches and checks both sources with `platform/build.sh`'s functions.
+
+The Wi-Fi host (`mmc2`, `104d0000.mmc`) declares `cap-sd-highspeed`
+and a 50 MHz limit. The card reports CCCR revision 1.10, so Linux skips
+the speed register during discovery. Keep the shared driver's SDIO High
+Speed patch. Both AIC modules read back `0x03` from CCCR register `0x13`
+during a diagnostic boot (High Speed supported and enabled). Check
+`/sys/kernel/debug/mmc2/ios` for `sd high-speed`, four bits and 50 MHz.
+
+With `CONFIG_TRIM_UNUSED_KSYMS`, the kernel cannot infer imports from
+external modules. `kernel/ksyms-keep.txt` lists the exports needed by the
+AIC8801 modules. When changing the driver or kernel configuration, build
+once with trimming disabled, collect the undefined symbols with `llvm-nm -u`
+from all three AIC modules, intersect them with column two of the kernel's
+`Module.symvers`, and sort the unique names with `LC_ALL=C`. Rebuild with
+trimming enabled to check the result.
 
 The watchdog core feeds the boot watchdog for at most 3900 s after it probes
 (`CONFIG_WATCHDOG_OPEN_TIMEOUT`) unless user space opens it: longer than the

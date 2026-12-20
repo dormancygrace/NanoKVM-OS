@@ -1,0 +1,213 @@
+Subject: [PATCH] i2c: request Pro recovery GPIOs only while recovering the bus
+
+diff --git a/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts b/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts
+index 0134049..2fc4ffb 100644
+--- a/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts
++++ b/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts
+@@ -672,6 +672,11 @@
+  * keeps it whoever else touches the word.
+  */
+ &i2c0 {
++	/* Release the default mux before the GPIO controller claims the pads. */
++	pinctrl-names = "default", "gpio";
++	pinctrl-1 = <>;
++	scl-gpios = <&gpio0 24 GPIO_OPEN_DRAIN>;
++	sda-gpios = <&gpio0 25 GPIO_OPEN_DRAIN>;
+ 	status = "okay";
+ 
+ 	hdmi-receiver@2b {
+diff --git a/arch/arm64/boot/dts/axera/ax630c.dtsi b/arch/arm64/boot/dts/axera/ax630c.dtsi
+index 6860331..1d6eb7e 100644
+--- a/arch/arm64/boot/dts/axera/ax630c.dtsi
++++ b/arch/arm64/boot/dts/axera/ax630c.dtsi
+@@ -448,25 +448,7 @@
+ 				};
+ 			};
+ 
+-			/*
+-			 * The two I2C buses this board actually uses: i2c0
+-			 * carries the LT6911UXC HDMI-RX bridge, i2c7 the
+-			 * touch controller. These are exactly the states the
+-			 * vendor board dts /delete-property/s -- along with
+-			 * the "gpio" bus-recovery state, which left its
+-			 * i2c-gpio recovery claiming GPIOs it could never
+-			 * mux, so recovery bit-banged pads still wired to the
+-			 * I2C controller.
+-			 *
+-			 * Declared but not referenced: there is no I2C
+-			 * controller node until that driver is ported, and a
+-			 * node whose driver does not exist is a DT that lies.
+-			 * Bus recovery wants the matching "gpio" state, which
+-			 * needs #81. i2c1 and i2c6 are deliberately absent:
+-			 * their pads belong to spi1/spi2/i2s_slv0 on this
+-			 * board, and with strict mux enforcement the second
+-			 * claimant would simply fail.
+-			 */
++			/* I2C0 connects the HDMI bridge. I2C7 is for touch. */
+ 			i2c0_pins: i2c0-pins {
+ 				i2c0-scl-sda {
+ 					pins = "I2C0_SCL", "I2C0_SDA";
+@@ -779,14 +761,6 @@
+ 		 * clk_get_rate(), so the bus is right whatever source firmware
+ 		 * selected -- and clk_i2c_sel is registered precisely so that
+ 		 * rate is a fact rather than a constant.
+-		 *
+-		 * The "gpio" bus-recovery state is deliberately absent. The
+-		 * vendor's recovery claims GPIO0_A24/A25 while its pinctrl
+-		 * states leave those pads on the I2C controller, so it
+-		 * bit-bangs pads the controller still owns -- recovery that
+-		 * cannot work. Doing it properly needs scl-gpios/sda-gpios and
+-		 * a matching pin state, which is worth adding the day a stuck
+-		 * bus is actually observed.
+ 		 */
+ 		i2c0: i2c@4850000 {
+ 			compatible = "snps,designware-i2c";
+diff --git a/drivers/i2c/busses/i2c-designware-master.c b/drivers/i2c/busses/i2c-designware-master.c
+index cd4f57b..b424df5 100644
+--- a/drivers/i2c/busses/i2c-designware-master.c
++++ b/drivers/i2c/busses/i2c-designware-master.c
+@@ -18,6 +18,7 @@
+ #include <linux/gpio/consumer.h>
+ #include <linux/i2c.h>
+ #include <linux/interrupt.h>
++#include <linux/of.h>
+ #include <linux/io.h>
+ #include <linux/module.h>
+ #include <linux/pinctrl/consumer.h>
+@@ -990,6 +991,15 @@ static int i2c_dw_init_recovery_info(struct dw_i2c_dev *dev)
+ 	struct i2c_adapter *adap = &dev->adapter;
+ 	struct gpio_desc *gpio;
+ 
++	if (of_machine_is_compatible("axera,ax630c") &&
++	    device_property_present(dev->dev, "scl-gpios")) {
++		rinfo->recover_bus = i2c_gpio_recovery;
++		rinfo->prepare_recovery = i2c_dw_prepare_recovery;
++		rinfo->unprepare_recovery = i2c_dw_unprepare_recovery;
++		adap->bus_recovery_info = rinfo;
++		return 0;
++	}
++
+ 	gpio = devm_gpiod_get_optional(dev->dev, "scl", GPIOD_OUT_HIGH);
+ 	if (IS_ERR_OR_NULL(gpio))
+ 		return PTR_ERR_OR_ZERO(gpio);
+diff --git a/drivers/i2c/i2c-core-base.c b/drivers/i2c/i2c-core-base.c
+index ddaacf8..ecf5534 100644
+--- a/drivers/i2c/i2c-core-base.c
++++ b/drivers/i2c/i2c-core-base.c
+@@ -221,16 +221,11 @@ static int i2c_generic_bus_free(struct i2c_adapter *adap)
+ #define RECOVERY_NDELAY		5000
+ #define RECOVERY_CLK_CNT	9
+ 
+-int i2c_generic_scl_recovery(struct i2c_adapter *adap)
++static int i2c_recover_scl(struct i2c_adapter *adap)
+ {
+ 	struct i2c_bus_recovery_info *bri = adap->bus_recovery_info;
+ 	int i = 0, scl = 1, ret = 0;
+ 
+-	if (bri->prepare_recovery)
+-		bri->prepare_recovery(adap);
+-	if (bri->pinctrl)
+-		pinctrl_select_state(bri->pinctrl, bri->pins_gpio);
+-
+ 	/*
+ 	 * If we can set SDA, we will always create a STOP to ensure additional
+ 	 * pulses will do no harm. This is achieved by letting SDA follow SCL
+@@ -283,6 +278,72 @@ int i2c_generic_scl_recovery(struct i2c_adapter *adap)
+ 	if (ret == -EOPNOTSUPP)
+ 		ret = 0;
+ 
++	return ret;
++}
++
++/* A strict pin controller cannot assign a pin to both GPIO and I2C.
++ * Claim the open-drain lines only while the bus is locked for recovery.
++ */
++int i2c_gpio_recovery(struct i2c_adapter *adap)
++{
++	struct i2c_bus_recovery_info *bri = adap->bus_recovery_info;
++	struct device *dev = adap->dev.parent;
++	int ret, restore;
++
++	if (!bri->pinctrl)
++		return -EOPNOTSUPP;
++
++	if (bri->prepare_recovery)
++		bri->prepare_recovery(adap);
++
++	ret = pinctrl_select_state(bri->pinctrl, bri->pins_gpio);
++	if (ret)
++		goto out;
++
++	bri->scl_gpiod = gpiod_get(dev, "scl", GPIOD_OUT_HIGH_OPEN_DRAIN);
++	if (IS_ERR(bri->scl_gpiod)) {
++		ret = PTR_ERR(bri->scl_gpiod);
++		goto restore;
++	}
++	bri->sda_gpiod = gpiod_get(dev, "sda", GPIOD_OUT_HIGH_OPEN_DRAIN);
++	if (IS_ERR(bri->sda_gpiod)) {
++		ret = PTR_ERR(bri->sda_gpiod);
++		goto put_scl;
++	}
++
++	ret = i2c_recover_scl(adap);
++
++	gpiod_put(bri->sda_gpiod);
++put_scl:
++	gpiod_put(bri->scl_gpiod);
++restore:
++	bri->sda_gpiod = NULL;
++	bri->scl_gpiod = NULL;
++	restore = pinctrl_select_state(bri->pinctrl, bri->pins_default);
++	if (restore) {
++		dev_err(dev, "cannot restore I2C pins: %d\n", restore);
++		ret = restore;
++	}
++out:
++	if (bri->unprepare_recovery)
++		bri->unprepare_recovery(adap);
++
++	return ret;
++}
++EXPORT_SYMBOL_GPL(i2c_gpio_recovery);
++
++int i2c_generic_scl_recovery(struct i2c_adapter *adap)
++{
++	struct i2c_bus_recovery_info *bri = adap->bus_recovery_info;
++	int ret;
++
++	if (bri->prepare_recovery)
++		bri->prepare_recovery(adap);
++	if (bri->pinctrl)
++		pinctrl_select_state(bri->pinctrl, bri->pins_gpio);
++
++	ret = i2c_recover_scl(adap);
++
+ 	if (bri->unprepare_recovery)
+ 		bri->unprepare_recovery(adap);
+ 	if (bri->pinctrl)
+@@ -441,7 +502,12 @@ static int i2c_init_recovery(struct i2c_adapter *adap)
+ 		goto err;
+ 	}
+ 
+-	if (bri->scl_gpiod && bri->recover_bus == i2c_generic_scl_recovery) {
++	if (bri->recover_bus == i2c_gpio_recovery) {
++		bri->get_scl = get_scl_gpio_value;
++		bri->set_scl = set_scl_gpio_value;
++		bri->get_sda = get_sda_gpio_value;
++		bri->set_sda = set_sda_gpio_value;
++	} else if (bri->scl_gpiod && bri->recover_bus == i2c_generic_scl_recovery) {
+ 		bri->get_scl = get_scl_gpio_value;
+ 		bri->set_scl = set_scl_gpio_value;
+ 		if (bri->sda_gpiod) {
+diff --git a/include/linux/i2c.h b/include/linux/i2c.h
+index 14ab4d3..9bb676f 100644
+--- a/include/linux/i2c.h
++++ b/include/linux/i2c.h
+@@ -674,6 +674,7 @@ struct i2c_bus_recovery_info {
+ int i2c_recover_bus(struct i2c_adapter *adap);
+ 
+ /* Generic recovery routines */
++int i2c_gpio_recovery(struct i2c_adapter *adap);
+ int i2c_generic_scl_recovery(struct i2c_adapter *adap);
+ 
+ /**

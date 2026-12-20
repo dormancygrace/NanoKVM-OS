@@ -15,7 +15,7 @@
 3. The installer replaces five boot components in **slot B** and writes `/nkos/rootfs.img` on the factory filesystem. It keeps the factory system in **slot A**, the SPL and the partition layout. Reboot only after the installer confirms success.
 4. Look up the Pro in your router's DHCP leases and open its address over HTTPS. The wired MAC address and root login carry over. The SSH host key changes. The web interface starts with fresh settings and its own login (`admin` / `admin`). Change the password on first sign-in.
 
-I verified SSH, the HTTPS response, [return to A and a second boot of B](soc/ax630c/slot-b.md#return-to-slot-a). Returning to A includes a five-minute diagnostic wait and leaves B installed. I have not tested recovery after power loss or a complete browser session.
+I verified SSH, the HTTPS response, [return to A and a second boot of B](soc/ax630c/slot-b.md#return-to-slot-a). Returning to A includes a five-minute diagnostic wait and leaves B installed. After power loss, the factory SPL starts A. An [early service on the factory filesystem](soc/ax630c/slot-b.md#after-a-power-cut) requests B once per confirmed boot. I tested the slot selection with a software reset. A physical power cycle and a complete browser session remain unverified.
 
 ## Video and inference
 

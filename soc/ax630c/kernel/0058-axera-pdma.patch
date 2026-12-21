@@ -1,0 +1,583 @@
+diff --git a/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts b/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts
+index ef76eee..5b85c9d 100644
+--- a/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts
++++ b/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts
+@@ -492,6 +492,7 @@
+ 		spi-cpol;
+ 		spi-cpha;
+ 		buswidth = <8>;
++		txbuflen = <110080>; /* One 320 x 172 RGB565 frame */
+ 		rotate = <0>;
+ 		fps = <90>;
+ 		dc-gpios = <&gpio1 11 GPIO_ACTIVE_HIGH>;
+@@ -499,6 +500,10 @@
+ 	};
+ };
+ 
++&pdma {
++	status = "okay";
++};
++
+ &pwm0 {
+ 	status = "okay";
+ };
+diff --git a/arch/arm64/boot/dts/axera/ax630c.dtsi b/arch/arm64/boot/dts/axera/ax630c.dtsi
+index 1dee6a9..7d134cf 100644
+--- a/arch/arm64/boot/dts/axera/ax630c.dtsi
++++ b/arch/arm64/boot/dts/axera/ax630c.dtsi
+@@ -1286,12 +1286,12 @@
+ 		 * source mux's index 3 is cited rather than guessed
+ 		 * (pkgs/kernel-mainline/tree/drivers/clk/axera/clk-ax630c-tables.c).
+ 		 *
+-		 * No `dmas`. The vendor node has them and its SPI master is a
+-		 * fork with a 32-bit endian swap in the DMA path that the
+-		 * panel driver then had to undo in software. PIO over the
+-		 * 4 KiB txbuf is 110 KB per frame at a few frames a second.
++		 * SPI2 uses byte-wide DMA for pixels. Short panel commands
++		 * still go through the FIFO.
+ 		 */
+ 		spi2: spi@6072000 {
++			dmas = <&pdma 12>, <&pdma 13>;
++			dma-names = "tx", "rx";
+ 			compatible = "snps,dw-apb-ssi";
+ 			reg = <0x0 0x6072000 0x0 0x400>;
+ 			interrupts = <GIC_SPI 153 IRQ_TYPE_LEVEL_HIGH>;
+@@ -1368,14 +1368,7 @@
+ 
+ 		/*
+ 		 * I2S slave 0 (#84) -- the HDMI audio the LT6911UXC recovers
+-		 * and clocks out. Stock Synopsys DesignWare I2S, in PIO mode.
+-		 *
+-		 * PIO, NOT DMA, and the driver decides that purely from this
+-		 * node: mainline's dwc-i2s picks the PIO PCM when the node has
+-		 * `interrupts` and dmaengine when it does not. DMA here would
+-		 * mean porting `axera,dma-per`, a 1317-line vendor engine, for
+-		 * 48 kHz stereo -- which at this block's FIFO threshold is
+-		 * 6-12 k interrupts a second, tens of MMIO accesses each.
++		 * and clocks out. Use cyclic DMA from the shared receive port.
+ 		 *
+ 		 * THREE INTEGRATION FACTS the stock driver has no way to know,
+ 		 * each an optional property added by patch 0003:
+@@ -1409,6 +1402,8 @@
+ 		 * nobody has tested.
+ 		 */
+ 		i2s_slv0: i2s@6051000 {
++			dmas = <&pdma 17>;
++			dma-names = "rx";
+ 			compatible = "snps,designware-i2s";
+ 			reg = <0x0 0x6051000 0x0 0x400>;
+ 			interrupts = <GIC_SPI 145 IRQ_TYPE_LEVEL_HIGH>;
+diff --git a/drivers/dma/Kconfig b/drivers/dma/Kconfig
+index ae6a682..2621579 100644
+--- a/drivers/dma/Kconfig
++++ b/drivers/dma/Kconfig
+@@ -47,6 +47,14 @@ config DMA_ENGINE
+ config DMA_VIRTUAL_CHANNELS
+ 	tristate
+ 
++config AXERA_PDMA
++	bool "AX620E peripheral DMA"
++	depends on ARCH_AXERA && OF
++	select DMA_ENGINE
++	select DMA_VIRTUAL_CHANNELS
++	help
++	  Run peripheral transfers and cyclic audio capture on the AX620E family.
++
+ config DMA_ACPI
+ 	def_bool y
+ 	depends on ACPI
+diff --git a/drivers/dma/Makefile b/drivers/dma/Makefile
+index 14aa086..123d221 100644
+--- a/drivers/dma/Makefile
++++ b/drivers/dma/Makefile
+@@ -4,6 +4,7 @@ subdir-ccflags-$(CONFIG_DMADEVICES_DEBUG)  := -DDEBUG
+ subdir-ccflags-$(CONFIG_DMADEVICES_VDEBUG) += -DVERBOSE_DEBUG
+ 
+ #core
++obj-$(CONFIG_AXERA_PDMA) += axera-pdma.o
+ obj-$(CONFIG_DMA_ENGINE) += dmaengine.o
+ obj-$(CONFIG_DMA_VIRTUAL_CHANNELS) += virt-dma.o
+ obj-$(CONFIG_DMA_ACPI) += acpi-dma.o
+diff --git a/drivers/dma/axera-pdma.c b/drivers/dma/axera-pdma.c
+new file mode 100644
+index 0000000..36fa288
+--- /dev/null
++++ b/drivers/dma/axera-pdma.c
+@@ -0,0 +1,461 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/* AX620E peripheral DMA. Each assigned request owns one physical channel. */
++#include <linux/bitfield.h>
++#include <linux/clk.h>
++#include <linux/dma-mapping.h>
++#include <linux/dmapool.h>
++#include <linux/iopoll.h>
++#include <linux/mfd/syscon.h>
++#include <linux/of_dma.h>
++#include <linux/platform_device.h>
++#include <linux/regmap.h>
++#include <linux/reset.h>
++#include "virt-dma.h"
++
++#define ENABLE		0x00
++#define PAUSE		0x04
++#define START		0x0c
++#define PAUSED		0x10
++#define HEAD_HI(n)	(0x20 + 8 * (n))
++#define HEAD_LO(n)	(0x24 + 8 * (n))
++#define FLUSH		0xa0
++#define IRQ_ENABLE	0xd8
++#define PENDING		0xe0
++#define EVENTS(n)	(0xf4 + 16 * (n))
++#define ACK(n)		(0xf8 + 16 * (n))
++#define STATUS(n)	(0x100 + 16 * (n))
++#define FINISH		BIT(0)
++#define PERIOD		BIT(1)
++#define ERRORS		GENMASK(5, 3)
++
++#define END_LIST	BIT_ULL(1)
++#define INTERRUPT	BIT_ULL(2)
++#define FROM_DEVICE	BIT_ULL(5)
++#define WRITE_LEN	GENMASK_ULL(7, 6)
++#define READ_LEN	GENMASK_ULL(9, 8)
++#define WRITE_SIZE	GENMASK_ULL(26, 24)
++#define READ_SIZE	GENMASK_ULL(29, 27)
++#define INC_DST		BIT_ULL(30)
++#define INC_SRC		BIT_ULL(31)
++#define OUTSTANDING	GENMASK_ULL(39, 32)
++#define WRITE_BURST	GENMASK_ULL(51, 42)
++#define READ_BURST	GENMASK_ULL(61, 52)
++#define TRANSFERS	GENMASK_ULL(58, 37)
++
++struct pdma_link {
++	__le64 src, dst, control, next_count;
++};
++
++struct pdma_tx {
++	struct virt_dma_desc vd;
++	struct dma_pool *pool;
++	unsigned int count, bytes, period, pos;
++	struct {
++		struct pdma_link *link;
++		dma_addr_t address;
++	} blocks[];
++};
++
++struct pdma_chan {
++	struct virt_dma_chan vc;
++	struct dma_slave_config cfg;
++	struct pdma_tx *running;
++	unsigned int index;
++};
++
++struct pdma {
++	struct dma_device dma;
++	struct dma_pool *pool;
++	void __iomem *regs;
++	spinlock_t lock; /* Shared enable and pause bits. Take after vc.lock. */
++	struct pdma_chan channels[3];
++};
++
++static struct pdma_chan *channel(struct dma_chan *chan)
++{
++	return container_of(chan, struct pdma_chan, vc.chan);
++}
++
++static struct pdma *controller(struct pdma_chan *c)
++{
++	return container_of(c->vc.chan.device, struct pdma, dma);
++}
++
++static void free_tx(struct virt_dma_desc *vd)
++{
++	struct pdma_tx *tx = container_of(vd, struct pdma_tx, vd);
++	unsigned int i;
++
++	for (i = 0; i < tx->count; i++)
++		dma_pool_free(tx->pool, tx->blocks[i].link, tx->blocks[i].address);
++	kfree(tx);
++}
++
++static int configure(struct dma_chan *chan, struct dma_slave_config *cfg)
++{
++	channel(chan)->cfg = *cfg;
++	return 0;
++}
++
++/* One link per scatterlist entry or PCM period. The length field counts
++ * source transfers. Match both ends in bytes even with a wider RAM port.
++ */
++static struct dma_async_tx_descriptor *
++prepare(struct dma_chan *chan, struct scatterlist *sg, unsigned int count,
++	dma_addr_t addr, size_t period, enum dma_transfer_direction dir,
++	unsigned long flags)
++{
++	struct pdma_chan *c = channel(chan);
++	bool rx = dir == DMA_DEV_TO_MEM;
++	struct dma_slave_config *cfg = &c->cfg;
++	unsigned int width = rx ? cfg->src_addr_width : cfg->dst_addr_width;
++	unsigned int burst = rx ? cfg->src_maxburst : cfg->dst_maxburst;
++	dma_addr_t port = rx ? cfg->src_addr : cfg->dst_addr;
++	struct pdma_tx *tx;
++	unsigned int i;
++
++	if ((!rx && dir != DMA_MEM_TO_DEV) || !count || !is_power_of_2(width) ||
++	    width > 4 || !burst || burst > 16 || !IS_ALIGNED(port, width))
++		return NULL;
++	tx = kzalloc(struct_size(tx, blocks, count), GFP_ATOMIC);
++	if (!tx)
++		return NULL;
++	tx->pool = controller(c)->pool;
++	tx->period = period;
++	for (i = 0; i < count; i++) {
++		struct pdma_link *link;
++		size_t len = period;
++		unsigned int bytes = width * burst, mem, rd, wr;
++		u64 control;
++
++		if (!period) {
++			addr = sg_dma_address(sg);
++			len = sg_dma_len(sg);
++			sg = sg_next(sg);
++		}
++		if (!len || len > FIELD_MAX(TRANSFERS) || !IS_ALIGNED(len | addr, width) ||
++		    len > UINT_MAX - tx->bytes)
++			goto fail;
++		mem = 1U << __ffs(addr | len | bytes | 8);
++		rd = rx ? width : mem;
++		wr = rx ? mem : width;
++		control = OUTSTANDING | FIELD_PREP(WRITE_SIZE, ilog2(wr)) |
++			  FIELD_PREP(READ_SIZE, ilog2(rd)) |
++			  FIELD_PREP(WRITE_BURST, bytes / wr) |
++			  FIELD_PREP(READ_BURST, bytes / rd) |
++			  FIELD_PREP(WRITE_LEN, rx ? 2 : 1) |
++			  FIELD_PREP(READ_LEN, rx ? 1 : 2) |
++			  (rx ? FROM_DEVICE | INC_DST : INC_SRC);
++		if (period)
++			control |= INTERRUPT;
++		else if (i == count - 1)
++			control |= END_LIST;
++		link = dma_pool_alloc(tx->pool, GFP_ATOMIC, &tx->blocks[i].address);
++		if (!link)
++			goto fail;
++		tx->blocks[i].link = link;
++		tx->count++;
++		link->src = cpu_to_le64(rx ? port : addr);
++		link->dst = cpu_to_le64(rx ? addr : port);
++		link->control = cpu_to_le64(control);
++		link->next_count = cpu_to_le64(FIELD_PREP(TRANSFERS, len / rd));
++		if (i)
++			tx->blocks[i - 1].link->next_count |= cpu_to_le64(tx->blocks[i].address);
++		tx->bytes += len;
++		addr += len;
++	}
++	if (period)
++		tx->blocks[count - 1].link->next_count |= cpu_to_le64(tx->blocks[0].address);
++	return vchan_tx_prep(&c->vc, &tx->vd, flags);
++fail:
++	free_tx(&tx->vd);
++	return NULL;
++}
++
++static struct dma_async_tx_descriptor *
++prep_sg(struct dma_chan *chan, struct scatterlist *sg, unsigned int count,
++	enum dma_transfer_direction dir, unsigned long flags, void *context)
++{
++	return prepare(chan, sg, count, 0, 0, dir, flags);
++}
++
++static struct dma_async_tx_descriptor *
++prep_ring(struct dma_chan *chan, dma_addr_t addr, size_t len, size_t period,
++	  enum dma_transfer_direction dir, unsigned long flags)
++{
++	if (!period || len > UINT_MAX || len % period)
++		return NULL;
++	return prepare(chan, NULL, len / period, addr, period, dir, flags);
++}
++
++static void update(struct pdma *p, unsigned int reg, u32 bit, bool set)
++{
++	u32 v;
++
++	spin_lock(&p->lock);
++	v = readl(p->regs + reg);
++	writel(set ? v | bit : v & ~bit, p->regs + reg);
++	spin_unlock(&p->lock);
++}
++
++static void start_next(struct pdma_chan *c)
++{
++	struct pdma *p = controller(c);
++	struct virt_dma_desc *vd = vchan_next_desc(&c->vc);
++	unsigned int n = c->index;
++	dma_addr_t head;
++
++	if (!vd || c->running)
++		return;
++	c->running = container_of(vd, struct pdma_tx, vd);
++	head = c->running->blocks[0].address;
++	writel(upper_32_bits(head), p->regs + HEAD_HI(n));
++	writel(lower_32_bits(head), p->regs + HEAD_LO(n));
++	writel(GENMASK(5, 0), p->regs + ACK(n));
++	writel(ERRORS | (c->running->period ? PERIOD : FINISH), p->regs + EVENTS(n));
++	update(p, ENABLE, BIT(n), true);
++	writel(BIT(n), p->regs + START);
++}
++
++static void issue(struct dma_chan *chan)
++{
++	struct pdma_chan *c = channel(chan);
++	unsigned long flags;
++
++	spin_lock_irqsave(&c->vc.lock, flags);
++	if (vchan_issue_pending(&c->vc))
++		start_next(c);
++	spin_unlock_irqrestore(&c->vc.lock, flags);
++}
++
++static void stop(struct pdma_chan *c)
++{
++	struct pdma *p = controller(c);
++	unsigned int n = c->index;
++	u32 val;
++
++	writel(0, p->regs + EVENTS(n));
++	update(p, PAUSE, BIT(n), true);
++	if (readl_poll_timeout_atomic(p->regs + PAUSED, val, val & BIT(n), 1, 100))
++		dev_warn_ratelimited(p->dma.dev, "channel %u pause timeout\n", n);
++	writel(BIT(n), p->regs + FLUSH);
++	update(p, ENABLE, BIT(n), false);
++	update(p, PAUSE, BIT(n), false);
++	writel(GENMASK(5, 0), p->regs + ACK(n));
++	c->running = NULL;
++}
++
++static int terminate(struct dma_chan *chan)
++{
++	struct pdma_chan *c = channel(chan);
++	unsigned long flags;
++	struct pdma_tx *active;
++	LIST_HEAD(discard);
++
++	spin_lock_irqsave(&c->vc.lock, flags);
++	active = c->running;
++
++	if (active) {
++		stop(c);
++		list_del(&active->vd.node);
++	}
++	vchan_get_all_descriptors(&c->vc, &discard);
++	/* A scheduled period callback may still hold a reference. */
++	if (active)
++		vchan_terminate_vdesc(&active->vd);
++	spin_unlock_irqrestore(&c->vc.lock, flags);
++	vchan_dma_desc_free_list(&c->vc, &discard);
++	return 0;
++}
++
++static void synchronize(struct dma_chan *chan)
++{
++	vchan_synchronize(to_virt_chan(chan));
++}
++
++static void free_resources(struct dma_chan *chan)
++{
++	terminate(chan);
++	synchronize(chan);
++	vchan_free_chan_resources(to_virt_chan(chan));
++}
++
++static enum dma_status status(struct dma_chan *chan, dma_cookie_t cookie,
++			      struct dma_tx_state *state)
++{
++	struct pdma_chan *c = channel(chan);
++	enum dma_status result;
++	unsigned long flags;
++
++	spin_lock_irqsave(&c->vc.lock, flags);
++	result = dma_cookie_status(chan, cookie, state);
++	if (state && result == DMA_IN_PROGRESS && c->running &&
++	    c->running->vd.tx.cookie == cookie)
++		dma_set_residue(state, c->running->bytes - c->running->pos);
++	spin_unlock_irqrestore(&c->vc.lock, flags);
++	return result;
++}
++
++static irqreturn_t pdma_irq(int irq, void *data)
++{
++	struct pdma *p = data;
++	unsigned long pending = readl(p->regs + PENDING);
++	unsigned int n;
++
++	for_each_set_bit(n, &pending, ARRAY_SIZE(p->channels)) {
++		struct pdma_chan *c = &p->channels[n];
++		struct pdma_tx *tx;
++		u32 events;
++
++		spin_lock(&c->vc.lock);
++		events = readl(p->regs + STATUS(n));
++		writel(events, p->regs + ACK(n));
++		tx = c->running;
++		if (tx && (events & (FINISH | ERRORS))) {
++			if (events & ERRORS) {
++				dev_err_ratelimited(p->dma.dev, "channel %u error %#x\n", n, events);
++				tx->vd.tx_result.result = DMA_TRANS_ABORTED;
++				stop(c);
++			} else {
++				update(p, ENABLE, BIT(n), false);
++				c->running = NULL;
++			}
++			list_del(&tx->vd.node);
++			vchan_cookie_complete(&tx->vd);
++			start_next(c);
++		} else if (tx && (events & PERIOD) && tx->period) {
++			tx->pos += tx->period;
++			if (tx->pos == tx->bytes)
++				tx->pos = 0;
++			vchan_cyclic_callback(&tx->vd);
++		}
++		spin_unlock(&c->vc.lock);
++	}
++	return IRQ_RETVAL(pending);
++}
++
++/* Only route the requests wired up and tested on this board. In particular
++ * do not switch the boot console away from its existing interrupt path.
++ */
++static const u8 requests[] = { 17, 13, 12 };
++
++static struct dma_chan *translate(struct of_phandle_args *spec, struct of_dma *of)
++{
++	struct pdma *p = of->of_dma_data;
++	unsigned int i;
++
++	if (spec->args_count != 1)
++		return NULL;
++	for (i = 0; i < ARRAY_SIZE(requests); i++)
++		if (requests[i] == spec->args[0])
++			return dma_get_slave_channel(&p->channels[i].vc.chan);
++	return NULL;
++}
++
++static int pdma_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct clk_bulk_data *clks;
++	struct reset_control *rst;
++	struct regmap *sys;
++	struct dma_device *d;
++	struct pdma *p;
++	int irq, ret, i;
++
++	p = devm_kzalloc(dev, sizeof(*p), GFP_KERNEL);
++	if (!p)
++		return -ENOMEM;
++	p->regs = devm_platform_ioremap_resource(pdev, 0);
++	if (IS_ERR(p->regs))
++		return PTR_ERR(p->regs);
++	sys = syscon_regmap_lookup_by_phandle(dev->of_node, "axera,periph-sys");
++	if (IS_ERR(sys))
++		return PTR_ERR(sys);
++	irq = platform_get_irq(pdev, 0);
++	if (irq < 0)
++		return irq;
++	ret = dma_set_mask_and_coherent(dev, DMA_BIT_MASK(37));
++	if (ret)
++		return ret;
++	p->pool = dmam_pool_create("axera-pdma", dev, sizeof(struct pdma_link), 32, 0);
++	if (!p->pool)
++		return -ENOMEM;
++	ret = devm_clk_bulk_get_all_enabled(dev, &clks);
++	if (ret < 0)
++		return ret;
++	rst = devm_reset_control_get_exclusive_deasserted(dev, "apb");
++	if (IS_ERR(rst))
++		return PTR_ERR(rst);
++	rst = devm_reset_control_get_exclusive_deasserted(dev, "axi");
++	if (IS_ERR(rst))
++		return PTR_ERR(rst);
++
++	spin_lock_init(&p->lock);
++	d = &p->dma;
++	d->dev = dev;
++	INIT_LIST_HEAD(&d->channels);
++	dma_cap_set(DMA_PRIVATE, d->cap_mask);
++	dma_cap_set(DMA_SLAVE, d->cap_mask);
++	dma_cap_set(DMA_CYCLIC, d->cap_mask);
++	d->directions = BIT(DMA_MEM_TO_DEV) | BIT(DMA_DEV_TO_MEM);
++	d->src_addr_widths = BIT(DMA_SLAVE_BUSWIDTH_1_BYTE) |
++			     BIT(DMA_SLAVE_BUSWIDTH_2_BYTES) |
++			     BIT(DMA_SLAVE_BUSWIDTH_4_BYTES);
++	d->dst_addr_widths = d->src_addr_widths;
++	d->max_burst = 16;
++	d->residue_granularity = DMA_RESIDUE_GRANULARITY_SEGMENT;
++	d->device_config = configure;
++	d->device_prep_slave_sg = prep_sg;
++	d->device_prep_dma_cyclic = prep_ring;
++	d->device_issue_pending = issue;
++	d->device_tx_status = status;
++	d->device_terminate_all = terminate;
++	d->device_synchronize = synchronize;
++	d->device_free_chan_resources = free_resources;
++
++	writel(0, p->regs + IRQ_ENABLE);
++	writel(0, p->regs + ENABLE);
++	for (i = 0; i < ARRAY_SIZE(requests); i++) {
++		struct pdma_chan *c = &p->channels[i];
++
++		/* Peripheral syscon: enable request, then select it in one
++		 * six-bit field of the first handshake mux (set/clear).
++		 */
++		ret = regmap_write(sys, 0x138, BIT(requests[i]));
++		if (!ret)
++			ret = regmap_write(sys, 0x15c, 0x3f << (6 * i));
++		if (!ret)
++			ret = regmap_write(sys, 0x158, requests[i] << (6 * i));
++		if (ret)
++			return ret;
++		writel(0, p->regs + EVENTS(i));
++		writel(GENMASK(5, 0), p->regs + ACK(i));
++		c->index = i;
++		c->vc.desc_free = free_tx;
++		vchan_init(&c->vc, d);
++	}
++	ret = devm_request_irq(dev, irq, pdma_irq, 0, dev_name(dev), p);
++	if (ret)
++		return ret;
++	static_assert(ARRAY_SIZE(requests) == ARRAY_SIZE(p->channels));
++	writel(GENMASK(ARRAY_SIZE(requests) - 1, 0), p->regs + IRQ_ENABLE);
++	ret = dmaenginem_async_device_register(d);
++	if (ret)
++		return ret;
++	return devm_of_dma_controller_register(dev, dev->of_node, translate, p);
++}
++
++static const struct of_device_id pdma_match[] = {
++	{ .compatible = "axera,ax620e-pdma" },
++	{}
++};
++
++static struct platform_driver pdma_driver = {
++	.probe = pdma_probe,
++	.driver = {
++		.name = "axera-pdma",
++		.of_match_table = pdma_match,
++		.suppress_bind_attrs = true,
++	},
++};
++builtin_platform_driver(pdma_driver);
+diff --git a/sound/soc/dwc/dwc-i2s.c b/sound/soc/dwc/dwc-i2s.c
+index 755ce67..51c6950 100644
+--- a/sound/soc/dwc/dwc-i2s.c
++++ b/sound/soc/dwc/dwc-i2s.c
+@@ -1014,7 +1014,10 @@ static int dw_i2s_probe(struct platform_device *pdev)
+ 			return ret;
+ 	}
+ 
+-	irq = platform_get_irq_optional(pdev, 0);
++	/* Keep the hardware IRQ in DT even when DMA services the FIFO. */
++	irq = device_property_present(&pdev->dev, "dmas") &&
++	      device_property_present(&pdev->dev, "snps,rx-channel") && !pdata ?
++		-ENXIO : platform_get_irq_optional(pdev, 0);
+ 	if (irq == -EPROBE_DEFER)
+ 		return irq;
+ 	if (irq > 0) {

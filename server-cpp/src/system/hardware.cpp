@@ -67,7 +67,7 @@ Hardware pro_hardware()
 
 Hardware load()
 {
-	if constexpr (std::string_view(alpine_arch) == "aarch64") return pro_hardware();
+	if (std::string_view(alpine_arch) == "aarch64") return pro_hardware();
 	bool ok = false;
 	std::string declared = read_all("/etc/kvm/hw", ok);
 	if (!ok) log::error("ATX requires board revision: /etc/kvm/hw is missing");

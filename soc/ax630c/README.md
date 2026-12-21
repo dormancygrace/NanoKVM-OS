@@ -1027,3 +1027,19 @@ than without the CQE.
 Unbinding and binding the eMMC driver again fails after a few rounds with
 and without the CQE: the switch to HS400 enhanced strobe times out and the
 card is lost until a reboot. Boot is not affected.
+
+## Continuous integration
+
+The **Pro installer and image contents** job builds slot B on changes
+to Pro or its shared inputs. It uses the pinned LLVM SDK for AArch64 and
+runs independently of the SG2002 kernel and its execution profile. It
+verifies the installer checksum and compares the server, web entry point,
+capture and audio components, NPU runtime, helpers, models and dictionaries
+with the files in ext4. The job summary lists the installed APK versions
+from that image. The job neither publishes an installer nor deploys it.
+
+The daily upstream check follows the versions in [sources.lock](sources.lock)
+and the AArch64 Alpine branch in the shared source lock. The boot environment,
+server build and image use [the same package lists](alpine.sh) as the check.
+The upstream report shows available versions in main and community. The
+image inventory records the actual OpenSSL and zlib-ng packages built locally.

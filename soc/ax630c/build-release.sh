@@ -28,10 +28,11 @@ host=$(dirname "$0")/../host
 exec "$host/lib/ld-musl-x86_64.so.1" --library-path "$host/lib:$host/usr/lib" "$host/sbin/apk" "$@"
 APK
 chmod +x "$out/bin/apk.static"
+source "$here/alpine.sh"
 apk.static --arch aarch64 --root "$out/sysroot" --initdb --usermode --no-scripts --no-cache \
-    --keys-dir "$out/keys" -X https://dl-cdn.alpinelinux.org/alpine/v3.25/main \
-    -X https://dl-cdn.alpinelinux.org/alpine/v3.25/community \
-    add alpine-baselayout busybox-static dropbear musl-dev compiler-rt linux-headers
+    --keys-dir "$out/keys" -X "$alpine_repo/main" \
+    -X "$alpine_repo/community" \
+    add "${boot_packages[@]}"
 
 "$here/build-boot.sh" -o "$out/boot"
 key=$out/boot/sdk/tools/imgsign/private.pem
@@ -39,4 +40,5 @@ key=$out/boot/sdk/tools/imgsign/private.pem
 "$here/build-kernel.sh" -o "$out/kernel" -s "$out/sysroot" -k "$key"
 "$here/build-server.sh" -o "$out/server"
 "$here/build-rootfs.sh" -o "$out/rootfs" -s "$out/sysroot" -m "$out/kernel/modules" -v "$out/server"
+bash "$here/tools/check-image.sh" "$out/rootfs/rootfs.img" "$out/server" > "$out/image-packages.txt"
 "$here/build-slot-b.sh" "$out/bundle" "$out/boot" "$out/uboot" "$out/kernel" "$out/rootfs"

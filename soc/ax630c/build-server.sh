@@ -49,9 +49,10 @@ read -r _ url _ < <(grep -E '^alpine-aarch64[[:space:]]' "$repo/platform/sources
 rm -rf "$sys" "$keys"
 mkdir -p "$keys"
 tar -xzf "$dl/${url##*/}" -C "$keys" --strip-components=4 ./etc/apk/keys
+source "$here/alpine.sh"
 apk.static --arch aarch64 --root "$sys" --initdb --usermode --no-scripts --no-cache --keys-dir "$keys" \
-    -X https://dl-cdn.alpinelinux.org/alpine/v3.25/main -X https://dl-cdn.alpinelinux.org/alpine/v3.25/community \
-    add musl-dev linux-headers compiler-rt libc++-dev libc++-static llvm-libunwind-dev llvm-libunwind-static openssl-dev zlib-dev curl-dev > "$out/sysroot.log"
+    -X "$alpine_repo/main" -X "$alpine_repo/community" \
+    add "${server_packages[@]}" > "$out/sysroot.log"
 apk.static --root "$sys" info -v 2>/dev/null | sort > "$out/sysroot-packages.txt"
 
 # The compilers and the CMake toolchain file server-cpp/build.sh takes.

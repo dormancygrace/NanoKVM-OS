@@ -1,0 +1,122 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] vpss: disable a channel only after its running job
+
+vpss_disable_chn() released the output blocks of the channel at once,
+also the one a running job was writing. NanoKVM then destroys the pool of
+the disabled output (it does so when an encoder takes its frames from the
+VI directly, 0.2 s after a server start with H.264 or H.265). The video
+memory is reusable CMA, so the pages went to other processes while the
+scaler went on writing its NV21 picture into them, for up to 25 ms with a
+3840x2160 input (two tiles) and 6 ms with 1920x1080:
+
+  _vb_dqbuf:1016(): Mod(6) ChnId(0) No more vb for dequeue.
+  vpss_handle_frame_done:2997(): Mod(6) can't get vb-blk.
+  NanoKVM-Server[7427]: unhandled signal 11 ... in ld-musl-riscv64.so.1
+
+The two VPSS lines are the end of that job, which finds its block gone.
+The server, or any process that got such a page (modprobe once), then
+read pixels as pointers.
+
+Mark the channel disabled, so no new job takes it, then wait for the end
+of the job that writes to it, and only then release the blocks. The job's
+channels are kept in the group's hw_chn_mask from its start to the end of
+its frame-done handling, its timeout or the stop of the group (which
+already waits for the hardware). The wait does not hold the group's lock,
+which the handler thread needs, and is bounded by twice the job timeout.
+
+---
+--- a/interdrv/vpss/common/vpss.c
++++ b/interdrv/vpss/common/vpss.c
+@@ -69,6 +69,7 @@ struct vpss_ext_ctx {
+ 	struct vpss_grp_sbm_cfg sbm_cfg;
+ 	CVI_U32 grp_state;
+ 	CVI_U8 scene;
++	CVI_U8 hw_chn_mask;	// channels the running offline job writes
+ };
+ 
+ static struct cvi_vip_dev *vip_dev;
+@@ -79,6 +80,9 @@ static struct cvi_vpss_ctx *vpssCtx[VPSS_MAX_GRP_NUM] = { [0 ... VPSS_MAX_GRP_NU
+ // cvi_vpss_ctx in uapi, internal extension version.
+ static struct vpss_ext_ctx vpssExtCtx[VPSS_MAX_GRP_NUM];
+ 
++// Woken when an offline job has ended and its output blocks are handed over.
++static DECLARE_WAIT_QUEUE_HEAD(vpss_job_end_wait);
++
+ // Motion level for vcodec
+ static struct mlv_wrap_i_s g_mlv_i[VI_MAX_DEV_NUM];
+ 
+@@ -523,6 +527,12 @@ static VPSS_GRP findNextEnGrp(VPSS_GRP workingGrp, CVI_U8 u8VpssDev)
+ 	return VPSS_MAX_GRP_NUM;
+ }
+ 
++static CVI_VOID vpss_job_ended(VPSS_GRP VpssGrp)
++{
++	smp_store_release(&vpssExtCtx[VpssGrp].hw_chn_mask, 0);
++	wake_up_all(&vpss_job_end_wait);
++}
++
+ static CVI_U8 getWorkMask(struct cvi_vpss_ctx *ctx)
+ {
+ 	CVI_U8 mask = 0;
+@@ -2904,6 +2914,7 @@ static CVI_S32 vpss_try_schedule_offline(struct vpss_handler_ctx *ctx)
+ 	ctx->workingGrp = workingGrp;
+ 	ctx->workingMask = workingMask;
+ 	vpssExtCtx[workingGrp].grp_state = GRP_STATE_HW_STARTED;
++	WRITE_ONCE(vpssExtCtx[workingGrp].hw_chn_mask, workingMask);
+ 
+ 	if (hw_start(workingGrp, CVI_TRUE, CVI_FALSE, vpss_ctx) != CVI_SUCCESS) {
+ 		CVI_TRACE_VPSS(CVI_DBG_ERR, "grp(%d) run NG.\n", workingGrp);
+@@ -2930,6 +2941,7 @@ vpss_next_job:
+ 	vpssExtCtx[workingGrp].grp_state = GRP_STATE_IDLE;
+ 	if (hw_start(workingGrp, CVI_FALSE, CVI_FALSE, vpss_ctx) != CVI_SUCCESS)
+ 		CVI_TRACE_VPSS(CVI_DBG_ERR, "grp(%d) stop at job-done NG.\n", workingGrp);
++	vpss_job_ended(workingGrp);
+ 
+ 	mutex_unlock(&vpssCtx[workingGrp]->lock);
+ 
+@@ -3018,6 +3030,7 @@ static CVI_VOID vpss_handle_frame_done(struct vpss_handler_ctx *ctx)
+ 		workingMask = 0;
+ 
+ 	ctx->workingMask = workingMask;
++	vpss_job_ended(workingGrp);
+ 
+ 	ktime_get_ts64(&time);
+ 	duration = get_diff_in_us(ctx->time, time);
+@@ -3106,6 +3119,7 @@ static void vpss_handle_offline(struct vpss_handler_ctx *ctx)
+ 				ctx->workingMask = 0;
+ 				vpssExtCtx[workingGrp].grp_state = GRP_STATE_IDLE;
+ 				hw_reset(workingGrp, &ctx->vpssCtxWork[0]);
++				vpss_job_ended(workingGrp);
+ 			} else {
+ 				// keep waiting
+ 			}
+@@ -3613,6 +3627,7 @@ CVI_S32 vpss_stop_grp(VPSS_GRP VpssGrp)
+ 		for (i = 0; i < VPSS_ONLINE_NUM; i++)
+ 			handler_ctx[u8VpssDev].isr_evt[i] = 0;
+ 		spin_unlock_irqrestore(&handler_ctx[u8VpssDev].lock, flags_job);
++		vpss_job_ended(VpssGrp);	// hw_start() waited for it
+ 	}
+ 	vpssExtCtx[VpssGrp].grp_state = GRP_STATE_IDLE;
+ 
+@@ -4081,6 +4096,21 @@ CVI_S32 vpss_disable_chn(VPSS_GRP VpssGrp, VPSS_CHN VpssChn)
+ 
+ 	mutex_lock(&vpssCtx[VpssGrp]->lock);
+ 	vpssCtx[VpssGrp]->stChnCfgs[VpssChn].isEnabled = CVI_FALSE;
++	mutex_unlock(&vpssCtx[VpssGrp]->lock);
++
++	/*
++	 * No job starts on this channel any more, but one may still be writing
++	 * its output block. Releasing the block now lets the caller destroy the
++	 * pool, and its CMA pages then belong to other processes while the
++	 * scaler writes a picture into them. Wait for the end of that job.
++	 */
++	if (!wait_event_timeout(vpss_job_end_wait,
++			!(smp_load_acquire(&vpssExtCtx[VpssGrp].hw_chn_mask) & BIT(VpssChn)),
++			msecs_to_jiffies(2 * EOF_WAIT_TIMEOUT_MS)))
++		CVI_TRACE_VPSS(CVI_DBG_ERR, "Grp(%d) Chn(%d) disabled with its job still running\n",
++			VpssGrp, VpssChn);
++
++	mutex_lock(&vpssCtx[VpssGrp]->lock);
+ 	if (vpssCtx[VpssGrp]->stChnCfgs[VpssChn].bufWrapPhyAddr) {
+ 		sys_ion_free(vpssCtx[VpssGrp]->stChnCfgs[VpssChn].bufWrapPhyAddr);
+ 		vpssCtx[VpssGrp]->stChnCfgs[VpssChn].bufWrapPhyAddr = 0;

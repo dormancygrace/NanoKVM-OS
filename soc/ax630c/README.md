@@ -461,8 +461,8 @@ AArch64. This setting does not affect the JENC hardware encoder.
   the requested bit rate is approximate.
 - Pro uses the measured HDMI rate and viewer limits instead of the SG2002
   encoder tiers and shared camera budget. AVC Level 5.1 still limits the
-  output to 983040 macroblocks/s. The LT6911UXC offers a 1080p120 profile.
-  The LT6911D keeps its previous rates until tested.
+  output to 983040 macroblocks/s. The LT6911UXC and LT6911D offer the same
+  refresh rates, including 1080p120.
 - The table shows native capture and encode throughput on a Pro Desk with
   LT6911UXC. Each run encoded 100 frames of a static text chart with no
   scaling or network transport. The HDMI source set each timing directly.

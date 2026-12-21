@@ -255,7 +255,7 @@ boot() {
         # One boot image per board, NAME.dtb: one reusable 144 MiB CMA region
         # holds the video buffers of every resolution, and Linux uses what
         # video does not. The mode property tells it from the per-resolution
-        # images of earlier releases (activate-kernel, S38memory).
+        # images of earlier releases (activate-kernel, memory).
         dtb=$img/dtb/$profile.dtb
         cp "$b/$profile.dtb" "$dtb"
         [ "$("$host/fdtget" -t s "$dtb" /reserved-memory/ion compatible)" = shared-dma-pool ]

@@ -38,7 +38,7 @@ function regionNames(language: string) {
 }
 
 // The regulatory country of the radio, shared by joining networks and the
-// access point. Saving restarts Wi-Fi (S30wifi), so it asks first.
+// access point. Saving restarts Wi-Fi (the Wi-Fi helper), so it asks first.
 export const WifiCountry = ({
   state,
   locked,

@@ -61,7 +61,7 @@ settled() {
 }
 settled && exit 0
 # The old server can still write /boot during a live APK transaction. Defer
-# until S95 starts its replacement; the USB scripts retain the legacy path
+# until nanokvm-app starts its replacement; the USB scripts retain the legacy path
 # until .layout-v1 is installed. Never copy a concurrently changing flag set.
 pidof_cmd=${NANOKVM_USB_FLAGS_PIDOF:-pidof}
 if "$pidof_cmd" NanoKVM-Server >/dev/null 2>&1; then

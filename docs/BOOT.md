@@ -53,6 +53,19 @@ commands in `/usr/libexec/nanokvm`. Their filenames do not set boot order.
 On SG2002 the base and application packages require matching helper
 interfaces so that an upgrade cannot leave the server calling removed paths.
 
+For scripts and scheduled jobs that used the old numbered entry points,
+use the following commands as root.
+
+| Previous command under /etc/init.d | SG2002 | Pro |
+| --- | --- | --- |
+| `S95nanokvm restart` | `rc-service nanokvm-app restart` | `rc-service nkos-server restart` |
+| `S03usbdev restart` | `rc-service nanokvm-usb restart` | `rc-service nkos-usb restart` |
+| `S30eth restart` or `S30wifi restart` | `rc-service nanokvm-network restart` | `rc-service nanokvm-network restart` |
+
+Restarting the network service affects both Ethernet and Wi-Fi and can
+disconnect a remote session. Restarting USB disconnects the gadget.
+The files in `/usr/libexec/nanokvm` are internal implementation details.
+
 ## Start without video
 
 The application (`nanokvm-app`), USB HID (`nanokvm-usb`) and the runtime

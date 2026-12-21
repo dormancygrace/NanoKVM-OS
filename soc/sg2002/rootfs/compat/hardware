@@ -1,5 +1,5 @@
 #!/bin/sh
-# NanoKVM OS counterpart of the stock hardware. Pinmux and board reset/enable
+# NanoKVM OS counterpart of the stock S15kvmhwd. Pinmux and board reset/enable
 # ownership are in DT; do not export global GPIOs or reload i2c-gpio here.
 #
 # The board is the DT profile that first boot selected (soc/sg2002/boards). The

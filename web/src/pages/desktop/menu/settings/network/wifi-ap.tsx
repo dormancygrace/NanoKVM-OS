@@ -12,7 +12,7 @@ import { showRequestError } from '@/lib/show-request-error.ts';
 import { Panel, SettingRow, SettingsSection } from '@/components/ui/settings.tsx';
 
 // While Wi-Fi is off the radio cannot tell the channels its country allows
-// (status.channels): the usual ones without radar detection. S30wifi
+// (status.channels): the usual ones without radar detection. The Wi-Fi helper
 // chooses another at start when the country does not allow the one saved.
 const fallbackChannels: Record<api.WifiBand, number[]> = {
   '2.4': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13],
@@ -102,7 +102,7 @@ export const WifiAccessPoint = ({ onChanged }: { onChanged?: () => void }) => {
 
   const set = (patch: Partial<api.WifiAP>) => setForm({ ...form, ...patch });
   // The channels the country allows now; a saved one it no longer allows
-  // shows as automatic, which S30wifi already falls back to.
+  // shows as automatic, which the Wi-Fi helper already falls back to.
   const channels = status?.channels
     ? (status.channels[form.band] ?? [])
     : fallbackChannels[form.band];
@@ -137,7 +137,7 @@ export const WifiAccessPoint = ({ onChanged }: { onChanged?: () => void }) => {
     form.subnet !== status.subnet ||
     password !== '';
   // A new router or DNS servers reach the connected devices with their next
-  // lease: within 5 minutes (S30wifi leases for 10), or when they rejoin.
+  // lease: within 5 minutes (the Wi-Fi helper leases for 10), or when they rejoin.
   const reconnects =
     !restarts &&
     (form.internet !== status.internet ||

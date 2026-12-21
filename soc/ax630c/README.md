@@ -760,7 +760,7 @@ that system at boot, before the server: `mss-clamp`, the TCP MSS clamp
 
 Wi-Fi is the SG2002 system's as well: `nanokvm-network` runs
 `kvmapp/system/init.d/wifi`, which loads the driver through
-`soc/sg2002/rootfs/usr/libexec/nanokvm/wifi-driver` while Wi-Fi is on (udev
+`soc/sg2002/rootfs/kvmapp/system/init.d/wifi-driver` while Wi-Fi is on (udev
 does not load it, `modprobe.d/nanokvm-wifi.conf`), joins the networks the
 server saves, or runs the access point. Both scripts are also in
 `/etc/init.d`, where the server runs them. The image adds wpa_supplicant,

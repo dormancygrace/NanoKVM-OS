@@ -300,7 +300,7 @@ common_tools() {
     configure_host=(--host="$A" --build=x86_64-linux-gnu)
     tool_path=$PATH
     # The headless-Linux console helper: the script, and the read-only FAT
-    # disk that S03usbdev attaches next to the virtual drive with USB serial.
+    # disk that usb-gadget attaches next to the virtual drive with USB serial.
     mkdir -p "$img/tools/serial-console"
     cp "$repo/firmware/services/nanokvm-serial-console.sh" "$img/tools/serial-console/"
     "$py" "$repo/scripts/build-serial-console-disk.py" \

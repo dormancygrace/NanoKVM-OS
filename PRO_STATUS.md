@@ -10,9 +10,9 @@
 
 ## Trying NanoKVM OS from the factory system
 
-1. Look for **`X.Y.Z-pro-beta.tar`** and the matching **`SHA256SUMS.<tag>`** in the same [GitHub Release](https://github.com/dormancygrace/NanoKVM-OS/releases). For example, a release of v5.4.0 with Pro enabled would include `5.4.0-pro-beta.tar`. The Pro installer is optional and remains a beta even on a stable OS release.
+1. Download **`5.4.0-pro-beta.2.tar`** from [v5.4.0-beta.2](https://github.com/dormancygrace/NanoKVM-OS/releases/tag/v5.4.0-beta.2). Use the checksum command in the release notes in place of the guide’s checksum manifest step.
 2. Connect wired Ethernet and sign in to the factory system as root over SSH. Follow the [checksum, preflight and installation steps](soc/ax630c/slot-b.md#before-installation). This is a first install. It requires the factory partition layout, no existing `/nkos` and at least 1.25 GiB free after extraction.
-3. The installer replaces five boot components in **slot B** and writes `/nkos/rootfs.img` on the factory filesystem. It keeps the factory system in **slot A**, the SPL and the partition layout. Reboot only after the installer confirms success.
+3. The installer replaces five boot components in **slot B** and writes `/nkos/rootfs.img` on the factory filesystem. It adds a startup service to the factory filesystem and preserves the boot partitions of **slot A**, the SPL and the partition layout. Reboot only after the installer confirms success.
 4. Look up the Pro in your router's DHCP leases and open its address over HTTPS. The wired MAC address and root login carry over. The SSH host key changes. The web interface starts with fresh settings and its own login (`admin` / `admin`). Change the password on first sign-in.
 
 I verified SSH, the HTTPS response, [return to A and a second boot of B](soc/ax630c/slot-b.md#return-to-slot-a). Returning to A includes a five-minute diagnostic wait and leaves B installed. After power loss, the factory SPL starts A. An [early service on the factory filesystem](soc/ax630c/slot-b.md#after-a-power-cut) requests B once per confirmed boot. I tested the slot selection with a software reset. A physical power cycle and a complete browser session remain unverified.
@@ -40,7 +40,7 @@ The checklist tracks individual milestones on this Pro Desk. A check covers only
 - [x] Stock bootloader compatibility
 - [x] Axera GZIPD image packing
 - [x] Axera image signing
-- [x] Linux 7.3.9 kernel
+- [x] Linux 7.3.10 kernel
 - [x] AX630C device tree
 - [x] Minimal initramfs
 - [x] First successful kernel boot

@@ -8,7 +8,7 @@
 
 [![Latest NanoKVM OS](https://img.shields.io/github/v/release/dormancygrace/NanoKVM-OS?filter=v*&label=NanoKVM%20OS&color=blue)](https://github.com/dormancygrace/NanoKVM-OS/releases/latest)
 ![Platform: SG2002 RISC-V](https://img.shields.io/badge/platform-SG2002%20RISC--V-6366f1)
-[![NanoKVM Pro Desk beta](https://img.shields.io/badge/NanoKVM%20Pro%20Desk-Beta-yellow)](https://github.com/dormancygrace/NanoKVM-OS/releases/tag/v5.4.0-beta)
+[![NanoKVM Pro Desk beta 2](https://img.shields.io/badge/NanoKVM%20Pro%20Desk-Beta%202-yellow)](https://github.com/dormancygrace/NanoKVM-OS/releases/tag/v5.4.0-beta.2)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-green)](LICENSE)
 [![Sponsor](https://img.shields.io/badge/Sponsor-%E2%9D%A4-ea4aaa)](https://github.com/sponsors/dormancygrace)
 
@@ -19,7 +19,7 @@
 > [!IMPORTANT]
 > ### 🚀 NanoKVM OS is now in beta for NanoKVM Pro Desk!
 >
-> The [Pro Desk beta installer](https://github.com/dormancygrace/NanoKVM-OS/releases/tag/v5.4.0-beta) puts NanoKVM OS in **slot B** and keeps the factory system in **slot A**. I tested it on one AX630C board with an LT6911UXC receiver.
+> The [Pro Desk beta 2 installer](https://github.com/dormancygrace/NanoKVM-OS/releases/tag/v5.4.0-beta.2) puts NanoKVM OS in **slot B** and keeps the factory system in **slot A**. I tested it on one AX630C board with an LT6911UXC receiver.
 >
 > Special thanks to [@WiesiDeluxe](https://github.com/WiesiDeluxe) and [@vlw](https://github.com/vlw) for making this possible. 💚
 >
@@ -106,7 +106,7 @@ The stable SD image detects Cube, Lite and PCIe (SG2002) automatically. Pro Desk
 | ✅ **NanoKVM Cube** | LT6911C, LT6911UXC or LT6911D | ATX and OLED | Alpha and serial-production board profiles. Thanks to [@gxcreator](https://github.com/dormancygrace/NanoKVM-OS/issues/2#issuecomment-5694454091) |
 | ✅ **NanoKVM Lite** | LT6911C, LT6911UXC or LT6911D | No ATX. An added OLED is detected | Base profile. Thanks to [@Korenchkin](https://github.com/dormancygrace/NanoKVM-OS/issues/215) |
 | ✅ **NanoKVM PCIe** | LT6911UXC or LT6911D. An LT6911C keeps its stock EDID | ATX and OLED | Board profile and receiver detection. Thanks to [@rockymtngeek](https://github.com/dormancygrace/NanoKVM-OS/issues/8#issuecomment-5825067894) |
-| 🟡 **NanoKVM Pro Desk** | LT6911UXC tested | ATX pending · LCD status screen | [Beta installer](https://github.com/dormancygrace/NanoKVM-OS/releases/tag/v5.4.0-beta) · [Hardware progress](PRO_STATUS.md) |
+| 🟡 **NanoKVM Pro Desk** | LT6911UXC tested | ATX pending · LCD status screen | [Beta 2 installer](https://github.com/dormancygrace/NanoKVM-OS/releases/tag/v5.4.0-beta.2) · [Hardware progress](PRO_STATUS.md) |
 
 **Do not use the [SG2002 image](soc/sg2002/boards/README.md) on NanoKVM Pro or NanoKVM USB.**
 
@@ -117,7 +117,7 @@ The stable SD image detects Cube, Lite and PCIe (SG2002) automatically. Pro Desk
 
 | Starting point | Next step |
 | --- | --- |
-| 🟡 Pro Desk on factory firmware | Follow the [Pro beta instructions](https://github.com/dormancygrace/NanoKVM-OS/releases/tag/v5.4.0-beta) to install over SSH from slot A. |
+| 🟡 Pro Desk on factory firmware | For a first install only, follow the [Pro beta 2 instructions](https://github.com/dormancygrace/NanoKVM-OS/releases/tag/v5.4.0-beta.2) to install over SSH from slot A. |
 | Cube, Lite or PCIe on stock firmware | Follow the [migration guide](https://dormancygrace.github.io/NanoKVM-OS/docs/STOCK-INSTALL.html) to install NanoKVM OS on the same card using the stock updater. |
 | Fresh SD card | [Download the latest SD image](https://dormancygrace.github.io/NanoKVM-OS/latest-image/), verify the checksum and [flash the card](https://dormancygrace.github.io/NanoKVM-OS/docs/INSTALL.html) (1 GB minimum). Flashing erases the card. |
 | NanoKVM OS | Open **Settings → System → Updates** and follow the [update guide](https://dormancygrace.github.io/NanoKVM-OS/docs/UPDATES.html). |

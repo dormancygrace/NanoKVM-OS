@@ -52,6 +52,11 @@ start() {
 }
 
 stop() {
+    # RAM standby keeps a syncfs descriptor on every persistent mount until
+    # OpenRC finishes. The new PID 1 unmounts /data and checks the result.
+    if [ -f /run/nkos-standby/armed ] && [ -f /run/nkos-standby/commit ]; then
+        return 0
+    fi
     ebegin "Unmounting /data"
     ! mountpoint -q /data || umount /data
     eend $?

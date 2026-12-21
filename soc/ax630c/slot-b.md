@@ -32,13 +32,13 @@ Wait for confirmation that slot B is ready, then run `reboot`. If installation s
 
 The factory SPL forgets the selected slot when power is removed. It starts A first. The factory Linux service `nkos-slot-b.service` checks for a plain A selection and an unused `/nkos/boot-once` marker. It selects B with the vendor boot utility and requests a reboot. Expect an extra startup before NanoKVM OS appears. A normal reboot from a confirmed B goes straight to B.
 
-Each marker permits one attempt. The installer and the service link the marker to `/nkos/attempted` before requesting B. The initramfs in B removes `boot-once`. Once SSH starts, B creates a new marker. If B fails early, A sees either the same file or no marker and stays in the factory system. A power cut during an unconfirmed boot can also leave the device in A. Check the cause before [starting B again](#start-the-installed-system-again).
+Each marker permits one attempt. The installer and the service link the marker to `/nkos/attempted` before requesting B. The initramfs in B removes `boot-once`. Once SSH starts or the configured policy skips it, B creates a new marker. If B fails early, A sees either the same file or no marker and stays in the factory system. A power cut during an unconfirmed boot can also leave the device in A. Check the cause before [starting B again](#start-the-installed-system-again).
 
 The redirect needs the factory bootloader to start Linux. If a serial adapter interrupts autoboot, the service cannot run. I tested the slot register state seen after power loss with a software reset. A physical power cycle remains unverified.
 
 ## Return to slot A
 
-On a successful boot the new system confirms B after SSH starts. If it cannot confirm, the loader can fall back to A on reset. This depends on a working factory slot and watchdog. To request a return from the installed system, verify that /media/stock/nkos/carrier is absent, then run as root.
+On a successful boot the new system confirms B after applying the SSH policy. A disabled SSH service is allowed. If it cannot confirm, the loader can fall back to A on reset. This depends on a working factory slot and watchdog. To request a return from the installed system, verify that /media/stock/nkos/carrier is absent, then run as root.
 
 ```sh
 test ! -e /media/stock/nkos/carrier && rm /media/stock/nkos/boot-once && sync && reboot

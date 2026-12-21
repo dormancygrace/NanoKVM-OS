@@ -1,3 +1,4 @@
+#include "common/arch.hpp"
 #include "standby/core.hpp"
 
 #include "common/base64.hpp"
@@ -629,6 +630,19 @@ Error process_released(std::string_view stat, bool &released)
 Error handoff_inittab(std::string_view table, std::string &out)
 {
 	const std::string_view shutdown = "::shutdown:/sbin/openrc shutdown";
+	// Normal Pro shutdown freezes the carrier. RAM standby instead unmounts
+	// the loop and then the carrier, so it must not run the freeze action.
+	std::string pro_table;
+	if constexpr (std::string_view(alpine_arch) == "aarch64") {
+		constexpr std::string_view freeze = "::shutdown:/usr/sbin/nkos-shutdown";
+		auto pos = table.find(freeze);
+		if (pos == table.npos || !pos || table[pos - 1] != '\n' ||
+		    (pos + freeze.size() < table.size() && table[pos + freeze.size()] != '\n'))
+			return "missing standard Pro shutdown action";
+		pro_table = table;
+		pro_table.erase(pos, freeze.size());
+		table = pro_table;
+	}
 	if (table.find(shutdown) == std::string_view::npos) return "custom init shutdown actions are unsupported";
 	for (const auto &line : split(table, "\n")) {
 		if (go::trim_space(line).starts_with("#")) continue;

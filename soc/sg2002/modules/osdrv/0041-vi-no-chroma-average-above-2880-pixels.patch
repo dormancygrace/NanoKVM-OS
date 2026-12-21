@@ -1,0 +1,33 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] vi: no chroma average in 4:2:0 capture above 2880 pixels
+
+At 3840x2160 the 4:2:0 capture had the right brightness everywhere, but
+the colour of the columns from 2880 on was purple noise. The CSI bridge's
+4:2:0 writer averages the chroma of each pair of lines, and the memory for
+the first line of a pair holds 2880 pixels. Clearing AVG_MODE on a running
+3840x2160 capture gives the right colour over the full width.
+
+Average only up to 2880 pixels; a wider frame takes its chroma from every
+other line.
+
+---
+diff --git a/interdrv/vi/chip/cv181x/vip/vi_fe_ip_ctrl.c b/interdrv/vi/chip/cv181x/vip/vi_fe_ip_ctrl.c
+index 2e28baa..75b9862 100644
+--- a/interdrv/vi/chip/cv181x/vip/vi_fe_ip_ctrl.c
++++ b/interdrv/vi/chip/cv181x/vip/vi_fe_ip_ctrl.c
+@@ -457,8 +457,13 @@ void ispblk_csibdg_yuv_bypass_config(struct isp_ctx *ctx, const enum cvi_isp_raw
+ 		ISP_WR_BITS(csibdg, REG_ISP_CSI_BDG_T, CSI_BDG_TOP_CTRL, CH0_DMA_420_WR_ENABLE, true);
+ 		ISP_WR_BITS(csibdg, REG_ISP_CSI_BDG_T, CSI_BDG_TOP_CTRL, CH1_DMA_420_WR_ENABLE,
+ 									(chn_num > 0) ? true : false);
+-		//only chn0 support avg mode
+-		ISP_WR_BITS(csibdg, REG_ISP_CSI_BDG_T, CSI_BDG_DMA_DPCM_MODE, AVG_MODE, true);
++		/*
++		 * Only channel 0 can average the chroma of two lines, and its line
++		 * memory holds 2880 pixels: beyond that column the average is noise.
++		 * Wider frames take the chroma of every other line instead.
++		 */
++		ISP_WR_BITS(csibdg, REG_ISP_CSI_BDG_T, CSI_BDG_DMA_DPCM_MODE, AVG_MODE,
++				ctx->isp_pipe_cfg[raw_num].csibdg_width <= 2880);
+ 	} else {
+ 		/* The 420 writer stays on across VI restarts: the 4:2:2 dump turns it off. */
+ 		ISP_WR_BITS(csibdg, REG_ISP_CSI_BDG_T, CSI_BDG_TOP_CTRL, CH0_DMA_420_WR_ENABLE, false);

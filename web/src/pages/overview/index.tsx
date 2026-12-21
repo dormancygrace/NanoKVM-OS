@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/contexts/auth.ts';
-import { Button, Spin, Tooltip } from 'antd';
+import { Button, Tooltip } from 'antd';
 import clsx from 'clsx';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import {
@@ -33,6 +33,7 @@ import { useMediaQuery } from '@/hooks/useMediaQuery.ts';
 import { useScenarios, type Scenarios } from '@/hooks/useScenarios.ts';
 import { Head } from '@/components/head.tsx';
 import { ThemeToggle } from '@/components/theme-toggle.tsx';
+import { PageLoading } from '@/components/ui/page-loading.tsx';
 import { toggleFullscreen, useFullscreen } from '@/pages/desktop/menu/fullscreen/state.ts';
 import { BrowserImageGuard } from '@/pages/desktop/menu/image/browser-guard.tsx';
 import { useBrowserImages } from '@/pages/desktop/menu/image/browser-sessions.ts';
@@ -78,12 +79,6 @@ const readCollapsed = () => {
     return false;
   }
 };
-
-const Loading = () => (
-  <div className="flex h-full items-center justify-center">
-    <Spin size="large" />
-  </div>
-);
 
 // The state of the device and of the host. Beside the navigation it is one
 // page. Where the navigation is at the bottom it is two: the host and what is
@@ -365,7 +360,7 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
           )}
         >
           {tool && (
-            <Suspense fallback={<Loading />}>
+            <Suspense fallback={<PageLoading className="h-full" />}>
               {view === 'screen' ? (
                 <Desktop />
               ) : view === 'terminal' ? (

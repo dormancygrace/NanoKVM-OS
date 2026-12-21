@@ -11,8 +11,7 @@
 
 #include <stdint.h>
 
-// Opens and blanks the framebuffer, backlight off until the display is
-// switched on. False without the panel.
+// Map the framebuffer without disturbing the boot screen or backlight.
 bool panel_open(void);
 
 // One run as the board service sends it: run[0] is OLED_CMD or OLED_DATA,

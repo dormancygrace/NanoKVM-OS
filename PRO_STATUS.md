@@ -68,11 +68,13 @@ The checklist tracks individual milestones on this Pro Desk. A check covers only
 - [ ] Bluetooth pairing
 - [x] LT6911UXC input mode detection and [HDMI capture](https://github.com/dormancygrace/NanoKVM-OS/pull/1443)
 - [x] [Software MJPEG and screenshots](https://github.com/dormancygrace/NanoKVM-OS/pull/1446) with [NEON scaling](https://github.com/dormancygrace/NanoKVM-OS/pull/1453)
-- [ ] EDID profile switching
+- [x] [EDID profile switching](https://github.com/dormancygrace/NanoKVM-OS/pull/1518) on Pro Desk with LT6911UXC
+- [ ] Validate LT6911D detection and EDID switching on hardware
 - [x] Hardware JPEG encoding
 - [x] Hardware H.264 encoding
 - [x] Hardware H.265 encoding
-- [ ] HDMI audio
+- [x] [HDMI audio capture through I²S and Opus encoding](https://github.com/dormancygrace/NanoKVM-OS/pull/1518) on Pro Desk-B with LT6911UXC
+- [ ] HDMI audio selection and playback in the web UI
 - [x] NPU acceleration
 - [x] USB DWC3 device controller initialization
 - [x] [Host detects the keyboard, mouse and absolute pointer](https://github.com/dormancygrace/NanoKVM-OS/pull/1441)

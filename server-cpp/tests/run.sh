@@ -49,11 +49,11 @@ fi
 
 # The server units the tests reach, as one archive.
 units="ai/agent_acp ai/agent_store ai/files ai/json ai/keys ai/mcp ai/tools api/multipart auth/brute_force auth/jwt auth/password auth/session auth/store auth/totp bmc/config bmc/ipmi
-	bmc/redfish common/fs common/log common/loop common/oserr common/path common/process common/text config/config config/yaml http/multipart http/router input/control input/hid input/keyboard_routes input/media_keys network/util osupdate/osupdate osupdate/offline
+	bmc/redfish common/fs common/log common/loop common/oserr common/path common/process common/text config/config config/yaml http/multipart http/router input/control input/hid input/keyboard_routes input/media_keys network/util network/wifi osupdate/osupdate osupdate/offline
 	storage/download storage/go storage/userdisk system/serial_exchange system/ssh_keys system/tls_x509"
 # The host runs osupdate_test.cpp against the SG2002 repository fixtures.
 flags=(-std=c++23 -DNKOS_TEST_RISCV64 -O1 -pthread -ffunction-sections -fdata-sections -I"$src" -I"$b/glaze/include" -I"$b/inc"
-	-I"$b/lws/include" -I"$tests")
+	-I"$b/lws/include" -I"$tests" -I"$tests/../../soc/sg2002/support/additional/kvm/include")
 export b src
 printf '%s\n' $units | xargs -P "$(nproc)" -I{} sh -c 'o="$b/obj/$(echo {} | tr / _).o"; g++ "$@" -c "$src/{}.cpp" -o "$o"' _ "${flags[@]}"
 rm -f "$b/libserver.a" && ar rcs "$b/libserver.a" "$b"/obj/*.o

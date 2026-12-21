@@ -1650,6 +1650,14 @@
         "description": "Applied immediately. Standard and power-saving settings are saved; overclocking lasts until the next device reboot. Check SoC temperature in Dashboard.",
         "failed": "Could not update CPU frequency"
       },
+      "lcd": {
+        "description": "Turn off LCD after",
+        "touch": "Touchscreen",
+        "touchHelp": "Touch the screen to wake it.",
+        "knob": "Rotary knob",
+        "knobHelp": "Turn or press the knob to wake the screen.",
+        "failed": "Could not update LCD settings"
+      },
       "oled": {
         "0": "Never",
         "15": "15 sec",

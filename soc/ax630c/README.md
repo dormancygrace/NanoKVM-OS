@@ -115,11 +115,9 @@ On top of them:
   the GPIO properties from older DTBs. Install the new DTB with its
   matching kernel and modules.
 - `0048` describes I2C1–7, UART2–5, PWM1 and PWM2 channel zero,
-  WDT2, the peripheral DMA controller and the RTC. All 16 nodes stay
-  disabled. I checked their register ranges and interrupt numbers
-  against the vendor DT. I2C7 has the Desk touch pin group. Leave it
-  disabled until the panel and its power and interrupt wiring can be
-  tested. The UART DMA requests belong to the peripheral controller.
+  WDT2, the peripheral DMA controller and the RTC. The SoC description leaves
+  these nodes disabled. Patch 0056 enables I2C7 for Desk touch input.
+  The UART DMA requests belong to the peripheral controller.
   HDMI audio and panel SPI still use programmed I/O.
 - `0049` schedules LT6911 detection on `system_percpu_wq`. This keeps
   the per-CPU scheduling policy of the deprecated `system_wq`.
@@ -641,12 +639,18 @@ the screen. The Pro build has none of the board service's I2C, factory reset
 or Wi-Fi setup code. `nkos-display` loads the
 panel driver after the boot is confirmed and runs the service.
 
-On the Desk, the kernel exposes turns as `REL_X` from `rotary-encoder`
-and presses as `KEY_ENTER` from `gpio_keys`. The board service uses them
-only for wake-up. The vendor device tree describes a separate Hynitron
-touch controller at I²C 7 address 0x15, with GPIO 79 for interrupts and
-GPIO 78 for reset. This image leaves the touch controller disabled.
-It has no touch navigation or touch firmware updater.
+Under **Settings → System**, the Pro shows LCD power, sleep time and
+two independent wake controls. The layout editor is hidden on Pro.
+The rotary knob is on by default. Turning it or pressing its button
+wakes the LCD. The touchscreen is off by default. When enabled, the
+first contact wakes the display. Neither input controls the attached
+computer or overrides an explicitly switched-off display.
+
+The board service reads the knob as `REL_X` and `KEY_ENTER`. For the
+Desk Hynitron CST8xxT at I²C7 address 0x15, the driver uses GPIO 79 for
+interrupts and GPIO 78 for reset. Opening the input device activates
+the interrupt and closing it holds the controller in reset. There is
+no touch navigation or controller firmware update.
 
 The developer archive (`dev-archive`) and the headless-Linux console helper
 (its script and the read-only disk `S03usbdev` attaches with USB serial and

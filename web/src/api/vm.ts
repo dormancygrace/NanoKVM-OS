@@ -247,9 +247,14 @@ export function setManualRegions(
   });
 }
 
-// get OLED configuration
+export type LCDInputs = { touch: boolean; knob: boolean };
+
+export function setLCDInput(input: keyof LCDInputs, enabled: boolean) {
+  return http.post('/api/vm/lcd/input', { input, enabled });
+}
+
 export function getOLED() {
-  return http.get<{ exist: boolean; sleep: number }>('/api/vm/oled');
+  return http.get<{ exist: boolean; sleep: number; lcd?: LCDInputs }>('/api/vm/oled');
 }
 
 // set OLED configuration

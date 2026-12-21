@@ -140,9 +140,7 @@ void* thread_key_handle(void *)
     return nullptr;
 }
 #else
-// The NanoKVM Pro's knob: a press of its button or a turn wakes the screen
-// and restarts its sleep time. Nothing here reaches the factory reset or the
-// Wi-Fi setup.
+// Local LCD inputs only wake the display. The host receives no events.
 static int open_input(const char *name)
 {
 	const size_t length = strlen(name);
@@ -164,23 +162,41 @@ static int open_input(const char *name)
 
 void* thread_key_handle(void *)
 {
-	enum { BUTTON, KNOB };
-	struct pollfd inputs[2] = {{open_input("gpio_keys"), POLLIN, 0}, {open_input("rotary-encoder"), POLLIN, 0}};
-	printf("[kvms]knob: button %s, turns %s\r\n", inputs[BUTTON].fd >= 0 ? "on" : "absent",
-		inputs[KNOB].fd >= 0 ? "on" : "absent");
-	while (kvm_sys_state.key_thread_running && (inputs[BUTTON].fd >= 0 || inputs[KNOB].fd >= 0)) {
-		if (poll(inputs, 2, 1000) <= 0) continue;
-		for (int i = 0; i < 2; ++i) {
+	enum { BUTTON, KNOB, TOUCH, COUNT };
+	const char *names[] = {"gpio_keys", "rotary-encoder", "Hynitron CST8xxT"};
+	struct pollfd inputs[COUNT];
+	for (auto &input : inputs) input = {-1, POLLIN, 0};
+	bool enabled[COUNT] = {};
+	while (kvm_sys_state.key_thread_running) {
+		const bool knob = access("/etc/kvm/lcd_knob_disabled", F_OK) != 0;
+		const bool wanted[] = {knob, knob, access("/etc/kvm/lcd_touch", F_OK) == 0};
+		for (int i = 0; i < COUNT; ++i) {
+			if (enabled[i] == wanted[i]) continue;
+			if (inputs[i].fd >= 0) close(inputs[i].fd);
+			inputs[i].fd = wanted[i] ? open_input(names[i]) : -1;
+			enabled[i] = wanted[i];
+		}
+		if (poll(inputs, COUNT, 1000) <= 0) continue;
+		for (int i = 0; i < COUNT; ++i) {
 			if (inputs[i].revents & (POLLERR | POLLHUP | POLLNVAL)) {
 				close(inputs[i].fd);
 				inputs[i].fd = -1;
 				continue;
 			}
 			if (!(inputs[i].revents & POLLIN)) continue;
-			struct input_event event;
-			if (read(inputs[i].fd, &event, sizeof(event)) != sizeof(event)) continue;
-			if ((i == KNOB && event.type == EV_REL) || (i == BUTTON && event.type == EV_KEY && event.value == 0))
-				oled_auto_sleep_time_update();
+			// A switch can change while poll waits for a sleeping panel.
+			if (i == TOUCH ? access("/etc/kvm/lcd_touch", F_OK) != 0
+			               : access("/etc/kvm/lcd_knob_disabled", F_OK) == 0)
+				continue;
+			struct input_event events[32];
+			const ssize_t bytes = read(inputs[i].fd, events, sizeof(events));
+			for (ssize_t n = 0; n < bytes / (ssize_t)sizeof(*events); ++n) {
+				const auto &e = events[n];
+				if ((i == KNOB && e.type == EV_REL && e.code == REL_X && e.value) ||
+				    (i == BUTTON && e.type == EV_KEY && e.code == KEY_ENTER && e.value == 0) ||
+				    (i == TOUCH && e.type == EV_KEY && e.code == BTN_TOUCH && e.value == 1))
+					oled_auto_sleep_time_update();
+			}
 		}
 	}
 	for (auto &input : inputs)

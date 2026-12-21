@@ -147,7 +147,7 @@
  			count++;
  			x0 = px < x0 ? px : x0;
  			x1 = px > x1 ? px : x1;
-@@ -172,11 +187,81 @@
+@@ -172,30 +187,123 @@
  		grow = bw * bh * UNCLIP_RATIO / (2 * (bw + bh));
  		b->x0 = (int)fmaxf(0, (x0 - grow) / scale);
  		b->y0 = (int)fmaxf(0, (y0 - grow) / scale);
@@ -233,7 +233,43 @@
  	}
  	return n;
  }
-@@ -193,9 +278,10 @@
+ 
+-static int by_position(const void *a, const void *b)
++static int centre_y(const struct box *b)
++{
++	return (b->y0 + b->y1 + 1) / 2;
++}
++
++static int by_y(const void *a, const void *b)
++{
++	return centre_y(a) - centre_y(b);
++}
++
++static int by_x(const void *a, const void *b)
+ {
+ 	const struct box *p = a, *q = b;
+-	int line = (p->y0 + p->y1) / 2 - (q->y0 + q->y1) / 2;
++	return p->x0 != q->x0 ? p->x0 - q->x0 : by_y(a, b);
++}
+ 
+-	if (abs(line) > (p->y1 - p->y0) / 2)
+-		return line;
+-	return p->x0 - q->x0;
++/* As on SG2002, group rows after sorting vertically. Using a box's
++ * height to choose the comparison axis inside qsort breaks ordering. */
++static void reading_order(struct box *boxes, int n)
++{
++	qsort(boxes, n, sizeof(*boxes), by_y);
++	for (int row = 0, end; row < n; row = end) {
++		for (end = row + 1; end < n; end++) {
++			const struct box *a = &boxes[end - 1], *b = &boxes[end];
++			int ah = a->y1 - a->y0 + 1, bh = b->y1 - b->y0 + 1;
++			if (centre_y(b) - centre_y(a) > (ah < bh ? ah : bh) / 2)
++				break;
++		}
++		qsort(boxes + row, end - row, sizeof(*boxes), by_x);
++	}
+ }
  
  static int pixel_is_ink(const struct image *image, int x, int y, const int bg[3])
  {
@@ -246,7 +282,7 @@
  }
  
  /* The box's background: the mean of its corners, which unclip leaves empty. */
-@@ -208,7 +294,7 @@
+@@ -208,7 +316,7 @@
  		bg[c] = 0;
  		for (i = 0; i < 2; i++)
  			for (j = 0; j < 2; j++)
@@ -255,7 +291,7 @@
  		bg[c] /= 4;
  	}
  }
-@@ -238,6 +324,21 @@
+@@ -238,6 +346,21 @@
  {
  	int y0 = piece->y0, y1 = piece->y1, margin;
  
@@ -277,7 +313,7 @@
  	while (y0 < y1 && !row_has_ink(image, piece, bg, y0))
  		y0++;
  	while (y1 > y0 && !row_has_ink(image, piece, bg, y1))
-@@ -280,33 +381,69 @@
+@@ -280,33 +403,69 @@
   * Removes leading, trailing and repeated spaces, and those next to multibyte
   * characters: CJK text and its full-width punctuation go without them.
   */
@@ -353,7 +389,7 @@
  	prob = model_run(rec);
  	if (!prob)
  		return -EIO;
-@@ -315,16 +452,26 @@
+@@ -315,16 +474,26 @@
  		const float *p = prob + (size_t)t * classes;
  		int best = 0;
  
@@ -385,7 +421,7 @@
  			*confidence += p[best];
  			(*chars)++;
  		}
-@@ -337,7 +484,8 @@
+@@ -337,7 +506,8 @@
  		     struct ocr_line *line)
  {
  	int bw = box->x1 - box->x0 + 1, bh = box->y1 - box->y0 + 1;
@@ -395,7 +431,7 @@
  	int pieces = (int)ceilf(bw / widest), k, chars = 0, start = box->x0, bg[3], ret;
  
  	line->x0 = box->x0;
-@@ -357,7 +505,20 @@
+@@ -357,7 +527,20 @@
  			end = find_cut(image, box, bg, box->x0 + k * bw / pieces, bw / pieces / 4, &space);
  		piece.x0 = start;
  		piece.x1 = end < start ? start : end;
@@ -417,7 +453,7 @@
  		ret = recognize_piece(ocr, image, &piece, line->text, &confidence, &chars);
  		if (ret)
  			return ret;
-@@ -365,7 +526,7 @@
+@@ -365,7 +548,7 @@
  			strcat(line->text, " ");
  		start = piece.x1 + 1;
  	}
@@ -426,7 +462,7 @@
  	line->confidence = chars ? confidence / chars : 0;
  	return 0;
  }
-@@ -447,6 +608,9 @@
+@@ -447,6 +630,9 @@
  		return;
  	axnpu_free(ocr->det.npu);
  	axnpu_free(ocr->rec.npu);
@@ -436,7 +472,7 @@
  	free(ocr->keys);
  	free(ocr->keys_text);
  	free(ocr->stack);
-@@ -454,10 +618,58 @@
+@@ -454,10 +640,58 @@
  	free(ocr);
  }
  
@@ -497,9 +533,12 @@
  	int n, i, ret;
  
  	if (width < 1 || height < 1)
-@@ -467,7 +679,41 @@
+@@ -465,9 +699,43 @@
+ 	n = detect(ocr, &image);
+ 	if (n < 0)
  		return n;
- 	qsort(ocr->boxes, n, sizeof(ocr->boxes[0]), by_position);
+-	qsort(ocr->boxes, n, sizeof(ocr->boxes[0]), by_position);
++	reading_order(ocr->boxes, n);
  	for (i = 0; i < n && i < max; i++) {
 +		ocr->weakest = 1;
 +		ret = recognize(ocr, &image, &ocr->boxes[i], &lines[i]);

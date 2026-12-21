@@ -16,7 +16,8 @@ check /usr/lib/libaxnpu.so native/libaxnpu.so
 for helper in nanokvm-ocr nanokvm-screen; do
     check "/usr/lib/nanokvm-npu/bin/$helper" "native/$helper"
 done
-for model in ocr-det.axmodel ocr-rec.axmodel ocr-dict.txt cyr.axmodel cyr.txt sure.axmodel screen.axmodel; do
+for model in ocr-det.axmodel ocr-rec.axmodel ocr-dict.txt cyr.axmodel cyr.txt sure.axmodel screen.axmodel \
+    latin.map {latin,cyr}-{160,640}.axmodel; do
     check "/usr/lib/nanokvm-npu/models/$model" "ocr/models/$model"
 done
 read_file /lib/apk/db/installed | awk '

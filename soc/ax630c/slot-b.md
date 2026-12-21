@@ -8,7 +8,9 @@ The installer overwrites the five boot components in slot B and creates /nkos on
 
 Save any data you need on another machine, including any previous slot B images. Have a copy of the appropriate factory recovery image, a USB data cable and physical access to the board. Use stable power and wired Ethernet. Confirm that you can sign in to the factory system and that its root login is private. The new system inherits the factory root login and Ethernet address on this installation path. Its SSH host key changes. Verify it locally before trusting a new key.
 
-Download the Pro tar and checksum manifest from the same GitHub Release. The example uses v5.4.0. Substitute the actual filenames for your release. For a local build, use `sha256sum -c nanokvm-pro-slot-b.tar.sha256` and extract `nanokvm-pro-slot-b.tar` instead. Both archives extract to the same directory.
+For [v5.4.0-beta.2](https://github.com/dormancygrace/NanoKVM-OS/releases/tag/v5.4.0-beta.2), download **`5.4.0-pro-beta.2.tar`**. This release lists the checksum in its notes. Use the command block there instead of the first block below, then continue here after `--check` succeeds.
+
+For releases with a checksum manifest, download the Pro tar and manifest from the same GitHub Release. The example uses v5.4.0. Substitute the actual filenames for your release. For a local build, use `sha256sum -c nanokvm-pro-slot-b.tar.sha256` and extract `nanokvm-pro-slot-b.tar` instead. Both archives extract to the same directory.
 
 The archive checksum detects corruption. Authenticate the release separately before running any code as root. Put the archive and checksum in a private directory on the factory filesystem, outside /nkos. With at least 1.25 GiB free after extraction, run as root on the Pro.
 

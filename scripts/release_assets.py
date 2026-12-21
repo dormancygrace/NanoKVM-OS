@@ -62,9 +62,11 @@ def public_checksum_name(tag):
 
 
 def pro_installer_name(tag):
-    if not OS_TAG.fullmatch(tag) or not tag.startswith('v5.'):
+    match = OS_TAG.fullmatch(tag)
+    if not match or match[1] != '5':
         raise ValueError(f'Pro installer requires a 5.x release: {tag}')
-    return tag[1:].split('-', 1)[0] + '-pro-beta.tar'
+    number = f'.{match[5]}' if match[5] else ''
+    return f'{tag[1:].split("-", 1)[0]}-pro-beta{number}.tar'
 
 
 def digest(path):

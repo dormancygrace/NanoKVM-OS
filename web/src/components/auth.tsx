@@ -1,10 +1,10 @@
 import { ReactNode, useEffect, useState } from 'react';
 import { AuthContext } from '@/contexts/auth.ts';
-import { Spin } from 'antd';
 import { Navigate, useLocation } from 'react-router-dom';
 
 import { Account, getAccount, parseRole } from '@/api/auth.ts';
 import { AUTH_EXPIRED_EVENT, PASSWORD_CHANGE_REQUIRED_EVENT } from '@/lib/auth-events.ts';
+import { PageLoading } from '@/components/ui/page-loading.tsx';
 
 import { IdleSignout } from './idle-signout.tsx';
 
@@ -57,11 +57,7 @@ export const ProtectedRoute = ({ children }: { children: ReactNode }) => {
   }, []);
 
   if (isLoading) {
-    return (
-      <div className="flex h-screen w-screen items-center justify-center">
-        <Spin size="large" />
-      </div>
-    );
+    return <PageLoading className="h-screen" />;
   }
 
   if (!isAuthenticated || !account) {

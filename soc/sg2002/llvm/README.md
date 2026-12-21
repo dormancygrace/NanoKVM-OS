@@ -103,28 +103,22 @@ NANOKVM_KERNEL_PROFILE=debug bash soc/sg2002/llvm/build
 ## Kernel profile A
 
 The release builder uses the pinned Clang at `-O2`, ThinLTO with LLD at
-`--lto-O2` and the checked-in IR profile for Linux 7.3.9 r1. The Clang
+`--lto-O2` and the checked-in IR profile for Linux 7.4. The Clang
 configuration (`soc/sg2002/kernel/config`) also disables `COMPAT_BRK`. Function
 alignment is left to the compiler.
 
-A was collected with nanokvm-llvm `5cf5ebd2`. The earlier compiler pin
-`c787703b` added the packed XTheadVector changes of PRs 44–50 and the C and
-C++ intrinsics of PRs 52–63. The release compiles with `-fno-vectorize`, so
-the packed changes reach only loops that request vectorization themselves.
-The same sources built with `05f10eab` and `c787703b` give the same
-instruction sequences in all release payloads and the kernel, and neither
-build reports a profile warning; only addresses and the module hashes in
-ThinLTO's `.llvm.` names differ, because the build paths differ. Repeat
-this comparison before the next pin change.
+A was collected with nanokvm-llvm `e921399e`. The release compiles with
+`-fno-vectorize`, so the compiler's packed XTheadVector changes reach only
+loops that request vectorization themselves. Before the next pin change,
+check that the kernel build still reports no profile warning.
 
-The Linux 7.3.9 refresh of A used NanoKVM Cube with an active H.265
+The Linux 7.4 refresh of A used NanoKVM Cube with an active H.265
 viewer at 60 fps throughout. The target shares of the counter sum are
 46% video, 20% kernel microbenchmarks, 18% bidirectional Ethernet, 8%
-HTTPS and 8% LZ4 zram. Ethernet replaces the PCIe Wi-Fi segment of the
-previous training run. Training used the 7.3.9 sources before removal of
-the Realtek module and a ThinLTO kernel with build ID
-`2b6f92c45b19b849c4976f66ad328027b859bfff`. The profile covers only the
-built-in objects selected by `kernel-pgo.patch`.
+HTTPS and 8% LZ4 zram. Training used a ThinLTO kernel with build ID
+`aadfb11595ce59e9dc8dbc403268acdeb3dde47e`: 21,344 instrumented functions,
+3,781 of them reached. The profile covers only the built-in objects
+selected by `kernel-pgo.patch`.
 
 Collect separate before/after deltas from the instrumented kernel with
 `-fprofile-generate -fprofile-update=atomic -mllvm -disable-vp` and

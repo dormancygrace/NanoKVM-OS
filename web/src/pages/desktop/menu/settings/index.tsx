@@ -9,7 +9,7 @@ import {
   type ReactNode
 } from 'react';
 import { useAuth } from '@/contexts/auth.ts';
-import { Alert, Button, Divider, Modal, Spin, type TooltipProps } from 'antd';
+import { Alert, Button, Divider, Modal, type TooltipProps } from 'antd';
 import clsx from 'clsx';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import {
@@ -75,6 +75,7 @@ import { LazyRetryButton } from '@/components/lazy-error';
 import { MenuTooltip } from '@/components/menu-tooltip.tsx';
 import { MobileMenuItemContext } from '@/components/mobile-menu-context.ts';
 import { menuIconButtonClass } from '@/components/ui/menu.tsx';
+import { PageLoading } from '@/components/ui/page-loading.tsx';
 import { ScrollArea } from '@/components/ui/scroll-area';
 
 import { HostSensorsPage } from './host-sensors/index.tsx';
@@ -266,12 +267,6 @@ const menuIcons: Record<string, ReactNode> = {
 
 const menuTitles = new Map<string, SettingsMenuEntry['title']>(
   builtinMenu.map((entry) => [entry.id, entry.title])
-);
-
-const PageLoading = () => (
-  <div className="flex justify-center pt-10">
-    <Spin size="small" />
-  </div>
 );
 
 // The settings page open in this browser tab, so that a reload opens it

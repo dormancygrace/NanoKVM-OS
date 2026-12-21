@@ -1885,7 +1885,7 @@ new file mode 100644
 index 000000000..c2331e65b
 --- /dev/null
 +++ b/drivers/media/platform/axera/open_vin_csi2.c
-@@ -0,0 +1,1194 @@
+@@ -0,0 +1,1195 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * open_vin_csi2 - V4L2 CSI-2 receiver subdev for the Axera AX630C MIPI CSI-2
@@ -2695,6 +2695,7 @@ index 000000000..c2331e65b
 +}
 +
 +static int openvin_csi2_set_fmt(struct v4l2_subdev *sd,
++				const struct v4l2_subdev_client_info *ci,
 +				struct v4l2_subdev_state *state,
 +				struct v4l2_subdev_format *fmt)
 +{

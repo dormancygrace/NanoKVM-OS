@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Button, message, Select, Spin } from 'antd';
+import { Alert, Button, message, Select } from 'antd';
 import { useSetAtom } from 'jotai';
 import { useTranslation } from 'react-i18next';
 
@@ -9,6 +9,7 @@ import { showRequestError } from '@/lib/show-request-error.ts';
 import { browserZone, matchesZone, zoneOptions, type ZoneOption } from '@/lib/time-zones.ts';
 import { pollWhileVisible } from '@/lib/visible-poll.ts';
 import { timePreferencesAtom } from '@/hooks/useDeviceTime.ts';
+import { PageLoading } from '@/components/ui/page-loading.tsx';
 import { Panel, SettingRow, SettingsSection, StatusBadge } from '@/components/ui/settings.tsx';
 
 type Status = { config: DateTimeConfig; zones: string[]; now: number; synchronized: boolean };
@@ -134,7 +135,8 @@ export function DateTimeSettings() {
     return { zones, ownZone: browserZone(supported) };
   }, [zonesKey, fixedLabel, zoneMinute]);
 
-  if (!status) return loadError ? <Alert type="error" showIcon message={loadError} /> : <Spin />;
+  if (!status)
+    return loadError ? <Alert type="error" showIcon message={loadError} /> : <PageLoading />;
 
   return (
     <div className="space-y-6">

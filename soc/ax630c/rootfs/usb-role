@@ -35,7 +35,11 @@ while [ "$n" -lt 50 ]; do
             udc_ready && exit 0
         else
             for bus in /sys/bus/platform/devices/xhci-hcd.*/usb*/busnum; do
-                [ -f "$bus" ] && exit 0
+                [ -f "$bus" ] || continue
+                # Pro uses devtmpfs without a userspace hotplug agent.
+                # Load camera and audio drivers before reporting Host ready.
+                modprobe uvcvideo && modprobe snd-usb-audio || exit 1
+                exit 0
             done
         fi
     fi

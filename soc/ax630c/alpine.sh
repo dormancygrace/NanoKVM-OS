@@ -5,7 +5,7 @@ boot_packages=(alpine-baselayout busybox-static dropbear musl-dev compiler-rt li
 server_packages=(musl-dev linux-headers compiler-rt libc++-dev libc++-static
     llvm-libunwind-dev llvm-libunwind-static openssl-dev zlib-dev curl-dev)
 image_packages=(alpine-base chrony tzdata openssh-server libssl3 libcrypto3 libcurl
-    iproute2 ethtool wpa_supplicant hostapd iw nftables avahi avahi-openrc
+    iproute2 ethtool kmod wpa_supplicant hostapd iw nftables avahi avahi-openrc
     dbus dbus-openrc dnsmasq openresolv e2fsprogs-extra)
 
 # Keep the repository branch, target image and OS metadata in sync.

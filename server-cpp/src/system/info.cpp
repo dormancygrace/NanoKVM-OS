@@ -1,10 +1,11 @@
-// GET /api/vm/info (addresses, mDNS name, application version, device key) and GET /api/vm/hardware (board revision,
+// GET /api/vm/info (addresses, mDNS name, application version, device key, model) and GET /api/vm/hardware (board revision,
 // ATX switch), as the Go server's service/vm/info.go.
 
 #include "system/info.hpp"
 
 #include "api/response.hpp"
 #include "auth/session.hpp"
+#include "common/arch.hpp"
 #include "system/atx.hpp"
 #include "system/hardware.hpp"
 
@@ -17,6 +18,7 @@
 #include <netinet/in.h>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <sys/stat.h>
 #include <vector>
 
@@ -29,7 +31,7 @@ struct Ip {
 };
 struct InfoJson {
 	std::optional<std::vector<Ip>> ips;  // null without an address, as Go's nil slice
-	std::string mdns, application, deviceKey;
+	std::string mdns, application, deviceKey, model;
 };
 struct HardwareJson {
 	std::string version;
@@ -43,6 +45,24 @@ std::string read_line(const char *path, const char *fallback = "")
 	std::string v((std::istreambuf_iterator<char>(in)), {});
 	std::erase(v, '\n');
 	return v;
+}
+
+std::string device_model()
+{
+	if constexpr (std::string_view(alpine_arch) == "aarch64") {
+		// Sipeed version_fix recognizes (Desk- and (ATX- in the receiver version.
+		const auto version = read_line("/proc/lt6911_info/version");
+		if (version.contains("(Desk-")) return "NanoKVM Pro Desk";
+		if (version.contains("(ATX-")) return "NanoKVM Pro PCIe";
+		return {};
+	}
+
+	const auto &board = hardware().board;
+	if (board == "alpha" || board == "beta") return "NanoKVM Cube";
+	if (board == "pcie") return "NanoKVM PCIe";
+	// The base profile also covers boards whose OLED did not respond.
+	if (board == "lite") return "NanoKVM Lite";
+	return {};
 }
 
 // The first address of every running wired or wireless interface, in interface order; only IPv4 ones are listed
@@ -86,11 +106,14 @@ std::string mdns()
 
 void add_info_routes(http::Router &router)
 {
-	router.add("GET", "/api/vm/info", auth::guarded([](http::Request &, http::Response &res) {
-		InfoJson info{addresses(), mdns(), read_line("/kvmapp/version", "1.0.0"), read_line("/device_key")};
-		std::string out;
-		(void)glz::write<glz::opts{.skip_null_members = false}>(info, out);
-		api::send(res, 0, "success", out);
+	router.add("GET", "/api/vm/info", auth::guarded([](http::Request &req, http::Response &res) {
+		http::defer(req, res, [](http::Response &out) {
+			InfoJson info{addresses(), mdns(), read_line("/kvmapp/version", "1.0.0"), read_line("/device_key"),
+			              device_model()};
+			std::string json;
+			(void)glz::write<glz::opts{.skip_null_members = false}>(info, json);
+			api::send(out, 0, "success", json);
+		});
 	}, auth::viewer_guard()));
 	router.add("GET", "/api/vm/hardware", auth::guarded([](http::Request &, http::Response &res) {
 		std::string version = hardware().version.empty() ? "Unknown" : hardware().version;

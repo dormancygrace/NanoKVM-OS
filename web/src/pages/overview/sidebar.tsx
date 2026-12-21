@@ -22,6 +22,7 @@ import { Link } from 'react-router-dom';
 
 import { filesAvailable } from '@/api/files.ts';
 import { getVirtualDevice, usbCompositionChangedEvent } from '@/api/virtual-device.ts';
+import { getInfo } from '@/api/vm.ts';
 import { brandingAtom, brandingFavicon } from '@/jotai/branding';
 import { webTitleAtom } from '@/jotai/settings.ts';
 import type { Scenarios } from '@/hooks/useScenarios.ts';
@@ -78,6 +79,18 @@ export const Sidebar = ({
   const { t } = useTranslation();
   const branding = useAtomValue(brandingAtom);
   const webTitle = useAtomValue(webTitleAtom);
+  const [deviceModel, setDeviceModel] = useState<string>();
+  useEffect(() => {
+    let active = true;
+    getInfo()
+      .then((rsp) => {
+        if (active && rsp.code === 0) setDeviceModel(rsp.data.model);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
   const locked = frame.locked;
   const way = wayOf(locked);
   // The files of /data: shown only where the device has it.
@@ -198,9 +211,16 @@ export const Sidebar = ({
             className={clsx('flex min-w-0 flex-1 items-center gap-3 no-underline', way.className)}
           >
             <img src={brandingFavicon(branding)} alt="" className="size-8 shrink-0" />
-            <span className="text-fg-strong truncate text-lg font-semibold">
-              {webTitle || 'NanoKVM OS'}
-            </span>
+            <div className="min-w-0">
+              <div className="text-fg-strong truncate text-lg font-semibold">
+                {webTitle || 'NanoKVM OS'}
+              </div>
+              {deviceModel && (
+                <div className="text-fg-muted truncate text-xs" title={deviceModel}>
+                  {deviceModel}
+                </div>
+              )}
+            </div>
           </Link>
           {collapse}
         </div>

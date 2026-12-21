@@ -49,10 +49,12 @@ std::string read_line(const char *path, const char *fallback = "")
 std::string device_model()
 {
 	if (video::booted_video_pool().ax630c) {
-		// Stock Desk units carry the revision in the HDMI receiver's version string.
+		// Sipeed version_fix recognizes (Desk- and (ATX- in the receiver version.
 		const auto version = read_line("/proc/lt6911_info/version");
 		if (version.contains("(Desk-B)")) return "NanoKVM Pro Desk-B";
 		if (version.contains("(Desk-H)")) return "NanoKVM Pro Desk-H";
+		if (version.contains("(Desk-")) return "NanoKVM Pro Desk";
+		if (version.contains("(ATX-")) return "NanoKVM Pro ATX";
 		return "NanoKVM Pro";
 	}
 

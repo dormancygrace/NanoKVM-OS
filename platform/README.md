@@ -16,8 +16,8 @@ The platform archives in `sources.lock` are checked when downloaded. The LLVM bo
 
 | Output | Shipped in |
 |---|---|
-| `images/Image` (Linux `7.3.10-nanokvm-os-r0`) | every `boot.sd` |
-| `images/lib/modules/7.3.10-nanokvm-os-r0/` (84 modules under `kernel/` and 20 under `extra/`, `modules.*`) | `nanokvm-kmod` |
+| `images/Image` (Linux `7.4.0-nanokvm-os-r0`) | every `boot.sd` |
+| `images/lib/modules/7.4.0-nanokvm-os-r0/` (84 modules under `kernel/` and 20 under `extra/`, `modules.*`) | `nanokvm-kmod` |
 | `images/boot/*.sd`, `*.sha256`, `kernel.release` (one per board, `NAME.dtb`, each with the 144 MiB CMA video region) | `nanokvm-kernel`, `/usr/lib/nanokvm/boot` |
 | `images/dtb/*.dtb`, `images/initramfs.cpio.lz4` | inside the `boot.sd` images |
 | `images/u-boot.bin`, `images/fip.bin` | boot partition of the SD image |
@@ -111,7 +111,7 @@ and saves the result as `kernel/config-debug.expected`. The debug kernel is buil
 
 Release and debug kernels both use 16 KiB task and IRQ stacks. With
 the stack tracer enabled in a debug build, tracefs `stack_max_size` and
-`stack_trace` report the deepest observed task stack use. Linux 7.3.10
+`stack_trace` report the deepest observed task stack use. Linux 7.4
 skips separate interrupt stacks in `kernel/trace/trace_stack.c`. Measure
 IRQ stack use separately, including softirqs that run on it.
 
@@ -159,7 +159,7 @@ The root file system uses official Alpine packages (`BUILD_PROFILE="stock"`), wi
 | `sources.lock` | The upstream inputs every platform shares: archives by SHA-256, Git trees by commit and tree id. Those only the SG2002 uses are in [`soc/sg2002/sources.lock`](../soc/sg2002/sources.lock), in the same format |
 | `build.sh` | The source fetch and the image steps (`packages`, `rootfs`, `image`, `stock-installer`, `hashes`) in the LLVM builder's `boardbuild` output, and the shared step functions; the SG2002 component steps (modules, boot chain, media libraries, TPU, board service, board firmware) are in [`soc/sg2002/build-steps.sh`](../soc/sg2002/build-steps.sh), which `soc/sg2002/llvm/base` runs |
 | `packages.list` | The core package payloads: each file, its mode and where it comes from. The SG2002 files are in [`soc/sg2002/packages.list`](../soc/sg2002/packages.list); `build.sh` reads both and refuses a payload path listed twice |
-| `kernel/` | Patches for kernel.org Linux 7.3.10 that every platform can take: generic code, each applying to upstream Linux on its own. The build applies them first, then the SoC's patches and `config` from [`soc/sg2002/kernel/`](../soc/sg2002/kernel) |
+| `kernel/` | Patches for kernel.org Linux 7.4 that every platform can take: generic code, each applying to upstream Linux on its own. The build applies them first, then the SoC's patches and `config` from [`soc/sg2002/kernel/`](../soc/sg2002/kernel) |
 | `musl/` | Alpine's runtime patches for musl 1.2.6 and two fixes of our own; the C906 memory routines and the execution profile are in [`soc/sg2002/musl/`](../soc/sg2002/musl) |
 | `lolcat/` | Byte I/O and terminal-output fixes for lolcat 1.5, the rainbow SSH shell's filter (original 1.4 optimization: 15 times faster on the C906) |
 

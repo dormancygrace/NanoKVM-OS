@@ -36,9 +36,9 @@ def flags(kind='userspace'):
     if not PROFILE['fence_tso']:
         result.append('-mno-fence-tso')
     # The C906 performs misaligned loads and stores in hardware (the kernel's
-    # boot probe measures them 4.3x faster than byte access). Kbuild adds
-    # -mstrict-align for portable kernels; KCFLAGS come last and override it.
-    if kind == 'kernel' and not PROFILE.get('kernel_strict_align', True):
+    # boot probe measures them 4.3x faster than byte access). Clang also
+    # defines __riscv_misaligned_fast for assembly only with this flag.
+    if not PROFILE['strict_align']:
         result.append('-mno-strict-align')
     # Kernel functions start on a 64-byte I-cache line. On the C906 (32 KiB
     # 2-way I-cache) this cut L1I misses about 7% and CPU time 3-7% under a

@@ -3,7 +3,7 @@
 ![Status: in development](https://img.shields.io/badge/status-in%20development-orange)
 ![Architecture: ARM64](https://img.shields.io/badge/architecture-ARM64-blue)
 ![SoC: AX630C](https://img.shields.io/badge/SoC-AX630C-blue)
-![Linux 7.3.10](https://img.shields.io/badge/Linux-7.3.10-green)
+![Linux 7.4](https://img.shields.io/badge/Linux-7.4-green)
 
 > [!WARNING]
 > The Pro port is experimental. I tested the installer on one **Pro Desk with AX630C and LT6911UXC**. Use a test device with physical access and a recovery image. Never flash an SG2002 image on a Pro.
@@ -40,7 +40,7 @@ The checklist tracks individual milestones on this Pro Desk. A check covers only
 - [x] Stock bootloader compatibility
 - [x] Axera GZIPD image packing
 - [x] Axera image signing
-- [x] Linux 7.3.10 kernel
+- [x] Linux 7.4 kernel
 - [x] AX630C device tree
 - [x] Minimal initramfs
 - [x] First successful kernel boot

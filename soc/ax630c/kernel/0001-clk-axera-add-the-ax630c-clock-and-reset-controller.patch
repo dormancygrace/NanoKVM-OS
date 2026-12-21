@@ -8,24 +8,24 @@ where they are GPL-2.0; the Kconfig and Makefile hooks follow its kernel
 package.
 
 diff --git a/drivers/clk/Kconfig b/drivers/clk/Kconfig
-index f9592fd9e..15a3246f9 100644
+index 37a8e35..69fcac2 100644
 --- a/drivers/clk/Kconfig
 +++ b/drivers/clk/Kconfig
-@@ -508,6 +508,7 @@ config COMMON_CLK_RPMI
- source "drivers/clk/actions/Kconfig"
+@@ -513,6 +513,7 @@ source "drivers/clk/actions/Kconfig"
  source "drivers/clk/analogbits/Kconfig"
+ source "drivers/clk/anlogic/Kconfig"
  source "drivers/clk/aspeed/Kconfig"
 +source "drivers/clk/axera/Kconfig"
  source "drivers/clk/bcm/Kconfig"
  source "drivers/clk/cix/Kconfig"
- source "drivers/clk/eswin/Kconfig"
+ source "drivers/clk/davinci/Kconfig"
 diff --git a/drivers/clk/Makefile b/drivers/clk/Makefile
-index b18af485d..a2cc6055a 100644
+index 52d138d..951ac97 100644
 --- a/drivers/clk/Makefile
 +++ b/drivers/clk/Makefile
-@@ -126,6 +126,7 @@ obj-$(CONFIG_COMMON_CLK_XGENE)		+= clk-xgene.o
- obj-y					+= actions/
+@@ -128,6 +128,7 @@ obj-y					+= actions/
  obj-y					+= analogbits/
+ obj-y					+= anlogic/
  obj-y					+= aspeed/
 +obj-y					+= axera/
  obj-$(CONFIG_COMMON_CLK_AT91)		+= at91/
@@ -33,7 +33,7 @@ index b18af485d..a2cc6055a 100644
  obj-$(CONFIG_ARC_PLAT_AXS10X)		+= axs10x/
 diff --git a/drivers/clk/axera/Kconfig b/drivers/clk/axera/Kconfig
 new file mode 100644
-index 000000000..302573291
+index 0000000..3025732
 --- /dev/null
 +++ b/drivers/clk/axera/Kconfig
 @@ -0,0 +1,19 @@
@@ -58,7 +58,7 @@ index 000000000..302573291
 +	  that depend on them, which includes storage and serial.
 diff --git a/drivers/clk/axera/Makefile b/drivers/clk/axera/Makefile
 new file mode 100644
-index 000000000..b0d22bf2c
+index 0000000..b0d22bf
 --- /dev/null
 +++ b/drivers/clk/axera/Makefile
 @@ -0,0 +1,3 @@
@@ -67,7 +67,7 @@ index 000000000..b0d22bf2c
 +obj-$(CONFIG_COMMON_CLK_AX630C)	+= clk-ax630c.o clk-ax630c-tables.o reset-ax630c.o
 diff --git a/drivers/clk/axera/clk-ax630c-tables.c b/drivers/clk/axera/clk-ax630c-tables.c
 new file mode 100644
-index 000000000..3ee1973cf
+index 0000000..3ee1973
 --- /dev/null
 +++ b/drivers/clk/axera/clk-ax630c-tables.c
 @@ -0,0 +1,1126 @@
@@ -1199,7 +1199,7 @@ index 000000000..3ee1973cf
 +};
 diff --git a/drivers/clk/axera/clk-ax630c.c b/drivers/clk/axera/clk-ax630c.c
 new file mode 100644
-index 000000000..57fc8072f
+index 0000000..57fc807
 --- /dev/null
 +++ b/drivers/clk/axera/clk-ax630c.c
 @@ -0,0 +1,552 @@
@@ -1757,7 +1757,7 @@ index 000000000..57fc8072f
 +builtin_platform_driver(ax630c_clk_driver);
 diff --git a/drivers/clk/axera/clk-ax630c.h b/drivers/clk/axera/clk-ax630c.h
 new file mode 100644
-index 000000000..d56389ac7
+index 0000000..d56389a
 --- /dev/null
 +++ b/drivers/clk/axera/clk-ax630c.h
 @@ -0,0 +1,217 @@
@@ -1980,7 +1980,7 @@ index 000000000..d56389ac7
 +#endif /* _CLK_AX630C_H */
 diff --git a/drivers/clk/axera/reset-ax630c.c b/drivers/clk/axera/reset-ax630c.c
 new file mode 100644
-index 000000000..c2c5d2883
+index 0000000..c2c5d28
 --- /dev/null
 +++ b/drivers/clk/axera/reset-ax630c.c
 @@ -0,0 +1,147 @@
@@ -2133,7 +2133,7 @@ index 000000000..c2c5d2883
 +}
 diff --git a/include/dt-bindings/clock/ax630c-clock.h b/include/dt-bindings/clock/ax630c-clock.h
 new file mode 100644
-index 000000000..c68683e3f
+index 0000000..c68683e
 --- /dev/null
 +++ b/include/dt-bindings/clock/ax630c-clock.h
 @@ -0,0 +1,374 @@
@@ -2513,7 +2513,7 @@ index 000000000..c68683e3f
 +#endif /* _DT_BINDINGS_CLOCK_AX630C_H */
 diff --git a/include/dt-bindings/reset/ax630c-reset.h b/include/dt-bindings/reset/ax630c-reset.h
 new file mode 100644
-index 000000000..a444be531
+index 0000000..a444be5
 --- /dev/null
 +++ b/include/dt-bindings/reset/ax630c-reset.h
 @@ -0,0 +1,217 @@

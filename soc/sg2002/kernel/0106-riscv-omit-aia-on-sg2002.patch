@@ -6,12 +6,13 @@ controller is a PLIC. Keep the upstream selection for portable builds.
 
 ---
 diff --git a/arch/riscv/Kconfig b/arch/riscv/Kconfig
+index e11a74c..4a7dc99 100644
 --- a/arch/riscv/Kconfig
 +++ b/arch/riscv/Kconfig
-@@ -219,8 +219,8 @@
+@@ -216,8 +216,8 @@ config RISCV
  	select PCI_MSI if PCI
  	select RELOCATABLE if !MMU && !PHYS_RAM_BASE_FIXED
- 	select RISCV_ALTERNATIVE
+ 	select RISCV_ALTERNATIVE_EARLY if 64BIT
 -	select RISCV_APLIC
 -	select RISCV_IMSIC
 +	select RISCV_APLIC if !RISCV_PLIC_ONLY
@@ -19,10 +20,7 @@ diff --git a/arch/riscv/Kconfig b/arch/riscv/Kconfig
  	select RISCV_INTC
  	select RISCV_TIMER if RISCV_SBI
  	select SIFIVE_PLIC
-diff --git a/arch/riscv/Kconfig b/arch/riscv/Kconfig
---- a/arch/riscv/Kconfig
-+++ b/arch/riscv/Kconfig
-@@ -1102,6 +1102,12 @@
+@@ -1086,6 +1086,12 @@ menu "Kernel features"
  
  source "kernel/Kconfig.hz"
  

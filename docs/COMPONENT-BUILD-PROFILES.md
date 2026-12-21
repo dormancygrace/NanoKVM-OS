@@ -31,6 +31,9 @@ override a component's level or LTO in the LLVM build. Kernel PI/EFI/LZ4 and ext
 the requested optimizer rather than appending -O2. CVI SYS/GDC and json-c
 likewise inherit the userspace optimizer.
 
+Every profile, musl and the LLVM runtimes use `-mno-strict-align`: the C906 performs misaligned scalar loads and
+stores in hardware. OpenSBI and the first-stage bootloader keep their own `-mstrict-align`.
+
 The C906 vector-context patch saves the outgoing vector state before restoring
 the incoming FCSR. This preserves the hardware-observed VXRM/VXSAT aliasing
 across task switches; handwritten RVV still requires correct kernel context

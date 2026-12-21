@@ -13,9 +13,10 @@ generic block takes 1.2 us, the first vector group of five blocks 3.8 to
   blocks now run the generic code: 5.0 us.
 
 diff --git a/lib/crypto/riscv/chacha.h b/lib/crypto/riscv/chacha.h
+index a1c22c6..a0a2cc5 100644
 --- a/lib/crypto/riscv/chacha.h
 +++ b/lib/crypto/riscv/chacha.h
-@@ -61,9 +61,11 @@
+@@ -61,9 +61,11 @@ static __ro_after_init DEFINE_STATIC_KEY_FALSE(use_xtheadvector);
  
  /*
   * Shorter messages stay generic: a group computes five blocks, and entering
@@ -29,16 +30,16 @@ diff --git a/lib/crypto/riscv/chacha.h b/lib/crypto/riscv/chacha.h
  
  asmlinkage void chacha_xtheadvector(struct chacha_state *state, const u8 *in,
  				    u8 *out, size_t ngroups, int nrounds);
-@@ -75,6 +77,8 @@
+@@ -75,6 +77,8 @@ static void chacha_crypt_xtheadvector(struct chacha_state *state, u8 *dst,
  	u8 buffer[CHACHA_XTHEADVECTOR_GROUP];
- 	unsigned int groups = bytes / CHACHA_XTHEADVECTOR_GROUP;
- 	unsigned int tail = bytes % CHACHA_XTHEADVECTOR_GROUP;
+ 	size_t groups = bytes / CHACHA_XTHEADVECTOR_GROUP;
+ 	size_t tail = bytes % CHACHA_XTHEADVECTOR_GROUP;
 +	/* One or two blocks more are cheaper generic than as a padded group. */
 +	bool generic_tail = tail && tail <= 2 * CHACHA_BLOCK_SIZE;
  
  	kernel_vector_begin();
  	if (groups) {
-@@ -82,7 +86,7 @@
+@@ -82,7 +86,7 @@ static void chacha_crypt_xtheadvector(struct chacha_state *state, u8 *dst,
  		src += groups * CHACHA_XTHEADVECTOR_GROUP;
  		dst += groups * CHACHA_XTHEADVECTOR_GROUP;
  	}
@@ -47,7 +48,7 @@ diff --git a/lib/crypto/riscv/chacha.h b/lib/crypto/riscv/chacha.h
  		/* One more group; the counter advances by the blocks used. */
  		u32 counter = state->x[12];
  
-@@ -94,6 +98,8 @@
+@@ -94,6 +98,8 @@ static void chacha_crypt_xtheadvector(struct chacha_state *state, u8 *dst,
  		memzero_explicit(buffer, sizeof(buffer));
  	}
  	kernel_vector_end();

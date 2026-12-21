@@ -35,11 +35,15 @@ disabled, 400 all-ones keys and messages, and under forced preemption.
 Throughput at offset 5 (MB/s, Cryptogams -> this): 480 B 160 -> 161,
 640 B 166 -> 183, 1420 B 166 -> 218, 4096 B 180 -> 272, 16 KiB 178 -> 283.
 
+Short runs and tails stay in the scalar code. Assemble it with misaligned
+loads allowed: the C906 does them in hardware, and runs below 480 bytes take
+1-5 % less time on aligned data and 7-9 % less on misaligned data.
+
 diff --git a/lib/crypto/Makefile b/lib/crypto/Makefile
 index 075e7db..0ecbaa6 100644
 --- a/lib/crypto/Makefile
 +++ b/lib/crypto/Makefile
-@@ -270,6 +270,7 @@ endif
+@@ -275,6 +275,7 @@
  
  ifeq ($(CONFIG_RISCV),y)
  libpoly1305-y += riscv/poly1305-core.o
@@ -47,6 +51,14 @@ index 075e7db..0ecbaa6 100644
  poly1305-perlasm-flavour-$(CONFIG_32BIT) := 32
  poly1305-perlasm-flavour-$(CONFIG_64BIT) := 64
  quiet_cmd_perlasm_poly1305 = PERLASM $@
+@@ -284,6 +285,7 @@
+ 	$(call if_changed,perlasm_poly1305)
+ targets += riscv/poly1305-core.S
+ AFLAGS_riscv/poly1305-core.o += -Dpoly1305_init=poly1305_block_init
++AFLAGS_riscv/poly1305-core.o += -mno-scalar-strict-align
+ endif
+ 
+ ifeq ($(CONFIG_X86),y)
 diff --git a/lib/crypto/riscv/poly1305-riscv64-xtheadvector.S b/lib/crypto/riscv/poly1305-riscv64-xtheadvector.S
 new file mode 100644
 index 0000000..461f099

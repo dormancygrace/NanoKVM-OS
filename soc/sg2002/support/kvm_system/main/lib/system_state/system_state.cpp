@@ -30,7 +30,7 @@ namespace {
 constexpr uint64_t NETWORK_PROBE_INTERVAL_MS = 10000U;
 constexpr const char *WIFI_AP_FLAG = "/run/nanokvm-wifiap";
 
-// S30eth records the active L3 interface after creating a VLAN. Use the same
+// ethernet records the active L3 interface after creating a VLAN. Use the same
 // interface for addresses, gateway checks and the temporary OLED notification.
 std::string ethernet_interface()
 {
@@ -451,7 +451,7 @@ void kvm_update_stream_type(void)
 
 	// type
 	fp = fopen("/kvmapp/kvm/type", "r");
-	// Absent until S95nanokvm writes the default: keep the last value.
+	// Absent until application writes the default: keep the last value.
 	if (fp == NULL) return;
 	file_size = fread(RW_Data, sizeof(char), sizeof(RW_Data), fp);
 	fclose(fp);
@@ -476,7 +476,7 @@ void kvm_update_stream_qlty(void)
 	bool mjpeg = kvm_sys_state.type == KVM_TYPE_MJPG;
 	fp = fopen(mjpeg ? "/kvmapp/kvm/qlty" : "/kvmapp/kvm/bitrate", "r");
 	if (fp == NULL) {
-		// qlty is absent until S95nanokvm writes the default: keep the last value.
+		// qlty is absent until application writes the default: keep the last value.
 		if (!mjpeg) kvm_sys_state.qlty = 4;
 		return;
 	}

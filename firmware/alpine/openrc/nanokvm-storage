@@ -197,7 +197,7 @@ start() {
             ewarn "APK indexes stay on the SD card"
     fi
 
-    # The media library reads /mnt/data/sensor_cfg.ini (S02config seeds it).
+    # The media library reads /mnt/data/sensor_cfg.ini (board-config seeds it).
     ln -sfn "$compatibility_data" /mnt/data
     eend $?
 }

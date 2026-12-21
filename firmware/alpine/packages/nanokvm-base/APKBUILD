@@ -5,7 +5,8 @@ pkgdesc="NanoKVM Alpine integration and OpenRC services"
 url="https://github.com/sipeed/NanoKVM"
 arch="riscv64"
 license="GPL-3.0-only AND GPL-2.0-only AND WTFPL"
-depends="nanokvm-keys dnsmasq iproute2 bash chrony-openrc avahi-openrc dbus-openrc busybox-openrc openssh-server openssh-server-common nftables>=1.1.6-r0 iproute2-tc util-linux openrc eudev kmod nanokvm-exfatprogs1 dosfstools f2fs-tools nanokvm-ipmi-server=1"
+# Keep the application and OpenRC helper paths in sync across upgrades.
+depends="nanokvm-app-helpers=1 nanokvm-keys dnsmasq iproute2 bash chrony-openrc avahi-openrc dbus-openrc busybox-openrc openssh-server openssh-server-common nftables>=1.1.6-r0 iproute2-tc util-linux openrc eudev kmod nanokvm-exfatprogs1 dosfstools f2fs-tools nanokvm-ipmi-server=1"
 # IPMI, once the nanokvm-ipmi add-on, is served by NanoKVM-Server. A world
 # entry nanokvm-ipmi stays satisfied by this package; the versioned name
 # cannot be installed twice, so a separate nanokvm-ipmi package is removed.
@@ -15,7 +16,7 @@ depends="nanokvm-keys dnsmasq iproute2 bash chrony-openrc avahi-openrc dbus-open
 # nanokvm-ipv6-extra: the DHCPv6 client scripts leave an additional IPv6
 # address the server sets alone, and share its lock.
 replaces="nanokvm-ipmi"
-provides="nanokvm-usb-flags-layout=1 nanokvm-standby=1 nanokvm-ipmi=$pkgver-r$pkgrel nanokvm-ipmi-handover=1 nanokvm-ipv6-extra=1"
+provides="nanokvm-base-helpers=1 nanokvm-usb-flags-layout=1 nanokvm-standby=1 nanokvm-ipmi=$pkgver-r$pkgrel nanokvm-ipmi-handover=1 nanokvm-ipv6-extra=1"
 source="$pkgname-$pkgver.tar.gz
 	nanokvm-banner.sh
 	nanokvm-rainbow.sh"

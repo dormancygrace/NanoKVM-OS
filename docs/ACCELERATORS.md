@@ -127,7 +127,7 @@ Linux clears both properties once it has read them.
 
 ## CryptoDMA
 
-The CryptoDMA engine runs AES (ECB, CBC, CTR; 128-, 192- and 256-bit keys), SHA-1 and SHA-256. Its driver, `nanokvm_hwcrypto`, loads at boot (`/etc/init.d/S94hwcrypto`) unless `/etc/kvm/disable_hardware_aes` exists; if it does not load, the application uses software AES. The engine also implements DES, 3DES, SM4 and Base64; the driver does not offer them.
+The CryptoDMA engine runs AES (ECB, CBC, CTR; 128-, 192- and 256-bit keys), SHA-1 and SHA-256. Its driver, `nanokvm_hwcrypto`, loads at boot (`/usr/libexec/nanokvm/hwcrypto`) unless `/etc/kvm/disable_hardware_aes` exists; if it does not load, the application uses software AES. The engine also implements DES, 3DES, SM4 and Base64; the driver does not offer them.
 
 There is no `/dev/crypto`; use the kernel crypto API or the hwcrypto ioctls.
 

@@ -156,7 +156,7 @@ std::chrono::milliseconds connect_wifi_op(const RequestData &data, http::Respons
 		fail(out, -2, "Wi-Fi busy");
 		return {};
 	}
-	// A network joined from the setup access point wins over the administrator's access point, which S30wifi would
+	// A network joined from the setup access point wins over the administrator's access point, which wifi would
 	// start instead.
 	if (auto err = remove(wifi_ap_file("enabled")); err && !err.not_exist())
 		log::warn("failed to turn the Wi-Fi access point off: {}", err.text);
@@ -726,7 +726,7 @@ void set_ethernet(const Call &call, http::Response &res)
 	auto decoded = decode_set_ethernet(call.data);
 	if (!decoded.value) return refuse(res, decoded.refusal);
 	defer_call(call, res, [r = *decoded.value, o = call](http::Response &out) {
-		// One Ethernet change at a time, until its interface restart is over: S30eth's stop and start share the DHCP
+		// One Ethernet change at a time, until its interface restart is over: ethernet's stop and start share the DHCP
 		// and VLAN state.
 		if (!reserve_ethernet_apply()) return fail(out, -3, ethernet_applying_text);
 		if (r.force) return set_ethernet_forced(out, r.config, r.vlan, r.link);

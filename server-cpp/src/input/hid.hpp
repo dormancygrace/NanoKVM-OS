@@ -98,7 +98,7 @@ std::string release_wait(Functions which, std::chrono::milliseconds timeout);
 // Rereads the disabled functions (usb.disable_*, disable_hid) and reopens the devices.
 void open();
 
-// Restarts the USB PHY (S03usbdev restart_phy) with the devices closed, then reopens them (retrying for 2 s);
+// Restarts the USB PHY (usb-gadget restart_phy) with the devices closed, then reopens them (retrying for 2 s);
 // done runs on the loop thread with an error message, empty on success.
 void reset_usb_phy(std::function<void(std::string error)> done);
 
@@ -119,7 +119,7 @@ std::string led_status_json(const LedStatus &status);
 void on_led_status(std::function<void(const LedStatus &)> subscriber);
 bool keyboard_usb_enabled();
 
-// Report IDs of the absolute mouse function in the normal profile (kvmapp/system/init.d/S03usbdev).
+// Report IDs of the absolute mouse function in the normal profile (kvmapp/system/init.d/usb-gadget).
 inline constexpr std::uint8_t pointer_report_id = 1, consumer_report_id = 2, system_report_id = 3;
 // System Control bits of the system key report: Power Down, Sleep, Wake Up.
 inline constexpr std::uint8_t system_power = 1, system_sleep = 2, system_wake = 4;

@@ -1,4 +1,4 @@
-// nkos-usb-internet, as the Go server's cmd/nkos-usb-internet: called only by the serialized S30usbnet lifecycle
+// nkos-usb-internet, as the Go server's cmd/nkos-usb-internet: called only by the serialized usb-network lifecycle
 // (apply PREFIX, stop, watch-needed), and run by the OpenRC service nanokvm-usb-internet as the watcher (watch),
 // which reapplies that lifecycle without rebinding USB: every 5 s, and promptly on link, address, route, rule and
 // firewall changes (ip monitor, nft monitor; the helper's own table's events ignored).
@@ -150,7 +150,7 @@ int watch()
 	auto next = std::chrono::steady_clock::now() + std::chrono::seconds(5);
 	for (;;) {
 		// A reconciliation run by the watcher must never synchronously stop the watcher.
-		pid_t pid = spawn({"sh", "/etc/init.d/S30usbnet", "start"}, -1, true);
+		pid_t pid = spawn({"sh", "/usr/libexec/nanokvm/usb-network", "start"}, -1, true);
 		if (pid > 0) {
 			{
 				std::lock_guard lock(mutex);

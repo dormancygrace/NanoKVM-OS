@@ -1,5 +1,5 @@
 #!/bin/sh
-# Start the two IPP interfaces before S03usbdev binds the composite gadget.
+# Start the two IPP interfaces before usb-gadget binds the composite gadget.
 set -eu
 run=/run/nanokvm-ipp
 functions=/sys/kernel/config/usb_gadget/g0/functions

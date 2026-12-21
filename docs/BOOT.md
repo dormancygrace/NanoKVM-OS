@@ -45,6 +45,14 @@ that sets the flag must run activation again after confirming the update and
 re-enabling checkpoints. The flag then has no effect, and successful activation
 clears the deferred record. `nkos-safe-update` does not set the flag yet.
 
+## Services and helpers
+
+On SG2002 and Pro, OpenRC starts services in dependency order. Use
+`rc-service` for service operations. The server and the services share
+commands in `/usr/libexec/nanokvm`. Their filenames do not set boot order.
+On SG2002 the base and application packages require matching helper
+interfaces so that an upgrade cannot leave the server calling removed paths.
+
 ## Start without video
 
 The application (`nanokvm-app`), USB HID (`nanokvm-usb`) and the runtime
@@ -58,7 +66,7 @@ still starts, without video if need be, so settings, updates, ATX power and
 the keyboard and mouse stay reachable. The receiver model is probed once
 per chip and kept (`/etc/kvm/hdmi_version`, with the chip UID in
 `/etc/kvm/hdmi_uid`); a boot does not touch I2C4 for it again, and
-`S15kvmhwd re-detect` probes it anew. The hardware watchdog needs only
+`/usr/libexec/nanokvm/hardware re-detect` probes it anew. The hardware watchdog needs only
 the storage setup: its daemon feeds it on its own timer, so a failed
 application does not turn into a reboot loop.
 

@@ -14,14 +14,14 @@ start() {
         eend 1 "Could not move the USB flags from /boot"
         return 1
     }
-    /usr/libexec/nanokvm/legacy/S03usbdev start || return 1
-    /usr/libexec/nanokvm/legacy/S30usbnet start
+    /usr/libexec/nanokvm/usb-gadget start || return 1
+    /usr/libexec/nanokvm/usb-network start
     eend $?
 }
 
 stop() {
     ebegin "Stopping NanoKVM USB gadget"
-    /usr/libexec/nanokvm/legacy/S30usbnet stop || return 1
-    /usr/libexec/nanokvm/legacy/S03usbdev stop
+    /usr/libexec/nanokvm/usb-network stop || return 1
+    /usr/libexec/nanokvm/usb-gadget stop
     eend $?
 }

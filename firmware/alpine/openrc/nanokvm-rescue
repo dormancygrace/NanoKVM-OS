@@ -7,7 +7,7 @@ description="SSH for repair when the NanoKVM server does not start"
 # starts anyway, also with the default root password: an image can fail on
 # some board before anyone logged in to change it. It is logged, marked in
 # $NANOKVM_RUN/ssh-rescue (the SSH settings show it) and lasts until a
-# restart. Turning SSH on or off (S50sshd) during this boot ends it.
+# restart. Turning SSH on or off (ssh-policy) during this boot ends it.
 : "${NANOKVM_RESCUE_WAIT:=180}"
 : "${NANOKVM_SERVER_CONFIG:=/etc/kvm/server.yaml}"
 : "${NANOKVM_PROC_ROOT:=/proc}"
@@ -78,7 +78,7 @@ rescue() {
         sleep 1
         n=$((n + 1))
     done
-    # Under the lock of S50sshd: an explicit choice made meanwhile wins.
+    # Under the lock of ssh-policy: an explicit choice made meanwhile wins.
     mkdir -p "$NANOKVM_RUN"
     exec 9> "$NANOKVM_RUN/ssh-rescue.lock"
     flock -x 9

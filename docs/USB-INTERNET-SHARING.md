@@ -11,7 +11,7 @@ through usb0 is explicitly dropped.
 ## Enable
 
 1. The Alpine base package must provide `/usr/sbin/nkos-usb-internet`, its
-   S30usbnet hooks and the OpenRC watcher, matching the application package.
+   usb-network hooks and the OpenRC watcher, matching the application package.
 2. In Settings → USB, enable USB network (NCM) and apply the composition.
 3. Turn on Internet over USB. This does not rebind the USB gadget.
 4. Let the managed computer obtain an address through DHCP. If its old lease
@@ -34,9 +34,9 @@ options until renewing.
 
 - `/etc/kvm/usb/usb.internet` persists the independent preference. Only the admin
   API can change it. Missing NCM/uplink is a saved waiting state, not an error.
-- S03usbdev owns the gadget. Its S30usbnet start/stop hooks call the Alpine
+- usb-gadget owns the gadget. Its usb-network start/stop hooks call the Alpine
   helper under the USB lock. The script lives in
-  `firmware/alpine/compat/S30usbnet`.
+  `firmware/alpine/compat/usb-network`.
 - The helper owns one usb0 IPv4 address and one isolated dnsmasq process.
   While [network boot](NETBOOT.md) is on, `netboot.port` in the runtime
   directory makes dnsmasq hand iPXE clients (DHCP option 175 only) the boot

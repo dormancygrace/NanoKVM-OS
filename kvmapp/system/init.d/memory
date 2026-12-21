@@ -149,5 +149,5 @@ case "${1:-}" in
         apply_reclaim
         save_settings
         ;;
-    *) fail 'Usage: S38memory start|stop|configure zram|sd 0|1 SIZE_MIB' ;;
+    *) fail 'Usage: memory start|stop|configure zram|sd 0|1 SIZE_MIB' ;;
 esac

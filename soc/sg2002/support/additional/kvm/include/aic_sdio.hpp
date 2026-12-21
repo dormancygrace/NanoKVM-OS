@@ -8,7 +8,7 @@
 
 namespace nanokvm {
 
-// With Wi-Fi off there is no wlan0. Match the same SDIO functions as S25wifimod
+// With Wi-Fi off there is no wlan0. Match the same SDIO functions as wifi-driver
 // so Settings and the OLED only offer a radio the system can bring up.
 inline std::string aic_sdio_alias(const std::string &devices)
 {

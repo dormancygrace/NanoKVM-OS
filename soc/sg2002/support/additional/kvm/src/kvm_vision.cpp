@@ -815,10 +815,10 @@ static void poll_hdmi_source(uint64_t now, bool supported)
 void get_hdmi_version()
 {
 	char RW_Data[3];
-    system("/kvmapp/system/init.d/S15kvmhwd get_hdmi_version");
+    system("/usr/libexec/nanokvm/hardware get_hdmi_version");
 	if(nanokvm::read_small_file("/etc/kvm/hdmi_version", RW_Data, sizeof(RW_Data)) > 0){
         if(RW_Data[0] == 'u'){
-            // 6911uxc; S15kvmhwd publishes "ux"
+            // 6911uxc; hardware publishes "ux"
             kvmv_cfg.hdmi_version = 1;
             debug("[hdmi]HDMI-UX exist!\n");
         } else if(RW_Data[0] == 'd'){

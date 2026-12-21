@@ -17,10 +17,10 @@
 # additional addresses are in a file of their own, which earlier releases do
 # not read: lines such as "eth0=fd00::10/64".
 #
-#   S02ipv6 [start]            apply the saved configuration
-#   S02ipv6 apply eth0=1 ...   apply the given setting (missing ones are off)
-#   S02ipv6 interface NAME     apply the saved configuration to one interface
-#   S02ipv6 down NAME          stop its client before an interface goes down
+#   ipv6 [start]            apply the saved configuration
+#   ipv6 apply eth0=1 ...   apply the given setting (missing ones are off)
+#   ipv6 interface NAME     apply the saved configuration to one interface
+#   ipv6 down NAME          stop its client before an interface goes down
 #
 # The server names in NANOKVM_IPV6_STRICT the interface a change is for: a
 # step on its additional address that fails (an address that cannot be taken
@@ -28,13 +28,13 @@
 # applies the previous configuration again. When the change gives that
 # address (NANOKVM_IPV6_GIVEN=1), so does an address that cannot be set
 # because the interface has its IP already or another host has it. Otherwise
-# (boot, udev, S30eth/S30wifi, an interface the change is not for, a change
+# (boot, udev, ethernet/wifi, an interface the change is not for, a change
 # of the mode only) the address is left out with a message, and the rest of
 # the configuration is still applied.
 #
 # One lock (NANOKVM_IPV6_RUN/ipv6.lock) covers a run from reading the saved
 # configuration to the end of applying it, so that a run started by udev,
-# S30eth or S30wifi never applies a configuration the server has replaced
+# ethernet or wifi never applies a configuration the server has replaced
 # meanwhile. The server holds it itself over a change (apply, save and
 # recovery) and says so in NANOKVM_IPV6_LOCKED.
 set -eu
@@ -187,7 +187,7 @@ static_off() {
 
 static_on() {
     # A down link has no connected route for its gateway. Keep the saved
-    # policy pending; S30eth/S30wifi reconcile it after bringing the link up.
+    # policy pending; ethernet/wifi reconcile it after bringing the link up.
     "$NANOKVM_IP" -o link show dev "$1" | grep -qE '<([^>]*,)?UP(,|>)' || return 0
     address=$(address_of "$1")
     gateway=$(gateway_of "$1")
@@ -242,7 +242,7 @@ ip6_full() {
 # one is. A record says which address was added here; an address of the
 # interface is taken for that one only while it is still there as it was
 # added, and only such an address is ever taken off. The record goes when the
-# interface goes down (S30eth and S30wifi apply the configuration to the
+# interface goes down (ethernet and wifi apply the configuration to the
 # interface again when they bring it up).
 #
 # The DHCPv6 client may lease the address that is the extra one. The event

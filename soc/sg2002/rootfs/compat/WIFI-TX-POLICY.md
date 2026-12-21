@@ -13,7 +13,7 @@ nanokvm-wifi-tx-policy driver-default
 
 `normal` writes `options aic8800_fdrv bustx_thread_prio=0` atomically. It takes
 effect on the next module load through `modprobe`, including the
-`S25wifimod` startup path. Other existing module/kernel-command-line options can
+`wifi-driver` startup path. Other existing module/kernel-command-line options can
 affect the final parameter list; inspect the actual `modprobe -D aic8800_fdrv`
 output. BusyBox `-D` displays dependencies and options without loading modules.
 

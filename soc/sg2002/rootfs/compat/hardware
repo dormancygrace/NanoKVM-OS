@@ -1,5 +1,5 @@
 #!/bin/sh
-# NanoKVM OS counterpart of the stock S15kvmhwd. Pinmux and board reset/enable
+# NanoKVM OS counterpart of the stock hardware. Pinmux and board reset/enable
 # ownership are in DT; do not export global GPIOs or reload i2c-gpio here.
 #
 # The board is the DT profile that first boot selected (soc/sg2002/boards). The
@@ -11,7 +11,7 @@ set -eu
 : "${NANOKVM_BOARD_REVISION:=/sys/firmware/devicetree/base/sipeed,board-revision}"
 : "${NANOKVM_CHIP_UID:=/sys/class/cvi-base/base_uid}"
 
-die() { echo "S15kvmhwd: $*" >&2; exit 1; }
+die() { echo "hardware: $*" >&2; exit 1; }
 
 board_profile() {
     declared_board=$(tr -d '\000' < "$NANOKVM_BOARD_REVISION") ||

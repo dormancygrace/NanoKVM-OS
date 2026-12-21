@@ -2,7 +2,7 @@
 
 // USB internet sharing and the usb0 input filter, as the Go server's usbinternet package: the policy of usb0 only,
 // never the gadget or the device's uplink. The server reads the status and the flags; the helper nkos-usb-internet
-// (called by S30usbnet) applies it: the USB address, DHCP/DNS (dnsmasq), forwarding and NAT to the uplink, the
+// (called by usb-network) applies it: the USB address, DHCP/DNS (dnsmasq), forwarding and NAT to the uplink, the
 // optional flow offload and the input filter that keeps the managed computer out of the NanoKVM's services.
 // Commands run with the caller's PATH, as Go's exec does.
 

@@ -357,7 +357,7 @@ Error list_user_disk(int root, const std::string &name, int offset, std::string 
 inline std::string netboot_dir = "/data/.nanokvm/netboot";
 inline std::string usbnet_run = "/run/nanokvm-usbnet";
 inline std::string usbnet_net = "/sys/class/net";
-inline std::string usb_internet_run = "/etc/init.d/S30usbnet";
+inline std::string usb_internet_run = "/usr/libexec/nanokvm/usb-network";
 inline std::string usb_internet_tool = "/usr/sbin/nkos-usb-internet";
 // usbinternet's flags directory: the new layout once both markers exist, /boot before.
 inline std::string usb_flags_layout_app = "/usr/share/nanokvm/usb-flags-layout";

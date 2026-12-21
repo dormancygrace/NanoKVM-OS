@@ -5,5 +5,5 @@ description="NanoKVM hardware watchdog"
 # feeds it on its own timer, so this is no reboot loop. Not on the application
 # either: restarting nanokvm-app must not stop the watchdog.
 depend() { need nanokvm-storage; use nanokvm-board nanokvm-modules; after nanokvm-board nanokvm-modules nanokvm-app; }
-start() { /usr/libexec/nanokvm/legacy/S13nanokvm-watchdog start; }
-stop() { /usr/libexec/nanokvm/legacy/S13nanokvm-watchdog stop; }
+start() { /usr/libexec/nanokvm/watchdog start; }
+stop() { /usr/libexec/nanokvm/watchdog stop; }

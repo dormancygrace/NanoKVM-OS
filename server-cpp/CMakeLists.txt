@@ -147,7 +147,7 @@ add_custom_command(
   COMMAND ${CMAKE_COMMAND} -DSRC=${NETWORK_SCRIPTS_DIR} -DOUT=${CMAKE_BINARY_DIR}/generated/network_scripts.inc
           -P ${CMAKE_SOURCE_DIR}/src/network/embed_scripts.cmake
   DEPENDS ${NETWORK_SCRIPTS_DIR}/99-nanokvm-dns ${NETWORK_SCRIPTS_DIR}/99-nanokvm-gateway
-          ${NETWORK_SCRIPTS_DIR}/98-nanokvm-wifi-source ${NETWORK_SCRIPTS_DIR}/S02ipv6
+          ${NETWORK_SCRIPTS_DIR}/98-nanokvm-wifi-source ${NETWORK_SCRIPTS_DIR}/ipv6
           ${CMAKE_SOURCE_DIR}/src/network/embed_scripts.cmake
   VERBATIM)
 
@@ -419,7 +419,7 @@ target_include_directories(nkos-apply-updates PRIVATE src ${GLAZE_ROOT}/include)
 target_compile_options(nkos-apply-updates PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
 target_link_options(nkos-apply-updates PRIVATE ${nk_runtime_flags})
 
-# nkos-usb-internet: USB internet sharing for S30usbnet and its watcher (no libkvm, no lws).
+# nkos-usb-internet: USB internet sharing for usb-network and its watcher (no libkvm, no lws).
 add_executable(nkos-usb-internet tools/nkos-usb-internet.cpp src/usb/usbinternet.cpp
   src/usb/gotext.cpp src/config/yaml.cpp src/common/fs.cpp src/common/oserr.cpp src/common/process.cpp src/common/text.cpp)
 target_include_directories(nkos-usb-internet PRIVATE src ${CMAKE_BINARY_DIR}/third_party ${GLAZE_ROOT}/include)

@@ -1,5 +1,5 @@
 // Ethernet IPv4, VLAN and link mode, as the Go server's service/network ethernet.go and ethernet_vlan.go:
-// /boot/eth.nodhcp ("address/prefix gateway", S30eth's format), /boot/eth.disabled, /boot/eth.vlan and /boot/eth.link.
+// /boot/eth.nodhcp ("address/prefix gateway", ethernet's format), /boot/eth.disabled, /boot/eth.vlan and /boot/eth.link.
 
 #include "network/internal.hpp"
 
@@ -133,7 +133,7 @@ Error validate_static_ethernet(const std::string &address_in, const std::string 
 	if (ip == prefix.masked().addr || ip == ipv4_broadcast(prefix)) return make_error("invalid static IP address");
 	out.prefix = prefix;
 	out.gateway = Addr{};
-	// No gateway: a link without a router; S30eth adds no default route.
+	// No gateway: a link without a router; ethernet adds no default route.
 	if (trim_space(gateway_in).empty()) return {};
 	auto gw = parse_addr(trim_space(gateway_in));
 	if (!gw || !gw->is4() || !gw->valid() || gw->unspecified() || gw->loopback() || gw->multicast()) return make_error("invalid gateway");
@@ -209,7 +209,7 @@ bool valid_ethernet_link_mode(const std::string &mode)
 	return mode == "auto" || mode == "100full" || mode == "100half" || mode == "10full" || mode == "10half";
 }
 
-// What S30eth applies: a file it does not take means autonegotiation, as no file does.
+// What ethernet applies: a file it does not take means autonegotiation, as no file does.
 std::string read_ethernet_link_mode()
 {
 	auto data = read_file(paths.ethernet_link);
@@ -333,7 +333,7 @@ Error write_ethernet_config(const EthernetConfig &config)
 	if (config.mode == "static") {
 		StaticEthernet s;
 		if (auto err = validate_static_ethernet(config.address, config.subnet_mask, config.gateway, s)) return err;
-		// A missing second field means network+1 to S30eth (the Sipeed format), so "none" records that there is no
+		// A missing second field means network+1 to ethernet (the Sipeed format), so "none" records that there is no
 		// gateway.
 		std::string contents = s.prefix.str() + " " + (s.gateway.valid() ? s.gateway.str() : "none") + "\n";
 		std::string tmp = paths.ethernet_config + ".tmp";

@@ -1,4 +1,13 @@
 #!/bin/sh
+# The server selects HID-only by replacing the active gadget program.
+# Remember the selection before apk replaces or removes that file.
+active=/usr/libexec/nanokvm/usb-gadget
+[ -f "$active" ] || active=/usr/libexec/nanokvm/legacy/S03usbdev
+rm -f /run/nanokvm-upgrade-hid
+if [ -f "$active" ] && grep -q '^# kvmhwd hid only$' "$active"; then
+    touch /run/nanokvm-upgrade-hid || exit 1
+fi
+
 # IPMI moved into NanoKVM-Server (after 4.2.1). The daemon of the release
 # being replaced is stopped while its init script still exists, and leaves
 # the runlevel, so it frees UDP port 623 for the new server; IPMI that is on

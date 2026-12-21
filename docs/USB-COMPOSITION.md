@@ -62,7 +62,7 @@ attached to the NanoKVM does nothing by itself.
 
 The mode is two flags next to the composition's in `/etc/kvm/usb`:
 `usb.host` (host) and `usb.off` (disabled); neither is the gadget mode.
-`S03usbdev` reads them at boot and at every change.
+`usb-gadget` reads them at boot and at every change.
 
 ## Multiple image drives
 
@@ -81,7 +81,7 @@ All drives share one USB mass-storage function and its endpoints. Image
 slots 1–4 use LUNs 0, 3, 4 and 5; LUNs 1 and 2 remain the helper and user
 disks. Their removable LUNs remain present with no medium when disabled.
 The number of image drives is `usb.image_drives` (2–4; absent means one)
-next to the composition flags in `/etc/kvm/usb`; `S03usbdev` creates the
+next to the composition flags in `/etc/kvm/usb`; `usb-gadget` creates the
 LUNs up to it and removes empty ones above it before it links the function,
 because a LUN cannot be added to or removed from a linked function. Linux
 stops its scan at the first absent LUN, so drives go from the end only: a
@@ -260,7 +260,7 @@ A device updated without a reboot keeps the camera it had, with its YUY2
 descriptor, until USB is reconnected. **Reset HID** in the mouse menu, a
 reboot, or a change of the USB composition reconnects USB and builds the camera
 with the two formats; the settings page cannot apply an unchanged composition.
-`S03usbdev restart` does the same when it finds the old descriptor.
+`/usr/libexec/nanokvm/usb-gadget restart` does the same when it finds the old descriptor.
 
 The browser scales and crops its camera picture to the size
 the application asked for. An H.264 stream starts with a key frame that
@@ -327,7 +327,7 @@ server reads.
 The identity is part of the composition: Apply writes it with the rest and
 reconnects USB, and it is in the `revision`. It can be changed while USB is
 off too: Apply then only writes the files, and USB presents the identity when
-it is turned on. `S03usbdev` and `S03usbhid` read
+it is turned on. `usb-gadget` and `usb-hid` read
 `usb.vid`, `usb.pid`, `usb.manufacturer`, `usb.product` and `usb.serialnumber`
 in `/etc/kvm/usb` at every start (a missing file is the factory value; see
 [Where the flags live](#where-the-flags-live)). The recovery init (inside the
@@ -370,7 +370,7 @@ files, profiles and logs. Create it at one of the offered sizes (64 MiB to
 is exFAT; BusyBox `mkfs.vfat -F 32 -s 1|8` lays it out as FAT32 with one
 512-byte sector per cluster up to 256 MiB and 4 KiB clusters from 512 MiB),
 then turn it on: that is a composition change
-(`usb.userdisk` names the image, `S03usbdev` adds `lun.2`, removable,
+(`usb.userdisk` names the image, `usb-gadget` adds `lun.2`, removable,
 writable, inquiry string "NanoKVM User Disk"), so the USB devices reconnect.
 Formatting anew and deleting are refused while the disk is on. It needs the
 virtual disk function (it is another LUN of the same function, so it costs
@@ -555,7 +555,7 @@ button. The host gets the script in one of two ways:
   NanoKVM serves both and is out of this check's reach.) The page shows the
   commands once it knows the hash. Or
 - from the **helper disk**: with USB serial and the virtual disk enabled,
-  `S03usbdev` attaches a second, read-only LUN to the virtual drive, a 1440 KiB
+  `usb-gadget` attaches a second, read-only LUN to the virtual drive, a 1440 KiB
   FAT image labelled `NANOKVM` ("NanoKVM Setup Disk") with the script as
   `NanoKVM-Serial-Console-Setup-Linux.sh` and a `README.txt`.
   `mount -o ro /dev/disk/by-label/NANOKVM /mnt` then
@@ -665,7 +665,7 @@ The USB flags are files in `/etc/kvm/usb` on the F2FS root partition:
 - the composition: `usb.disk0`, `usb.ncm`, `usb.acm`, `usb.audio`, `usb.printer`, `disable_hid`, `usb.disable_*`, and others;
 - the identity, the user disk marker and the USB network settings (`usb.internet`, `usb.host_access`, `rndis.*`).
 
-`S03usbdev`, `S03usbhid`, `S30usbnet` and the server read them there. Each write is a rename followed by a sync of the directory, so a power cut leaves either the old file or the new one. Recovery with preserved settings keeps them with the rest of `/etc/kvm`.
+`usb-gadget`, `usb-hid`, `usb-network` and the server read them there. Each write is a rename followed by a sync of the directory, so a power cut leaves either the old file or the new one. Recovery with preserved settings keeps them with the rest of `/etc/kvm`.
 
 USB flags found on the FAT `/boot` partition are moved to `/etc/kvm/usb` by `/usr/libexec/nanokvm/usb-flags-migrate`:
 - **When:** before USB startup and before the application starts. During a live package update, migration waits until the running server stops writing `/boot`. The application requires a base package that supports migration. A migration error prevents startup instead of selecting default USB settings.

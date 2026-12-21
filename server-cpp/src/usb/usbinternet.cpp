@@ -657,7 +657,7 @@ bool inspect_rules(const std::string &data, bool &exists_out, bool &foreign, std
 		if (r.chain && !(r.chain->family == "inet" && r.chain->table == table)) {
 			const std::string &hook = r.chain->hook;
 			if (hook == "ingress" || hook == "prerouting" || hook == "forward" || hook == "postrouting") {
-				// The Wi-Fi access point's table (S30wifi) matches only wlan0 traffic.
+				// The Wi-Fi access point's table (wifi) matches only wlan0 traffic.
 				bool mss = r.chain->family == "inet" && r.chain->table == "nkos_mss" && trusted_mss(data);
 				bool ap = r.chain->family == "inet" && r.chain->table == "nkos_wifi_ap";
 				if (!mss && !ap) foreign = true;

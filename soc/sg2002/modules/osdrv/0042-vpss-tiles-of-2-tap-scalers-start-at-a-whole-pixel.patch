@@ -1,0 +1,133 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] vpss: tiles of 2-tap scalers start at a whole pixel
+
+An input wider than 2880 pixels goes through the VPSS in two tiles, left
+and right. The split was made for sc_v1, the only scaler with 4 taps: the
+right tile goes on at the fractional phase the left one ended with. The
+others have 2 taps, and one that scales down with a phase that is not zero
+stops before the end of the picture. At 3840x2160 every picture of
+sc_v3 (channel 2 of the capture's group, which serves the screen preview)
+ended with "event timeout on grp(0)" at every size, 1280x720 included.
+
+Split a scale-down of a 2-tap scaler at a whole output and input pixel
+instead, start both tiles at phase 0 and give each the horizontal scale of
+its own widths. sc_v1 and enlargements keep their split.
+
+---
+diff --git a/interdrv/vpss/chip/cv181x/scaler.c b/interdrv/vpss/chip/cv181x/scaler.c
+index 0ff3f9a..7549b97 100644
+--- a/interdrv/vpss/chip/cv181x/scaler.c
++++ b/interdrv/vpss/chip/cv181x/scaler.c
+@@ -1358,6 +1358,32 @@ static void sclr_set_scale_2tap(u8 inst)
+ 	sclr_set_scale_phase(inst, cfg.h_ph, cfg.v_ph);
+ }
+ 
++/* Only sc_v1 scales with 4 taps; the others average the area (2 taps). */
++static bool sclr_is_2tap(u8 inst)
++{
++	return inst != 1;
++}
++
++/**
++ * sclr_set_tile_scale_2tap - horizontal scale of one tile of a 2-tap scaler.
++ *
++ * The tile is scaled as a picture of its own, from phase 0. The vertical
++ * scale stays the one of the whole picture (sclr_set_scale_2tap).
++ *
++ * @param inst: (0~3), the instance of scaler which want to be configured.
++ * @param src_w: width of the tile before scaling
++ * @param dst_w: width of the tile after scaling
++ */
++static void sclr_set_tile_scale_2tap(u8 inst, u16 src_w, u16 dst_w)
++{
++	u32 scale_x = (src_w * 8192) / dst_w;
++
++	_reg_write(reg_base + REG_SCL_SC_H_CFG(inst),
++		   (scale_x << SC_CORE_REG_H_SC_FAC_OFFSET) & SC_CORE_REG_H_SC_FAC_MASK);
++	_reg_write_mask(reg_base + REG_SCL_2TAP_NOR(inst), SC_CORE_REG_RESIZE_H_NOR_MASK,
++			(65536 * 8192) / scale_x);
++}
++
+ /**
+  * sclr_set_scale - update scl's scaling settings by current crop/dst values.
+  *
+@@ -1367,7 +1393,7 @@ void sclr_set_scale(u8 inst)
+ {
+ 	u32 tmp = 0;
+ 	bool isFacOver4 = false;
+-	bool use_2tap = (inst != 1) ? true : false;	// Only sc_v1 is 4 tap
++	bool use_2tap = sclr_is_2tap(inst);
+ 
+ 	if (g_sc_cfg[inst].sc.src.w == 0 || g_sc_cfg[inst].sc.src.h == 0)
+ 		return;
+@@ -5551,6 +5577,40 @@ void sclr_engine_cmdq_rgnex(struct sclr_rgnex_cfg *cfgs, u8 cnt, uintptr_t cmdq_
+ 
+ 
+ #if defined(CONFIG_TILE_MODE)
++/**
++ * sclr_tile_split_2tap - split a scale-down of a 2-tap scaler into two tiles.
++ *
++ * A 2-tap scaler that scales down stops before the end of the picture when
++ * its phase is not zero (sclr_get_2tap_scale), so the right tile cannot go on
++ * at the phase the left one ended with, as with 4 taps. Both tiles start at a
++ * whole pixel instead: the even output column closest to the middle of the
++ * input. The input column it falls on is at most one output pixel from the
++ * middle, which TILE_GUARD_PIXEL covers up to the largest scale-down (32).
++ *
++ * @param cfg: scaling settings; crop and dst of the whole picture
++ * @param src_l_max: input columns of the left half
++ * @return: the tiles to run
++ */
++static u8 sclr_tile_split_2tap(struct sclr_scale_cfg *cfg, u16 src_l_max)
++{
++	u32 crop_w = cfg->crop.w, out_w = cfg->dst.w;
++	u32 out_l = 0, src_l;
++
++	if (cfg->crop.x < src_l_max)
++		out_l = min(2 * DIV_ROUND_CLOSEST((src_l_max - cfg->crop.x) * out_w, 2 * crop_w), out_w);
++	src_l = DIV_ROUND_CLOSEST(out_l * crop_w, out_w);
++
++	cfg->tile.src_l_width = src_l;
++	cfg->tile.out_l_width = out_l;
++	cfg->tile.r_ini_phase = 0;
++	cfg->tile.src_r_offset = src_l;
++	cfg->tile.src_r_width = crop_w - src_l;
++
++	if (!out_l)
++		return SCL_TILE_RIGHT;
++	return (out_l == out_w) ? SCL_TILE_LEFT : SCL_TILE_BOTH;
++}
++
+ /**
+  * sclr_tile_cal_size - calculate parameters for left/right tile
+  *
+@@ -5642,6 +5702,11 @@ u8 sclr_tile_cal_size(u8 inst, bool is_online_from_isp, struct sc_cfg_cb *post_p
+ 				mode = SCL_TILE_BOTH;
+ 		}
+ 	}
++
++	if (sclr_is_2tap(inst) && crop_size.w >= out_size.w) {
++		mode = sclr_tile_split_2tap(cfg, src_l_last_pixel_max + 1);
++		out_l_width = cfg->tile.out_l_width;
++	}
+ #endif
+ 
+ 	cfg->tile.src = crop_size;
+@@ -5793,6 +5858,8 @@ bool sclr_left_tile(u8 inst, u16 src_l_w)
+ 	sclr_set_output_size(inst, dst);
+ 	sclr_set_scale_mode(inst, sc->mir_enable, false, false);
+ 	sclr_set_scale_phase(inst, 0, 0);
++	if (sclr_is_2tap(inst) && crop.w >= dst.w)
++		sclr_set_tile_scale_2tap(inst, crop.w, dst.w);
+ 
+ 	if (sc->tile.border_enable) {
+ 		odma_cfg->mem.start_x = 0;
+@@ -5929,6 +5996,8 @@ bool sclr_right_tile(u8 inst, u16 src_offset)
+ 	sclr_set_output_size(inst, dst);
+ 	sclr_set_scale_mode(inst, false, false, false);
+ 	sclr_set_scale_phase(inst, sc->tile.r_ini_phase, 0);
++	if (sclr_is_2tap(inst) && crop.w >= dst.w)
++		sclr_set_tile_scale_2tap(inst, crop.w, dst.w);
+ 
+ 	odma_cfg->mem.start_x = sc->tile.dma_r_x;
+ 	odma_cfg->mem.start_y = sc->tile.dma_r_y;

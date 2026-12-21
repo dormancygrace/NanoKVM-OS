@@ -11,11 +11,11 @@ Addresses the v4 review of "mmc: sdhci-cadence: Add CQE support":
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 
-diff --git a/drivers/mmc/host/sdhci-cadence.c b/drivers/mmc/host/sdhci-cadence.c
-index bc1ae39f5..6a9f60730 100644
---- a/drivers/mmc/host/sdhci-cadence.c
-+++ b/drivers/mmc/host/sdhci-cadence.c
-@@ -423,8 +423,8 @@ static int sdhci_cdns_cqe_add_host(struct sdhci_host *host, struct platform_devi
+diff --git a/drivers/mmc/host/sdhci-cadence-core.c b/drivers/mmc/host/sdhci-cadence-core.c
+index 2ab0141..50391b7 100644
+--- a/drivers/mmc/host/sdhci-cadence-core.c
++++ b/drivers/mmc/host/sdhci-cadence-core.c
+@@ -433,8 +433,8 @@ static int sdhci_cdns_cqe_add_host(struct sdhci_host *host, struct platform_devi
  
  	cq_host = cqhci_pltfm_init(pdev);
  	if (IS_ERR(cq_host)) {
@@ -26,7 +26,7 @@ index bc1ae39f5..6a9f60730 100644
  		goto cleanup;
  	}
  
-@@ -438,7 +438,7 @@ static int sdhci_cdns_cqe_add_host(struct sdhci_host *host, struct platform_devi
+@@ -448,7 +448,7 @@ static int sdhci_cdns_cqe_add_host(struct sdhci_host *host, struct platform_devi
  
  	ret = cqhci_init(cq_host, host->mmc, dma64);
  	if (ret) {
@@ -35,7 +35,7 @@ index bc1ae39f5..6a9f60730 100644
  		goto cleanup;
  	}
  
-@@ -514,9 +514,8 @@ static const struct sdhci_ops sdhci_elba_ops = {
+@@ -524,9 +524,8 @@ static const struct sdhci_ops sdhci_elba_ops = {
  	.set_clock = sdhci_set_clock,
  	.get_timeout_clock = sdhci_cdns_get_timeout_clock,
  	.set_bus_width = sdhci_set_bus_width,
@@ -46,7 +46,7 @@ index bc1ae39f5..6a9f60730 100644
  };
  
  static int elba_drv_init(struct platform_device *pdev)
-@@ -698,11 +697,14 @@ static int sdhci_cdns_probe(struct platform_device *pdev)
+@@ -832,11 +831,14 @@ static int sdhci_cdns_probe(struct platform_device *pdev)
  	host_caps = readl(priv->hrs_addr + SDHCI_CDNS_HRS30);
  
  	/*

@@ -1,28 +1,10 @@
-Align kernel-doc with the Linux 7.3.9 function signatures.
+Align kernel-doc with the Linux 7.4 function signatures.
 
---- a/block/blk-map.c
-+++ b/block/blk-map.c
-@@ -357,7 +357,6 @@
-  *	@rq: request to fill
-  *	@data: pointer to buffer to copy
-  *	@len: length in bytes
-- *	@op: bio/request operation
-  *	@gfp_mask: allocation flags for bio and page allocation
-  *
-  *	copy the kernel address into a bio suitable for io to a block
---- a/block/blk-mq-dma.c
-+++ b/block/blk-mq-dma.c
-@@ -363,7 +363,6 @@
-  * 					 a request
-  * @req:	request to map
-  * @dma_dev:	device to map to
-- * @state:	DMA IOVA state
-  * @iter:	block layer DMA iterator
-  *
-  * Iterate to the next integrity mapping after a previous call to
+diff --git a/fs/f2fs/segment.c b/fs/f2fs/segment.c
+index 43f4007..63e3d48 100644
 --- a/fs/f2fs/segment.c
 +++ b/fs/f2fs/segment.c
-@@ -1985,6 +1985,7 @@
+@@ -1995,6 +1995,7 @@ void f2fs_stop_discard_thread(struct f2fs_sb_info *sbi)
  /**
   * f2fs_issue_discard_timeout() - Issue all discard cmd within UMOUNT_DISCARD_TIMEOUT
   * @sbi: the f2fs_sb_info data for discard cmd to issue
@@ -30,19 +12,11 @@ Align kernel-doc with the Linux 7.3.9 function signatures.
   *
   * When UMOUNT_DISCARD_TIMEOUT is exceeded, all remaining discard commands will be dropped
   *
---- a/fs/iomap/iter.c
-+++ b/fs/iomap/iter.c
-@@ -51,6 +51,7 @@
-  * @iter: iteration structure
-  * @iomap: the mapping that was just processed
-  * @srcmap: the source mapping that was just processed
-+ * @ret: status returned when finishing the previous mapping
-  *
-  * Helper normally called via iomap_iter_next(). Called after the previous
-  * mapping has been finished to determine whether there is more of the file
+diff --git a/ipc/sem.c b/ipc/sem.c
+index b16a877..1db091c 100644
 --- a/ipc/sem.c
 +++ b/ipc/sem.c
-@@ -627,7 +627,7 @@
+@@ -627,7 +627,7 @@ SYSCALL_DEFINE3(semget, key_t, key, int, nsems, int, semflg)
  }
  
  /**
@@ -51,29 +25,3 @@ Align kernel-doc with the Linux 7.3.9 function signatures.
   *                               operations on a given array.
   * @sma: semaphore array
   * @q: struct sem_queue that describes the operation
---- a/lib/rhashtable.c
-+++ b/lib/rhashtable.c
-@@ -1121,9 +1121,10 @@
- }
- 
- /**
-- * rhashtable_init - initialize a new hash table
-+ * __rhashtable_init - initialize a new hash table
-  * @ht:		hash table to be initialized
-  * @params:	configuration parameters
-+ * @key:	lock class key for the table mutex
-  *
-  * Initializes a new hash table based on the provided configuration
-  * parameters. A table can be configured either with a variable or
-@@ -1229,9 +1230,10 @@
- EXPORT_SYMBOL_GPL(__rhashtable_init_noprof);
- 
- /**
-- * rhltable_init - initialize a new hash list table
-+ * __rhltable_init - initialize a new hash list table
-  * @hlt:	hash list table to be initialized
-  * @params:	configuration parameters
-+ * @key:	lock class key for the table mutex
-  *
-  * Initializes a new hash list table.
-  *

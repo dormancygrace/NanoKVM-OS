@@ -8,7 +8,7 @@ isa=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["userspace_
 cd "$B/busybox-1.38.0"
 cat >"$B/bb-clang" <<SCRIPT
 #!/bin/sh
-exec "$K/bin/clang" --target="$A" --sysroot="$R" -resource-dir="$B/res" -rtlib=compiler-rt -fuse-ld=lld -march="$isa" -mabi=lp64d -mtune=thead-c906 -fno-vectorize -fno-slp-vectorize -Qunused-arguments "\$@"
+exec "$K/bin/clang" --target="$A" --sysroot="$R" -resource-dir="$B/res" -rtlib=compiler-rt -fuse-ld=lld -march="$isa" -mabi=lp64d -mtune=thead-c906 -mno-strict-align -fno-vectorize -fno-slp-vectorize -Qunused-arguments "\$@"
 SCRIPT
 cat >"$B/bb-hostcc" <<SCRIPT
 #!/bin/sh

@@ -307,14 +307,15 @@ std::vector<WifiNetwork> parse_scan(const std::string &output, const std::string
 	for (const auto &line : split(output, "\n")) {
 		std::string l = trim_space(line);
 		if (l.rfind("BSS ", 0) == 0) {
-			flush();
+			// Only "BSS <address>" starts a record. iw also prints BSS Load
+			// and BSS Color inside a record, sometimes before the SSID or RSN.
 			auto f = fields(l);
-			if (f.size() < 2) {
-				n.reset();
-				continue;
-			}
+			if (f.size() < 2) continue;
+			auto address = f[1].substr(0, f[1].find('('));
+			if (address.size() != 17 || !parse_mac_ok(address)) continue;
+			flush();
 			n = WifiNetwork{};
-			n->bssid = split(f[1], "(")[0];
+			n->bssid = address;
 			n->signal = -100;
 			privacy = secured = wpa = psk = sae = unsupported = false;
 			section.clear();

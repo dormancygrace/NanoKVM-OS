@@ -15,10 +15,10 @@ Zvkb backend keeps its previous conditions. Messages shorter than 129 bytes
 stay generic. Requires the xtheadvector status fixes (0034, 0035).
 
 diff --git a/lib/crypto/Kconfig b/lib/crypto/Kconfig
-index 83d4c95..9d8ba6f 100644
+index 4644dee..6d461a6 100644
 --- a/lib/crypto/Kconfig
 +++ b/lib/crypto/Kconfig
-@@ -82,6 +82,7 @@ config CRYPTO_LIB_CHACHA_ARCH
+@@ -117,6 +117,7 @@ config CRYPTO_LIB_CHACHA_ARCH
  	default y if PPC64 && CPU_LITTLE_ENDIAN && VSX
  	default y if RISCV && 64BIT && TOOLCHAIN_HAS_VECTOR_CRYPTO && \
  		     RISCV_EFFICIENT_VECTOR_UNALIGNED_ACCESS
@@ -27,10 +27,10 @@ index 83d4c95..9d8ba6f 100644
  	default y if X86_64
  
 diff --git a/lib/crypto/Makefile b/lib/crypto/Makefile
-index f1e9bf8..59ce240 100644
+index 7136223..cabb17a 100644
 --- a/lib/crypto/Makefile
 +++ b/lib/crypto/Makefile
-@@ -114,7 +114,12 @@ AFLAGS_mips/chacha-core.o += -O2 # needed to fill branch delay slots
+@@ -155,7 +155,12 @@ AFLAGS_mips/chacha-core.o += -O2 # needed to fill branch delay slots
  endif
  
  libchacha-$(CONFIG_PPC) += powerpc/chacha-p10le-8x.o
@@ -46,7 +46,7 @@ index f1e9bf8..59ce240 100644
  			   x86/chacha-avx2-x86_64.o \
 diff --git a/lib/crypto/riscv/chacha-riscv64-xtheadvector.S b/lib/crypto/riscv/chacha-riscv64-xtheadvector.S
 new file mode 100644
-index 0000000..9c437e2
+index 0000000..dac2505
 --- /dev/null
 +++ b/lib/crypto/riscv/chacha-riscv64-xtheadvector.S
 @@ -0,0 +1,420 @@
@@ -471,7 +471,7 @@ index 0000000..9c437e2
 +	ret
 +SYM_FUNC_END(chacha_xtheadvector)
 diff --git a/lib/crypto/riscv/chacha.h b/lib/crypto/riscv/chacha.h
-index 5c000c6..204459a 100644
+index a84913c..a1c22c6 100644
 --- a/lib/crypto/riscv/chacha.h
 +++ b/lib/crypto/riscv/chacha.h
 @@ -4,30 +4,37 @@
@@ -506,11 +506,11 @@ index 5c000c6..204459a 100644
 -
 -static void chacha_crypt_arch(struct chacha_state *state, u8 *dst,
 +static void chacha_crypt_zvkb(struct chacha_state *state, u8 *dst,
- 			      const u8 *src, unsigned int bytes, int nrounds)
+ 			      const u8 *src, size_t bytes, int nrounds)
  {
  	u8 block_buffer[CHACHA_BLOCK_SIZE];
- 	unsigned int full_blocks = bytes / CHACHA_BLOCK_SIZE;
- 	unsigned int tail_bytes = bytes % CHACHA_BLOCK_SIZE;
+ 	size_t full_blocks = bytes / CHACHA_BLOCK_SIZE;
+ 	size_t tail_bytes = bytes % CHACHA_BLOCK_SIZE;
  
 -	if (!static_branch_likely(&use_zvkb) || !crypto_simd_usable())
 -		return chacha_crypt_generic(state, dst, src, bytes, nrounds);
@@ -543,12 +543,12 @@ index 5c000c6..204459a 100644
 +				    u8 *out, size_t ngroups, int nrounds);
 +
 +static void chacha_crypt_xtheadvector(struct chacha_state *state, u8 *dst,
-+				      const u8 *src, unsigned int bytes,
++				      const u8 *src, size_t bytes,
 +				      int nrounds)
 +{
 +	u8 buffer[CHACHA_XTHEADVECTOR_GROUP];
-+	unsigned int groups = bytes / CHACHA_XTHEADVECTOR_GROUP;
-+	unsigned int tail = bytes % CHACHA_XTHEADVECTOR_GROUP;
++	size_t groups = bytes / CHACHA_XTHEADVECTOR_GROUP;
++	size_t tail = bytes % CHACHA_XTHEADVECTOR_GROUP;
 +
 +	kernel_vector_begin();
 +	if (groups) {
@@ -572,7 +572,7 @@ index 5c000c6..204459a 100644
 +#endif
 +
 +static void chacha_crypt_arch(struct chacha_state *state, u8 *dst,
-+			      const u8 *src, unsigned int bytes, int nrounds)
++			      const u8 *src, size_t bytes, int nrounds)
 +{
 +#ifdef CONFIG_RISCV_ISA_XTHEADVECTOR
 +	if (static_branch_likely(&use_xtheadvector) &&

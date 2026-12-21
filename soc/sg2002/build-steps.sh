@@ -229,7 +229,7 @@ initramfs() {
         grep -Fxq -- "$applet" "$bo/busybox.applets" ||
             { echo "initramfs BusyBox has no applet $applet" >&2; return 1; }
     done
-    "$kbuild/usr/gen_init_cpio" -t 0 "$i/initramfs.list" > "$i/initramfs.cpio"
+    "$kbuild/scripts/gen_init_cpio" -t 0 "$i/initramfs.list" > "$i/initramfs.cpio"
     # lz4 legacy format, the one Linux unpacks: it unpacks in half the time of
     # zstd -19, which outweighs the larger file U-Boot has to load.
     "$host/lz4" -q -f -l -12 "$i/initramfs.cpio" "$img/initramfs.cpio.lz4"

@@ -872,6 +872,14 @@
     },
     "device": {
       "title": "Zařízení",
+      "lcd": {
+        "description": "Vypnout LCD po uplynutí",
+        "touch": "Dotyková obrazovka",
+        "touchHelp": "Dotykem obrazovku probudíte.",
+        "knob": "Otočný ovladač",
+        "knobHelp": "Otočením nebo stisknutím ovladače obrazovku probudíte.",
+        "failed": "Nastavení LCD se nepodařilo změnit"
+      },
       "oled": {
         "0": "Nikdy",
         "15": "15 sek",

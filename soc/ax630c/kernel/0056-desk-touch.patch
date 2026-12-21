@@ -1,0 +1,169 @@
+Subject: [PATCH] arm64: axera: wire the Desk CST8xxT first contact to evdev
+
+The Desk reports a gesture, contact count and first point at register
+one as on CST816x. Use only the first contact for local wake-up.
+Leave reset and interrupt handling inactive until an input consumer
+opens the device. No controller firmware operations.
+
+diff --git a/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts b/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts
+--- a/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts
++++ b/arch/arm64/boot/dts/axera/ax630c-nanokvm-pro.dts
+@@ -644,6 +644,19 @@
+ 		"", "", "", "", "", "", "", "",
+ 		"", "", "", "", "", "", "", "",
+ 		"", "", "", "", "", "wifi-reset";
++};
++
++&i2c7 {
++	status = "okay";
++
++	touchscreen@15 {
++		compatible = "hynitron,cst8xxt";
++		reg = <0x15>;
++		irq-gpios = <&gpio2 15 GPIO_ACTIVE_LOW>;
++		reset-gpios = <&gpio2 14 GPIO_ACTIVE_LOW>;
++		touchscreen-size-x = <172>;
++		touchscreen-size-y = <320>;
++	};
+ };
+ 
+ &gpio2 {
+diff --git a/drivers/input/touchscreen/hynitron-cst816x.c b/drivers/input/touchscreen/hynitron-cst816x.c
+--- a/drivers/input/touchscreen/hynitron-cst816x.c
++++ b/drivers/input/touchscreen/hynitron-cst816x.c
+@@ -11,9 +11,11 @@
+ #include <linux/gpio/consumer.h>
+ #include <linux/i2c.h>
+ #include <linux/input.h>
++#include <linux/input/touchscreen.h>
+ #include <linux/unaligned.h>
+ #include <linux/interrupt.h>
+ #include <linux/module.h>
++#include <linux/of.h>
+ 
+ #define CST816X_RD_REG		0x01
+ #define CST816X_NUM_KEYS	5
+@@ -127,7 +129,35 @@
+ 	return true;
+ }
+ 
+-static int cst816x_register_input(struct cst816x_priv *priv)
++static void cst816x_reset(struct cst816x_priv *priv);
++
++static int cst8xxt_open(struct input_dev *input)
++{
++	struct cst816x_priv *priv = input_get_drvdata(input);
++	int error;
++
++	if (priv->reset) {
++		error = gpiod_direction_output(priv->reset, 1);
++		if (error)
++			return error;
++		cst816x_reset(priv);
++	}
++	enable_irq(priv->client->irq);
++	return 0;
++}
++
++static void cst8xxt_close(struct input_dev *input)
++{
++	struct cst816x_priv *priv = input_get_drvdata(input);
++
++	disable_irq(priv->client->irq);
++	/* Reset can discard the release of a contact held across close. */
++	input_report_key(input, BTN_TOUCH, 0);
++	input_sync(input);
++	gpiod_set_value_cansleep(priv->reset, 1);
++}
++
++static int cst816x_prepare_input(struct cst816x_priv *priv)
+ {
+ 	priv->input = devm_input_allocate_device(&priv->client->dev);
+ 	if (!priv->input)
+@@ -154,7 +184,8 @@
+ 		input_set_capability(priv->input, EV_KEY, priv->keycode[i]);
+ 	}
+ 
+-	return input_register_device(priv->input);
++	touchscreen_parse_properties(priv->input, false, NULL);
++	return 0;
+ }
+ 
+ static void cst816x_reset(struct cst816x_priv *priv)
+@@ -181,7 +212,7 @@
+ 				 priv->keycode[cst816x_gest_idx(tch.gest)],
+ 				 tch.active);
+ 
+-	input_report_key(priv->input, BTN_TOUCH, tch.active);
++	input_report_key(priv->input, BTN_TOUCH, !!tch.active);
+ 
+ 	input_sync(priv->input);
+ 
+@@ -191,6 +222,7 @@
+ static int cst816x_probe(struct i2c_client *client)
+ {
+ 	struct device *dev = &client->dev;
++	bool desk = of_device_is_compatible(dev->of_node, "hynitron,cst8xxt");
+ 	struct cst816x_priv *priv;
+ 	int error;
+ 
+@@ -200,29 +232,46 @@
+ 
+ 	priv->client = client;
+ 
+-	priv->reset = devm_gpiod_get_optional(dev, "reset", GPIOD_OUT_HIGH);
++	priv->reset = devm_gpiod_get_optional(dev, "reset", desk ? GPIOD_ASIS : GPIOD_OUT_HIGH);
+ 	if (IS_ERR(priv->reset))
+ 		return dev_err_probe(dev, PTR_ERR(priv->reset),
+ 				     "gpio reset request failed\n");
+ 
+-	if (priv->reset)
++	if (!desk && priv->reset)
+ 		cst816x_reset(priv);
+ 
+ 	error = cst816x_parse_keycodes(dev, priv);
+ 	if (error)
+ 		dev_warn(dev, "no gestures found in dt\n");
+ 
+-	error = cst816x_register_input(priv);
++	error = cst816x_prepare_input(priv);
+ 	if (error)
+ 		return dev_err_probe(dev, error, "input register failed\n");
+ 
++	if (desk) {
++		struct gpio_desc *irq_gpio;
++
++		/* A GPIO request also switches the AX630C pad to input. */
++		irq_gpio = devm_gpiod_get(dev, "irq", GPIOD_IN);
++		if (IS_ERR(irq_gpio))
++			return dev_err_probe(dev, PTR_ERR(irq_gpio), "IRQ GPIO request failed");
++		client->irq = gpiod_to_irq(irq_gpio);
++		if (client->irq < 0)
++			return dev_err_probe(dev, client->irq, "IRQ mapping failed");
++
++		priv->input->name = "Hynitron CST8xxT";
++		priv->input->open = cst8xxt_open;
++		priv->input->close = cst8xxt_close;
++	}
++
+ 	error = devm_request_threaded_irq(dev, client->irq,
+-					  NULL, cst816x_irq_cb, IRQF_ONESHOT,
++					  NULL, cst816x_irq_cb,
++					  IRQF_ONESHOT | (desk ? IRQF_NO_AUTOEN | IRQF_TRIGGER_FALLING : 0),
+ 					  dev_driver_string(dev), priv);
+ 	if (error)
+ 		return dev_err_probe(dev, error, "irq request failed\n");
+ 
+-	return 0;
++	return input_register_device(priv->input);
+ }
+ 
+ static const struct i2c_device_id cst816x_id[] = {
+@@ -233,6 +282,7 @@
+ 
+ static const struct of_device_id cst816x_of_match[] = {
+ 	{ .compatible = "hynitron,cst816s", },
++	{ .compatible = "hynitron,cst8xxt", },
+ 	{ }
+ };
+ MODULE_DEVICE_TABLE(of, cst816x_of_match);

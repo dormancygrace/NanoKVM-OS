@@ -10,25 +10,63 @@ import { SettingRow } from '@/components/ui/settings.tsx';
 
 import { OledEditor } from './oled-editor.tsx';
 
-const KEY_FAILED = 'settings.device.oled.failed';
+function LCDInput({ input, initial }: { input: keyof api.LCDInputs; initial: boolean }) {
+  const { t } = useTranslation();
+  const [enabled, setEnabled] = useState(initial);
+  const [saving, setSaving] = useState(false);
+  const id = 'device-lcd-' + input;
+
+  async function change(value: boolean) {
+    setSaving(true);
+    try {
+      const rsp = await api.setLCDInput(input, value);
+      if (rsp.code === 0) setEnabled(value);
+      else showRequestError(rsp, 'settings.device.lcd.failed');
+    } catch (err) {
+      showRequestError(err, 'settings.device.lcd.failed');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <SettingRow
+      label={input === 'touch' ? t('settings.device.lcd.touch') : t('settings.device.lcd.knob')}
+      description={
+        input === 'touch' ? t('settings.device.lcd.touchHelp') : t('settings.device.lcd.knobHelp')
+      }
+      htmlFor={id}
+    >
+      <Switch
+        id={id}
+        aria-describedby={id + '-description'}
+        checked={enabled}
+        loading={saving}
+        onChange={change}
+      />
+    </SettingRow>
+  );
+}
 
 export const Oled = () => {
   const { t } = useTranslation();
   const [isOLEDExist, setIsOLEDExist] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const [lcd, setLCD] = useState<api.LCDInputs>();
   const [sleep, setSleep] = useState(-1);
   const [loadError, setLoadError] = useState(false);
   const [editing, setEditing] = useState(false);
   const lastTimeout = useRef(60);
   const updateQueue = useRef<LatestValueQueue<number> | null>(null);
 
-  if (!updateQueue.current) {
+  if (!updateQueue.current && !isLoading) {
+    const failure = lcd ? 'settings.device.lcd.failed' : 'settings.device.oled.failed';
     updateQueue.current = new LatestValueQueue(async (value) => {
       try {
         const rsp = await api.setOLED(value);
-        if (rsp.code !== 0) showRequestError(rsp, KEY_FAILED);
+        if (rsp.code !== 0) showRequestError(rsp, failure);
       } catch (err) {
-        showRequestError(err, KEY_FAILED);
+        showRequestError(err, failure);
       }
     });
   }
@@ -43,6 +81,7 @@ export const Oled = () => {
           setLoadError(true);
           return;
         }
+        setLCD(rsp.data.lcd);
         setIsOLEDExist(rsp.data.exist);
         setSleep(rsp.data.sleep);
         if (rsp.data.sleep >= 0) lastTimeout.current = rsp.data.sleep;
@@ -70,16 +109,16 @@ export const Oled = () => {
     void updateQueue.current?.enqueue(value);
   }
 
+  if (loadError) return <Alert type="error" showIcon message={t('error.requestFailed')} />;
+  if (isLoading) return null;
+
   return (
     <div className="space-y-4">
-      {loadError && <Alert type="error" showIcon message={t(KEY_FAILED)} />}
-      <SettingRow label={t('settings.device.oled.title')} htmlFor="device-oled">
-        {isOLEDExist || isLoading ? (
+      <SettingRow label={lcd ? 'LCD' : t('settings.device.oled.title')} htmlFor="device-oled">
+        {isOLEDExist ? (
           <Switch
             id="device-oled"
-            checked={isOLEDExist && sleep >= 0}
-            loading={isLoading}
-            disabled={!isOLEDExist || isLoading}
+            checked={sleep >= 0}
             onChange={(enabled) => update(enabled ? lastTimeout.current : -1)}
           />
         ) : (
@@ -88,7 +127,7 @@ export const Oled = () => {
           </span>
         )}
       </SettingRow>
-      {isOLEDExist && (
+      {isOLEDExist && !lcd && (
         <SettingRow
           label={t('settings.device.oled.layout')}
           description={t('settings.device.oled.layoutDescription')}
@@ -96,16 +135,25 @@ export const Oled = () => {
           <Button onClick={() => setEditing(true)}>{t('settings.device.oled.edit')}</Button>
         </SettingRow>
       )}
-      <OledEditor open={editing} onClose={() => setEditing(false)} displayOff={sleep < 0} />
+      {editing && !lcd && (
+        <OledEditor open onClose={() => setEditing(false)} displayOff={sleep < 0} />
+      )}
+      {lcd && isOLEDExist && (
+        <>
+          <LCDInput input="touch" initial={lcd.touch} />
+          <LCDInput input="knob" initial={lcd.knob} />
+        </>
+      )}
       {isOLEDExist && sleep >= 0 && (
-        <SettingRow label={t('settings.device.oled.description')} htmlFor="device-oled-sleep">
+        <SettingRow
+          label={t(lcd ? 'settings.device.lcd.description' : 'settings.device.oled.description')}
+          htmlFor="device-oled-sleep"
+        >
           <Select
             id="device-oled-sleep"
             style={{ width: 180 }}
             value={sleep}
             options={options}
-            disabled={isLoading}
-            loading={isLoading}
             onChange={update}
           />
         </SettingRow>

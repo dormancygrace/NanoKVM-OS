@@ -856,8 +856,10 @@ slot the SPL chose, the stock 4.19 kernel as well as the mainline one.
   U-Boot asks BL31 for the trusted OS UID; a BL31 without a secure payload
   dispatcher answers `SMC_UNK`, and U-Boot then removes the reservation from
   the device tree it passes to Linux. Any other answer keeps it.
-- `0029` initializes the JD9853, sends `display/boot-logo.rgb565` and
-  enables PWM0 in U-Boot. The file contains big-endian RGB565 pixels
+- `0029` initializes the JD9853 once, sends `display/boot-logo.rgb565` and
+  enables PWM0 in U-Boot. The single pass retains 400 ms of settling
+  delays. The 112-pixel-wide mark and the wordmark share a 320 × 172
+  canvas. The file contains big-endian RGB565 pixels
   in panel order, 172 pixels per row and 320 rows. The first pixel is
   the top right of the landscape image. The packaged bootloader includes
   the image and leaves the eMMC logo partitions untouched.

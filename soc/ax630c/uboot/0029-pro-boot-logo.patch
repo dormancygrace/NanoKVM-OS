@@ -53,10 +53,10 @@ index f73e19b..88d8eb1 100644
  		return 0;
 diff --git a/board/axera/ax630c/panel.c b/board/axera/ax630c/panel.c
 new file mode 100644
-index 0000000..4f84de9
+index 0000000..b06567d
 --- /dev/null
 +++ b/board/axera/ax630c/panel.c
-@@ -0,0 +1,165 @@
+@@ -0,0 +1,163 @@
 +// SPDX-License-Identifier: GPL-2.0+
 +/* NanoKVM Pro Desk. Write-only JD9853 on DW APB SSI2, mode 3. */
 +#include <asm/io.h>
@@ -135,7 +135,7 @@ index 0000000..4f84de9
 +	return -ETIMEDOUT;
 +}
 +
-+/* Same two initialization passes as Linux fb_jd9853. */
++/* One pass of the JD9853 sequence. Keep the vendor settling delays. */
 +static const struct {
 +	u8 len;
 +	u8 bytes[33];
@@ -181,30 +181,28 @@ index 0000000..4f84de9
 +
 +int pro_boot_logo(void)
 +{
-+	int i, pass, ret;
++	int i, ret;
 +	const u8 ramwr = 0x2c;
 +
 +	_Static_assert(sizeof(logo) == 320 * 172 * 2, "invalid boot logo");
 +	prepare_panel();
-+	for (pass = 0; pass < 2; pass++) {
-+		mdelay(100);
-+		writel(2, RESET);
-+		udelay(30);
-+		writel(3, RESET);
-+		mdelay(170);
-+		for (i = 0; i < ARRAY_SIZE(sequence); i++) {
-+			const u8 *cmd = sequence[i].bytes;
++	mdelay(100);
++	writel(2, RESET);
++	udelay(30);
++	writel(3, RESET);
++	mdelay(170);
++	for (i = 0; i < ARRAY_SIZE(sequence); i++) {
++		const u8 *cmd = sequence[i].bytes;
 +
-+			ret = send_bytes(false, cmd, 1);
-+			if (!ret && sequence[i].len > 1)
-+				ret = send_bytes(true, cmd + 1, sequence[i].len - 1);
-+			if (ret)
-+				goto out;
-+			if (*cmd == 0x11)
-+				mdelay(120);
-+		}
-+		mdelay(10);
++		ret = send_bytes(false, cmd, 1);
++		if (!ret && sequence[i].len > 1)
++			ret = send_bytes(true, cmd + 1, sequence[i].len - 1);
++		if (ret)
++			goto out;
++		if (*cmd == 0x11)
++			mdelay(120);
 +	}
++	mdelay(10);
 +
 +	ret = send_bytes(false, &ramwr, 1);
 +	if (!ret)

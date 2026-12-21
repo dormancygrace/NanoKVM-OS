@@ -1,0 +1,135 @@
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH] interdrv: cvi_vc_drv: jpeg: a failed open leaves no handle
+
+CVIJpgOpen() ignored the result of the encoder or decoder open and went
+on to write the channel number into the handle. An open that fails
+before it has an instance (no memory for the bitstream buffer, all
+eight instances taken, a JPEG longer than the decoder's input buffer,
+which did not even set an error) leaves the handle NULL, so this was a
+NULL dereference with the JPEG lock held. An open that fails after it
+has an instance freed the bitstream buffer but kept the instance, and
+CVIJpgOpen() returned it as if it were open: the create succeeded with
+a channel that cannot encode, and its close freed the bitstream buffer
+a second time. jdi_free_ion_memory() does not find that buffer in its
+pool and read the size through a NULL entry.
+
+A failed open now gives back all it took (the instance and, for the
+encoder, its task count) and clears the handle, and CVIJpgOpen()
+returns NULL for it, which both callers already handle. The encoder
+open no longer frees a bitstream buffer it did not get.
+jdi_free_ion_memory() reports a buffer that is not in the pool instead
+of dereferencing NULL. jpege_open() gives back the reference
+jpege_init() took on its two failure exits: jpege_close() only does
+that with a handle, so an MJPEG create that failed in the open kept
+the JPU claimed.
+
+The handling follows patches 10 to 12 of nanokvm-kdrv
+(https://github.com/tehmaze-labs/nanokvm-kdrv, GPL-2.0-only) by
+Wijnand Modderman-Lenstra, written anew for this tree.
+---
+--- a/interdrv/cvi_vc_drv/jpeg/cvi_jpg_interface/src/cvi_jpg_dec_internal.c
++++ b/interdrv/cvi_vc_drv/jpeg/cvi_jpg_interface/src/cvi_jpg_dec_internal.c
+@@ -130,6 +130,7 @@
+ 		JLOG(ERR,
+ 		     "The length 0f the input stream is greater than the length of the JPU input buffer!, vbStream addr = 0x%llX\n",
+ 		     vbStream.phys_addr);
++		ret = JPG_RET_INVALID_PARAM;
+ 		goto ERR_DEC_INIT;
+ 	} else {
+ 		vbStream.size = (pConfig->iDataLen & 0xffffc000) +
+@@ -229,6 +230,10 @@
+ 	if (vbStream.phys_addr) {
+ 		JDI_FREE_MEMORY(&vbStream);
+ 	}
++	/* The caller gets no handle: give the instance back here. */
++	if (*pHandle)
++		FreeJpgInstance(*pHandle);
++	*pHandle = NULL;
+ 	return ret;
+ }
+ 
+--- a/interdrv/cvi_vc_drv/jpeg/cvi_jpg_interface/src/cvi_jpg_enc_internal.c
++++ b/interdrv/cvi_vc_drv/jpeg/cvi_jpg_interface/src/cvi_jpg_enc_internal.c
+@@ -736,6 +736,7 @@
+ 	if (ret == 0) {
+ 		MEM_FREE(pEncConfig);
+ 		MEM_FREE(pEncOP);
++		jdi_delete_enc_task();
+ 		return JPG_RET_INVALID_PARAM;
+ 	}
+ 
+@@ -941,9 +942,18 @@
+ 		pEncInfo->pFrame[0] = 0;
+ 	}
+ #endif
+-	if (!(jdi_get_enc_task_num() > 1 && jdi_use_single_es_buffer())) {
++	if (vbStream.phys_addr &&
++	    !(jdi_get_enc_task_num() > 1 && jdi_use_single_es_buffer())) {
+ 		JDI_FREE_MEMORY(&vbStream);
+ 	}
++	/* Give back the instance and the task count too: the caller gets no
++	 * handle, so no close will. JPU_EncClose() is not used, it refuses
++	 * while another picture is pending.
++	 */
++	if (*pHandle)
++		FreeJpgInstance(*pHandle);
++	*pHandle = NULL;
++	jdi_delete_enc_task();
+ 	return ret;
+ }
+ 
+--- a/interdrv/cvi_vc_drv/jpeg/cvi_jpg_interface/src/cvi_jpg_interface.c
++++ b/interdrv/cvi_vc_drv/jpeg/cvi_jpg_interface/src/cvi_jpg_interface.c
+@@ -93,6 +93,12 @@
+ 		}
+ 	}
+ 
++	/* A failed open has given back what it took and leaves no handle. */
++	if (ret != JPG_RET_SUCCESS || !handle) {
++		JpgLeaveLock();
++		return NULL;
++	}
++
+ 	pJpgInst = (JpgInst *)handle;
+ 	pJpgInst->s32ChnNum = config.s32ChnNum;
+ 
+--- a/interdrv/cvi_vc_drv/jpeg/jdi/linux/jdi.c
++++ b/interdrv/cvi_vc_drv/jpeg/jdi/linux/jdi.c
+@@ -1101,6 +1101,14 @@
+ 		}
+ 	}
+ 
++	/* Not in the pool: freed before, or never allocated here. */
++	if (!p_jdb) {
++		JLOG(ERR, "Buffer not in the pool! phys_addr=0x%llx\n",
++		     vb->phys_addr);
++		jdi_unlock();
++		return -1;
++	}
++
+ 	if (!p_jdb->size) {
+ 		JLOG(ERR, "Invalid buffer to free! address=%p\n",
+ 		     p_jdb->virt_addr);
+--- a/interdrv/cvi_vc_drv/module/src/enc_ctx.c
++++ b/interdrv/cvi_vc_drv/module/src/enc_ctx.c
+@@ -248,6 +248,8 @@
+ 	if ((config.u.enc.bitstreamBufSize & 0x3FF) != 0) {
+ 		CVI_VENC_ERR("%s bitstreamBufSize (0x%x) must align to 1024\n",
+ 			     __func__, config.u.enc.bitstreamBufSize);
++		/* Give back the reference jpege_init() took. */
++		CVIJpgUninit();
+ 		return CVI_ERR_VENC_NOT_SUPPORT;
+ 	}
+ 	prcatt = &pChnAttr->stRcAttr;
+@@ -278,7 +280,10 @@
+ 	jpghandle = CVIJpgOpen(config);
+ 	if (jpghandle == NULL) {
+ 		CVI_VENC_ERR("%s CVIJpgOpen failed !\n", __func__);
+-		jpege_close(pEncCtx);
++		/* jpege_close() does nothing without a handle: give back
++		 * the reference jpege_init() took.
++		 */
++		CVIJpgUninit();
+ 		return CVI_ERR_VENC_NULL_PTR;
+ 	}
+ 	pEncCtx->ext.jpeg.handle = jpghandle;

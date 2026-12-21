@@ -606,6 +606,19 @@ a rollback on failure. The server can run without the USB gadget.
   `/etc/kvm/usb`, which the image marks for the server with
   `/usr/share/nanokvm/usb-flags-layout` and `/etc/kvm/usb/.layout-v1`). The default composition is keyboard, mouse and touch
   panel, on the DWC3 controller in device mode.
+
+  **Settings → USB** selects the role of the HID port. The kernel starts
+  in device mode and the service applies the saved selection. Host unbinds
+  the gadget and starts xHCI at USB 2.0 High Speed or below. Returning to
+  device mode restores the saved composition. Off leaves the gadget
+  unbound. Use Ethernet or Wi-Fi for this change because USB networking
+  disconnects with the gadget.
+
+  Power the Pro separately and disconnect the computer from HID before
+  selecting Host. The board's ability to supply 5 V on HID is unconfirmed.
+  Patch 0057 changes the AX630C VBUSVALID input with the role. It leaves
+  the external power and overcurrent pins untouched. The role follows the
+  setting, without automatic switching from the ID pin.
 - `nkos-video` loads the HDMI capture drivers: `lt6911-manage` powers the
   LT6911UXC or LT6911D and reports the source's mode in `/proc/lt6911_info` (`width`,
   `height`, `fps`, `hdmi_rx_status`), and `open_vin_csi2` with

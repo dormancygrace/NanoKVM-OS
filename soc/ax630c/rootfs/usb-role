@@ -1,0 +1,46 @@
+#!/bin/sh
+# AX630C has one USB2 port. DWC3 queues a role change, so the role
+# attribute can change before the new controller is ready.
+case "$1" in
+    device|host) role=$1 ;;
+    *) exit 2 ;;
+esac
+
+udc_ready() {
+    for state in /sys/class/udc/*/state; do
+        [ -f "$state" ] && return 0
+    done
+    return 1
+}
+
+# A userspace update may precede the dual-role kernel and device tree.
+set -- /sys/class/usb_role/*/role
+if [ ! -e "$1" ]; then
+    if [ "$role" = device ] && udc_ready; then exit 0; fi
+    echo "USB mode: no role switch for $role" >&2
+    exit 1
+fi
+if [ "$#" -ne 1 ]; then
+    echo "USB mode: expected one AX630C role switch" >&2
+    exit 1
+fi
+printf '%s\n' "$role" > "$1" || exit 1
+
+# Check the UDC before binding configfs, or the xHCI root hub before
+# reporting success. A failed probe must reach the server's rollback.
+n=0
+while [ "$n" -lt 50 ]; do
+    if read -r current < "$1" && [ "$current" = "$role" ]; then
+        if [ "$role" = device ]; then
+            udc_ready && exit 0
+        else
+            for bus in /sys/bus/platform/devices/xhci-hcd.*/usb*/busnum; do
+                [ -f "$bus" ] && exit 0
+            done
+        fi
+    fi
+    sleep 0.1
+    n=$((n + 1))
+done
+echo "USB mode: timed out waiting for $role controller" >&2
+exit 1

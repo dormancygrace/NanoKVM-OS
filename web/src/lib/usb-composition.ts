@@ -32,7 +32,7 @@ export type UsbIdentity = {
 export type UsbRole = 'gadget' | 'host' | 'off';
 // What the port supplies to a device attached to it: nothing (PCIe), the
 // board's 5 V rail (Cube), or the port is itself the power input (Lite).
-export type UsbPortPower = 'none' | 'board' | 'shared';
+export type UsbPortPower = 'none' | 'board' | 'shared' | 'pro';
 // The mode the settings show. "Disabled" is the off role, and also a gadget
 // without any function.
 export type UsbModeChoice = 'gadget' | 'host' | 'disabled';

@@ -2025,6 +2025,7 @@
           "high": "Vysoká rychlost"
         },
         "power": {
+          "pro": "Před přepnutím do režimu hostitele odpojte počítač od portu HID. Napájejte Pro samostatně. Port HID nemusí připojenému zařízení dodávat 5 V.",
           "none": "Tato deska nepřivádí na port USB napětí 5 V. I zařízení nebo rozbočovač USB s vlastním napájením potřebuje k připojení 5 V na vodiči VBUS. Použijte napájecí injektor USB, který propouští data a přivádí 5 V pouze na stranu připojeného zařízení.",
           "board": "U desek s osazenou propojkou 5 V sdílí port USB napájení s deskou bez samostatného omezení proudu nebo ochrany. Deska nedokáže zjistit, zda je propojka osazena. Pokud na portu není 5 V, použijte napájecí injektor USB, který propouští data a napájí pouze připojené zařízení.",
           "shared": "Jediný port USB-C slouží také k napájení desky. V režimu hostitele napájejte desku přes piny 5 V na kolíkovém konektoru. Pokud je osazena propojka 5 V, port sdílí toto napájení bez samostatného omezení proudu nebo ochrany. Pokud propojka chybí, použijte napájecí injektor USB, který propouští data a napájí pouze připojené zařízení."

@@ -396,14 +396,13 @@ uses `rootfs/kvm_pro.c` for VIN, `rootfs/transform.c` for DMA buffers
 and image operations, and `rootfs/hantro.c` for the encoders.
 
 I use `-mcpu=ax630c` for the AArch64 programs and libraries I compile,
-including the initramfs and boot helper, when Clang supports the
-[NanoKVM profile](https://github.com/dormancygrace/nanokvm-llvm/pull/67).
-Put the unpacked toolchain's `bin` directory first on PATH for these
-builds. The profile selects both the instruction set and scheduling
-model. I leave `-march` and `-mtune` unset. Older compilers use
-`-mcpu=cortex-a53+nocrypto`. Both targets enable NEON and CRC32.
-Plain `cortex-a53` also enables AES, PMULL and SHA instructions that
-the Pro lacks. Alpine packages keep their distribution flags.
+including the initramfs and boot helper. It is the
+[nanokvm-llvm](https://github.com/dormancygrace/nanokvm-llvm) profile of
+the Pro and selects both the instruction set, with NEON and CRC32, and the
+scheduling model. Plain `cortex-a53` also enables AES, PMULL and SHA
+instructions that the Pro lacks. The kernel, its
+modules and the boot stages set their own instruction set and take the
+schedule with `-mtune=ax630c`. Alpine packages keep their distribution flags.
 
 I build the pinned OpenSSL with `-O3` and the Pro CPU profile. The
 [Alpine build](https://github.com/alpinelinux/aports/blob/3.25-stable/main/openssl/APKBUILD)
@@ -853,7 +852,7 @@ range by address, and without that the output CRC is wrong.
 
 ## Factory slot B installation
 
-For a complete local build, set `LLVM_ROOT` to the pinned NanoKVM LLVM SDK
+For a complete local build, set `C906_ROOT` and `LLVM_ROOT` (see [Build](#build))
 and run `NANOKVM_VERSION=v5.4.0 soc/ax630c/build-release.sh OUT` on an
 x86-64 Linux host with the Release workflow prerequisites. Use a dedicated
 build directory outside the checkout. The local archive is
@@ -883,8 +882,7 @@ U-Boot, so it is gone once the image is written. The way back is the boot
 ROM's download mode (hold User for about 10 s while powering on) with
 Sipeed's AXDL tool and their `.axp` image.
 
-I build the early stages with the NanoKVM LLVM SDK. The AArch64 target
-uses the SDK tools directly. The C906 backend applies to the SG2002.
+I build the early stages with nanokvm-llvm and `-mtune=ax630c` too.
 
 - The ROM loads the Sipeed AX620E SPL with DDR initialization. The SPL
   loads TF-A, OP-TEE and U-Boot from the selected slot. The DDR-init
@@ -941,11 +939,15 @@ the file system to the end of the eMMC. An update writes a new image to
 
 ## Build
 
-Use the SDK from `soc/sg2002/llvm/release` fetched by the NanoKVM compiler
-bootstrap. Set `LLVM_ROOT` to its extracted directory.
+`soc/sg2002/llvm/fetch WORK` builds nanokvm-llvm, the compiler of both
+platforms, and fetches the LLVM SDK it is based on. nanokvm-llvm comes first
+on PATH; the SDK supplies the tools it does not rebuild.
 
 ```
-export PATH="$LLVM_ROOT/bin:$PATH"
+source soc/sg2002/llvm/release
+export C906_ROOT="$WORK/c906/tool"
+export LLVM_ROOT="$WORK/compiler/LLVM-$LLVM_VERSION-Linux-X64"
+export PATH="$C906_ROOT/bin:$LLVM_ROOT/bin:$PATH"
 soc/ax630c/build-boot.sh -o BOOT
 soc/ax630c/build-kernel.sh -o OUT -s SYSROOT -k BOOT/sdk/tools/imgsign/private.pem
 soc/ax630c/build-uboot.sh -o OUT -k BOOT/sdk/tools/imgsign/private.pem
@@ -963,7 +965,7 @@ writes `u-boot.bin`, `uboot.gz` and, with the key, `uboot.img`.
 Install `binutils-aarch64-linux-gnu` on Debian or Ubuntu. U-Boot uses
 the external AArch64 assembler even when compiled with Clang.
 
-LLVM 23 and dtc come from PATH. OUT must be new, empty or an earlier output
+nanokvm-llvm and dtc come from PATH. OUT must be new, empty or an earlier output
 of the script: it deletes and rebuilds the kernel tree, the build and the
 initramfs below OUT, and refuses an OUT that overlaps SYSROOT, the key or the
 repository. `OUT/SHA256SUMS` lists the files of this run. The key must be
@@ -1048,7 +1050,7 @@ card is lost until a reboot. Boot is not affected.
 ## Continuous integration
 
 The **Pro installer and image contents** job builds slot B on changes
-to Pro or its shared inputs. It uses the pinned LLVM SDK for AArch64 and
+to Pro or its shared inputs. It uses the same nanokvm-llvm build as the SG2002 and
 runs independently of the SG2002 kernel and its execution profile. It
 verifies the installer checksum and compares the server, web entry point,
 capture and audio components, NPU runtime, helpers, models and dictionaries

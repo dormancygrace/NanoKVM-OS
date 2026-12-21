@@ -51,11 +51,8 @@ lock_files() { locks=("$repo/soc/ax630c/sources.lock"); }
 lock_files
 fetch ax620e-sdk tf-a optee-os
 
-# Use the same SDK as the system compiler. The C906 backend is RISC-V only.
+# The same compiler as the system.
 source "$repo/soc/sg2002/llvm/release"
-if [[ -n ${LLVM_ROOT:-} ]]; then
-    export PATH="$LLVM_ROOT/bin:$PATH"
-fi
 for tool in clang ld.lld llvm-objcopy llvm-objdump llvm-nm llvm-ar llvm-readelf; do
     version=$("$tool" --version)
     [[ -n "$LLVM_VERSION" && " ${version//$'\n'/ } " == *" $LLVM_VERSION "* ]] ||
@@ -98,7 +95,7 @@ sed -i 's/static char \*boot_image_file;/static char *boot_image_file __attribut
 # Drop the compile-time strip option and the unused GCC runtime.
 sed -i 's/ -s / /g; s/ -L $(shell dirname .* -lgcc$//' "$bl1/spl/Makefile"
 make -C "$bl1/spl" -j"$jobs" p=$project CONFIG_PROJECT=AX620E_CFG SUPPORT_OPTEE=TRUE \
-    CC="clang --target=aarch64-none-elf -std=gnu11" LD=ld.lld OBJCOPY=llvm-objcopy \
+    CC="clang --target=aarch64-none-elf -mtune=ax630c -std=gnu11" LD=ld.lld OBJCOPY=llvm-objcopy \
     OBJDUMP=llvm-objdump >/dev/null
 spl=$bl1/spl/spl_$project.bin
 symbols=$(llvm-nm "${spl%.bin}.axf")
@@ -131,7 +128,7 @@ for v in "BL31_BASE:$atf_addr" "BL31_SIZE:$atf_size"; do
         { echo "${v%%:*} is ${got:-missing} in $def, the SDK's project says ${v#*:}" >&2; exit 1; }
 done
 # The empty timestamp keeps the build time out of the image.
-make -C "$atf" -j"$jobs" ARCH=aarch64 PLAT=ax630c SPD=opteed DEBUG=0 LOG_LEVEL=10 \
+CFLAGS=-mtune=ax630c make -C "$atf" -j"$jobs" ARCH=aarch64 PLAT=ax630c SPD=opteed DEBUG=0 LOG_LEVEL=10 \
     CC=clang LD=ld.lld AR=llvm-ar OC=llvm-objcopy OD=llvm-objdump NM=llvm-nm \
     BUILD_MESSAGE_TIMESTAMP='""' BUILD_BASE="$out/build/atf" bl31 >/dev/null
 python3 "$here/tools/axpack.py" pack "$out/build/atf/ax630c/release/bl31.bin" "$out/atf.gz" >/dev/null

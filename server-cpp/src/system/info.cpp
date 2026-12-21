@@ -1,13 +1,13 @@
-// GET /api/vm/info (addresses, mDNS name, application version, device key) and GET /api/vm/hardware (board revision,
+// GET /api/vm/info (addresses, mDNS name, application version, device key, model) and GET /api/vm/hardware (board revision,
 // ATX switch), as the Go server's service/vm/info.go.
 
 #include "system/info.hpp"
 
 #include "api/response.hpp"
 #include "auth/session.hpp"
+#include "common/arch.hpp"
 #include "system/atx.hpp"
 #include "system/hardware.hpp"
-#include "video/screen.hpp"
 
 #include <glaze/glaze.hpp>
 
@@ -18,6 +18,7 @@
 #include <netinet/in.h>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <sys/stat.h>
 #include <vector>
 
@@ -48,7 +49,7 @@ std::string read_line(const char *path, const char *fallback = "")
 
 std::string device_model()
 {
-	if (video::booted_video_pool().ax630c) {
+	if constexpr (std::string_view(alpine_arch) == "aarch64") {
 		// Sipeed version_fix recognizes (Desk- and (ATX- in the receiver version.
 		const auto version = read_line("/proc/lt6911_info/version");
 		if (version.contains("(Desk-")) return "NanoKVM Pro Desk";

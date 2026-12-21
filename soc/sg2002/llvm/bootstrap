@@ -5,7 +5,7 @@ cd "$B/musl-1.2.6"
 isa=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["userspace_isa"])' "$W/soc/sg2002/cpu-profile.json")
 isa=${isa/_xtheadvector/}
 export CC="$K/bin/clang --target=$A --sysroot=$R -fuse-ld=lld -Qunused-arguments" AR="$T/bin/llvm-ar" RANLIB="$T/bin/llvm-ranlib"
-export CFLAGS="-march=$isa -mabi=lp64d -mtune=thead-c906 -fno-vectorize -fno-slp-vectorize -ffile-prefix-map=$B/musl-1.2.6=musl"
+export CFLAGS="-march=$isa -mabi=lp64d -mtune=thead-c906 -mno-strict-align -fno-vectorize -fno-slp-vectorize -ffile-prefix-map=$B/musl-1.2.6=musl"
 export LDFLAGS="-fuse-ld=lld -Wl,-soname,libc.musl-riscv64.so.1"
 export LIBCC=$R/usr/lib/libclang_rt.builtins.a
 ./configure --host="$A" --prefix=/usr --disable-wrapper

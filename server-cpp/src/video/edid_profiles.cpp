@@ -94,6 +94,7 @@ std::vector<int> monitor_rates(const Hardware &hw, std::uint16_t height)
 		return wider_rates_for(hw, height);
 	}
 	if (height == 0) height = auto_height(hw);
+	if (hw.board == "pro" && hw.chip == "ux" && height == 1080) return {120, 90, 75, 60, 30};
 	if (auto it = wider_rates.find(height); it != wider_rates.end()) return it->second;
 	if (auto it = monitor_rate_table.find(height); it != monitor_rate_table.end()) return it->second;
 	return {};

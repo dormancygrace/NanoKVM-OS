@@ -39,6 +39,8 @@ void check_screen();
 // native capture a changed rate (kvmv_set_capture_fps).
 Screen capture_screen();
 int capture_rate_limit(int width, int height);
+int hdmi_rate_limit(int fps);
+int avc_rate_limit(const Screen &s);
 // The frame rate one viewer asked for (a RustDesk client, common.ViewerRateLimit): the capture runs at no more than
 // the lowest of them (10..120). fps 0 removes the viewer's limit. Loop thread.
 void set_viewer_rate(const void *viewer, int fps);
@@ -69,7 +71,11 @@ inline constexpr bool axera_codecs = std::string_view(alpine_arch) == "aarch64";
 inline constexpr int mjpeg_max_long_side = axera_codecs ? 4096 : 2560;
 inline constexpr int h264_max_long_side = axera_codecs ? 3840 : 2560;
 inline constexpr int h264_max_height = axera_codecs ? 2160 : 1920;
-inline constexpr const char *h264_blocked_message =
+inline constexpr const char *mjpeg_blocked_message = axera_codecs ?
+	"MJPEG on Pro supports an HDMI input up to 4096 pixels on its long side." :
+	"MJPEG is unavailable while the HDMI input is 3840x2160: use H.264 or H.265";
+inline constexpr const char *h264_blocked_message = axera_codecs ?
+	"H.264 on Pro supports up to 3840x2160. Choose a smaller stream resolution." :
 	"H.264 takes at most 2560x1440 (1080x1920 in portrait): use H.265 or a stream resolution of 1440 or lower "
 	"(1080 or lower in portrait)";
 bool h264_allowed_for(int input_width, int input_height, std::uint16_t stream_height);

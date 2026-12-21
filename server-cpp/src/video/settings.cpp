@@ -137,16 +137,19 @@ std::string capabilities()
 	                                       limit(1080, true), limit(720, true), limit(600, true)};
 	std::vector<RateTier> tiers = {{1280, 720, 120}, {1920, 1088, 100}, {2560, 1440, 60},
 	                               {2560, 1600, 50}, {3440, 1440, 40}, {0, 0, 30}};
+	if (axera_codecs) tiers = {{0, 0, 120}};
 	auto [iw, ih] = capture_input_size();
+	int input_fps = read_video_value("/run/nanokvm/input_fps");
 	bool mjpeg_ok = std::max(iw, ih) <= mjpeg_max_long_side;
 	bool h264_ok = h264_allowed_for(iw, ih, screen().height);
 	std::string mjpeg = std::format(R"({{"available":{}{},"maxSide":{},"tiles":true}})", mjpeg_ok,
 	                                mjpeg_ok ? "" : R"(,"reason":"mjpeg-4k")", mjpeg_max_long_side);
-	std::string h264 = std::format(R"({{"available":{}{},"maxLongSide":{},"maxHeight":{}}})", h264_ok,
-	                               h264_ok ? "" : R"(,"reason":"h264-4k")", h264_max_long_side, h264_max_height);
+	std::string h264 = std::format(R"({{"available":{}{},"maxLongSide":{},"maxHeight":{}{}}})", h264_ok,
+	                               h264_ok ? "" : R"(,"reason":"h264-4k")", h264_max_long_side, h264_max_height,
+	                               axera_codecs ? R"(,"maxMacroblocksPerSecond":983040)" : "");
 	// gin.H: keys in sorted order at every level.
 	std::string input = std::format(R"({{"fps":{},"height":{},"maxFps":{},"receiver":{},"width":{}}})",
-	                                read_video_value("/run/nanokvm/input_fps"), ih, capture_rate_limit(iw, ih),
+	                                input_fps, ih, axera_codecs ? hdmi_rate_limit(input_fps) : capture_rate_limit(iw, ih),
 	                                api::quote(monitor::receiver_model()), iw);
 	std::string portrait_json = std::format(R"({{"enabled":{},"profiles":{},"resolution":{}}})", monitor::portrait_enabled(),
 	                                        json(portraits), monitor::portrait_resolution());

@@ -33,11 +33,6 @@ namespace nkos::video {
 namespace {
 
 constexpr int max_quality = 20000;
-constexpr const char *mjpeg_blocked_message =
-	"MJPEG is unavailable while the HDMI input is 3840x2160: use H.264 or H.265";
-constexpr const char *h264_blocked_message =
-	"H.264 takes at most 2560x1440 (1080x1920 in portrait): use H.265 or a stream resolution of 1440 or lower "
-	"(1080 or lower in portrait)";
 constexpr const char *power_cycle_message = "Physical power cycle required after EDID programming; confirm before writing";
 constexpr const char *transport_file = "/kvmapp/kvm/transport";
 constexpr const char *hevc_direct_file = "/etc/kvm/hevc_vi_direct";

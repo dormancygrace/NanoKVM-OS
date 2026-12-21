@@ -18,7 +18,7 @@ cp "$repo/soc/sg2002/support/nanokvm_update_edid/E21_NanoKVM.bin" "$e/"
 "$py" "$repo/firmware/probes/edid120/build_experimental_fhd_high.py" --rate 75 \
     --input "$e/NanoKVM-QHD40.bin" --output "$e/NanoKVM-final-video-profiles.bin" --force
 "$py" "$repo/firmware/probes/edid120/build_final_monitor_profiles.py" \
-    --input "$e/NanoKVM-final-video-profiles.bin" --output "$e/monitor-profiles"
+    --input "$e/NanoKVM-final-video-profiles.bin" --output "$e/monitor-profiles" "${@:3}"
 "$py" "$repo/soc/sg2002/scripts/build-portrait-edid.py" --input "$e/E21_NanoKVM.bin" --output "$e/NanoKVM-portrait-1080x1920.bin"
 "$py" "$repo/soc/sg2002/scripts/build-portrait-edid.py" --profile hd --input "$e/E21_NanoKVM.bin" --output "$e/NanoKVM-portrait-720x1280.bin"
 "$py" "$repo/soc/sg2002/scripts/build-portrait-edid.py" --profile max --input "$e/E21_NanoKVM.bin" --output "$e/NanoKVM-portrait-1440x2560.bin"

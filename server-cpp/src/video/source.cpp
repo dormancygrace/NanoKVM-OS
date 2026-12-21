@@ -212,7 +212,7 @@ int normalized_fps(int fps) { return fps < 1 ? 30 : fps; }
 vision::CaptureParams capture_params(Codec codec, const Screen &s)
 {
 	return {s.width, s.height, s.bitrate, static_cast<std::uint8_t>(native_codec(codec)),
-	        static_cast<std::uint8_t>(normalized_fps(s.fps))};
+	        static_cast<std::uint8_t>(normalized_fps(axera_codecs && codec == Codec::h264 ? avc_rate_limit(s) : s.fps))};
 }
 
 // The profile of the H.264 stream: the lowest one its subscribers take (Subscriber::max_h264_profile).

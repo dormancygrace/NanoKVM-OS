@@ -73,6 +73,7 @@ export type H264Capability = {
   reason?: Reason;
   maxLongSide: number;
   maxHeight: number;
+  maxMacroblocksPerSecond?: number;
 };
 export type RateTier = { longSide: number; shortSide: number; fps: number };
 
@@ -269,6 +270,11 @@ export function effectiveFps(draft: VideoDraft, caps: VideoCapabilities) {
     rateLimit(caps.stream.rateTiers, caps.input.width, caps.input.height),
     rateLimit(caps.stream.rateTiers, out.width, out.height)
   );
+  const blocks = caps.stream.h264?.maxMacroblocksPerSecond;
+  if (blocks && draft.transport !== 'mjpeg' && draft.codec === 'h264' && out.width && out.height) {
+    const perFrame = Math.ceil(out.width / 16) * Math.ceil(out.height / 16);
+    fps = Math.min(fps, Math.floor(blocks / perFrame));
+  }
   if (draft.portrait) {
     const profile = portraitProfile(caps, draft.portrait);
     if (profile) fps = Math.min(fps, profile.rate);

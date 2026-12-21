@@ -148,7 +148,7 @@ ln -s /usr/libexec/nanokvm/legacy/S50sshd "$r/etc/init.d/S50sshd"
 chmod 0755 "$r"/etc/init.d/nkos-*
 install -m 0755 "$out/nkos-boot-ok" "$out/nkos-shutdown" "$out/nanokvm_update_edid" "$r/usr/sbin/"
 profiles=$r/usr/share/nanokvm/edid
-bash "$repo/platform/build-edid.sh" python3 "$profiles"
+bash "$repo/platform/build-edid.sh" python3 "$profiles" --pro
 python3 "$here/tools/edid-audio.py" "$profiles"/NanoKVM-monitor-*.bin \
     "$profiles"/NanoKVM-portrait-*.bin "$profiles/NanoKVM-final-video-profiles.bin"
 mkdir -p "$r/media/stock"

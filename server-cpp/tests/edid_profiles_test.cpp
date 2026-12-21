@@ -26,8 +26,13 @@ int main()
 	CHECK(profile_path_at(pro, "/edid", 2160, 30, missing) == "/edid/NanoKVM-monitor-2160.bin");
 	for (auto height : {0, 720, 1080, 1440, 2160, 3440})
 		for (int fps : {30, 50, 60, 90, 120})
-			CHECK(profile_path_at(pro_d, "/edid", height, fps, available) ==
-			      profile_path_at(pro, "/edid", height, fps, available));
+			if (fps == 120 && (height == 1080 || height == 0)) {
+				CHECK(profile_path_at(pro, "/edid", height, fps, available) == "/edid/NanoKVM-monitor-1080-120.bin");
+				CHECK(profile_path_at(pro_d, "/edid", height, fps, available) == "/edid/NanoKVM-monitor-1080-90.bin");
+			} else {
+				CHECK(profile_path_at(pro_d, "/edid", height, fps, available) ==
+				      profile_path_at(pro, "/edid", height, fps, available));
+			}
 	const Hardware cube{"alpha", "c"};
 	CHECK(cube.power_cycle());
 	CHECK(!cube.high_refresh());

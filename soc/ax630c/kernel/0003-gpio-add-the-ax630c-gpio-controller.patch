@@ -8,10 +8,10 @@ where they are GPL-2.0; the Kconfig and Makefile hooks follow its kernel
 package.
 
 diff --git a/drivers/gpio/Kconfig b/drivers/gpio/Kconfig
-index a48586bb8..88b0eceba 100644
+index 55e4280..952719d 100644
 --- a/drivers/gpio/Kconfig
 +++ b/drivers/gpio/Kconfig
-@@ -214,6 +214,22 @@ config GPIO_RASPBERRYPI_EXP
+@@ -235,6 +235,22 @@ config GPIO_RASPBERRYPI_EXP
  	  Turn on GPIO support for the expander on Raspberry Pi 3 boards, using
  	  the firmware mailbox to communicate with VideoCore on BCM283x chips.
  
@@ -35,20 +35,20 @@ index a48586bb8..88b0eceba 100644
  	bool "Broadcom Kona GPIO"
  	depends on ARCH_BCM_MOBILE || COMPILE_TEST
 diff --git a/drivers/gpio/Makefile b/drivers/gpio/Makefile
-index dc9e6d643..a1b1cb905 100644
+index 88f7488..4374d80 100644
 --- a/drivers/gpio/Makefile
 +++ b/drivers/gpio/Makefile
-@@ -40,6 +40,7 @@ obj-$(CONFIG_GPIO_ARIZONA)		+= gpio-arizona.o
- obj-$(CONFIG_GPIO_ASPEED)		+= gpio-aspeed.o
+@@ -42,6 +42,7 @@ obj-$(CONFIG_GPIO_ASPEED)		+= gpio-aspeed.o
  obj-$(CONFIG_GPIO_ASPEED_SGPIO)		+= gpio-aspeed-sgpio.o
  obj-$(CONFIG_GPIO_ATH79)		+= gpio-ath79.o
+ obj-$(CONFIG_GPIO_AXIADO_SGPIO)		+= gpio-axiado-sgpio.o
 +obj-$(CONFIG_GPIO_AX630C)		+= gpio-ax630c.o
  obj-$(CONFIG_GPIO_BCM_KONA)		+= gpio-bcm-kona.o
  obj-$(CONFIG_GPIO_BCM_XGS_IPROC)	+= gpio-xgs-iproc.o
  obj-$(CONFIG_GPIO_BD71815)		+= gpio-bd71815.o
 diff --git a/drivers/gpio/gpio-ax630c.c b/drivers/gpio/gpio-ax630c.c
 new file mode 100644
-index 000000000..bc9d83b0f
+index 0000000..bc9d83b
 --- /dev/null
 +++ b/drivers/gpio/gpio-ax630c.c
 @@ -0,0 +1,500 @@

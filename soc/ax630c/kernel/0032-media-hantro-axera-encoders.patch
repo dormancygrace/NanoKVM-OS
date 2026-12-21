@@ -7,11 +7,12 @@ Original authors:
   Paul Kocialkowski <paulk@sys-base.io>
   Cocoa <i@uwucocoa.moe>
 
-Rebased on 7.3.9. Use the encode override flag and YCbCr enum, and
+Rebased on 7.4. Use the encode override flag and YCbCr enum, and
 attach the reserved coherent pool on boards with a memory-region.
 
 diff --git a/Documentation/devicetree/bindings/media/axera,ax620e-jenc.yaml b/Documentation/devicetree/bindings/media/axera,ax620e-jenc.yaml
 new file mode 100644
+index 0000000..8b49acc
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/media/axera,ax620e-jenc.yaml
 @@ -0,0 +1,57 @@
@@ -73,9 +74,10 @@ new file mode 100644
 +        resets = <&vpu_sys AX620E_VPU_RST_JENC>;
 +    };
 diff --git a/drivers/media/platform/verisilicon/Kconfig b/drivers/media/platform/verisilicon/Kconfig
+index 3272a24..ba8fed2 100644
 --- a/drivers/media/platform/verisilicon/Kconfig
 +++ b/drivers/media/platform/verisilicon/Kconfig
-@@ -4,7 +4,7 @@
+@@ -4,7 +4,7 @@ comment "Verisilicon media platform drivers"
  
  config VIDEO_HANTRO
  	tristate "Hantro VPU driver"
@@ -84,7 +86,7 @@ diff --git a/drivers/media/platform/verisilicon/Kconfig b/drivers/media/platform
  	depends on V4L_MEM2MEM_DRIVERS
  	depends on VIDEO_DEV
  	select MEDIA_CONTROLLER
-@@ -12,6 +12,8 @@
+@@ -12,6 +12,8 @@ config VIDEO_HANTRO
  	select VIDEOBUF2_VMALLOC
  	select V4L2_MEM2MEM_DEV
  	select V4L2_H264
@@ -93,11 +95,10 @@ diff --git a/drivers/media/platform/verisilicon/Kconfig b/drivers/media/platform
  	select V4L2_JPEG_HELPER
  	select V4L2_VP9
  	help
-@@ -28,6 +30,14 @@
- 	help
+@@ -29,6 +31,14 @@ config VIDEO_HANTRO_HEVC_RFC
  	  Enable the reference frame compression feature for the HEVC codec.
  	  It will use more memory but save bandwidth on memory bus.
-+
+ 
 +config VIDEO_HANTRO_AX620E
 +	bool "Hantro VC8000E JPEG and H.264 encoders on Axera AX620E"
 +	depends on VIDEO_HANTRO
@@ -105,13 +106,15 @@ diff --git a/drivers/media/platform/verisilicon/Kconfig b/drivers/media/platform
 +	default y
 +	help
 +	  Enable support for the JPEG and H.264 encoders of Axera AX620E SoCs.
- 
++
  config VIDEO_HANTRO_IMX8M
  	bool "Hantro VPU i.MX8M support"
+ 	depends on VIDEO_HANTRO
 diff --git a/drivers/media/platform/verisilicon/Makefile b/drivers/media/platform/verisilicon/Makefile
+index f6f019d..58eda2f 100644
 --- a/drivers/media/platform/verisilicon/Makefile
 +++ b/drivers/media/platform/verisilicon/Makefile
-@@ -7,6 +7,9 @@
+@@ -7,6 +7,9 @@ hantro-vpu-y += \
  		hantro_v4l2.o \
  		hantro_postproc.o \
  		hantro_h1_jpeg_enc.o \
@@ -121,19 +124,20 @@ diff --git a/drivers/media/platform/verisilicon/Makefile b/drivers/media/platfor
  		hantro_g1.o \
  		hantro_g1_h264_dec.o \
  		hantro_g1_mpeg2_dec.o \
-@@ -20,6 +23,10 @@
- 		hantro_mpeg2.o \
+@@ -21,6 +24,10 @@ hantro-vpu-y += \
  		hantro_vp8.o \
  		hantro_vp9.o
-+
+ 
 +hantro-vpu-$(CONFIG_VIDEO_HANTRO_AX620E) += \
 +		axera_vpu_hw.o \
 +		hantro_vc8000e_jpeg_enc.o
- 
++
  hantro-vpu-$(CONFIG_VIDEO_HANTRO_IMX8M) += \
  		imx8m_vpu_hw.o
+ 
 diff --git a/drivers/media/platform/verisilicon/axera_vpu_hw.c b/drivers/media/platform/verisilicon/axera_vpu_hw.c
 new file mode 100644
+index 0000000..59d6e2e
 --- /dev/null
 +++ b/drivers/media/platform/verisilicon/axera_vpu_hw.c
 @@ -0,0 +1,139 @@
@@ -277,9 +281,10 @@ new file mode 100644
 +	.h264_enc_fixed_num_lengths = 1,
 +};
 diff --git a/drivers/media/platform/verisilicon/hantro.h b/drivers/media/platform/verisilicon/hantro.h
+index 0353de1..427f0b8 100644
 --- a/drivers/media/platform/verisilicon/hantro.h
 +++ b/drivers/media/platform/verisilicon/hantro.h
-@@ -32,6 +32,8 @@
+@@ -32,6 +32,8 @@ struct hantro_codec_ops;
  struct hantro_postproc_ops;
  
  #define HANTRO_JPEG_ENCODER	BIT(0)
@@ -288,7 +293,7 @@ diff --git a/drivers/media/platform/verisilicon/hantro.h b/drivers/media/platfor
  #define HANTRO_ENCODERS		0x0000ffff
  #define HANTRO_MPEG2_DECODER	BIT(16)
  #define HANTRO_VP8_DECODER	BIT(17)
-@@ -77,6 +79,9 @@
+@@ -77,6 +79,9 @@ struct hantro_irq {
   * @double_buffer:		core needs double buffering
   * @legacy_regs:		core uses legacy register set
   * @late_postproc:		postproc must be set up at the end of the job
@@ -298,7 +303,7 @@ diff --git a/drivers/media/platform/verisilicon/hantro.h b/drivers/media/platfor
   * @shared_devices:		an array of device ids that cannot run concurrently
   */
  struct hantro_variant {
-@@ -102,6 +107,7 @@
+@@ -102,6 +107,7 @@ struct hantro_variant {
  	unsigned int double_buffer : 1;
  	unsigned int legacy_regs : 1;
  	unsigned int late_postproc : 1;
@@ -306,7 +311,7 @@ diff --git a/drivers/media/platform/verisilicon/hantro.h b/drivers/media/platfor
  	const struct of_device_id *shared_devices;
  };
  
-@@ -109,6 +115,8 @@
+@@ -109,6 +115,8 @@ struct hantro_variant {
   * enum hantro_codec_mode - codec operating mode.
   * @HANTRO_MODE_NONE:  No operating mode. Used for RAW video formats.
   * @HANTRO_MODE_JPEG_ENC: JPEG encoder.
@@ -315,7 +320,7 @@ diff --git a/drivers/media/platform/verisilicon/hantro.h b/drivers/media/platfor
   * @HANTRO_MODE_H264_DEC: H264 decoder.
   * @HANTRO_MODE_MPEG2_DEC: MPEG-2 decoder.
   * @HANTRO_MODE_VP8_DEC: VP8 decoder.
-@@ -119,6 +127,8 @@
+@@ -119,6 +127,8 @@ struct hantro_variant {
  enum hantro_codec_mode {
  	HANTRO_MODE_NONE = -1,
  	HANTRO_MODE_JPEG_ENC,
@@ -324,7 +329,7 @@ diff --git a/drivers/media/platform/verisilicon/hantro.h b/drivers/media/platfor
  	HANTRO_MODE_H264_DEC,
  	HANTRO_MODE_MPEG2_DEC,
  	HANTRO_MODE_VP8_DEC,
-@@ -260,6 +270,9 @@
+@@ -260,6 +270,9 @@ struct hantro_ctx {
  	struct v4l2_pix_format_mplane dst_fmt;
  	struct v4l2_pix_format_mplane ref_fmt;
  
@@ -334,7 +339,7 @@ diff --git a/drivers/media/platform/verisilicon/hantro.h b/drivers/media/platfor
  	struct v4l2_ctrl_handler ctrl_handler;
  	int jpeg_quality;
  	int bit_depth;
-@@ -271,6 +284,8 @@
+@@ -271,6 +284,8 @@ struct hantro_ctx {
  	/* Specific for particular codec modes. */
  	union {
  		struct hantro_h264_dec_hw_ctx h264_dec;
@@ -343,7 +348,7 @@ diff --git a/drivers/media/platform/verisilicon/hantro.h b/drivers/media/platfor
  		struct hantro_mpeg2_dec_hw_ctx mpeg2_dec;
  		struct hantro_vp8_dec_hw_ctx vp8_dec;
  		struct hantro_hevc_dec_hw_ctx hevc_dec;
-@@ -465,6 +480,16 @@
+@@ -465,6 +480,16 @@ static __always_inline void hantro_reg_write_relaxed(struct hantro_dev *vpu,
  	vdpu_write_relaxed(vpu, vdpu_read_mask(vpu, reg, val), reg->base);
  }
  
@@ -361,6 +366,7 @@ diff --git a/drivers/media/platform/verisilicon/hantro.h b/drivers/media/platfor
  dma_addr_t hantro_get_ref(struct hantro_ctx *ctx, u64 ts);
  
 diff --git a/drivers/media/platform/verisilicon/hantro_drv.c b/drivers/media/platform/verisilicon/hantro_drv.c
+index 3734ea7..98cda0d 100644
 --- a/drivers/media/platform/verisilicon/hantro_drv.c
 +++ b/drivers/media/platform/verisilicon/hantro_drv.c
 @@ -12,6 +12,7 @@
@@ -371,50 +377,7 @@ diff --git a/drivers/media/platform/verisilicon/hantro_drv.c b/drivers/media/pla
  #include <linux/of.h>
  #include <linux/of_platform.h>
  #include <linux/platform_device.h>
-@@ -170,29 +171,34 @@
- static void device_run(void *priv)
- {
- 	struct hantro_ctx *ctx = priv;
-+	struct hantro_dev *vpu = ctx->dev;
- 	struct vb2_v4l2_buffer *src, *dst;
- 	int ret;
- 
- 	src = hantro_get_src_buf(ctx);
- 	dst = hantro_get_dst_buf(ctx);
- 
--	ret = pm_runtime_resume_and_get(ctx->dev->dev);
-+	ret = pm_runtime_resume_and_get(vpu->dev);
- 	if (ret < 0)
--		goto err_cancel_job;
--
--	ret = clk_bulk_enable(ctx->dev->variant->num_clocks, ctx->dev->clocks);
-+		goto err_cancel_job_no_pm;
-+
-+	ret = clk_bulk_enable(vpu->variant->num_clocks, vpu->clocks);
- 	if (ret)
--		goto err_cancel_job;
-+		goto err_cancel_job_pm;
- 
- 	v4l2_m2m_buf_copy_metadata(src, dst);
- 
- 	if (ctx->codec_ops->run(ctx))
--		goto err_cancel_job;
-+		goto err_cancel_job_clk;
- 
- 	return;
- 
--err_cancel_job:
--	hantro_job_finish_no_pm(ctx->dev, ctx, VB2_BUF_STATE_ERROR);
-+err_cancel_job_clk:
-+	clk_bulk_disable(vpu->variant->num_clocks, vpu->clocks);
-+err_cancel_job_pm:
-+	pm_runtime_put_autosuspend(vpu->dev);
-+err_cancel_job_no_pm:
-+	hantro_job_finish_no_pm(vpu, ctx, VB2_BUF_STATE_ERROR);
- }
- 
- static const struct v4l2_m2m_ops vpu_m2m_ops = {
-@@ -244,7 +250,10 @@
+@@ -236,7 +237,10 @@ queue_init(void *priv, struct vb2_queue *src_vq, struct vb2_queue *dst_vq)
  	dst_vq->io_modes = VB2_MMAP | VB2_DMABUF;
  	dst_vq->drv_priv = ctx;
  	dst_vq->ops = &hantro_queue_ops;
@@ -426,7 +389,7 @@ diff --git a/drivers/media/platform/verisilicon/hantro_drv.c b/drivers/media/pla
  	dst_vq->timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_COPY;
  	dst_vq->lock = &ctx->dev->vpu_mutex;
  	dst_vq->dev = ctx->dev->v4l2_dev.dev;
-@@ -413,6 +422,8 @@
+@@ -405,6 +409,8 @@ static const struct v4l2_ctrl_ops hantro_av1_ctrl_ops = {
  					 V4L2_JPEG_ACTIVE_MARKER_DHT)
  
  static const struct hantro_ctrl controls[] = {
@@ -435,11 +398,10 @@ diff --git a/drivers/media/platform/verisilicon/hantro_drv.c b/drivers/media/pla
  	{
  		.codec = HANTRO_JPEG_ENCODER,
  		.cfg = {
-@@ -439,7 +450,182 @@
+@@ -431,7 +437,182 @@ static const struct hantro_ctrl controls[] = {
  			 */
  			.flags = V4L2_CTRL_FLAG_READ_ONLY,
  		},
--	}, {
 +	},
 +
 +	/* H.264 Encoder */
@@ -521,7 +483,7 @@ diff --git a/drivers/media/platform/verisilicon/hantro_drv.c b/drivers/media/pla
 +			.max = 51,
 +			.def = 24,
 +		},
-+	}, {
+ 	}, {
 +		.codec = HANTRO_H264_ENCODER,
 +		.cfg = {
 +			.id = V4L2_CID_MPEG_VIDEO_H264_P_FRAME_QP,
@@ -619,7 +581,7 @@ diff --git a/drivers/media/platform/verisilicon/hantro_drv.c b/drivers/media/pla
  		.codec = HANTRO_MPEG2_DECODER,
  		.cfg = {
  			.id = V4L2_CID_STATELESS_MPEG2_SEQUENCE,
-@@ -454,7 +640,11 @@
+@@ -446,7 +627,11 @@ static const struct hantro_ctrl controls[] = {
  		.cfg = {
  			.id = V4L2_CID_STATELESS_MPEG2_QUANTISATION,
  		},
@@ -632,7 +594,7 @@ diff --git a/drivers/media/platform/verisilicon/hantro_drv.c b/drivers/media/pla
  		.codec = HANTRO_VP8_DECODER,
  		.cfg = {
  			.id = V4L2_CID_STATELESS_VP8_FRAME,
-@@ -464,7 +654,11 @@
+@@ -456,7 +641,11 @@ static const struct hantro_ctrl controls[] = {
  		.cfg = {
  			.id = V4L2_CID_STATELESS_H264_DECODE_PARAMS,
  		},
@@ -645,7 +607,7 @@ diff --git a/drivers/media/platform/verisilicon/hantro_drv.c b/drivers/media/pla
  		.codec = HANTRO_H264_DECODER,
  		.cfg = {
  			.id = V4L2_CID_STATELESS_H264_SPS,
-@@ -506,7 +700,11 @@
+@@ -498,7 +687,11 @@ static const struct hantro_ctrl controls[] = {
  			BIT(V4L2_MPEG_VIDEO_H264_PROFILE_EXTENDED),
  			.def = V4L2_MPEG_VIDEO_H264_PROFILE_MAIN,
  		}
@@ -658,7 +620,7 @@ diff --git a/drivers/media/platform/verisilicon/hantro_drv.c b/drivers/media/pla
  		.codec = HANTRO_HEVC_DECODER,
  		.cfg = {
  			.id = V4L2_CID_STATELESS_HEVC_DECODE_MODE,
-@@ -558,7 +756,11 @@
+@@ -550,7 +743,11 @@ static const struct hantro_ctrl controls[] = {
  		.cfg = {
  			.id = V4L2_CID_STATELESS_HEVC_SCALING_MATRIX,
  		},
@@ -671,7 +633,7 @@ diff --git a/drivers/media/platform/verisilicon/hantro_drv.c b/drivers/media/pla
  		.codec = HANTRO_VP9_DECODER,
  		.cfg = {
  			.id = V4L2_CID_STATELESS_VP9_FRAME,
-@@ -569,7 +771,11 @@
+@@ -561,7 +758,11 @@ static const struct hantro_ctrl controls[] = {
  		.cfg = {
  			.id = V4L2_CID_STATELESS_VP9_COMPRESSED_HDR,
  		},
@@ -684,7 +646,7 @@ diff --git a/drivers/media/platform/verisilicon/hantro_drv.c b/drivers/media/pla
  		.codec = HANTRO_AV1_DECODER,
  		.cfg = {
  			.id = V4L2_CID_STATELESS_AV1_FRAME,
-@@ -711,6 +917,10 @@
+@@ -703,6 +904,10 @@ static const struct v4l2_file_operations hantro_fops = {
  };
  
  static const struct of_device_id of_hantro_match[] = {
@@ -695,7 +657,7 @@ diff --git a/drivers/media/platform/verisilicon/hantro_drv.c b/drivers/media/pla
  #ifdef CONFIG_VIDEO_HANTRO_ROCKCHIP
  	{ .compatible = "rockchip,px30-vpu",   .data = &px30_vpu_variant, },
  	{ .compatible = "rockchip,rk3036-vpu", .data = &rk3036_vpu_variant, },
-@@ -725,6 +935,7 @@
+@@ -717,6 +922,7 @@ static const struct of_device_id of_hantro_match[] = {
  #endif
  #ifdef CONFIG_VIDEO_HANTRO_IMX8M
  	{ .compatible = "nxp,imx8mm-vpu-g1", .data = &imx8mm_vpu_g1_variant, },
@@ -703,7 +665,7 @@ diff --git a/drivers/media/platform/verisilicon/hantro_drv.c b/drivers/media/pla
  	{ .compatible = "nxp,imx8mq-vpu", .data = &imx8mq_vpu_variant, },
  	{ .compatible = "nxp,imx8mq-vpu-g1", .data = &imx8mq_vpu_g1_variant },
  	{ .compatible = "nxp,imx8mq-vpu-g2", .data = &imx8mq_vpu_g2_variant },
-@@ -922,8 +1133,11 @@
+@@ -914,8 +1120,11 @@ static int hantro_add_func(struct hantro_dev *vpu, unsigned int funcid)
  		vpu->decoder = func;
  		v4l2_disable_ioctl(vfd, VIDIOC_TRY_ENCODER_CMD);
  		v4l2_disable_ioctl(vfd, VIDIOC_ENCODER_CMD);
@@ -715,7 +677,7 @@ diff --git a/drivers/media/platform/verisilicon/hantro_drv.c b/drivers/media/pla
  	}
  
  	video_set_drvdata(vfd, vpu);
-@@ -1095,6 +1309,11 @@
+@@ -1087,6 +1296,11 @@ static int hantro_probe(struct platform_device *pdev)
  
  	match = of_match_node(of_hantro_match, pdev->dev.of_node);
  	vpu->variant = match->data;
@@ -728,9 +690,10 @@ diff --git a/drivers/media/platform/verisilicon/hantro_drv.c b/drivers/media/pla
  	ret = hantro_disable_multicore(vpu);
  	if (ret)
 diff --git a/drivers/media/platform/verisilicon/hantro_h264.c b/drivers/media/platform/verisilicon/hantro_h264.c
+index 2414782..d71e041 100644
 --- a/drivers/media/platform/verisilicon/hantro_h264.c
 +++ b/drivers/media/platform/verisilicon/hantro_h264.c
-@@ -453,13 +453,11 @@
+@@ -453,13 +453,11 @@ int hantro_h264_dec_prepare_run(struct hantro_ctx *ctx)
  	if (WARN_ON(!ctrls->decode))
  		return -EINVAL;
  
@@ -747,6 +710,7 @@ diff --git a/drivers/media/platform/verisilicon/hantro_h264.c b/drivers/media/pl
  		return -EINVAL;
  
 diff --git a/drivers/media/platform/verisilicon/hantro_hw.h b/drivers/media/platform/verisilicon/hantro_hw.h
+index 13e573f..f831318 100644
 --- a/drivers/media/platform/verisilicon/hantro_hw.h
 +++ b/drivers/media/platform/verisilicon/hantro_hw.h
 @@ -12,11 +12,14 @@
@@ -764,12 +728,10 @@ diff --git a/drivers/media/platform/verisilicon/hantro_hw.h b/drivers/media/plat
  
  #define DEC_8190_ALIGN_MASK	0x07U
  
-@@ -67,6 +70,28 @@
- 	dma_addr_t dma;
- 	size_t size;
+@@ -69,6 +72,28 @@ struct hantro_aux_buf {
  	unsigned long attrs;
-+};
-+
+ };
+ 
 +struct hantro_vc8000e_rec_buf {
 +	struct hantro_aux_buf luma;
 +	struct hantro_aux_buf chroma;
@@ -790,10 +752,12 @@ diff --git a/drivers/media/platform/verisilicon/hantro_hw.h b/drivers/media/plat
 +	struct v4l2_hevc_enc enc;
 +	struct hantro_aux_buf nal_tbl;
 +	struct hantro_vc8000e_regs vc8000e_regs;
- };
- 
++};
++
  /* Max. number of entries in the DPB (HW limitation). */
-@@ -402,6 +427,9 @@
+ #define HANTRO_H264_DPB_SIZE		16
+ 
+@@ -402,6 +427,9 @@ enum hantro_enc_fmt {
  	ROCKCHIP_VPU_ENC_FMT_UYVY422 = 3,
  };
  
@@ -803,7 +767,7 @@ diff --git a/drivers/media/platform/verisilicon/hantro_hw.h b/drivers/media/plat
  extern const struct hantro_variant imx8mm_vpu_g1_variant;
  extern const struct hantro_variant imx8mq_vpu_g1_variant;
  extern const struct hantro_variant imx8mq_vpu_g2_variant;
-@@ -438,6 +466,10 @@
+@@ -438,6 +466,10 @@ void hantro_g1_reset(struct hantro_ctx *ctx);
  int hantro_h1_jpeg_enc_run(struct hantro_ctx *ctx);
  int rockchip_vpu2_jpeg_enc_run(struct hantro_ctx *ctx);
  void hantro_h1_jpeg_enc_done(struct hantro_ctx *ctx);
@@ -814,11 +778,10 @@ diff --git a/drivers/media/platform/verisilicon/hantro_hw.h b/drivers/media/plat
  void rockchip_vpu2_jpeg_enc_done(struct hantro_ctx *ctx);
  
  dma_addr_t hantro_h264_get_ref_buf(struct hantro_ctx *ctx,
-@@ -449,6 +481,20 @@
- int hantro_g1_h264_dec_run(struct hantro_ctx *ctx);
+@@ -450,6 +482,20 @@ int hantro_g1_h264_dec_run(struct hantro_ctx *ctx);
  int hantro_h264_dec_init(struct hantro_ctx *ctx);
  void hantro_h264_dec_exit(struct hantro_ctx *ctx);
-+
+ 
 +irqreturn_t hantro_vc8000e_irq(int irq, void *dev_id);
 +void hantro_vc8000e_areas_disable(struct hantro_vc8000e_regs *regs);
 +int hantro_vc8000e_h264_enc_init(struct hantro_ctx *ctx);
@@ -832,20 +795,18 @@ diff --git a/drivers/media/platform/verisilicon/hantro_hw.h b/drivers/media/plat
 +int hantro_h264_enc_prepare_run(struct hantro_ctx *ctx);
 +int hantro_h264_enc_init(struct hantro_ctx *ctx);
 +void hantro_h264_enc_exit(struct hantro_ctx *ctx);
- 
++
  int hantro_hevc_dec_init(struct hantro_ctx *ctx);
  void hantro_hevc_dec_exit(struct hantro_ctx *ctx);
+ int hantro_g2_hevc_dec_run(struct hantro_ctx *ctx);
 diff --git a/drivers/media/platform/verisilicon/hantro_v4l2.c b/drivers/media/platform/verisilicon/hantro_v4l2.c
+index 83af9fa..af0d4f7 100644
 --- a/drivers/media/platform/verisilicon/hantro_v4l2.c
 +++ b/drivers/media/platform/verisilicon/hantro_v4l2.c
-@@ -209,6 +209,41 @@
+@@ -213,6 +213,41 @@ static int vidioc_enum_framesizes(struct file *file, void *priv,
+ 	return 0;
+ }
  
- 	fsize->type = V4L2_FRMSIZE_TYPE_STEPWISE;
- 	fsize->stepwise = fmt->frmsize;
-+
-+	return 0;
-+}
-+
 +static int vidioc_enum_frameintervals(struct file *file, void *priv,
 +				      struct v4l2_frmivalenum *fival)
 +{
@@ -877,10 +838,14 @@ diff --git a/drivers/media/platform/verisilicon/hantro_v4l2.c b/drivers/media/pl
 +	fival->stepwise.max.denominator = 1;
 +	fival->stepwise.step.numerator = 1;
 +	fival->stepwise.step.denominator = 1;
++
++	return 0;
++}
++
+ static int vidioc_enum_fmt(struct file *file, void *priv,
+ 			   struct v4l2_fmtdesc *f, bool capture)
  
- 	return 0;
- }
-@@ -419,10 +454,20 @@
+@@ -419,10 +454,20 @@ hantro_reset_fmt(struct v4l2_pix_format_mplane *fmt,
  
  	fmt->pixelformat = vpu_fmt->fourcc;
  	fmt->field = V4L2_FIELD_NONE;
@@ -905,7 +870,7 @@ diff --git a/drivers/media/platform/verisilicon/hantro_v4l2.c b/drivers/media/pl
  }
  
  static void
-@@ -478,10 +523,23 @@
+@@ -478,10 +523,23 @@ hantro_reset_raw_fmt(struct hantro_ctx *ctx, int bit_depth, bool need_postproc)
  	return ret;
  }
  
@@ -929,7 +894,7 @@ diff --git a/drivers/media/platform/verisilicon/hantro_v4l2.c b/drivers/media/pl
  }
  
  static void
-@@ -575,6 +633,12 @@
+@@ -575,6 +633,12 @@ static int hantro_set_fmt_out(struct hantro_ctx *ctx,
  				     hantro_get_format_depth(pix_mp->pixelformat),
  				     need_postproc);
  
@@ -942,7 +907,7 @@ diff --git a/drivers/media/platform/verisilicon/hantro_v4l2.c b/drivers/media/pl
  	/* Colorimetry information are always propagated. */
  	ctx->dst_fmt.colorspace = pix_mp->colorspace;
  	ctx->dst_fmt.ycbcr_enc = pix_mp->ycbcr_enc;
-@@ -733,6 +797,54 @@
+@@ -733,6 +797,54 @@ static int vidioc_s_selection(struct file *file, void *priv,
  	return 0;
  }
  
@@ -997,7 +962,7 @@ diff --git a/drivers/media/platform/verisilicon/hantro_v4l2.c b/drivers/media/pl
  static const struct v4l2_event hantro_eos_event = {
  	.type = V4L2_EVENT_EOS
  };
-@@ -768,6 +880,7 @@
+@@ -768,6 +880,7 @@ static int vidioc_encoder_cmd(struct file *file, void *priv,
  const struct v4l2_ioctl_ops hantro_ioctl_ops = {
  	.vidioc_querycap = vidioc_querycap,
  	.vidioc_enum_framesizes = vidioc_enum_framesizes,
@@ -1005,7 +970,7 @@ diff --git a/drivers/media/platform/verisilicon/hantro_v4l2.c b/drivers/media/pl
  
  	.vidioc_try_fmt_vid_cap_mplane = vidioc_try_fmt_cap_mplane,
  	.vidioc_try_fmt_vid_out_mplane = vidioc_try_fmt_out_mplane,
-@@ -795,6 +908,8 @@
+@@ -795,6 +908,8 @@ const struct v4l2_ioctl_ops hantro_ioctl_ops = {
  
  	.vidioc_g_selection = vidioc_g_selection,
  	.vidioc_s_selection = vidioc_s_selection,
@@ -1016,6 +981,7 @@ diff --git a/drivers/media/platform/verisilicon/hantro_v4l2.c b/drivers/media/pl
  	.vidioc_try_decoder_cmd = v4l2_m2m_ioctl_stateless_try_decoder_cmd,
 diff --git a/drivers/media/platform/verisilicon/hantro_vc8000e.c b/drivers/media/platform/verisilicon/hantro_vc8000e.c
 new file mode 100644
+index 0000000..1585f32
 --- /dev/null
 +++ b/drivers/media/platform/verisilicon/hantro_vc8000e.c
 @@ -0,0 +1,203 @@
@@ -1224,6 +1190,7 @@ new file mode 100644
 +}
 diff --git a/drivers/media/platform/verisilicon/hantro_vc8000e_h264_enc.c b/drivers/media/platform/verisilicon/hantro_vc8000e_h264_enc.c
 new file mode 100644
+index 0000000..647551d
 --- /dev/null
 +++ b/drivers/media/platform/verisilicon/hantro_vc8000e_h264_enc.c
 @@ -0,0 +1,753 @@
@@ -1982,6 +1949,7 @@ new file mode 100644
 +}
 diff --git a/drivers/media/platform/verisilicon/hantro_vc8000e_hevc_enc.c b/drivers/media/platform/verisilicon/hantro_vc8000e_hevc_enc.c
 new file mode 100644
+index 0000000..03c15e9
 --- /dev/null
 +++ b/drivers/media/platform/verisilicon/hantro_vc8000e_hevc_enc.c
 @@ -0,0 +1,574 @@
@@ -2561,6 +2529,7 @@ new file mode 100644
 +}
 diff --git a/drivers/media/platform/verisilicon/hantro_vc8000e_jpeg_enc.c b/drivers/media/platform/verisilicon/hantro_vc8000e_jpeg_enc.c
 new file mode 100644
+index 0000000..3322d82
 --- /dev/null
 +++ b/drivers/media/platform/verisilicon/hantro_vc8000e_jpeg_enc.c
 @@ -0,0 +1,203 @@
@@ -2769,6 +2738,7 @@ new file mode 100644
 +}
 diff --git a/drivers/media/platform/verisilicon/hantro_vc8000e_regs.h b/drivers/media/platform/verisilicon/hantro_vc8000e_regs.h
 new file mode 100644
+index 0000000..fad1005
 --- /dev/null
 +++ b/drivers/media/platform/verisilicon/hantro_vc8000e_regs.h
 @@ -0,0 +1,2129 @@
@@ -4902,9 +4872,10 @@ new file mode 100644
 +
 +#endif /* HANTRO_VC8000E_REGS_H_ */
 diff --git a/drivers/media/platform/verisilicon/imx8m_vpu_hw.c b/drivers/media/platform/verisilicon/imx8m_vpu_hw.c
+index fa4224d..7c84b09 100644
 --- a/drivers/media/platform/verisilicon/imx8m_vpu_hw.c
 +++ b/drivers/media/platform/verisilicon/imx8m_vpu_hw.c
-@@ -234,6 +234,96 @@
+@@ -234,6 +234,96 @@ static const struct hantro_fmt imx8m_vpu_g2_dec_fmts[] = {
  	},
  };
  
@@ -5001,7 +4972,7 @@ diff --git a/drivers/media/platform/verisilicon/imx8m_vpu_hw.c b/drivers/media/p
  static int imx8mq_vpu_hw_init(struct hantro_dev *vpu)
  {
  	vpu->ctrl_base = vpu->reg_bases[vpu->variant->num_regs - 1];
-@@ -307,6 +397,15 @@
+@@ -307,6 +397,15 @@ static const struct hantro_codec_ops imx8mq_vpu_g2_codec_ops[] = {
  	},
  };
  
@@ -5017,18 +4988,18 @@ diff --git a/drivers/media/platform/verisilicon/imx8m_vpu_hw.c b/drivers/media/p
  /*
   * VPU variants.
   */
-@@ -317,6 +416,10 @@
- 
- static const struct hantro_irq imx8mq_g2_irqs[] = {
+@@ -319,6 +418,10 @@ static const struct hantro_irq imx8mq_g2_irqs[] = {
  	{ "g2", hantro_g2_irq },
-+};
-+
-+static const struct hantro_irq imx8mp_vc8000e_irqs[] = {
-+	{ "vc8000e", hantro_vc8000e_irq },
  };
  
++static const struct hantro_irq imx8mp_vc8000e_irqs[] = {
++	{ "vc8000e", hantro_vc8000e_irq },
++};
++
  static const char * const imx8mq_clk_names[] = { "g1", "g2", "bus" };
-@@ -392,3 +495,13 @@
+ static const char * const imx8mq_reg_names[] = { "g1", "g2", "ctrl" };
+ static const char * const imx8mq_g1_clk_names[] = { "g1" };
+@@ -392,3 +495,13 @@ const struct hantro_variant imx8mm_vpu_g1_variant = {
  	.clk_names = imx8mq_g1_clk_names,
  	.num_clocks = ARRAY_SIZE(imx8mq_g1_clk_names),
  };
@@ -5043,9 +5014,10 @@ diff --git a/drivers/media/platform/verisilicon/imx8m_vpu_hw.c b/drivers/media/p
 +	.num_clocks = 1,
 +};
 diff --git a/drivers/media/v4l2-core/Kconfig b/drivers/media/v4l2-core/Kconfig
+index d50ccac..51492fc 100644
 --- a/drivers/media/v4l2-core/Kconfig
 +++ b/drivers/media/v4l2-core/Kconfig
-@@ -44,6 +44,14 @@
+@@ -44,6 +44,14 @@ config V4L2_JPEG_HELPER
  config V4L2_H264
  	tristate
  
@@ -5061,9 +5033,10 @@ diff --git a/drivers/media/v4l2-core/Kconfig b/drivers/media/v4l2-core/Kconfig
  config V4L2_VP9
  	tristate
 diff --git a/drivers/media/v4l2-core/Makefile b/drivers/media/v4l2-core/Makefile
+index 329f0ea..be05ec6 100644
 --- a/drivers/media/v4l2-core/Makefile
 +++ b/drivers/media/v4l2-core/Makefile
-@@ -29,6 +29,9 @@
+@@ -29,6 +29,9 @@ obj-$(CONFIG_V4L2_CCI) += v4l2-cci.o
  obj-$(CONFIG_V4L2_FLASH_LED_CLASS) += v4l2-flash-led-class.o
  obj-$(CONFIG_V4L2_FWNODE) += v4l2-fwnode.o
  obj-$(CONFIG_V4L2_H264) += v4l2-h264.o
@@ -5074,9 +5047,10 @@ diff --git a/drivers/media/v4l2-core/Makefile b/drivers/media/v4l2-core/Makefile
  obj-$(CONFIG_V4L2_JPEG_HELPER) += v4l2-jpeg.o
  obj-$(CONFIG_V4L2_MEM2MEM_DEV) += v4l2-mem2mem.o
 diff --git a/drivers/media/v4l2-core/v4l2-ctrls-core.c b/drivers/media/v4l2-core/v4l2-ctrls-core.c
+index 6e751a0..b247fe9 100644
 --- a/drivers/media/v4l2-core/v4l2-ctrls-core.c
 +++ b/drivers/media/v4l2-core/v4l2-ctrls-core.c
-@@ -115,6 +115,7 @@
+@@ -115,6 +115,7 @@ static void std_init_compound(const struct v4l2_ctrl *ctrl, u32 idx,
  	struct v4l2_ctrl_fwht_params *p_fwht_params;
  	struct v4l2_ctrl_h264_scaling_matrix *p_h264_scaling_matrix;
  	struct v4l2_ctrl_av1_sequence *p_av1_sequence;
@@ -5084,19 +5058,19 @@ diff --git a/drivers/media/v4l2-core/v4l2-ctrls-core.c b/drivers/media/v4l2-core
  	struct v4l2_ctrl_hevc_sps *p_hevc_sps;
  	void *p = ptr.p + idx * ctrl->elem_size;
  
-@@ -154,6 +155,11 @@
- 	case V4L2_CTRL_TYPE_VP8_FRAME:
+@@ -155,6 +156,11 @@ static void std_init_compound(const struct v4l2_ctrl *ctrl, u32 idx,
  		p_vp8_frame = p;
  		p_vp8_frame->num_dct_parts = 1;
-+		break;
+ 		break;
 +	case V4L2_CTRL_TYPE_HEVC_ENCODE_PARAMS:
 +		p_hevc_encode_params = p;
 +		p_hevc_encode_params->slice_type = V4L2_HEVC_SLICE_TYPE_I;
 +		p_hevc_encode_params->flags = V4L2_HEVC_ENCODE_FLAG_IDR_PIC;
- 		break;
++		break;
  	case V4L2_CTRL_TYPE_VP9_FRAME:
  		p_vp9_frame = p;
-@@ -398,6 +404,9 @@
+ 		p_vp9_frame->profile = 0;
+@@ -398,6 +404,9 @@ void v4l2_ctrl_type_op_log(const struct v4l2_ctrl *ctrl)
  	case V4L2_CTRL_TYPE_H264_PRED_WEIGHTS:
  		pr_cont("H264_PRED_WEIGHTS");
  		break;
@@ -5106,17 +5080,17 @@ diff --git a/drivers/media/v4l2-core/v4l2-ctrls-core.c b/drivers/media/v4l2-core
  	case V4L2_CTRL_TYPE_FWHT_PARAMS:
  		pr_cont("FWHT_PARAMS");
  		break;
-@@ -445,6 +454,9 @@
- 		break;
+@@ -446,6 +455,9 @@ void v4l2_ctrl_type_op_log(const struct v4l2_ctrl *ctrl)
  	case V4L2_CTRL_TYPE_HEVC_DECODE_PARAMS:
  		pr_cont("HEVC_DECODE_PARAMS");
-+		break;
+ 		break;
 +	case V4L2_CTRL_TYPE_HEVC_ENCODE_PARAMS:
 +		pr_cont("HEVC_ENCODE_PARAMS");
- 		break;
++		break;
  	case V4L2_CTRL_TYPE_AV1_SEQUENCE:
  		pr_cont("AV1_SEQUENCE");
-@@ -997,6 +1009,7 @@
+ 		break;
+@@ -997,6 +1009,7 @@ static int std_validate_compound(const struct v4l2_ctrl *ctrl, u32 idx,
  	struct v4l2_ctrl_h264_pred_weights *p_h264_pred_weights;
  	struct v4l2_ctrl_h264_slice_params *p_h264_slice_params;
  	struct v4l2_ctrl_h264_decode_params *p_h264_dec_params;
@@ -5124,7 +5098,7 @@ diff --git a/drivers/media/v4l2-core/v4l2-ctrls-core.c b/drivers/media/v4l2-core
  	struct v4l2_ctrl_hevc_ext_sps_lt_rps *p_hevc_lt_rps;
  	struct v4l2_ctrl_hevc_ext_sps_st_rps *p_hevc_st_rps;
  	struct v4l2_ctrl_hevc_sps *p_hevc_sps;
-@@ -1004,6 +1017,7 @@
+@@ -1004,6 +1017,7 @@ static int std_validate_compound(const struct v4l2_ctrl *ctrl, u32 idx,
  	struct v4l2_ctrl_hevc_slice_params *p_hevc_slice_params;
  	struct v4l2_ctrl_hdr10_mastering_display *p_hdr10_mastering;
  	struct v4l2_ctrl_hevc_decode_params *p_hevc_decode_params;
@@ -5132,12 +5106,10 @@ diff --git a/drivers/media/v4l2-core/v4l2-ctrls-core.c b/drivers/media/v4l2-core
  	struct v4l2_area *area;
  	struct v4l2_rect *rect;
  	void *p = ptr.p + idx * ctrl->elem_size;
-@@ -1220,6 +1234,61 @@
- 			zero_reserved(*dpb_entry);
- 		}
+@@ -1222,6 +1236,61 @@ static int std_validate_compound(const struct v4l2_ctrl *ctrl, u32 idx,
  		zero_reserved(*p_h264_dec_params);
-+		break;
-+
+ 		break;
+ 
 +	case V4L2_CTRL_TYPE_H264_ENCODE_PARAMS:
 +		p_h264_enc_params = p;
 +
@@ -5191,15 +5163,15 @@ diff --git a/drivers/media/v4l2-core/v4l2-ctrls-core.c b/drivers/media/v4l2-core
 +		       sizeof(p_h264_enc_params->reserved0));
 +		memset(&p_h264_enc_params->reserved1, 0,
 +		       sizeof(p_h264_enc_params->reserved1));
- 		break;
- 
- 	case V4L2_CTRL_TYPE_VP8_FRAME:
-@@ -1341,6 +1410,35 @@
- 
- 		if (p_hevc_lt_rps->flags & ~V4L2_HEVC_EXT_SPS_LT_RPS_FLAG_USED_LT)
- 			return -EINVAL;
 +		break;
 +
+ 	case V4L2_CTRL_TYPE_VP8_FRAME:
+ 		p_vp8_frame = p;
+ 
+@@ -1343,6 +1412,35 @@ static int std_validate_compound(const struct v4l2_ctrl *ctrl, u32 idx,
+ 			return -EINVAL;
+ 		break;
+ 
 +	case V4L2_CTRL_TYPE_HEVC_ENCODE_PARAMS:
 +		p_hevc_encode_params = p;
 +
@@ -5227,10 +5199,12 @@ diff --git a/drivers/media/v4l2-core/v4l2-ctrls-core.c b/drivers/media/v4l2-core
 +			p_hevc_encode_params->flags &= ~V4L2_HEVC_ENCODE_FLAG_CABAC_INIT;
 +
 +		zero_reserved(*p_hevc_encode_params);
++		break;
++
+ 	case V4L2_CTRL_TYPE_HDR10_CLL_INFO:
  		break;
  
- 	case V4L2_CTRL_TYPE_HDR10_CLL_INFO:
-@@ -2099,6 +2197,9 @@
+@@ -2099,6 +2197,9 @@ static struct v4l2_ctrl *v4l2_ctrl_new(struct v4l2_ctrl_handler *hdl,
  	case V4L2_CTRL_TYPE_H264_PRED_WEIGHTS:
  		elem_size = sizeof(struct v4l2_ctrl_h264_pred_weights);
  		break;
@@ -5240,20 +5214,21 @@ diff --git a/drivers/media/v4l2-core/v4l2-ctrls-core.c b/drivers/media/v4l2-core
  	case V4L2_CTRL_TYPE_VP8_FRAME:
  		elem_size = sizeof(struct v4l2_ctrl_vp8_frame);
  		break;
-@@ -2122,6 +2223,9 @@
- 		break;
+@@ -2123,6 +2224,9 @@ static struct v4l2_ctrl *v4l2_ctrl_new(struct v4l2_ctrl_handler *hdl,
  	case V4L2_CTRL_TYPE_HEVC_DECODE_PARAMS:
  		elem_size = sizeof(struct v4l2_ctrl_hevc_decode_params);
-+		break;
+ 		break;
 +	case V4L2_CTRL_TYPE_HEVC_ENCODE_PARAMS:
 +		elem_size = sizeof(struct v4l2_ctrl_hevc_encode_params);
- 		break;
++		break;
  	case V4L2_CTRL_TYPE_HDR10_CLL_INFO:
  		elem_size = sizeof(struct v4l2_ctrl_hdr10_cll_info);
+ 		break;
 diff --git a/drivers/media/v4l2-core/v4l2-ctrls-defs.c b/drivers/media/v4l2-core/v4l2-ctrls-defs.c
+index e062f20..d45333b 100644
 --- a/drivers/media/v4l2-core/v4l2-ctrls-defs.c
 +++ b/drivers/media/v4l2-core/v4l2-ctrls-defs.c
-@@ -1219,6 +1219,7 @@
+@@ -1219,6 +1219,7 @@ const char *v4l2_ctrl_get_name(u32 id)
  	case V4L2_CID_STATELESS_H264_PPS:			return "H264 Picture Parameter Set";
  	case V4L2_CID_STATELESS_H264_SCALING_MATRIX:		return "H264 Scaling Matrix";
  	case V4L2_CID_STATELESS_H264_PRED_WEIGHTS:		return "H264 Prediction Weight Table";
@@ -5261,7 +5236,7 @@ diff --git a/drivers/media/v4l2-core/v4l2-ctrls-defs.c b/drivers/media/v4l2-core
  	case V4L2_CID_STATELESS_H264_SLICE_PARAMS:		return "H264 Slice Parameters";
  	case V4L2_CID_STATELESS_H264_DECODE_PARAMS:		return "H264 Decode Parameters";
  	case V4L2_CID_STATELESS_FWHT_PARAMS:			return "FWHT Stateless Parameters";
-@@ -1233,6 +1234,7 @@
+@@ -1233,6 +1234,7 @@ const char *v4l2_ctrl_get_name(u32 id)
  	case V4L2_CID_STATELESS_HEVC_SLICE_PARAMS:		return "HEVC Slice Parameters";
  	case V4L2_CID_STATELESS_HEVC_SCALING_MATRIX:		return "HEVC Scaling Matrix";
  	case V4L2_CID_STATELESS_HEVC_DECODE_PARAMS:		return "HEVC Decode Parameters";
@@ -5269,7 +5244,7 @@ diff --git a/drivers/media/v4l2-core/v4l2-ctrls-defs.c b/drivers/media/v4l2-core
  	case V4L2_CID_STATELESS_HEVC_DECODE_MODE:		return "HEVC Decode Mode";
  	case V4L2_CID_STATELESS_HEVC_START_CODE:		return "HEVC Start Code";
  	case V4L2_CID_STATELESS_HEVC_ENTRY_POINT_OFFSETS:	return "HEVC Entry Point Offsets";
-@@ -1562,6 +1564,9 @@
+@@ -1562,6 +1564,9 @@ void v4l2_ctrl_fill(u32 id, const char **name, enum v4l2_ctrl_type *type,
  	case V4L2_CID_STATELESS_H264_PRED_WEIGHTS:
  		*type = V4L2_CTRL_TYPE_H264_PRED_WEIGHTS;
  		break;
@@ -5279,18 +5254,19 @@ diff --git a/drivers/media/v4l2-core/v4l2-ctrls-defs.c b/drivers/media/v4l2-core
  	case V4L2_CID_STATELESS_VP8_FRAME:
  		*type = V4L2_CTRL_TYPE_VP8_FRAME;
  		break;
-@@ -1580,6 +1585,9 @@
- 		break;
+@@ -1581,6 +1586,9 @@ void v4l2_ctrl_fill(u32 id, const char **name, enum v4l2_ctrl_type *type,
  	case V4L2_CID_STATELESS_HEVC_DECODE_PARAMS:
  		*type = V4L2_CTRL_TYPE_HEVC_DECODE_PARAMS;
-+		break;
+ 		break;
 +	case V4L2_CID_STATELESS_HEVC_ENCODE_PARAMS:
 +		*type = V4L2_CTRL_TYPE_HEVC_ENCODE_PARAMS;
- 		break;
++		break;
  	case V4L2_CID_STATELESS_HEVC_ENTRY_POINT_OFFSETS:
  		*type = V4L2_CTRL_TYPE_U32;
+ 		*flags |= V4L2_CTRL_FLAG_DYNAMIC_ARRAY;
 diff --git a/drivers/media/v4l2-core/v4l2-h264-enc-rbsp.c b/drivers/media/v4l2-core/v4l2-h264-enc-rbsp.c
 new file mode 100644
+index 0000000..1f8a06c
 --- /dev/null
 +++ b/drivers/media/v4l2-core/v4l2-h264-enc-rbsp.c
 @@ -0,0 +1,1173 @@
@@ -6469,6 +6445,7 @@ new file mode 100644
 +MODULE_LICENSE("GPL");
 diff --git a/drivers/media/v4l2-core/v4l2-h264-enc-rc.c b/drivers/media/v4l2-core/v4l2-h264-enc-rc.c
 new file mode 100644
+index 0000000..e08aefc
 --- /dev/null
 +++ b/drivers/media/v4l2-core/v4l2-h264-enc-rc.c
 @@ -0,0 +1,562 @@
@@ -7036,6 +7013,7 @@ new file mode 100644
 +MODULE_LICENSE("GPL");
 diff --git a/drivers/media/v4l2-core/v4l2-h264-enc.c b/drivers/media/v4l2-core/v4l2-h264-enc.c
 new file mode 100644
+index 0000000..67ea82c
 --- /dev/null
 +++ b/drivers/media/v4l2-core/v4l2-h264-enc.c
 @@ -0,0 +1,1322 @@
@@ -8362,13 +8340,13 @@ new file mode 100644
 +MODULE_AUTHOR("Paul Kocialkowski <paulk@sys-base.io>");
 +MODULE_LICENSE("GPL");
 diff --git a/drivers/media/v4l2-core/v4l2-h264.c b/drivers/media/v4l2-core/v4l2-h264.c
+index 2323f55..a3e1804 100644
 --- a/drivers/media/v4l2-core/v4l2-h264.c
 +++ b/drivers/media/v4l2-core/v4l2-h264.c
-@@ -104,6 +104,75 @@
- 		b->unordered_reflist[i].index = i;
+@@ -105,6 +105,75 @@ v4l2_h264_init_reflist_builder(struct v4l2_h264_reflist_builder *b,
  }
  EXPORT_SYMBOL_GPL(v4l2_h264_init_reflist_builder);
-+
+ 
 +void
 +v4l2_h264_init_reflist_builder_gen(struct v4l2_h264_reflist_builder *b,
 +		const struct v4l2_ctrl_h264_sps *sps,
@@ -8437,11 +8415,13 @@ diff --git a/drivers/media/v4l2-core/v4l2-h264.c b/drivers/media/v4l2-core/v4l2-
 +		b->unordered_reflist[i].index = i;
 +}
 +EXPORT_SYMBOL_GPL(v4l2_h264_init_reflist_builder_gen);
- 
++
  static s32 v4l2_h264_get_poc(const struct v4l2_h264_reflist_builder *b,
  			     const struct v4l2_h264_reference *ref)
+ {
 diff --git a/drivers/media/v4l2-core/v4l2-hevc-enc-rbsp.c b/drivers/media/v4l2-core/v4l2-hevc-enc-rbsp.c
 new file mode 100644
+index 0000000..6d8d9e7
 --- /dev/null
 +++ b/drivers/media/v4l2-core/v4l2-hevc-enc-rbsp.c
 @@ -0,0 +1,383 @@
@@ -8830,6 +8810,7 @@ new file mode 100644
 +MODULE_LICENSE("GPL");
 diff --git a/drivers/media/v4l2-core/v4l2-hevc-enc.c b/drivers/media/v4l2-core/v4l2-hevc-enc.c
 new file mode 100644
+index 0000000..32586f7
 --- /dev/null
 +++ b/drivers/media/v4l2-core/v4l2-hevc-enc.c
 @@ -0,0 +1,443 @@
@@ -9277,9 +9258,10 @@ new file mode 100644
 +MODULE_DESCRIPTION("V4L2 HEVC Encode Core");
 +MODULE_LICENSE("GPL");
 diff --git a/include/media/v4l2-ctrls.h b/include/media/v4l2-ctrls.h
+index cec9217..6547709 100644
 --- a/include/media/v4l2-ctrls.h
 +++ b/include/media/v4l2-ctrls.h
-@@ -42,6 +42,7 @@
+@@ -42,6 +42,7 @@ struct video_device;
   * @p_h264_scaling_matrix:	Pointer to a struct v4l2_ctrl_h264_scaling_matrix.
   * @p_h264_slice_params:	Pointer to a struct v4l2_ctrl_h264_slice_params.
   * @p_h264_decode_params:	Pointer to a struct v4l2_ctrl_h264_decode_params.
@@ -9287,7 +9269,7 @@ diff --git a/include/media/v4l2-ctrls.h b/include/media/v4l2-ctrls.h
   * @p_h264_pred_weights:	Pointer to a struct v4l2_ctrl_h264_pred_weights.
   * @p_vp8_frame:		Pointer to a VP8 frame params structure.
   * @p_vp9_compressed_hdr_probs:	Pointer to a VP9 frame compressed header probs structure.
-@@ -49,6 +50,7 @@
+@@ -49,6 +50,7 @@ struct video_device;
   * @p_hevc_sps:			Pointer to an HEVC sequence parameter set structure.
   * @p_hevc_pps:			Pointer to an HEVC picture parameter set structure.
   * @p_hevc_slice_params:	Pointer to an HEVC slice parameters structure.
@@ -9295,7 +9277,7 @@ diff --git a/include/media/v4l2-ctrls.h b/include/media/v4l2-ctrls.h
   * @p_hdr10_cll:		Pointer to an HDR10 Content Light Level structure.
   * @p_hdr10_mastering:		Pointer to an HDR10 Mastering Display structure.
   * @p_area:			Pointer to an area.
-@@ -76,11 +78,13 @@
+@@ -76,11 +78,13 @@ union v4l2_ctrl_ptr {
  	struct v4l2_ctrl_h264_scaling_matrix *p_h264_scaling_matrix;
  	struct v4l2_ctrl_h264_slice_params *p_h264_slice_params;
  	struct v4l2_ctrl_h264_decode_params *p_h264_decode_params;
@@ -9311,6 +9293,7 @@ diff --git a/include/media/v4l2-ctrls.h b/include/media/v4l2-ctrls.h
  	struct v4l2_ctrl_hdr10_cll_info *p_hdr10_cll;
 diff --git a/include/media/v4l2-h264-enc-rbsp.h b/include/media/v4l2-h264-enc-rbsp.h
 new file mode 100644
+index 0000000..2ce9b40
 --- /dev/null
 +++ b/include/media/v4l2-h264-enc-rbsp.h
 @@ -0,0 +1,72 @@
@@ -9388,6 +9371,7 @@ new file mode 100644
 +#endif
 diff --git a/include/media/v4l2-h264-enc-rc.h b/include/media/v4l2-h264-enc-rc.h
 new file mode 100644
+index 0000000..8b453c3
 --- /dev/null
 +++ b/include/media/v4l2-h264-enc-rc.h
 @@ -0,0 +1,108 @@
@@ -9501,6 +9485,7 @@ new file mode 100644
 +#endif
 diff --git a/include/media/v4l2-h264-enc.h b/include/media/v4l2-h264-enc.h
 new file mode 100644
+index 0000000..6debdc9
 --- /dev/null
 +++ b/include/media/v4l2-h264-enc.h
 @@ -0,0 +1,135 @@
@@ -9640,13 +9625,13 @@ new file mode 100644
 +
 +#endif
 diff --git a/include/media/v4l2-h264.h b/include/media/v4l2-h264.h
+index 0d9eaa9..5e77f69 100644
 --- a/include/media/v4l2-h264.h
 +++ b/include/media/v4l2-h264.h
-@@ -11,6 +11,121 @@
- #define _MEDIA_V4L2_H264_H
+@@ -12,6 +12,121 @@
  
  #include <media/v4l2-ctrls.h>
-+
+ 
 +#define V4L2_H264_START_CODE_ANNEX_B		0x00000001
 +
 +#define V4L2_H264_NALU_TYPE_SLICE_NON_IDR	1
@@ -9761,17 +9746,18 @@ diff --git a/include/media/v4l2-h264.h b/include/media/v4l2-h264.h
 +
 +	u32 flags;
 +};
- 
++
  /**
   * struct v4l2_h264_reflist_builder - Reference list builder object
-@@ -42,14 +157,45 @@
+  *
+@@ -42,15 +157,46 @@ struct v4l2_h264_reflist_builder {
  	u8 cur_pic_fields;
  
  	struct v4l2_h264_reference unordered_reflist[V4L2_H264_REF_LIST_LEN];
 +	/* FIXME: confusing with valid flag (active is checked). Proper terminology is "used" */
  	u8 num_valid;
  };
-+
+ 
 +static inline char v4l2_h264_slice_type_char(unsigned char slice_type)
 +{
 +	if (slice_type == V4L2_H264_SLICE_TYPE_I)
@@ -9795,23 +9781,25 @@ diff --git a/include/media/v4l2-h264.h b/include/media/v4l2-h264.h
 +	else
 +		return "invalid";
 +}
- 
++
  void
  v4l2_h264_init_reflist_builder(struct v4l2_h264_reflist_builder *b,
  		const struct v4l2_ctrl_h264_decode_params *dec_params,
  		const struct v4l2_ctrl_h264_sps *sps,
  		const struct v4l2_h264_dpb_entry dpb[V4L2_H264_NUM_DPB_ENTRIES]);
-+
+ 
 +void
 +v4l2_h264_init_reflist_builder_gen(struct v4l2_h264_reflist_builder *b,
 +		const struct v4l2_ctrl_h264_sps *sps,
 +		const struct v4l2_h264_dpb_entry dpb[V4L2_H264_NUM_DPB_ENTRIES],
 +		unsigned int pic_order_count, unsigned int frame_num, unsigned int fields);
- 
++
  /**
   * v4l2_h264_build_b_ref_lists() - Build the B0/B1 reference lists
+  *
 diff --git a/include/media/v4l2-hevc-enc-rbsp.h b/include/media/v4l2-hevc-enc-rbsp.h
 new file mode 100644
+index 0000000..6975d05
 --- /dev/null
 +++ b/include/media/v4l2-hevc-enc-rbsp.h
 @@ -0,0 +1,68 @@
@@ -9885,6 +9873,7 @@ new file mode 100644
 +#endif
 diff --git a/include/media/v4l2-hevc-enc.h b/include/media/v4l2-hevc-enc.h
 new file mode 100644
+index 0000000..d847ffc
 --- /dev/null
 +++ b/include/media/v4l2-hevc-enc.h
 @@ -0,0 +1,122 @@
@@ -10011,22 +10000,23 @@ new file mode 100644
 +
 +#endif
 diff --git a/include/uapi/linux/v4l2-controls.h b/include/uapi/linux/v4l2-controls.h
+index d17e41d..fb8a9d3 100644
 --- a/include/uapi/linux/v4l2-controls.h
 +++ b/include/uapi/linux/v4l2-controls.h
-@@ -233,6 +233,12 @@
-  * We reserve 16 controls for this driver
+@@ -255,6 +255,12 @@ enum v4l2_colorfx {
   */
- #define V4L2_CID_USER_MALI_C55_BASE		(V4L2_CID_USER_BASE + 0x1230)
-+
+ #define V4L2_CID_USER_IT6625_BASE		(V4L2_CID_USER_BASE + 0x1250)
+ 
 +/*
 + * The base for the Lontium LT7911EXC driver controls.
 + * We reserve 16 controls for this driver.
 + */
-+#define V4L2_CID_USER_LT7911EXC_BASE		(V4L2_CID_USER_BASE + 0x1240)
- 
++#define V4L2_CID_USER_LT7911EXC_BASE		(V4L2_CID_USER_BASE + 0x1260)
++
  /* MPEG-class control IDs */
  /* The MPEG controls are applicable to all codec controls
-@@ -1578,6 +1584,7 @@
+  * and the 'MPEG' part of the define is historical */
+@@ -1599,6 +1605,7 @@ struct v4l2_h264_reference {
  
  #define V4L2_H264_SLICE_FLAG_DIRECT_SPATIAL_MV_PRED		0x01
  #define V4L2_H264_SLICE_FLAG_SP_FOR_SWITCH			0x02
@@ -10034,12 +10024,10 @@ diff --git a/include/uapi/linux/v4l2-controls.h b/include/uapi/linux/v4l2-contro
  
  #define V4L2_CID_STATELESS_H264_SLICE_PARAMS	(V4L2_CID_CODEC_STATELESS_BASE + 6)
  /**
-@@ -1715,6 +1722,38 @@
- 
- 	__u32 reserved;
+@@ -1738,6 +1745,38 @@ struct v4l2_ctrl_h264_decode_params {
  	__u32 flags;
-+};
-+
+ };
+ 
 +#define V4L2_H264_ENCODE_FLAG_IDR_PIC				0x01
 +#define V4L2_H264_ENCODE_FLAG_FIELD_PIC				0x02
 +#define V4L2_H264_ENCODE_FLAG_BOTTOM_FIELD			0x04
@@ -10070,10 +10058,12 @@ diff --git a/include/uapi/linux/v4l2-controls.h b/include/uapi/linux/v4l2-contro
 +	__s8 slice_beta_offset_div2;
 +	__u8 reserved1[6];
 +	__u32 flags; /* V4L2_H264_ENCODE_FLAG_ */
- };
- 
++};
++
  /* Stateless FWHT control, used by the vicodec driver */
-@@ -2105,6 +2144,7 @@
+ 
+ /* Current FWHT version */
+@@ -2126,6 +2165,7 @@ struct v4l2_ctrl_mpeg2_quantisation {
  #define V4L2_CID_STATELESS_HEVC_ENTRY_POINT_OFFSETS (V4L2_CID_CODEC_STATELESS_BASE + 407)
  #define V4L2_CID_STATELESS_HEVC_EXT_SPS_ST_RPS  (V4L2_CID_CODEC_STATELESS_BASE + 408)
  #define V4L2_CID_STATELESS_HEVC_EXT_SPS_LT_RPS  (V4L2_CID_CODEC_STATELESS_BASE + 409)
@@ -10081,12 +10071,10 @@ diff --git a/include/uapi/linux/v4l2-controls.h b/include/uapi/linux/v4l2-contro
  
  enum v4l2_stateless_hevc_decode_mode {
  	V4L2_STATELESS_HEVC_DECODE_MODE_SLICE_BASED,
-@@ -2617,6 +2657,35 @@
- struct v4l2_ctrl_hevc_ext_sps_lt_rps {
- 	__u16	lt_ref_pic_poc_lsb_sps;
+@@ -2640,6 +2680,35 @@ struct v4l2_ctrl_hevc_ext_sps_lt_rps {
  	__u16	flags;
-+};
-+
+ };
+ 
 +#define V4L2_HEVC_ENCODE_FLAG_IDR_PIC				0x01
 +#define V4L2_HEVC_ENCODE_FLAG_NO_OUTPUT_OF_PRIOR_PICS		0x02
 +#define V4L2_HEVC_ENCODE_FLAG_SLICE_SAO_LUMA			0x04
@@ -10114,13 +10102,16 @@ diff --git a/include/uapi/linux/v4l2-controls.h b/include/uapi/linux/v4l2-contro
 +	__u16	slice_pic_order_cnt_lsb;
 +	__u8	reserved[4];
 +	__u64	flags;
- };
- 
++};
++
  /* Stateless VP9 controls */
+ 
+ #define V4L2_VP9_LOOP_FILTER_FLAG_DELTA_ENABLED	0x1
 diff --git a/include/uapi/linux/videodev2.h b/include/uapi/linux/videodev2.h
+index 5373dba..f698a3b 100644
 --- a/include/uapi/linux/videodev2.h
 +++ b/include/uapi/linux/videodev2.h
-@@ -1973,6 +1973,7 @@
+@@ -1973,6 +1973,7 @@ enum v4l2_ctrl_type {
  	V4L2_CTRL_TYPE_H264_SLICE_PARAMS    = 0x0203,
  	V4L2_CTRL_TYPE_H264_DECODE_PARAMS   = 0x0204,
  	V4L2_CTRL_TYPE_H264_PRED_WEIGHTS    = 0x0205,
@@ -10128,7 +10119,7 @@ diff --git a/include/uapi/linux/videodev2.h b/include/uapi/linux/videodev2.h
  
  	V4L2_CTRL_TYPE_FWHT_PARAMS	    = 0x0220,
  
-@@ -1992,6 +1993,7 @@
+@@ -1992,6 +1993,7 @@ enum v4l2_ctrl_type {
  	V4L2_CTRL_TYPE_HEVC_DECODE_PARAMS	= 0x0274,
  	V4L2_CTRL_TYPE_HEVC_EXT_SPS_ST_RPS	= 0x0275,
  	V4L2_CTRL_TYPE_HEVC_EXT_SPS_LT_RPS	= 0x0276,

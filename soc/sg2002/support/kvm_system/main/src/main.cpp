@@ -166,15 +166,21 @@ void* thread_key_handle(void *)
 	const char *names[] = {"gpio_keys", "rotary-encoder", "Hynitron CST8xxT"};
 	struct pollfd inputs[COUNT];
 	for (auto &input : inputs) input = {-1, POLLIN, 0};
-	bool enabled[COUNT] = {};
+	uint64_t retry_at[COUNT] = {};
 	while (kvm_sys_state.key_thread_running) {
 		const bool knob = access("/etc/kvm/lcd_knob_disabled", F_OK) != 0;
 		const bool wanted[] = {knob, knob, access("/etc/kvm/lcd_touch", F_OK) == 0};
+		const uint64_t now = kvms::ticks_ms();
 		for (int i = 0; i < COUNT; ++i) {
-			if (enabled[i] == wanted[i]) continue;
-			if (inputs[i].fd >= 0) close(inputs[i].fd);
-			inputs[i].fd = wanted[i] ? open_input(names[i]) : -1;
-			enabled[i] = wanted[i];
+			if (!wanted[i]) {
+				if (inputs[i].fd >= 0) close(inputs[i].fd);
+				inputs[i].fd = -1;
+				retry_at[i] = 0;
+			} else if (inputs[i].fd < 0 && now >= retry_at[i]) {
+				// A device may appear late or return after a disconnect.
+				inputs[i].fd = open_input(names[i]);
+				retry_at[i] = now + 1000;
+			}
 		}
 		if (poll(inputs, COUNT, 1000) <= 0) continue;
 		for (int i = 0; i < COUNT; ++i) {

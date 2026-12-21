@@ -43,7 +43,7 @@ diff --git a/drivers/input/touchscreen/hynitron-cst816x.c b/drivers/input/touchs
  
  #define CST816X_RD_REG		0x01
  #define CST816X_NUM_KEYS	5
-@@ -127,7 +129,32 @@
+@@ -127,7 +129,35 @@
  	return true;
  }
  
@@ -70,6 +70,9 @@ diff --git a/drivers/input/touchscreen/hynitron-cst816x.c b/drivers/input/touchs
 +	struct cst816x_priv *priv = input_get_drvdata(input);
 +
 +	disable_irq(priv->client->irq);
++	/* Reset can discard the release of a contact held across close. */
++	input_report_key(input, BTN_TOUCH, 0);
++	input_sync(input);
 +	gpiod_set_value_cansleep(priv->reset, 1);
 +}
 +
@@ -77,7 +80,7 @@ diff --git a/drivers/input/touchscreen/hynitron-cst816x.c b/drivers/input/touchs
  {
  	priv->input = devm_input_allocate_device(&priv->client->dev);
  	if (!priv->input)
-@@ -154,7 +181,8 @@
+@@ -154,7 +184,8 @@
  		input_set_capability(priv->input, EV_KEY, priv->keycode[i]);
  	}
  
@@ -87,7 +90,7 @@ diff --git a/drivers/input/touchscreen/hynitron-cst816x.c b/drivers/input/touchs
  }
  
  static void cst816x_reset(struct cst816x_priv *priv)
-@@ -181,7 +209,7 @@
+@@ -181,7 +212,7 @@
  				 priv->keycode[cst816x_gest_idx(tch.gest)],
  				 tch.active);
  
@@ -96,7 +99,7 @@ diff --git a/drivers/input/touchscreen/hynitron-cst816x.c b/drivers/input/touchs
  
  	input_sync(priv->input);
  
-@@ -191,6 +219,7 @@
+@@ -191,6 +222,7 @@
  static int cst816x_probe(struct i2c_client *client)
  {
  	struct device *dev = &client->dev;
@@ -104,7 +107,7 @@ diff --git a/drivers/input/touchscreen/hynitron-cst816x.c b/drivers/input/touchs
  	struct cst816x_priv *priv;
  	int error;
  
-@@ -200,29 +229,46 @@
+@@ -200,29 +232,46 @@
  
  	priv->client = client;
  
@@ -156,7 +159,7 @@ diff --git a/drivers/input/touchscreen/hynitron-cst816x.c b/drivers/input/touchs
  }
  
  static const struct i2c_device_id cst816x_id[] = {
-@@ -233,6 +279,7 @@
+@@ -233,6 +282,7 @@
  
  static const struct of_device_id cst816x_of_match[] = {
  	{ .compatible = "hynitron,cst816s", },

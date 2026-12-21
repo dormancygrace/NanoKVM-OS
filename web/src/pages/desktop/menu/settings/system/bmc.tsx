@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Button, Form, Input, InputNumber, message, Spin, Switch, Tabs } from 'antd';
+import { Alert, Button, Form, Input, InputNumber, message, Switch, Tabs } from 'antd';
 import { useAtom, useAtomValue } from 'jotai';
 import { ChevronDownIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -15,6 +15,7 @@ import { formatDeviceTime } from '@/lib/date-time.ts';
 import { pollWhileVisible } from '@/lib/visible-poll.ts';
 import { bmcTabAtom } from '@/jotai/settings.ts';
 import { timePreferencesAtom } from '@/hooks/useDeviceTime.ts';
+import { PageLoading } from '@/components/ui/page-loading.tsx';
 import { Panel, SettingRow, SettingsSection, StatusBadge } from '@/components/ui/settings.tsx';
 
 // What the running IPMI daemon reports, refreshed with the page's 5 s poll.
@@ -211,7 +212,8 @@ export const BmcSettingsPage = () => {
   // The page has no <form> element (see below): Enter submits by hand.
   const submit = () => form.submit();
 
-  if (!status) return loadError ? <Alert type="error" title={loadError} showIcon /> : <Spin />;
+  if (!status)
+    return loadError ? <Alert type="error" title={loadError} showIcon /> : <PageLoading />;
   // The account and the power options serve Redfish and IPMI: without
   // either they configure nothing. Hidden, not unmounted, so a save keeps them.
   const shared = Boolean(redfish) || Boolean(ipmi);

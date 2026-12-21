@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { Spin } from 'antd';
 import { useAtom } from 'jotai';
 import { Navigate } from 'react-router-dom';
 
@@ -7,12 +6,7 @@ import { http } from '@/lib/http';
 import type { LiveStatus } from '@/lib/live-poll.ts';
 import type { Branding } from '@/jotai/branding';
 import { brandingAtom } from '@/jotai/branding';
-
-const Loading = () => (
-  <div className="flex h-screen items-center justify-center">
-    <Spin size="large" />
-  </div>
-);
+import { PageLoading } from '@/components/ui/page-loading.tsx';
 
 // What opens after the sign-in is a setting of the device: this leads to the
 // overview or to the remote screen. The remote screen is not opened before
@@ -61,8 +55,8 @@ export const Home = () => {
     };
   }, [auto]);
 
-  if (!known && !failed) return <Loading />;
-  if (auto && capture === undefined) return <Loading />;
+  if (!known && !failed) return <PageLoading className="h-screen" />;
+  if (auto && capture === undefined) return <PageLoading className="h-screen" />;
   if (startPage === 'overview' || (auto && capture === false))
     return <Navigate to="/overview" replace />;
   return <Navigate to="/screen" replace />;

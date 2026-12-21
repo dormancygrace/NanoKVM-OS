@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Input, Select, Spin } from 'antd';
+import { Alert, Input, Select } from 'antd';
 import { useAtomValue } from 'jotai';
 import { useTranslation } from 'react-i18next';
 
@@ -7,6 +7,7 @@ import { formatDeviceTime } from '@/lib/date-time.ts';
 import { http } from '@/lib/http';
 import { pollWhileVisible } from '@/lib/visible-poll.ts';
 import { timePreferencesAtom } from '@/hooks/useDeviceTime.ts';
+import { PageLoading } from '@/components/ui/page-loading.tsx';
 import { StatusBadge } from '@/components/ui/settings.tsx';
 
 type Entry = {
@@ -75,11 +76,12 @@ export const Events = () => {
     (k, i, all) => all.indexOf(k) === i
   );
 
+  if (!entries && !failed) return <PageLoading />;
+
   return (
     <div className="flex flex-col gap-4">
       <p className="text-fg-muted m-0 text-sm">{t('description', { count: kept || 500 })}</p>
       {failed && <Alert type="error" title={t('failed')} showIcon />}
-      {!entries && !failed && <Spin />}
       {entries && entries.length > 0 && (
         <div className="flex flex-wrap gap-2">
           <Input.Search

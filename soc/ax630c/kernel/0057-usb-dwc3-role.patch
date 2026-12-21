@@ -1,0 +1,183 @@
+Subject: [PATCH] arm64: axera: switch the AX630C USB2 port at runtime
+
+Let DWC3 expose the role switch and start in peripheral mode. Use its
+USB2 PHY mode callback to drive the flash syscon VBUSVALID input on
+role changes. This signal does not control power on the connector.
+
+diff --git a/arch/arm64/boot/dts/axera/ax630c.dtsi b/arch/arm64/boot/dts/axera/ax630c.dtsi
+--- a/arch/arm64/boot/dts/axera/ax630c.dtsi
++++ b/arch/arm64/boot/dts/axera/ax630c.dtsi
+@@ -1127,24 +1127,9 @@
+ 		 * and the frequency adjustment to zero, because the core would
+ 		 * believe the reference is 24.39 MHz rather than 24.
+ 		 *
+-		 * dr_mode = "peripheral", not the vendor's "otg", and this is
+-		 * the configuration that was boot-tested and enumerated by a
+-		 * host. OTG here is ID detection on a raw GPIO (GPIO1_A4)
+-		 * through linux,extcon-usb-gpio. #81 has since landed a GPIO
+-		 * controller, so the node below is now writable -- but nothing
+-		 * on this board is ever plugged INTO this port, so peripheral
+-		 * stays the shipped mode and OTG is an untested addition
+-		 * waiting for a reason.
+-		 *
+-		 * TODO(#83/#84, if a reason appears): add
+-		 *   extcon_usb: extcon-usb {
+-		 *           compatible = "linux,extcon-usb-gpio";
+-		 *           id-gpios = <&gpio1 4 GPIO_ACTIVE_HIGH>;
+-		 *   };
+-		 * and put dr_mode = "otg"; extcon = <&extcon_usb>; on the core
+-		 * node. The glue already clears VBUSVALID for host mode; what
+-		 * it does not yet do is follow a role change at runtime, and
+-		 * the host-mode pin group below would have to be claimed too.
++		 * The saved USB composition selects the role through sysfs.
++		 * Start as a device. A floating ID input must not override
++		 * an explicit host selection.
+ 		 *
+ 		 * No pinctrl-0. The pin controller's "usb" group is MICN_R_D /
+ 		 * MICP_R_D muxed to USB_OVRCUR / USB_POWER_EN -- host-side
+@@ -1158,6 +1143,7 @@
+ 		 * for one that never ticks.
+ 		 */
+ 		usb: usb@8000000 {
++			#phy-cells = <0>;
+ 			compatible = AX630C_DWC3_COMPAT;
+ 			#address-cells = <2>;
+ 			#size-cells = <2>;
+@@ -1187,7 +1173,11 @@
+ 				interrupts = <GIC_SPI 76 IRQ_TYPE_LEVEL_HIGH>;
+ 				clocks = <&flash_clk AX630C_CLK_USB_REF_EB>;
+ 				clock-names = "ref";
+-				dr_mode = "peripheral";
++				dr_mode = "otg";
++				usb-role-switch;
++				role-switch-default-mode = "peripheral";
++				phys = <&usb>;
++				phy-names = "usb2-phy";
+ 				phy_type = "utmi";
+ 				maximum-speed = "high-speed";
+ 				snps,dis-u2-freeclk-exists-quirk;
+diff --git a/drivers/usb/dwc3/Kconfig b/drivers/usb/dwc3/Kconfig
+--- a/drivers/usb/dwc3/Kconfig
++++ b/drivers/usb/dwc3/Kconfig
+@@ -57,6 +57,7 @@
+ 	tristate "Axera AX630C (AX620E) Platform"
+ 	depends on OF && COMMON_CLK
+ 	default USB_DWC3
++	select GENERIC_PHY
+ 	select MFD_SYSCON
+ 	help
+ 	  Support USB2 functionality on Axera AX620E-family SoCs (AX630C).
+diff --git a/drivers/usb/dwc3/dwc3-axera.c b/drivers/usb/dwc3/dwc3-axera.c
+--- a/drivers/usb/dwc3/dwc3-axera.c
++++ b/drivers/usb/dwc3/dwc3-axera.c
+@@ -18,30 +18,9 @@
+  * The clocks and the two resets are DT phandles into that clock controller
+  * (#80), so the only register this file touches directly is VBUSVALID.
+  *
+- * VBUSVALID is why a glue driver exists at all. This SoC's USB2 port has no
+- * VBUS comparator wired to the controller: software has to tell the core
+- * whether VBUS is present. In peripheral mode the bit must be SET or the
+- * gadget never pulls up D+ and the host never sees a device; in host mode it
+- * must be CLEAR, because then the port drives VBUS itself. Nothing in the
+- * mainline dwc3 core or in dwc3-of-simple can express that, and getting it
+- * wrong produces a controller that probes perfectly and enumerates nothing.
+- *
+- * Written from a behavioural description of the vendor glue's register effects
+- * (offsets, bits and the probe-time write order) -- not from its code.
+- *
+- * NOT here, deliberately:
+- *
+- *  - No PHY node. This is a UTMI+ high-speed-only port whose entire PHY
+- *    control surface is the one reset bit above; there is no register file for
+- *    a generic PHY driver to own.
+- *  - No pin state. The pinctrl driver's "usb" group is MICN_R_D / MICP_R_D
+- *    muxed to USB_OVRCUR / USB_POWER_EN, which are HOST-mode overcurrent and
+- *    VBUS-enable signals. The vendor board dts never claims them and this
+- *    board is a peripheral, so claiming them here would mux two pads away from
+- *    whatever else the board does with them for no gain.
+- *  - No extcon or role switch. The vendor board dts wires OTG ID detection to
+- *    a raw GPIO (GPIO1_A4) through linux,extcon-usb-gpio, and there is no GPIO
+- *    controller node until #81. See the dwc3 node in dts/ax630c.dtsi.
++ * Match the factory role transitions: set VBUSVALID for the gadget
++ * and clear it for xHCI. This is the controller input, independent of
++ * connector power. Leave USB_POWER_EN and USB_OVRCUR pads alone.
+  */
+ 
+ #include <linux/bits.h>
+@@ -51,6 +30,7 @@
+ #include <linux/mod_devicetable.h>
+ #include <linux/module.h>
+ #include <linux/of.h>
++#include <linux/phy/phy.h>
+ #include <linux/of_platform.h>
+ #include <linux/platform_device.h>
+ #include <linux/regmap.h>
+@@ -69,11 +49,23 @@
+  */
+ #define AX630C_USB_RESET_US		2
+ 
+-/*
+- * No driver state outlives probe(). The clocks and resets are devm-managed and
+- * nothing here reconfigures them afterwards; VBUSVALID is written once. A
+- * struct to hold copies of them would be state nothing reads.
+- */
++static int ax630c_usb2_set_mode(struct phy *phy, enum phy_mode mode, int submode)
++{
++	struct regmap *syscon = phy_get_drvdata(phy);
++
++	if (mode != PHY_MODE_USB_DEVICE && mode != PHY_MODE_USB_HOST)
++		return -EINVAL;
++
++	return regmap_update_bits(syscon, AX630C_FLASH_USB2_CTRL,
++				  AX630C_USB2_VBUSVALID,
++				  mode == PHY_MODE_USB_DEVICE ? AX630C_USB2_VBUSVALID : 0);
++}
++
++static const struct phy_ops ax630c_usb2_ops = {
++	.set_mode = ax630c_usb2_set_mode,
++	.owner = THIS_MODULE,
++};
++
+ static void ax630c_dwc3_assert(void *data)
+ {
+ 	reset_control_assert(data);
+@@ -106,6 +98,8 @@
+ {
+ 	struct device *dev = &pdev->dev;
+ 	struct device_node *np = dev->of_node;
++	struct phy_provider *provider;
++	struct phy *phy;
+ 	struct reset_control *resets;
+ 	struct clk_bulk_data *clks;
+ 	struct regmap *syscon;
+@@ -159,21 +153,19 @@
+ 	 * the gadget from its own probe, and a gadget that starts while the
+ 	 * core believes VBUS is absent stays disconnected.
+ 	 */
++	phy = devm_phy_create(dev, np, &ax630c_usb2_ops);
++	if (IS_ERR(phy))
++		return dev_err_probe(dev, PTR_ERR(phy), "failed to create USB2 PHY\n");
++	phy_set_drvdata(phy, syscon);
++
+ 	host = ax630c_dwc3_is_host(np);
+-	ret = regmap_update_bits(syscon, AX630C_FLASH_USB2_CTRL,
+-				 AX630C_USB2_VBUSVALID,
+-				 host ? 0 : AX630C_USB2_VBUSVALID);
++	ret = phy_set_mode(phy, host ? PHY_MODE_USB_HOST : PHY_MODE_USB_DEVICE);
+ 	if (ret)
+ 		return dev_err_probe(dev, ret, "failed to set VBUSVALID\n");
+ 
+-	/*
+-	 * Logged, not silent. This bit and the clock count are the two facts
+-	 * that decide whether the port will enumerate, and a board that probes
+-	 * cleanly and enumerates nothing gives no other clue which one was
+-	 * wrong -- the same lesson #77 learned about the RGMII tx mux.
+-	 */
+-	dev_info(dev, "%d clocks, VBUSVALID %s (%s mode)\n", num_clks,
+-		 host ? "cleared" : "set", host ? "host" : "peripheral");
++	provider = devm_of_phy_provider_register(dev, of_phy_simple_xlate);
++	if (IS_ERR(provider))
++		return dev_err_probe(dev, PTR_ERR(provider), "failed to register USB2 PHY\n");
+ 
+ 	/*
+ 	 * devm, so the core node is depopulated before the clocks are disabled

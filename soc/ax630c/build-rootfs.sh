@@ -187,6 +187,7 @@ install -m 0755 "$repo/kvmapp/system/init.d/usb-uvc" "$r/usr/libexec/nanokvm/usb
 install -D -m 0755 "$repo/firmware/alpine/compat/S30usbnet" "$r/usr/libexec/nanokvm/legacy/S30usbnet"
 ln -s /usr/libexec/nanokvm/legacy/S30usbnet "$r/etc/init.d/S30usbnet"
 install -m 0755 "$repo/firmware/alpine/openrc/nanokvm-usb-internet" "$r/etc/init.d/nanokvm-usb-internet"
+install -m 0755 "$here/rootfs/usb-role" "$r/usr/libexec/nanokvm/usb-role"
 # The USB gadget script of the SG2002 system, where the server runs it; the
 # USB settings live in /etc/kvm/usb.
 install -D -m 0755 "$repo/kvmapp/system/init.d/S03usbdev" "$r/usr/libexec/nanokvm/legacy/S03usbdev"

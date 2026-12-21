@@ -26,8 +26,9 @@ cp "$5/rootfs.img.gz" "$d/"
 gzip -dc "$d/rootfs.img.gz" | cmp - "$5/rootfs.img"
 (cd "$5" && sha256sum rootfs.img) >"$d/ROOTFS.sha256"
 install -m755 "$here/tools/install-slot-b.sh" "$d/install.sh"
+cp "$here"/tools/{nkos-slot-b.service,start-slot-b.sh} "$d/"
 cp "$here/slot-b.md" "$d/README.md"
-(cd "$d" && sha256sum ./*.img ./*.py optee.template rootfs.img.gz ROOTFS.sha256 install.sh README.md >SHA256SUMS)
+(cd "$d" && sha256sum ./*.img ./*.py optee.template rootfs.img.gz ROOTFS.sha256 install.sh start-slot-b.sh nkos-slot-b.service README.md >SHA256SUMS)
 tar -C "$stage" --owner=0 --group=0 --numeric-owner --sort=name --mtime=@0 -cf "$stage/$name.tar" "$name"
 (cd "$stage" && sha256sum "$name.tar" >"$name.tar.sha256")
 mv "$stage/$name.tar" "$stage/$name.tar.sha256" "$out/"

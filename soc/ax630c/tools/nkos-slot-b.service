@@ -1,0 +1,11 @@
+[Unit]
+Description=Start the confirmed NanoKVM installation after power loss
+DefaultDependencies=no
+After=systemd-remount-fs.service
+Before=sysinit.target S99checkboot.service
+ConditionPathExists=/nkos/boot-once
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh /nkos/start-slot-b.sh
+TimeoutStartSec=15

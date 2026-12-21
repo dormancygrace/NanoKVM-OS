@@ -55,6 +55,7 @@ static struct {
  */
 static _Atomic int source_width;
 static _Atomic bool enabled = true;
+static bool edid_paused;
 
 static void sleep_ms(long ms)
 {
@@ -238,7 +239,7 @@ static int grab(void)
 static int frame(int *index)
 {
 	read_source();
-	if (!enabled || !source.width) {
+	if (edid_paused || !enabled || !source.width) {
 		stop_capture();
 		sleep_ms(100);
 		return IMG_NOT_EXIST;
@@ -1031,8 +1032,18 @@ uint8_t get_mjpeg_chroma_status(void) { return 0; }
 int kvmv_mjpeg_tiles_release(void) { return 0; }
 void kvmv_request_keyframe(void) { force_key = true; }
 void set_frame_detact(uint8_t on) { (void)on; }
-/* The bridge's EDID stays as it is: nothing here writes it. */
-int kvmv_edid_maintenance(uint8_t pause) { (void)pause; return -1; }
+/* Stop VIN before the bridge drops the link. Preserve the user's HDMI
+ * setting and let the next frame reopen capture at the new source size. */
+int kvmv_edid_maintenance(uint8_t pause)
+{
+	pthread_mutex_lock(&lock);
+	edid_paused = pause != 0;
+	if (edid_paused)
+		stop_capture();
+	source.read_at.tv_sec = 0;
+	pthread_mutex_unlock(&lock);
+	return 0;
+}
 int kvmv_set_capture_fps(uint8_t fps) { (void)fps; return 0; }
 int kvmv_set_first_capture_yuv420(uint8_t want) { (void)want; return 0; }
 void kvmv_set_video_session_active(int active)

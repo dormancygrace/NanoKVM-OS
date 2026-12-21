@@ -18,6 +18,13 @@ sha256sum -c --strict SHA256SUMS
 grep -Fzxq 'axera,ax620e' /proc/device-tree/compatible || fail "Unexpected SoC."
 [[ -x /etc/init.d/S99checkboot && -d /etc/kvm && -d /kvmapp/server ]] || fail "Factory system required."
 [[ ! -e /nkos && ! -L /nkos ]] || fail "Existing /nkos found. This package is for first installation."
+units=/etc/systemd/system
+unit=nkos-slot-b.service
+wants=$units/sysinit.target.wants
+[[ -d /run/systemd/system && -d $wants ]] || fail "Factory systemd required."
+for path in "$units/$unit" "$wants/$unit"; do
+    [[ ! -e $path && ! -L $path ]] || fail "Existing $path found."
+done
 sys=/sys/block/mmcblk0
 slot_a() {
     local reg
@@ -87,7 +94,13 @@ images write_image
 partition 17 rootfs 568832
 mv "$stage" /nkos/rootfs.img
 stage=
+install -m 0700 start-slot-b.sh /nkos/start-slot-b.sh
+install -m 0644 "$unit" "$units/$unit"
 : >/nkos/boot-once
+# The installer selects B directly. Count that first attempt too.
+ln /nkos/boot-once /nkos/attempted
+sync
+ln -s "../$unit" "$wants/$unit"
 sync
 slot_a
 if ! /etc/init.d/S99checkboot systemB || ! reg=$(devmem 0x02390024 32) ||

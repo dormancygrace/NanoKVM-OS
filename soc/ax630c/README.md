@@ -541,12 +541,17 @@ locally. Both OCR passes and classification run on the device.
   It detects lines in overlapping tiles up to 4096×2160 input, skips
   solid tiles and combines overlapping boxes before recognition.
 
-I tested the helper on a Pro Desk with synthetic input in RAM. Four lines
-of 16-pixel text on a 2560×1440 screen took 0.42 s, or 0.31 s for a
-214×148 selection. A sparse 3840×2160 screen with four larger lines took
-1.21 s. These times include model loading and exclude HDMI capture and
-network latency. Busy screens require more detector and recognizer calls.
-I have not verified a live session in the browser.
+The detector advances by 512 pixels with a 96-pixel margin. Before
+recognition the helper separates neighbouring console rows at blank
+scanlines and pads the input with neutral grey.
+
+On a Pro Desk, the helper replayed ten HDMI test images captured at
+2560×1440 and 3840×2160. It transcribed 283 of 288 interface lines and
+86 of 96 Cyrillic lines exactly. Dense 6–12 pixel text remains difficult.
+The detector found all 144 lines, but only 87 matched exactly. These two
+dense screens took 5.3 and 6.4 seconds including model loading, excluding
+capture and network latency. Select a region to reduce the work.
+Browser interaction and live notifications still need verification.
 
 ### Screen Watch
 

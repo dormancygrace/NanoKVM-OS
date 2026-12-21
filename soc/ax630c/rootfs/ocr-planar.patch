@@ -147,7 +147,7 @@
 +// pixels, so a line crossing two tiles goes through recognition only once.
 +static int detect(struct ocr *ocr, const struct image *image)
 +{
-+	const int step = 1024, margin = 96;
++	const int step = 512, margin = 96;
 +	int n = 0;
 +
 +	for (int y = 0; y < image->height; y += step) {
@@ -208,7 +208,29 @@
  		bg[c] /= 4;
  	}
  }
-@@ -280,13 +351,13 @@
+@@ -238,6 +309,21 @@
+ {
+ 	int y0 = piece->y0, y1 = piece->y1, margin;
+ 
++	// A box can include ink from the neighbouring console line. Stop at
++	// two empty rows on either side of the centre before trimming margins.
++	int mid = (y0 + y1) / 2;
++	for (int dir = -1; dir <= 1; dir += 2) {
++		for (int y = mid + 2 * dir; y > y0 && y < y1; y += dir) {
++			if (row_has_ink(image, piece, bg, y) || row_has_ink(image, piece, bg, y + dir))
++				continue;
++			if (dir < 0)
++				piece->y0 = y0 = y - 1;
++			else
++				piece->y1 = y1 = y + 1;
++			break;
++		}
++	}
++
+ 	while (y0 < y1 && !row_has_ink(image, piece, bg, y0))
+ 		y0++;
+ 	while (y1 > y0 && !row_has_ink(image, piece, bg, y1))
+@@ -280,13 +366,13 @@
   * Removes leading, trailing and repeated spaces, and those next to multibyte
   * characters: CJK text and its full-width punctuation go without them.
   */
@@ -225,26 +247,22 @@
  			continue;
  		*out++ = *in;
  	}
-@@ -304,9 +375,16 @@
+@@ -304,9 +390,12 @@
  	size_t used = strlen(text);
  	const float *prob;
  
 -	memset(rec->input->data, 127, rec->input->size);
-+	// PP-OCRv5 pads with zero after normalization. The graph takes raw pixels.
-+	if (classes == 852) {
-+		float *input = rec->input->data;
-+		for (int i = 0; i < 3 * rec->height * rec->width; i++)
-+			input[i] = 127.5f;
-+	} else {
-+		memset(rec->input->data, 0, rec->input->size);
-+	}
++	// All three graphs take raw BGR. Neutral grey becomes zero after normalization.
++	float *input = rec->input->data;
++	for (int i = 0; i < 3 * rec->height * rec->width; i++)
++		input[i] = 127.5f;
  	resize(image, (float)box->x0, (float)box->y0, (float)bw, (float)bh, rec->input->data,
 -	       dst_w > 0 ? dst_w : 1, rec->height, rec->width);
 +	       dst_w > 0 ? dst_w : 1, rec->height, rec->width, rec->height);
  	prob = model_run(rec);
  	if (!prob)
  		return -EIO;
-@@ -325,6 +403,7 @@
+@@ -325,6 +414,7 @@
  				memcpy(text + used, ocr->keys[best], len + 1);
  				used += len;
  			}
@@ -252,7 +270,7 @@
  			*confidence += p[best];
  			(*chars)++;
  		}
-@@ -365,7 +444,7 @@
+@@ -365,7 +455,7 @@
  			strcat(line->text, " ");
  		start = piece.x1 + 1;
  	}
@@ -261,7 +279,7 @@
  	line->confidence = chars ? confidence / chars : 0;
  	return 0;
  }
-@@ -447,6 +526,7 @@
+@@ -447,6 +537,7 @@
  		return;
  	axnpu_free(ocr->det.npu);
  	axnpu_free(ocr->rec.npu);
@@ -269,7 +287,7 @@
  	free(ocr->keys);
  	free(ocr->keys_text);
  	free(ocr->stack);
-@@ -454,10 +534,21 @@
+@@ -454,10 +545,21 @@
  	free(ocr);
  }
  
@@ -293,7 +311,7 @@
  	int n, i, ret;
  
  	if (width < 1 || height < 1)
-@@ -467,7 +558,24 @@
+@@ -467,7 +569,24 @@
  		return n;
  	qsort(ocr->boxes, n, sizeof(ocr->boxes[0]), by_position);
  	for (i = 0; i < n && i < max; i++) {

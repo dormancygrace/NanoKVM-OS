@@ -20,7 +20,7 @@ case "$1:$component" in
         cd "$B"
         tar --zstd -cf "$archive.part" linux.{log,trace} modules.{log,trace} boardbuild/modules/*.log \
             boardbuild/images/{Image,lib} boardbuild/component-support/kernel \
-            boardbuild/kernel/build/{.config,usr/gen_init_cpio,include/config/kernel.release}
+            boardbuild/kernel/build/{.config,scripts/gen_init_cpio,include/config/kernel.release}
         mv "$archive.part" "$archive"
         ;;
     save:server)

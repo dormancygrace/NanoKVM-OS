@@ -15,12 +15,12 @@ again.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 
-diff --git a/drivers/mmc/host/sdhci-cadence.c b/drivers/mmc/host/sdhci-cadence.c
-index 6a9f60730..0ca19facc 100644
---- a/drivers/mmc/host/sdhci-cadence.c
-+++ b/drivers/mmc/host/sdhci-cadence.c
-@@ -392,11 +392,40 @@ static void sdhci_cdns_set_uhs_signaling(struct sdhci_host *host,
- 		sdhci_set_uhs_signaling(host, timing);
+diff --git a/drivers/mmc/host/sdhci-cadence-core.c b/drivers/mmc/host/sdhci-cadence-core.c
+index 50391b7..8f14f13 100644
+--- a/drivers/mmc/host/sdhci-cadence-core.c
++++ b/drivers/mmc/host/sdhci-cadence-core.c
+@@ -402,11 +402,40 @@ static void sdhci_cdns_set_uhs_signaling(struct sdhci_host *host,
+ 		sdhci_cdns6_set_uhs_signaling(host, timing);
  }
  
 +/*
@@ -60,7 +60,7 @@ index 6a9f60730..0ca19facc 100644
  	/* return original intmask to be handled by other handlers if it's not a CQE interrupt */
  	if (!sdhci_cqe_irq(host, intmask, &cmd_err, &data_err))
  		return intmask;
-@@ -408,7 +437,7 @@ static u32 sdhci_cdns_cqhci_irq(struct sdhci_host *host, u32 intmask)
+@@ -418,7 +447,7 @@ static u32 sdhci_cdns_cqhci_irq(struct sdhci_host *host, u32 intmask)
  
  static const struct cqhci_host_ops sdhci_cdns_cqhci_ops = {
  	.enable		= sdhci_cqe_enable,

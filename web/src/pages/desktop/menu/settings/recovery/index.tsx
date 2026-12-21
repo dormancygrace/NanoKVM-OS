@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Button, Checkbox, Input, Modal, Radio, Spin } from 'antd';
+import { Alert, Button, Checkbox, Input, Modal, Radio } from 'antd';
 import { FileUpIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { getHostname } from '@/api/vm';
 import { http } from '@/lib/http';
+import { PageLoading } from '@/components/ui/page-loading.tsx';
 import { Panel } from '@/components/ui/settings';
 import { PanelTitle } from '@/components/ui/settings.tsx';
 
@@ -282,7 +283,8 @@ export const Recovery = () => {
     }
   }
 
-  if (!loaded) return loadError ? <Alert type="error" showIcon title={loadError} /> : <Spin />;
+  if (!loaded)
+    return loadError ? <Alert type="error" showIcon title={loadError} /> : <PageLoading />;
   const backupBytes = byteLength(backupPassword);
   const backupShort = backupBytes > 0 && backupBytes < recommendedBackupPassword;
   const backupValid = backupBytes >= minBackupPassword && backupBytes <= maxBackupPassword;

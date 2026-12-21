@@ -530,28 +530,27 @@ the desktop toolbar. Select a region or read the whole screen. The same
 service handles MCP and agent requests. The Pro image carries the models
 locally. Both OCR passes and classification run on the device.
 
-- Latin and Chinese share the [AXERA PP-OCRv6 small recognizer and detector](https://huggingface.co/AXERA-TECH/PPOCR_v6/tree/932f227f22b4f838d2cff2b54161aafe30d77a80).
-  The helper loads PP-OCRv6 medium on the first empty line or character
-  below 0.6 confidence. Only those lines go through the second recognizer.
-- Cyrillic uses PP-OCRv5 mobile with the same 850-character dictionary
-  as the SG2002. This recognizer has no second pass. All eight synthetic
-  Russian lines matched. I saw transcription errors in Ukrainian text,
-  including confusion between Cyrillic and Latin characters.
-- The helper reads planar BGR and produces floating-point NCHW tensors.
-  It detects lines in overlapping tiles up to 4096×2160 input, skips
-  solid tiles and combines overlapping boxes before recognition.
+The [PP-OCRv6 small detector](https://huggingface.co/AXERA-TECH/PPOCR_v6/tree/932f227f22b4f838d2cff2b54161aafe30d77a80)
+scans planar BGR images up to 4096×2160 in overlapping tiles with a
+512-pixel stride. The helper skips uniform tiles, merges overlapping boxes
+and estimates the slope of long lines. It straightens angled crops and
+separates adjacent horizontal rows at blank scanlines.
 
-The detector advances by 512 pixels with a 96-pixel margin. Before
-recognition the helper separates neighbouring console rows at blank
-scanlines and pads the input with neutral grey.
+- Latin uses the SG2002 alphabet. Short and long lines can use dedicated
+  160- and 640-pixel PP-OCRv6 small models. For the 320-pixel model the
+  decoder searches only the matching Latin columns. Tiny glyphs get
+  extra horizontal samples or a contrast boost before recognition.
+- Chinese uses the full 320-pixel PP-OCRv6 small recognizer. For both
+  Latin and Chinese, the helper loads PP-OCRv6 medium on demand for
+  empty results or lines with a character below 0.6 confidence.
+- Cyrillic uses PP-OCRv5 mobile with the SG2002 dictionary at three
+  widths. For uncertain lines up to 16 pixels high it can retry once
+  with more context or sharper edges.
 
-On a Pro Desk, the helper replayed ten HDMI test images captured at
-2560×1440 and 3840×2160. It transcribed 283 of 288 interface lines and
-86 of 96 Cyrillic lines exactly. Dense 6–12 pixel text remains difficult.
-The detector found all 144 lines, but only 87 matched exactly. These two
-dense screens took 5.3 and 6.4 seconds including model loading, excluding
-capture and network latency. Select a region to reduce the work.
-Browser interaction and live notifications still need verification.
+Both platforms use the surrounding letters to resolve look-alikes such
+as Latin B and Cyrillic В. The helper drops lines below 0.5 confidence.
+Closely spaced text at 6–7 pixels still produces frequent errors.
+Select a region to reduce processing time.
 
 ### Screen Watch
 
@@ -576,7 +575,8 @@ container and compiles offline for AX620E in NPU2 mode. It uses synthetic
 calibration data and the SG2002 screen generator. The runtime uses
 `libaxnpu` directly.
 
-The recognizers use fixed 320×48 input. The converter expands the first
+Each recognizer takes a fixed width and a height of 48 pixels. The
+converter expands the first
 normalization parameters to preserve broadcasting across a transpose.
 It adjusts near-zero convolution kernels to keep quantized biases in
 range. Before quantization it checks the winning character at every step

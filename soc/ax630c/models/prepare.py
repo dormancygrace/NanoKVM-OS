@@ -1,4 +1,5 @@
 """Prepare fixed-shape PP-OCR recognizers for Pulsar2 on the AX620E family."""
+import contextlib
 import io
 import json
 from pathlib import Path
@@ -12,7 +13,7 @@ from PIL import Image, ImageDraw, ImageFont
 import yaml
 
 
-def calibrate():
+def calibrate(width=320):
     rng = random.Random(630)
     words = ('данные файл загрузка отправить диски клавиатура шрифт доступ проверка пароль запуск сервер '
              'состояние питание вход выход версия система отменить подтвердить сохранение сеть выключение '
@@ -23,7 +24,7 @@ def calibrate():
             bg, fg = rng.randrange(40), rng.randrange(200, 256)
             if i % 2:
                 bg, fg = fg, bg
-            image = Image.new('RGB', (320, 48), (bg,) * 3)
+            image = Image.new('RGB', (width, 48), (bg,) * 3)
             face = 'DejaVuSans' + rng.choice(['', 'Mono', '-Bold', 'Mono-Bold']) + '.ttf'
             font = ImageFont.truetype(face, rng.randint(21, 36))
             ImageDraw.Draw(image).text((1, 23), ' '.join(rng.choices(words, k=3)),
@@ -45,11 +46,11 @@ def session(model, optimize=False):
     return ort.InferenceSession(model.SerializeToString(), options)
 
 
-def recognizer(name, scale, bias, minimum):
+def recognizer(name, scale, bias, minimum, width=320):
     model = onnx.load(name + '.onnx')
     reference = session(model)
     model.ir_version = 8
-    for dim, size in zip(model.graph.input[0].type.tensor_type.shape.dim, [1, 3, 48, 320]):
+    for dim, size in zip(model.graph.input[0].type.tensor_type.shape.dim, [1, 3, 48, width]):
         dim.dim_value = size
     del model.graph.value_info[:]
     session(model, optimize=True)
@@ -152,8 +153,27 @@ if __name__ == '__main__':
     if len(keys) != 850 or any(not key or '\n' in key or '\r' in key for key in keys):
         raise ValueError('unexpected Cyrillic dictionary')
     Path('cyr.txt').write_text('\n'.join(keys) + '\n', encoding='utf-8')
-    if dictionary('sure') != dictionary('small'):
+    if not dictionary('sure') == dictionary('small') == dictionary('axera'):
         raise ValueError('different alphabets for first and second recognition')
+    # Keep the CTC blank and final space when mapping the SG2002 Latin
+    # alphabet back to the output columns of the full 320-wide models.
+    latin = Path('latin.txt').read_text(encoding='utf-8').splitlines()
+    full = dictionary('small')
+    indices = [0] + [full.index(c) + 1 for c in latin] + [len(full) + 1]
+    if len(indices) != 522 or indices != sorted(set(indices)):
+        raise ValueError('unexpected Latin alphabet')
+    np.asarray(indices, dtype='<u2').tofile('latin.map')
+    for width in (160, 640):
+        folder = Path(str(width))
+        folder.mkdir()
+        for name in ('cyr.onnx', 'latin.onnx'):
+            (folder / name).hardlink_to(name)
+        with contextlib.chdir(folder):
+            calibrate(width)
+            recognizer('cyr', 'Mul.146', 'Add.180', 0.005, width)
+            recognizer('latin', 'Mul.52', 'Add.160', 0.0002, width)
+            config('cyr')
+            config('latin')
     calibrate()
     recognizer('cyr', 'Mul.146', 'Add.180', 0.005)
     recognizer('sure', 'Mul.57', 'Add.172', 0.0002)

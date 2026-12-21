@@ -100,7 +100,11 @@ std::vector<std::string> helper_args(std::string lang, std::string &error)
 	if (bundled) {
 		std::vector<std::string> args = {detector};
 		if (lang == "cyrillic")
-			args.insert(args.end(), {models + "cyr.axmodel", models + "cyr.txt"});
+			args.insert(args.end(), {models + "cyr.axmodel", models + "cyr.txt", models + "cyr-160.axmodel",
+			                         models + "cyr-640.axmodel"});
+		else if (lang == "latin")
+			args.insert(args.end(), {models + "ocr-rec.axmodel", models + "ocr-dict.txt", models + "latin-160.axmodel",
+			                         models + "latin-640.axmodel", models + "latin.map", models + "sure.axmodel"});
 		else
 			args.insert(args.end(), {models + "ocr-rec.axmodel", models + "ocr-dict.txt", models + "sure.axmodel"});
 		if (std::all_of(args.begin(), args.end(), regular)) return args;

@@ -7,6 +7,7 @@
 #include "auth/session.hpp"
 #include "system/atx.hpp"
 #include "system/hardware.hpp"
+#include "video/screen.hpp"
 
 #include <glaze/glaze.hpp>
 
@@ -29,7 +30,7 @@ struct Ip {
 };
 struct InfoJson {
 	std::optional<std::vector<Ip>> ips;  // null without an address, as Go's nil slice
-	std::string mdns, application, deviceKey;
+	std::string mdns, application, deviceKey, model;
 };
 struct HardwareJson {
 	std::string version;
@@ -43,6 +44,25 @@ std::string read_line(const char *path, const char *fallback = "")
 	std::string v((std::istreambuf_iterator<char>(in)), {});
 	std::erase(v, '\n');
 	return v;
+}
+
+std::string device_model()
+{
+	if (video::booted_video_pool().ax630c) {
+		// Stock Desk units carry the revision in the HDMI receiver's version string.
+		const auto version = read_line("/proc/lt6911_info/version");
+		if (version.contains("(Desk-B)")) return "NanoKVM Pro Desk-B";
+		if (version.contains("(Desk-H)")) return "NanoKVM Pro Desk-H";
+		return "NanoKVM Pro";
+	}
+
+	const auto &board = hardware().board;
+	if (board == "alpha") return "NanoKVM Cube (Alpha)";
+	if (board == "beta") return "NanoKVM Cube (Beta)";
+	if (board == "pcie") return "NanoKVM PCIe";
+	// The base profile also covers boards whose OLED did not respond.
+	if (board == "lite") return "NanoKVM (Lite profile)";
+	return {};
 }
 
 // The first address of every running wired or wireless interface, in interface order; only IPv4 ones are listed
@@ -86,11 +106,14 @@ std::string mdns()
 
 void add_info_routes(http::Router &router)
 {
-	router.add("GET", "/api/vm/info", auth::guarded([](http::Request &, http::Response &res) {
-		InfoJson info{addresses(), mdns(), read_line("/kvmapp/version", "1.0.0"), read_line("/device_key")};
-		std::string out;
-		(void)glz::write<glz::opts{.skip_null_members = false}>(info, out);
-		api::send(res, 0, "success", out);
+	router.add("GET", "/api/vm/info", auth::guarded([](http::Request &req, http::Response &res) {
+		http::defer(req, res, [](http::Response &out) {
+			InfoJson info{addresses(), mdns(), read_line("/kvmapp/version", "1.0.0"), read_line("/device_key"),
+			              device_model()};
+			std::string json;
+			(void)glz::write<glz::opts{.skip_null_members = false}>(info, json);
+			api::send(out, 0, "success", json);
+		});
 	}, auth::viewer_guard()));
 	router.add("GET", "/api/vm/hardware", auth::guarded([](http::Request &, http::Response &res) {
 		std::string version = hardware().version.empty() ? "Unknown" : hardware().version;

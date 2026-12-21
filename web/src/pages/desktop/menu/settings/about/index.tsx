@@ -17,13 +17,14 @@ import { Credits } from './credits';
 export const About = ({ onOpenLicenses }: { onOpenLicenses: () => void }) => {
   const { t } = useTranslation();
   const theme = useAtomValue(themeAtom);
-  const [version, setVersion] = useState('');
+  const [info, setInfo] = useState<{ application: string; model?: string }>();
+  const version = info?.application;
   useEffect(() => {
     let active = true;
     getInfo()
       .then((rsp) => {
         if (active && rsp.code === 0) {
-          setVersion(rsp.data.application);
+          setInfo(rsp.data);
         }
       })
       .catch(() => {});
@@ -38,6 +39,7 @@ export const About = ({ onOpenLicenses }: { onOpenLicenses: () => void }) => {
           <img src={builtinLogo(theme)} alt="NanoKVM OS" className="h-36 w-60 object-contain" />
         </div>
         <div className="text-fg-muted space-y-1 text-sm">
+          {info?.model && <p>{info.model}</p>}
           <p>
             {t('settings.about.applicationVersion')}:{' '}
             {version ? `v${formatVersion(version.replace(/^v/, ''))}` : '—'}

@@ -581,6 +581,7 @@ type DeviceInfo = {
   mdns: string;
   application: string;
   deviceKey: string;
+  model?: string;
 };
 
 export type ScreenStatus = {

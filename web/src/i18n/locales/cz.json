@@ -877,6 +877,8 @@
         "touch": "Dotyková obrazovka",
         "touchHelp": "Dotykem obrazovku probudíte.",
         "knob": "Otočný ovladač",
+        "bootLog": "Protokol spouštění",
+        "bootLogHelp": "Od příštího spuštění se po logu na LCD zobrazí zprávy jádra Linuxu.",
         "knobHelp": "Otočením nebo stisknutím ovladače obrazovku probudíte.",
         "failed": "Nastavení LCD se nepodařilo změnit"
       },

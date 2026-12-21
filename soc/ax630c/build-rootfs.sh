@@ -187,6 +187,7 @@ install -m 0755 "$repo/kvmapp/system/init.d/usb-ipp" "$r/usr/libexec/nanokvm/usb
 install -m 0755 "$server/native/nkos-uvc" "$r/usr/libexec/nanokvm/nkos-uvc"
 # The status screen on the mini-display (nkos-display).
 install -D -m 0755 "$server/kvm_system/kvm_system" "$r/kvmapp/kvm_system/kvm_system"
+install -D -m 0755 "$server/kvm_system/nkos-boot-log" "$r/usr/sbin/nkos-boot-log"
 install -m 0755 "$repo/kvmapp/system/init.d/usb-uvc" "$r/usr/libexec/nanokvm/usb-uvc"
 install -D -m 0755 "$repo/firmware/alpine/compat/S30usbnet" "$r/usr/libexec/nanokvm/legacy/S30usbnet"
 ln -s /usr/libexec/nanokvm/legacy/S30usbnet "$r/etc/init.d/S30usbnet"
@@ -297,7 +298,7 @@ install -D -m 0755 "$repo/server-cpp/data/network-scripts/98-nanokvm-wifi-source
     "$r/etc/udhcpc/post-deconfig/98-nanokvm-wifi-source"
 printf '%s\n' 'RESOLV_CONF="no" # NanoKVM: openresolv owns /etc/resolv.conf' >> "$r/etc/udhcpc/udhcpc.conf"
 for s in devfs dmesg sysfs; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/sysinit/$s"; done
-for s in nkos-state nkos-ssh-state swclock hostname bootmisc sysctl seedrng syslog; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/boot/$s"; done
+for s in nkos-state nkos-boot-log nkos-ssh-state swclock hostname bootmisc sysctl seedrng syslog; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/boot/$s"; done
 # nanokvm-network in default, as on the SG2002: after sysctl (boot), so the
 # interfaces it brings up get the default qdisc of sysctl.d.
 for s in nanokvm-network chronyd nanokvm-ssh nanokvm-mdns nkos-policy nkos-data nkos-boot-ok nkos-watchdog nkos-usb nanokvm-usb-internet nkos-video nkos-npu nkos-server nkos-display crond; do ln -s "/etc/init.d/$s" "$r/etc/runlevels/default/$s"; done

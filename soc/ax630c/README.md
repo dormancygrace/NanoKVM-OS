@@ -739,8 +739,18 @@ the size on the panel's 320x172 face (`/dev/fb0` is 172x320 portrait, mounted
 turned: face pixel (x, y) is framebuffer row 319 - x, column y). Display off
 and on switch the backlight. A press of the knob's button or a turn wakes
 the screen. The Pro build has none of the board service's I2C, factory reset
-or Wi-Fi setup code. `nkos-display` loads the
-panel driver after the boot is confirmed and runs the service.
+or Wi-Fi setup code. After boot confirmation, `nkos-display` takes over
+the panel and runs the status service.
+
+**Settings → System → LCD → Boot log** is off by default. Enable it
+to show Linux kernel messages between the logo and the status screen
+on the next boot. Once OpenRC mounts the settings, `nkos-boot-log`
+opens `/dev/kmsg`, shows the most recent messages and follows new ones
+at up to eight updates per second. It displays kernel messages through
+info level in 51 columns and 16 rows. Anyone near the device can read
+those messages. The viewer accepts no input and leaves the serial
+console alone. It exits at handoff or after 60 seconds. With the option
+off, the panel driver loads at status service startup.
 
 Under **Settings → System**, the Pro shows LCD power, sleep time and
 two independent wake controls. The layout editor is hidden on Pro.
@@ -846,6 +856,15 @@ slot the SPL chose, the stock 4.19 kernel as well as the mainline one.
   U-Boot asks BL31 for the trusted OS UID; a BL31 without a secure payload
   dispatcher answers `SMC_UNK`, and U-Boot then removes the reservation from
   the device tree it passes to Linux. Any other answer keeps it.
+- `0029` initializes the JD9853, sends `display/boot-logo.rgb565` and
+  enables PWM0 in U-Boot. The file contains big-endian RGB565 pixels
+  in panel order, 172 pixels per row and 320 rows. The first pixel is
+  the top right of the landscape image. The packaged bootloader includes
+  the image and leaves the eMMC logo partitions untouched.
+  After the SPI transfer completes, U-Boot adds `nanokvm,boot-logo`
+  to the panel node. Kernel patch `0060` skips reset and the first
+  blank frame in that case. Without the marker the Linux driver runs
+  the full initialization sequence.
 
 Repack older development images that lack the end token before switching
 to this U-Boot. GZIPD reports a size error for them even when the decoded

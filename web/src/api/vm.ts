@@ -249,7 +249,7 @@ export function setManualRegions(
   });
 }
 
-export type LCDInputs = { touch: boolean; knob: boolean };
+export type LCDInputs = { touch: boolean; knob: boolean; bootLog?: boolean };
 
 export function setLCDInput(input: keyof LCDInputs, enabled: boolean) {
   return http.post('/api/vm/lcd/input', { input, enabled });

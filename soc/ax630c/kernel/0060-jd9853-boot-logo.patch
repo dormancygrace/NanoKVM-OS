@@ -1,0 +1,43 @@
+diff --git a/drivers/staging/fbtft/fb_jd9853.c b/drivers/staging/fbtft/fb_jd9853.c
+index c171ec7..dc754f3 100644
+--- a/drivers/staging/fbtft/fb_jd9853.c
++++ b/drivers/staging/fbtft/fb_jd9853.c
+@@ -153,6 +153,7 @@ static void set_addr_win(struct fbtft_par *par, int xs, int ys, int xe, int ye)
+ 
+ struct jd9853_cache {
+ 	bool valid;
++	bool preserve_logo;
+ 	u16 pixels[172 * 320];
+ };
+ 
+@@ -191,6 +192,14 @@ static void update_display(struct fbtft_par *par, unsigned int first,
+ 		goto out;
+ 	}
+ 
++	/* fbtft submits an empty framebuffer during registration. Keep panel
++	 * RAM intact until the first userspace update, then repaint in full.
++	 */
++	if (cache->preserve_logo) {
++		cache->preserve_logo = false;
++		return;
++	}
++
+ 	if (!cache->valid || first > last || last >= 320) {
+ 		left = top = 0;
+ 		right = 171;
+@@ -272,6 +281,15 @@ static int init_display(struct fbtft_par *par)
+ 		par->extra = devm_kzalloc(par->info->device,
+ 					  sizeof(struct jd9853_cache), GFP_KERNEL);
+ 
++	if (par->extra && device_property_read_bool(par->info->device,
++						    "nanokvm,boot-logo")) {
++		struct jd9853_cache *cache = par->extra;
++
++		cache->preserve_logo = true;
++		dev_info(par->info->device, "keeping U-Boot logo until first frame\n");
++		return 0;
++	}
++
+ 	for (i = 0; i < 2; i++) {
+ 		mdelay(100);
+ 		par->fbtftops.reset(par);

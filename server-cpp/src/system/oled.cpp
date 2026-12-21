@@ -31,6 +31,7 @@ namespace {
 
 constexpr bool lcd = std::string_view(alpine_arch) == "aarch64";
 constexpr const char *touch_enabled = "/etc/kvm/lcd_touch";
+constexpr const char *boot_log = "/etc/kvm/lcd_boot_log";
 constexpr const char *knob_disabled = "/etc/kvm/lcd_knob_disabled";
 constexpr const char *exist_file = "/etc/kvm/oled_exist";
 constexpr const char *sleep_file = "/etc/kvm/oled_sleep";
@@ -373,8 +374,9 @@ void add_oled_routes(http::Router &router)
 		auto send = [&](bool present, long long sleep) {
 			std::string inputs;
 			if constexpr (lcd)
-				inputs = std::format(R"(,"lcd":{{"touch":{},"knob":{}}})",
-				                     ::access(touch_enabled, F_OK) == 0, ::access(knob_disabled, F_OK) != 0);
+				inputs = std::format(R"(,"lcd":{{"touch":{},"knob":{},"bootLog":{}}})",
+				                     ::access(touch_enabled, F_OK) == 0, ::access(knob_disabled, F_OK) != 0,
+				                     ::access(boot_log, F_OK) == 0);
 			api::send(res, 0, "success", std::format(R"({{"exist":{},"sleep":{}{}}})", present, sleep, inputs));
 		};
 		if (::access(exist_file, F_OK) != 0) return send(false, 0);
@@ -410,12 +412,11 @@ void add_oled_routes(http::Router &router)
 			bool ok = true;
 			auto input = params->string("input", ok);
 			auto enabled = params->boolean("enabled", ok);
-			if (!ok || !enabled || (input != "touch" && input != "knob"))
+			if (!ok || !enabled || (input != "touch" && input != "knob" && input != "bootLog"))
 				return api::err(res, -1, "invalid LCD input");
-			const bool touch = input == "touch";
-			const char *path = touch ? touch_enabled : knob_disabled;
-			// A missing flag preserves the original knob behaviour and leaves touch off.
-			if (*enabled == touch) {
+			const bool inverted = input == "knob";
+			const char *path = inverted ? knob_disabled : input == "touch" ? touch_enabled : boot_log;
+			if (*enabled != inverted) {
 				if (!std::ofstream(path)) return api::err(res, -2, "failed to save LCD input");
 			} else if (::unlink(path) && errno != ENOENT) {
 				return api::err(res, -2, "failed to save LCD input");

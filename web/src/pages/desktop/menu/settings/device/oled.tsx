@@ -31,10 +31,8 @@ function LCDInput({ input, initial }: { input: keyof api.LCDInputs; initial: boo
 
   return (
     <SettingRow
-      label={input === 'touch' ? t('settings.device.lcd.touch') : t('settings.device.lcd.knob')}
-      description={
-        input === 'touch' ? t('settings.device.lcd.touchHelp') : t('settings.device.lcd.knobHelp')
-      }
+      label={t(`settings.device.lcd.${input}`)}
+      description={t(`settings.device.lcd.${input}Help`)}
       htmlFor={id}
     >
       <Switch
@@ -142,6 +140,7 @@ export const Oled = () => {
         <>
           <LCDInput input="touch" initial={lcd.touch} />
           <LCDInput input="knob" initial={lcd.knob} />
+          {lcd.bootLog !== undefined && <LCDInput input="bootLog" initial={lcd.bootLog} />}
         </>
       )}
       {isOLEDExist && sleep >= 0 && (

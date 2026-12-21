@@ -12,43 +12,11 @@ No additional codec context or per-page buffer is needed.
 
 Signed-off-by: Gleb Pesin <dormancygrace@gmail.com>
 ---
-diff --git a/drivers/block/zram/zcomp.h b/drivers/block/zram/zcomp.h
---- a/drivers/block/zram/zcomp.h
-+++ b/drivers/block/zram/zcomp.h
-@@ -30,8 +30,9 @@
- 
- /*
-  * Run-time driver context - scratch buffers, etc. It is modified during
-- * request execution (compression/decompression), cannot be shared, so
-- * it's in per-CPU area.
-+ * request execution (compression/decompression), is serialized per direction,
-+ * so it is in per-CPU area. Compression and decompression state must be
-+ * independent: callers can use the two directions concurrently.
-  */
- struct zcomp_ctx {
- 	void *context;
-@@ -44,6 +45,8 @@
- 	/* local copy of handle memory */
- 	void *local_copy;
- 	struct zcomp_ctx ctx;
-+	/* Preserve the compression path's existing field offsets. */
-+	struct mutex dlock;
- };
- 
- struct zcomp_req {
-@@ -87,6 +90,8 @@
- 
- struct zcomp_strm *zcomp_stream_get(struct zcomp *comp);
- void zcomp_stream_put(struct zcomp_strm *zstrm);
-+struct zcomp_strm *zcomp_dstream_get(struct zcomp *comp);
-+void zcomp_dstream_put(struct zcomp_strm *zstrm);
- 
- int zcomp_compress(struct zcomp *comp, struct zcomp_strm *zstrm,
- 		   const void *src, unsigned int *dst_len);
 diff --git a/drivers/block/zram/zcomp.c b/drivers/block/zram/zcomp.c
+index 028e2f0..e2a4d15 100644
 --- a/drivers/block/zram/zcomp.c
 +++ b/drivers/block/zram/zcomp.c
-@@ -112,31 +112,42 @@
+@@ -114,33 +114,44 @@ ssize_t zcomp_available_show(const char *comp, char *buf, ssize_t at)
  	return at;
  }
  
@@ -77,21 +45,20 @@ diff --git a/drivers/block/zram/zcomp.c b/drivers/block/zram/zcomp.c
  		if (likely(zstrm->buffer))
  			return zstrm;
 -		mutex_unlock(&zstrm->lock);
--	}
 +		mutex_unlock(lock);
-+	}
-+}
-+
+ 	}
+ }
+ 
 +struct zcomp_strm *zcomp_stream_get(struct zcomp *comp)
 +{
 +	return zcomp_get_stream(comp, false);
- }
- 
++}
++
  void zcomp_stream_put(struct zcomp_strm *zstrm)
  {
  	mutex_unlock(&zstrm->lock);
-+}
-+
+ }
+ 
 +struct zcomp_strm *zcomp_dstream_get(struct zcomp *comp)
 +{
 +	return zcomp_get_stream(comp, true);
@@ -100,10 +67,12 @@ diff --git a/drivers/block/zram/zcomp.c b/drivers/block/zram/zcomp.c
 +void zcomp_dstream_put(struct zcomp_strm *zstrm)
 +{
 +	mutex_unlock(&zstrm->dlock);
- }
- 
++}
++
  int zcomp_compress(struct zcomp *comp, struct zcomp_strm *zstrm,
-@@ -189,7 +200,9 @@
+ 		   const void *src, unsigned int *dst_len)
+ {
+@@ -206,7 +217,9 @@ int zcomp_cpu_dead(unsigned int cpu, struct hlist_node *node)
  	struct zcomp_strm *zstrm = per_cpu_ptr(comp->stream, cpu);
  
  	mutex_lock(&zstrm->lock);
@@ -113,7 +82,7 @@ diff --git a/drivers/block/zram/zcomp.c b/drivers/block/zram/zcomp.c
  	mutex_unlock(&zstrm->lock);
  	return 0;
  }
-@@ -207,8 +220,10 @@
+@@ -224,8 +237,10 @@ static int zcomp_init(struct zcomp *comp, struct zcomp_params *params)
  	if (ret)
  		goto cleanup;
  
@@ -125,55 +94,75 @@ diff --git a/drivers/block/zram/zcomp.c b/drivers/block/zram/zcomp.c
  
  	ret = cpuhp_state_add_instance(CPUHP_ZCOMP_PREPARE, &comp->node);
  	if (ret < 0)
+diff --git a/drivers/block/zram/zcomp.h b/drivers/block/zram/zcomp.h
+index f38fd31..d51b8b2 100644
+--- a/drivers/block/zram/zcomp.h
++++ b/drivers/block/zram/zcomp.h
+@@ -32,8 +32,9 @@ struct zcomp_params {
+ 
+ /*
+  * Run-time driver context - scratch buffers, etc. It is modified during
+- * request execution (compression/decompression), cannot be shared, so
+- * it's in per-CPU area.
++ * request execution (compression/decompression), is serialized per direction,
++ * so it is in per-CPU area. Compression and decompression state must be
++ * independent: callers can use the two directions concurrently.
+  */
+ struct zcomp_ctx {
+ 	void *context;
+@@ -46,6 +47,8 @@ struct zcomp_strm {
+ 	/* local copy of handle memory */
+ 	void *local_copy;
+ 	struct zcomp_ctx ctx;
++	/* Preserve the compression path's existing field offsets. */
++	struct mutex dlock;
+ };
+ 
+ struct zcomp_req {
+@@ -89,6 +92,8 @@ void zcomp_destroy(struct zcomp *comp);
+ 
+ struct zcomp_strm *zcomp_stream_get(struct zcomp *comp);
+ void zcomp_stream_put(struct zcomp_strm *zstrm);
++struct zcomp_strm *zcomp_dstream_get(struct zcomp *comp);
++void zcomp_dstream_put(struct zcomp_strm *zstrm);
+ 
+ int zcomp_compress(struct zcomp *comp, struct zcomp_strm *zstrm,
+ 		   const void *src, unsigned int *dst_len);
 diff --git a/drivers/block/zram/zram_drv.c b/drivers/block/zram/zram_drv.c
+index ab064c8..80aa54c 100644
 --- a/drivers/block/zram/zram_drv.c
 +++ b/drivers/block/zram/zram_drv.c
-@@ -1363,14 +1363,14 @@
- 	size = get_slot_size(zram, index);
- 	prio = get_slot_comp_priority(zram, index);
+@@ -1372,7 +1372,7 @@ static int decompress_bdev_page(struct zram *zram, struct page *page,
+ 	sg_init_table(sg, 1);
+ 	sg_set_page(sg, page, size, 0);
  
 -	zstrm = zcomp_stream_get(zram->comps[prio]);
 +	zstrm = zcomp_dstream_get(zram->comps[prio]);
- 	src = kmap_local_page(page);
- 	ret = zcomp_decompress(zram->comps[prio], zstrm, src, size,
+ 	ret = zcomp_decompress(zram->comps[prio], zstrm, sg, size,
  			       zstrm->local_copy);
- 	if (!ret)
- 		copy_page(src, zstrm->local_copy);
- 	kunmap_local(src);
+ 	if (!ret) {
+@@ -1381,7 +1381,7 @@ static int decompress_bdev_page(struct zram *zram, struct page *page,
+ 		copy_page(dst, zstrm->local_copy);
+ 		kunmap_local(dst);
+ 	}
 -	zcomp_stream_put(zstrm);
 +	zcomp_dstream_put(zstrm);
  	slot_unlock(zram, index);
  
  	return ret;
-@@ -2112,14 +2112,14 @@
+@@ -2125,13 +2125,13 @@ static int read_compressed_page(struct zram *zram, struct page *page,
  	size = get_slot_size(zram, index);
  	prio = get_slot_comp_priority(zram, index);
  
 -	zstrm = zcomp_stream_get(zram->comps[prio]);
 +	zstrm = zcomp_dstream_get(zram->comps[prio]);
- 	src = zs_obj_read_begin(zram->mem_pool, handle, size,
- 				zstrm->local_copy);
+ 	zs_obj_read_sg_begin(zram->mem_pool, handle, sg, size);
  	dst = kmap_local_page(page);
- 	ret = zcomp_decompress(zram->comps[prio], zstrm, src, size, dst);
+ 	ret = zcomp_decompress(zram->comps[prio], zstrm, sg, size, dst);
  	kunmap_local(dst);
- 	zs_obj_read_end(zram->mem_pool, handle, size, src);
+ 	zs_obj_read_sg_end(zram->mem_pool, handle);
 -	zcomp_stream_put(zstrm);
 +	zcomp_dstream_put(zstrm);
  
  	return ret;
  }
-@@ -2141,12 +2141,12 @@
- 	 * case if object spans two physical pages. No decompression
- 	 * takes place here, as we read raw compressed data.
- 	 */
--	zstrm = zcomp_stream_get(zram->comps[ZRAM_PRIMARY_COMP]);
-+	zstrm = zcomp_dstream_get(zram->comps[ZRAM_PRIMARY_COMP]);
- 	src = zs_obj_read_begin(zram->mem_pool, handle, size,
- 				zstrm->local_copy);
- 	memcpy_to_page(page, 0, src, size);
- 	zs_obj_read_end(zram->mem_pool, handle, size, src);
--	zcomp_stream_put(zstrm);
-+	zcomp_dstream_put(zstrm);
- 
- 	memzero_page(page, size, PAGE_SIZE - size);
- 

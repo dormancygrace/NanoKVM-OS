@@ -22,7 +22,7 @@ Drivers and fixes the NanoKVM needs on top of mainline:
 
 ---
 diff --git a/Documentation/ABI/testing/configfs-usb-gadget-hid b/Documentation/ABI/testing/configfs-usb-gadget-hid
-index 748705c4c..0189f027a 100644
+index 748705c..0189f02 100644
 --- a/Documentation/ABI/testing/configfs-usb-gadget-hid
 +++ b/Documentation/ABI/testing/configfs-usb-gadget-hid
 @@ -11,3 +11,12 @@ Description:
@@ -40,7 +40,7 @@ index 748705c4c..0189f027a 100644
 +		before linking the function; linked changes return EBUSY.
 diff --git a/Documentation/ABI/testing/sysfs-platform-nanokvm-hdmi-reset b/Documentation/ABI/testing/sysfs-platform-nanokvm-hdmi-reset
 new file mode 100644
-index 000000000..ef25022ce
+index 0000000..ef25022
 --- /dev/null
 +++ b/Documentation/ABI/testing/sysfs-platform-nanokvm-hdmi-reset
 @@ -0,0 +1,30 @@
@@ -76,7 +76,7 @@ index 000000000..ef25022ce
 +                capture before assertion and allow bridge startup after release.
 diff --git a/Documentation/devicetree/bindings/misc/sipeed,nanokvm-hdmi-reset.yaml b/Documentation/devicetree/bindings/misc/sipeed,nanokvm-hdmi-reset.yaml
 new file mode 100644
-index 000000000..1fa2cd92e
+index 0000000..1fa2cd9
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/misc/sipeed,nanokvm-hdmi-reset.yaml
 @@ -0,0 +1,32 @@
@@ -113,7 +113,7 @@ index 000000000..1fa2cd92e
 +additionalProperties: false
 +...
 diff --git a/Documentation/devicetree/bindings/pinctrl/sophgo,cv1800-pinctrl.yaml b/Documentation/devicetree/bindings/pinctrl/sophgo,cv1800-pinctrl.yaml
-index feb4785a3..74a9a09d7 100644
+index feb4785..74a9a09 100644
 --- a/Documentation/devicetree/bindings/pinctrl/sophgo,cv1800-pinctrl.yaml
 +++ b/Documentation/devicetree/bindings/pinctrl/sophgo,cv1800-pinctrl.yaml
 @@ -61,6 +61,8 @@ patternProperties:
@@ -126,7 +126,7 @@ index feb4785a3..74a9a09d7 100644
              type: boolean
  
 diff --git a/arch/riscv/include/asm/uaccess.h b/arch/riscv/include/asm/uaccess.h
-index 5d4ec1558..27938a2dd 100644
+index 5d4ec15..27938a2 100644
 --- a/arch/riscv/include/asm/uaccess.h
 +++ b/arch/riscv/include/asm/uaccess.h
 @@ -87,6 +87,9 @@ static inline unsigned long __untagged_addr_remote(struct mm_struct *mm, unsigne
@@ -196,7 +196,7 @@ index 5d4ec1558..27938a2dd 100644
  #endif /* CONFIG_64BIT */
  
 diff --git a/arch/riscv/kernel/pi/Makefile b/arch/riscv/kernel/pi/Makefile
-index bc098edac..5cbb8397a 100644
+index 4c8e52b..e283bec 100644
 --- a/arch/riscv/kernel/pi/Makefile
 +++ b/arch/riscv/kernel/pi/Makefile
 @@ -2,7 +2,7 @@
@@ -209,7 +209,7 @@ index bc098edac..5cbb8397a 100644
  		   -I$(srctree)/scripts/dtc/libfdt -fno-stack-protector \
  		   -include $(srctree)/include/linux/hidden.h \
 diff --git a/drivers/clk/sophgo/clk-cv18xx-common.c b/drivers/clk/sophgo/clk-cv18xx-common.c
-index cbcdd88f0..9f5e1036d 100644
+index cbcdd88..9f5e103 100644
 --- a/drivers/clk/sophgo/clk-cv18xx-common.c
 +++ b/drivers/clk/sophgo/clk-cv18xx-common.c
 @@ -52,15 +52,17 @@ int cv1800_clk_checkbit(struct cv1800_clk_common *common,
@@ -235,7 +235,7 @@ index cbcdd88f0..9f5e1036d 100644
 +				 100, PLL_LOCK_TIMEOUT_US);
  }
 diff --git a/drivers/clk/sophgo/clk-cv18xx-common.h b/drivers/clk/sophgo/clk-cv18xx-common.h
-index 2bfda02b2..f0ba6625e 100644
+index 2bfda02..f0ba662 100644
 --- a/drivers/clk/sophgo/clk-cv18xx-common.h
 +++ b/drivers/clk/sophgo/clk-cv18xx-common.h
 @@ -75,7 +75,7 @@ int cv1800_clk_clearbit(struct cv1800_clk_common *common,
@@ -248,7 +248,7 @@ index 2bfda02b2..f0ba6625e 100644
  
  #endif // _CLK_SOPHGO_CV18XX_IP_H_
 diff --git a/drivers/clk/sophgo/clk-cv18xx-ip.c b/drivers/clk/sophgo/clk-cv18xx-ip.c
-index e936e3154..c6733e01e 100644
+index e936e31..c6733e0 100644
 --- a/drivers/clk/sophgo/clk-cv18xx-ip.c
 +++ b/drivers/clk/sophgo/clk-cv18xx-ip.c
 @@ -588,10 +588,20 @@ static u8 bypass_mux_get_parent(struct clk_hw *hw)
@@ -329,7 +329,7 @@ index e936e3154..c6733e01e 100644
  
  const struct clk_ops cv1800_clk_mmux_ops = {
 diff --git a/drivers/clk/sophgo/clk-cv18xx-pll.c b/drivers/clk/sophgo/clk-cv18xx-pll.c
-index 29e24098b..7acaba1d6 100644
+index 29e2409..7acaba1 100644
 --- a/drivers/clk/sophgo/clk-cv18xx-pll.c
 +++ b/drivers/clk/sophgo/clk-cv18xx-pll.c
 @@ -148,10 +148,8 @@ static int ipll_set_rate(struct clk_hw *hw, unsigned long rate,
@@ -357,10 +357,10 @@ index 29e24098b..7acaba1d6 100644
  
  static u8 fpll_get_parent(struct clk_hw *hw)
 diff --git a/drivers/cpufreq/Kconfig b/drivers/cpufreq/Kconfig
-index db83f3365..15bbd34ad 100644
+index edc1299..9aa486d 100644
 --- a/drivers/cpufreq/Kconfig
 +++ b/drivers/cpufreq/Kconfig
-@@ -367,3 +367,10 @@ config ACPI_CPPC_CPUFREQ_FIE
+@@ -368,3 +368,10 @@ config ACPI_CPPC_CPUFREQ_FIE
  endif # CPU_FREQ
  
  endmenu
@@ -372,7 +372,7 @@ index db83f3365..15bbd34ad 100644
 +      Runtime 600-1150 MHz CPU control for the NanoKVM SG2002
 +      clock tree. Requires the CV18xx parent selector and PLL lock fixes.
 diff --git a/drivers/cpufreq/Makefile b/drivers/cpufreq/Makefile
-index 6c7a39b7f..f8de38bd7 100644
+index 6c7a39b..0b918ed 100644
 --- a/drivers/cpufreq/Makefile
 +++ b/drivers/cpufreq/Makefile
 @@ -104,3 +104,5 @@ obj-$(CONFIG_LOONGSON3_CPUFREQ)		+= loongson3_cpufreq.o
@@ -383,7 +383,7 @@ index 6c7a39b7f..f8de38bd7 100644
 +obj-$(CONFIG_NANOKVM_CPUFREQ) += nanokvm-cpufreq.o
 diff --git a/drivers/cpufreq/nanokvm-cpufreq.c b/drivers/cpufreq/nanokvm-cpufreq.c
 new file mode 100644
-index 000000000..e63dc66fa
+index 0000000..16988f1
 --- /dev/null
 +++ b/drivers/cpufreq/nanokvm-cpufreq.c
 @@ -0,0 +1,175 @@
@@ -563,10 +563,10 @@ index 000000000..e63dc66fa
 +MODULE_LICENSE("GPL");
 +MODULE_DESCRIPTION("NanoKVM SG2002 CPU frequency control via CCF");
 diff --git a/drivers/firmware/efi/libstub/Makefile b/drivers/firmware/efi/libstub/Makefile
-index 77a2b2d74..46152ac7a 100644
+index ba6c9e7..b996914 100644
 --- a/drivers/firmware/efi/libstub/Makefile
 +++ b/drivers/firmware/efi/libstub/Makefile
-@@ -35,7 +35,7 @@ cflags-$(CONFIG_LOONGARCH)	+= -fpie $(DISABLE_KSTACK_ERASE)
+@@ -35,7 +35,7 @@ cflags-$(CONFIG_LOONGARCH)	+= -fpie
  cflags-$(CONFIG_EFI_PARAMS_FROM_FDT)	+= -I$(srctree)/scripts/dtc/libfdt
  
  KBUILD_CFLAGS			:= $(subst $(CC_FLAGS_FTRACE),,$(cflags-y)) \
@@ -576,7 +576,7 @@ index 77a2b2d74..46152ac7a 100644
  				   -D__NO_FORTIFY \
  				   -ffreestanding \
 diff --git a/drivers/hwmon/Kconfig b/drivers/hwmon/Kconfig
-index fecff8610..f9c0a3de5 100644
+index 37d8611..1e6ff15 100644
 --- a/drivers/hwmon/Kconfig
 +++ b/drivers/hwmon/Kconfig
 @@ -25,6 +25,13 @@ menuconfig HWMON
@@ -594,10 +594,10 @@ index fecff8610..f9c0a3de5 100644
  	tristate
  
 diff --git a/drivers/hwmon/Makefile b/drivers/hwmon/Makefile
-index 1229b6b39..b593fbf9b 100644
+index d4c345e..220df2e 100644
 --- a/drivers/hwmon/Makefile
 +++ b/drivers/hwmon/Makefile
-@@ -260,3 +260,5 @@ obj-$(CONFIG_SENSORS_PECI)	+= peci/
+@@ -264,3 +264,5 @@ obj-$(CONFIG_SENSORS_PECI)	+= peci/
  obj-$(CONFIG_PMBUS)		+= pmbus/
  
  ccflags-$(CONFIG_HWMON_DEBUG_CHIP) := -DDEBUG
@@ -605,7 +605,7 @@ index 1229b6b39..b593fbf9b 100644
 +obj-$(CONFIG_SENSORS_NANOKVM) += nanokvm-temp.o
 diff --git a/drivers/hwmon/nanokvm-temp.c b/drivers/hwmon/nanokvm-temp.c
 new file mode 100644
-index 000000000..34ff925a6
+index 0000000..dbb92df
 --- /dev/null
 +++ b/drivers/hwmon/nanokvm-temp.c
 @@ -0,0 +1,179 @@
@@ -789,10 +789,10 @@ index 000000000..34ff925a6
 +MODULE_DESCRIPTION("SG2002 SoC temperature telemetry");
 +MODULE_LICENSE("GPL");
 diff --git a/drivers/misc/Kconfig b/drivers/misc/Kconfig
-index 7364931da..42b7d057a 100644
+index c40e89c..44c7140 100644
 --- a/drivers/misc/Kconfig
 +++ b/drivers/misc/Kconfig
-@@ -587,3 +587,17 @@ source "drivers/misc/amd-sbi/Kconfig"
+@@ -602,3 +602,17 @@ source "drivers/misc/amd-sbi/Kconfig"
  source "drivers/misc/rp1/Kconfig"
  source "drivers/misc/issei/Kconfig"
  endmenu
@@ -811,18 +811,18 @@ index 7364931da..42b7d057a 100644
 +	  Own the board HDMI reset line, initially deasserted, and provide a
 +	  serialized 100ms reset pulse for the privileged EDID maintenance tool.
 diff --git a/drivers/misc/Makefile b/drivers/misc/Makefile
-index e8d8d5d88..caf255d32 100644
+index 7cc3d61..1ea5a76 100644
 --- a/drivers/misc/Makefile
 +++ b/drivers/misc/Makefile
-@@ -71,3 +71,5 @@ obj-y				+= keba/
- obj-y				+= amd-sbi/
+@@ -72,3 +72,5 @@ obj-y				+= amd-sbi/
  obj-$(CONFIG_MISC_RP1)		+= rp1/
  obj-$(CONFIG_INTEL_SSEI)	+= issei/
+ obj-$(CONFIG_TC9564_PCI)	+= tc9564-pci.o
 +obj-$(CONFIG_NANOKVM_EFUSE) += nanokvm-efuse.o
 +obj-$(CONFIG_NANOKVM_HDMI_RESET) += nanokvm-hdmi-reset.o
 diff --git a/drivers/misc/nanokvm-efuse.c b/drivers/misc/nanokvm-efuse.c
 new file mode 100644
-index 000000000..d409d7522
+index 0000000..d409d75
 --- /dev/null
 +++ b/drivers/misc/nanokvm-efuse.c
 @@ -0,0 +1,279 @@
@@ -1107,7 +1107,7 @@ index 000000000..d409d7522
 +MODULE_LICENSE("GPL");
 diff --git a/drivers/misc/nanokvm-hdmi-reset.c b/drivers/misc/nanokvm-hdmi-reset.c
 new file mode 100644
-index 000000000..3d81fa733
+index 0000000..3d81fa7
 --- /dev/null
 +++ b/drivers/misc/nanokvm-hdmi-reset.c
 @@ -0,0 +1,125 @@
@@ -1237,7 +1237,7 @@ index 000000000..3d81fa733
 +MODULE_DESCRIPTION("NanoKVM PCIe HDMI maintenance reset");
 +MODULE_LICENSE("GPL");
 diff --git a/drivers/mmc/host/sdhci-of-dwcmshc.c b/drivers/mmc/host/sdhci-of-dwcmshc.c
-index 1baa2379c..49d8dffa7 100644
+index 636f6af..da5847e 100644
 --- a/drivers/mmc/host/sdhci-of-dwcmshc.c
 +++ b/drivers/mmc/host/sdhci-of-dwcmshc.c
 @@ -71,6 +71,7 @@
@@ -1248,7 +1248,7 @@ index 1baa2379c..49d8dffa7 100644
  #define CV18XX_SDHCI_PHY_TX_RX_DLY		0x40
  #define  CV18XX_PHY_TX_DLY_MSK			GENMASK(6, 0)
  #define  CV18XX_PHY_TX_SRC_MSK			GENMASK(9, 8)
-@@ -1098,6 +1099,10 @@ static void cv18xx_sdhci_reset(struct sdhci_host *host, u8 mask)
+@@ -1111,6 +1112,10 @@ static void cv18xx_sdhci_reset(struct sdhci_host *host, u8 mask)
  
  	val = sdhci_readl(host, priv->vendor_specific_area1 + CV18XX_SDHCI_MSHC_CTRL);
  	val |= CV18XX_LATANCY_1T;
@@ -1260,10 +1260,10 @@ index 1baa2379c..49d8dffa7 100644
  
  	val = sdhci_readl(host, priv->vendor_specific_area1 + CV18XX_SDHCI_PHY_CONFIG);
 diff --git a/drivers/net/phy/Kconfig b/drivers/net/phy/Kconfig
-index b4ef927fd..204bbe0bc 100644
+index 30e9d22..3c510b7 100644
 --- a/drivers/net/phy/Kconfig
 +++ b/drivers/net/phy/Kconfig
-@@ -492,3 +492,9 @@ config XILINX_GMII2RGMII
+@@ -504,3 +504,9 @@ config XILINX_GMII2RGMII
  	  Ethernet physical media devices and the Gigabit Ethernet controller.
  
  endif # PHYLIB
@@ -1274,17 +1274,17 @@ index b4ef927fd..204bbe0bc 100644
 +	help
 +	  Apply the Sophgo CV181X analog calibration for SG2002 Ethernet.
 diff --git a/drivers/net/phy/Makefile b/drivers/net/phy/Makefile
-index 25c4a3c24..e1159e249 100644
+index 579066a..8bb17ce 100644
 --- a/drivers/net/phy/Makefile
 +++ b/drivers/net/phy/Makefile
-@@ -102,3 +102,4 @@ obj-$(CONFIG_STE10XP)		+= ste10Xp.o
- obj-$(CONFIG_TERANETICS_PHY)	+= teranetics.o
+@@ -103,3 +103,4 @@ obj-$(CONFIG_TERANETICS_PHY)	+= teranetics.o
  obj-$(CONFIG_VITESSE_PHY)	+= vitesse.o
+ obj-$(CONFIG_XPOWERS_ACX00_PHY)	+= xpowers/
  obj-$(CONFIG_XILINX_GMII2RGMII) += xilinx_gmii2rgmii.o
 +obj-$(CONFIG_NANOKVM_CVITEK_PHY) += cvitek.o
 diff --git a/drivers/net/phy/cvitek.c b/drivers/net/phy/cvitek.c
 new file mode 100644
-index 000000000..1332a2dfa
+index 0000000..1332a2d
 --- /dev/null
 +++ b/drivers/net/phy/cvitek.c
 @@ -0,0 +1,290 @@
@@ -1579,7 +1579,7 @@ index 000000000..1332a2dfa
 +
 +MODULE_DEVICE_TABLE(mdio, cv182xa_tbl);
 diff --git a/drivers/pinctrl/sophgo/pinctrl-cv18xx.c b/drivers/pinctrl/sophgo/pinctrl-cv18xx.c
-index 36e3c4f9e..35a248b52 100644
+index 427d842..0a1284c 100644
 --- a/drivers/pinctrl/sophgo/pinctrl-cv18xx.c
 +++ b/drivers/pinctrl/sophgo/pinctrl-cv18xx.c
 @@ -134,10 +134,10 @@ static int cv1800_verify_pinmux_config(const struct sophgo_pin_mux_config *confi
@@ -1635,7 +1635,7 @@ index 36e3c4f9e..35a248b52 100644
  		case PIN_CONFIG_DRIVE_STRENGTH_UA:
  			ret = sophgo_pinctrl_oc2reg(pctrl, sp,
 diff --git a/drivers/soc/sophgo/Kconfig b/drivers/soc/sophgo/Kconfig
-index 45f78b270..6c3e65d82 100644
+index 45f78b2..6c3e65d 100644
 --- a/drivers/soc/sophgo/Kconfig
 +++ b/drivers/soc/sophgo/Kconfig
 @@ -9,6 +9,7 @@ menu "Sophgo SoC drivers"
@@ -1647,7 +1647,7 @@ index 45f78b270..6c3e65d82 100644
  	  If you say yes here you get support the RTC MFD driver for Sophgo
  	  CV1800 series SoC. The RTC module comprises a 32kHz oscillator,
 diff --git a/drivers/soc/sophgo/cv1800-rtcsys.c b/drivers/soc/sophgo/cv1800-rtcsys.c
-index fdae2e2a6..a320d2843 100644
+index fdae2e2..a320d28 100644
 --- a/drivers/soc/sophgo/cv1800-rtcsys.c
 +++ b/drivers/soc/sophgo/cv1800-rtcsys.c
 @@ -11,10 +11,52 @@
@@ -1721,21 +1721,21 @@ index fdae2e2a6..a320d2843 100644
  	irq = platform_get_irq_byname(pdev, "alarm");
  	if (irq < 0)
 diff --git a/drivers/staging/Kconfig b/drivers/staging/Kconfig
-index 2f92cd698..6ecc74064 100644
+index 7c57f36..01a0599 100644
 --- a/drivers/staging/Kconfig
 +++ b/drivers/staging/Kconfig
-@@ -48,4 +48,6 @@ source "drivers/staging/axis-fifo/Kconfig"
+@@ -44,4 +44,6 @@ source "drivers/staging/vc04_services/Kconfig"
  
- source "drivers/staging/vme_user/Kconfig"
+ source "drivers/staging/axis-fifo/Kconfig"
  
 +source "drivers/staging/android/ion/Kconfig"
 +
  endif # STAGING
 diff --git a/drivers/staging/Makefile b/drivers/staging/Makefile
-index f5b8876aa..affc70d1f 100644
+index f827853..2e78080 100644
 --- a/drivers/staging/Makefile
 +++ b/drivers/staging/Makefile
-@@ -13,3 +13,5 @@ obj-$(CONFIG_MOST)		+= most/
+@@ -11,3 +11,5 @@ obj-$(CONFIG_MOST)		+= most/
  obj-$(CONFIG_GREYBUS)		+= greybus/
  obj-$(CONFIG_BCM2835_VCHIQ)	+= vc04_services/
  obj-$(CONFIG_XIL_AXIS_FIFO)	+= axis-fifo/
@@ -1743,7 +1743,7 @@ index f5b8876aa..affc70d1f 100644
 +obj-$(CONFIG_ION) += android/ion/
 diff --git a/drivers/staging/android/ion/Kconfig b/drivers/staging/android/ion/Kconfig
 new file mode 100644
-index 000000000..8eba2f809
+index 0000000..8eba2f8
 --- /dev/null
 +++ b/drivers/staging/android/ion/Kconfig
 @@ -0,0 +1,51 @@
@@ -1800,7 +1800,7 @@ index 000000000..8eba2f809
 +	  Choose this option if you wish to use ion on Cvitek Platform
 diff --git a/drivers/staging/android/ion/Makefile b/drivers/staging/android/ion/Makefile
 new file mode 100644
-index 000000000..b2c0d5f14
+index 0000000..b2c0d5f
 --- /dev/null
 +++ b/drivers/staging/android/ion/Makefile
 @@ -0,0 +1,8 @@
@@ -1814,7 +1814,7 @@ index 000000000..b2c0d5f14
 +endif
 diff --git a/drivers/staging/android/ion/compat_ion.c b/drivers/staging/android/ion/compat_ion.c
 new file mode 100644
-index 000000000..4087f1106
+index 0000000..4087f11
 --- /dev/null
 +++ b/drivers/staging/android/ion/compat_ion.c
 @@ -0,0 +1,52 @@
@@ -1872,7 +1872,7 @@ index 000000000..4087f1106
 +}
 diff --git a/drivers/staging/android/ion/compat_ion.h b/drivers/staging/android/ion/compat_ion.h
 new file mode 100644
-index 000000000..b98797c07
+index 0000000..b98797c
 --- /dev/null
 +++ b/drivers/staging/android/ion/compat_ion.h
 @@ -0,0 +1,30 @@
@@ -1908,14 +1908,14 @@ index 000000000..b98797c07
 +#endif /* _LINUX_COMPAT_ION_H */
 diff --git a/drivers/staging/android/ion/cvitek/Makefile b/drivers/staging/android/ion/cvitek/Makefile
 new file mode 100644
-index 000000000..91db42103
+index 0000000..91db421
 --- /dev/null
 +++ b/drivers/staging/android/ion/cvitek/Makefile
 @@ -0,0 +1 @@
 +obj-$(CONFIG_ION_CVITEK) += cvitek_ion.o cvitek_ion_alloc.o cvitek_ion_debugfs.o
 diff --git a/drivers/staging/android/ion/cvitek/cvitek_ion.c b/drivers/staging/android/ion/cvitek/cvitek_ion.c
 new file mode 100644
-index 000000000..92391c799
+index 0000000..92391c7
 --- /dev/null
 +++ b/drivers/staging/android/ion/cvitek/cvitek_ion.c
 @@ -0,0 +1,568 @@
@@ -2489,7 +2489,7 @@ index 000000000..92391c799
 +#endif
 diff --git a/drivers/staging/android/ion/cvitek/cvitek_ion_alloc.c b/drivers/staging/android/ion/cvitek/cvitek_ion_alloc.c
 new file mode 100644
-index 000000000..c24586d49
+index 0000000..c24586d
 --- /dev/null
 +++ b/drivers/staging/android/ion/cvitek/cvitek_ion_alloc.c
 @@ -0,0 +1,178 @@
@@ -2673,7 +2673,7 @@ index 000000000..c24586d49
 +EXPORT_SYMBOL_GPL(cvi_ion_sync_for_cpu);
 diff --git a/drivers/staging/android/ion/cvitek/cvitek_ion_alloc.h b/drivers/staging/android/ion/cvitek/cvitek_ion_alloc.h
 new file mode 100644
-index 000000000..103b1f7b3
+index 0000000..103b1f7
 --- /dev/null
 +++ b/drivers/staging/android/ion/cvitek/cvitek_ion_alloc.h
 @@ -0,0 +1,25 @@
@@ -2704,7 +2704,7 @@ index 000000000..103b1f7b3
 +#endif /* __CVITEK_ION_ALLOC_H__ */
 diff --git a/drivers/staging/android/ion/cvitek/cvitek_ion_debugfs.c b/drivers/staging/android/ion/cvitek/cvitek_ion_debugfs.c
 new file mode 100644
-index 000000000..91336a2f0
+index 0000000..91336a2
 --- /dev/null
 +++ b/drivers/staging/android/ion/cvitek/cvitek_ion_debugfs.c
 @@ -0,0 +1,258 @@
@@ -2968,7 +2968,7 @@ index 000000000..91336a2f0
 +}
 diff --git a/drivers/staging/android/ion/ion.c b/drivers/staging/android/ion/ion.c
 new file mode 100644
-index 000000000..423ecced7
+index 0000000..423ecce
 --- /dev/null
 +++ b/drivers/staging/android/ion/ion.c
 @@ -0,0 +1,1026 @@
@@ -4000,7 +4000,7 @@ index 000000000..423ecced7
 +#endif
 diff --git a/drivers/staging/android/ion/ion.h b/drivers/staging/android/ion/ion.h
 new file mode 100644
-index 000000000..19ef84836
+index 0000000..19ef848
 --- /dev/null
 +++ b/drivers/staging/android/ion/ion.h
 @@ -0,0 +1,403 @@
@@ -4409,7 +4409,7 @@ index 000000000..19ef84836
 +#endif /* _ION_H */
 diff --git a/drivers/staging/android/ion/ion_carveout_heap.c b/drivers/staging/android/ion/ion_carveout_heap.c
 new file mode 100644
-index 000000000..cf97fbebc
+index 0000000..cf97fbe
 --- /dev/null
 +++ b/drivers/staging/android/ion/ion_carveout_heap.c
 @@ -0,0 +1,322 @@
@@ -4737,7 +4737,7 @@ index 000000000..cf97fbebc
 +}
 diff --git a/drivers/staging/android/ion/ion_heap.c b/drivers/staging/android/ion/ion_heap.c
 new file mode 100644
-index 000000000..3375eea68
+index 0000000..3375eea
 --- /dev/null
 +++ b/drivers/staging/android/ion/ion_heap.c
 @@ -0,0 +1,330 @@
@@ -5073,7 +5073,7 @@ index 000000000..3375eea68
 +}
 diff --git a/drivers/staging/android/uapi/ion.h b/drivers/staging/android/uapi/ion.h
 new file mode 100644
-index 000000000..130f211e3
+index 0000000..130f211
 --- /dev/null
 +++ b/drivers/staging/android/uapi/ion.h
 @@ -0,0 +1,164 @@
@@ -5243,7 +5243,7 @@ index 000000000..130f211e3
 +#endif /* _UAPI_LINUX_ION_H */
 diff --git a/drivers/staging/android/uapi/ion_cvitek.h b/drivers/staging/android/uapi/ion_cvitek.h
 new file mode 100644
-index 000000000..8e2820c08
+index 0000000..8e2820c
 --- /dev/null
 +++ b/drivers/staging/android/uapi/ion_cvitek.h
 @@ -0,0 +1,34 @@
@@ -5282,7 +5282,7 @@ index 000000000..8e2820c08
 +
 +#endif /* __ION_CVITEK_H__ */
 diff --git a/drivers/usb/dwc2/gadget.c b/drivers/usb/dwc2/gadget.c
-index 102169b40..9623a9a76 100644
+index adc3df0..fabc854 100644
 --- a/drivers/usb/dwc2/gadget.c
 +++ b/drivers/usb/dwc2/gadget.c
 @@ -561,8 +561,9 @@ static int dwc2_hsotg_write_fifo(struct dwc2_hsotg *hsotg,
@@ -5296,7 +5296,7 @@ index 102169b40..9623a9a76 100644
  
  		can_write &= 0xffff;
  		can_write *= 4;
-@@ -3299,7 +3300,7 @@ static void kill_all_requests(struct dwc2_hsotg *hsotg,
+@@ -3347,7 +3348,7 @@ static void kill_all_requests(struct dwc2_hsotg *hsotg,
  
  	if (!hsotg->dedicated_fifos)
  		return;
@@ -5305,7 +5305,7 @@ index 102169b40..9623a9a76 100644
  	if (size < ep->fifo_size)
  		dwc2_hsotg_txfifo_flush(hsotg, ep->fifo_index);
  }
-@@ -4793,7 +4794,52 @@ static void dwc2_gadget_set_speed(struct usb_gadget *g, enum usb_device_speed sp
+@@ -4872,7 +4873,52 @@ static void dwc2_gadget_set_speed(struct usb_gadget *g, enum usb_device_speed sp
  	spin_unlock_irqrestore(&hsotg->lock, flags);
  }
  
@@ -5359,7 +5359,7 @@ index 102169b40..9623a9a76 100644
  	.set_selfpowered	= dwc2_hsotg_set_selfpowered,
  	.udc_start		= dwc2_hsotg_udc_start,
 diff --git a/drivers/usb/gadget/function/f_hid.c b/drivers/usb/gadget/function/f_hid.c
-index 3c6b43d06..f5cf5c1a9 100644
+index 14e2abb..28aa371 100644
 --- a/drivers/usb/gadget/function/f_hid.c
 +++ b/drivers/usb/gadget/function/f_hid.c
 @@ -74,6 +74,7 @@ struct f_hidg {
@@ -5370,7 +5370,7 @@ index 3c6b43d06..f5cf5c1a9 100644
  
  	/* recv report */
  	spinlock_t			read_spinlock;
-@@ -448,6 +449,26 @@ static void f_hidg_req_complete(struct usb_ep *ep, struct usb_request *req)
+@@ -458,6 +459,26 @@ static void f_hidg_req_complete(struct usb_ep *ep, struct usb_request *req)
  	wake_up(&hidg->write_queue);
  }
  
@@ -5397,7 +5397,7 @@ index 3c6b43d06..f5cf5c1a9 100644
  static ssize_t f_hidg_write(struct file *file, const char __user *buffer,
  			    size_t count, loff_t *offp)
  {
-@@ -456,6 +477,10 @@ static ssize_t f_hidg_write(struct file *file, const char __user *buffer,
+@@ -466,6 +487,10 @@ static ssize_t f_hidg_write(struct file *file, const char __user *buffer,
  	unsigned long flags;
  	ssize_t status = -ENOMEM;
  
@@ -5408,7 +5408,7 @@ index 3c6b43d06..f5cf5c1a9 100644
  	spin_lock_irqsave(&hidg->write_spinlock, flags);
  
  	if (!hidg->req) {
-@@ -1381,6 +1406,7 @@ CONFIGFS_ATTR(f_hid_opts_, name)
+@@ -1426,6 +1451,7 @@ CONFIGFS_ATTR(f_hid_opts_, name)
  F_HID_OPT(subclass, 8, 255);
  F_HID_OPT(protocol, 8, 255);
  F_HID_OPT(no_out_endpoint, 8, 1);
@@ -5416,7 +5416,7 @@ index 3c6b43d06..f5cf5c1a9 100644
  F_HID_OPT(report_length, 16, 65535);
  
  static ssize_t f_hid_opts_report_desc_show(struct config_item *item, char *page)
-@@ -1488,6 +1514,7 @@ static struct configfs_attribute *hid_attrs[] = {
+@@ -1533,6 +1559,7 @@ static struct configfs_attribute *hid_attrs[] = {
  	&f_hid_opts_attr_subclass,
  	&f_hid_opts_attr_protocol,
  	&f_hid_opts_attr_no_out_endpoint,
@@ -5424,7 +5424,7 @@ index 3c6b43d06..f5cf5c1a9 100644
  	&f_hid_opts_attr_report_length,
  	&f_hid_opts_attr_interval,
  	&f_hid_opts_attr_report_desc,
-@@ -1627,6 +1654,7 @@ static struct usb_function *hidg_alloc(struct usb_function_instance *fi)
+@@ -1673,6 +1700,7 @@ static struct usb_function *hidg_alloc(struct usb_function_instance *fi)
  	hidg->bInterfaceSubClass = opts->subclass;
  	hidg->bInterfaceProtocol = opts->protocol;
  	hidg->report_length = opts->report_length;
@@ -5433,10 +5433,10 @@ index 3c6b43d06..f5cf5c1a9 100644
  	hidg->interval = opts->interval;
  	hidg->interval_user_set = opts->interval_user_set;
 diff --git a/drivers/usb/gadget/function/f_mass_storage.c b/drivers/usb/gadget/function/f_mass_storage.c
-index fc4818fb2..c73e39564 100644
+index 52314a0..c1d1613 100644
 --- a/drivers/usb/gadget/function/f_mass_storage.c
 +++ b/drivers/usb/gadget/function/f_mass_storage.c
-@@ -1185,6 +1185,16 @@ static int do_read_header(struct fsg_common *common, struct fsg_buffhd *bh)
+@@ -1190,6 +1190,16 @@ static int do_read_header(struct fsg_common *common, struct fsg_buffhd *bh)
  	u32		lba = get_unaligned_be32(&common->cmnd[2]);
  	u8		*buf = (u8 *)bh->buf;
  
@@ -5453,7 +5453,7 @@ index fc4818fb2..c73e39564 100644
  	if (common->cmnd[1] & ~0x02) {		/* Mask away MSF */
  		curlun->sense_data = SS_INVALID_FIELD_IN_CDB;
  		return -EINVAL;
-@@ -1239,7 +1249,19 @@ static int do_read_toc(struct fsg_common *common, struct fsg_buffhd *bh)
+@@ -1244,7 +1254,19 @@ static int do_read_toc(struct fsg_common *common, struct fsg_buffhd *bh)
  
  		buf[13] = 0x16;		/* Lead-out track is data */
  		buf[14] = 0xAA;		/* Lead-out track number */
@@ -5474,7 +5474,7 @@ index fc4818fb2..c73e39564 100644
  		return len;
  
  	case 2:
-@@ -1264,7 +1286,12 @@ static int do_read_toc(struct fsg_common *common, struct fsg_buffhd *bh)
+@@ -1269,7 +1291,12 @@ static int do_read_toc(struct fsg_common *common, struct fsg_buffhd *bh)
  		buf -= 11;		/* go back to A2 descriptor */
  
  		/* For A2, 7, 8, 9, 10 - zero, Pmin, Psec, Pframe of Lead out */
@@ -5488,7 +5488,7 @@ index fc4818fb2..c73e39564 100644
  		return len;
  
  	default:
-@@ -1285,6 +1312,23 @@ static int do_mode_sense(struct fsg_common *common, struct fsg_buffhd *bh)
+@@ -1290,6 +1317,23 @@ static int do_mode_sense(struct fsg_common *common, struct fsg_buffhd *bh)
  	int		valid_page = 0;
  	int		len, limit;
  
@@ -5512,7 +5512,7 @@ index fc4818fb2..c73e39564 100644
  	if ((common->cmnd[1] & ~0x08) != 0) {	/* Mask away DBD */
  		curlun->sense_data = SS_INVALID_FIELD_IN_CDB;
  		return -EINVAL;
-@@ -1317,10 +1361,9 @@ static int do_mode_sense(struct fsg_common *common, struct fsg_buffhd *bh)
+@@ -1322,10 +1366,9 @@ static int do_mode_sense(struct fsg_common *common, struct fsg_buffhd *bh)
  
  	/* No block descriptors */
  
@@ -5526,7 +5526,7 @@ index fc4818fb2..c73e39564 100644
  	if (page_code == 0x08 || all_pages) {
  		valid_page = 1;
  		buf[0] = 0x08;		/* Page code */
-@@ -1342,6 +1385,24 @@ static int do_mode_sense(struct fsg_common *common, struct fsg_buffhd *bh)
+@@ -1347,6 +1390,24 @@ static int do_mode_sense(struct fsg_common *common, struct fsg_buffhd *bh)
  		buf += 12;
  	}
  
@@ -5551,7 +5551,7 @@ index fc4818fb2..c73e39564 100644
  	/*
  	 * Check that a valid page was requested and the mode data length
  	 * isn't too long.
-@@ -1461,6 +1522,249 @@ static int do_mode_select(struct fsg_common *common, struct fsg_buffhd *bh)
+@@ -1466,6 +1527,249 @@ static int do_mode_select(struct fsg_common *common, struct fsg_buffhd *bh)
  	return -EINVAL;
  }
  
@@ -5801,7 +5801,7 @@ index fc4818fb2..c73e39564 100644
  
  /*-------------------------------------------------------------------------*/
  
-@@ -1889,6 +2193,63 @@ static int do_scsi_command(struct fsg_common *common)
+@@ -1896,6 +2200,63 @@ static int do_scsi_command(struct fsg_common *common)
  	down_read(&common->filesem);	/* We're using the backing file */
  	switch (common->cmnd[0]) {
  
@@ -5865,7 +5865,7 @@ index fc4818fb2..c73e39564 100644
  	case INQUIRY:
  		common->data_size_from_cmnd = common->cmnd[4];
  		reply = check_command(common, 6, DATA_DIR_TO_HOST,
-@@ -2016,7 +2377,8 @@ static int do_scsi_command(struct fsg_common *common)
+@@ -2023,7 +2384,8 @@ static int do_scsi_command(struct fsg_common *common)
  		common->data_size_from_cmnd =
  			get_unaligned_be16(&common->cmnd[7]);
  		reply = check_command(common, 10, DATA_DIR_TO_HOST,
@@ -5875,7 +5875,7 @@ index fc4818fb2..c73e39564 100644
  				      "READ TOC");
  		if (reply == 0)
  			reply = do_read_toc(common, bh);
-@@ -3233,6 +3595,21 @@ static ssize_t fsg_lun_opts_cdrom_store(struct config_item *item,
+@@ -3241,6 +3603,21 @@ static ssize_t fsg_lun_opts_cdrom_store(struct config_item *item,
  
  CONFIGFS_ATTR(fsg_lun_opts_, cdrom);
  
@@ -5897,7 +5897,7 @@ index fc4818fb2..c73e39564 100644
  static ssize_t fsg_lun_opts_nofua_show(struct config_item *item, char *page)
  {
  	return fsg_show_nofua(to_fsg_lun_opts(item)->lun, page);
-@@ -3277,6 +3654,7 @@ static struct configfs_attribute *fsg_lun_attrs[] = {
+@@ -3288,6 +3665,7 @@ static struct configfs_attribute *fsg_lun_attrs[] = {
  	&fsg_lun_opts_attr_ro,
  	&fsg_lun_opts_attr_removable,
  	&fsg_lun_opts_attr_cdrom,
@@ -5906,7 +5906,7 @@ index fc4818fb2..c73e39564 100644
  	&fsg_lun_opts_attr_inquiry_string,
  	&fsg_lun_opts_attr_forced_eject,
 diff --git a/drivers/usb/gadget/function/storage_common.c b/drivers/usb/gadget/function/storage_common.c
-index 75831f2c7..ea9ecb848 100644
+index 51a70f2..2b17e82 100644
 --- a/drivers/usb/gadget/function/storage_common.c
 +++ b/drivers/usb/gadget/function/storage_common.c
 @@ -241,16 +241,12 @@ int fsg_lun_open(struct fsg_lun *curlun, const char *filename)
@@ -5943,12 +5943,12 @@ index 75831f2c7..ea9ecb848 100644
  	curlun->blkbits = blkbits;
  	curlun->ro = ro;
 diff --git a/drivers/usb/gadget/function/storage_common.h b/drivers/usb/gadget/function/storage_common.h
-index 11ac785d5..3cd5f5379 100644
+index e66b753..bfaf3db 100644
 --- a/drivers/usb/gadget/function/storage_common.h
 +++ b/drivers/usb/gadget/function/storage_common.h
-@@ -85,6 +85,21 @@ do {									\
- #define SS_WRITE_ERROR				0x030c02
- #define SS_WRITE_PROTECTED			0x072700
+@@ -75,6 +75,21 @@ static inline u32 usb_sense_kc(u8 sense_key, u16 sense_code)
+ 	return ((u32)sense_key << 16) | (u32)sense_code;
+ }
  
 +/* Some used profiles from MMC-3 */
 +#define MMC_PROFILE_NONE		0x0000
@@ -5965,10 +5965,10 @@ index 11ac785d5..3cd5f5379 100644
 +
 +#define CD_MAX_MSF_SECTORS	((255 * 59 * 74) - (2 * 75))
 +
- #define SK(x)		((u8) ((x) >> 16))	/* Sense Key byte, etc. */
- #define ASC(x)		((u8) ((x) >> 8))
- #define ASCQ(x)		((u8) (x))
-@@ -104,6 +119,7 @@ struct fsg_lun {
+ static inline u8 usb_sense_key(u32 kc)
+ {
+ 	return kc >> 16;
+@@ -139,6 +154,7 @@ struct fsg_lun {
  	unsigned int	ro:1;
  	unsigned int	removable:1;
  	unsigned int	cdrom:1;
@@ -5977,7 +5977,7 @@ index 11ac785d5..3cd5f5379 100644
  	unsigned int	registered:1;
  	unsigned int	info_valid:1;
 diff --git a/drivers/usb/gadget/function/u_hid.h b/drivers/usb/gadget/function/u_hid.h
-index a9ed9720c..54350e4ec 100644
+index a9ed972..54350e4 100644
 --- a/drivers/usb/gadget/function/u_hid.h
 +++ b/drivers/usb/gadget/function/u_hid.h
 @@ -21,6 +21,7 @@ struct f_hid_opts {
@@ -5990,7 +5990,7 @@ index a9ed9720c..54350e4ec 100644
  	unsigned char			*report_desc;
 diff --git a/include/linux/cv180x_efuse.h b/include/linux/cv180x_efuse.h
 new file mode 100644
-index 000000000..e9c46fbe8
+index 0000000..e9c46fb
 --- /dev/null
 +++ b/include/linux/cv180x_efuse.h
 @@ -0,0 +1,11 @@
@@ -6007,7 +6007,7 @@ index 000000000..e9c46fbe8
 +#endif /* __CVI_EFUSE_H__ */
 diff --git a/include/trace/events/ion.h b/include/trace/events/ion.h
 new file mode 100644
-index 000000000..131959a97
+index 0000000..131959a
 --- /dev/null
 +++ b/include/trace/events/ion.h
 @@ -0,0 +1,30 @@
@@ -6042,7 +6042,7 @@ index 000000000..131959a97
 +#endif
 +#include <trace/define_trace.h>
 diff --git a/kernel/sched/features.h b/kernel/sched/features.h
-index 8f0dee8fc..9d102a093 100644
+index 8f0dee8..9d102a0 100644
 --- a/kernel/sched/features.h
 +++ b/kernel/sched/features.h
 @@ -66,7 +66,8 @@ SCHED_FEAT(PARANOID_AVG, false)
@@ -6056,7 +6056,7 @@ index 8f0dee8fc..9d102a093 100644
  #else
  SCHED_FEAT(HRTICK, false)
 diff --git a/lib/lz4/Makefile b/lib/lz4/Makefile
-index 5b42242af..78a32ef5a 100644
+index 5b42242..78a32ef 100644
 --- a/lib/lz4/Makefile
 +++ b/lib/lz4/Makefile
 @@ -1,5 +1,5 @@

@@ -114,8 +114,8 @@ void command(uint8_t byte)
 	}
 }
 
-// The boot log can extend beyond the centred status area. Only clear the
-// margins as the first frame arrives. The renderer writes every pixel inside.
+// Clear the margins when the first status frame arrives so opening the
+// framebuffer leaves the U-Boot logo intact.
 void clear_margins()
 {
 	for (int x = 0; x < face_width; ++x) {

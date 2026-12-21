@@ -176,7 +176,6 @@ done
 "$sdk/cxx" "${objs[@]}" -static -pthread -Wl,--gc-sections -Wl,-z,defs -o "$kb/kvm_system"
 if llvm-nm "$kb/kvm_system" | grep -q -i i2c; then echo "kvm_system: I2C code in the Pro build" >&2; exit 1; fi
 llvm-strip "$kb/kvm_system"
-"$sdk/cc" -O2 -static -s -I"$ks/lib/oled_ctrl" "$here/display/boot-log.c" -o "$kb/nkos-boot-log"
 
 NANOKVM_LLVM_SDK=$sdk CROSS=llvm- CFLAGS=-O2 PGO=none LTO=none \
     OPENSSL=$out/openssl ZLIB=$out/zlib NATIVE=$out/native CMAKE=$(command -v cmake) JOBS=$(nproc) \

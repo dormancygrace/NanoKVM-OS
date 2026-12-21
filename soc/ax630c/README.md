@@ -742,15 +742,7 @@ the screen. The Pro build has none of the board service's I2C, factory reset
 or Wi-Fi setup code. After boot confirmation, `nkos-display` takes over
 the panel and runs the status service.
 
-**Settings → System → LCD → Boot log** is off by default. Enable it
-to show Linux kernel messages between the logo and the status screen
-on the next boot. Once OpenRC mounts the settings, `nkos-boot-log`
-opens `/dev/kmsg`, shows the most recent messages and follows new ones
-at up to eight updates per second. It displays kernel messages through
-info level in 51 columns and 16 rows. Anyone near the device can read
-those messages. The viewer accepts no input and leaves the serial
-console alone. It exits at handoff or after 60 seconds. With the option
-off, the panel driver loads at status service startup.
+The U-Boot logo stays on the LCD until the first status frame.
 
 Under **Settings → System**, the Pro shows LCD power, sleep time and
 two independent wake controls. The layout editor is hidden on Pro.

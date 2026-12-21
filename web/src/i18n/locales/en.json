@@ -1655,8 +1655,6 @@
         "touch": "Touchscreen",
         "touchHelp": "Touch the screen to wake it.",
         "knob": "Rotary knob",
-        "bootLog": "Boot log",
-        "bootLogHelp": "Show Linux kernel messages on the LCD after the logo, starting with the next boot.",
         "knobHelp": "Turn or press the knob to wake the screen.",
         "failed": "Could not update LCD settings"
       },

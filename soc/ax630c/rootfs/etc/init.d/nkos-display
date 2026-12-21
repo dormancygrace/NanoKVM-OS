@@ -1,7 +1,7 @@
 #!/sbin/openrc-run
 # The status screen on the mini-display: the board service, kvm_system,
-# drawing into the panel's framebuffer (soc/ax630c/display). The optional boot
-# log hands the panel over before the status service opens it.
+# drawing into the panel's framebuffer (soc/ax630c/display). The panel driver
+# is loaded after the boot is confirmed, as the capture drivers are.
 
 description="NanoKVM status screen"
 supervisor=supervise-daemon
@@ -17,9 +17,6 @@ depend() {
 }
 
 start_pre() {
-    if [ -e /run/nkos-boot-log.pid ]; then
-        rc-service nkos-boot-log stop || return 1
-    fi
     modprobe fb_jd9853 || return 1
     n=0
     while [ ! -c /dev/fb0 ]; do

@@ -15,7 +15,7 @@ linux_tree=$B/${linux_archive%.tar.xz}
 S=$B/llvm-project-$LLVM_VERSION.src
 R=$B/sysroot
 A=riscv64-unknown-linux-musl
-LF="-march=rv64gc -mabi=lp64d"
+LF="-march=rv64gc -mabi=lp64d -mno-strict-align"
 jobs=${JOBS:-10}
 export PATH=$T/bin:/usr/bin:/bin
 export CMAKE_BUILD_PARALLEL_LEVEL=$jobs

@@ -8,7 +8,6 @@ import {
   message,
   Popconfirm,
   Select,
-  Spin,
   Switch
 } from 'antd';
 import { ChevronDownIcon, EyeIcon, PlusIcon, SendIcon, Trash2Icon } from 'lucide-react';
@@ -25,6 +24,7 @@ import {
   type NotifyProvider,
   type NotifyStatus
 } from '@/api/notify.ts';
+import { PageLoading } from '@/components/ui/page-loading.tsx';
 import { IconButton, Panel, SettingRow, SettingsSection } from '@/components/ui/settings.tsx';
 
 import { ProviderSelect, SignIn } from './email.tsx';
@@ -278,7 +278,8 @@ export const Notifications = () => {
     }
   };
 
-  if (!status) return loadError ? <Alert type="error" title={loadError} showIcon /> : <Spin />;
+  if (!status)
+    return loadError ? <Alert type="error" title={loadError} showIcon /> : <PageLoading />;
 
   return (
     <div className="space-y-6">

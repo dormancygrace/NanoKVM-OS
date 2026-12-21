@@ -9,7 +9,7 @@ present, initialize CQHCI engine.
 Signed-off-by: Rohan Joshi <rohan1sj@cadence.com>
 
 diff --git a/drivers/mmc/host/Kconfig b/drivers/mmc/host/Kconfig
-index 4f060d3e5..2cc8133e8 100644
+index 79bfc42..da35c12 100644
 --- a/drivers/mmc/host/Kconfig
 +++ b/drivers/mmc/host/Kconfig
 @@ -293,6 +293,7 @@ config MMC_SDHCI_CADENCE
@@ -20,20 +20,20 @@ index 4f060d3e5..2cc8133e8 100644
  	help
  	  This selects the Cadence SD/SDIO/eMMC driver.
  
-diff --git a/drivers/mmc/host/sdhci-cadence.c b/drivers/mmc/host/sdhci-cadence.c
-index d340f539f..bc1ae39f5 100644
---- a/drivers/mmc/host/sdhci-cadence.c
-+++ b/drivers/mmc/host/sdhci-cadence.c
-@@ -15,6 +15,8 @@
+diff --git a/drivers/mmc/host/sdhci-cadence-core.c b/drivers/mmc/host/sdhci-cadence-core.c
+index e9285f6..2ab0141 100644
+--- a/drivers/mmc/host/sdhci-cadence-core.c
++++ b/drivers/mmc/host/sdhci-cadence-core.c
+@@ -17,6 +17,8 @@
  #include <linux/reset.h>
  
- #include "sdhci-pltfm.h"
+ #include "sdhci-cadence.h"
 +#include "sdhci-cqhci.h"
 +#include "cqhci.h"
  
  /* HRS - Host Register Set (specific to Cadence) */
- #define SDHCI_CDNS_HRS04		0x10		/* PHY access port */
-@@ -36,6 +38,10 @@
+ /* HRS04 (PHY access) bitfields (SD4HC) */
+@@ -38,6 +40,10 @@
  #define   SDHCI_CDNS_HRS06_MODE_MMC_HS400	0x5
  #define   SDHCI_CDNS_HRS06_MODE_MMC_HS400ES	0x6
  
@@ -44,16 +44,8 @@ index d340f539f..bc1ae39f5 100644
  /* Read block gap */
  #define SDHCI_CDNS_HRS37		0x94	/* interface mode select */
  #define   SDHCI_CDNS_HRS37_MODE_DS		0x0
-@@ -88,6 +94,7 @@ struct sdhci_cdns_priv {
- 	void __iomem *ctl_addr;	/* write control */
- 	spinlock_t wrlock;	/* write lock */
- 	bool enhanced_strobe;
-+	bool cqe_support;	/* Command Queuing Engine support */
- 	void (*priv_writel)(struct sdhci_cdns_priv *priv, u32 val, void __iomem *reg);
- 	struct reset_control *rst_hw;
- 	unsigned int nr_phy_params;
-@@ -385,6 +392,68 @@ static void sdhci_cdns_set_uhs_signaling(struct sdhci_host *host,
- 		sdhci_set_uhs_signaling(host, timing);
+@@ -396,6 +402,68 @@ static void sdhci_cdns_set_uhs_signaling(struct sdhci_host *host,
+ 		sdhci_cdns6_set_uhs_signaling(host, timing);
  }
  
 +static u32 sdhci_cdns_cqhci_irq(struct sdhci_host *host, u32 intmask)
@@ -121,7 +113,7 @@ index d340f539f..bc1ae39f5 100644
  /* Elba control register bits [6:3] are byte-lane enables */
  #define ELBA_BYTE_ENABLE_MASK(x)	((x) << 3)
  
-@@ -445,8 +514,9 @@ static const struct sdhci_ops sdhci_elba_ops = {
+@@ -456,8 +524,9 @@ static const struct sdhci_ops sdhci_elba_ops = {
  	.set_clock = sdhci_set_clock,
  	.get_timeout_clock = sdhci_cdns_get_timeout_clock,
  	.set_bus_width = sdhci_set_bus_width,
@@ -132,7 +124,7 @@ index d340f539f..bc1ae39f5 100644
  };
  
  static int elba_drv_init(struct platform_device *pdev)
-@@ -474,9 +544,10 @@ static const struct sdhci_ops sdhci_cdns_ops = {
+@@ -527,9 +596,10 @@ static const struct sdhci_ops sdhci_cdns4_ops = {
  	.set_clock = sdhci_set_clock,
  	.get_timeout_clock = sdhci_cdns_get_timeout_clock,
  	.set_bus_width = sdhci_set_bus_width,
@@ -143,18 +135,18 @@ index d340f539f..bc1ae39f5 100644
 +	.irq = sdhci_cdns_cqhci_irq,
  };
  
- static const struct sdhci_cdns_drv_data sdhci_cdns_uniphier_drv_data = {
-@@ -567,6 +638,8 @@ static int sdhci_cdns_probe(struct platform_device *pdev)
+ static const struct sdhci_ops sdhci_cdns6_ops = {
+@@ -686,6 +756,8 @@ static int sdhci_cdns_probe(struct platform_device *pdev)
  	int ret;
  	struct device *dev = &pdev->dev;
  	static const u16 version = SDHCI_SPEC_400 << SDHCI_SPEC_VER_SHIFT;
 +	bool cqe_enabled;
 +	u32 host_caps;
  
- 	clk = devm_clk_get_enabled(dev, NULL);
- 	if (IS_ERR(clk))
-@@ -622,7 +695,43 @@ static int sdhci_cdns_probe(struct platform_device *pdev)
- 			host->mmc_host_ops.card_hw_reset = sdhci_cdns_mmc_hw_reset;
+ 	if (of_device_is_compatible(dev->of_node, "cdns,sd6hc")) {
+ 		clk = devm_clk_get_enabled(dev, "ciu");
+@@ -757,7 +829,43 @@ static int sdhci_cdns_probe(struct platform_device *pdev)
+ 			return ret;
  	}
  
 -	return sdhci_add_host(host);
@@ -197,8 +189,8 @@ index d340f539f..bc1ae39f5 100644
 +	return sdhci_pltfm_suspend(dev);
  }
  
- static int sdhci_cdns_resume(struct device *dev)
-@@ -644,6 +753,14 @@ static int sdhci_cdns_resume(struct device *dev)
+ /*
+@@ -788,6 +896,14 @@ static int sdhci_cdns_resume(struct device *dev)
  	if (ret)
  		goto disable_clk;
  
@@ -213,7 +205,7 @@ index d340f539f..bc1ae39f5 100644
  	return 0;
  
  disable_clk:
-@@ -652,7 +769,7 @@ static int sdhci_cdns_resume(struct device *dev)
+@@ -796,7 +912,7 @@ static int sdhci_cdns_resume(struct device *dev)
  	return ret;
  }
  
@@ -222,3 +214,23 @@ index d340f539f..bc1ae39f5 100644
  
  static const struct of_device_id sdhci_cdns_match[] = {
  	{
+diff --git a/drivers/mmc/host/sdhci-cadence.h b/drivers/mmc/host/sdhci-cadence.h
+index 2ac11be..2862cdc 100644
+--- a/drivers/mmc/host/sdhci-cadence.h
++++ b/drivers/mmc/host/sdhci-cadence.h
+@@ -39,6 +39,7 @@ struct reset_control;
+  *            byte-lane writes.
+  * @wrlock: Spinlock for protecting register writes (Elba only).
+  * @enhanced_strobe: Flag indicating if Enhanced Strobe (HS400ES) is enabled.
++ * @cqe_support: The Command Queuing Engine is in use.
+  * @priv_writel: Optional SoC-specific write function for register access.
+  *               Used for Elba to ensure correct byte-lane enable.
+  * @rst_hw: Hardware reset control for the eMMC card RST_n pin (SD4HC only).
+@@ -51,6 +52,7 @@ struct sdhci_cdns_priv {
+ 	void __iomem *ctl_addr;	/* write control */
+ 	spinlock_t wrlock;	/* write lock */
+ 	bool enhanced_strobe;
++	bool cqe_support;	/* Command Queuing Engine support */
+ 	void (*priv_writel)(struct sdhci_cdns_priv *priv, u32 val, void __iomem *reg);
+ 	struct reset_control *rst_hw;
+ 	void *phy;

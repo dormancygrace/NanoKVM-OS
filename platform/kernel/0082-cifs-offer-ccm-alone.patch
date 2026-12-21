@@ -11,9 +11,11 @@ records that, so that the caller of a failed mount knows to try again with
 ccm_only=n. A session setup refused with anything but access denied (a wrong
 password) clears it: that mount is not worth a second logon.
 
+diff --git a/fs/smb/client/cifsfs.c b/fs/smb/client/cifsfs.c
+index 2957ca1..3130b13 100644
 --- a/fs/smb/client/cifsfs.c
 +++ b/fs/smb/client/cifsfs.c
-@@ -69,6 +69,8 @@
+@@ -69,6 +69,8 @@ bool lookupCacheEnabled = true;
  bool disable_legacy_dialects; /* false by default */
  bool enable_gcm_256 = true;
  bool require_gcm_256; /* false by default */
@@ -21,8 +23,8 @@ password) clears it: that mount is not worth a second logon.
 +bool ccm_refused;
  bool enable_negotiate_signing; /* false by default */
  unsigned int global_secflags = CIFSSEC_DEF;
- /* unsigned int ntlmv2_support = 0; */
-@@ -143,6 +145,10 @@
+ 
+@@ -142,6 +144,10 @@ MODULE_PARM_DESC(enable_oplocks, "Enable or disable oplocks. Default: y/Y/1");
  module_param(enable_gcm_256, bool, 0644);
  MODULE_PARM_DESC(enable_gcm_256, "Enable requesting strongest (256 bit) GCM encryption. Default: y/Y/1");
  
@@ -33,9 +35,11 @@ password) clears it: that mount is not worth a second logon.
  module_param(require_gcm_256, bool, 0644);
  MODULE_PARM_DESC(require_gcm_256, "Require strongest (256 bit) GCM encryption. Default: n/N/0");
  
+diff --git a/fs/smb/client/cifsglob.h b/fs/smb/client/cifsglob.h
+index 20245dc..316564b 100644
 --- a/fs/smb/client/cifsglob.h
 +++ b/fs/smb/client/cifsglob.h
-@@ -2123,6 +2123,8 @@
+@@ -2157,6 +2157,8 @@ extern unsigned int global_secflags;	/* if on, session setup sent
  extern unsigned int sign_CIFS_PDUs;  /* enable smb packet signing */
  extern bool enable_gcm_256; /* allow optional negotiate of strongest signing (aes-gcm-256) */
  extern bool require_gcm_256; /* require use of strongest signing (aes-gcm-256) */
@@ -44,9 +48,11 @@ password) clears it: that mount is not worth a second logon.
  extern bool enable_negotiate_signing; /* request use of faster (GMAC) signing if available */
  extern bool linuxExtEnabled;/*enable Linux/Unix CIFS extensions*/
  extern unsigned int CIFSMaxBufSize;  /* max size not including hdr */
+diff --git a/fs/smb/client/smb2pdu.c b/fs/smb/client/smb2pdu.c
+index 8d6c110..71fd518 100644
 --- a/fs/smb/client/smb2pdu.c
 +++ b/fs/smb/client/smb2pdu.c
-@@ -679,6 +679,14 @@
+@@ -723,6 +723,14 @@ build_encrypt_ctxt(struct smb2_encryption_neg_context *pneg_ctxt)
  		pneg_ctxt->DataLength = cpu_to_le16(4); /* Cipher Count + 1 cipher */
  		pneg_ctxt->CipherCount = cpu_to_le16(1);
  		pneg_ctxt->Ciphers[0] = SMB2_ENCRYPTION_AES256_GCM;
@@ -61,7 +67,7 @@ password) clears it: that mount is not worth a second logon.
  	} else if (enable_gcm_256) {
  		pneg_ctxt->DataLength = cpu_to_le16(8); /* Cipher Count + 3 ciphers */
  		pneg_ctxt->CipherCount = cpu_to_le16(3);
-@@ -921,6 +929,8 @@
+@@ -965,6 +973,8 @@ static int decode_encrypt_ctx(struct TCP_Server_Info *server,
  		 * seal not requested by client, since server is allowed to
  		 * return 0 to indicate no supported cipher, we can't fail here
  		 */
@@ -70,7 +76,7 @@ password) clears it: that mount is not worth a second logon.
  		server->cipher_type = 0;
  		server->capabilities &= ~SMB2_GLOBAL_CAP_ENCRYPTION;
  		pr_warn_once("Server does not support requested encryption types\n");
-@@ -1658,6 +1668,14 @@
+@@ -1701,6 +1711,14 @@ SMB2_sess_sendreceive(struct SMB2_sess_data *sess_data)
  			    &sess_data->buf0_type,
  			    CIFS_LOG_ERROR | CIFS_SESS_OP, &rsp_iov);
  	cifs_small_buf_release(sess_data->iov[0].iov_base);

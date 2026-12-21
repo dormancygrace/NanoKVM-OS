@@ -48,7 +48,6 @@ const minimumSelectionSize = 8;
 const errorKeys: Record<number, string> = {
   [-2]: 'screenText.busy',
   [-3]: 'screenText.noSignal',
-  [-5]: 'screenText.tooLarge',
   [-8]: 'screenText.captureFailed'
 };
 
@@ -65,6 +64,7 @@ export const ScreenTextOverlay = () => {
   // The last language picked in this browser, Latin at first.
   const [language, setLanguage] = useState<ScreenTextLanguage>(storedScreenTextLanguage);
   const [installed, setInstalled] = useState<string[] | null>(null);
+  const [ocrLimit, setOcrLimit] = useState<string>();
   const [frame, setFrame] = useState<RenderedMediaRect | null>(null);
   const [selection, setSelection] = useState<RenderedMediaRect | null>(null);
   const [region, setRegion] = useState<ScreenTextRegion>(wholeScreen);
@@ -94,6 +94,7 @@ export const ScreenTextOverlay = () => {
       .then((rsp) => {
         if (!active || rsp.code !== 0) return;
         const settings = rsp.data;
+        setOcrLimit(settings.bundled ? '4096×2160' : '1920×1080');
         setInstalled(settings.languages.filter((lang) => lang.installed).map((lang) => lang.name));
       })
       .catch(() => {
@@ -180,9 +181,13 @@ export const ScreenTextOverlay = () => {
         );
         if (controller.signal.aborted) return;
         if (rsp.code !== 0) {
-          setError(
-            errorKeys[rsp.code] ? t(errorKeys[rsp.code]) : rsp.msg || t('screenText.failed')
-          );
+          if (rsp.code === -5 && ocrLimit) {
+            setError(t('screenText.tooLarge', { limit: ocrLimit }));
+          } else {
+            setError(
+              errorKeys[rsp.code] ? t(errorKeys[rsp.code]) : rsp.msg || t('screenText.failed')
+            );
+          }
           setText('');
         } else {
           const result = rsp.data;
@@ -199,7 +204,7 @@ export const ScreenTextOverlay = () => {
         if (request.current === controller) request.current = null;
       }
     },
-    [t]
+    [ocrLimit, t]
   );
 
   function clamp(x: number, y: number) {

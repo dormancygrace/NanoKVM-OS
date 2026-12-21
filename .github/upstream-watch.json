@@ -76,6 +76,16 @@
       "report_only": "Check tensor layouts and rerun recognition and classification on the Pro NPU."
     },
     {
+      "name": "PP-OCR small recognizer (Pro)",
+      "path": "soc/ax630c/sources.lock",
+      "pattern": "^ppocr-small\\s+\\S*/PP-OCRv([0-9]+)_small_rec_onnx",
+      "kind": "index",
+      "url": "https://huggingface.co/api/models?author=PaddlePaddle&search=PP-OCRv&limit=500",
+      "upstream_pattern": "PP-OCRv([0-9]+)_small_rec_onnx",
+      "lock_entry": "ppocr-small",
+      "report_only": "Check tensor layouts and rerun recognition and classification on the Pro NPU."
+    },
+    {
       "name": "Cyrillic PP-OCR (Pro)",
       "path": "soc/ax630c/sources.lock",
       "pattern": "^ppocr-cyr\\s+\\S*/cyrillic_PP-OCRv([0-9]+)_mobile_rec_onnx",

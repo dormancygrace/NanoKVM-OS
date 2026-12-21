@@ -8,6 +8,7 @@ Additional recognition models compiled with Pulsar2 from PaddlePaddle ONNX
 exports under the Apache License 2.0. The build fixes the input shape, adjusts
 broadcasting and near-zero filters and quantizes the models for AX630C.
 https://huggingface.co/PaddlePaddle/cyrillic_PP-OCRv5_mobile_rec_onnx
+https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx
 https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_rec_onnx
 
 The screen text helper uses a modified version of axera_npu's ocr.c

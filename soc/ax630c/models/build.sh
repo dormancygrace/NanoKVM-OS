@@ -18,14 +18,15 @@ fetch() {
         echo "$hash  $file" | sha256sum -c --quiet
     fi
 }
-for name in cyr sure; do
+for name in cyr sure small; do
     read -r _ base model dict < <(grep "^ppocr-$name " "$here/sources.lock")
     fetch "$base/inference.onnx" "$model" "$model.onnx"
     fetch "$base/inference.yml" "$dict" "$dict.yml"
     cp "$cache/$model.onnx" "$tmp/work/$name.onnx"
     cp "$cache/$dict.yml" "$tmp/work/$name.yml"
 done
-cp "$out/ocr/rec_inference.yml" "$tmp/work/small.yml"
+cp "$out/ocr/rec_inference.yml" "$tmp/work/axera.yml"
+cp "$here/../sg2002/tpu/models/latin_head.py" "$tmp/work/"
 cp "$here/models/prepare.py" "$here/../sg2002/tpu/models/screen/"{synth.py,screen.onnx} "$tmp/work/"
 read -r _ url hash < <(grep '^pulsar2 ' "$here/sources.lock")
 fetch "$url" "$hash" "${url##*/}"
@@ -49,7 +50,15 @@ bwrap --unshare-all --die-with-parent --uid 0 --gid 0 --bind "$tmp/root" / \
     --proc /proc --dev /dev --tmpfs /tmp --bind "$tmp/work" /work --chdir /work --clearenv \
     --setenv USER root --setenv HOME /root --setenv LANG C.UTF-8 --setenv OMP_NUM_THREADS 4 \
     --setenv OPENBLAS_NUM_THREADS 1 "${env_args[@]}" /bin/bash -ec '
+        ln small.yml inference.yml
+        python3 latin_head.py . small.onnx latin.onnx latin.txt
         python3 prepare.py
+        for width in 160 640; do
+            for name in cyr latin; do
+                (cd "$width" && pulsar2 build --config "$name.json")
+                cp "$width/out-$name/$name.axmodel" "$name-$width.axmodel"
+            done
+        done
         for name in cyr screen sure; do
             pulsar2 build --config "$name.json"
             test -s "out-$name/$name.axmodel"
@@ -58,4 +67,4 @@ bwrap --unshare-all --die-with-parent --uid 0 --gid 0 --bind "$tmp/root" / \
 for name in cyr screen sure; do
     cp "$tmp/work/out-$name/$name.axmodel" "$out/ocr/models/$name.axmodel"
 done
-cp "$tmp/work/cyr.txt" "$out/ocr/models/"
+cp "$tmp/work/"{cyr.txt,latin.map,{latin,cyr}-{160,640}.axmodel} "$out/ocr/models/"

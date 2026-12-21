@@ -110,7 +110,7 @@ export const IPv6 = ({ name }: { name: IPv6Interface['name'] }) => {
   }
 
   return (
-    <SettingsSection title="IPv6">
+    <SettingsSection>
       {error && <Alert type="error" showIcon message={error} />}
       <SettingRow label="IPv6" description={tr('description')} htmlFor={id}>
         <Switch

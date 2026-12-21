@@ -178,6 +178,9 @@ a session, `scaling_min_freq` should read 1200000 kHz with the default
 limits. After the last viewer leaves, it should return to 208000 kHz
 even if the capture remains open.
 
+The CPU setting limits the maximum frequency. The governor can still
+lower the clock at idle and thermal cooling can reduce the maximum further.
+
 The `soc-thermal` zone and its hwmon mirror report the same die sensor
 in millidegrees Celsius. The dashboard reads the thermal zone. I read
 the factory reference trim from the SPL copy in IRAM and average the
@@ -347,15 +350,15 @@ SSH authentication mode is restored before the listener starts.
 
 Without the file `/init` goes on with the bring-up. If any of steps 2-4
 fails, it unmounts both file systems and does the same, so the board ends in
-slot A with the file gone; if it cannot unmount them, it resets. In the image, once `sshd` runs, `nkos-boot-ok` creates
+slot A with the file gone; if it cannot unmount them, it resets. After the SSH policy succeeds, `nkos-boot-ok` creates
 `/media/stock/nkos/boot-once` again and sets the booted slot's BOOTABLE bit
 in `TOP_CHIPMODE_GLB_BACKUP0` (`nkos-boot-ok.c`). Only then `nkos-watchdog`
 takes the watchdog over with busybox `watchdog` at a 60 s timeout; stopping
 it disarms the watchdog. The next reset, a `reboot` or a watchdog reset after
-a hang, boots the image again. A boot in which `sshd` does not start or the
-confirmation fails resets on the watchdog into slot A, 60 s after the switch. Only the
-start of `sshd` counts, not an address: a board that gets no DHCP lease
-stays on the image. Without an RTC, `swclock` starts the clock at the
+a hang, boots the image again. When SSH is enabled, a failed daemon start prevents confirmation.
+An explicit SSH disable also survives a reboot and counts as a successful
+policy decision. Failure to confirm triggers a watchdog reset to A after
+60 seconds. Confirmation does not require a DHCP lease. Without an RTC, `swclock` starts the clock at the
 last shutdown time until chrony sets it.
 
 To install it from the stock system, after writing slot B as above:
@@ -614,6 +617,11 @@ a rollback on failure. The server can run without the USB gadget.
   unbound. Use Ethernet or Wi-Fi for this change because USB networking
   disconnects with the gadget.
 
+  The UDC reports 7 IN and 7 OUT endpoints excluding EP0. I checked
+  all three HID functions together with NCM and ACM at high speed.
+  The host kernel includes HID, SCSI disks, USB mass storage, UAS and CDC ACM.
+  Switching to Host also loads the webcam and USB audio modules.
+
   Power the Pro separately and disconnect the computer from HID before
   selecting Host. The board's ability to supply 5 V on HID is unconfirmed.
   Patch 0057 changes the AX630C VBUSVALID input with the role. It leaves
@@ -643,7 +651,9 @@ a rollback on failure. The server can run without the USB gadget.
   On Desk-B with LT6911UXC, a 48 kHz stereo HDMI test delivered a 750 Hz
   left tone and a 1125 Hz right tone through I²S to the Lt6911UXC ALSA card.
   Both channels survived Opus encoding with `usb-audio-capture --mic 0 0`
-  on that board. The web server still offers USB and camera audio only.
+  on that board. The audio menu offers HDMI independently of
+  the USB gadget. HDMI uses a separate WebRTC connection and shares its
+  capture process across listeners. Browser playback still needs verification.
   The LT6911D audio path needs a hardware test.
   It loads `hantro-vpu` after VIN to register JENC and VENC.
 - `nkos-server` runs the server under `supervise-daemon`, which restarts it

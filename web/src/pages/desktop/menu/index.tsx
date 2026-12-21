@@ -247,7 +247,9 @@ export const Menu = () => {
         ...(isEnabled('recorder') ? [item('recorder', <Recorder key="recorder" />)] : [])
       ],
       [
-        ...(audio.available ? [item('audio', <AudioMenu key="audio" audio={audio} />)] : []),
+        ...(audio.usb || audio.hasHdmi
+          ? [item('audio', <AudioMenu key="audio" audio={audio} />)]
+          : []),
         ...(isAdmin && webcam.available
           ? [item('webcam', <WebcamMenu key="webcam" webcam={webcam} microphone={microphone} />)]
           : [])

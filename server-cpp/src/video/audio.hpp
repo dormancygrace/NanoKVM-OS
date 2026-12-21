@@ -29,10 +29,11 @@ struct Packet {
 
 // What is heard: the computer's sound through the gadget, or the microphone of a USB camera in the host role (the
 // helper's --mic mode, the camera's own volume controls). Each has its own shared capture.
-enum class Input { gadget, camera };
+enum class Input { gadget, camera, hdmi };
 
 // The gadget has the audio function (it is never added here).
 bool enabled();
+bool hdmi_enabled();
 
 // A listener of a shared capture; packets come on the loop thread. ended runs when the capture stops for good (a
 // USB rebind, audio disabled, the camera unplugged). Destroying the listener leaves.

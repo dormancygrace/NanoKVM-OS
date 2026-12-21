@@ -9,7 +9,7 @@ export type LiveStatus = {
   gpio: { pwr: boolean; hdd: boolean } | null;
   input: unknown;
   hostOs?: unknown;
-  audio: { audio: boolean };
+  audio: { audio: boolean; hdmi?: boolean };
   usb: { disk?: boolean; mode?: string; webcam?: boolean } | null;
   // The host's buttons are pressed through ATX. A server from before this
   // field omits it.

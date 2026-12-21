@@ -33,7 +33,6 @@ namespace nkos::video {
 namespace {
 
 constexpr int max_quality = 20000;
-constexpr int mjpeg_max_long_side = 2560;
 constexpr const char *mjpeg_blocked_message =
 	"MJPEG is unavailable while the HDMI input is 3840x2160: use H.264 or H.265";
 constexpr const char *h264_blocked_message =

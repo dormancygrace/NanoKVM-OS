@@ -28,23 +28,27 @@ const preferenceKey = 'nanokvm.usb-audio';
 // Stats readings (one a second) with audio arriving before a connection
 // counts as recovered and the reconnect delay starts over.
 const healthyTicks = 3;
-function readPreference(): { enabled: boolean; volume: number } {
+function readPreference(): { enabled: boolean; volume: number; hdmi: boolean } {
   try {
     const value = JSON.parse(localStorage.getItem(preferenceKey) ?? '{}');
     return {
       enabled: value.enabled === true,
+      hdmi: value.hdmi === true,
       volume:
         typeof value.volume === 'number' && Number.isFinite(value.volume)
           ? Math.max(0, Math.min(100, value.volume))
           : 80
     };
   } catch {
-    return { enabled: false, volume: 80 };
+    return { enabled: false, volume: 80, hdmi: false };
   }
 }
 
 export const useUsbAudio = () => {
-  const [available, setAvailable] = useState(false);
+  const [usb, setUsb] = useState(false);
+  const [hasHdmi, setHasHdmi] = useState(false);
+  const [hdmi, setHdmi] = useState(() => readPreference().hdmi);
+  const available = hdmi ? hasHdmi : usb;
   const [playing, setPlaying] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -55,11 +59,11 @@ export const useUsbAudio = () => {
   const startRef = useRef<((automatic?: boolean) => Promise<void>) | undefined>(undefined);
   useEffect(() => {
     try {
-      localStorage.setItem(preferenceKey, JSON.stringify({ enabled: wanted, volume }));
+      localStorage.setItem(preferenceKey, JSON.stringify({ enabled: wanted, volume, hdmi }));
     } catch {
       /* Storage may be unavailable. */
     }
-  }, [wanted, volume]);
+  }, [wanted, volume, hdmi]);
   const playback = useRef<Playback | undefined>(undefined);
   const output = useRef<ReturnType<typeof createAudioOutput> | undefined>(undefined);
   const closeOutput = useCallback(() => {
@@ -104,8 +108,9 @@ export const useUsbAudio = () => {
       // A failed read preserves the last known composition during a transient
       // disconnect.
       if (!live) return;
-      const enabled = Boolean(live.audio.audio);
-      setAvailable(enabled);
+      setUsb(Boolean(live.audio.audio));
+      setHasHdmi(Boolean(live.audio.hdmi));
+      const enabled = hdmi ? live.audio.hdmi : live.audio.audio;
       if (!enabled) {
         // Without USB audio (RustDesk switches the composition, for one)
         // nothing feeds the output: release the audio device. The next start
@@ -128,7 +133,7 @@ export const useUsbAudio = () => {
       disconnect();
       closeOutput();
     };
-  }, [disconnect, closeOutput]);
+  }, [disconnect, closeOutput, hdmi]);
 
   // Prefer the video connection: when it publishes an audio channel while
   // audio plays over the standalone connection, reconnect through it (the
@@ -138,9 +143,9 @@ export const useUsbAudio = () => {
     () =>
       watchVideoAudio((channel) => {
         const active = playback.current;
-        if (channel && active && !active.channel && wantedRef.current) disconnect();
+        if (!hdmi && channel && active && !active.channel && wantedRef.current) disconnect();
       }),
-    [disconnect]
+    [disconnect, hdmi]
   );
 
   const stop = useCallback(() => {
@@ -161,7 +166,7 @@ export const useUsbAudio = () => {
     attempt();
     const retry = window.setInterval(attempt, 1000);
     return () => window.clearInterval(retry);
-  }, [wanted, available, blocked, error]);
+  }, [wanted, available, blocked, error, hdmi]);
 
   async function start(automatic = false) {
     if (!automatic) {
@@ -200,12 +205,15 @@ export const useUsbAudio = () => {
       // Autoplay may wait indefinitely for a gesture. Only time the connection
       // once audio is authorized, so a delayed first click still restores it.
       active.timer = window.setTimeout(() => fail('timeout'), 30000);
-      const channel = getVideoAudio();
+      const channel = hdmi ? undefined : getVideoAudio();
       if (channel) {
         listenThroughVideo(active, channel, fail);
         return;
       }
-      const url = new URL('/api/stream/audio', window.location.href);
+      const url = new URL(
+        hdmi ? '/api/stream/hdmi-audio' : '/api/stream/audio',
+        window.location.href
+      );
       url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
       const socket = new WebSocket(url);
       active.socket = socket;
@@ -370,6 +378,17 @@ export const useUsbAudio = () => {
   startRef.current = start;
   return {
     available,
+    usb,
+    hasHdmi,
+    hdmi,
+    selectHdmi: (value: boolean) => {
+      if (value === hdmi) return;
+      disconnect();
+      setError('');
+      setBlocked(false);
+      gate.current.connected();
+      setHdmi(value);
+    },
     playing,
     wanted,
     blocked,

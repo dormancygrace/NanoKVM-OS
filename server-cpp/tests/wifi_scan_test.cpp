@@ -55,8 +55,13 @@ BSS 02:00:00:00:00:04(on wlan0)
 	for (unsigned i = 0; i < 128; ++i) {
 		char address[18];
 		std::snprintf(address, sizeof(address), "02:00:00:00:00:%02x", i);
-		crowded += std::string("BSS ") + address + "(on wlan0)\n\tfreq: 2412\n\tBSS Load:\n\tSSID: net" + std::to_string(i) + "\n";
+		crowded += std::string("BSS ") + address +
+			"(on wlan0)\n\tfreq: 2412\n\tBSS Load:\n\tSSID: net" + std::to_string(i) + "\n";
 	}
 	CHECK(parse_scan(crowded, "all").size() == 128);
+	crowded += "BSS 02:00:00:00:01:00(on wlan0)\n\tfreq: 2412\n\tsignal: -45 dBm\n\tSSID: net0\n";
+	auto deduplicated = parse_scan(crowded, "all");
+	CHECK(deduplicated.size() == 128);
+	CHECK(!deduplicated.empty() && deduplicated.front().bssid == "02:00:00:00:01:00");
 	return finish("wifi_scan");
 }

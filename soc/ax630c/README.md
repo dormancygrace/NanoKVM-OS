@@ -558,8 +558,11 @@ a rollback on failure. The server can run without the USB gadget.
   field reports integer kHz, so 44.1 kHz appears as 44.
   Select a monitor profile in Video settings to change it. The server pauses
   capture and runs `nanokvm_update_edid`, which skips identical profiles and
-  checks the result via `edid_snapshot`. The HDMI link drops briefly during
-  a write. The source may need an explicit mode change after reconnecting.
+  checks the result via `edid_snapshot`. A failed readback or reconnect
+  leaves the snapshot empty. Reapplying the profile reads flash and
+  reconnects HDMI before deciding whether another write is necessary.
+  A passive dump never resets the link. The source may need an explicit
+  mode change after reconnecting.
   The 2160p profile advertised 3840×2160 at 29.98 Hz on Pro Desk.
   The Pro build adds the factory stereo LPCM and speaker blocks to the
   selectable profiles. Video timings and the SG2002 files stay unchanged.

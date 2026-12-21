@@ -16,11 +16,30 @@ static int load(const char *path, unsigned char data[SIZE])
 	FILE *file = fopen(path, "rb");
 	if (!file)
 		return -1;
-	int ok = fread(data, 1, SIZE, file) == SIZE && fgetc(file) == EOF && !ferror(file);
-	fclose(file);
-	if (!ok)
-		errno = EINVAL;
-	return ok ? 0 : -1;
+	int ok = fread(data, 1, SIZE, file) == SIZE && fgetc(file) == EOF;
+	int error = ferror(file) ? errno : ok ? 0 : EINVAL;
+	if (fclose(file))
+		return -1;
+	if (!error)
+		return 0;
+	errno = error;
+	return -1;
+}
+
+// Validate before a live read, which resets the link even without a write.
+static int valid_profile(const unsigned char data[SIZE])
+{
+	static const unsigned char header[] = {0, 255, 255, 255, 255, 255, 255, 0};
+	if (memcmp(data, header, sizeof(header)) || data[126] != 1)
+		return 0;
+	for (int block = 0; block < SIZE; block += 128) {
+		unsigned char sum = 0;
+		for (int i = 0; i < 128; i++)
+			sum += data[block + i];
+		if (sum)
+			return 0;
+	}
+	return 1;
 }
 
 static int store(const char *path, const unsigned char data[SIZE], int flags)
@@ -45,14 +64,20 @@ int main(int argc, char **argv)
 	int dump = argc == 3 && !strcmp(argv[1], "--dump");
 	if (argc != 2 && !dump)
 		return 2;
-	if (load(EDID "_snapshot", current))
-		goto fail;
 	if (dump) {
-		if (store(argv[2], current, O_TRUNC | O_NOFOLLOW))
+		if (load(EDID "_snapshot", current) || store(argv[2], current, O_TRUNC | O_NOFOLLOW))
 			goto fail;
 		return 0;
 	}
 	if (load(argv[1], profile))
+		goto fail;
+	if (!valid_profile(profile)) {
+		fputs("Invalid monitor EDID\n", stderr);
+		return 1;
+	}
+	// Only an explicit selection may restore a missing snapshot. The server
+	// holds VIN paused until this process exits.
+	if (load(EDID "_snapshot", current) && load(EDID, current))
 		goto fail;
 	if (!memcmp(current, profile, SIZE)) {
 		puts("Requested EDID already installed; flash write skipped");

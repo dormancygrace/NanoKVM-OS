@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, message, Progress, Select, Spin, Switch } from 'antd';
+import { Alert, message, Progress, Select, Switch } from 'antd';
 import { useTranslation } from 'react-i18next';
 
 import * as api from '@/api/vm.ts';
 import type { MemoryStatus, MemorySwap } from '@/api/vm.ts';
 import { swapRequestSize } from '@/lib/swap-request.ts';
 import { pollWhileVisible } from '@/lib/visible-poll.ts';
+import { PageLoading } from '@/components/ui/page-loading.tsx';
 import { Panel, SettingRow } from '@/components/ui/settings.tsx';
 
 const mib = (bytes: number) => `${(bytes / 1048576).toFixed(1)} MiB`;
@@ -166,9 +167,7 @@ export const Memory = () => {
     <div className="space-y-6">
       {loadError && <Alert type="error" message={loadError} showIcon />}
       {!data ? (
-        <div className="py-8 text-center">
-          <Spin />
-        </div>
+        <PageLoading />
       ) : (
         <>
           <Panel>

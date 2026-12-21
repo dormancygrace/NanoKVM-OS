@@ -36,10 +36,10 @@ Throughput at offset 5 (MB/s, Cryptogams -> this): 480 B 160 -> 161,
 640 B 166 -> 183, 1420 B 166 -> 218, 4096 B 180 -> 272, 16 KiB 178 -> 283.
 
 diff --git a/lib/crypto/Makefile b/lib/crypto/Makefile
-index 7c855bd..0494f19 100644
+index 075e7db..0ecbaa6 100644
 --- a/lib/crypto/Makefile
 +++ b/lib/crypto/Makefile
-@@ -256,6 +256,7 @@ libpoly1305-$(CONFIG_PPC) += powerpc/poly1305-p10le_64.o
+@@ -270,6 +270,7 @@ endif
  
  ifeq ($(CONFIG_RISCV),y)
  libpoly1305-y += riscv/poly1305-core.o
@@ -47,130 +47,9 @@ index 7c855bd..0494f19 100644
  poly1305-perlasm-flavour-$(CONFIG_32BIT) := 32
  poly1305-perlasm-flavour-$(CONFIG_64BIT) := 64
  quiet_cmd_perlasm_poly1305 = PERLASM $@
-diff --git a/lib/crypto/riscv/poly1305.h b/lib/crypto/riscv/poly1305.h
-index 88f3df4..7167735 100644
---- a/lib/crypto/riscv/poly1305.h
-+++ b/lib/crypto/riscv/poly1305.h
-@@ -3,12 +3,114 @@
-  * OpenSSL/Cryptogams accelerated Poly1305 transform for riscv
-  *
-  * Copyright (C) 2025 Institute of Software, CAS.
-+ *
-+ * XTheadVector (T-Head C906) backend: NanoKVM OS.
-  */
- 
- asmlinkage void poly1305_block_init(struct poly1305_block_state *state,
- 				    const u8 raw_key[POLY1305_BLOCK_SIZE]);
--asmlinkage void poly1305_blocks(struct poly1305_block_state *state,
--				const u8 *src, u32 len, u32 hibit);
- asmlinkage void poly1305_emit(const struct poly1305_state *state,
- 			      u8 digest[POLY1305_DIGEST_SIZE],
- 			      const u32 nonce[4]);
-+
-+#ifndef CONFIG_RISCV_ISA_XTHEADVECTOR
-+asmlinkage void poly1305_blocks(struct poly1305_block_state *state,
-+				const u8 *src, u32 len, u32 hibit);
-+#else
-+#include <asm/simd.h>
-+#include <asm/vector.h>
-+#include <linux/jump_label.h>
-+#include <linux/minmax.h>
-+#include <linux/string.h>
-+
-+/* Cryptogams poly1305_blocks: short runs, tails and the padded last block. */
-+asmlinkage void poly1305_blocks_cryptogams(struct poly1305_block_state *state,
-+					   const u8 *src, u32 len, u32 hibit)
-+	__asm__("poly1305_blocks");
-+
-+/*
-+ * Five blocks per group, four in XTheadVector lanes and one in scalar
-+ * registers, with h and r in 26-bit limbs (poly1305-riscv64-xtheadvector.S).
-+ * The function computes r^2..r^5 itself, so runs shorter than
-+ * POLY1305_XTV_MIN_GROUPS groups are faster in Cryptogams; at most
-+ * POLY1305_XTV_MAX_GROUPS run per kernel_vector_begin().
-+ */
-+#define POLY1305_XTV_GROUP	(5 * POLY1305_BLOCK_SIZE)
-+#define POLY1305_XTV_MIN_GROUPS	6
-+#define POLY1305_XTV_MAX_GROUPS	51	/* 4080 bytes */
-+#define POLY1305_XTV_MASK	((1ULL << 26) - 1)
-+
-+static __ro_after_init DEFINE_STATIC_KEY_FALSE(have_xtheadvector);
-+
-+asmlinkage void poly1305_blocks_xtheadvector(const u64 r[5], const u8 *src,
-+					     size_t groups, u64 h[5]);
-+
-+static void poly1305_blocks_arch(struct poly1305_block_state *state,
-+				 const u8 *src, u32 len, u32 hibit)
-+{
-+	size_t groups = len / POLY1305_XTV_GROUP;
-+
-+	if (hibit && groups >= POLY1305_XTV_MIN_GROUPS &&
-+	    static_branch_likely(&have_xtheadvector) && likely(may_use_simd())) {
-+		/* Cryptogams state: h0, h1, h2, then r0, r1, s1. */
-+		u64 *h = state->h.h64;
-+		const u64 *key = state->opaque_r[0].r64;
-+		u64 r[5], l[5], c;
-+
-+		/* Cryptogams leaves h2 unreduced; fold it as poly1305_emit does. */
-+		c = (h[2] >> 2) * 5;
-+		h[2] &= 3;
-+		h[0] += c;
-+		c = h[0] < c;
-+		h[1] += c;
-+		h[2] += h[1] < c;
-+		r[0] = key[0] & POLY1305_XTV_MASK;
-+		r[1] = (key[0] >> 26) & POLY1305_XTV_MASK;
-+		r[2] = ((key[0] >> 52) | (key[1] << 12)) & POLY1305_XTV_MASK;
-+		r[3] = (key[1] >> 14) & POLY1305_XTV_MASK;
-+		r[4] = key[1] >> 40;
-+		l[0] = h[0] & POLY1305_XTV_MASK;
-+		l[1] = (h[0] >> 26) & POLY1305_XTV_MASK;
-+		l[2] = ((h[0] >> 52) | (h[1] << 12)) & POLY1305_XTV_MASK;
-+		l[3] = (h[1] >> 14) & POLY1305_XTV_MASK;
-+		l[4] = (h[1] >> 40) | (h[2] << 24);	/* below 5 * 2^24 */
-+		do {
-+			size_t n = min_t(size_t, groups, POLY1305_XTV_MAX_GROUPS);
-+
-+			kernel_vector_begin();
-+			poly1305_blocks_xtheadvector(r, src, n, l);
-+			kernel_vector_end();
-+			src += n * POLY1305_XTV_GROUP;
-+			len -= n * POLY1305_XTV_GROUP;
-+			groups -= n;
-+		} while (groups >= POLY1305_XTV_MIN_GROUPS);
-+		/* l[1] may exceed 2^26 slightly: carry, then back to radix 2^64. */
-+		l[2] += l[1] >> 26;
-+		l[1] &= POLY1305_XTV_MASK;
-+		l[3] += l[2] >> 26;
-+		l[2] &= POLY1305_XTV_MASK;
-+		l[4] += l[3] >> 26;
-+		l[3] &= POLY1305_XTV_MASK;
-+		h[0] = l[0] | (l[1] << 26) | (l[2] << 52);
-+		h[1] = (l[2] >> 12) | (l[3] << 14) | (l[4] << 40);
-+		h[2] = l[4] >> 24;
-+		memzero_explicit(r, sizeof(r));
-+		memzero_explicit(l, sizeof(l));
-+	}
-+	if (len)
-+		poly1305_blocks_cryptogams(state, src, len, hibit);
-+}
-+#define poly1305_blocks poly1305_blocks_arch
-+
-+#define poly1305_mod_init_arch poly1305_mod_init_arch
-+static void poly1305_mod_init_arch(void)
-+{
-+	/*
-+	 * The function sets vl to 4 (VLEN >= 128) and splits blocks with
-+	 * misaligned word loads, which T-Head cores do in hardware (the
-+	 * platform contract of the C906 memcpy and memmove).
-+	 */
-+	if (has_xtheadvector() && riscv_vector_vlen() >= 128)
-+		static_branch_enable(&have_xtheadvector);
-+}
-+#endif
 diff --git a/lib/crypto/riscv/poly1305-riscv64-xtheadvector.S b/lib/crypto/riscv/poly1305-riscv64-xtheadvector.S
 new file mode 100644
-index 0000000..a3c80d7
+index 0000000..461f099
 --- /dev/null
 +++ b/lib/crypto/riscv/poly1305-riscv64-xtheadvector.S
 @@ -0,0 +1,761 @@
@@ -935,3 +814,124 @@ index 0000000..a3c80d7
 +	addi	sp, sp, 272
 +	ret
 +SYM_FUNC_END(poly1305_blocks_xtheadvector)
+diff --git a/lib/crypto/riscv/poly1305.h b/lib/crypto/riscv/poly1305.h
+index aaf24d0..d895de2 100644
+--- a/lib/crypto/riscv/poly1305.h
++++ b/lib/crypto/riscv/poly1305.h
+@@ -3,12 +3,114 @@
+  * OpenSSL/Cryptogams accelerated Poly1305 transform for riscv
+  *
+  * Copyright (C) 2025 Institute of Software, CAS.
++ *
++ * XTheadVector (T-Head C906) backend: NanoKVM OS.
+  */
+ 
+ asmlinkage void poly1305_block_init(struct poly1305_block_state *state,
+ 				    const u8 raw_key[POLY1305_BLOCK_SIZE]);
+-asmlinkage void poly1305_blocks(struct poly1305_block_state *state,
+-				const u8 *src, size_t len, u32 hibit);
+ asmlinkage void poly1305_emit(const struct poly1305_state *state,
+ 			      u8 digest[POLY1305_DIGEST_SIZE],
+ 			      const u32 nonce[4]);
++
++#ifndef CONFIG_RISCV_ISA_XTHEADVECTOR
++asmlinkage void poly1305_blocks(struct poly1305_block_state *state,
++				const u8 *src, size_t len, u32 hibit);
++#else
++#include <asm/simd.h>
++#include <asm/vector.h>
++#include <linux/jump_label.h>
++#include <linux/minmax.h>
++#include <linux/string.h>
++
++/* Cryptogams poly1305_blocks: short runs, tails and the padded last block. */
++asmlinkage void poly1305_blocks_cryptogams(struct poly1305_block_state *state,
++					   const u8 *src, size_t len, u32 hibit)
++	__asm__("poly1305_blocks");
++
++/*
++ * Five blocks per group, four in XTheadVector lanes and one in scalar
++ * registers, with h and r in 26-bit limbs (poly1305-riscv64-xtheadvector.S).
++ * The function computes r^2..r^5 itself, so runs shorter than
++ * POLY1305_XTV_MIN_GROUPS groups are faster in Cryptogams; at most
++ * POLY1305_XTV_MAX_GROUPS run per kernel_vector_begin().
++ */
++#define POLY1305_XTV_GROUP	(5 * POLY1305_BLOCK_SIZE)
++#define POLY1305_XTV_MIN_GROUPS	6
++#define POLY1305_XTV_MAX_GROUPS	51	/* 4080 bytes */
++#define POLY1305_XTV_MASK	((1ULL << 26) - 1)
++
++static __ro_after_init DEFINE_STATIC_KEY_FALSE(have_xtheadvector);
++
++asmlinkage void poly1305_blocks_xtheadvector(const u64 r[5], const u8 *src,
++					     size_t groups, u64 h[5]);
++
++static void poly1305_blocks_arch(struct poly1305_block_state *state,
++				 const u8 *src, size_t len, u32 hibit)
++{
++	size_t groups = len / POLY1305_XTV_GROUP;
++
++	if (hibit && groups >= POLY1305_XTV_MIN_GROUPS &&
++	    static_branch_likely(&have_xtheadvector) && likely(may_use_simd())) {
++		/* Cryptogams state: h0, h1, h2, then r0, r1, s1. */
++		u64 *h = state->h.h64;
++		const u64 *key = state->opaque_r[0].r64;
++		u64 r[5], l[5], c;
++
++		/* Cryptogams leaves h2 unreduced; fold it as poly1305_emit does. */
++		c = (h[2] >> 2) * 5;
++		h[2] &= 3;
++		h[0] += c;
++		c = h[0] < c;
++		h[1] += c;
++		h[2] += h[1] < c;
++		r[0] = key[0] & POLY1305_XTV_MASK;
++		r[1] = (key[0] >> 26) & POLY1305_XTV_MASK;
++		r[2] = ((key[0] >> 52) | (key[1] << 12)) & POLY1305_XTV_MASK;
++		r[3] = (key[1] >> 14) & POLY1305_XTV_MASK;
++		r[4] = key[1] >> 40;
++		l[0] = h[0] & POLY1305_XTV_MASK;
++		l[1] = (h[0] >> 26) & POLY1305_XTV_MASK;
++		l[2] = ((h[0] >> 52) | (h[1] << 12)) & POLY1305_XTV_MASK;
++		l[3] = (h[1] >> 14) & POLY1305_XTV_MASK;
++		l[4] = (h[1] >> 40) | (h[2] << 24);	/* below 5 * 2^24 */
++		do {
++			size_t n = min_t(size_t, groups, POLY1305_XTV_MAX_GROUPS);
++
++			kernel_vector_begin();
++			poly1305_blocks_xtheadvector(r, src, n, l);
++			kernel_vector_end();
++			src += n * POLY1305_XTV_GROUP;
++			len -= n * POLY1305_XTV_GROUP;
++			groups -= n;
++		} while (groups >= POLY1305_XTV_MIN_GROUPS);
++		/* l[1] may exceed 2^26 slightly: carry, then back to radix 2^64. */
++		l[2] += l[1] >> 26;
++		l[1] &= POLY1305_XTV_MASK;
++		l[3] += l[2] >> 26;
++		l[2] &= POLY1305_XTV_MASK;
++		l[4] += l[3] >> 26;
++		l[3] &= POLY1305_XTV_MASK;
++		h[0] = l[0] | (l[1] << 26) | (l[2] << 52);
++		h[1] = (l[2] >> 12) | (l[3] << 14) | (l[4] << 40);
++		h[2] = l[4] >> 24;
++		memzero_explicit(r, sizeof(r));
++		memzero_explicit(l, sizeof(l));
++	}
++	if (len)
++		poly1305_blocks_cryptogams(state, src, len, hibit);
++}
++#define poly1305_blocks poly1305_blocks_arch
++
++#define poly1305_mod_init_arch poly1305_mod_init_arch
++static void poly1305_mod_init_arch(void)
++{
++	/*
++	 * The function sets vl to 4 (VLEN >= 128) and splits blocks with
++	 * misaligned word loads, which T-Head cores do in hardware (the
++	 * platform contract of the C906 memcpy and memmove).
++	 */
++	if (has_xtheadvector() && riscv_vector_vlen() >= 128)
++		static_branch_enable(&have_xtheadvector);
++}
++#endif

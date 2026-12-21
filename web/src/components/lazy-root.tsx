@@ -1,8 +1,8 @@
 import { Suspense } from 'react';
-import { Spin } from 'antd';
 import { ErrorBoundary } from 'react-error-boundary';
 
 import { retryableLazy } from '@/lib/retryable-lazy';
+import { PageLoading } from '@/components/ui/page-loading.tsx';
 
 import { LazyError } from './lazy-error';
 
@@ -23,13 +23,7 @@ export function LazyRoot() {
         />
       )}
     >
-      <Suspense
-        fallback={
-          <div className="flex h-screen items-center justify-center">
-            <Spin size="large" />
-          </div>
-        }
-      >
+      <Suspense fallback={<PageLoading className="h-screen" />}>
         <Root />
       </Suspense>
     </ErrorBoundary>

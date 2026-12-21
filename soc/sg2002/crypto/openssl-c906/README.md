@@ -281,7 +281,7 @@ and the kernel run the same Poly1305. It is used under its BSD-3-Clause
 option; the runtime carries `CRYPTOGAMS-BSD-3-Clause.txt`. `build.info`
 selects it for `riscv64` like the other architectures' assembly; it is
 outside the FIPS module, and the dynamic symbol table is unchanged (5808
-definitions). The OpenSSL flags include `-mtune=thead-c906`, for which GCC
+definitions). The OpenSSL flags include `-mno-strict-align`, for which Clang
 defines `__riscv_misaligned_fast`, so the word-load input paths are built
 (no byte loads in `poly1305-riscv.o`).
 

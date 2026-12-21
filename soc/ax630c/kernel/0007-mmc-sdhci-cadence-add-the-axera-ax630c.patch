@@ -7,11 +7,11 @@ The new files are taken unchanged from open-nanokvm-pro
 where they are GPL-2.0; the Kconfig and Makefile hooks follow its kernel
 package.
 
-diff --git a/drivers/mmc/host/sdhci-cadence.c b/drivers/mmc/host/sdhci-cadence.c
-index 435603c8c..d340f539f 100644
---- a/drivers/mmc/host/sdhci-cadence.c
-+++ b/drivers/mmc/host/sdhci-cadence.c
-@@ -500,6 +500,20 @@ static const struct sdhci_cdns_drv_data sdhci_eyeq_drv_data = {
+diff --git a/drivers/mmc/host/sdhci-cadence-core.c b/drivers/mmc/host/sdhci-cadence-core.c
+index 16dc64a..e9285f6 100644
+--- a/drivers/mmc/host/sdhci-cadence-core.c
++++ b/drivers/mmc/host/sdhci-cadence-core.c
+@@ -575,6 +575,20 @@ static const struct sdhci_cdns_drv_data sdhci_eyeq_drv_data = {
  	},
  };
  
@@ -24,15 +24,15 @@ index 435603c8c..d340f539f 100644
 + */
 +static const struct sdhci_cdns_drv_data sdhci_cdns_ax630c_drv_data = {
 +	.pltfm_data = {
-+		.ops = &sdhci_cdns_ops,
++		.ops = &sdhci_cdns4_ops,
 +		.quirks2 = SDHCI_QUIRK2_PRESET_VALUE_BROKEN,
 +	},
 +};
 +
- static const struct sdhci_cdns_drv_data sdhci_cdns_drv_data = {
+ static const struct sdhci_cdns_drv_data sdhci_cdns4_drv_data = {
  	.pltfm_data = {
- 		.ops = &sdhci_cdns_ops,
-@@ -653,6 +667,10 @@ static const struct of_device_id sdhci_cdns_match[] = {
+ 		.ops = &sdhci_cdns4_ops,
+@@ -797,6 +811,10 @@ static const struct of_device_id sdhci_cdns_match[] = {
  		.compatible = "mobileye,eyeq-sd4hc",
  		.data = &sdhci_eyeq_drv_data,
  	},
@@ -40,6 +40,6 @@ index 435603c8c..d340f539f 100644
 +		.compatible = "axera,ax630c-sd4hc",
 +		.data = &sdhci_cdns_ax630c_drv_data,
 +	},
- 	{ .compatible = "cdns,sd4hc" },
- 	{ /* sentinel */ }
- };
+ 	{
+ 		.compatible = "cdns,sd4hc",
+ 		.data = &sdhci_cdns4_drv_data,

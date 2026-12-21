@@ -1,9 +1,10 @@
 import React, { Suspense } from 'react';
 import { StyleProvider } from '@ant-design/cssinjs';
-import { Spin } from 'antd';
 import ReactDOM from 'react-dom/client';
 import { ErrorBoundary } from 'react-error-boundary';
 import { RouterProvider } from 'react-router-dom';
+
+import { PageLoading } from '@/components/ui/page-loading.tsx';
 
 import { AppTheme } from './components/app-theme.tsx';
 import { MainError } from './components/main-error.tsx';
@@ -22,13 +23,7 @@ const renderApp = () => {
   return ReactDOM.createRoot(document.getElementById('root')!).render(
     <React.StrictMode>
       <StyleProvider layer>
-        <Suspense
-          fallback={
-            <div className="flex h-screen w-screen items-center justify-center">
-              <Spin size="large" />
-            </div>
-          }
-        >
+        <Suspense fallback={<PageLoading className="h-screen" />}>
           <ErrorBoundary FallbackComponent={MainError}>
             <AppTheme>
               <RouterProvider router={router} />

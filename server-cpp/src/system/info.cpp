@@ -51,19 +51,16 @@ std::string device_model()
 	if (video::booted_video_pool().ax630c) {
 		// Sipeed version_fix recognizes (Desk- and (ATX- in the receiver version.
 		const auto version = read_line("/proc/lt6911_info/version");
-		if (version.contains("(Desk-B)")) return "NanoKVM Pro Desk-B";
-		if (version.contains("(Desk-H)")) return "NanoKVM Pro Desk-H";
 		if (version.contains("(Desk-")) return "NanoKVM Pro Desk";
-		if (version.contains("(ATX-")) return "NanoKVM Pro ATX";
-		return "NanoKVM Pro";
+		if (version.contains("(ATX-")) return "NanoKVM Pro PCIe";
+		return {};
 	}
 
 	const auto &board = hardware().board;
-	if (board == "alpha") return "NanoKVM Cube (Alpha)";
-	if (board == "beta") return "NanoKVM Cube (Beta)";
+	if (board == "alpha" || board == "beta") return "NanoKVM Cube";
 	if (board == "pcie") return "NanoKVM PCIe";
 	// The base profile also covers boards whose OLED did not respond.
-	if (board == "lite") return "NanoKVM (Lite profile)";
+	if (board == "lite") return "NanoKVM Lite";
 	return {};
 }
 

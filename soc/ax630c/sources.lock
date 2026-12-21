@@ -15,3 +15,12 @@ optee-os  https://github.com/OP-TEE/optee_os/archive/refs/tags/4.11.0.tar.gz  e3
 
 # GPL-2.0-only kernel driver and Apache-2.0 C runtime.
 axera-npu  https://github.com/cocoa-xu/axera_npu/archive/refs/tags/v0.2.0.tar.gz  c9a84ee758240b7ad7b778536f0dcbf2faec93c38b8c037de07ad9979efa2681
+
+# AXERA-TECH/PPOCR_v6, AX630C dual-core models and their matching alphabet.
+ppocr-ax630c  https://huggingface.co/AXERA-TECH/PPOCR_v6/resolve/932f227f22b4f838d2cff2b54161aafe30d77a80  axmodel/ax630c/det_npu2.axmodel=3f1a82233942f1e9a3eaedd963a29c6276502d71b50c28a51c43c4af687f2891 axmodel/ax630c/rec_npu2.axmodel=907019d05a32a7312ebc24af5f1f8a1b2011ffec1e3d515780f29d8d5f1bc865 onnx/rec_inference.yml=ab078671bb49f06228eadccd34f1bb501e157f7a047095ffb943ba81512c77d1
+
+# Pulsar2 and the ONNX exports of the same recognition families as SG2002.
+pulsar2 https://huggingface.co/AXERA-TECH/Pulsar2/resolve/06c5197bc3ebe837c98a2768fa5f57bf75e9a116/9.0/ax_pulsar2_9.0_lite.tar.gz 5f412c34278975fd8ff39b1e9e0178e5dcdfdaa97dcf37dc91f459ebec42c113
+ppocr-cyr https://huggingface.co/PaddlePaddle/cyrillic_PP-OCRv5_mobile_rec_onnx/resolve/2cef88145434beb8afa9dd82d77d799eb1ad7b29 5371ee1ddaa7983cc62d0818d99e982b6804638c85e4f960d59a574094e172e5 5c76cc91fa98410178a09f498db10050d0ec1634a660053d3005ab7be581f501
+ppocr-sure https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_rec_onnx/resolve/50c7eacafc52fa7bcf4194e8cd08e46f8558504b 9c09abf0957f7968c7586464b7397b84ad2387a0497a351af40e9acc71b673ba 991b700facf5b50a7de193468207d5f4255b538dde0d312ae3b7c7a9b6873129
+ppocr-small https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx/resolve/b8f84f0b80c529de40b4fbb3544b84fa7233a513 5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634 ab078671bb49f06228eadccd34f1bb501e157f7a047095ffb943ba81512c77d1

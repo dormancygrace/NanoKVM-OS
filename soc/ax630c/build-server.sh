@@ -10,7 +10,7 @@
 # packages. libkvm is rootfs/kvm_pro.c, with Hantro encoders. The USB
 # audio helper is the SG2002's, with the pinned libopus on the CPU; the USB
 # printer's IPP helpers and the webcam's nkos-uvc are the SG2002's too.
-# Needs clang, lld and the llvm tools of LLVM 23, cmake, ninja, Perl, patch, apk.static
+# Needs clang, lld and the llvm tools of LLVM 23, cmake, ninja, Perl, patch, PyYAML, apk.static
 # and the platform/build.sh prerequisites.
 set -euo pipefail
 
@@ -75,6 +75,7 @@ chmod 0755 "$sdk/cc" "$sdk/cxx"
 cat > "$sdk/toolchain.cmake" <<CMAKE
 set(CMAKE_SYSTEM_NAME Linux)
 set(CMAKE_SYSTEM_PROCESSOR aarch64)
+set(NKOS_AX630C ON)
 set(CMAKE_C_COMPILER $sdk/cc)
 set(CMAKE_CXX_COMPILER $sdk/cxx)
 set(CMAKE_ASM_COMPILER $sdk/cc)
@@ -119,6 +120,8 @@ fi
 "$sdk/cc" -O2 -Wall -Wextra -Werror -I"$out/npu/c_src" "$out/npu/tools/axrun.c" \
     -L"$out/native" -laxnpu -o "$out/native/axrun"
 llvm-strip "$out/native/libaxnpu.so" "$out/native/axrun"
+"$here/build-ocr.sh" "$out"
+"$here/models/build.sh" "$out"
 
 # The USB audio helper (/kvmapp/system/bin/usb-audio-capture): the SG2002
 # encodes Opus on its small core, the AX630C has none, so the helper is built

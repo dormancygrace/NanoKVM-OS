@@ -97,6 +97,8 @@ export type ScreenTextSettings = {
   enabled: boolean;
   // The models of at least one language are installed, so it can read.
   installed: boolean;
+  // Fixed models included in the OS image cannot be installed or removed.
+  bundled?: boolean;
   languages: { name: string; installed: boolean }[];
   // A language change waits or runs on the device: the languages may still
   // change.

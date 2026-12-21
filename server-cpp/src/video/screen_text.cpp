@@ -34,11 +34,16 @@ namespace {
 using Clock = std::chrono::steady_clock;
 using namespace std::chrono_literals;
 
-// The TPU programs are in bin; the models, which are add-ons, in models.
-const std::string root = "/usr/lib/nanokvm-tpu";
+// Pro ships its NPU models in the image. SG2002 installs model packages on demand.
+#ifdef NKOS_AX630C
+constexpr bool bundled = true;
+#else
+constexpr bool bundled = false;
+#endif
+const std::string root = bundled ? "/usr/lib/nanokvm-npu" : "/usr/lib/nanokvm-tpu";
 const std::string helper = root + "/bin/nanokvm-ocr";
 const std::string models = root + "/models/";
-const std::string detector = models + "ocr-det.cvimodel";
+const std::string detector = models + (bundled ? "ocr-det.axmodel" : "ocr-det.cvimodel");
 const std::string picture_file = "/run/nanokvm/screen-text.bgr";
 const std::string off_file = "/etc/kvm/screen-text-off";
 // The TPU driver is kept out at boot and loaded on first use; without its device the runtime aborts.
@@ -47,7 +52,9 @@ const std::string tpu_device = "/dev/cvi-tpu0";
 constexpr auto read_limit = 90s;
 // The TPU reads screens up to Full HD: larger inputs take video buffers the models need, and VPSS channel 2 takes
 // at most 1920 on either side.
-constexpr int max_pixels = 1920 * 1080, max_side = 1920;
+constexpr int max_pixels = bundled ? 4096 * 2160 : 1920 * 1080;
+constexpr int max_side = bundled ? 4096 : 1920;
+constexpr auto limit_message = bundled ? "text recognition works up to 4096x2160" : "text recognition works up to 1920x1080";
 // Added around a requested area, so a line the selection cuts at its edge is still detected whole.
 constexpr int margin = 24;
 
@@ -73,6 +80,7 @@ bool regular(const std::string &path)
 // The first language whose models are installed, or the first language when none is.
 std::string default_language()
 {
+	if (bundled) return languages.front();
 	for (const auto &lang : languages)
 		if (exists(models + lang + "/ocr-rec.cvimodel")) return lang;
 	return languages[0];
@@ -87,6 +95,20 @@ std::vector<std::string> helper_args(std::string lang, std::string &error)
 	auto it = std::find(languages.begin(), languages.end(), lang);
 	if (it == languages.end()) {
 		error = "unknown language " + gojson::quote(lang);
+		return {};
+	}
+	if (bundled) {
+		std::vector<std::string> args = {detector};
+		if (lang == "cyrillic")
+			args.insert(args.end(), {models + "cyr.axmodel", models + "cyr.txt", models + "cyr-160.axmodel",
+			                         models + "cyr-640.axmodel"});
+		else if (lang == "latin")
+			args.insert(args.end(), {models + "ocr-rec.axmodel", models + "ocr-dict.txt", models + "latin-160.axmodel",
+			                         models + "latin-640.axmodel", models + "latin.map", models + "sure.axmodel"});
+		else
+			args.insert(args.end(), {models + "ocr-rec.axmodel", models + "ocr-dict.txt", models + "sure.axmodel"});
+		if (std::all_of(args.begin(), args.end(), regular)) return args;
+		error = "missing built-in OCR models";
 		return {};
 	}
 	// The directory name comes from the fixed list, never from the request.
@@ -122,14 +144,16 @@ std::string settings_json()
 		out += std::format("{{\"name\":{},\"installed\":{}}}", gojson::quote(languages[i]),
 		                   language_installed(languages[i]) ? "true" : "false");
 	}
-	out += std::format("],\"changing\":{}}}", changing ? "true" : "false");
+	out += "]";
+	if (bundled) out += ",\"bundled\":true";
+	out += std::format(",\"changing\":{}}}", changing ? "true" : "false");
 	return out;
 }
 
-// The planar picture for an input: the input itself, even sides; 0x0 over Full HD or wider or taller than 1920.
+// The planar picture for an input: the input itself, even sides; 0x0 beyond the platform limit.
 std::pair<int, int> picture_size(int width, int height)
 {
-	if (width * height > max_pixels || width > max_side || height > max_side) return {0, 0};
+	if (width > max_side || height > max_side || width * height > max_pixels || (bundled && height > 2160)) return {0, 0};
 	return {width & ~1, height & ~1};
 }
 
@@ -269,13 +293,13 @@ Reply failure(int code, std::string message)
 	return r;
 }
 
-// The picture size for the current input, or the read's error: no signal, or an input over Full HD.
+// The picture size for the current input, or the read's error: no signal, or an oversized input.
 std::optional<Reply> input_error(int &width, int &height)
 {
 	auto [iw, ih] = capture_input_size();
 	if (iw < 16 || ih < 16) return failure(-3, "no HDMI signal");
 	std::tie(width, height) = picture_size(iw, ih);
-	if (width == 0) return failure(-5, std::format("text recognition works up to 1920x1080; the input is {}x{}", iw, ih));
+	if (width == 0) return failure(-5, std::format("{}; the input is {}x{}", limit_message, iw, ih));
 	return std::nullopt;
 }
 
@@ -355,7 +379,7 @@ struct Read : std::enable_shared_from_this<Read> {
 		case -10:
 			return finish(failure(-3, "no HDMI signal"));
 		case -14:
-			return finish(failure(-5, "text recognition works up to 1920x1080"));
+			return finish(failure(-5, limit_message));
 		default:
 			log::warn("screen text: {}", vision::planar_error(r));
 			return finish(failure(-8, "the picture of the screen could not be taken"));
@@ -485,6 +509,7 @@ void tpu_unlock() { busy = false; }
 
 std::string load_tpu_driver(std::chrono::milliseconds limit, const std::atomic<bool> *cancel)
 {
+	if (bundled) return exists("/dev/npu") ? "" : "NPU driver unavailable";
 	if (exists(tpu_device)) return "";
 	process::Options o;
 	o.timeout = std::min(std::chrono::milliseconds(10s), limit);
@@ -624,6 +649,7 @@ void add_routes(http::Router &router)
 		api::send(res, 0, "success", settings_json());
 	}, admin));
 	router.add("POST", "/api/vm/screen/text/language", auth::guarded([](http::Request &req, http::Response &res) {
+		if (bundled) return api::err(res, -1, "the OCR models are part of the system image");
 		LanguageBody body;
 		if (glz::read<lenient>(body, req.body) || !body.installed ||
 		    std::find(languages.begin(), languages.end(), body.language) == languages.end())

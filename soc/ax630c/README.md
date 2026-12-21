@@ -519,7 +519,70 @@ For a single-input model, run `AXRUN_LOOPS=100 axrun model.axmodel input.bin`
 in a writable directory with the input in the model's native tensor layout.
 Each output goes to `axout-<index>.bin`. I measured 1.44 ms per inference
 with MobileNetV2 (224×224 RGB) and 1.48 ms during 1080p HEVC encoding.
-The image includes no model.
+The runtime requires a Pulsar2 graph compiled into a single NPU program.
+
+### Screen text
+
+Enable **Settings → AI → Text recognition** and choose the script in
+the desktop toolbar. Select a region or read the whole screen. The same
+service handles MCP and agent requests. The Pro image carries the models
+locally. Both OCR passes and classification run on the device.
+
+The [PP-OCRv6 small detector](https://huggingface.co/AXERA-TECH/PPOCR_v6/tree/932f227f22b4f838d2cff2b54161aafe30d77a80)
+scans planar BGR images up to 4096×2160 in overlapping tiles with a
+512-pixel stride. The helper skips uniform tiles, merges overlapping boxes
+and estimates the slope of long lines. It straightens angled crops and
+separates adjacent horizontal rows at blank scanlines.
+
+- Latin uses the SG2002 alphabet. Short and long lines can use dedicated
+  160- and 640-pixel PP-OCRv6 small models. For the 320-pixel model the
+  decoder searches only the matching Latin columns. Tiny glyphs get
+  extra horizontal samples or a contrast boost before recognition.
+- Chinese uses the full 320-pixel PP-OCRv6 small recognizer. For both
+  Latin and Chinese, the helper loads PP-OCRv6 medium on demand for
+  empty results or lines with a character below 0.6 confidence.
+- Cyrillic uses PP-OCRv5 mobile with the SG2002 dictionary at three
+  widths. For uncertain lines up to 16 pixels high it can retry once
+  with more context or sharper edges.
+
+Both platforms use the surrounding letters to resolve look-alikes such
+as Latin B and Cyrillic В. The helper drops lines below 0.5 confidence.
+Closely spaced text at 6–7 pixels still produces frequent errors.
+Select a region to reduce processing time.
+
+### Screen Watch
+
+The server uses the same [screen classifier](../sg2002/tpu/models/screen)
+as the SG2002. A 224×128 planar BGR thumbnail goes to the NPU. The
+classifier distinguishes a normal desktop, Windows stop screen, console,
+blank screen and firmware or installer. Screen Watch shares the inference
+lock with interactive OCR. The existing notification rules decide when
+to read text and report a crash.
+
+On a Pro Desk I tested 20 synthetic screens separate from calibration.
+All 20 classifications matched both the labels and the ONNX reference.
+The helper took 4–7 ms including model loading. I did not test delivery
+of a notification from a live HDMI source.
+
+### Building the NPU models
+
+The server build needs Python 3 with PyYAML, jq and bubblewrap with
+unprivileged user namespaces. `models/build.sh` checks the compiler and
+model downloads against `sources.lock`, unpacks the pinned Pulsar2 Lite
+container and compiles offline for AX620E in NPU2 mode. It uses synthetic
+calibration data and the SG2002 screen generator. The runtime uses
+`libaxnpu` directly.
+
+Each recognizer takes a fixed width and a height of 48 pixels. The
+converter expands the first
+normalization parameters to preserve broadcasting across a transpose.
+It adjusts near-zero convolution kernels to keep quantized biases in
+range. Before quantization it checks the winning character at every step
+against the original ONNX models on 64 calibration images. Pulsar2 also
+simulates the generated programs. Test recognition on hardware when
+changing the compiler or the models.
+
+### USB audio
 
 The USB audio helper (`/kvmapp/system/bin/usb-audio-capture`, the
 computer's speaker and microphone through the gadget's UAC1 function) is the

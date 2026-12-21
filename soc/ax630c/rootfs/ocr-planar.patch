@@ -1,0 +1,580 @@
+--- a/ocr.c
++++ b/ocr.c
+@@ -29,21 +29,29 @@
+ struct model {
+ 	struct axnpu_model *npu;
+ 	struct axnpu_tensor *input, *output;
+-	int height, width;	/* of the NHWC input */
++	int height, width;	/* of the NCHW input */
+ };
+ 
+ struct image {
+-	const uint8_t *rgb;
++	const uint8_t *bgr;
+ 	int width, height;
+ };
+ 
+ struct box {
+ 	int x0, y0, x1, y1;
+-	float score;
++	float score, slope;
+ };
+ 
+ struct ocr {
+-	struct model det, rec;
++	struct model det, rec, sure, narrow, wide;
++	const uint16_t *latin;
++	int classes;
++	const void *sure_data;
++	size_t sure_size;
++	int reread;
++	enum { NORMAL, CONTRAST, PADDED } crop;
++	float weakest;
++	float scratch[640 * 48];
+ 	char *keys_text;
+ 	char **keys;	/* 1-based as the recognizer counts: blank, the dictionary, space */
+ 	int nkeys;
+@@ -65,12 +73,12 @@
+ 		return -1;
+ 	model->input = axnpu_input(model->npu, 0);
+ 	model->output = axnpu_output(model->npu, 0);
+-	if (axnpu_num_inputs(model->npu) != 1 || model->input->dtype != AXNPU_UINT8 ||
+-	    model->input->ndims != 4 || model->input->dims[3] != 3 ||
++	if (axnpu_num_inputs(model->npu) != 1 || model->input->dtype != AXNPU_FLOAT ||
++	    model->input->ndims != 4 || model->input->dims[0] != 1 || model->input->dims[1] != 3 ||
+ 	    model->output->dtype != AXNPU_FLOAT || model->output->ndims != output_dims)
+ 		return fail(err, err_size, "not a PP-OCR model: inputs or outputs differ");
+-	model->height = (int)model->input->dims[1];
+-	model->width = (int)model->input->dims[2];
++	model->height = (int)model->input->dims[2];
++	model->width = (int)model->input->dims[3];
+ 	return 0;
+ }
+ 
+@@ -83,53 +91,55 @@
+  * Bilinear resize of the image's rectangle [x0, x0 + w) x [y0, y0 + h) into
+  * dst (dst_w x dst_h, a row stride of `stride` pixels).
+  */
+-static void resize(const struct image *image, float x0, float y0, float w, float h, uint8_t *dst,
+-		   int dst_w, int dst_h, int stride)
++static void resize(const struct image *image, float x0, float y0, float w, float h, float *dst,
++		   int dst_w, int dst_h, int stride, int rows, float slope)
+ {
+ 	float sx = w / dst_w, sy = h / dst_h;
+ 	int x, y, c;
+ 
+ 	for (y = 0; y < dst_h; y++) {
+ 		float fy = y0 + (y + 0.5f) * sy - 0.5f;
+-		int iy = (int)floorf(fy);
+-		float wy = fy - iy;
+-		int ya = iy < 0 ? 0 : iy >= image->height ? image->height - 1 : iy;
+-		int yb = iy + 1 < 0 ? 0 : iy + 1 >= image->height ? image->height - 1 : iy + 1;
+-
+ 		for (x = 0; x < dst_w; x++) {
+ 			float fx = x0 + (x + 0.5f) * sx - 0.5f;
++			float row = fy + slope * (fx - x0 - (w - 1) * 0.5f);
++			int iy = (int)floorf(row);
++			float wy = row - iy;
++			int ya = iy < 0 ? 0 : iy >= image->height ? image->height - 1 : iy;
++			int yb = iy + 1 < 0 ? 0 : iy + 1 >= image->height ? image->height - 1 : iy + 1;
+ 			int ix = (int)floorf(fx);
+ 			float wx = fx - ix;
+ 			int xa = ix < 0 ? 0 : ix >= image->width ? image->width - 1 : ix;
+ 			int xb = ix + 1 < 0 ? 0 : ix + 1 >= image->width ? image->width - 1 : ix + 1;
+-			const uint8_t *p00 = image->rgb + ((size_t)ya * image->width + xa) * 3;
+-			const uint8_t *p01 = image->rgb + ((size_t)ya * image->width + xb) * 3;
+-			const uint8_t *p10 = image->rgb + ((size_t)yb * image->width + xa) * 3;
+-			const uint8_t *p11 = image->rgb + ((size_t)yb * image->width + xb) * 3;
+-			uint8_t *d = dst + ((size_t)y * stride + x) * 3;
++			const uint8_t *p00 = image->bgr + ((size_t)ya * image->width + xa);
++			const uint8_t *p01 = image->bgr + ((size_t)ya * image->width + xb);
++			const uint8_t *p10 = image->bgr + ((size_t)yb * image->width + xa);
++			const uint8_t *p11 = image->bgr + ((size_t)yb * image->width + xb);
++			float *d = dst + ((size_t)y * stride + x);
+ 
+ 			for (c = 0; c < 3; c++) {
+-				float top = p00[c] + (p01[c] - p00[c]) * wx;
+-				float bottom = p10[c] + (p11[c] - p10[c]) * wx;
++				int k = c * image->width * image->height;
++				float top = p00[k] + (p01[k] - p00[k]) * wx;
++				float bottom = p10[k] + (p11[k] - p10[k]) * wx;
+ 
+-				d[c] = (uint8_t)(top + (bottom - top) * wy + 0.5f);
++				d[c * stride * rows] = top + (bottom - top) * wy;
+ 			}
+ 		}
+ 	}
+ }
+ 
+ /* Connected regions of the thresholded map, as boxes in the image. */
+-static int detect(struct ocr *ocr, const struct image *image)
++static int detect_tile(struct ocr *ocr, const struct image *image, int left, int top_y,
++		       int width, int height, int n)
+ {
+ 	struct model *det = &ocr->det;
+-	int w = det->width, h = det->height, n = 0, i;
+-	float scale = fminf((float)w / image->width, (float)h / image->height);
+-	int sw = (int)(image->width * scale), sh = (int)(image->height * scale);
++	int w = det->width, h = det->height, i;
++	float scale = fminf((float)w / width, (float)h / height);
++	int sw = (int)(width * scale), sh = (int)(height * scale);
+ 	const float *prob;
+ 
+ 	memset(det->input->data, 0, det->input->size);
+-	resize(image, 0, 0, (float)image->width, (float)image->height, det->input->data,
+-	       sw > 0 ? sw : 1, sh > 0 ? sh : 1, w);
++	resize(image, left, top_y, (float)width, (float)height, det->input->data,
++	       sw > 0 ? sw : 1, sh > 0 ? sh : 1, w, h, 0);
+ 	prob = model_run(det);
+ 	if (!prob)
+ 		return -EIO;
+@@ -138,6 +148,7 @@
+ 	for (i = 0; i < w * h && n < MAX_BOXES; i++) {
+ 		int top = 0, x0 = w, y0 = h, x1 = -1, y1 = -1, count = 0;
+ 		float sum = 0, bw, bh, grow;
++		double sx = 0, sy = 0, sxx = 0, sxy = 0;
+ 		struct box *b = &ocr->boxes[n];
+ 
+ 		if (ocr->label[i] || prob[i] <= DET_THRESHOLD)
+@@ -148,6 +159,10 @@
+ 			int p = ocr->stack[--top], px = p % w, py = p / w, dx, dy;
+ 
+ 			sum += prob[p];
++			sx += px;
++			sy += py;
++			sxx += px * px;
++			sxy += px * py;
+ 			count++;
+ 			x0 = px < x0 ? px : x0;
+ 			x1 = px > x1 ? px : x1;
+@@ -172,30 +187,123 @@
+ 		grow = bw * bh * UNCLIP_RATIO / (2 * (bw + bh));
+ 		b->x0 = (int)fmaxf(0, (x0 - grow) / scale);
+ 		b->y0 = (int)fmaxf(0, (y0 - grow) / scale);
+-		b->x1 = (int)fminf((float)image->width - 1, (x1 + 1 + grow) / scale);
+-		b->y1 = (int)fminf((float)image->height - 1, (y1 + 1 + grow) / scale);
++		b->x1 = (int)fminf((float)width - 1, (x1 + 1 + grow) / scale);
++		b->y1 = (int)fminf((float)height - 1, (y1 + 1 + grow) / scale);
+ 		b->score = sum / count;
+-		if (b->x1 - b->x0 >= 2 && b->y1 - b->y0 >= 2)
+-			n++;
++		// Fit the baseline to the detector component. Ignore subpixel
++		// drift and short components where letter shapes dominate.
++		double variance = count * sxx - sx * sx;
++		float slope = variance > 0 ? (count * sxy - sx * sy) / variance : 0;
++		b->slope = bw > 3 * bh && fabsf(slope) <= 0.25f &&
++			   fabsf(slope) * bw > fmaxf(3 * scale, bh * 0.5f) ? slope : 0;
++		if (b->x1 - b->x0 < 2 || b->y1 - b->y0 < 2)
++			continue;
++		b->x0 += left;
++		b->x1 += left;
++		b->y0 += top_y;
++		b->y1 += top_y;
++		n++;
++	}
++	return n;
++}
++
++// Skip flat margins without touching the NPU. Test all three planes.
++static int flat(const struct image *image, int left, int top, int right, int bottom)
++{
++	for (int c = 0; c < 3; c++) {
++		const uint8_t *first = image->bgr + (c * image->height + top) * image->width + left;
++		if (memcmp(first, first + 1, right - left - 1))
++			return 0;
++		for (int y = 1; y < bottom - top; y++)
++			if (memcmp(first, first + y * image->width, right - left))
++				return 0;
++	}
++	return 1;
++}
++
++// Keep small console glyphs near their original size on the 960-square
++// detector. Reunite fragments in the overlap before reading the original
++// pixels, so a line crossing two tiles goes through recognition only once.
++static int detect(struct ocr *ocr, const struct image *image)
++{
++	const int step = 512, margin = 96;
++	int n = 0;
++
++	for (int y = 0; y < image->height; y += step) {
++		for (int x = 0; x < image->width; x += step) {
++			int left = x ? x - margin : 0, top = y ? y - margin : 0;
++			int right = x + step + margin, bottom = y + step + margin;
++			int old = n;
++			if (right > image->width) right = image->width;
++			if (bottom > image->height) bottom = image->height;
++			if (!flat(image, left, top, right, bottom))
++				n = detect_tile(ocr, image, left, top, right - left, bottom - top, n);
++			if (n < 0)
++				return n;
++			for (int i = old; i < n; i++) {
++				struct box *b = &ocr->boxes[i];
++				for (int j = 0; j < old; j++) {
++					struct box *a = &ocr->boxes[j];
++					int dx = fminf(a->x1, b->x1) - fmaxf(a->x0, b->x0);
++					int dy = fminf(a->y1, b->y1) - fmaxf(a->y0, b->y0);
++					if (dx * 2 < fminf(a->x1 - a->x0, b->x1 - b->x0) && dx < margin / 2)
++						continue;
++					if (dy * 2 < fminf(a->y1 - a->y0, b->y1 - b->y0))
++						continue;
++					a->x0 = fminf(a->x0, b->x0);
++					a->x1 = fmaxf(a->x1, b->x1);
++					a->y0 = fminf(a->y0, b->y0);
++					a->y1 = fmaxf(a->y1, b->y1);
++					*b = ocr->boxes[--n];
++					i--;
++					break;
++				}
++			}
++			if (right == image->width) break;
++		}
++		if (y + step + margin >= image->height) break;
+ 	}
+ 	return n;
+ }
+ 
+-static int by_position(const void *a, const void *b)
++static int centre_y(const struct box *b)
++{
++	return (b->y0 + b->y1 + 1) / 2;
++}
++
++static int by_y(const void *a, const void *b)
++{
++	return centre_y(a) - centre_y(b);
++}
++
++static int by_x(const void *a, const void *b)
+ {
+ 	const struct box *p = a, *q = b;
+-	int line = (p->y0 + p->y1) / 2 - (q->y0 + q->y1) / 2;
++	return p->x0 != q->x0 ? p->x0 - q->x0 : by_y(a, b);
++}
+ 
+-	if (abs(line) > (p->y1 - p->y0) / 2)
+-		return line;
+-	return p->x0 - q->x0;
++/* As on SG2002, group rows after sorting vertically. Using a box's
++ * height to choose the comparison axis inside qsort breaks ordering. */
++static void reading_order(struct box *boxes, int n)
++{
++	qsort(boxes, n, sizeof(*boxes), by_y);
++	for (int row = 0, end; row < n; row = end) {
++		for (end = row + 1; end < n; end++) {
++			const struct box *a = &boxes[end - 1], *b = &boxes[end];
++			int ah = a->y1 - a->y0 + 1, bh = b->y1 - b->y0 + 1;
++			if (centre_y(b) - centre_y(a) > (ah < bh ? ah : bh) / 2)
++				break;
++		}
++		qsort(boxes + row, end - row, sizeof(*boxes), by_x);
++	}
+ }
+ 
+ static int pixel_is_ink(const struct image *image, int x, int y, const int bg[3])
+ {
+-	const uint8_t *p = image->rgb + ((size_t)y * image->width + x) * 3;
++	const uint8_t *p = image->bgr + ((size_t)y * image->width + x);
+ 
+-	return abs(p[0] - bg[0]) + abs(p[1] - bg[1]) + abs(p[2] - bg[2]) > INK_THRESHOLD;
++	int plane = image->width * image->height;
++	return abs(p[0] - bg[0]) + abs(p[plane] - bg[1]) + abs(p[2 * plane] - bg[2]) > INK_THRESHOLD;
+ }
+ 
+ /* The box's background: the mean of its corners, which unclip leaves empty. */
+@@ -208,7 +316,7 @@
+ 		bg[c] = 0;
+ 		for (i = 0; i < 2; i++)
+ 			for (j = 0; j < 2; j++)
+-				bg[c] += image->rgb[((size_t)ys[j] * image->width + xs[i]) * 3 + c];
++				bg[c] += image->bgr[((size_t)c * image->height + ys[j]) * image->width + xs[i]];
+ 		bg[c] /= 4;
+ 	}
+ }
+@@ -238,6 +346,21 @@
+ {
+ 	int y0 = piece->y0, y1 = piece->y1, margin;
+ 
++	// A box can include ink from the neighbouring console line. Stop at
++	// two empty rows on either side of the centre before trimming margins.
++	int mid = (y0 + y1) / 2;
++	for (int dir = -1; dir <= 1; dir += 2) {
++		for (int y = mid + 2 * dir; y > y0 && y < y1; y += dir) {
++			if (row_has_ink(image, piece, bg, y) || row_has_ink(image, piece, bg, y + dir))
++				continue;
++			if (dir < 0)
++				piece->y0 = y0 = y - 1;
++			else
++				piece->y1 = y1 = y + 1;
++			break;
++		}
++	}
++
+ 	while (y0 < y1 && !row_has_ink(image, piece, bg, y0))
+ 		y0++;
+ 	while (y1 > y0 && !row_has_ink(image, piece, bg, y1))
+@@ -280,33 +403,69 @@
+  * Removes leading, trailing and repeated spaces, and those next to multibyte
+  * characters: CJK text and its full-width punctuation go without them.
+  */
+-static void tidy_spaces(char *text)
++static void tidy_spaces(char *text, int cjk)
+ {
+ 	char *in = text, *out = text;
+ 
+ 	for (; *in; in++) {
+-		if (*in == ' ' && (out == text || out[-1] == ' ' || (unsigned char)out[-1] >= 0x80 ||
+-				   (unsigned char)in[1] >= 0x80 || !in[1]))
++		if (*in == ' ' && (out == text || out[-1] == ' ' || (cjk && ((unsigned char)out[-1] >= 0x80 ||
++				   (unsigned char)in[1] >= 0x80)) || !in[1]))
+ 			continue;
+ 		*out++ = *in;
+ 	}
+ 	*out = '\0';
+ }
+ 
++// Recover local contrast after enlarging very small glyphs. Sample
++// neighbours one original pixel apart, without touching the grey padding.
++static void sharpen(float *tmp, struct model *rec, int width, int bw, int bh)
++{
++	int dx = (int)roundf((float)width / bw);
++	int dy = (int)roundf((float)rec->height / bh);
++	if (rec->width > 640 || rec->height != 48 || dx < 1)
++		return;
++	for (int c = 0; c < 3; c++) {
++		float *plane = (float *)rec->input->data + c * rec->width * rec->height;
++		memcpy(tmp, plane, rec->width * rec->height * sizeof(float));
++		for (int y = dy; y < rec->height - dy; y++)
++			for (int x = dx; x < width - dx; x++) {
++				int i = y * rec->width + x, row = dy * rec->width;
++				float mean = (tmp[i - dx] + tmp[i + dx] + tmp[i - row] + tmp[i + row]) * 0.25f;
++				plane[i] = fminf(255, fmaxf(0, tmp[i] + 0.3f * (tmp[i] - mean)));
++			}
++	}
++}
++
+ /* Reads one piece of a line onto the end of text; adds its confidence and characters. */
+ static int recognize_piece(struct ocr *ocr, const struct image *image, const struct box *box,
+ 			   char *text, float *confidence, int *chars)
+ {
+ 	struct model *rec = &ocr->rec;
+ 	int bw = box->x1 - box->x0 + 1, bh = box->y1 - box->y0 + 1;
+-	int dst_w = (int)fminf((float)rec->width, ceilf((float)rec->height * bw / bh));
++	// For small Latin glyphs reserve extra horizontal samples in the
++	// original recognizer. Never split a line just to stretch it.
++	float width = (float)rec->height * bw / bh;
++	if ((ocr->latin && bh > 8 && bh <= 14) || ocr->crop == PADDED)
++		width *= 1.25f;
++	if (rec->npu != ocr->sure.npu && ocr->wide.npu) {
++		if (width <= 160 && (!ocr->latin || bh > 14))
++			rec = &ocr->narrow;
++		else if (bw * 48 > bh * 352)
++			rec = &ocr->wide;
++	}
++	int dst_w = (int)fminf((float)rec->width, ceilf(width));
+ 	int steps = (int)rec->output->dims[1], classes = (int)rec->output->dims[2], t, c, last = 0;
+ 	size_t used = strlen(text);
+ 	const float *prob;
+ 
+-	memset(rec->input->data, 127, rec->input->size);
++	// All three graphs take raw BGR. Neutral grey becomes zero after normalization.
++	float *input = rec->input->data;
++	for (int i = 0; i < 3 * rec->height * rec->width; i++)
++		input[i] = 127.5f;
+ 	resize(image, (float)box->x0, (float)box->y0, (float)bw, (float)bh, rec->input->data,
+-	       dst_w > 0 ? dst_w : 1, rec->height, rec->width);
++	       dst_w > 0 ? dst_w : 1, rec->height, rec->width, rec->height, box->slope);
++	if ((ocr->latin && bh <= 8) || ocr->crop == CONTRAST)
++		sharpen(ocr->scratch, rec, dst_w, bw, bh);
+ 	prob = model_run(rec);
+ 	if (!prob)
+ 		return -EIO;
+@@ -315,16 +474,26 @@
+ 		const float *p = prob + (size_t)t * classes;
+ 		int best = 0;
+ 
+-		for (c = 1; c < classes; c++)
+-			if (p[c] > p[best])
+-				best = c;
++		// Narrow and wide Latin heads already have the reduced alphabet.
++		// For the full head, search just the corresponding output columns.
++		if (ocr->latin && classes == ocr->nkeys) {
++			for (c = 1; c < ocr->classes; c++)
++				if (p[ocr->latin[c]] > p[best])
++					best = ocr->latin[c];
++		} else {
++			for (c = 1; c < classes; c++)
++				if (p[c] > p[best])
++					best = c;
++		}
+ 		if (best && best != last) {
+-			size_t len = strlen(ocr->keys[best]);
++			int key = ocr->latin && classes != ocr->nkeys ? ocr->latin[best] : best;
++			size_t len = strlen(ocr->keys[key]);
+ 
+ 			if (used + len + 1 < OCR_TEXT_SIZE) {
+-				memcpy(text + used, ocr->keys[best], len + 1);
++				memcpy(text + used, ocr->keys[key], len + 1);
+ 				used += len;
+ 			}
++			ocr->weakest = fminf(ocr->weakest, p[best]);
+ 			*confidence += p[best];
+ 			(*chars)++;
+ 		}
+@@ -337,7 +506,8 @@
+ 		     struct ocr_line *line)
+ {
+ 	int bw = box->x1 - box->x0 + 1, bh = box->y1 - box->y0 + 1;
+-	float widest = (float)bh * ocr->rec.width / ocr->rec.height, confidence = 0;
++	int width = ocr->wide.npu && ocr->rec.npu != ocr->sure.npu ? ocr->wide.width : ocr->rec.width;
++	float widest = (float)bh * width / ocr->rec.height, confidence = 0;
+ 	int pieces = (int)ceilf(bw / widest), k, chars = 0, start = box->x0, bg[3], ret;
+ 
+ 	line->x0 = box->x0;
+@@ -357,7 +527,20 @@
+ 			end = find_cut(image, box, bg, box->x0 + k * bw / pieces, bw / pieces / 4, &space);
+ 		piece.x0 = start;
+ 		piece.x1 = end < start ? start : end;
+-		trim_rows(image, &piece, bg);
++		if (box->slope == 0) {
++			trim_rows(image, &piece, bg);
++			if (ocr->crop == PADDED) {
++				if (piece.y0 > 0) piece.y0--;
++				if (piece.y1 + 1 < image->height) piece.y1++;
++			}
++		} else {
++			float offset = box->slope * (piece.x0 + piece.x1 - box->x0 - box->x1) * 0.5f;
++			int inset = (int)(fabsf(box->slope) * (bw - 1) * 0.5f);
++			if (2 * inset + 3 < bh) {
++				piece.y0 += (int)roundf(offset) + inset;
++				piece.y1 += (int)roundf(offset) - inset;
++			}
++		}
+ 		ret = recognize_piece(ocr, image, &piece, line->text, &confidence, &chars);
+ 		if (ret)
+ 			return ret;
+@@ -365,7 +548,7 @@
+ 			strcat(line->text, " ");
+ 		start = piece.x1 + 1;
+ 	}
+-	tidy_spaces(line->text);
++	tidy_spaces(line->text, !ocr->latin && ocr->nkeys == 18710);
+ 	line->confidence = chars ? confidence / chars : 0;
+ 	return 0;
+ }
+@@ -447,6 +630,9 @@
+ 		return;
+ 	axnpu_free(ocr->det.npu);
+ 	axnpu_free(ocr->rec.npu);
++	axnpu_free(ocr->sure.npu);
++	axnpu_free(ocr->narrow.npu);
++	axnpu_free(ocr->wide.npu);
+ 	free(ocr->keys);
+ 	free(ocr->keys_text);
+ 	free(ocr->stack);
+@@ -454,10 +640,58 @@
+ 	free(ocr);
+ }
+ 
+-int ocr_read(struct ocr *ocr, const uint8_t *rgb, int width, int height, struct ocr_line *lines,
++int ocr_widths(struct ocr *ocr, const void *narrow, size_t ns, const void *wide, size_t ws,
++	       const uint16_t *map, size_t bytes)
++{
++	char error[256];
++	ocr->classes = ocr->nkeys;
++	if (map) {
++		if (bytes != 522 * sizeof(*map) || map[0] || map[521] != ocr->nkeys - 1)
++			return -EINVAL;
++		for (int i = 1; i < 522; i++)
++			if (map[i] <= map[i - 1])
++				return -EINVAL;
++		ocr->latin = map;
++		ocr->classes = 522;
++	}
++	if (model_load(&ocr->narrow, narrow, ns, 3, error, sizeof(error)) ||
++	    model_load(&ocr->wide, wide, ws, 3, error, sizeof(error)))
++		return -EINVAL;
++	return ocr->narrow.width == 160 && ocr->wide.width == 640 &&
++	       ocr->narrow.height == 48 && ocr->wide.height == 48 &&
++	       ocr->narrow.output->dims[2] == ocr->classes &&
++	       ocr->wide.output->dims[2] == ocr->classes ? 0 : -EINVAL;
++}
++
++float ocr_slope(const struct ocr *ocr, int i)
++{
++	return ocr->boxes[i].slope;
++}
++
++void ocr_retry(struct ocr *ocr, const void *data, size_t size)
++{
++	ocr->sure_data = data;
++	ocr->sure_size = size;
++}
++
++int ocr_reread(const struct ocr *ocr)
++{
++	return ocr->reread;
++}
++
++static int characters(const char *text)
++{
++	int n = 0;
++	for (; *text; text++)
++		if ((*text & 0xc0) != 0x80)
++			n++;
++	return n;
++}
++
++int ocr_read(struct ocr *ocr, const uint8_t *bgr, int width, int height, struct ocr_line *lines,
+ 	     int max)
+ {
+-	struct image image = { rgb, width, height };
++	struct image image = { bgr, width, height };
+ 	int n, i, ret;
+ 
+ 	if (width < 1 || height < 1)
+@@ -465,9 +699,43 @@
+ 	n = detect(ocr, &image);
+ 	if (n < 0)
+ 		return n;
+-	qsort(ocr->boxes, n, sizeof(ocr->boxes[0]), by_position);
++	reading_order(ocr->boxes, n);
+ 	for (i = 0; i < n && i < max; i++) {
++		ocr->weakest = 1;
++		ret = recognize(ocr, &image, &ocr->boxes[i], &lines[i]);
++		if (ret)
++			return ret;
++		if (lines[i].text[0] && ocr->weakest >= 0.6f)
++			continue;
++		if (!ocr->sure_data) {
++			// Cyrillic has no medium model. Retry a small uncertain crop
++			// once, adding context when the first read would be dropped.
++			if (ocr->nkeys != 852 || lines[i].confidence >= 0.75f ||
++			    lines[i].y1 - lines[i].y0 >= 16)
++				continue;
++			struct ocr_line alt = {0};
++			ocr->crop = lines[i].confidence < 0.5f ? PADDED : CONTRAST;
++			ret = recognize(ocr, &image, &ocr->boxes[i], &alt);
++			ocr->crop = NORMAL;
++			if (ret)
++				return ret;
++			if (alt.confidence >= 0.5f && (alt.confidence > lines[i].confidence ||
++			    characters(alt.text) > characters(lines[i].text)))
++				lines[i] = alt;
++			ocr->reread++;
++			continue;
++		}
++		if (!ocr->sure.npu) {
++			char error[256];
++			if (model_load(&ocr->sure, ocr->sure_data, ocr->sure_size, 3, error, sizeof(error)) ||
++			    ocr->sure.output->dims[2] != ocr->nkeys)
++				return -EINVAL;
++		}
++		struct model small = ocr->rec;
++		ocr->rec = ocr->sure;
+ 		ret = recognize(ocr, &image, &ocr->boxes[i], &lines[i]);
++		ocr->rec = small;
++		ocr->reread++;
+ 		if (ret)
+ 			return ret;
+ 	}

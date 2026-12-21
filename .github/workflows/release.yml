@@ -245,7 +245,7 @@ jobs:
           NANOKVM_VERSION: ${{ steps.version.outputs.version }}
           NANOKVM_APK_VERSION: ${{ steps.version.outputs.apk_version }}
         run: |
-          sudo apt-get install -y --no-install-recommends binutils-aarch64-linux-gnu python3-cryptography e2fsprogs
+          sudo apt-get install -y --no-install-recommends binutils-aarch64-linux-gnu python3-cryptography python3-yaml e2fsprogs bubblewrap
           soc/ax630c/build-release.sh "$RUNNER_TEMP/pro"
 
       - name: Packages, root file system and image

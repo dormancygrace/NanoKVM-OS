@@ -159,38 +159,42 @@ export const ScreenTextSettingsPage = () => {
       </Panel>
       <SettingsSection
         title={t('settings.ai.screenText.languagesTitle')}
-        description={t('settings.ai.screenText.languagesDescription')}
+        description={
+          settings?.bundled ? undefined : t('settings.ai.screenText.languagesDescription')
+        }
       >
         {settings && !settings.installed && (
           <Alert type="info" showIcon title={t('settings.ai.screenText.notInstalled')} />
         )}
         {error && <Alert type="error" showIcon title={error} />}
         <Panel flush className="divide-line divide-y">
-          {screenTextLanguages.map((language) => (
-            <div key={language} className="flex items-center justify-between gap-3 px-4 py-3">
-              <span className="text-fg min-w-0">{t(`screenText.languages.${language}`)}</span>
-              {installed(language) ? (
-                <Button
-                  type="text"
-                  icon={<Trash2Icon size={16} />}
-                  loading={changing === language}
-                  disabled={!settings || (busy && changing !== language)}
-                  onClick={() => void change(language, false)}
-                >
-                  {t('settings.ai.screenText.remove')}
-                </Button>
-              ) : (
-                <Button
-                  icon={<DownloadIcon size={16} />}
-                  loading={changing === language}
-                  disabled={!settings || (busy && changing !== language)}
-                  onClick={() => void change(language, true)}
-                >
-                  {t('settings.ai.screenText.install')}
-                </Button>
-              )}
-            </div>
-          ))}
+          {screenTextLanguages
+            .filter((lang) => !settings?.bundled || installed(lang))
+            .map((language) => (
+              <div key={language} className="flex items-center justify-between gap-3 px-4 py-3">
+                <span className="text-fg min-w-0">{t(`screenText.languages.${language}`)}</span>
+                {settings?.bundled ? null : installed(language) ? (
+                  <Button
+                    type="text"
+                    icon={<Trash2Icon size={16} />}
+                    loading={changing === language}
+                    disabled={!settings || (busy && changing !== language)}
+                    onClick={() => void change(language, false)}
+                  >
+                    {t('settings.ai.screenText.remove')}
+                  </Button>
+                ) : (
+                  <Button
+                    icon={<DownloadIcon size={16} />}
+                    loading={changing === language}
+                    disabled={!settings || (busy && changing !== language)}
+                    onClick={() => void change(language, true)}
+                  >
+                    {t('settings.ai.screenText.install')}
+                  </Button>
+                )}
+              </div>
+            ))}
         </Panel>
       </SettingsSection>
     </div>

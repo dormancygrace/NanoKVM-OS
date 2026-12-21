@@ -56,6 +56,56 @@
       "report_only": "Test the NPU driver and its user-space runtime together on AX630C."
     },
     {
+      "name": "PP-OCR models (Pro)",
+      "path": "soc/ax630c/sources.lock",
+      "pattern": "^ppocr-ax630c\\s+https://huggingface\\.co/AXERA-TECH/PPOCR_v([0-9]+)/resolve/",
+      "kind": "index",
+      "url": "https://huggingface.co/api/models?author=AXERA-TECH&search=PPOCR&limit=100",
+      "upstream_pattern": "\"AXERA-TECH/PPOCR_v([0-9]+)\"",
+      "lock_entry": "ppocr-ax630c",
+      "report_only": "Qualify the AX630C detector, recognizer and dictionary together on the NPU."
+    },
+    {
+      "name": "PP-OCR medium recognizer (Pro)",
+      "path": "soc/ax630c/sources.lock",
+      "pattern": "^ppocr-sure\\s+\\S*/PP-OCRv([0-9]+)_medium_rec_onnx",
+      "kind": "index",
+      "url": "https://huggingface.co/api/models?author=PaddlePaddle&search=PP-OCRv&limit=500",
+      "upstream_pattern": "PP-OCRv([0-9]+)_medium_rec_onnx",
+      "lock_entry": "ppocr-sure",
+      "report_only": "Check tensor layouts and rerun recognition and classification on the Pro NPU."
+    },
+    {
+      "name": "PP-OCR small recognizer (Pro)",
+      "path": "soc/ax630c/sources.lock",
+      "pattern": "^ppocr-small\\s+\\S*/PP-OCRv([0-9]+)_small_rec_onnx",
+      "kind": "index",
+      "url": "https://huggingface.co/api/models?author=PaddlePaddle&search=PP-OCRv&limit=500",
+      "upstream_pattern": "PP-OCRv([0-9]+)_small_rec_onnx",
+      "lock_entry": "ppocr-small",
+      "report_only": "Check tensor layouts and rerun recognition and classification on the Pro NPU."
+    },
+    {
+      "name": "Cyrillic PP-OCR (Pro)",
+      "path": "soc/ax630c/sources.lock",
+      "pattern": "^ppocr-cyr\\s+\\S*/cyrillic_PP-OCRv([0-9]+)_mobile_rec_onnx",
+      "kind": "index",
+      "url": "https://huggingface.co/api/models?author=PaddlePaddle&search=cyrillic_PP-OCRv&limit=100",
+      "upstream_pattern": "cyrillic_PP-OCRv([0-9]+)_mobile_rec_onnx",
+      "lock_entry": "ppocr-cyr",
+      "report_only": "Check tensor layouts and rerun recognition and classification on the Pro NPU."
+    },
+    {
+      "name": "Pulsar2 model compiler (Pro)",
+      "path": "soc/ax630c/sources.lock",
+      "pattern": "^pulsar2\\s+\\S*/ax_pulsar2_([0-9.]+)_lite\\.tar\\.gz",
+      "kind": "index",
+      "url": "https://huggingface.co/api/models/AXERA-TECH/Pulsar2",
+      "upstream_pattern": "/ax_pulsar2_([0-9.]+)_lite\\.tar\\.gz",
+      "lock_entry": "pulsar2",
+      "report_only": "Check tensor layouts and rerun recognition and classification on the Pro NPU."
+    },
+    {
       "name": "TF-A (Pro)",
       "path": "soc/ax630c/sources.lock",
       "pattern": "^tf-a\\s+\\S*/v([0-9.]+)\\.tar\\.gz",

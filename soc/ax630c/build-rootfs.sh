@@ -68,17 +68,16 @@ tar --numeric-owner -xzf "$NKOS_TARBALL" -C "$r"
 mount --rbind /dev "$r/dev"
 mount -t proc proc "$r/proc"
 cp -L /etc/resolv.conf "$r/etc/resolv.conf"
-printf '%s\n' https://dl-cdn.alpinelinux.org/alpine/v3.25/main \
-    https://dl-cdn.alpinelinux.org/alpine/v3.25/community > "$r/etc/apk/repositories"
+source "$here/alpine.sh"
+printf '%s\n' "$alpine_repo/main" \
+    "$alpine_repo/community" > "$r/etc/apk/repositories"
 # libssl3 to libcurl: the libraries NanoKVM-Server links against. iproute2
 # and ethtool for S30eth (busybox ip has no monitor); wpa_supplicant,
 # hostapd, iw and nftables for S30wifi; avahi (with D-Bus) for mDNS; dnsmasq
 # for the USB network's DHCP and DNS; openresolv, which keeps the DNS servers
 # of each source (DHCP, DHCPv6, manual) apart as on the SG2002; tzdata for
 # the time zone setting.
-chroot "$r" /sbin/apk --no-cache add alpine-base chrony tzdata openssh-server \
-    libssl3 libcrypto3 libcurl iproute2 ethtool wpa_supplicant hostapd iw nftables \
-    avahi avahi-openrc dbus dbus-openrc dnsmasq openresolv e2fsprogs-extra
+chroot "$r" /sbin/apk --no-cache add "${image_packages[@]}"
 # Let apk replace the distribution library and track the new owner.
 # Only locally built packages are installed offline without signatures.
 zver=$(awk '$2 == "ZLIBNG_VERSION" {gsub(/"/, "", $3); print $3}' "$server/zlib/zlib.h")
@@ -247,8 +246,8 @@ chmod 0644 "$sc/nanokvm-serial-console.img"
 version=${NANOKVM_VERSION:-$(sed -n 's/^NANOKVM_VERSION=//p' "$repo/firmware/alpine/release.env")}
 commit=$(git -C "$repo" rev-parse HEAD 2>/dev/null || echo unknown)
 [ -z "$(git -C "$repo" status --porcelain 2>/dev/null)" ] || commit=$commit-dirty
-printf 'NAME="NanoKVM OS"\nVERSION="%s"\nALPINE_VERSION="3.25"\nBUILD_PROFILE="stock"\nSOURCE_COMMIT="%s"\n' \
-    "$version" "$commit" > "$r/etc/nanokvm-release"
+printf 'NAME="NanoKVM OS"\nVERSION="%s"\nALPINE_VERSION="%s"\nBUILD_PROFILE="stock"\nSOURCE_COMMIT="%s"\n' \
+    "$version" "$alpine_branch" "$commit" > "$r/etc/nanokvm-release"
 printf 'stock\n' > "$r/etc/nanokvm-build-profile"
 printf '%s\n' "${version#v}" > "$r/kvmapp/version"
 # IPv6: S02ipv6 applies the saved setting when S30eth and S30wifi bring an

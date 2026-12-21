@@ -114,7 +114,7 @@ def current_pin(root, source):
     return matches[0]
 
 
-def alpine_index(raw, arch):
+def alpine_index(raw, arch, packages=None):
     # Metadata only: no extraction and no execution of package code.
     with tarfile.open(fileobj=io.BytesIO(raw), mode='r:gz') as archive:
         members = [m for m in archive.getmembers() if m.name == 'APKINDEX']
@@ -125,10 +125,55 @@ def alpine_index(raw, arch):
     for record in text.strip().split('\n\n'):
         fields = dict(line.split(':', 1) for line in record.splitlines() if ':' in line)
         name = fields.get('P')
+        # Multiple SDKs can ship different versions of the same completion
+        # package. Only require an unambiguous version for monitored names.
+        if name and packages is not None and name not in packages:
+            continue
         if not name or name in found or fields.get('A') not in (arch, 'noarch'):
             raise ValueError('Duplicate package or unexpected architecture: ' + str(name))
         found[name] = fields['V']
     return found
+
+
+def alpine_packages(branch, arch, packages, path, prefix):
+    available = {}
+    for channel in ('v' + branch + '/main', 'v' + branch + '/community'):
+        url = 'https://dl-cdn.alpinelinux.org/alpine/' + channel + '/' + arch + '/APKINDEX.tar.gz'
+        for name, v in alpine_index(request_bytes(url), arch, packages).items():
+            available.setdefault(name, (v, url))
+    return [dict(name=prefix + name, path=path, current=f'Alpine {branch} {arch}',
+                 latest=available.get(name, ('?', ''))[0], link=available.get(name, ('?', ''))[1],
+                 status='repository-managed' if name in available else 'error',
+                 detail='Available package; installed versions are not inspected' if name in available else 'Required package absent from configured channels')
+            for name in sorted(packages)]
+
+
+PRO_ALPINE = 'soc/ax630c/alpine.sh'
+
+
+def pro_alpine_inputs(root):
+    branch = current_pin(root, dict(path='platform/sources.lock', pattern=(
+        r'^alpine-aarch64\s+\S*/alpine/v([0-9]+\.[0-9]+)/releases/aarch64/'
+        r'alpine-minirootfs-\1\.[0-9]+-aarch64\.tar\.gz\s')))
+    text = (root / PRO_ALPINE).read_text()
+    groups = re.findall(r'^(\w+)_packages=\(([^()]*)\)$', text, re.M)
+    if sorted(k for k, _ in groups) != ['boot', 'image', 'server']:
+        raise ValueError('Expected one Pro boot, server and image package list')
+    packages = {'busybox', 'apk-tools'}
+    for group, names in groups:
+        if not names.split() or not all(re.fullmatch(r'[a-zA-Z0-9+_.-]+', n) for n in names.split()):
+            raise ValueError('Invalid Pro package list: ' + group)
+        packages.update(names.split())
+    return branch, packages
+
+
+def check_pro_alpine_inventory(root=ROOT):
+    try:
+        branch, packages = pro_alpine_inputs(root)
+        return alpine_packages(branch, 'aarch64', packages, PRO_ALPINE, 'Alpine Pro: ')
+    except Exception as error:
+        return [dict(name='Alpine Pro package inventory', path=PRO_ALPINE, current='?', latest='?',
+                     link='', status='error', detail=str(error))]
 
 
 def check_alpine_inventory(root=ROOT):
@@ -159,16 +204,7 @@ def check_alpine_inventory(root=ROOT):
         optional.discard('zerotier')
         optional = {'wireguard-tools' if name == 'wireguard' else name for name in optional}
         packages |= optional | {'busybox', 'apk-tools'}
-        available = {}
-        for channel in ('v' + branch + '/main', 'v' + branch + '/community'):
-            url = 'https://dl-cdn.alpinelinux.org/alpine/' + channel + '/riscv64/APKINDEX.tar.gz'
-            for name, v in alpine_index(request_bytes(url), 'riscv64').items():
-                available.setdefault(name, (v, url))
-        return [dict(name='Alpine: ' + name, path=path, current='stock signed APK channel',
-                     latest=available.get(name, ('?', ''))[0], link=available.get(name, ('?', ''))[1],
-                     status='repository-managed' if name in available else 'error',
-                     detail='Available package; installed versions are not inspected' if name in available else 'Required package absent from configured channels')
-                for name in sorted(packages)]
+        return alpine_packages(branch, 'riscv64', packages, path, 'Alpine: ')
     except Exception as error:
         return [dict(name='Alpine package inventory', path=path, current='?', latest='?', link='', status='error', detail=str(error))]
 
@@ -354,6 +390,9 @@ def main():
     if len({source['name'] for source in sources}) != len(sources):
         raise ValueError('Duplicate source name')
     if args.inventory:
+        branch, packages = pro_alpine_inputs(ROOT)
+        for package in sorted(packages):
+            print("Alpine Pro:", package, branch, PRO_ALPINE)
         for source in sources:
             print(source['name'], current_pin(ROOT, source), source['path'])
             for name in source.get('submodules', {}):
@@ -364,6 +403,7 @@ def main():
         results = list(workers.map(check, sources))
     if args.cadence != 'quarterly':
         results += check_alpine_inventory()
+        results += check_pro_alpine_inventory()
     body = render(results)
     if args.output:
         args.output.write_text(body)

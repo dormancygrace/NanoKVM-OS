@@ -1,13 +1,14 @@
 #!/bin/bash
 # Build the Pro installer in the unprivileged release build job.
-# Usage: NANOKVM_VERSION=v5.4.0 LLVM_ROOT=... build-release.sh OUT
+# Usage: NANOKVM_VERSION=v5.4.0 C906_ROOT=... LLVM_ROOT=... build-release.sh OUT
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 out=$(realpath -m "${1:?provide a Pro build directory}")
 [[ $out != / && $out/ != "$repo/"* && $repo/ != "$out/"* ]] || exit 2
 [[ ${NANOKVM_VERSION:?missing release tag} =~ ^v5\.[0-9]+\.[0-9]+(-beta(\.[1-9][0-9]*)?)?$ ]] || exit 2
-export PATH="$out/bin:${LLVM_ROOT:?missing LLVM SDK}/bin:$PATH"
+# nanokvm-llvm compiles and links; the SDK has the tools it does not rebuild.
+export PATH="$out/bin:${C906_ROOT:?missing nanokvm-llvm}/bin:${LLVM_ROOT:?missing LLVM SDK}/bin:$PATH"
 mkdir -p "$out"/{bin,host,keys,downloads}
 
 # Use the pinned Alpine x86_64 tools with their own loader. No host apk

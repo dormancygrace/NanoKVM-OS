@@ -293,6 +293,15 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
     { to: '/settings', view: 'settings', icon: SettingsIcon, title: t('settings.title') }
   ];
 
+  // Older links opened these groups as lists. Their rows now have their own pages.
+  if (
+    view === 'settings' &&
+    !page &&
+    asked &&
+    ['video', 'usb', 'kvmswitch', 'vpn', 'services'].includes(asked)
+  )
+    return <Navigate to={settingsPath(resolveSettingsTab(asked))} replace />;
+
   // The assistant, the drives and the terminal are an administrator's.
   if ((view === 'agent' || view === 'media' || view === 'terminal') && !admin) {
     return <Navigate to="/overview" replace />;

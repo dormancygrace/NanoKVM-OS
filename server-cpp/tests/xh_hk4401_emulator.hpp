@@ -182,7 +182,7 @@ private:
 						int n2 = parse(used);
 						if (n2 < 0) break;
 						input_.erase(0, used);
-						if (n2 >= 1 && n2 <= 4) {
+						if (n2 >= 1 && n2 <= 8) {
 							commands++;
 							last_command = "select " + std::to_string(n2);
 							if (!ignore_commands) apply_.push_back({now + std::chrono::milliseconds(apply_delay_ms), n2});

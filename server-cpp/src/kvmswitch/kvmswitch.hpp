@@ -40,7 +40,9 @@ inline std::string config_file = "/etc/kvm/kvm-switch.json";
 struct Config {
 	bool enabled = false;
 	xh_hk4401::Settings device;
-	std::array<std::string, xh_hk4401::channels> names;  // "" for "Channel n"
+	std::array<std::string, xh_hk4401::max_channels> names;  // "" for "Channel n"
+	// A channel with no computer on it is turned off: it is not offered and cannot be switched to.
+	std::array<bool, xh_hk4401::max_channels> channel_enabled{true, true, true, true, true, true, true, true};
 	int settle_min_ms = 500;       // no computer has its USB back sooner
 	int settle_timeout_ms = 6000;  // how long the new computer's USB is waited for
 	bool operator==(const Config &) const = default;
@@ -77,7 +79,7 @@ struct Outcome {
 	bool usb_ready = false;   // the new computer's USB came up in time
 	std::string warning;      // what did not go as it should although the switch was made
 };
-// Switches to channel (1..4): "" when the switch was made (see outcome for how sure that is), else why not.
+// Switches to channel (1..the number the switch has, and turned on): "" when the switch was made (see outcome for how sure that is), else why not.
 // force: go on although the keys held on the current computer could not be released. Blocking for seconds: not
 // from the loop thread.
 std::string select(int channel, bool force = false, Outcome *outcome = nullptr);

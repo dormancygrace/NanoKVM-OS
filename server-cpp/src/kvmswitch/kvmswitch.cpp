@@ -38,7 +38,9 @@ struct Saved {
 	std::string device = "/dev/ttyS2";
 	int variant = 3;
 	int baud = xh_hk4401::default_baud;
-	std::array<std::string, xh_hk4401::channels> names;
+	std::array<std::string, xh_hk4401::max_channels> names;
+	int channels = xh_hk4401::default_channels;
+	std::array<bool, xh_hk4401::max_channels> channelEnabled{true, true, true, true, true, true, true, true};
 	int confirmTimeoutMs = 3000;
 	int settleMinMs = 500;
 	int settleTimeoutMs = 6000;
@@ -46,7 +48,7 @@ struct Saved {
 
 std::string to_json(const Config &c)
 {
-	Saved s{c.enabled, c.device.device, c.device.variant, c.device.baud, c.names, c.device.confirm_timeout_ms, c.settle_min_ms, c.settle_timeout_ms};
+	Saved s{c.enabled, c.device.device, c.device.variant, c.device.baud, c.names, c.device.channels, c.channel_enabled, c.device.confirm_timeout_ms, c.settle_min_ms, c.settle_timeout_ms};
 	std::string out;
 	(void)glz::write<glz::opts{.prettify = true}>(s, out);
 	return out + "\n";
@@ -223,6 +225,8 @@ Config load(std::string *error)
 	c.device.baud = s.baud;
 	c.device.confirm_timeout_ms = s.confirmTimeoutMs;
 	c.names = s.names;
+	c.device.channels = s.channels;
+	c.channel_enabled = s.channelEnabled;
 	c.settle_min_ms = s.settleMinMs;
 	c.settle_timeout_ms = s.settleTimeoutMs;
 	if (auto e = validate(c); !e.empty()) {
@@ -316,11 +320,12 @@ std::string select(int channel, bool force, Outcome *outcome)
 	Outcome local;
 	Outcome &out = outcome ? *outcome : local;
 	out = {};
-	if (channel < 1 || channel > xh_hk4401::channels) return "the KVM switch has channels 1 to 4";
+	Config c = current();
+	if (channel < 1 || channel > c.device.channels) return "the KVM switch has channels 1 to " + std::to_string(c.device.channels);
+	if (!c.channel_enabled[static_cast<std::size_t>(channel - 1)]) return "channel " + std::to_string(channel) + " is turned off";
 	std::unique_lock busy(switch_mutex, std::try_to_lock);
 	if (!busy) return "the KVM switch is busy with another change";
 	auto d = current_device();
-	Config c = current();
 	if (!d) return "the KVM switch is not enabled";
 	struct Done {
 		~Done() { set_phase(""); }
@@ -380,16 +385,20 @@ std::string status_json()
 	};
 	xh_hk4401::Status s;
 	if (d) s = d->status();
-	std::string names;
-	for (const auto &n : c.names) names += (names.empty() ? "" : ",") + quote(n);
+	std::string names, enabled;
+	for (int i = 0; i < c.device.channels; i++) {
+		auto at = static_cast<std::size_t>(i);
+		names += (i ? "," : "") + quote(c.names[at]);
+		enabled += std::string(i ? "," : "") + (c.channel_enabled[at] ? "true" : "false");
+	}
 	std::string video = "null";
 	if (hooks.video_signal)
 		if (auto v = hooks.video_signal()) video = *v ? "true" : "false";
 	return std::format(R"({{"enabled":{},"device":{},"variant":{},"baud":{},"confirmTimeoutMs":{},"settleMinMs":{},"settleTimeoutMs":{},)"
-	                   R"("names":[{}],"channels":{},"link":{},"lastError":{},"channel":{},"confirmed":{},"requested":{},"switching":{},)"
+	                   R"("names":[{}],"channelEnabled":[{}],"channels":{},"link":{},"lastError":{},"channel":{},"confirmed":{},"requested":{},"switching":{},)"
 	                   R"("warning":{},"confirms":{},"videoSignal":{}}})",
 	                   c.enabled, quote(c.device.device), c.device.variant, c.device.baud, c.device.confirm_timeout_ms, c.settle_min_ms,
-	                   c.settle_timeout_ms, names, xh_hk4401::channels, quote(xh_hk4401::link_name(s.link)), quote(s.last_error),
+	                   c.settle_timeout_ms, names, enabled, c.device.channels, quote(xh_hk4401::link_name(s.link)), quote(s.last_error),
 	                   s.channel, s.confirmed, s.requested, quote(now), quote(warning),
 	                   xh_hk4401::reports_periodically(static_cast<xh_hk4401::Variant>(c.device.variant)), video);
 }

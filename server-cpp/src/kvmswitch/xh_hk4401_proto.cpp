@@ -2,9 +2,9 @@
 
 namespace nkos::kvmswitch::xh_hk4401 {
 
-std::size_t build_select(Variant variant, int channel, std::array<std::uint8_t, 16> &out)
+std::size_t build_select(Variant variant, int channel, std::array<std::uint8_t, 16> &out, int channels)
 {
-	if (channel < 1 || channel > channels) return 0;
+	if (channel < 1 || channel > channels || channels > max_channels) return 0;
 	std::size_t n = 0;
 	auto put = [&](const char *text) {
 		while (*text) out[n++] = static_cast<std::uint8_t>(*text++);
@@ -60,7 +60,7 @@ int Parser::feed(std::span<const std::uint8_t> bytes, int *count)
 		matched_ = 0;
 		int channel = digit_ - '0';
 		if (channel > channels) {
-			// A report of an eight-port relative of this switch: not a channel of this one.
+			// A report of a relative of this switch with more ports: not a channel of this one.
 			ignored++;
 			continue;
 		}

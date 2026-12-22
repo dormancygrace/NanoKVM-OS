@@ -41,10 +41,10 @@ namespace {
 std::string root;
 
 std::string text(const Bytes &b) { return {b.begin(), b.end()}; }
-std::string select_bytes(xh::Variant v, int channel)
+std::string select_bytes(xh::Variant v, int channel, int channels = xh::default_channels)
 {
 	std::array<std::uint8_t, 16> out{};
-	auto n = xh::build_select(v, channel, out);
+	auto n = xh::build_select(v, channel, out, channels);
 	return {reinterpret_cast<const char *>(out.data()), n};
 }
 std::span<const std::uint8_t> view(const std::string &s) { return {reinterpret_cast<const std::uint8_t *>(s.data()), s.size()}; }
@@ -67,6 +67,17 @@ void protocol()
 	CHECK(select_bytes(V::v1, 4) == "SW4\r\nAG04gA");
 	CHECK(select_bytes(V::v2, 1) == std::string("G01gA\0", 6));
 	CHECK(select_bytes(V::v3, 0).empty() && select_bytes(V::v3, 5).empty() && select_bytes(V::v1, -1).empty());
+	// The number of channels is a setting: the same wire carries two to eight.
+	CHECK(select_bytes(V::v3, 3, 2).empty() && select_bytes(V::v3, 2, 2) == "SW2\r\n");
+	CHECK(select_bytes(V::v3, 8, 8) == "SW8\r\n" && select_bytes(V::v3, 9, 8).empty() && select_bytes(V::v3, 9, 16).empty());
+	{
+		xh::Parser wide;
+		wide.channels = 8;
+		CHECK(wide.feed(view("G07gA")) == 7 && wide.feed(view("G09gA")) == 0);
+		xh::Parser narrow;
+		narrow.channels = 2;
+		CHECK(narrow.feed(view("G03gA")) == 0 && narrow.ignored == 1 && narrow.feed(view("G02gA")) == 2);
+	}
 	CHECK(xh::reports_periodically(V::v1) && !xh::reports_periodically(V::v2) && xh::reports_periodically(V::v3));
 
 	xh::Parser p;
@@ -344,12 +355,32 @@ void switching(const std::string &sw_path, const std::string &chip_path)
 	CHECK(!apply(bad).empty());
 	bad.names[0] = "a\nb";
 	CHECK(!apply(bad).empty());
+	bad = switch_config(sw_path);
+	bad.device.channels = 3;
+	CHECK(apply(bad) == "the KVM switch has 2, 4 or 8 channels" && !current().enabled);
 	// A port that is another function's: named, nothing changes.
 	{
 		std::string err;
 		auto term = system::serial_ports::acquire(sw_path, "the serial terminal", system::serial_ports::Hold::session, err);
 		CHECK(apply(switch_config(sw_path)) == sw_path + " is in use by the serial terminal");
 		CHECK(!fs::exists(config_file) && !current().enabled);
+	}
+	// A channel that is turned off is not switched to, and fewer channels refuse the rest: both are said before
+	// anything is asked of the switch, so they hold while it is off too.
+	{
+		auto off = switch_config(sw_path);
+		off.enabled = false;
+		off.names[1] = "Server B";
+		off.channel_enabled[2] = false;
+		CHECK(apply(off).empty() && !load().channel_enabled[2] && load().channel_enabled[3]);
+		CHECK(select(3) == "channel 3 is turned off" && select(2) == "the KVM switch is not enabled");
+		off.device.channels = 2;
+		CHECK(apply(off).empty() && load().device.channels == 2);
+		CHECK(select(4) == "the KVM switch has channels 1 to 2");
+		CHECK(status_json().find("\"names\":[\"\",\"Server B\"],\"channelEnabled\":[true,true],\"channels\":2,") != std::string::npos);
+		CHECK(unit.with([&] { return unit.commands; }) == 0);
+		fs::remove(config_file);
+		start();
 	}
 	auto c = switch_config(sw_path);
 	c.names[1] = "Server B";
@@ -358,7 +389,7 @@ void switching(const std::string &sw_path, const std::string &chip_path)
 	CHECK(system::serial_ports::owner(sw_path) == xh::owner_name);
 	CHECK(eventually([&] { return status_json().find("\"link\":\"online\"") != std::string::npos; }));
 	CHECK(status_json().find("\"Server B\"") != std::string::npos);
-
+	CHECK(status_json().find("\"channels\":4,") != std::string::npos && status_json().find("\"channelEnabled\":[true,true,true,true]") != std::string::npos);
 	// --- the computer behind the USB gadget: a key is down, the switch is made, nothing is down afterwards ---
 	input::hid::Lane lane;
 	CHECK(keyboard(lane, key(4)).wait() == O::written);

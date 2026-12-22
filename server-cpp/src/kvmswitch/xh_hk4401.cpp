@@ -43,6 +43,7 @@ std::string validate(const Settings &s)
 	if (s.device.empty()) return "no serial port is selected for the XH-HK4401";
 	if (!valid_variant(s.variant)) return "the XH-HK4401 protocol variant is 1, 2 or 3";
 	if (speed_of(s.baud) == B0) return "the XH-HK4401 baud rate must be one of 9600, 19200, 38400, 57600, 115200";
+	if (!valid_channels(s.channels)) return "the KVM switch has 2, 4 or 8 channels";
 	if (s.confirm_timeout_ms < 200 || s.confirm_timeout_ms > 15000) return "the XH-HK4401 confirmation timeout must be 200 to 15000 ms";
 	return "";
 }
@@ -218,9 +219,9 @@ Result Device::select(int channel, std::string &error)
 	std::lock_guard one(select_mutex_);
 	std::array<std::uint8_t, 16> command;
 	Variant variant = static_cast<Variant>(settings_.variant);
-	std::size_t size = build_select(variant, channel, command);
+	std::size_t size = build_select(variant, channel, command, settings_.channels);
 	if (!size) {
-		error = "the XH-HK4401 has channels 1 to 4";
+		error = "the KVM switch has channels 1 to " + std::to_string(settings_.channels);
 		return Result::not_sent;
 	}
 	std::unique_lock lock(mutex_);
@@ -283,6 +284,7 @@ void Device::run()
 	auto retry = 0ms;
 	bool logged = false;
 	Parser parser;
+	parser.channels = settings_.channels;
 	while (!stopping_) {
 		bool open;
 		{

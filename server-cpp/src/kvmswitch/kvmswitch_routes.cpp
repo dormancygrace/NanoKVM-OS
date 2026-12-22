@@ -51,7 +51,7 @@ void add_routes(http::Router &router)
 		if (!params) return api::err(res, -1, "invalid arguments");
 		auto channel = params->integer("channel", ok);
 		bool force = params->boolean("force", ok).value_or(false);
-		if (!ok || !channel || *channel < 1 || *channel > xh_hk4401::channels) return api::err(res, -1, "invalid arguments");
+		if (!ok || !channel || *channel < 1 || *channel > xh_hk4401::max_channels) return api::err(res, -1, "invalid arguments");
 		std::string user = req.auth ? req.auth->username : std::string();
 		respond_later(req, res, [channel = static_cast<int>(*channel), force, user](std::string &extra) {
 			Outcome outcome;
@@ -74,8 +74,12 @@ void add_routes(http::Router &router)
 		if (auto v = params->integer("confirmTimeoutMs", ok)) next.device.confirm_timeout_ms = static_cast<int>(*v);
 		if (auto v = params->integer("settleMinMs", ok)) next.settle_min_ms = static_cast<int>(*v);
 		if (auto v = params->integer("settleTimeoutMs", ok)) next.settle_timeout_ms = static_cast<int>(*v);
-		for (int i = 0; i < xh_hk4401::channels; i++)
-			if (auto v = params->string("name" + std::to_string(i + 1), ok)) next.names[static_cast<std::size_t>(i)] = *v;
+		if (auto v = params->integer("channels", ok)) next.device.channels = static_cast<int>(*v);
+		for (int i = 0; i < xh_hk4401::max_channels; i++) {
+			auto at = static_cast<std::size_t>(i);
+			if (auto v = params->string("name" + std::to_string(i + 1), ok)) next.names[at] = *v;
+			if (auto v = params->boolean("enabled" + std::to_string(i + 1), ok)) next.channel_enabled[at] = *v;
+		}
 		if (!ok) return api::err(res, -1, "invalid arguments");
 		if (auto e = validate(next); !e.empty()) return api::err(res, -1, e);
 		std::string user = req.auth ? req.auth->username : std::string();

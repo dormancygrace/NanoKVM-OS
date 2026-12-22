@@ -29,6 +29,7 @@ struct Settings {
 	int variant = 3;
 	int baud = default_baud;
 	int confirm_timeout_ms = 3000;  // a report follows a command within a heartbeat or two
+	int channels = default_channels;  // 2, 4 or 8
 	bool operator==(const Settings &) const = default;
 };
 std::string validate(const Settings &settings);
@@ -76,7 +77,7 @@ public:
 	std::string start();
 	void stop();
 
-	// Asks for channel (1..4) and waits for the confirmation the variant gives. One at a time. Blocking for up to
+	// Asks for channel (1..settings.channels) and waits for the confirmation the variant gives. One at a time. Blocking for up to
 	// the confirmation timeout: not from the loop thread.
 	Result select(int channel, std::string &error);
 

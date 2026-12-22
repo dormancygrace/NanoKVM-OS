@@ -21,14 +21,18 @@
 
 namespace nkos::kvmswitch::xh_hk4401 {
 
-inline constexpr int channels = 4;
+// The digit of the protocol carries channels 1 to 8. The XH-HK4401 has four; its relatives with the same wire have
+// two or eight, so the number is a setting.
+inline constexpr int max_channels = 8;
+inline constexpr int default_channels = 4;
+constexpr bool valid_channels(int n) { return n == 2 || n == 4 || n == 8; }
 inline constexpr int default_baud = 19200;
 
 enum class Variant { v1 = 1, v2 = 2, v3 = 3 };
 constexpr bool valid_variant(int v) { return v >= 1 && v <= 3; }
 
-// The bytes that select channel (1..4) in out; their number, 0 for a channel that does not exist.
-std::size_t build_select(Variant variant, int channel, std::array<std::uint8_t, 16> &out);
+// The bytes that select channel (1..channels) in out; their number, 0 for a channel that does not exist.
+std::size_t build_select(Variant variant, int channel, std::array<std::uint8_t, 16> &out, int channels = default_channels);
 
 // Whether a switch of this variant reports its channel by itself (so that a commanded change can be confirmed and
 // a silent switch be told from a working one).
@@ -39,11 +43,12 @@ constexpr bool reports_periodically(Variant variant) { return variant != Variant
 // have) is passed over.
 class Parser {
 public:
-	// The channel (1..4) of the last report completed by bytes, 0 when none was; count (when given) gets the number
+	// The channel (1..channels) of the last report completed by bytes, 0 when none was; count (when given) gets the number
 	// of reports completed.
 	int feed(std::span<const std::uint8_t> bytes, int *count = nullptr);
 	void reset() { matched_ = 0; }
 	std::uint64_t reports = 0, ignored = 0;
+	int channels = default_channels;  // how many this switch has
 
 private:
 	int matched_ = 0;       // how much of "G0<n>gA" has been seen

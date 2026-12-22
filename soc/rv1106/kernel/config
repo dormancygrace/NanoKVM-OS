@@ -5073,6 +5073,7 @@ CONFIG_CRYPTO_DEV_ROCKCHIP_V3=m
 #
 # Certificates for signature checking
 #
+CONFIG_OPENSSL_SUPPORTS_ML_DSA=y
 # end of Certificates for signature checking
 
 # CONFIG_CRYPTO_KRB5 is not set

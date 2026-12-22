@@ -9,6 +9,7 @@ import { isKeyboardOpenAtom } from '@/jotai/keyboard.ts';
 import { MenuItem } from '@/components/menu-item.tsx';
 import { MobileMenuItemContext } from '@/components/mobile-menu-context.ts';
 
+import { HostOsControl } from '../host-os-control.tsx';
 import { LeaderKey } from './leader-key.tsx';
 import { MediaKeys } from './media-keys.tsx';
 import { Paste } from './paste.tsx';
@@ -30,6 +31,7 @@ export const Keyboard = ({ quickAccess = false }: { quickAccess?: boolean }) => 
       <Sequences />
       <MediaKeys />
       {account.role === 'admin' && <LeaderKey />}
+      <HostOsControl />
     </div>
   );
 

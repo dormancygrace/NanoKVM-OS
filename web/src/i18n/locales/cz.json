@@ -790,9 +790,11 @@
       "menuBar": {
         "preset": {
           "title": "Tlačítka na liště",
+          "main": "Hlavní",
           "full": "Všechna",
           "minimal": "Ovládání",
           "view": "Sledování",
+          "mainDesc": "Na liště je to, co je potřeba při každé relaci. Nahrávání, text z obrazovky, USB, terminál, skripty, asistenta a motiv zobrazí tlačítko Další (…).",
           "fullDesc": "Na liště jsou všechna tlačítka.",
           "minimalDesc": "Na liště je obrazovka, vstup, obraz disku a napájení. Ostatní zobrazí tlačítko Další (…).",
           "viewDesc": "Na liště je obrazovka, snímek, nahrávání a zvuk. Ostatní zobrazí tlačítko Další (…). Klávesnici a myš uvolní tlačítko se zámkem."

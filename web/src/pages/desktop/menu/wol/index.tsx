@@ -1,4 +1,4 @@
-import { ChangeEvent, useRef, useState } from 'react';
+import { ChangeEvent, useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/contexts/auth.ts';
 import { Button, Divider, Input, List, Select } from 'antd';
 import type { InputRef } from 'antd';
@@ -19,8 +19,8 @@ import { useTranslation } from 'react-i18next';
 import { deleteWolMac, getWolInterfaces, getWolMacs, setWolMacName, wol } from '@/api/network.ts';
 import { isHandledRequestError } from '@/lib/request-error.ts';
 import { keyboardLockAtom } from '@/jotai/keyboard.ts';
-import { MenuItem } from '@/components/menu-item.tsx';
-import { MenuTitle } from '@/components/ui/menu.tsx';
+import { MenuSubmenu } from '@/components/menu-item.tsx';
+import { MenuRow, MenuTitle } from '@/components/ui/menu.tsx';
 
 interface MacItem {
   name: string;
@@ -46,6 +46,15 @@ export const Wol = () => {
   const [macList, setMacList] = useState<MacItem[]>([]);
 
   const inputRef = useRef<InputRef>(null);
+
+  // The toolbar can unmount with the submenu or its name editor open.
+  useEffect(
+    () => () => {
+      setKeyboardLock({ source: 'wol-popover', locked: false });
+      setKeyboardLock({ source: 'wol-edit-input', locked: false });
+    },
+    [setKeyboardLock]
+  );
 
   function handleOpenChange(open: boolean) {
     if (open) {
@@ -322,11 +331,19 @@ export const Wol = () => {
   );
 
   return (
-    <MenuItem
+    <MenuSubmenu
       title={t('wol.title')}
-      icon={<NetworkIcon size={18} />}
       content={content}
-      onOpenChange={handleOpenChange}
-    />
+      // a form: it opens on a click and stays while it is typed in
+      popoverProps={{
+        trigger: 'click',
+        placement: 'rightTop',
+        arrow: false,
+        align: { offset: [14, 0] },
+        onOpenChange: handleOpenChange
+      }}
+    >
+      <MenuRow icon={<NetworkIcon size={16} />}>{t('wol.title')}</MenuRow>
+    </MenuSubmenu>
   );
 };

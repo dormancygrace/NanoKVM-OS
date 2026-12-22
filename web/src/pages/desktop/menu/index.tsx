@@ -15,7 +15,7 @@ import { pollWhileVisible } from '@/lib/visible-poll.ts';
 import { agentChatOpenAtom, agentRuntimeStatusAtom } from '@/jotai/agent.ts';
 import { atxEnabledAtom, atxLedsAtom, atxLocalChange } from '@/jotai/atx.ts';
 import { isKeyboardOpenAtom } from '@/jotai/keyboard.ts';
-import { isHdmiEnabledAtom } from '@/jotai/screen.ts';
+import { isHdmiEnabledAtom, screenRecordingAtom } from '@/jotai/screen.ts';
 import {
   hostLedStatusVisibleAtom,
   keyboardLedStatusVisibleAtom,
@@ -37,9 +37,8 @@ import { ThemeToggle } from '@/components/theme-toggle.tsx';
 import { Control } from '../control.tsx';
 import { HostLedStatus } from '../host-led-status';
 import { KeyboardLedStatus } from '../keyboard-led-status';
-import { AudioMenu } from './audio';
+import { SoundMenu } from './audio';
 import { Fullscreen } from './fullscreen';
-import { HostOsControl } from './host-os-control.tsx';
 import { Keyboard } from './keyboard';
 import { CtrlAltDel } from './keyboard/ctrl-alt-del.tsx';
 import { KvmChannels } from './kvm-channels.tsx';
@@ -51,8 +50,6 @@ import { Recorder } from './recorder';
 import { Screen } from './screen';
 import { Screenshot } from './screenshot';
 import { Settings } from './settings';
-import { WebcamMenu } from './webcam';
-import { Wol } from './wol';
 
 // Admin-only items come from one lazily loaded chunk (see admin-items.ts).
 const loadAdminItems = () => import('./admin-items.ts');
@@ -126,10 +123,12 @@ export const Menu = () => {
 
   const menuDisabledItems = useAtomValue(menuDisabledItemsAtom);
   const menuPreset = useAtomValue(menuPresetAtom);
+  // A recording that runs keeps its button on the bar, whatever the preset.
+  const recording = useAtomValue(screenRecordingAtom);
   // the buttons the preset keeps off the bar are shown
   const [moreOpen, setMoreOpen] = useState(false);
   // The power button needs the host's buttons on, the host's LED panel its
-  // LEDs (System > Device). The shared live status follows a change made in
+  // LEDs (Computer > Power). The shared live status follows a change made in
   // another tab or by another admin, and a request that failed is simply
   // answered by the next one.
   const [atxEnabled, setAtxEnabled] = useAtom(atxEnabledAtom);
@@ -247,21 +246,23 @@ export const Menu = () => {
         ...(isAdmin ? [lazy('screen-text', <ScreenText />, null)] : []),
         ...(isEnabled('recorder') ? [item('recorder', <Recorder key="recorder" />)] : [])
       ],
+      // The sound of the computer and the webcam it is given: one button.
       [
-        ...(audio.usb || audio.hasHdmi
-          ? [item('audio', <AudioMenu key="audio" audio={audio} />)]
-          : []),
-        ...(isAdmin && webcam.available
-          ? [item('webcam', <WebcamMenu key="webcam" webcam={webcam} microphone={microphone} />)]
+        ...(audio.usb || audio.hasHdmi || (isAdmin && webcam.available)
+          ? [
+              item(
+                'audio',
+                <SoundMenu
+                  key="audio"
+                  audio={audio}
+                  camera={isAdmin ? { webcam, microphone } : undefined}
+                />
+              )
+            ]
           : [])
       ],
       [
-        ...(canOperate && usbInput.available
-          ? [
-              item('control', <Control key="control" />),
-              item('host-os', <HostOsControl key="host-os" />)
-            ]
-          : []),
+        ...(canOperate && usbInput.available ? [item('control', <Control key="control" />)] : []),
         ...(canOperate && captureEnabled && usbInput.keyboard && isEnabled('keyboard')
           ? [
               item(
@@ -297,20 +298,27 @@ export const Menu = () => {
               : [])
           ]
         : [],
-      [
-        ...(canOperate && isEnabled('wol') ? [item('wol', <Wol key="wol" />)] : []),
-        ...(canOperate && atxEnabled && isEnabled('power')
-          ? [item('power', <Power key="power" vertical={variant === 'side'} />)]
-          : [])
-      ]
+      // The power of the computer: the ATX buttons and Wake-on-LAN, one button
+      // with whichever of the two is there.
+      canOperate && ((atxEnabled && isEnabled('power')) || isEnabled('wol'))
+        ? [
+            item(
+              'power',
+              <Power
+                key="power"
+                atx={atxEnabled === true && isEnabled('power')}
+                wol={isEnabled('wol')}
+                vertical={variant === 'side'}
+              />
+            )
+          ]
+        : [],
+      isEnabled('theme') ? [item('theme', <ThemeToggle key="theme" bar />)] : []
     ];
     // A phone's bar ends with what the desktop bar has beside its items.
     const tail: ReactNode[] =
       variant !== 'desktop'
-        ? [
-            ...(isEnabled('theme') ? [<ThemeToggle key="theme" bar />] : []),
-            <Settings key="settings" tooltipPlacement={tooltipPlacement} />
-          ]
+        ? [<Settings key="settings" tooltipPlacement={tooltipPlacement} />]
         : [];
 
     // The preset keeps some buttons on the bar; the More button shows the
@@ -327,7 +335,11 @@ export const Menu = () => {
       const nodes: ReactNode[] = [];
       groups
         .map((group) =>
-          group.filter((entry) => isPrimaryMenuItem(menuPreset, entry.key) === primary)
+          group.filter(
+            (entry) =>
+              (isPrimaryMenuItem(menuPreset, entry.key) ||
+                (entry.key === 'recorder' && recording)) === primary
+          )
         )
         .filter((group) => group.length > 0)
         .forEach((group, index) => {
@@ -537,7 +549,6 @@ export const Menu = () => {
                 </div>
                 {canOperate && <KvmChannels />}
                 <Divider type="vertical" className="shrink-0" />
-                {isEnabled('theme') && <ThemeToggle bar />}
                 <Settings />
                 {isEnabled('fullscreen') && <Fullscreen />}
                 {isEnabled('collapse') && <Collapse toggleMenu={setIsMenuExpanded} />}

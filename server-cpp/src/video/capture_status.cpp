@@ -2,6 +2,7 @@
 
 #include "common/time.hpp"
 #include "video/vision.hpp"
+#include "video/screen.hpp"
 
 #include <glaze/glaze.hpp>
 
@@ -44,7 +45,7 @@ std::pair<int, int> rejected_input()
 std::pair<const char *, const char *> message_of(int result)
 {
 	switch (result) {
-	case -8: return {"MJPEG is unavailable while the HDMI input is 3840x2160: use H.264 or H.265", "error"};
+	case -8: return {mjpeg_blocked_message, "error"};
 	case -7: return {"HDMI input resolution error", "error"};
 	case -6: return {"Unsupported HDMI resolution", "error"};
 	case -5: return {"Retrieving image", "warning"};

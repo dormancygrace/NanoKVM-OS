@@ -450,6 +450,38 @@ EXTRA_TIMINGS = {
 WIDTHS = {720: 1280, 1080: 1920, 1440: 2560, 2160: 3840}
 
 
+def pro_fhd120(source: bytes) -> bytes:
+    """CTA VIC 63, measured on the Pro LT6911UXC HDMI input."""
+    # Start with the profile that already advertises 300 MHz TMDS.
+    uhd, _ = build_uhd_profile(source)
+    out = bytearray(uhd)
+    timing = dict(width=1920, height=1080, pixel_clock_hz=297_000_000, hblank=280,
+                  vblank=45, hfront=88, hsync=44, vfront=4, vsync=5, flags=0x1E)
+    out[54:72] = encode_dtd(timing, uhd[66:71])
+    pos = PRIMARY.find_range_descriptor(out)
+    out[pos + 8:pos + 10] = bytes([135, 30])  # 135 kHz horizontal, 300 MHz pixel clock
+    out[127] = (-sum(out[:127])) & 0xff
+    profile = rate_identity(prune_to_preferred(bytes(out)), 1080, 120)
+    # Put VIC 63 first for sources that prefer the CTA list over the base DTD.
+    profile = bytearray(profile)
+    pos = 132
+    while pos < 128 + profile[130] and profile[pos] >> 5 != 2:
+        pos += 1 + (profile[pos] & 31)
+    if pos >= 128 + profile[130] or profile[pos] & 31 == 31 or profile[254]:
+        raise ValueError("no space for VIC 63")
+    profile[pos + 2:255] = profile[pos + 1:254]
+    profile[pos] += 1
+    profile[pos + 1] = 63
+    profile[130] += 1
+    profile[131] |= 0x80  # IT formats are underscanned, as in the capability block.
+    profile[255] = (-sum(profile[128:255])) & 0xff
+    profile = bytes(profile)
+    PRIMARY.check_basic_edid(profile, label="monitor-1080-120")
+    if modes_above_preferred(profile):
+        raise ValueError("unexpected FHD120 fallback")
+    return profile
+
+
 def build_rate_profile(source: bytes, height: int, rate: int) -> tuple[bytes, object]:
     """The profile of a height whose only mode at or above its resolution is
     the preferred timing at this refresh rate."""
@@ -497,9 +529,12 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--pro", action="store_true")
     args = parser.parse_args()
     source = args.input.read_bytes()
     args.output.mkdir(parents=True, exist_ok=True)
+    if args.pro:
+        (args.output / "NanoKVM-monitor-1080-120.bin").write_bytes(pro_fhd120(source))
     manifest = []
     for height in sorted(PREFERRED):
         data, timing = build_profile(source, height)

@@ -266,7 +266,7 @@ void on_frame(Frame frame)
 			return;
 		}
 		auto applied = session->params.bitrate;
-		session->params = capture_params(session->codec, capture_screen());
+		session->params = capture_params(session->codec, capture_screen(session->codec == Codec::h264));
 		session->params.h264_profile = profile;
 		session->setting_kbps = session->params.bitrate;
 		session->params.bitrate = static_cast<std::uint16_t>(capped_bitrate(session->setting_kbps, now));
@@ -364,7 +364,7 @@ bool start_session(Codec codec, StreamProfile profile)
 	s.h265_fallback = selected && *selected == Codec::h264 && codec == Codec::h265;
 	s.started = s.refreshed = Clock::now();
 	s.screen = screen();
-	s.params = capture_params(codec, capture_screen());
+	s.params = capture_params(codec, capture_screen(codec == Codec::h264));
 	s.params.h264_profile = profile;
 	s.setting_kbps = s.params.bitrate;
 	session = s;

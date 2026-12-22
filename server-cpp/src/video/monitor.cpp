@@ -630,7 +630,7 @@ std::string saved_profile_path(int fps)
 // The old default stream rate of 100 fps becomes 90, with the retired 100 Hz profiles.
 std::string retire_stream_rate(int &fps)
 {
-	if (fps != 100) return "";
+	if (axera_codecs || fps != 100) return "";
 	if (!config::atomic_write("/kvmapp/kvm/fps", "90", 0600)) return "saving the stream rate failed: " + oserr::errno_text(errno);
 	fps = 90;
 	loop::post([] { set_screen("fps", 90); });

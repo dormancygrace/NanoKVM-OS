@@ -467,6 +467,21 @@ AArch64. This setting does not affect the JENC hardware encoder.
 - VENC encodes H.264 and H.265 through the V4L2 Request API. H.264 uses
   driver rate control and signals full-range colour. H.265 adjusts the quantizer from frame sizes, so
   the requested bit rate is approximate.
+- Pro uses the measured HDMI rate and viewer limits instead of the SG2002
+  encoder tiers and shared camera budget. AVC Level 5.1 still limits the
+  output to 983040 macroblocks/s. The LT6911UXC and LT6911D offer the same
+  refresh rates, including 1080p120.
+- The table shows native capture and encode throughput on a Pro Desk with
+  LT6911UXC. Each run encoded 100 frames of a static text chart with no
+  scaling or network transport. The HDMI source set each timing directly.
+  HDMI refresh and delivered frame rate can differ.
+
+  | HDMI input | MJPEG fps | H.264 fps | H.265 fps |
+  | --- | ---: | ---: | ---: |
+  | 1920×1080 at 120 Hz | 74.0 | 109.0 | 110.1 |
+  | 2560×1440 at 60 Hz | 45.5 | 60.5 | 60.6 |
+  | 3840×2160 at 30 Hz | 19.6 | 29.9 | 29.5 |
+
 - With a 2560×1440 input at 60 Hz, short runs at 1920×1080 reached
   54 fps for JPEG and 60 fps for H.264 and H.265 with VPP. Scaling
   on the CPU gave 23–25 fps. All three reached 60 fps at 1280×720.

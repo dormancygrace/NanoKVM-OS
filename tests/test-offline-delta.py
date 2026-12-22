@@ -46,6 +46,9 @@ with tempfile.TemporaryDirectory() as directory:
     base = {n: {'V': '1.0-r0'} for n in ('nanokvm-release', 'unrelated', 'provider', 'minimum')}
     target = dict.fromkeys(base, '2.0-r0')
     assert delta.roots_for(base, target) == ['nanokvm-release=2.0-r0']
+    image = {'nanokvm-release': '5.4.0-r0', **dict.fromkeys(delta.ADDONS, '1.1.0-r1')}
+    assert set(delta.component_minimums(image)) == {'nanokvm-release'}
+    assert len(delta.roots_for({}, image)) == len(image)
     if len(sys.argv) > 1:
         apk = sys.argv[1]
 

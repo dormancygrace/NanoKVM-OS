@@ -12,7 +12,6 @@ import { Panel, StatusBadge } from '@/components/ui/settings.tsx';
 
 import { Hdmi } from '../device/hdmi';
 import { VideoForm } from './form';
-import { HdmiAudio } from './hdmi-audio';
 import { useVideoSettings, videoPathText } from './use-video-settings';
 
 export const VideoSettings = ({ setIsLocked }: { setIsLocked: (locked: boolean) => void }) => {
@@ -45,7 +44,6 @@ export const VideoSettings = ({ setIsLocked }: { setIsLocked: (locked: boolean) 
         <p className="text-fg-muted text-sm">{t('videoSettings.description')}</p>
       </div>
       <Hdmi />
-      <HdmiAudio admin={admin} />
       {failed && (
         <Alert
           type="warning"

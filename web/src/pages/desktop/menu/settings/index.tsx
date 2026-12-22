@@ -48,6 +48,7 @@ import {
   UsbIcon,
   UserRoundIcon,
   VideoIcon,
+  Volume2Icon,
   WebcamIcon,
   WifiIcon,
   WrenchIcon
@@ -126,6 +127,9 @@ const DateTimeSettings = lazyPage(() =>
 const MCP = lazyPage(() => import('./mcp').then((module) => ({ default: module.MCP })));
 const InputPage = lazyPage(() =>
   import('./input').then((module) => ({ default: module.InputPage }))
+);
+const SoundPage = lazyPage(() =>
+  import('./sound').then((module) => ({ default: module.SoundPage }))
 );
 const HostPowerPage = lazyPage(() =>
   import('./host-power').then((module) => ({ default: module.HostPowerPage }))
@@ -262,6 +266,7 @@ const menuIcons: Record<string, ReactNode> = {
   wrench: <WrenchIcon size={16} />,
   user: <UserRoundIcon size={16} />,
   video: <VideoIcon size={16} />,
+  volume: <Volume2Icon size={16} />,
   vpn: <GlobeLockIcon size={16} />,
   wifi: <WifiIcon size={16} />
 };
@@ -432,6 +437,7 @@ export const Settings = ({
   const adminPages: Partial<Record<BuiltinMenuId, ReactNode>> = isAdmin
     ? {
         'video-watermark': <WatermarkPage />,
+        'host-sound': <SoundPage />,
         'host-input': <InputPage />,
         usb: null,
         'usb-composition': <Usb part="composition" />,

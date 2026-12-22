@@ -3580,6 +3580,14 @@
     "hostPower": {
       "title": "Power",
       "description": "The device's ATX connection to the computer: it presses the computer's buttons and reads its LEDs. The power of NanoKVM itself is under System → Device."
+    },
+    "sound": {
+      "title": "Sound",
+      "usb": "Sound over USB",
+      "usbDescription": "The computer sees NanoKVM as a USB sound card. It is one of the functions of the USB gadget.",
+      "usbOn": "On",
+      "usbOff": "Off",
+      "usbOpen": "USB mode"
     }
   },
   "picoclaw": {

@@ -696,7 +696,7 @@ a rollback on failure. The server can run without the USB gadget.
   audio the receiver gives no clock: the server starts no helper and the
   audio menu says that the computer is not sending sound over HDMI.
   The audio menu offers HDMI independently of the USB gadget.
-  **Settings → Video → HDMI audio** turns it off
+  **Settings → Computer → Sound → HDMI audio** turns it off
   (`/etc/kvm/hdmi_audio_disable`). HDMI uses a separate WebRTC connection
   and shares its capture process across listeners.
   In Chrome on Pro Desk with LT6911UXC, the two tones from a 48, 44.1 and

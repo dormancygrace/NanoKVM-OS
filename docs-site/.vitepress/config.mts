@@ -88,6 +88,7 @@ export default defineConfig({
   themeConfig: {
     logo,
     nav: [
+      { text: 'Live Demo', link: 'https://dormancygrace.github.io/NanoKVM-OS/docs/demo/' },
       { text: 'Releases', link: `${repo}/releases` },
       { text: 'Discussions', link: `${repo}/discussions` }
     ],

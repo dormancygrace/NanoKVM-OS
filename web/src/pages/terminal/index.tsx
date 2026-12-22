@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
-import { Button, Popover, Segmented, Spin } from 'antd';
+import { Alert, Button, Popover, Segmented, Spin } from 'antd';
 import { useAtomValue } from 'jotai';
 import { ArrowLeftIcon, ListIcon, MinimizeIcon, SquareTerminalIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -8,8 +8,15 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import '@xterm/xterm/css/xterm.css';
 
 import { getRecheck } from '@/api/auth.ts';
+import { getSerialPorts, type SerialPort } from '@/api/hid-backend.ts';
 import { requestRecheck } from '@/lib/recheck.ts';
-import { portLabel } from '@/lib/serial-ports.ts';
+import {
+  hidBackendOwner,
+  kvmSwitchOwner,
+  portLabel,
+  portOwnerName,
+  reservedPort
+} from '@/lib/serial-ports.ts';
 import { terminalStatusAtom, useXtermAtom } from '@/jotai/graphics';
 import { Head } from '@/components/head.tsx';
 import { toggleFullscreen, useFullscreen } from '@/pages/desktop/menu/fullscreen/state.ts';
@@ -101,8 +108,39 @@ const TerminalPage = ({ alone, kind }: { alone: boolean; kind?: string }) => {
   // the parameters of the serial port are being asked again
   const [asking, setAsking] = useState(false);
   const tab = kind === 'shell' || kind === 'usb' || kind === 'serial' ? kind : stored;
-  const form = tab === 'serial' && (asking || !portQuery);
-  const started = tab !== undefined && !form;
+  // Whether the port may be opened: a port that a function of this device has is not tried, whether the tab
+  // remembers it from before or it was just chosen. undefined until the server has said; null when it is free.
+  const [taken, setTaken] = useState<SerialPort | null>();
+  const [attempt, setAttempt] = useState(0);
+  const wanted = tab === 'serial' ? (new URLSearchParams(portQuery).get('port') ?? '') : '';
+  useEffect(() => {
+    if (!wanted) return;
+    let active = true;
+    void getSerialPorts()
+      .then((rsp) => (rsp.code === 0 ? (reservedPort(rsp.data.ports, wanted) ?? null) : null))
+      // not known: the server refuses a port that is not free anyway
+      .catch(() => null)
+      .then((port) => {
+        if (active) setTaken(port);
+      });
+    return () => {
+      active = false;
+    };
+  }, [wanted, attempt]);
+  // The server would not open the port: whoever has it now is said, in place of the terminal.
+  async function refused() {
+    try {
+      const rsp = await getSerialPorts();
+      if (rsp.code !== 0) return;
+      const port = rsp.data.ports.find((p) => p.device === wanted && (p.owner || p.external));
+      if (port) setTaken(port);
+    } catch {
+      // the terminal keeps what the server said
+    }
+  }
+  const checking = tab === 'serial' && !asking && portQuery !== '' && taken === undefined;
+  const form = tab === 'serial' && (asking || !portQuery || Boolean(taken));
+  const started = tab !== undefined && !form && !checking;
   const serial =
     tab === 'usb'
       ? new URLSearchParams({ port: usbPort }).toString()
@@ -132,6 +170,8 @@ const TerminalPage = ({ alone, kind }: { alone: boolean; kind?: string }) => {
   function attach(query: string) {
     setPortQuery(query);
     setAsking(false);
+    setTaken(undefined);
+    setAttempt(attempt + 1);
   }
 
   const renderer = useAtomValue(terminalStatusAtom);
@@ -220,14 +260,37 @@ const TerminalPage = ({ alone, kind }: { alone: boolean; kind?: string }) => {
         )}
       </div>
       <div className="min-h-0 flex-1">
-        {form ? (
+        {checking ? (
+          <div className="flex justify-center p-10">
+            <Spin />
+          </div>
+        ) : form ? (
           <div className="h-full overflow-auto px-4 py-6 sm:px-6 sm:py-10">
+            {taken && !asking && (
+              <Alert
+                className="mx-auto mb-4 max-w-3xl"
+                type="warning"
+                showIcon
+                title={
+                  [hidBackendOwner, kvmSwitchOwner].includes(taken.owner)
+                    ? t('settings.serialPorts.profileBusy', {
+                        device: portLabel(taken.device),
+                        owner: portOwnerName(t, taken),
+                        where: `${t('settings.kvmSwitch.menu')} → ${t('settings.kvmSwitch.connectionMenu')}`
+                      })
+                    : t('settings.serialPorts.profileBusyOther', {
+                        device: portLabel(taken.device),
+                        owner: portOwnerName(t, taken)
+                      })
+                }
+              />
+            )}
             <SerialProfilePicker initialQuery={portQuery} onConnect={attach} />
           </div>
         ) : started ? (
           // (asked for each terminal: a refusal for one does not stand for the next)
           <Confirmed key={serial}>
-            <TerminalSession query={serial} />
+            <TerminalSession query={serial} onRefused={() => void refused()} />
           </Confirmed>
         ) : (
           <div className="mx-auto flex max-w-[420px] flex-col gap-2 p-6">
@@ -255,7 +318,7 @@ const TerminalPage = ({ alone, kind }: { alone: boolean; kind?: string }) => {
 };
 
 // query: the serial port and its parameters; '' attaches to the shell.
-const TerminalSession = ({ query }: { query: string }) => {
+const TerminalSession = ({ query, onRefused }: { query: string; onRefused?: () => void }) => {
   const { t } = useTranslation();
   const element = useRef<HTMLDivElement>(null);
   // Switching parsers mid-session would discard scrollback and serial state.
@@ -265,6 +328,7 @@ const TerminalSession = ({ query }: { query: string }) => {
   const invalidParameters = useEffectEvent(() =>
     t('terminal.invalidParameters', { defaultValue: 'Invalid serial parameters.' })
   );
+  const refused = useEffectEvent(() => onRefused?.());
   const serialText = useEffectEvent(() => ({
     disconnected: t('terminal.disconnected'),
     reconnecting: t('inputConnection.reconnecting'),
@@ -321,7 +385,8 @@ const TerminalSession = ({ query }: { query: string }) => {
         terminalEle,
         serialQuery,
         searchParams.get('port') === usbPort,
-        serialText()
+        serialText(),
+        refused
       );
     });
     return () => {

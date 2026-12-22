@@ -126,11 +126,11 @@ jobs:
           retention-days: 7
 
   rv1106:
-    name: PicoKVM Lite kernel and U-Boot
+    name: PicoKVM Lite card image
     needs: changes
     if: needs.changes.outputs.rv1106 == 'true' && !startsWith(github.base_ref || github.ref_name, 'release/4.')
     runs-on: ubuntu-26.04
-    timeout-minutes: 90
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v7
         with:
@@ -153,6 +153,26 @@ jobs:
           cp "$RUNNER_TEMP/rv1106-uboot/SHA256SUMS" "$RUNNER_TEMP/rv1106-uboot.sums"
           soc/rv1106/build-uboot.sh -o "$RUNNER_TEMP/rv1106-uboot"
           diff "$RUNNER_TEMP/rv1106-uboot.sums" "$RUNNER_TEMP/rv1106-uboot/SHA256SUMS"
+      - name: Build the server, the root file system and the card image
+        run: |
+          sudo apt-get install -y --no-install-recommends python3-yaml e2fsprogs fdisk xz-utils
+          for file in /etc/subuid /etc/subgid; do
+            grep -q "^$(id -un):" "$file" || echo "$(id -un):100000:65536" | sudo tee -a "$file"
+          done
+          ! sysctl -n kernel.apparmor_restrict_unprivileged_userns >/dev/null 2>&1 ||
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          soc/rv1106/tools/apk-static.sh "$RUNNER_TEMP/rv1106-apk"
+          export PATH="$RUNNER_TEMP/rv1106-apk/bin:$RUNNER_TEMP/llvm/c906/tool/bin:$LLVM_ROOT/bin:$PATH"
+          soc/rv1106/build-server.sh -o "$RUNNER_TEMP/rv1106-server"
+          soc/rv1106/build-rootfs.sh -o "$RUNNER_TEMP/rv1106-rootfs" -k "$RUNNER_TEMP/rv1106" -v "$RUNNER_TEMP/rv1106-server"
+          soc/rv1106/build-image.sh -o "$RUNNER_TEMP/rv1106-image" -u "$RUNNER_TEMP/rv1106-uboot" -r "$RUNNER_TEMP/rv1106-rootfs"
+          soc/rv1106/tools/check-image.sh "$RUNNER_TEMP/rv1106-image/nanokvm-picokvm-lite-sd.img.xz" \
+            "$RUNNER_TEMP/rv1106-uboot" "$RUNNER_TEMP/rv1106-rootfs"
+          {
+            echo '### PicoKVM Lite image packages'
+            echo
+            sed 's/^/    /' "$RUNNER_TEMP/rv1106-rootfs/image-packages.txt"
+          } >> "$GITHUB_STEP_SUMMARY"
 
   test-budget:
     name: Test budget

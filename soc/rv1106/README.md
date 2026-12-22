@@ -84,8 +84,8 @@ SoCs: put its `clang`, `ld.lld` and `llvm-*` first in `PATH`, then the LLVM
 release it is built on. It changes the RISC-V and AArch64 code generators;
 the ARM one is the release's. `kernel/config` is the configuration that
 compiler resolves, and the script fails if `olddefconfig` changes a line of
-it. CI builds the kernel and U-Boot in the `PicoKVM Lite kernel and U-Boot`
-job.
+it. CI builds the kernel, U-Boot, the server, the root file system and the
+card image in the `PicoKVM Lite card image` job.
 
 ## Boot loader
 
@@ -135,19 +135,9 @@ dd if=u-boot-rockchip.bin of=/dev/sdX bs=512 seek=64 conv=fsync
 ```
 
 U-Boot then looks for `extlinux/extlinux.conf` on the card's partitions
-(`bootflow scan`), in `/` and in `/boot`, on FAT or ext4. For this kernel:
-
-```
-default nkos
-label nkos
-    kernel /zImage
-    fdt /rv1106g3-luckfox-picokvm-lite.dtb
-    append root=/dev/mmcblk1p2 rootwait console=ttyS2,115200
-```
-
-It loads the `zImage` at 32 MiB and the device tree at 30 MiB; the kernel
-unpacks itself to 0x8000. The layout of the whole card comes with the root
-file system.
+(`bootflow scan`), in `/` and in `/boot`, on FAT or ext4. The image's is
+`rootfs/boot/extlinux/extlinux.conf`. U-Boot loads the `zImage` at 32 MiB and
+the device tree at 30 MiB; the kernel unpacks itself to 0x8000.
 
 ## Server
 
@@ -180,6 +170,51 @@ server loads:
 
 The server starts under `qemu-arm` with this library. Nothing of it has
 run on the board.
+
+## Root file system and card image
+
+    soc/rv1106/build-rootfs.sh -o OUT -k KERNEL -v SERVER
+    soc/rv1106/build-image.sh -o OUT -u UBOOT -r ROOTFS
+
+`build-rootfs.sh` makes an ext4 image of Alpine 3.25 for armv7, as the
+Pro's script does: the packages of `alpine.sh` installed by the release's
+own `apk` under `qemu-arm` in a user namespace, then the server, the web UI,
+`libkvm.so`, the kernel with its modules, and the scripts and services the
+other boards use for the network, the USB gadget, SSH, mDNS and time. What
+is this board's own is in `rootfs/`:
+
+- `boot/extlinux/extlinux.conf`: the kernel, the device tree and
+  `root=PARTUUID=6e6b6f73-01`, the first partition of the card whose disk
+  identifier `build-image.sh` writes. The console is UART2 (`ttyS2`,
+  115200), with a login.
+- `nkos-root` grows the partition and the file system to the end of the card
+  on the first boot.
+- `nkos-video` loads the capture and encoder modules by name (the image runs
+  no udev) and installs the monitor profile. The TC358743 keeps its EDID in
+  RAM and holds hot-plug detect low without one, so `nanokvm_update_edid`
+  (`rootfs/nanokvm_update_edid.c`) gives the driver the saved profile, or the
+  default one (Full HD, the other boards' stock profile), at every boot.
+- `nkos-usb`, `nkos-policy`, `nkos-watchdog` and `nkos-server` are the Pro's
+  without its boot confirmation, which this card has no second slot for.
+
+Settings live in the root file system itself. `/data` is a directory of it.
+root's password is `root`, as on the other boards.
+
+`build-image.sh` puts the pieces on a card (sectors of 512 bytes):
+
+| Sector | Content |
+| --- | --- |
+| 0 | MBR, disk identifier `6e6b6f73`, one bootable Linux partition |
+| 64 | `idbloader.img` |
+| 16384 | `u-boot.img` |
+| 32768 | the root file system (512 MiB in the image) |
+
+`tools/check-image.sh` compares an image with the pieces and looks in the
+root file system for what the boot needs. To write a card:
+
+    xz -dc nanokvm-picokvm-lite-sd.img.xz | sudo dd of=/dev/sdX bs=4M conv=fsync
+
+There is no update path yet: a new image is written over the card.
 
 ## Booting with the stock loader
 
@@ -230,11 +265,11 @@ published as binaries and assembly only. NanoKVM OS uses neither.
       boot loader image with Rockchip's DDR binary
 - [ ] The SPL and U-Boot start on hardware
 - [ ] An open DDR initialisation in place of Rockchip's binary
-- [ ] The layout of the whole card
+- [x] The card image is assembled and checked in CI
+- [ ] The card boots to the login prompt and the web UI
 - [x] NanoKVM-Server and its helpers build for armv7 and start under qemu
 - [x] `libkvm.so` for the RV1106 compiles: V4L2 capture into the encoder
 - [ ] A stream in the browser from the board
-- [ ] The Alpine root file system for armv7
 - [x] Capture path compiles: TC358743, CSI-2 D-PHY, CSI-2 host, `rkcif`
 - [ ] A frame from the TC358743 on hardware
 - [x] VEPU540C driver compiles: JPEG

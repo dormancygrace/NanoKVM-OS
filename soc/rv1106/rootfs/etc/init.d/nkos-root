@@ -1,0 +1,30 @@
+#!/sbin/openrc-run
+# The card image holds a small root file system. On the first boot its
+# partition, the last one of the card, grows to the end of the card and the
+# file system follows it, online.
+
+description="Grow the root file system to the size of the card"
+marker=/etc/nkos-root-grown
+
+depend() {
+    need sysfs devfs
+    before localmount nanokvm-network nkos-server
+}
+
+start() {
+    local dev path part disk number
+    [ ! -e "$marker" ] || return 0
+    ebegin "Growing the root file system"
+    dev=$(mountpoint -d /) && path=$(readlink -f "/sys/dev/block/$dev") &&
+        number=$(cat "$path/partition") || { eend 1 "the root device is not a partition"; return 0; }
+    part=${path##*/}
+    disk=${path%/*}
+    disk=${disk##*/}
+    # sfdisk leaves the start alone; the kernel learns the new size from partx.
+    echo ', +' | sfdisk --no-reread --no-tell-kernel -q -N "$number" "/dev/$disk" > /dev/null 2>&1 &&
+        partx -u -n "$number" "/dev/$disk" &&
+        resize2fs "/dev/$part" > /dev/null 2>&1 &&
+        : > "$marker"
+    # A card that could not grow still boots.
+    eend $? "cannot grow the root file system" || true
+}

@@ -47,6 +47,8 @@ function readPreference(): { enabled: boolean; volume: number; hdmi: boolean } {
 export const useUsbAudio = () => {
   const [usb, setUsb] = useState(false);
   const [hasHdmi, setHasHdmi] = useState(false);
+  // false: the server reports that the computer sends no audio over HDMI.
+  const [hdmiSignal, setHdmiSignal] = useState<boolean | undefined>(undefined);
   const [hdmi, setHdmi] = useState(() => readPreference().hdmi);
   const available = hdmi ? hasHdmi : usb;
   const [playing, setPlaying] = useState(false);
@@ -110,6 +112,7 @@ export const useUsbAudio = () => {
       if (!live) return;
       setUsb(Boolean(live.audio.audio));
       setHasHdmi(Boolean(live.audio.hdmi));
+      setHdmiSignal(live.audio.hdmiSignal);
       const enabled = hdmi ? live.audio.hdmi : live.audio.audio;
       if (!enabled) {
         // Without USB audio (RustDesk switches the composition, for one)
@@ -381,6 +384,7 @@ export const useUsbAudio = () => {
     usb,
     hasHdmi,
     hdmi,
+    hdmiSignal,
     selectHdmi: (value: boolean) => {
       if (value === hdmi) return;
       disconnect();

@@ -689,10 +689,21 @@ a rollback on failure. The server can run without the USB gadget.
   selectable profiles. Video timings and the SG2002 files stay unchanged.
   On Desk-B with LT6911UXC, a 48 kHz stereo HDMI test delivered a 750 Hz
   left tone and a 1125 Hz right tone through I²S to the Lt6911UXC ALSA card.
-  Both channels survived Opus encoding with `usb-audio-capture --mic 0 0`
-  on that board. The audio menu offers HDMI independently of
-  the USB gadget. HDMI uses a separate WebRTC connection and shares its
-  capture process across listeners. Browser playback still needs verification.
+  The capture follows the source's clock. The server starts the helper
+  with the rate from `asr` (`usb-audio-capture --hdmi CARD RATE`) and
+  restarts it when the rate changes. The helper resamples 32 and 44.1 kHz
+  to the 48 kHz of Opus by linear interpolation. While the source sends no
+  audio the receiver gives no clock: the server starts no helper and the
+  audio menu says that the computer is not sending sound over HDMI.
+  The audio menu offers HDMI independently of the USB gadget.
+  **Settings → Video → HDMI audio** turns it off
+  (`/etc/kvm/hdmi_audio_disable`). HDMI uses a separate WebRTC connection
+  and shares its capture process across listeners.
+  In Chrome on Pro Desk with LT6911UXC, the two tones from a 48, 44.1 and
+  32 kHz source arrived at 750 and 1125 Hz with 50 packets per second and
+  no loss. The source stopped its audio between rates, and the sound
+  returned on the same connection after two to four seconds. At 44.1 kHz
+  the interpolation leaves images 26 to 35 dB below a 5 to 8 kHz tone.
   The LT6911D audio path needs a hardware test.
   It loads `hantro-vpu` after VIN to register JENC and VENC.
 - `nkos-server` runs the server under `supervise-daemon`, which restarts it

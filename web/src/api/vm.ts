@@ -320,6 +320,11 @@ export function setHdmiState(enabled: boolean) {
   return disableHdmi();
 }
 
+// HDMI audio (the Pro): whether listening to it is offered
+export function setHdmiAudio(enabled: boolean) {
+  return http.post(enabled ? '/api/vm/hdmi-audio/enable' : '/api/vm/hdmi-audio/disable');
+}
+
 // set HDMI idle timeout in minutes
 export function setHdmiIdleTimeout(minutes: number) {
   return http.post('/api/vm/hdmi/timeout', { minutes });

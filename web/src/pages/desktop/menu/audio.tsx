@@ -79,7 +79,13 @@ const AudioPanel = ({ audio }: { audio: Audio }) => {
       />
       {playing && (
         <div role="status" className="text-fg-muted text-xs">
-          {t(receiving ? 'audio.receiving' : 'audio.waiting')}
+          {t(
+            receiving
+              ? 'audio.receiving'
+              : audio.hdmi && audio.hdmiSignal === false
+                ? 'audio.noHdmiSound'
+                : 'audio.waiting'
+          )}
         </div>
       )}
       {error && (

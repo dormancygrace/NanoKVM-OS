@@ -102,7 +102,7 @@ Screen &current()
 
 struct SourceTiming {
 	Clock::time_point expires{};
-	int width = 0, height = 0;
+	int width = 0, height = 0, fps = 0;
 } source_timing;
 
 int applied_capture_fps = -1;
@@ -181,6 +181,7 @@ std::pair<int, int> capture_input_size()
 
 int capture_rate_limit(int width, int height)
 {
+	if (axera_codecs) return 120;
 	// The native capture_rate.hpp table: with the video overclock the encoder sustains about 250 Mpix/s.
 	struct Tier {
 		int long_side, short_side, fps;
@@ -214,18 +215,39 @@ void set_camera_pixel_rate(std::uint64_t pixels_per_second)
 	camera_pixel_rate = pixels_per_second;
 }
 
-Screen capture_screen()
+int hdmi_rate_limit(int fps)
+{
+	// The receiver truncates fractional timings (59.94, 29.97, ...).
+	if (fps < 10) return 120;
+	for (int nominal : {24, 25, 30, 40, 50, 60, 75, 90, 100, 120})
+		if (fps == nominal || fps == nominal - 1) return nominal;
+	return validate_fps(fps);
+}
+
+int avc_rate_limit(const Screen &s, int width, int height)
+{
+	if (width <= 0 || height <= 0) return s.fps;
+	auto [w, h] = stream_size(width, height, s.width, s.height);
+	if (w <= 0 || h <= 0) return s.fps;
+	// The Pro encoder signals AVC Level 5.1 (983040 macroblocks/s).
+	int blocks = ((w + 15) / 16) * ((h + 15) / 16);
+	return std::min(s.fps, std::max(1, 983040 / blocks));
+}
+
+Screen capture_screen(bool avc)
 {
 	Screen next = current();
 	auto now = Clock::now();
 	if (now > source_timing.expires) {
 		auto [w, h] = capture_input_size();
 		source_timing = {now + std::chrono::seconds(1), w, h};
+		if (axera_codecs) source_timing.fps = hdmi_rate_limit(read_video_value("/run/nanokvm/input_fps"));
 	}
 	int limit = std::min(capture_rate_limit(source_timing.width, source_timing.height),
 	                     capture_rate_limit(next.width, next.height));
+	if (axera_codecs) limit = source_timing.fps;
 	for (auto &[viewer, fps] : viewer_rates) limit = std::min(limit, fps);
-	if (camera_pixel_rate) {
+	if (!axera_codecs && camera_pixel_rate) {
 		std::uint64_t input = source_timing.width > 0 && source_timing.height > 0
 		                          ? std::uint64_t(source_timing.width) * std::uint64_t(source_timing.height)
 		                          : 0;
@@ -238,6 +260,7 @@ Screen capture_screen()
 		applied_capture_fps = next.fps;
 		vision::set_capture_fps(next.fps);
 	}
+	if (axera_codecs && avc) next.fps = avc_rate_limit(next, source_timing.width, source_timing.height);
 	return next;
 }
 
@@ -272,7 +295,7 @@ bool h264_allowed_for(int input_width, int input_height, std::uint16_t stream_he
 {
 	if (input_width <= 0 || input_height <= 0) return true;
 	auto [w, h] = h264_output_size(input_width, input_height, stream_height);
-	return std::max(w, h) <= 2560 && h <= 1920;
+	return std::max(w, h) <= h264_max_long_side && h <= h264_max_height;
 }
 
 bool stream_scaled(int input_width, int input_height, std::uint16_t stream_height)

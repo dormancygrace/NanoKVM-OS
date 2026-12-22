@@ -1,6 +1,6 @@
 #!/bin/sh
 # Load the Wi-Fi driver for the SDIO card on this board; fail at once without
-# a supported card (S30wifi then does not wait for wlan0). udev does not load
+# a supported card (wifi then does not wait for wlan0). udev does not load
 # these drivers (modprobe.d/nanokvm-wifi.conf). IDs follow aicbsp_sdio_ids.h.
 set -eu
 [ "${1:-}" = start ] || exit 0
@@ -32,7 +32,7 @@ aic8800_standards() {
     [ "$vht" = N ] || he=$(standard_flag wifi.he "$2")
     mkdir -p "$MODPROBE_DIR"
     temporary=$(mktemp "$MODPROBE_DIR/.nanokvm-wifi-standards.XXXXXX")
-    printf '%s\n' '# Managed by S25wifimod from /etc/kvm/wifi.vht and wifi.he.' \
+    printf '%s\n' '# Managed by wifi-driver from /etc/kvm/wifi.vht and wifi.he.' \
         "options aic8800_fdrv vht_on=$vht he_on=$he" > "$temporary"
     chmod 644 "$temporary"
     mv -f "$temporary" "$STANDARDS_CONF"

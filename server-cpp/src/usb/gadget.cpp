@@ -16,6 +16,7 @@
 #include <fcntl.h>
 #include <format>
 #include <glob.h>
+#include <sstream>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -23,7 +24,33 @@ namespace nkos::usb {
 
 namespace {
 
-constexpr int in_endpoint_limit = 6, out_endpoint_limit = 7;
+std::optional<std::string> read(const std::string &path);
+
+struct Budget {
+	int in, out, total;
+};
+
+Budget endpoint_budget()
+{
+	// usb-gadget binds the first UDC. In host mode it can disappear entirely.
+	glob_t paths{};
+	std::optional<std::string> value;
+	if (::glob("/sys/class/udc/*", 0, nullptr, &paths) == 0)
+		value = read(std::string(paths.gl_pathv[0]) + "/endpoint_budget");
+	::globfree(&paths);
+	if (value) {
+		Budget b{};
+		std::istringstream input(*value);
+		if (input >> b.in >> b.out >> b.total && b.in >= 0 && b.out >= 0 &&
+		    b.total >= std::max(b.in, b.out) && b.total <= 30 && b.total <= b.in + b.out) {
+			// The SG2002 TX FIFO allocation qualifies only six IN endpoints.
+			if constexpr (std::string_view(alpine_arch) == "riscv64") b.in = std::min(b.in, 6);
+			return b;
+		}
+	}
+	// Older kernels and host mode have no UDC attribute.
+	return std::string_view(alpine_arch) == "aarch64" ? Budget{7, 7, 14} : Budget{6, 7, 13};
+}
 constexpr std::size_t max_usb_string = 126;
 constexpr const char *fallback_serial_number = "0123456789ABCDEF";
 constexpr const char *remote_media_device = "/dev/nbd0";
@@ -278,7 +305,16 @@ std::string gadget_serial_number_at(const std::string &root)
 std::string chip_serial_number(const std::string &uid_path)
 {
 	auto data = read(uid_path);
-	if (!data) return fallback_serial_number;
+	if (!data) {
+		// Match the two gadget scripts on boards without cvi-base.
+		auto mac = read("/sys/class/net/eth0/address");
+		unsigned char sum[64];
+		if (!mac || !EVP_Digest(mac->data(), mac->size(), sum, nullptr, EVP_sha512(), nullptr))
+			return fallback_serial_number;
+		std::string serial;
+		for (int i = 0; i < 8; ++i) serial += std::format("{:02x}", sum[i]);
+		return serial;
+	}
 	// strings.Fields: the second field.
 	std::vector<std::string> fields;
 	std::string current;
@@ -439,7 +475,7 @@ Composition read_composition(const std::string &dir, const std::string &gadget)
 	s.identity = read_identity(dir);
 	s.storage_identity = read_storage_identity(dir);
 	s.user_disk = disk && gotext::trim_space(read(join(dir, "usb.userdisk")).value_or("")) == user_disk_image;
-	// Absent or not a count: one drive, as S03usbdev reads it.
+	// Absent or not a count: one drive, as usb-gadget reads it.
 	std::string drives = read(join(dir, "usb.image_drives")).value_or("");
 	drives = drives.substr(0, drives.find('\n'));
 	if (drives.size() == 1 && drives[0] >= '2' && drives[0] < '1' + image_drive_limit) s.image_drives = drives[0] - '0';
@@ -472,7 +508,8 @@ std::string validate(const Composition &s)
 	if (s.mode == "hid-only" && (s.network || s.disk || s.audio || s.printer || s.webcam))
 		return "USB network, disk, audio, printer and webcam are unavailable in HID-only mode";
 	auto [in, out] = endpoint_usage(s);
-	if (in > in_endpoint_limit || out > out_endpoint_limit) return "USB endpoint budget exceeded";
+	auto budget = endpoint_budget();
+	if (in > budget.in || out > budget.out || in + out > budget.total) return "USB endpoint budget exceeded";
 	if (s.user_disk && !s.disk) return "the user disk needs the virtual disk";
 	if (s.image_drives < 1 || s.image_drives > image_drive_limit) return "invalid number of image drives";
 	if (auto e = validate(s.storage_identity); !e.empty()) return e;
@@ -550,8 +587,9 @@ std::string response_json(Composition s, const std::string &role, const std::str
 	                            b(s.disk), b(s.serial), b(s.audio), b(s.printer), b(s.webcam),
 	                            b(s.keyboard || s.relative || s.absolute),
 	                            json_string(s.mode));
-	j += std::format(R"("budget":{{"inUsed":{},"inLimit":{},"outUsed":{},"outLimit":{}}},"costs":{{)", in,
-	                 in_endpoint_limit, out, out_endpoint_limit);
+	auto budget = endpoint_budget();
+	j += std::format(R"("budget":{{"inUsed":{},"inLimit":{},"outUsed":{},"outLimit":{},"totalLimit":{}}},"costs":{{)", in,
+	                 budget.in, out, budget.out, budget.total);
 	for (std::size_t i = 0; i < costs.size(); i++)
 		j += std::format(R"({}"{}":{{"in":{},"out":{}}})", i ? "," : "", costs[i].first, costs[i].second.in,
 		                 costs[i].second.out);
@@ -730,7 +768,7 @@ std::string verify_storage_identity_at(const std::string &root, const StorageIde
 	for (int n = image_drive_limit + 1; n >= 0; --n) {
 		std::string kind = n < 3 ? kinds[n] : "disk";
 		std::string lun = root + "/functions/mass_storage.disk0/lun." + std::to_string(n);
-		// LUN n >= 3 is drive n - 1. A drive above the count stays while it holds a medium (S03usbdev).
+		// LUN n >= 3 is drive n - 1. A drive above the count stays while it holds a medium (usb-gadget).
 		if ((layout == StorageLayout::existing && n > 0) || n > image_drives + 1) {
 			struct stat st{};
 			if (::stat(lun.c_str(), &st) != 0) {

@@ -1,4 +1,5 @@
 include core/arch/arm/cpu/cortex-armv8-0.mk
+arm64-platform-cflags += -mtune=ax630c
 
 $(call force,CFG_ARM64_core,y)
 $(call force,CFG_TEE_CORE_NB_CORE,2)

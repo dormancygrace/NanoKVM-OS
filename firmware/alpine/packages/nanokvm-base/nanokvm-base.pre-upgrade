@@ -1,4 +1,17 @@
 #!/bin/sh
+# The server selects HID-only by replacing the active gadget program.
+# Remember the selection before apk replaces or removes that file.
+active=/usr/libexec/nanokvm/usb-gadget
+[ -f "$active" ] || active=/usr/libexec/nanokvm/legacy/S03usbdev
+hid_status=0
+if [ -f "$active" ] && grep -q '^# kvmhwd hid only$' "$active"; then
+    if ! mkdir -p /var/lib/nanokvm || ! touch /var/lib/nanokvm/upgrade-hid ||
+        ! sync -f /var/lib/nanokvm; then
+        echo "Could not record the HID-only profile. Check the USB settings after upgrading." >&2
+        hid_status=1
+    fi
+fi
+
 # IPMI moved into NanoKVM-Server (after 4.2.1). The daemon of the release
 # being replaced is stopped while its init script still exists, and leaves
 # the runlevel, so it frees UDP port 623 for the new server; IPMI that is on
@@ -9,4 +22,4 @@ if [ -x /etc/init.d/nanokvm-ipmi ]; then
     fi
     rc-update del nanokvm-ipmi default >/dev/null 2>&1 || true
 fi
-exit 0
+exit "$hid_status"

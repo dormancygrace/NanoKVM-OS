@@ -11,6 +11,9 @@ Usage:
   axpack.py spl <spl.bin> <out.img> --key private.pem --fw engine.bin
                                      (the boot ROM's 256 KiB first stage)
   axpack.py ddrinit <out.img> --key private.pem         (the DDR-init partition: a header, no payload)
+  axpack.py fdl1 <fdl.bin> <out.img> --key private.pem --fw engine.bin
+                                     (the first download agent of the boot ROM's USB mode)
+  axpack.py fdl2 <u-boot.bin> <out.img> --key private.pem   (the second one: a raw payload)
 Every command exits 1 with a message on a malformed input.
 """
 import argparse, hashlib, os, re, struct, subprocess, sys, tempfile
@@ -483,9 +486,57 @@ def sign_spl(spl, keyfile, fw, capability=0x54FAFE):
         out[base + SPL_FW:base + SPL_FW + len(fw)] = fw
     return bytes(out)
 
+# ---------------------------------------------------------------- download agents (AXDL)
+FDL1_SIZE = 0x16800      # the size the SDK packs FDL1 to
+FDL1_CAP, FDL2_CAP = 0x47AFE, 0x54FAFE
+
+def pad4(b):
+    return b + bytes(-len(b) % 4)
+
+def sign_fdl1(fdl, keyfile, fw, capability=FDL1_CAP):
+    """FDL1 runs from on-chip memory like the first stage, so its header is the ROM's one.
+    The SDK fills the flash fields as for a first stage of this size and names the
+    security engine firmware by its size alone: the host sends that file by itself."""
+    fdl = pad4(fdl)
+    need(0 < len(fdl) <= FDL1_SIZE - HDR_SIZE,
+         'FDL1 of %d bytes, at most %d fit' % (len(fdl), FDL1_SIZE - HDR_SIZE))
+    need(0 < len(fw) <= 80 * 1024, 'firmware of %d bytes, at most %d fit' % (len(fw), 80 * 1024))
+    h = header(fdl, keyfile, capability, 48, 308, 444)
+    backup = (2 * HDR_SIZE + len(fdl) + SPL_COPY - 1) & -SPL_COPY
+    fw_at = (backup + len(fdl) + SPL_COPY - 1) & -SPL_COPY
+    struct.pack_into('<IIII', h, 28, 0x06010504, backup, fw_at, fw_at + SPL_COPY)
+    struct.pack_into('<I', h, 16, len(fw))
+    struct.pack_into('<I', h, 856, 0x03000400)
+    return (seal(h) + fdl).ljust(FDL1_SIZE, b'\0')
+
+def sign_fdl2(uboot, keyfile):
+    """FDL2 is the header of the first stage's images before a raw binary: FDL1 receives it
+    at the header's address and enters the binary behind the header."""
+    need(len(uboot) > 0, 'empty FDL2')
+    return sign(pad4(uboot), keyfile, FDL2_CAP)
+
+def split_fdl(data, kind):
+    """Returns the payload of a signed download agent after checking what FDL1 and the ROM
+    read without secure boot: magic, capability, size and both sums."""
+    need(kind in ('fdl1', 'fdl2'), 'unknown download agent %s' % kind)
+    need(len(data) >= HDR_SIZE and struct.unpack_from('<I', data, 4)[0] == HDR_MAGIC,
+         'no Axera header')
+    h = data[:HDR_SIZE]
+    cap, size = struct.unpack_from('<II', h, 8)
+    need(cap == (FDL1_CAP if kind == 'fdl1' else FDL2_CAP), 'capability %#x' % cap)
+    need(0 < size <= len(data) - HDR_SIZE and size % 4 == 0, 'payload size %d' % size)
+    need(len(data) == (FDL1_SIZE if kind == 'fdl1' else HDR_SIZE + size),
+         'file of %d bytes' % len(data))
+    need(struct.unpack_from('<I', h, 0)[0] == word_sum(h, 2, (HDR_SIZE - 8) // 4), 'header sum')
+    payload = data[HDR_SIZE:HDR_SIZE + size]
+    need(struct.unpack_from('<I', h, 20)[0] == word_sum(payload, 0, size // 4), 'payload sum')
+    need(struct.unpack_from('<I', h, 44)[0] == 0x02000800, 'not an RSA-2048 key')
+    return payload
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['pack', 'sign', 'check', 'hdrcheck', 'spl', 'ddrinit'])
+    ap.add_argument('cmd', choices=['pack', 'sign', 'check', 'hdrcheck', 'spl', 'ddrinit',
+                                    'fdl1', 'fdl2'])
     ap.add_argument('inp'); ap.add_argument('out', nargs='?')
     ap.add_argument('--mode', default='lz', choices=['lz', 'lit'])
     ap.add_argument('--key'); ap.add_argument('--expect'); ap.add_argument('--fw')
@@ -512,6 +563,14 @@ def main():
             img = (sign_spl(data, key, open(a.fw, 'rb').read()) if a.cmd == 'spl'
                    else sign(b'', key))
             open(out, 'wb').write(img)
+            print('signed %d bytes, sha256 %s' % (len(img), hashlib.sha256(img).hexdigest()))
+        elif a.cmd in ('fdl1', 'fdl2'):
+            need(a.out and a.key, '%s needs an output file and --key' % a.cmd)
+            need(a.cmd == 'fdl2' or a.fw, 'fdl1 needs --fw')
+            img = (sign_fdl1(data, a.key, open(a.fw, 'rb').read()) if a.cmd == 'fdl1'
+                   else sign_fdl2(data, a.key))
+            split_fdl(img, a.cmd)
+            open(a.out, 'wb').write(img)
             print('signed %d bytes, sha256 %s' % (len(img), hashlib.sha256(img).hexdigest()))
         elif a.cmd == 'hdrcheck':
             h, _ = split_image(data)

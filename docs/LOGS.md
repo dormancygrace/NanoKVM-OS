@@ -21,7 +21,7 @@ On the device, read the system log with `tail -f /run/log/messages`. `logread` d
 file, not its shared-memory buffer.
 
 An Ethernet port without a cable adds nothing to the system log. DHCP on Ethernet runs only while the port has a
-link (`S30eth` watches it and logs each change once). Before, udhcpc broadcast a request every second on an
+link (`ethernet` watches it and logs each change once). Before, udhcpc broadcast a request every second on an
 unplugged port, and those lines made up 97 % of the system log.
 
 **The archive is on the SD card.** Once a minute the server appends the new

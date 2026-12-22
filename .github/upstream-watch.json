@@ -127,6 +127,17 @@
       "report_only": "The vendor versions the complete SDK. Review the pinned paths together."
     },
     {
+      "name": "Sipeed AX620E SDK (Pro download agents)",
+      "path": "soc/ax630c/sources.lock",
+      "pattern": "^# SDK_VERSION=V([0-9.]+_[0-9]+)$",
+      "kind": "index",
+      "url": "https://raw.githubusercontent.com/sipeed/maix_ax620e_sdk/main/build/version.mak",
+      "upstream_pattern": "^SDK_VERSION=V([0-9.]+_[0-9]+)$",
+      "separator": "_",
+      "lock_entry": "ax620e-fdl",
+      "report_only": "build-fdl.sh requires the revision of ax620e-sdk. Move both entries together."
+    },
+    {
       "name": "NanoKVM LLVM SDK",
       "path": "soc/sg2002/llvm/release",
       "pattern": "^LLVM_VERSION=([0-9.]+)$",

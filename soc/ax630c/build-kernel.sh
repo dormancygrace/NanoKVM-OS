@@ -12,7 +12,7 @@
 #               imgsign/private.pem); without it only the unsigned GZIPD
 #               payloads are written
 #
-# clang, ld.lld, llvm-* and dtc come from PATH (LLVM 23), with the
+# clang, ld.lld, llvm-* (nanokvm-llvm) and dtc come from PATH, with the
 # platform/build.sh prerequisites. Outputs in OUT:
 #   Image, ax630c-nanokvm-pro-stock.dtb (dtc -p 4096 -a 8),
 #   kernel.gz, dtb.gz (GZIPD payloads), kernel.img, dtb.img (signed, with -k),
@@ -84,7 +84,8 @@ cp "$here/kernel/ksyms-keep.txt" "$ksrc/nanokvm-ksyms-keep.txt"
 "$ksrc/scripts/config" --file "$kout/.config" --set-str INITRAMFS_SOURCE "$out/initramfs/list"
 # Match the SG2002 build. Host Rust and BTF tools would change olddefconfig
 # even though this kernel uses neither Rust nor BTF.
-kmake=(make -C "$ksrc" O="$kout" ARCH=arm64 LLVM=1 -j"$(nproc)"
+# KCFLAGS: the kernel sets the instruction set, nanokvm-llvm the schedule.
+kmake=(make -C "$ksrc" O="$kout" ARCH=arm64 LLVM=1 -j"$(nproc)" KCFLAGS=-mtune=ax630c
        PAHOLE=nkos-no-pahole RUSTC=nkos-no-rustc BINDGEN=nkos-no-bindgen)
 "${kmake[@]}" olddefconfig >/dev/null
 # the committed config must already be complete: only the initramfs path may differ

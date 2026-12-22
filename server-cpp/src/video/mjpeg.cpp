@@ -36,12 +36,10 @@ namespace {
 using namespace std::chrono_literals;
 using Clock = std::chrono::steady_clock;
 
-constexpr const char *blocked_message = "MJPEG is unavailable while the HDMI input is 3840x2160: use H.264 or H.265";
 constexpr int blocked_result = -8;
 constexpr int unchanged_result = 5;
 constexpr int tiles_result = 6;
 constexpr int tiles_unsupported = -9;
-constexpr int max_long_side = 2560;
 constexpr auto refusal_hold = 500ms;
 constexpr auto duplicate_refresh = 5s;
 constexpr auto write_timeout = 5s;
@@ -309,7 +307,7 @@ void log_blocked()
 {
 	if (!s.blocked_logged) {
 		s.blocked_logged = true;
-		log::info("{}", blocked_message);
+		log::info("{}", mjpeg_blocked_message);
 	}
 }
 
@@ -317,7 +315,7 @@ void log_blocked()
 bool blocked()
 {
 	auto [w, h] = capture_input_size();
-	if (std::max(w, h) <= max_long_side) {
+	if (std::max(w, h) <= mjpeg_max_long_side) {
 		s.blocked_logged = false;
 		return false;
 	}
@@ -327,7 +325,7 @@ bool blocked()
 
 void refuse(http::Response &res)
 {
-	res.json(409, std::string(R"({"code":-3,"msg":)") + api::quote(blocked_message) + R"(,"data":null})");
+	res.json(409, std::string(R"({"code":-3,"msg":)") + api::quote(mjpeg_blocked_message) + R"(,"data":null})");
 }
 
 // The IVE driver is loaded on first use (it is kept out at boot); a driver that gives up on a full HD operation

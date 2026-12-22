@@ -24,12 +24,9 @@ base  file  /etc/modprobe.d/nanokvm-accelerators.conf     0644  soc/sg2002/rootf
 base  file  /etc/modprobe.d/nanokvm-wifi.conf             0644  soc/sg2002/rootfs/modprobe.d/nanokvm-wifi.conf
 base  file  /usr/libexec/nanokvm/activate-kernel          0755  soc/sg2002/rootfs/compat/nanokvm-activate-kernel
 base  file  /usr/libexec/nanokvm/firstboot-storage        0755  soc/sg2002/rootfs/compat/nanokvm-firstboot-storage
-base  file  /usr/libexec/nanokvm/legacy/S15kvmhwd         0755  soc/sg2002/rootfs/compat/S15kvmhwd
-base  file  /usr/libexec/nanokvm/legacy/S25wifimod        0755  soc/sg2002/rootfs/kvmapp/system/init.d/S25wifimod
-base  file  /usr/libexec/nanokvm/legacy/S94hwcrypto      0755  soc/sg2002/rootfs/kvmapp/system/init.d/S94hwcrypto
-base  link  /etc/init.d/S15kvmhwd                         -     /usr/libexec/nanokvm/legacy/S15kvmhwd
-base  link  /etc/init.d/S25wifimod                        -     /usr/libexec/nanokvm/legacy/S25wifimod
-base  link  /etc/init.d/S94hwcrypto                      -     /usr/libexec/nanokvm/legacy/S94hwcrypto
+base  file  /usr/libexec/nanokvm/hardware                 0755  soc/sg2002/rootfs/compat/hardware
+base  file  /usr/libexec/nanokvm/wifi-driver              0755  soc/sg2002/rootfs/kvmapp/system/init.d/wifi-driver
+base  file  /usr/libexec/nanokvm/hwcrypto                 0755  soc/sg2002/rootfs/kvmapp/system/init.d/hwcrypto
 base  file  /usr/sbin/nanokvm-wifi-tx-live                0755  soc/sg2002/rootfs/compat/nanokvm-wifi-tx-live
 base  file  /usr/sbin/nanokvm-wifi-tx-policy              0755  soc/sg2002/rootfs/compat/nanokvm-wifi-tx-policy
 base  file  /usr/sbin/nanokvm_update_edid                 0755  @tools/nanokvm_update_edid
@@ -41,7 +38,6 @@ app   file  /kvmapp/kvm_system/kvm_system                 0755  @system/kvm_syst
 app   tree  /kvmapp/server/dl_lib                         0644  @native
 app   tree  /usr/share/licenses/nanokvm/native           0644  @native-licenses
 app   file  /kvmapp/system/bin/usb-audio-capture          0755  @tools/usb-audio-capture
-app   file  /kvmapp/system/init.d/S15kvmhwd               0755  soc/sg2002/rootfs/compat/S15kvmhwd
 app   file  /kvmapp/system/share/usb-audio/SOURCE         0644  @tools/usb-audio/SOURCE
 app   file  /kvmapp/system/share/usb-audio/tinyalsa-LICENSE 0644 @tools/usb-audio/tinyalsa-LICENSE
 app   file  /kvmapp/system/tool/E21_NanoKVM.bin           0644  soc/sg2002/support/nanokvm_update_edid/E21_NanoKVM.bin
@@ -59,3 +55,6 @@ firmware file /usr/share/nanokvm/board-defaults/sensor_cfg.ini.LT    0644 soc/sg
 kernel tree /usr/lib/nanokvm/boot                  0644  @boot
 kernel tree /usr/share/licenses/nanokvm-kernel/initramfs 0644 @licenses/initramfs
 kmod   tree /lib/modules                           0644  @lib/modules
+
+# Complete an interrupted HID-only migration before binding the gadget.
+base file /usr/libexec/nanokvm/usb-restore 0755 firmware/alpine/compat/nanokvm-usb-restore

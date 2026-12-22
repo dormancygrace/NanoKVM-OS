@@ -2,7 +2,7 @@
 # The webcam for the computer (UVC function uvc.0): nkos-uvc owns the
 # function's video node. The kernel keeps the whole composite device off the
 # bus until a program holds that node, and unbinding the gadget waits until
-# the node is closed. S03usbdev starts this after it binds the gadget and
+# the node is closed. usb-gadget starts this after it binds the gadget and
 # stops it before it unbinds.
 #
 # The processes are found by name, not by a pid file: a worker whose parent

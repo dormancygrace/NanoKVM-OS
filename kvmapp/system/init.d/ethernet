@@ -11,9 +11,9 @@ RESERVE_INET="192.168.90.1/22"
 : "${NANOKVM_ETH_VLAN_STATE:=/run/nanokvm-eth-vlan}"
 : "${NANOKVM_ETH_LINK:=/boot/eth.link}"
 : "${NANOKVM_ETHTOOL:=ethtool}"
-: "${NANOKVM_WIFI_SCRIPT:=/etc/init.d/S30wifi}"
+: "${NANOKVM_WIFI_SCRIPT:=/usr/libexec/nanokvm/wifi}"
 : "${NANOKVM_IP:=ip}"
-: "${NANOKVM_IPV6_INIT:=/etc/init.d/S02ipv6}"
+: "${NANOKVM_IPV6_INIT:=/usr/libexec/nanokvm/ipv6}"
 : "${NANOKVM_MODPROBE:=modprobe}"
 : "${NANOKVM_UDHCPC:=udhcpc}"
 : "${NANOKVM_ARPING:=arping}"
@@ -170,7 +170,7 @@ stop_dhcp() {
     pid=$(cat "$NANOKVM_ETH_DHCP_PID")
     kill "$pid" 2>/dev/null || true
     if ! wait_gone "$pid" 30; then
-        logger -t S30eth "waiting for DHCP client $pid to release its lease"
+        logger -t ethernet "waiting for DHCP client $pid to release its lease"
         wait_gone "$pid" "${1:+$(($1 - 30))}" || return 1
     fi
     rm -f "$NANOKVM_ETH_DHCP_PID"
@@ -191,10 +191,10 @@ watch_link() {
         [ "$carrier" = "$last" ] && return 0
         last=$carrier
         if [ "$carrier" = 1 ]; then
-            logger -t S30eth "eth0 link up: DHCP on $iface"
+            logger -t ethernet "eth0 link up: DHCP on $iface"
             dhcp_running || start_dhcp "$iface"
         else
-            logger -t S30eth "eth0 has no link: DHCP waits for one"
+            logger -t ethernet "eth0 has no link: DHCP waits for one"
             stop_dhcp
         fi
     }
@@ -316,7 +316,7 @@ start() {
         "$NANOKVM_IPV6_INIT" interface eth0 || return 1
     fi
     # A running access point with internet forwards through Ethernet: a new
-    # VLAN interface needs its forwarding and NAT (S30wifi ap-uplinks).
+    # VLAN interface needs its forwarding and NAT (wifi ap-uplinks).
     if [ -x "$NANOKVM_WIFI_SCRIPT" ]; then
         "$NANOKVM_WIFI_SCRIPT" ap-uplinks || echo "Could not update the access point's uplinks" >&2
     fi

@@ -305,7 +305,7 @@ bool Engine::prepare(const Archive *a, const Options &o, Plan &p, Preview &v, Er
 			}
 			put("etc/kvm/cron/crontabs/root", gostr::join(lines, "\n"), 0600);
 		}
-		// S10uuid needs these files to exist before it applies the chip hostname.
+		// identity needs these files to exist before it applies the chip hostname.
 		put("etc/hostname", "nanokvm\n", 0644);
 		put("etc/hosts", "127.0.0.1 localhost nanokvm\n::1 localhost\n", 0644);
 		put("etc/timezone", "UTC\n", 0644);

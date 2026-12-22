@@ -1,0 +1,39 @@
+Subject: [PATCH] usb: gadget: expose IN, OUT and total endpoint slots per UDC
+
+--- a/drivers/usb/gadget/udc/core.c
++++ b/drivers/usb/gadget/udc/core.c
+@@ -1854,6 +1854,26 @@
+ }
+ static DEVICE_ATTR_RO(state);
+ 
++/* ep_list excludes EP0. Count hardware slots, including claimed endpoints,
++ * so changing a configuration does not change its own budget. An endpoint
++ * assignable in either direction still consumes only one slot.
++ */
++static ssize_t endpoint_budget_show(struct device *dev,
++				    struct device_attribute *attr, char *buf)
++{
++	struct usb_udc *udc = container_of(dev, struct usb_udc, dev);
++	unsigned int in = 0, out = 0, total = 0;
++	struct usb_ep *ep;
++
++	gadget_for_each_ep(ep, udc->gadget) {
++		in += ep->caps.dir_in;
++		out += ep->caps.dir_out;
++		total += ep->caps.dir_in || ep->caps.dir_out;
++	}
++	return sysfs_emit(buf, "%u %u %u\n", in, out, total);
++}
++static DEVICE_ATTR_RO(endpoint_budget);
++
+ static ssize_t function_show(struct device *dev, struct device_attribute *attr,
+ 			     char *buf)
+ {
+@@ -1905,6 +1925,7 @@
+ 	&dev_attr_srp.attr,
+ 	&dev_attr_soft_connect.attr,
+ 	&dev_attr_state.attr,
++	&dev_attr_endpoint_budget.attr,
+ 	&dev_attr_function.attr,
+ 	&dev_attr_current_speed.attr,
+ 	&dev_attr_maximum_speed.attr,

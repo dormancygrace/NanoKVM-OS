@@ -39,6 +39,7 @@ void OLED_Clear(void);
 void OLED_Fill(void);
 void OLED_Init(void);
 void OLED_Revolve(void);
+void OLED_Display_On(void);
 void OLED_DisplayTurn(uint8_t i);
 void OLED_ColorTurn(uint8_t i);
 void OLED_ShowCharTurn(uint8_t x,uint8_t y,char chr,uint8_t sizey);

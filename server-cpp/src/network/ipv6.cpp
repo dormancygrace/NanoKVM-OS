@@ -1,6 +1,6 @@
 // IPv6 per interface, as the Go server's service/network/ipv6.go: /etc/kvm/network/ipv6 ("eth0=static
-// eth0.address=2001:db8::10/64 eth0.gateway=2001:db8::1 wlan0=1"), applied by the embedded S02ipv6 script, which is also
-// installed as /etc/init.d/S02ipv6 for the next boot. extra is a fixed address beside the automatic ones (DHCPv6 mode
+// eth0.address=2001:db8::10/64 eth0.gateway=2001:db8::1 wlan0=1"), applied by the embedded ipv6 script, which is also
+// installed as /usr/libexec/nanokvm/ipv6 for the next boot. extra is a fixed address beside the automatic ones (DHCPv6 mode
 // only), saved in /etc/kvm/network/ipv6-extra ("wlan0=fd00::10/64"), which earlier releases do not read.
 
 #include "network/internal.hpp"
@@ -187,7 +187,7 @@ void parse_ipv6_extra(const std::string &text, IPv6Policy &policy)
 		std::string name = field.substr(0, eq);
 		IPv6Setting setting, normalized;
 		if (eq != std::string::npos) setting.extra = field.substr(eq + 1);
-		// Hexadecimal groups only, as S02ipv6 reads the file: both leave out the same lines.
+		// Hexadecimal groups only, as ipv6 reads the file: both leave out the same lines.
 		if (eq == std::string::npos || !managed(name) || setting.extra.empty() ||
 		    setting.extra.find('.') != std::string::npos || setting.normalized(normalized)) {
 			log::warn("IPv6: ignored additional address line: {}", field);
@@ -245,7 +245,7 @@ std::optional<LiveIPv6> live_ipv6(const std::string &iface, const Addr &ip)
 	return std::nullopt;
 }
 
-// The extra address S02ipv6 recorded for the interface while it is still there as the script added it (S02ipv6
+// The extra address ipv6 recorded for the interface while it is still there as the script added it (ipv6
 // owned): with that prefix length, permanent, not a duplicate.
 std::optional<Prefix> owned_extra(const std::string &iface)
 {
@@ -260,7 +260,7 @@ std::optional<Prefix> owned_extra(const std::string &iface)
 	return prefix;
 }
 
-// The lock S02ipv6 takes over a run (ipv6.lock in the run directory), held here over a whole change. Not inherited
+// The lock ipv6 takes over a run (ipv6.lock in the run directory), held here over a whole change. Not inherited
 // by the script: it is told instead (NANOKVM_IPV6_LOCKED).
 class PolicyLock {
 public:
@@ -399,12 +399,6 @@ Error initialize_ipv6_policy()
 	std::lock_guard lock(ipv6_mutation);
 	IPv6Policy policy;
 	if (auto err = read_ipv6_policy(policy)) return err;
-	const std::string &path = paths.ipv6_boot_script;
-	auto data = read_file(path);
-	if (!data || *data != ipv6_boot_script_text) {
-		if (auto err = write_file(path + ".new", ipv6_boot_script_text, 0755)) return err;
-		if (auto err = rename(path + ".new", path)) return err;
-	}
 	if (!ipv6_policy_any(policy)) {
 		auto [done, err] = apply_ipv6_off();
 		if (done || err) return err;
@@ -555,8 +549,8 @@ std::optional<IPv6Policy> ipv6_next_policy(const IPv6Request &req, const IPv6Pol
 std::pair<int, std::string> set_ipv6(const IPv6Request &req)
 {
 	std::lock_guard lock(ipv6_mutation);
-	// Held from reading the saved policy to the end of the save or the recovery: a run of S02ipv6 for an interface
-	// (udev, S30eth, S30wifi) waits and then reads what this change saved, never the policy from before it.
+	// Held from reading the saved policy to the end of the save or the recovery: a run of ipv6 for an interface
+	// (udev, ethernet, wifi) waits and then reads what this change saved, never the policy from before it.
 	PolicyLock policy_lock;
 	IPv6Policy previous;
 	if (read_ipv6_policy(previous)) return {-1, "failed to read IPv6 configuration"};
@@ -580,7 +574,7 @@ std::pair<int, std::string> set_ipv6(const IPv6Request &req)
 		auto owned = owned_extra(req.interface);
 		had_extra = owned && owned->str() == it->second.extra;
 	}
-	// A directory of this change's own, where S02ipv6 notes an additional address it hands back to its DHCPv6 lease:
+	// A directory of this change's own, where ipv6 notes an additional address it hands back to its DHCPv6 lease:
 	// the recovery from this change, and nothing else, may take that address back.
 	how.handoff = path_join(paths.temp_dir, "nanokvm-ipv6-handoff-XXXXXX");
 	if (!::mkdtemp(how.handoff.data())) return {-2, "failed to apply IPv6 configuration"};

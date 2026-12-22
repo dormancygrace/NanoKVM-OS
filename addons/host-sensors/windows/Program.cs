@@ -526,7 +526,7 @@ them the report is marked as limited.";
             }
 
             // The NanoKVM's address on its USB network: the adapter is known
-            // by the first four bytes of its address (S03usbdev sets
+            // by the first four bytes of its address (usb-gadget sets
             // 48:da:35:6d on the computer's side), the NanoKVM is its DHCP
             // server, or .1 of the adapter's network.
             private static string FindAddress()

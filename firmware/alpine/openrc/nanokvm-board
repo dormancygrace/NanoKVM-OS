@@ -2,7 +2,7 @@
 
 description="NanoKVM board identity and hardware setup"
 
-: "${NANOKVM_BOARD_LEGACY_DIR:=/usr/libexec/nanokvm/legacy}"
+: "${NANOKVM_BOARD_HELPER_DIR:=/usr/libexec/nanokvm}"
 
 depend() {
     need nanokvm-storage
@@ -14,8 +14,8 @@ depend() {
 }
 
 # The same package installs the scripts.
-run_legacy() {
-    "$NANOKVM_BOARD_LEGACY_DIR/$1" start
+run_helper() {
+    "$NANOKVM_BOARD_HELPER_DIR/$1" start
 }
 
 start() {
@@ -30,8 +30,8 @@ start() {
     # receiver must not skip the device identity used by the network. Nor do
     # they stop the board: its consumers start without video then, and only a
     # failed settings recovery above keeps them stopped (docs/BOOT.md).
-    for script in S02config S10uuid S15kvmhwd; do
-        run_legacy "$script" || failed="$failed $script"
+    for script in board-config identity hardware; do
+        run_helper "$script" || failed="$failed $script"
     done
     if [ -n "$failed" ]; then
         ewarn "NanoKVM board setup incomplete:$failed; starting without it"

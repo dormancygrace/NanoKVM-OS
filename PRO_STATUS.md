@@ -65,6 +65,7 @@ The checklist tracks individual milestones on this Pro Desk. A check covers only
 - [x] [AIC8801 Wi-Fi scans on 2.4 and 5 GHz](https://github.com/dormancygrace/NanoKVM-OS/pull/1450)
 - [ ] Wi-Fi client and access point validation
 - [x] Bluetooth kernel configuration (Classic and LE)
+- [x] AIC8800 SDIO Bluetooth controller registration (hci0)
 - [ ] Bluetooth pairing
 - [x] LT6911UXC input mode detection and [HDMI capture](https://github.com/dormancygrace/NanoKVM-OS/pull/1443)
 - [x] [Software MJPEG and screenshots](https://github.com/dormancygrace/NanoKVM-OS/pull/1446) with [NEON scaling](https://github.com/dormancygrace/NanoKVM-OS/pull/1453)
@@ -74,9 +75,12 @@ The checklist tracks individual milestones on this Pro Desk. A check covers only
 - [x] Hardware H.264 encoding
 - [x] Hardware H.265 encoding
 - [x] [HDMI audio capture through I²S and Opus encoding](https://github.com/dormancygrace/NanoKVM-OS/pull/1518) on Pro Desk-B with LT6911UXC
-- [ ] HDMI audio selection and playback in the web UI
+- [x] HDMI audio source selection in the web UI
+- [ ] HDMI playback in a browser session
 - [x] NPU acceleration
 - [x] USB DWC3 device controller initialization
+- [x] Three HID functions, NCM and ACM together (7 IN and 3 OUT)
+- [ ] Physical USB host peripherals and VBUS
 - [x] [Host detects the keyboard, mouse and absolute pointer](https://github.com/dormancygrace/NanoKVM-OS/pull/1441)
 - [x] [USB networking with DHCP and HTTPS](https://github.com/dormancygrace/NanoKVM-OS/pull/1459)
 - [x] [USB audio playback captured as Opus](https://github.com/dormancygrace/NanoKVM-OS/pull/1457)
@@ -86,8 +90,10 @@ The checklist tracks individual milestones on this Pro Desk. A check covers only
 - [x] [Status screen framebuffer and backlight](https://github.com/dormancygrace/NanoKVM-OS/pull/1470)
 - [x] [Display wakes on simulated knob turns and presses](https://github.com/dormancygrace/NanoKVM-OS/pull/1471)
 - [ ] Visual check of the panel, touchscreen and physical controls
-- [ ] ATX power management
+- [x] ATX line discovery by Device Tree name
+- [ ] Power, reset and LED checks on a connected ATX header
 - [x] Interrupt-driven temperature monitoring
+- [x] CPU frequency ceilings with schedutil (208, 500, 800 and 1200 MHz)
 - [ ] Fan control
 
 ## 🖥️ NanoKVM OS integration
@@ -102,6 +108,7 @@ The checklist tracks individual milestones on this Pro Desk. A check covers only
 - [x] [Screen Watch classification](soc/ax630c/README.md#screen-watch) on 20 synthetic screens
 - [ ] Screen Watch notifications from a live HDMI source
 - [ ] Add-ons
+- [x] RAM standby storage release on the loop-backed Pro root
 - [ ] Signed OTA updates
 - [ ] Offline updates
 - [x] Factory firmware migration

@@ -1,0 +1,183 @@
+diff --git a/drivers/staging/fbtft/fb_jd9853.c b/drivers/staging/fbtft/fb_jd9853.c
+index 2803ed2..c171ec7 100644
+--- a/drivers/staging/fbtft/fb_jd9853.c
++++ b/drivers/staging/fbtft/fb_jd9853.c
+@@ -30,10 +30,9 @@
+  *    fb_info*, `info->par` is slab garbage well past the end of that object,
+  *    and fbtft_remove_common() makes an indirect call through it. (The SDK's
+  *    own fb_jd9853_hkc_2_01.c is the repaired copy: it uses par->extra and
+- *    orders its teardown the other way round.) This driver keeps no private
+- *    state at all, so there is nothing to clobber -- but the operational rule
+- *    stands regardless, because it is cheap: the module is loaded at boot and
+- *    never unloaded (docs/mini-display.md).
++ *    orders its teardown the other way round.) The pixel cache uses
++ *    par->extra too. The module is loaded at boot and
++ *    never unloaded.
+  *
+  *  - **memcpy_reverse32().** It is not a panel requirement. It cancels the
+  *    32-bit endian swap the vendor's own SPI master performs in DMA
+@@ -63,6 +62,7 @@
+ #include <linux/init.h>
+ #include <linux/kernel.h>
+ #include <linux/module.h>
++#include <linux/unaligned.h>
+ #include <video/mipi_display.h>
+ 
+ #include "fbtft.h"
+@@ -82,7 +82,8 @@
+  * The panel is a 172-column window on a 240-column controller array: columns
+  * 0x22..0xCD inclusive is exactly 172, and rows 0x000..0x13F is exactly 320.
+  * The vendor driver hardcodes this window and ignores set_addr_win()'s
+- * arguments entirely, which is why write_vmem below must send whole frames.
++ * arguments entirely, so keep it for initialization
++ * and the full-frame fallback.
+  */
+ #define JD9853_COL_START	0x0022
+ #define JD9853_COL_END		0x00cd
+@@ -120,7 +121,7 @@ static int set_var(struct fbtft_par *par)
+  * The window is fixed, so the arguments are ignored -- see JD9853_COL_START.
+  * The pair of writes after it is the vendor's: TEAR_ON (V-blank only, which
+  * makes the panel drive its TE pad whether or not anything listens) and then
+- * RAMWR, which arms the controller for the pixel stream write_vmem sends.
++ * RAMWR, which arms the controller for pixel data.
+  */
+ static void set_addr_win(struct fbtft_par *par, int xs, int ys, int xe, int ye)
+ {
+@@ -150,21 +151,101 @@ static void set_addr_win(struct fbtft_par *par, int xs, int ys, int xe, int ye)
+ 	write_reg(par, MIPI_DCS_WRITE_MEMORY_START);
+ }
+ 
+-/*
+- * WHOLE FRAMES, ALWAYS. fbtft's deferred io calls set_addr_win() with the
+- * dirty line range and then write_vmem() with the matching byte range -- but
+- * set_addr_win() above cannot express a range, so a partial update would land
+- * the dirty rows at the top of the panel. The vendor driver has the same
+- * constraint and resolves it the same way: its write_vmem ignores offset and
+- * len and pushes the entire 110 080-byte framebuffer.
+- *
+- * That is ~17 ms of SPI at the 52 MHz this bus actually runs (208 MHz SSI
+- * clock, /4), and the two consumers -- the status daemon at 0.5 Hz and the
+- * live HDMI preview at ~10 Hz -- both write whole frames anyway.
++struct jd9853_cache {
++	bool retry;
++	bool valid;
++	u16 pixels[172 * 320];
++};
++
++/* Use DMA-safe command storage and propagate address setup failures too. */
++static int send_command(struct fbtft_par *par, u8 cmd, int len, u16 lo, u16 hi)
++{
++	int ret;
++
++	gpiod_set_value(par->gpio.dc, 0);
++	par->buf[0] = cmd;
++	ret = par->fbtftops.write(par, par->buf, 1);
++	if (ret || !len)
++		return ret;
++
++	gpiod_set_value(par->gpio.dc, 1);
++	put_unaligned_be16(lo, par->buf);
++	put_unaligned_be16(hi, par->buf + 2);
++	return par->fbtftops.write(par, par->buf, len);
++}
++
++/* Deferred I/O reports page damage. Trim it to the changed RGB565 bounds
++ * before packing a single contiguous transfer in controller scan order.
+  */
+-static int write_vmem_full(struct fbtft_par *par, size_t offset, size_t len)
++static void update_display(struct fbtft_par *par, unsigned int first,
++			   unsigned int last)
+ {
+-	return fbtft_write_vmem16_bus8(par, 0, par->info->fix.smem_len);
++	struct jd9853_cache *cache = par->extra;
++	const u16 *fb = (const u16 *)par->info->screen_buffer;
++	__be16 *tx = par->txbuf.buf;
++	int left = 172, right = -1, top = 320, bottom = -1;
++	int x, y, n = 0, ret;
++
++	if (!cache) {
++		set_addr_win(par, 0, 0, 0, 0);
++		ret = fbtft_write_vmem16_bus8(par, 0, par->info->fix.smem_len);
++		goto out;
++	}
++
++	if (!cache->valid || first > last || last >= 320) {
++		left = top = 0;
++		right = 171;
++		bottom = 319;
++	} else {
++		for (y = first; y <= last; y++) {
++			const u16 *src = fb + y * 172;
++			const u16 *old = cache->pixels + y * 172;
++
++			if (!memcmp(src, old, 172 * sizeof(*src)))
++				continue;
++			for (x = 0; x < left && src[x] == old[x]; x++)
++				;
++			left = min(left, x);
++			for (x = 171; x > right && src[x] == old[x]; x--)
++				;
++			right = max(right, x);
++			top = min(top, y);
++			bottom = y;
++		}
++		if (right < left)
++			return;
++	}
++
++	for (y = top; y <= bottom; y++) {
++		for (x = left; x <= right; x++) {
++			u16 pixel = fb[y * 172 + x];
++
++			cache->pixels[y * 172 + x] = pixel;
++			tx[n++] = cpu_to_be16(pixel);
++		}
++	}
++
++	ret = send_command(par, MIPI_DCS_SET_COLUMN_ADDRESS, 4,
++			   JD9853_COL_START + left, JD9853_COL_START + right);
++	if (!ret)
++		ret = send_command(par, MIPI_DCS_SET_PAGE_ADDRESS, 4, top, bottom);
++	if (!ret)
++		ret = send_command(par, MIPI_DCS_WRITE_MEMORY_START, 0, 0, 0);
++	if (!ret) {
++		gpiod_set_value(par->gpio.dc, 1);
++		ret = par->fbtftops.write(par, tx, n * sizeof(*tx));
++	}
++	/* After a failed transfer the next redraw must repair the whole panel. */
++	cache->valid = !ret;
++	if (ret && !cache->retry && par->info->fbdefio) {
++		cache->retry = true;
++		par->fbtftops.mkdirty(par->info, 0, par->info->var.yres);
++	} else {
++		cache->retry = false;
++	}
++out:
++	if (ret)
++		dev_err_ratelimited(par->info->device, "LCD update failed: %d\n", ret);
+ }
+ 
+ /*
+@@ -191,6 +272,13 @@ static int init_display(struct fbtft_par *par)
+ {
+ 	int i;
+ 
++	/* Other rotations and small staging buffers keep the vendor window. */
++	if (!par->info->var.rotate && par->info->var.xres == 172 &&
++	    par->info->var.yres == 320 && par->info->fix.line_length == 344 &&
++	    par->txbuf.len >= 110080 && !par->startbyte)
++		par->extra = devm_kzalloc(par->info->device,
++					  sizeof(struct jd9853_cache), GFP_KERNEL);
++
+ 	for (i = 0; i < 2; i++) {
+ 		mdelay(100);
+ 		par->fbtftops.reset(par);
+@@ -263,7 +351,7 @@ static struct fbtft_display display = {
+ 		.init_display = init_display,
+ 		.set_var = set_var,
+ 		.set_addr_win = set_addr_win,
+-		.write_vmem = write_vmem_full,
++		.update_display = update_display,
+ 		.blank = blank,
+ 	},
+ };

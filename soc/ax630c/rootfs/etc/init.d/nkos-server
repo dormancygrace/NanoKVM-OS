@@ -17,7 +17,7 @@ depend() {
 }
 
 # The video settings are the device's: write the defaults where a setting is
-# missing (a fresh image), as S95nanokvm does on the SG2002, without its
+# missing (a fresh image), as application does on the SG2002, without its
 # initial EDID profile. Keep the first connection
 # on MJPEG even if the hardware video encoder failed to probe.
 start_pre() {

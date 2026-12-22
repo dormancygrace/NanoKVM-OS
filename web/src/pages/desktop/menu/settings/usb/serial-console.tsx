@@ -56,7 +56,7 @@ export const SerialConsole = ({ serial, disk }: { serial: boolean; disk: boolean
   useEffect(() => {
     if (!serial) return;
     void load();
-    // S03usbdev attaches or removes the helper disk with the composition.
+    // usb-gadget attaches or removes the helper disk with the composition.
     window.addEventListener(api.usbCompositionChangedEvent, load);
     return () => window.removeEventListener(api.usbCompositionChangedEvent, load);
   }, [serial, load]);

@@ -1,5 +1,5 @@
 // GET /api/vm/memory/status and POST /api/vm/memory/swap (admin), as the Go server's service/vm/memory-status.go:
-// memory, cache and swap use, the zram and SD swap (S38memory configures them), the video memory pool.
+// memory, cache and swap use, the zram and SD swap (memory configures them), the video memory pool.
 
 #include "system/memory.hpp"
 
@@ -23,7 +23,7 @@ namespace nkos::system {
 
 namespace {
 
-constexpr const char *memory_service = "/etc/init.d/S38memory";
+constexpr const char *memory_service = "/usr/libexec/nanokvm/memory";
 
 struct Swap {
 	bool enabled = false, available = false;

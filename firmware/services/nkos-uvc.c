@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /*
  * nkos-uvc: the user-space half of the USB camera the NanoKVM presents to the
- * computer (configfs function uvc.0, created by S03usbdev).
+ * computer (configfs function uvc.0, created by usb-gadget).
  *
  * The UVC gadget function keeps the whole composite device off the bus until a
  * process opens its video node and subscribes to UVC_EVENT_SETUP; closing it
@@ -10,7 +10,7 @@
  * process restarts it if it ever dies.
  *
  * It answers the computer's video-streaming requests (probe/commit over the
- * formats and frames S03usbdev configured: MJPEG and H.264), queues frames
+ * formats and frames usb-gadget configured: MJPEG and H.264), queues frames
  * while the computer streams (MJPEG at the committed rate, H.264 as they
  * come), and takes frames from the application over a Unix socket. The
  * application learns from the same socket when the computer starts and stops

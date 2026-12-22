@@ -16,13 +16,15 @@ from Sipeed's SDK, and a full eMMC image replaces the stock system.
 | `uboot/` | Patches for U-Boot v2026.10, the board's defconfig among them |
 | `boot/` | Patches for the boot stages (TF-A) |
 | `sources.lock` | The Arm GNU toolchain and the pinned paths of Sipeed's AX620E SDK |
-| `tools/axpack.py` | Packs a file into a GZIPD payload, signs it into an Axera boot image, and signs the first-stage loader |
+| `tools/axpack.py` | Packs a file into a GZIPD payload, signs it into an Axera boot image, and signs the first-stage loader and the download agents |
+| `tools/axp.py` | Packs and checks the AXDL bundle (`.axp`) |
 | `build-kernel.sh` | Builds the kernel, the dtb and both boot images |
 | `build-uboot.sh` | Builds U-Boot and its `uboot` partition image |
 | `build-rootfs.sh` | Builds the root file system image |
 | `build-server.sh` | Builds NanoKVM-Server, its helpers and the web UI for aarch64 |
 | `build-boot.sh` | Builds the first-stage loader, its DDR-init partition and TF-A |
-| `build-image.sh` | Assembles the full eMMC image |
+| `build-fdl.sh` | Builds the two download agents of the boot ROM's USB download mode |
+| `build-image.sh` | Assembles the full eMMC image and, with the agents, the AXDL bundle |
 | `build-release.sh` | Builds the boot chain, kernel, server, root filesystem and slot B installer for the [Release workflow](../../docs/RELEASE-NAMING.md) |
 | `build-slot-b.sh` | Builds the [first-install package](slot-b.md) for the factory system in A |
 
@@ -118,7 +120,6 @@ On top of them:
   WDT2, the peripheral DMA controller and the RTC. The SoC description leaves
   these nodes disabled. Patch 0056 enables I2C7 for Desk touch input.
   The UART DMA requests belong to the peripheral controller.
-  HDMI audio and panel SPI still use programmed I/O.
 - `0049` schedules LT6911 detection on `system_percpu_wq`. This keeps
   the per-CPU scheduling policy of the deprecated `system_wq`.
 - `0050` adds ten disabled blocks. The two I2C target ports need a
@@ -138,6 +139,22 @@ On top of them:
   heap pools with one reusable 256 MiB CMA area. VIN uses
   `vb2-dma-contig`. The client requests cached capture buffers with
   `V4L2_MEMORY_FLAG_NON_COHERENT` and exports them to the codecs.
+- `0058` enables the AX620E peripheral DMA controller. The Pro routes I2S
+  receive request 17 and SPI2 receive/transmit requests 13 and 12 to
+  three channels. UART stays on interrupts. The LCD uses a 110080-byte
+  RGB565 buffer so the driver sends a complete frame in one DMA transfer.
+  Short command transfers still use the SPI FIFO. Five full refreshes
+  completed with five DMA interrupts and no SPI errors or timeouts.
+  At 48 kHz, six separate stereo captures of 80 periods (1024 frames
+  per period) produced 480 DMA interrupts. The 750 Hz left and 1125 Hz
+  right test signals stayed on their respective channels.
+- `0059` keeps SPI2 at 52 MHz. The JD9853 driver keeps a
+  110080-byte copy of the last RGB565 frame and sends the smallest
+  rectangle enclosing all changes. Unchanged frames need no SPI traffic.
+  The framebuffer stays 172 × 320. Call `fsync` on its file descriptor
+  after drawing through `mmap` to flush pending work immediately.
+  On a failed transfer the driver queues one full repaint. A second
+  failure leaves the cache invalid until the next client update.
 
 I saw no RTC counter progress in three 1.5-second samples with both
 clock gates open. The second register range overlaps the common clock
@@ -177,6 +194,9 @@ reads and encoding by themselves do not request a higher minimum. During
 a session, `scaling_min_freq` should read 1200000 kHz with the default
 limits. After the last viewer leaves, it should return to 208000 kHz
 even if the capture remains open.
+
+The CPU setting limits the maximum frequency. The governor can still
+lower the clock at idle and thermal cooling can reduce the maximum further.
 
 The `soc-thermal` zone and its hwmon mirror report the same die sensor
 in millidegrees Celsius. The dashboard reads the thermal zone. I read
@@ -347,15 +367,15 @@ SSH authentication mode is restored before the listener starts.
 
 Without the file `/init` goes on with the bring-up. If any of steps 2-4
 fails, it unmounts both file systems and does the same, so the board ends in
-slot A with the file gone; if it cannot unmount them, it resets. In the image, once `sshd` runs, `nkos-boot-ok` creates
+slot A with the file gone; if it cannot unmount them, it resets. After the SSH policy succeeds, `nkos-boot-ok` creates
 `/media/stock/nkos/boot-once` again and sets the booted slot's BOOTABLE bit
 in `TOP_CHIPMODE_GLB_BACKUP0` (`nkos-boot-ok.c`). Only then `nkos-watchdog`
 takes the watchdog over with busybox `watchdog` at a 60 s timeout; stopping
 it disarms the watchdog. The next reset, a `reboot` or a watchdog reset after
-a hang, boots the image again. A boot in which `sshd` does not start or the
-confirmation fails resets on the watchdog into slot A, 60 s after the switch. Only the
-start of `sshd` counts, not an address: a board that gets no DHCP lease
-stays on the image. Without an RTC, `swclock` starts the clock at the
+a hang, boots the image again. When SSH is enabled, a failed daemon start prevents confirmation.
+An explicit SSH disable also survives a reboot and counts as a successful
+policy decision. Failure to confirm triggers a watchdog reset to A after
+60 seconds. Confirmation does not require a DHCP lease. Without an RTC, `swclock` starts the clock at the
 last shutdown time until chrony sets it.
 
 To install it from the stock system, after writing slot B as above:
@@ -396,14 +416,13 @@ uses `rootfs/kvm_pro.c` for VIN, `rootfs/transform.c` for DMA buffers
 and image operations, and `rootfs/hantro.c` for the encoders.
 
 I use `-mcpu=ax630c` for the AArch64 programs and libraries I compile,
-including the initramfs and boot helper, when Clang supports the
-[NanoKVM profile](https://github.com/dormancygrace/nanokvm-llvm/pull/67).
-Put the unpacked toolchain's `bin` directory first on PATH for these
-builds. The profile selects both the instruction set and scheduling
-model. I leave `-march` and `-mtune` unset. Older compilers use
-`-mcpu=cortex-a53+nocrypto`. Both targets enable NEON and CRC32.
-Plain `cortex-a53` also enables AES, PMULL and SHA instructions that
-the Pro lacks. Alpine packages keep their distribution flags.
+including the initramfs and boot helper. It is the
+[nanokvm-llvm](https://github.com/dormancygrace/nanokvm-llvm) profile of
+the Pro and selects both the instruction set, with NEON and CRC32, and the
+scheduling model. Plain `cortex-a53` also enables AES, PMULL and SHA
+instructions that the Pro lacks. The kernel, its
+modules and the boot stages set their own instruction set and take the
+schedule with `-mtune=ax630c`. Alpine packages keep their distribution flags.
 
 I build the pinned OpenSSL with `-O3` and the Pro CPU profile. The
 [Alpine build](https://github.com/alpinelinux/aports/blob/3.25-stable/main/openssl/APKBUILD)
@@ -456,6 +475,21 @@ AArch64. This setting does not affect the JENC hardware encoder.
 - VENC encodes H.264 and H.265 through the V4L2 Request API. H.264 uses
   driver rate control and signals full-range colour. H.265 adjusts the quantizer from frame sizes, so
   the requested bit rate is approximate.
+- Pro uses the measured HDMI rate and viewer limits instead of the SG2002
+  encoder tiers and shared camera budget. AVC Level 5.1 still limits the
+  output to 983040 macroblocks/s. The LT6911UXC and LT6911D offer the same
+  refresh rates, including 1080p120.
+- The table shows native capture and encode throughput on a Pro Desk with
+  LT6911UXC. Each run encoded 100 frames of a static text chart with no
+  scaling or network transport. The HDMI source set each timing directly.
+  HDMI refresh and delivered frame rate can differ.
+
+  | HDMI input | MJPEG fps | H.264 fps | H.265 fps |
+  | --- | ---: | ---: | ---: |
+  | 1920×1080 at 120 Hz | 74.0 | 109.0 | 110.1 |
+  | 2560×1440 at 60 Hz | 45.5 | 60.5 | 60.6 |
+  | 3840×2160 at 30 Hz | 19.6 | 29.9 | 29.5 |
+
 - With a 2560×1440 input at 60 Hz, short runs at 1920×1080 reached
   54 fps for JPEG and 60 fps for H.264 and H.265 with VPP. Scaling
   on the CPU gave 23–25 fps. All three reached 60 fps at 1280×720.
@@ -601,7 +635,7 @@ start after `nkos-watchdog`. They do not delay boot confirmation or trigger
 a rollback on failure. The server can run without the USB gadget.
 
 - `nkos-usb` runs the USB gadget script of the SG2002 system
-  (`kvmapp/system/init.d/S03usbdev`, also `/etc/init.d/S03usbdev`, where the
+  (`kvmapp/system/init.d/usb-gadget`, also `/usr/libexec/nanokvm/usb-gadget`, where the
   server runs it when the USB settings change; the settings live in
   `/etc/kvm/usb`, which the image marks for the server with
   `/usr/share/nanokvm/usb-flags-layout` and `/etc/kvm/usb/.layout-v1`). The default composition is keyboard, mouse and touch
@@ -613,6 +647,11 @@ a rollback on failure. The server can run without the USB gadget.
   device mode restores the saved composition. Off leaves the gadget
   unbound. Use Ethernet or Wi-Fi for this change because USB networking
   disconnects with the gadget.
+
+  The UDC reports 7 IN and 7 OUT endpoints excluding EP0. I checked
+  all three HID functions together with NCM and ACM at high speed.
+  The host kernel includes HID, SCSI disks, USB mass storage, UAS and CDC ACM.
+  Switching to Host also loads the webcam and USB audio modules.
 
   Power the Pro separately and disconnect the computer from HID before
   selecting Host. The board's ability to supply 5 V on HID is unconfirmed.
@@ -643,7 +682,9 @@ a rollback on failure. The server can run without the USB gadget.
   On Desk-B with LT6911UXC, a 48 kHz stereo HDMI test delivered a 750 Hz
   left tone and a 1125 Hz right tone through I²S to the Lt6911UXC ALSA card.
   Both channels survived Opus encoding with `usb-audio-capture --mic 0 0`
-  on that board. The web server still offers USB and camera audio only.
+  on that board. The audio menu offers HDMI independently of
+  the USB gadget. HDMI uses a separate WebRTC connection and shares its
+  capture process across listeners. Browser playback still needs verification.
   The LT6911D audio path needs a hardware test.
   It loads `hantro-vpu` after VIN to register JENC and VENC.
 - `nkos-server` runs the server under `supervise-daemon`, which restarts it
@@ -655,8 +696,8 @@ a rollback on failure. The server can run without the USB gadget.
 
 Ethernet is the SG2002 system's too: its `nanokvm-network` service (the
 `net` the other services need) runs
-`kvmapp/system/init.d/S30eth` in the background, also
-`/etc/init.d/S30eth`, where the server runs it when the network settings
+`kvmapp/system/init.d/ethernet` in the background, also
+`/usr/libexec/nanokvm/ethernet`, where the server runs it when the network settings
 change. It takes DHCP while eth0 has a link, or the fixed address, VLAN and
 link mode of the `/boot/eth.*` files the server writes; `/boot` is a
 directory of the root file system here. The server installs its udhcpc
@@ -667,7 +708,7 @@ The bring-up `/init` gives eth0 its factory MAC address and leaves it down:
 runlevel, so eth0 gets the default qdisc (fq_codel) of the system settings.
 
 The USB network is the SG2002 system's too: while NCM or RNDIS is on,
-`nkos-usb` runs `firmware/alpine/compat/S30usbnet` after the gadget script,
+`nkos-usb` runs `firmware/alpine/compat/usb-network` after the gadget script,
 which gives usb0 its address and serves DHCP and DNS to the computer
 through `nkos-usb-internet` and dnsmasq; the `nanokvm-usb-internet` service
 watches it and shares the uplink when the USB settings ask for it. The
@@ -684,22 +725,22 @@ the image has and the state does not are copied in. Single files under
 `/etc` (host name, hosts, time zone, chrony, machine-id, SSH host keys) are
 copied in at boot and saved at shutdown, because a bind would fail the
 rename that replaces them; a change to them is lost when the power goes
-before a clean shutdown. As the SG2002's `S02config` does,
+before a clean shutdown. As the SG2002's `board-config` does,
 `nkos-state` also imports `/boot/sshd_config` and the manual DNS servers in
 `/boot/resolv.conf` into `/etc`. The root password and root's authorized keys stay
 the stock system's (`/init` installs them). When the state directory cannot
 be used the device starts with the image's settings; removing it (`/nkos/state`
 on the stock system) starts over from them.
 
-IPv6 follows the network settings as on the SG2002: `S30eth` and `S30wifi`
-run `S02ipv6` for the interface they bring up, which turns IPv6 on or off
+IPv6 follows the network settings as on the SG2002: `ethernet` and `wifi`
+run `ipv6` for the interface they bring up, which turns IPv6 on or off
 and starts the DHCPv6 client (`dhcpv6`) where the setting asks for it. The
 image runs no udev, so the SG2002's rule for interfaces added later is not
-installed; `S30wifi` applies the setting to `wlan0` itself.
+installed; `wifi` applies the setting to `wlan0` itself.
 
 Scheduled tasks run as on the SG2002: `/etc/crontabs` links to
 `/etc/kvm/cron/crontabs` (kept with the settings), `nkos-policy` runs
-`S49persistent-cron` for the spool link, and `crond` runs the tasks through
+`persistent-cron` for the spool link, and `crond` runs the tasks through
 `run-task`. The image also carries `nkos-totp-reset`, the UPS selector check
 in `/etc/conf.d/nut-upsd`, the AI agent's instructions and the video state
 links in `/kvmapp/kvm`.
@@ -712,8 +753,10 @@ the size on the panel's 320x172 face (`/dev/fb0` is 172x320 portrait, mounted
 turned: face pixel (x, y) is framebuffer row 319 - x, column y). Display off
 and on switch the backlight. A press of the knob's button or a turn wakes
 the screen. The Pro build has none of the board service's I2C, factory reset
-or Wi-Fi setup code. `nkos-display` loads the
-panel driver after the boot is confirmed and runs the service.
+or Wi-Fi setup code. After boot confirmation, `nkos-display` takes over
+the panel and runs the status service.
+
+The U-Boot logo stays on the LCD until the first status frame.
 
 Under **Settings → System**, the Pro shows LCD power, sleep time and
 two independent wake controls. The layout editor is hidden on Pro.
@@ -729,34 +772,34 @@ the interrupt and closing it holds the controller in reset. There is
 no touch navigation or controller firmware update.
 
 The developer archive (`dev-archive`) and the headless-Linux console helper
-(its script and the read-only disk `S03usbdev` attaches with USB serial and
+(its script and the read-only disk `usb-gadget` attaches with USB serial and
 the virtual drive) are the SG2002 system's too; `build-rootfs.sh` builds the
 helper disk with `scripts/build-serial-console-disk.py`.
 
 The USB printer and the webcam are the SG2002 system's: `build-server.sh`
 builds the IPP helpers (`nkos-ipp`, `nkos-ipp-engine`) with
-`server-cpp/build-ipp.sh` and `nkos-uvc`, and `S03usbdev` runs `usb-ipp` and
+`server-cpp/build-ipp.sh` and `nkos-uvc`, and `usb-gadget` runs `usb-ipp` and
 `usb-uvc` for them when the USB settings turn them on.
 
 The system settings are the SG2002 system's: the `sysctl.d` files of
 `firmware/alpine/etc/sysctl.d` (queueing, TCP, panic after an oops,
 Ethernet and Wi-Fi on one subnet, hardening) and the sshd limits of
 `firmware/alpine/etc/ssh/sshd_config.d`. `nkos-policy` runs two scripts of
-that system at boot, before the server: `S34mssclamp`, the TCP MSS clamp
-(an nftables table), and `S38memory`, the zram and file swap of
+that system at boot, before the server: `mss-clamp`, the TCP MSS clamp
+(an nftables table), and `memory`, the zram and file swap of
 `/etc/kvm/memory.conf`, which the server changes through
-`/etc/init.d/S38memory`. zram is off by default, as on the SG2002 without
+`/usr/libexec/nanokvm/memory`. zram is off by default, as on the SG2002 without
 2160p capture; the file swap is `/swapfile` in the root file system image.
 
 Wi-Fi is the SG2002 system's as well: `nanokvm-network` runs
-`kvmapp/system/init.d/S30wifi`, which loads the driver through
-`soc/sg2002/rootfs/kvmapp/system/init.d/S25wifimod` while Wi-Fi is on (udev
+`kvmapp/system/init.d/wifi`, which loads the driver through
+`soc/sg2002/rootfs/kvmapp/system/init.d/wifi-driver` while Wi-Fi is on (udev
 does not load it, `modprobe.d/nanokvm-wifi.conf`), joins the networks the
 server saves, or runs the access point. Both scripts are also in
 `/etc/init.d`, where the server runs them. The image adds wpa_supplicant,
 hostapd, iw and nftables for them. The access point's address comes from a
-hash of the chip UID on the SG2002; on the Pro, S30wifi hashes eth0's MAC
-address, as S03usbdev does.
+hash of the chip UID on the SG2002; on the Pro, wifi hashes eth0's MAC
+address, as usb-gadget does.
 
 `nanokvm-mdns`, the SG2002 system's service, starts avahi-daemon (which
 starts D-Bus) unless the server's mDNS setting is off
@@ -819,6 +862,25 @@ slot the SPL chose, the stock 4.19 kernel as well as the mainline one.
   U-Boot asks BL31 for the trusted OS UID; a BL31 without a secure payload
   dispatcher answers `SMC_UNK`, and U-Boot then removes the reservation from
   the device tree it passes to Linux. Any other answer keeps it.
+- `0029` targets only the Desk with the JD9853 panel. It drives the
+  Desk SPI, GPIO and PWM pins without detecting the panel. Do not use
+  this bootloader on a different board wiring.
+  It initializes the JD9853 once, sends `display/boot-logo.rgb565` and
+  enables PWM0 in U-Boot. The single pass retains 400 ms of settling
+  delays. The 112-pixel-wide mark and the wordmark share a 320 × 172
+  canvas. The file contains big-endian RGB565 pixels
+  in panel order, 172 pixels per row and 320 rows. The first pixel is
+  the top right of the landscape image. The packaged bootloader includes
+  the image and leaves the eMMC logo partitions untouched.
+  After the SPI transfer completes, U-Boot adds `nanokvm,boot-logo`
+  to the panel node. Kernel patch `0060` skips reset and the first
+  blank frame in that case. Without the marker the Linux driver runs
+  the full initialization sequence. Set `options fb_jd9853 force_init=1`
+  in `/etc/modprobe.d/panel.conf` before boot to force that sequence
+  even when the marker is present.
+  To reproduce the artwork, install librsvg (`rsvg-convert`), DejaVu
+  Sans Bold and Pillow, then run `python3 display/boot-logo.py > logo.rgb565`
+  from this directory and compare with `cmp logo.rgb565 display/boot-logo.rgb565`.
 
 Repack older development images that lack the end token before switching
 to this U-Boot. GZIPD reports a size error for them even when the decoded
@@ -853,7 +915,7 @@ range by address, and without that the output CRC is wrong.
 
 ## Factory slot B installation
 
-For a complete local build, set `LLVM_ROOT` to the pinned NanoKVM LLVM SDK
+For a complete local build, set `C906_ROOT` and `LLVM_ROOT` (see [Build](#build))
 and run `NANOKVM_VERSION=v5.4.0 soc/ax630c/build-release.sh OUT` on an
 x86-64 Linux host with the Release workflow prerequisites. Use a dedicated
 build directory outside the checkout. The local archive is
@@ -880,11 +942,10 @@ eMMC. In Sipeed's USB disk mode (hold the User button while powering on) the
 stock U-Boot shows the eMMC to the computer as a disk, and Etcher, Rufus or
 `dd` writes `nanokvm-pro-emmc.img.xz` to it. That mode belongs to the stock
 U-Boot, so it is gone once the image is written. The way back is the boot
-ROM's download mode (hold User for about 10 s while powering on) with
-Sipeed's AXDL tool and their `.axp` image.
+ROM's download mode with an AXDL bundle (below): Sipeed's `.axp` returns the
+stock system, and `nanokvm-pro.axp` writes this one again.
 
-I build the early stages with the NanoKVM LLVM SDK. The AArch64 target
-uses the SDK tools directly. The C906 backend applies to the SG2002.
+I build the early stages with nanokvm-llvm and `-mtune=ax630c` too.
 
 - The ROM loads the Sipeed AX620E SPL with DDR initialization. The SPL
   loads TF-A, OP-TEE and U-Boot from the selected slot. The DDR-init
@@ -939,31 +1000,91 @@ DHCP lease is not the stock system's. On the first boot `nkos-data` grows
 the file system to the end of the eMMC. An update writes a new image to
 `/media/stock/nkos`, as on the stock partition.
 
+### AXDL bundle
+
+The boot ROM has a USB download mode (hold User for about 10 s while
+powering on; the Pro then enumerates as 32c9:1000). It needs nothing on the
+eMMC, so it works on a board that no longer boots. A host tool, Sipeed's
+AXDL or the open [axdl-rs](https://github.com/ciniml/axdl-rs), reads an
+`.axp` bundle and sends two download agents:
+
+- FDL1 runs from on-chip memory. It is the first-stage loader's tree with the
+  download protocol in place of the boot code: it trains DDR and receives
+  FDL2.
+- FDL2 is the SDK's U-Boot 2020.04. It takes the partition table, stores it
+  as `bootargs` in its own environment on the `env` partition, and writes
+  each file to its partition. It adds the DDR training results of FDL1 to
+  the header written to `ddrinit` and puts the first stage where the boot
+  strap reads it.
+
+`build-fdl.sh` builds both from the pinned SDK, and `build-image.sh -f FDL`
+writes `nanokvm-pro.axp` from the partitions of the full image. An `.axp` is
+a flat ZIP with one XML manifest and the files it names. `tools/axp.py`
+writes the manifest the way the SDK does for this board: the handshake, the
+security engine firmware, FDL1 at 0x3000000, FDL2 at 0x5C000000, an
+unselected erase of `env`, then every partition with a file, the first
+stage last. The table lists all 17 partitions in KiB, the root partition as
+the rest. `env`, `logo`, `logo_b` and `boot` have no file and keep what they
+hold. This U-Boot does not read the environment FDL2 leaves in `env`. Both
+slots name one copy of each file. The root partition is the carrier image,
+not sparse; FDL2 writes it as it arrives. `axp.py check` reads a bundle back:
+member CRCs, the manifest, the order, the sizes against the table, and the
+header and sums of both agents. `pack` runs it on its own output.
+
+FDL1 uses the changes `build-boot.sh` makes for LLD and Clang. Its SPI
+slave driver gets an initial register read where Clang reports an unset
+variable; the USB download does not use that channel. The build directory
+is mapped away, because the linker script takes the debug strings of
+`start.o` into `.text`. I check its entry point, BSS and stack as for the
+first stage.
+FDL2 compiles with Clang and links with GNU ld. The SDK's script merges the
+project's settings into the defconfig. Secure boot, the security engine
+driver and the EFI loader are off: the Pro has no fused key, so FDL2 would
+skip the signature check anyway. I check that it links at 0x5C000400 with
+relative relocations only and that its environment is the `env` partition.
+Its build date is the SDK's version stamp, so the same inputs give the same
+file. `axpack.py fdl1` and `fdl2`
+write the headers of the SDK's `fdl_AX620E_sign.py` and
+`sec_boot_AX620E_sign.py`; for the same input the files are identical,
+with FDL2 padded to a multiple of four bytes first.
+
+Neither agent nor the bundle has run on a Pro yet. Until one has, keep
+Sipeed's `.axp` at hand: their agents are known to work, and a failed
+download leaves the ROM's download mode available.
+
 ## Build
 
-Use the SDK from `soc/sg2002/llvm/release` fetched by the NanoKVM compiler
-bootstrap. Set `LLVM_ROOT` to its extracted directory.
+`soc/sg2002/llvm/fetch WORK` builds nanokvm-llvm, the compiler of both
+platforms, and fetches the LLVM SDK it is based on. nanokvm-llvm comes first
+on PATH; the SDK supplies the tools it does not rebuild.
 
 ```
-export PATH="$LLVM_ROOT/bin:$PATH"
+source soc/sg2002/llvm/release
+export C906_ROOT="$WORK/c906/tool"
+export LLVM_ROOT="$WORK/compiler/LLVM-$LLVM_VERSION-Linux-X64"
+export PATH="$C906_ROOT/bin:$LLVM_ROOT/bin:$PATH"
 soc/ax630c/build-boot.sh -o BOOT
-soc/ax630c/build-kernel.sh -o OUT -s SYSROOT -k BOOT/sdk/tools/imgsign/private.pem
-soc/ax630c/build-uboot.sh -o OUT -k BOOT/sdk/tools/imgsign/private.pem
-soc/ax630c/build-image.sh -o OUT -b BOOT -u UBOOT -k KERNEL -r ROOTFS
+soc/ax630c/build-kernel.sh -o KERNEL -s SYSROOT -k BOOT/sdk/tools/imgsign/private.pem
+soc/ax630c/build-uboot.sh -o UBOOT -k BOOT/sdk/tools/imgsign/private.pem
+soc/ax630c/build-fdl.sh -o FDL
+soc/ax630c/build-image.sh -o IMAGE -b BOOT -u UBOOT -k KERNEL -r ROOTFS -f FDL
 ```
 
 `build-boot.sh` fetches its inputs into `BOOT/downloads` and checks each
 path of the SDK by its Git object id; the SDK's key is then at
 `BOOT/sdk/tools/imgsign/private.pem`. `build-image.sh` takes the outputs of
 the other scripts (`build-kernel.sh` and `build-uboot.sh` with the key) and
-writes `nanokvm-pro-emmc.img.xz`.
+writes `nanokvm-pro-emmc.img.xz`. `build-fdl.sh` and `-f FDL` are optional:
+with them it also writes `nanokvm-pro.axp`. `build-fdl.sh` fetches the SDK's
+U-Boot tree (about 150 MB) and needs `bison` and `flex` besides
+`binutils-aarch64-linux-gnu`.
 
 `build-uboot.sh` takes its own OUT under the same rules as the kernel's and
 writes `u-boot.bin`, `uboot.gz` and, with the key, `uboot.img`.
 Install `binutils-aarch64-linux-gnu` on Debian or Ubuntu. U-Boot uses
 the external AArch64 assembler even when compiled with Clang.
 
-LLVM 23 and dtc come from PATH. OUT must be new, empty or an earlier output
+nanokvm-llvm and dtc come from PATH. OUT must be new, empty or an earlier output
 of the script: it deletes and rebuilds the kernel tree, the build and the
 initramfs below OUT, and refuses an OUT that overlaps SYSROOT, the key or the
 repository. `OUT/SHA256SUMS` lists the files of this run. The key must be
@@ -1048,7 +1169,7 @@ card is lost until a reboot. Boot is not affected.
 ## Continuous integration
 
 The **Pro installer and image contents** job builds slot B on changes
-to Pro or its shared inputs. It uses the pinned LLVM SDK for AArch64 and
+to Pro or its shared inputs. It uses the same nanokvm-llvm build as the SG2002 and
 runs independently of the SG2002 kernel and its execution profile. It
 verifies the installer checksum and compares the server, web entry point,
 capture and audio components, NPU runtime, helpers, models and dictionaries

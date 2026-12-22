@@ -9,7 +9,7 @@
 #               imgsign/private.pem); without it only the unsigned GZIPD
 #               payload is written
 #
-# Requires LLVM 23 and binutils-aarch64-linux-gnu on PATH. Outputs in OUT:
+# Requires nanokvm-llvm and binutils-aarch64-linux-gnu on PATH. Outputs in OUT:
 #   u-boot.bin, uboot.gz (GZIPD payload), uboot.img (signed, with -k),
 #   SHA256SUMS (this run's outputs only).
 set -eo pipefail
@@ -62,13 +62,15 @@ for patch in "$here"/uboot/*.patch; do
     GIT_CEILING_DIRECTORIES=$out git -C "$src" apply --whitespace=nowarn "$patch"
 done
 
+od -An -v -tu1 "$here/display/boot-logo.rgb565" | tr -s " " | sed "s/^ //;s/ /,/g;s/$/,/" > "$src/board/axera/ax630c/boot-logo.h"
+
 build=$out/build
 rm -rf "$build"; mkdir -p "$build"
 # U-Boot passes -no-integrated-as to clang and locates the assembler via
 # aarch64-linux-gnu-elfedit, so both tools must be on PATH.
 make="make -C $src O=$build ARCH=arm CROSS_COMPILE=aarch64-linux-gnu- CC=clang
       LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump
-      STRIP=llvm-strip HOSTCC=clang -j$(nproc)"
+      STRIP=llvm-strip HOSTCC=clang KCFLAGS=-mtune=ax630c -j$(nproc)"
 $make ax630c_nanokvm_pro_defconfig >/dev/null
 $make
 cp "$build/u-boot.bin" "$out/u-boot.bin"

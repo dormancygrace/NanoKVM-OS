@@ -108,7 +108,7 @@ void kvm_wifi_web_config_process()
 {
 	if(ssid_pass_ok()){
 		system("rm /kvmapp/kvm/wifi_try_connect");
-		system("/etc/init.d/S30wifi restart");
+		system("/usr/libexec/nanokvm/wifi restart");
 		kvm_sys_state.wifi_config_process = -1;
 	}
 }
@@ -131,7 +131,7 @@ void kvm_wifi_config_process()
 				!write_private_file("/kvmapp/kvm/ap.pass", kvm_sys_state.wifi_ap_pass)) {
 				break;
 			}
-			system("/etc/init.d/S30wifi ap");
+			system("/usr/libexec/nanokvm/wifi ap");
 
 			kvm_sys_state.wifi_config_process = 1;
 			kvm_sys_state.sub_page = 1;
@@ -145,14 +145,14 @@ void kvm_wifi_config_process()
 		case 2: // 等待输入帐号密码
 			if(ssid_pass_ok()){
 				system("rm /kvmapp/kvm/wifi_try_connect");
-				system("/etc/init.d/S30wifi restart");
+				system("/usr/libexec/nanokvm/wifi restart");
 				kvm_sys_state.wifi_config_process = 3;
 				kvm_sys_state.sub_page = 5;
 				wifi_join_started_ms = kvms::ticks_ms();
 			}
 			break;
 		case 3: // 尝试连接wifi
-			// S30wifi starts wpa_supplicant in the background; SAE and DFS
+			// wifi starts wpa_supplicant in the background; SAE and DFS
 			// channels often take longer than a few seconds. Check on every
 			// round until the join completes or WIFI_JOIN_TIMEOUT passes.
 			if(wifi_connected()){

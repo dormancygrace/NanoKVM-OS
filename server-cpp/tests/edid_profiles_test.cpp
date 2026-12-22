@@ -24,10 +24,19 @@ int main()
 	CHECK(profile_path_at(pro, "/edid", 2160, 60, available) == "/edid/NanoKVM-monitor-2160-30.bin");
 	CHECK(profile_path_at(pro, "/edid", 1440, 50, available) == "/edid/NanoKVM-monitor-1440-50.bin");
 	CHECK(profile_path_at(pro, "/edid", 2160, 30, missing) == "/edid/NanoKVM-monitor-2160.bin");
-	for (auto height : {0, 720, 1080, 1440, 2160, 3440})
+	for (auto height : {0, 1080}) {
+		CHECK(profile_path_at(pro, "/edid", height, 120, available) == "/edid/NanoKVM-monitor-1080-120.bin");
+		CHECK(profile_path_at(pro_d, "/edid", height, 120, available) == "/edid/NanoKVM-monitor-1080-120.bin");
+	}
+	for (auto height : {0, 720, 1080, 1440, 2160, 3440}) {
+		CHECK(monitor_rates(pro_d, height) == monitor_rates(pro, height));
 		for (int fps : {30, 50, 60, 90, 120})
 			CHECK(profile_path_at(pro_d, "/edid", height, fps, available) ==
 			      profile_path_at(pro, "/edid", height, fps, available));
+	}
+	for (auto chip : {"ux", "d"})
+		CHECK(profile_path_at(Hardware{"pcie", chip}, "/edid", 1080, 120, available) ==
+		      "/edid/NanoKVM-monitor-1080-90.bin");
 	const Hardware cube{"alpha", "c"};
 	CHECK(cube.power_cycle());
 	CHECK(!cube.high_refresh());

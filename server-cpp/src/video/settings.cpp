@@ -17,7 +17,6 @@ namespace nkos::video {
 
 namespace {
 
-constexpr int mjpeg_max_long_side = 2560;
 
 struct ModeCapability {
 	std::uint16_t id = 0, height = 0, width = 0;
@@ -138,16 +137,19 @@ std::string capabilities()
 	                                       limit(1080, true), limit(720, true), limit(600, true)};
 	std::vector<RateTier> tiers = {{1280, 720, 120}, {1920, 1088, 100}, {2560, 1440, 60},
 	                               {2560, 1600, 50}, {3440, 1440, 40}, {0, 0, 30}};
+	if (axera_codecs) tiers = {{0, 0, 120}};
 	auto [iw, ih] = capture_input_size();
+	int input_fps = read_video_value("/run/nanokvm/input_fps");
 	bool mjpeg_ok = std::max(iw, ih) <= mjpeg_max_long_side;
 	bool h264_ok = h264_allowed_for(iw, ih, screen().height);
 	std::string mjpeg = std::format(R"({{"available":{}{},"maxSide":{},"tiles":true}})", mjpeg_ok,
 	                                mjpeg_ok ? "" : R"(,"reason":"mjpeg-4k")", mjpeg_max_long_side);
-	std::string h264 = std::format(R"({{"available":{}{},"maxLongSide":2560,"maxHeight":1920}})", h264_ok,
-	                               h264_ok ? "" : R"(,"reason":"h264-4k")");
+	std::string h264 = std::format(R"({{"available":{}{},"maxLongSide":{},"maxHeight":{}{}}})", h264_ok,
+	                               h264_ok ? "" : R"(,"reason":"h264-4k")", h264_max_long_side, h264_max_height,
+	                               axera_codecs ? R"(,"maxMacroblocksPerSecond":983040)" : "");
 	// gin.H: keys in sorted order at every level.
 	std::string input = std::format(R"({{"fps":{},"height":{},"maxFps":{},"receiver":{},"width":{}}})",
-	                                read_video_value("/run/nanokvm/input_fps"), ih, capture_rate_limit(iw, ih),
+	                                input_fps, ih, axera_codecs ? hdmi_rate_limit(input_fps) : capture_rate_limit(iw, ih),
 	                                api::quote(monitor::receiver_model()), iw);
 	std::string portrait_json = std::format(R"({{"enabled":{},"profiles":{},"resolution":{}}})", monitor::portrait_enabled(),
 	                                        json(portraits), monitor::portrait_resolution());
@@ -160,7 +162,6 @@ std::string capabilities()
 	std::string stream = std::format(
 		R"({{"h264":{},"limits":{},"maxFps":120,"minFps":10,"mjpeg":{},"rateTiers":{},"transport":{}}})", h264,
 		json(limits), mjpeg, json(tiers), api::quote(stream_transport()));
-	// The CPU encodes the AX630C's MJPEG and nothing encodes H.264 or H.265 there yet.
 	const char *video_codecs = pool.mjpeg_only ? "[]" : R"(["h264","h265"])";
 	return std::format(
 		R"({{"input":{},"mjpegChromaSelectable":{},"monitor":{},"stream":{},"transports":{{"direct":{},"mjpeg":["mjpeg"],"webrtc":{}}},"videoMemoryMiB":{}}})",
@@ -177,14 +178,14 @@ std::string screen_json()
 {
 	const Screen &s = screen();
 	auto [chroma, fallback] = vision::mjpeg_chroma_status();
-	bool encoder_active = active_codec().has_value();
-	int video_path = encoder_active && read_video_value("/run/nanokvm/now_fps") != 0 ? read_video_value("/run/nanokvm/video_path") : 0;
+	auto codec = active_codec();
+	int video_path = codec && read_video_value("/run/nanokvm/now_fps") != 0 ? read_video_value("/run/nanokvm/video_path") : 0;
 	int hevc_direct = read_line("/etc/kvm/hevc_vi_direct") == "0" ? 0 : 1;
 	bool hevc_supported = file_exists("/sys/module/cv181x_vi/parameters/nk_yuv420") || read_line("/sys/module/cvi_vc_driver/parameters/nk_packed_src") == "1";
 	bool frame_detect = read_line("/etc/kvm/frame_detect") == "1";
 	return std::format(
 		R"({{"bitRate":{},"bitRateAuto":{},"bitRateCap":{},"effectiveFps":{},"fps":{},"frameDetect":{},"height":{},"hevcDirect":{},"hevcDirectSupported":{},"inputHeight":{},"inputWidth":{},"measuredFps":{},"measuredKbps":{},"mjpegChroma":{},"mjpegChromaActive":{},"mjpegChromaFallback":{},"mjpegMeasuredFps":{},"mjpegOutputHeight":{},"mjpegOutputWidth":{},"monitor":{},"monitorHighRefreshSupported":{},"monitorPowerCyclePending":{},"monitorRequiresPowerCycle":{},"monitorSupported":{},"outputHeight":{},"outputWidth":{},"portrait":{},"portraitMaxSupported":{},"portraitResolution":{},"portraitSupported":{},"qhdSupported":{},"quality":{},"uhdSupported":{},"viDirectH264Supported":{},"videoOutputHeight":{},"videoOutputWidth":{},"videoPath":{},"width":{}}})",
-		s.bitrate, s.bitrate_auto, bitrate_cap(), capture_screen().fps, s.fps, frame_detect, s.height, hevc_direct, hevc_supported,
+		s.bitrate, s.bitrate_auto, bitrate_cap(), capture_screen(codec == Codec::h264).fps, s.fps, frame_detect, s.height, hevc_direct, hevc_supported,
 		read_video_value("/run/nanokvm/height"), read_video_value("/run/nanokvm/width"),
 		read_video_value("/run/nanokvm/now_fps"), read_video_value("/run/nanokvm/now_kbps"), s.mjpeg_chroma, chroma,
 		api::quote(fallback), read_video_value("/run/nanokvm/mjpeg_fps"), read_video_value("/run/nanokvm/mjpeg_height"),

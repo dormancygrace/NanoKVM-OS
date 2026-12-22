@@ -333,7 +333,7 @@ find_url() {
             _a=${_mac#48:da:35:6d:}
             _x=$(printf '%d' "0x${_a%:*}")
             _y=$(printf '%d' "0x${_a#*:}")
-            # As S30usbnet does.
+            # As usb-network does.
             [ "$_x" -ne "$_y" ] || _x=$((_x + 1))
             [ "$_x" -lt 255 ] || _x=253
             [ "$_y" -lt 255 ] || _y=254

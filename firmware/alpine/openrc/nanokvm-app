@@ -20,10 +20,10 @@ depend() {
     before chronyd crond
 }
 
-# The server writes it once its web listener is bound; S95nanokvm removes it
+# The server writes it once its web listener is bound; application removes it
 # before starting the server.
 : "${NANOKVM_SERVER_LISTENING:=/run/nanokvm/listening}"
-: "${NANOKVM_APP_START:=/kvmapp/system/init.d/S95nanokvm}"
+: "${NANOKVM_APP_START:=/usr/libexec/nanokvm/application}"
 
 start() {
     local n=0
@@ -41,6 +41,6 @@ start() {
 
 stop() {
     ebegin "Stopping NanoKVM application"
-    /kvmapp/system/init.d/S95nanokvm stop
+    /usr/libexec/nanokvm/application stop
     eend $?
 }

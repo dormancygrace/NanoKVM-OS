@@ -129,8 +129,15 @@ one.
   every few seconds, with an **Open** button. A click on the picture or the
   button opens the remote screen with video and control.
 - **Host**: the power and disk LEDs of the computer (with the host's LEDs on)
-  and the image it is given (with the virtual disk). Without both there is no
-  panel.
+  and the image it is given (with the virtual disk). While the computer's
+  sensors agent reports ([Computer sensors](HOST-SENSORS.md#on-the-overview)),
+  also what the computer is: its name and operating system, model, firmware,
+  processor, memory, time since start, IP addresses and serial number.
+  Without any of these there is no panel.
+- **Computer sensors**, while that agent reports: up to 12 of the computer's
+  own readings as tiles (temperatures, load, memory, fans, disks, network),
+  the ones starred in Computer > Computer sensors or the main ones while
+  none is starred.
 - **KVM switch** (not a viewer's), with a KVM switch in use: its computers as
   rows, each with its mark, number and name. The one on the screen opens the
   remote console at once; another is asked of the switch first, and the

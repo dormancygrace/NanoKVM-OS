@@ -2789,7 +2789,7 @@
         "cycle": "Vypnout a zapnout"
       },
       "title": "Senzory počítače",
-      "about": "Agent nanokvm-sensors v počítači posílá do NanoKVM jeho teploty, napětí a otáčky ventilátorů.",
+      "about": "Agent nanokvm-sensors v počítači posílá do NanoKVM údaje o počítači (model, firmware, procesor, adresy) a jeho hodnoty: teploty, napětí, otáčky ventilátorů, zátěž, paměť, disky a síť. Zobrazuje je Přehled.",
       "download": "Stáhnout místo toho",
       "waiting": "Čeká se na agenta: zatím žádné hlášení.",
       "serialUnavailable": "USB sériový port není součástí USB kompozice.",
@@ -2820,7 +2820,10 @@
       "diskMissing": "Pomocný disk chybí: je potřeba virtuální disk v USB kompozici a opětovné připojení USB zařízení",
       "agentVersion": "agent {{version}}",
       "agentUpdate": "NanoKVM OS obsahuje agenta verze {{version}}. Pro aktualizaci znovu spusťte instalaci senzorů z pomocného disku v počítači.",
-      "serialConsole": "Počítač má na tomto portu přihlašovací konzoli (nastavuje ji pomocník sériové konzole), takže jej senzory nemohou používat. Zvolte USB síť."
+      "serialConsole": "Počítač má na tomto portu přihlašovací konzoli (nastavuje ji pomocník sériové konzole), takže jej senzory nemohou používat. Zvolte USB síť.",
+      "star": "Zobrazit {{name}} v Přehledu",
+      "starred": "V Přehledu",
+      "starHint": "Hvězdička přidá hodnotu do Přehledu, nejvýše {{count}}. Dokud není označena žádná, Přehled zobrazuje ty hlavní."
     },
     "groups": {
       "host": "Počítač",
@@ -3326,7 +3329,14 @@
       "powerStatus": "Stav napájení",
       "poweredOn": "Zapnutý",
       "poweredOff": "Vypnutý",
-      "unknown": "Neznámý"
+      "unknown": "Neznámý",
+      "model": "Model",
+      "board": "Základní deska",
+      "firmware": "Firmware",
+      "processor": "Procesor",
+      "cores": "jádra: {{cores}}, vlákna: {{threads}}",
+      "addresses": "IP adresy",
+      "serial": "Sériové číslo"
     },
     "screen": {
       "title": "Vzdálená konzole",

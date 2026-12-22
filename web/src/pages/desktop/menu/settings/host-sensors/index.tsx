@@ -1,20 +1,24 @@
 import { useEffect, useState } from 'react';
 import { Alert, Button, Checkbox, InputNumber, Select } from 'antd';
-import { DownloadIcon } from 'lucide-react';
+import clsx from 'clsx';
+import { DownloadIcon, StarIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import {
   agentInfo,
   groupSensors,
   isShown,
+  maxPinned,
   newerVersion,
   sensorKey,
   sensorValue,
   viewOverrides,
+  type HostReport,
   type HostSensor
 } from '@/lib/host-sensors.ts';
 import { http } from '@/lib/http';
 import { pollWhileVisible } from '@/lib/visible-poll.ts';
+import { HostSystemLines } from '@/components/host-system.tsx';
 import { Panel, SettingRow, SettingsSection, StatusBadge } from '@/components/ui/settings.tsx';
 
 type Mode = 'off' | 'serial' | 'network';
@@ -31,27 +35,21 @@ type State = {
   // The agent version the package brings; '' when unknown.
   agentVersion: string;
   status: {
-    report: {
-      host: string;
-      os: string;
-      agent: string;
-      interval: number;
-      limited?: boolean;
-      sensors: HostSensor[];
-    } | null;
+    report: HostReport | null;
     transport: string;
     age: number;
     stale: boolean;
   };
-  // Which readings are shown: the exceptions to the default (lib/host-sensors).
-  view: { overrides: Record<string, boolean> };
+  // Which readings are shown: the exceptions to the default (lib/host-sensors),
+  // and the readings of the overview's card (none: the overview's own choice).
+  view: { overrides: Record<string, boolean>; pinned?: string[] };
   // The helper disk with the agent, as the computer sees it.
   disk: { attached: boolean; stale: boolean; wanted: boolean };
 };
 
 const url = '/api/vm/host-sensors';
 
-// Services > Computer sensors, the page of the package nanokvm-host-sensors:
+// Computer > Computer sensors, the page of the package nanokvm-host-sensors:
 // how the reports of the computer's nanokvm-sensors agent arrive, the agent
 // itself, and the last report with the readings chosen to be shown.
 export const HostSensorsPage = () => {
@@ -61,8 +59,10 @@ export const HostSensorsPage = () => {
   const [failed, setFailed] = useState(false);
   // The last poll got no answer: the readings kept on the page are old.
   const [lost, setLost] = useState(false);
-  // While choosing: every reading of the report by key, shown or not.
+  // While choosing: every reading of the report by key, shown or not, and
+  // the keys of the readings starred for the overview, in the order chosen.
   const [draft, setDraft] = useState<Record<string, boolean>>();
+  const [stars, setStars] = useState<string[]>([]);
 
   useEffect(() => {
     let disposed = false;
@@ -109,15 +109,25 @@ export const HostSensorsPage = () => {
     draft ? (draft[sensorKey(sensor)] ?? false) : isShown(sensor, overrides);
   // While choosing, every reading is listed; otherwise the chosen ones.
   const groups = groupSensors(report?.sensors.filter((s) => draft || shownNow(s)) ?? []);
-  const startChoosing = () =>
+  const pinned = state?.view?.pinned ?? [];
+  const startChoosing = () => {
+    setStars(pinned);
     setDraft(
       Object.fromEntries((report?.sensors ?? []).map((s) => [sensorKey(s), isShown(s, overrides)]))
     );
+  };
   const saveChoice = async () => {
     if (!draft || !report) return;
-    if (await save('/view', { overrides: viewOverrides(report.sensors, draft, overrides) }))
+    if (
+      await save('/view', {
+        overrides: viewOverrides(report.sensors, draft, overrides),
+        pinned: stars
+      })
+    )
       setDraft(undefined);
   };
+  const toggleStar = (key: string) =>
+    setStars(stars.includes(key) ? stars.filter((k) => k !== key) : [...stars, key]);
   const hint = !state
     ? ''
     : state.mode === 'off'
@@ -295,6 +305,16 @@ export const HostSensorsPage = () => {
             {report.limited && (
               <Alert className="mb-3" type="info" showIcon message={t('limited')} />
             )}
+            {report.system && (
+              <dl className="border-line mt-0 mb-4 border-b pb-2">
+                <HostSystemLines system={report.system} fresh={!state.status.stale && !lost} />
+              </dl>
+            )}
+            {draft && (
+              <p className="text-fg-muted mt-0 mb-3 text-xs">
+                {t('starHint', { count: maxPinned })}
+              </p>
+            )}
             {groups.length === 0 && <p className="text-fg-muted m-0 text-sm">{t('noneShown')}</p>}
             <div className="grid gap-x-6 gap-y-4 md:grid-cols-2">
               {groups.map((group) => {
@@ -337,8 +357,43 @@ export const HostSensorsPage = () => {
                             )}
                             <span className="min-w-0">{sensor.name}</span>
                           </dt>
-                          <dd className="text-fg m-0 shrink-0 tabular-nums">
+                          <dd className="text-fg m-0 flex shrink-0 items-start gap-2 tabular-nums">
                             {sensorValue(sensor)}
+                            {draft ? (
+                              <button
+                                type="button"
+                                role="switch"
+                                aria-checked={stars.includes(sensorKey(sensor))}
+                                aria-label={t('star', { name: sensor.name })}
+                                title={t('star', { name: sensor.name })}
+                                disabled={
+                                  !stars.includes(sensorKey(sensor)) && stars.length >= maxPinned
+                                }
+                                onClick={() => toggleStar(sensorKey(sensor))}
+                                className={clsx(
+                                  'nanokvm-button-base flex size-5 items-center justify-center rounded disabled:opacity-40',
+                                  stars.includes(sensorKey(sensor))
+                                    ? 'text-warning'
+                                    : 'text-fg-muted hover:text-fg'
+                                )}
+                              >
+                                <StarIcon
+                                  size={15}
+                                  fill={stars.includes(sensorKey(sensor)) ? 'currentColor' : 'none'}
+                                  aria-hidden
+                                />
+                              </button>
+                            ) : (
+                              pinned.includes(sensorKey(sensor)) && (
+                                <StarIcon
+                                  size={13}
+                                  fill="currentColor"
+                                  className="text-warning mt-0.5"
+                                  role="img"
+                                  aria-label={t('starred')}
+                                />
+                              )
+                            )}
                           </dd>
                         </div>
                       ))}

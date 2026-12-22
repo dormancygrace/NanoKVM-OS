@@ -1,6 +1,6 @@
 # Computer sensors
 
-The NanoKVM can show the sensors of the computer it is plugged into: temperatures, voltages, fan speeds, power, and whatever else that computer measures. A program on the computer, the **agent** (`nanokvm-sensors`), reads them and sends a report every few seconds over the USB cable. The NanoKVM keeps the last report and shows it in **Settings > Computer > Computer sensors**.
+The NanoKVM can show what the computer it is plugged into is and how it is doing: its name, system, model, firmware, processor, memory and addresses, and its sensors: temperatures, voltages, fan speeds, power, the load of the processor, memory, disks and network, and whatever else that computer measures. A program on the computer, the **agent** (`nanokvm-sensors`), reads them and sends a report every few seconds over the USB cable. The NanoKVM keeps the last report and shows it on the **overview** and in **Settings > Computer > Computer sensors**.
 
 The package `nanokvm-host-sensors`, part of every NanoKVM OS, carries the agents; it is built and published on its own, so a new agent reaches devices with the next package update. The feature is off until a connection is chosen: until then nothing of it runs, the serial port stays free, the report address refuses and no helper disk image is written.
 
@@ -23,6 +23,16 @@ Agents: Windows (64-bit, 10 and 11) and Linux (any with `/sys/class/hwmon`; a sy
    The same from an administrator's console: `NanoKVM-Sensors-Setup-Windows.exe install` (with the agent's options, which become the installed agent's) and `uninstall`, which stops and removes the task and the copy; the driver stays.
 
 The page names the version of the agent that reports, and says when NanoKVM OS brings a newer one: run the setup from the helper disk again to update.
+
+## On the overview
+
+While the agent reports, the overview's **Host** card names the computer the way a server's management controller does: its name and operating system first, then the model, the board (when it has another name), the firmware version and date, the processor with its cores and threads, the memory, the time since the system started, its IP addresses and its serial number. Only what the agent could read is listed. When the agent goes silent the description stays, marked as not fresh, without the time since start: a computer that is off is still that computer.
+
+Beside it the **Computer sensors** card shows up to 12 readings as tiles: the value, a bar where the reading has a top (a share, a temperature), and the part it belongs to. A hot part (80 °C and more) and a nearly full disk, memory or swap (85 % and more) are coloured.
+
+- **Which readings:** in Settings > Computer > Computer sensors, **Choose readings** puts a star beside every reading; the starred ones are the card's, in the order they were starred. While none is starred the card shows the main ones by itself: the processor's temperature and load, the memory in use, a fan, the graphics card, a drive's temperature and used space, the processor's power, the network's download speed, each where the computer has it.
+- The checkbox of a reading (whether the page lists it) and its star (whether the overview shows it) are separate.
+- Every signed-in user sees both cards; choosing the readings is an administrator's.
 
 ## The helper disk
 
@@ -47,14 +57,16 @@ sh /mnt/NanoKVM-Sensors-Setup-Linux.sh status
 
 `install` copies the script to `/usr/local/sbin/nanokvm-sensors` and starts it as the systemd service `nanokvm-sensors`. Without systemd it says what to start by hand (`run`).
 
-It reads what the kernel offers in `/sys/class/hwmon`: temperatures, fans, voltages, currents, power, fan control. Drives are named by their model and the processor by its name; the processor's load and the memory in use come from `/proc`. Board sensors (fans, voltages) show only when the kernel driver of the board's sensor chip is loaded, and many systems load none by themselves. The setup offers to do it (asked in the terminal, `install --drivers` on the command line): it tries `it87`, `nct6775`, `w83627ehf`, `f71882fg` and, for SATA drives, `drivetemp`, the plain way, without forcing a chip id or a resource the firmware reserves; a driver whose chip is not there does not load. Those that loaded are listed in `/etc/modules-load.d/nanokvm-sensors.conf` for the next boots, and `uninstall` removes that file. A chip the kernel's drivers do not know stays without readings. A temperature input with nothing connected (−40 °C and below) is left out.
+It reads what the kernel offers in `/sys/class/hwmon`: temperatures, fans, voltages, currents, power, fan control. Drives are named by their model and the processor by its name. From `/proc` and `/sys` come the processor's load (whole and by core, up to 256), its clock, the load average, the memory and swap in use, a battery's charge, and the traffic of the network adapters (those of a device: not bridges, tunnels or the NanoKVM's own). `df` gives the space of the mounted disks, each disk once, at most 16: local file systems only, so that a network share that does not answer cannot stop the agent; ZFS datasets are left out, because a dataset's size is not its pool's.
+
+What the computer is comes from the firmware (`/sys/class/dmi/id`: maker, model, board, serial number, firmware version and date; on boards without it, the device tree's model), `/proc/cpuinfo` and the processor topology, and `ip` (the addresses of global scope, at most 8, without the NanoKVM's USB network and the bridges of containers and virtual machines). A text a board maker left as a placeholder ("To Be Filled By O.E.M.") is not sent. Board sensors (fans, voltages) show only when the kernel driver of the board's sensor chip is loaded, and many systems load none by themselves. The setup offers to do it (asked in the terminal, `install --drivers` on the command line): it tries `it87`, `nct6775`, `w83627ehf`, `f71882fg` and, for SATA drives, `drivetemp`, the plain way, without forcing a chip id or a resource the firmware reserves; a driver whose chip is not there does not load. Those that loaded are listed in `/etc/modules-load.d/nanokvm-sensors.conf` for the next boots, and `uninstall` removes that file. A chip the kernel's drivers do not know stays without readings. A temperature input with nothing connected (−40 °C and below) is left out.
 
 - **USB serial:** the NanoKVM's `ttyACM` port, found by the USB IDs. A port that is the computer's login console (the [serial console helper](USB-COMPOSITION.md#linux-host-setup-the-console-helper) sets one up) is never used: the reports would be typed into its prompt. One port carries one thing, so a computer with the console on that port sends its sensors over the USB network. The NanoKVM sees it too: when the port answers with a login prompt it stops writing its `nanokvm-ready` line (which the console would take for a login name) and the page says to choose USB network.
 - **USB network:** the NanoKVM's adapter, found by its address prefix. A server usually configures no new adapter by itself; the agent then gives the adapter an address of the NanoKVM's own network, `10.X.Y.2/24`, where X and Y are the last two bytes of the adapter's address (the NanoKVM derives its network from the same bytes). That is an address on the NanoKVM's link and nothing else: no route, no DNS, gone with the adapter. A NanoKVM whose USB network prefix was changed needs DHCP on the adapter, or `--network URL`.
 
 ## The driver
 
-The agent reads sensors with [LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor). Graphics cards, memory and drives are read through their vendors' and Windows' interfaces. Two parts of one name (two drives of a model, two graphics cards of a kind) are told apart: the second is usually named `NAME #2`. The agent keeps the suffix within the report’s 96-character limit and skips a number already present in a hardware name. Processor and board sensors (temperatures, fans, voltages) need registers that only a kernel driver reaches: [PawnIO](https://pawnio.eu), signed, which the library uses and does not install. The agent carries PawnIO's installer, as LibreHardwareMonitor does, and `install` asks before running it (`--yes`: without asking, `--no-driver`: not at all).
+The agent reads sensors with [LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor). Graphics cards, memory, drives and network adapters (their traffic; not the NanoKVM's own adapter) are read through their vendors' and Windows' interfaces. What the computer is comes from the registry (maker, model, board, firmware, processor), WMI (serial number, cores) and the adapters: the addresses of those that are up, without the NanoKVM's USB network and virtual switches that lead nowhere. Two parts of one name (two drives of a model, two graphics cards of a kind) are told apart: the second is usually named `NAME #2`. The agent keeps the suffix within the report’s 96-character limit and skips a number already present in a hardware name. Processor and board sensors (temperatures, fans, voltages) need registers that only a kernel driver reaches: [PawnIO](https://pawnio.eu), signed, which the library uses and does not install. The agent carries PawnIO's installer, as LibreHardwareMonitor does, and `install` asks before running it (`--yes`: without asking, `--no-driver`: not at all).
 
 Without the driver, or without administrator rights, the library returns zeros and defaults for those parts. The agent then leaves them out, except the load, and marks the report; the page says that processor and board sensors may be missing.
 
@@ -64,8 +76,12 @@ The computer is not trusted. A report is one JSON object, a line on the serial p
 
 ```json
 {"v":1,"host":"PC","os":"Windows 11 Pro 26200","agent":"nanokvm-sensors/1 windows","interval":5,
+ "system":{"vendor":"ASUS","model":"ROG STRIX B650E-F","bios":"3057 (05/14/2026)","cpu":"AMD Ryzen 7 9700X",
+           "arch":"x86_64","cores":8,"threads":16,"memory":67108864000,"uptime":3567600,"addresses":["192.168.10.31"]},
  "sensors":[{"hw":"AMD Ryzen 7 9700X","type":"cpu","name":"Core (Tctl/Tdie)","kind":"temperature","value":51.5}]}
 ```
+
+- `system` is what the computer is, every member optional: `vendor`, `model`, `board`, `serial`, `bios`, `cpu`, `arch` (texts), `cores`, `threads`, `memory` (bytes), `uptime` (seconds since the system started) and `addresses` (at most 16, each an IP address). A member the NanoKVM does not know is passed over; one that is not what it claims (a text too long, a number out of range, an address that is not one) rejects the report. Agents before 1.1.0 send none, and a NanoKVM OS that does not know it passes it over.
 
 - At most 256 KiB and 1024 readings; texts at most 96 printable characters. Anything else rejects the report.
 - `kind` names the quantity and with it the unit (`temperature` °C, `voltage` V, `fan` RPM, `power` W, and the others in `server-cpp/src/usb/host_sensors_core.cpp`). A reading of an unknown kind is dropped, so a newer agent works with an older NanoKVM.

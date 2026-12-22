@@ -31,7 +31,7 @@ const upsStates = [
   ['OL', 'online', 'success']
 ] as const;
 
-const Card = ({
+export const Card = ({
   icon,
   title,
   badge,

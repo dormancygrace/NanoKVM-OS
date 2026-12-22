@@ -3454,7 +3454,8 @@
       },
       "profileBusy": "Port {{device}} is in use ({{owner}}) and cannot be connected to. Free it in \"{{where}}\".",
       "profileBusyOther": "Port {{device}} is in use ({{owner}}) and cannot be connected to.",
-      "conflict": "Port {{device}} is in use: {{owner}}. Free it first."
+      "conflict": "Port {{device}} is in use: {{owner}}. Free it first.",
+      "noFreePort": "No port is free: {{ports}}. Free one in “{{where}}”."
     },
     "kvmSwitch": {
       "enabled": "Use the KVM switch",

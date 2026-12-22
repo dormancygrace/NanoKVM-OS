@@ -5,6 +5,13 @@ import type { SerialPort } from '@/api/hid-backend.ts';
 // The two UARTs of the NanoKVM's header: what the pages offer for a function on a serial port.
 export const uartPorts = ['/dev/ttyS1', '/dev/ttyS2'];
 
+// A port as a person knows it: the two of the header by the names printed beside its pins and used in the
+// documentation, anything else by its device.
+export const portLabel = (device: string) => {
+  const index = uartPorts.indexOf(device);
+  return index < 0 ? device : `UART${index + 1}`;
+};
+
 // The owners the server names (system/serial_ports.hpp), by the key of their translated name.
 const ownerKeys: Record<string, string> = {
   'CH9329 HID backend': 'ch9329',
@@ -58,7 +65,7 @@ export function serverMessage(t: TFunction, text: string) {
   if (taken) {
     const port = { device: taken[1], present: true, owner: taken[2], hold: '', external: '' };
     return t('settings.serialPorts.conflict', {
-      device: taken[1],
+      device: portLabel(taken[1]),
       owner: portOwnerName(t, port)
     });
   }

@@ -4,6 +4,8 @@ import { useTranslation } from 'react-i18next';
 
 import type { UpsSettingsRequest, UpsStatus } from '@/api/extensions/netsvc.ts';
 import { usbHostDeviceName } from '@/api/virtual-device.ts';
+import { uartPorts } from '@/lib/serial-ports.ts';
+import { PortName } from '@/components/serial-port-option.tsx';
 import { Fold, Panel, SettingRow, SettingsSection } from '@/components/ui/settings.tsx';
 
 import { ServicePage, type ServiceActions } from './service-page.tsx';
@@ -29,7 +31,7 @@ const mainValues = [
 
 const usbPort = 'auto';
 // The serial ports on the boards' headers.
-const serialPorts = ['/dev/ttyS1', '/dev/ttyS2'];
+const serialPorts = uartPorts;
 
 // NUT names its USB drivers so; nutdrv_qx speaks to both kinds of port.
 const isUsbDriver = (name: string) => name.includes('usb') || name === 'nutdrv_qx';
@@ -198,7 +200,7 @@ const UpsForm = ({ status, actions }: { status: UpsStatus; actions: ServiceActio
             >
               {serialPorts.map((port) => (
                 <Radio key={port} value={port}>
-                  <code>{port}</code>
+                  <PortName device={port} />
                 </Radio>
               ))}
             </Radio.Group>

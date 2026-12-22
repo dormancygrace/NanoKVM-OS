@@ -15,12 +15,13 @@ import {
 import {
   hidBackendOwner,
   kvmSwitchOwner,
+  portLabel,
   portOwnerName,
   reservedPort,
   uartPorts as serialPorts
 } from '@/lib/serial-ports.ts';
 import { pollWhileVisible } from '@/lib/visible-poll.ts';
-import { PortBusyTag, PortOptionLabel } from '@/components/serial-port-option.tsx';
+import { PortBusyTag, PortName, PortOptionLabel } from '@/components/serial-port-option.tsx';
 
 import { buildSerialQuery } from './validater';
 
@@ -59,9 +60,19 @@ function SerialEditor({
   const profile = editor.mode === 'edit' ? editor.profile : undefined;
   const manual = editor.mode === 'manual';
   const params = new URLSearchParams(profile?.query ?? (manual ? query : undefined));
+  // a connection made now needs a free port: the first free one is offered, and none when both are taken
+  const free = serialPorts.filter((device) => !reservedPort(ports, device));
+  const wanted = params.get('port') ?? serialPorts[0];
+  const chosen = Form.useWatch('port', form);
+  const taken = manual ? reservedPort(ports, chosen ?? wanted) : undefined;
+  useEffect(() => {
+    if (!manual || !free.length) return;
+    const now = form.getFieldValue('port') as string | undefined;
+    if (now && reservedPort(ports, now)) form.setFieldValue('port', free[0]);
+  }, [manual, ports, form, free]);
   const initialValues = {
     name: profile?.name,
-    port: params.get('port') ?? serialPorts[0],
+    port: manual && reservedPort(ports, wanted) && free.length ? free[0] : wanted,
     baud: Number(params.get('baud') ?? 115200),
     parity: params.get('parity') ?? 'none',
     flowControl: params.get('flowControl') ?? 'none',
@@ -94,6 +105,7 @@ function SerialEditor({
       return;
     }
     if (manual) {
+      if (reservedPort(ports, values.port)) return;
       onConnect(serialQuery);
       return;
     }
@@ -129,6 +141,7 @@ function SerialEditor({
       confirmLoading={saving}
       closable={!saving}
       cancelButtonProps={{ disabled: saving }}
+      okButtonProps={{ disabled: Boolean(taken) }}
       onOk={form.submit}
       okText={t(manual ? 'terminal.connect' : 'terminal.saveProfile')}
       cancelText={t('terminal.cancel')}
@@ -160,9 +173,13 @@ function SerialEditor({
                 const reserved = reservedPort(ports, value);
                 return {
                   value,
-                  title: value,
+                  title: portLabel(value),
                   disabled: manual && Boolean(reserved),
-                  label: reserved ? <PortOptionLabel port={reserved} busy /> : value
+                  label: reserved ? (
+                    <PortOptionLabel port={reserved} busy />
+                  ) : (
+                    <PortName device={value} />
+                  )
                 };
               })}
             />
@@ -187,6 +204,29 @@ function SerialEditor({
             <Select options={[1, 2].map((value) => ({ value }))} />
           </Form.Item>
         </div>
+        {taken && (
+          <Alert
+            className="mb-3"
+            type="warning"
+            showIcon
+            title={
+              free.length
+                ? t('settings.serialPorts.profileBusyOther', {
+                    device: portLabel(taken.device),
+                    owner: portOwnerName(t, taken)
+                  })
+                : t('settings.serialPorts.noFreePort', {
+                    ports: serialPorts
+                      .map((device) => {
+                        const port = reservedPort(ports, device);
+                        return `${portLabel(device)} (${port ? portOwnerName(t, port) : ''})`;
+                      })
+                      .join(', '),
+                    where: `${t('settings.kvmSwitch.menu')} → ${t('settings.kvmSwitch.connectionMenu')}`
+                  })
+            }
+          />
+        )}
         {error && <Alert type="error" title={t('terminal.profileStorageError')} />}
       </Form>
     </Modal>
@@ -335,7 +375,7 @@ export function SerialProfilePicker({
                         reserved && 'opacity-70'
                       )}
                     >
-                      {summary.get('port')} · {summary.get('baud')}
+                      {portLabel(summary.get('port') ?? '')} · {summary.get('baud')}
                     </code>
                     {reserved && (
                       <span className="mt-1 block">
@@ -380,7 +420,7 @@ export function SerialProfilePicker({
 
             <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-4 py-4 text-sm">
               {[
-                [t('terminal.serialPort'), <code>{params.get('port')}</code>],
+                [t('terminal.serialPort'), <PortName device={params.get('port') ?? ''} />],
                 [t('terminal.baudrate'), <code>{params.get('baud')}</code>],
                 [
                   t('terminal.parity'),
@@ -419,12 +459,12 @@ export function SerialProfilePicker({
                 title={
                   [hidBackendOwner, kvmSwitchOwner].includes(selectedPort.owner)
                     ? t('settings.serialPorts.profileBusy', {
-                        device: selectedPort.device,
+                        device: portLabel(selectedPort.device),
                         owner: portOwnerName(t, selectedPort),
                         where: `${t('settings.kvmSwitch.menu')} → ${t('settings.kvmSwitch.connectionMenu')}`
                       })
                     : t('settings.serialPorts.profileBusyOther', {
-                        device: selectedPort.device,
+                        device: portLabel(selectedPort.device),
                         owner: portOwnerName(t, selectedPort)
                       })
                 }

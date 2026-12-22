@@ -1,7 +1,7 @@
 import { Select } from 'antd';
 
 import type { SerialPort } from '@/api/hid-backend.ts';
-import { portOptions } from '@/lib/serial-ports.ts';
+import { portLabel, portOptions } from '@/lib/serial-ports.ts';
 import { PortOptionLabel } from '@/components/serial-port-option.tsx';
 
 // The serial port of one function: the two UARTs, the one another function has greyed and marked with its
@@ -31,7 +31,7 @@ export const PortSelect = ({
     optionLabelProp="title"
     options={portOptions(ports, value, [owner]).map((option) => ({
       value: option.value,
-      title: option.value,
+      title: portLabel(option.value),
       disabled: option.busy,
       label: <PortOptionLabel port={option.port} busy={option.busy} />
     }))}

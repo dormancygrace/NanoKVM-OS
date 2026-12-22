@@ -24,6 +24,8 @@ export const HidBackend = ({ form, disabled }: { form: HidForm; disabled: boolea
   const stateTone =
     status.state === 'ready' ? 'success' : status.state === 'offline' ? 'danger' : 'warning';
   const caps = status.capabilities;
+  // the server gives the buttons as a mask, one bit for each
+  const buttons = caps.mouseButtons.toString(2).replace(/0/g, '').length;
 
   return (
     <Panel className="space-y-4">
@@ -85,8 +87,7 @@ export const HidBackend = ({ form, disabled }: { form: HidForm; disabled: boolea
             caps.keyboard && t('settings.hidBackend.cap.keyboard'),
             caps.relativeMouse && t('settings.hidBackend.cap.relative'),
             caps.absoluteMouse && t('settings.hidBackend.cap.absolute'),
-            caps.mouseButtons > 0 &&
-              t('settings.hidBackend.cap.buttons', { count: caps.mouseButtons }),
+            buttons > 0 && t('settings.hidBackend.cap.buttons', { count: buttons }),
             caps.wheel && t('settings.hidBackend.cap.wheel'),
             caps.horizontalWheel && t('settings.hidBackend.cap.pan'),
             caps.keyboardLeds && t('settings.hidBackend.cap.leds')

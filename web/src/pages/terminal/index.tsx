@@ -9,6 +9,7 @@ import '@xterm/xterm/css/xterm.css';
 
 import { getRecheck } from '@/api/auth.ts';
 import { requestRecheck } from '@/lib/recheck.ts';
+import { portLabel } from '@/lib/serial-ports.ts';
 import { terminalStatusAtom, useXtermAtom } from '@/jotai/graphics';
 import { Head } from '@/components/head.tsx';
 import { toggleFullscreen, useFullscreen } from '@/pages/desktop/menu/fullscreen/state.ts';
@@ -170,7 +171,9 @@ const TerminalPage = ({ alone, kind }: { alone: boolean; kind?: string }) => {
         )}
         {tab === 'serial' && !form && (
           <>
-            <code className="text-fg-muted text-sm">{port}</code>
+            <code className="text-fg-muted text-sm" title={port ?? undefined}>
+              {portLabel(port ?? '')}
+            </code>
             <Button size="small" onClick={() => setAsking(true)}>
               {t('terminal.changePort')}
             </Button>

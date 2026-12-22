@@ -2825,6 +2825,7 @@
       "serialConsole": "Počítač má na tomto portu přihlašovací konzoli (nastavuje ji pomocník sériové konzole), takže jej senzory nemohou používat. Zvolte USB síť.",
       "star": "Zobrazit {{name}} v Přehledu",
       "starred": "V Přehledu",
+      "resetStars": "Vybírat automaticky",
       "starHint": "Hvězdička přidá hodnotu do Přehledu, nejvýše {{count}}. Dokud není označena žádná, Přehled zobrazuje ty hlavní."
     },
     "groups": {

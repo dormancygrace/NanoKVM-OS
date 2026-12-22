@@ -311,9 +311,16 @@ export const HostSensorsPage = () => {
               </dl>
             )}
             {draft && (
-              <p className="text-fg-muted mt-0 mb-3 text-xs">
+              <div className="text-fg-muted mb-3 flex flex-wrap items-center gap-2 text-xs">
                 {t('starHint', { count: maxPinned })}
-              </p>
+                <Button
+                  size="small"
+                  disabled={saving || stars.length === 0}
+                  onClick={() => setStars([])}
+                >
+                  {t('resetStars')}
+                </Button>
+              </div>
             )}
             {groups.length === 0 && <p className="text-fg-muted m-0 text-sm">{t('noneShown')}</p>}
             <div className="grid gap-x-6 gap-y-4 md:grid-cols-2">

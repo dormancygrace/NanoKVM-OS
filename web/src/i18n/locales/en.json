@@ -3344,6 +3344,7 @@
       "serialConsole": "The computer has its login console on this port (the serial console helper sets one up), so the sensors cannot use it. Choose USB network.",
       "star": "Show {{name}} on the overview",
       "starred": "On the overview",
+      "resetStars": "Choose automatically",
       "starHint": "A star puts a reading on the overview, up to {{count}}. While none is starred, the overview shows the main ones."
     },
     "netServices": {

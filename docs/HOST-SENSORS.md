@@ -30,7 +30,7 @@ While the agent reports, the overview's **Host** card names the computer the way
 
 Beside it the **Computer sensors** card shows up to 12 readings as tiles: the value, a bar where the reading has a top (a share, a temperature), and the part it belongs to. A hot part (80 °C and more) and a nearly full disk, memory or swap (85 % and more) are coloured.
 
-- **Which readings:** in Settings > Computer > Computer sensors, **Choose readings** puts a star beside every reading; the starred ones are the card's, in the order they were starred. While none is starred the card shows the main ones by itself: the processor's temperature and load, the memory in use, a fan, the graphics card, a drive's temperature and used space, the processor's power, the network's download speed, each where the computer has it.
+- **Which readings:** in Settings > Computer > Computer sensors, **Choose readings** puts a star beside every reading; the starred ones are the card's, in the order they were starred. To clear all stars, including readings the computer no longer reports, select **Choose automatically** and save. While none is starred the card shows the main ones by itself: the processor's temperature and load, the memory in use, a fan, the graphics card, a drive's temperature and used space, the processor's power, the network's download speed, each where the computer has it.
 - The checkbox of a reading (whether the page lists it) and its star (whether the overview shows it) are separate.
 - Every signed-in user sees both cards; choosing the readings is an administrator's.
 

@@ -1139,7 +1139,7 @@ them the report is marked as limited.";
                 int code = InstallAgent(new List<string>(), true);
                 if (code != 0) throw new InvalidOperationException("the task could not be registered (schtasks ended with " + code + ")");
                 MessageBox.Show("The agent, version " + AgentVersion + ", is installed and running.\r\n\r\n" +
-                                "Its readings: NanoKVM > Settings > Services > Computer sensors.", Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                                "Its readings: NanoKVM > Settings > Computer > Computer sensors.", Title, MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return 0;
             }
             catch (Exception e)

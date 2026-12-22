@@ -4,7 +4,7 @@
 # load, memory, disks and network, and what the computer is (model, firmware,
 # processor, addresses), and sends a report every few seconds to the NanoKVM
 # plugged into it, over the NanoKVM's USB serial port or its USB network. The
-# NanoKVM shows the last report on its overview and in Settings > Services >
+# NanoKVM shows the last report on its overview and in Settings > Computer >
 # Computer sensors. The report format is in
 # server-cpp/src/usb/host_sensors_core.cpp of NanoKVM OS.
 #
@@ -62,7 +62,7 @@ Options:
 
 Without --serial or --network each report goes to the serial port when the
 NanoKVM has one that no login console uses, and to the USB network otherwise.
-The NanoKVM takes one of the two: Settings > Services > Computer sensors.
+The NanoKVM takes one of the two: Settings > Computer > Computer sensors.
 EOF
 }
 
@@ -440,7 +440,7 @@ system_readings() {
             # shellcheck disable=SC2086 # device, size, used, free, percent, path
             set -- $_line
             case "$1" in /dev/*) ;; *) continue ;; esac
-            case "$3$4" in ''|*[!0-9]*) continue ;; esac
+            case "$2$3$4" in ''|*[!0-9]*) continue ;; esac
             [ $(($3 + $4)) -gt 0 ] || continue
             # The part's name was made with the plan.
             case "$FS_PLAN" in
@@ -456,7 +456,8 @@ $6|"}
             add "$_fs,\"name\":\"Used Space\",\"kind\":\"load\",\"value\":$((_busy / 10)).$((_busy % 10))}"
             dec3 $(($4 * 1000 / 1048576))
             add "$_fs,\"name\":\"Free Space\",\"kind\":\"data\",\"value\":$_m}"
-            dec3 $((($3 + $4) * 1000 / 1048576))
+            # df excludes reserved blocks from available space but includes them in the total.
+            dec3 $(($2 * 1000 / 1048576))
             add "$_fs,\"name\":\"Total Space\",\"kind\":\"data\",\"value\":$_m}"
         done
         IFS=$_old_ifs
@@ -812,7 +813,7 @@ EOF
     systemctl enable --now nanokvm-sensors.service > /dev/null 2>&1 || die "the service did not start: systemctl status nanokvm-sensors"
     systemctl restart nanokvm-sensors.service
     echo "nanokvm-sensors $VERSION is installed and running (systemctl status nanokvm-sensors)."
-    echo "Its readings: NanoKVM > Settings > Services > Computer sensors."
+    echo "Its readings: NanoKVM > Settings > Computer > Computer sensors."
 }
 
 uninstall_agent() {

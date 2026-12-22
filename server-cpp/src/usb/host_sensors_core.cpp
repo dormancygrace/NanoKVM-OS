@@ -71,6 +71,7 @@ const char *b(bool v) { return v ? "true" : "false"; }
 
 bool ip_address(const std::string &s)
 {
+	if (s.find('\0') != std::string::npos) return false;
 	unsigned char buf[sizeof(in6_addr)];
 	return inet_pton(AF_INET, s.c_str(), buf) == 1 || inet_pton(AF_INET6, s.c_str(), buf) == 1;
 }

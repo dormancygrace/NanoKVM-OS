@@ -270,6 +270,7 @@ export function effectiveFps(draft: VideoDraft, caps: VideoCapabilities) {
     rateLimit(caps.stream.rateTiers, caps.input.width, caps.input.height),
     rateLimit(caps.stream.rateTiers, out.width, out.height)
   );
+  if (caps.input.maxFps > 0) fps = Math.min(fps, caps.input.maxFps);
   const blocks = caps.stream.h264?.maxMacroblocksPerSecond;
   if (blocks && draft.transport !== 'mjpeg' && draft.codec === 'h264' && out.width && out.height) {
     const perFrame = Math.ceil(out.width / 16) * Math.ceil(out.height / 16);

@@ -37,10 +37,10 @@ void check_screen();
 
 // The settings as a stream uses them: the frame rate capped by the input's and the output's rate tier. Tells
 // native capture a changed rate (kvmv_set_capture_fps).
-Screen capture_screen();
+Screen capture_screen(bool avc = false);
 int capture_rate_limit(int width, int height);
 int hdmi_rate_limit(int fps);
-int avc_rate_limit(const Screen &s);
+int avc_rate_limit(const Screen &s, int width, int height);
 // The frame rate one viewer asked for (a RustDesk client, common.ViewerRateLimit): the capture runs at no more than
 // the lowest of them (10..120). fps 0 removes the viewer's limit. Loop thread.
 void set_viewer_rate(const void *viewer, int fps);

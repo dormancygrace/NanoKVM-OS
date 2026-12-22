@@ -224,17 +224,17 @@ int hdmi_rate_limit(int fps)
 	return validate_fps(fps);
 }
 
-int avc_rate_limit(const Screen &s)
+int avc_rate_limit(const Screen &s, int width, int height)
 {
-	if (source_timing.width <= 0 || source_timing.height <= 0) return s.fps;
-	auto [w, h] = stream_size(source_timing.width, source_timing.height, s.width, s.height);
+	if (width <= 0 || height <= 0) return s.fps;
+	auto [w, h] = stream_size(width, height, s.width, s.height);
 	if (w <= 0 || h <= 0) return s.fps;
 	// The Pro encoder signals AVC Level 5.1 (983040 macroblocks/s).
 	int blocks = ((w + 15) / 16) * ((h + 15) / 16);
 	return std::min(s.fps, std::max(1, 983040 / blocks));
 }
 
-Screen capture_screen()
+Screen capture_screen(bool avc)
 {
 	Screen next = current();
 	auto now = Clock::now();
@@ -260,6 +260,7 @@ Screen capture_screen()
 		applied_capture_fps = next.fps;
 		vision::set_capture_fps(next.fps);
 	}
+	if (axera_codecs && avc) next.fps = avc_rate_limit(next, source_timing.width, source_timing.height);
 	return next;
 }
 

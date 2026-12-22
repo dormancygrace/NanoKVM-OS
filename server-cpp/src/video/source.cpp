@@ -212,7 +212,7 @@ int normalized_fps(int fps) { return fps < 1 ? 30 : fps; }
 vision::CaptureParams capture_params(Codec codec, const Screen &s)
 {
 	return {s.width, s.height, s.bitrate, static_cast<std::uint8_t>(native_codec(codec)),
-	        static_cast<std::uint8_t>(normalized_fps(axera_codecs && codec == Codec::h264 ? avc_rate_limit(s) : s.fps))};
+	        static_cast<std::uint8_t>(normalized_fps(s.fps))};
 }
 
 // The profile of the H.264 stream: the lowest one its subscribers take (Subscriber::max_h264_profile).
@@ -266,7 +266,7 @@ void on_frame(Frame frame)
 			return;
 		}
 		auto applied = session->params.bitrate;
-		session->params = capture_params(session->codec, capture_screen());
+		session->params = capture_params(session->codec, capture_screen(session->codec == Codec::h264));
 		session->params.h264_profile = profile;
 		session->setting_kbps = session->params.bitrate;
 		session->params.bitrate = static_cast<std::uint16_t>(capped_bitrate(session->setting_kbps, now));
@@ -364,7 +364,7 @@ bool start_session(Codec codec, StreamProfile profile)
 	s.h265_fallback = selected && *selected == Codec::h264 && codec == Codec::h265;
 	s.started = s.refreshed = Clock::now();
 	s.screen = screen();
-	s.params = capture_params(codec, capture_screen());
+	s.params = capture_params(codec, capture_screen(codec == Codec::h264));
 	s.params.h264_profile = profile;
 	s.setting_kbps = s.params.bitrate;
 	session = s;

@@ -1,4 +1,4 @@
-import { isMenuPreset, type MenuPreset } from './menu-presets.ts';
+import { defaultMenuPreset, isMenuPreset, type MenuPreset } from './menu-presets.ts';
 import type { DirectPlayback } from './video-model.ts';
 
 const LANGUAGE_KEY = 'nano-kvm-language';
@@ -130,7 +130,7 @@ export function getMenuDisabledItems(): string[] {
 
 export function getMenuPreset(): MenuPreset {
   const value = localStorage.getItem(MENU_PRESET_KEY);
-  return isMenuPreset(value) ? value : 'full';
+  return isMenuPreset(value) ? value : defaultMenuPreset;
 }
 
 export function setMenuPreset(preset: MenuPreset) {

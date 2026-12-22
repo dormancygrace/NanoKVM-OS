@@ -10,7 +10,8 @@ import { showRequestError } from '@/lib/show-request-error.ts';
 import { client } from '@/lib/websocket.ts';
 import { hostOsAtom, keyboardLockAtom, type HostOs } from '@/jotai/keyboard.ts';
 import { AppleIcon, LinuxIcon, WindowsIcon } from '@/components/icons/host-os.tsx';
-import { MenuItem } from '@/components/menu-item.tsx';
+import { MenuSubmenu } from '@/components/menu-item.tsx';
+import { MenuRow } from '@/components/ui/menu.tsx';
 
 const systems = {
   win: { name: 'Windows', Icon: WindowsIcon },
@@ -19,6 +20,9 @@ const systems = {
 };
 const options: HostOs[] = ['win', 'linux', 'mac'];
 
+// Which system the computer runs, a row of the keyboard menu: it decides what
+// the special keys and the shortcuts send. The same setting is on Settings >
+// Computer > Keyboard and mouse.
 export function HostOsControl() {
   const { t } = useTranslation();
   const system = useAtomValue(hostOsAtom);
@@ -48,12 +52,16 @@ export function HostOsControl() {
   }
 
   return (
-    <MenuItem
-      title={label + ' · ' + name}
-      icon={<Icon size={18} />}
-      onOpenChange={(open) => {
-        setKeyboardLock({ source: 'host-os', locked: open });
-        if (open) setLegacyMacHint(takeLegacyMacLayout());
+    <MenuSubmenu
+      title={label}
+      popoverProps={{
+        placement: 'rightTop',
+        arrow: false,
+        align: { offset: [14, 0] },
+        onOpenChange: (open) => {
+          setKeyboardLock({ source: 'host-os', locked: open });
+          if (open) setLegacyMacHint(takeLegacyMacLayout());
+        }
       }}
       content={
         <div>
@@ -79,6 +87,10 @@ export function HostOsControl() {
           </Radio.Group>
         </div>
       }
-    />
+    >
+      <MenuRow icon={<Icon size={18} />} detail={name}>
+        {label}
+      </MenuRow>
+    </MenuSubmenu>
   );
 }

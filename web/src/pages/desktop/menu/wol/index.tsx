@@ -19,8 +19,8 @@ import { useTranslation } from 'react-i18next';
 import { deleteWolMac, getWolInterfaces, getWolMacs, setWolMacName, wol } from '@/api/network.ts';
 import { isHandledRequestError } from '@/lib/request-error.ts';
 import { keyboardLockAtom } from '@/jotai/keyboard.ts';
-import { MenuItem } from '@/components/menu-item.tsx';
-import { MenuTitle } from '@/components/ui/menu.tsx';
+import { MenuSubmenu } from '@/components/menu-item.tsx';
+import { MenuRow, MenuTitle } from '@/components/ui/menu.tsx';
 
 interface MacItem {
   name: string;
@@ -322,11 +322,19 @@ export const Wol = () => {
   );
 
   return (
-    <MenuItem
+    <MenuSubmenu
       title={t('wol.title')}
-      icon={<NetworkIcon size={18} />}
       content={content}
-      onOpenChange={handleOpenChange}
-    />
+      // a form: it opens on a click and stays while it is typed in
+      popoverProps={{
+        trigger: 'click',
+        placement: 'rightTop',
+        arrow: false,
+        align: { offset: [14, 0] },
+        onOpenChange: handleOpenChange
+      }}
+    >
+      <MenuRow icon={<NetworkIcon size={16} />}>{t('wol.title')}</MenuRow>
+    </MenuSubmenu>
   );
 };

@@ -27,6 +27,12 @@ export const colorOf = (status: Pick<KvmSwitchStatus, 'colors'>, channel: number
 export const channelTitle = (status: Pick<KvmSwitchStatus, 'names'>, channel: number) =>
   [String(channel), status.names[channel - 1]].filter(Boolean).join(' · ');
 
+// A channel that can be chosen: one the switch has, and not switched off in its settings.
+export const channelOffered = (
+  status: Pick<KvmSwitchStatus, 'channels' | 'channelEnabled'>,
+  channel: number
+) => channel >= 1 && channel <= status.channels && (status.channelEnabled[channel - 1] ?? true);
+
 export const channelCounts = [2, 4, 8];
 
 // What the switch last said, for everything on the page that shows it (the toolbar's buttons, the frame of the

@@ -31,7 +31,6 @@ import { useUsbInput } from '@/hooks/useUsbInput.ts';
 import { confirmAction } from '@/components/ui/confirm.ts';
 import { Panel, SettingRow } from '@/components/ui/settings.tsx';
 
-import { MouseJiggler } from '../device/mouse-jiggler';
 import { UsbHostDevices } from './host-devices';
 import { UsbIdentitySection } from './identity';
 import { UsbInternet } from './internet';
@@ -478,7 +477,6 @@ export const Usb = ({ part, withMode = true }: { part: UsbPart; withMode?: boole
           {showComposition && enabled && (
             <SerialConsole serial={Boolean(status?.serial)} disk={Boolean(status?.disk)} />
           )}
-          {showComposition && enabled && (status?.relative || status?.absolute) && <MouseJiggler />}
         </>
       )}
     </div>

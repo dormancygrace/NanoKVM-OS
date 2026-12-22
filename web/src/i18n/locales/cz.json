@@ -873,11 +873,6 @@
     "device": {
       "title": "Zařízení",
       "lcd": {
-        "description": "Vypnout LCD po uplynutí",
-        "touch": "Dotyková obrazovka",
-        "touchHelp": "Dotykem obrazovku probudíte.",
-        "knob": "Otočný ovladač",
-        "knobHelp": "Otočením nebo stisknutím ovladače obrazovku probudíte.",
         "failed": "Nastavení LCD se nepodařilo změnit"
       },
       "oled": {
@@ -890,8 +885,6 @@
         "600": "10 min",
         "1800": "30 min",
         "3600": "1 hodina",
-        "title": "Vestavěný informační displej",
-        "description": "Šetřit OLED zobrazovač vypnutím po uplynutí (po jakékoli aktivaci)",
         "-1": "Displej vypnut",
         "failed": "Nastavení informačního displeje nebylo možné zaktualizovat",
         "layout": "Rozvržení obrazovky",
@@ -1028,13 +1021,14 @@
         "warning": "Přetaktování může způsobovat záseky, restarty, ztráty dat nebo poškození hardwaru. Stabilita není zaručená na žádné přetaktované frekvenci. Teplotní ochrana při dosažení 75°omezí na 850 MHz.",
         "throttled": "Teplotní limit aktivní. Používání vámi vybrané frekvence bude navráceno po zchlazení.",
         "running": "Provozováno na: {{mhz}} MHz",
-        "description": "Uplatněno okamžitě. Standardní a energii šetřící nastavení jsou uložena; přetaktování přetrvá do příštího restartu zařízení. Zkontrolujte teplotu SoC čipu na Přehledu."
+        "description": "Uplatněno okamžitě. Standardní a energii šetřící nastavení jsou uložena; přetaktování přetrvá do příštího restartu zařízení. Zkontrolujte teplotu SoC čipu na Přehledu.",
+        "ceilingTitle": "Strop frekvence procesoru"
       },
       "atx": {
         "title": "Ovládání napájení ATX",
         "buttons": {
           "title": "Tlačítka napájení a resetu počítače",
-          "description": "Ovládá tlačítka napájení a resetu počítače přes ATX. U modelů Cube a Lite se používá deska KVM-B, u modelu PCIe je připojení vestavěné. Při vypnutí volby zmizí tlačítko napájení z lišty a tlačítka nelze ovládat přes Redfish, IPMI, MCP ani watchdog počítače."
+          "description": "Ovládá tlačítka napájení a resetu počítače přes ATX (u modelů Cube a Lite přes desku KVM-B). Při vypnutí volby zmizí tlačítko napájení z lišty a tlačítka nelze ovládat přes Redfish, IPMI, MCP ani watchdog počítače."
         },
         "leds": {
           "title": "Kontrolky počítače",
@@ -1042,6 +1036,25 @@
         },
         "unavailable": "Tato deska nemá známé připojení ATX.",
         "failed": "Nastavení ATX se nepodařilo změnit"
+      },
+      "display": {
+        "title": "Displej zařízení",
+        "enabled": "Displej",
+        "oled": "OLED displej na těle zařízení.",
+        "lcd": "LCD displej na těle zařízení. Zobrazuje stavové stránky, nabídku nemá.",
+        "missing": "Toto zařízení nemá displej.",
+        "sleep": "Vypnout po uplynutí",
+        "touch": "Probudit dotykem",
+        "touchHelp": "Dotyk znovu zapne zhasnutý displej.",
+        "knob": "Probudit ovladačem",
+        "knobHelp": "Otočení nebo stisk ovladače znovu zapne zhasnutý displej."
+      },
+      "power": {
+        "title": "Napájení NanoKVM",
+        "restart": "Restartovat NanoKVM",
+        "restartDescription": "Připojený počítač zůstane zapnutý. Stránka se vrátí sama.",
+        "restartButton": "Restartovat",
+        "shutdown": "Vypnout"
       }
     },
     "network": {
@@ -1686,7 +1699,9 @@
         "failed": "Nebylo možné nastavit heslo pro root nebo povolit SSH.",
         "rescue": "SSH bylo spuštěno kvůli opravě, protože se při startu systému nespustil NanoKVM server. Je možné, že heslo uživatele root je pořád ještě to výchozí: zapněte SSH a nastavte nové heslo, nebo SSH zastavte.",
         "rescueStop": "Zastavit SSH"
-      }
+      },
+      "access": "Uživatelé a zabezpečení",
+      "upkeep": "Aktualizace a balíčky"
     },
     "software": {
       "search": "Hledat",
@@ -1797,9 +1812,9 @@
       "loadError": "Nebylo možné číst stav paměti",
       "changeError": "Nebylo možné změnit nastavení odkládání stránek",
       "ramNote": "Paměť, která je k dispozici, zahrnuje i mezipaměť, kterou lze uvolnit.",
-      "sdTitle": "Zapnout stránkování na SD kartu",
+      "sdTitle": "Zapnout odkládací soubor",
       "zramDescription": "Komprimovat neaktivní stránky v operační paměti. Kapacita je měřena před kompresí; operační paměť je přidělována dle potřeby.",
-      "sdDescription": "Odkládací soubor na SD kartě, používá se po ZRAM, když dochází paměť. Pomalejší než RAM a opotřebovává kartu.",
+      "sdDescription": "Odkládací soubor na úložišti zařízení, používá se po ZRAM, když dochází paměť. Pomalejší než RAM a opotřebovává úložiště.",
       "unavailable": "Vyžaduje sestavení NanoKVM OS, obsahující tuto funkci.",
       "zramUsage": "Použito {{used}}, v RAM {{stored}} ({{algorithm}})"
     },
@@ -2093,7 +2108,8 @@
         "standby": "Tiskové úlohy přijímá jiná karta.",
         "offline": "Čeká se na připojení k tiskárně.",
         "storage": "Přístup k tiskové frontě selhal."
-      }
+      },
+      "inputThroughCh9329": "Klávesnice a myš nyní jdou přes CH9329 (Počítač → Klávesnice a myš). Gadget si klávesnici a myš ponechává, ale vstup se přes ně neposílá."
     },
     "vpn": {
       "title": "VPN",
@@ -2805,6 +2821,28 @@
       "agentVersion": "agent {{version}}",
       "agentUpdate": "NanoKVM OS obsahuje agenta verze {{version}}. Pro aktualizaci znovu spusťte instalaci senzorů z pomocného disku v počítači.",
       "serialConsole": "Počítač má na tomto portu přihlašovací konzoli (nastavuje ji pomocník sériové konzole), takže jej senzory nemohou používat. Zvolte USB síť."
+    },
+    "groups": {
+      "host": "Počítač",
+      "access": "Vzdálený přístup",
+      "monitoring": "Sledování a úlohy"
+    },
+    "input": {
+      "title": "Klávesnice a myš",
+      "transport": "Jak se vstup dostane do počítače",
+      "transportDescription": "Obvykle přes USB gadget zařízení. CH9329 na sériovém portu přenáší vstup tam, kam USB zařízení nedosáhne, například k počítačům za KVM přepínačem.",
+      "computer": "Počítač",
+      "hostOsDescription": "Určuje, co odesílají speciální klávesy a zkratky na liště konzole. Nastavení je společné pro všechny prohlížeče.",
+      "viaCh9329": "Vstup nyní jde přes CH9329.",
+      "viaGadget": "Vstup nyní jde přes USB gadget.",
+      "open": "Otevřít"
+    },
+    "kvmSwitch": {
+      "inputNote": "Za přepínačem jej obvykle přenáší CH9329. Nastavuje se na stránce Klávesnice a myš."
+    },
+    "hostPower": {
+      "title": "Napájení",
+      "description": "Připojení ATX mezi zařízením a počítačem: ovládá jeho tlačítka a čte kontrolky. Napájení samotného NanoKVM je v části Systém → Zařízení."
     }
   },
   "picoclaw": {
@@ -3307,7 +3345,14 @@
     },
     "popOut": "Otevřít v samostatném okně",
     "collapse": "Sbalit navigaci",
-    "expand": "Rozbalit navigaci"
+    "expand": "Rozbalit navigaci",
+    "backToWork": "Přehled a konzole",
+    "kvm": {
+      "open": "Otevřít konzoli",
+      "switchAndOpen": "Přepnout na tento počítač a otevřít konzoli",
+      "onScreen": "na obrazovce",
+      "onScreenUnconfirmed": "na obrazovce, nepotvrzeno"
+    }
   },
   "dashboard": {
     "states": {

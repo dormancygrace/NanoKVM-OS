@@ -1,7 +1,7 @@
 # USB composition and endpoint budget
 
 NanoKVM exposes several independent USB functions through the SG2002 DWC2
-controller. The **Settings > USB > Mode** page (and the toolbar's USB quick
+controller. The **Settings > Computer > USB > Mode** page (and the toolbar's USB quick
 menu, which opens the same panel) starts with the port's mode; in the gadget
 mode it reports the active functions and edits a draft against the
 controller's endpoint budget. Selecting a preset or changing an individual
@@ -194,7 +194,7 @@ network + storage + serial uses 6 IN / 4 OUT.
 
 ### Capture a print job
 
-Enable **Printer** in **Settings > USB > Mode** and apply the gadget composition.
+Enable **Printer** in **Settings > Computer > USB > Mode** and apply the gadget composition.
 The computer sees a USB printer named **NanoKVM Printer**. Its two independent
 IPP-over-USB interfaces use two bulk IN and two bulk OUT endpoints in total.
 The default KVM preset plus the printer uses 6 IN / 4 OUT. The USB network
@@ -231,7 +231,7 @@ settings control the final save location.
 
 ### Use the browser's camera on the computer
 
-Enable **Webcam** in **Settings > USB > Mode** and apply the gadget composition.
+Enable **Webcam** in **Settings > Computer > USB > Mode** and apply the gadget composition.
 The computer sees a USB camera named **NanoKVM Camera** (USB Video Class) and
 a microphone (USB Audio Class 1, 48 kHz, mono, 16-bit) with no driver to
 install. The microphone shares one audio function, **NanoKVM**, with the
@@ -468,7 +468,7 @@ before it) it is the table's only chain, and routing set up by hand over
 `usb0` is left alone. The server checks the interface a connection arrived on, not
 its destination address, which the computer can choose.
 
-**Managing the NanoKVM from that computer.** Settings > USB > Mode,
+**Managing the NanoKVM from that computer.** Settings > Computer > USB > Mode,
 under Internet over USB: **Computer can open the NanoKVM over
 USB** (off by default, the flag `usb.host_access`) gives the computer
 everything again: the input chain is not loaded and the server answers every

@@ -413,9 +413,7 @@
         "300": "5 min",
         "600": "10 min",
         "1800": "30 min",
-        "3600": "1 h",
-        "title": "OLED",
-        "description": "Apagar pantalla OLED després de"
+        "3600": "1 h"
       },
       "mouseJiggler": {
         "title": "Mou-ratolí automàtic",

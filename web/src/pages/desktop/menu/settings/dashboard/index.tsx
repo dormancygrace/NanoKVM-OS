@@ -499,7 +499,7 @@ export const Dashboard = ({
           memory
             ? percent(memory.totalBytes - memory.availableBytes, memory.totalBytes)
             : undefined,
-          admin ? 'system-memory' : undefined
+          admin ? 'system-general' : undefined
         )}
         {metric(
           t('dashboard.freeStorage'),
@@ -604,7 +604,7 @@ export const Dashboard = ({
                 : '—'
             )}
           </dl>,
-          admin ? 'system-memory' : undefined
+          admin ? 'system-general' : undefined
         )}
         {section(
           t('dashboard.storage'),

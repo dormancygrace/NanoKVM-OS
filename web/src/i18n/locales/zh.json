@@ -1386,8 +1386,6 @@
         "3600": "1小时",
         "failed": "无法更新 OLED 设置",
         "-1": "关闭显示",
-        "title": "OLED",
-        "description": "设置 OLED 屏幕自动休眠时间",
         "layout": "屏幕布局",
         "layoutDescription": "显示屏主页面显示的内容",
         "edit": "编辑",

@@ -1386,8 +1386,6 @@
         "3600": "1 hora",
         "failed": "No se pudo actualizar la configuración de la OLED",
         "-1": "Pantalla apagada",
-        "title": "OLED",
-        "description": "La pantalla OLED entra en reposo automáticamente",
         "layout": "Diseño de la pantalla",
         "layoutDescription": "Lo que muestra la página principal de la pantalla",
         "edit": "Editar",

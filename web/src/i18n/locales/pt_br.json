@@ -413,9 +413,7 @@
         "300": "5 min",
         "600": "10 min",
         "1800": "30 min",
-        "3600": "1 hora",
-        "title": "OLED",
-        "description": "Desligar tela OLED após"
+        "3600": "1 hora"
       },
       "mouseJiggler": {
         "title": "Movimentador de Mouse",

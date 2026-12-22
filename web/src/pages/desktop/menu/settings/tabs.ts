@@ -1,14 +1,12 @@
-// Settings navigation: groups, collections and the ids older links and
-// requests still use.
+// Settings navigation: groups, rows with tabs, collections and the ids older
+// links and requests still use.
 
-// A tab id "<group>-<page>" is shown inside its expandable group.
+// The sections of the settings. Each expands to show its rows.
 export const settingsGroups = [
-  'video',
-  'usb',
-  'kvmswitch',
+  'host',
   'network',
-  'vpn',
-  'services',
+  'access',
+  'monitoring',
   'system',
   'ai',
   'interface'
@@ -19,54 +17,112 @@ export type SettingsGroup = (typeof settingsGroups)[number];
 export const isSettingsGroup = (id: string): id is SettingsGroup =>
   (settingsGroups as readonly string[]).includes(id);
 
-// A group whose own entry also opens a page: the list of what is in it.
-// That page has no entry of its own.
-const settingsGroupPages: Partial<Record<SettingsGroup, string>> = { vpn: 'vpn-overview' };
-export const settingsGroupPage = (group: string): string | undefined =>
-  isSettingsGroup(group) ? settingsGroupPages[group] : undefined;
-
-export const settingsGroupOf = (id: string): SettingsGroup | undefined =>
-  settingsGroups.find((group) => id.startsWith(`${group}-`));
+// A set is one navigation row whose pages are tabs above the page: the row
+// opens its first page, and each page keeps its own id and address.
+const settingsSets: Record<string, readonly string[]> = {
+  video: ['video-general', 'video-watermark'],
+  usb: ['usb-composition', 'usb-identity'],
+  kvmswitch: ['kvmswitch-connection', 'kvmswitch-channels'],
+  'system-access': ['system-users', 'system-security'],
+  'system-upkeep': ['system-updates', 'software-packages'],
+  'system-health': ['system-diagnostics', 'system-events']
+};
+export const isSettingsSet = (id: string) => Object.keys(settingsSets).includes(id);
+export const settingsSetPages = (id: string): readonly string[] => settingsSets[id] ?? [];
+export const settingsSetOf = (id: string): string | undefined =>
+  Object.keys(settingsSets).find((set) => settingsSets[set].includes(id));
 
 // A collection is one navigation entry whose page lists its items; an item
 // page "<collection>-<item>" opens from that list and is not in the menu.
-// (The VPN providers were one; they are the pages of a group now.)
-const settingsCollections = ['about'] as const;
+const settingsCollections = ['about', 'vpn'] as const;
 type SettingsCollection = (typeof settingsCollections)[number];
 
 export const settingsCollectionOf = (id: string): SettingsCollection | undefined =>
   settingsCollections.find((collection) => id.startsWith(`${collection}-`));
 
-// The navigation entry that owns a page: its group or its collection.
-export const settingsParentOf = (id: string) => settingsGroupOf(id) ?? settingsCollectionOf(id);
+// The rows of each group. A page keeps its id (its address) wherever it is
+// listed, so the id says where a page came from, not where it is.
+const groupRows: Record<SettingsGroup, readonly string[]> = {
+  host: ['video', 'host-input', 'usb', 'host-power', 'kvmswitch', 'services-host-sensors'],
+  network: [
+    'network-general',
+    'network-wifi',
+    'network-ethernet',
+    'network-bluetooth',
+    'network-firewall',
+    'vpn'
+  ],
+  access: ['services-bmc', 'services-rustdesk', 'services-rtsp', 'network-webrtc'],
+  monitoring: [
+    'services-ups',
+    'services-snmp',
+    'services-lldp',
+    'services-notifications',
+    'services-schedule'
+  ],
+  system: [
+    'system-general',
+    'system-access',
+    'system-date-time',
+    'system-upkeep',
+    'system-recovery',
+    'system-health'
+  ],
+  ai: ['ai-screen-text', 'ai-agent', 'ai-mcp', 'ai-tools'],
+  interface: ['interface-appearance', 'interface-toolbar', 'interface-graphics', 'about']
+};
 
-// Pages that moved: Device is part of System > General, Extensions became
-// Software, and VPN providers were briefly inside Network.
+// The navigation row a page is shown under: itself, the set it is a tab of,
+// or the collection it is an item of.
+const settingsRowOf = (id: string) => settingsSetOf(id) ?? settingsCollectionOf(id) ?? id;
+
+// The group that expands to show a page (or the row it is under).
+export const settingsGroupOf = (id: string): SettingsGroup | undefined => {
+  const row = settingsRowOf(id);
+  return settingsGroups.find((group) => groupRows[group].includes(row));
+};
+
+// The navigation entry that owns an entry: the set or the collection of a
+// page, the group of a row.
+export const settingsParentOf = (id: string) =>
+  settingsSetOf(id) ?? settingsCollectionOf(id) ?? settingsGroupOf(id);
+
+// Ids that name another page now: a row or a group named alone, and pages
+// that moved or merged.
 const aliases: Record<string, string> = {
-  // Video became a group: its general settings and the watermark.
+  // A row with tabs opens on its first one.
   video: 'video-general',
-  appearance: 'interface-appearance',
-  interface: 'interface-appearance',
-  // USB became a group: its composition and its identity.
   usb: 'usb-composition',
   kvmswitch: 'kvmswitch-connection',
+  'system-access': 'system-users',
+  'system-upkeep': 'system-updates',
+  'system-health': 'system-diagnostics',
+  // A group named alone opens on its first page.
+  host: 'video-general',
+  network: 'network-general',
+  access: 'services-bmc',
+  monitoring: 'services-ups',
+  system: 'system-general',
+  ai: 'ai-screen-text',
+  interface: 'interface-appearance',
+  appearance: 'interface-appearance',
   device: 'system-general',
   'device-general': 'system-general',
-  system: 'system-general',
+  // Memory and swap are part of System > Device.
+  'system-memory': 'system-general',
   'system-software': 'software-packages',
-  network: 'network-general',
   'date-time': 'system-date-time',
   tailscale: 'vpn-tailscale',
-  // VPN became a group: the list of its providers is the group's own page.
-  vpn: 'vpn-overview',
+  // The list of the VPN providers is the VPN row's own page.
+  'vpn-overview': 'vpn',
   'network-tailscale': 'vpn-tailscale',
   'network-netbird': 'vpn-netbird',
   'network-wireguard': 'vpn-wireguard',
   'network-openvpn': 'vpn-openvpn',
   // HTTPS, its certificate and SSH moved to System > Security.
   security: 'system-security',
-  // Software was a group with one page: the packages are an entry of the
-  // navigation themselves (the page keeps its id).
+  // Software was a group with one page: the packages are a tab beside the
+  // updates (the page keeps its id).
   software: 'software-packages',
   extensions: 'software-packages',
   // Links to the Add-ons page: its packages are part of the OS or installed
@@ -74,8 +130,10 @@ const aliases: Record<string, string> = {
   'software-addons': 'software-packages',
   // MCP moved from System to the AI group.
   'system-mcp': 'ai-mcp',
-  ai: 'ai-screen-text',
-  // Redfish/IPMI and RustDesk moved to Services.
+  // Services was split: what reaches the computer from outside is Remote
+  // access, what watches and acts is Monitoring and tasks. The pages keep
+  // their ids.
+  services: 'services-bmc',
   'system-bmc': 'services-bmc',
   'software-rustdesk': 'services-rustdesk',
   'extensions-rustdesk': 'services-rustdesk'

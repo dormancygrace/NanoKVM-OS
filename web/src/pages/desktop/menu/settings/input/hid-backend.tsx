@@ -4,8 +4,8 @@ import { useTranslation } from 'react-i18next';
 import { hidBackendOwner, serverMessage } from '@/lib/serial-ports.ts';
 import { Fold, Panel, SettingRow, StatusBadge } from '@/components/ui/settings.tsx';
 
+import { PortSelect } from '../kvm-switch/port-select';
 import type { HidForm } from './hid-form.ts';
-import { PortSelect } from './port-select';
 
 // Whether the keyboard and mouse reports go through a CH9329 on a serial port instead of the USB gadget. The
 // choice is never made by the server on its own: a CH9329 that does not work is shown as not working.

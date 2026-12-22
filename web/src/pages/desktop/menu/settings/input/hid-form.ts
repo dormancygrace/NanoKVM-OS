@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 
 import { getHidBackend, setHidBackend } from '@/api/hid-backend.ts';
 import type { HidBackendName, HidBackendStatus } from '@/api/hid-backend.ts';
-import { portConflict, type SaveResult } from '@/lib/serial-ports.ts';
 import { confirmAction } from '@/components/ui/confirm.ts';
 
 type Draft = {
@@ -30,8 +29,7 @@ const sameDraft = (a: Draft, b: Draft) =>
       a.address === b.address &&
       a.responseTimeoutMs === b.responseTimeoutMs));
 
-// The setting of the HID transport as a form: what the server has, what is being edited, and its saving. The
-// page's one Apply saves it together with the switch's form.
+// The setting of the HID transport as a form: what the server has, what is being edited, and its saving.
 export function useHidForm() {
   const { t } = useTranslation();
   const [status, setStatus] = useState<HidBackendStatus>();
@@ -70,11 +68,10 @@ export function useHidForm() {
 
   const dirty = Boolean(status && draft && !sameDraft(draft, draftOf(status)));
 
-  // approved: the person agreed to this change in this Apply already (it is being tried again).
-  async function save({ force = false, approved = false } = {}): Promise<SaveResult> {
+  async function save({ force = false } = {}): Promise<'saved' | 'cancelled' | 'failed'> {
     if (!status || !draft || busy) return 'failed';
     if (!dirty) return 'saved';
-    if (!force && !approved && draft.backend !== status.backend) {
+    if (!force && draft.backend !== status.backend) {
       const confirmed = await confirmAction({
         title: t(`settings.hidBackend.confirm.${draft.backend}`),
         content: t('settings.hidBackend.confirmDescription'),
@@ -104,10 +101,6 @@ export function useHidForm() {
       }
       // the server's text says what stands in the way (a port in use, a key that cannot be released)
       setError(rsp.msg || t('settings.hidBackend.failed'));
-      if (portConflict(rsp.msg)) {
-        void load(false);
-        return 'conflict';
-      }
     } catch {
       setError(t('settings.hidBackend.failed'));
     } finally {
@@ -124,8 +117,6 @@ export function useHidForm() {
     error,
     loadFailed,
     dirty,
-    // the change gives a port back: saved before a form that may want that port
-    frees: Boolean(status && draft && status.backend === 'ch9329' && draft.backend === 'gadget'),
     canForce: error.includes('release'),
     save,
     set: (patch: Partial<Draft>) => {

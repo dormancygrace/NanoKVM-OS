@@ -413,9 +413,7 @@
         "300": "5 dakika",
         "600": "10 dakika",
         "1800": "30 dakika",
-        "3600": "1 saat",
-        "title": "OLED",
-        "description": "Oled ekranı ... sonra kapatın"
+        "3600": "1 saat"
       },
       "mouseJiggler": {
         "title": "Fare Oynatıcı",

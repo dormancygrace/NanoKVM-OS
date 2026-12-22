@@ -2,17 +2,50 @@ import { useState } from 'react';
 import { Button, Checkbox } from 'antd';
 import { useTranslation } from 'react-i18next';
 
+import * as vmApi from '@/api/vm.ts';
 import { http } from '@/lib/http';
 import { showRequestError } from '@/lib/show-request-error';
 import { confirmAction } from '@/components/ui/confirm';
-import { SettingsSection } from '@/components/ui/settings';
+import { Panel, SettingRow, SettingsSection } from '@/components/ui/settings';
 
-export const Shutdown = () => {
+// The power of the device itself: restart it, or stop it so that its power
+// can be taken away. The computer's power is Computer > Power.
+export const DevicePower = () => {
   const { t } = useTranslation();
   const [magicWake, setMagicWake] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [restarting, setRestarting] = useState(false);
   const title = t('settings.shutdown.title');
   const explanation = t('settings.shutdown.description');
+
+  async function reboot() {
+    if (busy || restarting) return;
+    if (
+      !(await confirmAction({
+        title: t('settings.device.rebootDesc'),
+        okText: t('settings.device.reboot'),
+        cancelText: t('settings.device.cancelBtn'),
+        danger: true,
+        safeDefault: true
+      }))
+    )
+      return;
+    setRestarting(true);
+    // The page comes back by itself once the device is up again.
+    const reload = setTimeout(() => window.location.reload(), 30000);
+    try {
+      const rsp = await vmApi.reboot();
+      if (rsp.code !== 0) {
+        showRequestError(rsp);
+        clearTimeout(reload);
+        setRestarting(false);
+      }
+    } catch (err) {
+      showRequestError(err);
+      clearTimeout(reload);
+      setRestarting(false);
+    }
+  }
 
   async function shutdown() {
     if (busy) return;
@@ -77,19 +110,29 @@ export const Shutdown = () => {
   }
 
   return (
-    <SettingsSection title={title} description={explanation}>
-      <Checkbox
-        checked={magicWake}
-        disabled={busy}
-        onChange={(e) => setMagicWake(e.target.checked)}
-      >
-        {t('settings.shutdown.magic')}
-      </Checkbox>
-      <div>
-        <Button danger loading={busy} onClick={() => void shutdown()}>
-          {title}
-        </Button>
-      </div>
+    <SettingsSection title={t('settings.device.power.title')}>
+      <Panel className="space-y-4">
+        <SettingRow
+          label={t('settings.device.power.restart')}
+          description={t('settings.device.power.restartDescription')}
+        >
+          <Button loading={restarting} disabled={busy} onClick={() => void reboot()}>
+            {t('settings.device.power.restartButton')}
+          </Button>
+        </SettingRow>
+        <SettingRow label={title} description={explanation}>
+          <Button danger loading={busy} disabled={restarting} onClick={() => void shutdown()}>
+            {t('settings.device.power.shutdown')}
+          </Button>
+        </SettingRow>
+        <Checkbox
+          checked={magicWake}
+          disabled={busy || restarting}
+          onChange={(e) => setMagicWake(e.target.checked)}
+        >
+          {t('settings.shutdown.magic')}
+        </Checkbox>
+      </Panel>
     </SettingsSection>
   );
 };

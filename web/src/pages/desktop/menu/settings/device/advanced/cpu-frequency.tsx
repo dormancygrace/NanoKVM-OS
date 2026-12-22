@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { Alert, Checkbox, Select } from 'antd';
-import { ChevronDownIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import * as api from '@/api/vm.ts';
@@ -89,13 +88,6 @@ export const CPUFrequency = () => {
   }
   const overclocked =
     !!state?.supported && !state.ceiling && Math.max(state.target, state.running) > 1000;
-  // Opens by itself while anything here is off stock, but never closes
-  // under the user's hand.
-  const [open, setOpen] = useState(false);
-  const offStock = overclocked || !!state?.applyAtBoot;
-  useEffect(() => {
-    if (offStock) setOpen(true);
-  }, [offStock]);
   return (
     <div className="space-y-2">
       {loadError !== null && (
@@ -108,79 +100,71 @@ export const CPUFrequency = () => {
       {state?.bootFallback && (
         <Alert type="warning" showIcon message={t('settings.device.cpuFrequency.bootFallback')} />
       )}
-      <Panel flush className="overflow-hidden">
-        <details
-          className="group"
-          open={open}
-          onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}
+      <Panel className="space-y-2">
+        <SettingRow
+          label={t(
+            state?.ceiling
+              ? 'settings.device.cpuFrequency.ceilingTitle'
+              : 'settings.device.cpuFrequency.title'
+          )}
+          description={
+            state?.supported
+              ? t('settings.device.cpuFrequency.running', { mhz: state.running })
+              : t('settings.device.cpuFrequency.unavailable')
+          }
+          htmlFor="device-cpu-frequency"
         >
-          <summary className="text-fg-muted hover:text-fg flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm [&::-webkit-details-marker]:hidden">
-            <span>{t('settings.system.performance')}</span>
-            <ChevronDownIcon size={16} className="transition-transform group-open:rotate-180" />
-          </summary>
-          <div className="space-y-2 px-4 pb-4">
-            <SettingRow
-              label={state?.ceiling ? 'CPU ≤' : t('settings.device.cpuFrequency.title')}
-              description={
-                state?.supported
-                  ? t('settings.device.cpuFrequency.running', { mhz: state.running })
-                  : t('settings.device.cpuFrequency.unavailable')
+          <Select
+            id="device-cpu-frequency"
+            aria-describedby="device-cpu-frequency-description"
+            style={{ width: 280, maxWidth: '100%' }}
+            disabled={!state?.supported || loading}
+            loading={loading}
+            value={state?.supported ? state.target : undefined}
+            options={state?.options.map((value) => ({
+              value,
+              label: state?.ceiling
+                ? `${value} MHz`
+                : `${value} MHz — ${t(`settings.device.cpuFrequency.${value === 850 ? 'eco' : value === 1000 ? 'stock' : value <= 1100 ? 'moderate' : 'sampleDependent'}`)}`
+            }))}
+            onChange={update}
+          />
+        </SettingRow>
+        {state?.supported && (
+          <div className="space-y-1">
+            <Checkbox
+              checked={!!state.applyAtBoot}
+              disabled={loading}
+              aria-describedby={
+                !state.ceiling && state.target > 1000
+                  ? 'device-cpu-frequency-boot-description'
+                  : undefined
               }
-              htmlFor="device-cpu-frequency"
+              onChange={(e) => void toggleBoot(e.target.checked)}
             >
-              <Select
-                id="device-cpu-frequency"
-                aria-describedby="device-cpu-frequency-description"
-                style={{ width: 280, maxWidth: '100%' }}
-                disabled={!state?.supported || loading}
-                loading={loading}
-                value={state?.supported ? state.target : undefined}
-                options={state?.options.map((value) => ({
-                  value,
-                  label: state?.ceiling
-                    ? `${value} MHz`
-                    : `${value} MHz — ${t(`settings.device.cpuFrequency.${value === 850 ? 'eco' : value === 1000 ? 'stock' : value <= 1100 ? 'moderate' : 'sampleDependent'}`)}`
-                }))}
-                onChange={update}
-              />
-            </SettingRow>
-            {state?.supported && (
-              <div className="space-y-1">
-                <Checkbox
-                  checked={!!state.applyAtBoot}
-                  disabled={loading}
-                  aria-describedby={
-                    !state.ceiling && state.target > 1000
-                      ? 'device-cpu-frequency-boot-description'
-                      : undefined
-                  }
-                  onChange={(e) => void toggleBoot(e.target.checked)}
-                >
-                  {t('settings.device.cpuFrequency.applyAtBoot')}
-                </Checkbox>
-                {!state.ceiling && state.target > 1000 && (
-                  <div id="device-cpu-frequency-boot-description" className="text-danger text-xs">
-                    {t('settings.device.cpuFrequency.bootWarning')}
-                  </div>
-                )}
-              </div>
-            )}
-            {state?.supported && !state.ceiling && (
-              <div className="text-fg-muted text-xs">
-                {t(
-                  state.applyAtBoot
-                    ? 'settings.device.cpuFrequency.descriptionAtBoot'
-                    : 'settings.device.cpuFrequency.description'
-                )}
-              </div>
-            )}
-            {overclocked && (
-              <div className="text-warning text-xs" role="note">
-                {t('settings.device.cpuFrequency.warning')}
+              {t('settings.device.cpuFrequency.applyAtBoot')}
+            </Checkbox>
+            {!state.ceiling && state.target > 1000 && (
+              <div id="device-cpu-frequency-boot-description" className="text-danger text-xs">
+                {t('settings.device.cpuFrequency.bootWarning')}
               </div>
             )}
           </div>
-        </details>
+        )}
+        {state?.supported && !state.ceiling && (
+          <div className="text-fg-muted text-xs">
+            {t(
+              state.applyAtBoot
+                ? 'settings.device.cpuFrequency.descriptionAtBoot'
+                : 'settings.device.cpuFrequency.description'
+            )}
+          </div>
+        )}
+        {overclocked && (
+          <div className="text-warning text-xs" role="note">
+            {t('settings.device.cpuFrequency.warning')}
+          </div>
+        )}
       </Panel>
       {state?.throttled && (
         <div role="status">

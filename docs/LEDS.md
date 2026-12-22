@@ -1,6 +1,6 @@
 # ATX LED display
 
-System > Device has two ATX switches. **Host power and reset buttons** lets the
+Computer > Power has two ATX switches. **Host power and reset buttons** lets the
 NanoKVM press the computer's buttons; **Host LEDs** lets it read the computer's
 power and disk LEDs. Each works without the other, so the LEDs can be read while
 the buttons are not wired (`/etc/kvm/atx` and `/etc/kvm/atx-leds`, `on` or

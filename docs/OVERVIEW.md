@@ -15,15 +15,47 @@ Every page has the same navigation, the remote console and the assistant
 included: on a wide window they open in the page's place beside it, as the
 other pages do.
 
-On a wide window it is at the left:
+On a wide window it is at the left, and lists one of two things, so that
+neither list is longer than the window:
 
-- **Overview**, **Remote console** and the **assistant** (an administrator's);
-- **Terminal**, **Virtual media** and **Event log**, a shortcut to System >
-  Event log (an administrator's);
-- every group and page of the settings as one tree;
-- above them a search field: it finds the settings pages by their name or the
-  name of their group;
-- **Reboot** and **Sign out** at the bottom.
+- the work: **Overview**, **Remote console** and the **assistant** (an
+  administrator's), **Terminal**, **Virtual media** and **Event log** (an
+  administrator's), and at the bottom a **Settings** row that leads to the
+  other list;
+- the settings: a row that leads back to the page the settings were opened
+  from, a search field that finds the settings pages by their name or the
+  name of their group, and the groups of the settings as one tree, one group
+  open at a time.
+
+**Reboot** and **Sign out** are at the bottom of both. A page of the settings
+opens the settings list from wherever it is reached (the arrow of a panel, a
+link of a card). The event log, the files and the camera are rows of the work
+at a settings address: they keep the list they were opened from.
+
+The settings have seven groups:
+
+- **Computer**: Video, Keyboard and mouse, USB, Power, KVM switch, Computer
+  sensors;
+- **Network**: General, Wi-Fi, Ethernet, Bluetooth, Firewall, VPN;
+- **Remote access**: Redfish and IPMI, RustDesk, RTSP, WebRTC;
+- **Monitoring and tasks**: UPS, SNMP, LLDP, Notifications, Scheduled tasks;
+- **System**: Device, Users and security, Date and time, Updates and
+  packages, Backup and reset, Diagnostics;
+- **AI**: Screen text, ZeroClaw, MCP service, Tools;
+- **Interface**: Appearance, Toolbar, Graphics, About.
+
+A row that holds several pages shows them as tabs above the page: Video
+(General, Watermark), USB (Mode, Identity), KVM switch (Connection, Channels),
+Users and security, Updates and packages, Diagnostics (Diagnostics, Event
+log). Each tab keeps its own address, and the addresses of pages that moved
+between groups did not change.
+
+**Keyboard and mouse** has what carries the input to the computer (the USB
+gadget, or a CH9329 on a serial port), the system the computer runs and the
+mouse jiggler. **Power** has the ATX connection to the computer. **System >
+Device** has the device's own screen (an OLED with its layout, or an LCD with
+its touch panel and knob, whichever the device reports), its performance and
+memory, and its own restart and shutdown.
 
 An entry is there whenever the device can do it and the account may. One that
 is not set up yet is dimmed and marked "not set up", and its page leads to the
@@ -49,9 +81,8 @@ the password is not asked, before one is chosen. The bar of the remote console
 keeps its Terminal menu, which opens the terminal alone in a new tab
 (`/#/terminal?popout=1`).
 
-**VPN** is a group of the settings: the **VPN** entry itself opens the list
-of the providers with their state, and each provider is a page under it,
-with its own mark.
+**VPN** is one row of Network: it opens the list of the providers with their
+state, and each provider's page opens from that list.
 
 The **assistant**'s page has the chats as a list at the left of the
 conversation, each with its date, and a button for a new one; on a window too
@@ -70,7 +101,7 @@ device does not serve the same screen twice. The terminal has both buttons,
 the assistant the second. On a narrow window both take the whole window, as before.
 
 The line above the page has its name, the state of the computer's power LED
-(with the host's LEDs on in System > Device), the **Power** button (with the
+(with the host's LEDs on in Computer > Power), the **Power** button (with the
 host's buttons on), and the **Capture**
 switch (an administrator's).
 
@@ -82,7 +113,7 @@ instead:
   switch and what the device knows about the computer;
 - **Status**: the panels of the device;
 - **Settings**: the search field and every group of the settings as a tile. A
-  group opens the list of its pages, and a page opens with a Back arrow to
+  group opens the list of its rows, and a page opens with a Back arrow to
   that list.
 
 A page of the settings opened from the **Host** or the **Status** tab (the
@@ -100,18 +131,23 @@ one.
 - **Host**: the power and disk LEDs of the computer (with the host's LEDs on)
   and the image it is given (with the virtual disk). Without both there is no
   panel.
+- **KVM switch** (not a viewer's), with a KVM switch in use: its computers as
+  rows, each with its mark, number and name. The one on the screen opens the
+  remote console at once; another is asked of the switch first, and the
+  console opens while the switch changes. The rows of the other computers are
+  off while the switch does not answer; a channel switched off in the settings
+  has no row.
 - **The panels of Settings > Dashboard**: processor, memory, storage, the
   device, video, network interfaces, VPN and the rest. They update while the
   page is open.
 - **UPS** (an administrator's), with the UPS service switched on: a card
   beside the remote console with whether the UPS runs on mains or on battery,
-  the charge, the runtime, the load and the model. The navigation has a
-  **UPS** entry that opens Services > UPS.
+  the charge, the runtime, the load and the model, with a way to
+  Monitoring and tasks > UPS.
 - **Camera and stream** (the RTSP part an administrator's), with the RTSP
   stream switched on or a USB camera attached: whether a program is watching,
   the two RTSP addresses with a button that copies each, and a way to the
-  camera's page. The navigation has an **RTSP** entry that opens
-  Services > RTSP.
+  camera's page and to Remote access > RTSP.
 - **You can also set up** (an administrator's): UPS, the RTSP stream and ATX
   power control, those that are switched off, each leading to its page. The
   cross hides the line in this browser.

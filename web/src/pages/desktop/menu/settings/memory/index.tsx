@@ -164,7 +164,7 @@ export const Memory = () => {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {loadError && <Alert type="error" message={loadError} showIcon />}
       {!data ? (
         <PageLoading />

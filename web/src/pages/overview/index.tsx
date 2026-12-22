@@ -42,14 +42,10 @@ import { Power } from '@/pages/desktop/menu/power';
 import { Settings, type SettingsFrame } from '@/pages/desktop/menu/settings';
 import { Dashboard } from '@/pages/desktop/menu/settings/dashboard';
 import { SessionActions } from '@/pages/desktop/menu/settings/session-actions.tsx';
-import {
-  isSettingsGroup,
-  resolveSettingsTab,
-  settingsGroupOf,
-  settingsGroupPage
-} from '@/pages/desktop/menu/settings/tabs.ts';
+import { resolveSettingsTab, settingsGroupOf } from '@/pages/desktop/menu/settings/tabs.ts';
 
 import { HostActions, HostCard, HostState } from './host.tsx';
+import { KvmSwitchCard } from './kvm-card.tsx';
 import { Media } from './media.tsx';
 import { cameFrom, cameFromOf, settingsGroupPath, settingsPath, wayOf } from './paths.ts';
 import { ScenarioCards, Suggestions } from './scenarios.tsx';
@@ -72,6 +68,10 @@ const Terminal = lazy(() =>
 
 type View = 'overview' | 'status' | 'settings' | 'screen' | 'agent' | 'media' | 'terminal';
 
+// Pages at a settings address that are rows of the work: the navigation
+// stays as it is when one of them opens.
+const workPages = ['files', 'camera', 'system-events'];
+
 const collapsedKey = 'nano-kvm-navigation-collapsed';
 const readCollapsed = () => {
   try {
@@ -88,6 +88,7 @@ const Overview = ({
   wide,
   view,
   admin,
+  operator,
   locked,
   scenarios,
   open
@@ -95,6 +96,8 @@ const Overview = ({
   wide: boolean;
   view: View;
   admin: boolean;
+  // may act on the computer (not a viewer): the KVM switch is theirs
+  operator: boolean;
   locked: boolean;
   scenarios: Scenarios;
   open: (tab: string) => void;
@@ -109,6 +112,7 @@ const Overview = ({
           {!wide && <ScreenButton />}
           {!wide && <HostActions admin={admin} locked={locked} camera={scenarios.camera} />}
           <HostCard className="w-full md:w-[380px]" />
+          {operator && <KvmSwitchCard locked={locked} className="w-full md:w-[380px]" />}
           <ScenarioCards scenarios={scenarios} locked={locked} className="w-full md:w-[380px]" />
         </div>
       )}
@@ -194,6 +198,25 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
   const way = wayOf(locked);
   // a settings page is open
   const page = view === 'settings' && tab !== undefined;
+  // What the navigation beside the page lists: the work, or the settings.
+  // A page that is both a row of the work and a page of the settings (the
+  // event log) keeps the list it was opened from.
+  const wanted =
+    view !== 'settings'
+      ? 'work'
+      : tab === undefined || !workPages.includes(tab)
+        ? 'settings'
+        : undefined;
+  const [mode, setMode] = useState<'work' | 'settings'>(wanted ?? 'work');
+  if (wanted && wanted !== mode) {
+    setMode(wanted);
+    // the search is of the settings
+    if (wanted === 'work' && query) setQuery('');
+  }
+  // Where the settings go back to: the page they were opened from.
+  const [workPath, setWorkPath] = useState('/overview');
+  const here = `${pathname}${search}`;
+  if (mode === 'work' && wanted !== 'settings' && workPath !== here) setWorkPath(here);
   const active = page ? frame.current : undefined;
   const asked = params.get('g');
   const group =
@@ -219,7 +242,6 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
   // item came from, the pages of its group, the settings.
   const from = page && !wide ? cameFromOf(state) : undefined;
   const parent = page ? settingsGroupOf(frame.current) : undefined;
-  const groupPage = parent && settingsGroupPage(parent);
   const back = from
     ? () => navigate(-1)
     : !page
@@ -232,19 +254,14 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
         ? () => frame.open(frame.collection!)
         : wide
           ? undefined
-          : () => {
-              if (groupPage) {
-                navigate(frame.current === groupPage ? '/settings' : settingsPath(groupPage));
-              } else {
-                navigate(parent ? settingsGroupPath(parent) : '/settings');
-              }
-            };
+          : () => navigate(parent ? settingsGroupPath(parent) : '/settings');
   const title =
     view === 'settings'
       ? page
-        ? wide || frame.current === groupPage
+        ? wide
           ? frame.pageTitle(frame.current)
-          : frame.title(frame.current)
+          : // a tab goes by its row: the tabs above the page say which it is
+            frame.title(frame.set ?? frame.current)
         : group
           ? frame.title(group)
           : t('settings.title')
@@ -303,6 +320,8 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
         <Sidebar
           key="navigation"
           frame={frame}
+          mode={mode}
+          back={workPath}
           active={active}
           view={view}
           terminal={terminal}
@@ -377,6 +396,7 @@ const Layout = ({ frame, tab }: { frame: SettingsFrame; tab?: string }) => {
               wide={wide}
               view={view}
               admin={admin}
+              operator={canOperate}
               locked={locked}
               scenarios={scenarios}
               open={frame.open}
@@ -496,11 +516,6 @@ export const Console = () => {
 
   // A page opened from the overview or the status remembers it, for Back.
   const outside = pathname.startsWith('/settings') ? undefined : pathname;
-  // An address that names a group without its own page opens the list of its pages.
-  const namedGroup = tab !== undefined && isSettingsGroup(resolveSettingsTab(tab));
-  useEffect(() => {
-    if (namedGroup) navigate(settingsGroupPath(resolveSettingsTab(tab!)), { replace: true });
-  }, [namedGroup, tab, navigate]);
   const onTab = useCallback(
     (next: string) =>
       navigate(settingsPath(next), outside ? { state: cameFrom(outside) } : undefined),

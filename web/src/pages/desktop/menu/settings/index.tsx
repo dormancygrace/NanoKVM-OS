@@ -19,25 +19,23 @@ import {
   BellIcon,
   BluetoothIcon,
   BotIcon,
-  CableIcon,
   CastIcon,
   ChevronRightIcon,
   ClockIcon,
   DownloadIcon,
   EthernetPortIcon,
-  FingerprintIcon,
   FolderOpenIcon,
   GlobeLockIcon,
   InfoIcon,
+  KeyboardIcon,
   LayersIcon,
   LayoutDashboardIcon,
-  ListIcon,
-  LockIcon,
-  MemoryStickIcon,
   MessageSquareIcon,
+  MonitorIcon,
   NetworkIcon,
   PackageIcon,
   PaletteIcon,
+  PowerIcon,
   RadioTowerIcon,
   ScanTextIcon,
   ServerCogIcon,
@@ -45,7 +43,6 @@ import {
   SettingsIcon,
   ShieldIcon,
   SparklesIcon,
-  StampIcon,
   StethoscopeIcon,
   ThermometerIcon,
   UsbIcon,
@@ -68,12 +65,7 @@ import { keyboardLockAtom } from '@/jotai/keyboard.ts';
 import { settingsRequestAtom, submenuOpenCountAtom } from '@/jotai/settings.ts';
 import { updateNoticeAtom } from '@/jotai/updates.ts';
 import { useResponsiveDevice } from '@/hooks/useResponsiveDevice.ts';
-import { Netbird as NetbirdIcon } from '@/components/icons/netbird';
-import { OpenVPNIcon } from '@/components/icons/openvpn';
 import { RustDeskIcon } from '@/components/icons/rustdesk';
-import { Tailscale as TailscaleIcon } from '@/components/icons/tailscale';
-import { WireGuardIcon } from '@/components/icons/wireguard';
-import { Zerotier as ZerotierIcon } from '@/components/icons/zerotier';
 import { LazyRetryButton } from '@/components/lazy-error';
 import { MenuTooltip } from '@/components/menu-tooltip.tsx';
 import { MobileMenuItemContext } from '@/components/mobile-menu-context.ts';
@@ -87,11 +79,12 @@ import { SessionActions } from './session-actions.tsx';
 import styles from './sidebar.module.css';
 import {
   isSettingsGroup,
+  isSettingsSet,
   resolveSettingsTab,
   settingsCollectionOf,
   settingsGroupOf,
-  settingsGroupPage,
-  settingsParentOf,
+  settingsSetOf,
+  settingsSetPages,
   type SettingsGroup
 } from './tabs.ts';
 
@@ -131,7 +124,12 @@ const DateTimeSettings = lazyPage(() =>
   import('./date-time').then((module) => ({ default: module.DateTimeSettings }))
 );
 const MCP = lazyPage(() => import('./mcp').then((module) => ({ default: module.MCP })));
-const Memory = lazyPage(() => import('./memory').then((module) => ({ default: module.Memory })));
+const InputPage = lazyPage(() =>
+  import('./input').then((module) => ({ default: module.InputPage }))
+);
+const HostPowerPage = lazyPage(() =>
+  import('./host-power').then((module) => ({ default: module.HostPowerPage }))
+);
 const Netbird = lazyPage(() => import('./netbird').then((module) => ({ default: module.Netbird })));
 const Zerotier = lazyPage(() =>
   import('./zerotier').then((module) => ({ default: module.Zerotier }))
@@ -233,25 +231,23 @@ const menuIcons: Record<string, ReactNode> = {
   bell: <BellIcon size={16} />,
   bluetooth: <BluetoothIcon size={16} />,
   bot: <BotIcon size={16} />,
-  cable: <CableIcon size={16} />,
   cast: <CastIcon size={16} />,
   clock: <ClockIcon size={16} />,
   dashboard: <LayoutDashboardIcon size={16} />,
   download: <DownloadIcon size={16} />,
   ethernet: <EthernetPortIcon size={16} />,
-  fingerprint: <FingerprintIcon size={16} />,
   folder: <FolderOpenIcon size={16} />,
   camera: <WebcamIcon size={16} />,
   info: <InfoIcon size={16} />,
   'kvm-switch': <ArrowLeftRightIcon size={16} />,
+  keyboard: <KeyboardIcon size={16} />,
   layers: <LayersIcon size={16} />,
-  list: <ListIcon size={16} />,
-  lock: <LockIcon size={16} />,
-  memory: <MemoryStickIcon size={16} />,
   message: <MessageSquareIcon size={16} />,
+  monitor: <MonitorIcon size={16} />,
   network: <NetworkIcon size={16} />,
   package: <PackageIcon size={16} />,
   palette: <PaletteIcon size={16} />,
+  power: <PowerIcon size={16} />,
   'radio-tower': <RadioTowerIcon size={16} />,
   rustdesk: <RustDeskIcon size={16} />,
   'scan-text': <ScanTextIcon size={16} />,
@@ -261,20 +257,13 @@ const menuIcons: Record<string, ReactNode> = {
   settings: <SettingsIcon size={16} />,
   shield: <ShieldIcon size={16} />,
   sparkles: <SparklesIcon size={16} />,
-  stamp: <StampIcon size={16} />,
   stethoscope: <StethoscopeIcon size={16} />,
   usb: <UsbIcon size={16} />,
   wrench: <WrenchIcon size={16} />,
   user: <UserRoundIcon size={16} />,
   video: <VideoIcon size={16} />,
   vpn: <GlobeLockIcon size={16} />,
-  wifi: <WifiIcon size={16} />,
-  // the marks of the VPN providers, as on the VPN overview
-  wireguard: <WireGuardIcon />,
-  openvpn: <OpenVPNIcon />,
-  tailscale: <TailscaleIcon />,
-  netbird: <NetbirdIcon />,
-  zerotier: <ZerotierIcon />
+  wifi: <WifiIcon size={16} />
 };
 
 const menuTitles = new Map<string, SettingsMenuEntry['title']>(
@@ -328,9 +317,8 @@ export type SettingsFrameEntry = {
   group?: SettingsGroup;
   // a group's own entry: it expands the group
   isGroup: boolean;
-  // the page a group's own entry opens, where it has one
-  page?: string;
-  // a collection item: opened from its list, not shown in the navigation
+  // not shown in the navigation: a tab of a row, a collection item, a page
+  // opened from elsewhere
   hidden: boolean;
   // marked while updates are available
   marked: boolean;
@@ -345,6 +333,8 @@ export type SettingsFrame = {
   current: string;
   // the list a collection item goes back to
   collection?: string;
+  // the row whose tabs the open page is one of
+  set?: string;
   locked: boolean;
   expanded: ReadonlySet<SettingsGroup>;
   // opens a page, or folds and unfolds a group
@@ -442,9 +432,11 @@ export const Settings = ({
   const adminPages: Partial<Record<BuiltinMenuId, ReactNode>> = isAdmin
     ? {
         'video-watermark': <WatermarkPage />,
+        'host-input': <InputPage />,
         usb: null,
         'usb-composition': <Usb part="composition" />,
         'usb-identity': usbGadget ? <Usb part="identity" /> : undefined,
+        'host-power': <HostPowerPage />,
         kvmswitch: null,
         'kvmswitch-connection': <KvmSwitchConnection />,
         'kvmswitch-channels': <KvmSwitchChannels />,
@@ -455,14 +447,14 @@ export const Settings = ({
         'network-firewall': <Firewall />,
         'network-bluetooth': hasBluetooth ? <BluetoothSettings /> : undefined,
         'network-webrtc': <WebRTCSettings />,
-        vpn: null,
-        'vpn-overview': <VPNList open={changeTab} />,
+        vpn: <VPNList open={changeTab} />,
         'vpn-wireguard': <WireGuard setIsLocked={setIsLocked} />,
         'vpn-openvpn': <OpenVPN setIsLocked={setIsLocked} />,
         'vpn-tailscale': <Tailscale setIsLocked={setIsLocked} />,
         'vpn-netbird': <Netbird setIsLocked={setIsLocked} />,
         'vpn-zerotier': <Zerotier setIsLocked={setIsLocked} />,
-        services: null,
+        access: null,
+        monitoring: null,
         'services-bmc': <BmcSettingsPage />,
         'services-rustdesk': (
           <RustDeskControls onOpenLicenses={() => changeTab('about-licenses')} />
@@ -476,12 +468,14 @@ export const Settings = ({
         'services-ups': <UpsPage />,
         system: null,
         'system-general': <System />,
+        'system-access': null,
         'system-users': <Account />,
         'system-security': <Security />,
         'system-date-time': <DateTimeSettings />,
         'system-recovery': <Recovery />,
+        'system-upkeep': null,
         'system-updates': <Updates />,
-        'system-memory': <Memory />,
+        'system-health': null,
         'system-events': <Events />,
         files: <Files />,
         'system-diagnostics': <Diagnostics />,
@@ -495,6 +489,7 @@ export const Settings = ({
     : {};
   const pages: Partial<Record<BuiltinMenuId, ReactNode>> = {
     dashboard: <Dashboard navigate={changeTab} />,
+    host: null,
     video: null,
     'video-general': <VideoSettings setIsLocked={setIsLocked} />,
     interface: null,
@@ -509,18 +504,26 @@ export const Settings = ({
   };
   const pageOf = (id: string): ReactNode | undefined => pages[id as BuiltinMenuId];
   const available = orderMenu(builtinMenu).filter((entry) => pageOf(entry.id) !== undefined);
+  // A group or a row with tabs shows only with something inside.
   const tabs = available
-    .filter(
-      (entry) =>
-        !isSettingsGroup(entry.id) ||
-        available.some((child) => settingsGroupOf(child.id) === entry.id)
+    .filter((entry) =>
+      isSettingsGroup(entry.id)
+        ? available.some(
+            (child) => !isSettingsGroup(child.id) && settingsGroupOf(child.id) === entry.id
+          )
+        : !isSettingsSet(entry.id) ||
+          available.some((child) => settingsSetOf(child.id) === entry.id)
     )
     .map((entry) => ({
       id: entry.id,
       icon: entry.icon && menuIcons[entry.icon],
       component: pageOf(entry.id) ?? null,
-      hidden: entry.hidden
+      // a tab opens from its row
+      hidden: !!entry.hidden || settingsSetOf(entry.id) !== undefined
     }));
+  // The pages of a row with tabs that this device and this user have.
+  const setTabs = (set: string) =>
+    settingsSetPages(set).filter((id) => tabs.some((tab) => tab.id === id));
 
   useEffect(() => {
     if (!hasWifi && currentTab === 'network-wifi') {
@@ -551,7 +554,7 @@ export const Settings = ({
     if (!onPageTab || pageTab === undefined) return;
     const tab = pageTabOf(pageTab);
     const group = settingsGroupOf(tab);
-    if (group) setExpandedGroups((groups) => new Set(groups).add(group));
+    if (group) setExpandedGroups(new Set([group]));
     setCurrentTab(tab);
   }, [pageTab, onPageTab]);
   // The address names a page that is not among the entries. The Bluetooth
@@ -606,17 +609,15 @@ export const Settings = ({
     setRequest(null);
   }, [page, request, isLocked, isModalOpen, setRequest, setKeyboardLock, setSubmenuOpenCount]);
 
+  // One group is open at a time: the navigation stays as short as its
+  // longest group.
   function expandGroupOf(id: string) {
     const group = settingsGroupOf(id);
-    if (group) setExpandedGroups((groups) => new Set(groups).add(group));
+    if (group) setExpandedGroups(new Set([group]));
   }
 
   function toggleGroup(group: SettingsGroup) {
-    setExpandedGroups((groups) => {
-      const next = new Set(groups);
-      if (!next.delete(group)) next.add(group);
-      return next;
-    });
+    setExpandedGroups((groups) => new Set(groups.has(group) ? [] : [group]));
   }
 
   function changeTab(tab: string) {
@@ -625,23 +626,23 @@ export const Settings = ({
     }
 
     if (isSettingsGroup(tab)) {
-      // A group opens with a page: its own (the VPN list), or its first one.
-      // A group with its own page folds only from that page, the others
-      // whenever they are open.
+      // A group opens with its first page, and folds when it is open.
       const group = tab;
-      const own = settingsGroupPage(group);
-      const first =
-        own ?? tabs.find((item) => !item.hidden && settingsGroupOf(item.id) === group)?.id;
+      const first = tabs.find(
+        (item) => !item.hidden && !isSettingsGroup(item.id) && settingsGroupOf(item.id) === group
+      )?.id;
       const selected = page && page.tab === undefined ? undefined : currentTab;
-      const folds = expandedGroups.has(group) && (!own || selected === own);
+      const shown = isSettingsSet(first ?? '') ? setTabs(first!)[0] : first;
       // Reopening the group on its current page does not change the URL,
       // so the effect that expands the group on navigation will not run.
-      if (folds || !first || (page && selected === first)) {
+      if (expandedGroups.has(group) || !shown || (page && selected === shown)) {
         toggleGroup(group);
         return;
       }
-      tab = first;
+      tab = shown;
     }
+    // A row with tabs opens on its first one.
+    if (isSettingsSet(tab)) tab = setTabs(tab)[0] ?? tab;
     // An unknown or no longer available tab falls back to the dashboard
     // instead of rendering an empty page.
     const resolved = resolveSettingsTab(tab);
@@ -706,16 +707,49 @@ export const Settings = ({
     return 'key' in title ? t(title.key) : title.text;
   }
 
-  // "Group / Page" for pages inside a group or a collection.
+  // "Group / Row" for a page inside a group: a tab goes by the name of its
+  // row (the tabs above the page say which one it is). A collection item is
+  // "List / Item".
   function pageTitle(id: string) {
-    const parent = settingsParentOf(id);
-    // a group's own page goes by the name of the group
-    if (parent && settingsGroupPage(parent) === id) return tabTitle(parent);
-    return parent ? `${tabTitle(parent)} / ${tabTitle(id)}` : tabTitle(id);
+    const list = settingsCollectionOf(id);
+    if (list) return `${tabTitle(list)} / ${tabTitle(id)}`;
+    const row = settingsSetOf(id) ?? id;
+    const group = settingsGroupOf(row);
+    return group ? `${tabTitle(group)} / ${tabTitle(row)}` : tabTitle(row);
   }
 
   // A collection item goes back to its list; other pages to the menu (mobile).
   const collection = settingsCollectionOf(currentTab);
+  // The tabs above a page that is one of several under one row.
+  const set = settingsSetOf(currentTab);
+  const siblings = set ? setTabs(set) : [];
+  const tabStrip = siblings.length > 1 && (
+    <div
+      role="tablist"
+      aria-label={set && tabTitle(set)}
+      className="border-line mb-5 flex gap-1 overflow-x-auto border-b"
+    >
+      {siblings.map((id) => (
+        <button
+          key={id}
+          type="button"
+          role="tab"
+          aria-selected={id === currentTab}
+          disabled={isLocked}
+          className="text-fg-muted hover:text-fg aria-selected:text-fg-strong aria-selected:border-info -mb-px cursor-pointer border-0 border-b-2 border-solid border-transparent bg-transparent px-3 py-2 text-sm whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-50 aria-selected:font-medium"
+          onClick={() => changeTab(id)}
+        >
+          {tabTitle(id)}
+          {updatesAvailable && id === 'system-updates' && (
+            <span
+              aria-hidden
+              className="bg-info ml-1.5 inline-block size-1.5 rounded-full align-middle"
+            />
+          )}
+        </button>
+      ))}
+    </div>
+  );
 
   // The open page. heading: its title above it, where nothing around it
   // shows one.
@@ -759,6 +793,7 @@ export const Settings = ({
           <Divider className="opacity-50" />
         </>
       )}
+      {tabStrip}
       <Suspense fallback={<PageLoading />}>
         {/* As a page the address says what is open: a page that is not there
             is not replaced by another under its name. */}
@@ -774,14 +809,14 @@ export const Settings = ({
         id: tab.id,
         title: tabTitle(tab.id),
         icon: tab.icon,
-        group: settingsGroupOf(tab.id),
+        group: isSettingsGroup(tab.id) ? undefined : settingsGroupOf(tab.id),
         isGroup: isSettingsGroup(tab.id),
-        page: settingsGroupPage(tab.id),
-        hidden: !!tab.hidden,
-        marked: updatesAvailable && (tab.id === 'system' || tab.id === 'system-updates')
+        hidden: tab.hidden,
+        marked: updatesAvailable && (tab.id === 'system' || tab.id === 'system-upkeep')
       })),
       current: currentTab,
       collection,
+      set,
       locked: isLocked,
       expanded: expandedGroups,
       open: changeTab,
@@ -828,17 +863,13 @@ export const Settings = ({
         </div>
         <div className={mobile ? 'hidden' : 'h-10 sm:h-5'} />
         {tabs
-          .filter(
-            (tab) =>
-              tab.id !== 'about' &&
-              !tab.hidden &&
-              (() => {
-                const group = settingsGroupOf(tab.id);
-                return !group || expandedGroups.has(group);
-              })()
-          )
+          .filter((tab) => {
+            if (tab.hidden) return false;
+            const group = isSettingsGroup(tab.id) ? undefined : settingsGroupOf(tab.id);
+            return !group || expandedGroups.has(group);
+          })
           .map((tab) => {
-            const child = settingsGroupOf(tab.id) !== undefined;
+            const child = !isSettingsGroup(tab.id) && settingsGroupOf(tab.id) !== undefined;
             const expanded = isSettingsGroup(tab.id) ? expandedGroups.has(tab.id) : undefined;
             const label = tabTitle(tab.id);
             return (
@@ -848,9 +879,7 @@ export const Settings = ({
                   disabled={isLocked}
                   aria-label={label}
                   aria-current={
-                    currentTab === tab.id ||
-                    collection === tab.id ||
-                    settingsGroupPage(tab.id) === currentTab
+                    currentTab === tab.id || collection === tab.id || set === tab.id
                       ? 'page'
                       : undefined
                   }
@@ -866,7 +895,7 @@ export const Settings = ({
                 >
                   <div className="relative flex h-[18px] w-[18px] shrink-0 items-center justify-center">
                     {tab.icon}
-                    {updatesAvailable && (tab.id === 'system' || tab.id === 'system-updates') && (
+                    {updatesAvailable && (tab.id === 'system' || tab.id === 'system-upkeep') && (
                       <UpdateDot />
                     )}
                   </div>
@@ -889,26 +918,8 @@ export const Settings = ({
               </Fragment>
             );
           })}
-        <div className={clsx('pt-6', !mobile && 'mt-auto!')}>
+        <div className={clsx('pt-6 pb-3', !mobile && 'mt-auto!')}>
           <SessionActions isAdmin={isAdmin} disabled={isLocked} mobile={mobile} />
-        </div>
-        <div className="px-3 pt-2 pb-4">
-          <button
-            type="button"
-            disabled={isLocked}
-            aria-label={tabTitle('about')}
-            aria-current={currentTab === 'about' ? 'page' : undefined}
-            className={clsx(
-              styles.about,
-              'text-fg-muted hover:text-fg-strong rounded-control inline-flex items-center gap-2 py-2 text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400',
-              mobile && 'min-h-11',
-              currentTab === 'about' && 'text-fg'
-            )}
-            onClick={() => changeTab('about')}
-          >
-            <InfoIcon size={14} />
-            {tabTitle('about')}
-          </button>
         </div>
       </div>
 

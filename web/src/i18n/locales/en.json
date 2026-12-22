@@ -266,7 +266,14 @@
     },
     "popOut": "Open in a separate window",
     "collapse": "Collapse the navigation",
-    "expand": "Expand the navigation"
+    "expand": "Expand the navigation",
+    "backToWork": "Overview and console",
+    "kvm": {
+      "open": "Open the console",
+      "switchAndOpen": "Switch to this computer and open the console",
+      "onScreen": "on the screen",
+      "onScreenUnconfirmed": "on the screen, not confirmed"
+    }
   },
   "dashboard": {
     "recentEvents": "Recent events",
@@ -1278,9 +1285,9 @@
       "videoMemoryReserved": "Video memory: {{size}} MiB reserved. Restart the device to use the shared video memory of the updated system.",
       "ramNote": "Available memory includes reclaimable cache.",
       "zramTitle": "Enable ZRAM swap",
-      "sdTitle": "Enable SD swap",
+      "sdTitle": "Enable the swap file",
       "zramDescription": "Compress inactive memory pages in RAM. Capacity is measured before compression; RAM is allocated as needed.",
-      "sdDescription": "A swap file on the SD card, used after ZRAM when memory is scarce. Slower than RAM, and it wears the card.",
+      "sdDescription": "A swap file on the device's storage, used after ZRAM when memory is scarce. Slower than RAM, and it wears the storage.",
       "size": "Capacity",
       "used": "Used",
       "unavailable": "Requires a NanoKVM OS build with this feature.",
@@ -1402,7 +1409,9 @@
         "failed": "Could not set the root password or enable SSH.",
         "rescue": "SSH was started for repair because the NanoKVM server did not start at boot. The root password may still be the default one: turn SSH on to set a new password, or stop SSH.",
         "rescueStop": "Stop SSH"
-      }
+      },
+      "access": "Users and security",
+      "upkeep": "Updates and packages"
     },
     "title": "Settings",
     "back": "Back",
@@ -1649,14 +1658,10 @@
         "running": "Running: {{mhz}} MHz",
         "unavailable": "Frequency control is unavailable on this kernel",
         "description": "Applied immediately. Standard and power-saving settings are saved; overclocking lasts until the next device reboot. Check SoC temperature in Dashboard.",
-        "failed": "Could not update CPU frequency"
+        "failed": "Could not update CPU frequency",
+        "ceilingTitle": "CPU frequency limit"
       },
       "lcd": {
-        "description": "Turn off LCD after",
-        "touch": "Touchscreen",
-        "touchHelp": "Touch the screen to wake it.",
-        "knob": "Rotary knob",
-        "knobHelp": "Turn or press the knob to wake the screen.",
         "failed": "Could not update LCD settings"
       },
       "oled": {
@@ -1671,8 +1676,6 @@
         "3600": "1 hour",
         "failed": "Could not update OLED settings",
         "-1": "Display off",
-        "title": "OLED",
-        "description": "Turn off OLED screen after",
         "layout": "Screen layout",
         "layoutDescription": "What the main page of the display shows",
         "edit": "Edit",
@@ -1794,7 +1797,7 @@
         "title": "ATX power control",
         "buttons": {
           "title": "Host power and reset buttons",
-          "description": "Presses the computer's power and reset buttons through ATX: the KVM-B board on a Cube or Lite, built into the PCIe card. Off: no power button on the toolbar, and Redfish, IPMI, MCP and the host watchdog cannot press the buttons."
+          "description": "Presses the computer's power and reset buttons through ATX (on a Cube or Lite, the KVM-B board). Off: no power button on the toolbar, and Redfish, IPMI, MCP and the host watchdog cannot press the buttons."
         },
         "leds": {
           "title": "Host LEDs",
@@ -1802,6 +1805,25 @@
         },
         "unavailable": "This board has no known ATX connection.",
         "failed": "Could not update the ATX setting"
+      },
+      "display": {
+        "title": "Device screen",
+        "enabled": "Screen",
+        "oled": "The OLED screen on the device.",
+        "lcd": "The LCD on the device. It shows status pages and has no menu.",
+        "missing": "This device has no screen.",
+        "sleep": "Turn off after",
+        "touch": "Wake by touch",
+        "touchHelp": "A touch switches the screen on again.",
+        "knob": "Wake by the knob",
+        "knobHelp": "Turning or pressing the knob switches the screen on again."
+      },
+      "power": {
+        "title": "NanoKVM power",
+        "restart": "Reboot NanoKVM",
+        "restartDescription": "The connected computer stays on. This page comes back by itself.",
+        "restartButton": "Reboot",
+        "shutdown": "Shut down"
       }
     },
     "usb": {
@@ -2095,7 +2117,7 @@
         "offline": "Waiting to connect to the printer.",
         "storage": "Could not access the print queue."
       },
-      "inputThroughCh9329": "The keyboard and mouse go through a CH9329 now (KVM switch → Connection). The gadget keeps its keyboard and mouse, but no input is sent through them."
+      "inputThroughCh9329": "The keyboard and mouse go through a CH9329 now (Computer → Keyboard and mouse). The gadget keeps its keyboard and mouse, but no input is sent through them."
     },
     "network": {
       "title": "Network",
@@ -3534,7 +3556,27 @@
       "manualToast": "The channel was changed at the switch itself: now \"{{name}}\"",
       "color": "Colour of channel {{n}}",
       "colorDefault": "Default colour",
-      "choose": "KVM switch channel"
+      "choose": "KVM switch channel",
+      "inputNote": "Behind a switch a CH9329 usually carries it. That is set on the Keyboard and mouse page."
+    },
+    "groups": {
+      "host": "Computer",
+      "access": "Remote access",
+      "monitoring": "Monitoring and tasks"
+    },
+    "input": {
+      "title": "Keyboard and mouse",
+      "transport": "How the input reaches the computer",
+      "transportDescription": "Usually through the device's USB gadget. A CH9329 on a serial port carries the input where the device's USB does not reach, such as the computers behind a KVM switch.",
+      "computer": "Computer",
+      "hostOsDescription": "Decides what the special keys and the shortcuts of the console toolbar send. One setting for every browser.",
+      "viaCh9329": "The input goes through a CH9329 now.",
+      "viaGadget": "The input goes through the USB gadget now.",
+      "open": "Open"
+    },
+    "hostPower": {
+      "title": "Power",
+      "description": "The device's ATX connection to the computer: it presses the computer's buttons and reads its LEDs. The power of NanoKVM itself is under System → Device."
     }
   },
   "picoclaw": {

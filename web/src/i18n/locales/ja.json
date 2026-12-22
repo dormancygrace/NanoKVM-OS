@@ -1386,8 +1386,6 @@
         "3600": "1時間",
         "failed": "OLED 設定を更新できませんでした",
         "-1": "画面オフ",
-        "title": "OLED",
-        "description": "OLED 画面の自動スリープ時間",
         "layout": "画面レイアウト",
         "layoutDescription": "ディスプレイのメインページに表示する内容",
         "edit": "編集",

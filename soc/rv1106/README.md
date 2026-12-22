@@ -33,6 +33,10 @@ SARADC. The patches add what a KVM needs on top:
   `rv1106g3-luckfox-picokvm-lite.dts`. The SoC nodes are those of Rockchip's
   5.10 tree that have a mainline driver and binding. The board's pins come
   from Luckfox's `rv1106g-luckfox-pico-kvm.dts`.
+- `0005` adds the RV1106 to the Innosilicon CSI-2 D-PHY driver: the RK3568's
+  PHY with its control bits in the VI block of the GRF, a GRF bit that hands
+  the lanes to the MIPI host and a register that selects MIPI on the lanes'
+  path. No node uses it yet.
 
 The board file turns on the console (UART2, 115200), the microSD slot,
 Ethernet, the USB device port, I2C3 (expansion connector) and I2C4, the three
@@ -70,7 +74,9 @@ published as binaries and assembly only. NanoKVM OS uses neither.
 - [ ] Boot chain: the DDR initialisation blob, SPL and U-Boot for the SD card,
       and the layout of the card
 - [ ] armv7 build of NanoKVM-Server and the Alpine root file system
-- [ ] TC358743 capture: the RV1106 variants of the CSI-2 D-PHY and `rkcif`
+- [x] CSI-2 D-PHY driver compiles (no node yet)
+- [ ] TC358743 capture: the CSI-2 host node and the RV1106 variant of `rkcif`. Its VICAP has the
+      register layout of the RK3588's generation, not the RK3568's
 - [ ] VEPU540C driver for H.264, H.265 and JPEG
 - [ ] HDMI audio over I2S
 - [ ] ST7789V panel and touch on the Lite
